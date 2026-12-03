@@ -34,6 +34,13 @@ var _armor_mats: ArmorMeshBuilder.ArmorMaterials
 var _mat_hitbox_debug: StandardMaterial3D
 
 var _walk_phase: float = 0.0
+var _idle_time: float = 0.0
+var _smooth_fwd: float = 0.0
+var _smooth_right: float = 0.0
+var _air_alpha: float = 0.0
+var _was_grounded_anim: bool = true
+var _land_squash: float = 0.0
+var _fire_recoil: float = 0.0
 var _debug_hitboxes_visible: bool = false
 
 func setup(
@@ -187,13 +194,13 @@ func _build_visual_armor_and_stumps(build_live_extras: bool = true) -> void:
 		parent_attach.add_child(vfx_socket)
 		_vfx_sockets[bone_id] = vfx_socket
 
-	# Third-person world weapons mounted to right forearm gauntlet (live characters only, skipped on corpses)
-	if build_live_extras and _bone_attachments.has(GameConstants.BoneId.LOWER_ARM_R):
-		var hand_attach: BoneAttachment3D = _bone_attachments[GameConstants.BoneId.LOWER_ARM_R]
+	# Third-person world weapons mounted cleanly on Chest shoulder-pocket (aim-aligned along -Z)
+	if build_live_extras and _bone_attachments.has(GameConstants.BoneId.CHEST):
+		var chest_attach: BoneAttachment3D = _bone_attachments[GameConstants.BoneId.CHEST]
 		_world_weapon_mesh = Node3D.new()
 		_world_weapon_mesh.name = "WorldWeapon"
-		_world_weapon_mesh.position = Vector3(0.0, -0.30, -0.14)
-		hand_attach.add_child(_world_weapon_mesh)
+		_world_weapon_mesh.position = Vector3(0.17, 0.14, -0.34)
+		chest_attach.add_child(_world_weapon_mesh)
 
 		_world_railgun = RailgunMesh.new()
 		_world_railgun.name = "WorldRailgun"
@@ -207,6 +214,15 @@ func _build_visual_armor_and_stumps(build_live_extras: bool = true) -> void:
 		_world_rocket.visible = false
 		_world_weapon_mesh.add_child(_world_rocket)
 		_world_rocket.build(false)
+
+func trigger_world_fire_recoil(is_rocket: bool = false) -> void:
+	if is_headless:
+		return
+	_fire_recoil = minf(_fire_recoil + 1.0, 1.35)
+	if is_rocket and _world_rocket != null:
+		_world_rocket.trigger_fire_cycle()
+	elif not is_rocket and _world_railgun != null:
+		_world_railgun.trigger_fire_flash()
 
 func set_world_weapon(weapon_id: String, charge_01: float = 1.0) -> void:
 	if is_headless:
@@ -297,46 +313,162 @@ func update_pose(
 	crouch_alpha: float,
 	dt: float
 ) -> void:
-	var h_speed: float = Vector2(velocity.x, velocity.z).length()
-	if on_floor and h_speed > 0.35:
-		_walk_phase += dt * clampf(h_speed * 1.15, 4.0, 14.0)
-	else:
-		_walk_phase = lerpf(_walk_phase, 0.0, minf(dt * 8.0, 1.0))
+	_idle_time += dt
+	_fire_recoil = lerpf(_fire_recoil, 0.0, minf(dt * 10.0, 1.0))
 
-	var stride: float = clampf(h_speed / 10.0, 0.0, 1.0)
-	var swing: float = sin(_walk_phase) * 0.65 * stride if on_floor else 0.0
-	var bob: float = absf(cos(_walk_phase)) * 0.05 * stride if on_floor else 0.0
+	# Trigger damped landing compression spring on touchdown
+	if on_floor and not _was_grounded_anim:
+		_land_squash = clampf(absf(velocity.y) / 14.0, 0.35, 1.0)
+	_was_grounded_anim = on_floor
+	_land_squash = lerpf(_land_squash, 0.0, minf(dt * 12.0, 1.0))
+
+	# Smooth air/ground blend so jumping and landing never snap
+	_air_alpha = lerpf(_air_alpha, 0.0 if on_floor else 1.0, minf(dt * 12.0, 1.0))
+
+	# Decompose horizontal velocity into character-local forward (-Z) and right (+X)
+	var yaw_rad: float = rotation.y
+	var fwd_vec := Vector3(-sin(yaw_rad), 0.0, -cos(yaw_rad))
+	var right_vec := Vector3(cos(yaw_rad), 0.0, -sin(yaw_rad))
+	var raw_fwd: float = velocity.x * fwd_vec.x + velocity.z * fwd_vec.z
+	var raw_right: float = velocity.x * right_vec.x + velocity.z * right_vec.z
+
+	var smooth_rate: float = minf(dt * 14.0, 1.0)
+	_smooth_fwd = lerpf(_smooth_fwd, raw_fwd, smooth_rate)
+	_smooth_right = lerpf(_smooth_right, raw_right, smooth_rate)
+
+	var h_speed: float = Vector2(_smooth_fwd, _smooth_right).length()
+	var stride: float = clampf(h_speed / 9.5, 0.0, 1.0) * (1.0 - _air_alpha)
+	var fwd_norm: float = clampf(_smooth_fwd / 10.0, -1.0, 1.0)
+	var right_norm: float = clampf(_smooth_right / 10.0, -1.0, 1.0)
+
+	if on_floor and h_speed > 0.35:
+		var dir_sign: float = -1.0 if _smooth_fwd < -0.6 else 1.0
+		_walk_phase = fmod(_walk_phase + dt * clampf(h_speed * 1.05, 4.8, 13.5) * dir_sign, TAU)
+		if _walk_phase < 0.0:
+			_walk_phase += TAU
+	elif not on_floor:
+		# Hold slight dynamic mid-air stride phase
+		_walk_phase = lerp_angle(_walk_phase, 0.65, minf(dt * 4.0, 1.0))
+
+	# Breathing & subtle athletic hip drop/bounce
+	var breathe: float = sin(_idle_time * 2.4) * 0.014 * (1.0 - stride * 0.7)
+	var run_bob: float = (-0.055 + absf(cos(_walk_phase)) * 0.052) * stride
+	var idle_stance_drop: float = -0.042 * (1.0 - _air_alpha)
+	var squash_drop: float = -0.14 * _land_squash
+	var crouch_drop: float = -0.34 * crouch_alpha
 
 	var hips_rest: Vector3 = _bone_defs[GameConstants.BoneId.HIPS]["rest_pos"]
-	var hips_pos: Vector3 = hips_rest + Vector3(0.0, -crouch_alpha * 0.34 + bob, 0.0)
+	var hips_pos: Vector3 = hips_rest + Vector3(0.0, idle_stance_drop + run_bob + squash_drop + crouch_drop + breathe, 0.0)
 	skeleton.set_bone_pose_position(GameConstants.BoneId.HIPS, hips_pos)
-	skeleton.set_bone_pose_rotation(GameConstants.BoneId.HIPS, Quaternion.from_euler(Vector3(-crouch_alpha * 0.12, 0.0, 0.0)))
 
-	var clamped_pitch: float = clampf(pitch, -1.2, 1.2)
-	skeleton.set_bone_pose_rotation(GameConstants.BoneId.SPINE, Quaternion.from_euler(Vector3(clamped_pitch * 0.15, 0.0, 0.0)))
-	skeleton.set_bone_pose_rotation(GameConstants.BoneId.CHEST, Quaternion.from_euler(Vector3(clamped_pitch * 0.25, 0.0, 0.0)))
-	skeleton.set_bone_pose_rotation(GameConstants.BoneId.HEAD, Quaternion.from_euler(Vector3(clamped_pitch * 0.55, 0.0, 0.0)))
+	# Pelvic twist & subtle roll during running
+	var hip_twist: float = sin(_walk_phase) * 0.16 * stride
+	var hip_roll: float = cos(_walk_phase) * 0.05 * stride
+	var hip_pitch: float = -0.08 * crouch_alpha - 0.06 * _land_squash
+	skeleton.set_bone_pose_rotation(GameConstants.BoneId.HIPS, Quaternion.from_euler(Vector3(hip_pitch, hip_twist, hip_roll)))
 
-	# Right arm aims weapon forward; left arm supports
-	skeleton.set_bone_pose_rotation(GameConstants.BoneId.UPPER_ARM_R, Quaternion.from_euler(Vector3(1.15 + clamped_pitch * 0.45, -0.15, 0.08)))
-	skeleton.set_bone_pose_rotation(GameConstants.BoneId.LOWER_ARM_R, Quaternion.from_euler(Vector3(0.32, 0.0, 0.0)))
-	skeleton.set_bone_pose_rotation(GameConstants.BoneId.UPPER_ARM_L, Quaternion.from_euler(Vector3(0.95 + clamped_pitch * 0.35, 0.42, -0.12)))
-	skeleton.set_bone_pose_rotation(GameConstants.BoneId.LOWER_ARM_L, Quaternion.from_euler(Vector3(0.45, 0.25, 0.0)))
+	# Athletic tactical upper body: forward sprint lean, strafe bank, bladed combat shoulder stance
+	var clamped_pitch: float = clampf(pitch, -1.25, 1.25)
+	var blade_yaw: float = -0.24 # Right shoulder slightly back in tactical shooting stance
+	var sprint_lean: float = -0.14 * maxf(fwd_norm, 0.0) + 0.06 * maxf(-fwd_norm, 0.0) - 0.10 * _air_alpha - 0.14 * crouch_alpha
+	var strafe_bank: float = -0.12 * right_norm
 
-	var leg_l_x: float = swing if on_floor else 0.45
-	var leg_r_x: float = -swing if on_floor else -0.25
-	var knee_l_x: float = -maxf(0.0, -swing) * 0.85 if on_floor else -0.75
-	var knee_r_x: float = -maxf(0.0, swing) * 0.85 if on_floor else -0.45
-	if crouch_alpha > 0.05:
-		leg_l_x = lerpf(leg_l_x, 0.85, crouch_alpha)
-		leg_r_x = lerpf(leg_r_x, 0.85, crouch_alpha)
-		knee_l_x = lerpf(knee_l_x, -1.35, crouch_alpha)
-		knee_r_x = lerpf(knee_r_x, -1.35, crouch_alpha)
+	var spine_rx: float = sprint_lean * 0.65 + clamped_pitch * 0.15 + _fire_recoil * 0.06
+	var spine_ry: float = -hip_twist * 0.55 + blade_yaw * 0.45
+	var spine_rz: float = strafe_bank * 0.65 - hip_roll * 0.5
+	skeleton.set_bone_pose_rotation(GameConstants.BoneId.SPINE, Quaternion.from_euler(Vector3(spine_rx, spine_ry, spine_rz)))
 
-	skeleton.set_bone_pose_rotation(GameConstants.BoneId.UPPER_LEG_L, Quaternion.from_euler(Vector3(leg_l_x, 0.0, 0.0)))
+	var chest_rx: float = sprint_lean * 0.35 + clamped_pitch * 0.30 + _fire_recoil * 0.10 + breathe * 0.6
+	var chest_ry: float = -hip_twist * 0.45 + blade_yaw * 0.55
+	var chest_rz: float = strafe_bank * 0.35
+	skeleton.set_bone_pose_rotation(GameConstants.BoneId.CHEST, Quaternion.from_euler(Vector3(chest_rx, chest_ry, chest_rz)))
+
+	# Head counter-rotates blade_yaw so eyes & visor lock dead-straight on target
+	var head_rx: float = -sprint_lean * 0.75 + clamped_pitch * 0.55 - _fire_recoil * 0.06
+	var head_ry: float = -blade_yaw
+	var head_rz: float = -strafe_bank * 0.65
+	skeleton.set_bone_pose_rotation(GameConstants.BoneId.HEAD, Quaternion.from_euler(Vector3(head_rx, head_ry, head_rz)))
+
+	# Keep third-person weapon pointed dead-ahead at target with pitch + physical firing kick
+	if _world_weapon_mesh != null:
+		var wep_pitch: float = -sprint_lean + clamped_pitch * 0.55 + _fire_recoil * 0.18
+		_world_weapon_mesh.rotation = Vector3(wep_pitch, -blade_yaw, -strafe_bank * 0.5)
+		_world_weapon_mesh.position = Vector3(0.17, 0.14 + breathe * 0.5, -0.34 + _fire_recoil * 0.09)
+
+	# Two-handed tactical weapon grip arms (bent elbows holding pistol grip & under-barrel foregrip)
+	var aim_arm_pitch: float = clamped_pitch * 0.48 - sprint_lean * 0.5 + _fire_recoil * 0.16
+	skeleton.set_bone_pose_rotation(
+		GameConstants.BoneId.UPPER_ARM_R,
+		Quaternion.from_euler(Vector3(0.46 + aim_arm_pitch, -0.10, 0.22))
+	)
+	skeleton.set_bone_pose_rotation(
+		GameConstants.BoneId.LOWER_ARM_R,
+		Quaternion.from_euler(Vector3(1.12 - _fire_recoil * 0.12, -0.22, -0.14))
+	)
+	skeleton.set_bone_pose_rotation(
+		GameConstants.BoneId.UPPER_ARM_L,
+		Quaternion.from_euler(Vector3(0.78 + aim_arm_pitch, 0.44, -0.12))
+	)
+	skeleton.set_bone_pose_rotation(
+		GameConstants.BoneId.LOWER_ARM_L,
+		Quaternion.from_euler(Vector3(0.88 - _fire_recoil * 0.10, 0.28, 0.10))
+	)
+
+	# Athletic directional leg kinematics (idle stance -> sprint/strafe -> airborne -> crouch/landing)
+	var left_leg: Vector2 = _eval_leg_cycle(_walk_phase, stride)
+	var right_leg: Vector2 = _eval_leg_cycle(_walk_phase + PI, stride)
+
+	# Lateral strafe scissor abduction & wide athletic idle stance
+	var lateral_ratio: float = clampf(absf(right_norm) / maxf(h_speed / 10.0, 0.25), 0.0, 1.0)
+	var strafe_scissor: float = sin(_walk_phase) * 0.22 * stride * lateral_ratio
+	var leg_l_z: float = -0.09 - maxf(0.0, strafe_scissor) + minf(0.0, strafe_scissor) * 0.4
+	var leg_r_z: float = 0.09 + maxf(0.0, -strafe_scissor) - minf(0.0, -strafe_scissor) * 0.4
+
+	# Blend in idle knee bend & landing compression squash
+	var squash_thigh: float = 0.36 * _land_squash
+	var squash_knee: float = -0.68 * _land_squash
+	var leg_l_x: float = lerpf(0.16, left_leg.x, stride) + squash_thigh
+	var leg_r_x: float = lerpf(0.14, right_leg.x, stride) + squash_thigh
+	var knee_l_x: float = lerpf(-0.26, left_leg.y, stride) + squash_knee
+	var knee_r_x: float = lerpf(-0.24, right_leg.y, stride) + squash_knee
+
+	# Blend smooth airborne jump / fall pose (rising tuck vs falling brace)
+	if _air_alpha > 0.01:
+		var rise_t: float = clampf((velocity.y + 4.0) / 10.0, 0.0, 1.0)
+		var air_l_x: float = lerpf(0.32, 0.86, rise_t)
+		var air_r_x: float = lerpf(-0.12, -0.32, rise_t)
+		var air_kl_x: float = lerpf(-0.48, -1.24, rise_t)
+		var air_kr_x: float = lerpf(-0.36, -0.58, rise_t)
+		leg_l_x = lerpf(leg_l_x, air_l_x, _air_alpha)
+		leg_r_x = lerpf(leg_r_x, air_r_x, _air_alpha)
+		knee_l_x = lerpf(knee_l_x, air_kl_x, _air_alpha)
+		knee_r_x = lerpf(knee_r_x, air_kr_x, _air_alpha)
+		leg_l_z = lerpf(leg_l_z, -0.14, _air_alpha)
+		leg_r_z = lerpf(leg_r_z, 0.14, _air_alpha)
+
+	# Blend tactical crouch pose
+	if crouch_alpha > 0.01:
+		leg_l_x = lerpf(leg_l_x, 0.92, crouch_alpha)
+		leg_r_x = lerpf(leg_r_x, 0.72, crouch_alpha)
+		knee_l_x = lerpf(knee_l_x, -1.42, crouch_alpha)
+		knee_r_x = lerpf(knee_r_x, -1.28, crouch_alpha)
+
+	skeleton.set_bone_pose_rotation(GameConstants.BoneId.UPPER_LEG_L, Quaternion.from_euler(Vector3(leg_l_x, 0.06, leg_l_z)))
 	skeleton.set_bone_pose_rotation(GameConstants.BoneId.LOWER_LEG_L, Quaternion.from_euler(Vector3(knee_l_x, 0.0, 0.0)))
-	skeleton.set_bone_pose_rotation(GameConstants.BoneId.UPPER_LEG_R, Quaternion.from_euler(Vector3(leg_r_x, 0.0, 0.0)))
+	skeleton.set_bone_pose_rotation(GameConstants.BoneId.UPPER_LEG_R, Quaternion.from_euler(Vector3(leg_r_x, -0.06, leg_r_z)))
 	skeleton.set_bone_pose_rotation(GameConstants.BoneId.LOWER_LEG_R, Quaternion.from_euler(Vector3(knee_r_x, 0.0, 0.0)))
+
+# Returns Vector2(thigh_pitch_x, knee_bend_x) for an asymmetric athletic running cycle.
+static func _eval_leg_cycle(phase: float, stride: float) -> Vector2:
+	var s: float = sin(phase)
+	var c: float = cos(phase)
+	# Forward drive reaches higher (+0.86) than rear extension (-0.64)
+	var thigh_x: float = (s * 0.86 if s >= 0.0 else s * 0.64) * stride
+	# Knee folds sharply during rear swing recovery (c < 0) and cushions slightly on stance contact
+	var swing_fold: float = maxf(0.0, -c) * 1.12
+	var stance_cushion: float = maxf(0.0, c) * 0.28 + 0.14
+	var knee_x: float = -(swing_fold + stance_cushion) * stride
+	return Vector2(thigh_x, knee_x)
 
 func get_bone_hitbox_world_transforms() -> Array[Transform3D]:
 	var result: Array[Transform3D] = []

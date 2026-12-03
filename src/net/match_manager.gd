@@ -490,12 +490,14 @@ func _server_fire_railgun(shooter: PlayerCharacter, cmd: PlayerInput) -> void:
 		if shooter.viewmodel != null:
 			shooter.viewmodel.trigger_recoil(float(cfg.get("recoil_kick", 0.24)))
 
-	var base_damage: float = float(cfg.get("damage", 90.0))
-	var knockback: float = float(cfg.get("knockback_force", 11.5))
-	var ragdoll_impulse: float = float(cfg.get("ragdoll_impulse", 28.0))
+	var base_damage: float = float(cfg.get("damage", 350.0))
+	var is_instagib: bool = bool(cfg.get("instagib", true))
+	var instagib_torso_explode: bool = bool(cfg.get("instagib_torso_explode", true))
+	var knockback: float = float(cfg.get("knockback_force", 15.0))
+	var ragdoll_impulse: float = float(cfg.get("ragdoll_impulse", 42.0))
 	var default_sever_thresh: float = float(cfg.get("sever_damage_threshold", 65.0))
 	var sever_on_lethal: bool = bool(cfg.get("sever_on_lethal", true))
-	var overkill_gib: float = float(cfg.get("overkill_gib_threshold", -85.0))
+	var overkill_gib: float = float(cfg.get("overkill_gib_threshold", -100.0))
 	var bone_mults: Dictionary = cfg.get("bone_damage_multipliers", {})
 	var rig_cfg: Dictionary = ModConfigLoader.get_rig()
 	var rig_rules: Dictionary = HitboxProfile.get_dismemberment_rules(rig_cfg)
@@ -515,16 +517,17 @@ func _server_fire_railgun(shooter: PlayerCharacter, cmd: PlayerInput) -> void:
 		var final_dmg: float = base_damage * mult
 
 		var was_lethal: bool = _server_apply_damage(victim, final_dmg, aim_dir * knockback)
-		var severed_now: bool = false
+		if is_instagib:
+			victim.health = minf(victim.health, -120.0 if (not bool(bone_def["severable"]) and instagib_torso_explode) else 0.0)
+			was_lethal = true
 
-		# Per-bone severing using rig JSON sever_threshold, cascade_children & lethal_on_sever
+		var severed_now: bool = false
 		var bone_sever_thresh: float = float(bone_def.get("sever_threshold", default_sever_thresh))
 		if bool(bone_def["severable"]) and ((victim.severed_mask & (1 << bone_id)) == 0):
 			if final_dmg >= bone_sever_thresh or (sever_on_lethal and was_lethal):
 				victim.severed_mask |= HitboxProfile.get_descendant_mask(bone_id, rig_cfg)
 				victim.apply_severed_mask(victim.severed_mask)
 				severed_now = true
-				# Head & Leg severing triggers immediate lethal ragdoll swap on the CharacterBody3D
 				if bool(bone_def.get("lethal_on_sever", false)):
 					victim.health = minf(victim.health, 0.0)
 					was_lethal = true
@@ -540,12 +543,21 @@ func _server_fire_railgun(shooter: PlayerCharacter, cmd: PlayerInput) -> void:
 					0.0
 				)
 
-		var is_crit: bool = (bone_id == GameConstants.BoneId.HEAD) or severed_now
+		var is_crit: bool = is_instagib or (bone_id == GameConstants.BoneId.HEAD) or severed_now
 		_notify_hit_confirm(shooter.player_id, is_crit, was_lethal, bone_name)
 
 		if was_lethal:
-			var tag: String = "RAIL SEVER (%s)" % bone_name.to_upper() if severed_now else "RAILGUN (%s)" % bone_name.to_upper()
-			var force_gib: bool = (final_dmg >= full_gib_dmg_thresh) and (not bool(bone_def["severable"]))
+			var force_gib: bool = false
+			if is_instagib and (not bool(bone_def["severable"])) and instagib_torso_explode:
+				force_gib = true
+			elif (final_dmg >= full_gib_dmg_thresh) and (not bool(bone_def["severable"])):
+				force_gib = true
+
+			var tag: String = "RAIL INSTAGIB" if force_gib else (
+				"INSTAGIB SEVER (%s)" % bone_name.to_upper() if (is_instagib and severed_now) else (
+					"RAIL SEVER (%s)" % bone_name.to_upper() if severed_now else "RAILGUN (%s)" % bone_name.to_upper()
+				)
+			)
 			_server_handle_kill(
 				shooter,
 				victim,
@@ -553,7 +565,7 @@ func _server_fire_railgun(shooter: PlayerCharacter, cmd: PlayerInput) -> void:
 				hit_pos,
 				aim_dir,
 				ragdoll_impulse,
-				overkill_gib if not force_gib else 1.0,
+				1.0 if force_gib else (-9999.0 if severed_now else overkill_gib),
 				0.0,
 				tag
 			)
@@ -586,6 +598,8 @@ func _server_fire_rocket(shooter: PlayerCharacter, _cmd: PlayerInput) -> void:
 		if shooter.viewmodel != null:
 			shooter.viewmodel.trigger_recoil(float(cfg.get("recoil_kick", 0.18)))
 		AudioSynth.play_2d("rocket_fire", -4.0)
+	elif shooter.rig != null:
+		shooter.rig.trigger_world_fire_recoil(true)
 
 	# Replicate lightweight spawn event to remote clients (skip host which already has the projectile node)
 	for peer_id in multiplayer.get_peers():
@@ -1038,6 +1052,9 @@ func rpc_rail_beam(shooter_id: int, start_pos: Vector3, end_pos: Vector3) -> voi
 			AudioSynth.play_2d("rail_fire", -4.0)
 	else:
 		AudioSynth.play_3d("rail_fire", start_pos, self, -2.0)
+		var sh: PlayerCharacter = players.get(shooter_id, null)
+		if sh != null and sh.rig != null:
+			sh.rig.trigger_world_fire_recoil(false)
 
 @rpc("authority", "call_remote", "reliable")
 func rpc_spawn_rocket(
@@ -1058,6 +1075,9 @@ func rpc_spawn_rocket(
 	_active_rockets[rocket_id] = rocket
 	if shooter_id != local_player_id:
 		AudioSynth.play_3d("rocket_fire", start_pos, self, -3.0)
+		var sh: PlayerCharacter = players.get(shooter_id, null)
+		if sh != null and sh.rig != null:
+			sh.rig.trigger_world_fire_recoil(true)
 
 @rpc("authority", "call_local", "reliable")
 func rpc_detonate_rocket(rocket_id: int, hit_pos: Vector3, _hit_normal: Vector3, splash_radius: float) -> void:
