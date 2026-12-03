@@ -1,0 +1,144 @@
+extends Node
+
+# Application entry point.
+# Bootstraps InputMap, parses dedicated server / auto-connect CLI arguments,
+# and coordinates MatchManager, HudController, and MainMenu.
+
+var match_manager: MatchManager
+var hud: HudController
+var menu: MainMenu
+
+var _in_match: bool = false
+var _paused: bool = false
+var _debug_on: bool = false
+
+func _ready() -> void:
+	GameConstants.ensure_input_actions()
+
+	match_manager = MatchManager.new()
+	match_manager.name = "MatchManager"
+	add_child(match_manager)
+	match_manager.connection_state_changed.connect(_on_connection_state_changed)
+	match_manager.match_ended.connect(_on_match_ended)
+
+	hud = HudController.new()
+	hud.name = "HudController"
+	add_child(hud)
+	hud.bind_match(match_manager)
+
+	menu = MainMenu.new()
+	menu.name = "MainMenu"
+	add_child(menu)
+	menu.host_requested.connect(_on_host_requested)
+	menu.join_requested.connect(_on_join_requested)
+	menu.resume_requested.connect(_on_resume_requested)
+	menu.disconnect_requested.connect(_on_disconnect_requested)
+	menu.add_bot_requested.connect(func() -> void: match_manager.spawn_bot())
+	menu.remove_bot_requested.connect(func() -> void: match_manager.remove_one_bot())
+	menu.reload_mods_requested.connect(func() -> void: ModConfigLoader.reload_all(true))
+	menu.toggle_debug_requested.connect(_toggle_debug_overlay)
+	menu.sensitivity_changed.connect(func(v: float) -> void: match_manager.set_mouse_sensitivity(v))
+	menu.fov_changed.connect(func(v: float) -> void: match_manager.set_local_fov(v))
+
+	_handle_cli_startup()
+
+func _handle_cli_startup() -> void:
+	var all_args: PackedStringArray = OS.get_cmdline_user_args()
+	for a in OS.get_cmdline_args():
+		all_args.append(a)
+
+	var run_selftest: bool = false
+	var run_server: bool = (DisplayServer.get_name() == "headless")
+	var connect_ip: String = ""
+	var port: int = GameConstants.DEFAULT_PORT
+	var bot_count: int = 3
+	var player_name: String = "Ranger"
+
+	for arg in all_args:
+		if arg == "--selftest":
+			run_selftest = true
+		elif arg == "--server":
+			run_server = true
+		elif arg.begins_with("--port="):
+			port = int(arg.substr(7))
+		elif arg.begins_with("--bots="):
+			bot_count = int(arg.substr(7))
+		elif arg.begins_with("--connect="):
+			connect_ip = arg.substr(10)
+		elif arg.begins_with("--name="):
+			player_name = arg.substr(7)
+
+	if run_selftest:
+		var exit_code: int = SelfTest.run(self)
+		get_tree().quit(exit_code)
+		return
+
+	if run_server:
+		var err: Error = match_manager.start_dedicated_server(port, bot_count)
+		if err != OK:
+			push_error("[QuankFree] Dedicated server failed to start (err %d)" % err)
+			get_tree().quit(1)
+		_in_match = true
+		return
+
+	if not connect_ip.is_empty():
+		_on_join_requested(connect_ip, port, player_name)
+
+func _unhandled_input(event: InputEvent) -> void:
+	if DisplayServer.get_name() == "headless":
+		return
+
+	if event.is_action_pressed("reload_mods"):
+		ModConfigLoader.reload_all(true)
+	elif event.is_action_pressed("toggle_debug") and _in_match:
+		_toggle_debug_overlay()
+	elif event.is_action_pressed("pause") and _in_match:
+		if _paused:
+			_on_resume_requested()
+		else:
+			_paused = true
+			menu.show_pause(match_manager.is_server)
+
+func _toggle_debug_overlay() -> void:
+	_debug_on = not _debug_on
+	var hb_state: bool = match_manager.toggle_debug_hitboxes()
+	hud.set_telemetry_state(_debug_on, hb_state)
+
+func _on_host_requested(port: int, player_name: String, bot_count: int) -> void:
+	var err: Error = match_manager.start_listen_server(port, player_name, bot_count)
+	if err == OK:
+		_in_match = true
+		_paused = false
+		menu.hide_all()
+		hud.visible = true
+
+func _on_join_requested(host_ip: String, port: int, player_name: String) -> void:
+	menu.set_status("Connecting to %s:%d..." % [host_ip, port], false)
+	var err: Error = match_manager.start_client(host_ip, port, player_name)
+	if err != OK:
+		menu.set_status("Could not connect to %s:%d" % [host_ip, port], true)
+
+func _on_connection_state_changed(connected: bool, status_text: String) -> void:
+	if DisplayServer.get_name() == "headless":
+		return
+	if connected:
+		_in_match = true
+		_paused = false
+		menu.hide_all()
+		hud.visible = true
+	else:
+		menu.set_status(status_text, status_text.contains("fail") or status_text.contains("Disconnect"))
+
+func _on_resume_requested() -> void:
+	_paused = false
+	menu.hide_all()
+
+func _on_disconnect_requested() -> void:
+	match_manager.shutdown_match()
+	_on_match_ended()
+
+func _on_match_ended() -> void:
+	_in_match = false
+	_paused = false
+	hud.visible = false
+	menu.show_launcher("Returned to launcher.")

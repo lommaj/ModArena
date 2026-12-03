@@ -1,0 +1,21 @@
+{
+  "id": "core_movement",
+  "ups_scale": 32.0,
+  "gravity": 24.0,
+  "jump_velocity": 8.6,
+  "ground_max_speed": 10.0,
+  "crouch_max_speed": 5.2,
+  "ground_accel": 10.5,
+  "ground_friction": 6.0,
+  "stop_speed": 3.125,
+  "air_accel": 1.15,
+  "air_strafe_accel": 58.0,
+  "air_strafe_wish_cap": 0.95,
+  "air_control": 150.0,
+  "ramp_slide_min_normal_y": 0.45,
+  "ramp_launch_up_speed": 4.2,
+  "step_height": 0.52,
+  "max_slope_deg": 46.0,
+  "jump_buffer_ticks": 10,
+  "max_speed_cap": 42.0
+}

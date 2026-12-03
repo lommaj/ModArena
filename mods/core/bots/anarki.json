@@ -1,0 +1,15 @@
+{
+  "id": "anarki",
+  "display_name": "ANARKI",
+  "accent_color": [0.42, 0.98, 0.38],
+  "aim_skill": 0.78,
+  "reaction_ms": 140.0,
+  "strafe_jump_skill": 0.92,
+  "preferred_weapon": "rocket_launcher",
+  "rail_range_min": 14.0,
+  "rocket_range_max": 21.0,
+  "rocket_jump_chance": 0.55,
+  "aggression": 0.8,
+  "fov_deg": 125.0,
+  "dodge_strafe_rate": 1.85
+}

@@ -1,0 +1,424 @@
+class_name PlayerCharacter
+extends CharacterBody3D
+
+# Authoritative / Client-Predicted / Remote-Interpolated Arena FPS Player Character.
+# Both human players and bots drive this class through identical PlayerInput frames at 128Hz.
+
+var player_id: int = 0
+var display_name: String = "Player"
+var is_bot: bool = false
+var bot_profile_id: String = ""
+var is_local_player: bool = false
+var is_server_sim: bool = false
+var accent_color: Color = Color(0.22, 0.85, 1.0)
+
+# Authoritative gameplay state
+var alive: bool = true
+var health: float = GameConstants.MAX_HEALTH
+var armor: float = 0.0
+var frags: int = 0
+var deaths: int = 0
+var ping_ms: int = 0
+var active_weapon: String = GameConstants.WEAPON_RAILGUN
+var weapon_cooldown: float = 0.0
+var severed_mask: int = 0
+var respawn_timer: float = 0.0
+
+# Movement & orientation state
+var yaw: float = 0.0
+var pitch: float = 0.0
+var is_crouching: bool = false
+var was_on_floor: bool = false
+var jump_buffer_remaining: int = 0
+var jump_pad_cooldown: float = 0.0
+var last_processed_input_tick: int = 0
+var horizontal_speed: float = 0.0
+var is_ramp_sliding: bool = false
+var last_alive_velocity: Vector3 = Vector3.ZERO
+
+# Client-side prediction & reconciliation buffers (local player only)
+var pending_inputs: Array[PlayerInput] = []
+var predicted_states: Dictionary = {} # tick -> { "pos": Vector3, "vel": Vector3 }
+var reconciliation_count: int = 0
+var last_prediction_error: float = 0.0
+var _cam_error_offset: Vector3 = Vector3.ZERO
+var _crouch_alpha: float = 0.0
+
+# Remote snapshot interpolation buffer (non-local players on client)
+var _remote_snapshots: Array[Dictionary] = []
+
+# Nodes
+var collision_shape: CollisionShape3D
+var capsule: CapsuleShape3D
+var rig: HumanoidRig
+var camera_pivot: Node3D
+var camera: Camera3D
+var viewmodel: Viewmodel
+
+func get_player_id() -> int:
+	return player_id
+
+func setup(
+	pid: int,
+	pname: String,
+	bot_flag: bool,
+	local_flag: bool,
+	server_flag: bool,
+	color: Color,
+	profile_id: String = ""
+) -> void:
+	player_id = pid
+	display_name = pname
+	is_bot = bot_flag
+	is_local_player = local_flag
+	is_server_sim = server_flag
+	accent_color = color
+	bot_profile_id = profile_id
+
+	name = "Player_%d" % pid
+	add_to_group("players")
+
+	collision_layer = GameConstants.LAYER_PLAYER
+	collision_mask = GameConstants.LAYER_WORLD | GameConstants.LAYER_PLAYER
+
+	capsule = CapsuleShape3D.new()
+	capsule.radius = GameConstants.PLAYER_RADIUS
+	capsule.height = GameConstants.PLAYER_STAND_HEIGHT
+	collision_shape = CollisionShape3D.new()
+	collision_shape.shape = capsule
+	collision_shape.position = Vector3(0.0, GameConstants.PLAYER_STAND_HEIGHT * 0.5, 0.0)
+	add_child(collision_shape)
+
+	rig = HumanoidRig.new()
+	rig.name = "HumanoidRig"
+	add_child(rig)
+	var build_visuals: bool = (DisplayServer.get_name() != "headless")
+	rig.setup(accent_color, build_visuals)
+	if is_local_player and build_visuals:
+		rig.set_first_person_hidden(true)
+
+	camera_pivot = Node3D.new()
+	camera_pivot.name = "CameraPivot"
+	camera_pivot.position = Vector3(0.0, GameConstants.PLAYER_EYE_STAND, 0.0)
+	add_child(camera_pivot)
+
+	if is_local_player and DisplayServer.get_name() != "headless":
+		camera = Camera3D.new()
+		camera.name = "FirstPersonCamera"
+		camera.fov = 105.0
+		camera.near = 0.05
+		camera.far = 350.0
+		camera.current = true
+		camera_pivot.add_child(camera)
+
+		viewmodel = Viewmodel.new()
+		viewmodel.name = "Viewmodel"
+		camera.add_child(viewmodel)
+
+func get_eye_position() -> Vector3:
+	var eye_h: float = lerpf(GameConstants.PLAYER_EYE_STAND, GameConstants.PLAYER_EYE_CROUCH, _crouch_alpha)
+	return global_position + Vector3(0.0, eye_h, 0.0)
+
+func get_aim_direction() -> Vector3:
+	var b := Basis(Vector3.UP, yaw) * Basis(Vector3.RIGHT, pitch)
+	return -b.z
+
+func get_hitbox_world_transforms() -> Array[Transform3D]:
+	return rig.get_bone_hitbox_world_transforms()
+
+func spawn_at(spawn_xform: Transform3D) -> void:
+	alive = true
+	health = GameConstants.MAX_HEALTH
+	armor = 25.0
+	weapon_cooldown = 0.0
+	active_weapon = GameConstants.WEAPON_RAILGUN
+	severed_mask = 0
+	respawn_timer = 0.0
+	velocity = Vector3.ZERO
+	jump_buffer_remaining = 0
+	jump_pad_cooldown = 0.0
+	is_crouching = false
+	_crouch_alpha = 0.0
+	pending_inputs.clear()
+	predicted_states.clear()
+	_remote_snapshots.clear()
+
+	global_position = spawn_xform.origin
+	yaw = spawn_xform.basis.get_euler().y
+	pitch = 0.0
+	_apply_body_orientation()
+
+	collision_shape.disabled = false
+	visible = true
+	rig.reset_dismemberment()
+	if is_local_player and DisplayServer.get_name() != "headless":
+		rig.set_first_person_hidden(true)
+	if viewmodel != null:
+		viewmodel.visible = true
+		viewmodel.set_weapon(active_weapon)
+
+func set_dead_state() -> void:
+	alive = false
+	velocity = Vector3.ZERO
+	collision_shape.disabled = true
+	visible = false
+	if viewmodel != null:
+		viewmodel.visible = false
+	pending_inputs.clear()
+	predicted_states.clear()
+
+func apply_severed_mask(new_mask: int) -> void:
+	severed_mask = new_mask
+	if rig != null:
+		rig.apply_severed_mask(severed_mask)
+
+func step_simulation(
+	input: PlayerInput,
+	move_params: Q3Movement.MoveParams,
+	jump_pads: Array[JumpPad],
+	dt: float,
+	is_replay: bool = false
+) -> Q3Movement.MoveResult:
+	if not alive:
+		return Q3Movement.MoveResult.new()
+
+	yaw = input.yaw
+	pitch = clampf(input.pitch, -1.52, 1.52)
+
+	# Weapon switch buttons
+	if input.is_button_pressed(GameConstants.BTN_WEAPON_1):
+		active_weapon = GameConstants.WEAPON_RAILGUN
+	elif input.is_button_pressed(GameConstants.BTN_WEAPON_2):
+		active_weapon = GameConstants.WEAPON_ROCKET
+
+	if weapon_cooldown > 0.0:
+		weapon_cooldown = maxf(weapon_cooldown - dt, 0.0)
+	if jump_pad_cooldown > 0.0:
+		jump_pad_cooldown = maxf(jump_pad_cooldown - dt, 0.0)
+
+	# Update crouch collider height
+	var want_crouch: bool = input.is_button_pressed(GameConstants.BTN_CROUCH)
+	if want_crouch != is_crouching:
+		if want_crouch:
+			is_crouching = true
+			capsule.height = GameConstants.PLAYER_CROUCH_HEIGHT
+			collision_shape.position.y = GameConstants.PLAYER_CROUCH_HEIGHT * 0.5
+		else:
+			if _can_stand_up():
+				is_crouching = false
+				capsule.height = GameConstants.PLAYER_STAND_HEIGHT
+				collision_shape.position.y = GameConstants.PLAYER_STAND_HEIGHT * 0.5
+
+	_crouch_alpha = lerpf(_crouch_alpha, 1.0 if is_crouching else 0.0, minf(dt * 18.0, 1.0))
+
+	# Step clean-room 128Hz Q3 movement
+	var out: Dictionary = Q3Movement.step_body(self, input, move_params, jump_buffer_remaining, was_on_floor, dt)
+	var move_res: Q3Movement.MoveResult = out["result"]
+	jump_buffer_remaining = int(out["jump_buffer_remaining"])
+	was_on_floor = move_res.on_floor
+	horizontal_speed = move_res.horizontal_speed
+	is_ramp_sliding = move_res.ramp_sliding
+
+	if move_res.jumped and not is_replay and is_local_player:
+		AudioSynth.play_2d("jump", -10.0, randf_range(0.95, 1.05))
+
+	# Deterministic jump pad check inside the 128Hz tick
+	if jump_pad_cooldown <= 0.0:
+		for pad in jump_pads:
+			if pad.is_point_inside(global_position):
+				velocity = pad.compute_launch_velocity(global_position, move_params.gravity)
+				was_on_floor = false
+				jump_pad_cooldown = 0.28
+				if not is_replay and is_local_player:
+					AudioSynth.play_2d("jump_pad", -4.0)
+				break
+
+	_apply_body_orientation()
+	rig.update_pose(velocity, was_on_floor, pitch, _crouch_alpha, dt)
+	last_alive_velocity = velocity
+	last_processed_input_tick = input.tick
+	return move_res
+
+func record_predicted_input(input: PlayerInput) -> void:
+	pending_inputs.append(input.duplicate_input())
+	predicted_states[input.tick] = {
+		"pos": global_position,
+		"vel": velocity,
+	}
+	# Cap history defensively
+	while pending_inputs.size() > 160:
+		var dropped: PlayerInput = pending_inputs.pop_front()
+		predicted_states.erase(dropped.tick)
+
+func reconcile_from_server(
+	ack_tick: int,
+	server_pos: Vector3,
+	server_vel: Vector3,
+	server_on_floor: bool,
+	server_jump_pad_cd: float,
+	move_params: Q3Movement.MoveParams,
+	jump_pads: Array[JumpPad]
+) -> void:
+	if not alive:
+		return
+
+	# Discard acknowledged inputs
+	while not pending_inputs.is_empty() and pending_inputs[0].tick <= ack_tick:
+		var old_cmd: PlayerInput = pending_inputs.pop_front()
+		if old_cmd.tick < ack_tick:
+			predicted_states.erase(old_cmd.tick)
+
+	var predicted: Dictionary = predicted_states.get(ack_tick, {})
+	predicted_states.erase(ack_tick)
+
+	var pos_err: float = 999.0
+	var vel_err: float = 999.0
+	if not predicted.is_empty():
+		pos_err = (predicted["pos"] as Vector3).distance_to(server_pos)
+		vel_err = (predicted["vel"] as Vector3).distance_to(server_vel)
+
+	last_prediction_error = pos_err
+
+	# Reconcile if diverged beyond tolerance (e.g. knockback, rocket jump, jump pad, or collision)
+	if pos_err > 0.025 or vel_err > 0.25:
+		var pre_reconcile_pos: Vector3 = global_position
+		global_position = server_pos
+		velocity = server_vel
+		was_on_floor = server_on_floor
+		jump_pad_cooldown = server_jump_pad_cd
+		reconciliation_count += 1
+
+		# Replay all unacknowledged inputs deterministically
+		for cmd in pending_inputs:
+			step_simulation(cmd, move_params, jump_pads, GameConstants.TICK_DT, true)
+			predicted_states[cmd.tick] = {
+				"pos": global_position,
+				"vel": velocity,
+			}
+
+		var delta_fix: Vector3 = pre_reconcile_pos - global_position
+		if delta_fix.length() < 1.5:
+			_cam_error_offset += delta_fix
+		else:
+			_cam_error_offset = Vector3.ZERO
+
+func push_remote_snapshot(
+	server_tick: int,
+	pos: Vector3,
+	vel: Vector3,
+	sn_yaw: float,
+	sn_pitch: float,
+	crouching: bool,
+	on_floor: bool
+) -> void:
+	_remote_snapshots.append({
+		"tick": server_tick,
+		"pos": pos,
+		"vel": vel,
+		"yaw": sn_yaw,
+		"pitch": sn_pitch,
+		"crouch": crouching,
+		"on_floor": on_floor,
+	})
+	while _remote_snapshots.size() > 32:
+		_remote_snapshots.pop_front()
+
+func interpolate_remote(render_tick: float, dt: float) -> void:
+	if not alive or _remote_snapshots.is_empty():
+		return
+
+	if _remote_snapshots.size() == 1:
+		_apply_remote_frame(_remote_snapshots[0], dt)
+		return
+
+	# Find bracketing snapshots [s0.tick <= render_tick <= s1.tick]
+	var s0: Dictionary = _remote_snapshots[0]
+	var s1: Dictionary = _remote_snapshots[_remote_snapshots.size() - 1]
+
+	if render_tick <= float(s0["tick"]):
+		_apply_remote_frame(s0, dt)
+		return
+	if render_tick >= float(s1["tick"]):
+		# Slight bounded extrapolation up to 3 ticks if packet arrives slightly late
+		var extra_ticks: float = clampf(render_tick - float(s1["tick"]), 0.0, 3.0)
+		var extrap_pos: Vector3 = (s1["pos"] as Vector3) + (s1["vel"] as Vector3) * (extra_ticks * GameConstants.TICK_DT)
+		var f: Dictionary = s1.duplicate()
+		f["pos"] = extrap_pos
+		_apply_remote_frame(f, dt)
+		return
+
+	for i in range(_remote_snapshots.size() - 1):
+		var a: Dictionary = _remote_snapshots[i]
+		var b: Dictionary = _remote_snapshots[i + 1]
+		if render_tick >= float(a["tick"]) and render_tick <= float(b["tick"]):
+			var span: float = maxf(float(b["tick"]) - float(a["tick"]), 1.0)
+			var alpha: float = clampf((render_tick - float(a["tick"])) / span, 0.0, 1.0)
+			var blended: Dictionary = {
+				"pos": (a["pos"] as Vector3).lerp(b["pos"] as Vector3, alpha),
+				"vel": (a["vel"] as Vector3).lerp(b["vel"] as Vector3, alpha),
+				"yaw": lerp_angle(float(a["yaw"]), float(b["yaw"]), alpha),
+				"pitch": lerpf(float(a["pitch"]), float(b["pitch"]), alpha),
+				"crouch": bool(b["crouch"]),
+				"on_floor": bool(b["on_floor"]),
+			}
+			_apply_remote_frame(blended, dt)
+			return
+
+func _apply_remote_frame(frame: Dictionary, dt: float) -> void:
+	global_position = frame["pos"]
+	velocity = frame["vel"]
+	yaw = float(frame["yaw"])
+	pitch = float(frame["pitch"])
+	is_crouching = bool(frame["crouch"])
+	was_on_floor = bool(frame["on_floor"])
+	horizontal_speed = Vector2(velocity.x, velocity.z).length()
+	last_alive_velocity = velocity
+	_crouch_alpha = lerpf(_crouch_alpha, 1.0 if is_crouching else 0.0, minf(dt * 16.0, 1.0))
+	_apply_body_orientation()
+	rig.update_pose(velocity, was_on_floor, pitch, _crouch_alpha, dt)
+
+func update_local_camera(delta: float, weapon_cfg: Dictionary) -> void:
+	if not is_local_player or camera_pivot == null:
+		return
+	_cam_error_offset = _cam_error_offset.lerp(Vector3.ZERO, minf(delta * 22.0, 1.0))
+	var eye_h: float = lerpf(GameConstants.PLAYER_EYE_STAND, GameConstants.PLAYER_EYE_CROUCH, _crouch_alpha)
+	camera_pivot.position = Vector3(0.0, eye_h, 0.0) + _cam_error_offset
+	camera_pivot.rotation = Vector3(pitch, yaw, 0.0)
+
+	if viewmodel != null:
+		viewmodel.set_weapon(active_weapon)
+		var cd_max: float = maxf(float(weapon_cfg.get("fire_cooldown", 1.0)), 0.01)
+		viewmodel.update_visual(velocity, was_on_floor, weapon_cooldown / cd_max, delta)
+
+func _apply_body_orientation() -> void:
+	rig.rotation = Vector3(0.0, yaw, 0.0)
+
+func _can_stand_up() -> bool:
+	var space: PhysicsDirectSpaceState3D = get_world_3d().direct_space_state
+	var from_pt: Vector3 = global_position + Vector3(0.0, GameConstants.PLAYER_CROUCH_HEIGHT, 0.0)
+	var to_pt: Vector3 = global_position + Vector3(0.0, GameConstants.PLAYER_STAND_HEIGHT + 0.05, 0.0)
+	var q := PhysicsRayQueryParameters3D.create(from_pt, to_pt, GameConstants.LAYER_WORLD)
+	var hit: Dictionary = space.intersect_ray(q)
+	return hit.is_empty()
+
+func pack_authoritative_state() -> Array:
+	return [
+		player_id,
+		alive,
+		global_position,
+		velocity,
+		yaw,
+		pitch,
+		is_crouching,
+		was_on_floor,
+		jump_pad_cooldown,
+		health,
+		armor,
+		active_weapon,
+		weapon_cooldown,
+		severed_mask,
+		frags,
+		deaths,
+		ping_ms,
+		last_processed_input_tick,
+	]
