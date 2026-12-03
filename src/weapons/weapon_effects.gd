@@ -5,19 +5,31 @@ extends Node3D
 # Automatically no-ops when running on a headless dedicated server.
 
 const MAX_BLOOD_DECALS: int = 64
+const MAX_SCORCH_DECALS: int = 48
 const BLOOD_DECAL_LIFETIME_SEC: float = 24.0
+const SCORCH_DECAL_LIFETIME_SEC: float = 20.0
 
 var _rng := RandomNumberGenerator.new()
 var _blood_decal_tex: ImageTexture
+var _blood_orm_tex: ImageTexture
+var _blast_scorch_tex: ImageTexture
+var _rail_scorch_tex: ImageTexture
 var _blood_drop_mesh: SphereMesh
 var _blood_drop_mat: StandardMaterial3D
+var _smoke_puff_mesh: SphereMesh
+var _ember_mesh: SphereMesh
 var _blood_decals: Array[Decal] = []
+var _scorch_decals: Array[Decal] = []
 var _last_bounce_decal_msec: int = 0
 
 func _ready() -> void:
 	_rng.randomize()
 	if DisplayServer.get_name() != "headless":
 		_blood_decal_tex = _build_blood_splatter_texture()
+		_blood_orm_tex = _build_wet_orm_texture()
+		_blast_scorch_tex = _build_scorch_texture(false)
+		_rail_scorch_tex = _build_scorch_texture(true)
+
 		# Smooth elongated liquid blood droplet (never boxy/square)
 		_blood_drop_mesh = SphereMesh.new()
 		_blood_drop_mesh.radius = 0.036
@@ -32,6 +44,27 @@ func _ready() -> void:
 		_blood_drop_mat.emission = Color(0.24, 0.006, 0.008)
 		_blood_drop_mat.emission_energy_multiplier = 0.30
 		_blood_drop_mesh.material = _blood_drop_mat
+
+		_smoke_puff_mesh = SphereMesh.new()
+		_smoke_puff_mesh.radius = 0.24
+		_smoke_puff_mesh.height = 0.48
+		_smoke_puff_mesh.radial_segments = 8
+		_smoke_puff_mesh.rings = 5
+		var smat := StandardMaterial3D.new()
+		smat.albedo_color = Color(0.12, 0.12, 0.13, 0.65)
+		smat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		smat.roughness = 0.95
+		_smoke_puff_mesh.material = smat
+
+		_ember_mesh = SphereMesh.new()
+		_ember_mesh.radius = 0.025
+		_ember_mesh.height = 0.11
+		_ember_mesh.radial_segments = 6
+		_ember_mesh.rings = 4
+		var emat := StandardMaterial3D.new()
+		emat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		emat.albedo_color = Color(1.0, 0.72, 0.22)
+		_ember_mesh.material = emat
 
 func spawn_rail_beam(
 	start_pos: Vector3,
@@ -105,11 +138,18 @@ func spawn_rail_beam(
 	spiral.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	container.add_child(spiral)
 
-	# Impact flash at endpoint
+	# Shockwave plasma rings spaced along the rail beam
+	var ring_count: int = clampi(int(dist / 6.0), 2, 7)
+	var ring_mesh := TorusMesh.new()
+	ring_mesh.inner_radius = 0.08
+	ring_mesh.outer_radius = 0.115
+	ring_mesh.rings = 14
+	ring_mesh.ring_segments = 6
+
 	var flash := OmniLight3D.new()
 	flash.light_color = spiral_color
-	flash.light_energy = 5.0
-	flash.omni_range = 6.0
+	flash.light_energy = 6.5
+	flash.omni_range = 7.5
 	flash.position = Vector3(0.0, 0.0, -dist + 0.15)
 	container.add_child(flash)
 
@@ -119,9 +159,35 @@ func spawn_rail_beam(
 	tw.tween_property(spiral_mat, "albedo_color:a", 0.0, lifetime)
 	tw.tween_property(flash, "light_energy", 0.0, minf(lifetime * 0.45, 0.25))
 	tw.tween_property(spiral, "rotation:z", TAU * 0.75, lifetime)
+
+	for ri in range(ring_count):
+		var frac: float = float(ri + 1) / float(ring_count + 1)
+		var r_inst := MeshInstance3D.new()
+		r_inst.mesh = ring_mesh
+		r_inst.rotation.x = PI * 0.5
+		r_inst.position = Vector3(0.0, 0.0, -dist * frac)
+		r_inst.material_override = spiral_mat
+		r_inst.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		container.add_child(r_inst)
+		tw.tween_property(r_inst, "scale", Vector3.ONE * 2.4, lifetime * 0.65).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+
 	tw.chain().tween_callback(container.queue_free)
 
-func spawn_explosion(pos: Vector3, radius: float, color: Color = Color(1.0, 0.45, 0.12)) -> void:
+	# Molten rail scorch decal & spark burst at wall endpoint
+	if is_inside_tree():
+		var space: PhysicsDirectSpaceState3D = get_world_3d().direct_space_state
+		var q := PhysicsRayQueryParameters3D.create(end_pos - dir * 0.35, end_pos + dir * 0.45, GameConstants.LAYER_WORLD)
+		var hit: Dictionary = space.intersect_ray(q)
+		if not hit.is_empty():
+			place_scorch_decal(hit["position"] as Vector3, hit["normal"] as Vector3, 0.72, true)
+			spawn_sever_sparks(hit["position"] as Vector3, hit["normal"] as Vector3, spiral_color)
+
+func spawn_explosion(
+	pos: Vector3,
+	radius: float,
+	color: Color = Color(1.0, 0.45, 0.12),
+	hit_normal: Vector3 = Vector3.UP
+) -> void:
 	if DisplayServer.get_name() == "headless":
 		return
 
@@ -142,10 +208,10 @@ func spawn_explosion(pos: Vector3, radius: float, color: Color = Color(1.0, 0.45
 	var fb_mat := StandardMaterial3D.new()
 	fb_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	fb_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	fb_mat.albedo_color = Color(color.r, color.g, color.b, 0.92)
+	fb_mat.albedo_color = Color(color.r, color.g, color.b, 0.94)
 	fb_mat.emission_enabled = true
 	fb_mat.emission = color
-	fb_mat.emission_energy_multiplier = 4.0
+	fb_mat.emission_energy_multiplier = 4.6
 	fireball.material_override = fb_mat
 	root.add_child(fireball)
 
@@ -159,25 +225,79 @@ func spawn_explosion(pos: Vector3, radius: float, color: Color = Color(1.0, 0.45
 	var ring_mat := StandardMaterial3D.new()
 	ring_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	ring_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	ring_mat.albedo_color = Color(1.0, 0.85, 0.55, 0.75)
+	ring_mat.albedo_color = Color(1.0, 0.85, 0.55, 0.78)
 	ring.material_override = ring_mat
 	root.add_child(ring)
 
 	var light := OmniLight3D.new()
 	light.light_color = color
-	light.light_energy = 10.0
-	light.omni_range = radius * 2.4
+	light.light_energy = 12.0
+	light.light_volumetric_fog_energy = 2.8
+	light.omni_range = radius * 2.8
 	root.add_child(light)
 
-	var target_scale: float = maxf(radius * 0.75, 1.8)
+	var target_scale: float = maxf(radius * 0.78, 1.9)
 	var tw: Tween = root.create_tween()
 	tw.set_parallel(true)
 	tw.tween_property(fireball, "scale", Vector3.ONE * target_scale, 0.28).set_trans(Tween.TRANS_EXPO).set_ease(Tween.EASE_OUT)
 	tw.tween_property(fb_mat, "albedo_color:a", 0.0, 0.36)
-	tw.tween_property(ring, "scale", Vector3.ONE * (target_scale * 1.45), 0.32).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
-	tw.tween_property(ring_mat, "albedo_color:a", 0.0, 0.32)
-	tw.tween_property(light, "light_energy", 0.0, 0.26)
+	tw.tween_property(ring, "scale", Vector3.ONE * (target_scale * 1.55), 0.34).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+	tw.tween_property(ring_mat, "albedo_color:a", 0.0, 0.34)
+	tw.tween_property(light, "light_energy", 0.0, 0.28)
 	tw.chain().tween_callback(root.queue_free)
+
+	# Rising dark curling smoke plume + flying hot embers (CPUParticles3D)
+	if _smoke_puff_mesh != null:
+		var smoke := CPUParticles3D.new()
+		smoke.mesh = _smoke_puff_mesh
+		smoke.one_shot = true
+		smoke.explosiveness = 0.82
+		smoke.amount = 18
+		smoke.lifetime = 1.15
+		smoke.direction = hit_normal.normalized() if hit_normal.length_squared() > 0.01 else Vector3.UP
+		smoke.spread = 75.0
+		smoke.initial_velocity_min = 1.6
+		smoke.initial_velocity_max = 4.5
+		smoke.gravity = Vector3(0.0, 2.2, 0.0)
+		smoke.scale_amount_min = 0.65
+		smoke.scale_amount_max = 2.2
+		smoke.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		add_child(smoke)
+		smoke.global_position = pos
+		smoke.emitting = true
+		var sref: WeakRef = weakref(smoke)
+		get_tree().create_timer(1.4).timeout.connect(func() -> void:
+			var o: Variant = sref.get_ref()
+			if o != null and is_instance_valid(o):
+				(o as Node).queue_free()
+		)
+
+	if _ember_mesh != null:
+		var embers := CPUParticles3D.new()
+		embers.mesh = _ember_mesh
+		embers.one_shot = true
+		embers.explosiveness = 0.95
+		embers.amount = 26
+		embers.lifetime = 0.72
+		embers.direction = hit_normal.normalized() if hit_normal.length_squared() > 0.01 else Vector3.UP
+		embers.spread = 85.0
+		embers.initial_velocity_min = 5.5
+		embers.initial_velocity_max = 14.0
+		embers.gravity = Vector3(0.0, -16.0, 0.0)
+		embers.particle_flag_align_y = true
+		embers.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		add_child(embers)
+		embers.global_position = pos
+		embers.emitting = true
+		var eref: WeakRef = weakref(embers)
+		get_tree().create_timer(0.95).timeout.connect(func() -> void:
+			var o: Variant = eref.get_ref()
+			if o != null and is_instance_valid(o):
+				(o as Node).queue_free()
+		)
+
+	# Charred blast crater decal on impacted surface
+	place_scorch_decal(pos, hit_normal, clampf(radius * 0.62, 1.4, 2.8), false)
 
 # intensity: 0 = hit, 1 = limb sever (heavy spray + decals), 2 = full-body gib explosion (massive gore + decals)
 # Uses lightweight CPUParticles3D (1 node per burst instead of 50+ Tweened MeshInstances).
@@ -312,6 +432,8 @@ func place_blood_decal(surface_pos: Vector3, surface_normal: Vector3, size_meter
 
 	var decal := Decal.new()
 	decal.texture_albedo = _blood_decal_tex
+	if _blood_orm_tex != null:
+		decal.texture_orm = _blood_orm_tex # Wet glossy specular sheen on blood splatters!
 	decal.modulate = Color(
 		_rng.randf_range(0.75, 1.0),
 		_rng.randf_range(0.06, 0.14),
@@ -497,3 +619,83 @@ func spawn_sever_sparks(pos: Vector3, normal_dir: Vector3, spark_color: Color = 
 	tw.tween_property(mat, "albedo_color:a", 0.0, 0.30)
 	tw.tween_property(flash, "light_energy", 0.0, 0.18)
 	tw.chain().tween_callback(root.queue_free)
+
+func place_scorch_decal(surface_pos: Vector3, surface_normal: Vector3, size_meters: float, is_rail_molten: bool) -> void:
+	if DisplayServer.get_name() == "headless":
+		return
+	var tex: ImageTexture = _rail_scorch_tex if is_rail_molten else _blast_scorch_tex
+	if tex == null:
+		return
+
+	while _scorch_decals.size() >= MAX_SCORCH_DECALS:
+		var old_s: Decal = _scorch_decals.pop_front()
+		if is_instance_valid(old_s):
+			old_s.queue_free()
+
+	var decal := Decal.new()
+	decal.texture_albedo = tex
+	if is_rail_molten:
+		decal.texture_emission = tex
+		decal.emission_energy = 2.6
+	decal.size = Vector3(size_meters, 0.35, size_meters)
+	decal.cull_mask = 1
+	decal.upper_fade = 0.2
+	decal.lower_fade = 0.25
+	add_child(decal)
+
+	var n: Vector3 = surface_normal.normalized()
+	if n.length_squared() < 0.01:
+		n = Vector3.UP
+	var ref_z: Vector3 = Vector3.FORWARD if absf(n.dot(Vector3.FORWARD)) < 0.92 else Vector3.RIGHT
+	var x_axis: Vector3 = n.cross(ref_z).normalized()
+	var z_axis: Vector3 = x_axis.cross(n).normalized()
+	var aligned := Basis(x_axis, n, z_axis).rotated(n, _rng.randf_range(0.0, TAU))
+	decal.global_transform = Transform3D(aligned, surface_pos)
+
+	_scorch_decals.append(decal)
+	var sref: WeakRef = weakref(decal)
+	get_tree().create_timer(SCORCH_DECAL_LIFETIME_SEC).timeout.connect(func() -> void:
+		var obj: Variant = sref.get_ref()
+		if obj == null or not is_instance_valid(obj):
+			return
+		var d := obj as Decal
+		_scorch_decals.erase(d)
+		if not d.is_inside_tree():
+			d.queue_free()
+			return
+		var tw: Tween = d.create_tween()
+		tw.tween_property(d, "modulate:a", 0.0, 1.2)
+		tw.tween_callback(d.queue_free)
+	)
+
+func _build_wet_orm_texture() -> ImageTexture:
+	# R = AO (1.0), G = low glossy roughness (0.14), B = slight wet specular (0.12)
+	var img := Image.create(4, 4, false, Image.FORMAT_RGBA8)
+	img.fill(Color(1.0, 0.14, 0.12, 1.0))
+	return ImageTexture.create_from_image(img)
+
+func _build_scorch_texture(is_rail: bool) -> ImageTexture:
+	var sz: int = 128
+	var img := Image.create(sz, sz, false, Image.FORMAT_RGBA8)
+	img.fill(Color(0.0, 0.0, 0.0, 0.0))
+	var c := Vector2(sz * 0.5, sz * 0.5)
+	var noise := FastNoiseLite.new()
+	noise.frequency = 0.09
+	noise.seed = 9091 if is_rail else 4042
+	for y in range(sz):
+		for x in range(sz):
+			var p := Vector2(float(x), float(y))
+			var d: float = p.distance_to(c) / (sz * 0.48)
+			var n: float = noise.get_noise_2d(float(x), float(y)) * 0.22
+			var rad: float = d + n
+			if rad > 1.0:
+				continue
+			if is_rail:
+				var a: float = clampf((1.0 - rad) * 1.4, 0.0, 0.95)
+				var glow: float = clampf(1.0 - d * 2.2, 0.0, 1.0)
+				img.set_pixel(x, y, Color(lerpf(0.04, 0.22, glow), lerpf(0.06, 0.92, glow), lerpf(0.08, 1.0, glow), a))
+			else:
+				var a: float = pow(clampf(1.0 - rad, 0.0, 1.0), 1.35) * 0.88
+				var ember: float = clampf(1.0 - d * 3.0, 0.0, 1.0) * 0.28
+				img.set_pixel(x, y, Color(0.05 + ember, 0.04 + ember * 0.35, 0.04, a))
+	return ImageTexture.create_from_image(img)

@@ -60,6 +60,8 @@ var viewmodel: Viewmodel
 var base_fov: float = 105.0
 var zoom_fov: float = 42.0
 var zoom_alpha: float = 0.0
+var _cam_shake_trauma: float = 0.0
+var _shake_time: float = 0.0
 
 func get_player_id() -> int:
 	return player_id
@@ -124,6 +126,7 @@ func setup(
 		viewmodel = Viewmodel.new()
 		viewmodel.name = "Viewmodel"
 		camera.add_child(viewmodel)
+		viewmodel.set_variant(character_variant)
 
 		# Dedicated 56-deg FOV transparent SubViewport overlay sharing the same World3D lighting
 		# Eliminates wide-FOV vanishing-point stretch and prevents weapon clipping into walls
@@ -434,6 +437,9 @@ func get_zoom_sensitivity_scale() -> float:
 	var base_tan: float = maxf(tan(deg_to_rad(clampf(base_fov, 60.0, 140.0) * 0.5)), 0.01)
 	return clampf(cur_tan / base_tan, 0.15, 1.0)
 
+func add_camera_shake(trauma: float) -> void:
+	_cam_shake_trauma = clampf(_cam_shake_trauma + trauma, 0.0, 1.0)
+
 func update_local_camera(delta: float, weapon_cfg: Dictionary, zooming: bool = false) -> void:
 	if not is_local_player or camera_pivot == null:
 		return
@@ -442,10 +448,19 @@ func update_local_camera(delta: float, weapon_cfg: Dictionary, zooming: bool = f
 	if camera != null:
 		camera.fov = lerpf(base_fov, zoom_fov, zoom_alpha)
 
+	_cam_shake_trauma = maxf(_cam_shake_trauma - delta * 3.2, 0.0)
+	_shake_time += delta * 42.0
+	var shake_mag: float = _cam_shake_trauma * _cam_shake_trauma
+	var shake_rot := Vector3(
+		sin(_shake_time * 1.3) * 0.045 * shake_mag,
+		cos(_shake_time * 1.1) * 0.032 * shake_mag,
+		sin(_shake_time * 1.7) * 0.055 * shake_mag
+	)
+
 	_cam_error_offset = _cam_error_offset.lerp(Vector3.ZERO, minf(delta * 22.0, 1.0))
 	var eye_h: float = lerpf(GameConstants.PLAYER_EYE_STAND, GameConstants.PLAYER_EYE_CROUCH, _crouch_alpha)
 	camera_pivot.position = Vector3(0.0, eye_h, 0.0) + _cam_error_offset
-	camera_pivot.rotation = Vector3(pitch, yaw, 0.0)
+	camera_pivot.rotation = Vector3(pitch, yaw, 0.0) + shake_rot
 	if viewmodel_camera != null and camera != null:
 		viewmodel_camera.global_transform = camera.global_transform
 

@@ -8,13 +8,17 @@ const VIEWMODEL_RENDER_LAYER: int = 1 << 1 # Dedicated render layer 2 for 56-deg
 
 var _railgun_mesh: RailgunMesh
 var _rocket_mesh: RocketLauncherMesh
+var _hands_root: Node3D
+var _muzzle_light: OmniLight3D
 var _active_weapon: String = GameConstants.WEAPON_RAILGUN
+var _variant: String = "armored"
 
 var _base_pos := Vector3(0.23, -0.19, -0.54)
 var _recoil_z: float = 0.0
 var _recoil_pitch: float = 0.0
 var _switch_dip: float = 0.0
 var _bob_time: float = 0.0
+var _muzzle_flash_t: float = 0.0
 
 func _ready() -> void:
 	if DisplayServer.get_name() == "headless":
@@ -22,8 +26,76 @@ func _ready() -> void:
 	position = _base_pos
 	_build_railgun()
 	_build_rocket_launcher()
+	_build_first_person_hands(_variant)
+	_muzzle_light = OmniLight3D.new()
+	_muzzle_light.position = Vector3(0.0, 0.04, -0.58)
+	_muzzle_light.light_energy = 0.0
+	_muzzle_light.omni_range = 3.0
+	add_child(_muzzle_light)
 	_assign_render_layer_recursive(self)
 	set_weapon(GameConstants.WEAPON_RAILGUN)
+
+func set_variant(variant_name: String) -> void:
+	_variant = variant_name if not variant_name.is_empty() else "armored"
+	if DisplayServer.get_name() == "headless" or not is_inside_tree():
+		return
+	_build_first_person_hands(_variant)
+	_assign_render_layer_recursive(_hands_root)
+
+func _build_first_person_hands(variant_name: String) -> void:
+	if _hands_root != null and is_instance_valid(_hands_root):
+		_hands_root.queue_free()
+	_hands_root = Node3D.new()
+	_hands_root.name = "FirstPersonHands"
+	add_child(_hands_root)
+
+	var mats := ArmorMeshBuilder.ArmorMaterials.create(Color(0.20, 0.90, 1.0))
+	var forearm_mat: Material = mats.skin if variant_name == "commando" else mats.armor
+	var glove_mat: Material = mats.leather_glove if variant_name == "commando" else mats.armor_dark
+
+	# Right gloved hand & wrist gripping pistol grip
+	var r_arm := MeshInstance3D.new()
+	var rc := CylinderMesh.new()
+	rc.top_radius = 0.036
+	rc.bottom_radius = 0.044
+	rc.height = 0.24
+	rc.radial_segments = 12
+	r_arm.mesh = rc
+	r_arm.position = Vector3(0.035, -0.145, 0.285)
+	r_arm.rotation_degrees = Vector3(68.0, -14.0, -10.0)
+	r_arm.material_override = forearm_mat
+	_hands_root.add_child(r_arm)
+
+	var r_glove := MeshInstance3D.new()
+	var rg := BoxMesh.new()
+	rg.size = Vector3(0.068, 0.072, 0.088)
+	r_glove.mesh = rg
+	r_glove.position = Vector3(0.008, -0.105, 0.195)
+	r_glove.rotation_degrees = Vector3(14.0, 0.0, 0.0)
+	r_glove.material_override = glove_mat
+	_hands_root.add_child(r_glove)
+
+	# Left supporting forearm & gloved hand cradling under-barrel foregrip
+	var l_arm := MeshInstance3D.new()
+	var lc := CylinderMesh.new()
+	lc.top_radius = 0.035
+	lc.bottom_radius = 0.043
+	lc.height = 0.30
+	lc.radial_segments = 12
+	l_arm.mesh = lc
+	l_arm.position = Vector3(-0.145, -0.135, 0.035)
+	l_arm.rotation_degrees = Vector3(62.0, 42.0, 18.0)
+	l_arm.material_override = forearm_mat
+	_hands_root.add_child(l_arm)
+
+	var l_glove := MeshInstance3D.new()
+	var lg := BoxMesh.new()
+	lg.size = Vector3(0.072, 0.062, 0.092)
+	l_glove.mesh = lg
+	l_glove.position = Vector3(-0.025, -0.092, -0.115)
+	l_glove.rotation_degrees = Vector3(-12.0, 18.0, 0.0)
+	l_glove.material_override = glove_mat
+	_hands_root.add_child(l_glove)
 
 func _build_railgun() -> void:
 	_railgun_mesh = RailgunMesh.new()
@@ -65,6 +137,10 @@ func set_weapon(weapon_id: String) -> void:
 func trigger_recoil(amount: float) -> void:
 	_recoil_z = minf(_recoil_z + amount * 0.48, 0.22)
 	_recoil_pitch = minf(_recoil_pitch + amount * 0.55, 0.28)
+	_muzzle_flash_t = 0.09
+	if _muzzle_light != null:
+		_muzzle_light.light_color = Color(0.22, 0.92, 1.0) if _active_weapon == GameConstants.WEAPON_RAILGUN else Color(1.0, 0.55, 0.16)
+		_muzzle_light.light_energy = 7.0
 	if _active_weapon == GameConstants.WEAPON_RAILGUN and _railgun_mesh != null:
 		_railgun_mesh.trigger_fire_flash()
 	elif _active_weapon == GameConstants.WEAPON_ROCKET and _rocket_mesh != null:
@@ -88,6 +164,10 @@ func update_visual(velocity: Vector3, on_floor: bool, cooldown_ratio: float, del
 	var zoom_offset := Vector3(0.05 * zoom_alpha, -0.07 * zoom_alpha, 0.04 * zoom_alpha)
 	position = _base_pos + zoom_offset + Vector3(bob_x, -bob_y - _switch_dip, _recoil_z)
 	rotation = Vector3(_recoil_pitch - _switch_dip * 1.4, 0.0, 0.0)
+
+	if _muzzle_flash_t > 0.0 and _muzzle_light != null:
+		_muzzle_flash_t = maxf(_muzzle_flash_t - delta, 0.0)
+		_muzzle_light.light_energy = (_muzzle_flash_t / 0.09) * 7.0
 
 	var charge_01: float = 1.0 - clampf(cooldown_ratio, 0.0, 1.0)
 	if _railgun_mesh != null and _active_weapon == GameConstants.WEAPON_RAILGUN:

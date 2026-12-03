@@ -1,21 +1,25 @@
 class_name ArenaBuilder
 extends Node3D
 
-# Procedural Forward+ Vulkan PBR multi-tier Quake-style arena.
-# Features wide strafe-jump runways, angled ramp-slide inclines, ballistic jump pads,
-# upper railgun overlooks, NavigationRegion3D (baked from static colliders), and NavigationLink3D off-mesh links.
+# 2026 Forward+ Vulkan/Metal PBR multi-tier Quake-style arena ("The Foundry").
+# Features multi-channel Sobel-normal PBR surfaces, SDFGI + SSIL + SSR + Volumetric Fog,
+# box-projected ReflectionProbes, layered industrial architecture (buttresses, trusses, lamp fixtures,
+# railings), open-sky high-apex JumpPads, NavigationRegion3D, and NavigationLink3D off-mesh links.
 
 var spawn_points: Array[Transform3D] = []
 var jump_pads: Array[JumpPad] = []
 var pickups: Array[PickupItem] = []
 var nav_region: NavigationRegion3D
 var off_mesh_links: Array[NavigationLink3D] = []
+var world_environment: WorldEnvironment
 
 var _mat_floor: StandardMaterial3D
 var _mat_wall: StandardMaterial3D
 var _mat_trim_orange: StandardMaterial3D
 var _mat_trim_cyan: StandardMaterial3D
+var _mat_lamp_warm: StandardMaterial3D
 var _mat_metal: StandardMaterial3D
+var _mat_dark_steel: StandardMaterial3D
 var _mat_ramp: StandardMaterial3D
 var _is_headless: bool = false
 
@@ -24,6 +28,7 @@ func build_arena() -> void:
 	if not _is_headless:
 		_setup_environment()
 		_setup_materials()
+		_setup_reflection_probes()
 
 	nav_region = NavigationRegion3D.new()
 	nav_region.name = "ArenaNavigation"
@@ -36,119 +41,151 @@ func build_arena() -> void:
 	_build_shell_and_platforms(geo_root)
 	_build_ramps(geo_root)
 	_build_pillars_and_cover(geo_root)
+	if not _is_headless:
+		_build_architectural_detail(geo_root)
 	_build_jump_pads()
 	_build_pickups()
 	_build_spawn_points()
 	_build_nav_links()
 	_bake_navigation()
 
+func set_graphics_preset(ultra_2026: bool) -> void:
+	if _is_headless or world_environment == null or world_environment.environment == null:
+		return
+	var env: Environment = world_environment.environment
+	env.sdfgi_enabled = ultra_2026
+	env.ssil_enabled = ultra_2026
+	env.ssr_enabled = ultra_2026
+	env.volumetric_fog_enabled = ultra_2026
+	env.ssao_enabled = true
+	env.ambient_light_energy = 0.20 if ultra_2026 else 0.55
+
 func _setup_environment() -> void:
 	var env := Environment.new()
 	var sky := Sky.new()
 	var sky_mat := ProceduralSkyMaterial.new()
-	sky_mat.sky_top_color = Color(0.05, 0.08, 0.14)
-	sky_mat.sky_horizon_color = Color(0.17, 0.20, 0.25)
-	sky_mat.ground_bottom_color = Color(0.04, 0.05, 0.07)
-	sky_mat.ground_horizon_color = Color(0.11, 0.13, 0.17)
-	sky_mat.sun_angle_max = 18.0
+	sky_mat.sky_top_color = Color(0.03, 0.06, 0.12)
+	sky_mat.sky_horizon_color = Color(0.22, 0.20, 0.22)
+	sky_mat.sky_curve = 0.14
+	sky_mat.ground_bottom_color = Color(0.03, 0.04, 0.06)
+	sky_mat.ground_horizon_color = Color(0.10, 0.12, 0.15)
+	sky_mat.sun_angle_max = 14.0
+	sky_mat.sun_curve = 0.12
 	sky.sky_material = sky_mat
 
 	env.background_mode = Environment.BG_SKY
 	env.sky = sky
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
-	env.ambient_light_energy = 0.65
+	env.ambient_light_energy = 0.20
+	env.reflected_light_source = Environment.REFLECTION_SOURCE_SKY
+
+	# ACES Filmic tonemapping + subtle contrast/saturation punch
 	env.tonemap_mode = Environment.TONE_MAPPER_ACES
+	env.tonemap_exposure = 1.08
+	env.tonemap_white = 6.0
+	env.adjustment_enabled = true
+	env.adjustment_contrast = 1.08
+	env.adjustment_saturation = 1.12
+
+	# 2026 Forward+ Global Illumination, Contact Shadows & Reflections
+	env.sdfgi_enabled = true
+	env.sdfgi_use_occlusion = true
+	env.sdfgi_bounce_feedback = 0.65
+	env.sdfgi_cascades = 3
+	env.sdfgi_min_cell_size = 0.35
+	env.sdfgi_energy = 1.1
+
 	env.ssao_enabled = true
-	env.ssao_radius = 1.4
-	env.ssao_intensity = 1.2
+	env.ssao_radius = 1.6
+	env.ssao_intensity = 1.65
+	env.ssao_power = 1.4
+
+	env.ssil_enabled = true
+	env.ssil_radius = 3.5
+	env.ssil_intensity = 0.85
+
+	env.ssr_enabled = true
+	env.ssr_max_steps = 32
+	env.ssr_fade_in = 0.18
+	env.ssr_fade_out = 1.6
+
+	# Subtle volumetric god-rays slicing down from the skylight trusses
+	env.volumetric_fog_enabled = true
+	env.volumetric_fog_density = 0.009
+	env.volumetric_fog_albedo = Color(0.76, 0.82, 0.90)
+	env.volumetric_fog_emission = Color(0.02, 0.03, 0.045)
+	env.volumetric_fog_anisotropy = 0.58
+	env.volumetric_fog_length = 64.0
+	env.volumetric_fog_sky_affect = 0.35
+
+	# Crisp HDR bloom on emissives (rail coils, jump pads, lamp fixtures)
 	env.glow_enabled = true
-	env.glow_intensity = 0.45
-	env.glow_bloom = 0.12
-	env.glow_hdr_threshold = 1.15
-	env.fog_enabled = true
-	env.fog_light_color = Color(0.09, 0.11, 0.15)
-	env.fog_density = 0.004
+	env.glow_normalized = true
+	env.glow_intensity = 0.42
+	env.glow_strength = 0.92
+	env.glow_bloom = 0.14
+	env.glow_hdr_threshold = 1.08
+	env.glow_blend_mode = Environment.GLOW_BLEND_MODE_SOFTLIGHT
 
-	var world_env := WorldEnvironment.new()
-	world_env.name = "WorldEnvironment"
-	world_env.environment = env
-	add_child(world_env)
+	world_environment = WorldEnvironment.new()
+	world_environment.name = "WorldEnvironment"
+	world_environment.environment = env
+	add_child(world_environment)
 
+	# Strong angled sunset-industrial sunlight casting dramatic truss shadows & volumetric shafts
 	var sun := DirectionalLight3D.new()
 	sun.name = "ArenaSun"
-	sun.light_color = Color(0.95, 0.90, 0.82)
-	sun.light_energy = 1.65
+	sun.light_color = Color(1.0, 0.88, 0.74)
+	sun.light_energy = 2.35
+	sun.light_volumetric_fog_energy = 2.6
 	sun.shadow_enabled = true
-	sun.directional_shadow_max_distance = 90.0
-	sun.rotation_degrees = Vector3(-48.0, 32.0, 0.0)
+	sun.shadow_blur = 1.4
+	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS
+	sun.directional_shadow_max_distance = 95.0
+	sun.rotation_degrees = Vector3(-44.0, 28.0, 0.0)
 	add_child(sun)
 
-	# Warm industrial ceiling floodlights + cool accent fill in the center pit
-	var light_positions: Array[Dictionary] = [
-		{"pos": Vector3(0.0, 11.5, 0.0), "color": Color(0.55, 0.82, 1.0), "energy": 3.5, "range": 28.0},
-		{"pos": Vector3(-16.0, 9.5, 0.0), "color": Color(1.0, 0.72, 0.45), "energy": 3.2, "range": 24.0},
-		{"pos": Vector3(16.0, 9.5, 0.0), "color": Color(1.0, 0.72, 0.45), "energy": 3.2, "range": 24.0},
-		{"pos": Vector3(0.0, 9.5, -14.0), "color": Color(0.45, 0.85, 1.0), "energy": 2.8, "range": 22.0},
-		{"pos": Vector3(0.0, 9.5, 14.0), "color": Color(1.0, 0.56, 0.28), "energy": 2.8, "range": 22.0},
+func _setup_reflection_probes() -> void:
+	var probes: Array[Dictionary] = [
+		{"name": "ProbeCenter", "pos": Vector3(0.0, 6.0, 0.0), "size": Vector3(52.0, 18.0, 44.0)},
+		{"name": "ProbeNorth", "pos": Vector3(0.0, 6.5, -15.5), "size": Vector3(32.0, 12.0, 12.0)},
+		{"name": "ProbeSouth", "pos": Vector3(0.0, 6.5, 15.5), "size": Vector3(32.0, 12.0, 12.0)},
 	]
-	for spec in light_positions:
-		var omni := OmniLight3D.new()
-		omni.position = spec["pos"]
-		omni.light_color = spec["color"]
-		omni.light_energy = float(spec["energy"])
-		omni.omni_range = float(spec["range"])
-		omni.shadow_enabled = false
-		add_child(omni)
+	for spec in probes:
+		var rp := ReflectionProbe.new()
+		rp.name = str(spec["name"])
+		rp.position = spec["pos"] as Vector3
+		rp.size = spec["size"] as Vector3
+		rp.box_projection = true
+		rp.interior = false
+		rp.intensity = 0.85
+		rp.update_mode = ReflectionProbe.UPDATE_ONCE
+		add_child(rp)
 
 func _setup_materials() -> void:
-	var noise := FastNoiseLite.new()
-	noise.noise_type = FastNoiseLite.TYPE_SIMPLEX_SMOOTH
-	noise.frequency = 0.06
-	noise.fractal_octaves = 3
-
-	var noise_tex := NoiseTexture2D.new()
-	noise_tex.width = 256
-	noise_tex.height = 256
-	noise_tex.seamless = true
-	noise_tex.noise = noise
-
-	_mat_floor = StandardMaterial3D.new()
-	_mat_floor.albedo_color = Color(0.20, 0.22, 0.25)
-	_mat_floor.roughness = 0.62
-	_mat_floor.metallic = 0.15
-	_mat_floor.roughness_texture = noise_tex
-	_mat_floor.uv1_triplanar = true
-	_mat_floor.uv1_scale = Vector3(0.25, 0.25, 0.25)
-
-	_mat_wall = StandardMaterial3D.new()
-	_mat_wall.albedo_color = Color(0.14, 0.16, 0.19)
-	_mat_wall.roughness = 0.74
-	_mat_wall.metallic = 0.22
-	_mat_wall.roughness_texture = noise_tex
-	_mat_wall.uv1_triplanar = true
-	_mat_wall.uv1_scale = Vector3(0.22, 0.22, 0.22)
-
-	_mat_metal = StandardMaterial3D.new()
-	_mat_metal.albedo_color = Color(0.26, 0.29, 0.34)
-	_mat_metal.roughness = 0.34
-	_mat_metal.metallic = 0.78
-
-	_mat_ramp = StandardMaterial3D.new()
-	_mat_ramp.albedo_color = Color(0.24, 0.26, 0.28)
-	_mat_ramp.roughness = 0.42
-	_mat_ramp.metallic = 0.55
+	_mat_floor = PbrTextureFactory.get_material("concrete_floor")
+	_mat_wall = PbrTextureFactory.get_material("bulkhead_wall")
+	_mat_metal = PbrTextureFactory.get_material("diamond_catwalk")
+	_mat_dark_steel = PbrTextureFactory.get_material("dark_steel_trim")
+	_mat_ramp = PbrTextureFactory.get_material("ramp_tread")
 
 	_mat_trim_orange = StandardMaterial3D.new()
-	_mat_trim_orange.albedo_color = Color(1.0, 0.44, 0.14)
+	_mat_trim_orange.albedo_color = Color(1.0, 0.44, 0.12)
 	_mat_trim_orange.emission_enabled = true
-	_mat_trim_orange.emission = Color(1.0, 0.44, 0.14)
-	_mat_trim_orange.emission_energy_multiplier = 2.0
+	_mat_trim_orange.emission = Color(1.0, 0.44, 0.12)
+	_mat_trim_orange.emission_energy_multiplier = 2.6
 
 	_mat_trim_cyan = StandardMaterial3D.new()
-	_mat_trim_cyan.albedo_color = Color(0.16, 0.88, 1.0)
+	_mat_trim_cyan.albedo_color = Color(0.14, 0.90, 1.0)
 	_mat_trim_cyan.emission_enabled = true
-	_mat_trim_cyan.emission = Color(0.16, 0.88, 1.0)
-	_mat_trim_cyan.emission_energy_multiplier = 2.0
+	_mat_trim_cyan.emission = Color(0.14, 0.90, 1.0)
+	_mat_trim_cyan.emission_energy_multiplier = 2.6
+
+	_mat_lamp_warm = StandardMaterial3D.new()
+	_mat_lamp_warm.albedo_color = Color(1.0, 0.84, 0.62)
+	_mat_lamp_warm.emission_enabled = true
+	_mat_lamp_warm.emission = Color(1.0, 0.78, 0.48)
+	_mat_lamp_warm.emission_energy_multiplier = 4.2
 
 func _add_box(
 	parent: Node3D,
@@ -182,7 +219,13 @@ func _add_box(
 	parent.add_child(sb)
 	return sb
 
-func _add_visual_strip(parent: Node3D, center: Vector3, size: Vector3, mat: Material) -> void:
+func _add_visual_box(
+	parent: Node3D,
+	center: Vector3,
+	size: Vector3,
+	mat: Material,
+	rot_deg: Vector3 = Vector3.ZERO
+) -> void:
 	if _is_headless:
 		return
 	var mi := MeshInstance3D.new()
@@ -190,6 +233,7 @@ func _add_visual_strip(parent: Node3D, center: Vector3, size: Vector3, mat: Mate
 	mesh.size = size
 	mi.mesh = mesh
 	mi.position = center
+	mi.rotation_degrees = rot_deg
 	mi.material_override = mat
 	parent.add_child(mi)
 
@@ -197,30 +241,14 @@ func _build_shell_and_platforms(parent: Node3D) -> void:
 	# Main arena ground slab (48m x 40m, top surface at Y = 0.0)
 	_add_box(parent, "GroundFloor", Vector3(0.0, -0.5, 0.0), Vector3(48.0, 1.0, 40.0), _mat_floor)
 
-	# Perimeter walls (16m high) + industrial ceiling skylight ribs
+	# Perimeter walls (16m high)
 	_add_box(parent, "WallNorth", Vector3(0.0, 8.0, -20.5), Vector3(50.0, 16.0, 1.0), _mat_wall)
 	_add_box(parent, "WallSouth", Vector3(0.0, 8.0, 20.5), Vector3(50.0, 16.0, 1.0), _mat_wall)
 	_add_box(parent, "WallWest", Vector3(-24.5, 8.0, 0.0), Vector3(1.0, 16.0, 40.0), _mat_wall)
 	_add_box(parent, "WallEast", Vector3(24.5, 8.0, 0.0), Vector3(1.0, 16.0, 40.0), _mat_wall)
 
-	# Overhead structural steel beams framing the open sky
-	for zb in [-12.0, 0.0, 12.0]:
-		_add_visual_strip(parent, Vector3(0.0, 15.2, zb), Vector3(48.0, 0.7, 0.9), _mat_metal)
-
-	# Glowing architectural trim lines along perimeter walls (Cyan North vs Orange South orientation)
-	_add_visual_strip(parent, Vector3(0.0, 4.6, -19.95), Vector3(46.0, 0.18, 0.1), _mat_trim_cyan)
-	_add_visual_strip(parent, Vector3(0.0, 4.6, 19.95), Vector3(46.0, 0.18, 0.1), _mat_trim_orange)
-	_add_visual_strip(parent, Vector3(-23.95, 4.6, 0.0), Vector3(0.1, 0.16, 38.0), _mat_trim_cyan)
-	_add_visual_strip(parent, Vector3(23.95, 4.6, 0.0), Vector3(0.1, 0.16, 38.0), _mat_trim_orange)
-
 	# Central raised combat dais (step-up friendly 0.44m curb, compact 7m x 7m for wide jump-pad approaches)
 	_add_box(parent, "CenterDaisBase", Vector3(0.0, 0.22, 0.0), Vector3(7.0, 0.44, 7.0), _mat_metal)
-	_add_visual_strip(parent, Vector3(0.0, 0.45, -3.45), Vector3(6.6, 0.05, 0.12), _mat_trim_cyan)
-	_add_visual_strip(parent, Vector3(0.0, 0.45, 3.45), Vector3(6.6, 0.05, 0.12), _mat_trim_orange)
-
-	# Floor runway guide strips pointing directly toward North/South jump pads
-	_add_visual_strip(parent, Vector3(0.0, 0.02, -5.2), Vector3(0.35, 0.03, 2.2), _mat_trim_cyan)
-	_add_visual_strip(parent, Vector3(0.0, 0.02, 5.2), Vector3(0.35, 0.03, 2.2), _mat_trim_orange)
 
 	# West & East elevated catwalks (top surface at Y = 4.4m, edge at X = +-14.5m)
 	_add_box(parent, "DeckWest", Vector3(-19.25, 4.15, 0.0), Vector3(9.5, 0.5, 24.0), _mat_metal)
@@ -229,26 +257,17 @@ func _build_shell_and_platforms(parent: Node3D) -> void:
 	# North & South Railgun overlook balconies (top surface at Y = 4.4m, front lip at Z = +-12.5m)
 	_add_box(parent, "OverlookNorth", Vector3(0.0, 4.15, -16.25), Vector3(29.0, 0.5, 7.5), _mat_metal)
 	_add_box(parent, "OverlookSouth", Vector3(0.0, 4.15, 16.25), Vector3(29.0, 0.5, 7.5), _mat_metal)
-	_add_visual_strip(parent, Vector3(0.0, 4.42, -12.52), Vector3(28.0, 0.08, 0.10), _mat_trim_cyan)
-	_add_visual_strip(parent, Vector3(0.0, 4.42, 12.52), Vector3(28.0, 0.08, 0.10), _mat_trim_orange)
 
 	# Elevated central skybridge spanning West <-> East (Y = 4.4m, clean 3.2m width)
 	_add_box(parent, "CenterSkybridge", Vector3(0.0, 4.15, 0.0), Vector3(29.0, 0.5, 3.2), _mat_metal)
-	_add_visual_strip(parent, Vector3(0.0, 4.42, -1.55), Vector3(27.0, 0.08, 0.08), _mat_trim_cyan)
-	_add_visual_strip(parent, Vector3(0.0, 4.42, 1.55), Vector3(27.0, 0.08, 0.08), _mat_trim_orange)
 
 func _build_ramps(parent: Node3D) -> void:
-	# 4 long, smooth ~24-degree ramps linking the ground runways directly to West/East decks.
-	# Tuned specifically for ramp-sliding, circle-jump launches, and seamless NavMesh climbing.
-	# Ramp length ~10.6m rising 4.4m (angle ~24.5 deg).
 	var ramp_len: float = 10.6
 	var ramp_width: float = 4.2
 	var ramp_thick: float = 0.5
 	var ramp_angle: float = 24.5
 
-	# West-North ramp (climbs toward -X onto DeckWest)
 	_add_box(parent, "RampWN", Vector3(-9.3, 2.0, -7.5), Vector3(ramp_len, ramp_thick, ramp_width), _mat_ramp, Vector3(0.0, 0.0, -ramp_angle))
-	# East-South ramp (climbs toward +X onto DeckEast)
 	_add_box(parent, "RampES", Vector3(9.3, 2.0, 7.5), Vector3(ramp_len, ramp_thick, ramp_width), _mat_ramp, Vector3(0.0, 0.0, ramp_angle))
 
 	# Dedicated low ramp-slide kicker wedges in open mid-lanes (completely clear of all jump pads)
@@ -256,7 +275,6 @@ func _build_ramps(parent: Node3D) -> void:
 	_add_box(parent, "KickerSouth", Vector3(-8.5, 0.65, 3.8), Vector3(4.2, 0.40, 2.8), _mat_ramp, Vector3(0.0, 0.0, -22.0))
 
 func _build_pillars_and_cover(parent: Node3D) -> void:
-	# Structural arena columns supporting upper decks + breaking sightlines
 	var pillars: Array[Vector3] = [
 		Vector3(-13.8, 4.5, -11.5),
 		Vector3(13.8, 4.5, -11.5),
@@ -269,16 +287,88 @@ func _build_pillars_and_cover(parent: Node3D) -> void:
 		var p: Vector3 = pillars[i]
 		var h: float = 9.0 if i < 4 else 4.2
 		_add_box(parent, "Pillar_%d" % i, p, Vector3(1.5, h, 1.5), _mat_wall)
+		# Layered dark steel column capital & plinth collar (visual detail)
+		_add_visual_box(parent, Vector3(p.x, 0.35, p.z), Vector3(1.88, 0.70, 1.88), _mat_dark_steel)
+		_add_visual_box(parent, Vector3(p.x, 4.15, p.z), Vector3(1.86, 0.56, 1.86), _mat_dark_steel)
 
 	# Low cover blocks on upper overlooks for railgun peeking
-	_add_box(parent, "CoverNorthL", Vector3(-6.0, 5.2, -13.2), Vector3(2.8, 1.6, 0.6), _mat_wall)
-	_add_box(parent, "CoverNorthR", Vector3(6.0, 5.2, -13.2), Vector3(2.8, 1.6, 0.6), _mat_wall)
-	_add_box(parent, "CoverSouthL", Vector3(-6.0, 5.2, 13.2), Vector3(2.8, 1.6, 0.6), _mat_wall)
-	_add_box(parent, "CoverSouthR", Vector3(6.0, 5.2, 13.2), Vector3(2.8, 1.6, 0.6), _mat_wall)
+	_add_box(parent, "CoverNorthL", Vector3(-6.0, 5.2, -13.2), Vector3(2.8, 1.6, 0.6), _mat_dark_steel)
+	_add_box(parent, "CoverNorthR", Vector3(6.0, 5.2, -13.2), Vector3(2.8, 1.6, 0.6), _mat_dark_steel)
+	_add_box(parent, "CoverSouthL", Vector3(-6.0, 5.2, 13.2), Vector3(2.8, 1.6, 0.6), _mat_dark_steel)
+	_add_box(parent, "CoverSouthR", Vector3(6.0, 5.2, 13.2), Vector3(2.8, 1.6, 0.6), _mat_dark_steel)
+
+# Purely visual layered industrial architecture (zero physics or NavMesh overhead)
+func _build_architectural_detail(parent: Node3D) -> void:
+	var det := Node3D.new()
+	det.name = "ArchitecturalDetail"
+	parent.add_child(det)
+
+	# 1. Overhead structural skylight steel trusses (cast dramatic god-ray shadows)
+	for zb in [-14.0, -7.0, 0.0, 7.0, 14.0]:
+		_add_visual_box(det, Vector3(0.0, 15.2, zb), Vector3(48.0, 0.85, 1.05), _mat_dark_steel)
+		_add_visual_box(det, Vector3(0.0, 14.55, zb), Vector3(48.0, 0.25, 1.40), _mat_dark_steel)
+	for xb in [-14.0, 0.0, 14.0]:
+		_add_visual_box(det, Vector3(xb, 15.5, 0.0), Vector3(0.9, 0.7, 40.0), _mat_dark_steel)
+
+	# 2. Deep concrete/steel perimeter wall buttresses & diagonal knee-braces
+	for xb in [-18.0, -10.0, 0.0, 10.0, 18.0]:
+		for sz in [-1.0, 1.0]:
+			var wz: float = sz * 19.65
+			_add_visual_box(det, Vector3(xb, 8.0, wz), Vector3(1.4, 16.0, 0.9), _mat_dark_steel)
+			_add_visual_box(det, Vector3(xb, 13.8, sz * 18.5), Vector3(0.85, 3.2, 0.85), _mat_dark_steel, Vector3(sz * 38.0, 0.0, 0.0))
+
+	for zb in [-14.0, -6.0, 6.0, 14.0]:
+		for sx in [-1.0, 1.0]:
+			var wx: float = sx * 23.65
+			_add_visual_box(det, Vector3(wx, 8.0, zb), Vector3(0.9, 16.0, 1.4), _mat_dark_steel)
+			_add_visual_box(det, Vector3(sx * 22.5, 13.8, zb), Vector3(0.85, 3.2, 0.85), _mat_dark_steel, Vector3(0.0, 0.0, -sx * 38.0))
+
+	# 3. Under-deck steel support trusses beneath balconies & central skybridge
+	for sx in [-1.0, 1.0]:
+		for zb in [-8.0, 0.0, 8.0]:
+			_add_visual_box(det, Vector3(sx * 15.4, 3.55, zb), Vector3(2.2, 0.45, 0.45), _mat_dark_steel, Vector3(0.0, 0.0, sx * 32.0))
+	for xb in [-10.0, -4.0, 4.0, 10.0]:
+		_add_visual_box(det, Vector3(xb, 3.72, 0.0), Vector3(0.42, 0.45, 3.4), _mat_dark_steel)
+
+	# 4. Glowing faction-orientation architectural trims & dais/jump-pad runway inlays
+	_add_visual_box(det, Vector3(0.0, 4.65, -19.92), Vector3(46.0, 0.16, 0.10), _mat_trim_cyan)
+	_add_visual_box(det, Vector3(0.0, 4.65, 19.92), Vector3(46.0, 0.16, 0.10), _mat_trim_orange)
+	_add_visual_box(det, Vector3(0.0, 4.42, -12.50), Vector3(28.5, 0.08, 0.12), _mat_trim_cyan)
+	_add_visual_box(det, Vector3(0.0, 4.42, 12.50), Vector3(28.5, 0.08, 0.12), _mat_trim_orange)
+	_add_visual_box(det, Vector3(0.0, 4.42, -1.56), Vector3(27.5, 0.07, 0.08), _mat_trim_cyan)
+	_add_visual_box(det, Vector3(0.0, 4.42, 1.56), Vector3(27.5, 0.07, 0.08), _mat_trim_orange)
+
+	# Central dais steel curb & under-glow trim
+	_add_visual_box(det, Vector3(0.0, 0.45, -3.45), Vector3(6.8, 0.06, 0.14), _mat_trim_cyan)
+	_add_visual_box(det, Vector3(0.0, 0.45, 3.45), Vector3(6.8, 0.06, 0.14), _mat_trim_orange)
+	_add_visual_box(det, Vector3(0.0, 0.02, -5.2), Vector3(0.32, 0.03, 2.2), _mat_trim_cyan)
+	_add_visual_box(det, Vector3(0.0, 0.02, 5.2), Vector3(0.32, 0.03, 2.2), _mat_trim_orange)
+
+	# 5. Industrial Ceiling Lamp Fixtures with real physical housings & dynamic lights
+	var fixtures: Array[Dictionary] = [
+		{"pos": Vector3(0.0, 14.1, 0.0), "color": Color(0.48, 0.85, 1.0), "energy": 5.2, "range": 32.0, "mat": _mat_trim_cyan},
+		{"pos": Vector3(-18.5, 11.2, 0.0), "color": Color(1.0, 0.72, 0.42), "energy": 4.8, "range": 26.0, "mat": _mat_lamp_warm},
+		{"pos": Vector3(18.5, 11.2, 0.0), "color": Color(1.0, 0.72, 0.42), "energy": 4.8, "range": 26.0, "mat": _mat_lamp_warm},
+		{"pos": Vector3(0.0, 11.2, -15.5), "color": Color(0.38, 0.88, 1.0), "energy": 4.4, "range": 24.0, "mat": _mat_trim_cyan},
+		{"pos": Vector3(0.0, 11.2, 15.5), "color": Color(1.0, 0.56, 0.24), "energy": 4.4, "range": 24.0, "mat": _mat_trim_orange},
+	]
+	for f in fixtures:
+		var fp: Vector3 = f["pos"] as Vector3
+		# Industrial steel lamp hood + glowing diffuser bar
+		_add_visual_box(det, fp + Vector3(0.0, 0.32, 0.0), Vector3(2.4, 0.35, 1.1), _mat_dark_steel)
+		_add_visual_box(det, fp + Vector3(0.0, 0.12, 0.0), Vector3(2.0, 0.10, 0.65), f["mat"] as Material)
+
+		var omni := OmniLight3D.new()
+		omni.position = fp + Vector3(0.0, -0.35, 0.0)
+		omni.light_color = f["color"] as Color
+		omni.light_energy = float(f["energy"])
+		omni.light_volumetric_fog_energy = 1.6
+		omni.omni_range = float(f["range"])
+		omni.omni_attenuation = 1.4
+		omni.shadow_enabled = false
+		add_child(omni)
 
 func _build_jump_pads() -> void:
-	# All 4 Jump Pads are positioned well out in open courtyard airspace (5m+ clear of balcony lips)
-	# and use high-apex ballistic arcs (2.5m clearance above target) so players NEVER hit the lower ceiling.
 	var pad_configs: Array[Dictionary] = [
 		{
 			"pos": Vector3(-9.5, 0.0, 8.8),
@@ -339,7 +429,6 @@ func _build_spawn_points() -> void:
 		spawn_points.append(Transform3D(b, sp["pos"] as Vector3))
 
 func _build_nav_links() -> void:
-	# Off-mesh NavigationLink3D connections for every JumpPad so bots actively route via jump pads
 	for i in range(jump_pads.size()):
 		var pad: JumpPad = jump_pads[i]
 		var link := NavigationLink3D.new()
@@ -353,7 +442,6 @@ func _build_nav_links() -> void:
 		add_child(link)
 		off_mesh_links.append(link)
 
-	# Drop-off off-mesh links from upper ledges down to ground floor
 	var drops: Array[Array] = [
 		[Vector3(0.0, 4.45, -12.4), Vector3(0.0, 0.1, -7.5)],
 		[Vector3(0.0, 4.45, 12.4), Vector3(0.0, 0.1, 7.5)],

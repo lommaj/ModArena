@@ -133,10 +133,16 @@ static func run(host_node: Node) -> int:
 		push_error("[SelfTest] Piercing lag-comp rewind failed: got %d hits" % hits.size())
 		failures += 1
 
-	# 5. Arena NavMesh + Off-Mesh Jump Links + UI construction sanity check
-	var arena := ArenaBuilder.new()
-	test_world.add_child(arena)
-	arena.build_arena()
+	# 5. Arena MapLoader + NavMesh + Off-Mesh Jump Links + PBR Normal-Map Factory + UI check
+	var pbr_floor: StandardMaterial3D = PbrTextureFactory.get_material("concrete_floor")
+	if pbr_floor == null or not pbr_floor.normal_enabled or pbr_floor.albedo_texture == null:
+		push_error("[SelfTest] PbrTextureFactory failed to generate normal-mapped PBR material.")
+		failures += 1
+	if ModConfigLoader.get_map("dm_foundry").is_empty() or ModConfigLoader.get_skin("commando").is_empty():
+		push_error("[SelfTest] ModConfigLoader missing registered dm_foundry map or commando skin.")
+		failures += 1
+
+	var arena: ArenaBuilder = MapLoader.load_map(test_world, "dm_foundry")
 	if arena.jump_pads.size() < 4 or arena.off_mesh_links.size() < 8:
 		push_error("[SelfTest] Arena missing jump pads or off-mesh navigation links.")
 		failures += 1

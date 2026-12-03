@@ -15,6 +15,8 @@ var is_dedicated_server: bool = false
 var local_player_id: int = 0
 var local_player_name: String = "Ranger"
 var local_player_variant: String = "armored"
+var active_map_id: String = "dm_foundry"
+var ultra_graphics: bool = true
 var server_tick: int = 0
 var client_tick: int = 0
 
@@ -226,11 +228,14 @@ func remove_one_bot() -> void:
 	var bid: int = int(bot_keys[bot_keys.size() - 1])
 	_server_remove_player(bid)
 
+func set_graphics_preset(ultra_2026: bool) -> void:
+	ultra_graphics = ultra_2026
+	if arena != null:
+		arena.set_graphics_preset(ultra_2026)
+
 func _init_world() -> void:
-	arena = ArenaBuilder.new()
-	arena.name = "Arena"
-	add_child(arena)
-	arena.build_arena()
+	arena = MapLoader.load_map(self, active_map_id)
+	arena.set_graphics_preset(ultra_graphics)
 
 	weapon_effects = WeaponEffects.new()
 	weapon_effects.name = "WeaponEffects"
@@ -1080,7 +1085,7 @@ func rpc_spawn_rocket(
 			sh.rig.trigger_world_fire_recoil(true)
 
 @rpc("authority", "call_local", "reliable")
-func rpc_detonate_rocket(rocket_id: int, hit_pos: Vector3, _hit_normal: Vector3, splash_radius: float) -> void:
+func rpc_detonate_rocket(rocket_id: int, hit_pos: Vector3, hit_normal: Vector3, splash_radius: float) -> void:
 	if _active_rockets.has(rocket_id):
 		var r: ProjectileRocket = _active_rockets[rocket_id]
 		_active_rockets.erase(rocket_id)
@@ -1091,8 +1096,14 @@ func rpc_detonate_rocket(rocket_id: int, hit_pos: Vector3, _hit_normal: Vector3,
 	var cfg: Dictionary = ModConfigLoader.get_weapon(GameConstants.WEAPON_ROCKET)
 	var ec: Array = cfg.get("explosion_color", [1.0, 0.45, 0.12])
 	var col := Color(float(ec[0]), float(ec[1]), float(ec[2]))
-	weapon_effects.spawn_explosion(hit_pos, splash_radius, col)
+	weapon_effects.spawn_explosion(hit_pos, splash_radius, col, hit_normal)
 	AudioSynth.play_3d("rocket_explode", hit_pos, self, -1.0)
+	var lp: PlayerCharacter = get_local_player()
+	if lp != null and lp.alive:
+		var dist: float = lp.global_position.distance_to(hit_pos)
+		var shake_range: float = splash_radius * 3.4
+		if dist < shake_range:
+			lp.add_camera_shake(clampf(1.0 - (dist / shake_range), 0.15, 1.0) * 0.85)
 
 @rpc("authority", "call_local", "reliable")
 func rpc_gore_event(

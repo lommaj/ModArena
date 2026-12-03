@@ -37,6 +37,7 @@ func _ready() -> void:
 	menu.remove_bot_requested.connect(func() -> void: match_manager.remove_one_bot())
 	menu.reload_mods_requested.connect(func() -> void: ModConfigLoader.reload_all(true))
 	menu.toggle_debug_requested.connect(_toggle_debug_overlay)
+	menu.graphics_preset_toggled.connect(func(ultra: bool) -> void: match_manager.set_graphics_preset(ultra))
 	menu.sensitivity_changed.connect(func(v: float) -> void: match_manager.set_mouse_sensitivity(v))
 	menu.fov_changed.connect(func(v: float) -> void: match_manager.set_local_fov(v))
 
@@ -73,6 +74,8 @@ func _handle_cli_startup() -> void:
 			player_name = arg.substr(7)
 		elif arg.begins_with("--variant="):
 			player_variant = arg.substr(10)
+		elif arg.begins_with("--map="):
+			match_manager.active_map_id = arg.substr(6)
 
 	if export_rig_glb:
 		var err_a: Error = HumanoidRig.export_base_rig_glb(self, "res://mods/core/models/humanoid_combat.glb", "armored")

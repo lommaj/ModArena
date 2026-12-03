@@ -89,9 +89,37 @@ func _build_visual() -> void:
 
 	var light := OmniLight3D.new()
 	light.light_color = Color(1.0, 0.55, 0.18)
-	light.light_energy = 2.8
-	light.omni_range = 6.5
+	light.light_energy = 3.4
+	light.light_volumetric_fog_energy = 1.8
+	light.omni_range = 7.5
 	add_child(light)
+
+	# Lightweight exhaust smoke contrail streaming behind the rocket
+	var trail := CPUParticles3D.new()
+	var puff := SphereMesh.new()
+	puff.radius = 0.085
+	puff.height = 0.17
+	puff.radial_segments = 6
+	puff.rings = 4
+	var pmat := StandardMaterial3D.new()
+	pmat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	pmat.albedo_color = Color(0.65, 0.62, 0.58, 0.42)
+	pmat.roughness = 0.92
+	puff.material = pmat
+	trail.mesh = puff
+	trail.position = Vector3(0.0, 0.0, 0.28)
+	trail.amount = 24
+	trail.lifetime = 0.42
+	trail.local_coords = false
+	trail.direction = Vector3(0.0, 0.0, 1.0)
+	trail.spread = 18.0
+	trail.initial_velocity_min = 0.5
+	trail.initial_velocity_max = 1.6
+	trail.gravity = Vector3(0.0, 1.4, 0.0)
+	trail.scale_amount_min = 0.65
+	trail.scale_amount_max = 1.85
+	trail.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(trail)
 
 func _physics_process(delta: float) -> void:
 	if _exploded:

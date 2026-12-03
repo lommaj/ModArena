@@ -11,6 +11,7 @@ signal add_bot_requested()
 signal remove_bot_requested()
 signal reload_mods_requested()
 signal toggle_debug_requested()
+signal graphics_preset_toggled(ultra_2026: bool)
 signal sensitivity_changed(value: float)
 signal fov_changed(value: float)
 
@@ -27,6 +28,8 @@ var _join_port_input: SpinBox
 var _status_label: Label
 
 var _pause_bot_row: HBoxContainer
+var _gfx_btn: Button
+var _ultra_gfx: bool = true
 var _sens_slider: HSlider
 var _sens_val_lbl: Label
 var _fov_slider: HSlider
@@ -317,6 +320,15 @@ func _build_ui() -> void:
 	dbg_btn.text = "Toggle Net Telemetry & Hitboxes (F3)"
 	dbg_btn.pressed.connect(func() -> void: toggle_debug_requested.emit())
 	pbox.add_child(dbg_btn)
+
+	_gfx_btn = Button.new()
+	_gfx_btn.text = "Graphics: 2026 Ultra (SDFGI + Fog)"
+	_gfx_btn.pressed.connect(func() -> void:
+		_ultra_gfx = not _ultra_gfx
+		_gfx_btn.text = "Graphics: 2026 Ultra (SDFGI + Fog)" if _ultra_gfx else "Graphics: Competitive High-FPS"
+		graphics_preset_toggled.emit(_ultra_gfx)
+	)
+	pbox.add_child(_gfx_btn)
 
 	var disc_btn := Button.new()
 	disc_btn.text = "Disconnect to Menu"
