@@ -235,6 +235,9 @@ func step_simulation(
 
 	_apply_body_orientation()
 	rig.update_pose(velocity, was_on_floor, pitch, _crouch_alpha, dt)
+	var wcfg_sim: Dictionary = ModConfigLoader.get_weapon(active_weapon)
+	var cd_sim: float = maxf(float(wcfg_sim.get("fire_cooldown", 1.0)), 0.01)
+	rig.set_world_weapon(active_weapon, 1.0 - clampf(weapon_cooldown / cd_sim, 0.0, 1.0))
 	last_alive_velocity = velocity
 	last_processed_input_tick = input.tick
 	return move_res
@@ -376,6 +379,9 @@ func _apply_remote_frame(frame: Dictionary, dt: float) -> void:
 	_crouch_alpha = lerpf(_crouch_alpha, 1.0 if is_crouching else 0.0, minf(dt * 16.0, 1.0))
 	_apply_body_orientation()
 	rig.update_pose(velocity, was_on_floor, pitch, _crouch_alpha, dt)
+	var wcfg_rem: Dictionary = ModConfigLoader.get_weapon(active_weapon)
+	var cd_rem: float = maxf(float(wcfg_rem.get("fire_cooldown", 1.0)), 0.01)
+	rig.set_world_weapon(active_weapon, 1.0 - clampf(weapon_cooldown / cd_rem, 0.0, 1.0))
 
 func update_local_camera(delta: float, weapon_cfg: Dictionary) -> void:
 	if not is_local_player or camera_pivot == null:

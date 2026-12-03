@@ -16,6 +16,8 @@ var _limb_visuals: Dictionary = {}     # bone_id -> Node3D
 var _stump_caps: Dictionary = {}       # severable_bone_id -> MeshInstance3D (on parent bone)
 var _hitbox_debug_meshes: Array[MeshInstance3D] = []
 var _world_weapon_mesh: Node3D
+var _world_railgun: RailgunMesh
+var _world_rocket: Node3D
 var _first_person_hidden: bool = false
 
 var _mat_armor: StandardMaterial3D
@@ -190,27 +192,60 @@ func _build_visual_attachments() -> void:
 		parent_attach.add_child(stump)
 		_stump_caps[bone_id] = stump
 
-	# Third-person world weapon mounted to right forearm
+	# Third-person world weapons mounted to right forearm
 	if _bone_attachments.has(GameConstants.BoneId.LOWER_ARM_R):
 		var hand_attach: BoneAttachment3D = _bone_attachments[GameConstants.BoneId.LOWER_ARM_R]
 		_world_weapon_mesh = Node3D.new()
 		_world_weapon_mesh.name = "WorldWeapon"
-		_world_weapon_mesh.position = Vector3(0.0, -0.28, -0.20)
-		var gun_body := MeshInstance3D.new()
-		var gm := BoxMesh.new()
-		gm.size = Vector3(0.09, 0.11, 0.62)
-		gun_body.mesh = gm
-		gun_body.material_override = _mat_armor
-		_world_weapon_mesh.add_child(gun_body)
-
-		var barrel_glow := MeshInstance3D.new()
-		var bg := BoxMesh.new()
-		bg.size = Vector3(0.05, 0.05, 0.48)
-		barrel_glow.mesh = bg
-		barrel_glow.position = Vector3(0.0, 0.02, -0.14)
-		barrel_glow.material_override = _mat_accent
-		_world_weapon_mesh.add_child(barrel_glow)
+		_world_weapon_mesh.position = Vector3(0.0, -0.28, -0.14)
 		hand_attach.add_child(_world_weapon_mesh)
+
+		_world_railgun = RailgunMesh.new()
+		_world_railgun.name = "WorldRailgun"
+		_world_railgun.scale = Vector3.ONE * 0.85
+		_world_weapon_mesh.add_child(_world_railgun)
+		_world_railgun.build(false)
+
+		_world_rocket = Node3D.new()
+		_world_rocket.name = "WorldRocketLauncher"
+		var tube := MeshInstance3D.new()
+		var tc := CylinderMesh.new()
+		tc.top_radius = 0.068
+		tc.bottom_radius = 0.078
+		tc.height = 0.64
+		tube.mesh = tc
+		tube.rotation.x = PI * 0.5
+		tube.position = Vector3(0.0, 0.02, -0.18)
+		tube.material_override = _mat_armor
+		_world_rocket.add_child(tube)
+
+		var collar := MeshInstance3D.new()
+		var cc := CylinderMesh.new()
+		cc.top_radius = 0.084
+		cc.bottom_radius = 0.084
+		cc.height = 0.07
+		collar.mesh = cc
+		collar.rotation.x = PI * 0.5
+		collar.position = Vector3(0.0, 0.02, -0.40)
+		var hmat := StandardMaterial3D.new()
+		hmat.albedo_color = Color(1.0, 0.45, 0.12)
+		hmat.emission_enabled = true
+		hmat.emission = Color(1.0, 0.45, 0.12)
+		hmat.emission_energy_multiplier = 1.6
+		collar.material_override = hmat
+		_world_rocket.add_child(collar)
+		_world_rocket.visible = false
+		_world_weapon_mesh.add_child(_world_rocket)
+
+func set_world_weapon(weapon_id: String, charge_01: float = 1.0) -> void:
+	if is_headless:
+		return
+	if _world_railgun != null:
+		_world_railgun.visible = (weapon_id == GameConstants.WEAPON_RAILGUN)
+		if _world_railgun.visible:
+			_world_railgun.set_charge(charge_01)
+	if _world_rocket != null:
+		_world_rocket.visible = (weapon_id == GameConstants.WEAPON_ROCKET)
 
 func set_accent_color(color: Color) -> void:
 	accent_color = color

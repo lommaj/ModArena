@@ -4,12 +4,11 @@ extends Node3D
 # Procedural first-person weapon viewmodel for Railgun and Rocket Launcher.
 # Handles velocity sway, firing recoil kick, and reload glow indicators.
 
-var _railgun_root: Node3D
+var _railgun_mesh: RailgunMesh
 var _rocket_root: Node3D
-var _rail_coil_mat: StandardMaterial3D
 var _active_weapon: String = GameConstants.WEAPON_RAILGUN
 
-var _base_pos := Vector3(0.24, -0.22, -0.44)
+var _base_pos := Vector3(0.24, -0.20, -0.36)
 var _recoil_z: float = 0.0
 var _recoil_pitch: float = 0.0
 var _switch_dip: float = 0.0
@@ -24,55 +23,12 @@ func _ready() -> void:
 	set_weapon(GameConstants.WEAPON_RAILGUN)
 
 func _build_railgun() -> void:
-	_railgun_root = Node3D.new()
-	add_child(_railgun_root)
-
-	var metal := StandardMaterial3D.new()
-	metal.albedo_color = Color(0.16, 0.19, 0.24)
-	metal.metallic = 0.72
-	metal.roughness = 0.30
-
-	_rail_coil_mat = StandardMaterial3D.new()
-	_rail_coil_mat.albedo_color = Color(0.22, 0.88, 1.0)
-	_rail_coil_mat.emission_enabled = true
-	_rail_coil_mat.emission = Color(0.22, 0.88, 1.0)
-	_rail_coil_mat.emission_energy_multiplier = 2.6
-
-	var receiver := MeshInstance3D.new()
-	var rbox := BoxMesh.new()
-	rbox.size = Vector3(0.09, 0.11, 0.36)
-	receiver.mesh = rbox
-	receiver.material_override = metal
-	_railgun_root.add_child(receiver)
-
-	# Parallel twin electromagnetic rails
-	for x_off in [-0.036, 0.036]:
-		var rail := MeshInstance3D.new()
-		var rb := BoxMesh.new()
-		rb.size = Vector3(0.022, 0.036, 0.56)
-		rail.mesh = rb
-		rail.position = Vector3(x_off, 0.02, -0.28)
-		rail.material_override = metal
-		_railgun_root.add_child(rail)
-
-	# Glowing capacitor core down the center
-	var core := MeshInstance3D.new()
-	var cm := BoxMesh.new()
-	cm.size = Vector3(0.032, 0.024, 0.48)
-	core.mesh = cm
-	core.position = Vector3(0.0, 0.02, -0.25)
-	core.material_override = _rail_coil_mat
-	_railgun_root.add_child(core)
-
-	# Capacitor rings
-	for z_off in [-0.14, -0.28, -0.42]:
-		var ring := MeshInstance3D.new()
-		var rm := BoxMesh.new()
-		rm.size = Vector3(0.105, 0.075, 0.022)
-		ring.mesh = rm
-		ring.position = Vector3(0.0, 0.02, z_off)
-		ring.material_override = _rail_coil_mat
-		_railgun_root.add_child(ring)
+	_railgun_mesh = RailgunMesh.new()
+	_railgun_mesh.name = "RailgunViewmodel"
+	_railgun_mesh.scale = Vector3.ONE * 0.92
+	_railgun_mesh.rotation_degrees = Vector3(0.0, 3.5, 0.0)
+	add_child(_railgun_mesh)
+	_railgun_mesh.build(true)
 
 func _build_rocket_launcher() -> void:
 	_rocket_root = Node3D.new()
@@ -124,14 +80,16 @@ func set_weapon(weapon_id: String) -> void:
 	if _active_weapon != weapon_id:
 		_switch_dip = 0.16
 	_active_weapon = weapon_id
-	if _railgun_root != null:
-		_railgun_root.visible = (weapon_id == GameConstants.WEAPON_RAILGUN)
+	if _railgun_mesh != null:
+		_railgun_mesh.visible = (weapon_id == GameConstants.WEAPON_RAILGUN)
 	if _rocket_root != null:
 		_rocket_root.visible = (weapon_id == GameConstants.WEAPON_ROCKET)
 
 func trigger_recoil(amount: float) -> void:
 	_recoil_z = minf(_recoil_z + amount * 0.48, 0.22)
 	_recoil_pitch = minf(_recoil_pitch + amount * 0.55, 0.28)
+	if _active_weapon == GameConstants.WEAPON_RAILGUN and _railgun_mesh != null:
+		_railgun_mesh.trigger_fire_flash()
 
 func update_visual(velocity: Vector3, on_floor: bool, cooldown_ratio: float, delta: float) -> void:
 	if DisplayServer.get_name() == "headless":
@@ -149,6 +107,5 @@ func update_visual(velocity: Vector3, on_floor: bool, cooldown_ratio: float, del
 	position = _base_pos + Vector3(bob_x, -bob_y - _switch_dip, _recoil_z)
 	rotation = Vector3(_recoil_pitch - _switch_dip * 1.4, 0.0, 0.0)
 
-	if _rail_coil_mat != null:
-		var ready_charge: float = 1.0 - clampf(cooldown_ratio, 0.0, 1.0)
-		_rail_coil_mat.emission_energy_multiplier = lerpf(0.35, 2.8, ready_charge)
+	if _railgun_mesh != null and _active_weapon == GameConstants.WEAPON_RAILGUN:
+		_railgun_mesh.set_charge(1.0 - clampf(cooldown_ratio, 0.0, 1.0))

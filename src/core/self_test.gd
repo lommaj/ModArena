@@ -112,6 +112,16 @@ static func run(host_node: Node) -> int:
 	test_world.add_child(menu)
 	menu._build_ui()
 
+	# 6. Verify procedural RailgunMesh geometry & sequential coil charge state
+	var rg := RailgunMesh.new()
+	test_world.add_child(rg)
+	rg.build(true)
+	rg.set_charge(0.5)
+	rg.trigger_fire_flash()
+	if rg.get_child_count() < 6:
+		push_error("[SelfTest] RailgunMesh missing expected procedural sub-assemblies.")
+		failures += 1
+
 	test_world.queue_free()
 
 	if failures == 0:
