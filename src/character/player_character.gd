@@ -11,6 +11,7 @@ var bot_profile_id: String = ""
 var is_local_player: bool = false
 var is_server_sim: bool = false
 var accent_color: Color = Color(0.22, 0.85, 1.0)
+var character_variant: String = "armored"
 
 # Authoritative gameplay state
 var alive: bool = true
@@ -65,7 +66,8 @@ func setup(
 	local_flag: bool,
 	server_flag: bool,
 	color: Color,
-	profile_id: String = ""
+	profile_id: String = "",
+	variant: String = "armored"
 ) -> void:
 	player_id = pid
 	display_name = pname
@@ -74,6 +76,7 @@ func setup(
 	is_server_sim = server_flag
 	accent_color = color
 	bot_profile_id = profile_id
+	character_variant = variant if not variant.is_empty() else "armored"
 
 	name = "Player_%d" % pid
 	add_to_group("players")
@@ -93,7 +96,7 @@ func setup(
 	rig.name = "HumanoidRig"
 	add_child(rig)
 	var build_visuals: bool = (DisplayServer.get_name() != "headless")
-	rig.setup(accent_color, build_visuals, player_id)
+	rig.setup(accent_color, build_visuals, player_id, GameConstants.DEFAULT_RIG_ID, character_variant)
 	if is_local_player and build_visuals:
 		rig.set_first_person_hidden(true)
 

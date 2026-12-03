@@ -1,6 +1,7 @@
 {
   "id": "anarki",
   "display_name": "ANARKI",
+  "variant": "commando",
   "accent_color": [0.42, 0.98, 0.38],
   "aim_skill": 0.78,
   "reaction_ms": 140.0,

@@ -3,8 +3,8 @@ extends CanvasLayer
 
 # Interactive Arena Launcher (Host Listen Server / Join Dedicated Server) & In-Game Pause Overlay.
 
-signal host_requested(port: int, player_name: String, bot_count: int)
-signal join_requested(host_ip: String, port: int, player_name: String)
+signal host_requested(port: int, player_name: String, bot_count: int, variant: String)
+signal join_requested(host_ip: String, port: int, player_name: String, variant: String)
 signal resume_requested()
 signal disconnect_requested()
 signal add_bot_requested()
@@ -19,6 +19,7 @@ var _launcher_panel: PanelContainer
 var _pause_panel: PanelContainer
 
 var _name_input: LineEdit
+var _variant_select: OptionButton
 var _host_port_input: SpinBox
 var _bot_count_input: SpinBox
 var _join_ip_input: LineEdit
@@ -108,18 +109,27 @@ func _build_ui() -> void:
 
 	lbox.add_child(HSeparator.new())
 
-	# Callsign row
+	# Callsign & Character Model row
 	var name_row := HBoxContainer.new()
 	name_row.add_theme_constant_override("separation", 12)
 	lbox.add_child(name_row)
 	var name_lbl := Label.new()
 	name_lbl.text = "Callsign"
-	name_lbl.custom_minimum_size = Vector2(110, 0)
+	name_lbl.custom_minimum_size = Vector2(72, 0)
 	name_row.add_child(name_lbl)
 	_name_input = LineEdit.new()
 	_name_input.text = "Ranger"
 	_name_input.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	name_row.add_child(_name_input)
+
+	var mod_lbl := Label.new()
+	mod_lbl.text = "Model"
+	name_row.add_child(mod_lbl)
+	_variant_select = OptionButton.new()
+	_variant_select.add_item("Armored Gladiator", 0)
+	_variant_select.add_item("Commando", 1)
+	_variant_select.custom_minimum_size = Vector2(175, 0)
+	name_row.add_child(_variant_select)
 
 	# Host section
 	var host_hdr := Label.new()
@@ -155,7 +165,8 @@ func _build_ui() -> void:
 	host_btn.custom_minimum_size = Vector2(150, 38)
 	host_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	host_btn.pressed.connect(func() -> void:
-		host_requested.emit(int(_host_port_input.value), _name_input.text, int(_bot_count_input.value))
+		var chosen_var: String = "commando" if _variant_select.selected == 1 else "armored"
+		host_requested.emit(int(_host_port_input.value), _name_input.text, int(_bot_count_input.value), chosen_var)
 	)
 	host_row.add_child(host_btn)
 
@@ -188,7 +199,8 @@ func _build_ui() -> void:
 	join_btn.text = "Connect"
 	join_btn.custom_minimum_size = Vector2(130, 38)
 	join_btn.pressed.connect(func() -> void:
-		join_requested.emit(_join_ip_input.text.strip_edges(), int(_join_port_input.value), _name_input.text)
+		var chosen_var: String = "commando" if _variant_select.selected == 1 else "armored"
+		join_requested.emit(_join_ip_input.text.strip_edges(), int(_join_port_input.value), _name_input.text, chosen_var)
 	)
 	join_row.add_child(join_btn)
 

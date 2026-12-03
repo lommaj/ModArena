@@ -54,6 +54,7 @@ func _handle_cli_startup() -> void:
 	var port: int = GameConstants.DEFAULT_PORT
 	var bot_count: int = 3
 	var player_name: String = "Ranger"
+	var player_variant: String = "armored"
 
 	for arg in all_args:
 		if arg == "--selftest":
@@ -70,11 +71,14 @@ func _handle_cli_startup() -> void:
 			connect_ip = arg.substr(10)
 		elif arg.begins_with("--name="):
 			player_name = arg.substr(7)
+		elif arg.begins_with("--variant="):
+			player_variant = arg.substr(10)
 
 	if export_rig_glb:
-		var err_glb: Error = HumanoidRig.export_base_rig_glb(self)
-		print("[QuankFree] Exported res://mods/core/models/humanoid_combat.glb (err=%d)" % err_glb)
-		get_tree().quit(0 if err_glb == OK else 1)
+		var err_a: Error = HumanoidRig.export_base_rig_glb(self, "res://mods/core/models/humanoid_combat.glb", "armored")
+		var err_c: Error = HumanoidRig.export_base_rig_glb(self, "res://mods/core/models/humanoid_commando.glb", "commando")
+		print("[QuankFree] Exported humanoid_combat.glb (err=%d) & humanoid_commando.glb (err=%d)" % [err_a, err_c])
+		get_tree().quit(0 if (err_a == OK and err_c == OK) else 1)
 		return
 
 	if run_selftest:
@@ -91,7 +95,7 @@ func _handle_cli_startup() -> void:
 		return
 
 	if not connect_ip.is_empty():
-		_on_join_requested(connect_ip, port, player_name)
+		_on_join_requested(connect_ip, port, player_name, player_variant)
 
 func _unhandled_input(event: InputEvent) -> void:
 	if DisplayServer.get_name() == "headless":
@@ -113,17 +117,17 @@ func _toggle_debug_overlay() -> void:
 	var hb_state: bool = match_manager.toggle_debug_hitboxes()
 	hud.set_telemetry_state(_debug_on, hb_state)
 
-func _on_host_requested(port: int, player_name: String, bot_count: int) -> void:
-	var err: Error = match_manager.start_listen_server(port, player_name, bot_count)
+func _on_host_requested(port: int, player_name: String, bot_count: int, variant: String = "armored") -> void:
+	var err: Error = match_manager.start_listen_server(port, player_name, bot_count, variant)
 	if err == OK:
 		_in_match = true
 		_paused = false
 		menu.hide_all()
 		hud.visible = true
 
-func _on_join_requested(host_ip: String, port: int, player_name: String) -> void:
+func _on_join_requested(host_ip: String, port: int, player_name: String, variant: String = "armored") -> void:
 	menu.set_status("Connecting to %s:%d..." % [host_ip, port], false)
-	var err: Error = match_manager.start_client(host_ip, port, player_name)
+	var err: Error = match_manager.start_client(host_ip, port, player_name, variant)
 	if err != OK:
 		menu.set_status("Could not connect to %s:%d" % [host_ip, port], true)
 

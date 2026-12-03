@@ -1,6 +1,7 @@
 {
   "id": "sarge",
   "display_name": "SARGE",
+  "variant": "commando",
   "accent_color": [1.0, 0.44, 0.16],
   "aim_skill": 0.74,
   "reaction_ms": 190.0,

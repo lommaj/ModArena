@@ -4,10 +4,17 @@ extends Node3D
 # Client-side procedural VFX for railgun spiral beams, rocket explosions, and gore bursts.
 # Automatically no-ops when running on a headless dedicated server.
 
+const MAX_BLOOD_DECALS: int = 96
+const BLOOD_DECAL_LIFETIME_SEC: float = 28.0
+
 var _rng := RandomNumberGenerator.new()
+var _blood_decal_tex: ImageTexture
+var _blood_decals: Array[Decal] = []
 
 func _ready() -> void:
 	_rng.randomize()
+	if DisplayServer.get_name() != "headless":
+		_blood_decal_tex = _build_blood_splatter_texture()
 
 func spawn_rail_beam(
 	start_pos: Vector3,
@@ -155,29 +162,39 @@ func spawn_explosion(pos: Vector3, radius: float, color: Color = Color(1.0, 0.45
 	tw.tween_property(light, "light_energy", 0.0, 0.26)
 	tw.chain().tween_callback(root.queue_free)
 
-func spawn_blood_burst(pos: Vector3, normal_dir: Vector3, heavy: bool = false) -> void:
+# intensity: 0 = hit, 1 = limb sever (heavy spray + decals), 2 = full-body gib explosion (massive gore + decals)
+func spawn_blood_burst(pos: Vector3, normal_dir: Vector3, heavy: bool = false, intensity: int = -1) -> void:
 	if DisplayServer.get_name() == "headless":
 		return
 
+	var level: int = intensity if intensity >= 0 else (2 if heavy else 1)
 	var root := Node3D.new()
 	add_child(root)
 	root.global_position = pos
 
-	var count: int = 16 if heavy else 8
+	var drop_count: int = 14 if level == 0 else (34 if level == 1 else 58)
+	var decal_count: int = 2 if level == 0 else (7 if level == 1 else 14)
+	var spray_speed: float = 2.0 if level == 0 else (3.6 if level == 1 else 5.2)
+
 	var mat := StandardMaterial3D.new()
 	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	mat.albedo_color = Color(0.72, 0.03, 0.04, 0.92)
+	mat.albedo_color = Color(0.56, 0.015, 0.022, 0.96)
+	mat.roughness = 0.16
+	mat.metallic = 0.08
+	mat.emission_enabled = true
+	mat.emission = Color(0.28, 0.008, 0.01)
+	mat.emission_energy_multiplier = 0.35
 
 	var tw: Tween = create_tween()
 	tw.set_parallel(true)
 
 	var base_dir: Vector3 = normal_dir.normalized() if normal_dir.length_squared() > 0.01 else Vector3.UP
-	for i in range(count):
+	for i in range(drop_count):
 		var drop := MeshInstance3D.new()
 		var bm := BoxMesh.new()
-		var sz: float = _rng.randf_range(0.06, 0.14 if heavy else 0.09)
-		bm.size = Vector3.ONE * sz
+		var sz: float = _rng.randf_range(0.055, 0.16 if level >= 2 else 0.125)
+		var stretch: float = _rng.randf_range(1.2, 2.8)
+		bm.size = Vector3(sz, sz, sz * stretch)
 		drop.mesh = bm
 		drop.material_override = mat
 		drop.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
@@ -185,15 +202,232 @@ func spawn_blood_burst(pos: Vector3, normal_dir: Vector3, heavy: bool = false) -
 
 		var spread := Vector3(
 			_rng.randf_range(-1.0, 1.0),
-			_rng.randf_range(-0.2, 1.1),
+			_rng.randf_range(-0.25, 1.15),
 			_rng.randf_range(-1.0, 1.0)
 		)
-		var travel: Vector3 = (base_dir * 0.8 + spread).normalized() * _rng.randf_range(0.9, 2.8 if heavy else 1.7)
-		tw.tween_property(drop, "position", travel + Vector3(0.0, -0.55, 0.0), 0.38).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
-		tw.tween_property(drop, "scale", Vector3.ONE * 0.15, 0.40)
+		var bias: float = 1.15 if level == 1 else (0.35 if level >= 2 else 0.9)
+		var dir: Vector3 = (base_dir * bias + spread).normalized()
+		if dir.length_squared() < 0.01:
+			dir = Vector3.UP
+		drop.look_at(pos + dir, Vector3.UP if absf(dir.y) < 0.95 else Vector3.RIGHT)
+		var travel: Vector3 = dir * _rng.randf_range(0.8, spray_speed)
+		var dur: float = _rng.randf_range(0.32, 0.56)
+		tw.tween_property(drop, "position", travel + Vector3(0.0, -0.95, 0.0), dur).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+		tw.tween_property(drop, "scale", Vector3.ONE * 0.18, dur + 0.06)
 
-	tw.tween_property(mat, "albedo_color:a", 0.0, 0.40)
+	# Expanding translucent crimson aerosol blood mist cloud
+	if level >= 1:
+		var mist := MeshInstance3D.new()
+		var sp := SphereMesh.new()
+		sp.radius = 0.24 if level == 1 else 0.42
+		sp.height = sp.radius * 2.0
+		sp.radial_segments = 12
+		sp.rings = 6
+		mist.mesh = sp
+		mist.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		var mmat := StandardMaterial3D.new()
+		mmat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		mmat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		mmat.albedo_color = Color(0.48, 0.015, 0.02, 0.58 if level == 1 else 0.72)
+		mist.material_override = mmat
+		root.add_child(mist)
+		var target_mist: float = 2.6 if level == 1 else 4.8
+		tw.tween_property(mist, "scale", Vector3.ONE * target_mist, 0.48).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+		tw.tween_property(mmat, "albedo_color:a", 0.0, 0.52)
+
+	tw.tween_property(mat, "albedo_color:a", 0.0, 0.62)
 	tw.chain().tween_callback(root.queue_free)
+
+	# Project glossy blood splatter decals onto nearby walls, floors, and ramps
+	spawn_blood_splatter_decals(
+		pos,
+		base_dir,
+		decal_count,
+		4.8 if level == 1 else (6.5 if level >= 2 else 3.2),
+		1.15 if level == 1 else (1.55 if level >= 2 else 0.85),
+		level >= 2
+	)
+
+func spawn_blood_splatter_decals(
+	origin: Vector3,
+	impact_dir: Vector3,
+	ray_count: int = 6,
+	max_dist: float = 5.0,
+	scale_mult: float = 1.0,
+	radial_mode: bool = false
+) -> void:
+	if DisplayServer.get_name() == "headless" or _blood_decal_tex == null or not is_inside_tree():
+		return
+
+	var space: PhysicsDirectSpaceState3D = get_world_3d().direct_space_state
+	var base_dir: Vector3 = impact_dir.normalized() if impact_dir.length_squared() > 0.01 else Vector3.DOWN
+
+	for i in range(ray_count):
+		var ray_dir: Vector3
+		if i == 0:
+			# Always guarantee a floor blood pool directly beneath the sever/impact
+			ray_dir = Vector3(_rng.randf_range(-0.22, 0.22), -1.0, _rng.randf_range(-0.22, 0.22)).normalized()
+		elif radial_mode:
+			ray_dir = Vector3(
+				_rng.randf_range(-1.0, 1.0),
+				_rng.randf_range(-1.0, 0.55),
+				_rng.randf_range(-1.0, 1.0)
+			).normalized()
+		else:
+			# Exit-wound splatter cone behind impact + downward floor arc
+			var spread := Vector3(
+				_rng.randf_range(-0.65, 0.65),
+				_rng.randf_range(-0.85, 0.45),
+				_rng.randf_range(-0.65, 0.65)
+			)
+			ray_dir = (base_dir * 1.1 + spread).normalized()
+
+		var q := PhysicsRayQueryParameters3D.create(origin, origin + ray_dir * max_dist, GameConstants.LAYER_WORLD)
+		var hit: Dictionary = space.intersect_ray(q)
+		if hit.is_empty():
+			continue
+		var hit_pos: Vector3 = hit["position"]
+		var hit_normal: Vector3 = hit["normal"]
+		var dist_frac: float = clampf(origin.distance_to(hit_pos) / max_dist, 0.0, 1.0)
+		var sz: float = _rng.randf_range(0.65, 1.45) * scale_mult * lerpf(1.15, 0.72, dist_frac)
+		place_blood_decal(hit_pos, hit_normal, sz)
+
+func place_blood_decal(surface_pos: Vector3, surface_normal: Vector3, size_meters: float = 1.0) -> void:
+	if DisplayServer.get_name() == "headless" or _blood_decal_tex == null:
+		return
+
+	while _blood_decals.size() >= MAX_BLOOD_DECALS:
+		var old_d: Decal = _blood_decals.pop_front()
+		if is_instance_valid(old_d):
+			old_d.queue_free()
+
+	var decal := Decal.new()
+	decal.texture_albedo = _blood_decal_tex
+	decal.modulate = Color(
+		_rng.randf_range(0.75, 1.0),
+		_rng.randf_range(0.06, 0.14),
+		_rng.randf_range(0.06, 0.14),
+		_rng.randf_range(0.84, 0.96)
+	)
+	decal.size = Vector3(size_meters, 0.35, size_meters)
+	decal.cull_mask = 1 # World static geometry only (never stains HUD/weapons/players)
+	decal.upper_fade = 0.2
+	decal.lower_fade = 0.25
+	add_child(decal)
+
+	# Align Decal's local +Y with surface_normal so its -Y projection hits the surface squarely
+	var n: Vector3 = surface_normal.normalized()
+	if n.length_squared() < 0.01:
+		n = Vector3.UP
+	var ref_z: Vector3 = Vector3.FORWARD if absf(n.dot(Vector3.FORWARD)) < 0.92 else Vector3.RIGHT
+	var x_axis: Vector3 = n.cross(ref_z).normalized()
+	var z_axis: Vector3 = x_axis.cross(n).normalized()
+	var aligned := Basis(x_axis, n, z_axis).rotated(n, _rng.randf_range(0.0, TAU))
+	decal.global_transform = Transform3D(aligned, surface_pos)
+
+	_blood_decals.append(decal)
+	var t: SceneTreeTimer = get_tree().create_timer(BLOOD_DECAL_LIFETIME_SEC)
+	t.timeout.connect(_fade_and_remove_decal.bind(decal))
+
+# Attaches a short pulsing arterial blood fountain to a tumbling severed limb or stump.
+func spawn_arterial_fountain(target: Node3D, local_offset: Vector3, duration: float = 2.1) -> void:
+	if DisplayServer.get_name() == "headless" or not is_instance_valid(target):
+		return
+	var pulse_count: int = maxi(int(duration / 0.14), 1)
+	for i in range(pulse_count):
+		var delay: float = float(i) * 0.14
+		var t: SceneTreeTimer = get_tree().create_timer(delay)
+		t.timeout.connect(func() -> void:
+			if not is_instance_valid(target) or not target.is_inside_tree():
+				return
+			var world_pt: Vector3 = target.global_transform * local_offset
+			var spray_dir: Vector3 = (target.global_basis.y + Vector3(_rng.randf_range(-0.6, 0.6), 0.7, _rng.randf_range(-0.6, 0.6))).normalized()
+			_spawn_arterial_pulse(world_pt, spray_dir)
+		)
+
+func _spawn_arterial_pulse(pos: Vector3, dir: Vector3) -> void:
+	if not is_inside_tree():
+		return
+	var root := Node3D.new()
+	add_child(root)
+	root.global_position = pos
+
+	var mat := StandardMaterial3D.new()
+	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	mat.albedo_color = Color(0.62, 0.015, 0.02, 0.94)
+	mat.roughness = 0.15
+
+	var tw: Tween = create_tween()
+	tw.set_parallel(true)
+	for k in range(5):
+		var drop := MeshInstance3D.new()
+		var bm := BoxMesh.new()
+		var sz: float = _rng.randf_range(0.038, 0.08)
+		bm.size = Vector3(sz, sz, sz * 1.9)
+		drop.mesh = bm
+		drop.material_override = mat
+		drop.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		root.add_child(drop)
+		var d: Vector3 = (dir + Vector3(_rng.randf_range(-0.45, 0.45), _rng.randf_range(-0.1, 0.6), _rng.randf_range(-0.45, 0.45))).normalized()
+		drop.look_at(pos + d, Vector3.UP if absf(d.y) < 0.95 else Vector3.RIGHT)
+		tw.tween_property(drop, "position", d * _rng.randf_range(0.65, 1.75) + Vector3(0.0, -0.75, 0.0), 0.34).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+	tw.tween_property(mat, "albedo_color:a", 0.0, 0.36)
+	tw.chain().tween_callback(root.queue_free)
+
+func _fade_and_remove_decal(decal: Decal) -> void:
+	_blood_decals.erase(decal)
+	if not is_instance_valid(decal):
+		return
+	var tw: Tween = create_tween()
+	tw.tween_property(decal, "modulate:a", 0.0, 1.2)
+	tw.tween_callback(decal.queue_free)
+
+# Procedural 128x128 organic ragged blood splatter texture with central pool + satellite droplets.
+func _build_blood_splatter_texture() -> ImageTexture:
+	var sz: int = 128
+	var img := Image.create(sz, sz, false, Image.FORMAT_RGBA8)
+	img.fill(Color(0.0, 0.0, 0.0, 0.0))
+
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 19991202
+	var center := Vector2(sz * 0.5, sz * 0.5)
+
+	# Precompute organic radial lobes + satellite droplets
+	var blobs: Array[Dictionary] = [
+		{"pos": center, "r": 24.0, "alpha": 0.98},
+	]
+	for i in range(14):
+		var ang: float = TAU * float(i) / 14.0 + rng.randf_range(-0.22, 0.22)
+		var dist: float = rng.randf_range(12.0, 29.0)
+		blobs.append({
+			"pos": center + Vector2(cos(ang), sin(ang)) * dist,
+			"r": rng.randf_range(6.5, 15.0),
+			"alpha": rng.randf_range(0.86, 0.96),
+		})
+	for j in range(24):
+		var ang: float = rng.randf_range(0.0, TAU)
+		var dist: float = rng.randf_range(28.0, 56.0)
+		blobs.append({
+			"pos": center + Vector2(cos(ang), sin(ang)) * dist,
+			"r": rng.randf_range(2.2, 6.2),
+			"alpha": rng.randf_range(0.75, 0.94),
+		})
+
+	for y in range(sz):
+		for x in range(sz):
+			var p := Vector2(float(x), float(y))
+			var max_a: float = 0.0
+			for b in blobs:
+				var d: float = p.distance_to(b["pos"] as Vector2)
+				var r: float = float(b["r"])
+				if d < r:
+					var edge: float = clampf((r - d) / maxf(r * 0.28, 1.5), 0.0, 1.0)
+					max_a = maxf(max_a, edge * float(b["alpha"]))
+			if max_a > 0.01:
+				var shade: float = clampf(0.42 + max_a * 0.45, 0.35, 0.92)
+				img.set_pixel(x, y, Color(shade, shade * 0.08, shade * 0.08, max_a))
+
+	return ImageTexture.create_from_image(img)
 
 func spawn_sever_sparks(pos: Vector3, normal_dir: Vector3, spark_color: Color = Color(1.0, 0.72, 0.25)) -> void:
 	if DisplayServer.get_name() == "headless":

@@ -14,6 +14,11 @@ class ArmorMaterials extends RefCounted:
 	var joint_steel: StandardMaterial3D
 	var team_accent: StandardMaterial3D
 	var stump_flesh: StandardMaterial3D
+	var stump_bone: StandardMaterial3D
+	var skin: StandardMaterial3D
+	var hair: StandardMaterial3D
+	var cargo_cloth: StandardMaterial3D
+	var leather_glove: StandardMaterial3D
 
 	static func create(accent_color: Color) -> ArmorMaterials:
 		var m := ArmorMaterials.new()
@@ -62,17 +67,55 @@ class ArmorMaterials extends RefCounted:
 		m.team_accent.roughness = 0.20
 
 		m.stump_flesh = StandardMaterial3D.new()
-		m.stump_flesh.albedo_color = Color(0.56, 0.035, 0.045)
-		m.stump_flesh.roughness = 0.30
+		m.stump_flesh.albedo_color = Color(0.52, 0.025, 0.032)
+		m.stump_flesh.roughness = 0.22
+		m.stump_flesh.metallic = 0.08
 		m.stump_flesh.emission_enabled = true
-		m.stump_flesh.emission = Color(0.38, 0.02, 0.02)
-		m.stump_flesh.emission_energy_multiplier = 0.55
+		m.stump_flesh.emission = Color(0.28, 0.015, 0.015)
+		m.stump_flesh.emission_energy_multiplier = 0.45
+
+		m.stump_bone = StandardMaterial3D.new()
+		m.stump_bone.albedo_color = Color(0.86, 0.82, 0.74)
+		m.stump_bone.roughness = 0.48
+		m.stump_bone.metallic = 0.04
+
+		# Commando variant materials (tanned skin, buzz-cut hair, olive-slate tactical cargo pants, leather gloves)
+		m.skin = StandardMaterial3D.new()
+		m.skin.albedo_color = Color(0.68, 0.49, 0.38)
+		m.skin.metallic = 0.02
+		m.skin.roughness = 0.56
+		m.skin.roughness_texture = wear_tex
+		m.skin.uv1_triplanar = true
+
+		m.hair = StandardMaterial3D.new()
+		m.hair.albedo_color = Color(0.16, 0.12, 0.09)
+		m.hair.metallic = 0.04
+		m.hair.roughness = 0.86
+
+		m.cargo_cloth = StandardMaterial3D.new()
+		m.cargo_cloth.albedo_color = Color(0.18, 0.20, 0.17)
+		m.cargo_cloth.metallic = 0.06
+		m.cargo_cloth.roughness = 0.84
+		m.cargo_cloth.roughness_texture = wear_tex
+		m.cargo_cloth.uv1_triplanar = true
+
+		m.leather_glove = StandardMaterial3D.new()
+		m.leather_glove.albedo_color = Color(0.11, 0.115, 0.12)
+		m.leather_glove.metallic = 0.14
+		m.leather_glove.roughness = 0.64
 
 		return m
 
-# Populates `parent` with the sculpted rigid armor sub-meshes for a given BoneId.
-# Used identically by HumanoidRig (live character) and RagdollSystem (severed limbs & gibs).
-static func populate_bone_visual(parent: Node3D, bone_id: int, mats: ArmorMaterials) -> void:
+# Populates `parent` with the sculpted sub-meshes for a given BoneId and character variant ("armored" or "commando").
+static func populate_bone_visual(
+	parent: Node3D,
+	bone_id: int,
+	mats: ArmorMaterials,
+	variant: String = "armored"
+) -> void:
+	if variant == "commando":
+		_populate_commando_bone(parent, bone_id, mats)
+		return
 	match bone_id:
 		GameConstants.BoneId.HEAD:
 			_build_head(parent, mats)
@@ -99,37 +142,54 @@ static func populate_bone_visual(parent: Node3D, bone_id: int, mats: ArmorMateri
 		GameConstants.BoneId.LOWER_LEG_R:
 			_build_shin_and_boot(parent, 1.0, mats)
 
-# Builds a mechanical socket + bloody core stump cap at a severed joint cut plane.
-static func build_stump_cap(bone_id: int, mats: ArmorMaterials) -> Node3D:
+# Builds a cut-plane stump cap (mechanical socket + crimson core for armored; torn flesh + bone marrow for commando).
+static func build_stump_cap(bone_id: int, mats: ArmorMaterials, variant: String = "armored") -> Node3D:
 	var def: Dictionary = HitboxProfile.get_bone_def(bone_id)
 	var radius: float = clampf((def["half_extents"] as Vector3).x * 0.78, 0.052, 0.095)
 
 	var root := Node3D.new()
 	root.name = "Stump_" + str(def["name"])
 
-	# Outer recessed dark-steel socket ring (clean mechanical cut plane)
+	var organic_cut: bool = (variant == "commando") and (
+		bone_id == GameConstants.BoneId.HEAD
+		or bone_id == GameConstants.BoneId.UPPER_ARM_L
+		or bone_id == GameConstants.BoneId.LOWER_ARM_L
+		or bone_id == GameConstants.BoneId.UPPER_ARM_R
+		or bone_id == GameConstants.BoneId.LOWER_ARM_R
+	)
+
 	var ring := MeshInstance3D.new()
 	var rc := CylinderMesh.new()
-	rc.top_radius = radius * 1.08
-	rc.bottom_radius = radius * 1.12
+	rc.top_radius = radius * 1.04
+	rc.bottom_radius = radius * 1.08
 	rc.height = 0.032
 	rc.radial_segments = 16
 	ring.mesh = rc
-	ring.material_override = mats.joint_steel
+	ring.material_override = mats.stump_flesh if organic_cut else mats.joint_steel
 	root.add_child(ring)
 
-	# Inner crimson/cauterized core cap
 	var core := MeshInstance3D.new()
 	var cc := CylinderMesh.new()
-	cc.top_radius = radius * 0.82
-	cc.bottom_radius = radius * 0.82
-	cc.height = 0.042
+	cc.top_radius = radius * (0.42 if organic_cut else 0.82)
+	cc.bottom_radius = radius * (0.42 if organic_cut else 0.82)
+	cc.height = 0.048
 	cc.radial_segments = 14
 	core.mesh = cc
-	core.material_override = mats.stump_flesh
+	core.material_override = mats.stump_bone if organic_cut else mats.stump_flesh
 	root.add_child(core)
 
-	# Orient shoulder stumps horizontally along X, neck/limb stumps vertically along Y
+	if not organic_cut:
+		# Exposed white bone stub inside armored limb cut plane too
+		var bone_stub := MeshInstance3D.new()
+		var bc := CylinderMesh.new()
+		bc.top_radius = radius * 0.30
+		bc.bottom_radius = radius * 0.30
+		bc.height = 0.054
+		bc.radial_segments = 10
+		bone_stub.mesh = bc
+		bone_stub.material_override = mats.stump_bone
+		root.add_child(bone_stub)
+
 	if bone_id == GameConstants.BoneId.UPPER_ARM_L or bone_id == GameConstants.BoneId.UPPER_ARM_R:
 		root.rotation.z = PI * 0.5
 
@@ -338,6 +398,157 @@ static func _build_shin_and_boot(parent: Node3D, side_sign: float, mats: ArmorMa
 	_add_beveled(boot_root, Vector3(side_sign * 0.052, 0.042, 0.048), Vector3(0.036, 0.062, 0.095), 0.010, mats.armor_dark)
 	# Heavy rubberized tread sole
 	_add_beveled(boot_root, Vector3(0.0, -0.024, -0.005), Vector3(0.136, 0.032, 0.258), 0.008, mats.undersuit)
+
+# ==============================================================================
+# COMMANDO VARIANT (SARGE-STYLE UNHELMETED COMMANDO, IDENTICAL BONES & HITBOXES)
+# ==============================================================================
+static func _populate_commando_bone(parent: Node3D, bone_id: int, mats: ArmorMaterials) -> void:
+	match bone_id:
+		GameConstants.BoneId.HEAD:
+			_build_commando_head(parent, mats)
+		GameConstants.BoneId.CHEST:
+			_build_commando_chest_and_pack(parent, mats)
+		GameConstants.BoneId.SPINE:
+			_build_commando_abdomen(parent, mats)
+		GameConstants.BoneId.HIPS:
+			_build_commando_pelvis(parent, mats)
+		GameConstants.BoneId.UPPER_ARM_L:
+			_build_commando_upper_arm(parent, -1.0, mats)
+		GameConstants.BoneId.UPPER_ARM_R:
+			_build_commando_upper_arm(parent, 1.0, mats)
+		GameConstants.BoneId.LOWER_ARM_L:
+			_build_commando_forearm(parent, -1.0, mats)
+		GameConstants.BoneId.LOWER_ARM_R:
+			_build_commando_forearm(parent, 1.0, mats)
+		GameConstants.BoneId.UPPER_LEG_L:
+			_build_commando_thigh(parent, -1.0, mats)
+		GameConstants.BoneId.UPPER_LEG_R:
+			_build_commando_thigh(parent, 1.0, mats)
+		GameConstants.BoneId.LOWER_LEG_L:
+			_build_commando_shin_and_boot(parent, -1.0, mats)
+		GameConstants.BoneId.LOWER_LEG_R:
+			_build_commando_shin_and_boot(parent, 1.0, mats)
+
+static func _build_commando_head(parent: Node3D, mats: ArmorMaterials) -> void:
+	# Muscular neck cylinder
+	_add_cyl(parent, Vector3(0.0, 0.022, 0.0), 0.062, 0.068, 0.078, mats.skin)
+
+	# Sculpted jaw & cranium
+	_add_beveled(parent, Vector3(0.0, 0.145, -0.004), Vector3(0.172, 0.195, 0.205), 0.044, mats.skin)
+	# Square jawline & chin
+	_add_beveled(parent, Vector3(0.0, 0.088, -0.028), Vector3(0.148, 0.082, 0.148), 0.028, mats.skin)
+
+	# Short military buzz-cut hair cap
+	_add_beveled(parent, Vector3(0.0, 0.212, 0.014), Vector3(0.176, 0.072, 0.204), 0.030, mats.hair)
+	_add_beveled(parent, Vector3(0.0, 0.168, 0.075), Vector3(0.162, 0.105, 0.068), 0.024, mats.hair)
+
+	# Stern brow ridge, nose bridge, recessed eyes & ears (-Z front)
+	_add_beveled(parent, Vector3(0.0, 0.172, -0.098), Vector3(0.132, 0.022, 0.026), 0.006, mats.skin)
+	_add_beveled(parent, Vector3(0.0, 0.138, -0.108), Vector3(0.028, 0.042, 0.028), 0.008, mats.skin)
+	for sx in [-1.0, 1.0]:
+		_add_box(parent, Vector3(sx * 0.034, 0.156, -0.102), Vector3(0.026, 0.011, 0.010), mats.hair)
+		_add_beveled(parent, Vector3(sx * 0.090, 0.138, 0.008), Vector3(0.022, 0.052, 0.036), 0.008, mats.skin)
+
+static func _build_commando_chest_and_pack(parent: Node3D, mats: ArmorMaterials) -> void:
+	# Bare muscular upper torso & traps
+	_add_beveled(parent, Vector3(0.0, 0.135, 0.0), Vector3(0.365, 0.265, 0.215), 0.055, mats.skin)
+	_add_beveled(parent, Vector3(0.0, 0.252, 0.008), Vector3(0.245, 0.065, 0.145), 0.024, mats.skin)
+
+	# Compact tactical armored chest harness/bib (-Z front) + glowing chest core (team_accent)
+	_add_beveled(parent, Vector3(0.0, 0.142, -0.062), Vector3(0.335, 0.195, 0.135), 0.036, mats.armor)
+	_add_beveled(parent, Vector3(0.0, 0.148, -0.126), Vector3(0.072, 0.092, 0.020), 0.012, mats.armor_dark)
+	var core := _add_beveled(parent, Vector3(0.0, 0.148, -0.135), Vector3(0.038, 0.066, 0.012), 0.008, mats.team_accent)
+	core.name = "ChestCoreLight"
+
+	# Heavy shoulder harness straps & lower rib belt clamping chest bib to rear power pack
+	for sx in [-1.0, 1.0]:
+		_add_beveled(parent, Vector3(sx * 0.132, 0.246, 0.002), Vector3(0.062, 0.048, 0.235), 0.012, mats.armor_dark)
+		_add_beveled(parent, Vector3(sx * 0.178, 0.062, 0.006), Vector3(0.044, 0.048, 0.235), 0.010, mats.armor_dark)
+
+	# Same twin-thruster Rear Power Pack on +Z back sharing team_accent lights
+	var pack_root := Node3D.new()
+	pack_root.name = "RearPowerPack"
+	pack_root.position = Vector3(0.0, 0.135, 0.145)
+	parent.add_child(pack_root)
+
+	_add_beveled(pack_root, Vector3(0.0, 0.0, -0.015), Vector3(0.23, 0.25, 0.105), 0.024, mats.armor_dark)
+	for sx in [-1.0, 1.0]:
+		_add_beveled(pack_root, Vector3(sx * 0.094, 0.015, 0.025), Vector3(0.088, 0.285, 0.112), 0.022, mats.armor)
+		_add_cyl(pack_root, Vector3(sx * 0.094, -0.132, 0.028), 0.030, 0.024, 0.038, mats.joint_steel)
+		_add_box(pack_root, Vector3(sx * 0.094, 0.060, 0.082), Vector3(0.030, 0.014, 0.010), mats.team_accent)
+		_add_box(pack_root, Vector3(sx * 0.094, -0.028, 0.082), Vector3(0.024, 0.012, 0.010), mats.team_accent)
+	_add_box(pack_root, Vector3(0.0, 0.080, 0.042), Vector3(0.058, 0.015, 0.012), mats.team_accent)
+
+static func _build_commando_abdomen(parent: Node3D, mats: ArmorMaterials) -> void:
+	# Bare muscular torso core + sculpted 6-pack abdominal contours
+	_add_beveled(parent, Vector3(0.0, 0.105, 0.0), Vector3(0.295, 0.235, 0.205), 0.046, mats.skin)
+	for row in range(3):
+		var y: float = lerpf(0.032, 0.158, float(row) / 2.0)
+		for sx in [-1.0, 1.0]:
+			_add_beveled(parent, Vector3(sx * 0.054, y, -0.084), Vector3(0.088, 0.048, 0.048), 0.018, mats.skin)
+
+static func _build_commando_pelvis(parent: Node3D, mats: ArmorMaterials) -> void:
+	# Heavy webbed military belt + steel buckle
+	_add_beveled(parent, Vector3(0.0, 0.064, 0.0), Vector3(0.345, 0.068, 0.238), 0.016, mats.armor_dark)
+	_add_beveled(parent, Vector3(0.0, 0.064, -0.120), Vector3(0.072, 0.056, 0.022), 0.008, mats.joint_steel)
+	# Cargo trousers hip block
+	_add_beveled(parent, Vector3(0.0, -0.032, 0.0), Vector3(0.335, 0.168, 0.232), 0.040, mats.cargo_cloth)
+
+static func _build_commando_upper_arm(parent: Node3D, side_sign: float, mats: ArmorMaterials) -> void:
+	# Bare muscular deltoid shoulder cap & heavy bicep/tricep column
+	var delt := MeshInstance3D.new()
+	var sp := SphereMesh.new()
+	sp.radius = 0.084
+	sp.height = 0.168
+	sp.radial_segments = 16
+	sp.rings = 10
+	delt.mesh = sp
+	delt.position = Vector3(side_sign * 0.012, -0.018, 0.0)
+	delt.material_override = mats.skin
+	parent.add_child(delt)
+
+	_add_cyl(parent, Vector3(0.0, -0.155, 0.0), 0.072, 0.058, 0.285, mats.skin)
+
+static func _build_commando_forearm(parent: Node3D, side_sign: float, mats: ArmorMaterials) -> void:
+	# Bare muscular forearm tapering to wrist
+	_add_cyl(parent, Vector3(0.0, -0.125, 0.0), 0.058, 0.044, 0.245, mats.skin)
+
+	# Fingerless tactical combat glove + wrist strap
+	var hand_root := Node3D.new()
+	hand_root.name = "TacticalGlove"
+	hand_root.position = Vector3(0.0, -0.295, 0.0)
+	parent.add_child(hand_root)
+	_add_cyl(hand_root, Vector3(0.0, 0.055, 0.0), 0.046, 0.045, 0.036, mats.leather_glove)
+	_add_beveled(hand_root, Vector3(0.0, 0.005, 0.0), Vector3(0.066, 0.082, 0.084), 0.016, mats.leather_glove)
+	_add_beveled(hand_root, Vector3(side_sign * 0.018, 0.012, 0.0), Vector3(0.038, 0.048, 0.068), 0.008, mats.armor_dark)
+	# Bare exposed fingers & thumb tip
+	_add_beveled(hand_root, Vector3(0.0, -0.058, -0.006), Vector3(0.050, 0.048, 0.064), 0.012, mats.skin)
+	var thumb := _add_beveled(hand_root, Vector3(-side_sign * 0.030, -0.022, -0.040), Vector3(0.026, 0.044, 0.026), 0.008, mats.skin)
+	thumb.rotation.x = 0.45
+
+static func _build_commando_thigh(parent: Node3D, side_sign: float, mats: ArmorMaterials) -> void:
+	# Baggy tactical cargo trouser leg
+	_add_cyl(parent, Vector3(0.0, -0.215, 0.0), 0.096, 0.078, 0.425, mats.cargo_cloth)
+	# Side cargo utility pocket + twin leg harness straps
+	_add_beveled(parent, Vector3(side_sign * 0.084, -0.185, 0.0), Vector3(0.048, 0.165, 0.125), 0.012, mats.cargo_cloth)
+	for ys in [-0.125, -0.255]:
+		_add_cyl(parent, Vector3(0.0, ys, 0.0), 0.095, 0.095, 0.024, mats.armor_dark)
+
+static func _build_commando_shin_and_boot(parent: Node3D, side_sign: float, mats: ArmorMaterials) -> void:
+	# Strapped dark tactical knee pad
+	var kpad := _add_beveled(parent, Vector3(0.0, -0.012, -0.068), Vector3(0.112, 0.115, 0.062), 0.024, mats.armor_dark)
+	kpad.rotation.x = -0.10
+	# Lower cargo trouser cuff
+	_add_cyl(parent, Vector3(0.0, -0.175, 0.005), 0.078, 0.064, 0.285, mats.cargo_cloth)
+	# Heavy laced tactical combat boot
+	_add_cyl(parent, Vector3(0.0, -0.345, 0.0), 0.064, 0.066, 0.115, mats.armor_dark)
+	var boot_root := Node3D.new()
+	boot_root.name = "CombatBoot"
+	boot_root.position = Vector3(0.0, -0.418, -0.042)
+	parent.add_child(boot_root)
+	_add_beveled(boot_root, Vector3(0.0, 0.016, 0.0), Vector3(0.128, 0.086, 0.245), 0.022, mats.armor_dark)
+	_add_beveled(boot_root, Vector3(side_sign * 0.048, 0.040, 0.045), Vector3(0.034, 0.056, 0.088), 0.010, mats.armor)
+	_add_beveled(boot_root, Vector3(0.0, -0.024, -0.005), Vector3(0.136, 0.034, 0.258), 0.008, mats.undersuit)
 
 # ==============================================================================
 # PROCEDURAL GEOMETRY HELPERS (GODOT CW OUTWARD WINDING)

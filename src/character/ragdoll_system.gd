@@ -8,6 +8,7 @@ extends Node3D
 const MAX_ACTIVE_RAGDOLLS: int = 8
 const HIGH_IMPULSE_SPLIT_THRESHOLD: float = 34.0
 
+var weapon_effects: WeaponEffects
 var _ragdolls: Array[Node3D] = []
 var _debris: Array[Node] = []
 var _rng := RandomNumberGenerator.new()
@@ -24,7 +25,8 @@ func spawn_severed_limb(
 	inherited_vel: Vector3,
 	hit_dir: Vector3,
 	impulse_force: float,
-	accent_color: Color
+	accent_color: Color,
+	character_variant: String = "armored"
 ) -> void:
 	if DisplayServer.get_name() == "headless":
 		return
@@ -35,7 +37,7 @@ func spawn_severed_limb(
 	var mats := ArmorMeshBuilder.ArmorMaterials.create(accent_color)
 
 	var def: Dictionary = HitboxProfile.get_bone_def(bone_id, rig_cfg)
-	var upper_rb: RigidBody3D = _spawn_armor_segment_body(bone_id, bone_world_xform, def, mats, lifetime)
+	var upper_rb: RigidBody3D = _spawn_armor_segment_body(bone_id, bone_world_xform, def, mats, lifetime, character_variant)
 	upper_rb.linear_velocity = inherited_vel
 	var impulse_vec: Vector3 = (hit_dir.normalized() + Vector3(0.0, 0.32, 0.0)).normalized() * impulse_force * 0.45
 	upper_rb.apply_central_impulse(impulse_vec)
@@ -44,6 +46,8 @@ func spawn_severed_limb(
 		_rng.randf_range(-4.5, 4.5),
 		_rng.randf_range(-4.5, 4.5)
 	))
+	if weapon_effects != null:
+		weapon_effects.spawn_arterial_fountain(upper_rb, Vector3.ZERO, 2.2)
 
 	# Check cascade_children (e.g., UpperArm_L -> Forearm_L, Thigh_L -> Shin_L)
 	var cascade: Array = def.get("cascade_children", [])
@@ -55,11 +59,10 @@ func spawn_severed_limb(
 			bone_world_xform.basis.orthonormalized(),
 			bone_world_xform * child_rest_pos
 		)
-		var lower_rb: RigidBody3D = _spawn_armor_segment_body(child_bid, child_world_xform, cdef, mats, lifetime)
+		var lower_rb: RigidBody3D = _spawn_armor_segment_body(child_bid, child_world_xform, cdef, mats, lifetime, character_variant)
 		lower_rb.linear_velocity = inherited_vel
 
 		if impulse_force < HIGH_IMPULSE_SPLIT_THRESHOLD:
-			# Drop upper + lower limb as a single linked ragdoll piece connected by a HingeJoint3D!
 			var joint := HingeJoint3D.new()
 			joint.name = "SeveredLimbHinge"
 			add_child(joint)
@@ -73,7 +76,6 @@ func spawn_severed_limb(
 			lower_rb.apply_central_impulse(impulse_vec * 0.65)
 			_register_debris(joint, lifetime)
 		else:
-			# High-impulse sever splits upper and lower segments independently
 			lower_rb.apply_central_impulse(
 				impulse_vec * 0.9 + Vector3(_rng.randf_range(-2.0, 2.0), 1.8, _rng.randf_range(-2.0, 2.0))
 			)
@@ -82,6 +84,8 @@ func spawn_severed_limb(
 				_rng.randf_range(-6.0, 6.0),
 				_rng.randf_range(-6.0, 6.0)
 			))
+			if weapon_effects != null:
+				weapon_effects.spawn_arterial_fountain(lower_rb, Vector3.ZERO, 1.4)
 
 func spawn_death_ragdoll(
 	rig_world_xform: Transform3D,
@@ -93,7 +97,8 @@ func spawn_death_ragdoll(
 	hit_pos: Vector3,
 	hit_dir: Vector3,
 	impulse_force: float,
-	joint_break_radius: float = 0.0
+	joint_break_radius: float = 0.0,
+	character_variant: String = "armored"
 ) -> void:
 	if DisplayServer.get_name() == "headless":
 		return
@@ -110,14 +115,13 @@ func spawn_death_ragdoll(
 
 	var rig := HumanoidRig.new()
 	corpse_root.add_child(rig)
-	rig.setup(accent_color, true, 0)
+	rig.setup(accent_color, true, 0, GameConstants.DEFAULT_RIG_ID, character_variant)
 	rig.restore_bone_poses(captured_poses)
 
 	var bone_defs: Array[Dictionary] = HitboxProfile.get_bone_defs(rig_cfg)
 	var final_severed_mask: int = severed_mask
 	var detached_bones: Array[int] = []
 
-	# Explosion joint breaking: sever & detach limbs inside joint_break_radius
 	if joint_break_radius > 0.0:
 		for def in bone_defs:
 			var bid: int = int(def["id"])
@@ -139,7 +143,7 @@ func spawn_death_ragdoll(
 		var blast_dir: Vector3 = (b_xform.origin - hit_pos).normalized()
 		if blast_dir.length_squared() < 0.01:
 			blast_dir = Vector3.UP
-		spawn_severed_limb(broken_bid, b_xform, inherited_vel, blast_dir, impulse_force * 1.15, accent_color)
+		spawn_severed_limb(broken_bid, b_xform, inherited_vel, blast_dir, impulse_force * 1.15, accent_color, character_variant)
 
 	# Build PhysicalBoneSimulator3D + PhysicalBone3D from rig JSON constraints
 	var sim := PhysicalBoneSimulator3D.new()
@@ -214,6 +218,12 @@ func spawn_death_ragdoll(
 		elif int(bid) == GameConstants.BoneId.CHEST or int(bid) == GameConstants.BoneId.HIPS:
 			pb.apply_central_impulse(hit_dir.normalized() * impulse_force * 0.35)
 
+	# Pulse arterial blood out of severed stumps on the collapsing ragdoll corpse
+	if weapon_effects != null and final_severed_mask != 0:
+		var chest_pb: PhysicalBone3D = physical_bones.get(GameConstants.BoneId.CHEST, null)
+		if chest_pb != null:
+			weapon_effects.spawn_arterial_fountain(chest_pb, Vector3(0.0, 0.25, 0.0), 2.4)
+
 	_ragdolls.append(corpse_root)
 	var timer: SceneTreeTimer = get_tree().create_timer(corpse_lifetime)
 	timer.timeout.connect(_cleanup_ragdoll.bind(corpse_root))
@@ -227,7 +237,8 @@ func spawn_gib_explosion(
 	blast_origin: Vector3,
 	blast_force: float,
 	accent_color: Color,
-	inherited_vel: Vector3 = Vector3.ZERO
+	inherited_vel: Vector3 = Vector3.ZERO,
+	character_variant: String = "armored"
 ) -> void:
 	if DisplayServer.get_name() == "headless":
 		return
@@ -244,7 +255,7 @@ func spawn_gib_explosion(
 			continue
 		var def: Dictionary = bone_defs[i]
 		var b_xf: Transform3D = bone_world_transforms[i]
-		var rb: RigidBody3D = _spawn_armor_segment_body(i, b_xf, def, mats, lifetime)
+		var rb: RigidBody3D = _spawn_armor_segment_body(i, b_xf, def, mats, lifetime, character_variant)
 		rb.linear_velocity = inherited_vel
 
 		var radial: Vector3 = (b_xf.origin - blast_origin)
@@ -261,17 +272,19 @@ func spawn_gib_explosion(
 			_rng.randf_range(-10.0, 10.0),
 			_rng.randf_range(-10.0, 10.0)
 		))
+		if weapon_effects != null and (i % 2 == 0):
+			weapon_effects.spawn_arterial_fountain(rb, Vector3.ZERO, 1.5)
 
-	# Add a few crimson viscera chunks from torso center for visceral Quake-style gibbing
+	# Crimson viscera chunks from torso center for visceral Quake-style gibbing
 	var core_pos: Vector3 = bone_world_transforms[GameConstants.BoneId.CHEST].origin if bone_world_transforms.size() > GameConstants.BoneId.CHEST else blast_origin + Vector3(0.0, 1.0, 0.0)
-	for k in range(5):
+	for k in range(7):
 		var chunk_xf := Transform3D(
 			Basis.from_euler(Vector3(_rng.randf_range(0.0, TAU), _rng.randf_range(0.0, TAU), _rng.randf_range(0.0, TAU))),
 			core_pos + Vector3(_rng.randf_range(-0.2, 0.2), _rng.randf_range(-0.2, 0.2), _rng.randf_range(-0.2, 0.2))
 		)
 		var crb: RigidBody3D = _spawn_flesh_chunk(chunk_xf, mats, lifetime)
 		var rdir: Vector3 = Vector3(_rng.randf_range(-1.0, 1.0), _rng.randf_range(0.4, 1.2), _rng.randf_range(-1.0, 1.0)).normalized()
-		crb.apply_central_impulse(rdir * blast_force * gib_mult * _rng.randf_range(0.25, 0.5))
+		crb.apply_central_impulse(rdir * blast_force * gib_mult * _rng.randf_range(0.28, 0.56))
 		crb.apply_torque_impulse(Vector3(_rng.randf_range(-12.0, 12.0), _rng.randf_range(-12.0, 12.0), _rng.randf_range(-12.0, 12.0)))
 
 func _spawn_armor_segment_body(
@@ -279,7 +292,8 @@ func _spawn_armor_segment_body(
 	bone_world_xform: Transform3D,
 	def: Dictionary,
 	mats: ArmorMeshBuilder.ArmorMaterials,
-	lifetime: float
+	lifetime: float,
+	character_variant: String = "armored"
 ) -> RigidBody3D:
 	var rb := RigidBody3D.new()
 	rb.name = str(def.get("detached_mesh", "Gib_" + str(def["name"])))
@@ -288,6 +302,8 @@ func _spawn_armor_segment_body(
 	rb.collision_mask = GameConstants.LAYER_WORLD | GameConstants.LAYER_RAGDOLL_DEBRIS
 	rb.linear_damp = 0.14
 	rb.angular_damp = 0.26
+	rb.contact_monitor = true
+	rb.max_contacts_reported = 2
 
 	var col := CollisionShape3D.new()
 	col.position = def["center_offset"] as Vector3
@@ -304,12 +320,31 @@ func _spawn_armor_segment_body(
 
 	var visual_holder := Node3D.new()
 	rb.add_child(visual_holder)
-	ArmorMeshBuilder.populate_bone_visual(visual_holder, bone_id, mats)
+	ArmorMeshBuilder.populate_bone_visual(visual_holder, bone_id, mats, character_variant)
 
-	# Add a clean flat crimson/mechanical cut-plane cap at the severed origin
+	# Add a clean flat crimson/bone cut-plane cap at the severed origin
 	if bool(def["severable"]):
-		var cap_vis: Node3D = ArmorMeshBuilder.build_stump_cap(bone_id, mats)
+		var cap_vis: Node3D = ArmorMeshBuilder.build_stump_cap(bone_id, mats, character_variant)
 		visual_holder.add_child(cap_vis)
+
+	# Paint blood smear decals on the first 3 floor/wall bounces of tumbling limbs & gibs
+	rb.set_meta("splatters_left", 3)
+	rb.body_entered.connect(func(_body: Node) -> void:
+		if weapon_effects == null or not is_instance_valid(rb):
+			return
+		var left: int = int(rb.get_meta("splatters_left", 0))
+		if left <= 0:
+			return
+		rb.set_meta("splatters_left", left - 1)
+		weapon_effects.spawn_blood_splatter_decals(
+			rb.global_position,
+			Vector3.DOWN,
+			2,
+			1.4,
+			0.65,
+			true
+		)
+	)
 
 	add_child(rb)
 	rb.global_transform = Transform3D(bone_world_xform.basis.orthonormalized(), bone_world_xform.origin)

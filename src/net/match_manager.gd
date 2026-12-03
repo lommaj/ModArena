@@ -14,6 +14,7 @@ var is_server: bool = false
 var is_dedicated_server: bool = false
 var local_player_id: int = 0
 var local_player_name: String = "Ranger"
+var local_player_variant: String = "armored"
 var server_tick: int = 0
 var client_tick: int = 0
 
@@ -117,7 +118,7 @@ func start_dedicated_server(port: int, bot_count: int) -> Error:
 	connection_state_changed.emit(true, msg)
 	return OK
 
-func start_listen_server(port: int, host_name: String, bot_count: int) -> Error:
+func start_listen_server(port: int, host_name: String, bot_count: int, host_variant: String = "armored") -> Error:
 	shutdown_match()
 	var peer := ENetMultiplayerPeer.new()
 	var err: Error = peer.create_server(port, GameConstants.MAX_PLAYERS)
@@ -130,17 +131,18 @@ func start_listen_server(port: int, host_name: String, bot_count: int) -> Error:
 	is_dedicated_server = false
 	local_player_id = 1
 	local_player_name = host_name if not host_name.strip_edges().is_empty() else "Ranger"
+	local_player_variant = host_variant if not host_variant.is_empty() else "armored"
 	_init_world()
 	_match_active = true
 
-	_server_add_player(1, local_player_name, false, "")
+	_server_add_player(1, local_player_name, false, "", local_player_variant)
 	for i in range(clampi(bot_count, 0, 8)):
 		spawn_bot()
 
 	connection_state_changed.emit(true, "Hosting arena on UDP :%d" % port)
 	return OK
 
-func start_client(host_ip: String, port: int, player_name: String) -> Error:
+func start_client(host_ip: String, port: int, player_name: String, player_variant: String = "armored") -> Error:
 	shutdown_match()
 	var peer := ENetMultiplayerPeer.new()
 	var err: Error = peer.create_client(host_ip, port)
@@ -152,6 +154,7 @@ func start_client(host_ip: String, port: int, player_name: String) -> Error:
 	is_server = false
 	is_dedicated_server = false
 	local_player_name = player_name if not player_name.strip_edges().is_empty() else "Ranger"
+	local_player_variant = player_variant if not player_variant.is_empty() else "armored"
 	_init_world()
 	_match_active = true
 	connection_state_changed.emit(false, "Connecting to %s:%d..." % [host_ip, port])
@@ -209,9 +212,10 @@ func spawn_bot(requested_profile: String = "") -> void:
 
 	var cfg: Dictionary = ModConfigLoader.get_bot(profile_id)
 	var bname: String = str(cfg.get("display_name", profile_id.to_upper()))
+	var bvariant: String = str(cfg.get("variant", "armored"))
 	var bot_id: int = _next_bot_id
 	_next_bot_id -= 1
-	_server_add_player(bot_id, bname, true, profile_id)
+	_server_add_player(bot_id, bname, true, profile_id, bvariant)
 
 func remove_one_bot() -> void:
 	if not is_server or bots.is_empty():
@@ -226,13 +230,14 @@ func _init_world() -> void:
 	add_child(arena)
 	arena.build_arena()
 
-	ragdoll_system = RagdollSystem.new()
-	ragdoll_system.name = "RagdollSystem"
-	add_child(ragdoll_system)
-
 	weapon_effects = WeaponEffects.new()
 	weapon_effects.name = "WeaponEffects"
 	add_child(weapon_effects)
+
+	ragdoll_system = RagdollSystem.new()
+	ragdoll_system.name = "RagdollSystem"
+	ragdoll_system.weapon_effects = weapon_effects
+	add_child(ragdoll_system)
 
 func _unhandled_input(event: InputEvent) -> void:
 	if not _match_active or is_dedicated_server:
@@ -732,26 +737,27 @@ func _apply_local_hit_confirm(is_crit: bool, is_kill: bool, bone_name: String) -
 # ==============================================================================
 # PLAYER LIFECYCLE & SPAWNING
 # ==============================================================================
-func _server_add_player(pid: int, pname: String, is_bot_flag: bool, profile_id: String) -> void:
+func _server_add_player(pid: int, pname: String, is_bot_flag: bool, profile_id: String, variant: String = "armored") -> void:
 	var color_idx: int = absi(pid) % PLAYER_PALETTE.size()
 	var color: Color = PLAYER_PALETTE[color_idx]
+	var chosen_variant: String = variant
 	if is_bot_flag and not profile_id.is_empty():
 		var bcfg: Dictionary = ModConfigLoader.get_bot(profile_id)
+		chosen_variant = str(bcfg.get("variant", chosen_variant))
 		if bcfg.has("accent_color") and bcfg["accent_color"] is Array:
 			var arr: Array = bcfg["accent_color"]
 			if arr.size() >= 3:
 				color = Color(float(arr[0]), float(arr[1]), float(arr[2]))
 
 	var spawn_xform: Transform3D = _pick_best_spawn_point()
-	_spawn_player_node(pid, pname, is_bot_flag, color, profile_id, spawn_xform)
+	_spawn_player_node(pid, pname, is_bot_flag, color, profile_id, spawn_xform, chosen_variant)
 
 	if is_bot_flag:
 		var ctrl := BotController.new(players[pid], profile_id)
 		bots[pid] = ctrl
 
-	# Notify all remote peers of the new player
 	for peer_id in multiplayer.get_peers():
-		rpc_id(peer_id, "rpc_player_joined", pid, pname, is_bot_flag, color, spawn_xform)
+		rpc_id(peer_id, "rpc_player_joined", pid, pname, is_bot_flag, color, spawn_xform, chosen_variant)
 
 func _server_remove_player(pid: int) -> void:
 	bots.erase(pid)
@@ -778,7 +784,8 @@ func _spawn_player_node(
 	is_bot_flag: bool,
 	color: Color,
 	profile_id: String,
-	spawn_xform: Transform3D
+	spawn_xform: Transform3D,
+	variant: String = "armored"
 ) -> void:
 	if players.has(pid) and is_instance_valid(players[pid]):
 		players[pid].queue_free()
@@ -786,7 +793,7 @@ func _spawn_player_node(
 	var is_local: bool = (pid == local_player_id) and (not is_dedicated_server)
 	var p := PlayerCharacter.new()
 	add_child(p)
-	p.setup(pid, pname, is_bot_flag, is_local, is_server, color, profile_id)
+	p.setup(pid, pname, is_bot_flag, is_local, is_server, color, profile_id, variant)
 	p.spawn_at(spawn_xform)
 	if p.rig != null:
 		p.rig.set_debug_hitboxes_visible(_debug_hitboxes)
@@ -828,7 +835,7 @@ func _on_peer_connected(peer_id: int) -> void:
 		var p: PlayerCharacter = players[pid]
 		if is_instance_valid(p):
 			var xf := Transform3D(Basis(Vector3.UP, p.yaw), p.global_position)
-			rpc_id(peer_id, "rpc_player_joined", p.player_id, p.display_name, p.is_bot, p.accent_color, xf)
+			rpc_id(peer_id, "rpc_player_joined", p.player_id, p.display_name, p.is_bot, p.accent_color, xf, p.character_variant)
 			if not p.alive:
 				rpc_id(peer_id, "rpc_force_dead", p.player_id)
 	for item in arena.pickups:
@@ -842,7 +849,7 @@ func _on_peer_disconnected(peer_id: int) -> void:
 
 func _on_connected_to_server() -> void:
 	local_player_id = multiplayer.get_unique_id()
-	rpc_id(1, "rpc_register_player", local_player_name)
+	rpc_id(1, "rpc_register_player", local_player_name, local_player_variant)
 	connection_state_changed.emit(true, "Connected (peer #%d)" % local_player_id)
 
 func _on_connection_failed() -> void:
@@ -874,14 +881,15 @@ func _on_configs_reloaded(summary: String) -> void:
 # RPC PROTOCOL
 # ==============================================================================
 @rpc("any_peer", "call_remote", "reliable")
-func rpc_register_player(pname: String) -> void:
+func rpc_register_player(pname: String, variant: String) -> void:
 	if not is_server:
 		return
 	var sender: int = multiplayer.get_remote_sender_id()
 	var clean_name: String = pname.strip_edges().left(20)
 	if clean_name.is_empty():
 		clean_name = "Player_%d" % sender
-	_server_add_player(sender, clean_name, false, "")
+	var clean_variant: String = "commando" if variant == "commando" else "armored"
+	_server_add_player(sender, clean_name, false, "", clean_variant)
 
 @rpc("any_peer", "call_remote", "unreliable_ordered")
 func rpc_submit_input(packed_cmd: Array) -> void:
@@ -931,8 +939,8 @@ func rpc_sync_mod_configs(payload: Dictionary) -> void:
 	ModConfigLoader.apply_synced_payload(payload)
 
 @rpc("authority", "call_remote", "reliable")
-func rpc_player_joined(pid: int, pname: String, is_bot_flag: bool, color: Color, spawn_xform: Transform3D) -> void:
-	_spawn_player_node(pid, pname, is_bot_flag, color, "", spawn_xform)
+func rpc_player_joined(pid: int, pname: String, is_bot_flag: bool, color: Color, spawn_xform: Transform3D, variant: String) -> void:
+	_spawn_player_node(pid, pname, is_bot_flag, color, "", spawn_xform, variant)
 
 @rpc("authority", "call_remote", "reliable")
 func rpc_player_left(pid: int) -> void:
@@ -1089,10 +1097,14 @@ func rpc_gore_event(
 				victim.last_alive_velocity,
 				hit_dir,
 				impulse_force,
-				victim.accent_color
+				victim.accent_color,
+				victim.character_variant
 			)
-			weapon_effects.spawn_blood_burst(vfx_pos, hit_dir, false)
+			# Heavy arterial blood spray + exit-wound wall/floor decals + metallic sever sparks
+			weapon_effects.spawn_blood_burst(vfx_pos, hit_dir, true, 1)
 			weapon_effects.spawn_sever_sparks(vfx_pos, hit_dir, victim.accent_color.lerp(Color(1.0, 0.78, 0.30), 0.65))
+			if victim.alive:
+				weapon_effects.spawn_arterial_fountain(victim.rig, victim.rig.to_local(vfx_pos), 1.8)
 			AudioSynth.play_3d("sever", vfx_pos, self, -2.0)
 
 		GameConstants.GoreEventType.DEATH_RAGDOLL:
@@ -1107,9 +1119,10 @@ func rpc_gore_event(
 				hit_pos,
 				hit_dir,
 				impulse_force,
-				joint_break_radius
+				joint_break_radius,
+				victim.character_variant
 			)
-			weapon_effects.spawn_blood_burst(hit_pos, hit_dir, joint_break_radius > 0.0)
+			weapon_effects.spawn_blood_burst(hit_pos, hit_dir, joint_break_radius > 0.0, 1)
 
 		GameConstants.GoreEventType.GIB_EXPLOSION:
 			var bone_world_xforms: Array[Transform3D] = []
@@ -1122,9 +1135,10 @@ func rpc_gore_event(
 				hit_pos,
 				impulse_force,
 				victim.accent_color,
-				victim.last_alive_velocity
+				victim.last_alive_velocity,
+				victim.character_variant
 			)
-			weapon_effects.spawn_blood_burst(victim.global_position + Vector3(0.0, 1.0, 0.0), Vector3.UP, true)
+			weapon_effects.spawn_blood_burst(victim.global_position + Vector3(0.0, 1.0, 0.0), Vector3.UP, true, 2)
 			weapon_effects.spawn_sever_sparks(victim.global_position + Vector3(0.0, 1.0, 0.0), Vector3.UP)
 			AudioSynth.play_3d("gib", victim.global_position, self, -1.0)
 

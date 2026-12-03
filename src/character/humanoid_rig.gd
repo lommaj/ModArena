@@ -12,6 +12,7 @@ extends Node3D
 var skeleton: Skeleton3D
 var team_accent_mat: StandardMaterial3D
 var accent_color: Color = Color(0.0, 0.898, 1.0) # #00E5FF default
+var character_variant: String = "armored"
 var severed_mask: int = 0
 var is_headless: bool = false
 var owner_player_id: int = 0
@@ -39,10 +40,12 @@ func setup(
 	color: Color = Color(0.0, 0.898, 1.0),
 	build_visuals: bool = true,
 	player_id: int = 0,
-	rig_id: String = GameConstants.DEFAULT_RIG_ID
+	rig_id: String = GameConstants.DEFAULT_RIG_ID,
+	variant: String = "armored"
 ) -> void:
 	accent_color = color
 	owner_player_id = player_id
+	character_variant = variant if not variant.is_empty() else "armored"
 	is_headless = (not build_visuals) or (DisplayServer.get_name() == "headless")
 	_rig_cfg = ModConfigLoader.get_rig(rig_id)
 	_bone_defs = HitboxProfile.get_bone_defs(_rig_cfg)
@@ -130,7 +133,7 @@ func _build_visual_armor_and_stumps() -> void:
 		attach.add_child(holder)
 		_limb_visuals[bone_id] = holder
 
-		ArmorMeshBuilder.populate_bone_visual(holder, bone_id, _armor_mats)
+		ArmorMeshBuilder.populate_bone_visual(holder, bone_id, _armor_mats, character_variant)
 
 		# Debug hitbox visualization overlay (toggled with F3)
 		var dbg := MeshInstance3D.new()
@@ -161,7 +164,7 @@ func _build_visual_armor_and_stumps() -> void:
 			continue
 		var parent_attach: BoneAttachment3D = _bone_attachments[parent_id]
 
-		var stump: Node3D = ArmorMeshBuilder.build_stump_cap(bone_id, _armor_mats)
+		var stump: Node3D = ArmorMeshBuilder.build_stump_cap(bone_id, _armor_mats, character_variant)
 		var cap_name: String = str(def.get("stump_cap_mesh", ""))
 		if not cap_name.is_empty():
 			stump.name = cap_name
@@ -357,10 +360,14 @@ func restore_bone_poses(poses: Array[Transform3D]) -> void:
 		skeleton.set_bone_pose_rotation(i, poses[i].basis.get_rotation_quaternion())
 		skeleton.set_bone_pose_scale(i, poses[i].basis.get_scale())
 
-# Exports the standardized A-pose rigid-armor Skeleton3D rig to a reusable .glb file for modders.
-static func export_base_rig_glb(host_node: Node, out_res_path: String = "res://mods/core/models/humanoid_combat.glb") -> Error:
+# Exports the standardized A-pose rigid-armor or commando Skeleton3D rig to a reusable .glb file for modders.
+static func export_base_rig_glb(
+	host_node: Node,
+	out_res_path: String = "res://mods/core/models/humanoid_combat.glb",
+	variant: String = "armored"
+) -> Error:
 	var export_root := Node3D.new()
-	export_root.name = "HumanoidCombatBase"
+	export_root.name = "HumanoidCommando" if variant == "commando" else "HumanoidCombatBase"
 	host_node.add_child(export_root)
 
 	var rig_cfg: Dictionary = ModConfigLoader.get_rig(GameConstants.DEFAULT_RIG_ID)
@@ -392,7 +399,7 @@ static func export_base_rig_glb(host_node: Node, out_res_path: String = "res://m
 		seg.name = str(def.get("mesh_segment", "Armor_" + str(def["name"])))
 		seg.transform = skel.get_bone_global_pose(bid)
 		export_root.add_child(seg)
-		ArmorMeshBuilder.populate_bone_visual(seg, bid, mats)
+		ArmorMeshBuilder.populate_bone_visual(seg, bid, mats, variant)
 
 	var abs_path: String = ProjectSettings.globalize_path(out_res_path)
 	DirAccess.make_dir_recursive_absolute(abs_path.get_base_dir())

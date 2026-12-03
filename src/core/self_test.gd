@@ -63,16 +63,25 @@ static func run(host_node: Node) -> int:
 		push_error("[SelfTest] Cascade child Forearm_L scale was not collapsed.")
 		failures += 1
 
-	# Verify ArmorMeshBuilder constructs all 12 bone segment visuals cleanly
+	# Verify ArmorMeshBuilder constructs all 12 bone segment visuals for BOTH variants ("armored" & "commando")
 	var mats := ArmorMeshBuilder.ArmorMaterials.create(Color.html("#00E5FF"))
-	for bi in range(12):
-		var tmp := Node3D.new()
-		test_world.add_child(tmp)
-		ArmorMeshBuilder.populate_bone_visual(tmp, bi, mats)
-		if tmp.get_child_count() == 0:
-			push_error("[SelfTest] ArmorMeshBuilder produced empty visual for bone %d" % bi)
-			failures += 1
-		tmp.queue_free()
+	for variant_name in ["armored", "commando"]:
+		for bi in range(12):
+			var tmp := Node3D.new()
+			test_world.add_child(tmp)
+			ArmorMeshBuilder.populate_bone_visual(tmp, bi, mats, variant_name)
+			if tmp.get_child_count() == 0:
+				push_error("[SelfTest] ArmorMeshBuilder produced empty visual for %s bone %d" % [variant_name, bi])
+				failures += 1
+			tmp.queue_free()
+
+	# Verify procedural blood splatter texture generation
+	var wefx := WeaponEffects.new()
+	test_world.add_child(wefx)
+	var splat_tex: ImageTexture = wefx._build_blood_splatter_texture()
+	if splat_tex == null or splat_tex.get_width() != 128:
+		push_error("[SelfTest] Procedural blood splatter texture failed.")
+		failures += 1
 
 	rig.skeleton.force_update_all_bone_transforms()
 	var sim := PhysicalBoneSimulator3D.new()
