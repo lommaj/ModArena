@@ -144,6 +144,9 @@ static func run(host_node: Node) -> int:
 	var hud := HudController.new()
 	test_world.add_child(hud)
 	hud._build_ui()
+	# Regression test: firing >5 killfeed entries in one frame must never infinite-loop
+	for kf_i in range(10):
+		hud._on_killfeed("TestPlayer [RAILGUN] Target_%d" % kf_i, Color.WHITE)
 	var menu := MainMenu.new()
 	test_world.add_child(menu)
 	menu._build_ui()

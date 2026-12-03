@@ -484,6 +484,7 @@ func _update_telemetry(lp: PlayerCharacter) -> void:
 
 func _refresh_scoreboard() -> void:
 	for child in _scoreboard_rows.get_children():
+		_scoreboard_rows.remove_child(child)
 		child.queue_free()
 
 	var title := _make_label("ARENA SCOREBOARD", 18, Color(0.24, 0.88, 1.0))
@@ -523,7 +524,9 @@ func _on_killfeed(text: String, color: Color) -> void:
 	lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	_killfeed_box.add_child(lbl)
 	while _killfeed_box.get_child_count() > 5:
-		_killfeed_box.get_child(0).queue_free()
+		var old_lbl: Node = _killfeed_box.get_child(0)
+		_killfeed_box.remove_child(old_lbl)
+		old_lbl.queue_free()
 	var lbl_ref: WeakRef = weakref(lbl)
 	var t: SceneTreeTimer = get_tree().create_timer(6.5)
 	t.timeout.connect(func() -> void:
