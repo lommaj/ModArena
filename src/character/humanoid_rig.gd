@@ -17,7 +17,7 @@ var _stump_caps: Dictionary = {}       # severable_bone_id -> MeshInstance3D (on
 var _hitbox_debug_meshes: Array[MeshInstance3D] = []
 var _world_weapon_mesh: Node3D
 var _world_railgun: RailgunMesh
-var _world_rocket: Node3D
+var _world_rocket: RocketLauncherMesh
 var _first_person_hidden: bool = false
 
 var _mat_armor: StandardMaterial3D
@@ -206,36 +206,12 @@ func _build_visual_attachments() -> void:
 		_world_weapon_mesh.add_child(_world_railgun)
 		_world_railgun.build(false)
 
-		_world_rocket = Node3D.new()
+		_world_rocket = RocketLauncherMesh.new()
 		_world_rocket.name = "WorldRocketLauncher"
-		var tube := MeshInstance3D.new()
-		var tc := CylinderMesh.new()
-		tc.top_radius = 0.068
-		tc.bottom_radius = 0.078
-		tc.height = 0.64
-		tube.mesh = tc
-		tube.rotation.x = PI * 0.5
-		tube.position = Vector3(0.0, 0.02, -0.18)
-		tube.material_override = _mat_armor
-		_world_rocket.add_child(tube)
-
-		var collar := MeshInstance3D.new()
-		var cc := CylinderMesh.new()
-		cc.top_radius = 0.084
-		cc.bottom_radius = 0.084
-		cc.height = 0.07
-		collar.mesh = cc
-		collar.rotation.x = PI * 0.5
-		collar.position = Vector3(0.0, 0.02, -0.40)
-		var hmat := StandardMaterial3D.new()
-		hmat.albedo_color = Color(1.0, 0.45, 0.12)
-		hmat.emission_enabled = true
-		hmat.emission = Color(1.0, 0.45, 0.12)
-		hmat.emission_energy_multiplier = 1.6
-		collar.material_override = hmat
-		_world_rocket.add_child(collar)
+		_world_rocket.scale = Vector3.ONE * 0.82
 		_world_rocket.visible = false
 		_world_weapon_mesh.add_child(_world_rocket)
+		_world_rocket.build(false)
 
 func set_world_weapon(weapon_id: String, charge_01: float = 1.0) -> void:
 	if is_headless:
@@ -246,6 +222,8 @@ func set_world_weapon(weapon_id: String, charge_01: float = 1.0) -> void:
 			_world_railgun.set_charge(charge_01)
 	if _world_rocket != null:
 		_world_rocket.visible = (weapon_id == GameConstants.WEAPON_ROCKET)
+		if _world_rocket.visible:
+			_world_rocket.set_charge(charge_01)
 
 func set_accent_color(color: Color) -> void:
 	accent_color = color
