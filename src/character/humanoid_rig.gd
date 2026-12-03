@@ -41,7 +41,8 @@ func setup(
 	build_visuals: bool = true,
 	player_id: int = 0,
 	rig_id: String = GameConstants.DEFAULT_RIG_ID,
-	variant: String = "armored"
+	variant: String = "armored",
+	is_corpse: bool = false
 ) -> void:
 	accent_color = color
 	owner_player_id = player_id
@@ -65,12 +66,12 @@ func setup(
 		skeleton.set_bone_pose_rotation(idx, Quaternion.IDENTITY)
 		skeleton.set_bone_pose_scale(idx, Vector3.ONE)
 
-	# Build BoneAttachments and per-bone Area3D hitboxes on both server & client
-	_build_attachments_and_hitboxes()
+	# Build BoneAttachments (skip Area3D hitboxes on ragdoll corpses)
+	_build_attachments_and_hitboxes(not is_corpse)
 
 	if not is_headless:
 		_create_materials()
-		_build_visual_armor_and_stumps()
+		_build_visual_armor_and_stumps(not is_corpse)
 
 func _create_materials() -> void:
 	_armor_mats = ArmorMeshBuilder.ArmorMaterials.create(accent_color)
@@ -85,7 +86,7 @@ func _create_materials() -> void:
 	_mat_hitbox_debug.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	_mat_hitbox_debug.cull_mode = BaseMaterial3D.CULL_DISABLED
 
-func _build_attachments_and_hitboxes() -> void:
+func _build_attachments_and_hitboxes(build_hitboxes: bool = true) -> void:
 	for def in _bone_defs:
 		var bone_id: int = int(def["id"])
 		var bone_name: String = str(def["name"])
@@ -94,6 +95,9 @@ func _build_attachments_and_hitboxes() -> void:
 		attach.bone_name = bone_name
 		skeleton.add_child(attach)
 		_bone_attachments[bone_id] = attach
+
+		if not build_hitboxes:
+			continue
 
 		# Per-bone Area3D hitbox on dedicated LAYER_HITBOX carrying bone_id metadata
 		var area := Area3D.new()
@@ -122,7 +126,7 @@ func _build_attachments_and_hitboxes() -> void:
 		attach.add_child(area)
 		_hitbox_areas[bone_id] = area
 
-func _build_visual_armor_and_stumps() -> void:
+func _build_visual_armor_and_stumps(build_live_extras: bool = true) -> void:
 	for def in _bone_defs:
 		var bone_id: int = int(def["id"])
 		var seg_name: String = str(def.get("mesh_segment", "Armor_" + str(def["name"])))
@@ -134,6 +138,9 @@ func _build_visual_armor_and_stumps() -> void:
 		_limb_visuals[bone_id] = holder
 
 		ArmorMeshBuilder.populate_bone_visual(holder, bone_id, _armor_mats, character_variant)
+
+		if not build_live_extras:
+			continue
 
 		# Debug hitbox visualization overlay (toggled with F3)
 		var dbg := MeshInstance3D.new()
@@ -180,8 +187,8 @@ func _build_visual_armor_and_stumps() -> void:
 		parent_attach.add_child(vfx_socket)
 		_vfx_sockets[bone_id] = vfx_socket
 
-	# Third-person world weapons mounted to right forearm gauntlet
-	if _bone_attachments.has(GameConstants.BoneId.LOWER_ARM_R):
+	# Third-person world weapons mounted to right forearm gauntlet (live characters only, skipped on corpses)
+	if build_live_extras and _bone_attachments.has(GameConstants.BoneId.LOWER_ARM_R):
 		var hand_attach: BoneAttachment3D = _bone_attachments[GameConstants.BoneId.LOWER_ARM_R]
 		_world_weapon_mesh = Node3D.new()
 		_world_weapon_mesh.name = "WorldWeapon"

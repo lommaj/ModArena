@@ -4,17 +4,30 @@ extends Node3D
 # Client-side procedural VFX for railgun spiral beams, rocket explosions, and gore bursts.
 # Automatically no-ops when running on a headless dedicated server.
 
-const MAX_BLOOD_DECALS: int = 96
-const BLOOD_DECAL_LIFETIME_SEC: float = 28.0
+const MAX_BLOOD_DECALS: int = 64
+const BLOOD_DECAL_LIFETIME_SEC: float = 24.0
 
 var _rng := RandomNumberGenerator.new()
 var _blood_decal_tex: ImageTexture
+var _blood_drop_mesh: BoxMesh
+var _blood_drop_mat: StandardMaterial3D
 var _blood_decals: Array[Decal] = []
+var _last_bounce_decal_msec: int = 0
 
 func _ready() -> void:
 	_rng.randomize()
 	if DisplayServer.get_name() != "headless":
 		_blood_decal_tex = _build_blood_splatter_texture()
+		_blood_drop_mesh = BoxMesh.new()
+		_blood_drop_mesh.size = Vector3(0.075, 0.075, 0.14)
+		_blood_drop_mat = StandardMaterial3D.new()
+		_blood_drop_mat.albedo_color = Color(0.58, 0.015, 0.022)
+		_blood_drop_mat.roughness = 0.16
+		_blood_drop_mat.metallic = 0.08
+		_blood_drop_mat.emission_enabled = true
+		_blood_drop_mat.emission = Color(0.28, 0.008, 0.01)
+		_blood_drop_mat.emission_energy_multiplier = 0.35
+		_blood_drop_mesh.material = _blood_drop_mat
 
 func spawn_rail_beam(
 	start_pos: Vector3,
@@ -96,7 +109,7 @@ func spawn_rail_beam(
 	flash.position = Vector3(0.0, 0.0, -dist + 0.15)
 	container.add_child(flash)
 
-	var tw: Tween = create_tween()
+	var tw: Tween = container.create_tween()
 	tw.set_parallel(true)
 	tw.tween_property(core_mat, "albedo_color:a", 0.0, lifetime)
 	tw.tween_property(spiral_mat, "albedo_color:a", 0.0, lifetime)
@@ -153,7 +166,7 @@ func spawn_explosion(pos: Vector3, radius: float, color: Color = Color(1.0, 0.45
 	root.add_child(light)
 
 	var target_scale: float = maxf(radius * 0.75, 1.8)
-	var tw: Tween = create_tween()
+	var tw: Tween = root.create_tween()
 	tw.set_parallel(true)
 	tw.tween_property(fireball, "scale", Vector3.ONE * target_scale, 0.28).set_trans(Tween.TRANS_EXPO).set_ease(Tween.EASE_OUT)
 	tw.tween_property(fb_mat, "albedo_color:a", 0.0, 0.36)
@@ -163,57 +176,41 @@ func spawn_explosion(pos: Vector3, radius: float, color: Color = Color(1.0, 0.45
 	tw.chain().tween_callback(root.queue_free)
 
 # intensity: 0 = hit, 1 = limb sever (heavy spray + decals), 2 = full-body gib explosion (massive gore + decals)
+# Uses lightweight CPUParticles3D (1 node per burst instead of 50+ Tweened MeshInstances).
 func spawn_blood_burst(pos: Vector3, normal_dir: Vector3, heavy: bool = false, intensity: int = -1) -> void:
-	if DisplayServer.get_name() == "headless":
+	if DisplayServer.get_name() == "headless" or _blood_drop_mesh == null:
 		return
 
 	var level: int = intensity if intensity >= 0 else (2 if heavy else 1)
-	var root := Node3D.new()
-	add_child(root)
-	root.global_position = pos
-
-	var drop_count: int = 14 if level == 0 else (34 if level == 1 else 58)
-	var decal_count: int = 2 if level == 0 else (7 if level == 1 else 14)
-	var spray_speed: float = 2.0 if level == 0 else (3.6 if level == 1 else 5.2)
-
-	var mat := StandardMaterial3D.new()
-	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	mat.albedo_color = Color(0.56, 0.015, 0.022, 0.96)
-	mat.roughness = 0.16
-	mat.metallic = 0.08
-	mat.emission_enabled = true
-	mat.emission = Color(0.28, 0.008, 0.01)
-	mat.emission_energy_multiplier = 0.35
-
-	var tw: Tween = create_tween()
-	tw.set_parallel(true)
-
+	var drop_count: int = 16 if level == 0 else (38 if level == 1 else 64)
+	var decal_count: int = 2 if level == 0 else (6 if level == 1 else 10)
 	var base_dir: Vector3 = normal_dir.normalized() if normal_dir.length_squared() > 0.01 else Vector3.UP
-	for i in range(drop_count):
-		var drop := MeshInstance3D.new()
-		var bm := BoxMesh.new()
-		var sz: float = _rng.randf_range(0.055, 0.16 if level >= 2 else 0.125)
-		var stretch: float = _rng.randf_range(1.2, 2.8)
-		bm.size = Vector3(sz, sz, sz * stretch)
-		drop.mesh = bm
-		drop.material_override = mat
-		drop.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		root.add_child(drop)
 
-		var spread := Vector3(
-			_rng.randf_range(-1.0, 1.0),
-			_rng.randf_range(-0.25, 1.15),
-			_rng.randf_range(-1.0, 1.0)
-		)
-		var bias: float = 1.15 if level == 1 else (0.35 if level >= 2 else 0.9)
-		var dir: Vector3 = (base_dir * bias + spread).normalized()
-		if dir.length_squared() < 0.01:
-			dir = Vector3.UP
-		drop.look_at(pos + dir, Vector3.UP if absf(dir.y) < 0.95 else Vector3.RIGHT)
-		var travel: Vector3 = dir * _rng.randf_range(0.8, spray_speed)
-		var dur: float = _rng.randf_range(0.32, 0.56)
-		tw.tween_property(drop, "position", travel + Vector3(0.0, -0.95, 0.0), dur).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
-		tw.tween_property(drop, "scale", Vector3.ONE * 0.18, dur + 0.06)
+	var p := CPUParticles3D.new()
+	p.mesh = _blood_drop_mesh
+	p.one_shot = true
+	p.explosiveness = 0.92
+	p.amount = drop_count
+	p.lifetime = 0.65 if level == 0 else (0.85 if level == 1 else 1.05)
+	p.direction = base_dir
+	p.spread = 48.0 if level == 1 else (180.0 if level >= 2 else 38.0)
+	p.initial_velocity_min = 2.8 if level == 0 else (4.2 if level == 1 else 5.5)
+	p.initial_velocity_max = 5.2 if level == 0 else (9.5 if level == 1 else 13.5)
+	p.gravity = Vector3(0.0, -18.0, 0.0)
+	p.scale_amount_min = 0.65
+	p.scale_amount_max = 1.65 if level >= 2 else 1.35
+	p.particle_flag_align_y = true
+	p.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(p)
+	p.global_position = pos
+	p.emitting = true
+
+	var p_ref: WeakRef = weakref(p)
+	get_tree().create_timer(p.lifetime + 0.25).timeout.connect(func() -> void:
+		var obj: Variant = p_ref.get_ref()
+		if obj != null and is_instance_valid(obj):
+			(obj as Node).queue_free()
+	)
 
 	# Expanding translucent crimson aerosol blood mist cloud
 	if level >= 1:
@@ -221,22 +218,23 @@ func spawn_blood_burst(pos: Vector3, normal_dir: Vector3, heavy: bool = false, i
 		var sp := SphereMesh.new()
 		sp.radius = 0.24 if level == 1 else 0.42
 		sp.height = sp.radius * 2.0
-		sp.radial_segments = 12
-		sp.rings = 6
+		sp.radial_segments = 10
+		sp.rings = 5
 		mist.mesh = sp
 		mist.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		var mmat := StandardMaterial3D.new()
 		mmat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 		mmat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-		mmat.albedo_color = Color(0.48, 0.015, 0.02, 0.58 if level == 1 else 0.72)
+		mmat.albedo_color = Color(0.48, 0.015, 0.02, 0.56 if level == 1 else 0.72)
 		mist.material_override = mmat
-		root.add_child(mist)
-		var target_mist: float = 2.6 if level == 1 else 4.8
-		tw.tween_property(mist, "scale", Vector3.ONE * target_mist, 0.48).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
-		tw.tween_property(mmat, "albedo_color:a", 0.0, 0.52)
-
-	tw.tween_property(mat, "albedo_color:a", 0.0, 0.62)
-	tw.chain().tween_callback(root.queue_free)
+		add_child(mist)
+		mist.global_position = pos
+		var target_mist: float = 2.6 if level == 1 else 4.6
+		var tw: Tween = mist.create_tween()
+		tw.set_parallel(true)
+		tw.tween_property(mist, "scale", Vector3.ONE * target_mist, 0.44).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+		tw.tween_property(mmat, "albedo_color:a", 0.0, 0.48)
+		tw.chain().tween_callback(mist.queue_free)
 
 	# Project glossy blood splatter decals onto nearby walls, floors, and ramps
 	spawn_blood_splatter_decals(
@@ -247,6 +245,13 @@ func spawn_blood_burst(pos: Vector3, normal_dir: Vector3, heavy: bool = false, i
 		1.15 if level == 1 else (1.55 if level >= 2 else 0.85),
 		level >= 2
 	)
+
+func spawn_bounce_blood_smear(origin: Vector3) -> void:
+	var now: int = Time.get_ticks_msec()
+	if now - _last_bounce_decal_msec < 75:
+		return
+	_last_bounce_decal_msec = now
+	spawn_blood_splatter_decals(origin, Vector3.DOWN, 1, 1.3, 0.72, false)
 
 func spawn_blood_splatter_decals(
 	origin: Vector3,
@@ -327,58 +332,54 @@ func place_blood_decal(surface_pos: Vector3, surface_normal: Vector3, size_meter
 
 	_blood_decals.append(decal)
 	var t: SceneTreeTimer = get_tree().create_timer(BLOOD_DECAL_LIFETIME_SEC)
-	t.timeout.connect(_fade_and_remove_decal.bind(decal))
+	t.timeout.connect(_fade_and_remove_decal.bind(weakref(decal)))
 
-# Attaches a short pulsing arterial blood fountain to a tumbling severed limb or stump.
-func spawn_arterial_fountain(target: Node3D, local_offset: Vector3, duration: float = 2.1) -> void:
-	if DisplayServer.get_name() == "headless" or not is_instance_valid(target):
+# Attaches a single lightweight CPUParticles3D arterial blood fountain directly onto a severed limb or stump.
+func spawn_arterial_fountain(target: Node3D, local_offset: Vector3, duration: float = 2.0) -> void:
+	if DisplayServer.get_name() == "headless" or _blood_drop_mesh == null or not is_instance_valid(target):
 		return
-	var pulse_count: int = maxi(int(duration / 0.14), 1)
-	for i in range(pulse_count):
-		var delay: float = float(i) * 0.14
-		var t: SceneTreeTimer = get_tree().create_timer(delay)
-		t.timeout.connect(func() -> void:
-			if not is_instance_valid(target) or not target.is_inside_tree():
-				return
-			var world_pt: Vector3 = target.global_transform * local_offset
-			var spray_dir: Vector3 = (target.global_basis.y + Vector3(_rng.randf_range(-0.6, 0.6), 0.7, _rng.randf_range(-0.6, 0.6))).normalized()
-			_spawn_arterial_pulse(world_pt, spray_dir)
+	var jet := CPUParticles3D.new()
+	jet.mesh = _blood_drop_mesh
+	jet.position = local_offset
+	jet.amount = 24
+	jet.lifetime = 0.55
+	jet.one_shot = false
+	jet.direction = Vector3(0.0, 1.0, 0.0)
+	jet.spread = 36.0
+	jet.initial_velocity_min = 2.2
+	jet.initial_velocity_max = 4.6
+	jet.gravity = Vector3(0.0, -16.0, 0.0)
+	jet.scale_amount_min = 0.45
+	jet.scale_amount_max = 0.95
+	jet.particle_flag_align_y = true
+	jet.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	target.add_child(jet)
+	jet.emitting = true
+
+	var jet_ref: WeakRef = weakref(jet)
+	get_tree().create_timer(duration).timeout.connect(func() -> void:
+		var obj: Variant = jet_ref.get_ref()
+		if obj == null or not is_instance_valid(obj):
+			return
+		var p := obj as CPUParticles3D
+		p.emitting = false
+		get_tree().create_timer(0.65).timeout.connect(func() -> void:
+			var o2: Variant = jet_ref.get_ref()
+			if o2 != null and is_instance_valid(o2):
+				(o2 as Node).queue_free()
 		)
+	)
 
-func _spawn_arterial_pulse(pos: Vector3, dir: Vector3) -> void:
-	if not is_inside_tree():
+func _fade_and_remove_decal(ref: WeakRef) -> void:
+	var obj: Variant = ref.get_ref()
+	if obj == null or not is_instance_valid(obj):
 		return
-	var root := Node3D.new()
-	add_child(root)
-	root.global_position = pos
-
-	var mat := StandardMaterial3D.new()
-	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	mat.albedo_color = Color(0.62, 0.015, 0.02, 0.94)
-	mat.roughness = 0.15
-
-	var tw: Tween = create_tween()
-	tw.set_parallel(true)
-	for k in range(5):
-		var drop := MeshInstance3D.new()
-		var bm := BoxMesh.new()
-		var sz: float = _rng.randf_range(0.038, 0.08)
-		bm.size = Vector3(sz, sz, sz * 1.9)
-		drop.mesh = bm
-		drop.material_override = mat
-		drop.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		root.add_child(drop)
-		var d: Vector3 = (dir + Vector3(_rng.randf_range(-0.45, 0.45), _rng.randf_range(-0.1, 0.6), _rng.randf_range(-0.45, 0.45))).normalized()
-		drop.look_at(pos + d, Vector3.UP if absf(d.y) < 0.95 else Vector3.RIGHT)
-		tw.tween_property(drop, "position", d * _rng.randf_range(0.65, 1.75) + Vector3(0.0, -0.75, 0.0), 0.34).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
-	tw.tween_property(mat, "albedo_color:a", 0.0, 0.36)
-	tw.chain().tween_callback(root.queue_free)
-
-func _fade_and_remove_decal(decal: Decal) -> void:
+	var decal := obj as Decal
 	_blood_decals.erase(decal)
-	if not is_instance_valid(decal):
+	if not decal.is_inside_tree():
+		decal.queue_free()
 		return
-	var tw: Tween = create_tween()
+	var tw: Tween = decal.create_tween()
 	tw.tween_property(decal, "modulate:a", 0.0, 1.2)
 	tw.tween_callback(decal.queue_free)
 
@@ -450,7 +451,7 @@ func spawn_sever_sparks(pos: Vector3, normal_dir: Vector3, spark_color: Color = 
 	flash.omni_range = 4.5
 	root.add_child(flash)
 
-	var tw: Tween = create_tween()
+	var tw: Tween = root.create_tween()
 	tw.set_parallel(true)
 	var base_dir: Vector3 = normal_dir.normalized() if normal_dir.length_squared() > 0.01 else Vector3.UP
 	for i in range(10):

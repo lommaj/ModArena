@@ -7,6 +7,12 @@ extends RefCounted
 # at cut planes and a single shared emissive `team_accent_mat` for visor, chest core,
 # and rear power-pack status lights.
 
+static var _shared_wear_tex: NoiseTexture2D
+static var _shared_base_mats: Dictionary = {}
+static var _beveled_mesh_cache: Dictionary = {}
+static var _cyl_mesh_cache: Dictionary = {}
+static var _box_mesh_cache: Dictionary = {}
+
 class ArmorMaterials extends RefCounted:
 	var armor: StandardMaterial3D
 	var armor_dark: StandardMaterial3D
@@ -21,90 +27,117 @@ class ArmorMaterials extends RefCounted:
 	var leather_glove: StandardMaterial3D
 
 	static func create(accent_color: Color) -> ArmorMaterials:
+		var base: Dictionary = ArmorMeshBuilder._get_shared_base_materials()
 		var m := ArmorMaterials.new()
+		m.armor = base["armor"]
+		m.armor_dark = base["armor_dark"]
+		m.undersuit = base["undersuit"]
+		m.joint_steel = base["joint_steel"]
+		m.stump_flesh = base["stump_flesh"]
+		m.stump_bone = base["stump_bone"]
+		m.skin = base["skin"]
+		m.hair = base["hair"]
+		m.cargo_cloth = base["cargo_cloth"]
+		m.leather_glove = base["leather_glove"]
 
-		var noise := FastNoiseLite.new()
-		noise.noise_type = FastNoiseLite.TYPE_SIMPLEX_SMOOTH
-		noise.frequency = 0.085
-		noise.fractal_octaves = 3
-
-		var wear_tex := NoiseTexture2D.new()
-		wear_tex.width = 128
-		wear_tex.height = 128
-		wear_tex.seamless = true
-		wear_tex.noise = noise
-
-		m.armor = StandardMaterial3D.new()
-		m.armor.albedo_color = Color(0.24, 0.255, 0.275)
-		m.armor.metallic = 0.72
-		m.armor.roughness = 0.42
-		m.armor.roughness_texture = wear_tex
-		m.armor.uv1_triplanar = true
-
-		m.armor_dark = StandardMaterial3D.new()
-		m.armor_dark.albedo_color = Color(0.135, 0.145, 0.16)
-		m.armor_dark.metallic = 0.62
-		m.armor_dark.roughness = 0.50
-		m.armor_dark.roughness_texture = wear_tex
-		m.armor_dark.uv1_triplanar = true
-
-		m.undersuit = StandardMaterial3D.new()
-		m.undersuit.albedo_color = Color(0.08, 0.085, 0.095)
-		m.undersuit.metallic = 0.18
-		m.undersuit.roughness = 0.78
-
-		m.joint_steel = StandardMaterial3D.new()
-		m.joint_steel.albedo_color = Color(0.30, 0.32, 0.35)
-		m.joint_steel.metallic = 0.86
-		m.joint_steel.roughness = 0.30
-
-		# Single shared team accent material powering visor, chest core, and rear pack lights
+		# Per-character shared team accent material powering visor, chest core, and rear pack lights
 		m.team_accent = StandardMaterial3D.new()
 		m.team_accent.albedo_color = accent_color
 		m.team_accent.emission_enabled = true
 		m.team_accent.emission = accent_color
 		m.team_accent.emission_energy_multiplier = 2.4
 		m.team_accent.roughness = 0.20
-
-		m.stump_flesh = StandardMaterial3D.new()
-		m.stump_flesh.albedo_color = Color(0.52, 0.025, 0.032)
-		m.stump_flesh.roughness = 0.22
-		m.stump_flesh.metallic = 0.08
-		m.stump_flesh.emission_enabled = true
-		m.stump_flesh.emission = Color(0.28, 0.015, 0.015)
-		m.stump_flesh.emission_energy_multiplier = 0.45
-
-		m.stump_bone = StandardMaterial3D.new()
-		m.stump_bone.albedo_color = Color(0.86, 0.82, 0.74)
-		m.stump_bone.roughness = 0.48
-		m.stump_bone.metallic = 0.04
-
-		# Commando variant materials (tanned skin, buzz-cut hair, olive-slate tactical cargo pants, leather gloves)
-		m.skin = StandardMaterial3D.new()
-		m.skin.albedo_color = Color(0.68, 0.49, 0.38)
-		m.skin.metallic = 0.02
-		m.skin.roughness = 0.56
-		m.skin.roughness_texture = wear_tex
-		m.skin.uv1_triplanar = true
-
-		m.hair = StandardMaterial3D.new()
-		m.hair.albedo_color = Color(0.16, 0.12, 0.09)
-		m.hair.metallic = 0.04
-		m.hair.roughness = 0.86
-
-		m.cargo_cloth = StandardMaterial3D.new()
-		m.cargo_cloth.albedo_color = Color(0.18, 0.20, 0.17)
-		m.cargo_cloth.metallic = 0.06
-		m.cargo_cloth.roughness = 0.84
-		m.cargo_cloth.roughness_texture = wear_tex
-		m.cargo_cloth.uv1_triplanar = true
-
-		m.leather_glove = StandardMaterial3D.new()
-		m.leather_glove.albedo_color = Color(0.11, 0.115, 0.12)
-		m.leather_glove.metallic = 0.14
-		m.leather_glove.roughness = 0.64
-
 		return m
+
+static func _get_shared_base_materials() -> Dictionary:
+	if not _shared_base_mats.is_empty():
+		return _shared_base_mats
+
+	var noise := FastNoiseLite.new()
+	noise.noise_type = FastNoiseLite.TYPE_SIMPLEX_SMOOTH
+	noise.frequency = 0.085
+	noise.fractal_octaves = 3
+
+	_shared_wear_tex = NoiseTexture2D.new()
+	_shared_wear_tex.width = 128
+	_shared_wear_tex.height = 128
+	_shared_wear_tex.seamless = true
+	_shared_wear_tex.noise = noise
+
+	var armor := StandardMaterial3D.new()
+	armor.albedo_color = Color(0.24, 0.255, 0.275)
+	armor.metallic = 0.72
+	armor.roughness = 0.42
+	armor.roughness_texture = _shared_wear_tex
+	armor.uv1_triplanar = true
+
+	var armor_dark := StandardMaterial3D.new()
+	armor_dark.albedo_color = Color(0.135, 0.145, 0.16)
+	armor_dark.metallic = 0.62
+	armor_dark.roughness = 0.50
+	armor_dark.roughness_texture = _shared_wear_tex
+	armor_dark.uv1_triplanar = true
+
+	var undersuit := StandardMaterial3D.new()
+	undersuit.albedo_color = Color(0.08, 0.085, 0.095)
+	undersuit.metallic = 0.18
+	undersuit.roughness = 0.78
+
+	var joint_steel := StandardMaterial3D.new()
+	joint_steel.albedo_color = Color(0.30, 0.32, 0.35)
+	joint_steel.metallic = 0.86
+	joint_steel.roughness = 0.30
+
+	var stump_flesh := StandardMaterial3D.new()
+	stump_flesh.albedo_color = Color(0.52, 0.025, 0.032)
+	stump_flesh.roughness = 0.22
+	stump_flesh.metallic = 0.08
+	stump_flesh.emission_enabled = true
+	stump_flesh.emission = Color(0.28, 0.015, 0.015)
+	stump_flesh.emission_energy_multiplier = 0.45
+
+	var stump_bone := StandardMaterial3D.new()
+	stump_bone.albedo_color = Color(0.86, 0.82, 0.74)
+	stump_bone.roughness = 0.48
+	stump_bone.metallic = 0.04
+
+	var skin := StandardMaterial3D.new()
+	skin.albedo_color = Color(0.68, 0.49, 0.38)
+	skin.metallic = 0.02
+	skin.roughness = 0.56
+	skin.roughness_texture = _shared_wear_tex
+	skin.uv1_triplanar = true
+
+	var hair := StandardMaterial3D.new()
+	hair.albedo_color = Color(0.16, 0.12, 0.09)
+	hair.metallic = 0.04
+	hair.roughness = 0.86
+
+	var cargo_cloth := StandardMaterial3D.new()
+	cargo_cloth.albedo_color = Color(0.18, 0.20, 0.17)
+	cargo_cloth.metallic = 0.06
+	cargo_cloth.roughness = 0.84
+	cargo_cloth.roughness_texture = _shared_wear_tex
+	cargo_cloth.uv1_triplanar = true
+
+	var leather_glove := StandardMaterial3D.new()
+	leather_glove.albedo_color = Color(0.11, 0.115, 0.12)
+	leather_glove.metallic = 0.14
+	leather_glove.roughness = 0.64
+
+	_shared_base_mats = {
+		"armor": armor,
+		"armor_dark": armor_dark,
+		"undersuit": undersuit,
+		"joint_steel": joint_steel,
+		"stump_flesh": stump_flesh,
+		"stump_bone": stump_bone,
+		"skin": skin,
+		"hair": hair,
+		"cargo_cloth": cargo_cloth,
+		"leather_glove": leather_glove,
+	}
+	return _shared_base_mats
 
 # Populates `parent` with the sculpted sub-meshes for a given BoneId and character variant ("armored" or "commando").
 static func populate_bone_visual(
@@ -554,9 +587,13 @@ static func _build_commando_shin_and_boot(parent: Node3D, side_sign: float, mats
 # PROCEDURAL GEOMETRY HELPERS (GODOT CW OUTWARD WINDING)
 # ==============================================================================
 static func _add_box(parent: Node3D, pos: Vector3, size: Vector3, mat: Material) -> MeshInstance3D:
+	var key: String = "%.3f_%.3f_%.3f" % [size.x, size.y, size.z]
+	var bm: BoxMesh = _box_mesh_cache.get(key, null)
+	if bm == null:
+		bm = BoxMesh.new()
+		bm.size = size
+		_box_mesh_cache[key] = bm
 	var mi := MeshInstance3D.new()
-	var bm := BoxMesh.new()
-	bm.size = size
 	mi.mesh = bm
 	mi.position = pos
 	mi.material_override = mat
@@ -571,12 +608,16 @@ static func _add_cyl(
 	height: float,
 	mat: Material
 ) -> MeshInstance3D:
+	var key: String = "%.3f_%.3f_%.3f" % [top_r, bot_r, height]
+	var cm: CylinderMesh = _cyl_mesh_cache.get(key, null)
+	if cm == null:
+		cm = CylinderMesh.new()
+		cm.top_radius = top_r
+		cm.bottom_radius = bot_r
+		cm.height = height
+		cm.radial_segments = 14
+		_cyl_mesh_cache[key] = cm
 	var mi := MeshInstance3D.new()
-	var cm := CylinderMesh.new()
-	cm.top_radius = top_r
-	cm.bottom_radius = bot_r
-	cm.height = height
-	cm.radial_segments = 16
 	mi.mesh = cm
 	mi.position = pos
 	mi.material_override = mat
@@ -598,6 +639,11 @@ static func _add_beveled(
 	return mi
 
 static func _make_beveled_armor_mesh(size: Vector3, bevel: float) -> ArrayMesh:
+	var key: String = "%.3f_%.3f_%.3f_%.3f" % [size.x, size.y, size.z, bevel]
+	var cached: ArrayMesh = _beveled_mesh_cache.get(key, null)
+	if cached != null:
+		return cached
+
 	var hx: float = size.x * 0.5
 	var hy: float = size.y * 0.5
 	var hz: float = size.z * 0.5
@@ -646,4 +692,6 @@ static func _make_beveled_armor_mesh(size: Vector3, bevel: float) -> ArrayMesh:
 		st.add_vertex(Vector3(a.x, a.y, hz))
 
 	st.generate_normals()
-	return st.commit()
+	var mesh: ArrayMesh = st.commit()
+	_beveled_mesh_cache[key] = mesh
+	return mesh

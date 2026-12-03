@@ -3,9 +3,10 @@ extends Node3D
 
 # 100% client-side ragdoll, limb-severing, linked 2-piece severed limbs,
 # breakable-joint explosion, and full-body sculpted armor gib simulator.
-# Driven exclusively by minimal server event packets and mods/core/rigs/humanoid_combat_base.json.
+# Uses WeakRef-safe cleanup timers, atomic linked-limb containers, and deferred bounce decals
+# to stay lock-free and Jolt-safe under intense combat.
 
-const MAX_ACTIVE_RAGDOLLS: int = 8
+const MAX_ACTIVE_RAGDOLLS: int = 6
 const HIGH_IMPULSE_SPLIT_THRESHOLD: float = 34.0
 
 var weapon_effects: WeaponEffects
@@ -36,8 +37,14 @@ func spawn_severed_limb(
 	var lifetime: float = float(rules["detached_limb_lifetime_sec"])
 	var mats := ArmorMeshBuilder.ArmorMaterials.create(accent_color)
 
+	# Group linked severed pieces under one container so cap eviction frees joints + bodies atomically
+	var group := Node3D.new()
+	group.name = "SeveredLimbGroup"
+	add_child(group)
+	_register_debris(group, lifetime)
+
 	var def: Dictionary = HitboxProfile.get_bone_def(bone_id, rig_cfg)
-	var upper_rb: RigidBody3D = _spawn_armor_segment_body(bone_id, bone_world_xform, def, mats, lifetime, character_variant)
+	var upper_rb: RigidBody3D = _spawn_armor_segment_body(group, bone_id, bone_world_xform, def, mats, character_variant)
 	upper_rb.linear_velocity = inherited_vel
 	var impulse_vec: Vector3 = (hit_dir.normalized() + Vector3(0.0, 0.32, 0.0)).normalized() * impulse_force * 0.45
 	upper_rb.apply_central_impulse(impulse_vec)
@@ -47,9 +54,8 @@ func spawn_severed_limb(
 		_rng.randf_range(-4.5, 4.5)
 	))
 	if weapon_effects != null:
-		weapon_effects.spawn_arterial_fountain(upper_rb, Vector3.ZERO, 2.2)
+		weapon_effects.spawn_arterial_fountain(upper_rb, Vector3.ZERO, 2.0)
 
-	# Check cascade_children (e.g., UpperArm_L -> Forearm_L, Thigh_L -> Shin_L)
 	var cascade: Array = def.get("cascade_children", [])
 	for child_name in cascade:
 		var child_bid: int = GameConstants.bone_index_from_name(str(child_name))
@@ -59,13 +65,13 @@ func spawn_severed_limb(
 			bone_world_xform.basis.orthonormalized(),
 			bone_world_xform * child_rest_pos
 		)
-		var lower_rb: RigidBody3D = _spawn_armor_segment_body(child_bid, child_world_xform, cdef, mats, lifetime, character_variant)
+		var lower_rb: RigidBody3D = _spawn_armor_segment_body(group, child_bid, child_world_xform, cdef, mats, character_variant)
 		lower_rb.linear_velocity = inherited_vel
 
 		if impulse_force < HIGH_IMPULSE_SPLIT_THRESHOLD:
 			var joint := HingeJoint3D.new()
 			joint.name = "SeveredLimbHinge"
-			add_child(joint)
+			group.add_child(joint)
 			joint.global_transform = child_world_xform
 			joint.node_a = upper_rb.get_path()
 			joint.node_b = lower_rb.get_path()
@@ -74,7 +80,6 @@ func spawn_severed_limb(
 			joint.set_param(HingeJoint3D.PARAM_LIMIT_LOWER, deg_to_rad(float(limits[0])))
 			joint.set_param(HingeJoint3D.PARAM_LIMIT_UPPER, deg_to_rad(float(limits[1])))
 			lower_rb.apply_central_impulse(impulse_vec * 0.65)
-			_register_debris(joint, lifetime)
 		else:
 			lower_rb.apply_central_impulse(
 				impulse_vec * 0.9 + Vector3(_rng.randf_range(-2.0, 2.0), 1.8, _rng.randf_range(-2.0, 2.0))
@@ -84,8 +89,6 @@ func spawn_severed_limb(
 				_rng.randf_range(-6.0, 6.0),
 				_rng.randf_range(-6.0, 6.0)
 			))
-			if weapon_effects != null:
-				weapon_effects.spawn_arterial_fountain(lower_rb, Vector3.ZERO, 1.4)
 
 func spawn_death_ragdoll(
 	rig_world_xform: Transform3D,
@@ -115,7 +118,8 @@ func spawn_death_ragdoll(
 
 	var rig := HumanoidRig.new()
 	corpse_root.add_child(rig)
-	rig.setup(accent_color, true, 0, GameConstants.DEFAULT_RIG_ID, character_variant)
+	# is_corpse = true skips Area3D hitboxes and heavy third-person weapon meshes
+	rig.setup(accent_color, true, 0, GameConstants.DEFAULT_RIG_ID, character_variant, true)
 	rig.restore_bone_poses(captured_poses)
 
 	var bone_defs: Array[Dictionary] = HitboxProfile.get_bone_defs(rig_cfg)
@@ -145,7 +149,6 @@ func spawn_death_ragdoll(
 			blast_dir = Vector3.UP
 		spawn_severed_limb(broken_bid, b_xform, inherited_vel, blast_dir, impulse_force * 1.15, accent_color, character_variant)
 
-	# Build PhysicalBoneSimulator3D + PhysicalBone3D from rig JSON constraints
 	var sim := PhysicalBoneSimulator3D.new()
 	sim.name = "PhysicalBoneSimulator3D"
 	rig.skeleton.add_child(sim)
@@ -165,7 +168,7 @@ func spawn_death_ragdoll(
 		pb.linear_damp = 0.25
 		pb.angular_damp = 0.65
 		pb.collision_layer = GameConstants.LAYER_RAGDOLL_DEBRIS
-		pb.collision_mask = GameConstants.LAYER_WORLD | GameConstants.LAYER_RAGDOLL_DEBRIS
+		pb.collision_mask = GameConstants.LAYER_WORLD
 
 		var center_off: Vector3 = def["center_offset"]
 		pb.body_offset = Transform3D(Basis.IDENTITY, center_off)
@@ -218,19 +221,15 @@ func spawn_death_ragdoll(
 		elif int(bid) == GameConstants.BoneId.CHEST or int(bid) == GameConstants.BoneId.HIPS:
 			pb.apply_central_impulse(hit_dir.normalized() * impulse_force * 0.35)
 
-	# Pulse arterial blood out of severed stumps on the collapsing ragdoll corpse
 	if weapon_effects != null and final_severed_mask != 0:
 		var chest_pb: PhysicalBone3D = physical_bones.get(GameConstants.BoneId.CHEST, null)
 		if chest_pb != null:
-			weapon_effects.spawn_arterial_fountain(chest_pb, Vector3(0.0, 0.25, 0.0), 2.4)
+			weapon_effects.spawn_arterial_fountain(chest_pb, Vector3(0.0, 0.22, 0.0), 2.2)
 
 	_ragdolls.append(corpse_root)
 	var timer: SceneTreeTimer = get_tree().create_timer(corpse_lifetime)
-	timer.timeout.connect(_cleanup_ragdoll.bind(corpse_root))
+	timer.timeout.connect(_cleanup_ragdoll.bind(weakref(corpse_root)))
 
-# Full-body rocket overkill (full_gib):
-# Skips intact ragdoll completely and spawns every rigid mesh_segment as an independent RigidBody3D
-# at its current bone world transform with outward radial blast impulse.
 func spawn_gib_explosion(
 	bone_world_transforms: Array[Transform3D],
 	severed_mask: int,
@@ -250,12 +249,17 @@ func spawn_gib_explosion(
 	var bone_defs: Array[Dictionary] = HitboxProfile.get_bone_defs(rig_cfg)
 	var mats := ArmorMeshBuilder.ArmorMaterials.create(accent_color)
 
+	var gib_group := Node3D.new()
+	gib_group.name = "GibExplosionGroup"
+	add_child(gib_group)
+	_register_debris(gib_group, lifetime)
+
 	for i in range(mini(bone_defs.size(), bone_world_transforms.size())):
 		if (severed_mask & (1 << i)) != 0:
 			continue
 		var def: Dictionary = bone_defs[i]
 		var b_xf: Transform3D = bone_world_transforms[i]
-		var rb: RigidBody3D = _spawn_armor_segment_body(i, b_xf, def, mats, lifetime, character_variant)
+		var rb: RigidBody3D = _spawn_armor_segment_body(gib_group, i, b_xf, def, mats, character_variant)
 		rb.linear_velocity = inherited_vel
 
 		var radial: Vector3 = (b_xf.origin - blast_origin)
@@ -272,38 +276,38 @@ func spawn_gib_explosion(
 			_rng.randf_range(-10.0, 10.0),
 			_rng.randf_range(-10.0, 10.0)
 		))
-		if weapon_effects != null and (i % 2 == 0):
-			weapon_effects.spawn_arterial_fountain(rb, Vector3.ZERO, 1.5)
+		if weapon_effects != null and (i == GameConstants.BoneId.HEAD or i == GameConstants.BoneId.CHEST):
+			weapon_effects.spawn_arterial_fountain(rb, Vector3.ZERO, 1.6)
 
-	# Crimson viscera chunks from torso center for visceral Quake-style gibbing
 	var core_pos: Vector3 = bone_world_transforms[GameConstants.BoneId.CHEST].origin if bone_world_transforms.size() > GameConstants.BoneId.CHEST else blast_origin + Vector3(0.0, 1.0, 0.0)
-	for k in range(7):
+	for k in range(6):
 		var chunk_xf := Transform3D(
 			Basis.from_euler(Vector3(_rng.randf_range(0.0, TAU), _rng.randf_range(0.0, TAU), _rng.randf_range(0.0, TAU))),
 			core_pos + Vector3(_rng.randf_range(-0.2, 0.2), _rng.randf_range(-0.2, 0.2), _rng.randf_range(-0.2, 0.2))
 		)
-		var crb: RigidBody3D = _spawn_flesh_chunk(chunk_xf, mats, lifetime)
+		var crb: RigidBody3D = _spawn_flesh_chunk(gib_group, chunk_xf, mats)
 		var rdir: Vector3 = Vector3(_rng.randf_range(-1.0, 1.0), _rng.randf_range(0.4, 1.2), _rng.randf_range(-1.0, 1.0)).normalized()
 		crb.apply_central_impulse(rdir * blast_force * gib_mult * _rng.randf_range(0.28, 0.56))
 		crb.apply_torque_impulse(Vector3(_rng.randf_range(-12.0, 12.0), _rng.randf_range(-12.0, 12.0), _rng.randf_range(-12.0, 12.0)))
 
 func _spawn_armor_segment_body(
+	parent_node: Node3D,
 	bone_id: int,
 	bone_world_xform: Transform3D,
 	def: Dictionary,
 	mats: ArmorMeshBuilder.ArmorMaterials,
-	lifetime: float,
 	character_variant: String = "armored"
 ) -> RigidBody3D:
 	var rb := RigidBody3D.new()
 	rb.name = str(def.get("detached_mesh", "Gib_" + str(def["name"])))
 	rb.mass = float(def["mass"])
 	rb.collision_layer = GameConstants.LAYER_RAGDOLL_DEBRIS
-	rb.collision_mask = GameConstants.LAYER_WORLD | GameConstants.LAYER_RAGDOLL_DEBRIS
+	# Collide with world arena only (prevents gib-vs-gib contact storms in Jolt)
+	rb.collision_mask = GameConstants.LAYER_WORLD
 	rb.linear_damp = 0.14
 	rb.angular_damp = 0.26
 	rb.contact_monitor = true
-	rb.max_contacts_reported = 2
+	rb.max_contacts_reported = 1
 
 	var col := CollisionShape3D.new()
 	col.position = def["center_offset"] as Vector3
@@ -322,44 +326,46 @@ func _spawn_armor_segment_body(
 	rb.add_child(visual_holder)
 	ArmorMeshBuilder.populate_bone_visual(visual_holder, bone_id, mats, character_variant)
 
-	# Add a clean flat crimson/bone cut-plane cap at the severed origin
 	if bool(def["severable"]):
 		var cap_vis: Node3D = ArmorMeshBuilder.build_stump_cap(bone_id, mats, character_variant)
 		visual_holder.add_child(cap_vis)
 
-	# Paint blood smear decals on the first 3 floor/wall bounces of tumbling limbs & gibs
-	rb.set_meta("splatters_left", 3)
+	# Defer bounce blood smear out of Jolt's physics callback to stay 100% deadlock-free
+	rb.set_meta("splatters_left", 2)
+	var rb_ref: WeakRef = weakref(rb)
 	rb.body_entered.connect(func(_body: Node) -> void:
-		if weapon_effects == null or not is_instance_valid(rb):
-			return
-		var left: int = int(rb.get_meta("splatters_left", 0))
-		if left <= 0:
-			return
-		rb.set_meta("splatters_left", left - 1)
-		weapon_effects.spawn_blood_splatter_decals(
-			rb.global_position,
-			Vector3.DOWN,
-			2,
-			1.4,
-			0.65,
-			true
-		)
+		call_deferred("_on_debris_bounce_deferred", rb_ref)
 	)
 
-	add_child(rb)
+	parent_node.add_child(rb)
 	rb.global_transform = Transform3D(bone_world_xform.basis.orthonormalized(), bone_world_xform.origin)
-	_register_debris(rb, lifetime)
 	return rb
 
+func _on_debris_bounce_deferred(rb_ref: WeakRef) -> void:
+	if weapon_effects == null:
+		return
+	var obj: Variant = rb_ref.get_ref()
+	if obj == null or not is_instance_valid(obj):
+		return
+	var rb := obj as RigidBody3D
+	if not rb.is_inside_tree():
+		return
+	var left: int = int(rb.get_meta("splatters_left", 0))
+	if left <= 0:
+		rb.contact_monitor = false
+		return
+	rb.set_meta("splatters_left", left - 1)
+	weapon_effects.spawn_bounce_blood_smear(rb.global_position)
+
 func _spawn_flesh_chunk(
+	parent_node: Node3D,
 	world_xform: Transform3D,
-	mats: ArmorMeshBuilder.ArmorMaterials,
-	lifetime: float
+	mats: ArmorMeshBuilder.ArmorMaterials
 ) -> RigidBody3D:
 	var rb := RigidBody3D.new()
 	rb.mass = 1.8
 	rb.collision_layer = GameConstants.LAYER_RAGDOLL_DEBRIS
-	rb.collision_mask = GameConstants.LAYER_WORLD | GameConstants.LAYER_RAGDOLL_DEBRIS
+	rb.collision_mask = GameConstants.LAYER_WORLD
 	rb.linear_damp = 0.16
 	rb.angular_damp = 0.28
 
@@ -377,20 +383,19 @@ func _spawn_flesh_chunk(
 	mi.material_override = mats.stump_flesh
 	rb.add_child(mi)
 
-	add_child(rb)
+	parent_node.add_child(rb)
 	rb.global_transform = world_xform
-	_register_debris(rb, lifetime)
 	return rb
 
 func _register_debris(node: Node, lifetime: float) -> void:
-	var max_gibs: int = int(_get_rules()["max_active_gibs_per_client"])
-	while _debris.size() >= max_gibs:
+	var max_groups: int = maxi(int(_get_rules()["max_active_gibs_per_client"]) / 4, 8)
+	while _debris.size() >= max_groups:
 		var oldest: Node = _debris.pop_front()
 		if is_instance_valid(oldest):
 			oldest.queue_free()
 	_debris.append(node)
 	var timer: SceneTreeTimer = get_tree().create_timer(lifetime)
-	timer.timeout.connect(_cleanup_debris.bind(node))
+	timer.timeout.connect(_cleanup_debris.bind(weakref(node)))
 
 func _enforce_ragdoll_cap() -> void:
 	while _ragdolls.size() >= MAX_ACTIVE_RAGDOLLS:
@@ -398,12 +403,18 @@ func _enforce_ragdoll_cap() -> void:
 		if is_instance_valid(oldest):
 			oldest.queue_free()
 
-func _cleanup_ragdoll(node: Node3D) -> void:
+func _cleanup_ragdoll(ref: WeakRef) -> void:
+	var obj: Variant = ref.get_ref()
+	if obj == null or not is_instance_valid(obj):
+		return
+	var node := obj as Node3D
 	_ragdolls.erase(node)
-	if is_instance_valid(node):
-		node.queue_free()
+	node.queue_free()
 
-func _cleanup_debris(node: Node) -> void:
+func _cleanup_debris(ref: WeakRef) -> void:
+	var obj: Variant = ref.get_ref()
+	if obj == null or not is_instance_valid(obj):
+		return
+	var node := obj as Node
 	_debris.erase(node)
-	if is_instance_valid(node):
-		node.queue_free()
+	node.queue_free()
