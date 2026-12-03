@@ -197,33 +197,45 @@ func _build_shell_and_platforms(parent: Node3D) -> void:
 	# Main arena ground slab (48m x 40m, top surface at Y = 0.0)
 	_add_box(parent, "GroundFloor", Vector3(0.0, -0.5, 0.0), Vector3(48.0, 1.0, 40.0), _mat_floor)
 
-	# Perimeter walls (13m high)
-	_add_box(parent, "WallNorth", Vector3(0.0, 6.5, -20.5), Vector3(50.0, 13.0, 1.0), _mat_wall)
-	_add_box(parent, "WallSouth", Vector3(0.0, 6.5, 20.5), Vector3(50.0, 13.0, 1.0), _mat_wall)
-	_add_box(parent, "WallWest", Vector3(-24.5, 6.5, 0.0), Vector3(1.0, 13.0, 40.0), _mat_wall)
-	_add_box(parent, "WallEast", Vector3(24.5, 6.5, 0.0), Vector3(1.0, 13.0, 40.0), _mat_wall)
+	# Perimeter walls (16m high) + industrial ceiling skylight ribs
+	_add_box(parent, "WallNorth", Vector3(0.0, 8.0, -20.5), Vector3(50.0, 16.0, 1.0), _mat_wall)
+	_add_box(parent, "WallSouth", Vector3(0.0, 8.0, 20.5), Vector3(50.0, 16.0, 1.0), _mat_wall)
+	_add_box(parent, "WallWest", Vector3(-24.5, 8.0, 0.0), Vector3(1.0, 16.0, 40.0), _mat_wall)
+	_add_box(parent, "WallEast", Vector3(24.5, 8.0, 0.0), Vector3(1.0, 16.0, 40.0), _mat_wall)
 
-	# Glowing architectural trim lines along perimeter walls
-	_add_visual_strip(parent, Vector3(0.0, 4.6, -19.95), Vector3(46.0, 0.16, 0.1), _mat_trim_cyan)
-	_add_visual_strip(parent, Vector3(0.0, 4.6, 19.95), Vector3(46.0, 0.16, 0.1), _mat_trim_orange)
+	# Overhead structural steel beams framing the open sky
+	for zb in [-12.0, 0.0, 12.0]:
+		_add_visual_strip(parent, Vector3(0.0, 15.2, zb), Vector3(48.0, 0.7, 0.9), _mat_metal)
 
-	# Central raised combat dais (step-up friendly 0.45m curb + wide central platform)
-	_add_box(parent, "CenterDaisBase", Vector3(0.0, 0.22, 0.0), Vector3(8.0, 0.44, 8.0), _mat_metal)
-	_add_visual_strip(parent, Vector3(0.0, 0.45, -3.95), Vector3(7.6, 0.05, 0.12), _mat_trim_cyan)
-	_add_visual_strip(parent, Vector3(0.0, 0.45, 3.95), Vector3(7.6, 0.05, 0.12), _mat_trim_orange)
+	# Glowing architectural trim lines along perimeter walls (Cyan North vs Orange South orientation)
+	_add_visual_strip(parent, Vector3(0.0, 4.6, -19.95), Vector3(46.0, 0.18, 0.1), _mat_trim_cyan)
+	_add_visual_strip(parent, Vector3(0.0, 4.6, 19.95), Vector3(46.0, 0.18, 0.1), _mat_trim_orange)
+	_add_visual_strip(parent, Vector3(-23.95, 4.6, 0.0), Vector3(0.1, 0.16, 38.0), _mat_trim_cyan)
+	_add_visual_strip(parent, Vector3(23.95, 4.6, 0.0), Vector3(0.1, 0.16, 38.0), _mat_trim_orange)
 
-	# West & East elevated catwalks (top surface at Y = 4.4m)
-	_add_box(parent, "DeckWest", Vector3(-19.0, 4.15, 0.0), Vector3(10.0, 0.5, 24.0), _mat_metal)
-	_add_box(parent, "DeckEast", Vector3(19.0, 4.15, 0.0), Vector3(10.0, 0.5, 24.0), _mat_metal)
+	# Central raised combat dais (step-up friendly 0.44m curb, compact 7m x 7m for wide jump-pad approaches)
+	_add_box(parent, "CenterDaisBase", Vector3(0.0, 0.22, 0.0), Vector3(7.0, 0.44, 7.0), _mat_metal)
+	_add_visual_strip(parent, Vector3(0.0, 0.45, -3.45), Vector3(6.6, 0.05, 0.12), _mat_trim_cyan)
+	_add_visual_strip(parent, Vector3(0.0, 0.45, 3.45), Vector3(6.6, 0.05, 0.12), _mat_trim_orange)
 
-	# North & South Railgun overlook balconies (top surface at Y = 4.4m)
-	_add_box(parent, "OverlookNorth", Vector3(0.0, 4.15, -16.0), Vector3(28.0, 0.5, 8.0), _mat_metal)
-	_add_box(parent, "OverlookSouth", Vector3(0.0, 4.15, 16.0), Vector3(28.0, 0.5, 8.0), _mat_metal)
+	# Floor runway guide strips pointing directly toward North/South jump pads
+	_add_visual_strip(parent, Vector3(0.0, 0.02, -5.2), Vector3(0.35, 0.03, 2.2), _mat_trim_cyan)
+	_add_visual_strip(parent, Vector3(0.0, 0.02, 5.2), Vector3(0.35, 0.03, 2.2), _mat_trim_orange)
 
-	# Elevated central skybridge spanning West <-> East (Y = 4.4m, awesome for rocket-jumping up!)
-	_add_box(parent, "CenterSkybridge", Vector3(0.0, 4.15, 0.0), Vector3(28.0, 0.5, 3.4), _mat_metal)
-	_add_visual_strip(parent, Vector3(0.0, 4.42, -1.65), Vector3(26.0, 0.08, 0.08), _mat_trim_cyan)
-	_add_visual_strip(parent, Vector3(0.0, 4.42, 1.65), Vector3(26.0, 0.08, 0.08), _mat_trim_orange)
+	# West & East elevated catwalks (top surface at Y = 4.4m, edge at X = +-14.5m)
+	_add_box(parent, "DeckWest", Vector3(-19.25, 4.15, 0.0), Vector3(9.5, 0.5, 24.0), _mat_metal)
+	_add_box(parent, "DeckEast", Vector3(19.25, 4.15, 0.0), Vector3(9.5, 0.5, 24.0), _mat_metal)
+
+	# North & South Railgun overlook balconies (top surface at Y = 4.4m, front lip at Z = +-12.5m)
+	_add_box(parent, "OverlookNorth", Vector3(0.0, 4.15, -16.25), Vector3(29.0, 0.5, 7.5), _mat_metal)
+	_add_box(parent, "OverlookSouth", Vector3(0.0, 4.15, 16.25), Vector3(29.0, 0.5, 7.5), _mat_metal)
+	_add_visual_strip(parent, Vector3(0.0, 4.42, -12.52), Vector3(28.0, 0.08, 0.10), _mat_trim_cyan)
+	_add_visual_strip(parent, Vector3(0.0, 4.42, 12.52), Vector3(28.0, 0.08, 0.10), _mat_trim_orange)
+
+	# Elevated central skybridge spanning West <-> East (Y = 4.4m, clean 3.2m width)
+	_add_box(parent, "CenterSkybridge", Vector3(0.0, 4.15, 0.0), Vector3(29.0, 0.5, 3.2), _mat_metal)
+	_add_visual_strip(parent, Vector3(0.0, 4.42, -1.55), Vector3(27.0, 0.08, 0.08), _mat_trim_cyan)
+	_add_visual_strip(parent, Vector3(0.0, 4.42, 1.55), Vector3(27.0, 0.08, 0.08), _mat_trim_orange)
 
 func _build_ramps(parent: Node3D) -> void:
 	# 4 long, smooth ~24-degree ramps linking the ground runways directly to West/East decks.
@@ -239,9 +251,9 @@ func _build_ramps(parent: Node3D) -> void:
 	# East-South ramp (climbs toward +X onto DeckEast)
 	_add_box(parent, "RampES", Vector3(9.3, 2.0, 7.5), Vector3(ramp_len, ramp_thick, ramp_width), _mat_ramp, Vector3(0.0, 0.0, ramp_angle))
 
-	# Dedicated high-speed ramp-slide kicker wedges along the North/South runways
-	_add_box(parent, "KickerNorth", Vector3(8.5, 1.15, -7.5), Vector3(5.6, 0.45, 3.6), _mat_ramp, Vector3(0.0, 0.0, 26.0))
-	_add_box(parent, "KickerSouth", Vector3(-8.5, 1.15, 7.5), Vector3(5.6, 0.45, 3.6), _mat_ramp, Vector3(0.0, 0.0, -26.0))
+	# Dedicated low ramp-slide kicker wedges in open mid-lanes (completely clear of all jump pads)
+	_add_box(parent, "KickerNorth", Vector3(8.5, 0.65, -3.8), Vector3(4.2, 0.40, 2.8), _mat_ramp, Vector3(0.0, 0.0, 22.0))
+	_add_box(parent, "KickerSouth", Vector3(-8.5, 0.65, 3.8), Vector3(4.2, 0.40, 2.8), _mat_ramp, Vector3(0.0, 0.0, -22.0))
 
 func _build_pillars_and_cover(parent: Node3D) -> void:
 	# Structural arena columns supporting upper decks + breaking sightlines
@@ -265,27 +277,28 @@ func _build_pillars_and_cover(parent: Node3D) -> void:
 	_add_box(parent, "CoverSouthR", Vector3(6.0, 5.2, 13.2), Vector3(2.8, 1.6, 0.6), _mat_wall)
 
 func _build_jump_pads() -> void:
-	# Two symmetrical jump pads launching players from ground flanks up onto the North/South overlooks
+	# All 4 Jump Pads are positioned well out in open courtyard airspace (5m+ clear of balcony lips)
+	# and use high-apex ballistic arcs (2.5m clearance above target) so players NEVER hit the lower ceiling.
 	var pad_configs: Array[Dictionary] = [
 		{
-			"pos": Vector3(-11.0, 0.0, 13.5),
-			"target": Vector3(-17.5, 5.1, 5.5),
-			"time": 0.85,
+			"pos": Vector3(-9.5, 0.0, 8.8),
+			"target": Vector3(-18.4, 4.6, 4.5),
+			"clearance": 2.6,
 		},
 		{
-			"pos": Vector3(11.0, 0.0, -13.5),
-			"target": Vector3(17.5, 5.1, -5.5),
-			"time": 0.85,
+			"pos": Vector3(9.5, 0.0, -8.8),
+			"target": Vector3(18.4, 4.6, -4.5),
+			"clearance": 2.6,
 		},
 		{
-			"pos": Vector3(0.0, 0.0, -10.5),
-			"target": Vector3(0.0, 5.3, -15.5),
-			"time": 0.72,
+			"pos": Vector3(0.0, 0.0, -7.4),
+			"target": Vector3(0.0, 4.6, -15.6),
+			"clearance": 2.6,
 		},
 		{
-			"pos": Vector3(0.0, 0.0, 10.5),
-			"target": Vector3(0.0, 5.3, 15.5),
-			"time": 0.72,
+			"pos": Vector3(0.0, 0.0, 7.4),
+			"target": Vector3(0.0, 4.6, 15.6),
+			"clearance": 2.6,
 		},
 	]
 	for i in range(pad_configs.size()):
@@ -293,7 +306,7 @@ func _build_jump_pads() -> void:
 		var pad := JumpPad.new()
 		pad.name = "JumpPad_%d" % i
 		add_child(pad)
-		pad.setup(cfg["pos"] as Vector3, cfg["target"] as Vector3, float(cfg["time"]))
+		pad.setup(cfg["pos"] as Vector3, cfg["target"] as Vector3, float(cfg["clearance"]))
 		jump_pads.append(pad)
 
 func _build_pickups() -> void:

@@ -75,11 +75,11 @@ static func run(host_node: Node) -> int:
 				failures += 1
 			tmp.queue_free()
 
-	# Verify procedural blood splatter texture generation
+	# Verify procedural blood splatter texture generation (256x256 non-square organic splatter)
 	var wefx := WeaponEffects.new()
 	test_world.add_child(wefx)
 	var splat_tex: ImageTexture = wefx._build_blood_splatter_texture()
-	if splat_tex == null or splat_tex.get_width() != 128:
+	if splat_tex == null or splat_tex.get_width() != 256:
 		push_error("[SelfTest] Procedural blood splatter texture failed.")
 		failures += 1
 

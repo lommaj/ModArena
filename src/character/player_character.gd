@@ -57,6 +57,9 @@ var camera: Camera3D
 var viewmodel_layer: CanvasLayer
 var viewmodel_camera: Camera3D
 var viewmodel: Viewmodel
+var base_fov: float = 105.0
+var zoom_fov: float = 42.0
+var zoom_alpha: float = 0.0
 
 func get_player_id() -> int:
 	return player_id
@@ -424,9 +427,21 @@ func _apply_remote_frame(frame: Dictionary, dt: float) -> void:
 	var cd_rem: float = maxf(float(wcfg_rem.get("fire_cooldown", 1.0)), 0.01)
 	rig.set_world_weapon(active_weapon, 1.0 - clampf(weapon_cooldown / cd_rem, 0.0, 1.0))
 
-func update_local_camera(delta: float, weapon_cfg: Dictionary) -> void:
+func get_zoom_sensitivity_scale() -> float:
+	if camera == null:
+		return 1.0
+	var cur_tan: float = tan(deg_to_rad(clampf(camera.fov, 20.0, 140.0) * 0.5))
+	var base_tan: float = maxf(tan(deg_to_rad(clampf(base_fov, 60.0, 140.0) * 0.5)), 0.01)
+	return clampf(cur_tan / base_tan, 0.15, 1.0)
+
+func update_local_camera(delta: float, weapon_cfg: Dictionary, zooming: bool = false) -> void:
 	if not is_local_player or camera_pivot == null:
 		return
+	var target_zoom: float = 1.0 if (zooming and alive) else 0.0
+	zoom_alpha = lerpf(zoom_alpha, target_zoom, minf(delta * 18.0, 1.0))
+	if camera != null:
+		camera.fov = lerpf(base_fov, zoom_fov, zoom_alpha)
+
 	_cam_error_offset = _cam_error_offset.lerp(Vector3.ZERO, minf(delta * 22.0, 1.0))
 	var eye_h: float = lerpf(GameConstants.PLAYER_EYE_STAND, GameConstants.PLAYER_EYE_CROUCH, _crouch_alpha)
 	camera_pivot.position = Vector3(0.0, eye_h, 0.0) + _cam_error_offset
@@ -437,7 +452,7 @@ func update_local_camera(delta: float, weapon_cfg: Dictionary) -> void:
 	if viewmodel != null:
 		viewmodel.set_weapon(active_weapon)
 		var cd_max: float = maxf(float(weapon_cfg.get("fire_cooldown", 1.0)), 0.01)
-		viewmodel.update_visual(velocity, was_on_floor, weapon_cooldown / cd_max, delta)
+		viewmodel.update_visual(velocity, was_on_floor, weapon_cooldown / cd_max, delta, zoom_alpha)
 
 func _apply_body_orientation() -> void:
 	rig.rotation = Vector3(0.0, yaw, 0.0)

@@ -9,10 +9,34 @@ extends Node3D
 const MAX_ACTIVE_RAGDOLLS: int = 6
 const HIGH_IMPULSE_SPLIT_THRESHOLD: float = 34.0
 
+static var _organic_chunk_mesh: ArrayMesh
+
 var weapon_effects: WeaponEffects
 var _ragdolls: Array[Node3D] = []
 var _debris: Array[Node] = []
 var _rng := RandomNumberGenerator.new()
+
+static func _get_organic_chunk_mesh() -> ArrayMesh:
+	if _organic_chunk_mesh != null:
+		return _organic_chunk_mesh
+	var sphere := SphereMesh.new()
+	sphere.radius = 0.085
+	sphere.height = 0.145
+	sphere.radial_segments = 10
+	sphere.rings = 6
+	var arrays: Array = sphere.get_mesh_arrays()
+	var verts: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+	for i in range(verts.size()):
+		var v: Vector3 = verts[i]
+		# Deterministic lumpy organic displacement so gib chunks never look like cubes or smooth balls
+		var lump: float = 1.0 + 0.26 * sin(v.x * 28.0 + v.y * 19.0) * cos(v.z * 24.0 - v.y * 15.0)
+		verts[i] = Vector3(v.x * lump * 1.15, v.y * lump * 0.85, v.z * lump)
+	arrays[Mesh.ARRAY_VERTEX] = verts
+	var st := SurfaceTool.new()
+	st.create_from_arrays(arrays)
+	st.generate_normals()
+	_organic_chunk_mesh = st.commit()
+	return _organic_chunk_mesh
 
 func _ready() -> void:
 	_rng.randomize()
@@ -369,17 +393,16 @@ func _spawn_flesh_chunk(
 	rb.linear_damp = 0.16
 	rb.angular_damp = 0.28
 
-	var sz := Vector3(_rng.randf_range(0.11, 0.17), _rng.randf_range(0.09, 0.15), _rng.randf_range(0.11, 0.16))
+	var scale_f: float = _rng.randf_range(0.75, 1.35)
 	var col := CollisionShape3D.new()
-	var sh := BoxShape3D.new()
-	sh.size = sz
+	var sh := SphereShape3D.new()
+	sh.radius = 0.085 * scale_f
 	col.shape = sh
 	rb.add_child(col)
 
 	var mi := MeshInstance3D.new()
-	var bm := BoxMesh.new()
-	bm.size = sz
-	mi.mesh = bm
+	mi.mesh = _get_organic_chunk_mesh()
+	mi.scale = Vector3.ONE * scale_f
 	mi.material_override = mats.stump_flesh
 	rb.add_child(mi)
 

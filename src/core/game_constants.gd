@@ -121,6 +121,13 @@ static func ensure_input_actions() -> void:
 		mb.button_index = MOUSE_BUTTON_LEFT
 		InputMap.action_add_event("fire", mb)
 
+	if not InputMap.has_action("zoom"):
+		InputMap.add_action("zoom")
+	if InputMap.action_get_events("zoom").is_empty():
+		var mb_r := InputEventMouseButton.new()
+		mb_r.button_index = MOUSE_BUTTON_RIGHT
+		InputMap.action_add_event("zoom", mb_r)
+
 	if not InputMap.has_action("weapon_next"):
 		InputMap.add_action("weapon_next")
 	if InputMap.action_get_events("weapon_next").is_empty():

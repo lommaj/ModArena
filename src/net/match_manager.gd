@@ -79,8 +79,10 @@ func set_mouse_sensitivity(sens: float) -> void:
 
 func set_local_fov(fov_deg: float) -> void:
 	var lp: PlayerCharacter = get_local_player()
-	if lp != null and lp.camera != null:
-		lp.camera.fov = clampf(fov_deg, 75.0, 125.0)
+	if lp != null:
+		lp.base_fov = clampf(fov_deg, 75.0, 125.0)
+		if lp.camera != null and lp.zoom_alpha < 0.01:
+			lp.camera.fov = lp.base_fov
 
 func toggle_debug_hitboxes() -> bool:
 	_debug_hitboxes = not _debug_hitboxes
@@ -247,8 +249,10 @@ func _unhandled_input(event: InputEvent) -> void:
 
 	if event is InputEventMouseMotion:
 		var mm := event as InputEventMouseMotion
-		_local_yaw -= mm.relative.x * _mouse_sensitivity
-		_local_pitch = clampf(_local_pitch - mm.relative.y * _mouse_sensitivity, -1.52, 1.52)
+		var lp_m: PlayerCharacter = get_local_player()
+		var zoom_scale: float = lp_m.get_zoom_sensitivity_scale() if lp_m != null else 1.0
+		_local_yaw -= mm.relative.x * _mouse_sensitivity * zoom_scale
+		_local_pitch = clampf(_local_pitch - mm.relative.y * _mouse_sensitivity * zoom_scale, -1.52, 1.52)
 	elif event.is_action_pressed("weapon_1"):
 		_local_weapon_request = 1
 	elif event.is_action_pressed("weapon_2"):
@@ -265,7 +269,8 @@ func _process(delta: float) -> void:
 	if lp != null and lp.alive:
 		lp.yaw = _local_yaw
 		lp.pitch = _local_pitch
-		lp.update_local_camera(delta, ModConfigLoader.get_weapon(lp.active_weapon))
+		var zooming: bool = Input.is_action_pressed("zoom") and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED
+		lp.update_local_camera(delta, ModConfigLoader.get_weapon(lp.active_weapon), zooming)
 
 	# Smoothly interpolate remote players & bots on pure clients
 	if not is_server and _server_tick_synced:

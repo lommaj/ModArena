@@ -207,7 +207,7 @@ func _build_ui() -> void:
 	lbox.add_child(HSeparator.new())
 
 	var cli_note := Label.new()
-	cli_note.text = "Dedicated Headless Server CLI:\n  godot --headless -- --server --port=7777 --bots=3\nControls: WASD + Space (Strafe-Jump) | LMB Fire | 1 Railgun | 2 Rocket | Tab Scores | F3 Net | F5 Mods"
+	cli_note.text = "Dedicated Headless Server CLI:\n  godot --headless -- --server --port=7777 --bots=3\nControls: WASD + Space (Strafe-Jump) | LMB Fire | RMB Hold Zoom | 1 Railgun | 2 Rocket | Tab Scores | F3 Net | F5 Mods"
 	cli_note.add_theme_font_size_override("font_size", 12)
 	cli_note.add_theme_color_override("font_color", Color(0.68, 0.75, 0.84))
 	cli_note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART

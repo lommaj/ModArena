@@ -1,65 +1,139 @@
 class_name HudController
 extends CanvasLayer
 
-# High-contrast Arena FPS HUD: crosshair + hitmarker, UPS speedometer, health/armor,
-# weapon reload bar, killfeed, Tab scoreboard, F3 net/hitbox telemetry, and mod hot-reload toast.
+# Crisp Arena FPS HUD:
+# - Center crosshair + hitmarker + dynamic RMB zoom scope brackets + damage flash
+# - Top-center match bar (Your Frags | Match Leader | Match Clock)
+# - Bottom-left styled Health & Armor bars + limb trauma warning
+# - Bottom-center UPS speedometer & movement state bar
+# - Bottom-right 2-slot weapon dock + reload charge bar
+# - Top-right killfeed, Tab scoreboard, F3 net/hitbox telemetry, F5 mod toast
 
 class CrosshairControl extends Control:
 	var hit_timer: float = 0.0
 	var hit_is_crit: bool = false
 	var hit_is_kill: bool = false
+	var zoom_alpha: float = 0.0
+	var damage_flash: float = 0.0
+	var accent_color: Color = Color(0.22, 0.90, 1.0)
 
 	func _process(delta: float) -> void:
+		var dirty: bool = false
 		if hit_timer > 0.0:
 			hit_timer = maxf(hit_timer - delta, 0.0)
+			dirty = true
+		if damage_flash > 0.0:
+			damage_flash = maxf(damage_flash - delta * 3.4, 0.0)
+			dirty = true
+		if dirty:
+			queue_redraw()
+
+	func set_zoom_alpha(val: float, weapon_accent: Color) -> void:
+		if absf(zoom_alpha - val) > 0.005 or accent_color != weapon_accent:
+			zoom_alpha = val
+			accent_color = weapon_accent
 			queue_redraw()
 
 	func trigger_hit(is_crit: bool, is_kill: bool) -> void:
-		hit_timer = 0.22 if is_kill else 0.16
+		hit_timer = 0.24 if is_kill else 0.16
 		hit_is_crit = is_crit
 		hit_is_kill = is_kill
 		queue_redraw()
 
+	func trigger_damage_flash() -> void:
+		damage_flash = 0.75
+		queue_redraw()
+
 	func _draw() -> void:
 		var c: Vector2 = size * 0.5
-		var gap: float = 5.0
-		var arm: float = 8.0
-		var col := Color(0.92, 0.97, 1.0, 0.92)
-		var outline := Color(0.0, 0.0, 0.0, 0.75)
 
-		# Crisp outlined crosshair
-		draw_line(c + Vector2(-gap - arm, 0), c + Vector2(-gap, 0), outline, 4.0)
-		draw_line(c + Vector2(gap, 0), c + Vector2(gap + arm, 0), outline, 4.0)
-		draw_line(c + Vector2(0, -gap - arm), c + Vector2(0, -gap), outline, 4.0)
-		draw_line(c + Vector2(0, gap), c + Vector2(0, gap + arm), outline, 4.0)
+		# Red damage flash edge border
+		if damage_flash > 0.01:
+			var d_col := Color(0.95, 0.08, 0.08, damage_flash * 0.42)
+			var edge: float = 28.0
+			draw_rect(Rect2(0, 0, size.x, edge), d_col)
+			draw_rect(Rect2(0, size.y - edge, size.x, edge), d_col)
+			draw_rect(Rect2(0, edge, edge, size.y - edge * 2.0), d_col)
+			draw_rect(Rect2(size.x - edge, edge, edge, size.y - edge * 2.0), d_col)
 
-		draw_line(c + Vector2(-gap - arm, 0), c + Vector2(-gap, 0), col, 2.0)
-		draw_line(c + Vector2(gap, 0), c + Vector2(gap + arm, 0), col, 2.0)
-		draw_line(c + Vector2(0, -gap - arm), c + Vector2(0, -gap), col, 2.0)
-		draw_line(c + Vector2(0, gap), c + Vector2(0, gap + arm), col, 2.0)
-		draw_circle(c, 1.6, col)
+		# Dynamic RMB precision zoom reticle brackets & fine range ticks
+		if zoom_alpha > 0.02:
+			var za: float = zoom_alpha
+			var scope_col := Color(accent_color.r, accent_color.g, accent_color.b, za * 0.72)
+			var radius: float = lerpf(165.0, 96.0, za)
+			var brk: float = 26.0
+			# Left & right tactical arc brackets
+			draw_line(c + Vector2(-radius, -brk), c + Vector2(-radius, brk), scope_col, 2.0)
+			draw_line(c + Vector2(-radius, -brk), c + Vector2(-radius + 14.0, -brk), scope_col, 2.0)
+			draw_line(c + Vector2(-radius, brk), c + Vector2(-radius + 14.0, brk), scope_col, 2.0)
+
+			draw_line(c + Vector2(radius, -brk), c + Vector2(radius, brk), scope_col, 2.0)
+			draw_line(c + Vector2(radius, -brk), c + Vector2(radius - 14.0, -brk), scope_col, 2.0)
+			draw_line(c + Vector2(radius, brk), c + Vector2(radius - 14.0, brk), scope_col, 2.0)
+
+			# Fine horizontal stadia ticks
+			for t_off in [28.0, 52.0, 76.0]:
+				draw_line(c + Vector2(-t_off, -4.0), c + Vector2(-t_off, 4.0), scope_col, 1.4)
+				draw_line(c + Vector2(t_off, -4.0), c + Vector2(t_off, 4.0), scope_col, 1.4)
+
+		# Crisp outlined center crosshair (tightens slightly when zoomed)
+		var gap: float = lerpf(5.0, 3.0, zoom_alpha)
+		var arm: float = lerpf(8.5, 11.0, zoom_alpha)
+		var col := Color(0.95, 0.98, 1.0, 0.95)
+		var outline := Color(0.0, 0.0, 0.0, 0.78)
+
+		draw_line(c + Vector2(-gap - arm, 0), c + Vector2(-gap, 0), outline, 3.8)
+		draw_line(c + Vector2(gap, 0), c + Vector2(gap + arm, 0), outline, 3.8)
+		draw_line(c + Vector2(0, -gap - arm), c + Vector2(0, -gap), outline, 3.8)
+		draw_line(c + Vector2(0, gap), c + Vector2(0, gap + arm), outline, 3.8)
+
+		draw_line(c + Vector2(-gap - arm, 0), c + Vector2(-gap, 0), col, 1.8)
+		draw_line(c + Vector2(gap, 0), c + Vector2(gap + arm, 0), col, 1.8)
+		draw_line(c + Vector2(0, -gap - arm), c + Vector2(0, -gap), col, 1.8)
+		draw_line(c + Vector2(0, gap), c + Vector2(0, gap + arm), col, 1.8)
+		draw_circle(c, 1.6, accent_color if zoom_alpha > 0.35 else col)
 
 		if hit_timer > 0.0:
-			var a: float = clampf(hit_timer / 0.2, 0.0, 1.0)
-			var hcol: Color = Color(1.0, 0.24, 0.18, a) if (hit_is_kill or hit_is_crit) else Color(0.22, 0.92, 1.0, a)
+			var a: float = clampf(hit_timer / 0.22, 0.0, 1.0)
+			var hcol: Color = Color(1.0, 0.22, 0.16, a) if (hit_is_kill or hit_is_crit) else Color(0.22, 0.92, 1.0, a)
 			var h0: float = 7.0
-			var h1: float = 16.0 if hit_is_crit else 13.0
-			draw_line(c + Vector2(-h0, -h0), c + Vector2(-h1, -h1), hcol, 2.4)
-			draw_line(c + Vector2(h0, -h0), c + Vector2(h1, -h1), hcol, 2.4)
-			draw_line(c + Vector2(-h0, h0), c + Vector2(-h1, h1), hcol, 2.4)
-			draw_line(c + Vector2(h0, h0), c + Vector2(h1, h1), hcol, 2.4)
+			var h1: float = 17.0 if hit_is_crit else 13.0
+			draw_line(c + Vector2(-h0, -h0), c + Vector2(-h1, -h1), hcol, 2.5)
+			draw_line(c + Vector2(h0, -h0), c + Vector2(h1, -h1), hcol, 2.5)
+			draw_line(c + Vector2(-h0, h0), c + Vector2(-h1, h1), hcol, 2.5)
+			draw_line(c + Vector2(h0, h0), c + Vector2(h1, h1), hcol, 2.5)
 
 var match_manager: MatchManager
 var _root: Control
 var _crosshair: CrosshairControl
+
+# Top match bar
+var _lbl_match_frags: Label
+var _lbl_match_clock: Label
+var _lbl_match_leader: Label
+
+# Vitals
 var _lbl_health: Label
+var _health_bar: ProgressBar
+var _health_fill: StyleBoxFlat
 var _lbl_armor: Label
+var _armor_bar: ProgressBar
 var _lbl_limb_warn: Label
+
+# Speedometer
 var _lbl_speed_ups: Label
 var _lbl_speed_state: Label
 var _speed_bar: ProgressBar
-var _lbl_weapon: Label
+var _speed_fill: StyleBoxFlat
+
+# Weapon dock
+var _lbl_slot_rail: Label
+var _lbl_slot_rocket: Label
 var _weapon_bar: ProgressBar
+var _weapon_fill: StyleBoxFlat
+var _lbl_zoom_badge: Label
+
+# Overlays
 var _lbl_respawn: Label
 var _lbl_toast: Label
 var _killfeed_box: VBoxContainer
@@ -71,6 +145,8 @@ var _lbl_telemetry: Label
 var _toast_timer: float = 0.0
 var _telemetry_visible: bool = false
 var _hitboxes_on: bool = false
+var _match_elapsed: float = 0.0
+var _prev_health: float = 100.0
 
 func _ready() -> void:
 	layer = 5
@@ -82,6 +158,7 @@ func _ready() -> void:
 
 func bind_match(mm: MatchManager) -> void:
 	match_manager = mm
+	_match_elapsed = 0.0
 	if not match_manager.killfeed_event.is_connected(_on_killfeed):
 		match_manager.killfeed_event.connect(_on_killfeed)
 	if not match_manager.hit_confirmed.is_connected(_on_hit_confirmed):
@@ -101,117 +178,172 @@ func _build_ui() -> void:
 	_root.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(_root)
 
-	# Crosshair
+	# Crosshair + Zoom reticle + Damage flash
 	_crosshair = CrosshairControl.new()
 	_crosshair.set_anchors_preset(Control.PRESET_FULL_RECT)
 	_crosshair.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_root.add_child(_crosshair)
 
-	# Bottom-Left: Vitals (HP + AP)
+	# Top-Center Match Score & Clock Pill
+	var top_bar := _make_hud_panel(Color(0.05, 0.07, 0.10, 0.80))
+	top_bar.anchor_left = 0.5
+	top_bar.anchor_right = 0.5
+	top_bar.anchor_top = 0.0
+	top_bar.anchor_bottom = 0.0
+	top_bar.offset_left = -210
+	top_bar.offset_right = 210
+	top_bar.offset_top = 16
+	top_bar.offset_bottom = 58
+	_root.add_child(top_bar)
+
+	var top_row := HBoxContainer.new()
+	top_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	top_row.add_theme_constant_override("separation", 24)
+	top_bar.add_child(top_row)
+
+	_lbl_match_frags = _make_label("FRAGS 0", 16, Color(0.24, 0.92, 1.0))
+	_lbl_match_clock = _make_label("00:00", 16, Color(0.94, 0.96, 1.0))
+	_lbl_match_leader = _make_label("LEAD --", 15, Color(1.0, 0.78, 0.24))
+	top_row.add_child(_lbl_match_frags)
+	top_row.add_child(_lbl_match_clock)
+	top_row.add_child(_lbl_match_leader)
+
+	# Bottom-Left: Styled Health & Armor Bars
 	var vitals := _make_hud_panel()
 	vitals.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
 	vitals.offset_left = 24
-	vitals.offset_bottom = -24
-	vitals.offset_right = 270
-	vitals.offset_top = -114
+	vitals.offset_bottom = -22
+	vitals.offset_right = 310
+	vitals.offset_top = -132
 	_root.add_child(vitals)
 
 	var v_col := VBoxContainer.new()
+	v_col.add_theme_constant_override("separation", 6)
 	vitals.add_child(v_col)
 
-	var v_row := HBoxContainer.new()
-	v_row.add_theme_constant_override("separation", 22)
-	v_col.add_child(v_row)
+	var hp_row := HBoxContainer.new()
+	hp_row.add_theme_constant_override("separation", 10)
+	v_col.add_child(hp_row)
+	_lbl_health = _make_label("HP 100", 24, Color(0.24, 0.96, 0.56))
+	_lbl_health.custom_minimum_size = Vector2(96, 0)
+	hp_row.add_child(_lbl_health)
+	var hp_bar_info: Dictionary = _make_styled_bar(0.0, 100.0, Color(0.22, 0.92, 0.52), 14)
+	_health_bar = hp_bar_info["bar"]
+	_health_fill = hp_bar_info["fill"]
+	_health_bar.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_health_bar.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	hp_row.add_child(_health_bar)
 
-	_lbl_health = _make_label("HP 100", 28, Color(0.24, 0.96, 0.56))
-	_lbl_armor = _make_label("AP 25", 28, Color(1.0, 0.76, 0.22))
-	v_row.add_child(_lbl_health)
-	v_row.add_child(_lbl_armor)
+	var ap_row := HBoxContainer.new()
+	ap_row.add_theme_constant_override("separation", 10)
+	v_col.add_child(ap_row)
+	_lbl_armor = _make_label("AP 25", 22, Color(1.0, 0.78, 0.22))
+	_lbl_armor.custom_minimum_size = Vector2(96, 0)
+	ap_row.add_child(_lbl_armor)
+	var ap_bar_info: Dictionary = _make_styled_bar(0.0, 150.0, Color(1.0, 0.74, 0.18), 11)
+	_armor_bar = ap_bar_info["bar"]
+	_armor_bar.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_armor_bar.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	ap_row.add_child(_armor_bar)
 
-	_lbl_limb_warn = _make_label("", 13, Color(1.0, 0.36, 0.32))
+	_lbl_limb_warn = _make_label("", 12, Color(1.0, 0.34, 0.28))
 	v_col.add_child(_lbl_limb_warn)
 
 	# Bottom-Center: Speedometer (UPS)
 	var speed_panel := _make_hud_panel()
-	speed_panel.set_anchors_preset(Control.PRESET_BOTTOM_WIDE)
 	speed_panel.anchor_left = 0.5
 	speed_panel.anchor_right = 0.5
+	speed_panel.anchor_top = 1.0
+	speed_panel.anchor_bottom = 1.0
 	speed_panel.offset_left = -125
 	speed_panel.offset_right = 125
-	speed_panel.offset_bottom = -24
+	speed_panel.offset_bottom = -22
 	speed_panel.offset_top = -104
 	_root.add_child(speed_panel)
 
 	var s_col := VBoxContainer.new()
 	s_col.alignment = BoxContainer.ALIGNMENT_CENTER
+	s_col.add_theme_constant_override("separation", 5)
 	speed_panel.add_child(s_col)
 
-	_lbl_speed_ups = _make_label("0 UPS", 24, Color(0.92, 0.96, 1.0))
+	_lbl_speed_ups = _make_label("0 UPS", 24, Color(0.94, 0.97, 1.0))
 	_lbl_speed_ups.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	s_col.add_child(_lbl_speed_ups)
 
-	_speed_bar = ProgressBar.new()
-	_speed_bar.min_value = 0.0
-	_speed_bar.max_value = 900.0
-	_speed_bar.show_percentage = false
+	var sp_bar_info: Dictionary = _make_styled_bar(0.0, 850.0, Color(0.24, 0.88, 1.0), 8)
+	_speed_bar = sp_bar_info["bar"]
+	_speed_fill = sp_bar_info["fill"]
 	_speed_bar.custom_minimum_size = Vector2(210, 8)
 	s_col.add_child(_speed_bar)
 
-	_lbl_speed_state = _make_label("FLOOR | 128Hz", 12, Color(0.68, 0.78, 0.88))
+	_lbl_speed_state = _make_label("FLOOR | 128Hz", 11, Color(0.68, 0.78, 0.88))
 	_lbl_speed_state.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	s_col.add_child(_lbl_speed_state)
 
-	# Bottom-Right: Weapon & Cooldown
+	# Bottom-Right: Weapon Dock & Cooldown
 	var wep_panel := _make_hud_panel()
 	wep_panel.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
 	wep_panel.offset_right = -24
-	wep_panel.offset_left = -290
-	wep_panel.offset_bottom = -24
-	wep_panel.offset_top = -114
+	wep_panel.offset_left = -325
+	wep_panel.offset_bottom = -22
+	wep_panel.offset_top = -122
 	_root.add_child(wep_panel)
 
 	var w_col := VBoxContainer.new()
+	w_col.add_theme_constant_override("separation", 6)
 	wep_panel.add_child(w_col)
 
-	_lbl_weapon = _make_label("[1] RAILGUN", 22, Color(0.24, 0.88, 1.0))
-	_lbl_weapon.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	w_col.add_child(_lbl_weapon)
+	var slot_row := HBoxContainer.new()
+	slot_row.alignment = BoxContainer.ALIGNMENT_END
+	slot_row.add_theme_constant_override("separation", 14)
+	w_col.add_child(slot_row)
 
-	_weapon_bar = ProgressBar.new()
-	_weapon_bar.min_value = 0.0
-	_weapon_bar.max_value = 1.0
+	_lbl_slot_rail = _make_label("[1] RAILGUN", 17, Color(0.24, 0.90, 1.0))
+	_lbl_slot_rocket = _make_label("[2] ROCKET", 17, Color(0.55, 0.60, 0.68))
+	slot_row.add_child(_lbl_slot_rail)
+	slot_row.add_child(_lbl_slot_rocket)
+
+	var w_bar_info: Dictionary = _make_styled_bar(0.0, 1.0, Color(0.24, 0.90, 1.0), 11)
+	_weapon_bar = w_bar_info["bar"]
+	_weapon_fill = w_bar_info["fill"]
 	_weapon_bar.value = 1.0
-	_weapon_bar.show_percentage = false
-	_weapon_bar.custom_minimum_size = Vector2(220, 10)
+	_weapon_bar.custom_minimum_size = Vector2(250, 11)
 	w_col.add_child(_weapon_bar)
 
-	var hint := _make_label("[1] Railgun   [2] Rocket   [Tab] Scores   [F3] Net", 11, Color(0.68, 0.74, 0.82))
-	hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	w_col.add_child(hint)
+	var hint_row := HBoxContainer.new()
+	hint_row.alignment = BoxContainer.ALIGNMENT_END
+	hint_row.add_theme_constant_override("separation", 12)
+	w_col.add_child(hint_row)
+
+	_lbl_zoom_badge = _make_label("ZOOM", 11, Color(0.24, 0.90, 1.0))
+	_lbl_zoom_badge.visible = false
+	hint_row.add_child(_lbl_zoom_badge)
+	var hint := _make_label("LMB Fire  |  RMB Zoom  |  Tab Scores  |  F3 Net", 11, Color(0.68, 0.74, 0.82))
+	hint_row.add_child(hint)
 
 	# Top-Right: Killfeed
 	_killfeed_box = VBoxContainer.new()
 	_killfeed_box.set_anchors_preset(Control.PRESET_TOP_RIGHT)
 	_killfeed_box.offset_right = -20
-	_killfeed_box.offset_left = -420
+	_killfeed_box.offset_left = -440
 	_killfeed_box.offset_top = 20
 	_killfeed_box.offset_bottom = 220
 	_killfeed_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_root.add_child(_killfeed_box)
 
-	# Top-Center: Toast & Respawn banner
-	_lbl_toast = _make_label("", 14, Color(0.32, 0.96, 0.64))
+	# Top-Center Toast (below Match Bar) & Respawn Banner
+	_lbl_toast = _make_label("", 13, Color(0.32, 0.96, 0.64))
 	_lbl_toast.set_anchors_preset(Control.PRESET_TOP_WIDE)
-	_lbl_toast.offset_top = 18
+	_lbl_toast.offset_top = 66
 	_lbl_toast.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_root.add_child(_lbl_toast)
 
 	_lbl_respawn = _make_label("", 28, Color(1.0, 0.42, 0.25))
 	_lbl_respawn.set_anchors_preset(Control.PRESET_CENTER)
-	_lbl_respawn.offset_left = -240
-	_lbl_respawn.offset_right = 240
-	_lbl_respawn.offset_top = -110
-	_lbl_respawn.offset_bottom = -60
+	_lbl_respawn.offset_left = -260
+	_lbl_respawn.offset_right = 260
+	_lbl_respawn.offset_top = -120
+	_lbl_respawn.offset_bottom = -65
 	_lbl_respawn.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_root.add_child(_lbl_respawn)
 
@@ -229,12 +361,12 @@ func _build_ui() -> void:
 	_telemetry_panel.add_child(_lbl_telemetry)
 
 	# Center: Tab Scoreboard
-	_scoreboard_panel = _make_hud_panel()
+	_scoreboard_panel = _make_hud_panel(Color(0.05, 0.07, 0.10, 0.90))
 	_scoreboard_panel.set_anchors_preset(Control.PRESET_CENTER)
-	_scoreboard_panel.offset_left = -280
-	_scoreboard_panel.offset_right = 280
-	_scoreboard_panel.offset_top = -180
-	_scoreboard_panel.offset_bottom = 180
+	_scoreboard_panel.offset_left = -290
+	_scoreboard_panel.offset_right = 290
+	_scoreboard_panel.offset_top = -190
+	_scoreboard_panel.offset_bottom = 190
 	_scoreboard_panel.visible = false
 	_root.add_child(_scoreboard_panel)
 
@@ -246,6 +378,11 @@ func _process(delta: float) -> void:
 	if not visible or match_manager == null or DisplayServer.get_name() == "headless":
 		return
 
+	_match_elapsed += delta
+	var mins: int = int(_match_elapsed) / 60
+	var secs: int = int(_match_elapsed) % 60
+	_lbl_match_clock.text = "%02d:%02d" % [mins, secs]
+
 	if _toast_timer > 0.0:
 		_toast_timer -= delta
 		if _toast_timer <= 0.0:
@@ -253,6 +390,11 @@ func _process(delta: float) -> void:
 
 	var lp: PlayerCharacter = match_manager.get_local_player()
 	if lp != null:
+		# Detect incoming damage for red edge vignette flash
+		if lp.alive and lp.health < _prev_health - 0.5:
+			_crosshair.trigger_damage_flash()
+		_prev_health = lp.health if lp.alive else GameConstants.MAX_HEALTH
+
 		if lp.alive:
 			_lbl_respawn.text = ""
 			_crosshair.visible = true
@@ -260,39 +402,62 @@ func _process(delta: float) -> void:
 			_lbl_respawn.text = "ELIMINATED  |  RESPAWNING..."
 			_crosshair.visible = false
 
-		_lbl_health.text = "HP %d" % maxi(int(ceil(lp.health)), 0)
-		_lbl_health.add_theme_color_override("font_color", Color(1.0, 0.32, 0.28) if lp.health <= 30.0 else Color(0.24, 0.96, 0.56))
-		_lbl_armor.text = "AP %d" % maxi(int(ceil(lp.armor)), 0)
+		# Match bar (your frags + current leader)
+		_lbl_match_frags.text = "FRAGS %d" % lp.frags
+		var top_p: PlayerCharacter = null
+		for pid in match_manager.players.keys():
+			var p: PlayerCharacter = match_manager.players[pid]
+			if is_instance_valid(p) and (top_p == null or p.frags > top_p.frags):
+				top_p = p
+		if top_p != null:
+			_lbl_match_leader.text = "LEAD %s (%d)" % [top_p.display_name.left(10), top_p.frags]
 
-		if lp.severed_mask != 0:
-			_lbl_limb_warn.text = "LIMB TRAUMA DETECTED"
-		else:
-			_lbl_limb_warn.text = ""
+		# Health & Armor readouts + dynamic bar colors
+		var hp_val: int = maxi(int(ceil(lp.health)), 0)
+		var ap_val: int = maxi(int(ceil(lp.armor)), 0)
+		_lbl_health.text = "HP %d" % hp_val
+		_health_bar.value = clampf(lp.health, 0.0, 100.0)
+		var hp_col: Color = Color(0.24, 0.90, 1.0) if lp.health > 100.0 else (
+			Color(1.0, 0.30, 0.24) if lp.health <= 30.0 else Color(0.24, 0.96, 0.56)
+		)
+		_lbl_health.add_theme_color_override("font_color", hp_col)
+		_health_fill.bg_color = hp_col
 
+		_lbl_armor.text = "AP %d" % ap_val
+		_armor_bar.value = clampf(lp.armor, 0.0, 150.0)
+
+		_lbl_limb_warn.text = "LIMB TRAUMA DETECTED" if lp.severed_mask != 0 else ""
+
+		# Speedometer
 		var ups_scale: float = match_manager.move_params.ups_scale
 		var ups: float = lp.horizontal_speed * ups_scale
 		_lbl_speed_ups.text = "%d UPS" % int(round(ups))
-		_speed_bar.value = minf(ups, 900.0)
-		if ups > 420.0:
-			_lbl_speed_ups.add_theme_color_override("font_color", Color(0.24, 0.92, 1.0))
-		elif ups > 325.0:
-			_lbl_speed_ups.add_theme_color_override("font_color", Color(1.0, 0.80, 0.25))
-		else:
-			_lbl_speed_ups.add_theme_color_override("font_color", Color(0.92, 0.96, 1.0))
+		_speed_bar.value = minf(ups, 850.0)
+		var sp_col: Color = Color(0.24, 0.92, 1.0) if ups > 420.0 else (
+			Color(1.0, 0.80, 0.25) if ups > 325.0 else Color(0.86, 0.92, 0.98)
+		)
+		_lbl_speed_ups.add_theme_color_override("font_color", sp_col)
+		_speed_fill.bg_color = sp_col
 
 		var st: String = "RAMP SLIDE" if lp.is_ramp_sliding else ("FLOOR" if lp.was_on_floor else "AIR")
 		_lbl_speed_state.text = "%s  |  %.1f m/s  |  128Hz" % [st, lp.horizontal_speed]
 
+		# Weapon dock + zoom indicator
+		var is_rail: bool = (lp.active_weapon == GameConstants.WEAPON_RAILGUN)
+		var active_col: Color = Color(0.24, 0.90, 1.0) if is_rail else Color(1.0, 0.52, 0.18)
+		var dim_col := Color(0.45, 0.50, 0.58)
+		_lbl_slot_rail.add_theme_color_override("font_color", active_col if is_rail else dim_col)
+		_lbl_slot_rocket.add_theme_color_override("font_color", active_col if not is_rail else dim_col)
+		_weapon_fill.bg_color = active_col
+
 		var wcfg: Dictionary = ModConfigLoader.get_weapon(lp.active_weapon)
-		var wname: String = str(wcfg.get("display_name", lp.active_weapon.to_upper()))
-		var slot: int = int(wcfg.get("slot", 1))
-		_lbl_weapon.text = "[%d] %s" % [slot, wname]
-		_lbl_weapon.add_theme_color_override(
-			"font_color",
-			Color(0.24, 0.88, 1.0) if lp.active_weapon == GameConstants.WEAPON_RAILGUN else Color(1.0, 0.52, 0.20)
-		)
 		var cd_max: float = maxf(float(wcfg.get("fire_cooldown", 1.0)), 0.01)
 		_weapon_bar.value = 1.0 - clampf(lp.weapon_cooldown / cd_max, 0.0, 1.0)
+
+		_crosshair.set_zoom_alpha(lp.zoom_alpha, active_col)
+		_lbl_zoom_badge.visible = lp.zoom_alpha > 0.15
+		if _lbl_zoom_badge.visible and lp.camera != null:
+			_lbl_zoom_badge.text = "ZOOM %d°" % int(round(lp.camera.fov))
 
 		if _telemetry_visible:
 			_update_telemetry(lp)
@@ -359,10 +524,12 @@ func _on_killfeed(text: String, color: Color) -> void:
 	_killfeed_box.add_child(lbl)
 	while _killfeed_box.get_child_count() > 5:
 		_killfeed_box.get_child(0).queue_free()
+	var lbl_ref: WeakRef = weakref(lbl)
 	var t: SceneTreeTimer = get_tree().create_timer(6.5)
 	t.timeout.connect(func() -> void:
-		if is_instance_valid(lbl):
-			lbl.queue_free()
+		var obj: Variant = lbl_ref.get_ref()
+		if obj != null and is_instance_valid(obj):
+			(obj as Node).queue_free()
 	)
 
 func _on_hit_confirmed(is_crit: bool, is_kill: bool, _bone_name: String) -> void:
@@ -375,11 +542,31 @@ func _on_mod_toast(message: String) -> void:
 	_lbl_toast.text = "[MOD HOT-RELOAD] " + message
 	_toast_timer = 4.0
 
-func _make_hud_panel() -> PanelContainer:
+func _make_styled_bar(min_v: float, max_v: float, fill_col: Color, height_px: int) -> Dictionary:
+	var bar := ProgressBar.new()
+	bar.min_value = min_v
+	bar.max_value = max_v
+	bar.show_percentage = false
+	bar.custom_minimum_size = Vector2(120, height_px)
+	bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
+
+	var bg := StyleBoxFlat.new()
+	bg.bg_color = Color(0.10, 0.13, 0.18, 0.90)
+	bg.set_corner_radius_all(3)
+
+	var fill := StyleBoxFlat.new()
+	fill.bg_color = fill_col
+	fill.set_corner_radius_all(3)
+
+	bar.add_theme_stylebox_override("background", bg)
+	bar.add_theme_stylebox_override("fill", fill)
+	return {"bar": bar, "fill": fill}
+
+func _make_hud_panel(bg_col: Color = Color(0.06, 0.08, 0.11, 0.82)) -> PanelContainer:
 	var panel := PanelContainer.new()
 	var sb := StyleBoxFlat.new()
-	sb.bg_color = Color(0.06, 0.08, 0.11, 0.78)
-	sb.border_color = Color(0.24, 0.32, 0.42, 0.85)
+	sb.bg_color = bg_col
+	sb.border_color = Color(0.24, 0.34, 0.46, 0.88)
 	sb.set_border_width_all(1)
 	sb.set_corner_radius_all(4)
 	sb.set_content_margin_all(10)

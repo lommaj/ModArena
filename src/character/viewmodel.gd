@@ -70,20 +70,23 @@ func trigger_recoil(amount: float) -> void:
 	elif _active_weapon == GameConstants.WEAPON_ROCKET and _rocket_mesh != null:
 		_rocket_mesh.trigger_fire_cycle()
 
-func update_visual(velocity: Vector3, on_floor: bool, cooldown_ratio: float, delta: float) -> void:
+func update_visual(velocity: Vector3, on_floor: bool, cooldown_ratio: float, delta: float, zoom_alpha: float = 0.0) -> void:
 	if DisplayServer.get_name() == "headless":
 		return
 	var h_speed: float = Vector2(velocity.x, velocity.z).length()
 	if on_floor and h_speed > 0.5:
 		_bob_time += delta * clampf(h_speed * 0.9, 4.0, 12.0)
-	var bob_x: float = cos(_bob_time) * 0.012 * clampf(h_speed / 10.0, 0.0, 1.0)
-	var bob_y: float = absf(sin(_bob_time)) * 0.014 * clampf(h_speed / 10.0, 0.0, 1.0)
+	var bob_scale: float = clampf(h_speed / 10.0, 0.0, 1.0) * lerpf(1.0, 0.25, zoom_alpha)
+	var bob_x: float = cos(_bob_time) * 0.012 * bob_scale
+	var bob_y: float = absf(sin(_bob_time)) * 0.014 * bob_scale
 
 	_recoil_z = lerpf(_recoil_z, 0.0, minf(delta * 11.0, 1.0))
 	_recoil_pitch = lerpf(_recoil_pitch, 0.0, minf(delta * 10.0, 1.0))
 	_switch_dip = lerpf(_switch_dip, 0.0, minf(delta * 12.0, 1.0))
 
-	position = _base_pos + Vector3(bob_x, -bob_y - _switch_dip, _recoil_z)
+	# Subtly lower & tuck viewmodel out of center sightline when zoomed in
+	var zoom_offset := Vector3(0.05 * zoom_alpha, -0.07 * zoom_alpha, 0.04 * zoom_alpha)
+	position = _base_pos + zoom_offset + Vector3(bob_x, -bob_y - _switch_dip, _recoil_z)
 	rotation = Vector3(_recoil_pitch - _switch_dip * 1.4, 0.0, 0.0)
 
 	var charge_01: float = 1.0 - clampf(cooldown_ratio, 0.0, 1.0)

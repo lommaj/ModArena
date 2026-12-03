@@ -9,7 +9,7 @@ const BLOOD_DECAL_LIFETIME_SEC: float = 24.0
 
 var _rng := RandomNumberGenerator.new()
 var _blood_decal_tex: ImageTexture
-var _blood_drop_mesh: BoxMesh
+var _blood_drop_mesh: SphereMesh
 var _blood_drop_mat: StandardMaterial3D
 var _blood_decals: Array[Decal] = []
 var _last_bounce_decal_msec: int = 0
@@ -18,15 +18,19 @@ func _ready() -> void:
 	_rng.randomize()
 	if DisplayServer.get_name() != "headless":
 		_blood_decal_tex = _build_blood_splatter_texture()
-		_blood_drop_mesh = BoxMesh.new()
-		_blood_drop_mesh.size = Vector3(0.075, 0.075, 0.14)
+		# Smooth elongated liquid blood droplet (never boxy/square)
+		_blood_drop_mesh = SphereMesh.new()
+		_blood_drop_mesh.radius = 0.036
+		_blood_drop_mesh.height = 0.135
+		_blood_drop_mesh.radial_segments = 10
+		_blood_drop_mesh.rings = 6
 		_blood_drop_mat = StandardMaterial3D.new()
-		_blood_drop_mat.albedo_color = Color(0.58, 0.015, 0.022)
-		_blood_drop_mat.roughness = 0.16
-		_blood_drop_mat.metallic = 0.08
+		_blood_drop_mat.albedo_color = Color(0.54, 0.012, 0.018)
+		_blood_drop_mat.roughness = 0.12
+		_blood_drop_mat.metallic = 0.10
 		_blood_drop_mat.emission_enabled = true
-		_blood_drop_mat.emission = Color(0.28, 0.008, 0.01)
-		_blood_drop_mat.emission_energy_multiplier = 0.35
+		_blood_drop_mat.emission = Color(0.24, 0.006, 0.008)
+		_blood_drop_mat.emission_energy_multiplier = 0.30
 		_blood_drop_mesh.material = _blood_drop_mat
 
 func spawn_rail_beam(
@@ -383,9 +387,10 @@ func _fade_and_remove_decal(ref: WeakRef) -> void:
 	tw.tween_property(decal, "modulate:a", 0.0, 1.2)
 	tw.tween_callback(decal.queue_free)
 
-# Procedural 128x128 organic ragged blood splatter texture with central pool + satellite droplets.
+# Procedural 256x256 organic liquid blood splatter texture with radial streaks,
+# irregular ragged central pool, fine satellite droplets, and clean circular margin (never square).
 func _build_blood_splatter_texture() -> ImageTexture:
-	var sz: int = 128
+	var sz: int = 256
 	var img := Image.create(sz, sz, false, Image.FORMAT_RGBA8)
 	img.fill(Color(0.0, 0.0, 0.0, 0.0))
 
@@ -393,40 +398,63 @@ func _build_blood_splatter_texture() -> ImageTexture:
 	rng.seed = 19991202
 	var center := Vector2(sz * 0.5, sz * 0.5)
 
-	# Precompute organic radial lobes + satellite droplets
 	var blobs: Array[Dictionary] = [
-		{"pos": center, "r": 24.0, "alpha": 0.98},
+		{"pos": center, "r": 38.0, "alpha": 0.98},
 	]
-	for i in range(14):
-		var ang: float = TAU * float(i) / 14.0 + rng.randf_range(-0.22, 0.22)
-		var dist: float = rng.randf_range(12.0, 29.0)
+	# Organic central lobes
+	for i in range(16):
+		var ang: float = TAU * float(i) / 16.0 + rng.randf_range(-0.20, 0.20)
+		var dist: float = rng.randf_range(16.0, 44.0)
 		blobs.append({
 			"pos": center + Vector2(cos(ang), sin(ang)) * dist,
-			"r": rng.randf_range(6.5, 15.0),
-			"alpha": rng.randf_range(0.86, 0.96),
+			"r": rng.randf_range(11.0, 24.0),
+			"alpha": rng.randf_range(0.88, 0.98),
 		})
-	for j in range(24):
+	# Directional tapering radial splash streaks (tapered chains of droplets)
+	for s in range(14):
+		var ang: float = TAU * float(s) / 14.0 + rng.randf_range(-0.18, 0.18)
+		var dir := Vector2(cos(ang), sin(ang))
+		var streak_len: float = rng.randf_range(52.0, 102.0)
+		var steps: int = 6
+		for k in range(steps):
+			var frac: float = float(k + 1) / float(steps)
+			var pt: Vector2 = center + dir * (30.0 + frac * (streak_len - 30.0))
+			var rad: float = lerpf(9.5, 2.6, frac) * rng.randf_range(0.8, 1.2)
+			blobs.append({
+				"pos": pt,
+				"r": rad,
+				"alpha": lerpf(0.95, 0.78, frac),
+			})
+	# Fine satellite splatter droplets kept safely inside circular radius (< 114px)
+	for j in range(36):
 		var ang: float = rng.randf_range(0.0, TAU)
-		var dist: float = rng.randf_range(28.0, 56.0)
+		var dist: float = rng.randf_range(46.0, 110.0)
 		blobs.append({
 			"pos": center + Vector2(cos(ang), sin(ang)) * dist,
-			"r": rng.randf_range(2.2, 6.2),
-			"alpha": rng.randf_range(0.75, 0.94),
+			"r": rng.randf_range(2.2, 6.8),
+			"alpha": rng.randf_range(0.75, 0.95),
 		})
 
 	for y in range(sz):
 		for x in range(sz):
 			var p := Vector2(float(x), float(y))
+			var from_c: float = p.distance_to(center)
+			if from_c > 122.0:
+				continue
 			var max_a: float = 0.0
 			for b in blobs:
 				var d: float = p.distance_to(b["pos"] as Vector2)
 				var r: float = float(b["r"])
 				if d < r:
-					var edge: float = clampf((r - d) / maxf(r * 0.28, 1.5), 0.0, 1.0)
+					var edge: float = smoothstep(0.0, 1.0, clampf((r - d) / maxf(r * 0.34, 1.8), 0.0, 1.0))
 					max_a = maxf(max_a, edge * float(b["alpha"]))
 			if max_a > 0.01:
-				var shade: float = clampf(0.42 + max_a * 0.45, 0.35, 0.92)
-				img.set_pixel(x, y, Color(shade, shade * 0.08, shade * 0.08, max_a))
+				var border_fade: float = clampf((122.0 - from_c) / 10.0, 0.0, 1.0)
+				var final_a: float = max_a * border_fade
+				# Darker coagulated crimson center, slightly brighter wet edge
+				var dark_core: float = clampf(1.0 - (from_c / 80.0), 0.0, 1.0)
+				var r_col: float = lerpf(0.62, 0.34, dark_core * 0.65)
+				img.set_pixel(x, y, Color(r_col, r_col * 0.04, r_col * 0.05, final_a))
 
 	return ImageTexture.create_from_image(img)
 
