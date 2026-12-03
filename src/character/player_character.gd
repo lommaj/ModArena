@@ -54,6 +54,8 @@ var capsule: CapsuleShape3D
 var rig: HumanoidRig
 var camera_pivot: Node3D
 var camera: Camera3D
+var viewmodel_layer: CanvasLayer
+var viewmodel_camera: Camera3D
 var viewmodel: Viewmodel
 
 func get_player_id() -> int:
@@ -111,12 +113,44 @@ func setup(
 		camera.fov = 105.0
 		camera.near = 0.05
 		camera.far = 350.0
+		# Exclude dedicated viewmodel layer (layer 2) from wide-FOV world camera
+		camera.cull_mask = 0xFFFFF & ~Viewmodel.VIEWMODEL_RENDER_LAYER
 		camera.current = true
 		camera_pivot.add_child(camera)
 
 		viewmodel = Viewmodel.new()
 		viewmodel.name = "Viewmodel"
 		camera.add_child(viewmodel)
+
+		# Dedicated 56-deg FOV transparent SubViewport overlay sharing the same World3D lighting
+		# Eliminates wide-FOV vanishing-point stretch and prevents weapon clipping into walls
+		viewmodel_layer = CanvasLayer.new()
+		viewmodel_layer.name = "ViewmodelOverlay"
+		viewmodel_layer.layer = 1
+		add_child(viewmodel_layer)
+
+		var svc := SubViewportContainer.new()
+		svc.set_anchors_preset(Control.PRESET_FULL_RECT)
+		svc.stretch = true
+		svc.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		viewmodel_layer.add_child(svc)
+
+		var svp := SubViewport.new()
+		svp.transparent_bg = true
+		svp.own_world_3d = false
+		svp.handle_input_locally = false
+		svp.msaa_3d = Viewport.MSAA_2X
+		svp.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+		svc.add_child(svp)
+
+		viewmodel_camera = Camera3D.new()
+		viewmodel_camera.name = "ViewmodelCamera"
+		viewmodel_camera.fov = 56.0
+		viewmodel_camera.near = 0.02
+		viewmodel_camera.far = 12.0
+		viewmodel_camera.cull_mask = Viewmodel.VIEWMODEL_RENDER_LAYER
+		viewmodel_camera.current = true
+		svp.add_child(viewmodel_camera)
 
 func get_eye_position() -> Vector3:
 	var eye_h: float = lerpf(GameConstants.PLAYER_EYE_STAND, GameConstants.PLAYER_EYE_CROUCH, _crouch_alpha)
@@ -159,6 +193,8 @@ func spawn_at(spawn_xform: Transform3D) -> void:
 	if viewmodel != null:
 		viewmodel.visible = true
 		viewmodel.set_weapon(active_weapon)
+	if viewmodel_layer != null:
+		viewmodel_layer.visible = true
 
 func set_dead_state() -> void:
 	alive = false
@@ -167,6 +203,8 @@ func set_dead_state() -> void:
 	visible = false
 	if viewmodel != null:
 		viewmodel.visible = false
+	if viewmodel_layer != null:
+		viewmodel_layer.visible = false
 	pending_inputs.clear()
 	predicted_states.clear()
 
@@ -393,6 +431,8 @@ func update_local_camera(delta: float, weapon_cfg: Dictionary) -> void:
 	var eye_h: float = lerpf(GameConstants.PLAYER_EYE_STAND, GameConstants.PLAYER_EYE_CROUCH, _crouch_alpha)
 	camera_pivot.position = Vector3(0.0, eye_h, 0.0) + _cam_error_offset
 	camera_pivot.rotation = Vector3(pitch, yaw, 0.0)
+	if viewmodel_camera != null and camera != null:
+		viewmodel_camera.global_transform = camera.global_transform
 
 	if viewmodel != null:
 		viewmodel.set_weapon(active_weapon)

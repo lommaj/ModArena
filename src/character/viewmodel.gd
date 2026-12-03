@@ -4,11 +4,13 @@ extends Node3D
 # Procedural first-person weapon viewmodel for Railgun and Rocket Launcher.
 # Handles velocity sway, firing recoil kick, and reload glow indicators.
 
+const VIEWMODEL_RENDER_LAYER: int = 1 << 1 # Dedicated render layer 2 for 56-deg FOV overlay camera
+
 var _railgun_mesh: RailgunMesh
 var _rocket_mesh: RocketLauncherMesh
 var _active_weapon: String = GameConstants.WEAPON_RAILGUN
 
-var _base_pos := Vector3(0.24, -0.20, -0.36)
+var _base_pos := Vector3(0.23, -0.19, -0.54)
 var _recoil_z: float = 0.0
 var _recoil_pitch: float = 0.0
 var _switch_dip: float = 0.0
@@ -20,24 +22,36 @@ func _ready() -> void:
 	position = _base_pos
 	_build_railgun()
 	_build_rocket_launcher()
+	_assign_render_layer_recursive(self)
 	set_weapon(GameConstants.WEAPON_RAILGUN)
 
 func _build_railgun() -> void:
 	_railgun_mesh = RailgunMesh.new()
 	_railgun_mesh.name = "RailgunViewmodel"
-	_railgun_mesh.scale = Vector3.ONE * 0.92
-	_railgun_mesh.rotation_degrees = Vector3(0.0, 3.5, 0.0)
+	_railgun_mesh.scale = Vector3.ONE * 0.78
+	_railgun_mesh.rotation_degrees = Vector3(-1.0, 4.5, 0.0)
 	add_child(_railgun_mesh)
 	_railgun_mesh.build(true)
 
 func _build_rocket_launcher() -> void:
 	_rocket_mesh = RocketLauncherMesh.new()
 	_rocket_mesh.name = "RocketLauncherViewmodel"
-	_rocket_mesh.scale = Vector3.ONE * 0.88
-	_rocket_mesh.rotation_degrees = Vector3(0.0, 3.0, 0.0)
-	_rocket_mesh.position = Vector3(0.02, 0.01, -0.02)
+	_rocket_mesh.scale = Vector3.ONE * 0.74
+	_rocket_mesh.rotation_degrees = Vector3(-1.0, 4.0, 0.0)
+	_rocket_mesh.position = Vector3(0.02, 0.0, -0.02)
 	add_child(_rocket_mesh)
 	_rocket_mesh.build(true)
+
+func _assign_render_layer_recursive(node: Node) -> void:
+	if node is VisualInstance3D:
+		var vi := node as VisualInstance3D
+		vi.layers = VIEWMODEL_RENDER_LAYER
+		if vi is GeometryInstance3D:
+			(vi as GeometryInstance3D).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	elif node is Light3D:
+		(node as Light3D).light_cull_mask = VIEWMODEL_RENDER_LAYER
+	for child in node.get_children():
+		_assign_render_layer_recursive(child)
 
 func set_weapon(weapon_id: String) -> void:
 	if _active_weapon != weapon_id:
