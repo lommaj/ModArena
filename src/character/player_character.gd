@@ -93,7 +93,7 @@ func setup(
 	rig.name = "HumanoidRig"
 	add_child(rig)
 	var build_visuals: bool = (DisplayServer.get_name() != "headless")
-	rig.setup(accent_color, build_visuals)
+	rig.setup(accent_color, build_visuals, player_id)
 	if is_local_player and build_visuals:
 		rig.set_first_person_hidden(true)
 

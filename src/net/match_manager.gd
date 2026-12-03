@@ -483,10 +483,13 @@ func _server_fire_railgun(shooter: PlayerCharacter, cmd: PlayerInput) -> void:
 	var base_damage: float = float(cfg.get("damage", 90.0))
 	var knockback: float = float(cfg.get("knockback_force", 11.5))
 	var ragdoll_impulse: float = float(cfg.get("ragdoll_impulse", 28.0))
-	var sever_thresh: float = float(cfg.get("sever_damage_threshold", 65.0))
+	var default_sever_thresh: float = float(cfg.get("sever_damage_threshold", 65.0))
 	var sever_on_lethal: bool = bool(cfg.get("sever_on_lethal", true))
 	var overkill_gib: float = float(cfg.get("overkill_gib_threshold", -85.0))
 	var bone_mults: Dictionary = cfg.get("bone_damage_multipliers", {})
+	var rig_cfg: Dictionary = ModConfigLoader.get_rig()
+	var rig_rules: Dictionary = HitboxProfile.get_dismemberment_rules(rig_cfg)
+	var full_gib_dmg_thresh: float = float(rig_rules["full_gib_overkill_threshold"])
 
 	for hit in hits:
 		var vid: int = int(hit["player_id"])
@@ -497,18 +500,24 @@ func _server_fire_railgun(shooter: PlayerCharacter, cmd: PlayerInput) -> void:
 		var bone_id: int = int(hit["bone_id"])
 		var bone_name: String = str(hit["bone_name"])
 		var hit_pos: Vector3 = hit["hit_pos"]
-		var mult: float = float(bone_mults.get(bone_name, 1.0))
+		var bone_def: Dictionary = HitboxProfile.get_bone_def(bone_id, rig_cfg)
+		var mult: float = float(bone_mults.get(bone_name, float(bone_def.get("damage_multiplier", 1.0))))
 		var final_dmg: float = base_damage * mult
 
 		var was_lethal: bool = _server_apply_damage(victim, final_dmg, aim_dir * knockback)
 		var severed_now: bool = false
 
-		# Dismember targeted limb on threshold hit or lethal hit
-		if HitboxProfile.is_bone_severable(bone_id) and ((victim.severed_mask & (1 << bone_id)) == 0):
-			if final_dmg >= sever_thresh or (sever_on_lethal and was_lethal):
-				victim.severed_mask |= HitboxProfile.get_descendant_mask(bone_id)
+		# Per-bone severing using rig JSON sever_threshold, cascade_children & lethal_on_sever
+		var bone_sever_thresh: float = float(bone_def.get("sever_threshold", default_sever_thresh))
+		if bool(bone_def["severable"]) and ((victim.severed_mask & (1 << bone_id)) == 0):
+			if final_dmg >= bone_sever_thresh or (sever_on_lethal and was_lethal):
+				victim.severed_mask |= HitboxProfile.get_descendant_mask(bone_id, rig_cfg)
 				victim.apply_severed_mask(victim.severed_mask)
 				severed_now = true
+				# Head & Leg severing triggers immediate lethal ragdoll swap on the CharacterBody3D
+				if bool(bone_def.get("lethal_on_sever", false)):
+					victim.health = minf(victim.health, 0.0)
+					was_lethal = true
 				rpc(
 					"rpc_gore_event",
 					GameConstants.GoreEventType.LIMB_SEVER,
@@ -526,6 +535,7 @@ func _server_fire_railgun(shooter: PlayerCharacter, cmd: PlayerInput) -> void:
 
 		if was_lethal:
 			var tag: String = "RAIL SEVER (%s)" % bone_name.to_upper() if severed_now else "RAILGUN (%s)" % bone_name.to_upper()
+			var force_gib: bool = (final_dmg >= full_gib_dmg_thresh) and (not bool(bone_def["severable"]))
 			_server_handle_kill(
 				shooter,
 				victim,
@@ -533,7 +543,7 @@ func _server_fire_railgun(shooter: PlayerCharacter, cmd: PlayerInput) -> void:
 				hit_pos,
 				aim_dir,
 				ragdoll_impulse,
-				overkill_gib,
+				overkill_gib if not force_gib else 1.0,
 				0.0,
 				tag
 			)
@@ -630,7 +640,9 @@ func _on_server_rocket_detonated(
 				any_enemy_kill = true
 
 		if lethal:
-			var is_gib: bool = victim.health <= overkill_gib
+			var rig_rules: Dictionary = HitboxProfile.get_dismemberment_rules(ModConfigLoader.get_rig())
+			var gib_dmg_thresh: float = float(rig_rules["full_gib_overkill_threshold"])
+			var is_gib: bool = (victim.health <= overkill_gib) or (dmg >= gib_dmg_thresh)
 			var tag: String = "ROCKET GIB" if is_gib else ("DIRECT ROCKET" if is_direct else "ROCKET SPLASH")
 			_server_handle_kill(
 				shooter,
@@ -639,7 +651,7 @@ func _on_server_rocket_detonated(
 				hit_pos,
 				push_dir,
 				ragdoll_impulse,
-				overkill_gib,
+				1.0 if is_gib else overkill_gib,
 				joint_break_radius,
 				tag
 			)
@@ -1070,6 +1082,7 @@ func rpc_gore_event(
 		GameConstants.GoreEventType.LIMB_SEVER:
 			victim.apply_severed_mask(victim_severed_mask)
 			var bone_xf: Transform3D = victim.rig.get_bone_world_transform(bone_id)
+			var vfx_pos: Vector3 = victim.rig.get_vfx_socket_world_pos(bone_id)
 			ragdoll_system.spawn_severed_limb(
 				bone_id,
 				bone_xf,
@@ -1078,8 +1091,9 @@ func rpc_gore_event(
 				impulse_force,
 				victim.accent_color
 			)
-			weapon_effects.spawn_blood_burst(hit_pos, hit_dir, false)
-			AudioSynth.play_3d("sever", hit_pos, self, -2.0)
+			weapon_effects.spawn_blood_burst(vfx_pos, hit_dir, false)
+			weapon_effects.spawn_sever_sparks(vfx_pos, hit_dir, victim.accent_color.lerp(Color(1.0, 0.78, 0.30), 0.65))
+			AudioSynth.play_3d("sever", vfx_pos, self, -2.0)
 
 		GameConstants.GoreEventType.DEATH_RAGDOLL:
 			var poses: Array[Transform3D] = victim.rig.capture_bone_poses()
@@ -1098,13 +1112,20 @@ func rpc_gore_event(
 			weapon_effects.spawn_blood_burst(hit_pos, hit_dir, joint_break_radius > 0.0)
 
 		GameConstants.GoreEventType.GIB_EXPLOSION:
+			var bone_world_xforms: Array[Transform3D] = []
+			bone_world_xforms.resize(GameConstants.BONE_NAMES.size())
+			for bi in range(GameConstants.BONE_NAMES.size()):
+				bone_world_xforms[bi] = victim.rig.get_bone_world_transform(bi)
 			ragdoll_system.spawn_gib_explosion(
-				victim.global_position,
+				bone_world_xforms,
+				victim_severed_mask,
 				hit_pos,
 				impulse_force,
-				victim.accent_color
+				victim.accent_color,
+				victim.last_alive_velocity
 			)
 			weapon_effects.spawn_blood_burst(victim.global_position + Vector3(0.0, 1.0, 0.0), Vector3.UP, true)
+			weapon_effects.spawn_sever_sparks(victim.global_position + Vector3(0.0, 1.0, 0.0), Vector3.UP)
 			AudioSynth.play_3d("gib", victim.global_position, self, -1.0)
 
 @rpc("authority", "call_local", "reliable")

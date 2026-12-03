@@ -82,6 +82,7 @@ func raycast_piercing(
 	max_rewind_ms: float,
 	max_targets: int = 6
 ) -> Array[Dictionary]:
+	_bone_defs = HitboxProfile.get_bone_defs(ModConfigLoader.get_rig())
 	var rewound: Dictionary = sample_rewound_state(requested_tick, current_tick, max_rewind_ms)
 	var hits: Array[Dictionary] = []
 

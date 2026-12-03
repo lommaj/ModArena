@@ -7,6 +7,7 @@ signal configs_reloaded(summary: String)
 signal weapons_reloaded()
 signal bots_reloaded()
 signal movement_reloaded()
+signal rigs_reloaded()
 
 const CORE_ROOT: String = "res://mods/core"
 const USER_OVERRIDE_ROOT: String = "user://mods"
@@ -14,6 +15,7 @@ const WATCH_INTERVAL_SEC: float = 0.5
 
 var weapons: Dictionary = {}
 var bots: Dictionary = {}
+var rigs: Dictionary = {}
 var movement: Dictionary = {}
 var reload_count: int = 0
 
@@ -39,6 +41,8 @@ func reload_all(emit_notice: bool = true) -> String:
 		changed_sections.append("weapons")
 	if _load_directory_configs("bots", bots):
 		changed_sections.append("bots")
+	if _load_directory_configs("rigs", rigs, "rig_id"):
+		changed_sections.append("rigs")
 
 	_ensure_fallback_defaults()
 	reload_count += 1
@@ -46,10 +50,12 @@ func reload_all(emit_notice: bool = true) -> String:
 	movement_reloaded.emit()
 	weapons_reloaded.emit()
 	bots_reloaded.emit()
+	rigs_reloaded.emit()
 
-	var summary: String = "Loaded %d weapons, %d bots, movement (rev #%d)" % [
+	var summary: String = "Loaded %d weapons, %d bots, %d rigs (rev #%d)" % [
 		weapons.size(),
 		bots.size(),
+		rigs.size(),
 		reload_count,
 	]
 	if emit_notice:
@@ -78,10 +84,18 @@ func get_bot(bot_id: String) -> Dictionary:
 		return bots[ids[0]]
 	return {}
 
+func get_rig(rig_id: String = GameConstants.DEFAULT_RIG_ID) -> Dictionary:
+	if rigs.has(rig_id):
+		return rigs[rig_id]
+	if rigs.has(GameConstants.DEFAULT_RIG_ID):
+		return rigs[GameConstants.DEFAULT_RIG_ID]
+	return {}
+
 func export_synced_payload() -> Dictionary:
 	return {
 		"movement": movement.duplicate(true),
 		"weapons": weapons.duplicate(true),
+		"rigs": rigs.duplicate(true),
 	}
 
 func apply_synced_payload(payload: Dictionary) -> void:
@@ -91,6 +105,9 @@ func apply_synced_payload(payload: Dictionary) -> void:
 	if payload.has("weapons") and payload["weapons"] is Dictionary:
 		weapons = (payload["weapons"] as Dictionary).duplicate(true)
 		weapons_reloaded.emit()
+	if payload.has("rigs") and payload["rigs"] is Dictionary:
+		rigs = (payload["rigs"] as Dictionary).duplicate(true)
+		rigs_reloaded.emit()
 	reload_count += 1
 	configs_reloaded.emit("Synced server mod configs (rev #%d)" % reload_count)
 
@@ -117,7 +134,7 @@ func _enumerate_all_json_files() -> PackedStringArray:
 		var mv_path: String = root + "/movement.json"
 		if FileAccess.file_exists(mv_path):
 			files.append(mv_path)
-		for sub in ["weapons", "bots"]:
+		for sub in ["weapons", "bots", "rigs"]:
 			var dir_path: String = root + "/" + sub
 			var dir := DirAccess.open(dir_path)
 			if dir == null:
@@ -144,7 +161,7 @@ func _load_movement_config() -> bool:
 			loaded = true
 	return loaded
 
-func _load_directory_configs(subfolder: String, target_dict: Dictionary) -> bool:
+func _load_directory_configs(subfolder: String, target_dict: Dictionary, id_key: String = "id") -> bool:
 	target_dict.clear()
 	var loaded: bool = false
 	for root in [CORE_ROOT, USER_OVERRIDE_ROOT]:
@@ -160,8 +177,8 @@ func _load_directory_configs(subfolder: String, target_dict: Dictionary) -> bool
 				var parsed: Variant = _read_json_file(full_path)
 				if parsed is Dictionary:
 					var d: Dictionary = parsed
-					var item_id: String = str(d.get("id", entry.get_basename()))
-					d["id"] = item_id
+					var item_id: String = str(d.get(id_key, entry.get_basename()))
+					d[id_key] = item_id
 					target_dict[item_id] = d
 					loaded = true
 			entry = dir.get_next()

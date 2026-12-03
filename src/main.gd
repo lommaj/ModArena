@@ -48,6 +48,7 @@ func _handle_cli_startup() -> void:
 		all_args.append(a)
 
 	var run_selftest: bool = false
+	var export_rig_glb: bool = false
 	var run_server: bool = (DisplayServer.get_name() == "headless")
 	var connect_ip: String = ""
 	var port: int = GameConstants.DEFAULT_PORT
@@ -57,6 +58,8 @@ func _handle_cli_startup() -> void:
 	for arg in all_args:
 		if arg == "--selftest":
 			run_selftest = true
+		elif arg == "--export-rig-glb":
+			export_rig_glb = true
 		elif arg == "--server":
 			run_server = true
 		elif arg.begins_with("--port="):
@@ -67,6 +70,12 @@ func _handle_cli_startup() -> void:
 			connect_ip = arg.substr(10)
 		elif arg.begins_with("--name="):
 			player_name = arg.substr(7)
+
+	if export_rig_glb:
+		var err_glb: Error = HumanoidRig.export_base_rig_glb(self)
+		print("[QuankFree] Exported res://mods/core/models/humanoid_combat.glb (err=%d)" % err_glb)
+		get_tree().quit(0 if err_glb == OK else 1)
+		return
 
 	if run_selftest:
 		var exit_code: int = SelfTest.run(self)

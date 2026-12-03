@@ -194,3 +194,43 @@ func spawn_blood_burst(pos: Vector3, normal_dir: Vector3, heavy: bool = false) -
 
 	tw.tween_property(mat, "albedo_color:a", 0.0, 0.40)
 	tw.chain().tween_callback(root.queue_free)
+
+func spawn_sever_sparks(pos: Vector3, normal_dir: Vector3, spark_color: Color = Color(1.0, 0.72, 0.25)) -> void:
+	if DisplayServer.get_name() == "headless":
+		return
+	var root := Node3D.new()
+	add_child(root)
+	root.global_position = pos
+
+	var mat := StandardMaterial3D.new()
+	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mat.albedo_color = spark_color
+	mat.emission_enabled = true
+	mat.emission = spark_color
+	mat.emission_energy_multiplier = 3.5
+
+	var flash := OmniLight3D.new()
+	flash.light_color = spark_color
+	flash.light_energy = 4.2
+	flash.omni_range = 4.5
+	root.add_child(flash)
+
+	var tw: Tween = create_tween()
+	tw.set_parallel(true)
+	var base_dir: Vector3 = normal_dir.normalized() if normal_dir.length_squared() > 0.01 else Vector3.UP
+	for i in range(10):
+		var sp := MeshInstance3D.new()
+		var bm := BoxMesh.new()
+		bm.size = Vector3(0.025, 0.025, 0.14)
+		sp.mesh = bm
+		sp.material_override = mat
+		sp.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		root.add_child(sp)
+		var dir: Vector3 = (base_dir * 0.7 + Vector3(_rng.randf_range(-1.0, 1.0), _rng.randf_range(0.0, 1.2), _rng.randf_range(-1.0, 1.0))).normalized()
+		sp.look_at(pos + dir, Vector3.UP if absf(dir.y) < 0.95 else Vector3.RIGHT)
+		tw.tween_property(sp, "position", dir * _rng.randf_range(1.2, 2.8) + Vector3(0.0, -0.4, 0.0), 0.30).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+
+	tw.tween_property(mat, "albedo_color:a", 0.0, 0.30)
+	tw.tween_property(flash, "light_energy", 0.0, 0.18)
+	tw.chain().tween_callback(root.queue_free)

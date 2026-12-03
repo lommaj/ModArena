@@ -48,19 +48,21 @@ enum BoneId {
 }
 
 const BONE_NAMES: PackedStringArray = [
-	"hips",
-	"spine",
-	"chest",
-	"head",
-	"upper_arm_l",
-	"lower_arm_l",
-	"upper_arm_r",
-	"lower_arm_r",
-	"upper_leg_l",
-	"lower_leg_l",
-	"upper_leg_r",
-	"lower_leg_r",
+	"Pelvis",
+	"Abdomen",
+	"Chest",
+	"Head",
+	"UpperArm_L",
+	"Forearm_L",
+	"UpperArm_R",
+	"Forearm_R",
+	"Thigh_L",
+	"Shin_L",
+	"Thigh_R",
+	"Shin_R",
 ]
+
+const DEFAULT_RIG_ID: String = "humanoid_combat_base"
 
 const WEAPON_RAILGUN: String = "railgun"
 const WEAPON_ROCKET: String = "rocket_launcher"
@@ -78,14 +80,14 @@ const RESPAWN_DELAY_SEC: float = 2.4
 
 static func bone_index_from_name(bone_name: String) -> int:
 	for i in range(BONE_NAMES.size()):
-		if BONE_NAMES[i] == bone_name:
+		if BONE_NAMES[i] == bone_name or BONE_NAMES[i].to_lower() == bone_name.to_lower():
 			return i
 	return BoneId.CHEST
 
 static func bone_name_from_index(idx: int) -> String:
 	if idx >= 0 and idx < BONE_NAMES.size():
 		return BONE_NAMES[idx]
-	return "chest"
+	return "Chest"
 
 static func ensure_input_actions() -> void:
 	var key_bindings: Dictionary = {

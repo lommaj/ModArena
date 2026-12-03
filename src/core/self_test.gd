@@ -17,41 +17,68 @@ static func run(host_node: Node) -> int:
 		push_error("[SelfTest] Strafe-jump acceleration failed to gain speed.")
 		failures += 1
 
-	# 2. Data-driven JSON weapons & bots + hot-reload
+	# 2. Data-driven JSON weapons, bots & humanoid rig schema + hot-reload
 	var rail_cfg: Dictionary = ModConfigLoader.get_weapon(GameConstants.WEAPON_RAILGUN)
 	var rocket_cfg: Dictionary = ModConfigLoader.get_weapon(GameConstants.WEAPON_ROCKET)
+	var rig_cfg: Dictionary = ModConfigLoader.get_rig(GameConstants.DEFAULT_RIG_ID)
 	if str(rail_cfg.get("fire_mode", "")) != "hitscan" or str(rocket_cfg.get("fire_mode", "")) != "projectile":
 		push_error("[SelfTest] Weapon JSON configs missing expected fire modes.")
 		failures += 1
 	if ModConfigLoader.get_bot_ids().size() < 3:
 		push_error("[SelfTest] Expected at least 3 bot JSON profiles.")
 		failures += 1
+	if str(rig_cfg.get("rig_id", "")) != "humanoid_combat_base" or (rig_cfg.get("bones", []) as Array).size() != 12:
+		push_error("[SelfTest] Humanoid rig JSON schema missing expected 12 bones.")
+		failures += 1
+	if not bool(HitboxProfile.get_bone_def(GameConstants.BoneId.UPPER_LEG_L, rig_cfg).get("lethal_on_sever", false)):
+		push_error("[SelfTest] Expected Thigh_L to have lethal_on_sever=true.")
+		failures += 1
 	ModConfigLoader.reload_all(false)
 
-	# 3. Per-bone hitboxes, bone-scaling severing, and PhysicalBoneSimulator3D ragdoll
+	# 3. Per-bone Area3D hitboxes, ArmorMeshBuilder, bone-scaling severing, and PhysicalBoneSimulator3D
 	var test_world := Node3D.new()
 	host_node.add_child(test_world)
 
 	var rig := HumanoidRig.new()
 	test_world.add_child(rig)
-	rig.setup(Color(0.2, 0.85, 1.0), false)
+	rig.setup(Color.html("#00E5FF"), false, 42)
 	rig.update_pose(Vector3(0.0, 0.0, -8.0), true, 0.2, 0.0, GameConstants.TICK_DT)
 	var xforms: Array[Transform3D] = rig.get_bone_hitbox_world_transforms()
 	if xforms.size() != 12:
 		push_error("[SelfTest] Expected 12 bone transforms, got %d" % xforms.size())
 		failures += 1
 
-	var sev_mask: int = HitboxProfile.get_descendant_mask(GameConstants.BoneId.UPPER_ARM_L)
+	# Verify Area3D hitbox metadata
+	var head_area: Area3D = rig.skeleton.get_node("Attach_Head/Hitbox_Head") as Area3D
+	if head_area == null or str(head_area.get_meta("bone_id", "")) != "Head" or int(head_area.get_meta("owner_player_id", 0)) != 42:
+		push_error("[SelfTest] Area3D hitbox metadata missing on Head bone.")
+		failures += 1
+
+	var sev_mask: int = HitboxProfile.get_descendant_mask(GameConstants.BoneId.UPPER_ARM_L, rig_cfg)
 	rig.apply_severed_mask(sev_mask)
 	if rig.skeleton.get_bone_pose_scale(GameConstants.BoneId.UPPER_ARM_L).x >= 0.01:
 		push_error("[SelfTest] Severed bone scale was not collapsed.")
 		failures += 1
+	if rig.skeleton.get_bone_pose_scale(GameConstants.BoneId.LOWER_ARM_L).x >= 0.01:
+		push_error("[SelfTest] Cascade child Forearm_L scale was not collapsed.")
+		failures += 1
+
+	# Verify ArmorMeshBuilder constructs all 12 bone segment visuals cleanly
+	var mats := ArmorMeshBuilder.ArmorMaterials.create(Color.html("#00E5FF"))
+	for bi in range(12):
+		var tmp := Node3D.new()
+		test_world.add_child(tmp)
+		ArmorMeshBuilder.populate_bone_visual(tmp, bi, mats)
+		if tmp.get_child_count() == 0:
+			push_error("[SelfTest] ArmorMeshBuilder produced empty visual for bone %d" % bi)
+			failures += 1
+		tmp.queue_free()
 
 	rig.skeleton.force_update_all_bone_transforms()
 	var sim := PhysicalBoneSimulator3D.new()
 	rig.skeleton.add_child(sim)
 	var active_bones: PackedStringArray = []
-	for def in HitboxProfile.get_bone_defs():
+	for def in HitboxProfile.get_bone_defs(rig_cfg):
 		var bid: int = int(def["id"])
 		if (sev_mask & (1 << bid)) != 0:
 			continue

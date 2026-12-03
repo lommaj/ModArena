@@ -1,20 +1,22 @@
 class_name RagdollSystem
 extends Node3D
 
-# 100% client-side ragdoll, limb-severing, breakable-joint explosion, and overkill gib simulator.
-# Driven exclusively by compact server gore event packets. Never runs on dedicated headless servers.
+# 100% client-side ragdoll, limb-severing, linked 2-piece severed limbs,
+# breakable-joint explosion, and full-body sculpted armor gib simulator.
+# Driven exclusively by minimal server event packets and mods/core/rigs/humanoid_combat_base.json.
 
 const MAX_ACTIVE_RAGDOLLS: int = 8
-const MAX_ACTIVE_DEBRIS: int = 44
-const CORPSE_LIFETIME_SEC: float = 12.0
-const DEBRIS_LIFETIME_SEC: float = 9.0
+const HIGH_IMPULSE_SPLIT_THRESHOLD: float = 34.0
 
 var _ragdolls: Array[Node3D] = []
-var _debris: Array[RigidBody3D] = []
+var _debris: Array[Node] = []
 var _rng := RandomNumberGenerator.new()
 
 func _ready() -> void:
 	_rng.randomize()
+
+func _get_rules() -> Dictionary:
+	return HitboxProfile.get_dismemberment_rules(ModConfigLoader.get_rig())
 
 func spawn_severed_limb(
 	bone_id: int,
@@ -26,52 +28,60 @@ func spawn_severed_limb(
 ) -> void:
 	if DisplayServer.get_name() == "headless":
 		return
-	var def: Dictionary = HitboxProfile.get_bone_def(bone_id)
-	var half: Vector3 = def["half_extents"]
-	var center_off: Vector3 = def["center_offset"]
-	var mass: float = float(def["mass"])
 
-	var rb := _create_debris_body(
-		Transform3D(bone_world_xform.basis.orthonormalized(), bone_world_xform * center_off),
-		half * 1.85,
-		mass,
-		accent_color,
-		bone_id == GameConstants.BoneId.HEAD
-	)
-	rb.linear_velocity = inherited_vel
-	var impulse_vec: Vector3 = (hit_dir.normalized() + Vector3(0.0, 0.35, 0.0)).normalized() * impulse_force * 0.45
-	rb.apply_central_impulse(impulse_vec)
-	rb.apply_torque_impulse(Vector3(
-		_rng.randf_range(-4.0, 4.0),
-		_rng.randf_range(-4.0, 4.0),
-		_rng.randf_range(-4.0, 4.0)
+	var rig_cfg: Dictionary = ModConfigLoader.get_rig()
+	var rules: Dictionary = HitboxProfile.get_dismemberment_rules(rig_cfg)
+	var lifetime: float = float(rules["detached_limb_lifetime_sec"])
+	var mats := ArmorMeshBuilder.ArmorMaterials.create(accent_color)
+
+	var def: Dictionary = HitboxProfile.get_bone_def(bone_id, rig_cfg)
+	var upper_rb: RigidBody3D = _spawn_armor_segment_body(bone_id, bone_world_xform, def, mats, lifetime)
+	upper_rb.linear_velocity = inherited_vel
+	var impulse_vec: Vector3 = (hit_dir.normalized() + Vector3(0.0, 0.32, 0.0)).normalized() * impulse_force * 0.45
+	upper_rb.apply_central_impulse(impulse_vec)
+	upper_rb.apply_torque_impulse(Vector3(
+		_rng.randf_range(-4.5, 4.5),
+		_rng.randf_range(-4.5, 4.5),
+		_rng.randf_range(-4.5, 4.5)
 	))
 
-	# If an upper limb was severed, also spawn its attached lower limb segment flying off nearby
-	var child_bone: int = -1
-	match bone_id:
-		GameConstants.BoneId.UPPER_ARM_L:
-			child_bone = GameConstants.BoneId.LOWER_ARM_L
-		GameConstants.BoneId.UPPER_ARM_R:
-			child_bone = GameConstants.BoneId.LOWER_ARM_R
-		GameConstants.BoneId.UPPER_LEG_L:
-			child_bone = GameConstants.BoneId.LOWER_LEG_L
-		GameConstants.BoneId.UPPER_LEG_R:
-			child_bone = GameConstants.BoneId.LOWER_LEG_R
-
-	if child_bone >= 0:
-		var cdef: Dictionary = HitboxProfile.get_bone_def(child_bone)
-		var child_origin: Vector3 = bone_world_xform * (cdef["rest_pos"] as Vector3 + cdef["center_offset"] as Vector3)
-		var crb := _create_debris_body(
-			Transform3D(bone_world_xform.basis.orthonormalized(), child_origin),
-			(cdef["half_extents"] as Vector3) * 1.85,
-			float(cdef["mass"]),
-			accent_color,
-			false
+	# Check cascade_children (e.g., UpperArm_L -> Forearm_L, Thigh_L -> Shin_L)
+	var cascade: Array = def.get("cascade_children", [])
+	for child_name in cascade:
+		var child_bid: int = GameConstants.bone_index_from_name(str(child_name))
+		var cdef: Dictionary = HitboxProfile.get_bone_def(child_bid, rig_cfg)
+		var child_rest_pos: Vector3 = cdef["rest_pos"] as Vector3
+		var child_world_xform := Transform3D(
+			bone_world_xform.basis.orthonormalized(),
+			bone_world_xform * child_rest_pos
 		)
-		crb.linear_velocity = inherited_vel
-		crb.apply_central_impulse(impulse_vec * 0.85 + Vector3(_rng.randf_range(-1.5, 1.5), 1.5, _rng.randf_range(-1.5, 1.5)))
-		crb.apply_torque_impulse(Vector3(_rng.randf_range(-5.0, 5.0), _rng.randf_range(-5.0, 5.0), _rng.randf_range(-5.0, 5.0)))
+		var lower_rb: RigidBody3D = _spawn_armor_segment_body(child_bid, child_world_xform, cdef, mats, lifetime)
+		lower_rb.linear_velocity = inherited_vel
+
+		if impulse_force < HIGH_IMPULSE_SPLIT_THRESHOLD:
+			# Drop upper + lower limb as a single linked ragdoll piece connected by a HingeJoint3D!
+			var joint := HingeJoint3D.new()
+			joint.name = "SeveredLimbHinge"
+			add_child(joint)
+			joint.global_transform = child_world_xform
+			joint.node_a = upper_rb.get_path()
+			joint.node_b = lower_rb.get_path()
+			joint.set_flag(HingeJoint3D.FLAG_USE_LIMIT, true)
+			var limits: Array = cdef.get("angular_limit_deg", [0.0, 120.0])
+			joint.set_param(HingeJoint3D.PARAM_LIMIT_LOWER, deg_to_rad(float(limits[0])))
+			joint.set_param(HingeJoint3D.PARAM_LIMIT_UPPER, deg_to_rad(float(limits[1])))
+			lower_rb.apply_central_impulse(impulse_vec * 0.65)
+			_register_debris(joint, lifetime)
+		else:
+			# High-impulse sever splits upper and lower segments independently
+			lower_rb.apply_central_impulse(
+				impulse_vec * 0.9 + Vector3(_rng.randf_range(-2.0, 2.0), 1.8, _rng.randf_range(-2.0, 2.0))
+			)
+			lower_rb.apply_torque_impulse(Vector3(
+				_rng.randf_range(-6.0, 6.0),
+				_rng.randf_range(-6.0, 6.0),
+				_rng.randf_range(-6.0, 6.0)
+			))
 
 func spawn_death_ragdoll(
 	rig_world_xform: Transform3D,
@@ -89,6 +99,9 @@ func spawn_death_ragdoll(
 		return
 
 	_enforce_ragdoll_cap()
+	var rig_cfg: Dictionary = ModConfigLoader.get_rig()
+	var rules: Dictionary = HitboxProfile.get_dismemberment_rules(rig_cfg)
+	var corpse_lifetime: float = float(rules["detached_limb_lifetime_sec"])
 
 	var corpse_root := Node3D.new()
 	corpse_root.name = "RagdollCorpse"
@@ -97,14 +110,14 @@ func spawn_death_ragdoll(
 
 	var rig := HumanoidRig.new()
 	corpse_root.add_child(rig)
-	rig.setup(accent_color, true)
+	rig.setup(accent_color, true, 0)
 	rig.restore_bone_poses(captured_poses)
 
-	var bone_defs: Array[Dictionary] = HitboxProfile.get_bone_defs()
+	var bone_defs: Array[Dictionary] = HitboxProfile.get_bone_defs(rig_cfg)
 	var final_severed_mask: int = severed_mask
 	var detached_bones: Array[int] = []
 
-	# Explosive joint-breaking: sever & detach limbs within joint_break_radius of blast
+	# Explosion joint breaking: sever & detach limbs inside joint_break_radius
 	if joint_break_radius > 0.0:
 		for def in bone_defs:
 			var bid: int = int(def["id"])
@@ -115,13 +128,12 @@ func spawn_death_ragdoll(
 			var b_world: Transform3D = rig.get_bone_world_transform(bid)
 			var b_center: Vector3 = b_world * (def["center_offset"] as Vector3)
 			if b_center.distance_to(hit_pos) <= joint_break_radius:
-				final_severed_mask |= HitboxProfile.get_descendant_mask(bid)
+				final_severed_mask |= HitboxProfile.get_descendant_mask(bid, rig_cfg)
 				detached_bones.append(bid)
 
 	rig.apply_severed_mask(final_severed_mask)
 	rig.skeleton.force_update_all_bone_transforms()
 
-	# Spawn independent flying limbs for explosion-broken joints
 	for broken_bid in detached_bones:
 		var b_xform: Transform3D = rig.get_bone_world_transform(broken_bid)
 		var blast_dir: Vector3 = (b_xform.origin - hit_pos).normalized()
@@ -129,13 +141,13 @@ func spawn_death_ragdoll(
 			blast_dir = Vector3.UP
 		spawn_severed_limb(broken_bid, b_xform, inherited_vel, blast_dir, impulse_force * 1.15, accent_color)
 
-	# Build PhysicalBoneSimulator3D + PhysicalBone3D hierarchy for all remaining intact bones
+	# Build PhysicalBoneSimulator3D + PhysicalBone3D from rig JSON constraints
 	var sim := PhysicalBoneSimulator3D.new()
 	sim.name = "PhysicalBoneSimulator3D"
 	rig.skeleton.add_child(sim)
 
 	var active_bone_names: PackedStringArray = []
-	var physical_bones: Dictionary = {} # bone_id -> PhysicalBone3D
+	var physical_bones: Dictionary = {}
 
 	for def in bone_defs:
 		var bid: int = int(def["id"])
@@ -155,22 +167,30 @@ func spawn_death_ragdoll(
 		pb.body_offset = Transform3D(Basis.IDENTITY, center_off)
 
 		var jtype: String = str(def["joint_type"])
-		if bid == GameConstants.BoneId.HIPS:
+		if bid == GameConstants.BoneId.HIPS or jtype == "none":
 			pb.joint_type = PhysicalBone3D.JOINT_TYPE_NONE
 		elif jtype == "hinge":
 			pb.joint_type = PhysicalBone3D.JOINT_TYPE_HINGE
+			var lim: Array = def.get("angular_limit_deg", [0.0, 125.0])
 			pb.set("joint_constraints/angular_limit_enabled", true)
-			pb.set("joint_constraints/angular_limit_upper", 110.0)
-			pb.set("joint_constraints/angular_limit_lower", -5.0)
+			pb.set("joint_constraints/angular_limit_lower", float(lim[0]))
+			pb.set("joint_constraints/angular_limit_upper", float(lim[1]))
 		else:
 			pb.joint_type = PhysicalBone3D.JOINT_TYPE_CONE
-			pb.set("joint_constraints/swing_span", 48.0)
-			pb.set("joint_constraints/twist_span", 35.0)
+			var span: float = float(def.get("swing_span_deg", 45.0))
+			pb.set("joint_constraints/swing_span", span)
+			pb.set("joint_constraints/twist_span", minf(span * 0.7, 35.0))
 
 		var col := CollisionShape3D.new()
-		var box := BoxShape3D.new()
-		box.size = (def["half_extents"] as Vector3) * 1.8
-		col.shape = box
+		if str(def.get("hitbox_shape", "box")) == "capsule":
+			var cap := CapsuleShape3D.new()
+			cap.radius = float(def.get("hitbox_radius", 0.08))
+			cap.height = float(def.get("hitbox_height", 0.30))
+			col.shape = cap
+		else:
+			var box := BoxShape3D.new()
+			box.size = (def["half_extents"] as Vector3) * 1.9
+			col.shape = box
 		pb.add_child(col)
 
 		sim.add_child(pb)
@@ -180,7 +200,6 @@ func spawn_death_ragdoll(
 	sim.active = true
 	sim.physical_bones_start_simulation(active_bone_names)
 
-	# Apply inherited character momentum + directional/explosive death impulse
 	for bid in physical_bones.keys():
 		var pb: PhysicalBone3D = physical_bones[bid]
 		pb.linear_velocity = inherited_vel
@@ -196,143 +215,151 @@ func spawn_death_ragdoll(
 			pb.apply_central_impulse(hit_dir.normalized() * impulse_force * 0.35)
 
 	_ragdolls.append(corpse_root)
-	var timer: SceneTreeTimer = get_tree().create_timer(CORPSE_LIFETIME_SEC)
+	var timer: SceneTreeTimer = get_tree().create_timer(corpse_lifetime)
 	timer.timeout.connect(_cleanup_ragdoll.bind(corpse_root))
 
+# Full-body rocket overkill (full_gib):
+# Skips intact ragdoll completely and spawns every rigid mesh_segment as an independent RigidBody3D
+# at its current bone world transform with outward radial blast impulse.
 func spawn_gib_explosion(
-	victim_pos: Vector3,
+	bone_world_transforms: Array[Transform3D],
+	severed_mask: int,
 	blast_origin: Vector3,
 	blast_force: float,
-	accent_color: Color
+	accent_color: Color,
+	inherited_vel: Vector3 = Vector3.ZERO
 ) -> void:
 	if DisplayServer.get_name() == "headless":
 		return
 
-	var gib_specs: Array[Dictionary] = [
-		{"size": Vector3(0.24, 0.26, 0.24), "offset": Vector3(0.0, 1.62, 0.0), "mass": 4.5, "armor": true},
-		{"size": Vector3(0.32, 0.28, 0.22), "offset": Vector3(0.0, 1.28, 0.0), "mass": 8.0, "armor": false},
-		{"size": Vector3(0.26, 0.20, 0.20), "offset": Vector3(0.0, 0.94, 0.0), "mass": 6.0, "armor": false},
-		{"size": Vector3(0.14, 0.32, 0.14), "offset": Vector3(-0.28, 1.25, 0.0), "mass": 3.0, "armor": true},
-		{"size": Vector3(0.14, 0.32, 0.14), "offset": Vector3(0.28, 1.25, 0.0), "mass": 3.0, "armor": true},
-		{"size": Vector3(0.16, 0.42, 0.16), "offset": Vector3(-0.14, 0.52, 0.0), "mass": 4.5, "armor": true},
-		{"size": Vector3(0.16, 0.42, 0.16), "offset": Vector3(0.14, 0.52, 0.0), "mass": 4.5, "armor": true},
-		{"size": Vector3(0.16, 0.14, 0.16), "offset": Vector3(0.10, 1.15, 0.12), "mass": 2.0, "armor": false},
-		{"size": Vector3(0.15, 0.13, 0.15), "offset": Vector3(-0.12, 1.10, -0.10), "mass": 2.0, "armor": false},
-		{"size": Vector3(0.18, 0.12, 0.14), "offset": Vector3(0.0, 1.38, -0.12), "mass": 2.2, "armor": false},
-	]
+	var rig_cfg: Dictionary = ModConfigLoader.get_rig()
+	var rules: Dictionary = HitboxProfile.get_dismemberment_rules(rig_cfg)
+	var lifetime: float = float(rules["detached_limb_lifetime_sec"])
+	var gib_mult: float = float(rules["full_gib_impulse_multiplier"])
+	var bone_defs: Array[Dictionary] = HitboxProfile.get_bone_defs(rig_cfg)
+	var mats := ArmorMeshBuilder.ArmorMaterials.create(accent_color)
 
-	for spec in gib_specs:
-		var pos: Vector3 = victim_pos + (spec["offset"] as Vector3)
-		var xform := Transform3D(
-			Basis.from_euler(Vector3(_rng.randf_range(0.0, TAU), _rng.randf_range(0.0, TAU), _rng.randf_range(0.0, TAU))),
-			pos
-		)
-		var is_armor: bool = bool(spec["armor"])
-		var rb := _create_debris_body(
-			xform,
-			spec["size"] as Vector3,
-			float(spec["mass"]),
-			accent_color if is_armor else Color(0.58, 0.04, 0.05),
-			is_armor,
-			not is_armor
-		)
-		var radial: Vector3 = (pos - blast_origin)
+	for i in range(mini(bone_defs.size(), bone_world_transforms.size())):
+		if (severed_mask & (1 << i)) != 0:
+			continue
+		var def: Dictionary = bone_defs[i]
+		var b_xf: Transform3D = bone_world_transforms[i]
+		var rb: RigidBody3D = _spawn_armor_segment_body(i, b_xf, def, mats, lifetime)
+		rb.linear_velocity = inherited_vel
+
+		var radial: Vector3 = (b_xf.origin - blast_origin)
 		if radial.length_squared() < 0.04:
-			radial = Vector3(_rng.randf_range(-1.0, 1.0), 0.7, _rng.randf_range(-1.0, 1.0))
+			radial = Vector3(_rng.randf_range(-1.0, 1.0), 0.75, _rng.randf_range(-1.0, 1.0))
 		radial = (radial.normalized() + Vector3(
-			_rng.randf_range(-0.45, 0.45),
+			_rng.randf_range(-0.4, 0.4),
 			_rng.randf_range(0.35, 0.95),
-			_rng.randf_range(-0.45, 0.45)
+			_rng.randf_range(-0.4, 0.4)
 		)).normalized()
-		rb.apply_central_impulse(radial * blast_force * _rng.randf_range(0.32, 0.62))
+		rb.apply_central_impulse(radial * blast_force * gib_mult * _rng.randf_range(0.36, 0.62))
 		rb.apply_torque_impulse(Vector3(
-			_rng.randf_range(-9.0, 9.0),
-			_rng.randf_range(-9.0, 9.0),
-			_rng.randf_range(-9.0, 9.0)
+			_rng.randf_range(-10.0, 10.0),
+			_rng.randf_range(-10.0, 10.0),
+			_rng.randf_range(-10.0, 10.0)
 		))
 
-func _create_debris_body(
-	world_xform: Transform3D,
-	size: Vector3,
-	mass: float,
-	color: Color,
-	with_accent_strip: bool = false,
-	is_flesh: bool = false
-) -> RigidBody3D:
-	_enforce_debris_cap()
+	# Add a few crimson viscera chunks from torso center for visceral Quake-style gibbing
+	var core_pos: Vector3 = bone_world_transforms[GameConstants.BoneId.CHEST].origin if bone_world_transforms.size() > GameConstants.BoneId.CHEST else blast_origin + Vector3(0.0, 1.0, 0.0)
+	for k in range(5):
+		var chunk_xf := Transform3D(
+			Basis.from_euler(Vector3(_rng.randf_range(0.0, TAU), _rng.randf_range(0.0, TAU), _rng.randf_range(0.0, TAU))),
+			core_pos + Vector3(_rng.randf_range(-0.2, 0.2), _rng.randf_range(-0.2, 0.2), _rng.randf_range(-0.2, 0.2))
+		)
+		var crb: RigidBody3D = _spawn_flesh_chunk(chunk_xf, mats, lifetime)
+		var rdir: Vector3 = Vector3(_rng.randf_range(-1.0, 1.0), _rng.randf_range(0.4, 1.2), _rng.randf_range(-1.0, 1.0)).normalized()
+		crb.apply_central_impulse(rdir * blast_force * gib_mult * _rng.randf_range(0.25, 0.5))
+		crb.apply_torque_impulse(Vector3(_rng.randf_range(-12.0, 12.0), _rng.randf_range(-12.0, 12.0), _rng.randf_range(-12.0, 12.0)))
 
+func _spawn_armor_segment_body(
+	bone_id: int,
+	bone_world_xform: Transform3D,
+	def: Dictionary,
+	mats: ArmorMeshBuilder.ArmorMaterials,
+	lifetime: float
+) -> RigidBody3D:
 	var rb := RigidBody3D.new()
-	rb.mass = mass
+	rb.name = str(def.get("detached_mesh", "Gib_" + str(def["name"])))
+	rb.mass = float(def["mass"])
 	rb.collision_layer = GameConstants.LAYER_RAGDOLL_DEBRIS
 	rb.collision_mask = GameConstants.LAYER_WORLD | GameConstants.LAYER_RAGDOLL_DEBRIS
-	rb.linear_damp = 0.15
-	rb.angular_damp = 0.25
+	rb.linear_damp = 0.14
+	rb.angular_damp = 0.26
 
 	var col := CollisionShape3D.new()
-	var shape := BoxShape3D.new()
-	shape.size = size
-	col.shape = shape
+	col.position = def["center_offset"] as Vector3
+	if str(def.get("hitbox_shape", "box")) == "capsule":
+		var cap := CapsuleShape3D.new()
+		cap.radius = float(def.get("hitbox_radius", 0.08))
+		cap.height = float(def.get("hitbox_height", 0.30))
+		col.shape = cap
+	else:
+		var box := BoxShape3D.new()
+		box.size = (def["half_extents"] as Vector3) * 1.9
+		col.shape = box
+	rb.add_child(col)
+
+	var visual_holder := Node3D.new()
+	rb.add_child(visual_holder)
+	ArmorMeshBuilder.populate_bone_visual(visual_holder, bone_id, mats)
+
+	# Add a clean flat crimson/mechanical cut-plane cap at the severed origin
+	if bool(def["severable"]):
+		var cap_vis: Node3D = ArmorMeshBuilder.build_stump_cap(bone_id, mats)
+		visual_holder.add_child(cap_vis)
+
+	add_child(rb)
+	rb.global_transform = Transform3D(bone_world_xform.basis.orthonormalized(), bone_world_xform.origin)
+	_register_debris(rb, lifetime)
+	return rb
+
+func _spawn_flesh_chunk(
+	world_xform: Transform3D,
+	mats: ArmorMeshBuilder.ArmorMaterials,
+	lifetime: float
+) -> RigidBody3D:
+	var rb := RigidBody3D.new()
+	rb.mass = 1.8
+	rb.collision_layer = GameConstants.LAYER_RAGDOLL_DEBRIS
+	rb.collision_mask = GameConstants.LAYER_WORLD | GameConstants.LAYER_RAGDOLL_DEBRIS
+	rb.linear_damp = 0.16
+	rb.angular_damp = 0.28
+
+	var sz := Vector3(_rng.randf_range(0.11, 0.17), _rng.randf_range(0.09, 0.15), _rng.randf_range(0.11, 0.16))
+	var col := CollisionShape3D.new()
+	var sh := BoxShape3D.new()
+	sh.size = sz
+	col.shape = sh
 	rb.add_child(col)
 
 	var mi := MeshInstance3D.new()
 	var bm := BoxMesh.new()
-	bm.size = size
+	bm.size = sz
 	mi.mesh = bm
-	var mat := StandardMaterial3D.new()
-	if is_flesh:
-		mat.albedo_color = Color(0.55, 0.03, 0.04)
-		mat.roughness = 0.28
-		mat.metallic = 0.05
-	else:
-		mat.albedo_color = Color(0.18, 0.21, 0.26)
-		mat.metallic = 0.55
-		mat.roughness = 0.4
-	mi.material_override = mat
+	mi.material_override = mats.stump_flesh
 	rb.add_child(mi)
-
-	# Exposed crimson sever cap on one end
-	var cap := MeshInstance3D.new()
-	var cm := BoxMesh.new()
-	cm.size = Vector3(size.x * 0.85, 0.04, size.z * 0.85)
-	cap.mesh = cm
-	cap.position = Vector3(0.0, size.y * 0.48, 0.0)
-	var cap_mat := StandardMaterial3D.new()
-	cap_mat.albedo_color = Color(0.62, 0.03, 0.04)
-	cap_mat.roughness = 0.25
-	cap.material_override = cap_mat
-	rb.add_child(cap)
-
-	if with_accent_strip:
-		var strip := MeshInstance3D.new()
-		var sm := BoxMesh.new()
-		sm.size = Vector3(size.x * 1.02, size.y * 0.24, size.z * 0.32)
-		strip.mesh = sm
-		strip.position = Vector3(0.0, 0.0, -size.z * 0.36)
-		var smat := StandardMaterial3D.new()
-		smat.albedo_color = color
-		smat.emission_enabled = true
-		smat.emission = color
-		smat.emission_energy_multiplier = 1.6
-		strip.material_override = smat
-		rb.add_child(strip)
 
 	add_child(rb)
 	rb.global_transform = world_xform
-	_debris.append(rb)
-
-	var timer: SceneTreeTimer = get_tree().create_timer(DEBRIS_LIFETIME_SEC)
-	timer.timeout.connect(_cleanup_debris.bind(rb))
+	_register_debris(rb, lifetime)
 	return rb
+
+func _register_debris(node: Node, lifetime: float) -> void:
+	var max_gibs: int = int(_get_rules()["max_active_gibs_per_client"])
+	while _debris.size() >= max_gibs:
+		var oldest: Node = _debris.pop_front()
+		if is_instance_valid(oldest):
+			oldest.queue_free()
+	_debris.append(node)
+	var timer: SceneTreeTimer = get_tree().create_timer(lifetime)
+	timer.timeout.connect(_cleanup_debris.bind(node))
 
 func _enforce_ragdoll_cap() -> void:
 	while _ragdolls.size() >= MAX_ACTIVE_RAGDOLLS:
 		var oldest: Node3D = _ragdolls.pop_front()
-		if is_instance_valid(oldest):
-			oldest.queue_free()
-
-func _enforce_debris_cap() -> void:
-	while _debris.size() >= MAX_ACTIVE_DEBRIS:
-		var oldest: RigidBody3D = _debris.pop_front()
 		if is_instance_valid(oldest):
 			oldest.queue_free()
 
@@ -341,7 +368,7 @@ func _cleanup_ragdoll(node: Node3D) -> void:
 	if is_instance_valid(node):
 		node.queue_free()
 
-func _cleanup_debris(rb: RigidBody3D) -> void:
-	_debris.erase(rb)
-	if is_instance_valid(rb):
-		rb.queue_free()
+func _cleanup_debris(node: Node) -> void:
+	_debris.erase(node)
+	if is_instance_valid(node):
+		node.queue_free()
