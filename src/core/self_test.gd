@@ -178,13 +178,14 @@ static func run(host_node: Node) -> int:
 
 	# 10. Loading-screen PBR material registry & audio sound list sanity
 	var core_mats: PackedStringArray = PbrTextureFactory.get_all_core_material_ids()
-	if core_mats.size() < 5:
-		push_error("[SelfTest] Expected >= 5 core PBR material IDs for progressive loading, got %d" % core_mats.size())
+	if core_mats.size() < 9:
+		push_error("[SelfTest] Expected >= 9 core/historic PBR material IDs, got %d" % core_mats.size())
 		failures += 1
-	var sample_mat: StandardMaterial3D = PbrTextureFactory.get_material(core_mats[0])
-	if sample_mat == null or sample_mat.albedo_texture == null or sample_mat.normal_texture == null:
-		push_error("[SelfTest] PbrTextureFactory failed to generate albedo + normal maps for '%s'" % core_mats[0])
-		failures += 1
+	for mid in core_mats:
+		var sample_mat: StandardMaterial3D = PbrTextureFactory.get_material(mid)
+		if sample_mat == null or sample_mat.albedo_texture == null or sample_mat.normal_texture == null:
+			push_error("[SelfTest] PbrTextureFactory failed to generate albedo + normal maps for '%s'" % mid)
+			failures += 1
 
 	# 11. Mod Discovery & QuankFree Fortress Example Mod verification
 	var mod_ids: PackedStringArray = ModConfigLoader.get_mod_ids()
@@ -209,6 +210,13 @@ static func run(host_node: Node) -> int:
 		var twofort_arena: ArenaBuilder = MapLoader.load_map(test_world, "ctf_2fort")
 		if twofort_arena.flags.size() != 2 or twofort_arena.capture_zones.size() != 2 or twofort_arena.spawn_points.size() < 8 or twofort_arena.nav_region == null or twofort_arena.nav_region.navigation_mesh == null:
 			push_error("[SelfTest] 2Fort Classic CTF arena missing flags/capture zones/spawns/NavMesh.")
+			failures += 1
+		if not twofort_arena._is_outdoor:
+			push_error("[SelfTest] 2Fort Classic did not enable outdoor daylight environment.")
+			failures += 1
+		var geo_2f: Node = twofort_arena.nav_region.get_node_or_null("StaticGeometry")
+		if geo_2f == null or geo_2f.get_node_or_null("2F_Red_WaterStairsTop") == null or geo_2f.get_node_or_null("2F_Blue_WaterStairsTop") == null:
+			push_error("[SelfTest] 2Fort Classic missing watertight Water-Stairs top landing slabs.")
 			failures += 1
 		ModConfigLoader.set_active_mod("core", false)
 

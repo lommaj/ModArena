@@ -964,6 +964,18 @@ func _server_physics_tick(dt: float) -> void:
 
 		p.step_simulation(cmd, move_params, arena.jump_pads, dt, false)
 
+		# Safety void catch: prevent ever getting trapped falling beneath any map or community mod
+		if p.global_position.y < -18.0:
+			if p.carrying_flag_team != 0 and arena != null:
+				var carried_flag: CtfFlag = arena.get_flag(p.carrying_flag_team)
+				p.carrying_flag_team = 0
+				if carried_flag != null:
+					carried_flag.set_home()
+					rpc("rpc_flag_state", carried_flag.team_id, carried_flag.state, 0, carried_flag.global_position, 0.0)
+					rpc("rpc_killfeed", "%s FLAG returned from the void!" % GameConstants.get_team_name(carried_flag.team_id), GameConstants.get_team_color(carried_flag.team_id))
+			_server_respawn_player(p)
+			continue
+
 		# Authoritative pickup collection (also resupplies grenades on armor/supply pickups in class mods)
 		for item in arena.pickups:
 			if item.is_point_inside(p.global_position):

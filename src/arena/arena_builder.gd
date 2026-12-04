@@ -28,6 +28,8 @@ var _mat_lamp_warm: StandardMaterial3D
 var _mat_metal: StandardMaterial3D
 var _mat_dark_steel: StandardMaterial3D
 var _mat_ramp: StandardMaterial3D
+var _sun_light: DirectionalLight3D
+var _is_outdoor: bool = false
 var _is_headless: bool = false
 
 func get_flag(team_id: int) -> CtfFlag:
@@ -85,7 +87,64 @@ func set_graphics_preset(ultra_2026: bool) -> void:
 	env.ssr_enabled = ultra_2026
 	env.volumetric_fog_enabled = ultra_2026
 	env.ssao_enabled = true
-	env.ambient_light_energy = 0.20 if ultra_2026 else 0.55
+	if _is_outdoor:
+		env.ambient_light_energy = 0.62 if ultra_2026 else 0.88
+	else:
+		env.ambient_light_energy = 0.32 if ultra_2026 else 0.62
+
+func apply_outdoor_daylight_environment() -> void:
+	_is_outdoor = true
+	if _is_headless or world_environment == null or world_environment.environment == null:
+		return
+	var env: Environment = world_environment.environment
+	if env.sky != null and env.sky.sky_material is ProceduralSkyMaterial:
+		var sky_mat := env.sky.sky_material as ProceduralSkyMaterial
+		sky_mat.sky_top_color = Color(0.14, 0.42, 0.84)
+		sky_mat.sky_horizon_color = Color(0.76, 0.85, 0.94)
+		sky_mat.sky_curve = 0.16
+		sky_mat.ground_bottom_color = Color(0.28, 0.22, 0.16)
+		sky_mat.ground_horizon_color = Color(0.64, 0.54, 0.42)
+		sky_mat.sun_angle_max = 18.0
+		sky_mat.sun_curve = 0.08
+
+	env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
+	env.ambient_light_sky_contribution = 1.0
+	env.ambient_light_energy = 0.62
+	env.tonemap_exposure = 1.14
+	env.tonemap_white = 6.5
+	env.adjustment_contrast = 1.06
+	env.adjustment_saturation = 1.14
+
+	env.sdfgi_bounce_feedback = 0.80
+	env.sdfgi_energy = 1.30
+	env.ssao_intensity = 1.15
+	env.ssao_power = 1.2
+	env.ssil_intensity = 0.95
+
+	env.volumetric_fog_density = 0.0024
+	env.volumetric_fog_albedo = Color(0.98, 0.94, 0.86)
+	env.volumetric_fog_emission = Color(0.03, 0.035, 0.04)
+	env.volumetric_fog_length = 96.0
+	env.volumetric_fog_sky_affect = 0.15
+
+	env.glow_intensity = 0.36
+	env.glow_bloom = 0.12
+
+	if _sun_light != null and is_instance_valid(_sun_light):
+		_sun_light.light_color = Color(1.0, 0.94, 0.84)
+		_sun_light.light_energy = 2.75
+		_sun_light.light_volumetric_fog_energy = 1.8
+		_sun_light.directional_shadow_max_distance = 135.0
+		_sun_light.rotation_degrees = Vector3(-42.0, -32.0, 0.0)
+
+	# Subtle cool sky-hemisphere fill from opposite angle so shaded walls stay crisp & readable
+	var sky_fill := DirectionalLight3D.new()
+	sky_fill.name = "OutdoorSkyFill"
+	sky_fill.light_color = Color(0.68, 0.82, 1.0)
+	sky_fill.light_energy = 0.48
+	sky_fill.shadow_enabled = false
+	sky_fill.rotation_degrees = Vector3(-52.0, 148.0, 0.0)
+	add_child(sky_fill)
 
 func _setup_environment() -> void:
 	var env := Environment.new()
@@ -103,7 +162,7 @@ func _setup_environment() -> void:
 	env.background_mode = Environment.BG_SKY
 	env.sky = sky
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
-	env.ambient_light_energy = 0.20
+	env.ambient_light_energy = 0.32
 	env.reflected_light_source = Environment.REFLECTION_SOURCE_SKY
 
 	# ACES Filmic tonemapping + subtle contrast/saturation punch
@@ -171,6 +230,7 @@ func _setup_environment() -> void:
 	sun.directional_shadow_max_distance = 95.0
 	sun.rotation_degrees = Vector3(-44.0, 28.0, 0.0)
 	add_child(sun)
+	_sun_light = sun
 
 func _setup_reflection_probes() -> void:
 	var probes: Array[Dictionary] = [
