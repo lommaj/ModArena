@@ -21,6 +21,7 @@ import os
 import sys
 import math
 import bpy
+import bmesh
 from mathutils import Vector, Matrix
 
 
@@ -100,6 +101,15 @@ def import_and_normalize_mesh(input_glb, rot_z_deg):
     # Translate feet to Z=0, center X/Y at 0, scale uniformly to 1.82m
     xform = Matrix.Scale(scale_f, 4) @ Matrix.Translation(Vector((-cx, -cy, -min_z)))
     char_obj.data.transform(xform)
+
+    # Weld marching-cubes seams & recalculate consistent outward face normals (fixes see-through faces!)
+    bm = bmesh.new()
+    bm.from_mesh(char_obj.data)
+    bmesh.ops.remove_doubles(bm, verts=bm.verts[:], dist=0.0005)
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces[:])
+    bm.to_mesh(char_obj.data)
+    bm.free()
+    char_obj.data.validate(clean_customdata=True)
     char_obj.data.update()
     return char_obj
 

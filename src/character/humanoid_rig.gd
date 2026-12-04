@@ -32,6 +32,7 @@ var _first_person_hidden: bool = false
 var _ext_char_root: Node3D
 var _ext_skeleton: Skeleton3D
 var _ext_bone_map: Dictionary = {} # bone_id -> ext_skeleton bone idx
+var _ext_neutral_rest: Dictionary = {} # bone_id -> Transform3D (A/T-pose calibrated to straight-down arms)
 var _ext_rim_mat: ShaderMaterial
 var _ragdoll_sim: PhysicalBoneSimulator3D
 var _ragdoll_pbs: Dictionary = {} # bone_id -> PhysicalBone3D
@@ -155,6 +156,7 @@ func _build_visual_armor_and_stumps(build_live_extras: bool = true) -> void:
 				var eidx: int = _ext_skeleton.find_bone(bname)
 				if eidx >= 0:
 					_ext_bone_map[bid] = eidx
+			_build_ext_neutral_rest()
 			_apply_team_rim_overlay(_ext_char_root)
 			use_ext_mesh = true
 		else:
@@ -499,6 +501,39 @@ func update_pose(
 		skeleton.force_update_all_bone_transforms()
 		sync_external_from_physics_ragdoll()
 
+func _build_ext_neutral_rest() -> void:
+	_ext_neutral_rest.clear()
+	if _ext_skeleton == null:
+		return
+	for bid in _ext_bone_map.keys():
+		_ext_neutral_rest[int(bid)] = _ext_skeleton.get_bone_global_rest(int(_ext_bone_map[bid]))
+
+	# Automatically fold A-pose / T-pose arms straight down (Vector3.DOWN) to match QuankFree's
+	# procedural combat rig rest pose so two-handed weapon grip & sprint poses align naturally!
+	var arm_pairs := [
+		[GameConstants.BoneId.UPPER_ARM_L, GameConstants.BoneId.LOWER_ARM_L],
+		[GameConstants.BoneId.UPPER_ARM_R, GameConstants.BoneId.LOWER_ARM_R],
+	]
+	for pair in arm_pairs:
+		var u_id: int = int(pair[0])
+		var l_id: int = int(pair[1])
+		if not (_ext_neutral_rest.has(u_id) and _ext_neutral_rest.has(l_id)):
+			continue
+		var u_rest: Transform3D = _ext_neutral_rest[u_id] as Transform3D
+		var l_rest: Transform3D = _ext_neutral_rest[l_id] as Transform3D
+		var arm_vec: Vector3 = (l_rest.origin - u_rest.origin)
+		if arm_vec.length_squared() < 0.002:
+			continue
+		var fold_q: Quaternion = Quaternion(arm_vec.normalized(), Vector3.DOWN)
+		var fold_basis := Basis(fold_q)
+		var pivot: Vector3 = u_rest.origin
+		# Rotate UpperArm and Forearm cleanly around the shoulder pivot
+		_ext_neutral_rest[u_id] = Transform3D(fold_basis * u_rest.basis, pivot)
+		_ext_neutral_rest[l_id] = Transform3D(
+			fold_basis * l_rest.basis,
+			pivot + fold_basis * (l_rest.origin - pivot)
+		)
+
 func bind_ragdoll_simulator(sim: PhysicalBoneSimulator3D, physical_bones: Dictionary = {}) -> void:
 	_ragdoll_sim = sim
 	_ragdoll_pbs = physical_bones
@@ -528,7 +563,7 @@ func sync_external_from_physics_ragdoll() -> void:
 			continue
 		var eidx: int = int(_ext_bone_map[b_id])
 		var s_rest: Transform3D = skeleton.get_bone_global_rest(b_id)
-		var e_rest: Transform3D = _ext_skeleton.get_bone_global_rest(eidx)
+		var e_rest: Transform3D = _ext_neutral_rest.get(b_id, _ext_skeleton.get_bone_global_rest(eidx)) as Transform3D
 
 		var s_cur: Transform3D
 		if use_live_pbs and _ragdoll_pbs.has(b_id):

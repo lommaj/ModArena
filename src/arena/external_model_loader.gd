@@ -177,6 +177,17 @@ static func _prepare_meshes_recursive(node: Node, cast_shadows: bool) -> void:
 			# without blowing up the directional shadow map or SDFGI voxelization budget!
 			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			mi.gi_mode = GeometryInstance3D.GI_MODE_DISABLED
+
+		# Enforce solid opaque depth-writing & double-sided rendering on imported AI/sculpted GLBs
+		# so stray RGBA textures or marching-cubes face flips NEVER cause see-through holes!
+		if mi.mesh != null:
+			for surf_i in range(mi.mesh.get_surface_count()):
+				var smat: Material = mi.mesh.surface_get_material(surf_i)
+				if smat is BaseMaterial3D:
+					var bm := smat as BaseMaterial3D
+					bm.transparency = BaseMaterial3D.TRANSPARENCY_DISABLED
+					bm.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_OPAQUE_ONLY
+					bm.cull_mode = BaseMaterial3D.CULL_DISABLED
 	for child in node.get_children():
 		_prepare_meshes_recursive(child, cast_shadows)
 
