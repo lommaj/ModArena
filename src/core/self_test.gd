@@ -187,15 +187,40 @@ static func run(host_node: Node) -> int:
 			push_error("[SelfTest] PbrTextureFactory failed to generate albedo + normal maps for '%s'" % mid)
 			failures += 1
 	if ExternalModelLoader.has_model("cliff_xl_14"):
-		var test_cliff: Node3D = ExternalModelLoader.spawn_model(test_world, "cliff_xl_14", Vector3.ZERO)
-		if test_cliff == null or test_cliff.get_child_count() == 0:
-			push_error("[SelfTest] ExternalModelLoader failed to instantiate installed 'cliff_xl_14' GLTF model.")
-			failures += 1
-		else:
-			print("[SelfTest] Verified external 3D Megascans cliff_xl_14 + 2K surfaces (%dx%d)" % [
-				PbrTextureFactory.get_material("historic_stone_wall").albedo_texture.get_width(),
-				PbrTextureFactory.get_material("historic_stone_wall").albedo_texture.get_height(),
-			])
+		var cliff_specs: Array[Dictionary] = [
+			{"id": "cliff_xl_06", "pos": Vector3(0.0, 0.5, -22.8), "rot": Vector3(0.0, 0.0, 0.0), "sc": Vector3(1.15, 2.2, 1.15)},
+			{"id": "cliff_red", "pos": Vector3(-9.5, 1.6, -25.0), "rot": Vector3(0.0, 0.0, 0.0), "sc": Vector3(1.1, 2.0, 1.1)},
+			{"id": "cliff_xl_14", "pos": Vector3(-18.0, -4.0, -40.0), "rot": Vector3(0.0, 0.0, 0.0), "sc": Vector3(1.6, 2.0, 1.2)},
+			{"id": "castle_wall_b", "pos": Vector3(-10.5, 3.6, -18.2), "rot": Vector3(0.0, 0.0, 0.0), "sc": Vector3(1.25, 1.25, 1.25)},
+		]
+		for spec in cliff_specs:
+			var inst: Node3D = ExternalModelLoader.spawn_model(test_world, str(spec["id"]), spec["pos"] as Vector3, spec["rot"] as Vector3, spec["sc"] as Vector3)
+			if inst == null:
+				push_error("[SelfTest] Failed to spawn installed Megascans model '%s'" % str(spec["id"]))
+				failures += 1
+				continue
+			# Compute world-space AABB of all child MeshInstance3D nodes
+			var has_b: bool = false
+			var wb := AABB()
+			var stack: Array[Node] = [inst]
+			while not stack.is_empty():
+				var cur: Node = stack.pop_back()
+				if cur is MeshInstance3D:
+					var mi := cur as MeshInstance3D
+					var a: AABB = mi.global_transform * mi.get_aabb()
+					wb = a if not has_b else wb.merge(a)
+					has_b = true
+				for ch in cur.get_children():
+					stack.append(ch)
+			print("[SelfTest] 3D %s world AABB: pos=%s end=%s" % [str(spec["id"]), str(wb.position.snapped(Vector3(0.1, 0.1, 0.1))), str(wb.end.snapped(Vector3(0.1, 0.1, 0.1)))])
+			# Ensure North-side scenery never protrudes south of Z = -16.8 (playable courtyard!)
+			if wb.end.z > -16.8:
+				push_error("[SelfTest] 3D model '%s' protrudes into playable courtyard (max Z = %.2f > -16.8)" % [str(spec["id"]), wb.end.z])
+				failures += 1
+		print("[SelfTest] Verified external 3D Megascans + 2K surfaces (%dx%d)" % [
+			PbrTextureFactory.get_material("historic_stone_wall").albedo_texture.get_width(),
+			PbrTextureFactory.get_material("historic_stone_wall").albedo_texture.get_height(),
+		])
 	ExternalModelLoader.clear_cache()
 
 	# 11. Mod Discovery & QuankFree Fortress Example Mod verification
@@ -229,6 +254,32 @@ static func run(host_node: Node) -> int:
 		if geo_2f == null or geo_2f.get_node_or_null("2F_Red_WaterStairsTop") == null or geo_2f.get_node_or_null("2F_Blue_WaterStairsTop") == null:
 			push_error("[SelfTest] 2Fort Classic missing watertight Water-Stairs top landing slabs.")
 			failures += 1
+		else:
+			# Automated Z-fighting & overlapping AABB audit across all axis-aligned StaticBody3D boxes
+			var boxes: Array[Dictionary] = []
+			for ch in geo_2f.get_children():
+				if ch is StaticBody3D and ch.rotation_degrees.length() < 0.1:
+					for c2 in ch.get_children():
+						if c2 is CollisionShape3D and c2.shape is BoxShape3D:
+							var sz: Vector3 = (c2.shape as BoxShape3D).size
+							var mn: Vector3 = ch.position - sz * 0.5
+							var mx: Vector3 = ch.position + sz * 0.5
+							boxes.append({"name": ch.name, "min": mn, "max": mx})
+			var overlap_count: int = 0
+			for i in range(boxes.size()):
+				var a_mn: Vector3 = boxes[i]["min"]
+				var a_mx: Vector3 = boxes[i]["max"]
+				for j in range(i + 1, boxes.size()):
+					var b_mn: Vector3 = boxes[j]["min"]
+					var b_mx: Vector3 = boxes[j]["max"]
+					var ox: float = minf(a_mx.x, b_mx.x) - maxf(a_mn.x, b_mn.x)
+					var oy: float = minf(a_mx.y, b_mx.y) - maxf(a_mn.y, b_mn.y)
+					var oz: float = minf(a_mx.z, b_mx.z) - maxf(a_mn.z, b_mn.z)
+					if ox > 0.02 and oy > 0.02 and oz > 0.02:
+						push_error("[SelfTest] 2Fort box overlap (Z-fight risk): %s vs %s (%.2f x %.2f x %.2f)" % [boxes[i]["name"], boxes[j]["name"], ox, oy, oz])
+						overlap_count += 1
+			if overlap_count > 0:
+				failures += 1
 		ModConfigLoader.set_active_mod("core", false)
 
 	# 12. Match Lifecycle phase constants & gamemode timing config check
