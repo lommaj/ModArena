@@ -105,6 +105,7 @@ const PLAYER_CROUCH_HEIGHT: float = 1.18
 const PLAYER_RADIUS: float = 0.40
 const PLAYER_EYE_STAND: float = 1.62
 const PLAYER_EYE_CROUCH: float = 0.98
+const CHARACTER_VISUAL_SCALE: Vector3 = Vector3(1.28, 1.28, 1.28)
 
 const MAX_HEALTH: float = 100.0
 const OVERSTACK_HEALTH: float = 200.0

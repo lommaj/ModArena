@@ -99,7 +99,9 @@ func raycast_piercing(
 		for i in range(mini(bones.size(), _bone_defs.size())):
 			if (sev_mask & (1 << i)) != 0:
 				continue
-			var half: Vector3 = _bone_defs[i]["half_extents"]
+			var raw_half: Vector3 = _bone_defs[i]["half_extents"]
+			var sc: Vector3 = GameConstants.CHARACTER_VISUAL_SCALE
+			var half := Vector3(raw_half.x * sc.x, raw_half.y * sc.y, raw_half.z * sc.z)
 			# Slight generous 6% arena-FPS hit tolerance on limbs/head at 128Hz
 			var hit_t: float = HitboxProfile.intersect_ray_obb(
 				ray_origin,

@@ -69,6 +69,7 @@ var _remote_snapshots: Array[Dictionary] = []
 var collision_shape: CollisionShape3D
 var capsule: CapsuleShape3D
 var rig: HumanoidRig
+var overhead_tag: Label3D
 var camera_pivot: Node3D
 var camera: Camera3D
 var viewmodel_layer: CanvasLayer
@@ -136,6 +137,22 @@ func setup(
 	rig.setup(accent_color, build_visuals, player_id, GameConstants.DEFAULT_RIG_ID, character_variant)
 	if is_local_player and build_visuals:
 		rig.set_first_person_hidden(true)
+	elif build_visuals:
+		overhead_tag = Label3D.new()
+		overhead_tag.name = "OverheadTeamTag"
+		overhead_tag.position = Vector3(0.0, 2.68, 0.0)
+		overhead_tag.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+		overhead_tag.fixed_size = true
+		overhead_tag.pixel_size = 0.00145
+		overhead_tag.font_size = 34
+		overhead_tag.outline_size = 14
+		overhead_tag.outline_modulate = Color(0.03, 0.04, 0.06, 0.95)
+		overhead_tag.no_depth_test = false
+		overhead_tag.shaded = false
+		overhead_tag.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		overhead_tag.visibility_range_end = 120.0
+		add_child(overhead_tag)
+		_refresh_overhead_tag()
 
 	camera_pivot = Node3D.new()
 	camera_pivot.name = "CameraPivot"
@@ -205,6 +222,22 @@ func set_team(new_team_id: int) -> void:
 		accent_color = GameConstants.get_team_color(team_id)
 		if rig != null:
 			rig.set_accent_color(accent_color)
+	_refresh_overhead_tag()
+
+func _refresh_overhead_tag() -> void:
+	if overhead_tag == null or not is_instance_valid(overhead_tag):
+		return
+	var col: Color = GameConstants.get_team_color(team_id) if team_id != GameConstants.TeamId.NONE else accent_color
+	overhead_tag.modulate = col.lerp(Color.WHITE, 0.22)
+	var parts: PackedStringArray = []
+	if team_id != GameConstants.TeamId.NONE:
+		parts.append("[%s]" % GameConstants.get_team_name(team_id))
+	parts.append(display_name)
+	if ModConfigLoader.uses_classes() and not class_id.is_empty():
+		var cdef: Dictionary = ModConfigLoader.get_class_def(class_id)
+		var cname: String = str(cdef.get("display_name", class_id.capitalize()))
+		parts.append("(%s)" % cname)
+	overhead_tag.text = "%s\n▼" % " ".join(parts)
 
 func apply_class_config(new_class_id: String = "") -> void:
 	if not ModConfigLoader.uses_classes():
@@ -246,6 +279,7 @@ func apply_class_config(new_class_id: String = "") -> void:
 		character_variant = new_var
 		if viewmodel != null:
 			viewmodel.set_variant(character_variant)
+	_refresh_overhead_tag()
 
 func spawn_at(spawn_xform: Transform3D) -> void:
 	apply_class_config(pending_class_id)

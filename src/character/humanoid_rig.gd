@@ -55,6 +55,7 @@ func setup(
 	owner_player_id = player_id
 	character_variant = variant if not variant.is_empty() else "armored"
 	is_headless = (not build_visuals) or (DisplayServer.get_name() == "headless")
+	scale = GameConstants.CHARACTER_VISUAL_SCALE
 	_rig_cfg = ModConfigLoader.get_rig(rig_id)
 	_bone_defs = HitboxProfile.get_bone_defs(_rig_cfg)
 
@@ -238,7 +239,9 @@ func set_world_weapon(weapon_id: String, charge_01: float = 1.0) -> void:
 
 func set_accent_color(color: Color) -> void:
 	accent_color = color
-	if team_accent_mat != null:
+	if _armor_mats != null:
+		_armor_mats.apply_accent_color(color)
+	elif team_accent_mat != null:
 		team_accent_mat.albedo_color = color
 		team_accent_mat.emission = color
 

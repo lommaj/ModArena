@@ -29,25 +29,63 @@ class ArmorMaterials extends RefCounted:
 	static func create(accent_color: Color) -> ArmorMaterials:
 		var base: Dictionary = ArmorMeshBuilder._get_shared_base_materials()
 		var m := ArmorMaterials.new()
-		m.armor = base["armor"]
-		m.armor_dark = base["armor_dark"]
 		m.undersuit = base["undersuit"]
 		m.joint_steel = base["joint_steel"]
 		m.stump_flesh = base["stump_flesh"]
 		m.stump_bone = base["stump_bone"]
 		m.skin = base["skin"]
 		m.hair = base["hair"]
-		m.cargo_cloth = base["cargo_cloth"]
 		m.leather_glove = base["leather_glove"]
 
-		# Per-character shared team accent material powering visor, chest core, and rear pack lights
+		# Full-body high-visibility painted team armor (arena FPS brightskin readability in daylight & shadow!)
+		m.armor = StandardMaterial3D.new()
+		m.armor.metallic = 0.26
+		m.armor.roughness = 0.36
+		m.armor.roughness_texture = ArmorMeshBuilder._shared_wear_tex
+		m.armor.uv1_triplanar = true
+		m.armor.emission_enabled = true
+		m.armor.emission_energy_multiplier = 0.30
+
+		# Secondary team-tinted trim plates
+		m.armor_dark = StandardMaterial3D.new()
+		m.armor_dark.metallic = 0.42
+		m.armor_dark.roughness = 0.46
+		m.armor_dark.roughness_texture = ArmorMeshBuilder._shared_wear_tex
+		m.armor_dark.uv1_triplanar = true
+		m.armor_dark.emission_enabled = true
+		m.armor_dark.emission_energy_multiplier = 0.14
+
+		# Commando fatigues in rich bold team colors so unhelmeted classes read instantly too
+		m.cargo_cloth = StandardMaterial3D.new()
+		m.cargo_cloth.metallic = 0.08
+		m.cargo_cloth.roughness = 0.76
+		m.cargo_cloth.roughness_texture = ArmorMeshBuilder._shared_wear_tex
+		m.cargo_cloth.uv1_triplanar = true
+		m.cargo_cloth.emission_enabled = true
+		m.cargo_cloth.emission_energy_multiplier = 0.22
+
+		# High-intensity emissive team accent (visor, chest core, shoulder chevrons, back spine & pack lights)
 		m.team_accent = StandardMaterial3D.new()
-		m.team_accent.albedo_color = accent_color
 		m.team_accent.emission_enabled = true
-		m.team_accent.emission = accent_color
-		m.team_accent.emission_energy_multiplier = 2.4
-		m.team_accent.roughness = 0.20
+		m.team_accent.emission_energy_multiplier = 3.2
+		m.team_accent.roughness = 0.18
+
+		m.apply_accent_color(accent_color)
 		return m
+
+	func apply_accent_color(accent_color: Color) -> void:
+		if armor != null:
+			armor.albedo_color = accent_color.lerp(Color(0.95, 0.96, 1.0), 0.10)
+			armor.emission = accent_color
+		if armor_dark != null:
+			armor_dark.albedo_color = accent_color.lerp(Color(0.08, 0.09, 0.11), 0.62)
+			armor_dark.emission = accent_color
+		if cargo_cloth != null:
+			cargo_cloth.albedo_color = accent_color.lerp(Color(0.10, 0.11, 0.12), 0.26)
+			cargo_cloth.emission = accent_color
+		if team_accent != null:
+			team_accent.albedo_color = accent_color.lerp(Color.WHITE, 0.25)
+			team_accent.emission = accent_color
 
 static func _get_shared_base_materials() -> Dictionary:
 	if not _shared_base_mats.is_empty():
@@ -345,10 +383,10 @@ static func _build_upper_arm(parent: Node3D, side_sign: float, mats: ArmorMateri
 	# Shoulder joint sphere/collar right at bone origin
 	_add_cyl(parent, Vector3(0.0, -0.01, 0.0), 0.058, 0.058, 0.055, mats.joint_steel)
 
-	# Heavy multi-faceted curved shoulder pauldron
-	var pauldron := _add_beveled(parent, Vector3(side_sign * 0.042, 0.015, 0.0), Vector3(0.145, 0.148, 0.178), 0.032, mats.armor)
+	# Heavy multi-faceted curved shoulder pauldron + glowing team chevron bar
+	var pauldron := _add_beveled(parent, Vector3(side_sign * 0.042, 0.015, 0.0), Vector3(0.158, 0.158, 0.190), 0.032, mats.armor)
 	pauldron.rotation.z = -side_sign * 0.28
-	var pauldron_trim := _add_beveled(parent, Vector3(side_sign * 0.055, 0.048, 0.0), Vector3(0.105, 0.042, 0.148), 0.012, mats.armor_dark)
+	var pauldron_trim := _add_beveled(parent, Vector3(side_sign * 0.062, 0.052, 0.0), Vector3(0.112, 0.044, 0.156), 0.012, mats.team_accent)
 	pauldron_trim.rotation.z = -side_sign * 0.28
 
 	# Bicep undersuit & outer bicep armor shell
@@ -471,9 +509,10 @@ static func _build_commando_head(parent: Node3D, mats: ArmorMaterials) -> void:
 	# Square jawline & chin
 	_add_beveled(parent, Vector3(0.0, 0.088, -0.028), Vector3(0.148, 0.082, 0.148), 0.028, mats.skin)
 
-	# Short military buzz-cut hair cap
+	# Short military buzz-cut hair cap + bold glowing team tactical headband (instant team ID on commandos!)
 	_add_beveled(parent, Vector3(0.0, 0.212, 0.014), Vector3(0.176, 0.072, 0.204), 0.030, mats.hair)
 	_add_beveled(parent, Vector3(0.0, 0.168, 0.075), Vector3(0.162, 0.105, 0.068), 0.024, mats.hair)
+	_add_beveled(parent, Vector3(0.0, 0.194, -0.002), Vector3(0.186, 0.036, 0.216), 0.010, mats.team_accent)
 
 	# Stern brow ridge, nose bridge, recessed eyes & ears (-Z front)
 	_add_beveled(parent, Vector3(0.0, 0.172, -0.098), Vector3(0.132, 0.022, 0.026), 0.006, mats.skin)
