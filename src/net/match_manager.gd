@@ -5,6 +5,7 @@ extends Node3D
 # Supports Dedicated Headless Server, Listen Server (Host+Play), and Remote Clients.
 
 signal connection_state_changed(connected: bool, status_text: String)
+signal loading_progress(progress_01: float, stage_text: String)
 signal killfeed_event(text: String, color: Color)
 signal hit_confirmed(is_crit: bool, is_kill: bool, bone_name: String)
 signal mod_toast(message: String)
@@ -47,6 +48,7 @@ var _local_pitch: float = 0.0
 var _local_weapon_request: int = 0 # 0=none, 1=rail, 2=rocket
 var _debug_hitboxes: bool = false
 var _match_active: bool = false
+var _is_loading: bool = false
 var _rng := RandomNumberGenerator.new()
 
 const PLAYER_PALETTE: Array[Color] = [
@@ -120,6 +122,102 @@ func start_dedicated_server(port: int, bot_count: int) -> Error:
 	var msg: String = "Dedicated headless server listening on UDP :%d with %d bots (128Hz)" % [port, bots.size()]
 	print("[QuankFree] ", msg)
 	connection_state_changed.emit(true, msg)
+	return OK
+
+func get_active_map_display_name() -> String:
+	var cfg: Dictionary = ModConfigLoader.get_map(active_map_id)
+	if not cfg.is_empty():
+		return str(cfg.get("display_name", active_map_id.to_upper()))
+	return active_map_id.to_upper()
+
+func is_loading() -> bool:
+	return _is_loading
+
+func start_listen_server_async(port: int, host_name: String, bot_count: int, host_variant: String = "armored") -> Error:
+	if _is_loading:
+		return ERR_BUSY
+	_is_loading = true
+	shutdown_match()
+
+	loading_progress.emit(0.05, "Opening UDP server socket on :%d..." % port)
+	await get_tree().process_frame
+
+	var peer := ENetMultiplayerPeer.new()
+	var err: Error = peer.create_server(port, GameConstants.MAX_PLAYERS)
+	if err != OK:
+		_is_loading = false
+		connection_state_changed.emit(false, "Failed to host on port %d (err %d)" % [port, err])
+		return err
+
+	multiplayer.multiplayer_peer = peer
+	is_server = true
+	is_dedicated_server = false
+	local_player_id = 1
+	local_player_name = host_name if not host_name.strip_edges().is_empty() else "Ranger"
+	local_player_variant = host_variant if not host_variant.is_empty() else "armored"
+
+	await _init_world_async(0.10, 0.72)
+
+	loading_progress.emit(0.76, "Spawning player & weapon viewmodel...")
+	await get_tree().process_frame
+	_server_add_player(1, local_player_name, false, "", local_player_variant)
+
+	var clamped_bots: int = clampi(bot_count, 0, 8)
+	for i in range(clamped_bots):
+		var bp: float = lerpf(0.80, 0.90, float(i + 1) / float(maxi(clamped_bots, 1)))
+		loading_progress.emit(bp, "Spawning arena bot %d/%d..." % [i + 1, clamped_bots])
+		await get_tree().process_frame
+		spawn_bot("", true)
+
+	loading_progress.emit(0.94, "Compiling shaders & global illumination...")
+	# Allow 2 rendered frames behind the loading overlay so Forward+ Metal/Vulkan
+	# shaders, SDFGI cascades, and ReflectionProbes initialize smoothly.
+	await get_tree().process_frame
+	await get_tree().process_frame
+
+	_match_active = true
+	_is_loading = false
+	loading_progress.emit(1.0, "Entering Arena...")
+	await get_tree().process_frame
+
+	connection_state_changed.emit(true, "Hosting arena on UDP :%d" % port)
+	return OK
+
+func start_client_async(host_ip: String, port: int, player_name: String, player_variant: String = "armored") -> Error:
+	if _is_loading:
+		return ERR_BUSY
+	_is_loading = true
+	shutdown_match()
+
+	loading_progress.emit(0.06, "Initializing client...")
+	await get_tree().process_frame
+
+	local_player_name = player_name if not player_name.strip_edges().is_empty() else "Ranger"
+	local_player_variant = player_variant if not player_variant.is_empty() else "armored"
+
+	await _init_world_async(0.10, 0.80)
+
+	loading_progress.emit(0.86, "Compiling shaders & global illumination...")
+	await get_tree().process_frame
+	await get_tree().process_frame
+
+	loading_progress.emit(0.92, "Connecting to %s:%d..." % [host_ip, port])
+	await get_tree().process_frame
+
+	var peer := ENetMultiplayerPeer.new()
+	var err: Error = peer.create_client(host_ip, port)
+	if err != OK:
+		_is_loading = false
+		shutdown_match()
+		connection_state_changed.emit(false, "Failed to initiate connection to %s:%d" % [host_ip, port])
+		return err
+
+	multiplayer.multiplayer_peer = peer
+	is_server = false
+	is_dedicated_server = false
+	_match_active = true
+	_is_loading = false
+	loading_progress.emit(0.96, "Waiting for server handshake (%s:%d)..." % [host_ip, port])
 	return OK
 
 func start_listen_server(port: int, host_name: String, bot_count: int, host_variant: String = "armored") -> Error:
@@ -202,8 +300,8 @@ func shutdown_match() -> void:
 	is_server = false
 	is_dedicated_server = false
 
-func spawn_bot(requested_profile: String = "") -> void:
-	if not is_server or not _match_active:
+func spawn_bot(requested_profile: String = "", allow_during_load: bool = false) -> void:
+	if not is_server or (not _match_active and not allow_during_load):
 		return
 	var bot_ids: PackedStringArray = ModConfigLoader.get_bot_ids()
 	var profile_id: String = requested_profile
@@ -245,6 +343,46 @@ func _init_world() -> void:
 	ragdoll_system.name = "RagdollSystem"
 	ragdoll_system.weapon_effects = weapon_effects
 	add_child(ragdoll_system)
+
+func _init_world_async(progress_start: float, progress_end: float) -> void:
+	var is_headless: bool = (DisplayServer.get_name() == "headless")
+	var pbr_end: float = lerpf(progress_start, progress_end, 0.56)
+
+	if not is_headless:
+		var mat_ids: PackedStringArray = PbrTextureFactory.get_all_core_material_ids()
+		var total_mats: int = maxi(mat_ids.size(), 1)
+		for i in range(mat_ids.size()):
+			var mid: String = mat_ids[i]
+			var frac: float = float(i) / float(total_mats)
+			loading_progress.emit(
+				lerpf(progress_start, pbr_end, frac),
+				"Baking PBR surface: %s (%d/%d)..." % [mid, i + 1, mat_ids.size()]
+			)
+			await get_tree().process_frame
+			PbrTextureFactory.get_material(mid)
+
+	var vfx_p: float = lerpf(progress_start, progress_end, 0.70)
+	loading_progress.emit(vfx_p, "Preparing weapon VFX & gore systems...")
+	await get_tree().process_frame
+
+	weapon_effects = WeaponEffects.new()
+	weapon_effects.name = "WeaponEffects"
+	add_child(weapon_effects)
+
+	ragdoll_system = RagdollSystem.new()
+	ragdoll_system.name = "RagdollSystem"
+	ragdoll_system.weapon_effects = weapon_effects
+	add_child(ragdoll_system)
+
+	var arena_p: float = lerpf(progress_start, progress_end, 0.84)
+	loading_progress.emit(arena_p, "Building arena geometry, lighting & NavMesh...")
+	await get_tree().process_frame
+
+	arena = MapLoader.load_map(self, active_map_id)
+	arena.set_graphics_preset(ultra_graphics)
+
+	loading_progress.emit(progress_end, "Arena ready.")
+	await get_tree().process_frame
 
 func _unhandled_input(event: InputEvent) -> void:
 	if not _match_active or is_dedicated_server:

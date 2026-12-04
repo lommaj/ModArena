@@ -10,6 +10,15 @@ static var _mat_cache: Dictionary = {}
 static func clear_cache() -> void:
 	_mat_cache.clear()
 
+static func get_all_core_material_ids() -> PackedStringArray:
+	return PackedStringArray([
+		"concrete_floor",
+		"bulkhead_wall",
+		"diamond_catwalk",
+		"ramp_tread",
+		"dark_steel_trim",
+	])
+
 static func get_material(mat_id: String) -> StandardMaterial3D:
 	if _mat_cache.has(mat_id):
 		return _mat_cache[mat_id]
@@ -64,37 +73,36 @@ static func _load_external_tex(path: String) -> ImageTexture:
 
 # 1. Architectural Cast Concrete Panels (formwork panel seams, tie-bolt holes, mineral grime)
 static func _build_concrete_panels(base_col: Color, base_rough: float, metallic: float, triplanar_scale: float) -> StandardMaterial3D:
-	var sz: int = 256
+	var sz: int = 128
 	var hmap := PackedFloat32Array()
 	hmap.resize(sz * sz)
 
 	var noise := FastNoiseLite.new()
 	noise.noise_type = FastNoiseLite.TYPE_SIMPLEX_SMOOTH
-	noise.frequency = 0.045
-	noise.fractal_octaves = 4
+	noise.frequency = 0.08
+	noise.fractal_octaves = 3
 	noise.seed = 20261
 
 	var fine := FastNoiseLite.new()
 	fine.noise_type = FastNoiseLite.TYPE_SIMPLEX_SMOOTH
-	fine.frequency = 0.18
+	fine.frequency = 0.30
 	fine.fractal_octaves = 2
 	fine.seed = 20262
 
 	var alb := Image.create(sz, sz, true, Image.FORMAT_RGBA8)
 	var rgh := Image.create(sz, sz, true, Image.FORMAT_RGBA8)
 
-	var tile: int = 64 # 4x4 concrete formwork slabs per 256px tile
+	var tile: int = 64 # 2x2 concrete formwork slabs per 128px tile
 	for y in range(sz):
+		var ly: int = y % tile
 		for x in range(sz):
 			var lx: int = x % tile
-			var ly: int = y % tile
 			var n1: float = noise.get_noise_2d(float(x), float(y)) * 0.5 + 0.5
 			var n2: float = fine.get_noise_2d(float(x), float(y)) * 0.5 + 0.5
 
 			var h: float = 0.62 + (n1 - 0.5) * 0.16 + (n2 - 0.5) * 0.08
 			var ao: float = 1.0
 
-			# Crisp beveled formwork seam lines
 			var dist_edge: int = mini(mini(lx, tile - 1 - lx), mini(ly, tile - 1 - ly))
 			if dist_edge == 0:
 				h -= 0.42
@@ -103,37 +111,35 @@ static func _build_concrete_panels(base_col: Color, base_rough: float, metallic:
 				h -= 0.18
 				ao *= 0.78
 
-			# Recessed formwork tie-rod holes near slab corners
-			for bx in [10, tile - 11]:
-				for by in [10, tile - 11]:
+			for bx in [8, tile - 9]:
+				for by in [8, tile - 9]:
 					var d2: int = (lx - bx) * (lx - bx) + (ly - by) * (ly - by)
-					if d2 <= 9:
+					if d2 <= 5:
 						h -= 0.34
 						ao *= 0.55
 
 			hmap[y * sz + x] = clampf(h, 0.0, 1.0)
 			var grime: float = lerpf(0.82, 1.12, n1) * ao
-			var c := Color(
+			alb.set_pixel(x, y, Color(
 				clampf(base_col.r * grime, 0.0, 1.0),
 				clampf(base_col.g * grime, 0.0, 1.0),
 				clampf(base_col.b * grime, 0.0, 1.0),
 				1.0
-			)
-			alb.set_pixel(x, y, c)
+			))
 			var rv: float = clampf(base_rough + (0.5 - n1) * 0.24 + (1.0 - ao) * 0.2, 0.22, 0.96)
 			rgh.set_pixel(x, y, Color(rv, rv, rv, 1.0))
 
-	return _finalize_triplanar_material(alb, rgh, hmap, sz, 2.4, metallic, triplanar_scale)
+	return _finalize_triplanar_material(alb, rgh, hmap, sz, 2.4, metallic, triplanar_scale * 1.45)
 
 # 2. Industrial Ribbed Bulkhead Steel (horizontal armor panels, rivets, edge wear)
 static func _build_bulkhead_steel(base_col: Color, base_rough: float, metallic: float, triplanar_scale: float) -> StandardMaterial3D:
-	var sz: int = 256
+	var sz: int = 128
 	var hmap := PackedFloat32Array()
 	hmap.resize(sz * sz)
 
 	var noise := FastNoiseLite.new()
 	noise.noise_type = FastNoiseLite.TYPE_SIMPLEX_SMOOTH
-	noise.frequency = 0.06
+	noise.frequency = 0.11
 	noise.fractal_octaves = 3
 	noise.seed = 40409
 
@@ -141,48 +147,43 @@ static func _build_bulkhead_steel(base_col: Color, base_rough: float, metallic: 
 	var rgh := Image.create(sz, sz, true, Image.FORMAT_RGBA8)
 
 	for y in range(sz):
+		var panel_y: int = y % 32
 		for x in range(sz):
 			var n: float = noise.get_noise_2d(float(x), float(y)) * 0.5 + 0.5
-			var panel_y: int = y % 64
-			var panel_x: int = x % 128
+			var panel_x: int = x % 64
 
 			var h: float = 0.55 + (n - 0.5) * 0.08
 			var ao: float = 1.0
 			var wear: float = 0.0
 
-			# Horizontal structural bulkhead seam + raised armor lip
-			if panel_y <= 1 or panel_y >= 62:
+			if panel_y == 0 or panel_y == 31:
 				h -= 0.36
 				ao *= 0.55
-			elif panel_y == 2 or panel_y == 61:
+			elif panel_y == 1 or panel_y == 30:
 				h += 0.14
 				wear = 0.22
-			elif panel_y >= 26 and panel_y <= 36:
-				# Recessed mid-rib channel
+			elif panel_y >= 13 and panel_y <= 18:
 				h -= 0.16
 				ao *= 0.80
 
-			# Vertical plate joint
-			if panel_x <= 1 or panel_x >= 126:
+			if panel_x == 0 or panel_x == 63:
 				h -= 0.32
 				ao *= 0.60
-			elif panel_x == 2 or panel_x == 125:
+			elif panel_x == 1 or panel_x == 62:
 				wear = maxf(wear, 0.18)
 
-			# Corner rivets
-			if (panel_y == 9 or panel_y == 54) and ((x % 32) >= 14 and (x % 32) <= 17):
+			if (panel_y == 5 or panel_y == 26) and ((x % 16) >= 7 and (x % 16) <= 8):
 				h += 0.18
 				wear = maxf(wear, 0.25)
 
 			hmap[y * sz + x] = clampf(h, 0.0, 1.0)
 			var shade: float = lerpf(0.86, 1.10, n) * ao
-			var c := Color(
+			alb.set_pixel(x, y, Color(
 				clampf(base_col.r * shade + wear * 0.14, 0.0, 1.0),
 				clampf(base_col.g * shade + wear * 0.15, 0.0, 1.0),
 				clampf(base_col.b * shade + wear * 0.17, 0.0, 1.0),
 				1.0
-			)
-			alb.set_pixel(x, y, c)
+			))
 			var rv: float = clampf(base_rough + (0.5 - n) * 0.18 - wear * 0.25, 0.16, 0.90)
 			rgh.set_pixel(x, y, Color(rv, rv, rv, 1.0))
 
@@ -190,28 +191,28 @@ static func _build_bulkhead_steel(base_col: Color, base_rough: float, metallic: 
 
 # 3. Industrial Diamond-Plate Catwalk Steel (raised metallic tread lugs catching sharp reflections)
 static func _build_diamond_plate(base_col: Color, base_rough: float, metallic: float, triplanar_scale: float) -> StandardMaterial3D:
-	var sz: int = 256
+	var sz: int = 128
 	var hmap := PackedFloat32Array()
 	hmap.resize(sz * sz)
 
 	var noise := FastNoiseLite.new()
 	noise.noise_type = FastNoiseLite.TYPE_SIMPLEX_SMOOTH
-	noise.frequency = 0.07
+	noise.frequency = 0.12
 	noise.seed = 88123
 
 	var alb := Image.create(sz, sz, true, Image.FORMAT_RGBA8)
 	var rgh := Image.create(sz, sz, true, Image.FORMAT_RGBA8)
 
-	var cell: int = 32
+	var cell: int = 16
 	for y in range(sz):
+		var cy: int = y / cell
+		var ly: float = (float(y % cell) / float(cell)) * 2.0 - 1.0
+		var border_y: bool = (y % 64) == 0
 		for x in range(sz):
 			var n: float = noise.get_noise_2d(float(x), float(y)) * 0.5 + 0.5
 			var cx: int = x / cell
-			var cy: int = y / cell
 			var lx: float = (float(x % cell) / float(cell)) * 2.0 - 1.0
-			var ly: float = (float(y % cell) / float(cell)) * 2.0 - 1.0
 
-			# Alternate lug angle +45 / -45 deg in checkerboard
 			var rot_x: float
 			var rot_y: float
 			if ((cx + cy) & 1) == 0:
@@ -221,12 +222,9 @@ static func _build_diamond_plate(base_col: Color, base_rough: float, metallic: f
 				rot_x = (lx - ly) * 0.707
 				rot_y = (lx + ly) * 0.707
 
-			var lug_dist: float = absf(rot_x) * 2.6 + absf(rot_y) * 0.95
-			var lug: float = clampf(1.0 - lug_dist, 0.0, 1.0)
+			var lug: float = clampf(1.0 - (absf(rot_x) * 2.6 + absf(rot_y) * 0.95), 0.0, 1.0)
 			var h: float = 0.42 + lug * 0.45 + (n - 0.5) * 0.06
-
-			# Catwalk plate border seam
-			var border: bool = (x % 128) <= 1 or (y % 128) <= 1
+			var border: bool = border_y or ((x % 64) == 0)
 			var ao: float = 0.55 if border else 1.0
 			if border:
 				h -= 0.28
@@ -234,13 +232,12 @@ static func _build_diamond_plate(base_col: Color, base_rough: float, metallic: f
 			hmap[y * sz + x] = clampf(h, 0.0, 1.0)
 			var shine: float = lug * 0.16
 			var shade: float = lerpf(0.84, 1.12, n) * ao
-			var c := Color(
+			alb.set_pixel(x, y, Color(
 				clampf(base_col.r * shade + shine, 0.0, 1.0),
 				clampf(base_col.g * shade + shine, 0.0, 1.0),
 				clampf(base_col.b * shade + shine * 1.05, 0.0, 1.0),
 				1.0
-			)
-			alb.set_pixel(x, y, c)
+			))
 			var rv: float = clampf(base_rough + (0.5 - n) * 0.16 - lug * 0.18, 0.14, 0.85)
 			rgh.set_pixel(x, y, Color(rv, rv, rv, 1.0))
 
@@ -248,27 +245,25 @@ static func _build_diamond_plate(base_col: Color, base_rough: float, metallic: f
 
 # 4. High-Grip Ribbed Ramp Tread with Subtle Industrial Hazard Accent Strips
 static func _build_ramp_tread(base_col: Color, base_rough: float, metallic: float, triplanar_scale: float) -> StandardMaterial3D:
-	var sz: int = 256
+	var sz: int = 128
 	var hmap := PackedFloat32Array()
 	hmap.resize(sz * sz)
 
 	var noise := FastNoiseLite.new()
 	noise.noise_type = FastNoiseLite.TYPE_SIMPLEX_SMOOTH
-	noise.frequency = 0.08
+	noise.frequency = 0.14
 	noise.seed = 55102
 
 	var alb := Image.create(sz, sz, true, Image.FORMAT_RGBA8)
 	var rgh := Image.create(sz, sz, true, Image.FORMAT_RGBA8)
 
 	for y in range(sz):
+		var in_hazard: bool = (y < 9 or y > sz - 10)
 		for x in range(sz):
 			var n: float = noise.get_noise_2d(float(x), float(y)) * 0.5 + 0.5
-			var rib: float = 1.0 if ((x % 16) < 7) else 0.0
+			var rib: float = 1.0 if ((x % 8) < 4) else 0.0
 			var h: float = 0.45 + rib * 0.30 + (n - 0.5) * 0.06
-
-			# Subtle painted industrial chevron stripe along narrow edge band
-			var in_hazard: bool = (y < 18 or y > sz - 19)
-			var diag_stripe: bool = (((x + y) / 14) & 1) == 0
+			var diag_stripe: bool = (((x + y) / 7) & 1) == 0
 			var c: Color
 			if in_hazard and diag_stripe:
 				c = Color(0.76 * lerpf(0.8, 1.05, n), 0.44 * lerpf(0.8, 1.05, n), 0.10, 1.0)

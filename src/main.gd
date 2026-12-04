@@ -11,6 +11,7 @@ var menu: MainMenu
 var _in_match: bool = false
 var _paused: bool = false
 var _debug_on: bool = false
+var _is_loading_match: bool = false
 
 func _ready() -> void:
 	GameConstants.ensure_input_actions()
@@ -29,6 +30,7 @@ func _ready() -> void:
 	menu = MainMenu.new()
 	menu.name = "MainMenu"
 	add_child(menu)
+	match_manager.loading_progress.connect(menu.update_loading)
 	menu.host_requested.connect(_on_host_requested)
 	menu.join_requested.connect(_on_join_requested)
 	menu.resume_requested.connect(_on_resume_requested)
@@ -108,12 +110,16 @@ func _unhandled_input(event: InputEvent) -> void:
 		ModConfigLoader.reload_all(true)
 	elif event.is_action_pressed("toggle_debug") and _in_match:
 		_toggle_debug_overlay()
-	elif event.is_action_pressed("pause") and _in_match:
-		if _paused:
-			_on_resume_requested()
-		else:
-			_paused = true
-			menu.show_pause(match_manager.is_server)
+	elif event.is_action_pressed("pause"):
+		if _is_loading_match and not match_manager.is_loading():
+			# Allow Esc to cancel while waiting for a remote server handshake
+			_on_disconnect_requested()
+		elif _in_match:
+			if _paused:
+				_on_resume_requested()
+			else:
+				_paused = true
+				menu.show_pause(match_manager.is_server)
 
 func _toggle_debug_overlay() -> void:
 	_debug_on = not _debug_on
@@ -121,23 +127,37 @@ func _toggle_debug_overlay() -> void:
 	hud.set_telemetry_state(_debug_on, hb_state)
 
 func _on_host_requested(port: int, player_name: String, bot_count: int, variant: String = "armored") -> void:
-	var err: Error = match_manager.start_listen_server(port, player_name, bot_count, variant)
+	if _is_loading_match:
+		return
+	_is_loading_match = true
+	menu.show_loading(match_manager.get_active_map_display_name(), "Starting local arena server...")
+	var err: Error = await match_manager.start_listen_server_async(port, player_name, bot_count, variant)
+	_is_loading_match = false
 	if err == OK:
 		_in_match = true
 		_paused = false
 		menu.hide_all()
 		hud.visible = true
+	else:
+		menu.show_launcher()
+		menu.set_status("Failed to host on port %d (err %d)" % [port, err], true)
 
 func _on_join_requested(host_ip: String, port: int, player_name: String, variant: String = "armored") -> void:
-	menu.set_status("Connecting to %s:%d..." % [host_ip, port], false)
-	var err: Error = match_manager.start_client(host_ip, port, player_name, variant)
+	if _is_loading_match:
+		return
+	_is_loading_match = true
+	menu.show_loading(match_manager.get_active_map_display_name(), "Connecting to %s:%d..." % [host_ip, port])
+	var err: Error = await match_manager.start_client_async(host_ip, port, player_name, variant)
 	if err != OK:
+		_is_loading_match = false
+		menu.show_launcher()
 		menu.set_status("Could not connect to %s:%d" % [host_ip, port], true)
 
 func _on_connection_state_changed(connected: bool, status_text: String) -> void:
 	if DisplayServer.get_name() == "headless":
 		return
 	if connected:
+		_is_loading_match = false
 		_in_match = true
 		_paused = false
 		menu.hide_all()
@@ -154,6 +174,7 @@ func _on_disconnect_requested() -> void:
 	_on_match_ended()
 
 func _on_match_ended() -> void:
+	_is_loading_match = false
 	_in_match = false
 	_paused = false
 	hud.visible = false

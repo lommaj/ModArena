@@ -18,6 +18,24 @@ signal fov_changed(value: float)
 var _backdrop: ColorRect
 var _launcher_panel: PanelContainer
 var _pause_panel: PanelContainer
+var _loading_panel: PanelContainer
+
+var _loading_map_label: Label
+var _loading_stage_label: Label
+var _loading_pct_label: Label
+var _loading_bar: ProgressBar
+var _loading_pulse_track: Control
+var _loading_pulse_bar: ColorRect
+var _loading_tip_label: Label
+var _loading_anim_t: float = 0.0
+
+const LOADING_TIPS: PackedStringArray = [
+	"Hold RMB to zoom with the Railgun. Sensitivity automatically scales with your zoom FOV.",
+	"Chain strafe-jumps (WASD + Space) to accelerate past 600 ups across The Foundry.",
+	"Direct Railgun shots instagib on torso hits and sever limbs on clean extremity shots.",
+	"Press F5 at any time to hot-reload JSON weapon, bot, and movement configs live.",
+	"Press Esc -> Graphics to toggle between 2026 Ultra (SDFGI + Fog) and Competitive High-FPS.",
+]
 
 var _name_input: LineEdit
 var _variant_select: OptionButton
@@ -39,28 +57,75 @@ func _ready() -> void:
 	layer = 10
 	if DisplayServer.get_name() == "headless":
 		visible = false
+		set_process(false)
 		return
 	_build_ui()
 	show_launcher()
+
+func _process(delta: float) -> void:
+	if _loading_panel == null or not _loading_panel.visible:
+		return
+	_loading_anim_t += delta * 2.4
+	if _loading_pulse_track != null and _loading_pulse_bar != null:
+		var track_w: float = maxf(_loading_pulse_track.size.x, 120.0)
+		var bar_w: float = track_w * 0.28
+		var travel: float = maxf(track_w - bar_w, 1.0)
+		var ping_pong: float = 0.5 - 0.5 * cos(_loading_anim_t * PI)
+		_loading_pulse_bar.position.x = ping_pong * travel
+		_loading_pulse_bar.size.x = bar_w
 
 func show_launcher(status_msg: String = "") -> void:
 	if DisplayServer.get_name() == "headless":
 		return
 	visible = true
 	_backdrop.visible = true
+	_backdrop.color = Color(0.04, 0.055, 0.08, 0.88)
 	_launcher_panel.visible = true
 	_pause_panel.visible = false
+	if _loading_panel != null:
+		_loading_panel.visible = false
 	if not status_msg.is_empty():
 		set_status(status_msg)
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+
+func show_loading(map_title: String = "THE FOUNDRY", stage_text: String = "Initializing arena...") -> void:
+	if DisplayServer.get_name() == "headless":
+		return
+	visible = true
+	_backdrop.visible = true
+	_backdrop.color = Color(0.03, 0.045, 0.07, 0.97)
+	_launcher_panel.visible = false
+	_pause_panel.visible = false
+	_loading_panel.visible = true
+	_loading_anim_t = 0.0
+	_loading_map_label.text = "LOADING ARENA:  %s" % map_title.to_upper()
+	_loading_stage_label.text = stage_text
+	_loading_bar.value = 0.0
+	_loading_pct_label.text = "0%"
+	if not LOADING_TIPS.is_empty():
+		var tip_idx: int = int(Time.get_ticks_msec() / 1000) % LOADING_TIPS.size()
+		_loading_tip_label.text = "TIP:  %s" % LOADING_TIPS[tip_idx]
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+
+func update_loading(progress_01: float, stage_text: String) -> void:
+	if DisplayServer.get_name() == "headless" or _loading_bar == null:
+		return
+	var clamped: float = clampf(progress_01, 0.0, 1.0)
+	_loading_bar.value = clamped * 100.0
+	_loading_pct_label.text = "%d%%" % int(roundf(clamped * 100.0))
+	if not stage_text.is_empty():
+		_loading_stage_label.text = stage_text
 
 func show_pause(is_server_host: bool) -> void:
 	if DisplayServer.get_name() == "headless":
 		return
 	visible = true
 	_backdrop.visible = true
+	_backdrop.color = Color(0.04, 0.055, 0.08, 0.88)
 	_launcher_panel.visible = false
 	_pause_panel.visible = true
+	if _loading_panel != null:
+		_loading_panel.visible = false
 	_pause_bot_row.visible = is_server_host
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 
@@ -68,6 +133,8 @@ func hide_all() -> void:
 	if DisplayServer.get_name() == "headless":
 		return
 	visible = false
+	if _loading_panel != null:
+		_loading_panel.visible = false
 	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 
 func set_status(msg: String, is_error: bool = false) -> void:
@@ -335,6 +402,100 @@ func _build_ui() -> void:
 	disc_btn.custom_minimum_size = Vector2(0, 38)
 	disc_btn.pressed.connect(func() -> void: disconnect_requested.emit())
 	pbox.add_child(disc_btn)
+
+	# Loading Screen Panel
+	_loading_panel = _make_panel()
+	_loading_panel.set_anchors_preset(Control.PRESET_CENTER)
+	_loading_panel.offset_left = -310
+	_loading_panel.offset_right = 310
+	_loading_panel.offset_top = -150
+	_loading_panel.offset_bottom = 150
+	_loading_panel.visible = false
+	add_child(_loading_panel)
+
+	var load_box := VBoxContainer.new()
+	load_box.add_theme_constant_override("separation", 14)
+	_loading_panel.add_child(load_box)
+
+	var load_title := Label.new()
+	load_title.text = "QUANKFREE ARENA"
+	load_title.add_theme_font_size_override("font_size", 28)
+	load_title.add_theme_color_override("font_color", Color(0.95, 0.98, 1.0))
+	load_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	load_box.add_child(load_title)
+
+	_loading_map_label = Label.new()
+	_loading_map_label.text = "LOADING ARENA:  THE FOUNDRY"
+	_loading_map_label.add_theme_font_size_override("font_size", 14)
+	_loading_map_label.add_theme_color_override("font_color", Color(1.0, 0.56, 0.22))
+	_loading_map_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	load_box.add_child(_loading_map_label)
+
+	load_box.add_child(HSeparator.new())
+
+	var bar_row := HBoxContainer.new()
+	bar_row.add_theme_constant_override("separation", 12)
+	load_box.add_child(bar_row)
+
+	_loading_bar = ProgressBar.new()
+	_loading_bar.min_value = 0.0
+	_loading_bar.max_value = 100.0
+	_loading_bar.value = 0.0
+	_loading_bar.show_percentage = false
+	_loading_bar.custom_minimum_size = Vector2(0, 22)
+	_loading_bar.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var bar_bg := StyleBoxFlat.new()
+	bar_bg.bg_color = Color(0.04, 0.055, 0.085, 1.0)
+	bar_bg.border_color = Color(0.22, 0.30, 0.42, 0.95)
+	bar_bg.set_border_width_all(1)
+	bar_bg.set_corner_radius_all(4)
+	var bar_fill := StyleBoxFlat.new()
+	bar_fill.bg_color = Color(0.18, 0.84, 1.0, 0.96)
+	bar_fill.set_corner_radius_all(3)
+	_loading_bar.add_theme_stylebox_override("background", bar_bg)
+	_loading_bar.add_theme_stylebox_override("fill", bar_fill)
+	bar_row.add_child(_loading_bar)
+
+	_loading_pct_label = Label.new()
+	_loading_pct_label.text = "0%"
+	_loading_pct_label.custom_minimum_size = Vector2(46, 0)
+	_loading_pct_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	_loading_pct_label.add_theme_font_size_override("font_size", 16)
+	_loading_pct_label.add_theme_color_override("font_color", Color(0.32, 0.94, 1.0))
+	bar_row.add_child(_loading_pct_label)
+
+	_loading_pulse_track = Control.new()
+	_loading_pulse_track.custom_minimum_size = Vector2(0, 4)
+	_loading_pulse_track.clip_contents = true
+	load_box.add_child(_loading_pulse_track)
+
+	var pulse_bg := ColorRect.new()
+	pulse_bg.set_anchors_preset(Control.PRESET_FULL_RECT)
+	pulse_bg.color = Color(0.10, 0.14, 0.20, 0.9)
+	_loading_pulse_track.add_child(pulse_bg)
+
+	_loading_pulse_bar = ColorRect.new()
+	_loading_pulse_bar.color = Color(1.0, 0.56, 0.22, 0.95)
+	_loading_pulse_bar.position = Vector2(0.0, 0.0)
+	_loading_pulse_bar.size = Vector2(120.0, 4.0)
+	_loading_pulse_track.add_child(_loading_pulse_bar)
+
+	_loading_stage_label = Label.new()
+	_loading_stage_label.text = "Initializing arena..."
+	_loading_stage_label.add_theme_font_size_override("font_size", 14)
+	_loading_stage_label.add_theme_color_override("font_color", Color(0.76, 0.86, 0.96))
+	_loading_stage_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	load_box.add_child(_loading_stage_label)
+
+	load_box.add_child(HSeparator.new())
+
+	_loading_tip_label = Label.new()
+	_loading_tip_label.text = "TIP:  Hold RMB to zoom with the Railgun."
+	_loading_tip_label.add_theme_font_size_override("font_size", 12)
+	_loading_tip_label.add_theme_color_override("font_color", Color(0.56, 0.66, 0.78))
+	_loading_tip_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_loading_tip_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	load_box.add_child(_loading_tip_label)
 
 func _make_panel() -> PanelContainer:
 	var panel := PanelContainer.new()

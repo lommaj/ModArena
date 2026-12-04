@@ -557,26 +557,46 @@ func _build_blood_splatter_texture() -> ImageTexture:
 			"alpha": rng.randf_range(0.75, 0.95),
 		})
 
+	# Fast bounding-box rasterization per blob (~40x faster than scanning all blobs per pixel)
+	var alpha_buf := PackedFloat32Array()
+	alpha_buf.resize(sz * sz)
+	for b in blobs:
+		var bpos: Vector2 = b["pos"] as Vector2
+		var r: float = float(b["r"])
+		var ba: float = float(b["alpha"])
+		var x0: int = maxi(int(floor(bpos.x - r)), 0)
+		var x1: int = mini(int(ceil(bpos.x + r)), sz - 1)
+		var y0: int = maxi(int(floor(bpos.y - r)), 0)
+		var y1: int = mini(int(ceil(bpos.y + r)), sz - 1)
+		var inv_soft: float = 1.0 / maxf(r * 0.34, 1.8)
+		for y in range(y0, y1 + 1):
+			var dy: float = float(y) - bpos.y
+			var row_off: int = y * sz
+			for x in range(x0, x1 + 1):
+				var dx: float = float(x) - bpos.x
+				var d: float = sqrt(dx * dx + dy * dy)
+				if d < r:
+					var edge: float = smoothstep(0.0, 1.0, clampf((r - d) * inv_soft, 0.0, 1.0))
+					var val: float = edge * ba
+					if val > alpha_buf[row_off + x]:
+						alpha_buf[row_off + x] = val
+
 	for y in range(sz):
+		var dy_c: float = float(y) - center.y
+		var row_off: int = y * sz
 		for x in range(sz):
-			var p := Vector2(float(x), float(y))
-			var from_c: float = p.distance_to(center)
+			var max_a: float = alpha_buf[row_off + x]
+			if max_a <= 0.01:
+				continue
+			var dx_c: float = float(x) - center.x
+			var from_c: float = sqrt(dx_c * dx_c + dy_c * dy_c)
 			if from_c > 122.0:
 				continue
-			var max_a: float = 0.0
-			for b in blobs:
-				var d: float = p.distance_to(b["pos"] as Vector2)
-				var r: float = float(b["r"])
-				if d < r:
-					var edge: float = smoothstep(0.0, 1.0, clampf((r - d) / maxf(r * 0.34, 1.8), 0.0, 1.0))
-					max_a = maxf(max_a, edge * float(b["alpha"]))
-			if max_a > 0.01:
-				var border_fade: float = clampf((122.0 - from_c) / 10.0, 0.0, 1.0)
-				var final_a: float = max_a * border_fade
-				# Darker coagulated crimson center, slightly brighter wet edge
-				var dark_core: float = clampf(1.0 - (from_c / 80.0), 0.0, 1.0)
-				var r_col: float = lerpf(0.62, 0.34, dark_core * 0.65)
-				img.set_pixel(x, y, Color(r_col, r_col * 0.04, r_col * 0.05, final_a))
+			var border_fade: float = clampf((122.0 - from_c) / 10.0, 0.0, 1.0)
+			var final_a: float = max_a * border_fade
+			var dark_core: float = clampf(1.0 - (from_c / 80.0), 0.0, 1.0)
+			var r_col: float = lerpf(0.62, 0.34, dark_core * 0.65)
+			img.set_pixel(x, y, Color(r_col, r_col * 0.04, r_col * 0.05, final_a))
 
 	return ImageTexture.create_from_image(img)
 

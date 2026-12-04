@@ -176,6 +176,16 @@ static func run(host_node: Node) -> int:
 		push_error("[SelfTest] RocketLauncherMesh missing expected procedural sub-assemblies.")
 		failures += 1
 
+	# 10. Loading-screen PBR material registry & audio sound list sanity
+	var core_mats: PackedStringArray = PbrTextureFactory.get_all_core_material_ids()
+	if core_mats.size() < 5:
+		push_error("[SelfTest] Expected >= 5 core PBR material IDs for progressive loading, got %d" % core_mats.size())
+		failures += 1
+	var sample_mat: StandardMaterial3D = PbrTextureFactory.get_material(core_mats[0])
+	if sample_mat == null or sample_mat.albedo_texture == null or sample_mat.normal_texture == null:
+		push_error("[SelfTest] PbrTextureFactory failed to generate albedo + normal maps for '%s'" % core_mats[0])
+		failures += 1
+
 	test_world.queue_free()
 
 	if failures == 0:

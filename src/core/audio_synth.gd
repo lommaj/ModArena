@@ -9,20 +9,62 @@ var _streams: Dictionary = {}
 var _enabled: bool = true
 var _players_2d: Array[AudioStreamPlayer] = []
 var _next_2d: int = 0
+var _pending_sounds: PackedStringArray = PackedStringArray()
+
+const ALL_SOUND_IDS: PackedStringArray = [
+	"rail_fire",
+	"rocket_fire",
+	"rocket_explode",
+	"jump_pad",
+	"jump",
+	"hit_beep",
+	"hit_crit",
+	"sever",
+	"gib",
+	"pickup",
+	"frag",
+]
 
 func _ready() -> void:
 	if DisplayServer.get_name() == "headless":
 		_enabled = false
+		set_process(false)
 		return
-	_build_sound_bank()
 	for i in range(12):
 		var p := AudioStreamPlayer.new()
 		p.bus = "Master"
 		add_child(p)
 		_players_2d.append(p)
+	# Synthesize sound bank progressively (1 sound per frame) so the app window
+	# and launcher render immediately on frame 1 without startup stalls.
+	_pending_sounds = ALL_SOUND_IDS.duplicate()
+
+func _process(_delta: float) -> void:
+	if not _enabled or _pending_sounds.is_empty():
+		set_process(false)
+		return
+	var next_id: String = _pending_sounds[0]
+	_pending_sounds.remove_at(0)
+	_ensure_sound(next_id)
+	if _pending_sounds.is_empty():
+		set_process(false)
+
+func is_warm() -> bool:
+	return (not _enabled) or _pending_sounds.is_empty()
+
+func warm_all_now() -> void:
+	if not _enabled:
+		return
+	for sid in ALL_SOUND_IDS:
+		_ensure_sound(sid)
+	_pending_sounds.clear()
+	set_process(false)
 
 func play_2d(sound_id: String, volume_db: float = -4.0, pitch_scale: float = 1.0) -> void:
-	if not _enabled or not _streams.has(sound_id):
+	if not _enabled:
+		return
+	_ensure_sound(sound_id)
+	if not _streams.has(sound_id):
 		return
 	var p: AudioStreamPlayer = _players_2d[_next_2d]
 	_next_2d = (_next_2d + 1) % _players_2d.size()
@@ -32,7 +74,10 @@ func play_2d(sound_id: String, volume_db: float = -4.0, pitch_scale: float = 1.0
 	p.play()
 
 func play_3d(sound_id: String, world_pos: Vector3, parent: Node, volume_db: float = -2.0, pitch_scale: float = 1.0, max_dist: float = 55.0) -> void:
-	if not _enabled or not _streams.has(sound_id) or not is_instance_valid(parent):
+	if not _enabled or not is_instance_valid(parent):
+		return
+	_ensure_sound(sound_id)
+	if not _streams.has(sound_id):
 		return
 	var p := AudioStreamPlayer3D.new()
 	p.stream = _streams[sound_id]
@@ -45,18 +90,32 @@ func play_3d(sound_id: String, world_pos: Vector3, parent: Node, volume_db: floa
 	p.finished.connect(p.queue_free)
 	p.play()
 
-func _build_sound_bank() -> void:
-	_streams["rail_fire"] = _gen_rail_fire()
-	_streams["rocket_fire"] = _gen_rocket_fire()
-	_streams["rocket_explode"] = _gen_explosion()
-	_streams["jump_pad"] = _gen_jump_pad()
-	_streams["jump"] = _gen_jump()
-	_streams["hit_beep"] = _gen_hit_beep(920.0, 0.065)
-	_streams["hit_crit"] = _gen_hit_beep(1380.0, 0.09)
-	_streams["sever"] = _gen_sever()
-	_streams["gib"] = _gen_gib()
-	_streams["pickup"] = _gen_pickup()
-	_streams["frag"] = _gen_frag()
+func _ensure_sound(sound_id: String) -> void:
+	if _streams.has(sound_id):
+		return
+	match sound_id:
+		"rail_fire":
+			_streams[sound_id] = _gen_rail_fire()
+		"rocket_fire":
+			_streams[sound_id] = _gen_rocket_fire()
+		"rocket_explode":
+			_streams[sound_id] = _gen_explosion()
+		"jump_pad":
+			_streams[sound_id] = _gen_jump_pad()
+		"jump":
+			_streams[sound_id] = _gen_jump()
+		"hit_beep":
+			_streams[sound_id] = _gen_hit_beep(920.0, 0.065)
+		"hit_crit":
+			_streams[sound_id] = _gen_hit_beep(1380.0, 0.09)
+		"sever":
+			_streams[sound_id] = _gen_sever()
+		"gib":
+			_streams[sound_id] = _gen_gib()
+		"pickup":
+			_streams[sound_id] = _gen_pickup()
+		"frag":
+			_streams[sound_id] = _gen_frag()
 
 func _make_wav(samples: PackedFloat32Array) -> AudioStreamWAV:
 	var pcm := PackedByteArray()
