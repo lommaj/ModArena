@@ -380,7 +380,9 @@ func _rebuild_gib_rack() -> void:
 		spin.add_child(holder)
 
 		if has_glb:
-			ExternalModelLoader.spawn_gib_limb(holder, _active_variant, bname)
+			var gib_inst: Node3D = ExternalModelLoader.spawn_gib_limb(holder, _active_variant, bname)
+			if gib_inst != null:
+				_center_node_visual_aabb(gib_inst)
 		else:
 			ArmorMeshBuilder.populate_bone_visual(holder, bid, mats, _active_variant)
 			if bool(def["severable"]):
@@ -468,6 +470,21 @@ func _make_rack_pedestal(parent: Node3D, pos: Vector3, title: String, subtitle: 
 	lbl.shaded = false
 	root.add_child(lbl)
 	return root
+
+func _center_node_visual_aabb(node: Node3D) -> void:
+	var stack: Array[Node] = [node]
+	var combined := AABB()
+	var has_any: bool = false
+	while not stack.is_empty():
+		var cur: Node = stack.pop_back()
+		if cur is MeshInstance3D and (cur as MeshInstance3D).mesh != null:
+			var ab: AABB = (cur as MeshInstance3D).get_aabb()
+			combined = ab if not has_any else combined.merge(ab)
+			has_any = true
+		for ch in cur.get_children():
+			stack.append(ch)
+	if has_any:
+		node.position -= combined.get_center()
 
 # ==============================================================================
 # LIVE GORE LAB DUMMY CONTROLS

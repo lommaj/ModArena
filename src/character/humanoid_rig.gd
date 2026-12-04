@@ -33,6 +33,7 @@ var _ext_char_root: Node3D
 var _ext_skeleton: Skeleton3D
 var _ext_bone_map: Dictionary = {} # bone_id -> ext_skeleton bone idx
 var _ext_rim_mat: ShaderMaterial
+var _ragdoll_sim: PhysicalBoneSimulator3D
 
 var _armor_mats: ArmorMeshBuilder.ArmorMaterials
 var _mat_hitbox_debug: StandardMaterial3D
@@ -60,6 +61,7 @@ func setup(
 	character_variant = variant if not variant.is_empty() else "armored"
 	is_headless = (not build_visuals) or (DisplayServer.get_name() == "headless")
 	scale = GameConstants.CHARACTER_VISUAL_SCALE
+	set_physics_process(false)
 	_rig_cfg = ModConfigLoader.get_rig(rig_id)
 	_bone_defs = HitboxProfile.get_bone_defs(_rig_cfg)
 
@@ -492,17 +494,39 @@ func update_pose(
 
 	# Mirror procedural bone poses onto optional external skinned character Skeleton3D
 	if _ext_skeleton != null and is_instance_valid(_ext_skeleton):
-		_sync_external_skeleton_poses(hips_pos - hips_rest)
+		skeleton.force_update_all_bone_transforms()
+		sync_external_from_physics_ragdoll()
 
-func _sync_external_skeleton_poses(hips_delta: Vector3) -> void:
+func bind_ragdoll_simulator(sim: PhysicalBoneSimulator3D) -> void:
+	_ragdoll_sim = sim
+	if _ext_skeleton != null and is_instance_valid(_ext_skeleton):
+		sync_external_from_physics_ragdoll()
+		set_physics_process(_ragdoll_sim != null)
+	else:
+		set_physics_process(false)
+
+func _physics_process(_delta: float) -> void:
+	if _ragdoll_sim == null or not is_instance_valid(_ragdoll_sim) or _ext_skeleton == null or not is_instance_valid(_ext_skeleton):
+		set_physics_process(false)
+		return
+	sync_external_from_physics_ragdoll()
+
+func sync_external_from_physics_ragdoll() -> void:
+	if _ext_skeleton == null or not is_instance_valid(_ext_skeleton):
+		return
+	# Exact rest-delta retargeting: maps each Jolt PhysicalBone3D world/skeleton pose
+	# cleanly onto the external skinned Skeleton3D regardless of Blender bone roll/A-pose.
 	for bid in _ext_bone_map.keys():
+		var b_id: int = int(bid)
 		var eidx: int = int(_ext_bone_map[bid])
-		if int(bid) == GameConstants.BoneId.HIPS:
-			var rest_p: Vector3 = _ext_skeleton.get_bone_rest(eidx).origin
-			_ext_skeleton.set_bone_pose_position(eidx, rest_p + hips_delta)
-		var q: Quaternion = skeleton.get_bone_pose_rotation(int(bid))
-		var rest_q: Quaternion = _ext_skeleton.get_bone_rest(eidx).basis.get_rotation_quaternion()
-		_ext_skeleton.set_bone_pose_rotation(eidx, rest_q * q)
+		var s_rest: Transform3D = skeleton.get_bone_global_rest(b_id)
+		var s_cur: Transform3D = skeleton.get_bone_global_pose(b_id)
+		var e_rest: Transform3D = _ext_skeleton.get_bone_global_rest(eidx)
+		var delta_xf: Transform3D = s_cur * s_rest.affine_inverse()
+		var target_xf: Transform3D = delta_xf * e_rest
+		if (severed_mask & (1 << b_id)) != 0:
+			target_xf.basis = target_xf.basis.scaled(Vector3.ONE * 0.0001)
+		_ext_skeleton.set_bone_global_pose(eidx, target_xf)
 
 func _find_skeleton_recursive(node: Node) -> Skeleton3D:
 	if node is Skeleton3D:

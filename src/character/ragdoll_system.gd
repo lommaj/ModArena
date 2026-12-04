@@ -138,7 +138,8 @@ func spawn_death_ragdoll(
 	var corpse_root := Node3D.new()
 	corpse_root.name = "RagdollCorpse"
 	add_child(corpse_root)
-	corpse_root.global_transform = rig_world_xform
+	# Orthonormalize so CHARACTER_VISUAL_SCALE (1.28x) is applied ONCE by rig.setup(), never doubled (1.64x)!
+	corpse_root.global_transform = Transform3D(rig_world_xform.basis.orthonormalized(), rig_world_xform.origin)
 
 	var rig := HumanoidRig.new()
 	corpse_root.add_child(rig)
@@ -230,6 +231,7 @@ func spawn_death_ragdoll(
 
 	sim.active = true
 	sim.physical_bones_start_simulation(active_bone_names)
+	rig.bind_ragdoll_simulator(sim)
 
 	for bid in physical_bones.keys():
 		var pb: PhysicalBone3D = physical_bones[bid]
