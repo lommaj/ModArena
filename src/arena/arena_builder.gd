@@ -324,6 +324,27 @@ func _add_visual_box(
 	mi.material_override = mat
 	parent.add_child(mi)
 
+func _add_collider_box(
+	parent: Node3D,
+	box_name: String,
+	center: Vector3,
+	size: Vector3,
+	rot_deg: Vector3 = Vector3.ZERO
+) -> StaticBody3D:
+	var sb := StaticBody3D.new()
+	sb.name = box_name
+	sb.position = center
+	sb.rotation_degrees = rot_deg
+	sb.collision_layer = GameConstants.LAYER_WORLD
+	sb.collision_mask = 0
+	var col := CollisionShape3D.new()
+	var shape := BoxShape3D.new()
+	shape.size = size
+	col.shape = shape
+	sb.add_child(col)
+	parent.add_child(sb)
+	return sb
+
 func _build_shell_and_platforms(parent: Node3D) -> void:
 	# Main arena ground slab (48m x 40m, top surface at Y = 0.0)
 	_add_box(parent, "GroundFloor", Vector3(0.0, -0.5, 0.0), Vector3(48.0, 1.0, 40.0), _mat_floor)

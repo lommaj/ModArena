@@ -386,11 +386,16 @@ static func _build_outdoor_canyon_scenery(
 	mat_dark: Material,
 	is_headless: bool
 ) -> void:
-	# Solid stepped canyon rock cliffs right behind the low stone courtyard walls (keeps players in-bounds naturally!)
+	var has_3d_cliffs: bool = (not is_headless) and ExternalModelLoader.has_model("cliff_xl_14")
+
+	# Solid boundary behind the low stone courtyard walls (keeps players in-bounds naturally!)
 	for sz in [-1.0, 1.0]:
 		var side_tag: String = "N" if sz < 0.0 else "S"
-		# Lower rock cliff shelf behind courtyard parapet (Z = +-20.5)
-		arena._add_box(parent, "2F_CliffBase_%s" % side_tag, Vector3(0.0, 5.0, sz * 21.0), Vector3(36.0, 18.0, 8.0), mat_cliff)
+		if has_3d_cliffs:
+			# Invisible solid cliff barrier so real 3D Megascans photogrammetry cliffs render cleanly!
+			arena._add_collider_box(parent, "2F_CliffBase_%s" % side_tag, Vector3(0.0, 5.0, sz * 21.0), Vector3(36.0, 18.0, 8.0))
+		else:
+			arena._add_box(parent, "2F_CliffBase_%s" % side_tag, Vector3(0.0, 5.0, sz * 21.0), Vector3(36.0, 18.0, 8.0), mat_cliff)
 
 		if is_headless:
 			continue
@@ -400,19 +405,40 @@ static func _build_outdoor_canyon_scenery(
 			arena._add_visual_box(parent, Vector3(cx, 4.05, sz * 16.5), Vector3(1.8, 0.9, 1.15), mat_stone)
 		arena._add_visual_box(parent, Vector3(0.0, 3.65, sz * 16.5), Vector3(33.2, 0.22, 1.22), mat_dark)
 
-		# Sculpted sunlit canyon mesa tiers rising into the open sky
-		arena._add_visual_box(parent, Vector3(-11.0, 12.0, sz * 28.5), Vector3(24.0, 22.0, 12.0), mat_cliff)
-		arena._add_visual_box(parent, Vector3(11.0, 13.5, sz * 29.5), Vector3(22.0, 25.0, 13.0), mat_cliff)
-		arena._add_visual_box(parent, Vector3(0.0, 16.5, sz * 36.0), Vector3(44.0, 28.0, 14.0), mat_cliff)
-		# Distant canyon valley ridge silhouettes
-		arena._add_visual_box(parent, Vector3(-34.0, 14.0, sz * 44.0), Vector3(46.0, 34.0, 18.0), mat_cliff)
-		arena._add_visual_box(parent, Vector3(34.0, 15.5, sz * 46.0), Vector3(46.0, 36.0, 18.0), mat_cliff)
+		if has_3d_cliffs:
+			var yaw_face: float = 0.0 if sz < 0.0 else 180.0
+			# Towering Quixel Megascans layered desert cliffs framing North & South open sky!
+			ExternalModelLoader.spawn_model(parent, "cliff_xl_14", Vector3(-12.0, -4.5, sz * 28.0), Vector3(0.0, yaw_face + 8.0, 0.0), Vector3(1.55, 1.75, 1.55))
+			ExternalModelLoader.spawn_model(parent, "cliff_xl_14", Vector3(13.0, -4.5, sz * 29.0), Vector3(0.0, yaw_face - 10.0, 0.0), Vector3(1.65, 1.95, 1.65))
+			ExternalModelLoader.spawn_model(parent, "cliff_xl_14", Vector3(0.0, -3.5, sz * 40.0), Vector3(0.0, yaw_face + 175.0, 0.0), Vector3(2.4, 2.5, 2.2))
+			# Lower layered canyon rock terraces & red sandstone outcrops behind parapets
+			ExternalModelLoader.spawn_model(parent, "cliff_xl_06", Vector3(0.0, 1.8, sz * 21.5), Vector3(0.0, yaw_face, 0.0), Vector3(1.65, 2.4, 1.65))
+			ExternalModelLoader.spawn_model(parent, "cliff_red", Vector3(-13.0, 2.8, sz * 20.5), Vector3(0.0, yaw_face + 22.0, 0.0), Vector3(1.7, 2.6, 1.7))
+			ExternalModelLoader.spawn_model(parent, "cliff_red", Vector3(13.0, 2.8, sz * 20.5), Vector3(0.0, yaw_face - 18.0, 0.0), Vector3(1.7, 2.6, 1.7))
+			# 3D photogrammetry castle wall ruins flanking the parapet shoulders
+			ExternalModelLoader.spawn_model(parent, "castle_wall_b", Vector3(-11.0, 3.6, sz * 17.6), Vector3(0.0, yaw_face, 0.0), Vector3(1.55, 1.55, 1.55))
+			ExternalModelLoader.spawn_model(parent, "castle_wall_b", Vector3(11.0, 3.6, sz * 17.6), Vector3(0.0, yaw_face, 0.0), Vector3(1.55, 1.55, 1.55))
+		else:
+			# Procedural fallback: sculpted sunlit canyon mesa tiers rising into the open sky
+			arena._add_visual_box(parent, Vector3(-11.0, 12.0, sz * 28.5), Vector3(24.0, 22.0, 12.0), mat_cliff)
+			arena._add_visual_box(parent, Vector3(11.0, 13.5, sz * 29.5), Vector3(22.0, 25.0, 13.0), mat_cliff)
+			arena._add_visual_box(parent, Vector3(0.0, 16.5, sz * 36.0), Vector3(44.0, 28.0, 14.0), mat_cliff)
+			arena._add_visual_box(parent, Vector3(-34.0, 14.0, sz * 44.0), Vector3(46.0, 34.0, 18.0), mat_cliff)
+			arena._add_visual_box(parent, Vector3(34.0, 15.5, sz * 46.0), Vector3(46.0, 36.0, 18.0), mat_cliff)
 
 	if not is_headless:
-		# Distant sunlit canyon mesas rising behind both forts (West & East horizons)
-		for sx in [-1.0, 1.0]:
-			arena._add_visual_box(parent, Vector3(sx * 80.0, 12.0, -18.0), Vector3(22.0, 34.0, 44.0), mat_cliff)
-			arena._add_visual_box(parent, Vector3(sx * 82.0, 14.0, 22.0), Vector3(24.0, 38.0, 42.0), mat_cliff)
-			arena._add_visual_box(parent, Vector3(sx * 96.0, 20.0, 0.0), Vector3(24.0, 46.0, 110.0), mat_cliff)
+		if has_3d_cliffs:
+			# Dramatic distant Monument-Valley style Quixel desert cliff skyline behind both forts!
+			for sx in [-1.0, 1.0]:
+				var h_yaw: float = -90.0 if sx > 0.0 else 90.0
+				ExternalModelLoader.spawn_model(parent, "cliff_xl_14", Vector3(sx * 82.0, -5.0, -24.0), Vector3(0.0, h_yaw + 12.0, 0.0), Vector3(2.4, 2.8, 2.4))
+				ExternalModelLoader.spawn_model(parent, "cliff_xl_14", Vector3(sx * 84.0, -5.0, 24.0), Vector3(0.0, h_yaw - 14.0, 0.0), Vector3(2.5, 3.0, 2.5))
+				ExternalModelLoader.spawn_model(parent, "cliff_xl_14", Vector3(sx * 98.0, -4.0, 0.0), Vector3(0.0, h_yaw, 0.0), Vector3(3.2, 3.4, 2.8))
+		else:
+			for sx in [-1.0, 1.0]:
+				arena._add_visual_box(parent, Vector3(sx * 80.0, 12.0, -18.0), Vector3(22.0, 34.0, 44.0), mat_cliff)
+				arena._add_visual_box(parent, Vector3(sx * 82.0, 14.0, 22.0), Vector3(24.0, 38.0, 42.0), mat_cliff)
+				arena._add_visual_box(parent, Vector3(sx * 96.0, 20.0, 0.0), Vector3(24.0, 46.0, 110.0), mat_cliff)
+
 		# Broad sunlit canyon valley ground below horizon so no empty void is visible over any ridge
-		arena._add_visual_box(parent, Vector3(0.0, -7.2, 0.0), Vector3(220.0, 1.0, 160.0), mat_cliff)
+		arena._add_visual_box(parent, Vector3(0.0, -7.2, 0.0), Vector3(240.0, 1.0, 180.0), mat_cliff)

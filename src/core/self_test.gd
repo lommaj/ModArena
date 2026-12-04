@@ -186,6 +186,17 @@ static func run(host_node: Node) -> int:
 		if sample_mat == null or sample_mat.albedo_texture == null or sample_mat.normal_texture == null:
 			push_error("[SelfTest] PbrTextureFactory failed to generate albedo + normal maps for '%s'" % mid)
 			failures += 1
+	if ExternalModelLoader.has_model("cliff_xl_14"):
+		var test_cliff: Node3D = ExternalModelLoader.spawn_model(test_world, "cliff_xl_14", Vector3.ZERO)
+		if test_cliff == null or test_cliff.get_child_count() == 0:
+			push_error("[SelfTest] ExternalModelLoader failed to instantiate installed 'cliff_xl_14' GLTF model.")
+			failures += 1
+		else:
+			print("[SelfTest] Verified external 3D Megascans cliff_xl_14 + 2K surfaces (%dx%d)" % [
+				PbrTextureFactory.get_material("historic_stone_wall").albedo_texture.get_width(),
+				PbrTextureFactory.get_material("historic_stone_wall").albedo_texture.get_height(),
+			])
+	ExternalModelLoader.clear_cache()
 
 	# 11. Mod Discovery & QuankFree Fortress Example Mod verification
 	var mod_ids: PackedStringArray = ModConfigLoader.get_mod_ids()

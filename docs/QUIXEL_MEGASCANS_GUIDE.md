@@ -44,13 +44,22 @@ Drop each downloaded surface folder into **any** of these locations (highest pri
 
 ## 3. Zero-Rename Automatic Map Detection
 
-Inside each `<mat_id>/` folder, drop the exported `.jpg`, `.png`, or `.webp` maps directly as exported from Quixel Bridge / Fab / Poly Haven. QuankFree automatically detects channels by filename:
+Inside each `<mat_id>/` folder (or nested `Textures/` subfolder inside an unzipped Fab archive), drop the exported `.jpg`, `.png`, or `.webp` maps directly as exported from Fab / Quixel / Poly Haven. QuankFree automatically detects channels by filename:
 
-- **Albedo / Base Color**: contains `albedo`, `basecolor`, `base_color`, or `diffuse`
-- **Normal Map**: contains `normal` *(prefer OpenGL normal `Normal` / `NormalGL` over DirectX `NormalDX` for Godot)*
-- **Roughness**: contains `roughness`
-- **Ambient Occlusion**: contains `_ao`, `ambientocclusion`, or `occlusion`
-- **Metalness**: contains `metalness` or `metallic`
+- **Albedo / Base Color**: contains `albedo`, `basecolor`, `base_color`, `diffuse`, `_col`, or Fab short suffix `*_B.png`
+- **Normal Map**: contains `normal`, `_nrm`, `_nor`, or Fab short suffix `*_N.png` *(prefers OpenGL normals over DirectX automatically)*
+- **Packed ORM (Fab / Megascans)**: contains `_orm` or `*_ORM.png` *(automatically binds R = AO, G = Roughness, B = Metallic!)*
+- **Separate Roughness / AO / Metalness**: contains `roughness`/`_rgh`, `_ao`/`occlusion`, or `metalness`/`metallic`
+
+### Optional 3D Photogrammetry Scenery (`user://mods/models/`)
+QuankFree's `ExternalModelLoader` (`src/arena/external_model_loader.gd`) also auto-loads optional 3D Fab/Megascans `.gltf`/`.glb` canyon cliffs and castle wall ruins in `ctf_2fort` (falling back seamlessly to procedural canyon geometry when absent):
+
+| Folder Name (`user://mods/models/<id>/`) | Placed In `ctf_2fort` |
+|---|---|
+| `cliff_xl_14` | Towering layered western canyon cliffs & distant horizon mesas |
+| `cliff_xl_06` | Lower layered canyon rock ledges behind courtyard parapets |
+| `cliff_red` | Warm red sandstone cliff outcrops along the courtyard flanks |
+| `castle_wall_b` | 3D photogrammetry castle wall ruins crowning parapet shoulders |
 
 ### Example Folder Layout (macOS)
 ```text

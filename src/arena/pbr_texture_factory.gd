@@ -122,32 +122,51 @@ static func _load_megascans_folder(mat: StandardMaterial3D, dir: DirAccess, dir_
 			var is_img: bool = low.ends_with(".jpg") or low.ends_with(".jpeg") or low.ends_with(".png") or low.ends_with(".webp")
 			if is_img:
 				var full_p: String = "%s/%s" % [dir_path, fname]
-				if low.contains("albedo") or low.contains("basecolor") or low.contains("base_color") or low.contains("diffuse") or low.contains("_col"):
+				var stem: String = low.get_basename()
+				if low.contains("albedo") or low.contains("basecolor") or low.contains("base_color") or low.contains("diffuse") or low.contains("_col") or stem.ends_with("_b"):
 					var t := _load_external_tex(full_p)
 					if t != null:
 						mat.albedo_texture = t
 						mat.albedo_color = Color.WHITE
+						mat.uv1_scale = Vector3(0.35, 0.35, 0.35)
 						any_loaded = true
-				elif low.contains("normal") or low.contains("_nrm") or low.contains("_nor"):
+				elif low.contains("normal") or low.contains("_nrm") or low.contains("_nor") or stem.ends_with("_n"):
 					# Prefer OpenGL normals over DirectX if both exist in a pack
 					if not low.contains("dx") or mat.normal_texture == null:
 						var nt := _load_external_tex(full_p)
 						if nt != null:
 							mat.normal_enabled = true
 							mat.normal_texture = nt
-							mat.normal_scale = 1.15
+							mat.normal_scale = 1.25
 							any_loaded = true
+				elif low.contains("_orm") or stem.ends_with("_orm"):
+					# Fab / Quixel Megascans packed ORM map: R = AO, G = Roughness, B = Metallic
+					var ormt := _load_external_tex(full_p)
+					if ormt != null:
+						mat.ao_enabled = true
+						mat.ao_texture = ormt
+						mat.ao_texture_channel = BaseMaterial3D.TEXTURE_CHANNEL_RED
+						mat.ao_light_affect = 0.65
+						mat.roughness = 1.0
+						mat.roughness_texture = ormt
+						mat.roughness_texture_channel = BaseMaterial3D.TEXTURE_CHANNEL_GREEN
+						mat.metallic = 1.0
+						mat.metallic_texture = ormt
+						mat.metallic_texture_channel = BaseMaterial3D.TEXTURE_CHANNEL_BLUE
+						any_loaded = true
 				elif low.contains("roughness") or low.contains("_rough") or low.contains("_rgh"):
 					var rt := _load_external_tex(full_p)
 					if rt != null:
 						mat.roughness = 1.0
 						mat.roughness_texture = rt
+						mat.roughness_texture_channel = BaseMaterial3D.TEXTURE_CHANNEL_RED
 						any_loaded = true
 				elif low.contains("_ao") or low.contains("ambientocclusion") or low.contains("occlusion"):
 					var aot := _load_external_tex(full_p)
 					if aot != null:
 						mat.ao_enabled = true
 						mat.ao_texture = aot
+						mat.ao_texture_channel = BaseMaterial3D.TEXTURE_CHANNEL_RED
 						mat.ao_light_affect = 0.65
 						any_loaded = true
 				elif low.contains("metalness") or low.contains("metallic") or low.contains("_met"):
@@ -155,6 +174,7 @@ static func _load_megascans_folder(mat: StandardMaterial3D, dir: DirAccess, dir_
 					if mt != null:
 						mat.metallic = 1.0
 						mat.metallic_texture = mt
+						mat.metallic_texture_channel = BaseMaterial3D.TEXTURE_CHANNEL_RED
 						any_loaded = true
 		fname = dir.get_next()
 	dir.list_dir_end()
