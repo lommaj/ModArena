@@ -431,25 +431,25 @@ func update_pose(
 	if _world_weapon_mesh != null:
 		var wep_pitch: float = -sprint_lean + clamped_pitch * 0.55 + _fire_recoil * 0.18
 		_world_weapon_mesh.rotation = Vector3(wep_pitch, -blade_yaw, -strafe_bank * 0.5)
-		_world_weapon_mesh.position = Vector3(0.17, 0.14 + breathe * 0.5, -0.34 + _fire_recoil * 0.09)
+		_world_weapon_mesh.position = Vector3(0.14, 0.11 + breathe * 0.5, -0.38 + _fire_recoil * 0.09)
 
-	# Two-handed tactical weapon grip arms (bent elbows holding pistol grip & under-barrel foregrip)
+	# Two-handed tactical weapon grip arms (solved via exact 2-bone IK below once chest pose updates)
 	var aim_arm_pitch: float = clamped_pitch * 0.48 - sprint_lean * 0.5 + _fire_recoil * 0.16
 	skeleton.set_bone_pose_rotation(
 		GameConstants.BoneId.UPPER_ARM_R,
-		Quaternion.from_euler(Vector3(0.46 + aim_arm_pitch, -0.10, 0.22))
+		Quaternion.from_euler(Vector3(0.55 + aim_arm_pitch, -0.25, -0.15))
 	)
 	skeleton.set_bone_pose_rotation(
 		GameConstants.BoneId.LOWER_ARM_R,
-		Quaternion.from_euler(Vector3(1.12 - _fire_recoil * 0.12, -0.22, -0.14))
+		Quaternion.from_euler(Vector3(1.18 - _fire_recoil * 0.12, -0.18, 0.10))
 	)
 	skeleton.set_bone_pose_rotation(
 		GameConstants.BoneId.UPPER_ARM_L,
-		Quaternion.from_euler(Vector3(0.78 + aim_arm_pitch, 0.44, -0.12))
+		Quaternion.from_euler(Vector3(0.82 + aim_arm_pitch, -0.42, 0.28))
 	)
 	skeleton.set_bone_pose_rotation(
 		GameConstants.BoneId.LOWER_ARM_L,
-		Quaternion.from_euler(Vector3(0.88 - _fire_recoil * 0.10, 0.28, 0.10))
+		Quaternion.from_euler(Vector3(0.95 - _fire_recoil * 0.10, -0.35, -0.12))
 	)
 
 	# Athletic directional leg kinematics (idle stance -> sprint/strafe -> airborne -> crouch/landing)
@@ -499,7 +499,19 @@ func update_pose(
 	# Mirror procedural bone poses onto optional external skinned character Skeleton3D
 	if _ext_skeleton != null and is_instance_valid(_ext_skeleton):
 		skeleton.force_update_all_bone_transforms()
-		sync_external_from_physics_ragdoll()
+		sync_external_from_physics_ragdoll(true)
+
+static func _solve_two_bone_ik(shoulder: Vector3, target: Vector3, pole_dir: Vector3, len_upper: float, len_lower: float) -> Vector3:
+	var to_target: Vector3 = target - shoulder
+	var dist: float = clampf(to_target.length(), absf(len_upper - len_lower) + 0.02, (len_upper + len_lower) * 0.985)
+	var fwd: Vector3 = to_target.normalized() if to_target.length_squared() > 1e-6 else Vector3.FORWARD
+	var bend_dir: Vector3 = pole_dir - fwd * pole_dir.dot(fwd)
+	if bend_dir.length_squared() < 1e-6:
+		bend_dir = Vector3.DOWN
+	bend_dir = bend_dir.normalized()
+	var cos_a: float = clampf((len_upper * len_upper + dist * dist - len_lower * len_lower) / (2.0 * len_upper * dist), -1.0, 1.0)
+	var sin_a: float = sqrt(maxf(0.0, 1.0 - cos_a * cos_a))
+	return shoulder + fwd * (len_upper * cos_a) + bend_dir * (len_upper * sin_a)
 
 func _build_ext_neutral_rest() -> void:
 	_ext_neutral_rest.clear()
@@ -508,32 +520,6 @@ func _build_ext_neutral_rest() -> void:
 	for bid in _ext_bone_map.keys():
 		_ext_neutral_rest[int(bid)] = _ext_skeleton.get_bone_global_rest(int(_ext_bone_map[bid]))
 
-	# Automatically fold A-pose / T-pose arms straight down (Vector3.DOWN) to match QuankFree's
-	# procedural combat rig rest pose so two-handed weapon grip & sprint poses align naturally!
-	var arm_pairs := [
-		[GameConstants.BoneId.UPPER_ARM_L, GameConstants.BoneId.LOWER_ARM_L],
-		[GameConstants.BoneId.UPPER_ARM_R, GameConstants.BoneId.LOWER_ARM_R],
-	]
-	for pair in arm_pairs:
-		var u_id: int = int(pair[0])
-		var l_id: int = int(pair[1])
-		if not (_ext_neutral_rest.has(u_id) and _ext_neutral_rest.has(l_id)):
-			continue
-		var u_rest: Transform3D = _ext_neutral_rest[u_id] as Transform3D
-		var l_rest: Transform3D = _ext_neutral_rest[l_id] as Transform3D
-		var arm_vec: Vector3 = (l_rest.origin - u_rest.origin)
-		if arm_vec.length_squared() < 0.002:
-			continue
-		var fold_q: Quaternion = Quaternion(arm_vec.normalized(), Vector3.DOWN)
-		var fold_basis := Basis(fold_q)
-		var pivot: Vector3 = u_rest.origin
-		# Rotate UpperArm and Forearm cleanly around the shoulder pivot
-		_ext_neutral_rest[u_id] = Transform3D(fold_basis * u_rest.basis, pivot)
-		_ext_neutral_rest[l_id] = Transform3D(
-			fold_basis * l_rest.basis,
-			pivot + fold_basis * (l_rest.origin - pivot)
-		)
-
 func bind_ragdoll_simulator(sim: PhysicalBoneSimulator3D, physical_bones: Dictionary = {}) -> void:
 	_ragdoll_sim = sim
 	_ragdoll_pbs = physical_bones
@@ -541,29 +527,33 @@ func bind_ragdoll_simulator(sim: PhysicalBoneSimulator3D, physical_bones: Dictio
 	set_process(active)
 	set_physics_process(false)
 	if active:
-		sync_external_from_physics_ragdoll()
+		sync_external_from_physics_ragdoll(false)
 
 func _process(_delta: float) -> void:
 	if _ragdoll_sim == null or not is_instance_valid(_ragdoll_sim) or _ext_skeleton == null or not is_instance_valid(_ext_skeleton):
 		set_process(false)
 		return
-	sync_external_from_physics_ragdoll()
+	sync_external_from_physics_ragdoll(false)
 
-func sync_external_from_physics_ragdoll() -> void:
+func sync_external_from_physics_ragdoll(use_weapon_arm_ik: bool = false) -> void:
 	if _ext_skeleton == null or not is_instance_valid(_ext_skeleton):
 		return
 	var use_live_pbs: bool = not _ragdoll_pbs.is_empty()
 	var skel_inv: Transform3D = _ext_skeleton.global_transform.affine_inverse() if use_live_pbs else Transform3D.IDENTITY
 
-	# Process in bone index order (parents before children) so severed bones inherit live parent transforms.
+	# 1. Compute desired global pose (in _ext_skeleton space) for every mapped bone
 	var live_s_cur: Dictionary = {}
+	var target_globals: Dictionary = {} # ext_bone_idx -> Transform3D
+	var bid_for_eidx: Dictionary = {}   # ext_bone_idx -> bone_id
+
 	for def in _bone_defs:
 		var b_id: int = int(def["id"])
 		if not _ext_bone_map.has(b_id):
 			continue
 		var eidx: int = int(_ext_bone_map[b_id])
+		bid_for_eidx[eidx] = b_id
 		var s_rest: Transform3D = skeleton.get_bone_global_rest(b_id)
-		var e_rest: Transform3D = _ext_neutral_rest.get(b_id, _ext_skeleton.get_bone_global_rest(eidx)) as Transform3D
+		var e_rest: Transform3D = _ext_skeleton.get_bone_global_rest(eidx)
 
 		var s_cur: Transform3D
 		if use_live_pbs and _ragdoll_pbs.has(b_id):
@@ -575,7 +565,6 @@ func sync_external_from_physics_ragdoll() -> void:
 			else:
 				s_cur = skeleton.get_bone_global_pose(b_id)
 		elif use_live_pbs and int(def["parent"]) >= 0 and live_s_cur.has(int(def["parent"])):
-			# Severed child bone with no PhysicalBone3D: anchor to its parent's live ragdoll transform
 			var pid: int = int(def["parent"])
 			var p_rest_inv: Transform3D = skeleton.get_bone_global_rest(pid).affine_inverse()
 			s_cur = (live_s_cur[pid] as Transform3D) * (p_rest_inv * s_rest)
@@ -584,10 +573,74 @@ func sync_external_from_physics_ragdoll() -> void:
 
 		live_s_cur[b_id] = s_cur
 		var delta_xf: Transform3D = s_cur * s_rest.affine_inverse()
-		var target_xf: Transform3D = delta_xf * e_rest
-		if (severed_mask & (1 << b_id)) != 0:
-			target_xf.basis = target_xf.basis.scaled(Vector3.ONE * 0.0001)
-		_ext_skeleton.set_bone_global_pose(eidx, target_xf)
+		target_globals[eidx] = delta_xf * e_rest
+
+	# 2. For living characters holding a weapon, lock BOTH hands directly onto the actual
+	#    pistol grip & under-barrel foregrip via exact 2-bone analytical IK (eliminates A-pose akimbo!).
+	if use_weapon_arm_ik and not use_live_pbs and _world_weapon_mesh != null and _ext_bone_map.has(GameConstants.BoneId.CHEST):
+		var chest_bid: int = GameConstants.BoneId.CHEST
+		var chest_s_cur: Transform3D = live_s_cur[chest_bid] as Transform3D
+		var chest_s_rest: Transform3D = skeleton.get_bone_global_rest(chest_bid)
+		var chest_delta: Transform3D = chest_s_cur * chest_s_rest.affine_inverse()
+		var wep_in_skel: Transform3D = chest_s_cur * _world_weapon_mesh.transform
+		var grip_r: Vector3 = wep_in_skel * Vector3(0.01, -0.075, 0.16)
+		var grip_l: Vector3 = wep_in_skel * Vector3(-0.025, -0.085, -0.11)
+
+		var ik_arms := [
+			[GameConstants.BoneId.UPPER_ARM_L, GameConstants.BoneId.LOWER_ARM_L, grip_l, Vector3(-0.65, -0.78, 0.28)],
+			[GameConstants.BoneId.UPPER_ARM_R, GameConstants.BoneId.LOWER_ARM_R, grip_r, Vector3(0.65, -0.78, 0.28)],
+		]
+		for arm in ik_arms:
+			var u_bid: int = int(arm[0])
+			var l_bid: int = int(arm[1])
+			if (severed_mask & (1 << u_bid)) != 0 or (severed_mask & (1 << l_bid)) != 0:
+				continue
+			if not (_ext_bone_map.has(u_bid) and _ext_bone_map.has(l_bid)):
+				continue
+			var u_eidx: int = int(_ext_bone_map[u_bid])
+			var l_eidx: int = int(_ext_bone_map[l_bid])
+			# Transform arm rest poses with the chest so shoulders follow torso twist/lean/breathe
+			var u_base: Transform3D = chest_delta * _ext_skeleton.get_bone_global_rest(u_eidx)
+			var l_base: Transform3D = chest_delta * _ext_skeleton.get_bone_global_rest(l_eidx)
+			var shoulder_pos: Vector3 = u_base.origin
+			var rest_u_vec: Vector3 = l_base.origin - u_base.origin
+			var len_u: float = maxf(rest_u_vec.length(), 0.18)
+			var len_l: float = len_u * 0.94
+			var pole_w: Vector3 = (chest_delta.basis * (arm[3] as Vector3)).normalized()
+			var target_hand: Vector3 = arm[2] as Vector3
+			var elbow_pos: Vector3 = _solve_two_bone_ik(shoulder_pos, target_hand, pole_w, len_u, len_l)
+
+			var u_dir_base: Vector3 = rest_u_vec.normalized()
+			var u_dir_new: Vector3 = (elbow_pos - shoulder_pos).normalized()
+			var q_u: Quaternion = Quaternion(u_dir_base, u_dir_new)
+			var b_u: Basis = Basis(q_u)
+			target_globals[u_eidx] = Transform3D(b_u * u_base.basis, shoulder_pos)
+
+			var l_dir_after_u: Vector3 = (b_u * u_dir_base).normalized()
+			var l_dir_new: Vector3 = (target_hand - elbow_pos).normalized()
+			var q_l: Quaternion = Quaternion(l_dir_after_u, l_dir_new)
+			target_globals[l_eidx] = Transform3D(Basis(q_l) * (b_u * l_base.basis), elbow_pos)
+
+	# 3. Apply poses via set_bone_pose_position/rotation/scale (parents before children)
+	#    NOTE: In Godot 4.3+, set_bone_global_pose() only persists inside a SkeletonModifier3D,
+	#    so writing parent-relative local pose transforms guarantees 100% live skinning!
+	var applied_globals: Dictionary = {}
+	for eidx in range(_ext_skeleton.get_bone_count()):
+		var tgt: Transform3D = target_globals.get(eidx, _ext_skeleton.get_bone_global_rest(eidx)) as Transform3D
+		var p_eidx: int = _ext_skeleton.get_bone_parent(eidx)
+		var local_xf: Transform3D
+		if p_eidx >= 0 and applied_globals.has(p_eidx):
+			local_xf = (applied_globals[p_eidx] as Transform3D).affine_inverse() * tgt
+		else:
+			local_xf = tgt
+		_ext_skeleton.set_bone_pose_position(eidx, local_xf.origin)
+		_ext_skeleton.set_bone_pose_rotation(eidx, local_xf.basis.orthonormalized().get_rotation_quaternion())
+		var b_id: int = int(bid_for_eidx.get(eidx, -1))
+		if b_id >= 0 and (severed_mask & (1 << b_id)) != 0:
+			_ext_skeleton.set_bone_pose_scale(eidx, Vector3.ONE * 0.0001)
+		else:
+			_ext_skeleton.set_bone_pose_scale(eidx, Vector3.ONE)
+		applied_globals[eidx] = tgt
 
 func _find_skeleton_recursive(node: Node) -> Skeleton3D:
 	if node is Skeleton3D:
