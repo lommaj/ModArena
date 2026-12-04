@@ -251,7 +251,9 @@ func _build_character_turntables() -> void:
 	]
 	for sp in specs:
 		var col: Color = GameConstants.get_team_color(int(sp["team"]))
-		var ped: Node3D = _add_pedestal(sp["pos"] as Vector3, 0.95, str(sp["label"]), "", col.lerp(Color.WHITE, 0.2))
+		var v_name: String = str(sp["var"])
+		var src_tag: String = "[GLB SKINNED]" if ExternalModelLoader.has_character_glb(v_name) else "[PROCEDURAL]"
+		var ped: Node3D = _add_pedestal(sp["pos"] as Vector3, 0.95, str(sp["label"]), src_tag, col.lerp(Color.WHITE, 0.2))
 		var spin := Node3D.new()
 		spin.position = Vector3(0.0, 0.14, 0.0)
 		ped.add_child(spin)

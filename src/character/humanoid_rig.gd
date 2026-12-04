@@ -29,6 +29,10 @@ var _world_weapon_mesh: Node3D
 var _world_railgun: RailgunMesh
 var _world_rocket: RocketLauncherMesh
 var _first_person_hidden: bool = false
+var _ext_char_root: Node3D
+var _ext_skeleton: Skeleton3D
+var _ext_bone_map: Dictionary = {} # bone_id -> ext_skeleton bone idx
+var _ext_rim_mat: ShaderMaterial
 
 var _armor_mats: ArmorMeshBuilder.ArmorMaterials
 var _mat_hitbox_debug: StandardMaterial3D
@@ -135,6 +139,24 @@ func _build_attachments_and_hitboxes(build_hitboxes: bool = true) -> void:
 		_hitbox_areas[bone_id] = area
 
 func _build_visual_armor_and_stumps(build_live_extras: bool = true) -> void:
+	# Check for an optional real sculpted/skinned external character .glb (from TRELLIS.2 + rig_character.py)
+	var use_ext_mesh: bool = false
+	_ext_char_root = ExternalModelLoader.spawn_character_glb(self, character_variant)
+	if _ext_char_root != null:
+		_ext_skeleton = _find_skeleton_recursive(_ext_char_root)
+		if _ext_skeleton != null:
+			for def in _bone_defs:
+				var bid: int = int(def["id"])
+				var bname: String = str(def["name"])
+				var eidx: int = _ext_skeleton.find_bone(bname)
+				if eidx >= 0:
+					_ext_bone_map[bid] = eidx
+			_apply_team_rim_overlay(_ext_char_root)
+			use_ext_mesh = true
+		else:
+			_ext_char_root.queue_free()
+			_ext_char_root = null
+
 	for def in _bone_defs:
 		var bone_id: int = int(def["id"])
 		var seg_name: String = str(def.get("mesh_segment", "Armor_" + str(def["name"])))
@@ -145,7 +167,8 @@ func _build_visual_armor_and_stumps(build_live_extras: bool = true) -> void:
 		attach.add_child(holder)
 		_limb_visuals[bone_id] = holder
 
-		ArmorMeshBuilder.populate_bone_visual(holder, bone_id, _armor_mats, character_variant)
+		if not use_ext_mesh:
+			ArmorMeshBuilder.populate_bone_visual(holder, bone_id, _armor_mats, character_variant)
 
 		if not build_live_extras:
 			continue
@@ -244,11 +267,15 @@ func set_accent_color(color: Color) -> void:
 	elif team_accent_mat != null:
 		team_accent_mat.albedo_color = color
 		team_accent_mat.emission = color
+	if _ext_rim_mat != null:
+		_ext_rim_mat.set_shader_parameter("rim_color", color)
 
 func set_first_person_hidden(hidden: bool) -> void:
 	_first_person_hidden = hidden
 	if is_headless:
 		return
+	if _ext_char_root != null and is_instance_valid(_ext_char_root):
+		_ext_char_root.visible = not hidden
 	for bone_id in _limb_visuals.keys():
 		var holder: Node3D = _limb_visuals[bone_id]
 		holder.visible = (not hidden) and ((severed_mask & (1 << int(bone_id))) == 0)
@@ -272,6 +299,8 @@ func reset_dismemberment() -> void:
 	severed_mask = 0
 	for i in range(_bone_defs.size()):
 		skeleton.set_bone_pose_scale(i, Vector3.ONE)
+		if _ext_skeleton != null and _ext_bone_map.has(i):
+			_ext_skeleton.set_bone_pose_scale(int(_ext_bone_map[i]), Vector3.ONE)
 		if _hitbox_areas.has(i):
 			(_hitbox_areas[i] as Area3D).monitorable = true
 	if not is_headless:
@@ -286,10 +315,10 @@ func apply_severed_mask(new_mask: int) -> void:
 	severed_mask = new_mask
 	for i in range(_bone_defs.size()):
 		var is_severed: bool = (severed_mask & (1 << i)) != 0
-		if is_severed:
-			skeleton.set_bone_pose_scale(i, Vector3(0.001, 0.001, 0.001))
-		else:
-			skeleton.set_bone_pose_scale(i, Vector3.ONE)
+		var target_sc := Vector3(0.001, 0.001, 0.001) if is_severed else Vector3.ONE
+		skeleton.set_bone_pose_scale(i, target_sc)
+		if _ext_skeleton != null and _ext_bone_map.has(i):
+			_ext_skeleton.set_bone_pose_scale(int(_ext_bone_map[i]), target_sc)
 
 		if _hitbox_areas.has(i):
 			(_hitbox_areas[i] as Area3D).monitorable = not is_severed
@@ -460,6 +489,54 @@ func update_pose(
 	skeleton.set_bone_pose_rotation(GameConstants.BoneId.LOWER_LEG_L, Quaternion.from_euler(Vector3(knee_l_x, 0.0, 0.0)))
 	skeleton.set_bone_pose_rotation(GameConstants.BoneId.UPPER_LEG_R, Quaternion.from_euler(Vector3(leg_r_x, -0.06, leg_r_z)))
 	skeleton.set_bone_pose_rotation(GameConstants.BoneId.LOWER_LEG_R, Quaternion.from_euler(Vector3(knee_r_x, 0.0, 0.0)))
+
+	# Mirror procedural bone poses onto optional external skinned character Skeleton3D
+	if _ext_skeleton != null and is_instance_valid(_ext_skeleton):
+		_sync_external_skeleton_poses(hips_pos - hips_rest)
+
+func _sync_external_skeleton_poses(hips_delta: Vector3) -> void:
+	for bid in _ext_bone_map.keys():
+		var eidx: int = int(_ext_bone_map[bid])
+		if int(bid) == GameConstants.BoneId.HIPS:
+			var rest_p: Vector3 = _ext_skeleton.get_bone_rest(eidx).origin
+			_ext_skeleton.set_bone_pose_position(eidx, rest_p + hips_delta)
+		var q: Quaternion = skeleton.get_bone_pose_rotation(int(bid))
+		var rest_q: Quaternion = _ext_skeleton.get_bone_rest(eidx).basis.get_rotation_quaternion()
+		_ext_skeleton.set_bone_pose_rotation(eidx, rest_q * q)
+
+func _find_skeleton_recursive(node: Node) -> Skeleton3D:
+	if node is Skeleton3D:
+		return node as Skeleton3D
+	for ch in node.get_children():
+		var found: Skeleton3D = _find_skeleton_recursive(ch)
+		if found != null:
+			return found
+	return null
+
+func _apply_team_rim_overlay(root: Node) -> void:
+	var sh := Shader.new()
+	sh.code = """
+shader_type spatial;
+render_mode blend_add, unshaded, cull_back, depth_draw_never;
+uniform vec4 rim_color : source_color = vec4(1.0, 0.24, 0.20, 1.0);
+uniform float rim_power = 2.6;
+uniform float rim_strength = 0.72;
+void fragment() {
+	float fresnel = pow(1.0 - clamp(dot(normalize(NORMAL), normalize(VIEW)), 0.0, 1.0), rim_power);
+	ALBEDO = rim_color.rgb * fresnel * rim_strength;
+	ALPHA = fresnel * rim_strength;
+}
+"""
+	_ext_rim_mat = ShaderMaterial.new()
+	_ext_rim_mat.shader = sh
+	_ext_rim_mat.set_shader_parameter("rim_color", accent_color)
+	var stack: Array[Node] = [root]
+	while not stack.is_empty():
+		var cur: Node = stack.pop_back()
+		if cur is MeshInstance3D:
+			(cur as MeshInstance3D).material_overlay = _ext_rim_mat
+		for ch in cur.get_children():
+			stack.append(ch)
 
 # Returns Vector2(thigh_pitch_x, knee_bend_x) for an asymmetric athletic running cycle.
 static func _eval_leg_cycle(phase: float, stride: float) -> Vector2:

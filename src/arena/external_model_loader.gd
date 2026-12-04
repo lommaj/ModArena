@@ -47,6 +47,22 @@ static func spawn_model(
 	return inst
 
 # --- SLICED CHARACTER LIMB GIBS ---
+static func has_character_glb(variant: String) -> bool:
+	return not _find_character_file(variant).is_empty()
+
+static func spawn_character_glb(parent: Node3D, variant: String) -> Node3D:
+	var path: String = _find_character_file(variant)
+	if path.is_empty():
+		return null
+	var tmpl: Node3D = _load_template_from_path("char:%s" % path, path, true)
+	if tmpl == null:
+		return null
+	var inst: Node3D = tmpl.duplicate() as Node3D
+	if inst == null:
+		return null
+	parent.add_child(inst)
+	return inst
+
 static func has_gib_limb(variant: String, bone_name: String) -> bool:
 	return not _find_gib_limb_file(variant, bone_name).is_empty()
 
@@ -163,6 +179,33 @@ static func _prepare_meshes_recursive(node: Node, cast_shadows: bool) -> void:
 			mi.gi_mode = GeometryInstance3D.GI_MODE_DISABLED
 	for child in node.get_children():
 		_prepare_meshes_recursive(child, cast_shadows)
+
+static func _find_character_file(variant: String) -> String:
+	var v_clean: String = variant.to_lower() if not variant.is_empty() else "armored"
+	var roots: PackedStringArray = [
+		"user://mods/characters/%s" % v_clean,
+		"res://mods/%s/models/characters/%s" % [ModConfigLoader.active_mod_id, v_clean],
+		"res://mods/core/models/characters/%s" % v_clean,
+	]
+	for folder in roots:
+		for ext in ["glb", "gltf"]:
+			var exact_p: String = "%s/character.%s" % [folder, ext]
+			if FileAccess.file_exists(exact_p):
+				return exact_p
+		var dir := DirAccess.open(folder)
+		if dir == null:
+			continue
+		dir.list_dir_begin()
+		var fname: String = dir.get_next()
+		while fname != "":
+			if not dir.current_is_dir():
+				var low: String = fname.to_lower()
+				if low.ends_with(".glb") or low.ends_with(".gltf"):
+					dir.list_dir_end()
+					return "%s/%s" % [folder, fname]
+			fname = dir.get_next()
+		dir.list_dir_end()
+	return ""
 
 static func _find_gib_limb_file(variant: String, bone_name: String) -> String:
 	var v_clean: String = variant.to_lower() if not variant.is_empty() else "armored"
