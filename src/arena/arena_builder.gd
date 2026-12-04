@@ -83,14 +83,15 @@ func set_graphics_preset(ultra_2026: bool) -> void:
 		return
 	var env: Environment = world_environment.environment
 	env.sdfgi_enabled = ultra_2026
-	env.ssil_enabled = ultra_2026
-	env.ssr_enabled = ultra_2026
+	# SSIL & SSR are disabled even on Ultra to keep high 120+ FPS on Retina/Forward+ Metal
+	env.ssil_enabled = false
+	env.ssr_enabled = false
 	env.volumetric_fog_enabled = ultra_2026
-	env.ssao_enabled = true
+	env.ssao_enabled = ultra_2026
 	if _is_outdoor:
-		env.ambient_light_energy = 0.62 if ultra_2026 else 0.88
+		env.ambient_light_energy = 0.64 if ultra_2026 else 0.88
 	else:
-		env.ambient_light_energy = 0.32 if ultra_2026 else 0.62
+		env.ambient_light_energy = 0.34 if ultra_2026 else 0.62
 
 func apply_outdoor_daylight_environment() -> void:
 	_is_outdoor = true
@@ -115,16 +116,21 @@ func apply_outdoor_daylight_environment() -> void:
 	env.adjustment_contrast = 1.06
 	env.adjustment_saturation = 1.14
 
-	env.sdfgi_bounce_feedback = 0.80
-	env.sdfgi_energy = 1.30
-	env.ssao_intensity = 1.15
-	env.ssao_power = 1.2
-	env.ssil_intensity = 0.95
+	env.sdfgi_bounce_feedback = 0.72
+	env.sdfgi_energy = 1.20
+	env.sdfgi_cascades = 2
+	env.sdfgi_min_cell_size = 0.65
+	env.sdfgi_use_occlusion = false
+	env.ssao_intensity = 1.05
+	env.ssao_power = 1.15
+	env.ssil_enabled = false
+	env.ssr_enabled = false
 
-	env.volumetric_fog_density = 0.0024
+	env.volumetric_fog_density = 0.0022
 	env.volumetric_fog_albedo = Color(0.98, 0.94, 0.86)
 	env.volumetric_fog_emission = Color(0.03, 0.035, 0.04)
-	env.volumetric_fog_length = 96.0
+	env.volumetric_fog_length = 48.0
+	env.volumetric_fog_detail_spread = 2.0
 	env.volumetric_fog_sky_affect = 0.15
 
 	env.glow_intensity = 0.36
@@ -133,8 +139,9 @@ func apply_outdoor_daylight_environment() -> void:
 	if _sun_light != null and is_instance_valid(_sun_light):
 		_sun_light.light_color = Color(1.0, 0.94, 0.84)
 		_sun_light.light_energy = 2.75
-		_sun_light.light_volumetric_fog_energy = 1.8
-		_sun_light.directional_shadow_max_distance = 135.0
+		_sun_light.light_volumetric_fog_energy = 1.6
+		_sun_light.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
+		_sun_light.directional_shadow_max_distance = 85.0
 		_sun_light.rotation_degrees = Vector3(-42.0, -32.0, 0.0)
 
 	# Subtle cool sky-hemisphere fill from opposite angle so shaded walls stay crisp & readable
@@ -173,35 +180,30 @@ func _setup_environment() -> void:
 	env.adjustment_contrast = 1.08
 	env.adjustment_saturation = 1.12
 
-	# 2026 Forward+ Global Illumination, Contact Shadows & Reflections
+	# 2026 Forward+ Global Illumination, Contact Shadows & Reflections (tuned for high FPS on Metal/Vulkan)
 	env.sdfgi_enabled = true
-	env.sdfgi_use_occlusion = true
+	env.sdfgi_use_occlusion = false
 	env.sdfgi_bounce_feedback = 0.65
-	env.sdfgi_cascades = 3
-	env.sdfgi_min_cell_size = 0.35
+	env.sdfgi_cascades = 2
+	env.sdfgi_min_cell_size = 0.60
 	env.sdfgi_energy = 1.1
 
 	env.ssao_enabled = true
-	env.ssao_radius = 1.6
-	env.ssao_intensity = 1.65
-	env.ssao_power = 1.4
+	env.ssao_radius = 1.5
+	env.ssao_intensity = 1.35
+	env.ssao_power = 1.3
 
-	env.ssil_enabled = true
-	env.ssil_radius = 3.5
-	env.ssil_intensity = 0.85
-
-	env.ssr_enabled = true
-	env.ssr_max_steps = 32
-	env.ssr_fade_in = 0.18
-	env.ssr_fade_out = 1.6
+	env.ssil_enabled = false
+	env.ssr_enabled = false
 
 	# Subtle volumetric god-rays slicing down from the skylight trusses
 	env.volumetric_fog_enabled = true
-	env.volumetric_fog_density = 0.009
+	env.volumetric_fog_density = 0.007
 	env.volumetric_fog_albedo = Color(0.76, 0.82, 0.90)
 	env.volumetric_fog_emission = Color(0.02, 0.03, 0.045)
 	env.volumetric_fog_anisotropy = 0.58
-	env.volumetric_fog_length = 64.0
+	env.volumetric_fog_length = 48.0
+	env.volumetric_fog_detail_spread = 2.0
 	env.volumetric_fog_sky_affect = 0.35
 
 	# Crisp HDR bloom on emissives (rail coils, jump pads, lamp fixtures)

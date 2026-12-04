@@ -192,9 +192,26 @@ func setup(
 		svp.transparent_bg = true
 		svp.own_world_3d = false
 		svp.handle_input_locally = false
-		svp.msaa_3d = Viewport.MSAA_2X
+		svp.msaa_3d = Viewport.MSAA_DISABLED
+		svp.scaling_3d_scale = 0.75
 		svp.render_target_update_mode = SubViewport.UPDATE_ALWAYS
 		svc.add_child(svp)
+
+		# Lightweight dedicated Environment so the full-screen viewmodel SubViewport
+		# never re-runs SDFGI, SSIL, SSR, SSAO, or Volumetric Fog a second time per frame!
+		var vm_env := Environment.new()
+		vm_env.background_mode = Environment.BG_CLEAR_COLOR
+		vm_env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+		vm_env.ambient_light_color = Color(0.88, 0.90, 0.96)
+		vm_env.ambient_light_energy = 0.65
+		vm_env.tonemap_mode = Environment.TONE_MAPPER_ACES
+		vm_env.tonemap_exposure = 1.08
+		vm_env.sdfgi_enabled = false
+		vm_env.ssil_enabled = false
+		vm_env.ssr_enabled = false
+		vm_env.ssao_enabled = false
+		vm_env.volumetric_fog_enabled = false
+		vm_env.glow_enabled = false
 
 		viewmodel_camera = Camera3D.new()
 		viewmodel_camera.name = "ViewmodelCamera"
@@ -202,6 +219,7 @@ func setup(
 		viewmodel_camera.near = 0.02
 		viewmodel_camera.far = 12.0
 		viewmodel_camera.cull_mask = Viewmodel.VIEWMODEL_RENDER_LAYER
+		viewmodel_camera.environment = vm_env
 		viewmodel_camera.current = true
 		svp.add_child(viewmodel_camera)
 

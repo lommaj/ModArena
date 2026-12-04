@@ -75,8 +75,10 @@ static func _get_or_load_template(model_id: String) -> Node3D:
 static func _prepare_meshes_recursive(node: Node) -> void:
 	if node is MeshInstance3D:
 		var mi := node as MeshInstance3D
-		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
-		# Disable GI baking glitches on thin scanned cliff shells if needed; keep standard dynamic SDFGI
+		# Distant photogrammetry cliffs receive direct sunlight & 2K normal/ORM shading
+		# without blowing up the directional shadow map or SDFGI voxelization budget!
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		mi.gi_mode = GeometryInstance3D.GI_MODE_DISABLED
 	for child in node.get_children():
 		_prepare_meshes_recursive(child)
 

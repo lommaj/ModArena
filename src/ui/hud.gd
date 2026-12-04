@@ -533,7 +533,7 @@ func _process(delta: float) -> void:
 		_speed_fill.bg_color = sp_col
 
 		var st: String = "RAMP SLIDE" if lp.is_ramp_sliding else ("FLOOR" if lp.was_on_floor else "AIR")
-		_lbl_speed_state.text = "%s  |  %.1f m/s  |  128Hz" % [st, lp.horizontal_speed]
+		_lbl_speed_state.text = "%s  |  %.1f m/s  |  %d FPS" % [st, lp.horizontal_speed, int(Engine.get_frames_per_second())]
 
 		# Dynamic Weapon Dock (reads active loadout weapons & per-weapon accent colors)
 		var wcfg: Dictionary = ModConfigLoader.get_weapon(lp.active_weapon)

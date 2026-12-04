@@ -204,42 +204,36 @@ static func build(arena: ArenaBuilder, parent: Node3D) -> void:
 			for rx in [25.0, 31.0, 39.0, 46.0]:
 				arena._add_visual_box(parent, Vector3(s * rx, 9.52, 0.0), Vector3(0.50, 0.52, 29.0), mat_timber)
 
-			# --- COMPREHENSIVE INTERIOR LANTERN LIGHTING (EVERY ROOM BRIGHT & READABLE!) ---
-			var warm_torch := Color(1.0, 0.87, 0.68)
+			# --- STREAMLINED BRIGHT INTERIOR LANTERN LIGHTING (DISTANCE-CULLED FOR 120+ FPS!) ---
+			var warm_torch := Color(1.0, 0.88, 0.70)
 			var warm_cream := Color(1.0, 0.94, 0.84)
 			var daylight_fill := Color(0.96, 0.97, 1.0)
 
-			# 1. Sewer Tunnel Mouth, Mid-Tunnel & Water-Stairs Top Landing
-			_add_lantern(arena, parent, Vector3(s * 11.5, -0.95, s * -10.0), warm_torch, 4.4, 18.0, mat_lamp, mat_dark)
-			_add_lantern(arena, parent, Vector3(s * 21.5, -0.95, s * -10.0), warm_torch, 4.6, 18.0, mat_lamp, mat_dark)
-			_add_lantern(arena, parent, Vector3(s * 31.5, 3.45, s * -10.0), warm_torch, 4.8, 20.0, mat_lamp, mat_dark)
+			# 1. Sewer Tunnel & Water-Stairs Landing (2 bright wide lights instead of 3)
+			_add_lantern(arena, parent, Vector3(s * 16.5, -0.95, s * -10.0), warm_torch, 4.8, 17.0, mat_lamp, mat_dark)
+			_add_lantern(arena, parent, Vector3(s * 31.5, 3.45, s * -10.0), warm_torch, 4.6, 17.0, mat_lamp, mat_dark)
 
-			# 2. 1st-Floor Lobby (Under-Grate daylight shaft + South Lobby lantern)
-			_add_lantern(arena, parent, Vector3(s * 24.5, 3.55, 0.0), daylight_fill, 5.2, 24.0, mat_lamp, mat_dark)
-			_add_lantern(arena, parent, Vector3(s * 26.5, 3.55, s * 10.0), warm_torch, 4.5, 20.0, mat_lamp, mat_dark)
+			# 2. 1st-Floor Lobby (Under-Grate daylight shaft)
+			_add_lantern(arena, parent, Vector3(s * 25.0, 3.55, s * 2.5), daylight_fill, 5.4, 21.0, mat_lamp, mat_dark)
 
 			# 3. Battlement Capture Zone (team accent light)
-			_add_lantern(arena, parent, Vector3(s * 17.5, 7.6, 0.0), tcol.lerp(Color.WHITE, 0.35), 4.6, 20.0, trim_mat, mat_dark)
+			_add_lantern(arena, parent, Vector3(s * 17.5, 7.6, 0.0), tcol.lerp(Color.WHITE, 0.35), 4.4, 17.0, trim_mat, mat_dark)
 
 			# 4. Main Spawn & Sniper Spawn Rooms
-			_add_lantern(arena, parent, Vector3(s * 28.0, 8.6, s * 19.8), warm_cream, 4.8, 22.0, mat_lamp, mat_dark)
-			_add_lantern(arena, parent, Vector3(s * 28.0, 8.6, s * -20.5), warm_cream, 4.8, 22.0, mat_lamp, mat_dark)
+			_add_lantern(arena, parent, Vector3(s * 28.0, 8.6, s * 19.8), warm_cream, 4.8, 18.0, mat_lamp, mat_dark)
+			_add_lantern(arena, parent, Vector3(s * 28.0, 8.6, s * -20.5), warm_cream, 4.8, 18.0, mat_lamp, mat_dark)
 
 			# 5. Main Ramp Room & Top Lift Hall
-			_add_lantern(arena, parent, Vector3(s * 41.0, 8.4, s * 10.5), warm_cream, 5.4, 26.0, mat_lamp, mat_dark)
-			_add_lantern(arena, parent, Vector3(s * 43.0, 8.4, s * 19.0), warm_torch, 4.6, 22.0, mat_lamp, mat_dark)
-			_add_lantern(arena, parent, Vector3(s * 54.0, 8.4, s * 8.5), warm_torch, 4.4, 20.0, mat_lamp, mat_dark)
+			_add_lantern(arena, parent, Vector3(s * 42.0, 8.4, s * 12.5), warm_cream, 5.6, 22.0, mat_lamp, mat_dark)
+			_add_lantern(arena, parent, Vector3(s * 54.0, 8.4, s * 12.0), warm_torch, 4.6, 18.0, mat_lamp, mat_dark)
 
-			# 6. Spiral Ramp (Top Entry, Mid-Landing & Basement Foot)
-			_add_lantern(arena, parent, Vector3(s * 38.5, 8.4, s * -4.0), warm_torch, 4.6, 20.0, mat_lamp, mat_dark)
-			_add_lantern(arena, parent, Vector3(s * 53.5, 3.2, s * -7.0), warm_torch, 5.0, 22.0, mat_lamp, mat_dark)
-			_add_lantern(arena, parent, Vector3(s * 43.0, -1.6, s * -9.0), warm_torch, 5.0, 22.0, mat_lamp, mat_dark)
+			# 6. Spiral Ramp (Mid-Landing & Basement Foot)
+			_add_lantern(arena, parent, Vector3(s * 51.0, 3.2, s * -6.5), warm_torch, 5.0, 19.0, mat_lamp, mat_dark)
+			_add_lantern(arena, parent, Vector3(s * 43.0, -1.6, s * -9.0), warm_torch, 4.8, 18.0, mat_lamp, mat_dark)
 
-			# 7. Basement Hall, Back Lift Shaft & Dual-Entry Flag Vault
-			_add_lantern(arena, parent, Vector3(s * 52.0, -1.2, s * 10.0), warm_cream, 5.2, 26.0, mat_lamp, mat_dark)
-			_add_lantern(arena, parent, Vector3(s * 53.0, -1.2, s * -3.0), warm_torch, 4.6, 22.0, mat_lamp, mat_dark)
-			_add_lantern(arena, parent, Vector3(s * 54.5, -1.2, s * -20.5), tcol.lerp(Color.WHITE, 0.25), 5.6, 24.0, trim_mat, mat_dark)
-			_add_lantern(arena, parent, Vector3(s * 43.0, -1.2, s * -20.5), warm_torch, 4.6, 20.0, mat_lamp, mat_dark)
+			# 7. Basement Hall, Back Lift & Dual-Entry Flag Vault
+			_add_lantern(arena, parent, Vector3(s * 52.0, -1.2, s * 8.0), warm_cream, 5.4, 22.0, mat_lamp, mat_dark)
+			_add_lantern(arena, parent, Vector3(s * 51.0, -1.2, s * -20.5), tcol.lerp(Color.WHITE, 0.30), 5.8, 22.0, trim_mat, mat_dark)
 
 		# --- I. CTF OBJECTIVES (BATTLEMENT CAPTURE PAD + BASEMENT FLAG) ---
 		arena.capture_zones[team_id] = Vector3(s * 17.5, 4.45, 0.0)
@@ -346,9 +340,12 @@ static func _add_lantern(
 	omni.position = pos + Vector3(0.0, -0.28, 0.0)
 	omni.light_color = color
 	omni.light_energy = energy
-	omni.light_volumetric_fog_energy = 0.9
+	omni.light_volumetric_fog_energy = 0.0
 	omni.omni_range = light_range
 	omni.omni_attenuation = 1.25
+	omni.distance_fade_enabled = true
+	omni.distance_fade_begin = 34.0
+	omni.distance_fade_length = 10.0
 	omni.shadow_enabled = false
 	arena.add_child(omni)
 
