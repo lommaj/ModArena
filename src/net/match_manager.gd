@@ -27,11 +27,15 @@ var client_tick: int = 0
 var match_phase: int = GameConstants.MatchPhase.LOBBY
 var phase_timer: float = 0.0
 var fight_banner_timer: float = 0.0
+var sudden_death: bool = false
 var match_winner_title: String = ""
 var match_winner_subtitle: String = ""
 var match_winner_color: Color = Color(0.24, 0.92, 1.0)
 var _last_countdown_sec: int = 0
 var _clock_sync_accum: float = 0.0
+var _intermission_elapsed: float = 0.0
+var _intermission_cam: Camera3D
+var _intermission_cam_t: float = 0.0
 
 # Estimated server tick on clients for smooth remote interpolation & lag-comp reporting
 var _estimated_server_tick: float = 0.0
@@ -313,12 +317,18 @@ func shutdown_match() -> void:
 		weapon_effects.queue_free()
 		weapon_effects = null
 
+	if is_instance_valid(_intermission_cam):
+		_intermission_cam.queue_free()
+		_intermission_cam = null
+
 	lag_comp.clear()
 	team_scores[GameConstants.TeamId.RED] = 0
 	team_scores[GameConstants.TeamId.BLUE] = 0
 	match_phase = GameConstants.MatchPhase.LOBBY
 	phase_timer = 0.0
 	fight_banner_timer = 0.0
+	sudden_death = false
+	_intermission_elapsed = 0.0
 	match_winner_title = ""
 	match_winner_subtitle = ""
 	match_winner_color = Color(0.24, 0.92, 1.0)
@@ -331,8 +341,39 @@ func shutdown_match() -> void:
 	is_dedicated_server = false
 
 # ==============================================================================
-# MATCH LIFECYCLE (LOBBY -> COUNTDOWN -> LIVE -> POSTMATCH)
+# MATCH LIFECYCLE (LOBBY <-> WARMUP -> COUNTDOWN -> LIVE/OVERTIME -> ENDING -> POSTMATCH)
+# Inspired by Quake 3 Arena's warmup, sudden-death tiebreaker, intermission delay,
+# panoramic intermission camera, and ready-to-continue flow.
 # ==============================================================================
+func _set_scenic_camera_active(enabled: bool) -> void:
+	if DisplayServer.get_name() == "headless":
+		return
+	var lp: PlayerCharacter = get_local_player()
+	if enabled:
+		if _intermission_cam == null or not is_instance_valid(_intermission_cam):
+			_intermission_cam = Camera3D.new()
+			_intermission_cam.name = "IntermissionOverviewCamera"
+			_intermission_cam.fov = 76.0
+			_intermission_cam.near = 0.1
+			_intermission_cam.far = 360.0
+			_intermission_cam.cull_mask = 0xFFFFF & ~Viewmodel.VIEWMODEL_RENDER_LAYER
+			add_child(_intermission_cam)
+		if arena != null and arena.intermission_camera_xform != Transform3D.IDENTITY:
+			_intermission_cam.global_transform = arena.intermission_camera_xform
+		else:
+			_intermission_cam.global_transform = Transform3D(Basis.looking_at(Vector3(0.0, -0.35, 1.0).normalized(), Vector3.UP), Vector3(0.0, 10.0, -14.0))
+		_intermission_cam.current = true
+		if lp != null and lp.viewmodel_layer != null:
+			lp.viewmodel_layer.visible = false
+	else:
+		if _intermission_cam != null and is_instance_valid(_intermission_cam):
+			_intermission_cam.current = false
+		if lp != null:
+			if lp.camera != null:
+				lp.camera.current = true
+			if lp.viewmodel_layer != null:
+				lp.viewmodel_layer.visible = lp.alive
+
 func get_match_objective_summary() -> String:
 	var gm: Dictionary = ModConfigLoader.get_gamemode()
 	var mins: int = int(roundf(float(gm.get("time_limit_sec", 600.0)) / 60.0))
@@ -347,16 +388,22 @@ func request_start_match() -> void:
 	if is_server and _match_active:
 		_server_begin_countdown()
 
+func request_enter_warmup() -> void:
+	if is_server and _match_active:
+		_server_enter_warmup()
+
 func request_return_to_lobby() -> void:
 	if is_server and _match_active:
 		_server_enter_lobby()
 
 func request_end_match() -> void:
 	if is_server and _match_active and match_phase == GameConstants.MatchPhase.LIVE:
-		_server_finish_match("Match Ended by Host")
+		_server_queue_match_end("Match Ended by Host", true)
 
 func request_toggle_ready() -> void:
-	if not _match_active or match_phase != GameConstants.MatchPhase.LOBBY:
+	if not _match_active:
+		return
+	if match_phase != GameConstants.MatchPhase.LOBBY and match_phase != GameConstants.MatchPhase.POSTMATCH:
 		return
 	if is_server:
 		_server_toggle_player_ready(local_player_id)
@@ -382,7 +429,6 @@ func _server_toggle_player_ready(pid: int) -> void:
 	p.is_ready = not p.is_ready
 	rpc("rpc_player_lobby_state", pid, p.team_id, p.class_id, p.is_ready)
 
-	# Auto-start if all human players have readied up in Lobby (when > 1 human or on dedicated server)
 	var human_count: int = 0
 	var ready_count: int = 0
 	for k in players.keys():
@@ -391,8 +437,13 @@ func _server_toggle_player_ready(pid: int) -> void:
 			human_count += 1
 			if pl.is_ready:
 				ready_count += 1
-	if human_count > 0 and ready_count == human_count and (is_dedicated_server or human_count > 1):
-		_server_begin_countdown()
+	if match_phase == GameConstants.MatchPhase.LOBBY:
+		if human_count > 0 and ready_count == human_count and (is_dedicated_server or human_count > 1):
+			_server_begin_countdown()
+	elif match_phase == GameConstants.MatchPhase.POSTMATCH:
+		# Q3 CheckIntermissionExit: minimum 2.5s view time, then immediate exit when all humans ready
+		if human_count > 0 and ready_count == human_count and _intermission_elapsed >= 2.5:
+			_server_begin_countdown()
 
 func _server_apply_team_change(pid: int, new_team_id: int) -> void:
 	if not players.has(pid):
@@ -414,6 +465,7 @@ func _server_enter_lobby() -> void:
 	match_phase = GameConstants.MatchPhase.LOBBY
 	phase_timer = 0.0
 	fight_banner_timer = 0.0
+	sudden_death = false
 	match_winner_title = ""
 	match_winner_subtitle = ""
 	match_winner_color = Color(0.24, 0.92, 1.0)
@@ -422,8 +474,18 @@ func _server_enter_lobby() -> void:
 		var p: PlayerCharacter = players[pid]
 		if is_instance_valid(p):
 			p.is_ready = p.is_bot
-	rpc("rpc_match_phase", match_phase, 0.0, "", "", match_winner_color)
+	rpc("rpc_match_phase", match_phase, 0.0, "", "", match_winner_color, false)
 	lobby_updated.emit()
+
+func _server_enter_warmup() -> void:
+	match_phase = GameConstants.MatchPhase.WARMUP
+	phase_timer = 0.0
+	fight_banner_timer = 0.0
+	sudden_death = false
+	match_winner_title = ""
+	match_winner_subtitle = ""
+	_server_reset_match_entities()
+	rpc("rpc_match_phase", match_phase, 0.0, "", "", Color(0.24, 0.92, 1.0), false)
 
 func _server_begin_countdown() -> void:
 	var gm: Dictionary = ModConfigLoader.get_gamemode()
@@ -432,18 +494,20 @@ func _server_begin_countdown() -> void:
 	phase_timer = cd_sec
 	_last_countdown_sec = int(ceil(cd_sec)) + 1
 	fight_banner_timer = 0.0
+	sudden_death = false
 	match_winner_title = ""
 	match_winner_subtitle = ""
 	_server_reset_match_entities()
-	rpc("rpc_match_phase", match_phase, phase_timer, "", "", Color(0.24, 0.92, 1.0))
+	rpc("rpc_match_phase", match_phase, phase_timer, "", "", Color(0.24, 0.92, 1.0), false)
 
 func _server_begin_live_match(announce: bool = true) -> void:
 	var gm: Dictionary = ModConfigLoader.get_gamemode()
 	match_phase = GameConstants.MatchPhase.LIVE
 	phase_timer = maxf(float(gm.get("time_limit_sec", 600.0)), 30.0)
 	fight_banner_timer = 1.6 if announce else 0.0
+	sudden_death = false
 	_clock_sync_accum = 0.0
-	rpc("rpc_match_phase", match_phase, phase_timer, "FIGHT!" if announce else "", "", Color(0.28, 0.96, 0.62))
+	rpc("rpc_match_phase", match_phase, phase_timer, "FIGHT!" if announce else "", "", Color(0.28, 0.96, 0.62), false)
 	if announce:
 		rpc("rpc_play_global_sound", "flag_capture")
 
@@ -452,13 +516,11 @@ func _server_reset_match_entities() -> void:
 	team_scores[GameConstants.TeamId.BLUE] = 0
 	rpc("rpc_team_scores", 0, 0)
 
-	# Clear active rockets/grenades
 	for rid in _active_rockets.keys():
 		if is_instance_valid(_active_rockets[rid]):
 			_active_rockets[rid].queue_free()
 	_active_rockets.clear()
 
-	# Reset pickups & flags
 	if arena != null:
 		for item in arena.pickups:
 			item.set_available(true)
@@ -467,7 +529,6 @@ func _server_reset_match_entities() -> void:
 			flag.set_home()
 			rpc("rpc_flag_state", flag.team_id, flag.state, 0, flag.global_position, 0.0)
 
-	# Reset all players' stats & spawn freshly at team/arena spawns
 	for pid in players.keys():
 		var p: PlayerCharacter = players[pid]
 		if not is_instance_valid(p):
@@ -477,26 +538,47 @@ func _server_reset_match_entities() -> void:
 		p.carrying_flag_team = 0
 		_server_respawn_player(p)
 
+func _is_score_tied() -> bool:
+	if players.size() < 2:
+		return false
+	if ModConfigLoader.is_team_mode():
+		return int(team_scores.get(GameConstants.TeamId.RED, 0)) == int(team_scores.get(GameConstants.TeamId.BLUE, 0))
+	var top1: int = -99999
+	var top2: int = -99999
+	for pid in players.keys():
+		var p: PlayerCharacter = players[pid]
+		if not is_instance_valid(p):
+			continue
+		if p.frags >= top1:
+			top2 = top1
+			top1 = p.frags
+		elif p.frags > top2:
+			top2 = p.frags
+	return top1 == top2
+
 func _server_check_win_conditions() -> void:
 	if not is_server or match_phase != GameConstants.MatchPhase.LIVE:
 		return
+	# In Sudden Death Overtime, any score breaking the tie immediately wins!
+	if sudden_death:
+		if not _is_score_tied():
+			_server_queue_match_end("Sudden Death Overtime Victory!")
+		return
+
 	var gm: Dictionary = ModConfigLoader.get_gamemode()
 	if ModConfigLoader.is_ctf_mode():
 		var cap_lim: int = int(gm.get("capture_limit", 5))
 		var cap_pts: int = int(gm.get("capture_points", 10))
 		var target_score: int = cap_lim * cap_pts
 		if target_score > 0:
-			if int(team_scores.get(GameConstants.TeamId.RED, 0)) >= target_score:
-				_server_finish_match("Capture Limit Reached")
-				return
-			if int(team_scores.get(GameConstants.TeamId.BLUE, 0)) >= target_score:
-				_server_finish_match("Capture Limit Reached")
+			if int(team_scores.get(GameConstants.TeamId.RED, 0)) >= target_score or int(team_scores.get(GameConstants.TeamId.BLUE, 0)) >= target_score:
+				_server_queue_match_end("Capture Limit Reached")
 				return
 	elif ModConfigLoader.is_team_mode():
 		var flim_t: int = int(gm.get("frag_limit", 50))
 		if flim_t > 0:
 			if int(team_scores.get(GameConstants.TeamId.RED, 0)) >= flim_t or int(team_scores.get(GameConstants.TeamId.BLUE, 0)) >= flim_t:
-				_server_finish_match("Score Limit Reached")
+				_server_queue_match_end("Score Limit Reached")
 				return
 	else:
 		var flim: int = int(gm.get("frag_limit", 25))
@@ -504,17 +586,10 @@ func _server_check_win_conditions() -> void:
 			for pid in players.keys():
 				var p: PlayerCharacter = players[pid]
 				if is_instance_valid(p) and p.frags >= flim:
-					_server_finish_match("Frag Limit Reached (%d Frags)" % flim)
+					_server_queue_match_end("Frag Limit Reached (%d Frags)" % flim)
 					return
 
-func _server_finish_match(reason: String) -> void:
-	if match_phase == GameConstants.MatchPhase.POSTMATCH:
-		return
-	var gm: Dictionary = ModConfigLoader.get_gamemode()
-	match_phase = GameConstants.MatchPhase.POSTMATCH
-	phase_timer = maxf(float(gm.get("postmatch_sec", 12.0)), 4.0)
-	fight_banner_timer = 0.0
-
+func _compute_winner_summary(reason: String) -> Dictionary:
 	var w_title: String = "MATCH COMPLETE"
 	var w_sub: String = reason
 	var w_col := Color(0.24, 0.92, 1.0)
@@ -552,12 +627,40 @@ func _server_finish_match(reason: String) -> void:
 			w_title = "MATCH DRAW!"
 			w_sub = reason
 			w_col = Color(0.75, 0.86, 0.96)
+	return {"title": w_title, "sub": w_sub, "color": w_col}
 
-	match_winner_title = w_title
-	match_winner_subtitle = w_sub
-	match_winner_color = w_col
-	rpc("rpc_match_phase", match_phase, phase_timer, w_title, w_sub, w_col)
+func _server_queue_match_end(reason: String, skip_delay: bool = false) -> void:
+	if match_phase == GameConstants.MatchPhase.ENDING or match_phase == GameConstants.MatchPhase.POSTMATCH:
+		return
+	var summary: Dictionary = _compute_winner_summary(reason)
+	match_winner_title = str(summary["title"])
+	match_winner_subtitle = str(summary["sub"])
+	match_winner_color = summary["color"] as Color
+	sudden_death = false
+
+	if skip_delay:
+		_server_enter_postmatch()
+		return
+
+	# Q3 INTERMISSION_DELAY_TIME: let everyone witness the winning frag / flag capture for 2.5s!
+	match_phase = GameConstants.MatchPhase.ENDING
+	phase_timer = 2.5
+	fight_banner_timer = 0.0
+	rpc("rpc_match_phase", match_phase, phase_timer, match_winner_title, match_winner_subtitle, match_winner_color, false)
 	rpc("rpc_play_global_sound", "flag_capture")
+
+func _server_enter_postmatch() -> void:
+	var gm: Dictionary = ModConfigLoader.get_gamemode()
+	match_phase = GameConstants.MatchPhase.POSTMATCH
+	phase_timer = maxf(float(gm.get("postmatch_sec", 12.0)), 5.0)
+	_intermission_elapsed = 0.0
+	fight_banner_timer = 0.0
+	for pid in players.keys():
+		var p: PlayerCharacter = players[pid]
+		if is_instance_valid(p):
+			p.is_ready = p.is_bot
+	rpc("rpc_match_phase", match_phase, phase_timer, match_winner_title, match_winner_subtitle, match_winner_color, false)
+	lobby_updated.emit()
 
 func request_class_change(new_class_id: String) -> void:
 	if not ModConfigLoader.uses_classes() or not ModConfigLoader.classes.has(new_class_id):
@@ -702,14 +805,25 @@ func _process(delta: float) -> void:
 		return
 	if fight_banner_timer > 0.0:
 		fight_banner_timer = maxf(fight_banner_timer - delta, 0.0)
-	if not is_server and match_phase != GameConstants.MatchPhase.LOBBY and phase_timer > 0.0:
+	if not is_server and match_phase != GameConstants.MatchPhase.LOBBY and match_phase != GameConstants.MatchPhase.WARMUP and not sudden_death and phase_timer > 0.0:
 		phase_timer = maxf(phase_timer - delta, 0.0)
+
+	# Gentle scenic drift on panoramic intermission / lobby camera
+	if (match_phase == GameConstants.MatchPhase.LOBBY or match_phase == GameConstants.MatchPhase.POSTMATCH) and _intermission_cam != null and is_instance_valid(_intermission_cam) and arena != null:
+		_intermission_cam_t += delta * 0.28
+		var base_xf: Transform3D = arena.intermission_camera_xform
+		if base_xf != Transform3D.IDENTITY:
+			var sway: Vector3 = base_xf.basis.x * (sin(_intermission_cam_t) * 2.4) + Vector3(0.0, cos(_intermission_cam_t * 0.7) * 0.6, 0.0)
+			var cam_pos: Vector3 = base_xf.origin + sway
+			var look_pt := Vector3(0.0, 2.4, 0.0)
+			_intermission_cam.global_transform = Transform3D(Basis.looking_at((look_pt - cam_pos).normalized(), Vector3.UP), cam_pos)
 
 	var lp: PlayerCharacter = get_local_player()
 	if lp != null and lp.alive:
 		lp.yaw = _local_yaw
 		lp.pitch = _local_pitch
-		var zooming: bool = (match_phase == GameConstants.MatchPhase.LIVE) and Input.is_action_pressed("zoom") and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED
+		var can_zoom: bool = (match_phase == GameConstants.MatchPhase.LIVE or match_phase == GameConstants.MatchPhase.WARMUP)
+		var zooming: bool = can_zoom and Input.is_action_pressed("zoom") and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED
 		lp.update_local_camera(delta, ModConfigLoader.get_weapon(lp.active_weapon), zooming)
 
 	# Keep carried CTF flags visually locked to their carriers
@@ -746,11 +860,11 @@ func _physics_process(delta: float) -> void:
 func _server_physics_tick(dt: float) -> void:
 	server_tick += 1
 
-	# Handle non-LIVE match phases cleanly before running combat simulation
 	if match_phase == GameConstants.MatchPhase.LOBBY:
 		return
 
 	if match_phase == GameConstants.MatchPhase.POSTMATCH:
+		_intermission_elapsed += dt
 		phase_timer -= dt
 		_clock_sync_accum += dt
 		if _clock_sync_accum >= 0.5:
@@ -759,6 +873,13 @@ func _server_physics_tick(dt: float) -> void:
 				rpc("rpc_match_clock", phase_timer)
 		if phase_timer <= 0.0:
 			_server_begin_countdown()
+		return
+
+	if match_phase == GameConstants.MatchPhase.ENDING:
+		# Q3 Intermission Delay: keep 3D world alive briefly so everyone sees the winning frag/cap!
+		phase_timer -= dt
+		if phase_timer <= 0.0:
+			_server_enter_postmatch()
 		return
 
 	if match_phase == GameConstants.MatchPhase.COUNTDOWN:
@@ -776,17 +897,25 @@ func _server_physics_tick(dt: float) -> void:
 			_server_begin_live_match(true)
 		return
 
-	# MatchPhase.LIVE: Tick match clock & check time limit
-	phase_timer -= dt
-	_clock_sync_accum += dt
-	if _clock_sync_accum >= 0.5:
-		_clock_sync_accum = 0.0
-		if multiplayer.get_peers().size() > 0:
-			rpc("rpc_match_clock", phase_timer)
-	if phase_timer <= 0.0:
-		phase_timer = 0.0
-		_server_finish_match("Time Limit Reached")
-		return
+	# MatchPhase.LIVE: Tick match clock & handle Sudden Death Overtime when tied!
+	if match_phase == GameConstants.MatchPhase.LIVE:
+		if not sudden_death:
+			phase_timer -= dt
+			_clock_sync_accum += dt
+			if _clock_sync_accum >= 0.5:
+				_clock_sync_accum = 0.0
+				if multiplayer.get_peers().size() > 0:
+					rpc("rpc_match_clock", phase_timer)
+			if phase_timer <= 0.0:
+				phase_timer = 0.0
+				if _is_score_tied():
+					sudden_death = true
+					rpc("rpc_match_phase", match_phase, 0.0, "SUDDEN DEATH!", "Next score wins!", Color(1.0, 0.34, 0.22), true)
+					rpc("rpc_play_global_sound", "flag_pickup")
+					rpc("rpc_killfeed", "TIME EXPIRED TIED — SUDDEN DEATH OVERTIME!", Color(1.0, 0.42, 0.20))
+				else:
+					_server_queue_match_end("Time Limit Reached")
+					return
 
 	# 1. Tick pickups & respawns
 	for item in arena.pickups:
@@ -897,7 +1026,8 @@ func _client_physics_tick(dt: float) -> void:
 		rpc_id(1, "rpc_ping", Time.get_ticks_msec())
 
 	var lp: PlayerCharacter = get_local_player()
-	if lp == null or not lp.alive or match_phase != GameConstants.MatchPhase.LIVE:
+	var can_move: bool = (match_phase == GameConstants.MatchPhase.LIVE or match_phase == GameConstants.MatchPhase.WARMUP)
+	if lp == null or not lp.alive or not can_move:
 		return
 
 	var render_tick: float = _estimated_server_tick - float(GameConstants.INTERP_DELAY_TICKS)
@@ -1721,7 +1851,7 @@ func _on_peer_connected(peer_id: int) -> void:
 		rpc_id(peer_id, "rpc_pickup_state", item.pickup_id, item.is_available)
 	for flag in arena.flags:
 		rpc_id(peer_id, "rpc_flag_state", flag.team_id, flag.state, flag.carrier_id, flag.global_position, flag.return_timer)
-	rpc_id(peer_id, "rpc_match_phase", match_phase, phase_timer, match_winner_title, match_winner_subtitle, match_winner_color)
+	rpc_id(peer_id, "rpc_match_phase", match_phase, phase_timer, match_winner_title, match_winner_subtitle, match_winner_color, sudden_death)
 
 func _on_peer_disconnected(peer_id: int) -> void:
 	if not is_server:
@@ -2158,17 +2288,21 @@ func rpc_match_phase(
 	timer_sec: float,
 	winner_title: String,
 	winner_subtitle: String,
-	winner_color: Color
+	winner_color: Color,
+	is_sudden_death: bool = false
 ) -> void:
 	match_phase = new_phase
 	phase_timer = timer_sec
-	if new_phase == GameConstants.MatchPhase.LIVE and winner_title == "FIGHT!":
-		fight_banner_timer = 1.6
+	sudden_death = is_sudden_death
+	if new_phase == GameConstants.MatchPhase.LIVE and (winner_title == "FIGHT!" or winner_title == "SUDDEN DEATH!"):
+		fight_banner_timer = 2.0
 	elif new_phase != GameConstants.MatchPhase.LIVE:
 		fight_banner_timer = 0.0
 	match_winner_title = winner_title
 	match_winner_subtitle = winner_subtitle
 	match_winner_color = winner_color
+	var use_scenic: bool = (new_phase == GameConstants.MatchPhase.LOBBY or new_phase == GameConstants.MatchPhase.POSTMATCH)
+	_set_scenic_camera_active(use_scenic)
 	match_phase_changed.emit(new_phase, winner_title, winner_subtitle)
 
 @rpc("authority", "call_remote", "unreliable")
@@ -2189,7 +2323,9 @@ func rpc_player_lobby_state(pid: int, new_team: int, new_class: String, ready_fl
 
 @rpc("any_peer", "call_remote", "reliable")
 func rpc_toggle_ready() -> void:
-	if not is_server or match_phase != GameConstants.MatchPhase.LOBBY:
+	if not is_server:
+		return
+	if match_phase != GameConstants.MatchPhase.LOBBY and match_phase != GameConstants.MatchPhase.POSTMATCH:
 		return
 	_server_toggle_player_ready(multiplayer.get_remote_sender_id())
 

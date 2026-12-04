@@ -396,10 +396,19 @@ func _process(delta: float) -> void:
 	if not visible or match_manager == null or DisplayServer.get_name() == "headless":
 		return
 
-	# Authoritative Match Clock (countdown during COUNTDOWN/LIVE)
-	if match_manager.match_phase == GameConstants.MatchPhase.COUNTDOWN:
+	# Authoritative Match Clock (WARMUP / STARTING / OVERTIME / LIVE countdown)
+	if match_manager.match_phase == GameConstants.MatchPhase.WARMUP:
+		_lbl_match_clock.text = "WARMUP"
+		_lbl_match_clock.add_theme_color_override("font_color", Color(0.30, 0.94, 1.0))
+	elif match_manager.match_phase == GameConstants.MatchPhase.COUNTDOWN:
 		_lbl_match_clock.text = "STARTING %d" % maxi(int(ceil(match_manager.phase_timer)), 1)
 		_lbl_match_clock.add_theme_color_override("font_color", Color(1.0, 0.78, 0.22))
+	elif match_manager.match_phase == GameConstants.MatchPhase.ENDING:
+		_lbl_match_clock.text = "FINAL"
+		_lbl_match_clock.add_theme_color_override("font_color", Color(1.0, 0.84, 0.24))
+	elif match_manager.sudden_death:
+		_lbl_match_clock.text = "OVERTIME"
+		_lbl_match_clock.add_theme_color_override("font_color", Color(1.0, 0.30, 0.22))
 	else:
 		var rem_sec: int = maxi(int(ceil(match_manager.phase_timer)), 0)
 		var mins: int = rem_sec / 60
@@ -422,14 +431,18 @@ func _process(delta: float) -> void:
 			_crosshair.trigger_damage_flash()
 		_prev_health = lp.health if lp.alive else lp.max_health
 
-		if match_manager.match_phase == GameConstants.MatchPhase.COUNTDOWN:
+		if match_manager.match_phase == GameConstants.MatchPhase.ENDING:
+			_lbl_respawn.text = "%s\n%s" % [match_manager.match_winner_title, match_manager.match_winner_subtitle]
+			_lbl_respawn.add_theme_color_override("font_color", match_manager.match_winner_color)
+			_crosshair.visible = false
+		elif match_manager.match_phase == GameConstants.MatchPhase.COUNTDOWN:
 			var cd_n: int = maxi(int(ceil(match_manager.phase_timer)), 1)
 			_lbl_respawn.text = "MATCH STARTING IN  %d" % cd_n
 			_lbl_respawn.add_theme_color_override("font_color", Color(1.0, 0.82, 0.24))
 			_crosshair.visible = true
 		elif match_manager.fight_banner_timer > 0.0:
-			_lbl_respawn.text = "FIGHT!"
-			_lbl_respawn.add_theme_color_override("font_color", Color(0.28, 1.0, 0.58))
+			_lbl_respawn.text = "SUDDEN DEATH! NEXT SCORE WINS!" if match_manager.sudden_death else "FIGHT!"
+			_lbl_respawn.add_theme_color_override("font_color", Color(1.0, 0.34, 0.22) if match_manager.sudden_death else Color(0.28, 1.0, 0.58))
 			_crosshair.visible = true
 		elif lp.alive:
 			_lbl_respawn.text = ""
@@ -458,6 +471,8 @@ func _process(delta: float) -> void:
 			_lbl_match_leader.add_theme_color_override("font_color", GameConstants.get_team_color(GameConstants.TeamId.BLUE))
 			if lp.carrying_flag_team != 0:
 				_lbl_flag_banner.text = "YOU HAVE THE %s FLAG! RETURN TO YOUR UPPER BATTLEMENT PAD!" % GameConstants.get_team_name(lp.carrying_flag_team)
+			elif match_manager.match_phase == GameConstants.MatchPhase.WARMUP:
+				_lbl_flag_banner.text = "WARMUP FREE-ROAM  —  Press Esc for Lobby or Start Match"
 			else:
 				_lbl_flag_banner.text = ""
 		else:
@@ -471,7 +486,7 @@ func _process(delta: float) -> void:
 			if top_p != null:
 				_lbl_match_leader.text = "LEAD %s (%d)" % [top_p.display_name.left(10), top_p.frags]
 				_lbl_match_leader.add_theme_color_override("font_color", Color(1.0, 0.78, 0.24))
-			_lbl_flag_banner.text = ""
+			_lbl_flag_banner.text = "WARMUP FREE-ROAM  —  Press Esc for Lobby or Start Match" if match_manager.match_phase == GameConstants.MatchPhase.WARMUP else ""
 
 		# Team / Class badge for class-based mods
 		if ModConfigLoader.uses_classes():

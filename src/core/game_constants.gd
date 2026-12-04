@@ -33,12 +33,14 @@ enum TeamId {
 	BLUE = 2,
 }
 
-# Authoritative match lifecycle phases (synced to all clients)
+# Authoritative match lifecycle phases (inspired by Quake 3 Arena's warmup/live/intermission flow)
 enum MatchPhase {
 	LOBBY = 0,
-	COUNTDOWN = 1,
-	LIVE = 2,
-	POSTMATCH = 3,
+	WARMUP = 1,
+	COUNTDOWN = 2,
+	LIVE = 3,
+	ENDING = 4,
+	POSTMATCH = 5,
 }
 
 static func get_team_color(team_id: int) -> Color:

@@ -18,6 +18,7 @@ var capture_zones: Dictionary = {} # team_id: int -> Vector3
 var nav_region: NavigationRegion3D
 var off_mesh_links: Array[NavigationLink3D] = []
 var world_environment: WorldEnvironment
+var intermission_camera_xform: Transform3D = Transform3D.IDENTITY
 
 var _mat_floor: StandardMaterial3D
 var _mat_wall: StandardMaterial3D
@@ -52,6 +53,8 @@ func build_arena(layout: String = "foundry") -> void:
 
 	if layout == "twinforts":
 		_build_twinforts_layout(geo_root)
+		var tf_eye := Vector3(0.0, 12.2, -16.0)
+		intermission_camera_xform = Transform3D(Basis.looking_at((Vector3(0.0, 2.5, 0.0) - tf_eye).normalized(), Vector3.UP), tf_eye)
 		_bake_navigation()
 		return
 
@@ -64,6 +67,8 @@ func build_arena(layout: String = "foundry") -> void:
 	_build_pickups()
 	_build_spawn_points()
 	_build_nav_links()
+	var fn_eye := Vector3(-16.5, 9.8, -14.5)
+	intermission_camera_xform = Transform3D(Basis.looking_at((Vector3(0.0, 2.8, 0.0) - fn_eye).normalized(), Vector3.UP), fn_eye)
 	_bake_navigation()
 
 func set_graphics_preset(ultra_2026: bool) -> void:

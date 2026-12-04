@@ -8,6 +8,7 @@ signal join_requested(host_ip: String, port: int, player_name: String, variant: 
 signal mod_selected(mod_id: String)
 signal class_selected(class_id: String)
 signal start_match_requested()
+signal warmup_requested()
 signal return_to_lobby_requested()
 signal end_match_requested()
 signal ready_toggled()
@@ -38,6 +39,7 @@ var _lobby_class_row: HBoxContainer
 var _lobby_roster_box: VBoxContainer
 var _lobby_host_controls: HBoxContainer
 var _lobby_start_btn: Button
+var _lobby_warmup_btn: Button
 var _lobby_ready_btn: Button
 
 var _post_title_lbl: Label
@@ -45,8 +47,10 @@ var _post_sub_lbl: Label
 var _post_scores_box: VBoxContainer
 var _post_timer_lbl: Label
 var _post_rematch_btn: Button
+var _post_ready_btn: Button
 var _post_lobby_btn: Button
 var _pause_end_btn: Button
+var _pause_lobby_btn: Button
 
 var _loading_map_label: Label
 var _loading_stage_label: Label
@@ -185,17 +189,20 @@ func update_loading(progress_01: float, stage_text: String) -> void:
 	if not stage_text.is_empty():
 		_loading_stage_label.text = stage_text
 
-func show_pause(is_server_host: bool) -> void:
+func show_pause(is_server_host: bool, in_warmup: bool = false) -> void:
 	if DisplayServer.get_name() == "headless":
 		return
 	visible = true
 	_backdrop.visible = true
-	_backdrop.color = Color(0.04, 0.055, 0.08, 0.88)
+	_backdrop.color = Color(0.04, 0.055, 0.08, 0.80)
 	_hide_all_panels()
 	_pause_panel.visible = true
 	_pause_bot_row.visible = is_server_host
 	if _pause_end_btn != null:
 		_pause_end_btn.visible = is_server_host
+		_pause_end_btn.text = "Start Match Now (Exit Warmup)" if in_warmup else "End Match Now (Show Results)"
+	if _pause_lobby_btn != null:
+		_pause_lobby_btn.visible = is_server_host
 	if _pause_class_btn != null:
 		_pause_class_btn.visible = ModConfigLoader.uses_classes()
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
@@ -214,7 +221,7 @@ func show_lobby(mm: MatchManager) -> void:
 		return
 	visible = true
 	_backdrop.visible = true
-	_backdrop.color = Color(0.03, 0.045, 0.07, 0.78)
+	_backdrop.color = Color(0.03, 0.045, 0.07, 0.52)
 	_hide_all_panels()
 	_lobby_panel.visible = true
 	refresh_lobby(mm)
@@ -312,6 +319,8 @@ func refresh_lobby(mm: MatchManager) -> void:
 
 	_lobby_host_controls.visible = mm.is_server
 	_lobby_start_btn.visible = mm.is_server
+	if _lobby_warmup_btn != null:
+		_lobby_warmup_btn.visible = mm.is_server
 	_lobby_ready_btn.visible = not mm.is_server
 	if lp != null and not mm.is_server:
 		_lobby_ready_btn.text = "Unready" if lp.is_ready else "Ready Up"
@@ -321,7 +330,7 @@ func show_postmatch(mm: MatchManager) -> void:
 		return
 	visible = true
 	_backdrop.visible = true
-	_backdrop.color = Color(0.03, 0.045, 0.07, 0.86)
+	_backdrop.color = Color(0.03, 0.045, 0.07, 0.56)
 	_hide_all_panels()
 	_postmatch_panel.visible = true
 
@@ -356,19 +365,25 @@ func show_postmatch(mm: MatchManager) -> void:
 		var p: PlayerCharacter = list[i]
 		var row := Label.new()
 		var mvp_s: String = "  [MVP]" if i == 0 and p.frags > 0 else ""
+		var rdy_s: String = "  [READY]" if (not p.is_bot and p.is_ready) else ""
 		if is_teams:
 			var ttag: String = GameConstants.get_team_name(p.team_id)
 			var clbl: String = p.class_id.to_upper().left(10) if not p.class_id.is_empty() else "-"
-			row.text = "%-4s  %-18s  %-10s  %4d    %4d%s" % [ttag, p.display_name.left(18), clbl, p.frags, p.deaths, mvp_s]
+			row.text = "%-4s  %-18s  %-10s  %4d    %4d%s%s" % [ttag, p.display_name.left(18), clbl, p.frags, p.deaths, mvp_s, rdy_s]
 			row.add_theme_color_override("font_color", Color(1.0, 0.90, 0.36) if p.player_id == mm.local_player_id else GameConstants.get_team_color(p.team_id).lerp(Color.WHITE, 0.35))
 		else:
-			row.text = "#%-3d  %-22s  %4d     %4d%s" % [i + 1, p.display_name.left(20), p.frags, p.deaths, mvp_s]
+			row.text = "#%-3d  %-22s  %4d     %4d%s%s" % [i + 1, p.display_name.left(20), p.frags, p.deaths, mvp_s, rdy_s]
 			row.add_theme_color_override("font_color", Color(1.0, 0.90, 0.36) if p.player_id == mm.local_player_id else Color(0.92, 0.95, 0.98))
 		row.add_theme_font_size_override("font_size", 14)
 		_post_scores_box.add_child(row)
 
 	_post_rematch_btn.visible = mm.is_server
 	_post_lobby_btn.visible = mm.is_server
+	if _post_ready_btn != null:
+		_post_ready_btn.visible = not mm.is_server
+		var lp_p: PlayerCharacter = mm.get_local_player()
+		if lp_p != null:
+			_post_ready_btn.text = "Ready (Cancel)" if lp_p.is_ready else "Ready for Rematch"
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 
 func update_postmatch_timer(sec_remaining: float) -> void:
@@ -739,6 +754,12 @@ func _build_ui() -> void:
 	_pause_end_btn.pressed.connect(func() -> void: end_match_requested.emit())
 	pbox.add_child(_pause_end_btn)
 
+	_pause_lobby_btn = Button.new()
+	_pause_lobby_btn.text = "Return to Match Lobby"
+	_pause_lobby_btn.visible = false
+	_pause_lobby_btn.pressed.connect(func() -> void: return_to_lobby_requested.emit())
+	pbox.add_child(_pause_lobby_btn)
+
 	var disc_btn := Button.new()
 	disc_btn.text = "Disconnect to Menu"
 	disc_btn.custom_minimum_size = Vector2(0, 38)
@@ -836,6 +857,13 @@ func _build_ui() -> void:
 	_lobby_start_btn.pressed.connect(func() -> void: start_match_requested.emit())
 	lb_actions.add_child(_lobby_start_btn)
 
+	_lobby_warmup_btn = Button.new()
+	_lobby_warmup_btn.text = "Warmup Free-Roam"
+	_lobby_warmup_btn.custom_minimum_size = Vector2(155, 42)
+	_lobby_warmup_btn.add_theme_color_override("font_color", Color(0.32, 0.92, 1.0))
+	_lobby_warmup_btn.pressed.connect(func() -> void: warmup_requested.emit())
+	lb_actions.add_child(_lobby_warmup_btn)
+
 	_lobby_ready_btn = Button.new()
 	_lobby_ready_btn.text = "Ready Up"
 	_lobby_ready_btn.custom_minimum_size = Vector2(0, 42)
@@ -906,6 +934,14 @@ func _build_ui() -> void:
 	_post_rematch_btn.add_theme_color_override("font_color", Color(0.28, 1.0, 0.62))
 	_post_rematch_btn.pressed.connect(func() -> void: start_match_requested.emit())
 	pm_actions.add_child(_post_rematch_btn)
+
+	_post_ready_btn = Button.new()
+	_post_ready_btn.text = "Ready for Rematch"
+	_post_ready_btn.custom_minimum_size = Vector2(0, 42)
+	_post_ready_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_post_ready_btn.add_theme_color_override("font_color", Color(0.32, 0.94, 1.0))
+	_post_ready_btn.pressed.connect(func() -> void: ready_toggled.emit())
+	pm_actions.add_child(_post_ready_btn)
 
 	_post_lobby_btn = Button.new()
 	_post_lobby_btn.text = "Return to Lobby"

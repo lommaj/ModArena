@@ -36,10 +36,17 @@ func _ready() -> void:
 	menu.mod_selected.connect(_on_mod_selected)
 	menu.class_selected.connect(_on_class_selected)
 	menu.start_match_requested.connect(func() -> void: match_manager.request_start_match())
-	menu.return_to_lobby_requested.connect(func() -> void: match_manager.request_return_to_lobby())
+	menu.warmup_requested.connect(func() -> void: match_manager.request_enter_warmup())
+	menu.return_to_lobby_requested.connect(func() -> void:
+		_paused = false
+		match_manager.request_return_to_lobby()
+	)
 	menu.end_match_requested.connect(func() -> void:
 		_paused = false
-		match_manager.request_end_match()
+		if match_manager.match_phase == GameConstants.MatchPhase.WARMUP:
+			match_manager.request_start_match()
+		else:
+			match_manager.request_end_match()
 	)
 	menu.ready_toggled.connect(func() -> void: match_manager.request_toggle_ready())
 	menu.team_selected.connect(func(tid: int) -> void: match_manager.request_team_change(tid))
@@ -138,7 +145,8 @@ func _unhandled_input(event: InputEvent) -> void:
 		return
 
 	var in_playable_phase: bool = (
-		match_manager.match_phase == GameConstants.MatchPhase.LIVE
+		match_manager.match_phase == GameConstants.MatchPhase.WARMUP
+		or match_manager.match_phase == GameConstants.MatchPhase.LIVE
 		or match_manager.match_phase == GameConstants.MatchPhase.COUNTDOWN
 	)
 
@@ -161,7 +169,7 @@ func _unhandled_input(event: InputEvent) -> void:
 				_on_resume_requested()
 			else:
 				_paused = true
-				menu.show_pause(match_manager.is_server)
+				menu.show_pause(match_manager.is_server, match_manager.match_phase == GameConstants.MatchPhase.WARMUP)
 
 func _on_mod_selected(mod_id: String) -> void:
 	ModConfigLoader.set_active_mod(mod_id, false)
@@ -184,7 +192,7 @@ func _on_match_phase_changed(phase: int, _winner_title: String, _winner_subtitle
 		GameConstants.MatchPhase.LOBBY:
 			hud.visible = false
 			menu.show_lobby(match_manager)
-		GameConstants.MatchPhase.COUNTDOWN, GameConstants.MatchPhase.LIVE:
+		GameConstants.MatchPhase.WARMUP, GameConstants.MatchPhase.COUNTDOWN, GameConstants.MatchPhase.LIVE, GameConstants.MatchPhase.ENDING:
 			menu.hide_all()
 			hud.visible = true
 		GameConstants.MatchPhase.POSTMATCH:
@@ -196,6 +204,8 @@ func _on_lobby_updated() -> void:
 		return
 	if _in_match and menu.is_lobby_visible():
 		menu.refresh_lobby(match_manager)
+	elif _in_match and menu.is_postmatch_visible():
+		menu.show_postmatch(match_manager)
 
 func _toggle_debug_overlay() -> void:
 	_debug_on = not _debug_on
