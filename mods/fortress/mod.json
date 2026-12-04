@@ -1,0 +1,15 @@
+{
+  "schema_version": "1.0",
+  "id": "fortress",
+  "name": "QuankFree Fortress (Example Mod)",
+  "version": "1.0.0",
+  "author": "QuankFree",
+  "license": "MIT",
+  "scope": "gamemode",
+  "description": "Team-based Capture the Flag inspired by Q3F: 4 classes (Recon, Soldier, Sniper, Grenadier), shotguns, nailgun, bouncing grenades, and primed conc-jumping.",
+  "default_map": "ctf_twinforts",
+  "default_gamemode": "ctf",
+  "depends_on": ["core"],
+  "client_only": false,
+  "server_required": true
+}

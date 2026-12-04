@@ -1,0 +1,16 @@
+{
+  "id": "recon",
+  "order": 1,
+  "display_name": "RECON",
+  "role_tag": "Flag Runner / Conc-Jumper",
+  "description": "Fastest class in the arena. Armed with Single Shotgun, Nailgun, and Concussion Grenades for huge conc-jumps across the courtyard.",
+  "max_health": 75.0,
+  "max_armor": 50.0,
+  "spawn_armor": 25.0,
+  "armor_absorb": 0.35,
+  "speed_scale": 1.32,
+  "variant": "commando",
+  "weapons": ["single_shotgun", "nailgun"],
+  "grenade": "conc",
+  "grenade_count": 3
+}

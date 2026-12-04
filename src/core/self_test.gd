@@ -186,6 +186,28 @@ static func run(host_node: Node) -> int:
 		push_error("[SelfTest] PbrTextureFactory failed to generate albedo + normal maps for '%s'" % core_mats[0])
 		failures += 1
 
+	# 11. Mod Discovery & QuankFree Fortress Example Mod verification
+	var mod_ids: PackedStringArray = ModConfigLoader.get_mod_ids()
+	if not mod_ids.has("core") or not mod_ids.has("fortress"):
+		push_error("[SelfTest] ModConfigLoader failed to discover 'core' and 'fortress' mods: %s" % str(mod_ids))
+		failures += 1
+	else:
+		ModConfigLoader.set_active_mod("fortress", false)
+		if not ModConfigLoader.is_team_mode() or not ModConfigLoader.uses_classes() or not ModConfigLoader.is_ctf_mode():
+			push_error("[SelfTest] Fortress mod did not activate Team/Class/CTF mode flags.")
+			failures += 1
+		if ModConfigLoader.get_class_ids().size() < 4:
+			push_error("[SelfTest] Fortress mod expected >= 4 classes, got %d" % ModConfigLoader.get_class_ids().size())
+			failures += 1
+		if ModConfigLoader.get_grenade("conc").is_empty() or ModConfigLoader.get_grenade("frag").is_empty():
+			push_error("[SelfTest] Fortress mod missing frag or conc grenade definitions.")
+			failures += 1
+		var tf_arena: ArenaBuilder = MapLoader.load_map(test_world, "ctf_twinforts")
+		if tf_arena.flags.size() != 2 or tf_arena.capture_zones.size() != 2 or tf_arena.nav_region == null or tf_arena.nav_region.navigation_mesh == null:
+			push_error("[SelfTest] TwinForts CTF arena missing flags/capture zones/NavMesh.")
+			failures += 1
+		ModConfigLoader.set_active_mod("core", false)
+
 	test_world.queue_free()
 
 	if failures == 0:

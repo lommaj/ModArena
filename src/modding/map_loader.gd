@@ -14,7 +14,8 @@ static func load_map(parent: Node3D, map_id: String = "dm_foundry") -> ArenaBuil
 	parent.add_child(arena)
 
 	if cfg.is_empty() or bool(cfg.get("procedural", true)):
-		arena.build_arena()
+		var layout_name: String = str(cfg.get("layout", "foundry"))
+		arena.build_arena(layout_name)
 		return arena
 
 	var geo_path: String = str(cfg.get("geometry", ""))

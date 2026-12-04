@@ -1,0 +1,13 @@
+{
+  "id": "ffa",
+  "display_name": "Free For All",
+  "teams": false,
+  "uses_classes": false,
+  "ctf_enabled": false,
+  "friendly_fire": true,
+  "frag_limit": 25,
+  "respawn_delay_sec": 2.4,
+  "spawn_health": 100.0,
+  "spawn_armor": 25.0,
+  "spawn_weapons": ["railgun", "rocket_launcher"]
+}

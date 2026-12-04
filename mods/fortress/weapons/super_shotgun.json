@@ -1,0 +1,20 @@
+{
+  "id": "super_shotgun",
+  "slot": 2,
+  "display_name": "SUPER SHOTGUN",
+  "fire_mode": "pellet_spread",
+  "pellet_count": 14,
+  "spread_deg": 7.0,
+  "damage_per_pellet": 7.8,
+  "fire_cooldown": 0.86,
+  "range": 62.0,
+  "lag_compensated": true,
+  "max_rewind_ms": 250.0,
+  "knockback_force": 9.5,
+  "ragdoll_impulse": 30.0,
+  "recoil_kick": 0.28,
+  "sound_fire": "shotgun_fire",
+  "visual_style": "super_shotgun",
+  "accent_color": [1.0, 0.56, 0.18],
+  "zoom_fov": 72.0
+}

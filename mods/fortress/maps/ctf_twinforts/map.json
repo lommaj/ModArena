@@ -1,0 +1,10 @@
+{
+  "schema_version": "1.0",
+  "id": "ctf_twinforts",
+  "display_name": "Twin Forts",
+  "author": "QuankFree",
+  "supported_modes": ["ctf", "tdm"],
+  "procedural": true,
+  "layout": "twinforts",
+  "geometry": ""
+}

@@ -1,0 +1,15 @@
+{
+  "schema_version": "1.0",
+  "id": "core",
+  "name": "QuankFree Arena (Base)",
+  "version": "1.0.0",
+  "author": "QuankFree",
+  "license": "MIT",
+  "scope": "gameplay",
+  "description": "Classic 128Hz Free-For-All arena with Railgun instagib, Rocket Launcher, and dismemberment.",
+  "default_map": "dm_foundry",
+  "default_gamemode": "ffa",
+  "depends_on": [],
+  "client_only": false,
+  "server_required": true
+}

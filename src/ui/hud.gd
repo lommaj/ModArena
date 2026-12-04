@@ -111,8 +111,10 @@ var _crosshair: CrosshairControl
 var _lbl_match_frags: Label
 var _lbl_match_clock: Label
 var _lbl_match_leader: Label
+var _lbl_flag_banner: Label
 
 # Vitals
+var _lbl_class_badge: Label
 var _lbl_health: Label
 var _health_bar: ProgressBar
 var _health_fill: StyleBoxFlat
@@ -129,6 +131,7 @@ var _speed_fill: StyleBoxFlat
 # Weapon dock
 var _lbl_slot_rail: Label
 var _lbl_slot_rocket: Label
+var _lbl_grenade: Label
 var _weapon_bar: ProgressBar
 var _weapon_fill: StyleBoxFlat
 var _lbl_zoom_badge: Label
@@ -185,13 +188,13 @@ func _build_ui() -> void:
 	_root.add_child(_crosshair)
 
 	# Top-Center Match Score & Clock Pill
-	var top_bar := _make_hud_panel(Color(0.05, 0.07, 0.10, 0.80))
+	var top_bar := _make_hud_panel(Color(0.05, 0.07, 0.10, 0.82))
 	top_bar.anchor_left = 0.5
 	top_bar.anchor_right = 0.5
 	top_bar.anchor_top = 0.0
 	top_bar.anchor_bottom = 0.0
-	top_bar.offset_left = -210
-	top_bar.offset_right = 210
+	top_bar.offset_left = -290
+	top_bar.offset_right = 290
 	top_bar.offset_top = 16
 	top_bar.offset_bottom = 58
 	_root.add_child(top_bar)
@@ -208,18 +211,28 @@ func _build_ui() -> void:
 	top_row.add_child(_lbl_match_clock)
 	top_row.add_child(_lbl_match_leader)
 
-	# Bottom-Left: Styled Health & Armor Bars
+	_lbl_flag_banner = _make_label("", 15, Color(1.0, 0.88, 0.24))
+	_lbl_flag_banner.set_anchors_preset(Control.PRESET_TOP_WIDE)
+	_lbl_flag_banner.offset_top = 86
+	_lbl_flag_banner.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_root.add_child(_lbl_flag_banner)
+
+	# Bottom-Left: Styled Health & Armor Bars (+ Class/Team badge for class mods)
 	var vitals := _make_hud_panel()
 	vitals.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
 	vitals.offset_left = 24
 	vitals.offset_bottom = -22
-	vitals.offset_right = 310
-	vitals.offset_top = -132
+	vitals.offset_right = 325
+	vitals.offset_top = -152
 	_root.add_child(vitals)
 
 	var v_col := VBoxContainer.new()
-	v_col.add_theme_constant_override("separation", 6)
+	v_col.add_theme_constant_override("separation", 5)
 	vitals.add_child(v_col)
+
+	_lbl_class_badge = _make_label("", 13, Color(0.32, 0.92, 1.0))
+	_lbl_class_badge.visible = false
+	v_col.add_child(_lbl_class_badge)
 
 	var hp_row := HBoxContainer.new()
 	hp_row.add_theme_constant_override("separation", 10)
@@ -284,13 +297,13 @@ func _build_ui() -> void:
 	var wep_panel := _make_hud_panel()
 	wep_panel.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
 	wep_panel.offset_right = -24
-	wep_panel.offset_left = -325
+	wep_panel.offset_left = -365
 	wep_panel.offset_bottom = -22
-	wep_panel.offset_top = -122
+	wep_panel.offset_top = -142
 	_root.add_child(wep_panel)
 
 	var w_col := VBoxContainer.new()
-	w_col.add_theme_constant_override("separation", 6)
+	w_col.add_theme_constant_override("separation", 5)
 	wep_panel.add_child(w_col)
 
 	var slot_row := HBoxContainer.new()
@@ -298,16 +311,21 @@ func _build_ui() -> void:
 	slot_row.add_theme_constant_override("separation", 14)
 	w_col.add_child(slot_row)
 
-	_lbl_slot_rail = _make_label("[1] RAILGUN", 17, Color(0.24, 0.90, 1.0))
-	_lbl_slot_rocket = _make_label("[2] ROCKET", 17, Color(0.55, 0.60, 0.68))
+	_lbl_slot_rail = _make_label("[1] RAILGUN", 16, Color(0.24, 0.90, 1.0))
+	_lbl_slot_rocket = _make_label("[2] ROCKET", 16, Color(0.55, 0.60, 0.68))
 	slot_row.add_child(_lbl_slot_rail)
 	slot_row.add_child(_lbl_slot_rocket)
+
+	_lbl_grenade = _make_label("", 13, Color(1.0, 0.65, 0.24))
+	_lbl_grenade.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	_lbl_grenade.visible = false
+	w_col.add_child(_lbl_grenade)
 
 	var w_bar_info: Dictionary = _make_styled_bar(0.0, 1.0, Color(0.24, 0.90, 1.0), 11)
 	_weapon_bar = w_bar_info["bar"]
 	_weapon_fill = w_bar_info["fill"]
 	_weapon_bar.value = 1.0
-	_weapon_bar.custom_minimum_size = Vector2(250, 11)
+	_weapon_bar.custom_minimum_size = Vector2(280, 11)
 	w_col.add_child(_weapon_bar)
 
 	var hint_row := HBoxContainer.new()
@@ -318,7 +336,7 @@ func _build_ui() -> void:
 	_lbl_zoom_badge = _make_label("ZOOM", 11, Color(0.24, 0.90, 1.0))
 	_lbl_zoom_badge.visible = false
 	hint_row.add_child(_lbl_zoom_badge)
-	var hint := _make_label("LMB Fire  |  RMB Zoom  |  Tab Scores  |  F3 Net", 11, Color(0.68, 0.74, 0.82))
+	var hint := _make_label("LMB Fire | RMB Zoom | G Grenade | B Class | Tab Scores", 11, Color(0.68, 0.74, 0.82))
 	hint_row.add_child(hint)
 
 	# Top-Right: Killfeed
@@ -402,31 +420,72 @@ func _process(delta: float) -> void:
 			_lbl_respawn.text = "ELIMINATED  |  RESPAWNING..."
 			_crosshair.visible = false
 
-		# Match bar (your frags + current leader)
-		_lbl_match_frags.text = "FRAGS %d" % lp.frags
-		var top_p: PlayerCharacter = null
-		for pid in match_manager.players.keys():
-			var p: PlayerCharacter = match_manager.players[pid]
-			if is_instance_valid(p) and (top_p == null or p.frags > top_p.frags):
-				top_p = p
-		if top_p != null:
-			_lbl_match_leader.text = "LEAD %s (%d)" % [top_p.display_name.left(10), top_p.frags]
+		# Match bar: Team CTF scores & Flag statuses OR classic FFA Frags & Leader
+		if ModConfigLoader.is_team_mode():
+			var red_sc: int = int(match_manager.team_scores.get(GameConstants.TeamId.RED, 0))
+			var blue_sc: int = int(match_manager.team_scores.get(GameConstants.TeamId.BLUE, 0))
+			var red_flag_s: String = ""
+			var blue_flag_s: String = ""
+			if ModConfigLoader.is_ctf_mode() and match_manager.arena != null:
+				var rf: CtfFlag = match_manager.arena.get_flag(GameConstants.TeamId.RED)
+				var bf: CtfFlag = match_manager.arena.get_flag(GameConstants.TeamId.BLUE)
+				if rf != null:
+					red_flag_s = " [%s]" % rf.get_status_text()
+				if bf != null:
+					blue_flag_s = " [%s]" % bf.get_status_text()
+			_lbl_match_frags.text = "RED %d%s" % [red_sc, red_flag_s]
+			_lbl_match_frags.add_theme_color_override("font_color", GameConstants.get_team_color(GameConstants.TeamId.RED))
+			_lbl_match_leader.text = "BLUE %d%s" % [blue_sc, blue_flag_s]
+			_lbl_match_leader.add_theme_color_override("font_color", GameConstants.get_team_color(GameConstants.TeamId.BLUE))
+			if lp.carrying_flag_team != 0:
+				_lbl_flag_banner.text = "YOU HAVE THE %s FLAG! RETURN TO YOUR UPPER BATTLEMENT PAD!" % GameConstants.get_team_name(lp.carrying_flag_team)
+			else:
+				_lbl_flag_banner.text = ""
+		else:
+			_lbl_match_frags.text = "FRAGS %d" % lp.frags
+			_lbl_match_frags.add_theme_color_override("font_color", Color(0.24, 0.92, 1.0))
+			var top_p: PlayerCharacter = null
+			for pid in match_manager.players.keys():
+				var p: PlayerCharacter = match_manager.players[pid]
+				if is_instance_valid(p) and (top_p == null or p.frags > top_p.frags):
+					top_p = p
+			if top_p != null:
+				_lbl_match_leader.text = "LEAD %s (%d)" % [top_p.display_name.left(10), top_p.frags]
+				_lbl_match_leader.add_theme_color_override("font_color", Color(1.0, 0.78, 0.24))
+			_lbl_flag_banner.text = ""
 
-		# Health & Armor readouts + dynamic bar colors
+		# Team / Class badge for class-based mods
+		if ModConfigLoader.uses_classes():
+			_lbl_class_badge.visible = true
+			var t_str: String = GameConstants.get_team_name(lp.team_id)
+			var c_str: String = str(ModConfigLoader.get_class_def(lp.class_id).get("display_name", lp.class_id.to_upper()))
+			_lbl_class_badge.text = "%s TEAM  |  %s  [B: Switch]" % [t_str, c_str]
+			_lbl_class_badge.add_theme_color_override("font_color", GameConstants.get_team_color(lp.team_id))
+		else:
+			_lbl_class_badge.visible = false
+
+		# Health & Armor readouts + dynamic bar colors & class caps
 		var hp_val: int = maxi(int(ceil(lp.health)), 0)
 		var ap_val: int = maxi(int(ceil(lp.armor)), 0)
 		_lbl_health.text = "HP %d" % hp_val
-		_health_bar.value = clampf(lp.health, 0.0, 100.0)
-		var hp_col: Color = Color(0.24, 0.90, 1.0) if lp.health > 100.0 else (
-			Color(1.0, 0.30, 0.24) if lp.health <= 30.0 else Color(0.24, 0.96, 0.56)
+		_health_bar.max_value = maxf(lp.max_health, 1.0)
+		_health_bar.value = clampf(lp.health, 0.0, _health_bar.max_value)
+		var hp_col: Color = Color(0.24, 0.90, 1.0) if lp.health > lp.max_health else (
+			Color(1.0, 0.30, 0.24) if lp.health <= lp.max_health * 0.30 else Color(0.24, 0.96, 0.56)
 		)
 		_lbl_health.add_theme_color_override("font_color", hp_col)
 		_health_fill.bg_color = hp_col
 
 		_lbl_armor.text = "AP %d" % ap_val
-		_armor_bar.value = clampf(lp.armor, 0.0, 150.0)
+		_armor_bar.max_value = maxf(lp.max_armor, 1.0)
+		_armor_bar.value = clampf(lp.armor, 0.0, _armor_bar.max_value)
 
-		_lbl_limb_warn.text = "LIMB TRAUMA DETECTED" if lp.severed_mask != 0 else ""
+		if lp.concussed_timer > 0.0:
+			_lbl_limb_warn.text = "CONCUSSED (%.1fs)" % lp.concussed_timer
+		elif lp.severed_mask != 0:
+			_lbl_limb_warn.text = "LIMB TRAUMA DETECTED"
+		else:
+			_lbl_limb_warn.text = ""
 
 		# Speedometer
 		var ups_scale: float = match_manager.move_params.ups_scale
@@ -442,15 +501,46 @@ func _process(delta: float) -> void:
 		var st: String = "RAMP SLIDE" if lp.is_ramp_sliding else ("FLOOR" if lp.was_on_floor else "AIR")
 		_lbl_speed_state.text = "%s  |  %.1f m/s  |  128Hz" % [st, lp.horizontal_speed]
 
-		# Weapon dock + zoom indicator
-		var is_rail: bool = (lp.active_weapon == GameConstants.WEAPON_RAILGUN)
-		var active_col: Color = Color(0.24, 0.90, 1.0) if is_rail else Color(1.0, 0.52, 0.18)
-		var dim_col := Color(0.45, 0.50, 0.58)
-		_lbl_slot_rail.add_theme_color_override("font_color", active_col if is_rail else dim_col)
-		_lbl_slot_rocket.add_theme_color_override("font_color", active_col if not is_rail else dim_col)
-		_weapon_fill.bg_color = active_col
-
+		# Dynamic Weapon Dock (reads active loadout weapons & per-weapon accent colors)
 		var wcfg: Dictionary = ModConfigLoader.get_weapon(lp.active_weapon)
+		var active_col := Color(0.24, 0.90, 1.0)
+		var ac_arr: Array = wcfg.get("accent_color", [])
+		if ac_arr.size() >= 3:
+			active_col = Color(float(ac_arr[0]), float(ac_arr[1]), float(ac_arr[2]))
+		elif lp.active_weapon != GameConstants.WEAPON_RAILGUN:
+			active_col = Color(1.0, 0.52, 0.18)
+		var dim_col := Color(0.45, 0.50, 0.58)
+
+		var slot0_id: String = lp.loadout_weapons[0] if lp.loadout_weapons.size() >= 1 else GameConstants.WEAPON_RAILGUN
+		var slot1_id: String = lp.loadout_weapons[1] if lp.loadout_weapons.size() >= 2 else ""
+		var s0_name: String = str(ModConfigLoader.get_weapon(slot0_id).get("display_name", slot0_id)).to_upper()
+		_lbl_slot_rail.text = "[1] %s" % s0_name
+		_lbl_slot_rail.add_theme_color_override("font_color", active_col if lp.active_weapon == slot0_id else dim_col)
+		if not slot1_id.is_empty():
+			_lbl_slot_rocket.visible = true
+			var s1_name: String = str(ModConfigLoader.get_weapon(slot1_id).get("display_name", slot1_id)).to_upper()
+			_lbl_slot_rocket.text = "[2] %s" % s1_name
+			_lbl_slot_rocket.add_theme_color_override("font_color", active_col if lp.active_weapon == slot1_id else dim_col)
+		else:
+			_lbl_slot_rocket.visible = false
+
+		# Primed hand grenade indicator
+		if not lp.grenade_type.is_empty():
+			_lbl_grenade.visible = true
+			var gcfg: Dictionary = ModConfigLoader.get_grenade(lp.grenade_type)
+			var gname: String = str(gcfg.get("display_name", lp.grenade_type.to_upper()))
+			if lp.grenade_priming:
+				_lbl_grenade.text = "PRIMED %s: %.1fs  (RELEASE TO THROW)" % [gname, maxf(lp.grenade_fuse_remaining, 0.0)]
+				_lbl_grenade.add_theme_color_override("font_color", Color(1.0, 0.28, 0.22) if lp.grenade_fuse_remaining < 1.0 else Color(0.24, 0.96, 1.0))
+			else:
+				_lbl_grenade.text = "[G] %s GRENADE  x%d" % [gname, lp.grenade_count]
+				var gc_arr: Array = gcfg.get("hud_color", [1.0, 0.65, 0.24])
+				var gcol := Color(float(gc_arr[0]), float(gc_arr[1]), float(gc_arr[2])) if gc_arr.size() >= 3 else Color(1.0, 0.65, 0.24)
+				_lbl_grenade.add_theme_color_override("font_color", gcol if lp.grenade_count > 0 else dim_col)
+		else:
+			_lbl_grenade.visible = false
+
+		_weapon_fill.bg_color = active_col
 		var cd_max: float = maxf(float(wcfg.get("fire_cooldown", 1.0)), 0.01)
 		_weapon_bar.value = 1.0 - clampf(lp.weapon_cooldown / cd_max, 0.0, 1.0)
 
@@ -473,7 +563,7 @@ func _update_telemetry(lp: PlayerCharacter) -> void:
 	var tick_val: int = match_manager.server_tick if match_manager.is_server else match_manager.client_tick
 	_lbl_telemetry.text = (
 		"QUANKFREE NET/SIM TELEMETRY (F3)\n"
-		+ "Mode: %s  |  Tick: %d (128Hz)\n" % [mode, tick_val]
+		+ "Mod: %s  |  Mode: %s  |  Tick: %d (128Hz)\n" % [ModConfigLoader.active_mod_id, mode, tick_val]
 		+ "RTT: %d ms  |  Rewind: %.1f ms\n" % [match_manager.client_rtt_ms, match_manager.last_rewind_ms]
 		+ "Pending Inputs: %d  |  Reconciles: %d\n" % [lp.pending_inputs.size(), lp.reconciliation_count]
 		+ "Pred Error: %.3f m  |  Hitboxes: %s\n" % [lp.last_prediction_error, "ON" if _hitboxes_on else "OFF"]
@@ -487,11 +577,29 @@ func _refresh_scoreboard() -> void:
 		_scoreboard_rows.remove_child(child)
 		child.queue_free()
 
-	var title := _make_label("ARENA SCOREBOARD", 18, Color(0.24, 0.88, 1.0))
+	var is_teams: bool = ModConfigLoader.is_team_mode()
+	var mod_name: String = str(ModConfigLoader.get_mod_manifest().get("name", "QUANKFREE ARENA")).to_upper()
+	var title := _make_label(mod_name + "  —  SCOREBOARD", 17, Color(0.24, 0.88, 1.0))
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_scoreboard_rows.add_child(title)
 
-	var header := _make_label("PLAYER                  ROLE     FRAGS   DEATHS   PING", 13, Color(0.66, 0.74, 0.84))
+	if is_teams:
+		var t_hdr := _make_label(
+			"RED TEAM: %d    |    BLUE TEAM: %d" % [
+				int(match_manager.team_scores.get(GameConstants.TeamId.RED, 0)),
+				int(match_manager.team_scores.get(GameConstants.TeamId.BLUE, 0)),
+			],
+			15,
+			Color(1.0, 0.84, 0.34)
+		)
+		t_hdr.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		_scoreboard_rows.add_child(t_hdr)
+
+	var header := _make_label(
+		"TEAM  PLAYER              CLASS       FRAGS  DEATHS  PING" if is_teams else "PLAYER                  ROLE     FRAGS   DEATHS   PING",
+		13,
+		Color(0.66, 0.74, 0.84)
+	)
 	_scoreboard_rows.add_child(header)
 
 	var list: Array[PlayerCharacter] = []
@@ -500,21 +608,38 @@ func _refresh_scoreboard() -> void:
 		if is_instance_valid(p):
 			list.append(p)
 	list.sort_custom(func(a: PlayerCharacter, b: PlayerCharacter) -> bool:
+		if is_teams and a.team_id != b.team_id:
+			return a.team_id < b.team_id
 		if a.frags != b.frags:
 			return a.frags > b.frags
 		return a.deaths < b.deaths
 	)
 
 	for p in list:
-		var role: String = "BOT" if p.is_bot else ("HOST" if p.player_id == 1 else "PEER")
-		var line: String = "%-22s  %-6s   %4d     %4d    %3dms" % [
-			p.display_name.left(20),
-			role,
-			p.frags,
-			p.deaths,
-			p.ping_ms,
-		]
-		var col: Color = Color(1.0, 0.86, 0.35) if p.player_id == match_manager.local_player_id else Color(0.92, 0.95, 0.98)
+		var line: String
+		var col: Color
+		if is_teams:
+			var ttag: String = GameConstants.get_team_name(p.team_id)
+			var clbl: String = p.class_id.to_upper().left(10) if not p.class_id.is_empty() else "-"
+			line = "%-4s  %-18s  %-10s  %4d    %4d    %3dms" % [
+				ttag,
+				p.display_name.left(18),
+				clbl,
+				p.frags,
+				p.deaths,
+				p.ping_ms,
+			]
+			col = Color(1.0, 0.92, 0.42) if p.player_id == match_manager.local_player_id else GameConstants.get_team_color(p.team_id).lerp(Color.WHITE, 0.35)
+		else:
+			var role: String = "BOT" if p.is_bot else ("HOST" if p.player_id == 1 else "PEER")
+			line = "%-22s  %-6s   %4d     %4d    %3dms" % [
+				p.display_name.left(20),
+				role,
+				p.frags,
+				p.deaths,
+				p.ping_ms,
+			]
+			col = Color(1.0, 0.86, 0.35) if p.player_id == match_manager.local_player_id else Color(0.92, 0.95, 0.98)
 		_scoreboard_rows.add_child(_make_label(line, 14, col))
 
 func _on_killfeed(text: String, color: Color) -> void:

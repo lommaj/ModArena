@@ -719,3 +719,65 @@ func _build_scorch_texture(is_rail: bool) -> ImageTexture:
 				var ember: float = clampf(1.0 - d * 3.0, 0.0, 1.0) * 0.28
 				img.set_pixel(x, y, Color(0.05 + ember, 0.04 + ember * 0.35, 0.04, a))
 	return ImageTexture.create_from_image(img)
+
+func spawn_pellet_tracers(start_pos: Vector3, end_points: PackedVector3Array, tracer_color: Color = Color(1.0, 0.82, 0.34)) -> void:
+	if DisplayServer.get_name() == "headless" or end_points.is_empty():
+		return
+	var imm := ImmediateMesh.new()
+	imm.surface_begin(Mesh.PRIMITIVE_LINES)
+	for ep in end_points:
+		var seg_start: Vector3 = start_pos.lerp(ep, 0.08)
+		imm.surface_add_vertex(seg_start)
+		imm.surface_add_vertex(ep)
+	imm.surface_end()
+
+	var mi := MeshInstance3D.new()
+	mi.mesh = imm
+	var mat := StandardMaterial3D.new()
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	mat.albedo_color = Color(tracer_color.r, tracer_color.g, tracer_color.b, 0.85)
+	mi.material_override = mat
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(mi)
+
+	var tw: Tween = create_tween()
+	tw.tween_property(mat, "albedo_color:a", 0.0, 0.14)
+	tw.tween_callback(mi.queue_free)
+
+func spawn_conc_wave(center: Vector3, radius: float = 6.2) -> void:
+	if DisplayServer.get_name() == "headless":
+		return
+	var root := Node3D.new()
+	root.position = center
+	add_child(root)
+
+	var wave := MeshInstance3D.new()
+	var sm := SphereMesh.new()
+	sm.radius = 0.5
+	sm.height = 1.0
+	sm.radial_segments = 16
+	sm.rings = 10
+	wave.mesh = sm
+	var mat := StandardMaterial3D.new()
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	mat.albedo_color = Color(0.22, 0.90, 1.0, 0.65)
+	wave.material_override = mat
+	wave.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	root.add_child(wave)
+
+	var light := OmniLight3D.new()
+	light.light_color = Color(0.24, 0.92, 1.0)
+	light.light_energy = 7.5
+	light.omni_range = radius * 2.2
+	light.light_volumetric_fog_energy = 2.6
+	root.add_child(light)
+
+	var tw: Tween = create_tween()
+	tw.set_parallel(true)
+	tw.tween_property(wave, "scale", Vector3.ONE * (radius * 1.9), 0.34).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+	tw.tween_property(mat, "albedo_color:a", 0.0, 0.36)
+	tw.tween_property(light, "light_energy", 0.0, 0.36)
+	tw.chain().tween_callback(root.queue_free)

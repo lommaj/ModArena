@@ -23,6 +23,29 @@ const BTN_CROUCH: int = 1 << 1
 const BTN_FIRE: int = 1 << 2
 const BTN_WEAPON_1: int = 1 << 3
 const BTN_WEAPON_2: int = 1 << 4
+const BTN_WEAPON_3: int = 1 << 5
+const BTN_GRENADE: int = 1 << 6
+
+# Team identifiers for team-based mods (0 = FFA / no team)
+enum TeamId {
+	NONE = 0,
+	RED = 1,
+	BLUE = 2,
+}
+
+static func get_team_color(team_id: int) -> Color:
+	if team_id == TeamId.RED:
+		return Color(1.0, 0.24, 0.20)
+	if team_id == TeamId.BLUE:
+		return Color(0.20, 0.62, 1.0)
+	return Color(0.22, 0.88, 1.0)
+
+static func get_team_name(team_id: int) -> String:
+	if team_id == TeamId.RED:
+		return "RED"
+	if team_id == TeamId.BLUE:
+		return "BLUE"
+	return "FFA"
 
 # Minimal server-to-client gore/dismemberment event types
 enum GoreEventType {
@@ -99,6 +122,9 @@ static func ensure_input_actions() -> void:
 		"crouch": [KEY_CTRL, KEY_C],
 		"weapon_1": [KEY_1],
 		"weapon_2": [KEY_2],
+		"weapon_3": [KEY_3],
+		"grenade": [KEY_G, KEY_F],
+		"change_class": [KEY_B],
 		"scoreboard": [KEY_TAB],
 		"toggle_debug": [KEY_F3],
 		"reload_mods": [KEY_F5],

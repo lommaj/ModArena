@@ -7,8 +7,14 @@ extends Node3D
 # railings), open-sky high-apex JumpPads, NavigationRegion3D, and NavigationLink3D off-mesh links.
 
 var spawn_points: Array[Transform3D] = []
+var team_spawn_points: Dictionary = {
+	GameConstants.TeamId.RED: [],
+	GameConstants.TeamId.BLUE: [],
+}
 var jump_pads: Array[JumpPad] = []
 var pickups: Array[PickupItem] = []
+var flags: Array[CtfFlag] = []
+var capture_zones: Dictionary = {} # team_id: int -> Vector3
 var nav_region: NavigationRegion3D
 var off_mesh_links: Array[NavigationLink3D] = []
 var world_environment: WorldEnvironment
@@ -23,7 +29,13 @@ var _mat_dark_steel: StandardMaterial3D
 var _mat_ramp: StandardMaterial3D
 var _is_headless: bool = false
 
-func build_arena() -> void:
+func get_flag(team_id: int) -> CtfFlag:
+	for f in flags:
+		if f.team_id == team_id:
+			return f
+	return null
+
+func build_arena(layout: String = "foundry") -> void:
 	_is_headless = (DisplayServer.get_name() == "headless")
 	if not _is_headless:
 		_setup_environment()
@@ -37,6 +49,11 @@ func build_arena() -> void:
 	var geo_root := Node3D.new()
 	geo_root.name = "StaticGeometry"
 	nav_region.add_child(geo_root)
+
+	if layout == "twinforts":
+		_build_twinforts_layout(geo_root)
+		_bake_navigation()
+		return
 
 	_build_shell_and_platforms(geo_root)
 	_build_ramps(geo_root)
@@ -473,3 +490,161 @@ func _bake_navigation() -> void:
 	nav_mesh.cell_height = 0.25
 	nav_region.navigation_mesh = nav_mesh
 	nav_region.bake_navigation_mesh(false)
+
+func _make_emissive_trim(col: Color, energy: float = 2.6) -> StandardMaterial3D:
+	var m := StandardMaterial3D.new()
+	m.albedo_color = col
+	m.emission_enabled = true
+	m.emission = col
+	m.emission_energy_multiplier = energy
+	m.roughness = 0.25
+	return m
+
+func _build_twinforts_layout(parent: Node3D) -> void:
+	var mat_red_trim: StandardMaterial3D = _make_emissive_trim(GameConstants.get_team_color(GameConstants.TeamId.RED), 2.8) if not _is_headless else null
+	var mat_blue_trim: StandardMaterial3D = _make_emissive_trim(GameConstants.get_team_color(GameConstants.TeamId.BLUE), 2.8) if not _is_headless else null
+
+	# 1. Main arena ground slab (68m x 36m, top at Y = 0.0) & perimeter fortress walls
+	_add_box(parent, "TF_Ground", Vector3(0.0, -0.5, 0.0), Vector3(68.0, 1.0, 36.0), _mat_floor)
+	_add_box(parent, "TF_WallNorth", Vector3(0.0, 8.0, -18.5), Vector3(70.0, 16.0, 1.0), _mat_wall)
+	_add_box(parent, "TF_WallSouth", Vector3(0.0, 8.0, 18.5), Vector3(70.0, 16.0, 1.0), _mat_wall)
+	_add_box(parent, "TF_WallWest", Vector3(-34.5, 8.0, 0.0), Vector3(1.0, 16.0, 36.0), _mat_wall)
+	_add_box(parent, "TF_WallEast", Vector3(34.5, 8.0, 0.0), Vector3(1.0, 16.0, 36.0), _mat_wall)
+
+	# 2. Central Courtyard: Covered Center Bridge + Flank Cover Blocks
+	_add_box(parent, "TF_BridgeDeck", Vector3(0.0, 0.18, 0.0), Vector3(22.0, 0.36, 6.4), _mat_metal)
+	# Bridge roof canopy (gives upper bridge-top jump route & shaded combat beneath)
+	_add_box(parent, "TF_BridgeRoof", Vector3(0.0, 4.35, 0.0), Vector3(18.0, 0.45, 5.2), _mat_dark_steel)
+	for bx in [-7.5, 0.0, 7.5]:
+		for bz in [-2.6, 2.6]:
+			_add_box(parent, "TF_BridgePillar_%d_%d" % [int(bx), int(bz)], Vector3(bx, 2.25, bz), Vector3(0.55, 4.1, 0.55), _mat_dark_steel)
+
+	# Mid-courtyard flank cover walls (north & south)
+	for cz in [-11.0, 11.0]:
+		_add_box(parent, "TF_MidCover_%d" % int(cz), Vector3(0.0, 1.2, cz), Vector3(2.2, 2.4, 4.2), _mat_wall)
+
+	# 3. Symmetric Red (West, sign=-1) and Blue (East, sign=+1) Forts
+	var pickup_idx: int = 0
+	var jp_idx: int = 0
+	for team_id in [GameConstants.TeamId.RED, GameConstants.TeamId.BLUE]:
+		var s: float = -1.0 if team_id == GameConstants.TeamId.RED else 1.0
+		var tname: String = "Red" if team_id == GameConstants.TeamId.RED else "Blue"
+		var trim_mat: StandardMaterial3D = mat_red_trim if team_id == GameConstants.TeamId.RED else mat_blue_trim
+		var tcol: Color = GameConstants.get_team_color(team_id)
+
+		# Front fort bunker walls with wide central gate (Z: -4.4..4.4) and twin side gates (Z: +-10.5..+-15.0)
+		_add_box(parent, "TF_%s_FrontPierN" % tname, Vector3(s * 12.5, 2.1, -7.4), Vector3(1.2, 4.2, 5.8), _mat_wall)
+		_add_box(parent, "TF_%s_FrontPierS" % tname, Vector3(s * 12.5, 2.1, 7.4), Vector3(1.2, 4.2, 5.8), _mat_wall)
+		_add_box(parent, "TF_%s_FrontCornerN" % tname, Vector3(s * 12.5, 2.1, -16.5), Vector3(1.2, 4.2, 3.0), _mat_wall)
+		_add_box(parent, "TF_%s_FrontCornerS" % tname, Vector3(s * 12.5, 2.1, 16.5), Vector3(1.2, 4.2, 3.0), _mat_wall)
+
+		# Upper Sniper Battlement Deck (top at Y = 4.2m, spans X = 12.2..18.8, Z = -14.5..14.5)
+		_add_box(parent, "TF_%s_Battlement" % tname, Vector3(s * 15.5, 3.95, 0.0), Vector3(6.6, 0.5, 29.0), _mat_metal)
+
+		# Waist-high Sniper Parapets along battlement front lip (leaves center capture gap open)
+		_add_box(parent, "TF_%s_ParapetN" % tname, Vector3(s * 12.4, 4.72, -8.0), Vector3(0.55, 1.05, 9.0), _mat_dark_steel)
+		_add_box(parent, "TF_%s_ParapetS" % tname, Vector3(s * 12.4, 4.72, 8.0), Vector3(0.55, 1.05, 9.0), _mat_dark_steel)
+
+		# Twin Interior Ramps climbing from fort courtyard (X = s*25.2, Y = 0) up to Battlement (X = s*18.6, Y = 4.2)
+		var ramp_rot: float = 27.5 if s < 0.0 else -27.5
+		_add_box(parent, "TF_%s_RampN" % tname, Vector3(s * 22.8, 1.95, -11.5), Vector3(9.6, 0.5, 3.8), _mat_ramp, Vector3(0.0, 0.0, ramp_rot))
+		_add_box(parent, "TF_%s_RampS" % tname, Vector3(s * 22.8, 1.95, 11.5), Vector3(9.6, 0.5, 3.8), _mat_ramp, Vector3(0.0, 0.0, ramp_rot))
+
+		# Rear Flag Vault framing walls & protective baffle
+		_add_box(parent, "TF_%s_VaultPillarN" % tname, Vector3(s * 26.5, 4.0, -4.6), Vector3(1.4, 8.0, 1.4), _mat_wall)
+		_add_box(parent, "TF_%s_VaultPillarS" % tname, Vector3(s * 26.5, 4.0, 4.6), Vector3(1.4, 8.0, 1.4), _mat_wall)
+		_add_box(parent, "TF_%s_VaultRoof" % tname, Vector3(s * 30.2, 6.2, 0.0), Vector3(8.0, 0.6, 12.0), _mat_dark_steel)
+
+		# Glowing Team Accent Trim & Lighting
+		if not _is_headless:
+			_add_visual_box(parent, Vector3(s * 12.05, 4.22, 0.0), Vector3(0.2, 0.22, 28.0), trim_mat)
+			_add_visual_box(parent, Vector3(s * 33.85, 3.5, 0.0), Vector3(0.18, 0.32, 16.0), trim_mat)
+			# Capture Pad visual disc on upper battlement
+			_add_visual_box(parent, Vector3(s * 15.2, 4.24, 0.0), Vector3(2.8, 0.1, 2.8), trim_mat)
+			var cap_light := OmniLight3D.new()
+			cap_light.position = Vector3(s * 15.2, 6.4, 0.0)
+			cap_light.light_color = tcol
+			cap_light.light_energy = 4.2
+			cap_light.omni_range = 16.0
+			cap_light.light_volumetric_fog_energy = 2.0
+			add_child(cap_light)
+
+			var vault_light := OmniLight3D.new()
+			vault_light.position = Vector3(s * 29.5, 4.8, 0.0)
+			vault_light.light_color = tcol
+			vault_light.light_energy = 4.5
+			vault_light.omni_range = 16.0
+			add_child(vault_light)
+
+		# Capture Zone coordinate on the team's upper battlement
+		capture_zones[team_id] = Vector3(s * 15.2, 4.25, 0.0)
+
+		# Team CTF Flag in rear Flag Vault
+		var flag := CtfFlag.new()
+		flag.name = "CtfFlag_%s" % tname
+		add_child(flag)
+		flag.setup(team_id, Vector3(s * 29.8, 0.05, 0.0))
+		flags.append(flag)
+
+		# Open-sky Courtyard Jump Pads launching up onto Battlements
+		for jz in [-11.5, 11.5]:
+			var pad := JumpPad.new()
+			pad.name = "TF_JumpPad_%d" % jp_idx
+			add_child(pad)
+			pad.setup(Vector3(s * 8.4, 0.0, jz), Vector3(s * 15.2, 4.4, jz * 0.72), 2.6)
+			jump_pads.append(pad)
+			jp_idx += 1
+
+		# Fort Resupply Pickups (Health + Armor inside each base)
+		for pk_spec in [
+			{"pos": Vector3(s * 21.5, 0.45, -5.0), "kind": PickupItem.PickupKind.MEGA_HEALTH},
+			{"pos": Vector3(s * 21.5, 0.45, 5.0), "kind": PickupItem.PickupKind.ARMOR},
+		]:
+			var item := PickupItem.new()
+			item.name = "TF_Pickup_%d" % pickup_idx
+			add_child(item)
+			item.setup(pickup_idx, pk_spec["pos"] as Vector3, int(pk_spec["kind"]))
+			pickups.append(item)
+			pickup_idx += 1
+
+		# Team Spawn Points (4 per team facing toward enemy fort)
+		var face_yaw: float = -PI * 0.5 if s < 0.0 else PI * 0.5
+		var t_spawns: Array = team_spawn_points[team_id]
+		for sp_pos in [
+			Vector3(s * 20.5, 0.15, -2.5),
+			Vector3(s * 20.5, 0.15, 2.5),
+			Vector3(s * 16.0, 4.35, -6.5),
+			Vector3(s * 16.0, 4.35, 6.5),
+		]:
+			var xf := Transform3D(Basis(Vector3.UP, face_yaw), sp_pos)
+			t_spawns.append(xf)
+			spawn_points.append(xf)
+
+		# Off-mesh drop links from battlement into courtyard
+		for dz in [-3.5, 3.5]:
+			var drop := NavigationLink3D.new()
+			drop.start_position = Vector3(s * 12.6, 4.25, dz)
+			drop.end_position = Vector3(s * 8.8, 0.1, dz)
+			drop.bidirectional = false
+			drop.enter_cost = 0.35
+			add_child(drop)
+			off_mesh_links.append(drop)
+
+	# Center bridge Mega Health pickup
+	var mid_mh := PickupItem.new()
+	mid_mh.name = "TF_Pickup_Mid"
+	add_child(mid_mh)
+	mid_mh.setup(pickup_idx, Vector3(0.0, 0.80, 0.0), PickupItem.PickupKind.MEGA_HEALTH)
+	pickups.append(mid_mh)
+
+	# Off-mesh links for all 4 TwinForts jump pads
+	for i in range(jump_pads.size()):
+		var pad: JumpPad = jump_pads[i]
+		var link := NavigationLink3D.new()
+		link.name = "TF_JumpPadLink_%d" % i
+		link.start_position = pad.position + Vector3(0.0, 0.15, 0.0)
+		link.end_position = pad.target_point
+		link.bidirectional = false
+		link.enter_cost = 0.5
+		add_child(link)
+		off_mesh_links.append(link)

@@ -1,0 +1,13 @@
+{
+  "id": "fortress_sniper",
+  "display_name": "DEADEYE",
+  "class_id": "sniper",
+  "variant": "commando",
+  "aim_skill": 0.84,
+  "reaction_ms": 210.0,
+  "strafe_jump_skill": 0.55,
+  "preferred_weapon": "sniper_rifle",
+  "aggression": 0.62,
+  "fov_deg": 120.0,
+  "dodge_strafe_rate": 1.2
+}

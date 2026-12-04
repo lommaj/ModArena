@@ -1,0 +1,19 @@
+{
+  "id": "conc",
+  "display_name": "CONC",
+  "kind": "hand_conc",
+  "fuse_sec": 3.0,
+  "throw_speed": 16.5,
+  "gravity": 18.0,
+  "bounciness": 0.55,
+  "splash_damage": 0.0,
+  "min_splash_damage": 0.0,
+  "splash_radius": 6.4,
+  "knockback_force": 22.0,
+  "self_damage_scale": 0.0,
+  "self_knockback_scale": 1.38,
+  "self_vertical_boost": 7.5,
+  "conc_duration_sec": 4.2,
+  "explosion_color": [0.22, 0.85, 1.0],
+  "hud_color": [0.24, 0.92, 1.0]
+}

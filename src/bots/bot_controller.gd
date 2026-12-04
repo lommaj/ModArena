@@ -33,7 +33,7 @@ func _init(controlled_player: PlayerCharacter, bot_profile_id: String) -> void:
 
 func reload_profile() -> void:
 	profile = ModConfigLoader.get_bot(profile_id)
-	if profile.has("accent_color") and profile["accent_color"] is Array:
+	if player.team_id == GameConstants.TeamId.NONE and profile.has("accent_color") and profile["accent_color"] is Array:
 		var arr: Array = profile["accent_color"]
 		if arr.size() >= 3:
 			player.accent_color = Color(float(arr[0]), float(arr[1]), float(arr[2]))
@@ -112,14 +112,19 @@ func build_input(
 		_strafe_timer = _rng.randf_range(0.45, 1.25) / maxf(dodge_rate, 0.5)
 		_strafe_dir = -_strafe_dir
 
-	# 4. Weapon selection & aiming
-	var desired_weapon: String = str(profile.get("preferred_weapon", GameConstants.WEAPON_RAILGUN))
+	# 4. Weapon selection & aiming (data-driven across class/gamemode loadout)
+	var loadout: PackedStringArray = player.loadout_weapons
+	var has_rocket: bool = loadout.has(GameConstants.WEAPON_ROCKET)
+	var desired_weapon: String = loadout[0] if not loadout.is_empty() else GameConstants.WEAPON_RAILGUN
+	var pref_w: String = str(profile.get("preferred_weapon", desired_weapon))
+	if loadout.has(pref_w):
+		desired_weapon = pref_w
 	var wants_fire: bool = false
 	var target_yaw: float = _aim_yaw
 	var target_pitch: float = 0.0
 
-	# Active rocket-jump sequence (look straight down + jump + fire rocket)
-	if _rocket_jump_phase > 0.0:
+	# Active rocket-jump sequence (only if bot actually carries a Rocket Launcher)
+	if _rocket_jump_phase > 0.0 and has_rocket:
 		_rocket_jump_phase -= dt
 		desired_weapon = GameConstants.WEAPON_ROCKET
 		target_pitch = -1.42
@@ -128,10 +133,19 @@ func build_input(
 			wants_fire = true
 	elif enemy != null:
 		var dist: float = player.global_position.distance_to(enemy.global_position)
-		if dist >= rail_min and (dist > rocket_max or desired_weapon == GameConstants.WEAPON_RAILGUN):
-			desired_weapon = GameConstants.WEAPON_RAILGUN
-		else:
-			desired_weapon = GameConstants.WEAPON_ROCKET
+		if loadout.size() >= 2:
+			if loadout.has(GameConstants.WEAPON_RAILGUN) and loadout.has(GameConstants.WEAPON_ROCKET):
+				if dist >= rail_min and (dist > rocket_max or pref_w == GameConstants.WEAPON_RAILGUN):
+					desired_weapon = GameConstants.WEAPON_RAILGUN
+				else:
+					desired_weapon = GameConstants.WEAPON_ROCKET
+			else:
+				# Class-based loadout: use slot 0 at medium/long range, slot 1 up close or rapid-fire
+				desired_weapon = loadout[1] if (dist < 9.5 and loadout[0] == "sniper_rifle") else (
+					loadout[1] if (dist < 7.0 and loadout[0] == GameConstants.WEAPON_ROCKET) else (
+						loadout[1] if (dist > 14.0 and loadout[0] == "single_shotgun") else loadout[0]
+					)
+				)
 
 		var aim_point: Vector3 = _compute_aim_point(enemy, desired_weapon, aim_skill)
 		var to_aim: Vector3 = aim_point - player.get_eye_position()
@@ -142,20 +156,18 @@ func build_input(
 		if _target_seen_time >= reaction_sec:
 			var yaw_err: float = absf(angle_difference(_aim_yaw, target_yaw))
 			var pitch_err: float = absf(_aim_pitch - target_pitch)
-			var fire_cone: float = lerpf(0.24, 0.065, aim_skill)
+			var fire_cone: float = lerpf(0.26, 0.08, aim_skill)
 			if yaw_err < fire_cone and pitch_err < fire_cone:
 				wants_fire = true
 	else:
 		# Look smoothly along travel direction while roaming & strafe-jumping
 		if move_world_dir.length_squared() > 0.01:
 			target_yaw = atan2(-move_world_dir.x, -move_world_dir.z)
-			# Slight strafe-jump yaw offset when airborne for genuine Q3 speed gain
 			if not player.was_on_floor and strafe_skill > 0.35:
 				target_yaw += _strafe_dir * 0.24 * strafe_skill
 		target_pitch = 0.0
 
-		# Trigger occasional rocket-jump to scale high ledges if healthy
-		if next_waypoint_higher and player.was_on_floor and player.health > 65.0 and player.weapon_cooldown <= 0.0:
+		if has_rocket and next_waypoint_higher and player.was_on_floor and player.health > 65.0 and player.weapon_cooldown <= 0.0:
 			if _rng.randf() < rj_chance * dt * 2.0:
 				_rocket_jump_phase = 0.16
 
@@ -198,11 +210,14 @@ func build_input(
 	if next_waypoint_higher and player.was_on_floor:
 		cmd.set_button(GameConstants.BTN_JUMP, true)
 
-	# Weapon switch & fire flags
-	if desired_weapon == GameConstants.WEAPON_RAILGUN:
-		cmd.set_button(GameConstants.BTN_WEAPON_1, true)
-	else:
+	# Weapon switch & fire flags (map desired_weapon to its loadout slot index)
+	var slot_idx: int = loadout.find(desired_weapon)
+	if slot_idx == 1:
 		cmd.set_button(GameConstants.BTN_WEAPON_2, true)
+	elif slot_idx == 2:
+		cmd.set_button(GameConstants.BTN_WEAPON_3, true)
+	else:
+		cmd.set_button(GameConstants.BTN_WEAPON_1, true)
 
 	if wants_fire:
 		cmd.set_button(GameConstants.BTN_FIRE, true)
@@ -220,13 +235,14 @@ func _find_best_target(players: Dictionary, fov_cos: float) -> PlayerCharacter:
 		var other: PlayerCharacter = players[pid]
 		if not is_instance_valid(other) or other.player_id == player.player_id or not other.alive:
 			continue
+		if player.team_id != GameConstants.TeamId.NONE and other.team_id == player.team_id:
+			continue
 		var target_pos: Vector3 = other.global_position + Vector3(0.0, 1.15, 0.0)
 		var delta: Vector3 = target_pos - eye
 		var dist: float = delta.length()
-		if dist > 60.0 or dist < 0.2:
+		if dist > 68.0 or dist < 0.2:
 			continue
 		var dir: Vector3 = delta / dist
-		# Always notice close enemies regardless of FOV
 		if dist > 7.5 and look_dir.dot(dir) < fov_cos:
 			continue
 
@@ -246,26 +262,50 @@ func _compute_aim_point(enemy: PlayerCharacter, weapon_id: String, aim_skill: fl
 		_rng.randf_range(-jitter * 0.5, jitter * 0.5),
 		_rng.randf_range(-jitter, jitter)
 	)
-	if weapon_id == GameConstants.WEAPON_ROCKET:
-		# Lead target based on rocket speed and aim near feet for reliable splash damage
-		var rocket_cfg: Dictionary = ModConfigLoader.get_weapon(GameConstants.WEAPON_ROCKET)
-		var proj_speed: float = maxf(float(rocket_cfg.get("projectile_speed", 31.0)), 10.0)
+	var wcfg: Dictionary = ModConfigLoader.get_weapon(weapon_id)
+	var fmode: String = str(wcfg.get("fire_mode", "hitscan"))
+	if fmode == "projectile" or fmode == "grenade_bounce":
+		var proj_speed: float = maxf(float(wcfg.get("projectile_speed", 31.0)), 10.0)
 		var dist: float = player.get_eye_position().distance_to(enemy.global_position)
 		var travel_t: float = clampf(dist / proj_speed, 0.0, 0.9)
 		var predicted_pos: Vector3 = enemy.global_position + enemy.velocity * travel_t
-		if enemy.was_on_floor:
+		if fmode == "grenade_bounce":
+			# Arc grenades slightly upward so they drop on target
+			predicted_pos.y += 1.0 + dist * 0.14
+		elif str(wcfg.get("projectile_kind", "rocket")) == "nail":
+			predicted_pos.y += 1.15
+		elif enemy.was_on_floor:
 			predicted_pos.y = enemy.global_position.y + 0.35
 		else:
 			predicted_pos.y += 0.95
 		return predicted_pos + offset
 
-	# Railgun: aim for chest or head on higher skill bots
+	# Hitscan / Shotgun: aim for chest or head on higher skill bots
 	var aim_h: float = 1.56 if (_rng.randf() < aim_skill * 0.45) else 1.24
 	return enemy.global_position + Vector3(0.0, aim_h, 0.0) + offset * 0.65
 
 func _choose_navigation_goal(enemy: PlayerCharacter, arena: ArenaBuilder) -> Vector3:
+	# CTF Objective AI (highest priority when playing Fortress CTF!)
+	if ModConfigLoader.is_ctf_mode() and player.team_id != GameConstants.TeamId.NONE and not arena.flags.is_empty():
+		var enemy_team: int = GameConstants.TeamId.BLUE if player.team_id == GameConstants.TeamId.RED else GameConstants.TeamId.RED
+		# 1. If carrying enemy flag, sprint straight back to our team's capture pad!
+		if player.carrying_flag_team != 0 and arena.capture_zones.has(player.team_id):
+			return arena.capture_zones[player.team_id] as Vector3
+
+		# 2. If our own flag is dropped, go recover it immediately
+		var our_flag: CtfFlag = arena.get_flag(player.team_id)
+		if our_flag != null and our_flag.state == CtfFlag.FlagState.DROPPED:
+			return our_flag.global_position
+
+		# 3. Otherwise attack the enemy flag (or guard home if low aggression sniper)
+		var enemy_flag: CtfFlag = arena.get_flag(enemy_team)
+		if enemy_flag != null and enemy_flag.state != CtfFlag.FlagState.CARRIED:
+			if player.class_id == "sniper" and arena.capture_zones.has(player.team_id) and _rng.randf() < 0.55:
+				return (arena.capture_zones[player.team_id] as Vector3) + Vector3(0.0, 0.0, _rng.randf_range(-6.0, 6.0))
+			return enemy_flag.global_position
+
 	# Prioritize available health/armor pickups if injured
-	if player.health < 65.0 or player.armor < 20.0:
+	if player.health < 55.0 or player.armor < 15.0:
 		var best_pickup: PickupItem = null
 		var best_d: float = 1e9
 		for item in arena.pickups:

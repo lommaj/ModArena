@@ -1,0 +1,21 @@
+{
+  "id": "frag",
+  "display_name": "FRAG",
+  "kind": "hand_frag",
+  "fuse_sec": 3.2,
+  "throw_speed": 17.5,
+  "gravity": 19.0,
+  "bounciness": 0.48,
+  "splash_damage": 115.0,
+  "min_splash_damage": 20.0,
+  "splash_radius": 5.2,
+  "knockback_force": 17.0,
+  "self_damage_scale": 0.55,
+  "self_knockback_scale": 1.25,
+  "self_vertical_boost": 2.4,
+  "ragdoll_impulse": 40.0,
+  "joint_break_radius": 3.0,
+  "overkill_gib_threshold": -30.0,
+  "explosion_color": [1.0, 0.45, 0.14],
+  "hud_color": [1.0, 0.55, 0.22]
+}

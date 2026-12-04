@@ -1,0 +1,13 @@
+{
+  "id": "fortress_soldier",
+  "display_name": "TROOPER",
+  "class_id": "soldier",
+  "variant": "armored",
+  "aim_skill": 0.80,
+  "reaction_ms": 170.0,
+  "strafe_jump_skill": 0.65,
+  "preferred_weapon": "rocket_launcher",
+  "aggression": 0.82,
+  "fov_deg": 115.0,
+  "dodge_strafe_rate": 1.3
+}

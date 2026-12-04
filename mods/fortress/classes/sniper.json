@@ -1,0 +1,16 @@
+{
+  "id": "sniper",
+  "order": 3,
+  "display_name": "SNIPER",
+  "role_tag": "Long-Range Battlement Marksman",
+  "description": "Lethal precision Rifle with deep RMB scope zoom and instagib headshots, backed by a rapid Nailgun.",
+  "max_health": 90.0,
+  "max_armor": 50.0,
+  "spawn_armor": 35.0,
+  "armor_absorb": 0.45,
+  "speed_scale": 1.00,
+  "variant": "commando",
+  "weapons": ["sniper_rifle", "nailgun"],
+  "grenade": "frag",
+  "grenade_count": 2
+}

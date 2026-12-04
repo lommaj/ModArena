@@ -1,0 +1,13 @@
+{
+  "id": "ctf",
+  "display_name": "Fortress CTF",
+  "teams": true,
+  "uses_classes": true,
+  "ctf_enabled": true,
+  "friendly_fire": false,
+  "capture_points": 10,
+  "capture_limit": 5,
+  "flag_return_sec": 25.0,
+  "respawn_delay_sec": 2.8,
+  "default_class": "soldier"
+}

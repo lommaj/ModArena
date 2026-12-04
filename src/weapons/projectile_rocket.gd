@@ -1,17 +1,24 @@
 class_name ProjectileRocket
 extends Node3D
 
-# Networked rocket projectile.
-# Server runs deterministic swept-segment collision at 128Hz; clients extrapolate visuals
-# until receiving the compact detonation event from the server.
+# Unified networked projectile node supporting:
+# - "rocket"    : straight high-speed warhead with splash & smoke trail
+# - "nail"      : fast needle projectile, direct-hit only
+# - "grenade"   : gravity + elastic bounces, detonates on direct enemy hit or fuse expiry
+# - "hand_frag" : primed throwable frag grenade (bounces until fuse expires)
+# - "hand_conc" : primed throwable concussion grenade (bounces until fuse expires -> conc-jump shockwave)
 
 signal detonated(rocket: ProjectileRocket, hit_pos: Vector3, hit_normal: Vector3, direct_victim_id: int)
 
 var rocket_id: int = 0
 var owner_id: int = 0
+var weapon_id: String = GameConstants.WEAPON_ROCKET
+var kind: String = "rocket"
 var velocity: Vector3 = Vector3.ZERO
 var radius: float = 0.16
 var lifetime: float = 6.0
+var gravity_accel: float = 0.0
+var bounciness: float = 0.5
 var is_server_authoritative: bool = false
 
 var _age: float = 0.0
@@ -26,26 +33,98 @@ func setup(
 	speed: float,
 	proj_radius: float,
 	max_life: float,
-	authoritative: bool
+	authoritative: bool,
+	proj_kind: String = "rocket",
+	source_weapon_id: String = GameConstants.WEAPON_ROCKET,
+	grav: float = 0.0,
+	bounce: float = 0.5
 ) -> void:
 	rocket_id = id
 	owner_id = shooter_id
+	kind = proj_kind if not proj_kind.is_empty() else "rocket"
+	weapon_id = source_weapon_id if not source_weapon_id.is_empty() else GameConstants.WEAPON_ROCKET
 	velocity = dir.normalized() * speed
 	radius = proj_radius
-	lifetime = max_life
+	lifetime = maxf(max_life, 0.02)
+	gravity_accel = grav
+	bounciness = clampf(bounce, 0.1, 0.88)
 	is_server_authoritative = authoritative
 
 	global_position = start_pos
-	var up_ref: Vector3 = Vector3.UP if absf(dir.y) < 0.95 else Vector3.RIGHT
-	global_basis = Basis.looking_at(dir.normalized(), up_ref)
+	var d_norm: Vector3 = dir.normalized()
+	if d_norm.length_squared() < 0.01:
+		d_norm = Vector3.FORWARD
+	var up_ref: Vector3 = Vector3.UP if absf(d_norm.y) < 0.95 else Vector3.RIGHT
+	global_basis = Basis.looking_at(d_norm, up_ref)
 
 	if DisplayServer.get_name() != "headless":
 		_build_visual()
+
+func _is_bouncing_kind() -> bool:
+	return kind == "grenade" or kind == "hand_frag" or kind == "hand_conc"
 
 func _build_visual() -> void:
 	_mesh_root = Node3D.new()
 	add_child(_mesh_root)
 
+	if kind == "nail":
+		var needle := MeshInstance3D.new()
+		var cyl := CylinderMesh.new()
+		cyl.top_radius = 0.014
+		cyl.bottom_radius = 0.022
+		cyl.height = 0.42
+		cyl.radial_segments = 6
+		needle.mesh = cyl
+		needle.rotation.x = PI * 0.5
+		var nmat := StandardMaterial3D.new()
+		nmat.albedo_color = Color(0.35, 1.0, 0.65)
+		nmat.emission_enabled = true
+		nmat.emission = Color(0.28, 0.96, 0.58)
+		nmat.emission_energy_multiplier = 3.2
+		needle.material_override = nmat
+		_mesh_root.add_child(needle)
+		return
+
+	if _is_bouncing_kind():
+		var is_conc: bool = (kind == "hand_conc")
+		var glow_col: Color = Color(0.22, 0.90, 1.0) if is_conc else Color(1.0, 0.36, 0.12)
+		var shell := MeshInstance3D.new()
+		var cyl := CylinderMesh.new()
+		cyl.top_radius = 0.085
+		cyl.bottom_radius = 0.085
+		cyl.height = 0.22
+		cyl.radial_segments = 10
+		shell.mesh = cyl
+		var smat := StandardMaterial3D.new()
+		smat.albedo_color = Color(0.16, 0.24, 0.30) if is_conc else Color(0.22, 0.25, 0.22)
+		smat.metallic = 0.72
+		smat.roughness = 0.36
+		shell.material_override = smat
+		_mesh_root.add_child(shell)
+
+		var band := MeshInstance3D.new()
+		var bc := CylinderMesh.new()
+		bc.top_radius = 0.092
+		bc.bottom_radius = 0.092
+		bc.height = 0.06
+		bc.radial_segments = 10
+		band.mesh = bc
+		var bmat := StandardMaterial3D.new()
+		bmat.albedo_color = glow_col
+		bmat.emission_enabled = true
+		bmat.emission = glow_col
+		bmat.emission_energy_multiplier = 3.6
+		band.material_override = bmat
+		_mesh_root.add_child(band)
+
+		var glight := OmniLight3D.new()
+		glight.light_color = glow_col
+		glight.light_energy = 2.6
+		glight.omni_range = 5.5
+		add_child(glight)
+		return
+
+	# Default Rocket visual
 	var body := MeshInstance3D.new()
 	var cyl := CylinderMesh.new()
 	cyl.top_radius = 0.055
@@ -94,7 +173,6 @@ func _build_visual() -> void:
 	light.omni_range = 7.5
 	add_child(light)
 
-	# Lightweight exhaust smoke contrail streaming behind the rocket
 	var trail := CPUParticles3D.new()
 	var puff := SphereMesh.new()
 	puff.radius = 0.085
@@ -125,8 +203,15 @@ func _physics_process(delta: float) -> void:
 	if _exploded:
 		return
 	_age += delta
+	if gravity_accel > 0.0:
+		velocity.y -= gravity_accel * delta
+
 	if _mesh_root != null:
-		_mesh_root.rotate_z(delta * 11.0)
+		if _is_bouncing_kind():
+			_mesh_root.rotate_x(delta * 9.0)
+			_mesh_root.rotate_z(delta * 6.0)
+		else:
+			_mesh_root.rotate_z(delta * 11.0)
 
 	var next_pos: Vector3 = global_position + velocity * delta
 
@@ -141,8 +226,7 @@ func _physics_process(delta: float) -> void:
 		query.collide_with_areas = false
 		query.collide_with_bodies = true
 
-		# Exclude shooter briefly right after muzzle exit so rocket never explodes inside shooter
-		if _age < 0.08:
+		if _age < 0.10 or kind == "hand_frag" or kind == "hand_conc":
 			var exclude_rids: Array[RID] = []
 			for n in get_tree().get_nodes_in_group("players"):
 				if n.has_method("get_player_id") and int(n.get_player_id()) == owner_id and n is CollisionObject3D:
@@ -157,7 +241,32 @@ func _physics_process(delta: float) -> void:
 			var collider: Object = hit["collider"]
 			if collider != null and collider.has_method("get_player_id"):
 				direct_vid = int(collider.get_player_id())
+
+			if _is_bouncing_kind():
+				# Grenade Launcher detonates immediately on direct enemy hit; hand grenades always bounce
+				if kind == "grenade" and direct_vid != -1 and direct_vid != owner_id:
+					_trigger_detonate(hit_pos, hit_normal, direct_vid)
+					return
+				# Elastic world bounce
+				global_position = hit_pos + hit_normal * maxf(radius * 0.5, 0.06)
+				velocity = velocity.bounce(hit_normal) * bounciness
+				if absf(velocity.y) < 1.2 and hit_normal.y > 0.7:
+					velocity.y = 0.0
+					velocity.x *= 0.82
+					velocity.z *= 0.82
+				return
+
 			_trigger_detonate(hit_pos, hit_normal, direct_vid)
+			return
+	elif _is_bouncing_kind():
+		# Client-side visual bounce extrapolation against world geometry
+		var space_c: PhysicsDirectSpaceState3D = get_world_3d().direct_space_state
+		var q_c := PhysicsRayQueryParameters3D.create(global_position, next_pos, GameConstants.LAYER_WORLD)
+		var h_c: Dictionary = space_c.intersect_ray(q_c)
+		if not h_c.is_empty():
+			var hn: Vector3 = h_c["normal"]
+			global_position = (h_c["position"] as Vector3) + hn * 0.06
+			velocity = velocity.bounce(hn) * bounciness
 			return
 
 	global_position = next_pos

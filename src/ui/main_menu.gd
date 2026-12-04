@@ -5,6 +5,8 @@ extends CanvasLayer
 
 signal host_requested(port: int, player_name: String, bot_count: int, variant: String)
 signal join_requested(host_ip: String, port: int, player_name: String, variant: String)
+signal mod_selected(mod_id: String)
+signal class_selected(class_id: String)
 signal resume_requested()
 signal disconnect_requested()
 signal add_bot_requested()
@@ -19,6 +21,8 @@ var _backdrop: ColorRect
 var _launcher_panel: PanelContainer
 var _pause_panel: PanelContainer
 var _loading_panel: PanelContainer
+var _class_panel: PanelContainer
+var _class_buttons_box: VBoxContainer
 
 var _loading_map_label: Label
 var _loading_stage_label: Label
@@ -30,13 +34,16 @@ var _loading_tip_label: Label
 var _loading_anim_t: float = 0.0
 
 const LOADING_TIPS: PackedStringArray = [
-	"Hold RMB to zoom with the Railgun. Sensitivity automatically scales with your zoom FOV.",
-	"Chain strafe-jumps (WASD + Space) to accelerate past 600 ups across The Foundry.",
-	"Direct Railgun shots instagib on torso hits and sever limbs on clean extremity shots.",
-	"Press F5 at any time to hot-reload JSON weapon, bot, and movement configs live.",
-	"Press Esc -> Graphics to toggle between 2026 Ultra (SDFGI + Fog) and Competitive High-FPS.",
+	"Hold RMB to zoom with the Railgun or Sniper Rifle. Sensitivity scales with zoom FOV.",
+	"Chain strafe-jumps (WASD + Space) to accelerate past 600 ups across the arena.",
+	"In Fortress mod, hold G (or F) as Recon to prime a Conc Grenade — pop it mid-jump to conc-jump!",
+	"Press B during a Fortress match to switch between Recon, Soldier, Sniper, and Grenadier.",
+	"Press F5 at any time to hot-reload JSON weapon, class, bot, and movement configs live.",
 ]
 
+var _mod_select: OptionButton
+var _mod_desc_label: Label
+var _mod_ids_list: PackedStringArray = PackedStringArray()
 var _name_input: LineEdit
 var _variant_select: OptionButton
 var _host_port_input: SpinBox
@@ -46,6 +53,7 @@ var _join_port_input: SpinBox
 var _status_label: Label
 
 var _pause_bot_row: HBoxContainer
+var _pause_class_btn: Button
 var _gfx_btn: Button
 var _ultra_gfx: bool = true
 var _sens_slider: HSlider
@@ -77,6 +85,7 @@ func _process(delta: float) -> void:
 func show_launcher(status_msg: String = "") -> void:
 	if DisplayServer.get_name() == "headless":
 		return
+	refresh_mod_list()
 	visible = true
 	_backdrop.visible = true
 	_backdrop.color = Color(0.04, 0.055, 0.08, 0.88)
@@ -84,9 +93,36 @@ func show_launcher(status_msg: String = "") -> void:
 	_pause_panel.visible = false
 	if _loading_panel != null:
 		_loading_panel.visible = false
+	if _class_panel != null:
+		_class_panel.visible = false
 	if not status_msg.is_empty():
 		set_status(status_msg)
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+
+func refresh_mod_list() -> void:
+	if _mod_select == null:
+		return
+	ModConfigLoader.discover_mods()
+	_mod_ids_list = ModConfigLoader.get_mod_ids()
+	_mod_select.clear()
+	var active_idx: int = 0
+	for i in range(_mod_ids_list.size()):
+		var mid: String = _mod_ids_list[i]
+		var man: Dictionary = ModConfigLoader.get_mod_manifest(mid)
+		_mod_select.add_item(str(man.get("name", mid)), i)
+		if mid == ModConfigLoader.active_mod_id:
+			active_idx = i
+	_mod_select.select(active_idx)
+	_update_mod_description(ModConfigLoader.active_mod_id)
+
+func _update_mod_description(mod_id: String) -> void:
+	if _mod_desc_label == null:
+		return
+	var man: Dictionary = ModConfigLoader.get_mod_manifest(mod_id)
+	var desc: String = str(man.get("description", ""))
+	var def_map: String = str(man.get("default_map", "dm_foundry"))
+	var def_gm: String = str(man.get("default_gamemode", "ffa")).to_upper()
+	_mod_desc_label.text = "%s  |  Mode: %s  |  Map: %s" % [desc, def_gm, def_map]
 
 func show_loading(map_title: String = "THE FOUNDRY", stage_text: String = "Initializing arena...") -> void:
 	if DisplayServer.get_name() == "headless":
@@ -96,6 +132,8 @@ func show_loading(map_title: String = "THE FOUNDRY", stage_text: String = "Initi
 	_backdrop.color = Color(0.03, 0.045, 0.07, 0.97)
 	_launcher_panel.visible = false
 	_pause_panel.visible = false
+	if _class_panel != null:
+		_class_panel.visible = false
 	_loading_panel.visible = true
 	_loading_anim_t = 0.0
 	_loading_map_label.text = "LOADING ARENA:  %s" % map_title.to_upper()
@@ -126,7 +164,69 @@ func show_pause(is_server_host: bool) -> void:
 	_pause_panel.visible = true
 	if _loading_panel != null:
 		_loading_panel.visible = false
+	if _class_panel != null:
+		_class_panel.visible = false
 	_pause_bot_row.visible = is_server_host
+	if _pause_class_btn != null:
+		_pause_class_btn.visible = ModConfigLoader.uses_classes()
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+
+func is_class_picker_visible() -> bool:
+	return visible and _class_panel != null and _class_panel.visible
+
+func show_class_picker(current_class_id: String = "") -> void:
+	if DisplayServer.get_name() == "headless" or not ModConfigLoader.uses_classes():
+		return
+	visible = true
+	_backdrop.visible = true
+	_backdrop.color = Color(0.04, 0.055, 0.08, 0.84)
+	_launcher_panel.visible = false
+	_pause_panel.visible = false
+	if _loading_panel != null:
+		_loading_panel.visible = false
+	_class_panel.visible = true
+
+	for ch in _class_buttons_box.get_children():
+		_class_buttons_box.remove_child(ch)
+		ch.queue_free()
+
+	var class_ids: PackedStringArray = ModConfigLoader.get_class_ids()
+	for idx in range(class_ids.size()):
+		var cid: String = class_ids[idx]
+		var cdef: Dictionary = ModConfigLoader.get_class_def(cid)
+		var cname: String = str(cdef.get("display_name", cid.to_upper()))
+		var role: String = str(cdef.get("role_tag", ""))
+		var hp: int = int(cdef.get("max_health", 100))
+		var ap: int = int(cdef.get("max_armor", 100))
+		var spd: int = int(roundf(float(cdef.get("speed_scale", 1.0)) * 100.0))
+		var weps: Array = cdef.get("weapons", [])
+		var w_names: PackedStringArray = []
+		for wid in weps:
+			w_names.append(str(ModConfigLoader.get_weapon(str(wid)).get("display_name", str(wid))))
+		var g_name: String = str(cdef.get("grenade", "")).to_upper()
+		var g_cnt: int = int(cdef.get("grenade_count", 0))
+		var active_mark: String = "  [CURRENT]" if cid == current_class_id else ""
+
+		var btn := Button.new()
+		btn.alignment = HORIZONTAL_ALIGNMENT_LEFT
+		btn.custom_minimum_size = Vector2(0, 56)
+		btn.text = "[%d] %s%s  —  %s\n     HP %d | AP %d | SPD %d%%  |  %s  |  %s x%d" % [
+			idx + 1,
+			cname,
+			active_mark,
+			role,
+			hp,
+			ap,
+			spd,
+			" + ".join(w_names),
+			g_name if not g_name.is_empty() else "NONE",
+			g_cnt,
+		]
+		btn.pressed.connect(func() -> void:
+			class_selected.emit(cid)
+		)
+		_class_buttons_box.add_child(btn)
+
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 
 func hide_all() -> void:
@@ -135,6 +235,8 @@ func hide_all() -> void:
 	visible = false
 	if _loading_panel != null:
 		_loading_panel.visible = false
+	if _class_panel != null:
+		_class_panel.visible = false
 	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 
 func set_status(msg: String, is_error: bool = false) -> void:
@@ -155,14 +257,14 @@ func _build_ui() -> void:
 	# Launcher Panel
 	_launcher_panel = _make_panel()
 	_launcher_panel.set_anchors_preset(Control.PRESET_CENTER)
-	_launcher_panel.offset_left = -330
-	_launcher_panel.offset_right = 330
-	_launcher_panel.offset_top = -280
-	_launcher_panel.offset_bottom = 280
+	_launcher_panel.offset_left = -350
+	_launcher_panel.offset_right = 350
+	_launcher_panel.offset_top = -325
+	_launcher_panel.offset_bottom = 325
 	add_child(_launcher_panel)
 
 	var lbox := VBoxContainer.new()
-	lbox.add_theme_constant_override("separation", 14)
+	lbox.add_theme_constant_override("separation", 12)
 	_launcher_panel.add_child(lbox)
 
 	var title := Label.new()
@@ -172,10 +274,43 @@ func _build_ui() -> void:
 	lbox.add_child(title)
 
 	var sub := Label.new()
-	sub.text = "128Hz Q3 Movement  |  Railgun Dismemberment  |  Rocket Gibs  |  Lag-Comp Netcode"
+	sub.text = "128Hz Q3 Movement  |  Moddable Arena FPS  |  Lag-Comp Netcode  |  Dismemberment"
 	sub.add_theme_font_size_override("font_size", 13)
 	sub.add_theme_color_override("font_color", Color(0.62, 0.74, 0.86))
 	lbox.add_child(sub)
+
+	lbox.add_child(HSeparator.new())
+
+	# Mod Selector row (discovers res://mods/*/mod.json & user://mods/*/mod.json)
+	var mod_row := HBoxContainer.new()
+	mod_row.add_theme_constant_override("separation", 12)
+	lbox.add_child(mod_row)
+	var m_lbl := Label.new()
+	m_lbl.text = "Game Mod"
+	m_lbl.custom_minimum_size = Vector2(72, 0)
+	m_lbl.add_theme_color_override("font_color", Color(0.32, 0.92, 1.0))
+	mod_row.add_child(m_lbl)
+
+	_mod_select = OptionButton.new()
+	_mod_select.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_mod_select.item_selected.connect(func(idx: int) -> void:
+		if idx >= 0 and idx < _mod_ids_list.size():
+			var chosen_id: String = _mod_ids_list[idx]
+			_update_mod_description(chosen_id)
+			if chosen_id == "fortress" and _bot_count_input != null and int(_bot_count_input.value) < 5:
+				_bot_count_input.value = 5
+			elif chosen_id == "core" and _bot_count_input != null and int(_bot_count_input.value) == 5:
+				_bot_count_input.value = 3
+			mod_selected.emit(chosen_id)
+	)
+	mod_row.add_child(_mod_select)
+
+	_mod_desc_label = Label.new()
+	_mod_desc_label.text = ""
+	_mod_desc_label.add_theme_font_size_override("font_size", 12)
+	_mod_desc_label.add_theme_color_override("font_color", Color(0.72, 0.82, 0.92))
+	_mod_desc_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	lbox.add_child(_mod_desc_label)
 
 	lbox.add_child(HSeparator.new())
 
@@ -397,11 +532,56 @@ func _build_ui() -> void:
 	)
 	pbox.add_child(_gfx_btn)
 
+	_pause_class_btn = Button.new()
+	_pause_class_btn.text = "Change Class (B)"
+	_pause_class_btn.visible = false
+	_pause_class_btn.pressed.connect(func() -> void: show_class_picker())
+	pbox.add_child(_pause_class_btn)
+
 	var disc_btn := Button.new()
 	disc_btn.text = "Disconnect to Menu"
 	disc_btn.custom_minimum_size = Vector2(0, 38)
 	disc_btn.pressed.connect(func() -> void: disconnect_requested.emit())
 	pbox.add_child(disc_btn)
+
+	# In-Game Class Selection Panel (active for class-based mods like Fortress)
+	_class_panel = _make_panel()
+	_class_panel.set_anchors_preset(Control.PRESET_CENTER)
+	_class_panel.offset_left = -330
+	_class_panel.offset_right = 330
+	_class_panel.offset_top = -230
+	_class_panel.offset_bottom = 230
+	_class_panel.visible = false
+	add_child(_class_panel)
+
+	var cbox := VBoxContainer.new()
+	cbox.add_theme_constant_override("separation", 12)
+	_class_panel.add_child(cbox)
+
+	var c_title := Label.new()
+	c_title.text = "SELECT CLASS"
+	c_title.add_theme_font_size_override("font_size", 24)
+	c_title.add_theme_color_override("font_color", Color(1.0, 0.62, 0.22))
+	c_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	cbox.add_child(c_title)
+
+	var c_sub := Label.new()
+	c_sub.text = "Pick a class to switch immediately (or press B / Esc to cancel). Hold G or F in-game to prime grenades."
+	c_sub.add_theme_font_size_override("font_size", 12)
+	c_sub.add_theme_color_override("font_color", Color(0.66, 0.76, 0.86))
+	c_sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	c_sub.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	cbox.add_child(c_sub)
+
+	_class_buttons_box = VBoxContainer.new()
+	_class_buttons_box.add_theme_constant_override("separation", 8)
+	cbox.add_child(_class_buttons_box)
+
+	var c_close := Button.new()
+	c_close.text = "Cancel (B / Esc)"
+	c_close.custom_minimum_size = Vector2(0, 34)
+	c_close.pressed.connect(func() -> void: resume_requested.emit())
+	cbox.add_child(c_close)
 
 	# Loading Screen Panel
 	_loading_panel = _make_panel()

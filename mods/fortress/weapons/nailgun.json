@@ -1,0 +1,23 @@
+{
+  "id": "nailgun",
+  "slot": 2,
+  "display_name": "NAILGUN",
+  "fire_mode": "projectile",
+  "projectile_kind": "nail",
+  "direct_damage": 14.0,
+  "splash_damage": 0.0,
+  "min_splash_damage": 0.0,
+  "splash_radius": 0.0,
+  "projectile_speed": 48.0,
+  "projectile_radius": 0.08,
+  "projectile_lifetime": 3.5,
+  "fire_cooldown": 0.11,
+  "knockback_force": 2.4,
+  "ragdoll_impulse": 10.0,
+  "recoil_kick": 0.055,
+  "sound_fire": "nail_fire",
+  "visual_style": "nailgun",
+  "accent_color": [0.35, 0.96, 0.62],
+  "explosion_color": [0.35, 0.96, 0.62],
+  "zoom_fov": 68.0
+}

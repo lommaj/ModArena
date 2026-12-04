@@ -1,23 +1,38 @@
 extends Node
 
-# Data-driven JSON loader with runtime hot-reloading for weapons, bots, and movement.
-# Scans res://mods/core/ first, then overlays optional overrides from user://mods/.
+# Data-driven JSON loader with mod discovery, layered overrides, and runtime hot-reloading.
+# Layer order (lowest -> highest):
+#   1. res://mods/core/                   (built-in base game)
+#   2. res://mods/<active_mod_id>/        (built-in selectable example/total-conversion mod)
+#   3. user://mods/<active_mod_id>/       (user-installed mod or local mod override)
+#   4. user://mods/                       (global user overrides)
 
 signal configs_reloaded(summary: String)
+signal active_mod_changed(mod_id: String)
 signal weapons_reloaded()
 signal bots_reloaded()
 signal movement_reloaded()
 signal rigs_reloaded()
+signal classes_reloaded()
+signal gamemodes_reloaded()
 
+const MODS_ROOT: String = "res://mods"
 const CORE_ROOT: String = "res://mods/core"
 const USER_OVERRIDE_ROOT: String = "user://mods"
 const WATCH_INTERVAL_SEC: float = 0.5
+
+var available_mods: Dictionary = {}   # mod_id -> mod.json dict (plus "_root")
+var active_mod_id: String = "core"
+var active_gamemode_id: String = "ffa"
 
 var weapons: Dictionary = {}
 var bots: Dictionary = {}
 var rigs: Dictionary = {}
 var maps: Dictionary = {}
 var skins: Dictionary = {}
+var classes: Dictionary = {}
+var gamemodes: Dictionary = {}
+var grenades: Dictionary = {}
 var movement: Dictionary = {}
 var reload_count: int = 0
 
@@ -25,6 +40,7 @@ var _file_mtimes: Dictionary = {}
 var _watch_accum: float = 0.0
 
 func _ready() -> void:
+	discover_mods()
 	reload_all(false)
 
 func _process(delta: float) -> void:
@@ -33,42 +49,187 @@ func _process(delta: float) -> void:
 		_watch_accum = 0.0
 		_check_for_mod_changes()
 
-func reload_all(emit_notice: bool = true) -> String:
-	var changed_sections: PackedStringArray = []
-	_file_mtimes.clear()
+func discover_mods() -> void:
+	available_mods.clear()
+	for base_root in [MODS_ROOT, USER_OVERRIDE_ROOT]:
+		var dir := DirAccess.open(base_root)
+		if dir == null:
+			continue
+		dir.list_dir_begin()
+		var entry: String = dir.get_next()
+		while entry != "":
+			if dir.current_is_dir() and not entry.begins_with("."):
+				var mod_dir: String = base_root + "/" + entry
+				var manifest_path: String = mod_dir + "/mod.json"
+				if FileAccess.file_exists(manifest_path):
+					var parsed: Variant = _read_json_file(manifest_path)
+					if parsed is Dictionary:
+						var d: Dictionary = (parsed as Dictionary).duplicate(true)
+						var mid: String = str(d.get("id", entry))
+						d["id"] = mid
+						d["_root"] = mod_dir
+						available_mods[mid] = d
+			entry = dir.get_next()
+		dir.list_dir_end()
 
-	if _load_movement_config():
-		changed_sections.append("movement")
-	if _load_directory_configs("weapons", weapons):
-		changed_sections.append("weapons")
-	if _load_directory_configs("bots", bots):
-		changed_sections.append("bots")
-	if _load_directory_configs("rigs", rigs, "rig_id"):
-		changed_sections.append("rigs")
-	if _load_nested_configs("maps", "map.json", maps):
-		changed_sections.append("maps")
-	if _load_nested_configs("skins", "skin.json", skins):
-		changed_sections.append("skins")
+	if not available_mods.has("core"):
+		available_mods["core"] = {
+			"id": "core",
+			"name": "QuankFree Arena (Base)",
+			"description": "Classic 128Hz Free-For-All arena.",
+			"default_map": "dm_foundry",
+			"default_gamemode": "ffa",
+			"_root": CORE_ROOT,
+		}
+
+func get_mod_ids() -> PackedStringArray:
+	var ids: PackedStringArray = ["core"]
+	var extras: Array[String] = []
+	for k in available_mods.keys():
+		var s: String = str(k)
+		if s != "core":
+			extras.append(s)
+	extras.sort()
+	for e in extras:
+		ids.append(e)
+	return ids
+
+func get_mod_manifest(mod_id: String = "") -> Dictionary:
+	var id_use: String = active_mod_id if mod_id.is_empty() else mod_id
+	if available_mods.has(id_use):
+		return available_mods[id_use]
+	return available_mods.get("core", {})
+
+func set_active_mod(mod_id: String, emit_notice: bool = false) -> bool:
+	discover_mods()
+	var target_id: String = mod_id if available_mods.has(mod_id) else "core"
+	active_mod_id = target_id
+	var manifest: Dictionary = get_mod_manifest(active_mod_id)
+	active_gamemode_id = str(manifest.get("default_gamemode", "ffa"))
+	reload_all(emit_notice)
+	active_mod_changed.emit(active_mod_id)
+	return active_mod_id == mod_id
+
+func get_default_map_for_active_mod() -> String:
+	var manifest: Dictionary = get_mod_manifest(active_mod_id)
+	return str(manifest.get("default_map", "dm_foundry"))
+
+func _get_active_roots() -> PackedStringArray:
+	var roots: PackedStringArray = [CORE_ROOT]
+	if active_mod_id != "core":
+		var res_mod: String = MODS_ROOT + "/" + active_mod_id
+		if DirAccess.dir_exists_absolute(res_mod):
+			roots.append(res_mod)
+		var user_mod: String = USER_OVERRIDE_ROOT + "/" + active_mod_id
+		if DirAccess.dir_exists_absolute(user_mod):
+			roots.append(user_mod)
+		elif available_mods.has(active_mod_id):
+			var custom_r: String = str((available_mods[active_mod_id] as Dictionary).get("_root", ""))
+			if not custom_r.is_empty() and not roots.has(custom_r):
+				roots.append(custom_r)
+	roots.append(USER_OVERRIDE_ROOT)
+	return roots
+
+func reload_all(emit_notice: bool = true) -> String:
+	_file_mtimes.clear()
+	var roots: PackedStringArray = _get_active_roots()
+
+	_load_movement_config(roots)
+	_load_directory_configs(roots, "weapons", weapons, "id", false)
+	# If active mod defines its own bots/, use the mod's bot roster instead of mixing FFA bots
+	var mod_has_bots: bool = false
+	if active_mod_id != "core":
+		for r in roots:
+			if r != CORE_ROOT and r != USER_OVERRIDE_ROOT and _dir_has_json(r + "/bots"):
+				mod_has_bots = true
+				break
+	_load_directory_configs(roots, "bots", bots, "id", mod_has_bots)
+	_load_directory_configs(roots, "rigs", rigs, "rig_id", false)
+	_load_directory_configs(roots, "classes", classes, "id", false)
+	_load_directory_configs(roots, "gamemodes", gamemodes, "id", false)
+	_load_directory_configs(roots, "grenades", grenades, "id", false)
+	_load_nested_configs(roots, "maps", "map.json", maps)
+	_load_nested_configs(roots, "skins", "skin.json", skins)
+
+	# Snapshot exact mtimes for all watched files in active roots so hot-reload only fires on real edits
+	for watched_path in _enumerate_all_json_files(roots):
+		_file_mtimes[watched_path] = FileAccess.get_modified_time(watched_path)
 
 	_ensure_fallback_defaults()
+
+	var manifest: Dictionary = get_mod_manifest(active_mod_id)
+	var default_gm: String = str(manifest.get("default_gamemode", "ffa"))
+	if not gamemodes.has(active_gamemode_id):
+		active_gamemode_id = default_gm if gamemodes.has(default_gm) else "ffa"
+
 	reload_count += 1
 
 	movement_reloaded.emit()
 	weapons_reloaded.emit()
 	bots_reloaded.emit()
 	rigs_reloaded.emit()
+	classes_reloaded.emit()
+	gamemodes_reloaded.emit()
 
-	var summary: String = "Loaded %d weapons, %d bots, %d rigs, %d maps, %d skins (rev #%d)" % [
+	var summary: String = "[%s] %d weapons, %d classes, %d bots, %d maps (rev #%d)" % [
+		str(manifest.get("name", active_mod_id)),
 		weapons.size(),
+		classes.size(),
 		bots.size(),
-		rigs.size(),
 		maps.size(),
-		skins.size(),
 		reload_count,
 	]
 	if emit_notice:
 		configs_reloaded.emit(summary)
 	return summary
+
+func get_gamemode(gm_id: String = "") -> Dictionary:
+	var key: String = active_gamemode_id if gm_id.is_empty() else gm_id
+	if gamemodes.has(key):
+		return gamemodes[key]
+	if gamemodes.has("ffa"):
+		return gamemodes["ffa"]
+	return {}
+
+func is_team_mode() -> bool:
+	return bool(get_gamemode().get("teams", false))
+
+func uses_classes() -> bool:
+	return bool(get_gamemode().get("uses_classes", false)) and not classes.is_empty()
+
+func is_ctf_mode() -> bool:
+	return bool(get_gamemode().get("ctf_enabled", false))
+
+func get_class_ids() -> PackedStringArray:
+	var list: Array[Dictionary] = []
+	for k in classes.keys():
+		var d: Dictionary = classes[k]
+		list.append({"id": str(k), "order": int(d.get("order", 99))})
+	list.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
+		if int(a["order"]) != int(b["order"]):
+			return int(a["order"]) < int(b["order"])
+		return str(a["id"]) < str(b["id"])
+	)
+	var out: PackedStringArray = []
+	for row in list:
+		out.append(str(row["id"]))
+	return out
+
+func get_class_def(class_id: String = "") -> Dictionary:
+	if not class_id.is_empty() and classes.has(class_id):
+		return classes[class_id]
+	var def_id: String = str(get_gamemode().get("default_class", ""))
+	if not def_id.is_empty() and classes.has(def_id):
+		return classes[def_id]
+	var ids: PackedStringArray = get_class_ids()
+	if not ids.is_empty():
+		return classes[ids[0]]
+	return {}
+
+func get_grenade(grenade_id: String) -> Dictionary:
+	if grenades.has(grenade_id):
+		return grenades[grenade_id]
+	return {}
 
 func get_weapon(weapon_id: String) -> Dictionary:
 	if weapons.has(weapon_id):
@@ -115,12 +276,21 @@ func get_skin(skin_id: String = "armored") -> Dictionary:
 
 func export_synced_payload() -> Dictionary:
 	return {
+		"active_mod_id": active_mod_id,
+		"active_gamemode_id": active_gamemode_id,
 		"movement": movement.duplicate(true),
 		"weapons": weapons.duplicate(true),
 		"rigs": rigs.duplicate(true),
+		"classes": classes.duplicate(true),
+		"gamemodes": gamemodes.duplicate(true),
+		"grenades": grenades.duplicate(true),
 	}
 
 func apply_synced_payload(payload: Dictionary) -> void:
+	if payload.has("active_mod_id"):
+		active_mod_id = str(payload["active_mod_id"])
+	if payload.has("active_gamemode_id"):
+		active_gamemode_id = str(payload["active_gamemode_id"])
 	if payload.has("movement") and payload["movement"] is Dictionary:
 		movement = (payload["movement"] as Dictionary).duplicate(true)
 		movement_reloaded.emit()
@@ -130,12 +300,20 @@ func apply_synced_payload(payload: Dictionary) -> void:
 	if payload.has("rigs") and payload["rigs"] is Dictionary:
 		rigs = (payload["rigs"] as Dictionary).duplicate(true)
 		rigs_reloaded.emit()
+	if payload.has("classes") and payload["classes"] is Dictionary:
+		classes = (payload["classes"] as Dictionary).duplicate(true)
+		classes_reloaded.emit()
+	if payload.has("gamemodes") and payload["gamemodes"] is Dictionary:
+		gamemodes = (payload["gamemodes"] as Dictionary).duplicate(true)
+		gamemodes_reloaded.emit()
+	if payload.has("grenades") and payload["grenades"] is Dictionary:
+		grenades = (payload["grenades"] as Dictionary).duplicate(true)
 	reload_count += 1
-	configs_reloaded.emit("Synced server mod configs (rev #%d)" % reload_count)
+	configs_reloaded.emit("Synced server mod '%s' (rev #%d)" % [active_mod_id, reload_count])
 
 func _check_for_mod_changes() -> void:
 	var any_changed: bool = false
-	var current_files: PackedStringArray = _enumerate_all_json_files()
+	var current_files: PackedStringArray = _enumerate_all_json_files(_get_active_roots())
 
 	if current_files.size() != _file_mtimes.size():
 		any_changed = true
@@ -150,13 +328,27 @@ func _check_for_mod_changes() -> void:
 		var summary: String = reload_all(true)
 		print("[ModConfigLoader] Hot-reloaded: ", summary)
 
-func _enumerate_all_json_files() -> PackedStringArray:
+func _dir_has_json(dir_path: String) -> bool:
+	var dir := DirAccess.open(dir_path)
+	if dir == null:
+		return false
+	dir.list_dir_begin()
+	var entry: String = dir.get_next()
+	while entry != "":
+		if not dir.current_is_dir() and entry.ends_with(".json"):
+			dir.list_dir_end()
+			return true
+		entry = dir.get_next()
+	dir.list_dir_end()
+	return false
+
+func _enumerate_all_json_files(roots: PackedStringArray) -> PackedStringArray:
 	var files: PackedStringArray = []
-	for root in [CORE_ROOT, USER_OVERRIDE_ROOT]:
+	for root in roots:
 		var mv_path: String = root + "/movement.json"
 		if FileAccess.file_exists(mv_path):
 			files.append(mv_path)
-		for sub in ["weapons", "bots", "rigs"]:
+		for sub in ["weapons", "bots", "rigs", "classes", "gamemodes", "grenades"]:
 			var dir_path: String = root + "/" + sub
 			var dir := DirAccess.open(dir_path)
 			if dir == null:
@@ -184,9 +376,9 @@ func _enumerate_all_json_files() -> PackedStringArray:
 			base_d.list_dir_end()
 	return files
 
-func _load_movement_config() -> bool:
+func _load_movement_config(roots: PackedStringArray) -> bool:
 	var loaded: bool = false
-	for root in [CORE_ROOT, USER_OVERRIDE_ROOT]:
+	for root in roots:
 		var path: String = root + "/movement.json"
 		if not FileAccess.file_exists(path):
 			continue
@@ -197,10 +389,18 @@ func _load_movement_config() -> bool:
 			loaded = true
 	return loaded
 
-func _load_directory_configs(subfolder: String, target_dict: Dictionary, id_key: String = "id") -> bool:
+func _load_directory_configs(
+	roots: PackedStringArray,
+	subfolder: String,
+	target_dict: Dictionary,
+	id_key: String = "id",
+	skip_core_root: bool = false
+) -> bool:
 	target_dict.clear()
 	var loaded: bool = false
-	for root in [CORE_ROOT, USER_OVERRIDE_ROOT]:
+	for root in roots:
+		if skip_core_root and root == CORE_ROOT:
+			continue
 		var dir_path: String = root + "/" + subfolder
 		var dir := DirAccess.open(dir_path)
 		if dir == null:
@@ -221,10 +421,10 @@ func _load_directory_configs(subfolder: String, target_dict: Dictionary, id_key:
 		dir.list_dir_end()
 	return loaded
 
-func _load_nested_configs(subfolder: String, filename: String, target_dict: Dictionary) -> bool:
+func _load_nested_configs(roots: PackedStringArray, subfolder: String, filename: String, target_dict: Dictionary) -> bool:
 	target_dict.clear()
 	var loaded: bool = false
-	for root in [CORE_ROOT, USER_OVERRIDE_ROOT]:
+	for root in roots:
 		var base_p: String = root + "/" + subfolder
 		var dir := DirAccess.open(base_p)
 		if dir == null:
@@ -287,6 +487,19 @@ func _ensure_fallback_defaults() -> void:
 			"max_slope_deg": 46.0,
 			"jump_buffer_ticks": 10,
 			"max_speed_cap": 42.0,
+		}
+	if not gamemodes.has("ffa"):
+		gamemodes["ffa"] = {
+			"id": "ffa",
+			"display_name": "Free For All",
+			"teams": false,
+			"uses_classes": false,
+			"ctf_enabled": false,
+			"friendly_fire": true,
+			"respawn_delay_sec": 2.4,
+			"spawn_health": 100.0,
+			"spawn_armor": 25.0,
+			"spawn_weapons": [GameConstants.WEAPON_RAILGUN, GameConstants.WEAPON_ROCKET],
 		}
 	if not weapons.has(GameConstants.WEAPON_RAILGUN):
 		weapons[GameConstants.WEAPON_RAILGUN] = {

@@ -1,0 +1,16 @@
+{
+  "id": "grenadier",
+  "order": 4,
+  "display_name": "GRENADIER",
+  "role_tag": "Demolitions / Area Denial",
+  "description": "Clears flag rooms and ramp corridors with bouncing Grenade Launcher shells, Single Shotgun, and Frag Grenades.",
+  "max_health": 95.0,
+  "max_armor": 100.0,
+  "spawn_armor": 70.0,
+  "armor_absorb": 0.60,
+  "speed_scale": 0.94,
+  "variant": "armored",
+  "weapons": ["grenade_launcher", "single_shotgun"],
+  "grenade": "frag",
+  "grenade_count": 4
+}

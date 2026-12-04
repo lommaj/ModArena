@@ -35,6 +35,10 @@ var move_params: Q3Movement.MoveParams
 
 var players: Dictionary = {}          # player_id: int -> PlayerCharacter
 var bots: Dictionary = {}             # bot_id: int -> BotController
+var team_scores: Dictionary = {
+	GameConstants.TeamId.RED: 0,
+	GameConstants.TeamId.BLUE: 0,
+}
 var _client_input_queues: Dictionary = {} # peer_id: int -> Array[PlayerInput]
 var _last_client_input: Dictionary = {}   # peer_id: int -> PlayerInput
 var _active_rockets: Dictionary = {}      # rocket_id: int -> ProjectileRocket
@@ -292,6 +296,8 @@ func shutdown_match() -> void:
 		weapon_effects = null
 
 	lag_comp.clear()
+	team_scores[GameConstants.TeamId.RED] = 0
+	team_scores[GameConstants.TeamId.BLUE] = 0
 	server_tick = 0
 	client_tick = 0
 	_estimated_server_tick = 0.0
@@ -299,6 +305,30 @@ func shutdown_match() -> void:
 	local_player_id = 0
 	is_server = false
 	is_dedicated_server = false
+
+func request_class_change(new_class_id: String) -> void:
+	if not ModConfigLoader.uses_classes() or not ModConfigLoader.classes.has(new_class_id):
+		return
+	if is_server:
+		_server_apply_class_change(local_player_id, new_class_id)
+	elif multiplayer.multiplayer_peer != null and multiplayer.multiplayer_peer.get_connection_status() == MultiplayerPeer.CONNECTION_CONNECTED:
+		rpc_id(1, "rpc_request_class_change", new_class_id)
+
+func _server_apply_class_change(pid: int, new_class_id: String) -> void:
+	if not players.has(pid):
+		return
+	var p: PlayerCharacter = players[pid]
+	if not is_instance_valid(p):
+		return
+	p.pending_class_id = new_class_id
+	var cdef: Dictionary = ModConfigLoader.get_class_def(new_class_id)
+	var cname: String = str(cdef.get("display_name", new_class_id.to_upper()))
+	if p.alive and p.carrying_flag_team == 0:
+		_server_respawn_player(p)
+		rpc("rpc_killfeed", "%s switched to %s" % [p.display_name, cname], Color(0.65, 0.88, 1.0))
+	else:
+		if pid == local_player_id:
+			mod_toast.emit("Next spawn class: %s" % cname)
 
 func spawn_bot(requested_profile: String = "", allow_during_load: bool = false) -> void:
 	if not is_server or (not _match_active and not allow_during_load):
@@ -400,10 +430,15 @@ func _unhandled_input(event: InputEvent) -> void:
 		_local_weapon_request = 1
 	elif event.is_action_pressed("weapon_2"):
 		_local_weapon_request = 2
+	elif event.is_action_pressed("weapon_3"):
+		_local_weapon_request = 3
 	elif event.is_action_pressed("weapon_next") or event.is_action_pressed("weapon_prev"):
 		var lp: PlayerCharacter = get_local_player()
-		if lp != null:
-			_local_weapon_request = 2 if lp.active_weapon == GameConstants.WEAPON_RAILGUN else 1
+		if lp != null and lp.loadout_weapons.size() > 1:
+			var cur_idx: int = lp.loadout_weapons.find(lp.active_weapon)
+			var step: int = 1 if event.is_action_pressed("weapon_next") else -1
+			var next_idx: int = posmod(cur_idx + step, lp.loadout_weapons.size())
+			_local_weapon_request = next_idx + 1
 
 func _process(delta: float) -> void:
 	if not _match_active or is_dedicated_server:
@@ -414,6 +449,14 @@ func _process(delta: float) -> void:
 		lp.pitch = _local_pitch
 		var zooming: bool = Input.is_action_pressed("zoom") and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED
 		lp.update_local_camera(delta, ModConfigLoader.get_weapon(lp.active_weapon), zooming)
+
+	# Keep carried CTF flags visually locked to their carriers
+	if arena != null:
+		for f in arena.flags:
+			if f.state == CtfFlag.FlagState.CARRIED and players.has(f.carrier_id):
+				var c: PlayerCharacter = players[f.carrier_id]
+				if is_instance_valid(c) and c.alive:
+					f.global_position = c.global_position + Vector3(0.0, 1.55, 0.0)
 
 	# Smoothly interpolate remote players & bots on pure clients
 	if not is_server and _server_tick_synced:
@@ -488,16 +531,24 @@ func _server_physics_tick(dt: float) -> void:
 
 		p.step_simulation(cmd, move_params, arena.jump_pads, dt, false)
 
-		# Authoritative pickup collection
+		# Authoritative pickup collection (also resupplies grenades on armor/supply pickups in class mods)
 		for item in arena.pickups:
 			if item.is_point_inside(p.global_position):
 				var picked: bool = false
-				if item.kind == PickupItem.PickupKind.MEGA_HEALTH and p.health < GameConstants.OVERSTACK_HEALTH:
-					p.health = minf(p.health + item.amount, GameConstants.OVERSTACK_HEALTH)
+				var max_hp_cap: float = maxf(p.max_health * 1.5, GameConstants.OVERSTACK_HEALTH if not ModConfigLoader.uses_classes() else p.max_health)
+				if item.kind == PickupItem.PickupKind.MEGA_HEALTH and p.health < max_hp_cap:
+					p.health = minf(p.health + item.amount, max_hp_cap)
 					picked = true
-				elif item.kind == PickupItem.PickupKind.ARMOR and p.armor < GameConstants.MAX_ARMOR:
-					p.armor = minf(p.armor + item.amount, GameConstants.MAX_ARMOR)
-					picked = true
+				elif item.kind == PickupItem.PickupKind.ARMOR:
+					if p.armor < p.max_armor:
+						p.armor = minf(p.armor + item.amount, p.max_armor)
+						picked = true
+					if ModConfigLoader.uses_classes() and not p.grenade_type.is_empty():
+						var cdef_pk: Dictionary = ModConfigLoader.get_class_def(p.class_id)
+						var max_g: int = int(cdef_pk.get("grenade_count", 3))
+						if p.grenade_count < max_g:
+							p.grenade_count = mini(p.grenade_count + 2, max_g)
+							picked = true
 				if picked:
 					item.set_available(false)
 					rpc("rpc_pickup_state", item.pickup_id, false)
@@ -506,12 +557,16 @@ func _server_physics_tick(dt: float) -> void:
 					elif not p.is_bot:
 						rpc_id(int(pid), "rpc_play_local_sound", "pickup")
 
-		# Authoritative weapon firing
+		# Authoritative weapon firing (data-driven across hitscan, pellet_spread, projectile, grenade_bounce)
 		if cmd.is_button_pressed(GameConstants.BTN_FIRE) and p.weapon_cooldown <= 0.0:
-			if p.active_weapon == GameConstants.WEAPON_RAILGUN:
-				_server_fire_railgun(p, cmd)
-			else:
-				_server_fire_rocket(p, cmd)
+			_server_fire_weapon(p, cmd)
+
+		# Authoritative primed hand grenade (hold G/F to prime ticking fuse, release to throw, or pop in hand!)
+		_server_tick_player_grenade(p, cmd, dt)
+
+	# 2b. Authoritative CTF Flags & Capture Pads
+	if ModConfigLoader.is_ctf_mode() and not arena.flags.is_empty():
+		_server_tick_ctf_flags(dt)
 
 	# 3. Record per-bone world hitboxes for server-side lag compensation
 	lag_comp.record_tick(server_tick, players)
@@ -554,7 +609,8 @@ func _client_physics_tick(dt: float) -> void:
 		lp.weapon_cooldown = float(wcfg.get("fire_cooldown", 1.0))
 		if lp.viewmodel != null:
 			lp.viewmodel.trigger_recoil(float(wcfg.get("recoil_kick", 0.2)))
-		AudioSynth.play_2d("rail_fire" if lp.active_weapon == GameConstants.WEAPON_RAILGUN else "rocket_fire", -4.0)
+		var snd_id: String = str(wcfg.get("sound_fire", "rail_fire" if lp.active_weapon == GameConstants.WEAPON_RAILGUN else "rocket_fire"))
+		AudioSynth.play_2d(snd_id, -4.0)
 
 	# Send input frame to server
 	if multiplayer.multiplayer_peer != null and multiplayer.multiplayer_peer.get_connection_status() == MultiplayerPeer.CONNECTION_CONNECTED:
@@ -575,6 +631,7 @@ func _sample_local_input(tick_num: int, interp_tick_val: float) -> PlayerInput:
 	cmd.set_button(GameConstants.BTN_JUMP, Input.is_action_pressed("jump"))
 	cmd.set_button(GameConstants.BTN_CROUCH, Input.is_action_pressed("crouch"))
 	cmd.set_button(GameConstants.BTN_FIRE, Input.is_action_pressed("fire"))
+	cmd.set_button(GameConstants.BTN_GRENADE, Input.is_action_pressed("grenade"))
 
 	if _local_weapon_request == 1:
 		cmd.set_button(GameConstants.BTN_WEAPON_1, true)
@@ -582,21 +639,47 @@ func _sample_local_input(tick_num: int, interp_tick_val: float) -> PlayerInput:
 	elif _local_weapon_request == 2:
 		cmd.set_button(GameConstants.BTN_WEAPON_2, true)
 		_local_weapon_request = 0
+	elif _local_weapon_request == 3:
+		cmd.set_button(GameConstants.BTN_WEAPON_3, true)
+		_local_weapon_request = 0
 
 	return cmd
 
 # ==============================================================================
-# AUTHORITATIVE WEAPONS: RAILGUN (HITSCAN + PIERCING + REWIND + LIMB SEVER)
+# AUTHORITATIVE WEAPON DISPATCHER (DATA-DRIVEN FIRE MODES)
 # ==============================================================================
-func _server_fire_railgun(shooter: PlayerCharacter, cmd: PlayerInput) -> void:
-	var cfg: Dictionary = ModConfigLoader.get_weapon(GameConstants.WEAPON_RAILGUN)
+func _can_damage_victim(shooter: PlayerCharacter, victim: PlayerCharacter) -> bool:
+	if shooter == null or victim == null:
+		return true
+	if shooter.player_id == victim.player_id:
+		return true
+	if ModConfigLoader.is_team_mode() and shooter.team_id != GameConstants.TeamId.NONE and shooter.team_id == victim.team_id:
+		return bool(ModConfigLoader.get_gamemode().get("friendly_fire", false))
+	return true
+
+func _server_fire_weapon(shooter: PlayerCharacter, cmd: PlayerInput) -> void:
+	var cfg: Dictionary = ModConfigLoader.get_weapon(shooter.active_weapon)
+	var fmode: String = str(cfg.get("fire_mode", "hitscan"))
+	match fmode:
+		"pellet_spread":
+			_server_fire_pellet_spread(shooter, cmd, cfg)
+		"projectile", "grenade_bounce":
+			_server_fire_projectile(shooter, cmd, cfg)
+		_:
+			_server_fire_hitscan(shooter, cmd, cfg)
+
+# ==============================================================================
+# HITSCAN (RAILGUN / SNIPER RIFLE: PIERCING + REWIND + LIMB SEVER)
+# ==============================================================================
+func _server_fire_hitscan(shooter: PlayerCharacter, cmd: PlayerInput, cfg: Dictionary) -> void:
 	shooter.weapon_cooldown = float(cfg.get("fire_cooldown", 1.35))
+	var wname: String = str(cfg.get("display_name", "RAILGUN")).to_upper()
 
 	var eye_pos: Vector3 = shooter.get_eye_position()
 	var aim_dir: Vector3 = shooter.get_aim_direction().normalized()
 	var max_range: float = float(cfg.get("range", 220.0))
 
-	# 1. World geometry raycast (stops the piercing rail beam at solid arena walls)
+	# 1. World geometry raycast
 	var space: PhysicsDirectSpaceState3D = get_world_3d().direct_space_state
 	var world_q := PhysicsRayQueryParameters3D.create(eye_pos, eye_pos + aim_dir * max_range, GameConstants.LAYER_WORLD)
 	var world_hit: Dictionary = space.intersect_ray(world_q)
@@ -606,7 +689,7 @@ func _server_fire_railgun(shooter: PlayerCharacter, cmd: PlayerInput) -> void:
 		beam_end = world_hit["position"]
 		world_dist = eye_pos.distance_to(beam_end)
 
-	# 2. Lag-compensated per-bone piercing hitscan against rewound player hitboxes
+	# 2. Lag-compensated per-bone hitscan against rewound player hitboxes
 	var use_lag_comp: bool = bool(cfg.get("lag_compensated", true)) and not shooter.is_bot and shooter.player_id != local_player_id
 	var max_rewind_ms: float = float(cfg.get("max_rewind_ms", 250.0))
 	var query_tick: float = cmd.interp_tick if use_lag_comp else float(server_tick)
@@ -625,19 +708,18 @@ func _server_fire_railgun(shooter: PlayerCharacter, cmd: PlayerInput) -> void:
 		max_targets
 	)
 
-	# Broadcast rail beam visuals + muzzle recoil
 	var muzzle_pos: Vector3 = eye_pos + aim_dir * 0.45 + Vector3(0.0, -0.1, 0.0)
-	rpc("rpc_rail_beam", shooter.player_id, muzzle_pos, beam_end)
+	rpc("rpc_rail_beam", shooter.player_id, muzzle_pos, beam_end, shooter.active_weapon)
 
 	if shooter.player_id == local_player_id and not is_dedicated_server:
 		if shooter.viewmodel != null:
 			shooter.viewmodel.trigger_recoil(float(cfg.get("recoil_kick", 0.24)))
 
-	var base_damage: float = float(cfg.get("damage", 350.0))
-	var is_instagib: bool = bool(cfg.get("instagib", true))
-	var instagib_torso_explode: bool = bool(cfg.get("instagib_torso_explode", true))
+	var base_damage: float = float(cfg.get("damage", 100.0))
+	var is_instagib: bool = bool(cfg.get("instagib", false))
+	var instagib_torso_explode: bool = bool(cfg.get("instagib_torso_explode", false))
 	var knockback: float = float(cfg.get("knockback_force", 15.0))
-	var ragdoll_impulse: float = float(cfg.get("ragdoll_impulse", 42.0))
+	var ragdoll_impulse: float = float(cfg.get("ragdoll_impulse", 40.0))
 	var default_sever_thresh: float = float(cfg.get("sever_damage_threshold", 65.0))
 	var sever_on_lethal: bool = bool(cfg.get("sever_on_lethal", true))
 	var overkill_gib: float = float(cfg.get("overkill_gib_threshold", -100.0))
@@ -649,7 +731,7 @@ func _server_fire_railgun(shooter: PlayerCharacter, cmd: PlayerInput) -> void:
 	for hit in hits:
 		var vid: int = int(hit["player_id"])
 		var victim: PlayerCharacter = players.get(vid, null)
-		if victim == null or not victim.alive:
+		if victim == null or not victim.alive or not _can_damage_victim(shooter, victim):
 			continue
 
 		var bone_id: int = int(hit["bone_id"])
@@ -696,9 +778,9 @@ func _server_fire_railgun(shooter: PlayerCharacter, cmd: PlayerInput) -> void:
 			elif (final_dmg >= full_gib_dmg_thresh) and (not bool(bone_def["severable"])):
 				force_gib = true
 
-			var tag: String = "RAIL INSTAGIB" if force_gib else (
-				"INSTAGIB SEVER (%s)" % bone_name.to_upper() if (is_instagib and severed_now) else (
-					"RAIL SEVER (%s)" % bone_name.to_upper() if severed_now else "RAILGUN (%s)" % bone_name.to_upper()
+			var tag: String = "%s INSTAGIB" % wname if force_gib else (
+				"%s HEADSHOT" % wname if bone_id == GameConstants.BoneId.HEAD else (
+					"%s SEVER (%s)" % [wname, bone_name.to_upper()] if severed_now else "%s (%s)" % [wname, bone_name.to_upper()]
 				)
 			)
 			_server_handle_kill(
@@ -714,10 +796,100 @@ func _server_fire_railgun(shooter: PlayerCharacter, cmd: PlayerInput) -> void:
 			)
 
 # ==============================================================================
-# AUTHORITATIVE WEAPONS: ROCKET LAUNCHER (PROJECTILE + SPLASH + ROCKET JUMP + GIBS)
+# PELLET SPREAD (SINGLE & SUPER SHOTGUN: MULTI-RAY LAG-COMPENSATED SPREAD)
 # ==============================================================================
-func _server_fire_rocket(shooter: PlayerCharacter, _cmd: PlayerInput) -> void:
-	var cfg: Dictionary = ModConfigLoader.get_weapon(GameConstants.WEAPON_ROCKET)
+func _server_fire_pellet_spread(shooter: PlayerCharacter, cmd: PlayerInput, cfg: Dictionary) -> void:
+	shooter.weapon_cooldown = float(cfg.get("fire_cooldown", 0.65))
+	var wname: String = str(cfg.get("display_name", "SHOTGUN")).to_upper()
+	var pellets: int = clampi(int(cfg.get("pellet_count", 8)), 1, 24)
+	var spread_rad: float = deg_to_rad(float(cfg.get("spread_deg", 4.5)))
+	var dmg_per_pellet: float = float(cfg.get("damage_per_pellet", 7.5))
+	var max_range: float = float(cfg.get("range", 70.0))
+	var knockback: float = float(cfg.get("knockback_force", 6.0))
+	var ragdoll_impulse: float = float(cfg.get("ragdoll_impulse", 24.0))
+
+	var eye_pos: Vector3 = shooter.get_eye_position()
+	var aim_dir: Vector3 = shooter.get_aim_direction().normalized()
+	var up_ref: Vector3 = Vector3.UP if absf(aim_dir.y) < 0.94 else Vector3.RIGHT
+	var right_v: Vector3 = aim_dir.cross(up_ref).normalized()
+	var up_v: Vector3 = right_v.cross(aim_dir).normalized()
+
+	var use_lag_comp: bool = bool(cfg.get("lag_compensated", true)) and not shooter.is_bot and shooter.player_id != local_player_id
+	var max_rewind_ms: float = float(cfg.get("max_rewind_ms", 250.0))
+	var query_tick: float = cmd.interp_tick if use_lag_comp else float(server_tick)
+
+	var space: PhysicsDirectSpaceState3D = get_world_3d().direct_space_state
+	var victim_totals: Dictionary = {} # vid -> { "dmg": float, "pos": Vector3, "bone_id": int, "dir": Vector3 }
+	var tracer_ends: PackedVector3Array = PackedVector3Array()
+
+	for i in range(pellets):
+		var ring_frac: float = sqrt(float(i + 1) / float(pellets))
+		var ang: float = float(i) * 2.39996 + float(server_tick % 31) * 0.21
+		var sx: float = cos(ang) * spread_rad * ring_frac * _rng.randf_range(0.75, 1.1)
+		var sy: float = sin(ang) * spread_rad * ring_frac * _rng.randf_range(0.75, 1.1)
+		var pdir: Vector3 = (aim_dir + right_v * sx + up_v * sy).normalized()
+
+		var wq := PhysicsRayQueryParameters3D.create(eye_pos, eye_pos + pdir * max_range, GameConstants.LAYER_WORLD)
+		var whit: Dictionary = space.intersect_ray(wq)
+		var wdist: float = max_range
+		var end_pt: Vector3 = eye_pos + pdir * max_range
+		if not whit.is_empty():
+			end_pt = whit["position"]
+			wdist = eye_pos.distance_to(end_pt)
+
+		var phits: Array[Dictionary] = lag_comp.raycast_piercing(
+			shooter.player_id, eye_pos, pdir, wdist, query_tick, server_tick, max_rewind_ms, 1
+		)
+		if not phits.is_empty():
+			var h: Dictionary = phits[0]
+			end_pt = h["hit_pos"]
+			var vid: int = int(h["player_id"])
+			var victim: PlayerCharacter = players.get(vid, null)
+			if victim != null and victim.alive and _can_damage_victim(shooter, victim):
+				if not victim_totals.has(vid):
+					victim_totals[vid] = {"dmg": 0.0, "pos": end_pt, "bone_id": int(h["bone_id"]), "dir": pdir}
+				victim_totals[vid]["dmg"] = float(victim_totals[vid]["dmg"]) + dmg_per_pellet
+		tracer_ends.append(end_pt)
+
+	var muzzle_pos: Vector3 = eye_pos + aim_dir * 0.45 + Vector3(0.0, -0.1, 0.0)
+	var snd_id: String = str(cfg.get("sound_fire", "shotgun_fire"))
+	rpc("rpc_pellet_tracers", shooter.player_id, muzzle_pos, tracer_ends, snd_id)
+
+	if shooter.player_id == local_player_id and not is_dedicated_server:
+		if shooter.viewmodel != null:
+			shooter.viewmodel.trigger_recoil(float(cfg.get("recoil_kick", 0.22)))
+
+	var any_hit: bool = false
+	var any_kill: bool = false
+	for vid in victim_totals.keys():
+		var victim: PlayerCharacter = players.get(int(vid), null)
+		if victim == null or not victim.alive:
+			continue
+		var info: Dictionary = victim_totals[vid]
+		var total_dmg: float = float(info["dmg"])
+		var hit_dir: Vector3 = info["dir"]
+		var lethal: bool = _server_apply_damage(victim, total_dmg, hit_dir * knockback)
+		any_hit = true
+		if lethal:
+			any_kill = true
+			_server_handle_kill(
+				shooter,
+				victim,
+				int(info["bone_id"]),
+				info["pos"] as Vector3,
+				hit_dir,
+				ragdoll_impulse,
+				-55.0,
+				0.0,
+				wname
+			)
+	if any_hit:
+		_notify_hit_confirm(shooter.player_id, any_kill, any_kill, "shotgun")
+
+# ==============================================================================
+# PROJECTILES (ROCKET LAUNCHER, NAILGUN, GRENADE LAUNCHER & PRIMED HAND GRENADES)
+# ==============================================================================
+func _server_fire_projectile(shooter: PlayerCharacter, _cmd: PlayerInput, cfg: Dictionary) -> void:
 	shooter.weapon_cooldown = float(cfg.get("fire_cooldown", 0.8))
 
 	var eye_pos: Vector3 = shooter.get_eye_position()
@@ -726,27 +898,107 @@ func _server_fire_rocket(shooter: PlayerCharacter, _cmd: PlayerInput) -> void:
 	var speed: float = float(cfg.get("projectile_speed", 31.0))
 	var radius: float = float(cfg.get("projectile_radius", 0.16))
 	var max_life: float = float(cfg.get("projectile_lifetime", 6.0))
+	var proj_kind: String = str(cfg.get("projectile_kind", "rocket"))
+	var grav: float = float(cfg.get("gravity", 19.0 if proj_kind == "grenade" else 0.0))
+	var bounce: float = float(cfg.get("bounciness", 0.52))
+	var snd_id: String = str(cfg.get("sound_fire", "rocket_fire"))
 
+	_server_spawn_projectile_internal(
+		shooter, start_pos, aim_dir, speed, radius, max_life, proj_kind, shooter.active_weapon, grav, bounce, snd_id, float(cfg.get("recoil_kick", 0.18))
+	)
+
+func _server_spawn_projectile_internal(
+	shooter: PlayerCharacter,
+	start_pos: Vector3,
+	aim_dir: Vector3,
+	speed: float,
+	radius: float,
+	max_life: float,
+	proj_kind: String,
+	source_weapon_id: String,
+	grav: float,
+	bounce: float,
+	snd_id: String,
+	recoil_kick: float
+) -> void:
 	var rocket_id: int = _next_rocket_id
 	_next_rocket_id += 1
 
 	var rocket := ProjectileRocket.new()
-	rocket.name = "Rocket_%d" % rocket_id
+	rocket.name = "Proj_%d" % rocket_id
 	add_child(rocket)
-	rocket.setup(rocket_id, shooter.player_id, start_pos, aim_dir, speed, radius, max_life, true)
+	rocket.setup(rocket_id, shooter.player_id, start_pos, aim_dir, speed, radius, max_life, true, proj_kind, source_weapon_id, grav, bounce)
 	rocket.detonated.connect(_on_server_rocket_detonated)
 	_active_rockets[rocket_id] = rocket
 
 	if shooter.player_id == local_player_id and not is_dedicated_server:
-		if shooter.viewmodel != null:
-			shooter.viewmodel.trigger_recoil(float(cfg.get("recoil_kick", 0.18)))
-		AudioSynth.play_2d("rocket_fire", -4.0)
-	elif shooter.rig != null:
+		if recoil_kick > 0.0 and shooter.viewmodel != null:
+			shooter.viewmodel.trigger_recoil(recoil_kick)
+		if not snd_id.is_empty():
+			AudioSynth.play_2d(snd_id, -4.0)
+	elif shooter.rig != null and recoil_kick > 0.0:
 		shooter.rig.trigger_world_fire_recoil(true)
 
-	# Replicate lightweight spawn event to remote clients (skip host which already has the projectile node)
 	for peer_id in multiplayer.get_peers():
-		rpc_id(peer_id, "rpc_spawn_rocket", rocket_id, shooter.player_id, start_pos, aim_dir, speed, radius, max_life)
+		rpc_id(peer_id, "rpc_spawn_rocket", rocket_id, shooter.player_id, start_pos, aim_dir, speed, radius, max_life, proj_kind, source_weapon_id, grav, bounce, snd_id)
+
+func _server_tick_player_grenade(p: PlayerCharacter, cmd: PlayerInput, dt: float) -> void:
+	if p.grenade_type.is_empty():
+		return
+	var gcfg: Dictionary = ModConfigLoader.get_grenade(p.grenade_type)
+	if gcfg.is_empty():
+		return
+	var holding: bool = cmd.is_button_pressed(GameConstants.BTN_GRENADE)
+	if holding and not p.grenade_priming and p.grenade_count > 0:
+		p.grenade_priming = true
+		p.grenade_fuse_total = float(gcfg.get("fuse_sec", 3.0))
+		p.grenade_fuse_remaining = p.grenade_fuse_total
+		p.grenade_last_tick_sec = int(ceil(p.grenade_fuse_remaining))
+		if p.player_id == local_player_id and not is_dedicated_server:
+			AudioSynth.play_2d("grenade_tick", -5.0, 1.0)
+		elif not p.is_bot:
+			rpc_id(p.player_id, "rpc_play_local_sound", "grenade_tick")
+		return
+
+	if not p.grenade_priming:
+		return
+
+	p.grenade_fuse_remaining -= dt
+	var cur_sec: int = int(ceil(maxf(p.grenade_fuse_remaining, 0.0)))
+	if cur_sec < p.grenade_last_tick_sec and cur_sec > 0:
+		p.grenade_last_tick_sec = cur_sec
+		var pitch_beep: float = 1.0 + float(3 - cur_sec) * 0.16
+		if p.player_id == local_player_id and not is_dedicated_server:
+			AudioSynth.play_2d("grenade_tick", -4.0, pitch_beep)
+		elif not p.is_bot:
+			rpc_id(p.player_id, "rpc_play_local_sound", "grenade_tick")
+
+	if not holding or p.grenade_fuse_remaining <= 0.0:
+		p.grenade_priming = false
+		p.grenade_count = maxi(p.grenade_count - 1, 0)
+		var gkind: String = str(gcfg.get("kind", "hand_frag"))
+		if p.grenade_fuse_remaining <= 0.0:
+			# Hand-held detonation (classic Q3F conc-jump trick!)
+			var det_pos: Vector3 = p.global_position + Vector3(0.0, 0.65, 0.0)
+			_server_detonate_config(p.player_id, -1, gkind, p.grenade_type, det_pos, Vector3.UP, -1, gcfg)
+		else:
+			var eye_pos: Vector3 = p.get_eye_position()
+			var aim_dir: Vector3 = (p.get_aim_direction() + Vector3(0.0, 0.16, 0.0)).normalized()
+			var start_pos: Vector3 = eye_pos + aim_dir * 0.45
+			_server_spawn_projectile_internal(
+				p,
+				start_pos,
+				aim_dir,
+				float(gcfg.get("throw_speed", 17.0)),
+				0.12,
+				maxf(p.grenade_fuse_remaining, 0.05),
+				gkind,
+				p.grenade_type,
+				float(gcfg.get("gravity", 19.0)),
+				float(gcfg.get("bounciness", 0.5)),
+				"grenade_launch",
+				0.0
+			)
 
 func _on_server_rocket_detonated(
 	rocket: ProjectileRocket,
@@ -755,23 +1007,36 @@ func _on_server_rocket_detonated(
 	direct_victim_id: int
 ) -> void:
 	_active_rockets.erase(rocket.rocket_id)
-	var cfg: Dictionary = ModConfigLoader.get_weapon(GameConstants.WEAPON_ROCKET)
+	var cfg: Dictionary = ModConfigLoader.get_grenade(rocket.weapon_id) if (rocket.kind == "hand_frag" or rocket.kind == "hand_conc") else ModConfigLoader.get_weapon(rocket.weapon_id)
+	_server_detonate_config(rocket.owner_id, rocket.rocket_id, rocket.kind, rocket.weapon_id, hit_pos, hit_normal, direct_victim_id, cfg)
 
+func _server_detonate_config(
+	owner_id: int,
+	rocket_id: int,
+	proj_kind: String,
+	source_id: String,
+	hit_pos: Vector3,
+	hit_normal: Vector3,
+	direct_victim_id: int,
+	cfg: Dictionary
+) -> void:
+	var shooter: PlayerCharacter = players.get(owner_id, null)
 	var splash_radius: float = float(cfg.get("splash_radius", 4.2))
-	var direct_dmg: float = float(cfg.get("direct_damage", 100.0))
-	var splash_dmg: float = float(cfg.get("splash_damage", 95.0))
+	var direct_dmg: float = float(cfg.get("direct_damage", cfg.get("splash_damage", 95.0)))
+	var splash_dmg: float = float(cfg.get("splash_damage", 90.0))
 	var min_splash: float = float(cfg.get("min_splash_damage", 12.0))
-	var knockback: float = float(cfg.get("knockback_force", 16.5))
+	var knockback: float = float(cfg.get("knockback_force", 16.0))
 	var self_dmg_scale: float = float(cfg.get("self_damage_scale", 0.45))
 	var self_kb_scale: float = float(cfg.get("self_knockback_scale", 1.32))
 	var self_up_boost: float = float(cfg.get("self_vertical_boost", 2.4))
 	var ragdoll_impulse: float = float(cfg.get("ragdoll_impulse", 36.0))
 	var joint_break_radius: float = float(cfg.get("joint_break_radius", 2.6))
 	var overkill_gib: float = float(cfg.get("overkill_gib_threshold", -35.0))
+	var is_conc: bool = (proj_kind == "hand_conc")
+	var is_nail: bool = (proj_kind == "nail")
 
-	rpc("rpc_detonate_rocket", rocket.rocket_id, hit_pos, hit_normal, splash_radius)
+	rpc("rpc_detonate_rocket", rocket_id, hit_pos, hit_normal, splash_radius, proj_kind, source_id)
 
-	var shooter: PlayerCharacter = players.get(rocket.owner_id, null)
 	var any_enemy_hit: bool = false
 	var any_enemy_kill: bool = false
 
@@ -784,17 +1049,38 @@ func _on_server_rocket_detonated(
 		var delta_vec: Vector3 = victim_center - hit_pos
 		var dist: float = delta_vec.length()
 		var is_direct: bool = (victim.player_id == direct_victim_id)
+		var is_self: bool = (victim.player_id == owner_id)
 
+		if is_nail and not is_direct:
+			continue
 		if not is_direct and dist > splash_radius:
 			continue
+		if not is_self and not _can_damage_victim(shooter, victim):
+			continue
 
-		var falloff: float = 1.0 if is_direct else clampf(1.0 - (dist / splash_radius), 0.0, 1.0)
-		var dmg: float = direct_dmg if is_direct else lerpf(min_splash, splash_dmg, falloff)
+		var falloff: float = 1.0 if (is_direct or splash_radius <= 0.01) else clampf(1.0 - (dist / splash_radius), 0.0, 1.0)
 		var push_dir: Vector3 = delta_vec.normalized() if dist > 0.05 else Vector3.UP
 		var push_vec: Vector3 = (push_dir + Vector3(0.0, 0.28, 0.0)).normalized() * (knockback * maxf(falloff, 0.35))
 
-		# Rocket-jumping tuning for self-splash
-		var is_self: bool = (victim.player_id == rocket.owner_id)
+		if is_conc:
+			# Q3F Concussion Grenade: massive conc-jump impulse + enemy dizziness, zero damage!
+			if is_self:
+				var horiz_aim: Vector3 = victim.get_aim_direction()
+				horiz_aim.y = 0.0
+				if horiz_aim.length_squared() > 0.01:
+					horiz_aim = horiz_aim.normalized()
+				var conc_vel: Vector3 = (push_dir * 0.55 + horiz_aim * 0.45 + Vector3(0.0, 0.62, 0.0)).normalized() * (knockback * self_kb_scale * maxf(falloff, 0.65))
+				conc_vel.y += self_up_boost * maxf(falloff, 0.65)
+				victim.velocity += conc_vel
+				victim.was_on_floor = false
+			else:
+				victim.velocity += push_vec * 0.9
+				victim.was_on_floor = false
+				victim.concussed_timer = maxf(victim.concussed_timer, float(cfg.get("conc_duration_sec", 4.2)))
+				any_enemy_hit = true
+			continue
+
+		var dmg: float = direct_dmg if is_direct else lerpf(min_splash, splash_dmg, falloff)
 		if is_self:
 			dmg *= self_dmg_scale
 			push_vec = (push_dir + Vector3(0.0, 0.42, 0.0)).normalized() * (knockback * self_kb_scale * maxf(falloff, 0.45))
@@ -809,8 +1095,14 @@ func _on_server_rocket_detonated(
 		if lethal:
 			var rig_rules: Dictionary = HitboxProfile.get_dismemberment_rules(ModConfigLoader.get_rig())
 			var gib_dmg_thresh: float = float(rig_rules["full_gib_overkill_threshold"])
-			var is_gib: bool = (victim.health <= overkill_gib) or (dmg >= gib_dmg_thresh)
-			var tag: String = "ROCKET GIB" if is_gib else ("DIRECT ROCKET" if is_direct else "ROCKET SPLASH")
+			var is_gib: bool = (not is_nail) and ((victim.health <= overkill_gib) or (dmg >= gib_dmg_thresh))
+			var tag: String = "NAILGUN" if is_nail else (
+				"FRAG GRENADE" if proj_kind == "hand_frag" else (
+					"GRENADE LAUNCHER" if proj_kind == "grenade" else (
+						"ROCKET GIB" if is_gib else ("DIRECT ROCKET" if is_direct else "ROCKET SPLASH")
+					)
+				)
+			)
 			_server_handle_kill(
 				shooter,
 				victim,
@@ -819,15 +1111,96 @@ func _on_server_rocket_detonated(
 				push_dir,
 				ragdoll_impulse,
 				1.0 if is_gib else overkill_gib,
-				joint_break_radius,
+				0.0 if is_nail else joint_break_radius,
 				tag
 			)
 
 	if any_enemy_hit and shooter != null:
-		_notify_hit_confirm(shooter.player_id, any_enemy_kill, any_enemy_kill, "rocket")
+		_notify_hit_confirm(shooter.player_id, any_enemy_kill, any_enemy_kill, proj_kind)
+
+# ==============================================================================
+# AUTHORITATIVE CTF FLAG OBJECTIVES
+# ==============================================================================
+func _server_tick_ctf_flags(dt: float) -> void:
+	var return_sec: float = float(ModConfigLoader.get_gamemode().get("flag_return_sec", 25.0))
+	var cap_pts: int = int(ModConfigLoader.get_gamemode().get("capture_points", 10))
+
+	for flag in arena.flags:
+		if flag.state == CtfFlag.FlagState.DROPPED:
+			flag.return_timer -= dt
+			if flag.return_timer <= 0.0:
+				flag.set_home()
+				rpc("rpc_flag_state", flag.team_id, flag.state, 0, flag.global_position, 0.0)
+				rpc("rpc_killfeed", "%s FLAG automatically returned to base!" % GameConstants.get_team_name(flag.team_id), GameConstants.get_team_color(flag.team_id))
+
+		elif flag.state == CtfFlag.FlagState.CARRIED:
+			var carrier: PlayerCharacter = players.get(flag.carrier_id, null)
+			if carrier == null or not is_instance_valid(carrier) or not carrier.alive:
+				var drop_p: Vector3 = flag.global_position
+				if carrier != null and is_instance_valid(carrier):
+					drop_p = carrier.global_position + Vector3(0.0, 0.1, 0.0)
+					carrier.carrying_flag_team = 0
+				flag.set_dropped(drop_p, return_sec)
+				rpc("rpc_flag_state", flag.team_id, flag.state, 0, flag.global_position, return_sec)
+				rpc("rpc_killfeed", "%s FLAG was dropped!" % GameConstants.get_team_name(flag.team_id), GameConstants.get_team_color(flag.team_id))
+			else:
+				flag.global_position = carrier.global_position + Vector3(0.0, 1.55, 0.0)
+				# Check capture at carrier's home capture pad!
+				if arena.capture_zones.has(carrier.team_id):
+					var cap_pos: Vector3 = arena.capture_zones[carrier.team_id] as Vector3
+					var flat_d: float = Vector2(carrier.global_position.x - cap_pos.x, carrier.global_position.z - cap_pos.z).length()
+					if flat_d <= 2.3 and absf(carrier.global_position.y - cap_pos.y) <= 2.2:
+						team_scores[carrier.team_id] = int(team_scores.get(carrier.team_id, 0)) + cap_pts
+						carrier.frags += 5
+						carrier.carrying_flag_team = 0
+						flag.set_home()
+						rpc("rpc_flag_state", flag.team_id, flag.state, 0, flag.global_position, 0.0)
+						rpc("rpc_team_scores", int(team_scores[GameConstants.TeamId.RED]), int(team_scores[GameConstants.TeamId.BLUE]))
+						rpc("rpc_killfeed", "%s CAPTURED the %s FLAG! (+%d %s)" % [
+							carrier.display_name,
+							GameConstants.get_team_name(flag.team_id),
+							cap_pts,
+							GameConstants.get_team_name(carrier.team_id),
+						], GameConstants.get_team_color(carrier.team_id))
+						rpc("rpc_play_global_sound", "flag_capture")
+						continue
+
+		# Check player touch for pickup (enemy) or return (friendly dropped)
+		if flag.state != CtfFlag.FlagState.CARRIED:
+			for pid in players.keys():
+				var p: PlayerCharacter = players[pid]
+				if not is_instance_valid(p) or not p.alive or p.team_id == GameConstants.TeamId.NONE:
+					continue
+				if not flag.is_point_inside(p.global_position):
+					continue
+				if p.team_id != flag.team_id and p.carrying_flag_team == 0:
+					flag.set_carried(p.player_id)
+					p.carrying_flag_team = flag.team_id
+					rpc("rpc_flag_state", flag.team_id, flag.state, p.player_id, flag.global_position, 0.0)
+					rpc("rpc_killfeed", "%s STOLE the %s FLAG!" % [p.display_name, GameConstants.get_team_name(flag.team_id)], GameConstants.get_team_color(p.team_id))
+					rpc("rpc_play_global_sound", "flag_pickup")
+					break
+				elif p.team_id == flag.team_id and flag.state == CtfFlag.FlagState.DROPPED:
+					flag.set_home()
+					rpc("rpc_flag_state", flag.team_id, flag.state, 0, flag.global_position, 0.0)
+					rpc("rpc_killfeed", "%s RETURNED the %s FLAG!" % [p.display_name, GameConstants.get_team_name(flag.team_id)], GameConstants.get_team_color(flag.team_id))
+					rpc("rpc_play_global_sound", "flag_pickup")
+					break
+
+func _server_drop_player_flag(victim: PlayerCharacter) -> void:
+	if victim.carrying_flag_team == 0 or arena == null:
+		return
+	var flag: CtfFlag = arena.get_flag(victim.carrying_flag_team)
+	victim.carrying_flag_team = 0
+	if flag != null and flag.state == CtfFlag.FlagState.CARRIED and flag.carrier_id == victim.player_id:
+		var return_sec: float = float(ModConfigLoader.get_gamemode().get("flag_return_sec", 25.0))
+		flag.set_dropped(victim.global_position + Vector3(0.0, 0.1, 0.0), return_sec)
+		rpc("rpc_flag_state", flag.team_id, flag.state, 0, flag.global_position, return_sec)
+		rpc("rpc_killfeed", "%s DROPPED the %s FLAG!" % [victim.display_name, GameConstants.get_team_name(flag.team_id)], GameConstants.get_team_color(flag.team_id))
 
 func _server_apply_damage(victim: PlayerCharacter, amount: float, knockback_impulse: Vector3) -> bool:
-	var armor_absorb: float = minf(victim.armor, amount * 0.66)
+	var absorb_ratio: float = victim.armor_absorb
+	var armor_absorb: float = minf(victim.armor, amount * absorb_ratio)
 	victim.armor = maxf(victim.armor - armor_absorb, 0.0)
 	var hp_dmg: float = amount - armor_absorb
 	victim.health -= hp_dmg
@@ -848,13 +1221,17 @@ func _server_handle_kill(
 	method_tag: String
 ) -> void:
 	victim.deaths += 1
-	victim.respawn_timer = GameConstants.RESPAWN_DELAY_SEC
+	victim.respawn_timer = float(ModConfigLoader.get_gamemode().get("respawn_delay_sec", GameConstants.RESPAWN_DELAY_SEC))
+	_server_drop_player_flag(victim)
 
 	var is_self_kill: bool = (shooter == null or shooter.player_id == victim.player_id)
 	if is_self_kill:
 		victim.frags -= 1
 	else:
 		shooter.frags += 1
+		if ModConfigLoader.is_team_mode() and not ModConfigLoader.is_ctf_mode() and shooter.team_id != GameConstants.TeamId.NONE:
+			team_scores[shooter.team_id] = int(team_scores.get(shooter.team_id, 0)) + 1
+			rpc("rpc_team_scores", int(team_scores[GameConstants.TeamId.RED]), int(team_scores[GameConstants.TeamId.BLUE]))
 
 	var is_gib: bool = victim.health <= overkill_gib_threshold
 	var event_type: int = GameConstants.GoreEventType.GIB_EXPLOSION if is_gib else GameConstants.GoreEventType.DEATH_RAGDOLL
@@ -899,27 +1276,49 @@ func _apply_local_hit_confirm(is_crit: bool, is_kill: bool, bone_name: String) -
 # ==============================================================================
 # PLAYER LIFECYCLE & SPAWNING
 # ==============================================================================
+func _assign_balanced_team() -> int:
+	if not ModConfigLoader.is_team_mode():
+		return GameConstants.TeamId.NONE
+	var red_cnt: int = 0
+	var blue_cnt: int = 0
+	for pid in players.keys():
+		var p: PlayerCharacter = players[pid]
+		if is_instance_valid(p):
+			if p.team_id == GameConstants.TeamId.RED:
+				red_cnt += 1
+			elif p.team_id == GameConstants.TeamId.BLUE:
+				blue_cnt += 1
+	return GameConstants.TeamId.RED if red_cnt <= blue_cnt else GameConstants.TeamId.BLUE
+
 func _server_add_player(pid: int, pname: String, is_bot_flag: bool, profile_id: String, variant: String = "armored") -> void:
+	var assigned_team: int = _assign_balanced_team()
+	var assigned_class: String = ""
 	var color_idx: int = absi(pid) % PLAYER_PALETTE.size()
-	var color: Color = PLAYER_PALETTE[color_idx]
+	var color: Color = GameConstants.get_team_color(assigned_team) if assigned_team != GameConstants.TeamId.NONE else PLAYER_PALETTE[color_idx]
 	var chosen_variant: String = variant
+
+	if ModConfigLoader.uses_classes():
+		assigned_class = str(ModConfigLoader.get_gamemode().get("default_class", "soldier"))
+
 	if is_bot_flag and not profile_id.is_empty():
 		var bcfg: Dictionary = ModConfigLoader.get_bot(profile_id)
 		chosen_variant = str(bcfg.get("variant", chosen_variant))
-		if bcfg.has("accent_color") and bcfg["accent_color"] is Array:
+		if bcfg.has("class_id") and ModConfigLoader.uses_classes():
+			assigned_class = str(bcfg["class_id"])
+		if assigned_team == GameConstants.TeamId.NONE and bcfg.has("accent_color") and bcfg["accent_color"] is Array:
 			var arr: Array = bcfg["accent_color"]
 			if arr.size() >= 3:
 				color = Color(float(arr[0]), float(arr[1]), float(arr[2]))
 
-	var spawn_xform: Transform3D = _pick_best_spawn_point()
-	_spawn_player_node(pid, pname, is_bot_flag, color, profile_id, spawn_xform, chosen_variant)
+	var spawn_xform: Transform3D = _pick_best_spawn_point(assigned_team)
+	_spawn_player_node(pid, pname, is_bot_flag, color, profile_id, spawn_xform, chosen_variant, assigned_team, assigned_class)
 
 	if is_bot_flag:
 		var ctrl := BotController.new(players[pid], profile_id)
 		bots[pid] = ctrl
 
 	for peer_id in multiplayer.get_peers():
-		rpc_id(peer_id, "rpc_player_joined", pid, pname, is_bot_flag, color, spawn_xform, chosen_variant)
+		rpc_id(peer_id, "rpc_player_joined", pid, pname, is_bot_flag, color, spawn_xform, chosen_variant, assigned_team, assigned_class)
 
 func _server_remove_player(pid: int) -> void:
 	bots.erase(pid)
@@ -927,18 +1326,19 @@ func _server_remove_player(pid: int) -> void:
 	_last_client_input.erase(pid)
 	if players.has(pid):
 		if is_instance_valid(players[pid]):
+			_server_drop_player_flag(players[pid])
 			players[pid].queue_free()
 		players.erase(pid)
 	for peer_id in multiplayer.get_peers():
 		rpc_id(peer_id, "rpc_player_left", pid)
 
 func _server_respawn_player(p: PlayerCharacter) -> void:
-	var sp: Transform3D = _pick_best_spawn_point()
+	var sp: Transform3D = _pick_best_spawn_point(p.team_id)
 	p.spawn_at(sp)
 	if p.player_id == local_player_id:
 		_local_yaw = p.yaw
 		_local_pitch = 0.0
-	rpc("rpc_player_respawned", p.player_id, sp)
+	rpc("rpc_player_respawned", p.player_id, sp, p.class_id)
 
 func _spawn_player_node(
 	pid: int,
@@ -947,7 +1347,9 @@ func _spawn_player_node(
 	color: Color,
 	profile_id: String,
 	spawn_xform: Transform3D,
-	variant: String = "armored"
+	variant: String = "armored",
+	assigned_team: int = GameConstants.TeamId.NONE,
+	assigned_class: String = ""
 ) -> void:
 	if players.has(pid) and is_instance_valid(players[pid]):
 		players[pid].queue_free()
@@ -955,7 +1357,7 @@ func _spawn_player_node(
 	var is_local: bool = (pid == local_player_id) and (not is_dedicated_server)
 	var p := PlayerCharacter.new()
 	add_child(p)
-	p.setup(pid, pname, is_bot_flag, is_local, is_server, color, profile_id, variant)
+	p.setup(pid, pname, is_bot_flag, is_local, is_server, color, profile_id, variant, assigned_team, assigned_class)
 	p.spawn_at(spawn_xform)
 	if p.rig != null:
 		p.rig.set_debug_hitboxes_visible(_debug_hitboxes)
@@ -965,22 +1367,29 @@ func _spawn_player_node(
 		_local_yaw = p.yaw
 		_local_pitch = 0.0
 
-func _pick_best_spawn_point() -> Transform3D:
+func _pick_best_spawn_point(team_id: int = GameConstants.TeamId.NONE) -> Transform3D:
 	if arena == null or arena.spawn_points.is_empty():
 		return Transform3D(Basis.IDENTITY, Vector3(0.0, 1.0, 0.0))
 
-	var best_sp: Transform3D = arena.spawn_points[0]
+	var pool: Array = arena.spawn_points
+	if team_id != GameConstants.TeamId.NONE and arena.team_spawn_points.has(team_id):
+		var t_pool: Array = arena.team_spawn_points[team_id]
+		if not t_pool.is_empty():
+			pool = t_pool
+
+	var best_sp: Transform3D = pool[0]
 	var best_min_dist: float = -1.0
-	for sp in arena.spawn_points:
+	for sp in pool:
+		var sp_xf: Transform3D = sp
 		var min_d: float = 999.0
 		for pid in players.keys():
 			var p: PlayerCharacter = players[pid]
 			if is_instance_valid(p) and p.alive:
-				min_d = minf(min_d, sp.origin.distance_to(p.global_position))
+				min_d = minf(min_d, sp_xf.origin.distance_to(p.global_position))
 		min_d += _rng.randf_range(0.0, 2.5)
 		if min_d > best_min_dist:
 			best_min_dist = min_d
-			best_sp = sp
+			best_sp = sp_xf
 	return best_sp
 
 # ==============================================================================
@@ -990,18 +1399,19 @@ func _on_peer_connected(peer_id: int) -> void:
 	if not is_server:
 		return
 	print("[QuankFree] Peer connected: %d" % peer_id)
-	# Sync current hot-reloadable JSON mod configs immediately
 	rpc_id(peer_id, "rpc_sync_mod_configs", ModConfigLoader.export_synced_payload())
-	# Send existing roster & pickup states
+	rpc_id(peer_id, "rpc_team_scores", int(team_scores[GameConstants.TeamId.RED]), int(team_scores[GameConstants.TeamId.BLUE]))
 	for pid in players.keys():
 		var p: PlayerCharacter = players[pid]
 		if is_instance_valid(p):
 			var xf := Transform3D(Basis(Vector3.UP, p.yaw), p.global_position)
-			rpc_id(peer_id, "rpc_player_joined", p.player_id, p.display_name, p.is_bot, p.accent_color, xf, p.character_variant)
+			rpc_id(peer_id, "rpc_player_joined", p.player_id, p.display_name, p.is_bot, p.accent_color, xf, p.character_variant, p.team_id, p.class_id)
 			if not p.alive:
 				rpc_id(peer_id, "rpc_force_dead", p.player_id)
 	for item in arena.pickups:
 		rpc_id(peer_id, "rpc_pickup_state", item.pickup_id, item.is_available)
+	for flag in arena.flags:
+		rpc_id(peer_id, "rpc_flag_state", flag.team_id, flag.state, flag.carrier_id, flag.global_position, flag.return_timer)
 
 func _on_peer_disconnected(peer_id: int) -> void:
 	if not is_server:
@@ -1053,6 +1463,14 @@ func rpc_register_player(pname: String, variant: String) -> void:
 	var clean_variant: String = "commando" if variant == "commando" else "armored"
 	_server_add_player(sender, clean_name, false, "", clean_variant)
 
+@rpc("any_peer", "call_remote", "reliable")
+func rpc_request_class_change(new_class_id: String) -> void:
+	if not is_server:
+		return
+	var sender: int = multiplayer.get_remote_sender_id()
+	if ModConfigLoader.uses_classes() and ModConfigLoader.classes.has(new_class_id):
+		_server_apply_class_change(sender, new_class_id)
+
 @rpc("any_peer", "call_remote", "unreliable_ordered")
 func rpc_submit_input(packed_cmd: Array) -> void:
 	if not is_server:
@@ -1101,8 +1519,17 @@ func rpc_sync_mod_configs(payload: Dictionary) -> void:
 	ModConfigLoader.apply_synced_payload(payload)
 
 @rpc("authority", "call_remote", "reliable")
-func rpc_player_joined(pid: int, pname: String, is_bot_flag: bool, color: Color, spawn_xform: Transform3D, variant: String) -> void:
-	_spawn_player_node(pid, pname, is_bot_flag, color, "", spawn_xform, variant)
+func rpc_player_joined(
+	pid: int,
+	pname: String,
+	is_bot_flag: bool,
+	color: Color,
+	spawn_xform: Transform3D,
+	variant: String,
+	assigned_team: int = GameConstants.TeamId.NONE,
+	assigned_class: String = ""
+) -> void:
+	_spawn_player_node(pid, pname, is_bot_flag, color, "", spawn_xform, variant, assigned_team, assigned_class)
 
 @rpc("authority", "call_remote", "reliable")
 func rpc_player_left(pid: int) -> void:
@@ -1117,9 +1544,11 @@ func rpc_force_dead(pid: int) -> void:
 		(players[pid] as PlayerCharacter).set_dead_state()
 
 @rpc("authority", "call_remote", "reliable")
-func rpc_player_respawned(pid: int, spawn_xform: Transform3D) -> void:
+func rpc_player_respawned(pid: int, spawn_xform: Transform3D, new_class_id: String = "") -> void:
 	if players.has(pid):
 		var p: PlayerCharacter = players[pid]
+		if not new_class_id.is_empty():
+			p.pending_class_id = new_class_id
 		p.spawn_at(spawn_xform)
 		if pid == local_player_id:
 			_local_yaw = p.yaw
@@ -1162,6 +1591,16 @@ func rpc_world_snapshot(srv_tick: int, packed_players: Array) -> void:
 		p.deaths = int(r[15])
 		p.ping_ms = int(r[16])
 		var ack_tick: int = int(r[17])
+		if r.size() >= 25:
+			p.team_id = int(r[18])
+			var snap_cid: String = str(r[19])
+			if snap_cid != p.class_id and not snap_cid.is_empty():
+				p.apply_class_config(snap_cid)
+			p.grenade_count = int(r[20])
+			p.carrying_flag_team = int(r[21])
+			p.concussed_timer = float(r[22])
+			p.grenade_priming = bool(r[23])
+			p.grenade_fuse_remaining = float(r[24])
 
 		if srv_alive and not p.alive:
 			p.spawn_at(Transform3D(Basis(Vector3.UP, srv_yaw), srv_pos))
@@ -1178,23 +1617,38 @@ func rpc_world_snapshot(srv_tick: int, packed_players: Array) -> void:
 			p.push_remote_snapshot(srv_tick, srv_pos, srv_vel, srv_yaw, srv_pitch, srv_crouch, srv_floor)
 
 @rpc("authority", "call_local", "reliable")
-func rpc_rail_beam(shooter_id: int, start_pos: Vector3, end_pos: Vector3) -> void:
+func rpc_rail_beam(shooter_id: int, start_pos: Vector3, end_pos: Vector3, weapon_id: String = GameConstants.WEAPON_RAILGUN) -> void:
 	if DisplayServer.get_name() == "headless":
 		return
-	var cfg: Dictionary = ModConfigLoader.get_weapon(GameConstants.WEAPON_RAILGUN)
+	var cfg: Dictionary = ModConfigLoader.get_weapon(weapon_id)
 	var b_arr: Array = cfg.get("beam_color", [0.22, 0.88, 1.0])
 	var c_arr: Array = cfg.get("beam_core_color", [0.92, 0.98, 1.0])
 	var spiral_col := Color(float(b_arr[0]), float(b_arr[1]), float(b_arr[2]))
 	var core_col := Color(float(c_arr[0]), float(c_arr[1]), float(c_arr[2]))
 	var life: float = float(cfg.get("beam_lifetime", 0.65))
 	var rad: float = float(cfg.get("beam_spiral_radius", 0.11))
+	var snd_id: String = str(cfg.get("sound_fire", "rail_fire"))
 
 	weapon_effects.spawn_rail_beam(start_pos, end_pos, core_col, spiral_col, life, rad)
 	if shooter_id == local_player_id:
 		if is_server:
-			AudioSynth.play_2d("rail_fire", -4.0)
+			AudioSynth.play_2d(snd_id, -4.0)
 	else:
-		AudioSynth.play_3d("rail_fire", start_pos, self, -2.0)
+		AudioSynth.play_3d(snd_id, start_pos, self, -2.0)
+		var sh: PlayerCharacter = players.get(shooter_id, null)
+		if sh != null and sh.rig != null:
+			sh.rig.trigger_world_fire_recoil(false)
+
+@rpc("authority", "call_local", "reliable")
+func rpc_pellet_tracers(shooter_id: int, start_pos: Vector3, end_points: PackedVector3Array, snd_id: String = "shotgun_fire") -> void:
+	if DisplayServer.get_name() == "headless":
+		return
+	weapon_effects.spawn_pellet_tracers(start_pos, end_points)
+	if shooter_id == local_player_id:
+		if is_server:
+			AudioSynth.play_2d(snd_id, -4.0)
+	else:
+		AudioSynth.play_3d(snd_id, start_pos, self, -2.0)
 		var sh: PlayerCharacter = players.get(shooter_id, null)
 		if sh != null and sh.rig != null:
 			sh.rig.trigger_world_fire_recoil(false)
@@ -1207,23 +1661,35 @@ func rpc_spawn_rocket(
 	dir: Vector3,
 	speed: float,
 	radius: float,
-	max_life: float
+	max_life: float,
+	proj_kind: String = "rocket",
+	source_weapon_id: String = GameConstants.WEAPON_ROCKET,
+	grav: float = 0.0,
+	bounce: float = 0.5,
+	snd_id: String = "rocket_fire"
 ) -> void:
 	if DisplayServer.get_name() == "headless":
 		return
 	var rocket := ProjectileRocket.new()
-	rocket.name = "ClientRocket_%d" % rocket_id
+	rocket.name = "ClientProj_%d" % rocket_id
 	add_child(rocket)
-	rocket.setup(rocket_id, shooter_id, start_pos, dir, speed, radius, max_life, false)
+	rocket.setup(rocket_id, shooter_id, start_pos, dir, speed, radius, max_life, false, proj_kind, source_weapon_id, grav, bounce)
 	_active_rockets[rocket_id] = rocket
 	if shooter_id != local_player_id:
-		AudioSynth.play_3d("rocket_fire", start_pos, self, -3.0)
+		AudioSynth.play_3d(snd_id, start_pos, self, -3.0)
 		var sh: PlayerCharacter = players.get(shooter_id, null)
 		if sh != null and sh.rig != null:
 			sh.rig.trigger_world_fire_recoil(true)
 
 @rpc("authority", "call_local", "reliable")
-func rpc_detonate_rocket(rocket_id: int, hit_pos: Vector3, hit_normal: Vector3, splash_radius: float) -> void:
+func rpc_detonate_rocket(
+	rocket_id: int,
+	hit_pos: Vector3,
+	hit_normal: Vector3,
+	splash_radius: float,
+	proj_kind: String = "rocket",
+	source_id: String = GameConstants.WEAPON_ROCKET
+) -> void:
 	if _active_rockets.has(rocket_id):
 		var r: ProjectileRocket = _active_rockets[rocket_id]
 		_active_rockets.erase(rocket_id)
@@ -1231,7 +1697,18 @@ func rpc_detonate_rocket(rocket_id: int, hit_pos: Vector3, hit_normal: Vector3, 
 			r.queue_free()
 	if DisplayServer.get_name() == "headless":
 		return
-	var cfg: Dictionary = ModConfigLoader.get_weapon(GameConstants.WEAPON_ROCKET)
+	if proj_kind == "nail":
+		weapon_effects.spawn_sever_sparks(hit_pos, hit_normal, Color(0.35, 1.0, 0.62))
+		return
+	if proj_kind == "hand_conc":
+		weapon_effects.spawn_conc_wave(hit_pos, splash_radius)
+		AudioSynth.play_3d("conc_explode", hit_pos, self, -1.0)
+		var lp_c: PlayerCharacter = get_local_player()
+		if lp_c != null and lp_c.alive and lp_c.global_position.distance_to(hit_pos) < splash_radius * 2.5:
+			lp_c.add_camera_shake(0.55)
+		return
+
+	var cfg: Dictionary = ModConfigLoader.get_grenade(source_id) if proj_kind == "hand_frag" else ModConfigLoader.get_weapon(source_id)
 	var ec: Array = cfg.get("explosion_color", [1.0, 0.45, 0.12])
 	var col := Color(float(ec[0]), float(ec[1]), float(ec[2]))
 	weapon_effects.spawn_explosion(hit_pos, splash_radius, col, hit_normal)
@@ -1242,6 +1719,30 @@ func rpc_detonate_rocket(rocket_id: int, hit_pos: Vector3, hit_normal: Vector3, 
 		var shake_range: float = splash_radius * 3.4
 		if dist < shake_range:
 			lp.add_camera_shake(clampf(1.0 - (dist / shake_range), 0.15, 1.0) * 0.85)
+
+@rpc("authority", "call_local", "reliable")
+func rpc_team_scores(red_score: int, blue_score: int) -> void:
+	team_scores[GameConstants.TeamId.RED] = red_score
+	team_scores[GameConstants.TeamId.BLUE] = blue_score
+
+@rpc("authority", "call_local", "reliable")
+func rpc_flag_state(flag_team_id: int, new_state: int, carrier_id: int, pos: Vector3, return_t: float) -> void:
+	if arena == null:
+		return
+	var flag: CtfFlag = arena.get_flag(flag_team_id)
+	if flag == null:
+		return
+	if new_state == CtfFlag.FlagState.HOME:
+		flag.set_home()
+	elif new_state == CtfFlag.FlagState.CARRIED:
+		flag.set_carried(carrier_id)
+		flag.global_position = pos
+	else:
+		flag.set_dropped(pos, return_t)
+
+@rpc("authority", "call_local", "unreliable")
+func rpc_play_global_sound(sound_id: String) -> void:
+	AudioSynth.play_2d(sound_id, -3.5)
 
 @rpc("authority", "call_local", "reliable")
 func rpc_gore_event(

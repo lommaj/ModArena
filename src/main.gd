@@ -31,6 +31,8 @@ func _ready() -> void:
 	menu.name = "MainMenu"
 	add_child(menu)
 	match_manager.loading_progress.connect(menu.update_loading)
+	menu.mod_selected.connect(_on_mod_selected)
+	menu.class_selected.connect(_on_class_selected)
 	menu.host_requested.connect(_on_host_requested)
 	menu.join_requested.connect(_on_join_requested)
 	menu.resume_requested.connect(_on_resume_requested)
@@ -58,6 +60,8 @@ func _handle_cli_startup() -> void:
 	var bot_count: int = 3
 	var player_name: String = "Ranger"
 	var player_variant: String = "armored"
+	var requested_mod: String = ""
+	var explicit_map: String = ""
 
 	for arg in all_args:
 		if arg == "--selftest":
@@ -76,8 +80,16 @@ func _handle_cli_startup() -> void:
 			player_name = arg.substr(7)
 		elif arg.begins_with("--variant="):
 			player_variant = arg.substr(10)
+		elif arg.begins_with("--mod="):
+			requested_mod = arg.substr(6)
 		elif arg.begins_with("--map="):
-			match_manager.active_map_id = arg.substr(6)
+			explicit_map = arg.substr(6)
+
+	if not requested_mod.is_empty():
+		_on_mod_selected(requested_mod)
+		menu.refresh_mod_list()
+	if not explicit_map.is_empty():
+		match_manager.active_map_id = explicit_map
 
 	if export_rig_glb:
 		var err_a: Error = HumanoidRig.export_base_rig_glb(self, "res://mods/core/models/humanoid_combat.glb", "armored")
@@ -110,16 +122,32 @@ func _unhandled_input(event: InputEvent) -> void:
 		ModConfigLoader.reload_all(true)
 	elif event.is_action_pressed("toggle_debug") and _in_match:
 		_toggle_debug_overlay()
+	elif event.is_action_pressed("change_class") and _in_match and not _is_loading_match and ModConfigLoader.uses_classes():
+		if menu.is_class_picker_visible():
+			_on_resume_requested()
+		else:
+			_paused = true
+			var lp: PlayerCharacter = match_manager.get_local_player()
+			menu.show_class_picker(lp.class_id if lp != null else "")
 	elif event.is_action_pressed("pause"):
 		if _is_loading_match and not match_manager.is_loading():
-			# Allow Esc to cancel while waiting for a remote server handshake
 			_on_disconnect_requested()
 		elif _in_match:
-			if _paused:
+			if _paused or menu.is_class_picker_visible():
 				_on_resume_requested()
 			else:
 				_paused = true
 				menu.show_pause(match_manager.is_server)
+
+func _on_mod_selected(mod_id: String) -> void:
+	ModConfigLoader.set_active_mod(mod_id, false)
+	match_manager.active_map_id = ModConfigLoader.get_default_map_for_active_mod()
+	var man: Dictionary = ModConfigLoader.get_mod_manifest(ModConfigLoader.active_mod_id)
+	menu.set_status("Selected mod: %s (Map: %s)" % [str(man.get("name", mod_id)), match_manager.active_map_id], false)
+
+func _on_class_selected(class_id: String) -> void:
+	match_manager.request_class_change(class_id)
+	_on_resume_requested()
 
 func _toggle_debug_overlay() -> void:
 	_debug_on = not _debug_on

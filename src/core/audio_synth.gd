@@ -15,6 +15,13 @@ const ALL_SOUND_IDS: PackedStringArray = [
 	"rail_fire",
 	"rocket_fire",
 	"rocket_explode",
+	"shotgun_fire",
+	"nail_fire",
+	"grenade_launch",
+	"grenade_tick",
+	"conc_explode",
+	"flag_pickup",
+	"flag_capture",
 	"jump_pad",
 	"jump",
 	"hit_beep",
@@ -100,6 +107,20 @@ func _ensure_sound(sound_id: String) -> void:
 			_streams[sound_id] = _gen_rocket_fire()
 		"rocket_explode":
 			_streams[sound_id] = _gen_explosion()
+		"shotgun_fire":
+			_streams[sound_id] = _gen_shotgun_fire()
+		"nail_fire":
+			_streams[sound_id] = _gen_nail_fire()
+		"grenade_launch":
+			_streams[sound_id] = _gen_grenade_launch()
+		"grenade_tick":
+			_streams[sound_id] = _gen_hit_beep(1180.0, 0.045)
+		"conc_explode":
+			_streams[sound_id] = _gen_conc_explode()
+		"flag_pickup":
+			_streams[sound_id] = _gen_flag_pickup()
+		"flag_capture":
+			_streams[sound_id] = _gen_flag_capture()
 		"jump_pad":
 			_streams[sound_id] = _gen_jump_pad()
 		"jump":
@@ -272,4 +293,86 @@ func _gen_frag() -> AudioStreamWAV:
 		var t: float = float(i) / float(SAMPLE_RATE)
 		var freq: float = 660.0 if t < 0.1 else 990.0
 		buf[i] = (sin(TAU * freq * t) + 0.4 * sin(TAU * freq * 2.0 * t)) * exp(-t * 7.0) * 0.55
+	return _make_wav(buf)
+
+func _gen_shotgun_fire() -> AudioStreamWAV:
+	var dur: float = 0.32
+	var count: int = int(dur * SAMPLE_RATE)
+	var buf := PackedFloat32Array()
+	buf.resize(count)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 8123
+	var lp: float = 0.0
+	for i in range(count):
+		var t: float = float(i) / float(SAMPLE_RATE)
+		var n: float = rng.randf_range(-1.0, 1.0)
+		lp = lerpf(lp, n, 0.25)
+		var punch: float = sin(TAU * lerpf(210.0, 52.0, minf(t * 7.0, 1.0)) * t) * exp(-t * 16.0)
+		var blast: float = (n * 0.6 + lp * 0.9) * exp(-t * 11.5)
+		buf[i] = clampf(punch * 0.85 + blast * 0.85, -1.0, 1.0)
+	return _make_wav(buf)
+
+func _gen_nail_fire() -> AudioStreamWAV:
+	var dur: float = 0.09
+	var count: int = int(dur * SAMPLE_RATE)
+	var buf := PackedFloat32Array()
+	buf.resize(count)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 2391
+	for i in range(count):
+		var t: float = float(i) / float(SAMPLE_RATE)
+		var ping: float = sin(TAU * lerpf(1350.0, 420.0, t / dur) * t) * exp(-t * 32.0)
+		var click: float = rng.randf_range(-1.0, 1.0) * exp(-t * 58.0)
+		buf[i] = clampf(ping * 0.55 + click * 0.55, -1.0, 1.0)
+	return _make_wav(buf)
+
+func _gen_grenade_launch() -> AudioStreamWAV:
+	var dur: float = 0.24
+	var count: int = int(dur * SAMPLE_RATE)
+	var buf := PackedFloat32Array()
+	buf.resize(count)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 5519
+	for i in range(count):
+		var t: float = float(i) / float(SAMPLE_RATE)
+		var thoomp: float = sin(TAU * lerpf(240.0, 68.0, minf(t * 5.5, 1.0)) * t) * exp(-t * 15.0)
+		var puff: float = rng.randf_range(-1.0, 1.0) * exp(-t * 28.0) * 0.45
+		buf[i] = clampf(thoomp * 0.92 + puff, -1.0, 1.0)
+	return _make_wav(buf)
+
+func _gen_conc_explode() -> AudioStreamWAV:
+	var dur: float = 0.52
+	var count: int = int(dur * SAMPLE_RATE)
+	var buf := PackedFloat32Array()
+	buf.resize(count)
+	var phase: float = 0.0
+	for i in range(count):
+		var t: float = float(i) / float(SAMPLE_RATE)
+		var freq: float = lerpf(740.0, 95.0, pow(minf(t / dur, 1.0), 0.55))
+		phase += TAU * freq / float(SAMPLE_RATE)
+		var ring: float = sin(TAU * 1480.0 * t) * exp(-t * 8.5) * 0.35
+		var pulse: float = sin(phase) * exp(-t * 6.0) * 0.75
+		buf[i] = clampf(pulse + ring, -1.0, 1.0)
+	return _make_wav(buf)
+
+func _gen_flag_pickup() -> AudioStreamWAV:
+	var dur: float = 0.36
+	var count: int = int(dur * SAMPLE_RATE)
+	var buf := PackedFloat32Array()
+	buf.resize(count)
+	for i in range(count):
+		var t: float = float(i) / float(SAMPLE_RATE)
+		var freq: float = 523.25 if t < 0.12 else (659.25 if t < 0.24 else 783.99)
+		buf[i] = (sin(TAU * freq * t) + 0.35 * sin(TAU * freq * 2.0 * t)) * exp(-t * 5.0) * 0.55
+	return _make_wav(buf)
+
+func _gen_flag_capture() -> AudioStreamWAV:
+	var dur: float = 0.56
+	var count: int = int(dur * SAMPLE_RATE)
+	var buf := PackedFloat32Array()
+	buf.resize(count)
+	for i in range(count):
+		var t: float = float(i) / float(SAMPLE_RATE)
+		var freq: float = 523.25 if t < 0.14 else (659.25 if t < 0.28 else (783.99 if t < 0.42 else 1046.5))
+		buf[i] = (sin(TAU * freq * t) + 0.4 * sin(TAU * freq * 1.5 * t)) * exp(-t * 3.4) * 0.62
 	return _make_wav(buf)

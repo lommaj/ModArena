@@ -125,25 +125,51 @@ func _assign_render_layer_recursive(node: Node) -> void:
 	for child in node.get_children():
 		_assign_render_layer_recursive(child)
 
+func _is_launcher_weapon(weapon_id: String) -> bool:
+	var cfg: Dictionary = ModConfigLoader.get_weapon(weapon_id)
+	var style: String = str(cfg.get("visual_style", ""))
+	if style == "rocket" or style == "grenade_launcher":
+		return true
+	return weapon_id == GameConstants.WEAPON_ROCKET or weapon_id == "grenade_launcher"
+
 func set_weapon(weapon_id: String) -> void:
 	if _active_weapon != weapon_id:
 		_switch_dip = 0.16
 	_active_weapon = weapon_id
+	var use_launcher: bool = _is_launcher_weapon(weapon_id)
 	if _railgun_mesh != null:
-		_railgun_mesh.visible = (weapon_id == GameConstants.WEAPON_RAILGUN)
+		_railgun_mesh.visible = not use_launcher
+		if weapon_id == "sniper_rifle":
+			_railgun_mesh.scale = Vector3(0.72, 0.72, 0.94)
+		elif weapon_id == "single_shotgun" or weapon_id == "super_shotgun":
+			_railgun_mesh.scale = Vector3(0.86, 0.78, 0.66)
+		elif weapon_id == "nailgun":
+			_railgun_mesh.scale = Vector3(0.74, 0.74, 0.60)
+		else:
+			_railgun_mesh.scale = Vector3.ONE * 0.78
 	if _rocket_mesh != null:
-		_rocket_mesh.visible = (weapon_id == GameConstants.WEAPON_ROCKET)
+		_rocket_mesh.visible = use_launcher
+		if weapon_id == "grenade_launcher":
+			_rocket_mesh.scale = Vector3(0.84, 0.80, 0.62)
+		else:
+			_rocket_mesh.scale = Vector3.ONE * 0.74
 
 func trigger_recoil(amount: float) -> void:
 	_recoil_z = minf(_recoil_z + amount * 0.48, 0.22)
 	_recoil_pitch = minf(_recoil_pitch + amount * 0.55, 0.28)
 	_muzzle_flash_t = 0.09
+	var use_launcher: bool = _is_launcher_weapon(_active_weapon)
 	if _muzzle_light != null:
-		_muzzle_light.light_color = Color(0.22, 0.92, 1.0) if _active_weapon == GameConstants.WEAPON_RAILGUN else Color(1.0, 0.55, 0.16)
+		var wcfg: Dictionary = ModConfigLoader.get_weapon(_active_weapon)
+		var ac: Array = wcfg.get("accent_color", [])
+		if ac.size() >= 3:
+			_muzzle_light.light_color = Color(float(ac[0]), float(ac[1]), float(ac[2]))
+		else:
+			_muzzle_light.light_color = Color(1.0, 0.55, 0.16) if use_launcher else Color(0.22, 0.92, 1.0)
 		_muzzle_light.light_energy = 7.0
-	if _active_weapon == GameConstants.WEAPON_RAILGUN and _railgun_mesh != null:
+	if not use_launcher and _railgun_mesh != null:
 		_railgun_mesh.trigger_fire_flash()
-	elif _active_weapon == GameConstants.WEAPON_ROCKET and _rocket_mesh != null:
+	elif use_launcher and _rocket_mesh != null:
 		_rocket_mesh.trigger_fire_cycle()
 
 func update_visual(velocity: Vector3, on_floor: bool, cooldown_ratio: float, delta: float, zoom_alpha: float = 0.0) -> void:
@@ -170,7 +196,8 @@ func update_visual(velocity: Vector3, on_floor: bool, cooldown_ratio: float, del
 		_muzzle_light.light_energy = (_muzzle_flash_t / 0.09) * 7.0
 
 	var charge_01: float = 1.0 - clampf(cooldown_ratio, 0.0, 1.0)
-	if _railgun_mesh != null and _active_weapon == GameConstants.WEAPON_RAILGUN:
+	var use_launcher: bool = _is_launcher_weapon(_active_weapon)
+	if not use_launcher and _railgun_mesh != null:
 		_railgun_mesh.set_charge(charge_01)
-	elif _rocket_mesh != null and _active_weapon == GameConstants.WEAPON_ROCKET:
+	elif use_launcher and _rocket_mesh != null:
 		_rocket_mesh.set_charge(charge_01)

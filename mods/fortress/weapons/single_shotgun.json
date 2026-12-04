@@ -1,0 +1,20 @@
+{
+  "id": "single_shotgun",
+  "slot": 1,
+  "display_name": "SHOTGUN",
+  "fire_mode": "pellet_spread",
+  "pellet_count": 8,
+  "spread_deg": 4.2,
+  "damage_per_pellet": 7.5,
+  "fire_cooldown": 0.58,
+  "range": 75.0,
+  "lag_compensated": true,
+  "max_rewind_ms": 250.0,
+  "knockback_force": 5.5,
+  "ragdoll_impulse": 22.0,
+  "recoil_kick": 0.19,
+  "sound_fire": "shotgun_fire",
+  "visual_style": "shotgun",
+  "accent_color": [0.95, 0.78, 0.32],
+  "zoom_fov": 68.0
+}

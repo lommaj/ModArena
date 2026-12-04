@@ -12,16 +12,32 @@ var is_local_player: bool = false
 var is_server_sim: bool = false
 var accent_color: Color = Color(0.22, 0.85, 1.0)
 var character_variant: String = "armored"
+var team_id: int = GameConstants.TeamId.NONE
+var class_id: String = ""
+var pending_class_id: String = ""
 
 # Authoritative gameplay state
 var alive: bool = true
+var max_health: float = GameConstants.MAX_HEALTH
+var max_armor: float = GameConstants.MAX_ARMOR
+var armor_absorb: float = 0.66
+var speed_scale: float = 1.0
 var health: float = GameConstants.MAX_HEALTH
 var armor: float = 0.0
 var frags: int = 0
 var deaths: int = 0
 var ping_ms: int = 0
+var loadout_weapons: PackedStringArray = PackedStringArray([GameConstants.WEAPON_RAILGUN, GameConstants.WEAPON_ROCKET])
 var active_weapon: String = GameConstants.WEAPON_RAILGUN
 var weapon_cooldown: float = 0.0
+var grenade_type: String = ""
+var grenade_count: int = 0
+var grenade_priming: bool = false
+var grenade_fuse_remaining: float = 0.0
+var grenade_fuse_total: float = 3.0
+var grenade_last_tick_sec: int = 0
+var concussed_timer: float = 0.0
+var carrying_flag_team: int = 0
 var severed_mask: int = 0
 var respawn_timer: float = 0.0
 
@@ -74,16 +90,29 @@ func setup(
 	server_flag: bool,
 	color: Color,
 	profile_id: String = "",
-	variant: String = "armored"
+	variant: String = "armored",
+	assigned_team: int = GameConstants.TeamId.NONE,
+	assigned_class: String = ""
 ) -> void:
 	player_id = pid
 	display_name = pname
 	is_bot = bot_flag
 	is_local_player = local_flag
 	is_server_sim = server_flag
-	accent_color = color
+	team_id = assigned_team
+	accent_color = GameConstants.get_team_color(team_id) if team_id != GameConstants.TeamId.NONE else color
 	bot_profile_id = profile_id
 	character_variant = variant if not variant.is_empty() else "armored"
+	class_id = assigned_class
+	pending_class_id = assigned_class
+	if ModConfigLoader.uses_classes():
+		var cdef: Dictionary = ModConfigLoader.get_class_def(class_id)
+		if not cdef.is_empty():
+			class_id = str(cdef.get("id", class_id))
+			pending_class_id = class_id
+			var cvar: String = str(cdef.get("variant", ""))
+			if not cvar.is_empty():
+				character_variant = cvar
 
 	name = "Player_%d" % pid
 	add_to_group("players")
@@ -169,12 +198,61 @@ func get_aim_direction() -> Vector3:
 func get_hitbox_world_transforms() -> Array[Transform3D]:
 	return rig.get_bone_hitbox_world_transforms()
 
+func apply_class_config(new_class_id: String = "") -> void:
+	if not ModConfigLoader.uses_classes():
+		class_id = ""
+		max_health = GameConstants.MAX_HEALTH
+		max_armor = GameConstants.MAX_ARMOR
+		armor_absorb = 0.66
+		speed_scale = 1.0
+		var gm: Dictionary = ModConfigLoader.get_gamemode()
+		var sw: Array = gm.get("spawn_weapons", [GameConstants.WEAPON_RAILGUN, GameConstants.WEAPON_ROCKET])
+		loadout_weapons = PackedStringArray()
+		for w in sw:
+			loadout_weapons.append(str(w))
+		if loadout_weapons.is_empty():
+			loadout_weapons = PackedStringArray([GameConstants.WEAPON_RAILGUN, GameConstants.WEAPON_ROCKET])
+		grenade_type = ""
+		grenade_count = 0
+		return
+
+	var target_cid: String = new_class_id if not new_class_id.is_empty() else (pending_class_id if not pending_class_id.is_empty() else class_id)
+	var cdef: Dictionary = ModConfigLoader.get_class_def(target_cid)
+	if cdef.is_empty():
+		return
+	class_id = str(cdef.get("id", target_cid))
+	pending_class_id = class_id
+	max_health = float(cdef.get("max_health", 100.0))
+	max_armor = float(cdef.get("max_armor", 100.0))
+	armor_absorb = clampf(float(cdef.get("armor_absorb", 0.60)), 0.1, 0.85)
+	speed_scale = clampf(float(cdef.get("speed_scale", 1.0)), 0.5, 1.8)
+	loadout_weapons = PackedStringArray()
+	for w in (cdef.get("weapons", []) as Array):
+		loadout_weapons.append(str(w))
+	if loadout_weapons.is_empty():
+		loadout_weapons = PackedStringArray([GameConstants.WEAPON_RAILGUN, GameConstants.WEAPON_ROCKET])
+	grenade_type = str(cdef.get("grenade", ""))
+	grenade_count = int(cdef.get("grenade_count", 0))
+	var new_var: String = str(cdef.get("variant", character_variant))
+	if not new_var.is_empty() and new_var != character_variant:
+		character_variant = new_var
+		if viewmodel != null:
+			viewmodel.set_variant(character_variant)
+
 func spawn_at(spawn_xform: Transform3D) -> void:
+	apply_class_config(pending_class_id)
+	var gm: Dictionary = ModConfigLoader.get_gamemode()
+	var cdef: Dictionary = ModConfigLoader.get_class_def(class_id) if ModConfigLoader.uses_classes() else {}
+
 	alive = true
-	health = GameConstants.MAX_HEALTH
-	armor = 25.0
+	health = max_health if ModConfigLoader.uses_classes() else float(gm.get("spawn_health", GameConstants.MAX_HEALTH))
+	armor = float(cdef.get("spawn_armor", 50.0)) if ModConfigLoader.uses_classes() else float(gm.get("spawn_armor", 25.0))
 	weapon_cooldown = 0.0
-	active_weapon = GameConstants.WEAPON_RAILGUN
+	active_weapon = loadout_weapons[0] if not loadout_weapons.is_empty() else GameConstants.WEAPON_RAILGUN
+	grenade_priming = false
+	grenade_fuse_remaining = 0.0
+	concussed_timer = 0.0
+	carrying_flag_team = 0
 	severed_mask = 0
 	respawn_timer = 0.0
 	velocity = Vector3.ZERO
@@ -205,6 +283,10 @@ func spawn_at(spawn_xform: Transform3D) -> void:
 func set_dead_state() -> void:
 	alive = false
 	velocity = Vector3.ZERO
+	grenade_priming = false
+	grenade_fuse_remaining = 0.0
+	concussed_timer = 0.0
+	carrying_flag_team = 0
 	collision_shape.disabled = true
 	visible = false
 	if viewmodel != null:
@@ -232,16 +314,20 @@ func step_simulation(
 	yaw = input.yaw
 	pitch = clampf(input.pitch, -1.52, 1.52)
 
-	# Weapon switch buttons
-	if input.is_button_pressed(GameConstants.BTN_WEAPON_1):
-		active_weapon = GameConstants.WEAPON_RAILGUN
-	elif input.is_button_pressed(GameConstants.BTN_WEAPON_2):
-		active_weapon = GameConstants.WEAPON_ROCKET
+	# Weapon switch buttons (data-driven across active class/gamemode loadout)
+	if input.is_button_pressed(GameConstants.BTN_WEAPON_1) and loadout_weapons.size() >= 1:
+		active_weapon = loadout_weapons[0]
+	elif input.is_button_pressed(GameConstants.BTN_WEAPON_2) and loadout_weapons.size() >= 2:
+		active_weapon = loadout_weapons[1]
+	elif input.is_button_pressed(GameConstants.BTN_WEAPON_3) and loadout_weapons.size() >= 3:
+		active_weapon = loadout_weapons[2]
 
 	if weapon_cooldown > 0.0:
 		weapon_cooldown = maxf(weapon_cooldown - dt, 0.0)
 	if jump_pad_cooldown > 0.0:
 		jump_pad_cooldown = maxf(jump_pad_cooldown - dt, 0.0)
+	if concussed_timer > 0.0:
+		concussed_timer = maxf(concussed_timer - dt, 0.0)
 
 	# Update crouch collider height
 	var want_crouch: bool = input.is_button_pressed(GameConstants.BTN_CROUCH)
@@ -258,8 +344,9 @@ func step_simulation(
 
 	_crouch_alpha = lerpf(_crouch_alpha, 1.0 if is_crouching else 0.0, minf(dt * 18.0, 1.0))
 
-	# Step clean-room 128Hz Q3 movement
-	var out: Dictionary = Q3Movement.step_body(self, input, move_params, jump_buffer_remaining, was_on_floor, dt)
+	# Step clean-room 128Hz Q3 movement (scaled by class speed_scale)
+	var eff_params: Q3Movement.MoveParams = move_params.scaled(speed_scale)
+	var out: Dictionary = Q3Movement.step_body(self, input, eff_params, jump_buffer_remaining, was_on_floor, dt)
 	var move_res: Q3Movement.MoveResult = out["result"]
 	jump_buffer_remaining = int(out["jump_buffer_remaining"])
 	was_on_floor = move_res.on_floor
@@ -445,8 +532,9 @@ func update_local_camera(delta: float, weapon_cfg: Dictionary, zooming: bool = f
 		return
 	var target_zoom: float = 1.0 if (zooming and alive) else 0.0
 	zoom_alpha = lerpf(zoom_alpha, target_zoom, minf(delta * 18.0, 1.0))
+	var eff_zoom_fov: float = float(weapon_cfg.get("zoom_fov", zoom_fov))
 	if camera != null:
-		camera.fov = lerpf(base_fov, zoom_fov, zoom_alpha)
+		camera.fov = lerpf(base_fov, eff_zoom_fov, zoom_alpha)
 
 	_cam_shake_trauma = maxf(_cam_shake_trauma - delta * 3.2, 0.0)
 	_shake_time += delta * 42.0
@@ -456,6 +544,10 @@ func update_local_camera(delta: float, weapon_cfg: Dictionary, zooming: bool = f
 		cos(_shake_time * 1.1) * 0.032 * shake_mag,
 		sin(_shake_time * 1.7) * 0.055 * shake_mag
 	)
+	if concussed_timer > 0.0:
+		var c_str: float = clampf(concussed_timer / 3.0, 0.0, 1.0)
+		var ct: float = float(Time.get_ticks_msec()) * 0.0055
+		shake_rot += Vector3(sin(ct * 1.4) * 0.055 * c_str, cos(ct * 1.1) * 0.065 * c_str, sin(ct * 0.9) * 0.14 * c_str)
 
 	_cam_error_offset = _cam_error_offset.lerp(Vector3.ZERO, minf(delta * 22.0, 1.0))
 	var eye_h: float = lerpf(GameConstants.PLAYER_EYE_STAND, GameConstants.PLAYER_EYE_CROUCH, _crouch_alpha)
@@ -500,4 +592,11 @@ func pack_authoritative_state() -> Array:
 		deaths,
 		ping_ms,
 		last_processed_input_tick,
+		team_id,
+		class_id,
+		grenade_count,
+		carrying_flag_team,
+		concussed_timer,
+		grenade_priming,
+		grenade_fuse_remaining,
 	]

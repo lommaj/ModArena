@@ -47,6 +47,30 @@ class MoveParams extends RefCounted:
 		p.max_speed_cap = float(d.get("max_speed_cap", p.max_speed_cap))
 		return p
 
+	func scaled(speed_mult: float) -> MoveParams:
+		if absf(speed_mult - 1.0) < 0.005:
+			return self
+		var p := MoveParams.new()
+		p.ups_scale = ups_scale
+		p.gravity = gravity
+		p.jump_velocity = jump_velocity
+		p.ground_max_speed = ground_max_speed * speed_mult
+		p.crouch_max_speed = crouch_max_speed * speed_mult
+		p.ground_accel = ground_accel
+		p.ground_friction = ground_friction
+		p.stop_speed = stop_speed
+		p.air_accel = air_accel
+		p.air_strafe_accel = air_strafe_accel
+		p.air_strafe_wish_cap = air_strafe_wish_cap
+		p.air_control = air_control
+		p.ramp_slide_min_normal_y = ramp_slide_min_normal_y
+		p.ramp_launch_up_speed = ramp_launch_up_speed
+		p.step_height = step_height
+		p.max_slope_deg = max_slope_deg
+		p.jump_buffer_ticks = jump_buffer_ticks
+		p.max_speed_cap = max_speed_cap * maxf(speed_mult, 1.0)
+		return p
+
 class MoveResult extends RefCounted:
 	var jumped: bool = false
 	var landed: bool = false
