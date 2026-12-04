@@ -32,4 +32,4 @@ if [ -z "$BLENDER_BIN" ]; then
   exit 1
 fi
 
-exec "$BLENDER_BIN" --background --python "$SCRIPT_DIR/slice_character_gibs.py" -- "$INPUT_GLB" "$OUT_DIR"
+exec "$BLENDER_BIN" --background --factory-startup --python "$SCRIPT_DIR/slice_character_gibs.py" -- "$INPUT_GLB" "$OUT_DIR"
