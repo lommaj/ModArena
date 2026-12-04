@@ -347,12 +347,18 @@ func _spawn_armor_segment_body(
 	rb.add_child(col)
 
 	var visual_holder := Node3D.new()
+	visual_holder.scale = GameConstants.CHARACTER_VISUAL_SCALE
 	rb.add_child(visual_holder)
-	ArmorMeshBuilder.populate_bone_visual(visual_holder, bone_id, mats, character_variant)
 
-	if bool(def["severable"]):
-		var cap_vis: Node3D = ArmorMeshBuilder.build_stump_cap(bone_id, mats, character_variant)
-		visual_holder.add_child(cap_vis)
+	# Prefer real Blender-sliced limb .glb (with original character UVs + crimson gore cut cap),
+	# falling back seamlessly to procedural ArmorMeshBuilder when absent.
+	var bone_name: String = str(def["name"])
+	var sliced_limb: Node3D = ExternalModelLoader.spawn_gib_limb(visual_holder, character_variant, bone_name)
+	if sliced_limb == null:
+		ArmorMeshBuilder.populate_bone_visual(visual_holder, bone_id, mats, character_variant)
+		if bool(def["severable"]):
+			var cap_vis: Node3D = ArmorMeshBuilder.build_stump_cap(bone_id, mats, character_variant)
+			visual_holder.add_child(cap_vis)
 
 	# Defer bounce blood smear out of Jolt's physics callback to stay 100% deadlock-free
 	rb.set_meta("splatters_left", 2)
@@ -400,11 +406,15 @@ func _spawn_flesh_chunk(
 	col.shape = sh
 	rb.add_child(col)
 
-	var mi := MeshInstance3D.new()
-	mi.mesh = _get_organic_chunk_mesh()
-	mi.scale = Vector3.ONE * scale_f
-	mi.material_override = mats.stump_flesh
-	rb.add_child(mi)
+	var ok_chunk: Node3D = ExternalModelLoader.spawn_random_overkill_gib(rb, _rng)
+	if ok_chunk != null:
+		ok_chunk.scale = Vector3.ONE * scale_f
+	else:
+		var mi := MeshInstance3D.new()
+		mi.mesh = _get_organic_chunk_mesh()
+		mi.scale = Vector3.ONE * scale_f
+		mi.material_override = mats.stump_flesh
+		rb.add_child(mi)
 
 	parent_node.add_child(rb)
 	rb.global_transform = world_xform

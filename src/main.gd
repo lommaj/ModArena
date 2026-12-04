@@ -72,6 +72,7 @@ func _handle_cli_startup() -> void:
 
 	var run_selftest: bool = false
 	var export_rig_glb: bool = false
+	var run_showcase: bool = false
 	var run_server: bool = (DisplayServer.get_name() == "headless")
 	var wait_in_lobby: bool = false
 	var connect_ip: String = ""
@@ -87,6 +88,8 @@ func _handle_cli_startup() -> void:
 			run_selftest = true
 		elif arg == "--export-rig-glb":
 			export_rig_glb = true
+		elif arg == "--showcase" or arg == "--assetsheet":
+			run_showcase = true
 		elif arg == "--server":
 			run_server = true
 		elif arg == "--lobby":
@@ -122,6 +125,14 @@ func _handle_cli_startup() -> void:
 	if run_selftest:
 		var exit_code: int = SelfTest.run(self)
 		get_tree().quit(exit_code)
+		return
+
+	if run_showcase:
+		menu.hide_all()
+		hud.visible = false
+		var showcase := AssetShowcase.new()
+		showcase.name = "AssetShowcase"
+		add_child(showcase)
 		return
 
 	if run_server:
