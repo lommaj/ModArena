@@ -20,6 +20,8 @@ func _ready() -> void:
 	match_manager.name = "MatchManager"
 	add_child(match_manager)
 	match_manager.connection_state_changed.connect(_on_connection_state_changed)
+	match_manager.match_phase_changed.connect(_on_match_phase_changed)
+	match_manager.lobby_updated.connect(_on_lobby_updated)
 	match_manager.match_ended.connect(_on_match_ended)
 
 	hud = HudController.new()
@@ -33,6 +35,14 @@ func _ready() -> void:
 	match_manager.loading_progress.connect(menu.update_loading)
 	menu.mod_selected.connect(_on_mod_selected)
 	menu.class_selected.connect(_on_class_selected)
+	menu.start_match_requested.connect(func() -> void: match_manager.request_start_match())
+	menu.return_to_lobby_requested.connect(func() -> void: match_manager.request_return_to_lobby())
+	menu.end_match_requested.connect(func() -> void:
+		_paused = false
+		match_manager.request_end_match()
+	)
+	menu.ready_toggled.connect(func() -> void: match_manager.request_toggle_ready())
+	menu.team_selected.connect(func(tid: int) -> void: match_manager.request_team_change(tid))
 	menu.host_requested.connect(_on_host_requested)
 	menu.join_requested.connect(_on_join_requested)
 	menu.resume_requested.connect(_on_resume_requested)
@@ -55,6 +65,7 @@ func _handle_cli_startup() -> void:
 	var run_selftest: bool = false
 	var export_rig_glb: bool = false
 	var run_server: bool = (DisplayServer.get_name() == "headless")
+	var wait_in_lobby: bool = false
 	var connect_ip: String = ""
 	var port: int = GameConstants.DEFAULT_PORT
 	var bot_count: int = 3
@@ -70,6 +81,8 @@ func _handle_cli_startup() -> void:
 			export_rig_glb = true
 		elif arg == "--server":
 			run_server = true
+		elif arg == "--lobby":
+			wait_in_lobby = true
 		elif arg.begins_with("--port="):
 			port = int(arg.substr(7))
 		elif arg.begins_with("--bots="):
@@ -104,7 +117,7 @@ func _handle_cli_startup() -> void:
 		return
 
 	if run_server:
-		var err: Error = match_manager.start_dedicated_server(port, bot_count)
+		var err: Error = match_manager.start_dedicated_server(port, bot_count, wait_in_lobby)
 		if err != OK:
 			push_error("[QuankFree] Dedicated server failed to start (err %d)" % err)
 			get_tree().quit(1)
@@ -114,15 +127,26 @@ func _handle_cli_startup() -> void:
 	if not connect_ip.is_empty():
 		_on_join_requested(connect_ip, port, player_name, player_variant)
 
+func _process(_delta: float) -> void:
+	if DisplayServer.get_name() == "headless":
+		return
+	if _in_match and menu.is_postmatch_visible():
+		menu.update_postmatch_timer(match_manager.phase_timer)
+
 func _unhandled_input(event: InputEvent) -> void:
 	if DisplayServer.get_name() == "headless":
 		return
 
+	var in_playable_phase: bool = (
+		match_manager.match_phase == GameConstants.MatchPhase.LIVE
+		or match_manager.match_phase == GameConstants.MatchPhase.COUNTDOWN
+	)
+
 	if event.is_action_pressed("reload_mods"):
 		ModConfigLoader.reload_all(true)
-	elif event.is_action_pressed("toggle_debug") and _in_match:
+	elif event.is_action_pressed("toggle_debug") and _in_match and in_playable_phase:
 		_toggle_debug_overlay()
-	elif event.is_action_pressed("change_class") and _in_match and not _is_loading_match and ModConfigLoader.uses_classes():
+	elif event.is_action_pressed("change_class") and _in_match and not _is_loading_match and in_playable_phase and ModConfigLoader.uses_classes():
 		if menu.is_class_picker_visible():
 			_on_resume_requested()
 		else:
@@ -132,7 +156,7 @@ func _unhandled_input(event: InputEvent) -> void:
 	elif event.is_action_pressed("pause"):
 		if _is_loading_match and not match_manager.is_loading():
 			_on_disconnect_requested()
-		elif _in_match:
+		elif _in_match and in_playable_phase:
 			if _paused or menu.is_class_picker_visible():
 				_on_resume_requested()
 			else:
@@ -147,7 +171,31 @@ func _on_mod_selected(mod_id: String) -> void:
 
 func _on_class_selected(class_id: String) -> void:
 	match_manager.request_class_change(class_id)
-	_on_resume_requested()
+	if match_manager.match_phase == GameConstants.MatchPhase.LOBBY:
+		menu.refresh_lobby(match_manager)
+	else:
+		_on_resume_requested()
+
+func _on_match_phase_changed(phase: int, _winner_title: String, _winner_subtitle: String) -> void:
+	if DisplayServer.get_name() == "headless" or not _in_match:
+		return
+	_paused = false
+	match phase:
+		GameConstants.MatchPhase.LOBBY:
+			hud.visible = false
+			menu.show_lobby(match_manager)
+		GameConstants.MatchPhase.COUNTDOWN, GameConstants.MatchPhase.LIVE:
+			menu.hide_all()
+			hud.visible = true
+		GameConstants.MatchPhase.POSTMATCH:
+			hud.visible = false
+			menu.show_postmatch(match_manager)
+
+func _on_lobby_updated() -> void:
+	if DisplayServer.get_name() == "headless":
+		return
+	if _in_match and menu.is_lobby_visible():
+		menu.refresh_lobby(match_manager)
 
 func _toggle_debug_overlay() -> void:
 	_debug_on = not _debug_on
@@ -164,8 +212,7 @@ func _on_host_requested(port: int, player_name: String, bot_count: int, variant:
 	if err == OK:
 		_in_match = true
 		_paused = false
-		menu.hide_all()
-		hud.visible = true
+		_on_match_phase_changed(match_manager.match_phase, match_manager.match_winner_title, match_manager.match_winner_subtitle)
 	else:
 		menu.show_launcher()
 		menu.set_status("Failed to host on port %d (err %d)" % [port, err], true)
@@ -188,8 +235,7 @@ func _on_connection_state_changed(connected: bool, status_text: String) -> void:
 		_is_loading_match = false
 		_in_match = true
 		_paused = false
-		menu.hide_all()
-		hud.visible = true
+		_on_match_phase_changed(match_manager.match_phase, match_manager.match_winner_title, match_manager.match_winner_subtitle)
 	else:
 		menu.set_status(status_text, status_text.contains("fail") or status_text.contains("Disconnect"))
 

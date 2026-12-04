@@ -208,6 +208,12 @@ static func run(host_node: Node) -> int:
 			failures += 1
 		ModConfigLoader.set_active_mod("core", false)
 
+	# 12. Match Lifecycle phase constants & gamemode timing config check
+	var ffa_gm: Dictionary = ModConfigLoader.get_gamemode("ffa")
+	if float(ffa_gm.get("time_limit_sec", 0.0)) <= 0.0 or float(ffa_gm.get("countdown_sec", 0.0)) <= 0.0:
+		push_error("[SelfTest] Core FFA gamemode missing time_limit_sec / countdown_sec.")
+		failures += 1
+
 	test_world.queue_free()
 
 	if failures == 0:

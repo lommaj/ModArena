@@ -356,11 +356,11 @@ func _build_ui() -> void:
 	_lbl_toast.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_root.add_child(_lbl_toast)
 
-	_lbl_respawn = _make_label("", 28, Color(1.0, 0.42, 0.25))
+	_lbl_respawn = _make_label("", 32, Color(1.0, 0.42, 0.25))
 	_lbl_respawn.set_anchors_preset(Control.PRESET_CENTER)
-	_lbl_respawn.offset_left = -260
-	_lbl_respawn.offset_right = 260
-	_lbl_respawn.offset_top = -120
+	_lbl_respawn.offset_left = -360
+	_lbl_respawn.offset_right = 360
+	_lbl_respawn.offset_top = -140
 	_lbl_respawn.offset_bottom = -65
 	_lbl_respawn.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_root.add_child(_lbl_respawn)
@@ -396,10 +396,19 @@ func _process(delta: float) -> void:
 	if not visible or match_manager == null or DisplayServer.get_name() == "headless":
 		return
 
-	_match_elapsed += delta
-	var mins: int = int(_match_elapsed) / 60
-	var secs: int = int(_match_elapsed) % 60
-	_lbl_match_clock.text = "%02d:%02d" % [mins, secs]
+	# Authoritative Match Clock (countdown during COUNTDOWN/LIVE)
+	if match_manager.match_phase == GameConstants.MatchPhase.COUNTDOWN:
+		_lbl_match_clock.text = "STARTING %d" % maxi(int(ceil(match_manager.phase_timer)), 1)
+		_lbl_match_clock.add_theme_color_override("font_color", Color(1.0, 0.78, 0.22))
+	else:
+		var rem_sec: int = maxi(int(ceil(match_manager.phase_timer)), 0)
+		var mins: int = rem_sec / 60
+		var secs: int = rem_sec % 60
+		_lbl_match_clock.text = "%02d:%02d" % [mins, secs]
+		_lbl_match_clock.add_theme_color_override(
+			"font_color",
+			Color(1.0, 0.30, 0.24) if rem_sec <= 30 else Color(0.94, 0.96, 1.0)
+		)
 
 	if _toast_timer > 0.0:
 		_toast_timer -= delta
@@ -411,13 +420,23 @@ func _process(delta: float) -> void:
 		# Detect incoming damage for red edge vignette flash
 		if lp.alive and lp.health < _prev_health - 0.5:
 			_crosshair.trigger_damage_flash()
-		_prev_health = lp.health if lp.alive else GameConstants.MAX_HEALTH
+		_prev_health = lp.health if lp.alive else lp.max_health
 
-		if lp.alive:
+		if match_manager.match_phase == GameConstants.MatchPhase.COUNTDOWN:
+			var cd_n: int = maxi(int(ceil(match_manager.phase_timer)), 1)
+			_lbl_respawn.text = "MATCH STARTING IN  %d" % cd_n
+			_lbl_respawn.add_theme_color_override("font_color", Color(1.0, 0.82, 0.24))
+			_crosshair.visible = true
+		elif match_manager.fight_banner_timer > 0.0:
+			_lbl_respawn.text = "FIGHT!"
+			_lbl_respawn.add_theme_color_override("font_color", Color(0.28, 1.0, 0.58))
+			_crosshair.visible = true
+		elif lp.alive:
 			_lbl_respawn.text = ""
 			_crosshair.visible = true
 		else:
 			_lbl_respawn.text = "ELIMINATED  |  RESPAWNING..."
+			_lbl_respawn.add_theme_color_override("font_color", Color(1.0, 0.42, 0.25))
 			_crosshair.visible = false
 
 		# Match bar: Team CTF scores & Flag statuses OR classic FFA Frags & Leader

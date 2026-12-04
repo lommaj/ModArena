@@ -33,6 +33,14 @@ enum TeamId {
 	BLUE = 2,
 }
 
+# Authoritative match lifecycle phases (synced to all clients)
+enum MatchPhase {
+	LOBBY = 0,
+	COUNTDOWN = 1,
+	LIVE = 2,
+	POSTMATCH = 3,
+}
+
 static func get_team_color(team_id: int) -> Color:
 	if team_id == TeamId.RED:
 		return Color(1.0, 0.24, 0.20)

@@ -15,6 +15,7 @@ var character_variant: String = "armored"
 var team_id: int = GameConstants.TeamId.NONE
 var class_id: String = ""
 var pending_class_id: String = ""
+var is_ready: bool = false
 
 # Authoritative gameplay state
 var alive: bool = true
@@ -197,6 +198,13 @@ func get_aim_direction() -> Vector3:
 
 func get_hitbox_world_transforms() -> Array[Transform3D]:
 	return rig.get_bone_hitbox_world_transforms()
+
+func set_team(new_team_id: int) -> void:
+	team_id = new_team_id
+	if team_id != GameConstants.TeamId.NONE:
+		accent_color = GameConstants.get_team_color(team_id)
+		if rig != null:
+			rig.set_accent_color(accent_color)
 
 func apply_class_config(new_class_id: String = "") -> void:
 	if not ModConfigLoader.uses_classes():

@@ -7,6 +7,11 @@ signal host_requested(port: int, player_name: String, bot_count: int, variant: S
 signal join_requested(host_ip: String, port: int, player_name: String, variant: String)
 signal mod_selected(mod_id: String)
 signal class_selected(class_id: String)
+signal start_match_requested()
+signal return_to_lobby_requested()
+signal end_match_requested()
+signal ready_toggled()
+signal team_selected(team_id: int)
 signal resume_requested()
 signal disconnect_requested()
 signal add_bot_requested()
@@ -23,6 +28,25 @@ var _pause_panel: PanelContainer
 var _loading_panel: PanelContainer
 var _class_panel: PanelContainer
 var _class_buttons_box: VBoxContainer
+var _lobby_panel: PanelContainer
+var _postmatch_panel: PanelContainer
+
+var _lobby_title_lbl: Label
+var _lobby_sub_lbl: Label
+var _lobby_team_row: HBoxContainer
+var _lobby_class_row: HBoxContainer
+var _lobby_roster_box: VBoxContainer
+var _lobby_host_controls: HBoxContainer
+var _lobby_start_btn: Button
+var _lobby_ready_btn: Button
+
+var _post_title_lbl: Label
+var _post_sub_lbl: Label
+var _post_scores_box: VBoxContainer
+var _post_timer_lbl: Label
+var _post_rematch_btn: Button
+var _post_lobby_btn: Button
+var _pause_end_btn: Button
 
 var _loading_map_label: Label
 var _loading_stage_label: Label
@@ -82,6 +106,20 @@ func _process(delta: float) -> void:
 		_loading_pulse_bar.position.x = ping_pong * travel
 		_loading_pulse_bar.size.x = bar_w
 
+func _hide_all_panels() -> void:
+	if _launcher_panel != null:
+		_launcher_panel.visible = false
+	if _pause_panel != null:
+		_pause_panel.visible = false
+	if _loading_panel != null:
+		_loading_panel.visible = false
+	if _class_panel != null:
+		_class_panel.visible = false
+	if _lobby_panel != null:
+		_lobby_panel.visible = false
+	if _postmatch_panel != null:
+		_postmatch_panel.visible = false
+
 func show_launcher(status_msg: String = "") -> void:
 	if DisplayServer.get_name() == "headless":
 		return
@@ -89,12 +127,8 @@ func show_launcher(status_msg: String = "") -> void:
 	visible = true
 	_backdrop.visible = true
 	_backdrop.color = Color(0.04, 0.055, 0.08, 0.88)
+	_hide_all_panels()
 	_launcher_panel.visible = true
-	_pause_panel.visible = false
-	if _loading_panel != null:
-		_loading_panel.visible = false
-	if _class_panel != null:
-		_class_panel.visible = false
 	if not status_msg.is_empty():
 		set_status(status_msg)
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
@@ -130,10 +164,7 @@ func show_loading(map_title: String = "THE FOUNDRY", stage_text: String = "Initi
 	visible = true
 	_backdrop.visible = true
 	_backdrop.color = Color(0.03, 0.045, 0.07, 0.97)
-	_launcher_panel.visible = false
-	_pause_panel.visible = false
-	if _class_panel != null:
-		_class_panel.visible = false
+	_hide_all_panels()
 	_loading_panel.visible = true
 	_loading_anim_t = 0.0
 	_loading_map_label.text = "LOADING ARENA:  %s" % map_title.to_upper()
@@ -160,13 +191,11 @@ func show_pause(is_server_host: bool) -> void:
 	visible = true
 	_backdrop.visible = true
 	_backdrop.color = Color(0.04, 0.055, 0.08, 0.88)
-	_launcher_panel.visible = false
+	_hide_all_panels()
 	_pause_panel.visible = true
-	if _loading_panel != null:
-		_loading_panel.visible = false
-	if _class_panel != null:
-		_class_panel.visible = false
 	_pause_bot_row.visible = is_server_host
+	if _pause_end_btn != null:
+		_pause_end_btn.visible = is_server_host
 	if _pause_class_btn != null:
 		_pause_class_btn.visible = ModConfigLoader.uses_classes()
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
@@ -174,16 +203,185 @@ func show_pause(is_server_host: bool) -> void:
 func is_class_picker_visible() -> bool:
 	return visible and _class_panel != null and _class_panel.visible
 
+func is_lobby_visible() -> bool:
+	return visible and _lobby_panel != null and _lobby_panel.visible
+
+func is_postmatch_visible() -> bool:
+	return visible and _postmatch_panel != null and _postmatch_panel.visible
+
+func show_lobby(mm: MatchManager) -> void:
+	if DisplayServer.get_name() == "headless" or _lobby_panel == null:
+		return
+	visible = true
+	_backdrop.visible = true
+	_backdrop.color = Color(0.03, 0.045, 0.07, 0.78)
+	_hide_all_panels()
+	_lobby_panel.visible = true
+	refresh_lobby(mm)
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+
+func refresh_lobby(mm: MatchManager) -> void:
+	if DisplayServer.get_name() == "headless" or _lobby_panel == null or mm == null:
+		return
+	var man: Dictionary = ModConfigLoader.get_mod_manifest()
+	_lobby_title_lbl.text = "MATCH LOBBY  —  %s" % str(man.get("name", "QUANKFREE ARENA")).to_upper()
+	_lobby_sub_lbl.text = "MAP: %s   |   %s" % [mm.get_active_map_display_name().to_upper(), mm.get_match_objective_summary()]
+
+	var is_teams: bool = ModConfigLoader.is_team_mode()
+	var uses_cls: bool = ModConfigLoader.uses_classes()
+	_lobby_team_row.visible = is_teams
+	_lobby_class_row.visible = uses_cls
+
+	var lp: PlayerCharacter = mm.get_local_player()
+	var cur_cls: String = lp.class_id if lp != null else ""
+
+	# Rebuild Class selector buttons in lobby when playing a class mod
+	for ch in _lobby_class_row.get_children():
+		_lobby_class_row.remove_child(ch)
+		ch.queue_free()
+	if uses_cls:
+		var clbl := Label.new()
+		clbl.text = "Class:"
+		clbl.add_theme_color_override("font_color", Color(0.75, 0.85, 0.95))
+		_lobby_class_row.add_child(clbl)
+		for cid in ModConfigLoader.get_class_ids():
+			var cdef: Dictionary = ModConfigLoader.get_class_def(cid)
+			var btn := Button.new()
+			var cname: String = str(cdef.get("display_name", cid.to_upper()))
+			btn.text = "* " + cname if cid == cur_cls else cname
+			btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			btn.pressed.connect(func() -> void: class_selected.emit(cid))
+			_lobby_class_row.add_child(btn)
+
+	# Rebuild live Roster table
+	for ch in _lobby_roster_box.get_children():
+		_lobby_roster_box.remove_child(ch)
+		ch.queue_free()
+
+	if is_teams:
+		var cols := HBoxContainer.new()
+		cols.add_theme_constant_override("separation", 20)
+		_lobby_roster_box.add_child(cols)
+		for tid in [GameConstants.TeamId.RED, GameConstants.TeamId.BLUE]:
+			var tcol_box := VBoxContainer.new()
+			tcol_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			tcol_box.add_theme_constant_override("separation", 4)
+			cols.add_child(tcol_box)
+
+			var thdr := Label.new()
+			thdr.text = "%s TEAM" % GameConstants.get_team_name(tid)
+			thdr.add_theme_font_size_override("font_size", 15)
+			thdr.add_theme_color_override("font_color", GameConstants.get_team_color(tid))
+			tcol_box.add_child(thdr)
+
+			var count_t: int = 0
+			for pid in mm.players.keys():
+				var p: PlayerCharacter = mm.players[pid]
+				if not is_instance_valid(p) or p.team_id != tid:
+					continue
+				count_t += 1
+				var tag: String = "BOT" if p.is_bot else ("READY" if p.is_ready else "WAITING")
+				var cls_s: String = (" [%s]" % p.class_id.to_upper()) if not p.class_id.is_empty() else ""
+				var row_lbl := Label.new()
+				row_lbl.text = "• %s%s  (%s)" % [p.display_name, cls_s, tag]
+				row_lbl.add_theme_font_size_override("font_size", 13)
+				row_lbl.add_theme_color_override("font_color", Color(1.0, 0.90, 0.38) if p.player_id == mm.local_player_id else Color(0.88, 0.93, 0.98))
+				tcol_box.add_child(row_lbl)
+			if count_t == 0:
+				var empty_lbl := Label.new()
+				empty_lbl.text = "(empty)"
+				empty_lbl.add_theme_font_size_override("font_size", 12)
+				empty_lbl.add_theme_color_override("font_color", Color(0.5, 0.56, 0.64))
+				tcol_box.add_child(empty_lbl)
+	else:
+		var hdr := Label.new()
+		hdr.text = "ARENA COMBATANTS (%d)" % mm.players.size()
+		hdr.add_theme_font_size_override("font_size", 14)
+		hdr.add_theme_color_override("font_color", Color(0.30, 0.90, 1.0))
+		_lobby_roster_box.add_child(hdr)
+		for pid in mm.players.keys():
+			var p: PlayerCharacter = mm.players[pid]
+			if not is_instance_valid(p):
+				continue
+			var role: String = "BOT" if p.is_bot else ("HOST" if p.player_id == 1 else ("READY" if p.is_ready else "WAITING"))
+			var row_lbl := Label.new()
+			row_lbl.text = "• %-20s  [%s]" % [p.display_name, role]
+			row_lbl.add_theme_font_size_override("font_size", 13)
+			row_lbl.add_theme_color_override("font_color", Color(1.0, 0.90, 0.38) if p.player_id == mm.local_player_id else Color(0.88, 0.93, 0.98))
+			_lobby_roster_box.add_child(row_lbl)
+
+	_lobby_host_controls.visible = mm.is_server
+	_lobby_start_btn.visible = mm.is_server
+	_lobby_ready_btn.visible = not mm.is_server
+	if lp != null and not mm.is_server:
+		_lobby_ready_btn.text = "Unready" if lp.is_ready else "Ready Up"
+
+func show_postmatch(mm: MatchManager) -> void:
+	if DisplayServer.get_name() == "headless" or _postmatch_panel == null or mm == null:
+		return
+	visible = true
+	_backdrop.visible = true
+	_backdrop.color = Color(0.03, 0.045, 0.07, 0.86)
+	_hide_all_panels()
+	_postmatch_panel.visible = true
+
+	_post_title_lbl.text = mm.match_winner_title if not mm.match_winner_title.is_empty() else "MATCH COMPLETE"
+	_post_title_lbl.add_theme_color_override("font_color", mm.match_winner_color)
+	_post_sub_lbl.text = mm.match_winner_subtitle
+	update_postmatch_timer(mm.phase_timer)
+
+	for ch in _post_scores_box.get_children():
+		_post_scores_box.remove_child(ch)
+		ch.queue_free()
+
+	var is_teams: bool = ModConfigLoader.is_team_mode()
+	var hdr := Label.new()
+	hdr.text = "TEAM  PLAYER              CLASS       FRAGS  DEATHS" if is_teams else "RANK  PLAYER                  FRAGS   DEATHS"
+	hdr.add_theme_font_size_override("font_size", 13)
+	hdr.add_theme_color_override("font_color", Color(0.62, 0.74, 0.86))
+	_post_scores_box.add_child(hdr)
+
+	var list: Array[PlayerCharacter] = []
+	for pid in mm.players.keys():
+		var p: PlayerCharacter = mm.players[pid]
+		if is_instance_valid(p):
+			list.append(p)
+	list.sort_custom(func(a: PlayerCharacter, b: PlayerCharacter) -> bool:
+		if a.frags != b.frags:
+			return a.frags > b.frags
+		return a.deaths < b.deaths
+	)
+
+	for i in range(list.size()):
+		var p: PlayerCharacter = list[i]
+		var row := Label.new()
+		var mvp_s: String = "  [MVP]" if i == 0 and p.frags > 0 else ""
+		if is_teams:
+			var ttag: String = GameConstants.get_team_name(p.team_id)
+			var clbl: String = p.class_id.to_upper().left(10) if not p.class_id.is_empty() else "-"
+			row.text = "%-4s  %-18s  %-10s  %4d    %4d%s" % [ttag, p.display_name.left(18), clbl, p.frags, p.deaths, mvp_s]
+			row.add_theme_color_override("font_color", Color(1.0, 0.90, 0.36) if p.player_id == mm.local_player_id else GameConstants.get_team_color(p.team_id).lerp(Color.WHITE, 0.35))
+		else:
+			row.text = "#%-3d  %-22s  %4d     %4d%s" % [i + 1, p.display_name.left(20), p.frags, p.deaths, mvp_s]
+			row.add_theme_color_override("font_color", Color(1.0, 0.90, 0.36) if p.player_id == mm.local_player_id else Color(0.92, 0.95, 0.98))
+		row.add_theme_font_size_override("font_size", 14)
+		_post_scores_box.add_child(row)
+
+	_post_rematch_btn.visible = mm.is_server
+	_post_lobby_btn.visible = mm.is_server
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+
+func update_postmatch_timer(sec_remaining: float) -> void:
+	if _post_timer_lbl != null:
+		_post_timer_lbl.text = "Auto-rematch starting in %ds..." % maxi(int(ceil(sec_remaining)), 0)
+
 func show_class_picker(current_class_id: String = "") -> void:
 	if DisplayServer.get_name() == "headless" or not ModConfigLoader.uses_classes():
 		return
 	visible = true
 	_backdrop.visible = true
 	_backdrop.color = Color(0.04, 0.055, 0.08, 0.84)
-	_launcher_panel.visible = false
-	_pause_panel.visible = false
-	if _loading_panel != null:
-		_loading_panel.visible = false
+	_hide_all_panels()
 	_class_panel.visible = true
 
 	for ch in _class_buttons_box.get_children():
@@ -233,10 +431,7 @@ func hide_all() -> void:
 	if DisplayServer.get_name() == "headless":
 		return
 	visible = false
-	if _loading_panel != null:
-		_loading_panel.visible = false
-	if _class_panel != null:
-		_class_panel.visible = false
+	_hide_all_panels()
 	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 
 func set_status(msg: String, is_error: bool = false) -> void:
@@ -538,11 +733,192 @@ func _build_ui() -> void:
 	_pause_class_btn.pressed.connect(func() -> void: show_class_picker())
 	pbox.add_child(_pause_class_btn)
 
+	_pause_end_btn = Button.new()
+	_pause_end_btn.text = "End Match Now (Show Results)"
+	_pause_end_btn.visible = false
+	_pause_end_btn.pressed.connect(func() -> void: end_match_requested.emit())
+	pbox.add_child(_pause_end_btn)
+
 	var disc_btn := Button.new()
 	disc_btn.text = "Disconnect to Menu"
 	disc_btn.custom_minimum_size = Vector2(0, 38)
 	disc_btn.pressed.connect(func() -> void: disconnect_requested.emit())
 	pbox.add_child(disc_btn)
+
+	# Match Lobby Panel (pre-match roster, team/class select, bot controls, Ready / Start Match)
+	_lobby_panel = _make_panel()
+	_lobby_panel.set_anchors_preset(Control.PRESET_CENTER)
+	_lobby_panel.offset_left = -360
+	_lobby_panel.offset_right = 360
+	_lobby_panel.offset_top = -270
+	_lobby_panel.offset_bottom = 270
+	_lobby_panel.visible = false
+	add_child(_lobby_panel)
+
+	var lb_box := VBoxContainer.new()
+	lb_box.add_theme_constant_override("separation", 12)
+	_lobby_panel.add_child(lb_box)
+
+	_lobby_title_lbl = Label.new()
+	_lobby_title_lbl.text = "MATCH LOBBY"
+	_lobby_title_lbl.add_theme_font_size_override("font_size", 24)
+	_lobby_title_lbl.add_theme_color_override("font_color", Color(0.95, 0.98, 1.0))
+	_lobby_title_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	lb_box.add_child(_lobby_title_lbl)
+
+	_lobby_sub_lbl = Label.new()
+	_lobby_sub_lbl.text = "MAP: THE FOUNDRY"
+	_lobby_sub_lbl.add_theme_font_size_override("font_size", 13)
+	_lobby_sub_lbl.add_theme_color_override("font_color", Color(1.0, 0.62, 0.24))
+	_lobby_sub_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	lb_box.add_child(_lobby_sub_lbl)
+
+	lb_box.add_child(HSeparator.new())
+
+	_lobby_team_row = HBoxContainer.new()
+	_lobby_team_row.add_theme_constant_override("separation", 12)
+	lb_box.add_child(_lobby_team_row)
+	var join_red_btn := Button.new()
+	join_red_btn.text = "Join RED Team"
+	join_red_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	join_red_btn.add_theme_color_override("font_color", GameConstants.get_team_color(GameConstants.TeamId.RED))
+	join_red_btn.pressed.connect(func() -> void: team_selected.emit(GameConstants.TeamId.RED))
+	_lobby_team_row.add_child(join_red_btn)
+	var join_blue_btn := Button.new()
+	join_blue_btn.text = "Join BLUE Team"
+	join_blue_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	join_blue_btn.add_theme_color_override("font_color", GameConstants.get_team_color(GameConstants.TeamId.BLUE))
+	join_blue_btn.pressed.connect(func() -> void: team_selected.emit(GameConstants.TeamId.BLUE))
+	_lobby_team_row.add_child(join_blue_btn)
+
+	_lobby_class_row = HBoxContainer.new()
+	_lobby_class_row.add_theme_constant_override("separation", 8)
+	lb_box.add_child(_lobby_class_row)
+
+	var roster_bg := PanelContainer.new()
+	var r_sb := StyleBoxFlat.new()
+	r_sb.bg_color = Color(0.05, 0.065, 0.095, 0.92)
+	r_sb.border_color = Color(0.20, 0.28, 0.38, 0.9)
+	r_sb.set_border_width_all(1)
+	r_sb.set_corner_radius_all(4)
+	r_sb.set_content_margin_all(12)
+	roster_bg.add_theme_stylebox_override("panel", r_sb)
+	roster_bg.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	lb_box.add_child(roster_bg)
+
+	_lobby_roster_box = VBoxContainer.new()
+	_lobby_roster_box.add_theme_constant_override("separation", 6)
+	roster_bg.add_child(_lobby_roster_box)
+
+	_lobby_host_controls = HBoxContainer.new()
+	_lobby_host_controls.add_theme_constant_override("separation", 10)
+	lb_box.add_child(_lobby_host_controls)
+	var lb_add_bot := Button.new()
+	lb_add_bot.text = "+ Add Bot"
+	lb_add_bot.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	lb_add_bot.pressed.connect(func() -> void: add_bot_requested.emit())
+	_lobby_host_controls.add_child(lb_add_bot)
+	var lb_rem_bot := Button.new()
+	lb_rem_bot.text = "- Remove Bot"
+	lb_rem_bot.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	lb_rem_bot.pressed.connect(func() -> void: remove_bot_requested.emit())
+	_lobby_host_controls.add_child(lb_rem_bot)
+
+	var lb_actions := HBoxContainer.new()
+	lb_actions.add_theme_constant_override("separation", 12)
+	lb_box.add_child(lb_actions)
+
+	_lobby_start_btn = Button.new()
+	_lobby_start_btn.text = "START MATCH"
+	_lobby_start_btn.custom_minimum_size = Vector2(0, 42)
+	_lobby_start_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_lobby_start_btn.add_theme_color_override("font_color", Color(0.28, 1.0, 0.62))
+	_lobby_start_btn.pressed.connect(func() -> void: start_match_requested.emit())
+	lb_actions.add_child(_lobby_start_btn)
+
+	_lobby_ready_btn = Button.new()
+	_lobby_ready_btn.text = "Ready Up"
+	_lobby_ready_btn.custom_minimum_size = Vector2(0, 42)
+	_lobby_ready_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_lobby_ready_btn.pressed.connect(func() -> void: ready_toggled.emit())
+	lb_actions.add_child(_lobby_ready_btn)
+
+	var lb_leave_btn := Button.new()
+	lb_leave_btn.text = "Leave to Menu"
+	lb_leave_btn.custom_minimum_size = Vector2(150, 42)
+	lb_leave_btn.pressed.connect(func() -> void: disconnect_requested.emit())
+	lb_actions.add_child(lb_leave_btn)
+
+	# Match End / Victory Summary Panel
+	_postmatch_panel = _make_panel()
+	_postmatch_panel.set_anchors_preset(Control.PRESET_CENTER)
+	_postmatch_panel.offset_left = -360
+	_postmatch_panel.offset_right = 360
+	_postmatch_panel.offset_top = -255
+	_postmatch_panel.offset_bottom = 255
+	_postmatch_panel.visible = false
+	add_child(_postmatch_panel)
+
+	var pm_box := VBoxContainer.new()
+	pm_box.add_theme_constant_override("separation", 12)
+	_postmatch_panel.add_child(pm_box)
+
+	_post_title_lbl = Label.new()
+	_post_title_lbl.text = "MATCH COMPLETE"
+	_post_title_lbl.add_theme_font_size_override("font_size", 30)
+	_post_title_lbl.add_theme_color_override("font_color", Color(1.0, 0.84, 0.24))
+	_post_title_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	pm_box.add_child(_post_title_lbl)
+
+	_post_sub_lbl = Label.new()
+	_post_sub_lbl.text = ""
+	_post_sub_lbl.add_theme_font_size_override("font_size", 15)
+	_post_sub_lbl.add_theme_color_override("font_color", Color(0.84, 0.90, 0.98))
+	_post_sub_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	pm_box.add_child(_post_sub_lbl)
+
+	pm_box.add_child(HSeparator.new())
+
+	var pm_scores_bg := PanelContainer.new()
+	pm_scores_bg.add_theme_stylebox_override("panel", r_sb)
+	pm_scores_bg.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	pm_box.add_child(pm_scores_bg)
+
+	_post_scores_box = VBoxContainer.new()
+	_post_scores_box.add_theme_constant_override("separation", 5)
+	pm_scores_bg.add_child(_post_scores_box)
+
+	_post_timer_lbl = Label.new()
+	_post_timer_lbl.text = "Auto-rematch starting in 12s..."
+	_post_timer_lbl.add_theme_font_size_override("font_size", 14)
+	_post_timer_lbl.add_theme_color_override("font_color", Color(0.32, 0.92, 1.0))
+	_post_timer_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	pm_box.add_child(_post_timer_lbl)
+
+	var pm_actions := HBoxContainer.new()
+	pm_actions.add_theme_constant_override("separation", 12)
+	pm_box.add_child(pm_actions)
+
+	_post_rematch_btn = Button.new()
+	_post_rematch_btn.text = "PLAY AGAIN"
+	_post_rematch_btn.custom_minimum_size = Vector2(0, 42)
+	_post_rematch_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_post_rematch_btn.add_theme_color_override("font_color", Color(0.28, 1.0, 0.62))
+	_post_rematch_btn.pressed.connect(func() -> void: start_match_requested.emit())
+	pm_actions.add_child(_post_rematch_btn)
+
+	_post_lobby_btn = Button.new()
+	_post_lobby_btn.text = "Return to Lobby"
+	_post_lobby_btn.custom_minimum_size = Vector2(0, 42)
+	_post_lobby_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_post_lobby_btn.pressed.connect(func() -> void: return_to_lobby_requested.emit())
+	pm_actions.add_child(_post_lobby_btn)
+
+	var pm_menu_btn := Button.new()
+	pm_menu_btn.text = "Main Menu"
+	pm_menu_btn.custom_minimum_size = Vector2(130, 42)
+	pm_menu_btn.pressed.connect(func() -> void: disconnect_requested.emit())
+	pm_actions.add_child(pm_menu_btn)
 
 	# In-Game Class Selection Panel (active for class-based mods like Fortress)
 	_class_panel = _make_panel()
