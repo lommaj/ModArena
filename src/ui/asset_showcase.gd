@@ -520,13 +520,17 @@ func _trigger_ragdoll_from_dummy(hit_bone: int, hit_pos: Vector3, hit_dir: Vecto
 func _trigger_gib_explosion() -> void:
 	if not _dummy_alive or _dummy_rig == null:
 		_reset_dummy()
+	_dummy_rig.skeleton.force_update_all_bone_transforms()
 	var col: Color = GameConstants.get_team_color(_active_team)
 	var bone_xforms: Array[Transform3D] = _dummy_rig.get_bone_hitbox_world_transforms()
 	var blast_origin: Vector3 = _dummy_root.global_position + Vector3(0.0, 1.15, 0.25)
 	_dummy_alive = false
 	_dummy_rig.visible = false
-	weapon_effects.spawn_rocket_explosion(blast_origin, Vector3.UP)
+	weapon_effects.spawn_explosion(blast_origin, 3.6, Color(1.0, 0.45, 0.12), Vector3.UP)
 	weapon_effects.spawn_blood_burst(blast_origin, Vector3.UP, true)
+	weapon_effects.spawn_blood_splatter_decals(blast_origin, Vector3.DOWN, 14, 6.0, 1.2, true)
+	AudioSynth.play_2d("explosion", -5.0)
+	AudioSynth.play_2d("gib", -4.0)
 	ragdoll_system.spawn_gib_explosion(bone_xforms, _dummy_severed_mask, blast_origin, 26.0, col, Vector3.ZERO, _active_variant)
 	_set_status("BOOM! Full-body Rocket Gib Explosion (%s) — press R to respawn dummy!" % _active_variant.capitalize())
 
