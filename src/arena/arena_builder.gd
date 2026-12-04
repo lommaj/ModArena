@@ -51,6 +51,11 @@ func build_arena(layout: String = "foundry") -> void:
 	geo_root.name = "StaticGeometry"
 	nav_region.add_child(geo_root)
 
+	if layout == "2fort":
+		TwoFortBuilder.build(self, geo_root)
+		_bake_navigation()
+		return
+
 	if layout == "twinforts":
 		_build_twinforts_layout(geo_root)
 		var tf_eye := Vector3(0.0, 12.2, -16.0)

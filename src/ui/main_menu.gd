@@ -6,6 +6,7 @@ extends CanvasLayer
 signal host_requested(port: int, player_name: String, bot_count: int, variant: String)
 signal join_requested(host_ip: String, port: int, player_name: String, variant: String)
 signal mod_selected(mod_id: String)
+signal map_selected(map_id: String)
 signal class_selected(class_id: String)
 signal start_match_requested()
 signal warmup_requested()
@@ -70,8 +71,10 @@ const LOADING_TIPS: PackedStringArray = [
 ]
 
 var _mod_select: OptionButton
+var _map_select: OptionButton
 var _mod_desc_label: Label
 var _mod_ids_list: PackedStringArray = PackedStringArray()
+var _map_ids_list: PackedStringArray = PackedStringArray()
 var _name_input: LineEdit
 var _variant_select: OptionButton
 var _host_port_input: SpinBox
@@ -152,6 +155,23 @@ func refresh_mod_list() -> void:
 			active_idx = i
 	_mod_select.select(active_idx)
 	_update_mod_description(ModConfigLoader.active_mod_id)
+	refresh_map_list()
+
+func refresh_map_list(selected_map_id: String = "") -> void:
+	if _map_select == null:
+		return
+	_map_ids_list = ModConfigLoader.get_map_ids()
+	_map_select.clear()
+	var target_id: String = selected_map_id if not selected_map_id.is_empty() else ModConfigLoader.get_default_map_for_active_mod()
+	var sel_idx: int = 0
+	for i in range(_map_ids_list.size()):
+		var mid: String = _map_ids_list[i]
+		var mcfg: Dictionary = ModConfigLoader.get_map(mid)
+		_map_select.add_item(str(mcfg.get("display_name", mid)), i)
+		if mid == target_id:
+			sel_idx = i
+	if _map_select.item_count > 0:
+		_map_select.select(sel_idx)
 
 func _update_mod_description(mod_id: String) -> void:
 	if _mod_desc_label == null:
@@ -514,6 +534,19 @@ func _build_ui() -> void:
 			mod_selected.emit(chosen_id)
 	)
 	mod_row.add_child(_mod_select)
+
+	var map_lbl := Label.new()
+	map_lbl.text = "Map"
+	map_lbl.add_theme_color_override("font_color", Color(1.0, 0.62, 0.24))
+	mod_row.add_child(map_lbl)
+
+	_map_select = OptionButton.new()
+	_map_select.custom_minimum_size = Vector2(175, 0)
+	_map_select.item_selected.connect(func(idx: int) -> void:
+		if idx >= 0 and idx < _map_ids_list.size():
+			map_selected.emit(_map_ids_list[idx])
+	)
+	mod_row.add_child(_map_select)
 
 	_mod_desc_label = Label.new()
 	_mod_desc_label.text = ""

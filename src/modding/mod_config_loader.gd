@@ -260,6 +260,21 @@ func get_rig(rig_id: String = GameConstants.DEFAULT_RIG_ID) -> Dictionary:
 		return rigs[GameConstants.DEFAULT_RIG_ID]
 	return {}
 
+func get_map_ids() -> PackedStringArray:
+	var ids: PackedStringArray = []
+	var def_id: String = get_default_map_for_active_mod()
+	if maps.has(def_id):
+		ids.append(def_id)
+	var rest: Array[String] = []
+	for k in maps.keys():
+		var s: String = str(k)
+		if s != def_id:
+			rest.append(s)
+	rest.sort()
+	for r in rest:
+		ids.append(r)
+	return ids
+
 func get_map(map_id: String = "dm_foundry") -> Dictionary:
 	if maps.has(map_id):
 		return maps[map_id]

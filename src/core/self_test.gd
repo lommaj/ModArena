@@ -206,6 +206,10 @@ static func run(host_node: Node) -> int:
 		if tf_arena.flags.size() != 2 or tf_arena.capture_zones.size() != 2 or tf_arena.nav_region == null or tf_arena.nav_region.navigation_mesh == null:
 			push_error("[SelfTest] TwinForts CTF arena missing flags/capture zones/NavMesh.")
 			failures += 1
+		var twofort_arena: ArenaBuilder = MapLoader.load_map(test_world, "ctf_2fort")
+		if twofort_arena.flags.size() != 2 or twofort_arena.capture_zones.size() != 2 or twofort_arena.spawn_points.size() < 8 or twofort_arena.nav_region == null or twofort_arena.nav_region.navigation_mesh == null:
+			push_error("[SelfTest] 2Fort Classic CTF arena missing flags/capture zones/spawns/NavMesh.")
+			failures += 1
 		ModConfigLoader.set_active_mod("core", false)
 
 	# 12. Match Lifecycle phase constants & gamemode timing config check

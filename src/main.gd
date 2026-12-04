@@ -34,6 +34,7 @@ func _ready() -> void:
 	add_child(menu)
 	match_manager.loading_progress.connect(menu.update_loading)
 	menu.mod_selected.connect(_on_mod_selected)
+	menu.map_selected.connect(_on_map_selected)
 	menu.class_selected.connect(_on_class_selected)
 	menu.start_match_requested.connect(func() -> void: match_manager.request_start_match())
 	menu.warmup_requested.connect(func() -> void: match_manager.request_enter_warmup())
@@ -174,8 +175,13 @@ func _unhandled_input(event: InputEvent) -> void:
 func _on_mod_selected(mod_id: String) -> void:
 	ModConfigLoader.set_active_mod(mod_id, false)
 	match_manager.active_map_id = ModConfigLoader.get_default_map_for_active_mod()
+	menu.refresh_map_list(match_manager.active_map_id)
 	var man: Dictionary = ModConfigLoader.get_mod_manifest(ModConfigLoader.active_mod_id)
-	menu.set_status("Selected mod: %s (Map: %s)" % [str(man.get("name", mod_id)), match_manager.active_map_id], false)
+	menu.set_status("Selected mod: %s (Map: %s)" % [str(man.get("name", mod_id)), match_manager.get_active_map_display_name()], false)
+
+func _on_map_selected(map_id: String) -> void:
+	match_manager.active_map_id = map_id
+	menu.set_status("Selected map: %s (%s)" % [match_manager.get_active_map_display_name(), map_id], false)
 
 func _on_class_selected(class_id: String) -> void:
 	match_manager.request_class_change(class_id)
