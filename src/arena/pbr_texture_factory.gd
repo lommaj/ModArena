@@ -105,30 +105,39 @@ static func _apply_external_overrides_if_present(mat: StandardMaterial3D, mat_id
 		if loaded_flat:
 			return
 
-static func _load_megascans_folder(mat: StandardMaterial3D, dir: DirAccess, dir_path: String) -> bool:
+static func _load_megascans_folder(mat: StandardMaterial3D, dir: DirAccess, dir_path: String, depth: int = 0) -> bool:
 	var any_loaded: bool = false
+	var subdirs: PackedStringArray = []
 	dir.list_dir_begin()
 	var fname: String = dir.get_next()
 	while fname != "":
-		if not dir.current_is_dir():
+		if fname == "." or fname == "..":
+			fname = dir.get_next()
+			continue
+		if dir.current_is_dir():
+			if depth < 2:
+				subdirs.append("%s/%s" % [dir_path, fname])
+		else:
 			var low: String = fname.to_lower()
 			var is_img: bool = low.ends_with(".jpg") or low.ends_with(".jpeg") or low.ends_with(".png") or low.ends_with(".webp")
 			if is_img:
 				var full_p: String = "%s/%s" % [dir_path, fname]
-				if low.contains("albedo") or low.contains("basecolor") or low.contains("base_color") or low.contains("diffuse"):
+				if low.contains("albedo") or low.contains("basecolor") or low.contains("base_color") or low.contains("diffuse") or low.contains("_col"):
 					var t := _load_external_tex(full_p)
 					if t != null:
 						mat.albedo_texture = t
 						mat.albedo_color = Color.WHITE
 						any_loaded = true
-				elif low.contains("normal"):
-					var nt := _load_external_tex(full_p)
-					if nt != null:
-						mat.normal_enabled = true
-						mat.normal_texture = nt
-						mat.normal_scale = 1.15
-						any_loaded = true
-				elif low.contains("roughness"):
+				elif low.contains("normal") or low.contains("_nrm") or low.contains("_nor"):
+					# Prefer OpenGL normals over DirectX if both exist in a pack
+					if not low.contains("dx") or mat.normal_texture == null:
+						var nt := _load_external_tex(full_p)
+						if nt != null:
+							mat.normal_enabled = true
+							mat.normal_texture = nt
+							mat.normal_scale = 1.15
+							any_loaded = true
+				elif low.contains("roughness") or low.contains("_rough") or low.contains("_rgh"):
 					var rt := _load_external_tex(full_p)
 					if rt != null:
 						mat.roughness = 1.0
@@ -141,7 +150,7 @@ static func _load_megascans_folder(mat: StandardMaterial3D, dir: DirAccess, dir_
 						mat.ao_texture = aot
 						mat.ao_light_affect = 0.65
 						any_loaded = true
-				elif low.contains("metalness") or low.contains("metallic"):
+				elif low.contains("metalness") or low.contains("metallic") or low.contains("_met"):
 					var mt := _load_external_tex(full_p)
 					if mt != null:
 						mat.metallic = 1.0
@@ -149,6 +158,12 @@ static func _load_megascans_folder(mat: StandardMaterial3D, dir: DirAccess, dir_
 						any_loaded = true
 		fname = dir.get_next()
 	dir.list_dir_end()
+
+	# Also check nested Fab/GLTF subfolders (e.g. <mat_id>/textures/ or <mat_id>/source/)
+	for sub_p in subdirs:
+		var sub_d := DirAccess.open(sub_p)
+		if sub_d != null and _load_megascans_folder(mat, sub_d, sub_p, depth + 1):
+			any_loaded = true
 	return any_loaded
 
 static func _load_external_tex(path: String) -> ImageTexture:
