@@ -490,6 +490,8 @@ func _center_node_visual_aabb(node: Node3D) -> void:
 # LIVE GORE LAB DUMMY CONTROLS
 # ==============================================================================
 func _reset_dummy() -> void:
+	if ragdoll_system != null:
+		ragdoll_system.clear_all()
 	if _dummy_rig != null and is_instance_valid(_dummy_rig):
 		_dummy_rig.queue_free()
 	_dummy_rig = HumanoidRig.new()
@@ -680,7 +682,7 @@ func _unhandled_input(event: InputEvent) -> void:
 			KEY_3:
 				_trigger_sever(GameConstants.BoneId.UPPER_LEG_L, "Sever Left Leg")
 			KEY_4:
-				_trigger_ragdoll_from_dummy(GameConstants.BoneId.CHEST, DUMMY_POS + Vector3(0.0, 1.2, 0.0), Vector3(0.1, 0.25, 1.0), 18.0, 0.0)
+				_trigger_ragdoll_from_dummy(GameConstants.BoneId.CHEST, DUMMY_POS + Vector3(0.0, 1.2, 0.0), Vector3(0.22, 0.34, 1.0), 28.0, 0.0)
 				_set_status("Triggered: Ragdoll Kill — press R to reset dummy!")
 			KEY_5:
 				_trigger_gib_explosion()
@@ -776,7 +778,7 @@ func _build_ui() -> void:
 	act_row.add_child(_make_btn("[2] Sever Arm", func(): _trigger_sever(GameConstants.BoneId.UPPER_ARM_L, "Sever Left Arm"), Color(0.55, 0.16, 0.16)))
 	act_row.add_child(_make_btn("[3] Sever Leg", func(): _trigger_sever(GameConstants.BoneId.UPPER_LEG_L, "Sever Left Leg"), Color(0.55, 0.16, 0.16)))
 	act_row.add_child(_make_btn("[4] Ragdoll Kill", func():
-		_trigger_ragdoll_from_dummy(GameConstants.BoneId.CHEST, DUMMY_POS + Vector3(0.0, 1.2, 0.0), Vector3(0.1, 0.25, 1.0), 18.0, 0.0)
+		_trigger_ragdoll_from_dummy(GameConstants.BoneId.CHEST, DUMMY_POS + Vector3(0.0, 1.2, 0.0), Vector3(0.22, 0.34, 1.0), 28.0, 0.0)
 		_set_status("Triggered: Ragdoll Kill — press R to reset dummy!")
 	, Color(0.46, 0.24, 0.14)))
 	act_row.add_child(_make_btn("[5] ROCKET GIB EXPLOSION!", _trigger_gib_explosion, Color(0.76, 0.14, 0.12)))

@@ -231,7 +231,7 @@ func spawn_death_ragdoll(
 
 	sim.active = true
 	sim.physical_bones_start_simulation(active_bone_names)
-	rig.bind_ragdoll_simulator(sim)
+	rig.bind_ragdoll_simulator(sim, physical_bones)
 
 	for bid in physical_bones.keys():
 		var pb: PhysicalBone3D = physical_bones[bid]
@@ -437,6 +437,16 @@ func _enforce_ragdoll_cap() -> void:
 		var oldest: Node3D = _ragdolls.pop_front()
 		if is_instance_valid(oldest):
 			oldest.queue_free()
+
+func clear_all() -> void:
+	for r in _ragdolls:
+		if is_instance_valid(r):
+			r.queue_free()
+	_ragdolls.clear()
+	for d in _debris:
+		if is_instance_valid(d):
+			d.queue_free()
+	_debris.clear()
 
 func _cleanup_ragdoll(ref: WeakRef) -> void:
 	var obj: Variant = ref.get_ref()

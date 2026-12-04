@@ -34,6 +34,7 @@ var _ext_skeleton: Skeleton3D
 var _ext_bone_map: Dictionary = {} # bone_id -> ext_skeleton bone idx
 var _ext_rim_mat: ShaderMaterial
 var _ragdoll_sim: PhysicalBoneSimulator3D
+var _ragdoll_pbs: Dictionary = {} # bone_id -> PhysicalBone3D
 
 var _armor_mats: ArmorMeshBuilder.ArmorMaterials
 var _mat_hitbox_debug: StandardMaterial3D
@@ -61,6 +62,7 @@ func setup(
 	character_variant = variant if not variant.is_empty() else "armored"
 	is_headless = (not build_visuals) or (DisplayServer.get_name() == "headless")
 	scale = GameConstants.CHARACTER_VISUAL_SCALE
+	set_process(false)
 	set_physics_process(false)
 	_rig_cfg = ModConfigLoader.get_rig(rig_id)
 	_bone_defs = HitboxProfile.get_bone_defs(_rig_cfg)
@@ -497,31 +499,55 @@ func update_pose(
 		skeleton.force_update_all_bone_transforms()
 		sync_external_from_physics_ragdoll()
 
-func bind_ragdoll_simulator(sim: PhysicalBoneSimulator3D) -> void:
+func bind_ragdoll_simulator(sim: PhysicalBoneSimulator3D, physical_bones: Dictionary = {}) -> void:
 	_ragdoll_sim = sim
-	if _ext_skeleton != null and is_instance_valid(_ext_skeleton):
+	_ragdoll_pbs = physical_bones
+	var active: bool = (_ragdoll_sim != null and _ext_skeleton != null and is_instance_valid(_ext_skeleton))
+	set_process(active)
+	set_physics_process(false)
+	if active:
 		sync_external_from_physics_ragdoll()
-		set_physics_process(_ragdoll_sim != null)
-	else:
-		set_physics_process(false)
 
-func _physics_process(_delta: float) -> void:
+func _process(_delta: float) -> void:
 	if _ragdoll_sim == null or not is_instance_valid(_ragdoll_sim) or _ext_skeleton == null or not is_instance_valid(_ext_skeleton):
-		set_physics_process(false)
+		set_process(false)
 		return
 	sync_external_from_physics_ragdoll()
 
 func sync_external_from_physics_ragdoll() -> void:
 	if _ext_skeleton == null or not is_instance_valid(_ext_skeleton):
 		return
-	# Exact rest-delta retargeting: maps each Jolt PhysicalBone3D world/skeleton pose
-	# cleanly onto the external skinned Skeleton3D regardless of Blender bone roll/A-pose.
-	for bid in _ext_bone_map.keys():
-		var b_id: int = int(bid)
-		var eidx: int = int(_ext_bone_map[bid])
+	var use_live_pbs: bool = not _ragdoll_pbs.is_empty()
+	var skel_inv: Transform3D = _ext_skeleton.global_transform.affine_inverse() if use_live_pbs else Transform3D.IDENTITY
+
+	# Process in bone index order (parents before children) so severed bones inherit live parent transforms.
+	var live_s_cur: Dictionary = {}
+	for def in _bone_defs:
+		var b_id: int = int(def["id"])
+		if not _ext_bone_map.has(b_id):
+			continue
+		var eidx: int = int(_ext_bone_map[b_id])
 		var s_rest: Transform3D = skeleton.get_bone_global_rest(b_id)
-		var s_cur: Transform3D = skeleton.get_bone_global_pose(b_id)
 		var e_rest: Transform3D = _ext_skeleton.get_bone_global_rest(eidx)
+
+		var s_cur: Transform3D
+		if use_live_pbs and _ragdoll_pbs.has(b_id):
+			var pb: PhysicalBone3D = _ragdoll_pbs[b_id] as PhysicalBone3D
+			if pb != null and is_instance_valid(pb):
+				var body_local: Transform3D = skel_inv * pb.global_transform
+				body_local.basis = body_local.basis.orthonormalized()
+				s_cur = body_local * pb.body_offset.affine_inverse()
+			else:
+				s_cur = skeleton.get_bone_global_pose(b_id)
+		elif use_live_pbs and int(def["parent"]) >= 0 and live_s_cur.has(int(def["parent"])):
+			# Severed child bone with no PhysicalBone3D: anchor to its parent's live ragdoll transform
+			var pid: int = int(def["parent"])
+			var p_rest_inv: Transform3D = skeleton.get_bone_global_rest(pid).affine_inverse()
+			s_cur = (live_s_cur[pid] as Transform3D) * (p_rest_inv * s_rest)
+		else:
+			s_cur = skeleton.get_bone_global_pose(b_id)
+
+		live_s_cur[b_id] = s_cur
 		var delta_xf: Transform3D = s_cur * s_rest.affine_inverse()
 		var target_xf: Transform3D = delta_xf * e_rest
 		if (severed_mask & (1 << b_id)) != 0:
