@@ -14,8 +14,8 @@ if [[ -z "$GODOT_BIN" ]]; then
   exit 2
 fi
 command="${1:-}"
-if [[ "$command" != validate-weapons && "$command" != preview-weapon ]]; then
-  echo 'Usage: tools/qf {validate-weapons|preview-weapon} <mod-directory> [options]' >&2
+if [[ "$command" != validate-weapons && "$command" != preview-weapon && "$command" != preview-effects ]]; then
+  echo 'Usage: tools/qf {validate-weapons|preview-weapon|preview-effects} <mod-directory> [options]' >&2
   exit 2
 fi
 shift
@@ -27,8 +27,12 @@ for arg in "$@"; do
     args+=("$PWD/$arg")
   fi
 done
-if [[ "$command" == preview-weapon ]]; then
+if [[ "$command" == preview-weapon || "$command" == preview-effects ]]; then
+  preview_scene=preview_weapon
+  if [[ "$command" == preview-effects ]]; then
+    preview_scene=preview_effects
+  fi
   "$GODOT_BIN" --headless --path "$PROJECT_DIR" --editor --import --log-file "$PROJECT_DIR/.godot/weapon-import.log" >&2
-  exec "$GODOT_BIN" --no-header --path "$PROJECT_DIR" --resolution 960x640 --log-file "$PROJECT_DIR/.godot/weapon-preview.log" res://tools/preview_weapon.tscn -- "${args[@]}"
+  exec "$GODOT_BIN" --no-header --path "$PROJECT_DIR" --resolution 960x640 --log-file "$PROJECT_DIR/.godot/$preview_scene.log" "res://tools/$preview_scene.tscn" -- "${args[@]}"
 fi
 exec "$GODOT_BIN" --headless --no-header --path "$PROJECT_DIR" --log-file "$PROJECT_DIR/.godot/weapon-validator.log" --script res://tools/validate_weapons.gd -- "${args[@]}"

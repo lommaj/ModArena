@@ -16,14 +16,15 @@ var _blast_scorch_tex: ImageTexture
 var _rail_scorch_tex: ImageTexture
 var _blood_drop_mesh: SphereMesh
 var _blood_drop_mat: StandardMaterial3D
-var _smoke_puff_mesh: SphereMesh
-var _ember_mesh: SphereMesh
+var combat_pool: CombatEffectPool
 var _blood_decals: Array[Decal] = []
 var _scorch_decals: Array[Decal] = []
 var _last_bounce_decal_msec: int = 0
 
 func _ready() -> void:
 	_rng.randomize()
+	combat_pool = CombatEffectPool.new()
+	add_child(combat_pool)
 	if DisplayServer.get_name() != "headless":
 		_blood_decal_tex = _build_blood_splatter_texture()
 		_blood_orm_tex = _build_wet_orm_texture()
@@ -45,26 +46,8 @@ func _ready() -> void:
 		_blood_drop_mat.emission_energy_multiplier = 0.30
 		_blood_drop_mesh.material = _blood_drop_mat
 
-		_smoke_puff_mesh = SphereMesh.new()
-		_smoke_puff_mesh.radius = 0.24
-		_smoke_puff_mesh.height = 0.48
-		_smoke_puff_mesh.radial_segments = 8
-		_smoke_puff_mesh.rings = 5
-		var smat := StandardMaterial3D.new()
-		smat.albedo_color = Color(0.12, 0.12, 0.13, 0.65)
-		smat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-		smat.roughness = 0.95
-		_smoke_puff_mesh.material = smat
-
-		_ember_mesh = SphereMesh.new()
-		_ember_mesh.radius = 0.025
-		_ember_mesh.height = 0.11
-		_ember_mesh.radial_segments = 6
-		_ember_mesh.rings = 4
-		var emat := StandardMaterial3D.new()
-		emat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-		emat.albedo_color = Color(1.0, 0.72, 0.22)
-		_ember_mesh.material = emat
+func set_graphics_preset(full: bool) -> void:
+	combat_pool.set_quality(full)
 
 func spawn_rail_beam(
 	start_pos: Vector3,
@@ -72,106 +55,14 @@ func spawn_rail_beam(
 	core_color: Color,
 	spiral_color: Color,
 	lifetime: float = 0.65,
-	spiral_radius: float = 0.11
+	spiral_radius: float = 0.11,
+	options: Dictionary = {}
 ) -> void:
 	if DisplayServer.get_name() == "headless":
 		return
-	var delta: Vector3 = end_pos - start_pos
-	var dist: float = delta.length()
-	if dist < 0.05:
+	if not combat_pool.spawn_rail(start_pos, end_pos, core_color, spiral_color, lifetime, spiral_radius, options):
 		return
-
-	var container := Node3D.new()
-	add_child(container)
-	container.global_position = start_pos
-
-	var dir: Vector3 = delta / dist
-	var up_ref: Vector3 = Vector3.UP if absf(dir.y) < 0.95 else Vector3.RIGHT
-	var basis := Basis.looking_at(dir, up_ref)
-	container.global_basis = basis
-
-	# Inner glowing beam cylinder along -Z
-	var core := MeshInstance3D.new()
-	var cyl := CylinderMesh.new()
-	cyl.top_radius = 0.022
-	cyl.bottom_radius = 0.022
-	cyl.height = dist
-	cyl.radial_segments = 8
-	core.mesh = cyl
-	core.rotation.x = PI * 0.5
-	core.position = Vector3(0.0, 0.0, -dist * 0.5)
-	core.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-
-	var core_mat := StandardMaterial3D.new()
-	core_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	core_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	core_mat.albedo_color = core_color
-	core_mat.emission_enabled = true
-	core_mat.emission = core_color
-	core_mat.emission_energy_multiplier = 3.2
-	core.material_override = core_mat
-	container.add_child(core)
-
-	# Helical spiral rail trail via ImmediateMesh
-	var spiral := MeshInstance3D.new()
-	var im := ImmediateMesh.new()
-	var spiral_mat := StandardMaterial3D.new()
-	spiral_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	spiral_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	spiral_mat.albedo_color = spiral_color
-	spiral_mat.emission_enabled = true
-	spiral_mat.emission = spiral_color
-	spiral_mat.emission_energy_multiplier = 2.6
-
-	im.surface_begin(Mesh.PRIMITIVE_LINE_STRIP, spiral_mat)
-	var steps: int = clampi(int(dist * 3.5), 16, 180)
-	var turns: float = dist * 0.65
-	for i in range(steps + 1):
-		var t: float = float(i) / float(steps)
-		var angle: float = t * turns * TAU
-		var r: float = spiral_radius * sin(minf(t * 8.0, PI * 0.5))
-		var pt := Vector3(cos(angle) * r, sin(angle) * r, -t * dist)
-		im.surface_add_vertex(pt)
-	im.surface_end()
-
-	spiral.mesh = im
-	spiral.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	container.add_child(spiral)
-
-	# Shockwave plasma rings spaced along the rail beam
-	var ring_count: int = clampi(int(dist / 6.0), 2, 7)
-	var ring_mesh := TorusMesh.new()
-	ring_mesh.inner_radius = 0.08
-	ring_mesh.outer_radius = 0.115
-	ring_mesh.rings = 14
-	ring_mesh.ring_segments = 6
-
-	var flash := OmniLight3D.new()
-	flash.light_color = spiral_color
-	flash.light_energy = 6.5
-	flash.omni_range = 7.5
-	flash.position = Vector3(0.0, 0.0, -dist + 0.15)
-	container.add_child(flash)
-
-	var tw: Tween = container.create_tween()
-	tw.set_parallel(true)
-	tw.tween_property(core_mat, "albedo_color:a", 0.0, lifetime)
-	tw.tween_property(spiral_mat, "albedo_color:a", 0.0, lifetime)
-	tw.tween_property(flash, "light_energy", 0.0, minf(lifetime * 0.45, 0.25))
-	tw.tween_property(spiral, "rotation:z", TAU * 0.75, lifetime)
-
-	for ri in range(ring_count):
-		var frac: float = float(ri + 1) / float(ring_count + 1)
-		var r_inst := MeshInstance3D.new()
-		r_inst.mesh = ring_mesh
-		r_inst.rotation.x = PI * 0.5
-		r_inst.position = Vector3(0.0, 0.0, -dist * frac)
-		r_inst.material_override = spiral_mat
-		r_inst.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		container.add_child(r_inst)
-		tw.tween_property(r_inst, "scale", Vector3.ONE * 2.4, lifetime * 0.65).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
-
-	tw.chain().tween_callback(container.queue_free)
+	var dir: Vector3 = (end_pos - start_pos).normalized()
 
 	# Molten rail scorch decal & spark burst at wall endpoint
 	if is_inside_tree():
@@ -180,121 +71,20 @@ func spawn_rail_beam(
 		var hit: Dictionary = space.intersect_ray(q)
 		if not hit.is_empty():
 			place_scorch_decal(hit["position"] as Vector3, hit["normal"] as Vector3, 0.72, true)
-			spawn_sever_sparks(hit["position"] as Vector3, hit["normal"] as Vector3, spiral_color)
+			combat_pool.spawn_blast(hit["position"], 0.5, spiral_color, hit["normal"], {"explosion_size": 0.5, "explosion_lifetime": 0.3, "spark_count": 10, "smoke": false})
 
 func spawn_explosion(
 	pos: Vector3,
 	radius: float,
 	color: Color = Color(1.0, 0.45, 0.12),
-	hit_normal: Vector3 = Vector3.UP
+	hit_normal: Vector3 = Vector3.UP,
+	options: Dictionary = {}
 ) -> void:
 	if DisplayServer.get_name() == "headless":
 		return
 
-	var root := Node3D.new()
-	add_child(root)
-	root.global_position = pos
-
-	# Expanding fireball sphere
-	var fireball := MeshInstance3D.new()
-	var sp := SphereMesh.new()
-	sp.radius = 0.35
-	sp.height = 0.70
-	sp.radial_segments = 16
-	sp.rings = 8
-	fireball.mesh = sp
-	fireball.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-
-	var fb_mat := StandardMaterial3D.new()
-	fb_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	fb_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	fb_mat.albedo_color = Color(color.r, color.g, color.b, 0.94)
-	fb_mat.emission_enabled = true
-	fb_mat.emission = color
-	fb_mat.emission_energy_multiplier = 4.6
-	fireball.material_override = fb_mat
-	root.add_child(fireball)
-
-	# Outer shockwave ring
-	var ring := MeshInstance3D.new()
-	var torus := TorusMesh.new()
-	torus.inner_radius = 0.25
-	torus.outer_radius = 0.42
-	ring.mesh = torus
-	ring.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	var ring_mat := StandardMaterial3D.new()
-	ring_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	ring_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	ring_mat.albedo_color = Color(1.0, 0.85, 0.55, 0.78)
-	ring.material_override = ring_mat
-	root.add_child(ring)
-
-	var light := OmniLight3D.new()
-	light.light_color = color
-	light.light_energy = 12.0
-	light.light_volumetric_fog_energy = 2.8
-	light.omni_range = radius * 2.8
-	root.add_child(light)
-
-	var target_scale: float = maxf(radius * 0.78, 1.9)
-	var tw: Tween = root.create_tween()
-	tw.set_parallel(true)
-	tw.tween_property(fireball, "scale", Vector3.ONE * target_scale, 0.28).set_trans(Tween.TRANS_EXPO).set_ease(Tween.EASE_OUT)
-	tw.tween_property(fb_mat, "albedo_color:a", 0.0, 0.36)
-	tw.tween_property(ring, "scale", Vector3.ONE * (target_scale * 1.55), 0.34).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
-	tw.tween_property(ring_mat, "albedo_color:a", 0.0, 0.34)
-	tw.tween_property(light, "light_energy", 0.0, 0.28)
-	tw.chain().tween_callback(root.queue_free)
-
-	# Rising dark curling smoke plume + flying hot embers (CPUParticles3D)
-	if _smoke_puff_mesh != null:
-		var smoke := CPUParticles3D.new()
-		smoke.mesh = _smoke_puff_mesh
-		smoke.one_shot = true
-		smoke.explosiveness = 0.82
-		smoke.amount = 18
-		smoke.lifetime = 1.15
-		smoke.direction = hit_normal.normalized() if hit_normal.length_squared() > 0.01 else Vector3.UP
-		smoke.spread = 75.0
-		smoke.initial_velocity_min = 1.6
-		smoke.initial_velocity_max = 4.5
-		smoke.gravity = Vector3(0.0, 2.2, 0.0)
-		smoke.scale_amount_min = 0.65
-		smoke.scale_amount_max = 2.2
-		smoke.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		add_child(smoke)
-		smoke.global_position = pos
-		smoke.emitting = true
-		var sref: WeakRef = weakref(smoke)
-		get_tree().create_timer(1.4).timeout.connect(func() -> void:
-			var o: Variant = sref.get_ref()
-			if o != null and is_instance_valid(o):
-				(o as Node).queue_free()
-		)
-
-	if _ember_mesh != null:
-		var embers := CPUParticles3D.new()
-		embers.mesh = _ember_mesh
-		embers.one_shot = true
-		embers.explosiveness = 0.95
-		embers.amount = 26
-		embers.lifetime = 0.72
-		embers.direction = hit_normal.normalized() if hit_normal.length_squared() > 0.01 else Vector3.UP
-		embers.spread = 85.0
-		embers.initial_velocity_min = 5.5
-		embers.initial_velocity_max = 14.0
-		embers.gravity = Vector3(0.0, -16.0, 0.0)
-		embers.particle_flag_align_y = true
-		embers.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		add_child(embers)
-		embers.global_position = pos
-		embers.emitting = true
-		var eref: WeakRef = weakref(embers)
-		get_tree().create_timer(0.95).timeout.connect(func() -> void:
-			var o: Variant = eref.get_ref()
-			if o != null and is_instance_valid(o):
-				(o as Node).queue_free()
-		)
+	if not combat_pool.spawn_blast(pos, radius, color, hit_normal, options):
+		return
 
 	# Charred blast crater decal on impacted surface
 	place_scorch_decal(pos, hit_normal, clampf(radius * 0.62, 1.4, 2.8), false)

@@ -106,6 +106,23 @@ class WeaponCliTests(unittest.TestCase):
             result = self.run_cli(*args)
             self.assertEqual(result.returncode, 2, result.stderr)
 
+    def test_effect_profile_reports_nested_field_errors(self):
+        with tempfile.TemporaryDirectory() as scratch:
+            weapons = Path(scratch) / "weapons"
+            weapons.mkdir()
+            definition = {"id": "fx", "display_name": "FX", "fire_mode": "hitscan",
+                          "fire_cooldown": 0.1, "effects": {"spark_count": 33}}
+            source = weapons / "fx.json"
+            source.write_text(json.dumps(definition))
+            result = self.run_cli(scratch)
+            self.assertEqual(result.returncode, 1, result.stderr)
+            self.assertEqual(json.loads(result.stdout)["errors"][0]["field"], "effects.spark_count")
+            definition["effects"] = {"spark_count": 0, "smoke": False, "beam_width": 0.04}
+            source.write_text(json.dumps(definition))
+            result = self.run_cli(scratch)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertTrue(json.loads(result.stdout)["ok"])
+
 
 if __name__ == "__main__":
     unittest.main()

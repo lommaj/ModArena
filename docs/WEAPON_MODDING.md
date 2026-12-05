@@ -6,6 +6,10 @@ field reference: unknown fields, unsupported fire modes, incorrect types, and
 invalid ranges are errors. Optional fields retain the existing gameplay defaults.
 Custom metadata belongs in `extensions`.
 
+Rail and explosion styling is also editable through a validated `effects` object.
+See [Combat Effects](WEAPON_EFFECTS.md) for the fields, client budgets, and the
+`tools/qf preview-effects` PNG/JSON inspection command.
+
 This is a weapon authoring workflow. It does not validate every mod subsystem,
 generate production art, bake LODs, or measure in-game frame time.
 
