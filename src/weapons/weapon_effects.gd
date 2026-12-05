@@ -17,6 +17,7 @@ var _rail_scorch_tex: ImageTexture
 var _blood_drop_mesh: SphereMesh
 var _blood_drop_mat: StandardMaterial3D
 var combat_pool: CombatEffectPool
+var _full_graphics: bool = true
 var _blood_decals: Array[Decal] = []
 var _scorch_decals: Array[Decal] = []
 var _last_bounce_decal_msec: int = 0
@@ -25,6 +26,7 @@ func _ready() -> void:
 	_rng.randomize()
 	combat_pool = CombatEffectPool.new()
 	add_child(combat_pool)
+	combat_pool.set_quality(_full_graphics)
 	if DisplayServer.get_name() != "headless":
 		_blood_decal_tex = _build_blood_splatter_texture()
 		_blood_orm_tex = _build_wet_orm_texture()
@@ -47,7 +49,9 @@ func _ready() -> void:
 		_blood_drop_mesh.material = _blood_drop_mat
 
 func set_graphics_preset(full: bool) -> void:
-	combat_pool.set_quality(full)
+	_full_graphics = full
+	if combat_pool != null:
+		combat_pool.set_quality(full)
 
 func spawn_rail_beam(
 	start_pos: Vector3,

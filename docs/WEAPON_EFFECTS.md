@@ -98,8 +98,12 @@ and `--quality` accepts `full` or `competitive`. Effect type is inferred from th
 weapon's fire mode. For weapons that use other systems, `--effect=rail` or
 `--effect=explosion` explicitly previews one of these effects with that profile.
 
-The JSON report includes the winning definition source, active/capacity counts,
-recycled/culled events, renderer, draw calls, and `dispatch_cpu_usec`. The latter
+The JSON report includes the winning definition source, active counts, allocated
+`rail_capacity` / `blast_capacity` / `light_capacity`, and the current
+`rail_limit` / `blast_limit` / `light_limit`. Competitive mode reports capacities
+of 16/12/6 and active limits of 8/6/2; headless pools report zero limits.
+Request, recycled, and culled counters exclude warm-up events. The report also
+includes the renderer, draw calls, and `dispatch_cpu_usec`. The latter
 measures only the request loop after a warm-up render; it excludes GPU rendering
 and is **not** a frame-time or FPS benchmark. Compare the images at several ages
 and both qualities before playtesting a mod.

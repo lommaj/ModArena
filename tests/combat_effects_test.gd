@@ -29,8 +29,17 @@ func _run() -> void:
 	var pool := CombatEffectPool.new()
 	add_child(pool)
 	pool.set_process(false)
+	var effects := WeaponEffects.new()
+	effects.set_graphics_preset(false)
+	add_child(effects)
+	check(not effects.combat_pool.detailed, "graphics preset set before entering the tree survives initialization")
+	effects.set_graphics_preset(true)
+	check(effects.combat_pool.detailed, "graphics preset can still change after initialization")
+	effects.free()
 	if DisplayServer.get_name() == "headless":
 		check(pool.get_child_count() == 0, "headless server allocates no combat render objects")
+		var report := pool.stats()
+		check(report["rail_limit"] == 0 and report["blast_limit"] == 0 and report["light_limit"] == 0, "headless limits reflect zero allocated slots")
 		check(not pool.spawn_rail(Vector3.ZERO, Vector3.FORWARD, Color.WHITE, Color.CYAN, 0.5, 0.1), "headless rail is a no-op")
 		check(not pool.spawn_blast(Vector3.ZERO, 4.0, Color.ORANGE, Vector3.UP), "headless blast is a no-op")
 	else:
@@ -55,6 +64,7 @@ func _test_graphics(pool: CombatEffectPool) -> void:
 		pool.spawn_blast(Vector3.ZERO, 4.2, Color.ORANGE, Vector3.UP)
 	var report := pool.stats()
 	check(report["active_rails"] == 16 and report["active_blasts"] == 12 and report["active_lights"] == 6, "2000 events respect all active limits")
+	check(report["rail_limit"] == report["active_rails"] and report["blast_limit"] == report["active_blasts"] and report["light_limit"] == report["active_lights"], "full-mode reported limits match saturated runtime counts")
 	check(report["recycled"] == 1972, "overflow recycles existing slots")
 	var keeps_latest: bool = true
 	for rail in pool.rails:
@@ -79,6 +89,8 @@ func _test_graphics(pool: CombatEffectPool) -> void:
 		pool.spawn_blast(Vector3.ZERO, 999, Color.ORANGE, Vector3.UP, {"spark_count": 999, "explosion_lifetime": 999, "explosion_size": 999, "smoke": true})
 	report = pool.stats()
 	check(report["active_rails"] == 8 and report["active_blasts"] == 6 and report["active_lights"] == 2 and report["active_sparks"] == 60, "competitive mode enforces lower local budgets")
+	check(report["rail_limit"] == report["active_rails"] and report["blast_limit"] == report["active_blasts"] and report["light_limit"] == report["active_lights"], "competitive reported limits match saturated runtime counts")
+	check(report["rail_capacity"] == 16 and report["blast_capacity"] == 12 and report["light_capacity"] == 6, "competitive mode reports allocated capacity separately from active limits")
 	check(not pool.rails[0].spiral.visible and not pool.rails[0].halo.visible and not pool.blasts[0].smoke.visible, "competitive mode removes spiral, halo and smoke")
 	check(pool.rails[0].duration == 1.5 and pool.blasts[0].duration == 1.5 and pool.blasts[0]._size == 8.0, "runtime clamps prevent bypassing visual bounds")
 	check(not pool.spawn_blast(Vector3(0, 0, -200), 4, Color.ORANGE, Vector3.UP), "distant explosion is culled")

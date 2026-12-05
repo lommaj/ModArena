@@ -63,6 +63,7 @@ func _ready() -> void:
 	pool.set_quality(quality == "full")
 	pool.requests = 0
 	pool.recycled = 0
+	pool.culled = 0
 	var begin: int = Time.get_ticks_usec()
 	for i in range(events):
 		_spawn(pool, effect_type, config, i, events)

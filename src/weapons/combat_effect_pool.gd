@@ -164,4 +164,19 @@ func stats() -> Dictionary:
 			spark_count += effect.sparks.multimesh.visible_instance_count
 	for light in lights:
 		active_lights += int(light.visible)
-	return {"quality": "full" if detailed else "competitive", "rail_capacity": rails.size(), "blast_capacity": blasts.size(), "light_capacity": lights.size(), "active_rails": active_rails, "active_blasts": active_blasts, "active_lights": active_lights, "active_sparks": spark_count, "recycled": recycled, "culled": culled, "requests": requests}
+	return {
+		"quality": "full" if detailed else "competitive",
+		"rail_capacity": rails.size(),
+		"blast_capacity": blasts.size(),
+		"light_capacity": lights.size(),
+		"rail_limit": mini(rails.size(), RAIL_CAPACITY if detailed else LOW_RAIL_LIMIT),
+		"blast_limit": mini(blasts.size(), BLAST_CAPACITY if detailed else LOW_BLAST_LIMIT),
+		"light_limit": mini(lights.size(), LIGHT_CAPACITY if detailed else LOW_LIGHT_LIMIT),
+		"active_rails": active_rails,
+		"active_blasts": active_blasts,
+		"active_lights": active_lights,
+		"active_sparks": spark_count,
+		"recycled": recycled,
+		"culled": culled,
+		"requests": requests,
+	}
