@@ -131,14 +131,20 @@ Weapons are defined declaratively so new arena weapons (Shotgun, Plasma Gun, Lig
 }
 ```
 
-**Planned Composable `fire_mode` Archetypes:**
+**Implemented `fire_mode` Archetypes:**
 - `hitscan` (implemented: Railgun — piercing, lag-compensated, severing, optional `instagib`)
 - `projectile` (implemented: Rocket Launcher — swept collision, splash falloff, self-knockback rocket jumping, overkill gibs)
 - `pellet_spread` (Shotgun — multi-ray deterministic spread pattern, lag-compensated)
-- `beam` (Lightning Gun — continuous tick hitscan shaft + knockback)
 - `grenade_bounce` (Grenade Launcher — gravity + elastic bounces + fuse timer)
 
-Weapon `.glb` models expose named sockets (`Muzzle`, `ChargeEmissive`, `DrumPivot`) and fall back to procedural weapon builders when omitted.
+`beam` remains planned and is rejected by the current weapon schema.
+
+Weapon GLB viewmodels and world models, transforms, a named muzzle socket, and
+idle/fire animation clips are implemented. Missing art falls back to procedural
+weapon builders. See [Weapon Modding](WEAPON_MODDING.md) for the implemented
+contract, shared [JSON Schema](../schemas/weapon.schema.json), validation CLI,
+preview command, and example mod. Named charge/drum behavior and external audio
+packs remain planned; the runtime does not infer them from socket names.
 
 ---
 

@@ -26,8 +26,7 @@ var _vfx_sockets: Dictionary = {}      # severable_bone_id -> Marker3D (on paren
 var _hitbox_areas: Dictionary = {}     # bone_id -> Area3D
 var _hitbox_debug_meshes: Array[MeshInstance3D] = []
 var _world_weapon_mesh: Node3D
-var _world_railgun: RailgunMesh
-var _world_rocket: RocketLauncherMesh
+var _weapon_model: WeaponModel
 var _first_person_hidden: bool = false
 var _ext_char_root: Node3D
 var _ext_skeleton: Skeleton3D
@@ -232,39 +231,29 @@ func _build_visual_armor_and_stumps(build_live_extras: bool = true) -> void:
 		_world_weapon_mesh.position = Vector3(0.17, 0.14, -0.34)
 		chest_attach.add_child(_world_weapon_mesh)
 
-		_world_railgun = RailgunMesh.new()
-		_world_railgun.name = "WorldRailgun"
-		_world_railgun.scale = Vector3.ONE * 0.85
-		_world_weapon_mesh.add_child(_world_railgun)
-		_world_railgun.build(false)
+		_weapon_model = WeaponModel.new()
+		_world_weapon_mesh.add_child(_weapon_model)
+		set_world_weapon(GameConstants.WEAPON_RAILGUN)
 
-		_world_rocket = RocketLauncherMesh.new()
-		_world_rocket.name = "WorldRocketLauncher"
-		_world_rocket.scale = Vector3.ONE * 0.82
-		_world_rocket.visible = false
-		_world_weapon_mesh.add_child(_world_rocket)
-		_world_rocket.build(false)
-
-func trigger_world_fire_recoil(is_rocket: bool = false) -> void:
+func trigger_world_fire_recoil(weapon_id: String = "") -> void:
 	if is_headless:
 		return
+	if not weapon_id.is_empty():
+		set_world_weapon(weapon_id)
 	_fire_recoil = minf(_fire_recoil + 1.0, 1.35)
-	if is_rocket and _world_rocket != null:
-		_world_rocket.trigger_fire_cycle()
-	elif not is_rocket and _world_railgun != null:
-		_world_railgun.trigger_fire_flash()
+	if _weapon_model != null:
+		_weapon_model.trigger_fire()
 
 func set_world_weapon(weapon_id: String, charge_01: float = 1.0) -> void:
 	if is_headless:
 		return
-	if _world_railgun != null:
-		_world_railgun.visible = (weapon_id == GameConstants.WEAPON_RAILGUN)
-		if _world_railgun.visible:
-			_world_railgun.set_charge(charge_01)
-	if _world_rocket != null:
-		_world_rocket.visible = (weapon_id == GameConstants.WEAPON_ROCKET)
-		if _world_rocket.visible:
-			_world_rocket.set_charge(charge_01)
+	if _weapon_model != null:
+		_weapon_model.configure(weapon_id, ModConfigLoader.get_weapon(weapon_id), false, ModConfigLoader.weapon_revision)
+		_weapon_model.set_charge(charge_01)
+
+func prepare_weapon_loadout(ids: PackedStringArray, active_id: String) -> void:
+	if _weapon_model != null:
+		_weapon_model.prepare_loadout(ids, ModConfigLoader.weapons, false, ModConfigLoader.weapon_revision, active_id)
 
 func set_accent_color(color: Color) -> void:
 	accent_color = color

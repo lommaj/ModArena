@@ -8,6 +8,7 @@ extends Node
 #   4. user://mods/                       (global user overrides)
 
 signal configs_reloaded(summary: String)
+signal configs_rejected(summary: String)
 signal active_mod_changed(mod_id: String)
 signal weapons_reloaded()
 signal bots_reloaded()
@@ -35,12 +36,17 @@ var gamemodes: Dictionary = {}
 var grenades: Dictionary = {}
 var movement: Dictionary = {}
 var reload_count: int = 0
+var weapon_revision: int = 0
+var last_weapon_errors: Array[Dictionary] = []
+var weapon_sources: Dictionary = {}
 
 var _file_mtimes: Dictionary = {}
 var _watch_accum: float = 0.0
 
 func _ready() -> void:
 	discover_mods()
+	# Establish a working baseline before trying user overrides on first launch.
+	reload_all(false, PackedStringArray([CORE_ROOT]))
 	reload_all(false)
 
 func _process(delta: float) -> void:
@@ -48,6 +54,9 @@ func _process(delta: float) -> void:
 	if _watch_accum >= WATCH_INTERVAL_SEC:
 		_watch_accum = 0.0
 		_check_for_mod_changes()
+
+func _exit_tree() -> void:
+	WeaponModel.clear_cache()
 
 func discover_mods() -> void:
 	available_mods.clear()
@@ -103,10 +112,16 @@ func get_mod_manifest(mod_id: String = "") -> Dictionary:
 func set_active_mod(mod_id: String, emit_notice: bool = false) -> bool:
 	discover_mods()
 	var target_id: String = mod_id if available_mods.has(mod_id) else "core"
+	var previous_mod: String = active_mod_id
+	var previous_mode: String = active_gamemode_id
 	active_mod_id = target_id
 	var manifest: Dictionary = get_mod_manifest(active_mod_id)
 	active_gamemode_id = str(manifest.get("default_gamemode", "ffa"))
 	reload_all(emit_notice)
+	if not last_weapon_errors.is_empty():
+		active_mod_id = previous_mod
+		active_gamemode_id = previous_mode
+		return false
 	active_mod_changed.emit(active_mod_id)
 	return active_mod_id == mod_id
 
@@ -130,12 +145,27 @@ func _get_active_roots() -> PackedStringArray:
 	roots.append(USER_OVERRIDE_ROOT)
 	return roots
 
-func reload_all(emit_notice: bool = true) -> String:
+func reload_all(emit_notice: bool = true, roots_override: PackedStringArray = PackedStringArray()) -> String:
+	var roots: PackedStringArray = _get_active_roots() if roots_override.is_empty() else roots_override
+	var candidate: Dictionary = WeaponDefinitions.load_layers(roots)
+	last_weapon_errors.assign(candidate["errors"])
 	_file_mtimes.clear()
-	var roots: PackedStringArray = _get_active_roots()
+	# Remember rejected edits too, so the watcher retries only after another edit.
+	for path in _enumerate_all_json_files(roots):
+		_file_mtimes[path] = FileAccess.get_modified_time(path)
+	if not last_weapon_errors.is_empty():
+		var rejected: String = "Weapon reload rejected; keeping the previous configuration."
+		for issue in last_weapon_errors:
+			push_warning("%s: %s: %s" % [issue["file"], issue["field"], issue["message"]])
+		if emit_notice:
+			configs_rejected.emit(rejected)
+		return rejected
+	weapons = candidate["weapons"]
+	weapon_sources = candidate["sources"]
+	weapon_revision += 1
+	WeaponModel.clear_cache()
 
 	_load_movement_config(roots)
-	_load_directory_configs(roots, "weapons", weapons, "id", false)
 	# If active mod defines its own bots/, use the mod's bot roster instead of mixing FFA bots
 	var mod_has_bots: bool = false
 	if active_mod_id != "core":
@@ -311,6 +341,8 @@ func apply_synced_payload(payload: Dictionary) -> void:
 		movement_reloaded.emit()
 	if payload.has("weapons") and payload["weapons"] is Dictionary:
 		weapons = (payload["weapons"] as Dictionary).duplicate(true)
+		weapon_revision += 1
+		WeaponModel.clear_cache()
 		weapons_reloaded.emit()
 	if payload.has("rigs") and payload["rigs"] is Dictionary:
 		rigs = (payload["rigs"] as Dictionary).duplicate(true)

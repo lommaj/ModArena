@@ -1,13 +1,11 @@
 class_name Viewmodel
 extends Node3D
 
-# Procedural first-person weapon viewmodel for Railgun and Rocket Launcher.
-# Handles velocity sway, firing recoil kick, and reload glow indicators.
+# First-person weapon presentation with shared sway, recoil, and muzzle lighting.
 
 const VIEWMODEL_RENDER_LAYER: int = 1 << 1 # Dedicated render layer 2 for 56-deg FOV overlay camera
 
-var _railgun_mesh: RailgunMesh
-var _rocket_mesh: RocketLauncherMesh
+var _weapon_model: WeaponModel
 var _hands_root: Node3D
 var _muzzle_light: OmniLight3D
 var _active_weapon: String = GameConstants.WEAPON_RAILGUN
@@ -24,8 +22,8 @@ func _ready() -> void:
 	if DisplayServer.get_name() == "headless":
 		return
 	position = _base_pos
-	_build_railgun()
-	_build_rocket_launcher()
+	_weapon_model = WeaponModel.new()
+	add_child(_weapon_model)
 	_build_first_person_hands(_variant)
 	_muzzle_light = OmniLight3D.new()
 	_muzzle_light.position = Vector3(0.0, 0.04, -0.58)
@@ -41,6 +39,7 @@ func set_variant(variant_name: String) -> void:
 		return
 	_build_first_person_hands(_variant)
 	_assign_render_layer_recursive(_hands_root)
+	_hands_root.visible = not bool(ModConfigLoader.get_weapon(_active_weapon).get("hide_viewmodel_hands", false))
 
 func _build_first_person_hands(variant_name: String) -> void:
 	if _hands_root != null and is_instance_valid(_hands_root):
@@ -97,23 +96,6 @@ func _build_first_person_hands(variant_name: String) -> void:
 	l_glove.material_override = glove_mat
 	_hands_root.add_child(l_glove)
 
-func _build_railgun() -> void:
-	_railgun_mesh = RailgunMesh.new()
-	_railgun_mesh.name = "RailgunViewmodel"
-	_railgun_mesh.scale = Vector3.ONE * 0.78
-	_railgun_mesh.rotation_degrees = Vector3(-1.0, 4.5, 0.0)
-	add_child(_railgun_mesh)
-	_railgun_mesh.build(true)
-
-func _build_rocket_launcher() -> void:
-	_rocket_mesh = RocketLauncherMesh.new()
-	_rocket_mesh.name = "RocketLauncherViewmodel"
-	_rocket_mesh.scale = Vector3.ONE * 0.74
-	_rocket_mesh.rotation_degrees = Vector3(-1.0, 4.0, 0.0)
-	_rocket_mesh.position = Vector3(0.02, 0.0, -0.02)
-	add_child(_rocket_mesh)
-	_rocket_mesh.build(true)
-
 func _assign_render_layer_recursive(node: Node) -> void:
 	if node is VisualInstance3D:
 		var vi := node as VisualInstance3D
@@ -125,40 +107,29 @@ func _assign_render_layer_recursive(node: Node) -> void:
 	for child in node.get_children():
 		_assign_render_layer_recursive(child)
 
-func _is_launcher_weapon(weapon_id: String) -> bool:
-	var cfg: Dictionary = ModConfigLoader.get_weapon(weapon_id)
-	var style: String = str(cfg.get("visual_style", ""))
-	if style == "rocket" or style == "grenade_launcher":
-		return true
-	return weapon_id == GameConstants.WEAPON_ROCKET or weapon_id == "grenade_launcher"
-
 func set_weapon(weapon_id: String) -> void:
 	if _active_weapon != weapon_id:
 		_switch_dip = 0.16
 	_active_weapon = weapon_id
-	var use_launcher: bool = _is_launcher_weapon(weapon_id)
-	if _railgun_mesh != null:
-		_railgun_mesh.visible = not use_launcher
-		if weapon_id == "sniper_rifle":
-			_railgun_mesh.scale = Vector3(0.72, 0.72, 0.94)
-		elif weapon_id == "single_shotgun" or weapon_id == "super_shotgun":
-			_railgun_mesh.scale = Vector3(0.86, 0.78, 0.66)
-		elif weapon_id == "nailgun":
-			_railgun_mesh.scale = Vector3(0.74, 0.74, 0.60)
-		else:
-			_railgun_mesh.scale = Vector3.ONE * 0.78
-	if _rocket_mesh != null:
-		_rocket_mesh.visible = use_launcher
-		if weapon_id == "grenade_launcher":
-			_rocket_mesh.scale = Vector3(0.84, 0.80, 0.62)
-		else:
-			_rocket_mesh.scale = Vector3.ONE * 0.74
+	if _weapon_model == null:
+		return
+	var cfg: Dictionary = ModConfigLoader.get_weapon(weapon_id)
+	if _weapon_model.configure(weapon_id, cfg, true, ModConfigLoader.weapon_revision):
+		_assign_render_layer_recursive(_weapon_model)
+		_hands_root.visible = not bool(cfg.get("hide_viewmodel_hands", false))
+
+func prepare_loadout(ids: PackedStringArray, active_id: String) -> void:
+	if _weapon_model == null:
+		return
+	_weapon_model.prepare_loadout(ids, ModConfigLoader.weapons, true, ModConfigLoader.weapon_revision, active_id)
+	_assign_render_layer_recursive(_weapon_model)
+	_hands_root.visible = not bool(ModConfigLoader.get_weapon(active_id).get("hide_viewmodel_hands", false))
 
 func trigger_recoil(amount: float) -> void:
 	_recoil_z = minf(_recoil_z + amount * 0.48, 0.22)
 	_recoil_pitch = minf(_recoil_pitch + amount * 0.55, 0.28)
 	_muzzle_flash_t = 0.09
-	var use_launcher: bool = _is_launcher_weapon(_active_weapon)
+	var use_launcher: bool = WeaponModel.is_launcher(ModConfigLoader.get_weapon(_active_weapon))
 	if _muzzle_light != null:
 		var wcfg: Dictionary = ModConfigLoader.get_weapon(_active_weapon)
 		var ac: Array = wcfg.get("accent_color", [])
@@ -167,10 +138,9 @@ func trigger_recoil(amount: float) -> void:
 		else:
 			_muzzle_light.light_color = Color(1.0, 0.55, 0.16) if use_launcher else Color(0.22, 0.92, 1.0)
 		_muzzle_light.light_energy = 7.0
-	if not use_launcher and _railgun_mesh != null:
-		_railgun_mesh.trigger_fire_flash()
-	elif use_launcher and _rocket_mesh != null:
-		_rocket_mesh.trigger_fire_cycle()
+	if _weapon_model != null:
+		_weapon_model.trigger_fire()
+		_muzzle_light.position = _weapon_model.muzzle_position(Vector3(0.0, 0.04, -0.58))
 
 func update_visual(velocity: Vector3, on_floor: bool, cooldown_ratio: float, delta: float, zoom_alpha: float = 0.0) -> void:
 	if DisplayServer.get_name() == "headless":
@@ -196,8 +166,5 @@ func update_visual(velocity: Vector3, on_floor: bool, cooldown_ratio: float, del
 		_muzzle_light.light_energy = (_muzzle_flash_t / 0.09) * 7.0
 
 	var charge_01: float = 1.0 - clampf(cooldown_ratio, 0.0, 1.0)
-	var use_launcher: bool = _is_launcher_weapon(_active_weapon)
-	if not use_launcher and _railgun_mesh != null:
-		_railgun_mesh.set_charge(charge_01)
-	elif use_launcher and _rocket_mesh != null:
-		_rocket_mesh.set_charge(charge_01)
+	if _weapon_model != null:
+		_weapon_model.set_charge(charge_01)

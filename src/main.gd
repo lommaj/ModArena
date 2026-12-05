@@ -184,7 +184,10 @@ func _unhandled_input(event: InputEvent) -> void:
 				menu.show_pause(match_manager.is_server, match_manager.match_phase == GameConstants.MatchPhase.WARMUP)
 
 func _on_mod_selected(mod_id: String) -> void:
-	ModConfigLoader.set_active_mod(mod_id, false)
+	if not ModConfigLoader.set_active_mod(mod_id, false):
+		menu.refresh_mod_list()
+		menu.set_status("Mod selection failed. Fix the weapon errors in the log and try again.", true)
+		return
 	match_manager.active_map_id = ModConfigLoader.get_default_map_for_active_mod()
 	menu.refresh_map_list(match_manager.active_map_id)
 	var man: Dictionary = ModConfigLoader.get_mod_manifest(ModConfigLoader.active_mod_id)

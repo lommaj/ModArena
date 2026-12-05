@@ -1,0 +1,11 @@
+{
+  "id": "ffa",
+  "display_name": "Weapon Lab FFA",
+  "teams": false,
+  "frag_limit": 25,
+  "time_limit_sec": 600,
+  "respawn_delay_sec": 2.4,
+  "spawn_health": 100,
+  "spawn_armor": 25,
+  "spawn_weapons": ["pulse_carbine", "railgun", "rocket_launcher"]
+}
