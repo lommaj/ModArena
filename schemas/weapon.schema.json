@@ -52,6 +52,19 @@
     "accent_color": {"$ref": "#/$defs/color"},
     "beam_lifetime": {"type": "number", "exclusiveMinimum": 0},
     "beam_spiral_radius": {"type": "number", "minimum": 0},
+    "effects": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Cosmetic settings, applied on the next shot. Local graphics budgets take precedence.",
+      "properties": {
+        "beam_width": {"type": "number", "minimum": 0.005, "maximum": 0.08, "description": "Rail core radius in meters."},
+        "beam_turns_per_meter": {"type": "number", "minimum": 0, "maximum": 2},
+        "explosion_size": {"type": "number", "minimum": 0.5, "maximum": 8, "description": "Visual radius in meters; does not change splash damage."},
+        "explosion_lifetime": {"type": "number", "minimum": 0.2, "maximum": 1.5},
+        "spark_count": {"type": "integer", "minimum": 0, "maximum": 32},
+        "smoke": {"type": "boolean"}
+      }
+    },
     "sound_fire": {"type": "string", "minLength": 1},
     "visual_style": {"type": "string", "enum": ["railgun", "rocket", "grenade_launcher", "sniper", "shotgun", "super_shotgun", "nailgun"]},
     "viewmodel_glb": {"type": "string", "minLength": 1, "description": "GLB path relative to this JSON file, staying within the mod directory, or a clean res:// or user:// path. No symbolic links or operating-system absolute paths."},

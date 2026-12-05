@@ -146,6 +146,11 @@ contract, shared [JSON Schema](../schemas/weapon.schema.json), validation CLI,
 preview command, and example mod. Named charge/drum behavior and external audio
 packs remain planned; the runtime does not infer them from socket names.
 
+Rail trails and explosion bodies now use bounded client-side pools. Their optional
+`effects` profile is validated with weapon data and can be rendered with
+`tools/qf preview-effects`. See [Combat Effects](WEAPON_EFFECTS.md) for the current
+contract and the scope of the client graphics budgets.
+
 ---
 
 ### 4.3 Maps (`maps/<map_id>/`)

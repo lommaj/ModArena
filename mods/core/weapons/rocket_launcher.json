@@ -19,5 +19,11 @@
   "joint_break_radius": 2.6,
   "overkill_gib_threshold": -35.0,
   "explosion_color": [1.0, 0.45, 0.12],
+  "effects": {
+    "explosion_size": 2.7,
+    "explosion_lifetime": 0.9,
+    "spark_count": 24,
+    "smoke": true
+  },
   "recoil_kick": 0.18
 }

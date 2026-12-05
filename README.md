@@ -7,6 +7,8 @@ A modern **Quake 3-inspired multiplayer arena FPS** built with **Godot 4** (**Fo
 
 **Weapon authoring tools:** [Validate JSON, load custom GLB weapons, and render previews](docs/WEAPON_MODDING.md). Includes a runnable example mod and machine-readable diagnostics for AI-assisted modding.
 
+**Combat effects:** [Tune and preview pooled rail trails and explosions](docs/WEAPON_EFFECTS.md). Weapon JSON controls their appearance; client graphics budgets cap active effects and lights.
+
 ---
 
 ## Core Highlights
