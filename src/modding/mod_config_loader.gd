@@ -114,6 +114,7 @@ func set_active_mod(mod_id: String, emit_notice: bool = false) -> bool:
 	var target_id: String = mod_id if available_mods.has(mod_id) else "core"
 	var previous_mod: String = active_mod_id
 	var previous_mode: String = active_gamemode_id
+	var previous_mtimes: Dictionary = _file_mtimes.duplicate()
 	active_mod_id = target_id
 	var manifest: Dictionary = get_mod_manifest(active_mod_id)
 	active_gamemode_id = str(manifest.get("default_gamemode", "ffa"))
@@ -121,6 +122,7 @@ func set_active_mod(mod_id: String, emit_notice: bool = false) -> bool:
 	if not last_weapon_errors.is_empty():
 		active_mod_id = previous_mod
 		active_gamemode_id = previous_mode
+		_file_mtimes = previous_mtimes
 		return false
 	active_mod_changed.emit(active_mod_id)
 	return active_mod_id == mod_id
@@ -332,6 +334,11 @@ func export_synced_payload() -> Dictionary:
 	}
 
 func apply_synced_payload(payload: Dictionary) -> void:
+	if payload.has("weapons"):
+		last_weapon_errors = WeaponDefinitions.validate_synced(payload["weapons"])
+		if not last_weapon_errors.is_empty():
+			configs_rejected.emit("Server weapon configuration rejected; keeping the previous configuration.")
+			return
 	if payload.has("active_mod_id"):
 		active_mod_id = str(payload["active_mod_id"])
 	if payload.has("active_gamemode_id"):

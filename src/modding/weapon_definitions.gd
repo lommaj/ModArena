@@ -53,8 +53,10 @@ static func _validate_value(value: Variant, rule: Dictionary, file: String, fiel
 			if pattern.search(value) == null:
 				errors.append(diagnostic(file, field, "Must match %s." % rule["pattern"]))
 	if value is Array:
-		if value.size() < int(rule.get("minItems", 0)) or value.size() > int(rule.get("maxItems", 2147483647)):
-			errors.append(diagnostic(file, field, "Expected %s items." % rule.get("minItems", 0)))
+		if value.size() < int(rule.get("minItems", 0)):
+			errors.append(diagnostic(file, field, "Expected at least %s items." % rule["minItems"]))
+		if value.size() > int(rule.get("maxItems", 2147483647)):
+			errors.append(diagnostic(file, field, "Expected at most %s items." % rule["maxItems"]))
 		for i in range(value.size()):
 			_validate_value(value[i], rule.get("items", {}), file, "%s[%d]" % [field, i], errors)
 	if value is Dictionary:
@@ -69,10 +71,84 @@ static func _validate_value(value: Variant, rule: Dictionary, file: String, fiel
 			elif extra is Dictionary:
 				_validate_value(value[key], extra, file, _field(field, key), errors)
 			elif extra == false:
-				errors.append(diagnostic(file, _field(field, key), "Unknown field. See schemas/weapon.schema.json."))
+				errors.append(diagnostic(file, _field(field, str(key)), "Unknown field. See schemas/weapon.schema.json."))
 
 static func _field(parent: String, key: String) -> String:
 	return key if parent.is_empty() else parent + "." + key
+
+static func _model_filename(path: String) -> bool:
+	if path.get_extension().to_lower() != "glb" or path.contains("\\") or path.contains(":"):
+		return false
+	for byte in path.to_utf8_buffer():
+		if byte < 32:
+			return false
+	return true
+
+static func _clean_components(path: String) -> bool:
+	for part in path.split("/", true):
+		if part in ["", ".", ".."]:
+			return false
+	return true
+
+static func _within_root(path: String, root: String) -> bool:
+	var prefix: String = root if root.ends_with("/") else root + "/"
+	return path.begins_with(prefix) and path.length() > prefix.length()
+
+static func _has_link(path: String, root: String) -> bool:
+	var current: String = root
+	for part in path.trim_prefix(root).trim_prefix("/").split("/"):
+		var dir := DirAccess.open(current)
+		if dir != null and dir.is_link(part):
+			return true
+		current = current.path_join(part)
+	return false
+
+static func is_runtime_model_path(path: String) -> bool:
+	var root: String = "res://" if path.begins_with("res://") else "user://"
+	if not path.begins_with(root):
+		return false
+	var relative: String = path.trim_prefix(root)
+	return _model_filename(relative) and _clean_components(relative) and not _has_link(path, root)
+
+# Only the local preview tool supplies an external root; game and network paths
+# must use res:// or user://. Check before consulting the shared model cache.
+static func is_preview_model_path(path: String, root: String) -> bool:
+	if root.is_empty() or not path.is_absolute_path():
+		return false
+	var absolute_root: String = ProjectSettings.globalize_path(root).simplify_path()
+	var relative: String = path.trim_prefix(absolute_root).trim_prefix("/")
+	return _within_root(path, absolute_root) and _model_filename(relative) and _clean_components(relative) and not _has_link(path, absolute_root)
+
+static func resolve_model_path(reference: String, file: String, root: String) -> String:
+	if reference.contains("://"):
+		return reference if is_runtime_model_path(reference) else ""
+	if reference.is_absolute_path() or not _model_filename(reference):
+		return ""
+	var path: String = file.get_base_dir().path_join(reference).simplify_path()
+	if not _within_root(path, root.simplify_path()):
+		return ""
+	if is_runtime_model_path(path) or is_preview_model_path(path, root):
+		return path
+	return ""
+
+static func validate_synced(value: Variant) -> Array[Dictionary]:
+	var errors: Array[Dictionary] = []
+	if not value is Dictionary:
+		errors.append(diagnostic("server", "weapons", "Expected an object keyed by weapon id."))
+		return errors
+	for key in value:
+		var file: String = "server/weapons/%s" % str(key)
+		var issues := validate(value[key], file)
+		errors.append_array(issues)
+		if not issues.is_empty():
+			continue
+		var definition: Dictionary = value[key]
+		if not key is String or key != definition["id"]:
+			errors.append(diagnostic(file, "id", "Weapon id must match its dictionary key."))
+		for field in MODEL_FIELDS:
+			if definition.has(field) and not is_runtime_model_path(definition[field]):
+				errors.append(diagnostic(file, field, "Expected a clean res:// or user:// .glb path without symbolic links."))
+	return errors
 
 static func load_layers(roots: PackedStringArray, inspect_assets: bool = false) -> Dictionary:
 	var weapons: Dictionary = {}
@@ -107,11 +183,11 @@ static func load_layers(roots: PackedStringArray, inspect_assets: bool = false) 
 			layer_ids[id] = path
 			for model_field in MODEL_FIELDS:
 				if definition.has(model_field):
-					var ref: String = definition[model_field]
-					if ref.get_extension().to_lower() != "glb" or (ref.is_absolute_path() and not ref.begins_with("res://") and not ref.begins_with("user://")):
-						errors.append(diagnostic(path, model_field, "Use a relative, res:// or user:// .glb path."))
+					var resolved: String = resolve_model_path(definition[model_field], path, root)
+					if resolved.is_empty():
+						errors.append(diagnostic(path, model_field, "Use a .glb path within this mod directory, or a clean res:// or user:// path, without symbolic links."))
 						continue
-					definition[model_field] = ref.simplify_path() if ref.contains("://") else path.get_base_dir().path_join(ref).simplify_path()
+					definition[model_field] = resolved
 					if inspect_assets:
 						_inspect_model(definition, model_field, path, errors, assets)
 			weapons[id] = definition

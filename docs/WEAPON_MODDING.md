@@ -59,9 +59,11 @@ On runtime reload, weapon JSON is validated before any config collections are
 changed. An invalid weapon file rejects that reload and keeps the last working
 configuration. Correcting the file lets the next watcher pass or F5 retry it.
 Rejection emits a local toast, without broadcasting a successful config update.
-Changing to a mod with invalid weapons retains the previous active mod.
+Changing to a mod with invalid weapons retains the previous active mod and its
+file watch list. Incoming server weapon definitions receive the same schema
+validation; invalid definitions or model paths reject the entire sync update.
 
-Runtime validation checks definitions and model path syntax, without opening every
+Runtime validation checks definitions and model paths, without opening every
 GLB. Dedicated servers can run without cosmetic assets. Models in a player's
 loadout are prepared at spawn, cached across instances, and reused when switching
 weapons. Inactive model processing is disabled.
@@ -89,8 +91,13 @@ mod's assets; automatic content downloading remains future work.
 }
 ```
 
-- Paths are relative to the weapon JSON file, or use `res://` / `user://`. Models
-  must be `.glb`; operating-system absolute paths in definitions are rejected.
+- Paths are relative to the weapon JSON file and must remain within that mod's
+  directory; `../models/carbine.glb` is supported. Explicit `res://` / `user://`
+  paths must have no `.` or `..` components, empty components, or backslashes.
+  Models must be `.glb`; symbolic links and operating-system absolute paths in
+  definitions are rejected. Server-synced paths must already use `res://` or
+  `user://`. Only the local preview tool can load absolute model paths resolved
+  beneath its explicitly supplied mod directory.
 - Author in meters, with +Y up and -Z forward. Keep the origin near the grip.
   The first-person parent supplies camera placement, sway, and recoil; the world
   parent supplies the character's chest attachment transform and scale.
@@ -104,7 +111,8 @@ mod's assets; automatic content downloading remains future work.
 - `fire_animation` and `idle_animation` name clips in the imported AnimationPlayer.
   Each configured GLB must contain those clips. A shot restarts `fire_animation`;
   when it finishes, `idle_animation` resumes if configured. Author idle looping in
-  the asset. Keep firing clips non-looping.
+  the asset. Keep firing clips non-looping. Switching away resets the current
+  clip to its first frame, so a weapon without an idle clip returns at rest.
 - `hide_viewmodel_hands: true` hides the built-in hands when the asset includes its
   own. Otherwise the base hands remain visible.
 - GLB materials retain their authored transparency and culling. Weapon visuals
@@ -143,8 +151,9 @@ python3 -m unittest discover -s tests -p 'test_*.py'
 godot --headless --path . -- --selftest
 ```
 
-The focused tests cover invalid edits, duplicate IDs, layer resolution, model
-paths, sockets, animations, procedural fallback, and cache reuse. They create
+The focused tests cover invalid edits and server syncs, failed mod switching,
+duplicate IDs, layer resolution, model paths, sockets, interrupted animations,
+procedural fallback, and cache reuse. They create
 temporary fixtures under `.godot` and remove them after completion.
 Run the same test scene without `--headless` to also exercise a real player's
 viewmodel, world model, render layers, authored hands, and firing animation.

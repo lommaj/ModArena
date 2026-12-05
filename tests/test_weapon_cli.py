@@ -2,6 +2,7 @@
 
 import json
 from pathlib import Path
+import shutil
 import subprocess
 import tempfile
 import unittest
@@ -60,6 +61,45 @@ class WeaponCliTests(unittest.TestCase):
                 result = self.run_cli(directory)
                 self.assertEqual(result.returncode, 1, result.stderr)
                 self.assertFalse(json.loads(result.stdout)["ok"])
+
+    def test_external_mod_accepts_contained_relative_models(self):
+        with tempfile.TemporaryDirectory() as scratch:
+            mod = Path(scratch) / "my_mod"
+            shutil.copytree(PROJECT / "examples/weapon_lab", mod)
+            result = self.run_cli("my_mod", cwd=scratch)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            report = json.loads(result.stdout)
+            self.assertTrue(report["ok"])
+            self.assertEqual(len(report["assets"]), 2)
+            self.assertTrue(all(Path(asset["path"]).resolve().is_relative_to(mod.resolve())
+                                for asset in report["assets"]))
+
+    def test_model_paths_cannot_escape_mod_root(self):
+        with tempfile.TemporaryDirectory() as scratch:
+            mod = Path(scratch) / "my_mod"
+            weapons = mod / "weapons"
+            weapons.mkdir(parents=True)
+            outside = Path(scratch) / "my_mod-neighbor"
+            outside.mkdir()
+            shutil.copy(PROJECT / "examples/weapon_lab/models/pulse_carbine.glb",
+                        outside / "model.glb")
+            (mod / "linked_models").symlink_to(outside, target_is_directory=True)
+            (mod / "linked.glb").symlink_to(outside / "model.glb")
+            for reference in ("../../my_mod-neighbor/model.glb",
+                              "../linked_models/model.glb", "../linked.glb",
+                              "res://../../outside.glb", str(outside / "model.glb")):
+                with self.subTest(reference=reference):
+                    (weapons / "model.json").write_text(json.dumps({
+                        "id": "model", "display_name": "Model", "fire_mode": "hitscan",
+                        "fire_cooldown": 0.1, "viewmodel_glb": reference,
+                    }))
+                    result = self.run_cli(mod)
+                    self.assertEqual(result.returncode, 1, result.stderr)
+                    report = json.loads(result.stdout)
+                    self.assertFalse(report["ok"])
+                    self.assertEqual(report["assets"], [])
+                    self.assertEqual(report["errors"][0]["field"], "viewmodel_glb")
+                    self.assertIn("within this mod directory", report["errors"][0]["message"])
 
     def test_usage_errors(self):
         for args in ((), ("mods/core", "--unknown")):

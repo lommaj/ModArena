@@ -30,7 +30,8 @@ func _ready() -> void:
 		return
 	var weapon := WeaponModel.new()
 	add_child(weapon)
-	weapon.configure(weapon_id, report["weapons"][weapon_id], first_person, 0)
+	var mod_root: String = str(report["sources"][weapon_id]).get_base_dir().get_base_dir()
+	weapon.configure(weapon_id, report["weapons"][weapon_id], first_person, 0, mod_root)
 	var bounds := AABB()
 	var has_bounds: bool = false
 	var nodes: Array[Node] = [weapon]
