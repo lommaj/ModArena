@@ -332,10 +332,12 @@ func spawn_at(spawn_xform: Transform3D) -> void:
 	collision_shape.disabled = false
 	visible = true
 	rig.reset_dismemberment()
+	rig.prepare_weapon_loadout(loadout_weapons, active_weapon)
 	if is_local_player and DisplayServer.get_name() != "headless":
 		rig.set_first_person_hidden(true)
 	if viewmodel != null:
 		viewmodel.visible = true
+		viewmodel.prepare_loadout(loadout_weapons, active_weapon)
 		viewmodel.set_weapon(active_weapon)
 	if viewmodel_layer != null:
 		viewmodel_layer.visible = true

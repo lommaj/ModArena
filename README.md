@@ -5,6 +5,8 @@ A modern **Quake 3-inspired multiplayer arena FPS** built with **Godot 4** (**Fo
 > ### **[Modding, Skins & Content Architecture Spec → `docs/MODDING_ARCHITECTURE.md`](docs/MODDING_ARCHITECTURE.md)**
 > Read the canonical blueprint for `.qfpak` content packs, custom player skins, Blender/TrenchBroom `.glb` maps, data-driven weapons, stackable mutators, competitive brightskins, and safe server auto-downloads.
 
+**Weapon authoring tools:** [Validate JSON, load custom GLB weapons, and render previews](docs/WEAPON_MODDING.md). Includes a runnable example mod and machine-readable diagnostics for AI-assisted modding.
+
 ---
 
 ## Core Highlights

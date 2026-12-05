@@ -88,6 +88,7 @@ func _ready() -> void:
 	ModConfigLoader.movement_reloaded.connect(_on_movement_reloaded)
 	ModConfigLoader.bots_reloaded.connect(_on_bots_reloaded)
 	ModConfigLoader.configs_reloaded.connect(_on_configs_reloaded)
+	ModConfigLoader.configs_rejected.connect(func(summary: String) -> void: mod_toast.emit(summary))
 
 	multiplayer.peer_connected.connect(_on_peer_connected)
 	multiplayer.peer_disconnected.connect(_on_peer_disconnected)
@@ -1383,7 +1384,7 @@ func _server_spawn_projectile_internal(
 		if not snd_id.is_empty():
 			AudioSynth.play_2d(snd_id, -4.0)
 	elif shooter.rig != null and recoil_kick > 0.0:
-		shooter.rig.trigger_world_fire_recoil(true)
+		shooter.rig.trigger_world_fire_recoil(source_weapon_id)
 
 	for peer_id in multiplayer.get_peers():
 		rpc_id(peer_id, "rpc_spawn_rocket", rocket_id, shooter.player_id, start_pos, aim_dir, speed, radius, max_life, proj_kind, source_weapon_id, grav, bounce, snd_id)
@@ -2093,7 +2094,7 @@ func rpc_rail_beam(shooter_id: int, start_pos: Vector3, end_pos: Vector3, weapon
 		AudioSynth.play_3d(snd_id, start_pos, self, -2.0)
 		var sh: PlayerCharacter = players.get(shooter_id, null)
 		if sh != null and sh.rig != null:
-			sh.rig.trigger_world_fire_recoil(false)
+			sh.rig.trigger_world_fire_recoil(weapon_id)
 
 @rpc("authority", "call_local", "reliable")
 func rpc_pellet_tracers(shooter_id: int, start_pos: Vector3, end_points: PackedVector3Array, snd_id: String = "shotgun_fire") -> void:
@@ -2107,7 +2108,7 @@ func rpc_pellet_tracers(shooter_id: int, start_pos: Vector3, end_points: PackedV
 		AudioSynth.play_3d(snd_id, start_pos, self, -2.0)
 		var sh: PlayerCharacter = players.get(shooter_id, null)
 		if sh != null and sh.rig != null:
-			sh.rig.trigger_world_fire_recoil(false)
+			sh.rig.trigger_world_fire_recoil(sh.active_weapon)
 
 @rpc("authority", "call_remote", "reliable")
 func rpc_spawn_rocket(
@@ -2135,7 +2136,7 @@ func rpc_spawn_rocket(
 		AudioSynth.play_3d(snd_id, start_pos, self, -3.0)
 		var sh: PlayerCharacter = players.get(shooter_id, null)
 		if sh != null and sh.rig != null:
-			sh.rig.trigger_world_fire_recoil(true)
+			sh.rig.trigger_world_fire_recoil(source_weapon_id)
 
 @rpc("authority", "call_local", "reliable")
 func rpc_detonate_rocket(
