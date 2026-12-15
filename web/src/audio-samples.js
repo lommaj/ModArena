@@ -109,6 +109,17 @@ export function cues(ctx) {
       r(.115,.39,.091,71,.55)
       r(.117,.12,.065,213,.1)
     }),
+    // A short bright edge over a falling bass note, followed by a softer
+    // wash. All layers share a single voice and the room convolution.
+    wave:strike(ctx,.94,(g,r)=>{
+      g(0,.43,.012,5400,.0007)
+      g(0,.61,.038,1080)
+      r(.003,.66,.095,49,2.3)
+      r(.017,.23,.071,114,1.04)
+      g(.013,.58,.144,205,.009)
+      g(.049,.24,.141,680,.035)
+      for(const t of [.074,.117,.165,.232])g(t,.089,.019,3100)
+    }),
     concrete:boot(ctx,false,false),metal:boot(ctx,true,false),
     shuffle:boot(ctx,false,true),grate:boot(ctx,true,true),
     clothDrop:body(ctx,'cloth',false),clothSteel:body(ctx,'cloth',true),
