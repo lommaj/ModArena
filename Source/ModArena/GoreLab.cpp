@@ -131,7 +131,7 @@ void AImpactRig::Rebuild()
     ReactionBone=NAME_None;
     ReactionTime=MarkerTime=RingTime=0;
     Health=100; Embedded=LooseHits=0; Blasted=false;
-    Flying.Reset();
+    Flying.Reset(); Cases.Reset(); CaseContacts=LimbContacts=0;
     Leaks.Reset();
     for(auto& C:Effects) if(IsValid(C)) C->DestroyComponent();
     Effects.Reset();
@@ -141,6 +141,7 @@ void AImpactRig::Rebuild()
     Body->SetWorldLocation(Origin);
     Body->SetWorldRotation(FRotator(0,90,0));
     Body->SetCollisionProfileName(TEXT("Ragdoll"));
+    if(LabMode) Body->SetCollisionObjectType(ECC_Pawn);
     Body->SetCollisionResponseToChannel(ECC_Visibility,ECR_Block);
     Body->VisibilityBasedAnimTickOption=EVisibilityBasedAnimTickOption::AlwaysTickPoseAndRefreshBones;
     Body->RegisterComponent();
@@ -149,6 +150,7 @@ void AImpactRig::Rebuild()
     Fallen=false;
     Hits=0;
     if(LabMode) BuildGlass();
+    if(LabMode && bCases) BuildCases();
     Status=Model?TEXT("QUINN   /   READY"):TEXT("MANNY   /   READY");
     UE_LOG(LogTemp,Display,TEXT("LAB ready %s bones=%d physics=%s idle=%s"),*GetNameSafe(Models[Model]),Body->GetNumBones(),*GetNameSafe(Body->GetPhysicsAsset()),*GetNameSafe(Idle));
 }
@@ -179,7 +181,7 @@ void AImpactRig::Strike(FName Bone,FVector At,bool Cut)
         Effects.Add(Part);
         const float Side=At.Y>=Body->GetComponentLocation().Y?1.f:-1.f;
         Flying.Add({Part,FVector(25,Side*145,170),At-Part->GetComponentLocation(),9});
-        // Use the furthest joint in this branch as the long axis for floor contact.
+        // Use the furthest joint in this branch to fit the collision capsule.
         FVector Axis=FVector::ZeroVector;
         for(int32 i=0;i<Body->GetNumBones();i++){
             FName Child=Body->GetBoneName(i);
@@ -211,6 +213,7 @@ void AImpactRig::Strike(FName Bone,FVector At,bool Cut)
             Body->AddImpulse(FVector(85,Side*40,0),TEXT("pelvis"),true);
             Fallen=true;
         }
+        if(LabMode) SimulatePart(Flying.Last());
         if(LabMode && !Blasted) Gibs(At,3);
     }else if(Effects.Num()<CosmeticLimit){
         auto* Mark=Shape(At,{4,7,7},Clot);
@@ -247,7 +250,18 @@ void AImpactRig::Advance(float Delta)
         auto& M=Flying[i];
         auto* C=M.Part.Get();
         if(!C){ Flying.RemoveAtSwap(i); continue; }
-        if(M.Resting) continue;
+        if(auto* Rigid=M.Rigid.Get()){
+            // Allow the cut faces to separate before they can contact the source again.
+            M.Age+=Delta;
+            if(M.Age>=.16f && M.Age-Delta<.16f)
+                Rigid->SetCollisionResponseToChannel(ECC_Pawn,ECR_Block);
+            if(Rigid->GetComponentLocation().Z < -250){
+                C->SetVisibility(false,true);
+                Rigid->DestroyComponent();
+                Flying.RemoveAtSwap(i);
+            }
+            continue;
+        }
         M.Age+=Delta;
         FVector P=C->GetComponentLocation()+M.Pivot;
         M.Velocity.Z-=980*Delta;
@@ -284,10 +298,7 @@ void AImpactRig::Advance(float Delta)
             }
         }
         C->SetWorldLocation(P-M.Pivot);
-        if(Rest){
-            if(LabMode && !M.Droplet) M.Resting=true;
-            else Flying.RemoveAtSwap(i);
-        }
+        if(Rest) Flying.RemoveAtSwap(i);
     }
 }
 
@@ -365,12 +376,20 @@ void AImpactRig::Spray(FVector Point,FVector Normal,int32 Count)
 
 void AImpactRig::Gibs(FVector At,int32 Count)
 {
-    for(int i=0;i<Count && Effects.Num()<(Blasted?MaxEffects:CosmeticLimit);++i){
+    // Spread the initial volumes over a sphere to avoid explosive overlap correction.
+    const double Spread=Count>6?16.:10.;
+    for(int i=0;i<Count && Effects.Num()+2<=(Blasted?MaxEffects:CosmeticLimit);++i){
         const double D=FMath::FRandRange(3.f,8.f);
-        auto* Piece=Shape(At,{D,D*.76,D*1.6},i%3?Blood:Clot);
-        Piece->SetWorldRotation(FMath::VRand().Rotation());
-        const FVector Kick=FMath::VRand()*FMath::FRandRange(120.f,250.f)+FVector(0,0,170);
+        const double Z=1.-(2.*i+1.)/Count;
+        const double R=FMath::Sqrt(1.-Z*Z);
+        const FVector Dir(R*FMath::Cos(i*2.399963),R*FMath::Sin(i*2.399963),Z);
+        FVector Spawn=At+Dir*Spread;
+        Spawn.Z=FMath::Max(Spawn.Z,D*.6);
+        auto* Piece=Shape(Spawn,{D,D*.76,D*1.6},i%3?Blood:Clot);
+        Piece->SetWorldRotation(Dir.Rotation());
+        const FVector Kick=Dir*FMath::FRandRange(120.f,250.f)+FVector(0,0,170);
         Flying.Add({Piece,Kick,FVector::ZeroVector,float(D*.6)});
+        if(LabMode) SimulatePart(Flying.Last());
     }
 }
 
@@ -388,6 +407,7 @@ void AImpactRig::BlastAt(FVector Center)
     CutLimit=ActiveSize==1?1:ActiveSize==2?2:5;
     WaveRadius=0; WavePane=WaveBody=false;
     for(auto& M:Flying) M.WaveHit=false;
+    for(auto& Item:Cases) Item.WaveHit=false;
     for(auto& S:Shards) S.WaveHit=false;
     Effects.RemoveAll([](const auto& C){return !IsValid(C.Get());});
     if(Effects.Num()>MaxEffects-44){ Status=TEXT("PRESS R TO RESET"); return; }
@@ -440,9 +460,10 @@ bool AImpactRig::HitLoose(FVector Start,FVector End,bool Break)
     for(int i=0;i<Flying.Num();++i){
         const auto& M=Flying[i];
         if(M.Droplet || !M.Part.IsValid()) continue;
-        const FVector A=M.Part->GetComponentLocation()+M.Pivot;
+        const FVector A=M.JointPosition();
+        const FVector Axis=M.Rigid.IsValid()?M.Rigid->GetUpVector():M.LongAxis;
         FVector OnRay,OnPart;
-        FMath::SegmentDistToSegmentSafe(Start,End,A,A+M.LongAxis*M.Length,OnRay,OnPart);
+        FMath::SegmentDistToSegmentSafe(Start,End,A,A+Axis*M.Length,OnRay,OnPart);
         if(FVector::DistSquared(OnRay,OnPart)>FMath::Square(M.Radius+2.f)) continue;
         const double Range=FVector::DistSquared(Start,OnRay);
         if(Range<Best){ Best=Range; Pick=i; At=OnPart; }
@@ -453,14 +474,13 @@ bool AImpactRig::HitLoose(FVector Start,FVector End,bool Break)
     if(Break){
         const bool Large=M.Length>0 || Cast<ULabFragment>(M.Part.Get())!=nullptr;
         M.Part->SetVisibility(false,true);
+        if(M.Rigid.IsValid()) M.Rigid->DestroyComponent();
         Flying.RemoveAtSwap(Pick);
         Gibs(At,Large?6:0);
         Spray(At,(Start-End).GetSafeNormal(),12);
         Status=TEXT("FRAGMENT   /   BREAK");
     }else{
-        M.Resting=false;
-        M.Age=0;
-        M.Velocity=(End-Start).GetSafeNormal()*147+FVector(0,FMath::FRandRange(-121.f,121.f),262);
+        M.Launch((End-Start).GetSafeNormal()*147+FVector(0,FMath::FRandRange(-121.f,121.f),262),FVector(3,6,1));
         Status=TEXT("FRAGMENT   /   KICK");
     }
     return true;
@@ -506,10 +526,10 @@ void AGoreLab::Tick(float Delta)
     }
     if(Testing){
         Clock+=Delta;
-        const float Delay=Step%24==9?.16f:(Survey && (Step==0 || Step==5)?1.5f:.45f);
+        const float Delay=Step%30==25?1.05f:Step%30==9?.16f:(Survey && (Step==0 || Step==5)?1.5f:.45f);
         if(Clock<Delay) return;
         Clock=0;
-        const int Phase=Step++%24;
+        const int Phase=Step++%30;
         auto Shot=[&](const TCHAR* Label){
             if(Survey) FScreenshotRequest::RequestScreenshot(FPaths::ProjectSavedDir()/FString::Printf(TEXT("Lab_%s.png"),Label),true,false);
         };
@@ -534,7 +554,7 @@ void AGoreLab::Tick(float Delta)
             Rig->Strike("lowerarm_l",Rig->Body->GetBoneLocation("lowerarm_l"),true);
             for(const auto& M:Rig->Flying){
                 if(!M.Part.IsValid() || !Cast<ULabFragment>(M.Part.Get())) continue;
-                const FVector P=M.Part->GetComponentLocation()+M.Pivot;
+                const FVector P=M.JointPosition();
                 Rig->HitLoose(P-FVector(50,0,0),P+FVector(50,0,0),false);
                 break;
             }
@@ -544,7 +564,7 @@ void AGoreLab::Tick(float Delta)
             bool FoundPiece=false;
             for(const auto& M:Rig->Flying){
                 if(!M.Part.IsValid() || !Cast<ULabFragment>(M.Part.Get())) continue;
-                Pick=M.Part->GetComponentLocation()+M.Pivot;
+                Pick=M.JointPosition();
                 FoundPiece=true;
                 break;
             }
@@ -615,7 +635,43 @@ void AGoreLab::Tick(float Delta)
             Rig->Blast();
         }else if(Phase==22){
             if(Rig->Removed.Num()!=2) UE_LOG(LogTemp,Error,TEXT("LAB medium wave failed"));
+        }else if(Phase==23){
+            Rig->bCases=true;
+            Rig->Rebuild();
+        }else if(Phase==24){
+            const auto Arm=Rig->NearCaseArm();
+            Rig->Strike(Arm,Rig->Body->GetBoneLocation(Arm),true);
+            int Bodies=0;
+            for(const auto& M:Rig->Flying)
+                if(M.Rigid.IsValid() && M.Rigid->IsSimulatingPhysics()) ++Bodies;
+            if(Bodies!=4 || Rig->Cases.Num()!=3) UE_LOG(LogTemp,Error,TEXT("LAB missing loose bodies"));
+        }else if(Phase==25){
+            if(Rig->Cases.Num()!=3) return;
+            const auto* Top=Rig->Cases.Last().Mesh.Get();
+            UE_LOG(LogTemp,Display,TEXT("LAB case contacts=%d limb=%d top=%s"),
+                Rig->CaseContacts,Rig->LimbContacts,*Top->GetComponentLocation().ToCompactString());
+            if(!Rig->LimbContacts) UE_LOG(LogTemp,Error,TEXT("LAB missing limb collision"));
+            Rig->SetWaveSize(3);
+            Rig->BlastAt({-25,58,0});
+        }else if(Phase==26){
+            int Moved=0;
+            for(const auto& Item:Rig->Cases)
+                if(Item.WaveHit && Item.Mesh.IsValid() && Item.Mesh->GetComponentLocation().Y>120) ++Moved;
+            if(!Moved) UE_LOG(LogTemp,Error,TEXT("LAB case wave failed"));
+            Rig->Rebuild();
+        }else if(Phase==27){
+            FHitResult Hit;
+            if(!GetWorld()->LineTraceSingleByChannel(Hit,{-270,109,76},{80,109,76},ECC_Visibility) ||
+                !Rig->PushCase(Hit,FVector::ForwardVector))
+                UE_LOG(LogTemp,Error,TEXT("LAB case cursor trace failed"));
+        }else if(Phase==28){
+            if(Rig->Cases.Num()!=3 || Rig->Cases.Last().Mesh->GetComponentLocation().X<5)
+                UE_LOG(LogTemp,Error,TEXT("LAB case push failed"));
+            Rig->bCases=false;
+            Rig->Rebuild();
         }else{
+            if(!Rig->Cases.IsEmpty() || Rig->LooseCount() || Rig->Effects.Num()>16)
+                UE_LOG(LogTemp,Error,TEXT("LAB physics reset failed"));
             Rig->SetWaveSize(3);
             UE_LOG(LogTemp,Display,TEXT("LAB repeated waves checked"));
             if(!Rig->Model && !Survey){Rig->Model=1; Rig->Rebuild();}
@@ -633,6 +689,11 @@ void AGoreLab::Tick(float Delta)
     }
     if(PC->WasInputKeyJustPressed(EKeys::Tab)){ Rig->Model=1-Rig->Model; Rig->Rebuild(); return; }
     if(PC->WasInputKeyJustPressed(EKeys::R)){ ++Rig->Pattern; Rig->Rebuild(); return; }
+    if(PC->WasInputKeyJustPressed(EKeys::C)){
+        Rig->bCases=!Rig->bCases;
+        Rig->Rebuild();
+        return;
+    }
     if(PC->WasInputKeyJustPressed(EKeys::V)){
         Rig->bOffsetPane=!Rig->bOffsetPane;
         Rig->Rebuild();
@@ -656,6 +717,7 @@ void AGoreLab::Tick(float Delta)
         const FVector End=Start+Ray*2500;
         const bool Hit=GetWorld()->LineTraceSingleByChannel(H,Start,End,ECC_Visibility);
         if(Rig->HitLoose(Start,Hit?H.ImpactPoint:End,Cut)) return;
+        if(Hit && Rig->PushCase(H,Ray)) return;
         if(Hit && Rig->IsPane(H.GetComponent())) Rig->BreakPane(H.ImpactPoint,Cut,false,!Cut && Rig->Glass.IsValid());
         else if(Hit && H.GetComponent()==Rig->Body) Rig->ImpactAt(H,Cut);
     }

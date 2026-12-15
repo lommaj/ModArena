@@ -55,6 +55,7 @@ Press **F2** in the demo and **F1** to return. See the [lab controls and rendere
 | Right click | Remove a head or limb branch, or mark the torso |
 | Left / right click a loose part | Kick it or break it down into gibs |
 | Left / right click glass | Left click to crack, click again for a hole, right click for full release |
+| C | Reset with or without three movable cargo cases. Click a case to push it. |
 | G | Break the pane and watch glass contacts and HP |
 | V | Reset and move the pane to compare hits and misses |
 | T / Z | Toggle one-fifth speed or toggle zoom at the cursor |
@@ -73,4 +74,4 @@ The -LabTest game option tests impacts, branch removal, loose parts, shard damag
 
 ## Prototype boundaries
 
-This is a local single-player effects test built from scratch. The two armored template characters use the UE mannequin skeleton. Detached pieces use a frozen pose with unrelated bones collapsed to the joint. They bounce against the test floor using a simple trajectory. This can stretch triangles near cuts or allow a fragment to clip the floor. The character uses Chaos ragdoll physics. Wound caps, droplets and stains use tinted geometry. There are no authored anatomical interiors or texture masks. The lab demonstrates impacts separately from arena scoring. Multiplayer remains under development. Glass in the lab uses Chaos rigid bodies with generated convex hulls.
+This is a local single-player effects test built from scratch. The two armored template characters use the UE mannequin skeleton. Detached pieces use a frozen pose with unrelated bones collapsed to the joint. In the lab, Chaos simulates their movement and collisions with the floor, cases, glass and other pieces. The arena still uses a simple trajectory. Triangles can stretch near cuts, and the collision capsules only approximate the visible pose. The character uses Chaos ragdoll physics. Wound caps, droplets and stains use tinted geometry. There are no authored anatomical interiors or texture masks. The lab demonstrates impacts separately from arena scoring. Multiplayer remains under development. Glass in the lab uses Chaos rigid bodies with generated convex hulls.

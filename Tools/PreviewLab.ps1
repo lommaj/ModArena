@@ -1,6 +1,7 @@
 param(
     [string]$EngineRoot = "$HOME\Epic Games\UE_5.9",
     [string]$FFmpeg = 'ffmpeg.exe',
+    [switch]$Cases,
     [switch]$EncodeOnly
 )
 $ErrorActionPreference='Stop'
@@ -20,7 +21,8 @@ if(!$EncodeOnly){
     $env:TMP="$root\Intermediate"
     $env:TEMP=$env:TMP
     $start=Get-Date
-    & "$EngineRoot\Engine\Binaries\Win64\UnrealEditor-Cmd.exe" "$root\ModArena.uproject" -game -RenderOffscreen -windowed -ResX=840 -ResY=840 -LabPreview -UseFixedTimeStep -FPS=60 -nosound -unattended -nop4 -NoLiveCoding -NoSplash "-AbsLog=$log" *> "$root\Saved\LabPreview-console.txt"
+    $scene=if($Cases){'-PreviewCases'}else{'-PreviewGlass'}
+    & "$EngineRoot\Engine\Binaries\Win64\UnrealEditor-Cmd.exe" "$root\ModArena.uproject" -game -RenderOffscreen -windowed -ResX=840 -ResY=840 -LabPreview $scene -UseFixedTimeStep -FPS=60 -nosound -unattended -nop4 -NoLiveCoding -NoSplash "-AbsLog=$log" *> "$root\Saved\LabPreview-console.txt"
     if($LASTEXITCODE){throw "Capture failed. Check Saved\LabPreview-console.txt and $log"}
 }
 if(!$EncodeOnly -and (Get-Item $log).LastWriteTime -lt $start){throw "Stale log: $log"}
@@ -40,8 +42,13 @@ $filter=@(
     "drawtext=${font}:text='MODARENA':fontsize=34:fontcolor=white:x=59:y=29",
     "drawtext=${font}:text='DAMAGE LAB':fontsize=27:fontcolor=0x94B2C2:x=w-tw-35:y=33"
 )
-$parts=@('Glass fracture','Shard contact','Shockwave')
-$bounds=@(0,44,84,156)
+if(Select-String 'PREVIEW cases' $log -Quiet){
+    $parts=@('Arm release','Case collision','Shockwave')
+    $bounds=@(0,26,78,156)
+}else{
+    $parts=@('Glass fracture','Shard contact','Shockwave')
+    $bounds=@(0,44,84,156)
+}
 for($i=0;$i -lt 3;$i++){
     $when="enable='between(n,$($bounds[$i]),$($bounds[$i+1]-1))'"
     $filter+="drawtext=${font}:text='0$($i+1)':fontsize=36:fontcolor=0x54E2CB:x=35:y=967:$when"

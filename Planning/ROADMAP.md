@@ -8,7 +8,7 @@ The baseline at `f88aa4c` already has Foundry, Orbit rules, mannequin impacts, a
 
 ## Lab expansion
 
-FX-5 through FX-7 cover impact locations, limb and gib interactions, blast shockwaves and damaging glass fragments. FX-8 moves approved behavior into the arenas. The lab remains accessible through F2 while the environment work continues.
+FX-5 through FX-7 cover impact locations, limb and gib interactions, blast shockwaves and damaging glass fragments. The lab uses Chaos for loose mannequin parts and movable cargo cases. FX-2 still needs an authored mesh and surface tests on stairs, slopes and platforms. FX-8 moves approved behavior into the arenas. The lab remains accessible through F2 while the environment work continues.
 
 ## First four parallel workstreams
 

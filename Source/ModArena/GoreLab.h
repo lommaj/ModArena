@@ -50,10 +50,26 @@ public:
         bool Droplet = false;
         FVector LongAxis = FVector::ZeroVector;
         float Length=0;
-        bool Resting=false;
+        bool TouchedCase=false;
         bool WaveHit=false;
+        TWeakObjectPtr<UPrimitiveComponent> Rigid;
+        FVector JointPosition() const;
+        void Launch(FVector Speed, FVector Spin);
     };
     TArray<FMotion> Flying;
+    void SimulatePart(FMotion& Motion);
+    bool bCases=false;
+    struct FCase {
+        TWeakObjectPtr<UStaticMeshComponent> Mesh;
+        bool WaveHit=false;
+    };
+    TArray<FCase> Cases;
+    int32 CaseContacts=0, LimbContacts=0;
+    void BuildCases();
+    bool PushCase(const FHitResult& Hit, FVector Direction);
+    FName NearCaseArm() const;
+    UFUNCTION() void CaseContact(UPrimitiveComponent* Part,AActor* OtherActor,UPrimitiveComponent* Other,
+        FVector Impulse,const FHitResult& Hit);
     // Lab-only state. Retain rigid pieces at rest so subsequent hits still find them.
     struct FShard {
         TWeakObjectPtr<class UProceduralMeshComponent> Mesh;

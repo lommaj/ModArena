@@ -378,12 +378,22 @@ void AImpactRig::Wave(float Dt)
     }
     for(auto& M:Flying){
         if(M.Droplet || M.WaveHit || !M.Part.IsValid()) continue;
-        const FVector D=M.Part->GetComponentLocation()+M.Pivot-BlastCenter;
+        auto* C=M.Rigid.Get();
+        const FVector D=(C?C->GetComponentLocation():M.JointPosition())-BlastCenter;
         if(D.Size()>WaveRadius) continue;
         M.WaveHit=true;
-        M.Resting=false;
-        M.Age=0;
-        M.Velocity=(M.Velocity+(D.GetSafeNormal()*172+FVector(45,0,135))*Load(D.Size())).GetClampedToMaxSize(820);
+        const FVector Kick=(D.GetSafeNormal()*172+FVector(45,0,135))*Load(D.Size());
+        if(C) C->AddImpulse(Kick,NAME_None,true);
+        else M.Launch((M.Velocity+Kick).GetClampedToMaxSize(820),FVector::ZeroVector);
+    }
+    for(auto& Item:Cases){
+        auto* C=Item.Mesh.Get();
+        if(!C || Item.WaveHit) continue;
+        const FVector D=C->GetComponentLocation()-BlastCenter;
+        if(D.Size()>WaveRadius) continue;
+        Item.WaveHit=true;
+        C->AddImpulseAtLocation((D.GetSafeNormal()*820+FVector(0,0,840))*Load(D.Size()),
+            C->GetComponentLocation()+FVector(-8,0,7));
     }
     for(auto& S:Shards){
         auto* C=S.Mesh.Get();

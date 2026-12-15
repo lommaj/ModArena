@@ -46,7 +46,7 @@ void ALabHUD::DrawHUD()
         DrawText(Lab->Slow?TEXT("T    0.2x SPEED"):TEXT("T    1.0x SPEED"),Lab->Slow?Hot:Accent,W-198*S,295*S,GEngine->GetMediumFont(),1.04f*S);
         DrawText(Lab->Zoom?TEXT("Z    RESET VIEW"):TEXT("Z    ZOOM HERE"),Accent,W-198*S,322*S,GEngine->GetMediumFont(),1.04f*S);
         DrawRect(Dark,0,H-54*S,W,54*S);
-        DrawText(TEXT("LMB  Hit / crack     RMB  Break     G  Glass     V  Move pane     1-3  Size     B  Wave     SHIFT+B  At cursor     TAB  Swap     R  Reset     F1  Arena"),FLinearColor::White,28*S,H-38*S,GEngine->GetMediumFont(),1.18f*S);
+        DrawText(TEXT("LMB  Hit / crack     RMB  Break     G  Glass     V  Pane     C  Cases     1-3  Size     B  Wave     SHIFT+B  At cursor     TAB  Swap     R  Reset     F1  Arena"),FLinearColor::White,28*S,H-38*S,GEngine->GetMediumFont(),1.18f*S);
     }
     FVector2D Center;
     auto* Controller=GetOwningPlayerController();
