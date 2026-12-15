@@ -112,6 +112,13 @@ void AGoreLab::BeginPlay()
         L->SetCastShadows(i==0);
         L->RegisterComponent();
     }
+    Preview=FParse::Param(FCommandLine::Get(),TEXT("LabPreview"));
+    if(Preview){
+        PC->bShowMouseCursor=false;
+        auto& Post=Cam->GetCameraComponent()->PostProcessSettings;
+        Post.bOverride_MotionBlurAmount=true;
+        Post.MotionBlurAmount=0;
+    }
     Survey=FParse::Param(FCommandLine::Get(),TEXT("LabSurvey"));
     Testing=Survey || FParse::Param(FCommandLine::Get(),TEXT("LabTest"));
     Rig->LabMode=true;
@@ -486,6 +493,7 @@ void AGoreLab::Tick(float Delta)
 {
     Super::Tick(Delta);
     if(!PC || !Rig || !Rig->Body) return;
+    if(Preview){ CapturePreview(); return; }
     if(PC->WasInputKeyJustPressed(EKeys::F1)){
         UGameplayStatics::SetGlobalTimeDilation(this,1.f);
         FString Options=TEXT("game=/Script/ModArena.ArenaMode");

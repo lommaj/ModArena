@@ -47,3 +47,9 @@ Reference revision `eecdc4b` on main. The Godot ragdoll code uses rigid debris. 
 ## Remaining differences
 
 UE projects contacts onto nearby triangles influenced by the same body region. The mark and lodged tip then follow the three animated vertices. If the mesh has no CPU-readable skin data or no matching triangle lies within 13 cm, the bone attachment remains active. Detached branches retain their marks. The test log reports triangle anchors and follow updates separately from total cuts. The pane uses a procedural pattern with a game stress threshold. Loose mannequin parts still have approximate floor contact. The screen ring visualizes a world-space event. Obstacle shielding, timber panels and material-specific clothing responses remain open. These interactions are local to the lab. The automated runs use muted audio.
+
+## Phone previews
+
+From the project root, run `.\BuildLab.ps1` and then `.\Tools\PreviewLab.ps1`. The opt-in `-LabPreview` path uses the normal glass and wave logic in an offscreen game session. It captures one glass break from two viewpoints, then resets for a separate wave. Playback is 0.4× speed, with 60 simulation ticks per second and 24 video frames per second. Audio and the interactive HUD are omitted.
+
+Each run writes a dated 400 × 500 looping GIF and 840 × 1050 H.264 MP4 under `Saved\Reviews`. The script checks capture success and decodes both outputs to count frames. Use `-EncodeOnly` to reuse the latest frames in `Saved\PreviewFrames` when adjusting labels. If needed, pass `-FFmpeg` with the path to an FFmpeg executable with drawtext and H.264 support and ffprobe in the same directory. The files stay on the workstation.

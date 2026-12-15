@@ -155,11 +155,14 @@ public:
     virtual void Tick(float Delta) override;
     UPROPERTY() TObjectPtr<AImpactRig> Rig;
     bool Slow=false, Zoom=false;
+    bool IsCapturingPreview() const { return Preview; }
     void SetLabView(bool SlowMotion,bool CloseUp,FVector Direction);
 private:
     UPROPERTY() TObjectPtr<APlayerController> PC;
     bool Testing = false;
     bool Survey = false;
+    bool Preview = false;
+    void CapturePreview();
     int32 Step = 0;
     float Clock = 0;
 };
