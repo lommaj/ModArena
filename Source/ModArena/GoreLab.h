@@ -51,17 +51,29 @@ public:
         FVector LongAxis = FVector::ZeroVector;
         float Length=0;
         bool Resting=false;
-        bool IsGlass=false;
+        bool WaveHit=false;
     };
     TArray<FMotion> Flying;
     // Lab-only state. Retain rigid pieces at rest so subsequent hits still find them.
     struct FShard {
-        TWeakObjectPtr<UStaticMeshComponent> Mesh;
-        FVector Start, LocalContact;
-        FName Bone;
-        float Age, Duration;
+        TWeakObjectPtr<class UProceduralMeshComponent> Mesh;
+        FVector Kick=FVector::ZeroVector, Spin=FVector::ZeroVector;
+        float Delay=-1, Speed=0, Width=0;
+        bool Free=false, Lodged=false, Touched=false, WaveHit=false, Framed=false;
+        TArray<int32> Neighbors;
     };
     TArray<FShard> Shards;
+    UPROPERTY() TObjectPtr<UMaterialInterface> PaneMaterial;
+    UPROPERTY() TObjectPtr<UMaterialInterface> EdgeMaterial;
+    FVector PaneCenter, PaneNormal;
+    int32 GroundHits=0, FrameHits=0, Released=0, BodyHits=0, Pattern=0;
+    bool bOffsetPane=false;
+    UFUNCTION() void GlassContact(UPrimitiveComponent* Part,AActor* OtherActor,UPrimitiveComponent* Other,
+        FVector Impulse,const FHitResult& Hit);
+    void BreakPane(FVector Point,bool Entire,bool Pressure=false);
+    void TickGlass(float Dt);
+    void Wave(float Dt);
+    bool IsPane(UPrimitiveComponent* Hit) const;
     struct FSpark {
         TWeakObjectPtr<UStaticMeshComponent> Mesh;
         FVector Velocity;
@@ -70,7 +82,7 @@ public:
     TArray<FSpark> Sparks;
     TWeakObjectPtr<class UPointLightComponent> Flare;
     TWeakObjectPtr<UStaticMeshComponent> Glass;
-    TArray<TWeakObjectPtr<UStaticMeshComponent>> Reflections;
+
     int32 Health=100, Embedded=0, LooseHits=0;
     bool LabMode=false, Blasted=false;
     FVector Contact=FVector::ZeroVector;
@@ -81,6 +93,9 @@ public:
     void BuildGlass();
     void Shatter();
     void Blast();
+    void BlastAt(FVector Center);
+    float WaveRadius=0;
+    bool WaveBody=false, WavePane=false;
     void EndReaction();
     void AnimateLab(float Dt);
     void ImpactAt(const FHitResult& Hit,bool Cut);

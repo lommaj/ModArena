@@ -120,7 +120,7 @@ void AGoreLab::BeginPlay()
 
 void AImpactRig::Rebuild()
 {
-    Shards.Reset(); Glass.Reset(); Reflections.Reset(); Sparks.Reset(); Flare.Reset();
+    Shards.Reset(); Glass.Reset(); WaveBody=WavePane=false; WaveRadius=0; Sparks.Reset(); Flare.Reset();
     ReactionBone=NAME_None;
     ReactionTime=MarkerTime=RingTime=0;
     Health=100; Embedded=LooseHits=0; Blasted=false;
@@ -278,8 +278,7 @@ void AImpactRig::Advance(float Delta)
         }
         C->SetWorldLocation(P-M.Pivot);
         if(Rest){
-            if(M.IsGlass) C->SetWorldRotation(FRotator(0,M.Velocity.Rotation().Yaw,90));
-            if(LabMode && !M.Droplet && !M.IsGlass) M.Resting=true;
+            if(LabMode && !M.Droplet) M.Resting=true;
             else Flying.RemoveAtSwap(i);
         }
     }
@@ -299,83 +298,6 @@ void AImpactRig::Tick(float Delta)
     Advance(Delta);
 }
 
-
-// Glass is a visual prop with a thin query collider. The bar and frame survive
-// shattering and never occlude a cursor trace against the character.
-void AImpactRig::BuildGlass()
-{
-    const FVector Center(-45,-114,101);
-    auto BoxAt=[&](FVector At,FVector Size,FLinearColor Tint){
-        auto* C=Shape(At,Size,Tint);
-        C->SetStaticMesh(Box);
-        return C;
-    };
-    const FLinearColor Frame(.09f,.15f,.20f), Rim(.32f,.93f,1.f);
-    BoxAt({-45,-114,3},{37,97,6},Frame);
-    for(double Sign:{-1.,1.}){
-        BoxAt(Center+FVector(0,Sign*40,-6),{4,3,185},Frame);
-        BoxAt(Center+FVector(0,0,Sign*84),{4,82,3},Frame);
-        BoxAt(Center+FVector(-2,Sign*38,0),{.6,1.1,166},Rim);
-    }
-    auto* Pane=BoxAt(Center,{1,77,165},{.07f,.48f,.56f});
-    if(auto* GlassMat=LoadObject<UMaterialInterface>(nullptr,TEXT("/Engine/EngineDebugMaterials/M_SimpleTranslucent.M_SimpleTranslucent"))){
-        auto* Mat=UMaterialInstanceDynamic::Create(GlassMat,this);
-        Mat->SetVectorParameterValue(TEXT("Color"),FLinearColor(.14f,.59f,.78f,.32f));
-        Mat->SetScalarParameterValue(TEXT("Opacity"),.32f);
-        Pane->SetMaterial(0,Mat);
-    }
-    Pane->SetCastShadow(false);
-    Pane->SetCollisionEnabled(ECollisionEnabled::QueryOnly);
-    Pane->SetCollisionResponseToAllChannels(ECR_Ignore);
-    Pane->SetCollisionResponseToChannel(ECC_Visibility,ECR_Block);
-    Glass=Pane;
-    for(int i=0;i<3;++i){
-        auto* Streak=BoxAt(Center+FVector(-1,14-i*9.,37),{.32,i==1?2.1:.75,53.-i*6},Rim);
-        Streak->SetWorldRotation(FRotator(0,0,-28));
-        Reflections.Add(Streak);
-    }
-}
-
-void AImpactRig::Shatter()
-{
-    if(!Glass.IsValid()) return;
-    PlayLabSound(GetWorld(),ELabSound::Glass);
-    const FVector Center=Glass->GetComponentLocation();
-    Glass->DestroyComponent();
-    Glass.Reset();
-    for(auto& Streak:Reflections) if(Streak.IsValid()) Streak->DestroyComponent();
-    Reflections.Reset();
-    auto* Wedge=LoadObject<UStaticMesh>(nullptr,TEXT("/Engine/BasicShapes/Cone.Cone"));
-    FRandomStream Random(557);
-    const FName Samples[]={"spine_03","pelvis","head","lowerarm_r","thigh_r","spine_01","upperarm_r","calf_r"};
-    for(int i=0;i<43 && Effects.Num()<MaxEffects;i++){
-        const FVector Start=Center+FVector(0,Random.FRandRange(-35.f,35.f),Random.FRandRange(-77.f,77.f));
-        const bool TestContact=!Blasted && i<int32(UE_ARRAY_COUNT(Samples));
-        const float Length=TestContact?21.f:Random.FRandRange(7.f,19.f);
-        auto* Shard=Shape(Start,{5.4,1.8,Length},i%2?FLinearColor(.13f,.71f,1):FLinearColor(.72f,.96f,1));
-        Shard->SetStaticMesh(Wedge?Wedge:Box.Get());
-        Shard->SetCastShadow(false);
-        if(TestContact){
-            const FVector To=Body->GetBoneLocation(Samples[i]);
-            FHitResult Hit;
-            // Cast against the current animated physics shapes. Only a traced
-            // contact creates a damage event. A missed shard falls to the floor.
-            if(Body->LineTraceComponent(Hit,Start,To+(To-Start).GetSafeNormal()*20,FCollisionQueryParams::DefaultQueryParam)
-                && !Hit.BoneName.IsNone() && !Body->IsBoneHiddenByName(Hit.BoneName)){
-                const FVector Local=Body->GetSocketTransform(Hit.BoneName).InverseTransformPosition(Hit.ImpactPoint);
-                Shards.Add({Shard,Start,Local,Hit.BoneName,0,.18f+.018f*i});
-                continue;
-            }
-        }
-        Shard->SetWorldRotation(Random.VRand().Rotation());
-        const FVector Kick(Random.FRandRange(-100.f,155.f),Random.FRandRange(-120.f,221.f),Random.FRandRange(20.f,180.f));
-        FMotion M{Shard,Blasted?Kick+FVector(-24,-132,65):Kick,FVector::ZeroVector,1};
-        M.IsGlass=true;
-        Flying.Add(M);
-    }
-    Status=TEXT("GLASS   /   FRACTURE");
-    UE_LOG(LogTemp,Display,TEXT("LAB glass shatter contacts=%d"),Shards.Num());
-}
 
 void AImpactRig::Hurt(int32 Amount)
 {
@@ -420,32 +342,8 @@ void AImpactRig::AnimateLab(float Dt)
         if(ReactionTime<=0 || Fallen) EndReaction();
         else Body->SetAllBodiesBelowPhysicsBlendWeight(ReactionBone,.8f*FMath::Min(1.f,ReactionTime/.21f));
     }
-    for(int i=Shards.Num()-1;i>=0;--i){
-        auto& Shard=Shards[i];
-        auto* C=Shard.Mesh.Get();
-        if(!C){ Shards.RemoveAtSwap(i); continue; }
-        if(Body->IsBoneHiddenByName(Shard.Bone)){
-            FMotion M{C,FVector(0,90,25),FVector::ZeroVector,1}; M.IsGlass=true;
-            Flying.Add(M); Shards.RemoveAtSwap(i); continue;
-        }
-        Shard.Age+=Dt;
-        const float T=FMath::Min(Shard.Age/Shard.Duration,1.f);
-        const FVector Point=Body->GetSocketTransform(Shard.Bone).TransformPosition(Shard.LocalContact);
-        const FVector Dir=(Point-Shard.Start).GetSafeNormal();
-        C->SetWorldLocationAndRotation(FMath::Lerp(Shard.Start,Point-Dir*7.,T),FQuat::FindBetweenNormals(FVector::UpVector,Dir));
-        if(T>=1.f){
-            C->AttachToComponent(Body,FAttachmentTransformRules::KeepWorldTransform,Shard.Bone);
-            ++Embedded;
-            Hurt(6);
-            Spray(Point,-Dir,5);
-            OnImpact(Shard.Bone,Point,false);
-            MarkerTime=.2f;
-            Contact=Point;
-            Status=FString::Printf(TEXT("GLASS   /   %d EMBEDDED"),Embedded);
-            UE_LOG(LogTemp,Display,TEXT("LAB glass embedded %s hp=%d"),*Shard.Bone.ToString(),Health);
-            Shards.RemoveAtSwap(i);
-        }
-    }
+    Wave(Dt);
+    TickGlass(Dt);
 }
 
 void AImpactRig::Spray(FVector Point,FVector Normal,int32 Count)
@@ -471,13 +369,18 @@ void AImpactRig::Gibs(FVector At,int32 Count)
 
 void AImpactRig::Blast()
 {
+    BlastAt(Body->GetBoneLocation(TEXT("spine_03")));
+}
+
+void AImpactRig::BlastAt(FVector Center)
+{
     if(Blasted) return;
     PlayLabSound(GetWorld(),ELabSound::Blast);
     Blasted=true;
     EndReaction();
-    BlastCenter=Body->GetBoneLocation(TEXT("spine_03"));
+    BlastCenter=Center;
     RingTime=.55f;
-    if(Glass.IsValid()) Shatter();
+
     auto* Flash=NewObject<UPointLightComponent>(this);
     Flash->SetMobility(EComponentMobility::Movable);
     Flash->SetWorldLocation(BlastCenter-FVector(34,0,0));
@@ -503,25 +406,13 @@ void AImpactRig::Blast()
         if(Fire) C->SetMaterial(0,Fire);
         Sparks.Add({C,Dir*Burst.FRandRange(215.f,465.f),float(Burst.FRandRange(.28f,.51f))});
     }
-    for(FName Bone:{FName("upperarm_l"),FName("upperarm_r"),FName("thigh_l"),FName("thigh_r"),FName("head")})
-        Strike(Bone,Body->GetBoneLocation(Bone),true);
-    for(auto& M:Flying){
-        if(M.Droplet || M.IsGlass || !M.Part.IsValid()) continue;
-        const auto Point=M.Part->GetComponentLocation()+M.Pivot;
-        M.Resting=false; M.Age=0;
-        M.Velocity=(Point-BlastCenter).GetSafeNormal()*240+FVector(45,0,220);
-    }
-    Gibs(BlastCenter,20);
-    Collapse({116,0,190});
-    Health=0;
-    Status=TEXT("SHOCKWAVE   /   RESET  R");
-    UE_LOG(LogTemp,Display,TEXT("LAB shockwave removed=%d loose=%d"),Removed.Num(),LooseCount());
+    Status=TEXT("SHOCKWAVE");
 }
 
 int32 AImpactRig::LooseCount() const
 {
     int32 Count=0;
-    for(const auto& M:Flying) if(!M.IsGlass && !M.Droplet && M.Part.IsValid()) ++Count;
+    for(const auto& M:Flying) if(!M.Droplet && M.Part.IsValid()) ++Count;
     return Count;
 }
 
@@ -532,7 +423,7 @@ bool AImpactRig::HitLoose(FVector Start,FVector End,bool Break)
     FVector At{};
     for(int i=0;i<Flying.Num();++i){
         const auto& M=Flying[i];
-        if(M.Droplet || M.IsGlass || !M.Part.IsValid()) continue;
+        if(M.Droplet || !M.Part.IsValid()) continue;
         const FVector A=M.Part->GetComponentLocation()+M.Pivot;
         FVector OnRay,OnPart;
         FMath::SegmentDistToSegmentSafe(Start,End,A,A+M.LongAxis*M.Length,OnRay,OnPart);
@@ -597,10 +488,10 @@ void AGoreLab::Tick(float Delta)
     }
     if(Testing){
         Clock+=Delta;
-        const float Delay=Step%12==9?.16f:(Survey && (Step==0 || Step==5)?1.5f:.45f);
+        const float Delay=Step%17==9?.16f:(Survey && (Step==0 || Step==5)?1.5f:.45f);
         if(Clock<Delay) return;
         Clock=0;
-        const int Phase=Step++%12;
+        const int Phase=Step++%17;
         auto Shot=[&](const TCHAR* Label){
             if(Survey) FScreenshotRequest::RequestScreenshot(FPaths::ProjectSavedDir()/FString::Printf(TEXT("Lab_%s.png"),Label),true,false);
         };
@@ -651,14 +542,15 @@ void AGoreLab::Tick(float Delta)
         }else if(Phase==5){
             Rig->Shatter();
         }else if(Phase==6){
-            if(Rig->Glass.IsValid() || Rig->Embedded<1 || Rig->Health!=100-6*Rig->Embedded)
+            UE_LOG(LogTemp,Display,TEXT("LAB Chaos released=%d body=%d embedded=%d floor=%d frame=%d"),Rig->Released,Rig->BodyHits,Rig->Embedded,Rig->GroundHits,Rig->FrameHits);
+            if(Rig->Glass.IsValid() || Rig->Released!=Rig->Shards.Num() || Rig->Embedded<1 || Rig->Health!=FMath::Max(0,100-4*Rig->Embedded))
                 UE_LOG(LogTemp,Error,TEXT("LAB shard damage failed"));
             Shot(TEXT("Glass"));
         }else if(Phase==7){
             Rig->Rebuild();
         }else if(Phase==8){
             Rig->Blast();
-            if(Rig->Glass.IsValid() || Rig->Sparks.Num()!=30 || !Rig->Flare.IsValid())
+            if(Rig->Sparks.Num()!=30 || !Rig->Flare.IsValid())
                 UE_LOG(LogTemp,Error,TEXT("LAB world blast failed"));
         }else if(Phase==9){
             Shot(TEXT("Shockwave"));
@@ -666,16 +558,43 @@ void AGoreLab::Tick(float Delta)
             if(!Rig->Fallen || Rig->Health!=0 || Rig->Removed.Num()!=5 || Rig->LooseCount()<20 || Rig->Effects.Num()>AImpactRig::MaxEffects)
                 UE_LOG(LogTemp,Error,TEXT("LAB blast failed"));
             Shot(TEXT("Fragments"));
+        }else if(Phase==11){
+            if(Rig->Flare.IsValid() || Rig->Sparks.Num() || !Rig->Released || Rig->GroundHits<1) UE_LOG(LogTemp,Error,TEXT("LAB effect cleanup failed"));
+            Rig->bOffsetPane=true;
+            Rig->Rebuild();
+        }else if(Phase==12){
+            Rig->BreakPane(Rig->PaneCenter+FVector(0,0,37),false);
+        }else if(Phase==13){
+            if(Rig->Released<1 || Rig->Released>=Rig->Shards.Num())
+                UE_LOG(LogTemp,Error,TEXT("LAB local fracture failed"));
+            Shot(TEXT("Crack"));
+        }else if(Phase==14){
+            Rig->Shatter();
+        }else if(Phase==15){
+            Shot(TEXT("Miss"));
         }else{
-            if(Rig->Flare.IsValid() || Rig->Sparks.Num() || Rig->Shards.Num()) UE_LOG(LogTemp,Error,TEXT("LAB effect cleanup failed"));
+            UE_LOG(LogTemp,Display,TEXT("LAB offset released=%d body=%d embedded=%d floor=%d health=%d"),Rig->Released,Rig->BodyHits,Rig->Embedded,Rig->GroundHits,Rig->Health);
+            if(Rig->Released!=Rig->Shards.Num() || Rig->GroundHits<4 || Rig->Health!=100 || Rig->Embedded)
+                UE_LOG(LogTemp,Error,TEXT("LAB offset failed"));
+            Rig->bOffsetPane=false;
             if(!Rig->Model && !Survey){Rig->Model=1; Rig->Rebuild();}
             else{UE_LOG(LogTemp,Display,TEXT("LAB test complete")); FPlatformMisc::RequestExit(false);}
         }
         return;
     }
     if(PC->WasInputKeyJustPressed(EKeys::Tab)){ Rig->Model=1-Rig->Model; Rig->Rebuild(); return; }
-    if(PC->WasInputKeyJustPressed(EKeys::R)){ Rig->Rebuild(); return; }
-    if(PC->WasInputKeyJustPressed(EKeys::B)) Rig->Blast();
+    if(PC->WasInputKeyJustPressed(EKeys::R)){ ++Rig->Pattern; Rig->Rebuild(); return; }
+    if(PC->WasInputKeyJustPressed(EKeys::V)){
+        Rig->bOffsetPane=!Rig->bOffsetPane;
+        Rig->Rebuild();
+        return;
+    }
+    if(PC->WasInputKeyJustPressed(EKeys::B)){
+        FHitResult Target;
+        if(PC->IsInputKeyDown(EKeys::LeftShift) && PC->GetHitResultUnderCursor(ECC_Visibility,false,Target))
+            Rig->BlastAt(Target.ImpactPoint);
+        else Rig->Blast();
+    }
     if(PC->WasInputKeyJustPressed(EKeys::G)) Rig->Shatter();
     bool Cut=PC->WasInputKeyJustPressed(EKeys::RightMouseButton);
     if(Cut || PC->WasInputKeyJustPressed(EKeys::LeftMouseButton)){
@@ -685,7 +604,7 @@ void AGoreLab::Tick(float Delta)
         const FVector End=Start+Ray*2500;
         const bool Hit=GetWorld()->LineTraceSingleByChannel(H,Start,End,ECC_Visibility);
         if(Rig->HitLoose(Start,Hit?H.ImpactPoint:End,Cut)) return;
-        if(Hit && Rig->Glass.IsValid() && H.GetComponent()==Rig->Glass.Get()) Rig->Shatter();
+        if(Hit && Rig->IsPane(H.GetComponent())) Rig->BreakPane(H.ImpactPoint,Cut);
         else if(Hit && H.GetComponent()==Rig->Body) Rig->ImpactAt(H,Cut);
     }
 }
@@ -711,7 +630,7 @@ void ALabHUD::DrawHUD()
     DrawText(FString::Printf(TEXT("LOOSE      %02d"),Rig->LooseCount()),Accent,W-198*S,151*S,GEngine->GetMediumFont(),1.06f*S);
     DrawText(FString::Printf(TEXT("SHARDS    %02d"),Rig->Embedded),Accent,W-198*S,177*S,GEngine->GetMediumFont(),1.06f*S);
     DrawRect(Dark,0,H-54*S,W,54*S);
-    DrawText(TEXT("LMB  Hit / kick      RMB  Sever / break      G  Shatter glass      B  Shockwave      TAB  Swap      R  Reset      F1  Arena"),FLinearColor::White,28*S,H-38*S,GEngine->GetMediumFont(),1.18f*S);
+    DrawText(TEXT("LMB  Hit / crack     RMB  Break     G  Glass     V  Move pane     B  Blast     SHIFT+B  At cursor     TAB  Swap     R  Reset     F1  Arena"),FLinearColor::White,28*S,H-38*S,GEngine->GetMediumFont(),1.18f*S);
     FVector2D Center;
     auto* Controller=GetOwningPlayerController();
     if(!Controller) return;
