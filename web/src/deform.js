@@ -135,9 +135,28 @@ export function faceMotion(part,source,scale,landmarks) {
       return expression(x,height,z+dz)
     }
   }
+  const weighted=source.userData.motion
   const head=deform(source,mask,fit)
   const gaze=eyes(part.node,source,scale,landmarks)
-  return state=>{head(state);gaze(state)}
+  // A changed expression needs fresh skinned positions. Remember values,
+  // not the face object, which the animator mutates in place.
+  let version,blink,strain,jaw,side,look
+  const changed=f=>!f || f.blink!==blink || f.strain!==strain || f.jaw!==jaw || f.side!==side
+  if(weighted)weighted.faceChanged=changed
+  return state=>{
+    const update=version!==source.attributes.position.version || changed(state)
+    if(update) {
+      head(state)
+      version=source.attributes.position.version
+      if(weighted)weighted.positionVersion=version
+      blink=state.blink
+      strain=state.strain
+      jaw=state.jaw
+      side=state.side
+    }
+    if(update || look!==state.gaze)gaze(state)
+    look=state.gaze
+  }
 }
 
 export function skinMotion(rig,m) {

@@ -151,23 +151,43 @@ function animatePiece(owner,{geometry,links}) {
   const {position,normal}=geometry.attributes
   const rest=position.array.slice(),normals=normal.array.slice()
   const offset=new Float32Array(rest.length)
-  geometry.userData.motion={rest,offset}
+  const motion=geometry.userData.motion={rest,offset}
   const relative=new T.Matrix4(),inv=new T.Matrix4()
   const sphere=geometry.boundingSphere??=new T.Sphere()
   const box=geometry.boundingBox
-  for(const link of links)link.bind=link.target.inverse.clone().multiply(owner.bind)
-  return ()=>{
+  let normalVersion
+  for(const link of links) {
+    link.bind=link.target.inverse.clone().multiply(owner.bind)
+    link.transform=new T.Matrix4()
+    link.connected=false
+  }
+  return face=>{
     const p=owner.part,root=component(p)
+    // Damage and restore write both the offset and the position attribute.
+    // Keep the buffers untouched when the entire local blend is unchanged.
+    let changed=position.version!==motion.positionVersion || normal.version!==normalVersion || motion.faceChanged?.(face)
     inv.copy(p.node.matrixWorld).invert()
+    for(const link of links) {
+      const part=link.target.part
+      const connected=component(part)===root
+      if(connected!==link.connected)changed=true
+      link.connected=connected
+      if(!connected)continue
+      relative.multiplyMatrices(inv,part.node.matrixWorld).multiply(link.bind)
+      if(!relative.equals(link.transform)) {
+        link.transform.copy(relative)
+        changed=true
+      }
+    }
+    if(!changed)return
     const a=position.array,b=normal.array
     for(let i=0;i<a.length;i++)a[i]=rest[i]+offset[i]
     b.set(normals)
-    for(const {target,affected,bind} of links) {
-      if(component(target.part)!==root)continue
-      relative.multiplyMatrices(inv,target.part.node.matrixWorld).multiply(bind)
+    for(const {affected,connected,transform} of links) {
+      if(!connected)continue
       // All runtime joint transforms are rigid. Positions and normals share
       // the linear delta R - I, with translation applied only to positions.
-      const e=relative.elements,xx=e[0]-1,yy=e[5]-1,zz=e[10]-1
+      const e=transform.elements,xx=e[0]-1,yy=e[5]-1,zz=e[10]-1
       for(let j=0;j<affected.length;j+=2) {
         const i=affected[j]*3,w=affected[j+1]
         const x=rest[i],y=rest[i+1],z=rest[i+2]
@@ -181,6 +201,8 @@ function animatePiece(owner,{geometry,links}) {
       }
     }
     position.needsUpdate=normal.needsUpdate=true
+    motion.positionVersion=position.version
+    normalVersion=normal.version
     // One scan of the updated buffer bounds both picking and frustum culling.
     let lx=Infinity,ly=Infinity,lz=Infinity,hx=-Infinity,hy=-Infinity,hz=-Infinity
     for(let i=0;i<a.length;i+=3) {
@@ -198,8 +220,8 @@ export function importedMotion(slots) {
   const updates=[]
   for(const slot of slots.values())for(const piece of slot.pieces)
     if(piece.links.length)updates.push(animatePiece(slot,piece))
-  return ()=>{
+  return face=>{
     for(const {part} of slots.values())if(!part.parent || part.body)part.node.updateMatrixWorld(true)
-    for(const update of updates)update()
+    for(const update of updates)update(face)
   }
 }
