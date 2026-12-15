@@ -146,8 +146,9 @@ export function contacts(sound,subjects,patches=null,world=null) {
         if(ankle.body || ankle.cut)return
         point.setFromMatrixPosition(ankle.node.matrixWorld)
         point.y-=rig.soles[i]
-        const lifting=point.y>.012 && !boots.has(ankle)
-        const landing=point.y<.004 && boots.delete(ankle)
+        const floor=rig.hips.offset.y+(rig.motion?.supportHeights?.[i]??0)
+        const lifting=point.y-floor>.012 && !boots.has(ankle)
+        const landing=point.y-floor<.004 && boots.delete(ankle)
         if(lifting)boots.add(ankle)
         if(landing && !silent)sound.step(point,rig.motion?.speed?Math.max(1.5,rig.motion.speed):1,floorType(point))
         if(patches && (landing || lifting)) {
@@ -155,7 +156,7 @@ export function contacts(sound,subjects,patches=null,world=null) {
           // in case the pool spread under a planted foot during the stance.
           const m=ankle.node.matrixWorld
           sole.copy(ankle.center).setY(-rig.soles[i]).applyMatrix4(m)
-          sole.y=rig.hips.offset.y
+          sole.y=floor
           patches.footprint(ankle,sole,Math.atan2(-m.elements[8],-m.elements[10]),lifting)
         }
       })

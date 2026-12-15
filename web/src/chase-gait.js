@@ -1,7 +1,10 @@
 import { MathUtils } from 'three/webgpu'
 import { vec } from './mesh.js'
+import { stairs,stairHeight } from './stairs.js'
 
 const {clamp,damp,smoothstep}=MathUtils
+const commitPhase=.62
+const edgeLift=t=>smoothstep(t,0,.2)*(1-smoothstep(t,.58,1))
 const wrap=a=>Math.atan2(Math.sin(a),Math.cos(a))
 
 // Steering owns the path. Only a swinging boot may follow a change of course.
@@ -9,10 +12,27 @@ const wrap=a=>Math.atan2(Math.sin(a),Math.cos(a))
 export function chaseGait(rig,pose) {
   const base=rig.hips.offset
   const leg=Math.min(...rig.limbs.map(({knee,ankle})=>-knee.offset.y-ankle.offset.y))
-  const boots=rig.limbs.map(({s})=>({s,from:vec(),to:vec(),point:vec()}))
-  const step={feet:[vec(),vec()],pitch:[0,0],heading:[0,0],brace:0,lift:0}
+  const boots=rig.limbs.map(({s,ankle})=>({s,ankle,from:vec(),to:vec(),point:vec(),landing:vec()}))
+  const step={feet:[vec(),vec()],support:[0,0],pitch:[0,0],heading:[0,0],brace:0,lift:0}
   const goal=vec()
   let x,z,yaw,phase,next,rate,activity,cycling
+  // Fit the entire sole on the tread, accounting for the distance from the
+  // ankle pivot to the centre of the boot. The ground below the catwalk is
+  // also traversable, so the path must explicitly be on the upper route.
+  function place(point,boot,heading) {
+    point.y=pose.y??0
+    if(!pose.onStairs)return
+    const {center,size}=boot.ankle,c=Math.cos(heading),s=Math.sin(heading)
+    const soleZ=point.z+center.z*c-center.x*s
+    const radius=.5*(size.z*Math.abs(c)+size.x*Math.abs(s))+.015
+    const n=clamp(Math.ceil((stairs.start-soleZ)/stairs.run),0,stairs.count)
+    const edge=stairs.start-n*stairs.run
+    const near=n===stairs.count?-Infinity:edge+radius
+    const far=n===0?Infinity:edge+stairs.run-radius
+    point.z+=clamp(soleZ,near,far)-soleZ
+    point.y=n*stairs.rise
+  }
+
   function reset() {
     x=pose.x
     z=pose.z
@@ -24,6 +44,7 @@ export function chaseGait(rig,pose) {
       const width=boot.s*.15*rig.hips.scale.x
       boot.point.set(x+width*Math.cos(yaw),0,z-width*Math.sin(yaw))
       boot.heading=yaw+boot.s*.11
+      place(boot.point,boot,boot.heading)
       boot.swing=false
     }
   }
@@ -34,6 +55,8 @@ export function chaseGait(rig,pose) {
     boot.duration=duration
     boot.height=height
     boot.direction=boot.heading
+    boot.placed=false
+    boot.climbing=pose.onStairs
     boot.swing=true
   }
 
@@ -46,6 +69,10 @@ export function chaseGait(rig,pose) {
     step.x=x-base.x
     step.z=z-base.z
     step.yaw=yaw
+    step.elevation=pose.y??0
+    // The continuous stair ramp runs half a riser beneath the centre of
+    // each step. Ease the correction in and out at the two landings.
+    if(pose.onStairs)step.elevation=stairHeight(z-stairs.run*.5)
     step.speed=pose.speed
     const speed=Math.hypot(vx,vz)
     const run=smoothstep(speed,1.45,3.1)
@@ -63,6 +90,8 @@ export function chaseGait(rig,pose) {
     const width=(.15-.043*run)*rig.hips.scale.x
     if(moving)rate=Math.max((1.32+.58*speed)*.87/leg,Math.min(4.6,Math.abs(turn)*.85))
     else rate=Math.max(rate,2.6)
+    // Shorter strides make room for higher knee lift while climbing.
+    if(pose.onStairs)rate=Math.max(rate,Math.abs(vz)/(2*stairs.run))
     if(cycling) {
       phase+=rate*dt
       // Push off early if acceleration would drag a planted leg past its
@@ -81,7 +110,9 @@ export function chaseGait(rig,pose) {
       let free=1,worst=0
       for(let i=0;i<2;i++) {
         const b=boots[i]
-        const distance=Math.hypot(b.point.x-x-b.s*width*Math.cos(yaw),b.point.z-z+b.s*width*Math.sin(yaw))
+        goal.set(x+b.s*width*Math.cos(yaw),0,z-b.s*width*Math.sin(yaw))
+        place(goal,b,yaw+b.s*.11)
+        const distance=b.point.distanceTo(goal)
         const error=Math.max(distance,.2*Math.abs(wrap(yaw+b.s*.11-b.heading)))
         if(error>worst){worst=error;free=i}
       }
@@ -104,7 +135,9 @@ export function chaseGait(rig,pose) {
         const t=u*u*(3-2*u)
         // Aim at the middle of the next support interval. Re-plan as the
         // runner turns, easing out corrections just before touchdown.
-        const ahead=((1-u)*b.duration+half)/rate
+        // Descending, land closer to the hips to keep the lower knee bent.
+        const lead=pose.onStairs && vz>0?.44:1
+        const ahead=((1-u)*b.duration+half*lead)/rate
         const bend=clamp(turn*ahead,-.9,.9)
         const c=Math.cos(bend*.5),s=Math.sin(bend*.5)
         goal.set(x+(vx*c+vz*s)*ahead+side*width*Math.cos(yaw+bend),
@@ -120,15 +153,44 @@ export function chaseGait(rig,pose) {
           b.to.lerp(goal,weight)
           b.facing+=wrap(yaw+angle-b.facing)*weight
         }
-        b.point.lerpVectors(b.from,b.to,t)
-        b.heading=b.direction+(b.facing-b.direction)*t
+        goal.copy(b.to)
+        goal.y=pose.y??0
+        if(u<commitPhase && pose.onStairs)b.climbing=true
+        if(b.climbing) {
+          // Select a tread once, near mid-swing. A late turn must not switch
+          // the landing to the adjacent step as the boot takes weight.
+          if(!b.placed && u>=commitPhase) {
+            place(b.landing.copy(b.to),b,b.facing)
+            b.placed=true
+          }
+          goal.y=stairHeight(goal.z-stairs.run*.5)
+          if(b.placed) {
+            const seat=smoothstep(u,commitPhase,.93)
+            goal.z+=(b.landing.z-goal.z)*seat
+            goal.y+=(b.landing.y-goal.y)*seat
+          }
+        }
+        const rise=goal.y-b.from.y
+        const uphill=smoothstep(rise,0,stairs.rise),downhill=smoothstep(-rise,0,stairs.rise)
+        const reach=b.climbing?smoothstep(u,.18*uphill,1-.18*downhill):t
+        b.point.lerpVectors(b.from,goal,reach)
+        b.point.y=b.from.y+rise*t
+        b.heading=b.direction+(b.facing-b.direction)*reach
         const injury=both+Math.max(0,limp*side)
         const arc=16*u*u*(1-u)*(1-u)*b.height*(1-.38*injury)
         height=leg*arc*(.11+.19*step.run+.024*(1-2*u))
         pitch=arc*(.11+.30*(1-2*u)+.74*step.run*(1-u))
+        if(b.climbing) {
+          // Lift early going up, keep the heel high going down. Slow and
+          // injured steps still have to clear the vertical face.
+          const edge=uphill*edgeLift(u)+downhill*edgeLift(1-u)
+          height=Math.max(height,(stairs.rise+.04)*edge)
+          pitch*=.36
+        }
         b.swing=u<1
       }
-      step.feet[i].set(b.point.x-base.x,rig.soles[i]+height,b.point.z-base.z)
+      step.support[i]=b.point.y
+      step.feet[i].set(b.point.x-base.x,rig.soles[i]+b.point.y+height,b.point.z-base.z)
       step.heading[i]=b.heading
       step.pitch[i]=pitch
     }
