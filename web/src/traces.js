@@ -51,24 +51,25 @@ export function traces(scene,rig,m,obstacles,cfg,profile,sharedStains=null,debri
     for(const child of obj.children)child.userData.part=part
     return obj
   }
-  function mark(p,point,normal,obj,opened=false) {
+  function mark(p,point,normal,obj,opened=false,glass=null) {
     // A second impact can shed more pieces from an already loose section.
-    if(!opened && p.cut)scatter(p,point,normal,Math.min(3,cfg.damage.gibs??6))
+    if(!opened && !glass && p.cut)scatter(p,point,normal,Math.min(3,cfg.damage.gibs??6))
     // Allow additional marks on a fallen section, with a per-part upper bound.
-    if(p.hits<=Math.max(4,cfg.damage.breakAfter)) {
+    if(glass || p.hits<=Math.max(4,cfg.damage.breakAfter)) {
       const q=p.node.getWorldQuaternion(new T.Quaternion()).invert()
       const spot=p.node.worldToLocal(point.clone())
       const axis=normal.clone().applyQuaternion(q)
       if(p.surface==='plate')mount(p,fracture(m,random),spot,axis)
       else {
-        flesh.damage(p,spot,axis,.037,false)
-        injuries.add(p,obj,spot,axis)
-        const source=new T.Object3D()
+        flesh.damage(p,spot,axis,glass?.026:.037,false)
+        injuries.add(p,obj,spot,axis,!!glass)
+        const source=glass?.shard??new T.Object3D()
         source.position.copy(spot)
         source.quaternion.setFromUnitVectors(forward,axis)
         p.node.add(source)
         marks.push(source)
         bleed(source,.016,true)
+        return source
       }
     }
   }
@@ -120,8 +121,8 @@ export function traces(scene,rig,m,obstacles,cfg,profile,sharedStains=null,debri
     a.chip=chip
     return a.v
   }
-  function burst(point,dir,split,surface) {
-    const count=Math.min(cfg.damage.particles,spray.length)
+  function burst(point,dir,split,surface,limit=spray.length) {
+    const count=Math.min(cfg.damage.particles,spray.length,limit)
     active=Math.min(active,spray.length-count)
     for(let i=0;i<count;i++) {
       const chip=(surface==='plate'||surface==='vest') && i<Math.ceil(count*.19)

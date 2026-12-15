@@ -69,7 +69,8 @@ export function studyView(script,id,callbacks) {
   el('saveStats').onclick=()=>{
     const {frames,p50,p95,...physics}=stats.snapshot()
     const report={version:1,kind:'study-result',study:id,tick:clock.time,hz:HZ,speed:clock.speed,
-      ...callbacks.settings(),barrier:stage?.enabled,material:stage?.material,broken:stage?.broken,physics,frames,p50Ms:p50,p95Ms:p95,
+      ...callbacks.settings(),barrier:stage?.enabled,material:stage?.material,broken:stage?.broken,
+      glassCuts:stage?.glass?.cuts,lodgedShards:stage?.glass?.embedded,physics,frames,p50Ms:p50,p95Ms:p95,
       frameIntervalsMs:stats.intervals()}
     const link=document.createElement('a')
     link.href=URL.createObjectURL(new Blob([JSON.stringify(report,null,2)],{type:'application/json'}))

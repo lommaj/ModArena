@@ -98,6 +98,10 @@ To make a variation, copy [materials.json](public/studies/materials.json), keep 
 
 The [panel stage](src/panel-stage.js) generates a fixed fracture pattern for comparison. It reuses 40 glass meshes or 16 timber meshes and creates their rigid bodies only at release. Both materials collide with the world and character. Glass pieces skip collisions with one another to keep thin overlapping edges stable. Animated parts deflect debris until their ragdoll bodies take over. Panel pieces count as rigid bodies in the stats display.
 
+[Inspect glass impacts on Vega](http://127.0.0.1:5174/?ridge&study=materials&character=vega&size=large&material=glass&tick=140&focus=1). Press **F** to switch between the impact and the wide view. Use **,** and **.** to step. The [slow motion clip](../docs/benchmarks/engine/glass-impact.mp4) shows both angles. The HUD and JSON report count cuts and lodged shards.
+
+The [contact handler](src/glass-contacts.js) matches Rapier contact points to the struck region's posed triangles. Glancing hits can leave cuts. A more direct hit can leave a smaller glass tip bound to the animated triangle. The original flying body is retired in that case. A shard cuts only once, with a budget of three cuts per region, twelve cuts and eight embedded tips per panel. Plate surfaces deflect glass. Wounds affect the character's pose and subsequent damage without repeatedly advancing the direct-hit counter.
+
 ### Measure playback
 
 Press **D** in any study or add `&stats`. The panel shows current and peak rigid body and fragment counts. Rigid body counts include sleeping bodies and the four cases. A full three-character fall in the barrier test uses 49 bodies. The 72 cosmetic fragments have a separate budget.

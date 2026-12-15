@@ -1,8 +1,17 @@
 import {test} from 'node:test'
+import { readFile } from 'node:fs/promises'
 import assert from 'node:assert/strict'
 import * as T from 'three/webgpu'
 import R from '@dimforge/rapier3d-compat'
 import { panelStage } from '../src/panel-stage.js'
+import { parseCharacter } from '../src/glb.js'
+import { retarget } from '../src/retarget.js'
+import { buildSoldier } from '../src/soldier.js'
+import { ragdoll } from '../src/ragdoll.js'
+import { traces } from '../src/traces.js'
+import { glassHit } from '../src/study-hit.js'
+import config from '../public/mods/foundry.json' with {type:'json'}
+import vega from '../public/characters/vega.json' with {type:'json'}
 import { waveField,waveSizes } from '../src/shockwave.js'
 import { vec,metal } from '../src/mesh.js'
 import { STEP } from '../src/config.js'
@@ -31,7 +40,7 @@ function setup(t) {
       for(const p of stage.props)if(p.body)assert.ok(vec().copy(p.body.linvel()).length()<20)
     }
   }
-  return {stage,scene,world,boxes,sample,hit,step}
+  return {stage,scene,world,boxes,sample,hit,step,m}
 }
 
 test('the panel script requires stationary characters',()=>{
@@ -122,4 +131,84 @@ test('debris collides with posed limbs until the actual rigid bodies take over',
   stage.beforeStep(rig)
   stage.reset()
   assert.equal(world.colliders.len(),4)
+})
+
+test('glass follows Vega through recoil, ragdoll and a second pulse, then releases on rewind',async t=>{
+  const {stage,world,scene,boxes,m,hit}=setup(t)
+  const {soldier}=vega,cfg={...config,soldier}
+  const file=await readFile(new URL('../public/models/'+soldier.model,import.meta.url))
+  const source=await parseCharacter(file.buffer.slice(file.byteOffset,file.byteOffset+file.byteLength),{geometryOnly:true})
+  const rig=withCanvas(()=>buildSoldier(scene,m,cfg,boxes,retarget(source,soldier)))
+  const doll=ragdoll(scene,world,rig,cfg.damage.breakAfter)
+  const fx=withCanvas(()=>traces(scene,rig,m,boxes,cfg,()=>cfg.modes.arena))
+  const eye=vec(0,1.62,3),events=[]
+  let released=0
+  function advance(n) {
+    withCanvas(()=>{
+      for(let i=0;i<n;i++) {
+        rig.motion.update(STEP,eye,false,cfg.modes.arena.stepSeconds)
+        if(!rig.hips.body)doll.sample(STEP)
+        stage.beforeStep(rig)
+        doll.step()
+        stage.sync(event=>{
+          const source=glassHit({rig,fx},event)
+          assert.equal(source.parent,event.part.node)
+          if(event.shard) {
+            assert.equal(source,event.shard)
+            source.children[0].geometry.addEventListener('dispose',()=>released++)
+          }
+          events.push(event)
+        })
+        fx.step(STEP)
+      }
+      rig.bend()
+      fx.draw(n*STEP)
+    })
+  }
+  advance(63)
+  hit('large')
+  advance(75)
+  const lodged=events.filter(e=>e.shard)
+  assert.ok(lodged.length>1 && lodged.length<=8)
+  assert.ok(lodged.length<events.length && events.length<=12)
+  assert.equal(stage.glass.cuts,events.length)
+  assert.equal(stage.glass.embedded,lodged.length)
+  assert.equal(world.bodies.len(),40-lodged.length)
+  assert.ok(rig.parts.every(p=>p.hits<=1 && !p.cut))
+  assert.ok(rig.parts.filter(p=>p.hits).length>1)
+  const prior=lodged.map(e=>e.shard.getWorldPosition(vec()))
+  doll.fall()
+  hit('large')
+  advance(100)
+  assert.equal(world.bodies.len(),40-stage.glass.embedded+rig.parts.length)
+  for(const [i,{hit,part,shard}] of lodged.entries()) {
+    assert.equal(shard.parent,part.node)
+    assert.ok(shard.getWorldPosition(vec()).distanceTo(prior[i])>.025)
+    const pos=hit.object.geometry.attributes.position,{a,b,c}=hit.face,bary=hit.barycoord
+    const point=vec().fromBufferAttribute(pos,a).multiplyScalar(bary.x)
+      .addScaledVector(vec().fromBufferAttribute(pos,b),bary.y)
+      .addScaledVector(vec().fromBufferAttribute(pos,c),bary.z)
+    assert.ok(point.distanceTo(shard.position)<1e-5)
+  }
+  doll.reset()
+  fx.clear()
+  stage.reset()
+  assert.equal(released,events.filter(e=>e.shard).length)
+  assert.ok(lodged.every(e=>!e.shard.parent))
+  assert.equal(stage.glass.cuts,0)
+  assert.equal(stage.glass.embedded,0)
+  assert.equal(world.bodies.len(),0)
+  assert.equal(world.colliders.len(),4)
+  assert.ok(stage.props.every(p=>p.node.visible))
+  events.length=0
+  for(const p of rig.parts)p.surface='plate'
+  hit('large')
+  advance(75)
+  assert.equal(events.length,0)
+  assert.equal(world.bodies.len(),40)
+  stage.setMaterial('timber')
+  stage.reset()
+  hit('large')
+  advance(75)
+  assert.equal(events.length,0)
 })

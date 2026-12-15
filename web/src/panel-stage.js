@@ -1,5 +1,6 @@
 import * as T from 'three/webgpu'
 import R from '@dimforge/rapier3d-compat'
+import { glassContacts } from './glass-contacts.js'
 import { batch,box,canvasMap,mesh,metal,pipe,rng,vec } from './mesh.js'
 
 const w=.96,h=.86
@@ -145,6 +146,7 @@ export function panelStage(scene,world,m,subject,obstacles,enabled=true,material
   for(const y of [.38,.42])box(pane,m.chalk,[0,y,.011],[2*w,.013,.001])
   const panels={glass:build(scene,center,'glass'),timber:build(scene,center,'timber')}
   const props=[...panels.glass.pieces,...panels.timber.pieces]
+  const glass=glassContacts(world,panels.glass.pieces)
   const mounts=[]
   let panel,stress,broken
   function mount(pos,size) {
@@ -180,8 +182,10 @@ export function panelStage(scene,world,m,subject,obstacles,enabled=true,material
       proxy.setRotation(p.node.getWorldQuaternion(rotation))
       proxy.setTranslation(point.copy(p.center).applyMatrix4(p.node.matrixWorld))
     }
+    if(material==='glass')glass.sample(rig,proxies)
   }
   function reset() {
+    glass.reset()
     for(const proxy of proxies.values())world.removeCollider(proxy,true)
     proxies.clear()
     if(panel)remove(panel)
@@ -191,6 +195,7 @@ export function panelStage(scene,world,m,subject,obstacles,enabled=true,material
     for(const p of props) {
       if(p.body)world.removeRigidBody(p.body)
       p.body=null
+      p.node.visible=true
       p.node.position.copy(p.offset)
       p.node.quaternion.identity()
     }
@@ -222,6 +227,7 @@ export function panelStage(scene,world,m,subject,obstacles,enabled=true,material
       broken=true
     }
     for(const p of pieces) {
+      if(!p.node.visible)continue
       const pos=p.node.position,load=field(pos)
       if(!p.body) {
         p.body=world.createRigidBody(R.RigidBodyDesc.dynamic()
@@ -236,15 +242,17 @@ export function panelStage(scene,world,m,subject,obstacles,enabled=true,material
       p.body.applyImpulse(impulse,true)
     }
   }
-  function sync() {
+  function sync(onImpact) {
     if(!broken)return
+    if(onImpact && material==='glass')glass.resolve(onImpact)
     for(const {node,body} of panels[material].pieces) {
+      if(!body)continue
       node.position.copy(body.translation())
       node.quaternion.copy(body.rotation())
     }
   }
   if(!Object.hasOwn(panels,material))material='glass'
-  return {props,reset,wave,beforeStep,sync,get material(){return material},get enabled(){return enabled},
+  return {props,glass,reset,wave,beforeStep,sync,get material(){return material},get enabled(){return enabled},
     get broken(){return broken},get cracked(){return !broken && panels.glass.group.visible},
     setBarrier(value){enabled=value},
     setMaterial(value){if(Object.hasOwn(panels,value))material=value}}

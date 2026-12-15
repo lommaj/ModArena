@@ -21,3 +21,15 @@ export function studyHit(rig,id,dir) {
   }
   return null
 }
+
+// Several glancing hits on one part should affect its pose and later damage
+// without each counting as a new direct impact that could sever a joint.
+export function glassHit({rig,fx},event) {
+  const {part,hit,dir,shard}=event
+  if(!part.hits)rig.motion.hit(part,hit.point,dir)
+  part.hits=Math.max(part.hits,1)
+  const normal=hit.face.normal.clone().transformDirection(hit.object.matrixWorld)
+  const source=fx.mark(part,hit.point,normal,hit.object,false,event)
+  fx.burst(hit.point,normal,false,part.surface,shard?14:7)
+  return source
+}

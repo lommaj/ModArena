@@ -5,7 +5,7 @@ import { studyView } from './study-view.js'
 import { shockwave, waveField, waveDefaults, waveSizes } from './shockwave.js'
 import { pulseFx } from './pulse-fx.js'
 import { fragments } from './fragments.js'
-import { studyHit } from './study-hit.js'
+import { glassHit,studyHit } from './study-hit.js'
 import { bodyContact } from './body-contact.js'
 import { createAudio } from './audio.js'
 import { contacts } from './contacts.js'
@@ -249,7 +249,9 @@ export function play({cfg,canvas,camera,scene,subjects,world,motion,obstacles,ti
     const index=subjects.indexOf(active)
     el('status').textContent=reviewing?'Run review  /  '+(index+1)+' of '+subjects.length:
       !walking && squad?['Left','Centre','Right'][index]+'  /  '+label:label
-    if(!walking)el('detail').textContent=cut+' detached  /  '+hit+' damaged  /  '+rig.parts.length+' regions'
+    if(!walking)el('detail').textContent=stage?.glass?.cuts?
+      stage.glass.cuts+' cuts  /  '+stage.glass.embedded+' lodged  /  '+cut+' detached':
+      cut+' detached  /  '+hit+' damaged  /  '+rig.parts.length+' regions'
   }
   function togglePortrait() {
     const {rig}=active
@@ -422,6 +424,18 @@ export function play({cfg,canvas,camera,scene,subjects,world,motion,obstacles,ti
     if(timed && !down && rig.hips.body)audio.signal(drill.run.cleared)
     if(!down && rig.hips.body)collapse()
     else hud()
+  }
+  let glassChanged=false
+  function glassImpact(event,silent) {
+    const {part,hit,shard,approach}=event
+    const source=glassHit(primary,event)
+    if(!silent)audio.impact(hit.point,part.surface,false)
+    const priority=(shard?20:0)+(part===primary.rig.chest?10:0)+approach
+    if(source && priority>(primary.anchor?.priority??0)) {
+      primary.anchor={node:source,point:vec(),normal:vec(0,0,1),distance:1.28,priority}
+      if(focused)frameImpact()
+    }
+    glassChanged=true
   }
   function pulse(origin,settings={},silent=false) {
     const options={...waveDefaults,...cfg.damage.wave,...settings,...waveSizes[size]}
@@ -736,7 +750,7 @@ export function play({cfg,canvas,camera,scene,subjects,world,motion,obstacles,ti
     }
     stage?.beforeStep?.(primary.rig)
     stepBodies()
-    stage?.sync()
+    stage?.sync(event=>glassImpact(event,silent))
     contact.characters(silent)
     flash.step(STEP)
     debris.step(STEP)
@@ -770,6 +784,7 @@ export function play({cfg,canvas,camera,scene,subjects,world,motion,obstacles,ti
     if(lab) {
       lab.stats.frame(interval,lab.clock.playing,lab.clock.time!==lab.clock.goal)
       lab.clock.update(dt)
+      if(glassChanged){hud();glassChanged=false}
       if(refocus && lab.clock.time===lab.clock.goal) {
         refocus=false
         if(active.anchor && !focused)toggleFocus()
