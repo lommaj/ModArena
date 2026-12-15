@@ -1,5 +1,7 @@
 # QuankFree Arena (MIT)
 
+**Engine development** · [Four-pillar work plan](docs/ENGINE_PLAN.md) · [Epics and starting issues](https://github.com/lommaj/QuankFree/issues/3) · [Browser comparison clips and timings](docs/benchmarks/engine/README.md)
+
 A modern **Quake 3-inspired multiplayer arena FPS** built with **Godot 4** (**Forward+ Vulkan / Metal PBR**, built-in **Jolt Physics 3D**, `PhysicalBoneSimulator3D`, **128Hz** fixed simulation tick). All starter geometry, PBR materials, weapons, humanoid rigs, blood splatter textures, and sound effects are generated procedurally (with exported `.glb` base character rigs) so the project opens and runs immediately with zero proprietary assets and zero GPL code.
 
 > ### **[Modding, Skins & Content Architecture Spec → `docs/MODDING_ARCHITECTURE.md`](docs/MODDING_ARCHITECTURE.md)**

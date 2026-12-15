@@ -1,5 +1,7 @@
 # Engine roadmap
 
+Use the [parallel implementation plan](ENGINE_PLAN.md) and [GitHub tracker](https://github.com/lommaj/QuankFree/issues/3) to coordinate the Godot base game. The [reference captures](benchmarks/engine/README.md) show the existing browser studies.
+
 Before expanding game modes, use the existing inspector and simulation harnesses to prove four things. An asset, scene, movement profile or effect should have a small editable source, repeatable checks, and a measured cost.
 
 ## Lighting and outdoor environments
