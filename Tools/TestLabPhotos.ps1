@@ -10,7 +10,7 @@ if ($LASTEXITCODE -or !(Select-String 'LAB test complete' $log -Quiet) -or
     (Select-String 'Error: LAB|Fatal error|Ensure condition failed|Failed to compile Material|missing usage flag' $log -Quiet)){
     throw "Check $log"
 }
-foreach($name in 'Ready','Glass','Shockwave','Fragments','Crack','Miss'){
+foreach($name in 'Ready','Glass','Shockwave','Fragments','Crack','Miss','Stress'){
     $shot=Get-Item -LiteralPath "$root\Saved\Lab_$name.png"
     if($shot.LastWriteTime -lt $start -or $shot.Length -lt 1000){throw "Missing new capture for $name"}
     $shot | Select-Object Name,Length

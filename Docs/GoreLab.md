@@ -8,32 +8,42 @@ Press **F2** in the desktop demo. **F1** returns to the selected arena, rules an
 | Right click a limb or head | The affected branch detaches at its supported joint. Its existing attached marks travel with it. A torso click makes a local hit. |
 | Left click a loose part | Kick a moving or settled part into another short arc. |
 | Right click a loose part | Split a larger part into smaller pieces. Smaller pieces break down without producing more pieces. |
-| Left click the pane | Break out a patch around the cursor. Pieces that lose their connection to the frame also fall. |
+| Left click the pane | The first hit cracks the pane around the cursor. Click again to break out a patch. Pieces that lose their connection to the frame also fall. |
 | Right click the pane or press G | Release the rest of the glass. G starts at a repeatable point. Shards collide with each other, the frame, the floor and the animated physics bodies. |
 | V | Reset and switch between the default pane angle and an offset position. Compare the same break with the mannequin out of the way. |
-| B | Trigger the stylized shockwave once per reset. Hold left Shift and press B at a visible surface to move the origin. An intact pane scatters, five major branches separate on a fresh rig and a burst of smaller fragments travels outward. An orange light and sparks fade as the ring expands. |
+| 1 / 2 / 3 | Select a small, medium or large wave. The default is large. |
+| B / Left Shift + B | Start a wave at the mannequin or at the surface under the cursor. Wait for the flash and ring to fade before sending the next wave. |
+| T | Toggle one-fifth simulation speed. |
+| Z | Zoom toward the cursor or restore the original camera. |
 | R or Tab | Restore the mannequin and pane, clear all moving and attached effects, and reset health. Tab also changes models. |
 
 ## Review sequence
 
 1. Click an arm close to its edge. Look for contact feedback at the cursor. Detach the same branch, kick it after landing, then break it down.
-2. Reset and press G. Check the panel empties, the frame remains and the cyan pieces follow the animated rig. Each embedded shard removes four game HP. A second press has no effect until reset.
-3. Reset and press B with the pane intact. Inspect the world lighting, scattered glass, radial ring and loose parts. Confirm that the ring, light and sparks expire. Press R and repeat on the other model.
-4. Press V and click the pane near one corner. Check that a local opening forms. Press G to drop the remainder. Watch for bounces and confirm a miss leaves HP intact. V resets the room and brings the pane back.
+2. Reset and press G. Check the panel empties, the frame remains and the cyan pieces follow the animated rig. A cut removes two game HP. A cut that leaves a chip attached removes four in total. A second press has no effect until reset.
+3. Reset and press 3, then B with the pane intact. Inspect the world lighting, scattered glass, radial ring and loose parts. Confirm that the ring, light and sparks expire. Press R and repeat on the other model.
+4. Press V and click the pane twice near one corner. Check that a local opening forms. Press G to drop the remainder. Watch for bounces and confirm a miss leaves HP intact. V resets the room and brings the pane back.
 5. Press F1 and check the selected arena returns without lab props.
 
 ## In-game captures
 
-[Impact](Lab/Lab_Ready.png) · [Local break](Lab/Lab_Crack.png) · [Miss](Lab/Lab_Miss.png) · [Embedded glass](Lab/Lab_Glass.png) · [Shockwave](Lab/Lab_Shockwave.png) · [Loose fragments](Lab/Lab_Fragments.png)
+[Impact](Lab/Lab_Ready.png) · [First cracks](Lab/Lab_Stress.png) · [Local break](Lab/Lab_Crack.png) · [Miss](Lab/Lab_Miss.png) · [Embedded glass](Lab/Lab_Glass.png) · [Shockwave](Lab/Lab_Shockwave.png) · [Loose fragments](Lab/Lab_Fragments.png)
 
 ## Verification
 
 Run `.\BuildLab.ps1 -Test` with the editor closed. The two-model sequence checks collision contact, joint selection, repeat cuts, loose-part kicking and breaking, glass contact damage, blast response and effect cleanup. Look for `LAB test complete` and no `Error: LAB` lines in `Saved/Coverage.log`.
 
-Run `.\Tools\TestLabPhotos.ps1` for rendered inspection. To run directly, launch the project with `-game -RenderOffscreen -LabSurvey` using the default lab map. A single-model sequence requests `Saved/Lab_Ready.png`, `Saved/Lab_Glass.png`, `Saved/Lab_Shockwave.png` `Saved/Lab_Fragments.png`, `Saved/Lab_Crack.png` and `Saved/Lab_Miss.png`, then exits. The survey is separate from the two-model regression.
+Run `.\Tools\TestLabPhotos.ps1` for rendered inspection. To run directly, launch the project with `-game -RenderOffscreen -LabSurvey` using the default lab map. A single-model sequence requests `Saved/Lab_Ready.png`, `Saved/Lab_Glass.png`, `Saved/Lab_Shockwave.png` `Saved/Lab_Fragments.png`, `Saved/Lab_Crack.png`, `Saved/Lab_Miss.png` and `Saved/Lab_Stress.png`, then exits. The survey is separate from the two-model regression.
 
-On December 15, 2026 the automated run passed on Manny and Quinn. The full pane released 76 convex pieces. Contacts varied with animation and step timing. Both offset tests left the mannequin at 100 HP. The rendered views show a separate run. The blast on a fresh rig separated five branches and created 25 loose parts including the gibs. A separate rendered run captured the views above. Both tests used muted audio. The impact, glass and blast sounds still need a listening pass.
+## Comparison with QuankFree
 
-## Prototype limits
+Reference revision `eecdc4b` on main. The Godot ragdoll code uses rigid debris. The later web study contains the panel, glass contact and shockwave behavior in `web/src/panel-stage.js`, `glass-contacts.js` and `shockwave.js`. The bounded effects branch predates those studies. No models or scenes were transferred.
 
-Hit locations use the rig's animated physics shapes. The separation planes still follow the existing 13 supported joints. Loose-part interaction uses approximate segment shapes and a flat floor. A Voronoi fracture is generated on first impact. Every piece has its own procedural mesh and slightly inset convex Chaos collision shape. Pattern and launch variation use a local random stream. R changes the pattern. The solver determines contacts. A small fast fragment can stick if its edge meets a physics body before the floor or frame. The game uses a speed and orientation threshold to determine sticking. Only attached chips deal glass damage. Subsequent strikes on the same pane release existing cells. The glass material and fracture pattern approximate real glass. There is no stress simulation. The ring is a screen overlay centered on the 3D event. The light, sparks, detached branches and loose pieces live in world space. Effect counts are bounded and reset with the rig. These interactions are local to the lab.
+- **Fracture.** The UE pane generates 80 convex cells around the initial hit, with two jagged rings and 20 radial sectors. Adjacent pieces share edges. Local breaks also release unsupported islands. Chaos handles the released glass. Reset changes the pattern.
+- **Contacts.** Pre-contact linear and angular motion are sampled separately. Cuts use relative motion at the contact point. Each piece can cut once. Up to 12 cuts, eight embedded chips and three cuts per region are allowed. The HUD counts cuts and lodged pieces separately.
+- **Waves.** The three presets use the reference distances, strengths and separation limits. The lab ranks five major regions before detaching any of them. Each pulse can lift settled pieces. A weaker wave can leave a cracked pane standing and subsequent waves accumulate stress.
+- **Regression.** The two-model sequence covers a full break and an offset miss, a partial opening, two successive small waves, a medium wave and a large wave. Check for the release of all 80 cells, intact HP on a miss and cleanup on reset. Contacts can vary between runs.
+
+## Remaining differences
+
+UE projects contacts onto nearby triangles influenced by the same body region. The mark and lodged tip then follow the three animated vertices. If the mesh has no CPU-readable skin data or no matching triangle lies within 13 cm, the bone attachment remains active. Detached branches retain their marks. The test log reports triangle anchors and follow updates separately from total cuts. The pane uses a procedural pattern with a game stress threshold. Loose mannequin parts still have approximate floor contact. The screen ring visualizes a world-space event. Obstacle shielding, timber panels and material-specific clothing responses remain open. These interactions are local to the lab. The automated runs use muted audio.

@@ -54,14 +54,16 @@ Press **F2** in the demo and **F1** to return. See the [lab controls and rendere
 | Left click | Local hit mark and spray on the model |
 | Right click | Remove a head or limb branch, or mark the torso |
 | Left / right click a loose part | Kick it or break it down into gibs |
-| Left / right click glass | Break a patch or release the entire pane |
+| Left / right click glass | Left click to crack, click again for a hole, right click for full release |
 | G | Break the pane and watch glass contacts and HP |
 | V | Reset and move the pane to compare hits and misses |
-| B | Trigger the explosion and shockwave. Left Shift + B places the center at the cursor |
+| T / Z | Toggle one-fifth speed or toggle zoom at the cursor |
+| 1 / 2 / 3 | Select small, medium or large waves |
+| B | Trigger the selected wave. Left Shift + B places the center at the cursor |
 | R | Reset the mannequin, health, glass and effects |
 | Tab | Swap Manny and Quinn and reset |
 
-The lab accepts up to 32 ordinary mannequin hits per reset. The blast is available once per reset. A lost head, thigh or calf initiates ragdoll. The torso stays intact. Joint selection walks up the skeleton from the collision bone. There are thirteen supported branches, including hands and feet. Individual clickable areas depend on the physics asset.
+The lab accepts up to 32 ordinary mannequin hits per reset. Another blast is available after the pulse fades, within the lab effect budget. A lost head, thigh or calf initiates ragdoll. The torso stays intact. Joint selection walks up the skeleton from the collision bone. There are thirteen supported branches, including hands and feet. Individual clickable areas depend on the physics asset.
 
 ### Engine location and lab checks
 

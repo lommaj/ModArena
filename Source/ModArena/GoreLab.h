@@ -58,7 +58,8 @@ public:
     struct FShard {
         TWeakObjectPtr<class UProceduralMeshComponent> Mesh;
         FVector Kick=FVector::ZeroVector, Spin=FVector::ZeroVector;
-        float Delay=-1, Speed=0, Width=0;
+        FVector Linear=FVector::ZeroVector, Angular=FVector::ZeroVector, Center=FVector::ZeroVector;
+        float Delay=-1;
         bool Free=false, Lodged=false, Touched=false, WaveHit=false, Framed=false;
         TArray<int32> Neighbors;
     };
@@ -67,10 +68,26 @@ public:
     UPROPERTY() TObjectPtr<UMaterialInterface> EdgeMaterial;
     FVector PaneCenter, PaneNormal;
     int32 GroundHits=0, FrameHits=0, Released=0, BodyHits=0, Pattern=0;
+    struct FGlassAnchor {
+        FIntVector Triangle;
+        FVector Weights;
+        TWeakObjectPtr<USceneComponent> Mark, Tip;
+        FVector LocalOffset=FVector::ZeroVector;
+        FQuat LocalAngle=FQuat::Identity;
+    };
+    TArray<FGlassAnchor> Anchors;
+    uint64 SkinFrame=MAX_uint64;
+    TArray<FVector3f> SkinPositions;
+    int32 FollowUpdates=0;
+    void BindContact(FName Bone, FVector& Point, USceneComponent* Mark, USceneComponent* Tip);
+    void FollowContacts();
+    int32 GlassCuts=0;
+    TMap<FName,int32> CutsByRegion;
+    float PaneStress=0;
     bool bOffsetPane=false;
     UFUNCTION() void GlassContact(UPrimitiveComponent* Part,AActor* OtherActor,UPrimitiveComponent* Other,
         FVector Impulse,const FHitResult& Hit);
-    void BreakPane(FVector Point,bool Entire,bool Pressure=false);
+    void BreakPane(FVector Point,bool Entire,bool Pressure=false,bool CrackOnly=false);
     void TickGlass(float Dt);
     void Wave(float Dt);
     bool IsPane(UPrimitiveComponent* Hit) const;
@@ -94,7 +111,10 @@ public:
     void Shatter();
     void Blast();
     void BlastAt(FVector Center);
-    float WaveRadius=0;
+    int32 WaveSize=3, ActiveSize=3;
+    float WaveRadius=0, WaveRange=580, WaveStrength=1.58f;
+    int32 CutLimit=5;
+    void SetWaveSize(int32 Size);
     bool WaveBody=false, WavePane=false;
     void EndReaction();
     void AnimateLab(float Dt);
@@ -134,6 +154,8 @@ public:
     virtual void BeginPlay() override;
     virtual void Tick(float Delta) override;
     UPROPERTY() TObjectPtr<AImpactRig> Rig;
+    bool Slow=false, Zoom=false;
+    void SetLabView(bool SlowMotion,bool CloseUp,FVector Direction);
 private:
     UPROPERTY() TObjectPtr<APlayerController> PC;
     bool Testing = false;

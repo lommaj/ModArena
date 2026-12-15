@@ -321,7 +321,7 @@ void AImpactRig::AnimateLab(float Dt)
     RingTime=FMath::Max(0.f,RingTime-Dt);
     if(Flare.IsValid()){
         float Bright=FMath::Max(0.f,(RingTime-.20f)/.35f);
-        Flare->SetIntensity(24600*Bright*Bright);
+        Flare->SetIntensity(15000*WaveStrength*Bright*Bright);
         if(Bright<=0){ Flare->DestroyComponent(); Flare.Reset(); }
     }
     for(int i=Sparks.Num()-1;i>=0;--i){
@@ -374,7 +374,16 @@ void AImpactRig::Blast()
 
 void AImpactRig::BlastAt(FVector Center)
 {
-    if(Blasted) return;
+    if(RingTime>0) return;
+    ActiveSize=WaveSize;
+    WaveRange=ActiveSize==1?195:ActiveSize==2?360:580;
+    WaveStrength=ActiveSize==1?.83f:ActiveSize==2?1.17f:1.58f;
+    CutLimit=ActiveSize==1?1:ActiveSize==2?2:5;
+    WaveRadius=0; WavePane=WaveBody=false;
+    for(auto& M:Flying) M.WaveHit=false;
+    for(auto& S:Shards) S.WaveHit=false;
+    Effects.RemoveAll([](const auto& C){return !IsValid(C.Get());});
+    if(Effects.Num()>MaxEffects-44){ Status=TEXT("PRESS R TO RESET"); return; }
     PlayLabSound(GetWorld(),ELabSound::Blast);
     Blasted=true;
     EndReaction();
@@ -385,7 +394,7 @@ void AImpactRig::BlastAt(FVector Center)
     Flash->SetMobility(EComponentMobility::Movable);
     Flash->SetWorldLocation(BlastCenter-FVector(34,0,0));
     Flash->SetLightColor(FLinearColor(1,.19f,.037f));
-    Flash->SetIntensity(24600);
+    Flash->SetIntensity(15000*WaveStrength);
     Flash->SetAttenuationRadius(485);
     Flash->SetSourceRadius(37);
     Flash->SetCastShadows(false);
@@ -404,7 +413,7 @@ void AImpactRig::BlastAt(FVector Center)
         C->SetWorldRotation(FQuat::FindBetweenNormals(FVector::UpVector,Dir));
         C->SetCastShadow(false);
         if(Fire) C->SetMaterial(0,Fire);
-        Sparks.Add({C,Dir*Burst.FRandRange(215.f,465.f),float(Burst.FRandRange(.28f,.51f))});
+        Sparks.Add({C,Dir*Burst.FRandRange(147.f,302.f)*WaveStrength,float(Burst.FRandRange(.28f,.51f))});
     }
     Status=TEXT("SHOCKWAVE");
 }
@@ -478,6 +487,7 @@ void AGoreLab::Tick(float Delta)
     Super::Tick(Delta);
     if(!PC || !Rig || !Rig->Body) return;
     if(PC->WasInputKeyJustPressed(EKeys::F1)){
+        UGameplayStatics::SetGlobalTimeDilation(this,1.f);
         FString Options=TEXT("game=/Script/ModArena.ArenaMode");
         for(const TCHAR* Name:{TEXT("Arena"),TEXT("Profile"),TEXT("Practice")}){
             const FString Value=UGameplayStatics::ParseOption(OptionsString,Name);
@@ -488,10 +498,10 @@ void AGoreLab::Tick(float Delta)
     }
     if(Testing){
         Clock+=Delta;
-        const float Delay=Step%17==9?.16f:(Survey && (Step==0 || Step==5)?1.5f:.45f);
+        const float Delay=Step%24==9?.16f:(Survey && (Step==0 || Step==5)?1.5f:.45f);
         if(Clock<Delay) return;
         Clock=0;
-        const int Phase=Step++%17;
+        const int Phase=Step++%24;
         auto Shot=[&](const TCHAR* Label){
             if(Survey) FScreenshotRequest::RequestScreenshot(FPaths::ProjectSavedDir()/FString::Printf(TEXT("Lab_%s.png"),Label),true,false);
         };
@@ -543,8 +553,10 @@ void AGoreLab::Tick(float Delta)
             Rig->Shatter();
         }else if(Phase==6){
             UE_LOG(LogTemp,Display,TEXT("LAB Chaos released=%d body=%d embedded=%d floor=%d frame=%d"),Rig->Released,Rig->BodyHits,Rig->Embedded,Rig->GroundHits,Rig->FrameHits);
-            if(Rig->Glass.IsValid() || Rig->Released!=Rig->Shards.Num() || Rig->Embedded<1 || Rig->Health!=FMath::Max(0,100-4*Rig->Embedded))
+            if(Rig->Glass.IsValid() || Rig->Released!=Rig->Shards.Num() || Rig->Embedded<1 || Rig->Health!=100-2*(Rig->GlassCuts+Rig->Embedded) || Rig->Embedded>8 || Rig->GlassCuts>12)
                 UE_LOG(LogTemp,Error,TEXT("LAB shard damage failed"));
+            UE_LOG(LogTemp,Display,TEXT("LAB surface anchors=%d updates=%d cuts=%d"),Rig->Anchors.Num(),Rig->FollowUpdates,Rig->GlassCuts);
+            if(Rig->Anchors.Num()>0 && Rig->FollowUpdates==0) UE_LOG(LogTemp,Error,TEXT("LAB surface tracking failed"));
             Shot(TEXT("Glass"));
         }else if(Phase==7){
             Rig->Rebuild();
@@ -572,15 +584,44 @@ void AGoreLab::Tick(float Delta)
             Rig->Shatter();
         }else if(Phase==15){
             Shot(TEXT("Miss"));
-        }else{
+        }else if(Phase==16){
             UE_LOG(LogTemp,Display,TEXT("LAB offset released=%d body=%d embedded=%d floor=%d health=%d"),Rig->Released,Rig->BodyHits,Rig->Embedded,Rig->GroundHits,Rig->Health);
             if(Rig->Released!=Rig->Shards.Num() || Rig->GroundHits<4 || Rig->Health!=100 || Rig->Embedded)
                 UE_LOG(LogTemp,Error,TEXT("LAB offset failed"));
             Rig->bOffsetPane=false;
+            Rig->Rebuild();
+            Rig->SetWaveSize(1);
+        }else if(Phase==17){
+            Rig->BlastAt(Rig->PaneCenter-Rig->PaneNormal*78);
+        }else if(Phase==18){
+            if(Rig->Shards.IsEmpty() || Rig->Released || Rig->Removed.Num()>1)
+                UE_LOG(LogTemp,Error,TEXT("LAB low stress crack failed"));
+            Shot(TEXT("Stress"));
+        }else if(Phase==19){
+            Rig->BlastAt(Rig->PaneCenter-Rig->PaneNormal*78);
+        }else if(Phase==20){
+            if(!Rig->Released) UE_LOG(LogTemp,Error,TEXT("LAB repeat wave failed"));
+            Rig->Rebuild();
+        }else if(Phase==21){
+            Rig->SetWaveSize(2);
+            Rig->Blast();
+        }else if(Phase==22){
+            if(Rig->Removed.Num()!=2) UE_LOG(LogTemp,Error,TEXT("LAB medium wave failed"));
+        }else{
+            Rig->SetWaveSize(3);
+            UE_LOG(LogTemp,Display,TEXT("LAB repeated waves checked"));
             if(!Rig->Model && !Survey){Rig->Model=1; Rig->Rebuild();}
             else{UE_LOG(LogTemp,Display,TEXT("LAB test complete")); FPlatformMisc::RequestExit(false);}
         }
         return;
+    }
+    if(PC->WasInputKeyJustPressed(EKeys::T)){
+        Slow=!Slow;
+        UGameplayStatics::SetGlobalTimeDilation(this,Slow?.2f:1.f);
+    }
+    if(PC->WasInputKeyJustPressed(EKeys::Z)){
+        FVector Position, Direction;
+        if(PC->DeprojectMousePositionToWorld(Position,Direction)) SetLabView(Slow,!Zoom,Direction);
     }
     if(PC->WasInputKeyJustPressed(EKeys::Tab)){ Rig->Model=1-Rig->Model; Rig->Rebuild(); return; }
     if(PC->WasInputKeyJustPressed(EKeys::R)){ ++Rig->Pattern; Rig->Rebuild(); return; }
@@ -589,6 +630,9 @@ void AGoreLab::Tick(float Delta)
         Rig->Rebuild();
         return;
     }
+    if(PC->WasInputKeyJustPressed(EKeys::One)) Rig->SetWaveSize(1);
+    if(PC->WasInputKeyJustPressed(EKeys::Two)) Rig->SetWaveSize(2);
+    if(PC->WasInputKeyJustPressed(EKeys::Three)) Rig->SetWaveSize(3);
     if(PC->WasInputKeyJustPressed(EKeys::B)){
         FHitResult Target;
         if(PC->IsInputKeyDown(EKeys::LeftShift) && PC->GetHitResultUnderCursor(ECC_Visibility,false,Target))
@@ -604,51 +648,7 @@ void AGoreLab::Tick(float Delta)
         const FVector End=Start+Ray*2500;
         const bool Hit=GetWorld()->LineTraceSingleByChannel(H,Start,End,ECC_Visibility);
         if(Rig->HitLoose(Start,Hit?H.ImpactPoint:End,Cut)) return;
-        if(Hit && Rig->IsPane(H.GetComponent())) Rig->BreakPane(H.ImpactPoint,Cut);
+        if(Hit && Rig->IsPane(H.GetComponent())) Rig->BreakPane(H.ImpactPoint,Cut,false,!Cut && Rig->Glass.IsValid());
         else if(Hit && H.GetComponent()==Rig->Body) Rig->ImpactAt(H,Cut);
-    }
-}
-
-void ALabHUD::DrawHUD()
-{
-    Super::DrawHUD();
-    auto* Lab=GetWorld()->GetAuthGameMode<AGoreLab>();
-    if(!Canvas || !Lab || !Lab->Rig) return;
-    auto* Rig=Lab->Rig.Get();
-    const float S=FMath::Min(Canvas->SizeX/1440.f,Canvas->SizeY/810.f);
-    const float W=Canvas->SizeX,H=Canvas->SizeY;
-    const FLinearColor Accent(.16f,.82f,.76f), Dark(.008f,.015f,.03f,.88f), Hot(1,.32f,.13f);
-    DrawRect(Dark,0,0,W,60*S);
-    DrawRect(Accent,22*S,18*S,4*S,24*S);
-    DrawText(TEXT("MODARENA    /    DAMAGE LAB"),FLinearColor::White,40*S,18*S,GEngine->GetMediumFont(),1.45f*S);
-    DrawText(Rig->Status,Accent,W-340*S,20*S,GEngine->GetMediumFont(),1.25f*S);
-    DrawRect(Dark,W-215*S,89*S,192*S,122*S);
-    const auto Stats=FString::Printf(TEXT("%s    /    %03d HP"),Rig->Model?TEXT("QUINN"):TEXT("MANNY"),Rig->Health);
-    DrawText(Stats,FLinearColor::White,W-198*S,104*S,GEngine->GetMediumFont(),1.12f*S);
-    DrawRect({.14f,.2f,.27f},W-198*S,133*S,156*S,6*S);
-    DrawRect(Rig->Health>40?Accent:Hot,W-198*S,133*S,1.56f*Rig->Health*S,6*S);
-    DrawText(FString::Printf(TEXT("LOOSE      %02d"),Rig->LooseCount()),Accent,W-198*S,151*S,GEngine->GetMediumFont(),1.06f*S);
-    DrawText(FString::Printf(TEXT("SHARDS    %02d"),Rig->Embedded),Accent,W-198*S,177*S,GEngine->GetMediumFont(),1.06f*S);
-    DrawRect(Dark,0,H-54*S,W,54*S);
-    DrawText(TEXT("LMB  Hit / crack     RMB  Break     G  Glass     V  Move pane     B  Blast     SHIFT+B  At cursor     TAB  Swap     R  Reset     F1  Arena"),FLinearColor::White,28*S,H-38*S,GEngine->GetMediumFont(),1.18f*S);
-    FVector2D Center;
-    auto* Controller=GetOwningPlayerController();
-    if(!Controller) return;
-    if(Rig->MarkerTime>0 && Controller->ProjectWorldLocationToScreen(Rig->Contact,Center)){
-        for(float X:{-1.f,1.f}) for(float Y:{-1.f,1.f})
-            DrawLine(Center.X+X*6*S,Center.Y+Y*6*S,Center.X+X*12*S,Center.Y+Y*12*S,Hot,2*S);
-    }
-    if(Rig->RingTime>0 && Controller->ProjectWorldLocationToScreen(Rig->BlastCenter,Center)){
-        const float Time=1-Rig->RingTime/.55f;
-        const float Radius=(.06f+.6f*Time)*H;
-        DrawRect({1,.55f,.18f,FMath::Max(.0f,.27f-Time)},0,0,W,H);
-        for(int i=0;i<2;i++){
-            const float R=Radius*(1-i*.15f);
-            for(int k=0;k<72;++k){
-                const float A=k*UE_TWO_PI/72.f, B=(k+1)*UE_TWO_PI/72.f;
-                DrawLine(Center.X+R*FMath::Cos(A),Center.Y+R*FMath::Sin(A),Center.X+R*FMath::Cos(B),Center.Y+R*FMath::Sin(B),
-                    FLinearColor(1,.64f,.27f,.8f*(1-Time)),(6-i*4)*S);
-            }
-        }
     }
 }
