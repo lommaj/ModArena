@@ -154,19 +154,23 @@ export function ragdoll(scene,world,rig,threshold) {
     chest.body.applyImpulse(push.normalize().multiplyScalar(.7*chest.mass),true)
     hips.body.applyImpulse(push.multiplyScalar(.23),true)
   }
+  // Breaking a joint and applying momentum are independent operations.
+  // The radial solver must not inherit the direct impact's extra kick.
+  function detach(p) {
+    if(!p.parent || p.cut)return false
+    p.cut=true
+    if(p.joint) {
+      release(p,p.parent)
+      world.removeImpulseJoint(p.joint,true)
+      p.joint=null
+    }
+    activate(p)
+    return true
+  }
   function impact(p,direction,point,force=false) {
     p.hits++
     if(!p.body)rig.motion?.hit(p,point,direction)
-    const split=!!p.parent && !p.cut && (force||p.hits>=threshold)
-    if(split) {
-      p.cut=true
-      if(p.joint) {
-        release(p,p.parent)
-        world.removeImpulseJoint(p.joint,true)
-        p.joint=null
-      }
-      activate(p)
-    }
+    const split=(force||p.hits>=threshold) && detach(p)
     const lostSupport=p===hips || p===chest || p===rig.head || rig.legs.includes(p)
     if(lostSupport && (force || p.hits>=threshold))fall(direction)
     if(p.body) {
@@ -201,7 +205,7 @@ export function ragdoll(scene,world,rig,threshold) {
       if(p.joint && inertia)shoulderLimit(p,inertia,world.timestep)
     }
   }
-  const doll={impact,fall,reset,sample,prepare,sync,pending}
+  const doll={impact,fall,detach,mobilize:()=>activate(hips),reset,sample,prepare,sync,pending}
   const step=physicsStep(world,[doll])
   return {...doll,step}
 }

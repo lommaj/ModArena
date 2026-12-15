@@ -3,6 +3,7 @@ import { studyClock } from './study.js'
 
 const el=id=>document.getElementById(id)
 function describe(e) {
+  if(e.action==='wave')return 'Shockwave'
   if(e.action==='fall')return 'Fall'
   const [region,side]=e.region.split('_')
   const label=(side==='L'?'Left ':side==='R'?'Right ':'')+region.replace('UpperArm','Upper arm')
@@ -33,7 +34,7 @@ export function studyView(script,id,callbacks) {
     history.replaceState(history.state,'',url)
   }
   const select=el('labScript'),play=el('labPlay'),range=el('labRange'),rate=el('labRate')
-  const labels=new Map([['contact','Loss of balance'],['split','Joint separation'],['cascade','After the fall']])
+  const labels=new Map([['contact','Loss of balance'],['split','Joint separation'],['cascade','After the fall'],['shockwave','Shockwave']])
   labels.set(id,script.name)
   for(const [key,name] of labels)select.add(new Option(name,key))
   select.value=id

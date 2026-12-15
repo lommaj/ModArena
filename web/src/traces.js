@@ -24,7 +24,7 @@ function fracture(m,random) {
 
 // If supplied, the hall advances, draws and resets the shared decals once for
 // the whole squad. Each character still owns its spray, sources and wounds.
-export function traces(scene,rig,m,obstacles,cfg,profile,sharedStains=null) {
+export function traces(scene,rig,m,obstacles,cfg,profile,sharedStains=null,debris=null) {
   const flesh=tissue(rig),injuries=wounds()
   let random=rng(3183)
   const marks=[],bleeds=[]
@@ -51,7 +51,9 @@ export function traces(scene,rig,m,obstacles,cfg,profile,sharedStains=null) {
     for(const child of obj.children)child.userData.part=part
     return obj
   }
-  function mark(p,point,normal,obj) {
+  function mark(p,point,normal,obj,opened=false) {
+    // A second impact can shed more pieces from an already loose section.
+    if(!opened && p.cut)scatter(p,point,normal,Math.min(3,cfg.damage.gibs??6))
     // Allow additional marks on a fallen section, with a per-part upper bound.
     if(p.hits<=Math.max(4,cfg.damage.breakAfter)) {
       const q=p.node.getWorldQuaternion(new T.Quaternion()).invert()
@@ -69,6 +71,12 @@ export function traces(scene,rig,m,obstacles,cfg,profile,sharedStains=null) {
         bleed(source,.016,true)
       }
     }
+  }
+  function scatter(p,point,normal,count) {
+    if(!debris || !count || !p.body)return
+    const arm=point.clone().sub(p.body.worldCom())
+    const velocity=vec().crossVectors(p.body.angvel(),arm).add(p.body.linvel())
+    debris.emit(point,velocity,normal,p.surface,count)
   }
   function open(p) {
     const size=Math.min(p.size.x,p.size.z)
@@ -97,7 +105,8 @@ export function traces(scene,rig,m,obstacles,cfg,profile,sharedStains=null) {
       return source
     }
     const anchor=close(p.parent,p,p.offset,axis)
-    close(p,p.parent,vec(),shoulder?up:axis.clone().negate())
+    const detached=close(p,p.parent,vec(),shoulder?up:axis.clone().negate())
+    if(debris)scatter(p,detached.getWorldPosition(vec()),detached.getWorldDirection(vec()),cfg.damage.gibs??6)
     return anchor
   }
   function bleed(source,r,minor) {

@@ -1,3 +1,4 @@
+import { waveProblems } from './shockwave.js'
 import { regions } from './rig-map.js'
 import { STEP } from './config.js'
 
@@ -20,7 +21,14 @@ export function studyProblems(data) {
     const field='events['+i+'].'
     if(!Number.isInteger(e?.tick) || e.tick<1 || e.tick>data.duration || e.tick<=events[i-1]?.tick)
       issue(field+'tick','Expected increasing integer ticks within duration, starting at 1')
-    if(!['impact','split','fall'].includes(e?.action))issue(field+'action','Expected impact, split or fall')
+    if(e?.action==='wave') {
+      const {tick,action,offset,...settings}=e
+      if(!Array.isArray(offset) || offset.length!==3 || !offset.every(n=>Number.isFinite(n) && Math.abs(n)<=14))
+        issue(field+'offset','Expected [x,y,z] relative to the inspection mark, within 14 metres per axis')
+      for(const problem of waveProblems(settings))issue(field+problem.field,problem.message)
+      continue
+    }
+    if(!['impact','split','fall'].includes(e?.action))issue(field+'action','Expected impact, split, fall or wave')
     if(e?.action==='fall') {
       if(e.region!==undefined)issue(field+'region','A fall affects the entire body')
     } else if(!regions.includes(e?.region) || (e.action==='split' && e.region==='Pelvis'))

@@ -2,6 +2,8 @@ import * as T from 'three/webgpu'
 import { STEP, tune } from './config.js'
 import { vec } from './mesh.js'
 import { studyView } from './study-view.js'
+import { shockwave, waveField, waveDefaults } from './shockwave.js'
+import { fragments } from './fragments.js'
 import { studyHit } from './study-hit.js'
 import { bodyContact } from './body-contact.js'
 import { createAudio } from './audio.js'
@@ -36,6 +38,7 @@ export function play({cfg,canvas,camera,scene,subjects,world,motion,obstacles,ti
   const profile=()=>cfg.modes[mode]
   const squad=subjects.length>1,primary=subjects[Math.floor(subjects.length/2)]
   const patches=stains(scene,profile,primary.materials.floor,obstacles)
+  const debris=fragments(scene,primary.materials,obstacles,patches,cfg.damage.gravity)
   let active=primary,lab=null
   let manual=false,focused=false,simulated=0
   let refocus=script && new URLSearchParams(location.search).has('focus')
@@ -50,7 +53,7 @@ export function play({cfg,canvas,camera,scene,subjects,world,motion,obstacles,ti
     const {rig,materials,config}=subject
     if(timed)rig.motion.setGait(pursuit?chaseGait(rig,pursuit.poses[i]):walkingGait(cfg.drill.routes[i],rig))
     subject.doll=ragdoll(scene,world,rig,config.damage.breakAfter)
-    subject.fx=traces(scene,rig,materials,obstacles,config,profile,patches)
+    subject.fx=traces(scene,rig,materials,obstacles,config,profile,patches,debris)
   }
   const stepBodies=physicsStep(world,subjects.map(s=>s.doll))
   const {meshes,owner}=targetIndex(subjects)
@@ -192,7 +195,7 @@ export function play({cfg,canvas,camera,scene,subjects,world,motion,obstacles,ti
       el('squad').hidden=el('pace').hidden=el('slow').hidden=reviewing
     }
     el('study').hidden=walking
-    el('labOpen').hidden=!!lab || timed
+    el('wave').hidden=el('labOpen').hidden=!!lab || timed
     if(lab) {
       el('pace').hidden=el('slow').hidden=true
       el('labFocus').hidden=false
@@ -282,6 +285,7 @@ export function play({cfg,canvas,camera,scene,subjects,world,motion,obstacles,ti
   }
   function restoreSubjects() {
     patches.clear()
+    debris.clear()
     for(const subject of subjects) {
       const {doll,fx}=subject
       subject.damage=0
@@ -374,7 +378,7 @@ export function play({cfg,canvas,camera,scene,subjects,world,motion,obstacles,ti
       if(subject.damage>=drill.limit)doll.fall(dir)
     }
     drill?.impact(subject,p,valid,valid && !!rig.hips.body)
-    fx.mark(p,hit.point,normal,hit.object)
+    fx.mark(p,hit.point,normal,hit.object,split)
     const opening=split?fx.open(p):null
     if(lab)subject.anchor=opening?{node:opening,point:vec(),normal:vec(0,0,1)}:
       {node:p.node,point:p.node.worldToLocal(hit.point.clone()),
@@ -386,6 +390,41 @@ export function play({cfg,canvas,camera,scene,subjects,world,motion,obstacles,ti
     if(!down && rig.hips.body)collapse()
     else hud()
   }
+  function pulse(origin,settings={},silent=false) {
+    const options={...waveDefaults,...cfg.damage.wave,...settings}
+    debris.wave(origin,waveField(origin,obstacles,options))
+    const reports=shockwave(subjects,obstacles,origin,options,(s,p,point,dir)=>{
+      const opening=s.fx.open(p)
+      s.fx.burst(point,dir,true,p.surface)
+      s.anchor={node:opening,point:vec(),normal:vec(0,0,1)}
+    })
+    for(const {subject:s,collapse,cuts} of reports) {
+      if(collapse && !cuts.length)s.anchor={node:s.rig.chest.node,point:s.rig.chest.center,normal:vec(0,0,1),distance:1.65}
+    }
+    if(!lab && active.rig.hips.body)collapse()
+    if(!canPace())pacing=false
+    hud()
+  }
+  // The inspector can pulse the surface under the cursor, including a
+  // detached piece or the floor. The button always uses the selected rig.
+  function inspectWave(cursor) {
+    if(lab || timed || walking)return
+    const center=active.rig.hips.node.getWorldPosition(vec())
+    const origin=center.clone().add(vec(-.57,-.46,.5))
+    if(cursor && Math.abs(mouse.x)<=1 && !drag) {
+      const hit=pick()
+      if(hit) {
+        active=owner(hit)
+        origin.copy(hit.point).addScaledVector(ray.ray.direction,-.18)
+      } else if(ray.ray.direction.y<-.01) {
+        const floor=ray.ray.at(-ray.ray.origin.y/ray.ray.direction.y,vec())
+        if(floor.distanceTo(center)<7)origin.copy(floor)
+      }
+    }
+    origin.y=Math.max(.08,origin.y)
+    pulse(origin)
+  }
+  el('wave').onclick=()=>{inspectWave(false);canvas.focus()}
   el('labFocus').onclick=toggleFocus
   el('labOpen').onclick=()=>changeView('study')
   el('portrait').onclick=togglePortrait
@@ -440,6 +479,7 @@ export function play({cfg,canvas,camera,scene,subjects,world,motion,obstacles,ti
       const delta=e.code==='BracketLeft'?-1:1
       select(subjects[(subjects.indexOf(active)+delta+subjects.length)%subjects.length])
     }
+    if(e.code==='KeyQ')inspectWave(true)
     if(e.code==='KeyF')collapse()
     if(e.code==='KeyP')togglePacing()
     if(e.code==='KeyB')togglePortrait()
@@ -595,6 +635,11 @@ export function play({cfg,canvas,camera,scene,subjects,world,motion,obstacles,ti
     pointer.style.top=Math.min(innerHeight-42,(1-mouse.y)*innerHeight/2+15)+'px'
   }
   function cue(event,silent) {
+    if(event.action==='wave') {
+      const {action,tick,offset,...settings}=event
+      pulse(vec(...cfg.subject).add(vec(...offset)),settings,silent)
+      return
+    }
     const dir=vec(...(event.direction??[0,0,-1])).normalize()
     for(const subject of subjects) {
       const {rig,doll}=subject
@@ -633,6 +678,7 @@ export function play({cfg,canvas,camera,scene,subjects,world,motion,obstacles,ti
     }
     stepBodies()
     contact.characters(silent)
+    debris.step(STEP)
     patches.step(STEP)
     for(const {fx} of subjects)fx.step(STEP)
     simulated+=STEP
@@ -671,6 +717,7 @@ export function play({cfg,canvas,camera,scene,subjects,world,motion,obstacles,ti
       fx.draw(simulated)
       rig.hips.node.updateMatrixWorld(true)
     }
+    debris.draw()
     patches.draw()
     updateCamera(dt)
     drill?.draw(state,yaw,dragLook)

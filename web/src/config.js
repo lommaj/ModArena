@@ -1,3 +1,4 @@
+import { waveProblems } from './shockwave.js'
 import { drillProblems } from './drill.js'
 import { regions } from './rig-map.js'
 import base from '../../mods/core/movement.json' with { type: 'json' }
@@ -107,6 +108,10 @@ function validate(config,character) {
   }
   numeric(v.lighting,'lighting',{sun:[0,15],ambient:[0,4],mist:[0,.12],exposure:[.1,4]})
   numeric(v.damage,'damage',{breakAfter:[1,6,true],gravity:[1,30],poolScale:[0,2],particles:[0,60,true]})
+  if(v.damage?.gibs!==undefined)
+    numeric(v.damage,'damage',{gibs:[0,12,true]})
+  if(v.damage?.wave!==undefined)for(const {field,message} of waveProblems(v.damage.wave))
+    check(false,'damage.wave'+(field?'.'+field:''),message)
   for(const mode of modes) {
     const o=v.modes?.[mode], field='modes.'+mode
     numeric(o,field,{lifetime:[0,600],maxStains:[0,256,true],view:[45,110]})

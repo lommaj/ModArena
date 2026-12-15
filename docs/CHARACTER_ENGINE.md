@@ -1,6 +1,6 @@
 # Character engine
 
-The current milestone improves the existing web runtime. It supersedes the proposed race. No new game mode, scoring rules or encounters are in scope.
+The current milestone improves the existing web runtime. The first deliverable is a radial impulse that moves a rig, breaks connections and throws separated pieces from their actual poses. Preview it in Inspect and Impact study. It does not require a new game mode.
 
 ## Goals
 
@@ -11,9 +11,17 @@ Make a single character asset work across movement, imported skinning, physical 
 | Locomotion | Use the same staircase for player collision, character movement and contact queries. | Traverse both directions. Test the space under the landing independently of the level above it. |
 | Animation | Adapt planted feet, pelvis motion, contacts and transfer to physical bodies on steel treads. | Test ascent, descent, idle, changes of direction, resets and unchanged flat movement. |
 | Mesh deformation | Skip redundant vertex work and uploads on unchanged imported poses. | Compare positions, normals, culling and picking bounds across cut, motion, injury and reset. Measure idle cost. |
+| Shockwave physics | Sample an authored radial field at each body and joint, including already separated pieces. | Preserve incoming momentum, impart spin, bound the result and test distance, geometry, rest and repeated events. |
+| Fragments | Release small independent pieces from the joint on separation. | Use inherited motion, fixed-step collisions with the hall and a scene-wide pool. Subsequent waves can lift settled fragments. |
+| Effects | Synchronize a short impulse flash, air disturbance, dust and spatial cue to the simulation. | No autonomous timers. A muted seek, pause and reset produce the correct state. |
+| Resource lifetime | Exercise repeated damage, resets and disposal on existing rigs. | Bound live resources, verify paired cuts and surface marks are released, and prevent old marks from reappearing after reset. |
+
+## Following pass
+
+| Area | Work | Acceptance check |
+| --- | --- | --- |
 | Material layers | Allow an imported or procedural character to describe exposed layers by region. | Both sides share dimensions, offsets and material intent. Preserve older profiles and report invalid fields to authors. |
 | Rendering | Select explicit render budgets or adjust resolution against sustained frame pressure. | Preserve the fast path, use bounded resolution changes, avoid rapid oscillation and verify the fallback renderer. |
-| Resource lifetime | Exercise repeated damage, resets and disposal on existing rigs. | Bound live resources, verify paired cuts and surface marks are released, and prevent old marks from reappearing after reset. |
 | Profiling | Measure repeatable studies through the existing frame loop, with local machine-readable results. | Separate wall frame intervals from CPU work, skip warmup, handle tab suspension and expose the effective graphics settings. |
 
 ## Verification
