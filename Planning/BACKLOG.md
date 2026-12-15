@@ -1,0 +1,176 @@
+# ModArena development backlog
+
+[Parallel work plan](ROADMAP.md) · [Current game](../README.md) · [Modding and hosting](../Mods/README.md)
+
+Baseline **f88aa4c**. These tickets describe proposed work beyond the playable single-player prototype. The blank status on each ticket means its acceptance check has yet to be verified. Work areas below are proposed ownership boundaries. Some folders will be created as work starts.
+
+Change `[ ]` to `[~]` when claimed, `[!]` when blocked, or `[x]` when verified. Record the owner, branch and evidence in the last column. A dash under Needs means there is no ticket prerequisite. A blocker is not completion. From the project root run `.\Tools\Backlog.ps1` to see the ready queue. Use `-All` for all states or `-Epic OUT` for one ready queue.
+
+## 01 · MOVE · Movement and camera
+
+Prove that speed comes from player input and that the camera stays readable through fast turns.
+
+**Movement** owns ArenaRunner.cpp movement methods and Tests/Movement.
+
+| State | ID | Work item | Needs | Acceptance check | Owner / evidence |
+| --- | --- | --- | --- | --- | --- |
+| [ ] | MOVE-1 | Measure the existing movement | - | Record run speed, stopping distance, jump height and a three-hop route in Foundry and Orbit at capped 60 and 120 FPS. Save the input sequence and numbers. | — |
+| [ ] | MOVE-2 | Tune acceleration and hopping | MOVE-1 | Repeat the route with ground friction, air acceleration and buffered jump changes. Diagonal ground input cannot exceed straight speed. A well-timed air strafe gains speed. | — |
+| [ ] | MOVE-3 | Separate camera style from aim | MOVE-1 | Expose sensitivity, invert Y, FOV and optional subtle lens effects. Aim stays aligned with the center reticle during rapid turns with either camera preset. | — |
+| [ ] | MOVE-4 | Approve the movement route | MOVE-2 MOVE-3 IN-2 OUT-2 | Run both layouts with the desktop build. Save the preferred settings and player feedback for jumps, reversals and landings. Confirm both routes remain viable at both frame caps. | — |
+
+## 02 · VIS · Photoreal environment kit
+
+Make a damp service corridor and a sunlit rock face look like footage from the same place. Review in motion at game speed.
+
+**Rendering** owns Content/Environment/Common, Docs/Art and Tools/Art.
+
+| State | ID | Work item | Needs | Acceptance check | Owner / evidence |
+| --- | --- | --- | --- | --- | --- |
+| [ ] | VIS-1 | Audit the scan library | - | Select free or already licensed Megascans or equivalent scans for concrete, rusted metal, rock, soil and foliage. Record source, scale, license and permitted distribution for game and mod kit separately. Flag gaps without buying assets. | — |
+| [ ] | VIS-2 | Build two material studies | VIS-1 | Save indoor and outdoor reference views at player height. Include seams, surface wear, roughness variation, puddle edges and correct scale. Show the same objects under neutral and final lighting. | — |
+| [ ] | VIS-3 | Verify Nanite and Lumen | VIS-2 | Check Nanite visualization on intended meshes and their materials, Lumen scene coverage, shadow contact and reflections. Pan from shade to daylight. Log fallback materials, leaks and exposure problems. | — |
+| [ ] | VIS-4 | Compare visual presets | VIS-3 QA-2 | Capture identical runs at Quality and Competitive settings. Compare frame times, silhouettes, texture streaming and motion clarity. Keep camera grain, vignette and distortion optional and preserve collision. | — |
+
+## 03 · IN · Indoor arena · Pump House
+
+Turn the best parts of Foundry into a believable industrial interior. Concrete service halls, a turbine room and skylit upper maintenance galleries provide short and vertical fights.
+
+**Indoor design** owns Content/Arenas/PumpHouse and Docs/Maps/PumpHouse.
+
+| State | ID | Work item | Needs | Acceptance check | Owner / evidence |
+| --- | --- | --- | --- | --- | --- |
+| [ ] | IN-1 | Draw the indoor route plan | - | Mark a lower loop, upper gallery, two ways up, a risky central pickup and covered spawns. Annotate distances using the current 820 cm/s run speed and mark likely blind corners. | — |
+| [ ] | IN-2 | Build the interior blockout | IN-1 | In an isolated test level with simple collision, traverse both loops, reach the gallery without a pad and return by a drop. Record lap times and remove head bumps and snags. | — |
+| [ ] | IN-3 | Dress one complete indoor route | IN-2 VIS-3 | Finish the turbine room through the service corridor with scanned concrete, pipework, damp floor edges, practical lamps and daylight shafts. No blocked jumps or invisible obstacles. | — |
+| [ ] | IN-4 | Ship the playable indoor map | IN-3 MOVE-4 PLAY-2 BOT-2 | Complete the remaining rooms, hook into map selection and play one round. Verify spawn safety, bot navigation, player visibility against bright doors and full-speed traversal in both profiles. | — |
+
+## 04 · OUT · Outdoor arena · Spillway
+
+Build an open-air quarry around a drainage channel. Exposed ridges, a shaded culvert and close routes through rock shelves offer different choices from Pump House.
+
+**Outdoor design** owns Content/Arenas/Spillway and Docs/Maps/Spillway.
+
+| State | ID | Work item | Needs | Acceptance check | Owner / evidence |
+| --- | --- | --- | --- | --- | --- |
+| [ ] | OUT-1 | Draw the outdoor route plan | - | Map two protected approaches, a high-risk ridge, a lower channel and a sheltered return. Mark horizon breaks, spawn cover and routes that deny a single dominant overlook. | — |
+| [ ] | OUT-2 | Build the exterior blockout | OUT-1 | Traverse the ridge, cut across the channel and exit the culvert with basic collision. Record times, check rock-edge snags and verify every spawn has a protected exit. | — |
+| [ ] | OUT-3 | Dress one complete outdoor route | OUT-2 VIS-3 | Finish a cliff-to-culvert path with scanned rock, soil, drainage stains, restrained foliage, sun and sky lighting. Check parallax, distant silhouettes, shadow transitions and collision. | — |
+| [ ] | OUT-4 | Ship the playable outdoor map | OUT-3 MOVE-4 PLAY-2 BOT-2 | Finish the map and select it in game. Complete a round on both profiles, checking navigation, streaming, far visibility, boundaries and recovery from falls. | — |
+
+## 05 · RIG · Characters and animation
+
+Replace the placeholder mannequins with an original or licensed adult character that can survive close inspection in the lab and arena.
+
+**Character art** owns Content/Fighters and Docs/Characters.
+
+| State | ID | Work item | Needs | Acceptance check | Owner / evidence |
+| --- | --- | --- | --- | --- | --- |
+| [ ] | RIG-1 | Choose the first character | - | Compare at least two free or already licensed candidates for close-up quality, editable source, skeleton, animation compatibility and redistribution rights. Save the choice, provenance and one fallback. | — |
+| [ ] | RIG-2 | Prove the rig in motion | RIG-1 | Import outside the ignored template directory. Demonstrate idle, forward run, side strafe, jump and landing. Validate physics bodies, scale and bone mapping against the 13 existing regions. | — |
+| [ ] | RIG-3 | Author one detachable region | RIG-2 FX-1 | Deliver a clean forearm separation with matched interior surfaces and materials. Inspect both sides in motion and in the lab. No stretched triangles or visible seam before separation. | — |
+| [ ] | RIG-4 | Complete the character set | RIG-3 FX-2 | Finish all 13 mappings, define behavior for missing bones and verify mirrored poses, chained impacts and ragdoll transitions. Test the same code on the new rig and a mannequin. | — |
+
+## 06 · FX · Hybrid damage and gore
+
+Combine convincing materials and physical reactions with exaggerated arcade effects. Keep the result readable and affordable during a busy match.
+
+**Effects** owns GoreLab.cpp, GoreLab.h and Content/Effects.
+
+| State | ID | Work item | Needs | Acceptance check | Owner / evidence |
+| --- | --- | --- | --- | --- | --- |
+| [ ] | FX-1 | Define the local impact event | - | Specify region, position, direction, intensity, seed and sequence ID in an isolated effects header. Replay a sample event in the lab. Duplicates cannot repeat a detachment or affect score. | — |
+| [ ] | FX-2 | Replace the frozen-pose fallback | FX-1 RIG-3 | Use the authored sample part on the new rig. Verify it settles on stairs, slopes and elevated platforms using world collision. Retain a safe fallback on unsupported rigs. | — |
+| [ ] | FX-3 | Make effects follow surfaces | FX-1 | Use pooled spray, decals and contact-driven pooling. Hit a wall, walkway and slope in the lab. No floating stains, bleed-through underneath or effects left after reset. | — |
+| [ ] | FX-4 | Approve the hybrid preset | FX-2 FX-3 RIG-4 QA-2 | Compare restrained, hybrid and reduced effects at the same recorded impacts. Run repeated eliminations until resource counts stabilize. Changing visual intensity must leave hit outcomes and scores identical. | — |
+
+## 07 · PLAY · Arena combat and match flow
+
+Make a complete round understandable from first spawn through rematch, with readable feedback and competitive pickup timing.
+
+**Gameplay** owns Combat/ and Match/ modules, integration through NET owner.
+
+| State | ID | Work item | Needs | Acceptance check | Owner / evidence |
+| --- | --- | --- | --- | --- | --- |
+| [ ] | PLAY-1 | Define round rules and feedback | - | Write example outcomes for simultaneous hits, post-elimination impacts, ties, pickup contention and respawn. Give the two fictional attacks distinct feedback and recovery timings. Include a test case per outcome. | — |
+| [ ] | PLAY-2 | Separate arenas from rules | NET-1 IN-2 OUT-2 | Select Foundry, Pump House or Spillway independently of the rule profile. Resolve spawns, pads and pickups from map data. Restart preserves map and profile, and an unknown map fails visibly. | — |
+| [ ] | PLAY-3 | Run a full match lifecycle | PLAY-1 NET-2 | Test warm-up, active round, elimination, respawn, frag limit, tie resolution, results and rematch. A defeated opponent awards one frag even when struck again. | — |
+| [ ] | PLAY-4 | Review combat readability | PLAY-3 UX-2 FX-3 | During a busy round a player can distinguish a hit, miss, frag, incoming damage and available pickup by sight or sound. Save feedback and tune both attack cadences separately. | — |
+
+## 08 · BOT · Opponents and practice
+
+Replace scripted lateral movement with opponents that use the arena and provide repeatable practice.
+
+**AI** owns Source/ModArena/AI and Content/AI.
+
+| State | ID | Work item | Needs | Acceptance check | Owner / evidence |
+| --- | --- | --- | --- | --- | --- |
+| [ ] | BOT-1 | Specify reproducible practice scenarios | - | Define a fixed seed, spawn points and expected outcomes for a chase, lost target, unreachable pickup and blocked route. Keep a stationary practice target. | — |
+| [ ] | BOT-2 | Navigate both blockouts | BOT-1 IN-2 OUT-2 | An AI pawn can cross each loop, change elevation, use a pad and recover from a blocked route. Save route failures with map and seed. | — |
+| [ ] | BOT-3 | Give opponents decisions | BOT-2 PLAY-3 | Bots move between cover, pursuit and recovery based on visible players and pickups. Verify target loss behind cover and avoid repeated spawn pressure. | — |
+| [ ] | BOT-4 | Balance practice difficulty | BOT-3 IN-4 OUT-4 | Play seeded matches on both maps with two difficulty presets. Compare stuck time, pickup use and score spread. Include a no-opponent movement mode. | — |
+
+## 09 · NET · Multiplayer architecture
+
+Make one authoritative match support multiple independent players before expanding the rest of the game around a single runner.
+
+**Network integration** owns ArenaMode.h, ArenaMode.cpp and Foundry.cpp startup.
+
+| State | ID | Work item | Needs | Acceptance check | Owner / evidence |
+| --- | --- | --- | --- | --- | --- |
+| [ ] | NET-1 | Split player and match ownership | - | Map the single Runner, first controller, global counters and local HUD references. Extract per-player state and spawn/restart entry points. Existing single-player tests pass without a first-controller assumption in match rules. | — |
+| [ ] | NET-2 | Prove two independent players | NET-1 | Host and join locally with two player states. Each player moves, takes damage, scores, dies and respawns independently. The host owns the shared clock, pickup and score decisions. | — |
+| [ ] | NET-3 | Synchronize the arena | NET-2 FX-1 PLAY-2 | Two clients see matching collision, bots, projectiles, pickups and score. Send impact IDs and seeds for local presentation. One client can reduce effects without changing the other client’s outcome. | — |
+| [ ] | NET-4 | Test poor connections and late joins | NET-3 PLAY-3 | Replay a round with delay, jitter and packet loss. A late join receives the current state, reconnect does not duplicate a player and no impact scores twice. Save logs from host and both clients. | — |
+
+## 10 · HOST · Community-run servers
+
+Let a community operator host from their own machine without an editor. Support listen servers and a separate headless process.
+
+**Hosting** owns Source server target, Tools/Server and Docs/Hosting.
+
+| State | ID | Work item | Needs | Acceptance check | Owner / evidence |
+| --- | --- | --- | --- | --- | --- |
+| [ ] | HOST-1 | Prove the server build path | - | Identify the engine distribution and build prerequisites for a UE 5.9 server target. Record a reproducible build command and target build log. Mark blocked if prerequisites are missing. No public ports or deployments. | — |
+| [ ] | HOST-2 | Boot a headless match | HOST-1 NET-2 | Build a server artifact and start a local match with zero players, no camera, audio or local controller. Two independent clients can connect by address and disconnect cleanly. | — |
+| [ ] | HOST-3 | Give hosts control | HOST-2 NET-3 MOD-2 | Configure map rotation, profile, player limit and required mod versions from a documented file. Test invalid configuration, graceful shutdown and a mismatched client with an actionable error. | — |
+| [ ] | HOST-4 | Rehearse community hosting | HOST-3 NET-4 IN-4 OUT-4 QA-3 | Follow the operator guide from a clean folder. Complete a two-map rotation on dedicated and listen hosts, reconnect, restart and verify logs. Record build IDs and known limits. | — |
+
+## 11 · MOD · Mods and total conversions
+
+Prove that another creator can change the game without modifying the base game source.
+
+**Mod support** owns Mods/, ModSupport/ and a separate sample plugin.
+
+| State | ID | Work item | Needs | Acceptance check | Owner / evidence |
+| --- | --- | --- | --- | --- | --- |
+| [ ] | MOD-1 | Define a versioned manifest | - | Provide a schema and valid, incompatible and missing-dependency examples. Distinguish numeric rules, content packs and explicitly trusted code. Include author, version, dependencies, entry points and content rights. | — |
+| [ ] | MOD-2 | Load and validate profiles | MOD-1 NET-1 | Resolve profiles in a deterministic order. Reject unsupported versions, dependency cycles and missing content with clear messages. Foundry and Orbit still work. Show the active manifest to the host. | — |
+| [ ] | MOD-3 | Build a sample conversion | MOD-2 PLAY-2 PLAY-3 | A separate sample changes the map, scoring objective, pawn and HUD using documented hooks. Start, play and restart it without changes to base source or hard-coded arena travel. | — |
+| [ ] | MOD-4 | Package a creator release | MOD-3 HOST-3 QA-3 | Install the sample on a clean client and host. Verify compatible players can join and incompatible ones receive guidance. Publishable kit contains only cleared examples and no automatic native code downloads. | — |
+
+## 12 · UX · HUD, audio and review flow
+
+Keep the desktop shortcut as the one place to evaluate each build. Let players select a map or training mode and understand each outcome.
+
+**Presentation** owns ArenaHUD.cpp, UI/ and Content/Audio.
+
+| State | ID | Work item | Needs | Acceptance check | Owner / evidence |
+| --- | --- | --- | --- | --- | --- |
+| [ ] | UX-1 | Sketch the launch and review path | - | Specify Play, Practice, Damage Lab, map and rules selection, settings and quit. Show the active build, map and profile. Keep one-action replay from the desktop demo. | — |
+| [ ] | UX-2 | Build feedback and accessibility options | UX-1 PLAY-1 | Test distinct audio and visual cues for critical events. Allow volume, reticle contrast, reduced gore and reduced camera effects. Check legibility in bright sun and dark interiors. | — |
+| [ ] | UX-3 | Connect the front end | UX-1 PLAY-2 MOD-2 | Pick either arena and either profile, launch the lab, return and restart without losing selections. Join and Host appear only when supported. Test mouse focus and Escape. | — |
+| [ ] | UX-4 | Expose host and join flows | UX-3 HOST-3 | Start a listen match, join by address and recover from a missing mod, full server or lost connection. Return to the menu without restarting the game. | — |
+
+## 13 · QA · Performance, packaging and approvals
+
+Keep combat responsive on the current RTX 3090 machine and make each review repeatable from the desktop shortcut.
+
+**Build and QA** owns Tools/QA, BuildLab.ps1 and release notes.
+
+| State | ID | Work item | Needs | Acceptance check | Owner / evidence |
+| --- | --- | --- | --- | --- | --- |
+| [ ] | QA-1 | Record the playable baseline | - | Record commit, hardware, resolution, settings and warm-up. Run the lab and both rules tests, then capture a repeatable Foundry lap and heavy-effects sequence with frame-time percentiles. | — |
+| [ ] | QA-2 | Automate capture and budgets | QA-1 | Report CPU, GPU, frame-time p95 and p99, memory and warm versus cold runs. Flag regressions against an agreed budget. Store matching camera positions and effect seeds. | — |
+| [ ] | QA-3 | Rehearse a standalone build | QA-1 NET-1 | Launch a packaged Windows build from a clean folder without the editor. Verify map travel, profile files, required assets and a rollback to the last good demo. Keep the current shortcut working during tests. | — |
+| [ ] | QA-4 | Approve the multiplayer demo | QA-3 HOST-4 MOD-4 UX-4 VIS-4 FX-4 BOT-4 PLAY-4 | Run the lab, both maps, two profiles and the sample conversion. Record performance, server logs and player sign-off. Update the stable demo only after the review build passes. | — |

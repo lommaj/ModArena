@@ -1,5 +1,7 @@
 # ModArena
 
+[Parallel work plan](Planning/ROADMAP.md) · [Development backlog](Planning/BACKLOG.md) · Run `.\Tools\Backlog.ps1` for ready tasks.
+
 Double-click **ModArena Demo** on the Windows desktop. The shortcut runs the latest locally built game through Unreal Engine 5.9. Allow time for shaders on the first launch. This is a single-player prototype, with a separate effects lab.
 
 ## Foundry
