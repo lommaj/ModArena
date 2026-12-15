@@ -9,7 +9,7 @@ export function createAudio() {
   let ctx,master,bank,impulse,fan,reverb,suspension,enabled=false
   const voices=new Set(),fans=[]
   const ear={x:0,y:0,z:0}
-  let rightX=1,rightZ=0,lastStep,lastImpact,lastLand,fallTime=0
+  let rightX=1,rightZ=0,lastStep,lastImpact,lastLand,lastWave,fallTime=0
   let lastBody,lastScrape,lastLevel,bodyVoices=0
 
   function place(v,smoothing=0) {
@@ -71,7 +71,7 @@ export function createAudio() {
     // Drop reverb tails on a scene reset. The fixed turbine loops continue.
     reverb?.disconnect()
     reverb=null
-    lastStep=lastImpact=lastLand=lastBody=lastScrape=-Infinity
+    lastStep=lastImpact=lastLand=lastWave=lastBody=lastScrape=-Infinity
     lastLevel=0
     fallTime=0
   }
@@ -202,6 +202,12 @@ export function createAudio() {
     else {lastBody=now;lastLevel=level}
   }
 
+  function wave(position,strength) {
+    if(!ready(position) || !(strength>0) || !Number.isFinite(strength) || ctx.currentTime-lastWave<.1)return
+    const weight=Math.sqrt(limit(strength*.5))
+    if(start(position,bank.wave,.73*weight,1.12-.26*weight))lastWave=ctx.currentTime
+  }
+
   function signal(cleared) {
     if(!ready(ear))return
     const finish=cleared===undefined
@@ -210,5 +216,5 @@ export function createAudio() {
   function tag(last) {
     if(ready(ear))start(ear,bank.tag,.61,last?.71:1)
   }
-  return {enable,disable,update,step,impact,land,body,reset,signal,tag}
+  return {enable,disable,update,step,impact,land,body,wave,reset,signal,tag}
 }
