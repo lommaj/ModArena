@@ -5,9 +5,9 @@ import { ridgeForest } from '../src/ridge-forest.js'
 import { withCanvas } from './canvas.js'
 
 const height=(x,z)=>Math.max(0,Math.hypot(x,z)-20)*.16
-function forest(fast) {
+function forest(fast,webgpu) {
   const scene=new T.Scene()
-  const update=withCanvas(()=>ridgeForest(scene,height,fast))
+  const update=withCanvas(()=>ridgeForest(scene,height,fast,webgpu))
   return {update,batches:scene.children}
 }
 
@@ -55,4 +55,12 @@ test('ridge vegetation is repeatable, bounded and cheaper in fast mode',()=>{
     update(.5)
     assert.deepEqual(tuft.array,previous)
   }
+})
+
+test('WebGL batches keep every transform within a 16 KiB uniform block',()=>{
+  const full=forest(false),fallback=forest(false,false)
+  const transforms=({batches})=>batches.flatMap(m=>Array.from(m.instanceMatrix.array))
+  assert.ok(fallback.batches.every(m=>m.instanceMatrix.array.byteLength<=16384))
+  assert.deepEqual(transforms(fallback),transforms(full))
+  assert.deepEqual(fallback.update.trees,full.update.trees)
 })

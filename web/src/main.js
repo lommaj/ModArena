@@ -142,7 +142,7 @@ async function main() {
   let updateScene
   if(ridge) {
     let indirect=!params.has('direct')
-    const outdoor=landscape.ridgeScene(scene,m,cfg,collide,fast,indirect)
+    const outdoor=landscape.ridgeScene(scene,m,cfg,collide,fast,indirect,render.gpu)
     updateScene=outdoor.update
     const gi=el('indirect')
     gi.hidden=false

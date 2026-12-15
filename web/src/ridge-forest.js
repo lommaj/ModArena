@@ -166,7 +166,14 @@ function instances(scene,name,geometry,mat,sites,shadow) {
   scene.add(mesh)
 }
 
-export function ridgeForest(scene,height,fast=false) {
+export function ridgeForest(scene,height,fast=false,webgpu=true) {
+  // A transform is 64 bytes. WebGL on this Mac allows only 16 KiB per
+  // uniform block. Share the geometry so wind still updates once per tuft.
+  const batchSize=webgpu?1024:256
+  function scatter(name,geometry,material,sites,shadow) {
+    for(let i=0;i<sites.length;i+=batchSize)
+      instances(scene,name,geometry,material,sites.slice(i,i+batchSize),shadow)
+  }
   const rand=rng(2711)
   const needles=metal(0xffffff,0,.97,{map:atlas(),alphaTest:.335,vertexColors:true,side:T.DoubleSide})
   const blades=metal(0xffffff,0,.9,{vertexColors:true,side:T.DoubleSide})
@@ -194,7 +201,7 @@ export function ridgeForest(scene,height,fast=false) {
   }
   stands.forEach((sites,i)=>{
     const near=i<3
-    instances(scene,near?'Clearing firs':'Distant firs',fir(i,near),needles,sites,near)
+    scatter(near?'Clearing firs':'Distant firs',fir(i,near),needles,sites,near)
   })
 
   // Broken patches rather than an even carpet. Keep the inspection area bare.
@@ -212,7 +219,7 @@ export function ridgeForest(scene,height,fast=false) {
   }
   const gusts=grass.map((sites,i)=>{
     const g=tuft(i)
-    instances(scene,'Meadow grass',g,blades,sites,false)
+    scatter('Meadow grass',g,blades,sites,false)
     const p=g.attributes.position,rest=p.array.slice()
     return time=>{
       const gust=.32*Math.sin(time*1.6+2*i)+.11*Math.cos(time*3.1+i)
