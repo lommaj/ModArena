@@ -1,5 +1,5 @@
 import { chaseDefaults } from './config.js'
-import { groundMap } from './navigation.js'
+import { pursuitMap } from './navigation.js'
 import { routePoint } from './routes.js'
 
 const clamp=(v,low,high)=>Math.max(low,Math.min(high,v))
@@ -10,7 +10,7 @@ const wrap=a=>Math.atan2(Math.sin(a),Math.cos(a))
 // steering, before sampling joint velocities for any ragdoll handoff.
 export function chaseController(cfg,subjects,obstacles) {
   const rules={...chaseDefaults,...cfg.chase}
-  const ground=groundMap(obstacles)
+  const path=pursuitMap(obstacles)
   const poses=subjects.map(()=>({})),aim={}
   let time,refresh,lastTag,tagger,remaining,closest,range
   function reset() {
@@ -21,6 +21,7 @@ export function chaseController(cfg,subjects,obstacles) {
     range=Infinity
     poses.forEach((p,i)=>{
       routePoint(cfg.drill.routes[i],0,p)
+      path.place(p,false)
       p.yaw=Math.atan2(cfg.spawn[0]-p.x,cfg.spawn[2]-p.z)
       p.speed=p.contact=p.recover=p.brake=p.reach=0
       p.alert=false
@@ -37,7 +38,7 @@ export function chaseController(cfg,subjects,obstacles) {
 
   function steer(p,i,dt,x,z) {
     const rig=subjects[i].rig
-    const found=ground.seek(p,x,z,aim)
+    const found=path.seek(p,x,z,aim)
     let dx=found?aim.x-p.x:0,dz=found?aim.z-p.z:0
     const d=Math.hypot(dx,dz)
     // Ease to a stop at arm's length. Only reserve space around the actual
@@ -52,7 +53,7 @@ export function chaseController(cfg,subjects,obstacles) {
     for(let j=0;j<poses.length;j++) {
       if(i===j || subjects[j].rig.hips.body)continue
       const other=poses[j],r=distance(other,p.x,p.z)
-      if(r>=1.28 || r<.001)continue
+      if(r>=1.28 || r<.001 || Math.abs(p.y-other.y)>1.1)continue
       const force=(1.28-r)/r
       repelX+=force*(p.x-other.x)
       repelZ+=force*(p.z-other.z)
@@ -70,11 +71,12 @@ export function chaseController(cfg,subjects,obstacles) {
     const push=approaching && d<.75?6*(.75-d)/Math.max(.01,d):0
     const u=a+dt*(pace*Math.sin(p.yaw)+repelX*1.2+push*(a-x))
     const v=b+dt*(pace*Math.cos(p.yaw)+repelZ*1.2+push*(b-z))
-    if(ground.clear(a,b,u,v)) {
+    if(aim.clear(a,b,u,v)) {
       p.x=u
       p.z=v
-    } else if(ground.clear(a,b,u,b))p.x=u
-    else if(ground.clear(a,b,a,v))p.z=v
+    } else if(aim.clear(a,b,u,b))p.x=u
+    else if(aim.clear(a,b,a,v))p.z=v
+    path.place(p,aim.upper)
     p.speed=Math.min(speed,distance(p,a,b)/dt)
   }
 
@@ -83,7 +85,7 @@ export function chaseController(cfg,subjects,obstacles) {
     const [x,y,z]=state
     time+=dt
     if(time>=refresh) {
-      ground.target(x,z)
+      path.target(x,y,z)
       refresh=time+.09
     }
     closest=-1
@@ -96,7 +98,7 @@ export function chaseController(cfg,subjects,obstacles) {
       if(!p.alert)continue
       steer(p,i,dt,x,z)
       const r=distance(p,x,z)
-      const near=r<4 && y<1.1 && ground.clear(p.x,p.z,x,z,0)
+      const near=r<4 && Math.abs(y-p.y)<1.1 && aim.clear(p.x,p.z,x,z,0)
       if(near && r<range){range=r;closest=i}
       const facing=wrap(Math.atan2(x-p.x,z-p.z)-p.yaw)
       // Require sustained contact, with one shared grace period so three

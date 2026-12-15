@@ -1,3 +1,5 @@
+import { stairs, stairHeight } from './stairs.js'
+
 // The hall is 22 by 28 metres. Build a shared ground plane from the same
 // collision boxes used for movement, including props supplied by the mod.
 const cell=.4,width=55,depth=70,size=width*depth
@@ -6,7 +8,10 @@ const zOf=i=>(Math.floor(i/width)+.5)*cell-14
 const index=(x,z)=>Math.floor((x+11)/cell)+width*Math.floor((z+14)/cell)
 
 export function groundMap(obstacles) {
-  const walls=obstacles.filter(b=>b.max.y>.03 && b.min.y<1.95)
+  return grid(obstacles.filter(b=>b.max.y>.03 && b.min.y<1.95))
+}
+
+function grid(walls) {
   // Test a swept box, including closed corners. Short moves use the same
   // clearance as long sight lines so a turn can't slip through a prop.
   function clear(x,z,u,v,radius=.36) {
@@ -74,4 +79,54 @@ export function groundMap(obstacles) {
     return true
   }
   return {target,clear,seek}
+}
+
+// A second walkable surface overlaps the floor. Its only entrance is the
+// open end of the stairs. A runner changing floors steers to that entrance,
+// then uses the other map. Both maps keep using the mod's solid props.
+export function pursuitMap(obstacles) {
+  const {x:centre,start,end,height,count}=stairs
+  const entrance=start+.68
+  const throat=1.23 // 1.285 m from centre to the rail, less its thickness
+  const floor=groundMap(obstacles)
+  const treads=new Set(obstacles.filter(({min,max})=>
+    Math.abs(min.x-(centre-1.3))<.001 && Math.abs(max.x-(centre+1.3))<.001 &&
+    Math.abs(max.z-min.z-stairs.run)<.001 && Math.abs(max.y-min.y-.2)<.001))
+  let deck
+  if(treads.size===count) {
+    const walls=obstacles.filter(b=>!treads.has(b) && b.min.y<height+1.95 &&
+      b.max.y>(b.max.z<=end+.001?height+.001:.03))
+    // Close the exposed edges of the landing either side of the stair cutout.
+    walls.push({min:{x:-11,z:-14},max:{x:7.06,z:start}},
+      {min:{x:7,z:end},max:{x:centre-throat,z:start}},
+      {min:{x:centre+throat,z:end},max:{x:11,z:start}})
+    deck=grid(walls)
+  }
+  let upstairs=false
+  function target(x,y,z) {
+    upstairs=!!deck && y>.05 && y>=stairHeight(z)-.2 &&
+      (z<=end?x>7.06:z<=start+.33 && Math.abs(x-centre)<throat)
+    if(upstairs) {
+      floor.target(centre,entrance)
+      deck.target(x,z)
+    } else {
+      floor.target(x,z)
+      deck?.target(centre,entrance)
+    }
+  }
+  function seek(p,x,z,aim) {
+    // The lower map blocks the first riser plus .36 m of body clearance.
+    // Switch in that shared approach strip before touching the riser.
+    const upper=!!deck && (p.y>0 || (p.onStairs && (p.z<start+.37 || (upstairs && Math.abs(p.x-centre)<throat-.36))))
+    const map=upper?deck:floor
+    aim.clear=map.clear
+    aim.upper=upper
+    return upper===upstairs?map.seek(p,x,z,aim):map.seek(p,centre,entrance,aim)
+  }
+  function place(p,upper) {
+    p.y=upper?stairHeight(p.z):0
+    p.onStairs=!!deck && (upper || p.z>=start) && p.z>=end-1 && p.z<=start+1 &&
+      Math.abs(p.x-centre)<throat
+  }
+  return {target,seek,place}
 }

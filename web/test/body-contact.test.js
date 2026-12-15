@@ -130,3 +130,15 @@ test('a sprint cannot squeeze through a pair with insufficient clearance',()=>{
   run(HZ,0,-1)
   assert.ok(state[2]>.11)
 })
+
+test('a gallery runner blocks the gallery but leaves the floor below clear',()=>{
+  const {state,run}=setup([{x:0,y:3.04,z:0}])
+  run(HZ,0,-1)
+  assert.ok(state[2]<0)
+  const top=setup([{x:0,y:3.04,z:0}])
+  top.box(0,2.94,0,4,.2,8)
+  top.sim.spawn(0,3.04,2)
+  top.run(HZ,0,-1)
+  close(top.state[2],.69)
+  close(top.state[1],3.04)
+})
