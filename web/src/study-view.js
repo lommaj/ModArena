@@ -36,7 +36,25 @@ export function studyView(script,id,callbacks) {
   if(stage) {
     function describeBarrier() {
       barrier.setAttribute('aria-pressed',String(stage.enabled))
-      barrier.querySelector('span').textContent=stage.enabled?'On':'Off'
+      barrier.querySelector('span').textContent=stage.enabled?(stage.material?'Intact':'On'):'Off'
+    }
+    const options=el('materialOptions')
+    if(stage.material) {
+      options.hidden=false
+      function highlight() {
+        for(const b of options.children)b.setAttribute('aria-pressed',String(b.dataset.material===stage.material))
+      }
+      for(const button of options.children)button.onclick=()=>{
+        stage.setMaterial(button.dataset.material)
+        stage.setBarrier(true)
+        callbacks.remember('material',stage.material)
+        callbacks.remember('open',false)
+        highlight()
+        describeBarrier()
+        clock.resample()
+        callbacks.focus()
+      }
+      highlight()
     }
     barrier.hidden=false
     describeBarrier()
@@ -51,7 +69,7 @@ export function studyView(script,id,callbacks) {
   el('saveStats').onclick=()=>{
     const {frames,p50,p95,...physics}=stats.snapshot()
     const report={version:1,kind:'study-result',study:id,tick:clock.time,hz:HZ,speed:clock.speed,
-      ...callbacks.settings(),barrier:stage?.enabled,physics,frames,p50Ms:p50,p95Ms:p95,
+      ...callbacks.settings(),barrier:stage?.enabled,material:stage?.material,broken:stage?.broken,physics,frames,p50Ms:p50,p95Ms:p95,
       frameIntervalsMs:stats.intervals()}
     const link=document.createElement('a')
     link.href=URL.createObjectURL(new Blob([JSON.stringify(report,null,2)],{type:'application/json'}))
@@ -93,7 +111,7 @@ export function studyView(script,id,callbacks) {
     history.replaceState(history.state,'',url)
   }
   const select=el('labScript'),play=el('labPlay'),range=el('labRange'),rate=el('labRate')
-  const labels=new Map([['contact','Loss of balance'],['split','Joint separation'],['cascade','After the fall'],['shockwave','Shockwave'],['barrier','Barrier test']])
+  const labels=new Map([['contact','Loss of balance'],['split','Joint separation'],['cascade','After the fall'],['shockwave','Shockwave'],['barrier','Barrier test'],['materials','Breakable panels']])
   labels.set(id,script.name)
   for(const [key,name] of labels)select.add(new Option(name,key))
   select.value=id
@@ -103,6 +121,7 @@ export function studyView(script,id,callbacks) {
     next.searchParams.delete('tick')
     next.searchParams.delete('focus')
     next.searchParams.delete('open')
+    next.searchParams.delete('material')
     location.assign(next)
   }
   range.max=script.duration
@@ -125,6 +144,7 @@ export function studyView(script,id,callbacks) {
     KeyX:()=>{clock.cycle();resetFrames()},
     KeyD:()=>meter.click(),
     KeyC:()=>{if(stage)barrier.click()},
+    KeyY:()=>{if(stage?.material)el('materialOptions').querySelector('[aria-pressed=false]').click()},
     Escape:callbacks.exit,
     KeyL:callbacks.exit
   }
@@ -157,6 +177,11 @@ export function studyView(script,id,callbacks) {
     range.value=clock.goal
     range.style.setProperty('--played',lastFrame/script.duration*100+'%')
     el('labTime').textContent=(lastFrame/HZ).toFixed(3)+' s  /  '+lastFrame
+    if(stage?.material) {
+      const label=barrier.querySelector('span')
+      const status=!stage.enabled?'Off':stage.broken?'Broken':stage.cracked?'Cracked':'Intact'
+      if(label.textContent!==status)label.textContent=status
+    }
     el('labEvent').textContent=lastEvent?describe(lastEvent):'Ready'
     el('labStep').disabled=lastFrame===script.duration
     el('labBack').disabled=!lastFrame

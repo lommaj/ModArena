@@ -78,7 +78,7 @@ export function play({cfg,canvas,camera,scene,subjects,world,motion,obstacles,ti
   const stepBodies=physicsStep(world,subjects.map(s=>s.doll))
   const {meshes,owner}=targetIndex(subjects)
   const keys=new Set(),mouse=new T.Vector2(3,3),ray=new T.Raycaster()
-  const audio=createAudio(ridge),sound=el('sound'),listenerForward=vec(),contact=contacts(audio,subjects,patches,world,stage?.cases)
+  const audio=createAudio(ridge),sound=el('sound'),listenerForward=vec(),contact=contacts(audio,subjects,patches,world,stage?.props??stage?.cases)
   let audible=false
   sound.onclick=async()=>{
     if(audible) {
@@ -97,11 +97,13 @@ export function play({cfg,canvas,camera,scene,subjects,world,motion,obstacles,ti
   let yaw=0,pitch=0,eye=1.62,pendingJump=false
   let previewYaw=0,previewWidth=0
   const scale=Math.max(...subjects.map(s=>s.rig.heightScale))
-  const homeDistance=(stage?5.45:squad?4.65:script?4.08:3.79)*scale,homeAngle=stage?-.165:squad?-.055:-.266
+  const panels=script?.stage==='panels'
+  const homeDistance=(panels?4.75:stage?5.45:squad?4.65:script?4.08:3.79)*scale
+  const homeAngle=panels?-.38:stage?-.165:squad?-.055:-.266
   const homePitch=stage?.116:ridge?-.025:.132
   const openingWave=script?.events.find(event=>event.action==='wave')
   let azimuth=homeAngle,altitude=homePitch,distance=homeDistance
-  const start=vec(...cfg.subject).setY(scale*(stage?.63:squad?.81:1)),target=start.clone(),focus=start.clone()
+  const start=vec(...cfg.subject).setY(scale*(panels?.92:stage?.63:squad?.81:1)),target=start.clone(),focus=start.clone()
   const picker=el('character')
   if(squad) {
     picker.setAttribute('aria-label','Focus squad member')
@@ -284,7 +286,7 @@ export function play({cfg,canvas,camera,scene,subjects,world,motion,obstacles,ti
   // and profile changes in the URL so a reload restores the same settings.
   function remember(flag,on) {
     const url=new URL(location.href)
-    if(on)url.searchParams.set(flag,'1')
+    if(on)url.searchParams.set(flag,on===true?'1':on)
     else url.searchParams.delete(flag)
     history.replaceState(history.state,'',url)
   }
@@ -427,12 +429,13 @@ export function play({cfg,canvas,camera,scene,subjects,world,motion,obstacles,ti
     if(!silent)audio.wave(origin,options.strength)
     const field=waveField(origin,obstacles,options)
     debris.wave(origin,field)
-    stage?.wave(origin,field)
     const reports=shockwave(subjects,obstacles,origin,options,(s,p,point,dir)=>{
       const opening=s.fx.open(p)
       s.fx.burst(point,dir,true,p.surface)
       s.anchor={node:opening,point:vec(),normal:vec(0,0,1)}
     })
+    // A breaking panel still shields the actors and debris from this pulse.
+    stage?.wave(origin,field)
     for(const {subject:s,collapse,cuts} of reports) {
       if(collapse && !cuts.length)s.anchor={node:s.rig.chest.node,point:s.rig.chest.center,normal:vec(0,0,1),distance:1.65}
     }
@@ -631,11 +634,12 @@ export function play({cfg,canvas,camera,scene,subjects,world,motion,obstacles,ti
         const since=lab.clock.time-openingWave.tick
         const pull=T.MathUtils.smoothstep(since,-15,76)
         const fall=T.MathUtils.smoothstep(since,99,176)
-        distance=homeDistance+pull*3.65-fall*.85
+        distance=homeDistance+pull*(panels?1.45:3.65)-fall*.85
         azimuth=homeAngle+.18*pull
         altitude=homePitch+.16*fall
         focus.copy(start)
-        focus.y+=pull*.91-fall*.94
+        focus.y+=panels?pull*.23-fall*.48:pull*.91-fall*.94
+        if(panels)focus.z+=.42
         focus.z-=pull*.55
         target.copy(focus)
       } else if(lab && !stage && !portrait && !manual) {
@@ -730,6 +734,7 @@ export function play({cfg,canvas,camera,scene,subjects,world,motion,obstacles,ti
       rig.motion.update(STEP,studyEye??camera.position,pacing && paceTime>=i*.19,profile().stepSeconds)
       if(!rig.hips.body)doll.sample(STEP)
     }
+    stage?.beforeStep?.(primary.rig)
     stepBodies()
     stage?.sync()
     contact.characters(silent)

@@ -84,11 +84,11 @@ async function main() {
     next.searchParams.set(cfg.lighting.night?'day':'night','1')
     location.assign(next)
   }
-  const staged=script?.stage==='barrier'
-  const configs=await lineup(cfg,staged || timed || params.has('squad'),params.get('character'),
+  const staged=script?.stage==='barrier',panels=script?.stage==='panels'
+  const configs=await lineup(cfg,staged || timed || (!panels && params.has('squad')),params.get('character'),
     id=>loadConfig('character',id,characterProblems))
   if(configs.length===1)characterPicker(base,cfg.soldier)
-  el('squad').hidden=el('squad').disabled=staged
+  el('squad').hidden=el('squad').disabled=staged || panels
   el('squad').setAttribute('aria-pressed',String(configs.length>1))
   el('squad').onclick=()=>{
     const next=new URL(location.href)
@@ -108,6 +108,7 @@ async function main() {
     next.searchParams.delete('tick')
     next.searchParams.delete('focus')
     next.searchParams.delete('open')
+    next.searchParams.delete('material')
     if(view)next.searchParams.set(view,view==='study'?'contact':'1')
     location.assign(next)
   }
@@ -118,7 +119,7 @@ async function main() {
     loadMaterials(scene,cfg,configs.some(c=>c.soldier.kit==='recon'),ridge),fetch('/move.wasm').then(r=>r.arrayBuffer()).then(createMotion),
     display(scene,camera,canvas,cfg.lighting.exposure,fast),
     Promise.all(configs.map(c=>loadModel(c.soldier))),ridge?import('./ridge.js'):null,
-    staged?import('./barrier-stage.js'):null,R.init()
+    staged?import('./barrier-stage.js'):panels?import('./panel-stage.js'):null,R.init()
   ])
   const world=new R.World({x:0,y:-cfg.damage.gravity,z:0})
   world.timestep=STEP
@@ -157,7 +158,9 @@ async function main() {
       canvas.focus()
     }
   } else updateScene=hall(scene,m,cfg,collide)
-  const stage=fixture?.barrierStage(scene,world,m,cfg.subject,obstacles,!params.has('open'))
+  const stage=panels?
+    fixture.panelStage(scene,world,m,cfg.subject,obstacles,!params.has('open'),params.get('material')):
+    fixture?.barrierStage(scene,world,m,cfg.subject,obstacles,!params.has('open'))
   const subjects=configs.map((config,i)=>{
     const materials=config.soldier===cfg.soldier?m:kitMaterials(m,config.soldier)
     const rig=buildSoldier(scene,materials,config,obstacles,models[i],i*1.27)

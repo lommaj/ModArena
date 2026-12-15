@@ -11,8 +11,8 @@ export function studyProblems(data) {
   if(typeof data?.pace!=='boolean')issue('pace','Expected true or false')
   if(!Number.isInteger(data?.duration) || data.duration<1 || data.duration>1024)issue('duration','Expected 1–1024 simulation ticks')
   if(data?.stage!==undefined) {
-    if(data.stage!=='barrier')issue('stage','Expected barrier')
-    else if(data.pace)issue('pace','The barrier stage requires stationary starting positions')
+    if(!['barrier','panels'].includes(data.stage))issue('stage','Expected barrier or panels')
+    else if(data.pace)issue('pace','Stage fixtures require stationary starting positions')
   }
   const events=data?.events
   if(!Array.isArray(events) || !events.length || events.length>16) {

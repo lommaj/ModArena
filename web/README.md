@@ -17,6 +17,7 @@ Open [the range](http://127.0.0.1:5174/) in Chrome. The top right of the desktop
 | --- | --- |
 | Switch between the hall and [Alpine Ridge](http://127.0.0.1:5174/?ridge) | E or click the location name. On the ridge, I toggles diffuse indirect lighting. |
 | Compare [shockwaves](http://127.0.0.1:5174/?ridge&study=shockwave&character=vega&tick=83&size=medium) | 1 Small, 2 Medium, 3 Large, 0 Auto. In Inspect, point at the scene and press Q or click Shockwave for the selected character. |
+| Compare [breakable panels](http://127.0.0.1:5174/?ridge&study=materials&character=vega&size=large&tick=82) | Y switches glass and timber at the same tick. C removes or restores the assembly. |
 | Open [Impact study](http://127.0.0.1:5174/?study=contact) | Press L in Inspect. Space plays and pauses, comma and period step one tick, F focuses on the last impact, Esc exits. |
 | Play [Chase](http://127.0.0.1:5174/?chase) | Choose Arena or Tactical with T, press Enter, then avoid three tags and reach the finish. |
 | Switch lighting | N or the moon button reloads the scene. Locked during runs, pauses and review. |
@@ -88,6 +89,14 @@ Use a `wave` event with an XYZ offset from the inspection mark, up to 14 metres 
 [Open the first pulse at tick 85](http://127.0.0.1:5174/?ridge&study=barrier&character=vega&size=large&tick=85). Press **C** to remove or restore the divider without changing the tick. Compare the character and stacked cases on the right, then press **R** to see the other two pulses. Use **1**, **2**, **3** and **0** as in the solo study. Orbit or zoom for a manual view. The default camera follows the timeline so that different runs have the same framing. The same [fixture works indoors](http://127.0.0.1:5174/?study=barrier&character=vega&size=large&tick=85&open).
 
 To reuse this setup, add `"stage": "barrier"` and `"pace": false` to a study, as in [barrier.json](public/studies/barrier.json). The stage loads the mod’s squad automatically and uses the mod’s inspection mark as its centre. Leave room around the mark for the [divider and two case stacks](src/barrier-stage.js). The four cases share the ragdoll clock and collide with each other, physical character parts and the environment. Only static geometry blocks the simulated pulse. The divider participates in collision, occlusion, dust and surface deposits. Use `&open` to start without it.
+
+### Breakable panels
+
+[Compare glass and timber on Alpine Ridge](http://127.0.0.1:5174/?ridge&study=materials&character=vega&size=large&tick=82&material=glass). Press **Y** or select a material to recompute the current frame. Press **R** to replay both pulses. With **1** the first pulse cracks the glass. With **2** it breaks the glass while the boards hold until the second pulse. With **3** either material breaks immediately. **C** removes the panel and posts. The selected material and size are saved in the URL and the frame report.
+
+To make a variation, copy [materials.json](public/studies/materials.json), keep `"stage": "panels"` and `"pace": false`, then edit the wave events. The study uses a single character with a panel one metre in front of the inspection mark. The intact panel blocks the pulse that breaks it. Later pulses pass through and can move loose pieces again.
+
+The [panel stage](src/panel-stage.js) generates a fixed fracture pattern for comparison. It reuses 40 glass meshes or 16 timber meshes and creates their rigid bodies only at release. Both materials collide with the world and character. Glass pieces skip collisions with one another to keep thin overlapping edges stable. Animated parts deflect debris until their ragdoll bodies take over. Panel pieces count as rigid bodies in the stats display.
 
 ### Measure playback
 
