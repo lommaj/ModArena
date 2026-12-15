@@ -1,5 +1,5 @@
 // Horizontal player radius in move.c plus the runner clearance in navigation.js.
-// Runners stay on the ground and don't act as steps or platforms.
+// Runners occupy the space above their feet and never serve as platforms.
 const player=.33, separation=player+.36, epsilon=.00001
 
 export function bodyContact({state},subjects,poses,obstacles) {
@@ -84,7 +84,8 @@ export function bodyContact({state},subjects,poses,obstacles) {
 
   function upright(i) {
     const rig=subjects[i].rig
-    return !rig.hips.body && state[1]<1.82*(rig.heightScale??1)
+    const feet=poses[i].y??0,head=state[1]+(state[7]?1.18:1.82)
+    return !rig.hips.body && head>feet && state[1]<feet+1.82*(rig.heightScale??1)
   }
 
   function after() {
