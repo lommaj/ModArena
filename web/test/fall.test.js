@@ -9,6 +9,9 @@ import { withCanvas } from './canvas.js'
 import { STEP } from '../src/config.js'
 import { vec,metal } from '../src/mesh.js'
 import { buildSoldier } from '../src/soldier.js'
+import { stairs, stairHeight } from '../src/stairs.js'
+import { chaseGait } from '../src/chase-gait.js'
+import { contacts } from '../src/contacts.js'
 import { ragdoll } from '../src/ragdoll.js'
 import { parseCharacter } from '../src/glb.js'
 import { retarget } from '../src/retarget.js'
@@ -80,4 +83,70 @@ test('a shoulder released mid-fall no longer exchanges torque with the torso',as
   assert.equal(shoulder.node.parent,rig.chest.node)
   assert.equal(world.impulseJoints.len(),0)
   world.free()
+})
+
+test('runners climb and descend with planted soles, metal footfalls and a moving handoff',async t=>{
+  for(const soldier of [config.soldier,vega.soldier]) {
+    const {rig,world,doll}=await fixture(soldier)
+    t.after(()=>world.free())
+    const pose={x:stairs.x,z:7,y:0,yaw:Math.PI,speed:0,alert:true}
+    const cues=[],prints=[]
+    const contact=contacts({step(p,speed,mat){cues.push(mat)},reset(){}},[{rig}],{
+      footprint(boot,p,yaw,pickup){if(!pickup)prints.push(p.clone())}
+    })
+    rig.motion.setGait(chaseGait(rig,pose))
+    const last=[null,null]
+    function advance(vz,turn=0) {
+      pose.z+=vz*STEP
+      pose.onStairs=pose.z<=stairs.start+1 && pose.z>=stairs.end-1
+      pose.y=stairHeight(pose.z)
+      pose.yaw+=turn*STEP
+      pose.speed=Math.abs(vz)
+      rig.motion.update(STEP,null,false)
+      doll.sample(STEP)
+      contact.characters()
+    }
+    function tread(z) {
+      return Math.min(stairs.count,Math.max(0,Math.ceil((stairs.start-z)/stairs.run)))*stairs.rise
+    }
+    for(const vz of [-3.25,3.25]) {
+      Object.assign(pose,{z:vz<0?7:-3,y:vz<0?0:stairs.height,yaw:vz<0?Math.PI:0,onStairs:false})
+      doll.reset()
+      contact.reset()
+      cues.length=prints.length=0
+      last.fill(null)
+      for(let n=0;n<10/(Math.abs(vz)*STEP);n++) {
+        advance(vz)
+        assert.ok(Math.abs(rig.hips.node.position.y-rig.restHeight-pose.y)<.16)
+        for(const [i,{ankle}] of rig.limbs.entries()) {
+          const sole=ankle.center.clone().setY(-rig.soles[i]).applyMatrix4(ankle.node.matrixWorld)
+          const plane=tread(sole.z)
+          assert.ok(sole.y>=plane-.001,'sole intersected a riser')
+          if(Math.abs(sole.y-plane)<1e-7) {
+            if(last[i])assert.ok(last[i].distanceTo(sole)<.0001,'foot slid')
+            last[i]=sole
+          } else last[i]=null
+        }
+      }
+      assert.ok(cues.includes('concrete') && cues.filter(x=>x==='metal').length>=6)
+      assert.equal(cues.length,prints.length)
+      for(const p of prints)assert.ok(Math.abs(p.y-tread(p.z))<.01)
+    }
+    Object.assign(pose,{z:2.4,y:stairHeight(2.4),yaw:0,onStairs:true})
+    doll.reset()
+    contact.reset()
+    for(let i=0;i<128;i++)advance(0,Math.PI)
+    for(let i=0;i<160;i++)advance(0)
+    const count=cues.length
+    for(let i=0;i<128;i++)advance(0)
+    assert.equal(cues.length,count)
+    for(let i=0;i<60;i++)advance(-2.5)
+    const position=rig.hips.node.position.clone()
+    doll.fall()
+    assert.ok(position.distanceTo(rig.hips.body.translation())<.0001)
+    assert.ok(rig.hips.body.linvel().z< -1)
+    Object.assign(pose,{z:-4,y:0,onStairs:false,speed:0})
+    doll.reset()
+    assert.ok(Math.abs(rig.hips.node.position.y-rig.restHeight)<.05,'ground under gallery')
+  }
 })

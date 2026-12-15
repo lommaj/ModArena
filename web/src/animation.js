@@ -93,7 +93,7 @@ export function animate(rig,settings,stride,idlePhase=0) {
   const push=vec(),velocity=vec(),twist=vec(),spin=vec(),aim=vec()
   const impacts=[]
   let time,blinkAt,stress,startle,painSide,guard,look,downTime,flinch,weight,nod,nodSpeed
-  let gait=null,facing=0,speed=0
+  let gait=null,facing=0,speed=0,supportHeights
   const face={blink:0,strain:0,jaw:0,side:0,gaze:0}
   function reset() {
     steps.reset()
@@ -178,6 +178,7 @@ export function animate(rig,settings,stride,idlePhase=0) {
     const shift=Math.sin(.92*time)+.32*Math.sin(time*2.12)
     const both=Math.min(limbs[0].favorLeg,limbs[1].favorLeg)
     const step=gait?gait.move(dt,limp,both):steps.move(dt,pacing,seconds,limp,both)
+    supportHeights=step.support
     facing=step.yaw??0
     speed=step.speed??0
     const run=step.run??0,alert=step.alert??0,bank=step.bank??0
@@ -192,7 +193,7 @@ export function animate(rig,settings,stride,idlePhase=0) {
       if(arm || leg)glance+=side*response
       if(leg) {
         const i=side>0?0:1
-        const support=1-smoothstep(step.feet[i].y-rig.soles[i],0,.05)
+        const support=1-smoothstep(step.feet[i].y-rig.soles[i]-(supportHeights?.[i]??0),0,.05)
         buckle+=recoil
         transfer+=side*support*recoil
       }
@@ -214,7 +215,7 @@ export function animate(rig,settings,stride,idlePhase=0) {
     const c=Math.cos(facing),s=Math.sin(facing)
     const roll=gait?.115*step.drive:0
     hips.node.position.set(base.x+step.x+x*c+z*s,
-      base.y+rig.restHeight+.005*breath-crouch+bounce,
+      base.y+rig.restHeight+(step.elevation??0)+.005*breath-crouch+bounce,
       base.z+step.z+z*c-x*s)
     hips.node.rotation.set(0,facing+.069*step.sway+.024*step.drive-roll,-.059*step.sway-.035*limp-.055*weight)
     // Lower the pelvis near the widest stance, before either knee locks.
@@ -291,5 +292,5 @@ export function animate(rig,settings,stride,idlePhase=0) {
     face.side=painSide
   }
   reset()
-  return {reset,hit,update,face,get speed(){return speed},setGait(value){gait=value}}
+  return {reset,hit,update,face,get speed(){return speed},get supportHeights(){return supportHeights},setGait(value){gait=value}}
 }
