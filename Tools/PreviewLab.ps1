@@ -20,9 +20,10 @@ if(!$EncodeOnly){
     $env:TMP="$root\Intermediate"
     $env:TEMP=$env:TMP
     $start=Get-Date
-    & "$EngineRoot\Engine\Binaries\Win64\UnrealEditor-Cmd.exe" "$root\ModArena.uproject" -game -RenderOffscreen -windowed -ResX=840 -ResY=840 -LabPreview -UseFixedTimeStep -FPS=60 -nosound -unattended -nop4 -NoLiveCoding -NoSplash "-AbsLog=$log"
-    if($LASTEXITCODE){throw "Preview capture failed. Check $log"}
+    & "$EngineRoot\Engine\Binaries\Win64\UnrealEditor-Cmd.exe" "$root\ModArena.uproject" -game -RenderOffscreen -windowed -ResX=840 -ResY=840 -LabPreview -UseFixedTimeStep -FPS=60 -nosound -unattended -nop4 -NoLiveCoding -NoSplash "-AbsLog=$log" *> "$root\Saved\LabPreview-console.txt"
+    if($LASTEXITCODE){throw "Capture failed. Check Saved\LabPreview-console.txt and $log"}
 }
+if(!$EncodeOnly -and (Get-Item $log).LastWriteTime -lt $start){throw "Stale log: $log"}
 if(!(Select-String 'PREVIEW complete frames=156' $log -Quiet) -or
     (Select-String 'Error: PREVIEW|Fatal error|Ensure condition failed' $log -Quiet)){throw "Check $log"}
 for($i=0;$i -lt 156;$i++){
@@ -30,7 +31,7 @@ for($i=0;$i -lt 156;$i++){
     if($frame.Length -lt 1000 -or (!$EncodeOnly -and $frame.LastWriteTime -lt $start)){throw "Missing capture $i"}
 }
 
-# One edit for both formats. Only the letterbox areas carry labels.
+# Keep the approved framing and labels.
 $font="fontfile='C\:/Windows/Fonts/segoeuib.ttf'"
 $filter=@(
     'trim=end_frame=156',
@@ -53,15 +54,15 @@ $encoders=(& $ff -hide_banner -encoders 2>&1 | Out-String)
 if($encoders -match 'libx264 '){$codec=@('-c:v','libx264','-crf','19','-preset','fast')}
 elseif($encoders -match 'libopenh264 '){$codec=@('-c:v','libopenh264','-b:v','2300k')}
 else {throw 'An FFmpeg build with libx264 or libopenh264 is required.'}
-& $ff -hide_banner -loglevel error -framerate 24 -i "$frames\Frame%04d.png" -vf ($filter -join ',') @codec -an -pix_fmt yuv420p -movflags +faststart "$base.mp4"
+$path="$base.mp4"
+if(Test-Path -LiteralPath $path){throw "Review already exists: $path"}
+& $ff -n -hide_banner -loglevel error -framerate 24 -i "$frames\Frame%04d.png" -vf ($filter -join ',') @codec -an -pix_fmt yuv420p -movflags +faststart $path
 if($LASTEXITCODE){throw 'MP4 encode failed'}
-$gif='fps=12,scale=400:500:flags=lanczos,split[a][b];[a]palettegen=stats_mode=diff:max_colors=192[p];[b][p]paletteuse=dither=bayer:bayer_scale=3:diff_mode=rectangle'
-& $ff -hide_banner -loglevel error -i "$base.mp4" -filter_complex $gif -loop 0 "$base.gif"
-if($LASTEXITCODE){throw 'GIF encode failed'}
-foreach($ext in 'gif','mp4'){
-    $path="$base.$ext"
-    $info=(& $probe -v error -count_frames -select_streams v:0 -show_entries stream=width,height,nb_read_frames,codec_name -of json $path | ConvertFrom-Json).streams[0]
-    $expected=if($ext -eq 'gif'){78}else{156}
-    if($LASTEXITCODE -or $info.nb_read_frames -ne $expected -or $info.width*5 -ne $info.height*4){throw "Validation failed for $path"}
-    Get-Item -LiteralPath $path | Select-Object FullName,Length
+$info=(& $probe -v error -count_frames -select_streams v:0 -show_entries stream=width,height,nb_read_frames,codec_name,duration,pix_fmt -of json $path | ConvertFrom-Json).streams[0]
+if($LASTEXITCODE -or $info.nb_read_frames -ne 156 -or $info.width -ne 840 -or $info.height -ne 1050 -or
+    $info.codec_name -ne 'h264' -or $info.pix_fmt -ne 'yuv420p' -or [math]::Abs([double]$info.duration-6.5) -gt .01){
+    throw "MP4 validation failed: $path"
 }
+$bytes=(Get-Item -LiteralPath $path).Length
+if($bytes -gt 5MB){throw "Preview exceeds 5 MiB: $path"}
+"Verified 6.5s MP4 ($([math]::Round($bytes/1MB,2)) MiB) $path"
