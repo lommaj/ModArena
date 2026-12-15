@@ -21,18 +21,20 @@ public:
     virtual void DrawHUD() override;
 };
 
-UCLASS()
-class AGoreLab : public AGameModeBase
+UCLASS(Blueprintable)
+class MODARENA_API AImpactRig : public AActor
 {
     GENERATED_BODY()
 public:
-    AGoreLab();
-    virtual void BeginPlay() override;
-    virtual void Tick(float Delta) override;
+    AImpactRig();
     FString Status;
-private:
+    FVector Origin=FVector::ZeroVector;
+    float Intensity=1;
+    void Collapse(FVector Impulse);
+    virtual void Tick(float Delta) override;
+    UFUNCTION(BlueprintImplementableEvent, Category="Impact")
+    void OnImpact(FName Bone, FVector Point, bool Detached);
     UPROPERTY() TObjectPtr<USkeletalMeshComponent> Body;
-    UPROPERTY() TObjectPtr<APlayerController> PC;
     UPROPERTY() TArray<TObjectPtr<USceneComponent>> Effects;
     UPROPERTY() TObjectPtr<UStaticMesh> Ball;
     UPROPERTY() TObjectPtr<UStaticMesh> Box;
@@ -46,6 +48,7 @@ private:
         float Radius;
         float Age = 0;
         bool Droplet = false;
+        FVector LongAxis = FVector::ZeroVector;
     };
     TArray<FMotion> Flying;
     struct FLeak {
@@ -64,6 +67,19 @@ private:
     int32 Model = 0;
     int32 Hits = 0;
     bool Fallen = false;
+};
+
+UCLASS()
+class AGoreLab : public AGameModeBase
+{
+    GENERATED_BODY()
+public:
+    AGoreLab();
+    virtual void BeginPlay() override;
+    virtual void Tick(float Delta) override;
+    UPROPERTY() TObjectPtr<AImpactRig> Rig;
+private:
+    UPROPERTY() TObjectPtr<APlayerController> PC;
     bool Testing = false;
     int32 Step = 0;
     float Clock = 0;

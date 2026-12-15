@@ -1,0 +1,151 @@
+#include "ArenaMode.h"
+#include "GoreLab.h"
+#include "Animation/AnimSequence.h"
+#include "Components/PointLightComponent.h"
+#include "Components/StaticMeshComponent.h"
+#include "Engine/StaticMesh.h"
+#include "Engine/World.h"
+#include "GameFramework/PlayerController.h"
+#include "Kismet/GameplayStatics.h"
+#include "Materials/MaterialInstanceDynamic.h"
+#include "UObject/ConstructorHelpers.h"
+
+AArenaMode::AArenaMode()
+{
+    PrimaryActorTick.bCanEverTick=true;
+    PrimaryActorTick.bStartWithTickEnabled=true;
+    DefaultPawnClass=nullptr;
+    GameStateClass=AArenaState::StaticClass();
+    HUDClass=AArenaHUD::StaticClass();
+    RigClass=AImpactRig::StaticClass();
+    RunnerClass=AArenaRunner::StaticClass();
+    Block=ConstructorHelpers::FObjectFinder<UStaticMesh>(TEXT("/Game/Foundry/SM_Panel")).Object;
+    Alloy=ConstructorHelpers::FObjectFinder<UMaterialInterface>(TEXT("/Game/Foundry/M_Alloy")).Object;
+    Sphere=ConstructorHelpers::FObjectFinder<UStaticMesh>(TEXT("/Engine/BasicShapes/Sphere")).Object;
+    Strafe=ConstructorHelpers::FObjectFinder<UAnimSequence>(TEXT("/Game/Characters/Mannequins/Anims/Unarmed/Jog/MF_Unarmed_Jog_Right")).Object;
+}
+
+UStaticMeshComponent* AArenaMode::Panel(FVector At,FVector Size,FLinearColor Tint,float Glow,bool Solid)
+{
+    auto* C=NewObject<UStaticMeshComponent>(this);
+    C->SetMobility(EComponentMobility::Movable);
+    C->SetStaticMesh(Block);
+    C->SetWorldLocation(At);
+    C->SetWorldScale3D(Size/100.);
+    C->SetCollisionProfileName(Solid?TEXT("BlockAllDynamic"):TEXT("NoCollision"));
+    C->SetCastShadow(Solid);
+    auto* Mat=UMaterialInstanceDynamic::Create(Alloy,this);
+    Mat->SetVectorParameterValue(TEXT("Tint"),Tint);
+    Mat->SetScalarParameterValue(TEXT("Glow"),Glow);
+    Mat->SetScalarParameterValue(TEXT("Rough"),Size.Z<30?.32f:.57f);
+    C->SetMaterial(0,Mat);
+    C->RegisterComponent();
+    return C;
+}
+
+void AArenaMode::BeginPlay()
+{
+    Super::BeginPlay();
+    SetActorHiddenInGame(false);
+    Match=GetGameState<AArenaState>();
+    FString Profile=UGameplayStatics::ParseOption(OptionsString,TEXT("Profile"));
+    if(Profile.IsEmpty() && !FParse::Value(FCommandLine::Get(),TEXT("ArenaMod="),Profile)) Profile=TEXT("Foundry");
+    Match->Rules.Load(Profile);
+    Automated=FParse::Param(FCommandLine::Get(),TEXT("ArenaTest"));
+    BuildRoom();
+    auto* PC=GetWorld()->GetFirstPlayerController();
+    if(!PC) return;
+    Runner=GetWorld()->SpawnActor<AArenaRunner>(RunnerClass,Spawn,FRotator::ZeroRotator);
+    if(!Runner){ UE_LOG(LogTemp,Error,TEXT("ARENA spawn failed")); return; }
+    PC->Possess(Runner);
+    PC->SetControlRotation(FRotator(-4,0,0));
+    PC->SetViewTarget(Runner);
+    PC->bShowMouseCursor=false;
+    PC->SetInputMode(FInputModeGameOnly());
+    Runner->bPractice=Automated;
+    UE_LOG(LogTemp,Display,TEXT("ARENA %s opponents=%d speed=%.0f nanite enabled=%d valid=%d"),
+        *Match->Rules.Title,Bots.Num(),Match->Rules.Speed,Block->IsNaniteEnabled(),Block->HasValidNaniteData());
+}
+
+void AArenaMode::BuildRoom_Implementation()
+{
+    const FLinearColor Iron(.075f,.092f,.12f), Steel(.24f,.28f,.32f), Dark(.022f,.032f,.047f);
+    const FLinearColor Cold(.12f,.76f,1), Hot(1,.155f,.027f), White(.84f,.94f,1);
+    auto Lamp=[&](FVector Pos,FLinearColor Color,float Power,float Radius,bool Shadow){
+        auto* L=NewObject<UPointLightComponent>(this);
+        L->SetMobility(EComponentMobility::Movable);
+        L->SetWorldLocation(Pos); L->SetLightColor(Color); L->SetIntensity(Power);
+        L->SetAttenuationRadius(Radius); L->SetSourceRadius(42);
+        L->SetCastShadows(Shadow); L->RegisterComponent();
+    };
+    // Continuous collision under the individually beveled floor plates.
+    Panel({0,0,-16},{3400,2600,32},Dark);
+    for(int x=-5;x<=5;x++) for(int y=-4;y<=4;y++){
+        Panel({x*300.,y*280.,-3.7f},{298,278,8},(x+y)%2?FLinearColor(.15f,.19f,.23f):FLinearColor(.19f,.22f,.25f),0,false);
+    }
+    Panel({0,0,910},{3500,2800,70},Dark);
+    for(int s:{-1,1}){
+        const auto Accent=s>0?Hot:Cold;
+        Panel({s*1640.,0,425},{80,2650,900},Iron);
+        Panel({0,s*1240.,425},{3300,80,900},Dark);
+        for(int j=-3;j<=3;j++){
+            double y=j*345.;
+            Panel({s*1580.,y,360},{50,332,700},j%2?Steel:Iron);
+            Panel({s*1545.,y-152,410},{40,22,805},Dark);
+            Panel({s*1523.,y-152,426},{5,7,555},Accent,7,false);
+            for(int k=0;k<5;k++) Panel({s*1550.,y,500+k*26.},{26,225,12},Dark,0,false);
+        }
+        for(int j=-3;j<=3;j++){
+            double x=j*450.;
+            Panel({x,s*1180.,430},{429,75,850},Iron);
+            Panel({x,s*1130.,460},{373,36,260},Dark);
+            Panel({x,s*1108.,585},{354,8,13},White,6,false);
+            Panel({x+210,s*1110.,410},{56,150,820},Steel);
+            Panel({x+210,s*1029.,380},{16,14,510},Accent,4,false);
+            Panel({x,s*780.,830},{65,950,75},Iron,0,false)->SetWorldRotation(FRotator(0,0,s*13.));
+        }
+        // Raised side routes. Pads launch inward and up onto the catwalk.
+        Panel({0,s*988.,255},{1790,400,50},Steel);
+        Panel({0,s*783.,257},{1780,12,13},Accent,5,false);
+        for(int dir:{-1,1}){
+            double x=dir*632.;
+            Panel({x,s*870.,135},{90,165,265},Dark);
+            Panel({x,s*555.,131},{180,195,262},Iron);
+            Panel({x,s*555.,240},{191,206,19},Steel);
+            Panel({x,s*555.,206},{183,198,7},Accent,4,false);
+            for(int j=0;j<4;j++) Panel({x-63+j*42,s*454.,106},{14,8,146},Steel,0,false);
+        }
+        Pads.Add({0,s*635.,0});
+        Panel({0,s*635.,2},{231,211,4},Dark,0,false);
+        for(int j=-1;j<=1;j++) for(int dir:{-1,1})
+            Panel({dir*39.,s*(635.+j*51.),5},{85,11,4},Accent,6,false)->SetWorldRotation(FRotator(0,-s*dir*22.,0));
+        for(int j=-2;j<=2;j++){
+            Panel({j*600.,s*370.,812},{553,98,50},Iron,0,false);
+            Panel({j*600.,s*370.,784},{505,64,7},White,10,false);
+            Lamp({j*600.,s*370.,674},j==0?White:FLinearColor(.73f,.84f,1),28500,1150,j==0);
+        }
+        Lamp({s*1310.,0,340},Accent,12800,890,false);
+        Lamp({0,s*925.,392},Accent,9200,720,false);
+        for(int d:{-1,1}){
+            Panel({d*860.,s*338.,1},{1250,5,1},Accent,1.7f,false);
+            Panel({d*1490.,s*480.,48},{62,495,95},Iron);
+        }
+    }
+    // Inlaid track and a suspended crown over the center pickup.
+    for(int i=0;i<32;i++){
+        double A=i*2*PI/32;
+        FVector D(FMath::Cos(A),FMath::Sin(A),0);
+        auto Place=[&](double Radius,double Height,FVector Scale,FLinearColor Color,float Glow){
+            Panel(D*Radius+FVector(0,0,Height),Scale,Color,Glow,false)->SetWorldRotation(FRotator(0,A*180/PI,0));
+        };
+        Place(320,1,{7,60,1},i%4?Steel:White,1.5f);
+        Place(320,698,{79,65,110},Iron,0);
+        Place(320,639,{50,60,9},i%4?Cold:White,6);
+        Place(278,708,{8,53,12},Hot,4);
+    }
+    HealthItem=Panel({0,0,65},{43,43,43},{.02f,1,.36f},4,false);
+    AddOpponent({-270,0,0});
+    AddOpponent({340,-330,0});
+    AddOpponent({590,280,0});
+    AddOpponent({1140,0,0});
+}

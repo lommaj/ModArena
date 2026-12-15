@@ -1,0 +1,160 @@
+#include "ArenaMode.h"
+#include "Camera/CameraComponent.h"
+#include "Components/CapsuleComponent.h"
+#include "Engine/World.h"
+#include "GameFramework/PlayerController.h"
+#include "Kismet/GameplayStatics.h"
+#include "Misc/ConfigCacheIni.h"
+#include "Misc/FileHelper.h"
+#include "Net/UnrealNetwork.h"
+
+void FArenaRules::Load(const FString& Profile)
+{
+    if(Profile.IsEmpty() || Profile.Len()>40) return;
+    for(TCHAR C:Profile) if(!FChar::IsAlnum(C) && C!='_' && C!='-') return;
+    FString Text;
+    if(!FFileHelper::LoadFileToString(Text,*(FPaths::ProjectDir()/TEXT("Mods")/(Profile+TEXT(".ini"))))) return;
+    FConfigFile Config;
+    Config.ProcessInputFileContents(Text,Profile);
+    auto Read=[&](const TCHAR* Name,float& V,float Min,float Max){
+        float Value=0;
+        if(Config.GetFloat(TEXT("Arena"),Name,Value) && FMath::IsFinite(Value)) V=FMath::Clamp(Value,Min,Max);
+    };
+    Read(TEXT("Speed"),Speed,350,1600);
+    Read(TEXT("Gravity"),Gravity,.5f,4);
+    Read(TEXT("JumpSpeed"),JumpSpeed,300,1100);
+    Read(TEXT("AirAccel"),AirAccel,.2f,6);
+    Read(TEXT("GroundAccel"),GroundAccel,3,25);
+    Read(TEXT("Friction"),Friction,1,12);
+    Read(TEXT("Fov"),Fov,80,125);
+    Read(TEXT("Spray"),Spray,.1f,3);
+    Read(TEXT("BotDelay"),BotDelay,.7f,8);
+    float Limit=Goal;
+    Read(TEXT("Goal"),Limit,1,99);
+    Goal=FMath::RoundToInt(Limit);
+    Title=Profile.ToUpper();
+}
+
+void AArenaState::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
+{
+    Super::GetLifetimeReplicatedProps(OutLifetimeProps);
+    DOREPLIFETIME(AArenaState,Rules);
+    DOREPLIFETIME(AArenaState,Frags);
+    DOREPLIFETIME(AArenaState,Deaths);
+    DOREPLIFETIME(AArenaState,Elapsed);
+}
+
+// Limit acceleration along the input direction. Preserve orthogonal momentum.
+FVector UArenaMovement::Accelerate(FVector V,FVector Wish,bool Ground,float Dt,const FArenaRules& R)
+{
+    const float Speed=V.Size2D();
+    if(Ground && Speed>0){
+        float Loss=FMath::Max(Speed,R.Speed*.31f)*R.Friction*Dt;
+        float Retain=FMath::Max(0.f,1-Loss/Speed);
+        V.X*=Retain; V.Y*=Retain;
+    }
+    const FVector Dir=Wish.GetSafeNormal2D();
+    const float Room=R.Speed-FVector::DotProduct(V,Dir);
+    if(Room>0) V+=Dir*FMath::Min(Room,R.Speed*(Ground?R.GroundAccel:R.AirAccel)*Dt);
+    return V;
+}
+
+void UArenaMovement::CalcVelocity(float Dt,float Friction,bool Fluid,float Brake)
+{
+    const auto* State=GetWorld()->GetGameState<AArenaState>();
+    if(!State || (!IsMovingOnGround() && !IsFalling()) || HasAnimRootMotion()){
+        Super::CalcVelocity(Dt,Friction,Fluid,Brake);
+        return;
+    }
+    Velocity=Accelerate(Velocity,Acceleration,IsMovingOnGround(),Dt,State->Rules);
+}
+
+AArenaRunner::AArenaRunner(const FObjectInitializer& Init)
+ :Super(Init.SetDefaultSubobjectClass<UArenaMovement>(ACharacter::CharacterMovementComponentName))
+{
+    GetCapsuleComponent()->InitCapsuleSize(34,88);
+    Eyes=CreateDefaultSubobject<UCameraComponent>(TEXT("Eyes"));
+    Eyes->SetupAttachment(GetCapsuleComponent());
+    Eyes->SetRelativeLocation({0,0,66});
+    Eyes->bUsePawnControlRotation=true;
+    auto& PP=Eyes->PostProcessSettings;
+    PP.bOverride_AutoExposureMinBrightness=PP.bOverride_AutoExposureMaxBrightness=true;
+    PP.AutoExposureMinBrightness=PP.AutoExposureMaxBrightness=0;
+    PP.bOverride_MotionBlurAmount=true; PP.MotionBlurAmount=0;
+    PP.bOverride_BloomIntensity=true; PP.BloomIntensity=.48f;
+    auto* Move=GetCharacterMovement();
+    Move->AirControl=1;
+    Move->AirControlBoostMultiplier=1;
+    Move->MaxAcceleration=10000;
+    Move->MaxStepHeight=42;
+    Move->MaxSimulationTimeStep=.0125f;
+    Move->MaxSimulationIterations=24;
+    Move->bUseFlatBaseForFloorChecks=true;
+    Move->bOrientRotationToMovement=false;
+    bUseControllerRotationYaw=true;
+}
+
+void AArenaRunner::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
+{
+    Super::GetLifetimeReplicatedProps(OutLifetimeProps);
+    DOREPLIFETIME(AArenaRunner,Health);
+}
+
+void AArenaRunner::ServerPulse_Implementation(bool Heavy)
+{
+    auto* Mode=GetWorld()->GetAuthGameMode<AArenaMode>();
+    float Now=GetWorld()->GetTimeSeconds();
+    if(!Mode || Now<LastAccepted || Health<=0) return;
+    LastAccepted=Now+(Heavy?.65f:.14f);
+    Mode->Pulse(this,Heavy);
+}
+
+void AArenaRunner::Tick(float Dt)
+{
+    Super::Tick(Dt);
+    auto* State=GetWorld()->GetGameState<AArenaState>();
+    if(!State) return;
+    const auto& R=State->Rules;
+    auto* Move=GetCharacterMovement();
+    Move->MaxWalkSpeed=R.Speed;
+    Move->GravityScale=R.Gravity;
+    Move->JumpZVelocity=R.JumpSpeed;
+    Eyes->SetFieldOfView(R.Fov);
+    auto* PC=Cast<APlayerController>(GetController());
+    if(!PC || !PC->IsLocalController()) return;
+    Flash=FMath::Max(Flash-Dt,0.f); Confirm=FMath::Max(Confirm-Dt,0.f); Hurt=FMath::Max(Hurt-Dt,0.f);
+    if(bPractice) return;
+    auto Key=[&](FKey K){return PC->WasInputKeyJustPressed(K);};
+    if(Key(EKeys::F2)){UGameplayStatics::OpenLevel(this,TEXT("/Engine/Maps/Entry"),true,TEXT("game=/Script/ModArena.GoreLab"));return;}
+    if(Key(EKeys::R)){
+        const auto* Mode=GetWorld()->GetAuthGameMode<AArenaMode>();
+        if(Mode) UGameplayStatics::OpenLevel(this,FName(*UGameplayStatics::GetCurrentLevelName(this)),true,
+            TEXT("game=")+Mode->GetClass()->GetPathName()+TEXT("?Profile=")+R.Title);
+        return;
+    }
+    if(Key(EKeys::F3)){
+        FString Name=R.Title==TEXT("ORBIT")?TEXT("Foundry"):TEXT("Orbit");
+        UGameplayStatics::OpenLevel(this,TEXT("/Engine/Maps/Entry"),true,TEXT("game=/Script/ModArena.ArenaMode?Profile=")+Name);
+        return;
+    }
+    if(Key(EKeys::Escape) && GetWorld()->WorldType==EWorldType::Game){PC->ConsoleCommand(TEXT("quit"));return;}
+    if(State->Frags>=R.Goal) return;
+    float X=0,Y=0;
+    PC->GetInputMouseDelta(X,Y);
+    FRotator View=PC->GetControlRotation().GetNormalized();
+    View.Yaw+=X*1.7f;
+    View.Pitch=FMath::Clamp(View.Pitch+Y*1.7f,-87.,87.);
+    PC->SetControlRotation(View);
+    auto Down=[&](FKey K){return int(PC->IsInputKeyDown(K));};
+    FRotator Facing(0,View.Yaw,0);
+    AddMovementInput(Facing.Vector(),Down(EKeys::W)-Down(EKeys::S));
+    AddMovementInput(Facing.RotateVector(FVector::RightVector),Down(EKeys::D)-Down(EKeys::A));
+    if(Down(EKeys::SpaceBar) && Move->IsMovingOnGround()) Jump(); else StopJumping();
+    NextPulse-=Dt;
+    bool Heavy=Down(EKeys::RightMouseButton)!=0;
+    if(NextPulse<=0 && (Heavy || Down(EKeys::LeftMouseButton))){
+        Flash=.085f;
+        NextPulse=Heavy?.67f:.15f;
+        ServerPulse(Heavy);
+    }
+}
