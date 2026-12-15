@@ -3,7 +3,10 @@
 #include "GameFramework/GameModeBase.h"
 #include "GameFramework/HUD.h"
 #include "Components/PoseableMeshComponent.h"
+#include "ImpactEvent.h"
 #include "GoreLab.generated.h"
+
+class UProceduralMeshComponent;
 
 UCLASS()
 class ULabFragment : public UPoseableMeshComponent
@@ -41,13 +44,18 @@ public:
     UPROPERTY() TObjectPtr<UMaterialInterface> Paint;
     UPROPERTY() TArray<TObjectPtr<USkeletalMesh>> Models;
     UPROPERTY() TObjectPtr<class UAnimSequence> Idle;
+    UPROPERTY() TArray<TObjectPtr<UAnimSequence>> Clips;
+    bool bRelay=true;
+    int32 MotionIndex=0;
+    void SetMotion(int32 Index);
+    void TestRigProfile();
     struct FMotion {
         TWeakObjectPtr<USceneComponent> Part;
         FVector Velocity;
         FVector Pivot;
         float Radius;
         float Age = 0;
-        bool Droplet = false;
+        bool Authored = false;
         FVector LongAxis = FVector::ZeroVector;
         float Length=0;
         bool TouchedCase=false;
@@ -58,6 +66,35 @@ public:
     };
     TArray<FMotion> Flying;
     void SimulatePart(FMotion& Motion);
+    UPROPERTY() TArray<TObjectPtr<UMaterialInterface>> ArmPaint;
+    TMap<FName,TWeakObjectPtr<UProceduralMeshComponent>> Sleeves;
+    TWeakObjectPtr<UProceduralMeshComponent> LastSocket;
+    UProceduralMeshComponent* BuildCoupling(FName Joint,bool Socket);
+    void BuildGauntlets();
+    struct FSettleCheck {
+        TWeakObjectPtr<AImpactRig> Sample;
+        TWeakObjectPtr<UStaticMeshComponent> Floor;
+    };
+    TArray<FSettleCheck> SettleChecks;
+    void StartSettleChecks();
+    void FinishSettleChecks();
+    struct FPlank {
+        TWeakObjectPtr<UStaticMeshComponent> Parts[2];
+        float Stress=0;
+        bool Chipped=false, Broken=false, WaveHit=false;
+    };
+    bool bTimber=false;
+    int32 BrokenPlanks=0;
+    TArray<FPlank> Timber;
+    TArray<FTransform> Cover;
+    void BuildTimber();
+    void DamagePlank(FPlank& Plank,FVector Point,float Amount,FVector Direction);
+    bool HitTimber(const FHitResult& Hit,bool Break,FVector Direction);
+    void CaptureCover();
+    int32 TimberBounds=0;
+    float Transmission(FVector End,bool SkipCases=false) const;
+    void WaveTimber();
+    void TestTimber();
     bool bCases=false;
     struct FCase {
         TWeakObjectPtr<UStaticMeshComponent> Mesh;
@@ -124,6 +161,9 @@ public:
     FName ReactionBone=NAME_None;
     float ReactionTime=0;
     void BuildGlass();
+    void BuildArenaPane(FVector Center,FRotator Rotation);
+    void InstallPane(FVector Center,FRotator Rotation);
+    FQuat PaneRotation=FQuat::Identity;
     void Shatter();
     void Blast();
     void BlastAt(FVector Center);
@@ -136,8 +176,34 @@ public:
     void AnimateLab(float Dt);
     void ImpactAt(const FHitResult& Hit,bool Cut);
     bool HitLoose(FVector Start,FVector End,bool Break);
-    void Spray(FVector Point,FVector Normal,int32 Count);
+    void Spray(FVector Point,FVector Normal,int32 Count,float Amount=1.f);
     void Gibs(FVector At,int32 Count);
+    int32 LabPreset=1;
+    void SetLabPreset(int32 Value);
+    static constexpr int32 SoftLimit=24;
+    static constexpr int32 Links=10;
+    struct FSoftPiece {
+        FVector Position[Links+1],Previous[Links+1];
+        TWeakObjectPtr<USceneComponent> Anchor;
+        float Age=0, Radius=0, Length=0;
+        int32 Kind=0;
+        bool Active=false;
+    };
+    TArray<FSoftPiece> SoftPieces;
+    UPROPERTY() TArray<TObjectPtr<UProceduralMeshComponent>> SoftMeshes;
+    UPROPERTY() TArray<TObjectPtr<UMaterialInterface>> SoftCoats;
+    int32 SoftCursor=0;
+    double SoftRemainder=0;
+    void ExtraFragments(FVector At,USceneComponent* Root,uint32 Seed,int32 Count);
+    // Called once or from repeated down-state snapshots. False also clears
+    // an active presentation if this viewer switches to a quieter preset.
+    bool PresentElimination(bool bExcessive,uint32 Seed);
+    bool bEliminationPresented=false;
+    void ResolveArenaContacts(FSoftPiece& Piece,const FVector* Start);
+    void ResetSoftPieces();
+    void AdvanceSoftPieces(float Delta);
+    void DrawSoftPiece(int32 Index,bool Initialize);
+    void TestSoftPieces();
     void Hurt(int32 Amount);
     int32 LooseCount() const;
     static constexpr int MaxEffects=750;
@@ -148,13 +214,35 @@ public:
         TWeakObjectPtr<USceneComponent> Pool;
         float Age = 0;
         float NextDrop = .1f;
+        float Width = 40.f;
     };
     TArray<FLeak> Leaks;
     TSet<FName> Removed;
     FName SelectJoint(FName Bone) const;
     UStaticMeshComponent* Shape(FVector At, FVector Size, FLinearColor Color, bool Permanent=false);
     void Rebuild();
-    void Strike(FName Bone, FVector At, bool Cut);
+    void Strike(FName Bone, FVector At, bool Cut, FVector Direction=FVector::ZeroVector);
+    bool PresentImpact(const FArenaImpact& Event);
+    uint32 LastSequence=0;
+    FRandomStream ImpactRandom{7241};
+    static constexpr int32 DropLimit=128;
+    static constexpr int32 StainLimit=96;
+    struct FDrop {
+        FVector Velocity;
+        float Age, Diameter;
+    };
+    // Active drops occupy a dense prefix, with the remainder hidden for reuse.
+    TArray<FDrop> Drops;
+    UPROPERTY() TArray<TObjectPtr<UStaticMeshComponent>> DropMeshes;
+    UPROPERTY() TArray<TObjectPtr<UProceduralMeshComponent>> Stains;
+    UPROPERTY() TObjectPtr<UMaterialInterface> StainPaint;
+    int32 NextStain=0;
+    void SpawnDrop(FVector Point,FVector Velocity,float Diameter,float Width);
+    void AdvanceDrops(float Delta);
+    void ResetSurfaces();
+    bool TraceSurface(FVector Start,FVector End,FHitResult& Hit) const;
+    UProceduralMeshComponent* SurfaceMark(const FHitResult& Hit,FVector Velocity,float Width,bool Pool);
+    void TestImpacts();
     void Advance(float Delta);
     int32 Model = 0;
     int32 Hits = 0;

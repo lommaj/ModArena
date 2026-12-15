@@ -1,0 +1,169 @@
+{
+  "version": 1,
+  "id": "Sunlock",
+  "sourceId": "ctf_2fort",
+  "mode": "CTF",
+  "units": "cm",
+  "bounds": [4650, 2400, 1450],
+  "ground": {"id": "apron", "center": [0, 0, -45], "size": [9300, 4800, 90], "material": "concrete"},
+  "teams": [
+    {
+      "id": "red",
+      "flag": [-3800, 0, 0],
+      "capture": [-3800, 0, 0],
+      "captureRadius": 130,
+      "spawnYaw": 0,
+      "spawns": [[-4200, -1280, 0], [-4200, -1670, 0], [-4200, 1280, 0], [-4200, 1670, 0]],
+      "spawnExits": [
+        {
+          "id": "red_north_inside",
+          "clearWidth": 180,
+          "points": [[-4200, -1280, 0], [-4200, 0, 0], [-3800, 0, 0]],
+          "lengthCm": 1680.0,
+          "foundrySeconds": 2.049,
+          "orbitSeconds": 1.768
+        },
+        {
+          "id": "red_north_outside",
+          "clearWidth": 180,
+          "points": [[-4200, -1670, 0], [-4200, -2200, 0], [-2600, -2200, 0], [-2600, -720, 0], [-3800, -720, 0], [-3800, 0, 0]],
+          "lengthCm": 5530.0,
+          "foundrySeconds": 6.744,
+          "orbitSeconds": 5.821
+        },
+        {
+          "id": "red_south_inside",
+          "clearWidth": 180,
+          "points": [[-4200, 1280, 0], [-4200, 0, 0], [-3800, 0, 0]],
+          "lengthCm": 1680.0,
+          "foundrySeconds": 2.049,
+          "orbitSeconds": 1.768
+        },
+        {
+          "id": "red_south_outside",
+          "clearWidth": 180,
+          "points": [[-4200, 1670, 0], [-4200, 2200, 0], [-2600, 2200, 0], [-2600, 600, 0], [-3800, 600, 0], [-3800, 0, 0]],
+          "lengthCm": 5530.0,
+          "foundrySeconds": 6.744,
+          "orbitSeconds": 5.821
+        }
+      ],
+      "returns": []
+    },
+    {
+      "id": "blue",
+      "flag": [3800, 0, 0],
+      "capture": [3800, 0, 0],
+      "captureRadius": 130,
+      "spawnYaw": 180,
+      "spawns": [[4200, -1280, 0], [4200, -1670, 0], [4200, 1280, 0], [4200, 1670, 0]],
+      "spawnExits": [
+        {
+          "id": "blue_north_inside",
+          "clearWidth": 180,
+          "points": [[4200, -1280, 0], [4200, 0, 0], [3800, 0, 0]],
+          "lengthCm": 1680.0,
+          "foundrySeconds": 2.049,
+          "orbitSeconds": 1.768
+        },
+        {
+          "id": "blue_north_outside",
+          "clearWidth": 180,
+          "points": [[4200, -1670, 0], [4200, -2200, 0], [2600, -2200, 0], [2600, -720, 0], [3800, -720, 0], [3800, 0, 0]],
+          "lengthCm": 5530.0,
+          "foundrySeconds": 6.744,
+          "orbitSeconds": 5.821
+        },
+        {
+          "id": "blue_south_inside",
+          "clearWidth": 180,
+          "points": [[4200, 1280, 0], [4200, 0, 0], [3800, 0, 0]],
+          "lengthCm": 1680.0,
+          "foundrySeconds": 2.049,
+          "orbitSeconds": 1.768
+        },
+        {
+          "id": "blue_south_outside",
+          "clearWidth": 180,
+          "points": [[4200, 1670, 0], [4200, 2200, 0], [2600, 2200, 0], [2600, 600, 0], [3800, 600, 0], [3800, 0, 0]],
+          "lengthCm": 5530.0,
+          "foundrySeconds": 6.744,
+          "orbitSeconds": 5.821
+        }
+      ],
+      "returns": []
+    }
+  ],
+  "decks": [{"id": "sunwalk_deck", "center": [0, 0, 336], "size": [1800, 480, 48], "material": "rust"}],
+  "ramps": [
+    {"id": "red_ramp", "start": [-1800, 0, 0], "end": [-900, 0, 360], "width": 480, "material": "concrete"},
+    {"id": "blue_ramp", "start": [1800, 0, 0], "end": [900, 0, 360], "width": 480, "material": "concrete"}
+  ],
+  "cover": [
+    {"id": "red_vault", "center": [-3100, 0, 175], "size": [190, 560, 350], "material": "corrugated"},
+    {"id": "red_north_screen", "center": [-3830, -1500, 160], "size": [200, 940, 320], "material": "concrete"},
+    {"id": "red_north_gate", "center": [-2120, -920, 230], "size": [220, 440, 460], "material": "rust"},
+    {"id": "red_north_backstop", "center": [-1670, -790, 112], "size": [284, 240, 224], "material": "corrugated"},
+    {"id": "red_north_pier", "center": [-690, -206, 156], "size": [68, 56, 312], "material": "rust"},
+    {"id": "red_south_screen", "center": [-3830, 1500, 160], "size": [200, 940, 320], "material": "concrete"},
+    {"id": "red_south_gate", "center": [-2120, 920, 230], "size": [220, 440, 460], "material": "rust"},
+    {"id": "red_south_backstop", "center": [-1670, 790, 112], "size": [284, 240, 224], "material": "corrugated"},
+    {"id": "red_south_pier", "center": [-690, 206, 156], "size": [68, 56, 312], "material": "rust"},
+    {"id": "blue_vault", "center": [3100, 0, 175], "size": [190, 560, 350], "material": "corrugated"},
+    {"id": "blue_north_screen", "center": [3830, -1500, 160], "size": [200, 940, 320], "material": "concrete"},
+    {"id": "blue_north_gate", "center": [2120, -920, 230], "size": [220, 440, 460], "material": "rust"},
+    {"id": "blue_north_backstop", "center": [1670, -790, 112], "size": [284, 240, 224], "material": "corrugated"},
+    {"id": "blue_north_pier", "center": [690, -206, 156], "size": [68, 56, 312], "material": "rust"},
+    {"id": "blue_south_screen", "center": [3830, 1500, 160], "size": [200, 940, 320], "material": "concrete"},
+    {"id": "blue_south_gate", "center": [2120, 920, 230], "size": [220, 440, 460], "material": "rust"},
+    {"id": "blue_south_backstop", "center": [1670, 790, 112], "size": [284, 240, 224], "material": "corrugated"},
+    {"id": "blue_south_pier", "center": [690, 206, 156], "size": [68, 56, 312], "material": "rust"},
+    {"id": "north_basin", "center": [0, -1740, 165], "size": [1260, 460, 330], "material": "concrete"},
+    {"id": "south_rotor", "center": [0, 1200, 155], "size": [1840, 520, 310], "material": "corrugated"}
+  ],
+  "pads": [],
+  "routes": [
+    {
+      "id": "Sunwalk",
+      "clearWidth": 180,
+      "points": [[-3800, 0, 0], [-3800, 600, 0], [-2400, 600, 0], [-2400, 0, 0], [-1800, 0, 0], [-900, 0, 360], [900, 0, 360], [1800, 0, 0], [2400, 0, 0], [2400, 600, 0], [3800, 600, 0], [3800, 0, 0]],
+      "lengthCm": 10138.66,
+      "foundrySeconds": 12.364,
+      "orbitSeconds": 10.672
+    },
+    {
+      "id": "SettlingPonds",
+      "clearWidth": 180,
+      "points": [[-3800, 0, 0], [-3800, -720, 0], [-2600, -720, 0], [-2600, -1700, 0], [-760, -1700, 0], [-760, -1110, 0], [760, -1110, 0], [760, -1700, 0], [2600, -1700, 0], [2600, -720, 0], [3800, -720, 0], [3800, 0, 0]],
+      "lengthCm": 12180.0,
+      "foundrySeconds": 14.854,
+      "orbitSeconds": 12.821
+    },
+    {
+      "id": "RotorCourt",
+      "clearWidth": 180,
+      "points": [[-3800, 0, 0], [-3800, 600, 0], [-2600, 600, 0], [-2600, 1280, 0], [-1180, 1280, 0], [-1180, 1900, 0], [1180, 1900, 0], [1180, 1280, 0], [2600, 1280, 0], [2600, 600, 0], [3800, 600, 0], [3800, 0, 0]],
+      "lengthCm": 11400.0,
+      "foundrySeconds": 13.902,
+      "orbitSeconds": 12.0
+    }
+  ],
+  "links": [
+    {
+      "id": "west_underwalk",
+      "clearWidth": 180,
+      "points": [[-410, -1110, 0], [-410, 570, 0], [-1180, 570, 0], [-1180, 1280, 0]],
+      "lengthCm": 3160.0,
+      "foundrySeconds": 3.854,
+      "orbitSeconds": 3.326
+    },
+    {
+      "id": "east_underwalk",
+      "clearWidth": 180,
+      "points": [[410, -1110, 0], [410, 570, 0], [1180, 570, 0], [1180, 1280, 0]],
+      "lengthCm": 3160.0,
+      "foundrySeconds": 3.854,
+      "orbitSeconds": 3.326
+    }
+  ]
+}

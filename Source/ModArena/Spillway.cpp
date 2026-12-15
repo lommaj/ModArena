@@ -11,7 +11,7 @@
 #include "Engine/World.h"
 #include "Materials/MaterialInstanceDynamic.h"
 
-void AArenaMode::BuildSpillway()
+void AArenaState::BuildSpillway()
 {
     Spawn = {-1810, 0, 92};
     const FLinearColor Chalk(1.42f,1.36f,1.22f), Stone(1.15f,1.11f,1.03f);
@@ -74,9 +74,9 @@ void AArenaMode::BuildSpillway()
         C->SetCastShadow(Diameter>=5);
     };
 
-    // The gravel bed and channel share a continuous collision slab. Thin dressing
+    // The soil bed and channel share a continuous collision slab. Thin dressing
     // sits on the slab and does not produce steps or gaps at construction joints.
-    Surface({0,0,-26},{5600,4140,52},Stone,3);
+    Surface({0,0,-26},{5600,4140,52},Stone,6);
     for(int i=-6;i<=6;++i){
         const double X=i*410.;
         Surface({X,0,-4.7},{408,668,10},i%2?Stone:Damp,4,false);
@@ -132,6 +132,13 @@ void AArenaMode::BuildSpillway()
         }
     }
 
+    // Add a second cheek wall at each start. Both flanks are screened from mid
+    // channel while the full running width behind the baffles stays unobstructed.
+    for(double Side:{-1.,1.}){
+        Surface({Side*1480,Side*465,91},{182,255,182},Stone,0);
+        Surface({Side*1480,Side*465,47},{184,257,91},Damp,4,false);
+        Panel({Side*1480,Side*465,173},{186,261,13},Ochre,0,false);
+    }
     // North bench. A split parapet leaves the landing and both stair exits unobstructed.
     Surface({0,-1190,151},{2340,740,302},Stone,2);
     Surface({0,-1190,297},{2340,740,30},Chalk,3);
@@ -162,6 +169,27 @@ void AArenaMode::BuildSpillway()
     Surface({0,1110,291},{2280,580,42},Stone,0);
     Surface({0,1110,-4},{2270,591,10},Damp,4,false);
     Surface({0,1390,135},{2280,59,270},Damp,4);
+    // Runoff follows the apron to the catch drain. Flatten the irregular crag
+    // silhouettes into the floor and wall so wet patches end in broken edges.
+    // Keep their indices independent of the seeded rock and foliage sequence.
+    if(GetNetMode()!=NM_DedicatedServer && Crags.Num()==3){
+        auto Stain=[&](FVector At,FVector Size,int Shape,FLinearColor Tone){
+            if(!Crags[Shape]) return;
+            auto* Patch=Surface(At,Size,Tone,4,false);
+            Patch->SetStaticMesh(Crags[Shape]);
+            Patch->SetCastShadow(false);
+        };
+        int Index=0;
+        for(double X:{-802.,-270.,489.}){
+            Stain({X,1321,1.05},{168,117,.9},Index,{.36f,.27f,.18f});
+            for(double S:{-1.,1.}){
+                const double Height=94.+18*Index+11*S;
+                Stain({X+S*52,1360.42,Height*.46},{53,.92,Height},(Index+1)%3,{.47f,.33f,.18f});
+                Stain({X+S*62,1360.24,Height*.34},{13,.85,Height*.73},(Index+2)%3,{.21f,.16f,.10f});
+            }
+            ++Index;
+        }
+    }
     Surface({0,811,269},{2296,26,43},Chalk,0,false);
     Pipe({-1115,1315,223},{1115,1315,223},25,{.28f,.094f,.035f});
     Pipe({-1115,1300,185},{1115,1300,185},12,Zinc);

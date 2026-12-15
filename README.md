@@ -2,7 +2,7 @@
 
 [Parallel work plan](Planning/ROADMAP.md) · [Development backlog](Planning/BACKLOG.md) · Run `.\Tools\Backlog.ps1` for ready tasks.
 
-Double-click **ModArena Demo** on the Windows desktop. The shortcut runs the latest locally built game through Unreal Engine 5.9. Allow time for shaders on the first launch. This is a single-player prototype, with a separate effects lab.
+Double-click **ModArena Demo** on the Windows desktop. The shortcut runs the latest locally built game through Unreal Engine 5.9. Allow time for shaders on the first launch. The shortcut opens the solo arena. Press Escape for arenas and match types, then G for rule switches. The [private issue tracker](https://github.com/lommaj/ModArena/issues?q=label%3AModArena) tracks UE5 work separately from the Godot history. See [room selection, controls and the two-client proof](Docs/Session.md) for the local network rehearsal.
 
 ## Choose an arena
 
@@ -18,6 +18,7 @@ Reach 12 frags on Standard or 8 on Orbit. Dodge orange projectiles, cross the gr
 
 | Control | Action |
 | --- | --- |
+| Esc or F10 | Open or close the menu. Choose Play, Free run, Damage lab, settings or Quit. |
 | WASD and mouse | Move and look |
 | Hold Space | Chain jumps. Turn into a strafe to accelerate in the air |
 | Left mouse | Repeat pulse |
@@ -56,6 +57,8 @@ Press **F2** in the demo and **F1** to return. See the [lab controls and rendere
 | Left / right click a loose part | Kick it or break it down into gibs |
 | Left / right click glass | Left click to crack, click again for a hole, right click for full release |
 | C | Reset with or without three movable cargo cases. Click a case to push it. |
+| H | Toggle the timber cover. Click a board to chip it and right-click to break it. |
+| J / M | Toggle the Relay armor and cycle motion clips. |
 | G | Break the pane and watch glass contacts and HP |
 | V | Reset and move the pane to compare hits and misses |
 | T / Z | Toggle one-fifth speed or toggle zoom at the cursor |
@@ -74,4 +77,4 @@ The -LabTest game option tests impacts, branch removal, loose parts, shard damag
 
 ## Prototype boundaries
 
-This is a local single-player effects test built from scratch. The two armored template characters use the UE mannequin skeleton. Detached pieces use a frozen pose with unrelated bones collapsed to the joint. In the lab, Chaos simulates their movement and collisions with the floor, cases, glass and other pieces. The arena still uses a simple trajectory. Triangles can stretch near cuts, and the collision capsules only approximate the visible pose. The character uses Chaos ragdoll physics. Wound caps, droplets and stains use tinted geometry. There are no authored anatomical interiors or texture masks. The lab demonstrates impacts separately from arena scoring. Multiplayer remains under development. Glass in the lab uses Chaos rigid bodies with generated convex hulls.
+The damage lab remains local. The two armored template characters use the UE mannequin skeleton. Detached pieces use a frozen pose with unrelated bones collapsed to the joint. Chaos simulates loose pieces in the lab and arenas. Relay adds mechanical sleeves and coupling faces to the template skeleton. Triangles can stretch near cuts, and the collision capsules only approximate the visible pose. The character uses Chaos ragdoll physics. Wound caps, droplets and stains use tinted geometry. There are no authored anatomical interiors or texture masks. The lab demonstrates impacts separately from arena scoring. Loopback testing covers independent clients, scoring, respawns and reconnects. The installed editor distribution cannot produce the dedicated server binary. Glass in the lab uses Chaos rigid bodies with generated convex hulls.

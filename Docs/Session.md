@@ -1,0 +1,99 @@
+# Local session review
+
+## Match rules
+
+Each connected controller owns a pawn and one AArenaPlayer scorecard. A player keeps that scorecard through a respawn. The authority owns the clock, the round phase, the shared health supply, damage, orb movement, bot decisions and the winner. AArenaState publishes the room selection and shared results. The local player HUD uses its owning pawn. The Runner shortcut on AArenaMode is reserved for the automated solo course, camera survey and regression.
+
+| Event | Outcome | Check |
+| --- | --- | --- |
+| Warm-up | Two seconds before scoring, skipped during course and isolated tests | Starting a new round shows READY |
+| Pulse | Cyan trail, short sound, 36 regular points and 150 ms local recovery | Repeated presses within 140 ms are rejected on the server |
+| Burst | Amber trail, lower tone, 105 points and 670 ms local recovery | Requests within 650 ms of the previous burst are rejected |
+| Two hits on one opponent | Authority processes requests in arrival order. Only the first transition to zero awards a frag. Later contacts can affect the presentation. | Session test hits the same player twice after damage |
+| Simultaneous winning hits | First valid score reaching the limit closes the round. No further award changes the result. | Arena automation attempts extra awards after the goal |
+| Health contention | First eligible player in join order takes up to 35 HP. The supply returns after nine seconds. | Arena automation checks that the supply disappears |
+| Respawn | Player returns after 1.2 seconds. Bot returns after 3.25 seconds. A returning player has one second of protection from bot targeting. | Session and arena checks |
+| Results | Solo R starts a fresh instance of the selected map, rules and mode | Surge scoring test travels through R |
+
+## Host proof
+
+The installed UE 5.9 build contains Engine/Build/InstalledBuild.txt. The local development server target probe returned exit code 6 and reported that this distribution does not support server targets. The captured log is Saved/HostProbe.log. Reproduce from the project root in PowerShell with an engine that provides the Windows server target.
+
+```powershell
+& "$HOME\Epic Games\UE_5.9\Engine\Build\BatchFiles\Build.bat" ModArenaServer Win64 Development "-Project=$PWD\ModArena.uproject" -WaitMutex -NoHotReloadFromIDE
+```
+
+The separate editor-runtime test uses the existing local UE binaries in server mode. Run `.\Tools\TestLocalSession.ps1` to start one loopback host and two independent client processes. The second client starts after the server has already loaded. Both players move from opposite ends of Foundry. The host applies known damage, repeats the elimination hit, waits for both respawns and checks that both scores and death counts equal one. Clients acknowledge the replicated results before shutdown. Logs are under Saved/Loopback-*.log. The script binds to 127.0.0.1 and stops only its own child processes.
+
+A Windows server binary still requires a server-capable engine with matching UE 5.9 APIs, Win64 SDK and toolchain. Community release requires testing a separate install with another operator. No deployment or public service is part of this test.
+
+## Player controls
+
+The desktop shortcut still enters Pump House. Escape or F10 opens a menu. Select a map, a rules profile and Play or Free run. Surge uses its own Conduit layout. Select Damage lab or use F2 and return with F1. Adjust reticle contrast, camera, impact intensity, volume and graphics from the same menu. Mouse clicks and arrow keys change options. Escape resumes. R restarts the active solo session.
+
+The game remains live while the menu is open. Use Free run for a review without opponents. F8 exposes the pitch, sensitivity and field-of-view controls. Quality and Competitive leave the frame rate uncapped and change rendering settings only.
+
+## Reproducible practice
+
+Run `.\Tools\TestBots.ps1` for the character route and add `-Match` for score-limit play. Seed 7919 initializes the deterministic decision stream. The first of the four targets stays on its authored mark. Each mobile target uses a character capsule and the same floor, step height and gravity as the room. The server publishes their positions at 20 updates per second. Visual impact rigs do not steer navigation.
+
+| Scenario | Starting condition | Expected result |
+| --- | --- | --- |
+| Pump House | Bot at (−1970, −1390, 92), four corners of the turbine loop | Return to the start and then reach a height above 270 cm on the pad |
+| Spillway | Bot at (−2040, −1110, 92), four corners across the ridge and culvert | Reach the ridge above 370 cm, complete the loop and use the pad |
+| Chase | Player 650 cm from a healthy bot with clear line of sight | Enter pursuit |
+| Lost target | Insert a solid obstacle halfway to the player | Break pursuit and stop launching orbs |
+| Unreachable supply | Health at 45 with no available route to the pickup | Break off after five seconds or after a blocked step. Delay another attempt |
+| Blocked route | Less than 32 cm progress over 650 ms, objective more than 125 cm away | Move sideways for 700 ms and advance the waypoint. Alternate recovery direction |
+
+Normal uses 365 cm/s and Hard uses 490 cm/s. Hard also leads moving players and shortens the delay between orbs. A player returning from a death has a second to move before becoming a bot target again. Launch a different seed with `-BotSeed=123`. The test logs include the map, seed, leg and actual position when a route fails.
+
+## Network stress run
+
+`.\Tools\TestLocalSession.ps1 -Stress` uses four targets, 60 ms simulated lag, 20 ms variation and 2% packet loss. It delays the second connection, checks target and orb snapshots on both clients, repeats the score and death check with one client reducing effects, then replaces one disconnected client. The server verifies two occupied slots and checks for an extra scorecard. The remaining player keeps their score. The returning pilot starts a new scorecard. There is no identity-based score restoration yet.
+
+The reference run received the reconnect in slot one after the old pawn left. Both clients acknowledged a score and a death before the reconnect. The fresh client received one of each snapshot type and began with zero frags and deaths. See `Saved/Loopback-server.log`, `Loopback-client1.log`, `Loopback-client2.log` and `Loopback-return.log`. The editor runtime can run independently of a local controller. This does not qualify the packaged dedicated server.
+
+## Room interactions
+
+Pump House has a breakable window at (700, 1555, 104). The Spillway window is at (−1470, 1570, 104). Each is a blocking surface until struck. The host owns the broken flag and rebuilds the window after eight seconds. Clients generate cosmetic fragments locally. Press B in solo Free run for a pressure break. The lab's mannequin damage counters stay independent of arena scoring.
+
+## Teams and objectives
+
+Open the menu with Escape. Pick **Arena**, **Rules** and **Match**, then **Play**. DM scores individual frags. TDM awards the team a point for each qualifying frag, rejects friendly damage and keeps the team total across player departures. CTF awards a point for a capture only while your flag is home. Three captures win. A dropped flag returns after 15 seconds or on a friendly touch. Leaving the match returns a carried flag. Team players have opposing starts and allies have a HUD marker. The team modes currently need human opponents. Practice uses the solo rules. Surge owns its scoring and map.
+
+Sunlock and Cableworks are [original fortress layouts](Maps/Fortress.md). Choosing one defaults the menu to CTF. The Cableworks launch pads activate on touch. Pick an alternate match type after picking the map. The solo arena on the desktop remains the default.
+
+From the menu press **G** for individual switches. Set them before starting a new round or a local host. In a network session this panel displays the host settings. Hold Space for repeated ground jumps. A second press in the air uses the extra jump when enabled. The rocket jump option adds a fictional self-launch to a nearby floor burst. Bullet penetration allows a single arena pulse to continue past a breakable pane. Ordinary arena walls always stop it.
+
+For scripted hosting, use `?Mode=TDM?Switches=3` in the map URL. Sum any combination of 1 for low gravity, 2 for double jump, 4 for rocket jump and 8 for window penetration. The default is 0. A malformed switch value restores defaults. The command-line fallback is `-ArenaSwitches=3`.
+
+## Verification
+
+Run these PowerShell commands from the UE project root, one at a time.
+
+```powershell
+.\Tools\TestLocalSession.ps1 -Stats
+.\Tools\TestLocalSession.ps1 -Stats -Arena PumpHouse -Mode TDM
+.\Tools\TestLocalSession.ps1 -Stats -Arena Spillway -Mode TDM -Directory -Switches 15
+.\Tools\TestLocalSession.ps1 -Stats -Arena Sunlock -Mode CTF
+.\Tools\TestLocalSession.ps1 -Stats -Arena Cableworks -Mode CTF
+.\Tools\PlayLocal.ps1 -Test
+.\Tools\StartLocalRotation.ps1 -RoundSeconds 4
+```
+
+The editor server and two separate clients agreed on the controlled 2–0 Pump House team score. Duplicate damage did not award another point. Both fortress maps finished 3–0 with 29 ordered events apiece. The test drives simultaneous opposing takes, blocked capture while the home flag is away, death, recovery, return and scoring using scripted relocations. Each process passed 1,020 Sunlock geometry checks and 1,274 Cableworks checks. These checks do not establish route balance, complete movement feel or an overtime rule.
+
+The baseline Deathmatch loopback recorded 22 ordered events without writer drops. Only the first health claimant received supply. Both players acknowledged one death and one frag before the host processed a contested final score in order. The event writer reads the departing controller's player state because logout can follow pawn destruction. See [local statistics](StatsStream.md) for replay.
+
+The menu check exercised mouse focus, Escape, resume, travel to Spillway with Orbit, the lab and return to Pump House in Free run. The listen test joined a second application on loopback, then recovered to the menu after losing the host. The rotation check started and shut down three editor servers in sequence. The dedicated server build is a separate gate.
+
+Eight seeded practice matches exercised Normal and Hard opponents on Pump House and Spillway with both rule profiles. All reached their score limits without stuck time. The scripted player recorded no deaths. This is a repeatability result, with player balance review outstanding.
+
+The effects test drove sixteen eliminations with the same contact and seed under Reduced, Hybrid, Excessive and Restrained. The recorded arena counts were 33, 147, 147 and 111 respectively. The hit result and score stayed unchanged. The Excessive setting now adds eight independent soft fragments per bot elimination. Each client derives the burst from the replicated bot life and index. Reduced viewers skip it. The 16-elimination rerun checked the eight-piece count, suppression on the other three presets and cleanup after every respawn. The raised-platform regression measured 88 supported nodes on each rig.
+
+## Gameplay switch test
+
+Run `.\Tools\TestSwitches.ps1` for all four combinations of low gravity and double jump on each profile in Foundry. The test uses real input, a fixed 120 Hz simulation step and an open jump lane. It checks first jump, optional second jump, rejected third jump, landing reset, enabled and disabled floor boost, solid collision, an invalid mask and menu toggles. Both profiles passed. A player under the Pump House spawn canopy can hit the ceiling. Orbit with additional low gravity can stay airborne past the original 2.8-second check. The regression now waits through that longer arc.
+
+The Spillway server and both clients agreed on the combined mask 15. A separate Foundry run with mask 3, simulated packet loss and a returning player recorded 23 ordered events covering three joins and three departures. The [local server directory](Directory.md) read both beacons and removed both after shutdown.

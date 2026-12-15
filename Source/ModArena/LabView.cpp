@@ -36,17 +36,21 @@ void ALabHUD::DrawHUD()
         DrawText(FString::Printf(TEXT("GLASS CUTS   %02d"),Rig->GlassCuts),Accent,W-198*S,203*S,GEngine->GetMediumFont(),1.06f*S);
         DrawText(Rig->WaveSize==1?TEXT("1  SMALL WAVE"):Rig->WaveSize==2?TEXT("2  MEDIUM WAVE"):TEXT("3  LARGE WAVE"),
             Hot,W-198*S,236*S,GEngine->GetMediumFont(),1.06f*S);
-        const auto Stats=FString::Printf(TEXT("%s    /    %03d HP"),Rig->Model?TEXT("QUINN"):TEXT("MANNY"),Rig->Health);
+        const auto Stats=FString::Printf(TEXT("%s    /    %03d HP"),Rig->Model==2?TEXT("COURIER"):Rig->Model?TEXT("QUINN"):TEXT("MANNY"),Rig->Health);
         DrawText(Stats,FLinearColor::White,W-198*S,104*S,GEngine->GetMediumFont(),1.12f*S);
         DrawRect({.14f,.2f,.27f},W-198*S,133*S,156*S,6*S);
         DrawRect(Rig->Health>40?Accent:Hot,W-198*S,133*S,1.56f*Rig->Health*S,6*S);
         DrawText(FString::Printf(TEXT("LOOSE      %02d"),Rig->LooseCount()),Accent,W-198*S,151*S,GEngine->GetMediumFont(),1.06f*S);
         DrawText(FString::Printf(TEXT("SHARDS    %02d"),Rig->Embedded),Accent,W-198*S,177*S,GEngine->GetMediumFont(),1.06f*S);
-        DrawRect(Dark,W-215*S,285*S,192*S,67*S);
+        DrawRect(Dark,W-215*S,285*S,192*S,147*S);
         DrawText(Lab->Slow?TEXT("T    0.2x SPEED"):TEXT("T    1.0x SPEED"),Lab->Slow?Hot:Accent,W-198*S,295*S,GEngine->GetMediumFont(),1.04f*S);
         DrawText(Lab->Zoom?TEXT("Z    RESET VIEW"):TEXT("Z    ZOOM HERE"),Accent,W-198*S,322*S,GEngine->GetMediumFont(),1.04f*S);
+        DrawText(Rig->bRelay?TEXT("J    RELAY-01"):TEXT("J    BASE RIG"),Accent,W-198*S,349*S,GEngine->GetMediumFont(),1.04f*S);
+        DrawText(TEXT("M   NEXT MOTION"),Accent,W-198*S,376*S,GEngine->GetMediumFont(),1.04f*S);
+        const TCHAR* Presets[]={TEXT("K    REDUCED"),TEXT("K    HYBRID"),TEXT("K    EXCESSIVE"),TEXT("K    RESTRAINED")};
+        DrawText(Presets[Rig->LabPreset],Rig->LabPreset==2?Hot:Accent,W-198*S,403*S,GEngine->GetMediumFont(),1.04f*S);
         DrawRect(Dark,0,H-54*S,W,54*S);
-        DrawText(TEXT("LMB  Hit / crack     RMB  Break     G  Glass     V  Pane     C  Cases     1-3  Size     B  Wave     SHIFT+B  At cursor     TAB  Swap     R  Reset     F1  Arena"),FLinearColor::White,28*S,H-38*S,GEngine->GetMediumFont(),1.18f*S);
+        DrawText(TEXT("LMB  Hit    RMB  Break    G  Glass    V  Pane    C  Cases    H  Timber    1-3  Size    B  Wave    SHIFT+B  At cursor    TAB  Swap    R  Reset    F1  Arena"),FLinearColor::White,28*S,H-38*S,GEngine->GetMediumFont(),1.18f*S);
     }
     FVector2D Center;
     auto* Controller=GetOwningPlayerController();

@@ -1,6 +1,6 @@
 # ModArena · Parallel work plan
 
-[56 tickets and acceptance checks](BACKLOG.md) · [Controls and builds](../README.md) · [Hosting and conversion notes](../Mods/README.md)
+[UE5 tickets and acceptance checks](BACKLOG.md) · [Controls and builds](../README.md) · [Hosting and conversion notes](../Mods/README.md)
 
 **First review** — Run a timed lap through one indoor layout and one outdoor layout. Compare a finished corridor and a finished cliff path under game lighting. Play a short combat encounter with the new character in the damage lab. Keep Foundry as the control for movement, performance and effects.
 
@@ -42,7 +42,7 @@ Use Bodycam as a reference for believable scale, materials and light. Keep the a
 - **Surfaces** — Start with free or already licensed Megascans. Record provenance, scale, texture resolution and rights for each asset. Keep third-party source assets out of public creator examples unless redistribution is confirmed. [Fab acquisition guidance](https://dev.epicgames.com/documentation/en-us/fab/purchasing-and-downloading-assets-in-fab)
 - **Geometry** — Use [Nanite](https://dev.epicgames.com/documentation/en-us/unreal-engine/nanite-virtualized-geometry-in-unreal-engine) for high-detail static surfaces where it helps. Inspect actual mesh data, materials and fallback behavior. Check gameplay collision separately.
 - **Lighting** — Use [Lumen](https://dev.epicgames.com/documentation/en-us/unreal-engine/lumen-global-illumination-and-reflections-in-unreal-engine) for dynamic global illumination and reflections. Test indoor light leaks and outdoor foliage, moving shadows, reflections and sun-to-shade transitions.
-- **Proposed budgets** — Measure the RTX 3090 at 2560×1440 after shader warm-up. Try 120 FPS competitive and 60 FPS quality, equivalent to 8.33 and 16.67 ms per frame. Record p95 and p99 frame times, render scale, memory and configuration. Treat these as goals to test. No benchmark has established them yet.
+- **Performance reporting** — Measure the RTX 3090 at 1440 × 810 and 2560 × 1440 after warm-up. Log p95, p99, memory and render scale. Budgets remain open by request. Gameplay stays uncapped.
 
 ## Review milestones
 

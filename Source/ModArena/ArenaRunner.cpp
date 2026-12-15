@@ -1,4 +1,8 @@
 #include "ArenaMode.h"
+#include "ModManifest.h"
+#include "Components/SkeletalMeshComponent.h"
+#include "Engine/SkeletalMesh.h"
+#include "UObject/ConstructorHelpers.h"
 #include "Camera/CameraComponent.h"
 #include "Components/CapsuleComponent.h"
 #include "Engine/World.h"
@@ -6,14 +10,17 @@
 #include "Kismet/GameplayStatics.h"
 #include "Misc/ConfigCacheIni.h"
 #include "Misc/FileHelper.h"
+#include "Misc/SecureHash.h"
 #include "Net/UnrealNetwork.h"
 
-void FArenaRules::Load(const FString& Profile)
+bool FArenaRules::Load(const FString& Profile)
 {
-    if(Profile.IsEmpty() || Profile.Len()>40) return;
-    for(TCHAR C:Profile) if(!FChar::IsAlnum(C) && C!='_' && C!='-') return;
-    FString Text;
-    if(!FFileHelper::LoadFileToString(Text,*(FPaths::ProjectDir()/TEXT("Mods")/(Profile+TEXT(".ini"))))) return;
+    FString Text, Summary, Error;
+    if(!FModManifest::Resolve(Profile,Text,Summary,Error)){
+        UE_LOG(LogTemp,Warning,TEXT("MOD rejected %s"),*Error);
+        return false;
+    }
+    UE_LOG(LogTemp,Display,TEXT("MOD active %s"),*Summary);
     FConfigFile Config;
     Config.ProcessInputFileContents(Text,Profile);
     auto Read=[&](const TCHAR* Name,float& V,float Min,float Max){
@@ -32,7 +39,9 @@ void FArenaRules::Load(const FString& Profile)
     float Limit=Goal;
     Read(TEXT("Goal"),Limit,1,99);
     Goal=FMath::RoundToInt(Limit);
+    Digest=FMD5::HashAnsiString(*Text);
     Title=Profile.ToUpper();
+    return true;
 }
 
 void AArenaState::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
@@ -40,9 +49,18 @@ void AArenaState::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifet
     Super::GetLifetimeReplicatedProps(OutLifetimeProps);
     DOREPLIFETIME(AArenaState,Rules);
     DOREPLIFETIME(AArenaState,Layout);
+    DOREPLIFETIME(AArenaState,Playlist);
+    DOREPLIFETIME(AArenaState,TeamScores);
+    DOREPLIFETIME(AArenaState,Flags);
     DOREPLIFETIME(AArenaState,FreeRun);
-    DOREPLIFETIME(AArenaState,Frags);
-    DOREPLIFETIME(AArenaState,Deaths);
+    DOREPLIFETIME(AArenaState,Ready);
+    DOREPLIFETIME(AArenaState,PaneBroken);
+    DOREPLIFETIME(AArenaState,Warmup);
+    DOREPLIFETIME(AArenaState,Winner);
+    DOREPLIFETIME(AArenaState,Notice);
+    DOREPLIFETIME(AArenaState,PickupAvailable);
+    DOREPLIFETIME(AArenaState,Snapshot);
+    DOREPLIFETIME(AArenaState,OrbPositions);
     DOREPLIFETIME(AArenaState,Elapsed);
 }
 
@@ -69,6 +87,12 @@ FVector UArenaMovement::Accelerate(FVector V,FVector Wish,bool Ground,float Dt,c
         }
         const double Room=R.Speed-FVector::DotProduct(V,Dir);
         if(Room>0) V+=Dir*FMath::Min(Room,R.Speed*(Ground?R.GroundAccel:R.AirAccel)*H);
+        if(Ground){
+            // Turning on the floor cannot manufacture speed. Preserve the
+            // remaining momentum from a faster airborne entry as it decays.
+            const double Cap=FMath::Max(double(R.Speed),Speed*Decay);
+            if(V.SizeSquared2D()>Cap*Cap) V=V.GetClampedToMaxSize2D(Cap);
+        }
         Sum+=Before+V;
     }
     if(Mean) *Mean=Sum/(2.*Steps);
@@ -106,6 +130,11 @@ AArenaRunner::AArenaRunner(const FObjectInitializer& Init)
  :Super(Init.SetDefaultSubobjectClass<UArenaMovement>(ACharacter::CharacterMovementComponentName))
 {
     GetCapsuleComponent()->InitCapsuleSize(34,88);
+    GetCapsuleComponent()->SetCollisionResponseToChannel(ECC_Visibility,ECR_Block);
+    GetMesh()->SetSkeletalMesh(ConstructorHelpers::FObjectFinder<USkeletalMesh>(TEXT("/Game/Characters/Mannequins/Meshes/SKM_Manny_Simple")).Object);
+    GetMesh()->SetRelativeLocationAndRotation({0,0,-88},FRotator(0,-90,0));
+    GetMesh()->SetOwnerNoSee(true);
+    GetMesh()->SetCollisionEnabled(ECollisionEnabled::NoCollision);
     Eyes=CreateDefaultSubobject<UCameraComponent>(TEXT("Eyes"));
     Eyes->SetupAttachment(GetCapsuleComponent());
     Eyes->SetRelativeLocation({0,0,66});
@@ -162,8 +191,17 @@ namespace { const TCHAR* ViewSection=TEXT("ModArena.View"); }
 
 void AArenaRunner::LoadViewSettings(bool Test)
 {
+    bSettingsLoaded=true;
     bool Field=!Test || FParse::Param(FCommandLine::Get(),TEXT("FieldCamera"));
     if(!Test){
+        GConfig->GetBool(ViewSection,TEXT("Competitive"),bCompetitive,GGameUserSettingsIni);
+        GConfig->GetBool(ViewSection,TEXT("Contrast"),bContrast,GGameUserSettingsIni);
+        GConfig->GetInt(ViewSection,TEXT("Effects"),EffectsPreset,GGameUserSettingsIni);
+        GConfig->GetFloat(ViewSection,TEXT("Volume"),Volume,GGameUserSettingsIni);
+        EffectsPreset=FMath::Clamp(EffectsPreset,0,3);
+        bReduced=EffectsPreset==0;
+        Volume=FMath::IsFinite(Volume)?FMath::Clamp(Volume,0.f,1.f):.8f;
+        ApplyGraphics(bCompetitive);
         GConfig->GetBool(ViewSection,TEXT("Field"),Field,GGameUserSettingsIni);
         GConfig->GetBool(ViewSection,TEXT("InvertPitch"),bInvertPitch,GGameUserSettingsIni);
         GConfig->GetFloat(ViewSection,TEXT("Sensitivity"),LookScale,GGameUserSettingsIni);
@@ -172,6 +210,7 @@ void AArenaRunner::LoadViewSettings(bool Test)
         LookScale=FMath::Clamp(LookScale,.1f,5.f);
         if(!FMath::IsFinite(PlayerFov) || PlayerFov<80 || PlayerFov>125) PlayerFov=0;
     }
+    if(FParse::Param(FCommandLine::Get(),TEXT("CompetitiveProfile"))){ bCompetitive=true; ApplyGraphics(bCompetitive); }
     SetFieldCamera(Field);
     UE_LOG(LogTemp,Display,TEXT("VIEW field=%d fovOverride=%.0f"),Field,PlayerFov);
 }
@@ -184,14 +223,64 @@ void AArenaRunner::Tick(float Dt)
     const auto& R=State->Rules;
     auto* Move=GetCharacterMovement();
     Move->MaxWalkSpeed=R.Speed;
-    Move->GravityScale=R.Gravity;
+    Move->GravityScale=R.EffectiveGravity();
+    JumpMaxCount=(R.Switches&FArenaRules::DoubleJump)?2:1;
     Move->JumpZVelocity=R.JumpSpeed;
     Eyes->SetFieldOfView(PlayerFov>0?PlayerFov:R.Fov);
     auto* PC=Cast<APlayerController>(GetController());
     if(!PC || !PC->IsLocalController()) return;
+    if(GetNetMode()==NM_Client && !bSettingsLoaded) LoadViewSettings(FParse::Param(FCommandLine::Get(),TEXT("NetProof")));
     Flash=FMath::Max(Flash-Dt,0.f); Confirm=FMath::Max(Confirm-Dt,0.f); Hurt=FMath::Max(Hurt-Dt,0.f);
+    CueTime=FMath::Max(0.f,CueTime-Dt);
+    if(GetNetMode()==NM_Client && FParse::Param(FCommandLine::Get(),TEXT("NetProof"))){
+        if(!State->Ready || !Scorecard()) return;
+        if(FMath::Abs(GetActorLocation().X)>945) AddMovementInput(PC->GetControlRotation().Vector());
+        const bool Stress=FParse::Param(FCommandLine::Get(),TEXT("SessionStress"));
+        const bool Return=FParse::Param(FCommandLine::Get(),TEXT("ReturnProof"));
+        bReduced=Stress && FParse::Param(FCommandLine::Get(),TEXT("LowEffects"));
+        bSawSnapshot|=State->RemoteBots.Num()==4 && State->Snapshot.Num()==4;
+        bSawOrb|=!State->RemoteOrbs.IsEmpty();
+        if(State->Notice=="team-ready" && !bProofAck && State->PlayerArray.Num()==2 && Scorecard()->Team>=0 &&
+            State->Winner==0 && State->TeamScores.Y==0 && State->TeamScores.X==State->Rules.Goal &&
+            (State->Playlist=="TDM" || (State->Flags.Num()==2 && State->Flags[0].Home() && State->Flags[1].Home() && State->Banners.Num()==4))){
+            UE_LOG(LogTemp,Display,TEXT("SESSION team client %d %s"),Scorecard()->Team,*State->Playlist);
+            bProofAck=true;
+            ServerProofAck();
+        }
+        if(State->Notice=="return-window"){
+            if(Return && bSawSnapshot && State->PlayerArray.Num()==2){
+                if(!bProofAck){ServerReturnProof(); bProofAck=true;}
+            }else if(!Return && GetActorLocation().X>0){
+                UE_LOG(LogTemp,Display,TEXT("SESSION client reconnecting"));
+                PC->ConsoleCommand(TEXT("quit"));
+            }
+            return;
+        }
+        if(State->Notice=="test-complete"){
+            int32 Expected=0;
+            if(FParse::Value(FCommandLine::Get(),TEXT("ExpectSwitches="),Expected) &&
+               (Expected!=R.Switches || JumpMaxCount!=((Expected&2)?2:1) ||
+                !FMath::IsNearlyEqual(Move->GravityScale,R.Gravity*((Expected&1)?.55f:1.f))))
+                UE_LOG(LogTemp,Error,TEXT("SESSION rule switches not synchronized"));
+            UE_LOG(LogTemp,Display,TEXT("SESSION client complete id=%d score=%d deaths=%d snapshots=%d orb=%d reduced=%d"),Scorecard()->GetPlayerId(),Scorecard()->Frags,Scorecard()->Deaths,bSawSnapshot,bSawOrb,bReduced);
+            PC->ConsoleCommand(TEXT("quit"));
+            return;
+        }
+        if(State->Notice=="scores-ready" && !bProofAck && State->PlayerArray.Num()==2 && State->HealthItem && State->Elapsed>1 && Health==100){
+            bool Done=true;
+            for(auto& Base:State->PlayerArray){
+                auto* Card=Cast<AArenaPlayer>(Base.Get());
+                if(!Card || Card->Frags!=1 || Card->Deaths!=1) Done=false;
+            }
+            if(Done && (!Stress || (bSawSnapshot && bSawOrb))){bProofAck=true; ServerProofAck();}
+        }
+        return;
+    }
+    if(bSessionTest){CheckLocalSession(Dt);return;}
     if(bPractice) return;
     auto Key=[&](FKey K){return PC->WasInputKeyJustPressed(K);};
+    if(Key(EKeys::Escape) || Key(EKeys::F10)){ToggleMenu(); return;}
+    if(bMenu){MenuInput(PC); return;}
     SettingsTimer=FMath::Max(0.f,SettingsTimer-Dt);
     if(Key(EKeys::F7)) bCleanView=!bCleanView;
     if(Key(EKeys::F8)) SettingsTimer=SettingsTimer>0?0.f:12.f;
@@ -221,19 +310,20 @@ void AArenaRunner::Tick(float Dt)
     const bool StartLab=Key(EKeys::F2);
     if(Key(EKeys::R) || NextMap || SwitchRules || ChangePractice || StartLab){
         const auto* Mode=GetWorld()->GetAuthGameMode<AArenaMode>();
-        if(!Mode) return;
+        if(!Mode || GetNetMode()!=NM_Standalone) return;
         FString Map=State->Layout, Profile=R.Title;
         if(NextMap) Map=Map==TEXT("Foundry")?TEXT("PumpHouse"):(Map==TEXT("PumpHouse")?TEXT("Spillway"):TEXT("Foundry"));
         if(SwitchRules) Profile=Profile==TEXT("ORBIT")?TEXT("Foundry"):TEXT("Orbit");
-        const FString Options=FString::Printf(TEXT("?Arena=%s?Profile=%s?Practice=%d"),*Map,*Profile,State->FreeRun!=ChangePractice);
+        const FString Options=FString::Printf(TEXT("?Arena=%s?Profile=%s?Practice=%d?Mode=%s?Switches=%d"),*Map,*Profile,State->FreeRun!=ChangePractice,*State->Playlist,R.Switches);
         const bool BuiltIn=NextMap || SwitchRules || StartLab;
         const FString Class=StartLab?TEXT("/Script/ModArena.GoreLab"):(BuiltIn?FString(TEXT("/Script/ModArena.ArenaMode")):Mode->GetClass()->GetPathName());
         const FName Level=BuiltIn?FName(TEXT("/Engine/Maps/Entry")):FName(*UGameplayStatics::GetCurrentLevelName(this));
         UGameplayStatics::OpenLevel(this,Level,true,TEXT("game=")+Class+Options);
         return;
     }
-    if(Key(EKeys::Escape) && GetWorld()->WorldType==EWorldType::Game){PC->ConsoleCommand(TEXT("quit"));return;}
-    if(State->Frags>=R.Goal) return;
+    if(State->Winner>=0 || Health<=0) return;
+    if(Key(EKeys::B) && State->FreeRun && GetNetMode()==NM_Standalone)
+        if(auto* Mode=GetWorld()->GetAuthGameMode<AArenaMode>()) Mode->BreakWindow();
     float X=0,Y=0;
     PC->GetInputMouseDelta(X,Y);
     FRotator View=PC->GetControlRotation().GetNormalized();
@@ -244,7 +334,16 @@ void AArenaRunner::Tick(float Dt)
     FRotator Facing(0,View.Yaw,0);
     AddMovementInput(Facing.Vector(),Down(EKeys::W)-Down(EKeys::S));
     AddMovementInput(Facing.RotateVector(FVector::RightVector),Down(EKeys::D)-Down(EKeys::A));
-    if(Down(EKeys::SpaceBar) && Move->IsMovingOnGround()) Jump(); else StopJumping();
+    JumpQueue=FMath::Max(0.f,JumpQueue-Dt);
+    const bool JustJumped=Key(EKeys::SpaceBar);
+    if(JustJumped) JumpQueue=.12f;
+    if((Down(EKeys::SpaceBar) || JumpQueue>0) && Move->IsMovingOnGround()){
+        JumpQueue=0;
+        Jump();
+    }else if(JustJumped && JumpMaxCount==2 && Move->IsFalling() && JumpCurrentCount<JumpMaxCount){
+        JumpQueue=0;
+        Jump();
+    }else StopJumping();
     NextPulse-=Dt;
     bool Heavy=Down(EKeys::RightMouseButton)!=0;
     if(NextPulse<=0 && (Heavy || Down(EKeys::LeftMouseButton))){
@@ -252,4 +351,11 @@ void AArenaRunner::Tick(float Dt)
         NextPulse=Heavy?.67f:.15f;
         ServerPulse(Heavy);
     }
+}
+
+float AArenaRunner::EffectScale(float Default) const
+{
+    if(bReduced || EffectsPreset==0) return .1f;
+    if(EffectsPreset==3) return .75f;
+    return EffectsPreset==2?3.f:Default;
 }

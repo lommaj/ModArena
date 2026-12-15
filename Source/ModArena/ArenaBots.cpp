@@ -1,0 +1,205 @@
+#include "ArenaMode.h"
+#include "GoreLab.h"
+#include "Components/CapsuleComponent.h"
+#include "Components/StaticMeshComponent.h"
+#include "Engine/World.h"
+#include "Camera/CameraComponent.h"
+#include "GameFramework/PlayerController.h"
+
+TArray<FVector> AArenaMode::Circuit() const
+{
+    if(Match->Layout=="PumpHouse") return {{-1970,-1390,92},{1400,-1390,92},{1400,1390,92},{-1970,1390,92}};
+    if(Match->Layout=="Spillway") return {{-2040,-1110,92},{2040,-1110,92},{2040,1110,92},{-2040,1110,92}};
+    return {{-965,-285,92},{965,-285,92},{965,285,92},{-965,285,92}};
+}
+
+void AArenaMode::SetupGuide(int32 Index)
+{
+    // A real character capsule owns navigation. The impact rig is its visible body.
+    auto& G=Guides[Index];
+    if(!G){
+        FActorSpawnParameters Params;
+        Params.SpawnCollisionHandlingOverride=ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+        G=GetWorld()->SpawnActor<ACharacter>(ACharacter::StaticClass(),Bots[Index]->Origin+FVector(0,0,92),FRotator::ZeroRotator,Params);
+        G->SetReplicates(false);
+        G->SetActorHiddenInGame(true);
+        G->GetCapsuleComponent()->InitCapsuleSize(34,88);
+        G->GetCapsuleComponent()->SetCollisionResponseToChannel(ECC_Pawn,ECR_Ignore);
+        G->GetCapsuleComponent()->SetCollisionResponseToChannel(ECC_Visibility,ECR_Ignore);
+        auto* M=G->GetCharacterMovement();
+        M->bRunPhysicsWithNoController=true;
+        M->MaxWalkSpeed=bHard?490:365;
+        M->MaxStepHeight=42;
+        M->bUseFlatBaseForFloorChecks=true;
+        M->MaxAcceleration=4200;
+        M->AirControl=.6f;
+        M->GravityScale=Match->Rules.Gravity;
+        M->JumpZVelocity=Match->Rules.JumpSpeed;
+    }
+    G->GetCharacterMovement()->StopMovementImmediately();
+    G->SetActorLocation(Bots[Index]->Origin+FVector(0,0,92),false,nullptr,ETeleportType::TeleportPhysics);
+    G->GetCharacterMovement()->SetMovementMode(MOVE_Falling);
+    Stats[Index].Last=G->GetActorLocation();
+    Stats[Index].Waypoint=Index%4;
+}
+
+void AArenaMode::DriveGuide(ACharacter* Guide,FVector Goal,float Dt,FBot& S)
+{
+    FVector P=Guide->GetActorLocation();
+    S.Pad-=Dt;
+    for(FVector Pad:Pads){
+        if(S.Pad<=0 && P.Z<Pad.Z+120 && FVector::Dist2D(Pad,P)<105){
+            Guide->LaunchCharacter({0,FMath::Sign(Pad.Y)*480,1270},true,true);
+            S.Pad=1.4f;
+        }
+    }
+    if(FVector::Dist2D(P,Goal)>50) Guide->AddMovementInput((Goal-P).GetSafeNormal2D(),1,true);
+    if((S.Watch+=Dt)<.65f) return;
+    if(FVector::Dist2D(P,S.Last)<32 && FVector::Dist2D(P,Goal)>125 && Guide->GetCharacterMovement()->IsMovingOnGround()){
+        ++S.Recoveries; ++BotRecoveries;
+        StuckTime+=S.Watch;
+        S.Escape=.7f;
+        S.Intent=EIntent::Escape;
+        S.Goal=P+(FVector::UpVector^(Goal-P).GetSafeNormal2D())*(S.Recoveries%2?380.:-380.);
+        if(S.Recoveries%2==0) Guide->Jump();
+        S.Waypoint=(S.Waypoint+1)%4;
+        S.Retry=3;
+    }
+    S.Last=P;
+    S.Watch=0;
+}
+
+bool AArenaMode::Steer(int32 Index,AArenaRunner* Target,float Dt)
+{
+    auto& S=Stats[Index];
+    ACharacter* G=Guides[Index];
+    const auto P=G?G->GetActorLocation():Bots[Index]->Origin+FVector(0,0,90);
+    const FVector Player=Target->GetActorLocation();
+    S.Escape-=Dt;
+    S.Retry-=Dt;
+    if((S.Think-=Dt)<=0){
+        S.Think=.12f;
+        FCollisionQueryParams Q;
+        for(auto& Rig:Bots) Q.AddIgnoredActor(Rig);
+        FHitResult H;
+        S.Sees=!GetWorld()->LineTraceSingleByChannel(H,P+FVector(0,0,30),Player,ECC_Visibility,Q) || H.GetActor()==Target;
+        if(!G) return S.Sees;
+        if(S.Escape<=0){
+            const auto Route=Circuit();
+            if(S.HP<60 && HealthItem && PickupTime<=0 && S.Retry<=0){
+                S.Intent=EIntent::Recover;
+                S.Goal=HealthItem->GetComponentLocation();
+                if((S.Unreachable+=.12f)>5.f){S.Unreachable=0;S.Retry=5;}
+            }else if(S.Sees && FVector::Dist2D(Player,P)>530 && S.HP>=60){
+                S.Intent=EIntent::Pursue;
+                S.Goal=Player;
+            }else if(S.Sees && S.HP<60){
+                S.Intent=EIntent::Cover;
+                S.Goal=Route[S.Waypoint];
+            }else{
+                S.Intent=EIntent::Patrol;
+                if(FVector::Dist2D(P,Route[S.Waypoint])<90) S.Waypoint=(S.Waypoint+1)%4;
+                S.Goal=Route[S.Waypoint];
+            }
+        }
+    }
+    if(!G) return S.Sees;
+    if(P.Z<-500){SetupGuide(Index);return false;}
+    if(S.Intent==EIntent::Recover && PickupTime<=0 && HealthItem &&
+        FVector::Distance(P,HealthItem->GetComponentLocation())<100){
+        S.HP=FMath::Min(S.HP+35,100);
+        PickupTime=9;
+        ++S.Pickups; ++BotPickups;
+    }
+    DriveGuide(G,S.Goal,Dt,S);
+    return S.Sees;
+}
+
+void AArenaMode::RunBotTest(float Dt)
+{
+    if(Guides.Num()<2 || !Guides[1] || Players.IsEmpty() || Pads.IsEmpty()) return;
+    auto* Guide=Guides[1].Get();
+    auto& S=Stats[1];
+    const FVector P=Guide->GetActorLocation();
+    auto Route=Circuit();
+    auto Place=[&](FVector At){
+        Guide->GetCharacterMovement()->StopMovementImmediately();
+        Guide->SetActorLocation(At,false,nullptr,ETeleportType::TeleportPhysics);
+        Guide->GetCharacterMovement()->SetMovementMode(MOVE_Falling);
+        S.Last=At;
+        S.Watch=0;
+        ++Stage; Lap=0; MaxZ=0;
+    };
+    auto Fail=[&](const TCHAR* Reason){
+        UE_LOG(LogTemp,Error,TEXT("BOT %s seed=%d map=%s stage=%d leg=%d at=%s"),Reason,Seed,*Match->Layout,Stage,Leg,*P.ToString());
+        FPlatformMisc::RequestExit(false);
+    };
+    Lap+=Dt;
+    if(Lap>55){ Fail(TEXT("timeout")); return; }
+    if(Stage==0){Place(Route[0]); Leg=1; return;}
+    if(Lap<.2f) return;
+    MaxZ=FMath::Max(MaxZ,float(P.Z));
+    if(Stage==1){
+        if(FVector::Dist2D(P,Route[Leg%4])<80){
+            if(++Leg==5){
+                if(Match->Layout=="Spillway" && MaxZ<370) Fail(TEXT("ridge"));
+                UE_LOG(LogTemp,Display,TEXT("BOT loop time=%.2f high=%.0f"),Lap,MaxZ);
+                Place(Pads[0]+FVector(0,0,92)); S.Pad=0;return;
+            }
+        }
+        DriveGuide(Guide,S.Escape>0?S.Goal:Route[Leg%4],Dt,S);
+        S.Escape-=Dt;
+    }else if(Stage==2){
+        DriveGuide(Guide,P,Dt,S);
+        if(MaxZ>270){Place(Spawn+FVector(350,0,0));return;}
+        if(Lap>2) Fail(TEXT("launch pad"));
+    }else if(Stage==3){
+        auto* P1=Players[0].Get();
+        P1->SetActorLocation(P+FVector(650,0,0));
+        S.Think=S.Escape=0;
+        if(!Steer(1,P1,Dt) || S.Intent!=EIntent::Pursue){ Fail(TEXT("pursuit")); return; }
+        auto* Barrier=Panel(P+FVector(320,0,0),{30,300,230},FLinearColor::Gray);
+        S.Think=0;
+        if(Steer(1,P1,Dt) || S.Intent==EIntent::Pursue){Fail(TEXT("lost target"));return;}
+        Barrier->DestroyComponent();
+        S.Think=0;
+        S.HP=45; PickupTime=0;
+        Steer(1,Players[0],Dt);
+        if(S.Intent!=EIntent::Recover) Fail(TEXT("pickup decision"));
+        S.Last=P; S.Watch=.7f; S.Escape=0;
+        DriveGuide(Guide,P+FVector(800,0,0),Dt,S);
+        if(S.Intent!=EIntent::Escape || S.Retry<=0) Fail(TEXT("blocked route"));
+        S.Think=0;S.Escape=0;
+        Steer(1,P1,Dt);
+        if(S.Intent!=EIntent::Cover){Fail(TEXT("cover"));return;}
+        if(Guides[0] || Bots[0]->Origin!=Match->Opponents[0]) Fail(TEXT("stationary target"));
+        UE_LOG(LogTemp,Display,TEXT("BOT complete seed=%d map=%s hard=%d"),Seed,*Match->Layout,bHard);
+        FPlatformMisc::RequestExit(false);
+    }
+}
+
+void AArenaMode::RunBotMatch(float Dt)
+{
+    auto* P=Players[0].Get();
+    P->bPractice=true;
+    if(Match->Winner>=0 || Match->Elapsed>100){
+        UE_LOG(LogTemp,Display,TEXT("BOT result map=%s profile=%s hard=%d seed=%d time=%.2f score=%d deaths=%d recoveries=%d stuck=%.2f pickups=%d"),
+            *Match->Layout,*Match->Rules.Title,bHard,Seed,Match->Elapsed,P->Scorecard()->Frags,P->Scorecard()->Deaths,BotRecoveries,StuckTime,BotPickups);
+        if(Match->Winner<0 || P->Scorecard()->Frags!=Match->Rules.Goal) UE_LOG(LogTemp,Error,TEXT("BOT match goal failed"));
+        FPlatformMisc::RequestExit(false);
+        return;
+    }
+    if(Match->Warmup>0 || P->Health<=0 || (CheckTime-=Dt)>0) return;
+    CheckTime=.36f;
+    const FVector Eye=P->Eyes->GetComponentLocation();
+    for(int i=0;i<Bots.Num();++i){
+        if(Stats[i].HP<=0) continue;
+        const auto Aim=Bots[i]->Body->GetBoneLocation(TEXT("spine_03"));
+        FHitResult H;
+        FCollisionQueryParams Q(SCENE_QUERY_STAT(BotMatch),false,P);
+        if(!GetWorld()->LineTraceSingleByChannel(H,Eye,Aim,ECC_Visibility,Q) || H.GetActor()!=Bots[i]) continue;
+        P->GetController()->SetControlRotation((Aim-Eye).Rotation());
+        P->ServerPulse(false);
+        break;
+    }
+}

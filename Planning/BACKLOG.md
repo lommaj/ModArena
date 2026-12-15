@@ -2,7 +2,7 @@
 
 [Parallel work plan](ROADMAP.md) · [Current game](../README.md) · [Modding and hosting](../Mods/README.md)
 
-Baseline **f88aa4c**. These tickets describe proposed work beyond the playable single-player prototype. The blank status on each ticket means its acceptance check has yet to be verified. Work areas below are proposed ownership boundaries. Some folders will be created as work starts.
+The [private GitHub tracker](https://github.com/lommaj/ModArena/issues?q=label%3AModArena) groups UE5 stories under epics. The previous Godot issues keep their own history. See [issue maintenance](ISSUES.md).
 
 Change `[ ]` to `[~]` when claimed, `[!]` when blocked, or `[x]` when verified. Record the owner, branch and evidence in the last column. A dash under Needs means there is no ticket prerequisite. A blocker is not completion. From the project root run `.\Tools\Backlog.ps1` to see the ready queue. Use `-All` for all states or `-Epic OUT` for one ready queue.
 
@@ -15,9 +15,9 @@ Prove that speed comes from player input and that the camera stays readable thro
 | State | ID | Work item | Needs | Acceptance check | Owner / evidence |
 | --- | --- | --- | --- | --- | --- |
 | [x] | MOVE-1 | Measure the existing movement | - | Record run speed, stopping distance, jump height and a three-hop route in Foundry and Orbit at capped 60 and 120 FPS. Save the input sequence and numbers. | Codex on master · [Rendered 60/120 FPS runs and fixed steps to 1,000 Hz](../Docs/ArenaReview.md). |
-| [ ] | MOVE-2 | Tune acceleration and hopping | MOVE-1 | Repeat the route with ground friction, air acceleration and buffered jump changes. Diagonal ground input cannot exceed straight speed. A well-timed air strafe gains speed. | — |
-| [~] | MOVE-3 | Separate camera style from aim | MOVE-1 | Expose sensitivity, invert Y, FOV and optional subtle lens effects. Aim stays aligned with the center reticle during rapid turns with either camera preset. | Codex on master · [View controls](../README.md). Rapid turn playtest pending. |
-| [ ] | MOVE-4 | Approve the movement route | MOVE-2 MOVE-3 IN-2 OUT-2 | Run both layouts with the desktop build. Save the preferred settings and player feedback for jumps, reversals and landings. Confirm both routes remain viable at both frame caps. | — |
+| [x] | MOVE-2 | Tune acceleration and hopping | MOVE-1 | Repeat the route with ground friction, air acceleration and buffered jump changes. Diagonal ground input cannot exceed straight speed. A well-timed air strafe gains speed. | Codex · [Buffered input, diagonal and air checks](../Docs/ArenaReview.md) |
+| [x] | MOVE-3 | Separate camera style from aim | MOVE-1 | Expose sensitivity, invert Y, FOV and optional subtle lens effects. Aim stays aligned with the center reticle during rapid turns with either camera preset. | Codex · [Rapid aim sweep and view settings](../Docs/ArenaReview.md) |
+| [~] | MOVE-4 | Approve the movement route | MOVE-2 MOVE-3 IN-2 OUT-2 | Run both layouts with the desktop build. Save the preferred settings and player feedback for jumps, reversals and landings. Confirm both routes remain viable at both frame caps. | Codex · Routes recorded. Player requested leaving sign-off open. |
 
 ## 02 · VIS · Photoreal environment kit
 
@@ -28,9 +28,9 @@ Make a damp service corridor and a sunlit rock face look like footage from the s
 | State | ID | Work item | Needs | Acceptance check | Owner / evidence |
 | --- | --- | --- | --- | --- | --- |
 | [x] | VIS-1 | Audit the scan library | - | Select free or already licensed Megascans or equivalent scans for concrete, rusted metal, rock, soil and foliage. Record source, scale, license and permitted distribution for game and mod kit separately. Flag gaps without buying assets. | Codex on master · [Source audit and gaps](../Docs/Art/SurfaceSources.md) |
-| [~] | VIS-2 | Build two material studies | VIS-1 | Save indoor and outdoor reference views at player height. Include seams, surface wear, roughness variation, puddle edges and correct scale. Show the same objects under neutral and final lighting. | Codex on master · [Player views](../Docs/ArenaReview.md). Neutral comparison pending. |
-| [ ] | VIS-3 | Verify Nanite and Lumen | VIS-2 | Check Nanite visualization on intended meshes and their materials, Lumen scene coverage, shadow contact and reflections. Pan from shade to daylight. Log fallback materials, leaks and exposure problems. | — |
-| [ ] | VIS-4 | Compare visual presets | VIS-3 QA-2 | Capture identical runs at Quality and Competitive settings. Compare frame times, silhouettes, texture streaming and motion clarity. Keep camera grain, vignette and distortion optional and preserve collision. | — |
+| [x] | VIS-2 | Build two material studies | VIS-1 | Save indoor and outdoor reference views at player height. Include seams, surface wear, roughness variation, puddle edges and correct scale. Show the same objects under neutral and final lighting. | Codex · [Matched neutral and final views](../Docs/Art/LightingReview.md) |
+| [x] | VIS-3 | Verify Nanite and Lumen | VIS-2 | Check Nanite visualization on intended meshes and their materials, Lumen scene coverage, shadow contact and reflections. Pan from shade to daylight. Log fallback materials, leaks and exposure problems. | Codex · [Nanite and Lumen diagnostics, coverage gaps](../Docs/Art/LightingReview.md) |
+| [~] | VIS-4 | Compare visual presets | VIS-3 QA-2 | Capture identical runs at Quality and Competitive settings. Compare frame times, silhouettes, texture streaming and motion clarity. Keep camera grain, vignette and distortion optional and preserve collision. | Codex · [Paired hardware measurements](../Docs/Performance.md). Player review open. |
 
 ## 03 · IN · Indoor arena · Pump House
 
@@ -42,7 +42,7 @@ Turn the best parts of Foundry into a believable industrial interior. Concrete s
 | --- | --- | --- | --- | --- | --- |
 | [x] | IN-1 | Draw the indoor route plan | - | Mark a lower loop, upper gallery, two ways up, a risky central pickup and covered spawns. Annotate distances using the current 820 cm/s run speed and mark likely blind corners. | Codex on master · [Indoor route plan](../Docs/Maps/PumpHouse.md) |
 | [x] | IN-2 | Build the interior blockout | IN-1 | In an isolated test level with simple collision, traverse both loops, reach the gallery without a pad and return by a drop. Record lap times and remove head bumps and snags. | Codex on master · [Lower and gallery times after column fix](../Docs/ArenaReview.md) |
-| [ ] | IN-3 | Dress one complete indoor route | IN-2 VIS-3 | Finish the turbine room through the service corridor with scanned concrete, pipework, damp floor edges, practical lamps and daylight shafts. No blocked jumps or invisible obstacles. | — |
+| [x] | IN-3 | Dress one complete indoor route | IN-2 VIS-3 | Finish the turbine room through the service corridor with scanned concrete, pipework, damp floor edges, practical lamps and daylight shafts. No blocked jumps or invisible obstacles. | Codex · [Turbine route](../Docs/Art/LightingReview.md) |
 | [ ] | IN-4 | Ship the playable indoor map | IN-3 MOVE-4 PLAY-2 BOT-2 | Complete the remaining rooms, hook into map selection and play one round. Verify spawn safety, bot navigation, player visibility against bright doors and full-speed traversal in both profiles. | — |
 
 ## 04 · OUT · Outdoor arena · Spillway
@@ -54,8 +54,8 @@ Build an open-air quarry around a drainage channel. Exposed ridges, a shaded cul
 | State | ID | Work item | Needs | Acceptance check | Owner / evidence |
 | --- | --- | --- | --- | --- | --- |
 | [x] | OUT-1 | Draw the outdoor route plan | - | Map two protected approaches, a high-risk ridge, a lower channel and a sheltered return. Mark horizon breaks, spawn cover and routes that deny a single dominant overlook. | Codex on master · [Outdoor route plan](../Docs/Maps/Spillway.md) |
-| [~] | OUT-2 | Build the exterior blockout | OUT-1 | Traverse the ridge, cut across the channel and exit the culvert with basic collision. Record times, check rock-edge snags and verify every spawn has a protected exit. | Codex on master · [Laps passed](../Docs/ArenaReview.md). Check rock margins and spawn exits. |
-| [ ] | OUT-3 | Dress one complete outdoor route | OUT-2 VIS-3 | Finish a cliff-to-culvert path with scanned rock, soil, drainage stains, restrained foliage, sun and sky lighting. Check parallax, distant silhouettes, shadow transitions and collision. | — |
+| [x] | OUT-2 | Build the exterior blockout | OUT-1 | Traverse the ridge, cut across the channel and exit the culvert with basic collision. Record times, check rock-edge snags and verify every spawn has a protected exit. | Codex · [Both starts and four exits checked](../Docs/Maps/Spillway.md) |
+| [x] | OUT-3 | Dress one complete outdoor route | OUT-2 VIS-3 | Finish a cliff-to-culvert path with scanned rock, soil, drainage stains, restrained foliage, sun and sky lighting. Check parallax, distant silhouettes, shadow transitions and collision. | Codex · [Soil and drainage pass](../Docs/Maps/Spillway.md), [paired traversal captures](../Docs/Performance.md) |
 | [ ] | OUT-4 | Ship the playable outdoor map | OUT-3 MOVE-4 PLAY-2 BOT-2 | Finish the map and select it in game. Complete a round on both profiles, checking navigation, streaming, far visibility, boundaries and recovery from falls. | — |
 
 ## 05 · RIG · Characters and animation
@@ -66,10 +66,10 @@ Replace the placeholder mannequins with an original or licensed adult character 
 
 | State | ID | Work item | Needs | Acceptance check | Owner / evidence |
 | --- | --- | --- | --- | --- | --- |
-| [ ] | RIG-1 | Choose the first character | - | Compare at least two free or already licensed candidates for close-up quality, editable source, skeleton, animation compatibility and redistribution rights. Save the choice, provenance and one fallback. | — |
-| [ ] | RIG-2 | Prove the rig in motion | RIG-1 | Import outside the ignored template directory. Demonstrate idle, forward run, side strafe, jump and landing. Validate physics bodies, scale and bone mapping against the 13 existing regions. | — |
-| [ ] | RIG-3 | Author one detachable region | RIG-2 FX-1 | Deliver a clean forearm separation with matched interior surfaces and materials. Inspect both sides in motion and in the lab. No stretched triangles or visible seam before separation. | — |
-| [ ] | RIG-4 | Complete the character set | RIG-3 FX-2 | Finish all 13 mappings, define behavior for missing bones and verify mirrored poses, chained impacts and ragdoll transitions. Test the same code on the new rig and a mannequin. | — |
+| [x] | RIG-1 | Choose the first character | - | Compare at least two free or already licensed candidates for close-up quality, editable source, skeleton, animation compatibility and redistribution rights. Save the choice, provenance and one fallback. | Codex · [Relay and fallback using installed assets](../Docs/GoreLab.md) |
+| [x] | RIG-2 | Prove the rig in motion | RIG-1 | Import outside the ignored template directory. Demonstrate idle, forward run, side strafe, jump and landing. Validate physics bodies, scale and bone mapping against the 13 existing regions. | Codex · [Courier import, 13 regions and six motions](../Docs/RigCourier.md) |
+| [~] | RIG-3 | Author one detachable region | RIG-2 FX-1 | Deliver a clean forearm separation with matched interior surfaces and materials. Inspect both sides in motion and in the lab. No stretched triangles or visible seam before separation. | Codex · [Matching armored sockets](../Docs/GoreLab.md). Rendered forearm review recorded. Close-up seam inspection open. |
+| [x] | RIG-4 | Complete the character set | RIG-3 FX-2 | Finish all 13 mappings, define behavior for missing bones and verify mirrored poses, chained impacts and ragdoll transitions. Test the same code on the new rig and a mannequin. | Codex · [Courier and mannequin mirrored cuts, fallback and ragdoll](../Docs/RigCourier.md) |
 
 ## 06 · FX · Hybrid damage and gore
 
@@ -79,14 +79,14 @@ Combine convincing materials and physical reactions with exaggerated arcade effe
 
 | State | ID | Work item | Needs | Acceptance check | Owner / evidence |
 | --- | --- | --- | --- | --- | --- |
-| [ ] | FX-1 | Define the local impact event | - | Specify region, position, direction, intensity, seed and sequence ID in an isolated effects header. Replay a sample event in the lab. Duplicates cannot repeat a detachment or affect score. | — |
-| [ ] | FX-2 | Replace the frozen-pose fallback | FX-1 RIG-3 | Use the authored sample part on the new rig. Verify it settles on stairs, slopes and elevated platforms using world collision. Retain a safe fallback on unsupported rigs. | — |
-| [ ] | FX-3 | Make effects follow surfaces | FX-1 | Use pooled spray, decals and contact-driven pooling. Hit a wall, walkway and slope in the lab. No floating stains, bleed-through underneath or effects left after reset. | — |
-| [ ] | FX-4 | Approve the hybrid preset | FX-2 FX-3 FX-8 RIG-4 QA-2 | Compare restrained, hybrid and reduced effects at the same recorded impacts. Run repeated eliminations until resource counts stabilize. Changing visual intensity must leave hit outcomes and scores identical. | — |
+| [x] | FX-1 | Define the local impact event | - | Specify region, position, direction, intensity, seed and sequence ID in an isolated effects header. Replay a sample event in the lab. Duplicates cannot repeat a detachment or affect score. | Codex · [Seeded replay and duplicate test](../Docs/GoreLab.md) |
+| [x] | FX-2 | Replace the frozen-pose fallback | FX-1 RIG-3 | Use the authored sample part on the new rig. Verify it settles on stairs, slopes and elevated platforms using world collision. Retain a safe fallback on unsupported rigs. | Codex · [Courier drops on the stair, slope and deck](../Docs/RigCourier.md) |
+| [x] | FX-3 | Make effects follow surfaces | FX-1 | Use pooled spray, decals and contact-driven pooling. Hit a wall, walkway and slope in the lab. No floating stains, bleed-through underneath or effects left after reset. | Codex · [128 drops, 96 contact marks, wall, walkway, slope and reset](../Docs/GoreLab.md) |
+| [~] | FX-4 | Approve the hybrid preset | FX-2 FX-3 FX-8 RIG-4 QA-2 | Compare restrained, hybrid and reduced effects at the same recorded impacts. Run repeated eliminations until resource counts stabilize. Changing visual intensity must leave hit outcomes and scores identical. | Codex · [Repeated preset comparison passed](../Docs/Session.md). Player review and budgets open. |
 | [x] | FX-5 | Localize impacts and separate parts | - | Display the mannequin region and strike position. Detach a limb, move it, and break it into gibs. Verify repeated impacts, both models and cleanup. | Codex on master · [Both rigs and rendered lab](../Docs/GoreLab.md) |
 | [x] | FX-6 | Add a blast and visible shockwave | FX-5 | Trigger a stylized explosion. Show an expanding wave that separates attached limbs and throws loose parts and gibs. Verify that the same part cannot detach twice. | Codex on master · [Both rigs and rendered lab](../Docs/GoreLab.md) |
 | [x] | FX-7 | Shatter glass and apply shard damage | FX-5 | Break a glass panel. Track each embedded fragment to its struck limb, apply game damage once per hit and keep it attached during movement. Reset clears the fragments and damage. | Codex on master · [Both rigs and rendered lab](../Docs/GoreLab.md) |
-| [ ] | FX-8 | Bring lab interactions into arenas | FX-1 FX-5 FX-6 FX-7 PLAY-1 | Place breakable panes and a blast test in both arenas. Test contact, obstruction, fallbacks, cleanup on respawn and one score per elimination. Keep presentation independent of server hit decisions. | — |
+| [~] | FX-8 | Bring lab interactions into arenas | FX-1 FX-5 FX-6 FX-7 PLAY-1 | Place breakable panes and a blast test in both arenas. Test contact, obstruction, fallbacks, cleanup on respawn and one score per elimination. Keep presentation independent of server hit decisions. | Codex · [Pressure wave and release tested on both maps](../Docs/Session.md). Check respawn cleanup and obstruction. |
 
 ## 07 · PLAY · Arena combat and match flow
 
@@ -96,10 +96,10 @@ Make a complete round understandable from first spawn through rematch, with read
 
 | State | ID | Work item | Needs | Acceptance check | Owner / evidence |
 | --- | --- | --- | --- | --- | --- |
-| [ ] | PLAY-1 | Define round rules and feedback | - | Write example outcomes for simultaneous hits, post-elimination impacts, ties, pickup contention and respawn. Give the two fictional attacks distinct feedback and recovery timings. Include a test case per outcome. | — |
-| [ ] | PLAY-2 | Separate arenas from rules | NET-1 IN-2 OUT-2 | Select Foundry, Pump House or Spillway independently of the rule profile. Resolve spawns, pads and pickups from map data. Restart preserves map and profile, and an unknown map fails visibly. | — |
-| [ ] | PLAY-3 | Run a full match lifecycle | PLAY-1 NET-2 | Test warm-up, active round, elimination, respawn, frag limit, tie resolution, results and rematch. A defeated opponent awards one frag even when struck again. | — |
-| [ ] | PLAY-4 | Review combat readability | PLAY-3 UX-2 FX-3 | During a busy round a player can distinguish a hit, miss, frag, incoming damage and available pickup by sight or sound. Save feedback and tune both attack cadences separately. | — |
+| [x] | PLAY-1 | Define round rules and feedback | - | Write example outcomes for simultaneous hits, post-elimination impacts, ties, pickup contention and respawn. Give the two fictional attacks distinct feedback and recovery timings. Include a test case per outcome. | Codex · [Outcome table, supply contention and ordered finish](../Docs/Session.md) |
+| [x] | PLAY-2 | Separate arenas from rules | NET-1 IN-2 OUT-2 | Select Foundry, Pump House or Spillway independently of the rule profile. Resolve spawns, pads and pickups from map data. Restart preserves map and profile, and an unknown map fails visibly. | Codex · [Independent room selection, spawns, pads and supply](../Docs/Session.md) |
+| [x] | PLAY-3 | Run a full match lifecycle | PLAY-1 NET-2 | Test warm-up, active round, elimination, respawn, frag limit, tie resolution, results and rematch. A defeated opponent awards one frag even when struck again. | Codex · [Server score contention, arena lifecycle and Surge restart](../Docs/Session.md) |
+| [~] | PLAY-4 | Review combat readability | PLAY-3 UX-2 FX-3 | During a busy round a player can distinguish a hit, miss, frag, incoming damage and available pickup by sight or sound. Save feedback and tune both attack cadences separately. | Codex · [Separate hit, frag, incoming damage and pickup feedback](../Docs/Session.md). Player review open. |
 
 ## 08 · BOT · Opponents and practice
 
@@ -109,10 +109,10 @@ Replace scripted lateral movement with opponents that use the arena and provide 
 
 | State | ID | Work item | Needs | Acceptance check | Owner / evidence |
 | --- | --- | --- | --- | --- | --- |
-| [ ] | BOT-1 | Specify reproducible practice scenarios | - | Define a fixed seed, spawn points and expected outcomes for a chase, lost target, unreachable pickup and blocked route. Keep a stationary practice target. | — |
-| [ ] | BOT-2 | Navigate both blockouts | BOT-1 IN-2 OUT-2 | An AI pawn can cross each loop, change elevation, use a pad and recover from a blocked route. Save route failures with map and seed. | — |
-| [ ] | BOT-3 | Give opponents decisions | BOT-2 PLAY-3 | Bots move between cover, pursuit and recovery based on visible players and pickups. Verify target loss behind cover and avoid repeated spawn pressure. | — |
-| [ ] | BOT-4 | Balance practice difficulty | BOT-3 IN-4 OUT-4 | Play seeded matches on both maps with two difficulty presets. Compare stuck time, pickup use and score spread. Include a no-opponent movement mode. | — |
+| [x] | BOT-1 | Specify reproducible practice scenarios | - | Define a fixed seed, spawn points and expected outcomes for a chase, lost target, unreachable pickup and blocked route. Keep a stationary practice target. | Codex · [Seed and practice scenarios](../Docs/Session.md) |
+| [x] | BOT-2 | Navigate both blockouts | BOT-1 IN-2 OUT-2 | An AI pawn can cross each loop, change elevation, use a pad and recover from a blocked route. Save route failures with map and seed. | Codex · [Two loops and launch-pad tests](../Docs/Session.md) |
+| [x] | BOT-3 | Give opponents decisions | BOT-2 PLAY-3 | Bots move between cover, pursuit and recovery based on visible players and pickups. Verify target loss behind cover and avoid repeated spawn pressure. | Codex · [Cover, patrol, pursuit, target loss and recovery trials](../Docs/Session.md) |
+| [~] | BOT-4 | Balance practice difficulty | BOT-3 IN-4 OUT-4 | Play seeded matches on both maps with two difficulty presets. Compare stuck time, pickup use and score spread. Include a no-opponent movement mode. | Codex · [Eight seeded matches on two maps and two profiles](../Docs/Session.md). Review balance after map approvals. |
 
 ## 09 · NET · Multiplayer architecture
 
@@ -122,10 +122,10 @@ Make one authoritative match support multiple independent players before expandi
 
 | State | ID | Work item | Needs | Acceptance check | Owner / evidence |
 | --- | --- | --- | --- | --- | --- |
-| [ ] | NET-1 | Split player and match ownership | - | Map the single Runner, first controller, global counters and local HUD references. Extract per-player state and spawn/restart entry points. Existing single-player tests pass without a first-controller assumption in match rules. | — |
-| [ ] | NET-2 | Prove two independent players | NET-1 | Host and join locally with two player states. Each player moves, takes damage, scores, dies and respawns independently. The host owns the shared clock, pickup and score decisions. | — |
-| [ ] | NET-3 | Synchronize the arena | NET-2 FX-1 PLAY-2 | Two clients see matching collision, bots, projectiles, pickups and score. Send impact IDs and seeds for local presentation. One client can reduce effects without changing the other client’s outcome. | — |
-| [ ] | NET-4 | Test poor connections and late joins | NET-3 PLAY-3 | Replay a round with delay, jitter and packet loss. A late join receives the current state, reconnect does not duplicate a player and no impact scores twice. Save logs from host and both clients. | — |
+| [x] | NET-1 | Split player and match ownership | - | Map the single Runner, first controller, global counters and local HUD references. Extract per-player state and spawn/restart entry points. Existing single-player tests pass without a first-controller assumption in match rules. | Codex · [Player ownership](../Docs/Session.md) |
+| [x] | NET-2 | Prove two independent players | NET-1 | Host and join locally with two player states. Each player moves, takes damage, scores, dies and respawns independently. The host owns the shared clock, pickup and score decisions. | Codex · [Two separate clients and host](../Docs/Session.md) |
+| [~] | NET-3 | Synchronize the arena | NET-2 FX-1 PLAY-2 | Two clients see matching collision, bots, projectiles, pickups and score. Send impact IDs and seeds for local presentation. One client can reduce effects without changing the other client’s outcome. | Codex · [Both clients received bot and orb snapshots with different effects settings](../Docs/Session.md). Check rendered agreement. |
+| [x] | NET-4 | Test poor connections and late joins | NET-3 PLAY-3 | Replay a round with delay, jitter and packet loss. A late join receives the current state, reconnect does not duplicate a player and no impact scores twice. Save logs from host and both clients. | Codex · [Loopback stress test and reconnect](../Docs/Session.md) |
 
 ## 10 · HOST · Community-run servers
 
@@ -135,10 +135,10 @@ Let a community operator host from their own machine without an editor. Support 
 
 | State | ID | Work item | Needs | Acceptance check | Owner / evidence |
 | --- | --- | --- | --- | --- | --- |
-| [ ] | HOST-1 | Prove the server build path | - | Identify the engine distribution and build prerequisites for a UE 5.9 server target. Record a reproducible build command and target build log. Mark blocked if prerequisites are missing. No public ports or deployments. | — |
-| [ ] | HOST-2 | Boot a headless match | HOST-1 NET-2 | Build a server artifact and start a local match with zero players, no camera, audio or local controller. Two independent clients can connect by address and disconnect cleanly. | — |
-| [ ] | HOST-3 | Give hosts control | HOST-2 NET-3 MOD-2 | Configure map rotation, profile, player limit and required mod versions from a documented file. Test invalid configuration, graceful shutdown and a mismatched client with an actionable error. | — |
-| [ ] | HOST-4 | Rehearse community hosting | HOST-3 NET-4 IN-4 OUT-4 QA-3 | Follow the operator guide from a clean folder. Complete a two-map rotation on dedicated and listen hosts, reconnect, restart and verify logs. Record build IDs and known limits. | — |
+| [~] | HOST-1 | Prove the server build path | - | Identify the engine distribution and build prerequisites for a UE 5.9 server target. Record a reproducible build command and target build log. Mark blocked if prerequisites are missing. No public ports or deployments. | Codex · [Installed server target rejected.](../Docs/Session.md) Matching 5.9.0 source fetched. Preparing source build. |
+| [~] | HOST-2 | Boot a headless match | HOST-1 NET-2 | Build a server artifact and start a local match with zero players, no camera, audio or local controller. Two independent clients can connect by address and disconnect cleanly. | Codex · Editor host passed. Standalone server build pending. |
+| [~] | HOST-3 | Give hosts control | HOST-2 NET-3 MOD-2 | Configure map rotation, profile, player limit and required mod versions from a documented file. Test invalid configuration, graceful shutdown and a mismatched client with an actionable error. | Codex · [Local rotation, profile admission, graceful shutdown and mismatch checks](../Docs/Mods/Hosting.md). Dedicated run pending. |
+| [!] | HOST-4 | Rehearse community hosting | HOST-3 NET-4 IN-4 OUT-4 QA-3 | Follow the operator guide from a clean folder. Complete a two-map rotation on dedicated and listen hosts, reconnect, restart and verify logs. Record build IDs and known limits. | Codex · Waiting for the dedicated build and clean-folder rotation rehearsal. |
 
 ## 11 · MOD · Mods and total conversions
 
@@ -148,10 +148,10 @@ Prove that another creator can change the game without modifying the base game s
 
 | State | ID | Work item | Needs | Acceptance check | Owner / evidence |
 | --- | --- | --- | --- | --- | --- |
-| [ ] | MOD-1 | Define a versioned manifest | - | Provide a schema and valid, incompatible and missing-dependency examples. Distinguish numeric rules, content packs and explicitly trusted code. Include author, version, dependencies, entry points and content rights. | — |
-| [ ] | MOD-2 | Load and validate profiles | MOD-1 NET-1 | Resolve profiles in a deterministic order. Reject unsupported versions, dependency cycles and missing content with clear messages. Foundry and Orbit still work. Show the active manifest to the host. | — |
-| [ ] | MOD-3 | Build a sample conversion | MOD-2 PLAY-2 PLAY-3 | A separate sample changes the map, scoring objective, pawn and HUD using documented hooks. Start, play and restart it without changes to base source or hard-coded arena travel. | — |
-| [ ] | MOD-4 | Package a creator release | MOD-3 HOST-3 QA-3 | Install the sample on a clean client and host. Verify compatible players can join and incompatible ones receive guidance. Publishable kit contains only cleared examples and no automatic native code downloads. | — |
+| [x] | MOD-1 | Define a versioned manifest | - | Provide a schema and valid, incompatible and missing-dependency examples. Distinguish numeric rules, content packs and explicitly trusted code. Include author, version, dependencies, entry points and content rights. | Codex · [Versioned schema and fixtures](../Docs/Mods/CreatorGuide.md) |
+| [x] | MOD-2 | Load and validate profiles | MOD-1 NET-1 | Resolve profiles in a deterministic order. Reject unsupported versions, dependency cycles and missing content with clear messages. Foundry and Orbit still work. Show the active manifest to the host. | Codex · [13 runtime cases and host profile digest](../Docs/Mods/Hosting.md) |
+| [x] | MOD-3 | Build a sample conversion | MOD-2 PLAY-2 PLAY-3 | A separate sample changes the map, scoring objective, pawn and HUD using documented hooks. Start, play and restart it without changes to base source or hard-coded arena travel. | Codex · [Surge gameplay, pawn, HUD, layout and restart](../Docs/Mods/CreatorGuide.md) |
+| [~] | MOD-4 | Package a creator release | MOD-3 HOST-3 QA-3 | Install the sample on a clean client and host. Verify compatible players can join and incompatible ones receive guidance. Publishable kit contains only cleared examples and no automatic native code downloads. | Codex · [Source kit clean extraction and compatibility](../Docs/Mods/CreatorGuide.md). Dedicated host outstanding. |
 
 ## 12 · UX · HUD, audio and review flow
 
@@ -161,10 +161,10 @@ Keep the desktop shortcut as the one place to evaluate each build. Let players s
 
 | State | ID | Work item | Needs | Acceptance check | Owner / evidence |
 | --- | --- | --- | --- | --- | --- |
-| [ ] | UX-1 | Sketch the launch and review path | - | Specify Play, Practice, Damage Lab, map and rules selection, settings and quit. Show the active build, map and profile. Keep one-action replay from the desktop demo. | — |
-| [ ] | UX-2 | Build feedback and accessibility options | UX-1 PLAY-1 | Test distinct audio and visual cues for critical events. Allow volume, reticle contrast, reduced gore and reduced camera effects. Check legibility in bright sun and dark interiors. | — |
-| [ ] | UX-3 | Connect the front end | UX-1 PLAY-2 MOD-2 | Pick either arena and either profile, launch the lab, return and restart without losing selections. Join and Host appear only when supported. Test mouse focus and Escape. | — |
-| [ ] | UX-4 | Expose host and join flows | UX-3 HOST-3 | Start a listen match, join by address and recover from a missing mod, full server or lost connection. Return to the menu without restarting the game. | — |
+| [x] | UX-1 | Sketch the launch and review path | - | Specify Play, Practice, Damage Lab, map and rules selection, settings and quit. Show the active build, map and profile. Keep one-action replay from the desktop demo. | Codex · [Launch and navigation](../Docs/Session.md) |
+| [~] | UX-2 | Build feedback and accessibility options | UX-1 PLAY-1 | Test distinct audio and visual cues for critical events. Allow volume, reticle contrast, reduced gore and reduced camera effects. Check legibility in bright sun and dark interiors. | Codex · [Cue, contrast, volume and effects controls](../Docs/Session.md). Inspect both lighting conditions. |
+| [x] | UX-3 | Connect the front end | UX-1 PLAY-2 MOD-2 | Pick either arena and either profile, launch the lab, return and restart without losing selections. Join and Host appear only when supported. Test mouse focus and Escape. | Codex · [Menu, focus, travel, profile persistence and lab return](../Docs/Session.md) |
+| [~] | UX-4 | Expose host and join flows | UX-3 HOST-3 | Start a listen match, join by address and recover from a missing mod, full server or lost connection. Return to the menu without restarting the game. | Codex · [Local listen, join and lost host recovery passed](../Docs/Session.md). Test full and incompatible servers through UI. |
 
 ## 13 · QA · Performance, packaging and approvals
 
@@ -174,7 +174,104 @@ Keep combat responsive on the current RTX 3090 machine and make each review repe
 
 | State | ID | Work item | Needs | Acceptance check | Owner / evidence |
 | --- | --- | --- | --- | --- | --- |
-| [ ] | QA-1 | Record the playable baseline | - | Record commit, hardware, resolution, settings and warm-up. Run the lab and both rules tests, then capture a repeatable Foundry lap and heavy-effects sequence with frame-time percentiles. | — |
-| [ ] | QA-2 | Automate capture and budgets | QA-1 | Report CPU, GPU, frame-time p95 and p99, memory and warm versus cold runs. Flag regressions against an agreed budget. Store matching camera positions and effect seeds. | — |
-| [ ] | QA-3 | Rehearse a standalone build | QA-1 NET-1 | Launch a packaged Windows build from a clean folder without the editor. Verify map travel, profile files, required assets and a rollback to the last good demo. Keep the current shortcut working during tests. | — |
+| [x] | QA-1 | Record the playable baseline | - | Record commit, hardware, resolution, settings and warm-up. Run the lab and both rules tests, then capture a repeatable Foundry lap and heavy-effects sequence with frame-time percentiles. | Codex · [Warm runs and isolated retest on RTX 3090](../Docs/Performance.md) |
+| [~] | QA-2 | Automate capture and budgets | QA-1 | Report CPU, GPU, frame-time p95 and p99, memory and warm versus cold runs. Flag regressions against an agreed budget. Store matching camera positions and effect seeds. | Codex · [CPU, GPU and memory reports](../Docs/Performance.md). Budgets intentionally open per player. |
+| [x] | QA-3 | Rehearse a standalone build | QA-1 NET-1 | Launch a packaged Windows build from a clean folder without the editor. Verify map travel, profile files, required assets and a rollback to the last good demo. Keep the current shortcut working during tests. | Codex · [Local Development package](../Docs/Packaging.md). Eight headless and eight rendered cases passed, including Surge and six map and profile combinations. |
 | [ ] | QA-4 | Approve the multiplayer demo | QA-3 HOST-4 MOD-4 UX-4 VIS-4 FX-4 BOT-4 PLAY-4 | Run the lab, both maps, two profiles and the sample conversion. Record performance, server logs and player sign-off. Update the stable demo only after the review build passes. | — |
+
+## 14 · MODE · Deathmatch, Team Deathmatch and Capture the Flag
+
+Choose a match type independently of the arena and movement profile. The server resolves scores and objectives.
+
+| State | ID | Work item | Needs | Acceptance check | Owner / evidence |
+| --- | --- | --- | --- | --- | --- |
+| [~] | MODE-1 | Finish free-for-all Deathmatch | PLAY-3 NET-2 | Two clients and bots can score against each other. Verify personal scores, deaths, ties, score limit and rematch on both arenas. | Codex · Player scoring and ordered match finish verified on Foundry. Check both main arenas. |
+| [x] | MODE-2 | Add teams and Team Deathmatch | MODE-1 | Assign teams on join, show friendly markers, reject team scoring exploits and verify team totals, respawn locations and victory with two clients. | Codex · [Pump House and Spillway 2–0 team finishes with separate clients, 19 ordered events each](../Docs/Session.md) |
+| [~] | MODE-3 | Implement Capture the Flag | MODE-2 | Replicate pickup, carry, drop, return, capture and overtime. Check simultaneous touches, carrier death, disconnect and late join. Require a home flag for capture. | Codex · [Both fortress CTF matches finished 3–0, scripted captures, opposing takes, death and recovery](../Docs/Session.md). Late join and overtime open. |
+| [~] | MODE-4 | Connect mode selection and team bots | MODE-3 BOT-3 | Select all modes in the front end and host configuration. Have bots attack and defend in an objective match. Return to solo practice without leaking team settings. | Codex · [Menu and host match selection available](../Docs/Session.md). Team bots pending. |
+
+## 15 · RULE · Server switches and movement mutators
+
+Allow independent switches and composable rule presets while preserving the default fast arena feel and uncapped rendering.
+
+| State | ID | Work item | Needs | Acceptance check | Owner / evidence |
+| --- | --- | --- | --- | --- | --- |
+| [x] | RULE-1 | Version and replicate the rule switches | MOD-2 NET-2 | Validate typed options, defaults and combinations. Hosts advertise active values. Clients display and use the authoritative settings. Reset returns to baseline. | Codex · [Invalid mask rejected, menu reset verified and masks 3 and 15 replicated to two clients including reconnect.](../Docs/Session.md) |
+| [~] | RULE-2 | Toggle low gravity and double jump separately | RULE-1 MOVE-2 | Compare all four combinations on both movement profiles, including landing resets, jump buffering, air control and prediction under delay. | Codex · [Eight movement combinations passed in Foundry including landing and extra jump prevention.](../Docs/Session.md) Measure prediction during delayed jumps. |
+| [~] | RULE-3 | Toggle rocket jumping | RULE-1 | Add an optional fictional self-launch impulse. Verify direction, repeat prevention, host agreement and normal movement with it disabled. | Codex · [Burst boost and disabled state passed across eight movement combinations.](../Docs/Session.md) Check repeated input on the host. |
+| [~] | RULE-4 | Toggle bullet penetration in the game | RULE-1 PLAY-1 | Create an abstract pass-through flag for virtual surfaces. Compare the same scripted shot with the switch off and on, stop at solid geometry and award only one hit per target. | Codex · [Arena pulse can cross a breakable pane when enabled.](../Docs/Session.md) Solid wall and duplicate checks pending. |
+| [~] | RULE-5 | Make options discoverable for players and mod authors | RULE-2 RULE-3 RULE-4 | Show effective switches in menus, mod examples, server listings and round reports. Test mixed settings across a restart and a fresh join. | Codex · [G opens switches and hosts advertise active values.](../Docs/Session.md) Check combinations on travel and restart. |
+
+## 16 · CREATOR · AI-assisted mod creation
+
+Let a creator turn a short, structured request into a valid local mod with an auditable change list.
+
+| State | ID | Work item | Needs | Acceptance check | Owner / evidence |
+| --- | --- | --- | --- | --- | --- |
+| [x] | CREATOR-1 | Generate a data-only mod from a recipe | MOD-2 | Provide a versioned recipe, bounded fields, a generator and offline fixture. Report the exact field on invalid input and verify the output with the existing resolver. | Codex · [Drift regenerated byte for byte. Sixteen invalid recipes rejected and 47-file kit tested after extraction.](../Docs/Mods/Profiles.md) |
+| [ ] | CREATOR-2 | Guide a creator through a complete conversion | CREATOR-1 MOD-3 | Document entry points for rules, maps, UI, audio, pawn and assets. Generate and test an independent example with no edits to the core runtime. | — |
+| [ ] | CREATOR-3 | Test composition and upgrades | CREATOR-1 RULE-1 | Check independent combinations, incompatibilities and version migration. Compare host and client digests and reject unknown executable content. | — |
+
+## 17 · GORE · Excessive effects and character detail
+
+Make the highest effects preset visibly richer while preserving reduced effects and identical match outcomes.
+
+| State | ID | Work item | Needs | Acceptance check | Owner / evidence |
+| --- | --- | --- | --- | --- | --- |
+| [x] | GORE-1 | Add varied gibs and flexible stylized entrails | FX-3 FX-6 | On the lab dummy compare seeded motion, contact, cleanup and repeated impacts. Verify bounded counts, no accumulation and reduced-mode suppression. | Codex · [Four shapes, capped pool of 24, cleanup, deterministic playback and identical outcomes across three bodies](../Docs/GoreLab.md). Collision on floor and rear wall only. |
+| [~] | GORE-2 | Carry the full effects set into arena play | GORE-1 FX-8 NET-3 | Show localized body damage, detached pieces and debris in both arenas. Confirm per-client presets do not change collisions, scoring or hit decisions. | Codex · [Sixteen arena eliminations with eight soft fragments for Excessive, zero for other presets.](../Docs/Session.md) Check replicated visual results on both maps. |
+| [ ] | GORE-3 | Polish Courier for motion and distance | RIG-2 | Add distance detail levels, check transitions, inspect armor and matching seams through extreme poses and compare frame cost. | — |
+| [ ] | GORE-4 | Stress the combined physics scene | GORE-2 | Repeat shockwave, broken glass, embedded shards and moving body impacts together. Check cleanup on restart, pooled limits and p99 timing. | — |
+
+## 18 · FORT · Fortress conversion and two original arenas
+
+Use the two Godot map definitions as starting points for distinct UE5 layouts. Retain the original project’s objective ideas and use cleared assets.
+
+| State | ID | Work item | Needs | Acceptance check | Owner / evidence |
+| --- | --- | --- | --- | --- | --- |
+| [x] | FORT-1 | Map both Godot selectors to UE5 layouts | OUT-2 IN-2 | Document ctf_2fort and ctf_twinforts separately. Verify flags, spawns, routes, elevation and team travel distances in two original specifications. | Codex · Sunlock and Cableworks specifications have eight screened starts apiece. All 45,057 route samples and eight lift arcs passed. Eleven invalid fixtures rejected. |
+| [~] | FORT-2 | Build the first fortress arena | FORT-1 MODE-3 | Play an outdoor crossing and a sheltered alternative end to end. Verify both teams can capture, recover from a fall and switch sides. Review daylight, cover and collision. | Codex · [Sunlock geometry passed on server and both clients, 1,020 checks each](../Docs/Maps/Fortress.md). Live crossing and daylight review pending. |
+| [~] | FORT-3 | Build the Twin Forts arena | FORT-1 MODE-3 | Test upper objectives, covered approaches, alternate elevation routes and four starts per team. Check travel balance and capture in both directions. | Codex · [Cableworks geometry passed on server and both clients, 1,274 checks each](../Docs/Maps/Fortress.md). Live captures from both sides pending. |
+| [ ] | FORT-4 | Package class-based Fortress play | FORT-2 FORT-3 CREATOR-2 | Expose distinct movement and team roles through the mod layer. Complete a hosted match and map rotation without editing the base mode. | — |
+
+## 19 · FREEZE · Freeze Tag and Instagib variants
+
+Share one original precision beam mechanic between Instagib and instant-freeze team play.
+
+| State | ID | Work item | Needs | Acceptance check | Owner / evidence |
+| --- | --- | --- | --- | --- | --- |
+| [ ] | FREEZE-1 | Add an Instagib ruleset | MODE-1 MOD-2 | One valid beam hit eliminates a player. Verify misses, cooldown, scoring, respawn, feedback and host validation. | — |
+| [ ] | FREEZE-2 | Build team Freeze Tag | MODE-2 | Freeze defeated players in place, let allies thaw them and finish a round when a team is fully frozen. Resolve simultaneous thaws, disconnect and late join. | — |
+| [ ] | FREEZE-3 | Add Instafreeze | FREEZE-1 FREEZE-2 | Select an instant-freeze variant using the same rail-style beam. Verify one freeze per hit, thaw protection and no normal frag credit while frozen. | — |
+
+## 20 · TACT · Round-based tactical total conversion
+
+Build original equipment, economy, objectives, presentation and a new desert arena as a standalone conversion.
+
+| State | ID | Work item | Needs | Acceptance check | Owner / evidence |
+| --- | --- | --- | --- | --- | --- |
+| [ ] | TACT-1 | Prototype tactical rounds and team economy | MODE-2 MOD-3 | Verify loadout selection, purchase time, timed objectives, elimination, side swap, spectator state and round reset on two clients. | — |
+| [ ] | TACT-2 | Create an original desert arena | TACT-1 | Design distinct routes, landmarks and two objective sites. Check team arrival times, indoor shade, sunlit visibility and navigation with free or already licensed assets. | — |
+| [ ] | TACT-3 | Add conversion-specific equipment and surface rules | TACT-1 RULE-4 | Supply distinct fictional loadouts and configurable virtual material responses. Verify switch behavior, HUD feedback and reset to base defaults on unload. | — |
+| [ ] | TACT-4 | Validate a hosted total conversion | TACT-2 TACT-3 HOST-3 | Play a full match, reconnect and change back to a base arena. Confirm no economy, equipment or scoring settings leak across conversions. | — |
+
+## 21 · DATA · Gameplay telemetry and self-hosted discovery
+
+Standardize match data and give operators control over live statistics and server listings.
+
+| State | ID | Work item | Needs | Acceptance check | Owner / evidence |
+| --- | --- | --- | --- | --- | --- |
+| [x] | DATA-1 | Define versioned gameplay events | PLAY-3 NET-2 | Define round, participant, score, movement, pickup, impact, objective and mod events. Use session-local identifiers, sequence numbers and a schema version. Validate a replay fixture. | Codex · [Version 1 local match stream, objective events and validated replay fixture](../Docs/StatsStream.md) |
+| [x] | DATA-2 | Emit authoritative events once | DATA-1 | Check ordered events against server results, including late join, disconnect, contested pickup, duplicate impact and disabled telemetry. | Codex · [Three joins, three departures, 23 ordered events and no drops under lag, loss and reconnect. Duplicate elimination and pickup contention passed. Default launches did not emit a stream.](../Docs/Session.md) |
+| [x] | DATA-3 | Stream opt-in stats to a local collector | DATA-2 | Use a bounded asynchronous queue. Simulate an offline collector, retry and recover without blocking gameplay. Verify totals against a recorded match. | Codex · [Seven relay tests passed. Seven recorded sessions replayed with 167 events and 167 duplicates ignored on the second pass.](../Docs/StatsStream.md) |
+| [x] | DATA-4 | Advertise self-hosted sessions | HOST-3 DATA-1 | Opt in to heartbeats carrying map, mode, slots, build, mod digest and rule switches. Test stale expiry, restart and explicit unlisting on loopback. | Codex · [Two Unreal hosts recognized and unlisted. Seven registry tests cover expiry, restart, compatibility and score changes.](../Docs/Directory.md) |
+| [~] | DATA-5 | Browse live games and match statistics | DATA-3 DATA-4 UX-4 | Filter live listings, show compatibility and current scores, join a compatible session and recover when a listing expires. Keep direct connection available. | Codex · [Local filtering, compatibility, slots and scores passed. Direct join available separately.](../Docs/Directory.md) Browser join pending. |
+
+## 22 · PERF · Investigate intermittent frame stalls
+
+Identify why offscreen runs show occasional long frames despite modest GPU timings.
+
+| State | ID | Work item | Needs | Acceptance check | Owner / evidence |
+| --- | --- | --- | --- | --- | --- |
+| [ ] | PERF-1 | Isolate the Foundry tail latency | QA-1 | Compare warmed 1440 × 810 and 2560 × 1440 runs with and without capture. Record CPU, GPU, p95 and p99 timing with outlier timestamps. | — |
+| [ ] | PERF-2 | Verify a frame pacing fix | PERF-1 | Compare the same camera path before and after the change. Record residual stalls, image quality and evidence that normal gameplay remains uncapped. | — |

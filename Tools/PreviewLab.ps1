@@ -2,6 +2,11 @@ param(
     [string]$EngineRoot = "$HOME\Epic Games\UE_5.9",
     [string]$FFmpeg = 'ffmpeg.exe',
     [switch]$Cases,
+    [switch]$Timber,
+    [switch]$Forearm,
+    [switch]$Motion,
+    [switch]$Courier,
+    [switch]$Excessive,
     [switch]$EncodeOnly
 )
 $ErrorActionPreference='Stop'
@@ -21,8 +26,10 @@ if(!$EncodeOnly){
     $env:TMP="$root\Intermediate"
     $env:TEMP=$env:TMP
     $start=Get-Date
-    $scene=if($Cases){'-PreviewCases'}else{'-PreviewGlass'}
-    & "$EngineRoot\Engine\Binaries\Win64\UnrealEditor-Cmd.exe" "$root\ModArena.uproject" -game -RenderOffscreen -windowed -ResX=840 -ResY=840 -LabPreview $scene -UseFixedTimeStep -FPS=60 -nosound -unattended -nop4 -NoLiveCoding -NoSplash "-AbsLog=$log" *> "$root\Saved\LabPreview-console.txt"
+    $scene=if($Motion){'-PreviewMotion'}elseif($Forearm){'-PreviewForearm'}elseif($Timber){'-PreviewTimber'}elseif($Cases){'-PreviewCases'}else{'-PreviewGlass'}
+    $character=if($Courier){'-Courier'}else{'-Relay'}
+    $effects=if($Excessive){'-LabExcessive'}else{'-LabHybrid'}
+    & "$EngineRoot\Engine\Binaries\Win64\UnrealEditor-Cmd.exe" "$root\ModArena.uproject" -game -RenderOffscreen -windowed -ResX=840 -ResY=840 -LabPreview $scene $character $effects -UseFixedTimeStep -FPS=60 -nosound -unattended -nop4 -NoLiveCoding -NoSplash "-AbsLog=$log" *> "$root\Saved\LabPreview-console.txt"
     if($LASTEXITCODE){throw "Capture failed. Check Saved\LabPreview-console.txt and $log"}
 }
 if(!$EncodeOnly -and (Get-Item $log).LastWriteTime -lt $start){throw "Stale log: $log"}
@@ -42,7 +49,17 @@ $filter=@(
     "drawtext=${font}:text='MODARENA':fontsize=34:fontcolor=white:x=59:y=29",
     "drawtext=${font}:text='DAMAGE LAB':fontsize=27:fontcolor=0x94B2C2:x=w-tw-35:y=33"
 )
-if(Select-String 'PREVIEW cases' $log -Quiet){
+if(Select-String 'PREVIEW motion' $log -Quiet){
+    $title=if(Select-String 'PREVIEW courier' $log -Quiet){'Courier-01 idle'}else{'Relay-01 idle'}
+    $parts=@($title,'Run and strafe','Jump and land')
+    $bounds=@(0,26,104,156)
+}elseif(Select-String 'PREVIEW forearm' $log -Quiet){
+    $parts=@('Armored forearm','Elbow coupling','Loose module')
+    $bounds=@(0,60,98,156)
+}elseif(Select-String 'PREVIEW timber' $log -Quiet){
+    $parts=@('Split a plank','Wave with cover','Wave after collapse')
+    $bounds=@(0,43,99,156)
+}elseif(Select-String 'PREVIEW cases' $log -Quiet){
     $parts=@('Arm release','Case collision','Shockwave')
     $bounds=@(0,26,78,156)
 }else{

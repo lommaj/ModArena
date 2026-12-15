@@ -4,9 +4,9 @@
 #include "Materials/MaterialInstanceDynamic.h"
 #include "UObject/ConstructorHelpers.h"
 
-void AArenaMode::LoadEnvironment()
+void AArenaState::LoadEnvironment()
 {
-    for(const TCHAR* S:{TEXT("concrete"),TEXT("rust"),TEXT("rock"),TEXT("gravel"),TEXT("concrete"),TEXT("corrugated")}){
+    for(const TCHAR* S:{TEXT("concrete"),TEXT("rust"),TEXT("rock"),TEXT("gravel"),TEXT("concrete"),TEXT("corrugated"),TEXT("soil")}){
         FString Ref=FString::Printf(TEXT("/Game/Environment/Common/MI_%s"),S);
         Surfaces.Add(ConstructorHelpers::FObjectFinder<UMaterialInterface>(*Ref).Object);
     }
@@ -16,10 +16,17 @@ void AArenaMode::LoadEnvironment()
     }
 }
 
-UStaticMeshComponent* AArenaMode::Surface(FVector At,FVector Size,FLinearColor Tint,int32 Kind,bool Solid)
+UStaticMeshComponent* AArenaState::Surface(FVector At,FVector Size,FLinearColor Tint,int32 Kind,bool Solid)
 {
-    if(!Surfaces.IsValidIndex(Kind) || !Surfaces[Kind]) return Panel(At,Size,Tint,0,Solid);
-    auto* Mesh=NewObject<UStaticMeshComponent>(this);
+    if(!Surfaces.IsValidIndex(Kind) || !Surfaces[Kind]){
+        UE_LOG(LogTemp,Warning,TEXT("MAPFALLBACK surface=%d at %s"),Kind,*At.ToString());
+        return Panel(At,Size,Tint,0,Solid);
+    }
+    // Only the collision layout participates in the movement base namespace.
+    // Lights, client-only dressing and dynamic effects can differ across peers.
+    const FName Name=Solid?FName(*FString::Printf(TEXT("Surface_%d"),SolidSurfaceID++)):NAME_None;
+    auto* Mesh=NewObject<UStaticMeshComponent>(this,Name);
+    if(Solid) Mesh->SetNetAddressable();
     Mesh->SetStaticMesh(Block);
     Mesh->SetWorldLocation(At);
     Mesh->SetWorldScale3D(Size/100.);
@@ -32,10 +39,12 @@ UStaticMeshComponent* AArenaMode::Surface(FVector At,FVector Size,FLinearColor T
     return Mesh;
 }
 
-UStaticMeshComponent* AArenaMode::Boulder(FVector At,FVector Size,FRotator Rotation,FLinearColor Tint)
+UStaticMeshComponent* AArenaState::Boulder(FVector At,FVector Size,FRotator Rotation,FLinearColor Tint)
 {
     auto* Mesh=Surface(At,Size,Tint,2,false);
-    if(auto* Rock=Crags[RockID++%Crags.Num()].Get()) Mesh->SetStaticMesh(Rock);
+    auto* Rock=Crags.IsEmpty()?nullptr:Crags[RockID++%Crags.Num()].Get();
+    if(Rock) Mesh->SetStaticMesh(Rock);
+    else UE_LOG(LogTemp,Warning,TEXT("MAPFALLBACK crag at %s"),*At.ToString());
     Mesh->SetWorldRotation(Rotation);
     return Mesh;
 }
@@ -43,7 +52,7 @@ UStaticMeshComponent* AArenaMode::Boulder(FVector At,FVector Size,FRotator Rotat
 
 // A green supply case with lit crosses on all four sides, rotating around its center.
 // Only the root owns the pickup position and respawn timer.
-void AArenaMode::BuildHealthItem()
+void AArenaState::BuildHealthItem()
 {
     const FVector Center(0,0,65);
     const FLinearColor Casing(.012f,.10f,.073f), Rubber(.016f,.022f,.023f), Light(.02f,1,.44f);

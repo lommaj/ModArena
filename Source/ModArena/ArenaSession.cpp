@@ -1,0 +1,329 @@
+#include "ArenaMode.h"
+#include "Fortress.h"
+#include "ArenaInstance.h"
+#include "GoreLab.h"
+#include "Components/SkeletalMeshComponent.h"
+#include "Components/StaticMeshComponent.h"
+#include "Engine/StaticMesh.h"
+#include "Engine/World.h"
+#include "HAL/FileManager.h"
+#include "GameFramework/PlayerController.h"
+#include "Net/UnrealNetwork.h"
+#include "Kismet/GameplayStatics.h"
+
+void AArenaPlayer::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
+{
+    Super::GetLifetimeReplicatedProps(OutLifetimeProps);
+    DOREPLIFETIME(AArenaPlayer,Frags);
+    DOREPLIFETIME(AArenaPlayer,Team);
+    DOREPLIFETIME(AArenaPlayer,Deaths);
+}
+
+void AArenaMode::HandleStartingNewPlayer_Implementation(APlayerController* PC)
+{
+    if(Match && Match->Ready) AddRunner(PC);
+}
+
+void AArenaMode::AddRunner(APlayerController* PC)
+{
+    if(!PC || Cast<AArenaRunner>(PC->GetPawn())) return;
+    int Slot=0;
+    while(Players.ContainsByPredicate([Slot](const auto& P){return P->Slot==Slot;})) ++Slot;
+    FActorSpawnParameters Params;
+    Params.SpawnCollisionHandlingOverride=ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+    AArenaRunner* P=GetWorld()->SpawnActor<AArenaRunner>(RunnerClass,Spawn,FRotator::ZeroRotator,Params);
+    if(!P){UE_LOG(LogTemp,Error,TEXT("ARENA spawn failed")); return;}
+    P->Slot=Slot;
+    Players.Add(P);
+    if(!Runner && (Automated || CourseTest || PhotoTest)) Runner=P;
+    PC->Possess(P);
+    if(Match->TeamGame() && P->Scorecard()){
+        int32 Balance=0;
+        for(const auto& Other:Players) if(Other!=P && Other->Scorecard()) Balance+=Other->Scorecard()->Team==0 ? 1 : -1;
+        P->Scorecard()->Team=Balance>0?1:0;
+    }
+    Record(TEXT("participant.join"),P,P->Scorecard()?P->Scorecard()->Team:-1);
+    ResetRunner(P);
+    P->bPractice=Automated || CourseTest || PhotoTest;
+    if(PC->IsLocalController()){
+        P->bSessionTest=P->SupportsLocalSession() && FParse::Param(FCommandLine::Get(),TEXT("LocalUITest"));
+        PC->SetViewTarget(P);
+        PC->bShowMouseCursor=false;
+        PC->SetInputMode(FInputModeGameOnly());
+        P->LoadViewSettings(P->bPractice);
+        if(auto* Instance=GetGameInstance<UArenaInstance>(); Instance && Instance->ReturnMenu){
+            Instance->ReturnMenu=false;
+            Match->Notice=Instance->Error;
+            Instance->Error.Reset();
+            P->ToggleMenu();
+            UE_LOG(LogTemp,Display,TEXT("LOCAL returned to menu"));
+        }
+    }
+    UE_LOG(LogTemp,Display,TEXT("SESSION joined slot=%d players=%d"),Slot,Players.Num());
+}
+
+void AArenaMode::Logout(AController* Exiting)
+{
+    if(auto* Card=Exiting->GetPlayerState<AArenaPlayer>()){
+        ReleaseFlags(Card->GetPlayerId(),true);
+        Record(TEXT("participant.leave"),nullptr,0,Card->GetPlayerId());
+    }
+    if(auto* P=Cast<AArenaRunner>(Exiting->GetPawn())){
+        Players.Remove(P);
+    }
+    Super::Logout(Exiting);
+}
+
+void AArenaMode::ResetRunner(AArenaRunner* P)
+{
+    FVector Home=Spawn;
+    const int32 Side=Match->TeamGame() && P->Scorecard()?FMath::Clamp(P->Scorecard()->Team,0,1):P->Slot%2;
+    if(Side) Home=Match->Layout=="PumpHouse"?FVector(1970,0,92):
+        Match->Layout=="Spillway"?FVector(2040,0,92):FVector(1060,0,92);
+    Home.Y+=120*(P->Slot/2);
+    if(Fortress) Home=Fortress->Spawns[Side][(P->Slot/2)%Fortress->Spawns[Side].Num()];
+    if(P->Scorecard()) ReleaseFlags(P->Scorecard()->GetPlayerId(),true);
+    Record(TEXT("participant.spawn"),P);
+    P->Health=100;
+    P->Grace=1.f;
+    P->Respawn=0;
+    P->GetCharacterMovement()->StopMovementImmediately();
+    P->GetCharacterMovement()->SetMovementMode(MOVE_Falling);
+    P->SetActorLocation(Home,false,nullptr,ETeleportType::TeleportPhysics);
+    const FRotator Facing(-4,Side?180.:0.,0);
+    if(auto* PC=Cast<APlayerController>(P->GetController())){
+        PC->SetControlRotation(Facing);
+        PC->ClientSetRotation(Facing,true);
+    }
+}
+
+void AArenaMode::Award(AArenaRunner* P)
+{
+    auto* Card=P->Scorecard();
+    if(!Card || Match->Winner>=0 || Match->Warmup>0) return;
+    Card->Frags+=PointsForFrag(P);
+    Card->SetScore(Card->Frags);
+    Record(TEXT("score.frags"),P,Card->Frags);
+    OnFrag(Card->Frags);
+    P->Feedback(3);
+    if(Match->Playlist=="TDM") ScoreTeam(P);
+    if(!Match->TeamGame() && Card->Frags>=Match->Rules.Goal){
+        Match->Winner=Card->GetPlayerId();
+        Record(TEXT("round.win"),P,Card->Frags);
+        OnRoundComplete();
+    }
+}
+
+void AArenaMode::HurtPlayer(AArenaRunner* P,int32 Damage,AArenaRunner* Attacker)
+{
+    if(P->Health<=0 || Damage<=0 || Match->Winner>=0 || Match->Warmup>0 || !P->Scorecard()) return;
+    if(Attacker && Match->TeamGame() && Attacker->Scorecard() && Attacker->Scorecard()->Team==P->Scorecard()->Team) return;
+    Record(TEXT("impact.damage"),P,FMath::Min(P->Health,Damage));
+    P->Health=FMath::Max(0,P->Health-Damage);
+    P->Feedback(2);
+    if(P->Health) return;
+    ReleaseFlags(P->Scorecard()->GetPlayerId(),false);
+    ++P->Scorecard()->Deaths;
+    Record(TEXT("score.deaths"),P,P->Scorecard()->Deaths);
+    P->GetCharacterMovement()->DisableMovement();
+    P->Respawn=1.2f;
+    if(Attacker && Attacker!=P) Award(Attacker);
+}
+
+void AArenaState::OnRoomReady()
+{
+    if(!Ready || HasAuthority()) return;
+    SetActorHiddenInGame(false);
+    BuildGeometry();
+    InstallPane();
+    OnFlags();
+    for(FVector Start:Opponents){
+        auto* Rig=GetWorld()->SpawnActor<AImpactRig>();
+        Rig->Origin=Start;
+        Rig->Model=RemoteBots.Num()%2;
+        Rig->Rebuild();
+        Rig->Body->SetCollisionResponseToChannel(ECC_Pawn,ECR_Ignore);
+        RemoteBots.Add(Rig);
+        Lives.Add(0);
+    }
+    OnSnapshots();
+    UE_LOG(LogTemp,Display,TEXT("SESSION geometry %s targets=%d"),*Layout,RemoteBots.Num());
+}
+
+void AArenaState::OnSnapshots()
+{
+    if(!Ready || HasAuthority() || !HealthItem) return;
+    HealthItem->SetVisibility(PickupAvailable,true);
+    for(int i=0;i<FMath::Min(Snapshot.Num(),RemoteBots.Num());++i){
+        auto* Rig=RemoteBots[i].Get();
+        const auto& S=Snapshot[i];
+        if(S.Life!=Lives[i]){
+            Lives[i]=S.Life;
+            Rig->Rebuild();
+            Rig->Body->SetCollisionResponseToChannel(ECC_Pawn,ECR_Ignore);
+        }
+        if(!Rig->Fallen) Rig->Body->SetWorldLocationAndRotation(S.Location,FRotator(0,S.Yaw,0));
+        if(S.Down){
+            auto* PC=GetWorld()->GetFirstPlayerController();
+            auto* Viewer=PC?Cast<AArenaRunner>(PC->GetPawn()):nullptr;
+            if(Viewer) Rig->PresentElimination(Viewer->EffectsPreset==2 && !Viewer->bReduced,uint32(S.Life)*7919u+uint32(i));
+            if(!Rig->Fallen) Rig->Collapse({0,0,80});
+        }
+    }
+    while(RemoteOrbs.Num()>OrbPositions.Num()) RemoteOrbs.Pop()->DestroyComponent();
+    for(int i=0;i<OrbPositions.Num();++i){
+        if(!RemoteOrbs.IsValidIndex(i)){
+            auto* Orb=Panel(OrbPositions[i],FVector(24),{1,.095f,.01f},12,false);
+            Orb->SetStaticMesh(Sphere);
+            RemoteOrbs.Add(Orb);
+        }
+        RemoteOrbs[i]->SetWorldLocation(OrbPositions[i]);
+    }
+}
+
+void AArenaState::Impact_Implementation(int32 Id,int32 Life,FName Bone,FVector_NetQuantize10 Point,FVector_NetQuantizeNormal Normal,uint32 Sequence,bool Cut)
+{
+    if(HasAuthority() || !RemoteBots.IsValidIndex(Id) || Life!=Lives[Id]) return;
+    float Amount=Rules.Spray;
+    if(auto* PC=GetWorld()->GetFirstPlayerController()){
+        if(auto* P=Cast<AArenaRunner>(PC->GetPawn())) Amount=P->EffectScale(Amount);
+    }
+    RemoteBots[Id]->PresentImpact(FArenaImpact{Bone,Point,Normal,Amount,Sequence*7919u,Sequence,Cut});
+}
+
+void AArenaMode::NetProof(float Dt)
+{
+    ProofTime+=Dt;
+    if(ProofTime>75){
+        UE_LOG(LogTemp,Error,TEXT("SESSION timeout phase=%d count=%d"),ProofPhase,Players.Num());
+        FPlatformMisc::RequestExit(false); return;
+    }
+    if(ProofPhase==6 && Players.Num()==1){
+        UE_LOG(LogTemp,Display,TEXT("SESSION reconnect window players=1"));
+        ProofPhase=7;
+    }
+    if(ProofPhase==7 && Players.Num()==2 && Players[1]->bProofAck){
+        if(Players[0]->Scorecard()->Frags!=1 || Players[1]->Scorecard()->Frags!=0 || Match->PlayerArray.Num()!=2)
+            UE_LOG(LogTemp,Error,TEXT("SESSION reconnect duplicate"));
+        UE_LOG(LogTemp,Display,TEXT("SESSION reconnect verified"));
+        Match->Notice=TEXT("test-complete");
+        ProofPhase=5;
+    }
+    if(ProofPhase==5 && Players.IsEmpty()){
+        UE_LOG(LogTemp,Display,TEXT("SESSION server complete"));
+        FPlatformMisc::RequestExit(false); return;
+    }
+    if(Players.Num()!=2) return;
+    auto* A=Players[0].Get();
+    auto* B=Players[1].Get();
+    if(!A->Scorecard() || !B->Scorecard()) return;
+    if(Match->TeamGame()){
+        if(ProofPhase==0){
+            if(!CheckTeamRules(A,B)){
+                UE_LOG(LogTemp,Error,TEXT("SESSION team check failed mode=%s"),*Match->Playlist);
+                FPlatformMisc::RequestExit(false); return;
+            }
+            Match->Notice=TEXT("team-ready");
+            ProofPhase=10;
+        }else if(ProofPhase==10 && A->bProofAck && B->bProofAck){
+            UE_LOG(LogTemp,Display,TEXT("SESSION team verified %s %s red=%d blue=%d"),*Match->Layout,*Match->Playlist,Match->TeamScores.X,Match->TeamScores.Y);
+            Match->Notice=TEXT("test-complete");
+            ProofPhase=5;
+        }
+        return;
+    }
+    if(ProofPhase==0){
+        if(A->Scorecard()==B->Scorecard() || FMath::Abs(A->GetActorLocation().X-Spawn.X)<40 ||
+           FMath::Abs(B->GetActorLocation().X-1060)<40) return;
+        HurtPlayer(A,25); HurtPlayer(B,30);
+        ProofStart=ProofTime; ++ProofPhase;
+    }else if(ProofPhase==1 && ProofTime-ProofStart>.6f){
+        if(A->Health!=75 || B->Health!=70) UE_LOG(LogTemp,Error,TEXT("SESSION independent damage failed"));
+        const FVector Supply=HealthItem->GetComponentLocation();
+        if(!ClaimSupply(A,Supply) || ClaimSupply(B,Supply) || A->Health!=100 || B->Health!=70)
+            UE_LOG(LogTemp,Error,TEXT("SESSION supply contention failed"));
+        HurtPlayer(B,100,A); HurtPlayer(B,100,A);
+        ++ProofPhase;
+    }else if(ProofPhase==2 && B->Health==100){
+        HurtPlayer(A,100,B);
+        ++ProofPhase;
+    }else if(ProofPhase==3 && A->Health==100){
+        for(AArenaRunner* P:Players)
+            if(P->Scorecard()->Frags!=1 || P->Scorecard()->Deaths!=1)
+                UE_LOG(LogTemp,Error,TEXT("SESSION score failed"));
+        UE_LOG(LogTemp,Display,TEXT("SESSION server scores verified"));
+        Match->Notice=TEXT("scores-ready");
+        ++ProofPhase;
+    }else if(ProofPhase==4 && A->bProofAck && B->bProofAck){
+        if(!bStress){
+            Match->Rules.Goal=2;
+            Award(A); Award(B);
+            if(Match->Winner!=A->Scorecard()->GetPlayerId() || A->Scorecard()->Frags!=2 || B->Scorecard()->Frags!=1)
+                UE_LOG(LogTemp,Error,TEXT("SESSION finish order failed"));
+            UE_LOG(LogTemp,Display,TEXT("SESSION contention and ordered finish checked"));
+        }
+        Match->Notice=bStress?TEXT("return-window"):TEXT("test-complete");
+        ProofPhase=bStress?6:5;
+    }
+}
+
+void AArenaRunner::ServerProofAck_Implementation()
+{
+    if(auto* Mode=GetWorld()->GetAuthGameMode<AArenaMode>(); Mode && Mode->bNetProof) bProofAck=true;
+}
+
+void AArenaMode::PreLogin(const FString& Options,const FString& Address,const FUniqueNetIdRepl& ID,FString& ErrorMessage)
+{
+    Super::PreLogin(Options,Address,ID,ErrorMessage);
+    if(!ErrorMessage.IsEmpty()) return;
+    int32 MaxPlayers=0;
+    FString Hash;
+    if(FParse::Value(FCommandLine::Get(),TEXT("ArenaMaxPlayers="),MaxPlayers) && MaxPlayers>0 && GetNumPlayers()>=MaxPlayers)
+        ErrorMessage=TEXT("Arena full. Choose another host or wait for a free slot.");
+    else if(FParse::Value(FCommandLine::Get(),TEXT("RequireProfileHash="),Hash) &&
+        !Hash.Equals(UGameplayStatics::ParseOption(Options,TEXT("ArenaRulesHash")),ESearchCase::IgnoreCase))
+        ErrorMessage=TEXT("Profile mismatch. Install the host's rules version and reconnect.");
+}
+
+void AArenaState::InstallPane()
+{
+    if(Layout!="PumpHouse" && Layout!="Spillway") return;
+    if(!Window) Window=GetWorld()->SpawnActor<AImpactRig>();
+    const FVector Center=Layout=="PumpHouse"?FVector(700,1555,104):FVector(-1470,1570,104);
+    Window->BuildArenaPane(Center,FRotator(0,-90,0));
+    if(PaneBroken) OnPane();
+}
+
+void AArenaState::OnPane()
+{
+    if(!Window) return;
+    if(!PaneBroken){ InstallPane(); return; }
+    Window->BlastAt(Window->PaneCenter+Window->PaneNormal*36.);
+    Window->BreakPane(Window->PaneCenter,true,true);
+}
+
+void AArenaMode::BreakWindow()
+{
+    if(!Match || !Match->Window || Match->PaneBroken) return;
+    Match->PaneBroken=true;
+    PaneReset=8;
+    Match->OnPane();
+    Match->ForceNetUpdate();
+}
+
+void AArenaRunner::ServerReturnProof_Implementation()
+{
+    if(auto* M=GetWorld()->GetAuthGameMode<AArenaMode>(); M && M->bNetProof && M->ProofPhase==7)
+        bProofAck=true;
+}
+
+void AArenaMode::UpdateHost(float Dt)
+{
+    if(Match->Winner>=0) ResultsTime+=Dt;
+    if((HostCheck-=Dt)>0) return;
+    HostCheck=.25f;
+    const bool Stop=!StopMarker.IsEmpty() && IFileManager::Get().FileExists(*StopMarker);
+    if(!Stop && !(HostLimit>0 && (GetWorld()->GetTimeSeconds()>=HostLimit || ResultsTime>=5))) return;
+    UE_LOG(LogTemp,Display,TEXT("HOST graceful exit map=%s reason=%s"),*Match->Layout,Stop?TEXT("operator"):TEXT("rotation"));
+    FPlatformMisc::RequestExit(false);
+}

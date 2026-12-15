@@ -1,6 +1,6 @@
 # ModArena surface library
 
-Five free [Poly Haven](https://polyhaven.com/textures) PBR texture sets were acquired on December 15, 2026. No Fab account, purchase or game-specific assets were used. Each entry links to its original listing. Tile sizes use Poly Haven's physical dimensions, rounded to the nearest centimeter.
+Six free [Poly Haven](https://polyhaven.com/textures) PBR texture sets were acquired on December 15, 2026. No Fab account, purchase or game-specific assets were used. Each entry links to its original listing. Tile sizes use Poly Haven's physical dimensions, rounded to the nearest centimeter.
 
 | Local stem | Source | Credit | Tile width and height | Intended placement |
 | --- | --- | --- | --- | --- |
@@ -9,10 +9,11 @@ Five free [Poly Haven](https://polyhaven.com/textures) PBR texture sets were acq
 | rock | [Rock Face 03](https://polyhaven.com/a/rock_face_03) | Dario Barresi and Rico Cilliers | 270 cm | Fractured quarry walls and boulders |
 | gravel | [Gravel Floor 04](https://polyhaven.com/a/gravel_floor_04) | Charlotte Baglioni | 246 cm | Loose aggregate, dusty edges and paths |
 | corrugated | [Worn Corrugated Iron](https://polyhaven.com/a/worn_corrugated_iron) | Dimitrios Savva and Jenelle van Heerden | 180 cm | Aged sheet siding and maintenance panels |
+| soil | [Dirt](https://polyhaven.com/a/dirt) | Charlotte Baglioni | 200 cm | Compacted earth along the lower Spillway bypasses |
 
 ## Gaps
 
-Gravel covers the loose ground for this pass. Fine soil and scanned foliage remain open. The reeds use generated geometry. No Megascans content is included.
+Gravel covers the high ridge. The lower basin uses the soil material. The reeds use generated geometry. Scanned foliage and Megascans content are outside this inventory.
 
 ## License and redistribution
 
@@ -20,7 +21,9 @@ Gravel covers the loose ground for this pass. Fine soil and scanned foliage rema
 
 ## Reproduction and import
 
-[The source manifest](../../Tools/SurfaceSources/SOURCES.json) lists the original HTTPS download address, source identifier, author, physical tile size, byte count and Poly Haven MD5 for each file. The 15 original JPGs total 47,726,311 bytes. All were decoded at 2048 × 2048 and matched the supplied file hashes before import.
+[The source manifest](../../Tools/SurfaceSources/SOURCES.json) lists the original HTTPS download address, source identifier, author, physical tile size, byte count and Poly Haven MD5 for each file. The 18 original JPGs total 56,643,685 bytes. All were decoded at 2048 × 2048 and matched the supplied file hashes before import.
+
+For an incremental import into a project that already has `M_Scan`, set the commandlet process environment variable `MODARENA_SOIL_ONLY=1` and run [Environment.py](../../Tools/Environment.py) with Unreal's PythonScript commandlet. This path imports the three soil textures and creates `MI_soil`. It leaves the existing parent, other instances and crag meshes unchanged.
 
 | Filename suffix | Source channel | Unreal import |
 | --- | --- | --- |
@@ -35,7 +38,7 @@ To verify the local copies in PowerShell from the project root, run the followin
 ```powershell
 $folder = Join-Path (Get-Location) 'Tools\SurfaceSources'
 $inventory = Get-Content (Join-Path $folder 'SOURCES.json') -Raw | ConvertFrom-Json
-if ($inventory.Count -ne 15) { throw 'Unexpected map count' }
+if ($inventory.Count -ne 18) { throw 'Unexpected map count' }
 foreach ($map in $inventory) {
     $file = Get-Item -LiteralPath (Join-Path $folder $map.name) -ErrorAction Stop
     if ($file.Length -ne $map.size -or (Get-FileHash $file.FullName -Algorithm MD5).Hash -ne $map.md5) {

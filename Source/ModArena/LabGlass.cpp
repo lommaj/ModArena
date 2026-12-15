@@ -90,12 +90,31 @@ void ShapeCell(UProceduralMeshComponent* C,const FPolygon& Poly,FVector2D Center
 
 void AImpactRig::BuildGlass()
 {
+    InstallPane(bOffsetPane?FVector(-56,-128,104):FVector(-86,-65,104),FRotator(0,bOffsetPane?-22:32,0));
+}
+
+void AImpactRig::BuildArenaPane(FVector Center,FRotator Rotation)
+{
+    if(Body || LabMode) return;
+    Blasted=false;
+    Sparks.Reset();
+    Flare.Reset();
+    RingTime=WaveRadius=0;
+    Shards.Reset();
+    Glass.Reset();
+    for(auto& C:Effects) if(IsValid(C)) C->DestroyComponent();
+    Effects.Reset();
+    InstallPane(Center,Rotation);
+}
+
+void AImpactRig::InstallPane(FVector Center,FRotator Rot)
+{
     using namespace LabPane;
     Anchors.Reset(); SkinPositions.Reset(); SkinFrame=MAX_uint64; FollowUpdates=0;
     GlassCuts=0; PaneStress=0; CutsByRegion.Reset();
     GroundHits=FrameHits=Released=BodyHits=0;
-    PaneCenter=bOffsetPane?FVector(-56,-128,104):FVector(-86,-65,104);
-    const FRotator Rot(0,bOffsetPane?-22:32,0);
+    PaneCenter=Center;
+    PaneRotation=Rot.Quaternion();
     PaneNormal=Rot.Vector();
     auto BoxAt=[&](FVector Offset,FVector Size,FLinearColor Tint){
         auto* C=Shape(PaneCenter+Rot.RotateVector(Offset),Size,Tint);
@@ -145,7 +164,7 @@ void AImpactRig::Shatter()
 void AImpactRig::BreakPane(FVector Point,bool Entire,bool Pressure,bool CrackOnly)
 {
     using namespace LabPane;
-    const FQuat Rot=PaneNormal.Rotation().Quaternion();
+    const FQuat Rot=PaneRotation;
     const FVector Local=Rot.UnrotateVector(Point-PaneCenter);
     const FVector2D Focus(FMath::Clamp(Local.Y,6-HalfW,HalfW-6),FMath::Clamp(Local.Z,6-HalfH,HalfH-6));
     const FVector OriginPoint=PaneCenter+Rot.RotateVector({0,Focus.X,Focus.Y});
@@ -177,8 +196,10 @@ void AImpactRig::BreakPane(FVector Point,bool Entire,bool Pressure,bool CrackOnl
             ShapeCell(C,Cell,Center);
             C->SetMaterial(0,PaneMaterial);
             C->SetMaterial(1,EdgeMaterial);
-            C->SetNotifyRigidBodyCollision(true);
-            C->OnComponentHit.AddDynamic(this,&AImpactRig::GlassContact);
+            if(Body){
+                C->SetNotifyRigidBodyCollision(true);
+                C->OnComponentHit.AddDynamic(this,&AImpactRig::GlassContact);
+            }
             C->RegisterComponent();
             C->SetMassOverrideInKg(NAME_None,FMath::Clamp(float(Area*.0024),.025f,1.2f));
             C->SetLinearDamping(.12f);
@@ -250,7 +271,7 @@ void AImpactRig::BreakPane(FVector Point,bool Entire,bool Pressure,bool CrackOnl
 
 void AImpactRig::TickGlass(float Dt)
 {
-    FollowContacts();
+    if(Body) FollowContacts();
     for(auto& S:Shards){
         auto* C=S.Mesh.Get();
         if(!C || S.Lodged) continue;
@@ -263,6 +284,7 @@ void AImpactRig::TickGlass(float Dt)
         if(S.Delay<0 || (S.Delay-=Dt)>0) continue;
         S.Free=true;
         ++Released;
+        if(!Body) C->SetCollisionResponseToChannel(ECC_Pawn,ECR_Ignore);
         C->SetCollisionResponseToChannel(ECC_Visibility,ECR_Ignore);
         C->SetSimulatePhysics(true);
         C->SetPhysicsLinearVelocity(S.Kick);
@@ -338,6 +360,7 @@ void AImpactRig::Wave(float Dt)
     auto Load=[&](double Distance){
         return WaveStrength*FMath::Pow(FMath::Max(0.f,1.f-float(Distance)/WaveRange),1.35f);
     };
+    WaveTimber();
     const FVector Right=FVector::UpVector^PaneNormal;
     const FVector Offset=BlastCenter-PaneCenter;
     const FVector Nearest=PaneCenter+Right*FMath::Clamp(Offset|Right,-LabPane::HalfW,LabPane::HalfW)
@@ -345,23 +368,23 @@ void AImpactRig::Wave(float Dt)
     const float PaneDist=FVector::Distance(Nearest,BlastCenter);
     if(!WavePane && WaveRadius>=PaneDist){
         WavePane=true;
-        PaneStress+=Load(PaneDist);
+        PaneStress+=Load(PaneDist)*Transmission(Nearest);
         if(PaneStress>.22f && (Glass.IsValid() || Released<Shards.Num()))
             BreakPane(Nearest,true,true,PaneStress<.61f);
     }
-    const float Distance=FVector::Distance(Body->GetBoneLocation(TEXT("spine_03")),BlastCenter);
-    if(!WaveBody && WaveRadius>=Distance){
+    const float Distance=Body?FVector::Distance(Body->GetBoneLocation(TEXT("spine_03")),BlastCenter):0.f;
+    if(Body && !WaveBody && WaveRadius>=Distance){
         WaveBody=true;
-        const float Gain=Load(Distance);
+        const float Gain=Load(Distance)*Transmission(Body->GetBoneLocation(TEXT("spine_03")));
         if(Gain>.1f){
             // Freeze the joint ranking before changing the pose or enabling ragdoll physics.
             struct FCandidate { FName Bone; FVector Position; float Score; };
             TArray<FCandidate> Candidates;
             for(FName Bone:{FName("upperarm_l"),FName("upperarm_r"),FName("thigh_l"),FName("thigh_r"),FName("head")}){
-                if(Removed.Contains(Bone)) continue;
+                if(Removed.Contains(Bone) || Body->GetBoneIndex(Bone)==INDEX_NONE) continue;
                 const FVector P=Body->GetBoneLocation(Bone);
                 const float Hold=Bone==TEXT("head")?.76f:Bone.ToString().StartsWith(TEXT("thigh"))?.81f:.68f;
-                float Score=Load((P-BlastCenter).Size())/Hold;
+                float Score=Load((P-BlastCenter).Size())*Transmission(P)/Hold;
                 if(CutsByRegion.Contains(Bone)) Score*=1.14f;
                 if(Score>=1) Candidates.Add({Bone,P,Score});
             }
@@ -372,17 +395,21 @@ void AImpactRig::Wave(float Dt)
             const int NewCuts=Removed.Num()-Before;
             Hurt(FMath::RoundToInt(86*Gain));
             if(Fallen || Gain>.65f) Collapse(((Body->GetBoneLocation(TEXT("pelvis"))-BlastCenter).GetSafeNormal()*170+FVector(68,0,265))*Gain);
-            if(NewCuts) Gibs(Body->GetBoneLocation(TEXT("spine_03")),4*NewCuts);
+            if(NewCuts){
+                const FVector Center=Body->GetBoneLocation(TEXT("spine_03"));
+                Gibs(Center,4*NewCuts);
+                ExtraFragments(Center,nullptr,LastSequence*4079u,2*NewCuts);
+            }
             UE_LOG(LogTemp,Display,TEXT("LAB shockwave size=%d cuts=%d removed=%d loose=%d"),ActiveSize,NewCuts,Removed.Num(),LooseCount());
         }
     }
     for(auto& M:Flying){
-        if(M.Droplet || M.WaveHit || !M.Part.IsValid()) continue;
+        if(M.WaveHit || !M.Part.IsValid()) continue;
         auto* C=M.Rigid.Get();
         const FVector D=(C?C->GetComponentLocation():M.JointPosition())-BlastCenter;
         if(D.Size()>WaveRadius) continue;
         M.WaveHit=true;
-        const FVector Kick=(D.GetSafeNormal()*172+FVector(45,0,135))*Load(D.Size());
+        const FVector Kick=(D.GetSafeNormal()*172+FVector(45,0,135))*Load(D.Size())*Transmission(BlastCenter+D);
         if(C) C->AddImpulse(Kick,NAME_None,true);
         else M.Launch((M.Velocity+Kick).GetClampedToMaxSize(820),FVector::ZeroVector);
     }
@@ -392,7 +419,7 @@ void AImpactRig::Wave(float Dt)
         const FVector D=C->GetComponentLocation()-BlastCenter;
         if(D.Size()>WaveRadius) continue;
         Item.WaveHit=true;
-        C->AddImpulseAtLocation((D.GetSafeNormal()*820+FVector(0,0,840))*Load(D.Size()),
+        C->AddImpulseAtLocation((D.GetSafeNormal()*820+FVector(0,0,840))*Load(D.Size())*Transmission(BlastCenter+D,true),
             C->GetComponentLocation()+FVector(-8,0,7));
     }
     for(auto& S:Shards){
@@ -401,6 +428,6 @@ void AImpactRig::Wave(float Dt)
         const FVector D=C->GetComponentLocation()-BlastCenter;
         if(D.Size()>WaveRadius) continue;
         S.WaveHit=true;
-        C->AddImpulse((D.GetSafeNormal()*236+FVector(0,0,109))*Load(D.Size()),NAME_None,true);
+        C->AddImpulse((D.GetSafeNormal()*236+FVector(0,0,109))*Load(D.Size())*Transmission(BlastCenter+D),NAME_None,true);
     }
 }

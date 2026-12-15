@@ -10,7 +10,7 @@
 // Facing east from the west maintenance bridge. All route dimensions are in cm.
 // A single continuous slab carries the runners. Painted lines, drains and bolts
 // are cosmetic so a fast strafe never catches a lip on the walking surface.
-void AArenaMode::BuildPumpHouse()
+void AArenaState::BuildPumpHouse()
 {
     Spawn={-1850,0,92};
     const FLinearColor Chalk(1.34f,1.30f,1.20f), Damp(.96f,1.03f,1.05f);
@@ -142,6 +142,12 @@ void AArenaMode::BuildPumpHouse()
         for(int j=0;j<4;j++)
             Panel({-1640,S*425,153+j*9.},{6,112,3},Galv,0,false);
         Panel({-1640,S*425,116},{8,38,24},Safety,0,false);
+        // Mirrored refuge for the second start. Stay clear of the outer circuit.
+        Surface({1725,S*425,105},{120,180,210},Paint,5);
+        Surface({1725,S*425,29},{124,185,58},Damp,4,false);
+        Panel({1659,S*425,156},{10,143,63},Iron,0,false);
+        for(int j=0;j<5;j++) Panel({1651,S*425,134+j*10.},{7,130,4},Galv,0,false);
+        Panel({1656,S*425,93},{12,41,20},Safety,0,false);
 
         // Eighteen shallow treads from the west pump aisle to the end bridge.
         // Their outer faces are flush with the gallery and clear of the machines.

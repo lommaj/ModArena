@@ -1,22 +1,43 @@
-# Rules, conversions and hosting
+# ModArena rules, conversions and local hosting
 
-## Try a rules mod
+From the project root use PowerShell 7.4 or later. For the existing desktop demo, F3 switches the built-in profiles and F4 changes layouts. No profile installs or runs native code.
 
-Copy Foundry.ini to a new file here, for example Sprint.ini. Use up to 40 letters, digits, hyphens or underscores for the stem. Edit the [Arena] section. Duplicate the demo shortcut, then append ` -ArenaMod=Sprint` to the copy's Target field. The original shortcut starts in Pump House with the standard Foundry rules. Restart to reload. F3 toggles the supplied Foundry and Orbit profiles.
+## Try Surge
 
-Settings are numeric. Speed and JumpSpeed use centimeters per second. Gravity multiplies engine gravity. GroundAccel, AirAccel and Friction control changes in momentum. Fov sets the horizontal view angle in degrees. Spray scales effect intensity. Goal sets the frag limit. BotDelay controls seconds between opponent volleys. See FArenaRules::Load for bounds and defaults. Profiles never load code.
+Surge adds **Conduit**, an enclosed circuit with two violet launch pads and a lime scoring ring. One elimination from the perimeter awards one point. From inside the ring it awards three, even while airborne. Reach 16 points to win. Tap Space twice for a double jump. R restarts this mode. F4 returns to one of the base maps.
 
-## Building a conversion
+Run this from the ModArena project root after the editor target has been built. The launch is a separate session and leaves the default shortcut alone.
 
-In the project or a source plugin, derive a game mode from AArenaMode and select it in the map URL with ?game=/Script/YourModule.YourMode. For a Blueprint subclass use its generated class path. Override BuildRoom to replace the layout, set Spawn and Pads, and call AddOpponent. Override ImpactDamage for scoring balance. OnFrag and OnRoundComplete are Blueprint events. RunnerClass and RigClass are editable class defaults. AImpactRig exposes OnImpact. Replace HUDClass to change presentation.
+```powershell
+$game = "$HOME\Epic Games\UE_5.9\Engine\Binaries\Win64\UnrealEditor.exe"
+& $game "$PWD\ModArena.uproject" "/Engine/Maps/Entry?game=/Script/ModArena.SurgeMode?Profile=Surge" -game -windowed -ResX=1440 -ResY=810 -NoSplash
+```
 
-This is an editor/source workflow. Custom rigs still need compatible bones, animation and collisions. R reloads the current map, mode and profile. F3 switches rules and F4 cycles layouts in the built-in arena mode. Use ?Arena=PumpHouse, ?Arena=Spillway or ?Arena=Foundry to choose the layout. Add ?Practice=1 for free run. A distributable total-conversion SDK will need mod descriptors, separate content mounts, cooked builds, dependency/version checks, and a documented stable API.
+**Rules only** — Append ` -ArenaMod=Surge` to a copy of the desktop shortcut. This layers Surge's speed, target and bot delay over Foundry without selecting the Conduit game mode.
 
-## Community hosting roadmap
+## Create a rules profile
 
-The target is a player-run dedicated server plus a listen-server option. Current matches support one local player. No server is listening. The movement component extends CharacterMovement, firing requests go through the authority, and rules, shared counters and health have replication declarations. These are the first pieces only.
+Use the [offline recipe workflow](../Docs/Mods/Profiles.md) for an editable JSON template, validation, and export. Run the example below to preview inherited settings without installing or changing files.
 
-1. Spawn and restart per player through the game mode, move individual scores to PlayerState and remove single-runner assumptions. Run geometry on clients and on headless hosts.
-2. Replicate opponents, projectiles and pickup state. Send compact impact events for local effects, keeping hit decisions and scoring on the host.
-3. Add server builds, map rotation, direct connection, an admin configuration file, and a compatible mod manifest. Keep native plugins opt-in and separate from downloaded data.
-4. Verify two independent clients, late join, reconnect, latency, packet loss, and matching collision on a dedicated server before advertising multiplayer.
+```powershell
+.\Tools\New-ModProfile.ps1 -Recipe .\Mods\Fixtures\Drift.profile.json -Json
+```
+
+### Manual editing
+
+1. Copy [Surge.mod.json](Surge.mod.json) and [Surge.ini](Surge.ini) to Sprint.mod.json and Sprint.ini.
+2. Set the descriptor ID to `Sprint`, entry to `Sprint.ini`, and fill in your author and rights information. Keep the Foundry dependency for inherited defaults.
+3. Edit the [Arena] section. For example, set `Speed=985`. Test with `-ArenaMod=Sprint` on the command line or `?Profile=Sprint` in the map URL.
+4. Check the log for `MOD active`. A rejected profile emits `MOD rejected` with a reason. The built-in mode falls back to Foundry. Change the version whenever you distribute changed rules.
+
+A standalone INI without a manifest still works as a legacy root profile. Hosts and dependencies require a versioned descriptor. See [the API, examples and acceptance tests](../Docs/Mods/CreatorGuide.md) and [the local hosting guide](../Docs/Mods/Hosting.md).
+
+## Verify
+
+```powershell
+.\Tools\TestMods.ps1
+.\Tools\TestMods.ps1 -Runtime
+.\Tools\TestModsHostCases.ps1
+```
+
+The runtime check launches the game headlessly, checks 13 resolver cases, scores a round in Conduit, and passes R through player input to verify restart. These tests do not measure rendering quality, network stability or packaged distribution.

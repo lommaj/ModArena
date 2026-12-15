@@ -5,12 +5,48 @@
 #include "GameFramework/GameModeBase.h"
 #include "GameFramework/HUD.h"
 #include "GameFramework/GameStateBase.h"
+#include "GameFramework/PlayerState.h"
 #include "ArenaMode.generated.h"
+
+UCLASS()
+class MODARENA_API AArenaPlayer : public APlayerState
+{
+    GENERATED_BODY()
+public:
+    UPROPERTY(Replicated,BlueprintReadOnly) int32 Team=-1;
+    UPROPERTY(Replicated,BlueprintReadOnly) int32 Frags=0;
+    UPROPERTY(Replicated,BlueprintReadOnly) int32 Deaths=0;
+    virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& Out) const override;
+};
+
+USTRUCT()
+struct FArenaBotView
+{
+    GENERATED_BODY()
+    UPROPERTY() FVector_NetQuantize10 Location;
+    UPROPERTY() float Yaw=0;
+    UPROPERTY() bool Down=false;
+    UPROPERTY() int32 Life=0;
+};
+
+USTRUCT()
+struct FArenaFlag
+{
+    GENERATED_BODY()
+    UPROPERTY() int32 Carrier=-1;
+    UPROPERTY() FVector Position=FVector::ZeroVector;
+    UPROPERTY() float ReturnAt=0;
+    bool Home() const {return Carrier<0 && ReturnAt==0;}
+};
 
 USTRUCT(BlueprintType)
 struct MODARENA_API FArenaRules
 {
     GENERATED_BODY()
+    UPROPERTY(BlueprintReadOnly) int32 Switches=0;
+    UPROPERTY(BlueprintReadOnly) FString Digest;
+    enum ESwitch : int32 { LowGravity=1, DoubleJump=2, RocketJump=4, Penetration=8 };
+    float EffectiveGravity() const {return (Switches&LowGravity)?Gravity*.55f:Gravity;}
     UPROPERTY(BlueprintReadOnly) FString Title=TEXT("FOUNDRY");
     UPROPERTY(BlueprintReadOnly) float Speed=820;
     UPROPERTY(BlueprintReadOnly) float Gravity=2.05f;
@@ -22,7 +58,7 @@ struct MODARENA_API FArenaRules
     UPROPERTY(BlueprintReadOnly) float Spray=2;
     UPROPERTY(BlueprintReadOnly) int32 Goal=12;
     UPROPERTY(BlueprintReadOnly) float BotDelay=2.2f;
-    void Load(const FString& Profile);
+    bool Load(const FString& Profile);
 };
 
 UCLASS()
@@ -33,9 +69,52 @@ public:
     UPROPERTY(Replicated,BlueprintReadOnly) FArenaRules Rules;
     UPROPERTY(Replicated,BlueprintReadOnly) FString Layout=TEXT("Foundry");
     UPROPERTY(Replicated,BlueprintReadOnly) bool FreeRun=false;
-    UPROPERTY(Replicated,BlueprintReadOnly) int32 Frags=0;
-    UPROPERTY(Replicated,BlueprintReadOnly) int32 Deaths=0;
     UPROPERTY(Replicated,BlueprintReadOnly) float Elapsed=0;
+    UPROPERTY(Replicated) float Warmup=0;
+    UPROPERTY(Replicated) int32 Winner=-1;
+    UPROPERTY(Replicated) FString Playlist=TEXT("DM");
+    UPROPERTY(Replicated) FIntPoint TeamScores=FIntPoint::ZeroValue;
+    UPROPERTY(ReplicatedUsing=OnFlags) TArray<FArenaFlag> Flags;
+    UPROPERTY() TArray<TObjectPtr<UStaticMeshComponent>> Banners;
+    UFUNCTION() void OnFlags();
+    bool TeamGame() const {return Playlist=="CTF" || Playlist=="TDM";}
+    UPROPERTY(ReplicatedUsing=OnSnapshots) bool PickupAvailable=true;
+    UPROPERTY(Replicated) FString Notice;
+    UPROPERTY() TObjectPtr<class AImpactRig> Window;
+    UPROPERTY(ReplicatedUsing=OnPane) bool PaneBroken=false;
+    UFUNCTION() void OnPane();
+    void InstallPane();
+    UPROPERTY(ReplicatedUsing=OnRoomReady) bool Ready=false;
+    UPROPERTY(ReplicatedUsing=OnSnapshots) TArray<FArenaBotView> Snapshot;
+    UPROPERTY(ReplicatedUsing=OnSnapshots) TArray<FVector_NetQuantize10> OrbPositions;
+    UPROPERTY() TArray<TObjectPtr<class AImpactRig>> RemoteBots;
+    UPROPERTY() TArray<TObjectPtr<UStaticMeshComponent>> RemoteOrbs;
+    TArray<int32> Lives;
+    UFUNCTION() void OnRoomReady();
+    UFUNCTION() void OnSnapshots();
+    UFUNCTION(NetMulticast,Unreliable) void Impact(int32 Id,int32 Life,FName Bone,FVector_NetQuantize10 Point,FVector_NetQuantizeNormal Normal,uint32 Sequence,bool Cut);
+    AArenaState();
+    virtual void BuildGeometry();
+    bool BuildFortress();
+    void AddOpponent(FVector Start);
+    TArray<FVector> Opponents, Pads;
+    FVector Spawn=FVector(-1060,0,92);
+    UStaticMeshComponent* Panel(FVector At,FVector Size,FLinearColor Tint,float Glow=0,bool Solid=true);
+    UPROPERTY() TObjectPtr<UStaticMesh> Block;
+    UPROPERTY() TObjectPtr<UStaticMesh> Sphere;
+    UPROPERTY() TObjectPtr<UMaterialInterface> Alloy;
+    UPROPERTY() TObjectPtr<UStaticMeshComponent> HealthItem;
+    void DressArena();
+    void BuildHealthItem();
+    void BuildPumpHouse();
+    void BuildSpillway();
+    void LoadEnvironment();
+    UStaticMeshComponent* Surface(FVector At,FVector Size,FLinearColor Tint,int32 Kind,bool Solid=true);
+    UStaticMeshComponent* Boulder(FVector At,FVector Size,FRotator Rotation,FLinearColor Tint);
+    UPROPERTY() TArray<TObjectPtr<UMaterialInterface>> Surfaces;
+    UPROPERTY() TArray<TObjectPtr<UStaticMesh>> Crags;
+    int32 RockID=0, SolidSurfaceID=0, SolidPanelID=0;
+
     virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& Out) const override;
 };
 
@@ -63,7 +142,39 @@ public:
     UPROPERTY(Replicated,BlueprintReadOnly) int32 Health=100;
     virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& Out) const override;
     UFUNCTION(Server,Unreliable) void ServerPulse(bool Heavy);
+    AArenaPlayer* Scorecard() const { return GetPlayerState<AArenaPlayer>(); }
+    UFUNCTION(Client,Reliable) void Feedback(uint8 Kind);
+    float PadDelay=0, Respawn=0, JumpQueue=0, CueTime=0;
+    int32 Slot=0;
+    float Grace=0;
+    bool bProofAck=false, bSawOrb=false, bSawSnapshot=false;
+    UFUNCTION(Server,Reliable) void ServerReturnProof();
+    UFUNCTION(Server,Reliable) void ServerProofAck();
+    uint8 Cue=0;
+    bool SupportsLocalSession() const;
+    bool bSessionMenu=false;
+    int32 LocalPort=17866;
+    void LocalAction(int32 Row, int32 Step);
+    void CheckLocalSession(float Dt);
+    bool bSessionTest=false;
+    bool bMenu=false, bContrast=false, bReduced=false;
+    float Volume=.8f;
+    int32 MenuRow=0, ChoiceMap=0, ChoiceRules=0, ChoiceMode=0;
+    FString MenuPlaylist() const;
+    bool bSwitchMenu=false;
+    int32 ChoiceBits=0;
+    void ToggleMenu();
+    void MenuInput(APlayerController* PC);
+    static void ApplyGraphics(bool Competitive);
+    bool bCompetitive=false;
+    int32 EffectsPreset=1;
+    FVector2D MenuMouse=FVector2D::ZeroVector;
+    void SelectMenu(int32 Row,int32 Step=1);
+    void SaveSettings();
+    void Travel(FString Map,FString Profile,bool Practice,bool Lab=false);
     float Flash=0, Confirm=0, Hurt=0, NextPulse=0, LastAccepted=-1;
+    bool bSettingsLoaded=false;
+    float EffectScale(float Default) const;
     bool bPractice=false;
     bool bFieldCamera=false, bCleanView=false, bInvertPitch=false;
     float LookScale=1.7f, PlayerFov=0, SettingsTimer=0;
@@ -77,6 +188,7 @@ class MODARENA_API AArenaHUD : public AHUD
     GENERATED_BODY()
 public:
     virtual void DrawHUD() override;
+    void DrawMenu(AArenaRunner* Hero,AArenaState const* State);
 };
 
 UCLASS(Blueprintable)
@@ -85,9 +197,44 @@ class MODARENA_API AArenaMode : public AGameModeBase
     GENERATED_BODY()
 public:
     AArenaMode();
+    virtual void EndPlay(const EEndPlayReason::Type Reason) override;
+    void ConfigureMatch();
+    void UpdateObjectives(float Dt);
+    void ReleaseFlags(int32 PlayerId,bool bReturn);
+    void ScoreTeam(AArenaRunner* Player);
+    void ReturnFlag(int32 Team);
+    bool CheckTeamRules(AArenaRunner* A,AArenaRunner* B);
+    TSharedPtr<struct FFortressMap> Fortress;
+    FVector HomeFlags[2], CaptureZones[2];
+    float CaptureRange[2]={130,130};
+    void BeginStats();
+    void Heartbeat(float Dt,bool bClose=false);
+    float ListingTime=0;
+    int32 ListingPort=0,ListingLimit=0;
+    void Record(const TCHAR* Event,AArenaRunner* Player=nullptr,int32 Value=0,int32 ActorId=-1);
+    TSharedPtr<struct FArenaStatsWriter> StatsWriter;
     virtual void BeginPlay() override;
     virtual void Tick(float Dt) override;
+    virtual void HandleStartingNewPlayer_Implementation(APlayerController* PC) override;
+    virtual void Logout(AController* Exiting) override;
+    virtual void PreLogin(const FString& Options,const FString& Address,const FUniqueNetIdRepl& ID,FString& ErrorMessage) override;
+    void AddRunner(APlayerController* PC);
+    void ResetRunner(AArenaRunner* Player);
+    void HurtPlayer(AArenaRunner* Player,int32 Amount,AArenaRunner* Attacker=nullptr);
+    void Award(AArenaRunner* Player);
+    virtual int32 PointsForFrag(AArenaRunner* Player) const { return 1; }
+    UPROPERTY() TArray<TObjectPtr<AArenaRunner>> Players;
+    bool bNetProof=false, bStress=false;
+    float ProofTime=0, ProofStart=0;
+    int32 ProofPhase=0;
+    void NetProof(float Dt);
+    uint32 Sequence=0;
+    float NextSnapshot=0, PaneReset=0;
+    void BreakWindow();
+    bool ClaimSupply(AArenaRunner* P,FVector Position);
     void Pulse(AArenaRunner* Who,bool Heavy);
+    bool TraceArenaPulse(FVector Start,FVector End,AArenaRunner* Who,FHitResult& Hit);
+    bool BoostFromContact(AArenaRunner* Who,const FHitResult& Hit);
     UFUNCTION(BlueprintNativeEvent, Category="Arena") void BuildRoom();
     UFUNCTION(BlueprintNativeEvent, Category="Arena") int32 ImpactDamage(FName Joint,bool Heavy);
     UFUNCTION(BlueprintImplementableEvent, Category="Arena") void OnFrag(int32 NewScore);
@@ -103,27 +250,44 @@ public:
     UPROPERTY(BlueprintReadWrite,Category="Arena") FVector Spawn=FVector(-1060,0,92);
     bool Automated=false;
 private:
-    struct FBot {int HP=100; float Respawn=0, Next=0;};
+    enum class EIntent : uint8 { Patrol, Pursue, Cover, Recover, Escape };
+    struct FBot {
+        int HP=100;
+        float Respawn=0, Next=0;
+        int32 Life=0;
+        EIntent Intent=EIntent::Patrol;
+        FVector Last=FVector::ZeroVector, Goal=FVector::ZeroVector;
+        float Think=0, Watch=0, Lost=0, Pad=0, Escape=0, Retry=0, Unreachable=0;
+        int32 Waypoint=0, Recoveries=0, Pickups=0;
+        bool Sees=false;
+    };
+    UPROPERTY() TArray<TObjectPtr<ACharacter>> Guides;
+    bool bFxTest=false,bSwitchTest=false;
+    void RunSwitchTest(float Dt);
+    int32 FXComponents=0;
+    void RunFxTest(float Dt);
+    bool bBotTest=false, bHard=false, bBotMatch=false, bMenuTest=false;
+    int32 BotPickups=0,BotRecoveries=0;
+    float StuckTime=0;
+    void RunBotMatch(float Dt);
+    void RunMenuTest(float Dt);
+    void UpdateHost(float Dt);
+    float HostCheck=0, HostLimit=0, ResultsTime=0;
+    FString StopMarker;
+    int32 Seed=7919;
+    FRandomStream Decisions;
+    void SetupGuide(int32 Index);
+    bool Steer(int32 Index,AArenaRunner* Target,float Dt);
+    void RunBotTest(float Dt);
+    void DriveGuide(ACharacter* Guide,FVector Goal,float Dt,FBot& S);
+    TArray<FVector> Circuit() const;
     struct FOrb {TWeakObjectPtr<UStaticMeshComponent> Visual; FVector Velocity; float TTL;};
     TArray<FBot> Stats;
     TArray<FOrb> Orbs;
     UPROPERTY() TObjectPtr<UStaticMeshComponent> Trail;
     float TrailTime=0;
-    UPROPERTY() TObjectPtr<UStaticMesh> Block;
-    UPROPERTY() TObjectPtr<UStaticMesh> Sphere;
-    UPROPERTY() TObjectPtr<UMaterialInterface> Alloy;
     UPROPERTY() TObjectPtr<class UAnimSequence> Strafe;
     UPROPERTY() TObjectPtr<UStaticMeshComponent> HealthItem;
-    void DressArena();
-    void BuildHealthItem();
-    void BuildPumpHouse();
-    void BuildSpillway();
-    void LoadEnvironment();
-    UStaticMeshComponent* Surface(FVector At,FVector Size,FLinearColor Tint,int32 Kind,bool Solid=true);
-    UStaticMeshComponent* Boulder(FVector At,FVector Size,FRotator Rotation,FLinearColor Tint);
-    UPROPERTY() TArray<TObjectPtr<UMaterialInterface>> Surfaces;
-    UPROPERTY() TArray<TObjectPtr<UStaticMesh>> Crags;
-    int32 RockID=0;
     void RespawnBot(int32 Index);
     void SimulateBots(float Delta);
     void RunChecks(float Delta);
@@ -134,6 +298,6 @@ private:
     int32 Leg=0;
     float Lap=0, MaxZ=0;
     int32 CourseFrames=0;
-    float PickupTime=0,PadDelay=0,CheckTime=0;
+    float PickupTime=0,CheckTime=0;
     int32 Stage=0;
 };

@@ -8,7 +8,8 @@ void AArenaHUD::DrawHUD()
     Super::DrawHUD();
     const auto* State=GetWorld()->GetGameState<AArenaState>();
     auto* Hero=Cast<AArenaRunner>(GetOwningPawn());
-    if(!State || !Hero || Hero->bCleanView || !Canvas || FParse::Param(FCommandLine::Get(),TEXT("Survey"))) return;
+    if(!State || !Hero || !Hero->Scorecard() || (Hero->bCleanView && !Hero->bMenu) || !Canvas || FParse::Param(FCommandLine::Get(),TEXT("Survey"))) return;
+    if(Hero->bMenu){DrawMenu(Hero,State);return;}
     const float W=Canvas->SizeX,H=Canvas->SizeY,S=FMath::Min(W/1440.f,H/810.f);
     const FLinearColor Ice(.08f,.85f,1), Red(1,.12f,.035f), White(1,1,1), Ink(.004f,.009f,.018f,.8f);
     auto Label=[&](FString T,float X,float Y,float Size,FLinearColor Color,bool Center=false){
@@ -22,10 +23,27 @@ void AArenaHUD::DrawHUD()
     DrawRect(Ice,24*S,24*S,4*S,49*S);
     FString Place=State->Layout==TEXT("PumpHouse")?TEXT("PUMP HOUSE"):State->Layout.ToUpper();
     Label(Place,43*S,37*S,1.38f,White);
-    Label(State->Rules.Title==TEXT("ORBIT")?TEXT("LOW GRAVITY"):TEXT("STANDARD"),229*S,41*S,1.02f,Ice);
+    Label(State->Rules.Title==TEXT("ORBIT")?TEXT("LOW GRAVITY"):State->Rules.Title==TEXT("FOUNDRY")?FString(TEXT("STANDARD")):State->Rules.Title.Left(12),229*S,41*S,1.02f,Ice);
     DrawRect(Ink,W-302*S,24*S,278*S,49*S);
-    if(State->FreeRun) Label(TEXT("FREE RUN"),W-163*S,39*S,1.2f,Ice,true);
-    else Label(FString::Printf(TEXT("%02d / %02d    FRAGS     %02d  DOWN"),State->Frags,State->Rules.Goal,State->Deaths),W-163*S,39*S,1.2f,White,true);
+    if(State->TeamGame()){
+        const int32 Side=Hero->Scorecard()->Team;
+        Label(FString::Printf(TEXT("%s    RED  %d     BLUE  %d"),*State->Playlist,State->TeamScores.X,State->TeamScores.Y),W-163*S,39*S,1.14f,White,true);
+        FString Task=Side==0?TEXT("RED TEAM"):TEXT("BLUE TEAM");
+        if(State->Flags.IsValidIndex(Side)){
+            if(State->Flags[1-Side].Carrier==Hero->Scorecard()->GetPlayerId()) Task+=TEXT("  /  CARRYING FLAG");
+            if(!State->Flags[Side].Home()) Task+=TEXT("  /  RECOVER FLAG");
+        }
+        DrawRect(Ink,X-192*S,24*S,384*S,49*S);
+        Label(Task,X,39*S,1.06f,Side==0?Red:Ice,true);
+        for(auto& Base:State->PlayerArray){
+            auto* Card=Cast<AArenaPlayer>(Base.Get());
+            if(!Card || Card==Hero->Scorecard() || Card->Team!=Side || !Card->GetPawn()) continue;
+            const auto Here=Project(Card->GetPawn()->GetActorLocation()+FVector(0,0,115));
+            if(Here.Z>0) Label(TEXT("ALLY"),Here.X,Here.Y,.85f,Side==0?Red:Ice,true);
+        }
+    }
+    else if(State->FreeRun) Label(TEXT("FREE RUN"),W-163*S,39*S,1.2f,Ice,true);
+    else Label(FString::Printf(TEXT("%02d / %02d    FRAGS     %02d  DOWN"),Hero->Scorecard()->Frags,State->Rules.Goal,Hero->Scorecard()->Deaths),W-163*S,39*S,1.2f,White,true);
     DrawRect(Ink,24*S,H-108*S,268*S,84*S);
     Label(FString::FromInt(Hero->Health),42*S,H-105*S,3.25f,White);
     Label(TEXT("VITALS"),170*S,H-84*S,1.1f,Ice);
@@ -46,7 +64,18 @@ void AArenaHUD::DrawHUD()
     }
     if(State->Elapsed<10){
         DrawRect(Ink,X-331*S,H-137*S,662*S,40*S);
-        Label(TEXT("WASD MOVE    SPACE HOP    LMB PULSE    RMB BURST    F8 VIEW"),X,H-126*S,1.16f,White,true);
+        Label(TEXT("WASD MOVE    SPACE HOP    LMB PULSE    RMB BURST    ESC MENU"),X,H-126*S,1.16f,White,true);
+    }
+    if(!State->Notice.IsEmpty()) Label(State->Notice,X,82*S,1.14f,Red,true);
+    if(State->Warmup>0) Label(FString::Printf(TEXT("READY    %d"),FMath::CeilToInt(State->Warmup)),X,Y-112*S,2,Ice,true);
+    if(Hero->Health<=0) Label(TEXT("RESPAWNING"),X,Y-72*S,1.45f,Red,true);
+    if(Hero->CueTime>0 && Hero->Cue<8){
+        const TCHAR* Names[]={TEXT(""),TEXT("HIT"),TEXT("DAMAGE"),TEXT("FRAG"),TEXT("PULSE"),TEXT("BURST"),TEXT("LIFT"),TEXT("+ HEALTH")};
+        Label(Names[Hero->Cue],X,Y+48*S,1.2f,Hero->Cue==2?Red:Ice,true);
+    }
+    if(Hero->bContrast){
+        DrawRect(FLinearColor::Black,X-5*S,Y-5*S,10*S,10*S);
+        DrawRect(FLinearColor::Yellow,X-3*S,Y-3*S,6*S,6*S);
     }
     float Gap=(6+Hero->Flash*90)*S;
     for(float D:{-1.f,1.f}){
@@ -55,9 +84,9 @@ void AArenaHUD::DrawHUD()
         if(Hero->Confirm>0) for(float E:{-1.f,1.f}) DrawLine(X+D*10*S,Y+E*10*S,X+D*18*S,Y+E*18*S,Red,3*S);
     }
     DrawRect(Ice,X-S,Y-S,2*S,2*S);
-    if(State->Frags>=State->Rules.Goal){
+    if(State->Winner>=0){
         DrawRect(Ink,0,Y-80*S,W,160*S);
-        Label(TEXT("ROUND CLEAR"),X,Y-57*S,3.4f,Ice,true);
+        Label(State->Winner==(State->TeamGame()?Hero->Scorecard()->Team:Hero->Scorecard()->GetPlayerId())?TEXT("ROUND CLEAR"):TEXT("ROUND OVER"),X,Y-57*S,3.4f,Ice,true);
         Label(FString::Printf(TEXT("%.1f SECONDS      /      R   PLAY AGAIN"),State->Elapsed),X,Y+22*S,1.4f,White,true);
     }
 }

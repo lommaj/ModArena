@@ -1,0 +1,117 @@
+param(
+    [string]$EngineRoot = "$HOME\Epic Games\UE_5.9",
+    [ValidateSet('Foundry','Lab','PumpHouse','Spillway')][string[]]$Scene = @('Foundry','Lab','PumpHouse','Spillway'),
+    [ValidateSet('Quality','Competitive')][string[]]$Preset = @('Quality','Competitive'),
+    [ValidateRange(1,8)][int]$Repeats = 1,
+    [ValidateRange(0.25,3)][double]$Warmup = 1.5,
+    [ValidateRange(640,7680)][int]$Width = 2560,
+    [ValidateRange(360,4320)][int]$Height = 1440
+)
+$ErrorActionPreference='Stop'
+$project=Split-Path $PSScriptRoot -Parent
+$env:TMP="$project\Intermediate"
+$env:TEMP=$env:TMP
+$engine="$EngineRoot\Engine\Binaries\Win64\UnrealEditor-Cmd.exe"
+$out="$project\Saved\Performance\$(Get-Date -Format yyyyMMdd-HHmmss)-$PID"
+New-Item -Path $out -ItemType Directory -Force | Out-Null
+Write-Output "Writing $out"
+$info=[ordered]@{
+    utc=[datetime]::UtcNow.ToString('o')
+    commit=(git -C $project rev-parse HEAD)
+    sourceStatus=@(git -C $project status --short -- Source Config)
+    dllSHA256=(Get-FileHash "$project\Binaries\Win64\UnrealEditor-ModArena.dll").Hash
+    cpu=(Get-CimInstance Win32_Processor | Select-Object Name,NumberOfCores,NumberOfLogicalProcessors)
+    gpu=@(Get-CimInstance Win32_VideoController | Select-Object Name,DriverVersion)
+    os=(Get-CimInstance Win32_OperatingSystem | Select-Object Caption,BuildNumber,TotalVisibleMemorySize)
+    resolution="${Width}x${Height}"; warmupSeconds=$Warmup; seed=7919
+    measurement='Observational'
+}
+$info | ConvertTo-Json -Depth 6 | Set-Content "$out\Run.json"
+
+function Measure-BenchmarkSeries($Data,[string]$Column){
+    [double[]]$values=@(foreach($row in $Data){ if([double]$row.$Column -gt 0){[double]$row.$Column} })
+    if(!$values.Length){throw "No positive $Column samples in $out"}
+    [Array]::Sort($values)
+    $result=@{}
+    foreach($p in 50,95,99,100){
+        $result[$p]=[Math]::Round($values[[int][Math]::Ceiling($values.Length*$p/100)-1],3)
+    }
+    return $result
+}
+
+$failures=@()
+foreach($name in $Scene){
+    foreach($setting in $Preset){
+        $fast=$setting -eq 'Competitive'
+        foreach($pass in 1..$Repeats){
+            $tag="$name-$setting-$pass"
+            $log="$out\$tag.log"
+            $flags=@()
+            $pan=$name -in 'PumpHouse','Spillway'
+            if($name -eq 'Lab'){
+                $flags+='-LabTest'
+                $end='LAB test complete'
+            }else{
+                $flags+="/Engine/Maps/Entry?game=/Script/ModArena.ArenaMode?Profile=Foundry?Arena=$name"
+                if($pan){
+                    $flags+=@('-Survey','-PanStudy')
+                    $end='SURVEY 2 at'
+                }else{
+                    $flags+='-CourseTest'
+                    $end='COURSE complete'
+                }
+            }
+            if($fast){$flags+='-CompetitiveProfile'}
+            $start=Get-Date
+            & $engine "$project\ModArena.uproject" @flags -game -RenderOffscreen -windowed "-ResX=$Width" "-ResY=$Height" -NoVSync -NoSplash -NoLiveCoding -ArenaBenchmark -unattended -nop4 -nosound '-ExecCmds=t.MaxFPS 0,r.ScreenPercentage 100,ModArena.Benchmark' "-AbsLog=$log" > "$out\$tag-console.txt"
+            if($LASTEXITCODE -or !(Select-String $end $log -Quiet) -or
+                !(Select-String "BENCH competitive=$([int]$fast) seed=7919" $log -Quiet) -or
+                (Select-String 'Fatal error|Ensure condition failed|MAPFALLBACK|Failed to compile Material|missing usage flag' $log -Quiet)){
+                throw "Incomplete benchmark. Check $log"
+            }
+            if(Select-String 'Error: (ARENA|LAB|COURSE)' $log -Quiet){$failures+="Gameplay failure in $log"}
+            if($fast -and !(Select-String 'BENCH competitive=1 seed=7919 gi=32 reflections=2 shadows=2 screen=100' $log -Quiet)){
+                $failures+="Competitive graphics settings missing in $log"
+            }
+            if(!$fast -and !(Select-String 'BENCH competitive=0 seed=7919 gi=16 reflections=1 shadows=5 screen=100' $log -Quiet)){
+                $failures+="Quality graphics settings differ from the reference in $log"
+            }
+            if($name -eq 'Foundry' -and !(Select-String 'METRIC route=3' $log -Quiet)){throw "Missing lap in $log"}
+            if($pan){
+                if(!(Select-String "MAPCHECK $name total=\d+ failed=0" $log -Quiet)){throw "Check geometry in $log"}
+                foreach($index in 0..2){
+                    $shot=Get-Item -LiteralPath "$project\Saved\${name}View$index.png"
+                    if($shot.LastWriteTime -lt $start -or $shot.Length -lt 1000){throw "Missing fresh image for $tag view $index"}
+                    Copy-Item -LiteralPath $shot.FullName -Destination "$out\$tag-$index.png"
+                }
+            }
+            $trace=Get-Item -LiteralPath "$project\Saved\ArenaBenchmark.csv"
+            if($trace.LastWriteTime -lt $start){throw "Stale trace for $tag"}
+            Copy-Item -LiteralPath $trace.FullName -Destination "$out\$tag.csv"
+            $records=Import-Csv "$out\$tag.csv"
+            $cold=@($records | Where-Object {[double]$_.seconds -le $Warmup})
+            $warm=@($records | Where-Object {[double]$_.seconds -gt $Warmup})
+            if($warm.Count -lt 100){ throw "Insufficient steady samples in $log" }
+            foreach($phase in 'Cold','Warm'){
+                $interval=if($phase -eq 'Cold'){$cold}else{$warm}
+                $wall=Measure-BenchmarkSeries $interval frame_ms
+                $game=Measure-BenchmarkSeries $interval game_ms
+                $render=Measure-BenchmarkSeries $interval render_ms
+                $gpu=Measure-BenchmarkSeries $interval gpu_ms
+                $resident=Measure-BenchmarkSeries $interval resident_bytes
+                $pool=($interval | Measure-Object pool_bytes -Maximum).Maximum
+                $required=($interval | Measure-Object required_bytes -Maximum).Maximum
+                $row=[pscustomobject][ordered]@{
+                    Run=$tag; Phase=$phase; Frames=$interval.Count
+                    P50=$wall[50]; P95=$wall[95]; P99=$wall[99]
+                    Game95=$game[95]; Render95=$render[95]; GPU95=$gpu[95]; GPU99=$gpu[99]
+                    ResidentMiB=[Math]::Round($resident[100]/1MB)
+                    PoolMiB=[Math]::Round($pool/1MB); RequiredMiB=[Math]::Round($required/1MB)
+                }
+                $row | Export-Csv "$out\Summary.csv" -Append
+                Write-Output "$tag $phase p95=$($wall[95]) ms p99=$($wall[99]) ms"
+            }
+        }
+    }
+}
+if($failures.Count){throw ($failures -join [Environment]::NewLine)}

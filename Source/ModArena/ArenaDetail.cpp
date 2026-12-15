@@ -3,9 +3,135 @@
 #include "Components/TextRenderComponent.h"
 #include "Engine/StaticMesh.h"
 #include "Materials/MaterialInstanceDynamic.h"
+#include "Components/ExponentialHeightFogComponent.h"
+#include "Components/LightComponent.h"
+#include "Engine/GameViewportClient.h"
+#include "Engine/World.h"
+#include "GameFramework/PlayerController.h"
+#include "TimerManager.h"
 
 namespace ArenaDetail
 {
+// Run against the actual loaded components, including capsule clearance, support
+// and sight lines. The checks only run in a survey or automated route run.
+void ProbeCourse(AArenaState* Arena)
+{
+    UWorld* World=Arena->GetWorld();
+    const bool Outside=Arena->Layout==TEXT("Spillway");
+    FCollisionQueryParams Query(SCENE_QUERY_STAT(ArenaClearance),false);
+    for(FConstPlayerControllerIterator It=World->GetPlayerControllerIterator();It;++It){
+        if(const auto* Controller=It->Get()) Query.AddIgnoredActor(Controller->GetPawn());
+    }
+    const auto Capsule=FCollisionShape::MakeCapsule(34,88);
+    int32 Checks=0,Failed=0;
+    auto Check=[&](bool Pass,const TCHAR* What,FVector At){
+        ++Checks;
+        if(!Pass){
+            ++Failed;
+            UE_LOG(LogTemp,Error,TEXT("COURSE clearance %s %s at %s"),*Arena->Layout,What,*At.ToString());
+        }
+    };
+    auto Lane=[&](FVector A,FVector B){
+        FHitResult Hit;
+        bool Clear=!World->SweepSingleByChannel(Hit,A,B,FQuat::Identity,ECC_Pawn,Capsule,Query);
+        Check(Clear,TEXT("blocked capsule"),Clear?B:Hit.Location);
+        // A clear sweep over an opening would look like a pass. Also sample the floor.
+        for(int i=0;i<=8;++i){
+            FVector At=FMath::Lerp(A,B,i/8.);
+            const bool Floor=World->LineTraceSingleByChannel(Hit,At,At-FVector(0,0,101),ECC_Pawn,Query);
+            Check(Floor && Hit.ImpactNormal.Z>.7 && Hit.Distance>85,TEXT("missing or uneven support"),At);
+        }
+    };
+    for(double X:{Arena->Spawn.X,Outside?2040.0:1970.0}){
+        const FVector Start(X,0,92);
+        for(double S:{-1.,1.}){
+            const FVector Retreat(X,S*550,92);
+            Lane(Start,Retreat);
+            const bool Covered=World->LineTraceTestByChannel({0,0,146},Retreat+FVector(0,0,54),ECC_Visibility,Query);
+            Check(Covered,TEXT("exposed side exit"),Retreat);
+        }
+    }
+    if(Outside){
+        Lane({-2040,0,92},{2040,0,92});
+        Lane({-1150,-1110,404},{1150,-1110,404});
+        Lane({-1360,1110,92},{1360,1110,92});
+        for(double S:{-1.,1.}){
+            Lane({-1940,S*1740,92},{1940,S*1740,92});
+            Lane({S*2040,-1610,92},{S*2040,1610,92});
+            const bool Wall=World->LineTraceTestByChannel({0,S*1740,118},{0,S*2010,118},ECC_Pawn,Query);
+            Check(Wall,TEXT("open cliff edge"),{0,S*1740,118});
+        }
+    }else{
+        for(double S:{-1.,1.}){
+            Lane({-1970,S*1390,92},{1970,S*1390,92});
+            Lane({-1970,S*1390,392},{1970,S*1390,392});
+        }
+    }
+    UE_LOG(LogTemp,Display,TEXT("MAPCHECK %s total=%d failed=%d"),*Arena->Layout,Checks,Failed);
+}
+
+// Match Survey's simulation clock. The player-height camera leaves shelter and
+// turns toward the court. Capture a fixed triplet from this continuous movement.
+void PanStudy(AArenaState* Arena,float Age)
+{
+    UWorld* World=Arena->GetWorld();
+    Age+=FMath::Min(World->GetDeltaSeconds(),.035f);
+    if(auto* PC=World->GetFirstPlayerController()){
+        if(auto* Player=Cast<AArenaRunner>(PC->GetPawn())){
+            const bool Outside=Arena->Layout==TEXT("Spillway");
+            const double T=FMath::Clamp((Age-1.5)/4.35,0.,1.);
+            const double Yaw=Outside?(-10.-42.*T):(-75.+69.*T);
+            const FVector At=Outside?FVector(16+1770*T,1110,92):FVector(280,1510-1410*T,92);
+            Player->GetCharacterMovement()->StopMovementImmediately();
+            Player->SetActorLocation(At);
+            PC->SetControlRotation(FRotator(-4,Yaw,0));
+        }
+    }
+    if(Age<6.5f) World->GetTimerManager().SetTimerForNextTick(
+        FTimerDelegate::CreateWeakLambda(Arena,[Arena,Age](){PanStudy(Arena,Age);}));
+}
+
+void PrepareSurvey(AArenaState* Arena)
+{
+    const TCHAR* Cmd=FCommandLine::Get();
+    const bool Survey=FParse::Param(Cmd,TEXT("Survey"));
+    if(!Survey && !FParse::Param(Cmd,TEXT("CourseTest"))) return;
+    UWorld* World=Arena->GetWorld();
+    World->GetTimerManager().SetTimerForNextTick(FTimerDelegate::CreateWeakLambda(Arena,[Arena](){ProbeCourse(Arena);}));
+    if(!Survey) return;
+    if(FParse::Param(Cmd,TEXT("PanStudy"))){
+        World->GetTimerManager().SetTimerForNextTick(FTimerDelegate::CreateWeakLambda(Arena,[Arena](){PanStudy(Arena,0);}));
+        UE_LOG(LogTemp,Display,TEXT("MAPSTUDY %s shade-to-daylight pan"),*Arena->Layout);
+    }
+
+    if(FParse::Param(Cmd,TEXT("NeutralStudy"))){
+        // Preserve viewpoint, fixture placement, material and luminance settings.
+        // Remove colored illumination and haze for an A/B material comparison.
+        TInlineComponentArray<ULightComponent*> Lights(Arena);
+        for(auto* Light:Lights) Light->SetLightColor(FLinearColor::White);
+        TInlineComponentArray<UExponentialHeightFogComponent*> Fogs(Arena);
+        for(auto* Mist:Fogs) Mist->SetVisibility(false);
+        TInlineComponentArray<UStaticMeshComponent*> Parts(Arena);
+        for(auto* Part:Parts){
+            auto* Material=Cast<UMaterialInstanceDynamic>(Part->GetMaterial(0));
+            if(Material && Material->K2_GetScalarParameterValue(TEXT("Glow"))>0)
+                Material->SetVectorParameterValue(TEXT("Tint"),FLinearColor::White);
+        }
+        UE_LOG(LogTemp,Display,TEXT("MAPSTUDY %s neutral lights=%d"),*Arena->Layout,Lights.Num());
+    }
+    auto* View=World->GetGameViewport();
+    if(View && FParse::Param(Cmd,TEXT("NaniteStudy"))){
+        View->SetCurrentNaniteVisualizationMode(TEXT("Triangles"));
+        View->SetViewMode(VMI_VisualizeNanite);
+        UE_LOG(LogTemp,Display,TEXT("MAPSTUDY %s Nanite triangles"),*Arena->Layout);
+    }
+    if(View && FParse::Param(Cmd,TEXT("LumenStudy"))){
+        View->SetCurrentLumenVisualizationMode(TEXT("Overview"));
+        View->SetViewMode(VMI_VisualizeLumen);
+        UE_LOG(LogTemp,Display,TEXT("MAPSTUDY %s Lumen overview"),*Arena->Layout);
+    }
+}
+
 enum Finish { Tar, Steel, Zinc, Brass, Red, White, Amber, Glass, Signal, Enamel, Count };
 struct FFinish { FLinearColor Color; float Roughness, Metal, Light; };
 const FFinish Paint[]={
@@ -82,7 +208,7 @@ struct FKit
         Tube(Face-2*X,Face-4*X,5,Steel);
     }
 
-    void Build(AArenaMode* Owner,UStaticMesh* Block,UMaterialInterface* Material)
+    void Build(AArenaState* Owner,UStaticMesh* Block,UMaterialInterface* Material)
     {
         auto* Cylinder=LoadObject<UStaticMesh>(nullptr,TEXT("/Engine/BasicShapes/Cylinder.Cylinder"));
         int32 Total=0,Batches=0;
@@ -111,10 +237,44 @@ struct FKit
     }
 };
 
+// Flush grates run beside the pipes. Recesses, crossbars and anchor tabs all
+// share existing material batches and leave the smooth capsule floor intact.
+void Drain(FKit& K,FVector Center,int Bays)
+{
+    K.Box(Center,{100.*Bays,27,.4},Tar);
+    for(double S:{-1.,1.})
+        K.Box(Center+FVector(0,S*14,.24),{100.*Bays,2,.6},Steel);
+    for(int I=0;I<Bays;I++){
+        const FVector Start=Center+FVector(100.*I-50.*Bays,0,.43);
+        for(int J=0;J<10;J++)
+            K.Box(Start+FVector(5.+10*J,0,0),{J?3.:6.,26,.4},J?Steel:Zinc);
+    }
+}
+
 void PumpDetails(FKit& K)
 {
     const FVector X(1,0,0), Z(0,0,1);
     for(double S:{-1.,1.}){
+        Drain(K,{0,S*1540,.36},42);
+        // Below the gallery the return lines sit on braced wall brackets.
+        for(double PX:{-1560.,-775.,0.,775.,1560.}){
+            const FVector P(PX,S*1694,0);
+            const FVector In(0,-S,0);
+            K.Box(P+132*Z,{14,9,208},Steel);
+            K.Box(P+47*In+54*Z,{16,100,7},Steel);
+            K.Tube(P+19*Z,P+85*In+53*Z,6,Zinc);
+            K.Box(P+91*In+136*Z,{8,6,164},Zinc);
+            K.Box(P+47*In+220*Z,{14,100,7},Steel);
+            for(double Height:{54.,220.})
+                K.Tube(P+91*In+Height*Z,P+97*In+Height*Z,8,Amber);
+        }
+        for(double PX:{-1120.,1120.}){
+            const FVector Hub(PX,S*1578,93);
+            const FVector In(0,-S,0);
+            K.Tube(Hub-69*In,Hub-12*In,26,Steel);
+            K.Tube(Hub-35*In,Hub-26*In,43,Brass);
+            K.Wheel(Hub,In,32);
+        }
         // Cross bars and fasteners bridge each recessed trench.
         for(int I=-200;I<=200;I++)
             K.Box({10.*I,S*327,.67},{2,17,.6},Steel);
@@ -186,9 +346,28 @@ void PumpDetails(FKit& K)
     }
 }
 
-void SpillwayDetails(FKit& K,AArenaMode* Owner)
+void SpillwayDetails(FKit& K,AArenaState* Owner)
 {
     const FVector X(1,0,0), Y(0,1,0), Z(0,0,1);
+    Drain(K,{0,1270,1.34},22);
+    // Each inspection outlet has a splash apron and graduated depth board.
+    for(double PX:{-802.,-270.,489.}){
+        const FVector Out(PX,1359,64);
+        K.Box(Out,{108,8,122},Steel);
+        K.Box(Out-6*Y,{93,5,107},Tar);
+        for(int J=-4;J<=4;J++)
+            K.Box(Out-12*Y+11*J*Z,{94,11,4},Zinc,FRotator(0,0,24));
+        K.Box(Out-31*Y-54*Z,{113,61,4},Steel,FRotator(0,0,-9));
+        const FVector Scale=Out-86*X-4*Y;
+        K.Box(Scale+19*Z,{27,5,156},White);
+        for(int J=0;J<15;J++)
+            K.Box(Scale-4*Y+4*X+(J*10.-50)*Z,{J%5?10.:20.,3,4},J%5?Tar:Red);
+    }
+    for(double PX:{-1080.,-560.,0.,895.,1080.}){
+        K.Box({PX,1290,203},{6,7,76},Zinc);
+        K.Box({PX,1326,173},{9,74,7},Steel);
+        K.Tube({PX,1280,173},{PX,1299,173},9,Amber);
+    }
     // Gate leaves, marker plates, hoist cables and survey scales.
     for(int I=-1;I<=1;I++){
         const FVector O(2330,681.*I,0);
@@ -293,12 +472,13 @@ void SpillwayDetails(FKit& K,AArenaMode* Owner)
 }
 }
 
-void AArenaMode::DressArena()
+void AArenaState::DressArena()
 {
     if(GetNetMode()==NM_DedicatedServer) return;
     ArenaDetail::FKit Kit;
-    if(Match->Layout==TEXT("PumpHouse")) ArenaDetail::PumpDetails(Kit);
-    else if(Match->Layout==TEXT("Spillway")) ArenaDetail::SpillwayDetails(Kit,this);
+    if(Layout==TEXT("PumpHouse")) ArenaDetail::PumpDetails(Kit);
+    else if(Layout==TEXT("Spillway")) ArenaDetail::SpillwayDetails(Kit,this);
     else return;
     Kit.Build(this,Block,Alloy);
+    ArenaDetail::PrepareSurvey(this);
 }

@@ -53,6 +53,10 @@ void AArenaMode::RunCourse(float Dt)
             if(Leg==3){
                 UE_LOG(LogTemp,Display,TEXT("METRIC hops=3 height=%.2f time=%.3f hz=%.2f"),MaxZ,Lap-.15f,CourseFrames/Lap);
                 if(MaxZ<80){ Fail(TEXT("hop height")); return; }
+                if(!Indoor && !Outdoor && FParse::Param(FCommandLine::Get(),TEXT("ArenaBenchmark"))){
+                    Begin({-1100,-305,92});
+                    return;
+                }
                 if(!Indoor && !Outdoor){ UE_LOG(LogTemp,Display,TEXT("COURSE complete")); FPlatformMisc::RequestExit(false); return; }
                 Begin(Indoor?FVector(-1970,-1390,92):FVector(-2040,-1110,92));
                 return;
@@ -70,10 +74,11 @@ void AArenaMode::RunCourse(float Dt)
         return;
     }
     const double X0=Indoor?-1970.:-2040.,X1=Indoor?1400.:2040.,Y=Indoor?1390.:1110.;
+    const FVector Stable[]={{1100,-305,0},{1100,305,0},{-1100,305,0},{-1100,-305,0}};
     const FVector Loop[]={{X1,-Y,0},{X1,Y,0},{X0,Y,0},{X0,-Y,0}};
     const FVector Gallery[]={{-1970,-915,0},{-1970,-1390,0},{1970,-1390,0},{1970,1390,0},{-1970,1390,0},{-1970,0,0},{-1110,0,0}};
     const FVector Deck[]={{385,1534,0},{385,1110,0},{385,285,0}};
-    const FVector* Route=Stage==3?Loop:(Indoor?Gallery:Deck);
+    const FVector* Route=!Indoor && !Outdoor?Stable:Stage==3?Loop:(Indoor?Gallery:Deck);
     const int Count=Stage==3?4:(Indoor?7:3);
     FVector To=Route[Leg]-Pos;
     MaxZ=FMath::Max(MaxZ,float(Pos.Z));
@@ -81,6 +86,11 @@ void AArenaMode::RunCourse(float Dt)
         UE_LOG(LogTemp,Display,TEXT("COURSE waypoint %d/%d at %s"),Stage,Leg,*Pos.ToString());
         if(++Leg==Count){
             UE_LOG(LogTemp,Display,TEXT("METRIC route=%d elapsed=%.3f highest=%.1f"),Stage,Lap-.15f,MaxZ);
+            if(!Indoor && !Outdoor){
+                UE_LOG(LogTemp,Display,TEXT("COURSE complete"));
+                FPlatformMisc::RequestExit(false);
+                return;
+            }
             if((Stage==4 || Outdoor) && MaxZ<370){Fail(TEXT("missed upper level"));return;}
             if(Stage==3){ Begin(Indoor?FVector(-1030,-915,92):FVector(1270,1534,92)); return; }
             Stage=5; CheckTime=Lap;

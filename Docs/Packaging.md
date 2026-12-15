@@ -1,0 +1,38 @@
+# Local Windows packaging
+
+Run from the project root in PowerShell 7.4 or later, with the installed UE 5.9 engine, its Win64 build tools, and the original project content. Both template mannequins under `Content\Characters` must be present, even when they are ignored by version control. Save your work first. Packaging reads files on disk.
+
+```powershell
+.\Tools\PackageWindows.ps1
+```
+
+The default engine location is `$HOME\Epic Games\UE_5.9`. Use `-EngineRoot` to select another installation. Each run creates a new dated job in `$HOME\ArenaPackages`. Use `-OutputRoot` for another local folder outside the project. Keep the path short and allow space for intermediate build files and debug symbols. The initial shader cook can occupy most CPU cores for several minutes.
+
+## What the job contains
+
+- `Project\` holds a separate copy of the descriptor, Config, Source, Mods and Content. Only this copy receives extra cook paths for the scanned surfaces, unarmed motion clips, the optional `Content\Rigs` tree and runtime-loaded engine assets. The template models come from the local project. `arena-snapshot.txt` records the build inputs and their SHA-256 hashes before compilation.
+- `EditorBuild.log` records the editor module build required by the cook commandlet. `BuildCookRun.log` records the Win64 Development game build, cook, stage, package and archive. The built-in Entry map starts each game mode. Pak and IoStore containers hold the cooked assets.
+- `Archive\Windows\` is the standalone build. Keep the entire directory together. The job's `archive-sha256.txt` records the packaged files before first play. `ModArena\Mods\` contains only the Foundry, Orbit and Surge numeric rule files and their manifests. The sample conversion's native code is compiled into the game. The test fixtures and the creator kit stay out of the package.
+- `Verify-*\` holds one log per test and a list of completed checks. The default run is headless. Eight passes cover the lab, three layouts with two rulesets each, and the Surge conversion including restart. An exit code of zero alone is insufficient. When the Courier mesh is present, the lab must load it alongside Manny and Quinn and complete its rig profile. The rendered test checks its expected 30,752 triangles and seven mesh sections. Verification checks the staged mod files against the job snapshot and reads runtime markers from a fresh log per case.
+
+## Play locally
+
+In `Archive\Windows\`, double-click **Play ModArena.cmd** for PumpHouse with Foundry rules, **Play Spillway.cmd** for Spillway with Orbit rules, **Play Surge.cmd** for Conduit, or **Open Lab.cmd** for the damage lab. These launch the standalone build in a 1440 × 810 window. No editor or server is started. The desktop shortcut stays unchanged.
+
+## Repeat and diagnose
+
+Set `$job` to your specific dated job. A resume reuses the copied inputs and rebuilds its archive. Use `-Refresh` instead to recopy the current project while retaining the staged build intermediates. It saves the previous inputs and archive under `Prior\` first. If a source or content file has been removed, use a fresh job to avoid stale files.
+
+```powershell
+$job = Join-Path $HOME 'ArenaPackages\YYYYMMDD-HHMMSS'
+.\Tools\PackageWindows.ps1 -Resume $job
+.\Tools\PackageWindows.ps1 -Refresh $job
+.\Tools\PackageVerify.ps1 -JobRoot $job
+.\Tools\PackageVerify.ps1 -JobRoot $job -Render -TimeoutSeconds 240
+```
+
+Use `-SkipTests` on the packaging script only when deferring runtime checks. The separate verifier launches the nested Win64 executable directly, so it checks the actual game process. The optional rendered pass runs offscreen and additionally checks Nanite availability and mesh data in each arena. Rendered arena tests use a fixed 120 Hz simulation step to keep screenshot stalls from advancing the jump timer. Headless checks and normal play use the regular game clock. It verifies three 1440 × 810 PNG captures per arena and profile in the case's `Saved\` folder. Run it separately from performance tests. A headless pass cannot establish image quality or frame rate.
+
+Pass `-Case Spillway-Foundry` or `-Case Lab,Surge` to the verifier to repeat specific tests after a failure. A filtered run only reports those cases.
+
+For a build failure, inspect the first compiler or cook error. For a runtime failure, use the failing test log in the named verification folder. If a profile file was manually changed, restore its exact contents from the same job's `Project\Mods` directory before repeating verification. Keep earlier jobs intact to return to a previously tested local build. This is a Development rehearsal on the build machine. Clean-machine prerequisites, distribution rights, installer signing, Shipping builds and dedicated-server packaging are separate checks.

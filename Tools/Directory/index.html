@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Local servers · ModArena</title>
+  <link rel="stylesheet" href="/style.css">
+  <script type="module" src="/browser.mjs"></script>
+</head>
+<body>
+<header>
+  <div class="wrap mast">
+    <div class="wordmark">
+      <svg viewBox="0 0 52 38" width="45" height="34" aria-hidden="true"><path d="M0 35 10 3h9l7 13L40 3h10L40 35h-9l5-16-13 12-7-12-5 16z"/></svg>
+      MODARENA
+    </div>
+    <span class="context">Local directory</span>
+    <span id="connection" class="connection">Checking</span>
+  </div>
+</header>
+<main class="wrap">
+  <div class="intro">
+    <div>
+      <h1>Server browser</h1>
+      <p id="summary" role="status">Looking for local matches…</p>
+    </div>
+    <button id="refresh" type="button">
+      <svg viewBox="0 0 24 24" width="17" height="17" aria-hidden="true"><path d="M20 11a8 8 0 1 0-1 5M20 4v7h-7"/></svg>
+      Refresh
+    </button>
+  </div>
+  <section aria-label="Filters" class="filters">
+    <label class="search"><span>Find a server</span><input id="search" type="search" placeholder="Map, profile or port" maxlength="80" autocomplete="off"></label>
+    <label><span>Playlist</span><select id="mode">
+      <option value="">All playlists</option><option value="DM">Deathmatch</option>
+      <option value="TDM">Team deathmatch</option><option value="CTF">Capture the flag</option>
+    </select></label>
+    <label class="check"><input type="checkbox" id="space">Open slots</label>
+    <label class="check"><input type="checkbox" id="match">Compatible only</label>
+  </section>
+  <p id="warning" role="status" hidden></p>
+  <div id="servers" aria-label="Local matches" role="list"></div>
+  <section id="empty" hidden>
+    <svg width="60" height="60" viewBox="0 0 60 60" aria-hidden="true"><path d="M7 9h46v16H7zM7 35h46v16H7zM13 17h5m-5 26h5m16-26h12M34 43h12"/></svg>
+    <h2 id="empty-title"></h2>
+    <p id="empty-help"></p>
+  </section>
+  <p role="status" id="notice"></p>
+  <footer><span id="build"></span><label class="check"><input id="auto" type="checkbox" checked>Refresh every 2s</label></footer>
+  <details>
+    <summary>How to join directly</summary>
+    <p>Use F9 in an arena to choose your local port and join a host. To use a copied address, enter <code>open</code> followed by a space and the address in the Unreal console. Direct connections still work when the directory is closed.</p>
+    <p>Compatible means the engine build and numeric rules match. Other installed content may differ. Check the listed switches before joining.</p>
+  </details>
+</main>
+<template id="listing">
+  <article role="listitem">
+    <div class="identity"><span class="mode"></span><h2></h2><p class="label"></p></div>
+    <div class="score"><span class="score-label"></span><strong></strong><small></small></div>
+    <div class="crowd"><span>Players</span><strong></strong><small></small></div>
+    <div class="compat"><strong></strong><p></p></div>
+    <button class="copy" type="button">Copy address</button>
+    <p class="switches"></p>
+  </article>
+</template>
+</body>
+</html>

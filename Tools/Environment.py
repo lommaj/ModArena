@@ -6,7 +6,8 @@ asset=u.EditorAssetLibrary
 tools=u.AssetToolsHelpers.get_asset_tools()
 path='/Game/Environment/Common'
 src=os.path.join(u.Paths.convert_relative_path_to_full(u.Paths.project_dir()), 'Tools', 'SurfaceSources')
-scales={'concrete':200,'rust':200,'rock':270,'gravel':246,'corrugated':180}
+soil_only=os.environ.get('MODARENA_SOIL_ONLY')=='1'
+scales={'soil':200} if soil_only else {'concrete':200,'rust':200,'rock':270,'gravel':246,'corrugated':180,'soil':200}
 def load_maps():
     tasks=[]
     for kind in scales:
@@ -129,6 +130,7 @@ return normalize(n+(slope-dot(n,slope)*n)*(1.0-.36*Wet));"""
             if expr.get_editor_property('code')!=code: expr.set_editor_property('code',code)
         asset.save_loaded_asset(mat,False)
         u.log('PROBE updated scan material')
+        build_instances(mat)
         return
     albedo=texture('Albedo','color','COLOR',-480)
     height=texture('SurfaceNormal','normal','NORMAL',-190)
@@ -144,9 +146,14 @@ return normalize(n+(slope-dot(n,slope)*n)*(1.0-.36*Wet));"""
     prop(node(u.MaterialExpressionScalarParameter,-380,730,parameter_name='Metal',default_value=0),'METALLIC')
     asset.save_loaded_asset(mat,False)
     u.log('PROBE scan material saved')
+    build_instances(mat)
+
+def build_instances(mat):
+    lib=u.MaterialEditingLibrary
     for kind,scale in scales.items():
         label='MI_'+kind
-        inst=asset.load_asset(path+'/'+label) if asset.does_asset_exist(path+'/'+label) else tools.create_asset(label,path,u.MaterialInstanceConstant,u.MaterialInstanceConstantFactoryNew())
+        if asset.does_asset_exist(path+'/'+label): continue
+        inst=tools.create_asset(label,path,u.MaterialInstanceConstant,u.MaterialInstanceConstantFactoryNew())
         lib.set_material_instance_parent(inst,mat)
         for key,channel in [('Albedo','color'),('SurfaceNormal','normal'),('SurfaceRoughness','rough')]:
             lib.set_material_instance_texture_parameter_value(inst,key,asset.load_asset(path+'/'+kind+'_'+channel))
@@ -155,10 +162,18 @@ return normalize(n+(slope-dot(n,slope)*n)*(1.0-.36*Wet));"""
         asset.save_loaded_asset(inst,False)
         u.log('PROBE saved '+label)
 
-alloy=asset.load_asset('/Game/Foundry/M_Alloy')
-if not alloy.get_editor_property('used_with_instanced_static_meshes'):
-    alloy.set_editor_property('used_with_instanced_static_meshes',True)
-    asset.save_loaded_asset(alloy,False)
-load_maps()
-for index in range(3): rock(index)
-build_material()
+if soil_only:
+    parent=asset.load_asset(path+'/M_Scan')
+    assert parent, 'Import the common material before adding the soil layer'
+    load_maps()
+    build_instances(parent)
+    assert asset.does_asset_exist(path+'/MI_soil')
+    u.log('PROBE soil-only import complete')
+else:
+    alloy=asset.load_asset('/Game/Foundry/M_Alloy')
+    if not alloy.get_editor_property('used_with_instanced_static_meshes'):
+        alloy.set_editor_property('used_with_instanced_static_meshes',True)
+        asset.save_loaded_asset(alloy,False)
+    load_maps()
+    for index in range(3): rock(index)
+    build_material()

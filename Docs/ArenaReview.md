@@ -68,3 +68,9 @@ The last command writes three 1920 × 1080 views per new arena to Saved. The two
 Pump House now has pressure gauges, valve wheels, trench grates, conduit and suspended cables. Spillway has numbered floodgates, depth markings, work lights and access ladders. The new fittings use instanced geometry with collision disabled. The green case with illuminated crosses replaces the placeholder pickup.
 
 The arena smoke test also switches camera treatment, toggles the HUD, compares aim direction and FOV, adjusts sensitivity, toggles inversion and resets the preferences without writing to the player's settings.
+
+## Input regression
+
+A press up to 120 ms before landing queues the next jump. Holding Space continues hopping. Air acceleration adds velocity along the requested direction and preserves perpendicular momentum. On the floor, a turn cannot add speed above the run limit, but incoming excess momentum can decay through friction.
+
+The arena test compares diagonal speed to forward speed and verifies a perpendicular airborne input increases speed. It sweeps yaw at 690 degrees per second with changing pitch under each lens preset and compares the camera to the controller every frame. A short jump buffer is exercised immediately before landing. Player sign-off on the feel of these changes remains open.

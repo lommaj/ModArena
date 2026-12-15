@@ -31,6 +31,11 @@ void AImpactRig::SimulatePart(FMotion& M)
         FQuat::FindBetweenNormals(FVector::UpVector,Axis));
     C->SetCollisionProfileName(TEXT("PhysicsActor"));
     C->SetCollisionResponseToChannel(ECC_Visibility,ECR_Ignore);
+    if(!LabMode){
+        C->SetCollisionResponseToAllChannels(ECR_Ignore);
+        C->SetCollisionResponseToChannel(ECC_WorldStatic,ECR_Block);
+        C->SetCollisionResponseToChannel(ECC_WorldDynamic,ECR_Block);
+    }
     C->SetCanEverAffectNavigation(false);
     C->SetHiddenInGame(true);
     C->SetLinearDamping(.12f);

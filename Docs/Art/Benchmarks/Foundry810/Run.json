@@ -1,0 +1,62 @@
+{
+  "utc": "2026-12-15T23:02:56.9020183Z",
+  "commit": "b8e31973e524c1dcbd1dc4b6d78c97d5182b7fd8",
+  "sourceStatus": [
+    " M Source/ModArena/ArenaDetail.cpp",
+    " M Source/ModArena/ArenaHUD.cpp",
+    " M Source/ModArena/ArenaMode.cpp",
+    " M Source/ModArena/ArenaMode.h",
+    " M Source/ModArena/ArenaReview.cpp",
+    " M Source/ModArena/ArenaRunner.cpp",
+    " M Source/ModArena/Environment.cpp",
+    " M Source/ModArena/Foundry.cpp",
+    " M Source/ModArena/GoreLab.cpp",
+    " M Source/ModArena/GoreLab.h",
+    " M Source/ModArena/LabBodies.cpp",
+    " M Source/ModArena/LabGlass.cpp",
+    " M Source/ModArena/LabPreview.cpp",
+    " M Source/ModArena/LabView.cpp",
+    " M Source/ModArena/ModArena.Build.cs",
+    " M Source/ModArena/PumpHouse.cpp",
+    " M Source/ModArena/Spillway.cpp",
+    "?? Source/ModArena/ArenaBenchmark.cpp",
+    "?? Source/ModArena/ArenaBots.cpp",
+    "?? Source/ModArena/ArenaMenu.cpp",
+    "?? Source/ModArena/ArenaSession.cpp",
+    "?? Source/ModArena/Conversion/",
+    "?? Source/ModArena/ImpactEvent.h",
+    "?? Source/ModArena/LabGauntlet.cpp",
+    "?? Source/ModArena/LabImpacts.cpp",
+    "?? Source/ModArena/LabRigProfile.cpp",
+    "?? Source/ModArena/LabRigProfile.h",
+    "?? Source/ModArena/LabTimber.cpp",
+    "?? Source/ModArena/ModManifest.cpp",
+    "?? Source/ModArena/ModManifest.h",
+    "?? Source/ModArenaServer.Target.cs"
+  ],
+  "dllSHA256": "F4E803159B9FE1F55C93904632F930859C1F03F24EF3BA85F8606AB1CBAC41DC",
+  "cpu": {
+    "Name": "13th Gen Intel(R) Core(TM) i7-13700K",
+    "NumberOfCores": 16,
+    "NumberOfLogicalProcessors": 24
+  },
+  "gpu": [
+    {
+      "Name": "Virtual Desktop Monitor",
+      "DriverVersion": "13.50.53.699"
+    },
+    {
+      "Name": "NVIDIA GeForce RTX 3090",
+      "DriverVersion": "32.0.16.2124"
+    }
+  ],
+  "os": {
+    "Caption": "Microsoft Windows 11 Pro",
+    "BuildNumber": "26300",
+    "TotalVisibleMemorySize": 66913764
+  },
+  "resolution": "1440x810",
+  "warmupSeconds": 1.5,
+  "seed": 7919,
+  "measurement": "Observational"
+}

@@ -1,0 +1,107 @@
+#include "ArenaMode.h"
+#include "Misc/EngineVersion.h"
+#include "Dom/JsonObject.h"
+#include "Serialization/JsonSerializer.h"
+#include "Tasks/Pipe.h"
+#include "Misc/FileHelper.h"
+#include "HAL/FileManager.h"
+
+struct FArenaStatsWriter
+{
+    UE::Tasks::FPipe Pipe{TEXT("Arena stats")};
+    FString Session=FGuid::NewGuid().ToString(EGuidFormats::Digits);
+    FString Path=FPaths::ProjectSavedDir()/TEXT("Stats")/(Session+TEXT(".jsonl"));
+    std::atomic<int32> Pending{0};
+    std::atomic<int32> Dropped{0};
+    int32 Sequence=0;
+    ~FArenaStatsWriter(){
+        Pipe.WaitUntilEmpty();
+        UE_LOG(LogTemp,Display,TEXT("STATS finished events=%d dropped=%d"),Sequence,Dropped.load());
+    }
+};
+
+void AArenaMode::BeginStats()
+{
+    if(!FParse::Param(FCommandLine::Get(),TEXT("ArenaStats"))) return;
+    StatsWriter=MakeShared<FArenaStatsWriter>();
+    IFileManager::Get().MakeDirectory(*FPaths::GetPath(StatsWriter->Path),true);
+    UE_LOG(LogTemp,Display,TEXT("STATS session=%s"),*StatsWriter->Session);
+    Record(TEXT("round.open"));
+    Record(TEXT("mod.active"),nullptr,Match->Rules.Goal);
+}
+
+void AArenaMode::Record(const TCHAR* Event,AArenaRunner* Player,int32 Value,int32 ActorId)
+{
+    auto* Out=StatsWriter.Get();
+    if(!Out || !Match) return;
+    const int32 Seq=++Out->Sequence;
+    if(Out->Pending.load()>=512){++Out->Dropped; return;}
+    auto* Card=Player ? Player->Scorecard() : nullptr;
+    const auto Row=MakeShared<FJsonObject>();
+    Row->SetNumberField(TEXT("version"),1);
+    Row->SetStringField(TEXT("session"),Out->Session);
+    Row->SetNumberField(TEXT("seq"),Seq);
+    Row->SetNumberField(TEXT("ms"),FMath::RoundToInt(Match->Elapsed*1000.f));
+    Row->SetStringField(TEXT("event"),Event);
+    Row->SetNumberField(TEXT("actor"),Card ? Card->GetPlayerId() : ActorId);
+    Row->SetNumberField(TEXT("value"),Value);
+    Row->SetStringField(TEXT("map"),Match->Layout);
+    Row->SetStringField(TEXT("profile"),Match->Rules.Title);
+    ++Out->Pending;
+    Out->Pipe.Launch(TEXT("Arena stats write"),[Out,Row](){
+        FString Line;
+        const auto Writer=TJsonWriterFactory<TCHAR,TCondensedJsonPrintPolicy<TCHAR>>::Create(&Line);
+        if(!FJsonSerializer::Serialize(Row,Writer) ||
+            !FFileHelper::SaveStringToFile(Line+TEXT("\n"),*Out->Path,FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM,
+                &IFileManager::Get(),FILEWRITE_Append|FILEWRITE_AllowRead)) ++Out->Dropped;
+        --Out->Pending;
+    });
+}
+
+void AArenaMode::EndPlay(const EEndPlayReason::Type Reason)
+{
+    if(ListingPort) Heartbeat(0,true);
+    Record(TEXT("round.close"));
+    StatsWriter.Reset();
+    Super::EndPlay(Reason);
+}
+
+void AArenaMode::Heartbeat(float Dt,bool bClose)
+{
+    if(!ListingPort || (!bClose && (ListingTime-=Dt)>0)) return;
+    ListingTime=2;
+    const FString Dir=FPaths::ProjectSavedDir()/TEXT("Directory");
+    IFileManager::Get().MakeDirectory(*Dir,true);
+    const FString Path=Dir/(FString::FromInt(ListingPort)+TEXT(".json"));
+    const auto Row=MakeShared<FJsonObject>();
+    Row->SetNumberField(TEXT("version"),1);
+    Row->SetBoolField(TEXT("listed"),!bClose);
+    Row->SetNumberField(TEXT("port"),ListingPort);
+    if(!bClose){
+        FIntPoint Scores=Match->TeamScores;
+        if(!Match->TeamGame()){
+            for(auto& P:Players){
+                if(!P->Scorecard()) continue;
+                const int32 Points=P->Scorecard()->Frags;
+                if(Points>Scores.X){Scores.Y=Scores.X; Scores.X=Points;}
+                else if(Points>Scores.Y) Scores.Y=Points;
+            }
+        }
+        Row->SetStringField(TEXT("map"),Match->Layout);
+        Row->SetStringField(TEXT("playlist"),Match->Playlist);
+        Row->SetStringField(TEXT("profile"),Match->Rules.Title);
+        Row->SetStringField(TEXT("rulesHash"),Match->Rules.Digest);
+        Row->SetStringField(TEXT("build"),FEngineVersion::Current().ToString(EVersionComponent::Changelist));
+        Row->SetNumberField(TEXT("switches"),Match->Rules.Switches);
+        Row->SetNumberField(TEXT("players"),Players.Num());
+        Row->SetNumberField(TEXT("capacity"),ListingLimit);
+        Row->SetNumberField(TEXT("scoreA"),Scores.X);
+        Row->SetNumberField(TEXT("scoreB"),Scores.Y);
+        Row->SetNumberField(TEXT("goal"),Match->Rules.Goal);
+    }
+    FString Line;
+    const auto Writer=TJsonWriterFactory<TCHAR,TCondensedJsonPrintPolicy<TCHAR>>::Create(&Line);
+    if(!FJsonSerializer::Serialize(Row,Writer) ||
+        !FFileHelper::SaveStringToFile(Line,*Path,FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM))
+        UE_LOG(LogTemp,Warning,TEXT("DIRECTORY failed to write port %d"),ListingPort);
+}

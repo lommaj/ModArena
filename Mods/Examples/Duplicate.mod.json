@@ -1,0 +1,19 @@
+{
+  "api": 1,
+  "id": "Duplicate",
+  "version": "1.0.0",
+  "kind": "rules",
+  "entry": "Duplicate.ini",
+  "author": "ModArena",
+  "rights": "Project-authored numeric rules. No third-party assets included.",
+  "dependencies": [
+    {
+      "id": "Base",
+      "version": "1.0.0"
+    },
+    {
+      "id": "base",
+      "version": "1.0.0"
+    }
+  ]
+}

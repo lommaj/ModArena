@@ -14,7 +14,7 @@
 #include "InputKeyEventArgs.h"
 
 namespace {
-void SoundCue(UWorld* World,float Hz,float Length,float Noise)
+void SoundCue(UWorld* World,float Hz,float Length,float Noise,float Volume)
 {
     if(!World->AllowAudioPlayback()) return;
     constexpr int Rate=24000;
@@ -28,18 +28,29 @@ void SoundCue(UWorld* World,float Hz,float Length,float Noise)
     auto* Wave=NewObject<USoundWaveProcedural>();
     Wave->SetSampleRate(Rate); Wave->NumChannels=1; Wave->Duration=Length;
     Wave->QueueAudio(reinterpret_cast<const uint8*>(PCM.GetData()),PCM.Num()*2);
-    if(auto* Audio=UGameplayStatics::SpawnSound2D(World,Wave,.5f)) Audio->StopDelayed(Length+.02f);
+    if(auto* Audio=UGameplayStatics::SpawnSound2D(World,Wave,.5f*Volume)) Audio->StopDelayed(Length+.02f);
 }
+}
+
+void AArenaRunner::Feedback_Implementation(uint8 Kind)
+{
+    Cue=Kind;
+    CueTime=.55f;
+    if(Kind==1 || Kind==3) Confirm=.17f;
+    if(Kind==2) Hurt=.32f;
+    const float Hz[]={0,720,82,980,460,155,690,1150};
+    if(Volume>0 && Kind<UE_ARRAY_COUNT(Hz)) SoundCue(GetWorld(),Hz[Kind],Kind==5?.32f:.15f,Kind==2?.45f:.15f,Volume);
 }
 
 void AArenaMode::AddOpponent(FVector Start)
 {
-    if(Match->FreeRun) return;
+    if(Match->FreeRun || Match->TeamGame()) return;
     auto* Bot=GetWorld()->SpawnActor<AImpactRig>(RigClass);
     Bot->Origin=Start;
     Bot->Intensity=Match->Rules.Spray;
     int Index=Bots.Add(Bot);
     Stats.AddDefaulted();
+    Guides.Add(nullptr);
     RespawnBot(Index);
 }
 
@@ -50,7 +61,8 @@ void AArenaMode::RespawnBot(int32 Index)
     Bot->Rebuild();
     Bot->Body->SetCollisionResponseToChannel(ECC_Pawn,ECR_Ignore);
     if(Index>0) Bot->Body->PlayAnimation(Strafe,true);
-    Stats[Index]={100,0,2.f+.65f*Index};
+    Stats[Index]={100,0,2.f+.65f*Index,Stats[Index].Life+1};
+    if(Index>0) SetupGuide(Index);
 }
 
 int32 AArenaMode::ImpactDamage_Implementation(FName Joint,bool Heavy)
@@ -58,14 +70,36 @@ int32 AArenaMode::ImpactDamage_Implementation(FName Joint,bool Heavy)
     return Joint=="head"?110:(Heavy?105:36);
 }
 
+bool AArenaMode::TraceArenaPulse(FVector Start,FVector End,AArenaRunner* Who,FHitResult& Hit)
+{
+    FCollisionQueryParams Q(SCENE_QUERY_STAT(Pulse),false,Who);
+    GetWorld()->LineTraceSingleByChannel(Hit,Start,End,ECC_Visibility,Q);
+    if(!Match->Window || Hit.GetActor()!=Match->Window || !(Match->Rules.Switches&FArenaRules::Penetration)) return false;
+    // Only the scripted breakable window may be crossed. World geometry always stops the pulse.
+    Q.AddIgnoredActor(Match->Window);
+    GetWorld()->LineTraceSingleByChannel(Hit,Start,End,ECC_Visibility,Q);
+    return true;
+}
+
+bool AArenaMode::BoostFromContact(AArenaRunner* Who,const FHitResult& Hit)
+{
+    if(!(Match->Rules.Switches&FArenaRules::RocketJump) || !Hit.bBlockingHit ||
+       Hit.ImpactNormal.Z<.55 || FVector::DistSquared(Who->GetActorLocation(),Hit.ImpactPoint)>220.*220. ||
+       Hit.ImpactPoint.Z>=Who->GetActorLocation().Z-35 || Cast<APawn>(Hit.GetActor())) return false;
+    const FVector Away=(Who->GetActorLocation()-Hit.ImpactPoint).GetSafeNormal2D();
+    Who->LaunchCharacter(Away*410.+FVector(0,0,990),false,true);
+    return true;
+}
+
 void AArenaMode::Pulse(AArenaRunner* Who,bool Heavy)
 {
-    if(!Match || Match->Frags>=Match->Rules.Goal) return;
+    if(!Match || Match->Winner>=0 || Match->Warmup>0 || !Players.Contains(Who) || Who->Health<=0) return;
     FVector Start=Who->Eyes->GetComponentLocation();
     FVector Aim=Who->GetControlRotation().Vector();
     FHitResult Hit;
-    FCollisionQueryParams Q(SCENE_QUERY_STAT(Pulse),false,Who);
-    GetWorld()->LineTraceSingleByChannel(Hit,Start,Start+Aim*8000,ECC_Visibility,Q);
+    const bool Through=TraceArenaPulse(Start,Start+Aim*8000,Who,Hit);
+    if(Through) BreakWindow();
+    if(Heavy) BoostFromContact(Who,Hit);
     const FVector From=Start+Who->GetControlRotation().RotateVector({45,17,-16});
     const FVector End=Hit.bBlockingHit?Hit.ImpactPoint:Start+Aim*4000;
     if(!Trail) Trail=Panel(From,FVector(1),FLinearColor::White,6,false);
@@ -75,7 +109,19 @@ void AArenaMode::Pulse(AArenaRunner* Who,bool Heavy)
     Trail->SetVisibility(true);
     Trail->SetVectorParameterValueOnMaterials(TEXT("Tint"),Heavy?FVector(1,.26,.04):FVector(.08,.77,1));
     TrailTime=Heavy?.102f:.055f;
-    SoundCue(GetWorld(),Heavy?155:460,Heavy?.32f:.14f,.39f);
+    Who->Feedback(Heavy?5:4);
+    if(Match->Window && Hit.GetActor()==Match->Window){
+        BreakWindow();
+        Who->Feedback(1);
+        return;
+    }
+    if(auto* Target=Cast<AArenaRunner>(Hit.GetActor())){
+        if(Target->Health>0){
+            Who->Feedback(1);
+            HurtPlayer(Target,Heavy?105:36,Who);
+        }
+        return;
+    }
     const int Id=Bots.IndexOfByKey(Cast<AImpactRig>(Hit.GetActor()));
     if(Id==INDEX_NONE || Hit.BoneName.IsNone()) return;
     AImpactRig* Rig=Bots[Id];
@@ -84,25 +130,33 @@ void AArenaMode::Pulse(AArenaRunner* Who,bool Heavy)
     bool Alive=S.HP>0;
     int Damage=FMath::Clamp(ImpactDamage(Joint,Heavy),0,500);
     S.HP-=Damage;
-    Rig->Strike(Hit.BoneName,Hit.ImpactPoint,Heavy || S.HP<=0);
-    Who->Confirm=.17f;
+    ++Sequence;
+    const bool Cut=Heavy || S.HP<=0;
+    Match->Impact(Id,S.Life,Hit.BoneName,Hit.ImpactPoint,Hit.ImpactNormal,Sequence,Cut);
+    const float Amount=Who->EffectScale(Match->Rules.Spray);
+    Rig->PresentImpact(FArenaImpact{Hit.BoneName,Hit.ImpactPoint,Hit.ImpactNormal,Amount,Sequence*7919u,Sequence,Cut});
+    Who->Feedback(1);
     if(!Alive || S.HP>0) return;
     if(Heavy && Joint.IsNone()){
         for(FName Extra:{FName("upperarm_r"),FName("upperarm_l"),FName("head")})
-            Rig->Strike(Extra,Hit.ImpactPoint,true);
+        {
+            ++Sequence;
+            Match->Impact(Id,S.Life,Extra,Hit.ImpactPoint,Hit.ImpactNormal,Sequence,true);
+            Rig->PresentImpact(FArenaImpact{Extra,Hit.ImpactPoint,Hit.ImpactNormal,Amount,Sequence*7919u,Sequence,true});
+        }
     }
+    // A listen host sees their own presentation preference even when a remote player scores.
+    AArenaRunner* Viewer=nullptr;
+    for(const auto& Player:Players) if(Player->IsLocallyControlled()){Viewer=Player;break;}
+    Rig->PresentElimination(Viewer && Viewer->EffectsPreset==2 && !Viewer->bReduced,uint32(S.Life)*7919u+uint32(Id));
     Rig->Collapse(Aim*(Heavy?485:260)+FVector(0,0,175));
     S.Respawn=3.25f;
-    Match->Frags++;
-    OnFrag(Match->Frags);
-    if(Match->Frags>=Match->Rules.Goal) OnRoundComplete();
-    SoundCue(GetWorld(),980,.22f,.15f);
+    Award(Who);
 }
 
 void AArenaMode::SimulateBots(float Dt)
 {
-    const FVector Player=Runner->GetActorLocation();
-    const float Now=Match->Elapsed;
+
     for(int i=0;i<Bots.Num();++i){
         auto& S=Stats[i];
         AImpactRig* Rig=Bots[i];
@@ -111,21 +165,26 @@ void AArenaMode::SimulateBots(float Dt)
             if(S.Respawn<=0) RespawnBot(i);
             continue;
         }
-        FVector Pos=Rig->Origin;
-        if(i>0){
-            const float Angle=Now*(1.3f+.12f*i)+i*2;
-            Pos.Y+=FMath::Sin(Angle)*(i==3?515:175);
-            Rig->Body->SetPlayRate(FMath::Cos(Angle)>0?-1.f:1.f);
+        const FVector Pos=i && Guides[i]?Guides[i]->GetActorLocation()-FVector(0,0,90.15):Rig->Origin;
+        AArenaRunner* Target=nullptr;
+        double Best=DBL_MAX;
+        for(AArenaRunner* P:Players){
+            if(P->Health<=0 || P->Grace>0) continue;
+            double Dist=FVector::DistSquared(Pos,P->GetActorLocation());
+            if(Dist<Best){Target=P; Best=Dist;}
         }
+        if(!Target) continue;
+        const bool Visible=Steer(i,Target,Dt);
+        const FVector Player=Target->GetActorLocation();
         FVector Dir=Player-Pos;
         Rig->Body->SetWorldLocationAndRotation(Pos,FRotator(0,Dir.Rotation().Yaw-90,0));
         S.Next-=Dt;
-        if(S.Next>0) continue;
-        S.Next=Match->Rules.BotDelay+.2f*i;
+        if(S.Next>0 || !Visible || (i && S.Intent==EIntent::Cover)) continue;
+        S.Next=(Match->Rules.BotDelay+.2f*i)*(bHard?.7f:1.f);
         FVector Hand=Pos+FVector(0,0,120);
-        FVector V=(Player-Hand).GetSafeNormal();
+        FVector V=(Player-Hand+(bHard?Target->GetVelocity()*.18:Decisions.VRand()*35)).GetSafeNormal();
         auto* Orb=Panel(Hand+V*55,FVector(24),{1,.095f,.01f},12,false);
-        Orb->SetStaticMesh(Sphere);
+        Orb->SetStaticMesh(Match->Sphere);
         Orbs.Add({Orb,V*565,5});
     }
     for(int i=Orbs.Num()-1;i>=0;--i){
@@ -136,20 +195,8 @@ void AArenaMode::SimulateBots(float Dt)
         FCollisionQueryParams Params;
         for(AImpactRig* Bot:Bots) Params.AddIgnoredActor(Bot);
         bool Blocked=GetWorld()->LineTraceSingleByChannel(Hit,A,B,ECC_Visibility,Params);
-        bool Touched=FMath::PointDistToSegment(Player,A,B)<55;
-        if(Touched && (!Blocked || Hit.GetActor()==Runner)){
-            Runner->Health-=14;
-            Runner->Hurt=.32f;
-            SoundCue(GetWorld(),82,.24f,.45f);
-            if(Runner->Health<=0){
-                Match->Deaths++;
-                Runner->Health=100;
-                Runner->GetCharacterMovement()->StopMovementImmediately();
-                Runner->SetActorLocation(Spawn);
-                Runner->GetController()->SetControlRotation(FRotator(-4,0,0));
-            }
-        }
-        if(Orb.TTL<=0 || Blocked || Touched){
+        if(auto* Player=Cast<AArenaRunner>(Hit.GetActor()); Player && !bNetProof) HurtPlayer(Player,14);
+        if(Orb.TTL<=0 || Blocked){
             Orb.Visual->DestroyComponent();
             Orbs.RemoveAtSwap(i);
         }else Orb.Visual->SetWorldLocation(B);
@@ -159,42 +206,103 @@ void AArenaMode::SimulateBots(float Dt)
 void AArenaMode::Tick(float Dt)
 {
     Super::Tick(Dt);
-    if(!Runner || !Match) return;
+    if(!Match || !Match->Ready) return;
+    Players.RemoveAll([](const auto& P){return !IsValid(P.Get()) || !P->GetController();});
+    if(GetNetMode()==NM_DedicatedServer && !bNetProof) UpdateHost(Dt);
+    if(ListingPort) Heartbeat(Dt);
+    if(bNetProof) NetProof(Dt);
+    if(Players.IsEmpty()) return;
     if(TrailTime>0 && (TrailTime-=Dt)<=0 && Trail) Trail->SetVisibility(false);
-    if(CourseTest){ RunCourse(Dt); return; }
-    if(PhotoTest){ Survey(Dt); return; }
-    if(Automated) RunChecks(Dt);
-    if(Match->Frags>=Match->Rules.Goal) return;
+    if(CourseTest && Runner){ RunCourse(Dt); return; }
+    if(PhotoTest && Runner){ Survey(Dt); return; }
+    if(bBotTest){RunBotTest(Dt);return;}
+    if(bSwitchTest){RunSwitchTest(Dt);return;}
+    if(bFxTest){RunFxTest(Dt);return;}
+    if(bMenuTest){RunMenuTest(Dt);return;}
+    if(bBotMatch) RunBotMatch(Dt);
+    if(Automated && Runner) RunChecks(Dt);
+    if(Match->Winner>=0) return;
+    if(Match->Warmup>0){Match->Warmup=FMath::Max(0.f,Match->Warmup-Dt); return;}
     Match->Elapsed+=Dt;
-    const FVector Loc=Runner->GetActorLocation();
-    PadDelay-=Dt;
-    for(FVector Pad:Pads){
-        if(PadDelay<=0 && Loc.Z<Pad.Z+120 && FVector::Dist2D(Loc,Pad)<115){
-            Runner->LaunchCharacter({Runner->GetVelocity().X*.4f,FMath::Sign(Pad.Y)*480,1270},true,true);
-            SoundCue(GetWorld(),690,.42f,.08f);
-            PadDelay=.7f;
+    UpdateObjectives(Dt);
+    if(Match->PaneBroken && (PaneReset-=Dt)<=0){
+        Match->PaneBroken=false;
+        Match->OnPane();
+    }
+    PickupTime-=Dt;
+    for(AArenaRunner* P:Players){
+        if(P->Health<=0){
+            P->Respawn-=Dt;
+            if(P->Respawn<=0) ResetRunner(P);
+            continue;
         }
+        P->Grace-=Dt;
+        const FVector Loc=P->GetActorLocation();
+        P->PadDelay-=Dt;
+        for(FVector Pad:Pads){
+            if(P->PadDelay<=0 && Loc.Z<Pad.Z+120 && FVector::Dist2D(Loc,Pad)<115){
+                P->LaunchCharacter({P->GetVelocity().X*.4f,FMath::Sign(Pad.Y)*480,1270},true,true);
+                P->Feedback(6);
+                Record(TEXT("movement.pad"),P);
+                P->PadDelay=.7f;
+            }
+        }
+        ClaimSupply(P,Loc);
+        if(Loc.Z<-600) ResetRunner(P);
     }
     if(HealthItem){
-        PickupTime-=Dt;
-        if(HealthItem->IsVisible()!=(PickupTime<=0)) HealthItem->SetVisibility(PickupTime<=0,true);
+        Match->PickupAvailable=PickupTime<=0;
+        if(HealthItem->IsVisible()!=Match->PickupAvailable) HealthItem->SetVisibility(Match->PickupAvailable,true);
         HealthItem->SetWorldRotation(FRotator(0,Match->Elapsed*49,0));
-        if(PickupTime<=0 && Runner->Health<100 && FVector::Dist(Loc,HealthItem->GetComponentLocation())<100){
-            Runner->Health=FMath::Min(100,Runner->Health+35);
-            PickupTime=9;
-            HealthItem->SetVisibility(false,true);
-            SoundCue(GetWorld(),1150,.38f,.02f);
-        }
     }
     SimulateBots(Dt);
+    if(GetNetMode()!=NM_Standalone && (NextSnapshot-=Dt)<=0){
+        NextSnapshot=.05f;
+        Match->Snapshot.SetNum(Bots.Num());
+        for(int i=0;i<Bots.Num();++i){
+            auto& Frame=Match->Snapshot[i];
+            Frame.Location=Bots[i]->Body->GetComponentLocation();
+            Frame.Yaw=Bots[i]->Body->GetComponentRotation().Yaw;
+            Frame.Down=Stats[i].HP<=0;
+            Frame.Life=Stats[i].Life;
+        }
+        Match->OrbPositions.Reset();
+        for(auto& O:Orbs) if(O.Visual.IsValid()) Match->OrbPositions.Add(O.Visual->GetComponentLocation());
+    }
+}
+
+bool AArenaMode::ClaimSupply(AArenaRunner* P,FVector Position)
+{
+    if(!HealthItem || PickupTime>0 || P->Health<=0 || P->Health>=100 ||
+        FVector::Distance(Position,HealthItem->GetComponentLocation())>=100) return false;
+    Record(TEXT("pickup.health"),P,FMath::Min(35,100-P->Health));
+    P->Health=FMath::Min(100,P->Health+35);
+    PickupTime=9;
+    P->Feedback(7);
+    return true;
 }
 
 void AArenaMode::RunChecks(float Dt)
 {
-    CheckTime+=Dt;
+    if(Stage==10 || Stage==11){
+        const bool Field=Stage==11;
+        if(Runner->bFieldCamera!=Field) Runner->SetFieldCamera(Field);
+        if(CheckTime>0 && !Runner->Eyes->GetComponentRotation().Equals(Runner->GetControlRotation(),.1))
+            UE_LOG(LogTemp,Error,TEXT("ARENA rapid aim failed field=%d"),Field);
+        Runner->GetController()->SetControlRotation(FRotator(42*FMath::Sin(21*CheckTime),CheckTime*690.,0));
+    }
+    // Ignore startup shader stalls until the character has actually settled.
+    if(Stage==0 && !Runner->GetCharacterMovement()->IsMovingOnGround()){
+        if((Lap+=FMath::Min(Dt,.05f))>5.f){
+            UE_LOG(LogTemp,Error,TEXT("ARENA startup floor timeout"));
+            FPlatformMisc::RequestExit(false);
+        }
+        return;
+    }
+    CheckTime+=FMath::Min(Dt,.1f);
     if(CheckTime<.4f) return;
     CheckTime=0;
-    UE_LOG(LogTemp,Display,TEXT("ARENA check %d at %s score=%d"),Stage,*Runner->GetActorLocation().ToString(),Match->Frags);
+    UE_LOG(LogTemp,Display,TEXT("ARENA check %d at %s score=%d"),Stage,*Runner->GetActorLocation().ToString(),Runner->Scorecard()->Frags);
     if(FParse::Param(FCommandLine::Get(),TEXT("ArenaShots")) && (Stage==0 || Stage==2 || Stage==6))
         FScreenshotRequest::RequestScreenshot(FPaths::ProjectSavedDir()/FString::Printf(TEXT("Arena%d.png"),Stage),true,false);
     auto Input=[&](const FKey& Key,bool Down){
@@ -206,13 +314,16 @@ void AArenaMode::RunChecks(float Dt)
     case 0:{
         auto& R=Match->Rules;
         FVector V=UArenaMovement::Accelerate({R.Speed,0,0},{0,1,0},false,.01f,R);
+        FVector Diagonal=FVector::ZeroVector;
+        for(int i=0;i<120;++i) Diagonal=UArenaMovement::Accelerate(Diagonal,{1,1,0},true,1.f/120,R);
+        if(FMath::Abs(Diagonal.Size2D()-R.Speed)>.01) UE_LOG(LogTemp,Error,TEXT("ARENA diagonal acceleration failed"));
         if(V.Size2D()<=R.Speed || !Runner->GetCharacterMovement()->IsMovingOnGround() || Bots.Num()!=4)
             UE_LOG(LogTemp,Error,TEXT("ARENA movement or spawn failed"));
         break;
     }
     case 1: Runner->ServerPulse(true); break;
     case 2:
-        if(Match->Frags!=1 || !Bots[0]->Fallen) UE_LOG(LogTemp,Error,TEXT("ARENA impact failed"));
+        if(Runner->Scorecard()->Frags!=1 || !Bots[0]->Fallen) UE_LOG(LogTemp,Error,TEXT("ARENA impact failed"));
         Runner->Jump();
         break;
     case 3:
@@ -275,7 +386,104 @@ void AArenaMode::RunChecks(float Dt)
         break;
     case 11:
         if(Stats[0].HP<=0) UE_LOG(LogTemp,Error,TEXT("ARENA respawn failed"));
+        Runner->ToggleMenu();
+        Runner->SelectMenu(7);
+        Runner->SelectMenu(8,-1);
+        Runner->SelectMenu(9,-1);
+        if(!Runner->bMenu || !Runner->bContrast || !Runner->bReduced || Runner->Volume>.71f)
+            UE_LOG(LogTemp,Error,TEXT("ARENA menu input failed"));
+        Runner->ToggleMenu();
+        if(Match->Window){
+            FHitResult Hit;
+            const FVector P=Match->Window->PaneCenter;
+            if(!GetWorld()->LineTraceSingleByChannel(Hit,P-FVector(0,90,0),P+FVector(0,90,0),ECC_Visibility) ||
+                Hit.GetActor()!=Match->Window) UE_LOG(LogTemp,Error,TEXT("ARENA glass trace failed"));
+            const int32 SavedBits=Match->Rules.Switches;
+            Match->Rules.Switches=0;
+            if(TraceArenaPulse(P-FVector(0,90,0),P+FVector(0,90,0),Runner,Hit) || Hit.GetActor()!=Match->Window)
+                UE_LOG(LogTemp,Error,TEXT("ARENA solid glass rule failed"));
+            Match->Rules.Switches=FArenaRules::Penetration;
+            if(!TraceArenaPulse(P-FVector(0,90,0),P+FVector(0,90,0),Runner,Hit) || Hit.GetActor()==Match->Window)
+                UE_LOG(LogTemp,Error,TEXT("ARENA pass through rule failed"));
+            Match->Rules.Switches=SavedBits;
+            BreakWindow();
+        }
+        break;
+    case 12:{
+        if(Match->Window){
+            if(!Match->PaneBroken || !Match->Window->Released || Match->Window->WaveRadius<120) UE_LOG(LogTemp,Error,TEXT("ARENA glass release failed"));
+            PaneReset=.01f;
+        }
+        const int32 Deaths=Runner->Scorecard()->Deaths;
+        HurtPlayer(Runner,150);
+        HurtPlayer(Runner,150);
+        if(Runner->Health || Runner->Scorecard()->Deaths!=Deaths+1) UE_LOG(LogTemp,Error,TEXT("ARENA repeated damage failed"));
+        break;
+    }
+    case 15:
+        Runner->GetController()->SetControlRotation(FRotator(-4,0,0));
+        Runner->GetCharacterMovement()->StopMovementImmediately();
+        Runner->GetCharacterMovement()->SetMovementMode(MOVE_Falling);
+        Runner->SetActorLocation(Spawn+FVector(0,0,4));
+        Runner->GetCharacterMovement()->Velocity.Z=-300;
+        Runner->bPractice=false;
+        Runner->JumpQueue=.12f;
+        break;
+    case 16:{
+        if(Runner->GetActorLocation().Z<Spawn.Z+15) UE_LOG(LogTemp,Error,TEXT("ARENA jump buffer failed"));
+        if(Runner->Health<=0 || Match->PaneBroken || (Match->Window && !Match->Window->Glass.IsValid()))
+            UE_LOG(LogTemp,Error,TEXT("ARENA reset failed"));
+        const int32 Goal=Match->Rules.Goal;
+        for(int i=0;i<Goal+1;++i) Award(Runner);
+        if(Runner->Scorecard()->Frags!=Goal || Match->Winner!=Runner->Scorecard()->GetPlayerId())
+            UE_LOG(LogTemp,Error,TEXT("ARENA winner failed"));
         UE_LOG(LogTemp,Display,TEXT("ARENA complete"));
         FPlatformMisc::RequestExit(false); break;
+    }
+    }
+}
+
+void AArenaMode::RunFxTest(float Dt)
+{
+    auto* P=Players[0].Get();
+    P->bPractice=true;
+    if((CheckTime+=Dt)<.42f || Bots.IsEmpty()) return;
+    CheckTime=0;
+    if(Stage==0){
+        Match->Warmup=1;
+        HurtPlayer(P,100);
+        Award(P);
+        if(P->Health!=100 || P->Scorecard()->Frags!=0) UE_LOG(LogTemp,Error,TEXT("PRESET warm-up changed outcome"));
+        Match->Warmup=0;
+        Match->Rules.Goal=16;
+    }
+    auto* Rig=Bots[0].Get();
+    const int Preset=Stage%4;
+    RespawnBot(0);
+    P->EffectsPreset=Preset;
+    P->bReduced=Preset==0;
+    if(!Rig->SoftPieces.IsEmpty() || Rig->Effects.Num()>24 || Rig->DropMeshes.Num() || Rig->Stains.Num() || Rig->Flying.Num())
+        UE_LOG(LogTemp,Error,TEXT("PRESET respawn retained effects"));
+    // Play the same contact and seed at each intensity on a fresh rig.
+    const FVector Point=Rig->Body->GetBoneLocation(TEXT("lowerarm_l"));
+    const float Amount=P->EffectScale(Match->Rules.Spray);
+    const FArenaImpact Event{TEXT("lowerarm_l"),Point,FVector(-1,0,0),Amount,7919u,++Sequence,true};
+    if(!Rig->PresentImpact(Event) || Rig->PresentImpact(Event) || Rig->Removed.Num()!=1)
+        UE_LOG(LogTemp,Error,TEXT("PRESET presentation replay"));
+    const int Before=P->Scorecard()->Frags;
+    if(Before!=Stage) UE_LOG(LogTemp,Error,TEXT("PRESET presentation changed score"));
+    P->GetController()->SetControlRotation((Rig->Body->GetBoneLocation("spine_03")-P->Eyes->GetComponentLocation()).Rotation());
+    Pulse(P,true);
+    Pulse(P,true);
+    if(P->Scorecard()->Frags!=Before+1) UE_LOG(LogTemp,Error,TEXT("PRESET duplicate elimination"));
+    if(Rig->SoftPieces.Num()!=(Preset==2?8:0))
+        UE_LOG(LogTemp,Error,TEXT("PRESET soft fragments mismatch preset=%d num=%d"),Preset,Rig->SoftPieces.Num());
+    const int Count=Rig->Effects.Num()+Rig->DropMeshes.Num()+Rig->Stains.Num();
+    if(Stage<4) FXComponents=FMath::Max(FXComponents,Count);
+    if(Count>FXComponents+4) UE_LOG(LogTemp,Error,TEXT("PRESET component growth"));
+    UE_LOG(LogTemp,Display,TEXT("PRESET id=%d seed=7919 components=%d frags=%d"),Preset,Count,P->Scorecard()->Frags);
+    if(++Stage==16){
+        UE_LOG(LogTemp,Display,TEXT("PRESET complete"));
+        FPlatformMisc::RequestExit(false);
     }
 }

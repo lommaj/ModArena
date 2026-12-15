@@ -1,0 +1,144 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "ModArena data-only profile recipe API 1",
+  "description": "Create one numeric rules profile from this file with Tools/New-ModProfile.ps1. API is the file format. Version is the profile's exact dependency pin.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "api",
+    "id",
+    "version",
+    "author",
+    "rights",
+    "dependencies",
+    "rules"
+  ],
+  "properties": {
+    "api": {
+      "type": "integer",
+      "const": 1
+    },
+    "id": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9_-]{1,40}$"
+    },
+    "version": {
+      "type": "string",
+      "pattern": "^(0|[1-9][0-9]{0,5})\\.(0|[1-9][0-9]{0,5})\\.(0|[1-9][0-9]{0,5})$",
+      "default": "1.0.0"
+    },
+    "author": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 512,
+      "pattern": "\\S"
+    },
+    "rights": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 512,
+      "pattern": "\\S"
+    },
+    "dependencies": {
+      "type": "array",
+      "maxItems": 16,
+      "uniqueItems": true,
+      "items": {
+        "type": "object",
+        "required": [
+          "id",
+          "version"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_-]{1,40}$"
+          },
+          "version": {
+            "type": "string",
+            "pattern": "^(0|[1-9][0-9]{0,5})\\.(0|[1-9][0-9]{0,5})\\.(0|[1-9][0-9]{0,5})$"
+          }
+        }
+      },
+      "default": [
+        {
+          "id": "Foundry",
+          "version": "1.0.0"
+        }
+      ]
+    },
+    "rules": {
+      "type": "object",
+      "minProperties": 1,
+      "additionalProperties": false,
+      "properties": {
+        "Speed": {
+          "type": "number",
+          "minimum": 350,
+          "maximum": 1600,
+          "description": "Ground speed in cm/s."
+        },
+        "Gravity": {
+          "type": "number",
+          "minimum": 0.5,
+          "maximum": 4,
+          "description": "Gravity multiplier."
+        },
+        "JumpSpeed": {
+          "type": "number",
+          "minimum": 300,
+          "maximum": 1100,
+          "description": "Jump speed in cm/s."
+        },
+        "AirAccel": {
+          "type": "number",
+          "minimum": 0.2,
+          "maximum": 6,
+          "description": "Air acceleration."
+        },
+        "GroundAccel": {
+          "type": "number",
+          "minimum": 3,
+          "maximum": 25,
+          "description": "Ground acceleration."
+        },
+        "Friction": {
+          "type": "number",
+          "minimum": 1,
+          "maximum": 12,
+          "description": "Ground drag."
+        },
+        "Fov": {
+          "type": "number",
+          "minimum": 80,
+          "maximum": 125,
+          "description": "Field of view in degrees."
+        },
+        "Spray": {
+          "type": "number",
+          "minimum": 0.1,
+          "maximum": 3,
+          "description": "Effect intensity."
+        },
+        "Goal": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 99,
+          "description": "Whole points needed to win."
+        },
+        "BotDelay": {
+          "type": "number",
+          "minimum": 0.7,
+          "maximum": 8,
+          "description": "Base seconds between opponent volleys."
+        }
+      },
+      "default": {
+        "Speed": 970,
+        "Gravity": 1.55,
+        "Goal": 15
+      }
+    }
+  }
+}

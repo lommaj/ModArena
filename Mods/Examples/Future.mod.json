@@ -1,0 +1,10 @@
+{
+  "api": 2,
+  "id": "Future",
+  "version": "1.0.0",
+  "kind": "rules",
+  "entry": "Future.ini",
+  "author": "ModArena",
+  "rights": "Project-authored numeric rules. No third-party assets included.",
+  "dependencies": []
+}

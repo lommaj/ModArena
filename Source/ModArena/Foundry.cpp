@@ -1,4 +1,5 @@
 #include "ArenaMode.h"
+#include "RenderUtils.h"
 #include "GoreLab.h"
 #include "Animation/AnimSequence.h"
 #include "Components/PointLightComponent.h"
@@ -17,24 +18,32 @@ AArenaMode::AArenaMode()
     DefaultPawnClass=nullptr;
     GameStateClass=AArenaState::StaticClass();
     HUDClass=AArenaHUD::StaticClass();
-    LoadEnvironment();
+    PlayerStateClass=AArenaPlayer::StaticClass();
     RigClass=AImpactRig::StaticClass();
     RunnerClass=AArenaRunner::StaticClass();
-    Block=ConstructorHelpers::FObjectFinder<UStaticMesh>(TEXT("/Game/Foundry/SM_Panel")).Object;
-    Alloy=ConstructorHelpers::FObjectFinder<UMaterialInterface>(TEXT("/Game/Foundry/M_Alloy")).Object;
-    Sphere=ConstructorHelpers::FObjectFinder<UStaticMesh>(TEXT("/Engine/BasicShapes/Sphere")).Object;
     Strafe=ConstructorHelpers::FObjectFinder<UAnimSequence>(TEXT("/Game/Characters/Mannequins/Anims/Unarmed/Jog/MF_Unarmed_Jog_Right")).Object;
 }
 
-UStaticMeshComponent* AArenaMode::Panel(FVector At,FVector Size,FLinearColor Tint,float Glow,bool Solid)
+AArenaState::AArenaState()
 {
-    auto* C=NewObject<UStaticMeshComponent>(this);
+    SetNetUpdateFrequency(30.f);
+    LoadEnvironment();
+    Block=ConstructorHelpers::FObjectFinder<UStaticMesh>(TEXT("/Game/Foundry/SM_Panel")).Object;
+    Alloy=ConstructorHelpers::FObjectFinder<UMaterialInterface>(TEXT("/Game/Foundry/M_Alloy")).Object;
+    Sphere=ConstructorHelpers::FObjectFinder<UStaticMesh>(TEXT("/Engine/BasicShapes/Sphere")).Object;
+}
+
+UStaticMeshComponent* AArenaState::Panel(FVector At,FVector Size,FLinearColor Tint,float Glow,bool Solid)
+{
+    FName Key=Solid?FName(*FString::Printf(TEXT("Panel_%d"),SolidPanelID++)):NAME_None;
+    auto* C=NewObject<UStaticMeshComponent>(this,Key);
     C->SetMobility(EComponentMobility::Movable);
     C->SetStaticMesh(Block);
     C->SetWorldLocation(At);
     C->SetWorldScale3D(Size/100.);
     C->SetCollisionProfileName(Solid?TEXT("BlockAllDynamic"):TEXT("NoCollision"));
     C->SetCastShadow(Solid);
+    if(Solid) C->SetNetAddressable();
     auto* Mat=UMaterialInstanceDynamic::Create(Alloy,this);
     Mat->SetVectorParameterValue(TEXT("Tint"),Tint);
     Mat->SetScalarParameterValue(TEXT("Glow"),Glow);
@@ -51,38 +60,96 @@ void AArenaMode::BeginPlay()
     Match=GetGameState<AArenaState>();
     FString Profile=UGameplayStatics::ParseOption(OptionsString,TEXT("Profile"));
     if(Profile.IsEmpty() && !FParse::Value(FCommandLine::Get(),TEXT("ArenaMod="),Profile)) Profile=TEXT("Foundry");
-    Match->Rules.Load(Profile);
+    if(!Match->Rules.Load(Profile)){
+        Match->Notice=TEXT("Profile unavailable. Using Foundry rules.");
+        Match->Rules.Load(TEXT("Foundry"));
+    }
     const FString Layout=UGameplayStatics::ParseOption(OptionsString,TEXT("Arena"));
-    if(Layout==TEXT("PumpHouse") || Layout==TEXT("Spillway")) Match->Layout=Layout;
-    else if(!Layout.IsEmpty() && Layout!=TEXT("Foundry")){
+    if(Layout==TEXT("PumpHouse") || Layout==TEXT("Spillway") || Layout=="Sunlock" || Layout=="Cableworks") Match->Layout=Layout;
+    else if(!Layout.IsEmpty() && Layout!=TEXT("Foundry") && !(Layout=="Conduit" && Match->Rules.Title=="SURGE")){
         UE_LOG(LogTemp,Warning,TEXT("Unknown arena %s. Using Foundry."),*Layout);
+        Match->Notice=TEXT("Unknown arena. Loading Foundry.");
         Match->Layout=TEXT("Foundry");
     }
     CourseTest=FParse::Param(FCommandLine::Get(),TEXT("CourseTest"));
     PhotoTest=FParse::Param(FCommandLine::Get(),TEXT("Survey"));
     Match->FreeRun=CourseTest || PhotoTest || UGameplayStatics::ParseOption(OptionsString,TEXT("Practice"))==TEXT("1");
-    UE_LOG(LogTemp,Display,TEXT("LOCATION %s practice=%d"),*Match->Layout,Match->FreeRun);
     Automated=FParse::Param(FCommandLine::Get(),TEXT("ArenaTest"));
+    bSwitchTest=FParse::Param(FCommandLine::Get(),TEXT("SwitchTest"));
+    bFxTest=FParse::Param(FCommandLine::Get(),TEXT("FxPresetTest"));
+    bBotMatch=FParse::Param(FCommandLine::Get(),TEXT("BotMatch"));
+    bMenuTest=FParse::Param(FCommandLine::Get(),TEXT("MenuTest"));
+    if(GetNetMode()==NM_DedicatedServer){
+        int32 ArenaPort=0;
+        if(FParse::Value(FCommandLine::Get(),TEXT("port="),ArenaPort) && ArenaPort>0 && ArenaPort<65536){
+            StopMarker=FPaths::ProjectSavedDir()/FString::Printf(TEXT("StopHost-%d.flag"),ArenaPort);
+        }
+        FParse::Value(FCommandLine::Get(),TEXT("ArenaRoundSeconds="),HostLimit);
+    }
+    bBotTest=FParse::Param(FCommandLine::Get(),TEXT("BotTest"));
+    bHard=UGameplayStatics::ParseOption(OptionsString,TEXT("Difficulty"))=="Hard";
+    FParse::Value(FCommandLine::Get(),TEXT("BotSeed="),Seed);
+    Decisions.Initialize(Seed);
+    bStress=FParse::Param(FCommandLine::Get(),TEXT("SessionStress"));
+    bNetProof=FParse::Param(FCommandLine::Get(),TEXT("NetProof"));
+    Match->Warmup=Match->FreeRun || Automated || bNetProof || bBotTest?0:2.f;
+    Match->SetActorHiddenInGame(false);
+    FString Bits=UGameplayStatics::ParseOption(OptionsString,TEXT("Switches"));
+    if(Bits.IsEmpty()) FParse::Value(FCommandLine::Get(),TEXT("ArenaSwitches="),Bits);
+    if(!Bits.IsEmpty()){
+        int32 Mask=0;
+        if(Bits.Len()<=2 && LexTryParseString(Mask,*Bits) && Mask>=0 && Mask<=15 && Bits==FString::FromInt(Mask))
+            Match->Rules.Switches=Mask;
+        else Match->Notice=TEXT("Invalid gameplay switches. Defaults restored.");
+    }
+    ConfigureMatch();
     BuildRoom();
-    auto* PC=GetWorld()->GetFirstPlayerController();
-    if(!PC) return;
-    Runner=GetWorld()->SpawnActor<AArenaRunner>(RunnerClass,Spawn,FRotator::ZeroRotator);
-    if(!Runner){ UE_LOG(LogTemp,Error,TEXT("ARENA spawn failed")); return; }
-    PC->Possess(Runner);
-    PC->SetControlRotation(FRotator(-4,0,0));
-    PC->SetViewTarget(Runner);
-    PC->bShowMouseCursor=false;
-    PC->SetInputMode(FInputModeGameOnly());
-    Runner->bPractice=Automated || CourseTest || PhotoTest;
-    Runner->LoadViewSettings(Runner->bPractice);
+    Match->OnFlags();
+    Match->InstallPane();
+    UE_LOG(LogTemp,Display,TEXT("LOCATION %s practice=%d"),*Match->Layout,Match->FreeRun);
+    BeginStats();
+    if(GetNetMode()==NM_DedicatedServer && FParse::Param(FCommandLine::Get(),TEXT("ArenaDirectory"))){
+        ListingPort=7777;
+        FParse::Value(FCommandLine::Get(),TEXT("port="),ListingPort);
+        FParse::Value(FCommandLine::Get(),TEXT("ArenaMaxPlayers="),ListingLimit);
+        if(ListingPort<1024 || ListingPort>65535) ListingPort=0;
+    }
+    Match->Ready=true;
+    Match->ForceNetUpdate();
+    for(auto It=GetWorld()->GetPlayerControllerIterator();It;++It) AddRunner(It->Get());
+#if WITH_EDITOR
+    const bool bNaniteEnabled=Match->Block->IsNaniteEnabled();
+#else
+    const bool bNaniteEnabled=UseNanite(GMaxRHIShaderPlatform);
+#endif
     UE_LOG(LogTemp,Display,TEXT("ARENA %s opponents=%d speed=%.0f nanite enabled=%d valid=%d"),
-        *Match->Rules.Title,Bots.Num(),Match->Rules.Speed,Block->IsNaniteEnabled(),Block->HasValidNaniteData());
+        *Match->Rules.Title,Bots.Num(),Match->Rules.Speed,bNaniteEnabled,Match->Block->HasValidNaniteData());
+}
+
+UStaticMeshComponent* AArenaMode::Panel(FVector At,FVector Size,FLinearColor Tint,float Glow,bool Solid)
+{
+    return Match->Panel(At,Size,Tint,Glow,Solid);
 }
 
 void AArenaMode::BuildRoom_Implementation()
 {
-    if(Match->Layout==TEXT("PumpHouse")){ BuildPumpHouse(); return; }
-    if(Match->Layout==TEXT("Spillway")){ BuildSpillway(); return; }
+    Match->BuildGeometry();
+    Spawn=Match->Spawn;
+    Pads=Match->Pads;
+    HealthItem=Match->HealthItem;
+    for(const FVector& P:Match->Opponents) AddOpponent(P);
+}
+
+void AArenaState::AddOpponent(FVector Start)
+{
+    if(!FreeRun && !TeamGame()) Opponents.Add(Start);
+}
+
+void AArenaState::BuildGeometry()
+{
+    if((Layout=="Sunlock" || Layout=="Cableworks") && BuildFortress()) return;
+    if(Layout==TEXT("PumpHouse")){ BuildPumpHouse(); return; }
+    if(Layout==TEXT("Spillway")){ BuildSpillway(); return; }
     const FLinearColor Iron(.075f,.092f,.12f), Steel(.24f,.28f,.32f), Dark(.022f,.032f,.047f);
     const FLinearColor Cold(.12f,.76f,1), Hot(1,.155f,.027f), White(.84f,.94f,1);
     auto Lamp=[&](FVector Pos,FLinearColor Color,float Power,float Radius,bool Shadow){

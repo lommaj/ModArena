@@ -1,0 +1,241 @@
+#include "ArenaMode.h"
+#include "Engine/Engine.h"
+#include "InputKeyEventArgs.h"
+#include "Engine/Canvas.h"
+#include "Engine/World.h"
+#include "GameFramework/PlayerController.h"
+#include "Kismet/GameplayStatics.h"
+#include "Misc/ConfigCacheIni.h"
+#include "HAL/IConsoleManager.h"
+
+namespace {
+const TCHAR* Maps[]={TEXT("PumpHouse"),TEXT("Spillway"),TEXT("Foundry"),TEXT("Sunlock"),TEXT("Cableworks")};
+const TCHAR* Profiles[]={TEXT("Foundry"),TEXT("Orbit"),TEXT("Surge")};
+const TCHAR* ArenaMenuSettings=TEXT("ModArena.View");
+const TCHAR* Rows[]={TEXT("Resume"),TEXT("Arena"),TEXT("Rules"),TEXT("Play"),TEXT("Free run"),TEXT("Damage lab"),
+    TEXT("Camera"),TEXT("Reticle"),TEXT("Impact effects"),TEXT("Volume"),TEXT("Graphics"),TEXT("Match"),TEXT("Quit")};
+constexpr int ArenaMenuRowCount=UE_ARRAY_COUNT(Rows);
+}
+
+FString AArenaRunner::MenuPlaylist() const
+{
+    return ChoiceMode==1?TEXT("TDM"):ChoiceMode==2?TEXT("CTF"):TEXT("DM");
+}
+
+void AArenaRunner::ToggleMenu()
+{
+    auto* PC=Cast<APlayerController>(GetController());
+    if(!PC) return;
+    bMenu=!bMenu;
+    bSessionMenu=false;
+    bSwitchMenu=false;
+    PC->bShowMouseCursor=bMenu;
+    if(!bMenu){ PC->SetInputMode(FInputModeGameOnly()); return; }
+    StopJumping();
+    JumpQueue=0;
+    PC->SetInputMode(FInputModeGameAndUI().SetHideCursorDuringCapture(false));
+    MenuRow=0;
+    if(auto* State=GetWorld()->GetGameState<AArenaState>()){
+        ChoiceMap=State->Layout=="PumpHouse"?0:State->Layout=="Spillway"?1:State->Layout=="Sunlock"?3:State->Layout=="Cableworks"?4:2;
+        ChoiceBits=State->Rules.Switches;
+        ChoiceMode=State->Playlist=="TDM"?1:State->Playlist=="CTF"?2:0;
+        ChoiceRules=State->Rules.Title=="ORBIT"?1:State->Rules.Title=="SURGE"?2:0;
+    }
+}
+
+void AArenaRunner::Travel(FString Map,FString Profile,bool Practice,bool Lab)
+{
+    if(GetNetMode()!=NM_Standalone) return;
+    const FString Mode=Lab?TEXT("GoreLab"):Profile.Equals(TEXT("Surge"),ESearchCase::IgnoreCase)?TEXT("SurgeMode"):TEXT("ArenaMode");
+    UGameplayStatics::OpenLevel(this,TEXT("/Engine/Maps/Entry"),true,FString::Printf(
+        TEXT("game=/Script/ModArena.%s?Arena=%s?Profile=%s?Practice=%d?Mode=%s?Switches=%d"),*Mode,*Map,*Profile,Practice,*MenuPlaylist(),ChoiceBits));
+}
+
+void AArenaRunner::SaveSettings()
+{
+    if(FParse::Param(FCommandLine::Get(),TEXT("ArenaTest"))) return;
+    GConfig->SetBool(ArenaMenuSettings,TEXT("Field"),bFieldCamera,GGameUserSettingsIni);
+    GConfig->SetBool(ArenaMenuSettings,TEXT("Contrast"),bContrast,GGameUserSettingsIni);
+    GConfig->SetInt(ArenaMenuSettings,TEXT("Effects"),EffectsPreset,GGameUserSettingsIni);
+    GConfig->SetFloat(ArenaMenuSettings,TEXT("Volume"),Volume,GGameUserSettingsIni);
+    GConfig->SetBool(ArenaMenuSettings,TEXT("Competitive"),bCompetitive,GGameUserSettingsIni);
+    GConfig->Flush(false,GGameUserSettingsIni);
+}
+
+void AArenaRunner::ApplyGraphics(bool Competitive)
+{
+    // Per-session overrides only. Retain the user's original rendering values.
+    auto Apply=[&](const TCHAR* Name,int Low,int& Original){
+        if(auto* C=IConsoleManager::Get().FindConsoleVariable(Name)){
+            if(Original<0) Original=C->GetInt();
+            C->Set(Competitive?Low:Original,ECVF_SetByGameOverride);
+        }
+    };
+    static int GI=-1,Reflection=-1,Shadows=-1;
+    Apply(TEXT("r.Lumen.ScreenProbeGather.DownsampleFactor"),32,GI);
+    Apply(TEXT("r.Lumen.Reflections.DownsampleFactor"),2,Reflection);
+    Apply(TEXT("r.ShadowQuality"),2,Shadows);
+}
+
+void AArenaRunner::SelectMenu(int32 Row,int32 Step)
+{
+    if(bSwitchMenu){
+        if(Row==0){bSwitchMenu=false;MenuRow=0;}
+        else if(GetNetMode()==NM_Standalone && Row>0 && Row<5) ChoiceBits^=1<<(Row-1);
+        return;
+    }
+    if(bSessionMenu){ LocalAction(Row,Step); return; }
+    switch(Row){
+    case 0: ToggleMenu(); return;
+    case 1: ChoiceMap=(ChoiceMap+Step+5)%5; if(ChoiceMap>=3) ChoiceMode=2; return;
+    case 2: ChoiceRules=(ChoiceRules+Step+3)%3; return;
+    case 3: case 4: case 5: Travel(Maps[ChoiceMap],Profiles[ChoiceRules],Row==4,Row==5); return;
+    case 6: SetFieldCamera(!bFieldCamera); break;
+    case 7: bContrast=!bContrast; break;
+    case 8: EffectsPreset=(EffectsPreset+Step+4)%4; bReduced=EffectsPreset==0; break;
+    case 9: Volume=FMath::Clamp(Volume+Step*.1f,0.f,1.f); if(Volume<.01f) Volume=0; break;
+    case 10: bCompetitive=!bCompetitive; ApplyGraphics(bCompetitive); break;
+    case 11: ChoiceMode=(ChoiceMode+Step+3)%3; return;
+    case 12: if(GetWorld()->WorldType==EWorldType::Game) CastChecked<APlayerController>(GetController())->ConsoleCommand(TEXT("quit")); return;
+    default:return;
+    }
+    SaveSettings();
+}
+
+void AArenaRunner::MenuInput(APlayerController* PC)
+{
+    auto Key=[&](FKey K){return PC->WasInputKeyJustPressed(K);};
+    if(Key(EKeys::G)){
+        bSwitchMenu=!bSwitchMenu;
+        bSessionMenu=false;
+        MenuRow=0;
+        return;
+    }
+    if(Key(EKeys::F9) && SupportsLocalSession()){
+        bSwitchMenu=false;
+        bSessionMenu=!bSessionMenu;
+        MenuRow=0;
+        return;
+    }
+    const int RowCount=(bSessionMenu || bSwitchMenu)?5:ArenaMenuRowCount;
+    int W,H;
+    PC->GetViewportSize(W,H);
+    const float S=FMath::Min(W/1440.f,H/810.f);
+    float X,Y;
+    if(S>0 && PC->GetMousePosition(X,Y)){
+        const FVector2D Here(X,Y);
+        int Row=FMath::FloorToInt(((Y-H*.5f)/S+250)/((bSessionMenu || bSwitchMenu)?44:41));
+        if(FMath::Abs(X-W*.5f)<=295*S && Row>=0 && Row<RowCount){
+            const bool Click=Key(EKeys::LeftMouseButton) || Key(EKeys::RightMouseButton);
+            if(Here!=MenuMouse || Click) MenuRow=Row;
+            if(Click) SelectMenu(Row,Key(EKeys::RightMouseButton)?-1:1);
+        }
+        MenuMouse=Here;
+    }
+    if(Key(EKeys::Up)) MenuRow=(MenuRow+RowCount-1)%RowCount;
+    if(Key(EKeys::Down)) MenuRow=(MenuRow+1)%RowCount;
+    if(Key(EKeys::Enter) || (MenuRow>=6 && MenuRow<=11 && (Key(EKeys::Left)||Key(EKeys::Right))) ||
+        ((bSwitchMenu || MenuRow==1 || MenuRow==2) && (Key(EKeys::Left)||Key(EKeys::Right))))
+        SelectMenu(MenuRow,Key(EKeys::Left)?-1:1);
+}
+
+void AArenaHUD::DrawMenu(AArenaRunner* Hero,const AArenaState* State)
+{
+    const float W=Canvas->SizeX,H=Canvas->SizeY,S=FMath::Min(W/1440.f,H/810.f);
+    const float X=W*.5f,Y=H*.5f;
+    const FLinearColor Mint(.15f,.93f,.79f),Light(.86f,.91f,.97f),Grey(.44f,.56f,.68f);
+    DrawRect({.002f,.006f,.014f,.63f},0,0,W,H);
+    DrawRect({.008f,.016f,.028f,.98f},X-312*S,Y-355*S,624*S,710*S);
+    DrawRect(Mint,X-312*S,Y-355*S,624*S,4*S);
+    auto Text=[&](FString V,float L,float T,FLinearColor Color,float Scale=1.28f){
+        DrawText(V,Color,X+S*L,Y+S*T,GEngine->GetMediumFont(),Scale*S);
+    };
+    Text(TEXT("MODARENA"),-272,-325,Light,2.15f);
+    Text(TEXT("PLAYTEST  02"),130,-316,Mint,1.12f);
+    Text(State->Layout.ToUpper()+TEXT("   /   ")+State->Rules.Title,-272,-281,Grey,1.1f);
+    if(Hero->bSwitchMenu){
+        const TCHAR* Actions[]={TEXT("Back"),TEXT("Low gravity"),TEXT("Double jump"),TEXT("Rocket jump"),TEXT("Bullet penetration")};
+        for(int i=0;i<5;i++){
+            const float Top=-250+i*44;
+            if(Hero->MenuRow==i) DrawRect({.026f,.135f,.159f,1},X-295*S,Y+Top*S,590*S,39*S);
+            Text(Actions[i],-271,Top+10,Hero->MenuRow==i?Mint:Light);
+            if(i>0) Text((Hero->ChoiceBits&(1<<(i-1)))?TEXT("ON"):TEXT("OFF"),190,Top+10,Light);
+        }
+        Text(GetNetMode()==NM_Standalone?TEXT("Select Play or Host to apply."):TEXT("The server sets these rules."),-271,53,Mint);
+        Text(TEXT("G   Back to match settings"),-271,297,Grey);
+        return;
+    }
+    if(Hero->bSessionMenu){
+        const FString Link=FString::Printf(TEXT("127.0.0.1   /   %d"),Hero->LocalPort);
+        const FString Actions[]={TEXT("Back"),TEXT("Port"),TEXT("Host this arena"),TEXT("Join local host"),TEXT("Leave session")};
+        for(int i=0;i<5;i++){
+            float Top=-250+i*44;
+            if(Hero->MenuRow==i) DrawRect({.026f,.135f,.159f,1},X-295*S,Y+Top*S,590*S,39*S);
+            Text(Actions[i],-271,Top+10,Hero->MenuRow==i?Mint:Light);
+            if(i==1) Text(Link,30,Top+10,Grey);
+        }
+        Text(TEXT("Local network test"),-271,45,Mint,1.5f);
+        Text(TEXT("Host and join from separate windows on this PC."),-271,87,Grey);
+        Text(TEXT("Choose matching rules before connecting."),-271,118,Grey);
+        Text(TEXT("LEFT / RIGHT  Port      F9  Back"),-271,297,Grey);
+        return;
+    }
+    const TCHAR* Presets[]={TEXT("Reduced"),TEXT("Hybrid"),TEXT("Excessive"),TEXT("Restrained")};
+    const FString Values[]={TEXT("Esc"),Hero->ChoiceRules==2?TEXT("Conduit"):Maps[Hero->ChoiceMap],
+        Profiles[Hero->ChoiceRules],TEXT("New round"),TEXT("No opponents"),TEXT("F2"),
+        Hero->bFieldCamera?TEXT("Field"):TEXT("Clear"),Hero->bContrast?TEXT("Contrast"):TEXT("Classic"),
+        Presets[Hero->EffectsPreset],FString::Printf(TEXT("%d %%"),FMath::RoundToInt(100*Hero->Volume)),
+        Hero->bCompetitive?TEXT("Competitive"):TEXT("Quality"),Hero->ChoiceRules==2?FString(TEXT("Surge")):Hero->MenuPlaylist(),TEXT("")};
+    for(int i=0;i<ArenaMenuRowCount;++i){
+        const float Top=-250+41*i;
+        bool Active=i==Hero->MenuRow;
+        if(Active){
+            DrawRect({.026f,.135f,.159f,1},X-295*S,Y+Top*S,590*S,39*S);
+            DrawRect(Mint,X-295*S,Y+Top*S,4*S,39*S);
+        }
+        Text(Rows[i],-271,Top+10,Active?Mint:Light);
+        Text(Values[i],99,Top+10,Active?Mint:Grey);
+    }
+    Text(Hero->SupportsLocalSession()?TEXT("G  Switches     F9  Local     ENTER  Select     ESC  Resume"):TEXT("G  Switches     ARROWS  Adjust     ENTER  Select     ESC  Resume"),-271,301,Grey,1.05f);
+}
+
+void AArenaMode::RunMenuTest(float Dt)
+{
+    static int Phase=0;
+    CheckTime+=Dt;
+    if(CheckTime<.28f) return;
+    CheckTime=0;
+    auto* P=Players[0].Get();
+    auto* PC=CastChecked<APlayerController>(P->GetController());
+    auto Escape=[&](bool Down){
+        PC->InputKey(FInputKeyEventArgs(nullptr,FInputDeviceId::CreateFromInternalId(0),EKeys::Escape,
+            Down?IE_Pressed:IE_Released,Down?1.f:0.f,false,FPlatformTime::Cycles64()));
+    };
+    switch(Phase++){
+    case 0: Escape(true); break;
+    case 1:
+        if(!P->bMenu || !PC->bShowMouseCursor) UE_LOG(LogTemp,Error,TEXT("MENU focus failed"));
+        Escape(false);break;
+    case 2: Escape(true); break;
+    case 3:
+        if(P->bMenu || PC->bShowMouseCursor) UE_LOG(LogTemp,Error,TEXT("MENU resume failed"));
+        Escape(false);
+        P->ToggleMenu();
+        P->ChoiceMap=1; P->ChoiceRules=1;
+        P->SelectMenu(3);
+        break;
+    case 4:
+        if(Match->Layout!="Spillway" || Match->Rules.Title!="ORBIT") UE_LOG(LogTemp,Error,TEXT("MENU play travel failed"));
+        P->ToggleMenu();
+        P->SelectMenu(5);
+        break;
+    case 5:
+        if(Match->Layout!="Spillway" || Match->Rules.Title!="ORBIT") UE_LOG(LogTemp,Error,TEXT("MENU lab return failed"));
+        P->ToggleMenu(); P->ChoiceMap=0; P->ChoiceRules=0; P->SelectMenu(4); break;
+    case 6:
+        if(Match->Layout!="PumpHouse" || !Match->FreeRun || Match->Rules.Title!="FOUNDRY" || !Bots.IsEmpty())
+            UE_LOG(LogTemp,Error,TEXT("MENU practice failed"));
+        UE_LOG(LogTemp,Display,TEXT("MENU complete"));
+        FPlatformMisc::RequestExit(false);break;
+    }
+}
