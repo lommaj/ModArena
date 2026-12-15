@@ -721,6 +721,8 @@ func set_graphics_preset(ultra_2026: bool) -> void:
 	ultra_graphics = ultra_2026
 	if arena != null:
 		arena.set_graphics_preset(ultra_2026)
+	if weapon_effects != null:
+		weapon_effects.set_graphics_preset(ultra_2026)
 
 func _init_world() -> void:
 	arena = MapLoader.load_map(self, active_map_id)
@@ -729,6 +731,7 @@ func _init_world() -> void:
 	weapon_effects = WeaponEffects.new()
 	weapon_effects.name = "WeaponEffects"
 	add_child(weapon_effects)
+	weapon_effects.set_graphics_preset(ultra_graphics)
 
 	ragdoll_system = RagdollSystem.new()
 	ragdoll_system.name = "RagdollSystem"
@@ -759,6 +762,7 @@ func _init_world_async(progress_start: float, progress_end: float) -> void:
 	weapon_effects = WeaponEffects.new()
 	weapon_effects.name = "WeaponEffects"
 	add_child(weapon_effects)
+	weapon_effects.set_graphics_preset(ultra_graphics)
 
 	ragdoll_system = RagdollSystem.new()
 	ragdoll_system.name = "RagdollSystem"
@@ -2086,7 +2090,7 @@ func rpc_rail_beam(shooter_id: int, start_pos: Vector3, end_pos: Vector3, weapon
 	var rad: float = float(cfg.get("beam_spiral_radius", 0.11))
 	var snd_id: String = str(cfg.get("sound_fire", "rail_fire"))
 
-	weapon_effects.spawn_rail_beam(start_pos, end_pos, core_col, spiral_col, life, rad)
+	weapon_effects.spawn_rail_beam(start_pos, end_pos, core_col, spiral_col, life, rad, cfg.get("effects", {}))
 	if shooter_id == local_player_id:
 		if is_server:
 			AudioSynth.play_2d(snd_id, -4.0)
@@ -2168,7 +2172,7 @@ func rpc_detonate_rocket(
 	var cfg: Dictionary = ModConfigLoader.get_grenade(source_id) if proj_kind == "hand_frag" else ModConfigLoader.get_weapon(source_id)
 	var ec: Array = cfg.get("explosion_color", [1.0, 0.45, 0.12])
 	var col := Color(float(ec[0]), float(ec[1]), float(ec[2]))
-	weapon_effects.spawn_explosion(hit_pos, splash_radius, col, hit_normal)
+	weapon_effects.spawn_explosion(hit_pos, splash_radius, col, hit_normal, cfg.get("effects", {}))
 	AudioSynth.play_3d("rocket_explode", hit_pos, self, -1.0)
 	var lp: PlayerCharacter = get_local_player()
 	if lp != null and lp.alive:
