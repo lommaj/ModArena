@@ -97,3 +97,17 @@ The effects test drove sixteen eliminations with the same contact and seed under
 Run `.\Tools\TestSwitches.ps1` for all four combinations of low gravity and double jump on each profile in Foundry. The test uses real input, a fixed 120 Hz simulation step and an open jump lane. It checks first jump, optional second jump, rejected third jump, landing reset, enabled and disabled floor boost, solid collision, an invalid mask and menu toggles. Both profiles passed. A player under the Pump House spawn canopy can hit the ceiling. Orbit with additional low gravity can stay airborne past the original 2.8-second check. The regression now waits through that longer arc.
 
 The Spillway server and both clients agreed on the combined mask 15. A separate Foundry run with mask 3, simulated packet loss and a returning player recorded 23 ordered events covering three joins and three departures. The [local server directory](Directory.md) read both beacons and removed both after shutdown.
+
+## Freeze Tag and Instagib
+
+Select **FREEZE**, **INSTAFREEZE** or **INSTAGIB** in the Match row. These are original rules in the current development build. They use the selected movement profile and remain part of the compiled game.
+
+Freeze Tag immobilizes a defeated player. Stand within 180 cm with a clear path for two seconds to thaw a teammate. Going out of reach cancels progress. A thawed player has one second of protection. Freezing the entire opposing team awards the win without awarding regular frags. Simultaneous full-team freezes reset the round. Instafreeze uses a single-hit precision beam. Instagib uses the same beam and regular Deathmatch respawns and scoring.
+
+```powershell
+.\Tools\TestLocalSession.ps1 -Stats -Mode FREEZE -Directory
+.\Tools\TestLocalSession.ps1 -Stats -Mode INSTAFREEZE -Directory
+.\Tools\TestLocalSession.ps1 -Stats -Mode INSTAGIB -Directory
+```
+
+The three-client tests recorded 22 and 21 events respectively. The controlled single hit froze the target only in Instafreeze. Both tests verified three freezes, one thaw, post-thaw protection, a 1–0 team result and zero individual frags. The two-client Instagib test recorded 19 events and checked a miss, a rejected rapid repeat, a confirmed hit, respawn and the ordered score limit. All three sessions unlisted on shutdown. Freeze-specific late join, departures and simultaneous thaw edge cases need separate coverage.

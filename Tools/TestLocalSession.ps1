@@ -1,19 +1,20 @@
 param([string]$EngineRoot="$HOME\Epic Games\UE_5.9",[ValidateRange(1024,65535)][int]$Port=17864,[switch]$Stress,[switch]$Stats,
     [switch]$Directory,[ValidateRange(0,15)][int]$Switches=0,
-    [ValidateSet('DM','TDM','CTF')][string]$Mode='DM',
+    [ValidateSet('DM','TDM','CTF','INSTAGIB','FREEZE','INSTAFREEZE')][string]$Mode='DM',
     [ValidateSet('Foundry','PumpHouse','Spillway','Sunlock','Cableworks')][string]$Arena='Foundry')
 $ErrorActionPreference='Stop'
 $root=Split-Path $PSScriptRoot -Parent
 $exe="$EngineRoot\Engine\Binaries\Win64\UnrealEditor-Cmd.exe"
 $env:TMP="$root\Intermediate"
 $env:TEMP=$env:TMP
-$teams=$Mode -ne 'DM'
+$teams=$Mode -notin @('DM','INSTAGIB')
 if($teams -and $Stress){throw 'Stress scenario requires the Deathmatch profile'}
 $prefix=if($teams){"Team-$Arena-$Mode"}else{'Loopback'}
 $jobs=@()
 $logs=@()
 try {
     $roles=@('server','client1','client2')
+    if($Mode -in @('FREEZE','INSTAFREEZE')){$roles+='client3'}
     if($Stress){$roles+='return'}
     foreach($role in $roles){
         if($role -eq 'return'){
@@ -24,7 +25,7 @@ try {
         $log="$root\Saved\$prefix-$role.log"
         $logs+=$log
         $session=if($role -eq 'server'){
-            "/Engine/Maps/Entry?game=/Script/ModArena.ArenaMode?Arena=$($Arena)?Mode=$($Mode)?Practice=$(if($teams){0}else{1}) -server -port=$Port"
+            "/Engine/Maps/Entry?game=/Script/ModArena.ArenaMode?Arena=$($Arena)?Mode=$($Mode)?Practice=$(if($teams -or $Mode -eq 'INSTAGIB'){0}else{1}) -server -port=$Port"
         }else{"127.0.0.1:$Port -game"}
         $argsList="""" + "$root\ModArena.uproject" + """ $session -MULTIHOME=127.0.0.1 -NetProof -nullrhi -unattended -nosound -NoShaderCompile -NoLiveCoding -nop4 -NoSplash -NoSteam -ExecCmds=""t.MaxFPS 120"" -AbsLog=""$log"""
         if($Arena -in @('Sunlock','Cableworks')){$argsList+=' -FortressCheck'}
@@ -49,7 +50,7 @@ try {
                 $record=$null
                 do{
                     Start-Sleep -Milliseconds 250
-                    if(Test-Path -LiteralPath $path){
+                    if((Test-Path -LiteralPath $path) -and (Get-Item -LiteralPath $path).LastWriteTime -ge $jobs[0].StartTime){
                         try{$record=Get-Content -LiteralPath $path -Raw | ConvertFrom-Json}catch{continue}
                     }
                 }while(!$record.listed -and (Get-Date) -lt $until -and !$jobs[0].HasExited)

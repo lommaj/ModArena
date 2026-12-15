@@ -1,6 +1,6 @@
 #requires -Version 7.4
 [CmdletBinding()]
-param([string]$EngineRoot='D:\UE59',[string]$JobRoot='D:\MA',[string]$Resume,[ValidateRange(1,24)][int]$Parallel=12)
+param([string]$EngineRoot='D:\UE59',[string]$JobRoot='D:\MA',[string]$Resume,[switch]$SnapshotOnly,[ValidateRange(1,24)][int]$Parallel=12)
 $ErrorActionPreference='Stop'
 $source=Split-Path $PSScriptRoot -Parent
 $build=Join-Path $EngineRoot 'Engine\Build\BatchFiles\Build.bat'
@@ -19,6 +19,7 @@ if(!$Resume){
     $work=(Resolve-Path -LiteralPath $Resume).Path
     if(!(Test-Path -LiteralPath "$work\inputs.txt") -or !(Test-Path -LiteralPath "$work\Source\ModArenaServer.Target.cs")){throw 'Expected a server snapshot.'}
 }
+if($SnapshotOnly){Write-Output $work; return}
 Write-Output "Building snapshot $work"
 $log="$work\ServerBuild-$(Get-Date -Format 'yyyyMMdd-HHmmss').log"
 & $build ModArenaServer Win64 Development "-Project=$work\ModArena.uproject" -WaitMutex -NoHotReloadFromIDE "-MaxParallelActions=$Parallel" "-UbaRootDir=$JobRoot\UBA" *> $log

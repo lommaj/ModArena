@@ -19,7 +19,8 @@ constexpr int ArenaMenuRowCount=UE_ARRAY_COUNT(Rows);
 
 FString AArenaRunner::MenuPlaylist() const
 {
-    return ChoiceMode==1?TEXT("TDM"):ChoiceMode==2?TEXT("CTF"):TEXT("DM");
+    static const TCHAR* Modes[]={TEXT("DM"),TEXT("TDM"),TEXT("CTF"),TEXT("INSTAGIB"),TEXT("FREEZE"),TEXT("INSTAFREEZE")};
+    return Modes[FMath::Clamp(ChoiceMode,0,5)];
 }
 
 void AArenaRunner::ToggleMenu()
@@ -38,7 +39,8 @@ void AArenaRunner::ToggleMenu()
     if(auto* State=GetWorld()->GetGameState<AArenaState>()){
         ChoiceMap=State->Layout=="PumpHouse"?0:State->Layout=="Spillway"?1:State->Layout=="Sunlock"?3:State->Layout=="Cableworks"?4:2;
         ChoiceBits=State->Rules.Switches;
-        ChoiceMode=State->Playlist=="TDM"?1:State->Playlist=="CTF"?2:0;
+        ChoiceMode=0;
+        while(ChoiceMode<5 && MenuPlaylist()!=State->Playlist) ++ChoiceMode;
         ChoiceRules=State->Rules.Title=="ORBIT"?1:State->Rules.Title=="SURGE"?2:0;
     }
 }
@@ -95,7 +97,7 @@ void AArenaRunner::SelectMenu(int32 Row,int32 Step)
     case 8: EffectsPreset=(EffectsPreset+Step+4)%4; bReduced=EffectsPreset==0; break;
     case 9: Volume=FMath::Clamp(Volume+Step*.1f,0.f,1.f); if(Volume<.01f) Volume=0; break;
     case 10: bCompetitive=!bCompetitive; ApplyGraphics(bCompetitive); break;
-    case 11: ChoiceMode=(ChoiceMode+Step+3)%3; return;
+    case 11: ChoiceMode=(ChoiceMode+Step+6)%6; return;
     case 12: if(GetWorld()->WorldType==EWorldType::Game) CastChecked<APlayerController>(GetController())->ConsoleCommand(TEXT("quit")); return;
     default:return;
     }

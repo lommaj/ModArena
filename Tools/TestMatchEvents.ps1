@@ -14,9 +14,26 @@ function Assert-EventCount([string]$Name,[int]$Count){
     $actual=@($rows|Where-Object event -eq $Name).Count
     if($actual -ne $Count){throw "Expected $Count occurrences of $Name, got $actual"}
 }
-$joins=if($Stress){3}else{2}
+$joins=if($Stress -or $Mode -in @('FREEZE','INSTAFREEZE')){3}else{2}
 Assert-EventCount participant.join $joins
 Assert-EventCount participant.leave $joins
+if($Mode -in @('FREEZE','INSTAFREEZE')){
+    Assert-EventCount objective.freeze 3
+    Assert-EventCount objective.thaw 1
+    Assert-EventCount score.frags 0
+    Assert-EventCount score.team 1
+    Assert-EventCount round.win 1
+    Write-Output "$seq ordered $Mode events verified in $Path"
+    return
+}
+if($Mode -eq 'INSTAGIB'){
+    Assert-EventCount impact.damage 2
+    Assert-EventCount score.frags 3
+    Assert-EventCount score.deaths 2
+    Assert-EventCount round.win 1
+    Write-Output "$seq ordered $Mode events verified in $Path"
+    return
+}
 if($Mode -ne 'DM'){
     $total=if($Mode -eq 'TDM'){2}else{3}
     Assert-EventCount score.team $total

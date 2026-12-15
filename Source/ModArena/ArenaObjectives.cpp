@@ -15,11 +15,12 @@ void AArenaMode::ConfigureMatch()
     }
     FString Mode=UGameplayStatics::ParseOption(OptionsString,TEXT("Mode")).ToUpper();
     if(Mode.IsEmpty()) Mode=Fortress?TEXT("CTF"):TEXT("DM");
-    if(Mode!="CTF" && Mode!="TDM" && Mode!="DM"){
+    if(Mode!="CTF" && Mode!="TDM" && Mode!="DM" && Mode!="INSTAGIB" && Mode!="FREEZE" && Mode!="INSTAFREEZE"){
         Match->Notice=TEXT("Unknown match mode. Loading Deathmatch.");
         Mode=TEXT("DM");
     }
     Match->Playlist=(Match->FreeRun || Match->Rules.Title=="SURGE")?TEXT("DM"):Mode;
+    if(Match->FreezeGame()) Match->Rules.Goal=1;
     if(Match->Playlist!="CTF") return;
     Match->Rules.Goal=3;
     const double Base=Match->Layout=="PumpHouse"?1800.:Match->Layout=="Spillway"?1750.:960.;

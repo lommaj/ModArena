@@ -10,6 +10,7 @@ const types = new Map([
   ['round.open', [0,0]], ['round.close', [0,0]], ['mod.active', [1,99]],
   ['participant.join', [-1,1]], ['participant.leave', [0,0]], ['participant.spawn', [0,0]],
   ['objective.return', [0,1]], ['objective.drop', [0,1]], ['objective.take', [0,1]],
+  ['objective.freeze', [0,1]], ['objective.thaw', [0,1]],
   ['objective.capture', [0,1]], ['score.team', [1,MAX_INT]],
   ['movement.pad', [0,0]], ['pickup.health', [1,35]], ['impact.damage', [1,100]],
   ['score.frags', [1,MAX_INT]], ['score.deaths', [1,MAX_INT]], ['round.win', [1,MAX_INT]],

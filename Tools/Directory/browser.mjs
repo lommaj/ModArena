@@ -1,4 +1,4 @@
-const modes = { DM:'Deathmatch',TDM:'Team deathmatch',CTF:'Capture the flag' };
+const modes = { DM:'Deathmatch',TDM:'Team deathmatch',CTF:'Capture the flag',FREEZE:'Freeze Tag',INSTAFREEZE:'Instafreeze',INSTAGIB:'Instagib' };
 const status = { match:'Compatible',build:'Different build',missing:'Profile unavailable',rules:'Different rules',unknown:'Unchecked' };
 const switches = ['Low gravity','Double jump','Rocket jump','Fictional penetration'];
 const mapLabel = map => map === 'PumpHouse' ? 'Pump House' : map;
@@ -44,7 +44,7 @@ function start() {
     set('.mode',modes[row.playlist]);
     set('h2',mapLabel(row.map));
     set('.label',row.profile + '  /  ' + row.port);
-    set('.score-label',row.playlist === 'DM' ? 'Top scores' : 'Red vs blue');
+    set('.score-label',['DM','INSTAGIB'].includes(row.playlist) ? 'Top scores' : 'Red vs blue');
     set('.score strong',row.scoreA + '  –  ' + row.scoreB);
     set('.score small','Goal ' + row.goal);
     set('.crowd strong',row.players + (row.capacity ? ' / ' + row.capacity : ''));

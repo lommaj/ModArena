@@ -77,7 +77,9 @@ public:
     UPROPERTY(ReplicatedUsing=OnFlags) TArray<FArenaFlag> Flags;
     UPROPERTY() TArray<TObjectPtr<UStaticMeshComponent>> Banners;
     UFUNCTION() void OnFlags();
-    bool TeamGame() const {return Playlist=="CTF" || Playlist=="TDM";}
+    bool TeamGame() const {return Playlist=="CTF" || Playlist=="TDM" || FreezeGame();}
+    bool FreezeGame() const {return Playlist=="FREEZE" || Playlist=="INSTAFREEZE";}
+    bool BeamGame() const {return Playlist=="INSTAGIB" || Playlist=="INSTAFREEZE";}
     UPROPERTY(ReplicatedUsing=OnSnapshots) bool PickupAvailable=true;
     UPROPERTY(Replicated) FString Notice;
     UPROPERTY() TObjectPtr<class AImpactRig> Window;
@@ -140,6 +142,11 @@ public:
     virtual void Tick(float Delta) override;
     UPROPERTY(VisibleAnywhere,BlueprintReadOnly) TObjectPtr<class UCameraComponent> Eyes;
     UPROPERTY(Replicated,BlueprintReadOnly) int32 Health=100;
+    UPROPERTY(ReplicatedUsing=RefreshFrost) bool Frozen=false;
+    UPROPERTY(Replicated) uint8 Thaw=0;
+    float ThawSeconds=0, Shield=0;
+    UFUNCTION() void RefreshFrost();
+    UPROPERTY() TArray<TObjectPtr<UStaticMeshComponent>> Frost;
     virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& Out) const override;
     UFUNCTION(Server,Unreliable) void ServerPulse(bool Heavy);
     AArenaPlayer* Scorecard() const { return GetPlayerState<AArenaPlayer>(); }
@@ -199,6 +206,9 @@ public:
     AArenaMode();
     virtual void EndPlay(const EEndPlayReason::Type Reason) override;
     void ConfigureMatch();
+    void FreezeRunner(AArenaRunner* Victim,AArenaRunner* Source);
+    void UpdateFrozen(float Dt);
+    void TestIceRound(AArenaRunner* A,AArenaRunner* B,AArenaRunner* C);
     void UpdateObjectives(float Dt);
     void ReleaseFlags(int32 PlayerId,bool bReturn);
     void ScoreTeam(AArenaRunner* Player);

@@ -97,9 +97,10 @@ void AArenaMode::Pulse(AArenaRunner* Who,bool Heavy)
     FVector Start=Who->Eyes->GetComponentLocation();
     FVector Aim=Who->GetControlRotation().Vector();
     FHitResult Hit;
+    if(Match->BeamGame()) Heavy=true;
     const bool Through=TraceArenaPulse(Start,Start+Aim*8000,Who,Hit);
     if(Through) BreakWindow();
-    if(Heavy) BoostFromContact(Who,Hit);
+    if(Heavy && !Match->BeamGame()) BoostFromContact(Who,Hit);
     const FVector From=Start+Who->GetControlRotation().RotateVector({45,17,-16});
     const FVector End=Hit.bBlockingHit?Hit.ImpactPoint:Start+Aim*4000;
     if(!Trail) Trail=Panel(From,FVector(1),FLinearColor::White,6,false);
@@ -107,7 +108,7 @@ void AArenaMode::Pulse(AArenaRunner* Who,bool Heavy)
     const double Width=Heavy?.026:.009;
     Trail->SetWorldScale3D({(End-From).Size()/100,Width,Width});
     Trail->SetVisibility(true);
-    Trail->SetVectorParameterValueOnMaterials(TEXT("Tint"),Heavy?FVector(1,.26,.04):FVector(.08,.77,1));
+    Trail->SetVectorParameterValueOnMaterials(TEXT("Tint"),Match->BeamGame()?FVector(.38,1,.82):Heavy?FVector(1,.26,.04):FVector(.08,.77,1));
     TrailTime=Heavy?.102f:.055f;
     Who->Feedback(Heavy?5:4);
     if(Match->Window && Hit.GetActor()==Match->Window){
@@ -224,6 +225,7 @@ void AArenaMode::Tick(float Dt)
     if(Match->Winner>=0) return;
     if(Match->Warmup>0){Match->Warmup=FMath::Max(0.f,Match->Warmup-Dt); return;}
     Match->Elapsed+=Dt;
+    if(Match->FreezeGame()) UpdateFrozen(Dt);
     UpdateObjectives(Dt);
     if(Match->PaneBroken && (PaneReset-=Dt)<=0){
         Match->PaneBroken=false;
@@ -231,6 +233,7 @@ void AArenaMode::Tick(float Dt)
     }
     PickupTime-=Dt;
     for(AArenaRunner* P:Players){
+        if(P->Frozen) continue;
         if(P->Health<=0){
             P->Respawn-=Dt;
             if(P->Respawn<=0) ResetRunner(P);

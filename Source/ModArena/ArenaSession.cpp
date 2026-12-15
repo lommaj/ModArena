@@ -118,10 +118,12 @@ void AArenaMode::HurtPlayer(AArenaRunner* P,int32 Damage,AArenaRunner* Attacker)
 {
     if(P->Health<=0 || Damage<=0 || Match->Winner>=0 || Match->Warmup>0 || !P->Scorecard()) return;
     if(Attacker && Match->TeamGame() && Attacker->Scorecard() && Attacker->Scorecard()->Team==P->Scorecard()->Team) return;
+    if(Match->FreezeGame() && P->Shield>0) return;
     Record(TEXT("impact.damage"),P,FMath::Min(P->Health,Damage));
     P->Health=FMath::Max(0,P->Health-Damage);
     P->Feedback(2);
     if(P->Health) return;
+    if(Match->FreezeGame()){FreezeRunner(P,Attacker); return;}
     ReleaseFlags(P->Scorecard()->GetPlayerId(),false);
     ++P->Scorecard()->Deaths;
     Record(TEXT("score.deaths"),P,P->Scorecard()->Deaths);
@@ -213,6 +215,20 @@ void AArenaMode::NetProof(float Dt)
         UE_LOG(LogTemp,Display,TEXT("SESSION server complete"));
         FPlatformMisc::RequestExit(false); return;
     }
+    if(Match->FreezeGame()){
+        if(Players.Num()!=3) return;
+        for(auto& P:Players) if(!P->Scorecard()) return;
+        if(ProofPhase==0){
+            TestIceRound(Players[0],Players[1],Players[2]);
+            Match->Notice=TEXT("ice-ready");
+            ProofPhase=11;
+        }else if(ProofPhase==11 && Players[0]->bProofAck && Players[1]->bProofAck && Players[2]->bProofAck){
+            UE_LOG(LogTemp,Display,TEXT("SESSION team verified %s %s red=0 blue=1"),*Match->Layout,*Match->Playlist);
+            Match->Notice=TEXT("test-complete");
+            ProofPhase=5;
+        }
+        return;
+    }
     if(Players.Num()!=2) return;
     auto* A=Players[0].Get();
     auto* B=Players[1].Get();
@@ -235,6 +251,19 @@ void AArenaMode::NetProof(float Dt)
     if(ProofPhase==0){
         if(A->Scorecard()==B->Scorecard() || FMath::Abs(A->GetActorLocation().X-Spawn.X)<40 ||
            FMath::Abs(B->GetActorLocation().X-1060)<40) return;
+        if(Match->BeamGame()){
+            A->SetActorLocation({-950,0,92});
+            B->SetActorLocation({-450,0,92});
+            A->GetController()->SetControlRotation(FRotator(0,180,0));
+            A->ServerPulse(false);
+            A->GetController()->SetControlRotation(FRotator(0,0,0));
+            A->ServerPulse(false);
+            if(B->Health!=100) UE_LOG(LogTemp,Error,TEXT("SESSION beam cooldown failed"));
+            A->LastAccepted=-1;
+            A->ServerPulse(false);
+            if(B->Health>0 || A->Scorecard()->Frags!=1) UE_LOG(LogTemp,Error,TEXT("SESSION insta hit failed"));
+            ProofPhase=2;return;
+        }
         HurtPlayer(A,25); HurtPlayer(B,30);
         ProofStart=ProofTime; ++ProofPhase;
     }else if(ProofPhase==1 && ProofTime-ProofStart>.6f){

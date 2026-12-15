@@ -160,6 +160,8 @@ void AArenaRunner::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLife
 {
     Super::GetLifetimeReplicatedProps(OutLifetimeProps);
     DOREPLIFETIME(AArenaRunner,Health);
+    DOREPLIFETIME(AArenaRunner,Frozen);
+    DOREPLIFETIME(AArenaRunner,Thaw);
 }
 
 void AArenaRunner::ServerPulse_Implementation(bool Heavy)
@@ -167,6 +169,7 @@ void AArenaRunner::ServerPulse_Implementation(bool Heavy)
     auto* Mode=GetWorld()->GetAuthGameMode<AArenaMode>();
     float Now=GetWorld()->GetTimeSeconds();
     if(!Mode || Now<LastAccepted || Health<=0) return;
+    if(const auto* State=GetWorld()->GetGameState<AArenaState>(); State && State->BeamGame()) Heavy=true;
     LastAccepted=Now+(Heavy?.65f:.14f);
     Mode->Pulse(this,Heavy);
 }
@@ -240,6 +243,12 @@ void AArenaRunner::Tick(float Dt)
         bReduced=Stress && FParse::Param(FCommandLine::Get(),TEXT("LowEffects"));
         bSawSnapshot|=State->RemoteBots.Num()==4 && State->Snapshot.Num()==4;
         bSawOrb|=!State->RemoteOrbs.IsEmpty();
+        if(State->Notice=="ice-ready" && !bProofAck && State->PlayerArray.Num()==3 && State->Winner==1 &&
+            State->TeamScores.Y==1 && Scorecard()->Team>=0 && Frozen==(Scorecard()->Team==0) && !Scorecard()->Frags){
+            UE_LOG(LogTemp,Display,TEXT("SESSION ice client team=%d frozen=%d"),Scorecard()->Team,Frozen);
+            bProofAck=true;
+            ServerProofAck();
+        }
         if(State->Notice=="team-ready" && !bProofAck && State->PlayerArray.Num()==2 && Scorecard()->Team>=0 &&
             State->Winner==0 && State->TeamScores.Y==0 && State->TeamScores.X==State->Rules.Goal &&
             (State->Playlist=="TDM" || (State->Flags.Num()==2 && State->Flags[0].Home() && State->Flags[1].Home() && State->Banners.Num()==4))){
@@ -345,8 +354,9 @@ void AArenaRunner::Tick(float Dt)
         Jump();
     }else StopJumping();
     NextPulse-=Dt;
-    bool Heavy=Down(EKeys::RightMouseButton)!=0;
-    if(NextPulse<=0 && (Heavy || Down(EKeys::LeftMouseButton))){
+    const bool Secondary=Down(EKeys::RightMouseButton)!=0;
+    bool Heavy=Secondary || State->BeamGame();
+    if(NextPulse<=0 && (Secondary || Down(EKeys::LeftMouseButton))){
         Flash=.085f;
         NextPulse=Heavy?.67f:.15f;
         ServerPulse(Heavy);
