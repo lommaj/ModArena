@@ -77,7 +77,7 @@ public:
     UPROPERTY(ReplicatedUsing=OnFlags) TArray<FArenaFlag> Flags;
     UPROPERTY() TArray<TObjectPtr<UStaticMeshComponent>> Banners;
     UFUNCTION() void OnFlags();
-    bool TeamGame() const {return Playlist=="CTF" || Playlist=="TDM" || FreezeGame();}
+    bool TeamGame() const {return Playlist=="SALTRUN" || Playlist=="CTF" || Playlist=="TDM" || FreezeGame();}
     bool FreezeGame() const {return Playlist=="FREEZE" || Playlist=="INSTAFREEZE";}
     bool BeamGame() const {return Playlist=="INSTAGIB" || Playlist=="INSTAFREEZE";}
     UPROPERTY(ReplicatedUsing=OnSnapshots) bool PickupAvailable=true;
@@ -110,6 +110,7 @@ public:
     void BuildHealthItem();
     void BuildPumpHouse();
     void BuildSpillway();
+    void BuildSaltworks();
     void LoadEnvironment();
     UStaticMeshComponent* Surface(FVector At,FVector Size,FLinearColor Tint,int32 Kind,bool Solid=true);
     UStaticMeshComponent* Boulder(FVector At,FVector Size,FRotator Rotation,FLinearColor Tint);
@@ -205,7 +206,15 @@ class MODARENA_API AArenaMode : public AGameModeBase
 public:
     AArenaMode();
     virtual void EndPlay(const EEndPlayReason::Type Reason) override;
-    void ConfigureMatch();
+    virtual void ConfigureMatch();
+    virtual void AdvanceMode(float Dt) {}
+    virtual bool AllowRespawn() const {return true;}
+    virtual bool AllowContact(AArenaRunner* Player) const {return true;}
+    virtual bool UseAlternateStart(AArenaRunner* Player,FVector& Location) const {return false;}
+    virtual int32 PlayerContact(AArenaRunner* Player,bool Heavy) const {return Heavy?105:36;}
+    virtual bool CanCross(AArenaRunner* Player) const {return Match && (Match->Rules.Switches&FArenaRules::Penetration);}
+    void UpdateTeamBots(float Dt);
+    TSharedPtr<struct FArenaTeamBotSession> TeamBots;
     void FreezeRunner(AArenaRunner* Victim,AArenaRunner* Source);
     void UpdateFrozen(float Dt);
     void TestIceRound(AArenaRunner* A,AArenaRunner* B,AArenaRunner* C);
@@ -213,7 +222,7 @@ public:
     void ReleaseFlags(int32 PlayerId,bool bReturn);
     void ScoreTeam(AArenaRunner* Player);
     void ReturnFlag(int32 Team);
-    bool CheckTeamRules(AArenaRunner* A,AArenaRunner* B);
+    virtual bool CheckTeamRules(AArenaRunner* A,AArenaRunner* B);
     TSharedPtr<struct FFortressMap> Fortress;
     FVector HomeFlags[2], CaptureZones[2];
     float CaptureRange[2]={130,130};

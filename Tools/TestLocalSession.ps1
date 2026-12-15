@@ -1,7 +1,7 @@
 param([string]$EngineRoot="$HOME\Epic Games\UE_5.9",[ValidateRange(1024,65535)][int]$Port=17864,[switch]$Stress,[switch]$Stats,
     [switch]$Directory,[ValidateRange(0,15)][int]$Switches=0,
-    [ValidateSet('DM','TDM','CTF','INSTAGIB','FREEZE','INSTAFREEZE')][string]$Mode='DM',
-    [ValidateSet('Foundry','PumpHouse','Spillway','Sunlock','Cableworks')][string]$Arena='Foundry')
+    [ValidateSet('DM','TDM','CTF','INSTAGIB','FREEZE','INSTAFREEZE','SALTRUN')][string]$Mode='DM',
+    [ValidateSet('Foundry','PumpHouse','Spillway','Sunlock','Cableworks','Saltworks')][string]$Arena='Foundry')
 $ErrorActionPreference='Stop'
 $root=Split-Path $PSScriptRoot -Parent
 $exe="$EngineRoot\Engine\Binaries\Win64\UnrealEditor-Cmd.exe"
@@ -9,6 +9,8 @@ $env:TMP="$root\Intermediate"
 $env:TEMP=$env:TMP
 $teams=$Mode -notin @('DM','INSTAGIB')
 if($teams -and $Stress){throw 'Stress scenario requires the Deathmatch profile'}
+$class=if($Mode -eq 'SALTRUN'){'SaltRunMode'}else{'ArenaMode'}
+if(($Mode -eq 'SALTRUN') -ne ($Arena -eq 'Saltworks')){throw 'Use Saltworks and SALTRUN together'}
 $prefix=if($teams){"Team-$Arena-$Mode"}else{'Loopback'}
 $jobs=@()
 $logs=@()
@@ -25,10 +27,11 @@ try {
         $log="$root\Saved\$prefix-$role.log"
         $logs+=$log
         $session=if($role -eq 'server'){
-            "/Engine/Maps/Entry?game=/Script/ModArena.ArenaMode?Arena=$($Arena)?Mode=$($Mode)?Practice=$(if($teams -or $Mode -eq 'INSTAGIB'){0}else{1}) -server -port=$Port"
+            "/Engine/Maps/Entry?game=/Script/ModArena.$($class)?Arena=$($Arena)?Mode=$($Mode)?Practice=$(if($teams -or $Mode -eq 'INSTAGIB'){0}else{1}) -server -port=$Port"
         }else{"127.0.0.1:$Port -game"}
         $argsList="""" + "$root\ModArena.uproject" + """ $session -MULTIHOME=127.0.0.1 -NetProof -nullrhi -unattended -nosound -NoShaderCompile -NoLiveCoding -nop4 -NoSplash -NoSteam -ExecCmds=""t.MaxFPS 120"" -AbsLog=""$log"""
         if($Arena -in @('Sunlock','Cableworks')){$argsList+=' -FortressCheck'}
+        if($Mode -eq 'SALTRUN'){$argsList+=' -SaltworksCheck'}
         if($role -eq 'server'){
             $argsList+=" -ArenaSwitches=$Switches"
             if($Directory){$argsList+=' -ArenaDirectory -ArenaMaxPlayers=8'}
@@ -74,6 +77,11 @@ try {
     if($Arena -in @('Sunlock','Cableworks')){
         foreach($log in $logs){
             if(!(Select-String "FORTRESS check $Arena total=\d+ failed=0" $log -Quiet)){throw "Check fortress geometry in $log"}
+        }
+    }
+    if($Mode -eq 'SALTRUN'){
+        foreach($log in $logs){
+            if(!(Select-String "SALTWORKS check .*failed=0" $log -Quiet)){throw "Check Saltworks geometry in $log"}
         }
     }
     if($Stats){

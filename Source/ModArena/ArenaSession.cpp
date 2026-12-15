@@ -82,6 +82,7 @@ void AArenaMode::ResetRunner(AArenaRunner* P)
         Match->Layout=="Spillway"?FVector(2040,0,92):FVector(1060,0,92);
     Home.Y+=120*(P->Slot/2);
     if(Fortress) Home=Fortress->Spawns[Side][(P->Slot/2)%Fortress->Spawns[Side].Num()];
+    const bool Alternate=UseAlternateStart(P,Home);
     if(P->Scorecard()) ReleaseFlags(P->Scorecard()->GetPlayerId(),true);
     Record(TEXT("participant.spawn"),P);
     P->Health=100;
@@ -90,7 +91,7 @@ void AArenaMode::ResetRunner(AArenaRunner* P)
     P->GetCharacterMovement()->StopMovementImmediately();
     P->GetCharacterMovement()->SetMovementMode(MOVE_Falling);
     P->SetActorLocation(Home,false,nullptr,ETeleportType::TeleportPhysics);
-    const FRotator Facing(-4,Side?180.:0.,0);
+    const FRotator Facing(-4,(Alternate?Home.X>0:Side!=0)?180.:0.,0);
     if(auto* PC=Cast<APlayerController>(P->GetController())){
         PC->SetControlRotation(Facing);
         PC->ClientSetRotation(Facing,true);
@@ -116,7 +117,7 @@ void AArenaMode::Award(AArenaRunner* P)
 
 void AArenaMode::HurtPlayer(AArenaRunner* P,int32 Damage,AArenaRunner* Attacker)
 {
-    if(P->Health<=0 || Damage<=0 || Match->Winner>=0 || Match->Warmup>0 || !P->Scorecard()) return;
+    if(!AllowContact(P) || P->Health<=0 || Damage<=0 || Match->Winner>=0 || Match->Warmup>0 || !P->Scorecard()) return;
     if(Attacker && Match->TeamGame() && Attacker->Scorecard() && Attacker->Scorecard()->Team==P->Scorecard()->Team) return;
     if(Match->FreezeGame() && P->Shield>0) return;
     Record(TEXT("impact.damage"),P,FMath::Min(P->Health,Damage));
@@ -316,9 +317,9 @@ void AArenaMode::PreLogin(const FString& Options,const FString& Address,const FU
 
 void AArenaState::InstallPane()
 {
-    if(Layout!="PumpHouse" && Layout!="Spillway") return;
+    if(Layout!="PumpHouse" && Layout!="Spillway" && Layout!="Saltworks") return;
     if(!Window) Window=GetWorld()->SpawnActor<AImpactRig>();
-    const FVector Center=Layout=="PumpHouse"?FVector(700,1555,104):FVector(-1470,1570,104);
+    const FVector Center=Layout=="Saltworks"?FVector(1050,2690,104):Layout=="PumpHouse"?FVector(700,1555,104):FVector(-1470,1570,104);
     Window->BuildArenaPane(Center,FRotator(0,-90,0));
     if(PaneBroken) OnPane();
 }

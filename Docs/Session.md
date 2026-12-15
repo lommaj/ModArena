@@ -60,7 +60,7 @@ Pump House has a breakable window at (700, 1555, 104). The Spillway window is at
 
 ## Teams and objectives
 
-Open the menu with Escape. Pick **Arena**, **Rules** and **Match**, then **Play**. DM scores individual frags. TDM awards the team a point for each qualifying frag, rejects friendly damage and keeps the team total across player departures. CTF awards a point for a capture only while your flag is home. Three captures win. A dropped flag returns after 15 seconds or on a friendly touch. Leaving the match returns a carried flag. Team players have opposing starts and allies have a HUD marker. The team modes currently need human opponents. Practice uses the solo rules. Surge owns its scoring and map.
+Open the menu with Escape. Pick **Arena**, **Rules** and **Match**, then **Play**. DM scores individual frags. TDM awards the team a point for each qualifying frag, rejects friendly damage and keeps the team total across player departures. CTF awards a point for a capture only while your flag is home. Three captures win. A dropped flag returns after 15 seconds or on a friendly touch. Leaving the match returns a carried flag. Team players have opposing starts and allies have a HUD marker. In standalone TDM and CTF, [three team bots](TeamBots.md) fill the other slots. Network games use human players. Practice uses the solo rules. Surge owns its scoring and map.
 
 Sunlock and Cableworks are [original fortress layouts](Maps/Fortress.md). Choosing one defaults the menu to CTF. The Cableworks launch pads activate on touch. Pick an alternate match type after picking the map. The solo arena on the desktop remains the default.
 
@@ -111,3 +111,21 @@ Freeze Tag immobilizes a defeated player. Stand within 180 cm with a clear path 
 ```
 
 The three-client tests recorded 22 and 21 events respectively. The controlled single hit froze the target only in Instafreeze. Both tests verified three freezes, one thaw, post-thaw protection, a 1–0 team result and zero individual frags. The two-client Instagib test recorded 19 events and checked a miss, a rejected rapid repeat, a confirmed hit, respawn and the ordered score limit. All three sessions unlisted on shutdown. Freeze-specific late join, departures and simultaneous thaw edge cases need separate coverage.
+
+## Salt Run
+
+Select **SALTRUN** in the Match row, choose Foundry or Orbit and press Play. The conversion loads [Saltworks](Maps/Saltworks.md). Host from the local session menu with a second human. The round timer waits for players on both teams. The separate Surge conversion overrides match selection while the Surge profile is active.
+
+During the ten-second selection phase, use 1 for Spark, 2 for Wave or 3 for Prism. Credits are shown alongside your kit. Switching during selection refunds the previous purchase once. Spark is free. Wave costs two credits and Prism costs four. Only Prism can pass a pulse through the scripted glass panel, and only when the host enables the window switch. Defensive play and uncontested site control are the scoring alternatives.
+
+The attack team needs five uninterrupted seconds on A or B. Defenders win by holding out for 80 seconds. Either team can win by eliminating its opponents. A defeated player waits for the next round and spectates a surviving teammate where available. Sides swap between rounds. A win grants four credits and a loss grants two, up to ten. First to two team points wins.
+
+```powershell
+.\Tools\TestLocalSession.ps1 -Mode SALTRUN -Arena Saltworks -Stats -Port 17875 -Switches 8 -Directory
+```
+
+Two clients and the host passed 1,636 geometry probes each. Scripted assertions checked duplicate selection, lockout during play, kit permission, interrupted control, objective victory, credits, reset, side swap and elimination. The server reported a 2–0 result and 22 ordered events with zero drops. Human play balance, spectator transitions, reconnecting during an active round and deployment as an independently installable conversion are still open.
+
+## Review capture
+
+Run `.\Tools\PreviewLab.ps1 -Arenas` for a 6.5-second local tour of Sunlock, Cableworks and Saltworks. Timed camera paths are exclusive to `-MapReview -Survey`. The frame sequence uses 52 frames per map. Encoding verifies dimensions, H.264 pixel format, count, duration and size.

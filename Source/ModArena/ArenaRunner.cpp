@@ -251,7 +251,7 @@ void AArenaRunner::Tick(float Dt)
         }
         if(State->Notice=="team-ready" && !bProofAck && State->PlayerArray.Num()==2 && Scorecard()->Team>=0 &&
             State->Winner==0 && State->TeamScores.Y==0 && State->TeamScores.X==State->Rules.Goal &&
-            (State->Playlist=="TDM" || (State->Flags.Num()==2 && State->Flags[0].Home() && State->Flags[1].Home() && State->Banners.Num()==4))){
+            (State->Playlist=="TDM" || State->Playlist=="SALTRUN" || (State->Flags.Num()==2 && State->Flags[0].Home() && State->Flags[1].Home() && State->Banners.Num()==4))){
             UE_LOG(LogTemp,Display,TEXT("SESSION team client %d %s"),Scorecard()->Team,*State->Playlist);
             bProofAck=true;
             ServerProofAck();
@@ -324,7 +324,7 @@ void AArenaRunner::Tick(float Dt)
         if(NextMap) Map=Map==TEXT("Foundry")?TEXT("PumpHouse"):(Map==TEXT("PumpHouse")?TEXT("Spillway"):TEXT("Foundry"));
         if(SwitchRules) Profile=Profile==TEXT("ORBIT")?TEXT("Foundry"):TEXT("Orbit");
         const FString Options=FString::Printf(TEXT("?Arena=%s?Profile=%s?Practice=%d?Mode=%s?Switches=%d"),*Map,*Profile,State->FreeRun!=ChangePractice,*State->Playlist,R.Switches);
-        const bool BuiltIn=NextMap || SwitchRules || StartLab;
+        const bool BuiltIn=NextMap || SwitchRules || StartLab || (State->Playlist=="SALTRUN" && ChangePractice);
         const FString Class=StartLab?TEXT("/Script/ModArena.GoreLab"):(BuiltIn?FString(TEXT("/Script/ModArena.ArenaMode")):Mode->GetClass()->GetPathName());
         const FName Level=BuiltIn?FName(TEXT("/Engine/Maps/Entry")):FName(*UGameplayStatics::GetCurrentLevelName(this));
         UGameplayStatics::OpenLevel(this,Level,true,TEXT("game=")+Class+Options);

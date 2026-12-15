@@ -35,7 +35,7 @@ if($Mode -eq 'INSTAGIB'){
     return
 }
 if($Mode -ne 'DM'){
-    $total=if($Mode -eq 'TDM'){2}else{3}
+    $total=if($Mode -in @('TDM','SALTRUN')){2}else{3}
     Assert-EventCount score.team $total
     Assert-EventCount round.win 1
     if($Mode -eq 'CTF'){

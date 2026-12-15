@@ -69,7 +69,8 @@ void AArenaHUD::DrawHUD()
     }
     if(!State->Notice.IsEmpty()) Label(State->Notice,X,82*S,1.14f,Red,true);
     if(State->Warmup>0) Label(FString::Printf(TEXT("READY    %d"),FMath::CeilToInt(State->Warmup)),X,Y-112*S,2,Ice,true);
-    if(Hero->Frozen) Label(FString::Printf(TEXT("FROZEN   /   THAW  %d%%"),int32(Hero->Thaw)),X,Y-72*S,1.4f,Ice,true);
+    if(State->Playlist=="SALTRUN" && Hero->Health<=0) Label(TEXT("OUT THIS ROUND"),X,Y-72*S,1.45f,Red,true);
+    else if(Hero->Frozen) Label(FString::Printf(TEXT("FROZEN   /   THAW  %d%%"),int32(Hero->Thaw)),X,Y-72*S,1.4f,Ice,true);
     else if(Hero->Health<=0) Label(TEXT("RESPAWNING"),X,Y-72*S,1.45f,Red,true);
     if(Hero->CueTime>0 && Hero->Cue<8){
         const TCHAR* Names[]={TEXT(""),TEXT("HIT"),TEXT("DAMAGE"),TEXT("FRAG"),TEXT("PULSE"),TEXT("BURST"),TEXT("LIFT"),TEXT("+ HEALTH")};

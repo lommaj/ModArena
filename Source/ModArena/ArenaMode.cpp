@@ -74,7 +74,7 @@ bool AArenaMode::TraceArenaPulse(FVector Start,FVector End,AArenaRunner* Who,FHi
 {
     FCollisionQueryParams Q(SCENE_QUERY_STAT(Pulse),false,Who);
     GetWorld()->LineTraceSingleByChannel(Hit,Start,End,ECC_Visibility,Q);
-    if(!Match->Window || Hit.GetActor()!=Match->Window || !(Match->Rules.Switches&FArenaRules::Penetration)) return false;
+    if(!Match->Window || Hit.GetActor()!=Match->Window || !CanCross(Who)) return false;
     // Only the scripted breakable window may be crossed. World geometry always stops the pulse.
     Q.AddIgnoredActor(Match->Window);
     GetWorld()->LineTraceSingleByChannel(Hit,Start,End,ECC_Visibility,Q);
@@ -93,7 +93,7 @@ bool AArenaMode::BoostFromContact(AArenaRunner* Who,const FHitResult& Hit)
 
 void AArenaMode::Pulse(AArenaRunner* Who,bool Heavy)
 {
-    if(!Match || Match->Winner>=0 || Match->Warmup>0 || !Players.Contains(Who) || Who->Health<=0) return;
+    if(!Match || Match->Winner>=0 || Match->Warmup>0 || !AllowContact(Who) || !Players.Contains(Who) || Who->Health<=0) return;
     FVector Start=Who->Eyes->GetComponentLocation();
     FVector Aim=Who->GetControlRotation().Vector();
     FHitResult Hit;
@@ -119,7 +119,7 @@ void AArenaMode::Pulse(AArenaRunner* Who,bool Heavy)
     if(auto* Target=Cast<AArenaRunner>(Hit.GetActor())){
         if(Target->Health>0){
             Who->Feedback(1);
-            HurtPlayer(Target,Heavy?105:36,Who);
+            HurtPlayer(Target,PlayerContact(Who,Heavy),Who);
         }
         return;
     }
@@ -225,6 +225,8 @@ void AArenaMode::Tick(float Dt)
     if(Match->Winner>=0) return;
     if(Match->Warmup>0){Match->Warmup=FMath::Max(0.f,Match->Warmup-Dt); return;}
     Match->Elapsed+=Dt;
+    if(GetNetMode()==NM_Standalone && (Match->Playlist=="CTF" || Match->Playlist=="TDM")) UpdateTeamBots(Dt);
+    AdvanceMode(Dt);
     if(Match->FreezeGame()) UpdateFrozen(Dt);
     UpdateObjectives(Dt);
     if(Match->PaneBroken && (PaneReset-=Dt)<=0){
@@ -235,6 +237,7 @@ void AArenaMode::Tick(float Dt)
     for(AArenaRunner* P:Players){
         if(P->Frozen) continue;
         if(P->Health<=0){
+            if(!AllowRespawn()) continue;
             P->Respawn-=Dt;
             if(P->Respawn<=0) ResetRunner(P);
             continue;

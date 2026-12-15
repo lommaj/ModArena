@@ -19,8 +19,8 @@ constexpr int ArenaMenuRowCount=UE_ARRAY_COUNT(Rows);
 
 FString AArenaRunner::MenuPlaylist() const
 {
-    static const TCHAR* Modes[]={TEXT("DM"),TEXT("TDM"),TEXT("CTF"),TEXT("INSTAGIB"),TEXT("FREEZE"),TEXT("INSTAFREEZE")};
-    return Modes[FMath::Clamp(ChoiceMode,0,5)];
+    static const TCHAR* Modes[]={TEXT("DM"),TEXT("TDM"),TEXT("CTF"),TEXT("INSTAGIB"),TEXT("FREEZE"),TEXT("INSTAFREEZE"),TEXT("SALTRUN")};
+    return Modes[FMath::Clamp(ChoiceMode,0,6)];
 }
 
 void AArenaRunner::ToggleMenu()
@@ -40,7 +40,7 @@ void AArenaRunner::ToggleMenu()
         ChoiceMap=State->Layout=="PumpHouse"?0:State->Layout=="Spillway"?1:State->Layout=="Sunlock"?3:State->Layout=="Cableworks"?4:2;
         ChoiceBits=State->Rules.Switches;
         ChoiceMode=0;
-        while(ChoiceMode<5 && MenuPlaylist()!=State->Playlist) ++ChoiceMode;
+        while(ChoiceMode<6 && MenuPlaylist()!=State->Playlist) ++ChoiceMode;
         ChoiceRules=State->Rules.Title=="ORBIT"?1:State->Rules.Title=="SURGE"?2:0;
     }
 }
@@ -48,7 +48,9 @@ void AArenaRunner::ToggleMenu()
 void AArenaRunner::Travel(FString Map,FString Profile,bool Practice,bool Lab)
 {
     if(GetNetMode()!=NM_Standalone) return;
-    const FString Mode=Lab?TEXT("GoreLab"):Profile.Equals(TEXT("Surge"),ESearchCase::IgnoreCase)?TEXT("SurgeMode"):TEXT("ArenaMode");
+    const bool Salt=MenuPlaylist()=="SALTRUN" && !Practice && !Profile.Equals(TEXT("Surge"),ESearchCase::IgnoreCase);
+    if(Salt) Map=TEXT("Saltworks");
+    const FString Mode=Salt && !Lab?TEXT("SaltRunMode"):Lab?TEXT("GoreLab"):Profile.Equals(TEXT("Surge"),ESearchCase::IgnoreCase)?TEXT("SurgeMode"):TEXT("ArenaMode");
     UGameplayStatics::OpenLevel(this,TEXT("/Engine/Maps/Entry"),true,FString::Printf(
         TEXT("game=/Script/ModArena.%s?Arena=%s?Profile=%s?Practice=%d?Mode=%s?Switches=%d"),*Mode,*Map,*Profile,Practice,*MenuPlaylist(),ChoiceBits));
 }
@@ -97,7 +99,7 @@ void AArenaRunner::SelectMenu(int32 Row,int32 Step)
     case 8: EffectsPreset=(EffectsPreset+Step+4)%4; bReduced=EffectsPreset==0; break;
     case 9: Volume=FMath::Clamp(Volume+Step*.1f,0.f,1.f); if(Volume<.01f) Volume=0; break;
     case 10: bCompetitive=!bCompetitive; ApplyGraphics(bCompetitive); break;
-    case 11: ChoiceMode=(ChoiceMode+Step+6)%6; return;
+    case 11: ChoiceMode=(ChoiceMode+Step+7)%7; return;
     case 12: if(GetWorld()->WorldType==EWorldType::Game) CastChecked<APlayerController>(GetController())->ConsoleCommand(TEXT("quit")); return;
     default:return;
     }
@@ -183,7 +185,7 @@ void AArenaHUD::DrawMenu(AArenaRunner* Hero,const AArenaState* State)
         return;
     }
     const TCHAR* Presets[]={TEXT("Reduced"),TEXT("Hybrid"),TEXT("Excessive"),TEXT("Restrained")};
-    const FString Values[]={TEXT("Esc"),Hero->ChoiceRules==2?TEXT("Conduit"):Maps[Hero->ChoiceMap],
+    const FString Values[]={TEXT("Esc"),Hero->ChoiceRules==2?TEXT("Conduit"):Hero->ChoiceMode==6?TEXT("Saltworks"):Maps[Hero->ChoiceMap],
         Profiles[Hero->ChoiceRules],TEXT("New round"),TEXT("No opponents"),TEXT("F2"),
         Hero->bFieldCamera?TEXT("Field"):TEXT("Clear"),Hero->bContrast?TEXT("Contrast"):TEXT("Classic"),
         Presets[Hero->EffectsPreset],FString::Printf(TEXT("%d %%"),FMath::RoundToInt(100*Hero->Volume)),

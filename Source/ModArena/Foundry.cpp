@@ -65,7 +65,7 @@ void AArenaMode::BeginPlay()
         Match->Rules.Load(TEXT("Foundry"));
     }
     const FString Layout=UGameplayStatics::ParseOption(OptionsString,TEXT("Arena"));
-    if(Layout==TEXT("PumpHouse") || Layout==TEXT("Spillway") || Layout=="Sunlock" || Layout=="Cableworks") Match->Layout=Layout;
+    if(Layout==TEXT("PumpHouse") || Layout==TEXT("Spillway") || Layout=="Sunlock" || Layout=="Cableworks" || (Layout=="Saltworks" && GetClass()->GetName()=="SaltRunMode")) Match->Layout=Layout;
     else if(!Layout.IsEmpty() && Layout!=TEXT("Foundry") && !(Layout=="Conduit" && Match->Rules.Title=="SURGE")){
         UE_LOG(LogTemp,Warning,TEXT("Unknown arena %s. Using Foundry."),*Layout);
         Match->Notice=TEXT("Unknown arena. Loading Foundry.");
@@ -147,6 +147,7 @@ void AArenaState::AddOpponent(FVector Start)
 
 void AArenaState::BuildGeometry()
 {
+    if(Layout=="Saltworks"){ BuildSaltworks(); return; }
     if((Layout=="Sunlock" || Layout=="Cableworks") && BuildFortress()) return;
     if(Layout==TEXT("PumpHouse")){ BuildPumpHouse(); return; }
     if(Layout==TEXT("Spillway")){ BuildSpillway(); return; }

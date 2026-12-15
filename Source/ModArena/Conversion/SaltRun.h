@@ -1,0 +1,58 @@
+#pragma once
+#include "CoreMinimal.h"
+#include "../ArenaMode.h"
+#include "SaltRun.generated.h"
+
+UCLASS()
+class ASaltRunState : public AArenaState
+{
+    GENERATED_BODY()
+public:
+    UPROPERTY(Replicated) int32 Round=1;
+    UPROPERTY(Replicated) int32 Attacking=0;
+    UPROPERTY(Replicated) uint8 Phase=0;
+    UPROPERTY(Replicated) int32 Remaining=0;
+    UPROPERTY(Replicated) int32 Progress=0;
+    UPROPERTY(Replicated) int32 Site=-1;
+    virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& Out) const override;
+};
+
+UCLASS()
+class ASaltRunner : public AArenaRunner
+{
+    GENERATED_BODY()
+public:
+    UPROPERTY(Replicated) int32 Credits=4;
+    UPROPERTY(Replicated) int32 Kit=0;
+    UFUNCTION(Server,Reliable) void ChooseKit(int32 Index);
+    virtual void Tick(float Dt) override;
+    virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& Out) const override;
+};
+
+UCLASS()
+class ASaltHUD : public AArenaHUD
+{
+    GENERATED_BODY()
+public:
+    virtual void DrawHUD() override;
+};
+
+UCLASS()
+class ASaltRunMode : public AArenaMode
+{
+    GENERATED_BODY()
+public:
+    ASaltRunMode();
+    virtual void ConfigureMatch() override;
+    virtual void AdvanceMode(float Dt) override;
+    virtual bool AllowRespawn() const override {return false;}
+    virtual bool AllowContact(AArenaRunner* Player) const override;
+    virtual bool UseAlternateStart(AArenaRunner* Player,FVector& Location) const override;
+    virtual int32 PlayerContact(AArenaRunner* Player,bool Heavy) const override;
+    virtual bool CanCross(AArenaRunner* Player) const override;
+    virtual bool CheckTeamRules(AArenaRunner* A,AArenaRunner* B) override;
+private:
+    ASaltRunState* Board() const {return CastChecked<ASaltRunState>(Match.Get());}
+    float Clock=10,Hold=0;
+    void FinishSide(int32 Winner);
+};

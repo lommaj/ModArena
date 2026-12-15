@@ -2,6 +2,7 @@
 #include "Engine/World.h"
 #include "GameFramework/PlayerController.h"
 #include "UnrealClient.h"
+#include "Kismet/GameplayStatics.h"
 
 // Opt-in test harness. Only the start of a route teleports. All legs use normal movement.
 void AArenaMode::RunCourse(float Dt)
@@ -107,6 +108,32 @@ void AArenaMode::RunCourse(float Dt)
 
 void AArenaMode::Survey(float Dt)
 {
+    if(FParse::Param(FCommandLine::Get(),TEXT("MapReview"))){
+        const int32 Id=Match->Layout=="Sunlock"?0:Match->Layout=="Cableworks"?1:Match->Layout=="Saltworks"?2:-1;
+        if(Id<0){UE_LOG(LogTemp,Error,TEXT("PREVIEW invalid room")); FPlatformMisc::RequestExit(false);return;}
+        const int32 Frame=Stage++-80;
+        if(Frame==0) UE_LOG(LogTemp,Display,TEXT("PREVIEW room %s"),*Match->Layout);
+        const double Alpha=FMath::Clamp(double(Frame)/51.,0.,1.);
+        const double Ease=Alpha*Alpha*(3.-2.*Alpha);
+        const FVector At[]={FVector(-870.+790*Alpha,0,452),FVector(-1080.+870*Alpha,820,92),FVector(-1230.,-1060.,452)};
+        const FRotator View[]={FRotator(-7.+Ease*4.,-28.+Ease*41.,0),FRotator(2.+Ease*7.,22.-Ease*40.,0),FRotator(-11.,-14.+Ease*48.,0)};
+        Runner->GetCharacterMovement()->DisableMovement();
+        Runner->SetActorLocation(At[Id],false,nullptr,ETeleportType::TeleportPhysics);
+        Runner->GetController()->SetControlRotation(View[Id]);
+        if(Frame>=0 && Frame<52){
+            const FString Name=FString::Printf(TEXT("MapPreviewFrames/Frame%04d.png"),Id*52+Frame);
+            FScreenshotRequest::RequestScreenshot(FPaths::ProjectSavedDir()/Name,false,false);
+        }else if(Frame==54){
+            if(Id==2){
+                UE_LOG(LogTemp,Display,TEXT("PREVIEW complete frames=156"));
+                FPlatformMisc::RequestExit(false);
+            }else{
+                const FString Options=Id==0?TEXT("game=/Script/ModArena.ArenaMode?Arena=Cableworks"):TEXT("game=/Script/ModArena.SaltRunMode?Arena=Saltworks");
+                UGameplayStatics::OpenLevel(this,TEXT("/Engine/Maps/Entry"),true,Options);
+            }
+        }
+        return;
+    }
     struct FShot {FVector Eye; FRotator Look;};
     const FShot Pump[]={
         {{-1390,-170,92},{5,8,0}},{{-1660,-1280,392},{-14,32,0}},{{-1720,1390,92},{0,-5,0}}};

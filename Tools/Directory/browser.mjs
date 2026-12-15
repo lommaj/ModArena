@@ -1,4 +1,4 @@
-const modes = { DM:'Deathmatch',TDM:'Team deathmatch',CTF:'Capture the flag',FREEZE:'Freeze Tag',INSTAFREEZE:'Instafreeze',INSTAGIB:'Instagib' };
+const modes = { DM:'Deathmatch',TDM:'Team deathmatch',CTF:'Capture the flag',FREEZE:'Freeze Tag',INSTAFREEZE:'Instafreeze',INSTAGIB:'Instagib',SALTRUN:'Salt Run' };
 const status = { match:'Compatible',build:'Different build',missing:'Profile unavailable',rules:'Different rules',unknown:'Unchecked' };
 const switches = ['Low gravity','Double jump','Rocket jump','Fictional penetration'];
 const mapLabel = map => map === 'PumpHouse' ? 'Pump House' : map;

@@ -30,7 +30,8 @@
         "CTF",
         "FREEZE",
         "INSTAFREEZE",
-        "INSTAGIB"
+        "INSTAGIB",
+        "SALTRUN"
       ]
     },
     "players": {

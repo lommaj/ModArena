@@ -63,11 +63,11 @@ void AArenaRunner::LocalAction(int32 Row,int32 Step)
         return;
     }
     if(GetNetMode()!=NM_Standalone) return;
-    const FString Map=ChoiceMap==0?TEXT("PumpHouse"):ChoiceMap==1?TEXT("Spillway"):ChoiceMap==3?TEXT("Sunlock"):ChoiceMap==4?TEXT("Cableworks"):TEXT("Foundry");
+    const FString Map=ChoiceMode==6 && ChoiceRules!=2?TEXT("Saltworks"):ChoiceMap==0?TEXT("PumpHouse"):ChoiceMap==1?TEXT("Spillway"):ChoiceMap==3?TEXT("Sunlock"):ChoiceMap==4?TEXT("Cableworks"):TEXT("Foundry");
     const FString Profile=ChoiceRules==0?TEXT("Foundry"):ChoiceRules==1?TEXT("Orbit"):TEXT("Surge");
     if(Row==2){
         const FString Options=FString::Printf(TEXT("game=/Script/ModArena.%s?Arena=%s?Profile=%s?Mode=%s?Switches=%d?listen"),
-            ChoiceRules==2?TEXT("SurgeMode"):TEXT("ArenaMode"),*Map,*Profile,*MenuPlaylist(),ChoiceBits);
+            ChoiceRules==2?TEXT("SurgeMode"):ChoiceMode==6?TEXT("SaltRunMode"):TEXT("ArenaMode"),*Map,*Profile,*MenuPlaylist(),ChoiceBits);
         // A local map URL keeps travel in this process. Use the process's listen port.
         int32 Port=17866;
         FParse::Value(FCommandLine::Get(),TEXT("port="),Port);
