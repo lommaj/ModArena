@@ -1,0 +1,21 @@
+# Character engine
+
+The current milestone improves the existing web runtime. It supersedes the proposed race. No new game mode, scoring rules or encounters are in scope.
+
+## Goals
+
+Make a single character asset work across movement, imported skinning, physical simulation and close inspection. Measure the cost of each stage locally so a mod author can identify expensive content before enabling higher quality settings.
+
+| Area | Work | Acceptance check |
+| --- | --- | --- |
+| Locomotion | Use the same staircase for player collision, character movement and contact queries. | Traverse both directions. Test the space under the landing independently of the level above it. |
+| Animation | Adapt planted feet, pelvis motion, contacts and transfer to physical bodies on steel treads. | Test ascent, descent, idle, changes of direction, resets and unchanged flat movement. |
+| Mesh deformation | Skip redundant vertex work and uploads on unchanged imported poses. | Compare positions, normals, culling and picking bounds across cut, motion, injury and reset. Measure idle cost. |
+| Material layers | Allow an imported or procedural character to describe exposed layers by region. | Both sides share dimensions, offsets and material intent. Preserve older profiles and report invalid fields to authors. |
+| Rendering | Select explicit render budgets or adjust resolution against sustained frame pressure. | Preserve the fast path, use bounded resolution changes, avoid rapid oscillation and verify the fallback renderer. |
+| Resource lifetime | Exercise repeated damage, resets and disposal on existing rigs. | Bound live resources, verify paired cuts and surface marks are released, and prevent old marks from reappearing after reset. |
+| Profiling | Measure repeatable studies through the existing frame loop, with local machine-readable results. | Separate wall frame intervals from CPU work, skip warmup, handle tab suspension and expose the effective graphics settings. |
+
+## Verification
+
+Use the existing Inspect, Walk, Chase and Impact study paths. Test the default and lower graphics settings, both browser backends, and bundled rigs. Record observed costs with a specific workload and display size. CPU submission time cannot establish GPU time. Compare the development Mac and desktop GPU with the same capture before changing shipping defaults.
