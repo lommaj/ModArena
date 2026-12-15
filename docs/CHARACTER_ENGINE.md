@@ -22,7 +22,7 @@ Make a single character asset work across movement, imported skinning, physical 
 | --- | --- | --- |
 | Material layers | Allow an imported or procedural character to describe exposed layers by region. | Both sides share dimensions, offsets and material intent. Preserve older profiles and report invalid fields to authors. |
 | Rendering | Select explicit render budgets or adjust resolution against sustained frame pressure. | Preserve the fast path, use bounded resolution changes, avoid rapid oscillation and verify the fallback renderer. |
-| Profiling | Measure repeatable studies through the existing frame loop, with local machine-readable results. | Separate wall frame intervals from CPU work, skip warmup, handle tab suspension and expose the effective graphics settings. |
+| Profiling | Extend the existing [study report](../web/README.md#measure-playback) with separate CPU submission and GPU measurements. | Compare a warmed run and initial load, handle tab suspension and preserve the current frame intervals and settings. |
 
 ## Verification
 

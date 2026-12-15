@@ -18,7 +18,7 @@
       </div>
       <div class="switch"><button id="inspect" aria-pressed="true">Inspect</button><button id="walk" aria-pressed="false">Walk</button><button id="drill" aria-pressed="false">Drill</button><button id="chase" aria-pressed="false">Chase</button></div>
       <div class="stats"><span id="backend"></span><span id="fps"></span>
-        <button id="indirect" hidden title="Indirect light probe (I)" aria-label="Indirect light probe">GI</button>
+        <button id="indirect" hidden title="Indirect lighting (I)" aria-label="Indirect lighting">GI</button>
         <button id="night" aria-label="Night lighting" aria-pressed="false" title="Switch to night (N)">
           <svg viewBox="0 0 24 24" aria-hidden="true">
             <path d="M20.7 14.5A9 9 0 0 1 9.5 3.3a9 9 0 1 0 11.2 11.2Z"/>
@@ -52,6 +52,8 @@
       </div>
       <button id="wave" title="Shockwave below selected character (Q at cursor)"><kbd>Q</kbd> Shockwave</button>
       <button id="labOpen" title="Open impact study (L)"><kbd>L</kbd> Impact study</button>
+      <button id="labBarrier" hidden title="Toggle the divider and recompute this frame"><kbd>C</kbd> Barrier <span></span></button>
+      <button id="labMeter" hidden title="Playback statistics"><kbd>D</kbd> Stats</button>
       <button id="squad" aria-pressed="false"><kbd>G</kbd> Squad</button>
       <button id="next" hidden><kbd>]</kbd> Next</button>
       <button id="results" hidden><kbd>Esc</kbd> Results</button>
@@ -59,6 +61,15 @@
       <button id="pace" aria-pressed="false"><kbd>P</kbd> Sidestep</button>
       <button id="slow" aria-pressed="false"><kbd>X</kbd> Slow motion</button>
     </div>
+    <section id="labStats" hidden aria-label="Study statistics">
+      <div><b>Playback</b><span id="sampleCount"></span></div>
+      <div><span>Frame p50</span><output id="medianFrame"></output></div>
+      <div><span>Frame p95</span><output id="slowFrame"></output></div>
+      <div><b>Physics</b><span>Now / Peak</span></div>
+      <div><span>Rigid bodies</span><output id="bodyCount"></output></div>
+      <div><span>Fragments</span><output id="fragmentCount"></output></div>
+      <button id="saveStats" title="Download frame intervals and simulation counts">Save JSON <span aria-hidden="true">↓</span></button>
+    </section>
     <section id="lab" hidden aria-label="Impact study">
       <button id="labPlay" aria-label="Play study" title="Play or pause (Space)">
         <svg viewBox="0 0 20 20" aria-hidden="true"><path class="play" d="M5 3l12 7-12 7z"/><path class="pause" d="M4 3h4v14H4zm8 0h4v14h-4z"/></svg>

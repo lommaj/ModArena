@@ -1,5 +1,6 @@
 import { HZ } from './config.js'
 import { studyClock } from './study.js'
+import { studyStats } from './study-stats.js'
 
 const el=id=>document.getElementById(id)
 function describe(e) {
@@ -13,6 +14,64 @@ function describe(e) {
 export function studyView(script,id,callbacks) {
   const clock=studyClock(script,callbacks)
   const params=new URLSearchParams(location.search)
+  const stats=studyStats(),panel=el('labStats'),meter=el('labMeter')
+  let refresh=0,lastTick=-1
+  function invalidate(){lastTick=-1;refresh=0}
+  function resetFrames(){stats.resetFrames();invalidate()}
+  addEventListener('resize',resetFrames)
+  el('indirect').addEventListener('click',resetFrames)
+  meter.hidden=false
+  function showStats(visible) {
+    panel.hidden=!visible
+    meter.setAttribute('aria-pressed',String(visible))
+    invalidate()
+  }
+  showStats(params.has('stats'))
+  meter.onclick=()=>{
+    showStats(panel.hidden)
+    callbacks.remember('stats',!panel.hidden)
+    callbacks.focus()
+  }
+  const barrier=el('labBarrier'),stage=callbacks.stage
+  if(stage) {
+    function describeBarrier() {
+      barrier.setAttribute('aria-pressed',String(stage.enabled))
+      barrier.querySelector('span').textContent=stage.enabled?'On':'Off'
+    }
+    barrier.hidden=false
+    describeBarrier()
+    barrier.onclick=()=>{
+      stage.setBarrier(!stage.enabled)
+      describeBarrier()
+      callbacks.remember('open',!stage.enabled)
+      clock.resample()
+      callbacks.focus()
+    }
+  }
+  el('saveStats').onclick=()=>{
+    const {frames,p50,p95,...physics}=stats.snapshot()
+    const report={version:1,kind:'study-result',study:id,tick:clock.time,hz:HZ,speed:clock.speed,
+      ...callbacks.settings(),barrier:stage?.enabled,physics,frames,p50Ms:p50,p95Ms:p95,
+      frameIntervalsMs:stats.intervals()}
+    const link=document.createElement('a')
+    link.href=URL.createObjectURL(new Blob([JSON.stringify(report,null,2)],{type:'application/json'}))
+    link.download='quankfree-'+id+'-'+clock.time+'.json'
+    link.click()
+    setTimeout(()=>URL.revokeObjectURL(link.href),1000)
+    callbacks.focus()
+  }
+  function showMeasurements() {
+    if(panel.hidden || (clock.playing?performance.now()<refresh:lastTick===clock.time))return
+    lastTick=clock.playing?-1:clock.time
+    refresh=performance.now()+250
+    const s=stats.snapshot()
+    const ms=v=>v===null?'—':v.toFixed(1)+' ms'
+    el('sampleCount').textContent=s.frames+' frames'
+    el('medianFrame').textContent=ms(s.p50)
+    el('slowFrame').textContent=ms(s.p95)
+    el('bodyCount').textContent=s.bodies+' / '+s.peakBodies
+    el('fragmentCount').textContent=s.fragments+' / '+s.peakFragments
+  }
   const initial=Number(params.get('tick'))
   if(Number.isInteger(initial))clock.seek(initial)
   let frameLink
@@ -34,7 +93,7 @@ export function studyView(script,id,callbacks) {
     history.replaceState(history.state,'',url)
   }
   const select=el('labScript'),play=el('labPlay'),range=el('labRange'),rate=el('labRate')
-  const labels=new Map([['contact','Loss of balance'],['split','Joint separation'],['cascade','After the fall'],['shockwave','Shockwave']])
+  const labels=new Map([['contact','Loss of balance'],['split','Joint separation'],['cascade','After the fall'],['shockwave','Shockwave'],['barrier','Barrier test']])
   labels.set(id,script.name)
   for(const [key,name] of labels)select.add(new Option(name,key))
   select.value=id
@@ -43,6 +102,7 @@ export function studyView(script,id,callbacks) {
     next.searchParams.set('study',select.value)
     next.searchParams.delete('tick')
     next.searchParams.delete('focus')
+    next.searchParams.delete('open')
     location.assign(next)
   }
   range.max=script.duration
@@ -62,7 +122,9 @@ export function studyView(script,id,callbacks) {
     Period:()=>clock.seek(clock.goal+1),
     Comma:()=>clock.seek(clock.goal-1),
     KeyR:()=>{clock.seek(0);clock.play()},
-    KeyX:()=>clock.cycle(),
+    KeyX:()=>{clock.cycle();resetFrames()},
+    KeyD:()=>meter.click(),
+    KeyC:()=>{if(stage)barrier.click()},
     Escape:callbacks.exit,
     KeyL:callbacks.exit
   }
@@ -79,6 +141,7 @@ export function studyView(script,id,callbacks) {
   }
   let lastFrame=-1,lastEvent,lastPlaying,lastRate
   function draw() {
+    showMeasurements()
     if(lastPlaying!==clock.playing) {
       lastPlaying=clock.playing
       play.dataset.playing=String(lastPlaying)
@@ -98,5 +161,5 @@ export function studyView(script,id,callbacks) {
     el('labStep').disabled=lastFrame===script.duration
     el('labBack').disabled=!lastFrame
   }
-  return {clock,command,draw,syncLink}
+  return {clock,command,draw,syncLink,stats,invalidate,resetFrames}
 }

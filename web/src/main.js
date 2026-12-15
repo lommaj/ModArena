@@ -84,9 +84,11 @@ async function main() {
     next.searchParams.set(cfg.lighting.night?'day':'night','1')
     location.assign(next)
   }
-  const configs=await lineup(cfg,timed || params.has('squad'),params.get('character'),
+  const staged=script?.stage==='barrier'
+  const configs=await lineup(cfg,staged || timed || params.has('squad'),params.get('character'),
     id=>loadConfig('character',id,characterProblems))
   if(configs.length===1)characterPicker(base,cfg.soldier)
+  el('squad').hidden=el('squad').disabled=staged
   el('squad').setAttribute('aria-pressed',String(configs.length>1))
   el('squad').onclick=()=>{
     const next=new URL(location.href)
@@ -105,16 +107,18 @@ async function main() {
     next.searchParams.delete('study')
     next.searchParams.delete('tick')
     next.searchParams.delete('focus')
+    next.searchParams.delete('open')
     if(view)next.searchParams.set(view,view==='study'?'contact':'1')
     location.assign(next)
   }
   if(!timed || chase)el('drill').onclick=()=>changeView('drill')
   if(!chase)el('chase').onclick=()=>changeView('chase')
   const scene=new T.Scene(),camera=new T.PerspectiveCamera(39,1,.035,ridge?500:70)
-  const [m,motion,render,models,landscape]=await Promise.all([
+  const [m,motion,render,models,landscape,fixture]=await Promise.all([
     loadMaterials(scene,cfg,configs.some(c=>c.soldier.kit==='recon'),ridge),fetch('/move.wasm').then(r=>r.arrayBuffer()).then(createMotion),
     display(scene,camera,canvas,cfg.lighting.exposure,fast),
-    Promise.all(configs.map(c=>loadModel(c.soldier))),ridge?import('./ridge.js'):null,R.init()
+    Promise.all(configs.map(c=>loadModel(c.soldier))),ridge?import('./ridge.js'):null,
+    staged?import('./barrier-stage.js'):null,R.init()
   ])
   const world=new R.World({x:0,y:-cfg.damage.gravity,z:0})
   world.timestep=STEP
@@ -153,6 +157,7 @@ async function main() {
       canvas.focus()
     }
   } else updateScene=hall(scene,m,cfg,collide)
+  const stage=fixture?.barrierStage(scene,world,m,cfg.subject,obstacles,!params.has('open'))
   const subjects=configs.map((config,i)=>{
     const materials=config.soldier===cfg.soldier?m:kitMaterials(m,config.soldier)
     const rig=buildSoldier(scene,materials,config,obstacles,models[i],i*1.27)
@@ -161,11 +166,11 @@ async function main() {
   document.title='QuankFree — '+(ridge?'Alpine Ridge':cfg.name)
   el('backend').textContent=render.gpu?'WebGPU':'WebGL 2'
   const update=play({cfg,canvas,camera,scene,subjects,world,motion,obstacles,
-    timed,chase,changeView,script,studyId,ridge,walk:params.has('walk'),tactical:params.has('tactical')})
+    timed,chase,changeView,script,studyId,ridge,stage,walk:params.has('walk'),tactical:params.has('tactical')})
   let frames=0,prev=performance.now(),last=prev
   function frame(now) {
     const t=now*.001
-    const focusDistance=update(Math.min(.1,Math.max(0,(now-last)*.001)))
+    const focusDistance=update(Math.min(.1,Math.max(0,(now-last)*.001)),now-last)
     last=now
     updateScene(t)
     render.draw(focusDistance)

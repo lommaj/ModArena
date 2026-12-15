@@ -67,7 +67,7 @@ Both animated characters and the first-person player can pick up wet blood on th
 
 Visit [the clearing](http://127.0.0.1:5174/?ridge&character=vega) in Inspect, Walk or a study. Press E to reload in the other environment. Timed runs use the hall. Movement is confined to a flat 22 × 28 metre clearing. The surrounding procedural firs, rocks and mountain slopes are scenery.
 
-The [lighting pass](src/ridge-light.js) generates an HDR sky and a single static diffuse light probe above the inspection mark. It samples the sky, ground and approximate tree cover in 1,024 directions at startup, or 384 in [fast mode](http://127.0.0.1:5174/?ridge&fast). It cannot track moving occluders or local changes in shade across the clearing. Toggle **GI** or press **I** to compare a fixed pose with the probe disabled. Direct light, shadows and the environment map stay in place. Start with `?ridge&direct` to disable the probe or `?ridge&night` for moonlight.
+The [lighting pass](src/ridge-light.js) generates an HDR sky and a grid of diffuse light probes at startup. The 9 × 11 grid samples the sky, ground and approximate tree cover in 256 directions per probe. [Fast mode](http://127.0.0.1:5174/?ridge&fast) uses 5 × 7 probes and 112 directions. Surfaces interpolate the field using world position and normal. This single layer at 1.24 m approximates how shade varies across the clearing. The field stays fixed as characters and props move. Toggle **GI** or press **I** to compare a fixed pose with diffuse bounce disabled. Direct light, shadows and the environment map stay in place. Start with `?ridge&direct` to disable the probe or `?ridge&night` for moonlight.
 
 ## Shockwaves and fragments
 
@@ -82,6 +82,18 @@ Use a `wave` event with an XYZ offset from the inspection mark, up to 14 metres 
 ```json
 {"tick":68,"action":"wave","offset":[-0.64,0.4,0.56],"radius":3.7,"strength":1.26,"maxCuts":3}
 ```
+
+### Barrier test
+
+[Open the first pulse at tick 85](http://127.0.0.1:5174/?ridge&study=barrier&character=vega&size=large&tick=85). Press **C** to remove or restore the divider without changing the tick. Compare the character and stacked cases on the right, then press **R** to see the other two pulses. Use **1**, **2**, **3** and **0** as in the solo study. Orbit or zoom for a manual view. The default camera follows the timeline so that different runs have the same framing. The same [fixture works indoors](http://127.0.0.1:5174/?study=barrier&character=vega&size=large&tick=85&open).
+
+To reuse this setup, add `"stage": "barrier"` and `"pace": false` to a study, as in [barrier.json](public/studies/barrier.json). The stage loads the mod’s squad automatically and uses the mod’s inspection mark as its centre. Leave room around the mark for the [divider and two case stacks](src/barrier-stage.js). The four cases share the ragdoll clock and collide with each other, physical character parts and the environment. Only static geometry blocks the simulated pulse. The divider participates in collision, occlusion, dust and surface deposits. Use `&open` to start without it.
+
+### Measure playback
+
+Press **D** in any study or add `&stats`. The panel shows current and peak rigid body and fragment counts. Rigid body counts include sleeping bodies and the four cases. A full three-character fall in the barrier test uses 49 bodies. The 72 cosmetic fragments have a separate budget.
+
+For a repeatable sample, choose the size, lighting and barrier state, press **X** until the rate reads 1×, then **R**. Let the replay finish and click **Save JSON**. The report includes the scene, rig names, backend, internal resolution, playback settings, counts, median and 95th percentile frame intervals, and up to 4,096 raw intervals in milliseconds. These are browser animation frame intervals. They include scheduling delays and cannot isolate GPU time. Pauses and seek catch-up are excluded. Seeking, changing playback speed, switching movement profile, toggling GI or resizing starts a new timing sample. A paused link has counts immediately and needs playback to collect timings.
 
 ## Impact study
 

@@ -16,10 +16,10 @@ function bodyContacts(world,sound) {
   const history=new Map()
   const arm=vec(),incoming=vec(),outgoing=vec(),normal=vec(),spot=vec(),rub=vec()
   let time=0
-  function step(subjects,silent) {
+  function step(groups,silent) {
     time+=STEP
     let hit=null,slide=null,peak=0,friction=0
-    for(const {rig} of subjects)for(const part of rig.parts) {
+    for(const parts of groups)for(const part of parts) {
       const {body,mass}=part
       if(!body)continue
       // Callers without a physics world retain the original landing cue.
@@ -92,7 +92,9 @@ function bodyContacts(world,sound) {
   return {step,reset:()=>history.clear()}
 }
 
-export function contacts(sound,subjects,patches=null,world=null) {
+export function contacts(sound,subjects,patches=null,world=null,props=[]) {
+  const groups=subjects.map(s=>s.rig.parts)
+  if(props.length)groups.push(props)
   const point=vec(),sole=vec(),shoes=[{side:-1},{side:1}]
   let travelled=0,down=0,next=0,distance=0,rest=0
   const boots=new Set(),bodies=bodyContacts(world,sound)
@@ -161,7 +163,7 @@ export function contacts(sound,subjects,patches=null,world=null) {
         }
       })
     }
-    bodies.step(subjects,silent)
+    bodies.step(groups,silent)
   }
   return {reset,player,characters}
 }

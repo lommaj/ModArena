@@ -1,4 +1,5 @@
 import * as T from 'three/webgpu'
+import { normalWorld,positionWorld,renderGroup,texture,uniform,vec2,vec3,vec4 } from 'three/tsl'
 import { vec,rng } from './mesh.js'
 
 const sun=vec(-40,24,-38).normalize(),moon=vec(27,32,38).normalize()
@@ -81,7 +82,7 @@ export function ridgeSky(night,fast) {
 // For a surface hit integrate a diffuse bounce using the local slope and
 // the ground's approximate reflectance. No per-frame ray queries.
 export function ridgeProbe(height,trees,point,night,samples=768) {
-  const basis=[],sh=new T.SphericalHarmonics3()
+  const coefficients=[vec(),vec(),vec(),vec()]
   const dir=vec(),light=vec(),normal=vec()
   for(let i=0;i<samples;i++) {
     const y=1-2*(i+.5)/samples,angle=i*2.3999632297,r=Math.sqrt(1-y*y)
@@ -107,10 +108,46 @@ export function ridgeProbe(height,trees,point,night,samples=768) {
       light.set(.065,.095,.058).multiplyScalar(night?.08:1)
       break
     }
-    T.SphericalHarmonics3.getBasisAt(dir,basis)
-    for(let j=0;j<9;j++)sh.coefficients[j].addScaledVector(light,basis[j]*2*tau/samples)
+    // Project the first two SH bands and convolve with a cosine lobe.
+    // The coefficients evaluate as constant + x*N.x + y*N.y + z*N.z.
+    const weight=Math.PI/samples
+    coefficients[0].addScaledVector(light,weight)
+    coefficients[1].addScaledVector(light,2*weight*dir.x)
+    coefficients[2].addScaledVector(light,2*weight*dir.y)
+    coefficients[3].addScaledVector(light,2*weight*dir.z)
   }
-  return new T.LightProbe(sh)
+  return coefficients
+}
+
+// Three half-float planes hold the RGB irradiance across the walkable area.
+// Pack the four directional coefficients into RGBA so a shaded pixel needs
+// just three bilinear samples. There is no per-rig upload or probe switching.
+export function ridgeField(height,trees,night,fast) {
+  const w=fast?5:9,h=fast?7:11
+  const data=new Uint16Array(w*h*12)
+  const pos=vec(),channels=['x','y','z']
+  for(let j=0;j<h;j++)for(let i=0;i<w;i++) {
+    pos.set(22*i/(w-1)-11,1.24,28*j/(h-1)-14)
+    const probe=ridgeProbe(height,trees,pos,night,fast?112:256)
+    for(let c=0;c<3;c++)for(let k=0;k<4;k++) {
+      data[((c*h+j)*w+i)*4+k]=T.DataUtils.toHalfFloat(probe[k][channels[c]])
+    }
+  }
+  const map=new T.DataTexture(data,w,h*3,T.RGBAFormat,T.HalfFloatType)
+  map.minFilter=map.magFilter=T.LinearFilter
+  map.needsUpdate=true
+  return map
+}
+
+function diffuseField(map,gain) {
+  const w=map.image.width,h=map.image.height/3
+  // Clamp to texel centres so the edge of the clearing never blends into
+  // the next colour plane. Moving and detached meshes use their own pixels.
+  const grid=positionWorld.xz.div(vec2(22,28)).add(.5).clamp(0,1)
+  const uv=grid.mul(vec2(w-1,h-1)).add(.5).div(vec2(w,3*h))
+  const axis=vec4(1,normalWorld)
+  const channel=i=>texture(map,uv.add(vec2(0,i/3))).dot(axis)
+  return vec3(channel(0),channel(1),channel(2)).max(0).mul(gain)
 }
 
 export function lightRidge(scene,cfg,height,trees,fast,indirect=true) {
@@ -119,8 +156,10 @@ export function lightRidge(scene,cfg,height,trees,fast,indirect=true) {
   scene.background=scene.environment=ridgeSky(night,fast)
   scene.environmentIntensity=ambient*.28
   scene.backgroundIntensity=night?1:.81
-  const [x,y,z]=cfg.subject
-  const probe=ridgeProbe(height,trees,vec(x,y+1.24,z),night,fast?384:1024)
+  const gain=uniform(0).setGroup(renderGroup)
+  const bounce=new T.AmbientLight()
+  bounce.name='Ridge diffuse field'
+  bounce.colorNode=diffuseField(ridgeField(height,trees,night,fast),gain)
   const key=new T.DirectionalLight(night?0xbbdaff:0xffdfab,power*(night?.73:1.76))
   key.position.copy(night?moon:sun).multiplyScalar(58)
   key.castShadow=true
@@ -129,8 +168,8 @@ export function lightRidge(scene,cfg,height,trees,fast,indirect=true) {
   Object.assign(key.shadow.camera,{left:-17,right:17,bottom:-17,top:17,near:1,far:110})
   key.shadow.normalBias=.018
   key.shadow.bias=-.00012
-  scene.add(key,probe)
-  function enable(on){probe.intensity=on?ambient*(night?3.8:2.18):0}
+  scene.add(key,bounce)
+  function enable(on){gain.value=bounce.intensity=on?ambient*(night?3.8:2.27):0}
   enable(indirect)
   return enable
 }

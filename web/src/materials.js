@@ -170,7 +170,7 @@ export async function loadMaterials(scene,cfg,needsHead=cfg.soldier.kit==='recon
   // Keep fine surface variation at character scale.
   for(const m of [armor,guard,orange])m.userData.tile=.38
   return {
-    floor,wall,steel,rust,stripes,panel,skin,head,grain,webbing:fabric('#4c4737'),olive:fabric(hem.shell),cloth:fabric('#565746'),
+    floor,concrete:floor,wall,steel,rust,stripes,panel,skin,head,grain,webbing:fabric('#4c4737'),olive:fabric(hem.shell),cloth:fabric('#565746'),
     beam:painted(0x414748,.58),old:painted(0x98401f),dark:painted(0x252b31,.55),
     stripe:painted(0xc3903e,.1),chalk:painted(0xc3c7bb,.12),
     silver:metal(0x939f9f,.8,.4),rubber:metal(0x13191e,.05,.73),black:metal(0x182028,.53,.54),

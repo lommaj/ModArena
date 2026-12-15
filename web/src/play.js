@@ -32,7 +32,7 @@ const hints={
   walk:[['WASD','Move'],['Space','Jump'],['C','Crouch'],['Click','Impact'],['R','Reset'],['Esc','Release']]
 }
 
-export function play({cfg,canvas,camera,scene,subjects,world,motion,obstacles,timed,chase,changeView,script,studyId,walk,tactical,ridge=false}) {
+export function play({cfg,canvas,camera,scene,subjects,world,motion,obstacles,timed,chase,changeView,script,studyId,walk,tactical,ridge=false,stage}) {
   const {sim,state}=motion
   let mode=tactical?'tactical':'arena', walking=timed || walk, drag=null, hidden=false,acc=0
   let portrait=false,pacing=false,slow=false,paceTime=0
@@ -78,7 +78,7 @@ export function play({cfg,canvas,camera,scene,subjects,world,motion,obstacles,ti
   const stepBodies=physicsStep(world,subjects.map(s=>s.doll))
   const {meshes,owner}=targetIndex(subjects)
   const keys=new Set(),mouse=new T.Vector2(3,3),ray=new T.Raycaster()
-  const audio=createAudio(ridge),sound=el('sound'),listenerForward=vec(),contact=contacts(audio,subjects,patches,world)
+  const audio=createAudio(ridge),sound=el('sound'),listenerForward=vec(),contact=contacts(audio,subjects,patches,world,stage?.cases)
   let audible=false
   sound.onclick=async()=>{
     if(audible) {
@@ -97,10 +97,11 @@ export function play({cfg,canvas,camera,scene,subjects,world,motion,obstacles,ti
   let yaw=0,pitch=0,eye=1.62,pendingJump=false
   let previewYaw=0,previewWidth=0
   const scale=Math.max(...subjects.map(s=>s.rig.heightScale))
-  const homeDistance=(squad?4.65:script?4.08:3.79)*scale,homeAngle=squad?-.055:-.266
-  const homePitch=ridge?-.025:.132
+  const homeDistance=(stage?5.45:squad?4.65:script?4.08:3.79)*scale,homeAngle=stage?-.165:squad?-.055:-.266
+  const homePitch=stage?.116:ridge?-.025:.132
+  const openingWave=script?.events.find(event=>event.action==='wave')
   let azimuth=homeAngle,altitude=homePitch,distance=homeDistance
-  const start=vec(...cfg.subject).setY(scale*(squad?.81:1)),target=start.clone(),focus=start.clone()
+  const start=vec(...cfg.subject).setY(scale*(stage?.63:squad?.81:1)),target=start.clone(),focus=start.clone()
   const picker=el('character')
   if(squad) {
     picker.setAttribute('aria-label','Focus squad member')
@@ -300,6 +301,7 @@ export function play({cfg,canvas,camera,scene,subjects,world,motion,obstacles,ti
   function toggle() {
     if(timed && el('profile').disabled)return
     mode=mode==='arena'?'tactical':'arena'
+    lab?.resetFrames()
     remember('tactical',mode==='tactical')
     tune(sim,profile())
     if(timed)reset()
@@ -315,6 +317,12 @@ export function play({cfg,canvas,camera,scene,subjects,world,motion,obstacles,ti
       subject.anchor=null
       doll.reset()
       fx.clear()
+    }
+    stage?.reset()
+    if(lab) {
+      lab.stats.clear()
+      lab.stats.tick(world.bodies.len(),0)
+      lab.invalidate()
     }
     contact.reset()
     paceTime=simulated=0
@@ -417,7 +425,9 @@ export function play({cfg,canvas,camera,scene,subjects,world,motion,obstacles,ti
     const options={...waveDefaults,...cfg.damage.wave,...settings,...waveSizes[size]}
     flash.fire(origin,options.radius,options.strength)
     if(!silent)audio.wave(origin,options.strength)
-    debris.wave(origin,waveField(origin,obstacles,options))
+    const field=waveField(origin,obstacles,options)
+    debris.wave(origin,field)
+    stage?.wave(origin,field)
     const reports=shockwave(subjects,obstacles,origin,options,(s,p,point,dir)=>{
       const opening=s.fx.open(p)
       s.fx.burst(point,dir,true,p.surface)
@@ -579,7 +589,7 @@ export function play({cfg,canvas,camera,scene,subjects,world,motion,obstacles,ti
     const hit=pick()
     if(lab)manual=true
     tracking=framing=false
-    const next=clamp(distance*Math.exp(e.deltaY*.0014),.56,6.2)
+    const next=clamp(distance*Math.exp(e.deltaY*.0014),.56,stage?12:6.2)
     if(next<distance && hit)focus.lerp(hit.point,1-next/distance)
     if(!reviewing && next>distance && (squad || !active.rig.hips.body))focus.lerp(start,Math.min(1,(next-distance)/Math.max(.05,homeDistance-distance)))
     if(portrait || focused){portrait=focused=false;hud()}
@@ -615,7 +625,20 @@ export function play({cfg,canvas,camera,scene,subjects,world,motion,obstacles,ti
     } else {
       if(portrait)focus.copy(rig.head.center).applyMatrix4(rig.head.node.matrixWorld)
       if(focused && active.anchor)focus.copy(active.anchor.point).applyMatrix4(active.anchor.node.matrixWorld)
-      else if(lab && !portrait && !manual) {
+      else if(stage && openingWave && !portrait && !manual) {
+        // Use the event clock, independent of size and barrier state. A cut
+        // to the same tick gets the same view even after a long seek.
+        const since=lab.clock.time-openingWave.tick
+        const pull=T.MathUtils.smoothstep(since,-15,76)
+        const fall=T.MathUtils.smoothstep(since,99,176)
+        distance=homeDistance+pull*3.65-fall*.85
+        azimuth=homeAngle+.18*pull
+        altitude=homePitch+.16*fall
+        focus.copy(start)
+        focus.y+=pull*.91-fall*.94
+        focus.z-=pull*.55
+        target.copy(focus)
+      } else if(lab && !stage && !portrait && !manual) {
         // Tilt down with the falling group. Keep the full squad in the
         // frame when the selection changes or one member goes down first.
         focus.set(0,0,0)
@@ -708,15 +731,26 @@ export function play({cfg,canvas,camera,scene,subjects,world,motion,obstacles,ti
       if(!rig.hips.body)doll.sample(STEP)
     }
     stepBodies()
+    stage?.sync()
     contact.characters(silent)
     flash.step(STEP)
     debris.step(STEP)
     patches.step(STEP)
     for(const {fx} of subjects)fx.step(STEP)
+    if(lab)lab.stats.tick(world.bodies.len(),debris.count)
     simulated+=STEP
   }
   if(script)lab=studyView(script,studyId,{
-    focus:()=>canvas.focus(),exit:()=>changeView(null),tick:step,
+    focus:()=>canvas.focus(),exit:()=>changeView(null),tick:step,stage,remember,
+    settings() {
+      const url=new URL(location.href)
+      return {mod:url.searchParams.get('mod')||'foundry',profile:mode,
+        characters:subjects.map(s=>s.config.soldier.name),size:canWave?size:undefined,
+        scene:ridge?'ridge':'hall',night:cfg.lighting.night,
+        indirect:ridge?!url.searchParams.has('direct'):undefined,
+        backend:el('backend').textContent,fast:url.searchParams.has('fast'),
+        width:canvas.width,height:canvas.height}
+    },
     reset(){
       if(focused){refocus=true;toggleFocus()}
       restoreSubjects()
@@ -725,10 +759,11 @@ export function play({cfg,canvas,camera,scene,subjects,world,motion,obstacles,ti
   })
   tune(sim,profile())
   reset()
-  return function update(dt) {
+  return function update(dt,interval) {
     const frozen=reviewing || drill?.run.state==='paused' || drill?.run.state==='failed'
     simulated=0
     if(lab) {
+      lab.stats.frame(interval,lab.clock.playing,lab.clock.time!==lab.clock.goal)
       lab.clock.update(dt)
       if(refocus && lab.clock.time===lab.clock.goal) {
         refocus=false
