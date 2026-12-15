@@ -11,5 +11,5 @@ if [ ! -x "$linker" ]; then echo 'Set WASM_LD to a wasm-ld executable.' >&2; exi
 obj=$(mktemp)
 trap 'rm -f "$obj"' EXIT
 clang --target=wasm32 -std=c11 -O3 -Wall -Wextra -Werror -ffreestanding -c sim/move.c -o "$obj"
-"$linker" --no-entry --strip-all --export-memory --export=spawn --export=advance \
+"$linker" --no-entry --strip-all --export-memory --export=spawn --export=advance --export=jump_state --export=restore_jump \
   --export=add_box --export=clear_boxes --export=configure "$obj" -o public/move.wasm

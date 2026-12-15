@@ -26,6 +26,13 @@ Player *spawn(float x,float y,float z) {
     queued=held=0;
     return &s;
 }
+// Input replay also needs the jump edge and buffered press. Keep the
+// original eight-float movement state stable for existing consumers.
+int jump_state(void) { return (queued<<1) | (held!=0); }
+void restore_jump(int state) {
+    held=state&1;
+    queued=state>>1;
+}
 void clear_boxes(void) { count=0; }
 int add_box(float x,float y,float z,float w,float h,float d) {
     if (count>=512 || w<=0 || h<=0 || d<=0) return 0;
