@@ -275,7 +275,8 @@ void AArenaMode::BuildPumpHouse()
     Fog->SetVolumetricFogExtinctionScale(.62f);
     Fog->RegisterComponent();
 
-    HealthItem=Panel({0,0,65},{43,43,43},{.02f,1,.36f},4,false);
+    DressArena();
+    BuildHealthItem();
     AddOpponent({-1060,0,0});
     AddOpponent({1130,-561,0});
     AddOpponent({-1260,475,0});

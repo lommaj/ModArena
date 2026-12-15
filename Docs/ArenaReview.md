@@ -53,4 +53,10 @@ Recessing the Pump House columns brought Orbit gallery times down from 23.716 an
 .\Tools\TestRoutes.ps1 -Photos
 ```
 
-The last command writes three 1920 × 1080 views per new arena to Saved. The two images above use view 0.
+The last command writes three 1920 × 1080 views per new arena to Saved. The two images above use view 0 with the Field treatment. Use `-Photos -ClearCamera` for the original camera treatment.
+
+## Detail pass
+
+Pump House now has pressure gauges, valve wheels, trench grates, conduit and suspended cables. Spillway has numbered floodgates, depth markings, work lights and access ladders. The new fittings use instanced geometry with collision disabled. The green case with illuminated crosses replaces the placeholder pickup. All recorded route times above were reproduced after the detail pass.
+
+The arena smoke test also switches camera treatment, toggles the HUD, compares aim direction and FOV, adjusts sensitivity, toggles inversion and resets the preferences without writing to the player's settings.

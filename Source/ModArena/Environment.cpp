@@ -39,3 +39,28 @@ UStaticMeshComponent* AArenaMode::Boulder(FVector At,FVector Size,FRotator Rotat
     Mesh->SetWorldRotation(Rotation);
     return Mesh;
 }
+
+
+// A green supply case with lit crosses on all four sides, rotating around its center.
+// Only the root owns the pickup position and respawn timer.
+void AArenaMode::BuildHealthItem()
+{
+    const FVector Center(0,0,65);
+    const FLinearColor Casing(.012f,.10f,.073f), Rubber(.016f,.022f,.023f), Light(.02f,1,.44f);
+    HealthItem=Panel(Center,FVector(47,47,49),Casing,0,false);
+    auto Trim=[&](FVector Offset,FVector Size,FLinearColor Color,float Glow=0){
+        auto* Child=Panel(Center+Offset,Size,Color,Glow,false);
+        Child->AttachToComponent(HealthItem,FAttachmentTransformRules::KeepWorldTransform);
+    };
+    for(double S:{-1.,1.}){
+        Trim({0,0,23*S},{51,51,6},Rubber);
+        Trim({0,0,19*S},{49,49,1.8},Light,3);
+        for(double D:{-1.,1.}){
+            Trim({22*S,22*D,0},{6,6,49},Rubber);
+            Trim({24*S,0,0},{2.4,D>0?29.:9.,D>0?9.:29.},Light,4);
+            Trim({0,24*S,0},{D>0?29.:9.,2.4,D>0?9.:29.},Light,4);
+        }
+        Trim({0,10*S,29},{5,4,9},Rubber);
+    }
+    Trim({0,0,33},{5,24,4},Rubber);
+}

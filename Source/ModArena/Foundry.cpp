@@ -74,6 +74,7 @@ void AArenaMode::BeginPlay()
     PC->bShowMouseCursor=false;
     PC->SetInputMode(FInputModeGameOnly());
     Runner->bPractice=Automated || CourseTest || PhotoTest;
+    Runner->LoadViewSettings(Runner->bPractice);
     UE_LOG(LogTemp,Display,TEXT("ARENA %s opponents=%d speed=%.0f nanite enabled=%d valid=%d"),
         *Match->Rules.Title,Bots.Num(),Match->Rules.Speed,Block->IsNaniteEnabled(),Block->HasValidNaniteData());
 }
@@ -156,7 +157,7 @@ void AArenaMode::BuildRoom_Implementation()
         Place(320,639,{50,60,9},i%4?Cold:White,6);
         Place(278,708,{8,53,12},Hot,4);
     }
-    HealthItem=Panel({0,0,65},{43,43,43},{.02f,1,.36f},4,false);
+    BuildHealthItem();
     AddOpponent({-270,0,0});
     AddOpponent({340,-330,0});
     AddOpponent({590,280,0});

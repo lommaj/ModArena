@@ -61,6 +61,10 @@ public:
     UFUNCTION(Server,Unreliable) void ServerPulse(bool Heavy);
     float Flash=0, Confirm=0, Hurt=0, NextPulse=0, LastAccepted=-1;
     bool bPractice=false;
+    bool bFieldCamera=false, bCleanView=false, bInvertPitch=false;
+    float LookScale=1.7f, PlayerFov=0, SettingsTimer=0;
+    void SetFieldCamera(bool Enabled);
+    void LoadViewSettings(bool Test);
 };
 
 UCLASS()
@@ -106,6 +110,8 @@ private:
     UPROPERTY() TObjectPtr<UMaterialInterface> Alloy;
     UPROPERTY() TObjectPtr<class UAnimSequence> Strafe;
     UPROPERTY() TObjectPtr<UStaticMeshComponent> HealthItem;
+    void DressArena();
+    void BuildHealthItem();
     void BuildPumpHouse();
     void BuildSpillway();
     void LoadEnvironment();

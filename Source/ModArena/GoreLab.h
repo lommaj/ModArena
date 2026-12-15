@@ -49,8 +49,49 @@ public:
         float Age = 0;
         bool Droplet = false;
         FVector LongAxis = FVector::ZeroVector;
+        float Length=0;
+        bool Resting=false;
+        bool IsGlass=false;
     };
     TArray<FMotion> Flying;
+    // Lab-only state. Retain rigid pieces at rest so subsequent hits still find them.
+    struct FShard {
+        TWeakObjectPtr<UStaticMeshComponent> Mesh;
+        FVector Start, LocalContact;
+        FName Bone;
+        float Age, Duration;
+    };
+    TArray<FShard> Shards;
+    struct FSpark {
+        TWeakObjectPtr<UStaticMeshComponent> Mesh;
+        FVector Velocity;
+        float Lifetime;
+    };
+    TArray<FSpark> Sparks;
+    TWeakObjectPtr<class UPointLightComponent> Flare;
+    TWeakObjectPtr<UStaticMeshComponent> Glass;
+    TArray<TWeakObjectPtr<UStaticMeshComponent>> Reflections;
+    int32 Health=100, Embedded=0, LooseHits=0;
+    bool LabMode=false, Blasted=false;
+    FVector Contact=FVector::ZeroVector;
+    FVector BlastCenter=FVector::ZeroVector;
+    float RingTime=0, MarkerTime=0;
+    FName ReactionBone=NAME_None;
+    float ReactionTime=0;
+    void BuildGlass();
+    void Shatter();
+    void Blast();
+    void EndReaction();
+    void AnimateLab(float Dt);
+    void ImpactAt(const FHitResult& Hit,bool Cut);
+    bool HitLoose(FVector Start,FVector End,bool Break);
+    void Spray(FVector Point,FVector Normal,int32 Count);
+    void Gibs(FVector At,int32 Count);
+    void Hurt(int32 Amount);
+    int32 LooseCount() const;
+    static constexpr int MaxEffects=750;
+    // Reserve enough components for the panel, five larger parts and burst.
+    static constexpr int CosmeticLimit=MaxEffects-130;
     struct FLeak {
         TWeakObjectPtr<USceneComponent> Source;
         TWeakObjectPtr<USceneComponent> Pool;
@@ -81,6 +122,7 @@ public:
 private:
     UPROPERTY() TObjectPtr<APlayerController> PC;
     bool Testing = false;
+    bool Survey = false;
     int32 Step = 0;
     float Clock = 0;
 };

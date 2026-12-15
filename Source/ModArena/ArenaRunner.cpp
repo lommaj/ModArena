@@ -111,6 +111,40 @@ void AArenaRunner::ServerPulse_Implementation(bool Heavy)
     Mode->Pulse(this,Heavy);
 }
 
+void AArenaRunner::SetFieldCamera(bool Enabled)
+{
+    bFieldCamera=Enabled;
+    auto& P=Eyes->PostProcessSettings;
+    // Optical treatment only. Leave the projection, camera transform and mouse input alone.
+    P.bOverride_ColorContrast=P.bOverride_ColorSaturation=P.bOverride_ColorGain=Enabled;
+    P.bOverride_VignetteIntensity=P.bOverride_SceneFringeIntensity=P.bOverride_FilmGrainIntensity=Enabled;
+    P.ColorContrast=FVector4(1.,1.,1.,1.09);
+    P.ColorSaturation=FVector4(1.,1.,1.,.84);
+    P.ColorGain=FVector4(.965,1.,1.038,1.);
+    P.VignetteIntensity=.51f;
+    P.SceneFringeIntensity=.58f;
+    P.FilmGrainIntensity=.21f;
+    P.BloomIntensity=Enabled?.68f:.48f;
+}
+
+namespace { const TCHAR* ViewSection=TEXT("ModArena.View"); }
+
+void AArenaRunner::LoadViewSettings(bool Test)
+{
+    bool Field=!Test || FParse::Param(FCommandLine::Get(),TEXT("FieldCamera"));
+    if(!Test){
+        GConfig->GetBool(ViewSection,TEXT("Field"),Field,GGameUserSettingsIni);
+        GConfig->GetBool(ViewSection,TEXT("InvertPitch"),bInvertPitch,GGameUserSettingsIni);
+        GConfig->GetFloat(ViewSection,TEXT("Sensitivity"),LookScale,GGameUserSettingsIni);
+        GConfig->GetFloat(ViewSection,TEXT("Fov"),PlayerFov,GGameUserSettingsIni);
+        if(!FMath::IsFinite(LookScale)) LookScale=1.7f;
+        LookScale=FMath::Clamp(LookScale,.1f,5.f);
+        if(!FMath::IsFinite(PlayerFov) || PlayerFov<80 || PlayerFov>125) PlayerFov=0;
+    }
+    SetFieldCamera(Field);
+    UE_LOG(LogTemp,Display,TEXT("VIEW field=%d fovOverride=%.0f"),Field,PlayerFov);
+}
+
 void AArenaRunner::Tick(float Dt)
 {
     Super::Tick(Dt);
@@ -121,12 +155,37 @@ void AArenaRunner::Tick(float Dt)
     Move->MaxWalkSpeed=R.Speed;
     Move->GravityScale=R.Gravity;
     Move->JumpZVelocity=R.JumpSpeed;
-    Eyes->SetFieldOfView(R.Fov);
+    Eyes->SetFieldOfView(PlayerFov>0?PlayerFov:R.Fov);
     auto* PC=Cast<APlayerController>(GetController());
     if(!PC || !PC->IsLocalController()) return;
     Flash=FMath::Max(Flash-Dt,0.f); Confirm=FMath::Max(Confirm-Dt,0.f); Hurt=FMath::Max(Hurt-Dt,0.f);
     if(bPractice) return;
     auto Key=[&](FKey K){return PC->WasInputKeyJustPressed(K);};
+    SettingsTimer=FMath::Max(0.f,SettingsTimer-Dt);
+    if(Key(EKeys::F7)) bCleanView=!bCleanView;
+    if(Key(EKeys::F8)) SettingsTimer=SettingsTimer>0?0.f:12.f;
+    const int ViewStep=int(Key(EKeys::RightBracket))-int(Key(EKeys::LeftBracket));
+    const int LookStep=int(Key(EKeys::Equals))-int(Key(EKeys::Hyphen));
+    if(Key(EKeys::F6) || ViewStep || LookStep || Key(EKeys::I) || Key(EKeys::BackSpace)){
+        if(Key(EKeys::F6)) SetFieldCamera(!bFieldCamera);
+        if(Key(EKeys::I)) bInvertPitch=!bInvertPitch;
+        if(ViewStep) PlayerFov=FMath::Clamp((PlayerFov>0?PlayerFov:R.Fov)+2*ViewStep,80.f,125.f);
+        LookScale=FMath::Clamp(LookScale+.1f*LookStep,.1f,5.f);
+        if(Key(EKeys::BackSpace)){
+            PlayerFov=0;
+            LookScale=1.7f;
+            bInvertPitch=false;
+            SetFieldCamera(true);
+        }
+        SettingsTimer=Key(EKeys::F6)?2.5f:6.f;
+        if(!FParse::Param(FCommandLine::Get(),TEXT("ArenaTest"))){
+            GConfig->SetBool(ViewSection,TEXT("Field"),bFieldCamera,GGameUserSettingsIni);
+            GConfig->SetBool(ViewSection,TEXT("InvertPitch"),bInvertPitch,GGameUserSettingsIni);
+            GConfig->SetFloat(ViewSection,TEXT("Sensitivity"),LookScale,GGameUserSettingsIni);
+            GConfig->SetFloat(ViewSection,TEXT("Fov"),PlayerFov,GGameUserSettingsIni);
+            GConfig->Flush(false,GGameUserSettingsIni);
+        }
+    }
     const bool NextMap=Key(EKeys::F4), SwitchRules=Key(EKeys::F3), ChangePractice=Key(EKeys::F5);
     const bool StartLab=Key(EKeys::F2);
     if(Key(EKeys::R) || NextMap || SwitchRules || ChangePractice || StartLab){
@@ -147,8 +206,8 @@ void AArenaRunner::Tick(float Dt)
     float X=0,Y=0;
     PC->GetInputMouseDelta(X,Y);
     FRotator View=PC->GetControlRotation().GetNormalized();
-    View.Yaw+=X*1.7f;
-    View.Pitch=FMath::Clamp(View.Pitch+Y*1.7f,-87.,87.);
+    View.Yaw+=X*LookScale;
+    View.Pitch=FMath::Clamp(View.Pitch+Y*LookScale*(bInvertPitch?-1.f:1.f),-87.,87.);
     PC->SetControlRotation(View);
     auto Down=[&](FKey K){return int(PC->IsInputKeyDown(K));};
     FRotator Facing(0,View.Yaw,0);

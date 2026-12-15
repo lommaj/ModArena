@@ -16,7 +16,7 @@ Prove that speed comes from player input and that the camera stays readable thro
 | --- | --- | --- | --- | --- | --- |
 | [~] | MOVE-1 | Measure the existing movement | - | Record run speed, stopping distance, jump height and a three-hop route in Foundry and Orbit at capped 60 and 120 FPS. Save the input sequence and numbers. | Codex on master · [Fixed-step baseline](../Docs/ArenaReview.md). Rendered frame caps pending. |
 | [ ] | MOVE-2 | Tune acceleration and hopping | MOVE-1 | Repeat the route with ground friction, air acceleration and buffered jump changes. Diagonal ground input cannot exceed straight speed. A well-timed air strafe gains speed. | — |
-| [ ] | MOVE-3 | Separate camera style from aim | MOVE-1 | Expose sensitivity, invert Y, FOV and optional subtle lens effects. Aim stays aligned with the center reticle during rapid turns with either camera preset. | — |
+| [~] | MOVE-3 | Separate camera style from aim | MOVE-1 | Expose sensitivity, invert Y, FOV and optional subtle lens effects. Aim stays aligned with the center reticle during rapid turns with either camera preset. | Codex on master · [View controls](../README.md). Rapid turn playtest pending. |
 | [ ] | MOVE-4 | Approve the movement route | MOVE-2 MOVE-3 IN-2 OUT-2 | Run both layouts with the desktop build. Save the preferred settings and player feedback for jumps, reversals and landings. Confirm both routes remain viable at both frame caps. | — |
 
 ## 02 · VIS · Photoreal environment kit
@@ -82,7 +82,11 @@ Combine convincing materials and physical reactions with exaggerated arcade effe
 | [ ] | FX-1 | Define the local impact event | - | Specify region, position, direction, intensity, seed and sequence ID in an isolated effects header. Replay a sample event in the lab. Duplicates cannot repeat a detachment or affect score. | — |
 | [ ] | FX-2 | Replace the frozen-pose fallback | FX-1 RIG-3 | Use the authored sample part on the new rig. Verify it settles on stairs, slopes and elevated platforms using world collision. Retain a safe fallback on unsupported rigs. | — |
 | [ ] | FX-3 | Make effects follow surfaces | FX-1 | Use pooled spray, decals and contact-driven pooling. Hit a wall, walkway and slope in the lab. No floating stains, bleed-through underneath or effects left after reset. | — |
-| [ ] | FX-4 | Approve the hybrid preset | FX-2 FX-3 RIG-4 QA-2 | Compare restrained, hybrid and reduced effects at the same recorded impacts. Run repeated eliminations until resource counts stabilize. Changing visual intensity must leave hit outcomes and scores identical. | — |
+| [ ] | FX-4 | Approve the hybrid preset | FX-2 FX-3 FX-8 RIG-4 QA-2 | Compare restrained, hybrid and reduced effects at the same recorded impacts. Run repeated eliminations until resource counts stabilize. Changing visual intensity must leave hit outcomes and scores identical. | — |
+| [x] | FX-5 | Localize impacts and separate parts | - | Display the mannequin region and strike position. Detach a limb, move it, and break it into gibs. Verify repeated impacts, both models and cleanup. | Codex on master · [Both rigs and rendered lab](../Docs/GoreLab.md) |
+| [x] | FX-6 | Add a blast and visible shockwave | FX-5 | Trigger a stylized explosion. Show an expanding wave that separates attached limbs and throws loose parts and gibs. Verify that the same part cannot detach twice. | Codex on master · [Both rigs and rendered lab](../Docs/GoreLab.md) |
+| [x] | FX-7 | Shatter glass and apply shard damage | FX-5 | Break a glass panel. Track each embedded fragment to its struck limb, apply game damage once per hit and keep it attached during movement. Reset clears the fragments and damage. | Codex on master · [Both rigs and rendered lab](../Docs/GoreLab.md) |
+| [ ] | FX-8 | Bring lab interactions into arenas | FX-1 FX-5 FX-6 FX-7 PLAY-1 | Place breakable panes and a blast test in both arenas. Test contact, obstruction, fallbacks, cleanup on respawn and one score per elimination. Keep presentation independent of server hit decisions. | — |
 
 ## 07 · PLAY · Arena combat and match flow
 

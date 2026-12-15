@@ -25,10 +25,19 @@ Reach 12 frags on Standard or 8 on Orbit. Dodge orange projectiles, cross the gr
 | F3 | Swap Standard and Orbit rules on the current map |
 | F4 | Cycle maps |
 | F5 | Toggle free run |
+| F6 | Switch between Field and Clear camera treatments |
+| F7 | Hide or restore the full HUD for clean views |
+| F8 | Show view controls and current values |
+| [ and ] | Change horizontal field of view |
+| - and = | Change mouse sensitivity |
+| I | Invert vertical mouse input |
+| Backspace | Reset look settings and use the active profile's FOV |
 | R | Restart the round |
 | F2 | Open the damage lab |
 | F1 in the lab | Return to your previous map and rules |
 | Esc in the arena | Quit standalone play |
+
+Field adds fine grain, a vignette, subtle color fringing and a cooler grade. Clear uses the original treatment. Both keep the same aiming axis and disable motion blur. Camera preferences persist locally. Hiding the HUD lasts until you toggle it again or restart the map.
 
 ## Build and verify
 
@@ -38,22 +47,25 @@ Tools/Foundry.py and Tools/Environment.py build the shared assets. The latter im
 
 ## Damage lab
 
-Run PlayLab.cmd on this machine, or open ModArena.uproject and press Play. The room appears at runtime in the engine Entry map. The editor viewport before Play is empty. First launch can take several minutes to compile shaders.
+Press **F2** in the demo and **F1** to return. See the [lab controls and rendered previews](Docs/GoreLab.md). You can also run PlayLab.cmd on this machine, or open ModArena.uproject and press Play. The room appears at runtime in the engine Entry map. The editor viewport before Play is empty. First launch can take several minutes to compile shaders.
 
 | Input | Result |
 | --- | --- |
 | Left click | Local hit mark and spray on the model |
 | Right click | Remove a head or limb branch, or mark the torso |
-| R | Reset the body, fragments and blood |
+| Left / right click a loose part | Kick it or break it down into gibs |
+| G or click the panel | Shatter the glass and check embedded shards and HP |
+| B | Trigger the explosion and shockwave |
+| R | Reset the mannequin, health, glass and effects |
 | Tab | Swap Manny and Quinn and reset |
 
-The lab accepts 32 impacts per reset. A lost head, thigh or calf initiates ragdoll. The torso stays intact. Joint selection walks up the skeleton from the collision bone. There are thirteen supported branches, including hands and feet. Individual clickable areas depend on the physics asset.
+The lab accepts up to 32 ordinary mannequin hits per reset. The blast is available once per reset. A lost head, thigh or calf initiates ragdoll. The torso stays intact. Joint selection walks up the skeleton from the collision bone. There are thirteen supported branches, including hands and feet. Individual clickable areas depend on the physics asset.
 
 ### Engine location and lab checks
 
 Use PowerShell from the project folder with the editor closed. Run `.\BuildLab.ps1 -Test`. Pass -EngineRoot for another UE 5.9 installation. Set UE_ROOT for PlayLab.cmd if the engine lives outside the default location. The script restores the ignored Content/Characters directory from the installed UE 5.9 High Characters template on a fresh checkout. Keep third-party or custom characters in separate folders. The engine template assets remain subject to Epic's terms.
 
-The -LabTest game option runs torso traces, checks joint mappings, applies a forearm cut twice, tests a head cut and ragdoll, and switches models. -LabShots additionally requests screenshots during a rendered test. The headless test cannot assess materials or deformation.
+The -LabTest game option tests impacts, branch removal, loose parts, shard damage, blasts and cleanup on both mannequins. Run `.\Tools\TestLabPhotos.ps1` for a rendered single-model pass. -LabShots additionally requests screenshots during a rendered test. The headless test cannot assess materials or deformation.
 
 ## Prototype boundaries
 

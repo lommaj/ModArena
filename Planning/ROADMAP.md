@@ -1,10 +1,14 @@
 # ModArena · Parallel work plan
 
-[52 tickets and acceptance checks](BACKLOG.md) · [Controls and builds](../README.md) · [Hosting and conversion notes](../Mods/README.md)
+[56 tickets and acceptance checks](BACKLOG.md) · [Controls and builds](../README.md) · [Hosting and conversion notes](../Mods/README.md)
 
 **First review** — Run a timed lap through one indoor layout and one outdoor layout. Compare a finished corridor and a finished cliff path under game lighting. Play a short combat encounter with the new character in the damage lab. Keep Foundry as the control for movement, performance and effects.
 
 The baseline at `f88aa4c` already has Foundry, Orbit rules, mannequin impacts, a lab and local bots. The proposed map names, layouts, review sequence and performance targets below are working choices. The art and server milestones are open.
+
+## Lab expansion
+
+FX-5 through FX-7 cover impact locations, limb and gib interactions, blast shockwaves and damaging glass fragments. FX-8 moves approved behavior into the arenas. The lab remains accessible through F2 while the environment work continues.
 
 ## First four parallel workstreams
 

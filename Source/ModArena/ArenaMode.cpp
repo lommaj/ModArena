@@ -177,11 +177,12 @@ void AArenaMode::Tick(float Dt)
     }
     if(HealthItem){
         PickupTime-=Dt;
-        HealthItem->SetVisibility(PickupTime<=0);
-        HealthItem->SetWorldRotation(FRotator(45,Match->Elapsed*70,35));
+        if(HealthItem->IsVisible()!=(PickupTime<=0)) HealthItem->SetVisibility(PickupTime<=0,true);
+        HealthItem->SetWorldRotation(FRotator(0,Match->Elapsed*49,0));
         if(PickupTime<=0 && Runner->Health<100 && FVector::Dist(Loc,HealthItem->GetComponentLocation())<100){
             Runner->Health=FMath::Min(100,Runner->Health+35);
             PickupTime=9;
+            HealthItem->SetVisibility(false,true);
             SoundCue(GetWorld(),1150,.38f,.02f);
         }
     }
@@ -224,25 +225,51 @@ void AArenaMode::RunChecks(float Dt)
     case 5: Runner->GetCharacterMovement()->StopMovementImmediately(); Runner->SetActorLocation(Spawn); break;
     case 6:
         Runner->bPractice=false;
+        // Exercise the local view controls without saving over player preferences.
+        Runner->SetFieldCamera(false);
+        Input(EKeys::F6,true);
+        Input(EKeys::F7,true);
         Input(EKeys::W,true);
         break;
     case 7:
+        if(!Runner->bFieldCamera || !Runner->bCleanView ||
+           !Runner->Eyes->GetComponentRotation().Equals(Runner->GetControlRotation(),.1) ||
+           !FMath::IsNearlyEqual(Runner->Eyes->FieldOfView,Match->Rules.Fov))
+            UE_LOG(LogTemp,Error,TEXT("ARENA camera toggle or aim failed"));
+        Input(EKeys::F6,false);
+        Input(EKeys::F7,false);
+        Input(EKeys::LeftBracket,true);
+        Input(EKeys::I,true);
+        Input(EKeys::Hyphen,true);
         if(Runner->GetVelocity().Size2D()<Match->Rules.Speed*.85f)
             UE_LOG(LogTemp,Error,TEXT("ARENA forward input failed"));
         Input(EKeys::W,false);
         Input(EKeys::SpaceBar,true);
         break;
     case 8:
+        if(!Runner->bInvertPitch || !FMath::IsNearlyEqual(Runner->LookScale,1.6f) ||
+           !FMath::IsNearlyEqual(Runner->Eyes->FieldOfView,FMath::Max(80.f,Match->Rules.Fov-2.f)))
+            UE_LOG(LogTemp,Error,TEXT("ARENA view controls failed"));
+        Input(EKeys::LeftBracket,false);
+        Input(EKeys::I,false);
+        Input(EKeys::Hyphen,false);
+        Input(EKeys::F7,true);
+        Input(EKeys::BackSpace,true);
         if(Runner->GetActorLocation().Z<115)
             UE_LOG(LogTemp,Error,TEXT("ARENA jump input failed"));
         Input(EKeys::SpaceBar,false);
-        Runner->bPractice=true;
         Runner->GetCharacterMovement()->StopMovementImmediately();
         Runner->Health=45;
         Runner->SetActorLocation(HealthItem->GetComponentLocation()+FVector(0,0,27));
         break;
     case 9:
-        if(PickupTime<=0 || Runner->Health<=45)
+        Input(EKeys::F7,false);
+        Input(EKeys::BackSpace,false);
+        if(Runner->bCleanView || Runner->bInvertPitch || Runner->PlayerFov!=0 ||
+           !FMath::IsNearlyEqual(Runner->LookScale,1.7f))
+            UE_LOG(LogTemp,Error,TEXT("ARENA view reset failed"));
+        Runner->bPractice=true;
+        if(PickupTime<=0 || Runner->Health<=45 || HealthItem->IsVisible())
             UE_LOG(LogTemp,Error,TEXT("ARENA pickup failed"));
         Runner->SetActorLocation(Spawn);
         break;

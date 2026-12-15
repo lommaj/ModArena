@@ -8,7 +8,7 @@ void AArenaHUD::DrawHUD()
     Super::DrawHUD();
     const auto* State=GetWorld()->GetGameState<AArenaState>();
     auto* Hero=Cast<AArenaRunner>(GetOwningPawn());
-    if(!State || !Hero || !Canvas || FParse::Param(FCommandLine::Get(),TEXT("Survey"))) return;
+    if(!State || !Hero || Hero->bCleanView || !Canvas || FParse::Param(FCommandLine::Get(),TEXT("Survey"))) return;
     const float W=Canvas->SizeX,H=Canvas->SizeY,S=FMath::Min(W/1440.f,H/810.f);
     const FLinearColor Ice(.08f,.85f,1), Red(1,.12f,.035f), White(1,1,1), Ink(.004f,.009f,.018f,.8f);
     auto Label=[&](FString T,float X,float Y,float Size,FLinearColor Color,bool Center=false){
@@ -34,9 +34,19 @@ void AArenaHUD::DrawHUD()
     DrawRect(Ink,W-304*S,H-108*S,280*S,84*S);
     Label(TEXT("F4  NEXT MAP      F5  FREE RUN"),W-286*S,H-92*S,1.16f,Ice);
     Label(TEXT("F2 LAB    F3 RULES    R RESTART"),W-286*S,H-62*S,1.08f,White);
+    if(Hero->SettingsTimer>0){
+        DrawRect(Ink,X-288*S,83*S,576*S,92*S);
+        DrawRect(Ice,X-288*S,83*S,4*S,92*S);
+        Label(FString::Printf(TEXT("%s     FOV %.0f     MOUSE %.1f     %s"),
+            Hero->bFieldCamera?TEXT("FIELD"):TEXT("CLEAR"),
+            Hero->PlayerFov>0?Hero->PlayerFov:State->Rules.Fov,Hero->LookScale,
+            Hero->bInvertPitch?TEXT("INVERTED"):TEXT("NORMAL")),X,94*S,1.28f,Ice,true);
+        Label(TEXT("F6  LOOK      F7  HIDE HUD      [  ]  FOV      -  =  SENSITIVITY"),X,123*S,1.06f,White,true);
+        Label(TEXT("I  INVERT Y       BACKSPACE  RESET       F8  CLOSE"),X,146*S,1.06f,White,true);
+    }
     if(State->Elapsed<10){
         DrawRect(Ink,X-331*S,H-137*S,662*S,40*S);
-        Label(TEXT("WASD   MOVE      HOLD SPACE   HOP      LMB   PULSE      RMB   BURST"),X,H-126*S,1.16f,White,true);
+        Label(TEXT("WASD MOVE    SPACE HOP    LMB PULSE    RMB BURST    F8 VIEW"),X,H-126*S,1.16f,White,true);
     }
     float Gap=(6+Hero->Flash*90)*S;
     for(float D:{-1.f,1.f}){

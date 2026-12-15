@@ -312,7 +312,8 @@ void AArenaMode::BuildSpillway()
         }
     }
 
-    HealthItem=Panel({0,0,65},{43,43,43},{.02f,1,.36f},4,false);
+    DressArena();
+    BuildHealthItem();
     AddOpponent({-1020,0,0});
     AddOpponent({-330,1110,0});
     AddOpponent({675,-142,0});
