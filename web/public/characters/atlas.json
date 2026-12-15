@@ -1,0 +1,19 @@
+{
+  "version": 1,
+  "kind": "character",
+  "soldier": {
+    "name": "Atlas",
+    "kit": "recon",
+    "shell": "#405569",
+    "undersuit": "#242931",
+    "accent": "#f3b846",
+    "visor": "#5399b5",
+    "proportions": {
+      "stature": 0.96,
+      "shoulders": 1.09,
+      "build": 1.12,
+      "armLength": 0.97,
+      "legLength": 0.95
+    }
+  }
+}

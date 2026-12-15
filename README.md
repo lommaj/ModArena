@@ -7,6 +7,8 @@ A modern **Quake 3-inspired multiplayer arena FPS** built with **Godot 4** (**Fo
 
 **Weapon authoring tools:** [Validate JSON, load custom GLB weapons, and render previews](docs/WEAPON_MODDING.md). Includes a runnable example mod and machine-readable diagnostics for AI-assisted modding.
 
+**[WebGPU character and movement prototype](web/README.md)** — Run `npm ci --prefix web` once, then `tools/qf preview-web`. Open [Turbine Hall](http://127.0.0.1:5174/) to inspect the recon soldier, test modular damage and switch between arena and tactical movement. Open [Squad](http://127.0.0.1:5174/?squad) to compare three characters at once, or [Hall run](http://127.0.0.1:5174/?drill) for a timed course with moving characters and an inspection view at the finish. Try [Chase](http://127.0.0.1:5174/?chase) to evade the crew on the night shift. Press N to switch lighting before starting, M for sound and Enter to begin. Use the solo character picker to compare [Vega](http://127.0.0.1:5174/?character=vega) and [Kestrel](http://127.0.0.1:5174/?character=kestrel), or [import a rigged GLB](web/README.md#import-a-rigged-glb). Open [Impact study](http://127.0.0.1:5174/?study=contact&squad&night) to compare the same events across three rigs and share a paused frame. Use [the rig checker](web/README.md#check-a-rig) to test a character without a browser. See the [Close Quarters epic](docs/CLOSE_QUARTERS.md) for scope and acceptance checks. This standalone browser experiment shares movement settings with Godot. The Godot game keeps its existing assets and multiplayer code.
+
 ---
 
 ## Core Highlights

@@ -1,0 +1,12 @@
+{
+  "version": 1,
+  "kind": "study",
+  "name": "Loss of balance",
+  "pace": true,
+  "duration": 480,
+  "events": [
+    {"tick":76,"action":"impact","region":"UpperArm_L","direction":[-0.8,0.12,-1]},
+    {"tick":174,"action":"impact","region":"Thigh_R","direction":[0.35,-0.1,-1]},
+    {"tick":258,"action":"fall","direction":[0.8,0,-0.5]}
+  ]
+}

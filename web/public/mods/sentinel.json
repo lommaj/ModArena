@@ -1,0 +1,147 @@
+{
+  "version": 1,
+  "name": "Turbine Hall",
+  "bay": "07",
+  "spawn": [
+    0,
+    0,
+    5.8
+  ],
+  "subject": [
+    0,
+    0,
+    0
+  ],
+  "soldier": {
+    "name": "Sentinel",
+    "kit": "heavy",
+    "shell": "#939381",
+    "undersuit": "#323839",
+    "accent": "#ed501d",
+    "visor": "#c36721"
+  },
+  "drill": {
+    "exit": [0, -10.85],
+    "routes": [
+      { "center": [0, 0.15], "straight": 4, "radius": 1.04, "speed": 1.43, "phase": 0.946, "reverse": false },
+      { "center": [0, -3.4], "straight": 1.65, "radius": 1.04, "speed": 1.25, "phase": 0.276, "reverse": true },
+      { "center": [0, -7.05], "straight": 3.15, "radius": 0.96, "speed": 1.64, "phase": 0.165, "reverse": false }
+    ]
+  },
+  "lighting": {
+    "sun": 3.2,
+    "ambient": 0.53,
+    "mist": 0.025,
+    "exposure": 1.02
+  },
+  "modes": {
+    "arena": {
+      "autoJump": true,
+      "lifetime": 20,
+      "maxStains": 64,
+      "view": 89,
+      "movement": {}
+    },
+    "tactical": {
+      "autoJump": false,
+      "lifetime": 0,
+      "maxStains": 110,
+      "view": 71,
+      "movement": {
+        "ground_max_speed": 4.2,
+        "crouch_max_speed": 1.9,
+        "jump_velocity": 5.4,
+        "air_accel": 0.28,
+        "air_control": 0,
+        "air_strafe_wish_cap": 0,
+        "jump_buffer_ticks": 3,
+        "ground_accel": 9,
+        "max_speed_cap": 5.2,
+        "step_height": 0.27
+      }
+    }
+  },
+  "damage": {
+    "breakAfter": 2,
+    "gravity": 9.81,
+    "poolScale": 1,
+    "particles": 26
+  },
+  "crates": [
+    [
+      -4.1,
+      -3.3,
+      2
+    ],
+    [
+      -5.45,
+      -3,
+      1
+    ],
+    [
+      -4.7,
+      -1.75,
+      1
+    ],
+    [
+      4.4,
+      -5.4,
+      1
+    ],
+    [
+      5.7,
+      -5.6,
+      2
+    ],
+    [
+      5,
+      -4,
+      1
+    ],
+    [
+      -6.2,
+      4,
+      1
+    ],
+    [
+      4.6,
+      6.7,
+      2
+    ],
+    [
+      3.2,
+      7.1,
+      1
+    ]
+  ],
+  "drums": [
+    [
+      -2.9,
+      -2.3
+    ],
+    [
+      -3.15,
+      -3.2
+    ],
+    [
+      3.25,
+      -5.2
+    ],
+    [
+      3.98,
+      -4.1
+    ],
+    [
+      -6,
+      2.6
+    ],
+    [
+      -5.1,
+      2.9
+    ],
+    [
+      4.4,
+      5.4
+    ]
+  ]
+}

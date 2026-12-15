@@ -1,0 +1,19 @@
+{
+  "version": 1,
+  "kind": "character",
+  "soldier": {
+    "name": "Kestrel",
+    "kit": "imported",
+    "model": "kestrel.glb",
+    "surfaces": {
+      "UpperArm_L": "skin",
+      "UpperArm_R": "skin",
+      "Forearm_L": "skin",
+      "Forearm_R": "skin"
+    },
+    "shell": "#635f47",
+    "undersuit": "#323839",
+    "accent": "#ed501d",
+    "visor": "#c36721"
+  }
+}

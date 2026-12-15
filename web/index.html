@@ -1,0 +1,107 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>QuankFree — Turbine Hall</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="/src/style.css">
+</head>
+<body>
+  <canvas id="viewport" aria-label="3D character inspection and movement range" tabindex="0"></canvas>
+  <div id="boot" role="status">Loading Turbine Hall…</div>
+  <div id="hud" hidden>
+    <header>
+      <div class="brand">
+        <svg viewBox="0 0 42 38" fill="currentColor" aria-hidden="true"><path d="M10 1H40L36 8H14L6 23L10 29H20L24 22H14L18 15H37L29 29H34L38 36H6L0 24Z"/></svg>
+        <div><b>QUANKFREE</b><span id="bay"></span></div>
+      </div>
+      <div class="switch"><button id="inspect" aria-pressed="true">Inspect</button><button id="walk" aria-pressed="false">Walk</button><button id="drill" aria-pressed="false">Drill</button><button id="chase" aria-pressed="false">Chase</button></div>
+      <div class="stats"><span id="backend"></span><span id="fps"></span>
+        <button id="night" aria-label="Night lighting" aria-pressed="false" title="Switch to night (N)">
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M20.7 14.5A9 9 0 0 1 9.5 3.3a9 9 0 1 0 11.2 11.2Z"/>
+            <path d="M17 3v6m-3-3h6"/>
+          </svg>
+        </button>
+        <button id="sound" aria-label="Sound" aria-pressed="false" title="Sound (M)">
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M3 9h4l5-4v14l-5-4H3z"/>
+            <path class="on" d="M16 8a6 6 0 0 1 0 8m3-11a10 10 0 0 1 0 14"/>
+            <path class="off" d="m16 10 5 5m0-5-5 5"/>
+          </svg>
+        </button></div>
+    </header>
+    <aside>
+      <div class="eyebrow" id="status"></div>
+      <div class="identity">
+        <h1 id="name"></h1>
+        <select id="character" aria-label="Choose character" title="Choose character"></select>
+        <svg aria-hidden="true" viewBox="0 0 20 20"><path d="M4 7l6 6 6-6"/></svg>
+      </div>
+      <span id="detail"></span>
+    </aside>
+    <div id="study" role="group" aria-label="Character preview">
+      <button id="labFocus" hidden aria-pressed="false" title="Focus on the latest impact"><kbd>F</kbd> Focus impact</button>
+      <button id="labOpen" title="Open impact study (L)"><kbd>L</kbd> Impact study</button>
+      <button id="squad" aria-pressed="false"><kbd>G</kbd> Squad</button>
+      <button id="next" hidden><kbd>]</kbd> Next</button>
+      <button id="results" hidden><kbd>Esc</kbd> Results</button>
+      <button id="portrait" aria-pressed="false"><kbd>B</kbd> Portrait</button>
+      <button id="pace" aria-pressed="false"><kbd>P</kbd> Sidestep</button>
+      <button id="slow" aria-pressed="false"><kbd>X</kbd> Slow motion</button>
+    </div>
+    <section id="lab" hidden aria-label="Impact study">
+      <button id="labPlay" aria-label="Play study" title="Play or pause (Space)">
+        <svg viewBox="0 0 20 20" aria-hidden="true"><path class="play" d="M5 3l12 7-12 7z"/><path class="pause" d="M4 3h4v14H4zm8 0h4v14h-4z"/></svg>
+      </button>
+      <div class="labChoice">
+        <label for="labScript">Impact study</label>
+        <select id="labScript"></select>
+      </div>
+      <div id="labTrack">
+        <div class="labLine"><span id="labEvent"></span><output id="labTime" for="labRange"></output></div>
+        <div id="labRail">
+          <div id="labMarks"></div>
+          <input id="labRange" type="range" value="0" min="0" step="1" aria-label="Study timeline">
+        </div>
+      </div>
+      <div class="labActions">
+        <button id="labBack" title="Previous tick (,)" aria-label="Previous tick"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M16 4L7 10l9 6zM4 4h2v12H4z"/></svg></button>
+        <button id="labStep" title="Next tick (.)" aria-label="Next tick"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4 4l9 6-9 6zM14 4h2v12h-2z"/></svg></button>
+        <button id="labRate" title="Playback speed (X)"></button>
+        <button id="labExit" title="Exit study (Escape)" aria-label="Exit study"><svg viewBox="0 0 20 20" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="1.8" d="M4 4l12 12M4 16L16 4"/></svg></button>
+      </div>
+    </section>
+    <section id="run" hidden aria-label="Hall run">
+      <div id="runBrief">
+        <div class="eyebrow" id="runStage"></div>
+        <h1 id="runTitle"></h1>
+        <p id="runHelp"></p>
+        <button id="runGo"></button>
+        <button id="review" hidden>Inspect falls</button>
+      </div>
+      <div id="runLive">
+        <div class="eyebrow" id="objective"></div>
+        <div id="rosterLive"></div>
+        <div id="speed"></div>
+      </div>
+      <div id="timing">
+        <div class="eyebrow" id="clockLabel">Time</div>
+        <div id="clock"></div>
+        <span id="best"></span>
+        <div id="lives" hidden></div>
+      </div>
+      <div id="warning" hidden aria-hidden="true"></div>
+      <div id="tag" hidden aria-live="polite"></div>
+      <div id="feedback" aria-live="polite"></div>
+      <div id="direction" hidden><b>↑</b><span></span></div>
+      <div id="cross" hidden aria-hidden="true"><i></i><i></i><i></i><i></i></div>
+    </section>
+    <div id="pointer" hidden></div>
+    <div id="reticle" hidden></div>
+    <footer><div id="controls"></div><button id="profile" title="Change movement profile (T)"></button></footer>
+  </div>
+  <script type="module" src="/src/main.js"></script>
+</body>
+</html>
