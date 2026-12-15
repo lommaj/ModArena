@@ -79,6 +79,9 @@ export function studyClock(script,{reset,tick}) {
     if(now===script.duration)playing=false
   }
   return {play,seek,update,pause(){playing=false},
+    // Re-evaluate changed physics settings at the same tick. update()
+    // still owns the bounded, silent catch-up and the play/pause state.
+    resample(){remainder=0;rewind()},
     get time(){return now},get goal(){return goal},get playing(){return playing},
     get event(){return script.events[next-1]},
     get speed(){return speed},cycle(){speed=speed===1?.25:speed*2}}

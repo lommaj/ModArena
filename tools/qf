@@ -17,6 +17,13 @@ case "${1:-}" in
   check-chase)
     exec node "$PROJECT_DIR/web/tools/validate.js" "${2:-$PROJECT_DIR/web/public/mods/foundry.json}" --chase
     ;;
+  check-net)
+    exec node "$PROJECT_DIR/web/tools/net-check.js"
+    ;;
+  net-server)
+    shift
+    exec node "$PROJECT_DIR/web/tools/net-server.js" "$@"
+    ;;
   preview-web)
     cd "$PROJECT_DIR/web"
     exec npm run dev
@@ -37,7 +44,7 @@ command="${1:-}"
 if [[ "$command" != validate-weapons && "$command" != preview-weapon ]]; then
   echo 'Usage: tools/qf {validate-weapons|preview-weapon} <mod-directory> [options]' >&2
   echo '       tools/qf import-character <input.glb> <id> [--name name] [--map bones.json] [--check]' >&2
-  echo '       tools/qf validate-web [config.json] | check-chase [config.json] | check-rig [profile.json] | preview-web' >&2
+  echo '       tools/qf validate-web [config.json] | check-chase [config.json] | check-rig [profile.json] | preview-web | check-net | net-server [port]' >&2
   exit 2
 fi
 shift

@@ -31,9 +31,14 @@ export async function display(scene,camera,canvas,exposure,fast) {
   shadow.radius.value=.39
   shadow.resolutionScale=.5
   const focus=uniform(0),strength=uniform(0)
-  const defocus=smoothstep(focus.add(.27),focus.add(2.8),view.getViewZNode().negate()).mul(strength)
+  const depth=view.getViewZNode().negate()
+  const defocus=smoothstep(focus.add(.27),focus.add(2.8),depth).mul(strength)
   const background=gaussianBlur(color,1,3,{resolutionScale:.33})
-  const shaded=mix(color.mul(shadow.getTextureNode().r.mul(.72).add(.28)),background,defocus).add(bloom(color,.18,.33,1.14))
+  // Sub-pixel contact shadows on distant peaks alias into a visible grid.
+  // Let atmospheric perspective take over beyond the clearing.
+  const closeAO=shadow.getTextureNode().r.mul(.72).add(.28)
+  const ambient=camera.far>100?mix(closeAO,1,smoothstep(14,38,depth)):closeAO
+  const shaded=mix(color.mul(ambient),background,defocus).add(bloom(color,.18,.33,1.14))
   post.outputColorTransform=false
   post.outputNode=fxaa(renderOutput(shaded,renderer.toneMapping,renderer.outputColorSpace))
   function draw(distance) {

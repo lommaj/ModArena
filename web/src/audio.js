@@ -5,7 +5,7 @@ const limit=x=>Math.max(0,Math.min(x,1))
 const surfaces=new Set(['skin','cloth','plate','vest'])
 const maxVoices=12
 
-export function createAudio() {
+export function createAudio(outdoors=false) {
   let ctx,master,bank,impulse,fan,reverb,suspension,enabled=false
   const voices=new Set(),fans=[]
   const ear={x:0,y:0,z:0}
@@ -40,13 +40,13 @@ export function createAudio() {
     source.connect(volume).connect(panner).connect(master)
     if(loop)fans.push(voice)
     else {
-      if(!reverb) {
+      if(!outdoors && !reverb) {
         reverb=ctx.createConvolver()
         reverb.normalize=false
         reverb.buffer=impulse
         reverb.connect(master)
       }
-      panner.connect(reverb)
+      if(reverb)panner.connect(reverb)
       voices.add(voice)
       source.onended=()=>release(voice)
     }
@@ -92,7 +92,7 @@ export function createAudio() {
 
   // Called by a user gesture. Keep a single context across mute toggles.
   async function enable() {
-    if(enabled && fans.length && ctx.state==='running')return true
+    if(enabled && (outdoors || fans.length) && ctx.state==='running')return true
     const Context=globalThis.AudioContext ?? globalThis.webkitAudioContext
     if(!Context)return false
     try {
@@ -102,8 +102,7 @@ export function createAudio() {
         master.gain.value=0
         master.connect(ctx.destination)
         bank=cues(ctx)
-        fan=turbine(ctx)
-        impulse=room(ctx)
+        if(!outdoors){fan=turbine(ctx);impulse=room(ctx)}
         reset()
       }
       enabled=true
@@ -115,7 +114,8 @@ export function createAudio() {
       }
       await ctx.resume()
       if(!enabled || ctx.state!=='running')return false
-      if(!fans.length) {
+      if(outdoors)master.gain.setTargetAtTime(.68,ctx.currentTime,.035)
+      else if(!fans.length) {
         // Fan hubs at opposite shutter doors in hall.js.
         start({x:-6.76,y:3.88,z:13},fan,.18,.971,true)
         start({x:6.76,y:3.88,z:-13},fan,.18,1.023,true,2.31)

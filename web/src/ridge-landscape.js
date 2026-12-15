@@ -108,8 +108,11 @@ function terrain(scene,material,fast) {
   for(let j=0;j<n;j++)for(let i=0;i<n;i++) {
     const x=axis[i],z=axis[j],k=j*n+i
     p[k*3]=x;p[k*3+1]=relief(x,z);p[k*3+2]=z
-    uv[k*2]=(x+11)/material.userData.tile
-    uv[k*2+1]=(14-z)/material.userData.tile
+    // Keep the clearing aligned to contact decals. De-correlate UVs on
+    // distant slopes so gravel cannot resolve into regular grid lines.
+    const scatter=smoothstep(Math.hypot(x,z),18,60)
+    uv[k*2]=(x+11)/material.userData.tile+scatter*noise(x*.38,z*.43)
+    uv[k*2+1]=(14-z)/material.userData.tile+scatter*noise(x*.35+71,z*.28)
     if(i && j)indices.push(k-n-1,k-1,k-n,k-1,k,k-n)
   }
   const geo=new T.BufferGeometry()

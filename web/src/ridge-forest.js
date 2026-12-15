@@ -26,17 +26,17 @@ function atlas() {
         const x=ox+24+t*452,y=mid(t)
         const len=(.6+.4*rand())*(.58+.42*Math.sin(Math.PI*(.15+t*.85)))*(1-.67*t)
         const dx=len*(77+98*t),dy=s*len*(162+28*rand())
-        line(x,y,x+dx,y+dy,9,132)
+        line(x,y,x+dx,y+dy,6,132)
         for(let k=0;k<14;k++) {
           const f=(k+rand())/14,b=k%2?1:-1
           const u=x+dx*f,v=y+dy*f
           const a=(54+rand()*34)*(1-.5*f)*len
           const du=a*(.69+.75*b),dv=a*s*(.83-.52*b)
           const tint=138+rand()*66+32*f
-          line(u,v,u+du,v+dv,11,tint*.83)
-          for(let n=0;n<16;n++) {
+          line(u,v,u+du,v+dv,5,tint*.83)
+          for(let n=0;n<10;n++) {
             const q=rand(),w=u+du*q,h=v+dv*q
-            line(w,h,w+2+rand()*16,h+s*rand()*19-7,1.5+rand()*4,tint+rand()*19)
+            line(w,h,w+2+rand()*16,h+s*rand()*19-7,1+rand()*2.8,tint+rand()*19)
           }
         }
       }
@@ -104,9 +104,9 @@ function fir(seed,near) {
       const bias=Math.cos(a-wind)
       if(f<.62 && rand()<(seed===1?.21:.09)-bias*.07)continue
       const y=10*t+(rand()-.5)*.46
-      const r=spread*(.72+.54*rand()+bias*.11)
-      const slope=(.43*rand()+.63)*(f-.57)*1.15
-      const relief=rand()*.38+.25,twist=rand()>.5?1:-1
+      const r=spread*(.69+.59*rand()+bias*.105)
+      const slope=(.52*rand()+.39)*(f-.64)*1.34+.16*Math.sin(11*a)
+      const relief=rand()*.66+.14,twist=rand()>.5?1:-1
       const tile=Math.floor(rand()*3),grain=.62+rand()*.42
       const dx=Math.cos(a),dz=Math.sin(a)
       for(let k=0;k<=steps;k++) {
@@ -115,7 +115,7 @@ function fir(seed,near) {
         const cy=y+length*slope-(k===1&&near?.17*r:0)
         for(let i=0;i<=steps;i++) {
           const v=i/steps,wing=2*v-1
-          const side=wing*r*.49
+          const side=wing*r*.54
           const h=cy+relief*side*twist-(near?Math.abs(side)*.53:0)
           const tint=dark.clone().lerp(tip,(.14+.53*f)*u)
           const shade=grain*(.32+.62*u+.17*f)
@@ -168,7 +168,7 @@ function instances(scene,name,geometry,mat,sites,shadow) {
 
 export function ridgeForest(scene,height,fast=false) {
   const rand=rng(2711)
-  const needles=metal(0xffffff,0,.97,{map:atlas(),alphaTest:.19,vertexColors:true,side:T.DoubleSide})
+  const needles=metal(0xffffff,0,.97,{map:atlas(),alphaTest:.335,vertexColors:true,side:T.DoubleSide})
   const blades=metal(0xffffff,0,.9,{vertexColors:true,side:T.DoubleSide})
   const stands=Array.from({length:6},()=>[])
   const grass=[[],[],[]],trees=[]

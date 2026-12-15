@@ -14,10 +14,11 @@
     <header>
       <div class="brand">
         <svg viewBox="0 0 42 38" fill="currentColor" aria-hidden="true"><path d="M10 1H40L36 8H14L6 23L10 29H20L24 22H14L18 15H37L29 29H34L38 36H6L0 24Z"/></svg>
-        <div><b>QUANKFREE</b><span id="bay"></span></div>
+        <div><b>QUANKFREE</b><button id="bay" title="Change environment (E)"></button></div>
       </div>
       <div class="switch"><button id="inspect" aria-pressed="true">Inspect</button><button id="walk" aria-pressed="false">Walk</button><button id="drill" aria-pressed="false">Drill</button><button id="chase" aria-pressed="false">Chase</button></div>
       <div class="stats"><span id="backend"></span><span id="fps"></span>
+        <button id="indirect" hidden title="Indirect light probe (I)" aria-label="Indirect light probe">GI</button>
         <button id="night" aria-label="Night lighting" aria-pressed="false" title="Switch to night (N)">
           <svg viewBox="0 0 24 24" aria-hidden="true">
             <path d="M20.7 14.5A9 9 0 0 1 9.5 3.3a9 9 0 1 0 11.2 11.2Z"/>
@@ -43,6 +44,12 @@
     </aside>
     <div id="study" role="group" aria-label="Character preview">
       <button id="labFocus" hidden aria-pressed="false" title="Focus on the latest impact"><kbd>F</kbd> Focus impact</button>
+      <div id="waveOptions" role="group" aria-label="Shockwave size" hidden>
+        <button data-size="auto" title="Use the mod or study settings">Auto</button>
+        <button data-size="small" title="Small shockwave (1)">Small</button>
+        <button data-size="medium" title="Medium shockwave (2)">Medium</button>
+        <button data-size="large" title="Large shockwave (3)">Large</button>
+      </div>
       <button id="wave" title="Shockwave below selected character (Q at cursor)"><kbd>Q</kbd> Shockwave</button>
       <button id="labOpen" title="Open impact study (L)"><kbd>L</kbd> Impact study</button>
       <button id="squad" aria-pressed="false"><kbd>G</kbd> Squad</button>

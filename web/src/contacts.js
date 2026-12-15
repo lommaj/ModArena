@@ -146,7 +146,7 @@ export function contacts(sound,subjects,patches=null,world=null) {
         if(ankle.body || ankle.cut)return
         point.setFromMatrixPosition(ankle.node.matrixWorld)
         point.y-=rig.soles[i]
-        const floor=rig.hips.offset.y+(rig.motion?.supportHeights?.[i]??0)
+        const floor=(rig.hips.offset?.y??0)+(rig.motion?.supportHeights?.[i]??0)
         const lifting=point.y-floor>.012 && !boots.has(ankle)
         const landing=point.y-floor<.004 && boots.delete(ankle)
         if(lifting)boots.add(ankle)

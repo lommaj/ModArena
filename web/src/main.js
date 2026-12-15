@@ -70,6 +70,7 @@ async function main() {
   }
   const chase=params.has('chase'),timed=chase || params.has('drill')
   if(timed && !cfg.drill)throw Error('This mod needs drill routes for timed play. Remove ?drill or ?chase to inspect a character.')
+  const ridge=!timed && params.has('ridge'),fast=params.has('fast')
   const studyId=params.get('study')||'contact'
   const script=!timed && !params.has('walk') && params.has('study')?
     await loadConfig('study',studyId,studyProblems):null
@@ -109,37 +110,64 @@ async function main() {
   }
   if(!timed || chase)el('drill').onclick=()=>changeView('drill')
   if(!chase)el('chase').onclick=()=>changeView('chase')
-  const scene=new T.Scene(),camera=new T.PerspectiveCamera(39,1,.035,70)
-  const [m,motion,render,models]=await Promise.all([
-    loadMaterials(scene,cfg,configs.some(c=>c.soldier.kit==='recon')),fetch('/move.wasm').then(r=>r.arrayBuffer()).then(createMotion),
-    display(scene,camera,canvas,cfg.lighting.exposure,params.has('fast')),
-    Promise.all(configs.map(c=>loadModel(c.soldier))),R.init()
+  const scene=new T.Scene(),camera=new T.PerspectiveCamera(39,1,.035,ridge?500:70)
+  const [m,motion,render,models,landscape]=await Promise.all([
+    loadMaterials(scene,cfg,configs.some(c=>c.soldier.kit==='recon'),ridge),fetch('/move.wasm').then(r=>r.arrayBuffer()).then(createMotion),
+    display(scene,camera,canvas,cfg.lighting.exposure,fast),
+    Promise.all(configs.map(c=>loadModel(c.soldier))),ridge?import('./ridge.js'):null,R.init()
   ])
   const world=new R.World({x:0,y:-cfg.damage.gravity,z:0})
   world.timestep=STEP
   const obstacles=[]
-  const dust=hall(scene,m,cfg,(x,y,z,w,h,d)=>{
+  const collide=(x,y,z,w,h,d)=>{
     motion.box(x,y,z,w,h,d)
     const center=new T.Vector3(x,y,z)
     obstacles.push(new T.Box3().setFromCenterAndSize(center,new T.Vector3(w,h,d)))
     world.createCollider(R.ColliderDesc.cuboid(w/2,h/2,d/2).setTranslation(x,y,z))
-  })
+  }
+  const bay=el('bay')
+  bay.disabled=timed
+  bay.textContent=ridge?'Alpine ridge':cfg.name+' / '+cfg.bay
+  bay.onclick=()=>{
+    const url=new URL(location.href)
+    if(ridge)url.searchParams.delete('ridge')
+    else url.searchParams.set('ridge','1')
+    location.assign(url)
+  }
+  let updateScene
+  if(ridge) {
+    let indirect=!params.has('direct')
+    const outdoor=landscape.ridgeScene(scene,m,cfg,collide,fast,indirect)
+    updateScene=outdoor.update
+    const gi=el('indirect')
+    gi.hidden=false
+    gi.setAttribute('aria-pressed',String(indirect))
+    gi.onclick=()=>{
+      indirect=!indirect
+      outdoor.probe(indirect)
+      gi.setAttribute('aria-pressed',String(indirect))
+      const url=new URL(location.href)
+      if(indirect)url.searchParams.delete('direct')
+      else url.searchParams.set('direct','1')
+      history.replaceState(history.state,'',url)
+      canvas.focus()
+    }
+  } else updateScene=hall(scene,m,cfg,collide)
   const subjects=configs.map((config,i)=>{
     const materials=config.soldier===cfg.soldier?m:kitMaterials(m,config.soldier)
     const rig=buildSoldier(scene,materials,config,obstacles,models[i],i*1.27)
     return {rig,config,materials}
   })
-  document.title='QuankFree — '+cfg.name
-  el('bay').textContent=cfg.name+' / '+cfg.bay
+  document.title='QuankFree — '+(ridge?'Alpine Ridge':cfg.name)
   el('backend').textContent=render.gpu?'WebGPU':'WebGL 2'
   const update=play({cfg,canvas,camera,scene,subjects,world,motion,obstacles,
-    timed,chase,changeView,script,studyId,walk:params.has('walk'),tactical:params.has('tactical')})
+    timed,chase,changeView,script,studyId,ridge,walk:params.has('walk'),tactical:params.has('tactical')})
   let frames=0,prev=performance.now(),last=prev
   function frame(now) {
     const t=now*.001
     const focusDistance=update(Math.min(.1,Math.max(0,(now-last)*.001)))
     last=now
-    dust(t)
+    updateScene(t)
     render.draw(focusDistance)
     frames++
     if(now-prev>=600) {

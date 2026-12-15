@@ -5,6 +5,11 @@ import { vec } from './mesh.js'
 // multiplier, independent of the direct-hit count used by regular impacts.
 export const waveDefaults={radius:3.6,strength:1,maxCuts:3}
 
+export const waveSizes={
+  small:{radius:1.95,strength:.83,maxCuts:1},
+  medium:{radius:3.6,strength:1.17,maxCuts:2},
+  large:{radius:5.8,strength:1.58,maxCuts:5}
+}
 export function waveProblems(settings) {
   const limits={radius:[.4,10],strength:[.05,2],maxCuts:[0,8]}
   if(!settings || typeof settings!=='object' || Array.isArray(settings))
@@ -80,7 +85,7 @@ export function shockwave(subjects,obstacles,origin,options={},onCut=()=>{}) {
     })
     const peak=samples.reduce((best,s)=>!s.p.body && s.load>(best?.load??0)?s:best,null)
     const cuts=samples.filter(s=>s.score>=1).sort((a,b)=>b.score-a.score).slice(0,limit)
-    const collapse=!!peak && peak.load>=.27
+    const collapse=!!peak && (peak.load>=.27 || cuts.some(s=>!s.p.body))
     if(collapse)doll.mobilize()
     else if(peak && peak.load>.06)
       rig.motion?.hit(peak.p,peak.center,peak.center.clone().sub(origin).normalize())

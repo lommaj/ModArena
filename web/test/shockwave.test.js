@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 import * as T from 'three/webgpu'
 import R from '@dimforge/rapier3d-compat'
-import { waveField, shockwave } from '../src/shockwave.js'
+import { waveField, shockwave, waveSizes } from '../src/shockwave.js'
 import { vec, metal } from '../src/mesh.js'
 import { buildSoldier } from '../src/soldier.js'
 import { ragdoll } from '../src/ragdoll.js'
@@ -34,6 +34,32 @@ async function setup(t,soldier=cfg.soldier) {
   const doll=ragdoll(scene,world,rig,2)
   return {scene,rig,doll,world,materials}
 }
+
+test('changing size rebuilds the same paused Vega frame without carrying over damage',async t=>{
+  const subject=await setup(t,vega.soldier)
+  const {world,doll,rig}=subject
+  let preset,count
+  const clock=studyClock(script,{reset(){doll.reset();count=0},tick(event,silent){
+    if(event) {
+      assert.ok(silent)
+      count=shockwave([subject],[],vec(...event.offset),waveSizes[preset])[0].cuts.length
+    }
+    rig.motion.update(STEP,vec(0,1.62,3),false,.74)
+    if(!rig.hips.body)doll.sample(STEP)
+    doll.step()
+  }})
+  clock.seek(83)
+  for(const [id,n] of [['small',0],['medium',2],['large',5],['small',0]]) {
+    preset=id
+    clock.resample()
+    for(let i=0;i<3;i++)clock.update(0)
+    assert.equal(clock.time,83)
+    assert.equal(clock.playing,false)
+    assert.equal(count,n,id)
+    assert.equal(world.bodies.len(),15)
+    assert.equal(world.impulseJoints.len(),14-n)
+  }
+})
 
 test('wave samples lose strength with distance and stop at hall surfaces',()=>{
   const wall=new T.Box3(vec(.6,0,-1),vec(.7,2,1)),origin=vec(0,.45,0)

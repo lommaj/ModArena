@@ -1,4 +1,4 @@
-# Turbine Hall
+# Turbine Hall and Alpine Ridge
 
 A single-player browser prototype for testing how a character, movement and hit feedback read at different speeds. The default scene uses **Rook**, a light recon soldier. [Vega](http://127.0.0.1:5174/?character=vega) is an independently rigged infantry model with fitted eyes, mouth and hands. [Sentinel](http://127.0.0.1:5174/?mod=sentinel) uses the heavy kit on the same rig.
 
@@ -15,6 +15,8 @@ Open [the range](http://127.0.0.1:5174/) in Chrome. The top right of the desktop
 
 | Action | Controls |
 | --- | --- |
+| Switch between the hall and [Alpine Ridge](http://127.0.0.1:5174/?ridge) | E or click the location name. On the ridge, I toggles diffuse indirect lighting. |
+| Compare [shockwaves](http://127.0.0.1:5174/?ridge&study=shockwave&character=vega&tick=83&size=medium) | 1 Small, 2 Medium, 3 Large, 0 Auto. In Inspect, point at the scene and press Q or click Shockwave for the selected character. |
 | Open [Impact study](http://127.0.0.1:5174/?study=contact) | Press L in Inspect. Space plays and pauses, comma and period step one tick, F focuses on the last impact, Esc exits. |
 | Play [Chase](http://127.0.0.1:5174/?chase) | Choose Arena or Tactical with T, press Enter, then avoid three tags and reach the finish. |
 | Switch lighting | N or the moon button reloads the scene. Locked during runs, pauses and review. |
@@ -57,9 +59,29 @@ At the finish, press I or choose **Inspect falls** to freeze the scene. Switch c
 
 A pursuer has to face you and stay close for 0.22 seconds to tag you. Break contact or land a hit during the reach to interrupt it. A damaged leg slows that runner. The bars under your time turn red as you take tags. After each tag the crew shares a short cooldown. At three tags the run ends and Enter retries. Drop all three characters and reach the green finish to record a time. Personal bests are separate for Chase and Drill, day and night.
 
-The crew uses [ground navigation](src/navigation.js) around the hall’s collision boxes. They can take turns and follow you behind props. They stay on the ground floor and can pass through fallen bodies. Your player movement still uses the same fixed-step settings as Walk. [Player contact](src/body-contact.js) checks the distance swept each tick against upright runners. Glancing movement slides along the runner. The path opens on collapse. This check runs only in Chase. The players and runners use simple vertical shapes, so a shoulder or hand can still cross the camera and a turning runner can overlap the player for a tick. Runners do not serve as platforms. The [gait solver](src/chase-gait.js) keeps each supporting boot planted as the body turns, speeds up or brakes. The character reaches with an attached arm, and a fall carries the motion of the last stride into physics.
+The crew uses [ground navigation](src/navigation.js) around the hall’s collision boxes. They can take turns and follow you behind props. They can climb and descend the hall stairs and pass through fallen bodies. Your player movement still uses the same fixed-step settings as Walk. [Player contact](src/body-contact.js) checks the distance swept each tick against upright runners. Glancing movement slides along the runner. The path opens on collapse. This check runs only in Chase. The players and runners use simple vertical shapes, so a shoulder or hand can still cross the camera and a turning runner can overlap the player for a tick. Runners do not serve as platforms. The [gait solver](src/chase-gait.js) keeps each supporting boot planted as the body turns, speeds up or brakes. The character reaches with an attached arm, and a fall carries the motion of the last stride into physics.
 
 Both animated characters and the first-person player can pick up wet blood on their boots. For a close look, try Tactical in Walk, cross a fresh pool, then turn and look down. Boot prints fade with each contact. They work while muted.
+
+## Alpine Ridge
+
+Visit [the clearing](http://127.0.0.1:5174/?ridge&character=vega) in Inspect, Walk or a study. Press E to reload in the other environment. Timed runs use the hall. Movement is confined to a flat 22 × 28 metre clearing. The surrounding procedural firs, rocks and mountain slopes are scenery.
+
+The [lighting pass](src/ridge-light.js) generates an HDR sky and a single static diffuse light probe above the inspection mark. It samples the sky, ground and approximate tree cover in 1,024 directions at startup, or 384 in [fast mode](http://127.0.0.1:5174/?ridge&fast). It cannot track moving occluders or local changes in shade across the clearing. Toggle **GI** or press **I** to compare a fixed pose with the probe disabled. Direct light, shadows and the environment map stay in place. Start with `?ridge&direct` to disable the probe or `?ridge&night` for moonlight.
+
+## Shockwaves and fragments
+
+[Compare the first wave on Vega at tick 83](http://127.0.0.1:5174/?ridge&study=shockwave&character=vega&tick=83&size=medium). Press **1**, **2** or **3** to rebuild the same frame with a different size. Press **0** to restore the settings from [the study](public/studies/shockwave.json) and the active mod. The URL records the chosen preset. Press **R** to replay and watch the second wave affect the fallen rig and loose pieces. **M** enables spatial sound. Seeking stays silent.
+
+Each [size](src/shockwave.js) changes the reach and strength of the pulse, the limit on separations and the flash and dust effect. The simulation samples the current pose, accounts for intervening boxes and applies motion to each affected part. A separation emits small fragments with inherited motion. They share 72 slots across the scene, collide only with static surfaces and expire after 8–12 seconds. A later pulse can lift resting fragments. In [Inspect](http://127.0.0.1:5174/?ridge&character=vega), hover over the ground or a loose piece and press **Q** to try this. Press **R** to reset.
+
+For mods, set `damage.gibs` to an integer from 0 to 12 per separation (default 6, zero disables fragments). The optional `damage.wave` object accepts `radius` in scene metres (0.4–10, default 3.6), unitless `strength` (0.05–2, default 1) and integer `maxCuts` per character per pulse (0–8, default 3). In Auto, individual events override the mod. Selecting a size overrides both.
+
+Use a `wave` event with an XYZ offset from the inspection mark, up to 14 metres per axis. Omit `direction` and `region`. Validate edits with `tools/qf validate-web web/public/studies/shockwave.json`.
+
+```json
+{"tick":68,"action":"wave","offset":[-0.64,0.4,0.56],"radius":3.7,"strength":1.26,"maxCuts":3}
+```
 
 ## Impact study
 
@@ -93,7 +115,7 @@ Copy [split.json](public/studies/split.json) to `web/public/studies/sample.json`
 
 - Choose a duration of 1 to 1024 ticks and 1 to 16 events. Use strictly increasing integer ticks from 1 to the duration. Set `pace` to enable sidestepping.
 - `impact` uses the mod’s normal damage threshold. `split` forces a separation at the named [region](src/rig-map.js), excluding the root pelvis. `fall` releases the whole connected body and takes no region.
-- Optional `direction` is a nonzero world-space vector with components in [−1, 1]. It defaults to [0, 0, −1]. The script samples the posed region directly, independently of the camera and other characters. A miss on an unusual mesh emits a console warning.
+- For `impact`, `split` and `fall`, optional `direction` is a nonzero world-space vector with components in [−1, 1]. It defaults to [0, 0, −1]. The script samples the posed region directly, independently of the camera and other characters. A miss on an unusual mesh emits a console warning.
 
 ### Check a rig
 
@@ -175,7 +197,7 @@ The CLI writes JSON with `file`, `valid` and `errors` and exits 1 for invalid in
 | `modes.*.movement` | Overrides for [core movement](../mods/core/movement.json). Arena uses the shared defaults. Tactical reduces speed and air control. |
 | `modes.*` | `view` is vertical field of view in degrees. `autoJump` allows holding jump. Optional `stepSeconds` is the time for both feet to advance one sidestep (0.6–1.5 s, default 0.81). Foundry uses 0.74 in Arena and 1.06 in Tactical. This setting only affects the preview character. `maxStains` bounds the number of surface marks across the entire hall and `lifetime` is seconds until removal. Zero lifetime keeps marks until budget eviction or reset. |
 | `animation` | Optional. `breathsPerMinute` defaults to 17 (6–42). `stepWidth` defaults to 0.265 m (0–0.28). The range allows three steps on each side and shortens them to clear props. Set it to 0 for a stationary subject. `reaction` scales the immediate flinch from 0 to 2, default 1. `injury` controls the lasting arm guard and limp from 0 to 1, default 1. Set both to zero to compare undisturbed motion after a minor impact. Neither changes the separation threshold. |
-| `damage` | `breakAfter` is the region hit threshold. `gravity` controls ragdolls and droplets. `particles` sets the initial burst count and `poolScale` controls pool size. |
+| `damage` | `breakAfter` is the region hit threshold. `gravity` controls ragdolls and droplets. `particles` sets the initial burst count and `poolScale` controls pool size. See [shockwaves and fragments](#shockwaves-and-fragments) for `wave` and `gibs`. |
 | `lighting` | Sun, ambient intensity, exponential mist density and exposure. Optional boolean `night` sets the initial lighting for all modes. By default only Chase starts at night. The URL flags `?day` and `?night` override this. Day takes priority if both are present. |
 | `chase` | Optional overrides for pursuit speed, release times and tags. See below. |
 
@@ -215,10 +237,16 @@ tools/qf check-chase web/public/mods/foundry.json
 
 The command first validates the mod, then builds the hall’s collision boxes and runs the same steering and tag logic at 128 Hz. It reports JSON with the merged rules, release and solo tag times for each runner, the crew's tag sequence and the time the player is caught. Times are seconds from the start of a run. The command exits 1 for invalid settings, missing routes or an obstructed spawn. A runner taking longer than 60 seconds after release, or a crew taking more than 120 seconds total, generates a warning. These checks only test travel to spawn. Play the course to check visibility, moving targets and the path to the finish.
 
+## Local movement server
+
+From the repository root, run `tools/qf check-net` to start a temporary loopback UDP server and two simulated clients. It uses the hall collision boxes and the same movement WebAssembly as the browser. The server advances at 128 Hz and sends snapshots at 64 Hz. The check exercises Arena and Tactical prediction, missing, late and duplicate inputs, reconciliation and replay against a local reference.
+
+Use `tools/qf net-server [port]` to leave the [server](tools/net-server.js) running on 127.0.0.1 (default port 7798). The [test clients](tools/net-check.js) run in Node. The browser is still single-player. The server currently covers movement only.
+
 ## Implementation and limits
 
-- [Movement](sim/move.c) runs a fixed 128 Hz C simulation compiled to WebAssembly. It implements projection-based acceleration, strafing, jump buffering, friction, crouching and box stepping. Slopes, jump pads, prediction and multiplayer remain in the Godot game.
-- [The character](src/soldier.js) has 15 regions and 14 separable connections. The pelvis is the root and collapses when its threshold is reached. [Recon](src/recon.js) includes a shared elbow seam. [Animation](src/animation.js) keeps planted soles level as the pelvis turns, shifts weight before lift-off and uses a short recovery step when there is room. During an existing step, the character absorbs an impact without replacing either foot target. The solver assumes level ground. Arm and leg responses persist until reset.
+- [Movement](sim/move.c) runs a fixed 128 Hz C simulation compiled to WebAssembly. It implements projection-based acceleration, strafing, jump buffering, friction, crouching and box stepping. The local server tests prediction separately. Slopes, jump pads and live multiplayer remain in the Godot game.
+- [The character](src/soldier.js) has 15 regions and 14 separable connections. The pelvis is the root and collapses when its threshold is reached. [Recon](src/recon.js) includes a shared elbow seam. [Animation](src/animation.js) keeps planted soles level as the pelvis turns, shifts weight before lift-off and uses a short recovery step when there is room. During an existing step, the character absorbs an impact without replacing either foot target. The inspection step assumes level ground. Chase adapts the gait to the hall stairs. Arm and leg responses persist until reset.
 - [Rapier](src/ragdoll.js) takes over from the displayed pose and sampled centre-of-mass velocities. Soft shoulder limits resist excessive twist and swing while allowing temporary overshoot. Hinges preserve the initial off-axis orientation in the collider and mesh. Collision filters temporarily exempt pairs that already overlap at release, until a 3 mm gap opens. The filter uses the two individual colliders so a nearby character can still collide with either piece. All active bodies share one physics step per tick. Repeated cuts reuse active bodies. Standing characters and the player remain outside the ragdoll simulation.
 - [Expression and muscle masks](src/deform.js) fit Rook's mesh and local coordinates. A replacement head needs its own calibrated masks and [eye positions](src/eyes.js). Cloth creases and muscle movement are procedural. Facial animation covers blinking, wincing and jaw motion.
 - [Surface deformation](src/tissue.js) and [impact effects](src/traces.js) use vertex displacement, localized tinting and bounded instanced particles and decals. The [cut surface](src/cut-surface.js) follows each exposed edge independently, including later deformations. Both halves of a shared edge use the same bind-pose coordinates and region-specific interior detail. Solid kit pieces and imported joints without usable shared edges fall back to a shallow patch at the visible end. Separation follows the authored joint graph. [Wound patches](src/wounds.js) follow the original mesh triangles during animation and after detachment. Body marks stay until reset, with a per-region limit of the larger of four and `breakAfter`. Ground marks use the selected profile's separate budget. The prototype has no free-form slicing, internal organ simulation or soft-body solver.

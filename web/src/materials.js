@@ -111,7 +111,7 @@ function pores(detail) {
   return map
 }
 
-export async function loadMaterials(scene,cfg,needsHead=cfg.soldier.kit==='recon') {
+export async function loadMaterials(scene,cfg,needsHead=cfg.soldier.kit==='recon',outdoors=false) {
   const loader=new T.TextureLoader()
   async function load(name,color=false) {
     const tex=await loader.loadAsync('/textures/'+name+'.webp')
@@ -131,10 +131,10 @@ export async function loadMaterials(scene,cfg,needsHead=cfg.soldier.kit==='recon
     surface('factory_wall',5.1,0xacb5b9,.1,1,.9),
     surface('metal_plate_02',2,0xa1a6ae,.56,.91,.48),
     surface('rusty_metal_03',2.6,0x929698,.53,.92,.72),
-    load('denim_fabric_nor_gl'),new HDRLoader().loadAsync('/textures/old_depot.hdr'),
+    load('denim_fabric_nor_gl'),outdoors?null:new HDRLoader().loadAsync('/textures/old_depot.hdr'),
     needsHead?new GLTFLoader().loadAsync('/models/recon.glb'):null
   ])
-  env.mapping=T.EquirectangularReflectionMapping
+  if(env)env.mapping=T.EquirectangularReflectionMapping
   scene.environment=env
   scene.environmentIntensity=.44*cfg.lighting.ambient
   const patina=wear()

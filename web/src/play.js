@@ -2,7 +2,8 @@ import * as T from 'three/webgpu'
 import { STEP, tune } from './config.js'
 import { vec } from './mesh.js'
 import { studyView } from './study-view.js'
-import { shockwave, waveField, waveDefaults } from './shockwave.js'
+import { shockwave, waveField, waveDefaults, waveSizes } from './shockwave.js'
+import { pulseFx } from './pulse-fx.js'
 import { fragments } from './fragments.js'
 import { studyHit } from './study-hit.js'
 import { bodyContact } from './body-contact.js'
@@ -31,7 +32,7 @@ const hints={
   walk:[['WASD','Move'],['Space','Jump'],['C','Crouch'],['Click','Impact'],['R','Reset'],['Esc','Release']]
 }
 
-export function play({cfg,canvas,camera,scene,subjects,world,motion,obstacles,timed,chase,changeView,script,studyId,walk,tactical}) {
+export function play({cfg,canvas,camera,scene,subjects,world,motion,obstacles,timed,chase,changeView,script,studyId,walk,tactical,ridge=false}) {
   const {sim,state}=motion
   let mode=tactical?'tactical':'arena', walking=timed || walk, drag=null, hidden=false,acc=0
   let portrait=false,pacing=false,slow=false,paceTime=0
@@ -39,7 +40,26 @@ export function play({cfg,canvas,camera,scene,subjects,world,motion,obstacles,ti
   const squad=subjects.length>1,primary=subjects[Math.floor(subjects.length/2)]
   const patches=stains(scene,profile,primary.materials.floor,obstacles)
   const debris=fragments(scene,primary.materials,obstacles,patches,cfg.damage.gravity)
+  const flash=pulseFx(scene,obstacles)
+  const waveOptions=el('waveOptions')
+  const canWave=!timed && (!script || script.events.some(e=>e.action==='wave'))
+  let size=new URLSearchParams(location.search).get('size')
+  if(!Object.hasOwn(waveSizes,size))size='auto'
+  function selectSize(value) {
+    if(size!==value) {
+      size=value
+      const url=new URL(location.href)
+      if(size==='auto')url.searchParams.delete('size')
+      else url.searchParams.set('size',size)
+      history.replaceState(history.state,'',url)
+      lab?.clock.resample()
+      canvas.focus()
+    }
+    for(const b of waveOptions.children)b.setAttribute('aria-pressed',String(b.dataset.size===size))
+  }
   let active=primary,lab=null
+  for(const b of waveOptions.children)b.onclick=()=>selectSize(b.dataset.size)
+  selectSize(size)
   let manual=false,focused=false,simulated=0
   let refocus=script && new URLSearchParams(location.search).has('focus')
   const fill=script?new T.PointLight(0xfff1e1,0,1.65):null
@@ -58,7 +78,7 @@ export function play({cfg,canvas,camera,scene,subjects,world,motion,obstacles,ti
   const stepBodies=physicsStep(world,subjects.map(s=>s.doll))
   const {meshes,owner}=targetIndex(subjects)
   const keys=new Set(),mouse=new T.Vector2(3,3),ray=new T.Raycaster()
-  const audio=createAudio(),sound=el('sound'),listenerForward=vec(),contact=contacts(audio,subjects,patches,world)
+  const audio=createAudio(ridge),sound=el('sound'),listenerForward=vec(),contact=contacts(audio,subjects,patches,world)
   let audible=false
   sound.onclick=async()=>{
     if(audible) {
@@ -78,7 +98,8 @@ export function play({cfg,canvas,camera,scene,subjects,world,motion,obstacles,ti
   let previewYaw=0,previewWidth=0
   const scale=Math.max(...subjects.map(s=>s.rig.heightScale))
   const homeDistance=(squad?4.65:script?4.08:3.79)*scale,homeAngle=squad?-.055:-.266
-  let azimuth=homeAngle,altitude=.132,distance=homeDistance
+  const homePitch=ridge?-.025:.132
+  let azimuth=homeAngle,altitude=homePitch,distance=homeDistance
   const start=vec(...cfg.subject).setY(scale*(squad?.81:1)),target=start.clone(),focus=start.clone()
   const picker=el('character')
   if(squad) {
@@ -112,7 +133,7 @@ export function play({cfg,canvas,camera,scene,subjects,world,motion,obstacles,ti
     else {
       distance=homeDistance
       azimuth=homeAngle
-      altitude=.132
+      altitude=homePitch
       focus.copy(start)
       manual=false
     }
@@ -195,6 +216,7 @@ export function play({cfg,canvas,camera,scene,subjects,world,motion,obstacles,ti
       el('squad').hidden=el('pace').hidden=el('slow').hidden=reviewing
     }
     el('study').hidden=walking
+    waveOptions.hidden=!canWave || walking
     el('wave').hidden=el('labOpen').hidden=!!lab || timed
     if(lab) {
       el('pace').hidden=el('slow').hidden=true
@@ -242,7 +264,7 @@ export function play({cfg,canvas,camera,scene,subjects,world,motion,obstacles,ti
     else {
       if(squad)azimuth=homeAngle
       distance=homeDistance
-      altitude=tracking?.63:.132
+      altitude=tracking?.63:homePitch
       focus.copy(start)
     }
     target.copy(focus)
@@ -286,6 +308,7 @@ export function play({cfg,canvas,camera,scene,subjects,world,motion,obstacles,ti
   function restoreSubjects() {
     patches.clear()
     debris.clear()
+    flash.clear()
     for(const subject of subjects) {
       const {doll,fx}=subject
       subject.damage=0
@@ -325,7 +348,7 @@ export function play({cfg,canvas,camera,scene,subjects,world,motion,obstacles,ti
     acc=0
     tracking=framing=false
     target.copy(start);focus.copy(start)
-    azimuth=homeAngle;altitude=.132;distance=homeDistance
+    azimuth=homeAngle;altitude=homePitch;distance=homeDistance
     hud()
   }
   function pick() {
@@ -391,7 +414,9 @@ export function play({cfg,canvas,camera,scene,subjects,world,motion,obstacles,ti
     else hud()
   }
   function pulse(origin,settings={},silent=false) {
-    const options={...waveDefaults,...cfg.damage.wave,...settings}
+    const options={...waveDefaults,...cfg.damage.wave,...settings,...waveSizes[size]}
+    flash.fire(origin,options.radius,options.strength)
+    if(!silent)audio.wave(origin,options.strength)
     debris.wave(origin,waveField(origin,obstacles,options))
     const reports=shockwave(subjects,obstacles,origin,options,(s,p,point,dir)=>{
       const opening=s.fx.open(p)
@@ -443,7 +468,13 @@ export function play({cfg,canvas,camera,scene,subjects,world,motion,obstacles,ti
   addEventListener('keydown',e=>{
     if(e.metaKey||e.altKey||e.ctrlKey||e.target?.tagName==='SELECT')return
     if(e.code==='Space' && e.target.tagName!=='BUTTON')e.preventDefault()
+    if(!timed && !e.repeat && e.code==='KeyE'){el('bay').click();return}
+    if(ridge && !e.repeat && e.code==='KeyI'){el('indirect').click();return}
     if(e.repeat && !(lab && ['Period','Comma'].includes(e.code)))return
+    if(canWave && !walking && /^Digit[0-3]$/.test(e.code)) {
+      selectSize(waveOptions.children[Number(e.code.at(-1))].dataset.size)
+      return
+    }
     if(lab) {
       if(e.target?.tagName==='BUTTON' && e.code==='Space')return
       if(lab.command(e.code,e.repeat))return
@@ -592,7 +623,7 @@ export function play({cfg,canvas,camera,scene,subjects,world,motion,obstacles,ti
         focus.divideScalar(subjects.length)
         const fall=T.MathUtils.smoothstep(1-focus.y,.1,.79)
         focus.y=Math.max(.24,focus.y-(squad?.15:.092))
-        altitude=.132+.65*fall
+        altitude=homePitch+.65*fall
       } else if(tracking) {
         const root=rig.hips.node.position
         focus.copy(root).setY(Math.max(.34,root.y))
@@ -678,6 +709,7 @@ export function play({cfg,canvas,camera,scene,subjects,world,motion,obstacles,ti
     }
     stepBodies()
     contact.characters(silent)
+    flash.step(STEP)
     debris.step(STEP)
     patches.step(STEP)
     for(const {fx} of subjects)fx.step(STEP)
@@ -717,6 +749,7 @@ export function play({cfg,canvas,camera,scene,subjects,world,motion,obstacles,ti
       fx.draw(simulated)
       rig.hips.node.updateMatrixWorld(true)
     }
+    flash.draw()
     debris.draw()
     patches.draw()
     updateCamera(dt)
