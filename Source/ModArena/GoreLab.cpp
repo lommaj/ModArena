@@ -99,7 +99,7 @@ void AGoreLab::BeginPlay()
         L->SetMobility(EComponentMobility::Movable);
         L->SetWorldLocation(i==0?FVector(-175,-105,235):i==1?FVector(-120,160,135):FVector(95,30,225));
         L->SetLightColor(i==0?FLinearColor(1,.87f,.76f):FLinearColor(.48f,.75f,1));
-        L->SetIntensity(i==1?650:1550);
+        L->SetIntensity(i==0?4200:(i==1?1900:1750));
         L->SetAttenuationRadius(650);
         L->SetCastShadows(i==0);
         L->RegisterComponent();
