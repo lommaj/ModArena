@@ -14,29 +14,35 @@ Climb the ridge, cross the channel at the far gates and come back through the sh
 
 ![Player view of the Spillway channel](Maps/Spillway.png)
 
-## Movement baseline
+## Movement by frame rate
 
-The build and damage lab regression passed. All six map and rules combinations passed the arena smoke test. All twelve fixed-step runs completed across three maps, two profiles and two rates. The rates below are simulated with rendering disabled. GPU performance and frame pacing still need a desktop playtest.
+[The course](../Source/ModArena/ArenaReview.cpp) settles the pawn, applies forward input for about 0.78 seconds, releases until speed falls below 1 cm/s, then resets position and jumps three times from rest. Standard loads Foundry.ini. Stops now start at input release. The previous test included one extra frame of running, so its distances aren't directly comparable.
 
-[The input script](../Source/ModArena/ArenaReview.cpp) settles the pawn, applies forward input for about 0.78 seconds, releases until horizontal speed falls below 1 cm/s, then resets position and jumps three times from rest. Standard loads Foundry.ini. The measurements below use the original Foundry map.
+These runs rendered Foundry offscreen at 1280 × 720 with a temporary frame cap. The measured rate is the average during the hop stage. Normal play remains uncapped.
 
-| Rules | Step rate | Speed (cm/s) | Stop (cm) | Jump (cm) | Three hops (s) |
-| --- | ---: | ---: | ---: | ---: | ---: |
-| Standard | 60 Hz | 820 | 123.38 | 118.45 | 2.100 |
-| Standard | 120 Hz | 820 | 116.54 | 118.49 | 2.075 |
-| Orbit | 60 Hz | 950 | 209.83 | 245.86 | 4.650 |
-| Orbit | 120 Hz | 950 | 201.91 | 245.86 | 4.625 |
+| Rules | Cap (FPS) | Measured (Hz) | Speed (cm/s) | Stop (cm) | Jump (cm) | Three hops (s) |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Standard | 60 | 59.98 | 820 | 115.48 | 118.45 | 2.101 |
+| Standard | 120 | 119.99 | 820 | 115.48 | 118.49 | 2.075 |
+| Orbit | 60 | 60.00 | 950 | 200.69 | 245.86 | 4.650 |
+| Orbit | 120 | 119.98 | 950 | 200.69 | 245.86 | 4.626 |
+
+Both profiles also passed with rendering disabled at 60, 120, 240, 360, 600 and 1,000 simulated Hz. Speeds and distances matched the table to two decimals. Jump height varied by up to 0.04 cm, and three-hop timing varied by up to 0.030 s. Takeoff and landing are sampled on game ticks. These tests do not establish peak GPU throughput or identical movement around corners.
+
+Ground friction and acceleration use short math steps within the engine's movement update. The sweep uses average velocity, and an unobstructed run carries forward the final velocity. When a collision changes the sweep, Unreal keeps its collision response. The expected full-speed stopping distance is 0.845 × speed / friction because braking switches to constant deceleration below 31% of run speed. The course checks that distance within 0.5 cm.
+
+## Fixed-step routes
 
 Each course starts separately. The runner steers toward each waypoint using ordinary movement input. Timing ends within 45 cm horizontally of the final marker. The test also checks elevation on raised routes and a ground landing after the drop.
 
 | Route, seconds | Standard 60 Hz | Standard 120 Hz | Orbit 60 Hz | Orbit 120 Hz |
 | --- | ---: | ---: | ---: | ---: |
-| Pump House lower circuit | 15.083 | 15.025 | 13.017 | 12.967 |
-| Pump House stairs, gallery and drop | 17.600 | 17.533 | 15.950 | 15.867 |
-| Spillway ridge and culvert | 15.450 | 15.392 | 13.383 | 14.400 |
-| Spillway service stairs and drop | 2.617 | 2.608 | 3.417 | 3.142 |
+| Pump House lower circuit | 15.033 | 15.025 | 12.967 | 12.958 |
+| Pump House stairs, gallery and drop | 17.567 | 17.516 | 16.233 | 16.158 |
+| Spillway ridge and culvert | 15.400 | 15.400 | 13.983 | 13.958 |
+| Spillway service stairs and drop | 2.617 | 2.608 | 3.467 | 3.400 |
 
-Recessing the Pump House columns brought Orbit gallery times down from 23.716 and 24.333 seconds. The Spillway Orbit lap still varies by 1.017 seconds between step rates. Check turns and landings before tuning acceleration.
+The course driver now steers toward the next marker immediately. The old driver released input for a frame at every corner. With that gap removed, the Orbit ridge lap differed by 0.025 seconds between rates. The largest remaining difference was 0.075 seconds on the Orbit gallery route. Manual turns and landings still need a playtest.
 
 ## Remaining review
 
@@ -50,6 +56,8 @@ Recessing the Pump House columns brought Orbit gallery times down from 23.716 an
 .\BuildLab.ps1 -Test
 .\Tools\TestArena.ps1
 .\Tools\TestRoutes.ps1
+.\Tools\TestRoutes.ps1 -Map Foundry -Rates 60,120,240,360,600,1000
+.\Tools\TestRoutes.ps1 -Map Foundry -Render -Rates 60,120
 .\Tools\TestRoutes.ps1 -Photos
 ```
 
@@ -57,6 +65,6 @@ The last command writes three 1920 × 1080 views per new arena to Saved. The two
 
 ## Detail pass
 
-Pump House now has pressure gauges, valve wheels, trench grates, conduit and suspended cables. Spillway has numbered floodgates, depth markings, work lights and access ladders. The new fittings use instanced geometry with collision disabled. The green case with illuminated crosses replaces the placeholder pickup. All recorded route times above were reproduced after the detail pass.
+Pump House now has pressure gauges, valve wheels, trench grates, conduit and suspended cables. Spillway has numbered floodgates, depth markings, work lights and access ladders. The new fittings use instanced geometry with collision disabled. The green case with illuminated crosses replaces the placeholder pickup.
 
 The arena smoke test also switches camera treatment, toggles the HUD, compares aim direction and FOV, adjusts sensitivity, toggles inversion and resets the preferences without writing to the player's settings.

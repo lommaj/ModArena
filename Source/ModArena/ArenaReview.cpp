@@ -15,13 +15,14 @@ void AArenaMode::RunCourse(float Dt)
         Runner->SetActorLocation(P,false,nullptr,ETeleportType::TeleportPhysics);
         Move->SetMovementMode(MOVE_Falling);
         Stage++; Leg=0; Lap=0;
-        CheckTime=0; MaxZ=0;
+        CheckTime=0; MaxZ=0; CourseFrames=0;
     };
     auto Fail=[&](const TCHAR* Why){
         UE_LOG(LogTemp,Error,TEXT("COURSE %s stage=%d leg=%d pos=%s"),Why,Stage,Leg,*Pos.ToString());
         FPlatformMisc::RequestExit(false);
     };
     Lap+=Dt;
+    ++CourseFrames;
     if(Stage==0){
         if(Lap>.3f) Begin(Indoor?FVector(-1500,0,92):Spawn);
         return;
@@ -32,10 +33,16 @@ void AArenaMode::RunCourse(float Dt)
         if(Lap<.93f){
             Runner->AddMovementInput(FVector::ForwardVector);
             MaxZ=FMath::Max(MaxZ,float(Move->Velocity.Size2D()));
+        }else if(!Leg){
+            // Measure at input release, after the last frame of forward motion.
             CheckTime=Pos.X;
+            Leg=1;
         }else if(Move->Velocity.Size2D()<1){
             UE_LOG(LogTemp,Display,TEXT("METRIC speed=%.2f stop=%.2f"),MaxZ,Pos.X-CheckTime);
             if(MaxZ<Match->Rules.Speed*.98f){ Fail(TEXT("run speed")); return; }
+            // Proportional drag down to 31% of speed, then linear braking to rest.
+            const float Expected=.845f*Match->Rules.Speed/Match->Rules.Friction;
+            if(FMath::Abs((Pos.X-CheckTime)-Expected)>.5){ Fail(TEXT("stopping distance")); return; }
             Begin({0,0,92});
         }
         return;
@@ -44,7 +51,7 @@ void AArenaMode::RunCourse(float Dt)
         MaxZ=FMath::Max(MaxZ,float(Pos.Z-90.15));
         if(Move->IsMovingOnGround() && Lap-CheckTime>.12f){
             if(Leg==3){
-                UE_LOG(LogTemp,Display,TEXT("METRIC hops=3 height=%.2f time=%.3f"),MaxZ,Lap-.15f);
+                UE_LOG(LogTemp,Display,TEXT("METRIC hops=3 height=%.2f time=%.3f hz=%.2f"),MaxZ,Lap-.15f,CourseFrames/Lap);
                 if(MaxZ<80){ Fail(TEXT("hop height")); return; }
                 if(!Indoor && !Outdoor){ UE_LOG(LogTemp,Display,TEXT("COURSE complete")); FPlatformMisc::RequestExit(false); return; }
                 Begin(Indoor?FVector(-1970,-1390,92):FVector(-2040,-1110,92));
@@ -68,7 +75,7 @@ void AArenaMode::RunCourse(float Dt)
     const FVector Deck[]={{385,1534,0},{385,1110,0},{385,285,0}};
     const FVector* Route=Stage==3?Loop:(Indoor?Gallery:Deck);
     const int Count=Stage==3?4:(Indoor?7:3);
-    const FVector To=Route[Leg]-Pos;
+    FVector To=Route[Leg]-Pos;
     MaxZ=FMath::Max(MaxZ,float(Pos.Z));
     if(To.Size2D()<45){
         UE_LOG(LogTemp,Display,TEXT("COURSE waypoint %d/%d at %s"),Stage,Leg,*Pos.ToString());
@@ -77,8 +84,11 @@ void AArenaMode::RunCourse(float Dt)
             if((Stage==4 || Outdoor) && MaxZ<370){Fail(TEXT("missed upper level"));return;}
             if(Stage==3){ Begin(Indoor?FVector(-1030,-915,92):FVector(1270,1534,92)); return; }
             Stage=5; CheckTime=Lap;
+            return;
         }
-        return;
+        // Switch input on the same tick. Coasting for one frame at each corner
+        // changes the physical route with the render rate.
+        To=Route[Leg]-Pos;
     }
     const FVector Heading=To.GetSafeNormal2D();
     Runner->GetController()->SetControlRotation(Heading.Rotation());

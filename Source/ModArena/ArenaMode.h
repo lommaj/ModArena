@@ -45,7 +45,11 @@ class MODARENA_API UArenaMovement : public UCharacterMovementComponent
     GENERATED_BODY()
 public:
     virtual void CalcVelocity(float Dt,float Friction,bool bFluid,float Brake) override;
-    static FVector Accelerate(FVector V,FVector Wish,bool Ground,float Dt,const FArenaRules& Rules);
+    static FVector Accelerate(FVector V,FVector Wish,bool Ground,float Dt,const FArenaRules& Rules,FVector* Mean=nullptr);
+private:
+    virtual void MaintainHorizontalGroundVelocity() override;
+    FVector PlannedMean=FVector::ZeroVector, PlannedEnd=FVector::ZeroVector;
+    bool bGroundStep=false;
 };
 
 UCLASS()
@@ -129,6 +133,7 @@ private:
     bool PhotoTest=false;
     int32 Leg=0;
     float Lap=0, MaxZ=0;
+    int32 CourseFrames=0;
     float PickupTime=0,PadDelay=0,CheckTime=0;
     int32 Stage=0;
 };

@@ -14,7 +14,7 @@ Prove that speed comes from player input and that the camera stays readable thro
 
 | State | ID | Work item | Needs | Acceptance check | Owner / evidence |
 | --- | --- | --- | --- | --- | --- |
-| [~] | MOVE-1 | Measure the existing movement | - | Record run speed, stopping distance, jump height and a three-hop route in Foundry and Orbit at capped 60 and 120 FPS. Save the input sequence and numbers. | Codex on master · [Fixed-step baseline](../Docs/ArenaReview.md). Rendered frame caps pending. |
+| [x] | MOVE-1 | Measure the existing movement | - | Record run speed, stopping distance, jump height and a three-hop route in Foundry and Orbit at capped 60 and 120 FPS. Save the input sequence and numbers. | Codex on master · [Rendered 60/120 FPS runs and fixed steps to 1,000 Hz](../Docs/ArenaReview.md). |
 | [ ] | MOVE-2 | Tune acceleration and hopping | MOVE-1 | Repeat the route with ground friction, air acceleration and buffered jump changes. Diagonal ground input cannot exceed straight speed. A well-timed air strafe gains speed. | — |
 | [~] | MOVE-3 | Separate camera style from aim | MOVE-1 | Expose sensitivity, invert Y, FOV and optional subtle lens effects. Aim stays aligned with the center reticle during rapid turns with either camera preset. | Codex on master · [View controls](../README.md). Rapid turn playtest pending. |
 | [ ] | MOVE-4 | Approve the movement route | MOVE-2 MOVE-3 IN-2 OUT-2 | Run both layouts with the desktop build. Save the preferred settings and player feedback for jumps, reversals and landings. Confirm both routes remain viable at both frame caps. | — |

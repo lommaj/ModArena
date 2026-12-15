@@ -35,6 +35,8 @@ Press **F2** in the desktop demo. **F1** returns to the selected arena, rules an
 
 Run `.\BuildLab.ps1 -Test` with the editor closed. The two-model sequence checks collision contact, joint selection, repeat cuts, loose-part kicking and breaking, physical contact between a limb and the case stack, case movement after a wave and a cursor push, glass contact damage, blast response and effect cleanup. Look for `LAB test complete` and no `Error: LAB` lines in `Saved/Coverage.log`.
 
+For the variable-step test plus a rate sweep, run `.\BuildLab.ps1 -Test -LabRates 30,600,1000`. Each fixed-step run writes a separate `Saved/LabRate<rate>.log`. The checks cover contact and gameplay outcomes. The number of individual shard collisions and final debris poses can vary.
+
 Run `.\Tools\TestLabPhotos.ps1` for rendered inspection. To run directly, launch the project with `-game -RenderOffscreen -LabSurvey` using the default lab map. A single-model sequence requests `Saved/Lab_Ready.png`, `Saved/Lab_Glass.png`, `Saved/Lab_Shockwave.png` `Saved/Lab_Fragments.png`, `Saved/Lab_Crack.png`, `Saved/Lab_Miss.png` and `Saved/Lab_Stress.png`, then exits. The survey is separate from the two-model regression.
 
 ## Comparison with QuankFree

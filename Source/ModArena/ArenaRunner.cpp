@@ -47,18 +47,43 @@ void AArenaState::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifet
 }
 
 // Limit acceleration along the input direction. Preserve orthogonal momentum.
-FVector UArenaMovement::Accelerate(FVector V,FVector Wish,bool Ground,float Dt,const FArenaRules& R)
+FVector UArenaMovement::Accelerate(FVector V,FVector Wish,bool Ground,float Dt,const FArenaRules& R,FVector* Mean)
 {
-    const float Speed=V.Size2D();
-    if(Ground && Speed>0){
-        float Loss=FMath::Max(Speed,R.Speed*.31f)*R.Friction*Dt;
-        float Retain=FMath::Max(0.f,1-Loss/Speed);
-        V.X*=Retain; V.Y*=Retain;
-    }
     const FVector Dir=Wish.GetSafeNormal2D();
-    const float Room=R.Speed-FVector::DotProduct(V,Dir);
-    if(Room>0) V+=Dir*FMath::Min(Room,R.Speed*(Ground?R.GroundAccel:R.AirAccel)*Dt);
+    // Only subdivide the math. Unreal still handles the sweep, steps and floor once
+    // per movement update. In air PhysFalling already uses the mean velocity.
+    const int32 Steps=Ground?FMath::Clamp(FMath::CeilToInt(Dt*1200.f),1,120):1;
+    const double H=double(Dt)/Steps;
+    const double Threshold=R.Speed*.31;
+    const double Decay=Ground?FMath::Exp(-R.Friction*H):1.;
+    FVector Sum=FVector::ZeroVector;
+    for(int32 I=0;I<Steps;++I){
+        const FVector Before=V;
+        const double Speed=V.Size2D();
+        if(Ground && Speed>0){
+            // Above the control speed drag is proportional. Below it, brake at
+            // constant acceleration until rest, without reversing direction.
+            const double Retain=Speed>Threshold?Decay:FMath::Max(0.,1.-Threshold*R.Friction*H/Speed);
+            V.X*=Retain;
+            V.Y*=Retain;
+        }
+        const double Room=R.Speed-FVector::DotProduct(V,Dir);
+        if(Room>0) V+=Dir*FMath::Min(Room,R.Speed*(Ground?R.GroundAccel:R.AirAccel)*H);
+        Sum+=Before+V;
+    }
+    if(Mean) *Mean=Sum/(2.*Steps);
     return V;
+}
+
+void UArenaMovement::MaintainHorizontalGroundVelocity()
+{
+    Super::MaintainHorizontalGroundVelocity();
+    if(!bGroundStep) return;
+    bGroundStep=false;
+    // PhysWalking reconstructs velocity from the distance it actually swept.
+    // Keep that collision response if a wall or step changed the requested move.
+    if(!bJustTeleported && IsMovingOnGround() && Velocity.Equals(PlannedMean,.001))
+        Velocity=PlannedEnd;
 }
 
 void UArenaMovement::CalcVelocity(float Dt,float Friction,bool Fluid,float Brake)
@@ -68,7 +93,13 @@ void UArenaMovement::CalcVelocity(float Dt,float Friction,bool Fluid,float Brake
         Super::CalcVelocity(Dt,Friction,Fluid,Brake);
         return;
     }
-    Velocity=Accelerate(Velocity,Acceleration,IsMovingOnGround(),Dt,State->Rules);
+    bGroundStep=IsMovingOnGround();
+    if(bGroundStep){
+        PlannedEnd=Accelerate(Velocity,Acceleration,true,Dt,State->Rules,&PlannedMean);
+        Velocity=PlannedMean;
+    }else{
+        Velocity=Accelerate(Velocity,Acceleration,false,Dt,State->Rules);
+    }
 }
 
 AArenaRunner::AArenaRunner(const FObjectInitializer& Init)
