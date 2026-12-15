@@ -1,0 +1,108 @@
+#include "ArenaMode.h"
+#include "Engine/World.h"
+#include "GameFramework/PlayerController.h"
+#include "UnrealClient.h"
+
+// Opt-in test harness. Only the start of a route teleports. All legs use normal movement.
+void AArenaMode::RunCourse(float Dt)
+{
+    const bool Indoor=Match->Layout==TEXT("PumpHouse");
+    const bool Outdoor=Match->Layout==TEXT("Spillway");
+    auto* Move=Runner->GetCharacterMovement();
+    const FVector Pos=Runner->GetActorLocation();
+    auto Begin=[&](FVector P){
+        Move->StopMovementImmediately();
+        Runner->SetActorLocation(P,false,nullptr,ETeleportType::TeleportPhysics);
+        Move->SetMovementMode(MOVE_Falling);
+        Stage++; Leg=0; Lap=0;
+        CheckTime=0; MaxZ=0;
+    };
+    auto Fail=[&](const TCHAR* Why){
+        UE_LOG(LogTemp,Error,TEXT("COURSE %s stage=%d leg=%d pos=%s"),Why,Stage,Leg,*Pos.ToString());
+        FPlatformMisc::RequestExit(false);
+    };
+    Lap+=Dt;
+    if(Stage==0){
+        if(Lap>.3f) Begin(Indoor?FVector(-1500,0,92):Spawn);
+        return;
+    }
+    if(Lap>32){ Fail(TEXT("timeout")); return; }
+    if(Lap<.15f) return;
+    if(Stage==1){
+        if(Lap<.93f){
+            Runner->AddMovementInput(FVector::ForwardVector);
+            MaxZ=FMath::Max(MaxZ,float(Move->Velocity.Size2D()));
+            CheckTime=Pos.X;
+        }else if(Move->Velocity.Size2D()<1){
+            UE_LOG(LogTemp,Display,TEXT("METRIC speed=%.2f stop=%.2f"),MaxZ,Pos.X-CheckTime);
+            if(MaxZ<Match->Rules.Speed*.98f){ Fail(TEXT("run speed")); return; }
+            Begin({0,0,92});
+        }
+        return;
+    }
+    if(Stage==2){
+        MaxZ=FMath::Max(MaxZ,float(Pos.Z-90.15));
+        if(Move->IsMovingOnGround() && Lap-CheckTime>.12f){
+            if(Leg==3){
+                UE_LOG(LogTemp,Display,TEXT("METRIC hops=3 height=%.2f time=%.3f"),MaxZ,Lap-.15f);
+                if(MaxZ<80){ Fail(TEXT("hop height")); return; }
+                if(!Indoor && !Outdoor){ UE_LOG(LogTemp,Display,TEXT("COURSE complete")); FPlatformMisc::RequestExit(false); return; }
+                Begin(Indoor?FVector(-1970,-1390,92):FVector(-2040,-1110,92));
+                return;
+            }
+            Runner->Jump(); CheckTime=Lap; ++Leg;
+        }else Runner->StopJumping();
+        return;
+    }
+    if(Stage==5){
+        if(Move->IsMovingOnGround()){
+            if(Pos.Z>140){Fail(TEXT("missed drop"));return;}
+            UE_LOG(LogTemp,Display,TEXT("COURSE complete"));
+            FPlatformMisc::RequestExit(false);
+        }else if(Lap-CheckTime>2) Fail(TEXT("landing timeout"));
+        return;
+    }
+    const double X0=Indoor?-1970.:-2040.,X1=Indoor?1400.:2040.,Y=Indoor?1390.:1110.;
+    const FVector Loop[]={{X1,-Y,0},{X1,Y,0},{X0,Y,0},{X0,-Y,0}};
+    const FVector Gallery[]={{-1970,-915,0},{-1970,-1390,0},{1970,-1390,0},{1970,1390,0},{-1970,1390,0},{-1970,0,0},{-1110,0,0}};
+    const FVector Deck[]={{385,1534,0},{385,1110,0},{385,285,0}};
+    const FVector* Route=Stage==3?Loop:(Indoor?Gallery:Deck);
+    const int Count=Stage==3?4:(Indoor?7:3);
+    const FVector To=Route[Leg]-Pos;
+    MaxZ=FMath::Max(MaxZ,float(Pos.Z));
+    if(To.Size2D()<45){
+        UE_LOG(LogTemp,Display,TEXT("COURSE waypoint %d/%d at %s"),Stage,Leg,*Pos.ToString());
+        if(++Leg==Count){
+            UE_LOG(LogTemp,Display,TEXT("METRIC route=%d elapsed=%.3f highest=%.1f"),Stage,Lap-.15f,MaxZ);
+            if((Stage==4 || Outdoor) && MaxZ<370){Fail(TEXT("missed upper level"));return;}
+            if(Stage==3){ Begin(Indoor?FVector(-1030,-915,92):FVector(1270,1534,92)); return; }
+            Stage=5; CheckTime=Lap;
+        }
+        return;
+    }
+    const FVector Heading=To.GetSafeNormal2D();
+    Runner->GetController()->SetControlRotation(Heading.Rotation());
+    Runner->AddMovementInput(Heading);
+}
+
+void AArenaMode::Survey(float Dt)
+{
+    struct FShot {FVector Eye; FRotator Look;};
+    const FShot Pump[]={
+        {{-1390,-170,92},{5,8,0}},{{-1660,-1280,392},{-14,32,0}},{{-1720,1390,92},{0,-5,0}}};
+    const FShot Spill[]={
+        {{-1510,120,92},{5,-10,0}},{{-948,-1070,402},{-9,32,0}},{{-1010,1110,92},{-2,-6,0}}};
+    if(Stage>=3){FPlatformMisc::RequestExit(false); return;}
+    const auto& Shot=Match->Layout==TEXT("PumpHouse")?Pump[Stage]:Spill[Stage];
+    if(CheckTime==0){
+        Runner->GetCharacterMovement()->StopMovementImmediately();
+        Runner->SetActorLocation(Shot.Eye);
+        Runner->GetController()->SetControlRotation(Shot.Look);
+    }
+    CheckTime+=FMath::Min(Dt,.035f);
+    if(CheckTime>=2.1f){
+        FScreenshotRequest::RequestScreenshot(FPaths::ProjectSavedDir()/FString::Printf(TEXT("%sView%d.png"),*Match->Layout,Stage),false,false);
+        UE_LOG(LogTemp,Display,TEXT("SURVEY %d at %s"),Stage,*Runner->GetActorLocation().ToString());
+        Stage++; CheckTime=0;
+    }
+}

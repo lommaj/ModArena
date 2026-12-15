@@ -4,9 +4,17 @@
 
 Double-click **ModArena Demo** on the Windows desktop. The shortcut runs the latest locally built game through Unreal Engine 5.9. Allow time for shaders on the first launch. This is a single-player prototype, with a separate effects lab.
 
-## Foundry
+## Choose an arena
 
-Reach 12 frags. Dodge orange projectiles, cross the green center pickup for health and use the glowing arrows to reach the two upper lanes. The timer stops at the frag limit.
+The desktop demo starts inside **Pump House**. Press **F4** to cycle through **Spillway**, **Foundry**, then **Pump House**. Press **F5** to toggle a bot-free run. Both actions restart the round. F3 changes rules independently. All three layouts are built at runtime on Entry.
+
+- [Pump House](Docs/Maps/PumpHouse.md) has a turbine aisle, covered service lanes, stairs and an upper loop.
+- [Spillway](Docs/Maps/Spillway.md) has a quarry ridge, channel, covered culvert and overhead crossing.
+- Foundry remains the original movement and combat reference.
+
+[First arena review and route times](Docs/ArenaReview.md) · [Environment sources and licenses](Docs/Art/SurfaceSources.md)
+
+Reach 12 frags on Standard or 8 on Orbit. Dodge orange projectiles, cross the green center pickup for health and use the glowing arrows to reach the two upper lanes. The timer stops at the frag limit.
 
 | Control | Action |
 | --- | --- |
@@ -14,17 +22,19 @@ Reach 12 frags. Dodge orange projectiles, cross the green center pickup for heal
 | Hold Space | Chain jumps. Turn into a strafe to accelerate in the air |
 | Left mouse | Repeat pulse |
 | Right mouse | Heavy burst |
-| F3 | Restart with Orbit or return to Foundry |
+| F3 | Swap Standard and Orbit rules on the current map |
+| F4 | Cycle maps |
+| F5 | Toggle free run |
 | R | Restart the round |
 | F2 | Open the damage lab |
-| F1 in the lab | Return to Foundry |
+| F1 in the lab | Return to your previous map and rules |
 | Esc in the arena | Quit standalone play |
 
 ## Build and verify
 
-From PowerShell at the project root, run `.\BuildLab.ps1 -Test` to compile the editor target and check the damage lab. Then run `.\Tools\TestArena.ps1` for both rule sets. Add `-Render` to request screenshots and check Nanite data. Build with the editor closed. See [modding and hosting](Mods/README.md) for architecture and limitations.
+From PowerShell at the project root, run `.\BuildLab.ps1 -Test` to compile the editor target and check the damage lab. Then run `.\Tools\TestArena.ps1` for both rule sets across all three maps. Run `.\Tools\TestRoutes.ps1` for fixed-step course tests or add `-Photos` to capture the new environments. Run `.\Tools\InstallShortcut.ps1` to recreate the Windows desktop shortcut. Add `-Render` to `TestArena.ps1` to request screenshots and check Nanite data. Build with the editor closed. See [modding and hosting](Mods/README.md) for architecture and limitations.
 
-The editable source assets for the environment are in Tools/Foundry.py. The generated panel and alloy material are tracked under Content/Foundry. The project targets DirectX 12 and shader model 6 with Lumen and virtual shadow maps. Nanite is enabled on the architectural panel mesh. Characters use ordinary skeletal animation.
+Tools/Foundry.py and Tools/Environment.py build the shared assets. The latter imports the CC0 maps in Tools/SurfaceSources into Content/Environment/Common. The generated panel and alloy material are tracked under Content/Foundry. The project targets DirectX 12 and shader model 6 with Lumen and virtual shadow maps. Nanite is enabled on the architectural panel mesh. Characters use ordinary skeletal animation.
 
 ## Damage lab
 
@@ -47,4 +57,4 @@ The -LabTest game option runs torso traces, checks joint mappings, applies a for
 
 ## Prototype boundaries
 
-This is a local single-player effects test built from scratch. The two armored template characters use the UE mannequin skeleton. Detached pieces use a frozen pose with unrelated bones collapsed to the joint. They bounce against the test floor using a simple trajectory. This can stretch triangles near cuts or allow a fragment to clip the floor. The character uses Chaos ragdoll physics. Wound caps, droplets and stains use tinted geometry. There are no authored anatomical interiors, texture masks, network replication, or gameplay damage rules. The original Godot project was unavailable for comparison.
+This is a local single-player effects test built from scratch. The two armored template characters use the UE mannequin skeleton. Detached pieces use a frozen pose with unrelated bones collapsed to the joint. They bounce against the test floor using a simple trajectory. This can stretch triangles near cuts or allow a fragment to clip the floor. The character uses Chaos ragdoll physics. Wound caps, droplets and stains use tinted geometry. There are no authored anatomical interiors or texture masks. The lab demonstrates impacts separately from arena scoring. Multiplayer remains under development. The original Godot project was unavailable for comparison.

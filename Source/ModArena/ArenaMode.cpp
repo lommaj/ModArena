@@ -34,6 +34,7 @@ void SoundCue(UWorld* World,float Hz,float Length,float Noise)
 
 void AArenaMode::AddOpponent(FVector Start)
 {
+    if(Match->FreeRun) return;
     auto* Bot=GetWorld()->SpawnActor<AImpactRig>(RigClass);
     Bot->Origin=Start;
     Bot->Intensity=Match->Rules.Spray;
@@ -160,6 +161,8 @@ void AArenaMode::Tick(float Dt)
     Super::Tick(Dt);
     if(!Runner || !Match) return;
     if(TrailTime>0 && (TrailTime-=Dt)<=0 && Trail) Trail->SetVisibility(false);
+    if(CourseTest){ RunCourse(Dt); return; }
+    if(PhotoTest){ Survey(Dt); return; }
     if(Automated) RunChecks(Dt);
     if(Match->Frags>=Match->Rules.Goal) return;
     Match->Elapsed+=Dt;
@@ -236,7 +239,7 @@ void AArenaMode::RunChecks(float Dt)
         Runner->bPractice=true;
         Runner->GetCharacterMovement()->StopMovementImmediately();
         Runner->Health=45;
-        Runner->SetActorLocation({0,0,92});
+        Runner->SetActorLocation(HealthItem->GetComponentLocation()+FVector(0,0,27));
         break;
     case 9:
         if(PickupTime<=0 || Runner->Health<=45)

@@ -10,7 +10,7 @@ foreach($item in @($exe,"$p\ModArena.uproject","$p\Tools\ModArena.ico","$p\Binar
 $shell=New-Object -ComObject WScript.Shell
 $link=$shell.CreateShortcut($path)
 $link.TargetPath=$exe
-$link.Arguments='"'+$p+'\ModArena.uproject" /Engine/Maps/Entry?game=/Script/ModArena.ArenaMode -game -windowed -ResX=1440 -ResY=810 -NoSplash -NoLiveCoding'
+$link.Arguments='"'+$p+'\ModArena.uproject" /Engine/Maps/Entry?game=/Script/ModArena.ArenaMode?Arena=PumpHouse -game -windowed -ResX=1440 -ResY=810 -NoSplash -NoLiveCoding'
 $link.WorkingDirectory=$p
 $link.Description='ModArena | Play the current local demo'
 $link.IconLocation="$p\Tools\ModArena.ico,0"

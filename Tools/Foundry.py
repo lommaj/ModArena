@@ -60,3 +60,8 @@ if not alloy.get_editor_property('used_with_nanite'):
     alloy.set_editor_property('used_with_nanite',True)
     asset.save_loaded_asset(alloy,False)
 u.log('PROBE Nanite material '+str(alloy.get_editor_property('used_with_nanite')))
+
+
+if not alloy.get_editor_property('used_with_instanced_static_meshes'):
+    alloy.set_editor_property('used_with_instanced_static_meshes',True)
+    asset.save_loaded_asset(alloy,False)

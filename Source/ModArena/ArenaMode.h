@@ -31,6 +31,8 @@ class MODARENA_API AArenaState : public AGameStateBase
     GENERATED_BODY()
 public:
     UPROPERTY(Replicated,BlueprintReadOnly) FArenaRules Rules;
+    UPROPERTY(Replicated,BlueprintReadOnly) FString Layout=TEXT("Foundry");
+    UPROPERTY(Replicated,BlueprintReadOnly) bool FreeRun=false;
     UPROPERTY(Replicated,BlueprintReadOnly) int32 Frags=0;
     UPROPERTY(Replicated,BlueprintReadOnly) int32 Deaths=0;
     UPROPERTY(Replicated,BlueprintReadOnly) float Elapsed=0;
@@ -104,9 +106,23 @@ private:
     UPROPERTY() TObjectPtr<UMaterialInterface> Alloy;
     UPROPERTY() TObjectPtr<class UAnimSequence> Strafe;
     UPROPERTY() TObjectPtr<UStaticMeshComponent> HealthItem;
+    void BuildPumpHouse();
+    void BuildSpillway();
+    void LoadEnvironment();
+    UStaticMeshComponent* Surface(FVector At,FVector Size,FLinearColor Tint,int32 Kind,bool Solid=true);
+    UStaticMeshComponent* Boulder(FVector At,FVector Size,FRotator Rotation,FLinearColor Tint);
+    UPROPERTY() TArray<TObjectPtr<UMaterialInterface>> Surfaces;
+    UPROPERTY() TArray<TObjectPtr<UStaticMesh>> Crags;
+    int32 RockID=0;
     void RespawnBot(int32 Index);
     void SimulateBots(float Delta);
     void RunChecks(float Delta);
+    void RunCourse(float Delta);
+    void Survey(float Delta);
+    bool CourseTest=false;
+    bool PhotoTest=false;
+    int32 Leg=0;
+    float Lap=0, MaxZ=0;
     float PickupTime=0,PadDelay=0,CheckTime=0;
     int32 Stage=0;
 };

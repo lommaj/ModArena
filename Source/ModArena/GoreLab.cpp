@@ -279,7 +279,15 @@ void AGoreLab::Tick(float Delta)
 {
     Super::Tick(Delta);
     if(!PC || !Rig || !Rig->Body) return;
-    if(PC->WasInputKeyJustPressed(EKeys::F1)) { UGameplayStatics::OpenLevel(this,TEXT("/Engine/Maps/Entry"),true,TEXT("game=/Script/ModArena.ArenaMode")); return; }
+    if(PC->WasInputKeyJustPressed(EKeys::F1)){
+        FString Options=TEXT("game=/Script/ModArena.ArenaMode");
+        for(const TCHAR* Name:{TEXT("Arena"),TEXT("Profile"),TEXT("Practice")}){
+            const FString Value=UGameplayStatics::ParseOption(OptionsString,Name);
+            if(!Value.IsEmpty()) Options+=FString::Printf(TEXT("?%s=%s"),Name,*Value);
+        }
+        UGameplayStatics::OpenLevel(this,TEXT("/Engine/Maps/Entry"),true,Options);
+        return;
+    }
     if(Testing){
         Clock+=Delta;
         if(Clock<.45f) return;

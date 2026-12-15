@@ -8,7 +8,7 @@ void AArenaHUD::DrawHUD()
     Super::DrawHUD();
     const auto* State=GetWorld()->GetGameState<AArenaState>();
     auto* Hero=Cast<AArenaRunner>(GetOwningPawn());
-    if(!State || !Hero || !Canvas) return;
+    if(!State || !Hero || !Canvas || FParse::Param(FCommandLine::Get(),TEXT("Survey"))) return;
     const float W=Canvas->SizeX,H=Canvas->SizeY,S=FMath::Min(W/1440.f,H/810.f);
     const FLinearColor Ice(.08f,.85f,1), Red(1,.12f,.035f), White(1,1,1), Ink(.004f,.009f,.018f,.8f);
     auto Label=[&](FString T,float X,float Y,float Size,FLinearColor Color,bool Center=false){
@@ -18,17 +18,22 @@ void AArenaHUD::DrawHUD()
     };
     float X=W*.5f,Y=H*.5f;
     if(Hero->Hurt>0) DrawRect({1,0,0,Hero->Hurt*.48f},0,0,W,H);
-    DrawRect(Ink,24*S,24*S,270*S,49*S);
+    DrawRect(Ink,24*S,24*S,334*S,49*S);
     DrawRect(Ice,24*S,24*S,4*S,49*S);
-    Label(TEXT("01   /   ")+State->Rules.Title,45*S,37*S,1.45f,White);
+    FString Place=State->Layout==TEXT("PumpHouse")?TEXT("PUMP HOUSE"):State->Layout.ToUpper();
+    Label(Place,43*S,37*S,1.38f,White);
+    Label(State->Rules.Title==TEXT("ORBIT")?TEXT("LOW GRAVITY"):TEXT("STANDARD"),229*S,41*S,1.02f,Ice);
     DrawRect(Ink,W-302*S,24*S,278*S,49*S);
-    Label(FString::Printf(TEXT("%02d / %02d    FRAGS     %02d  DOWN"),State->Frags,State->Rules.Goal,State->Deaths),W-163*S,39*S,1.2f,White,true);
+    if(State->FreeRun) Label(TEXT("FREE RUN"),W-163*S,39*S,1.2f,Ice,true);
+    else Label(FString::Printf(TEXT("%02d / %02d    FRAGS     %02d  DOWN"),State->Frags,State->Rules.Goal,State->Deaths),W-163*S,39*S,1.2f,White,true);
     DrawRect(Ink,24*S,H-108*S,268*S,84*S);
     Label(FString::FromInt(Hero->Health),42*S,H-105*S,3.25f,White);
     Label(TEXT("VITALS"),170*S,H-84*S,1.1f,Ice);
     for(int i=0;i<10;i++) DrawRect(i*10<Hero->Health?(Hero->Health>30?Ice:Red):FLinearColor(.12f,.15f,.18f), (43+23*i)*S,H-47*S,20*S,8*S);
     Label(FString::Printf(TEXT("%.1f  m/s"),Hero->GetVelocity().Size2D()/100.),X,H-71*S,1.4f,White,true);
-    Label(TEXT("F2   LAB      F3   RULES      R   RESTART"),W-327*S,H-58*S,1.09f,White);
+    DrawRect(Ink,W-304*S,H-108*S,280*S,84*S);
+    Label(TEXT("F4  NEXT MAP      F5  FREE RUN"),W-286*S,H-92*S,1.16f,Ice);
+    Label(TEXT("F2 LAB    F3 RULES    R RESTART"),W-286*S,H-62*S,1.08f,White);
     if(State->Elapsed<10){
         DrawRect(Ink,X-331*S,H-137*S,662*S,40*S);
         Label(TEXT("WASD   MOVE      HOLD SPACE   HOP      LMB   PULSE      RMB   BURST"),X,H-126*S,1.16f,White,true);

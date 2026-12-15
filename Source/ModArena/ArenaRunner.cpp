@@ -39,6 +39,8 @@ void AArenaState::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifet
 {
     Super::GetLifetimeReplicatedProps(OutLifetimeProps);
     DOREPLIFETIME(AArenaState,Rules);
+    DOREPLIFETIME(AArenaState,Layout);
+    DOREPLIFETIME(AArenaState,FreeRun);
     DOREPLIFETIME(AArenaState,Frags);
     DOREPLIFETIME(AArenaState,Deaths);
     DOREPLIFETIME(AArenaState,Elapsed);
@@ -125,16 +127,19 @@ void AArenaRunner::Tick(float Dt)
     Flash=FMath::Max(Flash-Dt,0.f); Confirm=FMath::Max(Confirm-Dt,0.f); Hurt=FMath::Max(Hurt-Dt,0.f);
     if(bPractice) return;
     auto Key=[&](FKey K){return PC->WasInputKeyJustPressed(K);};
-    if(Key(EKeys::F2)){UGameplayStatics::OpenLevel(this,TEXT("/Engine/Maps/Entry"),true,TEXT("game=/Script/ModArena.GoreLab"));return;}
-    if(Key(EKeys::R)){
+    const bool NextMap=Key(EKeys::F4), SwitchRules=Key(EKeys::F3), ChangePractice=Key(EKeys::F5);
+    const bool StartLab=Key(EKeys::F2);
+    if(Key(EKeys::R) || NextMap || SwitchRules || ChangePractice || StartLab){
         const auto* Mode=GetWorld()->GetAuthGameMode<AArenaMode>();
-        if(Mode) UGameplayStatics::OpenLevel(this,FName(*UGameplayStatics::GetCurrentLevelName(this)),true,
-            TEXT("game=")+Mode->GetClass()->GetPathName()+TEXT("?Profile=")+R.Title);
-        return;
-    }
-    if(Key(EKeys::F3)){
-        FString Name=R.Title==TEXT("ORBIT")?TEXT("Foundry"):TEXT("Orbit");
-        UGameplayStatics::OpenLevel(this,TEXT("/Engine/Maps/Entry"),true,TEXT("game=/Script/ModArena.ArenaMode?Profile=")+Name);
+        if(!Mode) return;
+        FString Map=State->Layout, Profile=R.Title;
+        if(NextMap) Map=Map==TEXT("Foundry")?TEXT("PumpHouse"):(Map==TEXT("PumpHouse")?TEXT("Spillway"):TEXT("Foundry"));
+        if(SwitchRules) Profile=Profile==TEXT("ORBIT")?TEXT("Foundry"):TEXT("Orbit");
+        const FString Options=FString::Printf(TEXT("?Arena=%s?Profile=%s?Practice=%d"),*Map,*Profile,State->FreeRun!=ChangePractice);
+        const bool BuiltIn=NextMap || SwitchRules || StartLab;
+        const FString Class=StartLab?TEXT("/Script/ModArena.GoreLab"):(BuiltIn?FString(TEXT("/Script/ModArena.ArenaMode")):Mode->GetClass()->GetPathName());
+        const FName Level=BuiltIn?FName(TEXT("/Engine/Maps/Entry")):FName(*UGameplayStatics::GetCurrentLevelName(this));
+        UGameplayStatics::OpenLevel(this,Level,true,TEXT("game=")+Class+Options);
         return;
     }
     if(Key(EKeys::Escape) && GetWorld()->WorldType==EWorldType::Game){PC->ConsoleCommand(TEXT("quit"));return;}

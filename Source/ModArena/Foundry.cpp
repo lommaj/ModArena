@@ -17,6 +17,7 @@ AArenaMode::AArenaMode()
     DefaultPawnClass=nullptr;
     GameStateClass=AArenaState::StaticClass();
     HUDClass=AArenaHUD::StaticClass();
+    LoadEnvironment();
     RigClass=AImpactRig::StaticClass();
     RunnerClass=AArenaRunner::StaticClass();
     Block=ConstructorHelpers::FObjectFinder<UStaticMesh>(TEXT("/Game/Foundry/SM_Panel")).Object;
@@ -51,6 +52,16 @@ void AArenaMode::BeginPlay()
     FString Profile=UGameplayStatics::ParseOption(OptionsString,TEXT("Profile"));
     if(Profile.IsEmpty() && !FParse::Value(FCommandLine::Get(),TEXT("ArenaMod="),Profile)) Profile=TEXT("Foundry");
     Match->Rules.Load(Profile);
+    const FString Layout=UGameplayStatics::ParseOption(OptionsString,TEXT("Arena"));
+    if(Layout==TEXT("PumpHouse") || Layout==TEXT("Spillway")) Match->Layout=Layout;
+    else if(!Layout.IsEmpty() && Layout!=TEXT("Foundry")){
+        UE_LOG(LogTemp,Warning,TEXT("Unknown arena %s. Using Foundry."),*Layout);
+        Match->Layout=TEXT("Foundry");
+    }
+    CourseTest=FParse::Param(FCommandLine::Get(),TEXT("CourseTest"));
+    PhotoTest=FParse::Param(FCommandLine::Get(),TEXT("Survey"));
+    Match->FreeRun=CourseTest || PhotoTest || UGameplayStatics::ParseOption(OptionsString,TEXT("Practice"))==TEXT("1");
+    UE_LOG(LogTemp,Display,TEXT("LOCATION %s practice=%d"),*Match->Layout,Match->FreeRun);
     Automated=FParse::Param(FCommandLine::Get(),TEXT("ArenaTest"));
     BuildRoom();
     auto* PC=GetWorld()->GetFirstPlayerController();
@@ -62,13 +73,15 @@ void AArenaMode::BeginPlay()
     PC->SetViewTarget(Runner);
     PC->bShowMouseCursor=false;
     PC->SetInputMode(FInputModeGameOnly());
-    Runner->bPractice=Automated;
+    Runner->bPractice=Automated || CourseTest || PhotoTest;
     UE_LOG(LogTemp,Display,TEXT("ARENA %s opponents=%d speed=%.0f nanite enabled=%d valid=%d"),
         *Match->Rules.Title,Bots.Num(),Match->Rules.Speed,Block->IsNaniteEnabled(),Block->HasValidNaniteData());
 }
 
 void AArenaMode::BuildRoom_Implementation()
 {
+    if(Match->Layout==TEXT("PumpHouse")){ BuildPumpHouse(); return; }
+    if(Match->Layout==TEXT("Spillway")){ BuildSpillway(); return; }
     const FLinearColor Iron(.075f,.092f,.12f), Steel(.24f,.28f,.32f), Dark(.022f,.032f,.047f);
     const FLinearColor Cold(.12f,.76f,1), Hot(1,.155f,.027f), White(.84f,.94f,1);
     auto Lamp=[&](FVector Pos,FLinearColor Color,float Power,float Radius,bool Shadow){

@@ -14,7 +14,7 @@ Prove that speed comes from player input and that the camera stays readable thro
 
 | State | ID | Work item | Needs | Acceptance check | Owner / evidence |
 | --- | --- | --- | --- | --- | --- |
-| [ ] | MOVE-1 | Measure the existing movement | - | Record run speed, stopping distance, jump height and a three-hop route in Foundry and Orbit at capped 60 and 120 FPS. Save the input sequence and numbers. | — |
+| [~] | MOVE-1 | Measure the existing movement | - | Record run speed, stopping distance, jump height and a three-hop route in Foundry and Orbit at capped 60 and 120 FPS. Save the input sequence and numbers. | Codex on master · [Fixed-step baseline](../Docs/ArenaReview.md). Rendered frame caps pending. |
 | [ ] | MOVE-2 | Tune acceleration and hopping | MOVE-1 | Repeat the route with ground friction, air acceleration and buffered jump changes. Diagonal ground input cannot exceed straight speed. A well-timed air strafe gains speed. | — |
 | [ ] | MOVE-3 | Separate camera style from aim | MOVE-1 | Expose sensitivity, invert Y, FOV and optional subtle lens effects. Aim stays aligned with the center reticle during rapid turns with either camera preset. | — |
 | [ ] | MOVE-4 | Approve the movement route | MOVE-2 MOVE-3 IN-2 OUT-2 | Run both layouts with the desktop build. Save the preferred settings and player feedback for jumps, reversals and landings. Confirm both routes remain viable at both frame caps. | — |
@@ -27,8 +27,8 @@ Make a damp service corridor and a sunlit rock face look like footage from the s
 
 | State | ID | Work item | Needs | Acceptance check | Owner / evidence |
 | --- | --- | --- | --- | --- | --- |
-| [ ] | VIS-1 | Audit the scan library | - | Select free or already licensed Megascans or equivalent scans for concrete, rusted metal, rock, soil and foliage. Record source, scale, license and permitted distribution for game and mod kit separately. Flag gaps without buying assets. | — |
-| [ ] | VIS-2 | Build two material studies | VIS-1 | Save indoor and outdoor reference views at player height. Include seams, surface wear, roughness variation, puddle edges and correct scale. Show the same objects under neutral and final lighting. | — |
+| [x] | VIS-1 | Audit the scan library | - | Select free or already licensed Megascans or equivalent scans for concrete, rusted metal, rock, soil and foliage. Record source, scale, license and permitted distribution for game and mod kit separately. Flag gaps without buying assets. | Codex on master · [Source audit and gaps](../Docs/Art/SurfaceSources.md) |
+| [~] | VIS-2 | Build two material studies | VIS-1 | Save indoor and outdoor reference views at player height. Include seams, surface wear, roughness variation, puddle edges and correct scale. Show the same objects under neutral and final lighting. | Codex on master · [Player views](../Docs/ArenaReview.md). Neutral comparison pending. |
 | [ ] | VIS-3 | Verify Nanite and Lumen | VIS-2 | Check Nanite visualization on intended meshes and their materials, Lumen scene coverage, shadow contact and reflections. Pan from shade to daylight. Log fallback materials, leaks and exposure problems. | — |
 | [ ] | VIS-4 | Compare visual presets | VIS-3 QA-2 | Capture identical runs at Quality and Competitive settings. Compare frame times, silhouettes, texture streaming and motion clarity. Keep camera grain, vignette and distortion optional and preserve collision. | — |
 
@@ -40,8 +40,8 @@ Turn the best parts of Foundry into a believable industrial interior. Concrete s
 
 | State | ID | Work item | Needs | Acceptance check | Owner / evidence |
 | --- | --- | --- | --- | --- | --- |
-| [ ] | IN-1 | Draw the indoor route plan | - | Mark a lower loop, upper gallery, two ways up, a risky central pickup and covered spawns. Annotate distances using the current 820 cm/s run speed and mark likely blind corners. | — |
-| [ ] | IN-2 | Build the interior blockout | IN-1 | In an isolated test level with simple collision, traverse both loops, reach the gallery without a pad and return by a drop. Record lap times and remove head bumps and snags. | — |
+| [x] | IN-1 | Draw the indoor route plan | - | Mark a lower loop, upper gallery, two ways up, a risky central pickup and covered spawns. Annotate distances using the current 820 cm/s run speed and mark likely blind corners. | Codex on master · [Indoor route plan](../Docs/Maps/PumpHouse.md) |
+| [x] | IN-2 | Build the interior blockout | IN-1 | In an isolated test level with simple collision, traverse both loops, reach the gallery without a pad and return by a drop. Record lap times and remove head bumps and snags. | Codex on master · [Lower and gallery times after column fix](../Docs/ArenaReview.md) |
 | [ ] | IN-3 | Dress one complete indoor route | IN-2 VIS-3 | Finish the turbine room through the service corridor with scanned concrete, pipework, damp floor edges, practical lamps and daylight shafts. No blocked jumps or invisible obstacles. | — |
 | [ ] | IN-4 | Ship the playable indoor map | IN-3 MOVE-4 PLAY-2 BOT-2 | Complete the remaining rooms, hook into map selection and play one round. Verify spawn safety, bot navigation, player visibility against bright doors and full-speed traversal in both profiles. | — |
 
@@ -53,8 +53,8 @@ Build an open-air quarry around a drainage channel. Exposed ridges, a shaded cul
 
 | State | ID | Work item | Needs | Acceptance check | Owner / evidence |
 | --- | --- | --- | --- | --- | --- |
-| [ ] | OUT-1 | Draw the outdoor route plan | - | Map two protected approaches, a high-risk ridge, a lower channel and a sheltered return. Mark horizon breaks, spawn cover and routes that deny a single dominant overlook. | — |
-| [ ] | OUT-2 | Build the exterior blockout | OUT-1 | Traverse the ridge, cut across the channel and exit the culvert with basic collision. Record times, check rock-edge snags and verify every spawn has a protected exit. | — |
+| [x] | OUT-1 | Draw the outdoor route plan | - | Map two protected approaches, a high-risk ridge, a lower channel and a sheltered return. Mark horizon breaks, spawn cover and routes that deny a single dominant overlook. | Codex on master · [Outdoor route plan](../Docs/Maps/Spillway.md) |
+| [~] | OUT-2 | Build the exterior blockout | OUT-1 | Traverse the ridge, cut across the channel and exit the culvert with basic collision. Record times, check rock-edge snags and verify every spawn has a protected exit. | Codex on master · [Laps passed](../Docs/ArenaReview.md). Check rock margins and spawn exits. |
 | [ ] | OUT-3 | Dress one complete outdoor route | OUT-2 VIS-3 | Finish a cliff-to-culvert path with scanned rock, soil, drainage stains, restrained foliage, sun and sky lighting. Check parallax, distant silhouettes, shadow transitions and collision. | — |
 | [ ] | OUT-4 | Ship the playable outdoor map | OUT-3 MOVE-4 PLAY-2 BOT-2 | Finish the map and select it in game. Complete a round on both profiles, checking navigation, streaming, far visibility, boundaries and recovery from falls. | — |
 
