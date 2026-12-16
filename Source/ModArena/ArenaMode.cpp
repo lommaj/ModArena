@@ -385,12 +385,17 @@ void AArenaMode::SimulateBots(float Dt)
     }
 }
 
+#if WITH_EDITOR
+namespace ArenaEffectRateProof { void Check(AArenaMode& Mode,float Dt); }
+#endif
+
 void AArenaMode::Tick(float Dt)
 {
     Super::Tick(Dt);
     if(!Match || !Match->Ready) return;
     if(CoreSim) TickCores(Dt);
 #if WITH_EDITOR
+    if(FParse::Param(FCommandLine::Get(),TEXT("EffectRateProof"))) ArenaEffectRateProof::Check(*this,Dt);
     if(FParse::Param(FCommandLine::Get(),TEXT("LobbyProof"))) CheckLobby(Dt);
     if(FParse::Param(FCommandLine::Get(),TEXT("MatchClockProof"))) CheckMatchClock(Dt);
     if(FParse::Param(FCommandLine::Get(),TEXT("MatchFeedProof"))) CheckMatchFeed(Dt);

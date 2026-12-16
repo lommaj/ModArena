@@ -117,3 +117,16 @@ Run in PowerShell 7.4 with a current editor build. Multiplayer tests use loopbac
 - A third client joined after the first observer had confirmed Prism. The server waited for the new client's acknowledgment, then changed the player to Eclipse. The late observer saw cleanup at death and Pulse on respawn. All four processes reported the lag and loss settings. This headless check took 50.15 seconds. See `Saved/Gear/5536c5939e22480986cac4fdebab19fa/report.json`.
 - The rendered Salt Run review covered all 20 seconds of buying, the switch to Wave, a denied late request and the next shop. See `Saved/Lifecycle/20261216-105742-49542-37386f1f37a04e70aabd7ec60dc3c193`.
 - The Saltworks handoff test waits for the actual buy phase before choosing kits. The first spectator and a replacement each followed a teammate with Prism. At the next buy phase the replacement regained Spark. The test checked one visible camera model, one correctly tagged right-hand attachment on the focus character and no remaining hand item on the eliminated player. It checks components in a headless session. Rendered readability remains a separate review.
+
+## Effect timing
+
+Run `Tools/TestEffectRates.ps1` in the editor build, or replay `-ReviewRun 20261216-183231-37068` on the test machine. The test acquires Vortex, switches to Nova in flight and exercises Eclipse across two natural respawns. All four sessions produced the same 28 ordered event types and two points. Three distinct launch sound cues were registered and the spent effect components retired.
+
+| Simulation ticks per second | Vortex delay in ms | Nova delay in ms | Eclipse pulses |
+| ---: | ---: | ---: | ---: |
+| 30 | 500 | 0 | 6 |
+| 60 | 500 | 0 | 6 |
+| 144 | 507 | 0 | 6 |
+| 480 | 506 | 0 | 6 |
+
+The rates apply only to the standalone test. The normal renderer stays uncapped. This verifies simulated contacts, component registration and scoring. Pixel appearance, sound playback, client prediction and transmission delays need separate observations.
