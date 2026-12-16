@@ -8,15 +8,139 @@
 #include "UnrealClient.h"
 #include "Misc/CommandLine.h"
 #include "Misc/Parse.h"
+#include "Components/PointLightComponent.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "ProceduralMeshComponent.h"
+
+namespace CourierSurvey
+{
+struct FView
+{
+    const TCHAR* Name;
+    int Clip;
+    float Phase;
+    FName Joint;
+};
+
+// The camera and sampled animation stay fixed through each three-shot series.
+// Inspect both real coupling surfaces together, clear of the falling part's arc.
+bool ArrangePair(AImpactRig& Rig,FName Joint,ACameraActor& Camera)
+{
+    const FVector Elbow=Rig.Body->GetBoneLocation(Joint);
+    Rig.Strike(Joint,Elbow,true);
+    auto* Socket=Rig.LastSocket.Get();
+    auto* Shell=Rig.Sleeves.FindRef(Joint).Get();
+    if(!Socket || !Shell || Rig.Flying.Num()!=1 || !Rig.Flying[0].Authored ||
+        Socket->GetAttachParent()!=Rig.Body.Get() || !Rig.Removed.Contains(Joint)) return false;
+    auto& Arm=Rig.Flying[0];
+    auto* Rigid=Arm.Rigid.Get();
+    if(!Rigid || !Cast<ULabFragment>(Arm.Part.Get()) || Shell->GetAttachParent()!=Arm.Part.Get()) return false;
+    Rigid->SetSimulatePhysics(false);
+    Rigid->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+    const FVector Out(0,Elbow.Y>0?1.:-1.,0);
+    const FVector TowardEye=(Socket->GetUpVector()+Out*.38-FVector::ForwardVector*.18).GetSafeNormal();
+    const FVector Across=FVector::VectorPlaneProject(Out,TowardEye).GetSafeNormal();
+    const FVector SocketEnd=Socket->GetComponentLocation();
+    const FVector Cuff=SocketEnd+Across*23;
+    const FVector Axis=(-TowardEye+Across*.42).GetSafeNormal();
+    Rigid->SetWorldLocationAndRotation(Cuff+Axis*(Arm.Length*.5),FQuat::FindBetweenNormals(FVector::UpVector,Axis));
+    if(!Shell->GetComponentLocation().Equals(Cuff,.15) || (Shell->GetUpVector()|Axis)<.99) return false;
+    const FVector Focus=(SocketEnd+Cuff)*.5+Across*3;
+    const FVector Eye=Focus+TowardEye*79;
+    Camera.SetActorLocationAndRotation(Eye,(Focus-Eye).Rotation());
+    Camera.GetCameraComponent()->SetFieldOfView(37);
+    // The undersides of the couplings face away from the overhead key.
+    auto* Fill=NewObject<UPointLightComponent>(&Rig);
+    Fill->SetMobility(EComponentMobility::Movable);
+    Fill->SetWorldLocation(Eye);
+    Fill->SetIntensity(230);
+    Fill->SetAttenuationRadius(170);
+    Fill->SetCastShadows(false);
+    Fill->RegisterComponent();
+    Rig.Effects.Add(Fill);
+    return true;
+}
+
+void Capture(AImpactRig& Rig,APlayerController& Player,int Tick)
+{
+    static const FView Views[]={
+        {TEXT("Strafe"),2,.32f,NAME_None},{TEXT("Jump"),4,.56f,NAME_None},
+        {TEXT("Left"),0,.25f,TEXT("lowerarm_l")},{TEXT("Right"),0,.25f,TEXT("lowerarm_r")}
+    };
+    constexpr int Setup=40, Hold=24, Cycle=Setup+3*Hold;
+    constexpr int Count=UE_ARRAY_COUNT(Views);
+    if(Tick>=Count*Cycle){
+        if(Tick==Count*Cycle+3){
+            UE_LOG(LogTemp,Display,TEXT("COURIER SURVEY complete stills=%d"),Count*3);
+            FPlatformMisc::RequestExit(false);
+        }
+        return;
+    }
+    const FView& View=Views[Tick/Cycle];
+    const int Frame=Tick%Cycle;
+    auto Fail=[&](const TCHAR* Reason){
+        UE_LOG(LogTemp,Error,TEXT("COURIER SURVEY %s frame=%d %s"),View.Name,Frame,Reason);
+        FPlatformMisc::RequestExit(false);
+    };
+    auto* Camera=Cast<ACameraActor>(Player.GetViewTarget());
+    if(!Camera || Rig.Model!=2 || Rig.Body->GetNumLODs()!=3 ||
+        !Rig.Clips.IsValidIndex(View.Clip) || !Rig.Clips[View.Clip]) return Fail(TEXT("missing camera, mesh or clip"));
+    const float Seconds=Rig.Clips[View.Clip]->GetPlayLength()*View.Phase;
+    const bool Pair=!View.Joint.IsNone();
+    if(Frame==0){
+        // Use the same release path as the arena, without the lab pane or debris.
+        Rig.LabMode=false;
+        Rig.Intensity=0;
+        Rig.Rebuild();
+        Rig.SetMotion(View.Clip);
+        Rig.Body->SetPlayRate(0);
+        Rig.Body->SetPosition(Seconds,false);
+        if(!Pair){
+            const FVector Eye=View.Clip==2?FVector(-281,141,133):FVector(-268,-181,104);
+            const FVector Focus(0,0,96);
+            Camera->SetActorLocationAndRotation(Eye,(Focus-Eye).Rotation());
+            Camera->GetCameraComponent()->SetFieldOfView(38);
+            Player.PlayerCameraManager->SetGameCameraCutThisFrame();
+        }
+    }
+    if(Frame==18 && Pair){
+        if(!ArrangePair(Rig,View.Joint,*Camera)) return Fail(TEXT("invalid coupling alignment"));
+        Player.PlayerCameraManager->SetGameCameraCutThisFrame();
+    }
+    if(Frame<Setup) return;
+    const int Level=(Frame-Setup)/Hold;
+    const int Phase=(Frame-Setup)%Hold;
+    auto* Glove=Rig.Flying.IsEmpty()?nullptr:Cast<ULabFragment>(Rig.Flying[0].Part.Get());
+    if(Pair && (!Glove || !Rig.LastSocket.IsValid())) return Fail(TEXT("missing release"));
+    if(Phase==0){
+        Rig.Body->SetForcedLOD(Level+1);
+        // Fragment capture freezes the pose and turns off component ticking.
+        if(Glove){
+            Glove->SetForcedLOD(Level+1);
+            Glove->UpdateLODStatus();
+            Glove->MarkRenderDynamicDataDirty();
+        }
+        Player.PlayerCameraManager->SetGameCameraCutThisFrame();
+    }
+    if(Phase!=Hold-2) return;
+    if(Rig.Body->GetPredictedLODLevel()!=Level || (Glove && Glove->GetPredictedLODLevel()!=Level) ||
+        Rig.Sleeves.Num()!=2 || !FMath::IsNearlyEqual(Rig.Body->GetPosition(),Seconds,.001f))
+        return Fail(TEXT("unexpected LOD, sleeve count or pose"));
+    const FString Name=FString::Printf(TEXT("CourierSurvey/%s_LOD%d.png"),View.Name,Level);
+    UE_LOG(LogTemp,Display,TEXT("COURIER SURVEY view=%s lod=%d glove=%d pose=%.5f left=%s right=%s"),
+        View.Name,Level,Glove?Glove->GetPredictedLODLevel():-1,Rig.Body->GetPosition(),
+        *Rig.Body->GetBoneLocation(TEXT("lowerarm_l")).ToString(),*Rig.Body->GetBoneLocation(TEXT("lowerarm_r")).ToString());
+    FScreenshotRequest::RequestScreenshot(FPaths::ProjectSavedDir()/Name,false,false);
+}
+}
 
 // Opt-in offscreen capture. Run 60 fixed ticks per simulated second and
 // present every captured frame at 24 fps for an uninterrupted slow-motion view.
 void AGoreLab::CapturePreview()
 {
     if(FParse::Param(FCommandLine::Get(),TEXT("CourierDistance"))){CheckDistance();return;}
+    if(FParse::Param(FCommandLine::Get(),TEXT("CourierSurvey"))){CourierSurvey::Capture(*Rig.Get(),*PC.Get(),Step++);return;}
     constexpr int Warmup=72, ResetFrames=28, Cut=84, Total=156;
     const int TickIndex=Step++-Warmup;
     const bool Cases=FParse::Param(FCommandLine::Get(),TEXT("PreviewCases"));

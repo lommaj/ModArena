@@ -77,3 +77,11 @@ The lab prefers the distance mesh, then the original Courier, then the bundled m
 These are whole-frame intervals for this specific run. Small differences may reflect scheduling noise. The separate rendered six-cycle stress test passed 900 frames with p99 17.34 ms. Use `./Tools/PreviewLab.ps1 -Courier -Forearm` for the local close-up of both sides of the coupling.
 
 **Limits.** The original Courier asset has one mesh LOD, rigid joint plates and simple physically based materials. Generate the sibling separately on a fresh checkout. The initial headless regression covered the base mesh, and the distance import checked the sibling's asset data. Its motion uses the existing skeleton and animations. The test checks bone movement and mechanics. Camera appearance, armor clearance during extreme poses and final visual approval require a rendered review.
+
+## Matched armor and forearm study
+
+Run `./Tools/TestCourierSurvey.ps1` for twelve 1080 × 1080 diagnostic images under Saved/CourierSurvey. This uses its own camera and capture sequence. The script verifies both mesh detail selections, synchronized animation time and elbow positions. The detached pieces are held facing the camera so the sleeve and socket surfaces can be compared. Use the normal lab for movement and physical separation.
+
+All twelve captures passed on December 15. I compared the strafe and jump at all three levels. The orange seals, wrist stripes and leg armor stay attached to the joint without a sheet of stretched geometry spanning the elbow or knee. The detached left and right ends both have concentric mechanical fittings, orange seals, gray rings, perimeter bolts and turquoise cores. The paired ends stay filled at each level. Darker socket shading distinguishes the recessed end. LOD2 shows angular edges around the arm and chest ring when enlarged, especially in the jump. It is intended for distant views.
+
+The earlier distance sweep verifies automatic switching, 630 animated samples and frame costs. The matched stills establish appearance at those sampled poses. The slow-motion forearm clip remains available for the player's review of movement across the moment of separation.
