@@ -6,21 +6,34 @@ Double-click **ModArena**. Press Enter to play against bots, or choose the map, 
 
 To run a two-player room, open **ModArena Server** first. Press Enter for a room on this machine. Select a mode, map and target. Choose Y for custom settings to pick a profile, set the clock in minutes and switch low gravity, double jump, rocket jump and penetration independently. Zero minutes disables the clock. Freeze uses team elimination.
 
-For **SALTRUN**, the server loads Saltworks. Press **2** for Wave or **3** for Prism during the 20-second buy phase. Press **1** to return to Spark. **RELAY** offers Sunlock and Cableworks. For solo practice open **Mods**, activate **Relay**, then choose a map. At a friendly spawn with full health and no flag, press **1** for Courier or **2** for Warden. Press **E** to give yourself and nearby teammates three seconds of haste or a 25-point barrier lasting up to five seconds. Both roles share a 14-second cooldown. See [Relay](Relay.md). **SURGE** loads Conduit with double jump enabled.
+For **SALTRUN**, the server loads Saltworks. Press **2** for Wave or **3** for Prism during the 20-second buy phase. Use **4** to buy 25 armor for two credits. **1** returns this round’s purchase for Spark. Survive to keep your kit and remaining armor when sides change. A carried kit has no refund value. See [equipment and prices](EquipmentCatalog.md).
+
+**RELAY** offers Sunlock and Cableworks. For solo practice open **Mods**, activate **Relay**, then choose a map. At a friendly spawn with full health and no flag, press **1** for Courier or **2** for Warden. Press **E** to give yourself and nearby teammates three seconds of haste or a 25-point barrier lasting up to five seconds. Both roles share a 14-second cooldown. See [Relay](Relay.md). **SURGE** loads Conduit with double jump enabled.
 
 On a cold start Docker took about 35 seconds to respond during verification. Wait for the Windows UDP address to appear. Keep the host window running. Open **ModArena** twice for local play. In each window choose **Join server → Join Docker server** and **Ready up**. Two votes start a three-second countdown. Results stay up for 15 seconds, then everyone returns to the room. Both players must vote again. Ctrl+C in the host window ends the server.
 
 ## Portable copy
 
-The December 16 Windows Shipping build is in `C:\Users\John\ArenaPackages\Shipping\20261216-115932`. For another Windows PC, copy `ModArena-Windows.zip` and its checksum file. Compare `Get-FileHash .\ModArena-Windows.zip` with the hash below. Use **Extract All** into an empty directory and keep the entire Windows folder together. The ZIP includes the client. The host runs Docker separately.
+The December 16 Windows Shipping build is in `C:\Users\John\ArenaPackages\Shipping\20261216-123548`. For another Windows PC, copy `ModArena-Windows.zip` and its checksum file. Compare `Get-FileHash .\ModArena-Windows.zip` with the hash below. Use **Extract All** into an empty directory and keep the entire Windows folder together. The ZIP includes the client. The host runs Docker separately.
 
-- ZIP SHA-256 is `84D51C2E17CF410F1040365F75E4FAE78674BAB6E106E1245F77276E94F75709`. The ZIP contains 512,624,478 bytes. The 36 extracted files total 623,032,838 bytes.
+- ZIP SHA-256 is `0F607B75A9B6514BBD2130C009315440A721FA40B95C951F531F95825AB232B2`. The ZIP contains 512,631,578 bytes. The 36 extracted files total 623,041,638 bytes.
 - Launch **Play ModArena.cmd** for local play. **Play Private.cmd** is the explicit private-network option. For a private invitation, the host selects LAN in the server launcher and enters both private IPv4 addresses. The guest uses Join server and enters the supplied host address with port 7777. The host can still use Join Docker server.
 - Only loopback was exercised. Two people on separate PCs, private-network connectivity and any local firewall policy still need independent verification. No firewall settings were changed. No public listing or port forwarding is required for local play.
 
-## RelayRooms desktop review
+## SaltRooms desktop review
 
-**ModArena** and **ModArena Server** now use RelayRooms. Use the matching ZIP. The server checks Relay 1.1.0, but an incompatible client may see 1.0.0 in a rejection notice. Source revision `51e5178` corrects that message. The previous links are saved in `Saved/LauncherBackups/20261216-122149-35184`.
+**ModArena** and **ModArena Server** now use SaltRooms. Use the same ZIP for both players. This package includes Salt 1.1.0, the armor shop and the corrected Relay 1.1.0 notice. The earlier shortcuts and server selection are saved under `Saved/LauncherBackups/20261216-125500-49400`.
+
+| Check | Recorded result |
+| --- | --- |
+| Local launch | The rendered game recorded 20 samples in 15 seconds with no listening sockets or matching firewall events. See `Saved/LocalShipping/20261216-124231-40052`. |
+| Solo | The first extraction recorded 22 events, a bot score at 4.944 seconds, exit from play at 7.333 seconds and normal quit. See `Saved/ShippingJourney/20261216-124050-40052`. |
+| Profile | On the second extraction the player applied settings, restarted, canceled a reset and changed outfit. Both launches exited normally across 89 samples. See `Saved/ShippingProfile/20261216-124125-40052`. |
+| Multiplayer | See [packaged matches and coverage by build](ShippingMatrix.md). |
+
+## Previous RelayRooms desktop review
+
+**ModArena** and **ModArena Server** previously used RelayRooms. Use the matching ZIP. The server checks Relay 1.1.0, but an incompatible client may see 1.0.0 in a rejection notice. Source revision `51e5178` corrects that message. The previous links are saved in `Saved/LauncherBackups/20261216-122149-35184`.
 
 | Check | Recorded result |
 | --- | --- |
@@ -79,6 +92,8 @@ The automated clients use scoped window input and local observation flags. These
 From PowerShell 7.4 or later in the project directory, run one of these commands. Add `-CheckOnly` to verify a pair without changing the shortcuts. The installer saves existing managed links under `Saved/LauncherBackups`. It leaves the editor launcher alone.
 
 ```powershell
+.\Tools\InstallPartyShortcuts.ps1 -PackageRoot "$HOME\ArenaPackages\Shipping\20261216-123548" -Snapshot SaltRooms
+# Previous RelayRooms pair
 .\Tools\InstallPartyShortcuts.ps1 -PackageRoot "$HOME\ArenaPackages\Shipping\20261216-115932" -Snapshot RelayRooms
 # Previous GearRooms pair
 .\Tools\InstallPartyShortcuts.ps1 -PackageRoot "$HOME\ArenaPackages\Shipping\20261216-113016" -Snapshot GearRooms

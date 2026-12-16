@@ -1,0 +1,68 @@
+# Packaged multiplayer results
+
+## What these runs cover
+
+Each run uses two separate installations from the same Windows Shipping ZIP. The clients interact with ordinary menus and play on private inactive Windows desktops against a Linux Docker host on loopback. They receive no debug commands, direct score changes or position overrides. In each match the first voter waits alone before the other votes. They play through the countdown, live input, victory, results and travel, then reverse the winning client after both vote again. Both must arrive back in a fresh room and exit normally. The client that rejoins first can change after travel. Do not infer a team's color from the order of client windows.
+
+The route checks use deliberate inputs with an idle opponent or a cooperating second seat. They demonstrate a reachable outcome. Human opposition, balance, private LAN connectivity, separate computers, longer score limits and independent player approval still need review.
+
+## SaltRooms
+
+Windows job `20261216-123548` and Docker image `qa-saltrooms` played Salt Run 1.1.0 on Saltworks. See `Saved/ShippingRoom/20261216-124926-45936`. The audit verified 114 authoritative events in three sessions, 766 client samples and a separate 22-event local return. There were no matching firewall events or actor channel failures.
+
+- The first client won the first match in 73.787 seconds and the second won the rematch in 73.560 seconds. Both finished 2–0. Each winning client had been assigned the red team. The four buy windows measured 19.894 to 20.028 seconds.
+- The winning client bought Wave and 25 armor. An additional armor input produced no second grant or debit. After the side swap, a request for Spark yielded no refund and Wave stayed equipped. The other player spent two credits on Wave. The next armor input produced no purchase at zero credits.
+- The winning player's balances in each match were 4, 2, 0, 4, 4 and 8. The other player's balances were 4, 0, 2, 2, 0 and 2. The server reported one armor purchase and one retained kit per match. The package records accepted transactions. It does not identify rejected inputs or report remaining armor at the side swap. [The editor checks](Mods/Lifecycle.md) verify a partially consumed pool and the exact rejection effects.
+- After the second match, the first player disconnected and started a base Pump House Deathmatch without restarting the client. A bot scored at 4.950 seconds. The local session closed at 7.052 seconds without Salt events or team scoring. Both game processes exited normally.
+
+The other modes below were exercised on RelayRooms. The complete matrix has not yet run against SaltRooms or a two-PC party.
+
+```powershell
+.\Tools\TestShippingRoom.ps1 -PackageRoot "$HOME\ArenaPackages\Shipping\20261216-123548" -Snapshot SaltRooms -ArchiveName ArchiveSaltRooms -ImageTag qa-saltrooms -InstallPair -Mode SALTRUN -Armor -BackToBase
+```
+
+## RelayRooms
+
+The following records belong to Windows job `20261216-115932` with `qa-relayrooms`. They include the earlier Salt 1.0.0 kit. The table gives the time from live play to the winning point for the first and second match. Every directory is under `Saved/ShippingRoom`.
+
+| Game and arena | Run | Match 1 / 2 in seconds | Checked outcome |
+| --- | --- | --- | --- |
+| DM on Foundry | 20261216-121431-47716 | 3.345 / 3.512 | One individual point per winner, including the replacement guest |
+| TDM on Foundry | 20261216-121152-45580 | 3.846 / 3.913 | One point to the winning player and their team, including the replacement guest |
+| CTF on Foundry | 20261216-123537-36908 | 7.927 / 8.096 | Both took the opposing flag and carried it for 3.011 seconds |
+| Instagib on Foundry | 20261216-122547-41064 | 2.976 / 2.975 | A single impact and individual point |
+| Freeze on Foundry | 20261216-122839-16440 | 3.544 / 3.612 | Three impacts, a frozen opponent, one team point and zero frag points |
+| InstaFreeze on Foundry | 20261216-123055-29460 | 3.009 / 3.545 | One impact, a frozen opponent, one team point and zero frag points |
+| Surge on Conduit | 20261216-123317-23116 | 4.079 / 4.279 | Both players earned three points from the center ring against a target of two |
+| Relay on Sunlock | 20261216-123806-48924 | 31.748 / 32.440 | Both carriers took the opposite flag and returned it to their own base. Both winners were assigned red. |
+| Relay on Cableworks | 20261216-124125-4964 | 31.890 / 31.974 | Each team scored from its raised gallery after carrying the flag up the ramp |
+| Salt Run on Saltworks | 20261216-124439-41256 | 75.057 / 74.325 | Two 2–0 matches with side changes. The four shops stayed open for 20.023 to 20.027 seconds. |
+
+The ten runs include 20 scored matches, ten fresh waiting rooms, 528 server events and 4,043 client process samples. Each pair stayed on loopback. Both entrants reached the new lobby after every win. These runs used the earlier client exit path and did not start a solo match after a rematch. Results lasted 15.009 to 15.024 seconds from the recorded score to the server's next travel request. The matrix audit rejected the nine-run set before Salt Run was present. Once Salt Run completed, the full audit and a resume using those ten run IDs both passed.
+
+```powershell
+$legacy = @{
+    PackageRoot = "$HOME\ArenaPackages\Shipping\20261216-115932"
+    Snapshot = 'RelayRooms'
+    ImageTag = 'qa-relayrooms'
+}
+$ids = '20261216-121152-45580','20261216-121431-47716','20261216-122547-41064','20261216-122839-16440','20261216-123055-29460','20261216-123317-23116','20261216-123537-36908','20261216-123806-48924','20261216-124125-4964','20261216-124439-41256'
+.\Tools\TestPairedReports.ps1 @legacy -Runs $ids -FullMatrix
+```
+
+## Repeat and resume
+
+Run from the project root in PowerShell 7.4 or later on the build PC. The paired server image and the two extractions must already exist. Keep UDP 7777 available. Use the same snapshot for every run in one audit. These commands use the current Salt 1.1.0 rules.
+
+```powershell
+$pair = @{
+    PackageRoot = "$HOME\ArenaPackages\Shipping\20261216-123548"
+    Snapshot = 'SaltRooms'
+    ImageTag = 'qa-saltrooms'
+}
+.\Tools\TestShippingMatrix.ps1 @pair
+```
+
+The script prints run IDs after each successful check. To resume, pass those IDs as a comma-separated array of quoted strings to `-ResumeRuns`. The script rechecks every supplied session before skipping the corresponding case. For RelayRooms, use `-LegacySalt` with that older pair. Running `TestPairedReports.ps1` with `-Runs` only audits saved evidence. Adding `-FullMatrix` requires both Relay arenas and all other modes. The shorter conversion checks that exit before scoring cannot fill any of these rows.
+
+Each new matrix run also checks a return to the base game. After both wins, the first client disconnects and starts a solo Pump House Deathmatch from setup in the same process. It waits for a bot score and leaves through the menu. The audit checks that separate local stream for the correct map and profile, no team scores, no Salt or Relay events and a clean end. The optional `-BackToBase` path is reported separately from the two network wins. Earlier records predate that extra step.

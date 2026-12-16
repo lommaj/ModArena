@@ -1,5 +1,20 @@
 # Windows Shipping and Linux server pairing
 
+## SaltRooms pairing
+
+Windows Shipping job `20261216-123548` and the Linux Development server share 410 inputs from `62fc70c`. The Windows cook processed 784 packages. Both cooks finished with zero errors and warnings. The release pair includes the [Salt 1.1.0 shop](EquipmentCatalog.md) and the Relay version notice correction. Use the same ZIP on both PCs. See [player setup](PlayerBuild.md) for an archive checksum and [multiplayer runs](ShippingMatrix.md) for coverage by version.
+
+| Component | SHA-256 |
+| --- | --- |
+| Windows Shipping executable | `9CD7D10C98182F94E361CE906E176B8671A757D4F6EAD2A2D7388A6A10830BF1` |
+| Linux input manifest in `D:\MA\Linux59\SaltRooms` | `56E54DE2D78C5DA410BF4CB9303B9995F387E36DD5D2083479540762120B8FD0` |
+| Linux server | `C7A8DBBF578A5F363E8D786423795EAC004A7F1BE2555CDDD6A656CC10EB6D9B` |
+| Docker image ID | `sha256:e9a9e1d8f18971315ad8fef7b04b272d4dc728f9243c1da250a490eb8ed8b3ed` |
+
+The server archive contains 3,532 files totaling 792,949,865 bytes. Nine Salt and 15 Fixed packages matched their cooked payloads. The Windows archive passed 36 file hashes and checks for 116 project art packages. Both `modarena-server:qa-saltrooms` and `modarena-server:player-56e54de2d78c` point to the image above, running as 19001:19001.
+
+The Windows PowerShell 5.1 desktop host started the Pump House room on `127.0.0.1:7777`. The control file ended the local bridge and removed the managed container. The port was free afterward. The separate editor shortcut was preserved. No matching firewall events appeared between 11:20 and 12:55 local time on December 16.
+
 ## RelayRooms pairing
 
 Windows Shipping job `20261216-115932` and the Linux Development server use 410 shared inputs frozen at `adf6974`. The server and game both cooked 784 packages without errors or warnings. The editor tested after this snapshot corrects a Relay version string on a rejected join. An older incompatible client may see 1.0.0 instead of 1.1.0 from this server. Match the ZIP to the host.
@@ -48,7 +63,7 @@ These six runs cover ten sessions, 191 server events and 1,575 process samples. 
 | ShippingConversion/20261216-121710-45816 | Salt Run, Saltworks | 1 | 19 | 195 | The shop stayed open for 20.027 seconds before live play. |
 | ShippingConversion/20261216-122008-22108 | Surge, Conduit | 1 | 12 | 160 | Both clients used their selected kits. |
 
-For both Foundry runs a third client tried to join a full room, retried in the same window after a departure and won the rematch. Each scored round required two ready votes, and the third session checked the fresh room. The conversion checks reached live play and stopped before scoring. End-to-end conversion results and two people on different PCs remain open.
+For both Foundry runs a third client tried to join a full room, retried in the same window after a departure and won the rematch. Each scored round required two ready votes, and the third session checked the fresh room. The conversion checks reached live play and stopped before scoring. The [later full matches](ShippingMatrix.md) covered the conversion results and rematches. Two people on different PCs remain unverified.
 
 ```powershell
 .\Tools\TestPairedReports.ps1 -PackageRoot $package -Snapshot RelayRooms -ImageTag qa-relayrooms -Runs '20261216-121152-45580','20261216-121431-47716','20261216-120848-39756','20261216-121030-3356','20261216-121710-45816','20261216-122008-22108'
