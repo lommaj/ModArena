@@ -257,6 +257,7 @@ void UArenaGearPool::CheckGear(AArenaState* State,float Dt)
             if(First.Ack<13) return;
             if(First.Ack!=13 || First.Selected!=Slot || GA->Equipped!=Slot) return Fail(TEXT("invalid slot accepted"));
             State->Notice.Reset();
+            if(Circuit) A->LastAccepted=State->GetWorld()->GetTimeSeconds()+5;
             Mode->HurtPlayer(A,100);
             if(A->Health || First.Owned!=1 || First.Selected || First.Life==Probe->Life){
                 Fail(TEXT("death reset"));return;
@@ -266,6 +267,7 @@ void UArenaGearPool::CheckGear(AArenaState* State,float Dt)
         case 10:
             if(First.Ack>(Circuit?1u:0u)) return Fail(TEXT("prior-life request accepted"));
             if(A->Health<=0) return;
+            if(Circuit && A->LastAccepted>State->GetWorld()->GetTimeSeconds()) return Fail(TEXT("cooldown crossed lives"));
             if(First.Owned!=1 || First.Selected || First.Previous || Second.Owned!=3){
                 Fail(TEXT("respawn inventory"));return;
             }

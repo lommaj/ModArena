@@ -27,12 +27,13 @@ static const FCase Route[]={
     {9,TEXT("circuit"),TEXT("duet"),nullptr},
     {0,TEXT("arena"),TEXT("pulse"),nullptr}
 };
-enum class EStep { Setup, Browse, Activate, Launch, Inspect, Switch, Upgrade, Support, LiveSalt, Pause, Leave, Return, Done };
+enum class EStep { Setup, Browse, Activate, Launch, Inspect, Cycle, Switch, Upgrade, Support, LiveSalt, Pause, Leave, Return, Done };
 
 void Tick(AArenaState& S,float Dt)
 {
     static EStep Step=EStep::Setup;
     static int32 Index=0,ShopIndex=0;
+    static FString ExpectedMap;
     static const bool SoundRun=FParse::Param(FCommandLine::Get(),TEXT("ActionJourney"));
     static float Age=0,Delay=0;
     static FKey Held;
@@ -131,7 +132,20 @@ void Tick(AArenaState& S,float Dt)
                 if(ShopIndex==0){Go(EStep::LiveSalt);break;}
             }else if(!ActivateSound()) return Fail(TEXT("first activation"));
         }
+        if(Item.Mode==9 && !SoundRun){
+            ExpectedMap=S.Layout=="Foundry"?TEXT("PumpHouse"):S.Layout=="PumpHouse"?TEXT("Spillway"):TEXT("Foundry");
+            Previous=&S;
+            Press(EKeys::F4);
+            Go(EStep::Cycle);
+            break;
+        }
         if(Item.Second){Press(EKeys::Two);Go(EStep::Switch);break;}
+        Press(EKeys::Escape);Go(EStep::Pause);break;
+    case EStep::Cycle:
+        if(Previous.Get()==&S || S.bLobbyOpen || S.Warmup>0 || S.Elapsed<.18f) return;
+        if(S.Layout!=ExpectedMap || !S.bFromLobby || ArenaCatalog::Profile(&S)!="circuit" || !CheckItem(TEXT("duet")))
+            return Fail(TEXT("Circuit F4 travel"));
+        UE_LOG(LogTemp,Display,TEXT("PACK Circuit F4 retained Duet on %s"),*S.Layout);
         Press(EKeys::Escape);Go(EStep::Pause);break;
     case EStep::Switch:
         if(Age<.22f) return;

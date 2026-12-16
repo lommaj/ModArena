@@ -128,6 +128,8 @@ foreach($requested in ($Arenas|Sort-Object -Unique)){
                 $actual=[regex]::Matches($text,"CIRCUIT event=$kind ").Count
                 if($actual -ne $expected[$kind]){throw "Expected $($expected[$kind]) $kind events, saw $actual"}
             }
+            $final=[regex]::Matches($text,'CIRCUIT final primary slot=(\d)')|ForEach-Object {$_.Groups[1].Value}
+            if(($final -join ',') -ne $(if($alternate){'5'}else{'1,2,3,4,5,6,7'})){throw 'Single-charge alternate checks missing'}
             $row.interactions=$expected
         }
         $row.cues=$sounds.Count

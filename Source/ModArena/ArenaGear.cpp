@@ -148,6 +148,7 @@ void UArenaGear::ResetFor(AArenaRunner* Hero)
     auto* Gear=Hero->FindComponentByClass<UArenaGear>();
     if(!Gear) return;
     const uint32 Life=Gear->Inventory.Life+1;
+    Hero->LastAccepted=-1;
     Gear->Inventory=FArenaGearState();
     Gear->Inventory.Life=Life;
     Gear->Equipped=0;
@@ -159,6 +160,10 @@ void UArenaGear::ReceiveInventory()
 {
     if(Local.Life!=Inventory.Life){
         RequestId=Inventory.Ack;
+        if(auto* P=Cast<AArenaRunner>(GetOwner())){
+            P->NextPulse=0;
+            P->Flash=0;
+        }
         CueLeft=0;
         ArmorCue=0;
         Local=Inventory;
@@ -401,7 +406,10 @@ bool UArenaGear::Draw(AArenaHUD* HUD,AArenaRunner* Hero,const AArenaState* State
     const bool Added=Gear->CueLeft>0;
     const int Current=Gear->Local.Selected;
     const int Count=Gear->Charges(Current);
-    const FString Detail=Added?FString::Printf(TEXT("GOT %s    /    %d TO EQUIP"),*Items[Gear->Recent].Name().ToString(),Gear->Recent+1):
+    const bool PrimaryOnly=ArenaCatalog::IsCircuit(State) && Count==1 && CircuitPlay::Rule(Current,true).Cost>1;
+    const FString Detail=PrimaryOnly?
+        FString::Printf(TEXT("%s   /   1   PRIMARY ONLY"),Items[Current].Label):
+        Added?FString::Printf(TEXT("GOT %s    /    %d TO EQUIP"),*Items[Gear->Recent].Name().ToString(),Gear->Recent+1):
         FString::Printf(TEXT("%s    /    %s     Q  LAST"),*Items[Current].Name().ToString(),Count<0?TEXT("UNLIMITED"):*FString::FromInt(Count));
     HUD->DrawText(Detail,Added?Items[Gear->Recent].Tint:Pale,X+14*S,Y+54*S,GEngine->GetMediumFont(),1.03f*S);
     return true;

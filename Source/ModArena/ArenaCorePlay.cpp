@@ -441,7 +441,17 @@ void AArenaMode::TickCores(float Dt)
                 }else{
                     const FVector From=P.At;
                     const bool WasReturning=P.Returning;
-                    const FVector Guide=P.Kind==CircuitPlay::Wisp?Source->GetControlRotation().Vector():FVector::ZeroVector;
+                    FVector Guide=FVector::ZeroVector;
+                    if(P.Kind==CircuitPlay::Wisp){
+                        if(Source->GetController()) Guide=Source->GetControlRotation().Vector();
+                        else{
+                            // Unpossessed DM guides have no control rotation. Only
+                            // guide toward a position the bot can currently see.
+                            const int32 Bot=Guides.IndexOfByKey(Source);
+                            if(Stats.IsValidIndex(Bot) && Stats[Bot].Sees)
+                                Guide=(Stats[Bot].LastSeen-P.At).GetSafeNormal();
+                        }
+                    }
                     const FVector To=P.Advance(Source->GetActorLocation(),Guide,Match->Rules.EffectiveGravity());
                     if(!WasReturning && P.Returning) Event(TEXT("return"),P);
                     FHitResult Contact;
@@ -522,6 +532,17 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FArenaCircuitBudgetTest,"ModArena.Gear.CircuitB
 
 bool FArenaCircuitBudgetTest::RunTest(const FString& Parameters)
 {
+    for(const double Side:{-1.,1.}){
+        CircuitPlay::FFlight Light;
+        const FVector Aim=FVector::ForwardVector*Side;
+        Light.Start(CircuitPlay::Wisp,false,FVector::ZeroVector,Aim);
+        const FVector Next=Light.Advance(FVector::ZeroVector,FVector::ZeroVector);
+        TestTrue(TEXT("Unguided Wisp holds its course"),Next.GetSafeNormal().Equals(Aim));
+        Light.At=Next;
+        const FVector Target(0,Side*400.,0);
+        const auto Steered=Light.Advance(FVector::ZeroVector,(Target-Next).GetSafeNormal());
+        TestTrue(TEXT("Wisp turns toward visible target on either side"),Steered.Y*Side>0);
+    }
     FArenaCoreSim Sim;
     Sim.Circuit.SetNum(ArenaCorePlay::MaxOrbs-5);
     TestTrue(TEXT("Five free seats for a full split"),Sim.RoomFor(CircuitPlay::Bloom,true));

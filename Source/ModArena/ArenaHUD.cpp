@@ -1,5 +1,6 @@
 #include "ArenaMode.h"
 #include "ArenaGear.h"
+#include "ArenaCatalog.h"
 #include "GoreLab.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "ArenaPortrait.h"
@@ -117,7 +118,8 @@ void AArenaHUD::DrawHUD()
     }
     if(!State->bFromLobby && State->Elapsed<10){
         DrawRect(Ink,X-331*S,H-137*S,662*S,40*S);
-        Label(TEXT("WASD MOVE    SPACE HOP    LMB PULSE    RMB BURST    ESC MENU"),X,H-126*S,1.16f,White,true);
+        Label(ArenaCatalog::IsCircuit(State)?TEXT("WASD MOVE    SPACE HOP    LMB PRIMARY    RMB ALT    ESC MENU"):
+            TEXT("WASD MOVE    SPACE HOP    LMB PULSE    RMB BURST    ESC MENU"),X,H-126*S,1.16f,White,true);
     }
     if(Hero->bListingMissing) Label(TEXT("HOST LISTING EXPIRED     /     L  LEAVE MATCH"),X,106*S,1.12f,Red,true);
     if(!State->Notice.IsEmpty()) Label(State->Notice,X,82*S,1.14f,Red,true);
@@ -140,7 +142,9 @@ void AArenaHUD::DrawHUD()
     if(Hero->CueTime>0 && Hero->Cue<9){
         // Only an explicit server miss should display MISS.
         const TCHAR* Names[]={TEXT(""),TEXT("HIT"),TEXT(""),TEXT(""),TEXT("PULSE"),TEXT("BURST"),TEXT("LIFT"),TEXT(""),TEXT("MISS")};
-        CueLabel(Names[Hero->Cue],X,Y+48*S,Hero->Cue==8?White:Ice);
+        const bool Dual=ArenaCatalog::IsCircuit(State);
+        const TCHAR* Text=Dual && Hero->Cue==4?TEXT("PRIMARY"):Dual && Hero->Cue==5?TEXT("ALT"):Names[Hero->Cue];
+        CueLabel(Text,X,Y+48*S,Hero->Cue==8?White:Ice);
     }
     if(Hero->bContrast){
         DrawRect(FLinearColor::Black,X-5*S,Y-5*S,10*S,10*S);

@@ -1,5 +1,7 @@
 #include "ArenaMode.h"
 #include "ArenaGear.h"
+#include "ArenaCatalog.h"
+#include "Conversion/CircuitPlay.h"
 #include "ArenaOpponent.h"
 #include "ArenaTeamBots.h"
 #include "ArenaInstance.h"
@@ -440,7 +442,8 @@ void AArenaRunner::Tick(float Dt)
             GConfig->Flush(false,GGameUserSettingsIni);
         }
     }
-    const bool NextMap=Key(EKeys::F4), SwitchRules=Key(EKeys::F3), ChangePractice=Key(EKeys::F5);
+    const bool bCircuit=ArenaCatalog::IsCircuit(State);
+    const bool NextMap=Key(EKeys::F4), SwitchRules=!bCircuit && Key(EKeys::F3), ChangePractice=Key(EKeys::F5);
     const bool StartLab=Key(EKeys::F2);
     if(Key(EKeys::R) || NextMap || SwitchRules || ChangePractice || StartLab){
         const auto* Mode=GetWorld()->GetAuthGameMode<AArenaMode>();
@@ -455,7 +458,7 @@ void AArenaRunner::Tick(float Dt)
             if(!SwitchRules) Profile=TEXT("Foundry");
         }
         const FString Options=FString::Printf(TEXT("?Arena=%s?Profile=%s?Practice=%d?Mode=%s?Switches=%d"),*Map,*Profile,State->FreeRun!=ChangePractice,ExitConversion?TEXT("DM"):*State->Playlist,ExitConversion?0:R.Switches);
-        const bool BuiltIn=NextMap || SwitchRules || StartLab || (State->Playlist=="SALTRUN" && ChangePractice);
+        const bool BuiltIn=(NextMap && !bCircuit) || SwitchRules || StartLab || (State->Playlist=="SALTRUN" && ChangePractice);
         const FString Class=StartLab?TEXT("/Script/ModArena.GoreLab"):(BuiltIn?FString(TEXT("/Script/ModArena.ArenaMode")):Mode->GetClass()->GetPathName());
         const FName Level=BuiltIn?FName(TEXT("/Engine/Maps/Entry")):FName(*UGameplayStatics::GetCurrentLevelName(this));
         UGameplayStatics::OpenLevel(this,Level,true,TEXT("game=")+Class+Options+(State->bFromLobby?TEXT("?Front=Match"):TEXT("")));
@@ -479,6 +482,16 @@ void AArenaRunner::Tick(float Dt)
     const bool Secondary=Down(EKeys::RightMouseButton)!=0;
     bool Heavy=Secondary || State->BeamGame();
     if(NextPulse<=0 && (Secondary || Down(EKeys::LeftMouseButton))){
+        if(bCircuit && Secondary){
+            if(const auto* Gear=FindComponentByClass<UArenaGear>()){
+                const auto Selected=Gear->DisplaySlot();
+                if(Gear->Charges(Selected)==1 && CircuitPlay::Rule(Selected,true).Cost>1){
+                    // Leave the final charge available for primary immediately.
+                    if(!Down(EKeys::LeftMouseButton)) return;
+                    Heavy=false;
+                }
+            }
+        }
         Flash=.085f;
         NextPulse=UArenaGear::Delay(this,Heavy);
         ServerPulse(Heavy);

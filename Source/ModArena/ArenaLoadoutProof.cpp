@@ -92,7 +92,7 @@ bool CheckPoints(AArenaState& S,AArenaRunner* P,FVector* Positions)
     return Clear;
 }
 
-enum class EStep { Start, Locked, Collect, LastKey, Select, Ready, Use, Retry, Cooldown, Dry, Done, Portrait, AdvanceFilm, SoundFilm, FinishFilm };
+enum class EStep { Start, Locked, Collect, LastKey, Select, Ready, Use, Retry, Cooldown, LastCharge, Dry, Done, Portrait, AdvanceFilm, SoundFilm, FinishFilm };
 
 void Check(AArenaState& S,float Dt)
 {
@@ -294,7 +294,18 @@ void Check(AArenaState& S,float Dt)
             }
             if(Uses==1) Secondary=false;
         }
+        if(Circuit && Before==1 && CircuitPlay::Rule(Slot,true).Cost>1){
+            Tap(EKeys::RightMouseButton,EStep::LastCharge);
+            break;
+        }
         Tap(Secondary?EKeys::RightMouseButton:EKeys::LeftMouseButton,Before==0?EStep::Dry:EStep::Use);
+        break;
+    case EStep::LastCharge:
+        if(Wait<3*Dt) return;
+        if(P->LastAccepted!=Accepted || P->NextPulse>0 || Gear->Charges(Slot)!=1 || !HasModel(P,Gear,Slot))
+            return Fail(TEXT("insufficient alternate locked primary"));
+        UE_LOG(LogTemp,Display,TEXT("CIRCUIT final primary slot=%d"),Slot);
+        Tap(EKeys::LeftMouseButton,EStep::Use);
         break;
     case EStep::Use:
         if(P->LastAccepted<=Accepted) return;

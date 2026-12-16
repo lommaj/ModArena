@@ -130,7 +130,7 @@ void AArenaMode::BeginPlay()
     if(Match->bHumansOnly) Match->BotSlots=0;
     const bool Setup=Front=="Setup" && GetNetMode()==NM_Standalone;
     Match->bLobbyOpen=Setup || (Front=="Room" && (GetNetMode()==NM_ListenServer || GetNetMode()==NM_DedicatedServer));
-    Match->bFromLobby=Match->bLobbyOpen || Front=="Match";
+    Match->bFromLobby=Match->bLobbyOpen || Front=="Match" || GetClass()->GetName()=="CircuitMode";
     if(Setup) Match->FreeRun=true;
     ConfigureMatch();
     if(ArenaTeams::Hosted(*this)){

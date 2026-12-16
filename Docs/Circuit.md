@@ -4,7 +4,7 @@ Circuit is an optional Deathmatch conversion. The design takes 1999-era arena to
 
 ## Start a match
 
-Open **Mods** with **M** at setup. Browse past Relay to **Circuit**, activate it and choose Pump House, Spillway or Foundry. Set the frag target and clock, then start. Free practice keeps the selected Circuit inventory. Return to setup, open Mods and disable the conversion to restore the base equipment.
+Open **Mods** with **M** at setup. Browse past Relay to **Circuit**, activate it and choose Pump House, Spillway or Foundry. Set the frag target and clock, then start. Free practice keeps the selected Circuit inventory. Use **F4** to cycle the three arenas without leaving Circuit. The Foundry rules stay active. Return to setup, open Mods and disable the conversion to restore the base equipment.
 
 Start with Duet. Walk over a colored pickup to claim it. Use the number row to select an owned item or **Q** for the previous one. The left and right mouse buttons choose the two actions. The HUD displays remaining charge. Primary actions cost one and alternate actions cost two except for Duet and Crown. With just one charge left on keys 2–8, use primary. The next attempt with an empty item returns to Duet. Other players can collect the same item after 12 seconds, or 35 seconds for Crown.
 
@@ -38,5 +38,11 @@ The server steps effects at 120 Hz, independent of rendering. It reserves space 
 - Foundry, Pump House and Spillway each produced 95 primary uses and 50 in the alternate-action test, including two Nexus combinations and a final single-charge primary. Across the six sessions all 435 activations matched the sound and event sequence. Checks covered 48 pickups, 54 cooldown refusals, 48 empty returns, 54 returning rings, 12 rebounds, 45 fragment splits and 30 halo pulses. See `Saved/Loadout/20261216-135810-41996` and `20261216-135744-42044`.
 - `Tools/TestGear.ps1 -Circuit -LateJoin -ActionAudio` checked all nine on the owner and observer. A third client joined while Wisp was active and saw Crown, the reset to Duet and Vault after the player collected a fresh pickup. The second run used 60 ms simulated lag, 20 ms variation and 2% packet loss with the same visual checks. The exact audio counts apply to the clean run. See `Saved/Gear/02b902ae75fa4f94b8a56faa547bedff` and `bcd5090beee34fe88dd8e94766549730`.
 - The 18-test suite passed, including action math, capacity limits, 54 distinct sounds, admissible catalog fingerprints and the base item regression checks. The menu test activated Circuit through Mods and returned to the base Pulse model and sound in the same process. See `Saved/LobbyTest/20261216-135903-5920-Units`, `20261216-135838-22072-Catalog` and `20261216-135848-32936-ActionJourney`.
+
+### Follow-up checks
+
+- The final single charge now shows **PRIMARY ONLY** for keys 2–8. Repeated alternate inputs cannot play a false cue or delay primary. Both loadout routes passed on all three maps under `Saved/Loadout/20261216-140531-14536` and `20261216-140556-49244`. This includes 24 attempts with one charge remaining.
+- Server and client cooldowns reset with inventory life. The server test inserted a pending cooldown before death. The new life restored Duet and a fresh pickup worked on every client. See `Saved/Gear/3d3d03f9f63740d99ef9413f31369812`.
+- Wisp now follows a bot's visible target and retains its heading without guidance. The unit test checks mirrored directions. F4 retained the Circuit catalog and Duet on Pump House. See `Saved/LobbyTest/20261216-140621-50460-Units` and `20261216-140922-41268-Catalog`.
 
 Independent spectator review, human balance and cross-PC play remain open.
