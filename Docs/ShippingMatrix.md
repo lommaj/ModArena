@@ -6,6 +6,23 @@ Each run uses two separate installations from the same Windows Shipping ZIP. The
 
 The route checks use deliberate inputs with an idle opponent or a cooperating second seat. They demonstrate a reachable outcome. Human opposition, balance, private LAN connectivity, separate computers, longer score limits and independent player approval still need review.
 
+## Rivals
+
+The Windows package `20261216-181320` matched the Linux Development server across 515 inputs. Both test installations matched the 37 archived files. The Windows executable digest is `2E76BFC9899FEE803EFC8CCF4D31427202ED5F5E09BA88F41A4347F47677966D`. The Linux server digest `0BC37EC0AFCFAD30B688C6FB35793C616D548AE2F9D83D30E5C1353F6D874780` matched across the build, archive and image. The Linux cook processed 832 packages with zero reported warnings or errors. The Docker image `qa-rivals` is `undefined`. It ran as user 19001. All 14 offline checks passed plus the additional reviewed CrestDuel mount and catalog label checks.
+
+The clean single-player run `Saved/ShippingJourney/20261216-182019-29004` recorded one local player, four rival identities and a first point at 2,288 ms. Rival 10004 defeated rival 10002 at 2,392 ms. The player returned to the lobby and exited. A second check used two separate fresh installations, selected **Solo opponents** through keyboard navigation and left both sessions normally. The duel bot scored at 2,268 ms. A game with zero bots stayed empty and scoreless for 10,610 ms. No socket bindings or matching firewall events appeared in 102 samples across those two sessions.
+
+```powershell
+$p='D:\MA\ArenaPackages\Shipping\20261216-181320'
+.\Tools\TestShippingSoloRivals.ps1 -PackageRoot $p -InstallPair -ReviewRun '20261216-182339-14516'
+```
+
+The live Docker check used two distinct installations, refused a third client at capacity, and admitted that same window after the previous guest left. First used remapped controls and won at 3,845 ms. The replacement guest kept defaults and won the rematch at 3,578 ms. Both returned to the third lobby. First then entered solo play and recorded a bot point at 1,719 ms. The audit verified 59 server events and 573 socket observations with zero matching firewall events.
+
+```powershell
+.\Tools\TestPairedReports.ps1 -PackageRoot 'D:\MA\ArenaPackages\Shipping\20261216-181320' -Snapshot Rivals -ImageTag qa-rivals -RequireBindings -RequireLifecycle -Runs '20261216-182649-42876'
+```
+
 ## Crest
 
 The Windows Shipping package `20261216-174559` and Linux Development server matched across 511 inputs. Both clean installs passed all 37 file checks. The Windows executable digest was `4E28903CFE6DCAA904306EF08D554FB59A66966E5F637332E9C43ADF4CCF1F34`. The server digest `A2AE8B20B1972EAFC0CA3A243E0ADC98C490773CC60ED44B4B9687E5A15DB5FF` matched across the build, archive and Docker image. The Linux cook processed 832 packages with zero reported errors or warnings. Image `qa-crest` is `sha256:b1d69812c7f121a6683e70b7a1fa85dc66f7fc1c82f67dcc67653ff4bb650fe9`. It ran as user 19001. All 14 offline checks passed along with a read-only CrestDuel startup and the `arena@1` capability check.

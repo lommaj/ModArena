@@ -4,6 +4,8 @@
 
 Double-click **ModArena**. Press Enter to play against bots, or choose the map, mode, score and time first. **ModArena Demo** is the separate editor launcher.
 
+For [solo Deathmatch](BotRivals.md), press **G** in setup, select **Solo opponents** and use **Left** or **Right**. Pick zero for an empty arena, one for a duel or up to four independent opponents. Each rival can score against the others. A rematch keeps the count and rotates the starting positions among multiple rivals.
+
 Use **Settings → Controls** to change movement, equipment, scoreboard, role and shop keys. Press **Apply** to keep the layout on this PC. The keys below describe the defaults. See [keyboard and mouse](Controls.md) for swaps and reset.
 
 To run a two-player room, open **ModArena Server** first. Press Enter for a room on this machine. Select a mode, map and target. Choose Y for custom settings to pick a profile, set the clock in minutes and switch low gravity, double jump, rocket jump and penetration independently. Zero minutes disables the clock. Freeze uses team elimination.
@@ -18,17 +20,28 @@ A cold start can take a few minutes. On the December 16 cold run, Docker took ab
 
 ## Portable copy
 
-The December 16 Windows Shipping build is in `D:\MA\ArenaPackages\Shipping\20261216-174559`. For another Windows PC, copy `ModArena-Windows.zip` and its checksum file. Compare `Get-FileHash .\ModArena-Windows.zip` with the hash below. Use **Extract All** into an empty directory and keep the entire Windows folder together. The ZIP includes the client. The host runs Docker separately.
+The December 16 Windows Shipping build is in `D:\MA\ArenaPackages\Shipping\20261216-181320`. For another Windows PC, copy `ModArena-Windows.zip` and its checksum file. Compare `Get-FileHash .\ModArena-Windows.zip` with the hash below. Use **Extract All** into an empty directory and keep the entire Windows folder together. The ZIP includes the client. The host runs Docker separately.
 
-- ZIP SHA-256 is `D369DAE4D131050738FE5E96AC78CDBC32FCE0109F9D6679CE34A85927BA303A`. The ZIP contains 525,813,169 bytes. The 37 extracted files total 636,224,467 bytes.
+- ZIP SHA-256 is `A07F6F5643AF28BF17EB6471B571C2D0FF5822BAB5EAD7EDD3B3B22F37333C26`. The ZIP contains 525,827,681 bytes. The 37 extracted files total 636,240,339 bytes.
 - Launch **Play ModArena.cmd** for local play. **Play Private.cmd** is the explicit private-network option. For a private invitation, the host selects LAN in the server launcher and enters both private IPv4 addresses. The guest uses Join server and enters the supplied host address with port 7777. The host can still use Join Docker server.
 - Only loopback was exercised. Two people on separate PCs, private-network connectivity and any local firewall policy still need independent verification. No firewall settings were changed. No public listing or port forwarding is required for local play.
 
-## Crest desktop release
+## Rivals desktop release
 
-**ModArena** and **ModArena Server** use Crest with Docker tag `player-cb3c1885e97f`. The previous shortcuts and selection are backed up under `Saved/LauncherBackups/20261216-180659-8960`. **ModArena Demo** still opens the editor version.
+**ModArena** and **ModArena Server** use the Rivals release with Docker tag `player-ffe879da80b5`. The previous shortcuts and pairing are under `Saved/LauncherBackups/20261216-183012-45348`. The separate **ModArena Demo** opens the editor. Use the packaged shortcuts together. This release includes [inactive profile recovery](Mods/CommunityVersions.md) and the [CrestDuel example](Mods/CatalogRecipe.md). [Player-hosted competing bots](ListenRivals.md) are in the subsequent editor build.
 
-For a first [CrestDuel](Mods/CatalogRecipe.md) match, copy the contents of `Windows\Examples\CrestDuel.json` from the extracted package into **Mods → Paste link or JSON**. Review and install it, then select it in Mods. Both clients and the host need the same recipe. The desktop build includes catalog selection. The new inactive list and solo rival changes are in development after this snapshot.
+| Check | Recorded result |
+| --- | --- |
+| Offline | 26 headless and 23 rendered samples with zero TCP listeners, UDP bindings or matching firewall events in `Saved/LocalShipping/20261216-182001-29004` and `20261216-182049-29004`. |
+| Solo | The default four-rival match passed. Two fresh installs passed duel and empty arena selections, return to setup and exit with no observed network endpoints. |
+| Profile | `Saved/ShippingProfile/20261216-182106-29004` passed six identity and 12 controls checks, including relaunch. |
+| Multiplayer | [Rivals](ShippingMatrix.md#rivals) passed a two-seat Docker room, third client refusal and replacement, both winners, mixed controls and a return to solo. |
+
+## Previous Crest desktop release
+
+**ModArena** and **ModArena Server** previously used Crest with Docker tag `player-cb3c1885e97f`. The previous shortcuts and selection are backed up under `Saved/LauncherBackups/20261216-180659-8960`. **ModArena Demo** still opens the editor version.
+
+For a first [CrestDuel](Mods/CatalogRecipe.md) match, copy the contents of `Windows\Examples\CrestDuel.json` from the extracted package into **Mods → Paste link or JSON**. Review and install it, then select it in Mods. Both clients and the host need the same recipe. Crest introduced catalog selection. The Rivals update added the inactive list and solo rival changes.
 
 | Check | Recorded result |
 | --- | --- |
@@ -199,7 +212,7 @@ The automated clients use scoped window input and local observation flags. These
 From PowerShell 7.4 or later in the project directory, run one of these commands. Add `-CheckOnly` to verify a pair without changing the shortcuts. The installer saves existing managed links under `Saved/LauncherBackups`. It leaves the editor launcher alone.
 
 ```powershell
-.\Tools\InstallPartyShortcuts.ps1 -PackageRoot "D:\MA\ArenaPackages\Shipping\20261216-174559" -Snapshot Overtime
+.\Tools\InstallPartyShortcuts.ps1 -PackageRoot "D:\MA\ArenaPackages\Shipping\20261216-181320" -Snapshot Overtime
 .\Tools\InstallPartyShortcuts.ps1 -PackageRoot "D:\MA\ArenaPackages\Shipping\20261216-161704" -Snapshot Reviewed
 .\Tools\InstallPartyShortcuts.ps1 -PackageRoot "D:\MA\ArenaPackages\Shipping\20261216-154550" -Snapshot RelaySix
 .\Tools\InstallPartyShortcuts.ps1 -PackageRoot "$HOME\ArenaPackages\Shipping\20261216-150905" -Snapshot SaltSix
