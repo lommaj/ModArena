@@ -2,7 +2,7 @@
 #include "SaltRun.h"
 #include "../Saltworks.h"
 #include "Engine/Engine.h"
-#include "Engine/GameInstance.h"
+#include "../ArenaInstance.h"
 #include "Engine/World.h"
 #include "Misc/AutomationTest.h"
 #include "Misc/ScopeExit.h"
@@ -24,7 +24,7 @@ bool FSaltSeriesTest::RunTest(const FString&)
             GEngine->DestroyWorldContext(World);
             World->DestroyWorld(false);
         };
-        Context.OwningGameInstance=NewObject<UGameInstance>(GEngine);
+        Context.OwningGameInstance=NewObject<UArenaInstance>(GEngine);
         World->SetGameInstance(Context.OwningGameInstance);
         FURL URL;
         URL.AddOption(TEXT("game=/Script/ModArena.SaltRunMode"));
@@ -78,6 +78,33 @@ bool FSaltSeriesTest::RunTest(const FString&)
         ASaltRunner* P[2]={Join(0),Join(1)};
         if(!Check(TEXT("two opposing seats"),P[0] && P[1] && Mode->Players.Num()==2 &&
             Phase("Buy","StartGame",20,2))) return false;
+        if(!*Option){
+            // Exercise the same row handlers as setup. A normal DM target of
+            // three must not select overtime when Salt is activated.
+            auto& Menu=*P[0];
+            Menu.FrontPage=0;
+            Menu.ChoiceMode=6;
+            Menu.GoalChoice=2;
+            if(!Check(TEXT("short default despite DM score limit"),
+                Menu.LobbyOptions(false,false).Contains(TEXT("?Target=2?")))) return false;
+            Menu.FrontAction(2,1);
+            const FString Solo=Menu.LobbyOptions(false,false),Host=Menu.LobbyOptions(true,false);
+            if(!Check(TEXT("extended bot and local room URLs"),Menu.bSaltSeries &&
+                Solo.Contains(TEXT("?Mode=SALTRUN?")) && Solo.Contains(TEXT("?Target=3?")) &&
+                Solo.EndsWith(TEXT("?Front=Match")) && Host.Contains(TEXT("?Target=3?")) &&
+                Host.Contains(TEXT("?Front=Room?listen?")))) return false;
+            Menu.RememberLobbySettings();
+            Menu.bSaltSeries=false;
+            Menu.RestoreLobbySettings();
+            if(!Check(TEXT("series survives lobby restoration"),Menu.bSaltSeries)) return false;
+            Menu.FrontAction(2,-1);
+            if(!Check(TEXT("short series is selectable"),!Menu.bSaltSeries &&
+                Menu.LobbyOptions(true,false).Contains(TEXT("?Target=2?")))) return false;
+            Menu.FrontAction(2,1);
+            Menu.FrontAction(1,1);
+            if(!Check(TEXT("switch back to base uses base target"),Menu.ChoiceMode==0 &&
+                Menu.LobbyOptions(false,false).Contains(TEXT("?Target=0?")))) return false;
+        }
         // The default series includes two winners on one side. Its team can
         // only score once, yet both members must receive the full payout.
         auto* Extra=!*Option?Join(0):nullptr;
