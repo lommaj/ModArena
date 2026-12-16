@@ -8,6 +8,9 @@ UCLASS()
 class ASaltSeatController : public APlayerController
 {
     GENERATED_BODY()
+#if WITH_DEV_AUTOMATION_TESTS
+    friend class FSaltSeatAdmissionTest;
+#endif
     friend class ASaltRunMode;
     virtual void PawnLeavingGame() override;
     virtual void ClientWasKicked_Implementation(const FText& KickReason) override;
@@ -101,6 +104,9 @@ UCLASS()
 class ASaltRunMode : public AArenaMode
 {
     GENERATED_BODY()
+#if WITH_DEV_AUTOMATION_TESTS
+    friend class FSaltSeatAdmissionTest;
+#endif
 public:
     ASaltRunMode();
     virtual void ConfigureMatch() override;

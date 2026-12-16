@@ -383,6 +383,7 @@ protected:
 private:
 #if WITH_EDITOR
     friend class FArenaBlueprintLifecycleTest;
+    friend class FSaltSeatAdmissionTest;
 #endif
     void StartLifecycle();
     void BeginLobbyGame();
