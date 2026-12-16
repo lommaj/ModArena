@@ -1,5 +1,6 @@
 #include "ArenaMode.h"
 #include "ArenaGear.h"
+#include "ArenaPortrait.h"
 #include "Engine/Canvas.h"
 #include "Engine/Engine.h"
 #include "Engine/World.h"
@@ -14,6 +15,8 @@ void AArenaHUD::DrawHUD()
     Super::DrawHUD();
     const auto* State=GetWorld()->GetGameState<AArenaState>();
     auto* Hero=Cast<AArenaRunner>(GetOwningPawn());
+    if(!Hero || !State || !State->bLobbyOpen || Hero->FrontPage!=7 || Hero->bFrontTravel)
+        ArenaPortrait::Release(this);
     if(!State || !Hero || !Hero->Scorecard() || !Canvas) return;
     if(State->bFromLobby){
         if(Hero->bFrontTravel || State->bLobbyOpen || Hero->bMenu){ DrawLobby(Hero,State); return; }

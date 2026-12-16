@@ -43,11 +43,20 @@ int32 ReadNumber(const TCHAR* Key,int32 Min,int32 Max)
     return Min;
 }
 
-void SetNumber(const TCHAR* Key,int32 Value)
+// A version is part of each saved and advertised key. Only these keys can
+// select a style. They never resolve to package or file names.
+struct FKit { const TCHAR* Id; const TCHAR* Label; };
+constexpr FKit Kits[]={
+    {TEXT("rook1_amber"),TEXT("Amber")},
+    {TEXT("rook1_jade"),TEXT("Jade")},
+    {TEXT("rook1_orchid"),TEXT("Orchid")},
+    {TEXT("rook1_ash"),TEXT("Ash")}
+};
+static_assert(UE_ARRAY_COUNT(Kits)==KitCount);
+int32 ResolveKit(const FString& Id)
 {
-    if(!GConfig) return;
-    GConfig->SetInt(Section,Key,Value,GGameUserSettingsIni);
-    GConfig->Flush(false,GGameUserSettingsIni);
+    for(int32 I=0;I<KitCount;++I) if(Id.Equals(Kits[I].Id,ESearchCase::CaseSensitive)) return I;
+    return INDEX_NONE;
 }
 
 int32 ParseChoice(const FString& Value,int32 Max,int32 Fallback)
@@ -82,22 +91,47 @@ FString Name()
     return TEXT("Player");
 }
 
-bool SaveName(const FString& Requested)
+const TCHAR* KitName(int32 Index){return Kits[Index>=0 && Index<KitCount?Index:0].Label;}
+const TCHAR* KitId(int32 Index){return Kits[Index>=0 && Index<KitCount?Index:0].Id;}
+int32 Team(){return ReadNumber(TEXT("Team"),-1,1);}
+int32 Style()
 {
-    if(!GConfig || !ValidName(Requested)) return false;
-    GConfig->SetString(Section,TEXT("Display"),*Requested,GGameUserSettingsIni);
+    FString Id;
+    if(GConfig && GConfig->GetString(Section,TEXT("Avatar"),Id,GGameUserSettingsIni))
+        return FMath::Max(ResolveKit(Id),0);
+    // Upgrade older profiles only when the player applies their next edit.
+    FString Legacy;
+    if(GConfig) GConfig->GetString(Section,TEXT("Style"),Legacy,GGameUserSettingsIni);
+    return ParseChoice(Legacy,KitCount-1,0);
+}
+bool FProfile::SetDisplay(const FString& Text)
+{
+    if(!ValidName(Text)) return false;
+    Display=Text;
+    return true;
+}
+void FProfile::Load()
+{
+    *this=FProfile();
+    Display=Name();
+    TeamPreference=Team();
+    Outfit=Style();
+}
+bool FProfile::Apply() const
+{
+    if(!GConfig || !ValidName(Display) || Outfit<0 || Outfit>=KitCount || TeamPreference < -1 || TeamPreference>1)
+        return false;
+    GConfig->SetString(Section,TEXT("Display"),*Display,GGameUserSettingsIni);
+    GConfig->SetInt(Section,TEXT("Team"),TeamPreference,GGameUserSettingsIni);
+    GConfig->SetInt(Section,TEXT("Style"),Outfit,GGameUserSettingsIni);
+    GConfig->SetString(Section,TEXT("Avatar"),KitId(Outfit),GGameUserSettingsIni);
     GConfig->Flush(false,GGameUserSettingsIni);
     return true;
 }
 
-int32 Team(){return ReadNumber(TEXT("Team"),-1,1);}
-int32 Style(){return ReadNumber(TEXT("Style"),0,3);}
-void CycleTeam(int32 Direction){SetNumber(TEXT("Team"),(Team()+4+Direction%3)%3-1);}
-void CycleStyle(int32 Direction){SetNumber(TEXT("Style"),(Style()+4+Direction%4)%4);}
-
 FString LoginOptions()
 {
-    return FString::Printf(TEXT("?ArenaAlias=%s?ArenaTeam=%d?ArenaStyle=%d"),*EncodeName(Name()),Team(),Style());
+    return FString::Printf(TEXT("?ArenaAlias=%s?ArenaTeam=%d?ArenaStyle=%d?ArenaAvatar=%s"),*EncodeName(Name()),Team(),Style(),KitId(Style()));
 }
 
 int32 PickTeam(const TArray<TObjectPtr<AArenaRunner>>& Members,const AArenaRunner* Joining)
@@ -128,7 +162,13 @@ FString AArenaMode::InitNewPlayer(APlayerController* NewPlayerController,const F
     }
     const FString Display=ArenaIdentity::UniqueName(Alias,Existing);
     Card->PreferredTeam=ArenaIdentity::ParseChoice(UGameplayStatics::ParseOption(Request,TEXT("ArenaTeam")),1,-1);
-    Card->RookStyle=ArenaIdentity::ParseChoice(UGameplayStatics::ParseOption(Request,TEXT("ArenaStyle")),3,0);
+    const bool Named=UGameplayStatics::HasOption(Request,TEXT("ArenaAvatar"));
+    const FString Legacy=UGameplayStatics::ParseOption(Request,TEXT("ArenaStyle"));
+    const int32 Choice=Named?ArenaIdentity::ResolveKit(UGameplayStatics::ParseOption(Request,TEXT("ArenaAvatar"))):
+        ArenaIdentity::ParseChoice(Legacy,ArenaIdentity::KitCount-1,INDEX_NONE);
+    if(Choice==INDEX_NONE && (Named || !Legacy.IsEmpty()))
+        UE_LOG(LogTemp,Warning,TEXT("PROFILE unknown outfit, applying default"));
+    Card->RookStyle=FMath::Max(Choice,0);
     // InitNewPlayer reads the first Name option. Supply the validated name
     // before registration, without displaying the client's default OS name.
     const FString Result=Super::InitNewPlayer(NewPlayerController,UniqueId,TEXT("?Name=")+Display+Options,Portal);
@@ -162,7 +202,17 @@ bool FArenaIdentityTest::RunTest(const FString& Parameters)
     TestEqual(TEXT("bad numeric"),ParseChoice(TEXT("1x"),1,-1),-1);
     TestEqual(TEXT("bad style"),ParseChoice(TEXT("4"),3,0),0);
     TestEqual(TEXT("valid style"),ParseChoice(TEXT("3"),3,0),3);
+    FProfile Draft;
+    TestTrue(TEXT("draft alias"),Draft.SetDisplay(TEXT("Juniper")));
+    TestFalse(TEXT("unsafe edit"),Draft.SetDisplay(TEXT("Bad?Name")));
+    TestEqual(TEXT("retained draft"),Draft.Display,FString(TEXT("Juniper")));
+    Draft.Outfit=KitCount;
+    TestFalse(TEXT("reject invalid selection"),Draft.Apply());
+    for(int32 I=0;I<KitCount;++I) TestEqual(TEXT("catalog round trip"),ResolveKit(KitId(I)),I);
+    TestEqual(TEXT("retired catalog"),ResolveKit(TEXT("rook0_amber")),INDEX_NONE);
+    TestEqual(TEXT("asset path refused"),ResolveKit(TEXT("/Game/Rigs/Rook")),INDEX_NONE);
     const FString Form=LoginOptions();
+    TestEqual(TEXT("advertised catalog key"),ResolveKit(UGameplayStatics::ParseOption(Form,TEXT("ArenaAvatar"))),Style());
     TestEqual(TEXT("login carries local alias"),DecodeName(UGameplayStatics::ParseOption(Form,TEXT("ArenaAlias"))),ArenaIdentity::Name());
     TestEqual(TEXT("login carries local team"),ParseChoice(UGameplayStatics::ParseOption(Form,TEXT("ArenaTeam")),1,-1),Team());
     TestEqual(TEXT("login carries local style"),ParseChoice(UGameplayStatics::ParseOption(Form,TEXT("ArenaStyle")),3,-1),Style());

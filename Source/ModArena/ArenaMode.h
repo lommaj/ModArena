@@ -9,6 +9,7 @@
 #include "ArenaLifecycle.h"
 #include "ArenaGear.h"
 #include "ArenaBotSupply.h"
+#include "ArenaIdentity.h"
 #include "ArenaMode.generated.h"
 
 // Numeric identities keep a server event unambiguous when players share a name.
@@ -296,6 +297,7 @@ public:
     bool bFrontFocus=false, bFrontTravel=false;
     int32 DressedTeam=-2,DressedStyle=-2;
     FString FrontNotice;
+    ArenaIdentity::FProfile ProfileDraft;
     float TravelAge=0;
     bool bSwitchMenu=false;
     int32 ChoiceBits=0;

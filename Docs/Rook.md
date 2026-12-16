@@ -1,6 +1,27 @@
 # Rook opponent
 
-Rook is the clothed human presentation for lobby match opponents. The jacket, boots, eyes, brows, hair and visible skin follow the existing mannequin skeleton. Shoulder webbing, contrast bands, a split rear chevron and paired breast stripes sit on the jacket. Free-for-all selects one of four kits by player or bot identity. Red and blue take precedence in team games. The variations use a common face shape and hairstyle. There is no player character picker in this pass.
+Rook is the clothed human presentation for lobby match opponents. The jacket, boots, eyes, brows, hair and visible skin follow the existing mannequin skeleton. Shoulder webbing, contrast bands, a split rear chevron and paired breast stripes sit on the jacket. Free-for-all selects one of four kits by player or bot identity. Red and blue take precedence in team games. The variations use a common face shape and hairstyle. The editor now provides a profile editor. TeamRooms includes the earlier four-outfit selector.
+
+## Player profile in the editor
+
+Choose **Settings → Player profile**. Use the arrows or click either side of an adjustable row. Rotate in 15-degree steps and switch between a full-length view and a head-and-shoulders portrait. Neutral, red and blue previews are separate from the preferred team. The host assigns the final team. Paste a display name with Ctrl+V. Apply saves the outfit, name and team preference together. Cancel discards edits, including Restore defaults.
+
+The local preview uses an isolated scene capture, the Rook gameplay mesh, the ordinary dressing code and an idle pose. It renders a new texture when the outfit, kit, angle or framing changes. Closing the page releases the capture. A server receives the versioned outfit key and maps it to a validated style index. It never loads a player-supplied asset path.
+
+| Outfit | Catalog key |
+| --- | --- |
+| Amber | `rook1_amber` |
+| Jade | `rook1_jade` |
+| Orchid | `rook1_orchid` |
+| Ash | `rook1_ash` |
+
+Earlier numeric profiles remain readable. Unknown catalog keys fall back to Amber. The new names reflect the existing neutral colors. All four use the same underlying character. Distinct silhouettes, hairstyles and team-specific shoulder and back symbols still need art and distance review.
+
+### Verification on December 16
+
+- `Tools/TestPlayerProfile.ps1` used isolated settings, tested menu input and pointer hit regions, saved a selection, canceled a reset and restored the selection in a second UE process. It also tested fallback for a retired key. See `Saved/ProfileReview/20261216-101806-32312`.
+- `Tools/PreviewPlayerProfile.ps1` ran the same journey with rendering and eight distinct views. The test samples the actual portrait render target and rejects missing, dark or repeated captures. This does not establish visual appeal or long-distance identification. See `Saved/ProfileReview/20261216-101821-32312`.
+- `Tools/TestLobby.ps1 Units` passed catalog, identifier, equipment and lobby checks. `Tools/TestPartyFlow.ps1 -DifferentRules` confirmed three distinct outfit choices through four rooms and three starts, including a switch from Deathmatch to Team Deathmatch. See `Saved/PartyProof/20261216-101836-22184`. These tests ran on editor module `F07AFC4B22ECCD18EAB317CFB9485E14F150F7C6773D3731FAA712CAB1911152`.
 
 ## Asset record
 

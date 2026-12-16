@@ -1,6 +1,8 @@
 #include "ArenaMode.h"
 #include "ArenaInstance.h"
 #include "ArenaIdentity.h"
+#include "ArenaPortrait.h"
+#include "Engine/Texture.h"
 #include "ArenaModBrowser.h"
 #include "Engine/Canvas.h"
 #include "Engine/Engine.h"
@@ -13,7 +15,8 @@ namespace ArenaFront
 {
 enum EAction { Start,Mode,Arena,Profile,Score,Clock,Switches,Mods,Host,Join,Free,Lab,Settings,Quit,Back,Leave,
     Ready,Port,Connect,Container,Address,Paste,Identity,Alias,Preference,Look,Pick,Enable,Disable,Import,Install,Remove,
-    RoomMode,RoomMap,ApplyRoom,CancelRoom,RoomBots,EndMatch,Reopen,RoomProfile,VoteYes=44,VoteNo,Bit=40,Setting=50 };
+    RoomMode,RoomMap,ApplyRoom,CancelRoom,RoomBots,EndMatch,Reopen,RoomProfile,VoteYes=44,VoteNo,Bit=40,Setting=50,
+    TurnKit=70,KitView,KitTeam,ApplyKit,DefaultKit };
 // A local host is bound to loopback. PrivateClient starts a client-only session
 // with an OS-selected adapter so that another PC on the LAN is reachable.
 static FString PendingLAN;
@@ -77,7 +80,7 @@ TArray<FOption> Rows(const AArenaRunner* H)
     const auto& B=H->ModBrowser;
     auto Add=[&](int Id,FString Name,FString Value=FString(),bool Adjust=false){
         const int I=Out.Num();
-        const float Pitch=H->FrontPage==4?48.f:H->FrontPage==1?52.f:59.f;
+        const float Pitch=H->FrontPage==4?48.f:(H->FrontPage==1 || H->FrontPage==7)?52.f:59.f;
         Out.Add({Id,Name,Value,88.f,181.f+I*Pitch,620.f,Pitch-6,Adjust});
     };
     switch(H->FrontPage){
@@ -180,11 +183,16 @@ TArray<FOption> Rows(const AArenaRunner* H)
         Add(Back,TEXT("Back"),TEXT("ESC")); break;
     case 7:{
         const TCHAR* Teams[]={TEXT("Auto balance"),TEXT("Red"),TEXT("Blue")};
-        const TCHAR* Looks[]={TEXT("Graphite"),TEXT("Ember"),TEXT("Frost"),TEXT("Moss")};
-        Add(Alias,TEXT("Paste name"),ArenaIdentity::Name());
-        Add(Preference,TEXT("Preferred team"),Teams[ArenaIdentity::Team()+1],true);
-        Add(Look,TEXT("Rook outfit"),Looks[ArenaIdentity::Style()],true);
-        Add(Back,TEXT("Back"),TEXT("ESC")); break;}
+        const auto& D=H->ProfileDraft;
+        Add(Look,TEXT("Rook outfit"),ArenaIdentity::KitName(D.Outfit),true);
+        Add(TurnKit,TEXT("Rotate"),FString::Printf(TEXT("%03d degrees"),D.Angle),true);
+        Add(KitView,TEXT("Camera"),D.CloseUp?TEXT("Portrait"):TEXT("Full length"),true);
+        Add(KitTeam,TEXT("Preview kit"),D.PreviewSide<0?TEXT("Neutral"):Teams[D.PreviewSide+1],true);
+        Add(Preference,TEXT("Preferred team"),Teams[D.TeamPreference+1],true);
+        Add(Alias,TEXT("Paste name"),D.Display);
+        Add(ApplyKit,TEXT("Apply profile"),TEXT("SAVE"));
+        Add(DefaultKit,TEXT("Restore defaults"));
+        Add(Back,TEXT("Cancel"),TEXT("ESC")); break;}
     case 6:
         Add(Pick,TEXT("Browse"),H->ModIndex<6?FString(Names[3+H->ModIndex]):Community(H),true);
         Add(Enable,TEXT("Use selected mod"));
@@ -196,11 +204,39 @@ TArray<FOption> Rows(const AArenaRunner* H)
     }
     return Out;
 }
+
+static int32 HitRow(const TArray<FOption>& Options,float U,float V,int32& Dir)
+{
+    for(int32 I=0;I<Options.Num();++I){
+        const auto& R=Options[I];
+        if(U>=R.X && U<R.X+R.W && V>=R.Y && V<R.Y+R.H){
+            Dir=R.Adjust && U<R.X+R.W*.55f?-1:1;
+            return I;
+        }
+    }
+    return INDEX_NONE;
 }
+}
+
+#if WITH_EDITOR
+namespace ArenaProfileProof
+{
+bool Click(AArenaRunner& Player,float U,float V)
+{
+    int32 Direction=1;
+    const int32 Row=ArenaFront::HitRow(ArenaFront::Rows(&Player),U,V,Direction);
+    if(Row==INDEX_NONE) return false;
+    Player.FrontRow=Row;
+    Player.FrontAction(Row,Direction);
+    return true;
+}
+}
+#endif
 
 void AArenaRunner::OpenFrontPage(int Page)
 {
     FrontPage=Page; FrontRow=0; FrontNotice.Reset();
+    if(Page==7) ProfileDraft.Load();
     if(Page==9 && GetNetMode()==NM_ListenServer){
         if(!ModBrowser) ModBrowser=MakeShared<FModBrowser>();
         ModBrowser->Refresh();
@@ -303,10 +339,23 @@ void AArenaRunner::FrontAction(int Row,int Direction)
     case Alias:{
         FString Proposed;
         FPlatformApplicationMisc::ClipboardPaste(Proposed);
-        FrontNotice=ArenaIdentity::SaveName(Proposed.TrimStartAndEnd())?TEXT("Display name saved."):TEXT("Use 1 to 20 letters, numbers, spaces, underscores or dashes.");
+        FrontNotice=ProfileDraft.SetDisplay(Proposed.TrimStartAndEnd())?TEXT("Apply profile to save your name."):TEXT("Use 1 to 20 letters, numbers, spaces, underscores or dashes.");
         break;}
-    case Preference: ArenaIdentity::CycleTeam(Direction); break;
-    case Look: ArenaIdentity::CycleStyle(Direction); break;
+    case Preference: ProfileDraft.TeamPreference=(ProfileDraft.TeamPreference+4+Direction%3)%3-1; break;
+    case Look: ProfileDraft.Outfit=(ProfileDraft.Outfit+ArenaIdentity::KitCount+Direction%ArenaIdentity::KitCount)%ArenaIdentity::KitCount; break;
+    case KitTeam: ProfileDraft.PreviewSide=(ProfileDraft.PreviewSide+4+Direction%3)%3-1; break;
+    case KitView: ProfileDraft.CloseUp=!ProfileDraft.CloseUp; break;
+    case TurnKit: ProfileDraft.Angle=(ProfileDraft.Angle+360+15*(Direction%24))%360; break;
+    case ApplyKit:
+        if(ProfileDraft.Apply()){
+            OpenFrontPage(1);
+            FrontNotice=TEXT("Profile saved for your next match.");
+        }else FrontNotice=TEXT("Check the profile name and outfit.");
+        break;
+    case DefaultKit:
+        ProfileDraft=ArenaIdentity::FProfile();
+        FrontNotice=TEXT("Default profile selected. Apply to save or cancel to keep your profile.");
+        break;
     case Settings: OpenFrontPage(1); break;
     case Quit: SelectMenu(15); break;
     case Back:
@@ -410,12 +459,8 @@ bool AArenaRunner::FrontInput(APlayerController* PC,AArenaState* S)
         const bool Press=Key(EKeys::LeftMouseButton);
         if(Press || Here!=MenuMouse){
             const float U=(X-W*.5f)/Scale+720, V=(Y-H*.5f)/Scale+405;
-            for(int I=0;I<N;++I){
-                const auto& R=Options[I];
-                if(U>=R.X && U<R.X+R.W && V>=R.Y && V<R.Y+R.H){
-                    FrontRow=I; Click=Press; if(R.Adjust && U<R.X+R.W*.55f) Dir=-1;
-                }
-            }
+            const int32 Hit=HitRow(Options,U,V,Dir);
+            if(Hit!=INDEX_NONE){FrontRow=Hit; Click=Press;}
         }
         MenuMouse=Here;
     }
@@ -459,6 +504,28 @@ void AArenaHUD::DrawLobby(AArenaRunner* H,const AArenaState* S)
         const bool Small=R.W<300;
         Text(R.Name,R.X+19,Mid,Small?21:23,R.W*(Small?.73f:.48f),Selected?Ink:White);
         Text(R.Adjust?TEXT("<   ")+R.Value+TEXT("   >"):R.Value,R.X+R.W-19,Mid,Small?16:20,R.W*(Small?.16f:.44f),Selected?Ink:Muted,true);
+    }
+    if(H->FrontPage==7){
+        const auto& D=H->ProfileDraft;
+        const auto Hue=D.PreviewSide==0?FLinearColor(1,.37f,.23f):D.PreviewSide==1?FLinearColor(.31f,.74f,1):Mint;
+        Box(784,32,566,739,FLinearColor(.006f,.012f,.021f,.96f));
+        Box(784,32,566,4,Hue);
+        const FString Heading=FString(ArenaIdentity::KitName(D.Outfit)).ToUpper();
+        Text(Heading,814,76,31,277,White);
+        Text(D.PreviewSide==0?TEXT("RED   /   A"):D.PreviewSide==1?TEXT("BLUE   /   B"):TEXT("NEUTRAL"),
+            1318,76,17,180,Hue,true);
+        if(auto* Picture=ArenaPortrait::Get(this,D.Outfit,D.PreviewSide,D.Angle,D.CloseUp))
+            DrawTexture(Picture,OX+875*K,OY+110*K,384*K,576*K,0,0,1,1,FLinearColor::White,BLEND_Opaque);
+        else Text(TEXT("Preview unavailable"),906,387,23,355,Muted);
+        for(int I=0;I<ArenaIdentity::KitCount;++I)
+            Box(951+I*60,699,52,4,I==D.Outfit?Hue:Tile);
+        Text(D.CloseUp?TEXT("PORTRAIT"):TEXT("FULL LENGTH"),814,736,15,170,Muted);
+        Text(FString::Printf(TEXT("ROOK    /    %02d OF %02d"),D.Outfit+1,ArenaIdentity::KitCount),1318,736,15,233,White,true);
+        Text(H->FrontNotice.IsEmpty()?FString(TEXT("CTRL + V   Paste name       The host balances teams.")):H->FrontNotice,
+            88,678,17,620,H->FrontNotice.IsEmpty()?Muted:Gold);
+        Box(88,710,620,1,Muted);
+        Text(TEXT("UP / DOWN   Navigate        LEFT / RIGHT   Adjust        ENTER   Select"),88,738,16,615,White);
+        return;
     }
     const int ModeIndex=H->FrontPage==6 && H->ModIndex<6?H->ModIndex+3:H->ChoiceMode;
     const bool Active=!S->bLobbyOpen || H->FrontPage==4;
@@ -517,11 +584,7 @@ void AArenaHUD::DrawLobby(AArenaRunner* H,const AArenaState* S)
             FString T=H->ModBrowser->Message;
             for(int I=0;I<3 && !T.IsEmpty();++I){Line(T.Left(53),3+I,Gold); T.RightChopInline(FMath::Min(53,T.Len()));}
         }
-    }else if(H->FrontPage==7){
-        Line(TEXT("Copy a display name and choose Paste name."),0,White);
-        Line(TEXT("Team balance takes priority over preference."),1,Muted);
-        Line(TEXT("Outfits retain team colors in team games."),2,Muted);
-        Line(TEXT("Changes apply when you next enter a game."),3,Gold);
+
     }else if(H->FrontPage==5){
         Line(TEXT("Docker    /    Two players, ready up together."),0,White);
         Line(PrivateClient()?TEXT("Copy the host's private IP and UDP port, then paste."):TEXT("Local room    /    Join another window on this PC."),1,Muted);
