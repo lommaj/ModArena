@@ -39,7 +39,9 @@ struct FJourney
         if(Fixed && Map!=(Mode==6?TEXT("Saltworks"):TEXT("Conduit"))) return false;
         MapIndex=Fixed?0:PlaylistMaps.IndexOfByKey(Map);
         if(MapIndex==INDEX_NONE || Fortress!=(MapIndex>=3)) return false;
-        Limit=Mode==6?320.f:Fortress?135.f:75.f;
+        // A contested Relay return on Cableworks can take several minutes.
+        // This watchdog only bounds the harness. The match still needs a real win.
+        Limit=Mode==8?610.f:Mode==6?320.f:Fortress?135.f:75.f;
         auto Repeat=[this](FKey Key,int32 Count){for(int32 I=0;I<Count;++I) Keys.Add(Key);};
         if(Mode>=3){
             Keys.Add(EKeys::M);

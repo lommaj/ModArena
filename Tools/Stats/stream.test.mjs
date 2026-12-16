@@ -215,6 +215,16 @@ test('round switch mask is bounded and session-owned', () => {
   assert.throws(() => validate({...mask(3), actor:1}));
 });
 
+test('relay role, support, counter and barrier events need individual actors and bounded values', () => {
+  for (const event of ['relay.role','relay.support','relay.assist','relay.counter','relay.absorb']) {
+    const [low,high] = event==='relay.absorb' ? [1,25] : [0,1];
+    const sample=(value,actor=256)=>({...rows[0], event, actor, value});
+    for (const n of [low,high]) assert.equal(validate(sample(n)).value,n);
+    for (const n of [low-1,high+1,1.25]) assert.throws(()=>validate(sample(n)));
+    assert.throws(()=>validate(sample(low,-1)));
+  }
+});
+
 test('equipment slot and armor event bounds', () => {
   for (const [event,lo,hi] of [['gear.use',0,8],['pickup.gear',1,8],['pickup.armor',1,25],['impact.armor',1,25]]) {
     const sample=value=>({...rows[0], event, actor:256, value});

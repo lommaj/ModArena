@@ -137,6 +137,7 @@ try {
     if($RuleProof -and !(Select-String 'SESSION switch proof complete' $logs[0] -Quiet)){throw 'Missing switch proof'}
     if($Directory -and (Get-Content -LiteralPath $path -Raw | ConvertFrom-Json).listed){throw 'Server did not unlist'}
     if($Relay -and !(Select-String 'RELAY roles verified' $logs[0] -Quiet)){throw 'Missing role check'}
+    if($Relay -and !$ServerBinary -and !(Select-String 'RELAY support verified both sides' $logs[0] -Quiet)){throw 'Missing support checks'}
     if($teams -and !(Select-String "SESSION team verified $Arena $Mode" $logs[0] -Quiet)){throw 'Missing team agreement'}
     if($Arena -in @('Sunlock','Cableworks')){
         foreach($log in $logs){

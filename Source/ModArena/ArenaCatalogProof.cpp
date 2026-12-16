@@ -26,7 +26,7 @@ static const FCase Route[]={
     {7,TEXT("surge"),TEXT("surge"),nullptr},
     {0,TEXT("arena"),TEXT("pulse"),nullptr}
 };
-enum class EStep { Setup, Browse, Activate, Launch, Inspect, Switch, Upgrade, Pause, Leave, Return, Done };
+enum class EStep { Setup, Browse, Activate, Launch, Inspect, Switch, Upgrade, Support, Pause, Leave, Return, Done };
 
 void Tick(AArenaState& S,float Dt)
 {
@@ -123,7 +123,16 @@ void Tick(AArenaState& S,float Dt)
             if(Salt->Credits!=2) return Fail(TEXT("trade balance"));
             Press(EKeys::Three);Go(EStep::Upgrade);break;
         }
+        if(Cast<ARelayRunner>(P)){Press(EKeys::E);Go(EStep::Support);break;}
         Press(EKeys::Escape);Go(EStep::Pause);break;
+    case EStep::Support:{
+        if(Age<.20f) return;
+        auto* Ward=CastChecked<ARelayRunner>(P);
+        if(!Ward->bWarden || Ward->Barrier!=25 || Ward->BarrierUntil<S.Elapsed+4.f ||
+           Ward->ReadyAt<S.Elapsed+13.f || Ward->SupportReady()) return Fail(TEXT("warden support input"));
+        UE_LOG(LogTemp,Display,TEXT("PACK relay key E confirmed barrier=25"));
+        Press(EKeys::Escape);Go(EStep::Pause);break;
+    }
     case EStep::Upgrade:
         if(Age<.22f) return;
         if(ArenaCatalog::Kit(P)!=2 || CastChecked<ASaltRunner>(P)->Credits || !CheckItem(TEXT("saltprism")))

@@ -107,7 +107,7 @@ foreach($mode in ($Modes.ToUpperInvariant()|Select-Object -Unique)){
     $bits=if($mode -eq 'SURGE'){2}else{0}
     $goal=if($TeamEquipment){10}elseif($mode -eq 'SALTRUN'){2}else{1}
     $team=$playlist -notin 'DM','INSTAGIB'
-    $seconds=if($TeamEquipment){150}else{switch($playlist){ CTF {100}; SALTRUN {240}; default {35} }}
+    $seconds=if($TeamEquipment){150}elseif($mode -eq 'RELAY'){610}else{switch($playlist){ CTF {100}; SALTRUN {240}; default {35} }}
     foreach($map in $maps){
         $dir=Join-Path $folder "$mode-$map"
         if($ReviewRun){
@@ -119,7 +119,7 @@ foreach($mode in ($Modes.ToUpperInvariant()|Select-Object -Unique)){
         $log="$dir\Game.log"
         $url="/Engine/Maps/Entry?game=/Script/ModArena.$($class)?Arena=$($map)?Profile=$($profile)?Mode=$($playlist)?Practice=0?Switches=$($bits)?Target=$($goal)?TimeLimit=600?Front=Match"
         if($Replay){$url='/Engine/Maps/Entry?game=/Script/ModArena.ArenaMode?Arena=PumpHouse?Front=Setup'}
-        $argsList=@("$root\ModArena.uproject",$url,'-game','-nullrhi','-NoShaderCompile','-NoLiveCoding',
+        $argsList=@("$root\ModArena.uproject",$url,'-game','-nullrhi','-NoShaderCompile','-NoLiveCoding','-NoMessaging','-DisablePlugins=ModelContextProtocol',
             '-ini:EditorPerProjectUserSettings:[/Script/ModelContextProtocol.ModelContextProtocolSettings]:bAutoStartServer=False','-MULTIHOME=127.0.0.1','-nosound','-NoSplash','-unattended','-nop4',
             '-UseFixedTimeStep','-FPS=60','-ArenaStats',"-UserDir=$dir","-AbsLog=$log")
         if($Replay){

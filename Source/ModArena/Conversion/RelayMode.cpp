@@ -1,4 +1,6 @@
 #include "RelayMode.h"
+#include "RelayInsignia.h"
+#include "RelayFilm.h"
 #include "../Fortress.h"
 #include "Engine/Canvas.h"
 #include "Engine/Engine.h"
@@ -16,36 +18,74 @@ void ARelayRunner::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLife
 {
     Super::GetLifetimeReplicatedProps(OutLifetimeProps);
     DOREPLIFETIME(ARelayRunner,bWarden);
+    DOREPLIFETIME(ARelayRunner,HasteUntil);
+    DOREPLIFETIME(ARelayRunner,BarrierUntil);
+    DOREPLIFETIME(ARelayRunner,Barrier);
+    DOREPLIFETIME_CONDITION(ARelayRunner,ReadyAt,COND_OwnerOnly);
 }
 
 void ARelayRunner::SelectRole_Implementation(bool Warden)
 {
     auto* Mode=GetWorld()->GetAuthGameMode<ARelayMode>();
-    if(!Mode || !Mode->Fortress || !Scorecard() || Health!=100 || !Mode->Match || Mode->Match->Winner>=0) return;
+    if(Warden==bWarden || !Mode || !Mode->Fortress || !Scorecard() || !Mode->Match ||
+       Mode->Match->Winner>=0 || !Mode->Players.Contains(this)) return;
     const int Side=Scorecard()->Team;
-    if(Side<0 || Side>1 || Mode->Match->Flags.Num()!=2 ||
-       Mode->Match->Flags[1-Side].Carrier==Scorecard()->GetPlayerId()) return;
-    for(const FVector& Start:Mode->Fortress->Spawns[Side]){
-        if(FVector::DistSquared(GetActorLocation(),Start)<=180.*180.){
+    if(Side<0 || Side>1 || Mode->Match->Flags.Num()!=2) return;
+    if(Health==100 && !Frozen && Mode->Match->Flags[1-Side].Carrier!=Scorecard()->GetPlayerId()){
+        for(const FVector& Start:Mode->Fortress->Spawns[Side]){
+            if(FVector::DistSquared(GetActorLocation(),Start)>180.*180.) continue;
+            Mode->ResetModeEffects(this,false);
             bWarden=Warden;
+            Mode->Record(TEXT("relay.role"),this,int32(Warden));
             ForceNetUpdate();
             return;
         }
     }
+    if(!Scorecard()->IsABot()) RoleDenied();
 }
 
 void ARelayRunner::Tick(float Dt)
 {
     Super::Tick(Dt);
+    RelayInsignia::Update(*this);
     auto* PC=Cast<APlayerController>(GetController());
-    if(!PC || !PC->IsLocalController() || bMenu) return;
+    const auto* State=GetWorld()->GetGameState<AArenaState>();
+#if WITH_EDITOR
+    if(State && Scorecard() && State->bFromLobby && State->Elapsed>.3f && State->Winner<0 &&
+       GetNetMode()==NM_Standalone && FParse::Param(FCommandLine::Get(),TEXT("RelayObserve"))){
+        const bool Show=Scorecard()->IsABot() && Health>0;
+        const int32 Sample=(int32(Show)<<2)|(int32(Health>0)<<1)|int32(bWarden);
+        if(Sample!=ReviewState){
+            if(!RelayInsignia::Verify(*this,Show)){
+                UE_LOG(LogTemp,Error,TEXT("RELAY dress failure id=%d role=%d show=%d"),Scorecard()->GetPlayerId(),int(bWarden),int(Show));
+            }else{
+                UE_LOG(LogTemp,Display,TEXT("RELAY dress id=%d role=%d show=%d alive=%d"),Scorecard()->GetPlayerId(),int(bWarden),int(Show),int(Health>0));
+            }
+            ReviewState=Sample;
+        }
+    }
+#endif
+    if(!PC || !PC->IsLocalController() || bMenu || !State || State->bLobbyOpen || State->Winner>=0 ||
+       bFrontTravel || Health<=0 || PC->IsInputKeyDown(EKeys::Tab)) return;
+    if(PC->WasInputKeyJustPressed(EKeys::E) && SupportReady()) ServerSupport();
     if(PC->WasInputKeyJustPressed(EKeys::One)) SelectRole(false);
     if(PC->WasInputKeyJustPressed(EKeys::Two)) SelectRole(true);
 }
 
 void ARelayMode::AdvanceMode(float Dt)
 {
-    if(!Fortress || Match->Flags.Num()!=2 || Match->Winner>=0 || (Recovery+=Dt)<1.f) return;
+#if WITH_EDITOR
+    RelayFilm::Tick(*this,Dt);
+#endif
+    if(!Fortress || Match->Flags.Num()!=2 || Match->Winner>=0) return;
+    for(auto& P:Players){
+        if(auto* R=Cast<ARelayRunner>(P.Get()); R && R->Barrier && R->BarrierUntil<=Match->Elapsed){
+            R->Barrier=0;
+            R->BarrierUntil=0;
+            R->ForceNetUpdate();
+        }
+    }
+    if((Recovery+=Dt)<1.f) return;
     Recovery=FMath::Fmod(Recovery,1.f);
     // A single pulse per defended base, even with multiple wardens.
     bool Active[2]={};
@@ -85,7 +125,50 @@ bool ARelayMode::CheckTeamRules(AArenaRunner* A,AArenaRunner* B)
     AdvanceMode(1.f);
     UE_LOG(LogTemp,Display,TEXT("RELAY friendly pulse=%d,%d"),W->Health,C->Health);
     if(W->Health!=100 || C->Health!=98) return false;
+    // Same-side support reaches both runners, never damages a teammate,
+    // and cannot refill an already spent barrier on a repeated request.
+    W->ServerSupport();
+    C->ServerSupport();
+    if(W->Barrier!=25 || C->Barrier!=25 || W->HasteUntil<=Match->Elapsed || C->HasteUntil<=Match->Elapsed ||
+       W->MovementScale()<1.f || C->MovementScale()<1.3f || W->SupportReady() || C->SupportReady()) return false;
+    HurtPlayer(C,10,W);
+    if(C->Barrier!=25 || C->Health!=98) return false;
     C->Scorecard()->Team=1;
+    HurtPlayer(C,10,W);
+    W->ServerSupport();
+    if(C->Barrier!=15 || C->Health!=98 || W->Barrier!=25) return false;
+    HurtPlayer(C,20,W);
+    if(C->Barrier || C->Health!=93 || C->BarrierUntil!=0) return false;
+    W->Grace=C->Grace=0;
+    const float Original=C->ReadyAt;
+    AlternateContact(W,C);
+    AlternateContact(C,W);
+    if(C->HasteUntil!=0 || C->ReadyAt!=Original-2.f || PlayerContact(W,true)!=67 ||
+       PlayerContact(C,true)!=52 || PlayerContact(W,false)!=43 || PlayerContact(C,false)!=23) return false;
+    // Recast with an enemy inside the radius. The first barrier has expired.
+    W->BarrierUntil=Match->Elapsed;
+    W->ReadyAt=0;
+    if(FilterDamage(W,30)!=30) return false;
+    W->ServerSupport();
+    if(C->Barrier || W->Barrier!=25) return false;
+    HurtPlayer(W,125,C);
+    if(W->Health || W->Barrier || W->HasteUntil || W->SupportReady()) return false;
+    ResetRunner(W);
+    ResetRunner(C);
+    W->SelectRole(false);
+    C->SelectRole(true);
+    if(W->bWarden || !C->bWarden || W->SupportReady() || C->SupportReady() ||
+       W->Barrier || C->Barrier || W->HasteUntil || C->HasteUntil) return false;
+    W->ServerSupport();
+    if(W->HasteUntil || C->HasteUntil) return false;
+    Match->Flags[1].Carrier=W->Scorecard()->GetPlayerId();
+    W->SelectRole(true);
+    if(W->bWarden) return false;
+    ReleaseFlags(W->Scorecard()->GetPlayerId(),true);
+    W->SelectRole(true);
+    C->SelectRole(false);
+    if(!W->bWarden || C->bWarden) return false;
+    UE_LOG(LogTemp,Display,TEXT("RELAY support verified both sides, cooldown, expiry, counters, friendly, carrier, death"));
     ResetRunner(W);
     ResetRunner(C);
     UE_LOG(LogTemp,Display,TEXT("RELAY roles verified"));
@@ -97,11 +180,40 @@ void ARelayHUD::DrawHUD()
     Super::DrawHUD();
     auto* P=Cast<ARelayRunner>(GetOwningPawn());
     auto* State=GetWorld()->GetGameState<AArenaState>();
-    if(!Canvas || !P || P->SettingsTimer>0 || P->bMenu || P->bCleanView || !State || State->Winner>=0) return;
-    if(State->bFromLobby && (State->bLobbyOpen || P->bFrontTravel || (PlayerOwner && PlayerOwner->IsInputKeyDown(EKeys::Tab)))) return;
-    const float Scale=FMath::Min(Canvas->SizeX/1440.f,Canvas->SizeY/810.f);
-    const FString RoleText=P->bWarden?TEXT("WARDEN   +5 HP/s at home flag"):TEXT("COURIER   +10% pace");
-    DrawRect({.01f,.012f,.02f,.82f},Canvas->SizeX*.5f-320*Scale,99*Scale,640*Scale,34*Scale);
-    DrawText(RoleText+TEXT("    |    At spawn     1 Courier    2 Warden"),FLinearColor::White,
-        Canvas->SizeX*.5f-306*Scale,106*Scale,GEngine->GetMediumFont(),Scale);
+    if(!Canvas || Canvas->SizeX<=0 || Canvas->SizeY<=0 || !P || P->SettingsTimer>0 || P->bMenu ||
+       P->bCleanView || P->Health<=0 || !State || State->Winner>=0 || State->bLobbyOpen || P->bFrontTravel ||
+       (PlayerOwner && PlayerOwner->IsInputKeyDown(EKeys::Tab))) return;
+    const float S=FMath::Min(Canvas->SizeX/1440.f,Canvas->SizeY/810.f);
+    const float X=Canvas->SizeX*.5f-318*S;
+    const FLinearColor Accent=P->bContrast?FLinearColor::Yellow:
+        (P->bWarden?FLinearColor(1,.72f,.21f):FLinearColor(.1f,1.f,.78f));
+    const FLinearColor Ink(.005f,.013f,.025f,P->bContrast?1.f:.93f);
+    const float Now=State->Elapsed;
+    const int32 Wait=FMath::Max(0,FMath::CeilToInt(P->ReadyAt-Now));
+    const FString RoleTitle=P->bWarden?TEXT("WARDEN  /  BASTION"):TEXT("COURIER  /  SWIFT");
+    const FString Ability=P->bWarden?TEXT("E   BARRIER"):TEXT("E   HASTE");
+    const FString Charge=State->Warmup>0?TEXT("WAIT"):Wait?FString::Printf(TEXT("%ds"),Wait):FString(TEXT("READY"));
+    FString Detail=P->bWarden?TEXT("RMB   Stop haste     /     Heal allies at home"):TEXT("RMB   Recover 2s on hit     /     +10% pace");
+    if(P->BarrierUntil>Now || P->HasteUntil>Now){
+        Detail.Reset();
+        if(P->HasteUntil>Now) Detail+=FString::Printf(TEXT("Haste   %ds     "),FMath::CeilToInt(P->HasteUntil-Now));
+        if(P->BarrierUntil>Now) Detail+=FString::Printf(TEXT("Shield   %d   /   %ds"),int(P->Barrier),FMath::CeilToInt(P->BarrierUntil-Now));
+    }
+    const bool Denied=P->DeniedUntil>GetWorld()->GetTimeSeconds();
+    if(Denied) Detail=TEXT("Return to spawn at full health without the flag");
+    auto Label=[&](const FString& T,float Left,float Top,float Max,float Height,FLinearColor Color){
+        float W,H;
+        GetTextSize(T,W,H,GEngine->GetMediumFont(),1);
+        const float FontScale=S*FMath::Min(Height/FMath::Max(1.f,H),Max/FMath::Max(1.f,W));
+        DrawText(T,Color,X+Left*S,Top*S-H*FontScale*.5f,GEngine->GetMediumFont(),FontScale);
+    };
+    DrawRect(Ink,X,82*S,636*S,54*S);
+    DrawRect(Accent,X,82*S,4*S,54*S);
+    Label(RoleTitle,15,98,206,17,Accent);
+    Label(Ability,248,98,164,17,FLinearColor::White);
+    Label(Charge,424,98,73,17,Accent);
+    Label(TEXT("1 Courier   2 Warden"),15,121,208,15,FLinearColor::White);
+    Label(Detail,248,121,374,15,Denied?FLinearColor::Yellow:FLinearColor::White);
+    DrawRect(FLinearColor(.06f,.12f,.17f),X+507*S,96*S,113*S,4*S);
+    DrawRect(Accent,X+507*S,96*S,113*S*P->SupportFraction(Now),4*S);
 }

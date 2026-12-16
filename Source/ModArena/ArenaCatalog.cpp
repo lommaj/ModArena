@@ -28,8 +28,8 @@ const FRow Salt[]={
     {TEXT("PRISM"),TEXT("saltprism"),0,150,{1,.07f,.45f},EForm::SaltPrism,TEXT("precision"),8000,0,4,30,100,true,TEXT("/Game/Pickups/Salt/SM_SaltPrism")}
 };
 const FRow Relay[]={
-    {TEXT("SWIFT"),TEXT("swift"),0,150,{.02f,.95f,.66f},EForm::Courier,TEXT("courier"),8000,0,0,36,105,false,TEXT("/Game/Pickups/Fixed/SM_Swift")},
-    {TEXT("BASTION"),TEXT("bastion"),0,150,{1,.68f,.12f},EForm::Warden,TEXT("warden"),8000,0,0,36,105,false,TEXT("/Game/Pickups/Fixed/SM_Bastion")}
+    {TEXT("SWIFT"),TEXT("swift"),0,120,{.02f,.95f,.66f},EForm::Courier,TEXT("courier"),8000,0,0,23,52,false,TEXT("/Game/Pickups/Fixed/SM_Swift")},
+    {TEXT("BASTION"),TEXT("bastion"),0,235,{1,.68f,.12f},EForm::Warden,TEXT("warden"),8000,0,0,43,67,false,TEXT("/Game/Pickups/Fixed/SM_Bastion")}
 };
 const FRow Beam[]={{TEXT("LANCE"),TEXT("lance"),0,670,{.29f,.38f,1},EForm::Beam,TEXT("instant"),8000,0,0,36,105,false,TEXT("/Game/Pickups/Fixed/SM_Lance")}};
 const FRow Freeze[]={{TEXT("RIME"),TEXT("rime"),0,150,{.1f,.84f,1},EForm::Frost,TEXT("freeze"),8000,0,0,36,105,false,TEXT("/Game/Pickups/Fixed/SM_Rime")}};
@@ -107,7 +107,7 @@ static bool Validate(const FString& Pack,TConstArrayView<FRow> Items,bool Assets
 
 static FString Fingerprint(const FString& Pack,TConstArrayView<FRow> Items)
 {
-    FString Canonical=TEXT("arena-kit-v2|")+Pack+TEXT("@1.0.0");
+    FString Canonical=TEXT("arena-kit-v2|")+Pack+(Pack=="relay"?TEXT("@1.1.0"):TEXT("@1.0.0"));
     for(int32 I=0;I<Items.Num();++I){
         const auto& R=Items[I];
         Canonical+=FString::Printf(TEXT("|%d,%s,%s,%s,%u,%s,%u,%u,%u,%u,%u,%u,%u,%d,%s"),I,

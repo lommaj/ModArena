@@ -140,6 +140,7 @@ void AArenaMode::ResetRunner(AArenaRunner* P)
     P->GetCharacterMovement()->StopMovementImmediately();
     P->GetCharacterMovement()->SetMovementMode(MOVE_Falling);
     P->SetActorLocation(Home,false,nullptr,ETeleportType::TeleportPhysics);
+    ResetModeEffects(P,true);
     const FRotator Facing(-4,(Alternate?Home.X>0:Side!=0)?180.:0.,0);
     if(auto* PC=Cast<APlayerController>(P->GetController())){
         PC->SetControlRotation(Facing);
@@ -171,12 +172,14 @@ void AArenaMode::HurtPlayer(AArenaRunner* P,int32 Damage,AArenaRunner* Attacker)
     if(!AllowContact(P) || P->Health<=0 || Damage<=0 || Match->Winner>=0 || Match->Warmup>0 || !P->Scorecard()) return;
     if(Attacker && Match->TeamGame() && Attacker->Scorecard() && Attacker->Scorecard()->Team==P->Scorecard()->Team) return;
     if(Match->FreezeGame() && P->Shield>0) return;
-    Damage=UArenaGear::Absorb(P,Damage);
+    Damage=FilterDamage(P,Damage);
+    if(Damage>0) Damage=UArenaGear::Absorb(P,Damage);
     if(Damage<=0){P->Feedback(2);return;}
     Record(TEXT("impact.damage"),P,FMath::Min(P->Health,Damage));
     P->Health=FMath::Max(0,P->Health-Damage);
     P->Feedback(2);
     if(P->Health) return;
+    ResetModeEffects(P,false);
     P->UpdateProtectionCue();
     if(Match->FreezeGame()){FreezeRunner(P,Attacker); return;}
     UArenaGear::ResetFor(P);

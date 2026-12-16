@@ -209,6 +209,8 @@ void AArenaMode::ResolveCore(ACharacter* Source,bool Heavy,FVector Start,FVector
         const bool Protected=(Origin!=255 || Match->bFromLobby) && Target->ProtectedNow();
         if(Target->Health>0 && !Protected){
             Who->Feedback(1);
+            if(Heavy && !Value && Who!=Target && Who->Scorecard() && Target->Scorecard() &&
+                Who->Scorecard()->Team!=Target->Scorecard()->Team) AlternateContact(Who,Target);
             HurtPlayer(Target,Value>0?Value:PlayerContact(Who,Heavy),Who);
         }else if(Announce) Who->Feedback(8);
         return;

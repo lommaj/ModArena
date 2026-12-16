@@ -2,6 +2,7 @@
 #include "ArenaGear.h"
 #include "ArenaMode.h"
 #include "Fortress.h"
+#include "Conversion/RelayMode.h"
 #include "Conversion/SaltRun.h"
 #include "Saltworks.h"
 #include "TimerManager.h"
@@ -193,12 +194,57 @@ struct FMember
     FArenaBotSupply Supply;
     FTeamTiming Timing;
     float Watch=0, Escape=0, NextShot=0, Scan=0, PlanDelay=0;
+    float SupportRetryAt=0;
     int32 Recoveries=0;
 #if WITH_EDITOR
     int32 LastRouteMask=-1, LastRecoveries=0;
 #endif
     TWeakObjectPtr<AArenaRunner> Focus;
 };
+
+// Ask the same spawn gate as a human. A retained role needs no RPC on revival.
+static void AssignRelayRole(ARelayRunner& P,bool Guard)
+{
+    P.SelectRole(Guard);
+    UE_LOG(LogTemp,Display,TEXT("TEAMAI relay role id=%d team=%d warden=%d"),
+        P.Scorecard()->GetPlayerId(),P.Scorecard()->Team,int32(P.bWarden));
+}
+
+// Called on the normal perception scan. Pair up for an opening push, then
+// save the next charge for contact, a flag run or a teammate carrying home.
+static void RelaySupport(AArenaMode& Mode,FMember& Member,ARelayRunner& P,bool Contact,bool Recover)
+{
+    const float Now=Mode.Match->Elapsed;
+    if(Now<Member.SupportRetryAt || !P.SupportReady()) return;
+    const int32 Team=P.Scorecard()->Team;
+    const auto& Away=Mode.Match->Flags[1-Team];
+    const auto Covered=[&](const ARelayRunner& Runner){
+        return P.bWarden?(Runner.Barrier>0 && Runner.BarrierUntil>Now):Runner.HasteUntil>Now;
+    };
+    int32 Partner=INDEX_NONE;
+    for(const auto& Other:Mode.Players){
+        const auto* Ally=Cast<ARelayRunner>(Other.Get());
+        if(!Ally || Ally==&P || !Ally->Scorecard() || Ally->Scorecard()->Team!=Team || Ally->Health<=0 || Ally->Frozen ||
+           Covered(*Ally) || FVector::DistSquared(P.GetActorLocation(),Ally->GetActorLocation())>600.*600.) continue;
+        if(Ally->Scorecard()->GetPlayerId()==Away.Carrier || Ally->GetVelocity().SizeSquared2D()>120.*120. || Contact){
+            FCollisionQueryParams Query(SCENE_QUERY_STAT(RelayBotAid),false,&P);
+            Query.AddIgnoredActor(Ally);
+            if(Mode.GetWorld()->LineTraceTestByChannel(P.GetActorLocation(),Ally->GetActorLocation(),ECC_Visibility,Query)) continue;
+            Partner=Ally->Scorecard()->GetPlayerId();
+            break;
+        }
+    }
+    const bool FlagRun=Away.Carrier==P.Scorecard()->GetPlayerId() || Recover || (!P.bWarden && Away.ReturnAt>0);
+    if(Partner==INDEX_NONE && (Covered(P) || (!Contact && !FlagRun))) return;
+    // Never retry a denied request every frame. On success SupportReady
+    // tracks the real cooldown, including reductions earned by a Courier.
+    Member.SupportRetryAt=Now+1.f;
+    P.ServerSupport();
+    if(P.ReadyAt>Now && Covered(P)){
+        UE_LOG(LogTemp,Display,TEXT("TEAMAI relay support id=%d team=%d warden=%d partner=%d t=%.3f"),
+            P.Scorecard()->GetPlayerId(),Team,int32(P.bWarden),Partner,Now);
+    }
+}
 
 static void Move(FMember& Bot,AArenaRunner* P,const FNetwork& Graph,const FVector& Goal,float Dt,const UArenaGearPool* Supplies)
 {
@@ -301,7 +347,7 @@ struct FArenaTeamBotSession
     int32 Revivals=0;
     int32 Crossing=0, Fall=0;
     float Depart=0;
-    bool Routes=false;
+    bool Routes=false, Relay=false;
     bool Test=false, Defense=false, Took=false, Dropped=false, Returned=false;
 #if WITH_EDITOR
     bool ObserveRoutes=false;
@@ -430,8 +476,10 @@ void AArenaMode::UpdateTeamBots(float Dt)
         auto& S=*TeamBots;
         S.Defense=!Listen && Capture && FParse::Param(FCommandLine::Get(),TEXT("TeamBotDefense"));
         S.Test=S.Defense || (!Listen && FParse::Param(FCommandLine::Get(),TEXT("TeamBotTest")));
+        S.Relay=!S.Test && Capture && Fortress && IsA<ARelayMode>();
 #if WITH_EDITOR
-        S.ObserveRoutes=Capture && !Listen && !S.Test && FParse::Param(FCommandLine::Get(),TEXT("PlaylistProof"));
+        S.ObserveRoutes=Capture && !Listen && !S.Test && (FParse::Param(FCommandLine::Get(),TEXT("PlaylistProof")) ||
+            (S.Relay && FParse::Param(FCommandLine::Get(),TEXT("RelayObserve"))));
 #endif
         if(!S.Test && FParse::Param(FCommandLine::Get(),TEXT("NoTeamBots"))) return;
         S.Routes=Fortress && Capture && S.Test && !S.Defense && FParse::Param(FCommandLine::Get(),TEXT("FortressRoutes"));
@@ -493,6 +541,7 @@ void AArenaMode::UpdateTeamBots(float Dt)
             Players.Add(P);
             Record(TEXT("participant.join"),P,Side);
             ResetRunner(P);
+            if(S.Relay) AssignRelayRole(*CastChecked<ARelayRunner>(P),Guard);
             if(Strafe) P->GetMesh()->PlayAnimation(Strafe,true);
             auto& Member=S.Members.AddDefaulted_GetRef();
             Member.Pawn=P;
@@ -589,6 +638,7 @@ void AArenaMode::UpdateTeamBots(float Dt)
             Member.Planned=false;
             continue;
         }
+        auto* RelayPawn=S.Relay?CastChecked<ARelayRunner>(P):nullptr;
         if(Member.Down){
             ++S.Revivals;
             Member.Down=false;
@@ -596,6 +646,7 @@ void AArenaMode::UpdateTeamBots(float Dt)
             Member.Watch=Member.Escape=0;
             Member.Last=P->GetActorLocation();
             P->StopJumping();
+            if(RelayPawn && RelayPawn->bWarden!=Member.Guard) AssignRelayRole(*RelayPawn,Member.Guard);
         }
         const int Side=P->Scorecard()->Team, Enemy=1-Side;
         const FVector At=P->GetActorLocation();
@@ -606,6 +657,7 @@ void AArenaMode::UpdateTeamBots(float Dt)
         if((Member.Scan-=Dt)<=0){
             Member.Scan=TeamDM?Member.Timing.Scan(bHard):.095f;
             auto* Target=Engage?VisibleEnemy(*this,P,Side,Thief):nullptr;
+            if(RelayPawn) RelaySupport(*this,Member,*RelayPawn,Target!=nullptr,Recover);
             if(Target!=Member.Focus.Get()){
                 Member.Focus=Target;
                 const float Reaction=TeamDM?Member.Timing.React(bHard):((Salt || Ice)?.52f:.22f)+P->Slot*.038f;
@@ -632,7 +684,10 @@ void AArenaMode::UpdateTeamBots(float Dt)
                 Goal=Match->Flags[Side].Position;
                 if(Thief>=0) Goal.Z-=88;
             }
-            else if(Member.Guard) Goal=HomeFlags[Side]+FVector(0,-220,0);
+            // While an ally carries, cover the return instead of running to
+            // an empty enemy stand. Leave the flag itself clear for scoring.
+            else if(Member.Guard || (RelayPawn && Match->Flags[Enemy].Carrier>=0))
+                Goal=HomeFlags[Side]+FVector(0,-220,0);
             else Goal=HomeFlags[Enemy];
             if(!Member.Guard && !Carrying && !Recover && Match->Flags[Enemy].ReturnAt>0)
                 Goal=Match->Flags[Enemy].Position;
@@ -690,12 +745,17 @@ void AArenaMode::UpdateTeamBots(float Dt)
             const int32 Before=Target->Health;
             if(auto* Gear=P->FindComponentByClass<UArenaGear>())
                 Gear->SelectForBot(FVector::Distance(At,Target->GetActorLocation()));
-            P->ServerPulse(Prism || S.Defense || (Member.Guard && Thief>=0));
+            // A Warden can stop a sprint. A Courier can earn back time
+            // toward the next team haste while support is cooling down.
+            const auto* Rival=RelayPawn?Cast<ARelayRunner>(Target):nullptr;
+            const bool Counter=Rival && (RelayPawn->bWarden?Rival->HasteUntil>Match->Elapsed:
+                RelayPawn->ReadyAt>Match->Elapsed+2.f);
+            P->ServerPulse(Prism || S.Defense || (Member.Guard && Thief>=0) || Counter);
             if(Target->Health<Before) ++S.Contacts;
             // This schedules the bot's next attempt. ServerPulse still owns
             // the equipment cooldown, inventory validation and charge spend.
             Member.NextShot=TeamDM?Member.Timing.Followup(bHard):
-                (Prism || Member.Guard || Match->BeamGame())?.68f:.38f+P->Slot*.032f;
+                (Prism || Member.Guard || Counter || Match->BeamGame())?.68f:.38f+P->Slot*.032f;
         }
         if(S.Test && S.Time>=S.NextLog){
             UE_LOG(LogTemp,Display,TEXT("TEAMAI slot=%d at=%s goal=%s remaining=%d recoveries=%d hp=%d"),
