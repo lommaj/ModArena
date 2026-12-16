@@ -44,6 +44,8 @@ Field adds fine grain, a vignette, subtle color fringing and a cooler grade. Cle
 
 Open **Escape → Practice bots** to change between Normal and Hard during a solo round. The choice lasts through map changes and lab visits. F5 starts Free Run without bots. Select **Reticle → Contrast** for a yellow center on bright backgrounds. A miss appears near the reticle, a frag near the score and health changes above your vitals.
 
+**Escape → Render scale** cycles between Auto, TSR 50% and Native 100% on supported Windows clients. Auto leaves the decision to Unreal. At 3840 × 2160, TSR 50% renders the scene at 1920 × 1080 and keeps the HUD at 3840 × 2160. Native 100% renders both at the output resolution. The choice persists across sessions and leaves frame timing uncapped. [View the measured performance](Docs/Performance.md).
+
 On a compatible Windows client, select **Escape → NVIDIA Reflex → On**. The preference is saved and normal rendering stays uncapped. [NVIDIA settings and measurements](Docs/NVIDIA.md) cover supported hardware, fallback behavior and the planned 1080p to 4K DLSS test. This build does not include DLSS.
 
 ## Build and verify

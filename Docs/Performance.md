@@ -110,3 +110,11 @@ The table converts the warm median frame interval to FPS. Within each cell, Qual
 | 3840 × 2160 with TSR at 50% | 95.2 / 100.6 | 101.4 / 106.3 |
 
 The 50% row measured 1920 × 1080 at the scene pass and 3840 × 2160 at the HUD. Native input matched the HUD in the other rows. The 8,950 paired observations showed no change in dimensions within a run. These are separate camera runs per configuration on a single machine. No gameplay frame limit, dynamic resolution, DLSS or frame generation was active. The first run had a cold peak of 227 ms. The warm results cannot predict startup, full multiplayer load, display latency or image quality during combat. This comparison supplies measurements without setting targets.
+
+## Saved render scale
+
+In the 20261215-213001 Windows review build use **Escape → Render scale** to select Auto, TSR 50% or Native 100%. The setting applies to the local client only. It changes the 3D render size within the selected output. A 1440 × 810 window remains 1440 × 810. Start the packaged game with `-windowed -ResX=3840 -ResY=2160` on a suitable display for a 4K window. Render scale and Quality / Competitive can be selected separately. The desktop shortcut keeps the original launch parameters.
+
+The packaged check started with a fresh user folder. On this system Auto selected a 1920 × 1080 scene at a 3840 × 2160 output. This depends on Unreal's display-based selection. Explicit TSR 50% matched that input and persisted on the other map. Native 100% selected a 3840 × 2160 scene both immediately and after relaunch. Returning to Auto restored the original render size and setting, including on the next launch. The 75% console override remained at 2880 × 1620. The menu reported Unavailable for an external override and for a renderer-free launch. No step changed the player's own settings.
+
+Reproduce with `./Tools/TestRenderScale.ps1 -PackageRoot <job>`. The nine launches are documented in the local Saved/ScaleChecks/20261215-213302-20628 folder. The eight graphics runs each checked 181 scene and HUD pairs. The HUD remained 3840 × 2160 in every one. This fixed-step test checks dimensions and persistence. Use the separate uncapped comparison for performance.

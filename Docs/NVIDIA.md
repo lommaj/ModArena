@@ -50,3 +50,14 @@ The first 1.5 seconds form the cold interval. Each survey makes three synchronou
 ```
 
 Use the newly printed performance folder for a repeat. The analysis rejects runs where the Unreal log counter wraps or the three captures cannot be mapped to warm frames.
+
+## Render scale regression check
+
+The Windows client 20261215-213001 passed TestReflex on both arenas with the default 150% workload. The menu restored the saved preference on relaunch, returned to Off and handled NullRHI. Each rendered step reported 360 valid samples. The figures are median simulation-to-render completion times in milliseconds.
+
+| Arena | Off | Enabled | Relaunch | Disabled again | Local Saved/Reflex folder |
+| --- | ---: | ---: | ---: | ---: | --- |
+| Pump House | 51.95 | 21.95 | 21.89 | 51.42 | 20261215-213436-28324 |
+| Spillway | 41.65 | 19.02 | 18.79 | 43.00 | 20261215-213524-28324 |
+
+This workload uses a 1080p window. Separate [4K render scale tests](Performance.md#saved-render-scale) verify the scene and HUD sizes. Reflex with DLSS still needs testing.

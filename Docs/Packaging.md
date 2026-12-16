@@ -52,3 +52,9 @@ Launch **Play ModArena.cmd** from `$HOME\ArenaPackages\20261215-205845\Archive\W
 The eight launch cases passed headlessly and again rendered. Both fortress studies reported the new instance batches and captured all six reference positions. The menu switched difficulty, traveled to the other map, returned from the lab and entered Free Run without opponents. All six arena and profile combinations exercised the simultaneous cue check and verified seven distinct generated sounds. See the [native 4K report](NVIDIA.md) for the separate GPU measurements.
 
 The client was packaged from 5b290d2. Benchmark metadata records the checkout at collection time and the tested executable hash. The only source change between the archived client and e6de66a is the identifier of the 24 kHz audio constant. The server compiler combines source files, so it required this unique name. The value, generated samples and network messages are identical.
+
+## Optional 4K client review
+
+Open `$HOME\ArenaPackages\20261215-213001\Play ModArena 4K.cmd` to request a 3840 × 2160 window on a suitable display. Keep the launcher beside the Archive folder. The ordinary launcher inside Archive remains 1440 × 810. Choose **Escape → Render scale** to compare Auto, TSR 50% and Native 100%. The choice persists across launches, so return to Auto to restore Unreal's selection.
+
+This client passed eight headless launches, the practice menu check, [nine scaling cases](Performance.md#saved-render-scale) and [Reflex on both arenas](NVIDIA.md#render-scale-regression-check). The companion launch command was checked against the ordinary launcher. The 4K measurements used automated sessions. The previous multiplayer package and server remain in place.

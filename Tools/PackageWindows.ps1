@@ -125,6 +125,8 @@ foreach($entry in $entries.GetEnumerator()){
     $command='start "" "%~dp0ModArena.exe" "/Engine/Maps/Entry?game=/Script/ModArena.'+$entry.Value+'" -windowed -ResX=1440 -ResY=810 -NoSplash'
     @('@echo off',$command) | Set-Content -LiteralPath "$windows\$($entry.Key).cmd" -Encoding ascii
 }
+$launcher4K='start "" "%~dp0Archive\Windows\ModArena.exe" "/Engine/Maps/Entry?game=/Script/ModArena.'+$entries['Play ModArena']+'" -windowed -ResX=3840 -ResY=2160 -NoSplash'
+@('@echo off',$launcher4K) | Set-Content -LiteralPath "$job\Play ModArena 4K.cmd" -Encoding ascii
 Get-ChildItem -LiteralPath $windows -File -Recurse | Sort-Object FullName | ForEach-Object {
     "$((Get-FileHash -LiteralPath $_.FullName).Hash) $([io.path]::GetRelativePath($job,$_.FullName))"
 } | Set-Content "$job\archive-sha256.txt"
