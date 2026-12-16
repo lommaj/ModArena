@@ -180,17 +180,35 @@ void AArenaMode::RunBotTest(float Dt)
 
 void AArenaMode::RunBotMatch(float Dt)
 {
+    // Keep the original stationary regression intact. The alternate fixture
+    // crosses the home lane repeatedly and gives opponents time to respond.
+    static const bool Patrol=FParse::Param(FCommandLine::Get(),TEXT("BotPatrol"));
     auto* P=Players[0].Get();
     P->bPractice=true;
     if(Match->Winner>=0 || Match->Elapsed>100){
         UE_LOG(LogTemp,Display,TEXT("BOT result map=%s profile=%s hard=%d seed=%d time=%.2f score=%d deaths=%d recoveries=%d stuck=%.2f pickups=%d"),
             *Match->Layout,*Match->Rules.Title,bHard,Seed,Match->Elapsed,P->Scorecard()->Frags,P->Scorecard()->Deaths,BotRecoveries,StuckTime,BotPickups);
-        if(Match->Winner<0 || P->Scorecard()->Frags!=Match->Rules.Goal) UE_LOG(LogTemp,Error,TEXT("BOT match goal failed"));
+        if(Patrol){
+            UE_LOG(LogTemp,Display,TEXT("BOT patrol crossings=%d"),Leg);
+            if(!Leg) UE_LOG(LogTemp,Error,TEXT("BOT patrol did not leave start"));
+        }
+        if(Match->Winner<0 || (!Patrol && P->Scorecard()->Frags!=Match->Rules.Goal)) UE_LOG(LogTemp,Error,TEXT("BOT match goal failed"));
         FPlatformMisc::RequestExit(false);
         return;
     }
-    if(Match->Warmup>0 || P->Health<=0 || (CheckTime-=Dt)>0) return;
-    CheckTime=.36f;
+    if(Match->Warmup>0 || P->Health<=0) return;
+    if(Patrol){
+        const float Side=Leg%2?-1.f:1.f;
+        const float Offset=P->GetActorLocation().Y-Spawn.Y;
+        if(Side*Offset>=650.f) ++Leg;
+        // Brief pauses at each end create repeatable turns and exposure.
+        const float Direction=Leg%2?-1.f:1.f;
+        if(Side!=Direction) Stage=36;
+        if(Stage>0) --Stage;
+        else P->AddMovementInput(FVector(0,Direction,0),1,true);
+    }
+    if((CheckTime-=Dt)>0) return;
+    CheckTime=Patrol?.86f:.36f;
     const FVector Eye=P->Eyes->GetComponentLocation();
     for(int i=0;i<Bots.Num();++i){
         if(Stats[i].HP<=0) continue;

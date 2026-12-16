@@ -193,3 +193,20 @@ The clients then loaded Pump House and checked the base runner and state classes
 `./Tools/TestArena.ps1 -Map PumpHouse,Spillway,Foundry` checks each arena under Foundry and Orbit. Pump House and Spillway exercise glass contact with penetration disabled and enabled. The same pressure origin reaches the near face of the pane, while a point below the solid floor receives zero transmission. The test cycles the pane after the pressure wave, verifies that the replacement has no active ring, sparks, flare or released fragments, and checks a single death on two consecutive contacts. The Foundry training room has no pane and exercises the fallback path. The local lab retains the separate breakable timber and case shielding model.
 
 The multiplayer Deathmatch test separately checks remote cleanup on the rematch. The window, bot pose, removed regions and soft fragments must reset on both clients before they acknowledge the next round.
+
+## Seeded practice measurements
+
+Run `./Tools/TestBotBalance.ps1 -PackageRoot <job>` for the stationary reference or `./Tools/TestBotBalance.ps1 -Patrol -Seed 7919` on the rebuilt editor for the moving case. The script uses 60 simulated steps per second, stores isolated settings, game logs and ordered events for each match and writes Matches.csv under Saved/Balance. Each row checks the final goal against the round result and compares the actual frag events with the reported player score and deaths. The default stationary case uses three seeds, 7919, 104729 and 65537. F5 or **Free run** removes opponents for movement practice.
+
+The 24 stationary matches in Windows build 20261215-200125 all finished with no bot stalls. The scripted player took exactly 14 damage each time and won 12–0 on Foundry and 8–0 on Orbit. The player aims at a visible target every 0.36 s. Those wins reflect the script's precision. The moving case uses the usual input path, changes direction on both sides of the home lane, pauses for 36 steps at each end and tries an action every 0.86 s. Neither fixture changes normal gameplay.
+
+The moving case completed 13–18 crossings per match. The table shows Normal / Hard for seed 7919. Each recovery adds the preceding 0.65 s observation interval to the stall counter. The metric measures low displacement over that interval and may also count a rapid direction change.
+
+| Arena | Profile | Damage received | Bot pickups | Stall seconds | Score margin |
+| --- | --- | ---: | ---: | ---: | ---: |
+| Pump House | Foundry | 70 / 70 | 3 / 3 | 0 / 1.30 | 12 / 12 |
+| Pump House | Orbit | 42 / 70 | 0 / 1 | 0 / 0.65 | 8 / 8 |
+| Spillway | Foundry | 56 / 42 | 3 / 4 | 0.65 / 0 | 12 / 12 |
+| Spillway | Orbit | 28 / 14 | 1 / 2 | 0 / 1.30 | 8 / 8 |
+
+All eight moving matches finished. In this run Hard bots used more pickups in Spillway but inflicted less damage. The scripted runner still won without dying. Difficulty tuning needs a comparison against human movement.
