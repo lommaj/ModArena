@@ -9,6 +9,19 @@ namespace ArenaResults
 {
 constexpr int32 PerPage=16;
 constexpr float Left=168, Width=1104;
+enum class EResultAction { None, Rematch, Leave, Quit };
+
+int32 PageCount(int32 Rows) {return FMath::Max(1,FMath::DivideAndRoundUp(Rows,PerPage));}
+
+struct FRankPage
+{
+    int32 Pages,Page,Start,Count,Columns,Stride;
+    FRankPage(int32 Rows,int32 Requested,bool Live)
+        : Pages(PageCount(Rows)), Page(Live?0:FMath::Clamp(Requested,0,Pages-1)),
+          Start(Page*PerPage), Count(FMath::Min(Rows-Start,Live?32:PerPage)),
+          Columns(Rows>8?2:1), Stride(FMath::Max(1,FMath::DivideAndRoundUp(Count,Columns))) {}
+};
+
 struct FResultBox
 {
     float X,Y,W,H;
@@ -18,10 +31,29 @@ struct FResultBox
 struct FResultScreen
 {
     float S,Ox,Oy;
+    ENetMode Mode;
     int32 Actions;
     FResultScreen(float W,float H,ENetMode Net)
         : S(FMath::Min(W/1440.f,H/810.f)), Ox((W-1440*S)*.5f), Oy((H-810*S)*.5f),
-          Actions(Net==NM_Standalone || Net==NM_ListenServer ? 3 : 2) {}
+          Mode(Net), Actions(Net==NM_Standalone || Net==NM_ListenServer ? 3 : 2) {}
+    EResultAction Action(int32 Index) const
+    {
+        if(Index==Actions-1) return EResultAction::Quit;
+        if(Index==Actions-2) return EResultAction::Leave;
+        if(Index==0 && Actions==3) return EResultAction::Rematch;
+        return EResultAction::None;
+    }
+    const TCHAR* Label(int32 Index) const
+    {
+        switch(Action(Index)){
+        case EResultAction::Rematch: return Mode==NM_ListenServer?TEXT("REOPEN ROOM"):TEXT("REMATCH");
+        case EResultAction::Leave:
+            if(Mode==NM_ListenServer) return TEXT("CLOSE ROOM");
+            return Mode==NM_Client?TEXT("LEAVE FOR LOBBY"):TEXT("RETURN TO LOBBY");
+        case EResultAction::Quit: return TEXT("QUIT GAME");
+        default: return TEXT("");
+        }
+    }
     FResultBox Button(int32 Index) const
     {
         constexpr float Gap=14;
@@ -29,6 +61,45 @@ struct FResultScreen
         return {Left+Step*Index,622,Step-Gap,62};
     }
     FResultBox Page(int32 Dir) const {return {Dir<0?1074.f:1224.f,566,48,38};}
+
+    // Read one frame. Hit testing and the HUD share both geometry and authority.
+    EResultAction Input(int32& Row,int32& PageIndex,int32 Rows,bool Opening,
+        const FVector2D* Pointer,FVector2D& Previous,TFunctionRef<bool(FKey)> Key) const
+    {
+        if(Opening){
+            // Swallow the shot that ended play, including a held pointer over Quit.
+            Row=PageIndex=0;
+            if(Pointer) Previous=*Pointer;
+            return EResultAction::None;
+        }
+        const int32 Last=PageCount(Rows)-1;
+        if(Row<0 || Row>=Actions) Row=0;
+        PageIndex=FMath::Clamp(PageIndex,0,Last);
+        if(Key(EKeys::Escape)) return EResultAction::Leave;
+        if(Key(EKeys::R) && Actions==3) return EResultAction::Rematch;
+        if(Pointer && S>0){
+            const bool Click=Key(EKeys::LeftMouseButton),Moved=*Pointer!=Previous;
+            Previous=*Pointer;
+            if(Click || Moved){
+                const float U=(Pointer->X-Ox)/S,V=(Pointer->Y-Oy)/S;
+                for(int32 I=0;I<Actions;++I) if(Button(I).Contains(U,V)){
+                    Row=I;
+                    if(Click) return Action(I);
+                }
+                if(Click){
+                    if(Last>0) for(int32 Dir:{-1,1}) if(Page(Dir).Contains(U,V))
+                        PageIndex=FMath::Clamp(PageIndex+Dir,0,Last);
+                    // A click on standings cannot also activate a focused button.
+                    return EResultAction::None;
+                }
+            }
+        }
+        if(Key(EKeys::PageUp) || Key(EKeys::MouseScrollUp)) PageIndex=FMath::Max(0,PageIndex-1);
+        if(Key(EKeys::PageDown) || Key(EKeys::MouseScrollDown)) PageIndex=FMath::Min(Last,PageIndex+1);
+        if(Key(EKeys::Left) || Key(EKeys::Up) || Key(EKeys::A)) Row=(Row+Actions-1)%Actions;
+        if(Key(EKeys::Right) || Key(EKeys::Down) || Key(EKeys::D) || Key(EKeys::Tab)) Row=(Row+1)%Actions;
+        return (Key(EKeys::Enter) || Key(EKeys::SpaceBar))?Action(Row):EResultAction::None;
+    }
 };
 
 struct FResultEntry
@@ -61,6 +132,22 @@ TArray<FResultEntry> Roster(const AArenaState* State,const AArenaPlayer* Me)
     return Out;
 }
 
+void Rank(TArray<FResultEntry>& Rows,int32 Winner,bool Teams,bool Freeze,bool Live)
+{
+    Rows.Sort([&](const FResultEntry& A,const FResultEntry& B){
+        // The mode resolves ties. Never infer the winner from the frag column.
+        if(!Live){
+            const bool AW=(Teams?A.Team:A.Id)==Winner, BW=(Teams?B.Team:B.Id)==Winner;
+            if(AW!=BW) return AW;
+        }
+        if(Teams && A.Team!=B.Team) return A.Team<B.Team;
+        if(Freeze && A.Frozen!=B.Frozen) return !A.Frozen;
+        if(A.Score!=B.Score) return A.Score>B.Score;
+        if(A.Deaths!=B.Deaths) return A.Deaths<B.Deaths;
+        return A.Id<B.Id;
+    });
+}
+
 FString ModeName(const AArenaState* State)
 {
     if(State->FreeRun) return TEXT("FREE RUN");
@@ -78,59 +165,29 @@ bool AArenaRunner::ResultsInput(APlayerController* PC,const AArenaState* State)
 {
     using namespace ArenaResults;
     if(!PC || !State || !State->bFromLobby || State->Winner<0 || bMenu) return false;
-    if(!bResultsFocus){
+    const bool Opening=!bResultsFocus;
+    if(Opening){
         bResultsFocus=true;
-        ResultsRow=ResultsPage=0;
         StopJumping();
         JumpQueue=0;
         PC->bShowMouseCursor=true;
         PC->SetInputMode(FInputModeGameAndUI().SetHideCursorDuringCapture(false));
-        float X,Y;
-        if(PC->GetMousePosition(X,Y)) MenuMouse=FVector2D(X,Y);
-        // The shot that finished the match must never activate a button.
-        return true;
     }
     int32 W,H;
     PC->GetViewportSize(W,H);
     const FResultScreen Screen(W,H,GetNetMode());
-    const auto Key=[PC](FKey K){return PC->WasInputKeyJustPressed(K);};
-    const int32 N=Screen.Actions;
-    ResultsRow=FMath::Clamp(ResultsRow,0,N-1);
-    int32 LastPage=0;
-    if(State->PlayerArray.Num()+State->BotCards.Num()>PerPage)
-        LastPage=(Roster(State,Scorecard()).Num()-1)/PerPage;
-    ResultsPage=FMath::Clamp(ResultsPage,0,LastPage);
-    bool Activate=false;
-    float X,Y;
-    if(Screen.S>0 && PC->GetMousePosition(X,Y)){
-        const bool Click=Key(EKeys::LeftMouseButton);
-        const FVector2D Here(X,Y);
-        const float U=(X-Screen.Ox)/Screen.S, V=(Y-Screen.Oy)/Screen.S;
-        if(Click || Here!=MenuMouse){
-            for(int32 I=0;I<N;++I) if(Screen.Button(I).Contains(U,V)){
-                ResultsRow=I;
-                Activate=Click;
-            }
-        }
-        MenuMouse=Here;
-        if(Click && LastPage>0){
-            for(int32 Dir:{-1,1}) if(Screen.Page(Dir).Contains(U,V))
-                ResultsPage=FMath::Clamp(ResultsPage+Dir,0,LastPage);
-        }
-    }
-    if(Key(EKeys::Escape)){ReturnToLobby();return true;}
-    if(Key(EKeys::R) && N==3){Rematch();return true;}
-    if(!Activate){
-        if(Key(EKeys::PageUp) || Key(EKeys::MouseScrollUp)) ResultsPage=FMath::Max(0,ResultsPage-1);
-        if(Key(EKeys::PageDown) || Key(EKeys::MouseScrollDown)) ResultsPage=FMath::Min(LastPage,ResultsPage+1);
-        if(Key(EKeys::Left) || Key(EKeys::Up) || Key(EKeys::A)) ResultsRow=(ResultsRow+N-1)%N;
-        if(Key(EKeys::Right) || Key(EKeys::Down) || Key(EKeys::D) || Key(EKeys::Tab)) ResultsRow=(ResultsRow+1)%N;
-        Activate=Key(EKeys::Enter) || Key(EKeys::SpaceBar);
-    }
-    if(Activate){
-        if(ResultsRow==N-1) PC->ConsoleCommand(TEXT("quit"));
-        else if(ResultsRow==N-2) ReturnToLobby();
-        else Rematch();
+    int32 Rows=State->PlayerArray.Num()+State->BotCards.Num();
+    if(Rows>PerPage) Rows=Roster(State,Scorecard()).Num();
+    float X=0,Y=0;
+    const bool HasPointer=PC->GetMousePosition(X,Y);
+    const FVector2D Pointer(X,Y);
+    const auto Action=Screen.Input(ResultsRow,ResultsPage,Rows,Opening,HasPointer?&Pointer:nullptr,
+        MenuMouse,[PC](FKey K){return PC->WasInputKeyJustPressed(K);});
+    switch(Action){
+    case EResultAction::Rematch: Rematch(); break;
+    case EResultAction::Leave: ReturnToLobby(); break;
+    case EResultAction::Quit: PC->ConsoleCommand(TEXT("quit")); break;
+    case EResultAction::None: break;
     }
     return true;
 }
@@ -146,18 +203,7 @@ void AArenaHUD::DrawResults(AArenaRunner* Hero,const AArenaState* State,bool bLi
     const bool Teams=State->TeamGame(), Freeze=State->FreezeGame(), Points=State->Rules.Title=="SURGE";
     const bool Won=!bLive && Me && (Teams?Me->Team:Me->GetPlayerId())==State->Winner;
     auto Rows=Roster(State,Me);
-    Rows.Sort([&](const FResultEntry& A,const FResultEntry& B){
-        // The mode resolves ties. Never infer the winner from the frag column.
-        if(!bLive){
-            const bool AW=(Teams?A.Team:A.Id)==State->Winner, BW=(Teams?B.Team:B.Id)==State->Winner;
-            if(AW!=BW) return AW;
-        }
-        if(Teams && A.Team!=B.Team) return A.Team<B.Team;
-        if(Freeze && A.Frozen!=B.Frozen) return !A.Frozen;
-        if(A.Score!=B.Score) return A.Score>B.Score;
-        if(A.Deaths!=B.Deaths) return A.Deaths<B.Deaths;
-        return A.Id<B.Id;
-    });
+    Rank(Rows,State->Winner,Teams,Freeze,bLive);
 
     const FLinearColor Ink(.005f,.011f,.022f,.98f), Tile(.014f,.026f,.044f), Rule(.046f,.071f,.102f);
     const FLinearColor White(.91f,.95f,1), Grey(.39f,.51f,.64f), Mint(.08f,.96f,.68f), Amber(1,.55f,.105f);
@@ -208,12 +254,7 @@ void AArenaHUD::DrawResults(AArenaRunner* Hero,const AArenaState* State,bool bLi
         Text(Top?FString::FromInt(Top->Score):FString(TEXT("--")),1272,193,48,170,Accent,1);
     }
 
-    const int32 Pages=FMath::Max(1,FMath::DivideAndRoundUp(Rows.Num(),PerPage));
-    const int32 Page=bLive?0:FMath::Clamp(Hero->ResultsPage,0,Pages-1);
-    const int32 Start=Page*PerPage;
-    const int32 Count=FMath::Min(Rows.Num()-Start,bLive?32:PerPage);
-    const int32 Columns=Rows.Num()>8?2:1;
-    const int32 Stride=FMath::Max(1,FMath::DivideAndRoundUp(Count,Columns));
+    const auto [Pages,Page,Start,Count,Columns,Stride]=FRankPage(Rows.Num(),Hero->ResultsPage,bLive);
     const float ColW=(Width-22*(Columns-1))/Columns;
     const float Step=FMath::Min(55.f,(bLive?397.f:Pages>1?274.f:316.f)/Stride);
     const float Body=FMath::Min(23.f,Step*.68f);
@@ -261,13 +302,18 @@ void AArenaHUD::DrawResults(AArenaRunner* Hero,const AArenaState* State,bool bLi
             Text(Dir<0?TEXT("<"):TEXT(">"),B.X+B.W*.5f,B.Y+B.H*.5f,22,30,Page+Dir>=0 && Page+Dir<Pages?Mint:Grey,.5f);
         }
     }
-    const TCHAR* Labels[]={TEXT("REMATCH"),GetNetMode()==NM_Client?TEXT("LEAVE FOR LOBBY"):TEXT("RETURN TO LOBBY"),TEXT("QUIT GAME")};
     for(int32 I=0;I<Screen.Actions;++I){
         const FResultBox B=Screen.Button(I);
         const bool Selected=I==Hero->ResultsRow;
         Box(B.X,B.Y,B.W,B.H,Selected?(I==Screen.Actions-1?Amber:Mint):Rule);
-        Text(Labels[I+3-Screen.Actions],B.X+B.W*.5f,B.Y+B.H*.5f,24,B.W-44,Selected?Ink:White,.5f);
+        Text(Screen.Label(I),B.X+B.W*.5f,B.Y+B.H*.5f,24,B.W-44,Selected?Ink:White,.5f);
     }
     Text(TEXT("LEFT / RIGHT    SELECT         ENTER    CONFIRM"),Left,728,17,550,Grey);
-    Text(Screen.Actions==3?TEXT("R    REMATCH         ESC    LOBBY"):TEXT("ESC    LEAVE FOR LOBBY"),1272,728,17,445,Grey,1);
+    Text(Screen.Mode==NM_ListenServer?TEXT("R    REOPEN ROOM         ESC    CLOSE ROOM"):
+         Screen.Actions==3?TEXT("R    REMATCH         ESC    LOBBY"):TEXT("ESC    LEAVE FOR LOBBY"),1272,728,17,445,Grey,1);
 }
+
+#if WITH_DEV_AUTOMATION_TESTS
+#include "Misc/AutomationTest.h"
+#include "ArenaResultsTests.inl"
+#endif

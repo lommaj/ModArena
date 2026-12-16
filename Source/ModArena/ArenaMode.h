@@ -15,6 +15,7 @@ class MODARENA_API AArenaPlayer : public APlayerState
     GENERATED_BODY()
 public:
     UPROPERTY(Replicated) bool bLobbyReady=false;
+    UPROPERTY(Replicated) bool bRoomHost=false;
     int32 PreferredTeam=-1;
     UPROPERTY(Replicated) int32 RookStyle=-1;
     UPROPERTY(Replicated,BlueprintReadOnly) int32 Team=-1;
@@ -90,6 +91,7 @@ public:
     UPROPERTY(Replicated) bool bLobbyOpen=false;
     UPROPERTY(Replicated) bool bFromLobby=false;
     UPROPERTY(Replicated) bool bHumansOnly=false;
+    UPROPERTY(Replicated) int32 BotSlots=4;
     UPROPERTY(Replicated) float Warmup=0;
     UPROPERTY(Replicated) int32 Winner=-1;
     // Keep bot entries separate from connected player slots. X = frags, Y = deaths.
@@ -220,6 +222,15 @@ public:
     void UpdateViewModel(const AArenaState* State,float Dt);
     TSharedPtr<struct FArenaViewModel> ViewModel;
     void CheckRoomClient(float Dt,AArenaState* S);
+#if WITH_EDITOR
+    void CheckPartyClient(float Dt,AArenaState* S);
+    void CheckHostTools(float Dt,AArenaState* S);
+    void CheckDedicatedReplay(float Dt,AArenaState* S);
+#endif
+    bool PendingRoomChanges() const;
+    void ApplyRoomChanges();
+    void ReopenHostedRoom();
+    int32 ChoiceBots=4;
     void Rematch();
     FString LobbyOptions(bool Host,bool Free) const;
     void OpenFrontPage(int Page);
@@ -336,6 +347,12 @@ public:
     virtual void PreLogin(const FString& Options,const FString& Address,const FUniqueNetIdRepl& ID,FString& ErrorMessage) override;
     void ToggleDedicatedReady(AArenaRunner* Player);
     void TickDedicatedLobby(float Dt);
+#if WITH_EDITOR
+    void CheckDedicatedReplay(float Dt);
+#endif
+    void ReadHostedSettings();
+    void CheckHostedCountdown();
+    int32 HostedCountdownCount=0;
     void TryBeginHostedGame(AArenaRunner* Host);
     void AddRunner(APlayerController* PC);
     void TogglePracticeDifficulty();

@@ -1,7 +1,6 @@
 #include "ArenaMode.h"
 #include "ArenaCatalog.h"
 #include "ArenaGear.h"
-#include "ArenaCatalog.h"
 #include "ArenaIdentity.h"
 #include "ArenaOpponent.h"
 #include "ArenaTeamBots.h"
@@ -24,6 +23,7 @@ void AArenaPlayer::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLife
     DOREPLIFETIME(AArenaPlayer,Team);
     DOREPLIFETIME(AArenaPlayer,RookStyle);
     DOREPLIFETIME(AArenaPlayer,bLobbyReady);
+    DOREPLIFETIME(AArenaPlayer,bRoomHost);
     DOREPLIFETIME(AArenaPlayer,Deaths);
 }
 
@@ -45,6 +45,7 @@ void AArenaMode::AddRunner(APlayerController* PC)
     Players.Add(P);
     if(!Runner && (Automated || CourseTest || PhotoTest)) Runner=P;
     PC->Possess(P);
+    if(P->Scorecard()) P->Scorecard()->bRoomHost=GetNetMode()==NM_ListenServer && PC->IsLocalController();
     if(Match->TeamGame() && P->Scorecard()){
         P->Scorecard()->Team=ArenaIdentity::PickTeam(Players,P);
     }

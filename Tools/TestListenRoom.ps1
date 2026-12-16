@@ -5,11 +5,12 @@ param(
     [string]$PackageRoot,
     [switch]$ReplaceGuest,
     [switch]$Identity,
+    [switch]$DropCountdown,
     [ValidateRange(1024,65535)][int]$Port=17866,
     [ValidateRange(30,180)][int]$TimeoutSeconds=85
 )
 $ErrorActionPreference='Stop'
-if($Identity){$ReplaceGuest=$true}
+if($Identity -or $DropCountdown){$ReplaceGuest=$true}
 $root=Split-Path -Parent $PSScriptRoot
 if(Get-NetUDPEndpoint -LocalPort $Port -ErrorAction SilentlyContinue){throw "UDP port $Port already in use"}
 $prefix=@("$root\ModArena.uproject")
@@ -35,8 +36,6 @@ try{
             # Both guests ask for the host's side. Force the tie-break to a
             # nondefault team and test a name collision on the replacement.
             if($role -eq 'Listen'){$url=$url.Replace('?Mode=DM','?Mode=TDM')}
-            elseif($role -eq 'Leaving'){$url+='?ArenaAlias=Juniper?ArenaTeam=1?ArenaStyle=1'}
-            else{$url+='?ArenaAlias=Cobalt?ArenaTeam=1?ArenaStyle=3'}
         }
         $start=[Diagnostics.ProcessStartInfo]::new()
         $start.FileName=$exe
@@ -49,13 +48,21 @@ try{
             '-nosound','-NoShaderCompile','-NoLiveCoding','-nop4','-NoSplash','-ExecCmds=t.MaxFPS 120',"-UserDir=$dir","-AbsLog=$log")
         if(!$PackageRoot){$options+='-ini:EditorPerProjectUserSettings:[/Script/ModelContextProtocol.ModelContextProtocolSettings]:bAutoStartServer=False'}
         if($role -eq 'Leaving'){
-            # This guest never votes. Give it a short session before the next guest joins.
-            $options+='-SECONDS=4'
+            # Test both unready departure and departure after the countdown starts.
+            if($DropCountdown){$options+=@('-RoomProof','-ReplaceDuringCountdown')}
+            else{$options+='-SECONDS=4'}
         }else{$options+='-RoomProof'}
         if($role -eq 'Listen'){
+            if($DropCountdown){$options+='-ReplaceDuringCountdown'}
             $options+="-port=$Port"
-            if($Identity){$options+='-ini:GameUserSettings:[ModArena.Identity]:Display=Cobalt,[ModArena.Identity]:Team=1,[ModArena.Identity]:Style=2'}
             if($ReplaceGuest){$options+='-ArenaStats'}
+        }
+        if($Identity){
+            # Use the same saved settings as the visible profile screen. URL
+            # options would duplicate the values supplied by UArenaLocalPlayer.
+            $alias=if($role -eq 'Leaving'){'Juniper'}else{'Cobalt'}
+            $style=@{Listen=2;Leaving=1;Guest=3}[$role]
+            $options+="-ini:GameUserSettings:[ModArena.Identity]:Display=$alias,[ModArena.Identity]:Team=1,[ModArena.Identity]:Style=$style"
         }
         foreach($option in $options){$start.ArgumentList.Add($option)}
         $proc=[Diagnostics.Process]::Start($start)
@@ -71,6 +78,9 @@ try{
         }elseif($role -eq 'Leaving'){
             if(!$proc.WaitForExit(45000) -or $proc.ExitCode -or !(Select-String -LiteralPath $log -SimpleMatch 'Welcomed by server' -Quiet)){
                 throw "Unready guest failed to join and leave. See $log"
+            }
+            if($DropCountdown -and !(Select-String -LiteralPath $log -SimpleMatch 'ROOMPROOF leaving after voting' -Quiet)){
+                throw 'Guest never reached the first countdown'
             }
             $guestLeaveDeadline=$clock.Elapsed.TotalSeconds+5
             do{
@@ -104,6 +114,12 @@ try{
             throw "Guest vote missing. See $log"
         }
     }
+    if($DropCountdown){
+        $hostLog=Get-Content -LiteralPath "$report\Listen\Game.log" -Raw
+        if([regex]::Matches($hostLog,'ROOM countdown players=2').Count -ne 2 -or
+           [regex]::Matches($hostLog,'ROOMPROOF first countdown canceled cleanly').Count -ne 1 -or
+           [regex]::Matches($hostLog,'FRONT live ').Count -ne 1){throw 'Expected two votes, one canceled start and one live match'}
+    }
     if($ids[0] -eq $ids[1]){throw 'Expected two distinct player IDs'}
     if($ReplaceGuest){
         $events=Get-Content -LiteralPath $stream.FullName|ForEach-Object {ConvertFrom-Json -InputObject $_}
@@ -126,7 +142,7 @@ try{
             }
             Write-Output 'PASS names, preferred team, balancing and replicated team styles'
         }
-        Write-Output "PASS unready guest $($changes[1].actor) left and was replaced before play"
+        Write-Output "PASS guest $($changes[1].actor) left and was replaced before play. Countdown canceled=$DropCountdown"
     }
     Write-Output "PASS loopback listen room players=$($ids -join ',')"
 }finally{

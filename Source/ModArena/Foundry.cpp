@@ -118,7 +118,11 @@ void AArenaMode::BeginPlay()
         else Match->Notice=TEXT("Invalid gameplay switches. Defaults restored.");
     }
     const FString Front=UGameplayStatics::ParseOption(OptionsString,TEXT("Front"));
-    Match->bHumansOnly=GetNetMode()==NM_DedicatedServer && FParse::Param(FCommandLine::Get(),TEXT("HumansOnly"));
+    Match->bHumansOnly=(GetNetMode()==NM_DedicatedServer || GetNetMode()==NM_ListenServer) &&
+        FParse::Param(FCommandLine::Get(),TEXT("HumansOnly"));
+    if(GetNetMode()==NM_ListenServer && Front=="Room")
+        Match->BotSlots=FMath::Clamp(UGameplayStatics::GetIntOption(OptionsString,TEXT("BotSlots"),4),0,4);
+    if(Match->bHumansOnly) Match->BotSlots=0;
     const bool Setup=Front=="Setup" && GetNetMode()==NM_Standalone;
     Match->bLobbyOpen=Setup || (Front=="Room" && (GetNetMode()==NM_ListenServer || GetNetMode()==NM_DedicatedServer));
     Match->bFromLobby=Match->bLobbyOpen || Front=="Match";
@@ -131,6 +135,7 @@ void AArenaMode::BeginPlay()
         if(!Match->FreeRun && !Match->FreezeGame() && Match->Playlist!="SALTRUN")
             Match->TimeLimit=FMath::Clamp(UGameplayStatics::GetIntOption(OptionsString,TEXT("TimeLimit"),600),0,86400);
         Match->Warmup=Match->FreeRun?0:3;
+        if(GetNetMode()==NM_ListenServer && Match->bLobbyOpen) ReadHostedSettings();
         UE_LOG(LogTemp,Display,TEXT("FRONT stage=%s mode=%s arena=%s goal=%d bits=%d"),*Front,*Match->Playlist,*Match->Layout,Match->Rules.Goal,Match->Rules.Switches);
     }
     BuildRoom();
@@ -173,7 +178,7 @@ void AArenaMode::BuildRoom_Implementation()
 
 void AArenaState::AddOpponent(FVector Start)
 {
-    if(!bHumansOnly && !FreeRun && !TeamGame()) Opponents.Add(Start);
+    if(!bHumansOnly && !FreeRun && !TeamGame() && Opponents.Num()<BotSlots) Opponents.Add(Start);
 }
 
 void AArenaState::BuildGeometry()

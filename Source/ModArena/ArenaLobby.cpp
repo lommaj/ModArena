@@ -4,6 +4,41 @@
 #include "GameFramework/PlayerController.h"
 #include "Kismet/GameplayStatics.h"
 
+namespace ArenaRoom
+{
+constexpr int Scores[]={0,1,3,5,10,20,30};
+constexpr int Minutes[]={1,5,10,15,20,0};
+constexpr const TCHAR* Arenas[]={TEXT("PumpHouse"),TEXT("Spillway"),TEXT("Foundry"),TEXT("Sunlock"),TEXT("Cableworks")};
+constexpr const TCHAR* Modes[]={TEXT("DM"),TEXT("TDM"),TEXT("CTF"),TEXT("INSTAGIB"),TEXT("FREEZE"),TEXT("INSTAFREEZE"),TEXT("SALTRUN")};
+}
+
+void AArenaMode::ReadHostedSettings()
+{
+    // A room may have been launched by a direct URL. Initialize from the
+    // server's actual selection instead of a client's previous solo game.
+    auto* G=GetGameInstance<UArenaInstance>();
+    if(!G) return;
+    G->LobbyMap=0;
+    G->LobbyMode=0;
+    for(int I=0;I<UE_ARRAY_COUNT(ArenaRoom::Arenas);++I)
+        if(Match->Layout==ArenaRoom::Arenas[I]) G->LobbyMap=I;
+    for(int I=0;I<UE_ARRAY_COUNT(ArenaRoom::Modes);++I)
+        if(Match->Playlist==ArenaRoom::Modes[I]) G->LobbyMode=I;
+    if(GetClass()->GetName()=="RelayMode") G->LobbyMode=8;
+    if(GetClass()->GetName()=="SurgeMode") G->LobbyMode=7;
+    G->LobbyBits=Match->Rules.Switches;
+    G->LobbyRules=Match->Rules.Title=="ORBIT"?1:0;
+    const FString Profile=UGameplayStatics::ParseOption(OptionsString,TEXT("Profile"));
+    G->LobbyProfile=Profile.StartsWith(TEXT("Community_"))?Profile.Mid(10):FString();
+    const int Target=UGameplayStatics::GetIntOption(OptionsString,TEXT("Target"),0);
+    const int Seconds=UGameplayStatics::GetIntOption(OptionsString,TEXT("TimeLimit"),600);
+    G->LobbyGoal=0; G->LobbyTime=2;
+    for(int I=0;I<UE_ARRAY_COUNT(ArenaRoom::Scores);++I)
+        if(ArenaRoom::Scores[I]==Target) G->LobbyGoal=I;
+    for(int I=0;I<UE_ARRAY_COUNT(ArenaRoom::Minutes);++I)
+        if(ArenaRoom::Minutes[I]*60==Seconds) G->LobbyTime=I;
+}
+
 void AArenaRunner::RememberLobbySettings()
 {
     if(auto* G=GetGameInstance<UArenaInstance>()){
@@ -19,6 +54,8 @@ void AArenaRunner::RestoreLobbySettings()
         G->bDesktopLobby=true;
         ChoiceMap=G->LobbyMap; ChoiceRules=G->LobbyRules; ChoiceMode=G->LobbyMode;
         ChoiceBits=G->LobbyBits; GoalChoice=G->LobbyGoal; TimeChoice=G->LobbyTime;
+        if(GetNetMode()==NM_ListenServer)
+            if(const auto* S=GetWorld()->GetGameState<AArenaState>()) ChoiceBots=S->BotSlots;
         if(!G->Error.IsEmpty()){ FrontNotice=G->Error; G->Error.Reset(); }
     }
 }
@@ -26,8 +63,7 @@ void AArenaRunner::RestoreLobbySettings()
 FString AArenaRunner::LobbyOptions(bool Host,bool Free) const
 {
     const auto* G=GetGameInstance<UArenaInstance>();
-    const TCHAR* Arenas[]={TEXT("PumpHouse"),TEXT("Spillway"),TEXT("Foundry"),TEXT("Sunlock"),TEXT("Cableworks")};
-    const int Scores[]={0,1,3,5,10,20,30}, Minutes[]={1,5,10,15,20,0};
+    using namespace ArenaRoom;
     int Mode=Free?0:ChoiceMode;
     FString Map=Mode==6?TEXT("Saltworks"):Mode==7?TEXT("Conduit"):Arenas[FMath::Clamp(ChoiceMap,0,4)];
     FString Profile=ChoiceRules==1?TEXT("Orbit"):TEXT("Foundry");
@@ -37,7 +73,8 @@ FString AArenaRunner::LobbyOptions(bool Host,bool Free) const
     const FString Playlist=Mode==8?TEXT("CTF"):Mode==7 || Free?TEXT("DM"):MenuPlaylist();
     return FString::Printf(TEXT("game=/Script/ModArena.%s?Arena=%s?Profile=%s?Mode=%s?Practice=%d?Switches=%d?Target=%d?TimeLimit=%d?Front=%s"),
         Type,*Map,*Profile,*Playlist,int(Free),ChoiceBits|(Mode==7?2:0),Scores[FMath::Clamp(GoalChoice,0,6)],
-        Minutes[FMath::Clamp(TimeChoice,0,5)]*60,Host?TEXT("Room?listen"):TEXT("Match"));
+        Minutes[FMath::Clamp(TimeChoice,0,5)]*60,Host?TEXT("Room?listen"):TEXT("Match"))+
+        (Host?FString::Printf(TEXT("?BotSlots=%d"),FMath::Clamp(ChoiceBots,0,4)):FString());
 }
 
 void AArenaRunner::LaunchMatch(bool Host,bool Free)
@@ -48,14 +85,49 @@ void AArenaRunner::LaunchMatch(bool Host,bool Free)
     UGameplayStatics::OpenLevel(this,TEXT("/Engine/Maps/Entry"),true,LobbyOptions(Host,Free));
 }
 
+bool AArenaRunner::PendingRoomChanges() const
+{
+    const auto* G=GetGameInstance<UArenaInstance>();
+    const auto* S=GetWorld()->GetGameState<AArenaState>();
+    return G && GetNetMode()==NM_ListenServer && IsLocallyControlled() &&
+        (G->LobbyMode!=ChoiceMode || G->LobbyMap!=ChoiceMap || G->LobbyGoal!=GoalChoice || G->LobbyTime!=TimeChoice ||
+        G->LobbyBits!=ChoiceBits ||
+        (S && !S->bHumansOnly && ChoiceBots!=S->BotSlots));
+}
+
+void AArenaRunner::ApplyRoomChanges()
+{
+    const auto* S=GetWorld()->GetGameState<AArenaState>();
+    if(bFrontTravel || !S || !S->bLobbyOpen || !PendingRoomChanges()) return;
+    const auto* G=GetGameInstance<UArenaInstance>();
+    if(!G || (G->LobbyMode>=3 && ChoiceMode!=G->LobbyMode) || (G->LobbyMode<3 && ChoiceMode>=3)) return;
+    // Travel only on explicit Apply. The new room creates fresh cards, so a
+    // delayed ready request for an old pawn cannot confirm a new ruleset.
+    bFrontTravel=GetWorld()->ServerTravel(TEXT("/Engine/Maps/Entry?")+LobbyOptions(true,false),true);
+    if(!bFrontTravel) FrontNotice=TEXT("Could not change the room. Your current match is still available.");
+}
+
+void AArenaRunner::ReopenHostedRoom()
+{
+    const auto* S=GetWorld()->GetGameState<AArenaState>();
+    if(GetNetMode()!=NM_ListenServer || !IsLocallyControlled() || !S || S->bLobbyOpen ||
+       !S->bFromLobby || bFrontTravel || !Scorecard() || !Scorecard()->bRoomHost) return;
+    RestoreLobbySettings();
+    bFrontTravel=GetWorld()->ServerTravel(TEXT("/Engine/Maps/Entry?")+LobbyOptions(true,false),true);
+    if(!bFrontTravel) FrontNotice=TEXT("Unable to reopen this room.");
+}
+
 void AArenaRunner::Rematch()
 {
-    if(bFrontTravel || GetNetMode()==NM_Client) return;
-    RestoreLobbySettings();
+    if(bFrontTravel || !IsLocallyControlled() || GetNetMode()==NM_Client) return;
     if(GetNetMode()==NM_ListenServer){
-        bFrontTravel=GetWorld()->ServerTravel(TEXT("/Engine/Maps/Entry?")+LobbyOptions(true,false),true);
-        if(!bFrontTravel) FrontNotice=TEXT("Unable to restart this room.");
-    }else LaunchMatch(false);
+        const auto* S=GetWorld()->GetGameState<AArenaState>();
+        if(!S || S->Winner<0) return;
+        ReopenHostedRoom();
+    }else{
+        RestoreLobbySettings();
+        LaunchMatch(false);
+    }
 }
 
 void AArenaRunner::ReturnToLobby()
@@ -89,7 +161,8 @@ void AArenaRunner::ServerLobbyAction_Implementation()
 
 void AArenaMode::TryBeginHostedGame(AArenaRunner* Host)
 {
-    if(!Match || !Match->bLobbyOpen || !Host || !Host->IsLocallyControlled() || !Players.Contains(Host)) return;
+    if(!Match || !Match->bLobbyOpen || !Host || !Host->IsLocallyControlled() || !Players.Contains(Host) ||
+        Host->bFrontTravel || Host->PendingRoomChanges()) return;
     if(Players.Num()<2){Match->Notice=TEXT("Waiting for another player to join."); return;}
     for(AArenaRunner* P:Players){
         if(P!=Host && (!P->Scorecard() || !P->Scorecard()->bLobbyReady)){
@@ -97,11 +170,30 @@ void AArenaMode::TryBeginHostedGame(AArenaRunner* Host)
         }
     }
     Match->bLobbyOpen=false;
+    HostedCountdownCount=Players.Num();
     Match->Notice.Reset();
     Match->Warmup=3;
     for(AArenaRunner* P:Players) ResetRunner(P);
     Match->ForceNetUpdate();
     UE_LOG(LogTemp,Display,TEXT("ROOM countdown players=%d"),Players.Num());
+}
+
+void AArenaMode::CheckHostedCountdown()
+{
+    if(!HostedCountdownCount) return;
+    if(Players.Num()==HostedCountdownCount && !Players.ContainsByPredicate([](const auto& P){
+        return !P->IsLocallyControlled() && (!P->Scorecard() || !P->Scorecard()->bLobbyReady);
+    })) return;
+    HostedCountdownCount=0;
+    Match->bLobbyOpen=true;
+    Match->Warmup=3;
+    Match->Notice=TEXT("The roster changed. Guests must ready up again.");
+    for(AArenaRunner* P : Players){
+        P->GetCharacterMovement()->DisableMovement();
+        if(auto* Card=P->Scorecard()){Card->bLobbyReady=false;Card->ForceNetUpdate();}
+    }
+    Match->ForceNetUpdate();
+    UE_LOG(LogTemp,Display,TEXT("ROOM host countdown canceled players=%d"),Players.Num());
 }
 
 void AArenaMode::BeginLobbyGame()

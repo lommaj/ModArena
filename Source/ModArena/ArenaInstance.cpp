@@ -7,6 +7,7 @@
 #include "ModManifest.h"
 #include "Containers/Ticker.h"
 #include "Engine/Engine.h"
+#include "Engine/NetDriver.h"
 #include "Engine/World.h"
 #include "GameFramework/PlayerController.h"
 #include "Kismet/GameplayStatics.h"
@@ -88,37 +89,151 @@ void UArenaInstance::ChangeScale(int32 Step)
     RefreshScale();
 }
 
+#if WITH_EDITOR
+namespace ArenaRecoveryProof { void Start(UArenaInstance* Instance); }
+#endif
+
 void UArenaInstance::Init()
 {
     Super::Init();
     ArenaReflex::Initialize();
     RefreshScale();
-    if(Loopback() || FParse::Param(FCommandLine::Get(),TEXT("PrivateClient"))) FailureHandle=GEngine->OnNetworkFailure().AddUObject(this,&UArenaInstance::NetworkFailure);
+    if(GEngine && !IsRunningCommandlet() && !IsDedicatedServerInstance()){
+        FailureHandle=GEngine->OnNetworkFailure().AddUObject(this,&UArenaInstance::NetworkFailure);
+        TravelFailureHandle=GEngine->OnTravelFailure().AddUObject(this,&UArenaInstance::TravelFailure);
+#if WITH_EDITOR
+        if(FParse::Param(FCommandLine::Get(),TEXT("HostRecoveryProof"))) ArenaRecoveryProof::Start(this);
+#endif
+    }
 }
 
 void UArenaInstance::Shutdown()
 {
-    if(FailureHandle.IsValid()) GEngine->OnNetworkFailure().Remove(FailureHandle);
+    FTSTicker::RemoveTicker(RecoveryHandle);
+    if(GEngine){
+        GEngine->OnNetworkFailure().Remove(FailureHandle);
+        GEngine->OnTravelFailure().Remove(TravelFailureHandle);
+    }
     ReleaseScale();
     Super::Shutdown();
 }
 
-void UArenaInstance::NetworkFailure(UWorld* World,UNetDriver* Driver,ENetworkFailure::Type Type,const FString& Reason)
+namespace ArenaRecovery
 {
-    if((World && World!=GetWorld()) || ReturnMenu || IsDedicatedServerInstance() ||
-        (World && World->GetNetMode()==NM_ListenServer)) return;
-    UE_LOG(LogTemp,Display,TEXT("LOCAL disconnect type=%d"),int32(Type));
-    JoinedListedPort=0;
-    Error=Reason.IsEmpty()?TEXT("Connection lost. Check the host and local port."):Reason.Left(95);
-    ReturnMenu=true;
-    FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateUObject(this,&UArenaInstance::Recover),.45f);
+FString NetworkMessage(ENetworkFailure::Type Type,const FString& Reason)
+{
+    // Only show known admission messages. Engine diagnostics can include
+    // machine names, paths, URLs and arbitrary text supplied by a peer.
+    for(const TCHAR* Known:{
+        TEXT("Arena full. Choose another host or wait for a free slot."),
+        TEXT("Profile mismatch. Install the host's rules version and reconnect."),
+        TEXT("Equipment versions do not match. Install the same ModArena build as the host."),
+        TEXT("The server equipment catalog is invalid.")}){
+        if(Reason==Known) return Known;
+    }
+    switch(Type){
+    case ENetworkFailure::ConnectionTimeout:
+        return TEXT("The host stopped responding. Check the address and try again.");
+    case ENetworkFailure::ConnectionLost:
+        return TEXT("Connection to the host lost. Rejoin or start a new match.");
+    case ENetworkFailure::FailureReceived:
+        return TEXT("The host closed the connection. Rejoin or start a new match.");
+    case ENetworkFailure::OutdatedClient:
+    case ENetworkFailure::OutdatedServer:
+    case ENetworkFailure::NetGuidMismatch:
+    case ENetworkFailure::NetChecksumMismatch:
+        return TEXT("Game versions differ. Use the same build as the host.");
+    default:
+        return TEXT("Could not join the server. Check the host address and port.");
+    }
 }
 
-bool UArenaInstance::Recover(float Dt)
+FString TravelMessage(ETravelFailure::Type Type)
 {
-    if(!GetWorld()) return true;
-    UGameplayStatics::OpenLevel(this,TEXT("/Engine/Maps/Entry"),true,bDesktopLobby?
-        TEXT("game=/Script/ModArena.ArenaMode?Arena=PumpHouse?Front=Setup"):TEXT("game=/Script/ModArena.ArenaMode?Arena=PumpHouse"));
+    switch(Type){
+    case ETravelFailure::NoLevel:
+    case ETravelFailure::LoadMapFailure:
+    case ETravelFailure::PackageMissing:
+    case ETravelFailure::PackageVersion:
+    case ETravelFailure::NoDownload:
+        return TEXT("Arena unavailable. Check the map and mod versions or choose another arena.");
+    case ETravelFailure::InvalidURL:
+    case ETravelFailure::PendingNetGameCreateFailure:
+        return TEXT("Could not open the session. Check the server address and port.");
+    default:
+        return TEXT("The next match could not load. Check your game files or choose another arena.");
+    }
+}
+}
+
+void UArenaInstance::NetworkFailure(UWorld* World,UNetDriver* Driver,ENetworkFailure::Type Type,const FString& Reason)
+{
+    if((World && World!=GetWorld()) || (World && World->GetNetMode()==NM_ListenServer)) return;
+    if(Driver && Driver->NetDriverName!=NAME_GameNetDriver && Driver->NetDriverName!=NAME_PendingNetDriver) return;
+    // A refused login has no world yet. Do not disconnect another PIE client.
+    if(!World && (!Driver || GEngine->GetWorldContextFromPendingNetGameNetDriver(Driver)!=GetWorldContext())) return;
+    UE_LOG(LogTemp,Display,TEXT("LOCAL disconnect type=%d"),int32(Type));
+    QueueRecovery(ArenaRecovery::NetworkMessage(Type,Reason));
+}
+
+void UArenaInstance::TravelFailure(UWorld* World,ETravelFailure::Type Type,const FString&)
+{
+    if((World && World!=GetWorld()) || (!World && (!GetWorldContext() || GetWorldContext()->WorldType!=EWorldType::Game))) return;
+    UE_LOG(LogTemp,Display,TEXT("ROOM travel failed %s"),ETravelFailure::ToString(Type));
+    QueueRecovery(ArenaRecovery::TravelMessage(Type));
+}
+
+void UArenaInstance::ReturnToMainMenu()
+{
+    // An orderly host shutdown can send a return RPC without a socket failure.
+    if(GetWorld() && GetWorld()->GetNetMode()==NM_Client)
+        QueueRecovery(TEXT("The host ended the session. Rejoin or start a new match."));
+    Super::ReturnToMainMenu();
+}
+
+void UArenaInstance::QueueRecovery(const FString& Message)
+{
+    if(RecoveryHandle.IsValid() || ReturnMenu || IsDedicatedServerInstance() || IsEngineExitRequested()) return;
+    JoinedListedPort=0;
+    const auto* State=GetWorld()?GetWorld()->GetGameState<AArenaState>():nullptr;
+    bDesktopLobby=bDesktopLobby || !Loopback() || (State && State->bFromLobby);
+    RecoveryMessage=Message;
+    RecoveryDeadline=FPlatformTime::Seconds()+20.;
+    // UE may report FailureReceived followed by ConnectionLost and schedule
+    // ?closed in one frame. Keep the original reason and travel once, after
+    // the pending driver has finished teardown.
+    RecoveryHandle=FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateUObject(this,&UArenaInstance::Recover));
+}
+
+bool UArenaInstance::Recover(float)
+{
+    if(IsEngineExitRequested()) return false;
+    if(FPlatformTime::Seconds()>RecoveryDeadline){
+        UE_LOG(LogTemp,Error,TEXT("ROOM recovery timed out"));
+        RecoveryMessage.Reset();
+        ReturnMenu=false;
+        return false;
+    }
+    UWorld* World=GetWorld();
+    if(!World || World->bIsTearingDown) return true;
+    if(!RecoveryMessage.IsEmpty()){
+        // A timed-out pending driver can outlive the first failure by a
+        // frame. Leaving it attached would treat setup as a remote world
+        // and replace it with the default map on the next pending tick.
+        GEngine->CancelPending(World);
+        Error=MoveTemp(RecoveryMessage);
+        RecoveryMessage.Reset();
+        // Desktop RestoreLobbySettings owns the notice. The older local
+        // menu consumes it in AddRunner instead.
+        ReturnMenu=!bDesktopLobby;
+        UGameplayStatics::OpenLevel(this,TEXT("/Engine/Maps/Entry"),true,bDesktopLobby?
+            TEXT("game=/Script/ModArena.ArenaMode?Arena=PumpHouse?Front=Setup"):TEXT("game=/Script/ModArena.ArenaMode?Arena=PumpHouse"));
+        return true;
+    }
+    if(World->GetNetMode()!=NM_Standalone || ReturnMenu) return true;
+    const auto* State=World->GetGameState<AArenaState>();
+    if(!State || !State->Ready || (bDesktopLobby && !State->bLobbyOpen)) return true;
+    UE_LOG(LogTemp,Display,TEXT("ROOM recovered destination=%s"),bDesktopLobby?TEXT("Setup"):TEXT("LocalMenu"));
     return false;
 }
 

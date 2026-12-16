@@ -12,7 +12,8 @@
 namespace ArenaFront
 {
 enum EAction { Start,Mode,Arena,Profile,Score,Clock,Switches,Mods,Host,Join,Free,Lab,Settings,Quit,Back,Leave,
-    Ready,Port,Connect,Container,Address,Paste,Identity,Alias,Preference,Look,Pick,Enable,Disable,Import,Install,Remove,Bit=40,Setting=50 };
+    Ready,Port,Connect,Container,Address,Paste,Identity,Alias,Preference,Look,Pick,Enable,Disable,Import,Install,Remove,
+    RoomMode,RoomMap,ApplyRoom,CancelRoom,RoomBots,EndMatch,Reopen,Bit=40,Setting=50 };
 // A local host is bound to loopback. PrivateClient starts a client-only session
 // with an OS-selected adapter so that another PC on the LAN is reachable.
 static FString PendingLAN;
@@ -76,7 +77,8 @@ TArray<FOption> Rows(const AArenaRunner* H)
     const auto& B=H->ModBrowser;
     auto Add=[&](int Id,FString Name,FString Value=FString(),bool Adjust=false){
         const int I=Out.Num();
-        Out.Add({Id,Name,Value,88.f,181.f+I*59,620.f,53.f,Adjust});
+        const float Pitch=H->FrontPage==4?48.f:59.f;
+        Out.Add({Id,Name,Value,88.f,181.f+I*Pitch,620.f,Pitch-6,Adjust});
     };
     switch(H->FrontPage){
     case 0:{
@@ -112,16 +114,35 @@ TArray<FOption> Rows(const AArenaRunner* H)
         Add(Setting+10,TEXT("Graphics"),H->bCompetitive?TEXT("Competitive"):TEXT("Quality"),true);
         if(G) Add(Setting+14,TEXT("Render scale"),G->ScaleLabel(),true);
         Add(Back,TEXT("Back"),TEXT("ESC")); break;}
-    case 2:{
+    case 2: case 9:{
         const TCHAR* Labels[]={TEXT("Low gravity"),TEXT("Double jump"),TEXT("Rocket jump"),TEXT("Bullet penetration")};
         for(int I=0;I<4;++I) if(I!=1 || M!=7) Add(Bit+I,Labels[I],H->ChoiceBits&(1<<I)?TEXT("On"):TEXT("Off"),true);
         Add(Back,TEXT("Back"),TEXT("ESC")); break;}
     case 3:
         Add(Back,TEXT("RESUME"),TEXT("ESC")); Add(Settings,TEXT("Settings"));
-        Add(Leave,TEXT("Leave for lobby")); Add(Quit,TEXT("Quit game")); break;
+        if(H->GetNetMode()==NM_ListenServer) Add(EndMatch,TEXT("Return party to room"));
+        Add(Leave,H->GetNetMode()==NM_ListenServer?TEXT("Close room"):TEXT("Leave for lobby")); Add(Quit,TEXT("Quit game")); break;
+    case 8:
+        Add(Back,TEXT("KEEP PLAYING"),TEXT("ESC"));
+        if(H->GetNetMode()==NM_ListenServer) Add(Reopen,TEXT("End match for everyone"));
+        break;
     case 4:
         Add(Ready,H->GetNetMode()==NM_ListenServer?TEXT("START MATCH"):H->Scorecard() && H->Scorecard()->bLobbyReady?TEXT("CANCEL READY"):TEXT("READY UP"),TEXT("ENTER"));
-        Add(Leave,TEXT("Leave room"),TEXT("ESC")); break;
+        if(H->GetNetMode()==NM_ListenServer){
+            if(M<3) Add(RoomMode,TEXT("Next mode"),Names[M],true);
+            if(M!=6 && M!=7) Add(RoomMap,TEXT("Next arena"),Layouts[H->ChoiceMap],true);
+            if(M!=6 && M!=7) Add(ApplyRoom,TEXT("Apply and reopen room"),H->PendingRoomChanges()?TEXT("NEW VOTE"):TEXT("UNCHANGED"));
+            if(M!=4 && M!=5 && M!=6 && M!=7){
+                Add(Score,M==2 || M==8?TEXT("Capture limit"):TEXT("Frag limit"),Goals[H->GoalChoice],true);
+                Add(Clock,TEXT("Time limit"),Times[H->TimeChoice],true);
+            }
+            const auto* S=H->GetWorld()->GetGameState<AArenaState>();
+            if((M==0 || M==3) && S && !S->bHumansOnly)
+                Add(RoomBots,TEXT("Bot slots"),H->ChoiceBots?FString::FromInt(H->ChoiceBots):FString(TEXT("Humans only")),true);
+            if(M<3) Add(Switches,TEXT("Gameplay switches"),TEXT("G"));
+            if(H->PendingRoomChanges()) Add(CancelRoom,TEXT("Discard edits"));
+        }
+        Add(Leave,H->GetNetMode()==NM_ListenServer?TEXT("Close room"):TEXT("Leave room"),TEXT("ESC")); break;
     case 5:
         Add(Container,TEXT("JOIN DOCKER SERVER"),TEXT("127.0.0.1:7777"));
         if(H->SupportsLocalSession()){
@@ -198,14 +219,29 @@ void AArenaRunner::FrontAction(int Row,int Direction)
     switch(A){
     case Start: LaunchMatch(false); break;
     case Mode: SetMode(ChoiceMode>=3?0:(ChoiceMode+Direction+3)%3); break;
-    case Arena:
+    case RoomMode:
+        if(GetNetMode()==NM_ListenServer && ChoiceMode<3){
+            ChoiceMode=(ChoiceMode+Direction+3)%3;
+            if(ChoiceMode==2 && ChoiceMap<3) ChoiceMap=3;
+            else if(ChoiceMode!=2 && ChoiceMap>=3) ChoiceMap=0;
+        }
+        break;
+    case CancelRoom: RestoreLobbySettings(); FrontRow=0; break;
+    case RoomBots: ChoiceBots=(ChoiceBots+5+Direction)%5; break;
+    case EndMatch: OpenFrontPage(8); break;
+    case Reopen: ReopenHostedRoom(); break;
+    case ApplyRoom:
+        if(PendingRoomChanges()) ApplyRoomChanges();
+        else FrontNotice=TEXT("The current settings are already active.");
+        break;
+    case Arena: case RoomMap:
         if(ChoiceMode==2 || ChoiceMode==8) ChoiceMap=ChoiceMap==3?4:3;
         else ChoiceMap=(ChoiceMap+Direction+3)%3;
         break;
     case Profile: ChoiceRules=G->LobbyProfile.IsEmpty()?1-ChoiceRules:0; G->LobbyProfile.Reset(); break;
     case Score: GoalChoice=(GoalChoice+Direction+7)%7; break;
     case Clock: TimeChoice=(TimeChoice+Direction+6)%6; break;
-    case Switches: OpenFrontPage(2); break;
+    case Switches: OpenFrontPage(FrontPage==4?9:2); break;
     case Mods: OpenFrontPage(6); break;
     case Host: LaunchMatch(true); break;
     case Join: OpenFrontPage(5); break;
@@ -224,11 +260,15 @@ void AArenaRunner::FrontAction(int Row,int Direction)
     case Settings: OpenFrontPage(1); break;
     case Quit: SelectMenu(15); break;
     case Back:
-        if(FrontPage==3){ bMenu=false; SetFrontFocus(false); }
+        if(FrontPage==9) OpenFrontPage(4);
+        else if(FrontPage==3 || FrontPage==8){ bMenu=false; SetFrontFocus(false); }
         else OpenFrontPage(FrontPage==7?1:bMenu?3:0);
         break;
     case Leave: ReturnToLobby(); break;
-    case Ready: ServerLobbyAction(); break;
+    case Ready:
+        if(PendingRoomChanges()) FrontNotice=TEXT("Apply or discard your changes before starting.");
+        else ServerLobbyAction();
+        break;
     case Port: LocalAction(1,Direction); break;
     case Paste:{
         FString Content; FPlatformApplicationMisc::ClipboardPaste(Content);
@@ -295,6 +335,7 @@ bool AArenaRunner::FrontInput(APlayerController* PC,AArenaState* S)
     if(!N) return true;
     auto Trigger=[&](int Id){ FrontAction(Options.IndexOfByPredicate([=](const FOption& O){return O.Id==Id;}),1); };
     if(Esc){Trigger(FrontPage==4?Leave:Back); return true;}
+    if(FrontPage==4 && Key(EKeys::G)){Trigger(Switches);return true;}
     if(FrontPage==0){
         if(Key(EKeys::M)){Trigger(Mods);return true;}
         if(Key(EKeys::G)){Trigger(Switches);return true;}
@@ -351,7 +392,7 @@ void AArenaHUD::DrawLobby(AArenaRunner* H,const AArenaState* S)
     Text(TEXT("MODARENA"),143,73,27,280,White);
     Text(TEXT("ARENA  /  01"),704,73,16,260,Muted,true);
     const TCHAR* Titles[]={TEXT("Match lobby"),TEXT("Settings"),TEXT("Gameplay switches"),TEXT("Match menu"),
-        TEXT("Waiting room"),TEXT("Join server"),TEXT("Mods"),TEXT("Player profile")};
+        TEXT("Waiting room"),TEXT("Join server"),TEXT("Mods"),TEXT("Player profile"),TEXT("Reopen the room?"),TEXT("Next match switches")};
     Text(H->bFrontTravel?TEXT("Loading..."):Titles[H->FrontPage],86,129,53,608,White);
     if(H->bFrontTravel) return;
     const auto Options=Rows(H);
@@ -373,11 +414,19 @@ void AArenaHUD::DrawLobby(AArenaRunner* H,const AArenaState* S)
     Text(H->FrontPage==6?(Custom?TEXT("INSTALLED  /  RULES"):TEXT("BUNDLED  /  OPTIONAL")):
         Active?TEXT("CURRENT MATCH"):ModeIndex>=3?TEXT("MOD ACTIVE"):TEXT("BASE GAME"),810,218,17,480,Mint);
     Text(Custom?Community(H):Active?S->Playlist:FString(Names[ModeIndex]),808,269,43,516,White);
-    Text(Custom?FString(TEXT("Select this profile to use it in the base game.")):FString(Info[ModeIndex]),810,317,21,514,Muted);
+    FString Detail=Custom?FString(TEXT("Select this profile to use it in the base game.")):FString(Info[ModeIndex]);
+    if(H->FrontPage==4){
+        const FString Unit=S->Playlist=="CTF"?TEXT("captures"):S->Rules.Title=="SURGE"?TEXT("points"):TEXT("frags");
+        const FString Time=S->TimeLimit?FString::Printf(TEXT("%d:%02d"),S->TimeLimit/60,S->TimeLimit%60):TEXT("Untimed");
+        Detail=S->FreezeGame()?TEXT("Freeze every rival. Stay close to rescue allies."):
+            S->Playlist=="SALTRUN"?TEXT("Buy your kit and play the objective."):
+            FString::Printf(TEXT("%s    /    %d %s    /    %s"),*S->Rules.Title,S->Rules.Goal,*Unit,*Time);
+    }
+    Text(Detail,810,317,21,514,Muted);
     const FString Location=Active?S->Layout:ModeIndex==6?FString(TEXT("Saltworks")):ModeIndex==7?FString(TEXT("Conduit")):
         ModeIndex==8 && H->ChoiceMap<3?FString(TEXT("Sunlock")):FString(Layouts[H->ChoiceMap]);
     Text(Location.ToUpper(),810,378,23,298,White);
-    Text(H->FrontPage==4?TEXT("WAITING ROOM"):Active?TEXT("LIVE"):TEXT("SOLO + BOTS"),1323,378,16,195,Mint,true);
+    Text(H->FrontPage==4?TEXT("WAITING ROOM"):H->FrontPage==9?TEXT("PENDING"):Active?TEXT("LIVE"):TEXT("SOLO + BOTS"),1323,378,16,195,Mint,true);
     auto Line=[&](FString T,int N,FLinearColor Color){
         Box(784,441+N*41,566,40,Tile); Text(T,805,461+N*41,19,521,Color);
     };
@@ -385,10 +434,27 @@ void AArenaHUD::DrawLobby(AArenaRunner* H,const AArenaState* S)
         int I=0;
         for(const auto& P:S->PlayerArray){
             const auto* C=Cast<AArenaPlayer>(P.Get()); if(!C || I>=6) continue;
-            const FString Status=C->bLobbyReady?TEXT("READY"):C==H->Scorecard() && GetNetMode()==NM_ListenServer?TEXT("HOST"):TEXT("WAITING");
+            const FString Status=C->bRoomHost?TEXT("HOST"):C->bLobbyReady?TEXT("READY"):TEXT("WAITING");
             const FString TeamName=S->TeamGame()?(C->Team==0?TEXT("RED  "):TEXT("BLUE  ")):TEXT("");
             Line(TeamName+C->GetPlayerName().Left(24)+(C==H->Scorecard()?TEXT("  (you)"):TEXT(""))+TEXT("     /     ")+Status,I++,C->bLobbyReady?Mint:White);
         }
+        if(I<6 && !S->TeamGame()) Line(S->BotSlots?FString::Printf(TEXT("Bot opponents    /    %d"),S->BotSlots):FString(TEXT("Humans only")),I++,Muted);
+        if(I<6){
+            FString ActiveRules;
+            const TCHAR* Labels[]={TEXT("Low gravity"),TEXT("Double jump"),TEXT("Rocket jump"),TEXT("Penetration")};
+            for(int Rule=0;Rule<4;++Rule) if(S->Rules.Switches&(1<<Rule)){
+                if(!ActiveRules.IsEmpty()) ActiveRules+=TEXT("   /   ");
+                ActiveRules+=Labels[Rule];
+            }
+            Line(ActiveRules.IsEmpty()?FString(TEXT("Gameplay switches off")):ActiveRules,I,Muted);
+        }
+    }else if(H->FrontPage==9){
+        Line(TEXT("Back returns to the waiting room."),0,White);
+        Line(TEXT("Select Apply to change rules for the party."),1,Muted);
+    }else if(H->FrontPage==8){
+        Line(TEXT("Everyone returns to the waiting room."),0,White);
+        Line(TEXT("Current scores will be cleared."),1,Gold);
+        Line(TEXT("Guests will need to ready up again."),2,Muted);
     }else if(H->FrontPage==6){
         Line(TEXT("Copy a public GitHub repository or JSON file link."),0,White);
         Line(TEXT("Review the profile here before installing it."),1,Muted);
@@ -412,7 +478,8 @@ void AArenaHUD::DrawLobby(AArenaRunner* H,const AArenaState* S)
         Line(TEXT("[  ]   Field of view        -  +   Look sensitivity"),2,Muted);
         if(H->bMenu) Line(TEXT("The match continues while this menu is open."),3,Gold);
     }
-    const FString Msg=H->FrontNotice.IsEmpty()?S->Notice:H->FrontNotice;
+    const FString Msg=!H->FrontNotice.IsEmpty()?H->FrontNotice:
+        H->FrontPage==4 && H->PendingRoomChanges()?FString(TEXT("Apply changes to bring everyone to a fresh waiting room. All guests must ready up again.")):S->Notice;
     if(!Msg.IsEmpty()) Text(Msg.Left(110),88,685,20,1220,Gold);
     Box(88,710,1262,1,Muted);
     Text(TEXT("UP / DOWN    Navigate         LEFT / RIGHT    Adjust         ENTER    Select"),88,738,18,822,Muted);

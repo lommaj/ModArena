@@ -62,6 +62,7 @@ void AArenaState::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifet
     DOREPLIFETIME(AArenaState,Ready);
     DOREPLIFETIME(AArenaState,bFromLobby);
     DOREPLIFETIME(AArenaState,bHumansOnly);
+    DOREPLIFETIME(AArenaState,BotSlots);
     DOREPLIFETIME(AArenaState,bLobbyOpen);
     DOREPLIFETIME(AArenaState,PaneBroken);
     DOREPLIFETIME(AArenaState,Warmup);
@@ -398,6 +399,11 @@ void AArenaRunner::Tick(float Dt)
     if(State->bFromLobby){
 #if !UE_BUILD_SHIPPING && !UE_SERVER
         if(FParse::Param(FCommandLine::Get(),TEXT("RoomProof"))) CheckRoomClient(Dt,State);
+#if WITH_EDITOR
+        if(FParse::Param(FCommandLine::Get(),TEXT("PartyProof"))) CheckPartyClient(Dt,State);
+        if(FParse::Param(FCommandLine::Get(),TEXT("HostToolsProof"))) CheckHostTools(Dt,State);
+        if(FParse::Param(FCommandLine::Get(),TEXT("DedicatedReplayProof"))) CheckDedicatedReplay(Dt,State);
+#endif
 #endif
         UpdateViewModel(State,Dt);
         if(FrontInput(PC,State)) return;

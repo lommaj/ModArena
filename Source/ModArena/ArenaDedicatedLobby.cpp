@@ -26,7 +26,6 @@ void AArenaMode::TickDedicatedLobby(float Dt)
             const auto Value=UGameplayStatics::ParseOption(OptionsString,Key);
             if(!Value.IsEmpty()) Next+=FString::Printf(TEXT("?%s=%s"),Key,*Value);
         }
-        if(Players.Num()>=2) Next+=FString::Printf(TEXT("?RematchPlayers=%d"),Players.Num());
         if(GetWorld()->ServerTravel(Next,true)){
             ResultsDelay=-1;
             UE_LOG(LogTemp,Display,TEXT("ROOM dedicated rematch players=%d"),Players.Num());
@@ -46,15 +45,18 @@ void AArenaMode::TickDedicatedLobby(float Dt)
         ++Present;
         if(Card->bLobbyReady) ++Ready;
     }
-    const int32 Returning=UGameplayStatics::GetIntOption(OptionsString,TEXT("RematchPlayers"),0);
-    const bool Automatic=Returning>=2 && Present==Returning && Ready==0;
-    const bool Enough=Present>=2 && Present==Players.Num() && (Ready==Present || Automatic);
+    // A returning head count does not identify the previous voters.
+    const bool Enough=Present>=2 && Present==Players.Num() && Ready==Present;
     if(!Match->bLobbyOpen){
         if(Enough) return;
         // Losing a ready player or gaining a late voter cancels the countdown.
         Match->bLobbyOpen=true;
         Match->Warmup=3;
-        for(AArenaRunner* Player:Players) if(IsValid(Player)) Player->GetCharacterMovement()->DisableMovement();
+        for(AArenaRunner* Player:Players) if(IsValid(Player)){
+            Player->GetCharacterMovement()->DisableMovement();
+            if(auto* Card=Player->Scorecard()){Card->bLobbyReady=false; Card->ForceNetUpdate();}
+        }
+        Ready=0;
         Match->ForceNetUpdate();
         UE_LOG(LogTemp,Display,TEXT("ROOM dedicated countdown canceled players=%d ready=%d"),Present,Ready);
     }
@@ -69,7 +71,7 @@ void AArenaMode::TickDedicatedLobby(float Dt)
     for(AArenaRunner* Player:Players) ResetRunner(Player);
     Match->ForceNetUpdate();
     UE_LOG(LogTemp,Display,TEXT("ROOM dedicated countdown players=%d ready=%d automatic=%d humansOnly=%d"),
-        Present,Ready,Automatic,Match->bHumansOnly);
+        Present,Ready,0,Match->bHumansOnly);
 }
 
 #if !UE_BUILD_SHIPPING && !UE_SERVER
@@ -87,6 +89,11 @@ void AArenaRunner::CheckRoomClient(float Dt,AArenaState* S)
     if(S->bHumansOnly && (!S->BotCards.IsEmpty() || !S->RemoteBots.IsEmpty())) return Fail(TEXT("unexpected bots"));
     if(S->bLobbyOpen){
         if(S->Elapsed>0 || S->Winner>=0 || S->Flow.Serial) return Fail(TEXT("advanced inside waiting room"));
+        if(Host && ProofPresses==3 && FParse::Param(FCommandLine::Get(),TEXT("ReplaceDuringCountdown"))){
+            if(S->Warmup!=3 || Scorecard()->bLobbyReady) return Fail(TEXT("dirty canceled countdown"));
+            UE_LOG(LogTemp,Display,TEXT("ROOMPROOF first countdown canceled cleanly"));
+            ProofPresses=0;
+        }
         if(!bFrontFocus || FrontPage!=4 || S->PlayerArray.Num()!=2) return;
         AArenaPlayer* Other=nullptr;
         for(const auto& PS:S->PlayerArray) if(PS.Get()!=Scorecard()) Other=Cast<AArenaPlayer>(PS.Get());
@@ -120,6 +127,11 @@ void AArenaRunner::CheckRoomClient(float Dt,AArenaState* S)
     }
     if(ProofPresses==2 && S->Warmup>0 && S->Warmup<=3.01f){
         UE_LOG(LogTemp,Display,TEXT("ROOMPROOF countdown seconds=%.2f"),S->Warmup);
+        if(!Host && FParse::Param(FCommandLine::Get(),TEXT("ReplaceDuringCountdown"))){
+            UE_LOG(LogTemp,Display,TEXT("ROOMPROOF leaving after voting"));
+            FPlatformMisc::RequestExit(false);
+            return;
+        }
         ProofPresses=3;
         JumpTestTime=0;
     }

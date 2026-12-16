@@ -1,5 +1,6 @@
 #pragma once
 #include "CoreMinimal.h"
+#include "Containers/Ticker.h"
 #include "Engine/GameInstance.h"
 #include "ArenaInstance.generated.h"
 
@@ -10,6 +11,7 @@ class MODARENA_API UArenaInstance : public UGameInstance
 public:
     virtual void Init() override;
     virtual void Shutdown() override;
+    virtual void ReturnToMainMenu() override;
     FString Error;
     bool ReturnMenu=false;
     bool HardPractice=false;
@@ -25,7 +27,12 @@ private:
     int32 ScaleMode=0;
     float PriorScale=0;
     void ReleaseScale();
-    FDelegateHandle FailureHandle;
+    FDelegateHandle FailureHandle, TravelFailureHandle;
+    FTSTicker::FDelegateHandle RecoveryHandle;
+    FString RecoveryMessage;
+    double RecoveryDeadline=0;
     void NetworkFailure(UWorld* World,UNetDriver* Driver,ENetworkFailure::Type Type,const FString& Reason);
+    void TravelFailure(UWorld* World,ETravelFailure::Type Type,const FString& Reason);
+    void QueueRecovery(const FString& Message);
     bool Recover(float Dt);
 };

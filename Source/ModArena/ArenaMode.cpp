@@ -302,7 +302,14 @@ void AArenaMode::Tick(float Dt)
     if(Players.RemoveAll([](const auto& P){return !IsValid(P.Get()) || !P->GetController();})){
         NotifyRosterChange(false);
     }
-    if(GetNetMode()==NM_DedicatedServer && Match->bFromLobby) TickDedicatedLobby(Dt);
+    if(GetNetMode()==NM_DedicatedServer && Match->bFromLobby){
+#if WITH_EDITOR
+        if(FParse::Param(FCommandLine::Get(),TEXT("DedicatedReplayProof"))) CheckDedicatedReplay(Dt);
+#endif
+        TickDedicatedLobby(Dt);
+    }
+    if(GetNetMode()==NM_ListenServer && Match->bFromLobby && !Match->bLobbyOpen && Match->Warmup>0)
+        CheckHostedCountdown();
     if(Match->bLobbyOpen) return;
     if(Match->Flow.Serial){
         AdvanceLifecycle(Match->GetServerWorldTimeSeconds());
