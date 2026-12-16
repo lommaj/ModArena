@@ -236,14 +236,8 @@ function Close-ShippingProof($Proof){
     foreach($client in $Proof.Clients){$client.UI.Dispose()}
     Start-Sleep -Milliseconds 1200
     $binaries=@($Proof.Exe)+@($Proof.Copies.Values)
-    $ids=@(Get-WinEvent -LogName $Proof.Log -MaxEvents 500 |Where-Object {
-        $ev=$_
-        if($ev.TimeCreated -lt $Proof.Start){return $false}
-        foreach($path in $binaries){
-            if($ev.Properties.Value -contains $path -or ([string]$ev.Message).IndexOf($path,[StringComparison]::OrdinalIgnoreCase) -ge 0){return $true}
-        }
-        $false
-    }|ForEach-Object Id)
+    . "$PSScriptRoot\ShippingFirewall.ps1"
+    $ids=@(Get-ShippingFirewallEventId -Channel $Proof.Log -Start $Proof.Start -Binaries $binaries)
     $Proof.Report.firewallEventIds=$ids
     $valid=!$ids.Count
     foreach($r in $Proof.Report.observations){

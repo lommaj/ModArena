@@ -54,9 +54,8 @@ try{
     $proc.Dispose()
 }
 Start-Sleep -Milliseconds 1200
-$events=@(Get-WinEvent -LogName $channel -MaxEvents 500 | Where-Object {
-    $_.TimeCreated -ge $start -and ($_.Message -like "*$exe*" -or $_.Properties.Value -contains $exe)
-} | ForEach-Object Id)
+. "$PSScriptRoot\ShippingFirewall.ps1"
+$events=@(Get-ShippingFirewallEventId -Channel $channel -Start $start -Binaries $exe)
 $report=[ordered]@{sha256=$hash;display=$display;seconds=$Seconds;samples=$sample;tcpListenersAndUdpBindings=@($seen);firewallEventIds=$events}
 $report|ConvertTo-Json|Set-Content -LiteralPath "$dest\report.json"
 "Socket report $dest\report.json"

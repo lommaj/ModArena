@@ -4,6 +4,14 @@ Use the installed editor for normal development iterations. Use the Shipping bui
 
 Run `Tools/TestPackageLaunch.ps1` to check the Development launch guard without starting the engine. Fresh, resumed and refreshed builds all require `-RunDevelopmentProbes` to launch the packaged Development game automatically. Keep that switch off for unattended builds. The explicit standalone `PackageVerify.ps1` script still launches the diagnostic build. Loopback binding and disabling messaging reduce network activity but do not control every engine subsystem.
 
+## Editor diagnostics
+
+A standalone UE 5.9 editor test on December 16 reported `LogTrace: Display: Control listening on port 40460`. The corresponding UnrealEditor-Cmd process owned a TCP listener at `0.0.0.0:40460`. The port can change. The observed established connections were local. A wildcard binding does not establish whether Windows Firewall would allow an incoming connection. The stock trace control facility is compiled into this editor. It is independent of the game port and the session's loopback binding.
+
+Use the **ModArena** shortcut for the packaged client. **ModArena Demo** runs the editor. These checks do not change firewall rules, approve prompts, configure port forwarding or require a user to authorize inbound access.
+
+The Shipping checks read the firewall event XML during the observation window. That avoids a localized message formatting failure on an unrelated security identifier. The reader found the earlier event 2011 for the Development build and found no additional events matching the game or editor between 11:20 and 18:19 on December 16. A missing channel or a read error fails the test.
+
 ## Local package check
 
 Run from PowerShell 7.4 or later in the project directory. Substitute the output directory printed by the packaging command.
