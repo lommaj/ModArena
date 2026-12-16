@@ -182,6 +182,7 @@ void AArenaRunner::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLife
 {
     Super::GetLifetimeReplicatedProps(OutLifetimeProps);
     DOREPLIFETIME(AArenaRunner,Health);
+    DOREPLIFETIME_CONDITION(AArenaRunner,RespawnFocus,COND_OwnerOnly);
     DOREPLIFETIME(AArenaRunner,Frozen);
     DOREPLIFETIME(AArenaRunner,Thaw);
     DOREPLIFETIME(AArenaRunner,ProtectionTenths);
@@ -243,6 +244,43 @@ void AArenaRunner::LoadViewSettings(bool Test)
     if(FParse::Param(FCommandLine::Get(),TEXT("CompetitiveProfile"))){ bCompetitive=true; ApplyGraphics(bCompetitive); }
     SetFieldCamera(Field);
     UE_LOG(LogTemp,Display,TEXT("VIEW field=%d fovOverride=%.0f"),Field,PlayerFov);
+}
+
+bool AArenaRunner::CanFollowFrag(const AArenaRunner* Target,const AArenaState* State) const
+{
+    return Health<=0 && !Frozen && Target==RespawnFocus.Get() && IsValid(Target) && Target!=this &&
+        Target->Health>0 && !Target->Frozen && IsValid(Target->Scorecard()) && !Target->Scorecard()->IsOnlyASpectator() &&
+        State && State->bFromLobby && State->Ready && State->Playlist=="DM" && !State->bLobbyOpen &&
+        State->Winner<0 && !bFrontTravel && !bMenu;
+}
+
+void AArenaRunner::UpdateRespawnView(APlayerController* PC,const AArenaState* State)
+{
+    if(CanFollowFrag(RespawnFocus.Get(),State)){
+        if(PC->GetViewTarget()!=RespawnFocus.Get()) PC->SetViewTarget(RespawnFocus.Get());
+        bFollowingFrag=true;
+    }else if(bFollowingFrag){
+        // Don't take the camera back from a separate cinematic or lobby preview.
+        if(Cast<AArenaRunner>(PC->GetViewTarget())!=nullptr && PC->GetViewTarget()!=this)
+            PC->SetViewTarget(this);
+        bFollowingFrag=false;
+    }
+}
+
+void AArenaRunner::CalcCamera(float DeltaTime,FMinimalViewInfo& OutResult)
+{
+    Super::CalcCamera(DeltaTime,OutResult);
+    const auto* PC=GetWorld()->GetFirstPlayerController();
+    const auto* Viewer=PC && PC->IsLocalController()?Cast<AArenaRunner>(PC->GetPawn()):nullptr;
+    if(!Viewer || Viewer==this || !Viewer->Eyes || !Eyes || PC->GetViewTarget()!=this) return;
+    // A simulated proxy has no local controller to pitch its camera component.
+    // Align its attached model with the replicated view and retain the viewer's optics.
+    const FRotator Facing=GetController()?GetControlRotation():GetBaseAimRotation();
+    Eyes->SetWorldRotation(Facing);
+    OutResult.Rotation=Facing;
+    OutResult.FOV=Viewer->Eyes->FieldOfView;
+    OutResult.PostProcessSettings=Viewer->Eyes->PostProcessSettings;
+    OutResult.PostProcessBlendWeight=Viewer->Eyes->PostProcessBlendWeight;
 }
 
 void AArenaRunner::Tick(float Dt)
@@ -398,6 +436,7 @@ void AArenaRunner::Tick(float Dt)
         }
         return;
     }
+    if(bFollowingFrag || RespawnFocus) UpdateRespawnView(PC,State);
     if(GetNetMode()==NM_Client && WatchListing(PC)) return;
     if(bSessionTest){CheckLocalSession(Dt);return;}
     if(bPractice) return;

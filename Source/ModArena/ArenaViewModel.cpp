@@ -501,8 +501,9 @@ void AArenaRunner::UpdateViewModel(const AArenaState* State,float Dt)
     auto* PC=Cast<APlayerController>(GetController());
     if(!PC || !PC->IsLocalController()) PC=GetWorld()->GetFirstPlayerController();
     const auto* Viewer=PC?Cast<AArenaRunner>(PC->GetPawn()):nullptr;
-    const bool Watched=Viewer && Viewer!=this && Viewer->Health<=0 && State && State->Playlist=="SALTRUN" &&
+    const bool Teammate=Viewer && Viewer!=this && Viewer->Health<=0 && State && State->Playlist=="SALTRUN" &&
         Viewer->Scorecard() && Scorecard() && Viewer->Scorecard()->Team>=0 && Viewer->Scorecard()->Team==Scorecard()->Team;
+    const bool Watched=Teammate || (Viewer && Viewer->CanFollowFrag(this,State));
     const bool Visible=PC && PC->IsLocalController() && (Viewer==this || Watched) && State && State->bFromLobby && State->Ready &&
         !State->bLobbyOpen && State->Winner<0 && !Viewer->bMenu && !Viewer->bFrontTravel && !Viewer->bCleanView && Health>0 &&
         State->Alloy && Eyes && PC->GetViewTarget()==this;

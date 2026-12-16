@@ -214,6 +214,12 @@ public:
     virtual void Tick(float Delta) override;
     UPROPERTY(VisibleAnywhere,BlueprintReadOnly) TObjectPtr<class UCameraComponent> Eyes;
     UPROPERTY(Replicated,BlueprintReadOnly) int32 Health=100;
+    // The server chooses the opponent. Keep possession and input on the eliminated pawn.
+    UPROPERTY(Replicated) TObjectPtr<AArenaRunner> RespawnFocus;
+    bool bFollowingFrag=false;
+    bool CanFollowFrag(const AArenaRunner* Target,const AArenaState* State) const;
+    void UpdateRespawnView(APlayerController* PC,const AArenaState* State);
+    virtual void CalcCamera(float DeltaTime,FMinimalViewInfo& OutResult) override;
     UPROPERTY(ReplicatedUsing=RefreshFrost) bool Frozen=false;
     UPROPERTY(Replicated) uint8 Thaw=0;
     float ThawSeconds=0, Shield=0;

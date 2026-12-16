@@ -131,6 +131,7 @@ void AArenaMode::ResetRunner(AArenaRunner* P)
     if(P->Scorecard()) ReleaseFlags(P->Scorecard()->GetPlayerId(),true);
     Record(TEXT("participant.spawn"),P);
     if(auto* Card=P->Scorecard()) Card->FeedAfter=Match->LastAnnouncement;
+    P->RespawnFocus=nullptr;
     P->Health=100;
     UArenaGear::ResetFor(P);
     P->Grace=1.f;
@@ -189,6 +190,12 @@ void AArenaMode::HurtPlayer(AArenaRunner* P,int32 Damage,AArenaRunner* Attacker)
     P->GetCharacterMovement()->DisableMovement();
     P->Respawn=1.2f;
     if(Attacker && Attacker!=P) Award(Attacker,P->Scorecard()->GetPlayerId());
+    P->RespawnFocus=nullptr;
+    if(IsValid(Attacker) && Attacker!=P && Attacker->Health>0 && Match->bFromLobby &&
+       Match->Playlist=="DM" && Match->Winner<0 && Players.Contains(Attacker)){
+        P->RespawnFocus=Attacker;
+    }
+    P->ForceNetUpdate();
 }
 
 void AArenaState::OnRoomReady()

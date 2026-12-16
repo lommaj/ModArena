@@ -202,7 +202,18 @@ function Confirm-GearEvidence {
     $report=[ordered]@{sha256=$hash;catalog=$catalog;actionAudio=[bool]$ActionAudio;port=$Port;delayed=[bool]$Delayed;session=$streams[0].BaseName;owner=$joins[0].actor;observer=$joins[1].actor
         pickups=$grants;switches=$records;deathSeq=$deaths[0].seq;respawnSeq=$spawn[0].seq
         seconds=[Math]::Round($clock.Elapsed.TotalSeconds,2)}
-    if($Circuit){$report.reacquired=$records[2]}
+    if($Circuit){
+        $report.reacquired=$records[2]
+        $ownerLog=Read-GearLog $owned.first.Path
+        $follow="GEAR following player=$($joins[1].actor) key=2 action=loop private=0"
+        if($ownerLog.IndexOf($follow) -lt 0 -or $ownerLog.IndexOf($follow) -gt $ownerLog.IndexOf("GEAR owner death hand=0 collectors=0")){
+            throw 'Owner failed to follow Loop before returning to their own camera'
+        }
+        $frags=@($events|Where-Object event -eq 'score.frags')
+        if($frags.Count -ne 1 -or $frags[0].actor -ne $joins[1].actor -or $frags[0].seq -le $deaths[0].seq -or
+           $frags[0].seq -ge $spawn[0].seq){throw 'Follow target did not score the frag'}
+        $report.follow=[ordered]@{actor=$frags[0].actor;fragSeq=$frags[0].seq;item=$records[1];restored=$true}
+    }
     if($Circuit -and $ActionAudio){$report.remaining=$counts}
     if($LateJoin){
         if($joins[0].actor -ne $ownerId -or $joins[2].actor -ne $lateId -or
