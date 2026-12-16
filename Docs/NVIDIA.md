@@ -10,7 +10,7 @@ The game uses Epic's bundled Reflex 1.6 library. It requests ordinary low-latenc
 
 Run `./Tools/TestReflex.ps1` in PowerShell 7.4 or later after an editor build. Add `-PackageRoot <Windows job directory>` for a packaged Development game. Use `-Arena Spillway` for the outdoor comparison. Use a supported GPU and avoid simultaneous rendering, profiling or build jobs. The test uses a real D3D swap chain with VSync disabled. The window is started hidden. No footage or timing data leaves the machine.
 
-The first process uses NullRHI to exercise the unavailable path. Four game launches then share a new isolated user folder. The test exercises the real menu action, verifies persistence on relaunch, and turns the option back off. Each measurement repeats a fixed camera pan from the Pump House or Spillway start with no opponents. The first 200 frames warm up and the next 360 supply the comparison. The default test is GPU-heavy by design, using a 1920 × 1080 viewport and a 150% screen percentage. This supersampling is confined to the test. DLSS and frame generation are absent.
+Six launches share a fresh, isolated settings folder. A NullRHI launch checks the unavailable menu. Two measured launches check Off and switch On. With On saved, a rendered launch disables the bundled pacing handler for that process using `t.DisableCustomTickRateHandler=1`. The menu must report Unavailable and ignore a toggle. Two more measured launches check that the game restores On and can switch Off again. Each measurement repeats a fixed camera pan from the Pump House or Spillway start with no opponents. The first 200 frames warm up and the next 360 supply the comparison. The default test is GPU-heavy by design, using a 1920 × 1080 viewport and a 150% screen percentage. This supersampling is confined to the test. DLSS and frame generation are absent.
 
 The plugin reports an exponentially smoothed interval from simulation start to GPU render completion. The median and p95 in Results.csv summarize those readings. They exclude peripheral polling, display processing and scan-out. The test checks for 360 positive latency readings, checks that the median GPU time occupies at least 80% of the median frame interval and verifies the in-game cap and VSync are both zero. The 80% check identifies the workload and does not set a frame-rate target.
 
@@ -61,3 +61,33 @@ The Windows client 20261215-213001 passed TestReflex on both arenas with the def
 | Spillway | 41.65 | 19.02 | 18.79 | 43.00 | 20261215-213524-28324 |
 
 This workload uses a 1080p window. Separate [4K render scale tests](Performance.md#saved-render-scale) verify the scene and HUD sizes. Reflex with DLSS still needs testing.
+
+## Reflex at 4K output
+
+The following commands repeat the comparison on the same packaged client. Use a quiet GPU and run one job at a time.
+
+```powershell
+$package="$HOME\ArenaPackages\20261215-221508"
+foreach ($scale in 50,100) {
+    foreach ($arena in 'PumpHouse','Spillway') {
+        .\Tools\TestReflex.ps1 -PackageRoot $package -Arena $arena -FourK -ScreenPercentage $scale
+    }
+}
+```
+
+The client requests a 3840 × 2160 window with `-ForceRes` on this 3440 × 1440 desktop. The test reads the viewport at both checkpoints and measures scene size before temporal reconstruction throughout the pan. The independent [render scale check](Performance.md#saved-render-scale) covers HUD size. A 4K render window measures the GPU workload. It does not establish 4K display output or click-to-photon latency.
+
+All times are median milliseconds from the bundled Reflex markers on the RTX 3090. Each row shows four separate launches. The column after On checks that the game recovered the saved setting after the temporary loss of the pacing handler. The last column converts the median frame time from the first On launch to frames per second.
+
+| Arena | Scene input | Off | On | Restored On | Off again | FPS with Reflex On |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| Pump House | 1920 × 1080 | 36.845 | 17.163 | 17.425 | 37.543 | 92.2 |
+| Pump House | 3840 × 2160 | 90.994 | 31.849 | 31.796 | 91.739 | 39.9 |
+| Spillway | 1920 × 1080 | 33.996 | 17.527 | 16.942 | 34.268 | 99.7 |
+| Spillway | 3840 × 2160 | 72.815 | 27.698 | 27.580 | 72.792 | 49.2 |
+
+The four runs share the 20261215-221508 release executable. Its hash matched the archive manifest. Under Saved/Reflex the Pump House runs are 20261215-223944-34580 and 20261215-224132-15564. The Spillway runs are 20261215-224048-15564 and 20261215-224247-15564. Each contains Results.csv and the individual frame traces.
+
+All 16 timed launches reported 561 consistent scene observations, TSR enabled, dynamic resolution disabled, VSync off and a zero frame cap. For each arena the 360 camera samples matched across both render sizes and all four settings to the trace's two decimal places. The tests used no opponents. Native 4K costs considerably more GPU time here. The 50% setting cuts the pixel count of the scene to one quarter and still renders the 4K output.
+
+The rendered fallback test passed in all four runs. It disabled the bundled handler on the same GPU. A physical non-NVIDIA adapter was unavailable. DLSS and the additional Reflex provider shipped with the NVIDIA plugin were absent, so their coexistence remains unverified.
