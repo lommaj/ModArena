@@ -49,10 +49,13 @@ if($PackageRoot){
     if("$hash $relative" -notin (Get-Content -LiteralPath "$PackageRoot\archive-sha256.txt")){
         throw 'Packaged client hash mismatch.'
     }
+    # A packaged proof is paired with the frozen server project, even after
+    # work on the next editor build has started.
+    $source=if($PairedProject){$PairedProject}else{$project}
     $headers='ArenaMode.h','Conversion\SaltRun.h'
     foreach($file in $headers){
         $packaged=Get-FileHash -LiteralPath "$PackageRoot\Project\Source\ModArena\$file"
-        $current=Get-FileHash -LiteralPath "$project\Source\ModArena\$file"
+        $current=Get-FileHash -LiteralPath "$source\Source\ModArena\$file"
         if($current.Hash -ne $packaged.Hash){throw "Stale client header $file. Refresh the release pair."}
     }
 }

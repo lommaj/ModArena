@@ -6,7 +6,7 @@ $server=Join-Path $PSScriptRoot 'DockerArena.ps1'
 if($Check){& $server -Step Status;return}
 Write-Host 'MODARENA     /     TWO-PLAYER SERVER' -ForegroundColor Cyan
 Write-Host 'Keep this window open. Ctrl+C ends the server. No public listing.'
-$job=@{Step='Play';Snapshot='TeamPlay';ArchiveName='ArchiveTeamPlay'}
+$job=@{Step='Play';Snapshot='Party';ArchiveName='ArchiveParty'}
 if($StopFile){
     if(!$Local){throw 'Automatic shutdown applies only to local testing.'}
     $job.StopFile=$StopFile

@@ -8,8 +8,8 @@
 param(
     [Parameter(Mandatory)][string]$PackageRoot,
     [ValidateRange(1024,65535)][int]$Port=7777,
-    [string]$Snapshot='TeamPlay',
-    [ValidatePattern('^Archive[A-Za-z0-9_-]*$')][string]$ArchiveName='ArchiveTeamPlay'
+    [string]$Snapshot='Party',
+    [ValidatePattern('^Archive[A-Za-z0-9_-]*$')][string]$ArchiveName='ArchiveParty'
 )
 $ErrorActionPreference='Stop'
 $package=(Resolve-Path -LiteralPath $PackageRoot).Path

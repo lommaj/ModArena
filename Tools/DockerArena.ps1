@@ -3,8 +3,8 @@
 param(
     [Parameter(Mandatory)][ValidateSet('Build','Start','Stop','Status','Play','Proof')][string]$Step,
     [string]$Job='D:\MA\Linux59',
-    [string]$Snapshot='TeamPlay',
-    [ValidatePattern('^Archive[A-Za-z0-9_-]*$')][string]$ArchiveName='ArchiveTeamPlay',
+    [string]$Snapshot='Party',
+    [ValidatePattern('^Archive[A-Za-z0-9_-]*$')][string]$ArchiveName='ArchiveParty',
     [ValidateSet('Game','RoundProof','Reconnect')][string]$Scenario='Game',
     [ValidateRange(1024,65535)][int]$Port=7777,
     [ValidateSet('DM','TDM','CTF','FREEZE','INSTAGIB','INSTAFREEZE')][string]$Mode='DM',
@@ -117,7 +117,8 @@ switch($Step){
         $test=@{Game='Room'; RoundProof='Deathmatch'; Reconnect='Reconnect'}[$Scenario]
         try{
             Start-ArenaContainer
-            $clientOptions=if($PackageRoot){@{PackageRoot=$PackageRoot}}else{@{PairedProject="$Job\Cook-$Snapshot\Project"}}
+            $clientOptions=@{PairedProject="$Job\Cook-$Snapshot\Project"}
+            if($PackageRoot){$clientOptions.PackageRoot=$PackageRoot}
             & "$PSScriptRoot\TestDockerClients.ps1" -WslRelay -Distro $Distro -Scenario $test @clientOptions -Port $Port -Switches $Switches
         }finally{
             if($created){
