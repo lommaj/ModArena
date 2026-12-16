@@ -42,3 +42,9 @@ The same editor build passed the following independent checks.
 | `LobbyTest/20261216-182515-39540-Units` and `Unassisted/20261216-182527-29560` | All 26 unit tests passed. Solo Deathmatch and replay finished on Foundry, Pump House and Spillway. |
 
 These checks exercise independent game processes on one PC. Player approval, testing across computers and wider network conditions remain separate.
+
+## Waiting room
+
+The host and guest roster now has room for eight entries. Names, team labels, the local marker and readiness use separate columns. The header keeps the reservation count and gameplay settings above the list. The name fitter keeps the identifying suffix of a long duplicate name. If an oversized roster arrives, the header reports the visible count and the list keeps the local entry.
+
+`Tools/TestLobby.ps1 -Case Units` passed all 28 editor tests in `Saved/LobbyTest/20261216-183135-11272-Units`. The room test used actual font metrics for eight cases at each of 1024 × 768, 1920 × 1080, 2560 × 1080 and 3840 × 2160. The cases cover up to eight regular entries, overflow, long duplicate names, team labels, status labels, the smallest permitted text height, label intersections and notice clearance. This is a layout check. Two actual clients verified the canceled countdown and replacement in `Saved/RoomProof/20261216-183246-34240`. The rendered return-vote flow passed in `Saved/ReturnVoteProof/20261216-183244-19728`.

@@ -2,6 +2,7 @@
 #include "ArenaInstance.h"
 #include "ArenaIdentity.h"
 #include "ArenaPortrait.h"
+#include "ArenaRoomLayout.h"
 #include "Engine/Texture.h"
 #include "ArenaModBrowser.h"
 #include "Engine/Canvas.h"
@@ -823,9 +824,7 @@ void AArenaHUD::DrawLobby(AArenaRunner* H,const AArenaState* S)
     Box(784,181,566,241,FLinearColor(.004f,.011f,.017f,.90f));
     Box(784,181,566,4,Mint);
     const bool Custom=H->FrontPage==6 && H->ModIndex>=BundledCount;
-    Text(H->FrontPage==6?(Custom?TEXT("INSTALLED  /  RULES"):TEXT("BUNDLED  /  OPTIONAL")):
-        Active?TEXT("CURRENT MATCH"):ModeIndex>=3?TEXT("MOD ACTIVE"):TEXT("BASE GAME"),810,218,17,480,Mint);
-    Text(Custom?Community(H):Active && !Circuit?S->Playlist:FString(Names[ModeIndex]),808,269,43,516,White);
+    const FString ModeLabel=Custom?Community(H):Active && !Circuit?S->Playlist:FString(Names[ModeIndex]);
     FString Detail=Custom?FString(TEXT("Select this profile to use it in the base game.")):FString(Info[ModeIndex]);
     if(!Custom && ModeIndex==6 && H->bSaltSeries) Detail=TEXT("First to 3. At 2-2, play to 4.");
     if(Custom && H->ModBrowser) Detail=TEXT("Version ")+H->ModBrowser->Versions.FindRef(Community(H))+TEXT("   /   Base game rules");
@@ -836,35 +835,32 @@ void AArenaHUD::DrawLobby(AArenaRunner* H,const AArenaState* S)
             S->Playlist=="SALTRUN"?(S->Rules.Goal>=3?TEXT("First to 3. At 2-2, play to 4."):TEXT("First to 2 rounds. Buy for 20s, then play for 80s.")):
             FString::Printf(TEXT("%s    /    %d %s    /    %s"),*S->Rules.Title,S->Rules.Goal,*Unit,*Time);
     }
-    Text(Detail,810,317,21,514,Muted);
     const FString Location=Active?S->Layout:ModeIndex==6?FString(TEXT("Saltworks")):ModeIndex==7?FString(TEXT("Conduit")):
         ModeIndex==8 && H->ChoiceMap<3?FString(TEXT("Sunlock")):FString(Layouts[ModeIndex==9?FMath::Min(2,H->ChoiceMap):H->ChoiceMap]);
-    Text(Location.ToUpper(),810,378,23,298,White);
-    const auto* Session=H->GetGameInstance<UArenaInstance>();
-    Text(H->FrontPage==4?TEXT("WAITING ROOM"):H->FrontPage==9?TEXT("PENDING"):Active?TEXT("LIVE"):
-        ModeIndex==0 && Session && !Session->SoloRivals?TEXT("SOLO"):TEXT("SOLO + BOTS"),1323,378,16,195,Mint,true);
-    auto Line=[&](FString T,int N,FLinearColor Color){
-        Box(784,441+N*41,566,40,Tile); Text(T,805,461+N*41,19,521,Color);
-    };
     if(H->FrontPage==4){
-        int I=0;
+        TArray<ArenaRoomLayout::FSeat,TInlineAllocator<8>> Seats;
         for(const auto& P:S->PlayerArray){
-            const auto* C=Cast<AArenaPlayer>(P.Get()); if(!C || I>=6) continue;
-            const FString Status=C->bRoomHost?TEXT("HOST"):C->bLobbyReady?TEXT("READY"):TEXT("WAITING");
-            const FString TeamName=S->TeamGame()?(C->Team==0?TEXT("RED  "):TEXT("BLUE  ")):TEXT("");
-            Line(TeamName+C->GetPlayerName().Left(24)+(C==H->Scorecard()?TEXT("  (you)"):TEXT(""))+TEXT("     /     ")+Status,I++,C->bLobbyReady?Mint:White);
+            const auto* C=Cast<AArenaPlayer>(P.Get());
+            if(!C || C->IsOnlyASpectator() || C->IsInactive()) continue;
+            Seats.Add({C->GetPlayerName().Left(24),S->TeamGame()?C->Team:-1,C->bRoomHost,C->bLobbyReady,C==H->Scorecard()});
         }
-        if(I<6 && (!S->TeamGame() || S->Playlist=="CTF" || S->Playlist=="TDM")) Line(S->BotSlots?FString::Printf(TEXT("Reserved bot slots    /    %d"),S->BotSlots):FString(TEXT("Humans only")),I++,Muted);
-        if(I<6){
-            FString ActiveRules;
-            const TCHAR* Labels[]={TEXT("Low gravity"),TEXT("Double jump"),TEXT("Rocket jump"),TEXT("Penetration")};
-            for(int Rule=0;Rule<4;++Rule) if(S->Rules.Switches&(1<<Rule)){
-                if(!ActiveRules.IsEmpty()) ActiveRules+=TEXT("   /   ");
-                ActiveRules+=Labels[Rule];
-            }
-            Line(ActiveRules.IsEmpty()?FString(TEXT("Gameplay switches off")):ActiveRules,I,Muted);
-        }
-    }else if(H->FrontPage==9){
+        const bool AllowBots=!S->TeamGame() || S->Playlist=="CTF" || S->Playlist=="TDM";
+        ArenaRoomLayout::Draw(*Canvas,{White,Mint,Muted,Tile},Seats,AllowBots?S->BotSlots:-1,S->Rules.Switches,
+            ModeLabel,Detail,Location.ToUpper(),Box,Text);
+    }else{
+        Text(H->FrontPage==6?(Custom?TEXT("INSTALLED  /  RULES"):TEXT("BUNDLED  /  OPTIONAL")):
+            Active?TEXT("CURRENT MATCH"):ModeIndex>=3?TEXT("MOD ACTIVE"):TEXT("BASE GAME"),810,218,17,480,Mint);
+        Text(ModeLabel,808,269,43,516,White);
+        Text(Detail,810,317,21,514,Muted);
+        Text(Location.ToUpper(),810,378,23,298,White);
+        const auto* Session=H->GetGameInstance<UArenaInstance>();
+        Text(H->FrontPage==9?TEXT("PENDING"):Active?TEXT("LIVE"):
+            ModeIndex==0 && Session && !Session->SoloRivals?TEXT("SOLO"):TEXT("SOLO + BOTS"),1323,378,16,195,Mint,true);
+    }
+    auto Line=[&](FString T,int N,FLinearColor Color){
+        Box(784,436+N*38,566,36,Tile); Text(T,805,454+N*38,19,521,Color);
+    };
+    if(H->FrontPage==9){
         Line(TEXT("Back returns to the waiting room."),0,White);
         Line(TEXT("Apply checks that everyone has matching rules."),1,Muted);
     }else if(H->FrontPage==8){
