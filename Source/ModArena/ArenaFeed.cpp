@@ -1,4 +1,5 @@
 #include "ArenaMode.h"
+#include "ArenaLiveLayout.h"
 #include "Engine/Canvas.h"
 #include "Engine/Engine.h"
 #include "GameFramework/PlayerController.h"
@@ -99,24 +100,11 @@ FLine Describe(const FArenaAnnouncement& E,const AArenaState& S,const AArenaPlay
     return {};
 }
 
-struct FTask
-{
-    FString Title;
-    FVector At=FVector::ZeroVector;
-    bool Directed=false;
-};
+using FTask=ArenaLiveLayout::FRoute;
 FTask Objective(const AArenaState& S,const AArenaRunner& Viewer,const AArenaPlayer& Me)
 {
     const int Team=Me.Team;
-    if(S.Flags.Num()==2 && (Team==0 || Team==1)){
-        const auto& Home=S.Flags[Team];
-        const auto& Away=S.Flags[1-Team];
-        const bool Carry=Away.Carrier==Me.GetPlayerId();
-        if(!Home.Home()) return {Carry?TEXT("CARRYING   /   RECOVER HOME FLAG"):TEXT("RECOVER HOME FLAG"),Home.Position,true};
-        if(Carry) return {TEXT("DELIVER TO YOUR BASE"),Home.Capture,true};
-        if(Away.Carrier>=0) return {TEXT("ESCORT YOUR CARRIER"),Away.Position,true};
-        return {Away.Home()?TEXT("TAKE THE ENEMY FLAG"):TEXT("GRAB THE DROPPED FLAG"),Away.Position,true};
-    }
+    if(S.Flags.Num()==2) return ArenaLiveLayout::Route(S.Flags,Team,Me.GetPlayerId());
     if(S.FreezeGame()){
         if(Viewer.Frozen) return {TEXT("WAIT FOR A TEAMMATE")};
         const APawn* Closest=nullptr;
@@ -285,34 +273,59 @@ void AArenaHUD::DrawMatchInfo(const AArenaRunner* Hero,const AArenaState* State)
         const float R=Layout.Width-24;
         Box(R-302,24,302,49,Ink);
         if(State->TeamGame()){
-            const bool Red=Me.Team==0;
-            Box(R-(Red?302:151),70,151,3,Red?Coral:Sky);
+            const bool Red=Me.Team==0 && !Me.IsOnlyASpectator(), Blue=Me.Team==1 && !Me.IsOnlyASpectator();
+            if(Red || Blue) Box(R-(Red?302:151),70,151,3,Red?Coral:Sky);
             Text(Red?TEXT("RED   /   YOU"):TEXT("RED"),R-285,48,16,88,Coral);
             Text(FString::FromInt(State->TeamScores.X),R-164,48,26,42,White,1);
-            Text(Red?TEXT("BLUE"):TEXT("BLUE   /   YOU"),R-138,48,16,88,Sky);
+            Text(Blue?TEXT("BLUE   /   YOU"):TEXT("BLUE"),R-138,48,16,88,Sky);
             Text(FString::FromInt(State->TeamScores.Y),R-12,48,26,42,White,1);
         }else{
             Text(State->FreeRun?FString(TEXT("FREE RUN")):FString::Printf(TEXT("%d   FRAGS       %d   DOWN"),Me.Frags,Me.Deaths),R-151,48,21,274,White,.5f);
         }
     }
-    const auto Task=Objective(*State,*Hero,Me);
-    if(!Task.Title.IsEmpty() && (Hero->Health>0 || Hero->Frozen) && !State->FreeRun){
-        const float X=24,Y=103;
-        Box(X,Y,352,52,Ink);
-        Box(X,Y,3,52,Mint);
+    auto Task=Objective(*State,*Hero,Me);
+    const bool Flags=State->Playlist=="CTF" && State->Flags.Num()==2;
+    if(Flags && (Hero->Health<=0 || Me.IsOnlyASpectator() || Task.Title.IsEmpty()))
+        Task={TEXT("FLAG STATUS")};
+    if(!Task.Title.IsEmpty() && (Flags || Hero->Health>0 || Hero->Frozen) && !State->FreeRun){
+        using namespace ArenaLiveLayout;
+        const float X=ObjectiveX,Y=Flags?ObjectiveY:103,Height=Flags?ObjectiveH:52;
+        const float Top=Y+(Flags?15:26);
+        Box(X,Y,ObjectiveW,Height,Ink);
+        Box(X,Y,3,Height,Mint);
         if(Task.Directed){
             const FVector Dir=Task.At-Hero->GetActorLocation();
             const float Delta=FMath::DegreesToRadians(FMath::FindDeltaAngleDegrees(float(Hero->GetControlRotation().Yaw),float(Dir.Rotation().Yaw)));
-            const FVector2D Forward(FMath::Sin(Delta),-FMath::Cos(Delta)),Side(-Forward.Y,Forward.X),Mid(X+28,Y+26);
+            const FVector2D Forward(FMath::Sin(Delta),-FMath::Cos(Delta)),Side(-Forward.Y,Forward.X),Mid(X+28,Top);
             const FVector2D Tip=Mid+Forward*12,Base=Mid-Forward*8;
             for(float Sign:{-1.f,1.f}){
                 const auto End=Base+Side*(Sign*9);
                 DrawLine(Tip.X*S,Tip.Y*S,End.X*S,End.Y*S,Mint,3*S);
             }
             DrawLine(Tip.X*S,Tip.Y*S,Base.X*S,Base.Y*S,Mint,3*S);
-            Text(FString::Printf(TEXT("%.0f m"),Dir.Size()/100.),X+335,Y+26,18,62,Mint,1);
+            Text(FString::Printf(TEXT("%.0f m"),Dir.Size()/100.),X+338,Top,18,62,Mint,1);
         }
-        Text(Task.Title,X+56,Y+26,18,Task.Directed?209:280,White);
+        Text(Task.Title,X+(Flags?50:56),Top,18,Task.Directed?218:280,White);
+        if(Flags){
+            for(int32 Side=0;Side<2;++Side){
+                const auto& Flag=State->Flags[Side];
+                const float At=Y+42+24*Side;
+                Text(Side?TEXT("BLUE FLAG"):TEXT("RED FLAG"),X+15,At,17,99,Side?Sky:Coral);
+                FString Detail=Status(Flag,State->Elapsed,Me.GetPlayerId());
+                if(Flag.Carrier>=0 && Flag.Carrier!=Me.GetPlayerId()){
+                    Detail=Carrier(Display(*State,Me,Flag.Carrier,24),[&](const FString& Value){
+                        float W,H;
+                        GetTextSize(Value,W,H,GEngine->GetMediumFont(),1);
+                        return 17*W<=216*H;
+                    });
+                }
+                Text(Detail,X+338,At,17,216,Flag.Home()?White:Flag.Carrier==Me.GetPlayerId()?Mint:Amber,1);
+#if WITH_EDITOR
+                if(Inspect && State->Elapsed>0)
+                    UE_LOG(LogTemp,Display,TEXT("FEED flag side=%d status=%s task=%s"),Side,*Detail,*Task.Title);
+#endif
+            }
+        }
     }
     int Row=0;
     for(int I:Visible(State->Announcements,State->Elapsed,Me.FeedAfter)){

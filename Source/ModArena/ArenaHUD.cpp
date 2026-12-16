@@ -1,4 +1,5 @@
 #include "ArenaMode.h"
+#include "ArenaLiveLayout.h"
 #include "ArenaGear.h"
 #include "ArenaCatalog.h"
 #include "GoreLab.h"
@@ -106,6 +107,11 @@ void AArenaHUD::DrawHUD()
     Label(Place,43*S,37*S,1.38f,White);
     Label(State->Rules.Title==TEXT("ORBIT")?TEXT("LOW GRAVITY"):State->Rules.Title==TEXT("FOUNDRY")?FString(TEXT("STANDARD")):State->Rules.Title.Left(12),229*S,41*S,1.02f,Ice);
     DrawMatchInfo(Hero,State);
+    const bool Settings=Hero->SettingsTimer>0;
+    const bool Alert=Hero->bListingMissing || !State->Notice.IsEmpty();
+    auto MarkerFree=[&](const FVector& At,float Margin){
+        return At.Z>0 && ArenaLiveLayout::MarkerClear(W/S,H/S,At.X/S,At.Y/S,Margin,Alert,Settings);
+    };
     if(State->bFromLobby && State->Warmup<=0 && PlayerOwner){
         FVector Camera;
         FRotator View;
@@ -115,8 +121,7 @@ void AArenaHUD::DrawHUD()
         auto Marker=[&](AActor* Subject,const FVector& Torso){
             if(!IsValid(Subject) || (Torso-Camera).Dot(View.Vector())<=0) return;
             const FVector Here=Project(Torso+FVector(0,0,104));
-            if(Here.Z<=0 || Here.X<65*S || Here.X>W-65*S || Here.Y<165*S || Here.Y>H-168*S ||
-               (Here.X>=W-410*S && Here.Y<270*S)) return;
+            if(!MarkerFree(Here,65)) return;
             FCollisionQueryParams Query(SCENE_QUERY_STAT(ArenaProtection),false,Hero);
             Query.AddIgnoredActor(Subject);
             if(GetWorld()->LineTraceTestByChannel(Camera,Torso,ECC_Visibility,Query)) return;
@@ -149,13 +154,12 @@ void AArenaHUD::DrawHUD()
             // Frozen players can be at zero health and still need a thaw marker.
             if(!Mate->Frozen && (Mate->Health<=0 || Mate->IsHidden())) continue;
             const auto Here=Project(Mate->GetActorLocation()+FVector(0,0,115));
-            if(Here.Z>0 && Here.X>52*S && Here.X<W-52*S && Here.Y>165*S && Here.Y<H-168*S &&
-               (Here.X<W-410*S || Here.Y>270*S)){
-                const bool Shielded=!Mate->Frozen && Mate->ProtectionTenths;
-                const float Margin=(Shielded?89:52)*S;
+            const bool Shielded=!Mate->Frozen && Mate->ProtectionTenths;
+            const float Half=Shielded?89:52;
+            if(MarkerFree(Here,Half)){
                 const FLinearColor SideTint=Side==0?Red:High?FLinearColor(.31f,.77f,1):Ice;
                 Label(Mate->Frozen?TEXT("THAW"):Shielded?TEXT("ALLY  /  PROTECTED"):TEXT("ALLY"),
-                    FMath::Clamp(float(Here.X),Margin,W-Margin),Here.Y,.85f,SideTint,true);
+                    Here.X,Here.Y,.85f,SideTint,true);
             }
         }
     }
@@ -175,15 +179,46 @@ void AArenaHUD::DrawHUD()
             Label(TEXT("ESC    MATCH MENU"),W-286*S,H-62*S,1.08f,White);
         }
     }
-    if(Hero->SettingsTimer>0){
-        DrawRect(Ink,X-288*S,83*S,576*S,92*S);
-        DrawRect(Ice,X-288*S,83*S,4*S,92*S);
-        Label(FString::Printf(TEXT("%s     FOV %.0f     MOUSE %.1f     %s"),
-            Hero->bFieldCamera?TEXT("FIELD"):TEXT("CLEAR"),
-            Hero->PlayerFov>0?Hero->PlayerFov:State->Rules.Fov,Hero->LookScale,
-            Hero->bInvertPitch?TEXT("INVERTED"):TEXT("NORMAL")),X,94*S,1.28f,Ice,true);
-        Label(TEXT("F6  LOOK      F7  HIDE HUD      [  ]  FOV      -  =  SENSITIVITY"),X,123*S,1.06f,White,true);
-        Label(TEXT("I  INVERT Y       BACKSPACE  RESET       F8  CLOSE"),X,146*S,1.06f,White,true);
+    if(Settings || Alert){
+        using namespace ArenaLiveLayout;
+        const auto Panel=[&](float Top,float Height,FLinearColor Accent){
+            DrawRect(High?FLinearColor::Black:FLinearColor(.004f,.009f,.018f,.96f),X-CenterHalf*S,Top*S,2*CenterHalf*S,Height*S);
+            DrawRect(Accent,X-CenterHalf*S,Top*S,4*S,Height*S);
+        };
+        const auto Caption=[&](const FString& T,float Center,float At,float Height,float Width,FLinearColor Color){
+            float TW,TH;
+            auto* Font=GEngine->GetMediumFont();
+            GetTextSize(T,TW,TH,Font,1);
+            const float K=S*FMath::Min(Height/FMath::Max(1.f,TH),Width/FMath::Max(1.f,TW));
+            DrawText(T,Color,Center-TW*K*.5f,At*S-TH*K*.5f,Font,K);
+#if WITH_EDITOR
+            if(FParse::Param(FCommandLine::Get(),TEXT("FeedLayout")) && Settings && At<NoticeTop(true) &&
+               (TH*K<16.85f*S || TW*K>Width*S+.1f)){
+                UE_LOG(LogTemp,Error,TEXT("FEED F8 caption does not fit %s"),*T);
+            }
+#endif
+        };
+        if(Settings){
+            Panel(SettingsTop,SettingsHeight,Ice);
+            Caption(FString::Printf(TEXT("%s     FOV %.0f     MOUSE %.1f     %s"),
+                Hero->bFieldCamera?TEXT("FIELD"):TEXT("CLEAR"),
+                Hero->PlayerFov>0?Hero->PlayerFov:State->Rules.Fov,Hero->LookScale,
+                Hero->bInvertPitch?TEXT("INVERTED"):TEXT("NORMAL")),X,SettingsTop+14,20,610,Ice);
+            Caption(TEXT("F6  CAMERA     F7  HIDE HUD     [  ]  FOV     -  =  MOUSE"),X,SettingsTop+38,18,610,White);
+            Caption(TEXT("I  INVERT Y     BACKSPACE  RESET     F8  CLOSE"),X,SettingsTop+60,18,610,White);
+#if WITH_EDITOR
+            if(FParse::Param(FCommandLine::Get(),TEXT("FeedLayout")))
+                UE_LOG(LogTemp,Display,TEXT("FEED F8 %dx%d"),Canvas->SizeX,Canvas->SizeY);
+#endif
+        }
+        if(Alert){
+            const FLinearColor Warning=High?FLinearColor::Yellow:FLinearColor(1,.67f,.2f);
+            const bool Both=Hero->bListingMissing && !State->Notice.IsEmpty();
+            const float Top=NoticeTop(Settings),At=Top+NoticeHeight*.5f;
+            Panel(Top,NoticeHeight,Warning);
+            if(Hero->bListingMissing) Caption(TEXT("LISTING EXPIRED   /   L  LEAVE"),X-(Both?160*S:0),At,17,300,Warning);
+            if(!State->Notice.IsEmpty()) Caption(State->Notice,X+(Both?160*S:0),At,17,Both?300:610,White);
+        }
     }
     if(!State->bFromLobby && State->Elapsed<10){
         DrawRect(Ink,X-331*S,H-137*S,662*S,40*S);
@@ -194,8 +229,6 @@ void AArenaHUD::DrawHUD()
         GetTextSize(Help,HelpW,HelpH,GEngine->GetMediumFont(),1);
         Label(Help,X,H-126*S,FMath::Min(1.16f,640.f/FMath::Max(1.f,HelpW)),White,true);
     }
-    if(Hero->bListingMissing) Label(TEXT("HOST LISTING EXPIRED     /     L  LEAVE MATCH"),X,106*S,1.12f,Red,true);
-    if(!State->Notice.IsEmpty()) Label(State->Notice,X,82*S,1.14f,Red,true);
     if(State->Warmup>0) Label(FString::Printf(TEXT("READY    %d"),FMath::CeilToInt(State->Warmup)),X,Y-112*S,2,Ice,true);
     if(State->Playlist=="SALTRUN" && Hero->Health<=0) Label(TEXT("OUT THIS ROUND"),X,Y-72*S,1.45f,Red,true);
     else if(Hero->Frozen) Label(FString::Printf(TEXT("FROZEN   /   THAW  %d%%"),int32(Hero->Thaw)),X,Y-72*S,1.4f,Ice,true);

@@ -1,4 +1,5 @@
 #include "ArenaMode.h"
+#include "ArenaLiveLayout.h"
 #include "Engine/Canvas.h"
 #include "Engine/Engine.h"
 #include "Engine/World.h"
@@ -244,18 +245,33 @@ void AArenaHUD::DrawResults(AArenaRunner* Hero,const AArenaState* State,bool bLi
     Text(FString::Printf(TEXT("%02d:%02d"),Time/60,Time%60),1272,90,24,115,White,1);
     Box(Left,120,Width,1,Rule);
 
+    const bool Flags=bLive && Teams && State->Playlist=="CTF" && State->Flags.Num()==2;
     Text(bLive?TEXT("LIVE STANDINGS"):TEXT("MATCH COMPLETE"),Left,151,17,335,Grey);
-    Text(bLive?TEXT("SCORES"):Won?TEXT("VICTORY"):TEXT("DEFEAT"),Left,193,59,365,Accent);
+    if(Flags){
+        const bool Playing=Me && !Me->IsOnlyASpectator();
+        const auto Task=ArenaLiveLayout::Route(State->Flags,Playing?Me->Team:-1,Playing?Me->GetPlayerId():-1);
+        Text(Task.Directed && Hero->Health>0?Task.Title:FString(TEXT("FLAG STATUS")),Left,183,28,365,Accent);
+        const FString Goal=State->Overtime?FString(TEXT("NEXT CAPTURE WINS")):
+            FString::Printf(TEXT("FIRST TO %d %s"),State->Rules.Goal,State->Rules.Goal==1?TEXT("CAPTURE"):TEXT("CAPTURES"));
+        Text(Goal,Left,214,18,365,Grey);
+    }else Text(bLive?TEXT("SCORES"):Won?TEXT("VICTORY"):TEXT("DEFEAT"),Left,193,59,365,Accent);
     Box(554,149,1,68,Rule);
     const TCHAR* Metric=Points?TEXT("POINTS"):TEXT("FRAGS");
     if(Teams){
         Text(TEXT("RED TEAM"),601,151,18,155,Red);
-        Text(FString::FromInt(State->TeamScores.X),601,193,48,155,White);
+        Text(FString::FromInt(State->TeamScores.X),601,Flags?183:193,Flags?36:48,155,White);
         Text(TEXT("BLUE TEAM"),809,151,18,155,Blue);
-        Text(FString::FromInt(State->TeamScores.Y),809,193,48,155,White);
+        Text(FString::FromInt(State->TeamScores.Y),809,Flags?183:193,Flags?36:48,155,White);
+        if(Flags){
+            for(int32 I=0;I<2;++I){
+                const FString Status=ArenaLiveLayout::Status(State->Flags[I],State->Elapsed,Me?Me->GetPlayerId():-1);
+                Text(Status==TEXT("YOU CARRY")?FString(TEXT("YOU CARRY FLAG")):TEXT("FLAG  ")+Status,
+                    601+208*I,218,17,190,I?Blue:Red);
+            }
+        }
         Text(bLive?TEXT("YOUR TEAM"):TEXT("WINNER"),1272,151,17,244,Grey,1);
-        const int32 Side=bLive?(Me?Me->Team:-1):State->Winner;
-        Text(Side==0?TEXT("RED TEAM"):Side==1?TEXT("BLUE TEAM"):TEXT("--"),1272,193,36,244,Side==0?Red:Blue,1);
+        const int32 Side=bLive?(Me && !Me->IsOnlyASpectator()?Me->Team:-1):State->Winner;
+        Text(Side==0?TEXT("RED TEAM"):Side==1?TEXT("BLUE TEAM"):TEXT("--"),1272,193,36,244,Side==0?Red:Side==1?Blue:Grey,1);
     }else{
         const FResultEntry* Top=bLive?(Rows.IsEmpty()?nullptr:&Rows[0]):
             Rows.FindByPredicate([&](const FResultEntry& Entry){return Entry.Id==State->Winner;});

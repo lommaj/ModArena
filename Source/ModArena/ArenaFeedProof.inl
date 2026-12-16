@@ -36,7 +36,19 @@ void AArenaMode::CheckMatchFeed(float Dt)
     if(S.Elapsed>30 || S.Winner>=0){Stop(false);return;}
     if(S.Playlist=="CTF"){
         if(FParse::Param(FCommandLine::Get(),TEXT("FeedLayout"))){
-            static bool Pressed=false;
+            static bool Pressed=false,SettingsKey=false;
+            // Leave F8 active through Standings and Clean View, then close
+            // it with the same keyboard control used to open the panel.
+            const bool SettingsTap=(S.Elapsed>.21f && S.Elapsed<.32f) ||
+                (S.Elapsed>3.6f && S.Elapsed<3.72f);
+            if(SettingsTap!=SettingsKey){
+                auto* PC=GetWorld()->GetFirstPlayerController();
+                PC->InputKey(FInputKeyEventArgs(nullptr,FInputDeviceId::CreateFromInternalId(0),EKeys::F8,
+                    SettingsTap?IE_Pressed:IE_Released,SettingsTap?1.f:0.f,false,FPlatformTime::Cycles64()));
+                SettingsKey=SettingsTap;
+            }
+            if((S.Elapsed>.5f && S.Elapsed<3.5f && P->SettingsTimer<=0) ||
+               (S.Elapsed>3.95f && P->SettingsTimer>0)){Stop(false);return;}
             const bool Hold=S.Elapsed>1.38f && S.Elapsed<1.95f;
             if(Hold!=Pressed){
                 auto* PC=GetWorld()->GetFirstPlayerController();
@@ -109,6 +121,63 @@ void AArenaMode::CheckMatchFeed(float Dt)
 #endif
 
 #if WITH_DEV_AUTOMATION_TESTS
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FArenaFlagReadoutTest,"ModArena.Lobby.FlagReadout",
+    EAutomationTestFlags::EditorContext|EAutomationTestFlags::ClientContext|EAutomationTestFlags::EngineFilter)
+bool FArenaFlagReadoutTest::RunTest(const FString& Parameters)
+{
+    using namespace ArenaLiveLayout;
+    for(int32 Team:{0,1}){
+        TArray<FArenaFlag> Flags;
+        Flags.SetNum(2);
+        auto& Own=Flags[Team];
+        auto& Away=Flags[1-Team];
+        Own.Capture=FVector(20,30,40);
+        Own.Position=FVector(-190,30,0);
+        Away.Position=FVector(700,60,0);
+        auto Task=[&](){return Route(Flags,Team,42);};
+        TestTrue(TEXT("route to opposing flag"),Task().At==Away.Position && Task().Title.Contains(Team?TEXT("RED"):TEXT("BLUE")));
+        TestEqual(TEXT("home state"),Status(Own,3,42),FString(TEXT("HOME")));
+        Away.Carrier=42;
+        TestTrue(TEXT("deliver to distinct capture zone"),Task().At==Own.Capture && Task().Title==TEXT("DELIVER TO BASE"));
+        TestEqual(TEXT("you hold enemy flag"),Status(Away,3,42),FString(TEXT("YOU CARRY")));
+        Own.Carrier=123;
+        TestTrue(TEXT("both carried, stop opponent"),Task().At==Own.Position && Task().Title==TEXT("STOP THEIR CARRIER"));
+        Own.Carrier=-1;
+        Own.ReturnAt=20;
+        TestTrue(TEXT("both away, recover first"),Task().At==Own.Position && Task().Title==TEXT("RETURN OUR FLAG"));
+        TestEqual(TEXT("round up last second"),Status(Own,19.99f,42),FString(TEXT("DROPPED  /  1s")));
+        TestEqual(TEXT("late update never implies home"),Status(Own,20.1f,42),FString(TEXT("RETURNING")));
+        Own.ReturnAt=0;
+        Away.Carrier=7;
+        TestTrue(TEXT("escort"),Task().At==Away.Position && Task().Title==TEXT("ESCORT OUR CARRIER"));
+        Away.Carrier=-1;
+        Away.ReturnAt=25;
+        TestTrue(TEXT("recover opposing drop"),Task().At==Away.Position && Task().Title.Contains(TEXT("DROPPED")));
+        TestFalse(TEXT("unassigned spectator has no route"),Route(Flags,-1,42).Directed);
+        TestFalse(TEXT("no player ID never implies possession"),Route(Flags,Team,-1).Directed);
+        Flags.Reset();
+        TestFalse(TEXT("before replication"),Route(Flags,Team,42).Directed);
+    }
+    auto Fits=[](const FString& Name){return Name.Len()<=16;};
+    const auto Short=Carrier(TEXT("WWWWWWWWWWWWWWWWW #2"),Fits);
+    TestTrue(TEXT("preserve duplicate name suffix"),Fits(Short) && Short.StartsWith(TEXT("WITH  W")) && Short.EndsWith(TEXT(" #2")));
+    for(FIntPoint Size:{FIntPoint(1024,768),FIntPoint(1280,720),FIntPoint(1920,1080),FIntPoint(2560,1080),FIntPoint(3840,2160)}){
+        const ArenaFeed::FLayout L(Size.X,Size.Y);
+        const float Mid=L.Width*.5f;
+        TestTrue(TEXT("clock and profile above objectives and settings"),ObjectiveY>73 && SettingsTop>73);
+        TestTrue(TEXT("flag readout, controls and feed stay separate"),
+            ObjectiveX+ObjectiveW<Mid-CenterHalf && Mid+CenterHalf<L.FeedLeft && ObjectiveY+ObjectiveH<=160);
+        TestTrue(TEXT("notice below settings"),NoticeTop(true)>SettingsTop+SettingsHeight && NoticeTop(true)+NoticeHeight<=180);
+        TestTrue(TEXT("readable status height"),17*L.Scale>=12.f);
+        TestTrue(TEXT("vote above live standings"),VoteCenter(L.Height,true)-17>0 &&
+            VoteCenter(L.Height,true)+17<(L.Height-810)*.5f+55);
+        TestFalse(TEXT("ally marker clears notice"),MarkerClear(L.Width,L.Height,Mid,170,89,true,true));
+        TestTrue(TEXT("ally marker resumes"),MarkerClear(L.Width,L.Height,Mid,190,89,true,true));
+        TestFalse(TEXT("long marker clears feed"),MarkerClear(L.Width,L.Height,L.FeedLeft-50,215,89,false,false));
+    }
+    return !HasAnyErrors();
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FArenaFeedTest,"ModArena.Lobby.MatchFeed",
     EAutomationTestFlags::EditorContext|EAutomationTestFlags::ClientContext|EAutomationTestFlags::EngineFilter)
 bool FArenaFeedTest::RunTest(const FString& Parameters)

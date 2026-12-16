@@ -57,6 +57,23 @@ foreach($mode in $Modes){
             if($index -lt 0){throw "Expected '$signal' in $log"}
             $from=$index+$signal.Length
         }
-        "PASS layout $size competitive=$policy standings clean contrast clock score"
+        # Check both sides in the first live HUD and follow the same flag
+        # through possession, drop, countdown, capture and return to base.
+        foreach($side in 0,1){
+            if(!$text.Contains("FEED flag side=$side status=HOME task=TAKE ")){throw "Missing home flag $side in $log"}
+        }
+        $path=@("FEED F8 $size","FEED flag side=(?<id>[01]) status=YOU CARRY task=DELIVER TO BASE",
+            'FEED layout standings','FEED flag side={side} status=DROPPED  /  [1-9][0-9]*s task=GRAB DROPPED FLAG',
+            'FEED layout clean','FEED flag side={side} status=HOME task=TAKE ')
+        $cursor=0
+        $carried=''
+        foreach($pattern in $path){
+            $needle=$pattern.Replace('{side}',$carried)
+            $match=([regex]$needle).Match($text,$cursor)
+            if(!$match.Success){throw "Missing flag transition '$needle' in $log"}
+            if($match.Groups['id'].Success){$carried=$match.Groups['id'].Value}
+            $cursor=$match.Index+$match.Length
+        }
+        "PASS layout $size competitive=$policy standings clean contrast clock score F8 both-flags take drop countdown return"
     }
 }

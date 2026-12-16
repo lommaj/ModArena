@@ -1,4 +1,5 @@
 #include "ArenaMode.h"
+#include "ArenaLiveLayout.h"
 #include "Engine/Canvas.h"
 #include "Engine/Engine.h"
 #include "Engine/World.h"
@@ -96,8 +97,11 @@ void AArenaHUD::DrawReturnVote(const AArenaRunner* Hero,const AArenaState* State
     float W=0,H=0;
     GetTextSize(T,W,H,Font,1);
     const float Scale=K*FMath::Min(23.f/FMath::Max(1.f,H),630.f/FMath::Max(1.f,W));
-    const float X=Canvas->SizeX*.5f,Y=Canvas->SizeY-179*K;
-    DrawRect(FLinearColor(.004f,.009f,.018f,.96f),X-332*K,Y-22*K,664*K,44*K);
-    DrawRect(FLinearColor(.18f,.95f,.72f),X-332*K,Y-22*K,4*K,44*K);
+    if(K<=0) return;
+    const bool Standings=PlayerOwner && PlayerOwner->IsInputKeyDown(Hero->Bindings.Key(EKeys::Tab));
+    const float Half=Standings?17:22;
+    const float X=Canvas->SizeX*.5f,Y=ArenaLiveLayout::VoteCenter(Canvas->SizeY/K,Standings)*K;
+    DrawRect(Hero->bContrast?FLinearColor::Black:FLinearColor(.004f,.009f,.018f,.96f),X-332*K,Y-Half*K,664*K,2*Half*K);
+    DrawRect(Hero->bContrast?FLinearColor::Yellow:FLinearColor(.18f,.95f,.72f),X-332*K,Y-Half*K,4*K,2*Half*K);
     DrawText(T,FLinearColor::White,X-W*Scale*.5f,Y-H*Scale*.5f,Font,Scale);
 }
