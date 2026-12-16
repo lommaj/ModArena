@@ -20,7 +20,7 @@ void AArenaHUD::DrawHUD()
         if(State->Winner>=0){ DrawResults(Hero,State); return; }
         if(PlayerOwner && PlayerOwner->IsInputKeyDown(EKeys::Tab)){ DrawResults(Hero,State,true); return; }
     }
-    if(Hero->bCleanView && !Hero->bMenu) return;
+    if(Hero->bCleanView && !Hero->bMenu){DrawMatchInfo(Hero,State);return;}
     if(FParse::Param(FCommandLine::Get(),TEXT("Survey"))){
 #if !UE_BUILD_SHIPPING && !UE_SERVER
         if(!ArenaBenchmark::ObserveCanvas(Canvas->SizeX,Canvas->SizeY)) return;
@@ -43,28 +43,19 @@ void AArenaHUD::DrawHUD()
     FString Place=State->Layout==TEXT("PumpHouse")?TEXT("PUMP HOUSE"):State->Layout.ToUpper();
     Label(Place,43*S,37*S,1.38f,White);
     Label(State->Rules.Title==TEXT("ORBIT")?TEXT("LOW GRAVITY"):State->Rules.Title==TEXT("FOUNDRY")?FString(TEXT("STANDARD")):State->Rules.Title.Left(12),229*S,41*S,1.02f,Ice);
-    DrawRect(Ink,W-302*S,24*S,278*S,49*S);
+    DrawMatchInfo(Hero,State);
     if(State->TeamGame()){
         const int32 Side=Hero->Scorecard()->Team;
-        Label(FString::Printf(TEXT("%s    RED  %d     BLUE  %d"),*State->Playlist,State->TeamScores.X,State->TeamScores.Y),W-163*S,39*S,1.14f,White,true);
-        FString Task=Side==0?TEXT("RED TEAM"):TEXT("BLUE TEAM");
-        if(State->Flags.IsValidIndex(Side)){
-            if(State->Flags[1-Side].Carrier==Hero->Scorecard()->GetPlayerId()) Task+=TEXT("  /  CARRYING FLAG");
-            if(!State->Flags[Side].Home()) Task+=TEXT("  /  RECOVER FLAG");
-        }
-        DrawRect(Ink,X-192*S,24*S,384*S,49*S);
-        Label(Task,X,39*S,1.06f,Side==0?Red:Ice,true);
-        for(auto& Base:State->PlayerArray){
+        for(const auto& Base:State->PlayerArray){
             auto* Card=Cast<AArenaPlayer>(Base.Get());
             if(!Card || Card==Hero->Scorecard() || Card->Team!=Side || !Card->GetPawn()) continue;
             const auto Here=Project(Card->GetPawn()->GetActorLocation()+FVector(0,0,115));
             const auto* Mate=Cast<AArenaRunner>(Card->GetPawn());
-            if(Here.Z>0) Label(Mate && Mate->Frozen?TEXT("THAW"):TEXT("ALLY"),Here.X,Here.Y,.85f,Side==0?Red:Ice,true);
+            if(Here.Z>0 && Here.X>52*S && Here.X<W-52*S && Here.Y>165*S && Here.Y<H-168*S &&
+               (Here.X<W-410*S || Here.Y>270*S))
+                Label(Mate && Mate->Frozen?TEXT("THAW"):TEXT("ALLY"),Here.X,Here.Y,.85f,Side==0?Red:Ice,true);
         }
     }
-    else if(State->FreeRun) Label(TEXT("FREE RUN"),W-163*S,39*S,1.2f,Ice,true);
-    else Label(FString::Printf(TEXT("%02d / %02d    %s     %02d  DOWN"),Hero->Scorecard()->Frags,State->Rules.Goal,
-        State->Rules.Title=="SURGE"?TEXT("PTS"):TEXT("FRAGS"),Hero->Scorecard()->Deaths),W-163*S,39*S,1.2f,White,true);
     DrawRect(Ink,24*S,H-108*S,268*S,84*S);
     Label(FString::FromInt(Hero->Health),42*S,H-105*S,3.25f,White);
     Label(TEXT("VITALS"),170*S,H-84*S,1.1f,Ice);
@@ -89,19 +80,6 @@ void AArenaHUD::DrawHUD()
     if(!State->bFromLobby && State->Elapsed<10){
         DrawRect(Ink,X-331*S,H-137*S,662*S,40*S);
         Label(TEXT("WASD MOVE    SPACE HOP    LMB PULSE    RMB BURST    ESC MENU"),X,H-126*S,1.16f,White,true);
-    }
-    if(State->Winner<0 && !Hero->bListingMissing && !Hero->SettingsTimer && !State->FreeRun &&
-       (State->TimeLimit>0 || State->Playlist=="CTF" || State->Playlist=="TDM")){
-        const int32 Left=FMath::Max(0,State->TimeLimit-FMath::FloorToInt(State->Elapsed));
-        FString Clock=State->TimeLimit>0?FString::Printf(TEXT("%02d:%02d"),Left/60,Left%60):FString(TEXT("UNTIMED"));
-        if(State->Overtime){
-            Clock=State->Playlist=="CTF"?TEXT("OVERTIME    /    NEXT CAPTURE WINS"):
-                State->Playlist=="TDM"?TEXT("OVERTIME    /    NEXT TEAM FRAG WINS"):TEXT("OVERTIME    /    TAKE THE LEAD TO WIN");
-        }else if(State->Playlist=="CTF" || State->Playlist=="TDM"){
-            Clock+=FString::Printf(TEXT("    /    FIRST TO %d %s"),State->Rules.Goal,
-                State->Playlist=="CTF"?(State->Rules.Goal==1?TEXT("CAPTURE"):TEXT("CAPTURES")):(State->Rules.Goal==1?TEXT("FRAG"):TEXT("FRAGS")));
-        }
-        Label(Clock,X,104*S,1.18f,White,true);
     }
     if(Hero->bListingMissing) Label(TEXT("HOST LISTING EXPIRED     /     L  LEAVE MATCH"),X,106*S,1.12f,Red,true);
     if(!State->Notice.IsEmpty()) Label(State->Notice,X,82*S,1.14f,Red,true);

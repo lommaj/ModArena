@@ -70,6 +70,7 @@ void AArenaState::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifet
     DOREPLIFETIME(AArenaState,BotCards);
     DOREPLIFETIME(AArenaState,RoundNumber);
     DOREPLIFETIME(AArenaState,TimeLimit);
+    DOREPLIFETIME(AArenaState,Announcements);
     DOREPLIFETIME(AArenaState,Overtime);
     DOREPLIFETIME(AArenaState,Notice);
     DOREPLIFETIME(AArenaState,PickupAvailable);

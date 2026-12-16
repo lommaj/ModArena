@@ -98,6 +98,10 @@ void AArenaMode::PublishPhase()
     Match->Flow=FlowMachine.Current();
     PhaseEntered(Match->Flow);
     OnPhaseEntered(Match->Flow);
+    if(Match->Flow.Phase=="Buy" || Match->Flow.Phase=="Live" || Match->Flow.Phase=="RoundEnd"){
+        Match->Announcements.Reset();
+        Match->Announce(Match->Flow.Phase);
+    }
     Match->OnRep_Flow();
     Match->ForceNetUpdate();
 }

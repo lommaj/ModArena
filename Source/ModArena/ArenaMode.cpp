@@ -213,7 +213,7 @@ void AArenaMode::ResolveCore(AArenaRunner* Who,bool Heavy,FVector Start,FVector 
         Record(TEXT("score.deaths"),nullptr,++Match->BotCards[Id].Y,AArenaState::BotId(Id));
     }
     S.Respawn=3.25f;
-    Award(Who);
+    Award(Who,AArenaState::BotId(Id));
 }
 
 void AArenaMode::SimulateBots(float Dt)
@@ -298,6 +298,8 @@ void AArenaMode::Tick(float Dt)
     if(CoreSim) TickCores(Dt);
 #if WITH_EDITOR
     if(FParse::Param(FCommandLine::Get(),TEXT("LobbyProof"))) CheckLobby(Dt);
+    if(FParse::Param(FCommandLine::Get(),TEXT("MatchClockProof"))) CheckMatchClock(Dt);
+    if(FParse::Param(FCommandLine::Get(),TEXT("MatchFeedProof"))) CheckMatchFeed(Dt);
 #endif
     if(Players.RemoveAll([](const auto& P){return !IsValid(P.Get()) || !P->GetController();})){
         NotifyRosterChange(false);

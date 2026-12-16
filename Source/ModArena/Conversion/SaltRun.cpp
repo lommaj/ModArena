@@ -238,7 +238,7 @@ void ASaltHUD::DrawHUD()
     Super::DrawHUD();
     auto* Player=Cast<ASaltRunner>(GetOwningPawn());
     auto* State=GetWorld()->GetGameState<ASaltRunState>();
-    if(!Canvas || !Player || !Player->Scorecard() || Player->bMenu || Player->bCleanView || !State || State->bLobbyOpen || State->Winner>=0) return;
+    if(!Canvas || !Player || !Player->Scorecard() || Player->bMenu || !State || (Player->bCleanView && State->Flow.Phase!="Buy") || State->bLobbyOpen || State->Winner>=0) return;
     if(State->bFromLobby && (Player->bFrontTravel || (PlayerOwner && PlayerOwner->IsInputKeyDown(EKeys::Tab)))) return;
     const float Scale=FMath::Min(Canvas->SizeX/1440.f,Canvas->SizeY/810.f);
     const bool Attack=Player->Scorecard()->Team==State->Attacking;
@@ -248,8 +248,13 @@ void ASaltHUD::DrawHUD()
         State->Flow.Phase=="RoundEnd"?TEXT("Switching sides"):Player->Health<=0?TEXT("Spectating"):Attack?TEXT("Hold A or B for 5s"):TEXT("Deny access to A and B");
     const FString Banner=Lobby?TEXT("LOBBY     Waiting for a player on each team"):
         FString::Printf(TEXT("R%d   %02ds    %s   %d CR     %s     %d%%"),State->Round,State->PhaseSecondsLeft(),Kits[Player->Kit],Player->Credits,*Task,State->Progress);
-    DrawRect({.01f,.012f,.02f,.87f},Canvas->SizeX*.5f-400*Scale,90*Scale,800*Scale,42*Scale);
-    DrawText(Banner,FLinearColor::White,Canvas->SizeX*.5f-384*Scale,100*Scale,GEngine->GetMediumFont(),1.15f*Scale);
+    const float Top=Player->SettingsTimer>0?181.f:90.f;
+    const float Half=State->Flow.Phase=="Buy"?350.f:292.f;
+    float TW,TH;
+    GetTextSize(Banner,TW,TH,GEngine->GetMediumFont(),1.f);
+    const float Size=FMath::Min(1.15f,(2*Half-26)/FMath::Max(1.f,TW))*Scale;
+    DrawRect({.01f,.012f,.02f,.95f},Canvas->SizeX*.5f-Half*Scale,Top*Scale,2*Half*Scale,42*Scale);
+    DrawText(Banner,FLinearColor::White,Canvas->SizeX*.5f-TW*Size*.5f,(Top+21)*Scale-TH*Size*.5f,GEngine->GetMediumFont(),Size);
 #if WITH_EDITOR
     SampleShop(*Player,*State);
 #endif

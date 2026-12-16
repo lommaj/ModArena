@@ -24,6 +24,7 @@ void AArenaPlayer::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLife
     DOREPLIFETIME(AArenaPlayer,RookStyle);
     DOREPLIFETIME(AArenaPlayer,bLobbyReady);
     DOREPLIFETIME(AArenaPlayer,bRoomHost);
+    DOREPLIFETIME(AArenaPlayer,FeedAfter);
     DOREPLIFETIME(AArenaPlayer,Deaths);
 }
 
@@ -97,6 +98,7 @@ void AArenaMode::ResetRunner(AArenaRunner* P)
     const bool Alternate=UseAlternateStart(P,Home);
     if(P->Scorecard()) ReleaseFlags(P->Scorecard()->GetPlayerId(),true);
     Record(TEXT("participant.spawn"),P);
+    if(auto* Card=P->Scorecard()) Card->FeedAfter=Match->LastAnnouncement;
     P->Health=100;
     UArenaGear::ResetFor(P);
     P->Grace=1.f;
@@ -111,11 +113,12 @@ void AArenaMode::ResetRunner(AArenaRunner* P)
     }
 }
 
-void AArenaMode::Award(AArenaRunner* P)
+void AArenaMode::Award(AArenaRunner* P,int32 Victim)
 {
     auto* Card=P->Scorecard();
     if(!Card || Match->Winner>=0 || Match->Warmup>0) return;
     Card->Frags+=PointsForFrag(P);
+    Match->Announce("frag",Card->GetPlayerId(),Victim);
     Card->SetScore(Card->Frags);
     Record(TEXT("score.frags"),P,Card->Frags);
     OnFrag(Card->Frags);
@@ -147,7 +150,7 @@ void AArenaMode::HurtPlayer(AArenaRunner* P,int32 Damage,AArenaRunner* Attacker)
     Record(TEXT("score.deaths"),P,P->Scorecard()->Deaths);
     P->GetCharacterMovement()->DisableMovement();
     P->Respawn=1.2f;
-    if(Attacker && Attacker!=P) Award(Attacker);
+    if(Attacker && Attacker!=P) Award(Attacker,P->Scorecard()->GetPlayerId());
 }
 
 void AArenaState::OnRoomReady()

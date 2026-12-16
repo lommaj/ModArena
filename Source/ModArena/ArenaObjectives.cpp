@@ -33,6 +33,7 @@ void AArenaMode::ConfigureMatch()
     for(int32 T=0;T<2;++T){
         HomeFlags[T]=Fortress?Fortress->Flags[T]:FVector(T?Base:-Base,0,0);
         CaptureZones[T]=Fortress?Fortress->Captures[T]:HomeFlags[T];
+        Match->Flags[T].Capture=CaptureZones[T];
         CaptureRange[T]=Fortress?Fortress->CaptureRadii[T]:130;
         ReturnFlag(T);
     }

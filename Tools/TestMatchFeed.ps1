@@ -1,0 +1,43 @@
+#requires -Version 7.4
+[CmdletBinding()]
+param(
+    [ValidateSet('CTF','FREEZE','SALTRUN')][string[]]$Modes=@('CTF','FREEZE','SALTRUN'),
+    [switch]$Film,[switch]$Render,
+    [int]$Width=1440,[int]$Height=810,
+    [string]$EngineRoot="$HOME\Epic Games\UE_5.9"
+)
+$ErrorActionPreference='Stop'
+$root=Split-Path $PSScriptRoot -Parent
+$out=(New-Item -ItemType Directory -Path "$root\Saved\FeedTest\$(Get-Date -Format yyyyMMdd-HHmmss)-$PID").FullName
+"Match feed evidence $out"
+if($Film){New-Item -ItemType Directory -Force -Path "$root\Saved\FeedFilm"|Out-Null}
+foreach($mode in $Modes){
+    $game=if($mode -eq 'SALTRUN'){'SaltRunMode'}else{'ArenaMode'}
+    $map=@{CTF='Sunlock';FREEZE='Foundry';SALTRUN='Saltworks'}[$mode]
+    $url="/Engine/Maps/Entry?game=/Script/ModArena.$($game)?Arena=$($map)?Mode=$($mode)?Front=Match?Profile=Foundry?Target=5?TimeLimit=300"
+    $log="$out\$mode.log"
+    $argsList=@("$root\ModArena.uproject",$url,'-game','-MatchFeedProof','-UseFixedTimeStep','-FPS=30',
+        '-nosound','-NoLiveCoding','-unattended','-NoSplash','-nop4','-ini:EditorPerProjectUserSettings:[/Script/ModelContextProtocol.ModelContextProtocolSettings]:bAutoStartServer=False',
+        '-MULTIHOME=127.0.0.1',"-UserDir=$out\$mode","-AbsLog=$log")
+    if($mode -eq 'CTF'){$argsList+='-NoTeamBots'}
+    if($Render -or $Film){$argsList+=@('-RenderOffscreen','-windowed',"-ResX=$Width","-ResY=$Height")}
+    else{$argsList+=@('-nullrhi','-NoShaderCompile')}
+    if($Film){$argsList+='-FeedFilm'}
+    $start=[Diagnostics.ProcessStartInfo]::new("$EngineRoot\Engine\Binaries\Win64\UnrealEditor-Cmd.exe")
+    $start.WorkingDirectory=$root
+    $start.UseShellExecute=$false
+    $start.WindowStyle='Hidden'
+    $start.CreateNoWindow=$true
+    $start.RedirectStandardOutput=$true
+    foreach($arg in $argsList){$start.ArgumentList.Add($arg)}
+    $p=[Diagnostics.Process]::Start($start)
+    try{
+        $p.BeginOutputReadLine()
+        if(!$p.WaitForExit(240000)){$p.Kill($true);throw "Timeout in $log"}
+        if($p.ExitCode){throw "Exit $($p.ExitCode) in $log"}
+    }finally{$p.Dispose()}
+    $text=Get-Content -LiteralPath $log -Raw
+    if($text -match 'LogTemp: Error:|Fatal error|Ensure condition failed' -or
+       $text -notmatch "FEED verified $mode step=\d+ serial=[1-9]\d*"){throw "Feed checks failed in $log"}
+    "PASS $($Matches[0])"
+}

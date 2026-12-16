@@ -198,6 +198,7 @@ void AArenaMode::CheckHostedCountdown()
 
 void AArenaMode::BeginLobbyGame()
 {
+    if(Lifecycle.IsEmpty()) Match->Announce("Live");
     if(!Lifecycle.IsEmpty() && Match->Flow.Serial==0){
         StartLifecycle();
         NotifyRosterChange(true);

@@ -9,6 +9,20 @@
 #include "ArenaLifecycle.h"
 #include "ArenaMode.generated.h"
 
+// Numeric identities keep a server event unambiguous when players share a name.
+USTRUCT(BlueprintType)
+struct MODARENA_API FArenaAnnouncement
+{
+    GENERATED_BODY()
+    UPROPERTY(BlueprintReadOnly) int32 Serial=0;
+    UPROPERTY(BlueprintReadOnly) FName Kind;
+    UPROPERTY(BlueprintReadOnly) int32 PlayerId=-1;
+    UPROPERTY(BlueprintReadOnly) int32 Detail=-1;
+    UPROPERTY(BlueprintReadOnly) float At=0;
+    int32 Priority() const;
+    float Opacity(float Now) const;
+};
+
 UCLASS()
 class MODARENA_API AArenaPlayer : public APlayerState
 {
@@ -16,6 +30,7 @@ class MODARENA_API AArenaPlayer : public APlayerState
 public:
     UPROPERTY(Replicated) bool bLobbyReady=false;
     UPROPERTY(Replicated) bool bRoomHost=false;
+    UPROPERTY(Replicated) int32 FeedAfter=0;
     int32 PreferredTeam=-1;
     UPROPERTY(Replicated) int32 RookStyle=-1;
     UPROPERTY(Replicated,BlueprintReadOnly) int32 Team=-1;
@@ -50,6 +65,7 @@ struct FArenaFlag
     UPROPERTY() int32 Carrier=-1;
     UPROPERTY() FVector Position=FVector::ZeroVector;
     UPROPERTY() float ReturnAt=0;
+    UPROPERTY() FVector Capture=FVector::ZeroVector;
     bool Home() const {return Carrier<0 && ReturnAt==0;}
 };
 
@@ -99,6 +115,10 @@ public:
     static int32 BotId(int32 Index){return MAX_int32-Index;}
     UPROPERTY(Replicated) int32 RoundNumber=1;
     UPROPERTY(Replicated) int32 TimeLimit=0;
+    UFUNCTION(BlueprintPure,Category="Match") int32 SecondsLeft() const;
+    UPROPERTY(Replicated,BlueprintReadOnly,Category="Match") TArray<FArenaAnnouncement> Announcements;
+    int32 LastAnnouncement=0;
+    void Announce(FName Kind,int32 PlayerId=-1,int32 Detail=-1);
     UPROPERTY(Replicated) bool Overtime=false;
     UPROPERTY(Replicated) FString Playlist=TEXT("DM");
     UPROPERTY(Replicated) FIntPoint TeamScores=FIntPoint::ZeroValue;
@@ -277,6 +297,7 @@ class MODARENA_API AArenaHUD : public AHUD
 public:
     virtual void DrawHUD() override;
     void DrawResults(AArenaRunner* Hero,const AArenaState* State,bool bLive=false);
+    void DrawMatchInfo(const AArenaRunner* Hero,const AArenaState* State);
     void DrawLobby(AArenaRunner* Hero,const AArenaState* State);
     void DrawMenu(AArenaRunner* Hero,AArenaState const* State);
 };
@@ -350,6 +371,8 @@ public:
 #if WITH_EDITOR
     void CheckDedicatedReplay(float Dt);
     void CheckDeadline(const FString& Case);
+    void CheckMatchClock(float Dt);
+    void CheckMatchFeed(float Dt);
 #endif
     void ReadHostedSettings();
     void CheckHostedCountdown();
@@ -361,7 +384,7 @@ public:
     float GuidePace() const {return bHard?490.f:365.f;}
     void ResetRunner(AArenaRunner* Player);
     void HurtPlayer(AArenaRunner* Player,int32 Amount,AArenaRunner* Attacker=nullptr);
-    void Award(AArenaRunner* Player);
+    void Award(AArenaRunner* Player,int32 Victim=-1);
     void ResolveDeadline(int32 Scorer=-1);
     virtual int32 PointsForFrag(AArenaRunner* Player) const { return 1; }
     UPROPERTY() TArray<TObjectPtr<AArenaRunner>> Players;

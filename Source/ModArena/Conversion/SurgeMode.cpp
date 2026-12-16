@@ -113,6 +113,7 @@ void ASurgeHUD::DrawHUD()
     if(Player->bCleanView) return;
     if (Player->bMenu || Player->SettingsTimer>0) { Super::DrawHUD(); return; }
     AHUD::DrawHUD();
+    DrawMatchInfo(Player,State);
     const float W=Canvas->SizeX,H=Canvas->SizeY,S=FMath::Min(W/1440.f,H/810.f);
     const FLinearColor Ink(.008f,.009f,.025f,.88f), White=FLinearColor::White;
     const bool Charged=Surge::Charged(Player);
