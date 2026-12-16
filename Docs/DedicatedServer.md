@@ -78,3 +78,7 @@ The December 15 release pair above passed all eleven cases. The results are in `
 ## Windows refresh pairing
 
 The refreshed Windows candidate 20261215-203654 paired with the D: archive Server-20261215-205146. All 11 loopback scenarios passed in Saved/ReleasePairs/20261215-205335-5908, including admission, Surge, reconnect, both base arenas, Sunlock, Cableworks, carrier recovery, Salt Run, rejoin and rotation. The local source-release network version override remains necessary for this test. These tests exercise processes on the same machine. They leave external hosting, operator installation and public deployment unverified.
+
+## Landmark review pairing
+
+The 20261215-205845 Windows client and D: Server-20261215-210634 passed all 11 cases in Saved/ReleasePairs/20261215-210808-34304. This includes reconnect, both fortress layouts, the flag carrier case, Salt Run, rejoin and rotation. The source-release version pin was enabled for the loopback suite. The server uses e6de66a's unique name for the audio sample rate to avoid a declaration conflict in a combined source file. The [client notes](Packaging.md) identify the matching executable and source change. The earlier verified archives remain separate.
