@@ -22,7 +22,14 @@ class ASaltRunner : public AArenaRunner
 public:
     UPROPERTY(Replicated) int32 Credits=4;
     UPROPERTY(Replicated) int32 Kit=0;
+    UPROPERTY(Replicated) int32 Armor=0;
+    UPROPERTY(Replicated) bool bCarriedKit=false;
     UFUNCTION(Server,Reliable) void ChooseKit(int32 Index);
+    UFUNCTION(Server,Reliable) void BuyArmor();
+    UFUNCTION(Client,Reliable) void ShopReply(const FString& Message);
+    FString ShopNotice;
+    double ShopNoticeUntil=0;
+    int32 AbsorbArmor(int32 Damage);
 #if WITH_EDITOR
     bool VerifySpectatorGear(const AArenaRunner* Focus,const AArenaState* State) const;
 #endif
@@ -56,6 +63,8 @@ public:
     virtual void RunHandoff() override;
     virtual void AdvanceMode(float Dt) override;
     virtual bool AllowRespawn() const override {return false;}
+    virtual void ResetModeEffects(AArenaRunner* Player,bool Spawning) override;
+    virtual int32 FilterDamage(AArenaRunner* Player,int32 Damage) override;
     virtual bool AllowContact(AArenaRunner* Player) const override;
     virtual bool UseAlternateStart(AArenaRunner* Player,FVector& Location) const override;
     virtual int32 PlayerContact(AArenaRunner* Player,bool Heavy) const override;

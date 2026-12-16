@@ -60,12 +60,13 @@ try {
             $program=$clientFile.FullName
             $commandLine=''
         }
-        $argsList=$commandLine+"$session -MULTIHOME=127.0.0.1 -NetProof -nullrhi -unattended -nosound -NoShaderCompile -NoLiveCoding -nop4 -NoSplash -NoSteam -ExecCmds=""t.MaxFPS 120"" -AbsLog=""$log"""
+        $argsList=$commandLine+"$session -MULTIHOME=127.0.0.1 -NoMessaging -NetProof -nullrhi -unattended -nosound -NoShaderCompile -NoLiveCoding -nop4 -NoSplash -NoSteam -ExecCmds=""t.MaxFPS 120"" -AbsLog=""$log"""
         if($program -eq $exe){
             $argsList+=' -DisablePlugins=ModelContextProtocol -ini:EditorPerProjectUserSettings:[/Script/ModelContextProtocol.ModelContextProtocolSettings]:bAutoStartServer=False'
         }
         if($SpectatorGear){
-            $argsList+=' -SpectatorGear -FORCELOGFLUSH -NoMessaging'
+            $argsList+=' -SpectatorGear -FORCELOGFLUSH'
+            if($role -eq 'server'){$serverSaved="$root\Saved\SaltGear\$PID-server\Saved"}
             if($role -eq 'server'){$argsList=$argsList.Replace('?Practice=0','?Practice=0?Front=Match')}
             $argsList+=' -UserDir="'+$root+'\Saved\SaltGear\'+$PID+'-'+$role+'"'
         }
@@ -145,6 +146,10 @@ try {
         }
     }
     if($Mode -eq 'SALTRUN'){
+        if(!$ServerBinary -and !$Handoff -and
+            !(Select-String 'SESSION salt economy verified carry=15 duplicate=0 lobby=reset elimination=cleared' $logs[0] -Quiet)){
+            throw 'Missing shop economy checks'
+        }
         foreach($log in $logs){
             if(!(Select-String "SALTWORKS check .*failed=0" $log -Quiet)){throw "Check Saltworks geometry in $log"}
         }
@@ -169,6 +174,24 @@ try {
         if(!$ServerBinary -or $ClientBinary){
             $mask=@(Get-Content -LiteralPath "$serverSaved\Stats\$id.jsonl"|ConvertFrom-Json|Where-Object event -eq 'rules.switches')
             if($mask.Count -ne 1 -or $mask[0].value -ne $Switches){throw 'Round report disagrees with host switches'}
+        }
+        if(!$ServerBinary -and !$Handoff -and $Mode -eq 'SALTRUN'){
+            $receipts=@(Get-Content -LiteralPath "$serverSaved\Stats\$id.jsonl"|ConvertFrom-Json)
+            $joins=@($receipts|Where-Object event -eq participant.join)
+            $armor=@($receipts|Where-Object event -eq salt.armor)
+            $loss=@($receipts|Where-Object event -eq impact.armor)
+            $carry=@($receipts|Where-Object event -eq salt.retained)
+            $a,$b=$joins.actor
+            if(($armor.value -join ',') -ne '25,25,25' -or ($armor.actor -join ',') -ne "$a,$a,$b" -or
+               ($loss.value -join ',') -ne '10,25' -or ($loss.actor -join ',') -ne "$a,$b" -or
+               ($carry.value -join ',') -ne '1,2' -or ($carry.actor -join ',') -ne "$a,$b" -or
+               ($receipts|Where-Object {$_.event -eq 'salt.credits' -and ($_.value -notin 0..10 -or $_.actor -notin $joins.actor)})){
+                throw 'Server economy ledger did not match the buy, damage and survival checks'
+            }
+            foreach($item in $receipts|Where-Object event -in salt.kit,salt.armor){
+                $balance=$receipts[$item.seq]
+                if($balance.event -ne 'salt.credits' -or $balance.actor -ne $item.actor){throw 'Missing post-trade balance'}
+            }
         }
         & "$root\Tools\TestMatchEvents.ps1" -Path "$serverSaved\Stats\$id.jsonl" -Stress:$Stress -Mode $Mode -Handoff:$Handoff
     }elseif(Select-String 'STATS session=' $logs[0] -Quiet){throw 'Unexpected event stream'}

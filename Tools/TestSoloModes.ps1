@@ -30,6 +30,7 @@ foreach($name in ($Mode.ToUpperInvariant() | Select-Object -Unique)){
     $start.RedirectStandardOutput=$true
     foreach($argument in @("$project\ModArena.uproject",$url,'-game','-nullrhi','-nosound','-NoSplash',
         '-NoShaderCompile','-NoLiveCoding','-unattended','-nop4','-UseFixedTimeStep','-FPS=60',
+        '-NoSteam','-NoMessaging','-MULTIHOME=127.0.0.1','-DisablePlugins=ModelContextProtocol',
         '-TeamBotTest','-ArenaStats',"-UserDir=$folder","-AbsLog=$log")){
         $start.ArgumentList.Add($argument)
     }
@@ -72,7 +73,22 @@ foreach($name in ($Mode.ToUpperInvariant() | Select-Object -Unique)){
         }
         if($salt){
             $rounds=[int]$values[4].Value
-            if($rounds -notin 2,3 -or [int]$values[5].Value -ne 3*$rounds -or [int]$values[6].Value -ne 1 -or
+            $economy=[regex]::Match($text,'TEAMAI economy purchases=(\d+) retained=(\d+) armor=(\d+)')
+            $purchases=[int]$economy.Groups[1].Value
+            $kept=[int]$economy.Groups[2].Value
+            $armor=@($events|Where-Object event -eq 'salt.armor')
+            $buys=@($events|Where-Object event -eq 'salt.kit')
+            $retained=@($events|Where-Object event -eq 'salt.retained')
+            $balances=@($events|Where-Object event -eq 'salt.credits')
+            if($buys.Count -ne $purchases -or $retained.Count -ne $kept -or
+                ($buys+$retained|Where-Object {$_.value -notin 1,2 -or $_.actor -notin $joins.actor}) -or
+                !$balances.Count -or ($balances|Where-Object {$_.value -lt 0 -or $_.value -gt 10 -or $_.actor -notin $joins.actor})){
+                throw 'Invalid kit, retention or credit telemetry'
+            }
+            if(!$economy.Success -or $purchases -ne [int]$values[5].Value -or $purchases -lt 3 -or
+                !$armor.Count -or $armor.Count -ne [int]$economy.Groups[3].Value -or
+                ($armor|Where-Object {$_.value -ne 25 -or $_.actor -notin $joins.actor}) -or
+                $rounds -notin 2,3 -or $purchases+$kept -ne 3*$rounds -or [int]$values[6].Value -ne 1 -or
                 @($events | Where-Object event -eq 'score.team').Count -ne $rounds -or
                 !$text.Contains('FLOW server phase=Results cause=MatchWon') -or
                 !$text.Contains('TEAMAI salt phase=Live round=2 attack=1')){

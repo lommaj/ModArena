@@ -77,7 +77,7 @@ function Start-LifecyclePeer([string]$Role) {
     if ($CaptureShop -and $Role -eq 'client1') { $options += "-ShopCapture=$(Split-Path $directory -Leaf)" }
     foreach ($value in $project + $options + @(
         '-DisablePlugins=ModelContextProtocol','-ini:EditorPerProjectUserSettings:[/Script/ModelContextProtocol.ModelContextProtocolSettings]:bAutoStartServer=False',
-        '-NoSteam', '-NoSplash', '-unattended', '-nop4', '-NoLiveCoding', '-FORCELOGFLUSH', "-AbsLog=$log"
+        '-NoSteam', '-NoMessaging', '-NoSplash', '-unattended', '-nop4', '-NoLiveCoding', '-FORCELOGFLUSH', "-AbsLog=$log"
     )) { $start.ArgumentList.Add($value) }
     $process = [Diagnostics.Process]::Start($start)
     $owned[$Role] = @{Process=$process; Log=$log; Stopped=$false; Times=@{}}
@@ -207,8 +207,8 @@ try {
         throw "Server Buy lasted $duration s. Expected 20 s within $ToleranceSeconds s."
     }
     Wait-ShopFrame 21
-    if ($CaptureShop -and (Read-LifecycleLog $owned.server.Log) -notmatch 'SHOP denied index=2 phase=Live kit=1 credits=2') {
-        throw 'Server did not reject the late change to Prism with Wave and 2 credits intact.'
+    if ($CaptureShop -and (Read-LifecycleLog $owned.server.Log) -notmatch 'SHOP denied index=2 phase=Live kit=1 credits=0 armor=25') {
+        throw 'Server did not reject the late change to Prism with Wave and 25 armor intact.'
     }
     Write-Host "Server Buy lasted $duration s. Disconnecting client2."
     Stop-LifecyclePeer client2
@@ -218,19 +218,27 @@ try {
     Wait-LifecyclePhase 5 @('server','client1','replacement')
     Wait-ShopFrame 23
     if ($CaptureShop) {
-        $snapshots=[regex]::Matches((Read-LifecycleLog $owned.client1.Log),'SHOP frame=(\d+) phase=(\w+) left=(\d+) kit=(\d+) credits=(\d+)')
+        $snapshots=[regex]::Matches((Read-LifecycleLog $owned.client1.Log),'SHOP frame=(\d+) phase=(\w+) left=(\d+) kit=(\d+) credits=(\d+) armor=(\d+)')
         if ($snapshots.Count -ne 24) { throw 'Expected all 24 shop snapshots.' }
         foreach ($i in 1..20) {
-            $purchase=if ($i -le 5) { 'kit=0 credits=4' } else { 'kit=1 credits=2' }
+            $purchase=if ($i -le 5) { 'kit=0 credits=4 armor=0' } elseif ($i -le 12) { 'kit=1 credits=2 armor=0' } else { 'kit=1 credits=0 armor=25' }
             if ($snapshots[$i].Value -ne "SHOP frame=$i phase=Buy left=$(21-$i) $purchase") { throw "Unexpected Buy state at $i" }
         }
-        Write-Host 'Verified all 20 Buy ticks, Wave purchase, late Prism refusal and fresh shop.'
+        foreach($i in 0,21,22,23) {
+            $phase=switch($i){21{'Live'} 23{'Buy'} default{'Lobby'}}
+            $expected=if($i -eq 21){'kit=1 credits=0 armor=25'}else{'kit=0 credits=4 armor=0'}
+            if($snapshots[$i].Value -notmatch "^SHOP frame=$i phase=$phase left=\d+ $expected$"){throw "Incomplete reset or carry at $i"}
+        }
+        if([regex]::Matches((Read-LifecycleLog $owned.server.Log),'SALT armor id=\d+ armor=25 credits=0\b').Count -ne 1){
+            throw 'Expected one confirmed armor purchase'
+        }
+        Write-Host 'Verified all 20 Buy ticks, Wave and armor purchases, late Prism refusal and fresh shop.'
     }
     if ($Render -and (Read-LifecycleLog $owned.client1.Log) -notmatch 'LogD3D12RHI:.*(Adapter|device)') {
         throw 'The rendered client did not initialize D3D12.'
     }
     if ($CaptureShop) {
-        Set-Content -LiteralPath "$directory\Shop.verified" -Value "24 samples. Server Buy duration $duration s."
+        Set-Content -LiteralPath "$directory\Shop.verified" -Value "24 samples including armor. Server Buy duration $duration s."
         Write-Output $directory
     }
     Write-Output "PASS. Lobby, Buy, Live, roster loss and replacement verified. Logs in $directory"

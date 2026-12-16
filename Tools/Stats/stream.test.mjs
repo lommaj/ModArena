@@ -225,6 +225,19 @@ test('relay role, support, counter and barrier events need individual actors and
   }
 });
 
+test('Salt Run buyer, kit, survivor and balance ranges', () => {
+  for (const [event,low,high] of [['salt.kit',0,2],['salt.retained',1,2],['salt.credits',0,10]]) {
+    const row=(value,actor=256)=>({...rows[0],event,actor,value});
+    for (const n of [low,high]) assert.equal(validate(row(n)).value,n);
+    for (const n of [low-1,high+1,1.25]) assert.throws(()=>validate(row(n)));
+    assert.throws(()=>validate(row(low,-1)));
+  }
+  const sample=(value,actor=256)=>({...rows[0],event:'salt.armor',actor,value});
+  assert.equal(validate(sample(25)).value,25);
+  for (const n of [0,1,24,26,25.5]) assert.throws(()=>validate(sample(n)));
+  assert.throws(()=>validate(sample(25,-1)));
+});
+
 test('equipment slot and armor event bounds', () => {
   for (const [event,lo,hi] of [['gear.use',0,8],['pickup.gear',1,8],['pickup.armor',1,25],['impact.armor',1,25]]) {
     const sample=value=>({...rows[0], event, actor:256, value});

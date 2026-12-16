@@ -60,7 +60,7 @@ Create a variable named `LastEntry` of type Arena Flow State. Connect **Event On
 | RoundEnd | 4 s | Timeout swaps sides and returns to Buy. MatchWon leads to Results. |
 | Results | Untimed | The winning team and final score stay visible. |
 
-When a team empties before the match is won, RosterLost returns both sides to Lobby. The conversion resets the series, credits and kits. A replacement starts a full purchase window. Leaving while a teammate is still connected preserves the round.
+When a team empties before the match is won, RosterLost returns both sides to Lobby. The conversion resets the series, credits, kits and armor. A replacement starts a full purchase window. Leaving while a teammate is still connected preserves the round.
 
 ## Verify locally
 
@@ -99,6 +99,8 @@ The generator copies the launcher scripts and host plan outside the hashed archi
 
 From the full project, run `./Tools/PreviewLifecycle.ps1` with the current editor build. It launches a loopback server and two game clients, then replaces one client. Only the reviewing client renders. The eight-second local MP4 holds the opening and closing states and plays the actual HUD countdown at six times speed, using one sample per second. The server runs in real time. If only encoding fails, use `-EncodeOnly` with the successful test directory under Saved/Lifecycle.
 
-The editor test sends the same request as key 2 after the HUD shows 16 seconds. It verifies that Wave costs two of the starting four credits. After Live begins, the client tries to switch to Prism. The host must receive and reject that request. The client must retain Wave and two credits. After the opposing player leaves, the surviving client returns to the lobby with Spark and four credits. A replacement opens another 20-second shop.
+The Salt 1.1.0 editor review records 24 samples including all 20 Buy ticks. Key **2** buys Wave at 16 seconds, then **4** spends the other two credits on armor. A late Prism request must leave Wave, 25 armor and zero credits intact. The opposing player leaves, returning the survivor to Lobby with Spark, four credits and no armor. A replacement starts a new purchase window. Use the [equipment guide](../EquipmentCatalog.md) for carryover rules.
+
+The two-client Saltworks test also checks denied trades, a duplicated armor request, a blocked resale and a side swap during which a survivor retains 15 armor. The next round resolves 40 points against 25 armor as 15 health damage. Elimination clears the defeated player's kit. Run `Tools/TestLocalSession.ps1 -Arena Saltworks -Mode SALTRUN -Stats -Switches 8 -SaltExitProof` for the ordered ledger. The stock zero-switch case checks the same economy. The separate spectator test uses `-Handoff -SpectatorGear` and stores its server stats in the isolated server profile.
 
 The network test passed with all 20 countdown values in order, the initial lobby, Live, the reset lobby and the fresh shop. It covers the purchase request and replicated HUD state. Keyboard input and a separately authored Blueprint widget are outside this test.

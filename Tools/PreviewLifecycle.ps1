@@ -10,7 +10,7 @@ if(!$EncodeOnly){
     $EncodeOnly=$result[-2]
 }
 $frames=(Get-Item -LiteralPath $EncodeOnly).FullName
-if(!(Test-Path -LiteralPath "$frames\Shop.verified")){throw "Expected a successful shop test at $frames"}
+if(!(Test-Path -LiteralPath "$frames\Shop.verified") -or (Get-Content "$frames\Shop.verified" -Raw) -notmatch "including armor"){throw "Expected a successful shop test at $frames"}
 foreach($i in 0..23){
     if((Get-Item -LiteralPath ($frames+('\Shop{0:D2}.png' -f $i))).Length -lt 1000){throw "Missing shop capture $i"}
 }
@@ -22,9 +22,9 @@ $filter=@("tpad=stop_mode=clone:stop=1,settb=1/24,setpts='if(eq(N,0),0,if(lte(N,
     'drawbox=x=30:y=21:w=7:h=34:color=0x54E2CB:t=fill',
     "drawtext=$($font):text='MODARENA':fontsize=32:fontcolor=white:x=53:y=26",
     "drawtext=$($font):text='SALT RUN    /    MULTIPLAYER':fontsize=26:fontcolor=0xA7C7D9:x=w-tw-30:y=29")
-$labels=@('Waiting for both teams','Buy opens for 20 seconds','Wave purchased for 2 credits',
+$labels=@('Waiting for both teams','Buy opens for 20 seconds','Wave purchased for 2 credits','Armor purchased   /   25 points',
     'Live play   /   Late switch rejected','Opponent left   /   Back to lobby','New opponent   /   Shop reset')
-$bounds=@(0,24,44,104,136,160,192)
+$bounds=@(0,24,44,72,104,136,160,192)
 for($i=0;$i -lt $labels.Count;$i++){
     $filter+="drawtext=$($font):text='$($labels[$i])':fontsize=36:fontcolor=white:x=30:y=918:enable='between(n,$($bounds[$i]),$($bounds[$i+1]-1))'"
 }

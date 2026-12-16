@@ -4,6 +4,21 @@ Run from the project root with Node.js 24.24 or a compatible Node 24 installatio
 
 A new round emits one `rules.switches` event alongside `mod.active`. Its actor is −1 and its value is a mask from 0 through 15. Bits 1, 2, 4 and 8 mean low gravity, double jump, rocket jump and glass penetration. Older logs omit this event. Treat a missing value as unknown.
 
+## Salt Run economy events
+
+Salt Run 1.1.0 adds four version 1 player events. Each requires a nonnegative actor. An accepted shop request emits its selection followed by that player's balance. Denials leave the ledger unchanged.
+
+| Event | Value |
+| --- | --- |
+| `salt.kit` | Purchased or exchanged slot, 0 for Spark, 1 for Wave, 2 for Prism |
+| `salt.armor` | A full purchase of 25 armor |
+| `salt.retained` | A surviving Wave or Prism at the next purchase window |
+| `salt.credits` | Balance from 0 to 10 at Buy entry, after a transaction or after a round award |
+
+`impact.armor` reports absorbed points. `impact.damage` records only the remaining health loss. The retained kit event does not report the player's remaining armor. A collector receiving these events needs the updated validator.
+
+The two-client ledger, one three-round bot match and two lobby replay matches produced 368 accepted events in four sessions, including 12 armor purchases and 14 retained kits. Replaying all four through the same SQLite store yielded 368 duplicates, zero additional events, zero conflicts and zero gaps.
+
 ## Relay class events
 
 [Relay](Relay.md) uses the same version 1 match stream. Each event requires a player ID. Except for absorption, values identify the ability or role. Zero denotes Courier and one denotes Warden.

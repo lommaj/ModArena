@@ -352,7 +352,7 @@ struct FArenaTeamBotSession
 #if WITH_EDITOR
     bool ObserveRoutes=false;
 #endif
-    int32 SaltPhase=0, Purchases=0, LiveRounds=0, Contacts=0;
+    int32 SaltPhase=0, Purchases=0, Retained=0, ArmorBuys=0, LiveRounds=0, Contacts=0;
     bool ReachedSite=false;
     FTimerHandle Proof;
 };
@@ -413,13 +413,15 @@ static void WatchSoloResult(AArenaMode& Mode)
             Mode.Players.Num()==4 && S.Members.Num()==3 && S.Contacts>0;
         if(Salt){
             Passed=Passed && S.ReachedSite && S.LiveRounds==Salt->Round && S.LiveRounds>=2 &&
-                S.Purchases>=S.LiveRounds*3 && Salt->Attacking==(Salt->Round-1)%2;
+                S.Purchases+S.Retained==S.LiveRounds*3 && S.Purchases>=3 && S.ArmorBuys>0 &&
+                Salt->Attacking==(Salt->Round-1)%2;
         }else{
             for(AArenaRunner* Player:Mode.Players){
                 auto* Card=Player->Scorecard();
                 if(!Card || Card->Frags || (Card->Team!=State->Winner && !Player->Frozen)) Passed=false;
             }
         }
+        if(Salt) UE_LOG(LogTemp,Display,TEXT("TEAMAI economy purchases=%d retained=%d armor=%d"),S.Purchases,S.Retained,S.ArmorBuys);
         UE_LOG(LogTemp,Display,TEXT("TEAMAI result map=%s mode=%s score=%d-%d winner=%d rounds=%d buys=%d site=%d contacts=%d seconds=%.2f"),
             *State->Layout,*State->Playlist,State->TeamScores.X,State->TeamScores.Y,State->Winner,
             S.LiveRounds,S.Purchases,S.ReachedSite,S.Contacts,Seconds);
@@ -442,9 +444,18 @@ static bool ReadyForSalt(FArenaTeamBotSession& S,ASaltRunState& State)
             auto* Player=Cast<ASaltRunner>(Member.Pawn.Get());
             if(!Player || !Player->Scorecard()) continue;
             if(Buy){
-                const int32 Kit=Player->Credits>=4 && (Player->Slot+State.Round)%3!=1?2:1;
-                Player->ChooseKit(Kit);
-                if(Player->Kit==Kit) ++S.Purchases;
+                // Save a surviving kit. Spend the remaining balance through
+                // the same shop RPCs as human players, including armor.
+                if(Player->bCarriedKit && Player->Kit>0) ++S.Retained;
+                else{
+                    const int32 Kit=Player->Credits>=4 && (Player->Slot+State.Round)%3!=1?2:1;
+                    Player->ChooseKit(Kit);
+                    if(Player->Kit==Kit) ++S.Purchases;
+                }
+                if(!Player->Armor && Player->Credits>=2){
+                    Player->BuyArmor();
+                    if(Player->Armor==25) ++S.ArmorBuys;
+                }
             }
             if(!Live) continue;
             Member=ArenaTeams::FMember();
@@ -584,7 +595,8 @@ void AArenaMode::UpdateTeamBots(float Dt)
             UE_LOG(LogTemp,Display,TEXT("TEAMAI crossing team=%d start=%d route=%d seconds=%.2f"),
                 Team,S.Crossing/2,(S.Crossing/2)%Fortress->Routes.Num(),S.Time-S.Depart);
             if(++S.Crossing==8){
-                UE_LOG(LogTemp,Display,TEXT("TEAMAI result map=%s mode=CTF crossings=8 falls=%d score=%d-%d"),
+                if(Salt) UE_LOG(LogTemp,Display,TEXT("TEAMAI economy purchases=%d retained=%d armor=%d"),S.Purchases,S.Retained,S.ArmorBuys);
+        UE_LOG(LogTemp,Display,TEXT("TEAMAI result map=%s mode=CTF crossings=8 falls=%d score=%d-%d"),
                     *Match->Layout,S.Fall,Match->TeamScores.X,Match->TeamScores.Y);
                 if(S.Fall==2 && Match->TeamScores==FIntPoint(4,4)) UE_LOG(LogTemp,Display,TEXT("TEAMAI test complete"));
                 FPlatformMisc::RequestExit(false);
@@ -775,6 +787,7 @@ void AArenaMode::UpdateTeamBots(float Dt)
         Passed=Match->TeamScores.X+Match->TeamScores.Y>0 && S.Revivals>0;
     }
     if(Passed || S.Time>70.f){
+        if(Salt) UE_LOG(LogTemp,Display,TEXT("TEAMAI economy purchases=%d retained=%d armor=%d"),S.Purchases,S.Retained,S.ArmorBuys);
         UE_LOG(LogTemp,Display,TEXT("TEAMAI result map=%s mode=%s defense=%d take=%d drop=%d return=%d score=%d-%d respawns=%d travel=%.0f seconds=%.2f"),
             *Match->Layout,*Match->Playlist,S.Defense,S.Took,S.Dropped,S.Returned,
             Match->TeamScores.X,Match->TeamScores.Y,S.Revivals,S.Distance,S.Time);

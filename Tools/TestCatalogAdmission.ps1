@@ -18,7 +18,7 @@ $Pack=$Pack.ToLowerInvariant()
 if($Pack -eq 'relay'){
     $version='1.1.0';$class='RelayMode';$playlist='CTF';$arena='Sunlock';$other='salt'
 }else{
-    $version='1.0.0';$class='SaltRunMode';$playlist='SALTRUN';$arena='Saltworks';$other='relay'
+    $version='1.1.0';$class='SaltRunMode';$playlist='SALTRUN';$arena='Saltworks';$other='relay'
 }
 $report=[ordered]@{result='incomplete';sha256=(Get-FileHash -LiteralPath $binary).Hash
     host="127.0.0.1:$Port";mode=$playlist;arena=$arena;pack=$Pack;cases=@()}
