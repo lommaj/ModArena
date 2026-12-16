@@ -16,7 +16,7 @@ RELEASE-1 covers work that a file count under `Content` misses. This is a source
 [Catalog rows](../Source/ModArena/ArenaCatalog.cpp) select forms, colors and optional meshes. [ArenaViewModel.cpp](../Source/ModArena/ArenaViewModel.cpp) builds the project visuals.
 
 * `EquipCollector` uses [ShieldForge](../Tools/ShieldForge/README.md) shells for Pulse, Tide, Nova, Flux, Comet, Vortex, Arc, Prism and Eclipse. `Build` adds animated cores, sway and lighting. `COLLECTOR procedural fallback` indicates a missing shell.
-* Salt Run uses [three Blender shells](../Tools/ShieldForge/Salt.py). The remaining conversions use generated forms. Instagib Lance and Instafreeze Glacier share Beam. Freeze uses Rime, Surge uses Surge, and Relay uses Swift and Bastion. These rows lack dedicated exterior meshes.
+* Salt Run uses [three Blender shells](../Tools/ShieldForge/Salt.py). In the editor, [five more Blender meshes](../Tools/ShieldForge/Fixed.py) cover all other conversions. Instagib Lance and Instafreeze Glacier share the Lance mesh. Freeze uses Rime, Surge uses Surge, and Relay uses Swift and Bastion. GearRooms still uses generated exteriors for these five forms.
 * `CreateArenaCore` and `AttachArenaCore` build floor and third-person forms, including collector meshes where available. [ArenaGearWorld.cpp](../Source/ModArena/ArenaGearWorld.cpp) updates remote and bot displays. [ArenaGear.cpp](../Source/ModArena/ArenaGear.cpp) `CreateArmor` falls back to a colored marker if Aegis is unavailable. `Environment.cpp` `BuildHealthItem` assembles a lit cross case.
 
 ## World, effects and interface
@@ -31,4 +31,4 @@ RELEASE-1 covers work that a file count under `Content` misses. This is a source
 
 ## Packaging checks
 
-[BuildLab.ps1](../BuildLab.ps1) restores ignored mannequin assets from the installed UE template. [PackageWindows.ps1](../Tools/PackageWindows.ps1) checks template inputs and stages cook paths for animation, basic shapes, sky and debug materials. [DefaultGame.ini](../Config/DefaultGame.ini) includes Aegis. Check [PackageVerify.ps1](../Tools/PackageVerify.ps1) and the fallback markers above on each candidate. Keep UE dependencies separate from the CC0 input records.
+[BuildLab.ps1](../BuildLab.ps1) restores ignored mannequin assets from the installed UE template. [PackageWindows.ps1](../Tools/PackageWindows.ps1) checks template inputs and stages cook paths for animation, basic shapes, sky and debug materials. [DefaultGame.ini](../Config/DefaultGame.ini) includes Aegis, Salt and Fixed. Check [PackageVerify.ps1](../Tools/PackageVerify.ps1) and the fallback markers above on each candidate. Keep UE dependencies separate from the CC0 input records.

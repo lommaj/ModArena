@@ -52,19 +52,14 @@ function Assert-LinuxStage {
     if([Convert]::ToHexString($elf[0..5]) -ne '7F454C460201' -or $elf[18] -ne 62 -or $elf[19] -ne 0){throw "Expected little-endian 64-bit x86 Linux ELF at $binary"}
     if(!(Test-Path "$stage\Engine\Content\Maps\Entry.umap")){throw 'Cooked entry map absent.'}
     if(!(Test-Path "$game\Content\Rigs\Rook\SK_Rook.uasset")){throw 'Cooked Rook opponent mesh absent.'}
-    foreach($model in 'SM_Aegis','SM_Pulse','SM_Tide','SM_Nova','SM_Flux','SM_Comet','SM_Vortex','SM_Arc','SM_Prism','SM_Eclipse'){
-        $asset="Content\Pickups\Aegis\$model.uasset"
-        if((Test-Path -LiteralPath "$project\$asset") -and !(Test-Path -LiteralPath "$game\$asset")){
-            throw "Missing cooked model $model"
-        }
-    }
-    # Check against the frozen inputs so pre-Salt archives remain verifiable.
-    foreach($kit in 'Spark','Wave','SaltPrism'){
-        foreach($name in "SM_$kit","M_$($kit)_Ion","M_$($kit)_Signal"){
-            $asset="Content\Pickups\Salt\$name.uasset"
-            if((Test-Path -LiteralPath "$project\$asset" -PathType Leaf) -and
-               !(Test-Path -LiteralPath "$game\$asset" -PathType Leaf)){
-                throw "Missing cooked Salt asset $asset"
+    # Use the archived input list so each generation checks every one of
+    # its own pickup meshes and materials, including any shared finishes.
+    $pickups="$project\Content\Pickups"
+    if(Test-Path -LiteralPath $pickups -PathType Container){
+        foreach($source in Get-ChildItem -LiteralPath $pickups -Recurse -File -Filter '*.uasset'){
+            $asset=[IO.Path]::GetRelativePath($project,$source.FullName)
+            if(!(Test-Path -LiteralPath "$game\$asset" -PathType Leaf)){
+                throw "Missing cooked pickup asset $asset"
             }
         }
     }

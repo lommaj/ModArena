@@ -5,11 +5,12 @@
 param(
     [Parameter(Mandatory)][string]$PackageRoot,
     [string]$EngineRoot="$HOME\Epic Games\UE_5.9",
-    [switch]$CrestRooms
+    [switch]$CrestRooms,
+    [switch]$GearRooms
 )
 $ErrorActionPreference='Stop'
 $root=Split-Path $PSScriptRoot -Parent
-$stamp=& "$PSScriptRoot\TestArtInventory.ps1" -ContentRoot "$PackageRoot\Project\Content" -CrestRooms:$CrestRooms
+$stamp=& "$PSScriptRoot\TestArtInventory.ps1" -ContentRoot "$PackageRoot\Project\Content" -CrestRooms:$CrestRooms -GearRooms:$GearRooms
 $pak="$PackageRoot\Archive\Windows\ModArena\Content\Paks\ModArena-Windows.utoc"
 $exe="$EngineRoot\Engine\Binaries\Win64\UnrealPak.exe"
 $rows=& $exe -List $pak 2>&1
@@ -22,6 +23,7 @@ foreach($line in $rows){
 }
 $expected=Import-Csv -LiteralPath "$root\Docs\Art\Packages.csv"
 if(!$CrestRooms){$expected+=Import-Csv -LiteralPath "$root\Docs\Art\Salt.csv"}
+if(!$CrestRooms -and !$GearRooms){$expected+=Import-Csv -LiteralPath "$root\Docs\Art\Fixed.csv"}
 $rig=Get-Content -LiteralPath "$PackageRoot\Project\Source\ModArena\LabRigProfile.h" -Raw
 $motion=@([regex]::Matches($rig,'"/Game/(Characters/Mannequins/[^"]+)"')|ForEach-Object {$_.Groups[1].Value+'.uasset'})
 if($motion.Count -lt 8){throw 'Missing template meshes or animation references'}

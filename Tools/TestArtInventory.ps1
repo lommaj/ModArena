@@ -6,6 +6,7 @@ param(
     [string]$EngineRoot="$HOME\Epic Games\UE_5.9",
     [switch]$CheckSources,
     [switch]$CrestRooms,
+    [switch]$GearRooms,
     [switch]$RestoreTemplate,
     [string]$RestoreCourierFrom
 )
@@ -13,6 +14,8 @@ $ErrorActionPreference='Stop'
 $root=(Get-Item -LiteralPath $ContentRoot -Force).FullName
 $ledger=Import-Csv -LiteralPath "$PSScriptRoot\..\Docs\Art\Packages.csv"
 if(!$CrestRooms){$ledger+=Import-Csv -LiteralPath "$PSScriptRoot\..\Docs\Art\Salt.csv"}
+if($CrestRooms -and $GearRooms){throw 'Choose one historical art inventory'}
+if(!$CrestRooms -and !$GearRooms){$ledger+=Import-Csv -LiteralPath "$PSScriptRoot\..\Docs\Art\Fixed.csv"}
 $families=[ordered]@{
     EpicTemplate='^Characters/Mannequins/'
     Courier='^Rigs/Courier/'
@@ -21,6 +24,7 @@ $families=[ordered]@{
     Scenery='^Environment/Common/(MI_|M_|SM_)'
     Collectors='^Pickups/Aegis/'
     Salt='^Pickups/Salt/'
+    Fixed='^Pickups/Fixed/'
     Foundry='^Foundry/'
 }
 $expected=[Collections.Generic.Dictionary[string,object]]::new([StringComparer]::Ordinal)
