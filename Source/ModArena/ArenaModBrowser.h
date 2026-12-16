@@ -22,6 +22,8 @@ struct MODARENA_API FModBrowser : public TSharedFromThis<FModBrowser>
     void Remove(const FString& Id);
 #if WITH_EDITOR
     void StageTestRecipe(const FString& Text){ Stage(Text,TEXT("https://github.com/example/rules")); }
+    void ReplayDownload(const TArray<uint8>& Bytes);
+    int32 LastResponse=0;
 #endif
     // Use the unprefixed community ID. Resolve returns the optional peer pin
     // from the same verified revision as the rules, or clears it on failure.
@@ -30,6 +32,7 @@ struct MODARENA_API FModBrowser : public TSharedFromThis<FModBrowser>
 
 private:
     FString PendingRecipe,Source,Plan,Expected;
+    void Receive(TArray<uint8>&& Bytes,bool Overflow,bool TransportOk,int32 Status,const FString& Origin);
     void Stage(const FString& Recipe,const FString& Origin=TEXT("local"),bool Rollback=false);
 #if WITH_DEV_AUTOMATION_TESTS
     friend class FModBrowserTest;

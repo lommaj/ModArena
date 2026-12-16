@@ -1,7 +1,7 @@
 #requires -Version 7.4
-# A local, data-only, editor-client exercise. No clipboard, account or HTTP calls.
+# Isolated editor clients. Only -LiveGitHub reads two public URLs anonymously.
 [CmdletBinding()]
-param([string]$EngineRoot="$HOME\Epic Games\UE_5.9",[ValidateRange(20,300)][int]$TimeoutSeconds=120)
+param([switch]$LiveGitHub,[string]$EngineRoot="$HOME\Epic Games\UE_5.9",[ValidateRange(20,300)][int]$TimeoutSeconds=120)
 $ErrorActionPreference='Stop'
 $root=Split-Path -Parent $PSScriptRoot
 $editor=(Get-Item -LiteralPath "$EngineRoot\Engine\Binaries\Win64\UnrealEditor-Cmd.exe").FullName
@@ -27,11 +27,10 @@ foreach($folder in $saved,$proofRoot,$run,"$run\Saved","$run\Saved\CommunityMods
 }
 $copy=Join-Path $run 'Saved\CommunityMods\Drift.profile.json'
 $sentinel=Join-Path $run 'Saved\CommunityMods\Proof.sentinel'
-[IO.File]::Copy($fixture,$copy,$false)
 [IO.File]::WriteAllText($sentinel,$nonce,[Text.UTF8Encoding]::new($false))
 Write-Output "Disposable profile and logs in $run"
 $digests=@{}
-foreach($scenario in 'Drift','Upgrade','Rollback','Remove','Clean'){
+foreach($scenario in 'Import','Drift','Upgrade','Rollback','Remove','Clean'){
     $log=Join-Path $run "$scenario.log"
     $s=[Diagnostics.ProcessStartInfo]::new($editor)
     $s.UseShellExecute=$false
@@ -44,6 +43,10 @@ foreach($scenario in 'Drift','Upgrade','Rollback','Remove','Clean'){
         '-nullrhi','-NoShaderCompile','-UseFixedTimeStep','-FPS=60','-NoLiveCoding','-NoSplash','-unattended','-nosound',
         '-nop4','-NoSteam','-DisablePlugins=ModelContextProtocol')){
         $s.ArgumentList.Add($arg)
+    }
+    if($scenario -eq 'Import' -and $LiveGitHub){
+        $s.ArgumentList.Add('-CheckPublicGitHub')
+        $s.ArgumentList.Add('-ExecCmds=t.MaxFPS 60')
     }
     $child=[Diagnostics.Process]::Start($s)
     try{
@@ -61,10 +64,17 @@ foreach($scenario in 'Drift','Upgrade','Rollback','Remove','Clean'){
             Select-Object -Last 10 | ForEach-Object Line
         throw "Failed $scenario. See $log"
     }
+    if($scenario -eq 'Import'){
+        if($t -notmatch 'COMMUNITY replayed Drift response, independent approval required' -or
+           !(Test-Path -LiteralPath "$copy.pin")){throw 'Missing first installation evidence'}
+        if($LiveGitHub -and ($t -notmatch 'COMMUNITY github status=404' -or $t -notmatch 'COMMUNITY github status=200')){
+            throw 'Missing real public download or missing-file response'
+        }
+    }
     if($scenario -eq 'Remove' -and $t -notmatch 'COMMUNITY removed Drift via Mods'){throw 'UI removal missing'}
     if($scenario -eq 'Upgrade' -and $t -notmatch 'community_drift@1\.1\.0 rules='){throw 'Upgrade did not resolve'}
     if($scenario -notin 'Clean','Upgrade' -and $t -notmatch 'community_drift@1\.0\.0 rules='){throw 'Drift did not resolve'}
-    $ids=switch($scenario){'Drift'{'COMMUNITY_DRIFT'}'Upgrade'{'COMMUNITY_DRIFT'}'Rollback'{'COMMUNITY_DRIFT'}'Remove'{'COMMUNITY_DRIFT';'FOUNDRY'}'Clean'{'FOUNDRY'}}
+    $ids=switch($scenario){'Import'{'COMMUNITY_DRIFT'}'Drift'{'COMMUNITY_DRIFT'}'Upgrade'{'COMMUNITY_DRIFT'}'Rollback'{'COMMUNITY_DRIFT'}'Remove'{'COMMUNITY_DRIFT';'FOUNDRY'}'Clean'{'FOUNDRY'}}
     foreach($id in $ids){
         if($t -notmatch "COMMUNITY live id=$id .*?digest=([0-9a-f]{32})"){throw "$id missing in $scenario"}
         if($scenario -eq 'Upgrade'){$id='Upgraded'}
@@ -73,10 +83,10 @@ foreach($scenario in 'Drift','Upgrade','Rollback','Remove','Clean'){
     }
     if([IO.File]::ReadAllText($sentinel) -cne $nonce -or (Get-FileHash -LiteralPath $base).Hash -ne $baseline -or
        (Get-FileHash -LiteralPath $fixture).Hash -ne $expected){throw 'Unexpected change to sentinel or built-in data'}
-    if($scenario -in 'Drift','Upgrade','Rollback'){
+    if($scenario -in 'Import','Drift','Upgrade','Rollback'){
         if((Get-FileHash -LiteralPath $copy).Hash -ne $expected){throw 'Fixture changed while active'}
     }elseif(Test-Path -LiteralPath $copy){throw 'Removed fixture still present'}
-    Select-String -LiteralPath $log -Pattern 'COMMUNITY live|COMMUNITY passed|COMMUNITY removed'|ForEach-Object Line
+    Select-String -LiteralPath $log -Pattern 'COMMUNITY github|COMMUNITY replayed|COMMUNITY live|COMMUNITY passed|COMMUNITY removed'|ForEach-Object Line
 }
 if(!$digests.Upgraded -or $digests.Upgraded -eq $digests.COMMUNITY_DRIFT){throw 'Upgrade must change gameplay'}
 if($digests.FOUNDRY -eq $digests.COMMUNITY_DRIFT){throw 'Expected distinct profile digests'}

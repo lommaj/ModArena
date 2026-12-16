@@ -39,7 +39,7 @@ static bool Isolated(bool ExpectDrift)
         Actual==Fixture;
 }
 
-enum class EStage { Boot, Browse, Select, Activate, Switch, Toggle, Setup, Launch, Play, Run,
+enum class EStage { Boot, Browse, Missing, Invalid, Replay, ReviewNew, Select, Activate, Switch, Toggle, Setup, Launch, Play, Run,
     Menu, Leave, Return, Reopen, Remove, CheckRemoved, Back, Clear, Restore, Review, NextPage, Canceled, Approve, Installed, Rollback, Done };
 
 void Check(AArenaState& S,float Dt)
@@ -60,7 +60,7 @@ void Check(AArenaState& S,float Dt)
         Stage=EStage::Done;
         FPlatformMisc::RequestExit(false);
     };
-    if((Age+=Dt)>35) return Fail(TEXT("timeout"));
+    if((Age+=Dt)>75) return Fail(TEXT("timeout"));
     if(!P || !PC || !P->Scorecard() || P->bFrontTravel || !G) return;
     auto Input=[&](FKey K,bool Down){
         PC->InputKey(FInputKeyEventArgs(nullptr,FInputDeviceId::CreateFromInternalId(0),K,
@@ -87,14 +87,20 @@ void Check(AArenaState& S,float Dt)
     case EStage::Boot:
         if(World->GetNetMode()!=NM_Standalone || !S.bLobbyOpen ||
             !FParse::Value(FCommandLine::Get(),TEXT("CommunityCase="),Scenario) ||
-            (Scenario!="Drift" && Scenario!="Upgrade" && Scenario!="Rollback" && Scenario!="Remove" && Scenario!="Clean") || !Isolated(Scenario!="Clean"))
+            (Scenario!="Import" && Scenario!="Drift" && Scenario!="Upgrade" && Scenario!="Rollback" && Scenario!="Remove" && Scenario!="Clean") || !Isolated(Scenario!="Clean" && Scenario!="Import"))
             return Fail(TEXT("unsafe directory or unexpected fixture"));
         if(!P->bFrontFocus || Age<.35f) return;
         Base=Scenario=="Clean";
         Key(EKeys::M,EStage::Browse); break;
     case EStage::Browse:
         if(P->FrontPage!=6 || !P->ModBrowser) return Fail(TEXT("mods page"));
-        if(Base){
+        if(Scenario=="Import"){
+            if(!P->ModBrowser->Installed.IsEmpty()) return Fail(TEXT("expected clean install"));
+            if(FParse::Param(FCommandLine::Get(),TEXT("CheckPublicGitHub"))){
+                P->ModBrowser->Fetch(TEXT("https://github.com/microsoft/TypeScript"));
+                Stage=EStage::Missing;
+            }else Stage=EStage::Replay;
+        }else if(Base){
             if(!P->ModBrowser->Installed.IsEmpty() || !G->LobbyProfile.IsEmpty()) return Fail(TEXT("removed profile reappeared"));
             Key(EKeys::Escape,EStage::Launch);
         }else{
@@ -103,6 +109,37 @@ void Check(AArenaState& S,float Dt)
             if(P->ModIndex==0) Key(EKeys::Left,EStage::Select);
             else Stage=EStage::Select;
         }
+        break;
+    case EStage::Missing:
+    case EStage::Invalid:{
+        auto& B=*P->ModBrowser;
+        if(B.Busy) return;
+        const bool Missing=Stage==EStage::Missing;
+        UE_LOG(LogTemp,Display,TEXT("COMMUNITY github status=%d reason=%s"),B.LastResponse,*B.Message);
+        if(!B.PendingId.IsEmpty() || !Isolated(false) || B.LastResponse!=(Missing?404:200) ||
+            !(Missing?B.Message.StartsWith(TEXT("Recipe not found")):B.Message.StartsWith(TEXT("Expected a small API 1"))))
+            return Fail(TEXT("public GitHub negative test"));
+        if(Missing){
+            B.Fetch(TEXT("https://github.com/microsoft/TypeScript/blob/main/package.json"));
+            Stage=EStage::Invalid;
+        }else Stage=EStage::Replay;
+        break;}
+    case EStage::Replay:{
+        TArray<uint8> Bytes;
+        if(!FFileHelper::LoadFileToArray(Bytes,*(FPaths::ProjectDir()/TEXT("Mods/Fixtures/Drift.profile.json"))))
+            return Fail(TEXT("download fixture"));
+        auto& B=*P->ModBrowser;
+        B.ReplayDownload(Bytes);
+        if(B.PendingId!="Drift" || B.ReviewReady || B.Updating || B.RollingBack) return Fail(TEXT("download review"));
+        B.Install();
+        if(!Isolated(false) || !B.Installed.IsEmpty()) return Fail(TEXT("premature consent"));
+        Key(EKeys::Enter,EStage::ReviewNew);
+        break;}
+    case EStage::ReviewNew:
+        if(!P->ModBrowser->ReviewReady || !P->ModBrowser->Details.Contains(TEXT("Speed=970")) || !Isolated(false))
+            return Fail(TEXT("preview before first install"));
+        UE_LOG(LogTemp,Display,TEXT("COMMUNITY replayed Drift response, independent approval required"));
+        Key(EKeys::Down,EStage::Approve);
         break;
     case EStage::Select:
         if(!OneFixture() || P->ModIndex!=6) return Fail(TEXT("browse Drift"));

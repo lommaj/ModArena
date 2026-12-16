@@ -219,7 +219,7 @@ struct FBody
 {
     TArray<uint8> Bytes;
     bool Overflow=false;
-    void Append(void* Data,int64& Count)
+    void Append(const void* Data,int64& Count)
     {
         if(Overflow || Count<0 || Count>MaxBytes-Bytes.Num()){
             Overflow=true;
@@ -445,6 +445,9 @@ void FModBrowser::Fetch(const FString& Url)
         Message=TEXT("Paste a public https://github.com/owner/repo link or a GitHub blob JSON link.");
         return;
     }
+#if WITH_EDITOR
+    LastResponse=0;
+#endif
     auto Request=FHttpModule::Get().CreateRequest();
     Request->SetVerb(TEXT("GET"));
     Request->SetURL(Raw);
@@ -461,17 +464,8 @@ void FModBrowser::Fetch(const FString& Url)
     Request->OnProcessRequestComplete().BindLambda([Weak,Buffer,Raw,Origin=Url.TrimStartAndEnd()](FHttpRequestPtr,FHttpResponsePtr Response,bool Ok){
         auto Browser=Weak.Pin();
         if(!Browser) return;
-        Browser->Busy=false;
-        FString Text;
-        if(Buffer->Overflow) Browser->Message=TEXT("Recipe exceeds 64 KiB.");
-        else if(!Ok || !Response || Response->GetResponseCode()!=200 || Response->GetEffectiveURL()!=Raw)
-            Browser->Message=TEXT("Cannot read a public recipe. Check the JSON link or repository root modarena.json.");
-        else if(!Buffer->Decode(Text)) Browser->Message=TEXT("Expected a UTF-8 JSON recipe.");
-        else {
-            Browser->Stage(Text,Origin);
-            // A response must never turn a pending click into consent.
-            Browser->ReviewReady=false;
-        }
+        Browser->Receive(MoveTemp(Buffer->Bytes),Buffer->Overflow,Ok && Response &&
+            Response->GetEffectiveURL().Equals(Raw,ESearchCase::CaseSensitive),Response?Response->GetResponseCode():0,Origin);
     });
     Busy=true;
     Message=TEXT("Checking public rules recipe...");
@@ -480,6 +474,39 @@ void FModBrowser::Fetch(const FString& Url)
         Message=TEXT("Could not start the GitHub request.");
     }
 }
+
+void FModBrowser::Receive(TArray<uint8>&& Bytes,bool Overflow,bool TransportOk,int32 Status,const FString& Origin)
+{
+    Busy=false;
+#if WITH_EDITOR
+    LastResponse=Status;
+#endif
+    if(Overflow || Bytes.Num()>CommunityProfiles::MaxBytes){ Message=TEXT("Recipe exceeds 64 KiB."); return; }
+    if(!TransportOk || Status!=200){
+        Message=Status==404?TEXT("Recipe not found. Check the public file or add modarena.json at the repository root."):
+            TEXT("Cannot read a public recipe. Check the JSON link or repository root modarena.json.");
+        return;
+    }
+    CommunityProfiles::FBody Body;
+    Body.Bytes=MoveTemp(Bytes);
+    FString Text;
+    if(!Body.Decode(Text)){Message=TEXT("Expected a UTF-8 JSON recipe.");return;}
+    Stage(Text,Origin);
+    // A response must never turn a pending click into consent.
+    ReviewReady=false;
+}
+
+#if WITH_EDITOR
+void FModBrowser::ReplayDownload(const TArray<uint8>& Bytes)
+{
+    if(Busy) return;
+    Cancel();
+    CommunityProfiles::FBody Body;
+    int64 Count=Bytes.Num();
+    Body.Append(Bytes.GetData(),Count);
+    Receive(MoveTemp(Body.Bytes),Body.Overflow,true,200,TEXT("https://github.com/example/rules"));
+}
+#endif
 
 void FModBrowser::Install()
 {
