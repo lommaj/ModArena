@@ -16,10 +16,37 @@ Replay this audit without starting a game from PowerShell 7.4 in the project roo
 
 ```powershell
 $pair=@{PackageRoot='D:\MA\ArenaPackages\Shipping\20261216-170931';Snapshot='Controls';ImageTag='qa-controls'}
-.\Tools\TestPairedReports.ps1 @pair -Runs '20261216-172047-40912' -RequireBindings -RequireLifecycle
+$runs=@(
+    '20261216-172047-40912'
+    '20261216-172613-47684'
+    '20261216-173222-47684'
+    '20261216-173534-47684'
+    '20261216-173808-47684'
+    '20261216-174035-47684'
+    '20261216-174301-47684'
+    '20261216-174529-47684'
+    '20261216-174803-47684'
+    '20261216-175133-47684'
+    '20261216-175501-47684'
+)
+.\Tools\TestPairedReports.ps1 @pair -Runs $runs -RequireBindings -RequireLifecycle -FullMatrix
 ```
 
-This covers Foundry Deathmatch on one machine. The other modes, balance and human play across separate PCs remain open for this release.
+All 11 rooms passed on the Controls build. Both clients won once in each combination. The verifier reconciled 652 server events and 5020 socket samples across 22 matches. The runs recorded 0 matching firewall events. Each pair returned to a third lobby before disconnecting, and one client started a solo Pump House game through the menus. The times below are scripted route measurements on one PC. Human play, balance and separate-PC connectivity remain open.
+
+| Mode | Arena | First / second win (ms) | Solo bot point (ms) | Events | Socket samples | Saved/ShippingRoom |
+| --- | --- | ---: | ---: | ---: | ---: | --- |
+| DM | Foundry | 3310 / 3143 | 4948 | 59 | 594 | 20261216-172047-40912 |
+| SALTRUN | Saltworks | 73999 / 73805 | 4957 | 142 | 701 | 20261216-172613-47684 |
+| TDM | Foundry | 3645 / 3846 | 4941 | 61 | 485 | 20261216-173222-47684 |
+| CTF | Foundry | 7992 / 7793 | 4952 | 46 | 369 | 20261216-173534-47684 |
+| INSTAGIB | Foundry | 3077 / 3578 | 4940 | 42 | 382 | 20261216-173808-47684 |
+| FREEZE | Foundry | 3979 / 4314 | 4950 | 46 | 369 | 20261216-174035-47684 |
+| INSTAFREEZE | Foundry | 3344 / 3444 | 4956 | 42 | 390 | 20261216-174301-47684 |
+| SURGE | Conduit | 4214 / 4348 | 4961 | 46 | 384 | 20261216-174529-47684 |
+| RELAY | Sunlock | 32145 / 32645 | 4961 | 52 | 546 | 20261216-174803-47684 |
+| RELAY | Cableworks | 31950 / 31977 | 4951 | 52 | 460 | 20261216-175133-47684 |
+| CIRCUIT | Foundry | 4248 / 4348 | 4947 | 64 | 340 | 20261216-175501-47684 |
 
 ## Overtime
 
