@@ -158,6 +158,11 @@ public:
     int32 Slot=0;
     float Grace=0;
     bool bProofAck=false, bSawOrb=false, bSawSnapshot=false;
+    void ApplyJumpInput(float Dt,bool Pressed,bool Held);
+    void ObserveJumpProof(float Dt,bool Local);
+    int32 ProofJumps=0,ProofPresses=0;
+    float JumpTestTime=0;
+    bool bProofLanded=false;
     UFUNCTION(Server,Reliable) void ServerReturnProof();
     UFUNCTION(Server,Reliable) void ServerProofAck();
     uint8 Cue=0;
@@ -220,6 +225,7 @@ class MODARENA_API AArenaMode : public AGameModeBase
 public:
     AArenaMode();
     virtual void EndPlay(const EEndPlayReason::Type Reason) override;
+    virtual int32 DefaultSwitches() const { return 0; }
     virtual void ConfigureMatch();
     virtual void AdvanceMode(float Dt) {}
     virtual bool AllowRespawn() const {return true;}

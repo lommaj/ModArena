@@ -92,7 +92,10 @@ void AArenaRunner::SelectMenu(int32 Row,int32 Step)
     switch(Row){
     case 0: ToggleMenu(); return;
     case 1: ChoiceMap=(ChoiceMap+Step+5)%5; if(ChoiceMap>=3) ChoiceMode=2; return;
-    case 2: ChoiceRules=(ChoiceRules+Step+3)%3; return;
+    case 2:
+        ChoiceRules=(ChoiceRules+Step+3)%3;
+        if(ChoiceRules==2) ChoiceBits|=FArenaRules::DoubleJump;
+        return;
     case 3: case 4: case 5: Travel(Maps[ChoiceMap],Profiles[ChoiceRules],Row==4,Row==5); return;
     case 6: SetFieldCamera(!bFieldCamera); break;
     case 7: bContrast=!bContrast; break;

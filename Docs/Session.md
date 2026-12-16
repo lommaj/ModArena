@@ -25,7 +25,7 @@ The installed UE 5.9 build contains Engine/Build/InstalledBuild.txt. The local d
 
 The separate editor-runtime test uses the existing local UE binaries in server mode. Run `.\Tools\TestLocalSession.ps1` to start one loopback host and two independent client processes. The second client starts after the server has already loaded. Both players move from opposite ends of Foundry. The host applies known damage, repeats the elimination hit, waits for both respawns and checks that both scores and death counts equal one. Clients acknowledge the replicated results before shutdown. Logs are under Saved/Loopback-*.log. The script binds to 127.0.0.1 and stops only its own child processes.
 
-A Windows server binary still requires a server-capable engine with matching UE 5.9 APIs, Win64 SDK and toolchain. Community release requires testing a separate install with another operator. No deployment or public service is part of this test.
+The [dedicated server build record](DedicatedServer.md) covers the source checkout, Win64 SDK and toolchain. Community release requires testing a separate install with another operator. No deployment or public service is part of this test.
 
 ## Player controls
 
@@ -152,3 +152,18 @@ foreach($room in 'PumpHouse','Spillway'){
 ```
 
 The host repeats one scripted contact on fresh glass. With the switch off the pane breaks and the opposite player keeps 100 health. With it on, the player ends at 64 even with an immediate second request. The test also checks positive launch velocity and immediate repeat suppression. Each match then completes 2–0. The first Pump House run exposed a solid pipe behind the pane. Moving the pane 180 cm into the aisle made room for both players while preserving the solid pipe.
+
+### Settings across restarts
+
+Two new Pump House TDM processes used `-Directory -Stats -Switches 5` and then `-Directory -Stats -Switches 10` on the same port. Fresh client pairs checked the replicated mask, jump count and gravity. Each host advertised the chosen mask, unlisted on exit and wrote one matching `rules.switches` event. The collector tests cover all 16 masks and reject out-of-range, fractional and player-owned values.
+
+### Jump prediction
+
+```powershell
+.\Tools\TestSwitches.ps1
+foreach($mask in 3,0){
+    .\Tools\TestLocalSession.ps1 -Mode TDM -JumpProof -Stats -Directory -Port 17879 -Switches $mask
+}
+```
+
+The Foundry and Orbit matrix includes a press within 120 ms of landing after all available jumps have been spent. All eight combinations consumed the press once upon contact. The two Foundry clients then ran three presses each with 60 ms simulated latency, 20 ms variation and 2% loss. With mask 3 each client and its server pawn independently counted two jumps. With mask 0 each counted one. All four server observations and all four client observations showed a zero count on landing. This verifies jump outcomes and resets. It does not measure correction distance or player comfort.

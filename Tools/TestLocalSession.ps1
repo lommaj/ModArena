@@ -1,6 +1,6 @@
 param([string]$EngineRoot="$HOME\Epic Games\UE_5.9",[ValidateRange(1024,65535)][int]$Port=17864,[switch]$Stress,[switch]$Stats,
-    [string]$ServerBinary,[string]$ClientProject,
-    [switch]$Directory,[switch]$RuleProof,[switch]$Handoff,[ValidateRange(0,15)][int]$Switches=0,
+    [string]$ServerBinary,[string]$ClientProject,[string]$ClientBinary,[switch]$SourceRelease59,
+    [switch]$Directory,[switch]$RuleProof,[switch]$JumpProof,[switch]$Handoff,[ValidateRange(0,15)][int]$Switches=0,
     [ValidateSet('DM','TDM','CTF','INSTAGIB','FREEZE','INSTAFREEZE','SALTRUN')][string]$Mode='DM',
     [ValidateSet('Foundry','PumpHouse','Spillway','Sunlock','Cableworks','Saltworks')][string]$Arena='Foundry')
 $ErrorActionPreference='Stop'
@@ -10,6 +10,7 @@ $env:TMP="$root\Intermediate"
 $env:TEMP=$env:TMP
 $teams=$Mode -notin @('DM','INSTAGIB')
 if($Handoff -and $Mode -notin @('CTF','FREEZE','INSTAFREEZE')){throw 'Select CTF or Freeze Tag for handoff'}
+if($JumpProof -and ($Mode -ne 'TDM' -or $Arena -ne 'Foundry')){throw 'Use the Foundry TDM jump lane'}
 if($teams -and $Stress){throw 'Stress scenario requires the Deathmatch profile'}
 $class=if($Mode -eq 'SALTRUN'){'SaltRunMode'}else{'ArenaMode'}
 if(($Mode -eq 'SALTRUN') -ne ($Arena -eq 'Saltworks')){throw 'Use Saltworks and SALTRUN together'}
@@ -22,6 +23,11 @@ if($ServerBinary){
     $serverSaved=Join-Path $binary.Directory.Parent.Parent.FullName 'Saved'
     $prefix="Standalone-$Arena-$Mode"
 }
+if($ClientBinary){
+    $clientFile=Get-Item -LiteralPath $ClientBinary
+    if($ClientProject -or $clientFile.Name -ne 'ModArena.exe' -or $clientFile.Directory.Name -ne 'Win64'){throw 'Choose a client project or staged Win64 binary'}
+}
+if($SourceRelease59 -and !$ServerBinary){throw 'Use this release setting only for the matching 5.9.0 source server'}
 if($ClientProject){$project=(Resolve-Path -LiteralPath $ClientProject).Path}
 $jobs=@()
 $logs=@()
@@ -45,9 +51,15 @@ try {
         if($role -eq 'server' -and $ServerBinary){
             $program=$binary.FullName
             $commandLine=''
+            # The GitHub release has an unnumbered Build.version. Pin just this known release pair.
+            if($SourceRelease59){$session+=' -networkversionoverride=61469031'}
+        }elseif($role -ne 'server' -and $ClientBinary){
+            $program=$clientFile.FullName
+            $commandLine=''
         }
         $argsList=$commandLine+"$session -MULTIHOME=127.0.0.1 -NetProof -nullrhi -unattended -nosound -NoShaderCompile -NoLiveCoding -nop4 -NoSplash -NoSteam -ExecCmds=""t.MaxFPS 120"" -AbsLog=""$log"""
         if($Arena -in @('Sunlock','Cableworks')){$argsList+=' -FortressCheck'}
+        if($JumpProof){$argsList+=' -JumpProof -PktLag=60 -PktLagVariance=20 -PktLoss=2'}
         if($Handoff){
             $argsList+=' -TeamHandoff'
             if($role -eq 'return'){$argsList+=' -ReturnProof'}
@@ -95,6 +107,13 @@ try {
         Select-String $expect $log|ForEach-Object Line
     }
     if($Stress -and !(Select-String 'SESSION reconnect verified' $logs[0] -Quiet)){throw 'Reconnect check failed.'}
+    if($JumpProof){
+        $expected=if($Switches -band 2){2}else{1}
+        foreach($log in $logs){
+            $count=if($log -eq $logs[0]){2}else{1}
+            if(@(Select-String "SESSION jump side=\w+ count=$expected reset=0" $log).Count -ne $count){throw "Missing predicted jump in $log"}
+        }
+    }
     if($RuleProof -and !(Select-String 'SESSION switch proof complete' $logs[0] -Quiet)){throw 'Missing switch proof'}
     if($Directory -and (Get-Content -LiteralPath $path -Raw | ConvertFrom-Json).listed){throw 'Server did not unlist'}
     if($teams -and !(Select-String "SESSION team verified $Arena $Mode" $logs[0] -Quiet)){throw 'Missing team agreement'}
@@ -111,6 +130,10 @@ try {
     if($Stats){
         $id=(Select-String 'STATS session=([0-9A-Fa-f]{32})' $logs[0]).Matches.Groups[1].Value
         if(!$id -or !(Select-String 'STATS finished events=\d+ dropped=0' $logs[0] -Quiet)){throw 'Missing stats or dropped events'}
+        if(!$ServerBinary -or $ClientBinary){
+            $mask=@(Get-Content -LiteralPath "$serverSaved\Stats\$id.jsonl"|ConvertFrom-Json|Where-Object event -eq 'rules.switches')
+            if($mask.Count -ne 1 -or $mask[0].value -ne $Switches){throw 'Round report disagrees with host switches'}
+        }
         & "$root\Tools\TestMatchEvents.ps1" -Path "$serverSaved\Stats\$id.jsonl" -Stress:$Stress -Mode $Mode -Handoff:$Handoff
     }elseif(Select-String 'STATS session=' $logs[0] -Quiet){throw 'Unexpected event stream'}
 } finally {

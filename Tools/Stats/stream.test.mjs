@@ -207,3 +207,10 @@ test('live CLI starts offline, discovers a new file and streams subsequent appen
     }
   }
 });
+
+test('round switch mask is bounded and session-owned', () => {
+  const mask = value => ({ ...rows[0], event:'rules.switches', actor:-1, value });
+  for (let n=0;n<=15;n++) assert.equal(validate(mask(n)).value,n);
+  for (const n of [-1,16,2.5]) assert.throws(() => validate(mask(n)));
+  assert.throws(() => validate({...mask(3), actor:1}));
+});

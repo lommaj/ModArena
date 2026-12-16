@@ -240,6 +240,14 @@ void AArenaMode::NetProof(float Dt)
     if(!A->Scorecard() || !B->Scorecard()) return;
     if(Match->TeamGame()){
         if(ProofPhase==0){
+            if(FParse::Param(FCommandLine::Get(),TEXT("JumpProof"))){
+                Match->Notice=TEXT("jump-required");
+                A->ObserveJumpProof(Dt,false);
+                B->ObserveJumpProof(Dt,false);
+                if(!A->bProofLanded || !B->bProofLanded || !A->bProofAck || !B->bProofAck) return;
+                A->bProofAck=B->bProofAck=false;
+                Match->Notice=TEXT("");
+            }
             if(FParse::Param(FCommandLine::Get(),TEXT("RuleProof"))) RunRuleCheck(A,B);
             if(!CheckTeamRules(A,B)){
                 UE_LOG(LogTemp,Error,TEXT("SESSION team check failed mode=%s"),*Match->Playlist);

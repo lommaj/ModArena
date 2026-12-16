@@ -267,6 +267,9 @@ private:
     bool Survey = false;
     bool Preview = false;
     void CapturePreview();
+    TSharedPtr<struct FLabStress> Stress;
+    void StartLabStress();
+    void TickLabStress();
     int32 Step = 0;
     float Clock = 0;
 };

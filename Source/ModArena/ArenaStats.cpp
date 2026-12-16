@@ -28,6 +28,7 @@ void AArenaMode::BeginStats()
     UE_LOG(LogTemp,Display,TEXT("STATS session=%s"),*StatsWriter->Session);
     Record(TEXT("round.open"));
     Record(TEXT("mod.active"),nullptr,Match->Rules.Goal);
+    Record(TEXT("rules.switches"),nullptr,Match->Rules.Switches);
 }
 
 void AArenaMode::Record(const TCHAR* Event,AArenaRunner* Player,int32 Value,int32 ActorId)

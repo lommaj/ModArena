@@ -2,6 +2,7 @@ param(
     [string]$EngineRoot = "$HOME\Epic Games\UE_5.9",
     [ValidateSet('Foundry','Lab','PumpHouse','Spillway')][string[]]$Scene = @('Foundry','Lab','PumpHouse','Spillway'),
     [ValidateSet('Quality','Competitive')][string[]]$Preset = @('Quality','Competitive'),
+    [switch]$Capture,[switch]$FinishFrame,
     [ValidateRange(1,8)][int]$Repeats = 1,
     [ValidateRange(0.25,3)][double]$Warmup = 1.5,
     [ValidateRange(640,7680)][int]$Width = 2560,
@@ -15,10 +16,13 @@ $engine="$EngineRoot\Engine\Binaries\Win64\UnrealEditor-Cmd.exe"
 $out="$project\Saved\Performance\$(Get-Date -Format yyyyMMdd-HHmmss)-$PID"
 New-Item -Path $out -ItemType Directory -Force | Out-Null
 Write-Output "Writing $out"
+$git=(Get-Command git -ErrorAction SilentlyContinue).Source
+if(!$git){$git='C:\Program Files\Git\cmd\git.exe'}
 $info=[ordered]@{
+    courseCapture=[bool]$Capture; finishCurrentFrame=[bool]$FinishFrame
     utc=[datetime]::UtcNow.ToString('o')
-    commit=(git -C $project rev-parse HEAD)
-    sourceStatus=@(git -C $project status --short -- Source Config)
+    commit=(& $git -C $project rev-parse HEAD)
+    sourceStatus=@(& $git -C $project status --short -- Source Config)
     dllSHA256=(Get-FileHash "$project\Binaries\Win64\UnrealEditor-ModArena.dll").Hash
     cpu=(Get-CimInstance Win32_Processor | Select-Object Name,NumberOfCores,NumberOfLogicalProcessors)
     gpu=@(Get-CimInstance Win32_VideoController | Select-Object Name,DriverVersion)
@@ -62,8 +66,11 @@ foreach($name in $Scene){
                 }
             }
             if($fast){$flags+='-CompetitiveProfile'}
+            if($name -eq 'Foundry' -and $Capture){$flags+='-CourseCapture'}
+            $commands='-ExecCmds=t.MaxFPS 0,r.ScreenPercentage 100,ModArena.Benchmark'
+            if($FinishFrame){$commands+=',r.FinishCurrentFrame 1'}
             $start=Get-Date
-            & $engine "$project\ModArena.uproject" @flags -game -RenderOffscreen -windowed "-ResX=$Width" "-ResY=$Height" -NoVSync -NoSplash -NoLiveCoding -ArenaBenchmark -unattended -nop4 -nosound '-ExecCmds=t.MaxFPS 0,r.ScreenPercentage 100,ModArena.Benchmark' "-AbsLog=$log" > "$out\$tag-console.txt"
+            & $engine "$project\ModArena.uproject" @flags -game -RenderOffscreen -windowed "-ResX=$Width" "-ResY=$Height" -NoVSync -NoSplash -NoLiveCoding -ArenaBenchmark -unattended -nop4 -nosound $commands "-AbsLog=$log" > "$out\$tag-console.txt"
             if($LASTEXITCODE -or !(Select-String $end $log -Quiet) -or
                 !(Select-String "BENCH competitive=$([int]$fast) seed=7919" $log -Quiet) -or
                 (Select-String 'Fatal error|Ensure condition failed|MAPFALLBACK|Failed to compile Material|missing usage flag' $log -Quiet)){
@@ -85,12 +92,21 @@ foreach($name in $Scene){
                     Copy-Item -LiteralPath $shot.FullName -Destination "$out\$tag-$index.png"
                 }
             }
+            if($name -eq 'Foundry' -and $Capture){
+                foreach($index in 0..2){
+                    $shot=Get-Item -LiteralPath "$project\Saved\FoundryLap$index.png"
+                    if($shot.LastWriteTime -lt $start -or $shot.Length -lt 1000){throw "Missing lap frame $index"}
+                    Copy-Item -LiteralPath $shot.FullName -Destination "$out\$tag-$index.png"
+                }
+            }
             $trace=Get-Item -LiteralPath "$project\Saved\ArenaBenchmark.csv"
             if($trace.LastWriteTime -lt $start){throw "Stale trace for $tag"}
             Copy-Item -LiteralPath $trace.FullName -Destination "$out\$tag.csv"
             $records=Import-Csv "$out\$tag.csv"
             $cold=@($records | Where-Object {[double]$_.seconds -le $Warmup})
             $warm=@($records | Where-Object {[double]$_.seconds -gt $Warmup})
+            $warm | Sort-Object {[double]$_.frame_ms} -Descending | Select-Object -First 12 |
+                Export-Csv -LiteralPath "$out\$tag-outliers.csv"
             if($warm.Count -lt 100){ throw "Insufficient steady samples in $log" }
             foreach($phase in 'Cold','Warm'){
                 $interval=if($phase -eq 'Cold'){$cold}else{$warm}
@@ -103,7 +119,7 @@ foreach($name in $Scene){
                 $required=($interval | Measure-Object required_bytes -Maximum).Maximum
                 $row=[pscustomobject][ordered]@{
                     Run=$tag; Phase=$phase; Frames=$interval.Count
-                    P50=$wall[50]; P95=$wall[95]; P99=$wall[99]
+                    Peak=$wall[100]; P50=$wall[50]; P95=$wall[95]; P99=$wall[99]
                     Game95=$game[95]; Render95=$render[95]; GPU95=$gpu[95]; GPU99=$gpu[99]
                     ResidentMiB=[Math]::Round($resident[100]/1MB)
                     PoolMiB=[Math]::Round($pool/1MB); RequiredMiB=[Math]::Round($required/1MB)

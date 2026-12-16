@@ -92,6 +92,18 @@ For the variable-step test plus a rate sweep, run `.\BuildLab.ps1 -Test -LabRate
 
 Run `.\Tools\TestLabPhotos.ps1` for rendered inspection. To run directly, launch the project with `-game -RenderOffscreen -LabSurvey` using the default lab map. A single-model sequence requests `Saved/Lab_Ready.png`, `Saved/Lab_Glass.png`, `Saved/Lab_Shockwave.png` `Saved/Lab_Fragments.png`, `Saved/Lab_Crack.png`, `Saved/Lab_Miss.png` and `Saved/Lab_Stress.png`, then exits. The survey captures one selected body. The regression cycles through every installed body.
 
+### Combined physics stress test
+
+Run `.\Tools\TestLabStress.ps1 -Cycles 6` with the current editor build. It launches one game process with graphics disabled, excludes a full warmup cycle and records 900 frame intervals. Each cycle runs for 150 simulation frames at 60 Hz. Manny, Quinn and Courier rotate in order when installed. The script accepts 1–60 cycles. Use a multiple of three to compare equal numbers of passes on all three models.
+
+Every cycle releases all 80 glass pieces, starts a forward jog with lateral travel, traces three impacts on the moving body and fires the large wave while shards remain embedded. The checks require moving contact positions, continuing surface tracking, five separated branches and cleanup after rebuilding the room. They also check high-water limits of 128 drop meshes, 96 stains, 24 flexible pieces and 750 other effect components. Old components must be unregistered and the rig must return to its initial component count. The stress scene uses Excessive without changing saved preferences.
+
+The results under `Saved/LabStress/<run>` include `LabStress.log`, `Frames.csv` and `Summary.json`. CSV frame 149 includes the cost of rebuilding. The script reports nearest-rank p50, p95, p99 and maximum wall time between successive game-mode ticks. These include engine scheduling and log overhead. Fixed simulation time does not determine the measured wall time. The default headless run does not measure graphical frame rate.
+
+Add `-Rendered` for the separate offscreen 1280×720 run. Add `-MaxP99Ms` with an explicit budget to fail a run that exceeds it. Without a supplied budget the script treats timing as observational and fails on simulation, cleanup or data errors. Compare the same build, machine, mode and cycle count. Chaos contacts and frame intervals can vary.
+
+The December 15 headless run `639329769889751117` completed six measured cycles and 900 intervals. Each model ran twice. Each cycle triggered three moving hits, released 80 shards, embedded seven or eight and left 25 rigid pieces after the wave. Counts peaked at 128 drop meshes, 96 stains, 24 flexible pieces and 201 other effect components. All restart checks returned to the 38-component baseline. Wall intervals measured 1.55 ms at p50, 6.51 ms at p95, 13.20 ms at p99 and 17.16 ms at maximum.
+
 ### Measured on December 15, 2026
 
 The 60 Hz headless regression completed with no lab errors. The measurement below uses the distance from the head bone to the left foot bone, which excludes the extremities of the mesh. Both the base and Relay-01 profiles ran for each body.
@@ -112,6 +124,8 @@ Reference revision `eecdc4b` on main. The Godot ragdoll code uses rigid debris. 
 - **Contacts.** Pre-contact linear and angular motion are sampled separately. Cuts use relative motion at the contact point. Each piece can cut once. Up to 12 cuts, eight embedded chips and three cuts per region are allowed. The HUD counts cuts and lodged pieces separately.
 - **Waves.** The three presets use the reference distances, strengths and separation limits. The lab ranks five major regions before detaching any of them. Each pulse can lift settled pieces. A weaker wave can leave a cracked pane standing and subsequent waves accumulate stress.
 - **Regression.** The two-model sequence covers a full break and an offset miss, a partial opening, two successive small waves, a medium wave and a large wave. Check for the release of all 80 cells, intact HP on a miss and cleanup on reset. Contacts can vary between runs.
+
+The rendered run `639329770311948485` passed the same 900 intervals at 1280 × 720. Wall intervals measured 6.81 ms at p50, 12.52 ms at p95 and 32.44 ms at p99. The worst interval was 8,562 ms during cycle 2 at frame 143. Packaging and shader work overlapped this run. Treat this as a functional result. It cannot establish normal gameplay performance.
 
 ## Remaining differences
 

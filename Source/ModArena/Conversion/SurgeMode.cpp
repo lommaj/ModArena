@@ -35,19 +35,6 @@ ASurgeRunner::ASurgeRunner(const FObjectInitializer& Init) : Super(Init)
     JumpMaxCount=2;
 }
 
-void ASurgeRunner::Tick(float Dt)
-{
-    Super::Tick(Dt);
-    auto* PC=Cast<APlayerController>(GetController());
-    const auto* State=GetWorld()->GetGameState<AArenaState>();
-    if (!PC || !PC->IsLocalController() || bPractice || bMenu || !State || State->Winner>=0 || Health<=0) return;
-    // The base runner buffers ground jumps. A separate press pays for one air jump.
-    if (GetCharacterMovement()->IsFalling() && PC->WasInputKeyJustPressed(EKeys::SpaceBar) && CanJump())
-    {
-        JumpQueue=0;
-        Jump();
-    }
-}
 
 void ASurgeState::BuildGeometry()
 {
@@ -142,7 +129,7 @@ void ASurgeHUD::DrawHUD()
     if (Player->Hurt>0) DrawRect({1,.04f,.02f,Player->Hurt*.43f},0,0,W,H);
     DrawRect(Ink,W*.5f-316*S,H-108*S,632*S,77*S);
     Label(Charged?TEXT("3x    CHARGED     /     HOLD THE LIME RING"):TEXT("1x    ENTER THE LIME RING FOR TRIPLE POINTS"),W*.5f,H-83*S,1.41f,Accent);
-    Label(FString::Printf(TEXT("HP %d      SPACE x2   AIR JUMP      R   RESTART      F4   EXIT MODE"),Player->Health),W*.5f,H-51*S,1.04f,White);
+    Label(FString::Printf(TEXT("HP %d      %s      R   RESTART      F4   EXIT MODE"),Player->Health,Player->JumpMaxCount==2?TEXT("SPACE x2   AIR JUMP"):TEXT("SPACE   JUMP")),W*.5f,H-51*S,1.04f,White);
     if (State->Warmup>0 || State->Winner>=0 || Player->Health<=0)
     {
         DrawRect(Ink,0,H*.5f-48*S,W,96*S);

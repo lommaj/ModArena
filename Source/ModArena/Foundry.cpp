@@ -94,6 +94,7 @@ void AArenaMode::BeginPlay()
     bNetProof=FParse::Param(FCommandLine::Get(),TEXT("NetProof"));
     Match->Warmup=Match->FreeRun || Automated || bNetProof || bBotTest?0:2.f;
     Match->SetActorHiddenInGame(false);
+    Match->Rules.Switches=DefaultSwitches();
     FString Bits=UGameplayStatics::ParseOption(OptionsString,TEXT("Switches"));
     if(Bits.IsEmpty()) FParse::Value(FCommandLine::Get(),TEXT("ArenaSwitches="),Bits);
     if(!Bits.IsEmpty()){

@@ -2,6 +2,8 @@
 
 Run from the project root with Node.js 24.24 or a compatible Node 24 installation with built-in SQLite. No npm install or engine plugin is needed. The game writes JSONL only when the authority starts with `-ArenaStats`. Starting the collector and relay are separate local choices. All examples use the IPv4 loopback interface. There is no upload command or remote endpoint setting.
 
+A new round emits one `rules.switches` event alongside `mod.active`. Its actor is −1 and its value is a mask from 0 through 15. Bits 1, 2, 4 and 8 mean low gravity, double jump, rocket jump and glass penetration. Older logs omit this event. Treat a missing value as unknown.
+
 ## Replay saved matches
 
 ```powershell

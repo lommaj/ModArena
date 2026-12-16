@@ -145,6 +145,7 @@ void AGoreLab::BeginPlay()
     if(!Testing && FParse::Param(FCommandLine::Get(),TEXT("LabExcessive"))) Preset=2;
     Rig->SetLabPreset(Preset);
     Rig->Rebuild();
+    if(FParse::Param(FCommandLine::Get(),TEXT("LabStress"))) StartLabStress();
 }
 
 void AImpactRig::Rebuild()
@@ -513,6 +514,7 @@ void AGoreLab::Tick(float Delta)
 {
     Super::Tick(Delta);
     if(!PC || !Rig || !Rig->Body) return;
+    if(Stress){ TickLabStress(); return; }
     if(Preview){ CapturePreview(); return; }
     const bool ReturnProbe=FParse::Param(FCommandLine::Get(),TEXT("MenuTest")) && GetWorld()->GetTimeSeconds()>.5f;
     if(ReturnProbe || PC->WasInputKeyJustPressed(EKeys::F1)){

@@ -7,7 +7,7 @@ export const MAX_BODY = 32768;
 const columns = ['version','session','seq','ms','event','actor','value','map','profile'];
 const MAX_INT = 2147483647;
 const types = new Map([
-  ['round.open', [0,0]], ['round.close', [0,0]], ['round.overtime',[0,0]], ['mod.active', [1,99]],
+  ['round.open', [0,0]], ['round.close', [0,0]], ['round.overtime',[0,0]], ['mod.active', [1,99]], ['rules.switches', [0,15]],
   ['participant.join', [-1,1]], ['participant.leave', [0,0]], ['participant.spawn', [0,0]],
   ['objective.return', [0,1]], ['objective.drop', [0,1]], ['objective.take', [0,1]],
   ['objective.freeze', [0,1]], ['objective.thaw', [0,1]],
@@ -32,7 +32,7 @@ export function validate(row) {
     if (!Number.isInteger(row[key]) || row[key] < min || row[key] > max)
       throw Error(key + ' must be an integer from ' + min + ' to ' + max);
   }
-  if (['round.open','round.close','mod.active'].includes(row.event) && row.actor !== -1)
+  if (['round.open','round.close','mod.active','rules.switches'].includes(row.event) && row.actor !== -1)
     throw Error('session events require actor -1');
   return { ...row, session: row.session.toLowerCase() };
 }

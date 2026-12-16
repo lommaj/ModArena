@@ -85,6 +85,9 @@ void AArenaMode::RunCourse(float Dt)
     MaxZ=FMath::Max(MaxZ,float(Pos.Z));
     if(To.Size2D()<45){
         UE_LOG(LogTemp,Display,TEXT("COURSE waypoint %d/%d at %s"),Stage,Leg,*Pos.ToString());
+        if(!Indoor && !Outdoor && Leg<3 && FParse::Param(FCommandLine::Get(),TEXT("CourseCapture"))){
+            FScreenshotRequest::RequestScreenshot(FPaths::ProjectSavedDir()/FString::Printf(TEXT("FoundryLap%d.png"),Leg),false,false);
+        }
         if(++Leg==Count){
             UE_LOG(LogTemp,Display,TEXT("METRIC route=%d elapsed=%.3f highest=%.1f"),Stage,Lap-.15f,MaxZ);
             if(!Indoor && !Outdoor){

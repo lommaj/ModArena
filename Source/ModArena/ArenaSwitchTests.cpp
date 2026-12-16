@@ -75,10 +75,45 @@ void AArenaMode::RunSwitchTest(float Dt)
     }
     if(Step==54){
         Require(P->GetVelocity().Z>350,TEXT("boost motion"));
+    }
+    if(Step==55){
+        // Simulate a press just before landing after all air jumps have been spent.
+        ResetRunner(P);
+        P->SetActorLocation(Spawn+FVector(0,0,12));
+        Move->SetMovementMode(MOVE_Falling);
+        Move->Velocity=FVector(0,0,-220);
+        P->JumpCurrentCount=P->JumpMaxCount;
+        P->ApplyJumpInput(.01f,true,false);
+        Require(P->JumpQueue>0,TEXT("early press queued"));
+    }
+    if(Step==56){
+        Require(P->JumpQueue==0 && P->JumpCurrentCount==1 && P->GetVelocity().Z>0,TEXT("early press consumed on landing"));
         UE_LOG(LogTemp,Display,TEXT("SWITCH ran %s combination=%d"),*R.Title,Combo);
         if(Combo==3){
             UE_LOG(LogTemp,Display,TEXT("SWITCH complete"));
             FPlatformMisc::RequestExit(false);
         }else Stage=(Combo+1)*60;
+    }
+}
+
+// Each side observes its own character movement. Only input travels to the server.
+void AArenaRunner::ObserveJumpProof(float Dt,bool Local)
+{
+    auto* Movement=GetCharacterMovement();
+    if(bProofLanded) return;
+    if(Local){
+        if(!ProofPresses && !Movement->IsMovingOnGround()) return;
+        JumpTestTime+=Dt;
+        const bool Press=ProofPresses<3 && JumpTestTime>=ProofPresses*.25f;
+        if(Press) ++ProofPresses;
+        ApplyJumpInput(Dt,Press,Press);
+    }
+    if(Movement->IsFalling() && GetVelocity().Z>0)
+        ProofJumps=FMath::Max(ProofJumps,JumpCurrentCount);
+    if(ProofJumps && Movement->IsMovingOnGround() && (!Local || ProofPresses==3)){
+        bProofLanded=true;
+        UE_LOG(LogTemp,Display,TEXT("SESSION jump side=%s count=%d reset=%d"),Local?TEXT("client"):TEXT("host"),ProofJumps,JumpCurrentCount);
+        if(ProofJumps!=JumpMaxCount || JumpCurrentCount!=0) UE_LOG(LogTemp,Error,TEXT("SESSION jump mismatch"));
+        if(Local) ServerProofAck();
     }
 }

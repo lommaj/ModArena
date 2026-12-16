@@ -239,7 +239,9 @@ void AArenaRunner::Tick(float Dt)
     CueTime=FMath::Max(0.f,CueTime-Dt);
     if(GetNetMode()==NM_Client && FParse::Param(FCommandLine::Get(),TEXT("NetProof"))){
         if(!State->Ready || !Scorecard()) return;
-        if(!FParse::Param(FCommandLine::Get(),TEXT("TeamHandoff")) && FMath::Abs(GetActorLocation().X)>945) AddMovementInput(PC->GetControlRotation().Vector());
+        if(FParse::Param(FCommandLine::Get(),TEXT("JumpProof"))){
+            if(State->Notice=="jump-required"){ObserveJumpProof(Dt,true); return;}
+        }else if(!FParse::Param(FCommandLine::Get(),TEXT("TeamHandoff")) && FMath::Abs(GetActorLocation().X)>945) AddMovementInput(PC->GetControlRotation().Vector());
         const bool Stress=FParse::Param(FCommandLine::Get(),TEXT("SessionStress"));
         const bool Return=FParse::Param(FCommandLine::Get(),TEXT("ReturnProof"));
         bReduced=Stress && FParse::Param(FCommandLine::Get(),TEXT("LowEffects"));
@@ -369,16 +371,7 @@ void AArenaRunner::Tick(float Dt)
     FRotator Facing(0,View.Yaw,0);
     AddMovementInput(Facing.Vector(),Down(EKeys::W)-Down(EKeys::S));
     AddMovementInput(Facing.RotateVector(FVector::RightVector),Down(EKeys::D)-Down(EKeys::A));
-    JumpQueue=FMath::Max(0.f,JumpQueue-Dt);
-    const bool JustJumped=Key(EKeys::SpaceBar);
-    if(JustJumped) JumpQueue=.12f;
-    if((Down(EKeys::SpaceBar) || JumpQueue>0) && Move->IsMovingOnGround()){
-        JumpQueue=0;
-        Jump();
-    }else if(JustJumped && JumpMaxCount==2 && Move->IsFalling() && JumpCurrentCount<JumpMaxCount){
-        JumpQueue=0;
-        Jump();
-    }else StopJumping();
+    ApplyJumpInput(Dt,Key(EKeys::SpaceBar),Down(EKeys::SpaceBar)!=0);
     NextPulse-=Dt;
     const bool Secondary=Down(EKeys::RightMouseButton)!=0;
     bool Heavy=Secondary || State->BeamGame();
@@ -394,4 +387,18 @@ float AArenaRunner::EffectScale(float Default) const
     if(bReduced || EffectsPreset==0) return .1f;
     if(EffectsPreset==3) return .75f;
     return EffectsPreset==2?3.f:Default;
+}
+
+void AArenaRunner::ApplyJumpInput(float Dt,bool Pressed,bool Held)
+{
+    auto* Move=GetCharacterMovement();
+    JumpQueue=FMath::Max(0.f,JumpQueue-Dt);
+    if(Pressed) JumpQueue=.12f;
+    if((Held || JumpQueue>0) && Move->IsMovingOnGround()){
+        JumpQueue=0;
+        Jump();
+    }else if(Pressed && JumpMaxCount==2 && Move->IsFalling() && JumpCurrentCount<JumpMaxCount){
+        JumpQueue=0;
+        Jump();
+    }else StopJumping();
 }
