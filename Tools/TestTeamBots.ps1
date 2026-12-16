@@ -3,7 +3,7 @@
 param(
     [string]$EngineRoot="$HOME\Epic Games\UE_5.9",
     [ValidateSet('Sunlock','Cableworks','Foundry','PumpHouse','Spillway')][string[]]$Map=@('Sunlock','Cableworks','Foundry'),
-    [ValidateSet('CTF','Defense','TDM')][string[]]$Scenario=@('CTF','Defense','TDM'),
+    [ValidateSet('CTF','Defense','TDM','Routes')][string[]]$Scenario=@('CTF','Defense','TDM'),
     [ValidateSet('Foundry','Orbit')][string]$Profile='Foundry',
     [ValidateRange(30,600)][int]$TimeoutSeconds=120
 )
@@ -18,7 +18,7 @@ foreach($layout in $Map){
     foreach($test in $Scenario){
         $folder=(New-Item -ItemType Directory -Path "$report\$layout-$test").FullName
         $log="$folder\Game.log"
-        $mode=if($test -eq 'Defense'){'CTF'}else{$test}
+        $mode=if($test -in 'Defense','Routes'){'CTF'}else{$test}
         $flag=if($test -eq 'Defense'){'-TeamBotDefense'}else{'-TeamBotTest'}
         $url="/Engine/Maps/Entry?game=/Script/ModArena.ArenaMode?Arena=$($layout)?Mode=$($mode)?Profile=$Profile"
         $start=[Diagnostics.ProcessStartInfo]::new()
@@ -31,6 +31,10 @@ foreach($layout in $Map){
         foreach($arg in @("$project\ModArena.uproject",$url,'-game','-nullrhi','-nosound','-NoSplash','-NoShaderCompile','-NoLiveCoding',
                 '-unattended','-nop4','-UseFixedTimeStep','-FPS=60','-ArenaStats',$flag,"-UserDir=$folder","-AbsLog=$log")){
             $start.ArgumentList.Add($arg)
+        }
+        if($test -eq 'Routes') {
+            if($layout -notin 'Sunlock','Cableworks'){throw 'Routes requires a fortress layout'}
+            $start.ArgumentList.Add('-FortressRoutes')
         }
         try {
             $process=[Diagnostics.Process]::Start($start)
@@ -51,6 +55,19 @@ foreach($layout in $Map){
             if($files.Count -ne 1){throw "Expected one isolated stats file, found $($files.Count)"}
             $events=Get-Content -LiteralPath $files[0].FullName | ForEach-Object {ConvertFrom-Json -InputObject $_}
             $required=switch($test){
+                'Routes' {
+                    if(!$contents.Contains('crossings=8 falls=2 score=4-4') -or @($events | Where-Object event -eq 'objective.capture').Count -ne 8){throw 'Incomplete crossings'}
+                    $pairs=[regex]::Matches($contents,'TEAMAI crossing team=(\d) start=(\d) route=(\d) seconds=([\d.]+)')
+                    if($pairs.Count -ne 8){throw 'Missing direction timings'}
+                    for($i=0;$i -lt 8;$i+=2){
+                        $red=$pairs[$i].Groups
+                        $blue=$pairs[$i+1].Groups
+                        if($red[1].Value -ne '0' -or $blue[1].Value -ne '1' -or [int]$red[2].Value -ne $i/2 -or $red[2].Value -ne $blue[2].Value -or $red[3].Value -ne $blue[3].Value){throw 'Route mismatch'}
+                        if([math]::Abs([double]$red[4].Value-[double]$blue[4].Value) -gt 0.25){throw 'Side times differ by over a quarter second'}
+                        Write-Host "$layout $Profile start $($red[2].Value) $($red[4].Value) vs $($blue[4].Value) seconds"
+                    }
+                    @('objective.take','objective.capture','score.team')
+                }
                 'CTF' {@('objective.take','objective.capture','score.team')}
                 'Defense' {@('objective.take','objective.drop','objective.return','score.frags','score.deaths')}
                 'TDM' {@('score.frags','score.team','score.deaths')}

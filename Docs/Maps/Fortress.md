@@ -54,3 +54,14 @@ Run `./Tools/TestFortress.ps1 -SelfTest` from the project root. It selects the e
 The [validator](../../Tools/TestFortress.py) checked 20,865 support points in Sunlock and 24,192 in Cableworks. It swept each path against cover, sampled support and headroom at its center and both margins every 10 cm or less, checked the 16 spawn sightlines from grade at midfield and tested 40 lift arcs across four pads, two gravity profiles and five starting positions. It rejected 11 deliberately broken copies in memory. The checks cover the named lanes and sampled trajectories. They do not certify competitive balance or all possible player movements.
 
 For an in-engine check append `-FortressCheck` to a game launch using the desired arena. The builder probes the loaded geometry on the following tick with a 34 cm radius, 88 cm half-height capsule, downward support traces and eight sightline tests. Look for `FORTRESS check <layout> total=... failed=0`. This diagnostic leaves the game open.
+
+## Timed crossings
+
+Run `./Tools/TestTeamBots.ps1 -Map Sunlock,Cableworks -Scenario Routes` and repeat with `-Profile Orbit`. The test parks the observer outside the play area. One bot switches sides after each score, using all four spawn exits per team. It receives movement inputs through the usual controller and follows a different restricted waypoint graph per pair. The first run on each side sends the carrier below the floor after pickup to verify immediate flag recovery and spawn location, then restarts the timer. The test requires eight capture events, a 4–4 score and at most 0.25 seconds between paired runs. This measures the routes in isolation. Combat and human route choice still need playtesting.
+
+| Map | Foundry round trips | Orbit round trips | Largest red/blue difference |
+| --- | --- | --- | --- |
+| Sunlock | 26.30–31.62 s | 22.87–27.46 s | 0.01 s or less |
+| Cableworks | 23.39–32.21 s | 20.27–27.93 s | 0.02 s |
+
+Each map passed eight captures and two recoveries per profile at 60 simulation steps per second. Sunlock covers Sunwalk, Settling Ponds and Rotor Court. Cableworks covers Relay Hall, Busway, Outer Track and Cable Run, including the upper capture decks.

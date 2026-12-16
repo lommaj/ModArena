@@ -183,6 +183,9 @@ struct FArenaTeamBotSession
     TArray<ArenaTeams::FMember> Members;
     float Time=0, NextLog=5, Distance=0, DropTime=0;
     int32 Revivals=0;
+    int32 Crossing=0, Fall=0;
+    float Depart=0;
+    bool Routes=false;
     bool Test=false, Defense=false, Took=false, Dropped=false, Returned=false;
 };
 
@@ -198,7 +201,15 @@ void AArenaMode::UpdateTeamBots(float Dt)
         S.Defense=Capture && FParse::Param(FCommandLine::Get(),TEXT("TeamBotDefense"));
         S.Test=S.Defense || FParse::Param(FCommandLine::Get(),TEXT("TeamBotTest"));
         if(!S.Test && FParse::Param(FCommandLine::Get(),TEXT("NoTeamBots"))) return;
-        if(Fortress) S.Graph.Build(*Fortress);
+        S.Routes=Fortress && Capture && S.Test && !S.Defense && FParse::Param(FCommandLine::Get(),TEXT("FortressRoutes"));
+        if(S.Routes){
+            if(Players.IsEmpty()) {FPlatformMisc::RequestExit(false);return;}
+            Match->Rules.Goal=5;
+            // Leave the local observer out of spawn and objective collisions.
+            Players[0]->SetActorEnableCollision(false);
+            Players[0]->GetCharacterMovement()->DisableMovement();
+            Players[0]->SetActorLocation(FVector(0,0,1600));
+        }else if(Fortress) S.Graph.Build(*Fortress);
 
         // Capture practice isolates one courier. Defense adds one counterplayer
         // who engages only once the courier picks up the flag.
@@ -242,6 +253,62 @@ void AArenaMode::UpdateTeamBots(float Dt)
     auto& S=*TeamBots;
     if(S.Members.IsEmpty()) return;
     S.Time+=Dt;
+    if(S.Routes){
+        auto* P=S.Members[0].Pawn.Get();
+        const int Total=Match->TeamScores.X+Match->TeamScores.Y;
+        if(!P || !P->Scorecard() || (S.Depart>0 && S.Time-S.Depart>65.f) || Fortress->Routes.IsEmpty()){
+            UE_LOG(LogTemp,Error,TEXT("TEAMAI crossing failed run=%d"),S.Crossing);
+            FPlatformMisc::RequestExit(false);
+            return;
+        }
+        if(Total>S.Crossing){
+            const int Team=S.Crossing%2;
+            if(Match->TeamScores[Team]!=S.Crossing/2+1 || !Match->Flags[1-Team].Home()){
+                UE_LOG(LogTemp,Error,TEXT("TEAMAI invalid capture"));
+                FPlatformMisc::RequestExit(false);
+                return;
+            }
+            UE_LOG(LogTemp,Display,TEXT("TEAMAI crossing team=%d start=%d route=%d seconds=%.2f"),
+                Team,S.Crossing/2,(S.Crossing/2)%Fortress->Routes.Num(),S.Time-S.Depart);
+            if(++S.Crossing==8){
+                UE_LOG(LogTemp,Display,TEXT("TEAMAI result map=%s mode=CTF crossings=8 falls=%d score=%d-%d"),
+                    *Match->Layout,S.Fall,Match->TeamScores.X,Match->TeamScores.Y);
+                if(S.Fall==2 && Match->TeamScores==FIntPoint(4,4)) UE_LOG(LogTemp,Display,TEXT("TEAMAI test complete"));
+                FPlatformMisc::RequestExit(false);
+                return;
+            }
+            S.Depart=0;
+        }
+        const int Team=S.Crossing%2, Start=S.Crossing/2;
+        if(S.Depart==0){
+            auto& Member=S.Members[0];
+            Member=FMember();
+            Member.Pawn=P;
+            P->Scorecard()->Team=Team;
+            P->Slot=2*Start+Team;
+            ResetRunner(P);
+            S.Graph.Nodes.Reset();
+            S.Graph.Connect(Fortress->Exits[Team][Start]);
+            S.Graph.Connect(Fortress->Routes[Start%Fortress->Routes.Num()]);
+            if(Fortress->Returns[Team].Num()) S.Graph.Connect(Fortress->Returns[Team][Start%Fortress->Returns[Team].Num()]);
+            S.Depart=S.Time;
+        }
+        if(S.Fall==Team && Match->Flags[1-Team].Carrier==P->Scorecard()->GetPlayerId()){
+            P->SetActorLocation(FVector(0,0,-720),false,nullptr,ETeleportType::TeleportPhysics);
+            ++S.Fall;
+            S.Depart=-1;
+            return;
+        }
+        if(S.Depart<0){
+            if(!Match->Flags[1-Team].Home() || FVector::Dist(P->GetActorLocation(),Fortress->Spawns[Team][Start])>30){
+                UE_LOG(LogTemp,Error,TEXT("TEAMAI fall recovery failed"));
+                FPlatformMisc::RequestExit(false);
+                return;
+            }
+            S.Members[0].Planned=false;
+            S.Depart=S.Time;
+        }
+    }
     if(S.Test && Capture){
         const auto& Flag=Match->Flags[0];
         if(Flag.Carrier==10001) S.Took=true;
@@ -325,6 +392,7 @@ void AArenaMode::UpdateTeamBots(float Dt)
     if(!S.Test) return;
     if(S.Time>=S.NextLog) S.NextLog+=5.f;
     bool Passed=false;
+    if(S.Routes) return;
     if(S.Defense){
         const auto* Guard=S.Members[1].Pawn.Get();
         Passed=S.Took && S.Dropped && S.Returned && S.Revivals>0 && Guard && Guard->Scorecard() && Guard->Scorecard()->Frags>0;
