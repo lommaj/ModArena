@@ -101,8 +101,10 @@ void AArenaMode::RespawnBot(int32 Index)
     if(Index>0 || UseDuelAI()) Bot->Body->PlayAnimation(Strafe,true);
     Stats[Index]={100,0,(2.f+.65f*Index)*(bHard?.7f:1.f),Stats[Index].Life+1};
     if(Index>0 || UseDuelAI()) SetupGuide(Index);
-    if(Match->bFromLobby && Match->Playlist=="DM" && Stats[Index].Life>1)
+    if(Match->bFromLobby && Match->Playlist=="DM"){
+        Stats[Index].Grace=1.f;
         Record(TEXT("participant.spawn"),nullptr,0,AArenaState::BotId(Index));
+    }
 }
 
 int32 AArenaMode::ImpactDamage_Implementation(FName Joint,bool Heavy)
@@ -206,6 +208,7 @@ void AArenaMode::ResolveCore(ACharacter* Source,bool Heavy,FVector Start,FVector
     }
     AImpactRig* Rig=Bots[Id];
     auto& S=Stats[Id];
+    if(S.Grace>0) return;
     const FName Joint=Rig->SelectJoint(Hit.BoneName);
     bool Alive=S.HP>0;
     int Damage=FMath::Clamp(Value>0?Value:ImpactDamage(Joint,Heavy),0,500);
@@ -262,10 +265,14 @@ void AArenaMode::SimulateBots(float Dt)
         }
         // Fall recovery must also run when every possible target is protected.
         if(Guides[i] && Guides[i]->GetActorLocation().Z<-500){
-            if(Match->bFromLobby && Match->Playlist=="DM") RespawnBot(i);
+            if(Match->bFromLobby && Match->Playlist=="DM"){
+                Record(TEXT("participant.fall"),nullptr,0,AArenaState::BotId(i));
+                RespawnBot(i);
+            }
             else SetupGuide(i);
             continue;
         }
+        S.Grace=FMath::Max(0.f,S.Grace-Dt);
         const FVector Pos=Guides[i]?Guides[i]->GetActorLocation()-FVector(0,0,90.15):Rig->Origin;
         AArenaRunner* Target=nullptr;
         double Best=DBL_MAX;
@@ -439,7 +446,10 @@ void AArenaMode::Tick(float Dt)
             }
         }
         ClaimSupply(P,Loc);
-        if(Loc.Z<-600) ResetRunner(P);
+        if(Loc.Z<-600){
+            Record(TEXT("participant.fall"),P);
+            ResetRunner(P);
+        }
     }
     if(HealthItem){
         Match->PickupAvailable=PickupTime<=0;

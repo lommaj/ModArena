@@ -132,10 +132,16 @@ void AArenaMode::CheckBotSupply()
         if(Match->Elapsed<1.1f) return;
         if(A.Life!=Life+1) return Stop(false,TEXT("duplicate fall reset"));
         for(auto& Bot:Stats) Bot.Next=30;
-        ResetRunner(Player);
+        if(A.Grace<=0 || Gear->Charges(1)<=0) return Stop(false,TEXT("pre-fall setup"));
+        Place(Player,FVector(0,0,-900));
+        Step=8; break;
+    case 8:
+        if(Player->Grace<=0 || Player->Grace>1 || Player->GetActorLocation().Z<-600 ||
+           Player->Health!=100 || Gear->Charges(1)!=0 || Player->Scorecard()->Deaths!=0)
+            return Stop(false,TEXT("runner fall reset"));
         Place(Player,Loft);
         if(!QueueBoth(Player->GetActorLocation()-Forward*225.)) return Stop(false,TEXT("missing protected effects"));
-        ++Step; break;
+        Step=6; break;
     case 6:
         if(Player->Health!=100) return Stop(false,TEXT("guide contact under grace"));
         if(Player->Grace>0) return;

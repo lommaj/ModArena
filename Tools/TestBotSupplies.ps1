@@ -63,10 +63,19 @@ function Invoke-SupplyCheck([string]$Map,[string]$Mode,[string]$Kind,[string]$Le
             $events=@(Get-Content -LiteralPath $files[0].FullName|ForEach-Object {ConvertFrom-Json -InputObject $_})
             if(!$text.Contains("STATS finished events=$($events.Count) dropped=0") -or
                $events[0].event -ne 'round.open' -or $events[-1].event -ne 'round.close'){throw 'Incomplete event stream'}
-            $bags=@{}; $readyAt=@{}; $refill=@{}
+            $bags=@{}; $readyAt=@{}; $refill=@{}; $lives=@{}; $falling=@{}
             foreach($e in $events){
                 if($e.session -ne $files[0].BaseName -or $e.map -ne $Map){throw 'Unexpected event session or map'}
                 $id=[string]$e.actor
+                if($e.event -eq 'participant.fall'){
+                    if(!$lives.ContainsKey($id) -or $e.value -ne $lives[$id] -or $falling.ContainsKey($id)){throw "Invalid fall for $id"}
+                    $falling[$id]=$e.value
+                }
+                if($e.event -eq 'participant.spawn'){
+                    if($e.value -ne ([int]$lives[$id]+1)){throw "Bad life for $id at $($e.seq)"}
+                    $lives[$id]=$e.value
+                    $falling.Remove($id)
+                }
                 if($e.event -in 'participant.spawn','score.deaths'){
                     $bags.Remove($id)
                     $readyAt.Remove($id)
@@ -105,8 +114,10 @@ function Invoke-SupplyCheck([string]$Map,[string]$Mode,[string]$Kind,[string]$Le
                        $damage[1].value -ne 100 -or $damage[1].actor -ne 10001){
                         throw 'Expected only post-grace direct contact and a single runner reset'
                     }
-                }elseif(@($events|Where-Object {$_.event -eq 'participant.spawn' -and $_.actor -eq [int]::MaxValue}).Count -ne 2 -or
+                }elseif(@($events|Where-Object {$_.event -eq 'participant.spawn' -and $_.actor -eq [int]::MaxValue}).Count -ne 3 -or
                     !$text.Contains("contested exhaustion respawn fall guide grace death")){throw 'Expected one elimination reset and one fall reset'}
+                elseif($falling.Count -or @($events|Where-Object event -eq 'participant.fall').Count -ne 2 -or
+                       'score.deaths' -in $events.event -or 'score.frags' -in $events.event){throw 'Expected one runner fall, one guide fall and no score'}
                 elseif($damage.Count -ne 1 -or $damage[0].value -ne 14 -or $damage[0].actor -ge 10001){
                     throw 'Expected one post-grace guide contact'
                 }

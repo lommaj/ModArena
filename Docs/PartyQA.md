@@ -1,5 +1,17 @@
 # Solo and party checks
 
+## December 16 at 10:24 ET · Life boundaries
+
+The editor now numbers each participant's lives within a session and records a fall against the previous life. Both a player with a collected item and a guide with a full inventory fell once on each standard map. All six falls produced one clean reset each and no score. The test also checked retirement of moving effects, empty inventory after the fall and grace before a later successful contact. A guide in base lobby Deathmatch now has a one-second protection window after spawn as well.
+
+The fixture set in `Saved/BotSupplies/20261216-102406-31460` and the two-client listen test in `Saved/HostToolsProof/20261216-102410-44632` passed using editor module `8B5DB6A52897B611C683CDF2A68F91B07A46D97332E66792169575B0DB48A5E8`. The listen test exercised adding one guide, leaving live play, removing the guide and starting again. It did not force an effect to be in flight at the exact instant of travel. Conversion-specific protection review and that network case remain open.
+
+## December 16 at 10:08 ET · Respawn and protection
+
+The TeamRooms build tags delayed gameplay effects with the originating life. An elimination, fall or new inventory generation retires the old moving effect. The three base lobby modes respect the runner's grace window on direct contacts. Conversions retain their own contact rules.
+
+`Tools/TestBotSupplies.ps1 -Suite Fixtures` passed six checks on editor module `CC35189DEDB1090FD9BF12CB4DD6BE1E202BD1D4DA810DF1B17003E0A6470423`. Foundry, Pump House and Spillway covered guide death, falling, protected contacts and the matching post-protection control. Foundry TDM covered direct and delayed runner contacts and the removal of active effects after an owner reset or death. Instagib retained its fixed kit. See `Saved/BotSupplies/20261216-100825-47212`. The later editor tests above add lifetime identifiers and matching player falls.
+
 ## December 16 at 10:01 ET · Shared supplies and difficulty
 
 The editor allows Normal or Hard in Settings for solo Deathmatch and Team Deathmatch. The choice follows the player through local travel. Team opponents now use a separate seeded stream per slot to vary how soon they scan, react and try again. The same charge, pickup timer and cooldown rules apply at both levels. Losing a contested pickup releases the detour. A guard, flag carrier or player on a return route stays on the objective.

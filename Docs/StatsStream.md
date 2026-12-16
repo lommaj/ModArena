@@ -64,3 +64,13 @@ node --test Tools/Stats/stream.test.mjs
 ```
 
 Tests use temporary state, an original fixture and ephemeral loopback ports. They exercise an actual collector outage and recovery, a full three-event queue, split lines, new files, duplicate and conflicting rows, malformed data, size limits, cumulative counters, team events and process restarts.
+
+## Participant lives
+
+In the newer editor, identify a life by session, actor and the most recent positive `participant.spawn` value. Counting begins at one. A zero value is a legacy stream with no explicit life number. A `participant.fall` event identifies the life that ended before the next spawn. It does not award a frag or add a death. A `participant.team` value of zero or one updates the participant's assigned side. Use sequence order when several changes occur in the same millisecond.
+
+Use the updated collector with the editor. Older collectors may reject these values. The current TeamRooms desktop release still emits zero on spawns. All three event types retain the nine-field v1 envelope.
+
+Run `node --test Tools/Stats/stream.test.mjs` for the relay and collector suite. Run `node Tools/Stats/check-match.mjs <files>` with complete, distinct session files for offline checks. This runs in memory, validates sequence and lifetime continuity, and replays each file twice to check duplicate handling. It opens no network listener.
+
+The ten automated tests passed. The three TeamRooms Docker streams, five gameplay fixtures, two ten-point Foundry games and four hosted room streams contributed 488 events across fourteen sessions. The collector accepted 80 numbered spawns and six falls with no gaps or double counting.

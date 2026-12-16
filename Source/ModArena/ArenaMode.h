@@ -477,6 +477,7 @@ private:
         int32 StepSide=0;
         FArenaGearState Bag;
         FArenaBotSupply Supply;
+        float Grace=0;
     };
     UPROPERTY() TArray<TObjectPtr<ACharacter>> Guides;
     bool bFxTest=false,bSwitchTest=false;

@@ -222,3 +222,12 @@ test('equipment slot and armor event bounds', () => {
     for(const value of [lo-1,hi+1,1.5]) assert.throws(()=>validate(sample(value)));
   }
 });
+
+test('team and life events accept v1 legacy spawns and bounded current identifiers', () => {
+  for (const [event,min,max] of [['participant.spawn',0,2147483647],['participant.team',0,1],['participant.fall',1,2147483647]]) {
+    const sample = (value,actor=256) => ({...rows[0],event,actor,value});
+    for(const value of [min,max]) assert.equal(validate(sample(value)).value,value);
+    for(const value of [min-1,max+1,1.5]) assert.throws(()=>validate(sample(value)));
+    assert.throws(()=>validate(sample(min,-1)));
+  }
+});

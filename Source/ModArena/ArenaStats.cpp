@@ -14,6 +14,8 @@ struct FArenaStatsWriter
     std::atomic<int32> Pending{0};
     std::atomic<int32> Dropped{0};
     int32 Sequence=0;
+    // One counter per participant per session. Older v1 streams used zero.
+    TMap<int32,int32> Life;
     ~FArenaStatsWriter(){
         Pipe.WaitUntilEmpty();
         UE_LOG(LogTemp,Display,TEXT("STATS finished events=%d dropped=%d"),Sequence,Dropped.load());
@@ -29,6 +31,10 @@ void AArenaMode::BeginStats()
     Record(TEXT("round.open"));
     Record(TEXT("mod.active"),nullptr,Match->Rules.Goal);
     Record(TEXT("rules.switches"),nullptr,Match->Rules.Switches);
+    // The room layout can create guides before the writer opens.
+    if(Match->bFromLobby && Match->Playlist=="DM")
+        for(int32 I=0;I<Stats.Num();++I) if(Stats[I].Life>0)
+            Record(TEXT("participant.spawn"),nullptr,0,AArenaState::BotId(I));
 }
 
 void AArenaMode::Record(const TCHAR* Event,AArenaRunner* Player,int32 Value,int32 ActorId)
@@ -40,16 +46,23 @@ void AArenaMode::Record(const TCHAR* Event,AArenaRunner* Player,int32 Value,int3
     }
     auto* Out=StatsWriter.Get();
     if(!Out || !Match) return;
+    const auto* Card=Player?Player->Scorecard():nullptr;
+    const int32 Actor=Card?Card->GetPlayerId():ActorId;
+    if(Actor>=0){
+        if(FCString::Strcmp(Event,TEXT("participant.spawn"))==0)
+            Value=++Out->Life.FindOrAdd(Actor);
+        else if(FCString::Strcmp(Event,TEXT("participant.fall"))==0)
+            Value=Out->Life.FindRef(Actor);
+    }
     const int32 Seq=++Out->Sequence;
     if(Out->Pending.load()>=512){++Out->Dropped; return;}
-    auto* Card=Player ? Player->Scorecard() : nullptr;
     const auto Row=MakeShared<FJsonObject>();
     Row->SetNumberField(TEXT("version"),1);
     Row->SetStringField(TEXT("session"),Out->Session);
     Row->SetNumberField(TEXT("seq"),Seq);
     Row->SetNumberField(TEXT("ms"),FMath::RoundToInt(Match->Elapsed*1000.f));
     Row->SetStringField(TEXT("event"),Event);
-    Row->SetNumberField(TEXT("actor"),Card ? Card->GetPlayerId() : ActorId);
+    Row->SetNumberField(TEXT("actor"),Actor);
     Row->SetNumberField(TEXT("value"),Value);
     Row->SetStringField(TEXT("map"),Match->Layout);
     Row->SetStringField(TEXT("profile"),Match->Rules.Title);

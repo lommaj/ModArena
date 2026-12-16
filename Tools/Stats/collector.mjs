@@ -8,7 +8,8 @@ const columns = ['version','session','seq','ms','event','actor','value','map','p
 const MAX_INT = 2147483647;
 const types = new Map([
   ['round.open', [0,0]], ['round.close', [0,0]], ['round.overtime',[0,0]], ['mod.active', [1,99]], ['rules.switches', [0,15]],
-  ['participant.join', [-1,1]], ['participant.leave', [0,0]], ['participant.spawn', [0,0]],
+  ['participant.join', [-1,1]], ['participant.leave', [0,0]], ['participant.spawn', [0,MAX_INT]],
+  ['participant.team', [0,1]], ['participant.fall', [1,MAX_INT]],
   ['objective.return', [0,1]], ['objective.drop', [0,1]], ['objective.take', [0,1]],
   ['objective.freeze', [0,1]], ['objective.thaw', [0,1]],
   ['objective.capture', [0,1]], ['score.team', [1,MAX_INT]],
@@ -27,6 +28,8 @@ export function validate(row) {
   for (const k of ['map','profile']) {
     if (typeof row[k] !== 'string' || !/^[a-zA-Z0-9_-]{1,40}$/.test(row[k])) throw Error('invalid ' + k);
   }
+  if (['participant.team','participant.fall','participant.spawn'].includes(row.event) && row.actor < 0)
+    throw Error('player event requires an actor');
   const range = types.get(row.event);
   if (!range) throw Error('unknown event');
   for (const [key,min,max] of [['seq',1,MAX_INT],['actor',-1,MAX_INT],['ms',0,MAX_INT],['value',...range]]) {
