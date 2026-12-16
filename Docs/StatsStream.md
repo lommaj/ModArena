@@ -4,6 +4,20 @@ Run from the project root with Node.js 24.24 or a compatible Node 24 installatio
 
 A new round emits one `rules.switches` event alongside `mod.active`. Its actor is −1 and its value is a mask from 0 through 15. Bits 1, 2, 4 and 8 mean low gravity, double jump, rocket jump and glass penetration. Older logs omit this event. Treat a missing value as unknown.
 
+## Relay class events
+
+[Relay](Relay.md) uses the same version 1 match stream. Each event requires a player ID. Except for absorption, values identify the ability or role. Zero denotes Courier and one denotes Warden.
+
+| Event | Actor and value |
+| --- | --- |
+| `relay.role` | Player receiving a role on spawn or a valid role change |
+| `relay.support` | Player activating E. The server only records accepted casts. |
+| `relay.assist` | Teammate receiving support, immediately after the cast at the same timestamp |
+| `relay.counter` | Player who successfully shortened a cooldown or removed enemy haste |
+| `relay.absorb` | Shielded player and the amount absorbed, 1 to 25. Remaining health damage is recorded separately. |
+
+The collector test suite checks role and point ranges, missing actors and invalid input. Replaying the two full fortress matches accepted 745 events across two sessions with zero gaps, invalid rows, conflicts or retries.
+
 ## Replay saved matches
 
 ```powershell

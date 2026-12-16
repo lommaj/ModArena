@@ -1,6 +1,6 @@
 # Release art inventory
 
-[Packages.csv](Packages.csv) lists each Unreal package relative to Content, its source group and its SHA-256 in the CrestRooms input snapshot. [Salt.csv](Salt.csv) adds nine packages for GearRooms, bringing the total to 229. [Fixed.csv](Fixed.csv) adds five meshes and ten materials for the next build. These lists record 244 packages before cooking. For code-generated art, audio and engine fallbacks see [Runtime art](../RuntimeArt.md).
+[Packages.csv](Packages.csv) lists each Unreal package relative to Content, its source group and its SHA-256 in the CrestRooms input snapshot. [Salt.csv](Salt.csv) adds nine packages for GearRooms, bringing the total to 229. [Fixed.csv](Fixed.csv) adds five meshes and ten materials for RelayRooms. These lists record 244 packages before cooking. For code-generated art, audio and engine fallbacks see [Runtime art](../RuntimeArt.md).
 
 | Group | Files | Origin and release considerations |
 | --- | ---: | --- |
@@ -26,6 +26,8 @@ Run in PowerShell 7.4 or later from the project root. The default check is read-
 .\Tools\TestArtInventory.ps1 -GearRooms -ContentRoot D:\MA\Linux59\GearRooms\Content
 .\Tools\TestArtInventory.ps1 -CrestRooms -ContentRoot D:\MA\Linux59\CrestRooms\Content
 ```
+
+The RelayRooms pair matched 410 total inputs, including 244 art packages. The Windows container for `20261216-115932` includes all 116 project art packages and 51 template packages. The staged Linux build includes the 15 new Fixed packages. Use `TestCookedArt.ps1` without a historical switch for this pair.
 
 The GearRooms Windows and Linux inputs matched all 229 packages. Run `.\Tools\TestCookedArt.ps1 -GearRooms -PackageRoot "$HOME\ArenaPackages\Shipping\20261216-113016"` to check the actual Windows container. Its index contained all 101 project art packages and 51 of 128 template packages. The check specifically requires the three mannequin mesh and skeleton packages, their physics asset and the six clips in the rig profile.
 

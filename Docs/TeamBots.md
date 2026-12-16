@@ -6,6 +6,10 @@ Each bot possesses an arena character, has a team player state and enters the sa
 
 In CTF, runners head for the opposing flag and carry it to their side's capture zone. A defender guards the home flag, pursues a carrier and recovers drops. Sunlock and Cableworks use a graph of the fortress map's spawn exits, routes, cross-links and returns. The graph distinguishes points at different heights. Cableworks has a raised capture zone, so touching the home flag at ground level is insufficient. In the original arenas bots steer directly across the interior. They can sidestep and jump when blocked.
 
+## Relay
+
+[Relay](Relay.md) uses the same normal 2v2 roster. The two attacking bots start as Couriers. The home guard starts as a Warden. Bots use the shared E ability when they can assist a moving teammate or a flag carrier, contest a recovery or respond to contact. They check the same 600-unit range, visibility, existing effect and cooldown as players. A free Courier covers home while a teammate carries. The dedicated two-seat human room stays free of bots.
+
 ## Verify in the Unreal Editor build
 
 Run the following from the project root in PowerShell 7.4 or later.
