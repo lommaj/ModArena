@@ -16,6 +16,7 @@
 // present every captured frame at 24 fps for an uninterrupted slow-motion view.
 void AGoreLab::CapturePreview()
 {
+    if(FParse::Param(FCommandLine::Get(),TEXT("CourierDistance"))){CheckDistance();return;}
     constexpr int Warmup=72, ResetFrames=28, Cut=84, Total=156;
     const int TickIndex=Step++-Warmup;
     const bool Cases=FParse::Param(FCommandLine::Get(),TEXT("PreviewCases"));
@@ -151,5 +152,70 @@ void AGoreLab::CapturePreview()
         }
         UE_LOG(LogTemp,Display,TEXT("PREVIEW complete frames=%d"),Total);
         FPlatformMisc::RequestExit(false);
+    }
+}
+
+// Opt-in rendered test. Change projected size without putting the camera
+// behind the walls of the test room, then replay identical close-up poses.
+void AGoreLab::CheckDistance()
+{
+    const double Now=FPlatformTime::Seconds();
+    const double Ms=(Now-LastDistanceTick)*1000.;
+    LastDistanceTick=Now;
+    auto* Cam=CastChecked<ACameraActor>(PC->GetViewTarget());
+    if(Step==0){
+        Rig->bOffsetPane=true;
+        Rig->Rebuild();
+        const FVector Eye(-360,76,132);
+        Cam->SetActorLocationAndRotation(Eye,(FVector(0,0,103)-Eye).Rotation());
+    }
+    const int Pass=Step/240, Frame=Step++%240;
+    const int AutoIndex=Frame/48;
+    const int Level=Pass?Pass-1:FMath::Min(AutoIndex,4-AutoIndex);
+    if(!Pass && Frame%48==0){
+        const float Fov[]={42,110,154};
+        Cam->GetCameraComponent()->SetFieldOfView(Fov[Level]);
+        PC->PlayerCameraManager->SetGameCameraCutThisFrame();
+    }
+    if(Pass && Frame==0){
+        DistanceTimes.Reset();
+        Cam->GetCameraComponent()->SetFieldOfView(42);
+        Rig->Body->SetForcedLOD(Pass);
+    }
+    if(Pass && Frame>=30){
+        const int Clip=(Frame-30)/35;
+        if((Frame-30)%35==0){
+            Rig->SetMotion(Clip);
+            if(!Rig->Clips.IsValidIndex(Clip) || !Rig->Clips[Clip]){
+                UE_LOG(LogTemp,Error,TEXT("DISTANCE missing clip"));
+                FPlatformMisc::RequestExit(false);
+                return;
+            }
+            Rig->Body->SetPlayRate(Rig->Clips[Clip]->GetPlayLength()*60.f/35.f);
+        }
+        DistanceTimes.Add(Ms);
+        if(Rig->Sleeves.Num()!=2) ++DistanceFailures;
+        for(const auto& Item:Rig->Sleeves){
+            const FVector A=Rig->Body->GetBoneLocation(Item.Key);
+            const FVector B=Rig->Body->GetBoneLocation(Item.Key=="lowerarm_l"?FName("hand_l"):FName("hand_r"));
+            const auto* Shell=Item.Value.Get();
+            if(!Shell || A.ContainsNaN() || B.ContainsNaN() || !Shell->GetComponentLocation().Equals(A,.25) ||
+                (Shell->GetUpVector()|(B-A).GetSafeNormal())<.98) ++DistanceFailures;
+        }
+    }
+    if((!Pass && Frame%48==47) || (Pass && Frame>=30)){
+        const int Actual=Rig->Body->GetPredictedLODLevel();
+        if(!Pass) UE_LOG(LogTemp,Display,TEXT("DISTANCE auto expected=%d actual=%d"),Level,Actual);
+        if(Actual!=Level || Rig->Model!=2) ++DistanceFailures;
+    }
+    if(Pass && Frame==239){
+        DistanceTimes.Sort();
+        UE_LOG(LogTemp,Display,TEXT("DISTANCE level=%d samples=%d wall_median=%.3f wall_p95=%.3f failures=%d"),
+            Level,DistanceTimes.Num(),DistanceTimes[104],DistanceTimes[199],DistanceFailures);
+        if(Pass==3){
+            if(DistanceFailures){UE_LOG(LogTemp,Error,TEXT("DISTANCE verification failed"));}
+            else {UE_LOG(LogTemp,Display,TEXT("DISTANCE complete"));}
+            FPlatformMisc::RequestExit(false);
+        }
     }
 }

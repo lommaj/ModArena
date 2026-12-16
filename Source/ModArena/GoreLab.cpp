@@ -128,10 +128,14 @@ void AGoreLab::BeginPlay()
     Testing=Survey || FParse::Param(FCommandLine::Get(),TEXT("LabTest"));
     // The generated profile is optional. Keep template-only installs playable.
     const bool RequestCourier=FParse::Param(FCommandLine::Get(),TEXT("Courier"));
-    if(FPackageName::DoesPackageExist(RelayRig::CourierPackage)){
-        auto* Model=LoadObject<USkeletalMesh>(nullptr,TEXT("/Game/Rigs/Courier/SK_Courier.SK_Courier"));
-        if(Model && Model->GetSkeleton()==Rig->Models[0]->GetSkeleton() && Model->GetPhysicsAsset())
+    for(const TCHAR* Package:{TEXT("/Game/Rigs/Courier/SK_Courier_Distance"),RelayRig::CourierPackage}){
+        if(!FPackageName::DoesPackageExist(Package)) continue;
+        auto* Model=LoadObject<USkeletalMesh>(nullptr,Package);
+        if(Model && Model->GetSkeleton()==Rig->Models[0]->GetSkeleton() && Model->GetPhysicsAsset()){
             Rig->Models.Add(Model);
+            UE_LOG(LogTemp,Display,TEXT("COURIER mesh=%s levels=%d"),*Model->GetName(),Model->GetLODNum());
+            break;
+        }
     }
     if(RequestCourier && Rig->Models.Num()==3){
         Rig->Model=2;

@@ -68,8 +68,13 @@ slots=mesh.get_editor_property("materials")
 labels=[str(s.get_editor_property("imported_material_slot_name")) for s in slots]
 u.log("RIG slots "+repr(labels))
 assert set(labels)==set(palette)
-for slot,label in zip(slots,labels): slot.set_editor_property("material_interface",paint(label))
+# UE Python yields value copies from an array of SkeletalMaterial structs.
+for index,label in enumerate(labels):
+    slot=slots[index]
+    slot.set_editor_property("material_interface",paint(label))
+    slots[index]=slot
 mesh.set_editor_property("materials",slots)
+assert all(slot.get_editor_property("material_interface") for slot in mesh.get_editor_property("materials"))
 if mesh.get_editor_property("physics_asset")!=physics: mesh.set_editor_property("physics_asset",physics)
 assert lib.save_loaded_asset(mesh,False)
 u.log("RIG saved "+mesh.get_path_name())

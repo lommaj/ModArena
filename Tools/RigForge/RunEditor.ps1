@@ -1,5 +1,5 @@
 param(
-    [ValidateSet('ExportPose','ImportRig')][string]$Step,
+    [ValidateSet('ExportPose','ImportRig','ImportDistance')][string]$Step,
     [string]$EngineRoot="$HOME\Epic Games\UE_5.9"
 )
 $ErrorActionPreference='Stop'

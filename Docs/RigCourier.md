@@ -30,10 +30,50 @@ The generator stops if the target mesh already exists. It compiles the local FBX
 
 All intermediate files, including the temporary reference, generated FBX, executable, geometry and logs, stay in `Saved/RigForge`. The asset folder ignores generated Unreal packages. The authored scripts provide the editable source. This workflow does not grant a separate license to distribute Epic's template files or Autodesk's SDK. Check the applicable engine terms before distributing the compiled product, development tools or raw assets. See [Unreal Engine EULA](https://www.unrealengine.com/eula/unrealengine).
 
+## Distance detail candidate
+
+The optional sibling mesh is `/Game/Rigs/Courier/SK_Courier_Distance`. Staging and import are separate steps. The offline stage needs the existing `Saved/RigForge` inputs from the initial authoring pass. It invokes the already compiled FBX exporter and bundled Python.
+
+```powershell
+.\Tools\RigForge\StageDistance.ps1
+```
+
+The stage writes two FBX files and `Report.json` under `Saved/RigForge/Distance`. [StageDistance.py](../Tools/RigForge/StageDistance.py) compares regenerated LOD0 with the original control mesh by SHA-256. It rejects changed material order, missing weighted joints, triangles spanning multiple joints, invalid normals or UVs, degenerate faces, open edges and inconsistent winding. Each of 193 independently weighted solids must stay closed. The 18 lower-arm and hand parts keep identical positions, normals, UVs, local indices and joint ownership at every level. This protects the interfaces beneath the live Relay components.
+
+| Level | Screen size target | Triangles | Reduction from LOD0 | 99th percentile shape change | Maximum shape change |
+| --- | --- | --- | --- | --- | --- |
+| LOD0 | Nearest | 30,752 | — | — | — |
+| LOD1 | 0.35 | 18,368 | 40.3% | 0.201 cm | 0.319 cm |
+| LOD2 | 0.15 | 11,584 | 62.3% | 0.494 cm | 0.593 cm |
+
+These offline measurements compare each solid's outermost projection in 26 directions in the bind pose, giving 5,018 samples per level. The check limits the worst sampled change to 0.35 cm at LOD1 and 0.65 cm at LOD2. Every level keeps the seven material slots, 89-bone bind input, 55 weighted joints and 13 impact regions. Reduced angular subdivisions account for most of the savings. LOD2 also simplifies small bevels while retaining broad chamfers.
+
+To opt in with the editor closed, run the import step below. Repeating it checks the saved sibling without appending more levels. A different existing candidate is left untouched.
+
+```powershell
+.\Tools\RigForge\RunEditor.ps1 -Step ImportDistance
+```
+
+[ImportDistance.py](../Tools/RigForge/ImportDistance.py) duplicates the base, imports both FBXs, sets screen-size targets, and checks the skeleton, physics asset, per-material triangle counts and material references before saving. The log is `Saved/RigForge/ImportDistance.log`. To review transitions, use the candidate in a skeletal mesh preview with automatic LOD, then compare forced levels on both strafes and the jump. Check the inner elbow, wrist and outer shoulder at maximum bend. Compare identical rendered camera passes at each forced level and automatic switching before deciding on deployment. Lower triangle counts alone do not establish frame cost.
+
 ## Recorded checks
 
 On December 15, 2026, the local importer saved the mesh and seven materials without FBX warnings. The source validator measured 180.61 cm overall height, 32,474 generated control points and 55 joints carrying nonzero weights. Unreal reported 30,752 triangles, seven material sections, one LOD and 89 skeleton bones.
 
+On the same date the distance import created `SK_Courier_Distance`. A second editor process opened the saved package and logged `RIG distance verified existing`. All three levels matched the table, including each slot's triangle count. The skeleton and physics asset matched the original. The original local mesh has seven named sections but zero assigned material interfaces. Its package remains untouched. The new sibling resolves the seven materials by imported slot name and verified all seven references after reopening. Fresh base imports now write the updated material structs back to the array and assert the assignments before saving. A fresh base import has yet to be repeated.
+
 The fixed 60 Hz headless regression recorded all three bodies in `Saved/LabRate60.log`. Both `modarena.courier-01` and `courier-base` passed the 13-region mapping, six motion samples, missing-bone rejection, 12 chained separations, a separate mirrored hand check and ragdoll transition. The head-to-foot bone distance was 154.3 cm. Three dropped modules settled on the stair, slope and elevated deck. The glass study recorded 12 tracked surface marks and seven lodged pieces. The run reached `LAB test complete` with no lab errors.
 
-**Limits.** Courier has a single mesh LOD, rigid joint plates and simple physically based materials. Its motion uses the existing skeleton and animations. The test checks bone movement and mechanics. Camera appearance, armor clearance during extreme poses and final visual approval require a rendered review.
+## Rendered distance check
+
+The lab prefers the distance mesh, then the original Courier, then the bundled mannequin choices. The original asset stays untouched. Run `./Tools/TestCourierDistance.ps1` to reproduce the local 840 × 840 offscreen test. A field-of-view sweep changes projected size while keeping the camera clear of the room walls. Unreal selected 0 → 1 → 2 → 1 → 0. The test then holds a close camera and forces each detail level through idle, run, both strafes, jump and land. Both forearm sleeves stayed within 0.25 cm of their attachment points and met the 0.98 direction threshold across all 630 pose samples.
+
+| Detail | Triangles | Frames | Median wall interval | p95 |
+| --- | ---: | ---: | ---: | ---: |
+| 0 | 30,752 | 210 | 4.793 ms | 5.496 ms |
+| 1 | 18,368 | 210 | 4.711 ms | 5.441 ms |
+| 2 | 11,584 | 210 | 4.719 ms | 5.334 ms |
+
+These are whole-frame intervals for this specific run. Small differences may reflect scheduling noise. The separate rendered six-cycle stress test passed 900 frames with p99 17.34 ms. Use `./Tools/PreviewLab.ps1 -Courier -Forearm` for the local close-up of both sides of the coupling.
+
+**Limits.** The original Courier asset has one mesh LOD, rigid joint plates and simple physically based materials. Generate the sibling separately on a fresh checkout. The initial headless regression covered the base mesh, and the distance import checked the sibling's asset data. Its motion uses the existing skeleton and animations. The test checks bone movement and mechanics. Camera appearance, armor clearance during extreme poses and final visual approval require a rendered review.

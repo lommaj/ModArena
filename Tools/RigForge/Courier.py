@@ -2,8 +2,15 @@
 Run in the ignored authoring directory, after RigBridge has read the local bind pose.
 No template vertices, normals, weights, images or UVs are consumed.
 """
+import argparse
+import json
 import math as m
 from pathlib import Path
+
+args=argparse.ArgumentParser()
+args.add_argument("--lod",type=int,choices=(0,1,2),default=None)
+lod=args.parse_args().lod
+parts=[]
 
 
 class V(tuple):
@@ -53,9 +60,24 @@ def add(bone,p,n,s,t):
     return len(vertices)-1
 
 
-def loft(joint,o,axis,side,rows,finish,n=24,power=1.):
+def loft(joint,o,axis,side,rows,finish,n=24,power=1.,bevel=False):
     """Closed elliptical profiles with longitudinal UVs and hard bevels."""
     assert joint in bones,joint
+    # The two interface assemblies that meet the animated Relay coupling
+    # keep the complete source topology, including all wrist and elbow rings.
+    locked=joint.startswith(("lowerarm_","hand_"))
+    if lod and not locked:
+        if lod==1:
+            n={10:6,12:8,16:8,20:12,24:12,28:16,32:16,36:20}[n]
+        else:
+            n=12 if n>=28 else (6 if n<=10 else 8)
+            if bevel and rows[1][1]-rows[0][1]<.85:
+                # Retain full cross section and end planes. Preserve wide
+                # chamfers on the large armor panels and simplify small rims.
+                rows=[(rows[0][0],*rows[1][1:]),(rows[-1][0],*rows[-2][1:])]
+        if len(rows)==9:
+            rows=rows[::2] if lod==2 else [rows[k] for k in (0,2,3,4,5,6,8)]
+    start_v,start_f=len(vertices),len(faces)
     z=axis.unit()
     y=z.cross(side).unit()
     x=y.cross(z).unit()
@@ -83,11 +105,12 @@ def loft(joint,o,axis,side,rows,finish,n=24,power=1.):
         for i in range(n):
             a,b=root+i+1,root+(i+1)%n+1
             faces.append((root,a,b,finish) if sign>0 else (root,b,a,finish))
+    parts.append([joint,finish,locked,start_v,len(vertices),start_f,len(faces)])
 
 
 def plate(joint,o,w,d,h,material,z=U,x=X,r=.18,n=16,s=.48):
     a=min(h*.36,w*r,d*r)
-    loft(joint,o,z,x,[(-h/2,w-a,d-a),(-h/2+a,w,d),(h/2-a,w,d),(h/2,w-a,d-a)],material,n,s)
+    loft(joint,o,z,x,[(-h/2,w-a,d-a),(-h/2+a,w,d),(h/2-a,w,d),(h/2,w-a,d-a)],material,n,s,bevel=True)
 
 
 def disk(joint,o,direction,r,h,material,x=X,n=20):
@@ -270,6 +293,6 @@ with open("Courier.mesh","w") as out:
     for name,col in PALETTE.items(): print(name,*col[:3],file=out)
     for v in vertices: print(v[0],*(round(x,7) for x in v[1:]),file=out)
     for f in faces: print(*f,file=out)
-import json
+if lod is not None: Path("Parts.json").write_text(json.dumps(parts))
 Path("Coats.json").write_text(json.dumps(PALETTE))
 print("Courier source",len(vertices),"vertices",len(faces),"triangles")

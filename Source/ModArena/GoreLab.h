@@ -267,6 +267,10 @@ private:
     bool Survey = false;
     bool Preview = false;
     void CapturePreview();
+    void CheckDistance();
+    double LastDistanceTick=0;
+    TArray<double> DistanceTimes;
+    int32 DistanceFailures=0;
     TSharedPtr<struct FLabStress> Stress;
     void StartLabStress();
     void TickLabStress();

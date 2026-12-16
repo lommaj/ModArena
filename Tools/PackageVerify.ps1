@@ -76,7 +76,8 @@ function Test-PackagedMode {
 }
 $labChecks=@('LAB ready SKM_Manny_Simple','LAB ready SKM_Quinn_Simple','physics=PA_Mannequin idle=MM_Idle','LAB test complete')
 if(Test-Path -LiteralPath "$job\Project\Content\Rigs\Courier\SK_Courier.uasset"){
-    $labChecks+='LAB ready SK_Courier bones=89 physics=PA_Mannequin idle=MM_Idle'
+    $mesh=if(Test-Path -LiteralPath "$job\Project\Content\Rigs\Courier\SK_Courier_Distance.uasset"){'SK_Courier_Distance'}else{'SK_Courier'}
+    $labChecks+="LAB ready $mesh bones=89 physics=PA_Mannequin idle=MM_Idle"
     $labChecks+='LAB profile modarena.courier-01'
     if($Render){$labChecks+='LAB rig detail model=2 LOD0 triangles=30752 sections=7'}
 }

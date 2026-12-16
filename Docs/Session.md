@@ -56,7 +56,7 @@ The reference run received the reconnect in slot one after the old pawn left. Bo
 
 ## Room interactions
 
-Pump House has a breakable window at (700, 1555, 104). The Spillway window is at (−1470, 1570, 104). Each is a blocking surface until struck. The host owns the broken flag and rebuilds the window after eight seconds. Clients generate cosmetic fragments locally. Press B in solo Free run for a pressure break. The lab's mannequin damage counters stay independent of arena scoring.
+Pump House has a breakable window at (700, 1375, 104). The Spillway window is at (−1470, 1570, 104). Each is a blocking surface until struck. The host owns the broken flag and rebuilds the window after eight seconds. Clients generate cosmetic fragments locally. Press B in solo Free run for a pressure break. The lab's mannequin damage counters stay independent of arena scoring.
 
 ## Teams and objectives
 

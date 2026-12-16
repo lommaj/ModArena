@@ -107,6 +107,9 @@ $entries=[ordered]@{
     'Play ModArena'='ArenaMode?Arena=PumpHouse?Profile=Foundry'
     'Play Spillway'='ArenaMode?Arena=Spillway?Profile=Orbit'
     'Play Surge'='SurgeMode?Profile=Surge'
+    'Play Sunlock'='RelayMode?Arena=Sunlock?Mode=CTF?Profile=Foundry'
+    'Play Cableworks'='RelayMode?Arena=Cableworks?Mode=CTF?Profile=Foundry'
+    'Play Salt Run'='SaltRunMode?Arena=Saltworks?Mode=SALTRUN?Profile=Foundry'
     'Open Lab'='GoreLab'
 }
 foreach($entry in $entries.GetEnumerator()){
