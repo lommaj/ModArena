@@ -107,12 +107,14 @@ void Check(AArenaState& S,float Dt)
         Select(0); break;
     case 8:
         if(D.Outfit!=1 || !View(5)) return Stop(TEXT("second kit"));
-        Select(0); Select(3); break;
+        Select(0); Select(3);
+        for(int I=0;I<9;++I) Select(1);
+        break;
     case 9:
-        if(D.Outfit!=2 || D.PreviewSide!=0 || !View(6)) return Stop(TEXT("red"));
+        if(D.Outfit!=2 || D.PreviewSide!=0 || D.Angle!=135 || !View(6)) return Stop(TEXT("red"));
         Select(3); break;
     case 10:
-        if(D.PreviewSide!=1 || !View(7)) return Stop(TEXT("blue"));
+        if(D.PreviewSide!=1 || D.Angle!=135 || !View(7)) return Stop(TEXT("blue"));
         Select(7); Select(0,true); Select(1); break;
     case 11:
         if(D.Outfit!=3 || D.PreviewSide!=-1 || !View(8)) return Stop(TEXT("last kit"));

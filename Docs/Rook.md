@@ -15,7 +15,15 @@ The local preview uses an isolated scene capture, the Rook gameplay mesh, the or
 | Orchid | `rook1_orchid` |
 | Ash | `rook1_ash` |
 
-Earlier numeric profiles remain readable. Unknown catalog keys fall back to Amber. The new names reflect the existing neutral colors. All four use the same underlying character. Distinct silhouettes, hairstyles and team-specific shoulder and back symbols still need art and distance review.
+Earlier numeric profiles remain readable. Unknown catalog keys fall back to Amber. The new names reflect the existing neutral colors. All four use the same underlying character. Distinct silhouettes and hairstyles remain future work.
+
+## Team symbols
+
+Red players wear **two upward chevrons**. Blue players wear **a ring with a central disc**. Both marks use the same pale reflective fabric on dark webbing, so their shapes identify teams independently of hue. Try the red and blue previews at 90° for the sleeve, 135° for the rear quarter and 180° for the back. Neutral keeps the original jacket.
+
+[ArenaCrest.cpp](../Source/ModArena/ArenaCrest.cpp) creates curved patches from the local Rook reference pose at `upperarm_l`, `upperarm_r` and `spine_05`. The patches use Rook’s own Harness and Reflector materials, follow the existing bone animation and have no collision, navigation or replicated state. Changing teams replaces these three attachments. Closing the portrait releases them along with the capture. The geometry is fitted to Rook’s sleeve and rear yoke dimensions and should be reviewed if the clothing changes.
+
+The `ModArena.Cast.TeamCrests` automation test exercises repeated team changes on the local Rook asset, checks the three mounts, compares the two generated shapes and verifies neutral cleanup, capture membership and collision settings. It requires a running UE game world and supports headless rendering. Check readability during movement, at gameplay distances and in grayscale separately.
 
 ### Verification on December 16
 

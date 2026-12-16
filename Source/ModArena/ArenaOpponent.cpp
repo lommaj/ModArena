@@ -1,4 +1,5 @@
 #include "ArenaOpponent.h"
+#include "ArenaCrest.h"
 #include "LabRigProfile.h"
 #include "Animation/AnimSequence.h"
 #include "Components/SkeletalMeshComponent.h"
@@ -67,6 +68,7 @@ void Dress(USkeletalMeshComponent* Mesh,int32 Style,int32 Team)
             }
         }
     }
+    ArenaCrest::Dress(Mesh,Team);
     UE_LOG(LogTemp,Display,TEXT("ROOK dressed %s style=%u team=%d bones=%d slots=%d"),
         *Model->GetName(),Variant,Team,Mesh->GetNumBones(),Mesh->GetNumMaterials());
 }

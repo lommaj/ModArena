@@ -1,5 +1,6 @@
 #include "ArenaPortrait.h"
 #include "ArenaOpponent.h"
+#include "ArenaCrest.h"
 #include "LabRigProfile.h"
 #include "Components/PointLightComponent.h"
 #include "Components/SceneCaptureComponent2D.h"
@@ -96,7 +97,6 @@ bool UArenaPortraitCache::Open()
     Capture->TextureTarget=Target;
     Capture->CaptureSource=SCS_FinalColorLDR;
     Capture->PrimitiveRenderMode=ESceneCapturePrimitiveRenderMode::PRM_UseShowOnlyList;
-    Capture->ShowOnlyComponent(Subject.Get());
     Capture->bCaptureEveryFrame=false;
     Capture->bCaptureOnMovement=false;
     Capture->bAlwaysPersistRenderingState=false;
@@ -155,6 +155,7 @@ UTexture* UArenaPortraitCache::Render(int32 Style,int32 Team,float Yaw,bool Clos
         Subject->TickAnimation(0,false);
         Subject->RefreshBoneTransforms();
         Subject->SetComponentTickEnabled(false);
+        ArenaCrest::ShowOnly(Subject.Get(),Capture.Get());
     }
     Subject->SetWorldRotation(FRotator(0,Yaw-90.,0));
     const FVector Head=Subject->GetBoneLocation(TEXT("head"))-ArenaPortrait::Stage;
@@ -176,6 +177,7 @@ UTexture* UArenaPortraitCache::Render(int32 Style,int32 Team,float Yaw,bool Clos
 
 void UArenaPortraitCache::Close()
 {
+    ArenaCrest::Clear(Subject.Get());
     if(IsValid(Capture)){
         if(auto* Texture=Capture->TextureTarget.Get()) Texture->ReleaseResource();
         Capture->TextureTarget=nullptr;
