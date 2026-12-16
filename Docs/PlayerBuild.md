@@ -212,7 +212,10 @@ The automated clients use scoped window input and local observation flags. These
 From PowerShell 7.4 or later in the project directory, run one of these commands. Add `-CheckOnly` to verify a pair without changing the shortcuts. The installer saves existing managed links under `Saved/LauncherBackups`. It leaves the editor launcher alone.
 
 ```powershell
-.\Tools\InstallPartyShortcuts.ps1 -PackageRoot "D:\MA\ArenaPackages\Shipping\20261216-181320" -Snapshot Overtime
+.\Tools\InstallPartyShortcuts.ps1 -PackageRoot "D:\MA\ArenaPackages\Shipping\20261216-181320" -Snapshot Rivals
+.\Tools\InstallPartyShortcuts.ps1 -PackageRoot "D:\MA\ArenaPackages\Shipping\20261216-174559" -Snapshot Crest
+.\Tools\InstallPartyShortcuts.ps1 -PackageRoot "D:\MA\ArenaPackages\Shipping\20261216-170931" -Snapshot Controls
+.\Tools\InstallPartyShortcuts.ps1 -PackageRoot "D:\MA\ArenaPackages\Shipping\20261216-163638" -Snapshot Overtime
 .\Tools\InstallPartyShortcuts.ps1 -PackageRoot "D:\MA\ArenaPackages\Shipping\20261216-161704" -Snapshot Reviewed
 .\Tools\InstallPartyShortcuts.ps1 -PackageRoot "D:\MA\ArenaPackages\Shipping\20261216-154550" -Snapshot RelaySix
 .\Tools\InstallPartyShortcuts.ps1 -PackageRoot "$HOME\ArenaPackages\Shipping\20261216-150905" -Snapshot SaltSix

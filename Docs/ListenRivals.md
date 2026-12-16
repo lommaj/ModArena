@@ -4,7 +4,25 @@ A player hosting a Deathmatch from setup can reserve up to four of eight places 
 
 During the match each rival has a replicated contestant, an individual score, an equipment selection and a neutral team. Rivals compete with other rivals as well as players. Only humans join ready and return votes. When a guest leaves, the server retires the old target and keeps the seat available for a new guest. Changing to a human-only game clears the previous rivals and their active effects.
 
-The replicated game state gains a runner-roster flag. The project network version for this change is 1.0.1. Use matching clients and servers. The earlier Rivals package contains the solo and rematch changes. These hosting changes are later and are verified separately in editor game processes.
+The replicated game state gains a runner-roster flag. The project network version for this change is 1.0.1. Use matching clients and servers. The earlier Rivals package contains solo and rematch changes. Roster101 also includes player-hosted rivals.
+
+## Play in a local room
+
+1. In **ModArena** choose Deathmatch and press **H** for **Host local room**. In the waiting room use **Bot slots** to pick zero to four rivals. Select **Apply and reopen room** before anyone votes. A change to the settings resets readiness.
+2. Open a second copy on this PC and select **Join server → Join local room**. The guest chooses **Ready up** and the host chooses **Start match**. The host can play while running this room. Closing it ends the session for everyone.
+3. For a separately hosted two-player server use [the Docker option](PlayerBuild.md#on-the-build-pc). The player-hosted option uses loopback and a different port.
+
+## Packaged check
+
+Two separate Roster101 installations opened a Foundry room from setup. The host's first start attempt left the room waiting. Once the guest voted, all four independent rivals spawned. Telemetry recorded ten actions from the host and nine from the guest during the initial exchange. Rival 10003 scored against 10004 at 1,728 ms, then 10001 scored against 10003 at 1,931 ms. Rival 10002 scored against the host at 1,960 ms. Rival activity continued after guest departure. The host closed the room at event 142, and both clients exited through setup. Monitoring recorded 181 observations, loopback game traffic and no matching firewall events.
+
+```powershell
+$p='D:\MA\ArenaPackages\Shipping\20261216-183359'
+.\Tools\TestShippingHostedRivals.ps1 -PackageRoot $p -InstallPair
+.\Tools\TestShippingHostedRivals.ps1 -PackageRoot $p -InstallPair -ReviewRun '20261216-184356-50768'
+```
+
+The second command replays the saved checks without starting either game. A full match to results and a replacement join are covered independently by [Docker tests](ShippingMatrix.md).
 
 ## Reproduce locally
 
