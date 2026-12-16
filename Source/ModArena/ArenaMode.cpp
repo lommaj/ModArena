@@ -91,6 +91,11 @@ void AArenaMode::AddOpponent(FVector Start)
     RespawnBot(Index);
 }
 
+bool AArenaMode::ProtectedGuide(int32 Index) const
+{
+    return Stats.IsValidIndex(Index) && Stats[Index].HP>0 && Stats[Index].Grace>0;
+}
+
 void AArenaMode::RespawnBot(int32 Index)
 {
     AImpactRig* Bot=Bots[Index];
@@ -101,7 +106,7 @@ void AArenaMode::RespawnBot(int32 Index)
     if(Index>0 || UseDuelAI()) Bot->Body->PlayAnimation(Strafe,true);
     Stats[Index]={100,0,(2.f+.65f*Index)*(bHard?.7f:1.f),Stats[Index].Life+1};
     if(Index>0 || UseDuelAI()) SetupGuide(Index);
-    if(Match->bFromLobby && Match->Playlist=="DM"){
+    if(Match->bFromLobby && (Match->Playlist=="DM" || Match->Playlist=="INSTAGIB")){
         Stats[Index].Grace=1.f;
         Record(TEXT("participant.spawn"),nullptr,0,AArenaState::BotId(Index));
     }
@@ -168,7 +173,7 @@ void AArenaMode::ResolveCore(ACharacter* Source,bool Heavy,FVector Start,FVector
             Art->PresentPulse(Source,Start,Finish,Hit.bBlockingHit?FVector(Hit.ImpactNormal):FVector::ZeroVector,
                 Heavy,Origin==255?Stats[Index].Bag.Selected:Origin);
         if(Match->Window && Hit.GetActor()==Match->Window) BreakWindow();
-        else if(auto* Target=Cast<AArenaRunner>(Hit.GetActor()); Target && Target->Grace<=0 && Value>0)
+        else if(auto* Target=Cast<AArenaRunner>(Hit.GetActor()); Target && !Target->ProtectedNow() && Value>0)
             BotContact(Index,Target,Value);
         return;
     }
@@ -192,9 +197,9 @@ void AArenaMode::ResolveCore(ACharacter* Source,bool Heavy,FVector Start,FVector
     }
     if(auto* Target=Cast<AArenaRunner>(Hit.GetActor())){
         // Resolve at contact, since the runner may have respawned since launch.
-        // Conversions with their own shields keep their own protection rules.
-        const bool Protected=Target->Grace>0 &&
-            (Origin!=255 || (Match->bFromLobby && ArenaCatalog::Profile(Match)==TEXT("arena")));
+        // The same one-second timer covers every lobby playlist. Freeze
+        // modes can also grant protection on thaw. Firing never extends it.
+        const bool Protected=(Origin!=255 || Match->bFromLobby) && Target->ProtectedNow();
         if(Target->Health>0 && !Protected){
             Who->Feedback(1);
             HurtPlayer(Target,Value>0?Value:PlayerContact(Who,Heavy),Who);
@@ -265,7 +270,7 @@ void AArenaMode::SimulateBots(float Dt)
         }
         // Fall recovery must also run when every possible target is protected.
         if(Guides[i] && Guides[i]->GetActorLocation().Z<-500){
-            if(Match->bFromLobby && Match->Playlist=="DM"){
+            if(Match->bFromLobby && (Match->Playlist=="DM" || Match->Playlist=="INSTAGIB")){
                 Record(TEXT("participant.fall"),nullptr,0,AArenaState::BotId(i));
                 RespawnBot(i);
             }
@@ -277,7 +282,7 @@ void AArenaMode::SimulateBots(float Dt)
         AArenaRunner* Target=nullptr;
         double Best=DBL_MAX;
         for(AArenaRunner* P:Players){
-            if(P->Health<=0 || P->Grace>0) continue;
+            if(P->Health<=0 || P->ProtectedNow()) continue;
             double Dist=FVector::DistSquared(Pos,P->GetActorLocation());
             if(Dist<Best){Target=P; Best=Dist;}
         }
@@ -324,7 +329,7 @@ void AArenaMode::SimulateBots(float Dt)
             Trail->SetVisibility(true);
             Trail->SetVectorParameterValueOnMaterials(TEXT("Tint"),FVector(1,.22,.08));
             TrailTime=.102f;
-            if(auto* Victim=Cast<AArenaRunner>(Contact.GetActor()); Victim && Victim->Grace<=0 && !bNetProof)
+            if(auto* Victim=Cast<AArenaRunner>(Contact.GetActor()); Victim && !Victim->ProtectedNow() && !bNetProof)
                 BotContact(i,Victim,Victim->Health);
             if(Match->Winner>=0) return;
             continue;
@@ -345,7 +350,7 @@ void AArenaMode::SimulateBots(float Dt)
         FCollisionQueryParams Params;
         for(AImpactRig* Bot:Bots) Params.AddIgnoredActor(Bot);
         bool Blocked=GetWorld()->LineTraceSingleByChannel(Hit,A,B,ECC_Visibility,Params);
-        if(auto* Player=Cast<AArenaRunner>(Hit.GetActor()); Player && Player->Grace<=0 && !bNetProof)
+        if(auto* Player=Cast<AArenaRunner>(Hit.GetActor()); Player && !Player->ProtectedNow() && !bNetProof)
             BotContact(Orb.OwnerIndex,Player,14);
         if(Orb.TTL<=0 || Blocked){
             Orb.Visual->DestroyComponent();
@@ -434,7 +439,8 @@ void AArenaMode::Tick(float Dt)
             if(P->Respawn<=0) ResetRunner(P);
             continue;
         }
-        P->Grace-=Dt;
+        P->Grace=FMath::Max(0.f,P->Grace-Dt);
+        P->UpdateProtectionCue();
         const FVector Loc=P->GetActorLocation();
         P->PadDelay-=Dt;
         for(FVector Pad:Pads){
@@ -467,6 +473,7 @@ void AArenaMode::Tick(float Dt)
             Frame.Down=Stats[i].HP<=0;
             Frame.Life=Stats[i].Life;
             Frame.Equipped=Stats[i].Bag.Selected;
+            Frame.bProtected=ProtectedGuide(i);
         }
         Match->OrbPositions.Reset();
         for(auto& O:Orbs) if(O.Visual.IsValid()) Match->OrbPositions.AddDefaulted_GetRef().Location=O.Visual->GetComponentLocation();

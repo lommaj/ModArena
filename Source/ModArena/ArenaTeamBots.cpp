@@ -157,7 +157,19 @@ struct FNetwork
         }
         if(Cost[End]==DBL_MAX) return;
         // Consume the shortest route as a stack from start to destination.
-        for(int32 I=End;I!=INDEX_NONE;I=Previous[I]) Path.Add(Nodes[I].Point);
+        for(int32 I=End;I!=INDEX_NONE;I=Previous[I]){
+            const FVector& Point=Nodes[I].Point;
+            // A spawn exit can overlap part of a route. When the next turn
+            // already lies on this leg, avoid passing it and doubling back.
+            while(Path.Num()>=2 && FMath::PointDistToSegmentSquared(Path.Last(1),Point,Path.Last())<1.f)
+                Path.Pop(EAllowShrinking::No);
+            Path.Add(Point);
+        }
+        // A moving flag can trigger another plan every 0.45 s. If the runner
+        // is already on this first leg, keep going instead of repeatedly
+        // walking back to the nearest node. Compare in 3D to preserve decks.
+        if(Path.Num()>1 && FMath::PointDistToSegmentSquared(From,Path.Last(),Path.Last(1))<50.f*50.f)
+            Path.Pop(EAllowShrinking::No);
     }
 };
 
@@ -648,6 +660,12 @@ void AArenaMode::UpdateTeamBots(float Dt)
             const bool Dropped=Match->Flags[Enemy].ReturnAt>0;
             const int32 Slot=Member.Supply.Slot;
             const int32 Mask=(Slot<<4)|(Dropped?8:0)|(Member.Guard?4:0)|(Recover?2:0)|(Carrying?1:0);
+            if(Member.LastRecoveries!=Member.Recoveries){
+                const FVector Next=Member.Path.IsEmpty()?Goal:Member.Path.Last();
+                UE_LOG(LogTemp,Display,TEXT("TEAMROUTE blocked id=%d t=%.3f foot=%s next=%s goal=%s velocity=%s pending=%d"),
+                    P->Scorecard()->GetPlayerId(),S.Time,*(At-FVector(0,0,88)).ToCompactString(),
+                    *Next.ToCompactString(),*Goal.ToCompactString(),*P->GetVelocity().ToCompactString(),Member.Path.Num());
+            }
             if(Member.LastRouteMask!=Mask || Member.LastRecoveries!=Member.Recoveries){
                 UE_LOG(LogTemp,Display,TEXT("TEAMROUTE id=%d carrier=%d recover=%d guard=%d dropped=%d detour=%d unsticks=%d"),
                     P->Scorecard()->GetPlayerId(),int32(Carrying),int32(Recover),int32(Member.Guard),
@@ -708,6 +726,28 @@ void AArenaMode::UpdateTeamBots(float Dt)
 
 #if WITH_DEV_AUTOMATION_TESTS
 #include "Misc/AutomationTest.h"
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FArenaFortressPathTest,"ModArena.AI.FortressPath",
+    EAutomationTestFlags::EditorContext|EAutomationTestFlags::ClientContext|EAutomationTestFlags::EngineFilter)
+bool FArenaFortressPathTest::RunTest(const FString& Parameters)
+{
+    // North outer exit, where one approach crosses an existing waypoint.
+    const FVector Start(-4200,-2200,0), Bend(-2600,-2200,0), Exit(-2600,-720,0),
+        Junction(-2600,-1700,0), Goal(-760,-1700,0);
+    ArenaTeams::FNetwork Graph;
+    Graph.Connect({Start,Bend,Exit,Junction,Goal});
+    TArray<FVector> Path;
+    Graph.Plan(Start,Goal,Path);
+    TestTrue(TEXT("skip only the overlapping part of the exit"),
+        Path.Num()==3 && Path.Last()==Bend && Path[1]==Junction && Path[0]==Goal);
+    Graph.Plan(Start+FVector(380,-39,2),Goal,Path);
+    TestTrue(TEXT("keep progress along an active straight leg"),Path.Num()==3 && Path.Last()==Bend);
+    Graph.Plan(Start+FVector(380,0,360),Goal,Path);
+    TestTrue(TEXT("keep first waypoint on a different floor"),Path.Num()==4 && Path.Last()==Start);
+    Graph.Plan(Start+FVector(380,200,0),Goal,Path);
+    TestTrue(TEXT("do not cut a corner from outside the route"),Path.Num()==4 && Path.Last()==Start);
+    return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FArenaHostedTeamsTest,"ModArena.Lobby.HostedTeams",
     EAutomationTestFlags::EditorContext|EAutomationTestFlags::ClientContext|EAutomationTestFlags::EngineFilter)
 bool FArenaHostedTeamsTest::RunTest(const FString& Parameters)

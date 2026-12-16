@@ -182,6 +182,7 @@ void AArenaRunner::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLife
     DOREPLIFETIME(AArenaRunner,Health);
     DOREPLIFETIME(AArenaRunner,Frozen);
     DOREPLIFETIME(AArenaRunner,Thaw);
+    DOREPLIFETIME(AArenaRunner,ProtectionTenths);
 }
 
 void AArenaRunner::ServerPulse_Implementation(bool Heavy)

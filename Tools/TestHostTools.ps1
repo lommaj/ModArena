@@ -131,11 +131,11 @@ try{
             }
         }
         if(!$team){
-            $ordered=@("HOSTTOOLS live room=2 host=$listen ","HOSTTOOLS flight room=2 host=$listen positions=",
+            $ordered=@("HOSTTOOLS protection cleared room=2 host=$listen","HOSTTOOLS live room=2 host=$listen ","HOSTTOOLS flight room=2 host=$listen positions=",
                 "HOSTTOOLS departing host=$listen active=1 positions=")
             if(!$i){$ordered+='HOSTTOOLS unloading active=1 positions='}
             $ordered+=@("HOSTTOOLS retired room=3 host=$listen","HOSTTOOLS retired room=4 host=$listen",
-                "HOSTTOOLS no stale flight host=$listen seconds=","HOSTTOOLS live room=4 host=$listen ")
+                "HOSTTOOLS no stale flight host=$listen seconds=","HOSTTOOLS protection cleared room=4 host=$listen","HOSTTOOLS live room=4 host=$listen ")
             $lastMarker=-1
             foreach($needle in $ordered){
                 $at=$text.IndexOf($needle,[StringComparison]::Ordinal)

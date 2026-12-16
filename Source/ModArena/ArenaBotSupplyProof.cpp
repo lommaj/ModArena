@@ -47,7 +47,8 @@ void AArenaMode::CheckBotSupply()
             }
             Launch(2); // Direct Nova and a later Eclipse contact under the same grace.
             Launch(8);
-            if(!CoreSim || Player->Health!=100) return Stop(false,TEXT("protected direct contact"));
+            if(!CoreSim || Player->Health!=100 || Player->ProtectionTenths!=10)
+                return Stop(false,TEXT("protected direct contact"));
             ++Step; break;
         case 1:
             if(Player->Health!=100 || Player->Grace<=0) return Stop(false,TEXT("protected delayed contact"));
@@ -64,7 +65,7 @@ void AArenaMode::CheckBotSupply()
             if(CoreSim) return Stop(false,TEXT("field survived reset"));
             if(Player->Grace>0) break;
             Launch(2);
-            if(Player->Health!=84) return Stop(false,TEXT("direct after grace"));
+            if(Player->Health!=84 || Player->ProtectionTenths!=0) return Stop(false,TEXT("direct after grace"));
             Launch(5);
             if(!CoreSim) return Stop(false,TEXT("missing Vortex"));
             HurtPlayer(Other,100);
@@ -95,7 +96,12 @@ void AArenaMode::CheckBotSupply()
     case 1:
         if(Match->Elapsed<.3f) return;
         if(A.Bag.Owned!=1 || B.Bag.Owned!=1) return Stop(false,TEXT("contested duplicate"));
-        if(Match->BeamGame()) return Stop(Gear->Charges(1)==0,TEXT("fixed kit"));
+        if(Match->BeamGame()){
+            if(Gear->Charges(1)!=0 || !ProtectedGuide(0)) return Stop(false,TEXT("fixed kit grace"));
+            Life=A.Life;
+            Place(Guides[0],FVector(0,0,-900));
+            Step=9; break;
+        }
         if(Gear->Charges(1)!=ArenaCatalog::Base[1].MaxCharge) return Stop(false,TEXT("first claimant"));
         Place(Guides[0],Eclipse); Place(Guides[1],Eclipse);
         ++Step; break;
@@ -133,9 +139,12 @@ void AArenaMode::CheckBotSupply()
         if(A.Life!=Life+1) return Stop(false,TEXT("duplicate fall reset"));
         for(auto& Bot:Stats) Bot.Next=30;
         if(A.Grace<=0 || Gear->Charges(1)<=0) return Stop(false,TEXT("pre-fall setup"));
+        if(!PlayCore(Player,5,false,Loft,Forward) || !CoreSim)
+            return Stop(false,TEXT("missing runner effect before fall"));
         Place(Player,FVector(0,0,-900));
         Step=8; break;
     case 8:
+        if(CoreSim) return Stop(false,TEXT("runner effect survived fall"));
         if(Player->Grace<=0 || Player->Grace>1 || Player->GetActorLocation().Z<-600 ||
            Player->Health!=100 || Gear->Charges(1)!=0 || Player->Scorecard()->Deaths!=0)
             return Stop(false,TEXT("runner fall reset"));
@@ -148,9 +157,21 @@ void AArenaMode::CheckBotSupply()
         if(CoreSim || !Orbs.IsEmpty()) return Stop(false,TEXT("protected impacts failed to terminate"));
         QueueBotPulse(0,Player->GetActorLocation()-Forward*225.,Forward*565.);
         ++Step; break;
+    case 9:
+        if(A.Life==Life) return;
+        if(A.Life!=Life+1 || !ProtectedGuide(0) || A.HP!=100 || Guides[0]->GetActorLocation().Z<-500)
+            return Stop(false,TEXT("fixed guide fall"));
+        Place(Player,FVector(0,0,-900));
+        Step=10; break;
+    case 10:
+        if(Player->GetActorLocation().Z<-600) return;
+        if(Player->Grace<=0 || Player->Grace>1 || Player->ProtectionTenths!=10 ||
+           Player->Health!=100 || Player->Scorecard()->Deaths!=0 || A.Life!=Life+1)
+            return Stop(false,TEXT("fixed runner fall"));
+        return Stop(true,TEXT("fixed kit protected guide and runner fall"));
     case 7:
         if(!Orbs.IsEmpty()) return;
-        return Stop(Player->Health==86,TEXT("contested exhaustion respawn fall guide grace death"));
+        return Stop(Player->Health==86,TEXT("contested exhaustion respawn fall guide grace death runner effect retired"));
     }
 }
 #endif

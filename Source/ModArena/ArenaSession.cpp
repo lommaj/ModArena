@@ -134,6 +134,8 @@ void AArenaMode::ResetRunner(AArenaRunner* P)
     P->Health=100;
     UArenaGear::ResetFor(P);
     P->Grace=1.f;
+    P->Shield=0;
+    P->UpdateProtectionCue();
     P->Respawn=0;
     P->GetCharacterMovement()->StopMovementImmediately();
     P->GetCharacterMovement()->SetMovementMode(MOVE_Falling);
@@ -175,6 +177,7 @@ void AArenaMode::HurtPlayer(AArenaRunner* P,int32 Damage,AArenaRunner* Attacker)
     P->Health=FMath::Max(0,P->Health-Damage);
     P->Feedback(2);
     if(P->Health) return;
+    P->UpdateProtectionCue();
     if(Match->FreezeGame()){FreezeRunner(P,Attacker); return;}
     UArenaGear::ResetFor(P);
     ReleaseFlags(P->Scorecard()->GetPlayerId(),false);

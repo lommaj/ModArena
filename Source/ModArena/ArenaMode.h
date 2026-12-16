@@ -62,6 +62,7 @@ struct FArenaBotView
     UPROPERTY() bool Down=false;
     UPROPERTY() int32 Life=0;
     UPROPERTY() uint8 Equipped=0;
+    UPROPERTY() bool bProtected=false;
 };
 
 USTRUCT()
@@ -216,6 +217,12 @@ public:
     UPROPERTY(ReplicatedUsing=RefreshFrost) bool Frozen=false;
     UPROPERTY(Replicated) uint8 Thaw=0;
     float ThawSeconds=0, Shield=0;
+    // Authority tests the actual timers. The compact replicated value is HUD-only.
+    UPROPERTY(Replicated) uint8 ProtectionTenths=0;
+    bool ProtectedNow() const { return Grace>0 || Shield>0; }
+    void UpdateProtectionCue(){
+        ProtectionTenths=(Health<=0 || Frozen)?0:uint8(FMath::Clamp(FMath::CeilToInt(FMath::Max(Grace,Shield)*10.f),0,10));
+    }
     UFUNCTION() void RefreshFrost();
     UPROPERTY() TArray<TObjectPtr<UStaticMeshComponent>> Frost;
     virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& Out) const override;
@@ -427,6 +434,7 @@ public:
     float ProofTime=0, ProofStart=0;
     int32 ProofPhase=0;
     void NetProof(float Dt);
+    bool ProtectedGuide(int32 Index) const;
     void BotContact(int32 Index,AArenaRunner* P,int32 Amount);
     void RestartDeathmatch();
     void CheckDeathmatch(AArenaRunner* A,AArenaRunner* B);

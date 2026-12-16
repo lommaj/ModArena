@@ -42,3 +42,29 @@ The source run `20261216-103429-42780` used editor module SHA-256 `F5E9F36E3FCEB
 Across all eight games, each side had two players and all three bots reported their routes. No protected role diverted for equipment. Cableworks CTF recorded 14 Prism actions in each game. Sunlock's six recovery attempts in each Relay game warrant a closer look before drawing conclusions about path quality. The tests used a one-capture limit and did not measure pacing against human opponents.
 
 The earlier six fixtures and two ten-point Foundry matches also passed offline review on the December 16 10:24 build. Normal seed 7919 produced 33 upgraded actions in DM and 23 in TDM. See [the previous difficulty and map comparison](PartyQA.md) for the broader historical matrix. Human pacing feedback remains open.
+
+## Ten-point matches on December 16
+
+All 24 matches finished in `Saved/BotSupplies/20261216-103702-42704` on module `34BB9474F6256327FA10D9CA8471E064EC710C1BCCE585DC905DE8F907E3CA8E`. The full run used seeds 7919 and 9371 on Foundry, Pump House and Spillway with an idle local player. The table reports means for the two time columns and totals for grants and actions. This run preceded the replicated protection indicator and expanded fixed-kit tests.
+
+| Mode | Difficulty | Games | First frag, s | Win, s | Gear grants | Upgraded actions |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| DM | Normal | 6 | 4.53 | 101.64 | 41 | 284 |
+| DM | Hard | 6 | 3.53 | 86.45 | 44 | 419 |
+| TDM | Normal | 6 | 1.57 | 17.27 | 45 | 105 |
+| TDM | Hard | 6 | 1.50 | 14.91 | 35 | 89 |
+
+The three Normal TDM matches with seed 7919 recorded 57 upgraded actions against the historical 51. The first scorer's last selected item was Prism in eight of twelve team matches. That observation alone does not establish which item caused the frag. The short team games need pacing review with active players before changing score limits.
+
+## Pursuit correction
+
+The route planner now removes overlapping legs and keeps progress if a moving objective triggers a new plan on the same segment. The test checks vertical separation and corners before skipping the first node. The two Sunlock modes previously needed two and six recovery attempts per game. Both dropped to zero in `Saved/Unassisted/20261216-104640-29468`. The match and rematch reached the same outcome in all four map and mode combinations.
+
+| Mode | Map | Win, s | Drops / returns | Upgraded actions | Recovery attempts |
+| --- | --- | ---: | ---: | ---: | ---: |
+| CTF | Sunlock | 57.283 | 1 / 1 | 1 | 0 |
+| CTF | Cableworks | 90.722 | 3 / 3 | 18 | 1 |
+| Relay | Sunlock | 96.806 | 3 / 3 | 0 | 0 |
+| Relay | Cableworks | 56.566 | 1 / 1 | 0 | 0 |
+
+The new CTF route on Cableworks used one recovery near the center in each game. At 57.766 seconds runner 10002 kept life 11 through the steering correction, traversed a pad, and was eliminated at 60.483 seconds. The next spawn was at 61.683 seconds. The telemetry review in `Saved/BotSupplies/20261216-104816-10120` checks that a correction never replaces a life. Review this center crossing and the longer CTF capture times with players. No change to map geometry or game timers was made.

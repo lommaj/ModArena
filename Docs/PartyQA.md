@@ -1,5 +1,19 @@
 # Solo and party checks
 
+## Life boundaries in lobby games
+
+The server protects a living player for one second after a spawn or fall. This applies to human runners, team bots, and the guides in solo Deathmatch, Surge and Instagib. Freeze games also give one second after a thaw. Firing does not cancel, renew or extend protection. Team bots choose to wait before shooting. Players can move and act immediately when their mode allows it. Salt Run still prohibits contact until its live phase. The buy phase consumes the ordinary spawn timer.
+
+The server checks the timer at impact. Direct hits, delayed contacts and area effects cannot use a previous life to bypass the timer. A moving effect expires when its owner dies, starts a new life or leaves the room. Self recovery from a navigational stall keeps the current life. A fall resets inventory, movement, health and protection, releases objectives and records a fall against the old life before the spawn of the new one. A fall alone grants no frag or additional death.
+
+The local HUD shows tenths of a second and a shrinking bar. A visible protected rival gets a text marker only if there is a clear trace from the viewer to their torso. The regular ally marker includes the protection state. Guide snapshots carry a boolean. Runners replicate a display value in tenths. The replicated fields affect only the HUD.
+
+### December 16 evidence
+
+- Editor module `7EEA2AE5BFC3A2B1A11249679BACCF0129D7AB9B683462277DDD96447DE49AE3` passed the two-client test in `Saved/HostToolsProof/20261216-104641-36080`. Both players and a guide showed protection in replication, then lost it. Both processes observed the moving effect at travel and the host still saw it at teardown. No old visual, score, damage cue or health change carried into the new start over 5.2 seconds.
+- The later editor test in `Saved/BotSupplies/20261216-104750-38092` added a moving effect for the falling player as well as the falling guide. All six checks passed, including protected and unprotected contacts, inventory reset and Instagib falls. The first version of this test caught a missing initial Instagib life. Startup now registers guides created before telemetry opens. The final module was `99EFE6AAD84A740A8E4931F3FF1387071DF916206387C98172B527A4DEFED4F1`.
+- [Fortress tests](BotSupplies.md) distinguished an ordinary steering correction from a new life in both Cableworks CTF games. Eleven additional map and mode combinations with rematches passed in `Saved/Unassisted/20261216-104442-15640` for Instagib, Freeze, InstaFreeze, Salt Run and Surge. A local collector replay of 66 sessions verified 6,807 events, 816 numbered spawns and eight falls twice without gaps. The HUD's readability still needs visual review.
+
 ## December 16 at 10:24 ET · Life boundaries
 
 The editor now numbers each participant's lives within a session and records a fall against the previous life. Both a player with a collected item and a guide with a full inventory fell once on each standard map. All six falls produced one clean reset each and no score. The test also checked retirement of moving effects, empty inventory after the fall and grace before a later successful contact. A guide in base lobby Deathmatch now has a one-second protection window after spawn as well.

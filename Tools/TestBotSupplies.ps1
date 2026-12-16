@@ -176,6 +176,19 @@ function Read-FortressRound($events,[string]$text,$row){
         throw 'Expected route observations from three bots, including a guard and the winning carrier'
     }
     $row.unsticks=($recoveries.Values|Measure-Object -Sum).Sum
+    $row.continuingLife=0
+    foreach($m in [regex]::Matches($text,'TEAMROUTE blocked id=(\d+) t=(\d+\.\d+)')){
+        $actor=[int]$m.Groups[1].Value
+        $ms=[Math]::Round(1000*[double]::Parse($m.Groups[2].Value,[Globalization.CultureInfo]::InvariantCulture))
+        $lifetimes=@($events|Where-Object {$_.actor -eq $actor -and $_.event -in 'participant.spawn','participant.fall','score.deaths'})
+        $before=$lifetimes | Where-Object {$_.ms -le $ms} | Select-Object -Last 1
+        if(!$before -or $before.event -ne 'participant.spawn'){throw "No living runner at steering correction for $actor at $ms ms"}
+        $next=$lifetimes | Where-Object {$_.ms -gt $ms} | Select-Object -First 1
+        if(($next -and $next.event -eq 'participant.spawn') -or ($before.ms -ge $ms-20)){
+            throw "Steering correction replaced a life for $actor at $ms ms"
+        }
+        ++$row.continuingLife
+    }
 }
 function Read-FortressRun([string]$source){
     $history=@(Get-Content "$source\Results.json" -Raw|ConvertFrom-Json)
@@ -258,6 +271,8 @@ function Invoke-SupplyCheck([string]$Map,[string]$Mode,[string]$Kind,[string]$Le
                 $grants=@($events|Where-Object event -eq 'pickup.gear')
                 $damage=@($events|Where-Object event -eq 'impact.damage')
                 if($Mode -eq 'INSTAGIB'){
+                    if($row.falls -ne 2 -or !$text.Contains('fixed kit protected guide and runner fall') -or
+                       'score.deaths' -in $events.event -or 'score.frags' -in $events.event){throw 'Missing protected fixed-kit respawns'}
                     if($grants.Count -or 'gear.use' -in $events.event){throw 'Unexpected fixed-kit equipment'}
                 }elseif($Mode -eq 'TDM'){
                     if(!$text.Contains('runner grace direct delayed field reset death') -or
@@ -266,7 +281,7 @@ function Invoke-SupplyCheck([string]$Map,[string]$Mode,[string]$Kind,[string]$Le
                         throw 'Expected only post-grace direct contact and a single runner reset'
                     }
                 }elseif(@($events|Where-Object {$_.event -eq 'participant.spawn' -and $_.actor -eq [int]::MaxValue}).Count -ne 3 -or
-                    !$text.Contains("contested exhaustion respawn fall guide grace death")){throw 'Expected one elimination reset and one fall reset'}
+                    !$text.Contains("contested exhaustion respawn fall guide grace death runner effect retired")){throw 'Expected one elimination reset and one fall reset'}
                 elseif($row.falls -ne 2 -or
                        'score.deaths' -in $events.event -or 'score.frags' -in $events.event){throw 'Expected one runner fall, one guide fall and no score'}
                 elseif($damage.Count -ne 1 -or $damage[0].value -ne 14 -or $damage[0].actor -ge 10001){

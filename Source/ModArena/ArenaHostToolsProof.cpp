@@ -42,6 +42,7 @@ struct FJourney
     TWeakObjectPtr<UStaticMeshComponent> FlightVisual;
     FDelegateHandle BeforeTravel,BeforeUnload;
     bool Flight=false,Launched=false,Moving=false,SeenAtTravel=false,SeenAtUnload=false;
+    bool SawProtection=false;
     double FirstX=0,LastX=0;
     int32 Positions=0;
 
@@ -348,11 +349,29 @@ struct FJourney
             break;
         case EStage::Warmup:
             if(S.bLobbyOpen) return Fail(TEXT("countdown aborted"));
+#if WITH_DEV_AUTOMATION_TESTS
+            if(Flight && S.Warmup<=0 && S.Elapsed>0 && S.Elapsed<1.f){
+                auto* Remote=Cast<AArenaRunner>((Host?Guest:Owner)->GetPawn());
+                if(Me.ProtectionTenths && Remote && Remote->ProtectionTenths &&
+                   (Room==4 || (S.Snapshot.Num()==1 && S.Snapshot[0].bProtected))) SawProtection=true;
+            }
+#endif
             if(S.Warmup>0 || S.Elapsed<.65f || !CheckBots(S,Count,true,Owner->Team)) return;
 #if WITH_DEV_AUTOMATION_TESTS
+            if(Flight){
+                if(!SawProtection) return Fail(TEXT("missing replicated spawn protection"));
+                if(S.Elapsed<1.2f) return;
+                auto* Remote=Cast<AArenaRunner>((Host?Guest:Owner)->GetPawn());
+                if(!Remote || Me.ProtectionTenths || Remote->ProtectionTenths ||
+                   (Room==2 && S.Snapshot[0].bProtected)) return Fail(TEXT("stale replicated protection"));
+            }
             if(Flight && Room==4){
                 if(S.Elapsed<5.2f) return;
                 UE_LOG(LogTemp,Display,TEXT("HOSTTOOLS no stale flight host=%d seconds=%.2f"),Host,S.Elapsed);
+            }
+            if(Flight){
+                UE_LOG(LogTemp,Display,TEXT("HOSTTOOLS protection cleared room=%d host=%d"),Room,Host);
+                SawProtection=false;
             }
 #endif
             if(Age<2.35f || Me.bFrontFocus || Me.bMenu) return Fail(TEXT("play input"));

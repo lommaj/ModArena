@@ -32,7 +32,7 @@ void AArenaMode::BeginStats()
     Record(TEXT("mod.active"),nullptr,Match->Rules.Goal);
     Record(TEXT("rules.switches"),nullptr,Match->Rules.Switches);
     // The room layout can create guides before the writer opens.
-    if(Match->bFromLobby && Match->Playlist=="DM")
+    if(Match->bFromLobby && (Match->Playlist=="DM" || Match->Playlist=="INSTAGIB"))
         for(int32 I=0;I<Stats.Num();++I) if(Stats[I].Life>0)
             Record(TEXT("participant.spawn"),nullptr,0,AArenaState::BotId(I));
 }

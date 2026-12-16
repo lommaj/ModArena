@@ -1,5 +1,7 @@
 #include "ArenaMode.h"
 #include "ArenaGear.h"
+#include "GoreLab.h"
+#include "Components/SkeletalMeshComponent.h"
 #include "ArenaPortrait.h"
 #include "Engine/Canvas.h"
 #include "Engine/Engine.h"
@@ -48,6 +50,38 @@ void AArenaHUD::DrawHUD()
     Label(Place,43*S,37*S,1.38f,White);
     Label(State->Rules.Title==TEXT("ORBIT")?TEXT("LOW GRAVITY"):State->Rules.Title==TEXT("FOUNDRY")?FString(TEXT("STANDARD")):State->Rules.Title.Left(12),229*S,41*S,1.02f,Ice);
     DrawMatchInfo(Hero,State);
+    if(State->bFromLobby && State->Warmup<=0 && PlayerOwner){
+        FVector Camera;
+        FRotator View;
+        PlayerOwner->GetPlayerViewPoint(Camera,View);
+        // Check the body itself before exposing a marker above cover. No
+        // traces for unprotected opponents or those outside the play area.
+        auto Marker=[&](AActor* Subject,const FVector& Torso){
+            if(!IsValid(Subject) || (Torso-Camera).Dot(View.Vector())<=0) return;
+            const FVector Here=Project(Torso+FVector(0,0,104));
+            if(Here.Z<=0 || Here.X<65*S || Here.X>W-65*S || Here.Y<165*S || Here.Y>H-168*S ||
+               (Here.X>=W-410*S && Here.Y<270*S)) return;
+            FCollisionQueryParams Query(SCENE_QUERY_STAT(ArenaProtection),false,Hero);
+            Query.AddIgnoredActor(Subject);
+            if(GetWorld()->LineTraceTestByChannel(Camera,Torso,ECC_Visibility,Query)) return;
+            DrawRect(Ink,Here.X-51*S,Here.Y-4*S,102*S,24*S);
+            Label(TEXT("PROTECTED"),Here.X,Here.Y,.91f,Ice,true);
+        };
+        for(const auto& Base:State->PlayerArray){
+            auto* Card=Cast<AArenaPlayer>(Base.Get());
+            if(!Card || Card==Hero->Scorecard() || (State->TeamGame() && Card->Team==Hero->Scorecard()->Team)) continue;
+            auto* Pawn=Cast<AArenaRunner>(Card->GetPawn());
+            if(Pawn && Pawn->ProtectionTenths && Pawn->Health>0 && !Pawn->Frozen)
+                Marker(Pawn,Pawn->GetActorLocation()+FVector(0,0,16));
+        }
+        const auto* Mode=GetWorld()->GetAuthGameMode<AArenaMode>();
+        const auto& Rigs=Mode?Mode->Bots:State->RemoteBots;
+        for(int I=0;I<Rigs.Num();++I){
+            const bool Protected=Mode?Mode->ProtectedGuide(I):State->Snapshot.IsValidIndex(I) && State->Snapshot[I].bProtected;
+            if(Protected && IsValid(Rigs[I]) && IsValid(Rigs[I]->Body))
+                Marker(Rigs[I],Rigs[I]->Body->GetComponentLocation()+FVector(0,0,105));
+        }
+    }
     if(State->TeamGame()){
         const int32 Side=Hero->Scorecard()->Team;
         for(const auto& Base:State->PlayerArray){
@@ -57,7 +91,7 @@ void AArenaHUD::DrawHUD()
             const auto* Mate=Cast<AArenaRunner>(Card->GetPawn());
             if(Here.Z>0 && Here.X>52*S && Here.X<W-52*S && Here.Y>165*S && Here.Y<H-168*S &&
                (Here.X<W-410*S || Here.Y>270*S))
-                Label(Mate && Mate->Frozen?TEXT("THAW"):TEXT("ALLY"),Here.X,Here.Y,.85f,Side==0?Red:Ice,true);
+                Label(Mate && Mate->Frozen?TEXT("THAW"):Mate && Mate->ProtectionTenths?TEXT("ALLY  /  PROTECTED"):TEXT("ALLY"),Here.X,Here.Y,.85f,Side==0?Red:Ice,true);
         }
     }
     DrawRect(Ink,24*S,H-108*S,268*S,84*S);
@@ -91,6 +125,11 @@ void AArenaHUD::DrawHUD()
     if(State->Playlist=="SALTRUN" && Hero->Health<=0) Label(TEXT("OUT THIS ROUND"),X,Y-72*S,1.45f,Red,true);
     else if(Hero->Frozen) Label(FString::Printf(TEXT("FROZEN   /   THAW  %d%%"),int32(Hero->Thaw)),X,Y-72*S,1.4f,Ice,true);
     else if(Hero->Health<=0) Label(TEXT("RESPAWNING"),X,Y-72*S,1.45f,Red,true);
+    else if(State->bFromLobby && State->Warmup<=0 && Hero->ProtectionTenths){
+        DrawRect(Ink,X-95*S,Y-79*S,190*S,34*S);
+        DrawRect(Ice,X-95*S,Y-48*S,19*Hero->ProtectionTenths*S,3*S);
+        Label(FString::Printf(TEXT("PROTECTED   %.1f s"),Hero->ProtectionTenths*.1f),X,Y-73*S,1.08f,Ice,true);
+    }
     auto CueLabel=[&](const TCHAR* Name,float Left,float Top,FLinearColor Color){
         DrawRect(Ink,Left-60*S,Top-6*S,120*S,32*S);
         Label(Name,Left,Top,1.2f,Color,true);

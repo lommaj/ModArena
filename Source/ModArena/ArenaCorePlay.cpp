@@ -83,7 +83,7 @@ int32 Around(AArenaMode& Mode,ACharacter* Owner,FVector Center,double Range,int3
     };
     const auto* RunnerOwner=Cast<AArenaRunner>(Owner);
     for(AArenaRunner* Other:Mode.Players){
-        if(!IsValid(Other) || Other->Health<=0 || Other->Frozen || Other->Grace>0) continue;
+        if(!IsValid(Other) || Other->Health<=0 || Other->Frozen || Other->ProtectedNow()) continue;
         if(Mode.Match->TeamGame() && RunnerOwner && RunnerOwner->Scorecard() && Other->Scorecard() &&
            RunnerOwner->Scorecard()->Team==Other->Scorecard()->Team) continue;
         Visit(Other,Other->GetActorLocation());
