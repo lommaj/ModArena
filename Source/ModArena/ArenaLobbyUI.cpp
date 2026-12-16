@@ -53,7 +53,9 @@ struct FOption
     bool Adjust;
 };
 constexpr const TCHAR* Names[]={TEXT("Deathmatch"),TEXT("Team Deathmatch"),TEXT("Capture the Flag"),TEXT("Instagib"),
-    TEXT("Freeze Tag"),TEXT("InstaFreeze"),TEXT("Salt Run"),TEXT("Surge"),TEXT("Relay")};
+    TEXT("Freeze Tag"),TEXT("InstaFreeze"),TEXT("Salt Run"),TEXT("Surge"),TEXT("Relay"),TEXT("Circuit")};
+constexpr int32 FirstMod=3;
+constexpr int32 BundledCount=UE_ARRAY_COUNT(Names)-FirstMod;
 constexpr const TCHAR* Layouts[]={TEXT("Pump House"),TEXT("Spillway"),TEXT("Foundry"),TEXT("Sunlock"),TEXT("Cableworks")};
 constexpr const TCHAR* Goals[]={TEXT("Playlist default"),TEXT("1"),TEXT("3"),TEXT("5"),TEXT("10"),TEXT("20"),TEXT("30")};
 constexpr const TCHAR* Times[]={TEXT("1 min"),TEXT("5 min"),TEXT("10 min"),TEXT("15 min"),TEXT("20 min"),TEXT("No limit")};
@@ -66,10 +68,12 @@ constexpr const TCHAR* Info[]={
     TEXT("One hit freezes. Thaw allies in 2s. No time limit."),
     TEXT("First to 2 rounds. Buy for 20s, then play for 80s."),
     TEXT("Use the extra jump to control the upper levels of Conduit."),
-    TEXT("Pick a role, then take the flag across the fortress.")};
+    TEXT("Pick a role, then take the flag across the fortress."),
+    TEXT("Nine dual-action artifacts  /  frag race")};
+static_assert(UE_ARRAY_COUNT(Info)==UE_ARRAY_COUNT(Names));
 FString Community(const AArenaRunner* H)
 {
-    const int I=H->ModIndex-6;
+    const int I=H->ModIndex-BundledCount;
     return H->ModBrowser && H->ModBrowser->Installed.IsValidIndex(I)?H->ModBrowser->Installed[I]:FString();
 }
 TArray<FOption> Rows(const AArenaRunner* H)
@@ -113,7 +117,7 @@ TArray<FOption> Rows(const AArenaRunner* H)
         if(H->GetNetMode()==NM_Standalone){
             const auto* Mode=H->GetWorld()->GetAuthGameMode<AArenaMode>();
             const auto* S=H->GetWorld()->GetGameState<AArenaState>();
-            if(Mode && S && (S->bLobbyOpen?M<2:(!S->FreeRun && (S->Playlist=="DM" || S->Playlist=="TDM")))){
+            if(Mode && S && (S->bLobbyOpen?(M<2 || M==9):(!S->FreeRun && (S->Playlist=="DM" || S->Playlist=="TDM")))){
                 const FString Level=Mode->PracticeDifficultyLabel();
                 if(Level=="Normal" || Level=="Hard") Add(Setting+13,TEXT("Bot difficulty"),Level,true);
             }
@@ -164,9 +168,9 @@ TArray<FOption> Rows(const AArenaRunner* H)
                 Add(Clock,TEXT("Time limit"),Times[H->TimeChoice],true);
             }
             const auto* S=H->GetWorld()->GetGameState<AArenaState>();
-            if(M>=0 && M<=3 && S && !S->bHumansOnly)
+            if(((M>=0 && M<=3) || M==9) && S && !S->bHumansOnly)
                 Add(RoomBots,TEXT("Bot slots"),H->ChoiceBots?FString::FromInt(H->ChoiceBots):FString(TEXT("Humans only")),true);
-            if(M<3) Add(Switches,TEXT("Gameplay switches"),TEXT("G"));
+            if(M<3 || M==9) Add(Switches,TEXT("Gameplay switches"),TEXT("G"));
             if(H->PendingRoomChanges()) Add(CancelRoom,TEXT("Discard edits"));
         }
         Add(Leave,H->GetNetMode()==NM_ListenServer?TEXT("Close room"):TEXT("Leave room"),TEXT("ESC")); break;
@@ -210,11 +214,11 @@ TArray<FOption> Rows(const AArenaRunner* H)
             Add(Back,TEXT("Cancel"),TEXT("ESC"));
             break;
         }
-        Add(Pick,TEXT("Browse"),H->ModIndex<6?FString(Names[3+H->ModIndex]):Community(H),true);
+        Add(Pick,TEXT("Browse"),H->ModIndex<BundledCount?FString(Names[FirstMod+H->ModIndex]):Community(H),true);
         Add(Enable,TEXT("Use selected mod"));
         Add(Disable,TEXT("Restore base game"));
         Add(Import,TEXT("Paste GitHub link"),TEXT("CTRL + V"));
-        if(H->ModIndex>=6){
+        if(H->ModIndex>=BundledCount){
             const FString Current=Community(H);
             Add(Remove,TEXT("Remove local profile"),Current);
             if(B && B->Previous.Contains(Current)) Add(RestoreMod,TEXT("Review rollback"),TEXT("v")+B->Previous[Current]);
@@ -263,10 +267,10 @@ void AArenaRunner::OpenFrontPage(int Page)
     if(Page==6){
         if(!ModBrowser) ModBrowser=MakeShared<FModBrowser>();
         ModBrowser->Refresh();
-        ModIndex=ChoiceMode>=3?ChoiceMode-3:0;
+        ModIndex=ChoiceMode>=ArenaFront::FirstMod?ChoiceMode-ArenaFront::FirstMod:0;
         if(const auto* G=GetGameInstance<UArenaInstance>()){
             int I=ModBrowser->Installed.IndexOfByKey(G->LobbyProfile);
-            if(I!=INDEX_NONE) ModIndex=6+I;
+            if(I!=INDEX_NONE) ModIndex=ArenaFront::BundledCount+I;
         }
     }
 }
@@ -406,10 +410,13 @@ void AArenaRunner::FrontAction(int Row,int Direction)
         break;}
     case Connect:
         RememberLobbySettings(); LocalAction(3,1); FrontNotice=TEXT("Connecting to local server..."); break;
-    case Pick: ModIndex=(ModIndex+Direction+6+ModBrowser->Installed.Num())%(6+ModBrowser->Installed.Num()); break;
+    case Pick:{
+        const int Count=BundledCount+ModBrowser->Installed.Num();
+        ModIndex=(ModIndex+Direction+Count)%Count;
+        break;}
     case Enable:{
         const FString Id=Community(this);
-        SetMode(ModIndex<6?3+ModIndex:0); G->LobbyProfile=Id;
+        SetMode(ModIndex<BundledCount?FirstMod+ModIndex:0); G->LobbyProfile=Id;
         OpenFrontPage(0); break;}
     case Disable: SetMode(0); OpenFrontPage(0); break;
     case Import:{
@@ -425,7 +432,7 @@ void AArenaRunner::FrontAction(int Row,int Direction)
         const FString Id=ModBrowser->PendingId;
         ModBrowser->Install();
         const int Selected=ModBrowser->Installed.IndexOfByKey(Id);
-        ModIndex=Selected==INDEX_NONE?0:6+Selected;
+        ModIndex=Selected==INDEX_NONE?0:BundledCount+Selected;
         FrontRow=0; break;}
     case Remove:{
         const FString Id=Community(this);
@@ -573,14 +580,15 @@ void AArenaHUD::DrawLobby(AArenaRunner* H,const AArenaState* S)
         Text(TEXT("LEFT / RIGHT   Review pages       ESC   Cancel"),88,734,17,619,Muted);
         return;
     }
-    const int ModeIndex=H->FrontPage==6 && H->ModIndex<6?H->ModIndex+3:H->ChoiceMode;
     const bool Active=!S->bLobbyOpen || H->FrontPage==4;
+    const bool Circuit=Active && S->GameModeClass && S->GameModeClass->GetName()=="CircuitMode";
+    const int ModeIndex=Circuit?9:H->FrontPage==6 && H->ModIndex<BundledCount?H->ModIndex+FirstMod:H->ChoiceMode;
     Box(784,181,566,241,FLinearColor(.004f,.011f,.017f,.90f));
     Box(784,181,566,4,Mint);
-    const bool Custom=H->FrontPage==6 && H->ModIndex>=6;
+    const bool Custom=H->FrontPage==6 && H->ModIndex>=BundledCount;
     Text(H->FrontPage==6?(Custom?TEXT("INSTALLED  /  RULES"):TEXT("BUNDLED  /  OPTIONAL")):
         Active?TEXT("CURRENT MATCH"):ModeIndex>=3?TEXT("MOD ACTIVE"):TEXT("BASE GAME"),810,218,17,480,Mint);
-    Text(Custom?Community(H):Active?S->Playlist:FString(Names[ModeIndex]),808,269,43,516,White);
+    Text(Custom?Community(H):Active && !Circuit?S->Playlist:FString(Names[ModeIndex]),808,269,43,516,White);
     FString Detail=Custom?FString(TEXT("Select this profile to use it in the base game.")):FString(Info[ModeIndex]);
     if(Custom && H->ModBrowser) Detail=TEXT("Version ")+H->ModBrowser->Versions.FindRef(Community(H))+TEXT("   /   Base game rules");
     if(H->FrontPage==4){
@@ -592,7 +600,7 @@ void AArenaHUD::DrawLobby(AArenaRunner* H,const AArenaState* S)
     }
     Text(Detail,810,317,21,514,Muted);
     const FString Location=Active?S->Layout:ModeIndex==6?FString(TEXT("Saltworks")):ModeIndex==7?FString(TEXT("Conduit")):
-        ModeIndex==8 && H->ChoiceMap<3?FString(TEXT("Sunlock")):FString(Layouts[H->ChoiceMap]);
+        ModeIndex==8 && H->ChoiceMap<3?FString(TEXT("Sunlock")):FString(Layouts[ModeIndex==9?FMath::Min(2,H->ChoiceMap):H->ChoiceMap]);
     Text(Location.ToUpper(),810,378,23,298,White);
     Text(H->FrontPage==4?TEXT("WAITING ROOM"):H->FrontPage==9?TEXT("PENDING"):Active?TEXT("LIVE"):TEXT("SOLO + BOTS"),1323,378,16,195,Mint,true);
     auto Line=[&](FString T,int N,FLinearColor Color){

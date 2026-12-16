@@ -7,6 +7,7 @@ param(
     [switch]$CheckSources,
     [switch]$CrestRooms,
     [switch]$GearRooms,
+    [switch]$EchoRooms,
     [switch]$RestoreTemplate,
     [string]$RestoreCourierFrom
 )
@@ -14,9 +15,11 @@ $ErrorActionPreference='Stop'
 $root=(Get-Item -LiteralPath $ContentRoot -Force).FullName
 $ledger=Import-Csv -LiteralPath "$PSScriptRoot\..\Docs\Art\Packages.csv"
 if(!$CrestRooms){$ledger+=Import-Csv -LiteralPath "$PSScriptRoot\..\Docs\Art\Salt.csv"}
-if($CrestRooms -and $GearRooms){throw 'Choose one historical art inventory'}
+if(([int]$CrestRooms.IsPresent+[int]$GearRooms.IsPresent+[int]$EchoRooms.IsPresent) -gt 1){throw 'Choose one historical art inventory'}
 if(!$CrestRooms -and !$GearRooms){$ledger+=Import-Csv -LiteralPath "$PSScriptRoot\..\Docs\Art\Fixed.csv"}
+if(!$CrestRooms -and !$GearRooms -and !$EchoRooms){$ledger+=Import-Csv -LiteralPath "$PSScriptRoot\..\Docs\Art\Circuit.csv"}
 $families=[ordered]@{
+    Circuit='^Pickups/Circuit/'
     EpicTemplate='^Characters/Mannequins/'
     Courier='^Rigs/Courier/'
     Rook='^Rigs/Rook/'

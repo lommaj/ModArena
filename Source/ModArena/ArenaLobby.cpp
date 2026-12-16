@@ -39,6 +39,7 @@ void AArenaMode::ReadHostedSettings()
         if(Match->Playlist==ArenaRoom::Modes[I]) G->LobbyMode=I;
     if(GetClass()->GetName()=="RelayMode") G->LobbyMode=8;
     if(GetClass()->GetName()=="SurgeMode") G->LobbyMode=7;
+    if(GetClass()->GetName()=="CircuitMode") G->LobbyMode=9;
     G->LobbyBits=Match->Rules.Switches;
     G->LobbyRules=Match->Rules.Title=="ORBIT"?1:0;
     const FString Profile=UGameplayStatics::ParseOption(OptionsString,TEXT("Profile"));
@@ -86,16 +87,17 @@ FString AArenaRunner::LobbyOptions(bool Host,bool Free) const
 {
     const auto* G=GetGameInstance<UArenaInstance>();
     using namespace ArenaRoom;
-    int Mode=Free?0:ChoiceMode;
-    FString Map=Mode==6?TEXT("Saltworks"):Mode==7?TEXT("Conduit"):Arenas[FMath::Clamp(ChoiceMap,0,4)];
-    FString Profile=ChoiceRules==1?TEXT("Orbit"):TEXT("Foundry");
+    int Mode=Free && ChoiceMode!=9?0:ChoiceMode;
+    FString Map=Mode==6?TEXT("Saltworks"):Mode==7?TEXT("Conduit"):Arenas[FMath::Clamp(ChoiceMap,0,Mode==9?2:4)];
+    FString Profile=ChoiceRules==1 && Mode!=9?TEXT("Orbit"):TEXT("Foundry");
     if(Mode==7) Profile=TEXT("Surge");
     else if(Mode<3 && G){
         const FString& Local=GetNetMode()==NM_ListenServer?ChoiceCommunity:G->LobbyProfile;
         if(!Local.IsEmpty()) Profile=TEXT("Community_")+Local;
     }
-    const TCHAR* Type=Mode==6?TEXT("SaltRunMode"):Mode==7?TEXT("SurgeMode"):Mode==8?TEXT("RelayMode"):TEXT("ArenaMode");
-    const FString Playlist=Mode==8?TEXT("CTF"):Mode==7 || Free?TEXT("DM"):MenuPlaylist();
+    const TCHAR* Type=Mode==6?TEXT("SaltRunMode"):Mode==7?TEXT("SurgeMode"):
+        Mode==8?TEXT("RelayMode"):Mode==9?TEXT("CircuitMode"):TEXT("ArenaMode");
+    const FString Playlist=Free?FString(TEXT("DM")):MenuPlaylist();
     return FString::Printf(TEXT("game=/Script/ModArena.%s?Arena=%s?Profile=%s?Mode=%s?Practice=%d?Switches=%d?Target=%d?TimeLimit=%d?Front=%s"),
         Type,*Map,*Profile,*Playlist,int(Free),ChoiceBits|(Mode==7?2:0),Scores[FMath::Clamp(GoalChoice,0,6)],
         Minutes[FMath::Clamp(TimeChoice,0,5)]*60,Host?TEXT("Room?listen"):TEXT("Match"))+

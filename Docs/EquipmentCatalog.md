@@ -13,12 +13,13 @@ In a paired review build or the current editor build, open **Mods** from setup, 
 | Salt Run | salt | Spark, Wave, Prism |
 | Surge | surge | Surge |
 | Relay | relay | Swift for courier, Bastion for warden |
+| [Circuit](Circuit.md) | circuit | Duet, Loop, Vault, Chorus, Needle, Nexus, Bloom, Wisp, Crown |
 
 In **Salt Run 1.1.0**, the shop opens for 20 seconds. Start with four credits. Use **1** for Spark (free), **2** for Wave (two credits), **3** for Prism (four credits) or **4** for 25 armor (two credits). Armor absorbs damage before health. Use up the existing pool before buying another. The shop shows the balance after each trade and explains unavailable choices.
 
 Survive to keep your kit and remaining armor when sides change. Elimination removes both. Players receive four credits for a win or two for a loss, up to ten. A kit bought this round can be exchanged at its purchase price. A carried kit has no refund value. Keeping it is free and replacing it costs the full new price. Returning to the lobby resets both sides. **RelayRooms** and older packages run Salt 1.0.0, which starts every round with Spark and only carries credits.
 
-These seven catalogs ship as compiled definitions. Activating a mode selects the catalog for play and presentation. It does not install arbitrary assets. Broader inventories, downloadable catalogs, package trust and rollback for content packs, independent cooked tests and the tournament conversion remain open.
+The current source contains eight compiled catalogs. EchoRooms includes the first seven. Activating a mode selects the catalog for play and presentation. It does not install arbitrary assets. Broader inventories, downloadable catalogs, package trust and rollback for content packs remain open.
 
 ## Action sounds
 
@@ -26,11 +27,11 @@ The server announces one sound when it accepts an action. The event carries the 
 
 The owner hears a centered cue. Other players and bots are positioned in stereo with distance falloff from 250 to 4,000 Unreal units. The listener's volume and mute settings apply. The shared limit is 16 voices, favoring louder sounds. These events use unreliable delivery so a dropped packet may omit a sound without changing gameplay.
 
-The seven catalogs use 18 action IDs, each with two original 24 kHz mono variations. The mode selects which variations are available. Lance and Glacier use the heavy variation in play. The game generates and caches each clip locally on first use. The dedicated server does not generate audio.
+The eight catalogs use 27 action IDs, each with two original 24 kHz mono variations. The mode selects which variations are available. Lance and Glacier use the heavy variation in play. The game generates and caches each clip locally on first use. The dedicated server does not generate audio.
 
 ### Verification on December 16
 
-- `Tools/TestLobby.ps1 -Case ActionAudio` checked 36 unique clips for duration, levels, fades, cache stability and similarity across 630 pairs. The largest measured correlation was 0.3511 rounded up.
+- `Tools/TestLobby.ps1 -Case ActionAudio` checked 54 unique clips for duration, levels, fades, cache stability and similarity across 1,431 pairs. The largest measured correlation was 0.3568 rounded up. The seven-catalog EchoRooms build checked 36 clips and 630 pairs.
 - `-Case ActionMixer` tested 15 windows in Unreal's offline stereo mix. It checked both directions, distance, centered playback, half volume, mute and 10 distinct sounds. The recorded mix had 719,872 frames at 48 kHz. Fixed timing is limited to review runs.
 - `Tools/TestLoadout.ps1` matched 875 owner cues to 875 accepted actions in order on five maps. See `Saved/Loadout/20261216-133544-40008`.
 - `Tools/TestGear.ps1 -ActionAudio -Port 17884` verified nine accepted actions, nine cooldown refusals, nine owner cues and nine observer cues on loopback. See `Saved/Gear/75a571695d0747a788d8f133dad9783b`. The network check verifies the events independently of the mixer check.

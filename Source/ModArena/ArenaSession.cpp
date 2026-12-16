@@ -238,7 +238,8 @@ void AArenaState::OnSnapshots()
     while(RemoteOrbs.Num()>OrbPositions.Num()) RemoteOrbs.Pop()->DestroyComponent();
     for(int i=0;i<OrbPositions.Num();++i){
         const auto& View=OrbPositions[i];
-        const FLinearColor Color=View.Kind>0 && View.Kind<ArenaCatalog::Size?
+        const FLinearColor Color=ArenaCatalog::IsCircuit(this) && View.Kind<ArenaCatalog::Size?
+            ArenaCatalog::Circuit[View.Kind].Tint:View.Kind>0 && View.Kind<ArenaCatalog::Size?
             ArenaCatalog::Base[View.Kind].Tint:FLinearColor(1,.095f,.01f);
         if(!RemoteOrbs.IsValidIndex(i)){
             auto* Orb=Panel(View.Location,FVector(24),Color,12,false);

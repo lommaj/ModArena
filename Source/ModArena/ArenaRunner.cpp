@@ -193,7 +193,7 @@ void AArenaRunner::ServerPulse_Implementation(bool Heavy)
     if(const auto* State=GetWorld()->GetGameState<AArenaState>(); State && State->BeamGame()) Heavy=true;
     const auto* MatchState=GetWorld()->GetGameState<AArenaState>();
     if(!MatchState || MatchState->bLobbyOpen || MatchState->Warmup>0 || MatchState->Winner>=0 || !Mode->AllowContact(this)) return;
-    if(!UArenaGear::Commit(this)) return;
+    if(!UArenaGear::Commit(this,Heavy)) return;
     LastAccepted=Now+UArenaGear::Delay(this,Heavy)-.01f;
     Mode->Pulse(this,Heavy);
 }

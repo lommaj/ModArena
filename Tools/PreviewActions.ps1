@@ -1,16 +1,18 @@
 #requires -Version 7.4
 [CmdletBinding()]
-param([switch]$EncodeOnly,[string]$MediaTools="$env:ProgramFiles\Virtual Desktop Streamer",
+param([switch]$EncodeOnly,[switch]$Circuit,[string]$MediaTools="$env:ProgramFiles\Virtual Desktop Streamer",
     [string]$EngineRoot="$HOME\Epic Games\UE_5.9")
 $ErrorActionPreference='Stop'
 $root=Split-Path $PSScriptRoot -Parent
 $module="$root\Binaries\Win64\UnrealEditor-ModArena.dll"
 $hash=(Get-FileHash $module).Hash
-$base="$root\Saved\ActionFilm"
+$film=if($Circuit){'Circuit'}else{'Actions'}
+$base=if($Circuit){"$root\Saved\CircuitFilm"}else{"$root\Saved\ActionFilm"}
 if(!$EncodeOnly){
     $dir=(New-Item -ItemType Directory -Force -Path "$base\$(Get-Date -Format yyyyMMdd-HHmmss)-$PID").FullName
     $log="$dir\Game.log"
     $url='/Engine/Maps/Entry?game=/Script/ModArena.ArenaMode?Arena=PumpHouse?Mode=DM?Practice=1?Front=Match'
+    if($Circuit){$url=$url.Replace('ModArena.ArenaMode','ModArena.CircuitMode')}
     $s=[Diagnostics.ProcessStartInfo]::new("$EngineRoot\Engine\Binaries\Win64\UnrealEditor-Cmd.exe")
     $s.WorkingDirectory=$root
     $s.UseShellExecute=$false
@@ -44,13 +46,20 @@ if($items.Count -ne 297 -or ($items|Where-Object Length -lt 30000) -or !(Test-Pa
 }
 $events=Get-ChildItem -LiteralPath $src -Filter '*.jsonl' -Recurse | Get-Content | ConvertFrom-Json
 $uses=($events|Where-Object event -eq gear.use).value -join ','
-if($uses -ne '0,0,1,2,2,2,3,4,5,6,6,6,6,7,8'){throw "Unexpected item order $uses. See $dir\Game.log"}
+$expected=if($Circuit){'0,1,2,3,4,5,6,7,8'}else{'0,0,1,2,2,2,3,4,5,6,6,6,6,7,8'}
+if($uses -ne $expected){throw "Unexpected item order $uses. See $dir\Game.log"}
 $font="fontfile='C\:/Windows/Fonts/segoeuib.ttf'"
 $names='PULSE','TIDE','NOVA','FLUX','COMET','VORTEX','ARC','PRISM','ECLIPSE'
 $color='52F3C9','41C6FF','FFB22B','B3F846','FF5078','AE82FF','48F1FF','DAC6FF','FFDC63'
+$title='SOUND CHECK'
+if($Circuit){
+    $title='CIRCUIT   /   MOD'
+    $names='DUET','LOOP','VAULT','CHORUS','NEEDLE','NEXUS','BLOOM','WISP','CROWN'
+    $color='47F4D5','FF698B','FFCB41','FF9140','CB88FF','47DEFF','9EF538','A8C8FF','FFAC36'
+}
 $filters=@('scale=1120:630','pad=1120:700:0:70:color=0x0C141F',
     "drawtext=$($font):text='MODARENA':fontsize=29:fontcolor=white:x=28:y=(70-th)/2",
-    "drawtext=$($font):text='SOUND CHECK':fontsize=20:fontcolor=0x94AEC2:x=214:y=(70-th)/2")
+    "drawtext=$($font):text='$title':fontsize=20:fontcolor=0x94AEC2:x=214:y=(70-th)/2")
 foreach($i in 0..8){
     $when="enable='between(n,$($i*33),$($i*33+32))'"
     $x=438+$i*32
@@ -59,7 +68,7 @@ foreach($i in 0..8){
     $filters+="drawtext=$($font):text='0$($i+1)    $($names[$i])':fontsize=28:fontcolor=0x$($color[$i]):x=w-tw-28:y=(70-th)/2:$when"
 }
 $review=(New-Item -ItemType Directory -Force -Path "$root\Saved\Reviews").FullName
-$out="$review\ModArena-Actions-$(Get-Date -Format yyyyMMdd-HHmmss).mp4"
+$out="$review\ModArena-$film-$(Get-Date -Format yyyyMMdd-HHmmss).mp4"
 $ff="$MediaTools\ffmpeg.exe"
 & $ff -n -hide_banner -loglevel error -framerate 30 -start_number 1 -i "$src\Action%04d.png" -i $audio -t 9.9 -vf ($filters -join ',') -af 'volume=6dB,apad' -c:a aac -b:a 128k -c:v libopenh264 -b:v 2900k -pix_fmt yuv420p -movflags +faststart $out
 if($LASTEXITCODE){throw 'Encoding failed. Retry with -EncodeOnly.'}

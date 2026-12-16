@@ -29,12 +29,13 @@ struct FJourney
         if(!FParse::Value(FCommandLine::Get(),TEXT("PlaylistCase="),Label) ||
            !Label.Split(TEXT("-"),&Name,&Map)) return false;
         const TArray<FString> Modes={TEXT("DM"),TEXT("TDM"),TEXT("CTF"),TEXT("INSTAGIB"),TEXT("FREEZE"),
-            TEXT("INSTAFREEZE"),TEXT("SALTRUN"),TEXT("SURGE"),TEXT("RELAY")};
+            TEXT("INSTAFREEZE"),TEXT("SALTRUN"),TEXT("SURGE"),TEXT("RELAY"),TEXT("CIRCUIT")};
         const TArray<FString> PlaylistMaps={TEXT("PumpHouse"),TEXT("Spillway"),TEXT("Foundry"),TEXT("Sunlock"),TEXT("Cableworks")};
         Mode=Modes.IndexOfByKey(Name);
         if(Mode==INDEX_NONE) return false;
-        Playlist=Mode==8?FString(TEXT("CTF")):Mode==7?FString(TEXT("DM")):Name;
-        ClassName=Mode==6?TEXT("SaltRunMode"):Mode==7?TEXT("SurgeMode"):Mode==8?TEXT("RelayMode"):TEXT("ArenaMode");
+        Playlist=Mode==8?FString(TEXT("CTF")):Mode==7 || Mode==9?FString(TEXT("DM")):Name;
+        ClassName=Mode==6?TEXT("SaltRunMode"):Mode==7?TEXT("SurgeMode"):Mode==8?TEXT("RelayMode"):
+            Mode==9?TEXT("CircuitMode"):TEXT("ArenaMode");
         const bool Fortress=Playlist=="CTF", Fixed=Mode==6 || Mode==7;
         if(Fixed && Map!=(Mode==6?TEXT("Saltworks"):TEXT("Conduit"))) return false;
         MapIndex=Fixed?0:PlaylistMaps.IndexOfByKey(Map);

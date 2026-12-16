@@ -7,6 +7,8 @@
 #include "Engine/PendingNetGame.h"
 #include "Conversion/SaltRun.h"
 #include "Conversion/RelayMode.h"
+#include "Conversion/CircuitMode.h"
+#include "Conversion/CircuitPlay.h"
 #include "Kismet/GameplayStatics.h"
 #include "Hash/Blake3.h"
 #include "Misc/PackageName.h"
@@ -26,6 +28,31 @@ const FRow Base[Size]={
     {TEXT("PRISM"),TEXT("focus"),7,995,{.82f,.69f,1},EForm::Prism,TEXT("precision"),8000,6,0,0,0,false,TEXT("/Game/Pickups/Aegis/SM_Prism")},
     {TEXT("ECLIPSE"),TEXT("field"),2,1250,{1,.76f,.08f},EForm::Eclipse,TEXT("control"),1550,7,0,0,0,false,TEXT("/Game/Pickups/Aegis/SM_Eclipse")}
 };
+static FRow CircuitRow(uint8 Slot,const TCHAR* Label,const TCHAR* Action,FLinearColor Tint,EForm Form,
+                       const TCHAR* Category,uint8 Priority,const TCHAR* Mesh)
+{
+    const auto Main=CircuitPlay::Rule(Slot);
+    return {Label,Action,Main.MaxCharge,Main.DelayMS,Tint,Form,Category,Main.Range,Priority,0,
+            Main.Value,CircuitPlay::Rule(Slot,true).Value,false,Mesh};
+}
+static_assert(int32(CircuitPlay::Count)==Size);
+const FRow Circuit[Size]={
+    CircuitRow(CircuitPlay::Duet,TEXT("DUET"),TEXT("duet"),{.025f,1.f,.73f},EForm::Duet,TEXT("paired"),0,TEXT("/Game/Pickups/Circuit/SM_Duet")),
+    CircuitRow(CircuitPlay::Loop,TEXT("LOOP"),TEXT("loop"),{1.f,.072f,.31f},EForm::Loop,TEXT("return"),2,TEXT("/Game/Pickups/Circuit/SM_Loop")),
+    CircuitRow(CircuitPlay::Vault,TEXT("VAULT"),TEXT("vault"),{1.f,.62f,.065f},EForm::Vault,TEXT("vault"),3,TEXT("/Game/Pickups/Circuit/SM_Vault")),
+    CircuitRow(CircuitPlay::Chorus,TEXT("CHORUS"),TEXT("chorus"),{1.f,.225f,.026f},EForm::Chorus,TEXT("triad"),1,TEXT("/Game/Pickups/Circuit/SM_Chorus")),
+    CircuitRow(CircuitPlay::Needle,TEXT("NEEDLE"),TEXT("needle"),{.61f,.18f,1.f},EForm::Needle,TEXT("lens"),6,TEXT("/Game/Pickups/Circuit/SM_Needle")),
+    CircuitRow(CircuitPlay::Nexus,TEXT("NEXUS"),TEXT("nexus"),{.028f,.76f,1.f},EForm::Nexus,TEXT("resonance"),5,TEXT("/Game/Pickups/Circuit/SM_Nexus")),
+    CircuitRow(CircuitPlay::Bloom,TEXT("BLOOM"),TEXT("bloom"),{.41f,1.f,.042f},EForm::Bloom,TEXT("split"),4,TEXT("/Game/Pickups/Circuit/SM_Bloom")),
+    CircuitRow(CircuitPlay::Wisp,TEXT("WISP"),TEXT("wisp"),{.56f,.78f,1.f},EForm::Wisp,TEXT("guide"),7,TEXT("/Game/Pickups/Circuit/SM_Wisp")),
+    CircuitRow(CircuitPlay::Crown,TEXT("CROWN"),TEXT("crown"),{1.f,.43f,.038f},EForm::Crown,TEXT("control"),8,TEXT("/Game/Pickups/Circuit/SM_Crown"))
+};
+
+bool IsCircuit(const AArenaState* State)
+{
+    return State && State->GameModeClass==ACircuitMode::StaticClass();
+}
+
 const FRow Salt[]={
     {TEXT("SPARK"),TEXT("spark"),0,150,{1,.27f,.025f},EForm::Spark,TEXT("starter"),8000,0,0,28,60,false,TEXT("/Game/Pickups/Salt/SM_Spark")},
     {TEXT("WAVE"),TEXT("wave"),0,150,{.015f,.56f,1},EForm::Wave,TEXT("assault"),8000,0,2,44,65,false,TEXT("/Game/Pickups/Salt/SM_Wave")},
@@ -40,11 +67,12 @@ const FRow Freeze[]={{TEXT("RIME"),TEXT("rime"),0,150,{.1f,.84f,1},EForm::Frost,
 const FRow InstaFreeze[]={{TEXT("GLACIER"),TEXT("glacier"),0,670,{.29f,.38f,1},EForm::Beam,TEXT("instant"),8000,0,0,36,105,false,TEXT("/Game/Pickups/Fixed/SM_Lance")}};
 const FRow Surge[]={{TEXT("SURGE"),TEXT("surge"),0,150,{.45f,1,.038f},EForm::Surge,TEXT("mobility"),8000,0,0,36,105,false,TEXT("/Game/Pickups/Fixed/SM_Surge")}};
 
-static const TCHAR* const PackIds[]={TEXT("arena"),TEXT("beam"),TEXT("freeze"),TEXT("instafreeze"),TEXT("salt"),TEXT("surge"),TEXT("relay")};
+static const TCHAR* const PackIds[]={TEXT("arena"),TEXT("beam"),TEXT("freeze"),TEXT("instafreeze"),TEXT("salt"),TEXT("surge"),TEXT("relay"),TEXT("circuit")};
 
 TConstArrayView<FRow> Rows(const FString& Pack)
 {
     if(Pack=="arena") return Base;
+    if(Pack=="circuit") return Circuit;
     if(Pack=="beam") return Beam;
     if(Pack=="freeze") return Freeze;
     if(Pack=="instafreeze") return InstaFreeze;
@@ -62,6 +90,7 @@ FText FRow::Name() const
 FString Profile(const AArenaState* S)
 {
     if(!S) return TEXT("none");
+    if(IsCircuit(S)) return TEXT("circuit");
     if(S->Playlist=="INSTAFREEZE") return TEXT("instafreeze");
     if(S->Playlist=="INSTAGIB") return TEXT("beam");
     if(S->Playlist=="FREEZE") return TEXT("freeze");
@@ -83,7 +112,7 @@ const FRow& View(const AArenaState* State,int32 Slot,int32 KitIndex)
 {
     const FString Pack=Profile(State);
     const auto Items=Rows(Pack);
-    const int32 Index=Pack=="arena"?Slot:KitIndex;
+    const int32 Index=(Pack=="arena" || Pack=="circuit")?Slot:KitIndex;
     if(Items.IsEmpty()) return Base[0];
     return Items[Items.IsValidIndex(Index)?Index:0];
 }
@@ -123,6 +152,14 @@ static FString Fingerprint(const FString& Pack,TConstArrayView<FRow> Items)
             R.Action,R.Label,R.Category,uint32(R.Form),R.Collector?R.Collector:TEXT("generated"),
             uint32(R.MaxCharge),uint32(R.DelayMS),uint32(R.BotRange),uint32(R.Priority),
             uint32(R.Cost),uint32(R.Primary),uint32(R.Secondary),int32(R.Cross),*R.Tint.ToFColor(true).ToHex());
+    }
+    if(Pack=="circuit"){
+        // Include timing, resources and area behavior for both actions.
+        for(uint8 I=0;I<Size;++I) for(bool Alt:{false,true}){
+            const auto R=CircuitPlay::Rule(I,Alt);
+            Canonical+=FString::Printf(TEXT("|%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d"),
+                R.MaxCharge,R.Cost,R.DelayMS,R.Value,R.Count,R.Range,R.Radius,R.Area,R.Steps,R.Speed,int32(Alt));
+        }
     }
     FTCHARToUTF8 Bytes(*Canonical);
     return LexToString(FBlake3::HashBuffer(Bytes.Get(),Bytes.Length()));

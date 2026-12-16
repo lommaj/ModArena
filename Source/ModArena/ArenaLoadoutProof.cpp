@@ -1,6 +1,7 @@
 #include "ArenaMode.h"
 #if WITH_EDITOR
 #include "ArenaCatalog.h"
+#include "Conversion/CircuitPlay.h"
 #include "Audio.h"
 #include "AudioDevice.h"
 #include "Misc/FileHelper.h"
@@ -28,6 +29,12 @@ const TCHAR* const Meshes[Count]={
     TEXT("SM_Vortex"),TEXT("SM_Arc"),TEXT("SM_Prism"),TEXT("SM_Eclipse")
 };
 
+const TCHAR* Model(const AArenaState* State,int32 Slot)
+{
+    static const TCHAR* const CircuitMeshes[Count]={TEXT("SM_Duet"),TEXT("SM_Loop"),TEXT("SM_Vault"),TEXT("SM_Chorus"),TEXT("SM_Needle"),TEXT("SM_Nexus"),TEXT("SM_Bloom"),TEXT("SM_Wisp"),TEXT("SM_Crown")};
+    return ArenaCatalog::IsCircuit(State)?CircuitMeshes[Slot]:Meshes[Slot];
+}
+
 bool HasModel(AArenaRunner* P,const UArenaGear* Gear,int32 Slot)
 {
     if(Gear->DisplaySlot()!=Slot || Gear->ConfirmedSlot()!=Slot) return false;
@@ -35,7 +42,7 @@ bool HasModel(AArenaRunner* P,const UArenaGear* Gear,int32 Slot)
     int32 Visible=0;
     for(auto* Part:Parts){
         if(!Part->IsVisible() || !Part->IsAttachedTo(P->Eyes) || !Part->GetStaticMesh()) continue;
-        if(Part->GetStaticMesh()->GetName()!=Meshes[Slot] || !Part->IsRegistered() ||
+        if(Part->GetStaticMesh()->GetName()!=Model(P->GetWorld()->GetGameState<AArenaState>(),Slot) || !Part->IsRegistered() ||
            !Part->GetAttachParent()->IsVisible() || Part->GetMaterialIndex(TEXT("Ion"))==INDEX_NONE) return false;
         ++Visible;
     }
@@ -49,7 +56,7 @@ bool FloorModel(AArenaState& S,int32 Slot,bool Available)
     const FVector Point=ArenaGear::Point(S.Layout,Slot-1);
     for(auto* Part:Parts){
         if(!Part->ComponentHasTag(TEXT("ArenaCollector")) || !Part->GetStaticMesh() ||
-           Part->GetStaticMesh()->GetName()!=Meshes[Slot]) continue;
+           Part->GetStaticMesh()->GetName()!=Model(&S,Slot)) continue;
         auto* Parent=Part->GetAttachParent();
         if(!Part->IsRegistered() || !Parent || Part->bOwnerNoSee || Part->bOnlyOwnerSee ||
            Part->IsVisible()!=Available || Parent->IsVisible()!=Available ||
@@ -97,6 +104,7 @@ void Check(AArenaState& S,float Dt)
     static int32 Slot=0,Uses=0,Before=0;
     static float Age=0,Wait=0,Accepted=-1;
     static FKey Held;
+    static bool Secondary=false;
     const FKey Keys[]={EKeys::One,EKeys::Two,EKeys::Three,EKeys::Four,EKeys::Five,
         EKeys::Six,EKeys::Seven,EKeys::Eight,EKeys::Nine};
     auto* PC=S.GetWorld()->GetFirstPlayerController();
@@ -124,10 +132,15 @@ void Check(AArenaState& S,float Dt)
         P->GetCharacterMovement()->StopMovementImmediately();
         P->SetActorLocation(Positions[Index],false,nullptr,ETeleportType::TeleportPhysics);
     };
-    const bool Infinite=Slot==0 || Slot==3;
+    const bool Circuit=ArenaCatalog::IsCircuit(&S);
+    static const bool Alternate=FParse::Param(FCommandLine::Get(),TEXT("CircuitAlt"));
+    const auto& Entry=ArenaCatalog::View(&S,Slot,0);
+    const bool Infinite=Entry.MaxCharge==0;
+    const auto Rule=CircuitPlay::Rule(Slot,Alternate);
+    const int32 Cost=Secondary?int32(Rule.Cost):1;
     auto Complete=[&](){
         UE_LOG(LogTemp,Display,TEXT("LOADOUT verified key=%d mesh=%s uses=%d remaining=%d"),
-            Slot+1,Meshes[Slot],Uses,Gear->Charges(Slot));
+            Slot+1,Model(&S,Slot),Uses,Gear->Charges(Slot));
         if(Slot==Count-1){
             UE_LOG(LogTemp,Display,TEXT("LOADOUT passed map=%s time=%.2f"),*S.Layout,Age);
             Step=EStep::Done;
@@ -153,7 +166,7 @@ void Check(AArenaState& S,float Dt)
     case EStep::Collect:
         if(Wait<.1f) return;
         if(!HasModel(P,Gear,0)) return Fail(TEXT("unexpected automatic equip"));
-        if(Gear->Charges(Slot)!=(Infinite?-1:int32(ArenaCatalog::Base[Slot].MaxCharge))) return Fail(TEXT("missing grant"));
+        if(Gear->Charges(Slot)!=(Infinite?-1:int32(Entry.MaxCharge))) return Fail(TEXT("missing grant"));
         if(!FloorModel(S,Slot,false)) return Fail(TEXT("pickup mesh still visible"));
         UE_LOG(LogTemp,Display,TEXT("LOADOUT collected key=%d charges=%d"),Slot+1,Gear->Charges(Slot));
         if(Slot<Count-1){
@@ -219,8 +232,13 @@ void Check(AArenaState& S,float Dt)
         if(Beat>=6 && !HasModel(P,Gear,Slot)) return Fail(TEXT("film equipped item"));
         const double T=Frame/double(Frames);
         PC->SetControlRotation(FRotator(-3.+3.*FMath::Sin(UE_TWO_PI*T),-18.*FMath::Cos(UE_TWO_PI*T),0));
-        if(Beat==9 || (Slot==0 && Beat==17) || (Slot==2 && (Beat==13 || Beat==17)) ||
-           (Slot==6 && (Beat==12 || Beat==15 || Beat==18))){
+        if(Circuit){
+            if(Beat==9){
+                Held=Slot==2 || Slot==5 || Slot==6 || Slot==7?EKeys::RightMouseButton:EKeys::LeftMouseButton;
+                Key(Held,true);
+            }
+        }else if(Beat==9 || (Slot==0 && Beat==17) || (Slot==2 && (Beat==13 || Beat==17)) ||
+                 (Slot==6 && (Beat==12 || Beat==15 || Beat==18))){
             Key(EKeys::LeftMouseButton,true);
             Held=EKeys::LeftMouseButton;
         }
@@ -259,14 +277,31 @@ void Check(AArenaState& S,float Dt)
         if(!HasModel(P,Gear,Slot)) return Fail(TEXT("selection changed"));
         Before=Gear->Charges(Slot);
         Accepted=P->LastAccepted;
-        Tap(EKeys::LeftMouseButton,Before==0?EStep::Dry:EStep::Use);
+        Secondary=Circuit && Alternate && (Infinite || Before>=Rule.Cost);
+        if(Circuit && Alternate && Slot==CircuitPlay::Nexus){
+            // Send a real primary input down the same clear lane after the first
+            // orb's recovery. The last single charge also has to use primary.
+            if(!Uses){
+                const FVector Eye=P->Eyes->GetComponentLocation();
+                FCollisionQueryParams Q(SCENE_QUERY_STAT(CircuitLane),false,P);
+                bool Clear=false;
+                for(int Yaw=0;Yaw<360 && !Clear;Yaw+=15){
+                    const FRotator View(0,Yaw,0);
+                    Clear=!S.GetWorld()->LineTraceTestByChannel(Eye,Eye+View.Vector()*800.,ECC_Visibility,Q);
+                    if(Clear) PC->SetControlRotation(View);
+                }
+                if(!Clear) return Fail(TEXT("no clear Nexus lane"));
+            }
+            if(Uses==1) Secondary=false;
+        }
+        Tap(Secondary?EKeys::RightMouseButton:EKeys::LeftMouseButton,Before==0?EStep::Dry:EStep::Use);
         break;
     case EStep::Use:
         if(P->LastAccepted<=Accepted) return;
         if(P->NextPulse<=0 || P->LastAccepted<=S.GetWorld()->GetTimeSeconds() ||
-           !FMath::IsNearlyEqual(P->NextPulse,ArenaCatalog::Base[Slot].DelayMS*.001f,Dt*1.1f))
+           !FMath::IsNearlyEqual(P->NextPulse,(Secondary?Rule.DelayMS:Entry.DelayMS)*.001f,Dt*1.1f))
             return Fail(TEXT("cooldown duration"));
-        if(Gear->Charges(Slot)!=(Infinite?-1:Before-1)) return Fail(TEXT("incorrect charge use"));
+        if(Gear->Charges(Slot)!=(Infinite?-1:Before-Cost)) return Fail(TEXT("incorrect charge use"));
         ++Uses;
         Accepted=P->LastAccepted;
         if(Uses==1) Next(EStep::Retry);
@@ -280,12 +315,12 @@ void Check(AArenaState& S,float Dt)
         break;
     case EStep::Cooldown:
         if(Wait<3*Dt) return;
-        if(P->LastAccepted!=Accepted || Gear->Charges(Slot)!=(Infinite?-1:Before-1))
+        if(P->LastAccepted!=Accepted || Gear->Charges(Slot)!=(Infinite?-1:Before-Cost))
             return Fail(TEXT("cooldown bypass"));
         Next(EStep::Ready);
         break;
     case EStep::Dry:
-        if(Wait<.1f) return;
+        if(Wait<(Circuit && Slot==CircuitPlay::Crown?2.f:.1f)) return;
         if(Gear->Charges(Slot)!=0 || P->LastAccepted!=Accepted || !HasModel(P,Gear,0)) return Fail(TEXT("empty fallback"));
         Complete();
         break;

@@ -29,6 +29,15 @@ struct FPalette
 FPalette Palette(EForm Form)
 {
     switch(Form){
+    case EForm::Duet: return {ArenaCatalog::Circuit[0].Tint,{.018f,.39f,.34f},2,8,2.1,2.45};
+    case EForm::Loop: return {ArenaCatalog::Circuit[1].Tint,{.64f,.024f,.17f},5,9,2.1,2.45};
+    case EForm::Vault: return {ArenaCatalog::Circuit[2].Tint,{.89f,.39f,.021f},6,6,2.1,2.45};
+    case EForm::Chorus: return {ArenaCatalog::Circuit[3].Tint,{.86f,.099f,.018f},3,6,2.1,2.45};
+    case EForm::Needle: return {ArenaCatalog::Circuit[4].Tint,{.31f,.068f,.64f},3,3,2.1,2.45};
+    case EForm::Nexus: return {ArenaCatalog::Circuit[5].Tint,{.025f,.31f,.71f},4,8,2.1,2.45};
+    case EForm::Bloom: return {ArenaCatalog::Circuit[6].Tint,{.14f,.53f,.047f},5,5,2.1,2.45};
+    case EForm::Wisp: return {ArenaCatalog::Circuit[7].Tint,{.29f,.48f,.75f},7,7,2.1,2.45};
+    case EForm::Crown: return {ArenaCatalog::Circuit[8].Tint,{.62f,.24f,.031f},9,12,2.1,2.45};
     case EForm::Frost: return {{.10f,.84f,1.f},{.45f,.63f,.99f},6,6,2.12,2.78};
     case EForm::Courier:return {{.02f,.95f,.66f},{.22f,.39f,.47f},3,5,1.8,2.72};
     case EForm::Warden:return {{1,.68f,.12f},{.64f,.34f,.12f},4,8,2.98,3.12};
@@ -303,7 +312,7 @@ void PaintCore(UObject* Owner,UMaterialInterface* Alloy,const FPalette& Style,UM
 UProceduralMeshComponent* CreateArenaCore(AArenaState* State,uint8 Slot)
 {
     using namespace ArenaView;
-    const auto& Entry=ArenaCatalog::Base[Slot<ArenaCatalog::Size?Slot:0];
+    const auto& Entry=ArenaCatalog::View(State,Slot,0);
     auto* Mesh=CollectorMesh(Entry);
     const auto Form=Entry.Form;
     const FPalette Style=Palette(Form);

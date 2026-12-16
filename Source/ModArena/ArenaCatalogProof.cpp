@@ -24,6 +24,7 @@ static const FCase Route[]={
     {4,TEXT("freeze"),TEXT("rime"),nullptr},
     {5,TEXT("instafreeze"),TEXT("glacier"),nullptr},
     {7,TEXT("surge"),TEXT("surge"),nullptr},
+    {9,TEXT("circuit"),TEXT("duet"),nullptr},
     {0,TEXT("arena"),TEXT("pulse"),nullptr}
 };
 enum class EStep { Setup, Browse, Activate, Launch, Inspect, Switch, Upgrade, Support, LiveSalt, Pause, Leave, Return, Done };
@@ -174,7 +175,7 @@ void Tick(AArenaState& S,float Dt)
            !S.BotCards.IsEmpty() || !S.Snapshot.IsEmpty() || !S.OrbPositions.IsEmpty()) return Fail(TEXT("old room"));
         if(SoundRun && !Index && ShopIndex++<2){Go(EStep::Setup);break;}
         if(++Index<UE_ARRAY_COUNT(Route)){Go(EStep::Setup);break;}
-        UE_LOG(LogTemp,Display,TEXT("PACK passed rooms=7 forms=10"));
+        UE_LOG(LogTemp,Display,TEXT("PACK passed rooms=8 forms=11"));
         Go(EStep::Done);
         FPlatformMisc::RequestExit(false);
         break;

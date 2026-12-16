@@ -1,6 +1,7 @@
 #include "ArenaGear.h"
 #include "ArenaMode.h"
 #include "ArenaCatalog.h"
+#include "Conversion/CircuitPlay.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/Engine.h"
 #include "Engine/StaticMesh.h"
@@ -25,7 +26,7 @@ constexpr float RespawnSeconds=12.f;
 bool Enabled(const AArenaState* S)
 {
     return S && S->Ready && S->bFromLobby && !S->bLobbyOpen && S->Winner<0 &&
-           S->GameModeClass==AArenaMode::StaticClass() && S->Rules.Title!="SURGE" &&
+           (S->GameModeClass==AArenaMode::StaticClass() || ArenaCatalog::IsCircuit(S)) && S->Rules.Title!="SURGE" &&
            (S->Playlist=="DM" || S->Playlist=="TDM" || S->Playlist=="CTF") &&
            (S->Layout=="Foundry" || S->Layout=="PumpHouse" || S->Layout=="Spillway" ||
             S->Layout=="Sunlock" || S->Layout=="Cableworks");
@@ -100,10 +101,10 @@ UStaticMeshComponent* CreateArmor(AArenaState* State)
     return Part;
 }
 
-bool Give(FArenaGearState& Bag,uint8 Slot)
+bool Give(FArenaGearState& Bag,uint8 Slot,bool Circuit=false)
 {
     if(!Slot || Slot>=Slots) return false;
-    const uint8 Max=ArenaCatalog::Base[Slot].MaxCharge;
+    const uint8 Max=(Circuit?ArenaCatalog::Circuit:ArenaCatalog::Base)[Slot].MaxCharge;
     if((Bag.Owned&(1<<Slot)) && Bag.Charge[Slot]>=Max) return false;
     Bag.Owned|=1<<Slot;
     Bag.Charge[Slot]=Max;
@@ -193,16 +194,16 @@ int32 UArenaGear::Absorb(AArenaRunner* Hero,int32 Damage)
     return HealthDamage;
 }
 
-static int32 Remaining(const FArenaGearState& Bag,uint8 Slot)
+static int32 Remaining(const FArenaGearState& Bag,uint8 Slot,bool Circuit=false)
 {
     if(Slot>=ArenaGear::Slots) return 0;
     if(!(Bag.Owned&(1<<Slot))) return 0;
-    return ArenaCatalog::Base[Slot].MaxCharge?int32(Bag.Charge[Slot]):-1;
+    return (Circuit?ArenaCatalog::Circuit:ArenaCatalog::Base)[Slot].MaxCharge?int32(Bag.Charge[Slot]):-1;
 }
 
 int32 UArenaGear::Charges(uint8 Slot) const
 {
-    return Remaining(GetOwner()->HasAuthority()?Inventory:Local,Slot);
+    return Remaining(GetOwner()->HasAuthority()?Inventory:Local,Slot,ArenaCatalog::IsCircuit(GetWorld()->GetGameState<AArenaState>()));
 }
 
 float UArenaGear::Delay(const AArenaRunner* Hero,bool Heavy)
@@ -210,18 +211,20 @@ float UArenaGear::Delay(const AArenaRunner* Hero,bool Heavy)
     const auto* Gear=Hero->FindComponentByClass<UArenaGear>();
     const uint8 Slot=Gear?(Hero->HasAuthority()?Gear->Equipped:Gear->Local.Selected):0;
     const auto* State=Hero->GetWorld()->GetGameState<AArenaState>();
+    if(ArenaCatalog::IsCircuit(State)) return CircuitPlay::Rule(Slot,Heavy).DelayMS*.001f;
     const auto& Active=ArenaCatalog::View(State,Slot,ArenaCatalog::Kit(Hero));
     if(Heavy && (!Slot || Active.Priority==0)) return .67f;
     return Active.DelayMS*.001f;
 }
 
-uint8 ArenaGear::PickForBot(const FArenaGearState& Bag,double Distance)
+uint8 ArenaGear::PickForBot(const FArenaGearState& Bag,double Distance,bool Circuit)
 {
+    const auto* Items=Circuit?ArenaCatalog::Circuit:ArenaCatalog::Base;
     // Pulse remains a usable fallback even if every carried upgrade is out of range.
     uint8 Best=0;
     for(uint8 Slot=1;Slot<ArenaCatalog::Size;++Slot){
-        const auto& Item=ArenaCatalog::Base[Slot];
-        if(Item.Priority>ArenaCatalog::Base[Best].Priority && Distance<=Item.BotRange && Remaining(Bag,Slot)!=0)
+        const auto& Item=Items[Slot];
+        if(Item.Priority>Items[Best].Priority && Distance<=Item.BotRange && Remaining(Bag,Slot,Circuit)!=0)
             Best=Slot;
     }
     return Best;
@@ -232,7 +235,7 @@ void UArenaGear::SelectForBot(double Distance)
     auto* Hero=Cast<AArenaRunner>(GetOwner());
     if(!Hero || !Hero->HasAuthority() || !Hero->Scorecard() || !Hero->Scorecard()->IsABot() ||
        !ArenaGear::Eligible(Hero,GetWorld()->GetGameState<AArenaState>())) return;
-    const uint8 Pick=ArenaGear::PickForBot(Inventory,Distance);
+    const uint8 Pick=ArenaGear::PickForBot(Inventory,Distance,ArenaCatalog::IsCircuit(GetWorld()->GetGameState<AArenaState>()));
     if(ArenaGear::Choose(Inventory,Pick)){
         Equipped=Inventory.Selected;
         ReceiveInventory();
@@ -264,7 +267,7 @@ bool UArenaGearPool::BotDetour(ACharacter* Pawn,FVector& Goal,float Dt,FArenaBot
         if(Rig) Q.AddIgnoredActor(Rig);
         const double RemainingRoute=FVector::Dist2D(At,Goal);
         for(uint8 I=1;I<ArenaGear::Slots;++I){
-            if((Trip.Slot && I!=Trip.Slot) || !(Available&(1<<I)) || Remaining(*DuelBag,I)!=0) continue;
+            if((Trip.Slot && I!=Trip.Slot) || !(Available&(1<<I)) || Remaining(*DuelBag,I,ArenaCatalog::IsCircuit(S))!=0) continue;
             const FVector Item=ArenaGear::Point(S->Layout,I-1);
             const FVector Delta=Item-At;
             if(FMath::Abs(Delta.Z)>65 || (Delta|Heading)<0 || (Capture && Delta.Size2D()>RemainingRoute)) continue;
@@ -280,27 +283,33 @@ bool UArenaGearPool::BotDetour(ACharacter* Pawn,FVector& Goal,float Dt,FArenaBot
     return true;
 }
 
-bool ArenaGear::Spend(FArenaGearState& Bag)
+bool ArenaGear::Spend(FArenaGearState& Bag,bool Circuit,bool Alternate)
 {
     const uint8 Slot=Bag.Selected;
-    if(Remaining(Bag,Slot)==0){
+    if(Remaining(Bag,Slot,Circuit)==0){
         Choose(Bag,0);
         return false;
     }
+    if(Circuit) return CircuitPlay::Spend(Slot,Alternate,Bag.Charge[Slot]);
     if(ArenaCatalog::Base[Slot].MaxCharge) --Bag.Charge[Slot];
     return true;
 }
 
-bool UArenaGear::Commit(AArenaRunner* Hero)
+bool UArenaGear::Commit(AArenaRunner* Hero,bool Alternate)
 {
     auto* Gear=Hero->FindComponentByClass<UArenaGear>();
+    const bool Circuit=ArenaCatalog::IsCircuit(Hero->GetWorld()->GetGameState<AArenaState>());
+    if(Circuit){
+        const auto* Mode=Hero->GetWorld()->GetAuthGameMode<AArenaMode>();
+        if(!Gear || !Mode || !Mode->CircuitCapacity(Gear->Equipped,Alternate)) return false;
+    }
     if(!Gear || !Gear->Equipped) return true;
     auto& Bag=Gear->Inventory;
     const uint8 Slot=Gear->Equipped;
     if(!Hero->HasAuthority() || Slot>=ArenaGear::Slots || Bag.Selected!=Slot ||
         !(Bag.Owned&(1<<Slot)) || !ArenaGear::Eligible(Hero,Hero->GetWorld()->GetGameState<AArenaState>())) return false;
-    if(!ArenaCatalog::Base[Slot].MaxCharge) return true;
-    const bool Charged=ArenaGear::Spend(Bag);
+    if(!Circuit && !ArenaCatalog::Base[Slot].MaxCharge) return true;
+    const bool Charged=ArenaGear::Spend(Bag,Circuit,Alternate);
     Gear->Equipped=Bag.Selected;
     Gear->ReceiveInventory();
     Hero->ForceNetUpdate();
@@ -309,7 +318,7 @@ bool UArenaGear::Commit(AArenaRunner* Hero)
 
 bool UArenaGear::Grant(uint8 Slot)
 {
-    if(!GetOwner()->HasAuthority() || !ArenaGear::Give(Inventory,Slot)) return false;
+    if(!GetOwner()->HasAuthority() || !ArenaGear::Give(Inventory,Slot,ArenaCatalog::IsCircuit(GetWorld()->GetGameState<AArenaState>()))) return false;
     ReceiveInventory();
     GetOwner()->ForceNetUpdate();
     return true;
@@ -379,11 +388,12 @@ bool UArenaGear::Draw(AArenaHUD* HUD,AArenaRunner* Hero,const AArenaState* State
         HUD->DrawRect(Ink,304*S,Y-39*S,158*S,32*S);
         HUD->DrawText(FString::Printf(TEXT("AEGIS   +%d"),Gear->ArmorGained),Mint,320*S,Y-33*S,GEngine->GetMediumFont(),1.2f*S);
     }
+    const auto* Items=ArenaCatalog::IsCircuit(State)?ArenaCatalog::Circuit:ArenaCatalog::Base;
     HUD->DrawRect(Ink,X,Y,280*S,84*S);
     for(int32 I=0;I<ArenaGear::Slots;++I){
         const bool Selected=Gear->Local.Selected==I,Owned=(Gear->Local.Owned&(1<<I))!=0;
         const float At=X+(7+30*I)*S;
-        const auto Color=ArenaCatalog::Base[I].Tint;
+        const auto Color=Items[I].Tint;
         HUD->DrawRect(Selected?Color:FLinearColor(.022f,.036f,.06f),At,Y+8*S,26*S,32*S);
         if(Owned) HUD->DrawRect(Color,At,Y+40*S,26*S,2*S);
         HUD->DrawText(FString::FromInt(I+1),Selected?Ink:Owned?Pale:Dim,At+8*S,Y+15*S,GEngine->GetMediumFont(),1.1f*S);
@@ -391,9 +401,9 @@ bool UArenaGear::Draw(AArenaHUD* HUD,AArenaRunner* Hero,const AArenaState* State
     const bool Added=Gear->CueLeft>0;
     const int Current=Gear->Local.Selected;
     const int Count=Gear->Charges(Current);
-    const FString Detail=Added?FString::Printf(TEXT("GOT %s    /    %d TO EQUIP"),*ArenaCatalog::Base[Gear->Recent].Name().ToString(),Gear->Recent+1):
-        FString::Printf(TEXT("%s    /    %s     Q  LAST"),*ArenaCatalog::Base[Current].Name().ToString(),Count<0?TEXT("UNLIMITED"):*FString::FromInt(Count));
-    HUD->DrawText(Detail,Added?ArenaCatalog::Base[Gear->Recent].Tint:Pale,X+14*S,Y+54*S,GEngine->GetMediumFont(),1.03f*S);
+    const FString Detail=Added?FString::Printf(TEXT("GOT %s    /    %d TO EQUIP"),*Items[Gear->Recent].Name().ToString(),Gear->Recent+1):
+        FString::Printf(TEXT("%s    /    %s     Q  LAST"),*Items[Current].Name().ToString(),Count<0?TEXT("UNLIMITED"):*FString::FromInt(Count));
+    HUD->DrawText(Detail,Added?Items[Gear->Recent].Tint:Pale,X+14*S,Y+54*S,GEngine->GetMediumFont(),1.03f*S);
     return true;
 }
 
@@ -469,7 +479,7 @@ void UArenaGearPool::TickComponent(float Dt,ELevelTick Type,FActorComponentTickF
                 auto& Bot=Mode->Stats[Id];
                 if(!IsValid(Guide) || Bot.HP<=0 || !S->BotCards.IsValidIndex(Id) ||
                    FVector::DistSquared(Guide->GetActorLocation(),Center)>106.*106.) continue;
-                const int32 Value=Armor?ArenaGear::Recharge(Bot.Bag):ArenaGear::Give(Bot.Bag,Slot)?int32(Slot):0;
+                const int32 Value=Armor?ArenaGear::Recharge(Bot.Bag):ArenaGear::Give(Bot.Bag,Slot,ArenaCatalog::IsCircuit(S))?int32(Slot):0;
                 if(!Value) continue;
                 if(Armor) bArmorAvailable=false;
                 else Available&=~Bit;

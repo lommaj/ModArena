@@ -4,7 +4,7 @@
 [CmdletBinding()]
 param(
     [string]$EngineRoot="$HOME\Epic Games\UE_5.9",
-    [ValidateSet('salt','relay')][string]$Pack='salt',
+    [ValidateSet('salt','relay','circuit')][string]$Pack='salt',
     [ValidateRange(1024,65535)][int]$Port=19481,
     [ValidateRange(30,180)][int]$TimeoutSeconds=60
 )
@@ -15,7 +15,9 @@ $binary="$root\Binaries\Win64\UnrealEditor-ModArena.dll"
 if(!(Test-Path -LiteralPath $exe -PathType Leaf)){throw "Missing $exe"}
 if(Get-NetUDPEndpoint -LocalPort $Port -ErrorAction SilentlyContinue){throw "UDP $Port is occupied"}
 $Pack=$Pack.ToLowerInvariant()
-if($Pack -eq 'relay'){
+if($Pack -eq 'circuit'){
+    $version='1.0.0';$class='CircuitMode';$playlist='DM';$arena='Foundry';$other='salt'
+}elseif($Pack -eq 'relay'){
     $version='1.1.0';$class='RelayMode';$playlist='CTF';$arena='Sunlock';$other='salt'
 }else{
     $version='1.1.0';$class='SaltRunMode';$playlist='SALTRUN';$arena='Saltworks';$other='relay'
@@ -83,7 +85,7 @@ function Assert-CatalogLogins([string]$ServerText){
         $fields
     }
     $stock=$samples[3]
-    foreach($key in 'ArenaEquipment','ArenaKit_salt','ArenaKit_relay'){
+    foreach($key in 'ArenaEquipment','ArenaKit_salt','ArenaKit_relay',"ArenaKit_$Pack"){
         if(!$stock[$key]){throw "Missing stock digest $key"}
     }
     for($i=0;$i -lt 3;$i++){

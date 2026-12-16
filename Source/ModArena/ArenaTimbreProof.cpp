@@ -94,7 +94,7 @@ bool FArenaActionAudioTest::RunTest(const FString& Parameters)
     TArray<FTimbreClip> Clips;
     TSet<FString> Actions;
     TSet<FBlake3Hash> Hashes;
-    const TCHAR* Packs[]={TEXT("arena"),TEXT("beam"),TEXT("freeze"),TEXT("instafreeze"),TEXT("salt"),TEXT("surge"),TEXT("relay")};
+    const TCHAR* Packs[]={TEXT("arena"),TEXT("beam"),TEXT("freeze"),TEXT("instafreeze"),TEXT("salt"),TEXT("surge"),TEXT("relay"),TEXT("circuit")};
     for(const TCHAR* Pack:Packs){
         const auto Rows=ArenaCatalog::Rows(Pack);
         TestTrue(FString(Pack)+TEXT(" has a catalog"),!Rows.IsEmpty());
@@ -123,9 +123,9 @@ bool FArenaActionAudioTest::RunTest(const FString& Parameters)
             }
         }
     }
-    TestEqual(TEXT("Distinct action IDs"),Actions.Num(),18);
-    TestEqual(TEXT("All primary and alternate clips"),Clips.Num(),36);
-    TestEqual(TEXT("Distinct PCM hashes"),Hashes.Num(),36);
+    TestEqual(TEXT("Distinct action IDs"),Actions.Num(),27);
+    TestEqual(TEXT("All primary and alternate clips"),Clips.Num(),54);
+    TestEqual(TEXT("Distinct PCM hashes"),Hashes.Num(),54);
     for(bool Alternate:{false,true}){
         for(const TCHAR* Invalid:{TEXT(""),TEXT("unregistered"),TEXT("PULSE"),TEXT("pulse ")}){
             TestTrue(FString::Printf(TEXT("Reject '%s' alternate=%d"),Invalid,int32(Alternate)),

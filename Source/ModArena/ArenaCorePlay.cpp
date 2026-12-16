@@ -1,6 +1,7 @@
 #include "ArenaMode.h"
 #include "ArenaGear.h"
 #include "ArenaCatalog.h"
+#include "Conversion/CircuitPlay.h"
 #include "GoreLab.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Components/StaticMeshComponent.h"
@@ -13,6 +14,38 @@ enum ESlot : uint8 { Pulse, Tide, Nova, Flux, Comet, Vortex, Arc, Prism, Eclipse
 constexpr double Step=1./120.;
 constexpr int MaxOrbs=64;
 static_assert(Eclipse+1==ArenaCatalog::Size);
+static_assert(CircuitPlay::Count==ArenaCatalog::Size && CircuitPlay::Step==Step);
+
+// Circuit flights stay separate from the base catalog even when the slot
+// number is shared. Children inherit ownership and life, never a visual.
+struct FCircuitOrb
+{
+    CircuitPlay::FFlight Path;
+    TWeakObjectPtr<ACharacter> Owner;
+    TWeakObjectPtr<UArenaGear> Gear;
+    uint32 Life=0;
+    TWeakObjectPtr<UStaticMeshComponent> Visual;
+
+    void Retire()
+    {
+        if(auto* Shape=Visual.Get()) Shape->DestroyComponent();
+        Visual.Reset();
+    }
+    void Present(AArenaMode& Mode)
+    {
+        if(Mode.GetNetMode()==NM_DedicatedServer) return;
+        auto* Shape=Visual.Get();
+        if(!Shape){
+            const auto Tint=ArenaCatalog::View(Mode.Match,Path.Kind,0).Tint;
+            Shape=Mode.Panel(Path.At,FVector(Path.Kind==CircuitPlay::Crown?36.:24.),Tint,11,false);
+            if(!Shape) return;
+            Shape->SetStaticMesh(Mode.Match->Sphere);
+            Visual=Shape;
+        }
+        Shape->SetWorldLocation(Path.At);
+        if(Path.Field) Shape->SetWorldScale3D(FVector(.75));
+    }
+};
 
 struct FMoving
 {
@@ -101,6 +134,40 @@ int32 Around(AArenaMode& Mode,ACharacter* Owner,FVector Center,double Range,int3
 struct FArenaCoreSim
 {
     TArray<ArenaCorePlay::FMoving> Moving;
+    TArray<ArenaCorePlay::FCircuitOrb> Circuit;
+    bool UpdatingCircuit=false;
+
+    bool RoomFor(uint8 Slot,bool Alternate) const
+    {
+        if(Slot>=CircuitPlay::Count || UpdatingCircuit) return false;
+        const auto R=CircuitPlay::Rule(Slot,Alternate);
+        if(!R.Steps) return true;
+        // Reserve the eventual fan at launch, so a full arena cannot truncate
+        // a split after the player's charge has already been consumed.
+        CircuitPlay::FFlight Launch;
+        Launch.Kind=Slot;
+        Launch.Alternate=Alternate;
+        int32 Reserved=Moving.Num()+R.Count*FMath::Max(1,Launch.Children());
+        for(const auto& Orb:Circuit) Reserved+=FMath::Max(1,Orb.Path.Children());
+        return Reserved<=ArenaCorePlay::MaxOrbs;
+    }
+
+    // Only the same owner's current life can energize a live Nexus. Select
+    // the closest one along the ray, independent of removal-by-swap order.
+    int32 NexusOnLine(const ACharacter* Who,uint32 Life,FVector From,FVector To) const
+    {
+        int32 Found=INDEX_NONE;
+        double Best=0;
+        for(int32 I=0;I<Circuit.Num();++I){
+            const auto& Orb=Circuit[I];
+            const auto& P=Orb.Path;
+            if(Orb.Owner.Get()!=Who || Orb.Life!=Life || P.Kind!=CircuitPlay::Nexus ||
+               !P.Alternate || P.StepsLeft<=0 || !CircuitPlay::Intersects(From,To,P.At)) continue;
+            const double Along=FVector::DotProduct(P.At-From,To-From);
+            if(Found==INDEX_NONE || Along<Best){Found=I; Best=Along;}
+        }
+        return Found;
+    }
     double Carry=0;
     int32 TakeSteps(float Dt)
     {
@@ -111,10 +178,16 @@ struct FArenaCoreSim
     }
 };
 
+bool AArenaMode::CircuitCapacity(uint8 Slot,bool Alternate) const
+{
+    return Slot<CircuitPlay::Count && (!CoreSim || CoreSim->RoomFor(Slot,Alternate));
+}
+
 bool AArenaMode::PlayCore(ACharacter* Who,uint8 Core,bool Heavy,FVector Start,FVector Aim)
 {
     using namespace ArenaCorePlay;
-    if(!Core || Core>Eclipse) return false;
+    const bool IsCircuit=Match && ArenaCatalog::Profile(Match)==TEXT("circuit");
+    if(!IsCircuit && (!Core || Core>Eclipse)) return false;
     if(!HasAuthority() || !Match || Match->bLobbyOpen || Match->Winner>=0 || Match->Warmup>0 ||
        !IsValid(Who)) return true;
     auto* Hero=Cast<AArenaRunner>(Who);
@@ -124,12 +197,75 @@ bool AArenaMode::PlayCore(ACharacter* Who,uint8 Core,bool Heavy,FVector Start,FV
     }else if(!Stats.IsValidIndex(Bot) || Stats[Bot].HP<=0) return true;
     // A fan, field or bouncing effect can resolve repeatedly. Only its
     // initial activation owns the sound and consumes a voice.
-    if(Core==Comet || Core==Vortex || Core==Eclipse){
+    auto* CircuitGear=IsCircuit && Hero?Hero->FindComponentByClass<UArenaGear>():nullptr;
+    if(IsCircuit){
+        if(!CircuitCapacity(Core,Heavy) || Start.ContainsNaN() || Aim.ContainsNaN() || Aim.IsNearlyZero() ||
+           (Hero && (Hero->Frozen || !Hero->GetController() || !CircuitGear))) return true;
+    }else if(Core==Comet || Core==Vortex || Core==Eclipse){
         if((Hero && !Hero->FindComponentByClass<UArenaGear>()) ||
            (CoreSim && CoreSim->Moving.Num()>=MaxOrbs)) return true;
     }
     if(auto* Pool=Match->FindComponentByClass<UArenaGearPool>(); Pool && (!Hero || Hero->Scorecard()))
         Pool->PresentAction(Start,Hero?Hero->Scorecard()->GetPlayerId():AArenaState::BotId(Bot),Core,Heavy);
+    if(IsCircuit){
+        const auto R=CircuitPlay::Rule(Core,Heavy);
+        const uint32 Life=Hero?CircuitGear->InventoryLife():uint32(Stats[Bot].Life);
+#if WITH_EDITOR
+        if(FParse::Param(FCommandLine::Get(),TEXT("CircuitProof")))
+            UE_LOG(LogTemp,Display,TEXT("CIRCUIT cast slot=%d alt=%d lanes=%d steps=%d"),
+                int32(Core),int32(Heavy),int32(R.Count),int32(R.Steps));
+#endif
+        if(R.Steps){
+            if(!CoreSim) CoreSim=MakeShared<FArenaCoreSim>();
+            for(int32 Lane=0;Lane<R.Count;++Lane){
+                FCircuitOrb Orb;
+                if(!Orb.Path.Start(Core,Heavy,Start,Aim,Lane)) continue;
+                Orb.Owner=Who;
+                Orb.Gear=CircuitGear;
+                Orb.Life=Life;
+                CoreSim->Circuit.Add(MoveTemp(Orb));
+            }
+            if(Hero) Hero->Feedback(Heavy?5:4);
+            return true;
+        }
+        for(int32 Lane=0;Lane<R.Count && Match->Winner<0;++Lane){
+            const FVector Direction=CircuitPlay::Direction(Core,Heavy,Aim,Lane);
+            const FVector End=Start+Direction*R.Range;
+            FHitResult Contact;
+            const bool Through=TraceArenaPulse(Start,End,Who,Contact);
+            if(Core==CircuitPlay::Nexus && CoreSim){
+                const FVector Limit=Contact.bBlockingHit?FVector(Contact.ImpactPoint):End;
+                const int32 Index=CoreSim->NexusOnLine(Who,Life,Start,Limit);
+                if(Index!=INDEX_NONE){
+                    const FVector Center=CoreSim->Circuit[Index].Path.At;
+                    // The radius tolerance cannot reach around a corner. Only
+                    // break a crossed pane on the route actually resolved.
+                    FHitResult Block;
+                    const bool Crossed=TraceArenaPulse(Start,Center,Who,Block);
+                    if(!Block.bBlockingHit){
+                        CoreSim->Circuit[Index].Retire();
+                        CoreSim->Circuit.RemoveAtSwap(Index);
+#if WITH_EDITOR
+                        if(FParse::Param(FCommandLine::Get(),TEXT("CircuitProof")))
+                            UE_LOG(LogTemp,Display,TEXT("CIRCUIT event=combo slot=%d alt=0"),int32(Core));
+#endif
+                        if(Crossed) BreakWindow();
+                        if(Hero) Hero->Feedback(4);
+                        if(auto* Pool=Match->FindComponentByClass<UArenaGearPool>())
+                            Pool->PresentPulse(Who,Start,Center,-Direction,true,Core);
+                        Around(*this,Who,Center,R.Radius,R.Area,nullptr,
+                            [&](FVector Dir,const FHitResult& Hit,int32 Value){
+                                ResolveCore(Who,true,Center,Dir,Hit,Value,false,Core);
+                            });
+                        return true;
+                    }
+                }
+            }
+            if(Through) BreakWindow();
+            ResolveCore(Who,Heavy,Start,Direction*(R.Range/4000.),Contact,R.Value,Lane==0,Core);
+        }
+        return true;
+    }
     auto CastLine=[&](const FVector& Direction,double Range,int32 Value,bool Announce=true){
         FHitResult Contact;
         if(TraceArenaPulse(Start,Start+Direction*Range,Who,Contact)) BreakWindow();
@@ -257,7 +393,109 @@ void AArenaMode::TickCores(float Dt)
             Shape->SetWorldLocation(Orb.At);
         }
     }
-    if(Sim.Moving.IsEmpty()) CoreSim.Reset();
+    // A Nexus line may have consumed the last orb between fixed ticks.
+    if(!Sim.Circuit.IsEmpty() || (Sim.Moving.IsEmpty() && ArenaCatalog::IsCircuit(Match))){
+        // A callback during scoring must never resize an array being iterated.
+        TGuardValue<bool> Updating(Sim.UpdatingCircuit,true);
+        const bool IsCircuit=Match && ArenaCatalog::Profile(Match)==TEXT("circuit");
+        auto Active=[&](const FCircuitOrb& Orb){
+            ACharacter* Source=Orb.Owner.Get();
+            if(!IsCircuit || !Live || Match->Winner>=0 || !Source) return false;
+            if(auto* Player=Cast<AArenaRunner>(Source)){
+                auto* Gear=Orb.Gear.Get();
+                return Player->Health>0 && !Player->Frozen && Player->GetActorLocation().Z>=-600 &&
+                    Gear && Gear->InventoryLife()==Orb.Life && Players.Contains(Player) &&
+                    Player->GetController() && AllowContact(Player);
+            }
+            const int32 Bot=Guides.IndexOfByKey(Source);
+            return Stats.IsValidIndex(Bot) && Stats[Bot].HP>0 && uint32(Stats[Bot].Life)==Orb.Life &&
+                Source->GetActorLocation().Z>=-500;
+        };
+        auto Event=[](const TCHAR* Name,const CircuitPlay::FFlight& Path){
+#if WITH_EDITOR
+            if(FParse::Param(FCommandLine::Get(),TEXT("CircuitProof")))
+                UE_LOG(LogTemp,Display,TEXT("CIRCUIT event=%s slot=%d alt=%d"),Name,int32(Path.Kind),int32(Path.Alternate));
+#endif
+        };
+        TArray<FCircuitOrb> DeferredShards;
+        // Step the entire set together. Shards spawned on a substep start on
+        // the very next substep, even when both occur during one render frame.
+        for(int32 N=0;N<Steps && Live && IsCircuit && Match->Winner<0 && !Sim.Circuit.IsEmpty();++N){
+            DeferredShards.Reset();
+            for(int32 I=Sim.Circuit.Num()-1;I>=0 && Match->Winner<0;--I){
+                FCircuitOrb& Orb=Sim.Circuit[I];
+                if(!Active(Orb)) continue;
+                auto& P=Orb.Path;
+                auto* Source=Orb.Owner.Get();
+                const auto R=CircuitPlay::Rule(P.Kind,P.Alternate);
+                auto Area=[&](const AActor* Direct){
+                    if(!R.Radius || !R.Area) return;
+                    Around(*this,Source,P.At,R.Radius,R.Area,Direct,
+                        [&](FVector Dir,const FHitResult& Hit,int32 Value){
+                            ResolveCore(Source,P.Alternate,P.At,Dir,Hit,Value,false,P.Kind);
+                        });
+                };
+                if(P.Field){
+                    if(P.Pulse()){Event(TEXT("pulse"),P); Area(nullptr);}
+                    if(P.StepsLeft>0) continue;
+                }else{
+                    const FVector From=P.At;
+                    const bool WasReturning=P.Returning;
+                    const FVector Guide=P.Kind==CircuitPlay::Wisp?Source->GetControlRotation().Vector():FVector::ZeroVector;
+                    const FVector To=P.Advance(Source->GetActorLocation(),Guide,Match->Rules.EffectiveGravity());
+                    if(!WasReturning && P.Returning) Event(TEXT("return"),P);
+                    FHitResult Contact;
+                    if(TraceArenaPulse(From,To,Source,Contact)) BreakWindow();
+                    P.At=Contact.bBlockingHit?FVector(Contact.ImpactPoint)+FVector(Contact.ImpactNormal)*2.:To;
+                    if(!Contact.bBlockingHit && P.StepsLeft>0) continue;
+                    auto* Other=Contact.GetActor();
+                    if(Contact.bBlockingHit){
+                        const FVector Dir=P.Velocity.GetSafeNormal();
+                        if(P.Contact(Contact.ImpactNormal,Cast<AArenaRunner>(Other) || Cast<AImpactRig>(Other))){
+                            Event(P.Returning?TEXT("return"):TEXT("rebound"),P);
+                            continue;
+                        }
+                        if(auto* Player=Cast<AArenaRunner>(Source); Player && P.Kind==CircuitPlay::Vault)
+                            BoostFromContact(Player,Contact);
+                        ResolveCore(Source,P.Alternate,From,Dir,Contact,P.Value(),false,P.Kind);
+                    }
+                    if(Active(Orb)){
+                        if(P.Kind==CircuitPlay::Crown){ P.OpenField(); continue; }
+                        Area(Other);
+                        const int32 Total=P.Children();
+                        if(Total>0 && Sim.Moving.Num()+Sim.Circuit.Num()-1+DeferredShards.Num()+Total<=MaxOrbs){
+                            Event(TEXT("split"),P);
+                            for(int32 Lane=0;Lane<Total;++Lane){
+                                auto& Child=DeferredShards.AddDefaulted_GetRef();
+                                Child.Path=P.Child(Lane);
+                                Child.Owner=Orb.Owner;
+                                Child.Gear=Orb.Gear;
+                                Child.Life=Orb.Life;
+                            }
+                        }
+                    }
+                }
+                Orb.Retire();
+                Sim.Circuit.RemoveAtSwap(I);
+            }
+            Sim.Circuit.Append(DeferredShards);
+        }
+        // Cull even on zero-step frames and after an earlier orb ends play.
+        for(int32 I=Sim.Circuit.Num()-1;I>=0;--I){
+            auto& Orb=Sim.Circuit[I];
+            if(Active(Orb)){
+                Orb.Present(*this);
+            }else{
+                Orb.Retire();
+                Sim.Circuit.RemoveAtSwap(I);
+            }
+        }
+        if(IsCircuit && Sim.Circuit.IsEmpty() && Orbs.IsEmpty() && Sim.Moving.IsEmpty() && !Match->OrbPositions.IsEmpty()){
+            Match->OrbPositions.Reset();
+            Match->ForceNetUpdate();
+        }
+    }
+    if(Sim.Moving.IsEmpty() && Sim.Circuit.IsEmpty()) CoreSim.Reset();
 }
 
 void AArenaMode::AppendCoreOrbs() const
@@ -269,10 +507,50 @@ void AArenaMode::AppendCoreOrbs() const
         View.Kind=Orb.Kind;
         View.Field=Orb.Field;
     }
+    for(const auto& Orb:CoreSim->Circuit){
+        auto& View=Match->OrbPositions.AddDefaulted_GetRef();
+        View.Location=Orb.Path.At;
+        View.Kind=Orb.Path.Kind;
+        View.Field=Orb.Path.Field;
+    }
 }
 
 #if WITH_DEV_AUTOMATION_TESTS
 #include "Misc/AutomationTest.h"
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FArenaCircuitBudgetTest,"ModArena.Gear.CircuitBudget",
+    EAutomationTestFlags::EditorContext|EAutomationTestFlags::ClientContext|EAutomationTestFlags::EngineFilter)
+
+bool FArenaCircuitBudgetTest::RunTest(const FString& Parameters)
+{
+    FArenaCoreSim Sim;
+    Sim.Circuit.SetNum(ArenaCorePlay::MaxOrbs-5);
+    TestTrue(TEXT("Five free seats for a full split"),Sim.RoomFor(CircuitPlay::Bloom,true));
+    auto& Parent=Sim.Circuit.AddDefaulted_GetRef();
+    Parent.Path.Start(CircuitPlay::Bloom,true,FVector::ZeroVector,FVector::ForwardVector);
+    TestFalse(TEXT("Unsplit parent reserves all children"),Sim.RoomFor(CircuitPlay::Loop,false));
+    TestTrue(TEXT("Instant actions remain available"),Sim.RoomFor(CircuitPlay::Needle,true) && Sim.RoomFor(CircuitPlay::Nexus,false));
+    Parent.Path=Parent.Path.Child(0);
+    TestTrue(TEXT("Shard cannot reserve another generation"),Sim.RoomFor(CircuitPlay::Chorus,false));
+    TestFalse(TEXT("Four seats cannot launch five shards"),Sim.RoomFor(CircuitPlay::Bloom,true));
+    Sim.Circuit.SetNum(ArenaCorePlay::MaxOrbs-2);
+    TestTrue(TEXT("All lanes must fit"),Sim.RoomFor(CircuitPlay::Duet,false) && !Sim.RoomFor(CircuitPlay::Chorus,true));
+    TestFalse(TEXT("Reject invalid slot"),Sim.RoomFor(255,false));
+    Sim.UpdatingCircuit=true;
+    TestFalse(TEXT("No reentry while stepping"),Sim.RoomFor(CircuitPlay::Nexus,false));
+
+    FArenaCoreSim Links;
+    auto* Owner=GetMutableDefault<ACharacter>();
+    for(int32 I:{4,1,2}){
+        auto& Orb=Links.Circuit.AddDefaulted_GetRef();
+        Orb.Owner=Owner;
+        Orb.Life=I==1?1u:2u;
+        Orb.Path.Start(CircuitPlay::Nexus,true,FVector(I*100.,0,0),FVector::ForwardVector);
+    }
+    TestEqual(TEXT("Nearest live orb wins"),Links.NexusOnLine(Owner,2,FVector::ZeroVector,FVector(500,0,0)),2);
+    TestEqual(TEXT("Older life and occluded orbs ignored"),Links.NexusOnLine(Owner,2,FVector::ZeroVector,FVector(180,0,0)),INDEX_NONE);
+    return !HasAnyErrors();
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FArenaCorePlayTest,"ModArena.Gear.CorePlay",
     EAutomationTestFlags::EditorContext|EAutomationTestFlags::ClientContext|EAutomationTestFlags::EngineFilter)
 

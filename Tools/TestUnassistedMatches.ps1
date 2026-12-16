@@ -3,7 +3,7 @@
 # regular game bots can score. Do not set test flags that simplify their roster.
 [CmdletBinding()]
 param(
-    [ValidateSet('DM','TDM','CTF','INSTAGIB','FREEZE','INSTAFREEZE','SALTRUN','SURGE','RELAY')]
+    [ValidateSet('DM','TDM','CTF','INSTAGIB','FREEZE','INSTAFREEZE','SALTRUN','SURGE','RELAY','CIRCUIT')]
     [string[]]$Modes=@('DM','TDM','CTF'),
     [ValidatePattern('^[0-9]{8}-[0-9]{6}-[0-9]+$')][string]$ReviewRun,
     [switch]$Replay,
@@ -101,8 +101,8 @@ foreach($mode in ($Modes.ToUpperInvariant()|Select-Object -Unique)){
         SALTRUN {'Saltworks'}
         default {'Foundry','PumpHouse','Spillway'}
     }
-    $class=switch($mode){ SALTRUN {'SaltRunMode'}; SURGE {'SurgeMode'}; RELAY {'RelayMode'}; default {'ArenaMode'} }
-    $playlist=switch($mode){ RELAY {'CTF'}; SURGE {'DM'}; default {$mode} }
+    $class=switch($mode){ SALTRUN {'SaltRunMode'}; SURGE {'SurgeMode'}; RELAY {'RelayMode'}; CIRCUIT {'CircuitMode'}; default {'ArenaMode'} }
+    $playlist=switch($mode){ RELAY {'CTF'}; SURGE {'DM'}; CIRCUIT {'DM'}; default {$mode} }
     $profile=if($mode -eq 'SURGE'){'Surge'}else{'Foundry'}
     $bits=if($mode -eq 'SURGE'){2}else{0}
     $goal=if($TeamEquipment){10}elseif($mode -eq 'SALTRUN'){2}else{1}
@@ -148,6 +148,11 @@ foreach($mode in ($Modes.ToUpperInvariant()|Select-Object -Unique)){
             $sessions=[regex]::Matches($text,'STATS session=([A-F0-9a-f]+)')
             $files=@(Get-ChildItem -LiteralPath $dir -File -Recurse -Filter '*.jsonl')
             $rounds=if($Replay){2}else{1}
+            # Circuit shares the DM playlist, maps and rules. A fallback to the
+            # base game could otherwise pass the direct-start scoreboard check.
+            if($mode -eq 'CIRCUIT' -and [regex]::Matches($text,"LogLoad: Game class is 'CircuitMode'").Count -ne $rounds){
+                throw 'Expected CircuitMode for every match'
+            }
             if($files.Count -ne $rounds -or $sessions.Count -ne $rounds){throw "Expected $rounds stats streams"}
             if($Replay -and (!$text.Contains("PLAYLIST selected case=$mode-$map ") -or
                 !$text.Contains("PLAYLIST complete case=$mode-$map rounds=2") -or

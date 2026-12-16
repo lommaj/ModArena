@@ -161,11 +161,12 @@ void AArenaMode::Pulse(AArenaRunner* Who,bool Heavy)
         if(Pack!=TEXT("arena"))
             UE_LOG(LogTemp,Display,TEXT("ROOM action id=%d pack=%s kit=%d"),Who->Scorecard()->GetPlayerId(),*Pack,ArenaCatalog::Kit(Who));
     }
-    if(Match->bFromLobby && ArenaCatalog::Profile(Match)==TEXT("arena")){
+    const bool bCircuit=ArenaCatalog::IsCircuit(Match);
+    if(Match->bFromLobby && (bCircuit || ArenaCatalog::Profile(Match)==TEXT("arena"))){
         const auto* Gear=Who->FindComponentByClass<UArenaGear>();
         const uint8 Core=Gear?Gear->ConfirmedSlot():0;
         Record(TEXT("gear.use"),Who,Core);
-        if(Core && PlayCore(Who,Core,Heavy,Start,Aim)) return;
+        if((bCircuit || Core) && PlayCore(Who,Core,Heavy,Start,Aim)) return;
     }
     FHitResult Hit;
     if(Match->BeamGame()) Heavy=true;
@@ -326,13 +327,14 @@ void AArenaMode::SimulateBots(float Dt)
         const double LookAhead=FMath::Clamp(Dir.Size2D()/1200.,.12,.42);
         FVector V=(Player-Hand+(bHard?Target->GetVelocity()*LookAhead:Decisions.VRand()*35)).GetSafeNormal();
         if(Match->bFromLobby && Match->Playlist=="DM" && UseDuelAI() && Guides[i] &&
-           ArenaCatalog::Profile(Match)==TEXT("arena")){
-            S.Bag.Selected=ArenaGear::PickForBot(S.Bag,FVector::Distance(Hand,Player));
+           (ArenaCatalog::IsCircuit(Match) || ArenaCatalog::Profile(Match)==TEXT("arena"))){
+            const bool bCircuit=ArenaCatalog::IsCircuit(Match);
+            S.Bag.Selected=ArenaGear::PickForBot(S.Bag,FVector::Distance(Hand,Player),bCircuit);
             const uint8 Core=S.Bag.Selected;
-            if(!ArenaGear::Spend(S.Bag)) continue;
+            if((bCircuit && !CircuitCapacity(Core,false)) || !ArenaGear::Spend(S.Bag,bCircuit)) continue;
             Record(TEXT("gear.use"),nullptr,Core,AArenaState::BotId(i));
-            S.Next=FMath::Max(S.Next,ArenaCatalog::Base[Core].DelayMS*.001f);
-            if(Core && PlayCore(Guides[i],Core,false,Hand,V)){
+            S.Next=FMath::Max(S.Next,ArenaCatalog::View(Match,Core,0).DelayMS*.001f);
+            if((bCircuit || Core) && PlayCore(Guides[i],Core,false,Hand,V)){
                 if(Match->Winner>=0) return;
                 continue;
             }

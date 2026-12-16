@@ -23,6 +23,9 @@ constexpr int ArenaMenuRowCount=UE_ARRAY_COUNT(ArenaMenuLabels);
 
 FString AArenaRunner::MenuPlaylist() const
 {
+    // Bundled conversions share existing playlists but travel to distinct game classes.
+    if(ChoiceMode==7 || ChoiceMode==9) return TEXT("DM");
+    if(ChoiceMode==8) return TEXT("CTF");
     static const TCHAR* Modes[]={TEXT("DM"),TEXT("TDM"),TEXT("CTF"),TEXT("INSTAGIB"),TEXT("FREEZE"),TEXT("INSTAFREEZE"),TEXT("SALTRUN")};
     return Modes[FMath::Clamp(ChoiceMode,0,6)];
 }

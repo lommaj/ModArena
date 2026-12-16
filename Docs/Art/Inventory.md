@@ -1,6 +1,6 @@
 # Release art inventory
 
-[Packages.csv](Packages.csv) lists each Unreal package relative to Content, its source group and its SHA-256 in the CrestRooms input snapshot. [Salt.csv](Salt.csv) adds nine packages for GearRooms, bringing the total to 229. [Fixed.csv](Fixed.csv) adds five meshes and ten materials for RelayRooms. These lists record 244 packages before cooking. For code-generated art, audio and engine fallbacks see [Runtime art](../RuntimeArt.md).
+[Packages.csv](Packages.csv) lists each Unreal package relative to Content, its source group and its SHA-256 in the CrestRooms input snapshot. [Salt.csv](Salt.csv) adds nine packages for GearRooms, bringing the total to 229. [Fixed.csv](Fixed.csv) adds five meshes and ten materials for RelayRooms. These lists record 244 packages through EchoRooms. [Circuit.csv](Circuit.csv) adds 27 for a total of 271 packages before cooking. For code-generated art, audio and engine fallbacks see [Runtime art](../RuntimeArt.md).
 
 | Group | Files | Origin and release considerations |
 | --- | ---: | --- |
@@ -11,6 +11,7 @@
 | Scenery | 10 | [Environment.py](../../Tools/Environment.py) generates three crags, the scan material and six instances. The instances reference the recorded texture sets. |
 | Foundry | 2 | [Foundry.py](../../Tools/Foundry.py) creates a beveled panel and procedural alloy material. |
 | Salt | 9 | Three original [Salt Run shells](../../Tools/ShieldForge/Salt.py) and six new materials. Each combines two unique finishes with the four shared Aegis finishes. The [importer](../../Tools/ShieldForge/ImportSalt.py) confirmed dimensions, names and six material assignments on a second load. |
+| Circuit | 27 | Nine original [Blender meshes](../../Tools/ShieldForge/Circuit.py) and 18 materials. The [importer](../../Tools/ShieldForge/ImportCircuit.py) checks sizes, slots and material parameters. Uses four shared Aegis materials. The independent import and reload each finished without errors or warnings. |
 | Fixed | 15 | Five original [Blender shells](../../Tools/ShieldForge/Fixed.py) and ten finishes. A second [UE import](../../Tools/ShieldForge/ImportFixed.py) validated the existing packages, dimensions and six slots on each model. |
 | Collectors | 34 | [ShieldForge](../../Tools/ShieldForge/README.md) and [variants](../../Tools/ShieldForge/Variants.md) generate ten original Blender meshes and 24 materials. The ten import hashes matched the local FBX intermediates. |
 
@@ -27,7 +28,7 @@ Run in PowerShell 7.4 or later from the project root. The default check is read-
 .\Tools\TestArtInventory.ps1 -CrestRooms -ContentRoot D:\MA\Linux59\CrestRooms\Content
 ```
 
-The RelayRooms pair matched 410 total inputs, including 244 art packages. The Windows container for `20261216-115932` includes all 116 project art packages and 51 template packages. The staged Linux build includes the 15 new Fixed packages. Use `TestCookedArt.ps1` without a historical switch for this pair.
+The RelayRooms pair matched 410 total inputs, including 244 art packages. The Windows container for `20261216-115932` includes all 116 project art packages and 51 template packages. The staged Linux build includes the 15 new Fixed packages. Use `TestCookedArt.ps1 -EchoRooms` for the 244-package RelayRooms, SaltRooms and EchoRooms snapshots.
 
 The GearRooms Windows and Linux inputs matched all 229 packages. Run `.\Tools\TestCookedArt.ps1 -GearRooms -PackageRoot "$HOME\ArenaPackages\Shipping\20261216-113016"` to check the actual Windows container. Its index contained all 101 project art packages and 51 of 128 template packages. The check specifically requires the three mannequin mesh and skeleton packages, their physics asset and the six clips in the rig profile.
 

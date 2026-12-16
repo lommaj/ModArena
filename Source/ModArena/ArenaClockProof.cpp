@@ -30,14 +30,15 @@ struct FJourney
            !FParse::Value(FCommandLine::Get(),TEXT("ClockMinutes="),Minutes) ||
            (Minutes!=0 && Minutes!=1 && Minutes!=10)) return false;
         const TArray<FString> Choices={TEXT("DM"),TEXT("TDM"),TEXT("CTF"),TEXT("INSTAGIB"),TEXT("FREEZE"),
-            TEXT("INSTAFREEZE"),TEXT("SALTRUN"),TEXT("SURGE"),TEXT("RELAY")};
+            TEXT("INSTAFREEZE"),TEXT("SALTRUN"),TEXT("SURGE"),TEXT("RELAY"),TEXT("CIRCUIT")};
         Practice=Name=="FREE";
         const int32 Choice=Practice?0:Choices.IndexOfByKey(Name);
         if(Choice<0 || P.FrontPage!=0 || P.ChoiceMode!=0 || P.GoalChoice!=0) return false;
         Locked=Choice>=4 && Choice<=6;
         Capture=Choice==2 || Choice==8;
-        Playlist=Capture?TEXT("CTF"):Choice==7?TEXT("DM"):*Choices[Choice];
-        Type=Choice==6?TEXT("SaltRunMode"):Choice==7?TEXT("SurgeMode"):Choice==8?TEXT("RelayMode"):TEXT("ArenaMode");
+        Playlist=Capture?TEXT("CTF"):Choice==7 || Choice==9?TEXT("DM"):*Choices[Choice];
+        Type=Choice==6?TEXT("SaltRunMode"):Choice==7?TEXT("SurgeMode"):Choice==8?TEXT("RelayMode"):
+            Choice==9?TEXT("CircuitMode"):TEXT("ArenaMode");
         Map=Choice==6?TEXT("Saltworks"):Choice==7?TEXT("Conduit"):Capture?TEXT("Sunlock"):TEXT("PumpHouse");
         Goal=Locked?(Choice==6?2:1):5;
         Limit=Locked || Practice?0:Minutes*60;

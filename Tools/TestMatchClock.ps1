@@ -3,8 +3,8 @@
 # controls. 16 Hz gives an exact binary step without a gameplay frame cap.
 [CmdletBinding()]
 param(
-    [Alias('Case','Cases')][ValidateSet('DM','TDM','CTF','INSTAGIB','SURGE','RELAY','FREEZE','INSTAFREEZE','SALTRUN','FREE','UNTIMED')]
-    [string[]]$Modes=@('DM','TDM','CTF','INSTAGIB','SURGE','RELAY','FREEZE','INSTAFREEZE','SALTRUN','FREE','UNTIMED'),
+    [Alias('Case','Cases')][ValidateSet('DM','TDM','CTF','INSTAGIB','SURGE','RELAY','CIRCUIT','FREEZE','INSTAFREEZE','SALTRUN','FREE','UNTIMED')]
+    [string[]]$Modes=@('DM','TDM','CTF','INSTAGIB','SURGE','RELAY','CIRCUIT','FREEZE','INSTAFREEZE','SALTRUN','FREE','UNTIMED'),
     [ValidateSet(1,10)][int[]]$Minutes=@(1,10),
     [string]$EngineRoot="$HOME\Epic Games\UE_5.9",
     [ValidateRange(30,600)][int]$WallSeconds=180
@@ -30,7 +30,7 @@ foreach($mode in ($Modes.ToUpperInvariant()|Select-Object -Unique)){
         $tie=$limit -eq 600
         $url='/Engine/Maps/Entry?game=/Script/ModArena.ArenaMode?Arena=PumpHouse?Front=Setup'
         $options=@("$root\ModArena.uproject",$url,'-game','-nullrhi','-NoShaderCompile','-NoLiveCoding',
-            '-MULTIHOME=127.0.0.1','-nosound','-unattended','-nop4','-NoSplash','-DisablePlugins=ModelContextProtocol',
+            '-MULTIHOME=127.0.0.1','-NoMessaging','-nosound','-unattended','-nop4','-NoSplash','-DisablePlugins=ModelContextProtocol',
             '-UseFixedTimeStep','-FPS=16','-MatchClockProof',"-ClockCase=$fixture","-ClockMinutes=$preset",
             '-ArenaStats',"-UserDir=$dir","-AbsLog=$log")
         if($mode -ne 'SALTRUN'){$options+='-NoTeamBots'}

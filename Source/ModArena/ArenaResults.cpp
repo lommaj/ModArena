@@ -151,6 +151,7 @@ void Rank(TArray<FResultEntry>& Rows,int32 Winner,bool Teams,bool Freeze,bool Li
 FString ModeName(const AArenaState* State)
 {
     if(State->FreeRun) return TEXT("FREE RUN");
+    if(State->GameModeClass && State->GameModeClass->GetName()=="CircuitMode") return TEXT("CIRCUIT");
     if(State->Rules.Title=="SURGE") return TEXT("SURGE");
     if(State->Playlist=="DM") return TEXT("DEATHMATCH");
     if(State->Playlist=="CTF") return TEXT("CAPTURE THE FLAG");

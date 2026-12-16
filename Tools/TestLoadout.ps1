@@ -6,6 +6,7 @@ param(
     [Alias('Arena','Case')][ValidateSet('PumpHouse','Foundry','Spillway','Sunlock','Cableworks')]
     [string[]]$Arenas=@('PumpHouse','Foundry','Spillway','Sunlock','Cableworks'),
     [string]$EngineRoot="$HOME\Epic Games\UE_5.9",
+    [ValidateSet('Base','Circuit','CircuitAlt')][string]$Pack='Base',
     [ValidateRange(30,600)][int]$WallSeconds=120
 )
 $ErrorActionPreference='Stop'
@@ -16,12 +17,16 @@ $sha=(Get-FileHash -LiteralPath $module).Hash
 $out=(New-Item -ItemType Directory -Path "$root\Saved\Loadout\$(Get-Date -Format yyyyMMdd-HHmmss)-$PID").FullName
 Write-Output "Loadout proof $out"
 Write-Output "Module SHA-256 $sha"
+$circuit=$Pack -ne 'Base'
+$alternate=$Pack -eq 'CircuitAlt'
+if($circuit -and !$PSBoundParameters.ContainsKey('Arenas')){$Arenas='PumpHouse','Spillway','Foundry'}
+$type=if($circuit){'CircuitMode'}else{'ArenaMode'}
 $results=@()
 foreach($requested in ($Arenas|Sort-Object -Unique)){
     $map=@('PumpHouse','Foundry','Spillway','Sunlock','Cableworks') -eq $requested | Select-Object -First 1
     $dir=(New-Item -ItemType Directory -Path "$out\$map").FullName
     $log="$dir\Game.log"
-    $url="/Engine/Maps/Entry?game=/Script/ModArena.ArenaMode?Arena=$($map)?Mode=DM?Practice=1?Front=Match"
+    $url="/Engine/Maps/Entry?game=/Script/ModArena.$($type)?Arena=$($map)?Mode=DM?Practice=1?Front=Match"
     $start=[Diagnostics.ProcessStartInfo]::new($exe)
     $start.WorkingDirectory=$root
     $start.UseShellExecute=$false
@@ -35,7 +40,9 @@ foreach($requested in ($Arenas|Sort-Object -Unique)){
         "-UserDir=$dir","-AbsLog=$log")){
         $start.ArgumentList.Add($arg)
     }
-    $row=[ordered]@{map=$map;result='fail';uses=0;problem='';sha256=$sha}
+    if($circuit){$start.ArgumentList.Add('-CircuitProof')}
+    if($alternate){$start.ArgumentList.Add('-CircuitAlt')}
+    $row=[ordered]@{pack=$Pack;map=$map;result='fail';uses=0;problem='';sha256=$sha}
     try{
         if((Get-FileHash -LiteralPath $module).Hash -ne $sha){throw 'Editor changed during tests'}
         $proc=[Diagnostics.Process]::Start($start)
@@ -76,22 +83,35 @@ foreach($requested in ($Arenas|Sort-Object -Unique)){
         if(!$uses.Count -or $uses[0].seq -le $pickups[-1].seq){throw 'Expected all pickups before first use'}
         $sounds=[regex]::Matches($text,'ACTION_SOUND source=(\d+) local=(\d+) action=(\w+) alt=(\d+) samples=(\d+)')
         $ids='pulse','fan','burst','orbit','bounce','splash','channel','focus','field'
+        if($circuit){
+            $ids='duet','loop','vault','chorus','needle','nexus','bloom','wisp','crown'
+            $casts=[regex]::Matches($text,'CIRCUIT cast slot=(\d) alt=(\d) lanes=(\d) steps=(\d+)')
+            if($casts.Count -ne $uses.Count){throw 'Circuit activation count mismatch'}
+        }
         if($sounds.Count -ne $uses.Count){throw "Expected $($uses.Count) launch cues, saw $($sounds.Count)"}
         $next=0
         for($slot=0;$slot -lt 9;++$slot){
             $v=$verified[$slot].Groups
             $key=$slot+1
             $granted=if(!$slot){-1}else{[int]$items[$slot-1].Groups[2].Value}
-            $count=if($slot -in 0,3){2}else{$granted}
-            $remaining=if($slot -in 0,3){-1}else{0}
+            $unlimited=!$slot -or (!$circuit -and $slot -eq 3)
+            $cost=if($alternate -and $slot -in 1..7){2}else{1}
+            $count=if($unlimited){2}else{$granted/$cost}
+            if($alternate -and $slot -eq 5){++$count}
+            $remaining=if($unlimited){-1}else{0}
+            if($circuit -and ($granted -ne @(-1,12,8,24,10,16,10,12,1)[$slot] -or
+                $v[2].Value -ine "SM_$($ids[$slot])")){throw "Wrong Circuit grant or model at key $key"}
             if([int]$v[1].Value -ne $key -or ($slot -and [int]$items[$slot-1].Groups[1].Value -ne $key) -or
                 $count -lt 1 -or $count -ne [int]$v[3].Value -or $remaining -ne [int]$v[4].Value){
                 throw "Incorrect key or remaining charge for key $key"
             }
             for($j=0;$j -lt $count;++$j){
+                $secondary=$alternate -and !($slot -eq 5 -and ($j -eq 1 -or $j -eq $count-1))
                 $cue=$sounds[$next].Groups
                 if([int]$cue[1].Value -ne $roster[0].actor -or $cue[2].Value -ne '1' -or $cue[3].Value -cne $ids[$slot] -or
-                   $cue[4].Value -ne '0' -or [int]$cue[5].Value -lt 1800){throw "Wrong launch cue at $next for key $key"}
+                   [int]$cue[4].Value -ne [int]$secondary -or [int]$cue[5].Value -lt 1800){throw "Wrong launch cue at $next for key $key"}
+                if($circuit -and ([int]$casts[$next].Groups[1].Value -ne $slot -or
+                    [int]$casts[$next].Groups[2].Value -ne [int]$secondary)){throw "Wrong Circuit action at $next"}
                 $event=$uses[$next]
                 if(!$event -or $event.value -ne $slot -or $event.actor -ne $roster[0].actor -or
                     ($next -and $event.ms -le $uses[$next-1].ms)){throw "Wrong gear.use event at $next for key $key"}
@@ -99,10 +119,21 @@ foreach($requested in ($Arenas|Sort-Object -Unique)){
             }
         }
         if($next -ne $uses.Count){throw "Expected $next gear.use events, got $($uses.Count)"}
+        if($circuit){
+            $expected=@{split=10;return=12;pulse=6}
+            # The first secondary/primary pair and the last single charge
+            # both intersect live Nexus orbs along the same clear lane.
+            if($alternate){$expected=@{split=5;return=6;pulse=4;combo=2;rebound=4}}
+            foreach($kind in $expected.Keys){
+                $actual=[regex]::Matches($text,"CIRCUIT event=$kind ").Count
+                if($actual -ne $expected[$kind]){throw "Expected $($expected[$kind]) $kind events, saw $actual"}
+            }
+            $row.interactions=$expected
+        }
         $row.cues=$sounds.Count
         $row.uses=$next
         $row.result='pass'
-        Write-Output "PASS $map pickups=8 models=9 uses=$next cues=$($sounds.Count) cooldowns=9 empty=7"
+        Write-Output "PASS $map $Pack pickups=8 models=9 uses=$next cues=$($sounds.Count) cooldowns=9 empty=$(7+[int]$circuit)"
     }catch{
         $row.problem=$_.Exception.Message
         Write-Warning "$map $($row.problem). See $log"

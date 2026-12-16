@@ -1,6 +1,7 @@
 #requires -Version 7.4
 # Run with a current editor build. This test checks actual replicated components
-# and input on two clients. -LateJoin starts a third only after Prism is worn.
+# and input on two clients. -LateJoin starts a third only after key 8 is worn.
+# -Circuit tests the optional Circuit catalog and a fresh pickup after respawn.
 # -Delayed applies packet simulation to every peer, including the late joiner.
 # Pixel-level appearance needs a rendered review.
 param(
@@ -9,11 +10,23 @@ param(
     [switch]$Delayed,
     [ValidateRange(20,600)][int]$TimeoutSeconds=100,
     [switch]$ActionAudio,
-    [switch]$LateJoin
+    [switch]$LateJoin,
+    [switch]$Circuit
 )
 $ErrorActionPreference='Stop'
-if($ActionAudio -and ($LateJoin -or $Delayed)){throw 'Run the exact sound count on a clean two-client connection'}
+if($ActionAudio -and ($Delayed -or ($LateJoin -and !$Circuit))){throw 'Exact sound counts require clean transport. Late audio is supported with -Circuit.'}
 if($LateJoin -and !$PSBoundParameters.ContainsKey('TimeoutSeconds')){$TimeoutSeconds=150}
+$catalog=if($Circuit){'circuit'}else{'arena'}
+$gameClass=if($Circuit){'CircuitMode'}else{'ArenaMode'}
+$playlist=if($Circuit){'DM'}else{'TDM'}
+$meshFolder=if($Circuit){'Circuit'}else{'Aegis'}
+if($Circuit){
+    $meshes='Duet','Loop','Vault','Chorus','Needle','Nexus','Bloom','Wisp','Crown'
+    $actions='duet','loop','vault','chorus','needle','nexus','bloom','wisp','crown'
+}else{
+    $meshes='Pulse','Tide','Nova','Flux','Comet','Vortex','Arc','Prism','Eclipse'
+    $actions='pulse','fan','burst','orbit','bounce','splash','channel','focus','field'
+}
 $project=Split-Path $PSScriptRoot -Parent
 $editor=(Get-Item -LiteralPath "$EngineRoot\Engine\Binaries\Win64\UnrealEditor-Cmd.exe").FullName
 $uproject=(Get-Item -LiteralPath "$project\ModArena.uproject").FullName
@@ -34,7 +47,7 @@ function Start-GearPeer([string]$Role,[int]$WatchId=-1){
     $log=Join-Path $run "$Role.log"
     $start.Environment['TMP']=$start.Environment['TEMP']="$project\Intermediate"
     if($Role -eq 'server'){
-        $argsList=@('/Engine/Maps/Entry?game=/Script/ModArena.ArenaMode?Arena=PumpHouse?Front=Match?Mode=TDM?Profile=Foundry?TimeLimit=0','-server',"-port=$Port",'-ArenaStats','-HumansOnly')
+        $argsList=@("/Engine/Maps/Entry?game=/Script/ModArena.$($gameClass)?Arena=PumpHouse?Front=Match?Mode=$($playlist)?Profile=Foundry?TimeLimit=0",'-server',"-port=$Port",'-ArenaStats','-HumansOnly')
         if($LateJoin){$argsList+=@('-GearLateJoin','-ArenaMaxPlayers=3')}
     }else{
         $argsList=@("127.0.0.1:$Port",'-game')
@@ -45,6 +58,7 @@ function Start-GearPeer([string]$Role,[int]$WatchId=-1){
         }
     }
     if($ActionAudio){$argsList+='-ActionAudioProof'}
+    if($Circuit){$argsList+='-GearCircuit'}
     if($Delayed){$argsList+=@('-PktLag=60','-PktLagVariance=20','-PktLoss=2')}
     foreach($arg in @($uproject)+$argsList+@(
         '-GearProof','-NoMessaging','-ini:EditorPerProjectUserSettings:[/Script/ModelContextProtocol.ModelContextProtocolSettings]:bAutoStartServer=False','-DisablePlugins=ModelContextProtocol','-nullrhi','-nosound','-unattended','-NoSteam','-NoShaderCompile',
@@ -86,17 +100,16 @@ function Wait-GearEvent([string]$Role,[string]$Pattern){
 function Confirm-GearEvidence {
     # These expected input/action/model triples are independent of the client
     # catalog so a swapped row cannot appear correct on all three processes.
-    $actions='pulse','fan','burst','orbit','bounce','splash','channel','focus','field'
-    $meshes='Pulse','Tide','Nova','Flux','Comet','Vortex','Arc','Prism','Eclipse'
     $records=@()
     foreach($i in 0..8){
-        $records+=[ordered]@{key=$i+1;action=$actions[$i];mesh="/Game/Pickups/Aegis/SM_$($meshes[$i])"}
+        $records+=[ordered]@{key=$i+1;action=$actions[$i];mesh="/Game/Pickups/$meshFolder/SM_$($meshes[$i])"}
     }
     $roles=[ordered]@{server='server';first='owner';second='observer'}
     if($LateJoin){$roles.late='late'}
     foreach($peer in $roles.Keys){
         $role=$roles[$peer]
         $text=Read-GearLog $owned[$peer].Path
+        if(!$text.Contains("GEAR ready catalog=$catalog")){throw "Expected catalog $catalog on $role"}
         if($Delayed){
             foreach($arg in 'PktLag set to 60','PktLagVariance set to 20','PktLoss set to 2'){
                 if(!$text.Contains("LogNet: $arg")){throw "$role did not confirm $arg"}
@@ -114,10 +127,16 @@ function Confirm-GearEvidence {
             $observed=$checks[$i-$start].Value.TrimEnd()
             if($observed -cne $expected){throw "Expected $expected, got $observed"}
         }
+        $respawn=$checks[$checks.Count-1].Index
         if($role -ne 'server'){
             $death=$text.IndexOf("GEAR $role death hand=0 collectors=0")
             $respawn=$text.IndexOf("GEAR $role respawn hand=1 collectors=1 slot=0")
             if($death -le $checks[$checks.Count-1].Index -or $respawn -le $death){throw "Missing $role attachment teardown or clean respawn"}
+        }
+        if($Circuit){
+            $again="GEAR $role reacquired key=3 action=vault"
+            if($role -ne 'server'){$again+=" mesh=$($records[2].mesh)"}
+            if($text.IndexOf($again) -le $respawn){throw "Missing $role switch to Vault after respawn"}
         }
     }
     $streams=@(Get-ChildItem -LiteralPath "$run\server" -File -Recurse -Filter '*.jsonl')
@@ -129,7 +148,8 @@ function Confirm-GearEvidence {
         $events=@((Read-GearLog $streams[0].FullName) -split '\r?\n'|Where-Object { $_.EndsWith('}') }|ConvertFrom-Json)
         $deaths=@($events|Where-Object event -eq 'score.deaths')
         $spawn=@($events|Where-Object {$_.event -eq 'participant.spawn' -and $deaths.Count -and $_.seq -gt $deaths[0].seq})
-        if($spawn.Count){break}
+        if($spawn.Count -and (!$Circuit -or ($events[-1].seq -gt $spawn[0].seq -and
+            ($events|Where-Object {$_.event -eq 'pickup.gear' -and $_.seq -gt $spawn[0].seq})))){break}
         Start-Sleep -Milliseconds 100
     }while($clock.Elapsed.TotalSeconds -lt $until)
     $seq=0
@@ -144,39 +164,50 @@ function Confirm-GearEvidence {
         if(($uses.value -join ',') -ne '0,1,2,3,4,5,6,7,8' -or ($uses|Where-Object actor -ne $joins[0].actor)){
             throw 'Expected exactly one accepted use per slot despite double input'
         }
-        foreach($role in 'server','first','second'){
+        foreach($role in $roles.Keys){
             $body=Read-GearLog $owned[$role].Path
             $messages=@($body -split "\r?\n"|Where-Object {$_ -match 'ACTION_(?:SOUND|APPROVED) '})
-            if($messages.Count -ne $actions.Count){throw "Expected $($actions.Count) actions on $role, got $($messages.Count)"}
-            foreach($i in 0..8){
+            $firstAction=if($role -eq 'late'){7}else{0}
+            if($messages.Count -ne ($actions.Count-$firstAction)){throw "Expected $($actions.Count-$firstAction) actions on $role, got $($messages.Count)"}
+            foreach($i in $firstAction..8){
                 $suffix="action=$($actions[$i]) alt=$($i%2)"
                 $expected=if($role -eq 'server'){"ACTION_APPROVED source=$($joins[0].actor) $suffix"}
                     else{"ACTION_SOUND source=$($joins[0].actor) local=$([int]($role -eq 'first')) $suffix samples="}
-                if(!$messages[$i].Contains($expected)){throw "Expected $expected on $role"}
+                if(!$messages[$i-$firstAction].Contains($expected)){throw "Expected $expected on $role"}
             }
+        }
+        if($Circuit){
+            $remaining=[regex]::Matches((Read-GearLog $owned.server.Path),'GEAR Circuit key=(\d+) remaining=(\d+)')
+            $counts=@($remaining|ForEach-Object {"$($_.Groups[1].Value)=$($_.Groups[2].Value)"})
+            if(($counts -join ',') -cne '1=0,2=10,3=7,4=22,5=9,6=14,7=9,8=10,9=0'){throw 'Wrong Circuit charge after action and cooldown refusal'}
+            if($LateJoin){Write-Host 'ACTION_AUDIO late observer received Wisp and Crown only'}
         }
         Write-Host 'ACTION_AUDIO verified 9 accepted actions, 9 cooldown refusals, 9 owner cues and 9 observer cues'
     }
     $grants=@($events|Where-Object event -eq 'pickup.gear')
     $expectedJoins=2+[int][bool]$LateJoin
+    $expectedGrants=if($Circuit){'1,2,1,3,4,5,6,7,8,2'}else{'1,2,1,3,4,5,6,7,8'}
     if($joins.Count -ne $expectedJoins -or @($joins.actor|Sort-Object -Unique).Count -ne $expectedJoins -or
-       ($grants.value -join ',') -ne '1,2,1,3,4,5,6,7,8'){
-        throw "Expected $expectedJoins players, eight owner grants and one observer refill"
+       ($grants.value -join ',') -ne $expectedGrants){
+        throw "Expected $expectedJoins players and grants in order $expectedGrants"
     }
     for($i=0;$i -lt $grants.Count;++$i){
         $who=if($i -eq 2){$joins[1].actor}else{$joins[0].actor}
         if($grants[$i].actor -ne $who){throw "Incorrect recipient for pickup $i"}
     }
-    if($deaths.Count -ne 1 -or $deaths[0].actor -ne $joins[0].actor -or $deaths[0].seq -le $grants[-1].seq -or
+    if($deaths.Count -ne 1 -or $deaths[0].actor -ne $joins[0].actor -or $deaths[0].seq -le $grants[8].seq -or
        $spawn.Count -ne 1 -or $spawn[0].actor -ne $joins[0].actor){throw 'Missing owner death and respawn after final pickup'}
+    if($Circuit -and $grants[9].seq -le $spawn[0].seq){throw 'Vault must be reacquired after respawn'}
     if((Get-FileHash -LiteralPath $module).Hash -ne $hash){throw 'Editor module changed during test'}
-    $report=[ordered]@{sha256=$hash;actionAudio=[bool]$ActionAudio;port=$Port;delayed=[bool]$Delayed;session=$streams[0].BaseName;owner=$joins[0].actor;observer=$joins[1].actor
+    $report=[ordered]@{sha256=$hash;catalog=$catalog;actionAudio=[bool]$ActionAudio;port=$Port;delayed=[bool]$Delayed;session=$streams[0].BaseName;owner=$joins[0].actor;observer=$joins[1].actor
         pickups=$grants;switches=$records;deathSeq=$deaths[0].seq;respawnSeq=$spawn[0].seq
         seconds=[Math]::Round($clock.Elapsed.TotalSeconds,2)}
+    if($Circuit){$report.reacquired=$records[2]}
+    if($Circuit -and $ActionAudio){$report.remaining=$counts}
     if($LateJoin){
         if($joins[0].actor -ne $ownerId -or $joins[2].actor -ne $lateId -or
            $joins[2].seq -le $grants[7].seq -or $joins[2].seq -ge $grants[8].seq -or
-           $events.event -contains 'participant.leave'){throw 'Expected a third observer between the Prism and Eclipse pickups'}
+           $events.event -contains 'participant.leave'){throw 'Expected a third observer between the key 8 and key 9 pickups'}
         $hostLog=Read-GearLog $owned.server.Path
         $markers=@("GEAR late window owner=$ownerId key=8",'SESSION joined slot=2 players=3',
             "GEAR late ack client=$lateId owner=$ownerId key=8",'GEAR server key=8 ',
@@ -200,7 +231,7 @@ try{
     Write-Host "Loopback 127.0.0.1:$Port. Logs in $run"
     $reservation.Dispose()
     Start-GearPeer server
-    Wait-GearEvent server 'FRONT stage=Match mode=TDM arena=PumpHouse'
+    Wait-GearEvent server "FRONT stage=Match mode=$playlist arena=PumpHouse"
     $bound=@(Get-NetUDPEndpoint -OwningProcess $owned.server.Process.Id -LocalPort $Port -ErrorAction Stop)
     if($bound.Count -ne 1 -or $bound[0].LocalAddress -ne '127.0.0.1'){throw 'Expected loopback-only game socket'}
     Start-GearPeer first
@@ -209,7 +240,7 @@ try{
     Wait-GearEvent server 'GEAR contention resolved'
     Wait-GearEvent first 'GEAR input direct wheel previous verified'
     Wait-GearEvent second 'GEAR public selection verified'
-    Wait-GearEvent server 'GEAR observer confirmed Nova'
+    Wait-GearEvent server "GEAR observer confirmed $($meshes[2])"
     Wait-GearEvent server 'GEAR switch accepted invalid rejected'
     Wait-GearEvent server 'GEAR refill verified'
     if($LateJoin){
@@ -227,7 +258,8 @@ try{
     Wait-GearEvent server 'GEAR server passed'
     Wait-GearEvent first 'GEAR owner passed'
     Confirm-GearEvidence
-    if($LateJoin){Write-Host "Late observer $lateId saw Prism on player $ownerId at join, then Eclipse, cleanup and Pulse on respawn."}
+    if($LateJoin){Write-Host "Late observer $lateId saw $($meshes[7]) on player $ownerId at join, then $($meshes[8]), cleanup and $($meshes[0]) on respawn."}
+    if($Circuit){Write-Host 'Circuit owner reacquired Vault and every observer verified the new hand model.'}
     Write-Host 'Gear passed on server, owner and observer. All nine hand models switched, cleared on death and restored the starter on respawn.'
     [pscustomobject]@{Passed=$true;Seconds=[Math]::Round($clock.Elapsed.TotalSeconds,2);Logs=$run}
 }catch{

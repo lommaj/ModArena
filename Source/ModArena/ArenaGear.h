@@ -30,8 +30,8 @@ struct FArenaGearState
 namespace ArenaGear
 {
     int32 DamageAfterArmor(FArenaGearState& Bag,int32 Damage);
-    uint8 PickForBot(const FArenaGearState& Bag,double Distance);
-    bool Spend(FArenaGearState& Bag);
+    uint8 PickForBot(const FArenaGearState& Bag,double Distance,bool Circuit=false);
+    bool Spend(FArenaGearState& Bag,bool Circuit=false,bool Alternate=false);
 }
 
 // An owner-only inventory. Public equipment presentation is a separate concern.
@@ -45,7 +45,7 @@ public:
     static int32 Absorb(AArenaRunner* Hero,int32 Damage);
     static bool Draw(AArenaHUD* HUD,AArenaRunner* Hero,const AArenaState* State);
     int32 Charges(uint8 Slot) const;
-    static bool Commit(AArenaRunner* Hero);
+    static bool Commit(AArenaRunner* Hero,bool Alternate=false);
     void SelectForBot(double Distance);
     static float Delay(const AArenaRunner* Hero,bool Heavy);
     uint8 DisplaySlot() const {return Local.Selected;}

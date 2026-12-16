@@ -10,6 +10,8 @@
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
 
+namespace ArenaFront { FString Community(const AArenaRunner* H); }
+
 namespace ArenaCommunityProof
 {
 // The launcher supplies an empty disposable UserDir. Verify UE actually chose
@@ -142,7 +144,7 @@ void Check(AArenaState& S,float Dt)
         Key(EKeys::Down,EStage::Approve);
         break;
     case EStage::Select:
-        if(!OneFixture() || P->ModIndex!=6) return Fail(TEXT("browse Drift"));
+        if(!OneFixture() || ArenaFront::Community(P)!="Drift") return Fail(TEXT("browse Drift"));
         if(Scenario=="Upgrade") Stage=EStage::Review;
         else if(Scenario=="Rollback") Stage=EStage::Rollback;
         else Key(EKeys::Down,EStage::Activate);
@@ -177,7 +179,7 @@ void Check(AArenaState& S,float Dt)
             P->ModBrowser->RollingBack!=(Scenario=="Rollback")) return Fail(TEXT("review confirmation"));
         Key(EKeys::Enter,EStage::Installed); break;
     case EStage::Installed:
-        if(!OneFixture() || P->ModIndex!=6 || P->FrontRow!=0 ||
+        if(!OneFixture() || ArenaFront::Community(P)!="Drift" || P->FrontRow!=0 ||
             P->ModBrowser->Versions.FindRef(TEXT("Drift"))!=(Scenario=="Upgrade"?TEXT("1.1.0"):TEXT("1.0.0")))
             return Fail(TEXT("installation"));
         Key(EKeys::Down,EStage::Activate); break;
@@ -242,11 +244,11 @@ void Check(AArenaState& S,float Dt)
         if(G->LobbyProfile!="Drift" || P->ChoiceBits!=1 || !Isolated(true)) return Fail(TEXT("lost profile on return"));
         Key(EKeys::M,EStage::Reopen); break;
     case EStage::Reopen:
-        if(!OneFixture() || P->ModIndex!=6) return Fail(TEXT("lost selection"));
+        if(!OneFixture() || ArenaFront::Community(P)!="Drift") return Fail(TEXT("lost selection"));
         if(Scenario!="Remove") return Pass();
         Key(EKeys::Down,EStage::Remove); break;
     case EStage::Remove:
-        if(!OneFixture() || P->ModIndex!=6 || G->LobbyProfile!="Drift") return Fail(TEXT("wrong removal target"));
+        if(!OneFixture() || ArenaFront::Community(P)!="Drift" || G->LobbyProfile!="Drift") return Fail(TEXT("wrong removal target"));
         if(P->FrontRow<4){Key(EKeys::Down,EStage::Remove);break;}
         if(P->FrontRow!=4 || !Isolated(true)) return Fail(TEXT("unverified removal"));
         Key(EKeys::Enter,EStage::CheckRemoved); break;

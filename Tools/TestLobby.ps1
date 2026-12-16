@@ -35,7 +35,7 @@ switch($Case){
     ActionAudio {
         Invoke-GameCheck ActionAudio (@("$($base)PumpHouse?Front=Setup",'-game')+$nullFlags+@('-MULTIHOME=127.0.0.1',
             '-ActionAudioReview','-ExecCmds=Automation RunTests ModArena.Gear.ActionAudio','-TestExit=Automation Test Queue Empty')) @(
-            'Result=\{Success\}.*ActionAudio','ACTION_AUDIO actions=18 clips=36 hashes=36','ACTION_AUDIO_REVIEW .*clips=36')
+            'Result=\{Success\}.*ActionAudio','ACTION_AUDIO actions=27 clips=54 hashes=54','ACTION_AUDIO_REVIEW .*clips=54')
     }
     ActionMixer {
         # The offline mixer initializes with a 1/30 s tick. Keep world time
@@ -53,21 +53,21 @@ switch($Case){
     ActionJourney {
         Invoke-GameCheck ActionJourney (@("$($base)PumpHouse?Front=Setup")+$game+$nullFlags+@(
             '-LobbyProof','-CatalogProof','-ActionJourney','-ActionAudioProof','-MULTIHOME=127.0.0.1')) @(
-            'PACK passed rooms=7 forms=10','PACK relay key E confirmed barrier=25')
+            'PACK passed rooms=8 forms=11','PACK relay key E confirmed barrier=25')
         $text=Get-Content -LiteralPath "$out\ActionJourney.log" -Raw
         $heard=[regex]::Matches($text,'ACTION_SOUND source=\d+ local=1 action=(\w+) alt=(\d+) samples=\d+')
         $order=($heard|ForEach-Object {$_.Groups[1].Value+'.'+$_.Groups[2].Value}) -join ','
-        if($order -cne 'spark.0,wave.0,saltprism.0,swift.0,bastion.0,lance.1,rime.0,glacier.1,surge.0,pulse.0'){
+        if($order -cne 'spark.0,wave.0,saltprism.0,swift.0,bastion.0,lance.1,rime.0,glacier.1,surge.0,duet.0,pulse.0'){
             throw "Unexpected launch audio across modes $order"
         }
         Write-Output "Verified all conversion actions and return to base. $order"
     }
     Units {
-        $tests=@('ModArena.Gear.ActionAudio','ModArena.Workshop.CommunityProfiles','ModArena.Gear.Selection','ModArena.Lobby.Identity','ModArena.Gear.Armor','ModArena.Gear.Catalog','ModArena.Gear.PulseArt','ModArena.Gear.CorePlay','ModArena.Lobby.Results','ModArena.Lobby.MatchFeed','ModArena.Lobby.FeedNames','ModArena.Lobby.Limits','ModArena.AI.SupplyRoutes','ModArena.Lobby.HostedTeams','ModArena.Cast.TeamCrests','ModArena.AI.FortressPath')
-        Invoke-GameCheck Units (@("$($base)PumpHouse?Front=Setup",'-game')+$nullFlags+@('-MULTIHOME=127.0.0.1',"-ExecCmds=Automation RunTests $($tests -join '+')",'-TestExit=Automation Test Queue Empty')) @('Result=\{Success\}.*ActionAudio','Result=\{Success\}.*CommunityProfiles','Result=\{Success\}.*Selection','Result=\{Success\}.*Identity','Result=\{Success\}.*Armor','Result=\{Success\}.*Catalog','Result=\{Success\}.*PulseArt','Result=\{Success\}.*CorePlay','Result=\{Success\}.*Results','Result=\{Success\}.*MatchFeed','Result=\{Success\}.*FeedNames','Result=\{Success\}.*Limits','Result=\{Success\}.*SupplyRoutes','Result=\{Success\}.*HostedTeams','Result=\{Success\}.*TeamCrests','Result=\{Success\}.*FortressPath')
+        $tests=@('ModArena.Gear.CircuitBudget','ModArena.Gear.CircuitPlay','ModArena.Gear.ActionAudio','ModArena.Workshop.CommunityProfiles','ModArena.Gear.Selection','ModArena.Lobby.Identity','ModArena.Gear.Armor','ModArena.Gear.Catalog','ModArena.Gear.PulseArt','ModArena.Gear.CorePlay','ModArena.Lobby.Results','ModArena.Lobby.MatchFeed','ModArena.Lobby.FeedNames','ModArena.Lobby.Limits','ModArena.AI.SupplyRoutes','ModArena.Lobby.HostedTeams','ModArena.Cast.TeamCrests','ModArena.AI.FortressPath')
+        Invoke-GameCheck Units (@("$($base)PumpHouse?Front=Setup",'-game')+$nullFlags+@('-MULTIHOME=127.0.0.1',"-ExecCmds=Automation RunTests $($tests -join '+')",'-TestExit=Automation Test Queue Empty')) @('Result=\{Success\}.*CircuitBudget','Result=\{Success\}.*CircuitPlay','Result=\{Success\}.*ActionAudio','Result=\{Success\}.*CommunityProfiles','Result=\{Success\}.*Selection','Result=\{Success\}.*Identity','Result=\{Success\}.*Armor','Result=\{Success\}.*Catalog','Result=\{Success\}.*PulseArt','Result=\{Success\}.*CorePlay','Result=\{Success\}.*Results','Result=\{Success\}.*MatchFeed','Result=\{Success\}.*FeedNames','Result=\{Success\}.*Limits','Result=\{Success\}.*SupplyRoutes','Result=\{Success\}.*HostedTeams','Result=\{Success\}.*TeamCrests','Result=\{Success\}.*FortressPath')
     }
     Catalog {
-        Invoke-GameCheck Catalog (@("$($base)PumpHouse?Front=Setup")+$game+$nullFlags+@('-LobbyProof','-LocalSession','-MULTIHOME=127.0.0.1','-port=17866','-CatalogProof')) @('PACK passed rooms=7 forms=10','PACK checked id=salt action=saltprism','PACK checked id=salt action=wave','PACK checked id=relay action=bastion','PACK relay key E confirmed barrier=25','PACK checked id=arena action=pulse')
+        Invoke-GameCheck Catalog (@("$($base)PumpHouse?Front=Setup")+$game+$nullFlags+@('-LobbyProof','-LocalSession','-MULTIHOME=127.0.0.1','-port=17866','-CatalogProof')) @('PACK passed rooms=8 forms=11','PACK checked id=salt action=saltprism','PACK checked id=salt action=wave','PACK checked id=relay action=bastion','PACK relay key E confirmed barrier=25','PACK checked id=circuit action=duet','PACK checked id=arena action=pulse')
     }
     Pursuit {
         foreach($map in 'Foundry','PumpHouse','Spillway'){

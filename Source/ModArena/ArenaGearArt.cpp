@@ -19,7 +19,7 @@ static int32 Offset(const FString& Pack)
 
 static uint8 Encode(const FString& Pack,uint8 Origin,uint8 Equipped,int32 Kit)
 {
-    if(Pack=="arena" || Pack=="none") return Origin!=255?Origin:Equipped;
+    if(Pack=="arena" || Pack=="circuit" || Pack=="none") return Origin!=255?Origin:Equipped;
     const auto Items=ArenaCatalog::Rows(Pack);
     return uint8(Offset(Pack)+(Items.IsValidIndex(Kit)?Kit:0));
 }
@@ -195,6 +195,7 @@ bool FArenaPulseArtTest::RunTest(const FString&)
 {
     using namespace ArenaPulseArt;
     for(uint8 I=0;I<ArenaCatalog::Size;++I){
+        TestTrue(TEXT("Circuit launch identity"),Resolve(TEXT("circuit"),Encode(TEXT("circuit"),I,(I+1)%ArenaCatalog::Size,0))==&ArenaCatalog::Circuit[I]);
         TestTrue(TEXT("confirmed slot"),Resolve(TEXT("arena"),Encode(TEXT("arena"),255,I,0))==&ArenaCatalog::Base[I]);
         TestTrue(TEXT("launch slot survives a switch"),Resolve(TEXT("arena"),Encode(TEXT("arena"),I,(I+1)%ArenaCatalog::Size,0))==&ArenaCatalog::Base[I]);
     }
