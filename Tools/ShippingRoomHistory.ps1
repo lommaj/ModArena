@@ -3,6 +3,7 @@
 function Confirm-ShippingHistory($Report,[string]$Directory,[string]$ImageTag,[string]$Mode='DM'){
     if($Mode -notin 'DM','TDM','FREEZE','INSTAFREEZE','INSTAGIB','CTF','RELAY','SURGE','SALTRUN','CIRCUIT'){throw 'Unknown game mode'}
     $rules=Get-ShippingRules $Mode $Report.arena
+    if($Report['reviewed']){$rules.profile='Community_ProofTail'}
     $log="$Directory\Server.log"
     $final=Get-Content -LiteralPath $log -Raw
     $Report.actorChannelFailures=[regex]::Matches($final,'(?i)Actor channel failed').Count

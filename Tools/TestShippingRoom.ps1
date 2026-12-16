@@ -8,6 +8,7 @@ param(
     [switch]$InstallPair,
     [switch]$PassThru,
     [switch]$BackToBase,
+    [ValidateNotNullOrEmpty()][string]$ReviewedFixture,
     [Parameter(Mandatory)][ValidatePattern('^[a-zA-Z0-9_-]+$')][string]$Snapshot,
     [Parameter(Mandatory)][ValidatePattern('^Archive[a-zA-Z0-9_-]+$')][string]$ArchiveName,
     [ValidatePattern('^(?-i:qa-[a-z0-9][a-z0-9-]{0,40})\z')][string]$ImageTag='qa-shipping',
@@ -30,6 +31,21 @@ if($RelayRoster){. "$PSScriptRoot\ShippingRoleCycle.ps1"}
 if($Mode -in 'CTF','RELAY'){. "$PSScriptRoot\ShippingFlagRoute.ps1"}
 if($Mode -eq 'SALTRUN'){. "$PSScriptRoot\ShippingSaltRoute.ps1"}
 $rules=Get-ShippingRules $Mode $Arena
+$communityArgs=@{}
+$clientFiles=$null
+$advanceMs=635
+if($ReviewedFixture){
+    if($Mode -ne 'DM' -or !$InstallPair -or !$BackToBase -or $Replacement){
+        throw 'Reviewed profile proof requires DM -InstallPair -BackToBase with two seats and no replacement.'
+    }
+    . "$PSScriptRoot\ShippingReviewed.ps1"
+    $fixture=(Get-Item -LiteralPath $ReviewedFixture).FullName
+    $plan=Get-ShippingReviewedPlan $fixture
+    $communityArgs=@{CommunityId='ProofTail';HostReceipt=$plan.Receipt;HostReview=$plan.Review;CommunityRoot=$fixture}
+    $clientFiles=$plan.Files
+    $advanceMs=530
+}
+$expectedProfile=if($ReviewedFixture){'COMMUNITY_PROOFTAIL'}else{$rules.profile.ToUpperInvariant()}
 $PackageRoot=(Resolve-Path -LiteralPath $PackageRoot).Path
 $saltTransfers=$Mode -eq 'SALTRUN' -and (Test-ShippingSaltTransfers $PackageRoot)
 if($saltTransfers -and !$Armor){throw 'Use -Armor for Salt Run builds with item transfers.'}
@@ -42,6 +58,10 @@ $proof.Report.image="modarena-server:$ImageTag"
 $proof.Report.mode=$Mode
 $proof.Report.arena=$rules.arena
 $proof.Report.armor=[bool]$Armor
+if($ReviewedFixture){
+    $proof.Report.reviewed=[ordered]@{profile='Community_ProofTail';review=$plan.Review;receipts=$plan.Receipt
+        packages=@($plan.Items.Id);speed=985;advanceMs=$advanceMs}
+}
 if($RelayRoster){$proof.Report.relayRoster=$true}
 if($saltTransfers){$proof.Report.saltTransfers=$true}
 $container="modarena-local-7777-$ImageTag"
@@ -94,10 +114,10 @@ function Assert-ShippingLink($Client,[bool]$Connected){
 }
 
 try{
-    $job=Start-ThreadJob -ArgumentList $PSScriptRoot,$PackageRoot,$Snapshot,$ArchiveName,$stopFile,$serverLog,$ImageTag,$Mode,$rules -ScriptBlock {
-        param($tools,$package,$snapshot,$archive,$stop,$server,$ImageTag,$Mode,$rules)
+    $job=Start-ThreadJob -ArgumentList $PSScriptRoot,$PackageRoot,$Snapshot,$ArchiveName,$stopFile,$serverLog,$ImageTag,$Mode,$rules,$communityArgs -ScriptBlock {
+        param($tools,$package,$snapshot,$archive,$stop,$server,$ImageTag,$Mode,$rules,$communityArgs)
         $ErrorActionPreference='Stop'
-        & "$tools\DockerArena.ps1" -Step Play -Port 7777 -Mode $Mode -Arena $rules.arena -Goal $rules.goal -Profile $rules.profile -Switches $rules.bits -Snapshot $snapshot -ArchiveName $archive -PackageRoot $package -ImageTag $ImageTag -StopFile $stop -ServerLog $server
+        & "$tools\DockerArena.ps1" -Step Play -Port 7777 -Mode $Mode -Arena $rules.arena -Goal $rules.goal -Profile $rules.profile -Switches $rules.bits -Snapshot $snapshot -ArchiveName $archive -PackageRoot $package -ImageTag $ImageTag -StopFile $stop -ServerLog $server @communityArgs
     }
     try{
         $until=(Get-Date).AddSeconds(240)
@@ -106,11 +126,12 @@ try{
             Start-Sleep -Milliseconds 400
         }
         Write-Host 'Loopback server ready'
-        $one=Start-ShippingClient $proof First
-        $two=Start-ShippingClient $proof Second
+        $one=Start-ShippingClient $proof First -ReviewedFiles $clientFiles
+        $two=Start-ShippingClient $proof Second -ReviewedFiles $clientFiles
         Assert-ShippingLink $one $false
         Assert-ShippingLink $two $false
         foreach($client in $proof.Clients){
+            if($ReviewedFixture){Send-ShippingKeys $proof $client M,Left,Left,Down,Enter}
             Send-ShippingKeys $proof $client J,Enter
             $joined=if($client.Name -eq 'First'){1}else{2}
             $null=Wait-ShippingServer 'LogNet: Join succeeded:' $joined
@@ -203,7 +224,7 @@ try{
                     $client.UI.Key(87,$true)
                     $proof.Report.keys+="$($client.Name) W held"
                 }
-                try{Start-Sleep -Milliseconds 635}
+                try{Start-Sleep -Milliseconds $advanceMs}
                 finally{foreach($client in $players){$client.UI.Key(87,$false)}}
                 Wait-ShippingStep $proof 400
                 $proof.Report.keys+="$($winner.Name) primary held"
@@ -214,7 +235,7 @@ try{
             $data=@(Get-ShippingEvents $container $session)
             $win=@($data|Where-Object event -eq round.win)
             if($win.Count -ne 1 -or $win[0].actor -ne $voters[$number-1] -or $win[0].ms -le 0 -or
-               $data[0].map -ne $rules.arena -or $data[0].profile -ne $rules.profile.ToUpperInvariant()){
+               $data[0].map -ne $rules.arena -or $data[0].profile -ne $expectedProfile){
                 throw "Expected a verified $Mode win by $($winner.Name) in match $number. Check server timeline."
             }
             $record=[ordered]@{session=$session;voters=$voters;winner=$winner.Name;winnerId=$win[0].actor
@@ -247,6 +268,7 @@ try{
             if(Get-ChildItem -LiteralPath $client.Dir -Recurse -File -Filter '*.jsonl'){throw 'Unexpected solo match on a network client'}
             if($BackToBase -and $client.Name -eq 'First'){
                 Wait-ShippingStep $proof 2600
+                if($ReviewedFixture){Send-ShippingKeys $proof $client M,Down,Down,Enter}
                 $proof.Report.baseReturn=[ordered]@{}
                 Invoke-ShippingSolo $proof $client $proof.Report.baseReturn
             }else{Exit-ShippingSetup $proof $client}
@@ -274,6 +296,10 @@ try{
         throw 'Incomplete server record'
     }
     Confirm-ShippingHistory $proof.Report $proof.Dir $ImageTag $Mode
+    if($ReviewedFixture){
+        $proof.Report.reviewed.logins=@(Get-ShippingReviewedLogins $final)
+        Confirm-ShippingReviewed $proof.Report $proof.Dir
+    }
     if($saltTransfers){Confirm-ShippingSaltKeys $proof.Report}
     if($RelayRoster){Confirm-ShippingRoleCycle $proof.Report}
     $proof.Report.result='passed'

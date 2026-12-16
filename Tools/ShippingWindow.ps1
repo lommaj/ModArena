@@ -76,11 +76,11 @@ public sealed class ArenaWindowSession : IDisposable {
         return true;
     }
     public void Key(uint key,bool down){
-        if(key!=13 && key!=27 && key!=32 && key!=38 && key!=40 && (key<48 || key>57) &&
-           key!=65 && key!=68 && key!=69 && key!=74 && key!=83 && key!=87) throw new ArgumentException("Unexpected key");
+        if(key!=13 && key!=27 && key!=32 && key!=37 && key!=38 && key!=40 && (key<48 || key>57) &&
+           key!=65 && key!=68 && key!=69 && key!=74 && key!=77 && key!=83 && key!=87) throw new ArgumentException("Unexpected key");
         if(!IsGame(Window)) throw new InvalidOperationException("Game window is missing or changed");
         int flags=1|((int)MapVirtualKey(key,0)<<16);
-        if(key==38 || key==40) flags|=1<<24;
+        if(key==37 || key==38 || key==40) flags|=1<<24;
         if(!down) flags|=unchecked((int)0xC0000000);
         if(!PostMessage(Window,down?0x100u:0x101u,(IntPtr)key,(IntPtr)flags)) throw new Win32Exception();
     }
@@ -141,8 +141,15 @@ function New-ShippingProof([string]$PackageRoot,[string]$Kind,[switch]$InstallPa
         Report=[ordered]@{sha256=$sha;kind=$Kind;observations=@();keys=@();result='incomplete'}}
 }
 
-function Start-ShippingClient($Proof,[string]$Name){
+function Start-ShippingClient($Proof,[string]$Name,[hashtable]$ReviewedFiles){
     $dir=(New-Item -ItemType Directory -Path "$($Proof.Dir)\$Name").FullName
+    if($ReviewedFiles){
+        $dest=(New-Item -ItemType Directory -Path "$dir\Saved\CommunityMods").FullName
+        foreach($file in $ReviewedFiles.Keys){
+            if($file -cnotmatch '^Proof(Base|Wing|Link|Tail)\.profile\.json(\.pin|\.a)?\z'){throw 'Unexpected reviewed fixture file'}
+            [IO.File]::WriteAllBytes("$dest\$file",$ReviewedFiles[$file])
+        }
+    }
     $binary=if($Proof.Copies.ContainsKey($Name)){$Proof.Copies[$Name]}else{$Proof.Exe}
     $ui=[ArenaWindowSession]::new($binary,$dir,$Proof.Options)
     $report=[ordered]@{client=$Name;pid=$ui.Game.Id;samples=0;sockets=@();normalExit=$false}
@@ -188,7 +195,7 @@ function Wait-ShippingStep($Proof,[int]$Milliseconds){
 }
 
 function Send-ShippingKeys($Proof,$Client,[string[]]$Keys){
-    $codes=@{Enter=13;Escape=27;Up=38;Down=40;J=74}
+    $codes=@{Enter=13;Escape=27;Up=38;Down=40;Left=37;J=74;M=77}
     foreach($key in $Keys){
         if(!$codes.ContainsKey($key)){throw "Unsupported key $key"}
         $Client.UI.Key($codes[$key],$true)

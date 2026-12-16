@@ -22,6 +22,12 @@ The isolated run in `Saved/ReviewedRoom/20261216-161559-47624` exported a four-p
 
 `Tools/TestCommunityAdmission.ps1` and its `-Inherited` variant verified eight direct login cases with separate processes on loopback. The server named Drift 1.0.0 for missing or changed rules and Glide 1.0.0 when a parent was absent or its author had changed. Matching guests joined after the refusals. A host missing its required plan refused play. A Foundry host accepted a guest with a different local selection. Reports under `Saved/CommunityAdmission` are `20261216-161227-3032` and `20261216-161255-33284`.
 
+## Two Windows installs on Docker
+
+The Reviewed server ran as user 19001. Offline checks mounted nine verified files read-only and compared their contents, then checked launch parameters for DM, TDM and CTF. The full network exercise used **DM on Foundry**. Each separate Windows install selected ProofTail in Mods and joined via the local Docker option. The operator chose a one-point limit, overriding the recipe goal of 21. The four packages set speed to 985.
+
+Both seats voted for each match. A different player won the rematch. The server validated the four packages in all three lobbies. All six logins carried the same final fingerprint and three ordered parent fingerprints. After leaving, one player reactivated Foundry and started a solo Pump House game. The original community files remained intact. See `Saved/ShippingRoom/20261216-162727-35704` and [packaged results](../ShippingMatrix.md#reviewed). These are isolated installer fixtures. Successful live GitHub installation of a public recipe remains open.
+
 ## Offline checks
 
 * `powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File .\Tools\TestCommunityHost.ps1` exercises the menu, cancellation, load order, upgrades, rollback, stale reviews and isolated staging using synthetic receipt fields.

@@ -6,6 +6,7 @@ param(
     [switch]$FullMatrix,
     [switch]$RequireLifecycle,
     [switch]$RequireRelayRoster,
+    [switch]$RequireReviewed,
     [Parameter(Mandatory)][ValidatePattern('^[A-Za-z0-9_-]{1,22}\z')][string]$Snapshot,
     [Parameter(Mandatory)][ValidatePattern('^qa-[a-z0-9][a-z0-9-]{0,40}\z')][string]$ImageTag,
     [Parameter(Mandatory)][ValidatePattern('^[0-9]{8}-[0-9]{6}-[0-9]+\z')][string[]]$Runs
@@ -18,6 +19,7 @@ $root=Split-Path $PSScriptRoot -Parent
 . "$PSScriptRoot\ShippingSaltRoute.ps1"
 . "$PSScriptRoot\ShippingRoomHistory.ps1"
 . "$PSScriptRoot\ShippingRosterAudit.ps1"
+. "$PSScriptRoot\ShippingReviewed.ps1"
 $PackageRoot=(Get-Item -LiteralPath $PackageRoot).FullName
 & "$PSScriptRoot\TestPartyPair.ps1" -PackageRoot $PackageRoot -ServerRoot "D:\MA\Linux59\$Snapshot" -CheckArchive|Out-Host
 $exes=@{}
@@ -27,6 +29,7 @@ $sha=(Get-FileHash -LiteralPath $exes.Third).Hash
 $sessions=[Collections.Generic.HashSet[string]]::new()
 $played=[Collections.Generic.HashSet[string]]::new()
 $rosterRuns=0
+$reviewedRuns=0
 foreach($run in $Runs){
     $path=@('Room','Conversion'|ForEach-Object {"$root\Saved\Shipping$_\$run"}|Where-Object {Test-Path -LiteralPath "$_\report.json"})
     if($path.Count -ne 1){throw "Missing or ambiguous report $run"}
@@ -57,6 +60,11 @@ foreach($run in $Runs){
             if([bool]$round['saltTransfers'] -ne $transfers){throw "Missing or incompatible Salt Run transfer checks in $run"}
         }
         Confirm-ShippingHistory $audit $dir $ImageTag $mode
+        $reviewed=[bool]$audit['reviewed']
+        if($reviewed){
+            Confirm-ShippingReviewed $audit $dir
+            ++$reviewedRuns
+        }
         if($transfers){Confirm-ShippingSaltKeys $audit}
         # Old Relay runs used only Courier. Require explicit evidence for
         # roster runs, even if a saved summary lost the opt-in field.
@@ -81,7 +89,7 @@ foreach($run in $Runs){
                 }
             }
         }
-        if($RequireLifecycle){
+        if($RequireLifecycle -and !$reviewed){
             if(!$audit.Contains('baseReturn') -or !$audit.baseReturn){throw "Missing return to solo play in $run"}
             $route=($r.keys|Where-Object {$_ -like 'First *'}|Select-Object -Last 8) -join ','
             if($route -cne 'First Escape,First Enter,First Escape,First Down,First Down,First Enter,First Up,First Enter (quit)'){
@@ -106,7 +114,7 @@ foreach($run in $Runs){
             }
             $baseEvents=@(Get-Content -LiteralPath $solo[0].FullName|ConvertFrom-Json)
             $bot=$baseEvents|Where-Object event -eq score.frags|Select-Object -First 1
-            if($RequireLifecycle){
+            if($RequireLifecycle -or $reviewed){
                 $joins=@($baseEvents|Where-Object event -eq participant.join)
                 $leaves=@($baseEvents|Where-Object event -eq participant.leave)
                 $switches=@($baseEvents|Where-Object event -eq rules.switches)
@@ -131,7 +139,8 @@ foreach($run in $Runs){
                 throw "Invalid return to Pump House in $run"
             }
         }
-        if(!$played.Add("$mode/$map") -and $RequireLifecycle){throw "Duplicate full room $mode/$map"}
+        $runKey=if($reviewed){"$mode/$map/Community_ProofTail"}else{"$mode/$map"}
+        if(!$played.Add($runKey) -and $RequireLifecycle){throw "Duplicate full room $runKey"}
         if($audit.mode -cne $mode -or $audit.server.goal -ne $r.server.goal -or
            ($audit.server.sessions.session -join ',') -cne ($r.server.sessions.session -join ',') -or
            $audit.finalRoom -cne $r.finalRoom){throw "Changed room history in $run"}
@@ -166,6 +175,7 @@ foreach($run in $Runs){
 }
 
 if($RequireRelayRoster -and !$rosterRuns){throw 'No Relay roster evidence in the requested runs'}
+if($RequireReviewed -and !$reviewedRuns){throw 'No reviewed profile evidence in the requested runs'}
 if($FullMatrix){
     $required='DM/Foundry','TDM/Foundry','CTF/Foundry','INSTAGIB/Foundry','FREEZE/Foundry','INSTAFREEZE/Foundry',
         'RELAY/Sunlock','RELAY/Cableworks','SURGE/Conduit','SALTRUN/Saltworks'
