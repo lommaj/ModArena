@@ -16,6 +16,7 @@
 namespace ArenaGearProbe
 {
 constexpr int32 Count=ArenaCatalog::Size;
+constexpr int32 LateSlot=Count-2;
 static_assert(Count==9);
 static FString Prompt(int32 Slot){return FString::Printf(TEXT("gear-key-%d"),Slot+1);}
 
@@ -66,6 +67,9 @@ struct FArenaGearProbe
 {
     int32 Step=0;
     int32 Slot=0;
+    bool AwaitLate=false;
+    int32 LateOwner=INDEX_NONE;
+    TWeakObjectPtr<UArenaGear> Peer;
     float Age=0;
     uint32 Life=0;
     FKey Held;
@@ -75,6 +79,8 @@ void UArenaGearPool::CheckGear(AArenaState* State,float Dt)
 {
     if(!Probe){
         Probe=MakeShared<FArenaGearProbe>();
+        FParse::Value(FCommandLine::Get(),TEXT("GearLateOwner="),Probe->LateOwner);
+        if(Probe->LateOwner!=INDEX_NONE) Probe->Slot=ArenaGearProbe::LateSlot;
         UE_LOG(LogTemp,Display,TEXT("GEAR ready"));
     }
     auto& Step=Probe->Step;
@@ -93,11 +99,18 @@ void UArenaGearPool::CheckGear(AArenaState* State,float Dt)
             UE_LOG(LogTemp,Display,TEXT("GEAR first connected"));
             Step=1;
         }
-        if(Mode->Players.Num()!=2) return;
+        if(Mode->Players.Num()<2) return;
+        const bool LateJoin=FParse::Param(FCommandLine::Get(),TEXT("GearLateJoin"));
+        if(Mode->Players.Num()>(Probe->AwaitLate?3:2)) return Fail(TEXT("unexpected early join"));
         auto* A=Mode->Players[0].Get();
         auto* B=Mode->Players[1].Get();
+        auto* C=Mode->Players.Num()==3?Mode->Players[2].Get():nullptr;
         auto* GA=A->FindComponentByClass<UArenaGear>();
         auto* GB=B->FindComponentByClass<UArenaGear>();
+        auto* GC=C?C->FindComponentByClass<UArenaGear>():nullptr;
+        if(C && (!GC || GC->Attachment.IsValid() || GC->Inventory.Owned!=1 || GC->Inventory.Selected || GC->Equipped))
+            return Fail(TEXT("late observer gear"));
+        if(Probe->AwaitLate && Slot>ArenaGearProbe::LateSlot && !GC) return Fail(TEXT("late observer left"));
         if(!GA || !GB || GA->Attachment.IsValid() || GB->Attachment.IsValid() || Items.Num()){
             Fail(TEXT("dedicated presentation or missing gear"));return;
         }
@@ -166,13 +179,16 @@ void UArenaGearPool::CheckGear(AArenaState* State,float Dt)
             // The first three keys select already owned items. Every subsequent
             // key needs a real grant from this map's normal pickup loop.
             const uint16 Expected=(1u<<FMath::Max(3,Slot+1))-1;
-            if(Probe->Age>10){
+            const bool Holding=Probe->AwaitLate && Slot==ArenaGearProbe::LateSlot;
+            if(Probe->Age>(Holding?65.f:10.f)){
                 UE_LOG(LogTemp,Error,TEXT("GEAR sync owned=%d expected=%d selected=%d ownerAck=%u observerAck=%u"),
                     First.Owned,Expected,First.Selected,First.Ack,Second.Ack);
                 return Fail(TEXT("grant, input or observer timeout"));
             }
             if(First.Owned!=Expected) return;
-            if(Slot>=3 && (Available&(1<<Slot))) return Fail(TEXT("grant without consumption"));
+            // The pickup may have legitimately replenished while a cold editor
+            // client loads. Its consumption was verified before opening the gate.
+            if(Slot>=3 && !Holding && (Available&(1<<Slot))) return Fail(TEXT("grant without consumption"));
             if(First.Charge[Slot]!=ArenaCatalog::Base[Slot].MaxCharge) return Fail(TEXT("incorrect initial charge"));
             // B requests an unowned slot only after seeing the selected hand.
             // Its owner-only Ack serves as a network barrier for each change.
@@ -180,6 +196,21 @@ void UArenaGearPool::CheckGear(AArenaState* State,float Dt)
             if(First.Ack!=uint32(4+Slot) || Second.Ack!=uint32(3+Slot) || First.Selected!=Slot ||
                First.Previous!=(Slot?Slot-1:1) || GA->Equipped!=Slot ||
                Second.Owned!=3 || Second.Selected || GB->Equipped) return Fail(TEXT("network selection"));
+            if(LateJoin && Slot>=ArenaGearProbe::LateSlot){
+                // Do not re-equip or replay the switch. C must receive the
+                // already-equipped item in the initial actor replication.
+                if(!Probe->AwaitLate){
+                    Probe->AwaitLate=true;
+                    Probe->Age=0;
+                    UE_LOG(LogTemp,Display,TEXT("GEAR late window owner=%d key=%d"),A->Scorecard()->GetPlayerId(),Slot+1);
+                    return;
+                }
+                const uint32 ExpectedAck=Slot-ArenaGearProbe::LateSlot+1;
+                if(!GC || !C->Scorecard() || GC->Inventory.Ack<ExpectedAck) return;
+                if(GC->Inventory.Ack!=ExpectedAck) return Fail(TEXT("unexpected late acknowledgement"));
+                UE_LOG(LogTemp,Display,TEXT("GEAR late ack client=%d owner=%d key=%d"),
+                    C->Scorecard()->GetPlayerId(),A->Scorecard()->GetPlayerId(),Slot+1);
+            }
             UE_LOG(LogTemp,Display,TEXT("GEAR server key=%d action=%s ownerAck=%u observerAck=%u"),
                 Slot+1,ArenaCatalog::Base[Slot].Action,First.Ack,Second.Ack);
             Probe->Age=0;
@@ -220,11 +251,16 @@ void UArenaGearPool::CheckGear(AArenaState* State,float Dt)
     if(!Hero || !Hero->Scorecard()) return;
     auto* Mine=Hero->FindComponentByClass<UArenaGear>();
     if(!Mine || !Mine->Inventory.Life) return;
-    UArenaGear* Peer=nullptr;
-    for(const auto& PS:State->PlayerArray){
-        auto* Pawn=PS?Cast<AArenaRunner>(PS->GetPawn()):nullptr;
-        if(Pawn && Pawn!=Hero) Peer=Pawn->FindComponentByClass<UArenaGear>();
+    // Preserve the existing peer when PlayerArray grows. A joining observer
+    // is given the owner's authoritative ID, never an array position or mesh.
+    if(!Probe->Peer.IsValid()) for(const auto& PS:State->PlayerArray){
+        if(!PS || (Probe->LateOwner!=INDEX_NONE && PS->GetPlayerId()!=Probe->LateOwner)) continue;
+        auto* Pawn=Cast<AArenaRunner>(PS->GetPawn());
+        if(!Pawn || Pawn==Hero) continue;
+        Probe->Peer=Pawn->FindComponentByClass<UArenaGear>();
+        if(Probe->Peer.IsValid()) break;
     }
+    auto* Peer=Probe->Peer.Get();
     if(!Peer) return;
     auto Wears=[](UArenaGear* Gear,int32 Index){
         return Gear->Equipped==Index && Gear->Worn==uint8(ArenaCatalog::Base[Index].Form) &&
@@ -242,7 +278,37 @@ void UArenaGearPool::CheckGear(AArenaState* State,float Dt)
     if(Probe->Held.IsValid()){Key(Probe->Held,false);Probe->Held=FKey();}
     auto Tap=[&](FKey K){Key(K,true);Probe->Held=K;Probe->Age=0;++Step;};
     const auto& Bag=Mine->Inventory;
-    if(FParse::Param(FCommandLine::Get(),TEXT("GearFirst"))){
+    if(Probe->LateOwner!=INDEX_NONE){
+        auto* Other=CastChecked<AArenaRunner>(Peer->GetOwner());
+        if(!Other->Scorecard()) return;
+        if(Other->Scorecard()->GetPlayerId()!=Probe->LateOwner || Hero->Scorecard()->GetPlayerId()==Probe->LateOwner ||
+           Bag.Owned!=1 || Bag.Selected || Mine->DisplaySlot() || Mine->Equipped) return Fail(TEXT("late observer identity or inventory"));
+        switch(Step){
+        case 0:
+        case 1:
+            if(State->Notice!=ArenaGearProbe::Prompt(Slot) || Bag.Ack!=uint32(Step) || !Wears(Peer,Slot)) return;
+            UE_LOG(LogTemp,Display,TEXT("GEAR late key=%d action=%s mesh=%s client=%d owner=%d"),Slot+1,
+                ArenaCatalog::Base[Slot].Action,ArenaCatalog::Base[Slot].Collector,Hero->Scorecard()->GetPlayerId(),Probe->LateOwner);
+            // Like the original observer, request an unavailable item only
+            // once the remote hand and the absence of stale shells are verified.
+            Mine->ServerSelect(2,Bag.Life,++Mine->RequestId);
+            if(!Step) ++Slot;
+            ++Step;
+            break;
+        case 2:
+            if(Other->Health>0 || Peer->Equipped ||
+               !ArenaGearProbe::CheckHand(Other,Peer->Attachment.Get(),INDEX_NONE)) return;
+            UE_LOG(LogTemp,Display,TEXT("GEAR late death hand=0 collectors=0"));
+            Step=3;
+            break;
+        case 3:
+            if(Other->Health<=0 || Bag.Ack!=2 || !Wears(Peer,0)) return;
+            UE_LOG(LogTemp,Display,TEXT("GEAR late respawn hand=1 collectors=1 slot=0"));
+            UE_LOG(LogTemp,Display,TEXT("GEAR late passed"));
+            Step=-1;
+            break;
+        }
+    }else if(FParse::Param(FCommandLine::Get(),TEXT("GearFirst"))){
         switch(Step){
         case 0:
             if(Bag.Owned!=3 || (Available&2) || !Mine->Attachment.IsValid() || !Peer->Attachment.IsValid()) return;

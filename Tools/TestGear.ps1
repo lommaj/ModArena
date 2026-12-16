@@ -1,12 +1,17 @@
 #requires -Version 7.4
 # Run with a current editor build. This test checks actual replicated components
-# and input on two clients. Pixel-level appearance needs a rendered review.
+# and input on two clients. -LateJoin starts a third only after Prism is worn.
+# -Delayed applies packet simulation to every peer, including the late joiner.
+# Pixel-level appearance needs a rendered review.
 param(
     [string]$EngineRoot="$HOME\Epic Games\UE_5.9",
     [ValidateRange(0,65535)][int]$Port=0,
-    [ValidateRange(20,600)][int]$TimeoutSeconds=100
+    [switch]$Delayed,
+    [ValidateRange(20,600)][int]$TimeoutSeconds=100,
+    [switch]$LateJoin
 )
 $ErrorActionPreference='Stop'
+if($LateJoin -and !$PSBoundParameters.ContainsKey('TimeoutSeconds')){$TimeoutSeconds=150}
 $project=Split-Path $PSScriptRoot -Parent
 $editor=(Get-Item -LiteralPath "$EngineRoot\Engine\Binaries\Win64\UnrealEditor-Cmd.exe").FullName
 $uproject=(Get-Item -LiteralPath "$project\ModArena.uproject").FullName
@@ -17,7 +22,7 @@ New-Item -Path $run -ItemType Directory -Force | Out-Null
 $owned=[ordered]@{}
 $clock=[Diagnostics.Stopwatch]::StartNew()
 
-function Start-GearPeer([string]$Role){
+function Start-GearPeer([string]$Role,[int]$WatchId=-1){
     $start=[Diagnostics.ProcessStartInfo]::new()
     $start.FileName=$editor
     $start.WorkingDirectory=$project
@@ -28,10 +33,16 @@ function Start-GearPeer([string]$Role){
     $start.Environment['TMP']=$start.Environment['TEMP']="$project\Intermediate"
     if($Role -eq 'server'){
         $argsList=@('/Engine/Maps/Entry?game=/Script/ModArena.ArenaMode?Arena=PumpHouse?Front=Match?Mode=TDM?Profile=Foundry?TimeLimit=0','-server',"-port=$Port",'-ArenaStats','-HumansOnly')
+        if($LateJoin){$argsList+=@('-GearLateJoin','-ArenaMaxPlayers=3')}
     }else{
         $argsList=@("127.0.0.1:$Port",'-game')
         if($Role -eq 'first'){$argsList+='-GearFirst'}
+        if($Role -eq 'late'){
+            if($WatchId -lt 0){throw 'No authoritative player ID for late observer'}
+            $argsList+="-GearLateOwner=$WatchId"
+        }
     }
+    if($Delayed){$argsList+=@('-PktLag=60','-PktLagVariance=20','-PktLoss=2')}
     foreach($arg in @($uproject)+$argsList+@(
         '-GearProof','-ini:EditorPerProjectUserSettings:[/Script/ModelContextProtocol.ModelContextProtocolSettings]:bAutoStartServer=False','-DisablePlugins=ModelContextProtocol','-nullrhi','-nosound','-unattended','-NoSteam','-NoShaderCompile',
         '-NoSplash','-NoLiveCoding','-MULTIHOME=127.0.0.1','-nop4','-ExecCmds=t.MaxFPS 60',
@@ -78,22 +89,32 @@ function Confirm-GearEvidence {
     foreach($i in 0..8){
         $records+=[ordered]@{key=$i+1;action=$actions[$i];mesh="/Game/Pickups/Aegis/SM_$($meshes[$i])"}
     }
-    foreach($peer in 'server','first','second'){
-        $role=@{server='server';first='owner';second='observer'}[$peer]
+    $roles=[ordered]@{server='server';first='owner';second='observer'}
+    if($LateJoin){$roles.late='late'}
+    foreach($peer in $roles.Keys){
+        $role=$roles[$peer]
         $text=Read-GearLog $owned[$peer].Path
+        if($Delayed){
+            foreach($arg in 'PktLag set to 60','PktLagVariance set to 20','PktLoss set to 2'){
+                if(!$text.Contains("LogNet: $arg")){throw "$role did not confirm $arg"}
+            }
+        }
         $checks=[regex]::Matches($text,"GEAR $role key=[^\r\n]+")
-        if($checks.Count -ne 9){throw "Expected 9 switches on $role, got $($checks.Count)"}
-        foreach($i in 0..8){
+        $start=if($role -eq 'late'){7}else{0}
+        if($checks.Count -ne (9-$start)){throw "Expected $(9-$start) switches on $role, got $($checks.Count)"}
+        foreach($i in $start..8){
             $row=$records[$i]
             $expected="GEAR $role key=$($row.key) action=$($row.action)"
             if($role -eq 'server'){$expected+=" ownerAck=$($i+4) observerAck=$($i+3)"}
             else{$expected+=" mesh=$($row.mesh)"}
-            if($checks[$i].Value.TrimEnd() -cne $expected){throw "Expected $expected, got $($checks[$i].Value)"}
+            if($role -eq 'late'){$expected+=" client=$lateId owner=$ownerId"}
+            $observed=$checks[$i-$start].Value.TrimEnd()
+            if($observed -cne $expected){throw "Expected $expected, got $observed"}
         }
         if($role -ne 'server'){
             $death=$text.IndexOf("GEAR $role death hand=0 collectors=0")
             $respawn=$text.IndexOf("GEAR $role respawn hand=1 collectors=1 slot=0")
-            if($death -le $checks[8].Index -or $respawn -le $death){throw "Missing $role attachment teardown or clean respawn"}
+            if($death -le $checks[$checks.Count-1].Index -or $respawn -le $death){throw "Missing $role attachment teardown or clean respawn"}
         }
     }
     $streams=@(Get-ChildItem -LiteralPath "$run\server" -File -Recurse -Filter '*.jsonl')
@@ -116,8 +137,10 @@ function Confirm-GearEvidence {
     }
     $joins=@($events|Where-Object event -eq 'participant.join')
     $grants=@($events|Where-Object event -eq 'pickup.gear')
-    if($joins.Count -ne 2 -or $joins[0].actor -eq $joins[1].actor -or ($grants.value -join ',') -ne '1,2,1,3,4,5,6,7,8'){
-        throw 'Expected two players, eight owner grants and one observer refill'
+    $expectedJoins=2+[int][bool]$LateJoin
+    if($joins.Count -ne $expectedJoins -or @($joins.actor|Sort-Object -Unique).Count -ne $expectedJoins -or
+       ($grants.value -join ',') -ne '1,2,1,3,4,5,6,7,8'){
+        throw "Expected $expectedJoins players, eight owner grants and one observer refill"
     }
     for($i=0;$i -lt $grants.Count;++$i){
         $who=if($i -eq 2){$joins[1].actor}else{$joins[0].actor}
@@ -126,9 +149,26 @@ function Confirm-GearEvidence {
     if($deaths.Count -ne 1 -or $deaths[0].actor -ne $joins[0].actor -or $deaths[0].seq -le $grants[-1].seq -or
        $spawn.Count -ne 1 -or $spawn[0].actor -ne $joins[0].actor){throw 'Missing owner death and respawn after final pickup'}
     if((Get-FileHash -LiteralPath $module).Hash -ne $hash){throw 'Editor module changed during test'}
-    [ordered]@{sha256=$hash;port=$Port;session=$streams[0].BaseName;owner=$joins[0].actor;observer=$joins[1].actor
+    $report=[ordered]@{sha256=$hash;port=$Port;delayed=[bool]$Delayed;session=$streams[0].BaseName;owner=$joins[0].actor;observer=$joins[1].actor
         pickups=$grants;switches=$records;deathSeq=$deaths[0].seq;respawnSeq=$spawn[0].seq
-        seconds=[Math]::Round($clock.Elapsed.TotalSeconds,2)}|ConvertTo-Json -Depth 5|Set-Content -LiteralPath "$run\report.json"
+        seconds=[Math]::Round($clock.Elapsed.TotalSeconds,2)}
+    if($LateJoin){
+        if($joins[0].actor -ne $ownerId -or $joins[2].actor -ne $lateId -or
+           $joins[2].seq -le $grants[7].seq -or $joins[2].seq -ge $grants[8].seq -or
+           $events.event -contains 'participant.leave'){throw 'Expected a third observer between the Prism and Eclipse pickups'}
+        $hostLog=Read-GearLog $owned.server.Path
+        $markers=@("GEAR late window owner=$ownerId key=8",'SESSION joined slot=2 players=3',
+            "GEAR late ack client=$lateId owner=$ownerId key=8",'GEAR server key=8 ',
+            "GEAR late ack client=$lateId owner=$ownerId key=9",'GEAR server key=9 ')
+        $previous=-1
+        foreach($marker in $markers){
+            $at=$hostLog.IndexOf($marker)
+            if($at -le $previous -or $at -ne $hostLog.LastIndexOf($marker)){throw "Missing, repeated or out of order marker $marker"}
+            $previous=$at
+        }
+        $report.lateJoin=[ordered]@{actor=$lateId;joinSeq=$joins[2].seq;initial=$records[7];replacement=$records[8];respawn=$records[0]}
+    }
+    $report|ConvertTo-Json -Depth 5|Set-Content -LiteralPath "$run\report.json"
 }
 
 $reservation=[Net.Sockets.UdpClient]::new()
@@ -151,10 +191,22 @@ try{
     Wait-GearEvent server 'GEAR observer confirmed Nova'
     Wait-GearEvent server 'GEAR switch accepted invalid rejected'
     Wait-GearEvent server 'GEAR refill verified'
+    if($LateJoin){
+        $window='GEAR late window owner=(\d+) key=8\b'
+        Wait-GearEvent server $window
+        $ownerId=[int][regex]::Match((Read-GearLog $owned.server.Path),$window).Groups[1].Value
+        Start-GearPeer late $ownerId
+        $accepted="GEAR late ack client=(\d+) owner=$ownerId key=8\b"
+        Wait-GearEvent server $accepted
+        $lateId=[int][regex]::Match((Read-GearLog $owned.server.Path),$accepted).Groups[1].Value
+        Wait-GearEvent server "GEAR late ack client=$lateId owner=$ownerId key=9\b"
+        Wait-GearEvent late 'GEAR late passed'
+    }
     Wait-GearEvent second 'GEAR observer passed'
     Wait-GearEvent server 'GEAR server passed'
     Wait-GearEvent first 'GEAR owner passed'
     Confirm-GearEvidence
+    if($LateJoin){Write-Host "Late observer $lateId saw Prism on player $ownerId at join, then Eclipse, cleanup and Pulse on respawn."}
     Write-Host 'Gear passed on server, owner and observer. All nine hand models switched, cleared on death and restored the starter on respawn.'
     [pscustomobject]@{Passed=$true;Seconds=[Math]::Round($clock.Elapsed.TotalSeconds,2);Logs=$run}
 }catch{

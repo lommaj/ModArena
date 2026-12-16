@@ -41,6 +41,7 @@ Run in PowerShell 7.4 with a current editor build. Multiplayer tests use loopbac
 .\Tools\TestLoadout.ps1
 .\Tools\TestGear.ps1
 .\Tools\TestGear.ps1 -Delayed
+.\Tools\TestGear.ps1 -LateJoin -Delayed
 .\Tools\TestLocalSession.ps1 -Arena Saltworks -Mode SALTRUN -Handoff -SpectatorGear
 .\Tools\TestPartyFlow.ps1 -DifferentRules
 .\Tools\TestLifecycle.ps1 -CaptureShop
@@ -50,5 +51,6 @@ Run in PowerShell 7.4 with a current editor build. Multiplayer tests use loopbac
 - Four clients attempted to join a two-seat Salt Run room. Missing and incorrect Salt Run fingerprints both returned to setup with the required version shown. An outdated Relay offer and a standard client then occupied both seats. See `Saved/CatalogAdmission/20261216-114118-30872/report.json`.
 - Five arenas recorded 175 base-item uses apiece. The two-client equipment test checked all nine attached models on the observer’s copy of the character, rejected an unavailable selection and checked inventory reset after death. A separate three-player test crossed four rooms and switched to team play. See `Saved/Loadout/20261216-112821-46700`, `Saved/Gear/b5e94ea85b6f43d39f29cc9f71ef4871/report.json` and `Saved/PartyProof/20261216-110557-40944`.
 - The repeated equipment run with 60 ms simulated lag, 20 ms variation and 2% packet loss confirmed all nine models and respawn in 41.44 seconds. See `Saved/Gear/f2a9ac66959c4ef6b8db53c92c6ab08d/report.json`.
+- A third client joined after the first observer had confirmed Prism. The server waited for the new client's acknowledgment, then changed the player to Eclipse. The late observer saw cleanup at death and Pulse on respawn. All four processes reported the lag and loss settings. This headless check took 50.15 seconds. See `Saved/Gear/5536c5939e22480986cac4fdebab19fa/report.json`.
 - The rendered Salt Run review covered all 20 seconds of buying, the switch to Wave, a denied late request and the next shop. See `Saved/Lifecycle/20261216-105742-49542-37386f1f37a04e70aabd7ec60dc3c193`.
 - The Saltworks handoff test waits for the actual buy phase before choosing kits. The first spectator and a replacement each followed a teammate with Prism. At the next buy phase the replacement regained Spark. The test checked one visible camera model, one correctly tagged right-hand attachment on the focus character and no remaining hand item on the eliminated player. It checks components in a headless session. Rendered readability remains a separate review.
