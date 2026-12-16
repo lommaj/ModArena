@@ -36,9 +36,11 @@ static TArray<FPose> Sample(AArenaRunner& Hero,APlayerController& PC,const AAren
     TGuardValue<bool> Reduced(Hero.bReduced,false);
     TGuardValue<int32> Effects(Hero.EffectsPreset,1);
     const FRotator Facing=PC.GetControlRotation();
-    for(int32 Pass=0;Pass<2;++Pass){
-        Hero.bReduced=Pass!=0;
-        const float Dt=Pass?1.f/144:1.f/60;
+    const bool AllRates=FParse::Param(FCommandLine::Get(),TEXT("ProjectionAllRates"));
+    for(const int32 Hz:{30,60,144,1000}) for(const bool LowMotion:{false,true}){
+        if(!AllRates && Hz!=(LowMotion?144:60)) continue;
+        Hero.bReduced=LowMotion;
+        const float Dt=1.f/Hz;
         auto Step=[&](const TCHAR* Label,float Duration,FVector VelocityInput,float Turn,bool Airborne=false){
             Move->Velocity=VelocityInput;
             Move->MovementMode=Airborne?MOVE_Falling:MOVE_Walking;
@@ -46,7 +48,7 @@ static TArray<FPose> Sample(AArenaRunner& Hero,APlayerController& PC,const AAren
                 PC.SetControlRotation(PC.GetControlRotation()+FRotator(0,Turn*Dt,0));
                 Hero.UpdateViewModel(&State,Dt);
             }
-            Poses.Add({FString::Printf(TEXT("%s/%s"),Pass?TEXT("reduced144"):TEXT("full60"),Label),
+            Poses.Add({FString::Printf(TEXT("%s%d/%s"),LowMotion?TEXT("reduced"):TEXT("full"),Hz,Label),
                        Mount.GetRelativeTransform()});
         };
         const double Speed=State.Rules.Speed*1.3;
@@ -192,7 +194,10 @@ bool FArenaGearProjection::RunTest(const FString&)
     const auto Effective=Camera.AspectRatioAxisConstraint.Get(Axis.GetValue());
     const bool MaintainX=Effective==AspectRatio_MaintainXFOV || Effective==AspectRatio_MajorAxisFOV;
     const auto Poses=Sample(*Hero,*PC,*State,*Shell->GetAttachParent());
-    if(!TestFalse(TEXT("Sway and airtime change the pose"),Poses[0].Body.Equals(Poses[3].Body,.01))) return false;
+    for(int32 I=0;I<Poses.Num();I+=6){
+        if(!TestFalse(*FString::Printf(TEXT("Sway and airtime after %s"),*Poses[I].Name),
+            Poses[I].Body.Equals(Poses[I+3].Body,.01))) return false;
+    }
     const double Near=Camera.GetFinalPerspectiveNearClipPlane();
     TArray<UStaticMesh*> Meshes;
     TSet<ArenaCatalog::EForm> Forms;
@@ -228,7 +233,7 @@ bool FArenaGearProjection::RunTest(const FString&)
             for(const FPose& Pose:Poses){
                 // Undo only the original viewport fit, preserving the sampled
                 // turn, bob, vertical movement, pulse and feedback offsets.
-                const FVector Pivot(52,15.6,0);
+                const FVector& Pivot=ArenaView::MountPivot;
                 const double Scale=Fit/Pose.Body.GetScale3D().X;
                 const FVector Offset=Pivot+(Pose.Body.GetLocation()-Pivot)*Scale;
                 const FMatrix Clip=FTransform(Pose.Body.GetRotation(),Offset,FVector(Fit)).ToMatrixWithScale()*Projection;

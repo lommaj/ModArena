@@ -46,12 +46,14 @@ Run `Tools/TestGearProjection.ps1` against the rebuilt editor. It samples the li
 
 | Resolution | Minimum visible vertices before | After | Failed shell checks before | After |
 | --- | ---: | ---: | ---: | ---: |
-| 1440 × 1080 | 18.1% | 81.9% | 1,245 | 0 |
-| 1920 × 1080 | 60.4% | 60.3% | 0 | 0 |
-| 3440 × 1440 | 98.2% | 60.3% | 0 | 0 |
-| 5120 × 1440 | 100% | 60.3% | 0 | 0 |
+| 1440 × 1080 | 18.1% | 84.9% | 1,245 | 0 |
+| 1920 × 1080 | 60.4% | 63.3% | 0 | 0 |
+| 3440 × 1440 | 98.2% | 63.3% | 0 | 0 |
+| 5120 × 1440 | 100% | 63.3% | 0 | 0 |
 
-The old 32:9 model was so small that its core sat too close to the center in all 36 poses and FOV combinations. The revised core passed every case. Reports under `Saved/GearProjection` are `20261216-155652-32592` and `20261216-155723-33300`. The test uses a single sampled mount with each model, so lighting, wall occlusion and player review remain separate. This correction postdates the RelaySix package. `Tools/PreviewLoadout.ps1 -Aspect 4x3` rendered all nine base items at 1440 × 1080 and encoded the local nine-second review at 1120 × 840. The other aspect presets are `16x9` and `32x9`.
+The old 32:9 model was so small that its core sat too close to the center in all 36 poses and FOV combinations. The revised core passed every case. Reports under `Saved/GearProjection` are `20261216-155652-32592` and `20261216-160352-4512`. The test uses a single sampled mount with each model, so lighting, wall occlusion and player review remain separate. This correction postdates the RelaySix package. `Tools/PreviewLoadout.ps1 -Aspect 4x3` rendered all nine base items at 1440 × 1080 and encoded the local nine-second review at 1120 × 840. The other aspect presets are `16x9` and `32x9`.
+
+`Tools/TestGearProjection.ps1 -AllRates` tests both motion settings at simulated update rates of 30, 60, 144 and 1,000 Hz. In `20261216-160245-19096` Kite entered the conservative reticle clearance area during the 30 Hz strafe with full motion in nine combinations. Moving the mount 0.6 cm to the right after the 4:3 preview resolved those cases. The extended run `20261216-160332-2240` passed 21,312 cases. Minimum depth was 13.97 cm. The test varies the animation step independently of rendering throughput.
 
 ## Opponent models
 

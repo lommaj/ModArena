@@ -4,6 +4,9 @@
 
 namespace ArenaView
 {
+// Leave space beside the reticle for the widest fins during a fast strafe.
+inline const FVector MountPivot(52.,16.2,0.);
+
 inline double ViewFit(double Ratio,bool bMaintainX)
 {
     // Preserve the authored size in screen heights. The default vertical

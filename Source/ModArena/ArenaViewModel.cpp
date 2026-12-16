@@ -566,7 +566,7 @@ void AArenaRunner::UpdateViewModel(const AArenaState* State,float Dt)
     const float Rise=FMath::Square(1-Model.Reveal);
     const float Lateral=Motion*(.43f*Sway-.74f*Model.Turn);
     const float Vertical=Motion*(.19f*Float+.29f*Bob-.82f*Model.Air+.4f*Pulse-1.35f*Hurt);
-    const FVector Place(52,15.6+Lateral*Fit,(-13.7+Vertical-11*Rise)*Fit);
+    const FVector Place=ArenaView::MountPivot+FVector(0,Lateral,-13.7+Vertical-11*Rise)*Fit;
     const FRotator Attitude(12+Motion*Model.Air*3,-15+Motion*Model.Turn*4,
                             -13+Motion*(1.9f*Sway+4.2f*Model.Turn+Pulse*4)+Rise*17);
     Model.Body->SetRelativeTransform(FTransform(Attitude,Place,FVector(Fit)));
