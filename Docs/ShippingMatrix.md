@@ -6,6 +6,17 @@ Each run uses two separate installations from the same Windows Shipping ZIP. The
 
 The route checks use deliberate inputs with an idle opponent or a cooperating second seat. They demonstrate a reachable outcome. Human opposition, balance, private LAN connectivity, separate computers, longer score limits and independent player approval still need review.
 
+## SaltSix
+
+Windows Shipping `20261216-150905` and the Linux Development server matched across 471 inputs and 36 client files. The server ran as UID 19001. The packaged Linux executable and image copy share SHA-256 `8D36511836EC401A9424E01064B85C6BC7DE0BED8A4B3380921CDED7BEA02502`. Image tags `qa-saltsix` and `player-186a1fc562d6` resolve to `6fd7a50168136e975b8cb2b0db207edab5e26021d7584bb751c2f28de7f868d6`. The client binary SHA-256 is `48C18E377BAD0FF8EC02C6727A1C2E6BD49A642C0A1D8ACC1EE21A0FFF21B3F1`.
+
+| Run in Saved/ShippingRoom | Scenario | First and second wins | Server events | Client samples | Solo bot point |
+| --- | --- | --- | ---: | ---: | ---: |
+| 20261216-151853-42540 | Salt Run on Saltworks with armor | 74.213 s and 73.478 s | 142 | 659 | 4.943 s |
+| 20261216-152344-42540 | Circuit on Foundry | 4.514 s and 4.048 s | 63 | 375 | 4.952 s |
+
+In each Salt Run match the clients used keys 5, 6, 7, 8, 9 and 0 on the appropriate side before selecting Wave and Prism. The server confirmed each kit and resulting balance. Four rounds ended with a drop between the last contact and the death event, in order Prism, Wave, Prism and Wave. The winner carried Wave and armor across the side change. The [separate editor transfer test](SaltRun.md) checks reclaiming and swapping these items. Both paired runs included a rematch and a return to solo practice. The full matrix below applies to CircuitFix.
+
 ## FallRooms
 
 Two independent ZIP installations of Windows Shipping `20261216-144201` played against the matching local Linux Development server. All 449 project inputs and 36 client files matched. The `qa-fallrooms` and `player-6b01444d1502` tags identify image `99bac4af7511677d81db5955f0f71a7c4e18bc49069f253f9cb164b8c6bba239`. This pair has the first-person spectator transition, contestant falls, outfit continuity, elbow repair, high contrast and expanded dependency review. It still has Salt 1.1.0.

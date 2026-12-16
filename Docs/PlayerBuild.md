@@ -8,7 +8,7 @@ To run a two-player room, open **ModArena Server** first. Press Enter for a room
 
 For **CIRCUIT**, open **Mods** with **M** in setup and select **Circuit** after Relay. Activate it, pick Pump House, Spillway or Foundry, then start. In the server window enter **CIRCUIT** as the mode. Each of the nine [artifacts](Circuit.md) has primary and alternate actions. The client can also practice offline.
 
-For **SALTRUN**, the server loads Saltworks. Press **2** for Wave or **3** for Prism during the 20-second buy phase. Use **4** to buy 25 armor for two credits. **1** returns this round’s purchase for Spark. Survive to keep your kit and remaining armor when sides change. A carried kit has no refund value. See [equipment and prices](EquipmentCatalog.md).
+For **SALTRUN**, the server loads Saltworks. During the 20-second buy phase use **1–3** or **5–0** for a kit and **4** for 25 armor. **8** offers Chime to defenders. **0** offers Veil to attackers. During live play, **G** drops your kit and **E** picks up or swaps for the nearest visible item. Survive to keep your kit and remaining armor when sides change. See [all prices and abilities](SaltRun.md).
 
 **RELAY** offers Sunlock and Cableworks. For solo practice open **Mods**, activate **Relay**, then choose a map. At a friendly spawn with full health and no flag, press **1** for Courier or **2** for Warden. Press **E** to give yourself and nearby teammates three seconds of haste or a 25-point barrier lasting up to five seconds. Both roles share a 14-second cooldown. See [Relay](Relay.md). **SURGE** loads Conduit with double jump enabled.
 
@@ -16,15 +16,26 @@ A cold start can take a few minutes. On the December 16 cold run, Docker took ab
 
 ## Portable copy
 
-The December 16 Windows Shipping build is in `C:\Users\John\ArenaPackages\Shipping\20261216-144201`. For another Windows PC, copy `ModArena-Windows.zip` and its checksum file. Compare `Get-FileHash .\ModArena-Windows.zip` with the hash below. Use **Extract All** into an empty directory and keep the entire Windows folder together. The ZIP includes the client. The host runs Docker separately.
+The December 16 Windows Shipping build is in `C:\Users\John\ArenaPackages\Shipping\20261216-150905`. For another Windows PC, copy `ModArena-Windows.zip` and its checksum file. Compare `Get-FileHash .\ModArena-Windows.zip` with the hash below. Use **Extract All** into an empty directory and keep the entire Windows folder together. The ZIP includes the client. The host runs Docker separately.
 
-- ZIP SHA-256 is `CD2143273ABB67A7EF295792623FF0A3D9DCB84BE1787214535E2ABDD87F07C5`. The ZIP contains 519,120,227 bytes. The 36 extracted files total 629,510,993 bytes.
+- ZIP SHA-256 is `B4910687CAB9FA8FBE04D84D7BF9860124351B6166B4B9DC6FC7B97BD20E869A`. The ZIP contains 523,127,731 bytes. The 36 extracted files total 633,509,565 bytes.
 - Launch **Play ModArena.cmd** for local play. **Play Private.cmd** is the explicit private-network option. For a private invitation, the host selects LAN in the server launcher and enters both private IPv4 addresses. The guest uses Join server and enters the supplied host address with port 7777. The host can still use Join Docker server.
 - Only loopback was exercised. Two people on separate PCs, private-network connectivity and any local firewall policy still need independent verification. No firewall settings were changed. No public listing or port forwarding is required for local play.
 
-## FallRooms desktop review
+## SaltSix desktop review
 
-**ModArena** and **ModArena Server** use FallRooms with image tag `player-6b01444d1502`. The previous shortcuts and selection are in `Saved/LauncherBackups/20261216-150741-42712`. This pair adds [contestant falls and following the scoring player](ContestantFalls.md), high contrast, and more detail in mod installation reviews.
+**ModArena** and **ModArena Server** use SaltSix with image tag `player-186a1fc562d6`. The previous pair is in `Saved/LauncherBackups/20261216-152714-45836`. This version has the nine-kit shop, live exchanges, armor, side-specific utility actions and 66 sound variations. It predates the reconnect reservation.
+
+| Check | Recorded result |
+| --- | --- |
+| Offline | No TCP listeners, UDP bindings or matching firewall events across 29 headless and 38 rendered samples. See `Saved/LocalShipping/20261216-151235-36792` and `20261216-151349-12788`. |
+| Solo | Bot point at 4.949 seconds, return to setup and normal exit in `Saved/ShippingJourney/20261216-151252-36792`. |
+| Profile | Apply, restart, cancel defaults and reapply passed in `Saved/ShippingProfile/20261216-151417-12788`. |
+| Multiplayer | [Four wins across two scenarios](ShippingMatrix.md#saltsix), each followed by a return to solo practice. |
+
+## Previous FallRooms desktop review
+
+**ModArena** and **ModArena Server** previously used FallRooms with image tag `player-6b01444d1502`. The previous shortcuts and selection are in `Saved/LauncherBackups/20261216-150741-42712`. This pair adds [contestant falls and following the scoring player](ContestantFalls.md), high contrast, and more detail in mod installation reviews.
 
 | Check | Recorded result |
 | --- | --- |
