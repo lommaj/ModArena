@@ -6,6 +6,19 @@ Each run uses two separate installations from the same Windows Shipping ZIP. The
 
 The route checks use deliberate inputs with an idle opponent or a cooperating second seat. They demonstrate a reachable outcome. Human opposition, balance, private LAN connectivity, separate computers, longer score limits and independent player approval still need review.
 
+## CircuitFix
+
+The desktop pair uses client `20261216-140600` and image `player-87f881f58a2f`. Its image ID matches `qa-circuitfix`. All 446 frozen inputs and 36 Windows archive files matched. The Linux server was built in Development configuration with the gameplay debugger disabled. Its executable matched the copy in the local Docker image.
+
+In `Saved/ShippingRoom/20261216-141653-43560`, two ZIP installations joined the same Foundry room. The clients both voted again after the first match. Player 256 won at 3.812 seconds and player 259 won the rematch at 3.778 seconds. Each player followed the center lane and collected one pickup. The winning player in each match kept Duet selected. The server reported five 19-point contacts and a final five points in each game.
+
+The first client returned to a solo Pump House match without restarting. A bot scored at 4.956 seconds. Both clients quit normally. The lifecycle audit checked 62 server events in three sessions, 22 solo events and 432 samples across the two clients. There were no matching firewall events or failed actor channels. This run verifies Circuit on Foundry. The full eleven-run matrix on this snapshot and play across two PCs remain open.
+
+```powershell
+$pair=@{PackageRoot="$HOME\ArenaPackages\Shipping\20261216-140600";Snapshot="CircuitFix";ImageTag="qa-circuitfix"}
+.\Tools\TestPairedReports.ps1 @pair -Runs "20261216-141653-43560" -RequireLifecycle
+```
+
 ## CircuitRooms
 
 The first Circuit pair used Windows job `20261216-135818` and the `qa-circuitrooms` image. In `Saved/ShippingRoom/20261216-140621-44204` both clients finished a Foundry match and a rematch. Winners 256 and 259 scored at 4.282 and 4.181 seconds. The route passed through Wisp and Crown. Both pickups were granted, but no one switched away from Duet. The first check wrongly rejected the pickups. An independent rerun of `Confirm-ShippingHistory` over the saved logs and 62 events passed after checking the two grants and the actual starter uses. The original report retains its original `incomplete` status. The first client also returned to a solo game before both quit. No matching firewall events appeared in 391 client samples.

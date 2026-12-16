@@ -45,4 +45,6 @@ The server steps effects at 120 Hz, independent of rendering. It reserves space 
 - Server and client cooldowns reset with inventory life. The server test inserted a pending cooldown before death. The new life restored Duet and a fresh pickup worked on every client. See `Saved/Gear/3d3d03f9f63740d99ef9413f31369812`.
 - Wisp now follows a bot's visible target and retains its heading without guidance. The unit test checks mirrored directions. F4 retained the Circuit catalog and Duet on Pump House. See `Saved/LobbyTest/20261216-140621-50460-Units` and `20261216-140922-41268-Catalog`.
 
+[CircuitFix](ShippingMatrix.md#circuitfix) passed the two-installation Foundry Docker run. The host launcher uses the staged server's capabilities, so older releases keep their original menu options. See [the desktop build](PlayerBuild.md) for local controls and rollback.
+
 Independent spectator review, human balance and cross-PC play remain open.

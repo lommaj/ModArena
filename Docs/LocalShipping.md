@@ -17,6 +17,12 @@ $package="$HOME\ArenaPackages\Shipping\20261216-092107"
 
 The build uses an isolated configuration. Unreal's normal Shipping configuration disables trace control. The cooked map options select Pump House setup even without a startup URL. The regular launcher selects loopback on this PC. No private multiplayer is started by these tests. The script checks the staged binary hash and local arguments, runs the game executable directly with an isolated user directory, samples only the launched process's TCP listeners and UDP bindings, and checks the local firewall log for matching executable events. It stops only its own process. No firewall settings or rules are changed.
 
+## Reading a local startup delay
+
+The server launcher waits for Docker and the Windows loopback bridge. Wait for the Windows UDP address before joining. On the December 16 CircuitFix cold start, WSL printed a root session warning and Docker became active after about two minutes. The Linux service timings showed 79 seconds in containerd startup and 24 seconds in Docker startup. Windows did not log a corresponding game firewall event. The user session warning did not prevent the Docker service from running.
+
+For a read-only check on this machine use `wsl.exe -d ModArenaDocker -u root --exec systemctl is-active docker`. The check itself can wake the distribution. A successful service start alone does not mean the game has bound its local port. Do not use firewall exceptions to work around an unready host.
+
 ## December 16 observations
 
 Windows recorded notifications against several different Development package paths. Two earlier firewall events followed the corresponding Unreal Trace control startup log lines by less than three milliseconds. The recorded port fields differed from Unreal's port numbers. That correlation does not establish the exact cause of every prompt.

@@ -6,6 +6,8 @@ Double-click **ModArena**. Press Enter to play against bots, or choose the map, 
 
 To run a two-player room, open **ModArena Server** first. Press Enter for a room on this machine. Select a mode, map and target. Choose Y for custom settings to pick a profile, set the clock in minutes and switch low gravity, double jump, rocket jump and penetration independently. Zero minutes disables the clock. Freeze uses team elimination.
 
+For **CIRCUIT**, open **Mods** with **M** in setup and select **Circuit** after Relay. Activate it, pick Pump House, Spillway or Foundry, then start. In the server window enter **CIRCUIT** as the mode. Each of the nine [artifacts](Circuit.md) has primary and alternate actions. The client can also practice offline.
+
 For **SALTRUN**, the server loads Saltworks. Press **2** for Wave or **3** for Prism during the 20-second buy phase. Use **4** to buy 25 armor for two credits. **1** returns this round’s purchase for Spark. Survive to keep your kit and remaining armor when sides change. A carried kit has no refund value. See [equipment and prices](EquipmentCatalog.md).
 
 **RELAY** offers Sunlock and Cableworks. For solo practice open **Mods**, activate **Relay**, then choose a map. At a friendly spawn with full health and no flag, press **1** for Courier or **2** for Warden. Press **E** to give yourself and nearby teammates three seconds of haste or a 25-point barrier lasting up to five seconds. Both roles share a 14-second cooldown. See [Relay](Relay.md). **SURGE** loads Conduit with double jump enabled.
@@ -14,15 +16,26 @@ A cold start can take a few minutes. On the December 16 cold run, Docker took ab
 
 ## Portable copy
 
-The December 16 Windows Shipping build is in `C:\Users\John\ArenaPackages\Shipping\20261216-133806`. For another Windows PC, copy `ModArena-Windows.zip` and its checksum file. Compare `Get-FileHash .\ModArena-Windows.zip` with the hash below. Use **Extract All** into an empty directory and keep the entire Windows folder together. The ZIP includes the client. The host runs Docker separately.
+The December 16 Windows Shipping build is in `C:\Users\John\ArenaPackages\Shipping\20261216-140600`. For another Windows PC, copy `ModArena-Windows.zip` and its checksum file. Compare `Get-FileHash .\ModArena-Windows.zip` with the hash below. Use **Extract All** into an empty directory and keep the entire Windows folder together. The ZIP includes the client. The host runs Docker separately.
 
-- ZIP SHA-256 is `5F7AA5F9B1FC2C5EE09C4EA34EFC8EED8D2F232808078470B51D4402DC54A6EE`. The ZIP contains 512,647,594 bytes. The 36 extracted files total 623,063,702 bytes.
+- ZIP SHA-256 is `60AED0FDDA78E11B0840A99101745102260AE213EBF3366B299CC122E8EE1FCF`. The ZIP contains 518,536,889 bytes. The 36 extracted files total 628,943,222 bytes.
 - Launch **Play ModArena.cmd** for local play. **Play Private.cmd** is the explicit private-network option. For a private invitation, the host selects LAN in the server launcher and enters both private IPv4 addresses. The guest uses Join server and enters the supplied host address with port 7777. The host can still use Join Docker server.
 - Only loopback was exercised. Two people on separate PCs, private-network connectivity and any local firewall policy still need independent verification. No firewall settings were changed. No public listing or port forwarding is required for local play.
 
-## EchoRooms desktop review
+## CircuitFix desktop review
 
-**ModArena** and **ModArena Server** use EchoRooms. This pair adds [per-item audio](EquipmentCatalog.md) and [community profile versions and dependencies](Mods/CommunityVersions.md). It includes the seven original catalogs. Circuit is under development in a separate revision. Use the same ZIP for both players. The previous shortcuts and host selection are saved under `Saved/LauncherBackups/20261216-135108-34172`.
+**ModArena** and **ModArena Server** use CircuitFix. It includes the eight equipment catalogs. The matching image tag is `player-87f881f58a2f`. The previous desktop pair is saved under `Saved/LauncherBackups/20261216-141948-48452`.
+
+| Check | Recorded result |
+| --- | --- |
+| Local launch | 18 socket checks in 15 seconds with no listeners, UDP bindings or matching firewall events. See `Saved/LocalShipping/20261216-141113-29560`. |
+| Solo | The first extraction recorded a bot score at 4.950 seconds, exit to setup at 7.254 seconds, 22 events and a normal quit. See `Saved/ShippingJourney/20261216-141130-29560`. |
+| Profile | The second extraction applied settings, restarted, canceled a reset and changed outfits. Both launches exited normally across 92 samples. See `Saved/ShippingProfile/20261216-141204-29560`. |
+| Multiplayer | [Circuit on Foundry](ShippingMatrix.md#circuitfix) with two fresh ZIP installations and a Linux Docker room. |
+
+## Previous EchoRooms desktop review
+
+**ModArena** and **ModArena Server** previously used EchoRooms. This pair adds [per-item audio](EquipmentCatalog.md) and [community profile versions and dependencies](Mods/CommunityVersions.md). It includes the seven original catalogs. Circuit is unavailable in this older package. Use the same ZIP for both players. The previous shortcuts and host selection are saved under `Saved/LauncherBackups/20261216-135108-34172`.
 
 | Check | Recorded result |
 | --- | --- |
@@ -103,6 +116,7 @@ The automated clients use scoped window input and local observation flags. These
 From PowerShell 7.4 or later in the project directory, run one of these commands. Add `-CheckOnly` to verify a pair without changing the shortcuts. The installer saves existing managed links under `Saved/LauncherBackups`. It leaves the editor launcher alone.
 
 ```powershell
+.\Tools\InstallPartyShortcuts.ps1 -PackageRoot "$HOME\ArenaPackages\Shipping\20261216-140600" -Snapshot CircuitFix
 .\Tools\InstallPartyShortcuts.ps1 -PackageRoot "$HOME\ArenaPackages\Shipping\20261216-133806" -Snapshot EchoRooms
 .\Tools\InstallPartyShortcuts.ps1 -PackageRoot "$HOME\ArenaPackages\Shipping\20261216-123548" -Snapshot SaltRooms
 # Previous RelayRooms pair
