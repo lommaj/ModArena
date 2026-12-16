@@ -1,0 +1,62 @@
+# Win64 dedicated server
+
+ModArena uses the installed editor for development and cooking. Its installed distribution returned exit 6 for the Server target. The source distribution supplies the missing target support. Both use UE 5.9.0. See [Epic's dedicated server setup](https://dev.epicgames.com/documentation/en-us/unreal-engine/setting-up-dedicated-servers-in-unreal-engine).
+
+## Build and cook
+
+Use a prepared source checkout with the Win64 prerequisites downloaded by Setup.bat, Visual Studio C++ and a Windows SDK. The first successful build used Epic's 5.9.0-release checkout, MSVC 14.52.37032 and Windows SDK 10.0.26100.0. Unreal flagged the compiler as newer than preferred.
+
+Run in PowerShell 7.4 from the project directory. The build takes an isolated snapshot. Keep the same snapshot for all steps. Use the cook root printed by the third command.
+
+```powershell
+$snapshot = .\Tools\BuildSourceServer.ps1 -SnapshotOnly
+.\Tools\BuildSourceServer.ps1 -Resume $snapshot
+.\Tools\CookServerContent.ps1 -Snapshot $snapshot
+.\Tools\StageSourceServer.ps1 -Snapshot $snapshot -CookRoot $cookRoot
+```
+
+The target command is `D:\UE59\Engine\Build\BatchFiles\Build.bat ModArenaServer Win64 Development -Project=<snapshot>\ModArena.uproject -WaitMutex -NoHotReloadFromIDE`. The cook uses WindowsServer and loose files with SkipZenStore. Do not mix inputs from different game revisions. The development rehearsal binds game traffic to 127.0.0.1.
+
+## Local build record
+
+On December 15 the compiler produced `D:\MA\261215-183950\Binaries\Win64\ModArenaServer.exe` and the target receipt. The log is `ServerBuild-20261215-191347.log` inside that snapshot. The game source was 4eefee6 with a private menu symbol renamed to avoid a compiler error in unity builds. The adjustment is recorded in BuildAdjustments.txt. The first server predates later gameplay changes. Its matching editor client lives in `ArenaPackages\CookServer-20261215-185103\Project` under the user's home.
+
+## First successful standalone session
+
+The first executable failed during startup in the renderer's empty policy base layout. The server calculated offset 256 while the compiler had placed the empty base at 255. The isolated source checkout now uses Unreal's PLATFORM_EMPTY_BASES attribute for the seven FMeshMaterialShader templates that inherit a light map policy in BasePassRendering.h, MobileBasePassRendering.h and LightMapDensityRendering.h. The conditional is limited to Windows server builds with MSVC 19.52 or later. The original headers remain in OriginalShaders under the job folder. The engine's layout assertions are still active. See [Microsoft's description of the attribute](https://learn.microsoft.com/en-us/cpp/cpp/empty-bases?view=msvc-170). This change is local to D:\UE59. A fresh checkout on the same toolchain needs the same adjustment or a verified compatible compiler.
+
+The second executable passed startup. See `ServerBuild-20261215-192247.log` and `Server-20261215-192859\Stage.log`. The staged binary rotated through Pump House, Spillway and Surge's Conduit, then started a fresh Foundry match with zero players. Two independent matching editor clients joined by address and each recorded one frag and one death. The host checked ordered finish, received both departures and unlisted. All 22 events were written with zero drops in session 9D3CDAC848C482B27753FD863014F835.
+
+### Connecting this release pair
+
+The source tag's Build.version has changelist zero. The installed UE 5.9.0 client has 61469031. Test switch `-SourceRelease59` supplies that net changelist on the development server only. Both peers reported network protocol 44 and checksum 875192603. Use only with matching UE 5.9.0 and project revisions. The test does not establish cross-version support. The server still advertises source build 5.9.0-0. Direct connection was tested on loopback.
+
+```powershell
+$server = 'D:\MA\261215-183950\Server-20261215-192859\WindowsServer\ModArena\Binaries\Win64\ModArenaServer.exe'
+$client = "$HOME\ArenaPackages\CookServer-20261215-185103\Project\ModArena.uproject"
+.\Tools\StartLocalRotation.ps1 -ServerBinary $server -RoundSeconds 5
+.\Tools\TestLocalSession.ps1 -ServerBinary $server -ClientProject $client -SourceRelease59 -Stats -Directory -Port 17880
+```
+
+## Packaged host and guest rehearsal
+
+The archived Windows package in `ArenaPackages\20261215-191713` passed all eight headless checks after correcting the Surge jump default. The refresh step verified the 267 input hashes, kept the earlier cook and source inputs in `Prior\20261215-193443` and reused the engine objects. It rebuilt the game module, recooked WindowsServer content from the packaged project and staged a separate server. This pair predates the later Deathmatch scoreboard.
+
+```powershell
+$package = "$HOME\ArenaPackages\20261215-191713"
+$game = "$package\Archive\Windows\ModArena\Binaries\Win64\ModArena.exe"
+$server = 'D:\MA\261215-183950\Server-20261215-193648\WindowsServer\ModArena\Binaries\Win64\ModArenaServer.exe'
+.\Tools\TestModsAdmission.ps1 -ServerBinary $server -ClientBinary $game -SourceRelease59 -Surge
+.\Tools\StartLocalRotation.ps1 -ServerBinary $server -RoundSeconds 4 -Cycles 2
+$pair = @{ServerBinary=$server; ClientBinary=$game; SourceRelease59=$true; Stats=$true; Directory=$true}
+.\Tools\TestLocalSession.ps1 @pair -Stress -Port 17880 -Switches 3
+.\Tools\TestLocalSession.ps1 @pair -Mode CTF -Arena Cableworks -Handoff -Port 17881
+.\Tools\TestLocalSession.ps1 @pair -Mode SALTRUN -Arena Saltworks -Switches 8 -Port 17882
+```
+
+* Two complete cycles of Pump House, Spillway and Conduit ended gracefully. The host plan pinned all three versions. `TestModsHostCases.ps1` rejected invalid configurations.
+* Base and Surge each accepted one matching client, rejected the incompatible digest and gave a full-server message to a third connection. The packaged Surge guest loaded Conduit with four opponents. See Saved/ModAdmission-20892 and 34096 log sets.
+* Foundry DM verified reconnection with lag, jitter, 2% loss and differing effects settings. The server recorded 24 ordered events. Cableworks CTF recorded 23 through carrier replacement and overtime. Salt Run recorded 23 with a 2–0 result. No drops were reported. The hosts listed locally and unlisted on exit.
+* The [player-host rehearsal](Mods/Hosting.md) ran a fresh guest on each of two maps. Tests used independent packaged directories on one Windows PC. Another machine, internet discovery and public deployment have not been tested.
+
+For a later refresh use `Tools/RefreshSourceServer.ps1 -Snapshot D:\MA\261215-183950 -PackageRoot $package` with a newly verified Windows job. Use the new staged path printed at completion. Keep compatible clients and servers together.

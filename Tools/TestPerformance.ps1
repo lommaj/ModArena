@@ -2,7 +2,7 @@ param(
     [string]$EngineRoot = "$HOME\Epic Games\UE_5.9",
     [ValidateSet('Foundry','Lab','PumpHouse','Spillway')][string[]]$Scene = @('Foundry','Lab','PumpHouse','Spillway'),
     [ValidateSet('Quality','Competitive')][string[]]$Preset = @('Quality','Competitive'),
-    [switch]$Capture,[switch]$FinishFrame,
+    [switch]$Capture,[switch]$FinishFrame,[switch]$BenchmarkQueue,
     [ValidateRange(1,8)][int]$Repeats = 1,
     [ValidateRange(0.25,3)][double]$Warmup = 1.5,
     [ValidateRange(640,7680)][int]$Width = 2560,
@@ -19,6 +19,7 @@ Write-Output "Writing $out"
 $git=(Get-Command git -ErrorAction SilentlyContinue).Source
 if(!$git){$git='C:\Program Files\Git\cmd\git.exe'}
 $info=[ordered]@{
+    benchmarkQueue=[bool]$BenchmarkQueue
     courseCapture=[bool]$Capture; finishCurrentFrame=[bool]$FinishFrame
     utc=[datetime]::UtcNow.ToString('o')
     commit=(& $git -C $project rev-parse HEAD)
@@ -65,6 +66,7 @@ foreach($name in $Scene){
                     $end='COURSE complete'
                 }
             }
+            if($BenchmarkQueue){$flags+='-BenchmarkQueue'}
             if($fast){$flags+='-CompetitiveProfile'}
             if($name -eq 'Foundry' -and $Capture){$flags+='-CourseCapture'}
             $commands='-ExecCmds=t.MaxFPS 0,r.ScreenPercentage 100,ModArena.Benchmark'
@@ -76,6 +78,7 @@ foreach($name in $Scene){
                 (Select-String 'Fatal error|Ensure condition failed|MAPFALLBACK|Failed to compile Material|missing usage flag' $log -Quiet)){
                 throw "Incomplete benchmark. Check $log"
             }
+            if($BenchmarkQueue -and !(Select-String 'BENCH offscreen GPU queue depth 2' $log -Quiet)){throw "Missing benchmark pacing in $log"}
             if(Select-String 'Error: (ARENA|LAB|COURSE)' $log -Quiet){$failures+="Gameplay failure in $log"}
             if($fast -and !(Select-String 'BENCH competitive=1 seed=7919 gi=32 reflections=2 shadows=2 screen=100' $log -Quiet)){
                 $failures+="Competitive graphics settings missing in $log"

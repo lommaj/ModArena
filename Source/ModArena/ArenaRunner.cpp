@@ -1,5 +1,6 @@
 #include "ArenaMode.h"
 #include "ModManifest.h"
+#include "GoreLab.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Engine/SkeletalMesh.h"
 #include "UObject/ConstructorHelpers.h"
@@ -57,6 +58,8 @@ void AArenaState::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifet
     DOREPLIFETIME(AArenaState,PaneBroken);
     DOREPLIFETIME(AArenaState,Warmup);
     DOREPLIFETIME(AArenaState,Winner);
+    DOREPLIFETIME(AArenaState,BotCards);
+    DOREPLIFETIME(AArenaState,RoundNumber);
     DOREPLIFETIME(AArenaState,TimeLimit);
     DOREPLIFETIME(AArenaState,Overtime);
     DOREPLIFETIME(AArenaState,Notice);
@@ -239,12 +242,50 @@ void AArenaRunner::Tick(float Dt)
     CueTime=FMath::Max(0.f,CueTime-Dt);
     if(GetNetMode()==NM_Client && FParse::Param(FCommandLine::Get(),TEXT("NetProof"))){
         if(!State->Ready || !Scorecard()) return;
+        if(FParse::Param(FCommandLine::Get(),TEXT("DmProof")) && State->Notice!="test-complete"){
+            if(State->PlayerArray.Num()!=2 || State->BotCards.IsEmpty()) return;
+            bReduced=FParse::Param(FCommandLine::Get(),TEXT("LowEffects"));
+            EffectsPreset=bReduced?0:2;
+            if(State->RemoteBots.IsEmpty() || !State->Window) return;
+            auto* Target=State->RemoteBots[0].Get();
+            bSawOrb|=!State->RemoteOrbs.IsEmpty();
+            if(State->Notice=="dm-ready" && ProofPresses==0 && State->Snapshot.Num()==4 &&
+               State->Lives[0]>0 && bSawOrb && State->PickupAvailable){
+                ProofPresses=-1; ServerProofAck();
+            }
+            if(State->Notice=="bot-tie" && State->BotCards[0]==FIntPoint(1,1) && State->Winner<0 && ProofPresses==-1){
+                if(!State->PaneBroken || State->Window->Released!=80 || !Target->Fallen || Target->Removed.IsEmpty()) return;
+                if(Target->SoftPieces.Num()!=(bReduced?0:8)) UE_LOG(LogTemp,Error,TEXT("SESSION DM visual preset mismatch"));
+                for(auto& PS:State->PlayerArray){
+                    auto* C=Cast<AArenaPlayer>(PS);
+                    if(!C || C->Frags!=1 || C->Deaths!=1) return;
+                }
+                if(Target->Removed.Num()!=3) UE_LOG(LogTemp,Error,TEXT("SESSION DM missing region"));
+                UE_LOG(LogTemp,Display,TEXT("SESSION DM impact reduced=%d soft=%d regions=%d glass=%d"),bReduced,Target->SoftPieces.Num(),Target->Removed.Num(),State->Window->Released);
+                ProofPresses=1; ServerProofAck();
+            }
+            if(State->Notice=="bot-win" && State->BotCards[0].X==2 && State->Winner==AArenaState::BotId(0) && ProofPresses==1){
+                ProofPresses=2; ServerProofAck();
+            }
+            if(State->Notice=="dm-clean" && State->RoundNumber==2 && State->Winner<0 && State->BotCards[0]==FIntPoint::ZeroValue &&
+               !Scorecard()->Frags && !Scorecard()->Deaths && Health==100 && ProofPresses==2){
+                if(State->PaneBroken || State->Window->Released || Target->Fallen || !Target->Removed.IsEmpty() || !Target->SoftPieces.IsEmpty()) return;
+                ProofPresses=3; ServerProofAck();
+            }
+            if(State->Notice=="player-win" && State->Winner>=0 && State->Winner!=AArenaState::BotId(0) && ProofPresses==3){
+                for(auto& PS:State->PlayerArray) if(auto* C=Cast<AArenaPlayer>(PS); C && C->GetPlayerId()==State->Winner && C->Frags==2){
+                    UE_LOG(LogTemp,Display,TEXT("SESSION DM rematch client verified"));
+                    ProofPresses=4; ServerProofAck();
+                }
+            }
+            return;
+        }
         if(FParse::Param(FCommandLine::Get(),TEXT("JumpProof"))){
             if(State->Notice=="jump-required"){ObserveJumpProof(Dt,true); return;}
         }else if(!FParse::Param(FCommandLine::Get(),TEXT("TeamHandoff")) && FMath::Abs(GetActorLocation().X)>945) AddMovementInput(PC->GetControlRotation().Vector());
         const bool Stress=FParse::Param(FCommandLine::Get(),TEXT("SessionStress"));
         const bool Return=FParse::Param(FCommandLine::Get(),TEXT("ReturnProof"));
-        bReduced=Stress && FParse::Param(FCommandLine::Get(),TEXT("LowEffects"));
+        bReduced=FParse::Param(FCommandLine::Get(),TEXT("LowEffects"));
         bSawSnapshot|=State->RemoteBots.Num()==4 && State->Snapshot.Num()==4;
         bSawOrb|=!State->RemoteOrbs.IsEmpty();
         if(FParse::Param(FCommandLine::Get(),TEXT("TeamHandoff")) && State->Notice!="test-complete"){

@@ -184,14 +184,24 @@ void AArenaState::OnSnapshots()
     }
 }
 
-void AArenaState::Impact_Implementation(int32 Id,int32 Life,FName Bone,FVector_NetQuantize10 Point,FVector_NetQuantizeNormal Normal,uint32 Sequence,bool Cut)
+void AArenaState::Impact_Implementation(int32 Id,int32 Life,FName Bone,FVector_NetQuantize10 Point,FVector_NetQuantizeNormal Normal,uint32 Sequence,bool Cut,bool Scatter)
 {
     if(HasAuthority() || !RemoteBots.IsValidIndex(Id) || Life!=Lives[Id]) return;
     float Amount=Rules.Spray;
     if(auto* PC=GetWorld()->GetFirstPlayerController()){
         if(auto* P=Cast<AArenaRunner>(PC->GetPawn())) Amount=P->EffectScale(Amount);
     }
-    RemoteBots[Id]->PresentImpact(FArenaImpact{Bone,Point,Normal,Amount,Sequence*7919u,Sequence,Cut});
+    auto Present=[&](FName Part,bool bCut){
+        RemoteBots[Id]->PresentImpact(FArenaImpact{Part,Point,Normal,Amount,Sequence*7919u,Sequence,bCut});
+    };
+    Present(Bone,Cut);
+    // All regions from the same elimination travel in a single multicast.
+    if(Scatter){
+        for(FName Part:{FName("upperarm_r"),FName("upperarm_l"),FName("head")}){
+            ++Sequence;
+            Present(Part,true);
+        }
+    }
 }
 
 void AArenaMode::NetProof(float Dt)
@@ -238,6 +248,7 @@ void AArenaMode::NetProof(float Dt)
     auto* A=Players[0].Get();
     auto* B=Players[1].Get();
     if(!A->Scorecard() || !B->Scorecard()) return;
+    if(FParse::Param(FCommandLine::Get(),TEXT("DmProof"))){CheckDeathmatch(A,B);return;}
     if(Match->TeamGame()){
         if(ProofPhase==0){
             if(FParse::Param(FCommandLine::Get(),TEXT("JumpProof"))){

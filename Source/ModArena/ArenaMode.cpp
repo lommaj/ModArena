@@ -49,6 +49,7 @@ void AArenaMode::AddOpponent(FVector Start)
     Bot->Origin=Start;
     Bot->Intensity=Match->Rules.Spray;
     int Index=Bots.Add(Bot);
+    if(Match->Playlist=="DM" && Match->Rules.Title!="SURGE") Match->BotCards.Add(FIntPoint::ZeroValue);
     Stats.AddDefaulted();
     Guides.Add(nullptr);
     RespawnBot(Index);
@@ -135,16 +136,16 @@ void AArenaMode::Pulse(AArenaRunner* Who,bool Heavy)
     S.HP-=Damage;
     ++Sequence;
     const bool Cut=Heavy || S.HP<=0;
-    Match->Impact(Id,S.Life,Hit.BoneName,Hit.ImpactPoint,Hit.ImpactNormal,Sequence,Cut);
+    const bool Scatter=Alive && S.HP<=0 && Heavy && Joint.IsNone();
+    Match->Impact(Id,S.Life,Hit.BoneName,Hit.ImpactPoint,Hit.ImpactNormal,Sequence,Cut,Scatter);
     const float Amount=Who->EffectScale(Match->Rules.Spray);
     Rig->PresentImpact(FArenaImpact{Hit.BoneName,Hit.ImpactPoint,Hit.ImpactNormal,Amount,Sequence*7919u,Sequence,Cut});
     Who->Feedback(1);
     if(!Alive || S.HP>0) return;
-    if(Heavy && Joint.IsNone()){
+    if(Scatter){
         for(FName Extra:{FName("upperarm_r"),FName("upperarm_l"),FName("head")})
         {
             ++Sequence;
-            Match->Impact(Id,S.Life,Extra,Hit.ImpactPoint,Hit.ImpactNormal,Sequence,true);
             Rig->PresentImpact(FArenaImpact{Extra,Hit.ImpactPoint,Hit.ImpactNormal,Amount,Sequence*7919u,Sequence,true});
         }
     }
@@ -153,6 +154,9 @@ void AArenaMode::Pulse(AArenaRunner* Who,bool Heavy)
     for(const auto& Player:Players) if(Player->IsLocallyControlled()){Viewer=Player;break;}
     Rig->PresentElimination(Viewer && Viewer->EffectsPreset==2 && !Viewer->bReduced,uint32(S.Life)*7919u+uint32(Id));
     Rig->Collapse(Aim*(Heavy?485:260)+FVector(0,0,175));
+    if(Match->BotCards.IsValidIndex(Id)){
+        Record(TEXT("score.deaths"),nullptr,++Match->BotCards[Id].Y,AArenaState::BotId(Id));
+    }
     S.Respawn=3.25f;
     Award(Who);
 }
@@ -188,7 +192,7 @@ void AArenaMode::SimulateBots(float Dt)
         FVector V=(Player-Hand+(bHard?Target->GetVelocity()*.18:Decisions.VRand()*35)).GetSafeNormal();
         auto* Orb=Panel(Hand+V*55,FVector(24),{1,.095f,.01f},12,false);
         Orb->SetStaticMesh(Match->Sphere);
-        Orbs.Add({Orb,V*565,5});
+        Orbs.Add({Orb,V*565,5,i});
     }
     for(int i=Orbs.Num()-1;i>=0;--i){
         auto& Orb=Orbs[i];
@@ -198,7 +202,7 @@ void AArenaMode::SimulateBots(float Dt)
         FCollisionQueryParams Params;
         for(AImpactRig* Bot:Bots) Params.AddIgnoredActor(Bot);
         bool Blocked=GetWorld()->LineTraceSingleByChannel(Hit,A,B,ECC_Visibility,Params);
-        if(auto* Player=Cast<AArenaRunner>(Hit.GetActor()); Player && !bNetProof) HurtPlayer(Player,14);
+        if(auto* Player=Cast<AArenaRunner>(Hit.GetActor()); Player && !bNetProof) BotContact(Orb.OwnerIndex,Player,14);
         if(Orb.TTL<=0 || Blocked){
             Orb.Visual->DestroyComponent();
             Orbs.RemoveAtSwap(i);
@@ -214,12 +218,15 @@ void AArenaMode::Tick(float Dt)
     if(GetNetMode()==NM_DedicatedServer && !bNetProof) UpdateHost(Dt);
     if(ListingPort) Heartbeat(Dt);
     if(bNetProof) NetProof(Dt);
+    if(!bNetProof && GetNetMode()!=NM_Standalone && HostLimit<=0 && Match->Winner>=0 &&
+       Match->Playlist=="DM" && !Match->BotCards.IsEmpty() && (ResultsDelay+=Dt)>=8.f) RestartDeathmatch();
     if(Players.IsEmpty()) return;
     if(TrailTime>0 && (TrailTime-=Dt)<=0 && Trail) Trail->SetVisibility(false);
     if(CourseTest && Runner){ RunCourse(Dt); return; }
     if(PhotoTest && Runner){ Survey(Dt); return; }
     if(bBotTest){RunBotTest(Dt);return;}
     if(bSwitchTest){RunSwitchTest(Dt);return;}
+    if(bDMReview){ReviewDeathmatch();return;}
     if(bFxTest){RunFxTest(Dt);return;}
     if(bMenuTest){RunMenuTest(Dt);return;}
     if(bBotMatch) RunBotMatch(Dt);

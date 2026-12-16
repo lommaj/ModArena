@@ -72,6 +72,10 @@ public:
     UPROPERTY(Replicated,BlueprintReadOnly) float Elapsed=0;
     UPROPERTY(Replicated) float Warmup=0;
     UPROPERTY(Replicated) int32 Winner=-1;
+    // Keep bot entries separate from connected player slots. X = frags, Y = deaths.
+    UPROPERTY(Replicated) TArray<FIntPoint> BotCards;
+    static int32 BotId(int32 Index){return MAX_int32-Index;}
+    UPROPERTY(Replicated) int32 RoundNumber=1;
     UPROPERTY(Replicated) int32 TimeLimit=0;
     UPROPERTY(Replicated) bool Overtime=false;
     UPROPERTY(Replicated) FString Playlist=TEXT("DM");
@@ -96,7 +100,7 @@ public:
     TArray<int32> Lives;
     UFUNCTION() void OnRoomReady();
     UFUNCTION() void OnSnapshots();
-    UFUNCTION(NetMulticast,Unreliable) void Impact(int32 Id,int32 Life,FName Bone,FVector_NetQuantize10 Point,FVector_NetQuantizeNormal Normal,uint32 Sequence,bool Cut);
+    UFUNCTION(NetMulticast,Unreliable) void Impact(int32 Id,int32 Life,FName Bone,FVector_NetQuantize10 Point,FVector_NetQuantizeNormal Normal,uint32 Sequence,bool Cut,bool Scatter);
     AArenaState();
     virtual void BuildGeometry();
     bool BuildFortress();
@@ -267,6 +271,10 @@ public:
     float ProofTime=0, ProofStart=0;
     int32 ProofPhase=0;
     void NetProof(float Dt);
+    void BotContact(int32 Index,AArenaRunner* P,int32 Amount);
+    void RestartDeathmatch();
+    void CheckDeathmatch(AArenaRunner* A,AArenaRunner* B);
+    float ResultsDelay=0;
     void RunHandoff();
     void RunRuleCheck(AArenaRunner* A,AArenaRunner* B);
     int32 Departing=-1;
@@ -308,6 +316,8 @@ private:
     void RunSwitchTest(float Dt);
     int32 FXComponents=0;
     void RunFxTest(float Dt);
+    void ReviewDeathmatch();
+    bool bDMReview=false;
     bool bBotTest=false, bHard=false, bBotMatch=false, bMenuTest=false;
     int32 BotPickups=0,BotRecoveries=0;
     float StuckTime=0;
@@ -323,7 +333,7 @@ private:
     void RunBotTest(float Dt);
     void DriveGuide(ACharacter* Guide,FVector Goal,float Dt,FBot& S);
     TArray<FVector> Circuit() const;
-    struct FOrb {TWeakObjectPtr<UStaticMeshComponent> Visual; FVector Velocity; float TTL;};
+    struct FOrb {TWeakObjectPtr<UStaticMeshComponent> Visual; FVector Velocity; float TTL; int32 OwnerIndex;};
     TArray<FBot> Stats;
     TArray<FOrb> Orbs;
     UPROPERTY() TObjectPtr<UStaticMeshComponent> Trail;

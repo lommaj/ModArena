@@ -57,3 +57,29 @@ Each preset followed the [same indoor and outdoor pans](Art/LightingReview.md). 
 * The near pump dial, P-04 label, distant valves and silhouette of the support column remained distinct in both presets. Wet areas in the aisle still reflected the roof lights. The slightly softer reflections on Competitive were easier to see near the floor than on the painted metal.
 * The culvert lip, ladder rungs, gate numbers, overhead lines and hard shadow boundaries remained visible through the outdoor turn. The three sampled positions show no obvious large smear or missing texture. A complete motion review still needs continuous playback and a player moving across the bright opening.
 * Peak estimated streaming demand was 6 MiB in Foundry, 2 MiB in the lab, 38 MiB indoors and 50 MiB outdoors on both presets. The reported pool was 1000 MiB in every case. No over-budget streaming warning appeared. This is the engine's estimate of streamable content, excluding other GPU allocations.
+
+## Foundry pacing investigation
+
+All four Quality runs used the same seed and course at local revision 40b318b. Other builds had finished. The warm portion starts after 1.5 seconds. Capture requests one PNG at each of the first three corners. Times are milliseconds except the last column, which locates the slowest interval on the wall clock.
+
+| Size | Capture | Game p95 | Render p95 | GPU p95 | Frame p95 | Frame p99 | Worst | Time (s) |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 1440 × 810 | Off | 1.834 | 6.098 | 5.830 | 6.315 | 61.518 | 100.344 | 6.068 |
+| 1440 × 810 | On | 1.759 | 5.725 | 5.918 | 5.694 | 63.599 | 464.726 | 7.033 |
+| 2560 × 1440 | Off | 1.776 | 7.040 | 12.522 | 50.557 | 202.469 | 273.485 | 5.813 |
+| 2560 × 1440 | On | 1.756 | 6.260 | 12.498 | 8.101 | 269.490 | 704.169 | 10.250 |
+
+The four runs under Saved/Performance end in -28420. Each includes the twelve slowest warm intervals with position, game thread, render thread and GPU times. Six screenshots were saved in the capture runs. The periodic stalls survived when capture was off. Capturing increased the worst observed frame for both sizes. Game thread p95 stayed below 2 ms. These are single-run comparisons on an offscreen viewport, so they cannot establish normal on-screen frame rates or prove a driver cause.
+
+A separate `-FinishFrame` trial set r.FinishCurrentFrame to 1 in the benchmark process. Its 1440p p99 was 215.761 ms and 810p p99 was 57.535 ms. Both worst frames increased relative to the uncaptured runs, reaching 303.139 and 108.083 ms. The option remains a diagnostic. The normal game configuration is unchanged.
+
+### Offscreen queue test
+
+Use `Tools/TestPerformance.ps1 -Scene Foundry -Preset Quality -BenchmarkQueue -Repeats 2`. The collector inserts one GPU fence per sampled frame and waits on the render thread for the sample from two frames ago. This bounds the backlog of work submitted without a swap-chain presentation. The code requires the offscreen, benchmark and queue flags together. It sets no frame-rate target. The run logs confirm t.MaxFPS 0, VSync off, 100% screen percentage and the same GI, reflection and shadow settings. Each run completed the same movement checks. No image-quality setting changed.
+
+| Resolution | Unqueued p99 (ms) | Bounded p99 (ms), two runs | Bounded worst (ms), two runs |
+| --- | ---: | ---: | ---: |
+| 1440 × 810 | 61.518 | 7.125, 6.780 | 8.394, 8.094 |
+| 2560 × 1440 | 202.469 | 13.403, 13.321 | 13.849, 13.766 |
+
+The paired results are under Saved/Performance in folders ending in -27680. A slower median is expected when the game waits for submitted work. The steady intervals track GPU time more closely. The result applies to the Foundry offscreen harness and excludes screenshot readback. It does not demonstrate an improvement to live desktop play.

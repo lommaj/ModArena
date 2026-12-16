@@ -167,3 +167,17 @@ foreach($mask in 3,0){
 ```
 
 The Foundry and Orbit matrix includes a press within 120 ms of landing after all available jumps have been spent. All eight combinations consumed the press once upon contact. The two Foundry clients then ran three presses each with 60 ms simulated latency, 20 ms variation and 2% loss. With mask 3 each client and its server pawn independently counted two jumps. With mask 0 each counted one. All four server observations and all four client observations showed a zero count on landing. This verifies jump outcomes and resets. It does not measure correction distance or player comfort.
+
+## Deathmatch standings and rematches
+
+Hold **Tab** in base Deathmatch to see players and bots ranked by frags, then deaths. A bot's score persists across its respawns. A network Deathmatch without an operator rotation resets after eight seconds of results. A timed rotation hands off to the next process. Standalone play retains R to restart. The two-round test invokes the reset directly.
+
+```powershell
+foreach($room in 'PumpHouse','Spillway'){
+    .\Tools\TestLocalSession.ps1 -Arena $room -DmProof -Port 17879
+}
+```
+
+Both clients observed all four opponents, a projectile and the health supply before the host resolved the first bot elimination. A repeated hit scored once. Scripted contact checks credited a bot with a frag, held a three-way tie at 1, then let the bot win at 2. No post-win points were allowed. Both clients waited for zeroed scores, restored health, new opponent lives and reset glass before a player won the rematch 2–0.
+
+The first network rehearsal showed only one of the three detached regions on both guests. All three now travel in the same event with deterministic sequence numbers. In both arenas the host and both clients observed three regions. The clients each released 80 pane fragments, with eight additional soft fragments for Excessive and zero for Reduced. The effect changes left the score, bot deaths and rematch unchanged. Presentation events are still unreliable and a dropped event may omit a local effect. The results use independent processes on one PC. Map collision and score checks are automated, with visual judgment left to the player.

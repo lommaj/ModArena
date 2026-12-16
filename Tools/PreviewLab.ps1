@@ -8,6 +8,7 @@ param(
     [switch]$Courier,
     [switch]$Excessive,
     [switch]$Arenas,
+    [switch]$Deathmatch,
     [switch]$EncodeOnly
 )
 $ErrorActionPreference='Stop'
@@ -22,6 +23,8 @@ if(!(Test-Path -LiteralPath $probe)){throw "Expected ffprobe.exe next to FFmpeg"
 $frames="$root\Saved\PreviewFrames"
 $reviews="$root\Saved\Reviews"
 $log="$root\Saved\LabPreview.log"
+if($Deathmatch -and $Arenas){throw 'Choose one preview scene'}
+if($Deathmatch){$log="$root\Saved\DmPreview.log";$frames="$root\Saved\DmPreviewFrames"}
 if($Arenas){$log="$root\Saved\MapPreview.log";$frames="$root\Saved\MapPreviewFrames"}
 New-Item -ItemType Directory -Path $frames,$reviews -Force | Out-Null
 if(!$EncodeOnly){
@@ -31,7 +34,7 @@ if(!$EncodeOnly){
     $scene=if($Motion){'-PreviewMotion'}elseif($Forearm){'-PreviewForearm'}elseif($Timber){'-PreviewTimber'}elseif($Cases){'-PreviewCases'}else{'-PreviewGlass'}
     $character=if($Courier){'-Courier'}else{'-Relay'}
     $effects=if($Excessive){'-LabExcessive'}else{'-LabHybrid'}
-    $target=if($Arenas){@("/Engine/Maps/Entry?game=/Script/ModArena.ArenaMode?Arena=Sunlock","-Survey","-MapReview")}else{@("-LabPreview",$scene,$character,$effects)}
+    $target=if($Deathmatch){@("/Engine/Maps/Entry?game=/Script/ModArena.ArenaMode?Arena=PumpHouse","-ReviewDeathmatch")}elseif($Arenas){@("/Engine/Maps/Entry?game=/Script/ModArena.ArenaMode?Arena=Sunlock","-Survey","-MapReview")}else{@("-LabPreview",$scene,$character,$effects)}
     & "$EngineRoot\Engine\Binaries\Win64\UnrealEditor-Cmd.exe" "$root\ModArena.uproject" @target -game -RenderOffscreen -windowed -ResX=840 -ResY=840 -UseFixedTimeStep -FPS=60 -nosound -unattended -nop4 -NoLiveCoding -NoSplash "-AbsLog=$log" *> "$root\Saved\LabPreview-console.txt"
     if($LASTEXITCODE){throw "Capture failed. Check Saved\LabPreview-console.txt and $log"}
 }
@@ -52,8 +55,12 @@ $filter=@(
     "drawtext=${font}:text='MODARENA':fontsize=34:fontcolor=white:x=59:y=29",
     "drawtext=${font}:text='DAMAGE LAB':fontsize=27:fontcolor=0x94B2C2:x=w-tw-35:y=33"
 )
-if($Arenas){
-    $filter[3]=$filter[3].Replace('DAMAGE LAB','ARENA TOUR')
+if($Deathmatch){
+    $filter[4]=$filter[4].Replace('DAMAGE LAB','PUMP HOUSE')
+    $parts=@('Reduced','Hybrid','Excessive')
+    $bounds=@(0,52,104,156)
+}elseif($Arenas){
+    $filter[4]=$filter[4].Replace('DAMAGE LAB','ARENA TOUR')
     $parts=@('Sunlock','Cableworks','Saltworks')
     $bounds=@(0,52,104,156)
 }elseif(Select-String 'PREVIEW motion' $log -Quiet){
@@ -85,6 +92,7 @@ $encoders=(& $ff -hide_banner -encoders 2>&1 | Out-String)
 if($encoders -match 'libx264 '){$codec=@('-c:v','libx264','-crf','19','-preset','fast')}
 elseif($encoders -match 'libopenh264 '){$codec=@('-c:v','libopenh264','-b:v','2300k')}
 else {throw 'An FFmpeg build with libx264 or libopenh264 is required.'}
+if($Deathmatch){$base=$base.Replace('ModArena-Lab','ModArena-Deathmatch')}
 if($Arenas){$base=$base.Replace('ModArena-Lab','ModArena-Maps')}
 $path="$base.mp4"
 if(Test-Path -LiteralPath $path){throw "Review already exists: $path"}

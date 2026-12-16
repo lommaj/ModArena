@@ -2,6 +2,7 @@
 #include "Engine/Canvas.h"
 #include "Engine/Engine.h"
 #include "Engine/World.h"
+#include "GameFramework/PlayerController.h"
 
 void AArenaHUD::DrawHUD()
 {
@@ -92,9 +93,38 @@ void AArenaHUD::DrawHUD()
         if(Hero->Confirm>0) for(float E:{-1.f,1.f}) DrawLine(X+D*10*S,Y+E*10*S,X+D*18*S,Y+E*18*S,Red,3*S);
     }
     DrawRect(Ice,X-S,Y-S,2*S,2*S);
+    if(!State->BotCards.IsEmpty() && PlayerOwner && PlayerOwner->IsInputKeyDown(EKeys::Tab)){
+        struct FStanding {FString Name; int32 Frags,Deaths; bool Local;};
+        TArray<FStanding> Rows;
+        for(const auto& PS:State->PlayerArray) if(auto* C=Cast<AArenaPlayer>(PS.Get())){
+            const bool Me=C==Hero->Scorecard();
+            Rows.Add({Me?FString(TEXT("YOU")):FString::Printf(TEXT("PLAYER  %d"),C->GetPlayerId()),C->Frags,C->Deaths,Me});
+        }
+        for(int32 I=0;I<State->BotCards.Num();++I){
+            const auto& Card=State->BotCards[I];
+            Rows.Add({FString::Printf(TEXT("BOT  %02d"),I+1),Card.X,Card.Y,false});
+        }
+        Rows.StableSort([](const FStanding& A,const FStanding& B){return A.Frags==B.Frags?A.Deaths<B.Deaths:A.Frags>B.Frags;});
+        const int32 Count=FMath::Min(12,Rows.Num());
+        float Top=Y-(Count*18+42)*S;
+        DrawRect(Ink,X-243*S,Top,486*S,(Count*36+80)*S);
+        Label(FString::Printf(TEXT("ROUND   %02d"),State->RoundNumber),X-208*S,Top+19*S,1.38f,Ice);
+        Label(TEXT("FRAGS      DOWN"),X+40*S,Top+19*S,1.2f,White);
+        for(int32 I=0;I<Count;++I){
+            const auto& Row=Rows[I];
+            const auto Tint=Row.Local?Ice:White;
+            const float At=Top+(60+36*I)*S;
+            Label(Row.Name,X-208*S,At,1.28f,Tint);
+            Label(FString::FromInt(Row.Frags),X+72*S,At,1.28f,Tint,true);
+            Label(FString::FromInt(Row.Deaths),X+179*S,At,1.28f,Tint,true);
+        }
+        return;
+    }
     if(State->Winner>=0){
         DrawRect(Ink,0,Y-80*S,W,160*S);
         Label(State->Winner==(State->TeamGame()?Hero->Scorecard()->Team:Hero->Scorecard()->GetPlayerId())?TEXT("ROUND CLEAR"):TEXT("ROUND OVER"),X,Y-57*S,3.4f,Ice,true);
-        Label(FString::Printf(TEXT("%.1f SECONDS      /      R   PLAY AGAIN"),State->Elapsed),X,Y+22*S,1.4f,White,true);
+        const bool Network=GetNetMode()!=NM_Standalone;
+        const FString Hint=Network?(!State->BotCards.IsEmpty()?TEXT("TAB   STANDINGS"):TEXT("WAITING FOR HOST")):TEXT("R   PLAY AGAIN");
+        Label(FString::Printf(TEXT("%.1f SECONDS      /      %s"),State->Elapsed,*Hint),X,Y+22*S,1.4f,White,true);
     }
 }

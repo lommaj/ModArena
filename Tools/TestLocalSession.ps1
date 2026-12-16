@@ -1,6 +1,6 @@
 param([string]$EngineRoot="$HOME\Epic Games\UE_5.9",[ValidateRange(1024,65535)][int]$Port=17864,[switch]$Stress,[switch]$Stats,
     [string]$ServerBinary,[string]$ClientProject,[string]$ClientBinary,[switch]$SourceRelease59,
-    [switch]$Directory,[switch]$RuleProof,[switch]$JumpProof,[switch]$Handoff,[ValidateRange(0,15)][int]$Switches=0,
+    [switch]$Directory,[switch]$RuleProof,[switch]$JumpProof,[switch]$DmProof,[switch]$Handoff,[ValidateRange(0,15)][int]$Switches=0,
     [ValidateSet('DM','TDM','CTF','INSTAGIB','FREEZE','INSTAFREEZE','SALTRUN')][string]$Mode='DM',
     [ValidateSet('Foundry','PumpHouse','Spillway','Sunlock','Cableworks','Saltworks')][string]$Arena='Foundry')
 $ErrorActionPreference='Stop'
@@ -10,11 +10,12 @@ $env:TMP="$root\Intermediate"
 $env:TEMP=$env:TMP
 $teams=$Mode -notin @('DM','INSTAGIB')
 if($Handoff -and $Mode -notin @('CTF','FREEZE','INSTAFREEZE')){throw 'Select CTF or Freeze Tag for handoff'}
+if($DmProof -and ($Mode -ne 'DM' -or $Stress -or $Stats)){throw 'Use a plain DM session for the two-round check'}
 if($JumpProof -and ($Mode -ne 'TDM' -or $Arena -ne 'Foundry')){throw 'Use the Foundry TDM jump lane'}
 if($teams -and $Stress){throw 'Stress scenario requires the Deathmatch profile'}
 $class=if($Mode -eq 'SALTRUN'){'SaltRunMode'}else{'ArenaMode'}
 if(($Mode -eq 'SALTRUN') -ne ($Arena -eq 'Saltworks')){throw 'Use Saltworks and SALTRUN together'}
-$prefix=if($Handoff){"Handoff-$Arena-$Mode"}elseif($teams){"Team-$Arena-$Mode"}else{'Loopback'}
+$prefix=if($DmProof){"Deathmatch-$Arena"}elseif($Handoff){"Handoff-$Arena-$Mode"}elseif($teams){"Team-$Arena-$Mode"}else{'Loopback'}
 $project="$root\ModArena.uproject"
 $serverSaved="$root\Saved"
 if($ServerBinary){
@@ -59,6 +60,7 @@ try {
         }
         $argsList=$commandLine+"$session -MULTIHOME=127.0.0.1 -NetProof -nullrhi -unattended -nosound -NoShaderCompile -NoLiveCoding -nop4 -NoSplash -NoSteam -ExecCmds=""t.MaxFPS 120"" -AbsLog=""$log"""
         if($Arena -in @('Sunlock','Cableworks')){$argsList+=' -FortressCheck'}
+        if($DmProof){$argsList=$argsList.Replace('?Practice=1','?Practice=0')+' -DmProof';if($role -eq 'client1'){$argsList+=' -LowEffects'}}
         if($JumpProof){$argsList+=' -JumpProof -PktLag=60 -PktLagVariance=20 -PktLoss=2'}
         if($Handoff){
             $argsList+=' -TeamHandoff'
@@ -107,6 +109,10 @@ try {
         Select-String $expect $log|ForEach-Object Line
     }
     if($Stress -and !(Select-String 'SESSION reconnect verified' $logs[0] -Quiet)){throw 'Reconnect check failed.'}
+    if($DmProof){
+        if(!(Select-String "SESSION DM impact reduced=1 soft=0" $logs[1] -Quiet) -or !(Select-String "SESSION DM impact reduced=0 soft=8" $logs[2] -Quiet)){throw 'Missing independent client effect results'}
+        foreach($log in $logs){if(!(Select-String "SESSION DM rematch" $log -Quiet)){throw "Missing rematch confirmation in $log"}}
+    }
     if($JumpProof){
         $expected=if($Switches -band 2){2}else{1}
         foreach($log in $logs){

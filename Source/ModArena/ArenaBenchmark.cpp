@@ -8,6 +8,8 @@
 #include "Misc/CoreDelegates.h"
 #include "Misc/FileHelper.h"
 #include "RenderTimer.h"
+#include "RHICommandList.h"
+#include "RenderingThread.h"
 
 #if !UE_BUILD_SHIPPING
 namespace ArenaBenchmark
@@ -24,6 +26,9 @@ TArray<FSample> Frames;
 TWeakObjectPtr<UWorld> PlayWorld;
 double Start=0, Last=0;
 FDelegateHandle Hook;
+bool PaceOffscreen=false;
+// Access these only in render commands. Offscreen tests don't get swap-chain backpressure.
+FGPUFenceRHIRef InFlight[2];
 
 // Use real intervals between completed frames, never simulation delta. Keep
 // allocation and file writes outside the timed run. GPU samples can lag CPU.
@@ -35,6 +40,14 @@ void Record()
     if(!PC) return;
     const double Now=FPlatformTime::Seconds();
     const int32 Index=Frames.Num();
+    if(PaceOffscreen){
+        ENQUEUE_RENDER_COMMAND(ModArenaBenchmarkFrame)([Slot=Index%2](FRHICommandListImmediate& Cmd){
+            auto& Fence=InFlight[Slot];
+            if(Fence.IsValid()) Fence->Wait(Cmd,FRHIGPUMask::GPU0());
+            Fence=RHICreateGPUFence(TEXT("ModArenaBenchmark"));
+            Cmd.WriteGPUFence(Fence);
+        });
+    }
     FSample& Frame=Frames.AddDefaulted_GetRef();
     Frame.Time=Now-Start;
     Frame.Frame=(Now-Last)*1000.;
@@ -54,6 +67,12 @@ void Record()
 void Finish()
 {
     FCoreDelegates::OnEndFrame.Remove(Hook);
+    if(PaceOffscreen){
+        ENQUEUE_RENDER_COMMAND(ModArenaBenchmarkFinish)([](FRHICommandListImmediate&){
+            for(auto& Fence:InFlight) Fence.SafeRelease();
+        });
+        FlushRenderingCommands();
+    }
     FString Csv=TEXT("seconds,frame_ms,game_ms,render_ms,gpu_ms,x,y,z,pitch,yaw,resident_bytes,pool_bytes,required_bytes\n");
     for(const FSample& F:Frames){
         Csv+=FString::Printf(TEXT("%.6f,%.4f,%.4f,%.4f,%.4f,%.2f,%.2f,%.2f,%.2f,%.2f,%lld,%lld,%lld\n"),
@@ -80,6 +99,8 @@ void Begin(UWorld* World)
     UE_LOG(LogTemp,Display,TEXT("BENCH competitive=%d seed=7919 gi=%d reflections=%d shadows=%d screen=%d"),
         Competitive,Value(TEXT("r.Lumen.ScreenProbeGather.DownsampleFactor")),
         Value(TEXT("r.Lumen.Reflections.DownsampleFactor")),Value(TEXT("r.ShadowQuality")),Value(TEXT("r.ScreenPercentage")));
+    PaceOffscreen=FParse::Param(Cmd,TEXT("RenderOffscreen")) && FParse::Param(Cmd,TEXT("BenchmarkQueue")) && GDynamicRHI;
+    if(PaceOffscreen) UE_LOG(LogTemp,Display,TEXT("BENCH offscreen GPU queue depth 2"));
     PlayWorld=World;
     Frames.Reserve(65536);
     FCoreDelegates::OnPreExit.AddStatic(&Finish);

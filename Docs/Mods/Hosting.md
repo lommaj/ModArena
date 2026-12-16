@@ -4,7 +4,7 @@
 
 The local rehearsal uses the built ModArena editor module, UnrealEditor-Cmd.exe from UE 5.9, and the project's base assets. Use PowerShell 7.4 or newer for the preflight. Keep the ModArena project as the working directory. Close unrelated game instances before rebinding the same port.
 
-The checked Windows installation has Engine/Build/InstalledBuild.txt. In Engine/Config/BaseEngine.ini the Win64 x64 Development configurations include Editor and Game. A Server configuration is absent. The project has Source/ModArenaServer.Target.cs, but this machine's editor-hosted rehearsal does not establish a separate packaged server. A server-capable engine build, cooked content and a clean-machine launch are still needed.
+The [source server build](../DedicatedServer.md) is separate from the installed Windows editor. Pass `-ServerBinary` to `Tools/StartLocalRotation.ps1` to preflight and launch a staged Win64 server. The host reads profiles from its own Mods folder and checks its own Saved directory for the stop marker.
 
 ## Plan a rotation
 
@@ -51,3 +51,14 @@ For the next round, disconnect clients and shut down the host before using the n
 - **Arena full** — Check the active count and configured player limit.
 - **Conversion missing** — Conduit needs the compiled Surge classes on both sides. An INI file alone cannot install the source conversion.
 - **No process listening** — Confirm the editor module is built and the port is available. A source target definition alone is insufficient for a standalone server.
+
+## Testing a packaged player host
+
+From the project directory, set `$game` to the inner ModArena.exe in the packaged game's ModArena\Binaries\Win64 folder. Use a free port 17866. Each test runs two independent game processes. The first one starts a listen server through the in-game menu and exits after observing two players. The guest checks that it returns to the menu.
+
+```powershell
+.\Tools\PlayLocal.ps1 -ClientBinary $game -Test
+.\Tools\PlayLocal.ps1 -ClientBinary $game -Arena Spillway -Profile Orbit -Test
+```
+
+The December 15 package in ArenaPackages\20261215-191713 passed both after refresh. See Saved\Local-PumpHouse-Foundry-28132 and Saved\Local-Spillway-Orbit-28132 logs. These are two fresh sessions on the same PC. Seamless travel and remote hosting remain unverified.
