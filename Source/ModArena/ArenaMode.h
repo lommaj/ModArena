@@ -14,10 +14,22 @@ class MODARENA_API AArenaPlayer : public APlayerState
 {
     GENERATED_BODY()
 public:
+    UPROPERTY(Replicated) bool bLobbyReady=false;
+    int32 PreferredTeam=-1;
+    UPROPERTY(Replicated) int32 RookStyle=-1;
     UPROPERTY(Replicated,BlueprintReadOnly) int32 Team=-1;
     UPROPERTY(Replicated,BlueprintReadOnly) int32 Frags=0;
     UPROPERTY(Replicated,BlueprintReadOnly) int32 Deaths=0;
     virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& Out) const override;
+};
+
+USTRUCT()
+struct FArenaOrbView
+{
+    GENERATED_BODY()
+    UPROPERTY() FVector_NetQuantize10 Location=FVector::ZeroVector;
+    UPROPERTY() uint8 Kind=0;
+    UPROPERTY() bool Field=false;
 };
 
 USTRUCT()
@@ -75,6 +87,9 @@ public:
     UPROPERTY(Replicated,BlueprintReadOnly) FString Layout=TEXT("Foundry");
     UPROPERTY(Replicated,BlueprintReadOnly) bool FreeRun=false;
     UPROPERTY(Replicated,BlueprintReadOnly) float Elapsed=0;
+    UPROPERTY(Replicated) bool bLobbyOpen=false;
+    UPROPERTY(Replicated) bool bFromLobby=false;
+    UPROPERTY(Replicated) bool bHumansOnly=false;
     UPROPERTY(Replicated) float Warmup=0;
     UPROPERTY(Replicated) int32 Winner=-1;
     // Keep bot entries separate from connected player slots. X = frags, Y = deaths.
@@ -99,7 +114,7 @@ public:
     void InstallPane();
     UPROPERTY(ReplicatedUsing=OnRoomReady) bool Ready=false;
     UPROPERTY(ReplicatedUsing=OnSnapshots) TArray<FArenaBotView> Snapshot;
-    UPROPERTY(ReplicatedUsing=OnSnapshots) TArray<FVector_NetQuantize10> OrbPositions;
+    UPROPERTY(ReplicatedUsing=OnSnapshots) TArray<FArenaOrbView> OrbPositions;
     UPROPERTY() TArray<TObjectPtr<class AImpactRig>> RemoteBots;
     UPROPERTY() TArray<TObjectPtr<UStaticMeshComponent>> RemoteOrbs;
     TArray<int32> Lives;
@@ -199,6 +214,30 @@ public:
     float Volume=.8f;
     int32 MenuRow=0, ChoiceMap=0, ChoiceRules=0, ChoiceMode=0;
     FString MenuPlaylist() const;
+    int32 ResultsRow=0, ResultsPage=0;
+    bool bResultsFocus=false;
+    bool ResultsInput(APlayerController* PC,const AArenaState* State);
+    void UpdateViewModel(const AArenaState* State,float Dt);
+    TSharedPtr<struct FArenaViewModel> ViewModel;
+    void CheckRoomClient(float Dt,AArenaState* S);
+    void Rematch();
+    FString LobbyOptions(bool Host,bool Free) const;
+    void OpenFrontPage(int Page);
+    TSharedPtr<struct FModBrowser> ModBrowser;
+    int32 ModIndex=0;
+    void ReturnToLobby();
+    void LaunchMatch(bool Host,bool Free=false);
+    bool FrontInput(APlayerController* PC,AArenaState* State);
+    void FrontAction(int Row,int Direction);
+    void SetFrontFocus(bool Show);
+    UFUNCTION(Server,Reliable) void ServerLobbyAction();
+    void RestoreLobbySettings();
+    void RememberLobbySettings();
+    int32 FrontRow=0, FrontPage=0, GoalChoice=0, TimeChoice=2;
+    bool bFrontFocus=false, bFrontTravel=false;
+    int32 DressedTeam=-2,DressedStyle=-2;
+    FString FrontNotice;
+    float TravelAge=0;
     bool bSwitchMenu=false;
     int32 ChoiceBits=0;
     void ToggleMenu();
@@ -226,6 +265,8 @@ class MODARENA_API AArenaHUD : public AHUD
     GENERATED_BODY()
 public:
     virtual void DrawHUD() override;
+    void DrawResults(AArenaRunner* Hero,const AArenaState* State,bool bLive=false);
+    void DrawLobby(AArenaRunner* Hero,const AArenaState* State);
     void DrawMenu(AArenaRunner* Hero,AArenaState const* State);
 };
 
@@ -251,6 +292,8 @@ private:
     friend class FArenaBlueprintLifecycleTest;
 #endif
     void StartLifecycle();
+    void BeginLobbyGame();
+    void CheckLobby(float Dt);
     void NotifyRosterChange(bool Joined);
     bool bReportedWin=false;
     void PublishPhase();
@@ -289,7 +332,11 @@ public:
     virtual void Tick(float Dt) override;
     virtual void HandleStartingNewPlayer_Implementation(APlayerController* PC) override;
     virtual void Logout(AController* Exiting) override;
+    virtual FString InitNewPlayer(APlayerController* NewPlayerController,const FUniqueNetIdRepl& UniqueId,const FString& Options,const FString& Portal) override;
     virtual void PreLogin(const FString& Options,const FString& Address,const FUniqueNetIdRepl& ID,FString& ErrorMessage) override;
+    void ToggleDedicatedReady(AArenaRunner* Player);
+    void TickDedicatedLobby(float Dt);
+    void TryBeginHostedGame(AArenaRunner* Host);
     void AddRunner(APlayerController* PC);
     void TogglePracticeDifficulty();
     FString PracticeDifficultyLabel() const;
@@ -315,6 +362,11 @@ public:
     void BreakWindow();
     bool ClaimSupply(AArenaRunner* P,FVector Position);
     void Pulse(AArenaRunner* Who,bool Heavy);
+    void ResolveCore(AArenaRunner* Who,bool Heavy,FVector Start,FVector Aim,const FHitResult& Hit,int32 Value=0,bool Announce=true,uint8 Origin=255);
+    bool PlayCore(AArenaRunner* Who,uint8 Core,bool Heavy,FVector Start,FVector Aim);
+    void TickCores(float Dt);
+    void AppendCoreOrbs() const;
+    TSharedPtr<struct FArenaCoreSim> CoreSim;
     bool TraceArenaPulse(FVector Start,FVector End,AArenaRunner* Who,FHitResult& Hit);
     bool BoostFromContact(AArenaRunner* Who,const FHitResult& Hit);
     UFUNCTION(BlueprintNativeEvent, Category="Arena") void BuildRoom();
@@ -344,6 +396,9 @@ private:
         float Think=0, Watch=0, Lost=0, Pad=0, Escape=0, Retry=0, Unreachable=0;
         int32 Waypoint=0, Recoveries=0, Pickups=0;
         bool Sees=false, FollowUp=false;
+        FVector LastSeen=FVector::ZeroVector;
+        float Reposition=0;
+        int32 StepSide=0;
     };
     UPROPERTY() TArray<TObjectPtr<ACharacter>> Guides;
     bool bFxTest=false,bSwitchTest=false;
@@ -368,6 +423,7 @@ private:
     FString StopMarker;
     int32 Seed=7919;
     FRandomStream Decisions;
+    bool UseDuelAI() const;
     void SetupGuide(int32 Index);
     bool Steer(int32 Index,AArenaRunner* Target,float Dt);
     void RunBotTest(float Dt);

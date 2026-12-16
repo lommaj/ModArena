@@ -1,10 +1,23 @@
 #include "ArenaMode.h"
 #include "GoreLab.h"
+#include "ArenaTeamBots.h"
+#include "Components/SkeletalMeshComponent.h"
 #include "Components/CapsuleComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/World.h"
 #include "Camera/CameraComponent.h"
 #include "GameFramework/PlayerController.h"
+
+bool AArenaMode::UseDuelAI() const
+{
+    if(!Match || Match->FreeRun || Match->TeamGame() || Automated || bNetProof ||
+        bBotTest || bMenuTest || bSwitchTest || bDMReview || bFxTest) return false;
+#if WITH_EDITOR
+    if(bCueReview) return false;
+#endif
+    // Retain the fixed first target for the historical balance fixture only.
+    return !bBotMatch || FParse::Param(FCommandLine::Get(),TEXT("DuelBotTest"));
+}
 
 TArray<FVector> AArenaMode::Circuit() const
 {
@@ -76,7 +89,16 @@ void AArenaMode::DriveGuide(ACharacter* Guide,FVector Goal,float Dt,FBot& S)
         StuckTime+=S.Watch;
         S.Escape=.7f;
         S.Intent=EIntent::Escape;
-        S.Goal=P+(FVector::UpVector^(Goal-P).GetSafeNormal2D())*(S.Recoveries%2?380.:-380.);
+        const FVector Forward=(Goal-P).GetSafeNormal2D();
+        const FVector Across=FVector::UpVector^Forward;
+        S.Goal=P+Across*(S.Recoveries%2?380.:-380.);
+        if(UseDuelAI()){
+            // Back out of concave corners and give up the stale sighting.
+            S.Goal-=Forward*165.;
+            S.Lost=0;
+            S.Reposition=0;
+            if(S.Recoveries%3==0) S.Goal=Circuit()[(S.Waypoint+2)%4];
+        }
         if(S.Recoveries%2==0) Guide->Jump();
         S.Waypoint=(S.Waypoint+1)%4;
         S.Retry=3;
@@ -98,14 +120,68 @@ bool AArenaMode::Steer(int32 Index,AArenaRunner* Target,float Dt)
         FCollisionQueryParams Q;
         for(auto& Rig:Bots) Q.AddIgnoredActor(Rig);
         FHitResult H;
+        const bool HadSight=S.Sees;
         S.Sees=!GetWorld()->LineTraceSingleByChannel(H,P+FVector(0,0,30),Player,ECC_Visibility,Q) || H.GetActor()==Target;
         if(!G) return S.Sees;
+        const bool Duel=UseDuelAI();
+        if(Duel){
+            S.Lost=S.Sees?1.4f:FMath::Max(0.f,S.Lost-S.Think);
+            if(S.Sees){
+                S.LastSeen=Player;
+                if(!HadSight) S.Next=FMath::Max(S.Next,bHard?.15f:.32f);
+            }
+            if(PickupTime>0 || S.HP>=70) S.Unreachable=0;
+            S.Reposition-=S.Think;
+        }
         if(S.Escape<=0){
             const auto Route=Circuit();
-            if(S.HP<60 && HealthItem && PickupTime<=0 && S.Retry<=0){
+            if(S.HP<(Duel?70:60) && HealthItem && PickupTime<=0 && S.Retry<=0){
                 S.Intent=EIntent::Recover;
                 S.Goal=HealthItem->GetComponentLocation();
                 if((S.Unreachable+=S.Think)>5.f){S.Unreachable=0;S.Retry=5;}
+            }else if(Duel && S.Sees){
+                // Vary spacing and briefly plant before reversing. Pursuit is
+                // based on the opponent's current velocity and visible pose.
+                S.Intent=EIntent::Pursue;
+                const double Range=FVector::Dist2D(P,Player);
+                const FVector Forward=(Player-P).GetSafeNormal2D();
+                const FVector Across=FVector::UpVector^Forward;
+                const double Desired=(S.HP<45?615.:425.)+55.*(Index%3);
+                if(S.Reposition<=0){
+                    S.StepSide=S.StepSide?-S.StepSide:((Index+S.Life)%2?1:-1);
+                    S.Reposition=Decisions.FRandRange(.62f,1.28f);
+                }
+                if(Range>Desired+300.){
+                    S.Goal=Player+Target->GetVelocity().GetClampedToMaxSize2D(860.)*.22+
+                        Across*(S.StepSide*125.);
+                }else if(S.Reposition<.19f && FMath::Abs(Range-Desired)<185.){
+                    S.Goal=P;
+                }else{
+                    const double Radial=FMath::Clamp(Range-Desired,-245.,220.);
+                    const FVector Base=P+Forward*Radial;
+                    const FVector Offset=Across*(S.StepSide*245.);
+                    S.Goal=Base+Offset;
+                    // Pick the open side at a wall. Ignore decorative geometry,
+                    // other participants and our own skeletal presentation.
+                    FCollisionQueryParams Probe(SCENE_QUERY_STAT(BotDodge),false,G);
+                    for(auto& Other:Guides) if(Other) Probe.AddIgnoredActor(Other);
+                    for(auto& Other:Bots) Probe.AddIgnoredActor(Other);
+                    for(auto& Other:Players) Probe.AddIgnoredActor(Other);
+                    auto Blocked=[&](FVector End){
+                        return GetWorld()->SweepTestByChannel(P,End,FQuat::Identity,ECC_Pawn,
+                            FCollisionShape::MakeSphere(34),Probe);
+                    };
+                    if(Blocked(S.Goal)){
+                        if(!Blocked(Base-Offset)){
+                            S.StepSide=-S.StepSide;
+                            S.Goal=Base-Offset;
+                            S.Reposition=.58f;
+                        }else S.Goal=Blocked(Base)?P:Base;
+                    }
+                }
+            }else if(Duel && S.Lost>0 && FVector::Dist2D(P,S.LastSeen)>115){
+                S.Intent=EIntent::Pursue;
+                S.Goal=S.LastSeen;
             }else if(S.Sees && FVector::Dist2D(Player,P)>530 && S.HP>=60){
                 S.Intent=EIntent::Pursue;
                 S.Goal=Player;
@@ -133,6 +209,10 @@ bool AArenaMode::Steer(int32 Index,AArenaRunner* Target,float Dt)
         S.HP=FMath::Min(S.HP+35,100);
         PickupTime=9;
         ++S.Pickups; ++BotPickups;
+    }
+    if(UseDuelAI() && GetNetMode()!=NM_DedicatedServer){
+        const FVector Facing=(S.Sees?Player:S.Goal)-P;
+        ArenaBotMotion::Update(Bots[Index]->Body,G->GetVelocity(),Facing);
     }
     DriveGuide(G,S.Goal,Dt,S);
     return S.Sees;
@@ -209,6 +289,34 @@ void AArenaMode::RunBotMatch(float Dt)
     static const bool Patrol=FParse::Param(FCommandLine::Get(),TEXT("BotPatrol"));
     auto* P=Players[0].Get();
     P->bPractice=true;
+    const bool Duel=UseDuelAI();
+    if(Duel && Match->Warmup<=0){
+        if(Guides.IsEmpty() || !Guides[0]){
+            UE_LOG(LogTemp,Error,TEXT("DUEL missing first guide"));
+            FPlatformMisc::RequestExit(false);
+            return;
+        }
+        // Observe actual travel and changes of lateral direction on bot zero
+        // while the player repeatedly crosses the starting lane. No warps.
+        const auto* Guide=Guides[0].Get();
+        const FVector At=Guide->GetActorLocation();
+        const FVector Lateral=FVector::UpVector^(P->GetActorLocation()-At).GetSafeNormal2D();
+        const double Drift=Guide->GetVelocity()|Lateral;
+        if(Stats[0].Sees && P->Health>0){
+            if(Drift>110) CheckTime+=Dt;
+            if(Drift<-110) Lap+=Dt;
+        }
+        MaxZ=FMath::Max(MaxZ,float(FVector::Dist2D(At,Bots[0]->Origin)));
+        if(Match->Elapsed>=12 || Match->Winner>=0){
+            UE_LOG(LogTemp,Display,TEXT("DUEL map=%s crossings=%d excursion=%.0f left=%.2f right=%.2f"),
+                *Match->Layout,Leg,MaxZ,Lap,CheckTime);
+            if(!Patrol || !Leg || MaxZ<180 || Lap<.16f || CheckTime<.16f){
+                UE_LOG(LogTemp,Error,TEXT("DUEL movement failed"));
+            }else{ UE_LOG(LogTemp,Display,TEXT("DUEL movement complete")); }
+            FPlatformMisc::RequestExit(false);
+            return;
+        }
+    }
     if(Match->Winner>=0 || Match->Elapsed>100){
         UE_LOG(LogTemp,Display,TEXT("BOT result map=%s profile=%s hard=%d seed=%d time=%.2f score=%d deaths=%d recoveries=%d stuck=%.2f pickups=%d"),
             *Match->Layout,*Match->Rules.Title,bHard,Seed,Match->Elapsed,P->Scorecard()->Frags,P->Scorecard()->Deaths,BotRecoveries,StuckTime,BotPickups);
@@ -231,6 +339,7 @@ void AArenaMode::RunBotMatch(float Dt)
         if(Stage>0) --Stage;
         else P->AddMovementInput(FVector(0,Direction,0),1,true);
     }
+    if(Duel) return;
     if((CheckTime-=Dt)>0) return;
     CheckTime=Patrol?.86f:.36f;
     const FVector Eye=P->Eyes->GetComponentLocation();

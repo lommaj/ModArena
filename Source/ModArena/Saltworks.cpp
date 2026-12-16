@@ -97,6 +97,23 @@ static const TArray<TArray<FVector>> Lanes={
     {{0,-2270,0},{0,1080,0}}
 };
 
+void VisitRoutes(TFunctionRef<void(const TArray<FVector>&)> Connect)
+{
+    // Primary paths, site-to-site rotation and the two sheltered exits.
+    for(int32 Index:{0,1,4,5,6}) Connect(Lanes[Index]);
+    for(int32 Side:{0,1}){
+        const FVector Spawn=Start(Side,0);
+        const int32 Exit=Side?4:0;
+        Connect({Lanes[Exit][0],FVector(Spawn.X,Spawn.Y,0),Lanes[Exit+1][0]});
+        // Leave room to pass a stationary player in the first slot.
+        const FVector Mate=Start(Side,1);
+        const FVector Feet(Mate.X,Mate.Y,0);
+        const FVector Bypass=Feet+FVector(Side?-145.:145.,0,0);
+        Connect({Feet,Bypass});
+        Connect({Lanes[Exit][0],Bypass,Lanes[Exit+1][0]});
+    }
+}
+
 static void Probe(AArenaState* Arena)
 {
     UWorld* World=Arena->GetWorld();

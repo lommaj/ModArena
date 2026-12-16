@@ -107,7 +107,10 @@ void ASurgeHUD::DrawHUD()
 {
     const auto* State=GetWorld()->GetGameState<ASurgeState>();
     const auto* Player=Cast<ASurgeRunner>(GetOwningPawn());
-    if (!Canvas || !State || !Player || Player->bCleanView) return;
+    if (!Canvas || !State || !Player) return;
+    if(State->bFromLobby && (State->bLobbyOpen || Player->bMenu || State->Winner>=0 ||
+       (PlayerOwner && PlayerOwner->IsInputKeyDown(EKeys::Tab)))){Super::DrawHUD();return;}
+    if(Player->bCleanView) return;
     if (Player->bMenu || Player->SettingsTimer>0) { Super::DrawHUD(); return; }
     AHUD::DrawHUD();
     const float W=Canvas->SizeX,H=Canvas->SizeY,S=FMath::Min(W/1440.f,H/810.f);

@@ -1,12 +1,41 @@
 #include "ArenaTeamBots.h"
+#include "ArenaGear.h"
 #include "ArenaMode.h"
 #include "Fortress.h"
+#include "Conversion/SaltRun.h"
+#include "Saltworks.h"
+#include "TimerManager.h"
+#include "LabRigProfile.h"
+#include "Animation/AnimSingleNodeInstance.h"
 #include "Animation/AnimSequence.h"
 #include "Camera/CameraComponent.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Engine/World.h"
 #include "Misc/CommandLine.h"
 #include "Misc/Parse.h"
+
+void ArenaBotMotion::Update(USkeletalMeshComponent* Mesh,FVector Velocity,FVector Facing)
+{
+    if(!Mesh || !Mesh->GetSkeletalMeshAsset() || Mesh->IsSimulatingPhysics()) return;
+    const double Speed=Velocity.Size2D();
+    const FVector Forward=Facing.GetSafeNormal2D();
+    const double Along=Forward|Velocity;
+    const double Across=(FVector::UpVector^Forward)|Velocity;
+    const int32 Index=Speed<38?0:FMath::Abs(Across)>FMath::Abs(Along)?(Across>0?2:3):1;
+    // Reuse the same four clips as the lab motion study. The active single
+    // node owns its clip. A weak cache keeps unused assets collectable.
+    static TWeakObjectPtr<UAnimSequence> Clips[4];
+    auto* Clip=Clips[Index].Get();
+    if(!Clip){
+        Clip=LoadObject<UAnimSequence>(nullptr,RelayRig::Clips[Index].Path);
+        if(!Clip) return;
+        Clips[Index]=Clip;
+    }
+    auto* Node=Mesh->GetSingleNodeInstance();
+    if(!Node || Node->GetCurrentAsset()!=Clip) Mesh->PlayAnimation(Clip,true);
+    const float Pace=Index?FMath::Clamp(float(Speed/425.),.55f,1.65f):1.f;
+    Mesh->SetPlayRate(Index==1 && Along<0?-Pace:Pace);
+}
 
 bool AArenaTeamController::Prepare(int32 Id,int32 Side,const FString& Name)
 {
@@ -118,7 +147,7 @@ struct FMember
     TWeakObjectPtr<AArenaRunner> Focus;
 };
 
-static void Move(FMember& Bot,AArenaRunner* P,const FNetwork& Graph,const FVector& Goal,float Dt)
+static void Move(FMember& Bot,AArenaRunner* P,const FNetwork& Graph,const FVector& Goal,float Dt,const UArenaGearPool* Supplies)
 {
     const FVector Foot=P->GetActorLocation()-FVector(0,0,88);
     Bot.PlanDelay-=Dt;
@@ -131,7 +160,9 @@ static void Move(FMember& Bot,AArenaRunner* P,const FNetwork& Graph,const FVecto
     while(!Bot.Path.IsEmpty() && FVector::Dist2D(Bot.Path.Last(),Foot)<65 &&
         FMath::Abs(Bot.Path.Last().Z-Foot.Z)<85) Bot.Path.Pop();
 
-    const FVector Waypoint=Bot.Path.IsEmpty()?Goal:Bot.Path.Last();
+    FVector Waypoint=Bot.Path.IsEmpty()?Goal:Bot.Path.Last();
+    // Opportunistic pickups must never replace the objective in the route planner.
+    if(Supplies) Supplies->BotDetour(P,Waypoint);
     const FVector To=Waypoint-Foot;
     const FVector Velocity=P->GetVelocity();
     if((Bot.Watch+=Dt)>.55f){
@@ -153,6 +184,37 @@ static void Move(FMember& Bot,AArenaRunner* P,const FNetwork& Graph,const FVecto
     if(To.Size2D()>28 || Bot.Escape>0) P->AddMovementInput(Direction,1,true);
 }
 
+// Frozen players remain real obstacles. Approach a teammate to maintain the
+// usual thaw contact, or flank an opponent when direct sight is obstructed.
+static FVector IceGoal(AArenaMode& Mode,AArenaRunner* P,AArenaRunner* Target,bool& Hold)
+{
+    const FVector At=P->GetActorLocation();
+    const int Side=P->Scorecard()->Team;
+    AArenaRunner* Rescue=nullptr;
+    AArenaRunner* Hunt=nullptr;
+    for(AArenaRunner* Other:Mode.Players){
+        if(Other==P || !Other->Scorecard()) continue;
+        if(Other->Scorecard()->Team==Side){
+            if(Other->Frozen && (!Rescue || FVector::DistSquared(At,Other->GetActorLocation())<
+                FVector::DistSquared(At,Rescue->GetActorLocation()))) Rescue=Other;
+        }else if(!Other->Frozen && Other->Health>0 && (!Hunt || FVector::DistSquared(At,Other->GetActorLocation())<
+            FVector::DistSquared(At,Hunt->GetActorLocation()))) Hunt=Other;
+    }
+    if(Rescue){
+        const FVector Position=Rescue->GetActorLocation();
+        // Only hold still once the authoritative thaw check has line of sight.
+        Hold=Rescue->ThawSeconds>0 && FVector::DistSquared(Position,At)<138.*138.;
+        return Position-FVector(0,0,88);
+    }
+    if(Target) Hunt=Target;
+    if(!Hunt) return At-FVector(0,0,88);
+    const FVector To=Hunt->GetActorLocation()-At;
+    const FVector Across=FVector(-To.Y,To.X,0).GetSafeNormal2D();
+    if(Target && To.Size2D()<800)
+        return At-FVector(0,0,88)+Across*(FMath::Sin(Mode.Match->Elapsed*2.2+P->Slot)*185.);
+    return Hunt->GetActorLocation()-FVector(0,0,88)+Across*(P->Slot==1?165.:-165.);
+}
+
 static AArenaRunner* VisibleEnemy(AArenaMode& Mode,AArenaRunner* P,int32 Team,int32 Thief)
 {
     AArenaRunner* Best=nullptr;
@@ -161,7 +223,7 @@ static AArenaRunner* VisibleEnemy(AArenaMode& Mode,AArenaRunner* P,int32 Team,in
     FCollisionQueryParams Query(SCENE_QUERY_STAT(TeamSight),false,P);
     for(AArenaRunner* Other:Mode.Players){
         const auto* Card=Other->Scorecard();
-        if(!Card || Card->Team==Team || Other->Health<=0 || Other->Grace>0) continue;
+        if(!Card || Card->Team==Team || Other->Health<=0 || Other->Grace>0 || Other->Shield>0) continue;
         const FVector At=Other->GetActorLocation();
         const double Range=FVector::DistSquared(Eye,At);
         if(Range>2650.*2650.) continue;
@@ -187,14 +249,85 @@ struct FArenaTeamBotSession
     float Depart=0;
     bool Routes=false;
     bool Test=false, Defense=false, Took=false, Dropped=false, Returned=false;
+    int32 SaltPhase=0, Purchases=0, LiveRounds=0, Contacts=0;
+    bool ReachedSite=false;
+    FTimerHandle Proof;
 };
+
+// Poll after scoring. AArenaMode stops the bot decision loop at Winner and
+// delivers the lifecycle's MatchWon signal on the following frame.
+static void WatchSoloResult(AArenaMode& Mode)
+{
+    auto* World=Mode.GetWorld();
+    const double Start=World->GetTimeSeconds();
+    auto Check=FTimerDelegate::CreateWeakLambda(&Mode,[&Mode,Start](){
+        const auto* State=Mode.Match.Get();
+        if(!State || !Mode.TeamBots) return;
+        const auto& S=*Mode.TeamBots;
+        const auto* Salt=Cast<ASaltRunState>(State);
+        const double Seconds=Mode.GetWorld()->GetTimeSeconds()-Start;
+        const bool Finished=State->Winner>=0 && (!Salt || State->Flow.Phase=="Results");
+        if(!Finished && Seconds<(Salt?320.:75.)) return;
+        Mode.GetWorld()->GetTimerManager().ClearTimer(Mode.TeamBots->Proof);
+        bool Passed=Finished && State->Winner<=1 && State->TeamScores[State->Winner]==State->Rules.Goal &&
+            Mode.Players.Num()==4 && S.Members.Num()==3 && S.Contacts>0;
+        if(Salt){
+            Passed=Passed && S.ReachedSite && S.LiveRounds==Salt->Round && S.LiveRounds>=2 &&
+                S.Purchases>=S.LiveRounds*3 && Salt->Attacking==(Salt->Round-1)%2;
+        }else{
+            for(AArenaRunner* Player:Mode.Players){
+                auto* Card=Player->Scorecard();
+                if(!Card || Card->Frags || (Card->Team!=State->Winner && !Player->Frozen)) Passed=false;
+            }
+        }
+        UE_LOG(LogTemp,Display,TEXT("TEAMAI result map=%s mode=%s score=%d-%d winner=%d rounds=%d buys=%d site=%d contacts=%d seconds=%.2f"),
+            *State->Layout,*State->Playlist,State->TeamScores.X,State->TeamScores.Y,State->Winner,
+            S.LiveRounds,S.Purchases,S.ReachedSite,S.Contacts,Seconds);
+        if(Passed){ UE_LOG(LogTemp,Display,TEXT("TEAMAI test complete")); }
+        else{ UE_LOG(LogTemp,Error,TEXT("TEAMAI solo result failed")); }
+        FPlatformMisc::RequestExit(false);
+    });
+    World->GetTimerManager().SetTimer(Mode.TeamBots->Proof,Check,.2f,true);
+}
+
+// Use the player's kit transaction and the normal Buy-to-Live reset.
+static bool ReadyForSalt(FArenaTeamBotSession& S,ASaltRunState& State)
+{
+    if(S.SaltPhase!=State.Flow.Serial){
+        S.SaltPhase=State.Flow.Serial;
+        const bool Buy=State.Flow.Phase=="Buy";
+        const bool Live=State.Flow.Phase=="Live";
+        if(Live) ++S.LiveRounds;
+        for(auto& Member:S.Members){
+            auto* Player=Cast<ASaltRunner>(Member.Pawn.Get());
+            if(!Player || !Player->Scorecard()) continue;
+            if(Buy){
+                const int32 Kit=Player->Credits>=4 && (Player->Slot+State.Round)%3!=1?2:1;
+                Player->ChooseKit(Kit);
+                if(Player->Kit==Kit) ++S.Purchases;
+            }
+            if(!Live) continue;
+            Member=ArenaTeams::FMember();
+            Member.Pawn=Player;
+            Member.Last=Player->GetActorLocation();
+            Member.NextShot=.85f;
+            Player->StopJumping();
+        }
+        if(S.Test) UE_LOG(LogTemp,Display,TEXT("TEAMAI salt phase=%s round=%d attack=%d purchases=%d"),
+            *State.Flow.Phase.ToString(),State.Round,State.Attacking,S.Purchases);
+    }
+    return State.Flow.Phase=="Live" && !State.Flow.Expired(State.GetServerWorldTimeSeconds());
+}
 
 void AArenaMode::UpdateTeamBots(float Dt)
 {
     using namespace ArenaTeams;
     if(GetNetMode()!=NM_Standalone || Match->FreeRun || Match->Winner>=0 || Match->Warmup>0) return;
     const bool Capture=Match->Playlist=="CTF";
-    if((!Capture && Match->Playlist!="TDM") || (Capture && Match->Flags.Num()!=2)) return;
+    const bool Ice=Match->FreezeGame();
+    auto* Salt=Cast<ASaltRunState>(Match.Get());
+    if(Match->bLobbyOpen || (!Ice && !Salt && !Capture && Match->Playlist!="TDM") ||
+        (Capture && Match->Flags.Num()!=2)) return;
     if(!TeamBots){
         TeamBots=MakeShared<FArenaTeamBotSession>();
         auto& S=*TeamBots;
@@ -209,13 +342,15 @@ void AArenaMode::UpdateTeamBots(float Dt)
             Players[0]->SetActorEnableCollision(false);
             Players[0]->GetCharacterMovement()->DisableMovement();
             Players[0]->SetActorLocation(FVector(0,0,1600));
+        }else if(Salt){
+            Saltworks::VisitRoutes([&](const TArray<FVector>& Lane){S.Graph.Connect(Lane);});
         }else if(Fortress) S.Graph.Build(*Fortress);
 
         // Capture practice isolates one courier. Defense adds one counterplayer
         // who engages only once the courier picks up the flag.
         const int Count=S.Test && Capture?(S.Defense?2:1):3;
         for(int Slot=1;Slot<=Count;++Slot){
-            const int Side=Slot%2;
+            const int Side=(Slot+(!Players.IsEmpty() && Players[0]->Scorecard() && Players[0]->Scorecard()->Team==1?1:0))%2;
             const bool Guard=Capture && (Slot==3 || (S.Defense && Slot==2));
             auto* Bot=GetWorld()->SpawnActor<AArenaTeamController>();
             if(!Bot || !Bot->Prepare(10000+Slot,Side,Slot==1?TEXT("Kite"):Slot==2?TEXT("Rook"):TEXT("Flint"))){
@@ -249,9 +384,12 @@ void AArenaMode::UpdateTeamBots(float Dt)
         UE_LOG(LogTemp,Display,TEXT("TEAMAI start map=%s mode=%s bots=%d nodes=%d defense=%d"),
             *Match->Layout,*Match->Playlist,S.Members.Num(),S.Graph.Nodes.Num(),S.Defense);
         if(S.Members.Num()!=Count && S.Test){FPlatformMisc::RequestExit(false);return;}
+        if(Salt && !S.Members.IsEmpty()) NotifyRosterChange(true);
+        if(S.Test && (Salt || Ice)) WatchSoloResult(*this);
     }
     auto& S=*TeamBots;
     if(S.Members.IsEmpty()) return;
+    if(Salt && !ReadyForSalt(S,*Salt)) return;
     S.Time+=Dt;
     if(S.Routes){
         auto* P=S.Members[0].Pawn.Get();
@@ -343,13 +481,25 @@ void AArenaMode::UpdateTeamBots(float Dt)
             auto* Target=Engage?VisibleEnemy(*this,P,Side,Thief):nullptr;
             if(Target!=Member.Focus.Get()){
                 Member.Focus=Target;
-                Member.NextShot=FMath::Max(Member.NextShot,S.Defense?.085f:.22f+P->Slot*.038f);
+                const float Reaction=(Salt || Ice)?.52f:.22f;
+                Member.NextShot=FMath::Max(Member.NextShot,S.Defense?.085f:Reaction+P->Slot*.038f);
             }
         }
         auto* Target=Member.Focus.Get();
         if(!Engage || (Target && Target->Health<=0)) Target=nullptr;
         FVector Goal;
-        if(Capture){
+        bool Hold=false;
+        if(Salt){
+            const bool Defend=Side!=Salt->Attacking;
+            // Split between the sites. A defender rotates to a contested
+            // objective when the other lane is breached.
+            int32 Site=(P->Slot/2+Salt->Round-1)%2;
+            if(Defend && Salt->Site>=0) Site=Salt->Site;
+            Goal=Saltworks::Site(Site);
+            if(FVector::Dist2D(At,Goal)<Saltworks::SiteRadius && FMath::Abs(At.Z-88)<80) S.ReachedSite=true;
+        }else if(Ice){
+            Goal=IceGoal(*this,P,Target,Hold);
+        }else if(Capture){
             if(Carrying) Goal=CaptureZones[Side];
             else if(Recover){
                 Goal=Match->Flags[Side].Position;
@@ -371,18 +521,28 @@ void AArenaMode::UpdateTeamBots(float Dt)
                 }
             }
         }
-        Move(Member,P,S.Graph,Goal,Dt);
+        if(!Hold){
+            const bool Seek=!Carrying && !Recover && !Member.Guard && !Ice && !Salt && Match->bFromLobby;
+            Move(Member,P,S.Graph,Goal,Dt,Seek?Match->FindComponentByClass<UArenaGearPool>():nullptr);
+        }
         if(P->Slot==1) S.Distance+=float(P->GetVelocity().Size2D())*Dt;
         Member.NextShot-=Dt;
         const FVector Aim=Target?Target->GetActorLocation()-P->Eyes->GetComponentLocation():Goal-At;
         const FRotator Look=Aim.Rotation();
         P->GetController()->SetControlRotation(Look);
         P->FaceRotation(Look,Dt);
+        if(GetNetMode()!=NM_DedicatedServer && !S.Test)
+            ArenaBotMotion::Update(P->GetMesh(),P->GetVelocity(),Look.Vector());
         if(Target && Member.NextShot<=0 && P->Grace<=0){
             // Only the standard player action resolves the trace, obstruction,
             // cooldown, team checks, damage and score.
-            P->ServerPulse(S.Defense || (Member.Guard && Thief>=0));
-            Member.NextShot=Member.Guard?.68f:.38f+P->Slot*.032f;
+            const bool Prism=Salt && CastChecked<ASaltRunner>(P)->Kit==2;
+            const int32 Before=Target->Health;
+            if(auto* Gear=P->FindComponentByClass<UArenaGear>())
+                Gear->SelectForBot(FVector::Distance(At,Target->GetActorLocation()));
+            P->ServerPulse(Prism || S.Defense || (Member.Guard && Thief>=0));
+            if(Target->Health<Before) ++S.Contacts;
+            Member.NextShot=(Prism || Member.Guard || Match->BeamGame())?.68f:.38f+P->Slot*.032f;
         }
         if(S.Test && S.Time>=S.NextLog){
             UE_LOG(LogTemp,Display,TEXT("TEAMAI slot=%d at=%s goal=%s remaining=%d recoveries=%d hp=%d"),
@@ -392,7 +552,7 @@ void AArenaMode::UpdateTeamBots(float Dt)
     if(!S.Test) return;
     if(S.Time>=S.NextLog) S.NextLog+=5.f;
     bool Passed=false;
-    if(S.Routes) return;
+    if(S.Routes || Salt || Ice) return;
     if(S.Defense){
         const auto* Guard=S.Members[1].Pawn.Get();
         Passed=S.Took && S.Dropped && S.Returned && S.Revivals>0 && Guard && Guard->Scorecard() && Guard->Scorecard()->Frags>0;

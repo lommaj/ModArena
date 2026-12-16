@@ -1,4 +1,5 @@
 #include "ModManifest.h"
+#include "ArenaModBrowser.h"
 
 #include "Dom/JsonObject.h"
 #include "HAL/FileManager.h"
@@ -227,6 +228,7 @@ bool FModManifest::Resolve(const FString& Profile,FString& OutIni,FString& OutSu
     OutIni.Reset();
     OutSummary.Reset();
     OutError.Reset();
+    if(Profile.StartsWith(TEXT("Community_"))) return FModBrowser::Resolve(Profile.Mid(10),OutIni,OutSummary,OutError);
     const FString Root=FPaths::ProjectDir()/TEXT("Mods");
     if (FParse::Param(FCommandLine::Get(),TEXT("ModSelfTest"))) ModArenaProfiles::SelfTest(Root/TEXT("Examples"));
     ModArenaProfiles::FResolver Resolver(Root);

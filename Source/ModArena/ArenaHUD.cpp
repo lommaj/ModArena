@@ -1,4 +1,5 @@
 #include "ArenaMode.h"
+#include "ArenaGear.h"
 #include "Engine/Canvas.h"
 #include "Engine/Engine.h"
 #include "Engine/World.h"
@@ -13,7 +14,13 @@ void AArenaHUD::DrawHUD()
     Super::DrawHUD();
     const auto* State=GetWorld()->GetGameState<AArenaState>();
     auto* Hero=Cast<AArenaRunner>(GetOwningPawn());
-    if(!State || !Hero || !Hero->Scorecard() || (Hero->bCleanView && !Hero->bMenu) || !Canvas) return;
+    if(!State || !Hero || !Hero->Scorecard() || !Canvas) return;
+    if(State->bFromLobby){
+        if(Hero->bFrontTravel || State->bLobbyOpen || Hero->bMenu){ DrawLobby(Hero,State); return; }
+        if(State->Winner>=0){ DrawResults(Hero,State); return; }
+        if(PlayerOwner && PlayerOwner->IsInputKeyDown(EKeys::Tab)){ DrawResults(Hero,State,true); return; }
+    }
+    if(Hero->bCleanView && !Hero->bMenu) return;
     if(FParse::Param(FCommandLine::Get(),TEXT("Survey"))){
 #if !UE_BUILD_SHIPPING && !UE_SERVER
         if(!ArenaBenchmark::ObserveCanvas(Canvas->SizeX,Canvas->SizeY)) return;
@@ -63,9 +70,11 @@ void AArenaHUD::DrawHUD()
     for(int i=0;i<10;i++) DrawRect(i*10<Hero->Health?(Hero->Health>30?Ice:Red):FLinearColor(.12f,.15f,.18f), (43+23*i)*S,H-47*S,20*S,8*S);
     DrawRect(Ink,X-70*S,H-80*S,140*S,40*S);
     Label(FString::Printf(TEXT("%.1f  m/s"),Hero->GetVelocity().Size2D()/100.),X,H-71*S,1.4f,White,true);
-    DrawRect(Ink,W-304*S,H-108*S,280*S,84*S);
-    Label(TEXT("F4  NEXT MAP      F5  FREE RUN"),W-286*S,H-92*S,1.16f,Ice);
-    Label(TEXT("F2 LAB    F3 RULES    R RESTART"),W-286*S,H-62*S,1.08f,White);
+    if(!UArenaGear::Draw(this,Hero,State)){
+        DrawRect(Ink,W-304*S,H-108*S,280*S,84*S);
+        Label(TEXT("F4  NEXT MAP      F5  FREE RUN"),W-286*S,H-92*S,1.16f,Ice);
+        Label(TEXT("F2 LAB    F3 RULES    R RESTART"),W-286*S,H-62*S,1.08f,White);
+    }
     if(Hero->SettingsTimer>0){
         DrawRect(Ink,X-288*S,83*S,576*S,92*S);
         DrawRect(Ice,X-288*S,83*S,4*S,92*S);
@@ -76,7 +85,7 @@ void AArenaHUD::DrawHUD()
         Label(TEXT("F6  LOOK      F7  HIDE HUD      [  ]  FOV      -  =  SENSITIVITY"),X,123*S,1.06f,White,true);
         Label(TEXT("I  INVERT Y       BACKSPACE  RESET       F8  CLOSE"),X,146*S,1.06f,White,true);
     }
-    if(State->Elapsed<10){
+    if(!State->bFromLobby && State->Elapsed<10){
         DrawRect(Ink,X-331*S,H-137*S,662*S,40*S);
         Label(TEXT("WASD MOVE    SPACE HOP    LMB PULSE    RMB BURST    ESC MENU"),X,H-126*S,1.16f,White,true);
     }

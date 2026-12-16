@@ -7,6 +7,9 @@ namespace Saltworks
 inline constexpr float SiteRadius=180.f;
 inline constexpr int32 Slots=8;
 
+// The same clearance-tested objective lanes used by the map survey.
+void VisitRoutes(TFunctionRef<void(const TArray<FVector>&)> Connect);
+
 // Team-local slot. The spawn includes capsule elevation, the site is at grade.
 inline FVector Start(int32 Team,int32 Slot)
 {

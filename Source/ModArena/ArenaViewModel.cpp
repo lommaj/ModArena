@@ -1,0 +1,528 @@
+#include "ArenaMode.h"
+#include "ArenaGear.h"
+#include "Conversion/SaltRun.h"
+#include "Camera/CameraComponent.h"
+#include "Components/PointLightComponent.h"
+#include "Components/SkeletalMeshComponent.h"
+#include "Components/StaticMeshComponent.h"
+#include "Engine/StaticMesh.h"
+#include "Engine/World.h"
+#include "GameFramework/PlayerController.h"
+#include "Materials/MaterialInstanceDynamic.h"
+#include "Misc/PackageName.h"
+#include "ProceduralMeshComponent.h"
+
+// Local camera-space bodies, rings and crystals have no collision or gameplay state.
+namespace ArenaView
+{
+enum class EForm { Pulse, Beam, Spark, Wave, SaltPrism, Surge, Tide, Nova, Flux, Comet, Vortex, Arc, Prism, Eclipse };
+enum ECoat { Rubber, Graphite, Titanium, Porcelain, Signal, Flux, Glass, Count };
+
+// Slot order is shared by the floor pickup, third-person hand and local collector.
+// Special playlists keep separate procedural forms outside this table.
+struct FCollectorStyle { EForm Form; const TCHAR* Path; };
+constexpr FCollectorStyle Collectors[]={
+    {EForm::Pulse,   TEXT("/Game/Pickups/Aegis/SM_Pulse")},
+    {EForm::Tide,    TEXT("/Game/Pickups/Aegis/SM_Tide")},
+    {EForm::Nova,    TEXT("/Game/Pickups/Aegis/SM_Nova")},
+    {EForm::Flux,    TEXT("/Game/Pickups/Aegis/SM_Flux")},
+    {EForm::Comet,   TEXT("/Game/Pickups/Aegis/SM_Comet")},
+    {EForm::Vortex,  TEXT("/Game/Pickups/Aegis/SM_Vortex")},
+    {EForm::Arc,     TEXT("/Game/Pickups/Aegis/SM_Arc")},
+    {EForm::Prism,   TEXT("/Game/Pickups/Aegis/SM_Prism")},
+    {EForm::Eclipse, TEXT("/Game/Pickups/Aegis/SM_Eclipse")}
+};
+
+struct FPalette
+{
+    FLinearColor Light,Enamel;
+    int32 Petals,Facets;
+    double Radius,Height;
+};
+
+FPalette Palette(EForm Form)
+{
+    switch(Form){
+    case EForm::Beam:  return {{.29f,.38f,1.f},{.59f,.29f,1.f},2,5,1.52,3.65};
+    case EForm::Spark: return {{1.f,.27f,.025f},{1.f,.63f,.052f},8,5,2.48,2.38};
+    case EForm::Wave:  return {{.015f,.56f,1.f},{.055f,.36f,.79f},4,12,2.83,1.95};
+    case EForm::SaltPrism: return {{1.f,.07f,.45f},{.92f,.22f,.59f},3,3,2.55,3.12};
+    case EForm::Surge: return {{.45f,1.f,.038f},{.32f,.085f,.88f},5,5,2.3,2.66};
+    case EForm::Tide:  return {{.035f,.44f,1.f},{.07f,.82f,.94f},2,8,2.66,2.08};
+    case EForm::Nova:  return {{1.f,.44f,.05f},{.96f,.12f,.023f},6,4,2.27,2.93};
+    case EForm::Flux:  return {{.54f,1.f,.05f},{.21f,.59f,.022f},3,5,2.27,2.25};
+    case EForm::Comet: return {{1.f,.06f,.29f},{.79f,.019f,.075f},2,10,2.49,2.29};
+    case EForm::Vortex:return {{.52f,.11f,1.f},{.25f,.02f,.63f},5,7,2.17,2.27};
+    case EForm::Arc:   return {{.02f,.90f,1.f},{.044f,.34f,.66f},4,3,1.68,2.65};
+    case EForm::Prism: return {{.82f,.69f,1.f},{.32f,.21f,.76f},4,4,1.64,2.75};
+    case EForm::Eclipse:return {{1.f,.76f,.08f},{.91f,.38f,.028f},9,12,2.42,2.34};
+    default:           return {{.022f,1.f,.74f},{1.f,.255f,.043f},3,6,2.34,2.82};
+    }
+}
+
+struct FBatch
+{
+    TArray<FVector> V,N;
+    TArray<int32> Tri;
+    void Face(FVector A,FVector B,FVector C,FVector D)
+    {
+        const int32 I=V.Num();
+        const FVector Normal=((B-A)^(D-A)).GetSafeNormal();
+        V.Append({A,B,C,D});
+        N.Append({Normal,Normal,Normal,Normal});
+        Tri.Append({I,I+2,I+1,I,I+3,I+2});
+    }
+};
+
+struct FShape
+{
+    FBatch Batch[Count];
+    FTransform Frame=FTransform::Identity;
+
+    // Sweep an eight-sided chamfered section through an arc, including end caps.
+    // The axial profile runs from the near inner lip to the near outer lip.
+    void Band(ECoat Coat,double X,double Depth,double Inner,double Outer,
+              double Start=0,double Sweep=360,double Bevel=.065)
+    {
+        const double B=FMath::Min3(Bevel,Depth*.36,(Outer-Inner)*.36);
+        const double Lo=X-Depth*.5, Hi=X+Depth*.5;
+        const FVector2D Profile[]={{Lo,Inner+B},{Lo,Outer-B},{Lo+B,Outer},{Hi-B,Outer},
+                                   {Hi,Outer-B},{Hi,Inner+B},{Hi-B,Inner},{Lo+B,Inner}};
+        auto& Faces=Batch[Coat];
+        const int32 Steps=FMath::Max(1,FMath::CeilToInt(Sweep/6.0));
+        FVector Edges[2][8];
+        for(int32 I=0;I<=Steps;++I){
+            const double A=FMath::DegreesToRadians(Start+Sweep*I/Steps);
+            const FVector Radial(0,FMath::Cos(A),FMath::Sin(A));
+            auto& E=Edges[I%2];
+            const auto& Prev=Edges[1-I%2];
+            for(int32 J=0;J<8;++J)
+                E[J]=Frame.TransformPosition(FVector(Profile[J].X,0,0)+Radial*Profile[J].Y);
+            if(I>0) for(int32 J=0;J<8;++J){
+                const int32 K=(J+1)%8;
+                Faces.Face(Prev[J],E[J],E[K],Prev[K]);
+            }
+            if(Sweep<360 && (I==0 || I==Steps)){
+                for(int32 J=1;J<7;J+=2){
+                    if(I==0) Faces.Face(E[0],E[J],E[J+1],E[J+2]);
+                    else Faces.Face(E[0],E[J+2],E[J+1],E[J]);
+                }
+            }
+        }
+    }
+
+    void Submit(UProceduralMeshComponent* Part,UMaterialInstanceDynamic** Paint)
+    {
+        Part->ClearAllMeshSections();
+        int32 Section=0;
+        for(int32 I=0;I<Count;++I){
+            auto& Data=Batch[I];
+            if(Data.V.IsEmpty()) continue;
+            Part->CreateMeshSection(Section,Data.V,Data.Tri,Data.N,{},{},{},false);
+            Part->SetMaterial(Section++,Paint[I]);
+        }
+    }
+
+    void Cradle(EForm Form)
+    {
+        // Stacked flexible cuff, hard enamel skirt, recessed signal stripe.
+        Frame=FTransform(FQuat::FindBetweenNormals(FVector::ForwardVector,FVector::UpVector));
+        Band(Rubber,-12,10,.05,3.85);
+        for(int32 I=0;I<5;++I) Band(Graphite,-15+I*.78,.65,3.8,4.3,0,360,.17);
+        Band(Titanium,-11.18,.42,3.7,4.31);
+        Band(Graphite,-9.95,1.97,3.6,4.48,0,360,.23);
+        Band(Signal,-10.31,.39,4.36,4.57);
+        Band(Porcelain,-9.45,1.04,4.28,4.82,0,360,.18);
+        Band(Titanium,-8.65,.43,3.62,4.38);
+        Frame=FTransform::Identity;
+
+        const double Start=Form==EForm::Beam?134.:Form==EForm::Spark?175.:153.;
+        const double Span=540.-2*Start;
+        Band(Rubber,0,4.7,5.68,8.25,Start,Span,.32);
+        Band(Graphite,-.04,4.9,5.79,7.95,Start+2,Span-4,.19);
+        Band(Titanium,-2.49,.21,5.9,6.38,Start+3,Span-6);
+        Band(Flux,-2.55,.2,6.42,6.58,Start+5,Span-10);
+        Band(Signal,.82,.81,8.13,8.41,Start+1,Span-2);
+        Band(Titanium,1.92,.42,8.02,8.4,Start+1,Span-2);
+        // Left and right ceramic cheeks with dark joints, inset dials and scale marks.
+        for(int32 Side:{-1,1}){
+            const auto Mirror=[Side](double A,double Len){return Side<0?A:540.-A-Len;};
+            auto Arc=[&](ECoat M,double X,double D,double R0,double R1,double A,double Len,double B=.07){
+                Band(M,X,D,R0,R1,Mirror(A,Len),Len,B);
+            };
+            const double Length=235-Start;
+            Arc(Porcelain,-1.13,3.36,6.72,8.78,Start+1,Length,.25);
+            Arc(Titanium,-.25,5.32,6.2,8.46,Start-1,5.4,.14);
+            Arc(Signal,-.62,4.65,6.39,8.77,Start+5.5,5.9,.13);
+            Arc(Graphite,-2.87,.24,7.05,8.38,Start+16,Length-21);
+            Arc(Rubber,-3.02,.14,7.31,8.05,Start+18,Length-25);
+            for(int32 J=0;J<6;++J)
+                Arc(J<4?Flux:Titanium,-3.12,.14,7.46,7.91,Start+20+J*(Length-30)/6,2.8,.035);
+            Arc(Graphite,-1.33,2.73,6.76,8.8,238,11,.19);
+            for(int32 J=0;J<3;++J) Arc(Titanium,-2.72,.14,7.06,8.41,239+J*3.3,1.6,.035);
+            // Concentric side pivots with an undercut shadow and illuminated center.
+            const double Angle=FMath::DegreesToRadians(Mirror(Start+10,0));
+            Frame=FTransform(FVector(-3,7.54*FMath::Cos(Angle),7.54*FMath::Sin(Angle)));
+            Band(Rubber,0,.37,.02,.78);
+            Band(Titanium,-.21,.21,.4,.69);
+            Band(Flux,-.26,.2,.03,.27);
+            Frame=FTransform::Identity;
+        }
+        Band(Titanium,-1.63,2.2,6.82,8.53,251,38,.17);
+        Band(Graphite,-2.71,.31,6.91,8.41,252,36);
+        for(int32 I=-3;I<=3;++I)
+            Band(I==0?Signal:Flux,-2.94,.16,I==0?7.08:7.34,8.08,269+I*4.3,2,.035);
+    }
+
+    void Orbit(EForm Form,int32 Petals)
+    {
+        Band(Titanium,.08,.65,4.39,4.71);
+        Band(Flux,-.28,.17,4.43,4.57);
+        const double Span=360./Petals;
+        for(int32 I=0;I<Petals;++I){
+            const double A=90+I*Span;
+            Band(Graphite,.04,1.37,4.14,5.19,A,Span*.69,.13);
+            Band(Signal,-.42,.83,4.48,5.27,A+.9,Span*.22,.09);
+            Band(Porcelain,-.35,.79,4.58,5.21,A+Span*.25,Span*.38);
+            Band(Flux,-.72,.19,4.16,4.34,A+2,Span*.58);
+            Band(Flux,.1,.38,4.94,5.16,A+Span*.74,Span*.16);
+            if(Form==EForm::Spark) Band(Signal,.33,.6,3.45,4.3,A+4,12);
+            if(Form==EForm::Beam) Band(Titanium,.07,.49,3.9,4.32,A+23,73);
+            if(Form==EForm::SaltPrism) Band(Flux,-.21,.23,3.64,4.27,A+79,7);
+            if(Form==EForm::Tide){
+                Band(Signal,.18,.31,3.56,3.79,A-24,128);
+                Band(Flux,-.05,.29,3.08,3.24,A-56,97);
+            }
+            if(Form==EForm::Nova){
+                Band(Titanium,0,.53,3.25,4.31,A+26,9);
+                Band(Flux,-.32,.2,3.09,3.74,A+28,5);
+            }
+            // Distinct radial symbols stay visible from either side of a pickup.
+            if(Form==EForm::Flux){
+                Band(Signal,0,.54,3.25,4.2,A+23,32);
+                Band(Flux,0,.61,3.05,3.57,A+28,22);
+            }
+            if(Form==EForm::Comet){
+                Band(Flux,0,.42,3.23,3.92,A,17);
+                Band(Signal,0,.35,3.68,3.93,A+20,103);
+                Band(Flux,0,.25,3.25,3.38,A+20,61);
+            }
+            if(Form==EForm::Vortex){
+                for(int32 J=0;J<3;++J)
+                    Band(J==1?Flux:Signal,0,J==1?.46:.35,3.02+.35*J,3.45+.35*J,A+14*J,27);
+            }
+            if(Form==EForm::Arc){
+                Band(Flux,0,.44,3.42,4.23,A+11,7);
+                Band(Flux,0,.36,3.42,3.64,A+17,19);
+                Band(Flux,0,.44,3.18,3.64,A+35,7);
+            }
+            if(Form==EForm::Prism){
+                Band(Titanium,0,.46,3.79,4.21,A-13,26);
+                Band(Flux,0,.52,3.52,3.95,A-4,8);
+            }
+            if(Form==EForm::Eclipse)
+                Band(Signal,0,.43,3.42,4.22,A+7,10);
+        }
+        if(Form==EForm::Eclipse) Band(Flux,0,.5,3.12,3.46);
+        if(Form==EForm::Wave){
+            Band(Flux,0,.21,3.43,3.58);
+            Band(Titanium,0,.24,3.78,3.91);
+        }
+    }
+
+    void Crystal(const FPalette& Style)
+    {
+        const int32 N=Style.Facets;
+        const double R=Style.Radius,H=Style.Height;
+        // Paired truncated facets spaced around a bright equatorial seam.
+        for(int32 I=0;I<N;++I){
+            auto P=[&](int32 J,double Z,double Scale){
+                const double Angle=UE_TWO_PI*(I+J)/N;
+                return FVector(R*Scale*FMath::Cos(Angle),R*Scale*FMath::Sin(Angle),H*Z);
+            };
+            for(int32 Dir:{-1,1}){
+                auto Layer=[&](ECoat M,double Z1,double S1,double Z2,double S2){
+                    const int32 A=Dir>0?0:1,B=1-A;
+                    Batch[M].Face(P(A,Z1*Dir,S1),P(B,Z1*Dir,S1),P(B,Z2*Dir,S2),P(A,Z2*Dir,S2));
+                };
+                Layer(Flux,0,.95,.08,.95);
+                Layer(Titanium,.08,.95,.115,1);
+                Layer(Glass,.115,1,.69,.63);
+                Layer(Flux,.69,.63,.72,.6);
+                Layer(Glass,.72,.6,1,.005);
+            }
+        }
+    }
+};
+}
+
+namespace ArenaView
+{
+EForm FromSlot(uint8 Slot)
+{
+    return Slot<UE_ARRAY_COUNT(Collectors)?Collectors[Slot].Form:EForm::Pulse;
+}
+
+EForm ResolveForm(const AArenaState* State,uint8 Slot,int32 Kit)
+{
+    if(State->BeamGame()) return EForm::Beam;
+    if(State->Rules.Title=="SURGE") return EForm::Surge;
+    if(State->Playlist=="SALTRUN") return Kit==2?EForm::SaltPrism:Kit==1?EForm::Wave:EForm::Spark;
+    return FromSlot(Slot);
+}
+
+void PaintCore(UObject* Owner,UMaterialInterface* Alloy,const FPalette& Style,UMaterialInstanceDynamic** Paint)
+{
+    auto Finish=[&](ECoat Coat,FLinearColor Tint,float Metal,float Roughness,float Glow){
+        auto* M=UMaterialInstanceDynamic::Create(Alloy,Owner);
+        M->SetVectorParameterValue(TEXT("Tint"),Tint);
+        M->SetScalarParameterValue(TEXT("Metal"),Metal);
+        M->SetScalarParameterValue(TEXT("Rough"),Roughness);
+        M->SetScalarParameterValue(TEXT("Glow"),Glow);
+        Paint[Coat]=M;
+    };
+    Finish(Rubber,{.008f,.012f,.019f},.04f,.76f,.12f);
+    Finish(Graphite,{.046f,.066f,.093f},.56f,.39f,.16f);
+    Finish(Titanium,{.36f,.44f,.51f},.77f,.29f,.12f);
+    Finish(Porcelain,{.75f,.81f,.8f},.11f,.31f,.17f);
+    Finish(Signal,Style.Enamel,.29f,.34f,.21f);
+    Finish(Flux,Style.Light,.05f,.28f,2.15f);
+    Finish(Glass,Style.Light*.42f,.57f,.16f,.75f);
+}
+}
+
+UProceduralMeshComponent* CreateArenaCore(AArenaState* State,uint8 Slot)
+{
+    using namespace ArenaView;
+    const EForm Form=FromSlot(Slot);
+    const FPalette Style=Palette(Form);
+    UMaterialInstanceDynamic* Paint[Count];
+    PaintCore(State,State->Alloy,Style,Paint);
+    auto* Part=NewObject<UProceduralMeshComponent>(State);
+    Part->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+    Part->SetGenerateOverlapEvents(false);
+    Part->SetCanEverAffectNavigation(false);
+    Part->SetCastShadow(false);
+    Part->SetWorldScale3D(FVector(6.4));
+    FShape Pickup;
+    Pickup.Orbit(Form,Style.Petals);
+    Pickup.Crystal(Style);
+    Pickup.Submit(Part,Paint);
+    Part->RegisterComponent();
+    return Part;
+}
+
+UProceduralMeshComponent* AttachArenaCore(AArenaState* State,USkeletalMeshComponent* Rig,uint8 Slot,int32 Kit)
+{
+    using namespace ArenaView;
+    if(!Rig || !Rig->GetOwner() || !Rig->GetSkeletalMeshAsset()) return nullptr;
+    const FName Hand(TEXT("hand_r")),Arm(TEXT("lowerarm_r"));
+    const FName Socket=Rig->GetBoneIndex(Hand)!=INDEX_NONE?Hand:Arm;
+    if(Rig->GetBoneIndex(Socket)==INDEX_NONE) return nullptr;
+    const auto Form=ResolveForm(State,Slot,Kit);
+    const auto Style=Palette(Form);
+    auto* Outer=Rig->GetOwner();
+    UMaterialInstanceDynamic* Paint[Count];
+    PaintCore(Outer,State->Alloy,Style,Paint);
+    auto* Part=NewObject<UProceduralMeshComponent>(Outer);
+    Part->SetupAttachment(Rig,Socket);
+    Part->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+    Part->SetGenerateOverlapEvents(false);
+    Part->SetCanEverAffectNavigation(false);
+    Part->SetOwnerNoSee(true);
+    Part->SetCastShadow(true);
+    Part->SetAffectDynamicIndirectLighting(false);
+    // Use the rig's own hand axis. A short continuation past the palm keeps
+    // the entire crystal outside the glove throughout the running cycle.
+    const FTransform SocketFrame=Rig->GetSocketTransform(Socket);
+    const FVector Axis=SocketFrame.InverseTransformVectorNoScale(
+        SocketFrame.GetLocation()-Rig->GetSocketLocation(Rig->GetParentBone(Socket))).GetSafeNormal();
+    Part->SetRelativeLocationAndRotation(Axis*(Socket==Hand?14.:36.),
+        FQuat::FindBetweenNormals(FVector::UpVector,Axis.IsNearlyZero()?FVector::UpVector:Axis));
+    Part->SetRelativeScale3D(FVector(1.65));
+    FShape Piece;
+    Piece.Orbit(Form,Style.Petals);
+    Piece.Crystal(Style);
+    Piece.Band(Graphite,0,2.1,5.23,6.15,212,116,.15);
+    Piece.Band(Signal,0,2.4,5.72,6.38,247,46,.12);
+    Piece.Frame=FTransform(FQuat(FVector::UpVector,UE_PI*.5));
+    Piece.Band(Titanium,0,.31,3.88,4.06);
+    Piece.Band(Flux,0,.43,3.98,4.17,25,130);
+    Piece.Submit(Part,Paint);
+    Part->RegisterComponent();
+    return Part;
+}
+
+struct FArenaViewModel
+{
+    TWeakObjectPtr<UProceduralMeshComponent> Body,Ring,Core;
+    TWeakObjectPtr<UStaticMeshComponent> Collector;
+    TWeakObjectPtr<UMaterialInstanceDynamic> Charge,Trim;
+    FLinearColor LightColor=FLinearColor::White;
+    uint32 LoggedForms=0;
+    ArenaView::EForm Form=ArenaView::EForm::Pulse;
+    float Phase=0,Stride=0,Run=0,Air=0,Turn=0,LastYaw=0,Reveal=0,Spin=0;
+
+    bool EquipCollector()
+    {
+        const TCHAR* Path=nullptr;
+        for(const auto& Style:ArenaView::Collectors){
+            if(Style.Form==Form){
+                Path=Style.Path;
+                break;
+            }
+        }
+        Trim.Reset();
+        Collector->EmptyOverrideMaterials();
+        UStaticMesh* Mesh=Path && FPackageName::DoesPackageExist(Path)?LoadObject<UStaticMesh>(nullptr,Path):nullptr;
+        Collector->SetStaticMesh(Mesh);
+        if(Mesh){
+            const int32 IonIndex=Collector->GetMaterialIndex(TEXT("Ion"));
+            if(IonIndex!=INDEX_NONE) Trim=Collector->CreateDynamicMaterialInstance(IonIndex);
+            if(!Trim.IsValid()) Collector->SetStaticMesh(nullptr);
+        }
+        const uint32 Bit=1u<<uint32(Form);
+        if(Path && !(LoggedForms&Bit)){
+            LoggedForms|=Bit;
+            if(Trim.IsValid()){
+                UE_LOG(LogTemp,Display,TEXT("COLLECTOR equipped %s slots=%d"),*Mesh->GetName(),Collector->GetNumMaterials());
+            }else{
+                UE_LOG(LogTemp,Warning,TEXT("COLLECTOR procedural fallback for %s"),Path);
+            }
+        }
+        return Trim.IsValid();
+    }
+
+    void Build(AArenaRunner* Hero,UMaterialInterface* Alloy,ArenaView::EForm Variant)
+    {
+        using namespace ArenaView;
+        Form=Variant;
+        const FPalette Style=Palette(Form);
+        LightColor=Style.Light;
+        UMaterialInstanceDynamic* Paint[Count];
+        PaintCore(Hero,Alloy,Style,Paint);
+        Charge=Paint[Flux];
+        if(!Body.IsValid()){
+            auto Make=[](auto* Part,USceneComponent* Parent){
+                Part->SetupAttachment(Parent);
+                Part->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+                Part->SetGenerateOverlapEvents(false);
+                Part->SetCanEverAffectNavigation(false);
+                Part->SetOnlyOwnerSee(true);
+                Part->SetFirstPersonPrimitiveType(EFirstPersonPrimitiveType::FirstPerson);
+                Part->SetCastShadow(true);
+                Part->SetVisibleInRayTracing(false);
+                Part->SetAffectDynamicIndirectLighting(false);
+                Part->SetLightingChannels(true,false,true);
+                Part->RegisterComponent();
+                return Part;
+            };
+            Body=Make(NewObject<UProceduralMeshComponent>(Hero),Hero->Eyes);
+            Ring=Make(NewObject<UProceduralMeshComponent>(Hero),Body.Get());
+            Core=Make(NewObject<UProceduralMeshComponent>(Hero),Body.Get());
+            Collector=Make(NewObject<UStaticMeshComponent>(Hero),Body.Get());
+            // A local fill isolates the edge highlights in unlit corners. Channel
+            // two excludes the world, so this never advertises a player's location.
+            auto* Fill=NewObject<UPointLightComponent>(Hero);
+            Fill->SetupAttachment(Body.Get());
+            Fill->SetRelativeLocation({-14,-9,14});
+            Fill->SetLightingChannels(false,false,true);
+            Fill->SetCastShadows(false);
+            Fill->SetAffectGlobalIllumination(false);
+            Fill->SetAffectReflection(false);
+            Fill->SetUseInverseSquaredFalloff(false);
+            Fill->SetAttenuationRadius(53);
+            Fill->SetLightFalloffExponent(2);
+            Fill->SetSourceRadius(3.4f);
+            Fill->SetLightColor({.73f,.89f,1.f});
+            Fill->SetIntensity(3.3f);
+            Fill->RegisterComponent();
+            Hero->Eyes->SetEnableFirstPersonFieldOfView(true);
+            Hero->Eyes->SetFirstPersonFieldOfView(76.f);
+            Hero->Eyes->SetEnableFirstPersonScale(true);
+            Hero->Eyes->SetFirstPersonScale(.33f);
+        }
+        // Body remains the shared transform and visibility parent. Removing the
+        // inactive geometry keeps the previous form hidden after any menu closes.
+        if(EquipCollector()){
+            Body->ClearAllMeshSections();
+        }else{
+            FShape Shell;
+            Shell.Cradle(Form);
+            Shell.Submit(Body.Get(),Paint);
+        }
+        FShape Orbit,Gem;
+        Orbit.Orbit(Form,Style.Petals);
+        Gem.Crystal(Style);
+        Orbit.Submit(Ring.Get(),Paint);
+        Gem.Submit(Core.Get(),Paint);
+        Reveal=0;
+        LastYaw=Hero->GetControlRotation().Yaw;
+    }
+};
+
+void AArenaRunner::UpdateViewModel(const AArenaState* State,float Dt)
+{
+    auto* PC=Cast<APlayerController>(GetController());
+    if(!PC || !PC->IsLocalController()) PC=GetWorld()->GetFirstPlayerController();
+    const auto* Viewer=PC?Cast<AArenaRunner>(PC->GetPawn()):nullptr;
+    const bool Watched=Viewer && Viewer!=this && Viewer->Health<=0 && State && State->Playlist=="SALTRUN" &&
+        Viewer->Scorecard() && Scorecard() && Viewer->Scorecard()->Team>=0 && Viewer->Scorecard()->Team==Scorecard()->Team;
+    const bool Visible=PC && PC->IsLocalController() && (Viewer==this || Watched) && State && State->bFromLobby && State->Ready &&
+        !State->bLobbyOpen && State->Winner<0 && !Viewer->bMenu && !Viewer->bFrontTravel && !Viewer->bCleanView && Health>0 &&
+        State->Alloy && Eyes && PC->GetViewTarget()==this;
+    if(!Visible){
+        if(ViewModel && ViewModel->Body.IsValid() && ViewModel->Body->IsVisible()){
+            ViewModel->Body->SetVisibility(false,true);
+            ViewModel->Reveal=0;
+        }
+        return;
+    }
+    using ArenaView::EForm;
+    const auto* Gear=FindComponentByClass<UArenaGear>();
+    const uint8 VisualSlot=Gear?(Watched?Gear->ConfirmedSlot():Gear->DisplaySlot()):0;
+    const auto* Salt=Cast<ASaltRunner>(this);
+    const EForm Variant=ArenaView::ResolveForm(State,VisualSlot,Salt?Salt->Kit:0);
+    if(!ViewModel) ViewModel=MakeShared<FArenaViewModel>();
+    auto& Model=*ViewModel;
+    if(!Model.Body.IsValid() || Model.Form!=Variant) Model.Build(this,State->Alloy,Variant);
+    if(!Model.Body->IsVisible()) Model.Body->SetVisibility(true,true);
+
+    int32 W=0,H=0;
+    PC->GetViewportSize(W,H);
+    const double Ratio=W>0 && H>0?double(W)/H:16./9.;
+    const double Fit=FMath::Clamp((16./9.)/Ratio,.4,1.35);
+    const FVector V=GetVelocity();
+    const float Speed=FMath::Clamp(float(V.Size2D())/FMath::Max(State->Rules.Speed,1.f),0.f,1.3f);
+    const float Yaw=GetControlRotation().Yaw;
+    const float Pan=FMath::FindDeltaAngleDegrees(Model.LastYaw,Yaw)/FMath::Max(Dt,.001f);
+    Model.LastYaw=Yaw;
+    Model.Turn=FMath::FInterpTo(Model.Turn,FMath::Clamp(Pan/425.f,-1.f,1.f),Dt,10.f);
+    Model.Air=FMath::FInterpTo(Model.Air,FMath::Clamp(float(V.Z)/670.f,-1.f,1.f),Dt,8.f);
+    Model.Run=FMath::FInterpTo(Model.Run,GetCharacterMovement()->IsMovingOnGround()?Speed:0.f,Dt,8.f);
+    Model.Stride=FMath::Fmod(Model.Stride+Dt*Model.Run*12.f,2.f*PI);
+    Model.Phase=FMath::Fmod(Model.Phase+Dt*1.7f,2.f*PI);
+    Model.Reveal=FMath::Min(1.f,Model.Reveal+Dt*4.4f);
+    const float Motion=(Viewer->bReduced || Viewer->EffectsPreset==0)?.22f:1.f;
+    const float Pulse=FMath::Clamp(Flash/.085f,0.f,1.f);
+    const float FeedbackGlow=FMath::Clamp(Confirm/.17f,0.f,1.f);
+    const float Refill=1-FMath::Clamp(NextPulse/.67f,0.f,1.f);
+    const float Float=FMath::Sin(Model.Phase);
+    const float Sway=Model.Run*FMath::Sin(Model.Stride);
+    const float Bob=Model.Run*FMath::Cos(2*Model.Stride);
+    const float Rise=FMath::Square(1-Model.Reveal);
+    const float Lateral=Motion*(.43f*Sway-.74f*Model.Turn);
+    const float Vertical=Motion*(.19f*Float+.29f*Bob-.82f*Model.Air+.4f*Pulse-1.35f*Hurt);
+    const FVector Place(52,15.6+Lateral*Fit,(-13.7+Vertical-11*Rise)*Fit);
+    const FRotator Attitude(12+Motion*Model.Air*3,-15+Motion*Model.Turn*4,
+                            -13+Motion*(1.9f*Sway+4.2f*Model.Turn+Pulse*4)+Rise*17);
+    Model.Body->SetRelativeTransform(FTransform(Attitude,Place,FVector(Fit)));
+    Model.Spin=FMath::Fmod(Model.Spin+Dt*(11+Motion*(Model.Run*9+Pulse*545+FeedbackGlow*180)),360.f);
+    Model.Ring->SetRelativeRotation(FRotator(9*Float,14+7*FMath::Cos(Model.Phase),Model.Spin));
+    const float Size=1.f+Motion*(.11f*Pulse+.04f*FeedbackGlow)-.13f*(1-Refill);
+    Model.Core->SetRelativeTransform(FTransform(FRotator(0,-2*Model.Spin,12),
+        FVector(0,0,.23f*Float),FVector(Size)));
+    const float Glow=.75f+Refill*1.44f+.16f*Float+Motion*(Pulse*4+FeedbackGlow*1.7f);
+    if(Model.Charge.IsValid()) Model.Charge->SetScalarParameterValue(TEXT("Glow"),Glow);
+    if(Model.Trim.IsValid()) Model.Trim->SetVectorParameterValue(TEXT("Signal"),Model.LightColor*Glow);
+}

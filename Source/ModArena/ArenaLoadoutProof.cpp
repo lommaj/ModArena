@@ -1,0 +1,208 @@
+#include "ArenaMode.h"
+#if WITH_EDITOR
+#include "ArenaCatalog.h"
+#include "ArenaGear.h"
+#include "Camera/CameraComponent.h"
+#include "Components/CapsuleComponent.h"
+#include "Components/StaticMeshComponent.h"
+#include "Engine/StaticMesh.h"
+#include "Engine/World.h"
+#include "GameFramework/PlayerController.h"
+#include "InputKeyEventArgs.h"
+#include "Misc/CommandLine.h"
+#include "Misc/Parse.h"
+#include "Misc/Paths.h"
+#include "UnrealClient.h"
+
+// Standalone, one map per process. Only reposition the character, never the items.
+// All grants, selections and uses go through the live game. TestLoadout.ps1 also
+// compares each acceptance with the server's ordered gear.use event stream.
+namespace ArenaLoadoutProof
+{
+constexpr int32 Count=ArenaCatalog::Size;
+const TCHAR* const Meshes[Count]={
+    TEXT("SM_Pulse"),TEXT("SM_Tide"),TEXT("SM_Nova"),TEXT("SM_Flux"),TEXT("SM_Comet"),
+    TEXT("SM_Vortex"),TEXT("SM_Arc"),TEXT("SM_Prism"),TEXT("SM_Eclipse")
+};
+
+bool HasModel(AArenaRunner* P,const UArenaGear* Gear,int32 Slot)
+{
+    if(Gear->DisplaySlot()!=Slot || Gear->ConfirmedSlot()!=Slot) return false;
+    TInlineComponentArray<UStaticMeshComponent*> Parts(P);
+    int32 Visible=0;
+    for(auto* Part:Parts){
+        if(!Part->IsVisible() || !Part->IsAttachedTo(P->Eyes) || !Part->GetStaticMesh()) continue;
+        if(Part->GetStaticMesh()->GetName()!=Meshes[Slot] || !Part->IsRegistered() ||
+           !Part->GetAttachParent()->IsVisible() || Part->GetMaterialIndex(TEXT("Ion"))==INDEX_NONE) return false;
+        ++Visible;
+    }
+    return Visible==1;
+}
+
+bool CheckPoints(AArenaState& S,AArenaRunner* P,FVector* Positions)
+{
+    const auto* Capsule=P->GetCapsuleComponent();
+    const float Half=Capsule->GetScaledCapsuleHalfHeight();
+    const auto Shape=FCollisionShape::MakeCapsule(Capsule->GetScaledCapsuleRadius(),Half);
+    const FCollisionQueryParams Query(SCENE_QUERY_STAT(LoadoutPickup),false,P);
+    bool Clear=true;
+    for(int32 I=1;I<Count;++I){
+        const FVector Center=ArenaGear::Point(S.Layout,I-1);
+        FHitResult Floor;
+        const bool Walkable=S.GetWorld()->LineTraceSingleByChannel(Floor,Center+FVector(0,0,16),
+            Center-FVector(0,0,160),ECC_Pawn,Query) && P->GetCharacterMovement()->IsWalkable(Floor);
+        Positions[I]=Floor.ImpactPoint+FVector(0,0,Half+2.f);
+        const bool Blocked=S.GetWorld()->OverlapBlockingTestByChannel(Positions[I],FQuat::Identity,ECC_Pawn,Shape,Query);
+        if(!Walkable || Blocked || FVector::Dist(Positions[I],Center)>106.){
+            UE_LOG(LogTemp,Error,TEXT("LOADOUT blocked map=%s key=%d center=%s floor=%s walkable=%d overlap=%d"),
+                *S.Layout,I+1,*Center.ToString(),*Positions[I].ToString(),Walkable,Blocked);
+            Clear=false;
+        }
+    }
+    return Clear;
+}
+
+enum class EStep { Start, Locked, Collect, LastKey, Select, Ready, Use, Retry, Cooldown, Dry, Done, Portrait, AdvanceFilm };
+
+void Check(AArenaState& S,float Dt)
+{
+    static EStep Step=EStep::Start;
+    if(Step==EStep::Done) return;
+    static const bool Film=FParse::Param(FCommandLine::Get(),TEXT("LoadoutFilm"));
+    static FVector Positions[Count]; // index zero is the original spawn
+    static int32 Slot=0,Uses=0,Before=0;
+    static float Age=0,Wait=0,Accepted=-1;
+    static FKey Held;
+    const FKey Keys[]={EKeys::One,EKeys::Two,EKeys::Three,EKeys::Four,EKeys::Five,
+        EKeys::Six,EKeys::Seven,EKeys::Eight,EKeys::Nine};
+    auto* PC=S.GetWorld()->GetFirstPlayerController();
+    auto* P=PC?Cast<AArenaRunner>(PC->GetPawn()):nullptr;
+    auto* Gear=P?P->FindComponentByClass<UArenaGear>():nullptr;
+    auto Fail=[&](const TCHAR* Reason){
+        UE_LOG(LogTemp,Error,TEXT("LOADOUT failed map=%s key=%d step=%d t=%.2f local=%d server=%d charges=%d reason=%s"),
+            *S.Layout,Slot+1,int32(Step),Age,Gear?Gear->DisplaySlot():-1,Gear?Gear->ConfirmedSlot():-1,
+            Gear?Gear->Charges(Slot):0,Reason);
+        Step=EStep::Done;
+        FPlatformMisc::RequestExit(false);
+    };
+    if((Age+=Dt)>180 || (Wait+=Dt)>5) return Fail(TEXT("timeout"));
+    if(!Gear || !P->Scorecard() || Age<.5f) return;
+    if(!S.FreeRun || !S.bFromLobby || S.bLobbyOpen || S.Winner>=0 || S.GetNetMode()!=NM_Standalone ||
+       P->Health<=0 || P->bPractice || P->bMenu || PC->GetViewTarget()!=P) return Fail(TEXT("expected local free practice"));
+    auto Key=[PC](FKey K,bool Down){
+        PC->InputKey(FInputKeyEventArgs(nullptr,FInputDeviceId::CreateFromInternalId(0),K,
+            Down?IE_Pressed:IE_Released,Down?1.f:0.f,false,FPlatformTime::Cycles64()));
+    };
+    if(Held.IsValid()){Key(Held,false); Held=FKey();}
+    auto Next=[](EStep To){Step=To; Wait=0;};
+    auto Tap=[&](FKey K,EStep To){Key(K,true); Held=K; Next(To);};
+    auto Visit=[&](int32 Index){
+        P->GetCharacterMovement()->StopMovementImmediately();
+        P->SetActorLocation(Positions[Index],false,nullptr,ETeleportType::TeleportPhysics);
+    };
+    const bool Infinite=Slot==0 || Slot==3;
+    auto Complete=[&](){
+        UE_LOG(LogTemp,Display,TEXT("LOADOUT verified key=%d mesh=%s uses=%d remaining=%d"),
+            Slot+1,Meshes[Slot],Uses,Gear->Charges(Slot));
+        if(Slot==Count-1){
+            UE_LOG(LogTemp,Display,TEXT("LOADOUT passed map=%s time=%.2f"),*S.Layout,Age);
+            Step=EStep::Done;
+            FPlatformMisc::RequestExit(false);
+        }else{
+            Uses=0; ++Slot;
+            Tap(Keys[Slot],EStep::Select);
+        }
+    };
+
+    switch(Step){
+    case EStep::Start:
+        if(!HasModel(P,Gear,0) || Gear->Charges(0)!=-1) return Fail(TEXT("starter"));
+        Positions[0]=P->GetActorLocation();
+        if(!CheckPoints(S,P,Positions)) return Fail(TEXT("pickup geometry"));
+        Tap(EKeys::Nine,EStep::Locked);
+        break;
+    case EStep::Locked:
+        if(Wait<.1f) return;
+        if(!HasModel(P,Gear,0)) return Fail(TEXT("unowned selection accepted"));
+        Slot=1; Visit(Slot); Next(EStep::Collect);
+        break;
+    case EStep::Collect:
+        if(Wait<.1f) return;
+        if(!HasModel(P,Gear,0)) return Fail(TEXT("unexpected automatic equip"));
+        if(Gear->Charges(Slot)!=(Infinite?-1:int32(ArenaCatalog::Base[Slot].MaxCharge))) return Fail(TEXT("missing grant"));
+        UE_LOG(LogTemp,Display,TEXT("LOADOUT collected key=%d charges=%d"),Slot+1,Gear->Charges(Slot));
+        if(Slot<Count-1){
+            ++Slot; Visit(Slot); Next(EStep::Collect);
+        }else{
+            Visit(0);
+            // Equip Nine first so testing One cannot pass by leaving the starter selected.
+            Tap(EKeys::Nine,EStep::LastKey);
+        }
+        break;
+    case EStep::LastKey:
+    case EStep::Select:
+        if(Wait<.1f) return;
+        if(!HasModel(P,Gear,Slot)) return Fail(TEXT("selection or visible camera mesh"));
+        if(Step==EStep::LastKey){
+            Slot=0; Tap(Keys[Slot],EStep::Select);
+        }else Next(Film?EStep::Portrait:EStep::Ready);
+        break;
+    case EStep::Portrait:
+        // Let the final pickup notice expire so the HUD names the equipped
+        // item. Subsequent selections need only the first-person reveal.
+        if(Wait<(Slot==0?2.25f:.45f) || FScreenshotRequest::IsScreenshotRequested()) return;
+        if(P->bCleanView || !PC->GetHUD() || !HasModel(P,Gear,Slot)) return Fail(TEXT("film presentation"));
+        FScreenshotRequest::RequestScreenshot(FPaths::ConvertRelativePathToFull(
+            FPaths::ProjectDir()/TEXT("Saved/LoadoutFilm")/FString::Printf(TEXT("Frame%02d.png"),Slot+1)),false,false);
+        Next(EStep::AdvanceFilm);
+        break;
+    case EStep::AdvanceFilm:
+        if(Wait<.25f || FScreenshotRequest::IsScreenshotRequested()) return;
+        if(Slot==Count-1){
+            Step=EStep::Done;
+            FPlatformMisc::RequestExit(false);
+        }else{
+            ++Slot;
+            Tap(Keys[Slot],EStep::Select);
+        }
+        break;
+    case EStep::Ready:
+        if(P->NextPulse>0 || P->LastAccepted>S.GetWorld()->GetTimeSeconds()) return;
+        if(!HasModel(P,Gear,Slot)) return Fail(TEXT("selection changed"));
+        Before=Gear->Charges(Slot);
+        Accepted=P->LastAccepted;
+        Tap(EKeys::LeftMouseButton,Before==0?EStep::Dry:EStep::Use);
+        break;
+    case EStep::Use:
+        if(P->LastAccepted<=Accepted) return;
+        if(P->NextPulse<=0 || P->LastAccepted<=S.GetWorld()->GetTimeSeconds() ||
+           !FMath::IsNearlyEqual(P->NextPulse,ArenaCatalog::Base[Slot].DelayMS*.001f,Dt*1.1f))
+            return Fail(TEXT("cooldown duration"));
+        if(Gear->Charges(Slot)!=(Infinite?-1:Before-1)) return Fail(TEXT("incorrect charge use"));
+        ++Uses;
+        Accepted=P->LastAccepted;
+        if(Uses==1) Next(EStep::Retry);
+        else if(Infinite) Complete();
+        else Next(EStep::Ready);
+        break;
+    case EStep::Retry:
+        // Leave a released frame, then try again during both local and server cooldowns.
+        if(P->NextPulse<=Dt || P->LastAccepted<=S.GetWorld()->GetTimeSeconds()+Dt) return Fail(TEXT("early ready"));
+        Tap(EKeys::LeftMouseButton,EStep::Cooldown);
+        break;
+    case EStep::Cooldown:
+        if(Wait<3*Dt) return;
+        if(P->LastAccepted!=Accepted || Gear->Charges(Slot)!=(Infinite?-1:Before-1))
+            return Fail(TEXT("cooldown bypass"));
+        Next(EStep::Ready);
+        break;
+    case EStep::Dry:
+        if(Wait<.1f) return;
+        if(Gear->Charges(Slot)!=0 || P->LastAccepted!=Accepted || !HasModel(P,Gear,0)) return Fail(TEXT("empty fallback"));
+        Complete();
+        break;
+    case EStep::Done: break;
+    }
+}
+}
+#endif

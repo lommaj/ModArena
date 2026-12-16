@@ -1,0 +1,273 @@
+#include "ArenaMode.h"
+#include "Engine/Canvas.h"
+#include "Engine/Engine.h"
+#include "Engine/World.h"
+#include "GameFramework/PlayerController.h"
+#include "InputKeyEventArgs.h"
+
+namespace ArenaResults
+{
+constexpr int32 PerPage=16;
+constexpr float Left=168, Width=1104;
+struct FResultBox
+{
+    float X,Y,W,H;
+    bool Contains(float Px,float Py) const {return Px>=X && Px<X+W && Py>=Y && Py<Y+H;}
+};
+
+struct FResultScreen
+{
+    float S,Ox,Oy;
+    int32 Actions;
+    FResultScreen(float W,float H,ENetMode Net)
+        : S(FMath::Min(W/1440.f,H/810.f)), Ox((W-1440*S)*.5f), Oy((H-810*S)*.5f),
+          Actions(Net==NM_Standalone || Net==NM_ListenServer ? 3 : 2) {}
+    FResultBox Button(int32 Index) const
+    {
+        constexpr float Gap=14;
+        const float Step=(Width+Gap)/Actions;
+        return {Left+Step*Index,622,Step-Gap,62};
+    }
+    FResultBox Page(int32 Dir) const {return {Dir<0?1074.f:1224.f,566,48,38};}
+};
+
+struct FResultEntry
+{
+    FString Label;
+    int32 Id,Team,Score,Deaths;
+    bool Bot,Local,Frozen;
+};
+
+TArray<FResultEntry> Roster(const AArenaState* State,const AArenaPlayer* Me)
+{
+    TArray<FResultEntry> Out;
+    for(const auto& Base:State->PlayerArray){
+        const auto* Card=Cast<AArenaPlayer>(Base.Get());
+        if(!Card || Card->IsOnlyASpectator()) continue;
+        FString Label=Card->GetPlayerName().TrimStartAndEnd();
+        Label.ReplaceInline(TEXT("\r"),TEXT(" "));
+        Label.ReplaceInline(TEXT("\n"),TEXT(" "));
+        Label.ReplaceInline(TEXT("\t"),TEXT(" "));
+        if(Label.IsEmpty()) Label=FString::Printf(TEXT("Player %d"),Card->GetPlayerId());
+        const auto* Pawn=Cast<AArenaRunner>(Card->GetPawn());
+        Out.Add({Label,Card->GetPlayerId(),Card->Team,Card->Frags,Card->Deaths,
+                 Card->IsABot(),Card==Me,Pawn && Pawn->Frozen});
+    }
+    // Solo and network deathmatch opponents have no APlayerState.
+    for(int32 I=0;I<State->BotCards.Num();++I){
+        const FIntPoint& Bot=State->BotCards[I];
+        Out.Add({FString::Printf(TEXT("BOT %02d"),I+1),AArenaState::BotId(I),-1,Bot.X,Bot.Y,true,false,false});
+    }
+    return Out;
+}
+
+FString ModeName(const AArenaState* State)
+{
+    if(State->FreeRun) return TEXT("FREE RUN");
+    if(State->Rules.Title=="SURGE") return TEXT("SURGE");
+    if(State->Playlist=="DM") return TEXT("DEATHMATCH");
+    if(State->Playlist=="CTF") return TEXT("CAPTURE THE FLAG");
+    if(State->Playlist=="TDM") return TEXT("TEAM DEATHMATCH");
+    if(State->Playlist=="INSTAFREEZE") return TEXT("INSTA FREEZE");
+    if(State->Playlist=="SALTRUN") return TEXT("SALT RUN");
+    return State->Playlist.ToUpper();
+}
+}
+
+bool AArenaRunner::ResultsInput(APlayerController* PC,const AArenaState* State)
+{
+    using namespace ArenaResults;
+    if(!PC || !State || !State->bFromLobby || State->Winner<0 || bMenu) return false;
+    if(!bResultsFocus){
+        bResultsFocus=true;
+        ResultsRow=ResultsPage=0;
+        StopJumping();
+        JumpQueue=0;
+        PC->bShowMouseCursor=true;
+        PC->SetInputMode(FInputModeGameAndUI().SetHideCursorDuringCapture(false));
+        float X,Y;
+        if(PC->GetMousePosition(X,Y)) MenuMouse=FVector2D(X,Y);
+        // The shot that finished the match must never activate a button.
+        return true;
+    }
+    int32 W,H;
+    PC->GetViewportSize(W,H);
+    const FResultScreen Screen(W,H,GetNetMode());
+    const auto Key=[PC](FKey K){return PC->WasInputKeyJustPressed(K);};
+    const int32 N=Screen.Actions;
+    ResultsRow=FMath::Clamp(ResultsRow,0,N-1);
+    int32 LastPage=0;
+    if(State->PlayerArray.Num()+State->BotCards.Num()>PerPage)
+        LastPage=(Roster(State,Scorecard()).Num()-1)/PerPage;
+    ResultsPage=FMath::Clamp(ResultsPage,0,LastPage);
+    bool Activate=false;
+    float X,Y;
+    if(Screen.S>0 && PC->GetMousePosition(X,Y)){
+        const bool Click=Key(EKeys::LeftMouseButton);
+        const FVector2D Here(X,Y);
+        const float U=(X-Screen.Ox)/Screen.S, V=(Y-Screen.Oy)/Screen.S;
+        if(Click || Here!=MenuMouse){
+            for(int32 I=0;I<N;++I) if(Screen.Button(I).Contains(U,V)){
+                ResultsRow=I;
+                Activate=Click;
+            }
+        }
+        MenuMouse=Here;
+        if(Click && LastPage>0){
+            for(int32 Dir:{-1,1}) if(Screen.Page(Dir).Contains(U,V))
+                ResultsPage=FMath::Clamp(ResultsPage+Dir,0,LastPage);
+        }
+    }
+    if(Key(EKeys::Escape)){ReturnToLobby();return true;}
+    if(Key(EKeys::R) && N==3){Rematch();return true;}
+    if(!Activate){
+        if(Key(EKeys::PageUp) || Key(EKeys::MouseScrollUp)) ResultsPage=FMath::Max(0,ResultsPage-1);
+        if(Key(EKeys::PageDown) || Key(EKeys::MouseScrollDown)) ResultsPage=FMath::Min(LastPage,ResultsPage+1);
+        if(Key(EKeys::Left) || Key(EKeys::Up) || Key(EKeys::A)) ResultsRow=(ResultsRow+N-1)%N;
+        if(Key(EKeys::Right) || Key(EKeys::Down) || Key(EKeys::D) || Key(EKeys::Tab)) ResultsRow=(ResultsRow+1)%N;
+        Activate=Key(EKeys::Enter) || Key(EKeys::SpaceBar);
+    }
+    if(Activate){
+        if(ResultsRow==N-1) PC->ConsoleCommand(TEXT("quit"));
+        else if(ResultsRow==N-2) ReturnToLobby();
+        else Rematch();
+    }
+    return true;
+}
+
+void AArenaHUD::DrawResults(AArenaRunner* Hero,const AArenaState* State,bool bLive)
+{
+    using namespace ArenaResults;
+    if(!Canvas || !Hero || !State || !GEngine) return;
+    const FResultScreen Screen(Canvas->SizeX,Canvas->SizeY,GetNetMode());
+    const float S=Screen.S;
+    if(S<=0) return;
+    const auto* Me=Hero->Scorecard();
+    const bool Teams=State->TeamGame(), Freeze=State->FreezeGame(), Points=State->Rules.Title=="SURGE";
+    const bool Won=!bLive && Me && (Teams?Me->Team:Me->GetPlayerId())==State->Winner;
+    auto Rows=Roster(State,Me);
+    Rows.Sort([&](const FResultEntry& A,const FResultEntry& B){
+        // The mode resolves ties. Never infer the winner from the frag column.
+        if(!bLive){
+            const bool AW=(Teams?A.Team:A.Id)==State->Winner, BW=(Teams?B.Team:B.Id)==State->Winner;
+            if(AW!=BW) return AW;
+        }
+        if(Teams && A.Team!=B.Team) return A.Team<B.Team;
+        if(Freeze && A.Frozen!=B.Frozen) return !A.Frozen;
+        if(A.Score!=B.Score) return A.Score>B.Score;
+        if(A.Deaths!=B.Deaths) return A.Deaths<B.Deaths;
+        return A.Id<B.Id;
+    });
+
+    const FLinearColor Ink(.005f,.011f,.022f,.98f), Tile(.014f,.026f,.044f), Rule(.046f,.071f,.102f);
+    const FLinearColor White(.91f,.95f,1), Grey(.39f,.51f,.64f), Mint(.08f,.96f,.68f), Amber(1,.55f,.105f);
+    const FLinearColor Red(1,.24f,.19f), Blue(.16f,.6f,1);
+    const FLinearColor Accent=bLive || Won?Mint:Amber;
+    auto Box=[&](float X,float Y,float W,float H,FLinearColor Tint){
+        DrawRect(Tint,Screen.Ox+X*S,Screen.Oy+Y*S,W*S,H*S);
+    };
+    // All anchors are vertically centered and constrained to the column width.
+    auto Text=[&](const FString& Value,float X,float Y,float Height,float MaxWidth,FLinearColor Tint,float Align=0.f){
+        if(Value.IsEmpty()) return;
+        float TW,TH;
+        auto* Font=GEngine->GetMediumFont();
+        GetTextSize(Value,TW,TH,Font,1);
+        const float Scale=S*FMath::Min(Height/FMath::Max(1.f,TH),MaxWidth/FMath::Max(1.f,TW));
+        DrawText(Value,Tint,Screen.Ox+S*X-TW*Scale*Align,Screen.Oy+S*Y-TH*Scale*.5f,Font,Scale);
+    };
+    const int32 Time=FMath::Max(0,FMath::FloorToInt(State->Elapsed));
+    const FString Place=State->Layout=="PumpHouse"?FString(TEXT("PUMP HOUSE")):State->Layout.ToUpper();
+    DrawRect({.001f,.003f,.009f,bLive?.45f:.68f},0,0,Canvas->SizeX,Canvas->SizeY);
+    Box(130,55,1180,700,Ink);
+    Box(130,55,1180,4,Accent);
+    for(int32 I=0;I<3;++I) Box(Left+I*9,89-I*4,5,10+I*4,Mint);
+    Text(TEXT("MODARENA"),204,90,21,155,White);
+    Text(ModeName(State)+TEXT("     /     ")+Place,1110,90,19,685,Grey,1);
+    Box(1134,79,1,22,Rule);
+    Text(FString::Printf(TEXT("%02d:%02d"),Time/60,Time%60),1272,90,24,115,White,1);
+    Box(Left,120,Width,1,Rule);
+
+    Text(bLive?TEXT("LIVE STANDINGS"):TEXT("MATCH COMPLETE"),Left,151,17,335,Grey);
+    Text(bLive?TEXT("SCORES"):Won?TEXT("VICTORY"):TEXT("DEFEAT"),Left,193,59,365,Accent);
+    Box(554,149,1,68,Rule);
+    const TCHAR* Metric=Points?TEXT("POINTS"):TEXT("FRAGS");
+    if(Teams){
+        Text(TEXT("RED TEAM"),601,151,18,155,Red);
+        Text(FString::FromInt(State->TeamScores.X),601,193,48,155,White);
+        Text(TEXT("BLUE TEAM"),809,151,18,155,Blue);
+        Text(FString::FromInt(State->TeamScores.Y),809,193,48,155,White);
+        Text(bLive?TEXT("YOUR TEAM"):TEXT("WINNER"),1272,151,17,244,Grey,1);
+        const int32 Side=bLive?(Me?Me->Team:-1):State->Winner;
+        Text(Side==0?TEXT("RED TEAM"):Side==1?TEXT("BLUE TEAM"):TEXT("--"),1272,193,36,244,Side==0?Red:Blue,1);
+    }else{
+        const FResultEntry* Top=bLive?(Rows.IsEmpty()?nullptr:&Rows[0]):
+            Rows.FindByPredicate([&](const FResultEntry& Entry){return Entry.Id==State->Winner;});
+        Text(bLive?TEXT("LEADING"):TEXT("WINNER"),601,151,17,355,Grey);
+        Text(Top?Top->Label.Left(32):bLive?FString(TEXT("--")):FString::Printf(TEXT("Player %d"),State->Winner),601,193,36,430,White);
+        Text(Metric,1272,151,17,170,Grey,1);
+        Text(Top?FString::FromInt(Top->Score):FString(TEXT("--")),1272,193,48,170,Accent,1);
+    }
+
+    const int32 Pages=FMath::Max(1,FMath::DivideAndRoundUp(Rows.Num(),PerPage));
+    const int32 Page=bLive?0:FMath::Clamp(Hero->ResultsPage,0,Pages-1);
+    const int32 Start=Page*PerPage;
+    const int32 Count=FMath::Min(Rows.Num()-Start,bLive?32:PerPage);
+    const int32 Columns=Rows.Num()>8?2:1;
+    const int32 Stride=FMath::Max(1,FMath::DivideAndRoundUp(Count,Columns));
+    const float ColW=(Width-22*(Columns-1))/Columns;
+    const float Step=FMath::Min(55.f,(bLive?397.f:Pages>1?274.f:316.f)/Stride);
+    const float Body=FMath::Min(23.f,Step*.68f);
+    for(int32 Col=0;Col<Columns && Col*Stride<Count;++Col){
+        const float X=Left+Col*(ColW+22), End=X+ColW;
+        const float SideX=End-(Columns==1?390:228), ScoreX=End-(Columns==1?192:110);
+        const float NameX=X+62;
+        Box(X,246,ColW,36,Rule);
+        Text(TEXT("#"),X+27,264,16,36,Grey,.5f);
+        Text(TEXT("PLAYER"),NameX,264,16,115,White);
+        if(Teams) Text(TEXT("TEAM"),SideX,264,16,68,White);
+        if(!Freeze) Text(Metric,ScoreX,264,16,78,White,1);
+        Text(Freeze?TEXT("STATUS"):TEXT("DEATHS"),End-18,264,16,84,White,1);
+        for(int32 R=0;R<Stride && Col*Stride+R<Count;++R){
+            const int32 I=Start+Col*Stride+R;
+            const FResultEntry& Entry=Rows[I];
+            const bool Victor=!bLive && (Teams?Entry.Team:Entry.Id)==State->Winner;
+            const float Top=284+R*Step, Y=Top+Step*.5f;
+            const float TagX=Teams?SideX-58:ScoreX-145;
+            Box(X,Top,ColW,Step-2,Entry.Local?FLinearColor(.012f,.095f,.092f):Tile);
+            if(Victor || Entry.Local) Box(X,Top,4,Step-2,Entry.Local?Mint:Amber);
+            Text(FString::Printf(TEXT("%02d"),I+1),X+27,Y,Body*.8f,36,Victor?Amber:Grey,.5f);
+            Text(Entry.Label.Left(28),NameX,Y,Body,TagX-NameX-8,Entry.Local?Mint:White);
+            if(Entry.Local || (Entry.Bot && Teams)) Text(Entry.Local?TEXT("YOU"):TEXT("BOT"),TagX,Y,16,42,Entry.Local?Mint:Grey);
+            if(Teams) Text(Entry.Team==0?TEXT("RED"):Entry.Team==1?TEXT("BLUE"):TEXT("--"),SideX,Y,Body*.83f,65,Entry.Team==0?Red:Blue);
+            if(Freeze) Text(Entry.Frozen?TEXT("FROZEN"):TEXT("ACTIVE"),End-18,Y,Body,126,Entry.Frozen?Blue:Mint,1);
+            else {
+                Text(FString::FromInt(Entry.Score),ScoreX,Y,Body,85,White,1);
+                Text(FString::FromInt(Entry.Deaths),End-18,Y,Body,80,Grey,1);
+            }
+        }
+    }
+    Box(Left,702,Width,1,Rule);
+    if(bLive){
+        Text(TEXT("RELEASE TAB TO RETURN"),Left,728,17,395,Grey);
+        Text(FString::Printf(TEXT("%d / %d PLAYERS"),Count,Rows.Num()),1272,728,17,350,Grey,1);
+        return;
+    }
+    if(Pages>1){
+        Text(TEXT("PAGE UP / DOWN    STANDINGS"),Left,585,16,400,Grey);
+        Text(FString::Printf(TEXT("%d / %d"),Page+1,Pages),1173,585,18,96,White,.5f);
+        for(int32 Dir:{-1,1}){
+            const FResultBox B=Screen.Page(Dir);
+            Box(B.X,B.Y,B.W,B.H,Rule);
+            Text(Dir<0?TEXT("<"):TEXT(">"),B.X+B.W*.5f,B.Y+B.H*.5f,22,30,Page+Dir>=0 && Page+Dir<Pages?Mint:Grey,.5f);
+        }
+    }
+    const TCHAR* Labels[]={TEXT("REMATCH"),GetNetMode()==NM_Client?TEXT("LEAVE FOR LOBBY"):TEXT("RETURN TO LOBBY"),TEXT("QUIT GAME")};
+    for(int32 I=0;I<Screen.Actions;++I){
+        const FResultBox B=Screen.Button(I);
+        const bool Selected=I==Hero->ResultsRow;
+        Box(B.X,B.Y,B.W,B.H,Selected?(I==Screen.Actions-1?Amber:Mint):Rule);
+        Text(Labels[I+3-Screen.Actions],B.X+B.W*.5f,B.Y+B.H*.5f,24,B.W-44,Selected?Ink:White,.5f);
+    }
+    Text(TEXT("LEFT / RIGHT    SELECT         ENTER    CONFIRM"),Left,728,17,550,Grey);
+    Text(Screen.Actions==3?TEXT("R    REMATCH         ESC    LOBBY"):TEXT("ESC    LEAVE FOR LOBBY"),1272,728,17,445,Grey,1);
+}

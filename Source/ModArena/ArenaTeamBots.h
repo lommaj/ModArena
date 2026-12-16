@@ -13,3 +13,11 @@ class MODARENA_API AArenaTeamController : public AController
 public:
     bool Prepare(int32 Id,int32 Side,const FString& Name);
 };
+
+// Pass the world velocity and the facing direction of the pawn, before any
+// local rotation needed to align its mesh.
+class USkeletalMeshComponent;
+namespace ArenaBotMotion
+{
+    void Update(USkeletalMeshComponent* Mesh,FVector Velocity,FVector Facing);
+}

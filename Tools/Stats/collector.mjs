@@ -12,6 +12,7 @@ const types = new Map([
   ['objective.return', [0,1]], ['objective.drop', [0,1]], ['objective.take', [0,1]],
   ['objective.freeze', [0,1]], ['objective.thaw', [0,1]],
   ['objective.capture', [0,1]], ['score.team', [1,MAX_INT]],
+  ['gear.use', [0,8]], ['pickup.gear', [1,8]], ['pickup.armor', [1,25]], ['impact.armor', [1,25]],
   ['movement.pad', [0,0]], ['pickup.health', [1,35]], ['impact.damage', [1,100]],
   ['score.frags', [1,MAX_INT]], ['score.deaths', [1,MAX_INT]], ['round.win', [1,MAX_INT]],
 ]);

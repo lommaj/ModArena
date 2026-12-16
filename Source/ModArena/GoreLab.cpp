@@ -521,7 +521,8 @@ void AGoreLab::Tick(float Delta)
     if(Stress){ TickLabStress(); return; }
     if(Preview){ CapturePreview(); return; }
     const bool ReturnProbe=FParse::Param(FCommandLine::Get(),TEXT("MenuTest")) && GetWorld()->GetTimeSeconds()>.5f;
-    if(ReturnProbe || PC->WasInputKeyJustPressed(EKeys::F1)){
+    const bool Desktop=!UGameplayStatics::ParseOption(OptionsString,TEXT("Front")).IsEmpty();
+    if(ReturnProbe || PC->WasInputKeyJustPressed(EKeys::F1) || (Desktop && PC->WasInputKeyJustPressed(EKeys::Escape))){
         if(ReturnProbe) UE_LOG(LogTemp,Display,TEXT("MENU lab visited"));
         UGameplayStatics::SetGlobalTimeDilation(this,1.f);
         const bool Surge=UGameplayStatics::ParseOption(OptionsString,TEXT("Profile")).Equals(TEXT("Surge"),ESearchCase::IgnoreCase);
@@ -530,6 +531,7 @@ void AGoreLab::Tick(float Delta)
             const FString Value=UGameplayStatics::ParseOption(OptionsString,Name);
             if(!Value.IsEmpty()) Options+=FString::Printf(TEXT("?%s=%s"),Name,*Value);
         }
+        if(Desktop) Options=TEXT("game=/Script/ModArena.ArenaMode?Arena=PumpHouse?Front=Setup");
         UGameplayStatics::OpenLevel(this,TEXT("/Engine/Maps/Entry"),true,Options);
         return;
     }

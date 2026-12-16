@@ -1,0 +1,188 @@
+#include "ArenaMode.h"
+
+#if WITH_EDITOR
+#include "ArenaInstance.h"
+#include "ArenaModBrowser.h"
+#include "Engine/World.h"
+#include "GameFramework/PlayerController.h"
+#include "HAL/FileManager.h"
+#include "InputKeyEventArgs.h"
+#include "Misc/FileHelper.h"
+#include "Misc/Paths.h"
+
+namespace ArenaCommunityProof
+{
+// The launcher supplies an empty disposable UserDir. Verify UE actually chose
+// that specific directory before opening Mods and again before pressing Remove.
+static bool Isolated(bool ExpectDrift)
+{
+    FString Token;
+    FGuid Id;
+    if(!FParse::Value(FCommandLine::Get(),TEXT("ProofNonce="),Token) ||
+       !FGuid::ParseExact(Token,EGuidFormats::Digits,Id) || !Id.IsValid()) return false;
+    const FString Root=FPaths::ConvertRelativePathToFull(FPaths::ProjectDir()/TEXT("Saved/CommunityProof"));
+    const FString Run=Root/Token, Saved=Run/TEXT("Saved");
+    const FString Folder=Saved/TEXT("CommunityMods"), Copy=Folder/TEXT("Drift.profile.json");
+    const FString Marker=Folder/TEXT("Proof.sentinel");
+    auto& Files=IFileManager::Get();
+    FString ActualSaved=FPaths::ProjectSavedDir();
+    FPaths::NormalizeDirectoryName(ActualSaved);
+    if(!FPaths::IsSamePath(ActualSaved,Saved)) return false;
+    for(const auto& Path:{Root,Run,Saved,Folder,Marker,Copy}) if(Files.IsSymlink(*Path)) return false;
+    FString Contents;
+    if(!FFileHelper::LoadFileToString(Contents,*Marker) || Contents!=Token) return false;
+    if(!ExpectDrift) return !Files.FileExists(*Copy);
+    TArray<uint8> Actual,Fixture;
+    return Files.FileSize(*Copy)>0 && Files.FileSize(*Copy)<65536 &&
+        FFileHelper::LoadFileToArray(Actual,*Copy) &&
+        FFileHelper::LoadFileToArray(Fixture,*(FPaths::ProjectDir()/TEXT("Mods/Fixtures/Drift.profile.json"))) &&
+        Actual==Fixture;
+}
+
+enum class EStage { Boot, Browse, Select, Activate, Switch, Toggle, Setup, Launch, Play, Run,
+    Menu, Leave, Return, Reopen, Remove, CheckRemoved, Back, Clear, Restore, Done };
+
+void Check(AArenaState& S,float Dt)
+{
+    static EStage Stage=EStage::Boot;
+    if(Stage==EStage::Done) return;
+    static FString Scenario;
+    static FKey Held;
+    static float Age=0,Delay=0;
+    static bool Base=false;
+    auto* World=S.GetWorld();
+    auto* PC=World->GetFirstPlayerController();
+    auto* P=PC?Cast<AArenaRunner>(PC->GetPawn()):nullptr;
+    auto* G=World->GetGameInstance<UArenaInstance>();
+    auto Fail=[&](const TCHAR* Reason){
+        UE_LOG(LogTemp,Error,TEXT("COMMUNITY failed case=%s step=%d reason=%s page=%d row=%d profile=%s"),
+            *Scenario,int32(Stage),Reason,P?P->FrontPage:-1,P?P->FrontRow:-1,*S.Rules.Title);
+        Stage=EStage::Done;
+        FPlatformMisc::RequestExit(false);
+    };
+    if((Age+=Dt)>35) return Fail(TEXT("timeout"));
+    if(!P || !PC || !P->Scorecard() || P->bFrontTravel || !G) return;
+    auto Input=[&](FKey K,bool Down){
+        PC->InputKey(FInputKeyEventArgs(nullptr,FInputDeviceId::CreateFromInternalId(0),K,
+            Down?IE_Pressed:IE_Released,Down?1.f:0.f,false,FPlatformTime::Cycles64()));
+    };
+    if((Delay-=Dt)>0) return;
+    if(Held.IsValid()){Input(Held,false); Held=FKey();}
+    auto Key=[&](FKey K,EStage Next){
+        Input(K,true);
+        Held=K;
+        Delay=K==EKeys::W?.32f:.12f;
+        Stage=Next;
+    };
+    auto OneFixture=[&](){
+        return P->FrontPage==6 && P->ModBrowser && P->ModBrowser->Installed.Num()==1 &&
+            P->ModBrowser->Installed[0]=="Drift" && !P->ModBrowser->Busy && P->ModBrowser->PendingId.IsEmpty();
+    };
+    auto Pass=[](){
+        UE_LOG(LogTemp,Display,TEXT("COMMUNITY passed case=%s"),*Scenario);
+        Stage=EStage::Done;
+        FPlatformMisc::RequestExit(false);
+    };
+    switch(Stage){
+    case EStage::Boot:
+        if(World->GetNetMode()!=NM_Standalone || !S.bLobbyOpen ||
+            !FParse::Value(FCommandLine::Get(),TEXT("CommunityCase="),Scenario) ||
+            (Scenario!="Drift" && Scenario!="Remove" && Scenario!="Clean") || !Isolated(Scenario!="Clean"))
+            return Fail(TEXT("unsafe directory or unexpected fixture"));
+        if(!P->bFrontFocus || Age<.35f) return;
+        Base=Scenario=="Clean";
+        Key(EKeys::M,EStage::Browse); break;
+    case EStage::Browse:
+        if(P->FrontPage!=6 || !P->ModBrowser) return Fail(TEXT("mods page"));
+        if(Base){
+            if(!P->ModBrowser->Installed.IsEmpty() || !G->LobbyProfile.IsEmpty()) return Fail(TEXT("removed profile reappeared"));
+            Key(EKeys::Escape,EStage::Launch);
+        }else{
+            if(!OneFixture() || P->FrontRow!=0) return Fail(TEXT("expected only Drift"));
+            // Wrap from the first optional mode to the last installed profile.
+            if(P->ModIndex==0) Key(EKeys::Left,EStage::Select);
+            else Stage=EStage::Select;
+        }
+        break;
+    case EStage::Select:
+        if(!OneFixture() || P->ModIndex!=6) return Fail(TEXT("browse Drift"));
+        Key(EKeys::Down,EStage::Activate); break;
+    case EStage::Activate:
+        if(P->FrontRow!=1) return Fail(TEXT("use profile row"));
+        Key(EKeys::Enter,EStage::Switch); break;
+    case EStage::Switch:
+        if(P->FrontPage || G->LobbyProfile!="Drift") return Fail(TEXT("profile activation"));
+        Key(EKeys::G,EStage::Toggle); break;
+    case EStage::Toggle:
+        if(P->FrontPage!=2 || P->FrontRow || P->ChoiceBits) return Fail(TEXT("unexpected starting switches"));
+        Key(EKeys::Right,EStage::Setup); break;
+    case EStage::Setup:
+        if(P->ChoiceBits!=FArenaRules::LowGravity) return Fail(TEXT("low gravity selection"));
+        Key(EKeys::Escape,EStage::Launch); break;
+    case EStage::Launch:
+        if(!S.bLobbyOpen || P->FrontPage || P->FrontRow || P->ChoiceMode || P->ChoiceRules || P->GoalChoice ||
+           (Base?!G->LobbyProfile.IsEmpty():G->LobbyProfile!="Drift")) return Fail(TEXT("setup state"));
+        Key(EKeys::Enter,EStage::Play); break;
+    case EStage::Play:
+        if(S.bLobbyOpen || S.Warmup>0 || S.Elapsed<.1f) return;
+        if(!S.bFromLobby || S.Playlist!="DM" || S.BotCards.IsEmpty() || S.FreeRun || S.Winner>=0 ||
+           P->Scorecard()->Frags || P->Scorecard()->Deaths || P->Health<=0) return Fail(TEXT("new match"));
+        Key(EKeys::W,EStage::Run); break;
+    case EStage::Run:{
+        const auto& R=S.Rules;
+        const auto* Move=P->GetCharacterMovement();
+        const float Speed=Base?820.f:970.f,Gravity=Base?2.05f:1.55f;
+        const double Actual=P->GetVelocity().Size2D();
+        if(R.Title!=(Base?TEXT("FOUNDRY"):TEXT("COMMUNITY_DRIFT")) || R.Goal!=(Base?12:15) ||
+           R.Speed!=Speed || R.Gravity!=Gravity || R.JumpSpeed!=690 || R.Switches!=(Base?0:1) || R.Digest.IsEmpty() ||
+           Move->MaxWalkSpeed!=Speed || !FMath::IsNearlyEqual(Move->GravityScale,Gravity*(Base?1.f:.55f)) ||
+           FMath::Abs(Actual-double(Speed))>2.) return Fail(TEXT("runtime movement, score target or switch"));
+        // Exercise the ordinary authoritative award path without waiting for a bot.
+        auto* Mode=World->GetAuthGameMode<AArenaMode>();
+        if(!Mode) return Fail(TEXT("authority"));
+        Mode->Award(P);
+        if(P->Scorecard()->Frags!=1 || S.Winner>=0) return Fail(TEXT("server award"));
+        UE_LOG(LogTemp,Display,TEXT("COMMUNITY live id=%s speed=%.1f gravity=%.4f switches=%d score=1/%d digest=%s"),
+            *R.Title,Actual,Move->GravityScale,R.Switches,R.Goal,*R.Digest);
+        if(Base) return Pass();
+        Key(EKeys::Escape,EStage::Menu); break;}
+    case EStage::Menu:
+        if(!P->bMenu || P->FrontPage!=3) return Fail(TEXT("match menu"));
+        Key(EKeys::Down,EStage::Leave); break;
+    case EStage::Leave:
+        if(P->FrontRow<2){Key(EKeys::Down,EStage::Leave); break;}
+        if(P->FrontRow!=2) return Fail(TEXT("return row"));
+        Key(EKeys::Enter,EStage::Return); break;
+    case EStage::Return:
+        if(!S.bLobbyOpen || !P->bFrontFocus) return;
+        if(G->LobbyProfile!="Drift" || P->ChoiceBits!=1 || !Isolated(true)) return Fail(TEXT("lost profile on return"));
+        Key(EKeys::M,EStage::Reopen); break;
+    case EStage::Reopen:
+        if(!OneFixture() || P->ModIndex!=6) return Fail(TEXT("lost selection"));
+        if(Scenario=="Drift") return Pass();
+        Key(EKeys::Down,EStage::Remove); break;
+    case EStage::Remove:
+        if(!OneFixture() || P->ModIndex!=6 || G->LobbyProfile!="Drift") return Fail(TEXT("wrong removal target"));
+        if(P->FrontRow<4){Key(EKeys::Down,EStage::Remove);break;}
+        if(P->FrontRow!=4 || !Isolated(true)) return Fail(TEXT("unverified removal"));
+        Key(EKeys::Enter,EStage::CheckRemoved); break;
+    case EStage::CheckRemoved:
+        if(!Isolated(false) || !G->LobbyProfile.IsEmpty() || !P->ModBrowser ||
+           !P->ModBrowser->Installed.IsEmpty() || P->ModBrowser->Message!="Removed Drift")
+            return Fail(TEXT("remove or refresh"));
+        UE_LOG(LogTemp,Display,TEXT("COMMUNITY removed Drift via Mods"));
+        Key(EKeys::Escape,EStage::Back); break;
+    case EStage::Back:
+        if(P->FrontPage || P->ChoiceBits!=1) return Fail(TEXT("switch state after removal"));
+        Key(EKeys::G,EStage::Clear); break;
+    case EStage::Clear:
+        if(P->FrontPage!=2 || P->FrontRow) return Fail(TEXT("switch menu"));
+        Key(EKeys::Left,EStage::Restore); break;
+    case EStage::Restore:
+        if(P->ChoiceBits!=0) return Fail(TEXT("switch reset"));
+        Base=true; Key(EKeys::Escape,EStage::Launch); break;
+    case EStage::Done: break;
+    }
+}
+}
+#endif

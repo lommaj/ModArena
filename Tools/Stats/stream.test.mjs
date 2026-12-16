@@ -214,3 +214,11 @@ test('round switch mask is bounded and session-owned', () => {
   for (const n of [-1,16,2.5]) assert.throws(() => validate(mask(n)));
   assert.throws(() => validate({...mask(3), actor:1}));
 });
+
+test('equipment slot and armor event bounds', () => {
+  for (const [event,lo,hi] of [['gear.use',0,8],['pickup.gear',1,8],['pickup.armor',1,25],['impact.armor',1,25]]) {
+    const sample=value=>({...rows[0], event, actor:256, value});
+    for(const value of [lo,hi]) assert.equal(validate(sample(value)).value,value);
+    for(const value of [lo-1,hi+1,1.5]) assert.throws(()=>validate(sample(value)));
+  }
+});

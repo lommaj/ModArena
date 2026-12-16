@@ -98,6 +98,7 @@ void ARelayHUD::DrawHUD()
     auto* P=Cast<ARelayRunner>(GetOwningPawn());
     auto* State=GetWorld()->GetGameState<AArenaState>();
     if(!Canvas || !P || P->bMenu || P->bCleanView || !State || State->Winner>=0) return;
+    if(State->bFromLobby && (State->bLobbyOpen || P->bFrontTravel || (PlayerOwner && PlayerOwner->IsInputKeyDown(EKeys::Tab)))) return;
     const float Scale=FMath::Min(Canvas->SizeX/1440.f,Canvas->SizeY/810.f);
     const FString RoleText=P->bWarden?TEXT("WARDEN   +5 HP/s at home flag"):TEXT("COURIER   +10% pace");
     DrawRect({.01f,.012f,.02f,.82f},Canvas->SizeX*.5f-320*Scale,99*Scale,640*Scale,34*Scale);

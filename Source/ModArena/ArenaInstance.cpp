@@ -93,7 +93,7 @@ void UArenaInstance::Init()
     Super::Init();
     ArenaReflex::Initialize();
     RefreshScale();
-    if(Loopback()) FailureHandle=GEngine->OnNetworkFailure().AddUObject(this,&UArenaInstance::NetworkFailure);
+    if(Loopback() || FParse::Param(FCommandLine::Get(),TEXT("PrivateClient"))) FailureHandle=GEngine->OnNetworkFailure().AddUObject(this,&UArenaInstance::NetworkFailure);
 }
 
 void UArenaInstance::Shutdown()
@@ -117,7 +117,8 @@ void UArenaInstance::NetworkFailure(UWorld* World,UNetDriver* Driver,ENetworkFai
 bool UArenaInstance::Recover(float Dt)
 {
     if(!GetWorld()) return true;
-    UGameplayStatics::OpenLevel(this,TEXT("/Engine/Maps/Entry"),true,TEXT("game=/Script/ModArena.ArenaMode?Arena=PumpHouse"));
+    UGameplayStatics::OpenLevel(this,TEXT("/Engine/Maps/Entry"),true,bDesktopLobby?
+        TEXT("game=/Script/ModArena.ArenaMode?Arena=PumpHouse?Front=Setup"):TEXT("game=/Script/ModArena.ArenaMode?Arena=PumpHouse"));
     return false;
 }
 

@@ -1,0 +1,577 @@
+#include "ArenaGear.h"
+#include "ArenaMode.h"
+#include "ArenaCatalog.h"
+#include "Components/StaticMeshComponent.h"
+#include "Engine/Engine.h"
+#include "Engine/StaticMesh.h"
+#include "Engine/World.h"
+#include "GameFramework/PlayerController.h"
+#include "InputKeyEventArgs.h"
+#include "Misc/PackageName.h"
+#include "Net/UnrealNetwork.h"
+#include "ProceduralMeshComponent.h"
+#if WITH_DEV_AUTOMATION_TESTS
+#include "Misc/AutomationTest.h"
+#endif
+
+namespace ArenaGear
+{
+constexpr int32 Slots=ArenaCatalog::Size;
+constexpr uint16 Shared=(1u<<Slots)-2; // Slot 0 is the permanent starter.
+constexpr uint8 ArmorMax=25;
+constexpr int32 ArmorIndex=Slots-1;
+constexpr float RespawnSeconds=12.f;
+
+bool Enabled(const AArenaState* S)
+{
+    return S && S->Ready && S->bFromLobby && !S->bLobbyOpen && S->Winner<0 &&
+           S->GameModeClass==AArenaMode::StaticClass() && S->Rules.Title!="SURGE" &&
+           (S->Playlist=="DM" || S->Playlist=="TDM" || S->Playlist=="CTF") &&
+           (S->Layout=="Foundry" || S->Layout=="PumpHouse" || S->Layout=="Spillway" ||
+            S->Layout=="Sunlock" || S->Layout=="Cableworks");
+}
+
+FVector Point(const FString& Map,int32 Index)
+{
+    // 76 cm above each upper route. The health case occupies the floor below.
+    if(Index==ArmorIndex){
+        if(Map=="PumpHouse") return {0,1390,376};
+        if(Map=="Spillway") return {0,-1190,388};
+        if(Map=="Sunlock") return {0,0,436};
+        if(Map=="Cableworks") return {0,0,496};
+        return {0,941,356};
+    }
+    if(Index>=2 && Index<ArmorIndex){
+        const double Reach=Map=="Foundry"?950.:Map=="PumpHouse"?1370.:Map=="Spillway"?1400.:1300.;
+        // Keep Pump House's mirrored pairs in the aisle clear of both west stairs.
+        const double Wing=Map=="Foundry"?530.:Map=="PumpHouse"?670.:Map=="Spillway"?780.:1170.;
+        const double Sign=(Index%2)?-1.:1.;
+        if(Index<=3) return {Sign*Reach,Sign*Wing,76};
+        if(Index<=5) return {Sign*Reach,-Sign*Wing,76};
+        return {Sign*Reach*.63,0.,76};
+    }
+    if(Map=="Sunlock") return {0,Index?1900.:-1110.,76};
+    if(Map=="Cableworks") return {0,Index?820.:-1690.,76};
+    const double Distance=Map=="PumpHouse"?525.:Map=="Spillway"?480.:370.;
+    return {0,Index?Distance:-Distance,76};
+}
+
+bool Eligible(const AArenaRunner* Hero,const AArenaState* S)
+{
+    return Hero && Hero->Health>0 && !Hero->Frozen && Hero->Scorecard() && !Hero->Scorecard()->IsOnlyASpectator() &&
+        Enabled(S) && S->Warmup<=0 && (Hero->IsPlayerControlled() ||
+        (S->TeamGame() && Hero->GetController() && Hero->Scorecard()->IsABot()));
+}
+
+int32 Recharge(FArenaGearState& Bag)
+{
+    const int32 Gain=ArmorMax-Bag.Armor;
+    if(Gain<=0) return 0;
+    Bag.Armor=ArmorMax;
+    return Gain;
+}
+
+int32 DamageAfterArmor(FArenaGearState& Bag,int32 Damage)
+{
+    if(Damage<=0) return 0;
+    // Round the armor share upward, without multiplying a potentially large hit.
+    const int32 Blocked=FMath::Min<int32>(Bag.Armor,Damage-Damage/3);
+    Bag.Armor-=Blocked;
+    return Damage-Blocked;
+}
+
+UStaticMeshComponent* CreateArmor(AArenaState* State)
+{
+    const TCHAR* Path=TEXT("/Game/Pickups/Aegis/SM_Aegis");
+    UStaticMesh* Mesh=FPackageName::DoesPackageExist(Path)?LoadObject<UStaticMesh>(nullptr,Path):nullptr;
+    if(!Mesh){
+        UE_LOG(LogTemp,Warning,TEXT("AEGIS mesh unavailable, using a marker"));
+        return State->Panel(Point(State->Layout,ArmorIndex),{32,12,40},{.18f,1,.72f},1.8f,false);
+    }
+    auto* Part=NewObject<UStaticMeshComponent>(State);
+    Part->SetMobility(EComponentMobility::Movable);
+    Part->SetStaticMesh(Mesh);
+    Part->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+    Part->SetGenerateOverlapEvents(false);
+    Part->SetCanEverAffectNavigation(false);
+    Part->SetCastShadow(false);
+    Part->RegisterComponent();
+    UE_LOG(LogTemp,Display,TEXT("AEGIS ready map=%s at=%s"),*State->Layout,*Point(State->Layout,ArmorIndex).ToString());
+    return Part;
+}
+
+bool Give(FArenaGearState& Bag,uint8 Slot)
+{
+    if(!Slot || Slot>=Slots) return false;
+    const uint8 Max=ArenaCatalog::Base[Slot].MaxCharge;
+    if((Bag.Owned&(1<<Slot)) && Bag.Charge[Slot]>=Max) return false;
+    Bag.Owned|=1<<Slot;
+    Bag.Charge[Slot]=Max;
+    return true;
+}
+
+bool Choose(FArenaGearState& Bag,uint8 Slot)
+{
+    if(Slot>=Slots || Slot==Bag.Selected || !(Bag.Owned&(1<<Slot))) return false;
+    Bag.Previous=Bag.Selected;
+    Bag.Selected=Slot;
+    return true;
+}
+
+uint8 Cycle(const FArenaGearState& Bag,int32 Direction)
+{
+    for(int32 I=1;I<Slots;++I){
+        const int32 Next=(Bag.Selected+Direction*I+Slots)%Slots;
+        if(Bag.Owned&(1<<Next)) return uint8(Next);
+    }
+    return Bag.Selected;
+}
+}
+
+UArenaGear::UArenaGear()
+{
+    SetIsReplicatedByDefault(true);
+    PrimaryComponentTick.bCanEverTick=true;
+}
+
+void UArenaGear::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
+{
+    Super::GetLifetimeReplicatedProps(OutLifetimeProps);
+    DOREPLIFETIME_CONDITION(UArenaGear,Inventory,COND_OwnerOnly);
+    DOREPLIFETIME(UArenaGear,Equipped);
+}
+
+void UArenaGear::ResetFor(AArenaRunner* Hero)
+{
+    if(!Hero || !Hero->HasAuthority()) return;
+    auto* Gear=Hero->FindComponentByClass<UArenaGear>();
+    if(!Gear) return;
+    const uint32 Life=Gear->Inventory.Life+1;
+    Gear->Inventory=FArenaGearState();
+    Gear->Inventory.Life=Life;
+    Gear->Equipped=0;
+    Gear->ReceiveInventory();
+    Hero->ForceNetUpdate();
+}
+
+void UArenaGear::ReceiveInventory()
+{
+    if(Local.Life!=Inventory.Life){
+        RequestId=Inventory.Ack;
+        CueLeft=0;
+        ArmorCue=0;
+        Local=Inventory;
+        return;
+    }
+    if(Inventory.Armor>Local.Armor){
+        ArmorGained=Inventory.Armor-Local.Armor;
+        ArmorCue=2.1f;
+    }
+    Local.Armor=Inventory.Armor;
+    FMemory::Memcpy(Local.Charge,Inventory.Charge,sizeof(Local.Charge));
+    const uint16 Added=Inventory.Owned & ~Local.Owned;
+    if(Added){
+        for(int32 Index=1;Index<ArenaGear::Slots;++Index) if(Added&(1<<Index)) Recent=uint8(Index);
+        CueLeft=2.1f;
+    }
+    // An older acknowledgement may grant new ownership without undoing a newer
+    // visual selection. The last reply is authoritative even for a denied choice.
+    if(RequestId==Inventory.Ack) Local=Inventory;
+    else Local.Owned=Inventory.Owned;
+}
+
+int32 UArenaGear::Absorb(AArenaRunner* Hero,int32 Damage)
+{
+    if(!Hero || !Hero->HasAuthority() || Damage<=0) return Damage;
+    auto* Gear=Hero->FindComponentByClass<UArenaGear>();
+    if(!Gear || !Gear->Inventory.Armor) return Damage;
+    const int32 HealthDamage=ArenaGear::DamageAfterArmor(Gear->Inventory,Damage);
+    if(auto* Mode=Hero->GetWorld()->GetAuthGameMode<AArenaMode>())
+        Mode->Record(TEXT("impact.armor"),Hero,Damage-HealthDamage);
+    Gear->ReceiveInventory();
+    Hero->ForceNetUpdate();
+    return HealthDamage;
+}
+
+int32 UArenaGear::Charges(uint8 Slot) const
+{
+    if(Slot>=ArenaGear::Slots) return 0;
+    const auto& Bag=GetOwner()->HasAuthority()?Inventory:Local;
+    if(!(Bag.Owned&(1<<Slot))) return 0;
+    return ArenaCatalog::Base[Slot].MaxCharge?int32(Bag.Charge[Slot]):-1;
+}
+
+float UArenaGear::Delay(const AArenaRunner* Hero,bool Heavy)
+{
+    const auto* Gear=Hero->FindComponentByClass<UArenaGear>();
+    const uint8 Slot=Gear?(Hero->HasAuthority()?Gear->Equipped:Gear->Local.Selected):0;
+    if(Slot && Slot<ArenaGear::Slots) return ArenaCatalog::Base[Slot].DelayMS*.001f;
+    return Heavy?.67f:.15f;
+}
+
+void UArenaGear::SelectForBot(double Distance)
+{
+    auto* Hero=Cast<AArenaRunner>(GetOwner());
+    if(!Hero || !Hero->HasAuthority() || !Hero->Scorecard() || !Hero->Scorecard()->IsABot() ||
+       !ArenaGear::Eligible(Hero,GetWorld()->GetGameState<AArenaState>())) return;
+    // Pulse remains a usable fallback even if every carried upgrade is out of range.
+    const uint8 Priority[]={3,8,7,6,5,4,1,2};
+    const double Reach[]={8000,2300,3850,215,2300,3500,920,8000,1550};
+    static_assert(UE_ARRAY_COUNT(Reach)==ArenaCatalog::Size);
+    uint8 Pick=0;
+    for(uint8 Candidate:Priority){
+        if(Charges(Candidate)!=0 && Distance<=Reach[Candidate]){Pick=Candidate;break;}
+    }
+    if(ArenaGear::Choose(Inventory,Pick)){
+        Equipped=Inventory.Selected;
+        ReceiveInventory();
+        Hero->ForceNetUpdate();
+    }
+}
+
+bool UArenaGearPool::BotDetour(AArenaRunner* Hero,FVector& Goal) const
+{
+    const auto* S=Cast<AArenaState>(GetOwner());
+    if(!S || !S->HasAuthority() || !ArenaGear::Eligible(Hero,S) || !Hero->Scorecard()->IsABot()) return false;
+    const auto* Gear=Hero->FindComponentByClass<UArenaGear>();
+    if(!Gear) return false;
+    const FVector At=Hero->GetActorLocation();
+    const FVector Heading=(Goal-At).GetSafeNormal2D();
+    const bool Capture=S->Playlist==TEXT("CTF");
+    double Best=Capture?300.:920.;
+    bool Found=false;
+    FVector Supply=Goal;
+    for(int32 I=1;I<ArenaGear::Slots;++I){
+        if(!(Available&(1<<I)) || Gear->Charges(I)!=0) continue;
+        const FVector Item=ArenaGear::Point(S->Layout,I-1);
+        const FVector Delta=Item-At;
+        if(FMath::Abs(Delta.Z)>65 || (Delta|Heading)<0 || (Capture && Delta.Size2D()>FVector::Dist2D(At,Goal))) continue;
+        const double Cost=Delta.Size2D()+.7*(FVector::Dist2D(Item,Goal)-FVector::Dist2D(At,Goal)+Delta.Size2D());
+        if(Cost>=Best || GetWorld()->LineTraceTestByChannel(At,Item,ECC_Visibility,
+              FCollisionQueryParams(SCENE_QUERY_STAT(ArenaSupply),false,Hero))) continue;
+        Best=Cost;
+        Supply=Item-FVector(0,0,76);
+        Found=true;
+    }
+    if(Found) Goal=Supply;
+    return Found;
+}
+
+bool UArenaGear::Commit(AArenaRunner* Hero)
+{
+    auto* Gear=Hero->FindComponentByClass<UArenaGear>();
+    if(!Gear || !Gear->Equipped) return true;
+    auto& Bag=Gear->Inventory;
+    const uint8 Slot=Gear->Equipped;
+    if(!Hero->HasAuthority() || Slot>=ArenaGear::Slots || Bag.Selected!=Slot ||
+        !(Bag.Owned&(1<<Slot)) || !ArenaGear::Eligible(Hero,Hero->GetWorld()->GetGameState<AArenaState>())) return false;
+    if(!ArenaCatalog::Base[Slot].MaxCharge) return true;
+    const bool Charged=Bag.Charge[Slot]>0;
+    if(Charged) --Bag.Charge[Slot];
+    else{
+        ArenaGear::Choose(Bag,0);
+        Gear->Equipped=0;
+    }
+    Gear->ReceiveInventory();
+    Hero->ForceNetUpdate();
+    return Charged;
+}
+
+bool UArenaGear::Grant(uint8 Slot)
+{
+    if(!GetOwner()->HasAuthority() || !ArenaGear::Give(Inventory,Slot)) return false;
+    ReceiveInventory();
+    GetOwner()->ForceNetUpdate();
+    return true;
+}
+
+void UArenaGear::ServerSelect_Implementation(uint8 Slot,uint32 Life,uint32 Request)
+{
+    if(Life!=Inventory.Life || Request<=Inventory.Ack) return;
+    const auto* Hero=Cast<AArenaRunner>(GetOwner());
+    if(ArenaGear::Eligible(Hero,GetWorld()->GetGameState<AArenaState>()))
+        ArenaGear::Choose(Inventory,Slot);
+    Inventory.Ack=Request;
+    Equipped=Inventory.Selected;
+    if(Hero && Hero->IsLocallyControlled()) ReceiveInventory();
+    GetOwner()->ForceNetUpdate();
+}
+
+void UArenaGear::TickComponent(float Dt,ELevelTick Type,FActorComponentTickFunction* Fn)
+{
+    Super::TickComponent(Dt,Type,Fn);
+    auto* Hero=Cast<AArenaRunner>(GetOwner());
+    if(Hero && Hero->GetNetMode()!=NM_DedicatedServer)
+        UpdatePresentation(Hero,GetWorld()->GetGameState<AArenaState>(),Dt);
+    if(!Hero || !Hero->IsLocallyControlled()) return;
+    CueLeft=FMath::Max(0.f,CueLeft-Dt);
+    ArmorCue=FMath::Max(0.f,ArmorCue-Dt);
+    auto* PC=Cast<APlayerController>(Hero->GetController());
+    if(!PC || PC->GetViewTarget()!=Hero || Hero->bMenu || Hero->bFrontTravel || Hero->bFrontFocus ||
+       Hero->bResultsFocus || Hero->bPractice || PC->IsInputKeyDown(EKeys::Tab) ||
+       !ArenaGear::Eligible(Hero,GetWorld()->GetGameState<AArenaState>())) return;
+    const auto Key=[PC](FKey K){return PC->WasInputKeyJustPressed(K);};
+    uint8 Slot=Local.Selected;
+    if(Key(EKeys::One)) Slot=0;
+    else if(Key(EKeys::Two)) Slot=1;
+    else if(Key(EKeys::Three)) Slot=2;
+    else if(Key(EKeys::Four)) Slot=3;
+    else if(Key(EKeys::Five)) Slot=4;
+    else if(Key(EKeys::Six)) Slot=5;
+    else if(Key(EKeys::Seven)) Slot=6;
+    else if(Key(EKeys::Eight)) Slot=7;
+    else if(Key(EKeys::Nine)) Slot=8;
+    else if(Key(EKeys::Q)) Slot=Local.Previous;
+    else if(Key(EKeys::MouseScrollUp)) Slot=ArenaGear::Cycle(Local,1);
+    else if(Key(EKeys::MouseScrollDown)) Slot=ArenaGear::Cycle(Local,-1);
+    if(ArenaGear::Choose(Local,Slot)) ServerSelect(Slot,Local.Life,++RequestId);
+}
+
+bool UArenaGear::Draw(AArenaHUD* HUD,AArenaRunner* Hero,const AArenaState* State)
+{
+    if(!ArenaGear::Enabled(State)) return false;
+    const auto* Gear=Hero->FindComponentByClass<UArenaGear>();
+    auto* PC=HUD->GetOwningPlayerController();
+    if(!Gear || !PC || Hero->Health<=0 || PC->GetViewTarget()!=Hero) return true;
+    int32 Width,Height;
+    PC->GetViewportSize(Width,Height);
+    const float S=FMath::Min(Width/1440.f,Height/810.f);
+    const float X=Width-304*S,Y=Height-108*S;
+    const FLinearColor Ink(.005f,.011f,.022f,.91f), Pale(.82f,.89f,.96f), Dim(.29f,.36f,.47f);
+    const FLinearColor Mint(.18f,1,.72f);
+    const int32 Armor=Gear->Local.Armor;
+    HUD->DrawRect(Ink,304*S,Y,158*S,84*S);
+    HUD->DrawText(FString::FromInt(Armor),Armor?Pale:Dim,318*S,Y+6*S,GEngine->GetMediumFont(),2.7f*S);
+    HUD->DrawText(TEXT("ARMOR"),Mint,383*S,Y+24*S,GEngine->GetMediumFont(),1.1f*S);
+    HUD->DrawRect(Dim,319*S,Y+61*S,128*S,8*S);
+    if(Armor) HUD->DrawRect(Mint,319*S,Y+61*S,128*S*Armor/ArenaGear::ArmorMax,8*S);
+    if(Gear->ArmorCue>0){
+        HUD->DrawRect(Ink,304*S,Y-39*S,158*S,32*S);
+        HUD->DrawText(FString::Printf(TEXT("AEGIS   +%d"),Gear->ArmorGained),Mint,320*S,Y-33*S,GEngine->GetMediumFont(),1.2f*S);
+    }
+    HUD->DrawRect(Ink,X,Y,280*S,84*S);
+    for(int32 I=0;I<ArenaGear::Slots;++I){
+        const bool Selected=Gear->Local.Selected==I,Owned=(Gear->Local.Owned&(1<<I))!=0;
+        const float At=X+(7+30*I)*S;
+        const auto Color=ArenaCatalog::Base[I].Tint;
+        HUD->DrawRect(Selected?Color:FLinearColor(.022f,.036f,.06f),At,Y+8*S,26*S,32*S);
+        if(Owned) HUD->DrawRect(Color,At,Y+40*S,26*S,2*S);
+        HUD->DrawText(FString::FromInt(I+1),Selected?Ink:Owned?Pale:Dim,At+8*S,Y+15*S,GEngine->GetMediumFont(),1.1f*S);
+    }
+    const bool Added=Gear->CueLeft>0;
+    const int Current=Gear->Local.Selected;
+    const int Count=Gear->Charges(Current);
+    const FString Detail=Added?FString::Printf(TEXT("GOT %s    /    %d TO EQUIP"),ArenaCatalog::Base[Gear->Recent].Label,Gear->Recent+1):
+        FString::Printf(TEXT("%s    /    %s     Q  LAST"),ArenaCatalog::Base[Current].Label,Count<0?TEXT("UNLIMITED"):*FString::FromInt(Count));
+    HUD->DrawText(Detail,Added?ArenaCatalog::Base[Gear->Recent].Tint:Pale,X+14*S,Y+54*S,GEngine->GetMediumFont(),1.03f*S);
+    return true;
+}
+
+UArenaGearPool::UArenaGearPool()
+{
+    SetIsReplicatedByDefault(true);
+    PrimaryComponentTick.bCanEverTick=true;
+}
+
+void UArenaGearPool::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
+{
+    Super::GetLifetimeReplicatedProps(OutLifetimeProps);
+    DOREPLIFETIME(UArenaGearPool,Available);
+    DOREPLIFETIME(UArenaGearPool,bArmorAvailable);
+}
+
+void UArenaGearPool::TickComponent(float Dt,ELevelTick Type,FActorComponentTickFunction* Fn)
+{
+    Super::TickComponent(Dt,Type,Fn);
+    auto* S=Cast<AArenaState>(GetOwner());
+    if(!S) return;
+    UpdatePulseArt(Dt,S->bLobbyOpen || S->Winner>=0);
+    if(S->GetNetMode()!=NM_DedicatedServer) UpdateBotGear(S);
+    const bool Live=ArenaGear::Enabled(S) && S->Warmup<=0;
+    if(!Live && !Active) return;
+    if(S->HasAuthority()){
+        const uint16 Before=Available;
+        const bool HadArmor=bArmorAvailable;
+        if(Live!=Active){
+            Available=Live?ArenaGear::Shared:0;
+            bArmorAvailable=Live;
+            for(float& Time:Refill) Time=0;
+        }
+        auto* Mode=GetWorld()->GetAuthGameMode<AArenaMode>();
+        if(Mode && Live) for(int32 I=0;I<=ArenaGear::ArmorIndex;++I){
+            const uint8 Slot=I+1;
+            const uint16 Bit=1<<Slot;
+            const bool Armor=I==ArenaGear::ArmorIndex;
+            if(Armor?!bArmorAvailable:!(Available&Bit)){
+                Refill[I]-=Dt;
+                if(Refill[I]>0) continue;
+                if(Armor) bArmorAvailable=true;
+                else Available|=Bit;
+            }
+            const FVector Center=ArenaGear::Point(S->Layout,I);
+            // Resolve in authoritative roster order. Only a new grant consumes the core.
+            for(AArenaRunner* P:Mode->Players){
+                if(!IsValid(P) || !ArenaGear::Eligible(P,S) ||
+                   FVector::DistSquared(P->GetActorLocation(),Center)>106.*106.) continue;
+                auto* Gear=P->FindComponentByClass<UArenaGear>();
+                if(!Gear) continue;
+                if(Armor){
+                    const int32 Gain=ArenaGear::Recharge(Gear->Inventory);
+                    if(!Gain) continue;
+                    Gear->ReceiveInventory();
+                    P->ForceNetUpdate();
+                    Mode->Record(TEXT("pickup.armor"),P,Gain);
+                    bArmorAvailable=false;
+                }else{
+                    if(!Gear->Grant(Slot)) continue;
+                    Mode->Record(TEXT("pickup.gear"),P,Slot);
+                    Available&=~Bit;
+                }
+                Refill[I]=Slot==8?35.f:ArenaGear::RespawnSeconds;
+                break;
+            }
+        }
+        if(Before!=Available || HadArmor!=bArmorAvailable) S->ForceNetUpdate();
+    }
+    Active=Live;
+#if WITH_EDITOR
+    if(Live && FParse::Param(FCommandLine::Get(),TEXT("GearProof"))) CheckGear(S,Dt);
+#endif
+    if(S->GetNetMode()==NM_DedicatedServer || !S->Alloy) return;
+    if(Live && Items.IsEmpty()){
+        for(int32 I=0;I<ArenaGear::ArmorIndex;++I) Items.Add(CreateArenaCore(S,I+1));
+        ArmorItem=ArenaGear::CreateArmor(S);
+    }
+    if(ArmorItem){
+        const bool Show=Live && bArmorAvailable;
+        if(Show!=ArmorItem->IsVisible()) ArmorItem->SetVisibility(Show);
+        if(Show) ArmorItem->SetWorldLocationAndRotation(
+            ArenaGear::Point(S->Layout,ArenaGear::ArmorIndex)+FVector(0,0,6*FMath::Sin(S->Elapsed*2)),
+            FRotator(0,S->Elapsed*44,0));
+    }
+#if WITH_EDITOR
+    if(Live && FParse::Param(FCommandLine::Get(),TEXT("ArmorProof"))) CheckArmor(S,Dt);
+#endif
+    for(int32 I=0;I<Items.Num();++I){
+        auto* Part=Items[I].Get();
+        const bool Show=Live && (Available&(2<<I));
+        if(Show!=Part->IsVisible()) Part->SetVisibility(Show);
+        if(!Show) continue;
+        const float T=S->Elapsed+I*1.75f;
+        Part->SetWorldLocationAndRotation(ArenaGear::Point(S->Layout,I)+FVector(0,0,6*FMath::Sin(T*2)),
+                                          FRotator(12,T*44,17*FMath::Sin(T)));
+    }
+}
+
+#if WITH_EDITOR
+void UArenaGearPool::CheckArmor(AArenaState* State,float Dt)
+{
+    if(ArmorStep<0 || State->GetNetMode()!=NM_Standalone) return;
+    auto* Mode=GetWorld()->GetAuthGameMode<AArenaMode>();
+    auto Fail=[&](const TCHAR* Why){
+        UE_LOG(LogTemp,Error,TEXT("AEGIS failed map=%s step=%d %s"),*State->Layout,ArmorStep,Why);
+        ArmorStep=-1;
+        FPlatformMisc::RequestExit(false);
+    };
+    ArmorTime+=Dt;
+    if(!State->FreeRun || ArmorTime>28) return Fail(TEXT("expected free practice or timed out"));
+    if(!Mode || Mode->Players.IsEmpty()) return;
+    auto* P=Mode->Players[0].Get();
+    auto* Gear=P?P->FindComponentByClass<UArenaGear>():nullptr;
+    if(!Gear || !ArmorItem || !ArmorItem->GetStaticMesh() || ArmorItem->GetStaticMesh()->GetName()!="SM_Aegis")
+        return Fail(TEXT("missing item"));
+    const auto& Bag=Gear->Inventory;
+    const FVector Point=ArenaGear::Point(State->Layout,ArenaGear::ArmorIndex);
+    switch(ArmorStep){
+    case 0:{
+        if(!bArmorAvailable || Bag.Armor!=0 || !ArmorItem->IsVisible()) return Fail(TEXT("initial state"));
+        const FVector Standing=Point+FVector(0,0,20);
+        FCollisionQueryParams Params(SCENE_QUERY_STAT(AegisRoute),false,P);
+        if(!GetWorld()->LineTraceTestByChannel(Standing,Point-FVector(0,0,81),ECC_Pawn,Params) ||
+           GetWorld()->OverlapBlockingTestByChannel(Standing,FQuat::Identity,ECC_Pawn,FCollisionShape::MakeCapsule(35.f,90.f),Params))
+            return Fail(TEXT("blocked route or missing floor"));
+        P->SetActorLocation(Standing,false,nullptr,ETeleportType::TeleportPhysics);
+        ArmorTime=0;
+        ++ArmorStep;
+        break;}
+    case 1:
+        if(Bag.Armor!=25 || bArmorAvailable || ArmorItem->IsVisible() || Gear->ArmorCue<=0 || Gear->ArmorGained!=25)
+            return Fail(TEXT("grant or cue"));
+        Mode->HurtPlayer(P,12);
+        if(P->Health!=96 || Bag.Armor!=17) return Fail(TEXT("damage split"));
+        ++ArmorStep;
+        break;
+    case 2:
+        if(Bag.Armor==17) return;
+        if(ArmorTime<11.98f || Bag.Armor!=25 || Gear->ArmorGained!=8 || bArmorAvailable)
+            return Fail(TEXT("refill timing or partial grant"));
+        ++ArmorStep;
+        break;
+    case 3:
+        if(!bArmorAvailable) return;
+        if(Bag.Armor!=25 || !ArmorItem->IsVisible()) return Fail(TEXT("duplicate consumed"));
+        Mode->HurtPlayer(P,105);
+        if(P->Health!=16 || Bag.Armor!=0) return Fail(TEXT("exhaustion"));
+        Mode->ResetRunner(P);
+        if(Bag.Armor || Gear->ArmorCue>0 || P->Health!=100) return Fail(TEXT("reset"));
+        UE_LOG(LogTemp,Display,TEXT("AEGIS passed map=%s time=%.2f"),*State->Layout,ArmorTime);
+        ArmorStep=-1;
+        FPlatformMisc::RequestExit(false);
+        break;
+    }
+}
+#endif
+
+#if WITH_DEV_AUTOMATION_TESTS
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FArenaArmorTest,"ModArena.Gear.Armor",
+    EAutomationTestFlags::EditorContext|EAutomationTestFlags::ClientContext|EAutomationTestFlags::EngineFilter)
+bool FArenaArmorTest::RunTest(const FString& Parameters)
+{
+    using namespace ArenaGear;
+    FArenaGearState Bag;
+    TestEqual(TEXT("Start without armor"),DamageAfterArmor(Bag,12),12);
+    TestEqual(TEXT("Grant"),Recharge(Bag),25);
+    TestEqual(TEXT("Duplicate"),Recharge(Bag),0);
+    TestEqual(TEXT("One point"),DamageAfterArmor(Bag,1),0);
+    TestEqual(TEXT("Partial refill"),Recharge(Bag),1);
+    TestEqual(TEXT("Rounded share"),DamageAfterArmor(Bag,11),3);
+    TestEqual(TEXT("Residual armor"),int32(Bag.Armor),17);
+    TestEqual(TEXT("Exhaustion"),DamageAfterArmor(Bag,105),88);
+    TestEqual(TEXT("Empty"),int32(Bag.Armor),0);
+    TestEqual(TEXT("Full hit"),DamageAfterArmor(Bag,105),105);
+    TestEqual(TEXT("Grant again"),Recharge(Bag),25);
+    TestEqual(TEXT("No integer overflow"),DamageAfterArmor(Bag,MAX_int32),MAX_int32-25);
+    TestEqual(TEXT("No implicit equipment"),int32(Bag.Owned),1);
+    for(const TCHAR* Map:{TEXT("Foundry"),TEXT("PumpHouse"),TEXT("Spillway"),TEXT("Sunlock"),TEXT("Cableworks")}){
+        const FVector At=Point(Map,ArmorIndex);
+        TestTrue(TEXT("Upper route"),At.Z>300);
+        TestTrue(TEXT("Distinct from Tide and Nova"),FVector::Dist(At,Point(Map,0))>212 && FVector::Dist(At,Point(Map,1))>212);
+    }
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FArenaGearSelectionTest,"ModArena.Gear.Selection",
+    EAutomationTestFlags::EditorContext|EAutomationTestFlags::ClientContext|EAutomationTestFlags::EngineFilter)
+bool FArenaGearSelectionTest::RunTest(const FString& Parameters)
+{
+    FArenaGearState Bag;
+    TestEqual(TEXT("One slot"),ArenaGear::Cycle(Bag,-1),uint8(0));
+    TestFalse(TEXT("Unowned"),ArenaGear::Choose(Bag,1));
+    TestFalse(TEXT("Bad slot"),ArenaGear::Choose(Bag,255));
+    TestTrue(TEXT("Grant nova"),ArenaGear::Give(Bag,2));
+    TestFalse(TEXT("Duplicate"),ArenaGear::Give(Bag,2));
+    TestEqual(TEXT("No auto equip"),Bag.Selected,uint8(0));
+    TestEqual(TEXT("Skip gap"),ArenaGear::Cycle(Bag,1),uint8(2));
+    TestTrue(TEXT("Equip"),ArenaGear::Choose(Bag,2));
+    TestFalse(TEXT("Same slot"),ArenaGear::Choose(Bag,2));
+    TestEqual(TEXT("Wrap"),ArenaGear::Cycle(Bag,1),uint8(0));
+    TestTrue(TEXT("Previous"),ArenaGear::Choose(Bag,Bag.Previous));
+    TestEqual(TEXT("Restore pulse"),Bag.Selected,uint8(0));
+    TestTrue(TEXT("Grant tide"),ArenaGear::Give(Bag,1));
+    TestEqual(TEXT("Forward"),ArenaGear::Cycle(Bag,1),uint8(1));
+    TestEqual(TEXT("Back"),ArenaGear::Cycle(Bag,-1),uint8(2));
+    TestTrue(TEXT("Swap again"),ArenaGear::Choose(Bag,Bag.Previous));
+    TestEqual(TEXT("Restore nova"),Bag.Selected,uint8(2));
+    return true;
+}
+#endif

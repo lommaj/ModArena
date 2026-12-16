@@ -1,0 +1,73 @@
+#include "ArenaOpponent.h"
+#include "LabRigProfile.h"
+#include "Animation/AnimSequence.h"
+#include "Components/SkeletalMeshComponent.h"
+#include "Engine/SkeletalMesh.h"
+#include "Engine/Texture2D.h"
+#include "Engine/World.h"
+#include "Materials/MaterialInstanceDynamic.h"
+#include "Misc/PackageName.h"
+
+namespace ArenaOpponent
+{
+void Dress(USkeletalMeshComponent* Mesh,int32 Style,int32 Team)
+{
+    if(!IsValid(Mesh) || Mesh->IsSimulatingPhysics() || !Mesh->GetWorld() ||
+       Mesh->GetWorld()->GetNetMode()==NM_DedicatedServer) return;
+
+    constexpr TCHAR Package[]=TEXT("/Game/Rigs/Rook/SK_Rook");
+    static TWeakObjectPtr<USkeletalMesh> Cached;
+    auto* Model=Cached.Get();
+    if(!Model && FPackageName::DoesPackageExist(Package)){
+        Model=LoadObject<USkeletalMesh>(nullptr,Package);
+        Cached=Model;
+    }
+    auto* Original=Mesh->GetSkeletalMeshAsset();
+    if(!Model || !Original || Model->GetSkeleton()!=Original->GetSkeleton() ||
+       !Model->GetPhysicsAsset() || Model->GetPhysicsAsset()!=Original->GetPhysicsAsset()){
+        UE_LOG(LogTemp,Warning,TEXT("ROOK skipped unavailable or incompatible rig on %s"),*GetNameSafe(Original));
+        return;
+    }
+
+    // A new outfit replaces the render mesh on the existing component.
+    // All attachment sites, capsule, motion owner and collision profile stay put.
+    if(Original!=Model){
+        Mesh->EmptyOverrideMaterials();
+        Mesh->SetSkeletalMesh(Model);
+        if(auto* Idle=LoadObject<UAnimSequence>(nullptr,RelayRig::Clips[0].Path)) Mesh->PlayAnimation(Idle,true);
+    }
+
+    struct FKit { FLinearColor Cloth, Webbing; };
+    static const FKit Kits[]={
+        {{5.8f,.39f,.19f},{1.f,.034f,.012f}}, {{.22f,1.75f,6.7f},{.018f,.32f,1.f}},
+        {{3.8f,2.05f,.39f},{1.f,.44f,.019f}}, {{.42f,2.8f,2.2f},{.031f,.95f,.78f}},
+        {{2.9f,.52f,1.27f},{1.f,.085f,.48f}}, {{2.6f,2.54f,2.21f},{1.f,.30f,.035f}}
+    };
+    const uint32 Variant=uint32(Style)%4u;
+    const FKit& Kit=Kits[Team==0 || Team==1?uint32(Team):Variant+2u];
+    auto SetColor=[Mesh](FName Slot,const FLinearColor& Color,float Glow){
+        const int32 Id=Mesh->GetMaterialIndex(Slot);
+        if(Id==INDEX_NONE) return;
+        if(auto* Mat=Mesh->CreateDynamicMaterialInstance(Id)){
+            Mat->SetVectorParameterValue(TEXT("Tint"),Color);
+            if(Glow>0) Mat->SetVectorParameterValue(TEXT("Signal"),Color*Glow);
+        }
+    };
+    SetColor(TEXT("Jacket"),Kit.Cloth,0);
+    SetColor(TEXT("Band"),Kit.Webbing,.29f);
+    SetColor(TEXT("Hair"),Variant==2?FLinearColor(2.15f,1.41f,1.05f):FLinearColor::White,0);
+    const int32 Skin=Mesh->GetMaterialIndex(TEXT("Skin"));
+    if(Skin!=INDEX_NONE){
+        // Reset to the asset texture before applying a new style to a reused component.
+        Mesh->SetMaterial(Skin,Model->GetMaterials()[Skin].MaterialInterface);
+        if((Variant&1u)!=0){
+            if(auto* Alternate=LoadObject<UTexture2D>(nullptr,TEXT("/Game/Rigs/Rook/T_Rook_Alt"))){
+                if(auto* Face=Mesh->CreateDynamicMaterialInstance(Skin))
+                    Face->SetTextureParameterValue(TEXT("Fabric"),Alternate);
+            }
+        }
+    }
+    UE_LOG(LogTemp,Display,TEXT("ROOK dressed %s style=%u team=%d bones=%d slots=%d"),
+        *Model->GetName(),Variant,Team,Mesh->GetNumBones(),Mesh->GetNumMaterials());
+}
+} // namespace ArenaOpponent

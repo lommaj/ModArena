@@ -90,7 +90,7 @@ try {
     $build=Join-Path $EngineRoot 'Engine\Build\BatchFiles\Build.bat'
     & $build ModArenaEditor Win64 Development "-Project=$project" -WaitMutex -NoHotReloadFromIDE "-UbaRootDir=$job\UBA" -MaxParallelActions=6 *> "$job\EditorBuild.log"
     if($LASTEXITCODE -ne 0){ Get-Content "$job\EditorBuild.log" -Tail 15; throw "Snapshot editor build failed. See $job\EditorBuild.log" }
-    & $uat BuildCookRun -skipbuildeditor "-project=$project" -installed -platform=Win64 -clientconfig=Development -build -cook -stage -pak -iostore -package -archive "-archivedirectory=$job\Archive" "-map=/Engine/Maps/Entry" -unattended -noP4 -utf8output -NoCompileUAT "-ubtargs=-UbaRootDir=$job\UBA -MaxParallelActions=6 -NoHotReloadFromIDE" *> $log
+    & $uat BuildCookRun -skipbuildeditor "-project=$project" -installed -platform=Win64 -clientconfig=Development -build -cook -stage -pak -iostore -package -archive "-archivedirectory=$job\Archive" "-map=/Engine/Maps/Entry" -unattended -noP4 -utf8output -NoCompileUAT "-ubtargs=-UbaRootDir=$job\UBA -MaxParallelActions=6 -NoHotReloadFromIDE -WaitMutex" *> $log
     if($LASTEXITCODE -ne 0){Get-Content $log -Tail 18; throw "UAT failed ($LASTEXITCODE). See $log"}
 } finally {
     Pop-Location
@@ -113,7 +113,8 @@ foreach($map in 'Sunlock','Cableworks'){
 $windows=Split-Path -Parent $gameRoot
 if(!(Test-Path -LiteralPath "$windows\ModArena.exe")){throw 'Missing Windows bootstrap executable'}
 $entries=[ordered]@{
-    'Play ModArena'='ArenaMode?Arena=PumpHouse?Profile=Foundry'
+    'Play ModArena'='ArenaMode?Arena=PumpHouse?Profile=Foundry?Front=Setup'
+    'Play Private'='ArenaMode?Arena=PumpHouse?Profile=Foundry?Front=Setup'
     'Play Spillway'='ArenaMode?Arena=Spillway?Profile=Orbit'
     'Play Surge'='SurgeMode?Profile=Surge'
     'Play Sunlock'='RelayMode?Arena=Sunlock?Mode=CTF?Profile=Foundry'
@@ -121,12 +122,17 @@ $entries=[ordered]@{
     'Play Salt Run'='SaltRunMode?Arena=Saltworks?Mode=SALTRUN?Profile=Foundry'
     'Open Lab'='GoreLab'
 }
+# The standard launch is restricted to loopback. The separate LAN client
+# picks its own network interface and does not offer the hosting action.
+$localOptions=' -LocalSession -MULTIHOME=127.0.0.1 -port=17866'
 foreach($entry in $entries.GetEnumerator()){
     $command='start "" "%~dp0ModArena.exe" "/Engine/Maps/Entry?game=/Script/ModArena.'+$entry.Value+'" -windowed -ResX=1440 -ResY=810 -NoSplash'
+    if($entry.Key -eq 'Play ModArena'){$command+=$localOptions}
+    if($entry.Key -eq 'Play Private'){$command+=' -PrivateClient'}
     @('@echo off',$command) | Set-Content -LiteralPath "$windows\$($entry.Key).cmd" -Encoding ascii
 }
 $launcher4K='start "" "%~dp0Archive\Windows\ModArena.exe" "/Engine/Maps/Entry?game=/Script/ModArena.'+$entries['Play ModArena']+'" -windowed -ResX=3840 -ResY=2160 -NoSplash'
-@('@echo off',$launcher4K) | Set-Content -LiteralPath "$job\Play ModArena 4K.cmd" -Encoding ascii
+@('@echo off',($launcher4K+$localOptions)) | Set-Content -LiteralPath "$job\Play ModArena 4K.cmd" -Encoding ascii
 Get-ChildItem -LiteralPath $windows -File -Recurse | Sort-Object FullName | ForEach-Object {
     "$((Get-FileHash -LiteralPath $_.FullName).Hash) $([io.path]::GetRelativePath($job,$_.FullName))"
 } | Set-Content "$job\archive-sha256.txt"

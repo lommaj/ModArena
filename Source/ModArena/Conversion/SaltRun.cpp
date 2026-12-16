@@ -43,7 +43,7 @@ void ASaltRunState::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLif
 void ASaltRunner::ChooseKit_Implementation(int32 Index)
 {
     auto* State=GetWorld()->GetGameState<ASaltRunState>();
-    if(!State || State->Flow.Phase!="Buy" || State->Flow.Expired(State->GetServerWorldTimeSeconds()) || State->Winner>=0 || Index<0 || Index>2){
+    if(!State || State->bLobbyOpen || State->Flow.Phase!="Buy" || State->Flow.Expired(State->GetServerWorldTimeSeconds()) || State->Winner>=0 || Index<0 || Index>2){
 #if WITH_EDITOR
         if(State && State->Flow.Phase=="Live" && FParse::Param(FCommandLine::Get(),TEXT("ShopProof"))){
             UE_LOG(LogTemp,Display,TEXT("SHOP denied index=%d phase=Live kit=%d credits=%d"),Index,Kit,Credits);
@@ -63,7 +63,7 @@ void ASaltRunner::Tick(float Dt)
     Super::Tick(Dt);
     auto* PC=Cast<APlayerController>(GetController());
     auto* State=GetWorld()->GetGameState<ASaltRunState>();
-    if(!State || !PC || !PC->IsLocalController() || bMenu) return;
+    if(!State || State->bLobbyOpen || !PC || !PC->IsLocalController() || bMenu) return;
     if(State->Flow.Phase=="Buy"){
         if(PC->WasInputKeyJustPressed(EKeys::One)) ChooseKit(0);
         if(PC->WasInputKeyJustPressed(EKeys::Two)) ChooseKit(1);
@@ -124,7 +124,7 @@ bool ASaltRunMode::UseAlternateStart(AArenaRunner* Player,FVector& Location) con
 
 bool ASaltRunMode::AllowContact(AArenaRunner* Player) const
 {
-    return Board()->Flow.Phase=="Live" && !Board()->Flow.Expired(Board()->GetServerWorldTimeSeconds());
+    return !Match->bLobbyOpen && Board()->Flow.Phase=="Live" && !Board()->Flow.Expired(Board()->GetServerWorldTimeSeconds());
 }
 
 int32 ASaltRunMode::PlayerContact(AArenaRunner* Player,bool Heavy) const
@@ -142,7 +142,7 @@ bool ASaltRunMode::CanCross(AArenaRunner* Player) const
 
 void ASaltRunMode::RosterChanged()
 {
-    if(!Match || Match->Winner>=0) return;
+    if(!Match || Match->bLobbyOpen || Match->Winner>=0) return;
     bool Seen[2]={};
     for(const auto& P:Players){
         if(auto* Card=P->Scorecard(); Card && (Card->Team==0 || Card->Team==1)) Seen[Card->Team]=true;
@@ -210,7 +210,7 @@ void ASaltRunMode::AdvanceMode(float Dt)
 {
     auto* State=Board();
     if(bNetProof && FParse::Param(FCommandLine::Get(),TEXT("TeamHandoff")) && Dt<1.f) return;
-    if(State->Flow.Phase!="Live") return;
+    if(State->bLobbyOpen || State->Flow.Phase!="Live") return;
     bool Alive[2]={},Inside[2][2]={};
     for(const auto& P:Players){
         if(!P->Scorecard()) continue;
@@ -238,7 +238,8 @@ void ASaltHUD::DrawHUD()
     Super::DrawHUD();
     auto* Player=Cast<ASaltRunner>(GetOwningPawn());
     auto* State=GetWorld()->GetGameState<ASaltRunState>();
-    if(!Canvas || !Player || !Player->Scorecard() || Player->bMenu || Player->bCleanView || !State || State->Winner>=0) return;
+    if(!Canvas || !Player || !Player->Scorecard() || Player->bMenu || Player->bCleanView || !State || State->bLobbyOpen || State->Winner>=0) return;
+    if(State->bFromLobby && (Player->bFrontTravel || (PlayerOwner && PlayerOwner->IsInputKeyDown(EKeys::Tab)))) return;
     const float Scale=FMath::Min(Canvas->SizeX/1440.f,Canvas->SizeY/810.f);
     const bool Attack=Player->Scorecard()->Team==State->Attacking;
     const TCHAR* Kits[]={TEXT("SPARK"),TEXT("WAVE"),TEXT("PRISM")};

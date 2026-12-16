@@ -1,0 +1,98 @@
+#pragma once
+#include "CoreMinimal.h"
+#include "Components/ActorComponent.h"
+#include "Engine/NetSerialization.h"
+#include "ArenaGear.generated.h"
+
+namespace ArenaGear { FVector Point(const FString& Map,int32 Index); }
+class AArenaRunner;
+class AArenaState;
+class AArenaHUD;
+class UProceduralMeshComponent;
+class UStaticMeshComponent;
+class USkeletalMeshComponent;
+
+USTRUCT()
+struct FArenaGearState
+{
+    GENERATED_BODY()
+    UPROPERTY() uint32 Life=0;
+    UPROPERTY() uint32 Ack=0;
+    UPROPERTY() uint16 Owned=1;
+    UPROPERTY() uint8 Charge[9]={};
+    UPROPERTY() uint8 Selected=0;
+    UPROPERTY() uint8 Previous=0;
+    UPROPERTY() uint8 Armor=0;
+};
+
+// An owner-only inventory. Public equipment presentation is a separate concern.
+UCLASS()
+class UArenaGear : public UActorComponent
+{
+    GENERATED_BODY()
+public:
+    UArenaGear();
+    static void ResetFor(AArenaRunner* Hero);
+    static int32 Absorb(AArenaRunner* Hero,int32 Damage);
+    static bool Draw(AArenaHUD* HUD,AArenaRunner* Hero,const AArenaState* State);
+    int32 Charges(uint8 Slot) const;
+    static bool Commit(AArenaRunner* Hero);
+    void SelectForBot(double Distance);
+    static float Delay(const AArenaRunner* Hero,bool Heavy);
+    uint8 DisplaySlot() const {return Local.Selected;}
+    uint8 ConfirmedSlot() const {return Equipped;}
+    virtual void TickComponent(float Dt,ELevelTick Type,FActorComponentTickFunction* Fn) override;
+    virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& Out) const override;
+private:
+    friend class UArenaGearPool;
+    UPROPERTY(Replicated) uint8 Equipped=0;
+    TWeakObjectPtr<UProceduralMeshComponent> Attachment;
+    uint8 Worn=255;
+    bool Watching=false;
+    void UpdatePresentation(AArenaRunner* Hero,AArenaState* State,float Dt);
+    bool Grant(uint8 Slot);
+    UPROPERTY(ReplicatedUsing=ReceiveInventory) FArenaGearState Inventory;
+    UFUNCTION() void ReceiveInventory();
+    UFUNCTION(Server,Reliable) void ServerSelect(uint8 Slot,uint32 Life,uint32 Request);
+    FArenaGearState Local;
+    uint32 RequestId=0;
+    uint8 Recent=0;
+    float CueLeft=0;
+    uint8 ArmorGained=0;
+    float ArmorCue=0;
+};
+
+UCLASS()
+class UArenaGearPool : public UActorComponent
+{
+    GENERATED_BODY()
+public:
+    UArenaGearPool();
+    bool BotDetour(AArenaRunner* Hero,FVector& Goal) const;
+    void PresentPulse(AArenaRunner* Source,FVector From,FVector End,FVector Normal,bool Burst,uint8 Origin=255);
+    virtual void TickComponent(float Dt,ELevelTick Type,FActorComponentTickFunction* Fn) override;
+    virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& Out) const override;
+private:
+    UPROPERTY(Replicated) uint16 Available=0;
+    UPROPERTY(Replicated) bool bArmorAvailable=false;
+    UPROPERTY(Transient) TArray<TObjectPtr<UProceduralMeshComponent>> Items;
+    UPROPERTY(Transient) TObjectPtr<UStaticMeshComponent> ArmorItem;
+    float Refill[9]={};
+    bool Active=false;
+    UFUNCTION(NetMulticast,Unreliable) void ShowPulse(FVector_NetQuantize10 From,FVector_NetQuantize10 End,FVector_NetQuantizeNormal Normal,uint8 Style,bool Burst);
+    void UpdatePulseArt(float Dt,bool Stop);
+    TSharedPtr<struct FArenaPulseCloud> Pulses;
+    void UpdateBotGear(AArenaState* State);
+    TArray<TWeakObjectPtr<UProceduralMeshComponent>> BotItems;
+#if WITH_EDITOR
+    void CheckGear(AArenaState* State,float Dt);
+    void CheckArmor(AArenaState* State,float Dt);
+    int32 ArmorStep=0;
+    float ArmorTime=0;
+    TSharedPtr<struct FArenaGearProbe> Probe;
+#endif
+};
+
+// Uses the same ring and crystal profiles as the player's camera model.
+UProceduralMeshComponent* CreateArenaCore(AArenaState* State,uint8 Slot);
+UProceduralMeshComponent* AttachArenaCore(AArenaState* State,USkeletalMeshComponent* Rig,uint8 Slot,int32 Kit);

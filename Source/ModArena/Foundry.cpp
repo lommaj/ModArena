@@ -1,4 +1,5 @@
 #include "ArenaMode.h"
+#include "ArenaGear.h"
 #include "ArenaInstance.h"
 #include "RenderUtils.h"
 #include "GoreLab.h"
@@ -27,6 +28,7 @@ AArenaMode::AArenaMode()
 
 AArenaState::AArenaState()
 {
+    CreateDefaultSubobject<UArenaGearPool>(TEXT("GearPool"));
     SetNetUpdateFrequency(30.f);
     LoadEnvironment();
     Block=ConstructorHelpers::FObjectFinder<UStaticMesh>(TEXT("/Game/Foundry/SM_Panel")).Object;
@@ -115,19 +117,34 @@ void AArenaMode::BeginPlay()
             Match->Rules.Switches=Mask;
         else Match->Notice=TEXT("Invalid gameplay switches. Defaults restored.");
     }
+    const FString Front=UGameplayStatics::ParseOption(OptionsString,TEXT("Front"));
+    Match->bHumansOnly=GetNetMode()==NM_DedicatedServer && FParse::Param(FCommandLine::Get(),TEXT("HumansOnly"));
+    const bool Setup=Front=="Setup" && GetNetMode()==NM_Standalone;
+    Match->bLobbyOpen=Setup || (Front=="Room" && (GetNetMode()==NM_ListenServer || GetNetMode()==NM_DedicatedServer));
+    Match->bFromLobby=Match->bLobbyOpen || Front=="Match";
+    if(Setup) Match->FreeRun=true;
     ConfigureMatch();
+    if(Match->bFromLobby){
+        if(auto* Instance=GetGameInstance<UArenaInstance>()) Instance->bDesktopLobby=true;
+        const int Goal=UGameplayStatics::GetIntOption(OptionsString,TEXT("Target"),0);
+        if(Goal>=1 && Goal<=30 && !Match->FreezeGame() && Match->Playlist!="SALTRUN") Match->Rules.Goal=Goal;
+        if(!Match->FreeRun && !Match->FreezeGame() && Match->Playlist!="SALTRUN")
+            Match->TimeLimit=FMath::Clamp(UGameplayStatics::GetIntOption(OptionsString,TEXT("TimeLimit"),600),0,86400);
+        Match->Warmup=Match->FreeRun?0:3;
+        UE_LOG(LogTemp,Display,TEXT("FRONT stage=%s mode=%s arena=%s goal=%d bits=%d"),*Front,*Match->Playlist,*Match->Layout,Match->Rules.Goal,Match->Rules.Switches);
+    }
     BuildRoom();
     Match->OnFlags();
     Match->InstallPane();
     UE_LOG(LogTemp,Display,TEXT("LOCATION %s practice=%d"),*Match->Layout,Match->FreeRun);
-    BeginStats();
+    if(!Setup) BeginStats();
     if(GetNetMode()==NM_DedicatedServer && FParse::Param(FCommandLine::Get(),TEXT("ArenaDirectory"))){
         ListingPort=7777;
         FParse::Value(FCommandLine::Get(),TEXT("port="),ListingPort);
         FParse::Value(FCommandLine::Get(),TEXT("ArenaMaxPlayers="),ListingLimit);
         if(ListingPort<1024 || ListingPort>65535) ListingPort=0;
     }
-    StartLifecycle();
+    if(!Match->bLobbyOpen && (!Match->bFromLobby || Match->FreeRun)) StartLifecycle();
     Match->Ready=true;
     Match->ForceNetUpdate();
     for(auto It=GetWorld()->GetPlayerControllerIterator();It;++It) AddRunner(It->Get());
@@ -156,7 +173,7 @@ void AArenaMode::BuildRoom_Implementation()
 
 void AArenaState::AddOpponent(FVector Start)
 {
-    if(!FreeRun && !TeamGame()) Opponents.Add(Start);
+    if(!bHumansOnly && !FreeRun && !TeamGame()) Opponents.Add(Start);
 }
 
 void AArenaState::BuildGeometry()

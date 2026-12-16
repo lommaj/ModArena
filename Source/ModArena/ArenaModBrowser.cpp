@@ -1,0 +1,471 @@
+#include "ArenaModBrowser.h"
+#include "ModManifest.h"
+#include "Dom/JsonObject.h"
+#include "HAL/FileManager.h"
+#include "HttpModule.h"
+#include "Interfaces/IHttpRequest.h"
+#include "Interfaces/IHttpResponse.h"
+#include "Misc/FileHelper.h"
+#include "Misc/Paths.h"
+#include "Misc/SecureHash.h"
+#include "Serialization/JsonReader.h"
+#include "Serialization/JsonSerializer.h"
+#if WITH_DEV_AUTOMATION_TESTS
+#include "Misc/AutomationTest.h"
+#include "Misc/ScopeExit.h"
+#endif
+
+namespace CommunityProfiles
+{
+constexpr int32 MaxBytes=65536;
+constexpr TCHAR Suffix[]=TEXT(".profile.json");
+
+#if WITH_DEV_AUTOMATION_TESTS
+static FString TestFolder;
+#endif
+
+static FString Folder()
+{
+#if WITH_DEV_AUTOMATION_TESTS
+    if(!TestFolder.IsEmpty()) return TestFolder;
+#endif
+    return FPaths::ProjectSavedDir()/TEXT("CommunityMods");
+}
+
+static bool Segment(const FString& Part,bool Dots)
+{
+    if(Part.IsEmpty() || Part.Len()>128 || Part.StartsWith(TEXT(".")) || Part.EndsWith(TEXT(".")) ||
+        Part.Contains(TEXT(".."))) return false;
+    for(TCHAR C:Part){
+        if((C>='A' && C<='Z') || (C>='a' && C<='z') || (C>='0' && C<='9') ||
+            C=='-' || C=='_' || (Dots && C=='.')) continue;
+        return false;
+    }
+    return true;
+}
+
+static bool SafeId(const FString& Id)
+{
+    if(Id.Len()>40 || !Segment(Id,false) || Id.StartsWith(TEXT("Community_"))) return false;
+    const FString Upper=Id.ToUpper();
+    if(Upper=="CON" || Upper=="PRN" || Upper=="AUX" || Upper=="NUL" ||
+       Upper=="FOUNDRY" || Upper=="ORBIT" || Upper=="SURGE" || Upper=="SALTRUN") return false;
+    if(Upper.Len()==4 && (Upper.StartsWith(TEXT("COM")) || Upper.StartsWith(TEXT("LPT"))) &&
+        FChar::IsDigit(Upper[3])) return false;
+    return true;
+}
+
+// Build a fresh HTTPS URL from allowlisted path components. Never forward
+// credentials, host, query parameters or fragments from a pasted URL.
+static bool RawUrl(FString Input,FString& Raw)
+{
+    Raw.Reset();
+    Input.TrimStartAndEndInline();
+    if(Input.Len()>1024 || !Input.RemoveFromStart(TEXT("https://github.com/"),ESearchCase::IgnoreCase)) return false;
+    Input.RemoveFromEnd(TEXT("/"));
+    TArray<FString> Parts;
+    Input.ParseIntoArray(Parts,TEXT("/"),false);
+    if(Parts.Num()<2 || Parts.Num()>20 || Parts[0].Len()>39 || !Segment(Parts[0],false)) return false;
+    if(Parts.Num()==2) Parts[1].RemoveFromEnd(TEXT(".git"));
+    for(int32 I=1;I<Parts.Num();++I) if(!Segment(Parts[I],true)) return false;
+    if(Parts.Num()==2){
+        Parts.Append({TEXT("HEAD"),TEXT("modarena.json")});
+    }else{
+        if(Parts.Num()<5 || Parts[2]!="blob" || !Parts.Last().EndsWith(TEXT(".json"))) return false;
+        Parts.RemoveAt(2);
+    }
+    Raw=TEXT("https://raw.githubusercontent.com/")+FString::Join(Parts,TEXT("/"));
+    return true;
+}
+
+static bool Version(const FString& Text)
+{
+    TArray<FString> Parts;
+    Text.ParseIntoArray(Parts,TEXT("."),false);
+    if(Parts.Num()!=3) return false;
+    for(const auto& Part:Parts){
+        if(Part.IsEmpty() || Part.Len()>6 || (Part.Len()>1 && Part[0]=='0')) return false;
+        for(TCHAR C:Part) if(C<'0' || C>'9') return false;
+    }
+    return true;
+}
+
+static bool TextField(const FJsonObject& Obj,const TCHAR* Name,FString& Value)
+{
+    if(!Obj.HasTypedField<EJson::String>(Name) || !Obj.TryGetStringField(Name,Value) ||
+       Value.TrimStartAndEnd().IsEmpty() || Value.Len()>512) return false;
+    for(TCHAR C:Value){
+        if(C<32 || C==127 || (C>=0x2028 && C<=0x202e) || (C>=0x2066 && C<=0x2069)) return false;
+    }
+    return true;
+}
+
+// A JSON object normally collapses duplicate keys. Reject those before
+// deserialization and retain decimal spellings for the canonical rules hash.
+static bool ReadTokens(const FString& Text,TMap<FString,FString>& Literals)
+{
+    TArray<TSet<FString>> Keys;
+    auto Reader=TJsonReaderFactory<>::Create(Text);
+    EJsonNotation Token;
+    while(Reader->ReadNext(Token)){
+        if(Token==EJsonNotation::Error) return false;
+        if(Token==EJsonNotation::ObjectEnd || Token==EJsonNotation::ArrayEnd){
+            if(Keys.IsEmpty()) return false;
+            Keys.Pop();
+            continue;
+        }
+        const FString& Name=Reader->GetIdentifier();
+        if(!Keys.IsEmpty() && !Name.IsEmpty()){
+            if(Keys.Last().Contains(Name)) return false;
+            Keys.Last().Add(Name);
+        }
+        if(Token==EJsonNotation::ObjectStart || Token==EJsonNotation::ArrayStart){
+            if(Keys.Num()>=3) return false;
+            Keys.AddDefaulted();
+        }else if(Token==EJsonNotation::Number){
+            const FString Literal=Reader->GetValueAsNumberString();
+            if(Literal.IsEmpty() || Literal.Len()>24) return false;
+            for(TCHAR C:Literal) if((C<'0' || C>'9') && C!='.') return false;
+            Literals.Add(Name,Literal);
+        }
+    }
+    return Keys.IsEmpty() && Reader->GetErrorMessage().IsEmpty();
+}
+
+struct FRecipe
+{
+    FString Id,Pin,Author,Rights,Ini,Summary;
+    bool Parse(const FString& Text,FString& Error)
+    {
+        Error=TEXT("Expected a small API 1 rules recipe with unique fields.");
+        if(Text.IsEmpty() || Text.Len()>MaxBytes || FTCHARToUTF8(*Text,Text.Len()).Length()>MaxBytes) return false;
+        for(TCHAR C:Text) if(!C) return false;
+        TMap<FString,FString> Literals;
+        if(!ReadTokens(Text,Literals)) return false;
+        TSharedPtr<FJsonObject> Doc;
+        if(!FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(Text),Doc) || !Doc || Doc->Values.Num()!=7 ||
+           !Doc->HasTypedField<EJson::Number>(TEXT("api")) || Doc->GetNumberField(TEXT("api"))!=1.) return false;
+        Error=TEXT("Check the profile ID, exact version, author and rights. Built-in IDs are reserved.");
+        if(!TextField(*Doc,TEXT("id"),Id) || !SafeId(Id) || !TextField(*Doc,TEXT("version"),Pin) ||
+           !Version(Pin) || !TextField(*Doc,TEXT("author"),Author) || !TextField(*Doc,TEXT("rights"),Rights)) return false;
+
+        Error=TEXT("Use no dependencies or Foundry 1.0.0 only.");
+        const TArray<TSharedPtr<FJsonValue>>* Dependencies=nullptr;
+        if(!Doc->TryGetArrayField(TEXT("dependencies"),Dependencies) || !Dependencies || Dependencies->Num()>1) return false;
+        TMap<FString,FString> Rules;
+        if(!Dependencies->IsEmpty()){
+            const TSharedPtr<FJsonObject>* Dep=nullptr;
+            FString Name,Required;
+            if(!(*Dependencies)[0]->TryGetObject(Dep) || !Dep || !Dep->IsValid() || (*Dep)->Values.Num()!=2 ||
+               !TextField(**Dep,TEXT("id"),Name) || !Name.Equals(TEXT("Foundry"),ESearchCase::IgnoreCase) ||
+               !TextField(**Dep,TEXT("version"),Required) || Required!="1.0.0") return false;
+            FString Base,Info,Reason;
+            Error=TEXT("The bundled Foundry 1.0.0 profile is unavailable.");
+            if(!FModManifest::Resolve(TEXT("Foundry"),Base,Info,Reason) ||
+                !Info.StartsWith(TEXT("foundry@1.0.0 rules="))) return false;
+            TArray<FString> Lines;
+            Base.ParseIntoArrayLines(Lines);
+            for(const auto& Line:Lines){
+                FString Key,Value;
+                if(Line.Split(TEXT("="),&Key,&Value)) Rules.Add(Key,Value);
+            }
+            Summary=TEXT("foundry@1.0.0 -> ");
+        }
+
+        Error=TEXT("Only the ten numeric Arena rules are supported.");
+        const TSharedPtr<FJsonObject>* Settings=nullptr;
+        if(!Doc->TryGetObjectField(TEXT("rules"),Settings) || !Settings || !Settings->IsValid() ||
+           (*Settings)->Values.IsEmpty()) return false;
+        struct FLimit { const TCHAR* Key; double Min,Max; };
+        static const FLimit Limits[]={
+            {TEXT("Speed"),350,1600},{TEXT("Gravity"),.5,4},{TEXT("JumpSpeed"),300,1100},
+            {TEXT("AirAccel"),.2,6},{TEXT("GroundAccel"),3,25},{TEXT("Friction"),1,12},
+            {TEXT("Fov"),80,125},{TEXT("Spray"),.1,3},{TEXT("Goal"),1,99},{TEXT("BotDelay"),.7,8}
+        };
+        for(const auto& Item:(*Settings)->Values){
+            const FString Name(Item.Key.ToView());
+            const FLimit* Limit=nullptr;
+            for(const auto& Candidate:Limits) if(Name.Equals(Candidate.Key,ESearchCase::CaseSensitive)){Limit=&Candidate;break;}
+            if(!Limit || Item.Value->Type!=EJson::Number || !Literals.Contains(Name)) return false;
+            const double Value=Item.Value->AsNumber();
+            if(!FMath::IsFinite(Value) || Value<Limit->Min || Value>Limit->Max ||
+                (Name=="Goal" && Value!=FMath::FloorToDouble(Value))){
+                Error=TEXT("Invalid range or precision for ")+Name+TEXT(".");
+                return false;
+            }
+            Rules.Add(Name,Literals.FindChecked(Name));
+        }
+        TArray<FString> Names;
+        Rules.GetKeys(Names);
+        Names.Sort();
+        Ini=TEXT("[Arena]\n");
+        for(const FString& Key:Names) Ini+=Key+TEXT("=")+Rules.FindChecked(Key)+TEXT("\n");
+        Summary+=TEXT("community_")+Id.ToLower()+TEXT("@")+Pin+TEXT(" rules=")+FMD5::HashAnsiString(*Ini);
+        Error.Reset();
+        return true;
+    }
+};
+
+struct FBody
+{
+    TArray<uint8> Bytes;
+    bool Overflow=false;
+    void Append(void* Data,int64& Count)
+    {
+        if(Overflow || Count<0 || Count>MaxBytes-Bytes.Num()){
+            Overflow=true;
+            Count=0;
+            return;
+        }
+        if(Count) Bytes.Append(static_cast<const uint8*>(Data),int32(Count));
+    }
+    bool Decode(FString& Out) const
+    {
+        if(Overflow || Bytes.IsEmpty() || Bytes.Contains(0)) return false;
+        int32 Start=Bytes.Num()>=3 && Bytes[0]==0xef && Bytes[1]==0xbb && Bytes[2]==0xbf?3:0;
+        if(Start==Bytes.Num()) return false;
+        FUTF8ToTCHAR Decoded(reinterpret_cast<const ANSICHAR*>(Bytes.GetData()+Start),Bytes.Num()-Start);
+        Out=FString(Decoded.Length(),Decoded.Get());
+        const FTCHARToUTF8 Check(*Out);
+        return Check.Length()==Bytes.Num()-Start && FMemory::Memcmp(Check.Get(),Bytes.GetData()+Start,Check.Length())==0;
+    }
+};
+
+static bool PathFor(const FString& Id,FString& Path)
+{
+    if(!SafeId(Id) || IFileManager::Get().IsSymlink(*Folder())) return false;
+    Path=Folder()/(Id+Suffix);
+    return !IFileManager::Get().IsSymlink(*Path);
+}
+
+static bool Read(const FString& Id,FRecipe& Parsed,FString& Error)
+{
+    Error=TEXT("Missing or unsafe community profile.");
+    FString Path,Text;
+    if(!PathFor(Id,Path)) return false;
+    TUniquePtr<FArchive> File(IFileManager::Get().CreateFileReader(*Path,FILEREAD_Silent));
+    if(!File || File->TotalSize()<1 || File->TotalSize()>MaxBytes) return false;
+    FBody Data;
+    Data.Bytes.SetNumUninitialized(int32(File->TotalSize()));
+    File->Serialize(Data.Bytes.GetData(),Data.Bytes.Num());
+    if(File->IsError() || !Data.Decode(Text) || !Parsed.Parse(Text,Error)) return false;
+    if(!Parsed.Id.Equals(Id,ESearchCase::IgnoreCase)){
+        Error=TEXT("Recipe ID does not match its filename.");
+        return false;
+    }
+    return true;
+}
+}
+
+void FModBrowser::Refresh()
+{
+    using namespace CommunityProfiles;
+    Installed.Reset();
+    if(IFileManager::Get().IsSymlink(*Folder())) return;
+    TArray<FString> Files;
+    IFileManager::Get().FindFiles(Files,*(Folder()/(FString(TEXT("*"))+Suffix)),true,false);
+    Files.Sort();
+    for(const auto& File:Files){
+        const FString Id=File.LeftChop(UE_ARRAY_COUNT(Suffix)-1);
+        FRecipe Parsed;
+        FString Error;
+        if(Read(Id,Parsed,Error)) Installed.Add(Parsed.Id);
+    }
+}
+
+void FModBrowser::Stage(const FString& Recipe)
+{
+    PendingId.Reset();
+    PendingRecipe.Reset();
+    CommunityProfiles::FRecipe Parsed;
+    if(!Parsed.Parse(Recipe,Message)) return;
+    PendingId=Parsed.Id;
+    PendingRecipe=Recipe;
+    Message=FString::Printf(TEXT("%s  v%s  by %s  |  %s"),*Parsed.Id,*Parsed.Pin,*Parsed.Author,*Parsed.Rights);
+}
+
+void FModBrowser::Fetch(const FString& Url)
+{
+    using namespace CommunityProfiles;
+    if(Busy) return;
+    PendingId.Reset();
+    PendingRecipe.Reset();
+    FString Raw;
+    if(!RawUrl(Url,Raw)){
+        Message=TEXT("Paste a public https://github.com/owner/repo link or a GitHub blob JSON link.");
+        return;
+    }
+    auto Request=FHttpModule::Get().CreateRequest();
+    Request->SetVerb(TEXT("GET"));
+    Request->SetURL(Raw);
+    Request->SetHeader(TEXT("Accept"),TEXT("application/json, text/plain"));
+    Request->SetTimeout(15.f);
+    Request->SetDelegateThreadPolicy(EHttpRequestDelegateThreadPolicy::CompleteOnGameThread);
+    auto Buffer=MakeShared<FBody,ESPMode::ThreadSafe>();
+    if(!Request->SetResponseBodyReceiveStreamDelegateV2(FHttpRequestStreamDelegateV2::CreateLambda(
+        [Buffer](void* Data,int64& Count){Buffer->Append(Data,Count);}))){
+        Message=TEXT("This platform cannot receive a size-limited download.");
+        return;
+    }
+    TWeakPtr<FModBrowser> Weak=AsShared();
+    Request->OnProcessRequestComplete().BindLambda([Weak,Buffer,Raw](FHttpRequestPtr,FHttpResponsePtr Response,bool Ok){
+        auto Browser=Weak.Pin();
+        if(!Browser) return;
+        Browser->Busy=false;
+        FString Text;
+        if(Buffer->Overflow) Browser->Message=TEXT("Recipe exceeds 64 KiB.");
+        else if(!Ok || !Response || Response->GetResponseCode()!=200 || Response->GetEffectiveURL()!=Raw)
+            Browser->Message=TEXT("Cannot read a public recipe. Check the JSON link or repository root modarena.json.");
+        else if(!Buffer->Decode(Text)) Browser->Message=TEXT("Expected a UTF-8 JSON recipe.");
+        else Browser->Stage(Text);
+    });
+    Busy=true;
+    Message=TEXT("Checking public rules recipe...");
+    if(!Request->ProcessRequest()){
+        Busy=false;
+        Message=TEXT("Could not start the GitHub request.");
+    }
+}
+
+void FModBrowser::Install()
+{
+    using namespace CommunityProfiles;
+    if(Busy || PendingId.IsEmpty()) return;
+    FRecipe Parsed;
+    FString Path;
+    if(!Parsed.Parse(PendingRecipe,Message) || Parsed.Id!=PendingId || !PathFor(PendingId,Path)){
+        PendingId.Reset();
+        PendingRecipe.Reset();
+        Message=TEXT("Cannot install this recipe. Check its ID and user folder.");
+        return;
+    }
+    auto& Files=IFileManager::Get();
+    if(Files.FileExists(*Path)){
+        Message=TEXT("This ID is already installed. Remove it before replacing it.");
+        return;
+    }
+    if(!Files.MakeDirectory(*Folder(),true) || !FFileHelper::SaveStringToFile(PendingRecipe,*Path,
+        FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM,&Files,FILEWRITE_NoReplaceExisting)){
+        Message=TEXT("Cannot create the local rules file.");
+        return;
+    }
+    Message=TEXT("Installed ")+PendingId;
+    PendingRecipe.Reset();
+    PendingId.Reset();
+    Refresh();
+}
+
+void FModBrowser::Remove(const FString& Id)
+{
+    if(Busy) return;
+    FString Path;
+    if(!CommunityProfiles::PathFor(Id,Path) || !IFileManager::Get().Delete(*Path,true,false,true)){
+        Message=TEXT("Cannot remove this community profile.");
+        return;
+    }
+    Message=TEXT("Removed ")+Id;
+    Refresh();
+}
+
+bool FModBrowser::Resolve(const FString& Id,FString& Ini,FString& Summary,FString& Error)
+{
+    Ini.Reset();
+    Summary.Reset();
+    CommunityProfiles::FRecipe Parsed;
+    if(!CommunityProfiles::Read(Id,Parsed,Error)) return false;
+    Ini=Parsed.Ini;
+    Summary=Parsed.Summary;
+    return true;
+}
+
+
+#if WITH_DEV_AUTOMATION_TESTS
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FModBrowserTest,"ModArena.Workshop.CommunityProfiles",
+    EAutomationTestFlags::EditorContext|EAutomationTestFlags::ClientContext | EAutomationTestFlags::EngineFilter)
+
+bool FModBrowserTest::RunTest(const FString& Parameters)
+{
+    using namespace CommunityProfiles;
+    TestFolder=FPaths::ProjectSavedDir()/TEXT("Automation")/FGuid::NewGuid().ToString(EGuidFormats::Digits);
+    const FString Path=TestFolder/TEXT("Drift.profile.json");
+    ON_SCOPE_EXIT {
+        IFileManager::Get().Delete(*Path,false,false,true);
+        IFileManager::Get().DeleteDirectory(*TestFolder,false,false);
+        TestFolder.Reset();
+    };
+    FString Url,Fixture,Ini,Summary,Error;
+    if(!TestTrue(TEXT("Drift fixture available"),FFileHelper::LoadFileToString(Fixture,
+        *(FPaths::ProjectDir()/TEXT("Mods/Fixtures/Drift.profile.json"))))) return false;
+    TestTrue(TEXT("repository default branch"),RawUrl(TEXT("https://github.com/example/rules.git/"),Url) &&
+        Url=="https://raw.githubusercontent.com/example/rules/HEAD/modarena.json");
+    TestTrue(TEXT("nested blob path"),RawUrl(TEXT("https://github.com/example/rules/blob/main/demo/Drift.profile.json"),Url) &&
+        Url=="https://raw.githubusercontent.com/example/rules/main/demo/Drift.profile.json");
+    for(const TCHAR* Bad:{TEXT("http://github.com/a/b"),TEXT("https://github.com.evil.test/a/b"),
+        TEXT("https://github.com@evil.test/a/b"),TEXT("https://github.com/a/b?token=x"),
+        TEXT("https://github.com/a/b/blob/main/../x.json"),TEXT("https://github.com/a/b/blob/main/%2e%2e/x.json"),
+        TEXT("https://github.com/a/b/blob/main/plugin.dll"),TEXT("https://github.com/a/b/blob/main//x.json")}){
+        TestFalse(Bad,RawUrl(Bad,Url));
+    }
+    FBody Payload;
+    uint8 Byte=0;
+    int64 Size=MaxBytes+1;
+    Payload.Append(&Byte,Size);
+    TestTrue(TEXT("oversized stream stopped before copy"),Payload.Overflow && !Size && Payload.Bytes.IsEmpty());
+
+    const FString Minimal=TEXT("{\"api\":1,\"id\":\"Lite\",\"version\":\"1.0.0\",\"author\":\"Test\",")
+        TEXT("\"rights\":\"Local\",\"dependencies\":[],\"rules\":{\"Goal\":1}}");
+    FRecipe Standalone;
+    TestTrue(TEXT("standalone recipe"),Standalone.Parse(Minimal,Error) &&
+        Standalone.Ini==TEXT("[Arena]\nGoal=1\n"));
+    auto Browser=MakeShared<FModBrowser>();
+    auto Reject=[&](const TCHAR* Label,const FString& Data){
+        Browser->Stage(Data);
+        TestTrue(Label,Browser->PendingId.IsEmpty() && !Browser->Message.IsEmpty());
+    };
+    Reject(TEXT("unsupported API"),Minimal.Replace(TEXT("\"api\":1"),TEXT("\"api\":2")));
+    Reject(TEXT("duplicate fields"),Minimal.Replace(TEXT("\"Goal\":1"),TEXT("\"Goal\":4,\"Goal\":1")));
+    Reject(TEXT("native payload"),Minimal.Replace(TEXT("\"Goal\":1"),TEXT("\"dll\":\"plugin.dll\"")));
+    Reject(TEXT("fractional goal"),Minimal.Replace(TEXT("\"Goal\":1"),TEXT("\"Goal\":1.5")));
+    Reject(TEXT("numeric strings"),Minimal.Replace(TEXT("\"Goal\":1"),TEXT("\"Goal\":\"1\"")));
+    Reject(TEXT("speed bounds"),Fixture.Replace(TEXT("970"),TEXT("1601")));
+    Reject(TEXT("decimal notation"),Fixture.Replace(TEXT("970"),TEXT("9.7e2")));
+    Reject(TEXT("unapproved dependency"),Fixture.Replace(TEXT("Foundry"),TEXT("Orbit")));
+    Reject(TEXT("missing pinned version"),Fixture.Replace(TEXT("1.0.0"),TEXT("1.0.1")));
+    for(const TCHAR* Bad:{TEXT(".."),TEXT("../Unsafe"),TEXT("CON"),TEXT("com1"),TEXT("Foundry"),
+        TEXT("Orbit"),TEXT("Surge"),TEXT("Community_Nested"),TEXT("unsafe?Front=Match")}){
+        Reject(Bad,Fixture.Replace(TEXT("Drift"),Bad));
+    }
+    Browser->Stage(Fixture);
+    TestTrue(TEXT("review before writing"),Browser->PendingId=="Drift" && Browser->Message.Contains(TEXT("ModArena")) &&
+        Browser->Message.Contains(TEXT("1.0.0")) && !IFileManager::Get().FileExists(*Path));
+    Browser->Fetch(TEXT("file:///untrusted"));
+    TestTrue(TEXT("invalid fetch clears stale review"),!Browser->Busy && Browser->PendingId.IsEmpty());
+    Browser->Stage(Fixture);
+    Browser->Install();
+    TestTrue(TEXT("one installed recipe"),Browser->Installed.Num()==1 && Browser->Installed[0]=="Drift" &&
+        Browser->PendingId.IsEmpty());
+    FModBrowser Reloaded;
+    Reloaded.Refresh();
+    TestTrue(TEXT("survives fresh browser"),Reloaded.Installed.Contains(TEXT("Drift")));
+    TestTrue(TEXT("runtime manifest entry"),FModManifest::Resolve(TEXT("Community_Drift"),Ini,Summary,Error));
+    TestTrue(TEXT("canonical order and inheritance"),Ini==TEXT("[Arena]\nAirAccel=1.4\nBotDelay=2.2\nFov=106\n")
+        TEXT("Friction=6\nGoal=15\nGravity=1.55\nGroundAccel=11\nJumpSpeed=690\nSpeed=970\nSpray=2.25\n") &&
+        Summary.Contains(TEXT("foundry@1.0.0 -> community_drift@1.0.0 rules=")));
+    Browser->Stage(Fixture.Replace(TEXT("970"),TEXT("975")));
+    Browser->Install();
+    Browser->Remove(TEXT("../Drift"));
+    TestTrue(TEXT("no overwrite or path escape"),FModBrowser::Resolve(TEXT("Drift"),Ini,Summary,Error) &&
+        Ini.Contains(TEXT("Speed=970\n")));
+    if(IFileManager::Get().FileExists(*Path)){
+        TestTrue(TEXT("simulate local edit"),FFileHelper::SaveStringToFile(Minimal,*Path));
+        TestFalse(TEXT("reject changed identity"),FModBrowser::Resolve(TEXT("Drift"),Ini,Summary,Error));
+        TestTrue(TEXT("no partial result"),Ini.IsEmpty() && Summary.IsEmpty() && !Error.IsEmpty());
+    }
+    Reloaded.Remove(TEXT("Drift"));
+    TestTrue(TEXT("removal persists"),!IFileManager::Get().FileExists(*Path) && Reloaded.Installed.IsEmpty() &&
+        !FModManifest::Resolve(TEXT("Community_Drift"),Ini,Summary,Error));
+    TestTrue(TEXT("bundled profile intact"),FModManifest::Resolve(TEXT("Foundry"),Ini,Summary,Error) &&
+        Ini.Contains(TEXT("Speed=820\n")));
+    return true;
+}
+#endif

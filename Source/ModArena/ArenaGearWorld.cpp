@@ -1,0 +1,68 @@
+#include "ArenaGear.h"
+#include "ArenaMode.h"
+#include "Conversion/SaltRun.h"
+#include "GoreLab.h"
+#include "Components/SkeletalMeshComponent.h"
+#include "Engine/World.h"
+#include "GameFramework/PlayerController.h"
+#include "ProceduralMeshComponent.h"
+
+namespace ArenaWear
+{
+void Remove(TWeakObjectPtr<UProceduralMeshComponent>& Existing)
+{
+    if(auto* Item=Existing.Get()) Item->DestroyComponent();
+    Existing.Reset();
+}
+
+bool Visible(const AArenaState* S)
+{
+    return S && S->bFromLobby && S->Ready && !S->bLobbyOpen && S->Winner<0 && S->Alloy;
+}
+}
+
+void UArenaGear::UpdatePresentation(AArenaRunner* Hero,AArenaState* State,float Dt)
+{
+    if(!State || (!State->bFromLobby && !Attachment.IsValid() && !Watching)) return;
+    auto* PC=GetWorld()->GetFirstPlayerController();
+    const bool Viewed=PC && PC->IsLocalController() && PC->GetPawn()!=Hero && PC->GetViewTarget()==Hero;
+    if(Viewed || Watching) Hero->UpdateViewModel(State,Dt);
+    Watching=Viewed;
+    auto* Rig=Hero->GetMesh();
+    if(!ArenaWear::Visible(State) || !Hero->Scorecard() || (!Hero->Frozen && Hero->Health<=0) ||
+       !Rig || !Rig->GetSkeletalMeshAsset() || Rig->IsSimulatingPhysics()){
+        ArenaWear::Remove(Attachment);
+        return;
+    }
+    const auto* Salt=Cast<ASaltRunner>(Hero);
+    const int32 Kit=Salt?Salt->Kit:0;
+    const uint8 Visual=Salt?uint8(10+FMath::Clamp(Kit,0,2)):Equipped;
+    if(Attachment.IsValid() && (Attachment->GetAttachParent()!=Rig || Worn!=Visual))
+        ArenaWear::Remove(Attachment);
+    if(!Attachment.IsValid()){
+        Attachment=AttachArenaCore(State,Rig,Equipped,Kit);
+        Worn=Visual;
+    }
+}
+
+void UArenaGearPool::UpdateBotGear(AArenaState* State)
+{
+    // Snapshot-based arena opponents own impact rigs instead of runner pawns.
+    const auto* Mode=GetWorld()->GetAuthGameMode<AArenaMode>();
+    const auto& Rigs=Mode?Mode->Bots:State->RemoteBots;
+    const int32 Num=ArenaWear::Visible(State)?Rigs.Num():0;
+    for(int32 I=Num;I<BotItems.Num();++I) ArenaWear::Remove(BotItems[I]);
+    BotItems.SetNum(Num);
+    for(int32 I=0;I<Num;++I){
+        auto* Bot=Rigs[I].Get();
+        auto* Rig=IsValid(Bot)?Bot->Body.Get():nullptr;
+        const bool Down=!Mode && State->Snapshot.IsValidIndex(I) && State->Snapshot[I].Down;
+        auto& Part=BotItems[I];
+        if(Down || !IsValid(Rig) || Bot->Fallen || Rig->IsSimulatingPhysics()){
+            ArenaWear::Remove(Part);
+            continue;
+        }
+        if(Part.IsValid() && Part->GetAttachParent()!=Rig) ArenaWear::Remove(Part);
+        if(!Part.IsValid()) Part=AttachArenaCore(State,Rig,0,0);
+    }
+}

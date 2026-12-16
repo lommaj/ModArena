@@ -1,4 +1,7 @@
 #include "ArenaMode.h"
+#include "ArenaGear.h"
+#include "ArenaOpponent.h"
+#include "ArenaTeamBots.h"
 #include "ArenaInstance.h"
 #include "ModManifest.h"
 #include "GoreLab.h"
@@ -57,6 +60,9 @@ void AArenaState::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifet
     DOREPLIFETIME(AArenaState,Flags);
     DOREPLIFETIME(AArenaState,FreeRun);
     DOREPLIFETIME(AArenaState,Ready);
+    DOREPLIFETIME(AArenaState,bFromLobby);
+    DOREPLIFETIME(AArenaState,bHumansOnly);
+    DOREPLIFETIME(AArenaState,bLobbyOpen);
     DOREPLIFETIME(AArenaState,PaneBroken);
     DOREPLIFETIME(AArenaState,Warmup);
     DOREPLIFETIME(AArenaState,Winner);
@@ -140,6 +146,7 @@ AArenaRunner::AArenaRunner(const FObjectInitializer& Init)
  :Super(Init.SetDefaultSubobjectClass<UArenaMovement>(ACharacter::CharacterMovementComponentName))
 {
     GetCapsuleComponent()->InitCapsuleSize(34,88);
+    CreateDefaultSubobject<UArenaGear>(TEXT("Gear"));
     GetCapsuleComponent()->SetCollisionResponseToChannel(ECC_Visibility,ECR_Block);
     GetMesh()->SetSkeletalMesh(ConstructorHelpers::FObjectFinder<USkeletalMesh>(TEXT("/Game/Characters/Mannequins/Meshes/SKM_Manny_Simple")).Object);
     GetMesh()->SetRelativeLocationAndRotation({0,0,-88},FRotator(0,-90,0));
@@ -180,7 +187,10 @@ void AArenaRunner::ServerPulse_Implementation(bool Heavy)
     float Now=GetWorld()->GetTimeSeconds();
     if(!Mode || Now<LastAccepted || Health<=0) return;
     if(const auto* State=GetWorld()->GetGameState<AArenaState>(); State && State->BeamGame()) Heavy=true;
-    LastAccepted=Now+(Heavy?.65f:.14f);
+    const auto* MatchState=GetWorld()->GetGameState<AArenaState>();
+    if(!MatchState || MatchState->bLobbyOpen || MatchState->Warmup>0 || MatchState->Winner>=0 || !Mode->AllowContact(this)) return;
+    if(!UArenaGear::Commit(this)) return;
+    LastAccepted=Now+UArenaGear::Delay(this,Heavy)-.01f;
     Mode->Pulse(this,Heavy);
 }
 
@@ -234,6 +244,14 @@ void AArenaRunner::Tick(float Dt)
     Super::Tick(Dt);
     auto* State=GetWorld()->GetGameState<AArenaState>();
     if(!State) return;
+    if(State->bFromLobby && Scorecard() && (Scorecard()->IsABot() || !IsLocallyControlled()) && GetNetMode()!=NM_DedicatedServer &&
+        (!State->TeamGame() || Scorecard()->Team>=0) && (DressedTeam!=Scorecard()->Team || DressedStyle!=Scorecard()->RookStyle)){
+        DressedTeam=Scorecard()->Team;
+        DressedStyle=Scorecard()->RookStyle;
+        ArenaOpponent::Dress(GetMesh(),DressedStyle>=0?DressedStyle:Scorecard()->GetPlayerId(),DressedTeam);
+    }
+    if(State->bFromLobby && !IsLocallyControlled() && GetNetMode()==NM_Client && Health>0 && !Frozen)
+        ArenaBotMotion::Update(GetMesh(),GetVelocity(),GetActorForwardVector());
     const auto& R=State->Rules;
     auto* Move=GetCharacterMovement();
     Move->MaxWalkSpeed=R.Speed*MovementScale();
@@ -377,6 +395,13 @@ void AArenaRunner::Tick(float Dt)
     if(GetNetMode()==NM_Client && WatchListing(PC)) return;
     if(bSessionTest){CheckLocalSession(Dt);return;}
     if(bPractice) return;
+    if(State->bFromLobby){
+#if !UE_BUILD_SHIPPING && !UE_SERVER
+        if(FParse::Param(FCommandLine::Get(),TEXT("RoomProof"))) CheckRoomClient(Dt,State);
+#endif
+        UpdateViewModel(State,Dt);
+        if(FrontInput(PC,State)) return;
+    }
     auto Key=[&](FKey K){return PC->WasInputKeyJustPressed(K);};
     if(Key(EKeys::Escape) || Key(EKeys::F10)){ToggleMenu(); return;}
     if(bMenu){MenuInput(PC); return;}
@@ -423,7 +448,7 @@ void AArenaRunner::Tick(float Dt)
         const bool BuiltIn=NextMap || SwitchRules || StartLab || (State->Playlist=="SALTRUN" && ChangePractice);
         const FString Class=StartLab?TEXT("/Script/ModArena.GoreLab"):(BuiltIn?FString(TEXT("/Script/ModArena.ArenaMode")):Mode->GetClass()->GetPathName());
         const FName Level=BuiltIn?FName(TEXT("/Engine/Maps/Entry")):FName(*UGameplayStatics::GetCurrentLevelName(this));
-        UGameplayStatics::OpenLevel(this,Level,true,TEXT("game=")+Class+Options);
+        UGameplayStatics::OpenLevel(this,Level,true,TEXT("game=")+Class+Options+(State->bFromLobby?TEXT("?Front=Match"):TEXT("")));
         return;
     }
     if(State->Winner>=0 || Health<=0) return;
@@ -445,7 +470,7 @@ void AArenaRunner::Tick(float Dt)
     bool Heavy=Secondary || State->BeamGame();
     if(NextPulse<=0 && (Secondary || Down(EKeys::LeftMouseButton))){
         Flash=.085f;
-        NextPulse=Heavy?.67f:.15f;
+        NextPulse=UArenaGear::Delay(this,Heavy);
         ServerPulse(Heavy);
     }
 }

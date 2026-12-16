@@ -2,11 +2,15 @@
 
 [Parallel work plan](Planning/ROADMAP.md) · [Development backlog](Planning/BACKLOG.md) · Run `.\Tools\Backlog.ps1` for ready tasks.
 
-Double-click **ModArena Demo** on the Windows desktop. The shortcut runs the latest locally built game through Unreal Engine 5.9. Allow time for shaders on the first launch. The shortcut opens the solo arena. Press Escape for arenas and match types, then G for rule switches. The [private issue tracker](https://github.com/lommaj/ModArena/issues?q=label%3AModArena) tracks UE5 work separately from the Godot history. See [room selection, controls and the two-client proof](Docs/Session.md) for the local network rehearsal.
+On the build PC, double-click **ModArena** for the packaged Windows game. **ModArena Demo** runs the current editor build. Both open the match setup screen. Choose **Start with bots** or press Enter for a solo match. Change the map, mode, score and time before starting. **M** opens Mods, **G** opens gameplay switches and **J** opens Join server. Change your display name, team preference and Rook outfit in Settings → Player profile.
+
+For a two-player room, open **ModArena Server** and follow the prompts. Press Enter at Connection to stay on this PC. For another PC on your private network choose LAN and supply the host and invited guest addresses. Keep the host window open. On the host, select **Join server → Join Docker server**. On the other PC extract the matching ZIP, start **Play Private.cmd**, then paste the host address and port in Join server. Both players choose **Ready up**. Close the server with Ctrl+C. Only loopback has been tested. This setup does not configure firewall rules.
+
+[Windows package and second PC instructions](Docs/PackagedParty.md) · [Docker verification](Docs/DockerRoster.md) · [Private issues](https://github.com/lommaj/ModArena/issues?q=label%3AModArena)
 
 ## Choose an arena
 
-The desktop demo starts inside **Pump House**. Press **F4** to cycle through **Spillway**, **Foundry**, then **Pump House**. Press **F5** to toggle a bot-free run. Both actions restart the round. F3 changes rules independently. All three layouts are built at runtime on Entry.
+Start Deathmatch or Team Deathmatch on **Pump House**, **Spillway** or **Foundry**. Capture the Flag uses **Sunlock** and **Cableworks**. Select Free practice to learn a route without bots. All layouts are built at runtime on Entry.
 
 - [Pump House](Docs/Maps/PumpHouse.md) has a turbine aisle, covered service lanes, stairs and an upper loop.
 - [Spillway](Docs/Maps/Spillway.md) has a quarry ridge, channel, covered culvert and overhead crossing.
@@ -14,7 +18,7 @@ The desktop demo starts inside **Pump House**. Press **F4** to cycle through **S
 
 [First arena review and route times](Docs/ArenaReview.md) · [Environment sources and licenses](Docs/Art/SurfaceSources.md)
 
-Reach 12 frags on Standard or 8 on Orbit. Dodge orange projectiles, cross the green center pickup for health and use the glowing arrows to reach the two upper lanes. The timer stops at the frag limit.
+Use **1–9** to select collected equipment, scroll to cycle or press **Q** to return to the previous item. The standard roster is Pulse, Tide, Nova, Flux, Comet, Vortex, Arc, Prism and Eclipse. Pulse is always available. The other items appear at shared pickups. Depleted items switch back to Pulse. Watch the HUD for charges, armor and current objectives. Hold **Tab** for standings.
 
 | Control | Action |
 | --- | --- |
@@ -36,7 +40,7 @@ Reach 12 frags on Standard or 8 on Orbit. Dodge orange projectiles, cross the gr
 | R | Restart the round |
 | F2 | Open the damage lab |
 | F1 in the lab | Return to your previous map and rules |
-| Esc in the arena | Quit standalone play |
+| Enter at solo results | Play again |
 
 Field adds fine grain, a vignette, subtle color fringing and a cooler grade. Clear uses the original treatment. Both keep the same aiming axis and disable motion blur. Camera preferences persist locally. Hiding the HUD lasts until you toggle it again or restart the map.
 
@@ -44,13 +48,13 @@ Field adds fine grain, a vignette, subtle color fringing and a cooler grade. Cle
 
 Open **Escape → Practice bots** to change between Normal and Hard during a solo round. The choice lasts through map changes and lab visits. F5 starts Free Run without bots. Select **Reticle → Contrast** for a yellow center on bright backgrounds. A miss appears near the reticle, a frag near the score and health changes above your vitals.
 
-**Escape → Render scale** cycles between Auto, TSR 50% and Native 100% on supported Windows clients. Auto leaves the decision to Unreal. At 3840 × 2160, TSR 50% renders the scene at 1920 × 1080 and keeps the HUD at 3840 × 2160. Native 100% renders both at the output resolution. The choice persists across sessions and leaves frame timing uncapped. [View the measured performance](Docs/Performance.md).
+**Settings → Render scale** cycles between Auto, TSR 50% and Native 100% on supported Windows clients. Auto leaves the decision to Unreal. At 3840 × 2160, TSR 50% renders the scene at 1920 × 1080 and keeps the HUD at 3840 × 2160. Native 100% renders both at the output resolution. The choice persists across sessions and leaves frame timing uncapped. [View the measured performance](Docs/Performance.md).
 
 On a compatible Windows client, select **Escape → NVIDIA Reflex → On**. The preference is saved and normal rendering stays uncapped. [NVIDIA settings and measurements](Docs/NVIDIA.md) cover supported hardware, fallback behavior and the planned 1080p to 4K DLSS test. This build does not include DLSS.
 
 ## Build and verify
 
-From PowerShell at the project root, run `.\BuildLab.ps1 -Test` to compile the editor target and check the damage lab. Then run `.\Tools\TestArena.ps1` for both rule sets across all three maps. Run `.\Tools\TestRoutes.ps1` for fixed-step course tests or add `-Photos` to capture the new environments. For [movement measurements](Docs/ArenaReview.md), use `-Map Foundry -Render -Rates 60,120` to test actual offscreen frame caps or `-Map Foundry -Rates 60,120,240,360,600,1000` to simulate fast updates without rendering. Only the test processes use those limits. Run `.\Tools\InstallShortcut.ps1` to recreate the Windows desktop shortcut. Add `-Render` to `TestArena.ps1` to request screenshots and check Nanite data. Build with the editor closed. See [modding and hosting](Mods/README.md) for architecture and limitations.
+From PowerShell at the project root, run `.\BuildLab.ps1 -Test` to compile the editor target and check the damage lab. Then run `.\Tools\TestArena.ps1` for both rule sets across all three maps. Run `.\Tools\TestRoutes.ps1` for fixed-step course tests or add `-Photos` to capture the new environments. For [movement measurements](Docs/ArenaReview.md), use `-Map Foundry -Render -Rates 60,120` to test actual offscreen frame caps or `-Map Foundry -Rates 60,120,240,360,600,1000` to simulate fast updates without rendering. Only the test processes use those limits. Run `.\Tools\InstallLobbyShortcut.ps1` to recreate the Windows desktop shortcut. Add `-Render` to `TestArena.ps1` to request screenshots and check Nanite data. Build with the editor closed. See [modding and hosting](Mods/README.md) for architecture and limitations.
 
 Tools/Foundry.py and Tools/Environment.py build the shared assets. The latter imports the CC0 maps in Tools/SurfaceSources into Content/Environment/Common. The generated panel and alloy material are tracked under Content/Foundry. The project targets DirectX 12 and shader model 6 with Lumen and virtual shadow maps. Nanite is enabled on the architectural panel mesh. Characters use ordinary skeletal animation.
 

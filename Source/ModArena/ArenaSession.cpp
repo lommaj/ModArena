@@ -1,4 +1,10 @@
 #include "ArenaMode.h"
+#include "ArenaCatalog.h"
+#include "ArenaGear.h"
+#include "ArenaCatalog.h"
+#include "ArenaIdentity.h"
+#include "ArenaOpponent.h"
+#include "ArenaTeamBots.h"
 #include "Fortress.h"
 #include "ArenaInstance.h"
 #include "GoreLab.h"
@@ -16,6 +22,8 @@ void AArenaPlayer::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLife
     Super::GetLifetimeReplicatedProps(OutLifetimeProps);
     DOREPLIFETIME(AArenaPlayer,Frags);
     DOREPLIFETIME(AArenaPlayer,Team);
+    DOREPLIFETIME(AArenaPlayer,RookStyle);
+    DOREPLIFETIME(AArenaPlayer,bLobbyReady);
     DOREPLIFETIME(AArenaPlayer,Deaths);
 }
 
@@ -38,12 +46,11 @@ void AArenaMode::AddRunner(APlayerController* PC)
     if(!Runner && (Automated || CourseTest || PhotoTest)) Runner=P;
     PC->Possess(P);
     if(Match->TeamGame() && P->Scorecard()){
-        int32 Balance=0;
-        for(const auto& Other:Players) if(Other!=P && Other->Scorecard()) Balance+=Other->Scorecard()->Team==0 ? 1 : -1;
-        P->Scorecard()->Team=Balance>0?1:0;
+        P->Scorecard()->Team=ArenaIdentity::PickTeam(Players,P);
     }
     Record(TEXT("participant.join"),P,P->Scorecard()?P->Scorecard()->Team:-1);
     ResetRunner(P);
+    if(Match->bLobbyOpen) P->GetCharacterMovement()->DisableMovement();
     P->bPractice=Automated || CourseTest || PhotoTest;
 #if WITH_EDITOR
     if(bCueReview) P->bPractice=true;
@@ -58,11 +65,11 @@ void AArenaMode::AddRunner(APlayerController* PC)
             Instance->ReturnMenu=false;
             Match->Notice=Instance->Error;
             Instance->Error.Reset();
-            P->ToggleMenu();
+            if(!Match->bLobbyOpen) P->ToggleMenu();
             UE_LOG(LogTemp,Display,TEXT("LOCAL returned to menu"));
         }
     }
-    NotifyRosterChange(true);
+    if(!Match->bLobbyOpen) NotifyRosterChange(true);
     UE_LOG(LogTemp,Display,TEXT("SESSION joined slot=%d players=%d"),Slot,Players.Num());
 }
 
@@ -90,6 +97,7 @@ void AArenaMode::ResetRunner(AArenaRunner* P)
     if(P->Scorecard()) ReleaseFlags(P->Scorecard()->GetPlayerId(),true);
     Record(TEXT("participant.spawn"),P);
     P->Health=100;
+    UArenaGear::ResetFor(P);
     P->Grace=1.f;
     P->Respawn=0;
     P->GetCharacterMovement()->StopMovementImmediately();
@@ -124,11 +132,14 @@ void AArenaMode::HurtPlayer(AArenaRunner* P,int32 Damage,AArenaRunner* Attacker)
     if(!AllowContact(P) || P->Health<=0 || Damage<=0 || Match->Winner>=0 || Match->Warmup>0 || !P->Scorecard()) return;
     if(Attacker && Match->TeamGame() && Attacker->Scorecard() && Attacker->Scorecard()->Team==P->Scorecard()->Team) return;
     if(Match->FreezeGame() && P->Shield>0) return;
+    Damage=UArenaGear::Absorb(P,Damage);
+    if(Damage<=0){P->Feedback(2);return;}
     Record(TEXT("impact.damage"),P,FMath::Min(P->Health,Damage));
     P->Health=FMath::Max(0,P->Health-Damage);
     P->Feedback(2);
     if(P->Health) return;
     if(Match->FreezeGame()){FreezeRunner(P,Attacker); return;}
+    UArenaGear::ResetFor(P);
     ReleaseFlags(P->Scorecard()->GetPlayerId(),false);
     ++P->Scorecard()->Deaths;
     Record(TEXT("score.deaths"),P,P->Scorecard()->Deaths);
@@ -149,6 +160,7 @@ void AArenaState::OnRoomReady()
         Rig->Origin=Start;
         Rig->Model=RemoteBots.Num()%2;
         Rig->Rebuild();
+        if(bFromLobby) ArenaOpponent::Dress(Rig->Body,RemoteBots.Num(),-1);
         Rig->Body->SetCollisionResponseToChannel(ECC_Pawn,ECR_Ignore);
         RemoteBots.Add(Rig);
         Lives.Add(0);
@@ -167,8 +179,11 @@ void AArenaState::OnSnapshots()
         if(S.Life!=Lives[i]){
             Lives[i]=S.Life;
             Rig->Rebuild();
+            if(bFromLobby) ArenaOpponent::Dress(Rig->Body,i,-1);
             Rig->Body->SetCollisionResponseToChannel(ECC_Pawn,ECR_Ignore);
         }
+        if(bFromLobby && !S.Down && !Rig->Fallen)
+            ArenaBotMotion::Update(Rig->Body,(FVector(S.Location)-Rig->Body->GetComponentLocation())*20,FRotator(0,S.Yaw+90,0).Vector());
         if(!Rig->Fallen) Rig->Body->SetWorldLocationAndRotation(S.Location,FRotator(0,S.Yaw,0));
         if(S.Down){
             auto* PC=GetWorld()->GetFirstPlayerController();
@@ -179,12 +194,18 @@ void AArenaState::OnSnapshots()
     }
     while(RemoteOrbs.Num()>OrbPositions.Num()) RemoteOrbs.Pop()->DestroyComponent();
     for(int i=0;i<OrbPositions.Num();++i){
+        const auto& View=OrbPositions[i];
+        const FLinearColor Color=View.Kind>0 && View.Kind<ArenaCatalog::Size?
+            ArenaCatalog::Base[View.Kind].Tint:FLinearColor(1,.095f,.01f);
         if(!RemoteOrbs.IsValidIndex(i)){
-            auto* Orb=Panel(OrbPositions[i],FVector(24),{1,.095f,.01f},12,false);
+            auto* Orb=Panel(View.Location,FVector(24),Color,12,false);
             Orb->SetStaticMesh(Sphere);
             RemoteOrbs.Add(Orb);
         }
-        RemoteOrbs[i]->SetWorldLocation(OrbPositions[i]);
+        // The server removes by swap. A reused index can change type or enter field mode.
+        RemoteOrbs[i]->SetWorldLocation(View.Location);
+        RemoteOrbs[i]->SetWorldScale3D(FVector(View.Field?.75:View.Kind==8?.36:.24));
+        RemoteOrbs[i]->SetVectorParameterValueOnMaterials(TEXT("Tint"),FVector(Color.R,Color.G,Color.B));
     }
 }
 
@@ -333,6 +354,7 @@ void AArenaRunner::ServerProofAck_Implementation()
 void AArenaMode::PreLogin(const FString& Options,const FString& Address,const FUniqueNetIdRepl& ID,FString& ErrorMessage)
 {
     Super::PreLogin(Options,Address,ID,ErrorMessage);
+    if(Match && Match->bFromLobby) ArenaCatalog::CheckPeer(Options,ErrorMessage);
     if(!ErrorMessage.IsEmpty()) return;
     int32 MaxPlayers=0;
     FString Hash;
