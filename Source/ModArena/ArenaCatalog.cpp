@@ -105,9 +105,14 @@ static bool Validate(const FString& Pack,TConstArrayView<FRow> Items,bool Assets
     return true;
 }
 
+static const TCHAR* Version(const FString& Pack)
+{
+    return Pack=="relay"?TEXT("1.1.0"):TEXT("1.0.0");
+}
+
 static FString Fingerprint(const FString& Pack,TConstArrayView<FRow> Items)
 {
-    FString Canonical=TEXT("arena-kit-v2|")+Pack+(Pack=="relay"?TEXT("@1.1.0"):TEXT("@1.0.0"));
+    FString Canonical=TEXT("arena-kit-v2|")+Pack+TEXT("@")+Version(Pack);
     for(int32 I=0;I<Items.Num();++I){
         const auto& R=Items[I];
         Canonical+=FString::Printf(TEXT("|%d,%s,%s,%s,%u,%s,%u,%u,%u,%u,%u,%u,%u,%d,%s"),I,
@@ -174,11 +179,13 @@ FString Login()
 FString Mismatch(const FString& Pack)
 {
     if(Pack=="arena") return TEXT("Equipment versions do not match. Install the same ModArena build as the host.");
-    return TEXT("Requires ")+Pack+TEXT(" kit 1.0.0. Install the host's version and rejoin.");
+    return TEXT("Requires ")+Pack+TEXT(" kit ")+Version(Pack)+TEXT(". Install the host's version and rejoin.");
 }
 
 bool IsMismatch(const FString& Message)
 {
+    // A previously installed host can still require the original Relay kit.
+    if(Message.Equals(TEXT("Requires relay kit 1.0.0. Install the host's version and rejoin."),ESearchCase::CaseSensitive)) return true;
     for(const auto* Id:PackIds) if(Message.Equals(Mismatch(Id),ESearchCase::CaseSensitive)) return true;
     return false;
 }
@@ -208,6 +215,9 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCoreCatalogTest,"ModArena.Gear.Catalog",
 bool FCoreCatalogTest::RunTest(const FString&)
 {
     using namespace ArenaCatalog;
+    TestTrue(TEXT("Show requested version"),Mismatch(TEXT("relay")).Contains(TEXT("relay kit 1.1.0.")));
+    TestTrue(TEXT("Accept old host notice"),IsMismatch(TEXT("Requires relay kit 1.0.0. Install the host's version and rejoin.")));
+    TestFalse(TEXT("Reject injected suffix"),IsMismatch(Mismatch(TEXT("relay"))+TEXT(" Download.")));
     const FString Options=TEXT("?")+Login();
     TSet<FString> Hashes;
     for(const auto* Id:PackIds){

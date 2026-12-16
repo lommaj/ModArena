@@ -4,6 +4,7 @@
 [CmdletBinding()]
 param(
     [string]$EngineRoot="$HOME\Epic Games\UE_5.9",
+    [ValidateSet('salt','relay')][string]$Pack='salt',
     [ValidateRange(1024,65535)][int]$Port=19481,
     [ValidateRange(30,180)][int]$TimeoutSeconds=60
 )
@@ -13,19 +14,25 @@ $exe="$EngineRoot\Engine\Binaries\Win64\UnrealEditor-Cmd.exe"
 $binary="$root\Binaries\Win64\UnrealEditor-ModArena.dll"
 if(!(Test-Path -LiteralPath $exe -PathType Leaf)){throw "Missing $exe"}
 if(Get-NetUDPEndpoint -LocalPort $Port -ErrorAction SilentlyContinue){throw "UDP $Port is occupied"}
+$Pack=$Pack.ToLowerInvariant()
+if($Pack -eq 'relay'){
+    $version='1.1.0';$class='RelayMode';$playlist='CTF';$arena='Sunlock';$other='salt'
+}else{
+    $version='1.0.0';$class='SaltRunMode';$playlist='SALTRUN';$arena='Saltworks';$other='relay'
+}
 $report=[ordered]@{result='incomplete';sha256=(Get-FileHash -LiteralPath $binary).Hash
-    host="127.0.0.1:$Port";mode='SALTRUN';arena='Saltworks';cases=@()}
+    host="127.0.0.1:$Port";mode=$playlist;arena=$arena;pack=$Pack;cases=@()}
 $dir=(New-Item -ItemType Directory -Path "$root\Saved\CatalogAdmission\$(Get-Date -Format yyyyMMdd-HHmmss)-$PID").FullName
 $children=[Collections.Generic.List[Diagnostics.Process]]::new()
-$reason="Requires salt kit 1.0.0. Install the host's version and rejoin."
-$room='FRONT stage=Room mode=SALTRUN arena=Saltworks'
+$reason="Requires $Pack kit $version. Install the host's version and rejoin."
+$room="FRONT stage=Room mode=$playlist arena=$arena"
 $serverLog="$dir\Server\Game.log"
 Write-Output "Catalog admission evidence in $dir"
 
 function Start-CatalogPeer([string]$Name,[string]$Flag){
     $user=(New-Item -ItemType Directory -Path "$dir\$Name").FullName
     $url=if($Name -eq 'Server'){
-        '/Engine/Maps/Entry?game=/Script/ModArena.SaltRunMode?Arena=Saltworks?Mode=SALTRUN?Profile=Foundry?Front=Room'
+        "/Engine/Maps/Entry?game=/Script/ModArena.$($class)?Arena=$($arena)?Mode=$($playlist)?Profile=Foundry?Front=Room"
     }else{$report.host}
     $options=@("$root\ModArena.uproject",$url,'-MULTIHOME=127.0.0.1','-unattended','-nullrhi','-NoSteam',
         '-NoMessaging','-NoSplash','-nosound','-NoShaderCompile','-NoLiveCoding','-nop4','-FORCELOGFLUSH',
@@ -81,9 +88,9 @@ function Assert-CatalogLogins([string]$ServerText){
     }
     for($i=0;$i -lt 3;$i++){
         $expected=$stock.Clone()
-        if($i -eq 0){$expected.Remove('ArenaKit_salt')}
+        if($i -eq 0){$expected.Remove("ArenaKit_$Pack")}
         else{
-            $key=if($i -eq 1){'ArenaKit_salt'}else{'ArenaKit_relay'}
+            $key=if($i -eq 1){"ArenaKit_$Pack"}else{"ArenaKit_$other"}
             $prefix=if($stock[$key][0] -eq '0'){'1'}else{'0'}
             $expected[$key]=$prefix+$stock[$key].Substring(1)
         }
@@ -105,7 +112,7 @@ try{
         $bound=@(Get-NetUDPEndpoint -OwningProcess $server.Id -LocalPort $Port -ErrorAction SilentlyContinue)
     }until($bound.Count -and $text.Contains($room))
     if($bound.Count -ne 1 -or $bound[0].LocalAddress -ne '127.0.0.1'){throw 'Expected a loopback-only bind'}
-    $cases=[ordered]@{Missing='-MissingKit=salt';Stale='-StaleKit=salt';Unused='-StaleKit=relay';Stock=''}
+    $cases=[ordered]@{Missing="-MissingKit=$Pack";Stale="-StaleKit=$Pack";Unused="-StaleKit=$other";Stock=''}
     $joined=0
     foreach($name in $cases.Keys){
         $reject=$name -in 'Missing','Stale'
@@ -120,7 +127,7 @@ try{
             $part=$text.Substring($offset)
             $guest=Read-CatalogLog $client $path
             if($clock.Elapsed.TotalSeconds -gt $TimeoutSeconds){throw "Timeout for $name. See $path and $serverLog"}
-            if($part -match 'CATALOG_ADMIT ' -and !$part.Contains("CATALOG_ADMIT pack=salt result=$result")){
+            if($part -match 'CATALOG_ADMIT ' -and !$part.Contains("CATALOG_ADMIT pack=$Pack result=$result")){
                 throw "Wrong admission result for $name. See $serverLog"
             }
             if($reject){
@@ -134,10 +141,10 @@ try{
                 if($guest -match 'PendingConnectionFailure|LOCAL disconnect|CATALOG_NOTICE' -or $part.Contains('PreLogin failure:')){
                     throw "Unexpected refusal for $name. See $path"
                 }
-                $ready=$guest -match 'Welcomed by server .*Game: /Script/ModArena\.SaltRunMode' -and
+                $ready=$guest -match "Welcomed by server .*Game: /Script/ModArena\.$class" -and
                     $part.Contains("SESSION joined slot=$joined players=$($joined+1)") -and $part.Contains("LogNet: Join succeeded: $name")
             }
-        }until($ready -and $part.Contains("CATALOG_ADMIT pack=salt result=$result"))
+        }until($ready -and $part.Contains("CATALOG_ADMIT pack=$Pack result=$result"))
         $record=[ordered]@{client=$name;flag=$cases[$name];result=$result}
         if($reject){
             $record.notice=$reason
@@ -148,11 +155,11 @@ try{
             $record.port=(Get-NetUDPEndpoint -OwningProcess $client.Id -LocalAddress '127.0.0.1' -ErrorAction Stop).LocalPort
         }
         $report.cases+=$record
-        Write-Output "$name salt kit $result"
+        Write-Output "$name $Pack kit $result"
     }
     $text=Read-CatalogLog $server $serverLog
     Assert-CatalogLogins $text
-    foreach($marker in 'CATALOG_ADMIT pack=salt result=rejected','CATALOG_ADMIT pack=salt result=accepted',
+    foreach($marker in "CATALOG_ADMIT pack=$Pack result=rejected","CATALOG_ADMIT pack=$Pack result=accepted",
         'LogNet: PreLogin failure:','LogNet: Join succeeded:','SESSION joined slot='){
         if([regex]::Matches($text,[regex]::Escape($marker)).Count -ne 2){throw "Expected two instances of $marker"}
     }
@@ -181,4 +188,4 @@ try{
     $report|ConvertTo-Json -Depth 5|Set-Content -LiteralPath "$dir\report.json"
 }
 if($report.result -ne 'passed'){throw "Cleanup failed. Check $dir"}
-Write-Output "PASS Salt Run, missing and stale required kits refused with notices, unused stale and stock clients joined. See $dir\report.json"
+Write-Output "PASS $Pack, missing and stale required kits refused with notices, unused stale and stock clients joined. See $dir\report.json"
