@@ -155,7 +155,8 @@ void UArenaGearPool::ShowPulse_Implementation(FVector_NetQuantize10 From,FVector
     Axis.GetSafeNormal().FindBestAxisVectors(A,B);
     const float Travel=FMath::Clamp(.048f+Distance*.00003f,.05f,.112f);
     const float Gain=Reduced?.35f:1.f;
-    const int32 Count=Reduced?1:Burst?5:Wave?2:Star?3:1;
+    const bool Fan=Item->Form==EForm::Fold;
+    const int32 Count=Reduced || Fan?1:Burst?5:Wave?2:Star?3:1;
     const float Width=Burst?3.2f:2.2f;
     for(int32 I=0;I<Count;++I){
         const double Angle=UE_TWO_PI*I/Count;
@@ -173,7 +174,7 @@ void UArenaGearPool::ShowPulse_Implementation(FVector_NetQuantize10 From,FVector
     if(N.IsNearlyZero()) return;
     N.FindBestAxisVectors(A,B);
     const FVector Center=FVector(End)+N*2.;
-    const int32 Flakes=Reduced?2:Burst?9:Star?6:4;
+    const int32 Flakes=Reduced || Fan?2:Burst?9:Star?6:4;
     for(int32 I=0;I<Flakes;++I){
         const double Angle=UE_TWO_PI*I/Flakes+.42;
         const FVector Radial=A*FMath::Cos(Angle)+B*FMath::Sin(Angle);

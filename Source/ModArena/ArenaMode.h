@@ -399,6 +399,7 @@ public:
     virtual void AdvanceMode(float Dt) {}
     virtual void ResetModeEffects(AArenaRunner* Player,bool Spawning) {}
     virtual int32 FilterDamage(AArenaRunner* Player,int32 Damage) {return Damage;}
+    virtual bool PlayConversionAction(AArenaRunner* Player,bool Alternate,FVector Start,FVector Aim){return false;}
     virtual void AlternateContact(AArenaRunner* Player,AArenaRunner* Target) {}
     virtual bool AllowRespawn() const {return true;}
     virtual bool AllowContact(AArenaRunner* Player) const {return true;}

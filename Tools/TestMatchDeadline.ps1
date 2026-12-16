@@ -31,7 +31,7 @@ foreach($case in 'Human','Bot','TimedLead','Untimed','Team','Capture'){
     $start.CreateNoWindow=$true
     $start.RedirectStandardOutput=$true
     foreach($arg in @("$root\ModArena.uproject",$url,'-game','-nullrhi','-NoShaderCompile','-NoLiveCoding',
-        '-MULTIHOME=127.0.0.1','-nosound','-unattended','-nop4','-NoSplash','-DisablePlugins=ModelContextProtocol',
+        '-MULTIHOME=127.0.0.1','-nosound','-unattended','-nop4','-NoSplash','-DisablePlugins=ModelContextProtocol','-ini:EditorPerProjectUserSettings:[/Script/ModelContextProtocol.ModelContextProtocolSettings]:bAutoStartServer=False',
         '-UseFixedTimeStep','-FPS=60','-LobbyProof',"-DeadlineProof=$case",'-ArenaStats',"-UserDir=$dir","-AbsLog=$log")){
         $start.ArgumentList.Add($arg)
     }

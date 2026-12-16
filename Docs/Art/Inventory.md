@@ -1,6 +1,6 @@
 # Release art inventory
 
-[Packages.csv](Packages.csv) lists each Unreal package relative to Content, its source group and its SHA-256 in the CrestRooms input snapshot. [Salt.csv](Salt.csv) adds nine packages for GearRooms, bringing the total to 229. [Fixed.csv](Fixed.csv) adds five meshes and ten materials for RelayRooms. These lists record 244 packages through EchoRooms. [Circuit.csv](Circuit.csv) adds 27 for CircuitFix. [Sleeves.csv](Sleeves.csv) records the additional Rook mesh, bringing the current input count to 272. For code-generated art, audio and engine fallbacks see [Runtime art](../RuntimeArt.md).
+[Packages.csv](Packages.csv) lists each Unreal package relative to Content, its source group and its SHA-256 in the CrestRooms input snapshot. [Salt.csv](Salt.csv) adds nine packages for GearRooms, bringing the total to 229. [Fixed.csv](Fixed.csv) adds five meshes and ten materials for RelayRooms. These lists record 244 packages through EchoRooms. [Circuit.csv](Circuit.csv) adds 27 for CircuitFix. [Sleeves.csv](Sleeves.csv) records the additional Rook mesh for FallRooms. [SaltSix.csv](SaltSix.csv) adds 18 for a total of 290 current inputs. For code-generated art, audio and engine fallbacks see [Runtime art](../RuntimeArt.md).
 
 | Group | Files | Origin and release considerations |
 | --- | ---: | --- |
@@ -10,7 +10,7 @@
 | PolyHaven | 18 | Six sets of color, normal and roughness maps. See [source and license records](SurfaceSources.md) and [source checksums](../../Tools/SurfaceSources/SOURCES.json). All 18 imported maps matched their JPEG source records. |
 | Scenery | 10 | [Environment.py](../../Tools/Environment.py) generates three crags, the scan material and six instances. The instances reference the recorded texture sets. |
 | Foundry | 2 | [Foundry.py](../../Tools/Foundry.py) creates a beveled panel and procedural alloy material. |
-| Salt | 9 | Three original [Salt Run shells](../../Tools/ShieldForge/Salt.py) and six new materials. Each combines two unique finishes with the four shared Aegis finishes. The [importer](../../Tools/ShieldForge/ImportSalt.py) confirmed dimensions, names and six material assignments on a second load. |
+| Salt | 27 | Three original [Salt Run shells](../../Tools/ShieldForge/Salt.py) and [six additional collectors](../../Tools/ShieldForge/SaltSix.md). Each combines two unique finishes with four shared Aegis finishes. Both imports verified dimensions, names and six material assignments on reload. |
 | Circuit | 27 | Nine original [Blender meshes](../../Tools/ShieldForge/Circuit.py) and 18 materials. The [importer](../../Tools/ShieldForge/ImportCircuit.py) checks sizes, slots and material parameters. Uses four shared Aegis materials. The independent import and reload each finished without errors or warnings. |
 | Fixed | 15 | Five original [Blender shells](../../Tools/ShieldForge/Fixed.py) and ten finishes. A second [UE import](../../Tools/ShieldForge/ImportFixed.py) validated the existing packages, dimensions and six slots on each model. |
 | Collectors | 34 | [ShieldForge](../../Tools/ShieldForge/README.md) and [variants](../../Tools/ShieldForge/Variants.md) generate ten original Blender meshes and 24 materials. The ten import hashes matched the local FBX intermediates. |
@@ -23,10 +23,14 @@ Run in PowerShell 7.4 or later from the project root. The default check is read-
 
 ```powershell
 .\Tools\TestArtInventory.ps1 -CheckSources
+.\Tools\TestArtInventory.ps1 -FallRooms -ContentRoot "$HOME\ArenaPackages\Shipping\20261216-144201\Project\Content"
+.\Tools\TestArtInventory.ps1 -CircuitFix -ContentRoot "$HOME\ArenaPackages\Shipping\20261216-140600\Project\Content"
 .\Tools\TestArtInventory.ps1 -GearRooms -ContentRoot "$HOME\ArenaPackages\Shipping\20261216-113016\Project\Content"
 .\Tools\TestArtInventory.ps1 -GearRooms -ContentRoot D:\MA\Linux59\GearRooms\Content
 .\Tools\TestArtInventory.ps1 -CrestRooms -ContentRoot D:\MA\Linux59\CrestRooms\Content
 ```
+
+FallRooms verified all 272 input packages across ten groups. Use `-FallRooms` with either verifier to include the split-sleeve Rook mesh and the original three Salt collectors. The default check expects all nine Salt collectors.
 
 CircuitFix verified all 271 input packages across ten groups. Its Windows container holds 143 project packages and 51 template packages. The Linux stage verified the 27 Circuit packages including the nine named meshes. Use `-CircuitFix` with either verifier for those snapshots. Earlier 244-package builds use the `-EchoRooms` switch.
 

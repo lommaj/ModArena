@@ -6,6 +6,7 @@
 #include "Engine/Engine.h"
 #include "Engine/PendingNetGame.h"
 #include "Conversion/SaltRun.h"
+#include "Conversion/SaltShop.h"
 #include "Conversion/RelayMode.h"
 #include "Conversion/CircuitMode.h"
 #include "Conversion/CircuitPlay.h"
@@ -56,7 +57,13 @@ bool IsCircuit(const AArenaState* State)
 const FRow Salt[]={
     {TEXT("SPARK"),TEXT("spark"),0,150,{1,.27f,.025f},EForm::Spark,TEXT("starter"),8000,0,0,28,60,false,TEXT("/Game/Pickups/Salt/SM_Spark")},
     {TEXT("WAVE"),TEXT("wave"),0,150,{.015f,.56f,1},EForm::Wave,TEXT("assault"),8000,0,2,44,65,false,TEXT("/Game/Pickups/Salt/SM_Wave")},
-    {TEXT("PRISM"),TEXT("saltprism"),0,150,{1,.07f,.45f},EForm::SaltPrism,TEXT("precision"),8000,0,4,30,100,true,TEXT("/Game/Pickups/Salt/SM_SaltPrism")}
+    {TEXT("PRISM"),TEXT("saltprism"),0,150,{1,.07f,.45f},EForm::SaltPrism,TEXT("precision"),8000,0,4,30,100,true,TEXT("/Game/Pickups/Salt/SM_SaltPrism")},
+    {TEXT("SKIP"),TEXT("skip"),0,100,{.59f,.13f,1.f},EForm::Skip,TEXT("compact"),1230,0,1,19,43,false,TEXT("/Game/Pickups/Salt/SM_Skip")},
+    {TEXT("REACH"),TEXT("reach"),0,280,{.40f,.88f,1.f},EForm::Reach,TEXT("distance"),9600,0,3,53,77,true,TEXT("/Game/Pickups/Salt/SM_Reach")},
+    {TEXT("FOLD"),TEXT("fold"),0,400,{1.f,.32f,.085f},EForm::Fold,TEXT("spread"),1730,0,3,13,18,false,TEXT("/Game/Pickups/Salt/SM_Fold")},
+    {TEXT("CHIME"),TEXT("chime"),0,220,{.10f,1.f,.62f},EForm::Chime,TEXT("support"),2700,0,3,32,0,false,TEXT("/Game/Pickups/Salt/SM_Chime")},
+    {TEXT("KNOT"),TEXT("knot"),0,210,{1.f,.024f,.086f},EForm::Knot,TEXT("contact"),195,0,1,65,92,false,TEXT("/Game/Pickups/Salt/SM_Knot")},
+    {TEXT("VEIL"),TEXT("veil"),0,170,{1.f,.78f,.095f},EForm::Veil,TEXT("utility"),2050,0,2,28,0,false,TEXT("/Game/Pickups/Salt/SM_Veil")}
 };
 const FRow Relay[]={
     {TEXT("SWIFT"),TEXT("swift"),0,120,{.02f,.95f,.66f},EForm::Courier,TEXT("courier"),8000,0,0,23,52,false,TEXT("/Game/Pickups/Fixed/SM_Swift")},
@@ -140,7 +147,7 @@ static bool Validate(const FString& Pack,TConstArrayView<FRow> Items,bool Assets
 
 static const TCHAR* Version(const FString& Pack)
 {
-    return (Pack=="relay" || Pack=="salt")?TEXT("1.1.0"):TEXT("1.0.0");
+    return Pack=="salt"?TEXT("1.2.0"):Pack=="relay"?TEXT("1.1.0"):TEXT("1.0.0");
 }
 
 static FString Fingerprint(const FString& Pack,TConstArrayView<FRow> Items)
@@ -152,6 +159,12 @@ static FString Fingerprint(const FString& Pack,TConstArrayView<FRow> Items)
             R.Action,R.Label,R.Category,uint32(R.Form),R.Collector?R.Collector:TEXT("generated"),
             uint32(R.MaxCharge),uint32(R.DelayMS),uint32(R.BotRange),uint32(R.Priority),
             uint32(R.Cost),uint32(R.Primary),uint32(R.Secondary),int32(R.Cross),*R.Tint.ToFColor(true).ToHex());
+    }
+    if(Pack=="salt"){
+        Canonical+=FString::Printf(TEXT("|armor=%d,%d|heal=%d,%d|fan=%d,%d|once=1"),
+            SaltShop::ArmorCost,SaltShop::ArmorCapacity,SaltShop::Restore,SaltShop::Radius,SaltShop::FanCount,SaltShop::FanStep);
+        for(int32 I=0;I<Items.Num();++I) for(bool Attack:{false,true})
+            Canonical+=SaltShop::Restriction(I,Attack)?TEXT("0"):TEXT("1");
     }
     if(Pack=="circuit"){
         // Include timing, resources and area behavior for both actions.
@@ -226,6 +239,7 @@ FString Mismatch(const FString& Pack)
 bool IsMismatch(const FString& Message)
 {
     // A previously installed host can still require one of the original kits.
+    if(Message.Equals(TEXT("Requires salt kit 1.1.0. Install the host's version and rejoin."),ESearchCase::CaseSensitive)) return true;
     if(Message.Equals(TEXT("Requires salt kit 1.0.0. Install the host's version and rejoin."),ESearchCase::CaseSensitive)) return true;
     if(Message.Equals(TEXT("Requires relay kit 1.0.0. Install the host's version and rejoin."),ESearchCase::CaseSensitive)) return true;
     for(const auto* Id:PackIds) if(Message.Equals(Mismatch(Id),ESearchCase::CaseSensitive)) return true;
@@ -278,7 +292,7 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCoreCatalogTest,"ModArena.Gear.Catalog",
 bool FCoreCatalogTest::RunTest(const FString&)
 {
     using namespace ArenaCatalog;
-    TestTrue(TEXT("Salt economy version"),Mismatch(TEXT("salt")).Contains(TEXT("salt kit 1.1.0.")));
+    TestTrue(TEXT("Salt economy version"),Mismatch(TEXT("salt")).Contains(TEXT("salt kit 1.2.0.")));
     TestTrue(TEXT("Accept old Salt host"),IsMismatch(TEXT("Requires salt kit 1.0.0. Install the host's version and rejoin.")));
     TestTrue(TEXT("Show requested version"),Mismatch(TEXT("relay")).Contains(TEXT("relay kit 1.1.0.")));
     TestTrue(TEXT("Accept old host notice"),IsMismatch(TEXT("Requires relay kit 1.0.0. Install the host's version and rejoin.")));
@@ -318,7 +332,7 @@ bool FCoreCatalogTest::RunTest(const FString&)
         Trade(TEXT("salt"),1,2,Left,Left) && Left==0 && Trade(TEXT("salt"),2,0,Left,Left) && Left==4);
     TestTrue(TEXT("No duplicate debit"),!Trade(TEXT("salt"),1,1,2,Left) && Left==2);
     TestTrue(TEXT("Reject unavailable"),!Trade(TEXT("salt"),0,2,2,Left) && Left==2 &&
-        !Trade(TEXT("salt"),-1,0,1,Left) && !Trade(TEXT("salt"),0,3,4,Left));
+        !Trade(TEXT("salt"),-1,0,1,Left) && !Trade(TEXT("salt"),0,9,4,Left));
     TestFalse(TEXT("No shop in Relay"),Trade(TEXT("relay"),0,1,4,Left));
     TArray<FRow> Changed(Salt,UE_ARRAY_COUNT(Salt));
     Changed[2].Cost++;

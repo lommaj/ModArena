@@ -26,8 +26,10 @@ public:
     UPROPERTY(Replicated) bool bCarriedKit=false;
     // Server-only. A late spectator did not participate in this round.
     bool bPlayedRound=false;
-    UFUNCTION(Server,Reliable) void ChooseKit(int32 Index);
-    UFUNCTION(Server,Reliable) void BuyArmor();
+    void ChooseKit(int32 Index);
+    void BuyArmor();
+    UFUNCTION(Server,Reliable) void ServerOrder(int32 Index,bool bArmor,int32 Phase);
+    UPROPERTY(Replicated) bool bUtilitySpent=false;
     UFUNCTION(Client,Reliable) void ShopReply(const FString& Message);
     FString ShopNotice;
     double ShopNoticeUntil=0;
@@ -69,10 +71,14 @@ public:
     virtual int32 FilterDamage(AArenaRunner* Player,int32 Damage) override;
     virtual bool AllowContact(AArenaRunner* Player) const override;
     virtual bool UseAlternateStart(AArenaRunner* Player,FVector& Location) const override;
+    virtual bool PlayConversionAction(AArenaRunner* Player,bool Alternate,FVector Start,FVector Aim) override;
     virtual int32 PlayerContact(AArenaRunner* Player,bool Heavy) const override;
     virtual bool CanCross(AArenaRunner* Player) const override;
     virtual bool CheckTeamRules(AArenaRunner* A,AArenaRunner* B) override;
 private:
+#if WITH_EDITOR
+    bool VerifyStock(ASaltRunner* Buyer,ASaltRunner* Rival);
+#endif
     ASaltRunState* Board() const {return CastChecked<ASaltRunState>(Match.Get());}
     virtual void PhaseEntered(const FArenaFlowState& State) override;
     virtual void RosterChanged() override;

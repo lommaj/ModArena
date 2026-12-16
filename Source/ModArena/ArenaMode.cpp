@@ -170,6 +170,7 @@ void AArenaMode::Pulse(AArenaRunner* Who,bool Heavy)
     }
     FHitResult Hit;
     if(Match->BeamGame()) Heavy=true;
+    if(PlayConversionAction(Who,Heavy,Start,Aim)) return;
     if(auto* Pool=Match->FindComponentByClass<UArenaGearPool>(); Pool && Who->Scorecard())
         Pool->PresentAction(Start,Who->Scorecard()->GetPlayerId(),ArenaCatalog::Kit(Who),Heavy);
     const bool Through=TraceArenaPulse(Start,Start+Aim*8000,Who,Hit);

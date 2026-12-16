@@ -21,7 +21,7 @@ if(!$EncodeOnly){
     $s.RedirectStandardOutput=$true
     $s.Environment['TMP']=$s.Environment['TEMP']="$root\Intermediate"
     foreach($arg in @("$root\ModArena.uproject",$url,'-game','-RenderOffscreen','-windowed','-ResX=1280','-ResY=720',
-        '-DeterministicAudio','-EnableSound','-NoSplash','-NoLiveCoding','-unattended','-nop4','-DisablePlugins=ModelContextProtocol',
+        '-DeterministicAudio','-EnableSound','-NoSplash','-NoLiveCoding','-unattended','-nop4','-DisablePlugins=ModelContextProtocol','-ini:EditorPerProjectUserSettings:[/Script/ModelContextProtocol.ModelContextProtocolSettings]:bAutoStartServer=False',
         '-MULTIHOME=127.0.0.1','-NoMessaging','-NoSteam','-UseFixedTimeStep','-FPS=30','-FixedSeed',
         '-LobbyProof','-LoadoutProof','-ActionFilm','-ArenaStats',"-UserDir=$dir","-AbsLog=$log")){
         $s.ArgumentList.Add($arg)

@@ -1,6 +1,6 @@
 param([string]$EngineRoot="$HOME\Epic Games\UE_5.9",[ValidateRange(1024,65535)][int]$Port=17864,[switch]$Stress,[switch]$Stats,
     [string]$ServerBinary,[string]$ClientProject,[string]$ClientBinary,[switch]$SourceRelease59,
-    [switch]$Directory,[switch]$RuleProof,[switch]$JumpProof,[switch]$DmProof,[switch]$Handoff,[switch]$SpectatorGear,[switch]$SaltExitProof,[switch]$Relay,[ValidateRange(0,15)][int]$Switches=0,
+    [switch]$Directory,[switch]$RuleProof,[switch]$JumpProof,[switch]$DmProof,[switch]$Handoff,[switch]$SpectatorGear,[switch]$SaltExitProof,[switch]$SaltStock,[switch]$Relay,[ValidateRange(0,15)][int]$Switches=0,
     [ValidateSet('DM','TDM','CTF','INSTAGIB','FREEZE','INSTAFREEZE','SALTRUN')][string]$Mode='DM',
     [ValidateSet('Foundry','PumpHouse','Spillway','Sunlock','Cableworks','Saltworks')][string]$Arena='Foundry')
 $ErrorActionPreference='Stop'
@@ -9,6 +9,7 @@ $exe="$EngineRoot\Engine\Binaries\Win64\UnrealEditor-Cmd.exe"
 $env:TMP="$root\Intermediate"
 $env:TEMP=$env:TMP
 $teams=$Mode -notin @('DM','INSTAGIB')
+if($SaltStock -and (!$Stats -or $Handoff -or $Mode -ne 'SALTRUN' -or $Arena -ne 'Saltworks' -or $ServerBinary)){throw 'SaltStock requires Saltworks SALTRUN editor with Stats'}
 if($Handoff -and $Mode -notin @('CTF','FREEZE','INSTAFREEZE','SALTRUN')){throw 'Select CTF, Salt Run or Freeze Tag for handoff'}
 if($SpectatorGear -and (!$Handoff -or $Mode -ne 'SALTRUN' -or $ClientProject -or $ClientBinary -or $ServerBinary)){throw 'SpectatorGear needs an editor Saltworks SALTRUN handoff'}
 if($DmProof -and ($Mode -ne 'DM' -or $Stress -or $Stats)){throw 'Use a plain DM session for the two-round check'}
@@ -85,6 +86,7 @@ try {
             if($Directory){$argsList+=' -ArenaDirectory -ArenaMaxPlayers=8'}
         }
         $argsList+=" -ExpectSwitches=$Switches"
+        if($SaltStock -and $role -eq 'server'){$argsList+=' -SaltStock'}
         if($Stats -and $role -eq 'server'){$argsList+=' -ArenaStats'}
         if($Stress){
             $argsList=$argsList.Replace('?Practice=1','?Practice=0')+' -SessionStress -PktLag=60 -PktLagVariance=20 -PktLoss=2'
@@ -195,6 +197,13 @@ try {
             $loss=@($receipts|Where-Object event -eq impact.armor)
             $carry=@($receipts|Where-Object event -eq salt.retained)
             $a,$b=$joins.actor
+            if($SaltStock){
+                if(!(Select-String 'SESSION salt stock verified sides=2 expiry=denied contact=bounded fan=5 heal=28 return=1' $logs[0] -Quiet)){throw 'Missing Salt inventory proof'}
+                $series=@($receipts|Where-Object event -in 'salt.kit','salt.return','salt.restore'|Select-Object -First 8|ForEach-Object {"$($_.actor) $($_.event) $($_.value)"})
+                $wanted="$a salt.kit 3","$a salt.kit 4","$a salt.kit 5","$a salt.kit 7","$a salt.kit 8","$b salt.kit 6","$a salt.return 1","$b salt.restore 28"
+                if(($series -join ',') -cne ($wanted -join ',') -or @($receipts|Where-Object event -in 'salt.return','salt.restore').Count -ne 2){throw "Unexpected Salt inventory sequence $series"}
+                Write-Output 'Verified six additional Salt purchases, team gates, stale and deadline rejection, contact, fan, return and recovery.'
+            }
             if(($armor.value -join ',') -ne '25,25,25' -or ($armor.actor -join ',') -ne "$a,$a,$b" -or
                ($loss.value -join ',') -ne '10,25' -or ($loss.actor -join ',') -ne "$a,$b" -or
                ($carry.value -join ',') -ne '1,2' -or ($carry.actor -join ',') -ne "$a,$b" -or

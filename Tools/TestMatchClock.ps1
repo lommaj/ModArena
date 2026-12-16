@@ -30,7 +30,7 @@ foreach($mode in ($Modes.ToUpperInvariant()|Select-Object -Unique)){
         $tie=$limit -eq 600
         $url='/Engine/Maps/Entry?game=/Script/ModArena.ArenaMode?Arena=PumpHouse?Front=Setup'
         $options=@("$root\ModArena.uproject",$url,'-game','-nullrhi','-NoShaderCompile','-NoLiveCoding',
-            '-MULTIHOME=127.0.0.1','-NoMessaging','-nosound','-unattended','-nop4','-NoSplash','-DisablePlugins=ModelContextProtocol',
+            '-MULTIHOME=127.0.0.1','-NoMessaging','-nosound','-unattended','-nop4','-NoSplash','-DisablePlugins=ModelContextProtocol','-ini:EditorPerProjectUserSettings:[/Script/ModelContextProtocol.ModelContextProtocolSettings]:bAutoStartServer=False',
             '-UseFixedTimeStep','-FPS=16','-MatchClockProof',"-ClockCase=$fixture","-ClockMinutes=$preset",
             '-ArenaStats',"-UserDir=$dir","-AbsLog=$log")
         if($mode -ne 'SALTRUN'){$options+='-NoTeamBots'}

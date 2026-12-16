@@ -50,7 +50,7 @@ struct FTake
         Salt=Pack==TEXT("salt");
         if(!S.bFromLobby || !S.Alloy || S.GetNetMode()!=NM_Standalone || !FApp::CanEverRender() ||
            !(Salt?S.Layout=="Saltworks":Pack=="arena" && S.Layout=="PumpHouse") ||
-           ArenaCatalog::Rows(Pack).Num()!=(Salt?3:9)) return false;
+           ArenaCatalog::Rows(Pack).Num()!=9) return false;
 
         auto* Rig=S.GetWorld()->SpawnActor<AImpactRig>();
         auto* Cam=S.GetWorld()->SpawnActor<ACameraActor>();

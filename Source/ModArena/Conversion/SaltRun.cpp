@@ -1,4 +1,6 @@
 #include "SaltRun.h"
+#include "SaltShop.h"
+#include "../ArenaGear.h"
 #include "../ArenaCatalog.h"
 #include "../Saltworks.h"
 #include "../GoreLab.h"
@@ -33,6 +35,7 @@ void ASaltRunner::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifet
     DOREPLIFETIME_CONDITION(ASaltRunner,Armor,COND_OwnerOnly);
     DOREPLIFETIME_CONDITION(ASaltRunner,bCarriedKit,COND_OwnerOnly);
     DOREPLIFETIME(ASaltRunner,Kit);
+    DOREPLIFETIME_CONDITION(ASaltRunner,bUtilitySpent,COND_OwnerOnly);
 }
 
 void ASaltRunState::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
@@ -46,8 +49,6 @@ void ASaltRunState::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLif
 
 namespace SaltShop
 {
-constexpr int32 ArmorCost=2, ArmorCapacity=25;
-
 // A carried item can be kept for free. It has no refundable purchase
 // price until the player actually spends credits in this Buy phase.
 static const TCHAR* KitQuote(const ASaltRunner& P,int32 Index,int32& Balance)
@@ -55,6 +56,9 @@ static const TCHAR* KitQuote(const ASaltRunner& P,int32 Index,int32& Balance)
     const auto Kits=ArenaCatalog::Rows(TEXT("salt"));
     if(!Kits.IsValidIndex(Index) || !Kits.IsValidIndex(P.Kit)) return TEXT("Kit unavailable");
     if(Index==P.Kit) return TEXT("Already equipped");
+    const auto* State=P.GetWorld()->GetGameState<ASaltRunState>();
+    if(!P.Scorecard() || !State) return TEXT("Waiting for team");
+    if(const auto* Locked=Restriction(Index,P.Scorecard()->Team==State->Attacking)) return Locked;
     if(P.bCarriedKit && Index==0) return TEXT("No resale on carried kits");
     const int32 Refund=P.bCarriedKit?0:P.Kit;
     if(ArenaCatalog::Trade(TEXT("salt"),Refund,Index,P.Credits,Balance)) return nullptr;
@@ -74,12 +78,12 @@ static void Reply(ASaltRunner& P,const TCHAR* Message)
     if(P.Scorecard() && !P.Scorecard()->IsABot()) P.ShopReply(Message);
 }
 
-static ASaltRunMode* OpenShop(ASaltRunner& P,int32 Index)
+static ASaltRunMode* OpenShop(ASaltRunner& P,int32 Index,int32 Phase)
 {
     auto* Mode=P.GetWorld()->GetAuthGameMode<ASaltRunMode>();
     auto* State=P.GetWorld()->GetGameState<ASaltRunState>();
     if(!Mode || !State || !P.HasAuthority() || !Mode->Players.Contains(&P) || !P.Scorecard()) return nullptr;
-    if(State->bLobbyOpen || State->Flow.Phase!="Buy" || State->Flow.Expired(State->GetServerWorldTimeSeconds()) || State->Winner>=0){
+    if(Phase!=State->Flow.Serial || State->bLobbyOpen || State->Flow.Phase!="Buy" || State->Flow.Expired(State->GetServerWorldTimeSeconds()) || State->Winner>=0){
 #if WITH_EDITOR
         if(State->Flow.Phase=="Live" && FParse::Param(FCommandLine::Get(),TEXT("ShopProof"))){
             UE_LOG(LogTemp,Display,TEXT("SHOP denied index=%d phase=Live kit=%d credits=%d armor=%d"),Index,P.Kit,P.Credits,P.Armor);
@@ -102,11 +106,34 @@ void ASaltRunner::ShopReply_Implementation(const FString& Message)
     ShopNoticeUntil=GetWorld()->GetTimeSeconds()+2.5;
 }
 
-void ASaltRunner::ChooseKit_Implementation(int32 Index)
+void ASaltRunner::ChooseKit(int32 Index)
 {
-    auto* Mode=SaltShop::OpenShop(*this,Index);
+    if(const auto* State=GetWorld()->GetGameState<ASaltRunState>()) ServerOrder(Index,false,State->Flow.Serial);
+}
+
+void ASaltRunner::BuyArmor()
+{
+    if(const auto* State=GetWorld()->GetGameState<ASaltRunState>()) ServerOrder(INDEX_NONE,true,State->Flow.Serial);
+}
+
+void ASaltRunner::ServerOrder_Implementation(int32 Index,bool bArmor,int32 Phase)
+{
+    auto* Mode=SaltShop::OpenShop(*this,Index,Phase);
     if(!Mode) return;
     int32 Balance=0;
+    if(bArmor){
+        if(Index!=INDEX_NONE) return;
+        if(const TCHAR* Denied=SaltShop::ArmorQuote(*this,Balance)) return SaltShop::Reply(*this,Denied);
+        Armor=SaltShop::ArmorCapacity;
+        Credits=Balance;
+        Mode->Record(TEXT("salt.armor"),this,Armor);
+        Mode->Record(TEXT("salt.credits"),this,Credits);
+        if(GetNetMode()==NM_DedicatedServer)
+            UE_LOG(LogTemp,Display,TEXT("SALT armor id=%d armor=%d credits=%d"),Scorecard()->GetPlayerId(),Armor,Credits);
+        SaltShop::Reply(*this,TEXT(""));
+        ForceNetUpdate();
+        return;
+    }
     if(const TCHAR* Denied=SaltShop::KitQuote(*this,Index,Balance)) return SaltShop::Reply(*this,Denied);
     Kit=Index;
     Credits=Balance;
@@ -115,22 +142,6 @@ void ASaltRunner::ChooseKit_Implementation(int32 Index)
     Mode->Record(TEXT("salt.credits"),this,Credits);
     if(Mode->Match->bHumansOnly && GetNetMode()==NM_DedicatedServer)
         UE_LOG(LogTemp,Display,TEXT("SALT trade id=%d kit=%d credits=%d"),Scorecard()->GetPlayerId(),Kit,Credits);
-    SaltShop::Reply(*this,TEXT(""));
-    ForceNetUpdate();
-}
-
-void ASaltRunner::BuyArmor_Implementation()
-{
-    auto* Mode=SaltShop::OpenShop(*this,3);
-    if(!Mode) return;
-    int32 Balance=0;
-    if(const TCHAR* Denied=SaltShop::ArmorQuote(*this,Balance)) return SaltShop::Reply(*this,Denied);
-    Armor=SaltShop::ArmorCapacity;
-    Credits=Balance;
-    Mode->Record(TEXT("salt.armor"),this,Armor);
-    Mode->Record(TEXT("salt.credits"),this,Credits);
-    if(GetNetMode()==NM_DedicatedServer)
-        UE_LOG(LogTemp,Display,TEXT("SALT armor id=%d armor=%d credits=%d"),Scorecard()->GetPlayerId(),Armor,Credits);
     SaltShop::Reply(*this,TEXT(""));
     ForceNetUpdate();
 }
@@ -154,11 +165,12 @@ void ASaltRunner::Tick(float Dt)
     auto* State=GetWorld()->GetGameState<ASaltRunState>();
     if(!State || State->bLobbyOpen || !PC || !PC->IsLocalController() || bMenu) return;
     if(State->Winner<0 && !bFrontTravel && !PC->IsInputKeyDown(EKeys::Tab)){
-        const FKey Keys[]={EKeys::One,EKeys::Two,EKeys::Three,EKeys::Four};
-        for(int32 I=0;I<4;++I) if(PC->WasInputKeyJustPressed(Keys[I])){
+        const FKey Keys[]={EKeys::One,EKeys::Two,EKeys::Three,EKeys::Four,EKeys::Five,
+            EKeys::Six,EKeys::Seven,EKeys::Eight,EKeys::Nine,EKeys::Zero};
+        for(int32 I=0;I<UE_ARRAY_COUNT(Keys);++I) if(PC->WasInputKeyJustPressed(Keys[I])){
             if(State->Flow.Phase!="Buy") ShopReply(TEXT("Shop closed. Buy at the start of each round."));
-            else if(I==3) BuyArmor();
-            else ChooseKit(I);
+            else if(I==SaltShop::ArmorCard) BuyArmor();
+            else ChooseKit(SaltShop::ItemForCard(I));
             break;
         }
     }
@@ -253,10 +265,87 @@ void ASaltRunMode::ResetModeEffects(AArenaRunner* Player,bool Spawning)
     if(Spawning) return;
     if(auto* Salt=Cast<ASaltRunner>(Player)){
         Salt->Kit=0;
+        Salt->bUtilitySpent=false;
         Salt->Armor=0;
         Salt->bCarriedKit=false;
         Salt->ForceNetUpdate();
     }
+}
+
+bool ASaltRunMode::PlayConversionAction(AArenaRunner* Player,bool Alternate,FVector Start,FVector Aim)
+{
+    auto* P=Cast<ASaltRunner>(Player);
+    if(!P || !P->Scorecard() || P->Kit<SaltShop::Skip) return false;
+    const int32 Kit=P->Kit;
+    const auto& Item=ArenaCatalog::View(Match,0,Kit);
+    auto* Art=Match->FindComponentByClass<UArenaGearPool>();
+    if(Alternate && (Kit==SaltShop::Chime || Kit==SaltShop::Veil)){
+        if(P->bUtilitySpent){
+            SaltShop::Reply(*P,TEXT("Utility spent until next round"));
+            return true;
+        }
+        if(Kit==SaltShop::Chime){
+            int32 Total=0;
+            for(auto& Other:Players){
+                if(!Other || !Other->Scorecard() || Other->Health<=0 || Other->Health>=100 ||
+                   Other->Scorecard()->Team!=P->Scorecard()->Team ||
+                   FVector::DistSquared(Other->GetActorLocation(),P->GetActorLocation())>FMath::Square(SaltShop::Radius)) continue;
+                const int32 Restored=FMath::Min(SaltShop::Restore,100-Other->Health);
+                Other->Health+=Restored;
+                Other->ForceNetUpdate();
+                Total+=Restored;
+                Record(TEXT("salt.restore"),Other,Restored);
+                if(Art) Art->PresentPulse(P,Start,Other->GetActorLocation(),FVector::UpVector,false);
+            }
+            if(!Total){
+                SaltShop::Reply(*P,TEXT("No injured teammates nearby"));
+                return true;
+            }
+            SaltShop::Reply(*P,TEXT("Squad healed"));
+        }else{
+            FVector Home;
+            if(!UseAlternateStart(P,Home) || !P->TeleportTo(Home,P->GetActorRotation())){
+                SaltShop::Reply(*P,TEXT("Return blocked. Try again."));
+                return true;
+            }
+            P->GetCharacterMovement()->StopMovementImmediately();
+            Record(TEXT("salt.return"),P,1);
+            if(Art) Art->PresentPulse(P,Start,Start+FVector(0,0,120),FVector::UpVector,false);
+            SaltShop::Reply(*P,TEXT("Returned to spawn"));
+        }
+        if(Art) Art->PresentAction(Start,P->Scorecard()->GetPlayerId(),Kit,true);
+        P->bUtilitySpent=true;
+        P->ForceNetUpdate();
+        P->Feedback(5);
+        return true;
+    }
+    if(Art) Art->PresentAction(Start,P->Scorecard()->GetPlayerId(),Kit,Alternate);
+    const int32 Count=Kit==SaltShop::Fold?SaltShop::FanCount:1;
+    const FRotator Facing=Aim.Rotation();
+    const FVector From=Start+Facing.RotateVector({45,17,-16});
+    P->Feedback(Alternate?5:4);
+    bool Contact=false;
+    for(int32 Index=0;Index<Count && Match->Winner<0;++Index){
+        const int32 Offset=(Index-Count/2)*SaltShop::FanStep;
+        const FVector Path=Facing.RotateVector(FRotator(Alternate?Offset:0,Alternate?0:Offset,0).Vector());
+        FHitResult Hit;
+        const FVector End=Start+Path*Item.BotRange;
+        if(TraceArenaPulse(Start,End,P,Hit)) BreakWindow();
+        if(!Hit.bBlockingHit){
+            if(Art) Art->PresentPulse(P,From,End,FVector::ZeroVector,Alternate);
+            continue;
+        }
+        auto* Target=Cast<AArenaRunner>(Hit.GetActor());
+        const bool Friendly=Target && Target->Scorecard() && Target->Scorecard()->Team==P->Scorecard()->Team;
+        if(Friendly){
+            if(Art) Art->PresentPulse(P,From,Hit.ImpactPoint,Hit.ImpactNormal,Alternate);
+            continue;
+        }
+        Contact|=(Target && !Target->ProtectedNow() && Target->Health>0) || Hit.GetActor()==Match->Window;
+        ResolveCore(P,Alternate,Start,Path,Hit,Alternate?Item.Secondary:Item.Primary,false);
+    }
+    if(!Contact) P->Feedback(8);
+    return true;
 }
 
 int32 ASaltRunMode::PlayerContact(AArenaRunner* Player,bool Heavy) const
@@ -315,6 +404,7 @@ void ASaltRunMode::PhaseEntered(const FArenaFlowState& Flow)
             auto* Salt=CastChecked<ASaltRunner>(P.Get());
             Salt->bPlayedRound=false;
             if(Flow.Previous!="RoundEnd" || Salt->Health<=0) ResetModeEffects(Salt,false);
+            Salt->bUtilitySpent=false;
             Salt->bCarriedKit=Salt->Kit!=0;
             if(Salt->bCarriedKit) Record(TEXT("salt.retained"),Salt,Salt->Kit);
             Record(TEXT("salt.credits"),Salt,Salt->Credits);
@@ -397,7 +487,7 @@ void ASaltHUD::DrawHUD()
     const bool Buying=State->Flow.Phase=="Buy";
     const bool Lobby=State->Flow.Phase=="Lobby";
     const float Top=Player->SettingsTimer>0?181.f:90.f;
-    const float Width=Buying?824.f:602.f;
+    const float Width=Buying?1032.f:602.f;
     const float Origin=(Canvas->SizeX-Width*Scale)*.5f;
     const FLinearColor Ink(.008f,.018f,.03f,Player->bContrast?1.f:.96f);
     const FLinearColor Accent=Player->bContrast?FLinearColor::Yellow:FLinearColor(.16f,1,.73f);
@@ -429,30 +519,39 @@ void ASaltHUD::DrawHUD()
                 const TCHAR* Site=State->Site==0?TEXT("A"):State->Site==1?TEXT("B"):TEXT("A / B");
                 Label(FString::Printf(TEXT("%s     %d%%"),Site,State->Progress),Width-172,46,158,1.08f,Muted);
             }
-        }else Label(TEXT("1 - 4   Select"),334,20,201,1.08f,Muted);
+        }else Label(TEXT("1 - 9, 0    Select kit or armor"),334,20,336,1.08f,Muted);
     }
     if(Buying){
-        for(int32 I=0;I<=Kits.Num();++I){
-            const bool ArmorCard=I==Kits.Num();
+        for(int32 Card=0;Card<=Kits.Num();++Card){
+            const int32 I=SaltShop::ItemForCard(Card);
+            const bool ArmorCard=I==INDEX_NONE;
             const bool Current=ArmorCard?Player->Armor>0:Player->Kit==I;
             int32 After=0;
             const TCHAR* Denied=ArmorCard?SaltShop::ArmorQuote(*Player,After):SaltShop::KitQuote(*Player,I,After);
-            const float Left=I*208.f;
+            const float Left=(Card%5)*208.f;
+            const float Line=Card/5*94.f;
             const FLinearColor Bar=Current?Accent:Denied?Muted:ArmorCard?Alert:Kits[I].Tint;
-            DrawRect(Ink,Origin+Left*Scale,(Top+46)*Scale,200*Scale,66*Scale);
-            DrawRect(Bar,Origin+Left*Scale,(Top+46)*Scale,200*Scale,4*Scale);
+            DrawRect(Ink,Origin+Left*Scale,(Top+46+Line)*Scale,200*Scale,88*Scale);
+            DrawRect(Bar,Origin+Left*Scale,(Top+46+Line)*Scale,200*Scale,4*Scale);
             const FString Name=ArmorCard?TEXT("ARMOR +25"):Kits[I].Name().ToString();
             const int32 Cost=ArmorCard?SaltShop::ArmorCost:Kits[I].Cost;
-            Label(FString::Printf(TEXT("%d    %s"),I+1,*Name),Left+10,67,124,1.13f,FLinearColor::White);
-            Label(FString::Printf(TEXT("%d CR"),Cost),Left+145,67,48,1.f,Muted);
+            Label(FString::Printf(TEXT("%d    %s"),(Card+1)%10,*Name),Left+10,67+Line,124,1.13f,FLinearColor::White);
+            Label(FString::Printf(TEXT("%d CR"),Cost),Left+145,67+Line,48,1.f,Muted);
+            Label(ArmorCard?TEXT("Protection"):SaltShop::Hint(I),Left+10,90+Line,180,1.f,Muted);
             const FString Detail=Current?
                 (!ArmorCard && Player->bCarriedKit?TEXT("CARRIED   /   No resale"):TEXT("EQUIPPED")):
                 Denied?FString(Denied):FString::Printf(TEXT("%d CR left"),After);
-            Label(Detail,Left+10,94,180,1.f,Current?Accent:Muted);
+            Label(Detail,Left+10,114+Line,180,1.f,Current?Accent:Muted);
         }
     }
+    const bool Utility=!Buying && !Lobby && State->Flow.Phase=="Live" && Player->Health>0 &&
+        (Player->Kit==SaltShop::Chime || Player->Kit==SaltShop::Veil);
+    if(Utility){
+        DrawRect(Ink,Origin,(Top+64)*Scale,Width*Scale,29*Scale);
+        Label(Player->bUtilitySpent?TEXT("Utility used this round"):SaltShop::Hint(Player->Kit),14,78,Width-28,1.04f,Accent);
+    }
     if(!Lobby && !Player->ShopNotice.IsEmpty() && Player->ShopNoticeUntil>GetWorld()->GetTimeSeconds()){
-        const float Below=Buying?118.f:68.f;
+        const float Below=Buying?234.f:Utility?97.f:68.f;
         DrawRect(Ink,Origin,(Top+Below)*Scale,Width*Scale,32*Scale);
         Label(Player->ShopNotice,14,Below+16,Width-28,1.06f,Alert);
     }
@@ -508,6 +607,10 @@ void ASaltHUD::SampleShop(ASaltRunner& Player,const ASaltRunState& State)
 }
 #endif
 
+#if WITH_EDITOR
+#include "SaltStockProof.inl"
+#endif
+
 bool ASaltRunMode::CheckTeamRules(AArenaRunner* A,AArenaRunner* B)
 {
     auto* Buyer=CastChecked<ASaltRunner>(A);
@@ -517,13 +620,16 @@ bool ASaltRunMode::CheckTeamRules(AArenaRunner* A,AArenaRunner* B)
     };
     if(Board()->Flow.Phase!="Buy" || Board()->Flow.Seconds!=20 || SignalPhase("Timeout")) return false;
     if(!Fresh(Buyer) || !Fresh(Rival)) return false;
+#if WITH_EDITOR
+    if(FParse::Param(FCommandLine::Get(),TEXT("SaltStock")) && !VerifyStock(Buyer,Rival)) return false;
+#endif
     Buyer->BuyArmor();
     Buyer->BuyArmor();
     if(Buyer->Armor!=25 || Buyer->Credits!=2 || Buyer->AbsorbArmor(8)!=8 || Buyer->Armor!=25) return false;
     Buyer->ChooseKit(1);
     Buyer->ChooseKit(2);
     Buyer->ChooseKit(-1);
-    Buyer->ChooseKit(3);
+    Buyer->ChooseKit(9);
     if(Buyer->Kit!=1 || Buyer->Credits || Buyer->Armor!=25) return false;
     if(!SignalPhase("RosterLost") || !Fresh(Buyer) || !Fresh(Rival)) return false;
     Buyer->BuyArmor();

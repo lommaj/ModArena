@@ -4,6 +4,7 @@
 #include "Fortress.h"
 #include "Conversion/RelayMode.h"
 #include "Conversion/SaltRun.h"
+#include "Conversion/SaltShop.h"
 #include "Saltworks.h"
 #include "TimerManager.h"
 #include "LabRigProfile.h"
@@ -448,7 +449,14 @@ static bool ReadyForSalt(FArenaTeamBotSession& S,ASaltRunState& State)
                 // the same shop RPCs as human players, including armor.
                 if(Player->bCarriedKit && Player->Kit>0) ++S.Retained;
                 else{
-                    const int32 Kit=Player->Credits>=4 && (Player->Slot+State.Round)%3!=1?2:1;
+                    const bool Defending=Player->Scorecard()->Team!=State.Attacking;
+                    const int32 Role=(Player->Slot+State.Round)%4;
+                    int32 Kit=Player->Credits<2?SaltShop::Skip:1;
+                    if(Player->Credits>=3){
+                        if(Role==2) Kit=Defending?SaltShop::Chime:SaltShop::Fold;
+                        if(Role==3) Kit=SaltShop::Reach;
+                        if(Role==1 && Player->Credits>=4) Kit=2;
+                    }
                     Player->ChooseKit(Kit);
                     if(Player->Kit==Kit) ++S.Purchases;
                 }
@@ -753,7 +761,8 @@ void AArenaMode::UpdateTeamBots(float Dt)
         if(Target && Member.NextShot<=0 && P->Grace<=0){
             // Only the standard player action resolves the trace, obstruction,
             // cooldown, team checks, damage and score.
-            const bool Prism=Salt && CastChecked<ASaltRunner>(P)->Kit==2;
+            auto* Trader=Salt?CastChecked<ASaltRunner>(P):nullptr;
+            const bool Prism=Trader && Trader->Kit==2;
             const int32 Before=Target->Health;
             if(auto* Gear=P->FindComponentByClass<UArenaGear>())
                 Gear->SelectForBot(FVector::Distance(At,Target->GetActorLocation()));
@@ -762,7 +771,15 @@ void AArenaMode::UpdateTeamBots(float Dt)
             const auto* Rival=RelayPawn?Cast<ARelayRunner>(Target):nullptr;
             const bool Counter=Rival && (RelayPawn->bWarden?Rival->HasteUntil>Match->Elapsed:
                 RelayPawn->ReadyAt>Match->Elapsed+2.f);
-            P->ServerPulse(Prism || S.Defense || (Member.Guard && Thief>=0) || Counter);
+            bool Alternate=Prism || S.Defense || (Member.Guard && Thief>=0) || Counter;
+            if(Trader && Trader->Kit==SaltShop::Chime){
+                Alternate=!Trader->bUtilitySpent && Players.ContainsByPredicate([&](const auto& Other){
+                    return Other && Other->Scorecard() && Other->Scorecard()->Team==Side &&
+                        Other->Health>0 && Other->Health<=100-SaltShop::Restore &&
+                        FVector::DistSquared(At,Other->GetActorLocation())<=FMath::Square(SaltShop::Radius);
+                });
+            }
+            P->ServerPulse(Alternate);
             if(Target->Health<Before) ++S.Contacts;
             // This schedules the bot's next attempt. ServerPulse still owns
             // the equipment cooldown, inventory validation and charge spend.

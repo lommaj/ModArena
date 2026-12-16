@@ -14,7 +14,7 @@ const types = new Map([
   ['objective.freeze', [0,1]], ['objective.thaw', [0,1]],
   ['objective.capture', [0,1]], ['score.team', [1,MAX_INT]],
   ['gear.use', [0,8]], ['pickup.gear', [1,8]], ['pickup.armor', [1,25]], ['impact.armor', [1,25]],
-  ['salt.armor',[25,25]], ['salt.credits',[0,10]], ['salt.kit',[0,2]], ['salt.retained',[1,2]],
+  ['salt.armor',[25,25]], ['salt.credits',[0,10]], ['salt.kit',[0,8]], ['salt.retained',[1,8]], ['salt.restore',[1,28]], ['salt.return',[1,1]],
   ['relay.role',[0,1]], ['relay.support',[0,1]], ['relay.assist',[0,1]], ['relay.counter',[0,1]], ['relay.absorb',[1,25]],
   ['movement.pad', [0,0]], ['pickup.health', [1,35]], ['impact.damage', [1,100]],
   ['score.frags', [1,MAX_INT]], ['score.deaths', [1,MAX_INT]], ['round.win', [1,MAX_INT]],
@@ -30,7 +30,7 @@ export function validate(row) {
   for (const k of ['map','profile']) {
     if (typeof row[k] !== 'string' || !/^[a-zA-Z0-9_-]{1,40}$/.test(row[k])) throw Error('invalid ' + k);
   }
-  if (['participant.team','participant.fall','participant.spawn','salt.armor','salt.credits','salt.kit','salt.retained','relay.role','relay.support','relay.assist','relay.counter','relay.absorb'].includes(row.event) && row.actor < 0)
+  if (['participant.team','participant.fall','participant.spawn','salt.armor','salt.credits','salt.kit','salt.retained','salt.restore','salt.return','relay.role','relay.support','relay.assist','relay.counter','relay.absorb'].includes(row.event) && row.actor < 0)
     throw Error('player event requires an actor');
   const range = types.get(row.event);
   if (!range) throw Error('unknown event');

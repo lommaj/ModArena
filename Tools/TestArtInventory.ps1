@@ -9,6 +9,7 @@ param(
     [switch]$GearRooms,
     [switch]$EchoRooms,
     [switch]$CircuitFix,
+    [switch]$FallRooms,
     [switch]$RestoreTemplate,
     [string]$RestoreCourierFrom
 )
@@ -16,11 +17,12 @@ $ErrorActionPreference='Stop'
 $root=(Get-Item -LiteralPath $ContentRoot -Force).FullName
 $ledger=Import-Csv -LiteralPath "$PSScriptRoot\..\Docs\Art\Packages.csv"
 if(!$CrestRooms){$ledger+=Import-Csv -LiteralPath "$PSScriptRoot\..\Docs\Art\Salt.csv"}
-$historical=[int]$CrestRooms.IsPresent+[int]$GearRooms.IsPresent+[int]$EchoRooms.IsPresent+[int]$CircuitFix.IsPresent
+$historical=[int]$CrestRooms.IsPresent+[int]$GearRooms.IsPresent+[int]$EchoRooms.IsPresent+[int]$CircuitFix.IsPresent+[int]$FallRooms.IsPresent
 if($historical -gt 1){throw 'Choose one historical art inventory'}
 if(!$CrestRooms -and !$GearRooms){$ledger+=Import-Csv -LiteralPath "$PSScriptRoot\..\Docs\Art\Fixed.csv"}
 if(!$CrestRooms -and !$GearRooms -and !$EchoRooms){$ledger+=Import-Csv -LiteralPath "$PSScriptRoot\..\Docs\Art\Circuit.csv"}
-if(!$historical){$ledger+=Import-Csv -LiteralPath "$PSScriptRoot\..\Docs\Art\Sleeves.csv"}
+if(!$historical -or $FallRooms){$ledger+=Import-Csv -LiteralPath "$PSScriptRoot\..\Docs\Art\Sleeves.csv"}
+if(!$historical){$ledger+=Import-Csv -LiteralPath "$PSScriptRoot\..\Docs\Art\SaltSix.csv"}
 $families=[ordered]@{
     Circuit='^Pickups/Circuit/'
     EpicTemplate='^Characters/Mannequins/'

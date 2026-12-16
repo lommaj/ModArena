@@ -44,6 +44,12 @@ FPalette Palette(EForm Form)
     case EForm::Beam:  return {{.29f,.38f,1.f},{.59f,.29f,1.f},2,5,1.52,3.65};
     case EForm::Spark: return {{1.f,.27f,.025f},{1.f,.63f,.052f},8,5,2.48,2.38};
     case EForm::Wave:  return {{.015f,.56f,1.f},{.055f,.36f,.79f},4,12,2.83,1.95};
+    case EForm::Skip: return {{.59f,.13f,1.f},{.32f,.048f,.75f},6,7,2.2,2.45};
+    case EForm::Reach: return {{.40f,.88f,1.f},{.10f,.46f,.77f},2,3,2.2,2.45};
+    case EForm::Fold: return {{1.f,.32f,.085f},{.71f,.18f,.054f},5,5,2.2,2.45};
+    case EForm::Chime: return {{.10f,1.f,.62f},{.036f,.53f,.30f},3,6,2.2,2.45};
+    case EForm::Knot: return {{1.f,.024f,.086f},{.63f,.017f,.049f},4,8,2.2,2.45};
+    case EForm::Veil: return {{1.f,.78f,.095f},{.90f,.49f,.024f},5,8,2.2,2.45};
     case EForm::SaltPrism: return {{1.f,.07f,.45f},{.92f,.22f,.59f},3,3,2.55,3.12};
     case EForm::Surge: return {{.45f,1.f,.038f},{.32f,.085f,.88f},5,5,2.3,2.66};
     case EForm::Tide:  return {ArenaCatalog::Base[1].Tint,{.07f,.82f,.94f},2,8,2.66,2.08};
@@ -400,7 +406,8 @@ struct FArenaViewModel
     TWeakObjectPtr<UStaticMeshComponent> Collector;
     TWeakObjectPtr<UMaterialInstanceDynamic> Charge,Trim;
     FLinearColor LightColor=FLinearColor::White;
-    uint32 LoggedForms=0;
+    static_assert(uint32(ArenaCatalog::EForm::Count)<=64);
+    uint64 LoggedForms=0;
     ArenaView::EForm Form=ArenaView::EForm::Pulse;
     float Phase=0,Stride=0,Run=0,Air=0,Turn=0,LastYaw=0,Reveal=0,Spin=0;
 
@@ -416,7 +423,7 @@ struct FArenaViewModel
             if(IonIndex!=INDEX_NONE) Trim=Collector->CreateDynamicMaterialInstance(IonIndex);
             if(!Trim.IsValid()) Collector->SetStaticMesh(nullptr);
         }
-        const uint32 Bit=1u<<uint32(Form);
+        const uint64 Bit=uint64(1)<<uint32(Form);
         if(Path && !(LoggedForms&Bit)){
             LoggedForms|=Bit;
             if(Trim.IsValid()){

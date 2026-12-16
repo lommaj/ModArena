@@ -19,7 +19,7 @@ foreach($Tag in $Case){
     $s.RedirectStandardOutput=$true
     $s.WorkingDirectory=$root
     $params=if($Tag -eq 'Unit'){@('/Engine/Maps/Entry?game=/Script/ModArena.ArenaMode?Arena=PumpHouse?Front=Setup','-ExecCmds=Automation RunTests ModArena.Gear.Armor','-TestExit=Automation Test Queue Empty')}else{@("/Engine/Maps/Entry?game=/Script/ModArena.ArenaMode?Arena=$($Tag)?Practice=1?Front=Match",'-ArmorProof','-UseFixedTimeStep','-FPS=60')}
-    foreach($argument in (@("$root\ModArena.uproject")+$params+@('-game','-nullrhi','-NoShaderCompile','-nosound','-unattended','-NoSplash','-NoLiveCoding','-nop4','-DisablePlugins=ModelContextProtocol',"-UserDir=$out\$Tag","-AbsLog=$log"))){
+    foreach($argument in (@("$root\ModArena.uproject")+$params+@('-game','-nullrhi','-NoShaderCompile','-nosound','-unattended','-NoSplash','-NoLiveCoding','-nop4','-DisablePlugins=ModelContextProtocol','-ini:EditorPerProjectUserSettings:[/Script/ModelContextProtocol.ModelContextProtocolSettings]:bAutoStartServer=False',"-UserDir=$out\$Tag","-AbsLog=$log"))){
         $s.ArgumentList.Add($argument)
     }
     $p=[Diagnostics.Process]::Start($s)

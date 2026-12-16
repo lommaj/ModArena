@@ -226,7 +226,7 @@ test('relay role, support, counter and barrier events need individual actors and
 });
 
 test('Salt Run buyer, kit, survivor and balance ranges', () => {
-  for (const [event,low,high] of [['salt.kit',0,2],['salt.retained',1,2],['salt.credits',0,10]]) {
+  for (const [event,low,high] of [['salt.kit',0,8],['salt.retained',1,8],['salt.credits',0,10],['salt.restore',1,28],['salt.return',1,1]]) {
     const row=(value,actor=256)=>({...rows[0],event,actor,value});
     for (const n of [low,high]) assert.equal(validate(row(n)).value,n);
     for (const n of [low-1,high+1,1.25]) assert.throws(()=>validate(row(n)));

@@ -9,7 +9,7 @@ class AArenaRunner;
 namespace ArenaCatalog
 {
 constexpr int32 Size=9;
-enum class EForm : uint8 { Pulse, Beam, Spark, Wave, SaltPrism, Surge, Tide, Nova, Flux, Comet, Vortex, Arc, Prism, Eclipse, Frost, Courier, Warden, Duet, Loop, Vault, Chorus, Needle, Nexus, Bloom, Wisp, Crown, Count };
+enum class EForm : uint8 { Pulse, Beam, Spark, Wave, SaltPrism, Surge, Tide, Nova, Flux, Comet, Vortex, Arc, Prism, Eclipse, Frost, Courier, Warden, Duet, Loop, Vault, Chorus, Needle, Nexus, Bloom, Wisp, Crown, Skip, Reach, Fold, Chime, Knot, Veil, Count };
 struct FRow
 {
     const TCHAR* Label;

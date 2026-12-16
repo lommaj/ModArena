@@ -19,7 +19,7 @@ if(!$EncodeOnly){
     $start.CreateNoWindow=$true
     $start.RedirectStandardOutput=$true
     foreach($arg in @("$root\ModArena.uproject",$url,'-game','-RenderOffscreen','-windowed','-ResX=1440','-ResY=810',
-        '-NoSplash','-NoLiveCoding','-nosound','-unattended','-nop4','-DisablePlugins=ModelContextProtocol',
+        '-NoSplash','-NoLiveCoding','-nosound','-unattended','-nop4','-DisablePlugins=ModelContextProtocol','-ini:EditorPerProjectUserSettings:[/Script/ModelContextProtocol.ModelContextProtocolSettings]:bAutoStartServer=False',
         '-MULTIHOME=127.0.0.1','-UseFixedTimeStep','-FPS=60','-LobbyProof','-LoadoutProof','-LoadoutFilm',
         "-UserDir=$dir","-AbsLog=$log")){
         $start.ArgumentList.Add($arg)

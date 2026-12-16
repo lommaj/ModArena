@@ -94,6 +94,16 @@ bool FArenaActionAudioTest::RunTest(const FString& Parameters)
     TArray<FTimbreClip> Clips;
     TSet<FString> Actions;
     TSet<FBlake3Hash> Hashes;
+    // Audio events replicate the committed slot. A catalog reorder must not
+    // silently swap the sound heard by a remote listener.
+    const TCHAR* SaltActions[]={TEXT("spark"),TEXT("wave"),TEXT("saltprism"),
+        TEXT("skip"),TEXT("reach"),TEXT("fold"),TEXT("chime"),TEXT("knot"),TEXT("veil")};
+    const auto Salt=ArenaCatalog::Rows(TEXT("salt"));
+    TestEqual(TEXT("Salt audio slots"),Salt.Num(),int32(UE_ARRAY_COUNT(SaltActions)));
+    for(int32 I=0;I<Salt.Num() && I<UE_ARRAY_COUNT(SaltActions);++I){
+        TestTrue(FString::Printf(TEXT("Salt slot %d plays %s"),I,SaltActions[I]),
+            Salt[I].Action && FString(Salt[I].Action).Equals(SaltActions[I],ESearchCase::CaseSensitive));
+    }
     const TCHAR* Packs[]={TEXT("arena"),TEXT("beam"),TEXT("freeze"),TEXT("instafreeze"),TEXT("salt"),TEXT("surge"),TEXT("relay"),TEXT("circuit")};
     for(const TCHAR* Pack:Packs){
         const auto Rows=ArenaCatalog::Rows(Pack);
@@ -123,9 +133,9 @@ bool FArenaActionAudioTest::RunTest(const FString& Parameters)
             }
         }
     }
-    TestEqual(TEXT("Distinct action IDs"),Actions.Num(),27);
-    TestEqual(TEXT("All primary and alternate clips"),Clips.Num(),54);
-    TestEqual(TEXT("Distinct PCM hashes"),Hashes.Num(),54);
+    TestEqual(TEXT("Distinct action IDs"),Actions.Num(),33);
+    TestEqual(TEXT("All primary and alternate clips"),Clips.Num(),66);
+    TestEqual(TEXT("Distinct PCM hashes"),Hashes.Num(),66);
     for(bool Alternate:{false,true}){
         for(const TCHAR* Invalid:{TEXT(""),TEXT("unregistered"),TEXT("PULSE"),TEXT("pulse ")}){
             TestTrue(FString::Printf(TEXT("Reject '%s' alternate=%d"),Invalid,int32(Alternate)),

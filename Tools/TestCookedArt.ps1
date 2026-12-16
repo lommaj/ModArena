@@ -8,11 +8,12 @@ param(
     [switch]$CrestRooms,
     [switch]$GearRooms,
     [switch]$EchoRooms,
-    [switch]$CircuitFix
+    [switch]$CircuitFix,
+    [switch]$FallRooms
 )
 $ErrorActionPreference='Stop'
 $root=Split-Path $PSScriptRoot -Parent
-$stamp=& "$PSScriptRoot\TestArtInventory.ps1" -ContentRoot "$PackageRoot\Project\Content" -CrestRooms:$CrestRooms -GearRooms:$GearRooms -EchoRooms:$EchoRooms -CircuitFix:$CircuitFix
+$stamp=& "$PSScriptRoot\TestArtInventory.ps1" -ContentRoot "$PackageRoot\Project\Content" -CrestRooms:$CrestRooms -GearRooms:$GearRooms -EchoRooms:$EchoRooms -CircuitFix:$CircuitFix -FallRooms:$FallRooms
 $pak="$PackageRoot\Archive\Windows\ModArena\Content\Paks\ModArena-Windows.utoc"
 $exe="$EngineRoot\Engine\Binaries\Win64\UnrealPak.exe"
 $rows=& $exe -List $pak 2>&1
@@ -28,6 +29,7 @@ if(!$CrestRooms){$expected+=Import-Csv -LiteralPath "$root\Docs\Art\Salt.csv"}
 if(!$CrestRooms -and !$GearRooms){$expected+=Import-Csv -LiteralPath "$root\Docs\Art\Fixed.csv"}
 if(!$CrestRooms -and !$GearRooms -and !$EchoRooms){$expected+=Import-Csv -LiteralPath "$root\Docs\Art\Circuit.csv"}
 if(!$CrestRooms -and !$GearRooms -and !$EchoRooms -and !$CircuitFix){$expected+=Import-Csv -LiteralPath "$root\Docs\Art\Sleeves.csv"}
+if(!$CrestRooms -and !$GearRooms -and !$EchoRooms -and !$CircuitFix -and !$FallRooms){$expected+=Import-Csv -LiteralPath "$root\Docs\Art\SaltSix.csv"}
 $rig=Get-Content -LiteralPath "$PackageRoot\Project\Source\ModArena\LabRigProfile.h" -Raw
 $motion=@([regex]::Matches($rig,'"/Game/(Characters/Mannequins/[^"]+)"')|ForEach-Object {$_.Groups[1].Value+'.uasset'})
 if($motion.Count -lt 8){throw 'Missing template meshes or animation references'}

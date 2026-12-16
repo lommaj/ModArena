@@ -30,7 +30,7 @@ foreach($name in ($Mode.ToUpperInvariant() | Select-Object -Unique)){
     $start.RedirectStandardOutput=$true
     foreach($argument in @("$project\ModArena.uproject",$url,'-game','-nullrhi','-nosound','-NoSplash',
         '-NoShaderCompile','-NoLiveCoding','-unattended','-nop4','-UseFixedTimeStep','-FPS=60',
-        '-NoSteam','-NoMessaging','-MULTIHOME=127.0.0.1','-DisablePlugins=ModelContextProtocol',
+        '-NoSteam','-NoMessaging','-MULTIHOME=127.0.0.1','-DisablePlugins=ModelContextProtocol','-ini:EditorPerProjectUserSettings:[/Script/ModelContextProtocol.ModelContextProtocolSettings]:bAutoStartServer=False',
         '-TeamBotTest','-ArenaStats',"-UserDir=$folder","-AbsLog=$log")){
         $start.ArgumentList.Add($argument)
     }
@@ -81,10 +81,11 @@ foreach($name in ($Mode.ToUpperInvariant() | Select-Object -Unique)){
             $retained=@($events|Where-Object event -eq 'salt.retained')
             $balances=@($events|Where-Object event -eq 'salt.credits')
             if($buys.Count -ne $purchases -or $retained.Count -ne $kept -or
-                ($buys+$retained|Where-Object {$_.value -notin 1,2 -or $_.actor -notin $joins.actor}) -or
+                ($buys+$retained|Where-Object {$_.value -notin 1..8 -or $_.actor -notin $joins.actor}) -or
                 !$balances.Count -or ($balances|Where-Object {$_.value -lt 0 -or $_.value -gt 10 -or $_.actor -notin $joins.actor})){
                 throw 'Invalid kit, retention or credit telemetry'
             }
+            if(!($buys|Where-Object value -in 3,4,5,6)){throw 'No expanded Salt kit was purchased by a bot'}
             if(!$economy.Success -or $purchases -ne [int]$values[5].Value -or $purchases -lt 3 -or
                 !$armor.Count -or $armor.Count -ne [int]$economy.Groups[3].Value -or
                 ($armor|Where-Object {$_.value -ne 25 -or $_.actor -notin $joins.actor}) -or

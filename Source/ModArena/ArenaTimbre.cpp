@@ -72,6 +72,30 @@ static constexpr FVoice Voices[]={
     {TEXT("saltprism"),149,3410,.52f,1.20f,
         {0,809,329,5,36,.82f},{1,2056,1648,9,30,.35f},
         {12,772,989,12,41,.47f},{32,1473,493,16,37,.55f}},
+    // Skip: two bright ticks on a wheel spinning up or braking.
+    {TEXT("skip"),166,4130,.44f,1.33f,
+        {0,298,737,24,43,.91f},{6,609,1475,24,29,.49f},
+        {51,523,1109,18,40,.65f},{37,1378,310,13,35,.72f}},
+    // Reach: two nearly tuned tines leave a slow beat behind the attack.
+    {TEXT("reach"),431,5120,.22f,.84f,
+        {0,1540,698,5,151,.75f},{1,1396,706,7,135,.54f},
+        {16,2390,2095,21,85,.39f},{82,879,1175,30,113,.59f}},
+    // Fold: three low copper leaves opening in a staggered rush of air.
+    {TEXT("fold"),258,2250,1.33f,.72f,
+        {0,511,142,12,62,.9f},{27,794,223,18,58,.66f},
+        {58,1071,355,21,63,.59f},{43,592,104,11,70,.79f}},
+    // Chime: a warm, ascending E major bell arpeggio for the team.
+    {TEXT("chime"),448,3150,.20f,1.26f,
+        {0,702,659,4,143,.76f},{66,879,831,5,120,.67f},
+        {133,1046,988,4,109,.68f},{113,769,784,8,99,.72f}},
+    // Knot: a short, dry double tug in the lower register.
+    {TEXT("knot"),107,955,.92f,1.39f,
+        {0,287,74,6,30,1.12f},{3,539,183,5,19,.51f},
+        {28,245,109,4,23,.77f},{17,93,260,10,22,.69f}},
+    // Veil: a brushed glass swell whose upper partial opens or folds in.
+    {TEXT("veil"),364,6210,.75f,.74f,
+        {0,293,440,72,102,.79f},{9,1924,1320,58,83,.36f},
+        {79,806,1760,64,96,.44f},{103,2047,653,49,77,.53f}},
 
     // Relay: a skipping, light two-step and a broad, grounded reply.
     {TEXT("swift"),108,3700,.46f,1.25f,

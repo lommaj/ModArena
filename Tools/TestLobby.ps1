@@ -1,6 +1,6 @@
 #requires -Version 7.4
 [CmdletBinding()]
-param([ValidateSet('Journey','Units','Pursuit','Film','Catalog','ActionAudio','ActionMixer','ActionJourney')][string]$Case='Journey',[string]$EngineRoot="$HOME\Epic Games\UE_5.9")
+param([ValidateSet('Journey','Units','Pursuit','Film','Catalog','ActionAudio','ActionMixer','ActionJourney','SaltInventory')][string]$Case='Journey',[string]$EngineRoot="$HOME\Epic Games\UE_5.9")
 $ErrorActionPreference='Stop'
 $root=Split-Path -Parent $PSScriptRoot
 $out=(New-Item -ItemType Directory -Path "$root\Saved\LobbyTest\$(Get-Date -Format yyyyMMdd-HHmmss)-$PID-$Case" -Force).FullName
@@ -20,7 +20,8 @@ function Invoke-GameCheck($Tag,$Params,$Checks){
     $p=[Diagnostics.Process]::Start($s)
     try{
         $p.BeginOutputReadLine()
-        if(!$p.WaitForExit(240000)){ $p.Kill($true);throw "Timeout $Tag" }
+        $deadline=if($Tag -eq 'SaltInventory'){420000}else{240000}
+        if(!$p.WaitForExit($deadline)){ $p.Kill($true);throw "Timeout $Tag" }
         if($p.ExitCode){throw "Failed $Tag exit $($p.ExitCode)"}
     }finally{$p.Dispose()}
     $t=Get-Content -Raw -LiteralPath $log
@@ -35,7 +36,16 @@ switch($Case){
     ActionAudio {
         Invoke-GameCheck ActionAudio (@("$($base)PumpHouse?Front=Setup",'-game')+$nullFlags+@('-MULTIHOME=127.0.0.1',
             '-ActionAudioReview','-ExecCmds=Automation RunTests ModArena.Gear.ActionAudio','-TestExit=Automation Test Queue Empty')) @(
-            'Result=\{Success\}.*ActionAudio','ACTION_AUDIO actions=27 clips=54 hashes=54','ACTION_AUDIO_REVIEW .*clips=54')
+            'Result=\{Success\}.*ActionAudio','ACTION_AUDIO actions=33 clips=66 hashes=66','ACTION_AUDIO_REVIEW .*clips=66')
+        $cues=Import-Csv -LiteralPath "$root\Saved\Reviews\ModArena-ActionAudio.tsv" -Delimiter ([char]9)
+        $salt=@($cues.label | Where-Object {$_ -clike 'salt/*'})
+        $expected=foreach($id in 'spark','wave','saltprism','skip','reach','fold','chime','knot','veil'){
+            "salt/$id.primary"
+            "salt/$id.alternate"
+        }
+        if($cues.Count -ne 66 -or ($salt -join ',') -cne ($expected -join ',')){
+            throw "Unexpected Salt Run action audio cue sheet $salt"
+        }
     }
     ActionMixer {
         # The offline mixer initializes with a 1/30 s tick. Keep world time
@@ -61,6 +71,36 @@ switch($Case){
             throw "Unexpected launch audio across modes $order"
         }
         Write-Output "Verified all conversion actions and return to base. $order"
+    }
+    SaltInventory {
+        # Nine full Buy windows, one per loadout. The standalone proof sets
+        # sides in the two restricted rounds, prepares an injured ally and
+        # moves the Veil user away from spawn before the alternate action.
+        Invoke-GameCheck SaltInventory (@("$($base)PumpHouse?Front=Setup")+$game+$nullFlags+@(
+            '-LobbyProof','-CatalogProof','-SaltInventory','-ActionAudioProof','-MULTIHOME=127.0.0.1')) @(
+            'INVENTORY denied key=0 reason=Attackers only credits=4 kit=0',
+            'INVENTORY denied key=8 reason=Defenders only credits=4 kit=0',
+            'INVENTORY armor key=4 kit=1 credits=0 armor=25',
+            'INVENTORY restored action=pulse','INVENTORY passed kits=9 live=18 base=1')
+        $text=Get-Content -LiteralPath "$out\SaltInventory.log" -Raw
+        $kits='spark','wave','saltprism','skip','reach','fold','chime','knot','veil'
+        $keys='One','Two','Three','Five','Six','Seven','Eight','Nine','Zero'
+        $balances=4,2,0,3,1,1,1,3,2
+        $expected=foreach($i in 0..8){
+            $name=$kits[$i]
+            $spent=[int]($name -in 'chime','veil')
+            if($text -notmatch "INVENTORY buy key=$($keys[$i]) kit=$i action=$name credits=$($balances[$i]) hands=1 view=1" -or
+               !$text.Contains("INVENTORY live kit=$i action=$name primary=1 alternate=1 spent=$spent")){
+                throw "Missing inventory or live proof for $name in $out\SaltInventory.log"
+            }
+            "$name.0"
+            "$name.1"
+        }
+        $expected+='pulse.0'
+        $heard=[regex]::Matches($text,'ACTION_SOUND source=\d+ local=1 action=(\w+) alt=(\d+) samples=([1-9]\d*)')
+        $order=($heard|ForEach-Object {$_.Groups[1].Value+'.'+$_.Groups[2].Value}) -join ','
+        if($order -cne ($expected -join ',')){throw "Wrong Salt inventory sound sequence $order"}
+        Write-Output "PASS 9 Salt kits, 2 side locks, armor, 18 live actions and base return. $order"
     }
     Units {
         $tests=@('ModArena.Gear.CircuitBudget','ModArena.Gear.CircuitPlay','ModArena.Gear.ActionAudio','ModArena.Workshop.CommunityProfiles','ModArena.Gear.Selection','ModArena.Lobby.Identity','ModArena.Gear.Armor','ModArena.Gear.Catalog','ModArena.Gear.PulseArt','ModArena.Gear.CorePlay','ModArena.Lobby.Results','ModArena.Lobby.MatchFeed','ModArena.Lobby.FeedNames','ModArena.Lobby.Limits','ModArena.AI.SupplyRoutes','ModArena.Lobby.HostedTeams','ModArena.Cast.TeamCrests','ModArena.Cast.FragmentOutfit','ModArena.AI.FortressPath')

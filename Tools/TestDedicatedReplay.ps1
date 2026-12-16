@@ -30,7 +30,7 @@ try{
             '/Engine/Maps/Entry?game=/Script/ModArena.ArenaMode?Arena=Spillway?Mode=DM?Profile=Foundry?Target=1?TimeLimit=300?Switches=2?Front=Room'
         }else{"127.0.0.1:$port"}
         $options=@("$root\ModArena.uproject",$url,'-MULTIHOME=127.0.0.1','-nullrhi','-unattended','-NoSteam',
-            '-nosound','-NoShaderCompile','-NoLiveCoding','-nop4','-NoSplash','-DisablePlugins=ModelContextProtocol',
+            '-nosound','-NoShaderCompile','-NoLiveCoding','-nop4','-NoSplash','-DisablePlugins=ModelContextProtocol','-ini:EditorPerProjectUserSettings:[/Script/ModelContextProtocol.ModelContextProtocolSettings]:bAutoStartServer=False',
             '-ExecCmds=t.MaxFPS 120','-FORCELOGFLUSH','-DedicatedReplayProof',"-ReplayRole=$i","-ReplaySync=$folder",
             "-UserDir=$dir","-AbsLog=$log")
         if(!$i){$options+=@('-server','-HumansOnly','-ArenaMaxPlayers=2',"-port=$port")}
