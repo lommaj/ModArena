@@ -12,6 +12,13 @@ ASaltRunMode::ASaltRunMode()
     GameStateClass=ASaltRunState::StaticClass();
     HUDClass=ASaltHUD::StaticClass();
     RunnerClass=ASaltRunner::StaticClass();
+    Lifecycle={
+        { "Lobby",0,{{"StartGame","Buy"}} },
+        { "Buy",20,{{"Timeout","Live"},{"RosterLost","Lobby"}} },
+        { "Live",80,{{"RoundWon","RoundEnd"},{"Timeout","RoundEnd"},{"RosterLost","Lobby"}} },
+        { "RoundEnd",4,{{"Timeout","Buy"},{"MatchWon","Results"},{"RosterLost","Lobby"}} },
+        { "Results",0,{} }
+    };
 }
 
 void ASaltRunner::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
@@ -26,8 +33,6 @@ void ASaltRunState::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLif
     Super::GetLifetimeReplicatedProps(OutLifetimeProps);
     DOREPLIFETIME(ASaltRunState,Round);
     DOREPLIFETIME(ASaltRunState,Attacking);
-    DOREPLIFETIME(ASaltRunState,Phase);
-    DOREPLIFETIME(ASaltRunState,Remaining);
     DOREPLIFETIME(ASaltRunState,Progress);
     DOREPLIFETIME(ASaltRunState,Site);
 }
@@ -35,7 +40,7 @@ void ASaltRunState::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLif
 void ASaltRunner::ChooseKit_Implementation(int32 Index)
 {
     auto* State=GetWorld()->GetGameState<ASaltRunState>();
-    if(!State || State->Phase!=0 || State->Winner>=0 || Index<0 || Index>2) return;
+    if(!State || State->Flow.Phase!="Buy" || State->Flow.Expired(State->GetServerWorldTimeSeconds()) || State->Winner>=0 || Index<0 || Index>2) return;
     static constexpr int Cost[]={0,2,4};
     const int32 Available=Credits+Cost[Kit];
     if(Available<Cost[Index]) return;
@@ -49,7 +54,7 @@ void ASaltRunner::Tick(float Dt)
     auto* PC=Cast<APlayerController>(GetController());
     auto* State=GetWorld()->GetGameState<ASaltRunState>();
     if(!State || !PC || !PC->IsLocalController() || bMenu) return;
-    if(State->Phase==0){
+    if(State->Flow.Phase=="Buy"){
         if(PC->WasInputKeyJustPressed(EKeys::One)) ChooseKit(0);
         if(PC->WasInputKeyJustPressed(EKeys::Two)) ChooseKit(1);
         if(PC->WasInputKeyJustPressed(EKeys::Three)) ChooseKit(2);
@@ -96,7 +101,7 @@ void ASaltRunMode::ConfigureMatch()
     Match->FreeRun=false;
     Match->Rules.Speed*=.73f;
     Match->Rules.Goal=2;
-    Board()->Remaining=10;
+    Match->Warmup=0; // The lobby and buy phases replace the stock countdown.
 }
 
 bool ASaltRunMode::UseAlternateStart(AArenaRunner* Player,FVector& Location) const
@@ -109,7 +114,7 @@ bool ASaltRunMode::UseAlternateStart(AArenaRunner* Player,FVector& Location) con
 
 bool ASaltRunMode::AllowContact(AArenaRunner* Player) const
 {
-    return Board()->Phase==1;
+    return Board()->Flow.Phase=="Live" && !Board()->Flow.Expired(Board()->GetServerWorldTimeSeconds());
 }
 
 int32 ASaltRunMode::PlayerContact(AArenaRunner* Player,bool Heavy) const
@@ -125,12 +130,62 @@ bool ASaltRunMode::CanCross(AArenaRunner* Player) const
     return Super::CanCross(Player) && CastChecked<ASaltRunner>(Player)->Kit==2;
 }
 
-void ASaltRunMode::FinishSide(int32 Winner)
+void ASaltRunMode::RosterChanged()
+{
+    if(!Match || Match->Winner>=0) return;
+    bool Seen[2]={};
+    for(const auto& P:Players){
+        if(auto* Card=P->Scorecard(); Card && (Card->Team==0 || Card->Team==1)) Seen[Card->Team]=true;
+    }
+    SignalPhase(Seen[0] && Seen[1]?"StartGame":"RosterLost");
+}
+
+void ASaltRunMode::PhaseEntered(const FArenaFlowState& Flow)
 {
     auto* State=Board();
-    if(State->Phase!=1 || State->Winner>=0) return;
-    State->Phase=2;
-    Clock=4;
+    State->Site=-1;
+    State->Progress=0;
+    Hold=0;
+    if(Flow.Phase=="RoundEnd"){
+        if(Flow.Cause=="Timeout") AwardSide(1-State->Attacking);
+        return;
+    }
+    if(Flow.Phase=="Lobby"){
+        State->Round=1;
+        State->Attacking=0;
+        State->TeamScores=FIntPoint::ZeroValue;
+        for(auto& P:Players){
+            auto* Salt=CastChecked<ASaltRunner>(P.Get());
+            Salt->Credits=4;
+            Salt->Kit=0;
+            if(auto* Card=P->Scorecard()){
+                Card->Frags=Card->Deaths=0;
+                Card->SetScore(0);
+            }
+            ResetRunner(P);
+        }
+    }else if(Flow.Phase=="Buy"){
+        if(Flow.Previous=="RoundEnd"){
+            ++State->Round;
+            State->Attacking=1-State->Attacking;
+        }
+        if(Match->PaneBroken){Match->PaneBroken=false; Match->OnPane(); PaneReset=0;}
+        for(auto& P:Players){
+            CastChecked<ASaltRunner>(P.Get())->Kit=0;
+            ResetRunner(P);
+        }
+    }else if(Flow.Phase=="Live"){
+        for(auto& P:Players) ResetRunner(P);
+    }
+}
+
+void ASaltRunMode::FinishSide(int32 Winner)
+{
+    if(Board()->Flow.Phase=="Live" && Match->Winner<0 && SignalPhase("RoundWon")) AwardSide(Winner);
+}
+
+void ASaltRunMode::AwardSide(int32 Winner)
+{
     bool Awarded=false;
     for(auto& P:Players){
         if(!P->Scorecard()) continue;
@@ -145,12 +200,12 @@ void ASaltRunMode::AdvanceMode(float Dt)
 {
     auto* State=Board();
     if(bNetProof && FParse::Param(FCommandLine::Get(),TEXT("TeamHandoff")) && Dt<1.f) return;
-    bool Seen[2]={},Alive[2]={},Inside[2][2]={};
+    if(State->Flow.Phase!="Live") return;
+    bool Alive[2]={},Inside[2][2]={};
     for(const auto& P:Players){
         if(!P->Scorecard()) continue;
         const int32 Team=P->Scorecard()->Team;
         if(Team<0 || Team>1) continue;
-        Seen[Team]=true;
         if(P->Health<=0) continue;
         Alive[Team]=true;
         const FVector Feet=P->GetActorLocation()-FVector(0,0,88);
@@ -158,36 +213,14 @@ void ASaltRunMode::AdvanceMode(float Dt)
             if(FVector::Dist2D(Feet,Saltworks::Site(I))<=Saltworks::SiteRadius && FMath::Abs(Feet.Z)<80)
                 Inside[Team][I]=true;
     }
-    if(!Seen[0] || !Seen[1]){
-        State->Phase=0; Clock=10; State->Remaining=10; State->Site=-1; State->Progress=0; Hold=0;
-        return;
-    }
-    Clock=FMath::Max(0.f,Clock-Dt);
-    if(State->Phase==0 && Clock<=0){
-        State->Phase=1;Clock=80;
-        for(auto& P:Players) ResetRunner(P);
-    }else if(State->Phase==1){
-        const int32 Attack=State->Attacking, Guard=1-Attack;
-        const int32 Site=Inside[Attack][0] && !Inside[Guard][0]?0:Inside[Attack][1] && !Inside[Guard][1]?1:-1;
-        if(Site!=State->Site || Site<0) Hold=0;
-        State->Site=Site;
-        if(Site>=0) Hold+=Dt;
-        State->Progress=FMath::Clamp(FMath::FloorToInt(Hold*20),0,100);
-        if(!Alive[Attack]) FinishSide(Guard);
-        else if(!Alive[Guard] || Hold>=5.f) FinishSide(Attack);
-        else if(Clock<=0) FinishSide(Guard);
-    }else if(State->Phase==2 && Clock<=0){
-        ++State->Round;
-        State->Attacking=1-State->Attacking;
-        State->Phase=0;State->Site=-1;State->Progress=0;
-        Clock=10;Hold=0;
-        if(Match->PaneBroken){Match->PaneBroken=false; Match->OnPane(); PaneReset=0;}
-        for(auto& P:Players){
-            CastChecked<ASaltRunner>(P.Get())->Kit=0;
-            ResetRunner(P);
-        }
-    }
-    State->Remaining=FMath::CeilToInt(Clock);
+    const int32 Attack=State->Attacking, Guard=1-Attack;
+    const int32 Site=Inside[Attack][0] && !Inside[Guard][0]?0:Inside[Attack][1] && !Inside[Guard][1]?1:-1;
+    if(Site!=State->Site || Site<0) Hold=0;
+    State->Site=Site;
+    if(Site>=0) Hold+=Dt;
+    State->Progress=FMath::Clamp(FMath::FloorToInt(Hold*20),0,100);
+    if(!Alive[Attack]) FinishSide(Guard);
+    else if(!Alive[Guard] || Hold>=5.f) FinishSide(Attack);
 }
 
 void ASaltHUD::DrawHUD()
@@ -199,20 +232,23 @@ void ASaltHUD::DrawHUD()
     const float Scale=FMath::Min(Canvas->SizeX/1440.f,Canvas->SizeY/810.f);
     const bool Attack=Player->Scorecard()->Team==State->Attacking;
     const TCHAR* Kits[]={TEXT("SPARK"),TEXT("WAVE"),TEXT("PRISM")};
-    const FString Task=State->Phase==0?TEXT("1 Spark  0     2 Wave  2     3 Prism  4"):
-        State->Phase==2?TEXT("Switching sides"):Player->Health<=0?TEXT("Spectating"):Attack?TEXT("Hold A or B for 5s"):TEXT("Deny access to A and B");
+    const bool Lobby=State->Flow.Phase=="Lobby";
+    const FString Task=State->Flow.Phase=="Buy"?TEXT("BUY     1 Spark  0     2 Wave  2     3 Prism  4"):
+        State->Flow.Phase=="RoundEnd"?TEXT("Switching sides"):Player->Health<=0?TEXT("Spectating"):Attack?TEXT("Hold A or B for 5s"):TEXT("Deny access to A and B");
+    const FString Banner=Lobby?TEXT("LOBBY     Waiting for a player on each team"):
+        FString::Printf(TEXT("R%d   %02ds    %s   %d CR     %s     %d%%"),State->Round,State->PhaseSecondsLeft(),Kits[Player->Kit],Player->Credits,*Task,State->Progress);
     DrawRect({.01f,.012f,.02f,.87f},Canvas->SizeX*.5f-400*Scale,90*Scale,800*Scale,42*Scale);
-    DrawText(FString::Printf(TEXT("R%d   %02ds    %s   %d CR     %s     %d%%"),State->Round,State->Remaining,Kits[Player->Kit],Player->Credits,*Task,State->Progress),
-        FLinearColor::White,Canvas->SizeX*.5f-384*Scale,100*Scale,GEngine->GetMediumFont(),1.15f*Scale);
+    DrawText(Banner,FLinearColor::White,Canvas->SizeX*.5f-384*Scale,100*Scale,GEngine->GetMediumFont(),1.15f*Scale);
 }
 
 bool ASaltRunMode::CheckTeamRules(AArenaRunner* A,AArenaRunner* B)
 {
     auto* Buyer=CastChecked<ASaltRunner>(A);
+    if(Board()->Flow.Phase!="Buy" || Board()->Flow.Seconds!=20 || SignalPhase("Timeout")) return false;
     Buyer->ChooseKit(2);
     Buyer->ChooseKit(2);
     if(Buyer->Credits || Buyer->Kit!=2 || AllowContact(A) || !CanCross(A) || CanCross(B)) return false;
-    AdvanceMode(11);
+    AdvanceLifecycle(Board()->Flow.Deadline);
     Buyer->ChooseKit(0);
     if(Buyer->Kit!=2 || !AllowContact(A)) return false;
     if(!Match->Window || PlayerContact(A,false)!=30 || PlayerContact(B,false)!=28) return false;
@@ -240,19 +276,19 @@ bool ASaltRunMode::CheckTeamRules(AArenaRunner* A,AArenaRunner* B)
     if(Board()->Progress!=0) return false;
     ResetRunner(B);
     AdvanceMode(5.5f);
-    if(Match->TeamScores.X!=1 || Board()->Phase!=2) return false;
-    AdvanceMode(5);
+    if(Match->TeamScores.X!=1 || Board()->Flow.Phase!="RoundEnd") return false;
+    AdvanceLifecycle(Board()->Flow.Deadline);
     if(Board()->Attacking!=1 || Buyer->Kit!=0 || Buyer->Credits!=4) return false;
-    AdvanceMode(11);
+    AdvanceLifecycle(Board()->Flow.Deadline);
     HurtPlayer(B,120,A);
     AdvanceMode(.1f);
-    return Match->Winner==0 && Match->TeamScores.X==2 && !AllowRespawn();
+    return Match->Winner==0 && Match->TeamScores.X==2 && !AllowRespawn() && !SignalPhase("StartGame");
 }
 
 void ASaltRunMode::HandleStartingNewPlayer_Implementation(APlayerController* PC)
 {
     Super::HandleStartingNewPlayer_Implementation(PC);
-    if(Match && Board()->Phase!=0 && PC){
+    if(Match && PC && (Board()->Flow.Phase=="Live" || Board()->Flow.Phase=="RoundEnd" || Match->Winner>=0)){
         // Joining mid-round grants no extra life. Watch the team until the next buy phase.
         if(auto* P=Cast<ASaltRunner>(PC->GetPawn())){
             P->Health=0;
@@ -271,7 +307,7 @@ void ASaltRunMode::RunHandoff()
         Departing=Out->Scorecard()->GetPlayerId();
         Out->ChooseKit(1);
         if(Out->Credits!=2 || PlayerContact(Out,false)!=44) UE_LOG(LogTemp,Error,TEXT("SESSION salt wave kit"));
-        AdvanceMode(11);
+        AdvanceLifecycle(Board()->Flow.Deadline);
         HurtPlayer(Out,100,Players[1]);
         Match->Notice=TEXT("salt-watch");
         ProofPhase=1;
@@ -286,15 +322,15 @@ void ASaltRunMode::RunHandoff()
         if(Late->Health || Late->Kit || Late->Credits!=4 || Late->Scorecard()->GetPlayerId()==Departing ||
             Late->Scorecard()->Team!=0 || Match->PlayerArray.Num()!=3) UE_LOG(LogTemp,Error,TEXT("SESSION salt late join"));
         Late->bProofAck=false;
-        AdvanceMode(81);
-        AdvanceMode(5);
+        AdvanceLifecycle(Board()->Flow.Deadline);
+        AdvanceLifecycle(Board()->Flow.Deadline);
         Match->Notice=TEXT("salt-resume");
         ProofPhase=4;
     }else if(ProofPhase==4 && Players.Num()==3 && Players[2]->bProofAck){
-        AdvanceMode(11);
-        AdvanceMode(81);
-        AdvanceMode(5);
-        AdvanceMode(11);
+        AdvanceLifecycle(Board()->Flow.Deadline);
+        AdvanceLifecycle(Board()->Flow.Deadline);
+        AdvanceLifecycle(Board()->Flow.Deadline);
+        AdvanceLifecycle(Board()->Flow.Deadline);
         HurtPlayer(Players[0],100,Players[2]);
         AdvanceMode(1);
         if(Match->Winner!=0 || Match->TeamScores!=FIntPoint(2,1)) UE_LOG(LogTemp,Error,TEXT("SESSION salt finish"));

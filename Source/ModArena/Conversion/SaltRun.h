@@ -10,8 +10,6 @@ class ASaltRunState : public AArenaState
 public:
     UPROPERTY(Replicated) int32 Round=1;
     UPROPERTY(Replicated) int32 Attacking=0;
-    UPROPERTY(Replicated) uint8 Phase=0;
-    UPROPERTY(Replicated) int32 Remaining=0;
     UPROPERTY(Replicated) int32 Progress=0;
     UPROPERTY(Replicated) int32 Site=-1;
     virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& Out) const override;
@@ -55,6 +53,9 @@ public:
     virtual bool CheckTeamRules(AArenaRunner* A,AArenaRunner* B) override;
 private:
     ASaltRunState* Board() const {return CastChecked<ASaltRunState>(Match.Get());}
-    float Clock=10,Hold=0;
+    virtual void PhaseEntered(const FArenaFlowState& State) override;
+    virtual void RosterChanged() override;
+    float Hold=0;
+    void AwardSide(int32 Winner);
     void FinishSide(int32 Winner);
 };

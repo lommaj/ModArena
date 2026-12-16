@@ -238,7 +238,17 @@ void AArenaMode::Tick(float Dt)
 {
     Super::Tick(Dt);
     if(!Match || !Match->Ready) return;
-    Players.RemoveAll([](const auto& P){return !IsValid(P.Get()) || !P->GetController();});
+    if(Players.RemoveAll([](const auto& P){return !IsValid(P.Get()) || !P->GetController();})){
+        NotifyRosterChange(false);
+    }
+    if(Match->Flow.Serial){
+        AdvanceLifecycle(Match->GetServerWorldTimeSeconds());
+        if(Match->Winner<0) bReportedWin=false;
+        else if(!bReportedWin){
+            bReportedWin=true;
+            SignalPhase("MatchWon");
+        }
+    }
     if(GetNetMode()==NM_DedicatedServer && !bNetProof) UpdateHost(Dt);
     if(ListingPort) Heartbeat(Dt);
     if(bNetProof) NetProof(Dt);

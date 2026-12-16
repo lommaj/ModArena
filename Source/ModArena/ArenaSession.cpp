@@ -59,6 +59,7 @@ void AArenaMode::AddRunner(APlayerController* PC)
             UE_LOG(LogTemp,Display,TEXT("LOCAL returned to menu"));
         }
     }
+    NotifyRosterChange(true);
     UE_LOG(LogTemp,Display,TEXT("SESSION joined slot=%d players=%d"),Slot,Players.Num());
 }
 
@@ -69,7 +70,7 @@ void AArenaMode::Logout(AController* Exiting)
         Record(TEXT("participant.leave"),nullptr,0,Card->GetPlayerId());
     }
     if(auto* P=Cast<AArenaRunner>(Exiting->GetPawn())){
-        Players.Remove(P);
+        if(Players.Remove(P)) NotifyRosterChange(false);
     }
     Super::Logout(Exiting);
 }

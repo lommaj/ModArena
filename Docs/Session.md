@@ -118,7 +118,7 @@ The three-client tests recorded 22 and 21 events respectively. The controlled si
 
 Select **SALTRUN** in the Match row, choose Foundry or Orbit and press Play. The conversion loads [Saltworks](Maps/Saltworks.md). Host from the local session menu with a second human. The round timer waits for players on both teams. The separate Surge conversion overrides match selection while the Surge profile is active.
 
-During the ten-second selection phase, use 1 for Spark, 2 for Wave or 3 for Prism. Credits are shown alongside your kit. Switching during selection refunds the previous purchase once. Spark is free. Wave costs two credits and Prism costs four. Only Prism can pass a pulse through the scripted glass panel, and only when the host enables the window switch. Defensive play and uncontested site control are the scoring alternatives.
+During the [20-second Buy phase](Mods/Lifecycle.md), use 1 for Spark, 2 for Wave or 3 for Prism. Credits are shown alongside your kit. Switching during selection refunds the previous purchase once. Spark is free. Wave costs two credits and Prism costs four. Only Prism can pass a pulse through the scripted glass panel, and only when the host enables the window switch. Defensive play and uncontested site control are the scoring alternatives.
 
 The attack team needs five uninterrupted seconds on A or B. Defenders win by holding out for 80 seconds. Either team can win by eliminating its opponents. A defeated player waits for the next round and spectates a surviving teammate where available. Sides swap between rounds. A win grants four credits and a loss grants two, up to ten. First to two team points wins.
 
@@ -186,7 +186,7 @@ The first network rehearsal showed only one of the three detached regions on bot
 
 ## Salt Run spectator and unload checks
 
-Run `./Tools/TestLocalSession.ps1 -Arena Saltworks -Mode SALTRUN -Stats -Switches 8 -SaltExitProof` and repeat with `-Handoff`. The two-client round produced 25 ordered events. The server checked the purchase window, duplicate purchases, kit-specific contact through the pane with both switch settings, interrupted site control, timeout, side swap and the win. The second session produced 41 events with three players and a replacement. A defeated client followed a live teammate. The player rejoining an active round had zero health, starter equipment and four credits, watched a teammate, and regained control at the next buy phase. The match ended 2–1.
+Run `./Tools/TestLocalSession.ps1 -Arena Saltworks -Mode SALTRUN -Stats -Switches 8 -SaltExitProof` and repeat with `-Handoff`. The two-client round checks ordered events. The server checked the purchase window, duplicate purchases, kit-specific contact through the pane with both switch settings, interrupted site control, timeout, side swap and the win. The second session covers three players and a replacement. A defeated client followed a live teammate. The player rejoining an active round had zero health, starter equipment and four credits, watched a teammate, and regained control at the next buy phase. The match ended 2–1.
 
 The clients then loaded Pump House and checked the base runner and state classes, fresh score, Foundry speed 820, 12-point goal and default switches. In Salt Run use F3, F4 or F5 to return to base play.
 

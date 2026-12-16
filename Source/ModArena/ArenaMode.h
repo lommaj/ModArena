@@ -6,6 +6,7 @@
 #include "GameFramework/HUD.h"
 #include "GameFramework/GameStateBase.h"
 #include "GameFramework/PlayerState.h"
+#include "ArenaLifecycle.h"
 #include "ArenaMode.generated.h"
 
 UCLASS()
@@ -66,6 +67,10 @@ class MODARENA_API AArenaState : public AGameStateBase
 {
     GENERATED_BODY()
 public:
+    UPROPERTY(ReplicatedUsing=OnRep_Flow,BlueprintReadOnly,Category="Lifecycle") FArenaFlowState Flow;
+    UPROPERTY(BlueprintAssignable,Category="Lifecycle") FArenaPhaseChanged PhaseChanged;
+    UFUNCTION(BlueprintPure,Category="Lifecycle") int32 PhaseSecondsLeft() const;
+    UFUNCTION() void OnRep_Flow();
     UPROPERTY(Replicated,BlueprintReadOnly) FArenaRules Rules;
     UPROPERTY(Replicated,BlueprintReadOnly) FString Layout=TEXT("Foundry");
     UPROPERTY(Replicated,BlueprintReadOnly) bool FreeRun=false;
@@ -230,6 +235,22 @@ class MODARENA_API AArenaMode : public AGameModeBase
     GENERATED_BODY()
 public:
     AArenaMode();
+    UPROPERTY(EditDefaultsOnly,BlueprintReadOnly,Category="Lifecycle") TArray<FArenaPhase> Lifecycle;
+    UFUNCTION(BlueprintCallable,BlueprintAuthorityOnly,Category="Lifecycle") bool SignalPhase(FName Event);
+    UFUNCTION(BlueprintImplementableEvent,Category="Lifecycle") void OnPhaseEntered(const FArenaFlowState& State);
+    UFUNCTION(BlueprintImplementableEvent,Category="Lifecycle") void OnRosterChanged(int32 Count,bool Joined);
+    virtual void PhaseEntered(const FArenaFlowState& State) {}
+    virtual void RosterChanged() {}
+protected:
+    void AdvanceLifecycle(double Now);
+private:
+    void StartLifecycle();
+    void NotifyRosterChange(bool Joined);
+    bool bReportedWin=false;
+    void PublishPhase();
+    FArenaLifecycle FlowMachine;
+    bool bPublishingPhase=false;
+public:
     virtual void EndPlay(const EEndPlayReason::Type Reason) override;
     virtual int32 DefaultSwitches() const { return 0; }
     virtual void ConfigureMatch();

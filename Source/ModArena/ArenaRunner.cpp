@@ -49,6 +49,7 @@ bool FArenaRules::Load(const FString& Profile)
 void AArenaState::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
 {
     Super::GetLifetimeReplicatedProps(OutLifetimeProps);
+    DOREPLIFETIME(AArenaState,Flow);
     DOREPLIFETIME(AArenaState,Rules);
     DOREPLIFETIME(AArenaState,Layout);
     DOREPLIFETIME(AArenaState,Playlist);

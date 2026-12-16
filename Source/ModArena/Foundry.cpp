@@ -124,6 +124,7 @@ void AArenaMode::BeginPlay()
         FParse::Value(FCommandLine::Get(),TEXT("ArenaMaxPlayers="),ListingLimit);
         if(ListingPort<1024 || ListingPort>65535) ListingPort=0;
     }
+    StartLifecycle();
     Match->Ready=true;
     Match->ForceNetUpdate();
     for(auto It=GetWorld()->GetPlayerControllerIterator();It;++It) AddRunner(It->Get());

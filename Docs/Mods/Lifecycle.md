@@ -1,0 +1,68 @@
+# Match lifecycle for conversion mods
+
+A conversion can own the flow of a match. For example, a multiplayer lobby can wait for both teams, open a shop for 20 seconds, start play, alternate sides and finally display results. An entirely different mod can wait for a vote, start a race and offer a rematch. The base game handles phase transitions and replication. Each mod decides what players can do and what the UI shows.
+
+This API is for trusted C++ and Blueprint conversions built with ModArena. Numeric INI profiles remain data only. Use matching host and client builds.
+
+## Author a flow
+
+In a Blueprint derived from ArenaMode, open **Class Defaults → Lifecycle**. Add a row per phase. The first row starts when the server finishes building the map, before the initial players are added. Leave the list empty to keep the base playlist behavior.
+
+Each row contains a unique Name, Seconds and a Routes map. A route maps an event name to a destination phase. Names follow Unreal FName comparisons. Use zero seconds to wait for an event or stay at a final screen. A positive duration requires a Timeout route. Empty names, duplicate phases, negative durations, unknown destinations, a Start route or a mismatched Timeout reject the whole definition and log `FLOW rejected`. A rejected definition publishes no phase. A mod should refuse phase-specific actions until it has a valid phase.
+
+The C++ equivalent goes in the conversion game mode constructor. Here is a voting and race example.
+
+```cpp
+Lifecycle={
+    {"Vote",0,{{"Selected","Race"}}},
+    {"Race",15,{{"Timeout","Podium"},{"Finish","Podium"},{"Abort","Vote"}}},
+    {"Podium",0,{{"Rematch","Vote"}}}
+};
+```
+
+Have the server validate the winning vote and call `SignalPhase("Selected")`. A finish line can signal Finish. An empty roster can signal Abort. A full restart may require resetting your scores, players and objectives in the next phase's entry hook.
+
+## Connect the events
+
+| Hook | Runs on | How to use it |
+| --- | --- | --- |
+| On Roster Changed / C++ RosterChanged | Game mode on the server | Respond to a join or removal after the runner list changes. Blueprint receives the new count and whether a player joined. Check readiness before signaling a start. |
+| Signal Phase | Server | Send an event to the current phase. Check the returned boolean. Unmapped, expired, nested and manually supplied Timeout events fail without changing state. |
+| On Phase Entered / C++ PhaseEntered | Server | Apply authoritative rules once on entry. Previous, Phase, Cause and Serial describe the change. Startup has Cause = Start. Defer additional signals until the hook returns. |
+| Phase Changed | Game state on host and clients | Bind a widget to this dispatcher, then read Flow immediately. Use the current snapshot to open or close the correct screen on join. |
+| Phase Seconds Left | Game state | Display whole seconds using the server clock. Zero also represents an untimed phase. Use Phase to distinguish an untimed lobby from an expired timer. |
+
+The server sets the deadline using game time and resolves expiry on the first tick at or beyond it. Each new phase receives its full duration even after a hitch. When the base mode declares a winner the server signals MatchWon once. The conversion can route it to a results screen. A phase change does not automatically pause gameplay, reset scores or open a particular widget. In native modes use ConfigureMatch to change the stock warmup and AllowContact or other mode hooks to gate gameplay.
+
+Clients may skip brief intermediate phases during replication. Treat Flow as the current state. Use the serial to avoid playing an effect twice. Keep purchases and rewards on the server. For timed actions validate the current phase and `!Flow.Expired(GetServerWorldTimeSeconds())` on the server game state before accepting a request, even when a client still shows the menu.
+
+## Salt Run
+
+| Phase | Duration | Routes and behavior |
+| --- | --- | --- |
+| Lobby | Until both teams are present | StartGame opens Buy. The host counts real players on each side. |
+| Buy | 20 s | The existing kit bar accepts 1, 2 and 3. Timeout starts Live. |
+| Live | 80 s | RoundWon or Timeout leads to RoundEnd. A late joiner spectates until the next Buy. |
+| RoundEnd | 4 s | Timeout swaps sides and returns to Buy. MatchWon leads to Results. |
+| Results | Untimed | The winning team and final score stay visible. |
+
+When a team empties before the match is won, RosterLost returns both sides to Lobby. The conversion resets the series, credits and kits. A replacement starts a full purchase window. Leaving while a teammate is still connected preserves the round.
+
+## Verify locally
+
+Run the Unreal automation group `ModArena.Lifecycle` for the voting example and malformed definitions. With an up-to-date editor target, run these PowerShell checks from the project root.
+
+```powershell
+./Tools/TestLifecycle.ps1
+./Tools/TestLocalSession.ps1 -Arena Saltworks -Mode SALTRUN -Stats -Switches 8 -SaltExitProof
+./Tools/TestLocalSession.ps1 -Arena Saltworks -Mode SALTRUN -Stats -Switches 8 -SaltExitProof -Handoff
+./Tools/TestLocalSession.ps1 -Arena PumpHouse -Mode DM -Stats
+```
+
+The first check uses normal game time and logs the server interval between Buy and Live. The round and handoff checks deliberately advance deadlines to test the rest of the rules quickly. Their durations are unsuitable for timing measurements.
+
+## Local verification on UE 5.9
+
+The Conversion and Validation tests passed in the headless game and again in the full editor with offscreen rendering. The full editor with NullRHI failed during initialization before automation. Use the game process for NullRHI. The voting and race example exercises the transition engine only. The Blueprint API compiled through Unreal Header Tool. No separate Blueprint widget was playtested.
+
+The two real-time Saltworks sessions measured 19.988 and 19.989 seconds between Buy and Live in the server log. Both clients observed the same transitions. The remaining client returned to Lobby and the replacement received the fresh Buy snapshot. Separate round tests reached Results at 2–0 and 2–1, verified 27 and 43 ordered telemetry events, and unloaded the conversion. Pump House deathmatch passed with 23 ordered events. These checks used an editor server and game clients on loopback. Packaged client and server archives from before this change retain the older rules.

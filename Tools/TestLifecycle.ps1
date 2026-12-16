@@ -1,0 +1,177 @@
+#requires -Version 7.0
+# Run from a built editor project. This exercises normal replication and real
+# disconnect detection with no in-game test actions or accelerated game time.
+param(
+    [string]$EngineRoot = "$HOME\Epic Games\UE_5.9",
+    [ValidateRange(0,65535)][int]$Port = 0,
+    [ValidateRange(30,600)][int]$TimeoutSeconds = 150,
+    [ValidateRange(0.1,5)][double]$ToleranceSeconds = 2
+)
+$ErrorActionPreference = 'Stop'
+$root = Split-Path $PSScriptRoot -Parent
+$project = (Get-Item -LiteralPath "$root\ModArena.uproject").FullName
+$editor = (Get-Item -LiteralPath "$EngineRoot\Engine\Binaries\Win64\UnrealEditor-Cmd.exe").FullName
+$map = '/Engine/Maps/Entry?game=/Script/ModArena.SaltRunMode?Arena=Saltworks?Profile=Foundry'
+$address = [Net.IPAddress]::Loopback
+$owned = [ordered]@{}
+$events = @(
+    '',
+    'phase=Lobby cause=Start serial=1 seconds=0',
+    'phase=Buy cause=StartGame serial=2 seconds=20',
+    'phase=Live cause=Timeout serial=3 seconds=80',
+    'phase=Lobby cause=RosterLost serial=4 seconds=0',
+    'phase=Buy cause=StartGame serial=5 seconds=20'
+)
+
+function Start-LifecyclePeer([string]$Role) {
+    $log = Join-Path $directory "$Role.log"
+    $start = [Diagnostics.ProcessStartInfo]::new()
+    $start.FileName = $editor
+    $start.WorkingDirectory = $root
+    $start.UseShellExecute = $false
+    $start.CreateNoWindow = $true
+    $start.WindowStyle = [Diagnostics.ProcessWindowStyle]::Hidden
+    $start.Environment['TMP'] = $start.Environment['TEMP'] = "$root\Intermediate"
+    $options = if ($Role -eq 'server') {
+        @($map, '-server', "-port=$Port")
+    } else {
+        @("127.0.0.1:$Port", '-game')
+    }
+    foreach ($value in @($project) + $options + @(
+        '-MULTIHOME=127.0.0.1', '-nullrhi', '-nosound', '-NoSteam', '-NoSplash',
+        '-unattended', '-nop4', '-NoShaderCompile', '-NoLiveCoding', '-FORCELOGFLUSH',
+        '-ExecCmds=t.MaxFPS 60', "-AbsLog=$log"
+    )) { $start.ArgumentList.Add($value) }
+    $process = [Diagnostics.Process]::Start($start)
+    $owned[$Role] = @{Process=$process; Log=$log; Stopped=$false; Times=@{}}
+    Write-Host "Started $Role (PID $($process.Id))"
+}
+
+function Stop-LifecyclePeer([string]$Role) {
+    $peer = $owned[$Role]
+    if ($peer.Stopped) { return }
+    $process = $peer.Process
+    if (!$process.HasExited) {
+        try { $process.Kill() }
+        catch { if (!$process.HasExited) { throw } }
+        if (!$process.WaitForExit(10000)) { throw "Could not stop owned $Role PID $($process.Id)" }
+    }
+    $peer.Stopped = $true
+    $process.Dispose()
+}
+
+function Read-LifecycleLog([string]$Path) {
+    if (!(Test-Path -LiteralPath $Path)) { return '' }
+    $stream = [IO.File]::Open($Path, 'Open', 'Read', [IO.FileShare]::ReadWrite -bor [IO.FileShare]::Delete)
+    try {
+        $reader = [IO.StreamReader]::new($stream)
+        try { return $reader.ReadToEnd() } finally { $reader.Dispose() }
+    } finally { $stream.Dispose() }
+}
+
+function Wait-LifecyclePhase([int]$Serial, [string[]]$Roles) {
+    $clock = [Diagnostics.Stopwatch]::StartNew()
+    do {
+        $missing = @()
+        foreach ($role in $Roles) {
+            $peer = $owned[$role]
+            if ($peer.Process.HasExited) {
+                throw "$role exited with code $($peer.Process.ExitCode) waiting for $($events[$Serial])"
+            }
+            $text = Read-LifecycleLog $peer.Log
+            if ($text -match '(?im)^.*(?:Fatal error|Ensure condition failed|Error: (?:FLOW|SESSION)|TravelFailure:|Failed to bind.*port).*?$') {
+                throw "$role failed. $($Matches[0])"
+            }
+            $side = if ($role -eq 'server') { 'server' } else { 'client' }
+            # A joining client may receive the current lobby immediately before
+            # the new Buy. It must see Buy itself, and every subsequent phase.
+            $first = switch ($role) { 'client2' {2} 'replacement' {5} default {1} }
+            $previous = 0
+            foreach ($line in [regex]::Matches($text, '(?m)^[^\r\n]*\bFLOW (?:server|client) phase=[^\r\n]*(?=\r?\n)')) {
+                if ($line.Value -cnotmatch '\bFLOW (server|client) (phase=\w+ cause=\w+ serial=(\d+) seconds=\d+)(?:\.0+)?(?:\s|$)') {
+                    throw "Malformed transition in $role. $($line.Value)"
+                }
+                $n = [int]$Matches[3]
+                if ($Matches[1] -cne $side -or $n -lt 1 -or $n -gt $Serial -or $Matches[2] -cne $events[$n]) {
+                    throw "Unexpected transition in $role while waiting for serial $Serial. $($line.Value)"
+                }
+                if (($previous -eq 0 -and $n -ne $first -and !($first -gt 1 -and $n -eq ($first-1))) -or
+                    ($previous -gt 0 -and $n -ne ($previous+1))) {
+                    throw "Out-of-order transition in $role after serial $previous. $($line.Value)"
+                }
+                $previous = $n
+                if ($role -eq 'server' -and !$peer.Times.ContainsKey($n)) {
+                    if ($line.Value -notmatch '^\[(\d{4}\.\d{2}\.\d{2}-\d{2}\.\d{2}\.\d{2}:\d{3})\]') {
+                        throw "Missing Unreal server timestamp. $($line.Value)"
+                    }
+                    $peer.Times[$n] = [datetime]::ParseExact($Matches[1], 'yyyy.MM.dd-HH.mm.ss:fff', [cultureinfo]::InvariantCulture)
+                }
+            }
+            if ($previous -ne $Serial) { $missing += $role }
+            if ($role -eq 'server' -and $Serial -eq 1 -and
+                $text -notmatch "Created socket for bind address: 127\.0\.0\.1:$Port\b") {
+                $missing += "loopback socket $Port"
+            }
+        }
+        if (!$missing.Count) {
+            Write-Host "$($events[$Serial]) observed by $($Roles -join ', ')"
+            return
+        }
+        Start-Sleep -Milliseconds 200
+    } while ($clock.Elapsed.TotalSeconds -lt $TimeoutSeconds)
+    throw "Timed out after $TimeoutSeconds s waiting for $($events[$Serial]) on $($missing -join ', ')"
+}
+
+# Ask Windows for an unused UDP endpoint unless an explicit port is requested.
+# A per-port mutex also excludes a concurrent invocation during editor startup.
+$reservation = [Net.Sockets.UdpClient]::new()
+$lock = $null
+$acquired = $false
+try {
+    $reservation.ExclusiveAddressUse = $true
+    $reservation.Client.Bind([Net.IPEndPoint]::new($address,$Port))
+    $Port = $reservation.Client.LocalEndPoint.Port
+    $lock = [Threading.Mutex]::new($false,"Local\ModArenaLifecycle-$Port")
+    try { $acquired = $lock.WaitOne(0) } catch [Threading.AbandonedMutexException] { $acquired = $true }
+    if (!$acquired) { throw "Another lifecycle test is using UDP port $Port" }
+    $directory = Join-Path $root "Saved\Lifecycle\$(Get-Date -Format yyyyMMdd-HHmmss)-$Port-$([guid]::NewGuid().ToString('N'))"
+    New-Item -Path $directory -ItemType Directory -Force | Out-Null
+    Write-Host "Loopback 127.0.0.1:$Port. Logs in $directory"
+    $reservation.Dispose()
+    Start-LifecyclePeer server
+    Wait-LifecyclePhase 1 @('server')
+    Start-LifecyclePeer client1
+    Wait-LifecyclePhase 1 @('server','client1')
+    Start-LifecyclePeer client2
+    Wait-LifecyclePhase 2 @('server','client1','client2')
+    Wait-LifecyclePhase 3 @('server','client1','client2')
+    $duration = ($owned.server.Times[3] - $owned.server.Times[2]).TotalSeconds
+    if ([math]::Abs($duration-20) -gt $ToleranceSeconds) {
+        throw "Server Buy lasted $duration s. Expected 20 s within $ToleranceSeconds s."
+    }
+    Write-Host "Server Buy lasted $duration s. Disconnecting client2."
+    Stop-LifecyclePeer client2
+    Wait-LifecyclePhase 4 @('server','client1')
+    Start-LifecyclePeer replacement
+    Wait-LifecyclePhase 5 @('server','client1','replacement')
+    Write-Output "PASS. Lobby, Buy, Live, roster loss and replacement verified. Logs in $directory"
+} catch {
+    foreach ($role in $owned.Keys) {
+        $path = $owned[$role].Log
+        Write-Warning "$role log at $path"
+        if (Test-Path -LiteralPath $path) {
+            Select-String -LiteralPath $path -Pattern 'FLOW |SESSION joined|Fatal error|Ensure condition failed|LogNet: (Error|Warning)|NetworkFailure' -ErrorAction SilentlyContinue |
+                Select-Object -Last 10 | ForEach-Object { Write-Warning $_.Line }
+        }
+    }
+    throw
+} finally {
+    $reservation.Dispose()
+    $roles = @($owned.Keys)
+    [array]::Reverse($roles)
+    foreach ($role in $roles) {
+        try { Stop-LifecyclePeer $role } catch { Write-Warning $_.Exception.Message }
+    }
+    if ($acquired) { $lock.ReleaseMutex() }
+    if ($lock) { $lock.Dispose() }
+}

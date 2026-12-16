@@ -4,6 +4,8 @@ This source kit targets the ModArena UE 5.9 project. It provides data profiles a
 
 Start with the [offline profile recipe](Profiles.md) to generate a pair of validated data files. The same workflow is available from a clean extraction of this kit. A JSON recipe can be drafted by hand or with an AI assistant.
 
+For a mod with a lobby, shop, round timer or rematch vote, see [match lifecycle hooks](Lifecycle.md).
+
 ## Resolution and trust
 
 [The schema](../../Mods/manifest.schema.json) covers the eight descriptor fields. Each ID has 1–40 ASCII letters, digits, hyphens or underscores. Provide an exact three-part version, an author, rights information, an entry, an integer API version of 1 and an ordered dependencies array. IDs compare case-insensitively. Avoid ambiguous case variants on disk. The root selection is a profile ID, never an external file path.
