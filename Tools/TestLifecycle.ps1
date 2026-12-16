@@ -8,6 +8,7 @@ param(
     [switch]$SourceRelease59,
     [switch]$Review,
     [switch]$Render,
+    [switch]$CaptureShop,
     [ValidateRange(0,65535)][int]$Port = 0,
     [ValidateRange(30,600)][int]$TimeoutSeconds = 150,
     [ValidateRange(0.1,5)][double]$ToleranceSeconds = 2
@@ -16,6 +17,10 @@ $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot -Parent
 if ([bool]$ServerBinary -ne [bool]$ClientBinary -or ($SourceRelease59 -and !$ServerBinary)) {
     throw 'Provide both staged binaries or use the editor pair. SourceRelease59 requires a staged pair.'
+}
+if ($CaptureShop) {
+    if ($ServerBinary) { throw 'Shop capture requires the editor build.' }
+    $Render=$true
 }
 if ($Review -and $Render) { throw 'Choose an interactive review or an offscreen test.' }
 $serverMods = $clientMods = "$root\Mods"
@@ -68,6 +73,8 @@ function Start-LifecyclePeer([string]$Role) {
     } else {
         $options += @('-nullrhi', '-nosound', '-NoShaderCompile', '-ExecCmds=t.MaxFPS 60')
     }
+    if ($CaptureShop -and $Role -eq 'server') { $options += '-ShopProof' }
+    if ($CaptureShop -and $Role -eq 'client1') { $options += "-ShopCapture=$(Split-Path $directory -Leaf)" }
     foreach ($value in $project + $options + @(
         '-NoSteam', '-NoSplash', '-unattended', '-nop4', '-NoLiveCoding', '-FORCELOGFLUSH', "-AbsLog=$log"
     )) { $start.ArgumentList.Add($value) }
@@ -151,6 +158,18 @@ function Wait-LifecyclePhase([int]$Serial, [string[]]$Roles) {
     throw "Timed out after $TimeoutSeconds s waiting for $($events[$Serial]) on $($missing -join ', ')"
 }
 
+function Wait-ShopFrame([int]$Index) {
+    if (!$CaptureShop) { return }
+    $path=Join-Path $directory ('Shop{0:D2}.png' -f $Index)
+    $clock=[Diagnostics.Stopwatch]::StartNew()
+    do {
+        if ($owned.client1.Process.HasExited) { throw 'Shop client exited' }
+        if ((Test-Path -LiteralPath $path) -and (Get-Item -LiteralPath $path).Length -gt 1000) { return }
+        Start-Sleep -Milliseconds 100
+    } while ($clock.Elapsed.TotalSeconds -lt 12)
+    throw "Missing shop frame $Index"
+}
+
 # Ask Windows for an unused UDP endpoint unless an explicit port is requested.
 # A per-port mutex also excludes a concurrent invocation during editor startup.
 $reservation = [Net.Sockets.UdpClient]::new()
@@ -171,6 +190,7 @@ try {
     Wait-LifecyclePhase 1 @('server')
     Start-LifecyclePeer client1
     Wait-LifecyclePhase 1 @('server','client1')
+    Wait-ShopFrame 0
     Start-LifecyclePeer client2
     Wait-LifecyclePhase 2 @('server','client1','client2')
     if ($Review) {
@@ -185,13 +205,32 @@ try {
     if ([math]::Abs($duration-20) -gt $ToleranceSeconds) {
         throw "Server Buy lasted $duration s. Expected 20 s within $ToleranceSeconds s."
     }
+    Wait-ShopFrame 21
+    if ($CaptureShop -and (Read-LifecycleLog $owned.server.Log) -notmatch 'SHOP denied index=2 phase=Live kit=1 credits=2') {
+        throw 'Server did not reject the late change to Prism with Wave and 2 credits intact.'
+    }
     Write-Host "Server Buy lasted $duration s. Disconnecting client2."
     Stop-LifecyclePeer client2
     Wait-LifecyclePhase 4 @('server','client1')
+    Wait-ShopFrame 22
     Start-LifecyclePeer replacement
     Wait-LifecyclePhase 5 @('server','client1','replacement')
+    Wait-ShopFrame 23
+    if ($CaptureShop) {
+        $snapshots=[regex]::Matches((Read-LifecycleLog $owned.client1.Log),'SHOP frame=(\d+) phase=(\w+) left=(\d+) kit=(\d+) credits=(\d+)')
+        if ($snapshots.Count -ne 24) { throw 'Expected all 24 shop snapshots.' }
+        foreach ($i in 1..20) {
+            $purchase=if ($i -le 5) { 'kit=0 credits=4' } else { 'kit=1 credits=2' }
+            if ($snapshots[$i].Value -ne "SHOP frame=$i phase=Buy left=$(21-$i) $purchase") { throw "Unexpected Buy state at $i" }
+        }
+        Write-Host 'Verified all 20 Buy ticks, Wave purchase, late Prism refusal and fresh shop.'
+    }
     if ($Render -and (Read-LifecycleLog $owned.client1.Log) -notmatch 'LogD3D12RHI:.*(Adapter|device)') {
         throw 'The rendered client did not initialize D3D12.'
+    }
+    if ($CaptureShop) {
+        Set-Content -LiteralPath "$directory\Shop.verified" -Value "24 samples. Server Buy duration $duration s."
+        Write-Output $directory
     }
     Write-Output "PASS. Lobby, Buy, Live, roster loss and replacement verified. Logs in $directory"
 } catch {
@@ -199,7 +238,7 @@ try {
         $path = $owned[$role].Log
         Write-Warning "$role log at $path"
         if (Test-Path -LiteralPath $path) {
-            Select-String -LiteralPath $path -Pattern 'FLOW |SESSION joined|Fatal error|Ensure condition failed|LogNet: (Error|Warning)|NetworkFailure' -ErrorAction SilentlyContinue |
+            Select-String -LiteralPath $path -Pattern 'FLOW |SHOP |SESSION joined|Fatal error|Ensure condition failed|LogNet: (Error|Warning)|NetworkFailure' -ErrorAction SilentlyContinue |
                 Select-Object -Last 10 | ForEach-Object { Write-Warning $_.Line }
         }
     }

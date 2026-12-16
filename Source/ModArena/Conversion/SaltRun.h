@@ -33,6 +33,13 @@ class ASaltHUD : public AArenaHUD
     GENERATED_BODY()
 public:
     virtual void DrawHUD() override;
+#if WITH_EDITOR
+private:
+    void SampleShop(ASaltRunner& Player,const ASaltRunState& State);
+    double LobbyReadyAt=0;
+    int32 ShopFrame=0;
+    bool bTriedLateKit=false;
+#endif
 };
 
 UCLASS()

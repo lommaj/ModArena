@@ -6,6 +6,9 @@
 #include "Engine/World.h"
 #include "GameFramework/PlayerController.h"
 #include "Net/UnrealNetwork.h"
+#if WITH_EDITOR
+#include "UnrealClient.h"
+#endif
 
 ASaltRunMode::ASaltRunMode()
 {
@@ -40,7 +43,14 @@ void ASaltRunState::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLif
 void ASaltRunner::ChooseKit_Implementation(int32 Index)
 {
     auto* State=GetWorld()->GetGameState<ASaltRunState>();
-    if(!State || State->Flow.Phase!="Buy" || State->Flow.Expired(State->GetServerWorldTimeSeconds()) || State->Winner>=0 || Index<0 || Index>2) return;
+    if(!State || State->Flow.Phase!="Buy" || State->Flow.Expired(State->GetServerWorldTimeSeconds()) || State->Winner>=0 || Index<0 || Index>2){
+#if WITH_EDITOR
+        if(State && State->Flow.Phase=="Live" && FParse::Param(FCommandLine::Get(),TEXT("ShopProof"))){
+            UE_LOG(LogTemp,Display,TEXT("SHOP denied index=%d phase=Live kit=%d credits=%d"),Index,Kit,Credits);
+        }
+#endif
+        return;
+    }
     static constexpr int Cost[]={0,2,4};
     const int32 Available=Credits+Cost[Kit];
     if(Available<Cost[Index]) return;
@@ -239,7 +249,54 @@ void ASaltHUD::DrawHUD()
         FString::Printf(TEXT("R%d   %02ds    %s   %d CR     %s     %d%%"),State->Round,State->PhaseSecondsLeft(),Kits[Player->Kit],Player->Credits,*Task,State->Progress);
     DrawRect({.01f,.012f,.02f,.87f},Canvas->SizeX*.5f-400*Scale,90*Scale,800*Scale,42*Scale);
     DrawText(Banner,FLinearColor::White,Canvas->SizeX*.5f-384*Scale,100*Scale,GEngine->GetMediumFont(),1.15f*Scale);
+#if WITH_EDITOR
+    SampleShop(*Player,*State);
+#endif
 }
+
+#if WITH_EDITOR
+// Sample the real client banner once per countdown second without changing the server clock.
+void ASaltHUD::SampleShop(ASaltRunner& Player,const ASaltRunState& State)
+{
+    if(GetNetMode()!=NM_Client || ShopFrame>=24) return;
+    static const FString Run=[](){
+        FString Name;
+        if(!FParse::Value(FCommandLine::Get(),TEXT("ShopCapture="),Name)) return FString();
+        for(const TCHAR C:Name) if(!FChar::IsHexDigit(C) && C!='-') return FString();
+        return Name;
+    }();
+    if(Run.IsEmpty()) return;
+    const int32 Serial=State.Flow.Serial;
+    const int32 Left=State.PhaseSecondsLeft();
+    if(!Serial || FScreenshotRequest::IsScreenshotRequested()) return;
+    int32 Frame=INDEX_NONE;
+    if(Serial==1 && State.Flow.Phase=="Lobby"){
+        const double Now=GetWorld()->GetRealTimeSeconds();
+        if(LobbyReadyAt==0) LobbyReadyAt=Now+1;
+        if(Now>=LobbyReadyAt) Frame=0;
+    }
+    if(Serial==2 && State.Flow.Phase=="Buy" && Left>0) Frame=21-Left;
+    if(Serial==3 && State.Flow.Phase=="Live"){
+        if(!bTriedLateKit){
+            Player.ChooseKit(2);
+            bTriedLateKit=true;
+        }
+        // Leave time for the attempted change and a replication update.
+        if(Left<=79) Frame=21;
+    }
+    if(Serial==4 && State.Flow.Phase=="Lobby") Frame=22;
+    if(Serial==5 && State.Flow.Phase=="Buy" && Left==20) Frame=23;
+    if(Frame!=ShopFrame) return;
+    const bool Wave=Frame>=6 && Frame<=21;
+    if(Player.Kit!=(Wave?1:0) || Player.Credits!=(Wave?2:4)) return;
+    const FString File=FPaths::ProjectDir()/TEXT("Saved/Lifecycle")/Run/FString::Printf(TEXT("Shop%02d.png"),Frame);
+    FScreenshotRequest::RequestScreenshot(FPaths::ConvertRelativePathToFull(File),false,false);
+    UE_LOG(LogTemp,Display,TEXT("SHOP frame=%d phase=%s left=%d kit=%d credits=%d"),
+        Frame,*State.Flow.Phase.ToString(),Left,Player.Kit,Player.Credits);
+    if(Frame==5) Player.ChooseKit(1);
+    ++ShopFrame;
+}
+#endif
 
 bool ASaltRunMode::CheckTeamRules(AArenaRunner* A,AArenaRunner* B)
 {

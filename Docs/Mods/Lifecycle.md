@@ -78,3 +78,11 @@ To create a launcher for a newly built [release pair](../DedicatedServer.md#life
 ```
 
 The generator copies the launcher scripts and host plan outside the hashed archive. It creates the playable shortcut only after the copied runner passes an offscreen D3D12 test. Use `SaltReview/Check.cmd` to repeat the automatic test. The interactive launcher leaves the player in control through Live. The automatic check deliberately removes and replaces the second client.
+
+## Multiplayer shop review
+
+From the full project, run `./Tools/PreviewLifecycle.ps1` with the current editor build. It launches a loopback server and two game clients, then replaces one client. Only the reviewing client renders. The eight-second local MP4 holds the opening and closing states and plays the actual HUD countdown at six times speed, using one sample per second. The server runs in real time. If only encoding fails, use `-EncodeOnly` with the successful test directory under Saved/Lifecycle.
+
+The editor test sends the same request as key 2 after the HUD shows 16 seconds. It verifies that Wave costs two of the starting four credits. After Live begins, the client tries to switch to Prism. The host must receive and reject that request. The client must retain Wave and two credits. After the opposing player leaves, the surviving client returns to the lobby with Spark and four credits. A replacement opens another 20-second shop.
+
+The network test passed with all 20 countdown values in order, the initial lobby, Live, the reset lobby and the fresh shop. It covers the purchase request and replicated HUD state. Keyboard input and a separately authored Blueprint widget are outside this test.
