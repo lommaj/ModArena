@@ -44,3 +44,11 @@ On December 15 a Windows build copied the latest source and reused an older exec
 `PackageWindows.ps1 -Refresh` now sets fresh timestamps on the copied project source after preserving the old archive and inputs under Prior. The server refresh updates timestamps only for files it actually replaces. Neither step changes the original project files. The verification script checks the expected runtime markers and fails on a blocked route. Earlier archives retain their own launch expectations.
 
 The refreshed 20261215-203654 job compiled 46 game actions. All eight headless and eight rendered launch cases passed. Pump House reported all 84 checks and three gallery sweeps with the pane intact, broken and restored. Spillway passed all 156 checks. Both profiles on the three maps returned to spawn after a fall. This candidate includes the practice controls and HUD outlines. The later changes to overlapping feedback, the separate armor survey and fortress scenery are in the editor build.
+
+## Review build 20261215-205845
+
+Launch **Play ModArena.cmd** from `$HOME\ArenaPackages\20261215-205845\Archive\Windows`. The same folder contains Play Sunlock, Play Cableworks, Play Salt Run, Play Surge, Play Spillway and Open Lab. The desktop shortcut still opens the editor project. This is a separate Development build.
+
+The eight launch cases passed headlessly and again rendered. Both fortress studies reported the new instance batches and captured all six reference positions. The menu switched difficulty, traveled to the other map, returned from the lab and entered Free Run without opponents. All six arena and profile combinations exercised the simultaneous cue check and verified seven distinct generated sounds. See the [native 4K report](NVIDIA.md) for the separate GPU measurements.
+
+The client was packaged from 5b290d2. Benchmark metadata records the checkout at collection time and the tested executable hash. The only source change between the archived client and e6de66a is the identifier of the 24 kHz audio constant. The server compiler combines source files, so it required this unique name. The value, generated samples and network messages are identical.

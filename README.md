@@ -40,6 +40,12 @@ Reach 12 frags on Standard or 8 on Orbit. Dodge orange projectiles, cross the gr
 
 Field adds fine grain, a vignette, subtle color fringing and a cooler grade. Clear uses the original treatment. Both keep the same aiming axis and disable motion blur. Camera preferences persist locally. Hiding the HUD lasts until you toggle it again or restart the map.
 
+### Practice and display options
+
+Open **Escape → Practice bots** to change between Normal and Hard during a solo round. The choice lasts through map changes and lab visits. F5 starts Free Run without bots. Select **Reticle → Contrast** for a yellow center on bright backgrounds. A miss appears near the reticle, a frag near the score and health changes above your vitals.
+
+On a compatible Windows client, select **Escape → NVIDIA Reflex → On**. The preference is saved and normal rendering stays uncapped. [NVIDIA settings and measurements](Docs/NVIDIA.md) cover supported hardware, fallback behavior and the planned 1080p to 4K DLSS test. This build does not include DLSS.
+
 ## Build and verify
 
 From PowerShell at the project root, run `.\BuildLab.ps1 -Test` to compile the editor target and check the damage lab. Then run `.\Tools\TestArena.ps1` for both rule sets across all three maps. Run `.\Tools\TestRoutes.ps1` for fixed-step course tests or add `-Photos` to capture the new environments. For [movement measurements](Docs/ArenaReview.md), use `-Map Foundry -Render -Rates 60,120` to test actual offscreen frame caps or `-Map Foundry -Rates 60,120,240,360,600,1000` to simulate fast updates without rendering. Only the test processes use those limits. Run `.\Tools\InstallShortcut.ps1` to recreate the Windows desktop shortcut. Add `-Render` to `TestArena.ps1` to request screenshots and check Nanite data. Build with the editor closed. See [modding and hosting](Mods/README.md) for architecture and limitations.

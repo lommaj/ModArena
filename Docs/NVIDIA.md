@@ -32,3 +32,21 @@ Two packaged clients completed a 2–0 Pump House rematch on the previously stag
 The target is 1920 × 1080 input reconstructed to 3840 × 2160, with the HUD drawn at output resolution. Verify both render extents on a packaged client, compare against native 4K on the same camera path and check thin geometry, bright edges, particles and fast turns. Disable dynamic resolution and frame generation for this comparison. Test the existing renderer on hardware without DLSS.
 
 On December 15, [NVIDIA's UE plugin listing](https://developer.nvidia.com/rtx/dlss) specified Preview 2 only for its UE 5.9 beta. The local installation is 5.9.0 release CL 61469031. The beta is outside this build. Use a compatible release for the game. An isolated experiment with a preview package requires separate approval of [NVIDIA's SDK terms](https://github.com/NVIDIA/DLSS/blob/main/LICENSE.txt) and cannot establish support for shipping.
+
+## Packaged 4K baseline
+
+The 20261215-205845 Windows client ran both Quality surveys on the RTX 3090 at 3840 × 2160 with 100% screen percentage. The collector verified all six PNG dimensions, dynamic resolution off and t.MaxFPS zero. The game has no DLSS or frame generation installed. The hidden benchmark uses two GPU frames in flight to control offscreen queue growth. This does not affect the ordinary game. Server archive staging was using the disk during this run.
+
+| Quality run | Raw warm frames | Raw median / p99, ms | Median / p95 / p99 outside capture frames, ms | Median / p95 GPU outside capture frames, ms |
+| --- | ---: | ---: | ---: | ---: |
+| Pump House | 204 | 24.470 / 870.255 | 24.462 / 25.849 / 26.116 | 23.991 / 25.454 |
+| Spillway | 240 | 20.222 / 859.597 | 20.214 / 22.493 / 23.113 | 19.698 / 22.227 |
+
+The first 1.5 seconds form the cold interval. Each survey makes three synchronous screenshot requests. They coincided with every interval above 100 ms. The separate analysis excludes the exact logged frame IDs, independent of duration. In Pump House they were 92, 179 and 268. In Spillway they were 97, 199 and 308. Raw summaries and traces remain unchanged. A capture-free run is preferable for judging frame pacing. The figures above are a reference for a future comparison with DLSS. They do not verify the DLSS input size, image quality, latency or performance.
+
+```powershell
+./Tools/TestPerformance.ps1 -PackageRoot "$HOME\ArenaPackages\20261215-205845" -Scene PumpHouse,Spillway -Preset Quality -Width 3840 -Height 2160 -BenchmarkQueue
+./Tools/MeasureSurveyFrames.ps1 -Report Saved/Performance/20261215-210636-27824
+```
+
+Use the newly printed performance folder for a repeat. The analysis rejects runs where the Unreal log counter wraps or the three captures cannot be mapped to warm frames.

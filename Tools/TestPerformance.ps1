@@ -1,4 +1,5 @@
 param(
+    [string]$PackageRoot,
     [string]$EngineRoot = "$HOME\Epic Games\UE_5.9",
     [ValidateSet('Foundry','Lab','PumpHouse','Spillway')][string[]]$Scene = @('Foundry','Lab','PumpHouse','Spillway'),
     [ValidateSet('Quality','Competitive')][string[]]$Preset = @('Quality','Competitive'),
@@ -13,6 +14,14 @@ $project=Split-Path $PSScriptRoot -Parent
 $env:TMP="$project\Intermediate"
 $env:TEMP=$env:TMP
 $engine="$EngineRoot\Engine\Binaries\Win64\UnrealEditor-Cmd.exe"
+$arguments=@("$project\ModArena.uproject")
+$binary="$project\Binaries\Win64\UnrealEditor-ModArena.dll"
+if($PackageRoot){
+    $PackageRoot=(Resolve-Path -LiteralPath $PackageRoot).Path
+    $engine=(Resolve-Path -LiteralPath "$PackageRoot\Archive\Windows\ModArena\Binaries\Win64\ModArena.exe").Path
+    $binary=$engine
+    $arguments=@()
+}
 $out="$project\Saved\Performance\$(Get-Date -Format yyyyMMdd-HHmmss)-$PID"
 New-Item -Path $out -ItemType Directory -Force | Out-Null
 Write-Output "Writing $out"
@@ -24,7 +33,10 @@ $info=[ordered]@{
     utc=[datetime]::UtcNow.ToString('o')
     commit=(& $git -C $project rev-parse HEAD)
     sourceStatus=@(& $git -C $project status --short -- Source Config)
-    dllSHA256=(Get-FileHash "$project\Binaries\Win64\UnrealEditor-ModArena.dll").Hash
+    packageRoot=$PackageRoot
+    binary=$binary
+    binarySHA256=(Get-FileHash -LiteralPath $binary).Hash
+    dllSHA256=if(!$PackageRoot){(Get-FileHash -LiteralPath $binary).Hash}
     cpu=(Get-CimInstance Win32_Processor | Select-Object Name,NumberOfCores,NumberOfLogicalProcessors)
     gpu=@(Get-CimInstance Win32_VideoController | Select-Object Name,DriverVersion)
     os=(Get-CimInstance Win32_OperatingSystem | Select-Object Caption,BuildNumber,TotalVisibleMemorySize)
@@ -69,16 +81,47 @@ foreach($name in $Scene){
             if($BenchmarkQueue){$flags+='-BenchmarkQueue'}
             if($fast){$flags+='-CompetitiveProfile'}
             if($name -eq 'Foundry' -and $Capture){$flags+='-CourseCapture'}
-            $commands='-ExecCmds=t.MaxFPS 0,r.ScreenPercentage 100,ModArena.Benchmark'
+            $saved="$project\Saved"
+            if($PackageRoot){
+                $flags+="-UserDir=$out\$tag"
+                $saved="$out\$tag\Saved"
+            }
+            $commands='-ExecCmds=t.MaxFPS 0,r.DynamicRes.OperationMode 0,r.ScreenPercentage 100,ModArena.Benchmark'
             if($FinishFrame){$commands+=',r.FinishCurrentFrame 1'}
             $start=Get-Date
-            & $engine "$project\ModArena.uproject" @flags -game -RenderOffscreen -windowed "-ResX=$Width" "-ResY=$Height" -NoVSync -NoSplash -NoLiveCoding -ArenaBenchmark -unattended -nop4 -nosound $commands "-AbsLog=$log" > "$out\$tag-console.txt"
-            if($LASTEXITCODE -or !(Select-String $end $log -Quiet) -or
+            $startInfo=[Diagnostics.ProcessStartInfo]::new()
+            $startInfo.FileName=$engine
+            $startInfo.WorkingDirectory=$project
+            $startInfo.WindowStyle='Hidden'
+            $startInfo.UseShellExecute=$false
+            $startInfo.RedirectStandardOutput=$true
+            $launch=$arguments+$flags+@('-game','-RenderOffscreen','-windowed',"-ResX=$Width","-ResY=$Height",
+                '-NoVSync','-NoSplash','-NoLiveCoding','-ArenaBenchmark','-unattended','-nop4','-nosound',$commands,"-AbsLog=$log")
+            foreach($item in $launch){$startInfo.ArgumentList.Add($item)}
+            $stdout=[IO.File]::Create("$out\$tag-console.txt")
+            try{
+                $proc=[Diagnostics.Process]::Start($startInfo)
+                try{
+                    $copy=$proc.StandardOutput.BaseStream.CopyToAsync($stdout)
+                    if(!$proc.WaitForExit(240000)){
+                        if(!$proc.HasExited){$proc.Kill()}
+                        throw "Timeout in $log"
+                    }
+                    $copy.GetAwaiter().GetResult()|Out-Null
+                    $exitCode=$proc.ExitCode
+                }finally{$proc.Dispose()}
+            }finally{$stdout.Dispose()}
+            if($exitCode -or !(Select-String $end $log -Quiet) -or
                 !(Select-String "BENCH competitive=$([int]$fast) seed=7919" $log -Quiet) -or
                 (Select-String 'Fatal error|Ensure condition failed|MAPFALLBACK|Failed to compile Material|missing usage flag' $log -Quiet)){
                 throw "Incomplete benchmark. Check $log"
             }
             if($BenchmarkQueue -and !(Select-String 'BENCH offscreen GPU queue depth 2' $log -Quiet)){throw "Missing benchmark pacing in $log"}
+            if($PackageRoot){
+                foreach($settingCheck in 'r.DynamicRes.OperationMode = "0"','t.MaxFPS = "0"','r.ScreenPercentage = "100"'){
+                    if(!(Select-String -SimpleMatch $settingCheck $log -Quiet)){throw "Missing $settingCheck in $log"}
+                }
+            }
             if(Select-String 'Error: (ARENA|LAB|COURSE)' $log -Quiet){$failures+="Gameplay failure in $log"}
             if($fast -and !(Select-String 'BENCH competitive=1 seed=7919 gi=32 reflections=2 shadows=2 screen=100' $log -Quiet)){
                 $failures+="Competitive graphics settings missing in $log"
@@ -90,19 +133,22 @@ foreach($name in $Scene){
             if($pan){
                 if(!(Select-String "MAPCHECK $name total=\d+ failed=0" $log -Quiet)){throw "Check geometry in $log"}
                 foreach($index in 0..2){
-                    $shot=Get-Item -LiteralPath "$project\Saved\${name}View$index.png"
+                    $shot=Get-Item -LiteralPath "$saved\${name}View$index.png"
                     if($shot.LastWriteTime -lt $start -or $shot.Length -lt 1000){throw "Missing fresh image for $tag view $index"}
+                    $bytes=[IO.File]::ReadAllBytes($shot.FullName)
+                    $size=[Convert]::ToHexString($bytes,16,8)
+                    if($size -ne ('{0:X8}{1:X8}' -f $Width,$Height)){throw "Unexpected output dimensions for $tag view $index"}
                     Copy-Item -LiteralPath $shot.FullName -Destination "$out\$tag-$index.png"
                 }
             }
             if($name -eq 'Foundry' -and $Capture){
                 foreach($index in 0..2){
-                    $shot=Get-Item -LiteralPath "$project\Saved\FoundryLap$index.png"
+                    $shot=Get-Item -LiteralPath "$saved\FoundryLap$index.png"
                     if($shot.LastWriteTime -lt $start -or $shot.Length -lt 1000){throw "Missing lap frame $index"}
                     Copy-Item -LiteralPath $shot.FullName -Destination "$out\$tag-$index.png"
                 }
             }
-            $trace=Get-Item -LiteralPath "$project\Saved\ArenaBenchmark.csv"
+            $trace=Get-Item -LiteralPath "$saved\ArenaBenchmark.csv"
             if($trace.LastWriteTime -lt $start){throw "Stale trace for $tag"}
             Copy-Item -LiteralPath $trace.FullName -Destination "$out\$tag.csv"
             $records=Import-Csv "$out\$tag.csv"
