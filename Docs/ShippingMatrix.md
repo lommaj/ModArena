@@ -6,6 +6,21 @@ Each run uses two separate installations from the same Windows Shipping ZIP. The
 
 The route checks use deliberate inputs with an idle opponent or a cooperating second seat. They demonstrate a reachable outcome. Human opposition, balance, private LAN connectivity, separate computers, longer score limits and independent player approval still need review.
 
+## Overtime
+
+Windows Shipping `20261216-163638` and the Linux Development server matched across 499 frozen inputs and 36 archived client files. Windows executable SHA-256 is `943ECF844C225F1F7B99ABAD174108975C7B5F10482E4CA4F793645413C43ACB`. The Linux archive and Docker executable both returned `97243602EDDD773B00285A53F326253A39D1C5375682BA06C12AAB0A4962B2F8`. The Linux cook processed 832 packages with zero reported errors or warnings. Image `qa-overtime` is `sha256:cb98755128b70dd1104590693d089992505de06b35ce1de0c3dc60543d87663e`. It ran as 19001 and passed 14 offline startup checks.
+
+Unlike the two-victory tests below, the extended series checks one seven-round match. Both ZIP installations joined the server through setup. After the two ready votes, each player spent two credits on armor. The clients used their starter equipment throughout. Alternating winners brought the series to 2–2, 3–3 and 4–3. The win came at 267.502 seconds. The results window lasted 14.978 seconds. Both seats rejoined a fresh room with a target of three and no carried votes, then left through setup.
+
+The saved run `Saved/ShippingRoom/20261216-164802-38424` includes 140 server events across two sessions and 842 client socket samples. The ordinary game clients used loopback UDP only. Neither registered a matching firewall event. The test uses no gameplay commands or client state edits. The other player cooperates with the route, so this does not establish balance against a human opponent.
+
+Run the audit in PowerShell 7.4 or later from the project root.
+
+```powershell
+$pair = @{PackageRoot='D:\MA\ArenaPackages\Shipping\20261216-163638';Snapshot='Overtime';ImageTag='qa-overtime'}
+.\Tools\TestPairedReports.ps1 @pair -OvertimeOnly -Runs '20261216-164802-38424'
+```
+
 ## Reviewed
 
 Windows Shipping `20261216-161704` and the Linux Development server matched on 496 frozen inputs. All 36 archived client files matched. The Windows executable SHA-256 is `28915B7777A1245894C038350F18121AA1887F091E94E89EDC04358846913B2F`. The Linux executable SHA-256 in the archive and container is `5D391DA7A22B6F45DE3615D1A4BDCDCFEC416B5D34F16C6B6B7FB9ECDCFD8F19`. The Linux cook processed 832 packages without errors or warnings. The non-root image `qa-reviewed` is `sha256:b85e92dfbd53605705b4cb9d14f5f45955c6e9a03418f9614434589761febd57`. All ten offline launch checks passed.

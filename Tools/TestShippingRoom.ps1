@@ -14,6 +14,7 @@ param(
     [ValidatePattern('^(?-i:qa-[a-z0-9][a-z0-9-]{0,40})\z')][string]$ImageTag='qa-shipping',
     [switch]$Replacement,
     [switch]$Armor,
+    [switch]$SaltOvertime,
     [switch]$RelayRoster,
     [ValidateSet('DM','TDM','INSTAGIB','FREEZE','INSTAFREEZE','SURGE','CTF','RELAY','SALTRUN','CIRCUIT')][string]$Mode='DM',
     [ValidateSet('Foundry','Conduit','Saltworks','Sunlock','Cableworks')][string]$Arena
@@ -31,6 +32,16 @@ if($RelayRoster){. "$PSScriptRoot\ShippingRoleCycle.ps1"}
 if($Mode -in 'CTF','RELAY'){. "$PSScriptRoot\ShippingFlagRoute.ps1"}
 if($Mode -eq 'SALTRUN'){. "$PSScriptRoot\ShippingSaltRoute.ps1"}
 $rules=Get-ShippingRules $Mode $Arena
+$matchesToPlay=2
+if($SaltOvertime){
+    if($Mode -ne 'SALTRUN' -or !$InstallPair -or !$Armor -or $Replacement -or $BackToBase){
+        throw 'Use -SaltOvertime with -Mode SALTRUN -Armor -InstallPair for one seven-round series.'
+    }
+    . "$PSScriptRoot\ShippingOvertimeAudit.ps1"
+    $matchesToPlay=1
+    $rules.goal=3
+    $rules.stage=$rules.stage.Replace('goal=2 ','goal=3 ')
+}
 $communityArgs=@{}
 $clientFiles=$null
 $advanceMs=635
@@ -63,7 +74,7 @@ if($ReviewedFixture){
         packages=@($plan.Items.Id);speed=985;advanceMs=$advanceMs}
 }
 if($RelayRoster){$proof.Report.relayRoster=$true}
-if($saltTransfers){$proof.Report.saltTransfers=$true}
+if($saltTransfers -and !$SaltOvertime){$proof.Report.saltTransfers=$true}
 $container="modarena-local-7777-$ImageTag"
 $stopFile="$($proof.Dir)\stop.txt"
 $serverLog="$($proof.Dir)\Server.log"
@@ -191,7 +202,7 @@ try{
         $countdown='ROOM dedicated countdown players=2 ready=2 automatic=0 humansOnly=1'
         $running="FRONT live $($rules.playlist) players=2 opponents=0"
         $travel='ROOM dedicated rematch players=2'
-        foreach($number in 1,2){
+        foreach($number in 1..$matchesToPlay){
             $winner=$players[$number-1]
             # The first input belongs to First even if the server assigns
             # different join slots after travel. Compare the votes by order.
@@ -215,7 +226,9 @@ try{
             foreach($client in $players){Assert-ShippingLink $client $true}
 
             if($RelayRoster){Invoke-ShippingRoleCycle $proof $players}
-            if($rules.special){
+            if($SaltOvertime){
+                Invoke-ShippingOvertime $proof $players $voters $session $container
+            }elseif($rules.special){
                 Invoke-ShippingObjective $proof $players $number $Mode $rules $voters $session $container -Armor:$Armor
             }else{
                 # These Foundry modes start on opposite sides of the center lane.
@@ -240,9 +253,13 @@ try{
             }
             $record=[ordered]@{session=$session;voters=$voters;winner=$winner.Name;winnerId=$win[0].actor
                 opponentId=$voters[2-$number];winMs=$win[0].ms;ports=@($one.Report.playPort,$two.Report.playPort)}
-            if($saltTransfers){$record.saltTransfers=$true}
+            if($saltTransfers -and !$SaltOvertime){$record.saltTransfers=$true}
             if($Mode -in 'TDM','CTF','RELAY','SALTRUN' -or $freezeMatch){
                 $record.voterTeams=@(Get-ShippingSides $data $voters)
+                if($SaltOvertime){
+                    $record.winnerTeam=$record.voterTeams[0]
+                    $proof.Report.voters=$voters
+                }
                 if($record.voterTeams[0] -eq $record.voterTeams[1]){throw 'Voters on the same team'}
             }elseif('score.team' -in $data.event){throw "Individual $Mode match awarded a team point"}
             if(!$rules.special){$record.victimId=$record.opponentId}
@@ -286,27 +303,29 @@ try{
     if(Get-NetUDPEndpoint -LocalPort 7777 -ErrorAction SilentlyContinue){throw 'UDP bridge did not exit'}
     $final=Get-Content -LiteralPath $serverLog -Raw
     Assert-ShippingDenials $final -Final
-    if([regex]::Matches($final,'LogNet: Join succeeded:').Count -ne (6+$extra) -or
-       [regex]::Matches($final,$countdown).Count -ne 2 -or
-       [regex]::Matches($final,$running).Count -ne 2 -or
-       [regex]::Matches($final,$travel).Count -ne 2 -or
+    if([regex]::Matches($final,'LogNet: Join succeeded:').Count -ne (2*($matchesToPlay+1)+$extra) -or
+       [regex]::Matches($final,$countdown).Count -ne $matchesToPlay -or
+       [regex]::Matches($final,$running).Count -ne $matchesToPlay -or
+       [regex]::Matches($final,$travel).Count -ne $matchesToPlay -or
        [regex]::Matches($final,'UNetConnection::Close:').Count -ne ($priorCloses+2) -or
-       [regex]::Matches($final,'STATS finished events=\d+ dropped=0').Count -ne 3 -or
+       [regex]::Matches($final,'STATS finished events=\d+ dropped=0').Count -ne ($matchesToPlay+1) -or
        $final -match 'Fatal error|Ensure condition failed|Error: (ROOM|SESSION)|ROOM dedicated countdown canceled'){
         throw 'Incomplete server record'
     }
-    Confirm-ShippingHistory $proof.Report $proof.Dir $ImageTag $Mode
+    if($SaltOvertime){Confirm-ShippingOvertime $proof.Report $proof.Dir}
+    else{Confirm-ShippingHistory $proof.Report $proof.Dir $ImageTag $Mode}
     if($ReviewedFixture){
         $proof.Report.reviewed.logins=@(Get-ShippingReviewedLogins $final)
         Confirm-ShippingReviewed $proof.Report $proof.Dir
     }
-    if($saltTransfers){Confirm-ShippingSaltKeys $proof.Report}
+    if($saltTransfers -and !$SaltOvertime){Confirm-ShippingSaltKeys $proof.Report}
     if($RelayRoster){Confirm-ShippingRoleCycle $proof.Report}
     $proof.Report.result='passed'
 }finally{
     Close-ShippingProof $proof
 }
 if($PassThru){[pscustomobject]@{Run=(Split-Path -Leaf $proof.Dir);Mode=$Mode;Arena=$rules.arena};return}
+if($SaltOvertime){"PASS seven rounds, 4-3, fresh two-seat lobby and clean exit. Report $($proof.Dir)\report.json";return}
 if($Replacement){Write-Output 'PASS third guest denied at capacity, same process recovered a vacant seat and won the rematch.'}
 if($Mode -eq 'TDM'){Write-Output 'PASS TDM, opposing voters and one attributable team point per match.'}
 if($freezeMatch){Write-Output "PASS $Mode, one opposing player frozen, no deaths or frags and one team point per match."}

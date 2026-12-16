@@ -7,6 +7,7 @@ param(
     [switch]$RequireLifecycle,
     [switch]$RequireRelayRoster,
     [switch]$RequireReviewed,
+    [switch]$OvertimeOnly,
     [Parameter(Mandatory)][ValidatePattern('^[A-Za-z0-9_-]{1,22}\z')][string]$Snapshot,
     [Parameter(Mandatory)][ValidatePattern('^qa-[a-z0-9][a-z0-9-]{0,40}\z')][string]$ImageTag,
     [Parameter(Mandatory)][ValidatePattern('^[0-9]{8}-[0-9]{6}-[0-9]+\z')][string[]]$Runs
@@ -20,6 +21,12 @@ $root=Split-Path $PSScriptRoot -Parent
 . "$PSScriptRoot\ShippingRoomHistory.ps1"
 . "$PSScriptRoot\ShippingRosterAudit.ps1"
 . "$PSScriptRoot\ShippingReviewed.ps1"
+if($OvertimeOnly){
+    if($FullMatrix -or $RequireReviewed -or $RequireRelayRoster -or $RequireLifecycle){
+        throw 'Check the seven-round series separately from the two-winner matrix.'
+    }
+    . "$PSScriptRoot\ShippingOvertimeAudit.ps1"
+}
 $PackageRoot=(Get-Item -LiteralPath $PackageRoot).FullName
 & "$PSScriptRoot\TestPartyPair.ps1" -PackageRoot $PackageRoot -ServerRoot "D:\MA\Linux59\$Snapshot" -CheckArchive|Out-Host
 $exes=@{}
@@ -43,6 +50,26 @@ foreach($run in $Runs){
     foreach($o in $r.observations){
         if($o.executable -ne $exes[$o.client] -or !$o.normalExit -or !$o.sockets.Count -or
            ($o.sockets|Where-Object {$_ -notmatch '^UDP 127\.0\.0\.1 [0-9]+$'})){throw "Invalid installation or socket in $run"}
+    }
+    if($OvertimeOnly){
+        $audit=Get-Content -LiteralPath "$dir\report.json" -Raw|ConvertFrom-Json -AsHashtable
+        if($r.kind -ne 'Room' -or $r.mode -ne 'SALTRUN' -or $r.observations.Count -ne 2 -or
+           $r.rounds.Count -ne 1 -or !$audit['overtime'] -or !$audit['armor'] -or
+           ($r.observations|Where-Object samples -lt 5)){
+            throw "Expected one verified seven-round series in $run"
+        }
+        Confirm-ShippingOvertime $audit $dir
+        foreach($key in 'server','overtime','finalRoom'){
+            $actual=$audit[$key]|ConvertTo-Json -Compress -Depth 10
+            $saved=$r.$key|ConvertTo-Json -Compress -Depth 10
+            if($actual -cne $saved){throw "Saved $key differs from the match in $run"}
+        }
+        foreach($stream in $audit.server.sessions){
+            if(!$sessions.Add($stream.session)){throw "Duplicate overtime session in $run"}
+        }
+        [pscustomobject]@{Run=$run;Mode='SALTRUN';Arena='Saltworks';Clients=2;Sessions=$r.server.sessions.Count
+            Events=$r.server.events;Samples=($r.observations.samples|Measure-Object -Sum).Sum}
+        continue
     }
     if($r.kind -eq 'Room'){
         $mode=$r.server.mode

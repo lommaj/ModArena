@@ -35,3 +35,14 @@ All 36 files in the Shipping package passed checksum verification, including a s
 | 20261216-092440-48604 | Fresh copy with offscreen rendering | 30 samples over 25 seconds |
 
 Neither run showed any TCP listener, UDP endpoint or matching firewall event. Sampling can miss short-lived sockets. These checks do not establish that the menu rendered correctly or that every network and firewall setup will behave this way. The [current Shipping pair](PlayerBuild.md) adds rendered solo and two-client Docker checks. The table above records the earlier candidate.
+
+### Later desktop checks
+
+On the test PC, the firewall channel recorded new rules for 15 distinct paths ending in `ModArena.exe` over December 15 and 16. The last matching rule change observed was at 09:17 local time on December 16. No firewall exceptions are needed for this local workflow. The checks never change firewall policy. They do not exercise a guest coming from a separate machine.
+
+| Release | Headless and rendered checks | Active multiplayer |
+| --- | --- | --- |
+| Reviewed | 30 and 22 samples without TCP listeners or UDP sockets | 976 samples across four wins and two returns to solo. Client sockets were loopback UDP only. |
+| Overtime | 24 and 27 samples without TCP listeners or UDP sockets | See [packaged results](ShippingMatrix.md). |
+
+A solo run under concurrent graphics load recorded a bot score but did not return to setup after the input sequence. No new firewall event or socket appeared. Two isolated repetitions completed the return and normal exit. Keep timing-sensitive menu checks separate from other rendered test suites when investigating input problems.

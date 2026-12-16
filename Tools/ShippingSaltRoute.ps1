@@ -134,6 +134,44 @@ function Invoke-ShippingSaltMatch($Proof,$Winner,$Other,[int]$Number,[int]$Winni
     Wait-ShippingSaltMarker $Proof $Number '(?i)FLOW server phase=Results cause=MatchWon serial=8 seconds=0\b' 8
 }
 
+# Alternate winners using the same two ordinary movement inputs in each
+# round. The host alone handles score, side changes, overtime and travel.
+function Invoke-ShippingOvertime($Proof,$Players,$Voters,[string]$Session,[string]$Container){
+    $rows=@(Get-ShippingEvents $Container $Session)
+    $teams=@(Get-ShippingSides $rows $Voters)
+    if($teams.Count -ne 2 -or $teams[0] -eq $teams[1]){throw 'Expected two opposing sides'}
+    foreach($round in 1..7){
+        $buy=3*$round-1
+        $live=$buy+1
+        $end=$live+1
+        Wait-ShippingSaltMarker $Proof 1 "FLOW server phase=Buy cause=\w+ serial=$buy seconds=20\b"
+        if($round -eq 1){
+            Wait-ShippingStep $Proof 550
+            foreach($client in $Players){Send-ShippingSaltPurchase $Proof $client 3}
+            foreach($id in $Voters){Wait-ShippingSaltMarker $Proof 1 "SALT armor id=$id armor=25 credits=2\b" 8}
+        }
+        Wait-ShippingSaltMarker $Proof 1 "FLOW server phase=Live cause=Timeout serial=$live seconds=80\b"
+        Wait-ShippingStep $Proof 1350
+        $which=($round-1)%2
+        $west,$east=if($teams[0] -eq $which){$Players[0],$Players[1]}else{$Players[1],$Players[0]}
+        Move-ShippingSaltPair $Proof $west $east 65 68 6000
+        Move-ShippingSaltPair $Proof $west $east 87 87 5050
+        $winner=$Players[$which]
+        $Proof.Report.keys+="$($winner.Name) primary round $round"
+        $winner.UI.Primary($true)
+        try{Wait-ShippingStep $Proof 1950}finally{$winner.UI.Primary($false)}
+        Wait-ShippingSaltMarker $Proof 1 "FLOW server phase=RoundEnd cause=RoundWon serial=$end seconds=4\b" 8
+        $data=@(Get-ShippingEvents $Container $Session)
+        $scores=@($data|Where-Object event -eq 'score.team')
+        $expected=[int][math]::Ceiling($round/2)
+        if($scores.Count -ne $round -or $scores[-1].actor -ne $Voters[$which] -or $scores[-1].value -ne $expected){
+            throw "Unexpected scoring player or tally in round $round"
+        }
+        Write-Host "Salt Run round $round to $($winner.Name). Score $expected-$([int][math]::Floor($round/2))"
+    }
+    Wait-ShippingSaltMarker $Proof 1 'FLOW server phase=Results cause=MatchWon serial=23 seconds=0\b' 8
+}
+
 # The frozen 1.1 server records successful transactions and side-swap
 # balances. Denied inputs are observable only as keys and no extra debit.
 function Confirm-ShippingSaltEconomy($Rows,$Record){

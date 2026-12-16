@@ -37,7 +37,7 @@ The server checks the phase serial, participant state, nearest item, distance an
 
 ## Series length
 
-Reviewed ships Salt 1.4.0 with first to two. In the development build with Salt 1.5.0, activate Salt Run, then choose **Series** in setup. A dedicated server takes `?Target=3`. A compatible desktop server offers **Series** under **Customize**. Choose 3 or press Enter for first to two. The launcher rejects overtime if either the frozen source manifest or the image lacks the capability. The extended option is first to three with up to four regulation rounds. A 3–0 or 3–1 score ends play immediately.
+Reviewed ships Salt 1.4.0 with first to two. In the Overtime build with Salt 1.5.0, activate Salt Run, then choose **Series** in setup. A dedicated server takes `?Target=3`. A compatible desktop server offers **Series** under **Customize**. Choose 3 or press Enter for first to two. The launcher rejects overtime if either the frozen source manifest or the image lacks the capability. The extended option is first to three with up to four regulation rounds. A 3–0 or 3–1 score ends play immediately.
 
 At 2–2, both teams need four wins. Each team gets one attack in overtime. Win both rounds to finish 4–2. If the teams split those rounds, the seventh round decides the match. The HUD shows **OT1**, **OT2** and **FINAL**. Purchases, survival, credits and side swaps follow the same rules throughout the series. A new match starts in regulation.
 
@@ -47,7 +47,11 @@ Both PowerShell versions passed 41 host choices. The shell launcher accepted 18 
 
 ### Network series check
 
-`Tools/TestSaltSeries.ps1` ran a dedicated Unreal editor server and two separate clients on loopback in `Saved/SaltSeries/20261216-162921-42840`. All three processes agreed on 21 phase snapshots, including the transition from 2–2 to overtime, the 3–3 decider and a 4–3 result. After the regular 15-second results window, a fresh pair of votes started a new buy phase at 0–0 with a target of three. The server's 107 ordered events passed the collector schema. The test checks owner-only armor and balances, transaction counts and the absence of duplicate payouts. It scripts eliminations after all three peers reach live play. This run preceded the Salt catalog version update to 1.5.0. With that new version, all 24 tests passed again in `20261216-163326-48384-Units`. The dedicated admission test in `Saved/CatalogAdmission/20261216-163339-37504` refused a missing and a stale required kit and accepted both a matching kit and a stale unused kit. A packaged Docker overtime run remains open.
+`Tools/TestSaltSeries.ps1` ran a dedicated Unreal editor server and two separate clients on loopback in `Saved/SaltSeries/20261216-162921-42840`. All three processes agreed on 21 phase snapshots, including the transition from 2–2 to overtime, the 3–3 decider and a 4–3 result. After the regular 15-second results window, a fresh pair of votes started a new buy phase at 0–0 with a target of three. The server's 107 ordered events passed the collector schema. The test checks owner-only armor and balances, transaction counts and the absence of duplicate payouts. It scripts eliminations after all three peers reach live play. This run preceded the Salt catalog version update to 1.5.0. With that new version, all 24 tests passed again in `20261216-163326-48384-Units`. The dedicated admission test in `Saved/CatalogAdmission/20261216-163339-37504` refused a missing and a stale required kit and accepted both a matching kit and a stale unused kit. The setup checks in `20261216-164611-4600-Units` verified the default, both series settings, the solo and listen URLs, restoring the selected series and switching back to the default base score limit.
+
+### Packaged series on Docker
+
+Two independent Shipping installs completed [all seven rounds on Saltworks](ShippingMatrix.md#overtime) with normal controls. Both bought armor. Each side kept its credits across the two tied scores, and both reached the cap of ten. The ready room reopened with a target of three after the 4–3 result. The report checker initially failed when summing an empty list of damage in the fresh room. After fixing the empty sum, the independent replay matched all 140 events. No server scores or logs were adjusted.
 
 ## Rejoin a two-player room in Salt 1.4.0
 
