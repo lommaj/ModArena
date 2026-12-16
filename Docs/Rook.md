@@ -10,12 +10,12 @@ The local preview uses an isolated scene capture, the Rook gameplay mesh, the or
 
 | Outfit | Catalog key | Head and face |
 | --- | --- | --- |
-| Amber | `rook1_amber` | Warm brown swept quiff and short parted moustache |
-| Jade | `rook1_jade` | Close dark coils and a cropped goatee |
-| Orchid | `rook1_orchid` | Auburn hair gathered into a high knot, clean-shaven |
-| Ash | `rook1_ash` | Silver side part, lighter temples and a full beard |
+| Amber | `rook1_amber` | Straight bridge and broad jaw, warm brown swept quiff and short parted moustache |
+| Jade | `rook1_jade` | Round cheeks and broader nose, close dark coils and a cropped goatee |
+| Orchid | `rook1_orchid` | High cheekbones and lifted nose tip, auburn hair in a high knot, clean-shaven |
+| Ash | `rook1_ash` | Convex bridge and descending tip, silver side part, lighter temples and a full beard |
 
-Earlier numeric profiles remain readable. Unknown catalog keys fall back to Amber. The four looks still share the same adult face anatomy and body proportions. Switch to a close view and compare the front and side profiles. Rotate Orchid to 135° to see the knot.
+Earlier numeric profiles remain readable. Unknown catalog keys fall back to Amber. The four looks share body proportions, eye placement and mouth shape. Switch to a close view and compare the front and side profiles. Rotate Orchid to 135° to see the knot.
 
 ### Hair and facial details
 
@@ -23,7 +23,15 @@ Earlier numeric profiles remain readable. Unknown catalog keys fall back to Ambe
 
 One local component follows the `head` bone. It inherits first-person hiding and portrait lighting, has no collision, and requires no animation tick. The geometry stays cached across outfit changes. Fallen rigs register this component with the same cleanup and attachment transfer used by other cosmetic details. The [portrait](../Source/ModArena/ArenaPortrait.cpp) keeps hair visible throughout the team symbol comparisons and releases it when closing the page.
 
-Run `ModArena.Cast.RookHair` in an editor standalone game world. It cycles all four styles through neutral, red and blue, checks attachment, materials, mesh data, portrait inclusion and respawn visibility, then checks transfer to a captured head and removal on the next bot reset. Review the rendered hairline and jaw in motion separately. The locks follow the head rigidly and have no individual strand simulation.
+The sculpted contours in [ArenaRookFace.cpp](../Source/ModArena/ArenaRookFace.cpp) use a third section on that same component. [RookFaces.py](../Tools/HumanForge/RookFaces.py) takes head-weighted triangles from the two HumanForge intermediates, checks that both rigs match and applies four original sets of local offsets. The contour edges sit below the original surface. The game preserves skin UVs, follows the change in surface normals and reuses the current skin material, including the alternate texture. Skin on the hands and neck is unchanged. The layer adds volume only. The underlying skeleton, contact surfaces and hit regions stay fixed.
+
+After generating both meshes, run the following offline check. Append `--write` only to regenerate [ArenaRookContours.inl](../Source/ModArena/ArenaRookContours.inl) from the same intermediates. The game needs neither Python nor the source meshes at runtime.
+
+```powershell
+& "$HOME\Epic Games\UE_5.9\Engine\Binaries\ThirdParty\Python3\3.13\Win64\python.exe" -B Tools/HumanForge/RookFaces.py
+```
+
+Run `ModArena.Cast.RookHair` in an editor standalone game world. It cycles all four styles through neutral, red and blue, checks attachment, materials, mesh data, portrait inclusion and respawn visibility, then checks transfer to a captured head and removal on the next bot reset. The `ROOK face` lines report the number of vertices and submitted triangles per style. Check the rendered transitions around the nose and cheeks in motion separately, including glancing angles and distance shimmer. The locks follow the head rigidly and have no individual strand simulation.
 
 ## Team symbols
 
@@ -39,6 +47,7 @@ The `PROFILE crest team=` log reports the area and mean absolute difference betw
 
 ### Verification on December 16
 
+- The offline contour check found 756 matching vertices and 1,298 triangles on both rigs. All 212 outer boundary vertices remained inset. The four sculpts reached 4.20–4.89 mm of outward displacement. Every triangle retained its orientation and more than 85% of its original area. These geometry checks predate a rendered review.
 - `Tools/TestLobby.ps1 Units` passed `RookHair`, `FragmentOutfit` and `TeamCrests` in `Saved/LobbyTest/20261216-161420-46684-Units/Units.log`. The two hair sections add 6,384 triangles for Amber, 17,472 for Jade, 10,688 for Orchid and 13,712 for Ash. This was a headless test. The earlier profile runs below predate these hairstyles.
 - `Tools/TestPlayerProfile.ps1` used isolated settings, tested menu input and pointer hit regions, saved a selection, canceled a reset and restored the selection in a second UE process. It also tested fallback for a retired key. See `Saved/ProfileReview/20261216-101806-32312`.
 - `Tools/PreviewPlayerProfile.ps1` ran the same journey with rendering and eight distinct views. The test samples the actual portrait render target and rejects missing, dark or repeated captures. This does not establish visual appeal or long-distance identification. See `Saved/ProfileReview/20261216-101821-32312`.

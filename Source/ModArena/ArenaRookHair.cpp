@@ -1,4 +1,5 @@
 #include "ArenaRookHair.h"
+#include "ArenaRookFace.h"
 #include "GoreLab.h"
 #include "Components/SceneCaptureComponent2D.h"
 #include "Components/SkeletalMeshComponent.h"
@@ -275,6 +276,8 @@ void Dress(USkeletalMeshComponent* Mesh,uint32 Style)
             Part->SetMaterial(Section,Paint);
         }else Part->SetMaterial(Section,Material);
     }
+    const int32 Skin=Mesh->GetMaterialIndex(TEXT("Skin"));
+    if(Skin!=INDEX_NONE) ArenaRookFace::Add(Part,Mesh->GetMaterial(Skin),Style);
     Part->RegisterComponentWithWorld(Mesh->GetWorld());
     Part->SetComponentTickEnabled(false);
     // Impact rigs transfer attachments listed here to a detached branch in
@@ -321,8 +324,11 @@ bool FArenaRookHairProof::RunTest(const FString&)
     auto* Preview=NewObject<USceneCaptureComponent2D>();
     TSet<int32> Shapes;
     TSet<FColor> Colors;
+    TArray<TArray<FVector>> Faces;
+    const int32 Skin=Mesh->GetMaterialIndex(TEXT("Skin"));
     for(int32 Style=0;Style<4;++Style){
         int32 Expected=0;
+        auto& Look=Faces.AddDefaulted_GetRef();
         for(int32 Team:{-1,0,1}){
             Mesh->SetHiddenInGame(true,true);
             ArenaOpponent::Dress(Mesh,Style,Team);
@@ -340,7 +346,7 @@ bool FArenaRookHairProof::RunTest(const FString&)
             AddToPortrait(Mesh,Preview);
             TestEqual(TEXT("body, hair and current crests"),Preview->ShowOnlyComponents.Num(),Team<0?2:5);
             int32 Triangles=0;
-            bool Valid=Part->GetNumSections()==2;
+            bool Valid=Part->GetNumSections()==3;
             for(int32 Index=0;Index<2;++Index){
                 const auto* Section=Part->GetProcMeshSection(Index);
                 if(!Section || Section->bEnableCollision || Section->ProcIndexBuffer.IsEmpty()){Valid=false;continue;}
@@ -355,11 +361,40 @@ bool FArenaRookHairProof::RunTest(const FString&)
                 if(!Paint || !Paint->K2_GetVectorParameterValue(TEXT("Tint")).Equals(Tint)) Valid=false;
             }
             TestTrue(TEXT("valid geometry, UVs and team-independent tints"),Valid);
+            const auto* Face=Part->GetProcMeshSection(ArenaRookFace::Section);
+            if(!TestNotNull(TEXT("contour section"),Face)) continue;
+            TestTrue(TEXT("contours reuse current skin"),
+                Skin!=INDEX_NONE && Part->GetMaterial(ArenaRookFace::Section)==Mesh->GetMaterial(Skin));
+            const auto& Verts=Face->ProcVertexBuffer;
+            const auto& Indices=Face->ProcIndexBuffer;
+            bool Fit=!Face->bEnableCollision && Verts.Num()>500 && Indices.Num()>1500 && Indices.Num()%3==0;
+            for(int32 I=0;I<Verts.Num();++I){
+                const auto& V=Verts[I];
+                if(V.Position.ContainsNaN() || V.Position.Y<2 || V.Position.Y>17 ||
+                   FMath::Abs(V.Position.Z)>9 || !V.Normal.IsNormalized() ||
+                   V.UV0.X<=0 || V.UV0.X>=1 || V.UV0.Y<=0 || V.UV0.Y>=1) Fit=false;
+                if(Team<0) Look.Add(V.Position);
+                else if(!Look.IsValidIndex(I) || !V.Position.Equals(Look[I],.0001)) Fit=false;
+            }
+            for(int32 I=0;Fit && I<Indices.Num();I+=3){
+                const uint32 A=Indices[I],B=Indices[I+1],C=Indices[I+2];
+                if(FMath::Max3(A,B,C)>=uint32(Verts.Num())){Fit=false;break;}
+                const FVector N=(Verts[C].Position-Verts[A].Position)^(Verts[B].Position-Verts[A].Position);
+                if((N|(Verts[A].Normal+Verts[B].Normal+Verts[C].Normal))<=0) Fit=false;
+            }
+            TestTrue(TEXT("fitted, non-degenerate contours unaffected by team"),Fit && Look.Num()==Verts.Num());
             if(Team<0){
+                for(int32 Prior=0;Prior<Style;++Prior){
+                    int32 Changed=0;
+                    for(int32 I=0;I<FMath::Min(Look.Num(),Faces[Prior].Num());++I)
+                        if(FVector::Dist(Look[I],Faces[Prior][I])>.125) ++Changed;
+                    TestTrue(TEXT("different adult facial profiles"),Changed>25);
+                }
                 Expected=Triangles;
                 Shapes.Add(Triangles);
                 Colors.Add((Palettes[Style].Locks*.04f).ToFColor(true));
                 UE_LOG(LogTemp,Display,TEXT("ROOK hair style=%d triangles=%d"),Style,Triangles);
+                UE_LOG(LogTemp,Display,TEXT("ROOK face style=%d vertices=%d triangles=%d"),Style,Verts.Num(),Indices.Num()/3);
             }
             TestEqual(TEXT("team change preserves cut"),Triangles,Expected);
         }
@@ -382,10 +417,13 @@ bool FArenaRookHairProof::RunTest(const FString&)
     Rig->Body->RefreshBoneTransforms();
     if(auto* Part=Find(Rig->Body)){
         const FVector Before=Part->GetComponentLocation();
+        auto* Paint=Rig->Body->GetMaterial(Skin);
         const bool Accepted=Rig->PresentImpact({Head,Before,FVector::ForwardVector,0.f,931u,1u,true});
         TestTrue(TEXT("head detail transferred with captured pose"),Accepted &&
             Cast<ULabFragment>(Part->GetAttachParent()) && !Find(Rig->Body) &&
             Part->GetComponentLocation().Equals(Before,.1));
+        TestTrue(TEXT("transferred contours retain skin"),Paint && Part->GetProcMeshSection(ArenaRookFace::Section) &&
+                 Part->GetMaterial(ArenaRookFace::Section)==Paint);
         Rig->Rebuild();
         TestFalse(TEXT("no orphan after bot reset"),IsValid(Part));
     }else AddError(TEXT("missing fallen hair"));

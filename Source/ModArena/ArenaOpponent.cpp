@@ -62,7 +62,6 @@ void Dress(USkeletalMeshComponent* Mesh,int32 Style,int32 Team,bool bFallen)
     };
     SetColor(TEXT("Jacket"),Kit.Cloth,0);
     SetColor(TEXT("Band"),Kit.Webbing,.29f);
-    ArenaRookHair::Dress(Mesh,Variant);
     const int32 Skin=Mesh->GetMaterialIndex(TEXT("Skin"));
     if(Skin!=INDEX_NONE){
         // Reset to the asset texture before applying a new style to a reused component.
@@ -76,6 +75,9 @@ void Dress(USkeletalMeshComponent* Mesh,int32 Style,int32 Team,bool bFallen)
             }
         }
     }
+    // The contour section uses the finished skin material, including the
+    // alternate texture and the player's tint. Create it after the skin reset.
+    ArenaRookHair::Dress(Mesh,Variant);
     ArenaCrest::Dress(Mesh,Team);
     UE_LOG(LogTemp,Display,TEXT("ROOK dressed %s style=%u team=%d bones=%d slots=%d"),
         *Model->GetName(),Variant,Team,Mesh->GetNumBones(),Mesh->GetNumMaterials());
