@@ -1,5 +1,8 @@
 param(
     [string]$PackageRoot,
+    [string]$Budget,
+    [switch]$MeasureRaster,
+    [ValidateSet(50,100)][int]$ScreenPercentage=100,
     [string]$EngineRoot = "$HOME\Epic Games\UE_5.9",
     [ValidateSet('Foundry','Lab','PumpHouse','Spillway')][string[]]$Scene = @('Foundry','Lab','PumpHouse','Spillway'),
     [ValidateSet('Quality','Competitive')][string[]]$Preset = @('Quality','Competitive'),
@@ -10,6 +13,14 @@ param(
     [ValidateRange(360,4320)][int]$Height = 1440
 )
 $ErrorActionPreference='Stop'
+if(!$MeasureRaster -and $ScreenPercentage -ne 100){throw 'Use -MeasureRaster for scaled measurements.'}
+if($MeasureRaster){
+    if(!$PSBoundParameters.ContainsKey('Scene')){$Scene=@('PumpHouse','Spillway')}
+    if($Capture -or @($Scene|Where-Object {$_ -notin 'PumpHouse','Spillway'}).Count){
+        throw 'Use -MeasureRaster only on the two pan routes without screenshot capture.'
+    }
+    if(($Width*$ScreenPercentage)%100 -or ($Height*$ScreenPercentage)%100){throw 'Expected integral input dimensions.'}
+}
 $project=Split-Path $PSScriptRoot -Parent
 $env:TMP="$project\Intermediate"
 $env:TEMP=$env:TMP
@@ -29,6 +40,8 @@ $git=(Get-Command git -ErrorAction SilentlyContinue).Source
 if(!$git){$git='C:\Program Files\Git\cmd\git.exe'}
 $info=[ordered]@{
     benchmarkQueue=[bool]$BenchmarkQueue
+    measureRaster=[bool]$MeasureRaster
+    screenPercentage=$ScreenPercentage
     courseCapture=[bool]$Capture; finishCurrentFrame=[bool]$FinishFrame
     utc=[datetime]::UtcNow.ToString('o')
     commit=(& $git -C $project rev-parse HEAD)
@@ -73,6 +86,7 @@ foreach($name in $Scene){
                 if($pan){
                     $flags+=@('-Survey','-PanStudy')
                     $end='SURVEY 2 at'
+                    if($MeasureRaster){$flags+='-MeasureRaster';$end='RASTER pan complete'}
                 }else{
                     $flags+='-CourseTest'
                     $end='COURSE complete'
@@ -86,7 +100,9 @@ foreach($name in $Scene){
                 $flags+="-UserDir=$out\$tag"
                 $saved="$out\$tag\Saved"
             }
-            $commands='-ExecCmds=t.MaxFPS 0,r.DynamicRes.OperationMode 0,r.ScreenPercentage 100,ModArena.Benchmark'
+            $commands="-ExecCmds=t.MaxFPS 0,r.DynamicRes.OperationMode 0,r.ScreenPercentage $ScreenPercentage"
+            if($MeasureRaster){$commands+=',r.AntiAliasingMethod 4'}
+            $commands+=',ModArena.Benchmark'
             if($FinishFrame){$commands+=',r.FinishCurrentFrame 1'}
             $start=Get-Date
             $startInfo=[Diagnostics.ProcessStartInfo]::new()
@@ -118,20 +134,31 @@ foreach($name in $Scene){
             }
             if($BenchmarkQueue -and !(Select-String 'BENCH offscreen GPU queue depth 2' $log -Quiet)){throw "Missing benchmark pacing in $log"}
             if($PackageRoot){
-                foreach($settingCheck in 'r.DynamicRes.OperationMode = "0"','t.MaxFPS = "0"','r.ScreenPercentage = "100"'){
+                foreach($settingCheck in 'r.DynamicRes.OperationMode = "0"','t.MaxFPS = "0"',('r.ScreenPercentage = "'+$ScreenPercentage+'"')){
                     if(!(Select-String -SimpleMatch $settingCheck $log -Quiet)){throw "Missing $settingCheck in $log"}
                 }
             }
             if(Select-String 'Error: (ARENA|LAB|COURSE)' $log -Quiet){$failures+="Gameplay failure in $log"}
-            if($fast -and !(Select-String 'BENCH competitive=1 seed=7919 gi=32 reflections=2 shadows=2 screen=100' $log -Quiet)){
+            if($fast -and !(Select-String "BENCH competitive=1 seed=7919 gi=32 reflections=2 shadows=2 screen=$ScreenPercentage" $log -Quiet)){
                 $failures+="Competitive graphics settings missing in $log"
             }
-            if(!$fast -and !(Select-String 'BENCH competitive=0 seed=7919 gi=16 reflections=1 shadows=5 screen=100' $log -Quiet)){
+            if(!$fast -and !(Select-String "BENCH competitive=0 seed=7919 gi=16 reflections=1 shadows=5 screen=$ScreenPercentage" $log -Quiet)){
                 $failures+="Quality graphics settings differ from the reference in $log"
             }
             if($name -eq 'Foundry' -and !(Select-String 'METRIC route=3' $log -Quiet)){throw "Missing lap in $log"}
             if($pan){
                 if(!(Select-String "MAPCHECK $name total=\d+ failed=0" $log -Quiet)){throw "Check geometry in $log"}
+            }
+            if($MeasureRaster){
+                $sceneSize='{0}x{1}' -f ($Width*$ScreenPercentage/100),($Height*$ScreenPercentage/100)
+                $hudSize="$($Width)x$Height"
+                $raster=Select-String "RASTER scene=$sceneSize hud=$hudSize sceneFrames=(\d+) hudFrames=(\d+) changes=0$" $log
+                if(!$raster -or !(Select-String 'RASTER aa=4 dynamic=0' $log -Quiet) -or
+                   [int]$raster.Matches[0].Groups[1].Value -lt 100 -or [int]$raster.Matches[0].Groups[2].Value -lt 100){
+                    throw "Expected stable TSR $sceneSize and HUD $hudSize, see $log"
+                }
+                Write-Output $raster.Line
+            }elseif($pan){
                 foreach($index in 0..2){
                     $shot=Get-Item -LiteralPath "$saved\${name}View$index.png"
                     if($shot.LastWriteTime -lt $start -or $shot.Length -lt 1000){throw "Missing fresh image for $tag view $index"}
@@ -152,6 +179,26 @@ foreach($name in $Scene){
             if($trace.LastWriteTime -lt $start){throw "Stale trace for $tag"}
             Copy-Item -LiteralPath $trace.FullName -Destination "$out\$tag.csv"
             $records=Import-Csv "$out\$tag.csv"
+            if($MeasureRaster){
+                # A stable viewport from a stalled camera is not a completed benchmark.
+                $axis=if($name -eq 'PumpHouse'){'y'}else{'x'}
+                $origin,$destination=if($name -eq 'PumpHouse'){1510,100}else{16,1786}
+                $angle,$turn=if($name -eq 'PumpHouse'){-75,69}else{-10,-42}
+                $previous=0
+                foreach($sample in $records){
+                    $t=([double]$sample.$axis-$origin)/($destination-$origin)
+                    if($t -lt $previous-.0001 -or $t -gt $previous+.01 -or
+                        [Math]::Abs([double]$sample.yaw-($angle+$turn*$t)) -gt .02){
+                        throw "Unexpected camera path at $($sample.seconds) s in $tag"
+                    }
+                    $previous=$t
+                }
+                if($previous -lt .999){throw "Incomplete camera traversal in $tag"}
+                if([Math]::Abs([int]$raster.Matches[0].Groups[1].Value-$records.Count) -gt 4 -or
+                   [Math]::Abs([int]$raster.Matches[0].Groups[2].Value-$records.Count) -gt 4){
+                    throw "Incomplete scene or HUD coverage in $tag"
+                }
+            }
             $cold=@($records | Where-Object {[double]$_.seconds -le $Warmup})
             $warm=@($records | Where-Object {[double]$_.seconds -gt $Warmup})
             $warm | Sort-Object {[double]$_.frame_ms} -Descending | Select-Object -First 12 |
@@ -169,7 +216,7 @@ foreach($name in $Scene){
                 $row=[pscustomobject][ordered]@{
                     Run=$tag; Phase=$phase; Frames=$interval.Count
                     Peak=$wall[100]; P50=$wall[50]; P95=$wall[95]; P99=$wall[99]
-                    Game95=$game[95]; Render95=$render[95]; GPU95=$gpu[95]; GPU99=$gpu[99]
+                    Game95=$game[95]; Game99=$game[99]; Render95=$render[95]; Render99=$render[99]; GPU95=$gpu[95]; GPU99=$gpu[99]
                     ResidentMiB=[Math]::Round($resident[100]/1MB)
                     PoolMiB=[Math]::Round($pool/1MB); RequiredMiB=[Math]::Round($required/1MB)
                 }
@@ -180,3 +227,4 @@ foreach($name in $Scene){
     }
 }
 if($failures.Count){throw ($failures -join [Environment]::NewLine)}
+if($Budget){ & "$PSScriptRoot\TestPerformanceBudget.ps1" -Report $out -Budget $Budget }

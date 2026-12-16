@@ -83,3 +83,30 @@ Use `Tools/TestPerformance.ps1 -Scene Foundry -Preset Quality -BenchmarkQueue -R
 | 2560 × 1440 | 202.469 | 13.403, 13.321 | 13.849, 13.766 |
 
 The paired results are under Saved/Performance in folders ending in -27680. A slower median is expected when the game waits for submitted work. The steady intervals track GPU time more closely. The result applies to the Foundry offscreen harness and excludes screenshot readback. It does not demonstrate an improvement to live desktop play.
+
+## Capture-free resolution checks
+
+Use `./Tools/TestPerformance.ps1 -PackageRoot <job> -MeasureRaster -BenchmarkQueue -Width 3840 -Height 2160 -ScreenPercentage 50` with an instrumented Development package. Omit the package option for the rebuilt editor. Repeat at 100 to measure native resolution on the same paths. Both scenes and both graphics presets run by default in this mode. The two percentages are benchmark options. They do not change saved player preferences.
+
+The raster check measures the actual post-opaque viewport before upscaling and samples the HUD canvas during drawing. It requires stable scene and HUD dimensions, checks sample coverage against the trace length and rejects incomplete camera movement or an unexpected turn. The runner follows a timed continuous pan with scripted movement, a live HUD and no opponents. This test does not write screenshots during the run. Preserve the original survey mode for visual comparisons. The hardware report records CPU thread times, GPU times, the application working set, texture demand and warm and cold frame intervals.
+
+## Optional performance budgets
+
+No frame-time or memory limits are agreed. The usual command only measures. To compare a report with agreed limits, use `./Tools/TestPerformanceBudget.ps1 -Report <folder> -Budget <file.json>` or pass `-Budget` to the benchmark. Keep separate budget files for each resolution and render scale. The comparator reads the active adapter from the Unreal log and checks that the test settings match the specified configuration. A limit applies to every repetition of its scene, preset and phase. A missing measurement, mismatched environment or value above the maximum fails the command. The benchmark data remains available.
+
+Use the corresponding Run.json values for `resolution`, `screenPercentage`, `measureRaster`, `benchmarkQueue`, `finishCurrentFrame`, `courseCapture`, `warmupSeconds` and `seed`. Add `build` (Package or Editor), `gpu` (the device name logged by Unreal) and a nonempty `limits` array. Each entry contains `scene`, `preset`, `phase` (Cold or Warm), `metric` and a positive numeric `max`. Frame and thread times use milliseconds. Memory uses MiB. `./Tools/TestPerformanceBudgetChecks.ps1` exercises nine synthetic cases without applying any limits to the project.
+
+## RTX 3090 packaged resolution comparison
+
+On December 15 the 20261215-211439 Development build completed 16 uninterrupted pans. Each uses a 1.5 second cold interval followed by the warm portion of a 6.3 second simulated path. The [32 phase summaries](Art/Benchmarks/RTX3090-Raster.csv) preserve p50, p95, p99 and peak wall intervals, CPU and GPU timing, process memory and texture demand. MeasuredPairs is the full run count repeated for each phase. Frames counts samples in that phase. Local raw traces are under Saved/Performance in the listed report folders.
+
+The table converts the warm median frame interval to FPS. Within each cell, Quality is first and Competitive second.
+
+| Output and render scale | Pump House | Spillway |
+| --- | ---: | ---: |
+| 1920 × 1080 at 100% | 115.8 / 124.6 | 126.0 / 134.5 |
+| 2560 × 1440 at 100% | 78.0 / 85.0 | 88.6 / 95.4 |
+| 3840 × 2160 at 100% | 40.1 / 44.2 | 48.8 / 52.8 |
+| 3840 × 2160 with TSR at 50% | 95.2 / 100.6 | 101.4 / 106.3 |
+
+The 50% row measured 1920 × 1080 at the scene pass and 3840 × 2160 at the HUD. Native input matched the HUD in the other rows. The 8,950 paired observations showed no change in dimensions within a run. These are separate camera runs per configuration on a single machine. No gameplay frame limit, dynamic resolution, DLSS or frame generation was active. The first run had a cold peak of 227 ms. The warm results cannot predict startup, full multiplayer load, display latency or image quality during combat. This comparison supplies measurements without setting targets.
