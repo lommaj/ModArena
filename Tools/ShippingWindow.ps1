@@ -194,6 +194,14 @@ function Wait-ShippingStep($Proof,[int]$Milliseconds){
     }while((Get-Date) -lt $end)
 }
 
+function Send-ShippingBinding($Proof,$Client,[ValidateSet(1,2)][int]$Slot){
+    # Use the same isolated HWND as menu navigation, with a top-row number.
+    $Client.UI.Key(48+$Slot,$true)
+    try{Start-Sleep -Milliseconds 105}finally{$Client.UI.Key(48+$Slot,$false)}
+    $Proof.Report.keys+="$($Client.Name) $Slot"
+    Wait-ShippingStep $Proof 375
+}
+
 function Send-ShippingKeys($Proof,$Client,[string[]]$Keys){
     $codes=@{Enter=13;Escape=27;Up=38;Down=40;Left=37;J=74;M=77}
     foreach($key in $Keys){

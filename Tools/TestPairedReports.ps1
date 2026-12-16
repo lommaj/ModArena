@@ -5,6 +5,7 @@ param(
     [Parameter(Mandatory)][string]$PackageRoot,
     [switch]$FullMatrix,
     [switch]$RequireLifecycle,
+    [switch]$RequireBindings,
     [switch]$RequireRelayRoster,
     [switch]$RequireReviewed,
     [switch]$OvertimeOnly,
@@ -21,6 +22,8 @@ $root=Split-Path $PSScriptRoot -Parent
 . "$PSScriptRoot\ShippingRoomHistory.ps1"
 . "$PSScriptRoot\ShippingRosterAudit.ps1"
 . "$PSScriptRoot\ShippingReviewed.ps1"
+. "$PSScriptRoot\ShippingControls.ps1"
+if($RequireBindings -and $OvertimeOnly){throw 'Mixed controls require a full deathmatch.'}
 if($OvertimeOnly){
     if($FullMatrix -or $RequireReviewed -or $RequireRelayRoster -or $RequireLifecycle){
         throw 'Check the seven-round series separately from the two-winner matrix.'
@@ -37,6 +40,7 @@ $sessions=[Collections.Generic.HashSet[string]]::new()
 $played=[Collections.Generic.HashSet[string]]::new()
 $rosterRuns=0
 $reviewedRuns=0
+$bindingRuns=0
 foreach($run in $Runs){
     $path=@('Room','Conversion'|ForEach-Object {"$root\Saved\Shipping$_\$run"}|Where-Object {Test-Path -LiteralPath "$_\report.json"})
     if($path.Count -ne 1){throw "Missing or ambiguous report $run"}
@@ -87,6 +91,10 @@ foreach($run in $Runs){
             if([bool]$round['saltTransfers'] -ne $transfers){throw "Missing or incompatible Salt Run transfer checks in $run"}
         }
         Confirm-ShippingHistory $audit $dir $ImageTag $mode
+        if($audit['rebindFirst'] -or ($RequireBindings -and $mode -eq 'DM')){
+            Confirm-ShippingRoomControls $audit $dir
+            ++$bindingRuns
+        }
         $reviewed=[bool]$audit['reviewed']
         if($reviewed){
             Confirm-ShippingReviewed $audit $dir
@@ -202,6 +210,7 @@ foreach($run in $Runs){
 }
 
 if($RequireRelayRoster -and !$rosterRuns){throw 'No Relay roster evidence in the requested runs'}
+if($RequireBindings -and !$bindingRuns){throw 'No mixed-control deathmatch evidence in the requested runs'}
 if($RequireReviewed -and !$reviewedRuns){throw 'No reviewed profile evidence in the requested runs'}
 if($FullMatrix){
     $required='DM/Foundry','TDM/Foundry','CTF/Foundry','INSTAGIB/Foundry','FREEZE/Foundry','INSTAFREEZE/Foundry',

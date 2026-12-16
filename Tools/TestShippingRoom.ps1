@@ -13,6 +13,7 @@ param(
     [Parameter(Mandatory)][ValidatePattern('^Archive[a-zA-Z0-9_-]+$')][string]$ArchiveName,
     [ValidatePattern('^(?-i:qa-[a-z0-9][a-z0-9-]{0,40})\z')][string]$ImageTag='qa-shipping',
     [switch]$Replacement,
+    [switch]$RebindFirst,
     [switch]$Armor,
     [switch]$SaltOvertime,
     [switch]$RelayRoster,
@@ -29,6 +30,12 @@ if($RelayRoster){. "$PSScriptRoot\ShippingRoleCycle.ps1"}
 . "$PSScriptRoot\ShippingObjectives.ps1"
 . "$PSScriptRoot\ShippingSolo.ps1"
 . "$PSScriptRoot\ShippingRoomHistory.ps1"
+if($RebindFirst){
+    if($Mode -ne 'DM' -or !$InstallPair -or !$Replacement -or !$BackToBase -or $ReviewedFixture){
+        throw 'Use -RebindFirst with -Mode DM -InstallPair -Replacement -BackToBase.'
+    }
+    . "$PSScriptRoot\ShippingControls.ps1"
+}
 if($Mode -in 'CTF','RELAY'){. "$PSScriptRoot\ShippingFlagRoute.ps1"}
 if($Mode -eq 'SALTRUN'){. "$PSScriptRoot\ShippingSaltRoute.ps1"}
 $rules=Get-ShippingRules $Mode $Arena
@@ -139,6 +146,7 @@ try{
         Write-Host 'Loopback server ready'
         $one=Start-ShippingClient $proof First -ReviewedFiles $clientFiles
         $two=Start-ShippingClient $proof Second -ReviewedFiles $clientFiles
+        if($RebindFirst){Set-ShippingRoomControls $proof $one}
         Assert-ShippingLink $one $false
         Assert-ShippingLink $two $false
         foreach($client in $proof.Clients){
@@ -234,16 +242,23 @@ try{
                 # These Foundry modes start on opposite sides of the center lane.
                 # Use only normal inputs. The other player scores the rematch.
                 foreach($client in $players){
-                    $client.UI.Key(87,$true)
-                    $proof.Report.keys+="$($client.Name) W held"
+                    $custom=$RebindFirst -and $client.Name -eq 'First'
+                    $client.UI.Key( ($custom ? 49 : 87),$true)
+                    $proof.Report.keys+="$($client.Name) $($custom ? '1' : 'W') held"
                 }
                 try{Start-Sleep -Milliseconds $advanceMs}
-                finally{foreach($client in $players){$client.UI.Key(87,$false)}}
+                finally{
+                    foreach($client in $players){
+                        $custom=$RebindFirst -and $client.Name -eq 'First'
+                        $client.UI.Key( ($custom ? 49 : 87),$false)
+                    }
+                }
                 Wait-ShippingStep $proof 400
-                $proof.Report.keys+="$($winner.Name) primary held"
-                $winner.UI.Primary($true)
+                $custom=$RebindFirst -and $winner.Name -eq 'First'
+                $proof.Report.keys+="$($winner.Name) $($custom ? '2' : 'primary') held"
+                if($custom){$winner.UI.Key(50,$true)}else{$winner.UI.Primary($true)}
                 try{Wait-ShippingStep $proof 3600}
-                finally{$winner.UI.Primary($false)}
+                finally{if($custom){$winner.UI.Key(50,$false)}else{$winner.UI.Primary($false)}}
             }
             $data=@(Get-ShippingEvents $container $session)
             $win=@($data|Where-Object event -eq round.win)
@@ -320,6 +335,7 @@ try{
     }
     if($saltTransfers -and !$SaltOvertime){Confirm-ShippingSaltKeys $proof.Report}
     if($RelayRoster){Confirm-ShippingRoleCycle $proof.Report}
+    if($RebindFirst){Confirm-ShippingRoomControls $proof.Report $proof.Dir}
     $proof.Report.result='passed'
 }finally{
     Close-ShippingProof $proof

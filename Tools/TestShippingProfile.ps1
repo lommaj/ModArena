@@ -56,14 +56,6 @@ function Assert-ShippingIdentity($Proof,$Client,[string]$Phase,[int]$Style,[stri
     Write-Host "$Phase verified $Avatar and blue preference"
 }
 
-function Send-ShippingBinding($Proof,$Client,[ValidateSet(1,2)][int]$Slot){
-    # Use the same isolated HWND as menu navigation, with a top-row number.
-    $Client.UI.Key(48+$Slot,$true)
-    try{Start-Sleep -Milliseconds 105}finally{$Client.UI.Key(48+$Slot,$false)}
-    $Proof.Report.keys+="$($Client.Name) $Slot"
-    Wait-ShippingStep $Proof 375
-}
-
 function Assert-ShippingBindings($Proof,$Client,[string]$Phase,[ValidateSet('Fresh','One','Two','Defaults')][string]$State){
     $settings=Join-Path $Client.Dir 'Saved\Config\Windows\GameUserSettings.ini'
     $inControls=$false

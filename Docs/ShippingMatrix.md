@@ -6,6 +6,21 @@ Each run uses two separate installations from the same Windows Shipping ZIP. The
 
 The route checks use deliberate inputs with an idle opponent or a cooperating second seat. They demonstrate a reachable outcome. Human opposition, balance, private LAN connectivity, separate computers, longer score limits and independent player approval still need review.
 
+## Controls
+
+The Windows Shipping package `20261216-170931` and Linux Development server matched across 506 inputs. The portable copy passed all 36 file checks. The Windows executable digest was `2918EBD73F6DA1401D70F070A4CA7CA73BC5A7C4EF602DE248BEA4E45429803E`. The server digest `893C259CFCFAF10ED76F696B9E00708471C04B8C52834B995C774D555F9B4F63` matched across build, archive and Docker. The Linux cook processed 832 packages with zero reported errors or warnings. Image `qa-controls` is `sha256:3dc1f70795d13a571688908467e43717b6a180673c51180bad4abe87b2b30638`. It ran as 19001 and passed 14 offline checks.
+
+The first guest changed Forward to 1 and Primary to 2 through the lobby before joining Foundry Deathmatch. The second guest left after a third client was refused at capacity. The third client retried from the same window, kept default controls and joined. First and Third won at 3310 and 3143 ms respectively. The first client then played a solo Pump House match and recorded a bot point at 4948 ms. The audit read 59 server events and 594 client socket samples. All monitored game sockets stayed on loopback and no matching firewall events were recorded.
+
+Replay this audit without starting a game from PowerShell 7.4 in the project root.
+
+```powershell
+$pair=@{PackageRoot='D:\MA\ArenaPackages\Shipping\20261216-170931';Snapshot='Controls';ImageTag='qa-controls'}
+.\Tools\TestPairedReports.ps1 @pair -Runs '20261216-172047-40912' -RequireBindings -RequireLifecycle
+```
+
+This covers Foundry Deathmatch on one machine. The other modes, balance and human play across separate PCs remain open for this release.
+
 ## Overtime
 
 Windows Shipping `20261216-163638` and the Linux Development server matched across 499 frozen inputs and 36 archived client files. Windows executable SHA-256 is `943ECF844C225F1F7B99ABAD174108975C7B5F10482E4CA4F793645413C43ACB`. The Linux archive and Docker executable both returned `97243602EDDD773B00285A53F326253A39D1C5375682BA06C12AAB0A4962B2F8`. The Linux cook processed 832 packages with zero reported errors or warnings. Image `qa-overtime` is `sha256:cb98755128b70dd1104590693d089992505de06b35ce1de0c3dc60543d87663e`. It ran as 19001 and passed 14 offline startup checks.

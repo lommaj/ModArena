@@ -4,6 +4,8 @@
 
 Double-click **ModArena**. Press Enter to play against bots, or choose the map, mode, score and time first. **ModArena Demo** is the separate editor launcher.
 
+Use **Settings → Controls** to change movement, equipment, scoreboard, role and shop keys. Press **Apply** to keep the layout on this PC. The keys below describe the defaults. See [keyboard and mouse](Controls.md) for swaps and reset.
+
 To run a two-player room, open **ModArena Server** first. Press Enter for a room on this machine. Select a mode, map and target. Choose Y for custom settings to pick a profile, set the clock in minutes and switch low gravity, double jump, rocket jump and penetration independently. Zero minutes disables the clock. Freeze uses team elimination.
 
 For **CIRCUIT**, open **Mods** with **M** in setup and select **Circuit** after Relay. Activate it, pick Pump House, Spillway or Foundry, then start. In the server window enter **CIRCUIT** as the mode. Each of the nine [artifacts](Circuit.md) has primary and alternate actions. The client can also practice offline.
@@ -16,15 +18,26 @@ A cold start can take a few minutes. On the December 16 cold run, Docker took ab
 
 ## Portable copy
 
-The December 16 Windows Shipping build is in `D:\MA\ArenaPackages\Shipping\20261216-163638`. For another Windows PC, copy `ModArena-Windows.zip` and its checksum file. Compare `Get-FileHash .\ModArena-Windows.zip` with the hash below. Use **Extract All** into an empty directory and keep the entire Windows folder together. The ZIP includes the client. The host runs Docker separately.
+The December 16 Windows Shipping build is in `D:\MA\ArenaPackages\Shipping\20261216-170931`. For another Windows PC, copy `ModArena-Windows.zip` and its checksum file. Compare `Get-FileHash .\ModArena-Windows.zip` with the hash below. Use **Extract All** into an empty directory and keep the entire Windows folder together. The ZIP includes the client. The host runs Docker separately.
 
-- ZIP SHA-256 is `7A998C0C5354A97889FAAE3E40C7010CF87371B8288D8E6AAFA07F5C2CF70B48`. The ZIP contains 525,757,041 bytes. The 36 extracted files total 636,150,875 bytes.
+- ZIP SHA-256 is `8A0C119278C3622D851B64708B6791FE1580895B5B368769601E57FC090807DF`. The ZIP contains 525,807,477 bytes. The 36 extracted files total 636,216,411 bytes.
 - Launch **Play ModArena.cmd** for local play. **Play Private.cmd** is the explicit private-network option. For a private invitation, the host selects LAN in the server launcher and enters both private IPv4 addresses. The guest uses Join server and enters the supplied host address with port 7777. The host can still use Join Docker server.
 - Only loopback was exercised. Two people on separate PCs, private-network connectivity and any local firewall policy still need independent verification. No firewall settings were changed. No public listing or port forwarding is required for local play.
 
-## Overtime desktop release
+## Controls desktop release
 
-**ModArena** and **ModArena Server** use Overtime with image tag `player-6dd2d090f52a`. The previous Reviewed shortcuts and selection are in `Saved/LauncherBackups/20261216-165548-25672`. Use the same client ZIP for both players. The Salt equipment contract is now 1.5.0. This release retains [community profile hosting](Mods/CommunityHosting.md), the six Relay roles and [Rook appearances](Rook.md).
+**ModArena** and **ModArena Server** use the Controls build with Docker tag `player-5488686037ee`. The Overtime shortcuts and previous selection are in `Saved/LauncherBackups/20261216-172404-28508`. The separate **ModArena Demo** still opens the editor version.
+
+| Check | Recorded result |
+| --- | --- |
+| Offline | 33 headless and 22 rendered samples with no TCP listeners, UDP bindings or matching firewall events. See `Saved/LocalShipping/20261216-171452-41976` and `20261216-171548-41976`. |
+| Solo | A bot scored at 4.949 seconds. The player left through setup and exited normally in `Saved/ShippingJourney/20261216-171509-41976`. |
+| Player | All six identity checks and twelve layout checks passed across restart and reset in `Saved/ShippingProfile/20261216-171605-41976`. The four [Rook profiles](Rook.md) have distinct facial contours. |
+| Multiplayer | The [mixed-control match](ShippingMatrix.md#controls) used a replacement guest and both players won once. The first player returned to solo in the same process. |
+
+## Previous Overtime desktop release
+
+**ModArena** and **ModArena Server** previously used Overtime with image tag `player-6dd2d090f52a`. The previous Reviewed shortcuts and selection are in `Saved/LauncherBackups/20261216-165548-25672`. Use the same client ZIP for both players. The Salt equipment contract is now 1.5.0. This release retains [community profile hosting](Mods/CommunityHosting.md), the six Relay roles and [Rook appearances](Rook.md).
 
 | Check | Recorded result |
 | --- | --- |
@@ -173,7 +186,7 @@ The automated clients use scoped window input and local observation flags. These
 From PowerShell 7.4 or later in the project directory, run one of these commands. Add `-CheckOnly` to verify a pair without changing the shortcuts. The installer saves existing managed links under `Saved/LauncherBackups`. It leaves the editor launcher alone.
 
 ```powershell
-.\Tools\InstallPartyShortcuts.ps1 -PackageRoot "D:\MA\ArenaPackages\Shipping\20261216-163638" -Snapshot Overtime
+.\Tools\InstallPartyShortcuts.ps1 -PackageRoot "D:\MA\ArenaPackages\Shipping\20261216-170931" -Snapshot Overtime
 .\Tools\InstallPartyShortcuts.ps1 -PackageRoot "D:\MA\ArenaPackages\Shipping\20261216-161704" -Snapshot Reviewed
 .\Tools\InstallPartyShortcuts.ps1 -PackageRoot "D:\MA\ArenaPackages\Shipping\20261216-154550" -Snapshot RelaySix
 .\Tools\InstallPartyShortcuts.ps1 -PackageRoot "$HOME\ArenaPackages\Shipping\20261216-150905" -Snapshot SaltSix
