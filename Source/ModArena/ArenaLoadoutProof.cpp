@@ -1,6 +1,9 @@
 #include "ArenaMode.h"
 #if WITH_EDITOR
 #include "ArenaCatalog.h"
+#include "Audio.h"
+#include "AudioDevice.h"
+#include "Misc/FileHelper.h"
 #include "ArenaGear.h"
 #include "Camera/CameraComponent.h"
 #include "Components/CapsuleComponent.h"
@@ -82,12 +85,13 @@ bool CheckPoints(AArenaState& S,AArenaRunner* P,FVector* Positions)
     return Clear;
 }
 
-enum class EStep { Start, Locked, Collect, LastKey, Select, Ready, Use, Retry, Cooldown, Dry, Done, Portrait, AdvanceFilm };
+enum class EStep { Start, Locked, Collect, LastKey, Select, Ready, Use, Retry, Cooldown, Dry, Done, Portrait, AdvanceFilm, SoundFilm, FinishFilm };
 
 void Check(AArenaState& S,float Dt)
 {
     static EStep Step=EStep::Start;
     if(Step==EStep::Done) return;
+    static const bool SoundFilm=FParse::Param(FCommandLine::Get(),TEXT("ActionFilm"));
     static const bool Film=FParse::Param(FCommandLine::Get(),TEXT("LoadoutFilm"));
     static FVector Positions[Count]; // index zero is the original spawn
     static int32 Slot=0,Uses=0,Before=0;
@@ -166,7 +170,70 @@ void Check(AArenaState& S,float Dt)
         if(!HasModel(P,Gear,Slot)) return Fail(TEXT("selection or visible camera mesh"));
         if(Step==EStep::LastKey){
             Slot=0; Tap(Keys[Slot],EStep::Select);
-        }else Next(Film?EStep::Portrait:EStep::Ready);
+        }else Next(SoundFilm?EStep::SoundFilm:Film?EStep::Portrait:EStep::Ready);
+        break;
+    case EStep::SoundFilm:{
+        // Each slot has a 1.1-second turn, including the switch. Capture the
+        // actual submix in the editor, with no hardware or microphone input.
+        static int32 Frame=0;
+        constexpr int32 Hold=33,Frames=Hold*Count;
+        auto Device=S.GetWorld()->GetAudioDevice();
+        if(!Device.IsValid() || !Device->IsNonRealtime() ||
+           Device->GetRenderMode()!=Audio::EDeviceRenderMode::Deterministic ||
+           !FMath::IsNearlyEqual(Dt,1.f/30.f,.00001f)) return Fail(TEXT("offline film clock"));
+        if(!Frame){
+            if(Wait<2.25f) return;
+            P->Volume=1;
+            Device->StartRecording(nullptr,float(Frames)/30.f);
+        }
+        if(Frame==Frames){
+            float Channels=0,Rate=0;
+            const auto& Data=Device->StopRecording(nullptr,Channels,Rate);
+            if(Channels!=2 || Rate!=48000 || FMath::Abs(Data.Num()-2*Frames*1600)>4096)
+                return Fail(TEXT("submix duration"));
+            TArray<int16> PCM;
+            PCM.Reserve(Data.Num());
+            for(float V:Data){
+                if(!FMath::IsFinite(V) || FMath::Abs(V)>1) return Fail(TEXT("submix overload"));
+                PCM.Add(int16(FMath::RoundToInt(V*32767)));
+            }
+            for(int32 I=0;I<Count;++I){
+                int32 Peak=0;
+                for(int32 J=(I*Hold+7)*3200;J<(I*Hold+26)*3200;++J) Peak=FMath::Max(Peak,FMath::Abs(int32(PCM[J])));
+                if(Peak<300) return Fail(TEXT("silent item"));
+            }
+            TArray<uint8> Wave;
+            SerializeWaveFile(Wave,reinterpret_cast<const uint8*>(PCM.GetData()),PCM.Num()*2,2,48000);
+            if(!FFileHelper::SaveArrayToFile(Wave,*(FPaths::ProjectSavedDir()/TEXT("Actions.wav"))))
+                return Fail(TEXT("write mix"));
+            Next(EStep::FinishFilm);
+            break;
+        }
+        const int32 Beat=Frame%Hold;
+        if(!Beat){
+            Slot=Frame/Hold;
+            if(Slot){Key(Keys[Slot],true);Held=Keys[Slot];}
+            Accepted=P->LastAccepted;
+            Wait=0;
+        }
+        if(Beat>=6 && !HasModel(P,Gear,Slot)) return Fail(TEXT("film equipped item"));
+        const double T=Frame/double(Frames);
+        PC->SetControlRotation(FRotator(-3.+3.*FMath::Sin(UE_TWO_PI*T),-18.*FMath::Cos(UE_TWO_PI*T),0));
+        if(Beat==9 || (Slot==0 && Beat==17) || (Slot==2 && (Beat==13 || Beat==17)) ||
+           (Slot==6 && (Beat==12 || Beat==15 || Beat==18))){
+            Key(EKeys::LeftMouseButton,true);
+            Held=EKeys::LeftMouseButton;
+        }
+        if(Beat==22 && P->LastAccepted<=Accepted) return Fail(TEXT("film action unconfirmed"));
+        if(FScreenshotRequest::IsScreenshotRequested()) return Fail(TEXT("missed film frame"));
+        FScreenshotRequest::RequestScreenshot(FPaths::ConvertRelativePathToFull(
+            FPaths::ProjectSavedDir()/FString::Printf(TEXT("Action%04d.png"),Frame+1)),false,false);
+        ++Frame;
+        break;}
+    case EStep::FinishFilm:
+        if(Wait<.25f || FScreenshotRequest::IsScreenshotRequested()) return;
+        Step=EStep::Done;
+        FPlatformMisc::RequestExit(false);
         break;
     case EStep::Portrait:
         // Let the final pickup notice expire so the HUD names the equipped

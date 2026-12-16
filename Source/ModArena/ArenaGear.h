@@ -80,6 +80,7 @@ public:
     UArenaGearPool();
     bool BotDetour(ACharacter* Pawn,FVector& Goal,float Dt,FArenaBotSupply& Trip,
                    const FArenaGearState* DuelBag=nullptr,const AActor* Rig=nullptr) const;
+    void PresentAction(FVector From,int32 SourceId,uint8 Slot,bool Alternate);
     void PresentPulse(ACharacter* Source,FVector From,FVector End,FVector Normal,bool Burst,uint8 Origin=255);
     virtual void TickComponent(float Dt,ELevelTick Type,FActorComponentTickFunction* Fn) override;
     virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& Out) const override;
@@ -90,6 +91,9 @@ private:
     UPROPERTY(Transient) TObjectPtr<UStaticMeshComponent> ArmorItem;
     float Refill[9]={};
     bool Active=false;
+    UFUNCTION(NetMulticast,Unreliable) void HearAction(FVector_NetQuantize10 From,int32 SourceId,uint8 Slot,bool Alternate);
+    UPROPERTY(Transient) TObjectPtr<class USoundAttenuation> ActionFalloff;
+    UPROPERTY(Transient) TObjectPtr<class USoundConcurrency> ActionVoices;
     UFUNCTION(NetMulticast,Unreliable) void ShowPulse(FVector_NetQuantize10 From,FVector_NetQuantize10 End,FVector_NetQuantizeNormal Normal,uint8 Style,bool Burst);
     void UpdatePulseArt(float Dt,bool Stop);
     TSharedPtr<struct FArenaPulseCloud> Pulses;

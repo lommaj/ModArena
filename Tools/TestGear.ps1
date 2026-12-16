@@ -8,9 +8,11 @@ param(
     [ValidateRange(0,65535)][int]$Port=0,
     [switch]$Delayed,
     [ValidateRange(20,600)][int]$TimeoutSeconds=100,
+    [switch]$ActionAudio,
     [switch]$LateJoin
 )
 $ErrorActionPreference='Stop'
+if($ActionAudio -and ($LateJoin -or $Delayed)){throw 'Run the exact sound count on a clean two-client connection'}
 if($LateJoin -and !$PSBoundParameters.ContainsKey('TimeoutSeconds')){$TimeoutSeconds=150}
 $project=Split-Path $PSScriptRoot -Parent
 $editor=(Get-Item -LiteralPath "$EngineRoot\Engine\Binaries\Win64\UnrealEditor-Cmd.exe").FullName
@@ -42,9 +44,10 @@ function Start-GearPeer([string]$Role,[int]$WatchId=-1){
             $argsList+="-GearLateOwner=$WatchId"
         }
     }
+    if($ActionAudio){$argsList+='-ActionAudioProof'}
     if($Delayed){$argsList+=@('-PktLag=60','-PktLagVariance=20','-PktLoss=2')}
     foreach($arg in @($uproject)+$argsList+@(
-        '-GearProof','-ini:EditorPerProjectUserSettings:[/Script/ModelContextProtocol.ModelContextProtocolSettings]:bAutoStartServer=False','-DisablePlugins=ModelContextProtocol','-nullrhi','-nosound','-unattended','-NoSteam','-NoShaderCompile',
+        '-GearProof','-NoMessaging','-ini:EditorPerProjectUserSettings:[/Script/ModelContextProtocol.ModelContextProtocolSettings]:bAutoStartServer=False','-DisablePlugins=ModelContextProtocol','-nullrhi','-nosound','-unattended','-NoSteam','-NoShaderCompile',
         '-NoSplash','-NoLiveCoding','-MULTIHOME=127.0.0.1','-nop4','-ExecCmds=t.MaxFPS 60',
         "-UserDir=$run\$Role",'-FORCELOGFLUSH',"-AbsLog=$log"
     )){ $start.ArgumentList.Add($arg) }
@@ -136,6 +139,24 @@ function Confirm-GearEvidence {
         }
     }
     $joins=@($events|Where-Object event -eq 'participant.join')
+    if($ActionAudio){
+        $uses=@($events|Where-Object event -eq 'gear.use')
+        if(($uses.value -join ',') -ne '0,1,2,3,4,5,6,7,8' -or ($uses|Where-Object actor -ne $joins[0].actor)){
+            throw 'Expected exactly one accepted use per slot despite double input'
+        }
+        foreach($role in 'server','first','second'){
+            $body=Read-GearLog $owned[$role].Path
+            $messages=@($body -split "\r?\n"|Where-Object {$_ -match 'ACTION_(?:SOUND|APPROVED) '})
+            if($messages.Count -ne $actions.Count){throw "Expected $($actions.Count) actions on $role, got $($messages.Count)"}
+            foreach($i in 0..8){
+                $suffix="action=$($actions[$i]) alt=$($i%2)"
+                $expected=if($role -eq 'server'){"ACTION_APPROVED source=$($joins[0].actor) $suffix"}
+                    else{"ACTION_SOUND source=$($joins[0].actor) local=$([int]($role -eq 'first')) $suffix samples="}
+                if(!$messages[$i].Contains($expected)){throw "Expected $expected on $role"}
+            }
+        }
+        Write-Host 'ACTION_AUDIO verified 9 accepted actions, 9 cooldown refusals, 9 owner cues and 9 observer cues'
+    }
     $grants=@($events|Where-Object event -eq 'pickup.gear')
     $expectedJoins=2+[int][bool]$LateJoin
     if($joins.Count -ne $expectedJoins -or @($joins.actor|Sort-Object -Unique).Count -ne $expectedJoins -or
@@ -149,7 +170,7 @@ function Confirm-GearEvidence {
     if($deaths.Count -ne 1 -or $deaths[0].actor -ne $joins[0].actor -or $deaths[0].seq -le $grants[-1].seq -or
        $spawn.Count -ne 1 -or $spawn[0].actor -ne $joins[0].actor){throw 'Missing owner death and respawn after final pickup'}
     if((Get-FileHash -LiteralPath $module).Hash -ne $hash){throw 'Editor module changed during test'}
-    $report=[ordered]@{sha256=$hash;port=$Port;delayed=[bool]$Delayed;session=$streams[0].BaseName;owner=$joins[0].actor;observer=$joins[1].actor
+    $report=[ordered]@{sha256=$hash;actionAudio=[bool]$ActionAudio;port=$Port;delayed=[bool]$Delayed;session=$streams[0].BaseName;owner=$joins[0].actor;observer=$joins[1].actor
         pickups=$grants;switches=$records;deathSeq=$deaths[0].seq;respawnSeq=$spawn[0].seq
         seconds=[Math]::Round($clock.Elapsed.TotalSeconds,2)}
     if($LateJoin){

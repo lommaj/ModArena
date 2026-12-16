@@ -26,12 +26,13 @@ static const FCase Route[]={
     {7,TEXT("surge"),TEXT("surge"),nullptr},
     {0,TEXT("arena"),TEXT("pulse"),nullptr}
 };
-enum class EStep { Setup, Browse, Activate, Launch, Inspect, Switch, Upgrade, Support, Pause, Leave, Return, Done };
+enum class EStep { Setup, Browse, Activate, Launch, Inspect, Switch, Upgrade, Support, LiveSalt, Pause, Leave, Return, Done };
 
 void Tick(AArenaState& S,float Dt)
 {
     static EStep Step=EStep::Setup;
-    static int32 Index=0;
+    static int32 Index=0,ShopIndex=0;
+    static const bool SoundRun=FParse::Param(FCommandLine::Get(),TEXT("ActionJourney"));
     static float Age=0,Delay=0;
     static FKey Held;
     static TWeakObjectPtr<AArenaState> Previous;
@@ -46,7 +47,7 @@ void Tick(AArenaState& S,float Dt)
         Step=EStep::Done;
         FPlatformMisc::RequestExit(false);
     };
-    if((Age+=Dt)>14.f) return Fail(TEXT("timeout"));
+    if((Age+=Dt)>(Step==EStep::LiveSalt?28.f:14.f)) return Fail(TEXT("timeout"));
     if(!P || P->bFrontTravel || !P->Scorecard()) return;
     auto Input=[&](FKey Key,bool Press){
         PC->InputKey(FInputKeyEventArgs(nullptr,FInputDeviceId::CreateFromInternalId(0),Key,
@@ -94,6 +95,15 @@ void Tick(AArenaState& S,float Dt)
         UE_LOG(LogTemp,Display,TEXT("PACK checked id=%s action=%s form=1 private=1"),Item.Pack,Action);
         return true;
     };
+    auto ActivateSound=[&](){
+        // The server must reject another action on the very same tick.
+        PC->SetControlRotation(FRotator(80,0,0));
+        const float Prior=P->LastAccepted;
+        P->ServerPulse(false);
+        const float Stamp=P->LastAccepted;
+        P->ServerPulse(false);
+        return Stamp>Prior && P->LastAccepted==Stamp;
+    };
     switch(Step){
     case EStep::Setup:
         if(!S.bLobbyOpen || !P->bFrontFocus || Age<.45f) return;
@@ -114,6 +124,12 @@ void Tick(AArenaState& S,float Dt)
         if(Previous.Get()==&S || S.bLobbyOpen || S.Warmup>0 || S.Elapsed<.18f) return;
         if(!S.bFromLobby || S.Winner>=0 || ArenaCatalog::Profile(&S)!=Item.Pack || !CheckItem(Item.First))
             return Fail(TEXT("first form"));
+        if(SoundRun){
+            if(Cast<ASaltRunner>(P)){
+                if(S.Flow.Phase!="Buy" || ActivateSound()) return Fail(TEXT("audio during shop"));
+                if(ShopIndex==0){Go(EStep::LiveSalt);break;}
+            }else if(!ActivateSound()) return Fail(TEXT("first activation"));
+        }
         if(Item.Second){Press(EKeys::Two);Go(EStep::Switch);break;}
         Press(EKeys::Escape);Go(EStep::Pause);break;
     case EStep::Switch:
@@ -121,6 +137,7 @@ void Tick(AArenaState& S,float Dt)
         if(ArenaCatalog::Kit(P)!=1 || !CheckItem(Item.Second)) return Fail(TEXT("replacement form"));
         if(const auto* Salt=Cast<ASaltRunner>(P)){
             if(Salt->Credits!=2) return Fail(TEXT("trade balance"));
+            if(SoundRun && ShopIndex==1){Go(EStep::LiveSalt);break;}
             Press(EKeys::Three);Go(EStep::Upgrade);break;
         }
         if(Cast<ARelayRunner>(P)){Press(EKeys::E);Go(EStep::Support);break;}
@@ -130,6 +147,7 @@ void Tick(AArenaState& S,float Dt)
         auto* Ward=CastChecked<ARelayRunner>(P);
         if(!Ward->bWarden || Ward->Barrier!=25 || Ward->BarrierUntil<S.Elapsed+4.f ||
            Ward->ReadyAt<S.Elapsed+13.f || Ward->SupportReady()) return Fail(TEXT("warden support input"));
+        if(SoundRun && !ActivateSound()) return Fail(TEXT("warden activation"));
         UE_LOG(LogTemp,Display,TEXT("PACK relay key E confirmed barrier=25"));
         Press(EKeys::Escape);Go(EStep::Pause);break;
     }
@@ -137,6 +155,11 @@ void Tick(AArenaState& S,float Dt)
         if(Age<.22f) return;
         if(ArenaCatalog::Kit(P)!=2 || CastChecked<ASaltRunner>(P)->Credits || !CheckItem(TEXT("saltprism")))
             return Fail(TEXT("final trade"));
+        if(SoundRun){Go(EStep::LiveSalt);break;}
+        Press(EKeys::Escape);Go(EStep::Pause);break;
+    case EStep::LiveSalt:
+        if(S.Flow.Phase!="Live") return;
+        if(ArenaCatalog::Kit(P)!=ShopIndex || !ActivateSound()) return Fail(TEXT("live shop kit"));
         Press(EKeys::Escape);Go(EStep::Pause);break;
     case EStep::Pause:
         if(!P->bMenu || P->FrontPage!=3) return Fail(TEXT("pause"));
@@ -149,6 +172,7 @@ void Tick(AArenaState& S,float Dt)
         if(Previous.Get()==&S || !S.bLobbyOpen || !P->bFrontFocus) return;
         if((Last.IsValid() && Last->IsRegistered()) || S.PlayerArray.Num()!=1 || S.Winner>=0 ||
            !S.BotCards.IsEmpty() || !S.Snapshot.IsEmpty() || !S.OrbPositions.IsEmpty()) return Fail(TEXT("old room"));
+        if(SoundRun && !Index && ShopIndex++<2){Go(EStep::Setup);break;}
         if(++Index<UE_ARRAY_COUNT(Route)){Go(EStep::Setup);break;}
         UE_LOG(LogTemp,Display,TEXT("PACK passed rooms=7 forms=10"));
         Go(EStep::Done);

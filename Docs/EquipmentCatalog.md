@@ -20,6 +20,23 @@ Survive to keep your kit and remaining armor when sides change. Elimination remo
 
 These seven catalogs ship as compiled definitions. Activating a mode selects the catalog for play and presentation. It does not install arbitrary assets. Broader inventories, downloadable catalogs, package trust and rollback for content packs, independent cooked tests and the tournament conversion remain open.
 
+## Action sounds
+
+The server announces one sound when it accepts an action. The event carries the original slot, source player, location and variation. Switching items before the event arrives cannot change the sound. Pellet contacts, delayed impacts, empty attempts and cooldown refusals do not retrigger it. Other game feedback, such as hit confirmation, is independent.
+
+The owner hears a centered cue. Other players and bots are positioned in stereo with distance falloff from 250 to 4,000 Unreal units. The listener's volume and mute settings apply. The shared limit is 16 voices, favoring louder sounds. These events use unreliable delivery so a dropped packet may omit a sound without changing gameplay.
+
+The seven catalogs use 18 action IDs, each with two original 24 kHz mono variations. The mode selects which variations are available. Lance and Glacier use the heavy variation in play. The game generates and caches each clip locally on first use. The dedicated server does not generate audio.
+
+### Verification on December 16
+
+- `Tools/TestLobby.ps1 -Case ActionAudio` checked 36 unique clips for duration, levels, fades, cache stability and similarity across 630 pairs. The largest measured correlation was 0.3511 rounded up.
+- `-Case ActionMixer` tested 15 windows in Unreal's offline stereo mix. It checked both directions, distance, centered playback, half volume, mute and 10 distinct sounds. The recorded mix had 719,872 frames at 48 kHz. Fixed timing is limited to review runs.
+- `Tools/TestLoadout.ps1` matched 875 owner cues to 875 accepted actions in order on five maps. See `Saved/Loadout/20261216-133544-40008`.
+- `Tools/TestGear.ps1 -ActionAudio -Port 17884` verified nine accepted actions, nine cooldown refusals, nine owner cues and nine observer cues on loopback. See `Saved/Gear/75a571695d0747a788d8f133dad9783b`. The network check verifies the events independently of the mixer check.
+- `Tools/TestLobby.ps1 -Case ActionJourney` checked all three Salt purchases or starter choices, both Relay roles, Lance, Rime, Glacier, Surge and the return to Pulse in one session. See `Saved/LobbyTest/20261216-133540-34068-ActionJourney`.
+- `Tools/PreviewActions.ps1` records the nine base items and game mix for local review. Listening on real hardware and human balance review remain open.
+
 ## Opponent models
 
 The base nine and three Salt Run choices use the same Blender shell in the first-person and opponent views. RelayRooms adds five more Blender shells across Beam, Freeze, Instafreeze, Surge and Relay. Glacier shares the Lance shell. Swift and Bastion have different silhouettes even with color removed. The previous GearRooms package predates these five shells. See [Relay](Relay.md) for role selection, E support, secondary actions and counters. Base pickups also use their full shell around a ring and crystal. A new selection removes both pieces of the old world model. Only the server's confirmed selection is visible on another player. The client's predicted choice stays local. Picking an item up hides its shell and center together without changing the pickup radius.

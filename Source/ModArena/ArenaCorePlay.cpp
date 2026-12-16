@@ -1,4 +1,5 @@
 #include "ArenaMode.h"
+#include "ArenaGear.h"
 #include "ArenaCatalog.h"
 #include "GoreLab.h"
 #include "Components/SkeletalMeshComponent.h"
@@ -121,6 +122,14 @@ bool AArenaMode::PlayCore(ACharacter* Who,uint8 Core,bool Heavy,FVector Start,FV
     if(Hero){
         if(!Players.Contains(Hero) || Hero->Health<=0 || !AllowContact(Hero)) return true;
     }else if(!Stats.IsValidIndex(Bot) || Stats[Bot].HP<=0) return true;
+    // A fan, field or bouncing effect can resolve repeatedly. Only its
+    // initial activation owns the sound and consumes a voice.
+    if(Core==Comet || Core==Vortex || Core==Eclipse){
+        if((Hero && !Hero->FindComponentByClass<UArenaGear>()) ||
+           (CoreSim && CoreSim->Moving.Num()>=MaxOrbs)) return true;
+    }
+    if(auto* Pool=Match->FindComponentByClass<UArenaGearPool>(); Pool && (!Hero || Hero->Scorecard()))
+        Pool->PresentAction(Start,Hero?Hero->Scorecard()->GetPlayerId():AArenaState::BotId(Bot),Core,Heavy);
     auto CastLine=[&](const FVector& Direction,double Range,int32 Value,bool Announce=true){
         FHitResult Contact;
         if(TraceArenaPulse(Start,Start+Direction*Range,Who,Contact)) BreakWindow();
@@ -157,9 +166,7 @@ bool AArenaMode::PlayCore(ACharacter* Who,uint8 Core,bool Heavy,FVector Start,FV
     case Vortex:
     case Eclipse:{
         auto* Gear=Hero?Hero->FindComponentByClass<UArenaGear>():nullptr;
-        if(Hero && !Gear) return true;
         if(!CoreSim) CoreSim=MakeShared<FArenaCoreSim>();
-        if(CoreSim->Moving.Num()>=MaxOrbs) return true;
         FMoving& Orb=CoreSim->Moving.AddDefaulted_GetRef();
         Orb.Owner=Who;
         Orb.RunnerGear=Gear;

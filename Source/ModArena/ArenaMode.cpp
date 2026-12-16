@@ -56,6 +56,10 @@ void AArenaRunner::Feedback_Implementation(uint8 Kind)
     if(Kind==1 || Kind==3) Confirm=.17f;
     else if(Kind==8) Confirm=0; // A new miss supersedes the previous hit before the marker fades.
     if(Kind==2) Hurt=.32f;
+    // Keep the original visual signals. Lobby games play the accepted action
+    // once at launch, independently of hit, miss and elimination feedback.
+    const auto* State=GetWorld()->GetGameState<AArenaState>();
+    if((Kind==4 || Kind==5) && State && State->bFromLobby) return;
     SoundCue(GetWorld(),Kind,Volume);
 #if WITH_EDITOR
     if(auto* Mode=GetWorld()->GetAuthGameMode<AArenaMode>()) Mode->RecordReviewCue(Kind,Volume);
@@ -68,11 +72,16 @@ void AArenaRunner::Feedback_Implementation(uint8 Kind)
 void AArenaMode::RecordReviewCue(uint8 Kind,float Volume)
 {
     if(!bCueReview || Stage<1 || Stage>480 || !Kind || Kind>=UE_ARRAY_COUNT(CueHertz)) return;
+    MixReviewSamples(CueSamples(Kind),Volume*.5f);
+}
+
+void AArenaMode::MixReviewSamples(TConstArrayView<int16> Wave,float Gain)
+{
+    if(!bCueReview || Stage<1 || Stage>480 || Gain<=0.f) return;
     const int32 Offset=(Stage-1)*(ArenaCueSampleRate/60);
-    const auto Wave=CueSamples(Kind);
     if(CueAudio.IsEmpty()) CueAudio.SetNumZeroed(8*ArenaCueSampleRate);
     for(int32 I=0;I<Wave.Num() && I+Offset<CueAudio.Num();++I){
-        CueAudio[Offset+I]=int16(FMath::Clamp(CueAudio[Offset+I]+FMath::RoundToInt(Wave[I]*Volume*.5f),-32768,32767));
+        CueAudio[Offset+I]=int16(FMath::Clamp(CueAudio[Offset+I]+FMath::RoundToInt(Wave[I]*Gain),-32768,32767));
     }
 }
 #endif
@@ -160,6 +169,8 @@ void AArenaMode::Pulse(AArenaRunner* Who,bool Heavy)
     }
     FHitResult Hit;
     if(Match->BeamGame()) Heavy=true;
+    if(auto* Pool=Match->FindComponentByClass<UArenaGearPool>(); Pool && Who->Scorecard())
+        Pool->PresentAction(Start,Who->Scorecard()->GetPlayerId(),ArenaCatalog::Kit(Who),Heavy);
     const bool Through=TraceArenaPulse(Start,Start+Aim*8000,Who,Hit);
     if(FParse::Param(FCommandLine::Get(),TEXT("RuleProof")))
         UE_LOG(LogTemp,Display,TEXT("SESSION rule trace start=%s end=%s through=%d actor=%s comp=%s"),*Start.ToString(),*Hit.ImpactPoint.ToString(),Through,*GetNameSafe(Hit.GetActor()),*GetNameSafe(Hit.GetComponent()));
@@ -326,6 +337,8 @@ void AArenaMode::SimulateBots(float Dt)
                 continue;
             }
         }
+        if(auto* Pool=Match->FindComponentByClass<UArenaGearPool>())
+            Pool->PresentAction(Hand,AArenaState::BotId(i),0,Match->BeamGame());
         if(Match->bFromLobby && Match->Playlist=="INSTAGIB"){
             FHitResult Contact;
             FCollisionQueryParams IgnoreRigs;

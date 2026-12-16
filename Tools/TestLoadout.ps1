@@ -31,7 +31,7 @@ foreach($requested in ($Arenas|Sort-Object -Unique)){
     foreach($arg in @("$root\ModArena.uproject",$url,'-game','-nullrhi','-NoShaderCompile','-NoLiveCoding',
         '-NoSplash','-nosound','-unattended','-nop4','-DisablePlugins=ModelContextProtocol',
         '-ini:EditorPerProjectUserSettings:[/Script/ModelContextProtocol.ModelContextProtocolSettings]:bAutoStartServer=False',
-        '-MULTIHOME=127.0.0.1','-UseFixedTimeStep','-FPS=60','-LobbyProof','-LoadoutProof','-ArenaStats',
+        '-MULTIHOME=127.0.0.1','-NoMessaging','-ActionAudioProof','-UseFixedTimeStep','-FPS=60','-LobbyProof','-LoadoutProof','-ArenaStats',
         "-UserDir=$dir","-AbsLog=$log")){
         $start.ArgumentList.Add($arg)
     }
@@ -74,6 +74,9 @@ foreach($requested in ($Arenas|Sort-Object -Unique)){
         }
         $uses=@($events|Where-Object event -eq 'gear.use')
         if(!$uses.Count -or $uses[0].seq -le $pickups[-1].seq){throw 'Expected all pickups before first use'}
+        $sounds=[regex]::Matches($text,'ACTION_SOUND source=(\d+) local=(\d+) action=(\w+) alt=(\d+) samples=(\d+)')
+        $ids='pulse','fan','burst','orbit','bounce','splash','channel','focus','field'
+        if($sounds.Count -ne $uses.Count){throw "Expected $($uses.Count) launch cues, saw $($sounds.Count)"}
         $next=0
         for($slot=0;$slot -lt 9;++$slot){
             $v=$verified[$slot].Groups
@@ -86,6 +89,9 @@ foreach($requested in ($Arenas|Sort-Object -Unique)){
                 throw "Incorrect key or remaining charge for key $key"
             }
             for($j=0;$j -lt $count;++$j){
+                $cue=$sounds[$next].Groups
+                if([int]$cue[1].Value -ne $roster[0].actor -or $cue[2].Value -ne '1' -or $cue[3].Value -cne $ids[$slot] -or
+                   $cue[4].Value -ne '0' -or [int]$cue[5].Value -lt 1800){throw "Wrong launch cue at $next for key $key"}
                 $event=$uses[$next]
                 if(!$event -or $event.value -ne $slot -or $event.actor -ne $roster[0].actor -or
                     ($next -and $event.ms -le $uses[$next-1].ms)){throw "Wrong gear.use event at $next for key $key"}
@@ -93,9 +99,10 @@ foreach($requested in ($Arenas|Sort-Object -Unique)){
             }
         }
         if($next -ne $uses.Count){throw "Expected $next gear.use events, got $($uses.Count)"}
+        $row.cues=$sounds.Count
         $row.uses=$next
         $row.result='pass'
-        Write-Output "PASS $map pickups=8 models=9 uses=$next cooldowns=9 empty=7"
+        Write-Output "PASS $map pickups=8 models=9 uses=$next cues=$($sounds.Count) cooldowns=9 empty=7"
     }catch{
         $row.problem=$_.Exception.Message
         Write-Warning "$map $($row.problem). See $log"

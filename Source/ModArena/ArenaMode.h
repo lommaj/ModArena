@@ -351,6 +351,7 @@ public:
     AArenaMode();
 #if WITH_EDITOR
     void RecordReviewCue(uint8 Kind,float Volume);
+    void MixReviewSamples(TConstArrayView<int16> Samples,float Gain);
 #endif
     UPROPERTY(EditDefaultsOnly,BlueprintReadOnly,Category="Lifecycle") TArray<FArenaPhase> Lifecycle;
     UFUNCTION(BlueprintCallable,BlueprintAuthorityOnly,Category="Lifecycle") bool SignalPhase(FName Event);

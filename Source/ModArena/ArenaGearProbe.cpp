@@ -211,6 +211,18 @@ void UArenaGearPool::CheckGear(AArenaState* State,float Dt)
                 UE_LOG(LogTemp,Display,TEXT("GEAR late ack client=%d owner=%d key=%d"),
                     C->Scorecard()->GetPlayerId(),A->Scorecard()->GetPlayerId(),Slot+1);
             }
+            if(FParse::Param(FCommandLine::Get(),TEXT("ActionAudioProof"))){
+                if(GetWorld()->GetTimeSeconds()<A->LastAccepted+.05f) return;
+                const bool Alternate=(Slot&1)!=0;
+                A->GetController()->SetControlRotation(FRotator(85,0,0));
+                const float Before=A->LastAccepted;
+                A->ServerPulse(Alternate);
+                const float Accepted=A->LastAccepted;
+                A->ServerPulse(Alternate);
+                if(Accepted<=Before || A->LastAccepted!=Accepted) return Fail(TEXT("action approval or cooldown"));
+                UE_LOG(LogTemp,Display,TEXT("ACTION_APPROVED source=%d action=%s alt=%d"),
+                    A->Scorecard()->GetPlayerId(),ArenaCatalog::Base[Slot].Action,int32(Alternate));
+            }
             UE_LOG(LogTemp,Display,TEXT("GEAR server key=%d action=%s ownerAck=%u observerAck=%u"),
                 Slot+1,ArenaCatalog::Base[Slot].Action,First.Ack,Second.Ack);
             Probe->Age=0;
