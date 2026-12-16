@@ -131,3 +131,11 @@ The 20261215-214823 client ran the standard two camera pans at full internal res
 | Spillway | Competitive | 168.3 | 6.973 | 7.741 | 6.299 |
 
 See `Saved/Performance/20261215-215853-11584` for the 48ecc8c build metadata, matching release hash, cold intervals, CPU timings, memory and outliers. No frame-rate target or budget was applied. These camera runs are separate from the multiplayer tests.
+
+## Synchronized graphics preset review
+
+Run `./Tools/PreviewPresets.ps1 -PackageRoot "$HOME\ArenaPackages\20261215-214823"` in PowerShell 7.4. The script uses the existing packaged client and FFmpeg. If only encoding failed, pass `-EncodeOnly` with the printed capture directory. All media stays local. The comparison uses Quality above Competitive. Watch the metal railings and wet floor in Pump House, then the fence lines and transition out of shade in Spillway.
+
+The 20261215-220312-34652 run used the same executable SHA-256 as the 1440 × 810 benchmark and verified each preset's actual lighting, reflection and shadow settings. Each pass recorded 192 images and 191 camera samples using a 30 Hz capture clock. All recorded positions and viewing angles matched across the presets at the two-decimal precision of the camera trace. The camera traveled 14.1 m indoors and 17.7 m outdoors. Both presets passed the same map clearance checks. The highest sampled texture streaming demand was 37.9 MiB indoors and 48.9 MiB outdoors on both presets, with a 1,000 MiB pool. These are streaming estimates only.
+
+The local 8.8-second review uses 132 moving frames per map. Both views were downsampled to 960 × 540 and stacked with separate labels. The file passed H.264, 30 fps, 264-frame and motion checks. Re-encoding the saved sequences produced identical file hashes. The phone copy can hide small differences through scaling and compression. Keep the original PNGs for close comparison. The capture clock and image writes make these runs unsuitable for timing. The adjacent uncapped benchmark supplies the frame times. Player preference remains open.
