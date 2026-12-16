@@ -45,14 +45,29 @@ foreach($run in $Runs){
         $audit=Get-Content -LiteralPath "$dir\report.json" -Raw|ConvertFrom-Json -AsHashtable
         if(!$audit.Contains('arena')){$audit.arena='Foundry'}
         if(!$audit.Contains('replacement')){$audit.replacement=$null}
+        $transfers=$mode -eq 'SALTRUN' -and (Test-ShippingSaltTransfers $PackageRoot)
+        if([bool]$audit['saltTransfers'] -ne $transfers -or ($transfers -and !$audit['armor'])){
+            throw "Salt Run test coverage differs from the frozen package in $run"
+        }
         foreach($round in $audit.rounds){
             if(!$round.Contains('opponentId')){$round.opponentId=$round.victimId}
+            if([bool]$round['saltTransfers'] -ne $transfers){throw "Missing or incompatible Salt Run transfer checks in $run"}
         }
         Confirm-ShippingHistory $audit $dir $ImageTag $mode
+        if($transfers){Confirm-ShippingSaltKeys $audit}
         $map=$audit.server.arena
         foreach($i in 0,1){
             if($audit.rounds[$i].countdownMs -ne $r.rounds[$i].countdownMs -or $audit.rounds[$i].resultsMs -ne $r.rounds[$i].resultsMs){
                 throw "Stored clock disagrees with server timestamps for $run"
+            }
+            if($transfers){
+                $checked=$audit.rounds[$i]
+                $saved=$r.rounds[$i]
+                if(($checked.saltEconomy|ConvertTo-Json -Depth 5 -Compress) -cne ($saved.saltEconomy|ConvertTo-Json -Depth 5 -Compress) -or
+                   ($checked.saltRounds.dropKit -join ',') -ne ($saved.saltRounds.dropKit -join ',') -or
+                   ($checked.saltRounds.dropSeq -join ',') -ne ($saved.saltRounds.dropSeq -join ',')){
+                    throw "Salt Run purchase or death evidence differs from the server in $run"
+                }
             }
         }
         if($RequireLifecycle){

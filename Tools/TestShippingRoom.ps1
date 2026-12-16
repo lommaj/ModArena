@@ -28,6 +28,8 @@ if($Mode -in 'CTF','RELAY'){. "$PSScriptRoot\ShippingFlagRoute.ps1"}
 if($Mode -eq 'SALTRUN'){. "$PSScriptRoot\ShippingSaltRoute.ps1"}
 $rules=Get-ShippingRules $Mode $Arena
 $PackageRoot=(Resolve-Path -LiteralPath $PackageRoot).Path
+$saltTransfers=$Mode -eq 'SALTRUN' -and (Test-ShippingSaltTransfers $PackageRoot)
+if($saltTransfers -and !$Armor){throw 'Use -Armor for Salt Run builds with item transfers.'}
 if(Get-NetUDPEndpoint -LocalPort 7777 -ErrorAction SilentlyContinue){throw 'Loopback UDP 7777 is occupied'}
 if(& "$PSScriptRoot\DockerArena.ps1" -Step Status -ImageTag $ImageTag -Port 7777){throw 'A Shipping QA container is already present'}
 $proof=New-ShippingProof $PackageRoot Room -InstallPair:$InstallPair
@@ -37,6 +39,7 @@ $proof.Report.image="modarena-server:$ImageTag"
 $proof.Report.mode=$Mode
 $proof.Report.arena=$rules.arena
 $proof.Report.armor=[bool]$Armor
+if($saltTransfers){$proof.Report.saltTransfers=$true}
 $container="modarena-local-7777-$ImageTag"
 $stopFile="$($proof.Dir)\stop.txt"
 $serverLog="$($proof.Dir)\Server.log"
@@ -211,6 +214,7 @@ try{
             }
             $record=[ordered]@{session=$session;voters=$voters;winner=$winner.Name;winnerId=$win[0].actor
                 opponentId=$voters[2-$number];winMs=$win[0].ms;ports=@($one.Report.playPort,$two.Report.playPort)}
+            if($saltTransfers){$record.saltTransfers=$true}
             if($Mode -in 'TDM','CTF','RELAY','SALTRUN' -or $freezeMatch){
                 $record.voterTeams=@(Get-ShippingSides $data $voters)
                 if($record.voterTeams[0] -eq $record.voterTeams[1]){throw 'Voters on the same team'}
@@ -265,6 +269,7 @@ try{
         throw 'Incomplete server record'
     }
     Confirm-ShippingHistory $proof.Report $proof.Dir $ImageTag $Mode
+    if($saltTransfers){Confirm-ShippingSaltKeys $proof.Report}
     $proof.Report.result='passed'
 }finally{
     Close-ShippingProof $proof

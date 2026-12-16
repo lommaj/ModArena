@@ -1,5 +1,39 @@
 # TestShippingRoom helpers. Each Salt Run match spans two rounds within
 # one server session. The next match gets fresh player IDs and team choices.
+function Test-ShippingSaltTransfers([string]$PackageRoot){
+    # Use the frozen inputs, never the current development checkout.
+    Test-Path -LiteralPath "$PackageRoot\Project\Source\ModArena\Conversion\SaltTransfers.cpp" -PathType Leaf
+}
+
+function Get-ShippingSaltTrials([int]$Winner,[int]$Other,[int]$WinningSide){
+    # Round one always starts with team zero attacking. In this Buy phase
+    # the previous item is credited against the cost of each new one.
+    $attack,$guard=if($WinningSide -eq 0){$Winner,$Other}else{$Other,$Winner}
+    [ordered]@{actor=$attack;key=5;kit=3;credits=3}
+    [ordered]@{actor=$guard;key=6;kit=4;credits=1}
+    [ordered]@{actor=$attack;key=7;kit=5;credits=1}
+    [ordered]@{actor=$guard;key=8;kit=6;credits=1}
+    [ordered]@{actor=$attack;key=9;kit=7;credits=3}
+    [ordered]@{actor=$attack;key=0;kit=8;credits=2}
+}
+
+function Confirm-ShippingSaltKeys($Report){
+    $expected=foreach($match in $Report.rounds){
+        $winner=$match.winner
+        $other=if($winner -ne 'First'){'First'}elseif($Report.replacement){'Third'}else{'Second'}
+        foreach($order in (Get-ShippingSaltTrials $match.winnerId $match.opponentId $match.winnerTeam)){
+            $seat=if($order.actor -eq $match.winnerId){$winner}else{$other}
+            "$seat buy $($order.key)"
+        }
+        "$winner buy 2"
+        "$other buy 3"
+        "$winner buy 4"
+        "$other buy 2"
+    }
+    $actual=@($Report.keys|Where-Object {$_ -cmatch '^(?:First|Second|Third) buy [0-9]$'})
+    if(($expected -join ',') -cne ($actual -join ',')){throw "Wrong Salt Run purchase keys. Observed $($actual -join ', ')"}
+}
+
 function Wait-ShippingSaltMarker($Proof,[int]$Number,[string]$Pattern,[int]$Seconds=32){
     $until=(Get-Date).AddSeconds($Seconds)
     do{
@@ -17,10 +51,11 @@ function Wait-ShippingSaltMarker($Proof,[int]$Number,[string]$Pattern,[int]$Seco
     throw "Salt Run match $Number missing $Pattern"
 }
 
-function Send-ShippingSaltPurchase($Proof,$Client,[int]$Kit,[string]$Attempt=''){
-    # Shop keys are 1-based. Index 3 selects armor on Salt Run 1.1.
-    $key=49+$Kit
-    $Proof.Report.keys+="$($Client.Name) buy $($Kit+1)$Attempt"
+function Send-ShippingSaltPurchase($Proof,$Client,[ValidateRange(0,9)][int]$Card,[string]$Attempt=''){
+    # The fourth card is armor. The tenth card uses the zero key.
+    $digit=($Card+1)%10
+    $key=48+$digit
+    $Proof.Report.keys+="$($Client.Name) buy $digit$Attempt"
     $Client.UI.Key($key,$true)
     try{Start-Sleep -Milliseconds 160}finally{$Client.UI.Key($key,$false)}
 }
@@ -43,6 +78,17 @@ function Invoke-ShippingSaltMatch($Proof,$Winner,$Other,[int]$Number,[int]$Winni
         $end=$live+1
         Wait-ShippingSaltMarker $Proof $Number "(?i)FLOW server phase=Buy cause=\w+ serial=$buy seconds=20\b"
         Wait-ShippingStep $Proof 550
+        if($round -eq 1 -and $Proof.Report['saltTransfers']){
+            foreach($order in (Get-ShippingSaltTrials $WinnerId $OtherId $WinningSide)){
+                $client=if($order.actor -eq $WinnerId){$Winner}else{$Other}
+                Send-ShippingSaltPurchase $Proof $client ($order.kit+1)
+            }
+            # Confirm the last trade from each seat before final selection.
+            # The complete sequence is checked against the closed log below.
+            $attackId,$guardId=if($WinningSide -eq 0){$WinnerId,$OtherId}else{$OtherId,$WinnerId}
+            Wait-ShippingSaltMarker $Proof $Number "SALT trade id=$guardId kit=6 credits=1\b" 6
+            Wait-ShippingSaltMarker $Proof $Number "SALT trade id=$attackId kit=8 credits=2\b" 6
+        }
         $opponentKit=3-$round
         if($Armor -and $round -eq 2){
             Send-ShippingSaltPurchase $Proof $Winner 0 ' (attempt to sell carried Wave)'
@@ -93,34 +139,44 @@ function Invoke-ShippingSaltMatch($Proof,$Winner,$Other,[int]$Number,[int]$Winni
 function Confirm-ShippingSaltEconomy($Rows,$Record){
     $winner=$Record.winnerId
     $other=$Record.opponentId
+    $transfers=[bool]$Record['saltTransfers']
+    $trials=if($transfers){Get-ShippingSaltTrials $winner $other $Record.winnerTeam}
     if('impact.armor' -in $Rows.event -or ($Rows|Where-Object {$_.event -like 'salt.*' -and $_.actor -notin $winner,$other})){
         throw 'Armor was consumed or a nonparticipant used the shop'
     }
     # Keep each player in server order. Awards can straddle score.team
     # because either player may be first in the roster after travel.
     $expectedWinner=@(
-        'salt.credits=4','participant.spawn=4',
         'salt.kit=1','salt.credits=2','salt.armor=25','salt.credits=0','participant.spawn=5',
         'score.frags=1','salt.credits=4','score.team=1',
         'salt.retained=1','salt.credits=4','participant.spawn=6','participant.spawn=7',
         'score.frags=2','salt.credits=8','score.team=2'
     )
     $expectedOther=@(
-        'salt.credits=4','participant.spawn=4',
-        'salt.kit=2','salt.credits=0','participant.spawn=5',
-        'score.deaths=1','salt.credits=2',
-        'salt.credits=2','participant.spawn=6',
-        'salt.kit=1','salt.credits=0','participant.spawn=7',
+        'salt.kit=2','salt.credits=0','participant.spawn=5'
+        if($transfers){'salt.drop=2'}
+        'score.deaths=1','salt.credits=2','salt.credits=2','participant.spawn=6',
+        'salt.kit=1','salt.credits=0','participant.spawn=7'
+        if($transfers){'salt.drop=1'}
         'score.deaths=2','salt.credits=2'
     )
     foreach($id in $winner,$other){
-        $expected=if($id -eq $winner){$expectedWinner}else{$expectedOther}
+        $expected=@(
+            'salt.credits=4','participant.spawn=4'
+            foreach($order in $trials){
+                if($order.actor -eq $id){
+                    "salt.kit=$($order.kit)"
+                    "salt.credits=$($order.credits)"
+                }
+            }
+            if($id -eq $winner){$expectedWinner}else{$expectedOther}
+        )
         $actual=@($Rows|Where-Object {
             $_.actor -eq $id -and ($_.event -like 'salt.*' -or $_.event -in 'score.frags','score.deaths','score.team' -or
                 ($_.event -eq 'participant.spawn' -and $_.value -ge 4))
         }|ForEach-Object {"$($_.event)=$($_.value)"})
         if(($actual -join ',') -cne ($expected -join ',')){
-            throw "Unexpected Salt Run 1.1 economy for actor $id. Observed $($actual -join ', ')"
+            throw "Unexpected Salt Run economy for actor $id. Observed $($actual -join ', ')"
         }
     }
     $Record.saltEconomy=[ordered]@{
@@ -130,18 +186,21 @@ function Confirm-ShippingSaltEconomy($Rows,$Record){
         opponentBalances=@($Rows|Where-Object {$_.actor -eq $other -and $_.event -eq 'salt.credits'}|ForEach-Object value)
         absorbed=0
     }
+    if($transfers){$Record.saltEconomy.trials=$trials}
 }
 
 # Validate the closed stream and log independently of the input timeline.
 function Confirm-ShippingSaltMatch($Rows,$Record,[string]$Part,[switch]$Armor){
     $winner=$Record.winnerId
     $other=$Record.opponentId
+    $transfers=[bool]$Record['saltTransfers']
+    if($transfers -and !$Armor){throw 'Missing armor checks for the Salt Run transfer route'}
     $expected=@('Lobby cause=Start serial=1 seconds=0','Buy cause=StartGame serial=2 seconds=20',
         'Live cause=Timeout serial=3 seconds=80','RoundEnd cause=RoundWon serial=4 seconds=4',
         'Buy cause=Timeout serial=5 seconds=20','Live cause=Timeout serial=6 seconds=80',
         'RoundEnd cause=RoundWon serial=7 seconds=4','Results cause=MatchWon serial=8 seconds=0')
     $phases=[regex]::Matches($Part,'(?im)^\[([0-9.:-]+)\][^\r\n]*?FLOW server phase=(\w+ cause=\w+ serial=\d+ seconds=\d+)\b')
-    $trades=if($Armor){3}else{4}
+    $trades=if($transfers){9}elseif($Armor){3}else{4}
     if($phases.Count -ne $expected.Count -or [regex]::Matches($Part,'SALT trade id=').Count -ne $trades -or
        [regex]::Matches($Part,'SALT armor id=').Count -ne [int]$Armor.IsPresent -or
        [regex]::Matches($Part,'ROOM action id=').Count -ne 2){throw 'Incomplete Salt Run phases, shop trades or player actions'}
@@ -183,7 +242,7 @@ function Confirm-ShippingSaltMatch($Rows,$Record,[string]$Part,[switch]$Armor){
             throw "Invalid buy or live time in Salt Run round $round"
         }
         # Four initial credits each. Wave costs two and Prism four.
-        # A win pays four and a loss pays two. Only 1.1 carries the kit.
+        # A win pays four and a loss pays two. Versions 1.1+ carry the kit.
         $shop=$Part.Substring($phases[$buy].Index,$phases[$buy+1].Index-$phases[$buy].Index)
         $opponentKit=3-$round
         $winnerKit=if($Armor){1}else{$round}
@@ -192,6 +251,19 @@ function Confirm-ShippingSaltMatch($Rows,$Record,[string]$Part,[switch]$Armor){
            ((!$Armor -or $round -eq 1) -and $shop -notmatch "SALT trade id=$winner kit=$winnerKit credits=2\b") -or
            ($Armor -and $round -eq 1 -and $shop -notmatch "SALT armor id=$winner armor=25 credits=0\b")){
             throw "Unexpected trade or balance in Salt Run round $round"
+        }
+        if($transfers -and $round -eq 1){
+            # Separate actor timelines allow cross-client packet interleaving.
+            foreach($id in $winner,$other){
+                $orders=@(
+                    foreach($trial in $Record.saltEconomy.trials){
+                        if($trial.actor -eq $id){"$($trial.kit)/$($trial.credits)"}
+                    }
+                    if($id -eq $winner){'1/2'}else{'2/0'}
+                )
+                $seen=@([regex]::Matches($shop,"SALT trade id=$id kit=(\d+) credits=(\d+)\b")|ForEach-Object {$_.Result('$1/$2')})
+                if(($orders -join ',') -cne ($seen -join ',')){throw "Wrong Salt Run Buy sequence for $id. Saw $($seen -join ', ')"}
+            }
         }
         $live=@($spawns|Where-Object value -eq (3+2*$round))
         $damage=if($round -eq 1){$hits[0..2]}else{$hits[3..($hits.Count-1)]}
@@ -203,8 +275,18 @@ function Confirm-ShippingSaltMatch($Rows,$Record,[string]$Part,[switch]$Armor){
            ($round -eq 2 -and $live[0].ms -le $scores[2].ms)){
             throw "Score and live spawns do not agree in Salt Run round $round"
         }
-        [ordered]@{round=$round;attackingTeam=$round-1;winnerAttacking=($Record.winnerTeam -eq $round-1)
+        $evidence=[ordered]@{round=$round;attackingTeam=$round-1;winnerAttacking=($Record.winnerTeam -eq $round-1)
             buyMs=$duration;liveMs=$liveMs;winnerKit=$winnerKit;opponentKit=$opponentKit;winnerCredits=$winnerCredits;opponentCredits=0
             damage=($damage|Measure-Object value -Sum).Sum;liveStartMs=$live[0].ms;scoreMs=$point.ms;pointSeq=$point.seq}
+        if($transfers){
+            $drops=@($Rows|Where-Object {$_.event -eq 'salt.drop' -and $_.seq -gt $damage[-1].seq -and $_.seq -lt $death.seq})
+            if($drops.Count -ne 1 -or $drops[0].actor -ne $other -or $drops[0].value -ne $opponentKit -or
+               $drops[0].seq -ne $death.seq-1 -or $drops[0].ms -ne $death.ms){
+                throw "Missing or incorrect Salt Run death drop in round $round"
+            }
+            $evidence.dropKit=$drops[0].value
+            $evidence.dropSeq=$drops[0].seq
+        }
+        $evidence
     }
 }
