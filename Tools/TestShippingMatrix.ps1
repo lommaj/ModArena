@@ -12,10 +12,11 @@ param(
 $ErrorActionPreference='Stop'
 $pair=@{PackageRoot=$PackageRoot;Snapshot=$Snapshot;ImageTag=$ImageTag}
 $review="$PSScriptRoot\TestPairedReports.ps1"
+$checks=@{RequireLifecycle=(!$LegacySalt)}
 $done=@{}
 $ids=@($ResumeRuns)
 if($ids.Count){
-    foreach($row in (& $review @pair -Runs $ids)){
+    foreach($row in (& $review @pair @checks -Runs $ids)){
         if($row.Sessions -ne 3){throw "Expected a full two-match room for $($row.Run)"}
         $record=Get-Content "$PSScriptRoot\..\Saved\ShippingRoom\$($row.Run)\report.json" -Raw|ConvertFrom-Json
         if($row.Mode -eq 'SALTRUN' -and [bool]$record.armor -eq [bool]$LegacySalt){throw 'Salt economy differs from the requested matrix'}
@@ -35,4 +36,4 @@ foreach($mode in 'SALTRUN','DM','TDM','CTF','INSTAGIB','FREEZE','INSTAFREEZE','S
         Write-Host "Verified runs so far for -ResumeRuns $($ids -join ',')"
     }
 }
-& $review @pair -Runs $ids -FullMatrix
+& $review @pair @checks -Runs $ids -FullMatrix

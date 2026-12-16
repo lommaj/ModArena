@@ -4,6 +4,7 @@
 param(
     [Parameter(Mandatory)][string]$PackageRoot,
     [switch]$FullMatrix,
+    [switch]$RequireLifecycle,
     [Parameter(Mandatory)][ValidatePattern('^[A-Za-z0-9_-]{1,22}\z')][string]$Snapshot,
     [Parameter(Mandatory)][ValidatePattern('^qa-[a-z0-9][a-z0-9-]{0,40}\z')][string]$ImageTag,
     [Parameter(Mandatory)][ValidatePattern('^[0-9]{8}-[0-9]{6}-[0-9]+\z')][string[]]$Runs
@@ -54,6 +55,23 @@ foreach($run in $Runs){
                 throw "Stored clock disagrees with server timestamps for $run"
             }
         }
+        if($RequireLifecycle){
+            if(!$audit.Contains('baseReturn') -or !$audit.baseReturn){throw "Missing return to solo play in $run"}
+            $route=($r.keys|Where-Object {$_ -like 'First *'}|Select-Object -Last 8) -join ','
+            if($route -cne 'First Escape,First Enter,First Escape,First Down,First Down,First Enter,First Up,First Enter (quit)'){
+                throw "Unexpected return or exit controls in $run"
+            }
+            if($mode -in 'DM','TDM'){
+                if(!$audit.replacement -or $r.observations.Count -ne 3 -or
+                   $r.replacement.retryPid -ne $r.observations[2].pid -or
+                   $r.replacement.retryWindow -ne $r.observations[2].hwnd -or
+                   $r.replacement.admittedId -ne $audit.replacement.admittedId -or
+                   $r.replacement.departedId -ne $audit.replacement.departedId -or
+                   @($r.keys|Where-Object {$_ -ceq 'Third J'}).Count -ne 2){
+                    throw "Missing full-room recovery in the original guest process in $run"
+                }
+            }
+        }
         if($audit.Contains('baseReturn')){
             $back=$r.baseReturn
             $solo=@(Get-ChildItem -LiteralPath "$dir\First" -Recurse -File -Filter '*.jsonl')
@@ -62,6 +80,23 @@ foreach($run in $Runs){
             }
             $baseEvents=@(Get-Content -LiteralPath $solo[0].FullName|ConvertFrom-Json)
             $bot=$baseEvents|Where-Object event -eq score.frags|Select-Object -First 1
+            if($RequireLifecycle){
+                $joins=@($baseEvents|Where-Object event -eq participant.join)
+                $leaves=@($baseEvents|Where-Object event -eq participant.leave)
+                $switches=@($baseEvents|Where-Object event -eq rules.switches)
+                $profiles=@($baseEvents|Where-Object event -eq mod.active)
+                $seq=0
+                $lastMs=0
+                foreach($event in $baseEvents){
+                    if($event.seq -ne (++$seq) -or $event.ms -lt $lastMs){throw "Out-of-order solo events in $run"}
+                    $lastMs=$event.ms
+                }
+                if($joins.Count -ne 1 -or $leaves.Count -ne 1 -or $joins[0].actor -ne $leaves[0].actor -or
+                   !$bot -or $joins[0].seq -ge $bot.seq -or $leaves[0].seq -le $bot.seq -or $bot.value -ne 1 -or
+                   $switches.Count -ne 1 -or $switches[0].value -ne 0 -or $profiles.Count -ne 1 -or $profiles[0].value -ne 12){
+                    throw "Missing base rules, clean player lifecycle or first bot point in $run"
+                }
+            }
             if($baseEvents.Count -ne $back.events -or $baseEvents[0].event -ne 'round.open' -or
                $baseEvents[-1].event -ne 'round.close' -or $baseEvents[-1].ms -ne $back.leaveMs -or
                !$bot -or $bot.actor -lt 10001 -or $bot.ms -ne $back.botScoreMs -or !$sessions.Add($back.session) -or
@@ -70,7 +105,7 @@ foreach($run in $Runs){
                 throw "Invalid return to Pump House in $run"
             }
         }
-        $null=$played.Add("$mode/$map")
+        if(!$played.Add("$mode/$map") -and $RequireLifecycle){throw "Duplicate full room $mode/$map"}
         if($audit.mode -cne $mode -or $audit.server.goal -ne $r.server.goal -or
            ($audit.server.sessions.session -join ',') -cne ($r.server.sessions.session -join ',') -or
            $audit.finalRoom -cne $r.finalRoom){throw "Changed room history in $run"}
@@ -78,6 +113,7 @@ foreach($run in $Runs){
         if($r.actorChannelFailures -or $streams.Count -ne 3 -or $r.rounds.Count -ne 2 -or
            $r.rounds[0].winner -eq $r.rounds[1].winner){throw "Expected two clean rounds with different winners in $run"}
     }else{
+        if($RequireLifecycle){throw "Expected a full room with a solo return in $run"}
         $mode=$r.options.mode
         $map=$r.options.arena
         $streams=@($r.server)
