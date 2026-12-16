@@ -16,7 +16,10 @@ struct FRevision
     FString Digest() const
     {
         // The installed identity is independent of a machine's upgrade count.
-        return Fingerprint(TEXT("rules-v1\n")+Origin+TEXT("\n")+Rules.Ini+TEXT("\n")+Text);
+        // Retain the exact encoding of existing standalone and bundled receipts.
+        const FString Prefix=Rules.ParentPin.IsEmpty()?FString(TEXT("rules-v1\n")):
+            TEXT("rules-chain-v1\n")+Rules.ParentPin+TEXT("\n");
+        return Fingerprint(Prefix+Origin+TEXT("\n")+Rules.Ini+TEXT("\n")+Text);
     }
 
     FString Stamp() const
@@ -24,9 +27,9 @@ struct FRevision
         return Fingerprint(FString::FromInt(Serial)+TEXT("\n")+Origin+TEXT("\n")+Hash+TEXT("\n")+Text);
     }
 
-    bool Init(const FString& Recipe,const FString& Source,int32 Generation,FString& Error)
+    bool Init(const FString& Recipe,const FString& Source,int32 Generation,FString& Error,const TArray<FString>& Trail={})
     {
-        if(!Rules.Parse(Recipe,Error)) return false;
+        if(!Rules.Parse(Recipe,Error,Trail)) return false;
         if(Source!=TEXT("local")){
             FString Raw;
             if(!RawUrl(Source,Raw)){Error=TEXT("Unknown source for this recipe.");return false;}
@@ -78,7 +81,7 @@ struct FHistory
     FRevision Current,Prior;
     bool Exists=false;
     FString Slot(int32 N) const {return Path+(N==0?TEXT(".pin"):N%2?TEXT(".a"):TEXT(".b"));}
-    bool Open(const FString& Id,FString& Error)
+    bool Open(const FString& Id,FString& Error,const TArray<FString>& Trail={})
     {
         Error=TEXT("Missing or unsafe community profile.");
         if(!PathFor(Id,Path)) return false;
@@ -102,7 +105,7 @@ struct FHistory
                 return false;
             }
         }else if(Files.FileExists(*Slot(1)) || Files.FileExists(*Slot(2)) ||
-                 !Current.Init(Raw,TEXT("local"),0,Error) || !Current.Rules.Id.Equals(Id,ESearchCase::IgnoreCase)){
+                 !Current.Init(Raw,TEXT("local"),0,Error,Trail) || !Current.Rules.Id.Equals(Id,ESearchCase::IgnoreCase)){
             Error=TEXT("Invalid local recipe or ID does not match filename.");
             return false;
         }
@@ -119,7 +122,7 @@ struct FHistory
         }
         if(Current.Rules.Ini.IsEmpty()){
             FRevision Checked;
-            if(!Checked.Init(Current.Text,Current.Origin,Current.Serial,Error) || Checked.Hash!=Current.Hash){
+            if(!Checked.Init(Current.Text,Current.Origin,Current.Serial,Error,Trail) || Checked.Hash!=Current.Hash){
                 Error=TEXT("The active recipe or its dependency changed. Restore the pinned version.");
                 return false;
             }

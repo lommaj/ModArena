@@ -1,0 +1,112 @@
+// Included by FModBrowserTest::RunTest, inside its isolated TestFolder.
+{
+    auto RequiresRecipe=[](const TCHAR* Name,const TCHAR* Ver=TEXT("1.0.0")){
+        return FString::Printf(TEXT("{\"id\":\"%s\",\"version\":\"%s\"}"),Name,Ver);
+    };
+    auto RecipeWith=[](const TCHAR* Name,const FString& Parents,const TCHAR* Settings,const TCHAR* Ver=TEXT("1.0.0")){
+        return FString::Printf(TEXT("{\"api\":1,\"id\":\"%s\",\"version\":\"%s\",\"author\":\"Cliff\",")
+            TEXT("\"rights\":\"Test only\",\"dependencies\":[%s],\"rules\":{%s}}"),Name,Ver,*Parents,Settings);
+    };
+    const auto DepBrowser=MakeShared<FModBrowser>();
+    auto PublishRecipe=[&](const FString& Data){
+        DepBrowser->Stage(Data);
+        DepBrowser->Install();
+    };
+    auto RefuseRecipe=[&](const TCHAR* Label,const FString& Data){
+        DepBrowser->Stage(Data);
+        TestTrue(Label,DepBrowser->PendingId.IsEmpty() && !DepBrowser->Message.IsEmpty());
+    };
+    const FString Foundation=RequiresRecipe(TEXT("Foundry"));
+    const FString ParentRef=RequiresRecipe(TEXT("ProofBase"));
+    const FString ChildData=RecipeWith(TEXT("ProofWing"),ParentRef,TEXT("\"Goal\":21"));
+    RefuseRecipe(TEXT("missing community parent"),ChildData);
+
+    // Upgrade the root once, so a rollback and an upgrade are both possible.
+    PublishRecipe(RecipeWith(TEXT("ProofBase"),Foundation,TEXT("\"Speed\":945"),TEXT("0.9.0")));
+    PublishRecipe(RecipeWith(TEXT("ProofBase"),Foundation,TEXT("\"Speed\":955")));
+    const FString RootPin=FModBrowser::NetworkPin(TEXT("ProofBase"));
+    TestTrue(TEXT("community root on Foundry"),RootPin.Len()==64 &&
+        DepBrowser->Previous.FindRef(TEXT("ProofBase"))==TEXT("0.9.0"));
+    RefuseRecipe(TEXT("upgrade cannot depend on its own installed version"),
+        RecipeWith(TEXT("ProofBase"),ParentRef,TEXT("\"Goal\":2"),TEXT("1.1.0")));
+    RefuseRecipe(TEXT("requires active exact version, not an inactive receipt"),
+        RecipeWith(TEXT("ProofWing"),RequiresRecipe(TEXT("ProofBase"),TEXT("0.9.0")),TEXT("\"Goal\":21")));
+    RefuseRecipe(TEXT("two valid parents refused"),RecipeWith(TEXT("ProofWing"),ParentRef+TEXT(",")+Foundation,TEXT("\"Goal\":21")));
+    const FString RootUpgrade=RecipeWith(TEXT("ProofBase"),Foundation,TEXT("\"Speed\":965"),TEXT("1.1.0"));
+    auto EarlyReview=MakeShared<FModBrowser>();
+    EarlyReview->Stage(RootUpgrade);
+    TestTrue(TEXT("unreferenced parent can be reviewed for update"),EarlyReview->PendingId==TEXT("ProofBase"));
+    DepBrowser->Stage(ChildData);
+    const FString ReviewText=FString::Join(DepBrowser->Details,TEXT("\n"));
+    TestTrue(TEXT("child review discloses parent pin and effective rules"),DepBrowser->PendingId==TEXT("ProofWing") &&
+        ReviewText.Contains(TEXT("ProofBase@1.0.0")) && ReviewText.Contains(TEXT("Speed=955")) &&
+        ReviewText.Contains(TEXT("Fov=106")) && ReviewText.Contains(TEXT("Goal=21")));
+    DepBrowser->Install();
+    PublishRecipe(RecipeWith(TEXT("ProofLink"),RequiresRecipe(TEXT("ProofWing")),TEXT("\"Speed\":985")));
+    PublishRecipe(RecipeWith(TEXT("ProofTail"),RequiresRecipe(TEXT("ProofLink")),TEXT("\"Friction\":7")));
+    FString TailPin;
+    TestTrue(TEXT("four community layers plus Foundry, descendant override wins"),
+        FModBrowser::Resolve(TEXT("ProofTail"),Ini,Summary,Error,&TailPin) && TailPin.Len()==64 &&
+        Ini.Contains(TEXT("Speed=985\n")) && !Ini.Contains(TEXT("Speed=955\n")) &&
+        Ini.Contains(TEXT("Friction=7\n")) && Ini.Contains(TEXT("Goal=21\n")) && Ini.Contains(TEXT("Fov=106\n")));
+    RefuseRecipe(TEXT("fifth community layer refused"),
+        RecipeWith(TEXT("ProofOver"),RequiresRecipe(TEXT("ProofTail")),TEXT("\"Goal\":18")));
+    auto ChainIntact=[&](){
+        return FModBrowser::NetworkPin(TEXT("ProofBase"))==RootPin && FModBrowser::NetworkPin(TEXT("ProofTail"))==TailPin;
+    };
+    EarlyReview->Install();
+    TestTrue(TEXT("installation rechecks dependents created after review"),ChainIntact());
+    PublishRecipe(RootUpgrade);
+    TestTrue(TEXT("active children prevent parent replacement"),ChainIntact());
+    DepBrowser->ReviewPrevious(TEXT("ProofBase"));
+    DepBrowser->Install();
+    TestTrue(TEXT("active children prevent parent rollback"),ChainIntact());
+    DepBrowser->Remove(TEXT("ProofWing"));
+    TestTrue(TEXT("middle of dependency chain cannot be removed"),ChainIntact());
+    for(const TCHAR* Name:{TEXT("ProofTail"),TEXT("ProofLink"),TEXT("ProofWing")}) DepBrowser->Remove(Name);
+    PublishRecipe(RootUpgrade);
+    TestTrue(TEXT("leaf-first removal unlocks parent update"),DepBrowser->Versions.FindRef(TEXT("ProofBase"))==TEXT("1.1.0"));
+    DepBrowser->Remove(TEXT("ProofBase"));
+    TestTrue(TEXT("unreferenced root removable"),FModBrowser::NetworkPin(TEXT("ProofBase")).IsEmpty());
+
+    // Local profiles can change outside the browser. A metadata-only edit
+    // must invalidate a pending review, even though the merged INI is identical.
+    auto WriteLocal=[&](const TCHAR* Name,const FString& Data){
+        TestTrue(TEXT("write isolated local recipe"),FFileHelper::SaveStringToFile(Data,
+            *(TestFolder/(FString(Name)+Suffix)),FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM));
+    };
+    const FString LocalBase=RecipeWith(TEXT("HandBase"),FString(),TEXT("\"Speed\":900"));
+    const FString EditedBase=LocalBase.Replace(TEXT("Cliff"),TEXT("Vale"));
+    const FString LocalChild=RecipeWith(TEXT("HandLeaf"),RequiresRecipe(TEXT("HandBase")),TEXT("\"Goal\":13"));
+    WriteLocal(TEXT("HandBase"),LocalBase);
+    DepBrowser->Stage(LocalChild);
+    const FString FirstPlan=DepBrowser->Plan;
+    WriteLocal(TEXT("HandBase"),EditedBase);
+    DepBrowser->Install();
+    TestTrue(TEXT("stale metadata consent cannot install child"),FirstPlan.Len()==64 &&
+        !IFileManager::Get().FileExists(*(TestFolder/TEXT("HandLeaf.profile.json"))));
+    DepBrowser->Stage(LocalChild);
+    TestTrue(TEXT("re-review binds new parent identity"),DepBrowser->Plan.Len()==64 && DepBrowser->Plan!=FirstPlan);
+    DepBrowser->Install();
+    const FString ReviewedPin=FModBrowser::NetworkPin(TEXT("HandLeaf"));
+    WriteLocal(TEXT("HandBase"),LocalBase);
+    TestTrue(TEXT("changed parent invalidates managed child"),ReviewedPin.Len()==64 && FModBrowser::NetworkPin(TEXT("HandLeaf")).IsEmpty());
+    WriteLocal(TEXT("HandBase"),EditedBase);
+    DepBrowser->Remove(TEXT("HandLeaf"));
+    WriteLocal(TEXT("HandBase"),LocalBase);
+    PublishRecipe(LocalChild);
+    const FString AlternatePin=FModBrowser::NetworkPin(TEXT("HandLeaf"));
+    TestTrue(TEXT("network pin includes parent metadata"),AlternatePin.Len()==64 && AlternatePin!=ReviewedPin);
+    DepBrowser->Remove(TEXT("HandLeaf"));
+    DepBrowser->Remove(TEXT("HandBase"));
+
+    WriteLocal(TEXT("CycleNorth"),RecipeWith(TEXT("CycleNorth"),RequiresRecipe(TEXT("CycleSouth")),TEXT("\"Goal\":2")));
+    WriteLocal(TEXT("CycleSouth"),RecipeWith(TEXT("CycleSouth"),RequiresRecipe(TEXT("CycleNorth")),TEXT("\"Goal\":3")));
+    TestTrue(TEXT("circular local profiles return no partial rules or pin"),
+        !FModBrowser::Resolve(TEXT("CycleNorth"),Ini,Summary,Error,&TailPin) && Ini.IsEmpty() && Summary.IsEmpty() &&
+        TailPin.IsEmpty() && !Error.IsEmpty());
+    RefuseRecipe(TEXT("cannot install on cyclic parents"),
+        RecipeWith(TEXT("CycleLeaf"),RequiresRecipe(TEXT("CycleSouth")),TEXT("\"Goal\":4")));
+    for(const TCHAR* Name:{TEXT("CycleNorth"),TEXT("CycleSouth")})
+        IFileManager::Get().Delete(*(TestFolder/(FString(Name)+Suffix)),true,false,true);
+}

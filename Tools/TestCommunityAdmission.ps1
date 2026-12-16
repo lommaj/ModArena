@@ -5,9 +5,11 @@
 param(
     [string]$EngineRoot="$HOME\Epic Games\UE_5.9",
     [ValidateRange(1024,65535)][int]$Port=17891,
-    [ValidateRange(30,300)][int]$TimeoutSeconds=90
+    [ValidateRange(30,300)][int]$TimeoutSeconds=90,
+    [switch]$Inherited
 )
 $ErrorActionPreference='Stop'
+if($Inherited -and !$PSBoundParameters.ContainsKey('Port')){$Port=17892}
 $root=Split-Path $PSScriptRoot -Parent
 $editor=(Get-Item -LiteralPath "$EngineRoot\Engine\Binaries\Win64\UnrealEditor-Cmd.exe").FullName
 $binary="$root\Binaries\Win64\UnrealEditor-ModArena.dll"
@@ -18,13 +20,30 @@ $report=[ordered]@{result='incomplete';host="127.0.0.1:$Port";module=(Get-FileHa
 $mismatch="Community rules differ. Select the host's version in Mods and rejoin."
 $unavailable='Community rules unavailable on this host.'
 $body=[IO.File]::ReadAllText($fixture)
-# Change only the recipe version. Even the spelling of every numeric literal
-# and the pinned version of Foundry stay identical.
-$pin=[regex]::new('(?m)^([ \t]*"version"\s*:\s*")1\.0\.0(")')
-$other=$pin.Replace($body,'${1}1.1.0${2}',1)
-$recipe=$other|ConvertFrom-Json
-if($recipe.id -cne 'Drift' -or $recipe.version -cne '1.1.0' -or $recipe.dependencies[0].version -cne '1.0.0' -or
-   $other.Replace('1.1.0','1.0.0') -cne $body){throw 'Expected the Drift 1.0.0 fixture with a Foundry 1.0.0 dependency'}
+$recipe=$body|ConvertFrom-Json
+if($recipe.id -cne 'Drift' -or $recipe.version -cne '1.0.0' -or $recipe.dependencies.Count -ne 1 -or
+   $recipe.dependencies[0].id -cne 'Foundry' -or $recipe.dependencies[0].version -cne '1.0.0'){
+    throw 'Expected the Drift 1.0.0 fixture with a Foundry 1.0.0 dependency'
+}
+if($Inherited){
+    # Every peer has exactly the same leaf. Glide contributes AirAccel and
+    # attempts to set Speed, which must be overridden by Drift.
+    $leaf=$body.Replace('"Foundry"','"Glide"')
+    $glide='{"api":1,"id":"Glide","version":"1.0.0","author":"ModArena","rights":"Original numeric settings for local testing.","dependencies":[{"id":"Foundry","version":"1.0.0"}],"rules":{"AirAccel":1.9,"Speed":910}}'
+    $other=$glide.Replace('"ModArena"','"OtherAuthor"')
+    if($other -ceq $glide -or ($leaf|ConvertFrom-Json).dependencies[0].id -cne 'Glide'){throw 'Invalid inherited fixture'}
+    $report.chain='foundry@1.0.0 -> community_glide@1.0.0 -> community_drift@1.0.0'
+    $canonical=@('[Arena]','AirAccel=1.9','BotDelay=2.2','Fov=106','Friction=6','Goal=15','Gravity=1.55',
+        'GroundAccel=11','JumpSpeed=690','Speed=970','Spray=2.25','') -join [char]10
+    $report.expectedRules=[Convert]::ToHexString([Security.Cryptography.MD5]::HashData([Text.Encoding]::ASCII.GetBytes($canonical))).ToLowerInvariant()
+}else{
+    # Change only the recipe version, preserving all numeric literals.
+    $pin=[regex]::new('(?m)^([ \t]*"version"\s*:\s*")1\.0\.0(")')
+    $other=$pin.Replace($body,'${1}1.1.0${2}',1)
+    $recipe=$other|ConvertFrom-Json
+    if($recipe.version -cne '1.1.0' -or $recipe.dependencies[0].version -cne '1.0.0' -or
+       $other.Replace('1.1.0','1.0.0') -cne $body){throw 'Invalid changed-version fixture'}
+}
 if(Get-NetUDPEndpoint -LocalPort $Port -ErrorAction SilentlyContinue){throw "UDP $Port is occupied"}
 $suite="$root\Saved\CommunityAdmission"
 foreach($path in "$root\Saved",$suite){
@@ -38,10 +57,16 @@ Write-Output "Community admission evidence in $dir"
 function Start-CommunityPeer([string]$Name,[ValidateSet('Stock','Other','Missing')][string]$Install,[string]$Profile){
     $user=(New-Item -ItemType Directory -Path "$dir\$Name").FullName
     $folder=(New-Item -ItemType Directory -Path "$user\Saved\CommunityMods").FullName
-    $file="$folder\Drift.profile.json"
-    if($Install -eq 'Stock'){[IO.File]::Copy($fixture,$file,$false)}
+    $drift="$folder\Drift.profile.json"
+    $file=$drift
+    if($Inherited){
+        [IO.File]::WriteAllText($drift,$leaf,[Text.UTF8Encoding]::new($false))
+        $file="$folder\Glide.profile.json"
+        if($Install -eq 'Stock'){[IO.File]::WriteAllText($file,$glide,[Text.UTF8Encoding]::new($false))}
+    }elseif($Install -eq 'Stock'){[IO.File]::Copy($fixture,$file,$false)}
     if($Install -eq 'Other'){[IO.File]::WriteAllText($file,$other,[Text.UTF8Encoding]::new($false))}
     $hash=if($Install -ne 'Missing'){(Get-FileHash -LiteralPath $file).Hash}
+    $leafHash=if($Inherited){(Get-FileHash -LiteralPath $drift).Hash}
     $url=if($Profile){
         "/Engine/Maps/Entry?game=/Script/ModArena.ArenaMode?Arena=PumpHouse?Profile=$($Profile)?Mode=DM?Front=Room"
     }else{$report.host}
@@ -63,7 +88,7 @@ function Start-CommunityPeer([string]$Name,[ValidateSet('Stock','Other','Missing
     $start.RedirectStandardOutput=$true
     foreach($option in $options){$start.ArgumentList.Add($option)}
     $child=[Diagnostics.Process]::Start($start)
-    $peer=[pscustomobject]@{Process=$child;Log="$user\Game.log";File=$file;Hash=$hash}
+    $peer=[pscustomobject]@{Process=$child;Log="$user\Game.log";File=$file;Hash=$hash;Drift=$drift;LeafHash=$leafHash}
     $peers.Add($peer)
     $child.BeginOutputReadLine()
     $peer
@@ -87,15 +112,17 @@ function Stop-CommunityPeer($Peer){
     $null=$peers.Remove($Peer)
     $actual=if(Test-Path -LiteralPath $Peer.File){(Get-FileHash -LiteralPath $Peer.File).Hash}
     if($actual -cne $Peer.Hash){throw "Fixture changed in $($Peer.File)"}
+    if($Inherited -and (Get-FileHash -LiteralPath $Peer.Drift).Hash -cne $Peer.LeafHash){throw "Leaf changed in $($Peer.Drift)"}
 }
 
 function Get-CommunityOffer([string]$Text,[string]$Install){
     $requests=[regex]::Matches($Text,'LogNet: Login request: ([^\r\n]+)')
+    if($Inherited -and !$requests.Count){throw 'An inherited login needs a recorded request to verify the dependency pin'}
     if(!$requests.Count){return} # Some builds omit the request line.
     if($requests.Count -ne 1){throw 'Unexpected number of requests for a single connection'}
     $fields=[regex]::Matches($requests[0].Groups[1].Value,'\?ArenaCommunity=([^?\s]*)')
     if($Install -eq 'Missing'){
-        if($fields.Count){throw 'Client without Drift sent a community offer'}
+        if($fields.Count){throw 'Client with an incomplete installation sent a community offer'}
         return
     }
     if($fields.Count -ne 1 -or $fields[0].Groups[1].Value -cnotmatch '^[a-f0-9]{64}$'){
@@ -115,7 +142,16 @@ function Test-CommunityRoom([string]$Name,[string]$Profile,[string]$Install,[Sys
     }until($text.Contains("IpNetDriver listening on port $Port") -and $text.Contains('FRONT stage=Room mode=DM arena=PumpHouse'))
     $bound=@(Get-NetUDPEndpoint -OwningProcess $server.Process.Id -LocalPort $Port)
     if($bound.Count -ne 1 -or $bound[0].LocalAddress -ne '127.0.0.1'){throw "Unexpected bind for $Name"}
-    if($Install -eq 'Stock'){
+    if($Inherited){
+        $report.driftSha256=$server.LeafHash
+        $report.glideSha256=$server.Hash
+        $active=[regex]::Escape("MOD active $($report.chain) rules=")
+        if($text -match 'MOD rejected' -or $text -notmatch "$active([a-f0-9]{32})\b"){
+            throw "Host did not resolve the full dependency chain. See $($server.Log)"
+        }
+        $report.rules=$Matches[1]
+        if($report.rules -ne $report.expectedRules){throw "Inherited rules or leaf override incorrect. See $($server.Log)"}
+    }elseif($Install -eq 'Stock'){
         if($text -match 'MOD rejected' -or $text -notmatch 'MOD active foundry@1\.0\.0 -> community_drift@1\.0\.0 rules=([a-f0-9]{32})\b'){
             throw "Host did not load Drift. See $($server.Log)"
         }
@@ -161,7 +197,15 @@ function Test-CommunityRoom([string]$Name,[string]$Profile,[string]$Install,[Sys
             if(!$sockets.Count){throw "No loopback connection for $case"}
         }
         $offer=Get-CommunityOffer $part $variant
-        $report.cases+=[ordered]@{server=$Name;client=$case;install=$variant;sha256=$client.Hash;offer=$offer;result=$expected;notice=$reason}
+        $record=[ordered]@{server=$Name;client=$case;install=$variant;offer=$offer;result=$expected;notice=$reason}
+        if($Inherited){
+            $record.driftSha256=$client.LeafHash
+            $record.glideSha256=$client.Hash
+            if($client.LeafHash -cne $server.LeafHash -or (($client.Hash -ceq $server.Hash) -ne ($variant -eq 'Stock'))){
+                throw "Unexpected Drift or Glide bytes on $case"
+            }
+        }else{$record.sha256=$client.Hash}
+        $report.cases+=$record
         Write-Output "$Name / $case $expected"
         Stop-CommunityPeer $client
     }
@@ -178,12 +222,20 @@ function Test-CommunityRoom([string]$Name,[string]$Profile,[string]$Install,[Sys
 $peers=[Collections.Generic.List[object]]::new()
 try{
     # The successful login must still get the only seat after both denials.
-    Test-CommunityRoom DriftHost Community_Drift Stock ([ordered]@{Missing='Missing';WrongVersion='Other';Matching='Stock'})
-    Test-CommunityRoom UnavailableHost Community_Drift Missing ([ordered]@{NoRecipe='Missing'})
-    Test-CommunityRoom BaseHost Foundry Missing ([ordered]@{BaseGuest='Stock'})
-    $wrong,$stock,$plain=$report.cases[1,2,4]
-    if(($wrong.offer -and $stock.offer -and $wrong.offer -ceq $stock.offer) -or
-       ($plain.offer -and $stock.offer -and $plain.offer -cne $stock.offer)){throw 'Unexpected version-specific login digests'}
+    if($Inherited){
+        Test-CommunityRoom DriftHost Community_Drift Stock ([ordered]@{MissingGlide='Missing';WrongAuthor='Other';Matching='Stock'})
+        $missing,$wrong,$stock=$report.cases
+        if($missing.offer -or !$wrong.offer -or !$stock.offer -or $wrong.offer -ceq $stock.offer){
+            throw 'Expected distinct login pins for identical rules with different parent authors'
+        }
+    }else{
+        Test-CommunityRoom DriftHost Community_Drift Stock ([ordered]@{Missing='Missing';WrongVersion='Other';Matching='Stock'})
+        Test-CommunityRoom UnavailableHost Community_Drift Missing ([ordered]@{NoRecipe='Missing'})
+        Test-CommunityRoom BaseHost Foundry Missing ([ordered]@{BaseGuest='Stock'})
+        $wrong,$stock,$plain=$report.cases[1,2,4]
+        if(($wrong.offer -and $stock.offer -and $wrong.offer -ceq $stock.offer) -or
+           ($plain.offer -and $stock.offer -and $plain.offer -cne $stock.offer)){throw 'Unexpected version-specific login digests'}
+    }
     if($report.module -ne (Get-FileHash -LiteralPath $binary).Hash -or $report.fixture -ne (Get-FileHash -LiteralPath $fixture).Hash -or
        $report.foundry -ne (Get-FileHash -LiteralPath $base).Hash){throw 'Editor or source profiles changed during proof'}
     $report.result='passed'
@@ -194,4 +246,8 @@ try{
     $report|ConvertTo-Json -Depth 5|Set-Content -LiteralPath "$dir\report.json"
 }
 if($report.result -ne 'passed'){throw "Cleanup failed. See $dir"}
-Write-Output "PASS Drift matching, missing, wrong-version, missing-host and base-room admission. See $dir\report.json"
+if($Inherited){
+    Write-Output "PASS Drift inherited rules, missing Glide, changed Glide author and matching chain. See $dir\report.json"
+}else{
+    Write-Output "PASS Drift matching, missing, wrong-version, missing-host and base-room admission. See $dir\report.json"
+}

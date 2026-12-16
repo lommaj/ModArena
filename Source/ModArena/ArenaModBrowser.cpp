@@ -134,10 +134,16 @@ static bool ReadTokens(const FString& Text,TMap<FString,FString>& Literals)
     return Keys.IsEmpty() && Reader->GetErrorMessage().IsEmpty();
 }
 
+struct FRecipe;
+static bool Inherit(const FString& Name,const FString& Required,const TArray<FString>& Trail,
+    FRecipe& Child,FString& Base,FString& Error);
+
 struct FRecipe
 {
     FString Id,Pin,Author,Rights,Ini,Summary;
-    bool Parse(const FString& Text,FString& Error)
+    FString Parent,ParentPin;
+    TArray<FString> Chain;
+    bool Parse(const FString& Text,FString& Error,TArray<FString> Trail={})
     {
         Error=TEXT("Expected a small API 1 rules recipe with unique fields.");
         if(Text.IsEmpty() || Text.Len()>MaxBytes || FTCHARToUTF8(*Text,Text.Len()).Length()>MaxBytes) return false;
@@ -151,7 +157,10 @@ struct FRecipe
         if(!TextField(*Doc,TEXT("id"),Id) || !SafeId(Id) || !TextField(*Doc,TEXT("version"),Pin) ||
            !Version(Pin) || !TextField(*Doc,TEXT("author"),Author) || !TextField(*Doc,TEXT("rights"),Rights)) return false;
 
-        Error=TEXT("Use no dependencies or Foundry 1.0.0 only.");
+        Error=TEXT("A rules chain permits four community profiles and no cycles.");
+        if(Trail.Num()>=4 || Trail.Contains(Id.ToLower())) return false;
+        Trail.Add(Id.ToLower());
+        Error=TEXT("Use at most one base profile with its exact version.");
         const TArray<TSharedPtr<FJsonValue>>* Dependencies=nullptr;
         if(!Doc->TryGetArrayField(TEXT("dependencies"),Dependencies) || !Dependencies || Dependencies->Num()>1) return false;
         TMap<FString,FString> Rules;
@@ -159,19 +168,17 @@ struct FRecipe
             const TSharedPtr<FJsonObject>* Dep=nullptr;
             FString Name,Required;
             if(!(*Dependencies)[0]->TryGetObject(Dep) || !Dep || !Dep->IsValid() || (*Dep)->Values.Num()!=2 ||
-               !TextField(**Dep,TEXT("id"),Name) || !Name.Equals(TEXT("Foundry"),ESearchCase::IgnoreCase) ||
-               !TextField(**Dep,TEXT("version"),Required) || Required!="1.0.0") return false;
-            FString Base,Info,Reason;
-            Error=TEXT("The bundled Foundry 1.0.0 profile is unavailable.");
-            if(!FModManifest::Resolve(TEXT("Foundry"),Base,Info,Reason) ||
-                !Info.StartsWith(TEXT("foundry@1.0.0 rules="))) return false;
+               !TextField(**Dep,TEXT("id"),Name) || !TextField(**Dep,TEXT("version"),Required) ||
+               !Version(Required)) return false;
+            FString Base;
+            if(!Inherit(Name,Required,Trail,*this,Base,Error)) return false;
             TArray<FString> Lines;
             Base.ParseIntoArrayLines(Lines);
             for(const auto& Line:Lines){
                 FString Key,Value;
                 if(Line.Split(TEXT("="),&Key,&Value)) Rules.Add(Key,Value);
             }
-            Summary=TEXT("foundry@1.0.0 -> ");
+            Chain.Add(Parent+TEXT("@")+Required);
         }
 
         Error=TEXT("Only the ten numeric Arena rules are supported.");
@@ -270,7 +277,57 @@ static FString PeerPin(const FRevision& Revision)
     FString Recipe=Revision.Text.Replace(TEXT("\r\n"),TEXT("\n"));
     Recipe.ReplaceInline(TEXT("\r"),TEXT("\n"));
     Recipe.TrimEndInline();
-    return FRevision::Fingerprint(TEXT("ModArena.community.v1\n")+Revision.Rules.Ini+TEXT("\n")+Recipe).ToLower();
+    const FString Prefix=Revision.Rules.ParentPin.IsEmpty()?FString(TEXT("ModArena.community.v1\n")):
+        TEXT("ModArena.community.chain.v1\n")+Revision.Rules.ParentPin+TEXT("\n");
+    return FRevision::Fingerprint(Prefix+Revision.Rules.Ini+TEXT("\n")+Recipe).ToLower();
+}
+
+static bool Inherit(const FString& Name,const FString& Required,const TArray<FString>& Trail,
+    FRecipe& Child,FString& Base,FString& Error)
+{
+    if(Name.Equals(TEXT("Foundry"),ESearchCase::IgnoreCase)){
+        FString Info,Reason;
+        Error=TEXT("Only bundled Foundry 1.0.0 is supported.");
+        if(Required!="1.0.0" || !FModManifest::Resolve(TEXT("Foundry"),Base,Info,Reason) ||
+            !Info.StartsWith(TEXT("foundry@1.0.0 rules="))) return false;
+        Child.Parent=TEXT("Foundry");
+        Child.Summary=TEXT("foundry@1.0.0 -> ");
+        return true;
+    }
+    if(!SafeId(Name)) return false;
+    Error=TEXT("A rules chain permits four community profiles and no cycles.");
+    if(Trail.Num()>=4 || Trail.Contains(Name.ToLower())) return false;
+    FHistory Parent;
+    FString Actual,Reason;
+    Error=TEXT("Requires ")+Name+TEXT("@")+Required+TEXT(". Install that version in Mods first.");
+    if(!InstalledId(Name,Actual,Reason) || !Parent.Open(Actual,Reason,Trail) || !Parent.Exists ||
+       Parent.Current.Rules.Pin!=Required) return false;
+    const auto& Rules=Parent.Current.Rules;
+    Child.Parent=Rules.Id;
+    Child.ParentPin=PeerPin(Parent.Current);
+    Child.Chain=Rules.Chain;
+    Child.Summary=Rules.Summary.Left(Rules.Summary.Find(TEXT(" rules=")))+TEXT(" -> ");
+    Base=Rules.Ini;
+    return true;
+}
+
+// Run inside the same writer lock as publication and removal. A new child
+// might have been installed while a parent upgrade was under review.
+static bool InUse(const FString& Id,FString& Reason)
+{
+    TArray<FString> Names;
+    IFileManager::Get().FindFiles(Names,*(Folder()/(FString(TEXT("*"))+Suffix)),true,false);
+    for(const auto& Name:Names){
+        const FString Other=Name.LeftChop(UE_ARRAY_COUNT(Suffix)-1);
+        if(Other.Equals(Id,ESearchCase::IgnoreCase)) continue;
+        FHistory H;
+        FString Error;
+        if(H.Open(Other,Error) && H.Exists && H.Current.Rules.Parent.Equals(Id,ESearchCase::IgnoreCase)){
+            Reason=Other+TEXT(" requires ")+Id+TEXT(". Update or remove ")+Other+TEXT(" first.");
+            return true;
+        }
+    }
+    return false;
 }
 }
 
@@ -324,8 +381,9 @@ void FModBrowser::Stage(const FString& Recipe,const FString& Origin,bool Rollbac
 {
     using namespace CommunityProfiles;
     Cancel();
-    FRecipe Parsed;
-    if(!Parsed.Parse(Recipe,Message)) return;
+    FRevision Review;
+    if(!Review.Init(Recipe,Origin,0,Message)) return;
+    const FRecipe& Parsed=Review.Rules;
     FHistory H;
     if(!H.Open(Parsed.Id,Message)) return;
     if(H.Exists){
@@ -336,8 +394,7 @@ void FModBrowser::Stage(const FString& Recipe,const FString& Origin,bool Rollbac
             Message=TEXT("Already installed. Only a higher version can replace it."); return;
         }
     }
-    FRevision Review;
-    if(!Review.Init(Recipe,Origin,H.Exists?H.Current.Serial+1:0,Message)) return;
+    if(H.Exists && InUse(Parsed.Id,Message)) return;
     if(Rollback && Review.Hash!=H.Prior.Hash){
         Message=TEXT("Dependency changed. Cannot restore this version.");return;
     }
@@ -362,7 +419,13 @@ void FModBrowser::Stage(const FString& Recipe,const FString& Origin,bool Rollbac
     Add(TEXT("Author   /   ")+Parsed.Author);
     Add(TEXT("From   /   ")+Origin);
     Add(TEXT("Rights   /   ")+Parsed.Rights);
-    Add(Parsed.Summary.StartsWith(TEXT("foundry@"))?TEXT("Requires Foundry 1.0.0"):TEXT("No dependencies"));
+    if(Parsed.Chain.IsEmpty()) Add(TEXT("No dependencies"));
+    for(const FString& Name:Parsed.Chain) Add(TEXT("Requires ")+Name);
+    if(!Parsed.ParentPin.IsEmpty()){
+        Add(TEXT("Parent chain   /   BLAKE3"));
+        Add(Parsed.ParentPin.Left(32));
+        Add(Parsed.ParentPin.Mid(32));
+    }
     Add(TEXT("Pinned plan   /   BLAKE3"));
     Add(Plan.Left(32));
     Add(Plan.Mid(32));
@@ -436,6 +499,11 @@ void FModBrowser::Install()
         Message=TEXT("The reviewed plan changed. Review it again.");
         return;
     }
+    if(H.Exists && InUse(Id,Error)){
+        Cancel();
+        Message=Error;
+        return;
+    }
     bool Ok=Publish(H,Next);
     Cancel();
     Refresh();
@@ -453,6 +521,7 @@ void FModBrowser::Remove(const FString& Id)
         Message=TEXT("Cannot remove an unverified profile.");
         return;
     }
+    if(CommunityProfiles::InUse(Id,Message)) return;
     auto& Files=IFileManager::Get();
     // The discovery file is the commit point. A locked file must leave
     // all active data intact. Stray receipts cannot reactivate a profile.
@@ -693,6 +762,7 @@ bool FModBrowserTest::RunTest(const FString& Parameters)
         TestTrue(TEXT("author and rights are pinned"),Active(1) && ChangedPin.Len()==64 && ChangedPin!=LocalPin);
         Browser->Remove(TEXT("Lite"));
     }
+#include "ArenaDependencyProof.inl"
     TestTrue(TEXT("bundled profile intact"),FModManifest::Resolve(TEXT("Foundry"),Ini,Summary,Error) &&
         Ini.Contains(TEXT("Speed=820\n")));
     return true;

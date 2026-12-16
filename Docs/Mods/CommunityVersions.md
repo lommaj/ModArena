@@ -7,7 +7,31 @@ Open **Mods** from the lobby with **M**. Copy a public GitHub repository link or
 3. Choose **Use selected mod** to take the rules into the base game. The match applies its settings when the world starts.
 4. To undo an upgrade, browse to that profile, select **Review rollback**, and select **Restore version**. The version you just left becomes the next rollback option. **Remove local profile** forgets the profile and its revision history.
 
-The author and rights are supplied by the recipe. The fingerprint detects changes to the reviewed source, JSON and effective rules. It cannot establish who authored a file. Only API 1 numeric rules with zero dependencies or the bundled Foundry 1.0.0 dependency are supported. The recipe cannot add executable code, plugins or cooked assets. The host cannot install a file for a player.
+The author and rights are supplied by the recipe. The fingerprint detects changes to the reviewed source, JSON and effective rules. It cannot establish who authored a file. The new dependency and multiplayer checks are in the editor build. The SaltRooms desktop release still supports standalone API 1 rules and the bundled Foundry 1.0.0 dependency. The recipe cannot add executable code, plugins or cooked assets. The host cannot install a file for a player.
+
+## Build a ruleset on an installed mod
+
+The in-game installer accepts one exact parent per profile, with up to four community profiles above the optional bundled Foundry 1.0.0. Install each one in order starting with the parent. The child overrides only the settings it declares. For example, install [Drift](../../Mods/Fixtures/Drift.profile.json), then review this recipe. It keeps Drift's speed of 970 and changes the score target to 21.
+
+```json
+{
+  "api": 1,
+  "id": "LongDrift",
+  "version": "1.0.0",
+  "author": "ModArena",
+  "rights": "Original numeric settings for local testing.",
+  "dependencies": [{"id": "Drift", "version": "1.0.0"}],
+  "rules": {"Goal": 21}
+}
+```
+
+The review lists the chain, parent fingerprint and final merged rules. Missing versions, circular references and excess depth stop installation. Update or remove children first to release a parent for upgrade, rollback or removal. Changing a parent file outside the game can invalidate the child. Restore the exact parent if that happens. The offline export tool also handles larger dependency lists for developer manifests. The game installer accepts only a single line of inheritance.
+
+## Join a multiplayer room
+
+Activate the host's recipe under **Mods** before joining. Only the selected community profile's fingerprint travels with the login. A base room ignores it. If the host proposes different community rules in a listen room, each guest needs those recipes installed. A failed proposal keeps the current room and ready votes. A successful proposal carries the matching profile through travel and leaves the guest's solo selection alone.
+
+The host checks the version, complete recipe and inherited rules as loaded for the match. This catches a change in author or rights even when the movement settings agree. The network fingerprint ignores download location, installation order, line endings and trailing whitespace. Other edits, including reformatting JSON, can prevent a match. Share the same files. The fingerprint helps players match builds and does not authenticate a client. A server missing its requested community recipe refuses connections even if the world fell back to Foundry.
 
 ## Local storage
 
@@ -21,4 +45,8 @@ The installer serializes writers, checks that the reviewed installation is still
 
 Run `.\Tools\TestLobby.ps1 Units` for the isolated recipe suite, including cancellation, stale reviews, wrong origins, failed activation, restart, rollback and altered data. Run `.\Tools\TestCommunity.ps1` for five independent game launches in a disposable user directory. The test injects the local recipe at the review boundary and uses menu input for approval. It verifies speed 970, upgrade speed 1010, rollback speed 970 and the bundled default of 820 after removal. Original fixture and bundled data hashes must remain unchanged.
 
-Live public download and missing-file checks are separate. The private development repository is not a public test fixture. A general conversion dependency graph, cooked-content installation, executable trust review and exact package negotiation with a server remain open.
+Live public download and missing-file checks are separate. The private development repository is not a public test fixture. Cooked assets and general conversion packages still need separate trust and compatibility checks.
+
+On December 16, `TestCommunityAdmission.ps1` ran five real loopback login cases. A missing profile and a new version with identical numbers were refused before occupying a seat. The matching peer then joined. An unavailable host recipe failed closed and a base room admitted a guest with Drift. The `-Inherited` run kept Drift byte-identical across peers. A missing Glide parent and a changed Glide author were refused. Matching Glide and Drift joined with inherited air acceleration 1.9 and overridden speed 970. See `Saved/CommunityAdmission/20261216-130959-38140` and `20261216-130929-49744`.
+
+`TestPartyFlow.ps1 -MatchingProfile` and `-DifferentVersion` each exercised a host and two clients across four rooms. The first party switched to Drift on Spillway. The second stayed together after a version rejection and used Orbit. Both reached live team deathmatch after two deathmatch results and rematches. See `Saved/PartyProof/20261216-130603-42652` and `20261216-130706-34516`.
