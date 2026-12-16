@@ -22,7 +22,7 @@ inline const TCHAR* Hint(int32 Kit)
 {
     static constexpr const TCHAR* Labels[]={
         TEXT("Starter"),TEXT("Balanced"),TEXT("Precision"),TEXT("Compact"),TEXT("Long range"),
-        TEXT("Five-way fan"),TEXT("RMB   /   Heal allies"),TEXT("Close contact"),TEXT("RMB   /   Return home")
+        TEXT("Five-way fan"),TEXT("Heal allies"),TEXT("Close contact"),TEXT("Return home")
     };
     return Kit>=0 && Kit<UE_ARRAY_COUNT(Labels)?Labels[Kit]:TEXT("");
 }

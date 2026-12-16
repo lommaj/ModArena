@@ -109,7 +109,7 @@ void ASurgeHUD::DrawHUD()
     const auto* Player=Cast<ASurgeRunner>(GetOwningPawn());
     if (!Canvas || !State || !Player) return;
     if(State->bFromLobby && (State->bLobbyOpen || Player->bMenu || State->Winner>=0 ||
-       (PlayerOwner && PlayerOwner->IsInputKeyDown(EKeys::Tab)))){Super::DrawHUD();return;}
+       (PlayerOwner && PlayerOwner->IsInputKeyDown(Player->Bindings.Key(EKeys::Tab))))){Super::DrawHUD();return;}
     if(Player->Health<=0 && State->Playlist==TEXT("DM") && State->Winner<0){Super::DrawHUD();return;}
     if(Player->bCleanView) return;
     if (Player->bMenu || Player->SettingsTimer>0) { Super::DrawHUD(); return; }
@@ -135,7 +135,7 @@ void ASurgeHUD::DrawHUD()
     Label(FString::Printf(TEXT("%02d   /   %02d    POINTS"),Points,State->Rules.Goal),W-185*S,58*S,1.7f,White);
     DrawRect(Ink,W*.5f-316*S,H-108*S,632*S,77*S);
     Label(Charged?TEXT("3x    CHARGED     /     HOLD THE LIME RING"):TEXT("1x    ENTER THE LIME RING FOR TRIPLE POINTS"),W*.5f,H-83*S,1.41f,Accent);
-    Label(FString::Printf(TEXT("HP %d      %s      R   RESTART      F4   EXIT MODE"),Player->Health,Player->JumpMaxCount==2?TEXT("SPACE x2   AIR JUMP"):TEXT("SPACE   JUMP")),W*.5f,H-51*S,1.04f,White);
+    Label(FString::Printf(TEXT("HP %d      %s      R   RESTART      F4   EXIT MODE"),Player->Health,*(Player->Bindings.Hint(EKeys::SpaceBar)+(Player->JumpMaxCount==2?TEXT(" x2   AIR JUMP"):TEXT("   JUMP")))),W*.5f,H-51*S,1.04f,White);
     if (State->Warmup>0 || State->Winner>=0 || Player->Health<=0)
     {
         DrawRect(Ink,0,H*.5f-48*S,W,96*S);

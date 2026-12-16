@@ -112,10 +112,10 @@ void ARelayRunner::Tick(float Dt)
     }
 #endif
     if(!PC || !PC->IsLocalController() || bMenu || !State || State->bLobbyOpen || State->Winner>=0 ||
-       bFrontTravel || Health<=0 || PC->IsInputKeyDown(EKeys::Tab)) return;
-    if(PC->WasInputKeyJustPressed(EKeys::E) && SupportReady()) ServerSupport();
+       bFrontTravel || Health<=0 || PC->IsInputKeyDown(Bindings.Key(EKeys::Tab))) return;
+    if(PC->WasInputKeyJustPressed(Bindings.Key(EKeys::E)) && SupportReady()) ServerSupport();
     const FKey Keys[]={EKeys::One,EKeys::Two,EKeys::Three,EKeys::Four,EKeys::Five,EKeys::Six};
-    for(uint8 I=0;I<UE_ARRAY_COUNT(Keys);++I) if(PC->WasInputKeyJustPressed(Keys[I])){SelectRole(I);break;}
+    for(uint8 I=0;I<UE_ARRAY_COUNT(Keys);++I) if(PC->WasInputKeyJustPressed(Bindings.Key(Keys[I]))){SelectRole(I);break;}
 }
 
 void ARelayMode::AdvanceMode(float Dt)

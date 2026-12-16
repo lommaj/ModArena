@@ -203,7 +203,7 @@ void AArenaHUD::DrawMatchInfo(const AArenaRunner* Hero,const AArenaState* State)
     using namespace ArenaFeed;
     if(!Canvas || Canvas->SizeX<=0 || Canvas->SizeY<=0 || !Hero || !State || !Hero->Scorecard() ||
        Hero->bMenu || Hero->bFrontTravel || State->bLobbyOpen || State->Winner>=0 ||
-       (PlayerOwner && PlayerOwner->IsInputKeyDown(EKeys::Tab))) return;
+       (PlayerOwner && PlayerOwner->IsInputKeyDown(Hero->Bindings.Key(EKeys::Tab)))) return;
     const auto& Me=*Hero->Scorecard();
     const FLayout Layout(Canvas->SizeX,Canvas->SizeY);
     const float S=Layout.Scale,Center=Layout.Width*.5f;

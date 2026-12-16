@@ -221,9 +221,21 @@ void AArenaRunner::SetFieldCamera(bool Enabled)
 
 namespace { const TCHAR* ViewSection=TEXT("ModArena.View"); }
 
+FString AArenaRunner::SlotHint(int32 Index) const
+{
+    static const FKey Slots[]={EKeys::One,EKeys::Two,EKeys::Three,EKeys::Four,EKeys::Five,EKeys::Six,EKeys::Seven,EKeys::Eight,EKeys::Nine,EKeys::Zero};
+    return Index>=0 && Index<10?Bindings.Hint(Slots[Index]):FString();
+}
+
+FString AArenaRunner::MovementHint() const
+{
+    return Bindings.Hint(EKeys::W)+TEXT(" ")+Bindings.Hint(EKeys::A)+TEXT(" ")+Bindings.Hint(EKeys::S)+TEXT(" ")+Bindings.Hint(EKeys::D);
+}
+
 void AArenaRunner::LoadViewSettings(bool Test)
 {
     bSettingsLoaded=true;
+    if(!Test) Bindings.Load();
     if(auto* Game=GetGameInstance<UArenaInstance>()) Game->RefreshScale();
     bool Field=!Test || FParse::Param(FCommandLine::Get(),TEXT("FieldCamera"));
     if(!Test){
@@ -456,7 +468,7 @@ void AArenaRunner::Tick(float Dt)
         UpdateViewModel(State,Dt);
         if(FrontInput(PC,State)) return;
     }
-    auto Key=[&](FKey K){return PC->WasInputKeyJustPressed(K);};
+    auto Key=[&](FKey K){return PC->WasInputKeyJustPressed(Bindings.Key(K));};
     if(Key(EKeys::Escape) || Key(EKeys::F10)){ToggleMenu(); return;}
     if(bMenu){MenuInput(PC); return;}
     SettingsTimer=FMath::Max(0.f,SettingsTimer-Dt);
@@ -515,7 +527,7 @@ void AArenaRunner::Tick(float Dt)
     View.Yaw+=X*LookScale;
     View.Pitch=FMath::Clamp(View.Pitch+Y*LookScale*(bInvertPitch?-1.f:1.f),-87.,87.);
     PC->SetControlRotation(View);
-    auto Down=[&](FKey K){return int(PC->IsInputKeyDown(K));};
+    auto Down=[&](FKey K){return int(PC->IsInputKeyDown(Bindings.Key(K)));};
     FRotator Facing(0,View.Yaw,0);
     AddMovementInput(Facing.Vector(),Down(EKeys::W)-Down(EKeys::S));
     AddMovementInput(Facing.RotateVector(FVector::RightVector),Down(EKeys::D)-Down(EKeys::A));

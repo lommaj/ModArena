@@ -301,7 +301,7 @@ void AArenaHUD::DrawResults(AArenaRunner* Hero,const AArenaState* State,bool bLi
     }
     Box(Left,702,Width,1,Rule);
     if(bLive){
-        Text(TEXT("RELEASE TAB TO RETURN"),Left,728,17,395,Grey);
+        Text(TEXT("RELEASE ")+Hero->Bindings.Hint(EKeys::Tab)+TEXT(" TO RETURN"),Left,728,17,395,Grey);
         Text(FString::Printf(TEXT("%d / %d PLAYERS"),Count,Rows.Num()),1272,728,17,350,Grey,1);
         return;
     }

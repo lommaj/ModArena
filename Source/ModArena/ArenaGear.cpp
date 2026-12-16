@@ -352,9 +352,9 @@ void UArenaGear::TickComponent(float Dt,ELevelTick Type,FActorComponentTickFunct
     ArmorCue=FMath::Max(0.f,ArmorCue-Dt);
     auto* PC=Cast<APlayerController>(Hero->GetController());
     if(!PC || PC->GetViewTarget()!=Hero || Hero->bMenu || Hero->bFrontTravel || Hero->bFrontFocus ||
-       Hero->bResultsFocus || Hero->bPractice || PC->IsInputKeyDown(EKeys::Tab) ||
+       Hero->bResultsFocus || Hero->bPractice || PC->IsInputKeyDown(Hero->Bindings.Key(EKeys::Tab)) ||
        !ArenaGear::Eligible(Hero,GetWorld()->GetGameState<AArenaState>())) return;
-    const auto Key=[PC](FKey K){return PC->WasInputKeyJustPressed(K);};
+    const auto Key=[PC,Hero](FKey K){return PC->WasInputKeyJustPressed(Hero->Bindings.Key(K));};
     uint8 Slot=Local.Selected;
     if(Key(EKeys::One)) Slot=0;
     else if(Key(EKeys::Two)) Slot=1;
@@ -404,7 +404,11 @@ bool UArenaGear::Draw(AArenaHUD* HUD,AArenaRunner* Hero,const AArenaState* State
         const auto Color=High?Mint:Items[I].Tint;
         HUD->DrawRect(Selected?Color:FLinearColor(.022f,.036f,.06f),At,Y+8*S,26*S,32*S);
         if(Owned) HUD->DrawRect(Color,At,Y+40*S,26*S,(High?4:2)*S);
-        HUD->DrawText(FString::FromInt(I+1),Selected?Ink:Owned?Pale:Dim,At+8*S,Y+15*S,GEngine->GetMediumFont(),1.1f*S);
+        const FString KeyName=Hero->SlotHint(I);
+        float KeyWidth,KeyHeight;
+        HUD->GetTextSize(KeyName,KeyWidth,KeyHeight,GEngine->GetMediumFont(),1);
+        const float KeyScale=FMath::Min(1.1f,24.f/FMath::Max(1.f,KeyWidth));
+        HUD->DrawText(KeyName,Selected?Ink:Owned?Pale:Dim,At+(13-KeyWidth*KeyScale*.5f)*S,Y+(24-KeyHeight*KeyScale*.5f)*S,GEngine->GetMediumFont(),KeyScale*S);
     }
     const bool Added=Gear->CueLeft>0;
     const int Current=Gear->Local.Selected;
@@ -412,7 +416,7 @@ bool UArenaGear::Draw(AArenaHUD* HUD,AArenaRunner* Hero,const AArenaState* State
     const bool PrimaryOnly=ArenaCatalog::IsCircuit(State) && Count==1 && CircuitPlay::Rule(Current,true).Cost>1;
     const FString Detail=PrimaryOnly?
         FString::Printf(TEXT("%s   /   1   PRIMARY ONLY"),Items[Current].Label):
-        Added?FString::Printf(TEXT("GOT %s    /    %d TO EQUIP"),*Items[Gear->Recent].Name().ToString(),Gear->Recent+1):
+        Added?FString::Printf(TEXT("GOT %s    /    %s TO EQUIP"),*Items[Gear->Recent].Name().ToString(),*Hero->SlotHint(Gear->Recent)):
         FString::Printf(TEXT("%s    /    %s     Q  LAST"),*Items[Current].Name().ToString(),Count<0?TEXT("UNLIMITED"):*FString::FromInt(Count));
     float TextWidth,TextHeight;
     HUD->GetTextSize(Detail,TextWidth,TextHeight,GEngine->GetMediumFont(),1);

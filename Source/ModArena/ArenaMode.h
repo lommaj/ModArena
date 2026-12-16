@@ -11,6 +11,7 @@
 #include "ArenaGear.h"
 #include "ArenaBotSupply.h"
 #include "ArenaIdentity.h"
+#include "ArenaBindings.h"
 #include "ArenaMode.generated.h"
 
 namespace ArenaHostToolsProof { struct FJourney; }
@@ -301,6 +302,10 @@ public:
     int32 ChoiceBots=4;
     bool bRelayCrew=false;
     bool bSaltSeries=false;
+    FArenaBindings Bindings,BindDraft;
+    FKey AwaitBinding;
+    FString SlotHint(int32 Index) const;
+    FString MovementHint() const;
     void Rematch();
     FString LobbyOptions(bool Host,bool Free) const;
     void OpenFrontPage(int Page);

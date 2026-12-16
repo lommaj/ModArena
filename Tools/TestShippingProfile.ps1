@@ -1,5 +1,5 @@
 #requires -Version 7.4
-# Keyboard-only Shipping profile journey. Both launches share one fresh -UserDir.
+# Keyboard-only Shipping profile and controls journey. Both launches share one fresh -UserDir.
 [CmdletBinding()]
 param([Parameter(Mandatory)][string]$PackageRoot)
 $ErrorActionPreference='Stop'
@@ -56,12 +56,58 @@ function Assert-ShippingIdentity($Proof,$Client,[string]$Phase,[int]$Style,[stri
     Write-Host "$Phase verified $Avatar and blue preference"
 }
 
+function Send-ShippingBinding($Proof,$Client,[ValidateSet(1,2)][int]$Slot){
+    # Use the same isolated HWND as menu navigation, with a top-row number.
+    $Client.UI.Key(48+$Slot,$true)
+    try{Start-Sleep -Milliseconds 105}finally{$Client.UI.Key(48+$Slot,$false)}
+    $Proof.Report.keys+="$($Client.Name) $Slot"
+    Wait-ShippingStep $Proof 375
+}
+
+function Assert-ShippingBindings($Proof,$Client,[string]$Phase,[ValidateSet('Fresh','One','Two','Defaults')][string]$State){
+    $settings=Join-Path $Client.Dir 'Saved\Config\Windows\GameUserSettings.ini'
+    $inControls=$false
+    $layout=$null
+    if(Test-Path -LiteralPath $settings -PathType Leaf){
+        foreach($line in Get-Content -LiteralPath $settings){
+            $text=$line.Trim()
+            if($text -match '^\[.*\]$'){
+                $inControls=$text -eq '[ModArena.Bindings]'
+            }elseif($inControls -and $text -match '^Layout\s*=\s*(.*)$'){
+                if($null -ne $layout){throw "Duplicate controls layout during $Phase"}
+                $layout=$Matches[1].Trim('"')
+            }
+        }
+    }
+    # Mirror the complete ordered v1 contract. An unrelated remap, lost half
+    # of a swap, duplicated key or truncated layout must also fail the journey.
+    $expected=$null
+    if($State -ne 'Fresh'){
+        $actions='W S A D SpaceBar LeftMouseButton RightMouseButton E G Tab One Two Three Four Five Six Seven Eight Nine Zero MouseScrollUp MouseScrollDown'.Split(' ')
+        $mapping=switch($State){
+            One {@{W='One';One='W'}}
+            Two {@{W='Two';One='W';Two='One'}}
+            Defaults {@{}}
+        }
+        $expected='v1'
+        foreach($action in $actions){
+            $key=if($mapping.ContainsKey($action)){$mapping[$action]}else{$action}
+            $expected+="|$($action):$key"
+        }
+    }
+    $Proof.Report.controls+=[ordered]@{phase=$Phase;client=$Client.Name;expected=$State;layout=$layout}
+    if($layout -cne $expected){throw "$Phase expected $State controls. Observed '$layout'"}
+    Write-Host "$Phase verified controls $State"
+}
+
 $proof=New-ShippingProof $PackageRoot Profile
 $proof.Report.checks=@()
+$proof.Report.controls=@()
 try{
     $first=Start-ShippingClient $proof Player
     $ini=Join-Path $first.Dir 'Saved\Config\Windows\GameUserSettings.ini'
     if((Read-ShippingIdentity $ini).Count){throw 'Expected a fresh isolated profile'}
+    Assert-ShippingBindings $proof $first Initial Fresh
 
     # Setup wraps from Start to Quit then Settings. Player profile is row zero.
     Send-ShippingKeys $proof $first Up,Up,Enter,Enter
@@ -77,12 +123,21 @@ try{
     # Skip Paste name, preserving the default alias and the user's clipboard.
     Send-ShippingKeys $proof $first Down,Down,Enter
     Assert-ShippingIdentity $proof $first Applied 2 rook1_orchid
+    # Settings starts on Player profile. Wrap past Back to Controls and
+    # capture 1 for Forward. Up three times selects Apply from the first row.
+    Send-ShippingKeys $proof $first Up,Up,Enter,Enter
+    Send-ShippingBinding $proof $first 1
+    Assert-ShippingBindings $proof $first Unapplied Fresh
+    Send-ShippingKeys $proof $first Up,Up,Up,Enter
+    Assert-ShippingBindings $proof $first Applied One
     Send-ShippingKeys $proof $first Escape
     Exit-ShippingSetup $proof $first
     Assert-ShippingIdentity $proof $first FirstExit 2 rook1_orchid
+    Assert-ShippingBindings $proof $first FirstExit One
 
     $second=Restart-ShippingProfileClient $proof $first
     Assert-ShippingIdentity $proof $second Restarted 2 rook1_orchid
+    Assert-ShippingBindings $proof $second Restarted One
     Send-ShippingKeys $proof $second Up,Up,Enter,Enter
     Wait-ShippingStep $proof 1600
     # Wrap up twice to Restore defaults. Cancel the edited draft with Escape.
@@ -94,9 +149,27 @@ try{
     Wait-ShippingStep $proof 1100
     Send-ShippingKeys $proof $second Enter,Up,Up,Up,Enter
     Assert-ShippingIdentity $proof $second Reapplied 3 rook1_ash
+    Send-ShippingKeys $proof $second Up,Up,Enter,Up,Up,Enter
+    Assert-ShippingBindings $proof $second DraftDefaults One
+    Send-ShippingKeys $proof $second Escape
+    Assert-ShippingBindings $proof $second Discarded One
+    # Back from Controls leaves that row selected. Swap Forward to 2. The
+    # previous Forward binding (1) must move to Slot 2, proving the restarted
+    # game loaded the mapping in memory and discarded the reset draft.
+    Send-ShippingKeys $proof $second Enter,Enter
+    Send-ShippingBinding $proof $second 2
+    Assert-ShippingBindings $proof $second PendingSwap One
+    Send-ShippingKeys $proof $second Up,Up,Up,Enter
+    Assert-ShippingBindings $proof $second ReloadedSwap Two
+    # Reopen, reset the draft again and apply the full default layout.
+    Send-ShippingKeys $proof $second Enter,Up,Up,Enter
+    Assert-ShippingBindings $proof $second PendingReset Two
+    Send-ShippingKeys $proof $second Up,Enter
+    Assert-ShippingBindings $proof $second Restored Defaults
     Send-ShippingKeys $proof $second Escape
     Exit-ShippingSetup $proof $second
     Assert-ShippingIdentity $proof $second SecondExit 3 rook1_ash
+    Assert-ShippingBindings $proof $second SecondExit Defaults
     if(Get-ChildItem -LiteralPath $first.Dir -Recurse -File -Filter '*.jsonl'){throw 'Unexpected gameplay session'}
     foreach($client in $proof.Clients){
         if($client.Report.sockets.Count){throw 'Profile session opened a network socket'}
@@ -105,4 +178,4 @@ try{
 }finally{
     Close-ShippingProof $proof
 }
-"PASS Shipping profile, Apply, restart, cancel defaults and one-step outfit change. Report $($proof.Dir)\report.json"
+"PASS Shipping profile, restart, outfit change, controls swap, discard, reload and default restoration. Report $($proof.Dir)\report.json"

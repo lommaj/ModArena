@@ -20,7 +20,10 @@ namespace ArenaFront
 enum EAction { Start,Mode,Arena,Profile,Score,Clock,Switches,Mods,Host,Join,Free,Lab,Settings,Quit,Back,Leave,
     Ready,Port,Connect,Container,Address,Paste,Identity,Alias,Preference,Look,Pick,Enable,Disable,Import,Install,Remove,
     RoomMode,RoomMap,ApplyRoom,CancelRoom,RoomBots,EndMatch,Reopen,RoomProfile,VoteYes=44,VoteNo,Bit=40,Setting=50,
-    TurnKit=70,KitView,KitTeam,ApplyKit,DefaultKit,RestoreMod,ReviewPage,RelayCrew,SaltSeries };
+    TurnKit=70,KitView,KitTeam,ApplyKit,DefaultKit,RestoreMod,ReviewPage,RelayCrew,SaltSeries,
+    Controls,SaveBindings,ResetBindings,BindAction=100 };
+constexpr int BindingRows=11;
+constexpr int BindingCount=2*BindingRows;
 // A local host is bound to loopback. PrivateClient starts a client-only session
 // with an OS-selected adapter so that another PC on the LAN is reachable.
 static FString PendingLAN;
@@ -134,6 +137,7 @@ TArray<FOption> Rows(const AArenaRunner* H)
         Add(Setting+9,TEXT("Volume"),FString::Printf(TEXT("%d%%"),FMath::RoundToInt(H->Volume*100)),true);
         Add(Setting+10,TEXT("Graphics"),H->bCompetitive?TEXT("Competitive"):TEXT("Quality"),true);
         if(G) Add(Setting+14,TEXT("Render scale"),G->ScaleLabel(),true);
+        Add(Controls,TEXT("Controls"),TEXT("Keyboard + mouse"));
         Add(Back,TEXT("Back"),TEXT("ESC")); break;}
     case 2: case 9:{
         const TCHAR* Labels[]={TEXT("Low gravity"),TEXT("Double jump"),TEXT("Rocket jump"),TEXT("Bullet penetration")};
@@ -191,6 +195,19 @@ TArray<FOption> Rows(const AArenaRunner* H)
             if(!PendingLAN.IsEmpty()) Add(Address,TEXT("Join private server"),PendingLAN);
         }
         Add(Back,TEXT("Back"),TEXT("ESC")); break;
+    case 10:{
+        const auto Actions=FArenaBindings::Actions();
+        check(Actions.Num()==BindingCount);
+        for(int I=0;I<Actions.Num();++I){
+            const FKey Action=Actions[I];
+            const FString Value=Action==H->AwaitBinding?TEXT("Press a key..."):H->BindDraft.Hint(Action);
+            Out.Add({BindAction+I,FArenaBindings::Label(Action),Value,88.f+640*(I/BindingRows),
+                181.f+41*(I%BindingRows),620.f,36.f,false});
+        }
+        Out.Add({SaveBindings,TEXT("Apply"),TEXT("Save changes"),88,650,406,47,false});
+        Out.Add({ResetBindings,TEXT("Defaults"),TEXT("Reset draft"),515,650,406,47,false});
+        Out.Add({Back,TEXT("Discard"),TEXT("ESC"),942,650,406,47,false});
+        break;}
     case 7:{
         const TCHAR* Teams[]={TEXT("Auto balance"),TEXT("Red"),TEXT("Blue")};
         const auto& D=H->ProfileDraft;
@@ -308,6 +325,8 @@ bool Click(AArenaRunner& Player,float U,float V)
 void AArenaRunner::OpenFrontPage(int Page)
 {
     FrontPage=Page; FrontRow=0; FrontNotice.Reset();
+    AwaitBinding=FKey();
+    if(Page==10) BindDraft=Bindings;
     if(Page==7) ProfileDraft.Load();
     if(Page==9 && GetNetMode()==NM_ListenServer){
         if(!ModBrowser) ModBrowser=MakeShared<FModBrowser>();
@@ -431,8 +450,23 @@ void AArenaRunner::FrontAction(int Row,int Direction)
         FrontNotice=TEXT("Default profile selected. Apply to save or cancel to keep your profile.");
         break;
     case Settings: OpenFrontPage(1); break;
+    case Controls: OpenFrontPage(10); break;
+    case ResetBindings:
+        BindDraft=FArenaBindings();
+        FrontNotice=TEXT("Defaults restored in this draft. Choose Apply to keep them.");
+        break;
     case Quit: SelectMenu(15); break;
+    case SaveBindings:
+        Bindings=BindDraft;
+        Bindings.Save();
+        [[fallthrough]];
     case Back:
+        if(FrontPage==10){
+            OpenFrontPage(1);
+            FrontRow=Rows(this).IndexOfByPredicate([](const FOption& O){return O.Id==Controls;});
+            if(A==SaveBindings) FrontNotice=TEXT("Controls saved on this PC.");
+            break;
+        }
         if(FrontPage==6 && ModBrowser){
             if(!ModBrowser->PendingId.IsEmpty()){ModBrowser->Cancel();FrontRow=0;break;}
             ModBrowser.Reset();
@@ -491,7 +525,8 @@ void AArenaRunner::FrontAction(int Row,int Direction)
         if(Id==G->LobbyProfile && !ModBrowser->Installed.Contains(Id)) G->LobbyProfile.Reset();
         ModIndex=FrontRow=0; break;}
     default:
-        if(A>=Setting) SelectMenu(A-Setting,Direction);
+        if(A>=BindAction && A<BindAction+BindingCount) AwaitBinding=FArenaBindings::Actions()[A-BindAction];
+        else if(A>=Setting) SelectMenu(A-Setting,Direction);
         else if(A>=Bit && A<Bit+4) ChoiceBits^=1<<(A-Bit);
         break;
     }
@@ -507,6 +542,16 @@ bool AArenaRunner::FrontInput(APlayerController* PC,AArenaState* S)
     }
     auto Key=[PC](FKey K){return PC->WasInputKeyJustPressed(K);};
     const bool Esc=Key(EKeys::Escape) || Key(EKeys::F10);
+    if(FrontPage==10 && AwaitBinding.IsValid() && bFrontFocus && (S->bLobbyOpen || bMenu)){
+        if(Esc){AwaitBinding=FKey(); FrontNotice.Reset(); return true;}
+        static const TArray<FKey> Candidates=FArenaBindings::Choices();
+        for(const FKey& K:Candidates) if(Key(K)){
+            if(BindDraft.Assign(AwaitBinding,K,FrontNotice)) AwaitBinding=FKey();
+            return true;
+        }
+        if(Key(EKeys::AnyKey)) FrontNotice=TEXT("Reserved key. Try a letter, number or mouse button.");
+        return true;
+    }
     if(S->ReturnVote.Active() && (Key(EKeys::Y) || Key(EKeys::N))){
         ServerReturnVote(S->ReturnVote.Serial,false,!Key(EKeys::N));
         return true;
@@ -555,6 +600,11 @@ bool AArenaRunner::FrontInput(APlayerController* PC,AArenaState* S)
         MenuMouse=Here;
     }
     FrontRow=(FrontRow+N+int(Key(EKeys::Down)||Key(EKeys::MouseScrollDown))-int(Key(EKeys::Up)||Key(EKeys::MouseScrollUp)))%N;
+    if(!Click && FrontPage==10 && (Key(EKeys::Left) || Key(EKeys::Right))){
+        if(FrontRow<BindingCount) FrontRow=FrontRow%BindingRows+(Key(EKeys::Right)?BindingRows:0);
+        else FrontRow=BindingCount+(FrontRow-BindingCount+(Key(EKeys::Right)?1:2))%3;
+        return true;
+    }
     if(Click || Key(EKeys::Enter) || Key(EKeys::SpaceBar)) FrontAction(FrontRow,Dir);
     else if(Options[FrontRow].Adjust && (Key(EKeys::Left)||Key(EKeys::Right))) FrontAction(FrontRow,Key(EKeys::Left)?-1:1);
     return true;
@@ -583,13 +633,13 @@ void AArenaHUD::DrawLobby(AArenaRunner* H,const AArenaState* S)
         DrawText(T,Color,OX+(X-(Right?W*Size:0))*K,OY+(Y-V*Size*.5f)*K,Font,K*Size);
     };
     DrawRect(FLinearColor(.001f,.005f,.009f,.68f),0,0,Canvas->SizeX,Canvas->SizeY);
-    Box(48,32,700,739,FLinearColor(.004f,.009f,.017f,.94f));
-    if(High) Box(748,677,610,85,Ink);
+    Box(48,32,H->FrontPage==10?1340:700,739,FLinearColor(.004f,.009f,.017f,.94f));
+    if(High && H->FrontPage!=10) Box(748,677,610,85,Ink);
     for(int I=0;I<3;++I) Box(88+13*I,69-5*I,8,19+5*I,Mint);
     Text(TEXT("MODARENA"),143,73,27,280,White);
     Text(TEXT("ARENA  /  01"),704,73,16,260,Muted,true);
     const TCHAR* Titles[]={TEXT("Match lobby"),TEXT("Settings"),TEXT("Gameplay switches"),TEXT("Match menu"),
-        TEXT("Waiting room"),TEXT("Join server"),TEXT("Mods"),TEXT("Player profile"),TEXT("Reopen the room?"),TEXT("Next match switches")};
+        TEXT("Waiting room"),TEXT("Join server"),TEXT("Mods"),TEXT("Player profile"),TEXT("Reopen the room?"),TEXT("Next match switches"),TEXT("Controls")};
     Text(H->bFrontTravel?TEXT("Loading..."):Titles[H->FrontPage],86,129,53,608,White);
     if(H->bFrontTravel) return;
     const auto Options=Rows(H);
@@ -602,6 +652,15 @@ void AArenaHUD::DrawLobby(AArenaRunner* H,const AArenaState* S)
         const bool Small=R.W<300;
         Text(R.Name,R.X+19,Mid,Small?21:23,R.W*(Small?.73f:.48f),Selected?Ink:White);
         Text(R.Adjust?TEXT("<   ")+R.Value+TEXT("   >"):R.Value,R.X+R.W-19,Mid,Small?16:20,R.W*(Small?.16f:.44f),Selected?Ink:Muted,true);
+    }
+    if(H->FrontPage==10){
+        const bool Waiting=H->AwaitBinding.IsValid();
+        Text(Waiting?TEXT("ESC    CANCEL INPUT"):TEXT("KEYBOARD   /   MOUSE"),1348,73,17,480,Waiting?Gold:Mint,true);
+        Text(Waiting?TEXT("Press a key or mouse button"):TEXT("Select an action to change its binding"),1348,129,24,608,White,true);
+        Text(H->FrontNotice.IsEmpty()?TEXT("Shared keys swap actions. Changes take effect when you apply."):H->FrontNotice,
+            88,734,19,862,H->FrontNotice.IsEmpty()?Muted:Gold);
+        Text(Waiting?TEXT("ESC    Cancel"):TEXT("Arrows    Navigate      Enter    Select"),1348,734,18,371,Mint,true);
+        return;
     }
     if(H->FrontPage==7){
         const auto& D=H->ProfileDraft;
@@ -705,7 +764,8 @@ void AArenaHUD::DrawLobby(AArenaRunner* H,const AArenaState* S)
         Line(PrivateClient()?TEXT("Copy the host's private IP and UDP port, then paste."):TEXT("Local room    /    Join another window on this PC."),1,Muted);
         Line(PrivateClient()?TEXT("Confirm the address before joining."):TEXT("For another PC, use PlayPrivate.cmd."),2,Muted);
     }else if(H->FrontPage==3 || H->FrontPage==1){
-        Line(TEXT("WASD   Move      SPACE   Jump      TAB   Standings"),0,White);
+        Line(FString::Printf(TEXT("%s   Move     %s   Jump     %s   Standings"),*H->MovementHint(),
+            *H->Bindings.Hint(EKeys::SpaceBar),*H->Bindings.Hint(EKeys::Tab)),0,White);
         Line(TEXT("F7   Clean view        F8   View settings"),1,Muted);
         Line(TEXT("[  ]   Field of view        -  +   Look sensitivity"),2,Muted);
         if(H->FrontPage==1 && !H->bMenu)

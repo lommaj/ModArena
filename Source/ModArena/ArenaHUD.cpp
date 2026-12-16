@@ -27,12 +27,12 @@ void AArenaHUD::DrawHUD()
     if(!State || !Hero || !Hero->Scorecard() || !Canvas) return;
 #if WITH_EDITOR
     static const bool Probe=FParse::Param(FCommandLine::Get(),TEXT("HUDContrastProof"));
-    if(Probe) ArenaHUDProof::Observe(*Hero,*State,PlayerOwner && PlayerOwner->IsInputKeyDown(EKeys::Tab),Canvas->SizeX,Canvas->SizeY);
+    if(Probe) ArenaHUDProof::Observe(*Hero,*State,PlayerOwner && PlayerOwner->IsInputKeyDown(Hero->Bindings.Key(EKeys::Tab)),Canvas->SizeX,Canvas->SizeY);
 #endif
     if(State->bFromLobby){
         if(Hero->bFrontTravel || State->bLobbyOpen || Hero->bMenu){ DrawLobby(Hero,State); return; }
         if(State->Winner>=0){ DrawResults(Hero,State); return; }
-        if(PlayerOwner && PlayerOwner->IsInputKeyDown(EKeys::Tab)){ DrawResults(Hero,State,true); DrawReturnVote(Hero,State); return; }
+        if(PlayerOwner && PlayerOwner->IsInputKeyDown(Hero->Bindings.Key(EKeys::Tab))){ DrawResults(Hero,State,true); DrawReturnVote(Hero,State); return; }
         DrawReturnVote(Hero,State);
     }
     // The camera may follow another runner. Only use their public name here.
@@ -171,7 +171,7 @@ void AArenaHUD::DrawHUD()
             Label(TEXT("F4  NEXT MAP      F5  FREE RUN"),W-286*S,H-92*S,1.16f,Ice);
             Label(TEXT("F2 LAB    F3 RULES    R RESTART"),W-286*S,H-62*S,1.08f,White);
         }else{
-            Label(TEXT("TAB    STANDINGS"),W-286*S,H-92*S,1.16f,Ice);
+            Label(Hero->Bindings.Hint(EKeys::Tab)+TEXT("    STANDINGS"),W-286*S,H-92*S,1.16f,Ice);
             Label(TEXT("ESC    MATCH MENU"),W-286*S,H-62*S,1.08f,White);
         }
     }
@@ -187,8 +187,12 @@ void AArenaHUD::DrawHUD()
     }
     if(!State->bFromLobby && State->Elapsed<10){
         DrawRect(Ink,X-331*S,H-137*S,662*S,40*S);
-        Label(ArenaCatalog::IsCircuit(State)?TEXT("WASD MOVE    SPACE HOP    LMB PRIMARY    RMB ALT    ESC MENU"):
-            TEXT("WASD MOVE    SPACE HOP    LMB PULSE    RMB BURST    ESC MENU"),X,H-126*S,1.16f,White,true);
+        const FString Help=FString::Printf(TEXT("%s MOVE    %s HOP    %s PRIMARY    %s ALT    ESC MENU"),
+            *Hero->MovementHint(),*Hero->Bindings.Hint(EKeys::SpaceBar),
+            *Hero->Bindings.Hint(EKeys::LeftMouseButton),*Hero->Bindings.Hint(EKeys::RightMouseButton));
+        float HelpW,HelpH;
+        GetTextSize(Help,HelpW,HelpH,GEngine->GetMediumFont(),1);
+        Label(Help,X,H-126*S,FMath::Min(1.16f,640.f/FMath::Max(1.f,HelpW)),White,true);
     }
     if(Hero->bListingMissing) Label(TEXT("HOST LISTING EXPIRED     /     L  LEAVE MATCH"),X,106*S,1.12f,Red,true);
     if(!State->Notice.IsEmpty()) Label(State->Notice,X,82*S,1.14f,Red,true);
@@ -229,7 +233,7 @@ void AArenaHUD::DrawHUD()
         if(Hero->Confirm>0) for(float E:{-1.f,1.f}) DrawLine(X+D*10*S,Y+E*10*S,X+D*18*S,Y+E*18*S,Red,3*S);
     }
     DrawRect(Ice,X-S,Y-S,2*S,2*S);
-    if(!State->BotCards.IsEmpty() && PlayerOwner && PlayerOwner->IsInputKeyDown(EKeys::Tab)){
+    if(!State->BotCards.IsEmpty() && PlayerOwner && PlayerOwner->IsInputKeyDown(Hero->Bindings.Key(EKeys::Tab))){
         struct FStanding {FString Name; int32 Frags,Deaths; bool Local;};
         TArray<FStanding> Rows;
         for(const auto& PS:State->PlayerArray) if(auto* C=Cast<AArenaPlayer>(PS.Get())){
@@ -260,7 +264,7 @@ void AArenaHUD::DrawHUD()
         DrawRect(Ink,0,Y-80*S,W,160*S);
         Label(State->Winner==(State->TeamGame()?Hero->Scorecard()->Team:Hero->Scorecard()->GetPlayerId())?TEXT("ROUND CLEAR"):TEXT("ROUND OVER"),X,Y-57*S,3.4f,Ice,true);
         const bool Network=GetNetMode()!=NM_Standalone;
-        const FString Hint=Network?(!State->BotCards.IsEmpty()?TEXT("TAB   STANDINGS"):TEXT("WAITING FOR HOST")):TEXT("R   PLAY AGAIN");
+        const FString Hint=Network?(!State->BotCards.IsEmpty()?Hero->Bindings.Hint(EKeys::Tab)+TEXT("   STANDINGS"):TEXT("WAITING FOR HOST")):TEXT("R   PLAY AGAIN");
         Label(FString::Printf(TEXT("%.1f SECONDS      /      %s"),State->Elapsed,*Hint),X,Y+22*S,1.4f,White,true);
     }
 }

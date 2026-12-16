@@ -13,12 +13,12 @@ namespace RelayHUD
 {
 struct FRoleHint { const TCHAR* Key; const TCHAR* Support; const TCHAR* Alternate; };
 constexpr FRoleHint Hints[]={
-    {TEXT("1 Courier"),TEXT("E   Team haste +20%   3s"),TEXT("RMB   Hit to cut cooldown 2s")},
-    {TEXT("2 Warden"), TEXT("E   Team shield 25   5s"), TEXT("RMB   Hit to stop haste")},
-    {TEXT("3 Mender"), TEXT("E   Heal team +35 HP"),    TEXT("RMB   Hit to heal 8 HP")},
-    {TEXT("4 Anchor"), TEXT("E   Shield 40   6s"),      TEXT("RMB   Hit to strip 10 shield")},
-    {TEXT("5 Kite"),   TEXT("E   Haste +20%   5s"),     TEXT("RMB   Hit to cut shield 2s")},
-    {TEXT("6 Weaver"), TEXT("E   Shield 12 / Ally E -4s"),TEXT("RMB   Delay enemy E by 2s")}
+    {TEXT("Courier"),TEXT("Team haste +20%   3s"),TEXT("Hit to cut cooldown 2s")},
+    {TEXT("Warden"), TEXT("Team shield 25   5s"), TEXT("Hit to stop haste")},
+    {TEXT("Mender"), TEXT("Heal team +35 HP"),    TEXT("Hit to heal 8 HP")},
+    {TEXT("Anchor"), TEXT("Shield 40   6s"),      TEXT("Hit to strip 10 shield")},
+    {TEXT("Kite"),   TEXT("Haste +20%   5s"),     TEXT("Hit to cut shield 2s")},
+    {TEXT("Weaver"), TEXT("Shield 12 / Ally CD -4s"),TEXT("Delay enemy ability 2s")}
 };
 static_assert(UE_ARRAY_COUNT(Hints)==Relay::Count);
 
@@ -63,7 +63,7 @@ void ARelayHUD::DrawHUD()
     if(!Canvas || Canvas->SizeX<=0 || Canvas->SizeY<=0 || !P || P->SettingsTimer>0 || P->bMenu ||
        P->bCleanView || P->Health<=0 || P->Frozen || !State || State->Winner>=0 || State->bLobbyOpen ||
        P->bFrontTravel || P->bListingMissing || !State->Notice.IsEmpty() ||
-       (PlayerOwner && PlayerOwner->IsInputKeyDown(EKeys::Tab))) return;
+       (PlayerOwner && PlayerOwner->IsInputKeyDown(P->Bindings.Key(EKeys::Tab)))) return;
     const auto Crew=ArenaCatalog::Rows(TEXT("relay"));
     const uint8 I=P->RelayRole;
     if(I>=Relay::Count || !Crew.IsValidIndex(I)) return;
@@ -93,16 +93,16 @@ void ARelayHUD::DrawHUD()
     };
     DrawRect(Ink,X,80*S,640*S,80*S);
     DrawRect(Accent,X,80*S,4*S,80*S);
-    Label(FString::Printf(TEXT("LMB   %s"),Crew[I].Label),15,94,155,Accent);
-    Label(Hint.Support,180,94,250,FLinearColor::White);
+    Label(FString::Printf(TEXT("%s   %s"),*P->Bindings.Hint(EKeys::LeftMouseButton),Crew[I].Label),15,94,155,Accent);
+    Label(P->Bindings.Hint(EKeys::E)+TEXT("   ")+Hint.Support,180,94,250,FLinearColor::White);
     Label(Charge,438,94,82,Accent,true);
     DrawRect(FLinearColor(.06f,.12f,.17f),X+530*S,91*S,96*S,6*S);
     DrawRect(Accent,X+530*S,91*S,96*S*(Wait || Ready?P->SupportFraction(Now):0.f),6*S);
-    Label(Hint.Alternate,15,119,290,FLinearColor::White);
+    Label(P->Bindings.Hint(EKeys::RightMouseButton)+TEXT("   ")+Hint.Alternate,15,119,290,FLinearColor::White);
     Label(Context,318,119,309,Denied?FLinearColor::Yellow:FLinearColor::White);
     for(uint8 Slot=0;Slot<Relay::Count;++Slot){
         const float Left=10+104*Slot;
-        Label(RelayHUD::Hints[Slot].Key,Left,143,100,Slot==I?Accent:FLinearColor::White,true);
+        Label(P->SlotHint(Slot)+TEXT(" ")+RelayHUD::Hints[Slot].Key,Left,143,100,Slot==I?Accent:FLinearColor::White,true);
         if(Slot==I) DrawRect(Accent,X+(Left+4)*S,155*S,92*S,4*S);
     }
 #if WITH_EDITOR
