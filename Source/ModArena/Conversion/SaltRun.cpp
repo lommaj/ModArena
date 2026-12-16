@@ -1,5 +1,6 @@
 #include "SaltRun.h"
 #include "../Saltworks.h"
+#include "../GoreLab.h"
 #include "Engine/Canvas.h"
 #include "Engine/Engine.h"
 #include "Engine/World.h"
@@ -53,16 +54,39 @@ void ASaltRunner::Tick(float Dt)
         if(PC->WasInputKeyJustPressed(EKeys::Two)) ChooseKit(1);
         if(PC->WasInputKeyJustPressed(EKeys::Three)) ChooseKit(2);
     }
+    AArenaRunner* Focus=this;
     if(Health<=0 && Scorecard()){
         for(auto& Base:State->PlayerArray){
             auto* Card=Cast<AArenaPlayer>(Base.Get());
             auto* Mate=Card?Cast<AArenaRunner>(Card->GetPawn()):nullptr;
             if(Mate && Mate!=this && Mate->Health>0 && Card->Team==Scorecard()->Team){
-                if(PC->GetViewTarget()!=Mate) PC->SetViewTarget(Mate);
+                Focus=Mate;
                 break;
             }
         }
-    }else if(PC->GetViewTarget()!=this) PC->SetViewTarget(this);
+    }
+    if(PC->GetViewTarget()!=Focus) PC->SetViewTarget(Focus);
+    if(GetNetMode()==NM_Client && FParse::Param(FCommandLine::Get(),TEXT("TeamHandoff")) && Scorecard()){
+        const bool Replacement=FParse::Param(FCommandLine::Get(),TEXT("ReturnProof"));
+        if(State->Notice=="salt-watch" && Health<=0 && PC->GetViewTarget()!=this && !bProofAck){
+            UE_LOG(LogTemp,Display,TEXT("SESSION salt spectating teammate"));
+            ServerProofAck(); bProofAck=true;
+        }
+        if(State->Notice=="salt-leave" && Health<=0 && !Replacement){
+            UE_LOG(LogTemp,Display,TEXT("SESSION handoff leaving"));
+            PC->ConsoleCommand(TEXT("quit"));
+        }
+        if(State->Notice=="salt-return" && Replacement && !bProofAck && Health<=0 &&
+            PC->GetViewTarget()!=this && Credits==4 && Kit==0 && !Scorecard()->Frags){
+            UE_LOG(LogTemp,Display,TEXT("SESSION salt replacement spectating"));
+            ServerProofAck(); bProofAck=true;
+        }
+        if(State->Notice=="salt-resume" && Replacement && bProofAck && Health==100 &&
+           State->Round==2 && Kit==0 && PC->GetViewTarget()==this){
+            UE_LOG(LogTemp,Display,TEXT("SESSION salt player camera restored"));
+            ServerProofAck(); bProofAck=false;
+        }
+    }
 }
 
 void ASaltRunMode::ConfigureMatch()
@@ -120,6 +144,7 @@ void ASaltRunMode::FinishSide(int32 Winner)
 void ASaltRunMode::AdvanceMode(float Dt)
 {
     auto* State=Board();
+    if(bNetProof && FParse::Param(FCommandLine::Get(),TEXT("TeamHandoff")) && Dt<1.f) return;
     bool Seen[2]={},Alive[2]={},Inside[2][2]={};
     for(const auto& P:Players){
         if(!P->Scorecard()) continue;
@@ -156,6 +181,7 @@ void ASaltRunMode::AdvanceMode(float Dt)
         State->Attacking=1-State->Attacking;
         State->Phase=0;State->Site=-1;State->Progress=0;
         Clock=10;Hold=0;
+        if(Match->PaneBroken){Match->PaneBroken=false; Match->OnPane(); PaneReset=0;}
         for(auto& P:Players){
             CastChecked<ASaltRunner>(P.Get())->Kit=0;
             ResetRunner(P);
@@ -189,6 +215,23 @@ bool ASaltRunMode::CheckTeamRules(AArenaRunner* A,AArenaRunner* B)
     AdvanceMode(11);
     Buyer->ChooseKit(0);
     if(Buyer->Kit!=2 || !AllowContact(A)) return false;
+    if(!Match->Window || PlayerContact(A,false)!=30 || PlayerContact(B,false)!=28) return false;
+    const auto Saved=Match->Rules.Switches;
+    auto PaneCheck=[&](AArenaRunner* From,AArenaRunner* Target,int32 Mask,int32 Expected){
+        const auto Center=Match->Window->PaneCenter;
+        Match->Rules.Switches=Mask;
+        Match->PaneBroken=false;
+        Match->OnPane();
+        From->SetActorLocation(Center+FVector(0,-145,-14));
+        Target->SetActorLocation(Center+FVector(0,145,-14));
+        From->GetController()->SetControlRotation(FRotator(-14,90,0));
+        Pulse(From,false);
+        return Match->PaneBroken && Target->Health==Expected;
+    };
+    if(!PaneCheck(B,A,8,100) || !PaneCheck(A,B,0,100) || !PaneCheck(A,B,8,70)) return false;
+    Match->Rules.Switches=Saved;
+    UE_LOG(LogTemp,Display,TEXT("SESSION salt pane verified"));
+    ResetRunner(B);
     A->SetActorLocation(Saltworks::Site(0)+FVector(0,0,88));
     AdvanceMode(3);
     if(Board()->Progress!=60) return false;
@@ -204,4 +247,59 @@ bool ASaltRunMode::CheckTeamRules(AArenaRunner* A,AArenaRunner* B)
     HurtPlayer(B,120,A);
     AdvanceMode(.1f);
     return Match->Winner==0 && Match->TeamScores.X==2 && !AllowRespawn();
+}
+
+void ASaltRunMode::HandleStartingNewPlayer_Implementation(APlayerController* PC)
+{
+    Super::HandleStartingNewPlayer_Implementation(PC);
+    if(Match && Board()->Phase!=0 && PC){
+        // Joining mid-round grants no extra life. Watch the team until the next buy phase.
+        if(auto* P=Cast<ASaltRunner>(PC->GetPawn())){
+            P->Health=0;
+            P->GetCharacterMovement()->DisableMovement();
+            P->ForceNetUpdate();
+        }
+    }
+}
+
+void ASaltRunMode::RunHandoff()
+{
+    if(ProofPhase==5){ Super::RunHandoff(); return; }
+    for(auto& P:Players) if(!P->Scorecard()) return;
+    if(ProofPhase==0 && Players.Num()==3){
+        auto* Out=CastChecked<ASaltRunner>(Players[0].Get());
+        Departing=Out->Scorecard()->GetPlayerId();
+        Out->ChooseKit(1);
+        if(Out->Credits!=2 || PlayerContact(Out,false)!=44) UE_LOG(LogTemp,Error,TEXT("SESSION salt wave kit"));
+        AdvanceMode(11);
+        HurtPlayer(Out,100,Players[1]);
+        Match->Notice=TEXT("salt-watch");
+        ProofPhase=1;
+    }else if(ProofPhase==1 && Players[0]->bProofAck){
+        Match->Notice=TEXT("salt-leave");
+        ProofPhase=2;
+    }else if(ProofPhase==2 && Players.Num()==2){
+        Match->Notice=TEXT("salt-return");
+        ProofPhase=3;
+    }else if(ProofPhase==3 && Players.Num()==3 && Players[2]->bProofAck){
+        auto* Late=CastChecked<ASaltRunner>(Players[2].Get());
+        if(Late->Health || Late->Kit || Late->Credits!=4 || Late->Scorecard()->GetPlayerId()==Departing ||
+            Late->Scorecard()->Team!=0 || Match->PlayerArray.Num()!=3) UE_LOG(LogTemp,Error,TEXT("SESSION salt late join"));
+        Late->bProofAck=false;
+        AdvanceMode(81);
+        AdvanceMode(5);
+        Match->Notice=TEXT("salt-resume");
+        ProofPhase=4;
+    }else if(ProofPhase==4 && Players.Num()==3 && Players[2]->bProofAck){
+        AdvanceMode(11);
+        AdvanceMode(81);
+        AdvanceMode(5);
+        AdvanceMode(11);
+        HurtPlayer(Players[0],100,Players[2]);
+        AdvanceMode(1);
+        if(Match->Winner!=0 || Match->TeamScores!=FIntPoint(2,1)) UE_LOG(LogTemp,Error,TEXT("SESSION salt finish"));
+        UE_LOG(LogTemp,Display,TEXT("SESSION team verified Saltworks SALTRUN handoff"));
+        Match->Notice=TEXT("test-complete");
+        ProofPhase=5;
+    }
 }

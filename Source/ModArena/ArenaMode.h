@@ -275,7 +275,7 @@ public:
     void RestartDeathmatch();
     void CheckDeathmatch(AArenaRunner* A,AArenaRunner* B);
     float ResultsDelay=0;
-    void RunHandoff();
+    virtual void RunHandoff();
     void RunRuleCheck(AArenaRunner* A,AArenaRunner* B);
     int32 Departing=-1;
     uint32 Sequence=0;

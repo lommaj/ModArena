@@ -1,6 +1,6 @@
 param([string]$EngineRoot="$HOME\Epic Games\UE_5.9",[ValidateRange(1024,65535)][int]$Port=17864,[switch]$Stress,[switch]$Stats,
     [string]$ServerBinary,[string]$ClientProject,[string]$ClientBinary,[switch]$SourceRelease59,
-    [switch]$Directory,[switch]$RuleProof,[switch]$JumpProof,[switch]$DmProof,[switch]$Handoff,[ValidateRange(0,15)][int]$Switches=0,
+    [switch]$Directory,[switch]$RuleProof,[switch]$JumpProof,[switch]$DmProof,[switch]$Handoff,[switch]$SaltExitProof,[ValidateRange(0,15)][int]$Switches=0,
     [ValidateSet('DM','TDM','CTF','INSTAGIB','FREEZE','INSTAFREEZE','SALTRUN')][string]$Mode='DM',
     [ValidateSet('Foundry','PumpHouse','Spillway','Sunlock','Cableworks','Saltworks')][string]$Arena='Foundry')
 $ErrorActionPreference='Stop'
@@ -9,7 +9,7 @@ $exe="$EngineRoot\Engine\Binaries\Win64\UnrealEditor-Cmd.exe"
 $env:TMP="$root\Intermediate"
 $env:TEMP=$env:TMP
 $teams=$Mode -notin @('DM','INSTAGIB')
-if($Handoff -and $Mode -notin @('CTF','FREEZE','INSTAFREEZE')){throw 'Select CTF or Freeze Tag for handoff'}
+if($Handoff -and $Mode -notin @('CTF','FREEZE','INSTAFREEZE','SALTRUN')){throw 'Select CTF, Salt Run or Freeze Tag for handoff'}
 if($DmProof -and ($Mode -ne 'DM' -or $Stress -or $Stats)){throw 'Use a plain DM session for the two-round check'}
 if($JumpProof -and ($Mode -ne 'TDM' -or $Arena -ne 'Foundry')){throw 'Use the Foundry TDM jump lane'}
 if($teams -and $Stress){throw 'Stress scenario requires the Deathmatch profile'}
@@ -67,6 +67,7 @@ try {
             if($role -eq 'return'){$argsList+=' -ReturnProof'}
         }
         if($Mode -eq 'SALTRUN'){$argsList+=' -SaltworksCheck'}
+        if($SaltExitProof -and $role -ne 'server'){$argsList+=' -SaltExitProof'}
         if($role -eq 'server'){
             $argsList+=" -ArenaSwitches=$Switches"
             if($RuleProof){$argsList+=' -RuleProof'}
@@ -131,6 +132,11 @@ try {
     if($Mode -eq 'SALTRUN'){
         foreach($log in $logs){
             if(!(Select-String "SALTWORKS check .*failed=0" $log -Quiet)){throw "Check Saltworks geometry in $log"}
+        }
+    }
+    if($SaltExitProof){
+        foreach($log in $logs[1..($logs.Count-1)]){
+            if(!(Select-String 'SESSION salt unloaded to PumpHouse|SESSION handoff leaving' $log -Quiet)){throw "Missing conversion exit in $log"}
         }
     }
     if($Stats){

@@ -343,7 +343,7 @@ void AArenaState::InstallPane()
 {
     if(Layout!="PumpHouse" && Layout!="Spillway" && Layout!="Saltworks") return;
     if(!Window) Window=GetWorld()->SpawnActor<AImpactRig>();
-    const FVector Center=Layout=="Saltworks"?FVector(1050,2690,104):Layout=="PumpHouse"?FVector(700,1375,104):FVector(-1470,1570,104);
+    const FVector Center=Layout=="Saltworks"?FVector(1050,2490,104):Layout=="PumpHouse"?FVector(700,1375,104):FVector(-1470,1570,104);
     Window->BuildArenaPane(Center,FRotator(0,-90,0));
     if(PaneBroken) OnPane();
 }

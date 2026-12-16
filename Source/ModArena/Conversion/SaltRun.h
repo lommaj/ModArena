@@ -44,6 +44,8 @@ class ASaltRunMode : public AArenaMode
 public:
     ASaltRunMode();
     virtual void ConfigureMatch() override;
+    virtual void HandleStartingNewPlayer_Implementation(APlayerController* PC) override;
+    virtual void RunHandoff() override;
     virtual void AdvanceMode(float Dt) override;
     virtual bool AllowRespawn() const override {return false;}
     virtual bool AllowContact(AArenaRunner* Player) const override;

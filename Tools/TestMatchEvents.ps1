@@ -18,6 +18,12 @@ if($Handoff){
     Assert-EventCount participant.join 4
     Assert-EventCount participant.leave 4
     Assert-EventCount round.win 1
+    if($Mode -eq 'SALTRUN'){
+        Assert-EventCount score.team 3
+        Assert-EventCount score.deaths 2
+        Write-Output "$seq ordered Salt Run events verified through spectating and side swap"
+        return
+    }
     Assert-EventCount score.team 1
     if($Mode -eq 'CTF'){
         Assert-EventCount objective.return 1

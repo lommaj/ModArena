@@ -251,10 +251,10 @@ Build original equipment, economy, objectives, presentation and a new desert are
 
 | State | ID | Work item | Needs | Acceptance check | Owner / evidence |
 | --- | --- | --- | --- | --- | --- |
-| [~] | TACT-1 | Prototype tactical rounds and team economy | MODE-2 MOD-3 | Verify loadout selection, purchase time, timed objectives, elimination, side swap, spectator state and round reset on two clients. | Codex · [Scripted purchases, contention, side swaps, credits and elimination passed with two clients.](../Docs/Session.md) Verify teammate spectator transition. |
+| [x] | TACT-1 | Prototype tactical rounds and team economy | MODE-2 MOD-3 | Verify loadout selection, purchase time, timed objectives, elimination, side swap, spectator state and round reset on two clients. | Codex · [Purchase window, side changes, spectator camera, rejoin and respawn passed in two sessions.](../Docs/Session.md) |
 | [~] | TACT-2 | Create an original desert arena | TACT-1 | Design distinct routes, landmarks and two objective sites. Check team arrival times, indoor shade, sunlit visibility and navigation with free or already licensed assets. | Codex · [Saltworks, 1,636 geometry probes per process and a rendered tour](../Docs/Maps/Saltworks.md). Both routes and lighting need player review. |
-| [~] | TACT-3 | Add conversion-specific equipment and surface rules | TACT-1 RULE-4 | Supply distinct fictional loadouts and configurable virtual material responses. Verify switch behavior, HUD feedback and reset to base defaults on unload. | Codex · [Spark, Wave and Prism use independent virtual kit responses.](../Docs/Session.md) Verify unload resets and integrated pane behavior. |
-| [~] | TACT-4 | Validate a hosted total conversion | TACT-2 TACT-3 HOST-3 | Play a full match, reconnect and change back to a base arena. Confirm no economy, equipment or scoring settings leak across conversions. | Codex · [Two-client 2–0 result on loopback](../Docs/Session.md). Reconnect and switch back to a base arena pending. |
+| [x] | TACT-3 | Add conversion-specific equipment and surface rules | TACT-1 RULE-4 | Supply distinct fictional loadouts and configurable virtual material responses. Verify switch behavior, HUD feedback and reset to base defaults on unload. | Codex · [Kit and pane checks passed. Travel restored default state and runner.](../Docs/Session.md) |
+| [x] | TACT-4 | Validate a hosted total conversion | TACT-2 TACT-3 HOST-3 | Play a full match, reconnect and change back to a base arena. Confirm no economy, equipment or scoring settings leak across conversions. | Codex · [Three clients and a replacement finished 2–1, verified 41 events and returned to Pump House.](../Docs/Session.md) |
 
 ## 21 · DATA · Gameplay telemetry and self-hosted discovery
 

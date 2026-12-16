@@ -237,6 +237,16 @@ void AArenaRunner::Tick(float Dt)
     Eyes->SetFieldOfView(PlayerFov>0?PlayerFov:R.Fov);
     auto* PC=Cast<APlayerController>(GetController());
     if(!PC || !PC->IsLocalController()) return;
+    if(GetNetMode()==NM_Standalone && FParse::Param(FCommandLine::Get(),TEXT("SaltExitProof")) &&
+       State->Ready && State->Layout=="PumpHouse" && Scorecard()){
+        if(State->Playlist!="DM" || R.Switches || R.Title!="FOUNDRY" || R.Speed!=820 || R.Goal!=12 ||
+           State->TeamScores!=FIntPoint::ZeroValue || Scorecard()->Frags || Scorecard()->Deaths ||
+           GetClass()!=AArenaRunner::StaticClass() || State->GetClass()!=AArenaState::StaticClass())
+            UE_LOG(LogTemp,Error,TEXT("SESSION salt rules leaked"));
+        UE_LOG(LogTemp,Display,TEXT("SESSION salt unloaded to PumpHouse"));
+        PC->ConsoleCommand(TEXT("quit"));
+        return;
+    }
     if(GetNetMode()==NM_Client && !bSettingsLoaded) LoadViewSettings(FParse::Param(FCommandLine::Get(),TEXT("NetProof")));
     Flash=FMath::Max(Flash-Dt,0.f); Confirm=FMath::Max(Confirm-Dt,0.f); Hurt=FMath::Max(Hurt-Dt,0.f);
     CueTime=FMath::Max(0.f,CueTime-Dt);
@@ -340,7 +350,9 @@ void AArenaRunner::Tick(float Dt)
                 !FMath::IsNearlyEqual(Move->GravityScale,R.Gravity*((Expected&1)?.55f:1.f))))
                 UE_LOG(LogTemp,Error,TEXT("SESSION rule switches not synchronized"));
             UE_LOG(LogTemp,Display,TEXT("SESSION client complete id=%d score=%d deaths=%d snapshots=%d orb=%d reduced=%d"),Scorecard()->GetPlayerId(),Scorecard()->Frags,Scorecard()->Deaths,bSawSnapshot,bSawOrb,bReduced);
-            PC->ConsoleCommand(TEXT("quit"));
+            if(State->Playlist=="SALTRUN" && FParse::Param(FCommandLine::Get(),TEXT("SaltExitProof")))
+                UGameplayStatics::OpenLevel(this,TEXT("/Engine/Maps/Entry"),true,TEXT("game=/Script/ModArena.ArenaMode?Arena=PumpHouse"));
+            else PC->ConsoleCommand(TEXT("quit"));
             return;
         }
         if(State->Notice=="scores-ready" && !bProofAck && State->PlayerArray.Num()==2 && State->HealthItem && State->Elapsed>1 && Health==100){
@@ -392,7 +404,13 @@ void AArenaRunner::Tick(float Dt)
         FString Map=State->Layout, Profile=R.Title;
         if(NextMap) Map=Map==TEXT("Foundry")?TEXT("PumpHouse"):(Map==TEXT("PumpHouse")?TEXT("Spillway"):TEXT("Foundry"));
         if(SwitchRules) Profile=Profile==TEXT("ORBIT")?TEXT("Foundry"):TEXT("Orbit");
-        const FString Options=FString::Printf(TEXT("?Arena=%s?Profile=%s?Practice=%d?Mode=%s?Switches=%d"),*Map,*Profile,State->FreeRun!=ChangePractice,*State->Playlist,R.Switches);
+        const bool ExitConversion=(State->Playlist=="SALTRUN" && (NextMap || SwitchRules || ChangePractice)) ||
+            (State->Layout=="Conduit" && (NextMap || SwitchRules));
+        if(ExitConversion){
+            Map=TEXT("PumpHouse");
+            if(!SwitchRules) Profile=TEXT("Foundry");
+        }
+        const FString Options=FString::Printf(TEXT("?Arena=%s?Profile=%s?Practice=%d?Mode=%s?Switches=%d"),*Map,*Profile,State->FreeRun!=ChangePractice,ExitConversion?TEXT("DM"):*State->Playlist,ExitConversion?0:R.Switches);
         const bool BuiltIn=NextMap || SwitchRules || StartLab || (State->Playlist=="SALTRUN" && ChangePractice);
         const FString Class=StartLab?TEXT("/Script/ModArena.GoreLab"):(BuiltIn?FString(TEXT("/Script/ModArena.ArenaMode")):Mode->GetClass()->GetPathName());
         const FName Level=BuiltIn?FName(TEXT("/Engine/Maps/Entry")):FName(*UGameplayStatics::GetCurrentLevelName(this));
