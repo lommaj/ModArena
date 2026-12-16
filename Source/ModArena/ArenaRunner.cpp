@@ -182,6 +182,8 @@ void AArenaRunner::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLife
 {
     Super::GetLifetimeReplicatedProps(OutLifetimeProps);
     DOREPLIFETIME(AArenaRunner,Health);
+    DOREPLIFETIME(AArenaRunner,FallExpires);
+    DOREPLIFETIME(AArenaRunner,FallDirection);
     DOREPLIFETIME_CONDITION(AArenaRunner,RespawnFocus,COND_OwnerOnly);
     DOREPLIFETIME(AArenaRunner,Frozen);
     DOREPLIFETIME(AArenaRunner,Thaw);
@@ -294,6 +296,7 @@ void AArenaRunner::Tick(float Dt)
         DressedStyle=Scorecard()->RookStyle;
         ArenaOpponent::Dress(GetMesh(),DressedStyle>=0?DressedStyle:Scorecard()->GetPlayerId(),DressedTeam);
     }
+    if((Health<=0 || bHiddenForFall) && GetNetMode()!=NM_DedicatedServer) UpdateFall(State);
     if(State->bFromLobby && !IsLocallyControlled() && GetNetMode()==NM_Client && Health>0 && !Frozen)
         ArenaBotMotion::Update(GetMesh(),GetVelocity(),GetActorForwardVector());
     const auto& R=State->Rules;

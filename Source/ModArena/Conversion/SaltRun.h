@@ -24,6 +24,8 @@ public:
     UPROPERTY(Replicated) int32 Kit=0;
     UPROPERTY(Replicated) int32 Armor=0;
     UPROPERTY(Replicated) bool bCarriedKit=false;
+    // Server-only. A late spectator did not participate in this round.
+    bool bPlayedRound=false;
     UFUNCTION(Server,Reliable) void ChooseKit(int32 Index);
     UFUNCTION(Server,Reliable) void BuyArmor();
     UFUNCTION(Client,Reliable) void ShopReply(const FString& Message);

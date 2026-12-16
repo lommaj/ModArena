@@ -217,6 +217,16 @@ public:
     // The server chooses the opponent. Keep possession and input on the eliminated pawn.
     UPROPERTY(Replicated) TObjectPtr<AArenaRunner> RespawnFocus;
     bool bFollowingFrag=false;
+    UPROPERTY(Replicated) double FallExpires=0;
+    UPROPERTY(Replicated) FVector_NetQuantizeNormal FallDirection=FVector::ZeroVector;
+    UPROPERTY(Transient) TObjectPtr<AImpactRig> FallRig;
+    double PresentedFall=0;
+    bool bHiddenForFall=false;
+    TOptional<ECollisionEnabled::Type> LiveCollision;
+    void SetOutCollision(bool Out);
+    void UpdateFall(const AArenaState* State);
+    void ClearFall();
+    virtual void EndPlay(const EEndPlayReason::Type Reason) override;
     bool CanFollowFrag(const AArenaRunner* Target,const AArenaState* State) const;
     void UpdateRespawnView(APlayerController* PC,const AArenaState* State);
     virtual void CalcCamera(float DeltaTime,FMinimalViewInfo& OutResult) override;

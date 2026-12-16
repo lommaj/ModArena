@@ -9,6 +9,7 @@
 #include "Net/UnrealNetwork.h"
 #if WITH_EDITOR
 #include "UnrealClient.h"
+#include "Components/CapsuleComponent.h"
 #endif
 
 ASaltRunMode::ASaltRunMode()
@@ -180,7 +181,19 @@ void ASaltRunner::Tick(float Dt)
         if(CheckGear) UpdateViewModel(State,Dt);
         const bool Inspect=(Health<=0 && !bProofAck && (State->Notice=="salt-watch" || State->Notice=="salt-return")) ||
             (Health>0 && bProofAck && State->Notice=="salt-resume");
-        if(CheckGear && Inspect && !VerifySpectatorGear(Focus,State)) return;
+        if(CheckGear && Inspect){
+            if(Health<=0 && (!bHiddenForFall || GetCapsuleComponent()->IsCollisionEnabled())) return;
+            if(Health>0 && (bHiddenForFall || FallRig || !GetCapsuleComponent()->IsCollisionEnabled())) return;
+            if(State->Notice=="salt-watch" && (!FallRig || !FallRig->Fallen)) return;
+            if(State->Notice=="salt-return" && (FallRig || FallExpires!=0)) return;
+            if(!VerifySpectatorGear(Focus,State)) return;
+            UE_LOG(LogTemp,Display,TEXT("SESSION salt body %s hidden=%d collision=%d rig=%d"),
+                *State->Notice,int32(bHiddenForFall),int32(GetCapsuleComponent()->IsCollisionEnabled()),int32(FallRig!=nullptr));
+        }
+        if(CheckGear && State->Notice=="salt-leave" && Health<=0 && bProofAck){
+            if(FallRig || State->GetServerWorldTimeSeconds()<FallExpires || !bHiddenForFall || !FallExpires) return;
+            UE_LOG(LogTemp,Display,TEXT("SESSION salt body expired before departure"));
+        }
 #endif
         const bool Replacement=FParse::Param(FCommandLine::Get(),TEXT("ReturnProof"));
         if(State->Notice=="salt-watch" && Health<=0 && PC->GetViewTarget()!=this && !bProofAck){
@@ -196,7 +209,7 @@ void ASaltRunner::Tick(float Dt)
             UE_LOG(LogTemp,Display,TEXT("SESSION salt replacement spectating"));
             ServerProofAck(); bProofAck=true;
         }
-        if(State->Notice=="salt-resume" && Replacement && bProofAck && Health==100 &&
+        if(State->Notice=="salt-resume" && Replacement && bProofAck && Health==100 && Credits==4 &&
            State->Round==2 && Kit==0 && PC->GetViewTarget()==this){
             UE_LOG(LogTemp,Display,TEXT("SESSION salt player camera restored"));
             ServerProofAck(); bProofAck=false;
@@ -284,6 +297,7 @@ void ASaltRunMode::PhaseEntered(const FArenaFlowState& Flow)
         for(auto& P:Players){
             auto* Salt=CastChecked<ASaltRunner>(P.Get());
             Salt->Credits=4;
+            Salt->bPlayedRound=false;
             ResetModeEffects(Salt,false);
             if(auto* Card=P->Scorecard()){
                 Card->Frags=Card->Deaths=0;
@@ -299,6 +313,7 @@ void ASaltRunMode::PhaseEntered(const FArenaFlowState& Flow)
         if(Match->PaneBroken){Match->PaneBroken=false; Match->OnPane(); PaneReset=0;}
         for(auto& P:Players){
             auto* Salt=CastChecked<ASaltRunner>(P.Get());
+            Salt->bPlayedRound=false;
             if(Flow.Previous!="RoundEnd" || Salt->Health<=0) ResetModeEffects(Salt,false);
             Salt->bCarriedKit=Salt->Kit!=0;
             if(Salt->bCarriedKit) Record(TEXT("salt.retained"),Salt,Salt->Kit);
@@ -307,7 +322,12 @@ void ASaltRunMode::PhaseEntered(const FArenaFlowState& Flow)
             Salt->ForceNetUpdate();
         }
     }else if(Flow.Phase=="Live"){
-        for(auto& P:Players) ResetRunner(P);
+        for(auto& P:Players){
+            ResetRunner(P);
+            auto* Salt=CastChecked<ASaltRunner>(P.Get());
+            const auto* Card=Salt->Scorecard();
+            Salt->bPlayedRound=Card && !Card->IsOnlyASpectator() && FMath::IsWithinInclusive(Card->Team,0,1);
+        }
     }
 }
 
@@ -323,8 +343,13 @@ void ASaltRunMode::AwardSide(int32 Winner)
         if(!P->Scorecard()) continue;
         auto* Salt=CastChecked<ASaltRunner>(P.Get());
         const bool Won=Salt->Scorecard()->Team==Winner;
-        Salt->Credits=FMath::Min(10,Salt->Credits+(Won?4:2));
-        Record(TEXT("salt.credits"),Salt,Salt->Credits);
+        // Eliminated players still earn their result. A new spectator never
+        // inherits the departing participant's eligibility or payout.
+        if(Salt->bPlayedRound){
+            Salt->bPlayedRound=false;
+            Salt->Credits=FMath::Min(10,Salt->Credits+(Won?4:2));
+            Record(TEXT("salt.credits"),Salt,Salt->Credits);
+        }
         if(Won && !Awarded){ScoreTeam(Salt);Awarded=true;}
     }
 }
@@ -568,7 +593,10 @@ bool ASaltRunMode::CheckTeamRules(AArenaRunner* A,AArenaRunner* B)
     if(Rival->Health!=85 || Rival->Armor || Rival->Kit!=2 || Buyer->Armor!=15) return false;
     HurtPlayer(B,120,A);
     if(Rival->Health || Rival->Armor || Rival->Kit || Rival->bCarriedKit) return false;
+    const int32 BeforeLoss=Rival->Credits;
     AdvanceMode(.1f);
+    if(BeforeLoss!=0 || Rival->Credits!=2) return false;
+    UE_LOG(LogTemp,Display,TEXT("SESSION salt eliminated participant credits=0->2"));
     UE_LOG(LogTemp,Display,TEXT("SESSION salt economy verified carry=15 duplicate=0 lobby=reset elimination=cleared"));
     return Match->Winner==0 && Match->TeamScores.X==2 && !AllowRespawn() && !SignalPhase("StartGame");
 }
@@ -579,7 +607,10 @@ void ASaltRunMode::HandleStartingNewPlayer_Implementation(APlayerController* PC)
     if(Match && PC && (Board()->Flow.Phase=="Live" || Board()->Flow.Phase=="RoundEnd" || Match->Winner>=0)){
         // Joining mid-round grants no extra life. Watch the team until the next buy phase.
         if(auto* P=Cast<ASaltRunner>(PC->GetPawn())){
+            // AddRunner may have advanced a pending Buy deadline during this join.
+            P->bPlayedRound=false;
             P->Health=0;
+            P->SetOutCollision(true);
             P->GetCharacterMovement()->DisableMovement();
             P->ForceNetUpdate();
         }
@@ -617,12 +648,22 @@ void ASaltRunMode::RunHandoff()
             Late->Scorecard()->Team!=0 || Match->PlayerArray.Num()!=3) UE_LOG(LogTemp,Error,TEXT("SESSION salt late join"));
         Late->bProofAck=false;
         AdvanceLifecycle(Board()->Flow.Deadline);
+        if(Board()->Flow.Phase!="RoundEnd" || Late->Credits!=4)
+            UE_LOG(LogTemp,Error,TEXT("SESSION salt spectator received a payout"));
         AdvanceLifecycle(Board()->Flow.Deadline);
+        if(Board()->Flow.Phase!="Buy" || Late->Credits!=4)
+            UE_LOG(LogTemp,Error,TEXT("SESSION salt replacement opening balance"));
         Match->Notice=TEXT("salt-resume");
         ProofPhase=4;
     }else if(ProofPhase==4 && Players.Num()==3 && Players[2]->bProofAck){
         AdvanceLifecycle(Board()->Flow.Deadline);
         AdvanceLifecycle(Board()->Flow.Deadline);
+        const auto* Late=CastChecked<ASaltRunner>(Players[2].Get());
+        if(Board()->Flow.Phase!="RoundEnd" || Late->Credits!=8){
+            UE_LOG(LogTemp,Error,TEXT("SESSION salt replacement first earned round"));
+        }else{
+            UE_LOG(LogTemp,Display,TEXT("SESSION salt spectator credits=4 first earned balance=8"));
+        }
         AdvanceLifecycle(Board()->Flow.Deadline);
         AdvanceLifecycle(Board()->Flow.Deadline);
         HurtPlayer(Players[0],100,Players[2]);

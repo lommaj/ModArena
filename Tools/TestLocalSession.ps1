@@ -146,6 +146,10 @@ try {
         }
     }
     if($Mode -eq 'SALTRUN'){
+        if(!$ServerBinary){
+            $payoutProof=if($Handoff){'SESSION salt spectator credits=4 first earned balance=8'}else{'SESSION salt eliminated participant credits=0->2'}
+            if(!(Select-String -SimpleMatch $payoutProof $logs[0] -Quiet)){throw "Missing $payoutProof"}
+        }
         if(!$ServerBinary -and !$Handoff -and
             !(Select-String 'SESSION salt economy verified carry=15 duplicate=0 lobby=reset elimination=cleared' $logs[0] -Quiet)){
             throw 'Missing shop economy checks'
@@ -161,7 +165,13 @@ try {
             if(!(Select-String 'SESSION salt gear teammate-prism bodies=1 hands=1' $log -Quiet)){throw "Missing spectator gear in $log"}
         }
         if(!(Select-String 'SESSION salt gear own-spark bodies=1 hands=1' $logs[4] -Quiet)){throw 'Missing restored gear'}
-        Write-Output 'Salt Run verified teammate Prism for departing and replacement players and restored own Spark.'
+        foreach($line in 'salt-watch hidden=1 collision=0 rig=1','expired before departure'){
+            if(!(Select-String "SESSION salt body $line" $leaver[0] -Quiet)){throw "Missing fall evidence $line"}
+        }
+        foreach($line in 'salt-return hidden=1 collision=0 rig=0','salt-resume hidden=0 collision=1 rig=0'){
+            if(!(Select-String "SESSION salt body $line" $logs[4] -Quiet)){throw "Missing spectator evidence $line"}
+        }
+        Write-Output 'Salt Run verified fall expiry, an inactive replacement, teammate Prism and a playable Spark respawn.'
     }
     if($SaltExitProof){
         foreach($log in $logs[1..($logs.Count-1)]){
@@ -175,8 +185,11 @@ try {
             $mask=@(Get-Content -LiteralPath "$serverSaved\Stats\$id.jsonl"|ConvertFrom-Json|Where-Object event -eq 'rules.switches')
             if($mask.Count -ne 1 -or $mask[0].value -ne $Switches){throw 'Round report disagrees with host switches'}
         }
-        if(!$ServerBinary -and !$Handoff -and $Mode -eq 'SALTRUN'){
+        if(!$ServerBinary -and $Mode -eq 'SALTRUN'){
             $receipts=@(Get-Content -LiteralPath "$serverSaved\Stats\$id.jsonl"|ConvertFrom-Json)
+            & "$PSScriptRoot\TestSaltPayout.ps1" -Rows $receipts -Handoff:$Handoff
+        }
+        if(!$ServerBinary -and !$Handoff -and $Mode -eq 'SALTRUN'){
             $joins=@($receipts|Where-Object event -eq participant.join)
             $armor=@($receipts|Where-Object event -eq salt.armor)
             $loss=@($receipts|Where-Object event -eq impact.armor)

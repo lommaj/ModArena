@@ -11,11 +11,13 @@ param(
     [ValidateRange(20,600)][int]$TimeoutSeconds=100,
     [switch]$ActionAudio,
     [switch]$LateJoin,
+    [switch]$FallFilm,
     [switch]$Circuit
 )
 $ErrorActionPreference='Stop'
 if($ActionAudio -and ($Delayed -or ($LateJoin -and !$Circuit))){throw 'Exact sound counts require clean transport. Late audio is supported with -Circuit.'}
 if($LateJoin -and !$PSBoundParameters.ContainsKey('TimeoutSeconds')){$TimeoutSeconds=150}
+if($FallFilm -and (!$Circuit -or !$LateJoin -or $Delayed -or $ActionAudio)){throw 'Fall film requires a clean, silent Circuit late-join run'}
 $catalog=if($Circuit){'circuit'}else{'arena'}
 $gameClass=if($Circuit){'CircuitMode'}else{'ArenaMode'}
 $playlist=if($Circuit){'DM'}else{'TDM'}
@@ -59,12 +61,24 @@ function Start-GearPeer([string]$Role,[int]$WatchId=-1){
     }
     if($ActionAudio){$argsList+='-ActionAudioProof'}
     if($Circuit){$argsList+='-GearCircuit'}
+    if($FallFilm){
+        $argsList+='-FallFilm'
+        if($Role -eq 'first'){
+            $argsList+=@("-FallTake=$(Split-Path $run -Leaf)",'-RenderOffscreen','-windowed','-ForceRes','-ResX=1280','-ResY=720')
+        }
+    }
     if($Delayed){$argsList+=@('-PktLag=60','-PktLagVariance=20','-PktLoss=2')}
     foreach($arg in @($uproject)+$argsList+@(
         '-GearProof','-NoMessaging','-ini:EditorPerProjectUserSettings:[/Script/ModelContextProtocol.ModelContextProtocolSettings]:bAutoStartServer=False','-DisablePlugins=ModelContextProtocol','-nullrhi','-nosound','-unattended','-NoSteam','-NoShaderCompile',
         '-NoSplash','-NoLiveCoding','-MULTIHOME=127.0.0.1','-nop4','-ExecCmds=t.MaxFPS 60',
         "-UserDir=$run\$Role",'-FORCELOGFLUSH',"-AbsLog=$log"
-    )){ $start.ArgumentList.Add($arg) }
+    )){
+        if($FallFilm -and $Role -eq 'first'){
+            if($arg -in '-nullrhi','-NoShaderCompile'){continue}
+            if($arg -eq '-ExecCmds=t.MaxFPS 60'){$arg='-ExecCmds=t.MaxFPS 30'}
+        }
+        $start.ArgumentList.Add($arg)
+    }
     $process=[Diagnostics.Process]::Start($start)
     $owned[$Role]=@{Process=$process; Path=$log}
     Write-Host "Started $Role (PID $($process.Id))"
@@ -128,7 +142,13 @@ function Confirm-GearEvidence {
             if($observed -cne $expected){throw "Expected $expected, got $observed"}
         }
         $respawn=$checks[$checks.Count-1].Index
-        if($role -ne 'server'){
+        if($role -eq 'server'){
+            if($text -match 'ROOK dressed|GEAR fall rig='){throw 'Dedicated host performed cosmetic work'}
+        }else{
+            $fall=if($role -eq 'late'){'reduced=1 soft=0 detached=0'}else{'reduced=0 soft=8 detached=1'}
+            if([regex]::Matches($text,'GEAR fall rig=').Count -ne 1 -or !$text.Contains("GEAR fall rig=SK_RookSleeves $fall")){
+                throw "Expected one matching local Rook fall on $role"
+            }
             $death=$text.IndexOf("GEAR $role death hand=0 collectors=0")
             $respawn=$text.IndexOf("GEAR $role respawn hand=1 collectors=1 slot=0")
             if($death -le $checks[$checks.Count-1].Index -or $respawn -le $death){throw "Missing $role attachment teardown or clean respawn"}
@@ -212,6 +232,9 @@ function Confirm-GearEvidence {
         $frags=@($events|Where-Object event -eq 'score.frags')
         if($frags.Count -ne 1 -or $frags[0].actor -ne $joins[1].actor -or $frags[0].seq -le $deaths[0].seq -or
            $frags[0].seq -ge $spawn[0].seq){throw 'Follow target did not score the frag'}
+        if($FallFilm -and !$ownerLog.Contains("HUD_WATCH viewer=$($joins[0].actor) target=$($joins[1].actor) high=0 caption=WATCHING  Orion    /    RESPAWNING")){
+            throw 'Did not see a matching spectator banner in the rendered viewport'
+        }
         $report.follow=[ordered]@{actor=$frags[0].actor;fragSeq=$frags[0].seq;item=$records[1];restored=$true}
     }
     if($Circuit -and $ActionAudio){$report.remaining=$counts}

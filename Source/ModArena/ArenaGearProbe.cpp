@@ -3,9 +3,12 @@
 #if WITH_EDITOR
 #include "ArenaMode.h"
 #include "ArenaCatalog.h"
+#include "GoreLab.h"
+#include "Engine/SkeletalMesh.h"
 #include "Camera/CameraComponent.h"
 #include "Camera/PlayerCameraManager.h"
 #include "Components/SkeletalMeshComponent.h"
+#include "Components/CapsuleComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
@@ -13,6 +16,9 @@
 #include "InputKeyEventArgs.h"
 #include "ProceduralMeshComponent.h"
 #include "UObject/Package.h"
+#include "UnrealClient.h"
+#include "Engine/GameViewportClient.h"
+#include "Misc/FileHelper.h"
 
 namespace ArenaGearProbe
 {
@@ -74,11 +80,38 @@ struct FArenaGearProbe
     float Age=0;
     uint32 Life=0;
     FKey Held;
+    TWeakObjectPtr<AImpactRig> SeenFall;
+    bool Staged=false;
+    int32 FilmFrames[3]={};
+    FString PendingFrame;
+    FDelegateHandle Capture;
+    ~FArenaGearProbe(){
+        if(Capture.IsValid()) UGameViewportClient::OnScreenshotCaptured().Remove(Capture);
+    }
+    void FilmFrame(const FString& Path){
+        if(!Capture.IsValid()){
+            // Skip PNG compression on the game thread. The real server clock
+            // keeps advancing throughout the 1.2 second camera handoff.
+            Capture=UGameViewportClient::OnScreenshotCaptured().AddLambda(
+                [this](int32 Width,int32 Height,const TArray<FColor>& Pixels){
+                    if(PendingFrame.IsEmpty()) return;
+                    if(Width!=1280 || Height!=720 || Pixels.Num()!=1280*720 ||
+                       !FFileHelper::SaveArrayToFile(MakeArrayView(reinterpret_cast<const uint8*>(Pixels.GetData()),
+                            Pixels.Num()*int32(sizeof(FColor))),*PendingFrame)){
+                        UE_LOG(LogTemp,Error,TEXT("GEAR failed recording viewport"));
+                    }
+                    PendingFrame.Reset();
+                });
+        }
+        PendingFrame=Path;
+        FScreenshotRequest::RequestScreenshot(false);
+    }
 };
 
 void UArenaGearPool::CheckGear(AArenaState* State,float Dt)
 {
     const bool Circuit=ArenaCatalog::IsCircuit(State);
+    const bool Film=Circuit && FParse::Param(FCommandLine::Get(),TEXT("FallFilm"));
     const auto* Catalog=Circuit?ArenaCatalog::Circuit:ArenaCatalog::Base;
     if(!Probe){
         Probe=MakeShared<FArenaGearProbe>();
@@ -260,18 +293,43 @@ void UArenaGearPool::CheckGear(AArenaState* State,float Dt)
             if(Circuit){
                 if(Second.Ack<12) return;
                 if(Second.Selected!=1 || GB->Equipped!=1) return Fail(TEXT("observer missing Loop"));
+                if(Film){
+                    if(!Probe->Staged){
+                        Probe->Staged=true;
+                        State->Notice.Reset();
+                        State->ForceNetUpdate();
+                        A->Scorecard()->SetPlayerName(TEXT("Lyra"));
+                        B->Scorecard()->SetPlayerName(TEXT("Orion"));
+                        auto Face=[&](AArenaRunner* P,FVector At,double Yaw){
+                            Move(P,At);
+                            auto* PC=CastChecked<APlayerController>(P->GetController());
+                            FRotator Angle(-16.,Yaw,0.);
+                            PC->SetControlRotation(Angle);
+                            PC->ClientSetRotation(Angle,true);
+                            P->ForceNetUpdate();
+                        };
+                        Face(A,{-710,0,92},0);
+                        Face(B,{-400,0,92},180);
+                        Probe->Age=0;
+                    }
+                    if(Probe->Age<2.2f) return;
+                }
                 A->LastAccepted=State->GetWorld()->GetTimeSeconds()+5;
             }
             State->Notice.Reset();
             Mode->HurtPlayer(A,100,Circuit?B:nullptr);
+            if(A->GetCapsuleComponent()->IsCollisionEnabled()) return Fail(TEXT("dedicated body blocks after death"));
+            if(A->FallRig || A->FallExpires<=0) return Fail(TEXT("dedicated fall marker"));
             if(A->Health || First.Owned!=1 || First.Selected || First.Life==Probe->Life){
                 Fail(TEXT("death reset"));return;
             }
             Step=10;
             break;
         case 10:
+            if(A->FallRig || (A->Health>0 && A->FallExpires!=0)) return Fail(TEXT("dedicated fall renderer"));
             if(First.Ack>(Circuit?1u:0u)) return Fail(TEXT("prior-life request accepted"));
             if(A->Health<=0) return;
+            if(!A->GetCapsuleComponent()->IsCollisionEnabled()) return Fail(TEXT("dedicated spawn collision"));
             if(Circuit && A->LastAccepted>State->GetWorld()->GetTimeSeconds()) return Fail(TEXT("cooldown crossed lives"));
             if(First.Owned!=1 || First.Selected || First.Previous || Second.Owned!=3){
                 Fail(TEXT("respawn inventory"));return;
@@ -281,6 +339,7 @@ void UArenaGearPool::CheckGear(AArenaState* State,float Dt)
                 // the owner onto the replenished Vault. Each peer acknowledges
                 // by requesting an unavailable slot on its own inventory.
                 if(First.Ack!=1 || Second.Ack!=13 || (GC && GC->Inventory.Ack!=3)) return;
+                if(Film && Probe->Age<5.2f) return;
                 Move(A,Pickup(2));
                 Step=11;
                 return;
@@ -303,6 +362,31 @@ void UArenaGearPool::CheckGear(AArenaState* State,float Dt)
     auto* PC=GetWorld()->GetFirstPlayerController();
     auto* Hero=PC?Cast<AArenaRunner>(PC->GetPawn()):nullptr;
     if(!Hero || !Hero->Scorecard()) return;
+    const bool Reduced=Probe->LateOwner!=INDEX_NONE;
+    Hero->bReduced=Reduced;
+    Hero->EffectsPreset=Reduced?0:2;
+    auto Fell=[&](AArenaRunner* Pawn){
+        if(!Pawn || Pawn->Health>0 || Pawn->GetCapsuleComponent()->IsCollisionEnabled() || !Pawn->bHiddenForFall || !Pawn->GetMesh()->bHiddenInGame ||
+           !IsValid(Pawn->FallRig) || !Pawn->FallRig->Fallen) return false;
+        auto* Rig=Pawn->FallRig.Get();
+        auto* Body=Rig->Body.Get();
+        if(!Body || !Body->GetSkeletalMeshAsset() || Body->GetSkeletalMeshAsset()->GetFName()!=TEXT("SK_RookSleeves") ||
+           !Body->IsSimulatingPhysics() || Body->GetCollisionResponseToChannel(ECC_Pawn)!=ECR_Ignore ||
+           Body->GetCollisionResponseToChannel(ECC_Visibility)!=ECR_Ignore ||
+           Rig->SoftPieces.Num()!=(Reduced?0:8) || Rig->Removed.Num()!=(Reduced?0:1) ||
+           Rig->Flying.Num()!=(Reduced?0:1)) return false;
+        Pawn->UpdateFall(State);
+        if(Pawn->FallRig!=Rig) return false;
+        if(!Probe->SeenFall.IsValid()){
+            Probe->SeenFall=Rig;
+            UE_LOG(LogTemp,Display,TEXT("GEAR fall rig=SK_RookSleeves reduced=%d soft=%d detached=%d"),int32(Reduced),Rig->SoftPieces.Num(),Rig->Removed.Num());
+        }
+        return Probe->SeenFall.Get()==Rig;
+    };
+    auto Restored=[&](AArenaRunner* Pawn){
+        return Pawn && Pawn->Health>0 && Pawn->GetCapsuleComponent()->IsCollisionEnabled() && !Pawn->bHiddenForFall && !Pawn->GetMesh()->bHiddenInGame &&
+            !Pawn->FallRig && Pawn->FallExpires==0 && !Probe->SeenFall.IsValid();
+    };
     auto* Mine=Hero->FindComponentByClass<UArenaGear>();
     if(!Mine || !Mine->Inventory.Life) return;
     // Preserve the existing peer when PlayerArray grows. A joining observer
@@ -350,13 +434,13 @@ void UArenaGearPool::CheckGear(AArenaState* State,float Dt)
             ++Step;
             break;
         case 2:
-            if(Other->Health>0 || Peer->Equipped ||
+            if(!Fell(Other) || Peer->Equipped ||
                !ArenaGearProbe::CheckHand(Other,Peer->Attachment.Get(),INDEX_NONE,Catalog)) return;
             UE_LOG(LogTemp,Display,TEXT("GEAR late death hand=0 collectors=0"));
             Step=3;
             break;
         case 3:
-            if(Other->Health<=0 || Bag.Ack!=2 || !Wears(Peer,0)) return;
+            if(!Restored(Other) || Bag.Ack!=2 || !Wears(Peer,0)) return;
             UE_LOG(LogTemp,Display,TEXT("GEAR late respawn hand=1 collectors=1 slot=0"));
             if(Circuit){Mine->ServerSelect(2,Bag.Life,++Mine->RequestId); Step=4; return;}
             UE_LOG(LogTemp,Display,TEXT("GEAR late passed"));
@@ -370,6 +454,19 @@ void UArenaGearPool::CheckGear(AArenaState* State,float Dt)
             break;
         }
     }else if(FParse::Param(FCommandLine::Get(),TEXT("GearFirst"))){
+        if(Film && Step>=7 && Step<=9 && State->Notice.IsEmpty() && (Step!=9 || Bag.Owned!=5)){
+            FString Id;
+            FGuid Token;
+            if(!FParse::Value(FCommandLine::Get(),TEXT("FallTake="),Id) || Id.Len()!=32 ||
+               !FGuid::ParseExact(Id,EGuidFormats::Digits,Token)) return Fail(TEXT("film identifier"));
+            const int32 Part=Hero->Health<=0?1:Step<=7?0:2;
+            if(Part!=1 || PC->GetViewTarget()==Peer->GetOwner()){
+                const int32 N=Probe->FilmFrames[Part]++;
+                if(N>300) return Fail(TEXT("film overrun"));
+                auto Name=FString::Printf(TEXT("Take%d-%04d.bgra"),Part,N);
+                Probe->FilmFrame(FPaths::ConvertRelativePathToFull(FPaths::ProjectDir()/TEXT("Saved/Gear")/Id/Name));
+            }
+        }
         switch(Step){
         case 0:
             if(Bag.Owned!=3 || (Available&2) || !Mine->Attachment.IsValid() || !Peer->Attachment.IsValid()) return;
@@ -418,7 +515,7 @@ void UArenaGearPool::CheckGear(AArenaState* State,float Dt)
             Step=7;
             break;
         case 7:
-            if(Hero->Health>0 || Bag.Life==Probe->Life ||
+            if(!Fell(Hero) || Bag.Life==Probe->Life ||
                !ArenaGearProbe::CheckHand(Hero,Mine->Attachment.Get(),INDEX_NONE,Catalog)) return;
             if(Bag.Owned!=1 || Mine->DisplaySlot()!=0){Fail(TEXT("death display"));return;}
             if(Circuit){
@@ -434,7 +531,7 @@ void UArenaGearPool::CheckGear(AArenaState* State,float Dt)
             Step=8;
             break;
         case 8:
-            if(Hero->Health<=0 || !Wears(Mine,0)) return;
+            if(!Restored(Hero) || !Wears(Mine,0)) return;
             // Health and inventory can replicate on different frames. Wait
             // for both resets (death and spawn) before acknowledging this life.
             if(Circuit && (Bag.Life!=Probe->Life+2 || Hero->RespawnFocus || PC->GetViewTarget()!=Hero ||
@@ -491,13 +588,13 @@ void UArenaGearPool::CheckGear(AArenaState* State,float Dt)
                 return;
             }
             auto* Other=CastChecked<AArenaRunner>(Peer->GetOwner());
-            if(Other->Health>0 || Bag.Owned!=3 || Peer->Equipped ||
+            if(!Fell(Other) || Bag.Owned!=3 || Peer->Equipped ||
                !ArenaGearProbe::CheckHand(Other,Peer->Attachment.Get(),INDEX_NONE,Catalog)) return;
             UE_LOG(LogTemp,Display,TEXT("GEAR observer death hand=0 collectors=0"));
             Step=4;
             break;}
         case 4:
-            if(CastChecked<AArenaRunner>(Peer->GetOwner())->Health<=0 || !Wears(Peer,0)) return;
+            if(!Restored(CastChecked<AArenaRunner>(Peer->GetOwner())) || !Wears(Peer,0)) return;
             if(Bag.Owned!=3 || Bag.Selected!=int32(Circuit) || Mine->Equipped!=int32(Circuit) ||
                Bag.Ack!=(Circuit?12u:11u)) return Fail(TEXT("observer inventory after respawn"));
             UE_LOG(LogTemp,Display,TEXT("GEAR observer respawn hand=1 collectors=1 slot=0"));

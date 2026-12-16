@@ -132,6 +132,7 @@ void AArenaMode::ResetRunner(AArenaRunner* P)
     Record(TEXT("participant.spawn"),P);
     if(auto* Card=P->Scorecard()) Card->FeedAfter=Match->LastAnnouncement;
     P->RespawnFocus=nullptr;
+    P->FallExpires=0;
     P->Health=100;
     UArenaGear::ResetFor(P);
     P->Grace=1.f;
@@ -141,6 +142,7 @@ void AArenaMode::ResetRunner(AArenaRunner* P)
     P->GetCharacterMovement()->StopMovementImmediately();
     P->GetCharacterMovement()->SetMovementMode(MOVE_Falling);
     P->SetActorLocation(Home,false,nullptr,ETeleportType::TeleportPhysics);
+    P->SetOutCollision(false);
     ResetModeEffects(P,true);
     const FRotator Facing(-4,(Alternate?Home.X>0:Side!=0)?180.:0.,0);
     if(auto* PC=Cast<APlayerController>(P->GetController())){
@@ -189,6 +191,11 @@ void AArenaMode::HurtPlayer(AArenaRunner* P,int32 Damage,AArenaRunner* Attacker)
     Record(TEXT("score.deaths"),P,P->Scorecard()->Deaths);
     P->GetCharacterMovement()->DisableMovement();
     P->Respawn=1.2f;
+    if(Match->bFromLobby){
+        P->SetOutCollision(true);
+        P->FallExpires=Match->GetServerWorldTimeSeconds()+6.;
+        P->FallDirection=IsValid(Attacker)?(P->GetActorLocation()-Attacker->GetActorLocation()).GetSafeNormal2D():FVector::ZeroVector;
+    }
     if(Attacker && Attacker!=P) Award(Attacker,P->Scorecard()->GetPlayerId());
     P->RespawnFocus=nullptr;
     if(IsValid(Attacker) && Attacker!=P && Attacker->Health>0 && Match->bFromLobby &&
