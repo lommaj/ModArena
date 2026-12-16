@@ -6,26 +6,38 @@ param(
     [string]$EngineRoot="$HOME\Epic Games\UE_5.9",
     [ValidateRange(1024,65535)][int]$Port=17891,
     [ValidateRange(30,300)][int]$TimeoutSeconds=90,
-    [switch]$Inherited
+    [switch]$Inherited,
+    [switch]$CatalogPack
 )
 $ErrorActionPreference='Stop'
+if($Inherited -and $CatalogPack){throw 'Choose either -Inherited or -CatalogPack'}
 if($Inherited -and !$PSBoundParameters.ContainsKey('Port')){$Port=17892}
+if($CatalogPack -and !$PSBoundParameters.ContainsKey('Port')){$Port=17894}
 $root=Split-Path $PSScriptRoot -Parent
 $editor=(Get-Item -LiteralPath "$EngineRoot\Engine\Binaries\Win64\UnrealEditor-Cmd.exe").FullName
 $binary="$root\Binaries\Win64\UnrealEditor-ModArena.dll"
-$fixture="$root\Mods\Fixtures\Drift.profile.json"
+$offerId=if($CatalogPack){'CrestDuel'}else{'Drift'}
+$fixture="$root\Mods\Fixtures\$offerId.profile.json"
 $base="$root\Mods\Foundry.ini"
 $report=[ordered]@{result='incomplete';host="127.0.0.1:$Port";module=(Get-FileHash -LiteralPath $binary).Hash
     fixture=(Get-FileHash -LiteralPath $fixture).Hash;foundry=(Get-FileHash -LiteralPath $base).Hash;cases=@()}
-$mismatch=if($Inherited){'Open Mods for Glide@1.0.0. Retry.'}else{'Open Mods for Drift@1.0.0. Retry.'}
+$mismatch=if($Inherited){'Open Mods for Glide@1.0.0. Retry.'}else{"Open Mods for $offerId@1.0.0. Retry."}
 $unavailable='Community rules unavailable on this host.'
 $body=[IO.File]::ReadAllText($fixture)
 $recipe=$body|ConvertFrom-Json
-if($recipe.id -cne 'Drift' -or $recipe.version -cne '1.0.0' -or $recipe.dependencies.Count -ne 1 -or
+if($recipe.id -cne $offerId -or $recipe.version -cne '1.0.0' -or $recipe.dependencies.Count -ne 1 -or
    $recipe.dependencies[0].id -cne 'Foundry' -or $recipe.dependencies[0].version -cne '1.0.0'){
-    throw 'Expected the Drift 1.0.0 fixture with a Foundry 1.0.0 dependency'
+    throw "Expected the $offerId 1.0.0 fixture with a Foundry 1.0.0 dependency"
 }
-if($Inherited){
+if($CatalogPack){
+    . "$PSScriptRoot\CommunityHost.ps1"
+    if($recipe.api -ne 2 -or $recipe.catalog.version -cne 'arena@1' -or
+       ($recipe.catalog.actions -join ',') -cne 'pulse,fan,burst'){throw 'Unexpected CrestDuel catalog'}
+    $report.chain='foundry@1.0.0 -> community_crestduel@1.0.0'
+    $canonical=@('[Arena]','AirAccel=1.4','BotDelay=2.2','Fov=106','Friction=6','Goal=10','Gravity=2.05',
+        'GroundAccel=11','JumpSpeed=690','Speed=950','Spray=2.25','CatalogMask=7','') -join [char]10
+    $report.expectedRules=[Convert]::ToHexString([Security.Cryptography.MD5]::HashData([Text.Encoding]::ASCII.GetBytes($canonical))).ToLowerInvariant()
+}elseif($Inherited){
     # Every peer has exactly the same leaf. Glide contributes AirAccel and
     # attempts to set Speed, which must be overridden by Drift.
     $leaf=$body.Replace('"Foundry"','"Glide"')
@@ -54,17 +66,43 @@ foreach($path in "$root\Saved",$suite){
 $dir=(New-Item -ItemType Directory -Path "$suite\$(Get-Date -Format yyyyMMdd-HHmmss)-$PID").FullName
 Write-Output "Community admission evidence in $dir"
 
+function Get-AdmissionPack([switch]$Alternate){
+    # Exports exercise the actual review UI. Reuse the host receipt reader
+    # and freeze just the initial recipe and matching receipt in memory.
+    $exports=@(& "$PSScriptRoot\TestCatalogPack.ps1" -EngineRoot $EngineRoot -Export -Alternate:$Alternate)
+    if($exports.Count -ne 1 -or $exports[0] -isnot [string]){throw 'Expected one reviewed export directory'}
+    $plan=Get-ArenaReceiptPlan CrestDuel $exports[0]
+    $mask=if($Alternate){11}else{7}
+    $expected=if($Alternate){$body.Replace('"burst"','"orbit"')}else{$body}
+    $files=$plan.Files
+    if(!$plan.Foundry -or $plan.Catalog -cne 'arena@1' -or $plan.CatalogMask -ne $mask -or
+       $files.Count -ne 2 -or !$files.ContainsKey('CrestDuel.profile.json') -or !$files.ContainsKey('CrestDuel.profile.json.pin') -or
+       [Text.Encoding]::UTF8.GetString($files['CrestDuel.profile.json']) -cne $expected){
+        throw "Unexpected reviewed CrestDuel export for mask $mask"
+    }
+    return $plan
+}
+
 function Start-CommunityPeer([string]$Name,[ValidateSet('Stock','Other','Missing')][string]$Install,[string]$Profile){
     $user=(New-Item -ItemType Directory -Path "$dir\$Name").FullName
     $folder=(New-Item -ItemType Directory -Path "$user\Saved\CommunityMods").FullName
     $drift="$folder\Drift.profile.json"
-    $file=$drift
-    if($Inherited){
+    $file="$folder\$offerId.profile.json"
+    $pinHash=$null
+    if($CatalogPack){
+        if($Install -ne 'Missing'){
+            $plan=$packs[$Install]
+            foreach($key in 'CrestDuel.profile.json','CrestDuel.profile.json.pin'){
+                [IO.File]::WriteAllBytes((Join-Path $folder $key),$plan.Files[$key])
+            }
+            $pinHash=(Get-FileHash -LiteralPath "$file.pin").Hash
+        }
+    }elseif($Inherited){
         [IO.File]::WriteAllText($drift,$leaf,[Text.UTF8Encoding]::new($false))
         $file="$folder\Glide.profile.json"
         if($Install -eq 'Stock'){[IO.File]::WriteAllText($file,$glide,[Text.UTF8Encoding]::new($false))}
     }elseif($Install -eq 'Stock'){[IO.File]::Copy($fixture,$file,$false)}
-    if($Install -eq 'Other'){[IO.File]::WriteAllText($file,$other,[Text.UTF8Encoding]::new($false))}
+    if(!$CatalogPack -and $Install -eq 'Other'){[IO.File]::WriteAllText($file,$other,[Text.UTF8Encoding]::new($false))}
     $hash=if($Install -ne 'Missing'){(Get-FileHash -LiteralPath $file).Hash}
     $leafHash=if($Inherited){(Get-FileHash -LiteralPath $drift).Hash}
     $url=if($Profile){
@@ -78,7 +116,7 @@ function Start-CommunityPeer([string]$Name,[ValidateSet('Stock','Other','Missing
         $options+=@('-server',"-port=$Port",'-HumansOnly','-ArenaMaxPlayers=1')
     }else{
         # CatalogAdmissionProof only exposes the message restored on Setup.
-        $options+=@('-game','-CommunityJoinProof=Drift','-CatalogAdmissionProof',"-ini:GameUserSettings:[ModArena.Identity]:Display=$Name")
+        $options+=@('-game',"-CommunityJoinProof=$offerId",'-CatalogAdmissionProof',"-ini:GameUserSettings:[ModArena.Identity]:Display=$Name")
     }
     $start=[Diagnostics.ProcessStartInfo]::new($editor)
     $start.WorkingDirectory=$root
@@ -88,7 +126,7 @@ function Start-CommunityPeer([string]$Name,[ValidateSet('Stock','Other','Missing
     $start.RedirectStandardOutput=$true
     foreach($option in $options){$start.ArgumentList.Add($option)}
     $child=[Diagnostics.Process]::Start($start)
-    $peer=[pscustomobject]@{Process=$child;Log="$user\Game.log";File=$file;Hash=$hash;Drift=$drift;LeafHash=$leafHash}
+    $peer=[pscustomobject]@{Process=$child;Log="$user\Game.log";File=$file;Hash=$hash;Drift=$drift;LeafHash=$leafHash;PinHash=$pinHash}
     $peers.Add($peer)
     $child.BeginOutputReadLine()
     $peer
@@ -112,12 +150,20 @@ function Stop-CommunityPeer($Peer){
     $null=$peers.Remove($Peer)
     $actual=if(Test-Path -LiteralPath $Peer.File){(Get-FileHash -LiteralPath $Peer.File).Hash}
     if($actual -cne $Peer.Hash){throw "Fixture changed in $($Peer.File)"}
+    if($CatalogPack){
+        $pinFile=$Peer.File+'.pin'
+        $actualPin=if(Test-Path -LiteralPath $pinFile){(Get-FileHash -LiteralPath $pinFile).Hash}
+        $count=@(Get-ChildItem -LiteralPath (Split-Path $Peer.File -Parent) -File -Force).Count
+        if($actualPin -cne $Peer.PinHash -or $count -ne (2*[int][bool]$Peer.Hash)){
+            throw "Unexpected change to reviewed installation in $($Peer.File)"
+        }
+    }
     if($Inherited -and (Get-FileHash -LiteralPath $Peer.Drift).Hash -cne $Peer.LeafHash){throw "Leaf changed in $($Peer.Drift)"}
 }
 
 function Get-CommunityOffer([string]$Text,[string]$Install){
     $requests=[regex]::Matches($Text,'LogNet: Login request: ([^\r\n]+)')
-    if($Inherited -and !$requests.Count){throw 'An inherited login needs a recorded request to verify the dependency pin'}
+    if(($Inherited -or $CatalogPack) -and !$requests.Count){throw 'Expected a recorded request to verify the login pin'}
     if(!$requests.Count){return} # Some builds omit the request line.
     if($requests.Count -ne 1){throw 'Unexpected number of requests for a single connection'}
     $fields=[regex]::Matches($requests[0].Groups[1].Value,'\?ArenaCommunity=([^?\s]*)')
@@ -126,7 +172,7 @@ function Get-CommunityOffer([string]$Text,[string]$Install){
         return
     }
     if($fields.Count -ne 1 -or $fields[0].Groups[1].Value -cnotmatch '^[a-f0-9]{64}$'){
-        throw 'Expected one valid Drift offer in the login request'
+        throw "Expected one valid $offerId offer in the login request"
     }
     $fields[0].Groups[1].Value
 }
@@ -142,9 +188,14 @@ function Test-CommunityRoom([string]$Name,[string]$Profile,[string]$Install,[Sys
     }until($text.Contains("IpNetDriver listening on port $Port") -and $text.Contains('FRONT stage=Room mode=DM arena=PumpHouse'))
     $bound=@(Get-NetUDPEndpoint -OwningProcess $server.Process.Id -LocalPort $Port)
     if($bound.Count -ne 1 -or $bound[0].LocalAddress -ne '127.0.0.1'){throw "Unexpected bind for $Name"}
-    if($Inherited){
-        $report.driftSha256=$server.LeafHash
-        $report.glideSha256=$server.Hash
+    if($Inherited -or $CatalogPack){
+        if($Inherited){
+            $report.driftSha256=$server.LeafHash
+            $report.glideSha256=$server.Hash
+        }else{
+            $report.hostSha256=$server.Hash
+            $report.hostPinSha256=$server.PinHash
+        }
         $active=[regex]::Escape("MOD active $($report.chain) rules=")
         if($text -match 'MOD rejected' -or $text -notmatch "$active([a-f0-9]{32})\b"){
             throw "Host did not resolve the full dependency chain. See $($server.Log)"
@@ -163,7 +214,7 @@ function Test-CommunityRoom([string]$Name,[string]$Profile,[string]$Install,[Sys
     $joined=0
     foreach($case in $Cases.Keys){
         $variant=$Cases[$case]
-        $reason=if($Name -eq 'UnavailableHost'){$unavailable}elseif($Name -eq 'DriftHost' -and $variant -ne 'Stock'){$mismatch}
+        $reason=if($Name -eq 'UnavailableHost'){$unavailable}elseif($Install -eq 'Stock' -and $variant -ne 'Stock'){$mismatch}
         $expected=if($reason){'rejected'}else{'accepted'}
         $offset=$text.Length
         $client=Start-CommunityPeer $case $variant
@@ -205,6 +256,14 @@ function Test-CommunityRoom([string]$Name,[string]$Profile,[string]$Install,[Sys
                 throw "Unexpected Drift or Glide bytes on $case"
             }
         }else{$record.sha256=$client.Hash}
+        if($CatalogPack){
+            $record.pinSha256=$client.PinHash
+            $record.mask=if($variant -ne 'Missing'){$packs[$variant].CatalogMask}
+            if(($client.Hash -ceq $server.Hash) -ne ($variant -eq 'Stock') -or
+               ($client.PinHash -ceq $server.PinHash) -ne ($variant -eq 'Stock')){
+                throw "Unexpected CrestDuel recipe or pin on $case"
+            }
+        }
         $report.cases+=$record
         Write-Output "$Name / $case $expected"
         Stop-CommunityPeer $client
@@ -222,7 +281,15 @@ function Test-CommunityRoom([string]$Name,[string]$Profile,[string]$Install,[Sys
 $peers=[Collections.Generic.List[object]]::new()
 try{
     # The successful login must still get the only seat after both denials.
-    if($Inherited){
+    if($CatalogPack){
+        $packs=@{Stock=Get-AdmissionPack;Other=Get-AdmissionPack -Alternate}
+        if($packs.Stock.Receipt -ceq $packs.Other.Receipt){throw 'Expected different catalog receipts'}
+        Test-CommunityRoom CrestHost Community_CrestDuel Stock ([ordered]@{Missing='Missing';WrongSelection='Other';Matching='Stock'})
+        $missing,$wrong,$stock=$report.cases
+        if($missing.offer -or !$wrong.offer -or !$stock.offer -or $wrong.offer -ceq $stock.offer){
+            throw 'Expected distinct login pins for two selections at the same recipe version'
+        }
+    }elseif($Inherited){
         Test-CommunityRoom DriftHost Community_Drift Stock ([ordered]@{MissingGlide='Missing';WrongAuthor='Other';Matching='Stock'})
         $missing,$wrong,$stock=$report.cases
         if($missing.offer -or !$wrong.offer -or !$stock.offer -or $wrong.offer -ceq $stock.offer){
@@ -246,7 +313,9 @@ try{
     $report|ConvertTo-Json -Depth 5|Set-Content -LiteralPath "$dir\report.json"
 }
 if($report.result -ne 'passed'){throw "Cleanup failed. See $dir"}
-if($Inherited){
+if($CatalogPack){
+    Write-Output "PASS CrestDuel reviewed catalog, missing, different selection and matching admission. See $dir\report.json"
+}elseif($Inherited){
     Write-Output "PASS Drift inherited rules, missing Glide, changed Glide author and matching chain. See $dir\report.json"
 }else{
     Write-Output "PASS Drift matching, missing, wrong-version, missing-host and base-room admission. See $dir\report.json"

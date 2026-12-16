@@ -30,6 +30,14 @@ bool FArenaRules::Load(const FString& Profile,FString* OutCommunityPin,FArenaCom
     UE_LOG(LogTemp,Display,TEXT("MOD active %s"),*Summary);
     FConfigFile Config;
     Config.ProcessInputFileContents(Text,Profile);
+    CatalogMask=FullCatalog;
+    FString MaskText;
+    if(Config.GetString(TEXT("Arena"),TEXT("CatalogMask"),MaskText)){
+        int32 Value=0;
+        if(!Profile.StartsWith(TEXT("Community_")) || !LexTryParseString(Value,*MaskText) ||
+           FString::FromInt(Value)!=MaskText || Value<=1 || Value>=FullCatalog || !(Value&1)) return false;
+        CatalogMask=Value;
+    }
     auto Read=[&](const TCHAR* Name,float& V,float Min,float Max){
         float Value=0;
         if(Config.GetFloat(TEXT("Arena"),Name,Value) && FMath::IsFinite(Value)) V=FMath::Clamp(Value,Min,Max);

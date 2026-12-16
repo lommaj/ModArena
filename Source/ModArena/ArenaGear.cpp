@@ -18,6 +18,7 @@
 namespace ArenaGear
 {
 constexpr int32 Slots=ArenaCatalog::Size;
+static_assert(FArenaRules::FullCatalog==(1u<<Slots)-1);
 constexpr uint16 Shared=(1u<<Slots)-2; // Slot 0 is the permanent starter.
 constexpr uint8 ArmorMax=25;
 constexpr int32 ArmorIndex=Slots-1;
@@ -272,7 +273,7 @@ bool UArenaGearPool::BotDetour(ACharacter* Pawn,FVector& Goal,float Dt,FArenaBot
         if(Rig) Q.AddIgnoredActor(Rig);
         const double RemainingRoute=FVector::Dist2D(At,Goal);
         for(uint8 I=1;I<ArenaGear::Slots;++I){
-            if((Trip.Slot && I!=Trip.Slot) || !(Available&(1<<I)) || Remaining(*DuelBag,I,ArenaCatalog::IsCircuit(S))!=0) continue;
+            if(!S->Rules.AllowsSlot(I) || (Trip.Slot && I!=Trip.Slot) || !(Available&(1<<I)) || Remaining(*DuelBag,I,ArenaCatalog::IsCircuit(S))!=0) continue;
             const FVector Item=ArenaGear::Point(S->Layout,I-1);
             const FVector Delta=Item-At;
             if(FMath::Abs(Delta.Z)>65 || (Delta|Heading)<0 || (Capture && Delta.Size2D()>RemainingRoute)) continue;
@@ -311,8 +312,9 @@ bool UArenaGear::Commit(AArenaRunner* Hero,bool Alternate)
     if(!Gear || !Gear->Equipped) return true;
     auto& Bag=Gear->Inventory;
     const uint8 Slot=Gear->Equipped;
-    if(!Hero->HasAuthority() || Slot>=ArenaGear::Slots || Bag.Selected!=Slot ||
-        !(Bag.Owned&(1<<Slot)) || !ArenaGear::Eligible(Hero,Hero->GetWorld()->GetGameState<AArenaState>())) return false;
+    const auto* Session=Hero->GetWorld()->GetGameState<AArenaState>();
+    if(!Hero->HasAuthority() || !Session || !Session->Rules.AllowsSlot(Slot) || Bag.Selected!=Slot ||
+        !(Bag.Owned&(1<<Slot)) || !ArenaGear::Eligible(Hero,Session)) return false;
     if(!Circuit && !ArenaCatalog::Base[Slot].MaxCharge) return true;
     const bool Charged=ArenaGear::Spend(Bag,Circuit,Alternate);
     Gear->Equipped=Bag.Selected;
@@ -323,7 +325,9 @@ bool UArenaGear::Commit(AArenaRunner* Hero,bool Alternate)
 
 bool UArenaGear::Grant(uint8 Slot)
 {
-    if(!GetOwner()->HasAuthority() || !ArenaGear::Give(Inventory,Slot,ArenaCatalog::IsCircuit(GetWorld()->GetGameState<AArenaState>()))) return false;
+    const auto* S=GetWorld()->GetGameState<AArenaState>();
+    if(!GetOwner()->HasAuthority() || !S || !S->Rules.AllowsSlot(Slot) ||
+       !ArenaGear::Give(Inventory,Slot,ArenaCatalog::IsCircuit(S))) return false;
     ReceiveInventory();
     GetOwner()->ForceNetUpdate();
     return true;
@@ -333,7 +337,8 @@ void UArenaGear::ServerSelect_Implementation(uint8 Slot,uint32 Life,uint32 Reque
 {
     if(Life!=Inventory.Life || Request<=Inventory.Ack) return;
     const auto* Hero=Cast<AArenaRunner>(GetOwner());
-    if(ArenaGear::Eligible(Hero,GetWorld()->GetGameState<AArenaState>()))
+    const auto* S=GetWorld()->GetGameState<AArenaState>();
+    if(S && S->Rules.AllowsSlot(Slot) && ArenaGear::Eligible(Hero,S))
         ArenaGear::Choose(Inventory,Slot);
     Inventory.Ack=Request;
     Equipped=Inventory.Selected;
@@ -368,7 +373,8 @@ void UArenaGear::TickComponent(float Dt,ELevelTick Type,FActorComponentTickFunct
     else if(Key(EKeys::Q)) Slot=Local.Previous;
     else if(Key(EKeys::MouseScrollUp)) Slot=ArenaGear::Cycle(Local,1);
     else if(Key(EKeys::MouseScrollDown)) Slot=ArenaGear::Cycle(Local,-1);
-    if(ArenaGear::Choose(Local,Slot)) ServerSelect(Slot,Local.Life,++RequestId);
+    const auto* S=GetWorld()->GetGameState<AArenaState>();
+    if(S && S->Rules.AllowsSlot(Slot) && ArenaGear::Choose(Local,Slot)) ServerSelect(Slot,Local.Life,++RequestId);
 }
 
 bool UArenaGear::Draw(AArenaHUD* HUD,AArenaRunner* Hero,const AArenaState* State)
@@ -398,9 +404,12 @@ bool UArenaGear::Draw(AArenaHUD* HUD,AArenaRunner* Hero,const AArenaState* State
     }
     const auto* Items=ArenaCatalog::IsCircuit(State)?ArenaCatalog::Circuit:ArenaCatalog::Base;
     HUD->DrawRect(Ink,X,Y,280*S,84*S);
+    const int32 Visible=FMath::CountBits64(uint64(State->Rules.CatalogMask));
+    int32 Drawn=0;
     for(int32 I=0;I<ArenaGear::Slots;++I){
+        if(!State->Rules.AllowsSlot(I)) continue;
         const bool Selected=Gear->Local.Selected==I,Owned=(Gear->Local.Owned&(1<<I))!=0;
-        const float At=X+(7+30*I)*S;
+        const float At=X+(7+15*(ArenaGear::Slots-Visible)+30*Drawn++)*S;
         const auto Color=High?Mint:Items[I].Tint;
         HUD->DrawRect(Selected?Color:FLinearColor(.022f,.036f,.06f),At,Y+8*S,26*S,32*S);
         if(Owned) HUD->DrawRect(Color,At,Y+40*S,26*S,(High?4:2)*S);
@@ -451,7 +460,7 @@ void UArenaGearPool::TickComponent(float Dt,ELevelTick Type,FActorComponentTickF
         const uint16 Before=Available;
         const bool HadArmor=bArmorAvailable;
         if(Live!=Active){
-            Available=Live?ArenaGear::Shared:0;
+            Available=Live?(ArenaGear::Shared&S->Rules.CatalogMask):0;
             bArmorAvailable=Live;
             for(float& Time:Refill) Time=0;
         }
@@ -460,6 +469,8 @@ void UArenaGearPool::TickComponent(float Dt,ELevelTick Type,FActorComponentTickF
             const uint8 Slot=I+1;
             const uint16 Bit=1<<Slot;
             const bool Armor=I==ArenaGear::ArmorIndex;
+            // A disabled pickup is absent, not waiting to respawn. Armor has no catalog slot.
+            if(!Armor && !S->Rules.AllowsSlot(Slot)) continue;
             if(Armor?!bArmorAvailable:!(Available&Bit)){
                 Refill[I]-=Dt;
                 if(Refill[I]>0) continue;
@@ -514,7 +525,8 @@ void UArenaGearPool::TickComponent(float Dt,ELevelTick Type,FActorComponentTickF
 #endif
     if(S->GetNetMode()==NM_DedicatedServer || !S->Alloy) return;
     if(Live && Items.IsEmpty()){
-        for(int32 I=0;I<ArenaGear::ArmorIndex;++I) Items.Add(CreateArenaCore(S,I+1));
+        for(int32 I=0;I<ArenaGear::ArmorIndex;++I)
+            Items.Add(S->Rules.AllowsSlot(I+1)?CreateArenaCore(S,I+1):nullptr);
         ArmorItem=ArenaGear::CreateArmor(S);
     }
     if(ArmorItem){
@@ -529,7 +541,8 @@ void UArenaGearPool::TickComponent(float Dt,ELevelTick Type,FActorComponentTickF
 #endif
     for(int32 I=0;I<Items.Num();++I){
         auto* Part=Items[I].Get();
-        const bool Show=Live && (Available&(2<<I));
+        if(!Part) continue;
+        const bool Show=Live && S->Rules.AllowsSlot(I+1) && (Available&(2<<I));
         if(Show!=Part->IsVisible()) Part->SetVisibility(Show,true);
         if(!Show) continue;
         const float T=S->Elapsed+I*1.75f;

@@ -240,7 +240,7 @@ TArray<FOption> Rows(const AArenaRunner* H)
         Add(Pick,TEXT("Browse"),H->ModIndex<BundledCount?FString(Names[FirstMod+H->ModIndex]):Community(H),true);
         Add(Enable,TEXT("Use selected mod"));
         Add(Disable,TEXT("Restore base game"));
-        Add(Import,TEXT("Paste GitHub link"),TEXT("CTRL + V"));
+        Add(Import,TEXT("Paste link or JSON"),TEXT("CTRL + V"));
         if(H->ModIndex>=BundledCount){
             const FString Current=Community(H);
             Add(Remove,TEXT("Remove local profile"),Current);
@@ -694,7 +694,7 @@ void AArenaHUD::DrawLobby(AArenaRunner* H,const AArenaState* S)
             const int Index=16*B.Page+I;
             if(B.Details.IsValidIndex(Index)) Text(B.Details[Index],810,182+I*32,19,514,White);
         }
-        Text(TEXT("Numeric settings only. No executable code."),810,724,18,514,Mint);
+        Text(TEXT("Rules and built-in items. No executable code."),810,724,18,514,Mint);
         Text(TEXT("LEFT / RIGHT   Review pages       ESC   Cancel"),88,734,17,619,Muted);
         return;
     }
@@ -751,9 +751,9 @@ void AArenaHUD::DrawLobby(AArenaRunner* H,const AArenaState* S)
         Line(TEXT("Current scores will be cleared."),1,Gold);
         Line(TEXT("Guests will need to ready up again."),2,Muted);
     }else if(H->FrontPage==6){
-        Line(TEXT("Copy a public GitHub repository or JSON file link."),0,White);
+        Line(TEXT("Copy a public GitHub link or the JSON recipe itself."),0,White);
         Line(TEXT("Review the profile here before installing it."),1,Muted);
-        Line(TEXT("Only rules data can be installed from a link."),2,Muted);
+        Line(TEXT("Only game rules and built-in item selections."),2,Muted);
         if(H->ModBrowser){
             FString T=H->ModBrowser->Message;
             for(int I=0;I<3 && !T.IsEmpty();++I){Line(T.Left(53),3+I,Gold); T.RightChopInline(FMath::Min(53,T.Len()));}

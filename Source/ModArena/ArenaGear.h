@@ -78,6 +78,9 @@ class UArenaGearPool : public UActorComponent
     GENERATED_BODY()
 public:
     UArenaGearPool();
+#if WITH_EDITOR
+    bool VerifyPack(const AArenaState& S,AArenaRunner& Hero,int32 Mask,bool FirstFrame) const;
+#endif
     bool BotDetour(ACharacter* Pawn,FVector& Goal,float Dt,FArenaBotSupply& Trip,
                    const FArenaGearState* DuelBag=nullptr,const AActor* Rig=nullptr) const;
     void PresentAction(FVector From,int32 SourceId,uint8 Slot,bool Alternate);

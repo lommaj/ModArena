@@ -17,8 +17,9 @@ struct FRevision
     {
         // The installed identity is independent of a machine's upgrade count.
         // Retain the exact encoding of existing standalone and bundled receipts.
-        const FString Prefix=Rules.ParentPin.IsEmpty()?FString(TEXT("rules-v1\n")):
+        FString Prefix=Rules.ParentPin.IsEmpty()?FString(TEXT("rules-v1\n")):
             TEXT("rules-chain-v1\n")+Rules.ParentPin+TEXT("\n");
+        if(Rules.CatalogMask) Prefix=TEXT("catalog-v2\n")+Rules.CatalogSelection+TEXT("\n")+Rules.CatalogDigest+TEXT("\n")+Prefix;
         return Fingerprint(Prefix+Origin+TEXT("\n")+Rules.Ini+TEXT("\n")+Text);
     }
 
@@ -108,6 +109,9 @@ struct FHistory
         }else if(Files.FileExists(*Slot(1)) || Files.FileExists(*Slot(2)) ||
                  !Current.Init(Raw,TEXT("local"),0,Error,Trail) || !Current.Rules.Id.Equals(Id,ESearchCase::IgnoreCase)){
             Error=TEXT("Invalid local recipe or ID does not match filename.");
+            return false;
+        }else if(Current.Rules.CatalogMask){
+            Error=TEXT("Install catalog recipes through Mods to review the selected slots.");
             return false;
         }
         Exists=true;

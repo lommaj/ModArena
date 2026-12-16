@@ -83,7 +83,12 @@ if(!$Local){
             . "$PSScriptRoot\CommunityHost.ps1"
             $recipes=if($PreviewCommunityRoot){$PreviewCommunityRoot}else{Get-ArenaCommunityRoot}
             $plan=Get-ArenaReceiptPlan (Read-Host 'Installed community profile ID from Mods').Trim() $recipes
-            Write-Host 'Numeric rules only. Load order follows. Later profiles override earlier settings.'
+            if($plan.CatalogMask){
+                Write-Host "Equipment from the built-in catalog ($($plan.Catalog)): $($plan.CatalogNames)" -ForegroundColor Yellow
+            }else{
+                Write-Host 'Numeric rules only.'
+            }
+            Write-Host 'Load order follows. Later profiles override earlier settings.'
             if($plan.Foundry){Write-Host 'Foundry@1.0.0  (bundled)'}
             foreach($item in $plan.Items){
                 Write-Host "$($item.Id)@$($item.Version)  /  $($item.Origin)" -ForegroundColor Cyan

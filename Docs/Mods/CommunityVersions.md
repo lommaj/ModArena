@@ -1,6 +1,6 @@
 # Reviewing and restoring a rules profile
 
-Open **Mods** from the lobby with **M**. Copy a public GitHub repository link or the GitHub file page for a JSON recipe. Select **Paste GitHub link** or press **Ctrl+V**. A repository link looks for `modarena.json` at the default branch root.
+Open **Mods** from the lobby with **M**. Copy the recipe text, a public GitHub repository link or the GitHub file page for a JSON recipe. Select **Paste link or JSON** or press **Ctrl+V**. A repository link looks for `modarena.json` at the default branch root.
 
 1. Choose **Review changes** when the fetch finishes. Use the left and right arrows on **Review details** to read the version, author, origin, rights, dependencies, BLAKE3 fingerprints and effective settings. Upgrades and rollbacks show changed settings with the old value first. `default` means the profile leaves that setting to the game. Check any notices about a changed source, author, rights or base profile before you continue.
 2. Select **Install** or **Upgrade** to save the reviewed version. Escape discards the review. An existing ID requires a higher three-part version. A new release never updates a saved installation automatically.

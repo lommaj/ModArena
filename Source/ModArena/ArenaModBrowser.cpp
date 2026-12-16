@@ -1,4 +1,5 @@
 #include "ArenaModBrowser.h"
+#include "ArenaCatalog.h"
 #include "ModManifest.h"
 #include "Dom/JsonObject.h"
 #include "HAL/FileManager.h"
@@ -150,17 +151,55 @@ struct FRecipe
 {
     FString Id,Pin,Author,Rights,Ini,Summary;
     FString Parent,ParentPin;
+    FString CatalogSelection,CatalogDigest;
+    uint16 CatalogMask=0;
     TArray<FBaseReview> Chain;
+
+    bool ReadCatalog(const FJsonObject& Doc,FString& Error)
+    {
+        Error=TEXT("API 2 requires an arena@1 catalog with actions.");
+        const TSharedPtr<FJsonObject>* Catalog=nullptr;
+        const TArray<TSharedPtr<FJsonValue>>* Actions=nullptr;
+        FString CatalogVersion;
+        if(!Doc.TryGetObjectField(TEXT("catalog"),Catalog) || !Catalog || !Catalog->IsValid() ||
+           (*Catalog)->Values.Num()!=2 || !TextField(**Catalog,TEXT("version"),CatalogVersion) ||
+           !CatalogVersion.Equals(TEXT("arena@1"),ESearchCase::CaseSensitive) ||
+           !(*Catalog)->TryGetArrayField(TEXT("actions"),Actions) || !Actions) return false;
+
+        Error=TEXT("Select 2 to 8 different stock actions in order, starting with pulse.");
+        if(Actions->Num()<2 || Actions->Num()>=ArenaCatalog::Size) return false;
+        int32 Next=0;
+        CatalogSelection=CatalogVersion;
+        for(const auto& Item:*Actions){
+            if(!Item.IsValid() || Item->Type!=EJson::String) return false;
+            const FString IdValue=Item->AsString();
+            while(Next<ArenaCatalog::Size && !IdValue.Equals(ArenaCatalog::Base[Next].Action,ESearchCase::CaseSensitive)) ++Next;
+            if(Next==ArenaCatalog::Size || (!CatalogMask && Next!=0)) return false;
+            CatalogMask|=uint16(1u<<Next);
+            CatalogSelection+=TEXT("|")+IdValue;
+            ++Next;
+        }
+        CatalogDigest=ArenaCatalog::Digest(TEXT("arena")).ToLower();
+        if(CatalogDigest.Len()!=64){Error=TEXT("The stock arena catalog is unavailable.");return false;}
+        return true;
+    }
+
     bool Parse(const FString& Text,FString& Error,TArray<FString> Trail={})
     {
-        Error=TEXT("Expected a small API 1 rules recipe with unique fields.");
+        *this=FRecipe{};
+        Error=TEXT("Expected a small API 1 or 2 recipe with unique fields.");
         if(Text.IsEmpty() || Text.Len()>MaxBytes || FTCHARToUTF8(*Text,Text.Len()).Length()>MaxBytes) return false;
         for(TCHAR C:Text) if(!C) return false;
         TMap<FString,FString> Literals;
         if(!ReadTokens(Text,Literals)) return false;
         TSharedPtr<FJsonObject> Doc;
-        if(!FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(Text),Doc) || !Doc || Doc->Values.Num()!=7 ||
-           !Doc->HasTypedField<EJson::Number>(TEXT("api")) || Doc->GetNumberField(TEXT("api"))!=1.) return false;
+        if(!FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(Text),Doc) || !Doc ||
+           !Doc->HasTypedField<EJson::Number>(TEXT("api"))) return false;
+        const double Api=Doc->GetNumberField(TEXT("api"));
+        if(Api==2.){
+            if(!Trail.IsEmpty()){Error=TEXT("Catalog recipes must be the last profile in the chain.");return false;}
+            if(Doc->Values.Num()!=8 || !ReadCatalog(*Doc,Error)) return false;
+        }else if(Api!=1. || Doc->Values.Num()!=7) return false;
         Error=TEXT("Check the profile ID, exact version, author and rights. Built-in IDs are reserved.");
         if(!TextField(*Doc,TEXT("id"),Id) || !SafeId(Id) || !TextField(*Doc,TEXT("version"),Pin) ||
            !Version(Pin) || !TextField(*Doc,TEXT("author"),Author) || !TextField(*Doc,TEXT("rights"),Rights)) return false;
@@ -180,6 +219,12 @@ struct FRecipe
                !Version(Required)) return false;
             FString Base;
             if(!Inherit(Name,Required,Trail,*this,Base,Error)) return false;
+            if(CatalogMask) for(const FBaseReview& Item:Chain){
+                if(!Item.Peer.IsEmpty() && !Item.Managed){
+                    Error=TEXT("Install ")+Item.Identity+TEXT(" through Mods before reviewing a catalog.");
+                    return false;
+                }
+            }
             TArray<FString> Lines;
             Base.ParseIntoArrayLines(Lines);
             for(const auto& Line:Lines){
@@ -216,6 +261,7 @@ struct FRecipe
         Names.Sort();
         Ini=TEXT("[Arena]\n");
         for(const FString& Key:Names) Ini+=Key+TEXT("=")+Rules.FindChecked(Key)+TEXT("\n");
+        if(CatalogMask) Ini+=FString::Printf(TEXT("CatalogMask=%d\n"),int32(CatalogMask));
         Summary+=TEXT("community_")+Id.ToLower()+TEXT("@")+Pin+TEXT(" rules=")+FMD5::HashAnsiString(*Ini);
         Error.Reset();
         return true;
@@ -284,8 +330,12 @@ static FString PeerPin(const FRevision& Revision)
     FString Recipe=Revision.Text.Replace(TEXT("\r\n"),TEXT("\n"));
     Recipe.ReplaceInline(TEXT("\r"),TEXT("\n"));
     Recipe.TrimEndInline();
-    const FString Prefix=Revision.Rules.ParentPin.IsEmpty()?FString(TEXT("ModArena.community.v1\n")):
+    FString Prefix=Revision.Rules.ParentPin.IsEmpty()?FString(TEXT("ModArena.community.v1\n")):
         TEXT("ModArena.community.chain.v1\n")+Revision.Rules.ParentPin+TEXT("\n");
+    if(Revision.Rules.CatalogMask){
+        Prefix=TEXT("ModArena.catalog.v2\n")+Revision.Rules.CatalogSelection+TEXT("\n")+
+            Revision.Rules.CatalogDigest+TEXT("\n")+Prefix;
+    }
     return FRevision::Fingerprint(Prefix+Revision.Rules.Ini+TEXT("\n")+Recipe).ToLower();
 }
 
@@ -524,6 +574,27 @@ void FModBrowser::Stage(const FString& Recipe,const FString& Origin,bool Rollbac
         Details.Add(Line);
     };
     Add(Updating?TEXT("v")+H.Current.Rules.Pin+TEXT("   >   v")+Parsed.Pin:TEXT("Version ")+Parsed.Pin);
+    auto ShowCatalog=[&](const FRecipe& Rules){
+        for(int32 Slot=0;Slot<ArenaCatalog::Size;++Slot){
+            if(!(Rules.CatalogMask & (1u<<Slot))) continue;
+            const auto& Item=ArenaCatalog::Base[Slot];
+            Add(FString::Printf(TEXT("Slot %d   %s   /   %s"),Slot+1,Item.Label,Item.Action));
+        }
+    };
+    if(Updating && H.Current.Rules.CatalogMask && H.Current.Rules.CatalogMask!=Parsed.CatalogMask){
+        Add(TEXT("Previous arena@1 selection"));
+        ShowCatalog(H.Current.Rules);
+        if(!Parsed.CatalogMask) Add(TEXT("Restores all nine stock slots."));
+    }
+    if(Parsed.CatalogMask){
+        Add(TEXT("arena@1   /   DM, TDM and CTF"));
+        Add(TEXT("Only these stock slots will be available"));
+        ShowCatalog(Parsed);
+        Add(TEXT("Uses built-in assets. No code or downloads."));
+        Add(TEXT("Stock catalog   /   BLAKE3"));
+        Add(Parsed.CatalogDigest.Left(32));
+        Add(Parsed.CatalogDigest.Mid(32));
+    }
     if(Updating){
         const FRecipe& InstalledRules=H.Current.Rules;
         if(H.Current.Origin!=Origin) Add(TEXT("Source changed. Previously ")+H.Current.Origin);
@@ -568,9 +639,16 @@ void FModBrowser::Fetch(const FString& Url)
     using namespace CommunityProfiles;
     if(Busy) return;
     Cancel();
+    // Clipboard text follows the same review and receipt flow as a GitHub response.
+    // Local recipes cannot cause a file read or a network fetch.
+    if(Url.StartsWith(TEXT("{"))){
+        Stage(Url,TEXT("local"));
+        ReviewReady=false;
+        return;
+    }
     FString Raw;
     if(!RawUrl(Url,Raw)){
-        Message=TEXT("Paste a public https://github.com/owner/repo link or a GitHub blob JSON link.");
+        Message=TEXT("Paste a public GitHub link or copy the contents of a JSON recipe.");
         return;
     }
 #if WITH_EDITOR
@@ -769,7 +847,8 @@ bool FModBrowserTest::RunTest(const FString& Parameters)
         Browser->Stage(Data);
         TestTrue(Label,Browser->PendingId.IsEmpty() && !Browser->Message.IsEmpty());
     };
-    Reject(TEXT("unsupported API"),Minimal.Replace(TEXT("\"api\":1"),TEXT("\"api\":2")));
+    Reject(TEXT("unsupported API"),Minimal.Replace(TEXT("\"api\":1"),TEXT("\"api\":3")));
+    Reject(TEXT("API 2 needs a catalog"),Minimal.Replace(TEXT("\"api\":1"),TEXT("\"api\":2")));
     Reject(TEXT("duplicate fields"),Minimal.Replace(TEXT("\"Goal\":1"),TEXT("\"Goal\":4,\"Goal\":1")));
     Reject(TEXT("native payload"),Minimal.Replace(TEXT("\"Goal\":1"),TEXT("\"dll\":\"plugin.dll\"")));
     Reject(TEXT("fractional goal"),Minimal.Replace(TEXT("\"Goal\":1"),TEXT("\"Goal\":1.5")));
@@ -782,7 +861,8 @@ bool FModBrowserTest::RunTest(const FString& Parameters)
         TEXT("Orbit"),TEXT("Surge"),TEXT("Community_Nested"),TEXT("unsafe?Front=Match")}){
         Reject(Bad,Fixture.Replace(TEXT("Drift"),Bad));
     }
-    Browser->Stage(Fixture);
+    Browser->Fetch(Fixture);
+    TestTrue(TEXT("pasted recipe stays local"),!Browser->Busy && !Browser->ReviewReady && Browser->Source=="local");
     TestTrue(TEXT("review before writing"),Browser->PendingId=="Drift" && Browser->Message.Contains(TEXT("ModArena")) &&
         Browser->Message.Contains(TEXT("1.0.0")) && !IFileManager::Get().FileExists(*Path));
     Browser->Fetch(TEXT("file:///untrusted"));
@@ -941,6 +1021,90 @@ bool FModBrowserTest::RunTest(const FString& Parameters)
         Browser->Remove(TEXT("Lite"));
     }
 #include "ArenaDependencyProof.inl"
+    {
+        FString Example;
+        if(!TestTrue(TEXT("CrestDuel fixture available"),FFileHelper::LoadFileToString(Example,
+            *(FPaths::ProjectDir()/TEXT("Mods/Fixtures/CrestDuel.profile.json"))))) return false;
+        FRecipe Parsed;
+        TestTrue(TEXT("bundled parent and numeric overrides plus a single catalog line"),
+            Parsed.Parse(Example,Error) && Parsed.CatalogSelection==TEXT("arena@1|pulse|fan|burst") &&
+            Parsed.Ini==Inherited.Replace(TEXT("Speed=970"),TEXT("Speed=950"))
+                .Replace(TEXT("Gravity=1.55"),TEXT("Gravity=2.05")).Replace(TEXT("Goal=15"),TEXT("Goal=10"))+
+                TEXT("CatalogMask=7\n"));
+        auto WithActions=[&](const FString& Actions){
+            return Minimal.Replace(TEXT("\"api\":1"),TEXT("\"api\":2")).LeftChop(1)+
+                TEXT(",\"catalog\":{\"version\":\"arena@1\",\"actions\":[")+Actions+TEXT("]}}");
+        };
+        const FString Sparse=WithActions(TEXT("\"pulse\",\"field\""));
+        for(const TCHAR* BadList:{TEXT(""),TEXT("\"pulse\""),TEXT("\"fan\",\"burst\""),TEXT("\"PULSE\",\"fan\""),
+            TEXT("\"pulse\",1"),TEXT("\"pulse\",\"unknown\""),TEXT("\"pulse\",\"fan\",\"fan\""),
+            TEXT("\"pulse\",\"burst\",\"fan\""),TEXT("\"pulse\",\"fan\",\"burst\",\"orbit\",\"bounce\",")
+            TEXT("\"splash\",\"channel\",\"focus\",\"field\"")}){
+            Reject(TEXT("reject invalid selection before review"),WithActions(BadList));
+        }
+        Reject(TEXT("API 1 forbids catalog"),Sparse.Replace(TEXT("\"api\":2"),TEXT("\"api\":1")));
+        Reject(TEXT("unknown stock version"),Sparse.Replace(TEXT("arena@1"),TEXT("arena@2")));
+        Reject(TEXT("no custom collector paths"),Sparse.Replace(TEXT("\"actions\":"),TEXT("\"path\":\"local\",\"actions\":")));
+        Reject(TEXT("duplicate catalog field"),Sparse.Replace(TEXT("\"actions\":"),TEXT("\"actions\":[],\"actions\":")));
+        Reject(TEXT("no raw mask in rules"),Sparse.Replace(TEXT("\"Goal\":"),TEXT("\"CatalogMask\":")));
+
+        const FString Parent=Minimal.Replace(TEXT("Lite"),TEXT("PlainRoot"));
+        const FString ParentPath=TestFolder/TEXT("PlainRoot.profile.json");
+        const FString Derived=Sparse.Replace(TEXT("\"dependencies\":[]"),
+            TEXT("\"dependencies\":[{\"id\":\"PlainRoot\",\"version\":\"1.0.0\"}]"));
+        TestTrue(TEXT("manual API 2 copy refused"),FFileHelper::SaveStringToFile(Sparse,*BasePath) &&
+            FModBrowser::NetworkPin(TEXT("Lite")).IsEmpty());
+        IFileManager::Get().Delete(*BasePath);
+        TestTrue(TEXT("legacy API 1 local import still works"),FFileHelper::SaveStringToFile(Parent,*ParentPath) &&
+            FModBrowser::NetworkPin(TEXT("PlainRoot")).Len()==64);
+        Reject(TEXT("unreviewed parent refused for API 2"),Derived);
+        Browser->Remove(TEXT("PlainRoot"));
+        Browser->Stage(Parent,Source);
+        Browser->Install();
+        Browser->Stage(Derived,Source);
+        TestTrue(TEXT("actual stock names and slots in review"),Browser->PendingId==TEXT("Lite") &&
+            Browser->Details.Contains(TEXT("Slot 1   PULSE   /   pulse")) &&
+            Browser->Details.Contains(TEXT("Slot 9   ECLIPSE   /   field")));
+        Browser->Install();
+        FArenaCommunityPlan CatalogPlan;
+        const FString OldPin=FModBrowser::NetworkPin(TEXT("Lite"),&CatalogPlan);
+        TestTrue(TEXT("API 1 parent and managed sparse selection preserve slot numbers"),
+            CatalogPlan.Packages.Num()==2 && OldPin.Len()==64 &&
+            FModBrowser::Resolve(TEXT("Lite"),Ini,Summary,Error) && Ini==TEXT("[Arena]\nGoal=1\nCatalogMask=257\n"));
+        const FString AsParent=Minimal.Replace(TEXT("Lite"),TEXT("AnotherLeaf")).Replace(TEXT("\"dependencies\":[]"),
+            TEXT("\"dependencies\":[{\"id\":\"Lite\",\"version\":\"1.0.0\"}]"));
+        Reject(TEXT("no API 2 parent for API 1"),AsParent);
+        Reject(TEXT("no API 2 parent for API 2"),Derived.Replace(TEXT("Lite"),TEXT("AnotherLeaf"))
+            .Replace(TEXT("PlainRoot"),TEXT("Lite")));
+        FRevision Stock;
+        TestTrue(TEXT("resolved catalog identity"),Stock.Init(Derived,Source,0,Error) &&
+            Stock.Rules.CatalogDigest==ArenaCatalog::Digest(TEXT("arena")).ToLower() && PeerPin(Stock)==OldPin);
+        Stock.Rules.CatalogDigest=FString::ChrN(64,'0');
+        TestTrue(TEXT("stock identity affects peer pin and local receipt"),PeerPin(Stock)!=OldPin && Stock.Digest()!=Stock.Hash);
+        const FString Changed=Derived.Replace(TEXT("\"version\":\"1.0.0\",\"author\""),TEXT("\"version\":\"1.1.0\",\"author\""))
+            .Replace(TEXT("\"field\""),TEXT("\"fan\""));
+        Browser->Stage(Changed,Source);
+        TestTrue(TEXT("selection upgrade preview leaves active plan intact"),Browser->Updating &&
+            Browser->Details.Contains(TEXT("Previous arena@1 selection")) &&
+            Browser->Details.Contains(TEXT("Slot 2   TIDE   /   fan")) && FModBrowser::NetworkPin(TEXT("Lite"))==OldPin);
+        Browser->Cancel();
+        Browser->Install();
+        TestEqual(TEXT("declined upgrade keeps catalog"),FModBrowser::NetworkPin(TEXT("Lite")),OldPin);
+        Browser->Stage(Changed,Source);
+        Browser->Install();
+        const FString NewPin=FModBrowser::NetworkPin(TEXT("Lite"));
+        TestTrue(TEXT("upgrade changes mask and negotiated pin"),NewPin.Len()==64 && NewPin!=OldPin &&
+            FModBrowser::Resolve(TEXT("Lite"),Ini,Summary,Error) && Ini==TEXT("[Arena]\nGoal=1\nCatalogMask=3\n"));
+        Browser->ReviewPrevious(TEXT("Lite"));
+        Browser->Install();
+        TestEqual(TEXT("catalog rollback restores negotiated pin"),FModBrowser::NetworkPin(TEXT("Lite")),OldPin);
+        Browser->Stage(Minimal.Replace(TEXT("1.0.0"),TEXT("2.0.0")),Source);
+        TestTrue(TEXT("numeric upgrade discloses stock restoration"),Browser->Details.Contains(TEXT("Restores all nine stock slots.")));
+        Browser->Install();
+        TestTrue(TEXT("numeric recipe restores unfiltered gameplay"),Active(1));
+        Browser->Remove(TEXT("Lite"));
+        Browser->Remove(TEXT("PlainRoot"));
+    }
     TestTrue(TEXT("bundled profile intact"),FModManifest::Resolve(TEXT("Foundry"),Ini,Summary,Error) &&
         Ini.Contains(TEXT("Speed=820\n")));
     return true;

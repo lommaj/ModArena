@@ -129,6 +129,18 @@ function Test-CommunitySnapshot {
     }
     return $true
 }
+function Test-CatalogSnapshot {
+    if(!(Test-CommunitySnapshot)){return $false}
+    $manifest=Get-Content -LiteralPath "$Job\$Snapshot\inputs.txt"
+    foreach($component in 'ArenaModBrowser','ArenaRunner','ArenaGear'){
+        $path="Source\ModArena\$component.cpp"
+        $file="$Job\$Snapshot\$path"
+        if(!(Test-Path -LiteralPath $file -PathType Leaf) -or
+           "$((Get-FileHash -LiteralPath $file).Hash) $path" -cnotin $manifest -or
+           !(Select-String -LiteralPath $file -Quiet -SimpleMatch 'CatalogMask')){return $false}
+    }
+    return $true
+}
 function Test-SeriesSnapshot {
     $path='Source\ModArena\Conversion\SaltRun.cpp'
     $source="$Job\$Snapshot\$path"
@@ -189,6 +201,9 @@ function Assert-ArenaImage([string]$image,[string]$stamp,[string]$ExpectedConver
        ($config.Labels.'io.modarena.community' -cne 'receipts-v1' -or $config.User -cne '19001:19001')){
         throw 'The selected server image does not support reviewed community profiles.'
     }
+    if($Step -eq 'Build' -and $candidate -and $supportCatalog -and $config.Labels.'io.modarena.catalog' -cne 'arena@1'){
+        throw 'The selected server image does not support reviewed equipment packs.'
+    }
     if(($extended -or ($Step -eq 'Build' -and $candidate -and $supportSeries)) -and
        $config.Labels.'io.modarena.series' -cne 'overtime-v1'){
         throw 'The selected server image does not support Salt Run overtime.'
@@ -217,6 +232,12 @@ function Start-ArenaContainer {
     }
     if($community){
         $script:communityStage=New-ArenaHostStage $CommunityId $CommunityRoot $HostReceipt $HostReview
+        if($communityStage.CatalogMask){
+            $label=Invoke-LocalDocker image inspect --format '{{index .Config.Labels "io.modarena.catalog"}}' $image
+            if(!(Test-CatalogSnapshot) -or $label -cne 'arena@1'){
+                throw 'This server does not support arena@1 packs. Use a matching build or a numeric profile.'
+            }
+        }
         $source=Get-WSLDirectory $communityStage.Path
         $opts+=@('--mount',"type=bind,src=$source,dst=/opt/shipping/ModArena/Saved/CommunityMods,readonly",
             '-e',"COMMUNITY_ID=$($communityStage.Id)",'-e',"HOST_RECEIPT=$HostReceipt")
@@ -314,6 +335,8 @@ switch($Step){
                 $options+=@('--build-arg',"MODARENA_CONVERSIONS=$conversions")
                 $supportSeries=Test-SeriesSnapshot
                 if($supportSeries){$options+=@('--build-arg','MODARENA_SERIES=overtime-v1')}
+                $supportCatalog=Test-CatalogSnapshot
+                if($supportCatalog){$options+=@('--build-arg','MODARENA_CATALOG=arena@1')}
                 $supportReceipts=Test-CommunitySnapshot
                 if($supportReceipts){$options+=@('--build-arg','MODARENA_COMMUNITY=receipts-v1')}
             }

@@ -1,8 +1,32 @@
-# Fixed TestReviewedRoom -FixtureOnly contract. This is a regression for
-# the four published test packages, never an installer for arbitrary files.
+# Only accept exact exports from TestReviewedRoom -FixtureOnly or TestCatalogPack -Export.
 . "$PSScriptRoot\CommunityHost.ps1"
 
-function Get-ShippingReviewedPlan([string]$Root){
+# Regenerate these fixed values together when the built-in arena digest changes.
+# Receipt and Review come from Get-ArenaReceiptPlan on the approved export.
+# Leaf and Equipment come from the matching community admission login.
+function Get-ShippingCatalogVector {
+    @{
+        Receipt='a5efff74d07690d0bff0d26d2a63d47f93aa7aacbcd653c04505ea696548d057'
+        Review='663EF5248910589D5F511FDBFAAB43D1C0114FC1017A3392550830DBB8E1B456'
+        Leaf='9b3e0c4c2e82af4b6a2819a08e97d71543582690483825e9a959ff2363b7bada'
+        Equipment='ad428a89f02e61386736879b00ded24b08d425f7317494d3c27f8351d28d9d0d'
+    }
+}
+
+function Get-ShippingReviewedPlan([string]$Root,[switch]$CatalogPack){
+    if($CatalogPack){
+        $vector=Get-ShippingCatalogVector
+        $plan=Get-ArenaReceiptPlan CrestDuel $Root
+        $names=@(Get-ChildItem -LiteralPath $Root -Force | ForEach-Object Name | Sort-Object)
+        if(!$plan.Foundry -or $plan.Files.Count -ne 2 -or $plan.Items.Count -ne 1 -or
+           ($names -join ',') -cne 'CrestDuel.profile.json,CrestDuel.profile.json.pin' -or
+           $plan.Id -cne 'CrestDuel' -or $plan.Items[0].Version -cne '1.0.0' -or
+           $plan.Catalog -cne 'arena@1' -or $plan.CatalogMask -ne 7 -or $plan.CatalogNames -cne 'PULSE, TIDE, NOVA' -or
+           $plan.Receipt -cne $vector.Receipt -or $plan.Review -cne $vector.Review){
+            throw 'Expected the two exact CrestDuel files from TestCatalogPack.ps1 -Export'
+        }
+        return $plan
+    }
     $plan=Get-ArenaReceiptPlan ProofTail $Root
     if(!$plan.Foundry -or $plan.Files.Count -ne 9 -or
        ($plan.Items.Id -join ',') -cne 'ProofBase,ProofWing,ProofLink,ProofTail' -or
@@ -12,7 +36,7 @@ function Get-ShippingReviewedPlan([string]$Root){
     $plan
 }
 
-function Get-ShippingReviewedLogins([string]$Text){
+function Get-ShippingReviewedLogins([string]$Text,[switch]$CatalogPack){
     # Known BLAKE3 PeerPin vectors, in effective rules order, not alphabetical
     # Mods browser order. The login pins differ from the install receipts.
     $parents=@(
@@ -22,6 +46,20 @@ function Get-ShippingReviewedLogins([string]$Text){
     ) -join '-'
     $leaf='555509591a4b40b3297e885e5939c9abbdcb2c2a4d4314ff386de81bce650b56'
     $chain='foundry@1.0.0 -> community_proofbase@1.0.0 -> community_proofwing@1.0.0 -> community_prooflink@1.0.0 -> community_prooftail@1.0.0 rules=ea9ca64f3de69f7db5fbe89b80380801'
+    $profile='Community_ProofTail'
+    $packages=4
+    $speed=985
+    $pinCount=2
+    if($CatalogPack){
+        $parents=''
+        $vector=Get-ShippingCatalogVector
+        $leaf=$vector.Leaf
+        $chain='foundry@1.0.0 -> community_crestduel@1.0.0 rules=142e5282ca1ad4d4832e32904991ac5d'
+        $profile='Community_CrestDuel'
+        $packages=1
+        $speed=950
+        $pinCount=1
+    }
     $rooms=[regex]::Split($Text,'LogTemp: Display: MOD active ')
     if($rooms.Count -ne 4 -or $Text -match 'PreLogin failure:|HOST_PROFILE refused|MOD rejected' -or
        [regex]::Matches($Text,'LogNet: Login request:').Count -ne 6){
@@ -31,8 +69,8 @@ function Get-ShippingReviewedLogins([string]$Text){
         $part=$rooms[$room]
         $requests=[regex]::Matches($part,'LogNet: Login request: ([^\r\n]+)')
         if(!$part.StartsWith($chain,[StringComparison]::Ordinal) -or
-           [regex]::Matches($part,'HOST_PROFILE verified packages=4\b').Count -ne 1 -or
-           [regex]::Matches($part,'ARENA COMMUNITY_PROOFTAIL opponents=0 speed=985\b').Count -ne 1 -or
+           [regex]::Matches($part,"HOST_PROFILE verified packages=$packages\b").Count -ne 1 -or
+           [regex]::Matches($part,"ARENA $($profile.ToUpperInvariant()) opponents=0 speed=$speed(?=\s|$)").Count -ne 1 -or
            [regex]::Matches($part,'LogNet: Join succeeded:').Count -ne 2 -or $requests.Count -ne 2 -or
            $part -cnotmatch 'STATS session=([A-F0-9]{32})\b'){
             throw "Reviewed room $room missing the approved rule chain, speed or seats"
@@ -40,33 +78,49 @@ function Get-ShippingReviewedLogins([string]$Text){
         $session=$Matches[1]
         foreach($index in 0,1){
             $line=$requests[$index].Groups[1].Value
+            if($CatalogPack){
+                $equipment=[regex]::Matches($line,'\?ArenaEquipment=([^?\s]*)','IgnoreCase')
+                if($equipment.Count -ne 1 -or $equipment[0].Value -cne "?ArenaEquipment=$($vector.Equipment)"){
+                    throw "CrestDuel room $room login $($index+1) has the wrong stock catalog"
+                }
+            }
             $pins=[regex]::Matches($line,'\?(ArenaCommunity|ArenaBases)=([^?\s]*)','IgnoreCase')
-            if($pins.Count -ne 2 -or $pins[0].Value -cne "?ArenaCommunity=$leaf" -or
-               $pins[1].Value -cne "?ArenaBases=$parents" -or
-               ($room -gt 1 -and $line -cnotmatch '\?Profile=Community_ProofTail(?=\?|\s|$)')){
+            if($pins.Count -ne $pinCount -or $pins[0].Value -cne "?ArenaCommunity=$leaf" -or
+               (!$CatalogPack -and $pins[1].Value -cne "?ArenaBases=$parents") -or
+               ($room -gt 1 -and $line -cnotmatch "\?Profile=$profile(?=\?|\s|$)")){
                 throw "Reviewed room $room login $($index+1) changed the leaf, parent order or travel profile"
             }
             # Do not copy unneeded user or machine identifiers into the report.
-            [ordered]@{session=$session;request=$index+1;leaf=$pins[0].Groups[2].Value;bases=$pins[1].Groups[2].Value}
+            [ordered]@{session=$session;request=$index+1;leaf=$pins[0].Groups[2].Value;bases=$parents}
         }
     }
 }
 
 function Confirm-ShippingReviewed($Report,[string]$Directory){
     $meta=$Report['reviewed']
+    $catalogPack=$meta -and $meta.profile -ceq 'Community_CrestDuel'
+    $profile=if($catalogPack){'Community_CrestDuel'}else{'Community_ProofTail'}
+    $speed=if($catalogPack){950}else{985}
+    $advance=if($catalogPack){550}else{530}
     if(!$meta -or $Report.mode -cne 'DM' -or $Report.arena -cne 'Foundry' -or
        $Report.server.goal -ne 1 -or $Report.observations.Count -ne 2 -or !$Report['baseReturn'] -or
-       $meta.profile -cne 'Community_ProofTail' -or $meta.speed -ne 985 -or $meta.advanceMs -ne 530){
+       $meta.profile -cne $profile -or $meta.speed -ne $speed -or $meta.advanceMs -ne $advance){
         throw 'Missing reviewed two-seat DM, target override or return to base'
     }
     foreach($seat in 'First','Second'){
-        $plan=Get-ShippingReviewedPlan "$Directory\$seat\Saved\CommunityMods"
+        $plan=Get-ShippingReviewedPlan "$Directory\$seat\Saved\CommunityMods" -CatalogPack:$catalogPack
+        if($catalogPack -and ($meta.catalog -cne $plan.Catalog -or $meta.catalogMask -ne $plan.CatalogMask -or
+           $meta.catalogNames -cne $plan.CatalogNames)){throw "Changed $seat catalog selection"}
         if($meta.review -cne $plan.Review -or $meta.receipts -cne $plan.Receipt -or
            ($meta.packages -join ',') -cne ($plan.Items.Id -join ',')){throw "Changed $seat community receipts"}
     }
     $expected=@(
-        'First M,First Left,First Left,First Down,First Enter,First J,First Enter'
-        'Second M,Second Left,Second Left,Second Down,Second Enter,Second J,Second Enter'
+        foreach($seat in 'First','Second'){
+            "$seat M"
+            "$seat Left"
+            if(!$catalogPack){"$seat Left"}
+            "$seat Down,$seat Enter,$seat J,$seat Enter"
+        }
         'First Enter,Second Enter,First W held,Second W held,First primary held'
         'First Enter,Second Enter,First W held,Second W held,Second primary held'
         'First Escape,First M,First Down,First Down,First Enter'
@@ -74,11 +128,11 @@ function Confirm-ShippingReviewed($Report,[string]$Directory){
         'Second Escape,Second Up,Second Enter (quit)'
     ) -join ','
     if(($Report['keys'] -join ',') -cne $expected){throw 'Unexpected profile selection, room, restoration or solo controls'}
-    $logins=@(Get-ShippingReviewedLogins (Get-Content -LiteralPath "$Directory\Server.log" -Raw))
+    $logins=@(Get-ShippingReviewedLogins (Get-Content -LiteralPath "$Directory\Server.log" -Raw) -CatalogPack:$catalogPack)
     if($meta.logins.Count -ne 6){throw 'Expected six saved profile logins'}
     for($i=0;$i -lt 6;$i++){
         $session=$Report.server.sessions[[int][Math]::Floor($i/2)]
-        if($session.profile -cne 'COMMUNITY_PROOFTAIL' -or $session.session -cne $logins[$i].session){
+        if($session.profile -cne $profile.ToUpperInvariant() -or $session.session -cne $logins[$i].session){
             throw 'Login and authoritative session do not match'
         }
         foreach($field in 'request','leaf','bases','session'){

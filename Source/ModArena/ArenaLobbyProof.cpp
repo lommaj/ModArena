@@ -7,6 +7,7 @@
 #include "Misc/Paths.h"
 
 namespace ArenaActionMixerProof {void Tick(AArenaState& State,float Dt);}
+namespace ArenaPackProof { void Check(AArenaState& S,float Dt); }
 namespace ArenaControlsProof { void Check(AArenaState& S,float Dt); }
 namespace ArenaProfileProof { void Check(AArenaState& S,float Dt); }
 namespace ArenaPlaylistProof { void Check(AArenaState& S,float Dt); }
@@ -23,6 +24,10 @@ void AArenaMode::CheckLobby(float Dt)
     }
     if(FParse::Param(FCommandLine::Get(),TEXT("WearFilm"))){
         ArenaWearReview::Check(*Match,Dt);
+        return;
+    }
+    if(FParse::Param(FCommandLine::Get(),TEXT("PackProof"))){
+        ArenaPackProof::Check(*Match,Dt);
         return;
     }
     if(FParse::Param(FCommandLine::Get(),TEXT("ControlsProof"))){

@@ -4,7 +4,7 @@
 [CmdletBinding()]
 param(
     [string]$EngineRoot="$HOME\Epic Games\UE_5.9",
-    [ValidateSet('salt','relay','circuit')][string]$Pack='salt',
+    [ValidateSet('arena','salt','relay','circuit')][string]$Pack='salt',
     [ValidateRange(1024,65535)][int]$Port=19481,
     [ValidateRange(30,180)][int]$TimeoutSeconds=60
 )
@@ -15,7 +15,10 @@ $binary="$root\Binaries\Win64\UnrealEditor-ModArena.dll"
 if(!(Test-Path -LiteralPath $exe -PathType Leaf)){throw "Missing $exe"}
 if(Get-NetUDPEndpoint -LocalPort $Port -ErrorAction SilentlyContinue){throw "UDP $Port is occupied"}
 $Pack=$Pack.ToLowerInvariant()
-if($Pack -eq 'circuit'){
+$required=if($Pack -eq 'arena'){'ArenaEquipment'}else{"ArenaKit_$Pack"}
+if($Pack -eq 'arena'){
+    $version='1.1.0';$class='ArenaMode';$playlist='DM';$arena='Foundry';$other='salt'
+}elseif($Pack -eq 'circuit'){
     $version='1.0.0';$class='CircuitMode';$playlist='DM';$arena='Foundry';$other='salt'
 }elseif($Pack -eq 'relay'){
     $version='1.3.0';$class='RelayMode';$playlist='CTF';$arena='Sunlock';$other='salt'
@@ -26,7 +29,8 @@ $report=[ordered]@{result='incomplete';sha256=(Get-FileHash -LiteralPath $binary
     host="127.0.0.1:$Port";mode=$playlist;arena=$arena;pack=$Pack;cases=@()}
 $dir=(New-Item -ItemType Directory -Path "$root\Saved\CatalogAdmission\$(Get-Date -Format yyyyMMdd-HHmmss)-$PID").FullName
 $children=[Collections.Generic.List[Diagnostics.Process]]::new()
-$reason="Requires $Pack kit $version. Install the host's version and rejoin."
+$reason=if($Pack -eq 'arena'){'Equipment versions do not match. Install the same ModArena build as the host.'}
+    else{"Requires $Pack kit $version. Install the host's version and rejoin."}
 $room="FRONT stage=Room mode=$playlist arena=$arena"
 $serverLog="$dir\Server\Game.log"
 Write-Output "Catalog admission evidence in $dir"
@@ -37,7 +41,7 @@ function Start-CatalogPeer([string]$Name,[string]$Flag){
         "/Engine/Maps/Entry?game=/Script/ModArena.$($class)?Arena=$($arena)?Mode=$($playlist)?Profile=Foundry?Front=Room"
     }else{$report.host}
     $options=@("$root\ModArena.uproject",$url,'-MULTIHOME=127.0.0.1','-unattended','-nullrhi','-NoSteam',
-        '-NoMessaging','-NoSplash','-nosound','-NoShaderCompile','-NoLiveCoding','-nop4','-FORCELOGFLUSH',
+        '-NoMessaging','-DisablePlugins=ModelContextProtocol','-NoSplash','-nosound','-NoShaderCompile','-NoLiveCoding','-nop4','-FORCELOGFLUSH',
         '-ini:EditorPerProjectUserSettings:[/Script/ModelContextProtocol.ModelContextProtocolSettings]:bAutoStartServer=False',
         '-CatalogAdmissionProof','-ExecCmds=t.MaxFPS 60',"-UserDir=$user","-AbsLog=$user\Game.log")
     if($Name -eq 'Server'){
@@ -85,14 +89,14 @@ function Assert-CatalogLogins([string]$ServerText){
         $fields
     }
     $stock=$samples[3]
-    foreach($key in 'ArenaEquipment','ArenaKit_salt','ArenaKit_relay',"ArenaKit_$Pack"){
+    foreach($key in 'ArenaEquipment','ArenaKit_salt','ArenaKit_relay',$required){
         if(!$stock[$key]){throw "Missing stock digest $key"}
     }
     for($i=0;$i -lt 3;$i++){
         $expected=$stock.Clone()
-        if($i -eq 0){$expected.Remove("ArenaKit_$Pack")}
+        if($i -eq 0){$expected.Remove($required)}
         else{
-            $key=if($i -eq 1){"ArenaKit_$Pack"}else{"ArenaKit_$other"}
+            $key=if($i -eq 1){$required}else{"ArenaKit_$other"}
             $prefix=if($stock[$key][0] -eq '0'){'1'}else{'0'}
             $expected[$key]=$prefix+$stock[$key].Substring(1)
         }

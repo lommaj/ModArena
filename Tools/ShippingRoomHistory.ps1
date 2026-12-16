@@ -3,7 +3,9 @@
 function Confirm-ShippingHistory($Report,[string]$Directory,[string]$ImageTag,[string]$Mode='DM'){
     if($Mode -notin 'DM','TDM','FREEZE','INSTAFREEZE','INSTAGIB','CTF','RELAY','SURGE','SALTRUN','CIRCUIT'){throw 'Unknown game mode'}
     $rules=Get-ShippingRules $Mode $Report.arena
-    if($Report['reviewed']){$rules.profile='Community_ProofTail'}
+    $catalogPack=$Report['reviewed'] -and $Report.reviewed.profile -ceq 'Community_CrestDuel'
+    if($catalogPack){$rules.profile='Community_CrestDuel'}
+    elseif($Report['reviewed']){$rules.profile='Community_ProofTail'}
     $log="$Directory\Server.log"
     $final=Get-Content -LiteralPath $log -Raw
     $Report.actorChannelFailures=[regex]::Matches($final,'(?i)Actor channel failed').Count
@@ -52,6 +54,12 @@ function Confirm-ShippingHistory($Report,[string]$Directory,[string]$ImageTag,[s
         $seq=0
         $ms=0
         foreach($entry in $rows){
+            # Foundry normally grants stock slots 7 and 8 on the approach.
+            # CrestDuel permits only Tide and Nova pickups. Both players keep Pulse selected.
+            if($catalogPack -and (($entry.event -eq 'pickup.gear' -and $entry.value -notin 1,2) -or
+               ($entry.event -eq 'gear.use' -and $entry.value -ne 0))){
+                throw "Unexpected CrestDuel pickup or active slot in $session"
+            }
             if($entry.version -ne 1 -or $entry.session -cne $session -or $entry.seq -ne (++$seq) -or
                 $entry.ms -lt $ms -or $entry.map -cne $rules.arena -or $entry.profile -cne $rules.profile.ToUpperInvariant()){
                 throw "Invalid server timeline in $session at event $($entry.seq)"

@@ -1,11 +1,11 @@
 # Hosting a reviewed community profile
 
-The private Docker launcher supports API 1 numeric profiles in **Deathmatch**, **Team Deathmatch** and **Capture the Flag**. It needs a paired Windows Shipping release and matching server image carrying the `receipts-v1` capability. Older releases keep the built-in profile choices.
+The private Docker launcher supports API 1 numeric profiles and [API 2 equipment selections](CatalogRecipe.md) in **Deathmatch**, **Team Deathmatch** and **Capture the Flag**. It needs a paired Windows Shipping release and matching server image carrying the `receipts-v1` capability. API 2 needs the additional `io.modarena.catalog=arena@1` image label and a matching catalog in the Windows game. Older releases keep their previous profile choices.
 
 1. On each PC, [install the exact community versions through Mods](CommunityVersions.md), starting with the oldest ancestor. The permitted chain contains one to four community profiles and may start with bundled Foundry 1.0.0. The host needs a managed installation of every community profile. Copying a JSON file alone does not provide the review receipts.
 2. Open **ModArena Server** or `HostParty.cmd`. Press Enter for local play, or use the existing private LAN invitation option. Choose DM, TDM or CTF and an arena. Leave the score limit blank to use the recipe goal.
 3. Answer **Y** to **Customize rules, clock or movement?** Enter **Community**, then the installed leaf profile ID, such as `LongDrift`. Use the ID from Mods without a prefix, URL or filename.
-4. Check the load order, versions, source, author, rights, numeric overrides and fingerprints. Later profiles override earlier ones. Type **YES** to approve that plan. Any other response cancels before Docker starts. Set the clock and movement switches as usual.
+4. Check the load order, versions, source, author, rights, numeric overrides, selected equipment and fingerprints. Later profiles override earlier ones. Type **YES** to approve that plan. Any other response cancels before Docker starts. Set the clock and movement switches as usual.
 5. Both players select the leaf under **Mods** using **Use selected mod** before joining the server. If a version differs, check the dependency identified by the join screen, install or roll back the relevant recipes and try again. The server sends no automatic installs. To change the hosted profile, end the server with Ctrl+C and run the launcher again.
 
 ## Files and verification

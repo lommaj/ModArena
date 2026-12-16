@@ -146,7 +146,9 @@ function Start-ShippingClient($Proof,[string]$Name,[hashtable]$ReviewedFiles){
     if($ReviewedFiles){
         $dest=(New-Item -ItemType Directory -Path "$dir\Saved\CommunityMods").FullName
         foreach($file in $ReviewedFiles.Keys){
-            if($file -cnotmatch '^Proof(Base|Wing|Link|Tail)\.profile\.json(\.pin|\.a)?\z'){throw 'Unexpected reviewed fixture file'}
+            if($file -cnotmatch '^(?:Proof(?:Base|Wing|Link|Tail)\.profile\.json(?:\.pin|\.a)?|CrestDuel\.profile\.json(?:\.pin)?)\z'){
+                throw 'Unexpected reviewed fixture file'
+            }
             [IO.File]::WriteAllBytes("$dest\$file",$ReviewedFiles[$file])
         }
     }

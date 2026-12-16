@@ -151,6 +151,9 @@ static bool Validate(const FString& Pack,TConstArrayView<FRow> Items,bool Assets
 
 static const TCHAR* Version(const FString& Pack)
 {
+    // Every mode replicates FArenaRules. Reject peers from before CatalogMask
+    // in the mandatory base handshake, before either side receives a game state.
+    if(Pack=="arena") return TEXT("1.1.0");
     return Pack=="salt"?TEXT("1.5.0"):Pack=="relay"?TEXT("1.3.0"):TEXT("1.0.0");
 }
 
@@ -307,6 +310,7 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCoreCatalogTest,"ModArena.Gear.Catalog",
 bool FCoreCatalogTest::RunTest(const FString&)
 {
     using namespace ArenaCatalog;
+    TestTrue(TEXT("Base includes replicated catalog selection"),FString(Version(TEXT("arena")))==TEXT("1.1.0"));
     TestTrue(TEXT("Salt series version"),Mismatch(TEXT("salt")).Contains(TEXT("salt kit 1.5.0.")));
     TestTrue(TEXT("Accept Reviewed notice"),IsMismatch(TEXT("Requires salt kit 1.4.0. Install the host's version and rejoin.")));
     TestTrue(TEXT("Accept old Salt host"),IsMismatch(TEXT("Requires salt kit 1.0.0. Install the host's version and rejoin.")));

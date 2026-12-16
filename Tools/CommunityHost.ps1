@@ -1,5 +1,5 @@
 #requires -Version 5.1
-# Only Unreal's FHistory verifies BLAKE3 and the effective numeric rules.
+# Unreal's FHistory verifies BLAKE3, effective numeric rules and stock catalog identity.
 # The launcher previews and freezes bytes. It never executes a recipe.
 function Get-ArenaCommunityRoot {
     Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) 'ModArena\Saved\CommunityMods'
@@ -42,6 +42,9 @@ function Get-ArenaReceiptPlan([string]$CommunityId,[string]$Root=(Get-ArenaCommu
     $files=@{}
     $id=$CommunityId
     $required=''
+    $catalog=''
+    $catalogMask=0
+    $catalogNames=@()
     $versionPattern='\A(?:0|[1-9][0-9]{0,5})(?:\.(?:0|[1-9][0-9]{0,5})){2}\z'
     while($true){
         Assert-ArenaHostId $id
@@ -79,11 +82,37 @@ function Get-ArenaReceiptPlan([string]$CommunityId,[string]$Root=(Get-ArenaCommu
         }
         if($active.Serial){$files[$name+$active.Slot]=$active.Bytes}
         try{$recipe=ConvertFrom-Json -InputObject $active.Text -ErrorAction Stop}catch{throw "Invalid recipe for $id."}
-        if($recipe.api -ne 1 -or $recipe.id -isnot [string] -or $recipe.id -ne $id -or
+        if($recipe.api -isnot [ValueType] -or $recipe.api -is [bool] -or $recipe.api -notin 1,2 -or
+           $recipe.id -isnot [string] -or $recipe.id -ne $id -or
            $recipe.version -isnot [string] -or $recipe.version -cnotmatch $versionPattern -or
            $recipe.dependencies -isnot [array] -or $recipe.dependencies.Count -gt 1 -or
-           $recipe.rules -isnot [pscustomobject] -or @($recipe.PSObject.Properties).Count -ne 7){
-            throw "Invalid API 1 rules recipe for $id."
+           $recipe.rules -isnot [pscustomobject] -or @($recipe.PSObject.Properties).Count -ne (6+$recipe.api)){
+            throw "Invalid API 1 or 2 recipe for $id."
+        }
+        if($recipe.api -eq 2){
+            if($required){throw 'Only the final profile can select an arena catalog.'}
+            $selection=$recipe.catalog
+            if($selection -isnot [pscustomobject] -or @($selection.PSObject.Properties).Count -ne 2 -or
+               'catalog' -cnotin $recipe.PSObject.Properties.Name -or 'version' -cnotin $selection.PSObject.Properties.Name -or
+               'actions' -cnotin $selection.PSObject.Properties.Name -or $selection.version -isnot [string] -or
+               $selection.version -cne 'arena@1' -or $selection.actions -isnot [array] -or
+               $selection.actions.Count -lt 2 -or $selection.actions.Count -gt 8){
+                throw "Expected an arena@1 catalog with two to eight actions for $id."
+            }
+            $catalog='arena@1'
+            $ids=@('pulse','fan','burst','orbit','bounce','splash','channel','focus','field')
+            $labels=@('PULSE','TIDE','NOVA','FLUX','COMET','VORTEX','ARC','PRISM','ECLIPSE')
+            $previous=-1
+            foreach($action in $selection.actions){
+                if($action -isnot [string]){throw 'Expected a stock action ID.'}
+                $slot=[Array]::IndexOf($ids,$action)
+                if($slot -le $previous -or ($previous -eq -1 -and $slot -ne 0)){
+                    throw 'Use unique stock actions in order starting with pulse.'
+                }
+                $catalogMask=$catalogMask -bor (1 -shl $slot)
+                $catalogNames+=$labels[$slot]
+                $previous=$slot
+            }
         }
         Assert-ArenaHostId $recipe.id
         if($required -and $recipe.version -cne $required){throw "Expected $id@$required. Review the dependency in Mods."}
@@ -122,7 +151,8 @@ function Get-ArenaReceiptPlan([string]$CommunityId,[string]$Root=(Get-ArenaCommu
         }
         $stamp=[BitConverter]::ToString($hash.ComputeHash([Text.Encoding]::UTF8.GetBytes(($digests -join '|')))).Replace('-','')
         [pscustomobject]@{Id=$items[-1].Id;Items=$items;Foundry=($id -eq 'Foundry');Files=$files;
-            Receipt=($items.Receipt -join ',');Review=$stamp}
+            Receipt=($items.Receipt -join ',');Review=$stamp;
+            Catalog=$catalog;CatalogMask=$catalogMask;CatalogNames=($catalogNames -join ', ')}
     }finally{$hash.Dispose()}
 }
 
@@ -134,7 +164,8 @@ function New-ArenaHostStage([string]$CommunityId,[string]$Root,[string]$Receipt,
     if($temp -match '[,"\r\n]'){throw 'Choose a local temporary folder without commas or quotes.'}
     $folder=Join-Path $temp ('ModArenaHost-'+[guid]::NewGuid().ToString('N'))
     New-Item -ItemType Directory -Path $folder -ErrorAction Stop | Out-Null
-    $stage=[pscustomobject]@{Path=$folder;Names=@($plan.Files.Keys);Id=$plan.Id}
+    $stage=[pscustomobject]@{Path=$folder;Names=@($plan.Files.Keys);Id=$plan.Id;
+        Catalog=$plan.Catalog;CatalogMask=$plan.CatalogMask;CatalogNames=$plan.CatalogNames}
     try{
         foreach($key in $stage.Names){
             $stream=[IO.File]::Open((Join-Path $folder $key),'CreateNew','Write','None')

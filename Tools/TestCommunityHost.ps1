@@ -25,8 +25,10 @@ function Confirm-Refusal([scriptblock]$Case,[string]$Like){
     try{& $Case|Out-Null}catch{if($_.Exception.Message -notlike "*$Like*"){throw};return}
     throw "Expected refusal containing '$Like'."
 }
-function Get-FixtureMenu([string]$Mode,[string]$Answer,[string]$Reply='Community'){
-    $answers=[Collections.Generic.Queue[string]]::new([string[]]@('',$Mode,'','','y',$Reply,'drift',$Answer,'','','','',''))
+function Get-FixtureMenu([string]$Mode,[string]$Answer,[string]$Reply='Community',[string]$Profile='drift'){
+    $answers=[Collections.Generic.Queue[string]]::new([string[]]@('',$Mode,'','','y',$Reply,$Profile,$Answer,'','','','',''))
+    $messages=[Collections.Generic.List[string]]::new()
+    function Write-Host([string]$Object,[string]$ForegroundColor){$messages.Add($Object)}
     function Read-Host([string]$Prompt){$answers.Dequeue()}
     function Test-Path([string]$LiteralPath){
         if(!$LiteralPath.EndsWith('\Saved\DesktopPair.json')){throw 'Unexpected desktop lookup.'}
@@ -38,6 +40,9 @@ function Get-FixtureMenu([string]$Mode,[string]$Answer,[string]$Reply='Community
     }
     $settings=& "$PSScriptRoot\HostParty.ps1" -ShowSettings -PreviewCommunityRoot $mods 6>$null
     if($answers.Count){throw 'Unused menu answers.'}
+    if($Profile -eq 'CrestDuel' -and ($messages -join ' ') -cnotlike '*arena@1*PULSE, TIDE, NOVA*'){
+        throw 'Catalog review omitted selected equipment.'
+    }
     return $settings
 }
 Add-TestRecipe Glide Foundry
@@ -47,6 +52,7 @@ Add-TestRecipe Drift Glide D 2 '1.2.0'
 Add-TestRecipe Unrelated
 [IO.File]::WriteAllText("$mods\random.exe",'unrelated')
 $preview=Get-ArenaReceiptPlan DRIFT $mods
+if($preview.CatalogMask -or $preview.Catalog -or $preview.CatalogNames){throw 'Numeric profile unexpectedly restricts equipment.'}
 $pin=('a'*64)+','+('d'*64)
 if($preview.Receipt -cne $pin -or !$preview.Foundry -or ($preview.Items.Id -join ',') -cne 'Glide,Drift' -or
    $preview.Items[-1].Version -cne '1.2.0' -or $preview.Files.Count -ne 5){throw 'Wrong load order or active upgrade.'}
@@ -57,6 +63,63 @@ foreach($mode in 'DM','TDM','CTF'){
     }
 }
 Confirm-Refusal {Get-FixtureMenu DM 'no'} 'canceled'
+# Wire format only. The fake digest intentionally stays constant for the
+# replacement test, to catch a launcher that trusts it instead of the bytes.
+function Set-TestCatalog([string]$Raw){
+    $path="$mods\CrestDuel.profile.json"
+    [IO.File]::WriteAllText($path,$Raw)
+    $record=(('0'*64),0,'local',('f'*64),$Raw) -join [char]10
+    [IO.File]::WriteAllText($path+'.pin',$record)
+}
+$example=[IO.File]::ReadAllText((Join-Path (Split-Path $PSScriptRoot -Parent) 'Mods\Fixtures\CrestDuel.profile.json'))
+Set-TestCatalog $example
+$catalogPlan=Get-ArenaReceiptPlan CrestDuel $mods
+if(!$catalogPlan.Foundry -or $catalogPlan.Catalog -cne 'arena@1' -or $catalogPlan.CatalogMask -ne 7 -or
+   $catalogPlan.CatalogNames -cne 'PULSE, TIDE, NOVA' -or $catalogPlan.Receipt -cne ('f'*64)){
+    throw 'Unexpected CrestDuel plan.'
+}
+foreach($mode in 'DM','TDM','CTF'){
+    $selection=Get-FixtureMenu $mode YES -Profile CrestDuel
+    if($selection.CommunityId -cne 'CrestDuel' -or $selection.HostReceipt -cne $catalogPlan.Receipt -or
+        $selection.HostReview -cne $catalogPlan.Review){throw 'Wrong catalog approval.'}
+}
+Confirm-Refusal {Get-FixtureMenu DM no -Profile CrestDuel} 'canceled'
+$catalogStage=New-ArenaHostStage CrestDuel $mods $catalogPlan.Receipt $catalogPlan.Review
+try{
+    if($catalogStage.Catalog -cne 'arena@1' -or $catalogStage.CatalogMask -ne 7 -or
+       $catalogStage.CatalogNames -cne $catalogPlan.CatalogNames -or
+       (Compare-Object @('CrestDuel.profile.json','CrestDuel.profile.json.pin') $catalogStage.Names)){
+        throw 'Staged catalog differs from approved selection.'
+    }
+    $edit=ConvertFrom-Json -InputObject $example
+    $edit.catalog.actions=@('pulse','field')
+    Set-TestCatalog ($edit|ConvertTo-Json -Depth 5)
+    if((Get-ArenaReceiptPlan CrestDuel $mods).CatalogMask -ne 257){throw 'Sparse selection lost its original slots.'}
+    Confirm-Refusal {New-ArenaHostStage CrestDuel $mods $catalogPlan.Receipt $catalogPlan.Review} 'files changed'
+    if((Get-ArenaReceiptPlan CrestDuel $catalogStage.Path).Review -cne $catalogPlan.Review){throw 'Staged bytes changed.'}
+}finally{Remove-ArenaHostStage $catalogStage}
+if([IO.Directory]::Exists($catalogStage.Path)){throw 'Catalog staging cleanup failed.'}
+Add-TestRecipe CatalogChild CrestDuel
+Confirm-Refusal {Get-ArenaReceiptPlan CatalogChild $mods} 'Only the final'
+foreach($invalid in 'pulse','pulse,fan,burst,orbit,bounce,splash,channel,focus,field'){
+    $edit.catalog.actions=@($invalid.Split(','))
+    Set-TestCatalog ($edit|ConvertTo-Json -Depth 5)
+    Confirm-Refusal {Get-ArenaReceiptPlan CrestDuel $mods} 'two to eight'
+}
+foreach($invalid in 'fan,burst','pulse,Fan','pulse,unknown','pulse,burst,fan','pulse,fan,fan'){
+    $edit.catalog.actions=$invalid.Split(',')
+    Set-TestCatalog ($edit|ConvertTo-Json -Depth 5)
+    Confirm-Refusal {Get-ArenaReceiptPlan CrestDuel $mods} 'unique stock actions'
+}
+$edit.catalog.actions=@('pulse',1)
+Set-TestCatalog ($edit|ConvertTo-Json -Depth 5)
+Confirm-Refusal {Get-ArenaReceiptPlan CrestDuel $mods} 'stock action ID'
+Set-TestCatalog ($example.Replace('arena@1','arena@2'))
+Confirm-Refusal {Get-ArenaReceiptPlan CrestDuel $mods} 'arena@1'
+Set-TestCatalog ($example.Replace('"actions":','"path":"test","actions":'))
+Confirm-Refusal {Get-ArenaReceiptPlan CrestDuel $mods} 'arena@1'
+Set-TestCatalog $example
+if((Get-ArenaReceiptPlan Drift $mods).Review -cne $preview.Review){throw 'API 2 changed unrelated API 1 review.'}
 [IO.File]::WriteAllText($guard,'previous release')
 Confirm-Refusal {Get-FixtureMenu DM 'yes'} 'Unknown profile'
 $stage=New-ArenaHostStage Drift $mods $pin $preview.Review
@@ -121,4 +184,4 @@ Confirm-Refusal {& $tool -Step Play -CommunityId Drift -HostReceipt $pin} 'paire
 Confirm-Refusal {& $tool -Step Play -ImageTag qa-fixture -Mode SALTRUN -CommunityId Drift -HostReceipt $pin} 'paired Play'
 Confirm-Refusal {& $tool -Step Play -ImageTag qa-fixture -CommunityId Drift -HostReceipt 'ABC'} 'reviewed community receipt'
 Confirm-Refusal {& $tool -Step Play -ImageTag player-0123456789ab -CommunityId Drift -HostReceipt $pin -CommunityRoot $mods} 'isolated QA'
-"PASS host prompts, frozen managed receipts, approval, rollback, four-level plans, staging isolation, cleanup and refusal cases. $fixture"
+"PASS host prompts, API 1 and arena@1 catalog reviews, frozen managed receipts, approval, rollback, four-level plans, staging isolation, cleanup and refusal cases. $fixture"

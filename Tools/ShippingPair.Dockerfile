@@ -18,6 +18,8 @@ FROM shipping AS candidate
 # Older verified snapshots keep their original menu and reject Circuit.
 ARG MODARENA_CONVERSIONS=SALTRUN,RELAY,SURGE
 ARG MODARENA_COMMUNITY=none
+ARG MODARENA_CATALOG=none
+LABEL io.modarena.catalog="${MODARENA_CATALOG}"
 ARG MODARENA_SERIES=none
 LABEL io.modarena.series="${MODARENA_SERIES}"
 ENV MODARENA_SERIES=${MODARENA_SERIES}

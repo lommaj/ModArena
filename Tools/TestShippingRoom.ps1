@@ -9,6 +9,7 @@ param(
     [switch]$PassThru,
     [switch]$BackToBase,
     [ValidateNotNullOrEmpty()][string]$ReviewedFixture,
+    [switch]$CatalogPack,
     [Parameter(Mandatory)][ValidatePattern('^[a-zA-Z0-9_-]+$')][string]$Snapshot,
     [Parameter(Mandatory)][ValidatePattern('^Archive[a-zA-Z0-9_-]+$')][string]$ArchiveName,
     [ValidatePattern('^(?-i:qa-[a-z0-9][a-z0-9-]{0,40})\z')][string]$ImageTag='qa-shipping',
@@ -52,18 +53,19 @@ if($SaltOvertime){
 $communityArgs=@{}
 $clientFiles=$null
 $advanceMs=635
+if($CatalogPack -and !$ReviewedFixture){throw 'Use -CatalogPack with -ReviewedFixture from TestCatalogPack.ps1 -Export.'}
 if($ReviewedFixture){
     if($Mode -ne 'DM' -or !$InstallPair -or !$BackToBase -or $Replacement){
         throw 'Reviewed profile proof requires DM -InstallPair -BackToBase with two seats and no replacement.'
     }
     . "$PSScriptRoot\ShippingReviewed.ps1"
     $fixture=(Get-Item -LiteralPath $ReviewedFixture).FullName
-    $plan=Get-ShippingReviewedPlan $fixture
-    $communityArgs=@{CommunityId='ProofTail';HostReceipt=$plan.Receipt;HostReview=$plan.Review;CommunityRoot=$fixture}
+    $plan=Get-ShippingReviewedPlan $fixture -CatalogPack:$CatalogPack
+    $communityArgs=@{CommunityId=$plan.Id;HostReceipt=$plan.Receipt;HostReview=$plan.Review;CommunityRoot=$fixture}
     $clientFiles=$plan.Files
-    $advanceMs=530
+    $advanceMs=if($CatalogPack){550}else{530}
 }
-$expectedProfile=if($ReviewedFixture){'COMMUNITY_PROOFTAIL'}else{$rules.profile.ToUpperInvariant()}
+$expectedProfile=if($ReviewedFixture){("Community_"+$plan.Id).ToUpperInvariant()}else{$rules.profile.ToUpperInvariant()}
 $PackageRoot=(Resolve-Path -LiteralPath $PackageRoot).Path
 $saltTransfers=$Mode -eq 'SALTRUN' -and (Test-ShippingSaltTransfers $PackageRoot)
 if($saltTransfers -and !$Armor){throw 'Use -Armor for Salt Run builds with item transfers.'}
@@ -77,8 +79,14 @@ $proof.Report.mode=$Mode
 $proof.Report.arena=$rules.arena
 $proof.Report.armor=[bool]$Armor
 if($ReviewedFixture){
-    $proof.Report.reviewed=[ordered]@{profile='Community_ProofTail';review=$plan.Review;receipts=$plan.Receipt
-        packages=@($plan.Items.Id);speed=985;advanceMs=$advanceMs}
+    $speed=if($CatalogPack){950}else{985}
+    $proof.Report.reviewed=[ordered]@{profile=("Community_"+$plan.Id);review=$plan.Review;receipts=$plan.Receipt
+        packages=@($plan.Items.Id);speed=$speed;advanceMs=$advanceMs}
+    if($CatalogPack){
+        $proof.Report.reviewed.catalog=$plan.Catalog
+        $proof.Report.reviewed.catalogMask=$plan.CatalogMask
+        $proof.Report.reviewed.catalogNames=$plan.CatalogNames
+    }
 }
 if($RelayRoster){$proof.Report.relayRoster=$true}
 if($saltTransfers -and !$SaltOvertime){$proof.Report.saltTransfers=$true}
@@ -150,7 +158,8 @@ try{
         Assert-ShippingLink $one $false
         Assert-ShippingLink $two $false
         foreach($client in $proof.Clients){
-            if($ReviewedFixture){Send-ShippingKeys $proof $client M,Left,Left,Down,Enter}
+            if($CatalogPack){Send-ShippingKeys $proof $client M,Left,Down,Enter}
+            elseif($ReviewedFixture){Send-ShippingKeys $proof $client M,Left,Left,Down,Enter}
             Send-ShippingKeys $proof $client J,Enter
             $joined=if($client.Name -eq 'First'){1}else{2}
             $null=Wait-ShippingServer 'LogNet: Join succeeded:' $joined
@@ -330,7 +339,7 @@ try{
     if($SaltOvertime){Confirm-ShippingOvertime $proof.Report $proof.Dir}
     else{Confirm-ShippingHistory $proof.Report $proof.Dir $ImageTag $Mode}
     if($ReviewedFixture){
-        $proof.Report.reviewed.logins=@(Get-ShippingReviewedLogins $final)
+        $proof.Report.reviewed.logins=@(Get-ShippingReviewedLogins $final -CatalogPack:$CatalogPack)
         Confirm-ShippingReviewed $proof.Report $proof.Dir
     }
     if($saltTransfers -and !$SaltOvertime){Confirm-ShippingSaltKeys $proof.Report}
