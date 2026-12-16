@@ -98,6 +98,9 @@ private:
     UPROPERTY(Transient) TObjectPtr<class USoundAttenuation> ActionFalloff;
     UPROPERTY(Transient) TObjectPtr<class USoundConcurrency> ActionVoices;
     UFUNCTION(NetMulticast,Unreliable) void ShowPulse(FVector_NetQuantize10 From,FVector_NetQuantize10 End,FVector_NetQuantizeNormal Normal,uint8 Style,bool Burst);
+    virtual void EndPlay(const EEndPlayReason::Type Reason) override;
+    void UpdateRoomSound(const AArenaState& State);
+    TSharedPtr<struct FArenaRoomSound> RoomSound;
     void UpdatePulseArt(float Dt,bool Stop);
     TSharedPtr<struct FArenaPulseCloud> Pulses;
     void UpdateBotGear(AArenaState* State);

@@ -6,6 +6,7 @@
 #include "UnrealClient.h"
 #include "Misc/Paths.h"
 
+namespace ArenaEnvironmentProof {void Check(AArenaState& State,float Dt);}
 namespace ArenaActionMixerProof {void Tick(AArenaState& State,float Dt);}
 namespace ArenaPackProof { void Check(AArenaState& S,float Dt); }
 namespace ArenaControlsProof { void Check(AArenaState& S,float Dt); }
@@ -19,6 +20,10 @@ namespace ArenaDuelProof { void Check(AArenaState& S,float Dt); }
 
 void AArenaMode::CheckLobby(float Dt)
 {
+    if(FParse::Param(FCommandLine::Get(),TEXT("RoomMixerProof"))){
+        ArenaEnvironmentProof::Check(*Match,Dt);
+        return;
+    }
     if(FParse::Param(FCommandLine::Get(),TEXT("RunnerDuelProof"))){
         ArenaDuelProof::Check(*Match,Dt);
         return;
