@@ -15,7 +15,7 @@
 #include "InputKeyEventArgs.h"
 
 namespace {
-constexpr int Rate=24000;
+constexpr int ArenaCueSampleRate=24000;
 constexpr float CueHertz[]={0,720,82,980,460,155,690,1150};
 float CueLength(uint8 Kind){return Kind==5?.32f:.15f;}
 TArray<int16> CueSamples(uint8 Kind)
@@ -23,8 +23,8 @@ TArray<int16> CueSamples(uint8 Kind)
     const float Hz=CueHertz[Kind],Length=CueLength(Kind),Noise=Kind==2?.45f:.15f;
     TArray<int16> PCM;
     FRandomStream Rand(314);
-    for(int i=0;i<int(Rate*Length);++i){
-        float T=float(i)/Rate, Life=T/Length;
+    for(int i=0;i<int(ArenaCueSampleRate*Length);++i){
+        float T=float(i)/ArenaCueSampleRate, Life=T/Length;
         float Tone=FMath::Sin(2*PI*Hz*T*(1-.39f*Life));
         PCM.Add(int16((Tone*(1-Noise)+Noise*Rand.FRandRange(-1.f,1.f))*FMath::Exp(-5*Life)*14500));
     }
@@ -37,7 +37,7 @@ void SoundCue(UWorld* World,uint8 Kind,float Volume)
     const auto PCM=CueSamples(Kind);
     const float Length=CueLength(Kind);
     auto* Wave=NewObject<USoundWaveProcedural>();
-    Wave->SetSampleRate(Rate); Wave->NumChannels=1; Wave->Duration=Length;
+    Wave->SetSampleRate(ArenaCueSampleRate); Wave->NumChannels=1; Wave->Duration=Length;
     Wave->QueueAudio(reinterpret_cast<const uint8*>(PCM.GetData()),PCM.Num()*2);
     if(auto* Audio=UGameplayStatics::SpawnSound2D(World,Wave,.5f*Volume)) Audio->StopDelayed(Length+.02f);
 }
@@ -526,7 +526,7 @@ void AArenaMode::RunChecks(float Dt)
         TSet<uint32> AudioSignatures;
         for(uint8 K=1;K<UE_ARRAY_COUNT(CueHertz);++K){
             const auto Wave=CueSamples(K);
-            if(Wave.Num()!=int32(Rate*CueLength(K)) || !Wave.ContainsByPredicate([](int16 V){return V>5000;})){
+            if(Wave.Num()!=int32(ArenaCueSampleRate*CueLength(K)) || !Wave.ContainsByPredicate([](int16 V){return V>5000;})){
                 UE_LOG(LogTemp,Error,TEXT("ARENA missing audio cue %d"),K);
             }
             AudioSignatures.Add(FCrc::MemCrc32(Wave.GetData(),Wave.Num()*sizeof(int16)));
