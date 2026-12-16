@@ -26,6 +26,4 @@ All 36 files in the Shipping package passed checksum verification, including a s
 | 20261216-092414-5920 | Headless | 26 samples over 15 seconds |
 | 20261216-092440-48604 | Fresh copy with offscreen rendering | 30 samples over 25 seconds |
 
-Neither run showed any TCP listener, UDP endpoint or matching firewall event. Sampling can miss short-lived sockets. These checks do not establish that the menu rendered correctly or that every network and firewall setup will behave this way. Solo and paired network acceptance remain open.
-
-**ModArena** and **ModArena Server** still launch the tested [Party pair](PackagedParty.md). The Shipping candidate uses later game sources. Keep it separate from the Party server. Its local launcher is `Archive\Windows\Play ModArena.cmd` under the Shipping job.
+Neither run showed any TCP listener, UDP endpoint or matching firewall event. Sampling can miss short-lived sockets. These checks do not establish that the menu rendered correctly or that every network and firewall setup will behave this way. The [current Shipping pair](PlayerBuild.md) adds rendered solo and two-client Docker checks. The table above records the earlier candidate.

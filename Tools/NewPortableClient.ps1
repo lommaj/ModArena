@@ -15,7 +15,10 @@ foreach($line in Get-Content -LiteralPath "$job\archive-sha256.txt"){
     if($expected.ContainsKey($key) -or $key.Contains(':') -or $key.Split('/') -contains '..'){throw "Invalid manifest path $key"}
     $expected.Add($key,$Matches[1])
 }
-foreach($required in 'Windows/Play ModArena.cmd','Windows/Play Private.cmd','Windows/ModArena.exe','Windows/ModArena/Binaries/Win64/ModArena.exe'){
+$configuration=if(Test-Path -LiteralPath "$job\configuration.txt"){(Get-Content -LiteralPath "$job\configuration.txt" -Raw).Trim()}else{'Development'}
+if($configuration -notin 'Development','Shipping'){throw 'Unknown build configuration'}
+$binary=if($configuration -eq 'Shipping'){'ModArena-Win64-Shipping.exe'}else{'ModArena.exe'}
+foreach($required in 'Windows/Play ModArena.cmd','Windows/Play Private.cmd','Windows/ModArena.exe',"Windows/ModArena/Binaries/Win64/$binary"){
     if(!$expected.ContainsKey($required)){throw "Missing launcher or executable $required"}
 }
 if(!$VerifyOnly){

@@ -1,5 +1,7 @@
 # Party dedicated server verification, 2026-12-16
 
+> This page records the earlier Development release. See [the Shipping release](PlayerBuild.md) for the current desktop shortcuts and ZIP.
+
 The Party Linux server was built for UE 5.9.0 from the same project revision as the packaged Windows client `C:\Users\John\ArenaPackages\20261216-090818`. Of 363 project inputs, 362 matched directly by SHA-256. The Windows snapshot adds packaging settings in `Config\DefaultGame.ini`. Both cook configurations include the same six extra directories.
 
 ## Observed results

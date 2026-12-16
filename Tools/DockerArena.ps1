@@ -3,7 +3,7 @@
 param(
     [Parameter(Mandatory)][ValidateSet('Build','Start','Stop','Status','Play','Proof')][string]$Step,
     [string]$Job='D:\MA\Linux59',
-    [string]$Snapshot='Party',
+    [ValidatePattern('^[A-Za-z0-9_-]{1,22}$')][string]$Snapshot='Party',
     [ValidatePattern('^Archive[A-Za-z0-9_-]*$')][string]$ArchiveName='ArchiveParty',
     [ValidateSet('Game','RoundProof','Reconnect')][string]$Scenario='Game',
     [ValidateRange(1024,65535)][int]$Port=7777,
@@ -17,9 +17,29 @@ param(
     [string]$GuestAddress,
     [Parameter(DontShow=$true)][string]$StopFile,
     [string]$PackageRoot,
-    [string]$Distro='ModArenaDocker'
+    [string]$Distro='ModArenaDocker',
+    [ValidatePattern('^(?-i:5\.9|qa-[a-z0-9][a-z0-9-]{0,40}|player-[a-f0-9]{12})\z')][string]$ImageTag='5.9',
+    [string]$ServerLog
 )
 $ErrorActionPreference='Stop'
+$isolated=$ImageTag.StartsWith('qa-')
+$player=$ImageTag.StartsWith('player-')
+if($player){
+    if($Step -notin 'Start','Play','Status','Stop' -or $Scenario -ne 'Game'){
+        throw 'A player tag can only run a promoted Game image.'
+    }
+    if($Step -in 'Start','Play' -and !$PackageRoot){throw 'Player activation requires the verified Shipping package root.'}
+}
+if($isolated -and ($LanAddress -or $GuestAddress)){throw 'QA images use loopback only.'}
+if($ServerLog -and (!$isolated -or $Step -ne 'Play' -or $ServerLog -notmatch '^[a-zA-Z]:[\\/].+\.log$' -or (Test-Path -LiteralPath $ServerLog))){
+    throw 'Use a fresh absolute .log path with QA Play.'
+}
+if($ServerLog){
+    $statsPath=[IO.Path]::ChangeExtension($ServerLog,'stats')
+    if(!(Test-Path -LiteralPath (Split-Path -Parent $ServerLog) -PathType Container) -or (Test-Path -LiteralPath $statsPath)){
+        throw 'Select an existing report directory with space for a new .stats folder.'
+    }
+}
 if($StopFile -and ($Step -ne 'Play' -or $LanAddress -or $GuestAddress -or $StopFile -notmatch '^[a-zA-Z]:[\\/]')){
     throw 'The stop file requires local Play and an absolute drive path.'
 }
@@ -30,8 +50,9 @@ if($Step -eq 'Proof' -and $PSVersionTable.PSVersion -lt [Version]'7.4'){throw 'T
 $root=Split-Path $PSScriptRoot -Parent
 $dir="$root\Deploy\Docker"
 $stage="$Job\$ArchiveName\LinuxServer"
-$image='modarena-server:5.9'
+$image="modarena-server:$ImageTag"
 $name="modarena-local-$Port"
+if($isolated -or $player){$name+="-$ImageTag"}
 $engine="$HOME\Epic Games\UE_5.9\Engine"
 $python="$engine\Binaries\ThirdParty\Python3\3.13\Win64\python.exe"
 function Invoke-LocalDocker {
@@ -46,30 +67,48 @@ function Get-WSLDirectory([string]$folder){
 function Assert-Snapshot {
     $manifest="$Job\$ArchiveName\stage-complete.txt"
     if(!(Test-Path $manifest) -or (Get-FileHash -LiteralPath $manifest).Hash -ne (Get-FileHash -LiteralPath "$Job\$Snapshot\inputs.txt").Hash){throw "Unverified stage $stage"}
-    if($Step -eq 'Proof' -and $PackageRoot){
-        & "$PSScriptRoot\TestPartyPair.ps1" -PackageRoot $PackageRoot -ServerRoot "$Job\$Snapshot" | Out-Host
+    $stamp=(Get-FileHash -LiteralPath $manifest).Hash.ToLowerInvariant()
+    if($player -and $ImageTag -cne ('player-'+$stamp.Substring(0,12))){
+        throw "Player tag does not match the frozen $Snapshot manifest."
+    }
+    if($PackageRoot){
+        & "$PSScriptRoot\TestPartyPair.ps1" -PackageRoot $PackageRoot -ServerRoot "$Job\$Snapshot" -CheckArchive | Out-Host
+        $shipping=(Test-Path -LiteralPath "$PackageRoot\configuration.txt") -and
+            (Get-Content -LiteralPath "$PackageRoot\configuration.txt" -Raw).Trim() -ceq 'Shipping'
+        if($player -and !$shipping){throw 'Player activation requires a Shipping package.'}
+        if($Step -eq 'Proof' -and $shipping){
+            throw 'Shipping uses -Step Play and real menu input. Development automation switches are unavailable.'
+        }
     }
     # Play runs the packaged release. Later editor work must not invalidate that pair.
-    $client=if($Step -in @('Proof','Play')){"$Job\Cook-$Snapshot\Project"}else{$root}
+    $client=if($isolated -or $player -or $Step -in @('Proof','Play')){"$Job\Cook-$Snapshot\Project"}else{$root}
     foreach($row in Get-Content $manifest){
         $path=$row.Substring(65)
         if($path -like 'Source*' -and $path -like '*.h' -and (Get-FileHash -LiteralPath (Join-Path $client $path)).Hash -ne $row.Substring(0,64)){
             throw "Server and Windows client differ at $path"
         }
     }
-    return (Get-FileHash $manifest).Hash.ToLowerInvariant()
+    return $stamp
+}
+function Assert-ArenaImage([string]$image,[string]$stamp){
+    $config=Invoke-LocalDocker image inspect --format '{{json .Config}}' $image | ConvertFrom-Json
+    if($config.Labels.'io.modarena.inputs' -cne $stamp){throw "Image $image does not match the complete $Snapshot manifest."}
+    if(($player -or $isolated) -and $config.WorkingDir -cne '/opt/shipping'){throw 'Unexpected Shipping runtime location.'}
 }
 function Start-ArenaContainer {
     $stamp=Assert-Snapshot
-    $label=(Invoke-LocalDocker image inspect --format '{{json .Config.Labels}}' $image | ConvertFrom-Json).'io.modarena.inputs'
-    if($label -ne $stamp){throw "Container is stale. Run -Step Build for $Snapshot."}
+    Assert-ArenaImage $image $stamp
     $build=Get-Content "$engine\Build\Build.version" -Raw|ConvertFrom-Json
     if($build.MajorVersion -ne 5 -or $build.MinorVersion -ne 9 -or $build.Changelist -ne 61469031){throw 'Recheck the source and installed client network versions.'}
     $opts=@('run','-d','--name',$name,'--label','io.modarena.local=1','--cap-drop=ALL','--security-opt','no-new-privileges:true',
         '--init','--stop-timeout','20','--log-opt','max-size=12m','--log-opt','max-file=3',
         '-p',"127.0.0.1:$($Port):7777/udp",'-e',"SCENARIO=$Scenario",'-e',"MODE=$Mode",'-e',"ARENA=$Arena",
         '-e',"GOAL=$Goal",'-e',"SWITCHES=$Switches",'-e',"PROFILE=$Profile",'-e',"TIME_LIMIT=$TimeLimit",'-e','NETWORK_VERSION=61469031')
-    if($Step -ne 'Proof'){$opts+=@('-v',"modarena-save-$($Port):/opt/modarena/ModArena/Saved")}
+    if($isolated -or $player){$opts+='--pull=never'}
+    if(!$isolated -and $Step -ne 'Proof'){
+        $runtime=if($player){'/opt/shipping'}else{'/opt/modarena'}
+        $opts+=@('-v',"modarena-save-$($Port):$runtime/ModArena/Saved")
+    }
     $id=Invoke-LocalDocker @opts $image
     Write-Host "Container $id"
     $script:created=$id
@@ -86,7 +125,15 @@ function Stop-ArenaContainer([string]$which){
     $owner=(Invoke-LocalDocker inspect --format '{{json .Config.Labels}}' $which | ConvertFrom-Json).'io.modarena.local'
     if($owner -ne '1'){throw 'This is not a managed ModArena instance.'}
     Invoke-LocalDocker stop -t 20 $which
-    Invoke-LocalDocker rm $which
+    try{
+        if($Step -eq 'Play' -and $ServerLog){
+            Invoke-LocalDocker logs $which 2>&1 | Set-Content -LiteralPath $ServerLog -Encoding UTF8
+            if(Select-String -LiteralPath $ServerLog -SimpleMatch 'STATS session=' -Quiet){
+                $stats=New-Item -ItemType Directory -Path $statsPath
+                Invoke-LocalDocker cp "${which}:/opt/shipping/ModArena/Saved/Stats/." (Get-WSLDirectory $stats.FullName)
+            }
+        }
+    }finally{Invoke-LocalDocker rm $which}
 }
 $created=$null
 switch($Step){
@@ -95,8 +142,39 @@ switch($Step){
         if(!(Test-Path "$stage\ModArena\Binaries\Linux\ModArenaServer")){throw 'Missing ELF server'}
         $path=Get-WSLDirectory $stage
         $context=Get-WSLDirectory $dir
-        Invoke-LocalDocker build --build-context "stage=$path" --label "io.modarena.inputs=$stamp" -t $image $context
-        Invoke-LocalDocker run --rm --network none $image --check
+        $options=@()
+        if($ImageTag -ceq 'qa-nodebug'){
+            if(!$PackageRoot){throw 'Check the matching Shipping package before deriving the server.'}
+            $parent='modarena-server:qa-shipping'
+            Assert-ArenaImage $parent $stamp
+            $original=Invoke-LocalDocker image inspect --format '{{.Id}}' $parent
+            $before=@(Invoke-LocalDocker run --rm --pull=never --network none $parent --check)
+            $file=(Get-WSLDirectory $PSScriptRoot)+'/ShippingPairNoDebug.Dockerfile'
+            Invoke-LocalDocker build --network=none --pull=false -f $file -t $image $context
+            if($original -ne (Invoke-LocalDocker image inspect --format '{{.Id}}' $parent)){
+                throw 'The QA base image changed during derivation.'
+            }
+            Assert-ArenaImage $image $stamp
+            $after=@(Invoke-LocalDocker run --rm --pull=never --network none $image --check)
+            $flag='-ini:Engine:[ConsoleVariables]:GameplayDebugger.AutoCreateGameplayDebuggerManager=0'
+            if(@($after -ceq $flag).Count -ne 1 -or (($after -cne $flag) -join "`n") -cne ($before -join "`n")){
+                throw 'Unexpected changes to server startup arguments.'
+            }
+            $after
+            break
+        }
+        if($isolated){
+            # Reuse the existing runtime without rebuilding apt dependencies.
+            # Its tag, assets, named container and persistent save volume stay intact.
+            $base=Invoke-LocalDocker image inspect --format '{{.Id}}' modarena-server:5.9
+            $file=(Get-WSLDirectory $PSScriptRoot)+'/ShippingPair.Dockerfile'
+            $options=@('--network=none','--pull=false','-f',$file)
+        }
+        Invoke-LocalDocker build @options --build-context "stage=$path" --label "io.modarena.inputs=$stamp" -t $image $context
+        Invoke-LocalDocker run --rm --pull=never --network none $image --check
+        if($isolated -and $base -ne (Invoke-LocalDocker image inspect --format '{{.Id}}' modarena-server:5.9)){
+            throw 'The desktop image changed during QA packaging.'
+        }
     }
     Start {Start-ArenaContainer}
     Status {Invoke-LocalDocker ps -a --filter "name=^/$name$" --format '{{.Names}} {{.Status}} {{.Ports}}'}

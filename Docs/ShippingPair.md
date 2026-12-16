@@ -1,0 +1,88 @@
+# Windows Shipping and Linux server pairing
+
+## Verify a pair offline
+
+From the repository root in PowerShell 7.4 or later, select the matching Windows package and frozen Linux source directory. The same pairing check also runs in Windows PowerShell 5.1.
+
+```powershell
+$package = 'C:\Users\John\ArenaPackages\Shipping\20261216-093257'
+$server = 'D:\MA\Linux59\ShippingPair'
+.\Tools\TestPartyPair.ps1 -PackageRoot $package -ServerRoot $server -CheckArchive
+.\Tools\TestShippingPair.ps1
+```
+
+The verifier re-hashes each input under `Config`, `Source`, `Content` and `Mods`, together with `ModArena.uproject`. It checks both manifests for missing, duplicate, altered or unlisted files, then compares the two trees by case-sensitive relative path and content. The source trees and game assets must match byte for byte. The only permitted differences are exact suffixes appended by `PackageWindows.ps1`.
+
+- `Config/DefaultGame.ini` adds the five named dynamic cook paths and the Rigs path when present.
+- A Shipping job also appends the ArenaMode default and Pump House setup options in `Config/DefaultEngine.ini`. Stock Shipping ignores map URLs on the command line.
+
+The archive check verifies the packaged files against SHA-256, requires the right executable, bootstrap, cooked content and eight mod files, and compares the staged profiles and layouts with the frozen server copies. The manifests record build identity and integrity for local testing. They do not authenticate a publisher.
+
+The offline fixture test accepts a matching Shipping pair, then checks that edits to source, content, a mod digest, a cook path and the setup options are each refused. Pairing the original `Party` snapshot with Shipping job `20261216-092107` was rejected at `Source/ModArena/ArenaDeadline.cpp`. The previous Development job `20261216-090818` passed against its 363 original inputs and 64 archive files.
+
+## Run an isolated pair on loopback
+
+```powershell
+$pair = @{
+    Snapshot='ShippingPair'
+    ArchiveName='ArchiveShippingPair'
+    ImageTag='qa-shipping'
+    PackageRoot=$package
+    Port=7777
+}
+.\Tools\DockerArena.ps1 @pair -Step Build
+.\Tools\DockerArena.ps1 @pair -Step Play
+```
+
+QA tags must start with `qa-`. This build reuses the local runtime in `modarena-server:5.9`, disables network access for build steps and stages the tested server in a separate directory, `/opt/shipping`. The original image stays in place. The QA container has its own name and temporary save data. The bridge and Docker publish only on `127.0.0.1`. Only one process can own UDP 7777 at once.
+
+Choose **Join server** then **Join Docker server** in two matching packaged clients. Both players must ready up. Press Ctrl+C in the server shell to stop. An automated test can pass an absolute `-StopFile` path and a fresh `-ServerLog` path to Play. Creating the stop file shuts down the bridge. Docker captures the server log after stopping and copies the authoritative JSONL streams into the adjacent `.stats` folder before removing the container. The `Proof` command uses development-only hooks and refuses Shipping executables.
+
+## Player releases
+
+A player tag takes the form `player-<12 lowercase hexadecimal digits>`. These digits must match the beginning of the SHA-256 digest of the Linux input manifest. For this pair that would be `player-d77cb5b62847`. Selecting a tag does not create one. Promotion is a separate action after acceptance.
+
+Player launch requires `-PackageRoot` and checks all frozen inputs, every archived Windows file, the full image label `io.modarena.inputs` and the `/opt/shipping` working directory. It uses the normal Game scenario, keeps `modarena-save-<Port>` at `/opt/shipping/ModArena/Saved` and accepts the existing explicit LAN invitation options. Local Play also accepts a stop file. QA scenarios, test log export and building directly into player tags are disabled.
+
+## Build evidence, 2026-12-16
+
+| Artifact | Value |
+| --- | --- |
+| Windows Shipping executable SHA-256 | `04DBC468C95735BFA2C6777C70649A259324FB2520A6E92F54AE480649E6127A` |
+| Windows archive manifest SHA-256 | `9FDEBEC01765B83FFC385DE1AC5290DA2F731C30C06A943B36B4C1292E6BFD54` |
+| Linux frozen manifest SHA-256 | `D77CB5B62847B0C171A214EA92F018E3EABE9379E38810AAE422988E5741A15A` |
+| Linux server executable SHA-256 | `738A79ECC0B61F3A41EA1AB4F68EF378DCDEBE00C3D6197B5CE56EE1AA0557F7` |
+| QA image manifest list | `sha256:3c4958249fac3181293cd50c7ce4d5f9111d862f54764e4579708f9a32ff66d4` |
+| Docker build log | `Saved/ServerContainerShippingPairBuild.log` |
+
+Both PowerShell editions verified 368 paired inputs and 36 archived Windows files. Linux used a dedicated Development server with the release changelist override for the matching 5.9.0 client. The cook processed 750 packages with zero errors or warnings. Stage verification covered the x86-64 server, Entry, Rook, Aegis, all nine collectible models, three profiles and both fortress layouts. The Linux archive at `D:\MA\Linux59\ArchiveShippingPair\LinuxServer` contains 3,484 files totaling 783,985,762 bytes. The image build confirmed the desktop image ID was unchanged.
+
+## Shipping acceptance on loopback
+
+With the QA server stopped and the image available, run the room test from PowerShell 7.4 or later. It starts and stops its own server.
+
+```powershell
+.\Tools\TestShippingRoom.ps1 -PackageRoot $package -Snapshot ShippingPair -ArchiveName ArchiveShippingPair
+```
+
+The initial test in `Saved/ShippingRoom/20261216-094046-39124` passed. Two Windows Shipping processes joined the Docker room from the menu and readied up. The first JSONL stream recorded two gear pickups, three damage events and a win by player 256 at 3,244 ms. The second stream recorded two arrivals in a fresh room after server travel. Both clients exited normally. Sampling showed loopback UDP only and no firewall event IDs.
+
+This first server log recorded four failed actor channels for Unreal’s `GameplayDebuggerCategoryReplicator`. The dedicated Development server attempted to replicate a debugger actor absent from Shipping clients on each connection. The gameplay and score checks succeeded despite those messages. These checks used one PC and do not establish connectivity between two PCs.
+
+A second run in `Saved/ShippingRoom/20261216-094416-28072` also passed the rematch. The first client scored in 3,245 ms and the second client won the next round in 4,048 ms. Both clients returned to the waiting room a second time. The three JSONL streams contained 23, 23 and 10 events. The log recorded six debugger channel failures, one per connection.
+
+## Suppress the Development debugger on a Shipping pair
+
+`qa-nodebug` derives from the locally verified `qa-shipping` image and inherits its server binary, game files and full input label. Build and compare the two entry commands offline, then run the same two-client test.
+
+```powershell
+$pair.ImageTag = 'qa-nodebug'
+.\Tools\DockerArena.ps1 @pair -Step Build
+.\Tools\TestShippingRoom.ps1 -PackageRoot $package -Snapshot ShippingPair -ArchiveName ArchiveShippingPair -ImageTag qa-nodebug
+```
+
+The build verifies the original image ID is unchanged and requires exactly one new argument, `-ini:Engine:[ConsoleVariables]:GameplayDebugger.AutoCreateGameplayDebuggerManager=0`. In UE 5.9, `GameplayDebuggerModule.cpp` tests this variable when initializing a world. Disabling automatic manager creation prevents its debugger actor from being sent to Shipping clients. The tested derived image digest is `sha256:1cc9fe4581a4bd8c74984d0d39e07d87492edcd4b278c04096feaff6088d352e`. See `Saved/ServerContainerNoDebugBuild.log` for the build record.
+
+The first derived run in `Saved/ShippingRoom/20261216-094732-16260` logged `Set CVar [[GameplayDebugger.AutoCreateGameplayDebuggerManager:0]]`, six successful connections and zero actor channel failures. Both rounds produced winners. All three telemetry streams closed with zero drops. The run was marked incomplete when the second client closed before the harness finished sending the quit keystroke.
+
+**Passed on repeat.** See `Saved/ShippingRoom/20261216-095050-36632/report.json`. After the quit input check was corrected, both clients exited normally. Both rounds began with two ready players, the first client won at 3,679 ms and the second at 3,411 ms. Each results screen lasted 15 seconds before both clients returned to a fresh room. The server accepted all six connections across three rooms with zero actor channel failures. The event streams recorded 23, 23 and 10 events with no drops, and the client monitor reported no firewall event IDs. This test used loopback on one PC.

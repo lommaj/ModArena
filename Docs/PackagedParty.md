@@ -1,5 +1,7 @@
 # Windows clients and the private Docker server
 
+> This page records the earlier Development release. See [the Shipping release](PlayerBuild.md) for the current desktop shortcuts and ZIP.
+
 The December 16, 2026 **Party** test build pairs Windows Development job `20261216-090818` with the Party Linux server. This pair passed five team bot matches, two lobby launch checks, a listen room replacement and four Docker scenarios on one PC. The earlier TeamPlay job `20261216-081447` and Roster job `20261216-074203` remain intact.
 
 ## Installing the portable ZIP on another Windows PC

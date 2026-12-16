@@ -1,12 +1,21 @@
 #requires -Version 5.1
 [CmdletBinding()]
-param([switch]$Local,[switch]$Check,[Parameter(DontShow=$true)][string]$StopFile)
+param([switch]$Local,[switch]$Check,[switch]$ShowSettings,[Parameter(DontShow=$true)][string]$StopFile)
 $ErrorActionPreference='Stop'
 $server=Join-Path $PSScriptRoot 'DockerArena.ps1'
-if($Check){& $server -Step Status;return}
+$pair=Join-Path (Split-Path $PSScriptRoot -Parent) 'Saved\DesktopPair.json'
+$release=@{Snapshot='Party';ArchiveName='ArchiveParty';ImageTag='5.9'}
+if(Test-Path -LiteralPath $pair){
+    $choice=Get-Content -LiteralPath $pair -Raw | ConvertFrom-Json
+    if($choice.ImageTag -cnotmatch '^(player-[0-9a-f]{12}|5\.9)$' -or $choice.Snapshot -cnotmatch '^[A-Za-z0-9_-]{1,22}$'){
+        throw 'Invalid desktop release selection. Run InstallPartyShortcuts with the matching pair.'
+    }
+    $release=@{Snapshot=$choice.Snapshot;ArchiveName="Archive$($choice.Snapshot)";ImageTag=$choice.ImageTag;PackageRoot=$choice.PackageRoot}
+}
+if($Check){& $server -Step Status @release;return}
 Write-Host 'MODARENA     /     TWO-PLAYER SERVER' -ForegroundColor Cyan
 Write-Host 'Keep this window open. Ctrl+C ends the server. No public listing.'
-$job=@{Step='Play';Snapshot='Party';ArchiveName='ArchiveParty'}
+$job=@{Step='Play';Mode='DM';Arena='PumpHouse';Switches=0;Profile='Foundry';Goal=0;TimeLimit=600}+$release
 if($StopFile){
     if(!$Local){throw 'Automatic shutdown applies only to local testing.'}
     $job.StopFile=$StopFile
@@ -24,16 +33,46 @@ if(!$Local){
         Write-Host "Guest joins at $($job.LanAddress):7777 through Play Private."
     }elseif($kind){throw 'Expected Enter or LAN.'}
     $mode=(Read-Host 'Mode DM, TDM, CTF, FREEZE, INSTAFREEZE or INSTAGIB [DM]').Trim().ToUpperInvariant()
-    if($mode){$job.Mode=$mode}
-    if($mode -eq 'CTF'){$job.Arena='Sunlock'}
-    $map=(Read-Host 'Arena PumpHouse, Foundry, Spillway, or for CTF Sunlock and Cableworks [default]').Trim()
-    if($map){
-        $job.Arena=@('PumpHouse','Foundry','Spillway','Sunlock','Cableworks')|Where-Object {$_ -eq $map}
-        if(!$job.Arena){throw 'Unknown arena.'}
+    if($mode){
+        if($mode -notin 'DM','TDM','CTF','FREEZE','INSTAFREEZE','INSTAGIB'){throw 'Unknown mode.'}
+        $job.Mode=$mode
     }
-    $limit=(Read-Host 'Score limit 1 to 30 [playlist default]').Trim()
-    if($limit){$job.Goal=[int]$limit}
+    $maps=@('PumpHouse','Foundry','Spillway')
+    if($mode -eq 'CTF'){$maps=@('Sunlock','Cableworks')+$maps}
+    $job.Arena=$maps[0]
+    $map=(Read-Host "Arena $($maps -join ', ') [$($job.Arena)]").Trim()
+    if($map){
+        $job.Arena=$maps|Where-Object {$_ -eq $map}
+        if(!$job.Arena){throw 'Unknown arena for this mode.'}
+    }
+    if($mode -notin 'FREEZE','INSTAFREEZE'){
+        $limit=(Read-Host 'Score limit 1 to 30 [playlist default]').Trim()
+        if($limit){
+            if($limit -notmatch '^([1-9]|[12][0-9]|30)$'){throw 'Choose a score limit from 1 to 30.'}
+            $job.Goal=[int]$limit
+        }
+    }else{Write-Host 'First team to freeze every opponent wins.'}
+    $custom=(Read-Host 'Customize rules, clock or movement? Y / Enter for defaults').Trim()
+    if($custom -eq 'Y'){
+        $rule=(Read-Host 'Profile Foundry or Orbit [Foundry]').Trim()
+        if($rule -eq 'Orbit'){$job.Profile='Orbit'}
+        elseif($rule -and $rule -ne 'Foundry'){throw 'Unknown profile.'}
+        if($mode -notin 'FREEZE','INSTAFREEZE'){
+            $clock=(Read-Host 'Minutes 0 to 60, 0 disables the clock [10]').Trim()
+            if($clock){
+                if($clock -notmatch '^(0|[1-9]|[1-5][0-9]|60)$'){throw 'Choose 0 to 60 minutes.'}
+                $job.TimeLimit=60*[int]$clock
+            }
+        }
+        $names=@('Low gravity','Double jump','Rocket jump','Bullet penetration')
+        for($i=0;$i -lt $names.Count;$i++){
+            $answer=(Read-Host "$($names[$i]) Y / Enter for off").Trim()
+            if($answer -eq 'Y'){$job.Switches=$job.Switches -bor (1 -shl $i)}
+            elseif($answer -and $answer -ne 'N'){throw 'Use Y, N or Enter.'}
+        }
+    }elseif($custom -and $custom -ne 'N'){throw 'Use Y, N or Enter.'}
 }
+if($ShowSettings){return $job}
 Write-Host 'On the host PC launch ModArena and select Join server > Join Docker server.'
 Write-Host 'Both players choose Ready up. The three-second countdown starts together.'
 & $server @job
