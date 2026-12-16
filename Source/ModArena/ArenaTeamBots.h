@@ -13,6 +13,8 @@ namespace ArenaTeams
     constexpr int32 MaxRoster=8, MaxBots=4;
     inline int32 HumanSlots(int32 Bots){return MaxRoster-FMath::Clamp(Bots,0,MaxBots);}
     bool Hosted(const AArenaMode& Mode);
+    bool HostedDeathmatch(const AArenaMode& Mode);
+    bool Contestant(const AArenaMode& Mode,const AArenaRunner* Player);
     bool SoloDeathmatch(const AArenaMode& Mode);
     int32 SoloStart(int32 Slot,int32 Count,int32 Seed,int32 Round,bool Observer);
     int32 PhysicalSlot(const AArenaRunner& Pawn);
@@ -32,6 +34,8 @@ public:
     bool Prepare(int32 Id,int32 Side,const FString& Name);
     // Assigned once per solo match. Respawns keep the same physical start.
     int32 SoloStartSlot=INDEX_NONE;
+    // Authored start index, independent of the room's human slot numbers.
+    int32 HostedStartIndex=INDEX_NONE;
 };
 
 // Pass the world velocity and the facing direction of the pawn, before any

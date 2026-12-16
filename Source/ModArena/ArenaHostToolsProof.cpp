@@ -1,5 +1,8 @@
 #include "ArenaMode.h"
 #if WITH_EDITOR
+#include "ArenaCatalog.h"
+#include "ArenaGear.h"
+#include "ArenaTeamBots.h"
 #include "GoreLab.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Engine/SkeletalMesh.h"
@@ -12,6 +15,7 @@
 #include "InputKeyEventArgs.h"
 #include "Misc/Paths.h"
 #include "ProceduralMeshComponent.h"
+#include "UObject/Package.h"
 
 namespace ArenaHostToolsProof
 {
@@ -21,7 +25,7 @@ struct FJourney
 {
     EStage Step=EStage::Lobby;
     TWeakObjectPtr<AArenaState> World;
-    TWeakObjectPtr<UProceduralMeshComponent> LastAttachment;
+    TWeakObjectPtr<AArenaRunner> Rival;
     FString SyncDir;
     FString Playlist=TEXT("DM");
     float Age=0;
@@ -35,10 +39,12 @@ struct FJourney
     }
 
 #if WITH_DEV_AUTOMATION_TESTS
-    // The existing bot pulse lasts five seconds. Give it a clear flight
-    // across the upper Pump House so it survives UE's four-second travel
-    // pause. The real simulation, replication and lifetime are unchanged.
+    // Start a runner-owned Vortex in the clear upper aisle. The test host
+    // uses a short travel pause so the same moving component must exist at
+    // departure and teardown. Use the real simulation and network snapshots.
     static FVector FlightStart(){return FVector(-1040,-137,471);}
+    static constexpr uint8 FlightKind=5;
+    uint32 FlightLife=0;
     TWeakObjectPtr<UStaticMeshComponent> FlightVisual;
     FDelegateHandle BeforeTravel,BeforeUnload;
     bool Flight=false,Launched=false,Moving=false,SeenAtTravel=false,SeenAtUnload=false;
@@ -52,21 +58,16 @@ struct FJourney
         for(int32 I=0;I<S.OrbPositions.Num();++I){
             const auto& View=S.OrbPositions[I];
             const FVector At=View.Location;
-            if(View.Kind || View.Field || FMath::Abs(At.Y-Start.Y)>.2 || FMath::Abs(At.Z-Start.Z)>.2) continue;
+            if(View.Kind!=FlightKind || View.Field || FMath::Abs(At.Y-Start.Y)>.2 || FMath::Abs(At.Z-Start.Z)>.2) continue;
             UStaticMeshComponent* Item=nullptr;
             if(Host){
                 const auto* Mode=S.GetWorld()->GetAuthGameMode<AArenaMode>();
-                if(!Mode) return false;
-                for(const auto& Orb:Mode->Orbs){
-                    if(Orb.Visual==FlightVisual && Orb.OwnerIndex==0 && Orb.TTL>0 &&
-                       Mode->Stats.IsValidIndex(0) && Orb.OwnerLife==Mode->Stats[0].Life){
-                        Item=Orb.Visual.Get();
-                        break;
-                    }
-                }
+                const auto* Gear=Rival.IsValid()?Rival->FindComponentByClass<UArenaGear>():nullptr;
+                if(!Mode || !Mode->CoreSim || !Gear || Gear->InventoryLife()!=FlightLife) return false;
+                Item=FlightVisual.Get();
             }else if(S.RemoteOrbs.IsValidIndex(I)) Item=S.RemoteOrbs[I].Get();
             if(!Item || !Item->IsRegistered() || !Item->IsVisible() || Item->GetStaticMesh()!=S.Sphere.Get() ||
-               Item->GetOwner()!=&S || !Item->GetComponentLocation().Equals(At,Host?90.:.25)) return false;
+               Item->GetOwner()!=&S || !Item->GetComponentLocation().Equals(At,Host?150.:.25)) return false;
             if(!Host) FlightVisual=Item;
             if(Positions==0) FirstX=At.X;
             if(Positions==0 || At.X>LastX+1.){
@@ -108,19 +109,21 @@ struct FJourney
     }
 #endif
 
-    // Team modes reserve slots while humans vote. Once live the server
-    // creates normal replicated runners instead of the DM impact rigs.
-    TArray<TWeakObjectPtr<UProceduralMeshComponent>> TeamItems;
-    bool CheckTeams(AArenaState& S,int32 Slots,bool Live,int32 HostSide)
+    // The slots stay empty while the humans vote. Only the live host creates
+    // runners. Verify the replicated hand against the public equipped slot.
+    TArray<TWeakObjectPtr<UProceduralMeshComponent>> HeldItems;
+    bool CheckRunners(AArenaState& S,int32 Slots,bool Live,int32 HostSide)
     {
         auto Blocked=[this](const TCHAR* Reason){Missing=Reason;return false;};
+        const bool Teams=S.TeamGame();
         const int32 Count=Live?Slots:0;
         auto* Mode=S.GetWorld()->GetAuthGameMode<AArenaMode>();
         if(S.PlayerArray.Num()!=2+Count || (Mode && Mode->Players.Num()!=2+Count))
-            return Blocked(TEXT("team player count"));
+            return Blocked(TEXT("runner count"));
         if(!Count){
-            for(const auto& Item:TeamItems)
-                if(Item.IsValid() && Item->IsRegistered()) return Blocked(TEXT("stale team equipment"));
+            if(Rival.IsValid()) return Blocked(TEXT("stale rival"));
+            for(const auto& Item:HeldItems)
+                if(Item.IsValid() && Item->IsRegistered()) return Blocked(TEXT("stale equipment"));
         }
         if(S.Flags.Num()!=(S.Playlist=="CTF"?2:0)) return Blocked(TEXT("flag count"));
         if(!Live){
@@ -131,86 +134,71 @@ struct FJourney
         for(TActorIterator<AArenaRunner> It(S.GetWorld());It;++It){
             auto* P=*It;
             auto* C=P->Scorecard();
-            if(!C || !S.PlayerArray.Contains(C) || (Mode && !Mode->Players.Contains(P)))
-                return Blocked(TEXT("untracked team pawn"));
-            if(C->Team<0 || C->Team>1) return Blocked(TEXT("unassigned team"));
-            ++Side[C->Team];
+            if(!C || !S.PlayerArray.Contains(C) || C->GetPawn()!=P || (Mode && !Mode->Players.Contains(P)))
+                return Blocked(TEXT("untracked pawn"));
+            if(Teams){
+                if(C->Team<0 || C->Team>1) return Blocked(TEXT("unassigned team"));
+                ++Side[C->Team];
+            }else if(C->Team!=-1) return Blocked(TEXT("team in deathmatch"));
             if(!C->IsABot()){++Humans;continue;}
             const int32 Index=C->GetPlayerId()-10001;
             if(Index<0 || Index>=Count || (Seen&(1<<Index))) return Blocked(TEXT("bot identity"));
             Seen|=1<<Index;
             if(C->bRoomHost || C->bLobbyReady || C->IsOnlyASpectator()) return Blocked(TEXT("bot authority"));
-            if(C->Team!=((HostSide+Index+1)%2)) return Blocked(TEXT("bot team"));
+            if(Teams){
+                if(C->Team!=((HostSide+Index+1)%2)) return Blocked(TEXT("bot team"));
+            }else{
+                if((Mode && P->Slot!=ArenaTeams::HumanSlots(Slots)+Index) || !C->GetPlayerName().EndsWith(TEXT(" [AI]")))
+                    return Blocked(TEXT("rival reservation"));
+                Rival=P;
+            }
             auto* Mesh=P->GetMesh();
             if(!Mesh || !Mesh->GetSkeletalMeshAsset() || Mesh->GetSkeletalMeshAsset()->GetName()!="SK_Rook" ||
-               P->DressedTeam!=C->Team) return Blocked(TEXT("team Rook"));
+               P->DressedTeam!=C->Team || P->DressedStyle!=Index || C->RookStyle!=Index) return Blocked(TEXT("Rook style"));
+            const auto* Gear=P->FindComponentByClass<UArenaGear>();
+            if(!Gear || !S.Rules.AllowsSlot(Gear->ConfirmedSlot())) return Blocked(TEXT("equipped slot"));
+            const auto& Item=ArenaCatalog::Base[Gear->ConfirmedSlot()];
             TInlineComponentArray<UProceduralMeshComponent*> Parts(P);
             int32 Hands=0;
             for(auto* Part:Parts){
                 if(Part->GetAttachParent()!=Mesh || Part->GetAttachSocketName()!="hand_r") continue;
-                if(!Part->IsRegistered() || !Part->IsVisible() || Part->GetNumSections()<=0)
-                    return Blocked(TEXT("team held item"));
+                if(!Part->IsRegistered() || !Part->IsVisible() || Part->GetNumSections()<=0 ||
+                   !Part->ComponentHasTag(FName(*(FString(TEXT("ArenaForm."))+Item.Action))))
+                    return Blocked(TEXT("held item"));
+                int32 Shells=0;
+                for(USceneComponent* Child:Part->GetAttachChildren()){
+                    auto* Shell=Cast<UStaticMeshComponent>(Child);
+                    if(!Shell || !Shell->ComponentHasTag(TEXT("ArenaCollector"))) continue;
+                    if(!Shell->IsRegistered() || !Shell->IsVisible() || !Shell->GetStaticMesh() ||
+                       Shell->GetStaticMesh()->GetOutermost()->GetName()!=Item.Collector) return Blocked(TEXT("equipped shell"));
+                    ++Shells;
+                }
+                if(Shells!=1) return Blocked(TEXT("shell count"));
                 ++Hands;
-                TeamItems.AddUnique(TWeakObjectPtr<UProceduralMeshComponent>(Part));
+                HeldItems.AddUnique(TWeakObjectPtr<UProceduralMeshComponent>(Part));
             }
-            if(Hands!=1) return Blocked(TEXT("team hand count"));
+            if(Hands!=1) return Blocked(TEXT("hand count"));
         }
-        if(Humans!=2 || Seen!=(1<<Count)-1) return Blocked(TEXT("missing team pawn"));
-        if(Side[0]!=1+Count/2 || Side[1]!=Side[0]) return Blocked(TEXT("team balance"));
+        if(Humans!=2 || Seen!=(1<<Count)-1) return Blocked(TEXT("missing runner"));
+        if(Teams && (Side[0]!=1+Count/2 || Side[1]!=Side[0])) return Blocked(TEXT("team balance"));
         return true;
     }
 
-    // Check the actual actor and hand attachment as well as replicated rows.
-    // The glass pane is also an impact rig. It is never an opponent.
     const TCHAR* Missing=TEXT("none");
     bool CheckBots(AArenaState& S,int32 Slots,bool Live,int32 HostSide)
     {
-        const int32 Count=S.TeamGame()?0:Slots;
-        auto* Mode=S.GetWorld()->GetAuthGameMode<AArenaMode>();
-        const auto& Rigs=Mode?Mode->Bots:S.RemoteBots;
         auto Blocked=[this](const TCHAR* Reason){Missing=Reason;return false;};
-        if(S.BotSlots!=Slots) return Blocked(TEXT("BotSlots"));
-        if(S.Opponents.Num()!=Count) return Blocked(TEXT("Opponents"));
-        if(S.BotCards.Num()!=Count) return Blocked(TEXT("BotCards"));
-        if(Rigs.Num()!=Count) return Blocked(TEXT("Rig count"));
-        if(S.Snapshot.Num()!=(Live?Count:0)) return Blocked(TEXT("Snapshot count"));
-        if((!Mode && S.Lives.Num()!=Count)) return Blocked(TEXT("Lives"));
-        int32 Actors=0,Attachments=0;
+        auto* Mode=S.GetWorld()->GetAuthGameMode<AArenaMode>();
+        if(S.BotSlots!=Slots || S.bRunnerDeathmatch!=(Playlist=="DM")) return Blocked(TEXT("roster settings"));
+        if(!S.Opponents.IsEmpty() || !S.BotCards.IsEmpty() || !S.Snapshot.IsEmpty() ||
+           !S.RemoteBots.IsEmpty() || !S.Lives.IsEmpty() || (Mode && !Mode->Bots.IsEmpty()))
+            return Blocked(TEXT("legacy bot state"));
         for(TActorIterator<AImpactRig> It(S.GetWorld());It;++It){
-            auto* Rig=*It;
-            if(Rig==S.Window.Get()) continue;
-            ++Actors;
-            if(!Rigs.Contains(Rig)) return Blocked(TEXT("extra rig"));
-            if(!Rig->Body) return Blocked(TEXT("body"));
-            if(!Rig->Body->GetSkeletalMeshAsset()) return Blocked(TEXT("mesh"));
-            if(Rig->Body->GetSkeletalMeshAsset()->GetName()!="SK_Rook") return Blocked(TEXT("SK_Rook"));
-            TInlineComponentArray<UProceduralMeshComponent*> Parts(Rig);
-            for(auto* Part:Parts){
-                // Rook has a hand socket. The permanent forearm guard on
-                // lowerarm_r also uses a procedural mesh in the waiting room.
-                if(Part->GetAttachParent()!=Rig->Body.Get() || Part->GetAttachSocketName()!="hand_r") continue;
-                if(!Live) return Blocked(TEXT("item in room"));
-                if(!Part->IsVisible()) return Blocked(TEXT("item hidden"));
-                if(!Part->IsRegistered()) return Blocked(TEXT("item inactive"));
-                if(Part->GetNumSections()<=0) return Blocked(TEXT("empty item"));
-                LastAttachment=Part;
-                ++Attachments;
-            }
+            if(*It!=S.Window.Get()) return Blocked(TEXT("unexpected impact rig"));
         }
-        if(Actors!=Count) return Blocked(TEXT("actor count"));
-        if(Attachments!=(Live?Count:0)) return Blocked(TEXT("attachment count"));
-        if(!Live || !Slots){
-            if(LastAttachment.IsValid() && LastAttachment->IsRegistered()) return Blocked(TEXT("old attachment"));
-            if(S.OrbPositions.Num()) return Blocked(TEXT("orb positions"));
-            if(S.RemoteOrbs.Num()) return Blocked(TEXT("remote orbs"));
-        }
-        if(!Live && Count && S.BotCards[0]!=FIntPoint::ZeroValue) return Blocked(TEXT("bot score"));
-        if(Live && Count){
-            if(!S.Snapshot[0].Life) return Blocked(TEXT("snapshot life"));
-            if(S.Snapshot[0].Down) return Blocked(TEXT("snapshot down"));
-            if(!Mode && S.Lives[0]!=S.Snapshot[0].Life) return Blocked(TEXT("remote life"));
-        }
-        if(S.TeamGame() && !CheckTeams(S,Slots,Live,HostSide)) return false;
+        if((!Live || !Slots) && (!S.OrbPositions.IsEmpty() || !S.RemoteOrbs.IsEmpty()))
+            return Blocked(TEXT("stale effects"));
+        if(!CheckRunners(S,Slots,Live,HostSide)) return false;
         Missing=TEXT("none");
         return true;
     }
@@ -283,7 +271,7 @@ struct FJourney
             if(Card->bRoomHost && Card->GetPlayerName()=="Cobalt" && Card->RookStyle==1) Owner=Card;
             if(!Card->bRoomHost && Card->GetPlayerName()=="Juniper" && Card->RookStyle==2) Guest=Card;
         }
-        if(Humans!=2 || (!S.TeamGame() && S.PlayerArray.Num()!=2) || !Owner || !Guest ||
+        if(Humans!=2 || !Owner || !Guest ||
            Owner->GetPlayerId()==Guest->GetPlayerId() || (S.TeamGame() &&
            (Owner->Team<0 || Owner->Team>1 || Guest->Team!=1-Owner->Team)) ||
            Me.Scorecard()!=(Host?Owner:Guest)){
@@ -332,7 +320,7 @@ struct FJourney
             if(!S.bLobbyOpen){
                 if(!Requested || !Guest->bLobbyReady || S.Warmup<2.3f || S.Warmup>3.01f)
                     return Fail(TEXT("readiness bypass"));
-                if(S.TeamGame() && !CheckTeams(S,Count,false,Owner->Team)) return Fail(TEXT("bots before start"));
+                if(!CheckBots(S,Count,false,Owner->Team)) return Fail(TEXT("bots before start"));
                 UE_LOG(LogTemp,Display,TEXT("HOSTTOOLS countdown room=%d host=%d seconds=%.2f"),Room,Host,S.Warmup);
                 Go(EStage::Warmup);
                 return;
@@ -352,8 +340,13 @@ struct FJourney
 #if WITH_DEV_AUTOMATION_TESTS
             if(Flight && S.Warmup<=0 && S.Elapsed>0 && S.Elapsed<1.f){
                 auto* Remote=Cast<AArenaRunner>((Host?Guest:Owner)->GetPawn());
-                if(Me.ProtectionTenths && Remote && Remote->ProtectionTenths &&
-                   (Room==4 || (S.Snapshot.Num()==1 && S.Snapshot[0].bProtected))) SawProtection=true;
+                bool ProtectedBot=Count==0;
+                for(const auto& Entry:S.PlayerArray){
+                    const auto* Card=Cast<AArenaPlayer>(Entry.Get());
+                    const auto* Pawn=Card && Card->IsABot()?Cast<AArenaRunner>(Card->GetPawn()):nullptr;
+                    if(Pawn && Pawn->ProtectionTenths && Card->GetPlayerId()==10001) ProtectedBot=true;
+                }
+                if(Me.ProtectionTenths && Remote && Remote->ProtectionTenths && ProtectedBot) SawProtection=true;
             }
 #endif
             if(S.Warmup>0 || S.Elapsed<.65f || !CheckBots(S,Count,true,Owner->Team)) return;
@@ -363,7 +356,7 @@ struct FJourney
                 if(S.Elapsed<1.2f) return;
                 auto* Remote=Cast<AArenaRunner>((Host?Guest:Owner)->GetPawn());
                 if(!Remote || Me.ProtectionTenths || Remote->ProtectionTenths ||
-                   (Room==2 && S.Snapshot[0].bProtected)) return Fail(TEXT("stale replicated protection"));
+                   (Room==2 && (!Rival.IsValid() || Rival->ProtectionTenths))) return Fail(TEXT("stale replicated protection"));
             }
             if(Flight && Room==4){
                 if(S.Elapsed<5.2f) return;
@@ -405,10 +398,21 @@ struct FJourney
             if(Flight){
                 if(!Launched){
                     auto* Mode=S.GetWorld()->GetAuthGameMode<AArenaMode>();
-                    if(!Mode || !Mode->Stats.IsValidIndex(0) || Mode->Stats[0].HP<=0)
-                        return Fail(TEXT("missing guide"));
-                    Mode->QueueBotPulse(0,FlightStart(),FVector(410,0,0));
-                    FlightVisual=Mode->Orbs.Last().Visual;
+                    auto* Bot=Rival.Get();
+                    auto* Gear=Bot?Bot->FindComponentByClass<UArenaGear>():nullptr;
+                    if(!Mode || !Gear || Bot->Health<=0 || !Mode->Players.Contains(Bot) ||
+                       !S.Rules.AllowsSlot(FlightKind)) return Fail(TEXT("missing rival"));
+                    FlightLife=Gear->InventoryLife();
+                    if(!Mode->PlayCore(Bot,FlightKind,false,FlightStart(),FVector::ForwardVector))
+                        return Fail(TEXT("missing Vortex"));
+                    TInlineComponentArray<UStaticMeshComponent*> Models(&S);
+                    for(auto* Model:Models){
+                        if(Model->GetStaticMesh()!=S.Sphere.Get() ||
+                           !Model->GetComponentLocation().Equals(FlightStart(),.1)) continue;
+                        if(FlightVisual.IsValid()) return Fail(TEXT("duplicate effect"));
+                        FlightVisual=Model;
+                    }
+                    if(!FlightVisual.IsValid()) return Fail(TEXT("missing flight visual"));
                     Launched=true;
                 }
                 // The guest observer must see at least two different positions

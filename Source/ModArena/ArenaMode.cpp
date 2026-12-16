@@ -477,7 +477,8 @@ void AArenaMode::Tick(float Dt)
     Match->Elapsed+=Dt;
     ResolveDeadline();
     if(Match->Winner>=0) return;
-    if(!Match->FreeRun && (Match->TeamGame() || ArenaTeams::SoloDeathmatch(*this))) UpdateTeamBots(Dt);
+    if(!Match->FreeRun && (Match->TeamGame() || Match->bRunnerDeathmatch || ArenaTeams::SoloDeathmatch(*this)))
+        UpdateTeamBots(Dt);
     if(Match->Winner>=0) return;
     AdvanceMode(Dt);
     if(Match->FreezeGame()) UpdateFrozen(Dt);

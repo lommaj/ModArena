@@ -131,6 +131,8 @@ FString NetworkMessage(ENetworkFailure::Type Type,const FString& Reason)
     if(Reason==UArenaInstance::CommunityMismatch || Reason==UArenaInstance::CommunityUnavailable) return Reason;
     for(const TCHAR* Known:{
         TEXT("Arena full. Choose another host or wait for a free slot."),
+        TEXT("Arena full. All human slots in this Deathmatch room are taken."),
+        TEXT("This Deathmatch room requires a player slot."),
         TEXT("Profile mismatch. Install the host's rules version and reconnect."),
         TEXT("Equipment versions do not match. Install the same ModArena build as the host."),
         TEXT("The server equipment catalog is invalid.")}){

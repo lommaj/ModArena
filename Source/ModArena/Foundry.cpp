@@ -150,11 +150,16 @@ void AArenaMode::BeginPlay()
         Match->BotSlots=ArenaLimits::Read(OptionsString,TEXT("BotSlots"),ArenaTeams::MaxBots,ArenaTeams::MaxBots,Invalid);
         if(Invalid) Match->Notice=TEXT("Invalid rival count. Using four bots.");
     }
-    if(ArenaTeams::Hosted(*this)){
+    Match->bRunnerDeathmatch=ArenaTeams::HostedDeathmatch(*this);
+    if(Match->bRunnerDeathmatch || ArenaTeams::Hosted(*this)){
         bool Invalid=false;
-        Match->BotSlots=ArenaLimits::Read(OptionsString,TEXT("BotSlots"),0,ArenaTeams::MaxBots,Invalid);
+        const int32 DefaultSlots=Match->bRunnerDeathmatch?ArenaTeams::MaxBots:0;
+        Match->BotSlots=ArenaLimits::Read(OptionsString,TEXT("BotSlots"),DefaultSlots,ArenaTeams::MaxBots,Invalid);
         if(FParse::Param(FCommandLine::Get(),TEXT("NoTeamBots"))) Match->BotSlots=0;
-        if(Invalid) Match->Notice=TEXT("Invalid team bot count. No bots reserved.");
+        if(Invalid){
+            Match->BotSlots=0;
+            Match->Notice=TEXT("Invalid bot count. No bots reserved.");
+        }
         // GameSession rechecks capacity at Login, even if two clients passed
         // PreLogin before either of their controllers had been created.
         int32 HumanLimit=ArenaTeams::HumanSlots(Match->BotSlots);
@@ -165,7 +170,8 @@ void AArenaMode::BeginPlay()
             if(GameSession->MaxPlayers>0) HumanLimit=FMath::Min(HumanLimit,GameSession->MaxPlayers);
             GameSession->MaxPlayers=HumanLimit;
         }
-        UE_LOG(LogTemp,Display,TEXT("ROOM team capacity humans=%d bots=%d"),HumanLimit,Match->BotSlots);
+        UE_LOG(LogTemp,Display,TEXT("ROOM %s capacity humans=%d bots=%d"),
+            Match->bRunnerDeathmatch?TEXT("DM"):TEXT("team"),HumanLimit,Match->BotSlots);
     }
     if(Match->bFromLobby){
         if(auto* Instance=GetGameInstance<UArenaInstance>()) Instance->bDesktopLobby=true;
@@ -215,6 +221,10 @@ void AArenaMode::BuildRoom_Implementation()
     Spawn=Match->Spawn;
     Pads=Match->Pads;
     HealthItem=Match->HealthItem;
+    if(Match->bRunnerDeathmatch){
+        HostedStarts=MoveTemp(Match->Opponents);
+        return;
+    }
     // The FFA runner roster uses these authored starts on the first live tick.
     if(!ArenaTeams::SoloDeathmatch(*this))
         for(const FVector& P:Match->Opponents) AddOpponent(P);

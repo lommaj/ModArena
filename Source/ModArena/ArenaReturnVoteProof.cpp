@@ -53,9 +53,15 @@ void AArenaRunner::CheckReturnVote(float Dt,AArenaState* S)
     if(Step==10){ if(Age>(Host?2.f:.2f)) Stop(nullptr); return; }
     if(Step==0){
         if(!S->bLobbyOpen || S->PlayerArray.Num()!=2 || !bFrontFocus || FrontPage!=4 || Age<.45f) return;
-        if(S->BotSlots!=1 || S->BotCards.Num()!=1 || S->Elapsed!=0 || Vote.Serial || Vote.Active() ||
-           Scorecard()->bLobbyReady || S->BotCards[0]!=FIntPoint::ZeroValue || Scorecard()->Frags || Scorecard()->Deaths)
+        if(!S->bRunnerDeathmatch || S->BotSlots!=1 || !S->BotCards.IsEmpty() || !S->RemoteBots.IsEmpty() ||
+           !S->Snapshot.IsEmpty() || S->Elapsed!=0 || Vote.Serial || Vote.Active() ||
+           Scorecard()->bLobbyReady || Scorecard()->Frags || Scorecard()->Deaths)
             return Stop(TEXT("unclean room"));
+        for(const auto& Entry:S->PlayerArray){
+            const auto* Card=Cast<AArenaPlayer>(Entry.Get());
+            if(!Card || Card->IsABot() || Card->IsOnlyASpectator() || Card->Frags || Card->Deaths)
+                return Stop(TEXT("unclean player roster"));
+        }
         Frame(Room==1?1:7);
         ServerReturnVote(0,true,true);
         UE_LOG(LogTemp,Display,TEXT("BALLOT room=%d host=%d cleared"),Room,Host);
@@ -76,8 +82,22 @@ void AArenaRunner::CheckReturnVote(float Dt,AArenaState* S)
     }
     if(Step==2){
         if(S->bLobbyOpen || S->Warmup>0 || S->Elapsed<.5f) return;
-        if(Vote.Active() || Vote.Serial || S->BotCards.Num()!=1 || S->PlayerArray.Num()!=2) return Stop(TEXT("start"));
-        UE_LOG(LogTemp,Display,TEXT("BALLOT live room=%d host=%d"),Room,Host);
+        if(Vote.Active() || Vote.Serial || !S->bRunnerDeathmatch || S->BotSlots!=1 ||
+           !S->BotCards.IsEmpty() || !S->RemoteBots.IsEmpty() || !S->Snapshot.IsEmpty()) return Stop(TEXT("start"));
+        // Pawn, controller identity and public scorecard may arrive separately.
+        // Keep the guest's vote pending until the runner roster has replicated.
+        int32 Humans=0,Bots=0;
+        for(const auto& Entry:S->PlayerArray){
+            const auto* Card=Cast<AArenaPlayer>(Entry.Get());
+            const auto* Pawn=Card?Cast<AArenaRunner>(Card->GetPawn()):nullptr;
+            if(!Pawn || Pawn->Scorecard()!=Card || Card->IsOnlyASpectator()) return;
+            if(!Card->IsABot()){++Humans;continue;}
+            if(Card->GetPlayerId()!=10001 || Card->bRoomHost || Card->bLobbyReady || Card->Team!=-1)
+                return Stop(TEXT("bot voting authority"));
+            ++Bots;
+        }
+        if(Humans!=2 || Bots!=1) return;
+        UE_LOG(LogTemp,Display,TEXT("BALLOT live room=%d host=%d humans=%d bots=%d"),Room,Host,Humans,Bots);
         Frame(Room==1?2:8);
         if(Room==2){Go(10);return;}
         if(!Host) Input(EKeys::Escape,true);

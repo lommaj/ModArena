@@ -108,6 +108,16 @@ bool Hosted(const AArenaMode& Mode)
         (State->Playlist=="TDM" || State->Playlist=="CTF");
 }
 
+bool HostedDeathmatch(const AArenaMode& Mode)
+{
+    // Also true before ready-up. The host reserves seats and the client
+    // chooses its presentation before a single rival has spawned.
+    const auto* S=Mode.Match.Get();
+    return S && Mode.HasAuthority() && Mode.GetNetMode()==NM_ListenServer &&
+        Mode.GetClass()==AArenaMode::StaticClass() && S->bFromLobby && !S->FreeRun &&
+        !S->bHumansOnly && S->Playlist=="DM" && S->Rules.Title!="SURGE";
+}
+
 // In a tie, give the host an opponent before adding a teammate.
 static int32 NextSide(FIntPoint Population,int32 HostSide)
 {
@@ -236,6 +246,7 @@ struct FTeamTiming
 struct FMember
 {
     TWeakObjectPtr<AArenaRunner> Pawn;
+    int32 PatrolSide=0;
     TArray<FVector> Path;
     FVector Destination=FVector::ZeroVector, Last=FVector::ZeroVector;
     bool Planned=false, Guard=false, Down=false;
@@ -368,11 +379,22 @@ static FVector IceGoal(AArenaMode& Mode,AArenaRunner* P,AArenaRunner* Target,boo
     return Hunt->GetActorLocation()-FVector(0,0,88)+Across*(P->Slot==1?165.:-165.);
 }
 
+bool Contestant(const AArenaMode& Mode,const AArenaRunner* Player)
+{
+    if(!IsValid(Player)) return false;
+    const auto* Card=Player->Scorecard();
+    const auto* Owner=Player->GetController();
+    return IsValid(Card) && !Card->IsOnlyASpectator() && !Card->IsInactive() &&
+        IsValid(Owner) && !Owner->IsActorBeingDestroyed() && Owner->GetPawn()==Player &&
+        Mode.Players.ContainsByPredicate([Player](const auto& Entry){return Entry.Get()==Player;});
+}
+
 static bool Rival(const AArenaMode& Mode,const AArenaRunner* P,const AArenaRunner* Other)
 {
     if(!IsValid(Other) || Other==P || !Other->GetController() || Other->Health<=0 ||
        Other->Frozen || Other->ProtectedNow()) return false;
     const auto* Card=Other->Scorecard();
+    if(Mode.Match->bRunnerDeathmatch && !Contestant(Mode,Other)) return false;
     return Card && !Card->IsOnlyASpectator() && (!Mode.Match->TeamGame() || Card->Team!=P->Scorecard()->Team);
 }
 
@@ -550,13 +572,16 @@ static bool ReadyForSalt(FArenaTeamBotSession& S,ASaltRunState& State)
 void AArenaMode::UpdateTeamBots(float Dt)
 {
     using namespace ArenaTeams;
-    const bool Listen=Hosted(*this);
+    const bool ListenDM=Match->bRunnerDeathmatch && HostedDeathmatch(*this);
+    const bool ListenTeam=Hosted(*this);
+    const bool Listen=ListenTeam || ListenDM;
     if(GetNetMode()!=NM_Standalone && (!Listen || Match->BotSlots<=0)) return;
     if(!HasAuthority() || Match->FreeRun || Match->Winner>=0 || Match->Warmup>0) return;
     const bool Capture=Match->Playlist=="CTF";
     const bool SoloDM=SoloDeathmatch(*this);
-    if(SoloDM && Match->BotSlots<=0) return;
-    const bool Deathmatch=SoloDM || Match->Playlist=="TDM";
+    const bool FreeForAll=SoloDM || ListenDM;
+    if(FreeForAll && Match->BotSlots<=0) return;
+    const bool Deathmatch=FreeForAll || Match->Playlist=="TDM";
     const bool Ice=Match->FreezeGame();
     auto* Salt=Cast<ASaltRunState>(Match.Get());
     if(Match->bLobbyOpen || (!Ice && !Salt && !Capture && !Deathmatch) ||
@@ -607,9 +632,10 @@ void AArenaMode::UpdateTeamBots(float Dt)
             }
         }
         for(int32 Index=1;Index<=Count;++Index){
-            int32 Slot=Listen?0:Benchmark?Index-1:Index;
-            while(Listen && Players.ContainsByPredicate([Slot](const auto& Other){return Other->Slot==Slot;})) ++Slot;
-            const int Side=SoloDM?-1:Listen?NextSide(CountSides(*this),HostSide):(Slot+HostSide)%2;
+            // The low slots stay available to humans, including replacements.
+            int32 Slot=ListenDM?HumanSlots(Count)+Index-1:ListenTeam?0:Benchmark?Index-1:Index;
+            while(ListenTeam && Players.ContainsByPredicate([Slot](const auto& Other){return Other->Slot==Slot;})) ++Slot;
+            const int Side=FreeForAll?-1:ListenTeam?NextSide(CountSides(*this),HostSide):(Slot+HostSide)%2;
             const uint8 Duty=Crew?uint8(Slot/2):uint8(Slot==3 || (S.Defense && Slot==2));
             const bool Guard=Capture && Duty==Relay::Warden;
             auto* Bot=GetWorld()->SpawnActor<AArenaTeamController>();
@@ -622,7 +648,7 @@ void AArenaMode::UpdateTeamBots(float Dt)
             }
             FActorSpawnParameters Params;
             Params.SpawnCollisionHandlingOverride=ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
-            const FVector Start=Fortress && !SoloDM?Fortress->Spawns[Side][(Slot/2)%Fortress->Spawns[Side].Num()]:Spawn;
+            const FVector Start=Fortress && !FreeForAll?Fortress->Spawns[Side][(Slot/2)%Fortress->Spawns[Side].Num()]:Spawn;
             auto* P=GetWorld()->SpawnActor<AArenaRunner>(RunnerClass,Start,FRotator::ZeroRotator,Params);
             if(P) Bot->Possess(P);
             if(!P || Bot->GetPawn()!=P || !P->Scorecard() || P->Scorecard()->Team!=Side){
@@ -633,6 +659,7 @@ void AArenaMode::UpdateTeamBots(float Dt)
             }
             P->Slot=Slot;
             if(SoloDM) Bot->SoloStartSlot=SoloStart(Slot,Count,Seed,StartRound,Benchmark);
+            if(ListenDM) Bot->HostedStartIndex=Index-1;
             P->Volume=0;
             if(SoloDM || Benchmark) P->Scorecard()->RookStyle=Index-1;
             if(Listen){
@@ -652,6 +679,7 @@ void AArenaMode::UpdateTeamBots(float Dt)
             if(Strafe) P->GetMesh()->PlayAnimation(Strafe,true);
             auto& Member=S.Members.AddDefaulted_GetRef();
             Member.Pawn=P;
+            if(ListenDM) Member.PatrolSide=P->GetActorLocation().X>0?1:0;
             Member.Guard=Guard;
             Member.Duty=Duty;
             Member.Last=P->GetActorLocation();
@@ -667,7 +695,7 @@ void AArenaMode::UpdateTeamBots(float Dt)
         if(S.Members.Num()!=Count && S.Test){FPlatformMisc::RequestExit(false);return;}
         if(Listen && Match->BotSlots!=S.Members.Num()){
             Match->BotSlots=S.Members.Num();
-            Match->Notice=TEXT("Some team bots could not join. Check the room before the next match.");
+            Match->Notice=TEXT("Some bots could not join. Check the room before the next match.");
             Match->ForceNetUpdate();
         }
         if((Listen || Salt) && !S.Members.IsEmpty()) NotifyRosterChange(true);
@@ -675,7 +703,7 @@ void AArenaMode::UpdateTeamBots(float Dt)
     }
     auto& S=*TeamBots;
     if(S.Members.IsEmpty()) return;
-    if(Listen) BalanceHostedBots(*this,S,Capture);
+    if(ListenTeam) BalanceHostedBots(*this,S,Capture);
     if(Salt && !ReadyForSalt(S,*Salt)) return;
     S.Time+=Dt;
     if(S.Routes){
@@ -764,7 +792,7 @@ void AArenaMode::UpdateTeamBots(float Dt)
             if(RelayPawn && RelayPawn->RelayRole!=Member.Duty) AssignRelayRole(*RelayPawn,Member.Duty);
         }
         // In FFA, alternate patrol directions only. Identity determines rivalry.
-        const int Side=SoloDM?PhysicalSlot(*P)%2:P->Scorecard()->Team, Enemy=1-Side;
+        const int Side=ListenDM?Member.PatrolSide:SoloDM?PhysicalSlot(*P)%2:P->Scorecard()->Team, Enemy=1-Side;
         const FVector At=P->GetActorLocation();
         const int32 Thief=Capture?Match->Flags[Side].Carrier:-1;
         const bool Carrying=Capture && Match->Flags[Enemy].Carrier==P->Scorecard()->GetPlayerId();
@@ -783,7 +811,14 @@ void AArenaMode::UpdateTeamBots(float Dt)
             }
         }
         auto* Target=Member.Focus.Get();
-        if(!Engage || !Rival(*this,P,Target)) Target=nullptr;
+        if(!Engage || !Rival(*this,P,Target)){
+            if(ListenDM && (Target || Member.Focus.IsStale())){
+                Member.Focus.Reset();
+                Member.Scan=0;
+                Member.Planned=false;
+            }
+            Target=nullptr;
+        }
         FVector Goal;
         bool Hold=false;
         if(Salt){
@@ -824,7 +859,7 @@ void AArenaMode::UpdateTeamBots(float Dt)
                 const FVector Forward=(Target->GetActorLocation()-At).GetSafeNormal2D();
                 if(FVector::Dist2D(At,Target->GetActorLocation())<900){
                     Goal=At-FVector(0,0,88)+FVector(-Forward.Y,Forward.X,0)*FMath::Sin(S.Time*2.3+P->Slot)*165.;
-                }else if(SoloDM) Goal=Target->GetActorLocation()-FVector(0,0,88);
+                }else if(FreeForAll) Goal=Target->GetActorLocation()-FVector(0,0,88);
             }
         }
         if(!Hold){

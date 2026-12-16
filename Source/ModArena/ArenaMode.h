@@ -134,6 +134,7 @@ public:
     UPROPERTY(Replicated) bool bLobbyOpen=false;
     UPROPERTY(Replicated) bool bFromLobby=false;
     UPROPERTY(Replicated) bool bHumansOnly=false;
+    UPROPERTY(Replicated) bool bRunnerDeathmatch=false;
     UPROPERTY(Replicated) FArenaReturnVote ReturnVote;
     UPROPERTY(Replicated) int32 BotSlots=4;
     UPROPERTY(Replicated) float Warmup=0;
@@ -296,6 +297,7 @@ public:
 #if WITH_EDITOR
     void CheckPartyClient(float Dt,AArenaState* S);
     void CheckHostTools(float Dt,AArenaState* S);
+    void CheckListenRivals(float Dt,AArenaState* S);
     void CheckReturnVote(float Dt,AArenaState* S);
     void CheckDedicatedReplay(float Dt,AArenaState* S);
 #endif
@@ -510,6 +512,7 @@ public:
     UPROPERTY(BlueprintReadOnly) TArray<TObjectPtr<AImpactRig>> Bots;
     UFUNCTION(BlueprintCallable,Category="Arena") void AddOpponent(FVector Start);
     UFUNCTION(BlueprintCallable,Category="Arena") UStaticMeshComponent* Panel(FVector At,FVector Size,FLinearColor Color,float Glow=0,bool Solid=true);
+    TArray<FVector> HostedStarts;
     UPROPERTY(BlueprintReadWrite,Category="Arena") TArray<FVector> Pads;
     UPROPERTY(BlueprintReadWrite,Category="Arena") FVector Spawn=FVector(-1060,0,92);
     bool Automated=false;

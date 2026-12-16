@@ -97,7 +97,7 @@ Both matches started with a clean countdown, one rival and no points. Local play
 ## Scope and follow-ups
 
 * Direct solo launch URLs support ?BotSlots=0 through ?BotSlots=4. The room customization controls refer to hosted matches.
-* A listen server with requested Deathmatch bots still uses snapshot rivals. It needs replicated runner lifecycles, reserved human capacity, join and disconnect handling, and a client-by-client equipment and scoring test. Hosted team modes already use runner bots. Dedicated human-only matches remain unchanged.
+* The later [player-hosted Deathmatch checks](ListenRivals.md) cover replicated rivals and mid-match replacement. The packaged Rivals snapshot covers the solo work only.
 * Separate conversion modes, practice, direct legacy test maps and editor fixtures that explicitly test snapshot guides or inject old scorecards retain their own paths. A room's FRONT live opponents count describes authored start locations. Verify actual contestants via RIVAL runner, participant.join and participant.spawn.
 * The active benchmark excludes human behavior. It measures the AI on each side and cannot decide player-facing difficulty, movement feel or visual quality. The one-rival input proof establishes scoring in the other direction. Its scripted aim is not a measure of human performance.
 * Editor-only automation results do not establish packaged or network parity. No frozen client or server release was rebuilt for this report.

@@ -41,10 +41,16 @@ try{
         }
         $opts=@("$root\ModArena.uproject",$url,'-game','-MULTIHOME=127.0.0.1','-nullrhi','-NoSteam','-unattended',
             '-nosound','-NoShaderCompile','-NoLiveCoding','-nop4','-NoSplash','-ExecCmds=t.MaxFPS 120',
+            '-NoMessaging','-DisablePlugins=ModelContextProtocol',
             '-ini:EditorPerProjectUserSettings:[/Script/ModelContextProtocol.ModelContextProtocolSettings]:bAutoStartServer=False',
             "-ini:GameUserSettings:[ModArena.Identity]:Display=$name,[ModArena.Identity]:Team=0,[ModArena.Identity]:Style=$($i+1)",
             '-HostToolsProof',"-HostToolsMode=$playlist",'-FORCELOGFLUSH',"-UserDir=$dir","-AbsLog=$log")
-        if(!$team){$opts+='-HostToolsFlight'}
+        if(!$team){
+            $opts+='-HostToolsFlight'
+            # Vortex lasts at most 3s. Trigger teardown while this exact
+            # effect is moving, without modifying its simulated lifetime.
+            if(!$i){$opts+='-ini:Engine:[/Script/OnlineSubsystemUtils.IpNetDriver]:ServerTravelPause=0.5'}
+        }
         if(!$i){$opts+=@("-port=$port",'-LocalSession','-ArenaStats',"-HostToolsSync=$folder")}
         $start=[Diagnostics.ProcessStartInfo]::new($exe)
         $start.WorkingDirectory=$root
@@ -114,7 +120,6 @@ try{
             if($ids -ne $pairs[$r]){throw "Roster differs in room $r"}
             if($i -and !$text.Contains("HOSTTOOLS guest edit refused room=$r")){throw "Guest admin check missing in room $r"}
             if($r -in 2,4){
-                $cards=if($team){0}else{$bots}
                 if($i -and !$text.Contains("HOSTTOOLS guest reopen refused room=$r")){throw 'Guest reopen not tested'}
                 if($team){
                     $perSide=1+$bots/2
@@ -125,7 +130,7 @@ try{
                     if($sides[$r] -ne [int]$Matches[1]){throw 'Guest and owner disagree on teams'}
                 }
                 if(!$text.Contains("HOSTTOOLS countdown room=$r host=$listen ") -or
-                   !$text.Contains("HOSTTOOLS live room=$r host=$listen bots=$bots cards=$cards snapshots=$cards hands=$bots")){
+                   !$text.Contains("HOSTTOOLS live room=$r host=$listen bots=$bots cards=0 snapshots=0 hands=$bots")){
                     throw "Missing live game or equipment check in room $r"
                 }
             }
@@ -153,9 +158,12 @@ try{
         foreach($marker in $required){if(!$text.Contains($marker)){throw "Missing $marker"}}
     }
     $server=Get-Content -LiteralPath $logs[0] -Raw
-    if([regex]::Matches($server,"FRONT live $playlist players=2 opponents=[01]").Count -ne 2 -or
-        (!$team -and !$server.Contains('FRONT live DM players=2 opponents=1'))){
-        throw 'Expected one live start before and one after bot removal'
+    if([regex]::Matches($server,"FRONT live $playlist players=2 opponents=0\b").Count -ne 2 -or
+       [regex]::Matches($server,"TEAMAI hosted id=").Count -ne $slots){
+        throw 'Expected two live starts, with runner bots added only to the first game'
+    }
+    if(!$team -and !$server.Contains('TEAMAI hosted id=10001 slot=7 team=-1')){
+        throw 'Missing reserved neutral Deathmatch runner'
     }
     $sessions=[regex]::Matches($server,'STATS session=([0-9a-fA-F]{32})')
     $files=@(Get-ChildItem -LiteralPath "$folder\Cobalt" -File -Recurse -Filter '*.jsonl')
@@ -168,8 +176,9 @@ try{
         $joins=@($rows|Where-Object event -eq participant.join)
         $humans=@($joins|Where-Object actor -lt 10001)
         $bots=@($joins|Where-Object actor -ge 10001)
-        $expected=if($team -and $r -eq 2){$slots}else{0}
+        $expected=if($r -eq 2){$slots}else{0}
         if($bots.Count -ne $expected){throw "Wrong bot count in room $r"}
+        if(!$expected -and ($rows|Where-Object {$_.actor -in 10001..10004})){throw "Stale runner in room $r"}
         if($team){
             $perSide=1+$expected/2
             foreach($side in 0,1){
@@ -184,14 +193,22 @@ try{
                     throw "Bot $id was not spawned on team $side"
                 }
             }
-            if(!$expected -and ($rows|Where-Object {$_.actor -in 10001..10004})){throw "Stale team bot in room $r"}
+        }else{
+            if($joins | Where-Object value -ne -1){throw "Unexpected team assignment in DM room $r"}
+            if($rows | Where-Object {$_.actor -ge 10001 -and (!$expected -or $_.actor -ne 10001)}){
+                throw "Unexpected legacy or inactive DM actor in room $r"
+            }
+            if($expected -and ($bots[0].actor -ne 10001 -or $bots[0].ms -le 0 -or
+               !($rows|Where-Object {$_.event -eq 'participant.spawn' -and $_.actor -eq 10001 -and $_.seq -gt $bots[0].seq}))){
+                throw "Missing live DM runner spawn after join in room $r"
+            }
         }
         $last=$rows[-1]
         if(!$team -and $r -ge 3){
             if($rows|Where-Object event -in 'impact.damage','score.frags','score.deaths','gear.use','participant.fall'){
                 throw "Stale contact, item use or score after changing room $r"
             }
-            if($r -eq 4 -and $last.ms -lt 5200){throw 'The next game did not run beyond the old pulse lifetime'}
+            if($r -eq 4 -and $last.ms -lt 5200){throw 'The next game did not run beyond the old effect lifetime'}
         }
         if($rows[0].event -ne 'round.open' -or $last.event -ne 'round.close' -or
            $rows[0].map -ne $arena -or $humans.Count -ne 2 -or ($humans.actor -join ',') -ne $pairs[$r] -or

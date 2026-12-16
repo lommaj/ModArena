@@ -31,13 +31,14 @@ try{
         }
         $opts=@("$root\ModArena.uproject",$url,'-game','-MULTIHOME=127.0.0.1','-nullrhi','-NoSteam','-unattended',
             '-nosound','-NoShaderCompile','-NoLiveCoding','-nop4','-NoSplash','-ExecCmds=t.MaxFPS 120',
+            '-NoMessaging','-DisablePlugins=ModelContextProtocol',
             '-ini:EditorPerProjectUserSettings:[/Script/ModelContextProtocol.ModelContextProtocolSettings]:bAutoStartServer=False',
             "-ini:GameUserSettings:[ModArena.Identity]:Display=$name,[ModArena.Identity]:Team=0,[ModArena.Identity]:Style=$($i+1)",
             '-ReturnVoteProof','-FORCELOGFLUSH',"-UserDir=$dir","-AbsLog=$log")
         if(!$i){$opts+=@("-port=$port",'-LocalSession','-ArenaStats')}
         if(!$i -and $Film){
             $opts=@($opts|Where-Object {$_ -notin '-nullrhi','-NoShaderCompile'})
-            $opts+=@('-ReturnVoteFilm','-RenderOffscreen','-windowed','-ResX=1440','-ResY=810','-DisablePlugins=ModelContextProtocol')
+            $opts+=@('-ReturnVoteFilm','-RenderOffscreen','-windowed','-ResX=1440','-ResY=810')
         }
         $start=[Diagnostics.ProcessStartInfo]::new($exe)
         $start.WorkingDirectory=$root
@@ -79,7 +80,7 @@ try{
            $text -match 'Fatal error|Ensure condition failed|LogTemp: Error:|BALLOT failed'){throw "Incomplete $log"}
         foreach($round in 1,2){
             if(!$text.Contains("BALLOT room=$round host=$listen cleared") -or
-               !$text.Contains("BALLOT live room=$round host=$listen")){throw "Match $round failed in $log"}
+               !$text.Contains("BALLOT live room=$round host=$listen humans=2 bots=1")){throw "Match $round failed in $log"}
         }
         foreach($serial in 1,2,3){
             if(!$text.Contains("BALLOT active host=$listen serial=$serial time=")){throw "No ballot $serial in $log"}
@@ -88,6 +89,9 @@ try{
            !$text.Contains("BALLOT continued host=$listen serial=2 msg=Return vote declined.")){throw "Bad outcome in $log"}
         if(!$i){
             if([regex]::Matches($text,'RETURN opened').Count -ne 3 -or
+               [regex]::Matches($text,'RETURN opened serial=[123] humans=2 seconds=15').Count -ne 3 -or
+               [regex]::Matches($text,'TEAMAI hosted id=10001 slot=7 team=-1').Count -ne 2 -or
+               $text -match 'RETURN yes serial=\d+ id=10001 ' -or
                [regex]::Matches($text,'RETURN yes').Count -ne 4 -or
                [regex]::Matches($text,'RETURN closed').Count -ne 3 -or
                !$text.Contains("RETURN closed serial=3 votes=2/2 result=Everyone agreed.")){

@@ -72,6 +72,7 @@ void AArenaState::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifet
     DOREPLIFETIME(AArenaState,Ready);
     DOREPLIFETIME(AArenaState,bFromLobby);
     DOREPLIFETIME(AArenaState,bHumansOnly);
+    DOREPLIFETIME(AArenaState,bRunnerDeathmatch);
     DOREPLIFETIME(AArenaState,BotSlots);
     DOREPLIFETIME(AArenaState,bLobbyOpen);
     DOREPLIFETIME(AArenaState,PaneBroken);
@@ -469,6 +470,7 @@ void AArenaRunner::Tick(float Dt)
 #if WITH_EDITOR
         if(FParse::Param(FCommandLine::Get(),TEXT("PartyProof"))) CheckPartyClient(Dt,State);
         if(FParse::Param(FCommandLine::Get(),TEXT("HostToolsProof"))) CheckHostTools(Dt,State);
+        if(FParse::Param(FCommandLine::Get(),TEXT("ListenRivalsProof"))) CheckListenRivals(Dt,State);
         if(FParse::Param(FCommandLine::Get(),TEXT("ReturnVoteProof"))) CheckReturnVote(Dt,State);
         if(FParse::Param(FCommandLine::Get(),TEXT("DedicatedReplayProof"))) CheckDedicatedReplay(Dt,State);
 #endif

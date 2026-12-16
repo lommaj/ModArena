@@ -60,10 +60,13 @@ FVector Point(const FString& Map,int32 Index)
 
 bool Eligible(const AArenaRunner* Hero,const AArenaState* S)
 {
-    return Hero && Hero->Health>0 && !Hero->Frozen && Hero->Scorecard() && !Hero->Scorecard()->IsOnlyASpectator() &&
-        Enabled(S) && S->Warmup<=0 && (Hero->IsPlayerControlled() ||
-        (Hero->GetController() && Hero->Scorecard()->IsABot() && (S->TeamGame() ||
-         (S->Playlist=="DM" && S->GameModeClass==AArenaMode::StaticClass() && S->GetNetMode()==NM_Standalone))));
+    if(!Enabled(S) || S->Warmup>0 || !Hero || Hero->Health<=0 || Hero->Frozen) return false;
+    const auto* Card=Hero->Scorecard();
+    if(!Card || Card->IsOnlyASpectator() || (S->bRunnerDeathmatch && Card->IsInactive())) return false;
+    if(Hero->IsPlayerControlled()) return true;
+    if(!Hero->GetController() || !Card->IsABot()) return false;
+    return S->TeamGame() || (S->Playlist=="DM" && S->GameModeClass==AArenaMode::StaticClass() &&
+        (S->GetNetMode()==NM_Standalone || (S->bRunnerDeathmatch && S->HasAuthority())));
 }
 
 int32 Recharge(FArenaGearState& Bag)

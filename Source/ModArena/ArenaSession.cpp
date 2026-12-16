@@ -16,6 +16,36 @@
 #include "Net/UnrealNetwork.h"
 #include "Kismet/GameplayStatics.h"
 
+namespace
+{
+// A respawn or a replacement can arrive while another contestant is standing
+// on the authored marker. Check the whole capsule and keep the same arena floor.
+FVector HostedDeathmatchStart(const AArenaMode& Mode,AArenaRunner* P,FVector Home)
+{
+    auto* World=P->GetWorld();
+    FCollisionQueryParams Query(SCENE_QUERY_STAT(HostedDeathmatchStart),false,P);
+    const auto Capsule=FCollisionShape::MakeCapsule(35.f,89.f);
+    auto Clear=[&](const FVector& At){
+        return !World->OverlapBlockingTestByChannel(At,FQuat::Identity,ECC_Pawn,Capsule,Query);
+    };
+    if(Clear(Home)) return Home;
+    FCollisionQueryParams Route=Query;
+    for(const auto& Other:Mode.Players) if(IsValid(Other.Get())) Route.AddIgnoredActor(Other.Get());
+    for(double Radius:{128.,256.,384.}){
+        for(int32 I=0;I<8;++I){
+            const FVector At=Home+FVector(0,Radius,0).RotateAngleAxis(45.*I,FVector::UpVector);
+            if(!Clear(At)) continue;
+            FHitResult Floor;
+            if(World->LineTraceSingleByChannel(Floor,At,At-FVector(0,0,108),ECC_Pawn,Query) &&
+               Floor.ImpactNormal.Z>.7 && !Cast<APawn>(Floor.GetActor()) &&
+               !World->LineTraceTestByChannel(Home,At,ECC_Pawn,Route)) return At;
+        }
+    }
+    World->FindTeleportSpot(P,Home,P->GetActorRotation());
+    return Home;
+}
+}
+
 void AArenaPlayer::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
 {
     Super::GetLifetimeReplicatedProps(OutLifetimeProps);
@@ -46,6 +76,12 @@ void AArenaMode::AddRunner(APlayerController* PC)
         return;
     }
 #endif
+    // A disconnect can unpossess the pawn before Logout. Reclaim its low
+    // slot now, even if the replacement arrives before the next world tick.
+    if(Match->bRunnerDeathmatch) Players.RemoveAll([](const auto& P){
+        return !IsValid(P.Get()) || !IsValid(P->GetController()) ||
+            P->GetController()->GetPawn()!=P.Get() || P->GetController()->IsActorBeingDestroyed();
+    });
     int Slot=0;
     while(Players.ContainsByPredicate([Slot](const auto& P){return P->Slot==Slot;})) ++Slot;
     FActorSpawnParameters Params;
@@ -143,6 +179,12 @@ void AArenaMode::ResetRunner(AArenaRunner* P)
     if(SoloDM && Match->Opponents.IsValidIndex(StartSlot-1))
         Home=Match->Opponents[StartSlot-1]+FVector(0,0,92);
     if(Fortress) Home=Fortress->Spawns[Side][StartIndex%Fortress->Spawns[Side].Num()];
+    if(Match->bRunnerDeathmatch){
+        const auto* Bot=Cast<AArenaTeamController>(P->GetController());
+        if(Bot && HostedStarts.IsValidIndex(Bot->HostedStartIndex))
+            Home=HostedStarts[Bot->HostedStartIndex]+FVector(0,0,92);
+        Home=HostedDeathmatchStart(*this,P,Home);
+    }
     const bool Alternate=UseAlternateStart(P,Home);
     if(P->Scorecard()) ReleaseFlags(P->Scorecard()->GetPlayerId(),true);
     Record(TEXT("participant.spawn"),P);
@@ -188,6 +230,8 @@ void AArenaMode::Award(AArenaRunner* P,int32 Victim)
 
 void AArenaMode::HurtPlayer(AArenaRunner* P,int32 Damage,AArenaRunner* Attacker)
 {
+    if(Match->bRunnerDeathmatch && (!ArenaTeams::Contestant(*this,P) ||
+        (Attacker && !ArenaTeams::Contestant(*this,Attacker)))) return;
     if(!AllowContact(P) || P->Health<=0 || Damage<=0 || Match->Winner>=0 || Match->Warmup>0 || !P->Scorecard()) return;
     if(Attacker && Match->TeamGame() && Attacker->Scorecard() && Attacker->Scorecard()->Team==P->Scorecard()->Team) return;
     if(Match->FreezeGame() && P->Shield>0) return;
@@ -226,6 +270,9 @@ void AArenaState::OnRoomReady()
     if(!Ready || HasAuthority()) return;
     SetActorHiddenInGame(false);
     BuildGeometry();
+    // Replicated runner pawns already own their mesh, gear and death state.
+    // Only snapshot playlists create local presentation rigs at these starts.
+    if(bRunnerDeathmatch) Opponents.Reset();
     InstallPane();
     OnFlags();
     for(FVector Start:Opponents){
@@ -435,11 +482,14 @@ void AArenaRunner::ServerProofAck_Implementation()
 void AArenaMode::PreLogin(const FString& Options,const FString& Address,const FUniqueNetIdRepl& ID,FString& ErrorMessage)
 {
     Super::PreLogin(Options,Address,ID,ErrorMessage);
-    if(ArenaTeams::Hosted(*this) && (ErrorMessage.IsEmpty() || ErrorMessage==TEXT("Server full."))){
+    const bool ListenDM=ArenaTeams::HostedDeathmatch(*this);
+    if((ListenDM || ArenaTeams::Hosted(*this)) && (ErrorMessage.IsEmpty() || ErrorMessage==TEXT("Server full."))){
         if(GetNumPlayers()>=ArenaTeams::HumanSlots(Match->BotSlots))
-            ErrorMessage=TEXT("Arena full. All human slots in this team room are taken.");
+            ErrorMessage=ListenDM?TEXT("Arena full. All human slots in this Deathmatch room are taken."):
+                TEXT("Arena full. All human slots in this team room are taken.");
         else if(UGameplayStatics::GetIntOption(Options,TEXT("SpectatorOnly"),0)!=0)
-            ErrorMessage=TEXT("This team room requires a player slot.");
+            ErrorMessage=ListenDM?TEXT("This Deathmatch room requires a player slot."):
+                TEXT("This team room requires a player slot.");
     }
     if(Match && Match->bFromLobby && ErrorMessage.IsEmpty()){
         const FString Pack=ArenaCatalog::Profile(Match);

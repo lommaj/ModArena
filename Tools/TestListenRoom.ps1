@@ -46,7 +46,11 @@ try{
         $start.RedirectStandardOutput=$true
         $options=$prefix+@($url,'-game','-MULTIHOME=127.0.0.1','-nullrhi','-NoSteam','-unattended',
             '-nosound','-NoShaderCompile','-NoLiveCoding','-nop4','-NoSplash','-ExecCmds=t.MaxFPS 120',"-UserDir=$dir","-AbsLog=$log")
-        if(!$PackageRoot){$options+='-ini:EditorPerProjectUserSettings:[/Script/ModelContextProtocol.ModelContextProtocolSettings]:bAutoStartServer=False'}
+        $options+='-NoMessaging'
+        if(!$PackageRoot){
+            $options+=@('-DisablePlugins=ModelContextProtocol',
+                '-ini:EditorPerProjectUserSettings:[/Script/ModelContextProtocol.ModelContextProtocolSettings]:bAutoStartServer=False')
+        }
         if($role -eq 'Leaving'){
             # Test both unready departure and departure after the countdown starts.
             if($DropCountdown){$options+=@('-RoomProof','-ReplaceDuringCountdown')}
