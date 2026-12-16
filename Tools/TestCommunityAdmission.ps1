@@ -7,9 +7,11 @@ param(
     [ValidateRange(1024,65535)][int]$Port=17891,
     [ValidateRange(30,300)][int]$TimeoutSeconds=90,
     [switch]$Inherited,
-    [switch]$CatalogPack
+    [switch]$CatalogPack,
+    [switch]$Recovery
 )
 $ErrorActionPreference='Stop'
+if($Recovery -and !$CatalogPack){throw 'Use -Recovery with -CatalogPack'}
 if($Inherited -and $CatalogPack){throw 'Choose either -Inherited or -CatalogPack'}
 if($Inherited -and !$PSBoundParameters.ContainsKey('Port')){$Port=17892}
 if($CatalogPack -and !$PSBoundParameters.ContainsKey('Port')){$Port=17894}
@@ -69,14 +71,16 @@ Write-Output "Community admission evidence in $dir"
 function Get-AdmissionPack([switch]$Alternate){
     # Exports exercise the actual review UI. Reuse the host receipt reader
     # and freeze just the initial recipe and matching receipt in memory.
-    $exports=@(& "$PSScriptRoot\TestCatalogPack.ps1" -EngineRoot $EngineRoot -Export -Alternate:$Alternate)
+    $recoverStock=$Recovery -and !$Alternate
+    $exports=@(& "$PSScriptRoot\TestCatalogPack.ps1" -EngineRoot $EngineRoot -Export -Alternate:$Alternate -Recovery:$recoverStock)
     if($exports.Count -ne 1 -or $exports[0] -isnot [string]){throw 'Expected one reviewed export directory'}
     $plan=Get-ArenaReceiptPlan CrestDuel $exports[0]
     $mask=if($Alternate){11}else{7}
     $expected=if($Alternate){$body.Replace('"burst"','"orbit"')}else{$body}
     $files=$plan.Files
     if(!$plan.Foundry -or $plan.Catalog -cne 'arena@1' -or $plan.CatalogMask -ne $mask -or
-       $files.Count -ne 2 -or !$files.ContainsKey('CrestDuel.profile.json') -or !$files.ContainsKey('CrestDuel.profile.json.pin') -or
+       $files.Count -ne (2+[int]$recoverStock) -or ($recoverStock -and !$files.ContainsKey('CrestDuel.profile.json.b')) -or
+       !$files.ContainsKey('CrestDuel.profile.json') -or !$files.ContainsKey('CrestDuel.profile.json.pin') -or
        [Text.Encoding]::UTF8.GetString($files['CrestDuel.profile.json']) -cne $expected){
         throw "Unexpected reviewed CrestDuel export for mask $mask"
     }
@@ -88,13 +92,15 @@ function Start-CommunityPeer([string]$Name,[ValidateSet('Stock','Other','Missing
     $folder=(New-Item -ItemType Directory -Path "$user\Saved\CommunityMods").FullName
     $drift="$folder\Drift.profile.json"
     $file="$folder\$offerId.profile.json"
+    $upgradeHash=$null
     $pinHash=$null
     if($CatalogPack){
         if($Install -ne 'Missing'){
             $plan=$packs[$Install]
-            foreach($key in 'CrestDuel.profile.json','CrestDuel.profile.json.pin'){
+            foreach($key in $plan.Files.Keys){
                 [IO.File]::WriteAllBytes((Join-Path $folder $key),$plan.Files[$key])
             }
+            if($Recovery -and $Install -eq 'Stock'){$upgradeHash=(Get-FileHash -LiteralPath "$file.b").Hash}
             $pinHash=(Get-FileHash -LiteralPath "$file.pin").Hash
         }
     }elseif($Inherited){
@@ -126,7 +132,7 @@ function Start-CommunityPeer([string]$Name,[ValidateSet('Stock','Other','Missing
     $start.RedirectStandardOutput=$true
     foreach($option in $options){$start.ArgumentList.Add($option)}
     $child=[Diagnostics.Process]::Start($start)
-    $peer=[pscustomobject]@{Process=$child;Log="$user\Game.log";File=$file;Hash=$hash;Drift=$drift;LeafHash=$leafHash;PinHash=$pinHash}
+    $peer=[pscustomobject]@{Process=$child;Log="$user\Game.log";File=$file;Hash=$hash;Drift=$drift;LeafHash=$leafHash;PinHash=$pinHash;UpgradeHash=$upgradeHash}
     $peers.Add($peer)
     $child.BeginOutputReadLine()
     $peer
@@ -154,7 +160,9 @@ function Stop-CommunityPeer($Peer){
         $pinFile=$Peer.File+'.pin'
         $actualPin=if(Test-Path -LiteralPath $pinFile){(Get-FileHash -LiteralPath $pinFile).Hash}
         $count=@(Get-ChildItem -LiteralPath (Split-Path $Peer.File -Parent) -File -Force).Count
-        if($actualPin -cne $Peer.PinHash -or $count -ne (2*[int][bool]$Peer.Hash)){
+        $actualUpgrade=if(Test-Path -LiteralPath "$($Peer.File).b"){(Get-FileHash -LiteralPath "$($Peer.File).b").Hash}
+        if($actualPin -cne $Peer.PinHash -or $actualUpgrade -cne $Peer.UpgradeHash -or
+           $count -ne (2*[int][bool]$Peer.Hash+[int][bool]$Peer.UpgradeHash)){
             throw "Unexpected change to reviewed installation in $($Peer.File)"
         }
     }
@@ -282,6 +290,7 @@ $peers=[Collections.Generic.List[object]]::new()
 try{
     # The successful login must still get the only seat after both denials.
     if($CatalogPack){
+        $report.recovery=[bool]$Recovery
         $packs=@{Stock=Get-AdmissionPack;Other=Get-AdmissionPack -Alternate}
         if($packs.Stock.Receipt -ceq $packs.Other.Receipt){throw 'Expected different catalog receipts'}
         Test-CommunityRoom CrestHost Community_CrestDuel Stock ([ordered]@{Missing='Missing';WrongSelection='Other';Matching='Stock'})

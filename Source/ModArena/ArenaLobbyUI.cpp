@@ -21,7 +21,7 @@ enum EAction { Start,Mode,Arena,Profile,Score,Clock,Switches,Mods,Host,Join,Free
     Ready,Port,Connect,Container,Address,Paste,Identity,Alias,Preference,Look,Pick,Enable,Disable,Import,Install,Remove,
     RoomMode,RoomMap,ApplyRoom,CancelRoom,RoomBots,EndMatch,Reopen,RoomProfile,VoteYes=44,VoteNo,Bit=40,Setting=50,
     TurnKit=70,KitView,KitTeam,ApplyKit,DefaultKit,RestoreMod,ReviewPage,RelayCrew,SaltSeries,
-    Controls,SaveBindings,ResetBindings,BindAction=100 };
+    Controls,SaveBindings,ResetBindings,ShowInactive,RecoverMod,BindAction=100 };
 constexpr int BindingRows=11;
 constexpr int BindingCount=2*BindingRows;
 // A local host is bound to loopback. PrivateClient starts a client-only session
@@ -78,10 +78,32 @@ constexpr const TCHAR* Info[]={
     TEXT("Pick a role, then take the flag across the fortress."),
     TEXT("Nine dual-action artifacts  /  frag race")};
 static_assert(UE_ARRAY_COUNT(Info)==UE_ARRAY_COUNT(Names));
+static bool CanManageMods(const AArenaRunner* H)
+{
+    const auto* S=H->GetWorld()?H->GetWorld()->GetGameState<AArenaState>():nullptr;
+    return S && S->bFromLobby && S->bLobbyOpen && H->GetNetMode()==NM_Standalone && !H->bMenu && !H->bFrontTravel;
+}
+
+// Inactive entries are a separate tail of the carousel. Never return their
+// IDs to the selector, host, removal or rollback paths.
+static FString InactiveId(const AArenaRunner* H)
+{
+    const auto& B=H->ModBrowser;
+    if(!B) return {};
+    const int I=H->ModIndex-BundledCount-B->Installed.Num();
+    return B->Inactive.IsValidIndex(I)?B->Inactive[I]:FString();
+}
+
+static int ReviewPages(const FModBrowser& B)
+{
+    return FMath::Max(1,FMath::DivideAndRoundUp(B.Details.Num(),16));
+}
+
 FString Community(const AArenaRunner* H)
 {
     const int I=H->ModIndex-BundledCount;
-    return H->ModBrowser && H->ModBrowser->Installed.IsValidIndex(I)?H->ModBrowser->Installed[I]:FString();
+    const auto& B=H->ModBrowser;
+    return B && B->Installed.IsValidIndex(I) && !B->Inactive.Contains(B->Installed[I])?B->Installed[I]:FString();
 }
 TArray<FOption> Rows(const AArenaRunner* H)
 {
@@ -220,33 +242,47 @@ TArray<FOption> Rows(const AArenaRunner* H)
         Add(ApplyKit,TEXT("Apply profile"),TEXT("SAVE"));
         Add(DefaultKit,TEXT("Restore defaults"));
         Add(Back,TEXT("Cancel"),TEXT("ESC")); break;}
-    case 6:
-        if(B && B->Busy){
+    case 6:{
+        if(!B || !CanManageMods(H)){
+            Add(Back,TEXT("Back"),TEXT("ESC")); break;
+        }
+        if(B->Busy){
             Add(Back,TEXT("Cancel download"),TEXT("ESC"));
             break;
         }
-        if(B && !B->PendingId.IsEmpty()){
+        if(!B->PendingId.IsEmpty()){
             if(!B->ReviewReady){
-                Add(ReviewPage,TEXT("Review changes"),TEXT("ENTER"));
+                Add(ReviewPage,B->Recovering?TEXT("Review recovery"):TEXT("Review changes"),TEXT("ENTER"));
                 Add(Back,TEXT("Cancel"),TEXT("ESC"));
                 break;
             }
-            const int Count=FMath::DivideAndRoundUp(B->Details.Num(),16);
+            const int Count=ReviewPages(*B);
             Add(ReviewPage,TEXT("Review details"),FString::Printf(TEXT("%d / %d"),B->Page+1,Count),true);
-            Add(Install,B->RollingBack?TEXT("Restore version"):B->Updating?TEXT("Upgrade"):TEXT("Install"),B->PendingId);
+            if(B->Recovering){
+                if(B->Page==Count-1 && !B->Details.IsEmpty() && B->Reviewable.Contains(B->PendingId))
+                    Add(Install,TEXT("Approve recovery"),TEXT("SAVE"));
+            }else Add(Install,B->RollingBack?TEXT("Restore version"):B->Updating?TEXT("Upgrade"):TEXT("Install"),B->PendingId);
             Add(Back,TEXT("Cancel"),TEXT("ESC"));
             break;
         }
-        Add(Pick,TEXT("Browse"),H->ModIndex<BundledCount?FString(Names[FirstMod+H->ModIndex]):Community(H),true);
-        Add(Enable,TEXT("Use selected mod"));
+        const FString Inactive=InactiveId(H);
+        const FString Current=Community(H);
+        if(!Inactive.IsEmpty()){
+            Add(Pick,TEXT("Browse inactive"),FString::Printf(TEXT("%d / %d"),
+                H->ModIndex-BundledCount-B->Installed.Num()+1,B->Inactive.Num()),true);
+            if(B->Reviewable.Contains(Inactive)) Add(RecoverMod,TEXT("Review recovery"),TEXT("ENTER"));
+        }else{
+            Add(Pick,TEXT("Browse"),H->ModIndex<BundledCount?FString(Names[FirstMod+H->ModIndex]):Current,true);
+            if(H->ModIndex<BundledCount || !Current.IsEmpty()) Add(Enable,TEXT("Use selected mod"));
+        }
         Add(Disable,TEXT("Restore base game"));
         Add(Import,TEXT("Paste link or JSON"),TEXT("CTRL + V"));
-        if(H->ModIndex>=BundledCount){
-            const FString Current=Community(H);
+        if(!Current.IsEmpty()){
             Add(Remove,TEXT("Remove local profile"),Current);
-            if(B && B->Previous.Contains(Current)) Add(RestoreMod,TEXT("Review rollback"),TEXT("v")+B->Previous[Current]);
+            if(B->Previous.Contains(Current)) Add(RestoreMod,TEXT("Review rollback"),TEXT("v")+B->Previous[Current]);
         }
-        Add(Back,TEXT("Back"),TEXT("ESC")); break;
+        if(Inactive.IsEmpty() && B->Inactive.Num()) Add(ShowInactive,TEXT("Inactive profiles"),FString::FromInt(B->Inactive.Num()));
+        Add(Back,TEXT("Back"),TEXT("ESC")); break;}
     }
     return Out;
 }
@@ -324,6 +360,7 @@ bool Click(AArenaRunner& Player,float U,float V)
 
 void AArenaRunner::OpenFrontPage(int Page)
 {
+    if(Page==6 && !ArenaFront::CanManageMods(this)) return;
     FrontPage=Page; FrontRow=0; FrontNotice.Reset();
     AwaitBinding=FKey();
     if(Page==10) BindDraft=Bindings;
@@ -336,9 +373,14 @@ void AArenaRunner::OpenFrontPage(int Page)
         if(!ModBrowser) ModBrowser=MakeShared<FModBrowser>();
         ModBrowser->Refresh();
         ModIndex=ChoiceMode>=ArenaFront::FirstMod?ChoiceMode-ArenaFront::FirstMod:0;
-        if(const auto* G=GetGameInstance<UArenaInstance>()){
-            int I=ModBrowser->Installed.IndexOfByKey(G->LobbyProfile);
-            if(I!=INDEX_NONE) ModIndex=ArenaFront::BundledCount+I;
+        if(auto* G=GetGameInstance<UArenaInstance>();G && !G->LobbyProfile.IsEmpty()){
+            const int I=ModBrowser->Installed.IndexOfByKey(G->LobbyProfile);
+            const int Inactive=ModBrowser->Inactive.IndexOfByKey(G->LobbyProfile);
+            if(Inactive!=INDEX_NONE){
+                ModIndex=ArenaFront::BundledCount+ModBrowser->Installed.Num()+Inactive;
+                G->LobbyProfile.Reset();
+                ChoiceCommunity.Reset();
+            }else if(I!=INDEX_NONE) ModIndex=ArenaFront::BundledCount+I;
         }
     }
 }
@@ -367,6 +409,15 @@ void AArenaRunner::FrontAction(int Row,int Direction)
     auto* G=GetGameInstance<UArenaInstance>();
     if(!G) return;
     FrontNotice.Reset();
+    // A selected profile can change on disk while setup is still open.
+    // Check again before the launch shortcuts, without disturbing live rooms.
+    if((A==Start || A==Host || A==Free) && CanManageMods(this) && !G->LobbyProfile.IsEmpty() &&
+       FModBrowser::NetworkPin(G->LobbyProfile).IsEmpty()){
+        G->LobbyProfile.Reset();
+        ChoiceCommunity.Reset();
+        FrontNotice=TEXT("Rules no longer available. Open Mods to review them or start again with base rules.");
+        return;
+    }
     auto SetMode=[&](int M,bool KeepProfile=false){
         ChoiceMode=M; ChoiceRules=ChoiceBits=GoalChoice=0;
         ChoiceMap=(M==2 || M==8)?3:FMath::Min(2,ChoiceMap);
@@ -496,11 +547,27 @@ void AArenaRunner::FrontAction(int Row,int Direction)
     case Connect:
         RememberLobbySettings(); LocalAction(3,1); FrontNotice=TEXT("Connecting to local server..."); break;
     case Pick:{
-        const int Count=BundledCount+ModBrowser->Installed.Num();
+        const int Count=BundledCount+ModBrowser->Installed.Num()+ModBrowser->Inactive.Num();
         ModIndex=(ModIndex+Direction+Count)%Count;
+        ModBrowser->Message.Reset();
         break;}
+    case ShowInactive:
+        ModIndex=BundledCount+ModBrowser->Installed.Num();
+        ModBrowser->Message.Reset();
+        FrontRow=0; break;
+    case RecoverMod:{
+        const FString Id=InactiveId(this);
+        if(!Id.IsEmpty() && ModBrowser->Reviewable.Contains(Id)) ModBrowser->ReviewInactive(Id);
+        FrontRow=0; break;}
     case Enable:{
         const FString Id=Community(this);
+        if(ModIndex>=BundledCount && (Id.IsEmpty() || FModBrowser::NetworkPin(Id).IsEmpty())){
+            OpenFrontPage(6);
+            const int I=ModBrowser->Inactive.IndexOfByKey(Id);
+            if(I!=INDEX_NONE) ModIndex=BundledCount+ModBrowser->Installed.Num()+I;
+            ModBrowser->Message=TEXT("The profile changed. Check its current status.");
+            break;
+        }
         SetMode(ModIndex<BundledCount?FirstMod+ModIndex:0); G->LobbyProfile=Id;
         OpenFrontPage(0); break;}
     case Disable: SetMode(0); OpenFrontPage(0); break;
@@ -509,15 +576,19 @@ void AArenaRunner::FrontAction(int Row,int Direction)
         ModBrowser->Fetch(Link.TrimStartAndEnd()); break;}
     case ReviewPage:{
         if(!ModBrowser->ReviewReady){ModBrowser->ReviewReady=true;FrontRow=0;break;}
-        const int Count=FMath::Max(1,FMath::DivideAndRoundUp(ModBrowser->Details.Num(),16));
-        ModBrowser->Page=(ModBrowser->Page+Direction+Count)%Count; break;}
+        const int Count=ReviewPages(*ModBrowser);
+        const int Next=ModBrowser->Page+Direction;
+        ModBrowser->Page=ModBrowser->Recovering?FMath::Clamp(Next,0,Count-1):(Next+Count)%Count; break;}
     case RestoreMod:
         ModBrowser->ReviewPrevious(Community(this)); FrontRow=0; break;
     case Install:{
         const FString Id=ModBrowser->PendingId;
         ModBrowser->Install();
         const int Selected=ModBrowser->Installed.IndexOfByKey(Id);
-        ModIndex=Selected==INDEX_NONE?0:BundledCount+Selected;
+        const int Inactive=ModBrowser->Inactive.IndexOfByKey(Id);
+        if(!ModBrowser->PendingId.IsEmpty()) FrontNotice=ModBrowser->Message;
+        else if(Inactive!=INDEX_NONE) ModIndex=BundledCount+ModBrowser->Installed.Num()+Inactive;
+        else ModIndex=Selected==INDEX_NONE?0:BundledCount+Selected;
         FrontRow=0; break;}
     case Remove:{
         const FString Id=Community(this);
@@ -684,19 +755,59 @@ void AArenaHUD::DrawLobby(AArenaRunner* H,const AArenaState* S)
         Text(TEXT("UP / DOWN   Navigate        LEFT / RIGHT   Adjust        ENTER   Select"),88,738,16,615,White);
         return;
     }
-    if(H->FrontPage==6 && H->ModBrowser && !H->ModBrowser->PendingId.IsEmpty()){
+    if(H->FrontPage==6 && H->ModBrowser && CanManageMods(H)){
         const auto& B=*H->ModBrowser;
-        Box(784,32,566,739,FLinearColor(.004f,.011f,.017f,.97f));
-        Box(784,32,566,4,Mint);
-        Text(B.RollingBack?TEXT("RESTORE  /  RULES"):B.Updating?TEXT("UPGRADE  /  RULES"):TEXT("INSTALL  /  RULES"),810,77,17,510,Mint);
-        Text(B.PendingId,810,126,39,513,White);
-        for(int I=0;I<16;++I){
-            const int Index=16*B.Page+I;
-            if(B.Details.IsValidIndex(Index)) Text(B.Details[Index],810,182+I*32,19,514,White);
+        const FString Inactive=InactiveId(H);
+        // Keep full status text in the unused lower half of the action panel.
+        // Fixed review lines have their own paged panel on the right.
+        auto Status=[&](FString T){
+            for(int I=0;I<5 && !T.IsEmpty();++I){
+                int N=FMath::Min(T.Len(),FMath::Max(48,FMath::DivideAndRoundUp(T.Len(),5-I)));
+                if(N<T.Len() && T[N-1]>=0xd800 && T[N-1]<=0xdbff) --N;
+                Text(T.Left(N),88,535+I*30,19,620,Gold);
+                T.RightChopInline(N);
+            }
+        };
+        if(!B.PendingId.IsEmpty()){
+            Box(784,32,566,739,FLinearColor(.004f,.011f,.017f,.97f));
+            Box(784,32,566,4,Mint);
+            Text(B.Recovering?TEXT("RECOVERY  /  RULES"):B.RollingBack?TEXT("RESTORE  /  RULES"):
+                B.Updating?TEXT("UPGRADE  /  RULES"):TEXT("INSTALL  /  RULES"),810,77,17,510,Mint);
+            Text(B.PendingId,810,126,39,513,White);
+            for(int I=0;I<16;++I){
+                const int Index=16*B.Page+I;
+                if(B.Details.IsValidIndex(Index)) Text(B.Details[Index],810,182+I*32,19,514,White);
+            }
+            if(B.Recovering){
+                Text(TEXT("The current files stay in place until you approve."),88,390,20,620,White);
+                Text(TEXT("Review every page before confirming the repair."),88,426,19,620,Muted);
+                Text(TEXT("Select the repaired profile separately to play."),88,462,19,620,Muted);
+            }
+            Status(H->FrontNotice);
+            Text(TEXT("Rules and built-in items. No executable code."),810,724,18,514,Mint);
+            Text(B.ReviewReady?TEXT("LEFT / RIGHT   Review pages       ESC   Cancel"):TEXT("ENTER   Review changes       ESC   Cancel"),
+                88,734,17,619,Muted);
+            return;
         }
-        Text(TEXT("Rules and built-in items. No executable code."),810,724,18,514,Mint);
-        Text(TEXT("LEFT / RIGHT   Review pages       ESC   Cancel"),88,734,17,619,Muted);
-        return;
+        if(!Inactive.IsEmpty() && !B.Busy){
+            const bool Repair=B.Reviewable.Contains(Inactive);
+            const FString Reason=B.InactiveReasons.FindRef(Inactive);
+            const FLinearColor Alert=High?Mint:Gold;
+            Box(784,181,566,425,FLinearColor(.004f,.011f,.017f,.97f));
+            Box(784,181,566,4,Alert);
+            Text(TEXT("INACTIVE  /  RULES"),810,218,17,514,Alert);
+            Text(Inactive,810,269,39,514,White);
+            Text(Reason.IsEmpty()?FString(TEXT("The saved profile could not be verified.")):Reason,810,323,21,514,Alert);
+            Box(810,361,514,1,Muted);
+            Text(Repair?TEXT("Review available"):TEXT("Review unavailable"),810,404,25,514,White);
+            Text(Repair?TEXT("Check the saved receipt and proposed rules."):TEXT("Check the local files or restore a trusted copy."),810,451,19,514,Muted);
+            Text(TEXT("This profile cannot be played or removed here."),810,487,19,514,Muted);
+            Text(TEXT("Your base game remains available."),810,560,19,514,Mint);
+            Status(B.Message);
+            Text(TEXT("UP / DOWN    Navigate         LEFT / RIGHT    Browse         ENTER    Select"),88,738,18,822,Muted);
+            Text(TEXT("ESC    BACK"),1347,738,18,300,Mint,true);
+            return;
+        }
     }
     const bool Active=!S->bLobbyOpen || H->FrontPage==4;
     const bool Circuit=Active && S->GameModeClass && S->GameModeClass->GetName()=="CircuitMode";
@@ -787,3 +898,95 @@ void AArenaHUD::DrawLobby(AArenaRunner* H,const AArenaState* S)
     Text(TEXT("UP / DOWN    Navigate         LEFT / RIGHT    Adjust         ENTER    Select"),88,738,18,822,Muted);
     Text(H->FrontPage==0?TEXT("M    MODS"):TEXT("ESC    BACK"),1347,738,18,300,Mint,true);
 }
+
+#if WITH_EDITOR && WITH_DEV_AUTOMATION_TESTS
+#include "Misc/AutomationTest.h"
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FArenaInactiveProfiles,"ModArena.Lobby.InactiveProfiles",
+    EAutomationTestFlags::ClientContext|EAutomationTestFlags::EngineFilter)
+
+bool FArenaInactiveProfiles::RunTest(const FString&)
+{
+    using namespace ArenaFront;
+    AArenaRunner* Player=nullptr;
+    for(const auto& Context:GEngine->GetWorldContexts()){
+        if(Context.WorldType!=EWorldType::Game || !Context.World()) continue;
+        auto* PC=Context.World()->GetFirstPlayerController();
+        if(auto* P=PC?Cast<AArenaRunner>(PC->GetPawn()):nullptr;P && CanManageMods(P)) Player=P;
+    }
+    if(!TestNotNull(TEXT("standalone setup"),Player)) return false;
+    // Do not open the Mods page, read the clipboard or call the store. A
+    // temporary in-memory browser drives the actual row and hit-test logic.
+    TGuardValue<TSharedPtr<FModBrowser>> Browser(Player->ModBrowser,MakeShared<FModBrowser>());
+    TGuardValue<int32> Page(Player->FrontPage,6),Index(Player->ModIndex,0),Cursor(Player->FrontRow,0);
+    TGuardValue<FString> Notice(Player->FrontNotice,FString());
+    TGuardValue<bool> Focus(Player->bFrontFocus,false);
+    auto& B=*Player->ModBrowser;
+    const FString Stale=FString::ChrN(40,TEXT('S'));
+    B.Installed.Add(TEXT("InstalledProfile"));
+    B.Previous.Add(B.Installed[0],TEXT("1.0.0"));
+    B.Inactive={Stale,TEXT("Broken")};
+    B.InactiveReasons.Add(Stale,FString::ChrN(48,TEXT('W')));
+    B.InactiveReasons.Add(TEXT("Broken"),TEXT("Missing recipe."));
+    B.Reviewable.Add(Stale);
+    auto RowFor=[Player](int32 Action){
+        return Rows(Player).IndexOfByPredicate([Action](const FOption& Row){return Row.Id==Action;});
+    };
+    auto Layout=[&](){
+        const auto Options=Rows(Player);
+        float Bottom=158;
+        for(int32 I=0;I<Options.Num();++I){
+            const auto& R=Options[I];
+            int32 Left=0,Right=0;
+            TestTrue(TEXT("row inside content area"),R.X>=48 && R.X+R.W<=748 && R.Y>Bottom && R.Y+R.H<=670);
+            TestTrue(TEXT("both pointer targets"),HitRow(Options,R.X+6,R.Y+8,Left)==I &&
+                HitRow(Options,R.X+R.W-6,R.Y+8,Right)==I && Left==(R.Adjust?-1:1) && Right==1);
+            Bottom=R.Y+R.H;
+        }
+    };
+    auto Protected=[&](){
+        TestTrue(TEXT("no play, remove or rollback on inactive entry"),
+            Community(Player).IsEmpty() && RowFor(Enable)<0 && RowFor(Remove)<0 && RowFor(RestoreMod)<0);
+        Layout();
+    };
+    Player->FrontAction(0,-1); // Keyboard wrap to the last, malformed entry.
+    Protected();
+    TestTrue(TEXT("malformed entry cannot be recovered"),InactiveId(Player)==TEXT("Broken") &&
+        RowFor(RecoverMod)<0 && RowFor(Install)<0 && RowFor(Disable)>=0);
+    ArenaProfileProof::Click(*Player,105,200); // Left half of Browse.
+    Protected();
+    TestTrue(TEXT("stale receipt can be reviewed"),InactiveId(Player)==Stale && RowFor(RecoverMod)==1);
+    ArenaProfileProof::Click(*Player,105,200);
+    TestTrue(TEXT("ordinary actions still available"),Community(Player)==B.Installed[0] &&
+        RowFor(Enable)==1 && RowFor(Import)==3 && RowFor(Remove)==4 && RowFor(RestoreMod)==5);
+    Layout();
+    const int32 Shortcut=RowFor(ShowInactive);
+    if(!TestTrue(TEXT("visible inactive shortcut"),Shortcut>=0)) return false;
+    ArenaProfileProof::Click(*Player,210,200+59*Shortcut);
+    if(!TestTrue(TEXT("shortcut focuses first inactive profile"),InactiveId(Player)==Stale && Player->FrontRow==0)) return false;
+    B.PendingId=Stale;
+    B.Recovering=true;
+    B.ReviewReady=false;
+    B.Details.Init(TEXT("Test line"),33);
+    TestTrue(TEXT("explicit review required"),RowFor(ReviewPage)==0 && RowFor(Install)<0 && RowFor(Import)<0);
+    if(RowFor(ReviewPage)!=0) return false;
+    Player->FrontAction(0,1);
+    Player->FrontAction(0,-1);
+    TestTrue(TEXT("cannot wrap to approval"),B.ReviewReady && B.Page==0 && RowFor(Install)<0);
+    ArenaProfileProof::Click(*Player,680,200);
+    TestTrue(TEXT("middle page cannot approve"),B.Page==1 && RowFor(Install)<0);
+    Player->FrontAction(0,1);
+    TestTrue(TEXT("approval follows last page"),B.Page==2 && RowFor(Install)==1 && RowFor(Back)==2);
+    Layout();
+    if(RowFor(Back)!=2) return false;
+    ArenaProfileProof::Click(*Player,210,318);
+    TestTrue(TEXT("cancel leaves stale entry and clears draft"),!B.Recovering && B.PendingId.IsEmpty() &&
+        InactiveId(Player)==Stale && Player->FrontRow==0);
+    B.PendingId=TEXT("OrdinaryInstall");
+    B.Details.Init(TEXT("Test line"),33);
+    TestTrue(TEXT("ordinary install remains accessible"),RowFor(Install)==1 && RowFor(ReviewPage)==0);
+    TGuardValue<bool> InMatch(Player->bMenu,true);
+    TestTrue(TEXT("no management in match menu"),Rows(Player).Num()==1 && RowFor(Back)==0);
+    return !HasAnyErrors();
+}
+#endif

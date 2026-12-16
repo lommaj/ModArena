@@ -493,6 +493,9 @@ void FModBrowser::Refresh()
 {
     using namespace CommunityProfiles;
     Installed.Reset();
+    Inactive.Reset();
+    InactiveReasons.Reset();
+    Reviewable.Reset();
     Versions.Reset();
     Previous.Reset();
     if(IFileManager::Get().IsSymlink(*Folder())) return;
@@ -508,8 +511,28 @@ void FModBrowser::Refresh()
             Installed.Add(Choice.Id);
             Versions.Add(Choice.Id,Choice.Pin);
             if(!H.Prior.Hash.IsEmpty()) Previous.Add(Choice.Id,H.Prior.Rules.Pin);
+        }else if(SafeId(Id)){
+            Inactive.Add(Id);
+            if(H.Stale) Reviewable.Add(Id);
+            if(!H.Stale && !Error.StartsWith(TEXT("Requires "))) Error=TEXT("Damaged or unsupported. Restore original files.");
+            InactiveReasons.Add(Id,Error);
         }
     }
+    // An interrupted write can leave receipts without a discovery file.
+    // Never promote an orphaned receipt to an installed profile.
+    for(const TCHAR* Ext:{TEXT(".pin"),TEXT(".a"),TEXT(".b")}){
+        Files.Reset();
+        IFileManager::Get().FindFiles(Files,*(Folder()/(FString(TEXT("*"))+Suffix+Ext)),true,false);
+        for(const FString& File:Files){
+            const FString Id=File.LeftChop(UE_ARRAY_COUNT(Suffix)-1+FCString::Strlen(Ext));
+            FString Path;
+            if(PathFor(Id,Path) && !IFileManager::Get().FileExists(*Path)){
+                Inactive.AddUnique(Id);
+                InactiveReasons.Add(Id,TEXT("Missing recipe. Restore the original file."));
+            }
+        }
+    }
+    Inactive.Sort();
 }
 
 void FModBrowser::Cancel()
@@ -521,7 +544,7 @@ void FModBrowser::Cancel()
     Plan.Reset();
     Source.Reset();
     Message.Reset();
-    Updating=RollingBack=false;
+    Updating=RollingBack=Recovering=false;
     ReviewReady=true;
     Page=0;
 }
@@ -535,7 +558,19 @@ void FModBrowser::ReviewPrevious(const FString& Id)
     else Message=TEXT("No previous version available.");
 }
 
-void FModBrowser::Stage(const FString& Recipe,const FString& Origin,bool Rollback)
+void FModBrowser::ReviewInactive(const FString& Id)
+{
+    if(Busy) return;
+    Cancel();
+    CommunityProfiles::FHistory H;
+    if(!Reviewable.Contains(Id) || H.Open(Id,Message) || !H.Stale){
+        Message=TEXT("Profile changed. Reopen Mods to check it.");
+        return;
+    }
+    Stage(H.Current.Text,H.Current.Origin,false,true);
+}
+
+void FModBrowser::Stage(const FString& Recipe,const FString& Origin,bool Rollback,bool Recover)
 {
     using namespace CommunityProfiles;
     Cancel();
@@ -543,12 +578,13 @@ void FModBrowser::Stage(const FString& Recipe,const FString& Origin,bool Rollbac
     if(!Review.Init(Recipe,Origin,0,Message)) return;
     const FRecipe& Parsed=Review.Rules;
     FHistory H;
-    if(!H.Open(Parsed.Id,Message)) return;
+    const bool Valid=H.Open(Parsed.Id,Message);
+    if(Recover ? !H.MatchesRepair(Recipe,Origin) : !Valid) return;
     if(H.Exists){
         if(!H.Current.Rules.Id.Equals(Parsed.Id,ESearchCase::CaseSensitive)){
             Message=TEXT("Profile name conflicts with the installed spelling."); return;
         }
-        if(!Rollback && !Newer(Parsed.Pin,H.Current.Rules.Pin)){
+        if(!Recover && !Rollback && !Newer(Parsed.Pin,H.Current.Rules.Pin)){
             Message=TEXT("Already installed. Only a higher version can replace it."); return;
         }
     }
@@ -563,6 +599,8 @@ void FModBrowser::Stage(const FString& Recipe,const FString& Origin,bool Rollbac
     PendingRecipe=Recipe;
     Updating=H.Exists;
     RollingBack=Rollback;
+    Recovering=Recover;
+    if(Recover) ReviewReady=false;
     Message=FString::Printf(TEXT("%s  v%s  by %s  |  %s"),*Parsed.Id,*Parsed.Pin,*Parsed.Author,*Parsed.Rights);
     auto Add=[&](FString Line){
         while(Line.Len()>48){
@@ -595,7 +633,17 @@ void FModBrowser::Stage(const FString& Recipe,const FString& Origin,bool Rollbac
         Add(Parsed.CatalogDigest.Left(32));
         Add(Parsed.CatalogDigest.Mid(32));
     }
-    if(Updating){
+    if(Recover){
+        Add(TEXT("Same recipe, version, selection and source."));
+        Add(TEXT("Old receipt   /   BLAKE3"));
+        Add(H.Current.Hash.Left(32));
+        Add(H.Current.Hash.Mid(32));
+        Add(TEXT("Prior effective settings are unavailable."));
+        Add(TEXT("New receipt   /   BLAKE3"));
+        Add(Review.Hash.Left(32));
+        Add(Review.Hash.Mid(32));
+        Add(TEXT("Approval backs up the old files locally."));
+    }else if(Updating){
         const FRecipe& InstalledRules=H.Current.Rules;
         if(H.Current.Origin!=Origin) Add(TEXT("Source changed. Previously ")+H.Current.Origin);
         if(InstalledRules.Author!=Parsed.Author) Add(TEXT("Author changed. Previously ")+InstalledRules.Author);
@@ -703,6 +751,23 @@ void FModBrowser::Receive(TArray<uint8>&& Bytes,bool Overflow,bool TransportOk,i
 }
 
 #if WITH_EDITOR
+bool FModBrowser::ReplayCatalogUpdate()
+{
+    using namespace CommunityProfiles;
+    if(!FParse::Param(FCommandLine::Get(),TEXT("PackRecovery")) ||
+        !FPaths::ConvertRelativePathToFull(FPaths::ProjectSavedDir()).Contains(TEXT("/PackReview/"))) return false;
+    FHistory H;
+    FString Error;
+    if(!H.Open(TEXT("CrestDuel"),Error) || !H.Managed || H.Current.Serial || H.Current.Rules.CatalogMask!=7) return false;
+    FRevision Old=H.Current;
+    Old.Serial=1;
+    Old.Rules.CatalogDigest=FString::ChrN(64,'0');
+    Old.Hash=Old.Digest();
+    if(!Publish(H,Old)) return false;
+    Refresh();
+    return Installed.IsEmpty() && Reviewable.Contains(TEXT("CrestDuel")) && NetworkPin(TEXT("CrestDuel")).IsEmpty();
+}
+
 void FModBrowser::ReplayDownload(const TArray<uint8>& Bytes)
 {
     if(Busy) return;
@@ -724,7 +789,8 @@ void FModBrowser::Install()
     FRevision Next;
     FString Error;
     const FString Id=PendingId;
-    if(!H.Open(Id,Error) || H.Current.Stamp()!=Expected ||
+    const bool Valid=H.Open(Id,Error);
+    if((Recovering ? !H.MatchesRepair(PendingRecipe,Source) : !Valid) || H.Current.Stamp()!=Expected ||
         !Next.Init(PendingRecipe,Source,H.Exists?H.Current.Serial+1:0,Error) ||
         ReviewPin(Next)!=Plan || Next.Rules.Id!=Id ||
         (RollingBack && (H.Prior.Text!=PendingRecipe || H.Prior.Origin!=Source))){
@@ -737,7 +803,11 @@ void FModBrowser::Install()
         Message=Error;
         return;
     }
-    bool Ok=Publish(H,Next);
+    bool Ok=(!Recovering || SaveRecovery(H)) && Publish(H,Next);
+    if(Ok && Recovering){
+        FHistory Verified;
+        Ok=Verified.Open(Id,Error) && Verified.Exists && Verified.Current.Stamp()==Next.Stamp();
+    }
     Cancel();
     Refresh();
     Message=Ok?TEXT("Installed ")+Id+TEXT("  v")+Next.Rules.Pin:TEXT("Could not activate the reviewed version.");
@@ -1081,6 +1151,7 @@ bool FModBrowserTest::RunTest(const FString& Parameters)
             Stock.Rules.CatalogDigest==ArenaCatalog::Digest(TEXT("arena")).ToLower() && PeerPin(Stock)==OldPin);
         Stock.Rules.CatalogDigest=FString::ChrN(64,'0');
         TestTrue(TEXT("stock identity affects peer pin and local receipt"),PeerPin(Stock)!=OldPin && Stock.Digest()!=Stock.Hash);
+#include "ArenaRecoveryProof.inl"
         const FString Changed=Derived.Replace(TEXT("\"version\":\"1.0.0\",\"author\""),TEXT("\"version\":\"1.1.0\",\"author\""))
             .Replace(TEXT("\"field\""),TEXT("\"fan\""));
         Browser->Stage(Changed,Source);

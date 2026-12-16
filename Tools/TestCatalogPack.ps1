@@ -1,6 +1,6 @@
 #requires -Version 7.4
 [CmdletBinding()]
-param([switch]$Export,[switch]$Alternate,[string]$EngineRoot="$HOME\Epic Games\UE_5.9")
+param([switch]$Export,[switch]$Alternate,[switch]$Recovery,[string]$EngineRoot="$HOME\Epic Games\UE_5.9")
 $ErrorActionPreference='Stop'
 $root=Split-Path $PSScriptRoot -Parent
 $exe="$EngineRoot\Engine\Binaries\Win64\UnrealEditor-Cmd.exe"
@@ -10,12 +10,14 @@ $sha=(Get-FileHash -LiteralPath $binary).Hash
 $fixture="$root\Mods\Fixtures\CrestDuel.profile.json"
 $recipe=(Get-FileHash -LiteralPath $fixture).Hash
 $log="$dir\Game.log"
+if($Recovery -and (!$Export -or $Alternate)){throw 'Use -Recovery with a stock -Export'}
 if($Alternate -and !$Export){throw 'Use -Alternate with -Export'}
 if(!$Export){"Pack check $dir"}
 $opts=@("$root\ModArena.uproject",'/Engine/Maps/Entry?game=/Script/ModArena.ArenaMode?Arena=PumpHouse?Front=Setup',
     '-game','-MULTIHOME=127.0.0.1','-NoMessaging','-NoSteam','-nosound','-NoSplash','-unattended','-NoLiveCoding','-nop4',
     '-DisablePlugins=ModelContextProtocol','-ini:EditorPerProjectUserSettings:[/Script/ModelContextProtocol.ModelContextProtocolSettings]:bAutoStartServer=False',
     '-LobbyProof','-PackProof',"-UserDir=$dir","-AbsLog=$log",'-nullrhi','-NoShaderCompile','-UseFixedTimeStep','-FPS=60')
+if($Recovery){$opts+='-PackRecovery'}
 if($Export){$opts+='-PackExport'}
 if($Alternate){$opts+='-PackAlternate'}
 $start=[Diagnostics.ProcessStartInfo]::new($exe)
@@ -38,6 +40,11 @@ try{
            !(Test-Path -LiteralPath $path -PathType Leaf) -or !(Test-Path -LiteralPath "$path.pin" -PathType Leaf) -or
            (Get-FileHash -LiteralPath $binary).Hash -ne $sha -or (Get-FileHash -LiteralPath $fixture).Hash -ne $recipe){
             throw "Pack export failed in $log"
+        }
+        if($Recovery -and ($text -notmatch 'PACK recovery pages=[2-9]' -or
+           !(Test-Path -LiteralPath "$path.b" -PathType Leaf) -or
+           @(Get-ChildItem -LiteralPath $where -Directory -Filter 'Recovery-*').Count -ne 1)){
+            throw "Missing explicit review or recovery snapshot in $dir"
         }
         return $where
     }

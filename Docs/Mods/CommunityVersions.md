@@ -9,6 +9,21 @@ Open **Mods** from the lobby with **M**. Copy the recipe text, a public GitHub r
 
 The author and rights are supplied by the recipe. The fingerprint detects changes to the reviewed source, JSON and effective rules. It cannot establish who authored a file. The [Docker launcher](CommunityHosting.md) checks the approved parent chain when hosting with a matching build. Older launchers support built-in profiles. The recipe cannot add executable code, plugins or cooked assets. The host cannot install a file for a player.
 
+## Review an inactive installation
+
+In a build with recovery support, open **Mods → Inactive profiles** from setup. Use left and right to choose a profile. The status line explains why it cannot run. The base game remains available. Active sessions keep their current rules.
+
+- If a required version is missing, restore or review that exact parent first. Reopen Mods to check the leaf again.
+- If the original JSON and receipt are intact but the catalog or a dependency has changed, choose **Review recovery**. The comparison shows the unchanged recipe, selected slots, author, origin, usage rights, old and new receipts, current dependencies and effective settings. The old receipt stores a hash of the previous settings, so the previous resolved values may be unavailable.
+- Read through the last page. **Escape** cancels without writing anything. **Approve recovery** saves the existing files under a unique `CommunityMods/Recovery-…` subfolder and writes a new review record. Select the recovered profile separately to use it. Other players must review compatible versions before joining.
+- A missing recipe, malformed receipt or edited source cannot be approved this way. Restore your original files from a known good local backup. The game never activates a backup automatically. Local receipts check consistency and do not authenticate a publisher.
+
+### Recovery evidence
+
+On December 16, `Tools/TestLobby.ps1 -Case Units` passed all 26 checks in `Saved/LobbyTest/20261216-175628-40832-Units`. The community test covered a damaged receipt, edited source, missing file, changed dependency, interrupted staging, a changed plan during approval, cancellation and three preserved recovery copies. The lobby check verified keyboard and pointer access, blocked approval before the last page, cancellation and the in-match restriction.
+
+`Tools/TestCommunityAdmission.ps1 -CatalogPack -Recovery` installed the example, simulated a prior stock catalog, used the actual inactive list and stepped through three review pages in `Saved/PackReview/20261216-175643-33644`. It exported only the original recipe, original receipt and approved active upgrade for the host and matching guest. The server refused a missing selection and an alternate selection, then accepted a matching guest in `Saved/CommunityAdmission/20261216-175643-33644`. This flow uses the editor build and isolated local profiles.
+
 ## Build a ruleset on an installed mod
 
 The in-game installer accepts one exact parent per profile, with up to four community profiles above the optional bundled Foundry 1.0.0. Install each one in order starting with the parent. The child overrides only the settings it declares. For example, install [Drift](../../Mods/Fixtures/Drift.profile.json), then review this recipe. It keeps Drift's speed of 970 and changes the score target to 21.

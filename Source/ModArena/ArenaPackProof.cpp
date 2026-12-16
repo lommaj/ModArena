@@ -49,6 +49,8 @@ void Check(AArenaState& S,float Dt)
     static float Age=0,Delay=0;
     static FKey Held;
     const bool Export=FParse::Param(FCommandLine::Get(),TEXT("PackExport"));
+    const bool Recovery=FParse::Param(FCommandLine::Get(),TEXT("PackRecovery"));
+    static bool Recovered=false;
     const bool Alternate=FParse::Param(FCommandLine::Get(),TEXT("PackAlternate"));
     static TWeakObjectPtr<AArenaState> Old;
     auto* World=S.GetWorld();
@@ -107,6 +109,11 @@ void Check(AArenaState& S,float Dt)
     case 3: Key(EKeys::Enter,4);break;
     case 4:
         if(P->ModBrowser->Installed.Num()!=1 || P->ModBrowser->Installed[0]!="CrestDuel") return Stop(TEXT("install"));
+        if(Recovery && !Recovered){
+            if(!Export || Alternate || !P->ModBrowser->ReplayCatalogUpdate()) return Stop(TEXT("catalog update"));
+            // The selected position now contains the only inactive entry.
+            Key(EKeys::Down,20); break;
+        }
         if(Export){
             FArenaRules Rules;
             if(!Rules.Load(TEXT("Community_CrestDuel")) || Rules.CatalogMask!=(Alternate?11:7))
@@ -117,6 +124,19 @@ void Check(AArenaState& S,float Dt)
             return;
         }
         Key(EKeys::Down,5);break;
+    case 20: Key(EKeys::Enter,21);break;
+    case 21:
+        if(!P->ModBrowser->Recovering || P->ModBrowser->ReviewReady) return Stop(TEXT("inactive review"));
+        Key(EKeys::Enter,22);break;
+    case 22:
+        if(!P->ModBrowser->ReviewReady || !P->ModBrowser->Recovering) return Stop(TEXT("recovery details"));
+        if((P->ModBrowser->Page+1)*16 < P->ModBrowser->Details.Num()) Key(EKeys::Right,22);
+        else Key(EKeys::Down,23);
+        break;
+    case 23:
+        UE_LOG(LogTemp,Display,TEXT("PACK recovery pages=%d"),P->ModBrowser->Page+1);
+        Recovered=true;
+        Key(EKeys::Enter,4);break;
     case 5: Key(EKeys::Enter,6);break;
     case 6:
         if(!S.bLobbyOpen || P->FrontPage || (Round==4?!G->LobbyProfile.IsEmpty():G->LobbyProfile!="CrestDuel"))
