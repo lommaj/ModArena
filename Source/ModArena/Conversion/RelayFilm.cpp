@@ -111,7 +111,7 @@ struct FTake
         const FVector Start=FVector(0,Direction*84.,451);
         if(Step==-83){
             if(!Body || !Body->GetSkeletalMeshAsset() || Body->GetSkeletalMeshAsset()->GetFName()!=TEXT("SK_Rook") ||
-               Hero->bWarden!=Warden || Mate->bWarden!=Warden) return Stop(TEXT("class or Rook"));
+               Hero->RelayRole!=uint8(Warden) || Mate->RelayRole!=uint8(Warden)) return Stop(TEXT("class or Rook"));
             Mate->GetController()->SetControlRotation(Facing);
             Mate->SetActorLocationAndRotation(Start,Facing,false,nullptr,ETeleportType::TeleportPhysics);
             Body->SetForcedLOD(1);
@@ -128,7 +128,7 @@ struct FTake
         if(Step>=-83 && Step<End){
             ArenaBotMotion::Update(Body,Mate->GetVelocity(),Facing.Vector());
             if(Step>=0 && (!RelayInsignia::Verify(*Mate,true) || !RelayInsignia::Verify(*Hero,false) ||
-                Hero->bWarden!=Warden || Mate->bWarden!=Warden || Hero->bMenu || Hero->bCleanView))
+                Hero->RelayRole!=uint8(Warden) || Mate->RelayRole!=uint8(Warden) || Hero->bMenu || Hero->bCleanView))
                 return Stop(TEXT("role visibility"));
         }
         if(Step>=-83 && Step<Cut){

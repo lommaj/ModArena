@@ -410,6 +410,8 @@ void AArenaRunner::ServerProofAck_Implementation()
 {
     if(auto* Mode=GetWorld()->GetAuthGameMode<AArenaMode>(); Mode && Mode->bNetProof) bProofAck=true;
 #if WITH_EDITOR
+    if(auto* State=GetWorld()->GetGameState<AArenaState>(); State && State->Playlist=="CTF" &&
+       FParse::Param(FCommandLine::Get(),TEXT("RelayRolesProof"))) bProofAck=true;
     if(auto* State=GetWorld()->GetGameState<AArenaState>(); State && State->Playlist=="SALTRUN" &&
        (FParse::Param(FCommandLine::Get(),TEXT("SaltTransferProof")) ||
         FParse::Param(FCommandLine::Get(),TEXT("SaltRejoinProof")))) bProofAck=true;

@@ -36,14 +36,14 @@ switch($Case){
     ActionAudio {
         Invoke-GameCheck ActionAudio (@("$($base)PumpHouse?Front=Setup",'-game')+$nullFlags+@('-MULTIHOME=127.0.0.1',
             '-ActionAudioReview','-ExecCmds=Automation RunTests ModArena.Gear.ActionAudio','-TestExit=Automation Test Queue Empty')) @(
-            'Result=\{Success\}.*ActionAudio','ACTION_AUDIO actions=33 clips=66 hashes=66','ACTION_AUDIO_REVIEW .*clips=66')
+            'Result=\{Success\}.*ActionAudio','ACTION_AUDIO actions=37 clips=74 hashes=74','ACTION_AUDIO_REVIEW .*clips=74')
         $cues=Import-Csv -LiteralPath "$root\Saved\Reviews\ModArena-ActionAudio.tsv" -Delimiter ([char]9)
         $salt=@($cues.label | Where-Object {$_ -clike 'salt/*'})
         $expected=foreach($id in 'spark','wave','saltprism','skip','reach','fold','chime','knot','veil'){
             "salt/$id.primary"
             "salt/$id.alternate"
         }
-        if($cues.Count -ne 66 -or ($salt -join ',') -cne ($expected -join ',')){
+        if($cues.Count -ne 74 -or ($salt -join ',') -cne ($expected -join ',')){
             throw "Unexpected Salt Run action audio cue sheet $salt"
         }
     }
@@ -103,8 +103,8 @@ switch($Case){
         Write-Output "PASS 9 Salt kits, 2 side locks, armor, 18 live actions and base return. $order"
     }
     Units {
-        $tests=@('ModArena.Salt.Continuity','ModArena.Gear.CircuitBudget','ModArena.Gear.CircuitPlay','ModArena.Gear.ActionAudio','ModArena.Workshop.CommunityProfiles','ModArena.Gear.Selection','ModArena.Lobby.Identity','ModArena.Gear.Armor','ModArena.Gear.Catalog','ModArena.Gear.PulseArt','ModArena.Gear.CorePlay','ModArena.Lobby.Results','ModArena.Lobby.MatchFeed','ModArena.Lobby.FeedNames','ModArena.Lobby.Limits','ModArena.AI.SupplyRoutes','ModArena.Lobby.HostedTeams','ModArena.Cast.TeamCrests','ModArena.Cast.FragmentOutfit','ModArena.AI.FortressPath')
-        Invoke-GameCheck Units (@("$($base)PumpHouse?Front=Setup",'-game')+$nullFlags+@('-MULTIHOME=127.0.0.1',"-ExecCmds=Automation RunTests $($tests -join '+')",'-TestExit=Automation Test Queue Empty')) @('Result=\{Success\}.*Continuity','Result=\{Success\}.*CircuitBudget','Result=\{Success\}.*CircuitPlay','Result=\{Success\}.*ActionAudio','Result=\{Success\}.*CommunityProfiles','Result=\{Success\}.*Selection','Result=\{Success\}.*Identity','Result=\{Success\}.*Armor','Result=\{Success\}.*Catalog','Result=\{Success\}.*PulseArt','Result=\{Success\}.*CorePlay','Result=\{Success\}.*Results','Result=\{Success\}.*MatchFeed','Result=\{Success\}.*FeedNames','Result=\{Success\}.*Limits','Result=\{Success\}.*SupplyRoutes','Result=\{Success\}.*HostedTeams','Result=\{Success\}.*TeamCrests','Result=\{Success\}.*FragmentOutfit','Result=\{Success\}.*FortressPath')
+        $tests=@('ModArena.Cast.RelayInsignia','ModArena.Salt.Continuity','ModArena.Gear.CircuitBudget','ModArena.Gear.CircuitPlay','ModArena.Gear.ActionAudio','ModArena.Workshop.CommunityProfiles','ModArena.Gear.Selection','ModArena.Lobby.Identity','ModArena.Gear.Armor','ModArena.Gear.Catalog','ModArena.Gear.PulseArt','ModArena.Gear.CorePlay','ModArena.Lobby.Results','ModArena.Lobby.MatchFeed','ModArena.Lobby.FeedNames','ModArena.Lobby.Limits','ModArena.AI.SupplyRoutes','ModArena.Lobby.HostedTeams','ModArena.Cast.TeamCrests','ModArena.Cast.FragmentOutfit','ModArena.AI.FortressPath')
+        Invoke-GameCheck Units (@("$($base)PumpHouse?Front=Setup",'-game')+$nullFlags+@('-MULTIHOME=127.0.0.1',"-ExecCmds=Automation RunTests $($tests -join '+')",'-TestExit=Automation Test Queue Empty')) @('Result=\{Success\}.*RelayInsignia','Result=\{Success\}.*Continuity','Result=\{Success\}.*CircuitBudget','Result=\{Success\}.*CircuitPlay','Result=\{Success\}.*ActionAudio','Result=\{Success\}.*CommunityProfiles','Result=\{Success\}.*Selection','Result=\{Success\}.*Identity','Result=\{Success\}.*Armor','Result=\{Success\}.*Catalog','Result=\{Success\}.*PulseArt','Result=\{Success\}.*CorePlay','Result=\{Success\}.*Results','Result=\{Success\}.*MatchFeed','Result=\{Success\}.*FeedNames','Result=\{Success\}.*Limits','Result=\{Success\}.*SupplyRoutes','Result=\{Success\}.*HostedTeams','Result=\{Success\}.*TeamCrests','Result=\{Success\}.*FragmentOutfit','Result=\{Success\}.*FortressPath')
     }
     Catalog {
         Invoke-GameCheck Catalog (@("$($base)PumpHouse?Front=Setup")+$game+$nullFlags+@('-LobbyProof','-LocalSession','-MULTIHOME=127.0.0.1','-port=17866','-CatalogProof')) @('PACK passed rooms=8 forms=11','PACK checked id=salt action=saltprism','PACK checked id=salt action=wave','PACK checked id=relay action=bastion','PACK relay key E confirmed barrier=25','PACK checked id=circuit action=duet','PACK Circuit F4 retained Duet','PACK checked id=arena action=pulse')

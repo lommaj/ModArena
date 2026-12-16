@@ -32,7 +32,7 @@ struct FTake
     TWeakObjectPtr<ACameraActor> Camera;
     TWeakObjectPtr<UProceduralMeshComponent> Item;
     int32 Tick=-90;
-    bool Salt=false;
+    bool Salt=false,Relay=false;
 
     void Stop(const TCHAR* Reason) const
     {
@@ -48,20 +48,24 @@ struct FTake
         Folder=FPaths::ConvertRelativePathToFull(FPaths::ProjectDir()/TEXT("Saved/WearFilm")/Id);
         Pack=ArenaCatalog::Profile(&S);
         Salt=Pack==TEXT("salt");
+        Relay=Pack==TEXT("relay");
+        const bool CorrectStage=Relay ? S.Layout=="Sunlock" && S.Playlist=="CTF" &&
+            FParse::Param(FCommandLine::Get(),TEXT("NoTeamBots")) :
+            (Salt?S.Layout=="Saltworks":Pack=="arena" && S.Layout=="PumpHouse");
         if(!S.bFromLobby || !S.Alloy || S.GetNetMode()!=NM_Standalone || !FApp::CanEverRender() ||
-           !(Salt?S.Layout=="Saltworks":Pack=="arena" && S.Layout=="PumpHouse") ||
-           ArenaCatalog::Rows(Pack).Num()!=9) return false;
+           !CorrectStage || ArenaCatalog::Rows(Pack).Num()!=(Relay?6:9)) return false;
 
         auto* Rig=S.GetWorld()->SpawnActor<AImpactRig>();
         auto* Cam=S.GetWorld()->SpawnActor<ACameraActor>();
         if(!Rig || !Cam) return false;
         Subject=Rig;
         Camera=Cam;
-        Rig->Origin=Salt?Saltworks::Site(0)+FVector(0,0,2):FVector(-1060,0,0);
+        // Sunlock's central Sunwalk deck is 360 cm above the apron.
+        Rig->Origin=Relay?FVector(0,0,362):(Salt?Saltworks::Site(0)+FVector(0,0,2):FVector(-1060,0,0));
         Rig->Model=0;
         Rig->Rebuild();
         auto* Body=Rig->Body.Get();
-        ArenaOpponent::Dress(Body,0,Salt?1:-1);
+        ArenaOpponent::Dress(Body,0,(Salt || Relay)?1:-1);
         if(!Body || !Body->GetSkeletalMeshAsset() || Body->GetSkeletalMeshAsset()->GetFName()!=TEXT("SK_Rook") ||
            Body->GetMaterialIndex(TEXT("Jacket"))==INDEX_NONE || Body->GetBoneIndex(TEXT("hand_r"))==INDEX_NONE ||
            !Body->IsPlaying()) return false;
@@ -121,7 +125,8 @@ struct FTake
             return Stop(TEXT("lost subject or camera"));
 
         const auto Rows=ArenaCatalog::Rows(Pack);
-        const int32 Duration=Rows.Num()*60;
+        const int32 Hold=Relay?72:60;
+        const int32 Duration=Rows.Num()*Hold;
         if(Tick>=Duration){
             if(Tick++==Duration+3){
                 DestroyArenaCore(Item.Get());
@@ -131,11 +136,12 @@ struct FTake
             }
             return;
         }
-        const int32 Index=FMath::Max(0,Tick)/60;
+        const int32 Index=FMath::Max(0,Tick)/Hold;
         const auto& Row=Rows[Index];
-        if(Tick==-75 || (Tick>0 && Tick%60==0)){
+        if(Tick==-75 || (Tick>0 && Tick%Hold==0)){
             if(Item.IsValid()) DestroyArenaCore(Item.Get());
-            Item=AttachArenaCore(&S,Subject->Body.Get(),Salt?0:uint8(Index),Salt?Index:0);
+            const bool ByKit=Salt || Relay;
+            Item=AttachArenaCore(&S,Subject->Body.Get(),ByKit?0:uint8(Index),ByKit?Index:0);
             if(!Collector(Row)) return Stop(Row.Action);
             Labels+=FString(Row.Label)+TEXT("\n");
         }

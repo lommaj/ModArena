@@ -1,57 +1,73 @@
 # Relay on Sunlock and Cableworks
 
-In setup, open **Mods**, select **Relay** and activate it. Choose Sunlock or Cableworks. Take the opposing flag to your capture zone while your own flag is home. Cableworks has a raised scoring platform. For local multiplayer, choose **RELAY** in the desktop server launcher. Two players must ready up.
+Open **Mods**, activate **Relay** and choose an arena. Set **Capture limit**, **Time limit** and **Solo teams**, then select **START WITH BOTS**. For a local multiplayer session, select **RELAY** in the desktop server launcher. Two players must ready up.
 
-Press **1** or **2** at a friendly spawn with full health and no enemy flag. An invalid change leaves the current role equipped. The HUD explains the restrictions. The selection persists through respawn. Returning to the base game unloads both class kits.
+## How to score
 
-## Class coverage
+Touch the opposing flag and carry it into your team's capture zone while your own flag is home. Each capture earns one team point. Any class can carry. If a carrier falls, a teammate can pick up the dropped flag or a defender can touch it to return it immediately. An unattended drop returns after 15 seconds.
 
-| Role | Markings and pace | Primary and secondary | E support | Bot responsibility |
-| --- | --- | --- | --- | --- |
-| 1 Courier | Swept fins and Swift. Runs 10% faster. | Fast light pulses. A secondary hit on an unprotected enemy recovers two seconds of support cooldown. | Haste increases current movement speed by 20% for three seconds. | Take the flag, carry home, recover a drop and cover home when a teammate carries. |
-| 2 Warden | Raised shoulder plates and Bastion. Runs 10% slower. | Slower, stronger pulses. A secondary hit cancels enemy haste. | Barrier absorbs at most 25 points over five seconds. | Defend home, pursue a thief, return dropped flags and shield nearby teammates. |
+- **Sunlock** scores at your own flag stand. If a teammate is carrying home, help recover your flag and clear the approach to the stand.
+- **Cableworks** scores on the raised platform, 4.2 meters above the apron and closer to midfield than your flag stand. Take a side ramp or touch a lift pad, then cross to the center of your team's platform. A defender can stay by the ground-level flag while another player escorts the carrier upstairs.
 
-E affects the caster and living teammates within six meters with a clear path. Barriers and speed bonuses of the same type never stack. Each player has one support charge with a 14-second cooldown shared between classes. Death and role changes remove active effects and preserve the cooldown. Friendly contacts leave barriers intact. Wardens near the home flag additionally restore five health per second to nearby allies in the same home area. Multiple defenders still grant a single healing pulse per second.
+The first team to the capture limit wins. The playlist default is three captures. If time runs out, the leader wins. A tie goes to overtime, where the next capture decides the match.
 
-The live HUD shows the active role, equipment, E action, cooldown and remaining effects. Markings attach to the character's skeleton and use its materials. They are cosmetic, hidden in the owner's first-person view and absent on the dedicated server.
+## Picking a team size
 
-This iteration has two playable classes. Both have unlimited primary and secondary uses governed by their individual recovery times. A larger range of class inventories and finite utility choices still needs design and playtesting.
+**2 vs 2** starts you with one bot against two bots. The bots use Courier and Warden. You can choose any class. With only one teammate, decide who will cover home before leaving with the flag.
 
-## Verification
+**6 vs 6 / All roles** starts you and eleven bots with one of each class per side. You start as Courier and can change class. The starting lineup does not lock roles. Warden and Anchor guard home. The other bots split across routes, try another lane after a death and cover the return when a teammate carries. Full-crew bots check a shorter sight range and react to their last sighting. A carrier can break contact by changing lanes.
 
-PowerShell 7.4 from the project directory, with a rebuilt editor module
+**Solo teams** affects standalone bot matches only. It does not add eleven bots to a hosted server or free practice. Both sizes use the same scoring rules.
+
+## Controls and classes
+
+Press **1–6** within 1.8 meters of a friendly spawn, at full health and without the opposing flag. A rejected change leaves your kit intact. Your selection survives respawn. The HUD shows your role, support action, cooldown and active effects.
+
+Use **left mouse** for the primary action, **right mouse** for the secondary action and **E** for support. Both mouse actions have unlimited uses with individual recovery times. The secondary effects below require a hit on an unprotected opponent. Pace is relative to the normal movement speed before temporary boosts.
+
+| Key and role | Shoulder marking and pace | E support | Right mouse effect |
+| --- | --- | --- | --- |
+| **1 Courier** · Swift | Swept vanes, +10% | Haste gives the group 20% more speed for 3 seconds. | Recover up to 2 seconds of your support cooldown. |
+| **2 Warden** · Bastion | Squared plates, −10% | Barrier gives the group up to 25 shield points for 5 seconds. | Cancel enemy haste. |
+| **3 Mender** | Split tuning forks, normal pace | Restore heals each injured group member by up to 35 HP. If everyone is healthy, the charge stays ready. | Recover up to 8 HP yourself. |
+| **4 Anchor** | Segmented drums, −18% | Brace gives you 40 shield points for 6 seconds. | Remove up to 10 points of enemy barrier. |
+| **5 Kite** | Tall folded sails, +17% | Sprint gives you 20% more speed for 5 seconds. | Shorten an enemy barrier by 2 seconds. |
+| **6 Weaver** | Open loom with crossed threads, −3% | Recharge gives the group up to 12 shield points for 4 seconds and cuts up to 4 seconds from teammates' active cooldowns, excluding Weavers. | Add 2 seconds to the opponent's remaining support cooldown, capped at 14 seconds. |
+
+Group support includes you and living teammates within 6 meters with a clear path. Anchor and Kite affect only themselves. Each player has a **14-second support cooldown** shared across all six roles. Changing role or dying clears active buffs and preserves that cooldown. Speed boosts do not stack. Barriers share one pool, so a weaker pulse cannot replace a stronger active barrier. A Warden within 6 meters of the home flag also restores 5 HP each second to teammates in that same area. Extra Wardens do not multiply this pulse.
+
+For a group push, use Courier's haste while allies are close, then let Weaver shorten spent cooldowns. Keep Mender near injured teammates. Kite can sprint independently on the return route. The six shoulder shapes use team materials and are hidden from the wearer's first-person view. They have no collision or server gameplay effect.
+
+## Verified play
+
+The December 16 solo runs below used the same editor module, a ten-minute clock and one idle local player on red. Bots moved, used support and scored without scripted flag travel or points. The scores are red–blue. Times are seconds of live play.
+
+| Arena | Teams | Limit | First capture | Final score | Win time | Scorer |
+| --- | --- | ---: | ---: | --- | ---: | --- |
+| Sunlock | 2 vs 2 | 2 | 33.733 | 0–2 | 62.783 | Courier |
+| Sunlock | 6 vs 6 | 1 | 27.866 | 0–1 | 27.866 | Mender |
+| Cableworks | 2 vs 2 | 2 | 42.283 | 0–2 | 81.986 | Courier |
+| Cableworks | 6 vs 6 | 1 | 21.550 | 0–1 | 21.550 | Kite |
+
+The larger teams scored first sooner in these two examples. The different capture limits make total match lengths unsuitable for comparing pace. Blue had one more active player in every run. These results establish objective progression without establishing human team balance.
+
+- **Full crews** in `Saved/RelayCrew/20261216-154114-27848/Results.json` verified six starting roles per side, all six shoulder attachments on live bots, legal support recipients and the capture → team point → victory sequence. All six roles used E on each map. Sunlock recorded 23 casts, 26 teammate assists, 119 HP restored and 75 shield points spent. Cableworks recorded 19 casts, 14 assists, 74 HP restored and 111 shield points spent. One cast can help multiple allies. The Cableworks Warden returned a dropped flag before Kite's successful run.
+- **Small teams** in `Saved/RelayMatch/20261216-154335-37052/Results.json` verified three bots, support, deaths, respawns and both captures on each map. The Warden's secondary counter occurred on Cableworks only.
+- **Role selection over loopback** in `Saved/RelayRoles/20261216-153900-48268` used a dedicated editor server and two editor clients on both maps. The peers agreed through 14 stages, including different selection orders, all six first-person and remote models, four refusal cases and subsequent recovery. The server rejected an invalid role number, a change away from spawn, a wounded player and a flag carrier. The invalid number was sent directly. Normal changes used the role keys. These staged sessions ended without scoring.
+- **Server mechanics** passed on both maps with `TestLocalSession.ps1 -Relay -RelayCrew`. This two-client fixture positions allies and opponents and sets up health, barriers and cooldowns. It checks the original Haste and Barrier interactions plus Restore, Brace, Sprint, Recharge, their four secondary effects and cooldown retention. Here `-RelayCrew` enables server checks. The solo match test uses the game option `?RelayCrew=1` to create a 12-player roster.
+
+These checks cover different builds and scenarios. Earlier packaged Windows clients joined a Linux Docker server over loopback and exercised Courier and Warden on both maps in `Saved/ShippingConversion/20261216-120848-39756` and `20261216-121030-3356`. Both sessions ended before a capture. Packaged play with all six classes, a completed human match, online balance and visual readability at match speed still need review.
+
+## Reproduce
+
+Use PowerShell 7.4 from the project directory with a rebuilt editor module.
 
 ```powershell
-.\Tools\TestLobby.ps1 Catalog
-.\Tools\TestLocalSession.ps1 -Mode CTF -Arena Sunlock -Relay
-.\Tools\TestLocalSession.ps1 -Mode CTF -Arena Cableworks -Relay
+.\Tools\TestRelayCrew.ps1
 .\Tools\TestRelayMatch.ps1
-.\Tools\TestUnassistedMatches.ps1 -Modes RELAY,CTF -Replay
-node --test Tools/Stats/stream.test.mjs
+.\Tools\TestRelayRoles.ps1
+.\Tools\TestLocalSession.ps1 -Mode CTF -Arena Sunlock -Relay -RelayCrew
+.\Tools\TestLocalSession.ps1 -Mode CTF -Arena Cableworks -Relay -RelayCrew
 ```
 
-The catalog test selects Warden and presses E through game input. It verifies a 25-point barrier, expiry and cooldown timestamps, returns to setup and cycles through the remaining modes to Deathmatch. The two-client server checks deliberately position contestants and simulate damage. Both sides switched roles on both maps. The checks cover friendly protection, hostile exclusion, repeated requests, barrier consumption, expiry, role counters, carrier refusal, death and respawn.
-
-The two-capture test uses an idle local player with three regular bots. No scores or flag movements are injected. The test checks role markings on each bot, first-person hiding, removal at death and restoration on respawn. Results in `Saved/RelayMatch/20261216-115709-33920/Results.json` cover these matches.
-
-| Map | Score | Duration | Haste / barrier casts | Teammates affected | Shield absorbed | Flag returns |
-| --- | --- | --- | --- | --- | --- | --- |
-| Sunlock | 0–2 | 93.972 s | 17 / 5 | 6 | 50 | 1 |
-| Cableworks | 0–2 | 198.712 s | 41 / 11 | 14 | 173 | 8 |
-
-The winning side had two active bots in both games. These results demonstrate full objective progression. They do not measure balance between two human teams. Both counter actions occurred on Cableworks. The Warden counter did not occur naturally in this Sunlock run.
-
-The separate menu journey in `Saved/Unassisted/20261216-115803-36840` played to one capture, replayed the match and returned to setup. Relay scored at 33.733 and 156.206 seconds on Sunlock and Cableworks respectively. Standard CTF scored at 57.283 and 90.722 seconds. The second game reproduced each result.
-
-The optional `Tools/PreviewRelay.ps1` capture stages one teammate and a camera on Sunlock for each role. It verifies both players' effects, actual movement and class visibility. The ten-second local video illustrates the roles. The match tests above provide the separate evidence for competitive play.
-
-## Packaged clients
-
-Two Windows installations extracted from the same ZIP joined the Linux Docker server through loopback. The tests used player input to start the match, select Warden, use both primary actions, activate both supports, return to Courier and press E again during cooldown. The server recorded the two roles and one support cast per player. Neither player received a hostile assist. The second Courier request produced no new support event.
-
-| Map | Courier activation | Warden activation | Return to Courier | Report under Saved/ShippingConversion |
-| --- | --- | --- | --- | --- |
-| Sunlock | 4.949 s | 5.985 s | 7.022 s | `20261216-120848-39756` |
-| Cableworks | 4.848 s | 5.885 s | 6.955 s | `20261216-121030-3356` |
-
-The two players were on opposing teams. The match ended when they left using the menu, before a flag capture. Teammate effects and scoring were checked separately in the editor. Remote teammate feedback, a full human match and larger class inventories remain open.
+For a local model review, `Tools/PreviewWear.ps1 -RelayOnly` stages the six collectors on a dressed Rook on Sunlock. `Tools/PreviewRelay.ps1` shows the original Courier and Warden with a teammate and their support actions.

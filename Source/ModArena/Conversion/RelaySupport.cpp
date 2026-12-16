@@ -6,7 +6,7 @@
 namespace
 {
 constexpr float RelaySupportRange=600.f;
-constexpr float SupportCooldown=14.f;
+constexpr float SupportCooldown=Relay::Cooldown;
 constexpr float HasteSeconds=3.f, BarrierSeconds=5.f;
 constexpr uint8 Capacity=25;
 bool Live(const AArenaState* State){
@@ -23,7 +23,7 @@ float ARelayRunner::MovementScale() const
 {
     const auto* S=GetWorld()?GetWorld()->GetGameState<AArenaState>():nullptr;
     const bool Boosted=Health>0 && Live(S) && HasteUntil>S->Elapsed;
-    return (bWarden?.9f:1.1f)*(Boosted?1.2f:1.f);
+    return (RelayRole<Relay::Count?Relay::Pace[RelayRole]:1.f)*(Boosted?1.2f:1.f);
 }
 
 float ARelayRunner::SupportFraction(float Now) const
@@ -47,12 +47,10 @@ void ARelayMode::Support(ARelayRunner* Source)
 {
     if(!HasAuthority() || !Fortress || !IsValid(Source) || !Players.Contains(Source) || !Source->SupportReady()) return;
     const int32 Team=Source->Scorecard()->Team;
-    const bool Armor=Source->bWarden;
+    const uint8 Choice=Source->RelayRole;
+    if(Choice>=Relay::Count) return;
     const float Now=Match->Elapsed;
-    const float End=Now+(Armor?BarrierSeconds:HasteSeconds);
-    Source->ReadyAt=Now+SupportCooldown;
-    Record(TEXT("relay.support"),Source,int32(Armor));
-    int32 Allies=0;
+    TArray<ARelayRunner*,TInlineAllocator<12>> Recipients;
     FCollisionQueryParams Query(SCENE_QUERY_STAT(RelayAid),false);
     for(auto& Other:Players) if(IsValid(Other.Get())) Query.AddIgnoredActor(Other.Get());
     for(auto& Other:Players){
@@ -62,16 +60,55 @@ void ARelayMode::Support(ARelayRunner* Source)
         if(Ally!=Source){
             const FVector A=Source->GetActorLocation(), B=Ally->GetActorLocation();
             if(FVector::DistSquared(A,B)>RelaySupportRange*RelaySupportRange || GetWorld()->LineTraceTestByChannel(A,B,ECC_Visibility,Query)) continue;
-            Record(TEXT("relay.assist"),Ally,int32(Armor));
-            ++Allies;
+            if(Choice==Relay::Kite || Choice==Relay::Anchor) continue;
         }
-        if(Armor){
-            Ally->Barrier=Capacity;
-            Ally->BarrierUntil=End;
-        }else Ally->HasteUntil=End;
+        if(Choice==Relay::Mender && Ally->Health>=100) continue;
+        Recipients.Add(Ally);
+    }
+    // A full squad consumes no healing charge. The shared timer survives
+    // changing roles, death and respawn.
+    if(Recipients.IsEmpty()) return;
+    Source->ReadyAt=Now+SupportCooldown;
+    Record(TEXT("relay.support"),Source,Choice);
+    int32 Allies=0;
+    for(auto* Ally:Recipients){
+        if(Ally!=Source){Record(TEXT("relay.assist"),Ally,Choice); ++Allies;}
+        switch(Choice){
+        case Relay::Mender:{
+            const int32 Restored=FMath::Min(35,100-Ally->Health);
+            Ally->Health+=Restored;
+            Record(TEXT("relay.restore"),Ally,Restored);
+            break;
+        }
+        case Relay::Anchor:
+            Ally->Barrier=40;
+            Ally->BarrierUntil=Now+6.f;
+            break;
+        case Relay::Warden:
+            if(Ally->Barrier<=Capacity || Ally->BarrierUntil<=Now){
+                Ally->Barrier=Capacity;
+                Ally->BarrierUntil=Now+BarrierSeconds;
+            }
+            break;
+        case Relay::Weaver:
+            // Weavers cannot refresh one another, and minor shields never
+            // replace an active stronger shield.
+            if(Ally!=Source && Ally->RelayRole!=Relay::Weaver && Ally->ReadyAt>Now)
+                Ally->ReadyAt=FMath::Max(Now,Ally->ReadyAt-4.f);
+            if(Ally->Barrier<12 || Ally->BarrierUntil<=Now){
+                Ally->Barrier=12;
+                Ally->BarrierUntil=Now+4.f;
+            }
+            break;
+        case Relay::Kite:
+            Ally->HasteUntil=Now+5.f;
+            break;
+        default:
+            Ally->HasteUntil=FMath::Max(Ally->HasteUntil,Now+HasteSeconds);
+        }
         Ally->ForceNetUpdate();
     }
-    UE_LOG(LogTemp,Display,TEXT("RELAY support id=%d role=%d allies=%d"),Source->Scorecard()->GetPlayerId(),int32(Armor),Allies);
+    UE_LOG(LogTemp,Display,TEXT("RELAY support id=%d role=%d allies=%d"),Source->Scorecard()->GetPlayerId(),int32(Choice),Allies);
 }
 
 void ARelayMode::ResetModeEffects(AArenaRunner* Player,bool Spawning)
@@ -80,7 +117,7 @@ void ARelayMode::ResetModeEffects(AArenaRunner* Player,bool Spawning)
         P->HasteUntil=P->BarrierUntil=0;
         P->Barrier=0;
         // Respawning or changing class must not bypass the shared cooldown.
-        if(Spawning && P->Scorecard()) Record(TEXT("relay.role"),P,int32(P->bWarden));
+        if(Spawning && P->Scorecard()) Record(TEXT("relay.role"),P,P->RelayRole);
         P->ForceNetUpdate();
     }
 }
@@ -109,7 +146,22 @@ void ARelayMode::AlternateContact(AArenaRunner* Player,AArenaRunner* Target)
     auto* Enemy=Cast<ARelayRunner>(Target);
     if(!P || !Enemy || !Live(Match) || !P->Scorecard() || !Enemy->Scorecard() ||
        P->Scorecard()->Team==Enemy->Scorecard()->Team || Enemy->ProtectedNow() || Enemy->Health<=0) return;
-    if(P->bWarden){
+    if(P->RelayRole==Relay::Mender){
+        if(P->Health<=0 || P->Health>=100) return;
+        const int32 Restored=FMath::Min(8,100-P->Health);
+        P->Health+=Restored;
+        Record(TEXT("relay.restore"),P,Restored);
+        P->ForceNetUpdate();
+    }else if(P->RelayRole==Relay::Anchor || P->RelayRole==Relay::Kite){
+        if(!Enemy->Barrier || Enemy->BarrierUntil<=Match->Elapsed) return;
+        if(P->RelayRole==Relay::Anchor) Enemy->Barrier=FMath::Max(0,int32(Enemy->Barrier)-10);
+        else Enemy->BarrierUntil-=2.f;
+        if(Enemy->BarrierUntil<=Match->Elapsed || !Enemy->Barrier){Enemy->BarrierUntil=0; Enemy->Barrier=0;}
+        Enemy->ForceNetUpdate();
+    }else if(P->RelayRole==Relay::Weaver){
+        Enemy->ReadyAt=FMath::Min(Match->Elapsed+SupportCooldown,FMath::Max(Match->Elapsed,Enemy->ReadyAt)+2.f);
+        Enemy->ForceNetUpdate();
+    }else if(P->RelayRole==Relay::Warden){
         if(Enemy->HasteUntil<=Match->Elapsed) return;
         Enemy->HasteUntil=0;
         Enemy->ForceNetUpdate();
@@ -118,5 +170,5 @@ void ARelayMode::AlternateContact(AArenaRunner* Player,AArenaRunner* Target)
         P->ReadyAt=FMath::Max(Match->Elapsed,P->ReadyAt-2.f);
         P->ForceNetUpdate();
     }
-    Record(TEXT("relay.counter"),P,int32(P->bWarden));
+    Record(TEXT("relay.counter"),P,P->RelayRole);
 }

@@ -25,15 +25,16 @@ The two-client ledger, one three-round bot match and two lobby replay matches pr
 
 ## Relay class events
 
-[Relay](Relay.md) uses the same version 1 match stream. Each event requires a player ID. Except for absorption, values identify the ability or role. Zero denotes Courier and one denotes Warden.
+[Relay](Relay.md) uses the same version 1 match stream. Each event requires a player ID. Role, support, assist and counter values use the same order as the number keys, offset by one. Courier is 0, Warden 1, Mender 2, Anchor 3, Kite 4 and Weaver 5. Absorption and healing use point values.
 
 | Event | Actor and value |
 | --- | --- |
 | `relay.role` | Player receiving a role on spawn or a valid role change |
 | `relay.support` | Player activating E. The server only records accepted casts. |
 | `relay.assist` | Teammate receiving support, immediately after the cast at the same timestamp |
-| `relay.counter` | Player who successfully shortened a cooldown or removed enemy haste |
-| `relay.absorb` | Shielded player and the amount absorbed, 1 to 25. Remaining health damage is recorded separately. |
+| `relay.counter` | Player whose secondary contact changed a cooldown, haste, shield or health |
+| `relay.absorb` | Shielded player and the amount absorbed, 1 to 40. Remaining health damage is recorded separately. |
+| `relay.restore` | Player healed and points restored, 1 to 35. |
 
 The collector test suite checks role and point ranges, missing actors and invalid input. Replaying the two full fortress matches accepted 745 events across two sessions with zero gaps, invalid rows, conflicts or retries.
 

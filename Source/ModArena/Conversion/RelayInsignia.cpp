@@ -6,17 +6,34 @@
 #include "GameFramework/PlayerController.h"
 #include "ProceduralMeshComponent.h"
 #include "ReferenceSkeleton.h"
+#if WITH_DEV_AUTOMATION_TESTS
+#include "Misc/AutomationTest.h"
+#endif
 
 namespace RelayInsignia
 {
 namespace
 {
 const FName Tag(TEXT("Arena.Relay.Yoke"));
-const FName Warden(TEXT("Arena.Relay.Warden"));
-const FName Courier(TEXT("Arena.Relay.Courier"));
 const FName Mount(TEXT("spine_05"));
 enum ELayer { Base, Team, Inlay, LayerCount };
 const FName Slots[LayerCount]={TEXT("Harness"),TEXT("Band"),TEXT("Reflector")};
+// Keep the wire order of ARelayRunner::RelayRole. Counts include the two common
+// mount panels. Verification checks the actual geometry as well as the tag.
+struct FPattern
+{
+    FName RoleTag;
+    int32 Pairs[LayerCount];
+};
+const FPattern Patterns[]={
+    {TEXT("Arena.Relay.Courier"),{4,4,3}},
+    {TEXT("Arena.Relay.Warden"), {3,3,3}},
+    {TEXT("Arena.Relay.Mender"), {6,4,5}},
+    {TEXT("Arena.Relay.Anchor"), {15,14,5}},
+    {TEXT("Arena.Relay.Kite"),   {3,4,4}},
+    {TEXT("Arena.Relay.Weaver"), {6,5,5}}
+};
+constexpr int32 IndicesPerPair=2*14*6; // Two caps and twelve side quads per side.
 
 // Closed, chamfered panels in reference-pose centimetres. Duplicating the
 // corners at each face keeps the seam highlights sharp under moving lights.
@@ -86,12 +103,101 @@ struct FYoke
         }
     }
 
-    void Build(bool bWarden)
+    void Rail(ELayer Layer,double Near,double Far,double Width,FVector2D From,FVector2D To)
+    {
+        const FVector2D Axis=(To-From).GetSafeNormal();
+        const FVector2D Edge=FVector2D(-Axis.Y,Axis.X)*(Width*.5);
+        Panel(Layer,Near,Far,FMath::Min(.34,Width*.16),From-Edge,To-Edge,To+Edge,From+Edge);
+    }
+
+    void Mender()
+    {
+        // Split tuning forks with luminous lozenges on the ends of the tines.
+        // The bay between them stays open above the team-colored bridge.
+        Panel(Base,7.1,17.6,1.1,{13,-10},{25,-3},{26,4},{13,2});
+        Rail(Team,6.7,18.1,3.4,{14,-5.9},{24,0});
+        for(int32 I=0;I<2;++I){
+            const double X=15.6+9.1*I,H=16.2+5.1*I;
+            Rail(Base,8.2,17.9,5.2,{X,-1.4},{X,H});
+            Rail(Team,7.8,18.4,3.5,{X,1.2},{X,H-1.4});
+            Rail(Inlay,7.4,18.8,1.3,{X,3.2},{X,H-3.2});
+            Panel(Base,7.2,18.9,.65,{X,H-3.6},{X+3.3,H},{X,H+3.6},{X-3.3,H});
+            Panel(Inlay,6.8,19.3,.36,{X,H-2.5},{X+2.1,H},{X,H+2.5},{X-2.1,H});
+        }
+        Rail(Inlay,6.3,18.5,1.18,{16,-4.68},{22.7,-.77});
+    }
+
+    void Anchor()
+    {
+        // Heavy segmented drums. A gap above and below the crossbar keeps
+        // the silhouette distinct from Warden's solid square shoulders.
+        Panel(Base,7.4,16.8,.84,{12,-11},{19.2,-7},{21,-1},{12,1});
+        auto At=[](int32 I,double Radius){
+            const double Angle=UE_TWO_PI*I/12.;
+            return FVector2D(22.+Radius*FMath::Cos(Angle),4.2+Radius*FMath::Sin(Angle));
+        };
+        for(int32 I=0;I<12;++I){
+            auto Segment=[&](ELayer Layer,double Near,double Far,double Inner,double Outer,double Bevel){
+                Panel(Layer,Near,Far,Bevel,At(I,Inner),At(I,Outer),At(I+1,Outer),At(I+1,Inner));
+            };
+            Segment(Base,7.2,18.6,5.5,11.,.78);
+            Segment(Team,6.8,19.1,6.4,10.1,.29);
+            if(I%3==1) Segment(Inlay,6.5,19.5,7.3,9.2,.22);
+        }
+        Rail(Base,7.1,19.,4.8,{14.,4.2},{30.,4.2});
+        Rail(Team,6.7,19.4,3.2,{15.,4.2},{29.,4.2});
+        Rail(Inlay,6.2,19.9,1.3,{17.,4.2},{27.,4.2});
+    }
+
+    void Kite()
+    {
+        // A single tall folded sail and a split trailing pennant. Narrow
+        // diagonal battens pick out the ridge against either team color.
+        Panel(Base,9.2,16.6,1.1,{13,-6},{35,7},{29,24},{14,6});
+        Panel(Team,8.7,17.1,.42,{14.3,-3.9},{23.5,5.8},{28.8,21.6},{15.3,5.5});
+        Panel(Team,8.2,17.6,.42,{23.8,1.6},{33.6,7.7},{29.6,20.7},{24.4,6.7});
+        Rail(Inlay,7.8,18.,1.25,{15,-3.5},{24.2,5.8});
+        Rail(Inlay,7.7,18.1,1.25,{24.1,5.1},{29.1,20.8});
+        Panel(Base,11.2,16.9,.72,{14,-8.6},{24,-13},{22.2,-4.6},{13,-1});
+        Rail(Team,10.6,17.4,4.8,{15.5,-5.3},{22.1,-8.6});
+        Rail(Inlay,10.2,17.8,1.3,{16.8,-6.},{21.5,-8.3});
+        Rail(Inlay,8.,17.9,1.25,{26.2,6.3},{32.4,8.2});
+    }
+
+    void Weaver()
+    {
+        // Open shuttle frame, three matching comb teeth, two threads passing
+        // on opposite sides of the middle stay. Preserve the four windows.
+        for(double X:{14.5,29.}){
+            Rail(Base,8.8,16.2,4.2,{X,-7.7},{X,16.});
+            Rail(Team,8.4,16.6,2.2,{X,-4.3},{X,12.6});
+        }
+        for(double Z:{-6.7,15.}){
+            Rail(Base,7.4,17.8,4.7,{11.5,Z},{32.,Z});
+            Rail(Team,7.,18.2,2.76,{12.6,Z},{30.9,Z});
+        }
+        Rail(Base,11.7,14.2,2.1,{14.7,4.1},{29.,4.1});
+        Rail(Inlay,9.6,11.8,1.65,{15.,-5.8},{28.5,14.2});
+        Rail(Inlay,14.,16.1,1.65,{28.5,-5.8},{15.,14.2});
+        for(int32 I=0;I<3;++I){
+            const double X=17.7+4.*I;
+            Rail(Inlay,6.7,18.6,1.76,{X,13.9},{X,I==1?20.3:18.7});
+        }
+    }
+
+    void Build(uint8 Role)
     {
         // Leave the back crest (±9.9 cm) and both upper-arm patches exposed.
         Panel(Base,5.2,15.6,1.1,{10.8,-14},{15.8,-14},{17.6,5},{11.5,6});
         Panel(Team,15.4,16.4,.23,{11.5,-12},{14.8,-12},{16.2,3},{12.2,4});
-        if(bWarden){
+        switch(Role){
+        case 2: Mender(); return;
+        case 3: Anchor(); return;
+        case 4: Kite(); return;
+        case 5: Weaver(); return;
+        default: break;
+        }
+        if(Role==1){
             // Bastion's squared shoulders and double uprights. The raised rim
             // repeats on both faces so the role reads as the runner turns.
             Panel(Base,7.3,18.6,1.4,{13,-9},{27,-5},{30,12},{14,12});
@@ -127,7 +233,8 @@ static UProceduralMeshComponent* Find(const USkeletalMeshComponent& Mesh)
 static bool Eligible(const ARelayRunner& Runner,const USkeletalMeshComponent& Mesh)
 {
     const auto* Card=Runner.Scorecard();
-    if(!IsValid(Card) || (Card->Team!=0 && Card->Team!=1) || Card->IsOnlyASpectator() ||
+    if(Runner.RelayRole>=UE_ARRAY_COUNT(Patterns) || !IsValid(Card) ||
+       (Card->Team!=0 && Card->Team!=1) || Card->IsOnlyASpectator() ||
        (Runner.IsLocallyControlled() && !Card->IsABot()) || Runner.Health<=0 || Runner.IsActorBeingDestroyed() ||
        Mesh.IsSimulatingPhysics() || !Mesh.GetSkeletalMeshAsset()) return false;
     const auto* State=Runner.GetWorld()->GetGameState<AArenaState>();
@@ -160,7 +267,7 @@ void Update(ARelayRunner& Runner)
         if(Part) Part->DestroyComponent();
         return;
     }
-    const FName Role=Runner.bWarden?Warden:Courier;
+    const FName Role=Patterns[Runner.RelayRole].RoleTag;
     const bool Visible=!Watching(Runner);
     auto* Color=Finish(*Mesh,Team);
     if(Part && (!Color || !Part->ComponentHasTag(Role))){
@@ -178,7 +285,7 @@ void Update(ARelayRunner& Runner)
     if(!Materials[Base] || !Materials[Inlay]) return;
     FYoke Yoke;
     if(!Yoke.Bind(*Mesh->GetSkeletalMeshAsset())) return;
-    Yoke.Build(Runner.bWarden);
+    Yoke.Build(Runner.RelayRole);
     // Actor ownership handles disconnects, travel and destruction. No global cache.
     Part=NewObject<UProceduralMeshComponent>(&Runner,NAME_None,RF_Transient);
     Part->ComponentTags.Add(Tag);
@@ -210,7 +317,7 @@ bool Verify(const ARelayRunner& Runner,bool bExpectVisible)
     if(Runner.GetNetMode()==NM_DedicatedServer || !Eligible(Runner,*Mesh)) return !bExpectVisible && !Part;
     if(!Part || Part->GetOwner()!=&Runner || !Part->IsRegistered() || Part->GetIsReplicated() ||
        !Part->bOwnerNoSee || Part->IsVisible()!=bExpectVisible || Watching(Runner)==bExpectVisible ||
-       !Part->ComponentHasTag(Runner.bWarden?Warden:Courier) || Part->GetAttachSocketName()!=Mount ||
+       !Part->ComponentHasTag(Patterns[Runner.RelayRole].RoleTag) || Part->GetAttachSocketName()!=Mount ||
        Part->GetCollisionEnabled()!=ECollisionEnabled::NoCollision || Part->GetGenerateOverlapEvents() ||
        Part->CanEverAffectNavigation() || Part->GetNumSections()!=LayerCount) return false;
     int Count=0;
@@ -219,12 +326,78 @@ bool Verify(const ARelayRunner& Runner,bool bExpectVisible)
     if(Count!=1) return false;
     for(int32 I=0;I<LayerCount;++I){
         const auto* Section=Part->GetProcMeshSection(I);
-        if(!Section || Section->bEnableCollision || Section->ProcIndexBuffer.IsEmpty() ||
+        if(!Section || Section->bEnableCollision ||
+           Section->ProcIndexBuffer.Num()!=Patterns[Runner.RelayRole].Pairs[I]*IndicesPerPair ||
            !Part->GetMaterial(I) || Part->GetMaterial(I)!=Finish(*Mesh,I)) return false;
     }
-    // Each mirrored, beveled panel contributes two caps and twelve side
-    // quads per side. The courier has one extra pair of outer panels.
-    const int32 ExpectedPairs=Runner.bWarden?3:4;
-    return Part->GetProcMeshSection(Base)->ProcIndexBuffer.Num()==ExpectedPairs*2*14*6;
+    return true;
 }
+
+#if WITH_DEV_AUTOMATION_TESTS
+// A one-centimetre rear projection in the mount frame. The two halves are
+// mirrored, so one shoulder suffices for the color-independent comparison.
+static void ProjectTriangle(TSet<FIntPoint>& Mask,const FVector& A,const FVector& B,const FVector& C)
+{
+    if(A.X<0 || FMath::Abs(((B-A)^(C-A)).Y)<1.e-6) return;
+    const int32 Left=FMath::FloorToInt(FMath::Min3(A.X,B.X,C.X));
+    const int32 Right=FMath::CeilToInt(FMath::Max3(A.X,B.X,C.X));
+    const int32 Bottom=FMath::FloorToInt(FMath::Min3(A.Z,B.Z,C.Z));
+    const int32 Top=FMath::CeilToInt(FMath::Max3(A.Z,B.Z,C.Z));
+    for(int32 X=Left;X<Right;++X){
+        for(int32 Z=Bottom;Z<Top;++Z){
+            const FVector P(X+.5,0,Z+.5);
+            const double U=((B-A)^(P-A)).Y,V=((C-B)^(P-B)).Y,W=((A-C)^(P-C)).Y;
+            if(FMath::Min3(U,V,W)>=-1.e-6 || FMath::Max3(U,V,W)<=1.e-6) Mask.Add(FIntPoint(X,Z));
+        }
+    }
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRelayInsigniaTest,"ModArena.Cast.RelayInsignia",
+    EAutomationTestFlags::EditorContext|EAutomationTestFlags::ClientContext|EAutomationTestFlags::EngineFilter)
+bool FRelayInsigniaTest::RunTest(const FString&)
+{
+    TSet<FIntPoint> Masks[UE_ARRAY_COUNT(Patterns)];
+    for(uint8 Index=0;Index<UE_ARRAY_COUNT(Patterns);++Index){
+        FYoke Yoke;
+        Yoke.Across=FVector::ForwardVector;
+        Yoke.Back=-FVector::RightVector;
+        Yoke.Up=FVector::UpVector;
+        Yoke.Build(Index);
+        const auto& Pattern=Patterns[Index];
+        const FString Label=Pattern.RoleTag.ToString();
+        for(int32 Layer=0;Layer<LayerCount;++Layer){
+            const auto& Surface=Yoke.Layers[Layer];
+            if(!TestEqual(Label+TEXT(" panel indices"),Surface.Indices.Num(),Pattern.Pairs[Layer]*IndicesPerPair))
+                return false;
+            for(const FVector& Point:Surface.Points){
+                if(Point.ContainsNaN() || FMath::Abs(Point.X)<10. || FMath::Abs(Point.X)>37. ||
+                   Point.Y> -5. || Point.Y< -21. || Point.Z< -15. || Point.Z>26.){
+                    AddError(Label+TEXT(" exceeds shoulder envelope or covers back crest"));
+                    return false;
+                }
+            }
+            for(int32 I=0;I<Surface.Indices.Num();I+=3){
+                const int32 First=Surface.Indices[I];
+                const FVector& A=Surface.Points[First];
+                const FVector& B=Surface.Points[Surface.Indices[I+1]];
+                const FVector& C=Surface.Points[Surface.Indices[I+2]];
+                if(!Surface.Normals[First].IsNormalized() || (((B-A)^(C-A))|Surface.Normals[First])>=-1.e-6){
+                    AddError(Label+TEXT(" has a degenerate or reversed triangle"));
+                    return false;
+                }
+                ProjectTriangle(Masks[Index],A,B,C);
+            }
+        }
+        TestTrue(Label+TEXT(" visible shoulder area"),Masks[Index].Num()>170);
+        for(uint8 Other=0;Other<Index;++Other){
+            int32 Shared=0;
+            for(const auto& Pixel:Masks[Index]) if(Masks[Other].Contains(Pixel)) ++Shared;
+            const int32 Combined=Masks[Index].Num()+Masks[Other].Num()-Shared;
+            TestTrue(Label+TEXT(" distinct from ")+Patterns[Other].RoleTag.ToString(),
+                     Pattern.RoleTag!=Patterns[Other].RoleTag && Shared*100<Combined*85);
+        }
+    }
+    return true;
+}
+#endif
 }

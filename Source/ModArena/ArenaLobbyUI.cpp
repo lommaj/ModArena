@@ -20,7 +20,7 @@ namespace ArenaFront
 enum EAction { Start,Mode,Arena,Profile,Score,Clock,Switches,Mods,Host,Join,Free,Lab,Settings,Quit,Back,Leave,
     Ready,Port,Connect,Container,Address,Paste,Identity,Alias,Preference,Look,Pick,Enable,Disable,Import,Install,Remove,
     RoomMode,RoomMap,ApplyRoom,CancelRoom,RoomBots,EndMatch,Reopen,RoomProfile,VoteYes=44,VoteNo,Bit=40,Setting=50,
-    TurnKit=70,KitView,KitTeam,ApplyKit,DefaultKit,RestoreMod,ReviewPage };
+    TurnKit=70,KitView,KitTeam,ApplyKit,DefaultKit,RestoreMod,ReviewPage,RelayCrew };
 // A local host is bound to loopback. PrivateClient starts a client-only session
 // with an OS-selected adapter so that another PC on the LAN is reachable.
 static FString PendingLAN;
@@ -101,6 +101,7 @@ TArray<FOption> Rows(const AArenaRunner* H)
             Add(Score,M==2 || M==8?TEXT("Capture limit"):M==7?TEXT("Point limit"):TEXT("Frag limit"),Goals[H->GoalChoice],true);
             Add(Clock,TEXT("Time limit"),Times[H->TimeChoice],true);
         }
+        if(M==8) Add(RelayCrew,TEXT("Solo teams"),H->bRelayCrew?TEXT("6 vs 6   /   All roles"):TEXT("2 vs 2"),true);
         Add(Switches,TEXT("Gameplay switches"),TEXT("G"));
         Add(Mods,TEXT("Mods"),TEXT("M"));
         const int Left=Out.Num();
@@ -372,6 +373,7 @@ void AArenaRunner::FrontAction(int Row,int Direction)
         ChoiceCommunity=Next>=2?NamesList[Next-2]:FString();
         break;
     }
+    case RelayCrew: bRelayCrew=!bRelayCrew; break;
     case RoomBots: ChoiceBots=(ChoiceBots+5+Direction)%5; break;
     case EndMatch: OpenFrontPage(8); break;
     case VoteYes: case VoteNo:{

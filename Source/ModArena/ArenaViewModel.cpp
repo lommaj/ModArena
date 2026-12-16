@@ -40,6 +40,10 @@ FPalette Palette(EForm Form)
     case EForm::Crown: return {ArenaCatalog::Circuit[8].Tint,{.62f,.24f,.031f},9,12,2.1,2.45};
     case EForm::Frost: return {{.10f,.84f,1.f},{.45f,.63f,.99f},6,6,2.12,2.78};
     case EForm::Courier:return {{.02f,.95f,.66f},{.22f,.39f,.47f},3,5,1.8,2.72};
+    case EForm::Mender:return {{.16f,1.f,.66f},{.12f,.63f,.44f},4,6,2.1,2.45};
+    case EForm::Anchor:return {{1.f,.54f,.09f},{.68f,.35f,.071f},6,8,2.1,2.45};
+    case EForm::Kite:return {{.52f,.83f,1.f},{.53f,.65f,.76f},3,4,2.1,2.45};
+    case EForm::Weaver:return {{.72f,.22f,1.f},{.33f,.068f,.64f},8,5,2.1,2.45};
     case EForm::Warden:return {{1,.68f,.12f},{.64f,.34f,.12f},4,8,2.98,3.12};
     case EForm::Beam:  return {{.29f,.38f,1.f},{.59f,.29f,1.f},2,5,1.52,3.65};
     case EForm::Spark: return {{1.f,.27f,.025f},{1.f,.63f,.052f},8,5,2.48,2.38};

@@ -133,9 +133,9 @@ bool FArenaActionAudioTest::RunTest(const FString& Parameters)
             }
         }
     }
-    TestEqual(TEXT("Distinct action IDs"),Actions.Num(),33);
-    TestEqual(TEXT("All primary and alternate clips"),Clips.Num(),66);
-    TestEqual(TEXT("Distinct PCM hashes"),Hashes.Num(),66);
+    TestEqual(TEXT("Distinct action IDs"),Actions.Num(),37);
+    TestEqual(TEXT("All primary and alternate clips"),Clips.Num(),74);
+    TestEqual(TEXT("Distinct PCM hashes"),Hashes.Num(),74);
     for(bool Alternate:{false,true}){
         for(const TCHAR* Invalid:{TEXT(""),TEXT("unregistered"),TEXT("PULSE"),TEXT("pulse ")}){
             TestTrue(FString::Printf(TEXT("Reject '%s' alternate=%d"),Invalid,int32(Alternate)),

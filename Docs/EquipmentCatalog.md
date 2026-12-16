@@ -12,7 +12,7 @@ In a paired review build or the current editor build, open **Mods** from setup, 
 | Instafreeze | instafreeze | Glacier |
 | [Salt Run](SaltRun.md) | salt | Spark, Wave, Prism, Skip, Reach, Fold, Chime, Knot, Veil |
 | Surge | surge | Surge |
-| Relay | relay | Swift for courier, Bastion for warden |
+| Relay | relay | Courier with Swift, Warden with Bastion, Mender, Anchor, Kite and Weaver |
 | [Circuit](Circuit.md) | circuit | Duet, Loop, Vault, Chorus, Needle, Nexus, Bloom, Wisp, Crown |
 
 [Salt Run 1.3.0](SaltRun.md) adds six choices, side restrictions, utility actions and live equipment transfers. In **Salt Run 1.1.0**, the shop opens for 20 seconds. Start with four credits. Use **1** for Spark (free), **2** for Wave (two credits), **3** for Prism (four credits) or **4** for 25 armor (two credits). Armor absorbs damage before health. Use up the existing pool before buying another. The shop shows the balance after each trade and explains unavailable choices.
@@ -27,20 +27,20 @@ The server announces one sound when it accepts an action. The event carries the 
 
 The owner hears a centered cue. Other players and bots are positioned in stereo with distance falloff from 250 to 4,000 Unreal units. The listener's volume and mute settings apply. The shared limit is 16 voices, favoring louder sounds. These events use unreliable delivery so a dropped packet may omit a sound without changing gameplay.
 
-The eight catalogs use 33 action IDs, each with two original 24 kHz mono variations. The mode selects which variations are available. Lance and Glacier use the heavy variation in play. The game generates and caches each clip locally on first use. The dedicated server does not generate audio.
+The eight catalogs use 37 action IDs, each with two original 24 kHz mono variations. The mode selects which variations are available. Lance and Glacier use the heavy variation in play. The game generates and caches each clip locally on first use. The dedicated server does not generate audio.
 
 ### Verification on December 16
 
-- `Tools/TestLobby.ps1 -Case ActionAudio` checked 66 distinct clips in `Saved/LobbyTest/20261216-145231-17840-ActionAudio`. The earlier CircuitFix run checked 54 unique clips for duration, levels, fades, cache stability and similarity across 1,431 pairs. The largest measured correlation was 0.3568 rounded up. The seven-catalog EchoRooms build checked 36 clips and 630 pairs.
+- `Tools/TestLobby.ps1 -Case ActionAudio` checked 74 distinct clips across 2,701 pairs in `Saved/LobbyTest/20261216-153812-24516-ActionAudio`. The earlier CircuitFix run checked 54 unique clips for duration, levels, fades, cache stability and similarity across 1,431 pairs. The largest measured correlation was 0.3568 rounded up. The seven-catalog EchoRooms build checked 36 clips and 630 pairs.
 - `-Case ActionMixer` tested 15 windows in Unreal's offline stereo mix. It checked both directions, distance, centered playback, half volume, mute and 10 distinct sounds. The recorded mix had 719,872 frames at 48 kHz. Fixed timing is limited to review runs.
 - `Tools/TestLoadout.ps1` matched 875 owner cues to 875 accepted actions in order on five maps. See `Saved/Loadout/20261216-133544-40008`.
 - `Tools/TestGear.ps1 -ActionAudio -Port 17884` verified nine accepted actions, nine cooldown refusals, nine owner cues and nine observer cues on loopback. See `Saved/Gear/75a571695d0747a788d8f133dad9783b`. The network check verifies the events independently of the mixer check.
-- `Tools/TestLobby.ps1 -Case ActionJourney` checked all three Salt purchases or starter choices, both Relay roles, Lance, Rime, Glacier, Surge and the return to Pulse in one session. See `Saved/LobbyTest/20261216-133540-34068-ActionJourney`.
+- `Tools/TestLobby.ps1 -Case ActionJourney` checked all three Salt purchases or starter choices, the first two Relay roles, Lance, Rime, Glacier, Surge and the return to Pulse in one session. See `Saved/LobbyTest/20261216-133540-34068-ActionJourney`.
 - `Tools/PreviewActions.ps1` records the nine base items and game mix for local review. Listening on real hardware and human balance review remain open.
 
 ## Opponent models
 
-The base nine and three Salt Run choices use the same Blender shell in the first-person and opponent views. RelayRooms adds five more Blender shells across Beam, Freeze, Instafreeze, Surge and Relay. Glacier shares the Lance shell. Swift and Bastion have different silhouettes even with color removed. The previous GearRooms package predates these five shells. See [Relay](Relay.md) for role selection, E support, secondary actions and counters. Base pickups also use their full shell around a ring and crystal. A new selection removes both pieces of the old world model. Only the server's confirmed selection is visible on another player. The client's predicted choice stays local. Picking an item up hides its shell and center together without changing the pickup radius.
+The base nine and nine Salt Run choices use the same Blender shell in the first-person and opponent views. RelayRooms adds five more Blender shells across Beam, Freeze, Instafreeze, Surge and Relay. Glacier shares the Lance shell. Relay 1.2.0 adds four distinct silhouettes to Swift and Bastion. The 21 unit tests in `Saved/LobbyTest/20261216-153800-23336-Units` cover the expanded catalog. Four Relay admission cases passed in `Saved/CatalogAdmission/20261216-153824-5640`. The previous GearRooms package predates these five shells. See [Relay](Relay.md) for role selection, E support, secondary actions and counters. Base pickups also use their full shell around a ring and crystal. A new selection removes both pieces of the old world model. Only the server's confirmed selection is visible on another player. The client's predicted choice stays local. Picking an item up hides its shell and center together without changing the pickup radius.
 
 Use `.\Tools\PreviewWear.ps1` to capture a twelve-second local review in Pump House and Saltworks. It follows an animated Rook wearing each selection on an isolated rig. This is staged footage. The network test below checks the replicated selection and the actual components on two clients. Movement under network delay, freeze poses and rapid spectator target changes still need rendered coverage.
 

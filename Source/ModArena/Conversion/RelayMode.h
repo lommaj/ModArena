@@ -3,14 +3,32 @@
 #include "../ArenaMode.h"
 #include "RelayMode.generated.h"
 
+namespace Relay
+{
+enum ERole : uint8 { Courier, Warden, Mender, Anchor, Kite, Weaver, Count };
+constexpr float Pace[]={1.10f,.90f,1.f,.82f,1.17f,.97f};
+constexpr float Cooldown=14.f;
+}
+
+UCLASS()
+class ARelayState : public AArenaState
+{
+    GENERATED_BODY()
+public:
+    ARelayState();
+#if WITH_EDITOR
+    virtual void Tick(float Dt) override;
+#endif
+};
+
 UCLASS()
 class ARelayRunner : public AArenaRunner
 {
     GENERATED_BODY()
 public:
     ARelayRunner(const FObjectInitializer& Init):Super(Init){}
-    UPROPERTY(Replicated) bool bWarden=false;
-    UFUNCTION(Server,Reliable) void SelectRole(bool Warden);
+    UPROPERTY(Replicated) uint8 RelayRole=Relay::Courier;
+    UFUNCTION(Server,Reliable) void SelectRole(uint8 Choice);
     UFUNCTION(Server,Reliable) void ServerSupport();
     UFUNCTION(Client,Reliable) void RoleDenied();
     UPROPERTY(Replicated) float HasteUntil=0;
@@ -42,6 +60,9 @@ class ARelayMode : public AArenaMode
     GENERATED_BODY()
 public:
     ARelayMode();
+    bool bFullCrew=false;
+    virtual void ConfigureMatch() override;
+    virtual bool UseAlternateStart(AArenaRunner* Player,FVector& Location) const override;
     virtual void AdvanceMode(float Dt) override;
     virtual bool CheckTeamRules(AArenaRunner* A,AArenaRunner* B) override;
     virtual void ResetModeEffects(AArenaRunner* Player,bool Spawning) override;
@@ -50,4 +71,7 @@ public:
     virtual int32 PlayerContact(AArenaRunner* Player,bool Heavy) const override;
     void Support(ARelayRunner* Source);
     float Recovery=0;
+#if WITH_EDITOR
+    bool CheckCrew(ARelayRunner* First,ARelayRunner* Second);
+#endif
 };

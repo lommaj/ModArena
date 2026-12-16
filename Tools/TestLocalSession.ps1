@@ -1,6 +1,6 @@
 param([string]$EngineRoot="$HOME\Epic Games\UE_5.9",[ValidateRange(1024,65535)][int]$Port=17864,[switch]$Stress,[switch]$Stats,
     [string]$ServerBinary,[string]$ClientProject,[string]$ClientBinary,[switch]$SourceRelease59,
-    [switch]$Directory,[switch]$RuleProof,[switch]$JumpProof,[switch]$DmProof,[switch]$Handoff,[switch]$SpectatorGear,[switch]$SaltExitProof,[switch]$SaltStock,[switch]$Relay,[ValidateRange(0,15)][int]$Switches=0,
+    [switch]$Directory,[switch]$RuleProof,[switch]$JumpProof,[switch]$DmProof,[switch]$Handoff,[switch]$SpectatorGear,[switch]$SaltExitProof,[switch]$SaltStock,[switch]$RelayCrew,[switch]$Relay,[ValidateRange(0,15)][int]$Switches=0,
     [ValidateSet('DM','TDM','CTF','INSTAGIB','FREEZE','INSTAFREEZE','SALTRUN')][string]$Mode='DM',
     [ValidateSet('Foundry','PumpHouse','Spillway','Sunlock','Cableworks','Saltworks')][string]$Arena='Foundry')
 $ErrorActionPreference='Stop'
@@ -15,6 +15,7 @@ if($SpectatorGear -and (!$Handoff -or $Mode -ne 'SALTRUN' -or $ClientProject -or
 if($DmProof -and ($Mode -ne 'DM' -or $Stress -or $Stats)){throw 'Use a plain DM session for the two-round check'}
 if($JumpProof -and ($Mode -ne 'TDM' -or $Arena -ne 'Foundry')){throw 'Use the Foundry TDM jump lane'}
 if($teams -and $Stress){throw 'Stress scenario requires the Deathmatch profile'}
+if($RelayCrew -and (!$Relay -or $ServerBinary)){throw 'RelayCrew requires editor Relay'}
 if($Relay -and ($Arena -notin 'Sunlock','Cableworks' -or $Mode -ne 'CTF' -or $Handoff)){throw 'Relay requires a standard fortress CTF session'}
 $class=if($Relay){'RelayMode'}elseif($Mode -eq 'SALTRUN'){'SaltRunMode'}else{'ArenaMode'}
 if(($Mode -eq 'SALTRUN') -ne ($Arena -eq 'Saltworks')){throw 'Use Saltworks and SALTRUN together'}
@@ -86,6 +87,7 @@ try {
             if($Directory){$argsList+=' -ArenaDirectory -ArenaMaxPlayers=8'}
         }
         $argsList+=" -ExpectSwitches=$Switches"
+        if($RelayCrew -and $role -eq 'server'){$argsList+=' -RelayCrew'}
         if($SaltStock -and $role -eq 'server'){$argsList+=' -SaltStock'}
         if($Stats -and $role -eq 'server'){$argsList+=' -ArenaStats'}
         if($Stress){
@@ -139,6 +141,7 @@ try {
     }
     if($RuleProof -and !(Select-String 'SESSION switch proof complete' $logs[0] -Quiet)){throw 'Missing switch proof'}
     if($Directory -and (Get-Content -LiteralPath $path -Raw | ConvertFrom-Json).listed){throw 'Server did not unlist'}
+    if($RelayCrew -and !(Select-String 'RELAY crew verified heal=35 brace=40 sprint=5 recharge=4 counters=4' $logs[0] -Quiet)){throw 'Missing class mechanic checks'}
     if($Relay -and !(Select-String 'RELAY roles verified' $logs[0] -Quiet)){throw 'Missing role check'}
     if($Relay -and !$ServerBinary -and !(Select-String 'RELAY support verified both sides' $logs[0] -Quiet)){throw 'Missing support checks'}
     if($teams -and !(Select-String "SESSION team verified $Arena $Mode" $logs[0] -Quiet)){throw 'Missing team agreement'}

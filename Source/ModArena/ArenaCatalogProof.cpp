@@ -210,7 +210,7 @@ void Tick(AArenaState& S,float Dt)
     case EStep::Support:{
         if(Age<.20f) return;
         auto* Ward=CastChecked<ARelayRunner>(P);
-        if(!Ward->bWarden || Ward->Barrier!=25 || Ward->BarrierUntil<S.Elapsed+4.f ||
+        if(Ward->RelayRole!=Relay::Warden || Ward->Barrier!=25 || Ward->BarrierUntil<S.Elapsed+4.f ||
            Ward->ReadyAt<S.Elapsed+13.f || Ward->SupportReady()) return Fail(TEXT("warden support input"));
         if(SoundRun && !ActivateSound()) return Fail(TEXT("warden activation"));
         UE_LOG(LogTemp,Display,TEXT("PACK relay key E confirmed barrier=25"));

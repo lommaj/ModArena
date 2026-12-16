@@ -1,0 +1,179 @@
+#requires -Version 7.4
+[CmdletBinding()]
+param(
+    [string]$EngineRoot="$HOME\Epic Games\UE_5.9",
+    [ValidateRange(0,65535)][int]$Port=0,
+    [ValidateRange(45,420)][int]$TimeoutSeconds=115,
+    [ValidateSet('Sunlock','Cableworks')][string[]]$Maps=@('Sunlock','Cableworks')
+)
+$ErrorActionPreference='Stop'
+$project=Split-Path $PSScriptRoot -Parent
+$editor=(Get-Item -LiteralPath "$EngineRoot\Engine\Binaries\Win64\UnrealEditor-Cmd.exe").FullName
+$uproject=(Get-Item -LiteralPath "$project\ModArena.uproject").FullName
+$hash=(Get-FileHash -LiteralPath "$project\Binaries\Win64\UnrealEditor-ModArena.dll").Hash
+$folder=(New-Item -ItemType Directory -Path "$project\Saved\RelayRoles\$(Get-Date -Format yyyyMMdd-HHmmss)-$PID").FullName
+if(!$Maps.Count -or ($Maps|Sort-Object -Unique).Count -ne $Maps.Count){throw 'Choose one or both fortresses once'}
+$hash | Set-Content -LiteralPath "$folder\module.sha256"
+
+function Start-RelayPeer([string]$Role){
+    $start=[Diagnostics.ProcessStartInfo]::new($editor)
+    $start.WorkingDirectory=$project
+    $start.UseShellExecute=$false
+    $start.CreateNoWindow=$true
+    $start.WindowStyle='Hidden'
+    $start.Environment['TMP']=$start.Environment['TEMP']="$project\Intermediate"
+    $log="$run\$Role.log"
+    if($Role -eq 'server'){
+        $options=@("/Engine/Maps/Entry?game=/Script/ModArena.RelayMode?Arena=$($Map)?Front=Room?Mode=CTF?Profile=Foundry?Target=2?TimeLimit=600",
+            '-server',"-port=$Port",'-HumansOnly','-ArenaMaxPlayers=2','-ArenaStats')
+    }else{
+        $options=@("127.0.0.1:$Port",'-game')
+    }
+    foreach($option in @($uproject)+$options+@(
+        '-RelayRolesProof','-NoMessaging','-DisablePlugins=ModelContextProtocol',
+        '-ini:EditorPerProjectUserSettings:[/Script/ModelContextProtocol.ModelContextProtocolSettings]:bAutoStartServer=False',
+        '-nullrhi','-nosound','-unattended','-NoSteam','-NoShaderCompile','-NoSplash','-NoLiveCoding',
+        '-MULTIHOME=127.0.0.1','-nop4','-ExecCmds=t.MaxFPS 60',"-UserDir=$run\$Role",'-FORCELOGFLUSH',"-AbsLog=$log")){
+        $start.ArgumentList.Add($option)
+    }
+    $owned[$Role]=[Diagnostics.Process]::Start($start)
+}
+
+function Read-RelayPeer([string]$Role){
+    $path="$run\$Role.log"
+    if(!(Test-Path -LiteralPath $path)){return ''}
+    $file=[IO.File]::Open($path,'Open','Read',[IO.FileShare]::ReadWrite -bor [IO.FileShare]::Delete)
+    try{
+        $reader=[IO.StreamReader]::new($file)
+        try{return $reader.ReadToEnd()}finally{$reader.Dispose()}
+    }finally{$file.Dispose()}
+}
+
+function Wait-RelayPeer([string]$Role,[string]$Marker){
+    while($clock.Elapsed.TotalSeconds -lt $TimeoutSeconds){
+        $ready=$false
+        foreach($name in $owned.Keys){
+            $log=Read-RelayPeer $name
+            if($log -match '(?im)^.*(?:Fatal error|Ensure condition failed|Assertion failed|LogTemp: Error:|RELAY_ROLES failed|COLLECTOR procedural fallback|ROOK skipped|MOD rejected|TravelFailure:|Failed to bind.*port|Actor channel failed).*?$'){
+                throw "$name failed. $($Matches[0])"
+            }
+            if($owned[$name].HasExited){throw "$name exited early. Code $($owned[$name].ExitCode)"}
+            if($Role -eq $name -and $log.Contains($Marker)){$ready=$true}
+        }
+        if($ready){return}
+        Start-Sleep -Milliseconds 200
+    }
+    throw "Timed out waiting for $Role to report $Marker"
+}
+
+function Confirm-RelayRoles {
+    $expected=@(
+        'start/swift/swift/0','switch1/bastion/weaver/0','switch2/mender/kite/0','switch3/anchor/anchor/0',
+        'switch4/kite/mender/0','switch5/weaver/bastion/0','switch6/swift/swift/0',
+        'invalid/swift/swift/1','away/swift/swift/1','wounded/swift/swift/1',
+        'take/swift/swift/0','carrier/swift/swift/1','rearm/weaver/kite/0','reset/swift/swift/0'
+    )
+    $roles=@()
+    $checks=foreach($name in $owned.Keys){
+        $log=Read-RelayPeer $name
+        $finish=[regex]::Matches($log,"RELAY_ROLES passed peer=(server|red|blue) map=$Map red=(\d+) blue=(\d+)")
+        if($finish.Count -ne 1){throw "Missing or repeated final report for $name"}
+        $fields=$finish[0].Groups
+        $role=$fields[1].Value
+        $roles+=$role
+        if($name -eq 'server'){
+            if($role -ne 'server' -or !$log.Contains('ROOM dedicated countdown players=2 ready=2 automatic=0 humansOnly=1')){
+                throw 'Missing two-player ready check'
+            }
+            $red=[int]$fields[2].Value
+            $blue=[int]$fields[3].Value
+            if($red -eq $blue){throw 'A different player is required on each team'}
+        }elseif($role -eq 'server' -or $red -ne [int]$fields[2].Value -or $blue -ne [int]$fields[3].Value){
+            throw "Participant IDs differ on $name"
+        }
+        $observed=@(foreach($m in [regex]::Matches($log,"RELAY_ROLES step=(\w+) peer=$role red=(\w+) blue=(\w+) denied=(\d+)")){
+            $m.Result('$1/$2/$3/$4')
+        })
+        if(($observed -join ',') -cne ($expected -join ',')){throw "Wrong role or denial sequence on $name. $observed"}
+        [ordered]@{name=$name;peer=$role;steps=$observed}
+    }
+    if(($roles|Sort-Object) -join ',' -cne 'blue,red,server'){throw "Unexpected peer roles $roles"}
+    $streams=@(Get-ChildItem -Path "$run\server\Saved\Stats" -Filter '*.jsonl' -File)
+    if($streams.Count -ne 1){throw 'Expected a single server stats session'}
+    $events=@(Get-Content -LiteralPath $streams[0].FullName | ForEach-Object {ConvertFrom-Json -InputObject $_})
+    $joins=@($events|Where-Object event -eq 'participant.join')
+    if(($joins.actor -join ',') -cne "$red,$blue" -or ($joins.value -join ',') -cne '0,1'){
+        throw 'Expected one human on each team throughout the match'
+    }
+    $changes=@($events|Where-Object event -eq 'relay.role')
+    $flags=@($events|Where-Object event -like 'objective.*')
+    foreach($row in $events){
+        if($row.map -ne $Map -or $row.session -ne $streams[0].BaseName -or
+           $row.event -match '^(score\.|participant\.(leave|team)|round\.win)' -or
+           ($row.event -eq 'relay.role' -and $row.actor -notin $red,$blue)){throw "Unexpected event in $Map at $($row.seq)"}
+    }
+    if($flags.Count -ne 4){throw "Expected two takes and two returns, got $($flags.Count)"}
+    foreach($id in $red,$blue){
+        $enemy=if($id -eq $red){1}else{0}
+        $sequence=@($changes|Where-Object actor -eq $id)
+        $moves=@($flags|Where-Object actor -eq $id)
+        # Each real spawn announces its starting role. Exclude only those
+        # leading zeroes. Any other extra selection, even a zero, is a bug.
+        $pattern=if($id -eq $red){'^(?:0,)+1,2,3,4,5,0,5,0$'}else{'^(?:0,)+5,4,3,2,1,0,4,0$'}
+        if(($sequence.value -join ',') -notmatch $pattern){throw "Wrong selection history for $id. $($sequence.value)"}
+        if(($moves.event -join ',') -cne 'objective.take,objective.return' -or ($moves.value -join ',') -cne "$enemy,$enemy" -or
+            $sequence[-3].seq -ge $moves[0].seq -or $moves[1].seq -ge $sequence[-2].seq){
+            throw "Flag possession did not bracket the refusal for $id"
+        }
+    }
+    if((Get-FileHash -LiteralPath "$project\Binaries\Win64\UnrealEditor-ModArena.dll").Hash -ne $hash){throw 'Editor changed during proof'}
+    [ordered]@{sha256=$hash;map=$Map;session=$streams[0].BaseName;port=$Port;red=$red;blue=$blue
+        peers=$checks;changes=$changes;flags=$flags} | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath "$run\Report.json"
+    "PASS $Map. Both clients verified 14 stages, all six roles, private and public models, four refusals and recovery."
+}
+
+function Invoke-RelayRoles([string]$Map,[int]$Port){
+    $run=(New-Item -ItemType Directory -Path "$folder\$Map").FullName
+    $owned=[ordered]@{}
+    $clock=[Diagnostics.Stopwatch]::StartNew()
+    $reservation=[Net.Sockets.UdpClient]::new()
+    try{
+        $reservation.ExclusiveAddressUse=$true
+        $reservation.Client.Bind([Net.IPEndPoint]::new([Net.IPAddress]::Loopback,$Port))
+        $Port=$reservation.Client.LocalEndPoint.Port
+        $reservation.Dispose()
+        "Relay role proof for $Map on 127.0.0.1:$Port. Evidence $run"
+        Start-RelayPeer server
+        Wait-RelayPeer server "FRONT stage=Room mode=CTF arena=$Map"
+        $bound=@(Get-NetUDPEndpoint -OwningProcess $owned.server.Id -LocalPort $Port -ErrorAction Stop)
+        if($bound.Count -ne 1 -or $bound[0].LocalAddress -ne '127.0.0.1'){throw 'Expected a loopback-only server socket'}
+        Start-RelayPeer first
+        Wait-RelayPeer server 'RELAY_ROLES first connected'
+        Start-RelayPeer second
+        foreach($role in $owned.Keys){Wait-RelayPeer $role 'RELAY_ROLES passed'}
+        Confirm-RelayRoles
+    }catch{
+        foreach($name in $owned.Keys){
+            Write-Host "Recent events for $name"
+            (Read-RelayPeer $name) -split '\r?\n' | Where-Object {$_ -match 'RELAY_ROLES|ROOM dedicated|Error:|Warning:.*net|LogNet:.*(Join|Close)'} |
+                Select-Object -Last 10 | ForEach-Object {Write-Host $_}
+        }
+        throw
+    }finally{
+        $reservation.Dispose()
+        foreach($process in $owned.Values){
+            try{
+                if(!$process.HasExited){
+                    $process.Kill()
+                    if(!$process.WaitForExit(10000)){Write-Warning "Could not stop owned PID $($process.Id)"}
+                }
+            }catch{if(!$process.HasExited){Write-Warning "Error stopping owned PID $($process.Id). $_"}}
+            finally{$process.Dispose()}
+        }
+    }
+}
+
+foreach($layout in $Maps){
+    $canonical=if($layout -eq 'Sunlock'){'Sunlock'}else{'Cableworks'}
+    Invoke-RelayRoles $canonical $Port
+}

@@ -59,6 +59,7 @@ void AArenaRunner::RememberLobbySettings()
     if(auto* G=GetGameInstance<UArenaInstance>()){
         G->bDesktopLobby=true;
         G->LobbyMap=ChoiceMap; G->LobbyRules=ChoiceRules; G->LobbyMode=ChoiceMode;
+        G->bRelayCrew=bRelayCrew;
         G->LobbyBits=ChoiceBits; G->LobbyGoal=GoalChoice; G->LobbyTime=TimeChoice;
     }
 }
@@ -69,6 +70,7 @@ void AArenaRunner::RestoreLobbySettings()
         G->bDesktopLobby=true;
         ChoiceMap=G->LobbyMap; ChoiceRules=G->LobbyRules; ChoiceMode=G->LobbyMode;
         ChoiceCommunity=G->LobbyProfile;
+        bRelayCrew=G->bRelayCrew;
         ChoiceBits=G->LobbyBits; GoalChoice=G->LobbyGoal; TimeChoice=G->LobbyTime;
         if(GetNetMode()==NM_ListenServer)
             if(const auto* S=GetWorld()->GetGameState<AArenaState>()) ChoiceBots=S->BotSlots;
@@ -101,7 +103,8 @@ FString AArenaRunner::LobbyOptions(bool Host,bool Free) const
     return FString::Printf(TEXT("game=/Script/ModArena.%s?Arena=%s?Profile=%s?Mode=%s?Practice=%d?Switches=%d?Target=%d?TimeLimit=%d?Front=%s"),
         Type,*Map,*Profile,*Playlist,int(Free),ChoiceBits|(Mode==7?2:0),Scores[FMath::Clamp(GoalChoice,0,6)],
         Minutes[FMath::Clamp(TimeChoice,0,5)]*60,Host?TEXT("Room?listen"):TEXT("Match"))+
-        (Host?FString::Printf(TEXT("?BotSlots=%d"),FMath::Clamp(ChoiceBots,0,4)):FString());
+        (Host?FString::Printf(TEXT("?BotSlots=%d"),FMath::Clamp(ChoiceBots,0,4)):
+            Mode==8 && !Free && bRelayCrew?FString(TEXT("?RelayCrew=1")):FString());
 }
 
 void AArenaRunner::LaunchMatch(bool Host,bool Free)

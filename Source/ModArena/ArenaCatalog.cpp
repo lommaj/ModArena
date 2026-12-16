@@ -67,7 +67,11 @@ const FRow Salt[]={
 };
 const FRow Relay[]={
     {TEXT("SWIFT"),TEXT("swift"),0,120,{.02f,.95f,.66f},EForm::Courier,TEXT("courier"),8000,0,0,23,52,false,TEXT("/Game/Pickups/Fixed/SM_Swift")},
-    {TEXT("BASTION"),TEXT("bastion"),0,235,{1,.68f,.12f},EForm::Warden,TEXT("warden"),8000,0,0,43,67,false,TEXT("/Game/Pickups/Fixed/SM_Bastion")}
+    {TEXT("BASTION"),TEXT("bastion"),0,235,{1,.68f,.12f},EForm::Warden,TEXT("warden"),8000,0,0,43,67,false,TEXT("/Game/Pickups/Fixed/SM_Bastion")},
+    {TEXT("MENDER"),TEXT("mender"),0,165,{.16f,1.f,.66f},EForm::Mender,TEXT("medic"),8000,0,0,26,38,false,TEXT("/Game/Pickups/Relay/SM_Mender")},
+    {TEXT("ANCHOR"),TEXT("anchor"),0,300,{1.f,.54f,.09f},EForm::Anchor,TEXT("keeper"),8000,0,0,52,75,false,TEXT("/Game/Pickups/Relay/SM_Anchor")},
+    {TEXT("KITE"),TEXT("kite"),0,105,{.52f,.83f,1.f},EForm::Kite,TEXT("scout"),8000,0,0,17,39,false,TEXT("/Game/Pickups/Relay/SM_Kite")},
+    {TEXT("WEAVER"),TEXT("weaver"),0,180,{.72f,.22f,1.f},EForm::Weaver,TEXT("engineer"),8000,0,0,32,43,false,TEXT("/Game/Pickups/Relay/SM_Weaver")}
 };
 const FRow Beam[]={{TEXT("LANCE"),TEXT("lance"),0,670,{.29f,.38f,1},EForm::Beam,TEXT("instant"),8000,0,0,36,105,false,TEXT("/Game/Pickups/Fixed/SM_Lance")}};
 const FRow Freeze[]={{TEXT("RIME"),TEXT("rime"),0,150,{.1f,.84f,1},EForm::Frost,TEXT("freeze"),8000,0,0,36,105,false,TEXT("/Game/Pickups/Fixed/SM_Rime")}};
@@ -111,7 +115,7 @@ FString Profile(const AArenaState* S)
 int32 Kit(const AArenaRunner* Player)
 {
     if(const auto* P=Cast<ASaltRunner>(Player)) return P->Kit;
-    if(const auto* P=Cast<ARelayRunner>(Player)) return P->bWarden?1:0;
+    if(const auto* P=Cast<ARelayRunner>(Player)) return P->RelayRole;
     return 0;
 }
 
@@ -147,7 +151,7 @@ static bool Validate(const FString& Pack,TConstArrayView<FRow> Items,bool Assets
 
 static const TCHAR* Version(const FString& Pack)
 {
-    return Pack=="salt"?TEXT("1.4.0"):Pack=="relay"?TEXT("1.1.0"):TEXT("1.0.0");
+    return Pack=="salt"?TEXT("1.4.0"):Pack=="relay"?TEXT("1.2.0"):TEXT("1.0.0");
 }
 
 static FString Fingerprint(const FString& Pack,TConstArrayView<FRow> Items)
@@ -244,6 +248,7 @@ bool IsMismatch(const FString& Message)
     if(Message.Equals(TEXT("Requires salt kit 1.2.0. Install the host's version and rejoin."),ESearchCase::CaseSensitive)) return true;
     if(Message.Equals(TEXT("Requires salt kit 1.1.0. Install the host's version and rejoin."),ESearchCase::CaseSensitive)) return true;
     if(Message.Equals(TEXT("Requires salt kit 1.0.0. Install the host's version and rejoin."),ESearchCase::CaseSensitive)) return true;
+    if(Message.Equals(TEXT("Requires relay kit 1.1.0. Install the host's version and rejoin."),ESearchCase::CaseSensitive)) return true;
     if(Message.Equals(TEXT("Requires relay kit 1.0.0. Install the host's version and rejoin."),ESearchCase::CaseSensitive)) return true;
     for(const auto* Id:PackIds) if(Message.Equals(Mismatch(Id),ESearchCase::CaseSensitive)) return true;
     return false;
@@ -297,7 +302,7 @@ bool FCoreCatalogTest::RunTest(const FString&)
     using namespace ArenaCatalog;
     TestTrue(TEXT("Salt economy version"),Mismatch(TEXT("salt")).Contains(TEXT("salt kit 1.4.0.")));
     TestTrue(TEXT("Accept old Salt host"),IsMismatch(TEXT("Requires salt kit 1.0.0. Install the host's version and rejoin.")));
-    TestTrue(TEXT("Show requested version"),Mismatch(TEXT("relay")).Contains(TEXT("relay kit 1.1.0.")));
+    TestTrue(TEXT("Show requested version"),Mismatch(TEXT("relay")).Contains(TEXT("relay kit 1.2.0.")));
     TestTrue(TEXT("Accept SaltSix notice"),IsMismatch(TEXT("Requires salt kit 1.3.0. Install the host's version and rejoin.")));
     TestTrue(TEXT("Accept old host notice"),IsMismatch(TEXT("Requires relay kit 1.0.0. Install the host's version and rejoin.")));
     TestFalse(TEXT("Reject injected suffix"),IsMismatch(Mismatch(TEXT("relay"))+TEXT(" Download.")));
