@@ -1,8 +1,40 @@
 # Windows Shipping and Linux server pairing
 
-## CrestRooms desktop release
+## GearRooms desktop review
 
-Windows Shipping job `20261216-105032` and the Linux Development server share 379 frozen inputs from `bee0c6a`. Read the [player instructions](PlayerBuild.md) for the ZIP and launch options. The subsequent equipment catalog changes require another paired build.
+Windows Shipping job `20261216-113016` and the Linux Development server share 390 frozen inputs from `e46d0b5`. See [player instructions](PlayerBuild.md) for the ZIP and rollback commands. The later Fixed meshes and HUD updates need a new pair. Use PowerShell 7.4 or later and a free loopback UDP port 7777. Run the room checks sequentially.
+
+```powershell
+$package = "$HOME\ArenaPackages\Shipping\20261216-113016"
+.\Tools\InstallPartyShortcuts.ps1 -PackageRoot $package -Snapshot GearRooms -CheckOnly
+.\Tools\TestCookedArt.ps1 -PackageRoot $package -GearRooms
+$pair = @{PackageRoot=$package;Snapshot='GearRooms';ArchiveName='ArchiveGearRooms';ImageTag='qa-gearrooms'}
+.\Tools\TestShippingRoom.ps1 @pair -Replacement
+.\Tools\TestShippingConversion.ps1 @pair -Mode SALTRUN
+.\Tools\TestShippingConversion.ps1 @pair -Mode RELAY
+.\Tools\TestShippingConversion.ps1 @pair -Mode RELAY -Arena Cableworks
+.\Tools\TestShippingConversion.ps1 @pair -Mode SURGE
+```
+
+The DM test recorded a capacity refusal, same-process recovery, two winners and a return to the ready room. The additional conversion checks used real Windows Shipping input in isolated desktops. Each verified two separate votes, countdown, expected equipment used on the server, orderly departures, stats flush and release of port 7777. They cover the start and live actions only. The clients were automated on one PC.
+
+| Mode and map | Evidence under Saved/ShippingConversion | Server observations |
+| --- | --- | --- |
+| Salt Run on Saltworks | `20261216-113937-27956` | 19 events. Buy lasted 20.004 seconds. Wave and Prism cost two and four credits respectively. Both were used after Buy. |
+| Relay on Sunlock | `20261216-114347-8308` | 12 events. Both Courier and Warden acted. |
+| Relay on Cableworks | `20261216-114502-46704` | 12 events. Both roles acted again. |
+| Surge on Conduit | `20261216-114617-40036` | 12 events. Both players used Surge. Double jump was enabled. |
+
+The desktop host checks the image label before offering additional modes. Both PowerShell 5.1 and 7 passed 19 host configuration cases each. The shell launcher passed 12 valid and 10 rejected combinations. The non-root image passed 12 offline checks across nine modes and rejected five invalid combinations.
+
+- Windows binary SHA-256 `34A0494E4735319BB60C7E1A55206109655BC3CF5AC7391EC5FCB3FEC0609647`.
+- Linux inputs in `D:\MA\Linux59\GearRooms` have manifest SHA-256 `5A1840702428D0120A2287E3B093E5FC4473D4742291E72B6333CA1991D9BFD2`.
+- Linux cooked 769 packages without errors or warnings. The archive contains 3,502 files totaling 787,697,881 bytes. The server in the archive and container has SHA-256 `08C83BE3A675E62B30D639EDEF3DD4C5CF341DDE3AB35F84FE0A1A77C942B6D5`.
+- Image tags `qa-gearrooms` and `player-5a1840702428` refer to `sha256:f35723bf5cebb071ff4fe3cb4981a4d7085df8f8f9366dc6af1d3305034144bc`. The container user is 19001.
+
+## Previous CrestRooms desktop release
+
+Windows Shipping job `20261216-105032` and the Linux Development server share 379 frozen inputs from `bee0c6a`. Read the [player instructions](PlayerBuild.md) for the ZIP and launch options. GearRooms includes the subsequent equipment catalog changes.
 
 ```powershell
 $package = "$HOME\ArenaPackages\Shipping\20261216-105032"
