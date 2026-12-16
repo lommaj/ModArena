@@ -1,4 +1,5 @@
 #include "ArenaMode.h"
+#include "ArenaInstance.h"
 #include "RenderUtils.h"
 #include "GoreLab.h"
 #include "Animation/AnimSequence.h"
@@ -88,7 +89,14 @@ void AArenaMode::BeginPlay()
         FParse::Value(FCommandLine::Get(),TEXT("ArenaRoundSeconds="),HostLimit);
     }
     bBotTest=FParse::Param(FCommandLine::Get(),TEXT("BotTest"));
-    bHard=UGameplayStatics::ParseOption(OptionsString,TEXT("Difficulty"))=="Hard";
+    const FString Difficulty=UGameplayStatics::ParseOption(OptionsString,TEXT("Difficulty"));
+    bHard=Difficulty=="Hard";
+    if(GetNetMode()==NM_Standalone){
+        if(auto* Instance=GetGameInstance<UArenaInstance>()){
+            if(!Difficulty.IsEmpty()) Instance->HardPractice=bHard;
+            else bHard=Instance->HardPractice;
+        }
+    }
     FParse::Value(FCommandLine::Get(),TEXT("BotSeed="),Seed);
     Decisions.Initialize(Seed);
     bStress=FParse::Param(FCommandLine::Get(),TEXT("SessionStress"));

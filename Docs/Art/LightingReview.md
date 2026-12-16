@@ -48,3 +48,11 @@ The script checks image dimensions, timestamp, file hashes, contrast, view mode 
 | --- | --- | --- | --- |
 | Pump House | 6.47 / 7.72 / 8.24 | 71.87 / 57.18 / 58.32 | 30.59 / 26.85 / 21.45 |
 | Spillway | 8.71 / 7.67 / 7.73 | 106.18 / 106.84 / 64.31 | 31.64 / 30.63 / 21.49 |
+
+## Clearance during matches
+
+The earlier survey predates the current match check. With the pane installed, a player-sized sweep along Pump House's lower gallery struck the frame near X 615 at Y 1390. Moving the center 140 cm toward the wall, to Y 1515, cleared the route. The match test sweeps a capsule through this lane before breakage, during the debris effect and after restoration. Both Foundry and Orbit passed all three states, the original 84 clearance checks and the two glass rule settings.
+
+Spillway now runs 156 checks per profile. The extra 40 sweep a player capsule from inside toward each of four perimeter rails at five positions and two heights, 1450 and 2920 cm. Each sweep must start clear and meet the rail at its expected distance. All 40 passed with both profiles. Both arenas and the training room also passed a fall from below the floor with lateral and downward velocity. Afterward the player was grounded back at spawn with full health, zero velocity, active spawn protection and the same score.
+
+Run `./Tools/TestArena.ps1` for both profiles on the three layouts. The routes and player settings are covered in [Arena review](../ArenaReview.md).

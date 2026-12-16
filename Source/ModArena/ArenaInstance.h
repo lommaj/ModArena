@@ -12,6 +12,7 @@ public:
     virtual void Shutdown() override;
     FString Error;
     bool ReturnMenu=false;
+    bool HardPractice=false;
     int32 JoinedListedPort=0;
 private:
     FDelegateHandle FailureHandle;

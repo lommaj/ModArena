@@ -1,5 +1,6 @@
 #include "ArenaMode.h"
 #include "ArenaReflex.h"
+#include "ArenaInstance.h"
 #include "Engine/Engine.h"
 #include "InputKeyEventArgs.h"
 #include "Engine/Canvas.h"
@@ -14,8 +15,9 @@ const TCHAR* Maps[]={TEXT("PumpHouse"),TEXT("Spillway"),TEXT("Foundry"),TEXT("Su
 const TCHAR* Profiles[]={TEXT("Foundry"),TEXT("Orbit"),TEXT("Surge")};
 const TCHAR* ArenaMenuSettings=TEXT("ModArena.View");
 const TCHAR* ArenaMenuLabels[]={TEXT("Resume"),TEXT("Arena"),TEXT("Rules"),TEXT("Play"),TEXT("Free run"),TEXT("Damage lab"),
-    TEXT("Camera"),TEXT("Reticle"),TEXT("Impact effects"),TEXT("Volume"),TEXT("Graphics"),TEXT("Match"),TEXT("NVIDIA Reflex"),TEXT("Quit")};
-constexpr int MainRowHeight=37;
+    TEXT("Camera"),TEXT("Reticle"),TEXT("Impact effects"),TEXT("Volume"),TEXT("Graphics"),TEXT("Match"),TEXT("NVIDIA Reflex"),TEXT("Practice bots"),TEXT("Quit")};
+constexpr int MainRowHeight=35;
+constexpr int DifficultyRow=13;
 constexpr int ArenaMenuRowCount=UE_ARRAY_COUNT(ArenaMenuLabels);
 }
 
@@ -83,6 +85,23 @@ void AArenaRunner::ApplyGraphics(bool Competitive)
     Apply(TEXT("r.ShadowQuality"),2,Shadows);
 }
 
+FString AArenaMode::PracticeDifficultyLabel() const
+{
+    if(GetNetMode()!=NM_Standalone) return TEXT("Host managed");
+    if(!Match || Match->FreeRun) return TEXT("Off");
+    if(Bots.IsEmpty()) return TEXT("Mode default");
+    return bHard?TEXT("Hard"):TEXT("Normal");
+}
+
+void AArenaMode::TogglePracticeDifficulty()
+{
+    if(GetNetMode()!=NM_Standalone || !Match || Match->FreeRun || Bots.IsEmpty()) return;
+    bHard=!bHard;
+    if(auto* Instance=GetGameInstance<UArenaInstance>()) Instance->HardPractice=bHard;
+    for(auto& Guide:Guides) if(Guide) Guide->GetCharacterMovement()->MaxWalkSpeed=GuidePace();
+    UE_LOG(LogTemp,Display,TEXT("PRACTICE difficulty=%s"),*PracticeDifficultyLabel());
+}
+
 void AArenaRunner::SelectMenu(int32 Row,int32 Step)
 {
     if(bSwitchMenu){
@@ -106,7 +125,10 @@ void AArenaRunner::SelectMenu(int32 Row,int32 Step)
     case 10: bCompetitive=!bCompetitive; ApplyGraphics(bCompetitive); break;
     case 11: ChoiceMode=(ChoiceMode+Step+7)%7; return;
     case ArenaReflex::MenuIndex: ArenaReflex::Toggle(); return;
-    case 13: if(GetWorld()->WorldType==EWorldType::Game) CastChecked<APlayerController>(GetController())->ConsoleCommand(TEXT("quit")); return;
+    case DifficultyRow:
+        if(auto* Mode=GetWorld()->GetAuthGameMode<AArenaMode>()) Mode->TogglePracticeDifficulty();
+        return;
+    case 14: if(GetWorld()->WorldType==EWorldType::Game) CastChecked<APlayerController>(GetController())->ConsoleCommand(TEXT("quit")); return;
     default:return;
     }
     SaveSettings();
@@ -146,7 +168,7 @@ void AArenaRunner::MenuInput(APlayerController* PC)
     }
     if(Key(EKeys::Up)) MenuRow=(MenuRow+RowCount-1)%RowCount;
     if(Key(EKeys::Down)) MenuRow=(MenuRow+1)%RowCount;
-    if(Key(EKeys::Enter) || (MenuRow>=6 && MenuRow<=ArenaReflex::MenuIndex && (Key(EKeys::Left)||Key(EKeys::Right))) ||
+    if(Key(EKeys::Enter) || (MenuRow>=6 && MenuRow<=DifficultyRow && (Key(EKeys::Left)||Key(EKeys::Right))) ||
         ((bSwitchMenu || (bSessionMenu && MenuRow==5) || MenuRow==1 || MenuRow==2) && (Key(EKeys::Left)||Key(EKeys::Right))))
         SelectMenu(MenuRow,Key(EKeys::Left)?-1:1);
 }
@@ -199,11 +221,13 @@ void AArenaHUD::DrawMenu(AArenaRunner* Hero,const AArenaState* State)
     }
     if(!State->Notice.IsEmpty()) Text(State->Notice.Left(48),-271,281,Grey,.87f);
     const TCHAR* Presets[]={TEXT("Reduced"),TEXT("Hybrid"),TEXT("Excessive"),TEXT("Restrained")};
+    const auto* Host=GetWorld()->GetAuthGameMode<AArenaMode>();
     const FString Values[]={TEXT("Esc"),Hero->ChoiceRules==2?TEXT("Conduit"):Hero->ChoiceMode==6?TEXT("Saltworks"):Maps[Hero->ChoiceMap],
         Profiles[Hero->ChoiceRules],TEXT("New round"),TEXT("No opponents"),TEXT("F2"),
         Hero->bFieldCamera?TEXT("Field"):TEXT("Clear"),Hero->bContrast?TEXT("Contrast"):TEXT("Classic"),
         Presets[Hero->EffectsPreset],FString::Printf(TEXT("%d %%"),FMath::RoundToInt(100*Hero->Volume)),
-        Hero->bCompetitive?TEXT("Competitive"):TEXT("Quality"),Hero->ChoiceRules==2?FString(TEXT("Surge")):Hero->MenuPlaylist(),ArenaReflex::Label(),TEXT("")};
+        Hero->bCompetitive?TEXT("Competitive"):TEXT("Quality"),Hero->ChoiceRules==2?FString(TEXT("Surge")):Hero->MenuPlaylist(),ArenaReflex::Label(),
+        Host?Host->PracticeDifficultyLabel():FString(TEXT("Host managed")),TEXT("")};
     static_assert(UE_ARRAY_COUNT(Values)==ArenaMenuRowCount);
     for(int i=0;i<ArenaMenuRowCount;++i){
         const float Top=-250+MainRowHeight*i;
@@ -240,18 +264,26 @@ void AArenaMode::RunMenuTest(float Dt)
         if(P->bMenu || PC->bShowMouseCursor) UE_LOG(LogTemp,Error,TEXT("MENU resume failed"));
         Escape(false);
         P->ToggleMenu();
+        if(bHard) P->SelectMenu(DifficultyRow);
+        P->SelectMenu(DifficultyRow);
+        if(!bHard || !Guides.IsValidIndex(1) || !Guides[1] || Guides[1]->GetCharacterMovement()->MaxWalkSpeed!=GuidePace())
+            UE_LOG(LogTemp,Error,TEXT("MENU difficulty switch failed"));
         P->ChoiceMap=1; P->ChoiceRules=1;
         P->SelectMenu(3);
         break;
     case 4:
+        if(!bHard) UE_LOG(LogTemp,Error,TEXT("MENU difficulty lost on travel"));
         if(Match->Layout!="Spillway" || Match->Rules.Title!="ORBIT") UE_LOG(LogTemp,Error,TEXT("MENU play travel failed"));
         P->ToggleMenu();
         P->SelectMenu(5);
         break;
     case 5:
+        if(!bHard) UE_LOG(LogTemp,Error,TEXT("MENU difficulty lost in lab"));
         if(Match->Layout!="Spillway" || Match->Rules.Title!="ORBIT") UE_LOG(LogTemp,Error,TEXT("MENU lab return failed"));
         P->ToggleMenu(); P->ChoiceMap=0; P->ChoiceRules=0; P->SelectMenu(4); break;
     case 6:
+        P->SelectMenu(DifficultyRow);
+        if(!bHard || PracticeDifficultyLabel()!="Off") UE_LOG(LogTemp,Error,TEXT("MENU free run bots enabled"));
         if(Match->Layout!="PumpHouse" || !Match->FreeRun || Match->Rules.Title!="FOUNDRY" || !Bots.IsEmpty())
             UE_LOG(LogTemp,Error,TEXT("MENU practice failed"));
         UE_LOG(LogTemp,Display,TEXT("MENU complete"));

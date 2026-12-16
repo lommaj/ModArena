@@ -63,7 +63,7 @@ void AArenaMode::RespawnBot(int32 Index)
     Bot->Rebuild();
     Bot->Body->SetCollisionResponseToChannel(ECC_Pawn,ECR_Ignore);
     if(Index>0) Bot->Body->PlayAnimation(Strafe,true);
-    Stats[Index]={100,0,2.f+.65f*Index,Stats[Index].Life+1};
+    Stats[Index]={100,0,(2.f+.65f*Index)*(bHard?.7f:1.f),Stats[Index].Life+1};
     if(Index>0) SetupGuide(Index);
 }
 
@@ -188,12 +188,20 @@ void AArenaMode::SimulateBots(float Dt)
         Rig->Body->SetWorldLocationAndRotation(Pos,FRotator(0,Dir.Rotation().Yaw-90,0));
         S.Next-=Dt;
         if(S.Next>0 || !Visible || (i && S.Intent==EIntent::Cover)) continue;
-        S.Next=(Match->Rules.BotDelay+.2f*i)*(bHard?.7f:1.f);
+        // Seed Hard timing too, so repeated rounds don't follow one fixed rhythm.
+        // A short pair followed by a longer opening to reposition. The second
+        // orb must still pass the same visibility, cover and grace checks.
+        S.FollowUp=bHard && !S.FollowUp;
+        S.Next=S.FollowUp?Decisions.FRandRange(.32f,.48f):
+            (Match->Rules.BotDelay+.2f*i)*(bHard?Decisions.FRandRange(.72f,.88f):1.f);
         FVector Hand=Pos+FVector(0,0,120);
-        FVector V=(Player-Hand+(bHard?Target->GetVelocity()*.18:Decisions.VRand()*35)).GetSafeNormal();
+        // Give Hard a short movement prediction window without reacting to
+        // future input or reading the scripted runner's route.
+        const double LookAhead=FMath::Clamp(Dir.Size2D()/1200.,.12,.42);
+        FVector V=(Player-Hand+(bHard?Target->GetVelocity()*LookAhead:Decisions.VRand()*35)).GetSafeNormal();
         auto* Orb=Panel(Hand+V*55,FVector(24),{1,.095f,.01f},12,false);
         Orb->SetStaticMesh(Match->Sphere);
-        Orbs.Add({Orb,V*565,5,i});
+        Orbs.Add({Orb,V*(bHard?1200.:565.),5,i});
     }
     for(int i=Orbs.Num()-1;i>=0;--i){
         auto& Orb=Orbs[i];
@@ -322,7 +330,18 @@ void AArenaMode::RunChecks(float Dt)
     if(CheckTime<.4f) return;
     CheckTime=0;
     UE_LOG(LogTemp,Display,TEXT("ARENA check %d at %s score=%d"),Stage,*Runner->GetActorLocation().ToString(),Runner->Scorecard()->Frags);
-    if(FParse::Param(FCommandLine::Get(),TEXT("ArenaShots")) && (Stage==0 || Stage==2 || Stage==6))
+    if(Match->Layout=="PumpHouse" && (Stage==0 || Stage==12 || Stage==17)){
+        FHitResult Obstacle;
+        const FCollisionQueryParams Q(SCENE_QUERY_STAT(GalleryPass),false,Runner);
+        const bool Blocked=GetWorld()->SweepSingleByChannel(Obstacle,{430,1390,92},{970,1390,92},
+            FQuat::Identity,ECC_Pawn,FCollisionShape::MakeCapsule(34,88),Q);
+        if(Blocked || Match->PaneBroken!=(Stage==12)){
+            UE_LOG(LogTemp,Error,TEXT("ARENA gallery blocked stage=%d by %s"),Stage,*GetNameSafe(Obstacle.GetComponent()));
+        }else{
+            UE_LOG(LogTemp,Display,TEXT("ARENA gallery clear stage=%d broken=%d"),Stage,Match->PaneBroken);
+        }
+    }
+    if(FParse::Param(FCommandLine::Get(),TEXT("ArenaShots")) && (Stage==0 || Stage==2 || Stage==6 || Stage==17))
         FScreenshotRequest::RequestScreenshot(FPaths::ProjectSavedDir()/FString::Printf(TEXT("Arena%d.png"),Stage),true,false);
     auto Input=[&](const FKey& Key,bool Down){
         auto* PC=CastChecked<APlayerController>(Runner->GetController());
@@ -458,6 +477,21 @@ void AArenaMode::RunChecks(float Dt)
                 Match->Window->Released || Match->Window->RingTime>0 || Match->Window->Blasted ||
                 Match->Window->Flare.IsValid() || !Match->Window->Sparks.IsEmpty())))
             UE_LOG(LogTemp,Error,TEXT("ARENA reset failed"));
+        // Trigger normal world recovery and wait a tick window for floor contact.
+        Runner->SetActorLocation({0,0,-720},false,nullptr,ETeleportType::TeleportPhysics);
+        Runner->GetCharacterMovement()->Velocity={800,0,-1250};
+        break;
+    }
+    case 17:{
+        const bool Recovered=Runner->GetActorLocation().Equals(Spawn,6.) &&
+            Runner->GetCharacterMovement()->IsMovingOnGround() && Runner->Health==100 &&
+            Runner->Grace>0 && Runner->GetVelocity().IsNearlyZero(1.) &&
+            Runner->Scorecard()->Deaths==1 && Runner->Scorecard()->Frags==1;
+        if(!Recovered){ UE_LOG(LogTemp,Error,TEXT("ARENA fall recovery failed")); }
+        else { UE_LOG(LogTemp,Display,TEXT("ARENA fall recovery passed")); }
+        break;
+    }
+    case 18:{
         const int32 Goal=Match->Rules.Goal;
         for(int i=0;i<Goal+1;++i) Award(Runner);
         if(Runner->Scorecard()->Frags!=Goal || Match->Winner!=Runner->Scorecard()->GetPlayerId())

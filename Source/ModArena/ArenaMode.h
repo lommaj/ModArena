@@ -263,6 +263,9 @@ public:
     virtual void Logout(AController* Exiting) override;
     virtual void PreLogin(const FString& Options,const FString& Address,const FUniqueNetIdRepl& ID,FString& ErrorMessage) override;
     void AddRunner(APlayerController* PC);
+    void TogglePracticeDifficulty();
+    FString PracticeDifficultyLabel() const;
+    float GuidePace() const {return bHard?490.f:365.f;}
     void ResetRunner(AArenaRunner* Player);
     void HurtPlayer(AArenaRunner* Player,int32 Amount,AArenaRunner* Attacker=nullptr);
     void Award(AArenaRunner* Player);
@@ -308,9 +311,11 @@ private:
         int32 Life=0;
         EIntent Intent=EIntent::Patrol;
         FVector Last=FVector::ZeroVector, Goal=FVector::ZeroVector;
+        FVector WatchGoal=FVector::ZeroVector;
+        float Excursion=0;
         float Think=0, Watch=0, Lost=0, Pad=0, Escape=0, Retry=0, Unreachable=0;
         int32 Waypoint=0, Recoveries=0, Pickups=0;
-        bool Sees=false;
+        bool Sees=false, FollowUp=false;
     };
     UPROPERTY() TArray<TObjectPtr<ACharacter>> Guides;
     bool bFxTest=false,bSwitchTest=false;
@@ -345,6 +350,7 @@ private:
     void SimulateBots(float Delta);
     void RunChecks(float Delta);
     void RunCourse(float Delta);
+    void RunSaltCourse(float Delta);
     void Survey(float Delta);
     bool CourseTest=false;
     bool PhotoTest=false;

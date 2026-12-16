@@ -384,3 +384,49 @@ void AArenaState::BuildSaltworks()
         }
     }
 }
+
+// Follow the exact Salt Run lanes with the real movement component, including
+// the bridge slopes. Teleport only between runs, never around a corner.
+void AArenaMode::RunSaltCourse(float Dt)
+{
+    using namespace Saltworks;
+    const int32 Route=Stage/Slots, Slot=Stage%Slots;
+    if(Route>=6){
+        UE_LOG(LogTemp,Display,TEXT("COURSE Saltworks complete arrivals=%d"),Stage);
+        FPlatformMisc::RequestExit(false);
+        return;
+    }
+    auto* Move=Runner->GetCharacterMovement();
+    if(!CourseFrames++){
+        Move->StopMovementImmediately();
+        Runner->SetActorLocation(Start(Route>=4,Slot),false,nullptr,ETeleportType::TeleportPhysics);
+        Move->SetMovementMode(MOVE_Falling);
+        Leg=0; Lap=0; MaxZ=0;
+        return;
+    }
+    const FVector At=Runner->GetActorLocation();
+    const int32 Objective=Route%2;
+    const bool Rim=Route==2 || Route==3;
+    const auto& Path=Lanes[Route];
+    const bool Ground=Move->IsMovingOnGround();
+    if(Lap>24 || At.Z<-100 || (!Lap && CourseFrames>240)){
+        UE_LOG(LogTemp,Error,TEXT("COURSE Saltworks stalled route=%d slot=%d leg=%d at=%s"),Route,Slot,Leg,*At.ToString());
+        FPlatformMisc::RequestExit(false);
+        return;
+    }
+    if(!Lap && !Ground) return;
+    MaxZ=FMath::Max(MaxZ,float(At.Z));
+    if(Ground && FVector::Dist2D(At,Site(Objective))<=SiteRadius){
+        if(Leg!=Path.Num()-1+int32(Rim) || (Route==0 && MaxZ<440) || FMath::Abs(At.Z-90)>6){
+            UE_LOG(LogTemp,Error,TEXT("COURSE Saltworks incomplete route=%d slot=%d leg=%d peak=%.1f"),Route,Slot,Leg,MaxZ);
+        }
+        UE_LOG(LogTemp,Display,TEXT("COURSE arrival route=%d slot=%d seconds=%.3f peak=%.1f"),Route,Slot,Lap,MaxZ);
+        ++Stage;
+        CourseFrames=0;
+        return;
+    }
+    auto Waypoint=[&](){return Rim && Leg==0?Lanes[Objective][0]:Path[Leg-int32(Rim)];};
+    if(Leg<Path.Num()-1+int32(Rim) && FVector::Dist2D(At,Waypoint())<55) ++Leg;
+    Runner->AddMovementInput((Waypoint()-At).GetSafeNormal2D(),1,true);
+    Lap+=Dt;
+}

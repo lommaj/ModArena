@@ -46,3 +46,20 @@ The December 15, 2026 local session recorded `SALTWORKS check total=1636 failed=
 Run `python Tools/TestSaltworks.py` with Python 3.10 or newer. The [offline test](../../Tools/TestSaltworks.py) reads the C++ layout tables, checks support every 10 cm or less, checks starts and their two exits, traces 64 sightlines from the sites and crossings and checks both objective circles. These tests cover specified paths. A runner can still be visible to another player using a different angle.
 
 After building the editor target, run `./Tools/TestLocalSession.ps1 -Arena Saltworks -Mode SALTRUN` from the project root. It enables `-SaltworksCheck` on the server and both clients. The diagnostic sweeps a 34 cm radius, 88 cm half-height player capsule along the paths and from each start, checks support at intervals up to 65 cm, checks sightline cover and tests sixteen radial paths at each site. Other runners are excluded from these static tests.
+
+## Measured traversal and lighting
+
+Run `./Tools/TestSaltCourse.ps1 -Hz 60` and repeat at 120. Add `-PackageRoot <job>` to exercise the standalone client. Each run starts from rest at one of eight slots per side. The runner moves through the actual collision geometry and must enter the objective on foot after all waypoints. Only the start of each run teleports. The test samples the bridge height and rejects a route that misses it. Both editor runs passed all 48 arrivals and all 1,636 geometry checks. Fixed rates apply only to the fixture.
+
+| Route | 60 Hz, seconds | 120 Hz, seconds |
+| --- | ---: | ---: |
+| West high walk to A | 12.400–13.917 | 12.392–13.917 |
+| West north rim to A | 13.917–15.433 | 13.900–15.425 |
+| East to A | 3.783–5.300 | 3.767–5.283 |
+| West cooling hall to B | 11.150–12.667 | 11.133–12.650 |
+| West south rim to B | 10.850–12.367 | 10.833–12.350 |
+| East to B | 7.617–9.133 | 7.600–9.117 |
+
+The slowest east arrival still precedes the fastest west arrival by at least 7.10 s at A and 1.71 s at B. The exposed southern route is 0.30 s quicker than the sheltered option from the same start. Keep the asymmetric timing visible in playtests before changing either layout. The fixture excludes encounters with other players.
+
+`./Tools/TestMapStudies.ps1 -Map Saltworks` captures the high walk and both sites. From the bridge, stepped salt pans and the site A wall marker are visible in bright sun. At A the bridge ramp and staggered cover interrupt the long view across the yard. At B the green support and cyan floor marks remain distinct in shade, with a narrow bright gap to the yard. The unoccupied camera views cover route legibility. Enemy tracking under pressure still needs player feedback.

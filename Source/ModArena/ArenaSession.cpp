@@ -343,7 +343,8 @@ void AArenaState::InstallPane()
 {
     if(Layout!="PumpHouse" && Layout!="Spillway" && Layout!="Saltworks") return;
     if(!Window) Window=GetWorld()->SpawnActor<AImpactRig>();
-    const FVector Center=Layout=="Saltworks"?FVector(1050,2490,104):Layout=="PumpHouse"?FVector(700,1375,104):FVector(-1470,1570,104);
+    // Leave the lower gallery through lane (Y 1390) clear, including the frame feet.
+    const FVector Center=Layout=="Saltworks"?FVector(1050,2490,104):Layout=="PumpHouse"?FVector(700,1515,104):FVector(-1470,1570,104);
     Window->BuildArenaPane(Center,FRotator(0,-90,0));
     if(PaneBroken) OnPane();
 }

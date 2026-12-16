@@ -58,6 +58,20 @@ void ProbeCourse(AArenaState* Arena)
         for(double S:{-1.,1.}){
             Lane({-1940,S*1740,92},{1940,S*1740,92});
             Lane({S*2040,-1610,92},{S*2040,1610,92});
+            // Sample all four high rails with a player-sized shape. Require a
+            // clear start and a contact at the rail, not an earlier prop.
+            for(double Z:{1450.,2920.}){
+                for(double T:{-1.,-.5,0.,.5,1.}){
+                    for(bool End:{false,true}){
+                        const FVector Edge=End?FVector(S*2615,T*1700,Z):FVector(T*2400,S*1890,Z);
+                        const FVector Out=End?FVector(S,0,0):FVector(0,S,0);
+                        FHitResult Hit;
+                        const bool Blocked=World->SweepSingleByChannel(Hit,Edge-170.*Out,Edge+170.*Out,FQuat::Identity,ECC_Pawn,Capsule,Query);
+                        Check(Blocked && !Hit.bStartPenetrating && FMath::Abs(Hit.Distance-136.)<4.,
+                            TEXT("jump boundary"),Edge);
+                    }
+                }
+            }
             const bool Wall=World->LineTraceTestByChannel({0,S*1740,118},{0,S*2010,118},ECC_Pawn,Query);
             Check(Wall,TEXT("open cliff edge"),{0,S*1740,118});
         }
@@ -95,7 +109,7 @@ void PrepareSurvey(AArenaState* Arena)
 {
     const TCHAR* Cmd=FCommandLine::Get();
     const bool Survey=FParse::Param(Cmd,TEXT("Survey"));
-    if(!Survey && !FParse::Param(Cmd,TEXT("CourseTest"))) return;
+    if(!Survey && !FParse::Param(Cmd,TEXT("CourseTest")) && !FParse::Param(Cmd,TEXT("ArenaTest"))) return;
     UWorld* World=Arena->GetWorld();
     World->GetTimerManager().SetTimerForNextTick(FTimerDelegate::CreateWeakLambda(Arena,[Arena](){ProbeCourse(Arena);}));
     if(!Survey) return;

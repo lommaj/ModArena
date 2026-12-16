@@ -73,3 +73,11 @@ Launch `./Tools/StartLocalRotation.ps1 -Config Mods/relay-host.json` for a local
 At a friendly spawn with full health, press **1** to play Courier or **2** to play Warden. Couriers move at 110% of profile speed. Wardens move at 90%. A living Warden within 600 cm of the home flag stand restores 5 health per second to living teammates in that area, including the Warden. Extra Wardens do not multiply the bonus. Carriers cannot switch classes. Class choice persists through respawns.
 
 `./Tools/TestLocalSession.ps1 -Mode CTF -Arena Sunlock -Relay -Stats` and its Cableworks counterpart passed on a local server and two clients. The test resets both players to spawn before role assignment, rejects a role change away from spawn, verifies friendly recovery, excludes opponents and caps health at 100. Both games completed 3–0. A separate four-second rotation started and cleanly stopped both map processes.
+
+## Route visibility review
+
+The December 15 survey used three 960 × 540 player-height views per arena. Repeat with `./Tools/TestMapStudies.ps1 -Map Sunlock,Cableworks`. Local images and logs go to Saved/MapStudies. The logs record actual settled capsule positions to distinguish ground-level and elevated routes.
+
+In Sunlock the long exposed walk has a clear view of the blue base sign. The concrete dividers block views across the lower paths. In the north lane the shadowed underpass has a visible exit, while the south wall's red cladding and the base stripes remain distinct in sunlight. In Cableworks the upper span overlooks the lower blocks. A gap beside the center wall leads toward the shaded passage and a lit pickup marks the lower approach. Both upper cameras settled within 2 cm of the intended height. The gameplay runs above cover travel, collision, both directions, team changes and recovery.
+
+The long walls are repetitive and the bases still share a similar silhouette. FORT-5 tracks distinctive landmarks, surface detail and route cues for both maps. Preserve the collision and timing comparisons when adding scenery.

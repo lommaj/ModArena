@@ -41,7 +41,7 @@ foreach ($name in $Map) {
     New-Item -ItemType Directory -Path $folder -Force | Out-Null
     $reference = @{}
     $hashes = @{}
-    $checks = if ($name -eq 'Spillway') { 116 } else { 84 }
+    $checks = if ($name -eq 'Spillway') { 156 } else { 84 }
     foreach ($mode in (@('Final') + $Study)) {
         $flags = @()
         if ($mode -ne 'Final') { $flags += "-${mode}Study" }

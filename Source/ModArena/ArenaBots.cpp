@@ -28,7 +28,7 @@ void AArenaMode::SetupGuide(int32 Index)
         G->GetCapsuleComponent()->SetCollisionResponseToChannel(ECC_Visibility,ECR_Ignore);
         auto* M=G->GetCharacterMovement();
         M->bRunPhysicsWithNoController=true;
-        M->MaxWalkSpeed=bHard?490:365;
+        M->MaxWalkSpeed=GuidePace();
         M->MaxStepHeight=42;
         M->bUseFlatBaseForFloorChecks=true;
         M->MaxAcceleration=4200;
@@ -40,6 +40,7 @@ void AArenaMode::SetupGuide(int32 Index)
     G->SetActorLocation(Bots[Index]->Origin+FVector(0,0,92),false,nullptr,ETeleportType::TeleportPhysics);
     G->GetCharacterMovement()->SetMovementMode(MOVE_Falling);
     Stats[Index].Last=G->GetActorLocation();
+    Stats[Index].Watch=Stats[Index].Excursion=0;
     Stats[Index].Waypoint=Index%4;
 }
 
@@ -54,8 +55,23 @@ void AArenaMode::DriveGuide(ACharacter* Guide,FVector Goal,float Dt,FBot& S)
         }
     }
     if(FVector::Dist2D(P,Goal)>50) Guide->AddMovementInput((Goal-P).GetSafeNormal2D(),1,true);
+    if(!S.Watch) S.WatchGoal=Goal;
+    S.Excursion=FMath::Max(S.Excursion,float(FVector::Dist2D(P,S.Last)));
     if((S.Watch+=Dt)<.65f) return;
     if(FVector::Dist2D(P,S.Last)<32 && FVector::Dist2D(P,Goal)>125 && Guide->GetCharacterMovement()->IsMovingOnGround()){
+        // A bot can cross a pickup and turn back inside one sampling window.
+        // Preserve recovery for oscillation against an unchanged goal.
+        const bool Turned=S.Excursion>65 && FVector::Dist2D(S.WatchGoal,Goal)>200;
+        if(bBotMatch){
+            FHitResult Block;
+            const FVector Ahead=P+(Goal-P).GetSafeNormal2D()*200;
+            FCollisionQueryParams Q(SCENE_QUERY_STAT(PracticeRecovery),false,Guide);
+            GetWorld()->SweepSingleByChannel(Block,P,Ahead,FQuat::Identity,ECC_Pawn,FCollisionShape::MakeSphere(33),Q);
+            UE_LOG(LogTemp,Display,TEXT("PRACTICE %s excursion=%.1f time=%.2f intent=%d pos=%s goal=%s obstacle=%s normal=%s"),
+                Turned?TEXT("turn"):TEXT("stall"),S.Excursion,Match->Elapsed,int32(S.Intent),*P.ToCompactString(),*Goal.ToCompactString(),
+                *GetNameSafe(Block.GetComponent()),*Block.ImpactNormal.ToCompactString());
+        }
+        if(Turned){S.Last=P;S.Watch=S.Excursion=0;return;}
         ++S.Recoveries; ++BotRecoveries;
         StuckTime+=S.Watch;
         S.Escape=.7f;
@@ -66,7 +82,7 @@ void AArenaMode::DriveGuide(ACharacter* Guide,FVector Goal,float Dt,FBot& S)
         S.Retry=3;
     }
     S.Last=P;
-    S.Watch=0;
+    S.Watch=S.Excursion=0;
 }
 
 bool AArenaMode::Steer(int32 Index,AArenaRunner* Target,float Dt)
@@ -78,7 +94,7 @@ bool AArenaMode::Steer(int32 Index,AArenaRunner* Target,float Dt)
     S.Escape-=Dt;
     S.Retry-=Dt;
     if((S.Think-=Dt)<=0){
-        S.Think=.12f;
+        S.Think=bHard?.08f:.12f;
         FCollisionQueryParams Q;
         for(auto& Rig:Bots) Q.AddIgnoredActor(Rig);
         FHitResult H;
@@ -89,10 +105,17 @@ bool AArenaMode::Steer(int32 Index,AArenaRunner* Target,float Dt)
             if(S.HP<60 && HealthItem && PickupTime<=0 && S.Retry<=0){
                 S.Intent=EIntent::Recover;
                 S.Goal=HealthItem->GetComponentLocation();
-                if((S.Unreachable+=.12f)>5.f){S.Unreachable=0;S.Retry=5;}
+                if((S.Unreachable+=S.Think)>5.f){S.Unreachable=0;S.Retry=5;}
             }else if(S.Sees && FVector::Dist2D(Player,P)>530 && S.HP>=60){
                 S.Intent=EIntent::Pursue;
                 S.Goal=Player;
+            }else if(S.Sees && S.HP>=60){
+                // Stay in the encounter instead of abruptly switching to a
+                // distant patrol point whenever the player comes close.
+                S.Intent=EIntent::Pursue;
+                const FVector Radial=(P-Player).GetSafeNormal2D();
+                const FVector Tangent=FVector::UpVector^Radial;
+                S.Goal=Player+Radial*390.+Tangent*(Index%2?230.:-230.);
             }else if(S.Sees && S.HP<60){
                 S.Intent=EIntent::Cover;
                 S.Goal=Route[S.Waypoint];
@@ -127,7 +150,7 @@ void AArenaMode::RunBotTest(float Dt)
         Guide->SetActorLocation(At,false,nullptr,ETeleportType::TeleportPhysics);
         Guide->GetCharacterMovement()->SetMovementMode(MOVE_Falling);
         S.Last=At;
-        S.Watch=0;
+        S.Watch=S.Excursion=0;
         ++Stage; Lap=0; MaxZ=0;
     };
     auto Fail=[&](const TCHAR* Reason){
@@ -166,7 +189,8 @@ void AArenaMode::RunBotTest(float Dt)
         S.HP=45; PickupTime=0;
         Steer(1,Players[0],Dt);
         if(S.Intent!=EIntent::Recover) Fail(TEXT("pickup decision"));
-        S.Last=P; S.Watch=.7f; S.Escape=0;
+        S.Last=P; S.Watch=.7f; S.Escape=S.Excursion=0;
+        S.WatchGoal=P+FVector(800,0,0);
         DriveGuide(Guide,P+FVector(800,0,0),Dt,S);
         if(S.Intent!=EIntent::Escape || S.Retry<=0) Fail(TEXT("blocked route"));
         S.Think=0;S.Escape=0;

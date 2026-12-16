@@ -7,6 +7,7 @@
 // Opt-in test harness. Only the start of a route teleports. All legs use normal movement.
 void AArenaMode::RunCourse(float Dt)
 {
+    if(Match->Layout=="Saltworks"){ RunSaltCourse(Dt); return; }
     const bool Indoor=Match->Layout==TEXT("PumpHouse");
     const bool Outdoor=Match->Layout==TEXT("Spillway");
     auto* Move=Runner->GetCharacterMovement();
@@ -142,8 +143,19 @@ void AArenaMode::Survey(float Dt)
         {{-1390,-170,92},{5,8,0}},{{-1660,-1280,392},{-14,32,0}},{{-1720,1390,92},{0,-5,0}}};
     const FShot Spill[]={
         {{-1510,120,92},{5,-10,0}},{{-948,-1070,402},{-9,32,0}},{{-1010,1110,92},{-2,-6,0}}};
+    // Capsule centers along playable routes. Keep the regular two arena
+    // surveys and MapReview's video sequence independent of these stills.
+    const FShot Sunlock[]={
+        {{-860,0,452},{-7,6,0}},{{-720,-1110,92},{-2,-6,0}},{{-1120,1900,92},{3,-10,0}}};
+    const FShot Cableworks[]={
+        {{-1340,0,512},{-3,9,0}},{{-790,-1690,92},{3,12,0}},{{-1060,820,92},{3,-9,0}}};
+    const FShot Saltworks[]={
+        {{-1130,-1060,452},{-10,-12,0}},{{2030,-1790,92},{2,157,0}},{{830,1820,92},{-3,-148,0}}};
     if(Stage>=3){FPlatformMisc::RequestExit(false); return;}
-    const auto& Shot=Match->Layout==TEXT("PumpHouse")?Pump[Stage]:Spill[Stage];
+    const auto& Shot=Match->Layout==TEXT("PumpHouse")?Pump[Stage]:
+        Match->Layout==TEXT("Sunlock")?Sunlock[Stage]:
+        Match->Layout==TEXT("Cableworks")?Cableworks[Stage]:
+        Match->Layout==TEXT("Saltworks")?Saltworks[Stage]:Spill[Stage];
     if(CheckTime==0){
         Runner->GetCharacterMovement()->StopMovementImmediately();
         Runner->SetActorLocation(Shot.Eye);

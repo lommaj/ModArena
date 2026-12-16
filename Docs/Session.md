@@ -46,7 +46,9 @@ Run `.\Tools\TestBots.ps1` for the character route and add `-Match` for score-li
 | Unreachable supply | Health at 45 with no available route to the pickup | Break off after five seconds or after a blocked step. Delay another attempt |
 | Blocked route | Less than 32 cm progress over 650 ms, objective more than 125 cm away | Move sideways for 700 ms and advance the waypoint. Alternate recovery direction |
 
-Normal uses 365 cm/s and Hard uses 490 cm/s. Hard also leads moving players and shortens the delay between orbs. A player returning from a death has a second to move before becoming a bot target again. Launch a different seed with `-BotSeed=123`. The test logs include the map, seed, leg and actual position when a route fails.
+In solo play use **Escape → Practice bots** to switch between Normal and Hard. Changes affect live bot movement and carry through arena and lab travel during the same game session. Free Run stays opponent-free. A client cannot adjust the host's setting. Run `./Tools/TestPracticeMenu.ps1` to check focus, switching, level travel, lab return and Free Run.
+
+Normal uses 365 cm/s and Hard uses 490 cm/s. Hard briefly predicts movement and sends a pair of orbs before pausing. The second still requires visibility and a valid target. The delay varies by seed. A player returning from a death has a second to move before becoming a bot target again. Launch a different seed with `-BotSeed=123`. The test logs include the map, seed, leg and actual position when a route fails.
 
 ## Network stress run
 
@@ -56,7 +58,7 @@ The reference run received the reconnect in slot one after the old pawn left. Bo
 
 ## Room interactions
 
-Pump House has a breakable window at (700, 1375, 104). The Spillway window is at (−1470, 1570, 104). Each is a blocking surface until struck. The host owns the broken flag and rebuilds the window after eight seconds. Clients generate cosmetic fragments locally. Press B in solo Free run for a pressure break. The lab's mannequin damage counters stay independent of arena scoring.
+Pump House has a breakable window at (700, 1515, 104). The Spillway window is at (−1470, 1570, 104). Each is a blocking surface until struck. The host owns the broken flag and rebuilds the window after eight seconds. Clients generate cosmetic fragments locally. Press B in solo Free run for a pressure break. The lab's mannequin damage counters stay independent of arena scoring.
 
 ## Teams and objectives
 
@@ -200,7 +202,7 @@ Run `./Tools/TestBotBalance.ps1 -PackageRoot <job>` for the stationary reference
 
 The 24 stationary matches in Windows build 20261215-200125 all finished with no bot stalls. The scripted player took exactly 14 damage each time and won 12–0 on Foundry and 8–0 on Orbit. The player aims at a visible target every 0.36 s. Those wins reflect the script's precision. The moving case uses the usual input path, changes direction on both sides of the home lane, pauses for 36 steps at each end and tries an action every 0.86 s. Neither fixture changes normal gameplay.
 
-The moving case completed 13–18 crossings per match. The table shows Normal / Hard for seed 7919. Each recovery adds the preceding 0.65 s observation interval to the stall counter. The metric measures low displacement over that interval and may also count a rapid direction change.
+Before the practice update, the moving case completed 13–18 crossings per match. The table shows Normal / Hard for seed 7919. Each recovery adds the preceding 0.65 s observation interval to the stall counter. The original counter could include a rapid change of direction.
 
 | Arena | Profile | Damage received | Bot pickups | Stall seconds | Score margin |
 | --- | --- | ---: | ---: | ---: | ---: |

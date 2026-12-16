@@ -50,6 +50,7 @@ void AArenaHUD::DrawHUD()
     Label(FString::FromInt(Hero->Health),42*S,H-105*S,3.25f,White);
     Label(TEXT("VITALS"),170*S,H-84*S,1.1f,Ice);
     for(int i=0;i<10;i++) DrawRect(i*10<Hero->Health?(Hero->Health>30?Ice:Red):FLinearColor(.12f,.15f,.18f), (43+23*i)*S,H-47*S,20*S,8*S);
+    DrawRect(Ink,X-70*S,H-80*S,140*S,40*S);
     Label(FString::Printf(TEXT("%.1f  m/s"),Hero->GetVelocity().Size2D()/100.),X,H-71*S,1.4f,White,true);
     DrawRect(Ink,W-304*S,H-108*S,280*S,84*S);
     Label(TEXT("F4  NEXT MAP      F5  FREE RUN"),W-286*S,H-92*S,1.16f,Ice);
@@ -80,6 +81,7 @@ void AArenaHUD::DrawHUD()
     else if(Hero->Health<=0) Label(TEXT("RESPAWNING"),X,Y-72*S,1.45f,Red,true);
     if(Hero->CueTime>0 && Hero->Cue<8){
         const TCHAR* Names[]={TEXT(""),TEXT("HIT"),TEXT("DAMAGE"),TEXT("FRAG"),TEXT("PULSE"),TEXT("BURST"),TEXT("LIFT"),TEXT("+ HEALTH")};
+        DrawRect(Ink,X-60*S,Y+42*S,120*S,32*S);
         Label(Names[Hero->Cue],X,Y+48*S,1.2f,Hero->Cue==2?Red:Ice,true);
     }
     if(Hero->bContrast){
@@ -88,6 +90,9 @@ void AArenaHUD::DrawHUD()
     }
     float Gap=(6+Hero->Flash*90)*S;
     for(float D:{-1.f,1.f}){
+        // Keep both reticle styles visible against sunlit concrete and pale suits.
+        DrawLine(X+D*(Gap-S),Y,X+D*(Gap+8*S),Y,Ink,4*S);
+        DrawLine(X,Y+D*(Gap-S),X,Y+D*(Gap+8*S),Ink,4*S);
         DrawLine(X+D*Gap,Y,X+D*(Gap+7*S),Y,White,2*S);
         DrawLine(X,Y+D*Gap,X,Y+D*(Gap+7*S),White,2*S);
         if(Hero->Confirm>0) for(float E:{-1.f,1.f}) DrawLine(X+D*10*S,Y+E*10*S,X+D*18*S,Y+E*18*S,Red,3*S);
