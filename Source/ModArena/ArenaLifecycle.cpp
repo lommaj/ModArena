@@ -87,7 +87,7 @@ void AArenaMode::NotifyRosterChange(bool Joined)
 {
     // A disconnect can arrive after the deadline but before Tick. Resolve that boundary first.
     if(!Match) return;
-    if(Match->Flow.Serial) AdvanceLifecycle(Match->GetServerWorldTimeSeconds());
+    if(!SuspendRound() && Match->Flow.Serial) AdvanceLifecycle(Match->GetServerWorldTimeSeconds());
     RosterChanged();
     OnRosterChanged(Players.Num(),Joined);
 }

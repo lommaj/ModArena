@@ -38,6 +38,7 @@ public:
     bool Start(const TArray<FArenaPhase>& Phases,double Now,FString& Error);
     bool Signal(FName Event,double Now);
     bool Advance(double Now);
+    void ResumeAfter(double Pause){if(Pause>0 && State.Seconds>0) State.Deadline+=Pause;}
     const FArenaFlowState& Current() const {return State;}
 private:
     TMap<FName,FArenaPhase> Table;

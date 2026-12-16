@@ -49,7 +49,10 @@ void AArenaMode::Record(const TCHAR* Event,AArenaRunner* Player,int32 Value,int3
     const auto* Card=Player?Player->Scorecard():nullptr;
     const int32 Actor=Card?Card->GetPlayerId():ActorId;
     if(Actor>=0){
-        if(FCString::Strcmp(Event,TEXT("participant.spawn"))==0)
+        if(FCString::Strcmp(Event,TEXT("participant.resume"))==0){
+            const int32 LastLife=Out->Life.FindRef(Value);
+            Out->Life.Add(Actor,LastLife);
+        }else if(FCString::Strcmp(Event,TEXT("participant.spawn"))==0)
             Value=++Out->Life.FindOrAdd(Actor);
         else if(FCString::Strcmp(Event,TEXT("participant.fall"))==0)
             Value=Out->Life.FindRef(Actor);

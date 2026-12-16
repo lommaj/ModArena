@@ -398,6 +398,10 @@ void AArenaMode::Tick(float Dt)
     if(Players.RemoveAll([](const auto& P){return !IsValid(P.Get()) || !P->GetController();})){
         NotifyRosterChange(false);
     }
+    if(SuspendRound()){
+        if(ListingPort) Heartbeat(Dt);
+        return;
+    }
     if(GetNetMode()==NM_DedicatedServer && Match->bFromLobby){
 #if WITH_EDITOR
         if(FParse::Param(FCommandLine::Get(),TEXT("DedicatedReplayProof"))) CheckDedicatedReplay(Dt);

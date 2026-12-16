@@ -1,7 +1,22 @@
 #pragma once
 #include "CoreMinimal.h"
 #include "../ArenaMode.h"
+#include "GameFramework/PlayerController.h"
 #include "SaltRun.generated.h"
+
+UCLASS()
+class ASaltSeatController : public APlayerController
+{
+    GENERATED_BODY()
+    friend class ASaltRunMode;
+    virtual void PawnLeavingGame() override;
+    virtual void ClientWasKicked_Implementation(const FText& KickReason) override;
+    UFUNCTION(Client,Reliable) void ClientChallenge(FGuid Room,FGuid Nonce);
+    UFUNCTION(Server,Reliable) void ServerProof(const TArray<uint8>& Key,const TArray<uint8>& Signature);
+    FGuid Challenge;
+    TArray<uint8> Enrolled;
+    double ChallengeUntil=0;
+};
 
 USTRUCT()
 struct FSaltDrop
@@ -32,6 +47,7 @@ private:
     int32 LastDrop=0;
     UPROPERTY(Transient) TMap<int32,TObjectPtr<UStaticMeshComponent>> FloorModels;
 public:
+    UPROPERTY(Replicated) double ReconnectUntil=0;
     UPROPERTY(Replicated) int32 Round=1;
     UPROPERTY(Replicated) int32 Attacking=0;
     UPROPERTY(Replicated) int32 Progress=0;
@@ -88,7 +104,12 @@ class ASaltRunMode : public AArenaMode
 public:
     ASaltRunMode();
     virtual void ConfigureMatch() override;
-    virtual void HandleStartingNewPlayer_Implementation(APlayerController* PC) override;
+    virtual void PreLogin(const FString& Options,const FString& Address,const FUniqueNetIdRepl& ID,FString& ErrorMessage) override;
+    virtual void AddRunner(APlayerController* PC) override;
+    virtual void Tick(float Dt) override;
+    virtual bool SuspendRound() override;
+    virtual int32 RestoreSeat(AArenaRunner* Player) override;
+    virtual void Logout(AController* Exiting) override;
     virtual void RunHandoff() override;
     virtual void AdvanceMode(float Dt) override;
     virtual bool AllowRespawn() const override {return false;}
@@ -104,6 +125,15 @@ private:
 #if WITH_EDITOR
     bool VerifyStock(ASaltRunner* Buyer,ASaltRunner* Rival);
 #endif
+    friend class ASaltSeatController;
+    bool UsesReservedSeats() const;
+    void Admit(ASaltSeatController* PC,const TArray<uint8>& Key,const TArray<uint8>& Signature);
+    void Decline(ASaltSeatController* PC,bool Reserved);
+    void Reserve(ASaltSeatController* PC);
+    void JoinNormally(APlayerController* PC);
+    FGuid RoomId;
+    TSharedPtr<struct FSaltReservation> ReservedSeat;
+    bool bRoomReloading=false;
     ASaltRunState* Board() const {return CastChecked<ASaltRunState>(Match.Get());}
     virtual void PhaseEntered(const FArenaFlowState& State) override;
     virtual void RosterChanged() override;

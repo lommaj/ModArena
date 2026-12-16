@@ -8,6 +8,7 @@
 #include "Engine/Engine.h"
 #include "Engine/World.h"
 #include "GameFramework/PlayerController.h"
+#include "GameFramework/GameSession.h"
 #include "Net/UnrealNetwork.h"
 #if WITH_EDITOR
 #include "UnrealClient.h"
@@ -17,6 +18,7 @@
 ASaltRunMode::ASaltRunMode()
 {
     GameStateClass=ASaltRunState::StaticClass();
+    PlayerControllerClass=ASaltSeatController::StaticClass();
     HUDClass=ASaltHUD::StaticClass();
     RunnerClass=ASaltRunner::StaticClass();
     Lifecycle={
@@ -42,6 +44,7 @@ void ASaltRunState::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLif
 {
     Super::GetLifetimeReplicatedProps(OutLifetimeProps);
     DOREPLIFETIME(ASaltRunState,Round);
+    DOREPLIFETIME(ASaltRunState,ReconnectUntil);
     DOREPLIFETIME(ASaltRunState,Attacking);
     DOREPLIFETIME(ASaltRunState,Progress);
     DOREPLIFETIME(ASaltRunState,Site);
@@ -84,7 +87,7 @@ static ASaltRunMode* OpenShop(ASaltRunner& P,int32 Index,int32 Phase)
     auto* Mode=P.GetWorld()->GetAuthGameMode<ASaltRunMode>();
     auto* State=P.GetWorld()->GetGameState<ASaltRunState>();
     if(!Mode || !State || !P.HasAuthority() || !Mode->Players.Contains(&P) || !P.Scorecard()) return nullptr;
-    if(Phase!=State->Flow.Serial || State->bLobbyOpen || State->Flow.Phase!="Buy" || State->Flow.Expired(State->GetServerWorldTimeSeconds()) || State->Winner>=0){
+    if(State->ReconnectUntil>0 || Phase!=State->Flow.Serial || State->bLobbyOpen || State->Flow.Phase!="Buy" || State->Flow.Expired(State->GetServerWorldTimeSeconds()) || State->Winner>=0){
 #if WITH_EDITOR
         if(State->Flow.Phase=="Live" && FParse::Param(FCommandLine::Get(),TEXT("ShopProof"))){
             UE_LOG(LogTemp,Display,TEXT("SHOP denied index=%d phase=Live kit=%d credits=%d armor=%d"),Index,P.Kit,P.Credits,P.Armor);
@@ -165,7 +168,7 @@ void ASaltRunner::Tick(float Dt)
     auto* PC=Cast<APlayerController>(GetController());
     auto* State=GetWorld()->GetGameState<ASaltRunState>();
     if(!State || State->bLobbyOpen || !PC || !PC->IsLocalController() || bMenu) return;
-    if(State->Winner<0 && !bFrontTravel && !PC->IsInputKeyDown(EKeys::Tab)){
+    if(State->ReconnectUntil<=0 && State->Winner<0 && !bFrontTravel && !PC->IsInputKeyDown(EKeys::Tab)){
         if(State->Flow.Phase=="Live" && Health>0){
             if(PC->WasInputKeyJustPressed(EKeys::G)) ServerTransfer(0,State->Flow.Serial);
             else if(PC->WasInputKeyJustPressed(EKeys::E)){
@@ -239,6 +242,10 @@ void ASaltRunner::Tick(float Dt)
 
 void ASaltRunMode::ConfigureMatch()
 {
+    if(GameSession && UsesReservedSeats()){
+        // Login checks this again after simultaneous PreLogin requests.
+        if(GameSession->MaxPlayers<=0 || GameSession->MaxPlayers>2) GameSession->MaxPlayers=2;
+    }
     Match->Layout=TEXT("Saltworks");
     Match->Playlist=TEXT("SALTRUN");
     Match->FreeRun=false;
@@ -257,7 +264,7 @@ bool ASaltRunMode::UseAlternateStart(AArenaRunner* Player,FVector& Location) con
 
 bool ASaltRunMode::AllowContact(AArenaRunner* Player) const
 {
-    return !Match->bLobbyOpen && Board()->Flow.Phase=="Live" && !Board()->Flow.Expired(Board()->GetServerWorldTimeSeconds());
+    return !Match->bLobbyOpen && !ReservedSeat && Board()->Flow.Phase=="Live" && !Board()->Flow.Expired(Board()->GetServerWorldTimeSeconds());
 }
 
 int32 ASaltRunMode::FilterDamage(AArenaRunner* Player,int32 Damage)
@@ -370,7 +377,7 @@ bool ASaltRunMode::CanCross(AArenaRunner* Player) const
 
 void ASaltRunMode::RosterChanged()
 {
-    if(!Match || Match->bLobbyOpen || Match->Winner>=0) return;
+    if(!Match || ReservedSeat || Match->bLobbyOpen || Match->Winner>=0) return;
     bool Seen[2]={};
     for(const auto& P:Players){
         if(auto* Card=P->Scorecard(); Card && (Card->Team==0 || Card->Team==1)) Seen[Card->Team]=true;
@@ -509,6 +516,13 @@ void ASaltHUD::DrawHUD()
         const float Fit=FMath::Min(Size,MaxWidth/FMath::Max(1.f,W))*Scale;
         DrawText(Text,Color,Origin+X*Scale,(Top+Y)*Scale-H*Fit*.5f,GEngine->GetMediumFont(),Fit);
     };
+    if(State->ReconnectUntil>0){
+        const int32 Left=FMath::Max(0,FMath::CeilToInt(State->ReconnectUntil-State->GetServerWorldTimeSeconds()));
+        DrawRect(Ink,Origin,Top*Scale,Width*Scale,62*Scale);
+        Label(FString::Printf(TEXT("PAUSED     Waiting for reconnect     %ds"),Left),14,19,Width-28,1.19f,Alert);
+        Label(TEXT("If time runs out, both players must ready up again."),14,45,Width-28,1.05f,Muted);
+        return;
+    }
     DrawRect(Ink,Origin,Top*Scale,Width*Scale,(Buying || Lobby?40:62)*Scale);
     if(Lobby){
         Label(TEXT("LOBBY     Waiting for a player on each team"),14,20,Width-28,1.15f,FLinearColor::White);
@@ -729,9 +743,9 @@ bool ASaltRunMode::CheckTeamRules(AArenaRunner* A,AArenaRunner* B)
     return Match->Winner==0 && Match->TeamScores.X==2 && !AllowRespawn() && !SignalPhase("StartGame");
 }
 
-void ASaltRunMode::HandleStartingNewPlayer_Implementation(APlayerController* PC)
+void ASaltRunMode::JoinNormally(APlayerController* PC)
 {
-    Super::HandleStartingNewPlayer_Implementation(PC);
+    Super::AddRunner(PC);
     if(Match && PC && (Board()->Flow.Phase=="Live" || Board()->Flow.Phase=="RoundEnd" || Match->Winner>=0)){
         // Joining mid-round grants no extra life. Watch the team until the next buy phase.
         if(auto* P=Cast<ASaltRunner>(PC->GetPawn())){

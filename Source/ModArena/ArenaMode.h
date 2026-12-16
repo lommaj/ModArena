@@ -377,6 +377,8 @@ public:
     virtual void RosterChanged() {}
 protected:
     void AdvanceLifecycle(double Now);
+    virtual bool SuspendRound() {return false;}
+    void ResumePhaseClock(double Pause){FlowMachine.ResumeAfter(Pause);Match->Flow=FlowMachine.Current();}
 private:
 #if WITH_EDITOR
     friend class FArenaBlueprintLifecycleTest;
@@ -433,6 +435,7 @@ public:
     virtual void PreLogin(const FString& Options,const FString& Address,const FUniqueNetIdRepl& ID,FString& ErrorMessage) override;
     void ToggleDedicatedReady(AArenaRunner* Player);
     void TickDedicatedLobby(float Dt);
+    bool ReloadDedicatedRoom();
 #if WITH_EDITOR
     void CheckDedicatedReplay(float Dt);
     void CheckDeadline(const FString& Case);
@@ -445,7 +448,8 @@ public:
     TArray<TWeakObjectPtr<AArenaRunner>> ReturnRoster;
     int32 HostedCountdownCount=0;
     void TryBeginHostedGame(AArenaRunner* Host);
-    void AddRunner(APlayerController* PC);
+    virtual void AddRunner(APlayerController* PC);
+    virtual int32 RestoreSeat(AArenaRunner* Player){return INDEX_NONE;}
     void TogglePracticeDifficulty();
     FString PracticeDifficultyLabel() const;
     float GuidePace() const {return bHard?490.f:365.f;}

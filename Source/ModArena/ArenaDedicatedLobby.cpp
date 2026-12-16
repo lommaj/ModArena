@@ -14,6 +14,17 @@ void AArenaMode::ToggleDedicatedReady(AArenaRunner* Player)
     UE_LOG(LogTemp,Display,TEXT("ROOM dedicated ready id=%d value=%d"),Card->GetPlayerId(),Card->bLobbyReady);
 }
 
+bool AArenaMode::ReloadDedicatedRoom()
+{
+    if(GetNetMode()!=NM_DedicatedServer || !Match || !Match->bFromLobby) return false;
+    FString Next=TEXT("/Engine/Maps/Entry?game=")+GetClass()->GetPathName()+TEXT("?Front=Room");
+    for(const TCHAR* Key:{TEXT("Arena"),TEXT("Mode"),TEXT("Profile"),TEXT("Target"),TEXT("TimeLimit"),TEXT("Switches")}){
+        const auto Value=UGameplayStatics::ParseOption(OptionsString,Key);
+        if(!Value.IsEmpty()) Next+=FString::Printf(TEXT("?%s=%s"),Key,*Value);
+    }
+    return GetWorld()->ServerTravel(Next,true);
+}
+
 void AArenaMode::TickDedicatedLobby(float Dt)
 {
     if(!Match || GetNetMode()!=NM_DedicatedServer || !Match->bFromLobby || bNetProof || Match->FreeRun) return;
@@ -21,12 +32,7 @@ void AArenaMode::TickDedicatedLobby(float Dt)
         // Server travel gives every ruleset a fresh lifecycle and clears
         // objective, inventory, score and physics state on both sides.
         if(ResultsDelay<0 || (ResultsDelay+=Dt)<15.f) return;
-        FString Next=TEXT("/Engine/Maps/Entry?game=")+GetClass()->GetPathName()+TEXT("?Front=Room");
-        for(const TCHAR* Key:{TEXT("Arena"),TEXT("Mode"),TEXT("Profile"),TEXT("Target"),TEXT("TimeLimit"),TEXT("Switches")}){
-            const auto Value=UGameplayStatics::ParseOption(OptionsString,Key);
-            if(!Value.IsEmpty()) Next+=FString::Printf(TEXT("?%s=%s"),Key,*Value);
-        }
-        if(GetWorld()->ServerTravel(Next,true)){
+        if(ReloadDedicatedRoom()){
             ResultsDelay=-1;
             UE_LOG(LogTemp,Display,TEXT("ROOM dedicated rematch players=%d"),Players.Num());
         }else{

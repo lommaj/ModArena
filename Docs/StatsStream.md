@@ -6,13 +6,17 @@ A new round emits one `rules.switches` event alongside `mod.active`. Its actor i
 
 ## Salt Run economy events
 
-Salt Run 1.1.0 adds four version 1 player events. Each requires a nonnegative actor. An accepted shop request emits its selection followed by that player's balance. Denials leave the ledger unchanged.
+Salt Run 1.1.0 adds purchases and carry-over. Version 1.3.0 adds exchanges and utility actions. Version 1.4.0 links returning players to their original lives. All use the version 1 event format. Each requires a nonnegative actor. An accepted shop request emits its selection followed by that player's balance. Denials leave the ledger unchanged.
 
 | Event | Value |
 | --- | --- |
-| `salt.kit` | Purchased or exchanged slot, 0 for Spark, 1 for Wave, 2 for Prism |
+| `salt.kit` | Purchased or exchanged slot in the active [Salt catalog](SaltRun.md). Slots 0 through 8 omit the armor card |
 | `salt.armor` | A full purchase of 25 armor |
-| `salt.retained` | A surviving Wave or Prism at the next purchase window |
+| `salt.retained` | A surviving paid kit at the next purchase window |
+| `salt.drop` and `salt.take` | Floor item slot 1 through 8. A live swap emits the old kit first, then the new kit |
+| `salt.restore` | Actual points restored to the recipient, 1 through 28 |
+| `salt.return` | One successful return to spawn |
+| `participant.resume` | Previous actor ID in the current session. The new actor continues that life |
 | `salt.credits` | Balance from 0 to 10 at Buy entry, after a transaction or after a round award |
 
 `impact.armor` reports absorbed points. `impact.damage` records only the remaining health loss. The retained kit event does not report the player's remaining armor. A collector receiving these events needs the updated validator.
@@ -96,7 +100,7 @@ Tests use temporary state, an original fixture and ephemeral loopback ports. The
 
 ## Participant lives
 
-In the newer editor, identify a life by session, actor and the most recent positive `participant.spawn` value. Counting begins at one. A zero value is a legacy stream with no explicit life number. A `participant.fall` event identifies the life that ended before the next spawn. It does not award a frag or add a death. A `participant.team` value of zero or one updates the participant's assigned side. Use sequence order when several changes occur in the same millisecond.
+Identify a life by session, actor and the most recent positive `participant.spawn` value. On `participant.resume`, the actor has just joined with a new ID. Carry forward the previous actor's current life and totals in that session. Do not issue a new spawn or merge identities across sessions. No player key, signature or address enters these records. Counting begins at one. A zero value is a legacy stream with no explicit life number. A `participant.fall` event identifies the life that ended before the next spawn. It does not award a frag or add a death. A `participant.team` value of zero or one updates the participant's assigned side. Use sequence order when several changes occur in the same millisecond.
 
 Use the updated collector with the editor. Older collectors may reject these values. The current TeamRooms desktop release still emits zero on spawns. All three event types retain the nine-field v1 envelope.
 

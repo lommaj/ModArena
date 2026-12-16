@@ -9,7 +9,7 @@ const MAX_INT = 2147483647;
 const types = new Map([
   ['round.open', [0,0]], ['round.close', [0,0]], ['round.overtime',[0,0]], ['mod.active', [1,99]], ['rules.switches', [0,15]],
   ['participant.join', [-1,1]], ['participant.leave', [0,0]], ['participant.spawn', [0,MAX_INT]],
-  ['participant.team', [0,1]], ['participant.fall', [1,MAX_INT]],
+  ['participant.resume',[0,MAX_INT]], ['participant.team', [0,1]], ['participant.fall', [1,MAX_INT]],
   ['objective.return', [0,1]], ['objective.drop', [0,1]], ['objective.take', [0,1]],
   ['objective.freeze', [0,1]], ['objective.thaw', [0,1]],
   ['objective.capture', [0,1]], ['score.team', [1,MAX_INT]],
@@ -30,7 +30,8 @@ export function validate(row) {
   for (const k of ['map','profile']) {
     if (typeof row[k] !== 'string' || !/^[a-zA-Z0-9_-]{1,40}$/.test(row[k])) throw Error('invalid ' + k);
   }
-  if (['participant.team','participant.fall','participant.spawn','salt.armor','salt.credits','salt.kit','salt.retained','salt.drop','salt.take','salt.restore','salt.return','relay.role','relay.support','relay.assist','relay.counter','relay.absorb'].includes(row.event) && row.actor < 0)
+  if (row.event==='participant.resume' && row.actor===row.value) throw Error('resume requires distinct player IDs');
+  if (['participant.resume','participant.team','participant.fall','participant.spawn','salt.armor','salt.credits','salt.kit','salt.retained','salt.drop','salt.take','salt.restore','salt.return','relay.role','relay.support','relay.assist','relay.counter','relay.absorb'].includes(row.event) && row.actor < 0)
     throw Error('player event requires an actor');
   const range = types.get(row.event);
   if (!range) throw Error('unknown event');

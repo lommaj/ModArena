@@ -12,6 +12,13 @@ public:
     virtual void Init() override;
     virtual void Shutdown() override;
     virtual void ReturnToMainMenu() override;
+    // Transient, client-only continuity across travel in the same process.
+    TSharedPtr<class FSaltClientIdentity> SaltSeat;
+    void SaltSeatRefused(bool Reserved){
+        bDesktopLobby=true;
+        QueueRecovery(Reserved?TEXT("Seat reserved for the returning player. Try again after the countdown."):
+            TEXT("Seat check failed. Rejoin the room."));
+    }
     FString Error;
     bool ReturnMenu=false;
     bool HardPractice=false;

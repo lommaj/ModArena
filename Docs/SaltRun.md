@@ -35,4 +35,16 @@ The server checks the phase serial, participant state, nearest item, distance an
 - `TestSaltTransfers.ps1` ran two client processes through ready votes, a real buy interval, purchases and normal G/E input. All three peers agreed on 16 checkpoints. The fixture positioned the players around a shed and submitted invalid requests for distance, occlusion, stale ID, phase and nearest-item checks. Seven transfer and utility events matched. See `Saved/SaltTransfers/20261216-150927-36268`.
 - `TestSoloModes.ps1 -Mode SALTRUN` finished 2–1 over three rounds with five buys and nine contacts in `Saved/SoloModes/20261216-151012-d8a1422993974a97a30ee85c12240a2f`. The twelve collector tests passed with both transfer events.
 
-These editor checks do not validate human balance, reconnect identity or a longer overtime ruleset. The short first-to-two format has a deciding round and no overtime.
+The short first-to-two format has a deciding round and no overtime. Human balance and longer rulesets remain open.
+
+## Rejoin a two-player room in Salt 1.4.0
+
+Use **Join server** again from the same running client within 25 seconds after the dedicated server detects a departure. A disconnected player sees their original team, position, gear, armor, remaining credits and utility use. The waiting player sees a countdown. The round clock pauses. If the reservation expires, the server reloads the room and both players must ready up again. If the match is already over, the normal results and rematch rules apply.
+
+This recovery applies to human-only dedicated rooms with two player slots. It requires matching clients. A different game process, including a restarted client, cannot reclaim the seat. Larger rooms continue to use spectator replacement. There is no account service. A room-specific private key stays in the client game instance. An owning controller answers one fresh server challenge per connection. Neither the nickname nor the address identifies a returning player. The server retains a single reservation and accepts only the previously enrolled key. It checks capacity at Login and at admission, and declines spectator-only requests. The event stream links the new participant to their previous ID in that match through [participant.resume](StatsStream.md).
+
+### Reconnect checks
+
+The isolated `TestSaltRejoin.ps1` run in `Saved/SaltRejoin/20261216-152824-30892` used a dedicated server and four editor client processes. Purchases, readiness and utility input followed the game path. The test set a distinctive location and health, consumed seven armor points and invoked drop and reclaim on the server. It disconnected to setup and rejoined from the same process. A separate claimant was refused and returned to setup before the original player could rejoin. The server rejected a spectator-only request during each reservation.
+
+Player 256 returned as 259 beside 257. The match clock regained 6.799 seconds. The player still had 72 health, 18 armor, a carried Veil, no credits and a spent return. Trying the utility again failed. The other client saw the kit and health only. The server recorded one resume, no additional spawn and no extra award. On the second departure the reservation expired after 25 seconds. The waiting client and a new voter each had four credits and Spark after two fresh votes. This exercise used controlled travel on loopback. It did not measure physical network outages or restarting a client.

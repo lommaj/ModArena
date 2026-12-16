@@ -50,8 +50,10 @@ void AArenaMode::AddRunner(APlayerController* PC)
     if(Match->TeamGame() && P->Scorecard()){
         P->Scorecard()->Team=ArenaIdentity::PickTeam(Players,P);
     }
+    const int32 PreviousSeat=RestoreSeat(P);
     Record(TEXT("participant.join"),P,P->Scorecard()?P->Scorecard()->Team:-1);
-    ResetRunner(P);
+    if(PreviousSeat==INDEX_NONE) ResetRunner(P);
+    else Record(TEXT("participant.resume"),P,PreviousSeat);
     if(Match->bLobbyOpen) P->GetCharacterMovement()->DisableMovement();
     P->bPractice=Automated || CourseTest || PhotoTest;
 #if WITH_EDITOR
@@ -409,7 +411,8 @@ void AArenaRunner::ServerProofAck_Implementation()
     if(auto* Mode=GetWorld()->GetAuthGameMode<AArenaMode>(); Mode && Mode->bNetProof) bProofAck=true;
 #if WITH_EDITOR
     if(auto* State=GetWorld()->GetGameState<AArenaState>(); State && State->Playlist=="SALTRUN" &&
-       FParse::Param(FCommandLine::Get(),TEXT("SaltTransferProof"))) bProofAck=true;
+       (FParse::Param(FCommandLine::Get(),TEXT("SaltTransferProof")) ||
+        FParse::Param(FCommandLine::Get(),TEXT("SaltRejoinProof")))) bProofAck=true;
 #endif
 }
 

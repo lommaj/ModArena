@@ -10,15 +10,19 @@ ASaltRunState::ASaltRunState()
 {
 #if WITH_EDITOR
     PrimaryActorTick.bCanEverTick=true;
-    PrimaryActorTick.bStartWithTickEnabled=FParse::Param(FCommandLine::Get(),TEXT("SaltTransferProof"));
+    PrimaryActorTick.bStartWithTickEnabled=FParse::Param(FCommandLine::Get(),TEXT("SaltTransferProof")) ||
+        FParse::Param(FCommandLine::Get(),TEXT("SaltRejoinProof"));
 #endif
 }
 
 #if WITH_EDITOR
+namespace SaltRejoinProof {void Check(ASaltRunMode* Mode,ASaltRunState& State,float Dt);}
 namespace SaltTransferProof {void Check(ASaltRunMode* Mode,ASaltRunState& State,float Dt);}
 void ASaltRunState::Tick(float Dt)
 {
     Super::Tick(Dt);
+    if(FParse::Param(FCommandLine::Get(),TEXT("SaltRejoinProof")))
+        SaltRejoinProof::Check(GetWorld()->GetAuthGameMode<ASaltRunMode>(),*this,Dt);
     if(FParse::Param(FCommandLine::Get(),TEXT("SaltTransferProof")))
         SaltTransferProof::Check(GetWorld()->GetAuthGameMode<ASaltRunMode>(),*this,Dt);
 }

@@ -225,6 +225,13 @@ test('relay role, support, counter and barrier events need individual actors and
   }
 });
 
+test('resumed life refers to the other participant in the same session', () => {
+  const sample=(actor,value)=>({...rows[0],event:'participant.resume',actor,value});
+  assert.equal(validate(sample(258,256)).value,256);
+  for (const pair of [[258,258],[-1,256],[258,-1],[258,2147483648],[258,1.25]])
+    assert.throws(()=>validate(sample(...pair)));
+});
+
 test('Salt Run buyer, kit, survivor and balance ranges', () => {
   for (const [event,low,high] of [['salt.kit',0,8],['salt.retained',1,8],['salt.drop',1,8],['salt.take',1,8],['salt.credits',0,10],['salt.restore',1,28],['salt.return',1,1]]) {
     const row=(value,actor=256)=>({...rows[0],event,actor,value});
