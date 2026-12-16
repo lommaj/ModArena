@@ -10,6 +10,7 @@ class ASaltSeatController : public APlayerController
     GENERATED_BODY()
 #if WITH_DEV_AUTOMATION_TESTS
     friend class FSaltSeatAdmissionTest;
+    friend class FSaltSeriesTest;
 #endif
     friend class ASaltRunMode;
     virtual void PawnLeavingGame() override;
@@ -106,6 +107,7 @@ class ASaltRunMode : public AArenaMode
     GENERATED_BODY()
 #if WITH_DEV_AUTOMATION_TESTS
     friend class FSaltSeatAdmissionTest;
+    friend class FSaltSeriesTest;
 #endif
 public:
     ASaltRunMode();

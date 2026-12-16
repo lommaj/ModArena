@@ -18,6 +18,9 @@ FROM shipping AS candidate
 # Older verified snapshots keep their original menu and reject Circuit.
 ARG MODARENA_CONVERSIONS=SALTRUN,RELAY,SURGE
 ARG MODARENA_COMMUNITY=none
+ARG MODARENA_SERIES=none
+LABEL io.modarena.series="${MODARENA_SERIES}"
+ENV MODARENA_SERIES=${MODARENA_SERIES}
 LABEL io.modarena.conversions="${MODARENA_CONVERSIONS}"
 LABEL io.modarena.community="${MODARENA_COMMUNITY}"
 ENV MODARENA_CONVERSIONS=${MODARENA_CONVERSIONS}
@@ -29,6 +32,9 @@ RUN set -eu; file=/usr/local/bin/modarena; \
     chmod 0555 "$file"; bash -n "$file"
 USER 19001:19001
 RUN /usr/local/bin/modarena --check | grep -Fxq -- '-ini:Engine:[ConsoleVariables]:GameplayDebugger.AutoCreateGameplayDebuggerManager=0'
+RUN if [ "$MODARENA_SERIES" = overtime-v1 ]; then \
+        MODE=SALTRUN GOAL=3 /usr/local/bin/modarena --check | grep -Fq '?Target=3?TimeLimit=0'; \
+    else test "$MODARENA_SERIES" = none; fi
 RUN if [ "$MODARENA_COMMUNITY" = receipts-v1 ]; then \
         pin="$(printf '%064d' 1),$(printf '%064d' 2)" && \
         COMMUNITY_ID=Drift HOST_RECEIPT="$pin" /usr/local/bin/modarena --check | grep -Fxq -- "-ArenaHostReceipt=$pin"; \

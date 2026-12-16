@@ -233,7 +233,7 @@ test('resumed life refers to the other participant in the same session', () => {
 });
 
 test('Salt Run buyer, kit, survivor and balance ranges', () => {
-  for (const [event,low,high] of [['salt.kit',0,8],['salt.retained',1,8],['salt.drop',1,8],['salt.take',1,8],['salt.credits',0,10],['salt.restore',1,28],['salt.return',1,1]]) {
+  for (const [event,low,high] of [['salt.kit',0,8],['salt.retained',1,8],['salt.drop',1,8],['salt.take',1,8],['salt.credits',0,10],['salt.restore',1,28],['salt.return',1,1],['salt.overtime',4,4],['salt.decider',7,7]]) {
     const row=(value,actor=256)=>({...rows[0],event,actor,value});
     for (const n of [low,high]) assert.equal(validate(row(n)).value,n);
     for (const n of [low-1,high+1,1.25]) assert.throws(()=>validate(row(n)));

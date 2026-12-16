@@ -2,7 +2,7 @@
 
 ## Buy, play and switch sides
 
-Select **Salt Run** in Mods or join a Saltworks room. Both sides start with four credits, Spark and no armor. The server opens a 20-second shop, then starts an 80-second round. Attackers win by holding either site uncontested for five seconds. Defenders win on time. Eliminating the other team also wins the round. The first side to win two rounds takes the match. Sides swap after each round.
+Select **Salt Run** in Mods or join a Saltworks room. Both sides start with four credits, Spark and no armor. The server opens a 20-second shop, then starts an 80-second round. Attackers win by holding either site uncontested for five seconds. Defenders win on time. Eliminating the other team also wins the round. By default, the first side to win two rounds takes the match. Sides swap after each round.
 
 **Salt 1.3.0** includes the complete table below. FallRooms and CircuitFix have Salt 1.1.0 and use the first four keys.
 
@@ -35,7 +35,19 @@ The server checks the phase serial, participant state, nearest item, distance an
 - `TestSaltTransfers.ps1` ran two client processes through ready votes, a real buy interval, purchases and normal G/E input. All three peers agreed on 16 checkpoints. The fixture positioned the players around a shed and submitted invalid requests for distance, occlusion, stale ID, phase and nearest-item checks. Seven transfer and utility events matched. See `Saved/SaltTransfers/20261216-150927-36268`.
 - `TestSoloModes.ps1 -Mode SALTRUN` finished 2–1 over three rounds with five buys and nine contacts in `Saved/SoloModes/20261216-151012-d8a1422993974a97a30ee85c12240a2f`. The twelve collector tests passed with both transfer events.
 
-The short first-to-two format has a deciding round and no overtime. Human balance and longer rulesets remain open.
+## Series length
+
+Reviewed ships Salt 1.4.0 with first to two. In the development build with Salt 1.5.0, activate Salt Run, then choose **Series** in setup. A dedicated server takes `?Target=3`. A compatible desktop server offers **Series** under **Customize**. Choose 3 or press Enter for first to two. The launcher rejects overtime if either the frozen source manifest or the image lacks the capability. The extended option is first to three with up to four regulation rounds. A 3–0 or 3–1 score ends play immediately.
+
+At 2–2, both teams need four wins. Each team gets one attack in overtime. Win both rounds to finish 4–2. If the teams split those rounds, the seventh round decides the match. The HUD shows **OT1**, **OT2** and **FINAL**. Purchases, survival, credits and side swaps follow the same rules throughout the series. A new match starts in regulation.
+
+The 24-test editor run `Saved/LobbyTest/20261216-162831-4552-Units` checked eight series paths. Short series ended 2–0 or 2–1. Extended series ended 3–0, 3–1, 4–2 and 4–3. A missing roster at 2–2 reset the target. The tests checked objective holds, timeouts, elimination, side swaps, late spectators, survival and payouts. `20261216-162545-35240-SaltInventory` also verified nine kits, two side restrictions, armor, 18 actions and return to the base game.
+
+Both PowerShell versions passed 41 host choices. The shell launcher accepted 18 room URLs and refused 22 bad configurations. All 13 stream tests passed, including the bounds on `salt.overtime` and `salt.decider`.
+
+### Network series check
+
+`Tools/TestSaltSeries.ps1` ran a dedicated Unreal editor server and two separate clients on loopback in `Saved/SaltSeries/20261216-162921-42840`. All three processes agreed on 21 phase snapshots, including the transition from 2–2 to overtime, the 3–3 decider and a 4–3 result. After the regular 15-second results window, a fresh pair of votes started a new buy phase at 0–0 with a target of three. The server's 107 ordered events passed the collector schema. The test checks owner-only armor and balances, transaction counts and the absence of duplicate payouts. It scripts eliminations after all three peers reach live play. This run preceded the Salt catalog version update to 1.5.0. With that new version, all 24 tests passed again in `20261216-163326-48384-Units`. The dedicated admission test in `Saved/CatalogAdmission/20261216-163339-37504` refused a missing and a stale required kit and accepted both a matching kit and a stale unused kit. A packaged Docker overtime run remains open.
 
 ## Rejoin a two-player room in Salt 1.4.0
 

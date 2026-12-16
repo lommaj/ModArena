@@ -7,6 +7,7 @@
 #include "Engine/Canvas.h"
 #include "Engine/Engine.h"
 #include "Engine/World.h"
+#include "Kismet/GameplayStatics.h"
 #include "GameFramework/PlayerController.h"
 #include "GameFramework/GameSession.h"
 #include "Net/UnrealNetwork.h"
@@ -250,7 +251,9 @@ void ASaltRunMode::ConfigureMatch()
     Match->Playlist=TEXT("SALTRUN");
     Match->FreeRun=false;
     Match->Rules.Speed*=.73f;
-    Match->Rules.Goal=2;
+    // Long series starts with four regulation rounds. Leave the short
+    // default unchanged for old hosts, missing values and invalid targets.
+    Match->Rules.Goal=UGameplayStatics::ParseOption(OptionsString,TEXT("Target"))==TEXT("3")?3:2;
     Match->Warmup=0; // The lobby and buy phases replace the stock countdown.
 }
 
@@ -397,6 +400,7 @@ void ASaltRunMode::PhaseEntered(const FArenaFlowState& Flow)
         return;
     }
     if(Flow.Phase=="Lobby"){
+        if(State->Rules.Goal==4) State->Rules.Goal=3;
         State->Round=1;
         State->Attacking=0;
         State->TeamScores=FIntPoint::ZeroValue;
@@ -457,7 +461,19 @@ void ASaltRunMode::AwardSide(int32 Winner)
             Salt->Credits=FMath::Min(10,Salt->Credits+(Won?4:2));
             Record(TEXT("salt.credits"),Salt,Salt->Credits);
         }
-        if(Won && !Awarded){ScoreTeam(Salt);Awarded=true;}
+        if(Won && !Awarded){
+            ScoreTeam(Salt);
+            Awarded=true;
+            // Extend only at the regulation tie. Each side attacks once
+            // in overtime. Splitting those rounds makes the seventh final.
+            if(Match->Rules.Goal==3 && Match->TeamScores==FIntPoint(2,2)){
+                Match->Rules.Goal=4;
+                Record(TEXT("salt.overtime"),Salt,4);
+                Match->ForceNetUpdate();
+            }else if(Match->Rules.Goal==4 && Match->TeamScores==FIntPoint(3,3)){
+                Record(TEXT("salt.decider"),Salt,7);
+            }
+        }
     }
 }
 
@@ -527,8 +543,14 @@ void ASaltHUD::DrawHUD()
     if(Lobby){
         Label(TEXT("LOBBY     Waiting for a player on each team"),14,20,Width-28,1.15f,FLinearColor::White);
     }else{
-        const TCHAR* Phase=Buying?TEXT("BUY"):State->Flow.Phase=="RoundEnd"?TEXT("END"):TEXT("LIVE");
-        Label(FString::Printf(TEXT("R%d   %s   %02ds"),State->Round,Phase,State->PhaseSecondsLeft()),
+        const bool Ending=State->Flow.Phase=="RoundEnd";
+        const bool Overtime=State->Rules.Goal==4;
+        const bool Decider=Overtime && State->TeamScores==FIntPoint(3,3);
+        const TCHAR* Phase=Buying?TEXT("BUY"):Ending?TEXT("END"):TEXT("LIVE");
+        const FString Round=Overtime && State->Round>4
+            ? (State->Round==7?FString(TEXT("FINAL")):FString::Printf(TEXT("OT%d"),State->Round-4))
+            : FString::Printf(TEXT("R%d"),State->Round);
+        Label(FString::Printf(TEXT("%s   %s   %02ds"),*Round,Phase,State->PhaseSecondsLeft()),
             14,20,158,1.17f,Accent);
         Label(Buying?(Attack?TEXT("ATTACK"):TEXT("DEFEND")):Kits[Player->Kit].Name().ToString(),
             184,20,124,1.1f,FLinearColor::White);
@@ -536,14 +558,16 @@ void ASaltHUD::DrawHUD()
         Label(FString::Printf(TEXT("ARMOR   %d / %d"),Player->Armor,SaltShop::ArmorCapacity),
             Width-172,20,158,1.1f,Player->Armor?Accent:Muted);
         if(!Buying){
-            const FString Task=State->Flow.Phase=="RoundEnd"?TEXT("Switching sides"):
+            const FString Task=Ending?(Decider?TEXT("3-3   /   Next round wins"):
+                Overtime?TEXT("Overtime   /   First to 4"):TEXT("Switching sides")):
                 Player->Health<=0?TEXT("Spectating"):Attack?TEXT("Hold A or B for 5 seconds"):TEXT("Defend A and B");
             Label(Task,14,46,385,1.08f,Muted);
             if(State->Flow.Phase=="Live"){
                 const TCHAR* Site=State->Site==0?TEXT("A"):State->Site==1?TEXT("B"):TEXT("A / B");
                 Label(FString::Printf(TEXT("%s     %d%%"),Site,State->Progress),Width-172,46,158,1.08f,Muted);
             }
-        }else Label(TEXT("1 - 9, 0    Select kit or armor"),334,20,336,1.08f,Muted);
+        }else Label(Decider?TEXT("Next round wins   /   1-9, 0"):
+            Overtime?TEXT("First to 4   /   1-9, 0"):TEXT("1 - 9, 0    Select kit or armor"),334,20,336,1.08f,Muted);
     }
     if(Buying){
         for(int32 Card=0;Card<=Kits.Num();++Card){

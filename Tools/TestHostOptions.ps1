@@ -8,18 +8,26 @@ function Read-Host([string]$Prompt){
     $answers.Dequeue()
 }
 function Test-HostConfiguration([string[]]$Responses,[hashtable]$Expected,[string]$Problem='',[switch]$Conversions,
-    [Alias('Release')][ValidateSet('Base','Echo','Circuit','MissingHeader','MissingLabel')][string]$FixtureKind='Base'){
+    [Alias('Release')][ValidateSet('Base','Echo','Circuit','MissingHeader','MissingLabel','Extended')][string]$FixtureKind='Base'){
     $answers=[Collections.Generic.Queue[string]]::new($Responses)
     # Exercise the real menu against simulated release metadata. Never read
     # or replace the installed desktop pair or rely on the live source tree.
     function Test-Path([string]$LiteralPath,[string]$PathType){
         if($LiteralPath.EndsWith('\Saved\DesktopPair.json')){return $FixtureKind -ne 'Base'}
         if($LiteralPath -ceq 'X:\Fixture\Project\Source\ModArena\Conversion\CircuitMode.h' -and $PathType -eq 'Leaf'){
-            return $FixtureKind -in 'Circuit','MissingLabel'
+            return $FixtureKind -in 'Circuit','MissingLabel','Extended'
+        }
+        if($LiteralPath -ceq 'X:\Fixture\Project\Source\ModArena\Conversion\SaltRun.cpp' -and $PathType -eq 'Leaf'){
+            return $FixtureKind -in 'Circuit','Extended'
         }
         throw "Unexpected fixture lookup $LiteralPath"
     }
     function Get-Content([string]$LiteralPath,[switch]$Raw){
+        if($Raw -and $LiteralPath -ceq 'X:\Fixture\Project\Source\ModArena\Conversion\SaltRun.cpp'){
+            if($FixtureKind -eq 'Extended'){return 'Record(TEXT("salt.overtime"),Salt,4);'}
+            if($FixtureKind -eq 'Circuit'){return 'Record(TEXT("salt.round"),Salt,2);'}
+            throw 'Read missing Salt Run source'
+        }
         if(!$Raw -or !$LiteralPath.EndsWith('\Saved\DesktopPair.json')){throw 'Unexpected fixture read'}
         $fixture=@{Snapshot='Fixture';ImageTag='player-0123456789ab';PackageRoot='X:\Fixture'}
         if($FixtureKind -in 'Echo','MissingLabel'){$fixture.Conversions='SALTRUN,RELAY,SURGE'}
@@ -68,4 +76,17 @@ Test-HostConfiguration @('','Circuit','foundry','1','') @{Mode='CIRCUIT';Arena='
 Test-HostConfiguration @('','CIRCUIT','Spillway','30','Y','0','Y','Y','Y','Y') @{Arena='Spillway';Profile='Foundry';Goal=30;TimeLimit=0;Switches=15} -Release Circuit
 Test-HostConfiguration @('','CIRCUIT','Sunlock') @{} 'Unknown arena' -Release Circuit
 Test-HostConfiguration @('','CIRCUIT','Conduit') @{} 'Unknown arena' -Release Circuit
-"PASS 30 desktop server configurations and refusal cases"
+# Older conversions may lack the source entirely or predate extended series.
+# Both must still accept the old movement responses immediately after Profile.
+Test-HostConfiguration @('','SALTRUN','Y','','Y','','','') @{Goal=2;Switches=1} -Release Echo
+Test-HostConfiguration @('','SALTRUN','Y','Orbit','Y','','Y','Y') @{Goal=2;Profile='Orbit';Switches=13} -Release Circuit
+Test-HostConfiguration @('','SALTRUN','') @{Goal=2;TimeLimit=0} -Release Extended
+Test-HostConfiguration @('','SALTRUN','Y','','','','','','') @{Goal=2;TimeLimit=0;Switches=0} -Release Extended
+Test-HostConfiguration @('','SALTRUN','Y','Orbit','2','','Y','','Y') @{Goal=2;Profile='Orbit';Switches=10} -Release Extended
+Test-HostConfiguration @('','SALTRUN','Y','','3','','','','') @{Mode='SALTRUN';Arena='Saltworks';Profile='Foundry';Goal=3;TimeLimit=0;Switches=0} -Release Extended
+Test-HostConfiguration @('','saltrun','y','orbit',' 3 ','y','n','y','y') @{Goal=3;Profile='Orbit';Switches=13;TimeLimit=0} -Release Extended
+Test-HostConfiguration @('','SALTRUN','Y','','1') @{} 'Choose 2 or 3' -Release Extended
+Test-HostConfiguration @('','SALTRUN','Y','','4') @{} 'Choose 2 or 3' -Release Extended
+Test-HostConfiguration @('','SALTRUN','Y','','03') @{} 'Choose 2 or 3' -Release Extended
+Test-HostConfiguration @('','RELAY','','3','Y','','10','','','','') @{Mode='RELAY';Goal=3;TimeLimit=600} -Release Extended
+"PASS 41 desktop server configurations and refusal cases"

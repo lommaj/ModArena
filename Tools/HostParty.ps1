@@ -69,7 +69,7 @@ if(!$Local){
             if($limit -notmatch '^([1-9]|[12][0-9]|30)$'){throw 'Choose a score limit from 1 to 30.'}
             $job.Goal=[int]$limit
         }
-    }elseif($mode -eq 'SALTRUN'){Write-Host 'First to two rounds. Buy for 20 seconds, then defend or secure a site.'}
+    }elseif($mode -eq 'SALTRUN'){Write-Host 'First to two rounds by default. Buy for 20 seconds, then defend or secure a site.'}
     else{Write-Host 'First team to freeze every opponent wins.'}
     $custom=(Read-Host 'Customize rules, clock or movement? Y / Enter for defaults').Trim()
     if($custom -eq 'Y'){
@@ -100,6 +100,17 @@ if(!$Local){
             Write-Host "Both players must select $($plan.Id) in Mods before joining." -ForegroundColor Yellow
         }elseif($rule -eq 'Orbit'){$job.Profile='Orbit'}
         elseif($rule -and $rule -ne 'Foundry'){throw 'Unknown profile.'}
+        if($mode -eq 'SALTRUN' -and $release.PackageRoot -and $release.ImageTag.StartsWith('player-')){
+            # Check the paired client snapshot. The working copy may be newer.
+            $saltSource="$($release.PackageRoot)\Project\Source\ModArena\Conversion\SaltRun.cpp"
+            if((Test-Path -LiteralPath $saltSource -PathType Leaf) -and
+               ([string](Get-Content -LiteralPath $saltSource -Raw)).Contains('TEXT("salt.overtime")')){
+                Write-Host 'An extended series goes to overtime at 2-2. First to four wins in overtime.'
+                $series=(Read-Host 'Series 2 for first to two, 3 for first to three with overtime [2]').Trim()
+                if($series -eq '3'){$job.Goal=3}
+                elseif($series -and $series -ne '2'){throw 'Choose 2 or 3 for the Salt Run series.'}
+            }
+        }
         if($mode -notin 'FREEZE','INSTAFREEZE','SALTRUN'){
             $clock=(Read-Host 'Minutes 0 to 60, 0 disables the clock [10]').Trim()
             if($clock){

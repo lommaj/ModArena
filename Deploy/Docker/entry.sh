@@ -14,8 +14,11 @@ case $mode in
         game=SaltRunMode
         map=${ARENA:-Saltworks}
         [[ $map == Saltworks ]] || fail "SALTRUN requires Saltworks"
-        [[ $goal == 0 || $goal == 2 ]] || fail "SALTRUN has a two-round target"
-        goal=2
+        case "$goal" in
+            0|2) goal=2 ;;
+            3) [[ ${MODARENA_SERIES:-} == overtime-v1 ]] || fail "this image does not support overtime" ;;
+            *) fail "SALTRUN needs a win target of two or three" ;;
+        esac
         clock=0 ;;
     RELAY)
         game=RelayMode

@@ -2,8 +2,11 @@
 # Check the generated URLs without starting a container or any game processes.
 set -euo pipefail
 cd "$(dirname "$0")"
-unset MODE SCENARIO ARENA GOAL TIME_LIMIT SLOTS PROFILE SWITCHES NETWORK_VERSION MODARENA_CONVERSIONS
+unset MODE SCENARIO ARENA GOAL TIME_LIMIT SLOTS PROFILE SWITCHES NETWORK_VERSION MODARENA_CONVERSIONS MODARENA_SERIES
+accepted=0
+rejected=0
 expect() {
+    ((accepted+=1))
     local expected=$1 valid
     shift
     valid=$(env "$@" bash entry.sh --check)
@@ -12,6 +15,7 @@ expect() {
         { echo "Unexpected mode output $valid" >&2; exit 1; }
 }
 reject() {
+    ((rejected+=1))
     local status=0
     env "$@" bash entry.sh --check >/dev/null 2>&1 || status=$?
     [[ $status == 64 ]] || { echo "Incorrect refusal $*" >&2; exit 1; }
@@ -39,6 +43,12 @@ reject MODE=CIRCUIT "$circuit" ARENA=Sunlock
 reject MODE=CIRCUIT "$circuit" ARENA=Saltworks
 reject MODE=CIRCUIT "$circuit" SCENARIO=RoundProof
 reject MODE=SALTRUN ARENA=Sunlock
+reject MODE=SALTRUN GOAL=3
+reject MODE=SALTRUN GOAL=3 MODARENA_SERIES=unknown
+reject MODE=SALTRUN GOAL=03 MODARENA_SERIES=overtime-v1
+reject MODE=SALTRUN GOAL=4 MODARENA_SERIES=overtime-v1
+expect 'SaltRunMode?Arena=Saltworks?Mode=SALTRUN?Profile=Foundry?Switches=0?Target=3?TimeLimit=0' MODE=SALTRUN GOAL=3 MODARENA_SERIES=overtime-v1
+expect 'SaltRunMode?Arena=Saltworks?Mode=SALTRUN?Profile=Foundry?Switches=0?Target=2?TimeLimit=0' MODE=SALTRUN MODARENA_SERIES=overtime-v1
 reject MODE=SALTRUN GOAL=5
 reject MODE=RELAY ARENA=PumpHouse
 reject MODE=SURGE PROFILE=Foundry
@@ -48,4 +58,4 @@ reject MODE=RELAY SCENARIO=RoundProof
 reject MODE=SURGE SWITCHES=16
 reject MODE=SALTRUN SLOTS=1
 reject MODE=OTHER
-echo 'PASS 16 room URLs and 18 invalid room configurations'
+echo "PASS $accepted room URLs and $rejected invalid room configurations"

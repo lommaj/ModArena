@@ -47,6 +47,11 @@ void AArenaMode::ReadHostedSettings()
     bool Invalid=false;
     const int Target=ArenaLimits::Read(OptionsString,TEXT("Target"),0,30,Invalid);
     const int Seconds=ArenaLimits::Read(OptionsString,TEXT("TimeLimit"),600,86400,Invalid);
+    // A Salt series target is separate from the ordinary score limit.
+    if(G->LobbyMode==6){
+        G->bSaltSeries=UGameplayStatics::ParseOption(OptionsString,TEXT("Target"))==TEXT("3");
+        return;
+    }
     G->LobbyGoal=0; G->LobbyTime=2;
     for(int I=0;I<UE_ARRAY_COUNT(ArenaRoom::Scores);++I)
         if(ArenaRoom::Scores[I]==Target) G->LobbyGoal=I;
@@ -60,6 +65,7 @@ void AArenaRunner::RememberLobbySettings()
         G->bDesktopLobby=true;
         G->LobbyMap=ChoiceMap; G->LobbyRules=ChoiceRules; G->LobbyMode=ChoiceMode;
         G->bRelayCrew=bRelayCrew;
+        G->bSaltSeries=bSaltSeries;
         G->LobbyBits=ChoiceBits; G->LobbyGoal=GoalChoice; G->LobbyTime=TimeChoice;
     }
 }
@@ -71,6 +77,7 @@ void AArenaRunner::RestoreLobbySettings()
         ChoiceMap=G->LobbyMap; ChoiceRules=G->LobbyRules; ChoiceMode=G->LobbyMode;
         ChoiceCommunity=G->LobbyProfile;
         bRelayCrew=G->bRelayCrew;
+        bSaltSeries=G->bSaltSeries;
         ChoiceBits=G->LobbyBits; GoalChoice=G->LobbyGoal; TimeChoice=G->LobbyTime;
         if(GetNetMode()==NM_ListenServer)
             if(const auto* S=GetWorld()->GetGameState<AArenaState>()) ChoiceBots=S->BotSlots;
@@ -101,7 +108,7 @@ FString AArenaRunner::LobbyOptions(bool Host,bool Free) const
         Mode==8?TEXT("RelayMode"):Mode==9?TEXT("CircuitMode"):TEXT("ArenaMode");
     const FString Playlist=Free?FString(TEXT("DM")):MenuPlaylist();
     return FString::Printf(TEXT("game=/Script/ModArena.%s?Arena=%s?Profile=%s?Mode=%s?Practice=%d?Switches=%d?Target=%d?TimeLimit=%d?Front=%s"),
-        Type,*Map,*Profile,*Playlist,int(Free),ChoiceBits|(Mode==7?2:0),Scores[FMath::Clamp(GoalChoice,0,6)],
+        Type,*Map,*Profile,*Playlist,int(Free),ChoiceBits|(Mode==7?2:0),Mode==6?(bSaltSeries?3:2):Scores[FMath::Clamp(GoalChoice,0,6)],
         Minutes[FMath::Clamp(TimeChoice,0,5)]*60,Host?TEXT("Room?listen"):TEXT("Match"))+
         (Host?FString::Printf(TEXT("?BotSlots=%d"),FMath::Clamp(ChoiceBots,0,4)):
             Mode==8 && !Free && bRelayCrew?FString(TEXT("?RelayCrew=1")):FString());

@@ -16,6 +16,8 @@ Salt Run 1.1.0 adds purchases and carry-over. Version 1.3.0 adds exchanges and u
 | `salt.drop` and `salt.take` | Floor item slot 1 through 8. A live swap emits the old kit first, then the new kit |
 | `salt.restore` | Actual points restored to the recipient, 1 through 28 |
 | `salt.return` | One successful return to spawn |
+| `salt.overtime` | At 2–2, both sides now need `4` wins. The actor scored the tying point. |
+| `salt.decider` | The actor tied the series 3–3. Round `7` decides the winner. |
 | `participant.resume` | Previous actor ID in the current session. The new actor continues that life |
 | `salt.credits` | Balance from 0 to 10 at Buy entry, after a transaction or after a round award |
 

@@ -32,8 +32,8 @@ $Profile=@('Foundry','Orbit','Surge') -eq $Profile | Select-Object -First 1
 if($Step -in 'Play','Start','Proof'){
     if($Mode -eq 'SALTRUN'){
         if(!$PSBoundParameters.ContainsKey('Arena')){$Arena='Saltworks'}
-        if($Arena -ne 'Saltworks' -or $Goal -notin 0,2){throw 'Salt Run uses Saltworks with a two-round target.'}
-        $Goal=2
+        if($Arena -ne 'Saltworks' -or $Goal -notin 0,2,3){throw 'Salt Run uses Saltworks with a two or three win target.'}
+        if(!$Goal){$Goal=2}
         $TimeLimit=0
     }elseif($Mode -eq 'RELAY'){
         if(!$PSBoundParameters.ContainsKey('Arena')){$Arena='Sunlock'}
@@ -129,6 +129,19 @@ function Test-CommunitySnapshot {
     }
     return $true
 }
+function Test-SeriesSnapshot {
+    $path='Source\ModArena\Conversion\SaltRun.cpp'
+    $source="$Job\$Snapshot\$path"
+    if(!(Test-Path -LiteralPath $source -PathType Leaf)){return $false}
+    $pin="$((Get-FileHash -LiteralPath $source).Hash) $path"
+    return $pin -cin (Get-Content -LiteralPath "$Job\$Snapshot\inputs.txt") -and
+        (Select-String -LiteralPath $source -Quiet -SimpleMatch 'TEXT("salt.overtime")')
+}
+$extended=$Mode -eq 'SALTRUN' -and $Goal -eq 3
+if($extended -and $Step -in 'Start','Play','Proof' -and
+   (!($candidate -or $player) -or !(Test-SeriesSnapshot))){
+    throw 'The longer Salt Run series needs a paired release that supports overtime.'
+}
 function Test-CircuitSnapshot {
     # Never infer support from the live editor tree. The paired input check
     # verifies both frozen source trees and the archived client separately.
@@ -175,6 +188,10 @@ function Assert-ArenaImage([string]$image,[string]$stamp,[string]$ExpectedConver
     if(($community -or ($Step -eq 'Build' -and $candidate -and $supportReceipts)) -and
        ($config.Labels.'io.modarena.community' -cne 'receipts-v1' -or $config.User -cne '19001:19001')){
         throw 'The selected server image does not support reviewed community profiles.'
+    }
+    if(($extended -or ($Step -eq 'Build' -and $candidate -and $supportSeries)) -and
+       $config.Labels.'io.modarena.series' -cne 'overtime-v1'){
+        throw 'The selected server image does not support Salt Run overtime.'
     }
     if($Mode -eq 'CIRCUIT' -and $config.Labels.'io.modarena.conversions' -cne $circuitLabel){
         throw 'The selected server image does not advertise Circuit.'
@@ -295,6 +312,8 @@ switch($Step){
             if($candidate){
                 $conversions=if(Test-CircuitSnapshot){$circuitLabel}else{'SALTRUN,RELAY,SURGE'}
                 $options+=@('--build-arg',"MODARENA_CONVERSIONS=$conversions")
+                $supportSeries=Test-SeriesSnapshot
+                if($supportSeries){$options+=@('--build-arg','MODARENA_SERIES=overtime-v1')}
                 $supportReceipts=Test-CommunitySnapshot
                 if($supportReceipts){$options+=@('--build-arg','MODARENA_COMMUNITY=receipts-v1')}
             }

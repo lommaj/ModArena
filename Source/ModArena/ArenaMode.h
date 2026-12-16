@@ -300,6 +300,7 @@ public:
     UFUNCTION(Server,Reliable) void ServerReturnVote(int32 Serial,bool bStart,bool bYes);
     int32 ChoiceBots=4;
     bool bRelayCrew=false;
+    bool bSaltSeries=false;
     void Rematch();
     FString LobbyOptions(bool Host,bool Free) const;
     void OpenFrontPage(int Page);
@@ -385,6 +386,7 @@ private:
 #if WITH_EDITOR
     friend class FArenaBlueprintLifecycleTest;
     friend class FSaltSeatAdmissionTest;
+    friend class FSaltSeriesTest;
 #endif
     void StartLifecycle();
     void BeginLobbyGame();

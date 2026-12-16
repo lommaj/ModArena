@@ -20,7 +20,7 @@ namespace ArenaFront
 enum EAction { Start,Mode,Arena,Profile,Score,Clock,Switches,Mods,Host,Join,Free,Lab,Settings,Quit,Back,Leave,
     Ready,Port,Connect,Container,Address,Paste,Identity,Alias,Preference,Look,Pick,Enable,Disable,Import,Install,Remove,
     RoomMode,RoomMap,ApplyRoom,CancelRoom,RoomBots,EndMatch,Reopen,RoomProfile,VoteYes=44,VoteNo,Bit=40,Setting=50,
-    TurnKit=70,KitView,KitTeam,ApplyKit,DefaultKit,RestoreMod,ReviewPage,RelayCrew };
+    TurnKit=70,KitView,KitTeam,ApplyKit,DefaultKit,RestoreMod,ReviewPage,RelayCrew,SaltSeries };
 // A local host is bound to loopback. PrivateClient starts a client-only session
 // with an OS-selected adapter so that another PC on the LAN is reachable.
 static FString PendingLAN;
@@ -101,6 +101,7 @@ TArray<FOption> Rows(const AArenaRunner* H)
             Add(Score,M==2 || M==8?TEXT("Capture limit"):M==7?TEXT("Point limit"):TEXT("Frag limit"),Goals[H->GoalChoice],true);
             Add(Clock,TEXT("Time limit"),Times[H->TimeChoice],true);
         }
+        if(M==6) Add(SaltSeries,TEXT("Series"),H->bSaltSeries?TEXT("First to 3 + OT"):TEXT("First to 2"),true);
         if(M==8) Add(RelayCrew,TEXT("Solo teams"),H->bRelayCrew?TEXT("6 vs 6   /   All roles"):TEXT("2 vs 2"),true);
         Add(Switches,TEXT("Gameplay switches"),TEXT("G"));
         Add(Mods,TEXT("Mods"),TEXT("M"));
@@ -373,6 +374,7 @@ void AArenaRunner::FrontAction(int Row,int Direction)
         ChoiceCommunity=Next>=2?NamesList[Next-2]:FString();
         break;
     }
+    case SaltSeries: bSaltSeries=!bSaltSeries; break;
     case RelayCrew: bRelayCrew=!bRelayCrew; break;
     case RoomBots: ChoiceBots=(ChoiceBots+5+Direction)%5; break;
     case EndMatch: OpenFrontPage(8); break;
@@ -647,12 +649,13 @@ void AArenaHUD::DrawLobby(AArenaRunner* H,const AArenaState* S)
         Active?TEXT("CURRENT MATCH"):ModeIndex>=3?TEXT("MOD ACTIVE"):TEXT("BASE GAME"),810,218,17,480,Mint);
     Text(Custom?Community(H):Active && !Circuit?S->Playlist:FString(Names[ModeIndex]),808,269,43,516,White);
     FString Detail=Custom?FString(TEXT("Select this profile to use it in the base game.")):FString(Info[ModeIndex]);
+    if(!Custom && ModeIndex==6 && H->bSaltSeries) Detail=TEXT("First to 3. At 2-2, play to 4.");
     if(Custom && H->ModBrowser) Detail=TEXT("Version ")+H->ModBrowser->Versions.FindRef(Community(H))+TEXT("   /   Base game rules");
     if(H->FrontPage==4){
         const FString Unit=S->Playlist=="CTF"?TEXT("captures"):S->Rules.Title=="SURGE"?TEXT("points"):TEXT("frags");
         const FString Time=S->TimeLimit?FString::Printf(TEXT("%d:%02d"),S->TimeLimit/60,S->TimeLimit%60):TEXT("Untimed");
         Detail=S->FreezeGame()?TEXT("Freeze every rival. Thaw in 2s. No time limit."):
-            S->Playlist=="SALTRUN"?TEXT("First to 2 rounds. Buy for 20s, then play for 80s."):
+            S->Playlist=="SALTRUN"?(S->Rules.Goal>=3?TEXT("First to 3. At 2-2, play to 4."):TEXT("First to 2 rounds. Buy for 20s, then play for 80s.")):
             FString::Printf(TEXT("%s    /    %d %s    /    %s"),*S->Rules.Title,S->Rules.Goal,*Unit,*Time);
     }
     Text(Detail,810,317,21,514,Muted);
