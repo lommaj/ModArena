@@ -16,15 +16,28 @@ A cold start can take a few minutes. On the December 16 cold run, Docker took ab
 
 ## Portable copy
 
-The December 16 Windows Shipping build is in `D:\MA\ArenaPackages\Shipping\20261216-154550`. For another Windows PC, copy `ModArena-Windows.zip` and its checksum file. Compare `Get-FileHash .\ModArena-Windows.zip` with the hash below. Use **Extract All** into an empty directory and keep the entire Windows folder together. The ZIP includes the client. The host runs Docker separately.
+The December 16 Windows Shipping build is in `D:\MA\ArenaPackages\Shipping\20261216-161704`. For another Windows PC, copy `ModArena-Windows.zip` and its checksum file. Compare `Get-FileHash .\ModArena-Windows.zip` with the hash below. Use **Extract All** into an empty directory and keep the entire Windows folder together. The ZIP includes the client. The host runs Docker separately.
 
-- ZIP SHA-256 is `AB851664AB56035FD0B36A8C32945221D285E4D357E0AD2F9E75724EB1C25C94`. The ZIP contains 525,739,700 bytes. The 36 extracted files total 636,123,227 bytes.
+- ZIP SHA-256 is `C80A0BCCEFB6F64295642946CFF73319FF0D758BCD748AAF06C4D5E96A23C98B`. The ZIP contains 525,755,740 bytes. The 36 extracted files total 636,148,827 bytes.
 - Launch **Play ModArena.cmd** for local play. **Play Private.cmd** is the explicit private-network option. For a private invitation, the host selects LAN in the server launcher and enters both private IPv4 addresses. The guest uses Join server and enters the supplied host address with port 7777. The host can still use Join Docker server.
 - Only loopback was exercised. Two people on separate PCs, private-network connectivity and any local firewall policy still need independent verification. No firewall settings were changed. No public listing or port forwarding is required for local play.
 
-## RelaySix desktop review
+## Reviewed desktop release
 
-**ModArena** and **ModArena Server** use RelaySix with Docker tag `player-acd99f82de24`. The SaltSix shortcuts and selection are backed up in `Saved/LauncherBackups/20261216-160504-34712`. This build adds Salt reconnect, six Relay roles, the option to practice with eleven bots, and 74 sound variations. The [framing adjustment](EquipmentCatalog.md#first-person-framing) for narrow and ultrawide displays is in the editor only.
+**ModArena** and **ModArena Server** use Reviewed with image tag `player-811f862b932c`. The previous RelaySix shortcuts and selection are in `Saved/LauncherBackups/20261216-163350-7028`. This release adds [community profile hosting](Mods/CommunityHosting.md), [Rook hairstyles](Rook.md), clearer [Relay role feedback](Relay.md), and [first-person framing](EquipmentCatalog.md#first-person-framing) for narrow and ultrawide screens. Salt Run uses first to two.
+
+| Check | Recorded result |
+| --- | --- |
+| Offline | In 30 headless and 22 rendered samples, the client opened no TCP listeners or UDP sockets. Both tests found zero matching firewall events. See `Saved/LocalShipping/20261216-162202-26428` and `20261216-162254-26428`. |
+| Solo | A bot scored at 4.948 seconds. The player returned to setup and quit normally in `Saved/ShippingJourney/20261216-162219-26428`. |
+| Profile | Apply, restart, cancel defaults and change outfit passed in `Saved/ShippingProfile/20261216-162311-26428`. |
+| Multiplayer | [Deathmatch with four community profiles and Relay on Sunlock](ShippingMatrix.md#reviewed) each used two fresh installs, two winners and a solo return. |
+
+Local play needs no firewall approval. The firewall history on the test PC recorded 15 different Development executable paths over December 15–16. Earlier Development clients could open a profiling listener. Use the Shipping shortcuts or **Play ModArena.cmd** for local testing. Only explicitly invited LAN play uses the private-network launcher. The local tests leave Windows firewall settings unchanged.
+
+## Previous RelaySix desktop review
+
+**ModArena** and **ModArena Server** previously used RelaySix with Docker tag `player-acd99f82de24`. The SaltSix shortcuts and selection are backed up in `Saved/LauncherBackups/20261216-160504-34712`. This build adds Salt reconnect, six Relay roles, the option to practice with eleven bots, and 74 sound variations. The [framing adjustment](EquipmentCatalog.md#first-person-framing) for narrow and ultrawide displays first shipped in Reviewed.
 
 | Check | Recorded result |
 | --- | --- |
@@ -149,6 +162,7 @@ The automated clients use scoped window input and local observation flags. These
 From PowerShell 7.4 or later in the project directory, run one of these commands. Add `-CheckOnly` to verify a pair without changing the shortcuts. The installer saves existing managed links under `Saved/LauncherBackups`. It leaves the editor launcher alone.
 
 ```powershell
+.\Tools\InstallPartyShortcuts.ps1 -PackageRoot "D:\MA\ArenaPackages\Shipping\20261216-161704" -Snapshot Reviewed
 .\Tools\InstallPartyShortcuts.ps1 -PackageRoot "D:\MA\ArenaPackages\Shipping\20261216-154550" -Snapshot RelaySix
 .\Tools\InstallPartyShortcuts.ps1 -PackageRoot "$HOME\ArenaPackages\Shipping\20261216-150905" -Snapshot SaltSix
 .\Tools\InstallPartyShortcuts.ps1 -PackageRoot "$HOME\ArenaPackages\Shipping\20261216-144201" -Snapshot FallRooms

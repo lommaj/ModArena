@@ -6,6 +6,17 @@ Each run uses two separate installations from the same Windows Shipping ZIP. The
 
 The route checks use deliberate inputs with an idle opponent or a cooperating second seat. They demonstrate a reachable outcome. Human opposition, balance, private LAN connectivity, separate computers, longer score limits and independent player approval still need review.
 
+## Reviewed
+
+Windows Shipping `20261216-161704` and the Linux Development server matched on 496 frozen inputs. All 36 archived client files matched. The Windows executable SHA-256 is `28915B7777A1245894C038350F18121AA1887F091E94E89EDC04358846913B2F`. The Linux executable SHA-256 in the archive and container is `5D391DA7A22B6F45DE3615D1A4BDCDCFEC416B5D34F16C6B6B7FB9ECDCFD8F19`. The Linux cook processed 832 packages without errors or warnings. The non-root image `qa-reviewed` is `sha256:b85e92dfbd53605705b4cb9d14f5f45955c6e9a03418f9614434589761febd57`. All ten offline launch checks passed.
+
+| Scenario | Report under Saved/ShippingRoom | First win | Second win | Server events | Socket samples |
+| --- | --- | ---: | ---: | ---: | ---: |
+| [Four approved profiles](Mods/CommunityHosting.md) in Deathmatch on Foundry | `20261216-162727-35704` | 3.630 s | 3.243 s | 56 | 405 |
+| Relay on Sunlock | `20261216-163005-35704` | 36.186 s | 36.050 s | 76 | 571 |
+
+The audit used `TestPairedReports.ps1 -RequireLifecycle -RequireReviewed -RequireRelayRoster`. It verified six community logins with matching parent order, two rounds of role changes on Sunlock, one win per seat per mode, fresh votes and return to solo Pump House in each run. Client sockets stayed on loopback. Neither run recorded a matching firewall event. The full cross-mode matrix and play on two physical PCs remain open.
+
 ## RelaySix
 
 Windows Shipping `20261216-154550` and the Linux Development server matched across 489 frozen inputs and 36 Windows files. The Windows executable has SHA-256 `D063612C6CB8A672E77C94EB63C4E11D7E988ECA777820EAB0D37F2BD4F86E08`. The staged Linux executable and the executable in the Docker image both have SHA-256 `89BFE1A5C0F5B0CB73BA462267D5CA9BB2874AFCEC6451CDE8218F7D65E7BF7E`. The image `qa-relaysix` ran as UID 19001. The image ID is `sha256:881aaff9425c170e1266ada9422c203afae4ab37d4c03c68115dc2f54d480400`. All seven offline launch checks passed. The Linux cook processed 832 packages with no errors or warnings.
