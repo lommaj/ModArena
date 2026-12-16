@@ -1,4 +1,5 @@
 #include "ArenaMode.h"
+#include "ArenaInstance.h"
 #include "ModManifest.h"
 #include "GoreLab.h"
 #include "Components/SkeletalMeshComponent.h"
@@ -203,6 +204,7 @@ namespace { const TCHAR* ViewSection=TEXT("ModArena.View"); }
 void AArenaRunner::LoadViewSettings(bool Test)
 {
     bSettingsLoaded=true;
+    if(auto* Game=GetGameInstance<UArenaInstance>()) Game->RefreshScale();
     bool Field=!Test || FParse::Param(FCommandLine::Get(),TEXT("FieldCamera"));
     if(!Test){
         GConfig->GetBool(ViewSection,TEXT("Competitive"),bCompetitive,GGameUserSettingsIni);

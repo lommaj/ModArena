@@ -1,4 +1,6 @@
 #include "ArenaMode.h"
+#include "ArenaInstance.h"
+#include "HAL/IConsoleManager.h"
 #include "Engine/World.h"
 #include "GameFramework/PlayerController.h"
 #include "UnrealClient.h"
@@ -156,6 +158,35 @@ void AArenaMode::Survey(float Dt)
     static const bool MeasurePan=FParse::Param(FCommandLine::Get(),TEXT("MeasureRaster")) &&
         FParse::Param(FCommandLine::Get(),TEXT("PanStudy")) && FParse::Param(FCommandLine::Get(),TEXT("ArenaBenchmark"));
     if(MeasurePan){
+#if !UE_BUILD_SHIPPING && !UE_SERVER
+        if(!CheckTime){
+            FString Probe;
+            if(FParse::Value(FCommandLine::Get(),TEXT("ScaleProbe="),Probe)){
+                FString UserDir,Actual=FPaths::ConvertRelativePathToFull(FPaths::ProjectSavedDir());
+                FParse::Value(FCommandLine::Get(),TEXT("UserDir="),UserDir);
+                FPaths::NormalizeDirectoryName(UserDir);
+                FPaths::NormalizeDirectoryName(Actual);
+                auto* Game=GetGameInstance<UArenaInstance>();
+                if(!Game || UserDir.IsEmpty() || !Actual.Equals(UserDir/TEXT("Saved"),ESearchCase::IgnoreCase)){
+                    UE_LOG(LogTemp,Error,TEXT("SCALE isolated test directory required"));
+                    FPlatformMisc::RequestExit(false);
+                    return;
+                }
+                const FString Before=Game->ScaleLabel();
+                if(Probe=="Enable" || Probe=="Native" || Probe=="Disable" || Probe=="Locked"){
+                    Runner->ToggleMenu();
+                    Runner->SelectMenu(UArenaInstance::ScaleRow);
+                    Runner->ToggleMenu();
+                }
+                UE_LOG(LogTemp,Display,TEXT("SCALE %s before=[%s] after=[%s] screen=%.1f"),*Probe,*Before,*Game->ScaleLabel(),
+                    IConsoleManager::Get().FindConsoleVariable(TEXT("r.ScreenPercentage"))->GetFloat());
+                if(!FApp::CanEverRender() || Probe=="Fallback"){
+                    FPlatformMisc::RequestExit(false);
+                    return;
+                }
+            }
+        }
+#endif
         CheckTime+=FMath::Min(Dt,.035f);
         if(CheckTime>=6.3f){
             UE_LOG(LogTemp,Display,TEXT("RASTER pan complete"));

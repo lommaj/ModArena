@@ -62,6 +62,7 @@ void Record()
     PC->GetPlayerViewPoint(Frame.Camera,Frame.Look);
     if(Index%60==0){
         Frame.Resident=FPlatformMemory::GetStats().UsedPhysical;
+        if(!IStreamingManager::Get().IsTextureStreamingEnabled()) return;
         auto& Textures=IStreamingManager::Get().GetTextureStreamingManager();
         Frame.Pool=Textures.GetPoolSize();
         Frame.Required=Textures.GetRequiredPoolSize();
@@ -128,7 +129,7 @@ void Finish()
 void Begin(UWorld* World)
 {
     const TCHAR* Cmd=FCommandLine::Get();
-    if(!World || Hook.IsValid() || !FParse::Param(Cmd,TEXT("ArenaBenchmark"))) return;
+    if(!World || !FApp::CanEverRender() || GUsingNullRHI || Hook.IsValid() || !FParse::Param(Cmd,TEXT("ArenaBenchmark"))) return;
     const bool Competitive=FParse::Param(Cmd,TEXT("CompetitiveProfile"));
     if(FParse::Param(Cmd,TEXT("LabTest"))) AArenaRunner::ApplyGraphics(Competitive);
     FMath::RandInit(7919);

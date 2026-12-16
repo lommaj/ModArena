@@ -1,6 +1,9 @@
 #include "ArenaInstance.h"
 #include "ArenaReflex.h"
 #include "ArenaMode.h"
+#include "HAL/IConsoleManager.h"
+#include "Misc/ConfigCacheIni.h"
+#include "RHI.h"
 #include "ModManifest.h"
 #include "Containers/Ticker.h"
 #include "Engine/Engine.h"
@@ -17,16 +20,86 @@ bool Loopback()
 }
 }
 
+namespace
+{
+constexpr auto ScaleSection=TEXT("ModArena.View");
+constexpr auto ScaleKey=TEXT("RenderScaleMode");
+const FName ScaleTag(TEXT("ModArena.TSR"));
+
+IConsoleVariable* ScalableScreen()
+{
+#if PLATFORM_WINDOWS && !UE_SERVER
+    if(!FApp::CanEverRender() || IsRunningDedicatedServer() || IsRunningCommandlet() ||
+        GUsingNullRHI || GMaxRHIFeatureLevel<ERHIFeatureLevel::SM5) return nullptr;
+    auto& Vars=IConsoleManager::Get();
+    auto* AA=Vars.FindConsoleVariable(TEXT("r.AntiAliasingMethod"));
+    auto* Dynamic=Vars.FindConsoleVariable(TEXT("r.DynamicRes.OperationMode"));
+    auto* Scale=Vars.FindConsoleVariable(TEXT("r.ScreenPercentage"));
+    if(AA && AA->GetInt()==4 && Dynamic && !Dynamic->GetInt() && Scale &&
+        (Scale->GetFlags()&ECVF_SetByMask)<=ECVF_SetByGameOverride) return Scale;
+#endif
+    return nullptr;
+}
+}
+
+FString UArenaInstance::ScaleLabel() const
+{
+    const auto* Scale=ScalableScreen();
+    if(!Scale) return TEXT("Unavailable");
+    if(ScaleMode==1 && FMath::IsNearlyEqual(Scale->GetFloat(),50.f)) return TEXT("TSR 50%");
+    if(ScaleMode==2 && FMath::IsNearlyEqual(Scale->GetFloat(),100.f)) return TEXT("Native 100%");
+    return ScaleMode?TEXT("Unavailable"):TEXT("Auto");
+}
+
+void UArenaInstance::ReleaseScale()
+{
+    if(!ScaleMode) return;
+    if(auto* Scale=IConsoleManager::Get().FindConsoleVariable(TEXT("r.ScreenPercentage"))){
+        Scale->Unset(ECVF_SetByGameOverride,ScaleTag);
+        // Zero selects UE's automatic curve. Preserve that choice and any
+        // existing custom percentage without taking over a console setting.
+        if((Scale->GetFlags()&ECVF_SetByMask)==ECVF_SetByGameOverride &&
+            !FMath::IsNearlyEqual(Scale->GetFloat(),PriorScale)){
+            Scale->Set(PriorScale,ECVF_SetByGameOverride,ScaleTag);
+        }
+    }
+    ScaleMode=0;
+}
+
+void UArenaInstance::RefreshScale()
+{
+    auto* Scale=ScalableScreen();
+    if(!Scale){ReleaseScale();return;}
+    int32 Wanted=0;
+    GConfig->GetInt(ScaleSection,ScaleKey,Wanted,GGameUserSettingsIni);
+    if(Wanted<1 || Wanted>2){ReleaseScale();return;}
+    if(!ScaleMode) PriorScale=Scale->GetFloat();
+    if(ScaleMode!=Wanted){
+        Scale->Set(Wanted==1?50.f:100.f,ECVF_SetByGameOverride,ScaleTag);
+        ScaleMode=Wanted;
+    }
+}
+
+void UArenaInstance::ChangeScale(int32 Step)
+{
+    if(!ScalableScreen()) return;
+    GConfig->SetInt(ScaleSection,ScaleKey,(ScaleMode+Step+3)%3,GGameUserSettingsIni);
+    GConfig->Flush(false,GGameUserSettingsIni);
+    RefreshScale();
+}
+
 void UArenaInstance::Init()
 {
     Super::Init();
     ArenaReflex::Initialize();
+    RefreshScale();
     if(Loopback()) FailureHandle=GEngine->OnNetworkFailure().AddUObject(this,&UArenaInstance::NetworkFailure);
 }
 
 void UArenaInstance::Shutdown()
 {
     if(FailureHandle.IsValid()) GEngine->OnNetworkFailure().Remove(FailureHandle);
+    ReleaseScale();
     Super::Shutdown();
 }
 

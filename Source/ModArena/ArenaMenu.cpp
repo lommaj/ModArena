@@ -15,8 +15,8 @@ const TCHAR* Maps[]={TEXT("PumpHouse"),TEXT("Spillway"),TEXT("Foundry"),TEXT("Su
 const TCHAR* Profiles[]={TEXT("Foundry"),TEXT("Orbit"),TEXT("Surge")};
 const TCHAR* ArenaMenuSettings=TEXT("ModArena.View");
 const TCHAR* ArenaMenuLabels[]={TEXT("Resume"),TEXT("Arena"),TEXT("Rules"),TEXT("Play"),TEXT("Free run"),TEXT("Damage lab"),
-    TEXT("Camera"),TEXT("Reticle"),TEXT("Impact effects"),TEXT("Volume"),TEXT("Graphics"),TEXT("Match"),TEXT("NVIDIA Reflex"),TEXT("Practice bots"),TEXT("Quit")};
-constexpr int MainRowHeight=35;
+    TEXT("Camera"),TEXT("Reticle"),TEXT("Impact effects"),TEXT("Volume"),TEXT("Graphics"),TEXT("Match"),TEXT("NVIDIA Reflex"),TEXT("Practice bots"),TEXT("Render scale"),TEXT("Quit")};
+constexpr int MainRowHeight=33;
 constexpr int DifficultyRow=13;
 constexpr int ArenaMenuRowCount=UE_ARRAY_COUNT(ArenaMenuLabels);
 }
@@ -128,7 +128,10 @@ void AArenaRunner::SelectMenu(int32 Row,int32 Step)
     case DifficultyRow:
         if(auto* Mode=GetWorld()->GetAuthGameMode<AArenaMode>()) Mode->TogglePracticeDifficulty();
         return;
-    case 14: if(GetWorld()->WorldType==EWorldType::Game) CastChecked<APlayerController>(GetController())->ConsoleCommand(TEXT("quit")); return;
+    case UArenaInstance::ScaleRow:
+        if(auto* Game=GetGameInstance<UArenaInstance>()) Game->ChangeScale(Step);
+        return;
+    case 15: if(GetWorld()->WorldType==EWorldType::Game) CastChecked<APlayerController>(GetController())->ConsoleCommand(TEXT("quit")); return;
     default:return;
     }
     SaveSettings();
@@ -168,7 +171,7 @@ void AArenaRunner::MenuInput(APlayerController* PC)
     }
     if(Key(EKeys::Up)) MenuRow=(MenuRow+RowCount-1)%RowCount;
     if(Key(EKeys::Down)) MenuRow=(MenuRow+1)%RowCount;
-    if(Key(EKeys::Enter) || (MenuRow>=6 && MenuRow<=DifficultyRow && (Key(EKeys::Left)||Key(EKeys::Right))) ||
+    if(Key(EKeys::Enter) || (MenuRow>=6 && MenuRow<=UArenaInstance::ScaleRow && (Key(EKeys::Left)||Key(EKeys::Right))) ||
         ((bSwitchMenu || (bSessionMenu && MenuRow==5) || MenuRow==1 || MenuRow==2) && (Key(EKeys::Left)||Key(EKeys::Right))))
         SelectMenu(MenuRow,Key(EKeys::Left)?-1:1);
 }
@@ -222,12 +225,13 @@ void AArenaHUD::DrawMenu(AArenaRunner* Hero,const AArenaState* State)
     if(!State->Notice.IsEmpty()) Text(State->Notice.Left(48),-271,281,Grey,.87f);
     const TCHAR* Presets[]={TEXT("Reduced"),TEXT("Hybrid"),TEXT("Excessive"),TEXT("Restrained")};
     const auto* Host=GetWorld()->GetAuthGameMode<AArenaMode>();
+    const auto* Game=GetGameInstance<UArenaInstance>();
     const FString Values[]={TEXT("Esc"),Hero->ChoiceRules==2?TEXT("Conduit"):Hero->ChoiceMode==6?TEXT("Saltworks"):Maps[Hero->ChoiceMap],
         Profiles[Hero->ChoiceRules],TEXT("New round"),TEXT("No opponents"),TEXT("F2"),
         Hero->bFieldCamera?TEXT("Field"):TEXT("Clear"),Hero->bContrast?TEXT("Contrast"):TEXT("Classic"),
         Presets[Hero->EffectsPreset],FString::Printf(TEXT("%d %%"),FMath::RoundToInt(100*Hero->Volume)),
         Hero->bCompetitive?TEXT("Competitive"):TEXT("Quality"),Hero->ChoiceRules==2?FString(TEXT("Surge")):Hero->MenuPlaylist(),ArenaReflex::Label(),
-        Host?Host->PracticeDifficultyLabel():FString(TEXT("Host managed")),TEXT("")};
+        Host?Host->PracticeDifficultyLabel():FString(TEXT("Host managed")),Game?Game->ScaleLabel():FString(TEXT("Unavailable")),TEXT("")};
     static_assert(UE_ARRAY_COUNT(Values)==ArenaMenuRowCount);
     for(int i=0;i<ArenaMenuRowCount;++i){
         const float Top=-250+MainRowHeight*i;
