@@ -111,3 +111,57 @@ for team,center in enumerate((west,east)):
                     f"Exposed start {foot} from {origin}")
 
 print("Saltworks verified 16 starts, 32 exits, 64 sightlines, 8 lanes and 2 objective circles")
+
+
+def arrival_seconds(points):
+    """Approximate ground travel along the route, retaining velocity at turns.
+
+    Same 1200 Hz friction and acceleration substeps as UArenaMovement. Treat
+    ramps as straight paths on a flat plane and stop at the objective edge.
+    No sweep, rounding of corners, jumping, obstruction or network delay.
+    """
+    velocity = 0j
+    friction = cfg.getfloat("Arena", "Friction")
+    accel = cfg.getfloat("Arena", "GroundAccel")
+    dt = 1/1200
+    decay = math.exp(-friction*dt)
+    ticks = 0
+    for index, (p, q) in enumerate(zip(points, points[1:])):
+        segment = complex(q[0]-p[0], q[1]-p[1])
+        if not segment:
+            continue
+        wish = segment/abs(segment)
+        remaining = abs(segment)
+        if index == len(points)-2:
+            require(remaining >= radius, "Objective reached on an earlier segment")
+            remaining -= radius
+        while remaining > 0:
+            before = velocity
+            magnitude = abs(before)
+            if magnitude > speed*.31:
+                velocity *= decay
+            elif magnitude:
+                velocity *= max(0, 1-speed*.31*friction*dt/magnitude)
+            room = speed-(velocity*wish.conjugate()).real
+            velocity += wish*max(0, min(room, speed*accel*dt))
+            if abs(velocity) > speed:
+                velocity *= speed/abs(velocity)
+            remaining -= ((velocity+before)*wish.conjugate()).real*dt/2
+            ticks += 1
+            require(ticks < 1200*80, "Route timing stalled")
+    return ticks*dt
+
+
+for site in (0,1):
+    west_path, east_path = lanes[site], lanes[site+4]
+    outside = lanes[site+2]
+    rim = [west_path[0]] + outside
+    if site == 0:
+        require(west_path[0][0] <= outside[0][0] <= west_path[1][0] and
+                west_path[0][1:] == outside[0][1:] == west_path[1][1:], "Missing north fork")
+    else:
+        require(west_path[1] == outside[0], "Missing south fork")
+    for origin, route, name in ((west, west_path, "west main"), (west, rim, "west rim"),
+                                (east, east_path, "east main")):
+        arrivals = [arrival_seconds([[origin[0],origin[1]+off,0]] + route) for off in offsets]
+        print(f"{'AB'[site]} {name:10} {min(arrivals):5.2f}-{max(arrivals):5.2f} s across {len(arrivals)} starts")

@@ -21,6 +21,17 @@ The west team can run north onto the high walk or turn south through the shade. 
 
 Times use the first slot on each side and assume constant movement at 598.6 cm/s, the Foundry profile's 820 cm/s scaled by Salt Run's 0.73 multiplier. These are estimates along authored paths. Acceleration, turning, air movement and interruptions will affect play.
 
+### Approach timing from every start
+
+The offline validator also computes time to the edge of each objective from all eight starts per side. The estimates integrate ground drag and directional acceleration at 1,200 steps per second. They retain velocity when the route turns and use horizontal distance on ramps. The model omits steering corrections, collision, jumps, traffic and network delay. Use the times to choose playtest routes.
+
+| Objective | West main | West rim | East main |
+| --- | ---: | ---: | ---: |
+| A | 12.57–14.09 s | 14.41–15.93 s | 3.85–5.37 s |
+| B | 11.49–13.01 s | 11.19–12.71 s | 7.85–9.37 s |
+
+The slowest east start reaches A about 7.2 seconds before the fastest west approach. At B the minimum head start is about 1.8 seconds. Review how much time defenders have to settle at A and whether the shorter south rim at B leaves enough incentive to use the covered chambers. The teams exchange ends between rounds.
+
 ## Geometry and landmarks
 
 * **Starts.** [Saltworks.h](../../Source/ModArena/Saltworks.h) stores capsule-center coordinates at Z 92. Eight team-local slots fit under each roof. The first west start is (−3730, 430, 92), facing east. The first east start is (3650, −610, 92), facing west. Each side has a solid central screen and a marked exit in either direction.
