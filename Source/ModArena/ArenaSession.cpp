@@ -36,6 +36,16 @@ void AArenaMode::HandleStartingNewPlayer_Implementation(APlayerController* PC)
 void AArenaMode::AddRunner(APlayerController* PC)
 {
     if(!PC || Cast<AArenaRunner>(PC->GetPawn())) return;
+#if WITH_EDITOR
+    if(ArenaTeams::ActiveBenchmark(*this)){
+        // No pawn, roster slot, collision, supply claims or gameplay events.
+        auto* Card=PC->GetPlayerState<AArenaPlayer>();
+        if(Card) Card->SetIsOnlyASpectator(true);
+        UE_LOG(LogTemp,Display,TEXT("RIVAL observer unpossessed=%d spectator=%d"),
+            !PC->GetPawn(),Card && Card->IsOnlyASpectator());
+        return;
+    }
+#endif
     int Slot=0;
     while(Players.ContainsByPredicate([Slot](const auto& P){return P->Slot==Slot;})) ++Slot;
     FActorSpawnParameters Params;
@@ -128,6 +138,8 @@ void AArenaMode::ResetRunner(AArenaRunner* P)
         }
     }
     Home.Y+=120*StartIndex;
+    if(ArenaTeams::SoloDeathmatch(*this) && Match->Opponents.IsValidIndex(P->Slot-1))
+        Home=Match->Opponents[P->Slot-1]+FVector(0,0,92);
     if(Fortress) Home=Fortress->Spawns[Side][StartIndex%Fortress->Spawns[Side].Num()];
     const bool Alternate=UseAlternateStart(P,Home);
     if(P->Scorecard()) ReleaseFlags(P->Scorecard()->GetPlayerId(),true);

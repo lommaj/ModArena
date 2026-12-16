@@ -211,7 +211,7 @@ void Check(AArenaState& S,float Dt)
         Key(EKeys::Enter,EStage::Play); break;
     case EStage::Play:
         if(S.bLobbyOpen || S.Warmup>0 || S.Elapsed<.1f) return;
-        if(!S.bFromLobby || S.Playlist!="DM" || S.BotCards.IsEmpty() || S.FreeRun || S.Winner>=0 ||
+        if(!S.bFromLobby || S.Playlist!="DM" || !S.BotCards.IsEmpty() || S.PlayerArray.Num()!=5 || S.FreeRun || S.Winner>=0 ||
            P->Scorecard()->Frags || P->Scorecard()->Deaths || P->Health<=0) return Fail(TEXT("new match"));
         Key(EKeys::W,EStage::Run); break;
     case EStage::Run:{

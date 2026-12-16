@@ -1,5 +1,7 @@
 # AI-3 opening scores and spawn protection
 
+This report covers the older snapshot rivals. See [solo runner and active lineup tests](BotRivals.md) for the revised game, human-free comparisons and matched historical deltas.
+
 The idle player changes the interpretation of the match results. In the archived run, **all 259 Deathmatch points** came from defeating the stationary player. In Team Deathmatch, **all 12 opening points** came from defeating the lone active bot on the stationary player's team. The two-bot side won all 12 team games. This makes the fixture useful for comparing pressure and equipment access. It cannot establish a fair score limit or a balanced matchup for active players.
 
 ## Reproduce offline

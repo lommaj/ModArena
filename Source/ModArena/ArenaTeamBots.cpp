@@ -53,6 +53,35 @@ bool AArenaTeamController::Prepare(int32 Id,int32 Side,const FString& Name)
 
 namespace ArenaTeams
 {
+bool SoloDeathmatch(const AArenaMode& Mode)
+{
+    const auto* S=Mode.Match.Get();
+    if(!S || Mode.GetNetMode()!=NM_Standalone || Mode.GetClass()!=AArenaMode::StaticClass() ||
+       !S->bFromLobby || S->bLobbyOpen || S->FreeRun || S->bHumansOnly || S->Playlist!="DM" ||
+       S->Rules.Title=="SURGE") return false;
+#if WITH_EDITOR
+    // These specific fixtures inspect guide collision or inject old scorecards.
+    static const bool LegacyFixture=FParse::Param(FCommandLine::Get(),TEXT("BotMatch")) ||
+        FCString::Strifind(FCommandLine::Get(),TEXT("-DeadlineProof=")) ||
+        FParse::Param(FCommandLine::Get(),TEXT("CueReview")) ||
+        FParse::Param(FCommandLine::Get(),TEXT("BotSupplyProof")) ||
+        FParse::Param(FCommandLine::Get(),TEXT("MatchClockProof"));
+    if(LegacyFixture) return false;
+#endif
+    return true;
+}
+
+#if WITH_EDITOR
+bool ActiveBenchmark(const AArenaMode& Mode)
+{
+    static const bool Requested=FParse::Param(FCommandLine::Get(),TEXT("ActiveBotMatch"));
+    const auto* S=Mode.Match.Get();
+    return Requested && S && Mode.GetNetMode()==NM_Standalone && Mode.GetClass()==AArenaMode::StaticClass() &&
+        S->bFromLobby && !S->bLobbyOpen && !S->FreeRun && S->BotSlots==MaxBots &&
+        (S->Playlist=="TDM" || SoloDeathmatch(Mode));
+}
+#endif
+
 bool Hosted(const AArenaMode& Mode)
 {
     const auto* State=Mode.Match.Get();
@@ -176,7 +205,7 @@ struct FNetwork
 };
 
 // Per-player streams keep one bot's visibility changes from advancing
-// another bot's decisions. Only TDM uses these practice timings.
+// another bot's decisions. Both forms of deathmatch use these timings.
 struct FTeamTiming
 {
     FRandomStream Stream;
@@ -321,7 +350,15 @@ static FVector IceGoal(AArenaMode& Mode,AArenaRunner* P,AArenaRunner* Target,boo
     return Hunt->GetActorLocation()-FVector(0,0,88)+Across*(P->Slot==1?165.:-165.);
 }
 
-static AArenaRunner* VisibleEnemy(AArenaMode& Mode,AArenaRunner* P,int32 Team,int32 Thief)
+static bool Rival(const AArenaMode& Mode,const AArenaRunner* P,const AArenaRunner* Other)
+{
+    if(!IsValid(Other) || Other==P || !Other->GetController() || Other->Health<=0 ||
+       Other->Frozen || Other->ProtectedNow()) return false;
+    const auto* Card=Other->Scorecard();
+    return Card && !Card->IsOnlyASpectator() && (!Mode.Match->TeamGame() || Card->Team!=P->Scorecard()->Team);
+}
+
+static AArenaRunner* VisibleEnemy(AArenaMode& Mode,AArenaRunner* P,int32 Thief)
 {
     AArenaRunner* Best=nullptr;
     double Distance=DBL_MAX;
@@ -330,8 +367,8 @@ static AArenaRunner* VisibleEnemy(AArenaMode& Mode,AArenaRunner* P,int32 Team,in
     const bool Full=RelayMatch && RelayMatch->bFullCrew;
     FCollisionQueryParams Query(SCENE_QUERY_STAT(TeamSight),false,P);
     for(AArenaRunner* Other:Mode.Players){
+        if(!Rival(Mode,P,Other)) continue;
         const auto* Card=Other->Scorecard();
-        if(!Card || Card->Team==Team || Other->Health<=0 || Other->Grace>0 || Other->Shield>0) continue;
         const FVector At=Other->GetActorLocation();
         const double Range=FVector::DistSquared(Eye,At);
         if(Range>2650.*2650.) continue;
@@ -499,10 +536,12 @@ void AArenaMode::UpdateTeamBots(float Dt)
     if(GetNetMode()!=NM_Standalone && (!Listen || Match->BotSlots<=0)) return;
     if(!HasAuthority() || Match->FreeRun || Match->Winner>=0 || Match->Warmup>0) return;
     const bool Capture=Match->Playlist=="CTF";
-    const bool TeamDM=Match->Playlist=="TDM";
+    const bool SoloDM=SoloDeathmatch(*this);
+    if(SoloDM && Match->BotSlots<=0) return;
+    const bool Deathmatch=SoloDM || Match->Playlist=="TDM";
     const bool Ice=Match->FreezeGame();
     auto* Salt=Cast<ASaltRunState>(Match.Get());
-    if(Match->bLobbyOpen || (!Ice && !Salt && !Capture && Match->Playlist!="TDM") ||
+    if(Match->bLobbyOpen || (!Ice && !Salt && !Capture && !Deathmatch) ||
         (Capture && Match->Flags.Num()!=2)) return;
     if(!TeamBots){
         TeamBots=MakeShared<FArenaTeamBotSession>();
@@ -530,7 +569,12 @@ void AArenaMode::UpdateTeamBots(float Dt)
         // Capture practice isolates one courier. Defense adds one counterplayer
         // who engages only once the courier picks up the flag.
         const bool Crew=S.Relay && CastChecked<ARelayMode>(this)->bFullCrew;
+        bool Benchmark=false;
+#if WITH_EDITOR
+        Benchmark=ActiveBenchmark(*this);
+#endif
         const int32 Count=Listen?FMath::Clamp(Match->BotSlots,0,FMath::Clamp(MaxRoster-Players.Num(),0,MaxBots)):
+            SoloDM?Match->BotSlots:Benchmark?MaxBots:
             S.Test && Capture?(S.Defense?2:1):Crew?11:3;
         static const TCHAR* const Names[]={TEXT("Kite"),TEXT("Rook"),TEXT("Flint"),TEXT("Vale"),TEXT("Wren"),TEXT("Cove"),
             TEXT("Flake"),TEXT("Junco"),TEXT("Crest"),TEXT("Otter"),TEXT("Mint")};
@@ -543,9 +587,9 @@ void AArenaMode::UpdateTeamBots(float Dt)
             }
         }
         for(int32 Index=1;Index<=Count;++Index){
-            int32 Slot=Listen?0:Index;
+            int32 Slot=Listen?0:Benchmark?Index-1:Index;
             while(Listen && Players.ContainsByPredicate([Slot](const auto& Other){return Other->Slot==Slot;})) ++Slot;
-            const int Side=Listen?NextSide(CountSides(*this),HostSide):(Slot+HostSide)%2;
+            const int Side=SoloDM?-1:Listen?NextSide(CountSides(*this),HostSide):(Slot+HostSide)%2;
             const uint8 Duty=Crew?uint8(Slot/2):uint8(Slot==3 || (S.Defense && Slot==2));
             const bool Guard=Capture && Duty==Relay::Warden;
             auto* Bot=GetWorld()->SpawnActor<AArenaTeamController>();
@@ -558,7 +602,7 @@ void AArenaMode::UpdateTeamBots(float Dt)
             }
             FActorSpawnParameters Params;
             Params.SpawnCollisionHandlingOverride=ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
-            const FVector Start=Fortress?Fortress->Spawns[Side][(Slot/2)%Fortress->Spawns[Side].Num()]:Spawn;
+            const FVector Start=Fortress && !SoloDM?Fortress->Spawns[Side][(Slot/2)%Fortress->Spawns[Side].Num()]:Spawn;
             auto* P=GetWorld()->SpawnActor<AArenaRunner>(RunnerClass,Start,FRotator::ZeroRotator,Params);
             if(P) Bot->Possess(P);
             if(!P || Bot->GetPawn()!=P || !P->Scorecard() || P->Scorecard()->Team!=Side){
@@ -569,6 +613,7 @@ void AArenaMode::UpdateTeamBots(float Dt)
             }
             P->Slot=Slot;
             P->Volume=0;
+            if(SoloDM || Benchmark) P->Scorecard()->RookStyle=Index-1;
             if(Listen){
                 P->Scorecard()->RookStyle=Index-1;
                 P->Scorecard()->ForceNetUpdate();
@@ -577,6 +622,11 @@ void AArenaMode::UpdateTeamBots(float Dt)
             Players.Add(P);
             Record(TEXT("participant.join"),P,Side);
             ResetRunner(P);
+#if WITH_EDITOR
+            if(Deathmatch && !Listen)
+                UE_LOG(LogTemp,Display,TEXT("RIVAL runner id=%d slot=%d team=%d name=%s"),
+                    P->Scorecard()->GetPlayerId(),Slot,Side,*P->Scorecard()->GetPlayerName());
+#endif
             if(S.Relay) AssignRelayRole(*CastChecked<ARelayRunner>(P),Duty);
             if(Strafe) P->GetMesh()->PlayAnimation(Strafe,true);
             auto& Member=S.Members.AddDefaulted_GetRef();
@@ -585,7 +635,7 @@ void AArenaMode::UpdateTeamBots(float Dt)
             Member.Duty=Duty;
             Member.Last=P->GetActorLocation();
             Member.NextShot=.9f+.11f*Slot;
-            if(TeamDM) Member.Timing.Start(Seed,Slot);
+            if(Deathmatch) Member.Timing.Start(Seed,Slot);
         }
         UE_LOG(LogTemp,Display,TEXT("TEAMAI start map=%s mode=%s bots=%d nodes=%d defense=%d"),
             *Match->Layout,*Match->Playlist,S.Members.Num(),S.Graph.Nodes.Num(),S.Defense);
@@ -688,26 +738,27 @@ void AArenaMode::UpdateTeamBots(float Dt)
             P->StopJumping();
             if(RelayPawn && RelayPawn->RelayRole!=Member.Duty) AssignRelayRole(*RelayPawn,Member.Duty);
         }
-        const int Side=P->Scorecard()->Team, Enemy=1-Side;
+        // In FFA, alternate patrol directions only. Identity determines rivalry.
+        const int Side=SoloDM?P->Slot%2:P->Scorecard()->Team, Enemy=1-Side;
         const FVector At=P->GetActorLocation();
         const int32 Thief=Capture?Match->Flags[Side].Carrier:-1;
         const bool Carrying=Capture && Match->Flags[Enemy].Carrier==P->Scorecard()->GetPlayerId();
         const bool Recover=Capture && !Match->Flags[Side].Home() && (Member.Guard || !Carrying);
         const bool Engage=!S.Test || !Capture || (S.Defense && Member.Guard && Thief>=0);
         if((Member.Scan-=Dt)<=0){
-            Member.Scan=TeamDM?Member.Timing.Scan(bHard):Full?.16f:.095f;
-            auto* Target=Engage?VisibleEnemy(*this,P,Side,Thief):nullptr;
+            Member.Scan=Deathmatch?Member.Timing.Scan(bHard):Full?.16f:.095f;
+            auto* Target=Engage?VisibleEnemy(*this,P,Thief):nullptr;
             if(RelayPawn) RelaySupport(*this,Member,*RelayPawn,Target!=nullptr,Recover);
             if(Full && Target) Member.LastSight=Target->GetActorLocation();
             if(Target!=Member.Focus.Get()){
                 Member.Focus=Target;
-                const float Reaction=TeamDM?Member.Timing.React(bHard):
+                const float Reaction=Deathmatch?Member.Timing.React(bHard):
                     Full?.42f+.035f*Member.Duty:((Salt || Ice)?.52f:.22f)+P->Slot*.038f;
                 Member.NextShot=FMath::Max(Member.NextShot,S.Defense?.085f:Reaction);
             }
         }
         auto* Target=Member.Focus.Get();
-        if(!Engage || (Target && (Target->Health<=0 || !Target->Scorecard() || Target->Scorecard()->Team==Side))) Target=nullptr;
+        if(!Engage || !Rival(*this,P,Target)) Target=nullptr;
         FVector Goal;
         bool Hold=false;
         if(Salt){
@@ -748,7 +799,7 @@ void AArenaMode::UpdateTeamBots(float Dt)
                 const FVector Forward=(Target->GetActorLocation()-At).GetSafeNormal2D();
                 if(FVector::Dist2D(At,Target->GetActorLocation())<900){
                     Goal=At-FVector(0,0,88)+FVector(-Forward.Y,Forward.X,0)*FMath::Sin(S.Time*2.3+P->Slot)*165.;
-                }
+                }else if(SoloDM) Goal=Target->GetActorLocation()-FVector(0,0,88);
             }
         }
         if(!Hold){
@@ -813,8 +864,9 @@ void AArenaMode::UpdateTeamBots(float Dt)
             if(Target->Health<Before) ++S.Contacts;
             // This schedules the bot's next attempt. ServerPulse still owns
             // the equipment cooldown, inventory validation and charge spend.
-            Member.NextShot=TeamDM?Member.Timing.Followup(bHard):Full?(Counter?.88f:.64f+.025f*Member.Duty):
+            Member.NextShot=Deathmatch?Member.Timing.Followup(bHard):Full?(Counter?.88f:.64f+.025f*Member.Duty):
                 (Prism || Member.Guard || Counter || Match->BeamGame())?.68f:.38f+P->Slot*.032f;
+            if(Deathmatch && Match->Winner>=0) return;
         }
         if(S.Test && S.Time>=S.NextLog){
             UE_LOG(LogTemp,Display,TEXT("TEAMAI slot=%d at=%s goal=%s remaining=%d recoveries=%d hp=%d"),

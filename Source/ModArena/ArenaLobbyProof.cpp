@@ -111,8 +111,8 @@ void AArenaMode::CheckLobby(float Dt)
     case 19: if(P->GoalChoice==1) Next(FKey(),4);break;
     case 20: case 21: case 22: case 23: Next(EKeys::Up); break;
     case 24: Next(EKeys::Enter); break;
-    case 25: if(!Match->bLobbyOpen && Match->Warmup>0 && Match->Rules.Goal==1 && !Match->BotCards.IsEmpty()) Next(FKey(),5); break;
-    case 26: if(Match->Elapsed>.5f && Match->Winner<0) Next(FKey(),6); break;
+    case 25: if(!Match->bLobbyOpen && Match->Warmup>0 && Match->Rules.Goal==1 && Match->BotCards.IsEmpty() && Match->PlayerArray.Num()==1) Next(FKey(),5); break;
+    case 26: if(Match->Elapsed>.5f && Match->Winner<0 && TeamBots && Match->PlayerArray.Num()==5) Next(FKey(),6); break;
     case 27: Next(EKeys::Tab); break;
     case 28: Award(P); Next(); break;
     case 29: if(P->bResultsFocus && Match->Winner==P->Scorecard()->GetPlayerId()) Next(FKey(),7);break;

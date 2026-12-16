@@ -4,7 +4,9 @@
 [CmdletBinding()]
 param(
     [Parameter(Mandatory)][ValidatePattern('^\d{8}-\d{6}-\d+\z')][string]$ReviewRun,
+    [ValidatePattern('^\d{8}-\d{6}-\d+\z')][string]$ReferenceRun,
     [switch]$AsObject,
+    [switch]$Partial,
     [switch]$SelfTest
 )
 $ErrorActionPreference='Stop'
@@ -13,14 +15,16 @@ $root=Join-Path (Split-Path $PSScriptRoot -Parent) "Saved\BotSupplies\$ReviewRun
 
 function Read-BotOpening($game,$events){
     $team=$game.mode -eq 'TDM'
-    $players=@{}; $scores=@{}
+    $runners='activeOnly' -in $game.PSObject.Properties.Name
+    $activeOnly=$runners -and $game.activeOnly
+    $players=@{}; $scores=@{}; $actors=@{}
     $prism=$null; $first=$null; $win=$null
     $human=@($events|Where-Object {$_.event -eq 'participant.join' -and $_.actor -lt 10001})
-    if($human.Count -ne 1){throw 'Expected one local contestant'}
-    $local=[string]$human[0].actor
+    if($human.Count -ne [int](!$activeOnly)){throw 'Unexpected local contestant count'}
+    $local=if($activeOnly){'observer'}else{[string]$human[0].actor}
     $seq=0; $lastMs=0; $minDamageMs=[int]::MaxValue; $minReturnMs=[int]::MaxValue
     $points=0; $idleDeaths=0; $adjacentPrism=0; $upgraded=0; $prismUses=0
-    $rosterSize=if($team){4}else{5}
+    $rosterSize=if($team -or $activeOnly){4}else{5}
     foreach($e in $events){
         $id=[string]$e.actor
         $prev=if($seq){$events[$seq-1]}
@@ -35,11 +39,14 @@ function Read-BotOpening($game,$events){
         if($prev -and $prev.event -eq 'score.deaths' -and $e.event -ne 'score.frags'){throw "Orphan death at $seq"}
         if($team -and $prev -and $prev.event -eq 'score.frags' -and $e.event -ne 'score.team'){throw "Missing team point at $seq"}
         if($e.event -eq 'participant.join'){
-            if($players.ContainsKey($id) -or ($team -and $e.value -notin 0,1)){throw "Invalid join at $seq"}
+            if($players.ContainsKey($id) -or ($team -and $e.value -notin 0,1) -or
+               ($runners -and ($e.actor -lt 0 -or $e.actor -gt 10004 -or (!$team -and $e.value -ne -1)))){
+                throw "Invalid join at $seq"
+            }
             $players[$id]=@{side=$(if($team){[string]$e.value}else{$id});life=0;health=0;deaths=0;frags=0}
         }
         # Snapshot DM opponents have a spawn event and no player-state join.
-        if(!$team -and $e.event -eq 'participant.spawn' -and !$players.ContainsKey($id) -and $e.actor -ge 10001){
+        if(!$team -and !$runners -and $e.event -eq 'participant.spawn' -and !$players.ContainsKey($id) -and $e.actor -ge 10001){
             $players[$id]=@{side=$id;life=0;health=0;deaths=0;frags=0}
         }
         $p=$players[$id]
@@ -72,6 +79,7 @@ function Read-BotOpening($game,$events){
             }
             'gear.use' {
                 if($id -eq $local -or $p.health -le 0 -or $e.value -notin 0..8){throw "Invalid action in idle fixture at $seq"}
+                $actors[$id]=$true
                 if($e.value -eq 7){
                     if(!$p.hasPrism){throw "Unowned Prism at $seq"}
                     ++$prismUses
@@ -128,6 +136,8 @@ function Read-BotOpening($game,$events){
         throw 'Telemetry disagrees with opening, roster, item totals or result'
     }
     if($team -and @($players.Values|Where-Object side -eq '0').Count -ne 2){throw 'Unbalanced team roster'}
+    if($activeOnly -and $actors.Count -ne 4){throw 'An active contestant never used an item'}
+    if(@($game.scores.PSObject.Properties.Name).Count -ne $scores.Count){throw 'Incorrect number of scores'}
     $winner=$players[[string]$win.actor].side
     $runnerUp=0
     foreach($side in $scores.Keys){
@@ -135,7 +145,11 @@ function Read-BotOpening($game,$events){
         if($side -ne $winner){$runnerUp=[Math]::Max($runnerUp,[int]$scores[$side])}
     }
     if($runnerUp -ge 10){throw 'Two winners'}
+    if($runners -and ($idleDeaths -ne $game.humanDeaths -or $points-$idleDeaths -ne $game.botDeaths -or
+        !$game.botDeaths -or $minReturnMs -eq [int]::MaxValue)){throw 'Missing runner contest or fresh lives'}
     [pscustomobject]@{
+        ActiveOnly=$activeOnly; WinnerSide=$winner; ScoringSides=@($scores.Values|Where-Object {$_ -gt 0}).Count
+        Scores=$game.scores; WinnerActor=$win.actor; Lives=$game.lives; Grants=$game.grants
         Mode=$game.mode; Map=$game.map; Seed=$game.seed; Difficulty=$game.difficulty; Session=$game.session
         OpeningMs=$first.ms; WinnerMs=$win.ms; Points=$points; IdleDeaths=$idleDeaths; RunnerUp=$runnerUp
         FirstActor=$first.actor; FirstVictim=$first.victim; FirstVictimIdle=([string]$first.victim -eq $local)
@@ -154,6 +168,13 @@ function Test-OpeningRejections($game,$events){
     $kill=@($events|Where-Object event -eq score.frags)[0]
     $teamPoint=$events[$kill.seq]
     $winner=$events[-2]
+    $joins=@($events|Where-Object event -eq 'participant.join')
+    try{
+        $joins[1].event='mod.active'
+        $null=Read-BotOpening $game $events
+        throw 'Missed missing participant'
+    }catch{if(!$_.Exception.Message.StartsWith('Unknown contestant')){throw}}
+    finally{$joins[1].event='participant.join'}
     # Keep event order intact while moving the first impact into the first
     # 500 ms, before spawn protection should expire. Restore all timestamps.
     $head=$events[0..($hit.seq-1)]
@@ -181,9 +202,9 @@ function Test-OpeningRejections($game,$events){
 }
 
 $games=@(Get-Content -Raw -LiteralPath "$root\Results.json"|ConvertFrom-Json|Where-Object case -like 'Match-*')
-if($games.Count -lt 24 -or $games.Count%12){throw 'Expected a complete Matches suite for at least two seeds'}
+if(!$games.Count -or (!$Partial -and ($games.Count -lt 24 -or $games.Count%12))){throw 'Expected a complete Matches suite for at least two seeds'}
 $seeds=@($games.seed|Sort-Object -Unique)
-if($games.Count -ne 12*$seeds.Count){throw 'Each seed requires 12 distinct match cases'}
+if(!$Partial -and $games.Count -ne 12*$seeds.Count){throw 'Each seed requires 12 distinct match cases'}
 $builds=@($games.sha256|Select-Object -Unique)
 if($builds.Count -ne 1 -or $builds[0] -notmatch '^[a-fA-F0-9]{64}$'){throw 'Expected one editor build'}
 $matrix=@{}; $seen=@{}; $tested=$false
@@ -198,7 +219,24 @@ $matchesByCase=foreach($game in $games){
     $seen[$game.session]=$true
     $log=Get-Content -LiteralPath "$root\$name\Game.log" -Raw
     $events=@(Get-Content -LiteralPath "$root\$name\Saved\Stats\$($game.session).jsonl"|ConvertFrom-Json)
-    $cmd=[regex]::Match($log,'LogInit: Command Line: (.*)').Groups[1].Value
+    $cmd=[regex]::Match($log,'LogInit: Command Line: (.*)').Groups[1].Value.Trim()
+    $runners='activeOnly' -in $game.PSObject.Properties.Name
+    $activeOnly=$runners -and $game.activeOnly
+    if(('-ActiveBotMatch' -in $cmd.Split(' ')) -ne $activeOnly -or
+       ($activeOnly -and (!$log.Contains('RIVAL observer unpossessed=1 spectator=1') -or
+           !$log.Contains('RIVAL complete players=4 observer=1 winner=')))){throw "Invalid benchmark observer for $name"}
+    if($runners){
+        if($game.runnerCount -ne 4 -or '-RunnerMatchProof' -notin $cmd.Split(' ') -or
+           [regex]::Matches($log,'RIVAL runner id=').Count -ne 4){throw "Missing runner proof for $name"}
+        foreach($id in 10001..10004){
+            $slot=$id-10000-[int]$activeOnly
+            $side=if($game.mode -eq 'TDM'){$slot%2}else{-1}
+            if(!$log.Contains("RIVAL runner id=$id slot=$slot team=$side name=") -or
+               @($events|Where-Object {$_.event -eq 'participant.join' -and $_.actor -eq $id -and $_.value -eq $side}).Count -ne 1){
+                throw "Missing or inconsistent runner $id for $name"
+            }
+        }
+    }
     if(!$cmd.Contains("?Arena=$($game.map)?Mode=$($game.mode)?Difficulty=$($game.difficulty)?Front=Match?Target=10?TimeLimit=600") -or
        "-BotSeed=$($game.seed)" -notin $cmd.Split(' ') -or !$cmd.Contains('-UseFixedTimeStep -FPS=60 ') -or
        !$log.Contains("STATS session=$($game.session)") -or !$log.Contains("STATS finished events=$($events.Count) dropped=0")){
@@ -213,22 +251,53 @@ $matchesByCase=foreach($game in $games){
     }catch{throw "$name $($_.Exception.Message)"}
     $matrix[$name]
 }
+if(@($matchesByCase.ActiveOnly|Select-Object -Unique).Count -ne 1){throw 'Cannot compare different roster types'}
+if(!$Partial -and $matchesByCase[0].ActiveOnly){
+    foreach($mode in 'DM','TDM'){
+        $contests=@($matchesByCase|Where-Object {$_.Mode -eq $mode -and $_.ScoringSides -ge 2})
+        if(!$contests.Count){throw "No reciprocal scoring in $mode"}
+    }
+}
 $pairs=foreach($seed in $seeds){foreach($mode in 'DM','TDM'){foreach($map in 'Foundry','PumpHouse','Spillway'){
     $normal=$matrix["Match-$map-$mode-Normal-$seed"]
     $hard=$matrix["Match-$map-$mode-Hard-$seed"]
-    if(!$normal -or !$hard){throw "Missing paired games for $map $mode $seed"}
+    if(!$normal -or !$hard){
+        if($Partial){continue}
+        throw "Missing paired games for $map $mode $seed"
+    }
     [pscustomobject]@{Mode=$mode;Map=$map;Seed=$seed;OpeningDeltaMs=$hard.OpeningMs-$normal.OpeningMs
         WinDeltaMs=$hard.WinnerMs-$normal.WinnerMs;UpgradedDelta=$hard.Upgraded-$normal.Upgraded
         PrismUseDelta=$hard.PrismUses-$normal.PrismUses;IdleDeathDelta=$hard.IdleDeaths-$normal.IdleDeaths}
 }}}
+$comparison=@()
+if($ReferenceRun){
+    if($ReferenceRun -eq $ReviewRun){throw 'Choose a separate reference run'}
+    $baseline=& $PSCommandPath -ReviewRun $ReferenceRun -Partial -AsObject
+    $comparison=@(foreach($current in $matchesByCase){
+        $same=@($baseline.Games|Where-Object {$_.Mode -eq $current.Mode -and $_.Map -eq $current.Map -and
+            $_.Difficulty -eq $current.Difficulty -and $_.Seed -eq $current.Seed})
+        if($same.Count -ne 1 -or $same[0].Session -eq $current.Session){throw "No independent reference for $($current.Session)"}
+        $old=$same[0]
+        [pscustomobject]@{Mode=$current.Mode; Map=$current.Map; Seed=$current.Seed; Difficulty=$current.Difficulty
+            OpeningDeltaMs=$current.OpeningMs-$old.OpeningMs; WinDeltaMs=$current.WinnerMs-$old.WinnerMs
+            IdleDeathDelta=$current.IdleDeaths-$old.IdleDeaths; FirstSlot=$current.FirstSlot; PreviousSlot=$old.FirstSlot
+            ReferenceActive=$old.ActiveOnly; CurrentActive=$current.ActiveOnly}
+    })
+}
 if($AsObject){
-    return [pscustomobject]@{Run=$ReviewRun;Build=$builds[0];Games=$matchesByCase;HardMinusNormal=$pairs;SelfTest=$tested}
+    return [pscustomobject]@{Run=$ReviewRun;Build=$builds[0];Games=@($matchesByCase);HardMinusNormal=@($pairs)
+        ReferenceRun=$ReferenceRun;AgainstReference=$comparison;SelfTest=$tested}
 }
 "Passed $($matchesByCase.Count) matches on $($builds[0]). Deltas are Hard minus Normal."
-if($tested){'Rejected early damage, invalid debit, same-side frag, wrong team scorer and premature win in memory.'}
+if($tested){'Rejected missing participant, early damage, invalid debit, same-side frag, wrong team scorer and premature win in memory.'}
 $pairs|Format-Table -AutoSize
+if($comparison.Count){
+    "Current minus $ReferenceRun. Changes in roster or build may affect the result."
+    $comparison|Format-Table Mode,Map,Seed,Difficulty,OpeningDeltaMs,WinDeltaMs,IdleDeathDelta,FirstSlot,PreviousSlot
+}
 foreach($mode in 'DM','TDM'){
     $rows=@($matchesByCase|Where-Object Mode -eq $mode)
+    if(!$rows.Count){continue}
     $openings=@($rows|Where-Object AdjacentPrismOpener).Count
     $points=($rows.Points|Measure-Object -Sum).Sum
     $idle=($rows.IdleDeaths|Measure-Object -Sum).Sum

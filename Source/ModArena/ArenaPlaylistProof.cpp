@@ -85,7 +85,7 @@ struct FJourney
            S.Rules.Title!=(Mode==7?TEXT("SURGE"):TEXT("FOUNDRY")) || S.Rules.Switches!=(Mode==7?2:0)) return false;
         if(S.Flags.Num()!=(Playlist=="CTF"?2:0)) return false;
         for(const FArenaFlag& Flag:S.Flags) if(!Flag.Home()) return false;
-        if(S.TeamGame()!=S.BotCards.IsEmpty()) return false;
+        if((S.TeamGame() || Mode==0)!=S.BotCards.IsEmpty()) return false;
         for(const FIntPoint& Card:S.BotCards) if(Card!=FIntPoint::ZeroValue) return false;
         if(Mode==6){
             const auto* Salt=Cast<ASaltRunState>(&S);
@@ -148,6 +148,18 @@ struct FJourney
                         ++Teams[Card->Team];
                     }
                     if(Teams[0]!=2 || Teams[1]!=2) return Fail(TEXT("unbalanced"));
+                }else if(Mode==0){
+                    if(!S.BotCards.IsEmpty() || !S.Snapshot.IsEmpty() || S.PlayerArray.Num()!=5)
+                        return Fail(TEXT("missing DM runners"));
+                    TSet<int32> Seen;
+                    for(const auto& Base:S.PlayerArray){
+                        auto* Card=Cast<AArenaPlayer>(Base.Get());
+                        if(!Card || Card->Team!=-1 || Card->IsOnlyASpectator() || !Cast<AArenaRunner>(Card->GetPawn()) ||
+                           Card->IsABot()!=(Card!=P->Scorecard()) || Seen.Contains(Card->GetPlayerId()) ||
+                           (Card->IsABot() && (Card->GetPlayerId()<10001 || Card->GetPlayerId()>10004)))
+                            return Fail(TEXT("invalid DM roster"));
+                        Seen.Add(Card->GetPlayerId());
+                    }
                 }else if(S.BotCards.Num()!=S.Opponents.Num() || S.BotCards.IsEmpty()) return Fail(TEXT("missing opponents"));
                 SawRoster=true;
             }

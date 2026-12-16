@@ -145,6 +145,11 @@ void AArenaMode::BeginPlay()
     Match->bFromLobby=Match->bLobbyOpen || Front=="Match" || GetClass()->GetName()=="CircuitMode";
     if(Setup) Match->FreeRun=true;
     ConfigureMatch();
+    if(ArenaTeams::SoloDeathmatch(*this)){
+        bool Invalid=false;
+        Match->BotSlots=ArenaLimits::Read(OptionsString,TEXT("BotSlots"),ArenaTeams::MaxBots,ArenaTeams::MaxBots,Invalid);
+        if(Invalid) Match->Notice=TEXT("Invalid rival count. Using four bots.");
+    }
     if(ArenaTeams::Hosted(*this)){
         bool Invalid=false;
         Match->BotSlots=ArenaLimits::Read(OptionsString,TEXT("BotSlots"),0,ArenaTeams::MaxBots,Invalid);
@@ -210,7 +215,9 @@ void AArenaMode::BuildRoom_Implementation()
     Spawn=Match->Spawn;
     Pads=Match->Pads;
     HealthItem=Match->HealthItem;
-    for(const FVector& P:Match->Opponents) AddOpponent(P);
+    // The FFA runner roster uses these authored starts on the first live tick.
+    if(!ArenaTeams::SoloDeathmatch(*this))
+        for(const FVector& P:Match->Opponents) AddOpponent(P);
 }
 
 void AArenaState::AddOpponent(FVector Start)

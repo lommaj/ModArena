@@ -2,6 +2,7 @@
 #include "ArenaGear.h"
 #include "ArenaCatalog.h"
 #include "ArenaOpponent.h"
+#include "ArenaTeamBots.h"
 #include "ArenaReflex.h"
 #include "GoreLab.h"
 #include "Animation/AnimSequence.h"
@@ -394,6 +395,25 @@ void AArenaMode::Tick(float Dt)
     if(FParse::Param(FCommandLine::Get(),TEXT("MatchClockProof"))) CheckMatchClock(Dt);
     if(FParse::Param(FCommandLine::Get(),TEXT("MatchFeedProof"))) CheckMatchFeed(Dt);
     if(FParse::Param(FCommandLine::Get(),TEXT("BotSupplyProof"))) CheckBotSupply();
+    if(GetNetMode()==NM_Standalone && FParse::Param(FCommandLine::Get(),TEXT("RunnerMatchProof")) &&
+       Match->Elapsed>.1f && (Match->Winner>=0 || (!Match->BotSlots && Match->Elapsed>=6.f))){
+        const bool Active=ArenaTeams::ActiveBenchmark(*this);
+        auto* PC=GetWorld()->GetFirstPlayerController();
+        auto* Card=PC?PC->GetPlayerState<AArenaPlayer>():nullptr;
+        const bool Observer=Card && Card->IsOnlyASpectator() && !PC->GetPawn();
+        if(!Card || Active!=Observer || (!Active && !PC->GetPawn()) || !Match->BotCards.IsEmpty() ||
+           !Bots.IsEmpty() || !Guides.IsEmpty() || Players.ContainsByPredicate([](const auto& P){
+               return !IsValid(P.Get()) || !P->GetController() || !P->Scorecard() ||
+                   P->Scorecard()->IsOnlyASpectator() || P->Scorecard()->GetPawn()!=P.Get();
+           })){
+            UE_LOG(LogTemp,Error,TEXT("RIVAL invalid final roster"));
+        }else{
+            UE_LOG(LogTemp,Display,TEXT("RIVAL complete players=%d observer=%d winner=%d"),
+                Players.Num(),int32(Observer),Match->Winner);
+        }
+        FPlatformMisc::RequestExit(false);
+        return;
+    }
 #endif
     if(Players.RemoveAll([](const auto& P){return !IsValid(P.Get()) || !P->GetController();})){
         NotifyRosterChange(false);
@@ -425,9 +445,15 @@ void AArenaMode::Tick(float Dt)
     if(bNetProof) NetProof(Dt);
     if(!Match->bFromLobby && !bNetProof && GetNetMode()!=NM_Standalone && HostLimit<=0 && Match->Winner>=0 &&
        Match->Playlist=="DM" && !Match->BotCards.IsEmpty() && (ResultsDelay+=Dt)>=8.f) RestartDeathmatch();
-    if(Players.IsEmpty()) return;
+    if(Players.IsEmpty()){
+#if WITH_EDITOR
+        if(!ArenaTeams::ActiveBenchmark(*this)) return;
+#else
+        return;
+#endif
+    }
 #if !UE_BUILD_SHIPPING && !UE_SERVER
-    if(GetNetMode()==NM_Standalone) ArenaReflex::Check(Players[0]);
+    if(!Players.IsEmpty() && GetNetMode()==NM_Standalone) ArenaReflex::Check(Players[0]);
 #endif
     if(TrailTime>0 && (TrailTime-=Dt)<=0 && Trail) Trail->SetVisibility(false);
     if(CourseTest && Runner){ RunCourse(Dt); return; }
@@ -451,7 +477,8 @@ void AArenaMode::Tick(float Dt)
     Match->Elapsed+=Dt;
     ResolveDeadline();
     if(Match->Winner>=0) return;
-    if(!Match->FreeRun && Match->TeamGame()) UpdateTeamBots(Dt);
+    if(!Match->FreeRun && (Match->TeamGame() || ArenaTeams::SoloDeathmatch(*this))) UpdateTeamBots(Dt);
+    if(Match->Winner>=0) return;
     AdvanceMode(Dt);
     if(Match->FreezeGame()) UpdateFrozen(Dt);
     UpdateObjectives(Dt);

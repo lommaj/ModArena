@@ -62,7 +62,8 @@ bool Eligible(const AArenaRunner* Hero,const AArenaState* S)
 {
     return Hero && Hero->Health>0 && !Hero->Frozen && Hero->Scorecard() && !Hero->Scorecard()->IsOnlyASpectator() &&
         Enabled(S) && S->Warmup<=0 && (Hero->IsPlayerControlled() ||
-        (S->TeamGame() && Hero->GetController() && Hero->Scorecard()->IsABot()));
+        (Hero->GetController() && Hero->Scorecard()->IsABot() && (S->TeamGame() ||
+         (S->Playlist=="DM" && S->GameModeClass==AArenaMode::StaticClass() && S->GetNetMode()==NM_Standalone))));
 }
 
 int32 Recharge(FArenaGearState& Bag)

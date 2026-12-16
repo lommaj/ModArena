@@ -10,7 +10,7 @@
 #include "Misc/Paths.h"
 #include "ProceduralMeshComponent.h"
 
-// Validate the actual server inventories, including the independent DM bot bags.
+// Validate the actual server inventories, including each DM runner's own bag.
 // The explicit parameter keeps this independent of the runtime filter under test.
 bool UArenaGearPool::VerifyPack(const AArenaState& S,AArenaRunner& Hero,int32 Mask,bool FirstFrame) const
 {
@@ -28,11 +28,25 @@ bool UArenaGearPool::VerifyPack(const AArenaState& S,AArenaRunner& Hero,int32 Ma
         for(int32 I=1;I<9;++I) if(!(Mask&(1<<I)) && Bag.Charge[I]) return false;
         return true;
     };
-    for(const auto& Bot:Mode->Stats) if(!Valid(Bot.Bag)) return false;
+    if(S.Playlist=="DM" && (!Mode->Stats.IsEmpty() || !S.BotCards.IsEmpty() || Mode->Players.Num()!=5 ||
+        Mode->Players.ContainsByPredicate([&Hero](const auto& Pawn){
+            return !Pawn || !Pawn->Scorecard() || Pawn->Scorecard()->IsABot()!=(Pawn.Get()!=&Hero);
+        }))) return false;
+    static bool TookAllowedItem=false;
+    if(FirstFrame) TookAllowedItem=false;
     for(AArenaRunner* Pawn:Mode->Players){
-        const auto* Kit=Pawn?Pawn->FindComponentByClass<UArenaGear>():nullptr;
+        auto* Kit=Pawn?Pawn->FindComponentByClass<UArenaGear>():nullptr;
         if(!Kit || !Valid(Kit->Inventory) || Kit->Equipped!=Kit->Inventory.Selected) return false;
+        if(Mask==7 && S.Playlist=="DM" && Pawn!=&Hero){
+            if(FirstFrame && (Kit->Grant(8) || Kit->Charges(8)!=0)) return false;
+            if(!TookAllowedItem && (Kit->Inventory.Owned&6)){
+                TookAllowedItem=true;
+                UE_LOG(LogTemp,Display,TEXT("PACK rival pickup id=%d owned=%d mask=7"),
+                    Pawn->Scorecard()->GetPlayerId(),int32(Kit->Inventory.Owned));
+            }
+        }
     }
+    if(S.Playlist=="DM" && Mask==7 && S.Elapsed>=36.f && !TookAllowedItem) return false;
     if(FirstFrame){
         if(Available!=(Mask&~1) || !bArmorAvailable) return false;
         // A direct grant must obey the same policy as touching a pickup.

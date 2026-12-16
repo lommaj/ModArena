@@ -92,14 +92,14 @@ FString AArenaMode::PracticeDifficultyLabel() const
 {
     if(GetNetMode()!=NM_Standalone) return TEXT("Host managed");
     if(!Match || (Match->FreeRun && !Match->bLobbyOpen)) return TEXT("Off");
-    if(Bots.IsEmpty() && !Match->bLobbyOpen && !(TeamBots && Match->Playlist=="TDM")) return TEXT("Mode default");
+    if(Bots.IsEmpty() && !Match->bLobbyOpen && !(TeamBots && (Match->Playlist=="TDM" || Match->Playlist=="DM"))) return TEXT("Mode default");
     return bHard?TEXT("Hard"):TEXT("Normal");
 }
 
 void AArenaMode::TogglePracticeDifficulty()
 {
     if(GetNetMode()!=NM_Standalone || !Match || (Match->FreeRun && !Match->bLobbyOpen)) return;
-    if(Bots.IsEmpty() && !Match->bLobbyOpen && !(TeamBots && Match->Playlist=="TDM")) return;
+    if(Bots.IsEmpty() && !Match->bLobbyOpen && !(TeamBots && (Match->Playlist=="TDM" || Match->Playlist=="DM"))) return;
     bHard=!bHard;
     if(auto* Instance=GetGameInstance<UArenaInstance>()) Instance->HardPractice=bHard;
     for(auto& Guide:Guides) if(Guide) Guide->GetCharacterMovement()->MaxWalkSpeed=GuidePace();

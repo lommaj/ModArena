@@ -1,8 +1,9 @@
 #requires -Version 7.4
-# Fixtures run by default. Matches lets idle-user DM/TDM games run normally.
+# Fixtures run by default. Matches keeps the local player idle. Rivals
+# exercises 0/1/4 solo DM opponents. Active uses four bots without a human pawn.
 [CmdletBinding()]
 param(
-    [ValidateSet('Fixtures','Matches','Fortress','All')][string]$Suite='Fixtures',
+    [ValidateSet('Fixtures','Matches','Fortress','Active','Rivals','All')][string]$Suite='Fixtures',
     [ValidateSet('Foundry','PumpHouse','Spillway')][string[]]$Maps=@('Foundry','PumpHouse','Spillway'),
     [ValidateSet('DM','TDM')][string[]]$Modes=@('DM','TDM'),
     [ValidateSet('Normal','Hard')][string[]]$Difficulty=@('Normal'),
@@ -220,12 +221,72 @@ function Read-FortressRun([string]$source){
     }}
     $results|ConvertTo-Json -Depth 5 -AsArray|Set-Content -LiteralPath "$folder\Results.json"
 }
+function Confirm-RunnerRoster($row,$events,[string]$text,[string]$kind){
+    $activeOnly=$Suite -eq 'Active'
+    $team=$row.mode -eq 'TDM'
+    $count=switch($kind){'Empty'{0} 'Duel'{1} default{4}}
+    $joins=@($events|Where-Object event -eq 'participant.join')
+    $humans=@($joins|Where-Object actor -lt 10001)
+    $slots=$count+[int](!$activeOnly)
+    if($joins.Count -ne $slots -or $humans.Count -ne [int](!$activeOnly) -or
+       [regex]::Matches($text,'RIVAL runner id=').Count -ne $count -or
+       $text.Contains('RIVAL observer unpossessed=1 spectator=1') -ne $activeOnly -or
+       'participant.leave' -in $events.event){throw 'Unexpected roster or local player'}
+    $expected=@{}
+    foreach($entry in $joins){
+        $id=[int]$entry.actor
+        if($expected.ContainsKey($id) -or $id -lt 0){throw 'Duplicate or invalid participant'}
+        $expected[$id]=$entry.value
+        if($id -lt 10001){
+            if($entry.value -ne -1){throw 'Human has a team in solo deathmatch'}
+            continue
+        }
+        $slot=$id-10000-[int]$activeOnly
+        $teamId=if($team){$slot%2}else{-1}
+        if($id -gt 10000+$count -or $entry.value -ne $teamId -or
+           !$text.Contains("RIVAL runner id=$id slot=$slot team=$teamId name=")){throw "Incorrect runner identity or team $id"}
+    }
+    $spawns=@($events|Where-Object event -eq 'participant.spawn')
+    if(@($spawns.actor|Select-Object -Unique).Count -ne $slots -or
+       @($spawns|Where-Object {!$expected.ContainsKey([int]$_.actor)}).Count){throw 'Missing or stale runner spawn'}
+    $wins=@($events|Where-Object event -eq 'round.win')
+    $winner=-1
+    if($count){
+        if($wins.Count -ne 1 -or $wins[0].actor -notin $joins.actor -or $wins[0].actor -lt 10001){throw 'No identifiable winner'}
+        $row.winMs=$wins[0].ms
+        $row.winner=$wins[0].actor
+        $winner=if($team){$expected[[int]$wins[0].actor]}else{$wins[0].actor}
+    }
+    if(!$text.Contains("RIVAL complete players=$slots observer=$([int]$activeOnly) winner=$winner")){throw 'Incorrect final roster or winner'}
+    if($kind -eq 'Empty'){
+        if($events[-1].ms -lt 6000 -or $spawns.Count -ne 1 -or
+            @($events|Where-Object {$_.event -in 'gear.use','impact.damage','score.deaths','score.frags','round.win'}).Count){
+            throw 'Human-only game was not empty'
+        }
+    }elseif($kind -eq 'Duel'){
+        $deaths=@($events|Where-Object event -eq 'score.deaths')
+        $frags=@($events|Where-Object event -eq 'score.frags')
+        if($deaths.Count -ne 1 -or $deaths[0].actor -ne $humans[0].actor -or $deaths[0].value -ne 1 -or
+           $frags.Count -ne 1 -or $frags[0].actor -ne 10001 -or $frags[0].seq -ne 1+$deaths[0].seq -or
+           $frags[0].value -ne 1 -or $wins[0].value -ne 1 -or $wins[0].seq -ne 1+$frags[0].seq -or
+           $events[$deaths[0].seq-2].event -ne 'impact.damage' -or $events[$deaths[0].seq-2].actor -ne $deaths[0].actor){
+            throw 'Unmatched duel victory against the human'
+        }
+    }
+    $row.runnerCount=$count
+    $row.activeOnly=$activeOnly
+    $row.botDeaths=@($events|Where-Object {$_.event -eq 'score.deaths' -and $_.actor -ge 10001}).Count
+    $row.humanDeaths=@($events|Where-Object {$_.event -eq 'score.deaths' -and $_.actor -lt 10001}).Count
+}
 function Invoke-SupplyCheck([string]$Map,[string]$Mode,[string]$Kind,[string]$Level='Normal',[int]$Seed=7919){
     $label="$Kind-$Map-$Mode-$Level-$Seed"
     $dir=if($ReviewRun){"$source\$label"}else{(New-Item -ItemType Directory -Path "$folder\$label").FullName}
     $log="$dir\Game.log"
     $url="/Engine/Maps/Entry?game=/Script/ModArena.ArenaMode?Arena=$($Map)?Mode=$($Mode)?Difficulty=$($Level)?Front=Match?Target=10?TimeLimit=600"
+    if($Kind -eq 'Duel'){$url=$url.Replace('?Target=10','?Target=1')+'?BotSlots=1'}
+    if($Kind -eq 'Empty'){$url+='?BotSlots=0'}
     $opts=@("$root\ModArena.uproject",$url,'-game','-nullrhi','-NoShaderCompile','-NoLiveCoding',
+        '-NoMessaging','-DisablePlugins=ModelContextProtocol',
         '-MULTIHOME=127.0.0.1','-nosound','-NoSplash','-unattended','-nop4','-UseFixedTimeStep','-FPS=60',
         '-ini:EditorPerProjectUserSettings:[/Script/ModelContextProtocol.ModelContextProtocolSettings]:bAutoStartServer=False',
         "-BotSeed=$Seed","-UserDir=$dir","-AbsLog=$log")
@@ -233,6 +294,8 @@ function Invoke-SupplyCheck([string]$Map,[string]$Mode,[string]$Kind,[string]$Le
         $opts+=@('-ExecCmds=Automation RunTests ModArena.AI.SupplyRoutes+ModArena.AI.TeamTiming','-TestExit=Automation Test Queue Empty')
     }elseif($Kind -eq 'Fixture'){$opts+=@('-BotSupplyProof','-ArenaStats')}
     else{$opts+=@('-ArenaStats','-SECONDS=300')}
+    if($Suite -in 'Active','Rivals'){$opts+='-RunnerMatchProof'}
+    if($Suite -eq 'Active'){$opts+='-ActiveBotMatch'}
     $start=[Diagnostics.ProcessStartInfo]::new($exe)
     $start.WorkingDirectory=$root
     $start.UseShellExecute=$false
@@ -266,6 +329,7 @@ function Invoke-SupplyCheck([string]$Map,[string]$Mode,[string]$Kind,[string]$Le
                $events[0].event -ne 'round.open' -or $events[-1].event -ne 'round.close'){throw 'Incomplete event stream'}
             $row.session=$files[0].BaseName
             Read-SupplyLedger $events $row $row.session "$folder\$label-Lives.json"
+            if($Suite -in 'Active','Rivals'){Confirm-RunnerRoster $row $events $text $Kind}
             if($Kind -eq 'Fixture'){
                 if(!$text.Contains("BOTSUPPLY passed mode=$Mode map=$Map ")){throw 'Missing fixture completion'}
                 $grants=@($events|Where-Object event -eq 'pickup.gear')
@@ -289,7 +353,7 @@ function Invoke-SupplyCheck([string]$Map,[string]$Mode,[string]$Kind,[string]$Le
                 }
                 elseif($grants.Count -ne 2 -or $grants[0].value -ne 1 -or $grants[0].actor -ge 10001 -or
                          $grants[1].value -ne 8 -or $grants[1].actor -ne [int]::MaxValue){throw 'Unexpected contest outcome'}
-            }else{
+            }elseif($Kind -eq 'Match'){
                 $wins=@($events|Where-Object event -eq 'round.win')
                 if($wins.Count -ne 1 -or $wins[0].value -ne 10){throw 'Missing ten-point victory'}
                 $row.winMs=$wins[0].ms; $row.winner=$wins[0].actor
@@ -311,15 +375,23 @@ if($Suite -in 'All','Fixtures'){
     Invoke-SupplyCheck 'Foundry' 'TDM' 'Fixture'
     Invoke-SupplyCheck 'PumpHouse' 'INSTAGIB' 'Fixture'
 }
-if($Suite -in 'All','Matches'){
+if($Suite -in 'All','Matches','Active','Rivals'){
     if($ReviewRun){
-        $games=@($prior|Where-Object {$_.case -like 'Match-*'})
+        $games=@($prior|Where-Object {$_.case -like 'Match-*' -or ($Suite -eq 'Rivals' -and $_.case -match '^(Empty|Duel)-')})
         if(!$games.Count){throw 'No recorded matches'}
         foreach($g in $games){
             if($g.mode -notin 'DM','TDM' -or $g.map -notin 'PumpHouse','Foundry','Spillway' -or $g.difficulty -notin 'Normal','Hard'){
                 throw 'Invalid recorded match settings'
             }
-            Invoke-SupplyCheck $g.map $g.mode 'Match' $g.difficulty ([int]$g.seed)
+            Invoke-SupplyCheck $g.map $g.mode ($g.case.Split('-')[0]) $g.difficulty ([int]$g.seed)
+        }
+    }elseif($Suite -eq 'Rivals'){
+        foreach($map in $Maps){
+            Invoke-SupplyCheck $map 'DM' 'Empty'
+            Invoke-SupplyCheck $map 'DM' 'Duel'
+            foreach($level in $Difficulty){foreach($seed in $Seeds){
+                Invoke-SupplyCheck $map 'DM' 'Match' $level $seed
+            }}
         }
     }else{
         foreach($map in $Maps){foreach($mode in $Modes){foreach($level in $Difficulty){foreach($seed in $Seeds){
@@ -331,7 +403,7 @@ if($Suite -in 'All','Matches'){
         $opening=@($team|Where-Object lastSlotBeforeFirstFrag -eq 7).Count
         Write-Output "First scorer last used Prism in $opening of $($team.Count) team games. This does not establish cause."
         $baseline=@($team|Where-Object {$_.seed -eq 7919 -and $_.difficulty -eq 'Normal'})
-        if(@($baseline.map|Select-Object -Unique).Count -eq 3){
+        if($Suite -ne 'Active' -and @($baseline.map|Select-Object -Unique).Count -eq 3){
             Write-Output "Normal 7919 upgrades across three arenas: $(($baseline.upgraded|Measure-Object -Sum).Sum), baseline 51."
         }
     }
@@ -349,3 +421,16 @@ if($Suite -in 'All','Fortress'){
     Read-FortressRun $source
 }
 if('fail' -in $results.result){throw "Supply checks failed. See $folder"}
+if($Suite -in 'Active','Rivals'){
+    $run=if($ReviewRun){$ReviewRun}else{Split-Path $folder -Leaf}
+    $audit=& "$PSScriptRoot\TestBotOpenings.ps1" -ReviewRun $run -Partial -AsObject
+    if($Suite -eq 'Rivals'){
+        if($audit.Games.ActiveOnly -contains $true -or $audit.Games.Mode -contains 'TDM'){throw 'Incorrect Rivals lineup'}
+        foreach($map in ($audit.Games.Map|Sort-Object -Unique)){
+            foreach($kind in 'Duel','Empty'){
+                if(@($results|Where-Object case -like "$kind-$map-*").Count -ne 1){throw "Missing $kind on $map"}
+            }
+        }
+    }elseif($audit.Games.ActiveOnly -contains $false){throw 'Active games cannot include the local player'}
+    $audit.Games|Format-Table Mode,Map,Seed,Difficulty,OpeningMs,IdleDeaths,Points,RunnerUp,WinnerMs
+}
