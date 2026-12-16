@@ -30,6 +30,9 @@ public:
     inline static constexpr const TCHAR* CommunityUnavailable=TEXT("Community rules unavailable on this host.");
     bool bRelayCrew=false;
     bool bSaltSeries=false;
+    // Standalone only. Hosted rooms have an independent slot reservation.
+    int32 SoloRivals=4;
+    int32 SoloStartRound=0;
     int32 LobbyMode=0, LobbyMap=0, LobbyRules=0, LobbyBits=0, LobbyGoal=0, LobbyTime=2;
     static constexpr int32 ScaleRow=14;
     FString ScaleLabel() const;

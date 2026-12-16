@@ -81,10 +81,23 @@ Scores are in ascending actor ID order (10001 to 10004) in DM and team 0 then te
 
 Foundry deserves a route review. Bot 10004 claimed Prism at 333 ms and opened all four active DM matches there. In TDM player 10002 claimed Prism at 567 ms, opened all four and played on the winning side each time. Across the three arenas team 1 won eight games and team 0 won four. All four Pump House team matches ended 10–9. Two seeds alone do not establish a balance target.
 
+## Player-controlled duel and rematch
+
+In the Deathmatch lobby press G, move down four rows to Solo opponents and use Left or Right. The selector wraps from 0 through 4. One opponent starts a duel and zero starts a solo match with no rival. The Start label reflects the choice. Escape returns to setup. A new game session defaults to four. Rematch and return to setup retain the selection for this process. The value is independent of the host's reserved bot slots and does not change other modes.
+
+~~~powershell
+.\Tools\TestRunnerDuel.ps1 -SelfTest
+.\Tools\TestRunnerDuel.ps1 -ReviewRun 20261216-181019-28024 -SelfTest
+~~~
+
+The first command starts a headless editor and the second reads the saved run only. In Saved/RunnerDuel/20261216-181019-28024, editor module 0DABAEF0F60DE6E7C11298B257641F8E23D94833D6D6E77B9ADE71A4B6D7A890, the proof used ordinary key presses to select Foundry, a one-point limit and a duel. It checked counts 4, 3, 2, 1, 0, 4, 0, 1, plus the separate hosted URL retaining four slots. It sent movement keys, mouse deltas and a secondary action through the local player controller. It reads the rival's position to choose test inputs. It never relocates either player or writes aim, health, protection, inventory or score.
+
+Both matches started with a clean countdown, one rival and no points. Local players 257 and 258 each moved 264.8 cm, received 90 mouse-axis inputs and won with one click at 1,100 ms. Both 15-event streams recorded the player's starter action, 100 damage to rival 10001, one death, one point, the winner, the winning player's departure and session close. Enter launched the rematch. Escape returned to setup with the one-rival selection. The initial validator incorrectly assumed travel would omit the local departure. The revised audit requires it exactly once after victory, and rejected premature, duplicate and wrong-player departures in both in-memory replays.
+
 ## Scope and follow-ups
 
-* Solo bot count can be supplied as ?BotSlots=0 through ?BotSlots=4. Solo setup currently uses four. The room customization controls refer to hosted matches.
+* Direct solo launch URLs support ?BotSlots=0 through ?BotSlots=4. The room customization controls refer to hosted matches.
 * A listen server with requested Deathmatch bots still uses snapshot rivals. It needs replicated runner lifecycles, reserved human capacity, join and disconnect handling, and a client-by-client equipment and scoring test. Hosted team modes already use runner bots. Dedicated human-only matches remain unchanged.
 * Separate conversion modes, practice, direct legacy test maps and editor fixtures that explicitly test snapshot guides or inject old scorecards retain their own paths. A room's FRONT live opponents count describes authored start locations. Verify actual contestants via RIVAL runner, participant.join and participant.spawn.
-* The active benchmark excludes human behavior. It measures the AI on each side and cannot decide player-facing difficulty, movement feel or visual quality. The passive-player checks show bots scoring against a human runner. A moving human winning through normal attack inputs is a separate test.
+* The active benchmark excludes human behavior. It measures the AI on each side and cannot decide player-facing difficulty, movement feel or visual quality. The one-rival input proof establishes scoring in the other direction. Its scripted aim is not a measure of human performance.
 * Editor-only automation results do not establish packaged or network parity. No frozen client or server release was rebuilt for this report.

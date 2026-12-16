@@ -21,7 +21,7 @@ enum EAction { Start,Mode,Arena,Profile,Score,Clock,Switches,Mods,Host,Join,Free
     Ready,Port,Connect,Container,Address,Paste,Identity,Alias,Preference,Look,Pick,Enable,Disable,Import,Install,Remove,
     RoomMode,RoomMap,ApplyRoom,CancelRoom,RoomBots,EndMatch,Reopen,RoomProfile,VoteYes=44,VoteNo,Bit=40,Setting=50,
     TurnKit=70,KitView,KitTeam,ApplyKit,DefaultKit,RestoreMod,ReviewPage,RelayCrew,SaltSeries,
-    Controls,SaveBindings,ResetBindings,ShowInactive,RecoverMod,BindAction=100 };
+    Controls,SaveBindings,ResetBindings,ShowInactive,RecoverMod,SoloBots,BindAction=100 };
 constexpr int BindingRows=11;
 constexpr int BindingCount=2*BindingRows;
 // A local host is bound to loopback. PrivateClient starts a client-only session
@@ -118,7 +118,11 @@ TArray<FOption> Rows(const AArenaRunner* H)
     };
     switch(H->FrontPage){
     case 0:{
-        Add(Start,TEXT("START WITH BOTS"),TEXT("ENTER"));
+        const int Rivals=M==0 && G?G->SoloRivals:4;
+        const FString StartLabel=M!=0?FString(TEXT("START WITH BOTS")):
+            Rivals==0?FString(TEXT("START SOLO")):Rivals==1?FString(TEXT("START DUEL")):
+            FString::Printf(TEXT("START WITH %d BOTS"),Rivals);
+        Add(Start,StartLabel,TEXT("ENTER"));
         Add(Mode,TEXT("Game mode"),Names[M],true);
         if(M!=6 && M!=7) Add(Arena,TEXT("Arena"),Layouts[H->ChoiceMap],true);
         if(M<3) Add(Profile,TEXT("Rules"),G && !G->LobbyProfile.IsEmpty()?G->LobbyProfile:H->ChoiceRules?FString(TEXT("Orbit")):FString(TEXT("Foundry")),true);
@@ -128,7 +132,7 @@ TArray<FOption> Rows(const AArenaRunner* H)
         }
         if(M==6) Add(SaltSeries,TEXT("Series"),H->bSaltSeries?TEXT("First to 3 + OT"):TEXT("First to 2"),true);
         if(M==8) Add(RelayCrew,TEXT("Solo teams"),H->bRelayCrew?TEXT("6 vs 6   /   All roles"):TEXT("2 vs 2"),true);
-        Add(Switches,TEXT("Gameplay switches"),TEXT("G"));
+        Add(Switches,M==0?TEXT("Switches and solo bots"):TEXT("Gameplay switches"),TEXT("G"));
         Add(Mods,TEXT("Mods"),TEXT("M"));
         const int Left=Out.Num();
         if(H->SupportsLocalSession()) Add(Host,TEXT("Host local room"),TEXT("H"));
@@ -164,6 +168,9 @@ TArray<FOption> Rows(const AArenaRunner* H)
     case 2: case 9:{
         const TCHAR* Labels[]={TEXT("Low gravity"),TEXT("Double jump"),TEXT("Rocket jump"),TEXT("Bullet penetration")};
         for(int I=0;I<4;++I) if(I!=1 || M!=7) Add(Bit+I,Labels[I],H->ChoiceBits&(1<<I)?TEXT("On"):TEXT("Off"),true);
+        if(H->FrontPage==2 && H->GetNetMode()==NM_Standalone && M==0 && G)
+            Add(SoloBots,TEXT("Solo opponents"),G->SoloRivals==0?FString(TEXT("0   /   No bots")):
+                G->SoloRivals==1?FString(TEXT("1   /   Duel")):FString::FromInt(G->SoloRivals),true);
         if(H->FrontPage==9 && M<3) Add(RoomProfile,TEXT("Rules profile"),!H->ChoiceCommunity.IsEmpty()?H->ChoiceCommunity:H->ChoiceRules?FString(TEXT("Orbit")):FString(TEXT("Foundry")),true);
         Add(Back,TEXT("Back"),TEXT("ESC")); break;}
     case 3:
@@ -446,6 +453,7 @@ void AArenaRunner::FrontAction(int Row,int Direction)
     }
     case SaltSeries: bSaltSeries=!bSaltSeries; break;
     case RelayCrew: bRelayCrew=!bRelayCrew; break;
+    case SoloBots: G->SoloRivals=(G->SoloRivals+5+Direction)%5; break;
     case RoomBots: ChoiceBots=(ChoiceBots+5+Direction)%5; break;
     case EndMatch: OpenFrontPage(8); break;
     case VoteYes: case VoteNo:{
@@ -832,7 +840,9 @@ void AArenaHUD::DrawLobby(AArenaRunner* H,const AArenaState* S)
     const FString Location=Active?S->Layout:ModeIndex==6?FString(TEXT("Saltworks")):ModeIndex==7?FString(TEXT("Conduit")):
         ModeIndex==8 && H->ChoiceMap<3?FString(TEXT("Sunlock")):FString(Layouts[ModeIndex==9?FMath::Min(2,H->ChoiceMap):H->ChoiceMap]);
     Text(Location.ToUpper(),810,378,23,298,White);
-    Text(H->FrontPage==4?TEXT("WAITING ROOM"):H->FrontPage==9?TEXT("PENDING"):Active?TEXT("LIVE"):TEXT("SOLO + BOTS"),1323,378,16,195,Mint,true);
+    const auto* Session=H->GetGameInstance<UArenaInstance>();
+    Text(H->FrontPage==4?TEXT("WAITING ROOM"):H->FrontPage==9?TEXT("PENDING"):Active?TEXT("LIVE"):
+        ModeIndex==0 && Session && !Session->SoloRivals?TEXT("SOLO"):TEXT("SOLO + BOTS"),1323,378,16,195,Mint,true);
     auto Line=[&](FString T,int N,FLinearColor Color){
         Box(784,441+N*41,566,40,Tile); Text(T,805,461+N*41,19,521,Color);
     };

@@ -15,9 +15,14 @@ namespace ArenaWearReview { void Check(AArenaState& S,float Dt); }
 namespace ArenaCatalogProof { void Tick(AArenaState& S,float Dt); }
 namespace ArenaCommunityProof { void Check(AArenaState& S,float Dt); }
 namespace ArenaLoadoutProof { void Check(AArenaState& S,float Dt); }
+namespace ArenaDuelProof { void Check(AArenaState& S,float Dt); }
 
 void AArenaMode::CheckLobby(float Dt)
 {
+    if(FParse::Param(FCommandLine::Get(),TEXT("RunnerDuelProof"))){
+        ArenaDuelProof::Check(*Match,Dt);
+        return;
+    }
     if(FParse::Param(FCommandLine::Get(),TEXT("ActionMixerProof"))){
         ArenaActionMixerProof::Tick(*Match,Dt);
         return;

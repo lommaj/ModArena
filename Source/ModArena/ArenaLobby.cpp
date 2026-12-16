@@ -111,12 +111,18 @@ FString AArenaRunner::LobbyOptions(bool Host,bool Free) const
         Type,*Map,*Profile,*Playlist,int(Free),ChoiceBits|(Mode==7?2:0),Mode==6?(bSaltSeries?3:2):Scores[FMath::Clamp(GoalChoice,0,6)],
         Minutes[FMath::Clamp(TimeChoice,0,5)]*60,Host?TEXT("Room?listen"):TEXT("Match"))+
         (Host?FString::Printf(TEXT("?BotSlots=%d"),FMath::Clamp(ChoiceBots,0,4)):
+            Mode==0 && !Free && G?FString::Printf(TEXT("?BotSlots=%d"),FMath::Clamp(G->SoloRivals,0,ArenaTeams::MaxBots)):
             Mode==8 && !Free && bRelayCrew?FString(TEXT("?RelayCrew=1")):FString());
 }
 
 void AArenaRunner::LaunchMatch(bool Host,bool Free)
 {
     if(bFrontTravel || GetNetMode()!=NM_Standalone || (Host && !SupportsLocalSession())) return;
+    if(!Host && !Free && ChoiceMode==0){
+        auto* G=GetGameInstance<UArenaInstance>();
+        const auto* S=GetWorld()->GetGameState<AArenaState>();
+        if(G && S && S->bLobbyOpen) G->SoloStartRound=0;
+    }
     RememberLobbySettings();
     bFrontTravel=true;
     UGameplayStatics::OpenLevel(this,TEXT("/Engine/Maps/Entry"),true,LobbyOptions(Host,Free));
@@ -248,6 +254,8 @@ void AArenaRunner::Rematch()
         ReopenHostedRoom();
     }else{
         RestoreLobbySettings();
+        if(auto* G=GetGameInstance<UArenaInstance>(); G && ChoiceMode==0 && G->SoloRivals>1)
+            G->SoloStartRound=G->SoloStartRound==MAX_int32?0:G->SoloStartRound+1;
         LaunchMatch(false);
     }
 }
