@@ -78,6 +78,9 @@ void AArenaMode::BeginPlay()
     Automated=FParse::Param(FCommandLine::Get(),TEXT("ArenaTest"));
     bSwitchTest=FParse::Param(FCommandLine::Get(),TEXT("SwitchTest"));
     bDMReview=GetNetMode()==NM_Standalone && FParse::Param(FCommandLine::Get(),TEXT("ReviewDeathmatch"));
+#if WITH_EDITOR
+    bCueReview=GetNetMode()==NM_Standalone && FParse::Param(FCommandLine::Get(),TEXT("CueReview"));
+#endif
     bFxTest=FParse::Param(FCommandLine::Get(),TEXT("FxPresetTest"));
     bBotMatch=FParse::Param(FCommandLine::Get(),TEXT("BotMatch"));
     bMenuTest=FParse::Param(FCommandLine::Get(),TEXT("MenuTest"));

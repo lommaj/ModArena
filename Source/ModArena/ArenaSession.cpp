@@ -45,6 +45,9 @@ void AArenaMode::AddRunner(APlayerController* PC)
     Record(TEXT("participant.join"),P,P->Scorecard()?P->Scorecard()->Team:-1);
     ResetRunner(P);
     P->bPractice=Automated || CourseTest || PhotoTest;
+#if WITH_EDITOR
+    if(bCueReview) P->bPractice=true;
+#endif
     if(PC->IsLocalController()){
         P->bSessionTest=P->SupportsLocalSession() && FParse::Param(FCommandLine::Get(),TEXT("LocalUITest"));
         PC->SetViewTarget(P);

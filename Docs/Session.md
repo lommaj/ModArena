@@ -233,3 +233,19 @@ A single notification slot previously allowed a new action to hide damage, a pic
 The rendered editor tests on both maps and both profiles checked the hit marker and a rapid series of four overlapping notifications independent of score. The display check uses deliberately triggered cues. All four remained visible after 0.4 s. Seven distinct non-silent PCM waveforms passed a sample count and checksum comparison, including both attack sounds. This measures generated audio data. It does not evaluate the final speaker mix. The arena test also switches camera treatment, HUD, contrast and effects, lowers the volume and restores movement settings. The camera test checks aim alignment.
 
 The rendered fixture uses 120 fixed steps per second to isolate screenshot writes from the jump sampling window. One variable-step screenshot run caught the descending jump at 113.6 cm against a 115 cm threshold. Gameplay remains uncapped. The test without screenshots continues to use ordinary frame timing. Use `./Tools/TestArena.ps1 -Render -Map PumpHouse,Spillway` to recreate the per-map HUD images under Saved.
+
+## Rapid hit and miss review
+
+The original hit marker lasted 170 ms. Primary input can repeat after 150 ms, and the server accepts another primary action after 140 ms. A miss could replace the label while the previous hit marker remained visible. The immediate check reproduced a nonzero marker after a rapid sequence even though the earlier check 400 ms later passed. An explicit miss now clears just that marker. The frag, damage and health indicators keep their own timers. Both input cadences are unchanged.
+
+Run these commands against a freshly built editor module from PowerShell 7.4.
+
+```powershell
+./Tools/PreviewCombat.ps1 -Arena PumpHouse -CheckOnly
+./Tools/PreviewCombat.ps1 -Arena Spillway -CheckOnly
+./Tools/PreviewCombat.ps1 -Arena PumpHouse
+```
+
+The editor-only review controls one player in a normal Foundry deathmatch with four Hard bots and seed 7919. It checks that the opening hit marker is still present immediately before a miss nine simulation ticks later. The player then scores, takes damage and runs toward the central health case. The availability check requires a visible case in the player's field of view with a clear path to it while health is below maximum. Collection requires the pickup notification and the case disappearing. These checks passed on both maps. The general headless suite passed on all six layout and profile combinations.
+
+The eight-second local MP4 samples every other tick of a 60 Hz simulation. The audio track uses the game's original 24 kHz cue samples at their trigger times and configured gain. It excludes the device mixer, music and other applications. The capture clock is confined to the review process. Use `-EncodeOnly` with the same map to repeat encoding. The timing and event checks establish which signals occurred. Player feedback is still needed to establish how easy they are to distinguish.

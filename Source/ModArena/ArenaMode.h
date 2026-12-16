@@ -235,6 +235,9 @@ class MODARENA_API AArenaMode : public AGameModeBase
     GENERATED_BODY()
 public:
     AArenaMode();
+#if WITH_EDITOR
+    void RecordReviewCue(uint8 Kind,float Volume);
+#endif
     UPROPERTY(EditDefaultsOnly,BlueprintReadOnly,Category="Lifecycle") TArray<FArenaPhase> Lifecycle;
     UFUNCTION(BlueprintCallable,BlueprintAuthorityOnly,Category="Lifecycle") bool SignalPhase(FName Event);
     UFUNCTION(BlueprintImplementableEvent,Category="Lifecycle") void OnPhaseEntered(const FArenaFlowState& State);
@@ -346,6 +349,12 @@ private:
     void RunFxTest(float Dt);
     void ReviewDeathmatch();
     bool bDMReview=false;
+#if WITH_EDITOR
+    bool bCueReview=false;
+    int32 CueSeen=0;
+    TArray<int16> CueAudio;
+    void ReviewCombat(float Dt);
+#endif
     bool bBotTest=false, bHard=false, bBotMatch=false, bMenuTest=false;
     int32 BotPickups=0,BotRecoveries=0;
     float StuckTime=0;

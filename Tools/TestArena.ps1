@@ -14,6 +14,7 @@ foreach($profileName in @('Foundry','Orbit')) {
     if(!(Select-String 'ARENA fall recovery passed' $log -Quiet)){throw "Check fall recovery in $log"}
     if($layout -ne 'Foundry' -and !(Select-String "MAPCHECK $layout total=\d+ failed=0" $log -Quiet)){throw "Check geometry in $log"}
     if ($Render -and !(Select-String 'nanite enabled=1 valid=1' $log -Quiet)) { throw "No valid Nanite data in $log" }
+    if(!(Select-String 'ARENA immediate miss cleared marker' $log -Quiet)){throw "Stale hit marker in $log"}
     if(!(Select-String 'ARENA overlapping feedback passed' $log -Quiet) -or !(Select-String 'ARENA sounds unique=7' $log -Quiet)){throw "Check feedback in $log"}
     if($Render){
         foreach($i in 0,2,6,17,18){

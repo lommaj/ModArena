@@ -106,6 +106,9 @@ foreach($layout in 'PumpHouse','Spillway','Foundry'){
         if(Select-String 'ARENA sounds unique' "$job\Project\Source\ModArena\ArenaMode.cpp" -Quiet){
             $checks+=@('ARENA overlapping feedback passed','ARENA sounds unique=7')
         }
+        if(Select-String 'ARENA immediate miss cleared marker' "$job\Project\Source\ModArena\ArenaMode.cpp" -Quiet){
+            $checks+='ARENA immediate miss cleared marker'
+        }
         Test-PackagedMode "$layout-$profile" $url -TestFlag '-ArenaTest' -Expected $checks
     }
 }

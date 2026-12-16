@@ -51,9 +51,28 @@ void AArenaRunner::Feedback_Implementation(uint8 Kind)
     else if(Kind==3){ FragCue=.85f; CueTime=0; }
     else { Cue=Kind; CueTime=.55f; }
     if(Kind==1 || Kind==3) Confirm=.17f;
+    else if(Kind==8) Confirm=0; // A new miss supersedes the previous hit before the marker fades.
     if(Kind==2) Hurt=.32f;
     SoundCue(GetWorld(),Kind,Volume);
+#if WITH_EDITOR
+    if(auto* Mode=GetWorld()->GetAuthGameMode<AArenaMode>()) Mode->RecordReviewCue(Kind,Volume);
+#endif
 }
+
+#if WITH_EDITOR
+// Offline review uses the original cue samples on the simulation clock. This
+// excludes output-device processing and avoids recording any desktop audio.
+void AArenaMode::RecordReviewCue(uint8 Kind,float Volume)
+{
+    if(!bCueReview || Stage<1 || Stage>480 || !Kind || Kind>=UE_ARRAY_COUNT(CueHertz)) return;
+    const int32 Offset=(Stage-1)*(ArenaCueSampleRate/60);
+    const auto Wave=CueSamples(Kind);
+    if(CueAudio.IsEmpty()) CueAudio.SetNumZeroed(8*ArenaCueSampleRate);
+    for(int32 I=0;I<Wave.Num() && I+Offset<CueAudio.Num();++I){
+        CueAudio[Offset+I]=int16(FMath::Clamp(CueAudio[Offset+I]+FMath::RoundToInt(Wave[I]*Volume*.5f),-32768,32767));
+    }
+}
+#endif
 
 void AArenaMode::AddOpponent(FVector Start)
 {
@@ -266,6 +285,9 @@ void AArenaMode::Tick(float Dt)
     if(bDMReview){ReviewDeathmatch();return;}
     if(bFxTest){RunFxTest(Dt);return;}
     if(bMenuTest){RunMenuTest(Dt);return;}
+#if WITH_EDITOR
+    if(bCueReview) ReviewCombat(Dt);
+#endif
     if(bBotMatch) RunBotMatch(Dt);
     if(Automated && Runner) RunChecks(Dt);
     if(Match->Winner>=0) return;
@@ -522,6 +544,10 @@ void AArenaMode::RunChecks(float Dt)
         Runner->Feedback(7);
         Runner->Feedback(2);
         Runner->Feedback(8);
+        if(Runner->Confirm!=0 || Runner->Cue!=8 || Runner->CueTime<=0 ||
+            Runner->DamageCue<=0 || Runner->SupplyCue<=0 || Runner->FragCue<=0){
+            UE_LOG(LogTemp,Error,TEXT("ARENA conflicting miss indicator confirm=%.3f"),Runner->Confirm);
+        }else{ UE_LOG(LogTemp,Display,TEXT("ARENA immediate miss cleared marker")); }
         break;
     }
     case 18:{
