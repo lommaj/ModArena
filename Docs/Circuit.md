@@ -53,4 +53,4 @@ During the 1.2-second Deathmatch respawn, the server identifies the opponent who
 
 Three editor clients verified the opponent, camera position, field of view, public Loop model and absence of private charges. The scoring event came from player 257. The eliminated owner returned to Duet and picked up Vault. The death in this test was requested by the server fixture. It did not depend on an input hit. Clean results are in `Saved/Gear/9070344ac3ed412888ff38d2b5a6ec11`, with 60 ms delay, 20 ms variance and 2% loss in `d045eaf4356141ec8fc346481f6be750`. The base team regression passed under `4d1dcabdb1104e86ab5f13683fddbf79`.
 
-Rendered spectator review, human balance and cross-PC play remain open. The CircuitFix desktop build predates this camera change.
+A [rendered three-player run](ContestantFalls.md) checked the HUD banner and the simulated fall. Human balance and cross-PC play remain open. The CircuitFix build predates this camera change.

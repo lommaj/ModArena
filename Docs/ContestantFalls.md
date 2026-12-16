@@ -24,6 +24,8 @@ Deathmatch can follow the scoring player during the 1.2-second respawn. The view
 | Freeze on Pump House | The original disconnect and replacement test passed with 24 ordered events. |
 | Circuit motion capture | `Tools/PreviewFall.ps1` verified a real first-person camera handoff between networked pawns, a matching public name in the banner and a restored view. The test arranges the positions and requests an elimination on the server. The 5.7-second clip slows the spectator segment. It is separate from the unassisted Shipping match tests. |
 
+The final offscreen HUD check under `Saved/HUDContrast/20261216-144231-35660` passed 34 frames on 1024 × 768, 1920 × 1080, 2560 × 1080 and 3840 × 2160 displays. It toggled contrast through the real settings menu, then used three cold starts to verify persistence. Checks covered setup, settings, the mod browser, countdown, active play, standings, results and rematch. The game continued rendering uncapped outside the test tools.
+
 ## Repeat
 
 Use a freshly built editor module. Run the commands sequentially in PowerShell 7 from the project folder. The editor tests use loopback and the graphics probes use a separate offscreen viewport.
