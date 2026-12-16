@@ -46,7 +46,7 @@ The course driver now steers toward the next marker immediately. The old driver 
 
 ## Remaining review
 
-- Compare the [five Poly Haven materials](Art/SurfaceSources.md) in neutral light. The current views use arena lighting. Check Lumen coverage, shadows, reflections and Nanite visualization in motion.
+- Compare the [six Poly Haven materials](Art/SurfaceSources.md) in neutral light. The current views use arena lighting. Check Lumen coverage, shadows, reflections and Nanite visualization in motion.
 - Check the cliff edges and spawn exits manually. The rocks use simplified collision boundaries. The reeds are procedural placeholders.
 - Practice opponents follow scripted paths. Bot navigation, multiplayer and hosting remain separate milestones.
 

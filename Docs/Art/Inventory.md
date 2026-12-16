@@ -1,0 +1,29 @@
+# Release art inventory
+
+[Packages.csv](Packages.csv) lists each Unreal package relative to Content, its source group and its SHA-256 in the CrestRooms input snapshot. It records the source project before cooking. For code-generated art, audio and engine fallbacks see [Runtime art](../RuntimeArt.md).
+
+| Group | Files | Origin and release considerations |
+| --- | ---: | --- |
+| EpicTemplate | 128 | Local UE 5.9 High Characters template for the shared skeleton, animation, physics, mannequin meshes and materials. The installation matched all 128 files. Git excludes the template. Keep template dependencies separate from original art and third-party texture records. |
+| Courier | 9 | Two generated suit meshes and seven materials from [RigForge](../RigCourier.md). Uses the template reference pose and skeleton. These packages were in both release snapshots and are ignored by Git. |
+| Rook | 19 | One mesh, ten materials and eight textures. [HumanForge records](../Rook.md) identify the three MakeHuman source inputs as CC0. Their hashes matched the cached inputs. Rigging uses the local UE template. |
+| PolyHaven | 18 | Six sets of color, normal and roughness maps. See [source and license records](SurfaceSources.md) and [source checksums](../../Tools/SurfaceSources/SOURCES.json). All 18 imported maps matched their JPEG source records. |
+| Scenery | 10 | [Environment.py](../../Tools/Environment.py) generates three crags, the scan material and six instances. The instances reference the recorded texture sets. |
+| Foundry | 2 | [Foundry.py](../../Tools/Foundry.py) creates a beveled panel and procedural alloy material. |
+| Collectors | 34 | [ShieldForge](../../Tools/ShieldForge/README.md) and [variants](../../Tools/ShieldForge/Variants.md) generate ten original Blender meshes and 24 materials. The ten import hashes matched the local FBX intermediates. |
+
+These records document inputs and attribution. Public distribution terms for project-created assets or a creator kit remain undecided. A package being present in this inventory does not imply that it is shown in a match.
+
+## Recheck
+
+Run in PowerShell 7.4 or later from the project root. The default check is read-only. It reports missing, changed and unlisted packages, including ignored assets. Use `-CheckSources` to also compare the template and source JPEGs. Use `-ContentRoot` for a frozen project.
+
+```powershell
+.\Tools\TestArtInventory.ps1 -CheckSources
+.\Tools\TestArtInventory.ps1 -ContentRoot "$HOME\ArenaPackages\Shipping\20261216-105032\Project\Content"
+.\Tools\TestArtInventory.ps1 -ContentRoot D:\MA\Linux59\CrestRooms\Content
+```
+
+The working copy and both frozen projects matched all 220 entries. A separate fixture with a changed template file, an unlisted map and 127 missing template files verified that `-RestoreTemplate` installs only missing, hash-matched template packages. It preserved the changed file, flagged the unexpected map and made no changes on a second run. This option does not restore Courier or replace existing content.
+
+Before refreshing the ledger, review new files, their authoring sources and rights records. Use hashes from the new paired release. Reimporting a mesh can change package bytes even when geometry matches, so validate the imported model separately.
