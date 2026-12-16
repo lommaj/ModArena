@@ -62,14 +62,14 @@ FVisible Visible(const TArray<FArenaAnnouncement>& Items,float Now,int32 After)
     return Out;
 }
 
-FString Display(const AArenaState& S,const AArenaPlayer& Viewer,int32 Id)
+FString Display(const AArenaState& S,const AArenaPlayer& Viewer,int32 Id,int32 Limit=18)
 {
     if(Id==Viewer.GetPlayerId()) return TEXT("You");
     if(Id<0) return TEXT("Arena");
     if(S.BotCards.IsValidIndex(MAX_int32-Id)) return FString::Printf(TEXT("Bot %02d"),MAX_int32-Id+1);
     for(const auto& Card:S.PlayerArray){
         if(!Card || Card->GetPlayerId()!=Id) continue;
-        FString Name=Card->GetPlayerName().TrimStartAndEnd().Left(18);
+        FString Name=Card->GetPlayerName().TrimStartAndEnd().Left(Limit);
         Name.ReplaceInline(TEXT("\n"),TEXT(" "));
         Name.ReplaceInline(TEXT("\r"),TEXT(" "));
         Name.ReplaceInline(TEXT("\t"),TEXT(" "));
@@ -78,12 +78,14 @@ FString Display(const AArenaState& S,const AArenaPlayer& Viewer,int32 Id)
     return FString::Printf(TEXT("Player %d"),Id);
 }
 
-struct FLine {FString Tag,Text;};
+struct FLine {FString Tag,Text; FString Second{};};
 FLine Describe(const FArenaAnnouncement& E,const AArenaState& S,const AArenaPlayer& Me)
 {
+    if(E.Kind=="frag" && E.Detail>=0)
+        return {TEXT("FRAG"),Display(S,Me,E.PlayerId,20),Display(S,Me,E.Detail,20)};
     const FString Who=Display(S,Me,E.PlayerId);
     const FString Flag=E.Detail==0?TEXT("red flag"):TEXT("blue flag");
-    if(E.Kind=="frag") return {TEXT("FRAG"),E.Detail<0?Who+TEXT(" scored"):Who+TEXT("  /  ")+Display(S,Me,E.Detail)};
+    if(E.Kind=="frag") return {TEXT("FRAG"),Who+TEXT(" scored")};
     if(E.Kind=="objective.take") return {TEXT("TAKEN"),Who+TEXT(" took the ")+Flag};
     if(E.Kind=="objective.drop") return {TEXT("DROP"),Who+TEXT(" dropped the ")+Flag};
     if(E.Kind=="objective.return") return {TEXT("HOME"),E.PlayerId<0?Flag+TEXT(" reset"):Who+TEXT(" returned the ")+Flag};
@@ -159,8 +161,33 @@ struct FLayout
     float Scale,Width,Height,FeedLeft,FeedTop;
     FLayout(float W,float H):Scale(FMath::Min(W/1440.f,H/810.f)),Width(W/Scale),Height(H/Scale),
         FeedLeft(Width-390),FeedTop(148){}
-    static constexpr float Pitch=39,RowHeight=35;
+    static constexpr float Pitch=39,RowHeight=35,BodyWidth=270,BodyHeight=18;
+    float NameHeight() const {return FMath::Clamp(12.f/Scale,15.f,BodyHeight);}
 };
+
+// Measure at the minimum readable height. A short name gives the other
+// player its unused space. Keep the final digits of otherwise similar aliases.
+static FString NamePair(const FString& First,const FString& Second,TFunctionRef<float(const FString&)> Measure)
+{
+    const FString Separator=TEXT("  /  ");
+    const FString Full=First+Separator+Second;
+    if(Measure(Full)<=FLayout::BodyWidth) return Full;
+    const float Space=FLayout::BodyWidth-Measure(Separator);
+    const float FirstWidth=Measure(First),SecondWidth=Measure(Second);
+    auto Fit=[&](const FString& Name,float Width,float OtherWidth){
+        const float Budget=Space-FMath::Min(Space*.5f,OtherWidth);
+        if(Width<=Budget || Name.Len()<=3) return Name;
+        auto Short=[&](int32 Keep){return Name.Left(Keep)+TEXT("...")+Name.Right(2);};
+        int32 Low=1,High=Name.Len()-3;
+        while(Low<High){
+            const int32 Mid=(Low+High+1)/2;
+            if(Measure(Short(Mid))<=Budget) Low=Mid;
+            else High=Mid-1;
+        }
+        return Short(Low);
+    };
+    return Fit(First,FirstWidth,SecondWidth)+Separator+Fit(Second,SecondWidth,FirstWidth);
+}
 }
 
 void AArenaState::Announce(FName Kind,int32 PlayerId,int32 Detail)
@@ -290,8 +317,33 @@ void AArenaHUD::DrawMatchInfo(const AArenaRunner* Hero,const AArenaState* State)
     int Row=0;
     for(int I:Visible(State->Announcements,State->Elapsed,Me.FeedAfter)){
         const auto& E=State->Announcements[I];
-        const FLine Line=Describe(E,*State,Me);
+        FLine Line=Describe(E,*State,Me);
         if(Line.Tag.IsEmpty()) continue;
+#if WITH_EDITOR
+        // Exercise the actual font, fit and draw path without adding a fake
+        // score, player or announcement to the match.
+        const bool WidePair=Inspect && Row==0 && State->Elapsed>.5f && State->Elapsed<.9f;
+        if(WidePair) Line={TEXT("FRAG"),TEXT("WWWWWWWWWWWWWWWWWW01"),TEXT("WWWWWWWWWWWWWWWWWW02")};
+#endif
+        if(!Line.Second.IsEmpty()){
+            Line.Text=NamePair(Line.Text,Line.Second,[&](const FString& Value){
+                float TW,TH;
+                GetTextSize(Value,TW,TH,GEngine->GetMediumFont(),1);
+                return TW*Layout.NameHeight()/FMath::Max(1.f,TH);
+            });
+        }
+#if WITH_EDITOR
+        if(WidePair){
+            float W,H;
+            GetTextSize(Line.Text,W,H,GEngine->GetMediumFont(),1);
+            const float Pixels=S*FMath::Min(FLayout::BodyHeight,H*FLayout::BodyWidth/FMath::Max(1.f,W));
+            if(H<=0 || W<=0 || Pixels<11.99f || !Line.Text.Contains(TEXT("01  /  W")) || !Line.Text.EndsWith(TEXT("02"))){
+                UE_LOG(LogTemp,Error,TEXT("FEED wide pair unreadable %.2f px %s"),Pixels,*Line.Text);
+            }else{
+                UE_LOG(LogTemp,Display,TEXT("FEED pair %dx%d height=%.2f px %s"),Canvas->SizeX,Canvas->SizeY,Pixels,*Line.Text);
+            }
+        }
+#endif
         const float Alpha=E.Opacity(State->Elapsed);
         auto Fade=[&](FLinearColor C){C.A*=Alpha;return C;};
         const float X=Layout.FeedLeft,Y=Layout.FeedTop+FLayout::Pitch*Row++;
@@ -299,8 +351,37 @@ void AArenaHUD::DrawMatchInfo(const AArenaRunner* Hero,const AArenaState* State)
         Box(X,Y,366,FLayout::RowHeight,Fade(Ink));
         Box(X,Y,3,FLayout::RowHeight,Fade(Hue));
         Text(Line.Tag,X+14,Y+17,15,61,Fade(Hue));
-        Text(Line.Text,X+83,Y+17,18,270,Fade(White));
+        Text(Line.Text,X+83,Y+17,FLayout::BodyHeight,FLayout::BodyWidth,Fade(White));
     }
 }
 
 #include "ArenaFeedProof.inl"
+
+#if WITH_DEV_AUTOMATION_TESTS
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FArenaFeedNamesTest,"ModArena.Lobby.FeedNames",
+    EAutomationTestFlags::EditorContext|EAutomationTestFlags::ClientContext|EAutomationTestFlags::EngineFilter)
+bool FArenaFeedNamesTest::RunTest(const FString& Parameters)
+{
+    using namespace ArenaFeed;
+    const FString A=TEXT("WWWWWWWWWWWWWWWWWW01"),B=TEXT("WWWWWWWWWWWWWWWWWW02");
+    for(FIntPoint Size:{FIntPoint(1024,768),FIntPoint(1440,810),FIntPoint(2560,1080)}){
+        const FLayout Layout(Size.X,Size.Y);
+        auto Measure=[&](const FString& Value){
+            float Width=0;
+            for(TCHAR Ch:Value) Width+=(Ch==TEXT('W') ? .95f : .4f)*Layout.NameHeight();
+            return Width;
+        };
+        const auto Pair=NamePair(A,B,Measure);
+        TestTrue(TEXT("wide names fit with both suffixes"),Pair.Contains(TEXT("...01  /  W")) &&
+            Pair.EndsWith(TEXT("...02")) && Measure(Pair)<=FLayout::BodyWidth && Layout.NameHeight()*Layout.Scale>=11.99f);
+        TestEqual(TEXT("short pair unchanged"),NamePair(TEXT("You"),TEXT("Bot 02"),Measure),FString(TEXT("You  /  Bot 02")));
+        const auto Local=NamePair(A,TEXT("You"),Measure);
+        TestTrue(TEXT("unused width goes to longer name"),Local.EndsWith(TEXT("01  /  You")) &&
+            Local.Find(TEXT("..."))>Pair.Find(TEXT("...")) && Measure(Local)<=FLayout::BodyWidth);
+        const auto Other=NamePair(TEXT("You"),A,Measure);
+        TestTrue(TEXT("local label stays in first position"),Other.StartsWith(TEXT("You  /  W")) &&
+            Other.EndsWith(TEXT("...01")) && Other.Len()==Local.Len());
+    }
+    return true;
+}
+#endif

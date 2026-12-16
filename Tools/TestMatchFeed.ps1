@@ -17,7 +17,7 @@ foreach($mode in $Modes){
     $url="/Engine/Maps/Entry?game=/Script/ModArena.$($game)?Arena=$($map)?Mode=$($mode)?Front=Match?Profile=Foundry?Target=5?TimeLimit=300"
     $log="$out\$mode.log"
     $argsList=@("$root\ModArena.uproject",$url,'-game','-MatchFeedProof','-UseFixedTimeStep','-FPS=30',
-        '-nosound','-NoLiveCoding','-unattended','-NoSplash','-nop4','-ini:EditorPerProjectUserSettings:[/Script/ModelContextProtocol.ModelContextProtocolSettings]:bAutoStartServer=False',
+        '-nosound','-NoLiveCoding','-NoMessaging','-DisablePlugins=ModelContextProtocol','-unattended','-NoSplash','-nop4','-ini:EditorPerProjectUserSettings:[/Script/ModelContextProtocol.ModelContextProtocolSettings]:bAutoStartServer=False',
         '-MULTIHOME=127.0.0.1',"-UserDir=$out\$mode","-AbsLog=$log")
     if($mode -eq 'CTF'){$argsList+='-NoTeamBots'}
     if($Render -or $Film -or $Layout){$argsList+=@('-RenderOffscreen','-windowed',"-ResX=$Width","-ResY=$Height")}
@@ -49,7 +49,7 @@ foreach($mode in $Modes){
         $size="$($Width)x$Height"
         $policy=[int]$Competitive.IsPresent
         $signals=@("FEED layout $size clock=05:00 target=FIRST TO 5 CAPTURES high=0 competitive=$policy score=0",
-            "FEED layout standings $size","FEED layout clean",
+            "FEED pair $size height=", "FEED layout standings $size","FEED layout clean",
             "FEED layout $size clock=04:57 target=FIRST TO 5 CAPTURES high=1 competitive=$policy score=1")
         $from=0
         foreach($signal in $signals){

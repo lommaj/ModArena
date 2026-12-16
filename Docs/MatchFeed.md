@@ -15,4 +15,10 @@ Follow the objective pointer for the flag, return, escort or recovery route. Fre
 | Quality | 1024 × 768 and 1920 × 1080 |
 | Competitive | 2560 × 1080 and 3840 × 2160 |
 
+## Long names in the match feed
+
+When two aliases share a FRAG row, the HUD measures the pair with the current font. It preserves short names and shortens the middle of a long name, keeping its last two characters. Unused space goes to the longer name.
+
+The editor layout test replaces one visible row for 0.4 seconds with two 20-character names ending in 01 and 02. It uses the regular drawing path and leaves scores and announcements alone. The rendered CTF checks in `Saved/FeedTest/*-18300` retained both suffixes. The calculated font heights were 12.05 pixels at 1024 × 768, 20.69 at both 1080-line sizes and 41.38 at 3840 × 2160. All four passed the geometry, standings, clean view, clock, score and contrast checks. The 15-test suite also checks local names and unequal lengths.
+
 These checks exercise display logic. A player's judgment of combat readability remains a separate review.
