@@ -10,15 +10,29 @@ Keep the host window running. Open **ModArena** twice for local play. In each wi
 
 ## Portable copy
 
-The December 16 Windows Shipping build is in `C:\Users\John\ArenaPackages\Shipping\20261216-101038`. For another Windows PC, copy `ModArena-Windows.zip` and its checksum file. Compare `Get-FileHash .\ModArena-Windows.zip` with the hash below. Use **Extract All** into an empty directory and keep the entire Windows folder together. The ZIP includes the client. The host runs Docker separately.
+The December 16 Windows Shipping build is in `C:\Users\John\ArenaPackages\Shipping\20261216-105032`. For another Windows PC, copy `ModArena-Windows.zip` and its checksum file. Compare `Get-FileHash .\ModArena-Windows.zip` with the hash below. Use **Extract All** into an empty directory and keep the entire Windows folder together. The ZIP includes the client. The host runs Docker separately.
 
-- ZIP SHA-256 is `AAD0B0EDCF32D91945A73F6548429BF068D3F52B3FD92F21CA5C8BE158B13DB5`. The ZIP contains 507,763,280 bytes. The 36 extracted files total 618,188,443 bytes.
+- ZIP SHA-256 is `EDDDE55038B6E5FCA3316196C6D357AE9066F4BBCA49469D7EA9ED3B89CDA0D2`. The ZIP contains 507,794,456 bytes. The 36 extracted files total 618,237,723 bytes.
 - Launch **Play ModArena.cmd** for local play. **Play Private.cmd** is the explicit private-network option. For a private invitation, the host selects LAN in the server launcher and enters both private IPv4 addresses. The guest uses Join server and enters the supplied host address with port 7777. The host can still use Join Docker server.
 - Only loopback was exercised. Two people on separate PCs, private-network connectivity and any local firewall policy still need independent verification. No firewall settings were changed. No public listing or port forwarding is required for local play.
 
 ## Verification
 
-The TeamRooms release includes [match feedback](MatchFeed.md), [match clocks](MatchDeadline.md), [hosted team bots and return votes](PartyFlow.md), the profile compatibility check and the Deathmatch bot inventory changes. In a listen game, guests may request a vote with Escape. Everyone must agree within 15 seconds. You can still use the four-outfit selector in this package. The new [rotating portrait](Rook.md) and numbered life telemetry are in the newer editor build.
+The desktop release is **CrestRooms**. It adds the [rotating profile portrait and team symbols](Rook.md), numbered lives in the stats stream, respawn protection and rules rollback. The next equipment catalogs and revised Salt Run buy screen are still in the editor build.
+
+| Check | Recorded result |
+| --- | --- |
+| Local launch | 27 samples over 15 seconds with no network listeners or matching firewall events. |
+| Profile | Two keyboard-driven launches verified the saved appearance, canceling a reset and applying a second selection. Both quit normally. No sockets or firewall events in 90 samples. See `Saved/ShippingProfile/20261216-105348-43664`. |
+| Solo | From a fresh ZIP extraction a bot scored at 4.951 seconds and the session closed at 6.924 seconds. The player returned to setup and quit. The first cold run timed out trying to quit while the menu was loading. After extending the test wait, a new extraction passed with 49 samples. See `Saved/ShippingJourney/20261216-110207-15672`. |
+| Room | Three Shipping clients competed for two seats. The third saw the full-room message and reused the same window to join after the second left. The original player won in 3.645 seconds. After another ready vote the replacement won in 3.244 seconds. |
+| Cleanup | All three exited normally. The server recorded 59 events over three sessions with no actor-channel failures. No matching firewall events in 468 endpoint samples. See `Saved/ShippingRoom/20261216-105850-41824`. |
+
+The [pairing check](ShippingPair.md) matched all 379 inputs and 36 archived Windows files. The installer backed up the two managed shortcuts in `Saved/LauncherBackups/20261216-110322-8240`. The Windows PowerShell 5.1 host opened a room on UDP 127.0.0.1 port 7777, then removed its container and released the port.
+
+## Previous TeamRooms release
+
+The TeamRooms release includes [match feedback](MatchFeed.md), [match clocks](MatchDeadline.md), [hosted team bots and return votes](PartyFlow.md), the profile compatibility check and the Deathmatch bot inventory changes. In a listen game, guests may request a vote with Escape. Everyone must agree within 15 seconds. You can still use the four-outfit selector in this package. CrestRooms added the rotating portrait and numbered life telemetry.
 
 | Check | Recorded result |
 | --- | --- |
@@ -37,6 +51,8 @@ The automated clients use scoped window input and local observation flags. These
 From PowerShell 7.4 or later in the project directory, run one of these commands. Add `-CheckOnly` to verify a pair without changing the shortcuts. The installer saves existing managed links under `Saved/LauncherBackups`. It leaves the editor launcher alone.
 
 ```powershell
+.\Tools\InstallPartyShortcuts.ps1 -PackageRoot "$HOME\ArenaPackages\Shipping\20261216-105032" -Snapshot CrestRooms
+# Previous TeamRooms pair
 .\Tools\InstallPartyShortcuts.ps1 -PackageRoot "$HOME\ArenaPackages\Shipping\20261216-101038" -Snapshot TeamRooms
 # Previous Shipping pair
 .\Tools\InstallPartyShortcuts.ps1 -PackageRoot "$HOME\ArenaPackages\Shipping\20261216-093257" -Snapshot ShippingPair

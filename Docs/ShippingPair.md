@@ -1,8 +1,27 @@
 # Windows Shipping and Linux server pairing
 
-## TeamRooms release
+## CrestRooms desktop release
 
-The current desktop package is Windows Shipping job `20261216-101038` and the matching Linux Development server for UE 5.9. See [player instructions](PlayerBuild.md). Recheck the existing release from the repository root in PowerShell 7.4 or later.
+Windows Shipping job `20261216-105032` and the Linux Development server share 379 frozen inputs from `bee0c6a`. Read the [player instructions](PlayerBuild.md) for the ZIP and launch options. The subsequent equipment catalog changes require another paired build.
+
+```powershell
+$package = "$HOME\ArenaPackages\Shipping\20261216-105032"
+.\Tools\InstallPartyShortcuts.ps1 -PackageRoot $package -Snapshot CrestRooms -CheckOnly
+.\Tools\TestShippingProfile.ps1 -PackageRoot $package
+.\Tools\TestShippingJourney.ps1 -PackageRoot $package
+.\Tools\TestShippingRoom.ps1 -PackageRoot $package -Snapshot CrestRooms -ArchiveName ArchiveCrestRooms -ImageTag qa-crestrooms -Replacement
+```
+
+The room test needs UDP 7777 free. The replacement run recorded ordered participant, damage and scoring events and hashes of the server log and stats files. Both winners scored after three uses. The server had three sessions, two completed rounds and seven joins including rematches.
+
+- Windows binary SHA-256 `4ACF8F27CC2BB2A280458C643F2D64B756E996964737ECA2851F9016C5B13D49`.
+- Linux source manifest at `D:\MA\Linux59\CrestRooms` has SHA-256 `BA6DE4FE4A43D9599B9AF67B474A3A333A53AC6AB584AFEB4C93AF2C82B506AA`.
+- The Linux cook processed 760 packages without errors or warnings. The archive contains 3,484 files totaling 784,079,970 bytes. Both the archive and the container have server SHA-256 `FF50F74E5195E45FAF90EA0EEC22D47E0ED8E1C73CA2FB2F76E1F4A4265F3D31`.
+- Local image tags `qa-crestrooms` and `player-ba6de4fe4a43` share image ID `sha256:129dc7589de0c1cc3fb48928dfc71b72cec47d701dd4f440bce3d12c893c847a`. The previous pair remains available.
+
+## Previous TeamRooms release
+
+The previous desktop package was Windows Shipping job `20261216-101038` and the matching Linux Development server for UE 5.9. See [player instructions](PlayerBuild.md). Recheck the existing release from the repository root in PowerShell 7.4 or later.
 
 ```powershell
 $package = "$HOME\ArenaPackages\Shipping\20261216-101038"

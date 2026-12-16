@@ -7,7 +7,7 @@ param(
     [Parameter(Mandatory)][string]$PackageRoot,
     [Parameter(Mandatory)][ValidatePattern('^[a-zA-Z0-9_-]+$')][string]$Snapshot,
     [Parameter(Mandatory)][ValidatePattern('^Archive[a-zA-Z0-9_-]+$')][string]$ArchiveName,
-    [ValidateSet('qa-shipping','qa-nodebug','qa-teamrooms')][string]$ImageTag='qa-shipping',
+    [ValidatePattern('^(?-i:qa-[a-z0-9][a-z0-9-]{0,40})\z')][string]$ImageTag='qa-shipping',
     [switch]$Replacement
 )
 $ErrorActionPreference='Stop'
@@ -66,6 +66,137 @@ function Assert-ShippingLink($Client,[bool]$Connected){
         if($sockets.Count -ne 1 -or $sockets[0].LocalAddress -ne '127.0.0.1'){throw "$($Client.Name) expected one loopback game socket"}
         $Client.Report.playPort=$sockets[0].LocalPort
     }elseif($sockets.Count){throw "$($Client.Name) socket remained after return"}
+}
+
+# Check the final, flushed server streams independently of the mid-game
+# samples. Keep this function read-only on disk so saved runs can be replayed.
+function Confirm-ShippingHistory($Report,[string]$Directory,[string]$ImageTag){
+    $log="$Directory\Server.log"
+    $final=Get-Content -LiteralPath $log -Raw
+    $Report.actorChannelFailures=[regex]::Matches($final,'(?i)Actor channel failed').Count
+    if($Report.actorChannelFailures){
+        $debugger=[regex]::Matches($final,'Actor channel failed:[^\r\n]*GameplayDebuggerCategoryReplicator').Count
+        if($ImageTag -cne 'qa-shipping' -or $debugger -ne $Report.actorChannelFailures){
+            throw 'Server reported an actor channel failure'
+        }
+        Write-Warning 'The Development server attempted to replicate gameplay-debugger actors to Shipping clients.'
+    }
+    $sessions=[regex]::Split($final,'STATS session=')
+    $folder="$Directory\Server.stats"
+    $files=@(Get-ChildItem -LiteralPath $folder -Filter '*.jsonl' -File)
+    $replacementRun=$null -ne $Report.replacement
+    $names=if($replacementRun){'First','Third'}else{'First','Second'}
+    if($Report.rounds.Count -ne 2 -or $sessions.Count -ne 4 -or $files.Count -ne 3 -or
+        [regex]::Matches($final,'FRONT stage=Room mode=DM arena=Foundry goal=1 bits=0\b').Count -ne 3){
+        throw 'Expected two Foundry matches and a fresh two-seat waiting room'
+    }
+    $server=[ordered]@{logSha256=(Get-FileHash -LiteralPath $log).Hash;mode='DM';goal=1
+        joins=[regex]::Matches($final,'LogNet: Join succeeded:').Count
+        denials=[regex]::Matches($final,'PreLogin failure:').Count
+        sessions=@();events=0}
+    $Report.server=$server
+    for($index=0;$index -lt 3;$index++){
+        $part=$sessions[$index+1]
+        if($part -notmatch '^([0-9a-fA-F]{32})\b'){throw 'Invalid server session ID'}
+        $session=$Matches[1]
+        $file=$files|Where-Object BaseName -ceq $session
+        if(!$file -or ($server.sessions|Where-Object session -eq $session)){throw "Missing or reused session $session"}
+        $rows=@(Get-Content -LiteralPath $file.FullName|ConvertFrom-Json)
+        if($part -notmatch 'STATS finished events=(\d+) dropped=0\b' -or [int]$Matches[1] -ne $rows.Count -or
+            $rows[0].event -ne 'round.open' -or $rows[-1].event -ne 'round.close' -or
+            $rows[1].event -ne 'mod.active' -or $rows[1].value -ne 1 -or
+            $rows[2].event -ne 'rules.switches' -or $rows[2].value -ne 0){
+            throw "Incomplete or unexpected server stream for $session"
+        }
+        $roster=[ordered]@{}
+        $seq=0
+        $ms=0
+        foreach($entry in $rows){
+            if($entry.version -ne 1 -or $entry.session -cne $session -or $entry.seq -ne (++$seq) -or
+                $entry.ms -lt $ms -or $entry.map -cne 'Foundry' -or $entry.profile -cne 'FOUNDRY'){
+                throw "Invalid server timeline in $session at event $($entry.seq)"
+            }
+            $ms=$entry.ms
+            $key=[string]$entry.actor
+            if($entry.event -eq 'participant.join'){
+                if($entry.actor -lt 0 -or $roster.Contains($key) -or $ms -ne 0){throw "Invalid join in $session"}
+                $roster[$key]=[ordered]@{actor=$entry.actor;joinSeq=$seq;leaveSeq=0;spawns=0;uses=0;damageTaken=0;frags=0;deaths=0}
+            }
+            if($entry.actor -lt 0){continue}
+            $player=$roster[$key]
+            if(!$player -or $player.leaveSeq){throw "Event outside participant lifetime in $session at $seq"}
+            switch($entry.event){
+                'participant.spawn' {$player.spawns++}
+                'participant.leave' {$player.leaveSeq=$seq}
+                'gear.use' {$player.uses++}
+                'impact.damage' {$player.damageTaken+=$entry.value}
+                'score.frags' {$player.frags=$entry.value}
+                'score.deaths' {$player.deaths=$entry.value}
+            }
+        }
+        $changing=$replacementRun -and $index -eq 0
+        $expected=2+[int]$changing
+        if($roster.Count -ne $expected -or ($roster.Values|Where-Object {!$_.leaveSeq -or !$_.spawns}) -or
+            [regex]::Matches($part,'LogNet: Join succeeded:').Count -ne $expected -or
+            [regex]::Matches($part,'SESSION joined slot=0 players=1').Count -ne 1 -or
+            [regex]::Matches($part,'SESSION joined slot=1 players=2').Count -ne ($expected-1)){
+            throw "Incomplete two-seat roster for $session"
+        }
+        $server.events+=$rows.Count
+        $server.sessions+=[ordered]@{session=$session;sequence=$index+1;map=$rows[0].map;profile=$rows[0].profile
+            streamSha256=(Get-FileHash -LiteralPath $file.FullName).Hash;joins=$roster.Count;participants=@($roster.Values)
+            timeline=@($rows|Select-Object seq,ms,event,actor,value)}
+        if($index -eq 2){
+            if($ms -ne 0 -or $part -match 'ROOM dedicated (ready|countdown|rematch)|FRONT live' -or
+                ($rows|Where-Object event -notin 'round.open','mod.active','rules.switches','participant.join','participant.spawn','participant.leave','round.close')){
+                throw 'Unexpected gameplay in the fresh room'
+            }
+            $Report.finalRoom=$session
+            continue
+        }
+        $record=$Report.rounds[$index]
+        $votes=@([regex]::Matches($part,'ROOM dedicated ready id=(\d+) value=1')|ForEach-Object {[int]$_.Groups[1].Value})
+        if($record.session -cne $session -or $votes.Count -ne 2 -or $votes[0] -eq $votes[1] -or
+            ($votes -join ',') -ne ($record.voters -join ',') -or $record.winner -ne $names[$index] -or
+            $record.winnerId -ne $votes[$index] -or $record.victimId -ne $votes[1-$index]){
+            throw "Server vote order or winner changed for $session"
+        }
+        if($changing){
+            $ids=@($roster.Values|ForEach-Object actor)
+            $departed=$roster[[string]$ids[1]]
+            if($ids[0] -ne $votes[0] -or $ids[2] -ne $votes[1] -or
+                $departed.leaveSeq -ge $roster[[string]$ids[2]].joinSeq -or $rows[$departed.leaveSeq-1].ms -ne 0){
+                throw 'Unexpected admission, carried-over player or gameplay before replacement'
+            }
+            $departed.client='Second'
+            $Report.replacement.departedId=$departed.actor
+            $Report.replacement.admittedId=$ids[2]
+        }
+        $score=@($rows|Where-Object event -in 'score.deaths','score.frags','round.win')
+        $uses=@($rows|Where-Object event -eq 'gear.use')
+        $hits=@($rows|Where-Object event -eq 'impact.damage')
+        if(($score.event -join ',') -ne 'score.deaths,score.frags,round.win' -or
+            $score[0].actor -ne $record.victimId -or ($score[1..2]|Where-Object actor -ne $record.winnerId) -or
+            ($score|Where-Object {$_.value -ne 1 -or $_.ms -ne $record.winMs}) -or
+            !$uses.Count -or !$hits.Count -or $uses[0].seq -ge $hits[0].seq -or
+            ($uses|Where-Object {$_.actor -ne $record.winnerId -or $_.ms -le 0 -or $_.seq -ge $score[0].seq}) -or
+            ($hits|Where-Object {$_.actor -ne $record.victimId -or $_.value -le 0 -or $_.seq -ge $score[0].seq}) -or
+            ($hits|Measure-Object value -Sum).Sum -ne 100){
+            throw "Invalid server use, damage or one-point score sequence in $session"
+        }
+        foreach($seat in 0,1){
+            $participant=$roster[[string]$votes[$seat]]
+            if(!$participant -or $participant.leaveSeq -le $score[2].seq){throw "Participant missing before win in $session"}
+            $participant.client=$names[$seat]
+        }
+        $record.events=$rows.Count
+        $record.winSeq=$score[2].seq
+        $record.frags=$score[1].value
+        $record.deaths=$score[0].value
+        $record.uses=$uses.Count
+        $record.hits=$hits.Count
+        $record.damage=$roster[[string]$record.victimId].damageTaken
+    }
 }
 
 try{
@@ -240,44 +371,8 @@ try{
        $final -match 'Fatal error|Ensure condition failed|Error: (ROOM|SESSION)|ROOM dedicated countdown canceled'){
         throw 'Incomplete server record'
     }
-    $streams=@(Get-ChildItem -LiteralPath "$($proof.Dir)\Server.stats" -Filter '*.jsonl' -File)
-    if($streams.Count -ne 3){throw 'Expected two complete matches and a fresh waiting room'}
-    foreach($file in $streams){
-        $rows=@(Get-Content -LiteralPath $file.FullName|ConvertFrom-Json)
-        $seq=0
-        foreach($entry in $rows){
-            if($entry.session -ne $file.BaseName -or $entry.seq -ne (++$seq)){throw 'Nonconsecutive server telemetry'}
-        }
-        $firstSession=$Replacement -and $file.BaseName -eq $proof.Report.rounds[0].session
-        $expected=if($firstSession){3}else{2}
-        if($firstSession){
-            $changes=@($rows|Where-Object event -in 'participant.join','participant.leave')
-            $firstRound=$proof.Report.rounds[0]
-            if($changes.Count -ne 6 -or ($changes[0..3].event -join ',') -ne 'participant.join,participant.join,participant.leave,participant.join' -or
-               $changes[0].actor -ne $firstRound.voters[0] -or $changes[3].actor -ne $firstRound.voters[1] -or
-               $changes[2].actor -ne $changes[1].actor -or $changes[1].actor -in $firstRound.voters -or
-               ($changes[0..3]|Where-Object ms -ne 0) -or
-               ($rows|Where-Object {$_.seq -gt $changes[2].seq -and $_.actor -eq $changes[1].actor})){
-                throw 'Unexpected admission, carried-over player or gameplay before replacement'
-            }
-            $proof.Report.replacement.departedId=$changes[1].actor
-            $proof.Report.replacement.admittedId=$changes[3].actor
-        }
-        if($rows[0].event -ne 'round.open' -or $rows[-1].event -ne 'round.close' -or
-            @($rows|Where-Object event -eq participant.join).Count -ne $expected -or
-            @($rows|Where-Object event -eq participant.leave).Count -ne $expected){throw 'Incomplete roster history'}
-        $match=$proof.Report.rounds|Where-Object {$_.session -eq $file.BaseName}
-        $wins=@($rows|Where-Object event -eq round.win)
-        if($match){
-            if($wins.Count -ne 1 -or $wins[0].actor -ne $match.winnerId -or $wins[0].ms -ne $match.winMs){throw 'Result changed after the win'}
-            $match.events=$rows.Count
-        }else{
-            if($rows[-1].ms -ne 0 -or $wins.Count){throw 'Unexpected gameplay in the fresh room'}
-            $proof.Report.finalRoom=$file.BaseName
-        }
-    }
+    Confirm-ShippingHistory $proof.Report $proof.Dir $ImageTag
     foreach($record in $proof.Report.rounds){
-        if(!$record.events){throw 'Missing completed game telemetry'}
         $part=($final -split "STATS session=$($record.session)",2)[1] -split 'STATS finished',2|Select-Object -First 1
         $times=foreach($marker in $countdown,$running,$travel){
             if($part -notmatch "(?m)^\[([0-9.:-]+)\].*$marker"){throw "Missing clock for $marker"}
@@ -288,13 +383,6 @@ try{
         if($record.countdownMs -lt 2600 -or $record.countdownMs -gt 4000 -or $record.resultsMs -lt 14500 -or $record.resultsMs -gt 18000){
             throw 'Unexpected countdown or results duration'
         }
-    }
-    $proof.Report.actorChannelFailures=[regex]::Matches($final,'Actor channel failed').Count
-    if($proof.Report.actorChannelFailures){
-        if($ImageTag -in 'qa-nodebug','qa-teamrooms' -or $final -match 'Actor channel failed:(?![^\r\n]*GameplayDebuggerCategoryReplicator)'){
-            throw 'Server reported an actor channel failure'
-        }
-        Write-Warning 'The Development server attempted to replicate gameplay-debugger actors to Shipping clients.'
     }
     $proof.Report.result='passed'
 }finally{

@@ -41,6 +41,9 @@ try{
         if($player.UI.Game.HasExited -or (Get-Date) -gt $deadline){throw 'No return to setup after Leave for lobby'}
     }until($rows[-1].event -eq 'round.close')
     $proof.Report.leaveMs=$rows[-1].ms
+    # round.close belongs to the outgoing map. Give the fresh lobby time
+    # to finish loading from a cold ZIP extraction before navigating it.
+    Wait-ShippingStep $proof 4300
     Exit-ShippingSetup $proof $player
     $complete=@(Get-ShippingStats $player)
     if($complete.Count -ne $rows.Count -or $complete[-1].event -ne 'round.close'){throw 'Unexpected session after return'}
