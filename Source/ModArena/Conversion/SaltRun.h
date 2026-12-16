@@ -3,10 +3,34 @@
 #include "../ArenaMode.h"
 #include "SaltRun.generated.h"
 
+USTRUCT()
+struct FSaltDrop
+{
+    GENERATED_BODY()
+    UPROPERTY() int32 Id=0;
+    UPROPERTY() int32 Kit=0;
+    UPROPERTY() FVector_NetQuantize10 Location=FVector::ZeroVector;
+};
+
 UCLASS()
 class ASaltRunState : public AArenaState
 {
     GENERATED_BODY()
+public:
+    ASaltRunState();
+#if WITH_EDITOR
+    virtual void Tick(float Dt) override;
+#endif
+    UPROPERTY(ReplicatedUsing=OnRep_Drops) TArray<FSaltDrop> Drops;
+    UFUNCTION() void OnRep_Drops();
+    const FSaltDrop* Nearest(const class ASaltRunner& Player) const;
+    void ClearDrops();
+private:
+    friend class ASaltRunner;
+    friend class ASaltRunMode;
+    bool Publish(class ASaltRunner& OwnerRunner,const FSaltDrop* Taken=nullptr);
+    int32 LastDrop=0;
+    UPROPERTY(Transient) TMap<int32,TObjectPtr<UStaticMeshComponent>> FloorModels;
 public:
     UPROPERTY(Replicated) int32 Round=1;
     UPROPERTY(Replicated) int32 Attacking=0;
@@ -29,6 +53,7 @@ public:
     void ChooseKit(int32 Index);
     void BuyArmor();
     UFUNCTION(Server,Reliable) void ServerOrder(int32 Index,bool bArmor,int32 Phase);
+    UFUNCTION(Server,Reliable) void ServerTransfer(int32 DropId,int32 Phase);
     UPROPERTY(Replicated) bool bUtilitySpent=false;
     UFUNCTION(Client,Reliable) void ShopReply(const FString& Message);
     FString ShopNotice;

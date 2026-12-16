@@ -1,0 +1,38 @@
+# Salt Run on Saltworks
+
+## Buy, play and switch sides
+
+Select **Salt Run** in Mods or join a Saltworks room. Both sides start with four credits, Spark and no armor. The server opens a 20-second shop, then starts an 80-second round. Attackers win by holding either site uncontested for five seconds. Defenders win on time. Eliminating the other team also wins the round. The first side to win two rounds takes the match. Sides swap after each round.
+
+**Salt 1.3.0** includes the complete table below. FallRooms and CircuitFix have Salt 1.1.0 and use the first four keys.
+
+| Key | Choice | Credits | Purpose |
+| --- | --- | ---: | --- |
+| 1 | Spark | 0 | Starter and trade-in for an item bought this round |
+| 2 | Wave | 2 | Balanced pressure |
+| 3 | Prism | 4 | Precision |
+| 4 | Armor | 2 | Absorb 25 points before health |
+| 5 | Skip | 1 | Fast compact option |
+| 6 | Reach | 3 | Long sight lines |
+| 7 | Fold | 3 | Five-way fan, horizontal on primary and vertical on alternate |
+| 8 | Chime | 3 | Defender purchase. Alternate restores up to 28 health to the user and each teammate within 5.5 m |
+| 9 | Knot | 1 | Close contact |
+| 0 | Veil | 2 | Attacker purchase. Alternate returns the player to their start without refilling health |
+
+Chime and Veil share one successful utility action per player per round. A heal at full squad health or an obstructed return leaves that action available. Side restrictions apply when buying. You can keep an item across a side change. Surviving preserves the current kit and remaining armor. A win earns four credits and a loss earns two, up to ten. Exchanging a purchase in the same shop returns its price. Carried gear has no resale value. Armor cannot be topped up. Joining as a spectator earns no award for a round already in progress.
+
+## Exchange gear during a round
+
+Press **G** to put your equipped kit down and return to Spark. Press **E** within 1.55 m of the nearest visible item to take it. If you have another kit it goes into the same spot. Anyone in active play can reclaim dropped gear, including equipment left on elimination. Spark and armor stay out of the exchange. Credits and utility availability do not change. Drops clear at the phase boundary. A new identity for every swap prevents simultaneous claims from duplicating a kit.
+
+The server checks the phase serial, participant state, nearest item, distance and line of sight. A room has at most 32 floor items. Clients draw a non-colliding copy from the same catalog used for hands and first person. The server publishes public kit IDs. Credits, armor, carry and utility state replicate to the owner. The optional event stream uses `salt.drop` and `salt.take` with values 1 through 8. A swap emits both in that order.
+
+## Checks on December 16
+
+- `TestLobby.ps1 -Case SaltInventory` exercised all nine kits, armor, both side restrictions, 18 actions with sounds and the return to Pulse. See `Saved/LobbyTest/20261216-150735-39196-SaltInventory`. The fixture sets teams and supplies injured allies and a return location.
+- `TestCatalogAdmission.ps1 -Pack salt` verified two accepts and two denials for the 1.3.0 catalog in `Saved/CatalogAdmission/20261216-150639-43476`. Availability, behavior, price, role gates and exchange rules feed the compatibility check.
+- `TestLocalSession.ps1 -Arena Saltworks -Mode SALTRUN -Stats -Switches 8 -SaltExitProof -SaltStock` used two clients and a server test fixture. It checked the exact purchase deadline, stale orders, armor, contact ranges, the fan, both utility actions, side changes, a drop on elimination and one loss reward. The server wrote 139 ordered events in `Saved/Stats/C9F3F010497269259316AD90A42A07F0.jsonl`.
+- `TestSaltTransfers.ps1` ran two client processes through ready votes, a real buy interval, purchases and normal G/E input. All three peers agreed on 16 checkpoints. The fixture positioned the players around a shed and submitted invalid requests for distance, occlusion, stale ID, phase and nearest-item checks. Seven transfer and utility events matched. See `Saved/SaltTransfers/20261216-150927-36268`.
+- `TestSoloModes.ps1 -Mode SALTRUN` finished 2–1 over three rounds with five buys and nine contacts in `Saved/SoloModes/20261216-151012-d8a1422993974a97a30ee85c12240a2f`. The twelve collector tests passed with both transfer events.
+
+These editor checks do not validate human balance, reconnect identity or a longer overtime ruleset. The short first-to-two format has a deciding round and no overtime.

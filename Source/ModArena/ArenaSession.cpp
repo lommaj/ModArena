@@ -407,6 +407,10 @@ void AArenaMode::NetProof(float Dt)
 void AArenaRunner::ServerProofAck_Implementation()
 {
     if(auto* Mode=GetWorld()->GetAuthGameMode<AArenaMode>(); Mode && Mode->bNetProof) bProofAck=true;
+#if WITH_EDITOR
+    if(auto* State=GetWorld()->GetGameState<AArenaState>(); State && State->Playlist=="SALTRUN" &&
+       FParse::Param(FCommandLine::Get(),TEXT("SaltTransferProof"))) bProofAck=true;
+#endif
 }
 
 void AArenaMode::PreLogin(const FString& Options,const FString& Address,const FUniqueNetIdRepl& ID,FString& ErrorMessage)

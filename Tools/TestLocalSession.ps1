@@ -202,7 +202,10 @@ try {
                 $series=@($receipts|Where-Object event -in 'salt.kit','salt.return','salt.restore'|Select-Object -First 8|ForEach-Object {"$($_.actor) $($_.event) $($_.value)"})
                 $wanted="$a salt.kit 3","$a salt.kit 4","$a salt.kit 5","$a salt.kit 7","$a salt.kit 8","$b salt.kit 6","$a salt.return 1","$b salt.restore 28"
                 if(($series -join ',') -cne ($wanted -join ',') -or @($receipts|Where-Object event -in 'salt.return','salt.restore').Count -ne 2){throw "Unexpected Salt inventory sequence $series"}
-                Write-Output 'Verified six additional Salt purchases, team gates, stale and deadline rejection, contact, fan, return and recovery.'
+                $dropped=@($receipts|Where-Object event -eq salt.drop)
+                if($dropped.Count -ne 1 -or $dropped[0].actor -ne $b -or $dropped[0].value -ne 2 -or
+                   $receipts[$dropped[0].seq].event -ne 'score.deaths'){throw 'Wrong eliminated player drop'}
+                Write-Output 'Verified six additional Salt purchases, team gates, stale and deadline rejection, contact, fan, return, recovery and elimination drop.'
             }
             if(($armor.value -join ',') -ne '25,25,25' -or ($armor.actor -join ',') -ne "$a,$a,$b" -or
                ($loss.value -join ',') -ne '10,25' -or ($loss.actor -join ',') -ne "$a,$b" -or

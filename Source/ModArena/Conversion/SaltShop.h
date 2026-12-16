@@ -7,6 +7,7 @@ constexpr int32 ArmorCost=2, ArmorCapacity=25, ArmorCard=3;
 constexpr int32 Skip=3,Reach=4,Fold=5,Chime=6,Knot=7,Veil=8;
 constexpr int32 Restore=28, Radius=550, FanCount=5;
 constexpr int32 FanStep=4;
+constexpr int32 PickupRadius=155, MaxDrops=32, Hover=24;
 constexpr int32 ItemForCard(int32 Card){return Card<ArmorCard?Card:Card==ArmorCard?INDEX_NONE:Card-1;}
 
 // The restrictions apply when buying. An earned survivor kit remains usable

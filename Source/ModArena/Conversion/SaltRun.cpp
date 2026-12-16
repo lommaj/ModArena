@@ -45,6 +45,7 @@ void ASaltRunState::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLif
     DOREPLIFETIME(ASaltRunState,Attacking);
     DOREPLIFETIME(ASaltRunState,Progress);
     DOREPLIFETIME(ASaltRunState,Site);
+    DOREPLIFETIME(ASaltRunState,Drops);
 }
 
 namespace SaltShop
@@ -165,6 +166,13 @@ void ASaltRunner::Tick(float Dt)
     auto* State=GetWorld()->GetGameState<ASaltRunState>();
     if(!State || State->bLobbyOpen || !PC || !PC->IsLocalController() || bMenu) return;
     if(State->Winner<0 && !bFrontTravel && !PC->IsInputKeyDown(EKeys::Tab)){
+        if(State->Flow.Phase=="Live" && Health>0){
+            if(PC->WasInputKeyJustPressed(EKeys::G)) ServerTransfer(0,State->Flow.Serial);
+            else if(PC->WasInputKeyJustPressed(EKeys::E)){
+                if(const auto* D=State->Nearest(*this)) ServerTransfer(D->Id,State->Flow.Serial);
+                else ShopReply(TEXT("No item within reach"));
+            }
+        }
         const FKey Keys[]={EKeys::One,EKeys::Two,EKeys::Three,EKeys::Four,EKeys::Five,
             EKeys::Six,EKeys::Seven,EKeys::Eight,EKeys::Nine,EKeys::Zero};
         for(int32 I=0;I<UE_ARRAY_COUNT(Keys);++I) if(PC->WasInputKeyJustPressed(Keys[I])){
@@ -264,6 +272,7 @@ void ASaltRunMode::ResetModeEffects(AArenaRunner* Player,bool Spawning)
     // their equipment. The lobby starts a completely new economy below.
     if(Spawning) return;
     if(auto* Salt=Cast<ASaltRunner>(Player)){
+        if(Salt->Kit && Salt->Health<=0 && Salt->bPlayedRound && AllowContact(Salt)) Board()->Publish(*Salt);
         Salt->Kit=0;
         Salt->bUtilitySpent=false;
         Salt->Armor=0;
@@ -372,6 +381,7 @@ void ASaltRunMode::RosterChanged()
 void ASaltRunMode::PhaseEntered(const FArenaFlowState& Flow)
 {
     auto* State=Board();
+    State->ClearDrops();
     State->Site=-1;
     State->Progress=0;
     Hold=0;
@@ -546,12 +556,20 @@ void ASaltHUD::DrawHUD()
     }
     const bool Utility=!Buying && !Lobby && State->Flow.Phase=="Live" && Player->Health>0 &&
         (Player->Kit==SaltShop::Chime || Player->Kit==SaltShop::Veil);
-    if(Utility){
+    const bool Live=State->Flow.Phase=="Live" && Player->Health>0;
+    const FSaltDrop* Nearby=Live?State->Nearest(*Player):nullptr;
+    const bool Controls=Live && (Player->Kit || Nearby);
+    if(Controls){
         DrawRect(Ink,Origin,(Top+64)*Scale,Width*Scale,29*Scale);
-        Label(Player->bUtilitySpent?TEXT("Utility used this round"):SaltShop::Hint(Player->Kit),14,78,Width-28,1.04f,Accent);
+        if(Utility) Label(Player->bUtilitySpent?TEXT("Utility used"):SaltShop::Hint(Player->Kit),14,78,216,1.04f,Accent);
+        if(Player->Kit) Label(TEXT("G   Drop"),242,78,90,1.04f,Muted);
+        if(Nearby && Kits.IsValidIndex(Nearby->Kit)){
+            const FString Action=Player->Kit?TEXT("E   Swap for "):TEXT("E   Collect ");
+            Label(Action+Kits[Nearby->Kit].Name().ToString(),Width-244,78,230,1.04f,Accent);
+        }
     }
     if(!Lobby && !Player->ShopNotice.IsEmpty() && Player->ShopNoticeUntil>GetWorld()->GetTimeSeconds()){
-        const float Below=Buying?234.f:Utility?97.f:68.f;
+        const float Below=Buying?234.f:Controls?97.f:68.f;
         DrawRect(Ink,Origin,(Top+Below)*Scale,Width*Scale,32*Scale);
         Label(Player->ShopNotice,14,Below+16,Width-28,1.06f,Alert);
     }
@@ -699,9 +717,13 @@ bool ASaltRunMode::CheckTeamRules(AArenaRunner* A,AArenaRunner* B)
     if(Rival->Health!=85 || Rival->Armor || Rival->Kit!=2 || Buyer->Armor!=15) return false;
     HurtPlayer(B,120,A);
     if(Rival->Health || Rival->Armor || Rival->Kit || Rival->bCarriedKit) return false;
+#if WITH_EDITOR
+    if(FParse::Param(FCommandLine::Get(),TEXT("SaltStock")) &&
+       (Board()->Drops.Num()!=1 || Board()->Drops[0].Kit!=2)) return false;
+#endif
     const int32 BeforeLoss=Rival->Credits;
     AdvanceMode(.1f);
-    if(BeforeLoss!=0 || Rival->Credits!=2) return false;
+    if(BeforeLoss!=0 || Rival->Credits!=2 || !Board()->Drops.IsEmpty()) return false;
     UE_LOG(LogTemp,Display,TEXT("SESSION salt eliminated participant credits=0->2"));
     UE_LOG(LogTemp,Display,TEXT("SESSION salt economy verified carry=15 duplicate=0 lobby=reset elimination=cleared"));
     return Match->Winner==0 && Match->TeamScores.X==2 && !AllowRespawn() && !SignalPhase("StartGame");

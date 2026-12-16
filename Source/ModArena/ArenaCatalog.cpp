@@ -147,7 +147,7 @@ static bool Validate(const FString& Pack,TConstArrayView<FRow> Items,bool Assets
 
 static const TCHAR* Version(const FString& Pack)
 {
-    return Pack=="salt"?TEXT("1.2.0"):Pack=="relay"?TEXT("1.1.0"):TEXT("1.0.0");
+    return Pack=="salt"?TEXT("1.3.0"):Pack=="relay"?TEXT("1.1.0"):TEXT("1.0.0");
 }
 
 static FString Fingerprint(const FString& Pack,TConstArrayView<FRow> Items)
@@ -163,6 +163,7 @@ static FString Fingerprint(const FString& Pack,TConstArrayView<FRow> Items)
     if(Pack=="salt"){
         Canonical+=FString::Printf(TEXT("|armor=%d,%d|heal=%d,%d|fan=%d,%d|once=1"),
             SaltShop::ArmorCost,SaltShop::ArmorCapacity,SaltShop::Restore,SaltShop::Radius,SaltShop::FanCount,SaltShop::FanStep);
+        Canonical+=FString::Printf(TEXT("|transfer=%d,%d,%d"),SaltShop::PickupRadius,SaltShop::MaxDrops,SaltShop::Hover);
         for(int32 I=0;I<Items.Num();++I) for(bool Attack:{false,true})
             Canonical+=SaltShop::Restriction(I,Attack)?TEXT("0"):TEXT("1");
     }
@@ -292,7 +293,7 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCoreCatalogTest,"ModArena.Gear.Catalog",
 bool FCoreCatalogTest::RunTest(const FString&)
 {
     using namespace ArenaCatalog;
-    TestTrue(TEXT("Salt economy version"),Mismatch(TEXT("salt")).Contains(TEXT("salt kit 1.2.0.")));
+    TestTrue(TEXT("Salt economy version"),Mismatch(TEXT("salt")).Contains(TEXT("salt kit 1.3.0.")));
     TestTrue(TEXT("Accept old Salt host"),IsMismatch(TEXT("Requires salt kit 1.0.0. Install the host's version and rejoin.")));
     TestTrue(TEXT("Show requested version"),Mismatch(TEXT("relay")).Contains(TEXT("relay kit 1.1.0.")));
     TestTrue(TEXT("Accept old host notice"),IsMismatch(TEXT("Requires relay kit 1.0.0. Install the host's version and rejoin.")));
