@@ -22,6 +22,7 @@ struct FParty
     float Age=0,Stable=0;
     bool Attempted=false,Denied=false,Voted=false,Scored=false,Release=false;
 
+    int32 CheckStep=0;
     int32 LastFrame=0;
     void Frame(int32 Index)
     {
@@ -80,7 +81,7 @@ struct FParty
         if(!S.bHumansOnly || !S.BotCards.IsEmpty() || !S.RemoteBots.IsEmpty() || !S.Opponents.IsEmpty())
             return Fail(TEXT("expected humans only"));
         if(S.Layout!=(Final?TEXT("Spillway"):TEXT("PumpHouse")) || S.Playlist!=(Final?TEXT("TDM"):TEXT("DM")) ||
-           S.Rules.Title!="FOUNDRY" || S.Rules.Goal!=1 || S.TimeLimit!=600 || S.FreeRun)
+           S.Rules.Title!=(Final && FParse::Param(FCommandLine::Get(),TEXT("PartyProfiles"))?TEXT("ORBIT"):TEXT("FOUNDRY")) || S.Rules.Goal!=1 || S.TimeLimit!=600 || S.FreeRun)
             return Fail(TEXT("options not retained"));
         AArenaPlayer* Cards[3]={};
         for(const auto& Base:S.PlayerArray){
@@ -135,6 +136,27 @@ struct FParty
                 }else if(Denied && Room==3){
                     if(Ready!=1) return Fail(TEXT("expected one pending vote"));
                     if((Stable+=Dt)<.9f || !Observed(TEXT("change"))) return;
+                    if(FParse::Param(FCommandLine::Get(),TEXT("PartyProfiles")) && CheckStep<2){
+                        if(!CheckStep){
+                            Me.FrontAction(6,1);
+                            Me.FrontAction(4,-1);
+                            if(Me.ChoiceCommunity!="Drift") return Fail(TEXT("fixture missing from rules menu"));
+                            Me.FrontAction(5,1);
+                            Me.FrontAction(3,1);
+                            if(!Me.RoomCheck.IsValid()) return Fail(TEXT("no content check"));
+                            ++CheckStep;
+                            return;
+                        }
+                        if(Me.RoomCheck.IsValid()) return;
+                        if(!S.Notice.StartsWith(TEXT("Rules check failed")) || Me.bFrontTravel ||
+                            Me.PendingRoomChanges() || Ready!=1 || !S.bLobbyOpen) return Fail(TEXT("content mismatch lost party"));
+                        UE_LOG(LogTemp,Display,TEXT("PARTY content mismatch recovered in room"));
+                        Me.FrontAction(6,1);
+                        Me.FrontAction(4,1);
+                        if(!Me.ChoiceCommunity.IsEmpty() || Me.ChoiceRules!=1) return Fail(TEXT("fallback unavailable"));
+                        Me.FrontAction(5,1);
+                        ++CheckStep;
+                    }
                     if(LastFrame<6){ Me.FrontAction(1,1); Me.FrontAction(2,1); }
                     if(Me.ChoiceMode!=1 || Me.ChoiceMap!=1 || Me.GoalChoice!=1)
                         return Fail(TEXT("TDM Spillway selection"));

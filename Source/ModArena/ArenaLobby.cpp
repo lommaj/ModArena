@@ -1,6 +1,9 @@
 #include "ArenaMode.h"
 #include "ArenaLimits.h"
 #include "ArenaInstance.h"
+#include "ModManifest.h"
+#include "Misc/SecureHash.h"
+#include "TimerManager.h"
 #include "Engine/World.h"
 #include "GameFramework/PlayerController.h"
 #include "Kismet/GameplayStatics.h"
@@ -55,6 +58,7 @@ void AArenaRunner::RestoreLobbySettings()
     if(auto* G=GetGameInstance<UArenaInstance>()){
         G->bDesktopLobby=true;
         ChoiceMap=G->LobbyMap; ChoiceRules=G->LobbyRules; ChoiceMode=G->LobbyMode;
+        ChoiceCommunity=G->LobbyProfile;
         ChoiceBits=G->LobbyBits; GoalChoice=G->LobbyGoal; TimeChoice=G->LobbyTime;
         if(GetNetMode()==NM_ListenServer)
             if(const auto* S=GetWorld()->GetGameState<AArenaState>()) ChoiceBots=S->BotSlots;
@@ -70,7 +74,10 @@ FString AArenaRunner::LobbyOptions(bool Host,bool Free) const
     FString Map=Mode==6?TEXT("Saltworks"):Mode==7?TEXT("Conduit"):Arenas[FMath::Clamp(ChoiceMap,0,4)];
     FString Profile=ChoiceRules==1?TEXT("Orbit"):TEXT("Foundry");
     if(Mode==7) Profile=TEXT("Surge");
-    else if(Mode<3 && G && !G->LobbyProfile.IsEmpty()) Profile=TEXT("Community_")+G->LobbyProfile;
+    else if(Mode<3 && G){
+        const FString& Local=GetNetMode()==NM_ListenServer?ChoiceCommunity:G->LobbyProfile;
+        if(!Local.IsEmpty()) Profile=TEXT("Community_")+Local;
+    }
     const TCHAR* Type=Mode==6?TEXT("SaltRunMode"):Mode==7?TEXT("SurgeMode"):Mode==8?TEXT("RelayMode"):TEXT("ArenaMode");
     const FString Playlist=Mode==8?TEXT("CTF"):Mode==7 || Free?TEXT("DM"):MenuPlaylist();
     return FString::Printf(TEXT("game=/Script/ModArena.%s?Arena=%s?Profile=%s?Mode=%s?Practice=%d?Switches=%d?Target=%d?TimeLimit=%d?Front=%s"),
@@ -93,19 +100,90 @@ bool AArenaRunner::PendingRoomChanges() const
     const auto* S=GetWorld()->GetGameState<AArenaState>();
     return G && GetNetMode()==NM_ListenServer && IsLocallyControlled() &&
         (G->LobbyMode!=ChoiceMode || G->LobbyMap!=ChoiceMap || G->LobbyGoal!=GoalChoice || G->LobbyTime!=TimeChoice ||
-        G->LobbyBits!=ChoiceBits ||
+        G->LobbyBits!=ChoiceBits || G->LobbyRules!=ChoiceRules || G->LobbyProfile!=ChoiceCommunity ||
         (S && !S->bHumansOnly && ChoiceBots!=S->BotSlots));
 }
 
 void AArenaRunner::ApplyRoomChanges()
 {
     const auto* S=GetWorld()->GetGameState<AArenaState>();
-    if(bFrontTravel || !S || !S->bLobbyOpen || !PendingRoomChanges()) return;
+    if(bFrontTravel || RoomCheck.IsValid() || !S || !S->bLobbyOpen || !PendingRoomChanges()) return;
     const auto* G=GetGameInstance<UArenaInstance>();
     if(!G || (G->LobbyMode>=3 && ChoiceMode!=G->LobbyMode) || (G->LobbyMode<3 && ChoiceMode>=3)) return;
+    if(ChoiceMode<3 && (!ChoiceCommunity.IsEmpty() || G->LobbyProfile!=ChoiceCommunity || G->LobbyRules!=ChoiceRules)){
+        auto* Mode=GetWorld()->GetAuthGameMode<AArenaMode>();
+        if(!Mode || !Mode->Players.Contains(this)) return;
+        ProposedRoom=LobbyOptions(true,false);
+        const FString Profile=UGameplayStatics::ParseOption(TEXT("?")+ProposedRoom,TEXT("Profile"));
+        FString Ini,Info,Error;
+        if(!FModManifest::Resolve(Profile,Ini,Info,Error)){
+            RestoreLobbySettings();
+            FrontNotice=TEXT("Rules unavailable on this host. Pick a different profile.");
+            return;
+        }
+        const FString Digest=FMD5::HashAnsiString(*Ini);
+        RoomCheck=FGuid::NewGuid();
+        FrontNotice=TEXT("Checking the rules profile with everyone in the room...");
+        for(AArenaRunner* Guest:Mode->Players){
+            if(Guest && Guest!=this) RoomGuests.Add(Guest);
+        }
+        AwaitingProfiles=RoomGuests;
+        if(AwaitingProfiles.IsEmpty()){ FinishRoomCheck(true); return; }
+        GetWorldTimerManager().SetTimer(RoomCheckExpiry,FTimerDelegate::CreateWeakLambda(this,[this](){
+            FinishRoomCheck(false);
+        }),8.f,false);
+        for(const auto& Guest:RoomGuests) Guest->ClientCheckRoomProfile(RoomCheck,Profile,Digest);
+        return;
+    }
     // Travel only on explicit Apply. The new room creates fresh cards, so a
     // delayed ready request for an old pawn cannot confirm a new ruleset.
     bFrontTravel=GetWorld()->ServerTravel(TEXT("/Engine/Maps/Entry?")+LobbyOptions(true,false),true);
+    if(!bFrontTravel) FrontNotice=TEXT("Could not change the room. Your current match is still available.");
+}
+
+void AArenaRunner::ClientCheckRoomProfile_Implementation(FGuid Request,const FString& Profile,const FString& Digest)
+{
+    if(GetNetMode()!=NM_Client || !IsLocallyControlled() || !Request.IsValid()) return;
+    FString Ini,Info,Error;
+    const bool Available=Profile.Len()<=80 && (Profile=="Foundry" || Profile=="Orbit" || Profile.StartsWith(TEXT("Community_"))) &&
+        FModManifest::Resolve(Profile,Ini,Info,Error) && Digest==FMD5::HashAnsiString(*Ini);
+    UE_LOG(LogTemp,Display,TEXT("ROOM content check available=%d"),Available);
+    ServerRoomProfileReply(Request,Available);
+}
+
+void AArenaRunner::ServerRoomProfileReply_Implementation(FGuid Request,bool bAvailable)
+{
+    if(GetNetMode()!=NM_ListenServer || IsLocallyControlled() || !Request.IsValid()) return;
+    auto* Mode=GetWorld()->GetAuthGameMode<AArenaMode>();
+    if(!Mode || !Mode->Players.Contains(this)) return;
+    for(AArenaRunner* Host:Mode->Players){
+        if(!Host || !Host->IsLocallyControlled() || Host->RoomCheck!=Request || !Host->AwaitingProfiles.Remove(this)) continue;
+        if(!bAvailable || Host->AwaitingProfiles.IsEmpty()) Host->FinishRoomCheck(bAvailable);
+        return;
+    }
+}
+
+void AArenaRunner::FinishRoomCheck(bool bAccepted)
+{
+    if(!RoomCheck.IsValid()) return;
+    RoomCheck.Invalidate();
+    GetWorldTimerManager().ClearTimer(RoomCheckExpiry);
+    const auto* Mode=GetWorld()->GetAuthGameMode<AArenaMode>();
+    auto* S=GetWorld()->GetGameState<AArenaState>();
+    const bool SameRoster=Mode && Mode->Players.Num()==RoomGuests.Num()+1 &&
+        !RoomGuests.ContainsByPredicate([&](const auto& P){return !P.IsValid() || !Mode->Players.Contains(P.Get());});
+    RoomGuests.Reset();
+    AwaitingProfiles.Reset();
+    FrontNotice.Reset();
+    if(!S || !S->bLobbyOpen || bFrontTravel) return;
+    if(!bAccepted || !SameRoster || ProposedRoom!=LobbyOptions(true,false)){
+        RestoreLobbySettings();
+        S->Notice=TEXT("Rules check failed. A guest lacks matching rules or the party changed. Kept current settings.");
+        S->ForceNetUpdate();
+        UE_LOG(LogTemp,Display,TEXT("ROOM content refused before travel"));
+        return;
+    }
+    bFrontTravel=GetWorld()->ServerTravel(TEXT("/Engine/Maps/Entry?")+ProposedRoom,true);
     if(!bFrontTravel) FrontNotice=TEXT("Could not change the room. Your current match is still available.");
 }
 

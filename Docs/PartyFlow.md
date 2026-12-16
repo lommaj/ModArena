@@ -2,7 +2,7 @@
 
 ## Playing with a group
 
-Choose **Host local room** on the setup screen to run a listen game on this PC. Guests choose **Join server** and **Join local room** in their own game windows. For a separate private network client use the [Docker instructions](PackagedParty.md). A listen room has a player host. The Docker server runs independently of either player.
+Choose **Host local room** on the setup screen to run a listen game on this PC. Guests choose **Join server** and **Join local room** in their own game windows. For a separate private network client use the [Docker instructions](PlayerBuild.md). A listen room has a player host. The Docker server runs independently of either player.
 
 - In the waiting room, each guest chooses **Ready up**. Only the listen host can start play. If the roster changes during countdown, the room asks everyone to confirm again.
 - The host can edit the base playlist, arena, score target, clock and gameplay switches. Capture the Flag selects a fortress map. Deathmatch and Instagib allow zero through four bot opponents unless the server enforces human play. Apply edits to move the group to a new room, or discard them. Clients see the current settings and vote again after travel. Active conversions keep their own rules.
@@ -40,4 +40,17 @@ The editor module with SHA-256 `38BD308F6F3182ED613B8E3762F9BDA5C7D77A1FD7A45B49
 | `Unassisted/20261216-090833-17320` | Deathmatch, team play, both fortresses and all six optional playlists reached results and replayed. |
 | `ModAdmission-43896-*.log` | Mismatched profile, full server, expired listing and recovery passed in the listing browser. |
 
-Current host changes stay within the loaded content set. The browser tests do not demonstrate that a remote guest missing a package can veto a proposed change and stay in the same room. That case remains open. Guest vote timeouts and team bot slots also remain open.
+## Checking a new rules profile in the editor
+
+In a listen room for Deathmatch, Team Deathmatch or Capture the Flag, open **Gameplay switches** with G. Cycle **Rules profile** to Foundry, Orbit or an installed community profile. Return and choose **Apply and reopen room**. This feature is in the current editor. The 093257 packaged pair predates it.
+
+Before changing profiles the host resolves the chosen rules locally and asks each current guest to resolve the same profile. The check compares the resolved configuration, so matching names alone are insufficient. It does not transfer files. Replies belong to a single request and a specific player. Old replies, duplicate replies and an altered roster cannot trigger travel. After eight seconds without agreement the room keeps its current settings. Players can retry with an available profile or leave. A successful change clears ready votes before the next countdown.
+
+This check covers numeric rule profiles. Larger content packs still need their own versioned compatibility checks. Guest voting on an early return and team bot slots remain open.
+
+### Loopback results
+
+Both profile tests on editor module `766471E3543B14E9AEA62F4220B07D80C8B616836A1B4A3CC4AAA3E594BDE555` passed with a listen host and two guests. Each test played two matches on Pump House and reached a third live match in Team Deathmatch on Spillway with the same players. Both guests confirmed Orbit after the first attempt failed. The earlier single ready vote survived the failed check. The successful change cleared all votes, results and scores.
+
+- `Tools/TestPartyFlow.ps1 -Profiles` gave Drift to the host and only one guest. See `Saved/PartyProof/20261216-095320-45728`.
+- `Tools/TestPartyFlow.ps1 -DifferentRules` gave every player Drift 1.0.0 with a different speed on the last guest. See `Saved/PartyProof/20261216-095451-31860`.

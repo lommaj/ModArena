@@ -262,6 +262,14 @@ public:
     void FrontAction(int Row,int Direction);
     void SetFrontFocus(bool Show);
     UFUNCTION(Server,Reliable) void ServerLobbyAction();
+    UFUNCTION(Client,Reliable) void ClientCheckRoomProfile(FGuid Request,const FString& Profile,const FString& Digest);
+    UFUNCTION(Server,Reliable) void ServerRoomProfileReply(FGuid Request,bool bAvailable);
+    FString ChoiceCommunity;
+    FGuid RoomCheck;
+    FString ProposedRoom;
+    TArray<TWeakObjectPtr<AArenaRunner>> RoomGuests,AwaitingProfiles;
+    FTimerHandle RoomCheckExpiry;
+    void FinishRoomCheck(bool bAccepted);
     void RestoreLobbySettings();
     void RememberLobbySettings();
     int32 FrontRow=0, FrontPage=0, GoalChoice=0, TimeChoice=2;

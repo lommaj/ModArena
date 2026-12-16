@@ -3,10 +3,13 @@
 [CmdletBinding()]
 param(
     [switch]$Film,
+    [switch]$Profiles,
+    [switch]$DifferentRules,
     [string]$EngineRoot="$HOME\Epic Games\UE_5.9",
     [ValidateRange(60,300)][int]$TimeoutSeconds=145
 )
 $ErrorActionPreference='Stop'
+if($DifferentRules){$Profiles=$true}
 $port=17881
 $root=Split-Path $PSScriptRoot -Parent
 $exe="$EngineRoot\Engine\Binaries\Win64\UnrealEditor-Cmd.exe"
@@ -24,6 +27,18 @@ try{
     for($i=0;$i -lt 3;++$i){
         $name=$cases[$i]
         $dir=(New-Item -ItemType Directory -Path "$folder\$name").FullName
+        if($Profiles -and ($i -lt 2 -or $DifferentRules)){
+            $community=New-Item -ItemType Directory -Path "$dir\Saved\CommunityMods"
+            $fixture="$root\Mods\Fixtures\Drift.profile.json"
+            if($i -eq 2){
+                $recipe=Get-Content -LiteralPath $fixture -Raw|ConvertFrom-Json
+                if($recipe.rules.Speed -ne 970){throw 'Drift fixture changed'}
+                $recipe.rules.Speed=940
+                $recipe|ConvertTo-Json -Depth 6|Set-Content -LiteralPath "$($community.FullName)\Drift.profile.json"
+            }else{
+                Copy-Item -LiteralPath $fixture -Destination $community.FullName
+            }
+        }
         $log="$dir\Game.log"
         $logs+=$log
         $url=if($i){"127.0.0.1:$port"}else{
@@ -35,6 +50,7 @@ try{
             "-ini:GameUserSettings:[ModArena.Identity]:Display=$name,[ModArena.Identity]:Team=0,[ModArena.Identity]:Style=$($i+1)",
             '-PartyProof','-FORCELOGFLUSH',"-PartyRole=$i","-UserDir=$dir","-AbsLog=$log")
         if(!$i){$opts+=@("-port=$port",'-LocalSession','-HumansOnly','-ArenaStats',"-PartySync=$folder")}
+        if($Profiles){$opts+='-PartyProfiles'}
         if(!$i -and $Film){
             $opts=@($opts|Where-Object {$_ -notin '-nullrhi','-NoShaderCompile'})
             $opts+=@('-PartyFilm','-RenderOffscreen','-windowed','-ResX=1440','-ResY=810','-DisablePlugins=ModelContextProtocol')
@@ -105,6 +121,11 @@ try{
             throw "Runtime error in $($logs[$i])"
         }
         if($i -and !$text.Contains('Welcomed by server')){throw "Missing guest connection $i"}
+        if($Profiles){
+            if(!$i -and !$text.Contains("PARTY content mismatch recovered in room")){throw 'Host did not recover in the room'}
+            if($i -and !$text.Contains("ROOM content check available=$([int]($i -eq 1))")){throw "Profile availability mismatch on $name"}
+            if($i -and !$text.Contains("ROOM content check available=1")){throw "Missing fallback confirmation on $name"}
+        }
         foreach($room in 1..4){
             $mode=if($room -eq 4){'TDM'}else{'DM'}
             $map=if($room -eq 4){'Spillway'}else{'PumpHouse'}

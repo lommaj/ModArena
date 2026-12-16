@@ -13,7 +13,7 @@ namespace ArenaFront
 {
 enum EAction { Start,Mode,Arena,Profile,Score,Clock,Switches,Mods,Host,Join,Free,Lab,Settings,Quit,Back,Leave,
     Ready,Port,Connect,Container,Address,Paste,Identity,Alias,Preference,Look,Pick,Enable,Disable,Import,Install,Remove,
-    RoomMode,RoomMap,ApplyRoom,CancelRoom,RoomBots,EndMatch,Reopen,Bit=40,Setting=50 };
+    RoomMode,RoomMap,ApplyRoom,CancelRoom,RoomBots,EndMatch,Reopen,RoomProfile,Bit=40,Setting=50 };
 // A local host is bound to loopback. PrivateClient starts a client-only session
 // with an OS-selected adapter so that another PC on the LAN is reachable.
 static FString PendingLAN;
@@ -117,6 +117,7 @@ TArray<FOption> Rows(const AArenaRunner* H)
     case 2: case 9:{
         const TCHAR* Labels[]={TEXT("Low gravity"),TEXT("Double jump"),TEXT("Rocket jump"),TEXT("Bullet penetration")};
         for(int I=0;I<4;++I) if(I!=1 || M!=7) Add(Bit+I,Labels[I],H->ChoiceBits&(1<<I)?TEXT("On"):TEXT("Off"),true);
+        if(H->FrontPage==9 && M<3) Add(RoomProfile,TEXT("Rules profile"),!H->ChoiceCommunity.IsEmpty()?H->ChoiceCommunity:H->ChoiceRules?FString(TEXT("Orbit")):FString(TEXT("Foundry")),true);
         Add(Back,TEXT("Back"),TEXT("ESC")); break;}
     case 3:
         Add(Back,TEXT("RESUME"),TEXT("ESC")); Add(Settings,TEXT("Settings"));
@@ -177,6 +178,10 @@ TArray<FOption> Rows(const AArenaRunner* H)
 void AArenaRunner::OpenFrontPage(int Page)
 {
     FrontPage=Page; FrontRow=0; FrontNotice.Reset();
+    if(Page==9 && GetNetMode()==NM_ListenServer){
+        if(!ModBrowser) ModBrowser=MakeShared<FModBrowser>();
+        ModBrowser->Refresh();
+    }
     if(Page==6){
         if(!ModBrowser) ModBrowser=MakeShared<FModBrowser>();
         ModBrowser->Refresh();
@@ -208,6 +213,7 @@ void AArenaRunner::FrontAction(int Row,int Direction)
     const auto Options=Rows(this);
     if(!Options.IsValidIndex(Row) || bFrontTravel) return;
     const int A=Options[Row].Id;
+    if(RoomCheck.IsValid() && A!=Leave) return;
     auto* G=GetGameInstance<UArenaInstance>();
     if(!G) return;
     FrontNotice.Reset();
@@ -227,6 +233,16 @@ void AArenaRunner::FrontAction(int Row,int Direction)
         }
         break;
     case CancelRoom: RestoreLobbySettings(); FrontRow=0; break;
+    case RoomProfile:{
+        if(GetNetMode()!=NM_ListenServer || !ModBrowser || ChoiceMode>=3) break;
+        const auto& NamesList=ModBrowser->Installed;
+        const int Count=NamesList.Num()+2;
+        const int Current=ChoiceCommunity.IsEmpty()?ChoiceRules:NamesList.IndexOfByKey(ChoiceCommunity)+2;
+        const int Next=(Current+Direction+Count)%Count;
+        ChoiceRules=Next==1?1:0;
+        ChoiceCommunity=Next>=2?NamesList[Next-2]:FString();
+        break;
+    }
     case RoomBots: ChoiceBots=(ChoiceBots+5+Direction)%5; break;
     case EndMatch: OpenFrontPage(8); break;
     case Reopen: ReopenHostedRoom(); break;
@@ -450,7 +466,7 @@ void AArenaHUD::DrawLobby(AArenaRunner* H,const AArenaState* S)
         }
     }else if(H->FrontPage==9){
         Line(TEXT("Back returns to the waiting room."),0,White);
-        Line(TEXT("Select Apply to change rules for the party."),1,Muted);
+        Line(TEXT("Apply checks that everyone has matching rules."),1,Muted);
     }else if(H->FrontPage==8){
         Line(TEXT("Everyone returns to the waiting room."),0,White);
         Line(TEXT("Current scores will be cleared."),1,Gold);
