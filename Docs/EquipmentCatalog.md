@@ -2,7 +2,7 @@
 
 ## What players can use
 
-This work follows the CrestRooms desktop release. In the editor build, open **Mods** from setup, activate a mode and start a match. Leave through Escape, return to Mods and deactivate the mode to get the base inventory back. A slot number only has meaning in its own catalog.
+In GearRooms or the current editor build, open **Mods** from setup, activate a mode and start a match. Leave through Escape, return to Mods and deactivate the mode to get the base inventory back. A slot number only has meaning in its own catalog.
 
 | Game | ID | Selection |
 | --- | --- | --- |
@@ -17,6 +17,12 @@ This work follows the CrestRooms desktop release. In the editor build, open **Mo
 In Salt Run use **1**, **2** or **3** during the 20-second buy phase. Spark is free, Wave costs two credits and Prism costs four. The shop shows what is equipped and the balance after a trade. A trade refunds the current item. Switching from Wave to Prism costs two more credits. The host checks the round, deadline, player state, requested slot and resulting balance. Duplicate requests leave credits unchanged. Each buy phase starts with Spark. Only credits carry between rounds.
 
 These seven catalogs ship as compiled definitions. Activating a mode selects the catalog for play and presentation. It does not install arbitrary assets. Broader inventories, downloadable catalogs, package trust and rollback for content packs, independent cooked tests and the tournament conversion remain open.
+
+## Opponent models
+
+The base nine and three Salt Run choices use the same Blender shell in the first-person and opponent views. Base pickups also use their full shell around a ring and crystal. A new selection removes both pieces of the old world model. Only the server's confirmed selection is visible on another player. The client's predicted choice stays local. Picking an item up hides its shell and center together without changing the pickup radius.
+
+Use `.\Tools\PreviewWear.ps1` to capture a twelve-second local review in Pump House and Saltworks. It follows an animated Rook wearing each selection on an isolated rig. This is staged footage. The network test below checks the replicated selection and the actual components on two clients. Movement under network delay, freeze poses and rapid spectator target changes still need rendered coverage.
 
 ## Compatibility
 
@@ -39,8 +45,8 @@ Run in PowerShell 7.4 with a current editor build. Multiplayer tests use loopbac
 .\Tools\TestLifecycle.ps1 -CaptureShop
 ```
 
-- The 14-test unit suite covered invalid definitions, fingerprints, negative trades and source-specific presentation. The input test switched through all seven catalogs, checked nine distinct held selections, validated the right-hand attachment and returned to the base game in one process. See `Saved/LobbyTest/20261216-111209-5600-Catalog`.
-- Four clients attempted to join a two-seat Salt Run room. Missing and incorrect Salt Run fingerprints both returned to setup with the required version shown. An outdated Relay offer and a standard client then occupied both seats. See `Saved/CatalogAdmission/20261216-111256-5600/report.json`.
-- Five arenas recorded 175 base-item uses apiece. The two-client equipment test checked Nova and Tide on the observer's copy of the owner's character, rejected an unavailable selection and checked inventory reset after death. A separate three-player test crossed four rooms and switched to team play. See `Saved/Loadout/20261216-110249-35928` and `Saved/PartyProof/20261216-110557-40944`.
+- The 14-test unit suite covered invalid definitions, fingerprints, negative trades and source-specific presentation. The input test switched through all seven catalogs, checked ten held selections including both trades, validated the right-hand attachment and returned to the base game in one process. See `Saved/LobbyTest/20261216-112811-46700-Catalog`.
+- Four clients attempted to join a two-seat Salt Run room. Missing and incorrect Salt Run fingerprints both returned to setup with the required version shown. An outdated Relay offer and a standard client then occupied both seats. See `Saved/CatalogAdmission/20261216-113307-40088/report.json`.
+- Five arenas recorded 175 base-item uses apiece. The two-client equipment test checked all nine attached models on the observer’s copy of the character, rejected an unavailable selection and checked inventory reset after death. A separate three-player test crossed four rooms and switched to team play. See `Saved/Loadout/20261216-112821-46700`, `Saved/Gear/b5e94ea85b6f43d39f29cc9f71ef4871/report.json` and `Saved/PartyProof/20261216-110557-40944`.
 - The rendered Salt Run review covered all 20 seconds of buying, the switch to Wave, a denied late request and the next shop. See `Saved/Lifecycle/20261216-105742-49542-37386f1f37a04e70aabd7ec60dc3c193`.
 - The Saltworks handoff test waits for the actual buy phase before choosing kits. The first spectator and a replacement each followed a teammate with Prism. At the next buy phase the replacement regained Spark. The test checked one visible camera model, one correctly tagged right-hand attachment on the focus character and no remaining hand item on the eliminated player. It checks components in a headless session. Rendered readability remains a separate review.

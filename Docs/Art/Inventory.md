@@ -1,6 +1,6 @@
 # Release art inventory
 
-[Packages.csv](Packages.csv) lists each Unreal package relative to Content, its source group and its SHA-256 in the CrestRooms input snapshot. It records the source project before cooking. For code-generated art, audio and engine fallbacks see [Runtime art](../RuntimeArt.md).
+[Packages.csv](Packages.csv) lists each Unreal package relative to Content, its source group and its SHA-256 in the CrestRooms input snapshot. [Salt.csv](Salt.csv) adds nine packages for GearRooms, bringing the total to 229. Both lists record the project before cooking. For code-generated art, audio and engine fallbacks see [Runtime art](../RuntimeArt.md).
 
 | Group | Files | Origin and release considerations |
 | --- | ---: | --- |
@@ -10,6 +10,7 @@
 | PolyHaven | 18 | Six sets of color, normal and roughness maps. See [source and license records](SurfaceSources.md) and [source checksums](../../Tools/SurfaceSources/SOURCES.json). All 18 imported maps matched their JPEG source records. |
 | Scenery | 10 | [Environment.py](../../Tools/Environment.py) generates three crags, the scan material and six instances. The instances reference the recorded texture sets. |
 | Foundry | 2 | [Foundry.py](../../Tools/Foundry.py) creates a beveled panel and procedural alloy material. |
+| Salt | 9 | Three original [Salt Run shells](../../Tools/ShieldForge/Salt.py) and six new materials. Each combines two unique finishes with the four shared Aegis finishes. The [importer](../../Tools/ShieldForge/ImportSalt.py) confirmed dimensions, names and six material assignments on a second load. |
 | Collectors | 34 | [ShieldForge](../../Tools/ShieldForge/README.md) and [variants](../../Tools/ShieldForge/Variants.md) generate ten original Blender meshes and 24 materials. The ten import hashes matched the local FBX intermediates. |
 
 These records document inputs and attribution. Public distribution terms for project-created assets or a creator kit remain undecided. A package being present in this inventory does not imply that it is shown in a match.
@@ -20,11 +21,14 @@ Run in PowerShell 7.4 or later from the project root. The default check is read-
 
 ```powershell
 .\Tools\TestArtInventory.ps1 -CheckSources
-.\Tools\TestArtInventory.ps1 -ContentRoot "$HOME\ArenaPackages\Shipping\20261216-105032\Project\Content"
-.\Tools\TestArtInventory.ps1 -ContentRoot D:\MA\Linux59\CrestRooms\Content
+.\Tools\TestArtInventory.ps1 -ContentRoot "$HOME\ArenaPackages\Shipping\20261216-113016\Project\Content"
+.\Tools\TestArtInventory.ps1 -ContentRoot D:\MA\Linux59\GearRooms\Content
+.\Tools\TestArtInventory.ps1 -CrestRooms -ContentRoot D:\MA\Linux59\CrestRooms\Content
 ```
 
-The working copy and both frozen projects matched all 220 entries. A separate fixture with a changed template file, an unlisted map and 127 missing template files verified that `-RestoreTemplate` installs only missing, hash-matched template packages. It preserved the changed file, flagged the unexpected map and made no changes on a second run. The template restore leaves existing files alone. For Courier, either [regenerate both meshes](../RigCourier.md) or point `-RestoreCourierFrom` to a frozen project's Content folder. Both restore options verify source hashes first and only fill gaps. A fixture rejected an incomplete source, then restored all nine files from the frozen release.
+The GearRooms Windows and Linux inputs matched all 229 packages. Run `.\Tools\TestCookedArt.ps1 -PackageRoot "$HOME\ArenaPackages\Shipping\20261216-113016"` to check the actual Windows container. Its index contained all 101 project art packages and 51 of 128 template packages. The check specifically requires the three mannequin mesh and skeleton packages, their physics asset and the six clips in the rig profile.
+
+The CrestRooms projects matched all 220 original entries. Use `-CrestRooms` to check those older snapshots. A separate fixture with a changed template file, an unlisted map and 127 missing template files verified that `-RestoreTemplate` installs only missing, hash-matched template packages. It preserved the changed file, flagged the unexpected map and made no changes on a second run. The template restore leaves existing files alone. For Courier, either [regenerate both meshes](../RigCourier.md) or point `-RestoreCourierFrom` to a frozen project's Content folder. Both restore options verify source hashes first and only fill gaps. A fixture rejected an incomplete source, then restored all nine files from the frozen release.
 
 ```powershell
 .\Tools\TestArtInventory.ps1 -RestoreTemplate -RestoreCourierFrom "$HOME\ArenaPackages\Shipping\20261216-105032\Project\Content"

@@ -16,8 +16,8 @@ RELEASE-1 covers work that a file count under `Content` misses. This is a source
 [Catalog rows](../Source/ModArena/ArenaCatalog.cpp) select forms, colors and optional meshes. [ArenaViewModel.cpp](../Source/ModArena/ArenaViewModel.cpp) builds the project visuals.
 
 * `EquipCollector` uses [ShieldForge](../Tools/ShieldForge/README.md) shells for Pulse, Tide, Nova, Flux, Comet, Vortex, Arc, Prism and Eclipse. `Build` adds animated cores, sway and lighting. `COLLECTOR procedural fallback` indicates a missing shell.
-* Conversion forms use generated geometry. Instagib Lance and Instafreeze Glacier share Beam. Freeze uses Rime, Salt Run uses Spark, Wave and its own Prism, Surge uses Surge, and Relay uses Swift and Bastion. These rows lack dedicated exterior meshes.
-* `CreateArenaCore` and `AttachArenaCore` build simplified floor and third-person forms. [ArenaGearWorld.cpp](../Source/ModArena/ArenaGearWorld.cpp) updates remote and bot displays. [ArenaGear.cpp](../Source/ModArena/ArenaGear.cpp) `CreateArmor` falls back to a colored marker if Aegis is unavailable. `Environment.cpp` `BuildHealthItem` assembles a lit cross case.
+* Salt Run uses [three Blender shells](../Tools/ShieldForge/Salt.py). The remaining conversions use generated forms. Instagib Lance and Instafreeze Glacier share Beam. Freeze uses Rime, Surge uses Surge, and Relay uses Swift and Bastion. These rows lack dedicated exterior meshes.
+* `CreateArenaCore` and `AttachArenaCore` build floor and third-person forms, including collector meshes where available. [ArenaGearWorld.cpp](../Source/ModArena/ArenaGearWorld.cpp) updates remote and bot displays. [ArenaGear.cpp](../Source/ModArena/ArenaGear.cpp) `CreateArmor` falls back to a colored marker if Aegis is unavailable. `Environment.cpp` `BuildHealthItem` assembles a lit cross case.
 
 ## World, effects and interface
 

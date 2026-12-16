@@ -5,12 +5,14 @@ param(
     [string]$ContentRoot=(Join-Path (Split-Path $PSScriptRoot -Parent) 'Content'),
     [string]$EngineRoot="$HOME\Epic Games\UE_5.9",
     [switch]$CheckSources,
+    [switch]$CrestRooms,
     [switch]$RestoreTemplate,
     [string]$RestoreCourierFrom
 )
 $ErrorActionPreference='Stop'
 $root=(Get-Item -LiteralPath $ContentRoot -Force).FullName
 $ledger=Import-Csv -LiteralPath "$PSScriptRoot\..\Docs\Art\Packages.csv"
+if(!$CrestRooms){$ledger+=Import-Csv -LiteralPath "$PSScriptRoot\..\Docs\Art\Salt.csv"}
 $families=[ordered]@{
     EpicTemplate='^Characters/Mannequins/'
     Courier='^Rigs/Courier/'
@@ -18,6 +20,7 @@ $families=[ordered]@{
     PolyHaven='^Environment/Common/(concrete|corrugated|gravel|rock|rust|soil)_(color|normal|rough)\.uasset$'
     Scenery='^Environment/Common/(MI_|M_|SM_)'
     Collectors='^Pickups/Aegis/'
+    Salt='^Pickups/Salt/'
     Foundry='^Foundry/'
 }
 $expected=[Collections.Generic.Dictionary[string,object]]::new([StringComparer]::Ordinal)
