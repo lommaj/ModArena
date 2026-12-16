@@ -96,3 +96,7 @@ After the base build, use Blender 5.3 and a separate built project containing th
 ```
 
 The staged mesh had zero triangles crossing either elbow, down from 277 per side. The geometry check passed 47,541 rays over 29 synthetic bends from −30° through 110°. See `Saved/HumanForge/Sleeves/Report.json` for the checks and intermediate hashes. The isolated UE 5.9 import and reload verified the ten sections, bindings and rig with no warnings or errors. The [package hash](Art/Sleeves.csv) identifies the copy staged in Content. Gameplay review should still check motion, separation and lighting.
+
+## Missing appearance checks
+
+`Tools/TestRookFallback.ps1` passed in `Saved/RookFallback/20261216-183235-47928`. Four expected fallback diagnostics identified the template. Three split-sleeve cases fell back to the complete base mesh and a subsequent ordinary lookup restored Rook. The test substituted candidates for an isolated component in editor automation. It did not delete or change an asset or test a damaged installation on disk. Normal lobby automation still fails on any skipped Rook.

@@ -9,6 +9,9 @@
 #include "Engine/World.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Misc/PackageName.h"
+#if WITH_EDITOR && WITH_DEV_AUTOMATION_TESTS
+#include "ArenaRookFallbackProof.h"
+#endif
 
 namespace ArenaOpponent
 {
@@ -18,12 +21,15 @@ void Dress(USkeletalMeshComponent* Mesh,int32 Style,int32 Team,bool bFallen)
        Mesh->GetWorld()->GetNetMode()==NM_DedicatedServer) return;
 
     auto* Original=Mesh->GetSkeletalMeshAsset();
-    auto Compatible=[Original](const TCHAR* Package,TWeakObjectPtr<USkeletalMesh>& Cached)->USkeletalMesh* {
+    auto Compatible=[=](const TCHAR* Package,TWeakObjectPtr<USkeletalMesh>& Cached)->USkeletalMesh* {
         auto* Candidate=Cached.Get();
         if(!Candidate && FPackageName::DoesPackageExist(Package)){
             Candidate=LoadObject<USkeletalMesh>(nullptr,Package);
             Cached=Candidate;
         }
+#if WITH_EDITOR && WITH_DEV_AUTOMATION_TESTS
+        Candidate=ArenaRookFallbackProof::Candidate(Mesh,Package,Candidate);
+#endif
         if(!Candidate || !Original || Candidate->GetSkeleton()!=Original->GetSkeleton() ||
            !Candidate->GetPhysicsAsset() || Candidate->GetPhysicsAsset()!=Original->GetPhysicsAsset()) return nullptr;
         return Candidate;
