@@ -171,6 +171,7 @@ public:
     UFUNCTION(Server,Reliable) void ServerReturnProof();
     UFUNCTION(Server,Reliable) void ServerProofAck();
     uint8 Cue=0;
+    float SupplyCue=0, DamageCue=0, FragCue=0;
     bool SupportsLocalSession() const;
     bool bSessionMenu=false;
     int32 LocalPort=17866;

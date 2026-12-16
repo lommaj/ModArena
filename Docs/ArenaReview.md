@@ -82,3 +82,9 @@ The Windows game passed all eight launch cases in headless mode and again with o
 I reviewed the 1440 × 810 spawn images for Pump House with Foundry and Spillway with Orbit. Health, score, mode and input prompts are readable in both. In Pump House the dark galleries contrast with the white suits, though the roof lights clip to white. On Spillway the default white crosshair overlaps the light suit at center and the speed readout sits on sunlit ground. Use the reticle contrast setting to add a black backing and yellow center. Check readability while moving between bright and sheltered lanes before changing the default. A still image cannot establish tracking or motion clarity.
 
 The desktop shortcut still opens the editor game in Pump House. The [packaged launchers](Packaging.md) open a separate Development build. Movement approval, hardware budgets and promotion to the stable demo remain open.
+
+## Windows candidate 20261215-203654
+
+After the refresh fix, I compared the new 1440 × 810 views at the start and after fall recovery on both profiles. The dark outline keeps the white reticle arms distinct on a light suit. The optional yellow center reads more clearly against the suit. The speed label stays legible over the bright, wet ground. Pump House has a bright opening beyond the suits and dark side aisles. Spillway's pale background still reduces contrast on the far suit, while its helmet and moving limbs remain visible. The roof lights remain very bright. The HUD backing adds no change to collision or movement.
+
+[Clearance and fall checks](Art/LightingReview.md) and [24 complete rounds](Session.md) supplement the earlier full-speed runs. These observations cover route and HUD visibility. Movement feel and final player approval stay open.

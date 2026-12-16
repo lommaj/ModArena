@@ -253,6 +253,9 @@ void AArenaRunner::Tick(float Dt)
     if(GetNetMode()==NM_Client && !bSettingsLoaded) LoadViewSettings(FParse::Param(FCommandLine::Get(),TEXT("NetProof")));
     Flash=FMath::Max(Flash-Dt,0.f); Confirm=FMath::Max(Confirm-Dt,0.f); Hurt=FMath::Max(Hurt-Dt,0.f);
     CueTime=FMath::Max(0.f,CueTime-Dt);
+    DamageCue=FMath::Max(0.f,DamageCue-Dt);
+    SupplyCue=FMath::Max(0.f,SupplyCue-Dt);
+    FragCue=FMath::Max(0.f,FragCue-Dt);
     if(GetNetMode()==NM_Client && FParse::Param(FCommandLine::Get(),TEXT("NetProof"))){
         if(!State->Ready || !Scorecard()) return;
         if(FParse::Param(FCommandLine::Get(),TEXT("DmProof")) && State->Notice!="test-complete"){

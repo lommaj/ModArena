@@ -15,10 +15,12 @@
 #include "InputKeyEventArgs.h"
 
 namespace {
-void SoundCue(UWorld* World,float Hz,float Length,float Noise,float Volume)
+constexpr int Rate=24000;
+constexpr float CueHertz[]={0,720,82,980,460,155,690,1150};
+float CueLength(uint8 Kind){return Kind==5?.32f:.15f;}
+TArray<int16> CueSamples(uint8 Kind)
 {
-    if(!World->AllowAudioPlayback()) return;
-    constexpr int Rate=24000;
+    const float Hz=CueHertz[Kind],Length=CueLength(Kind),Noise=Kind==2?.45f:.15f;
     TArray<int16> PCM;
     FRandomStream Rand(314);
     for(int i=0;i<int(Rate*Length);++i){
@@ -26,6 +28,14 @@ void SoundCue(UWorld* World,float Hz,float Length,float Noise,float Volume)
         float Tone=FMath::Sin(2*PI*Hz*T*(1-.39f*Life));
         PCM.Add(int16((Tone*(1-Noise)+Noise*Rand.FRandRange(-1.f,1.f))*FMath::Exp(-5*Life)*14500));
     }
+    return PCM;
+}
+
+void SoundCue(UWorld* World,uint8 Kind,float Volume)
+{
+    if(!World->AllowAudioPlayback() || !Kind || Kind>=UE_ARRAY_COUNT(CueHertz) || Volume<=0) return;
+    const auto PCM=CueSamples(Kind);
+    const float Length=CueLength(Kind);
     auto* Wave=NewObject<USoundWaveProcedural>();
     Wave->SetSampleRate(Rate); Wave->NumChannels=1; Wave->Duration=Length;
     Wave->QueueAudio(reinterpret_cast<const uint8*>(PCM.GetData()),PCM.Num()*2);
@@ -35,12 +45,14 @@ void SoundCue(UWorld* World,float Hz,float Length,float Noise,float Volume)
 
 void AArenaRunner::Feedback_Implementation(uint8 Kind)
 {
-    Cue=Kind;
-    CueTime=.55f;
+    // Keep simultaneous health and score events visible through the next action.
+    if(Kind==2) DamageCue=.55f;
+    else if(Kind==7) SupplyCue=.8f;
+    else if(Kind==3){ FragCue=.85f; CueTime=0; }
+    else { Cue=Kind; CueTime=.55f; }
     if(Kind==1 || Kind==3) Confirm=.17f;
     if(Kind==2) Hurt=.32f;
-    const float Hz[]={0,720,82,980,460,155,690,1150};
-    if(Volume>0 && Kind<UE_ARRAY_COUNT(Hz)) SoundCue(GetWorld(),Hz[Kind],Kind==5?.32f:.15f,Kind==2?.45f:.15f,Volume);
+    SoundCue(GetWorld(),Kind,Volume);
 }
 
 void AArenaMode::AddOpponent(FVector Start)
@@ -124,11 +136,14 @@ void AArenaMode::Pulse(AArenaRunner* Who,bool Heavy)
         if(Target->Health>0){
             Who->Feedback(1);
             HurtPlayer(Target,PlayerContact(Who,Heavy),Who);
-        }
+        }else Who->Feedback(8);
         return;
     }
     const int Id=Bots.IndexOfByKey(Cast<AImpactRig>(Hit.GetActor()));
-    if(Id==INDEX_NONE || Hit.BoneName.IsNone()) return;
+    if(Id==INDEX_NONE || Hit.BoneName.IsNone()){
+        Who->Feedback(8);
+        return;
+    }
     AImpactRig* Rig=Bots[Id];
     auto& S=Stats[Id];
     const FName Joint=Rig->SelectJoint(Hit.BoneName);
@@ -341,7 +356,7 @@ void AArenaMode::RunChecks(float Dt)
             UE_LOG(LogTemp,Display,TEXT("ARENA gallery clear stage=%d broken=%d"),Stage,Match->PaneBroken);
         }
     }
-    if(FParse::Param(FCommandLine::Get(),TEXT("ArenaShots")) && (Stage==0 || Stage==2 || Stage==6 || Stage==17))
+    if(FParse::Param(FCommandLine::Get(),TEXT("ArenaShots")) && (Stage==0 || Stage==2 || Stage==6 || Stage==17 || Stage==18))
         FScreenshotRequest::RequestScreenshot(FPaths::ProjectSavedDir()/FString::Printf(TEXT("Arena%d.png"),Stage),true,false);
     auto Input=[&](const FKey& Key,bool Down){
         auto* PC=CastChecked<APlayerController>(Runner->GetController());
@@ -489,9 +504,35 @@ void AArenaMode::RunChecks(float Dt)
             Runner->Scorecard()->Deaths==1 && Runner->Scorecard()->Frags==1;
         if(!Recovered){ UE_LOG(LogTemp,Error,TEXT("ARENA fall recovery failed")); }
         else { UE_LOG(LogTemp,Display,TEXT("ARENA fall recovery passed")); }
+        // Reproduce simultaneous notifications after a rapid action sequence.
+        // Use the same local presentation path, independent of match scoring.
+        Runner->Feedback(1);
+        if(Runner->Confirm<=0 || Runner->Cue!=1) UE_LOG(LogTemp,Error,TEXT("ARENA contact feedback failed"));
+        Runner->Feedback(3);
+        Runner->Feedback(7);
+        Runner->Feedback(2);
+        Runner->Feedback(8);
         break;
     }
     case 18:{
+        if(Runner->Cue!=8 || Runner->CueTime<=0 || Runner->SupplyCue<=0 || Runner->DamageCue<=0 || Runner->FragCue<=0){
+            UE_LOG(LogTemp,Error,TEXT("ARENA overlapping feedback failed"));
+        }else{
+            UE_LOG(LogTemp,Display,TEXT("ARENA overlapping feedback passed"));
+        }
+        break;
+    }
+    case 19:{
+        TSet<uint32> AudioSignatures;
+        for(uint8 K=1;K<UE_ARRAY_COUNT(CueHertz);++K){
+            const auto Wave=CueSamples(K);
+            if(Wave.Num()!=int32(Rate*CueLength(K)) || !Wave.ContainsByPredicate([](int16 V){return V>5000;})){
+                UE_LOG(LogTemp,Error,TEXT("ARENA missing audio cue %d"),K);
+            }
+            AudioSignatures.Add(FCrc::MemCrc32(Wave.GetData(),Wave.Num()*sizeof(int16)));
+        }
+        if(AudioSignatures.Num()!=7){ UE_LOG(LogTemp,Error,TEXT("ARENA duplicate cue")); }
+        UE_LOG(LogTemp,Display,TEXT("ARENA sounds unique=%d"),AudioSignatures.Num());
         const int32 Goal=Match->Rules.Goal;
         for(int i=0;i<Goal+1;++i) Award(Runner);
         if(Runner->Scorecard()->Frags!=Goal || Match->Winner!=Runner->Scorecard()->GetPlayerId())

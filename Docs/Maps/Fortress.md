@@ -81,3 +81,9 @@ The December 15 survey used three 960 × 540 player-height views per arena. Repe
 In Sunlock the long exposed walk has a clear view of the blue base sign. The concrete dividers block views across the lower paths. In the north lane the shadowed underpass has a visible exit, while the south wall's red cladding and the base stripes remain distinct in sunlight. In Cableworks the upper span overlooks the lower blocks. A gap beside the center wall leads toward the shaded passage and a lit pickup marks the lower approach. Both upper cameras settled within 2 cm of the intended height. The gameplay runs above cover travel, collision, both directions, team changes and recovery.
 
 The long walls are repetitive and the bases still share a similar silhouette. FORT-5 tracks distinctive landmarks, surface detail and route cues for both maps. Preserve the collision and timing comparisons when adding scenery.
+
+## Landmark pass
+
+The second six-view survey repeated the previous cameras and poses. Sunlock now has an elevated reservoir, exposed water mains, numbered service bays and arrows on the high walk. Cableworks has overhead cables, hoist wheels, transformer housings and a distinct lower deck. The bridge exit and shaded approach remain visible from both camera heights. The new art uses 2,008 instances in 20 batches on Sunlock and 2,246 in 19 on Cableworks. It introduces no new lights or collision. Dedicated servers skip the visual components.
+
+After rebuilding, the two layouts passed the offline self-test and all four live route runs with Foundry and Orbit. Every run recorded eight crossings, two fall recoveries and a 4–4 score. The paired starts met the 0.25 s tolerance. These tests cover the authored routes. They do not establish how players will use the new landmarks in a match.

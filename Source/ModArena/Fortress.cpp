@@ -1,4 +1,5 @@
 #include "Fortress.h"
+#include "FortressArt.h"
 #include "ArenaMode.h"
 #include "Components/DirectionalLightComponent.h"
 #include "Components/ExponentialHeightFogComponent.h"
@@ -393,6 +394,7 @@ bool AArenaState::BuildFortress()
     if(GetNetMode()!=NM_DedicatedServer){
         Fortress::Daylight(this,High);
         Fortress::Markers(this,Data);
+        FortressArt::Dress(*this,Data);
     }
     BuildHealthItem();
     UE_LOG(LogTemp,Display,TEXT("FORTRESS geometry %s routes=%d ramps=%d lifts=%d starts=8"),

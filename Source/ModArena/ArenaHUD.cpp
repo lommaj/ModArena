@@ -79,10 +79,17 @@ void AArenaHUD::DrawHUD()
     if(State->Playlist=="SALTRUN" && Hero->Health<=0) Label(TEXT("OUT THIS ROUND"),X,Y-72*S,1.45f,Red,true);
     else if(Hero->Frozen) Label(FString::Printf(TEXT("FROZEN   /   THAW  %d%%"),int32(Hero->Thaw)),X,Y-72*S,1.4f,Ice,true);
     else if(Hero->Health<=0) Label(TEXT("RESPAWNING"),X,Y-72*S,1.45f,Red,true);
-    if(Hero->CueTime>0 && Hero->Cue<8){
-        const TCHAR* Names[]={TEXT(""),TEXT("HIT"),TEXT("DAMAGE"),TEXT("FRAG"),TEXT("PULSE"),TEXT("BURST"),TEXT("LIFT"),TEXT("+ HEALTH")};
-        DrawRect(Ink,X-60*S,Y+42*S,120*S,32*S);
-        Label(Names[Hero->Cue],X,Y+48*S,1.2f,Hero->Cue==2?Red:Ice,true);
+    auto CueLabel=[&](const TCHAR* Name,float Left,float Top,FLinearColor Color){
+        DrawRect(Ink,Left-60*S,Top-6*S,120*S,32*S);
+        Label(Name,Left,Top,1.2f,Color,true);
+    };
+    if(Hero->DamageCue>0) CueLabel(TEXT("DAMAGE"),88*S,H-141*S,Red);
+    if(Hero->SupplyCue>0) CueLabel(TEXT("+ HEALTH"),228*S,H-141*S,Ice);
+    if(Hero->FragCue>0) CueLabel(TEXT("FRAG"),W-163*S,86*S,Ice);
+    if(Hero->CueTime>0 && Hero->Cue<9){
+        // Only an explicit server miss should display MISS.
+        const TCHAR* Names[]={TEXT(""),TEXT("HIT"),TEXT(""),TEXT(""),TEXT("PULSE"),TEXT("BURST"),TEXT("LIFT"),TEXT(""),TEXT("MISS")};
+        CueLabel(Names[Hero->Cue],X,Y+48*S,Hero->Cue==8?White:Ice);
     }
     if(Hero->bContrast){
         DrawRect(FLinearColor::Black,X-5*S,Y-5*S,10*S,10*S);

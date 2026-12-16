@@ -68,6 +68,7 @@ function Test-PackagedMode {
     if($Render -and $TestFlag -eq '-ArenaTest'){
         $frames=@(0,2,6)
         if($content -match 'ARENA fall recovery passed'){$frames+=17}
+        if($content -match 'ARENA overlapping feedback passed'){$frames+=18}
         foreach($frame in $frames){
             $shot="$report\$Label\Saved\Arena$frame.png"
             $header=Get-Content -LiteralPath $shot -AsByteStream -TotalCount 24
@@ -101,6 +102,9 @@ foreach($layout in 'PumpHouse','Spillway','Foundry'){
                     'gallery clear stage=12 broken=1','gallery clear stage=17 broken=0')
             }
             if($layout -eq 'Spillway'){$checks+='MAPCHECK Spillway total=156 failed=0'}
+        }
+        if(Select-String 'ARENA sounds unique' "$job\Project\Source\ModArena\ArenaMode.cpp" -Quiet){
+            $checks+=@('ARENA overlapping feedback passed','ARENA sounds unique=7')
         }
         Test-PackagedMode "$layout-$profile" $url -TestFlag '-ArenaTest' -Expected $checks
     }

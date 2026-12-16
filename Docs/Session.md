@@ -212,3 +212,24 @@ Before the practice update, the moving case completed 13–18 crossings per matc
 | Spillway | Orbit | 28 / 14 | 1 / 2 | 0 / 1.30 | 8 / 8 |
 
 All eight moving matches finished. In this run Hard bots used more pickups in Spillway but inflicted less damage. The scripted runner still won without dying. Difficulty tuning needs a comparison against human movement.
+
+## Updated practice results
+
+The recompiled Windows candidate 20261215-203654 completed 24 moving matches with `./Tools/TestBotBalance.ps1 -PackageRoot <job> -Patrol`. For each map and rules profile the fixture used the same three seeds on both difficulties. The table gives totals over three rounds per setting, Normal / Hard. The score margin compares the scripted runner with the highest-scoring bot in each match.
+
+| Arena | Profile | Damage received | Bot pickups | Stall seconds | Lowest margin |
+| --- | --- | ---: | ---: | ---: | ---: |
+| Pump House | Foundry | 154 / 312 | 6 / 9 | 0 / 0 | 12 / 11 |
+| Pump House | Orbit | 112 / 140 | 3 / 3 | 0 / 0 | 8 / 8 |
+| Spillway | Foundry | 182 / 126 | 9 / 9 | 0 / 0 | 12 / 12 |
+| Spillway | Orbit | 112 / 140 | 3 / 6 | 0 / 0 | 8 / 8 |
+
+Hard dealt 718 damage against 560 on Normal and scored twice on Pump House. Hard still dealt less damage in Spillway Foundry. The scripted runner won all 24 matches. Human balance feedback is still useful, especially on that route. No match triggered stall recovery. The check now distinguishes turning back toward a different objective after moving more than 65 cm from oscillating near a fixed goal. The separate eight navigation tests triggered blocked-route recovery successfully on both maps, profiles and difficulties. Both editor and packaged menu tests passed including the empty Free Run case.
+
+## Simultaneous feedback
+
+A single notification slot previously allowed a new action to hide damage, a pickup or a frag. The score panel now carries the frag, the vitals area shows damage and health pickups separately and the reticle area reports a contact or an explicit miss. A miss comes from the authority. The client does not infer one from a delayed response.
+
+The rendered editor tests on both maps and both profiles checked the hit marker and a rapid series of four overlapping notifications independent of score. The display check uses deliberately triggered cues. All four remained visible after 0.4 s. Seven distinct non-silent PCM waveforms passed a sample count and checksum comparison, including both attack sounds. This measures generated audio data. It does not evaluate the final speaker mix. The arena test also switches camera treatment, HUD, contrast and effects, lowers the volume and restores movement settings. The camera test checks aim alignment.
+
+The rendered fixture uses 120 fixed steps per second to isolate screenshot writes from the jump sampling window. One variable-step screenshot run caught the descending jump at 113.6 cm against a 115 cm threshold. Gameplay remains uncapped. The test without screenshots continues to use ordinary frame timing. Use `./Tools/TestArena.ps1 -Render -Map PumpHouse,Spillway` to recreate the per-map HUD images under Saved.
