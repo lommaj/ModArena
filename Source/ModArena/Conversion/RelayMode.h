@@ -6,6 +6,7 @@
 namespace Relay
 {
 enum ERole : uint8 { Courier, Warden, Mender, Anchor, Kite, Weaver, Count };
+enum ERefusal : uint8 { NoRefusal, InvalidRole, ReturnToSpawn, NeedFullHealth, CarryingFlag, TeamFull, OutOfReach };
 constexpr float Pace[]={1.10f,.90f,1.f,.82f,1.17f,.97f};
 constexpr float Cooldown=14.f;
 }
@@ -30,12 +31,14 @@ public:
     UPROPERTY(Replicated) uint8 RelayRole=Relay::Courier;
     UFUNCTION(Server,Reliable) void SelectRole(uint8 Choice);
     UFUNCTION(Server,Reliable) void ServerSupport();
-    UFUNCTION(Client,Reliable) void RoleDenied();
+    UFUNCTION(Client,Reliable) void RoleDenied(uint8 Reason);
     UPROPERTY(Replicated) float HasteUntil=0;
     UPROPERTY(Replicated) float BarrierUntil=0;
     UPROPERTY(Replicated) float ReadyAt=0;
     UPROPERTY(Replicated) uint8 Barrier=0;
     float DeniedUntil=0;
+    uint8 DeniedReason=Relay::NoRefusal;
+    uint8 DeniedRole=Relay::Courier;
 #if WITH_EDITOR
     int32 ReviewState=INDEX_NONE;
 #endif

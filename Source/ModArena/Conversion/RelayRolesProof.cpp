@@ -196,6 +196,11 @@ struct FRun
             return;
         }
         if(Me && Reject && Me->DeniedUntil<=PriorDenial) return;
+        if(Me && Reject){
+            const uint8 Why=Step==Invalid?Relay::InvalidRole:Step==Away?Relay::ReturnToSpawn:
+                Step==Wounded?Relay::NeedFullHealth:Relay::CarryingFlag;
+            if(Me->DeniedReason!=Why || Me->DeniedRole!=Me->RelayRole) return Fail(TEXT("incorrect refusal reason"));
+        }
         if(Me && !Reject && Me->DeniedUntil>PriorDenial) return Fail(TEXT("valid role denied"));
         if(Red->RelayRole!=Expected.Red || Blue->RelayRole!=Expected.Blue){
             if(Mode || Reject) return Fail(TEXT("wrong accepted role"));

@@ -14,8 +14,10 @@ bool Live(const AArenaState* State){
 }
 }
 
-void ARelayRunner::RoleDenied_Implementation()
+void ARelayRunner::RoleDenied_Implementation(uint8 Reason)
 {
+    DeniedReason=Reason;
+    DeniedRole=RelayRole;
     DeniedUntil=GetWorld()->GetTimeSeconds()+2.f;
 }
 
@@ -52,11 +54,13 @@ void ARelayMode::Support(ARelayRunner* Source)
     const float Now=Match->Elapsed;
     TArray<ARelayRunner*,TInlineAllocator<12>> Recipients;
     FCollisionQueryParams Query(SCENE_QUERY_STAT(RelayAid),false);
+    bool HasPatient=false;
     for(auto& Other:Players) if(IsValid(Other.Get())) Query.AddIgnoredActor(Other.Get());
     for(auto& Other:Players){
         auto* Ally=Cast<ARelayRunner>(Other.Get());
         if(!IsValid(Ally) || !Ally->Scorecard() || Ally->Health<=0 || Ally->Frozen ||
            Ally->Scorecard()->Team!=Team) continue;
+        if(Ally->Health<100) HasPatient=true;
         if(Ally!=Source){
             const FVector A=Source->GetActorLocation(), B=Ally->GetActorLocation();
             if(FVector::DistSquared(A,B)>RelaySupportRange*RelaySupportRange || GetWorld()->LineTraceTestByChannel(A,B,ECC_Visibility,Query)) continue;
@@ -67,7 +71,11 @@ void ARelayMode::Support(ARelayRunner* Source)
     }
     // A full squad consumes no healing charge. The shared timer survives
     // changing roles, death and respawn.
-    if(Recipients.IsEmpty()) return;
+    if(Recipients.IsEmpty()){
+        if(Choice==Relay::Mender && !Source->Scorecard()->IsABot())
+            Source->RoleDenied(HasPatient?Relay::OutOfReach:Relay::TeamFull);
+        return;
+    }
     Source->ReadyAt=Now+SupportCooldown;
     Record(TEXT("relay.support"),Source,Choice);
     int32 Allies=0;

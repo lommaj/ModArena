@@ -167,8 +167,13 @@ void AArenaHUD::DrawHUD()
     Label(FString::Printf(TEXT("%.1f  m/s"),Hero->GetVelocity().Size2D()/100.),X,H-71*S,1.4f,White,true);
     if(!UArenaGear::Draw(this,Hero,State)){
         DrawRect(Ink,W-304*S,H-108*S,280*S,84*S);
-        Label(TEXT("F4  NEXT MAP      F5  FREE RUN"),W-286*S,H-92*S,1.16f,Ice);
-        Label(TEXT("F2 LAB    F3 RULES    R RESTART"),W-286*S,H-62*S,1.08f,White);
+        if(GetNetMode()==NM_Standalone){
+            Label(TEXT("F4  NEXT MAP      F5  FREE RUN"),W-286*S,H-92*S,1.16f,Ice);
+            Label(TEXT("F2 LAB    F3 RULES    R RESTART"),W-286*S,H-62*S,1.08f,White);
+        }else{
+            Label(TEXT("TAB    STANDINGS"),W-286*S,H-92*S,1.16f,Ice);
+            Label(TEXT("ESC    MATCH MENU"),W-286*S,H-62*S,1.08f,White);
+        }
     }
     if(Hero->SettingsTimer>0){
         DrawRect(Ink,X-288*S,83*S,576*S,92*S);

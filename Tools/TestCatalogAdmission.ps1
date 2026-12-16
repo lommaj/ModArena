@@ -18,7 +18,7 @@ $Pack=$Pack.ToLowerInvariant()
 if($Pack -eq 'circuit'){
     $version='1.0.0';$class='CircuitMode';$playlist='DM';$arena='Foundry';$other='salt'
 }elseif($Pack -eq 'relay'){
-    $version='1.2.0';$class='RelayMode';$playlist='CTF';$arena='Sunlock';$other='salt'
+    $version='1.3.0';$class='RelayMode';$playlist='CTF';$arena='Sunlock';$other='salt'
 }else{
     $version='1.4.0';$class='SaltRunMode';$playlist='SALTRUN';$arena='Saltworks';$other='relay'
 }

@@ -3,8 +3,6 @@
 #include "RelayFilm.h"
 #include "../Fortress.h"
 #include "../ArenaCatalog.h"
-#include "Engine/Canvas.h"
-#include "Engine/Engine.h"
 #include "Engine/World.h"
 #include "GameFramework/PlayerController.h"
 #include "Net/UnrealNetwork.h"
@@ -71,7 +69,7 @@ void ARelayRunner::SelectRole_Implementation(uint8 Choice)
     if(Choice==RelayRole || !Mode || !Mode->Fortress || !Scorecard() || !Mode->Match ||
        Mode->Match->Winner>=0 || !Mode->Players.Contains(this)) return;
     if(Choice>=Relay::Count){
-        if(!Scorecard()->IsABot()) RoleDenied();
+        if(!Scorecard()->IsABot()) RoleDenied(Relay::InvalidRole);
         return;
     }
     const int Side=Scorecard()->Team;
@@ -86,7 +84,10 @@ void ARelayRunner::SelectRole_Implementation(uint8 Choice)
             return;
         }
     }
-    if(!Scorecard()->IsABot()) RoleDenied();
+    if(!Scorecard()->IsABot()){
+        const bool Carrying=Mode->Match->Flags[1-Side].Carrier==Scorecard()->GetPlayerId();
+        RoleDenied(Carrying?Relay::CarryingFlag:Health!=100?Relay::NeedFullHealth:Relay::ReturnToSpawn);
+    }
 }
 
 void ARelayRunner::Tick(float Dt)
@@ -221,55 +222,4 @@ bool ARelayMode::CheckTeamRules(AArenaRunner* A,AArenaRunner* B)
 #endif
     UE_LOG(LogTemp,Display,TEXT("RELAY roles verified"));
     return Super::CheckTeamRules(A,B);
-}
-
-void ARelayHUD::DrawHUD()
-{
-    Super::DrawHUD();
-    auto* P=Cast<ARelayRunner>(GetOwningPawn());
-    auto* State=GetWorld()->GetGameState<AArenaState>();
-    if(!Canvas || Canvas->SizeX<=0 || Canvas->SizeY<=0 || !P || P->SettingsTimer>0 || P->bMenu ||
-       P->bCleanView || P->Health<=0 || !State || State->Winner>=0 || State->bLobbyOpen || P->bFrontTravel ||
-       (PlayerOwner && PlayerOwner->IsInputKeyDown(EKeys::Tab))) return;
-    const float S=FMath::Min(Canvas->SizeX/1440.f,Canvas->SizeY/810.f);
-    const float X=Canvas->SizeX*.5f-318*S;
-    const auto Crew=ArenaCatalog::Rows(TEXT("relay"));
-    const uint8 I=P->RelayRole;
-    if(I>=Relay::Count || !Crew.IsValidIndex(I)) return;
-    const FLinearColor Accent=P->bContrast?FLinearColor::Yellow:Crew[I].Tint;
-    const FLinearColor Ink(.005f,.013f,.025f,P->bContrast?1.f:.93f);
-    const float Now=State->Elapsed;
-    const int32 Wait=FMath::Max(0,FMath::CeilToInt(P->ReadyAt-Now));
-    static const TCHAR* Titles[]={TEXT("COURIER  /  SWIFT"),TEXT("WARDEN  /  BASTION"),TEXT("MENDER"),TEXT("ANCHOR"),TEXT("KITE"),TEXT("WEAVER")};
-    static const TCHAR* Actions[]={TEXT("E   HASTE"),TEXT("E   BARRIER"),TEXT("E   RESTORE"),TEXT("E   BRACE"),TEXT("E   SPRINT"),TEXT("E   RECHARGE")};
-    const FString RoleTitle=Titles[I], Ability=Actions[I];
-    const FString Charge=State->Warmup>0?TEXT("WAIT"):Wait?FString::Printf(TEXT("%ds"),Wait):FString(TEXT("READY"));
-    static const TCHAR* Tips[]={
-        TEXT("RMB   Recover 2s on hit     /     +10% pace"),TEXT("RMB   Stop haste     /     Heal allies at home"),
-        TEXT("RMB   Recover 8 HP     /     E   Heal squad"),TEXT("RMB   Strip shield     /     E   40 shield"),
-        TEXT("RMB   Shorten barrier     /     +17% pace"),TEXT("RMB   Delay support     /     E   Aid allies")};
-    FString Detail=Tips[I];
-    if(P->BarrierUntil>Now || P->HasteUntil>Now){
-        Detail.Reset();
-        if(P->HasteUntil>Now) Detail+=FString::Printf(TEXT("Haste   %ds     "),FMath::CeilToInt(P->HasteUntil-Now));
-        if(P->BarrierUntil>Now) Detail+=FString::Printf(TEXT("Shield   %d   /   %ds"),int(P->Barrier),FMath::CeilToInt(P->BarrierUntil-Now));
-    }
-    const bool Denied=P->DeniedUntil>GetWorld()->GetTimeSeconds();
-    if(Denied) Detail=TEXT("Return to spawn at full health without the flag");
-    auto Label=[&](const FString& T,float Left,float Top,float Max,float Height,FLinearColor Color){
-        float W,H;
-        GetTextSize(T,W,H,GEngine->GetMediumFont(),1);
-        const float FontScale=S*FMath::Min(Height/FMath::Max(1.f,H),Max/FMath::Max(1.f,W));
-        DrawText(T,Color,X+Left*S,Top*S-H*FontScale*.5f,GEngine->GetMediumFont(),FontScale);
-    };
-    DrawRect(Ink,X,82*S,636*S,77*S);
-    DrawRect(Accent,X,82*S,4*S,77*S);
-    Label(RoleTitle,15,98,206,17,Accent);
-    Label(Ability,248,98,164,17,FLinearColor::White);
-    Label(Charge,424,98,73,17,Accent);
-    Label(TEXT("1 Courier    2 Warden    3 Mender    4 Anchor    5 Kite    6 Weaver"),15,145,608,15,FLinearColor::White);
-    Label(TEXT("Switch at spawn"),15,121,208,15,FLinearColor::White);
-    Label(Detail,248,121,374,15,Denied?FLinearColor::Yellow:FLinearColor::White);
-    DrawRect(FLinearColor(.06f,.12f,.17f),X+507*S,96*S,113*S,4*S);
-    DrawRect(Accent,X+507*S,96*S,113*S*P->SupportFraction(Now),4*S);
 }

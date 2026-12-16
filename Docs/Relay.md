@@ -58,6 +58,12 @@ The larger teams scored first sooner in these two examples. The different captur
 
 These checks cover different builds and scenarios. Earlier packaged Windows clients joined a Linux Docker server over loopback and exercised Courier and Warden on both maps in `Saved/ShippingConversion/20261216-120848-39756` and `20261216-121030-3356`. Both sessions ended before a capture. The [RelaySix Shipping runs](ShippingMatrix.md#relaysix) then verified all six classes on each of two fresh Windows installs on both maps. Each player made six changes before each capture. The independent audit matched all 48 controls to the server timeline and checked default roles after travel. The clients alternated wins and returned to the base game. The opponent stayed at home during each capture. Human opposition, balance and readability still need review.
 
+## Role feedback in Relay 1.3.0
+
+The HUD keeps primary, secondary and support actions visible while a shield or movement bonus is active. The selected number key stays highlighted. A rejected switch explains whether you need to return to spawn, regain full health or deliver the flag. An unsuccessful heal distinguishes a healthy team from an injured teammate outside reach. Neither case spends the charge. The server sends the reason to the affected player only. This requires a matching Relay kit.
+
+Two clients and the authority agreed through 14 checkpoints on each map in `Saved/RelayRoles/20261216-161736-40696`. The kit admission run in `Saved/CatalogAdmission/20261216-161319-42360` refused missing and stale active kits and admitted compatible clients. `Tools/TestRelayHUD.ps1` captured nine states per resolution on each map. All 72 checks passed at 1024 × 768, 1920 × 1080, 2560 × 1080 and 3840 × 2160. Results under `Saved/RelayHUD` are `20261216-161429-44396` for Sunlock and `20261216-161829-46040` for Cableworks. They cover all six roles, a full-health refusal, active shield and retaining the cooldown through a class change. The injured teammate out of reach still needs a multiplayer check.
+
 ## Reproduce
 
 Use PowerShell 7.4 from the project directory with a rebuilt editor module.

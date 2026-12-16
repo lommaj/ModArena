@@ -151,7 +151,7 @@ static bool Validate(const FString& Pack,TConstArrayView<FRow> Items,bool Assets
 
 static const TCHAR* Version(const FString& Pack)
 {
-    return Pack=="salt"?TEXT("1.4.0"):Pack=="relay"?TEXT("1.2.0"):TEXT("1.0.0");
+    return Pack=="salt"?TEXT("1.4.0"):Pack=="relay"?TEXT("1.3.0"):TEXT("1.0.0");
 }
 
 static FString Fingerprint(const FString& Pack,TConstArrayView<FRow> Items)
@@ -248,6 +248,7 @@ bool IsMismatch(const FString& Message)
     if(Message.Equals(TEXT("Requires salt kit 1.2.0. Install the host's version and rejoin."),ESearchCase::CaseSensitive)) return true;
     if(Message.Equals(TEXT("Requires salt kit 1.1.0. Install the host's version and rejoin."),ESearchCase::CaseSensitive)) return true;
     if(Message.Equals(TEXT("Requires salt kit 1.0.0. Install the host's version and rejoin."),ESearchCase::CaseSensitive)) return true;
+    if(Message.Equals(TEXT("Requires relay kit 1.2.0. Install the host's version and rejoin."),ESearchCase::CaseSensitive)) return true;
     if(Message.Equals(TEXT("Requires relay kit 1.1.0. Install the host's version and rejoin."),ESearchCase::CaseSensitive)) return true;
     if(Message.Equals(TEXT("Requires relay kit 1.0.0. Install the host's version and rejoin."),ESearchCase::CaseSensitive)) return true;
     for(const auto* Id:PackIds) if(Message.Equals(Mismatch(Id),ESearchCase::CaseSensitive)) return true;
@@ -307,7 +308,7 @@ bool FCoreCatalogTest::RunTest(const FString&)
     using namespace ArenaCatalog;
     TestTrue(TEXT("Salt economy version"),Mismatch(TEXT("salt")).Contains(TEXT("salt kit 1.4.0.")));
     TestTrue(TEXT("Accept old Salt host"),IsMismatch(TEXT("Requires salt kit 1.0.0. Install the host's version and rejoin.")));
-    TestTrue(TEXT("Show requested version"),Mismatch(TEXT("relay")).Contains(TEXT("relay kit 1.2.0.")));
+    TestTrue(TEXT("Show requested version"),Mismatch(TEXT("relay")).Contains(TEXT("relay kit 1.3.0.")));
     TestTrue(TEXT("Accept SaltSix notice"),IsMismatch(TEXT("Requires salt kit 1.3.0. Install the host's version and rejoin.")));
     TestTrue(TEXT("Accept old host notice"),IsMismatch(TEXT("Requires relay kit 1.0.0. Install the host's version and rejoin.")));
     TestFalse(TEXT("Reject injected suffix"),IsMismatch(Mismatch(TEXT("relay"))+TEXT(" Download.")));
