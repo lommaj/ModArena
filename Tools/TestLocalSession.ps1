@@ -1,6 +1,6 @@
 param([string]$EngineRoot="$HOME\Epic Games\UE_5.9",[ValidateRange(1024,65535)][int]$Port=17864,[switch]$Stress,[switch]$Stats,
     [string]$ServerBinary,[string]$ClientProject,[string]$ClientBinary,[switch]$SourceRelease59,
-    [switch]$Directory,[switch]$RuleProof,[switch]$JumpProof,[switch]$DmProof,[switch]$Handoff,[switch]$SaltExitProof,[switch]$Relay,[ValidateRange(0,15)][int]$Switches=0,
+    [switch]$Directory,[switch]$RuleProof,[switch]$JumpProof,[switch]$DmProof,[switch]$Handoff,[switch]$SpectatorGear,[switch]$SaltExitProof,[switch]$Relay,[ValidateRange(0,15)][int]$Switches=0,
     [ValidateSet('DM','TDM','CTF','INSTAGIB','FREEZE','INSTAFREEZE','SALTRUN')][string]$Mode='DM',
     [ValidateSet('Foundry','PumpHouse','Spillway','Sunlock','Cableworks','Saltworks')][string]$Arena='Foundry')
 $ErrorActionPreference='Stop'
@@ -10,6 +10,7 @@ $env:TMP="$root\Intermediate"
 $env:TEMP=$env:TMP
 $teams=$Mode -notin @('DM','INSTAGIB')
 if($Handoff -and $Mode -notin @('CTF','FREEZE','INSTAFREEZE','SALTRUN')){throw 'Select CTF, Salt Run or Freeze Tag for handoff'}
+if($SpectatorGear -and (!$Handoff -or $Mode -ne 'SALTRUN' -or $ClientProject -or $ClientBinary -or $ServerBinary)){throw 'SpectatorGear needs an editor Saltworks SALTRUN handoff'}
 if($DmProof -and ($Mode -ne 'DM' -or $Stress -or $Stats)){throw 'Use a plain DM session for the two-round check'}
 if($JumpProof -and ($Mode -ne 'TDM' -or $Arena -ne 'Foundry')){throw 'Use the Foundry TDM jump lane'}
 if($teams -and $Stress){throw 'Stress scenario requires the Deathmatch profile'}
@@ -60,6 +61,14 @@ try {
             $commandLine=''
         }
         $argsList=$commandLine+"$session -MULTIHOME=127.0.0.1 -NetProof -nullrhi -unattended -nosound -NoShaderCompile -NoLiveCoding -nop4 -NoSplash -NoSteam -ExecCmds=""t.MaxFPS 120"" -AbsLog=""$log"""
+        if($program -eq $exe){
+            $argsList+=' -DisablePlugins=ModelContextProtocol -ini:EditorPerProjectUserSettings:[/Script/ModelContextProtocol.ModelContextProtocolSettings]:bAutoStartServer=False'
+        }
+        if($SpectatorGear){
+            $argsList+=' -SpectatorGear -FORCELOGFLUSH -NoMessaging'
+            if($role -eq 'server'){$argsList=$argsList.Replace('?Practice=0','?Practice=0?Front=Match')}
+            $argsList+=' -UserDir="'+$root+'\Saved\SaltGear\'+$PID+'-'+$role+'"'
+        }
         if($Arena -in @('Sunlock','Cableworks')){$argsList+=' -FortressCheck'}
         if($DmProof){$argsList=$argsList.Replace('?Practice=1','?Practice=0')+' -DmProof';if($role -eq 'client1'){$argsList+=' -LowEffects'}}
         if($JumpProof){$argsList+=' -JumpProof -PktLag=60 -PktLagVariance=20 -PktLoss=2'}
@@ -138,6 +147,15 @@ try {
         foreach($log in $logs){
             if(!(Select-String "SALTWORKS check .*failed=0" $log -Quiet)){throw "Check Saltworks geometry in $log"}
         }
+    }
+    if($SpectatorGear){
+        $leaver=@($logs[1..3]|Where-Object {Select-String 'SESSION handoff leaving' $_ -Quiet})
+        if($leaver.Count -ne 1){throw 'Expected one departing player'}
+        foreach($log in @($leaver[0],$logs[4])){
+            if(!(Select-String 'SESSION salt gear teammate-prism bodies=1 hands=1' $log -Quiet)){throw "Missing spectator gear in $log"}
+        }
+        if(!(Select-String 'SESSION salt gear own-spark bodies=1 hands=1' $logs[4] -Quiet)){throw 'Missing restored gear'}
+        Write-Output 'Salt Run verified teammate Prism for departing and replacement players and restored own Spark.'
     }
     if($SaltExitProof){
         foreach($log in $logs[1..($logs.Count-1)]){

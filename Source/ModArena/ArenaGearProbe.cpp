@@ -2,6 +2,7 @@
 
 #if WITH_EDITOR
 #include "ArenaMode.h"
+#include "ArenaCatalog.h"
 #include "Engine/World.h"
 #include "GameFramework/PlayerController.h"
 #include "InputKeyEventArgs.h"
@@ -127,6 +128,12 @@ void UArenaGearPool::CheckGear(AArenaState* State,float Dt)
         if(Pawn && Pawn!=Hero) Peer=Pawn->FindComponentByClass<UArenaGear>();
     }
     if(!Peer) return;
+    auto Wears=[Peer](ArenaCatalog::EForm Form,FName Tag){
+        const auto* Part=Peer->Attachment.Get();
+        return Peer->Worn==uint8(Form) && Part && Part->IsRegistered() && Part->IsVisible() &&
+            Part->GetNumSections()>0 && Part->ComponentHasTag(Tag) && Part->bOwnerNoSee &&
+            Part->GetAttachSocketName()==TEXT("hand_r") && Part->GetCollisionEnabled()==ECollisionEnabled::NoCollision;
+    };
     if(Peer->Inventory.Owned!=1 || Peer->Inventory.Life!=0){Fail(TEXT("private inventory leaked"));return;}
     auto Key=[PC](FKey K,bool Press){
         PC->InputKey(FInputKeyEventArgs(nullptr,FInputDeviceId::CreateFromInternalId(0),K,
@@ -172,13 +179,13 @@ void UArenaGearPool::CheckGear(AArenaState* State,float Dt)
     }else{
         switch(Step){
         case 0:
-            if(Peer->Equipped!=2 || Peer->Worn!=2 || !Peer->Attachment.IsValid()) return;
+            if(Peer->Equipped!=2 || !Wears(ArenaCatalog::EForm::Nova,TEXT("ArenaForm.burst"))) return;
             if(Bag.Owned!=1 || (Available&6)){Fail(TEXT("rejected client inventory"));return;}
             Mine->ServerSelect(2,Bag.Life,++Mine->RequestId);
             Step=1;
             break;
         case 1:
-            if(!Bag.Ack || Peer->Equipped!=1 || Peer->Worn!=1) return;
+            if(!Bag.Ack || Peer->Equipped!=1 || !Wears(ArenaCatalog::EForm::Tide,TEXT("ArenaForm.fan"))) return;
             if(Bag.Selected || Mine->DisplaySlot() || Mine->Equipped){Fail(TEXT("unauthorized equip"));return;}
             UE_LOG(LogTemp,Display,TEXT("GEAR public selection verified"));
             Step=2;

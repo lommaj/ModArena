@@ -30,14 +30,14 @@ struct FJourney
            !Label.Split(TEXT("-"),&Name,&Map)) return false;
         const TArray<FString> Modes={TEXT("DM"),TEXT("TDM"),TEXT("CTF"),TEXT("INSTAGIB"),TEXT("FREEZE"),
             TEXT("INSTAFREEZE"),TEXT("SALTRUN"),TEXT("SURGE"),TEXT("RELAY")};
-        const TArray<FString> Maps={TEXT("PumpHouse"),TEXT("Spillway"),TEXT("Foundry"),TEXT("Sunlock"),TEXT("Cableworks")};
+        const TArray<FString> PlaylistMaps={TEXT("PumpHouse"),TEXT("Spillway"),TEXT("Foundry"),TEXT("Sunlock"),TEXT("Cableworks")};
         Mode=Modes.IndexOfByKey(Name);
         if(Mode==INDEX_NONE) return false;
         Playlist=Mode==8?FString(TEXT("CTF")):Mode==7?FString(TEXT("DM")):Name;
         ClassName=Mode==6?TEXT("SaltRunMode"):Mode==7?TEXT("SurgeMode"):Mode==8?TEXT("RelayMode"):TEXT("ArenaMode");
         const bool Fortress=Playlist=="CTF", Fixed=Mode==6 || Mode==7;
         if(Fixed && Map!=(Mode==6?TEXT("Saltworks"):TEXT("Conduit"))) return false;
-        MapIndex=Fixed?0:Maps.IndexOfByKey(Map);
+        MapIndex=Fixed?0:PlaylistMaps.IndexOfByKey(Map);
         if(MapIndex==INDEX_NONE || Fortress!=(MapIndex>=3)) return false;
         Limit=Mode==6?320.f:Fortress?135.f:75.f;
         auto Repeat=[this](FKey Key,int32 Count){for(int32 I=0;I<Count;++I) Keys.Add(Key);};

@@ -8,6 +8,7 @@
 
 namespace ArenaProfileProof { void Check(AArenaState& S,float Dt); }
 namespace ArenaPlaylistProof { void Check(AArenaState& S,float Dt); }
+namespace ArenaCatalogProof { void Tick(AArenaState& S,float Dt); }
 namespace ArenaCommunityProof { void Check(AArenaState& S,float Dt); }
 namespace ArenaLoadoutProof { void Check(AArenaState& S,float Dt); }
 
@@ -26,6 +27,9 @@ void AArenaMode::CheckLobby(float Dt)
     }
     if(FParse::Param(FCommandLine::Get(),TEXT("CommunityProof"))){
         ArenaCommunityProof::Check(*Match,Dt); return;
+    }
+    if(FParse::Param(FCommandLine::Get(),TEXT("CatalogProof"))){
+        ArenaCatalogProof::Tick(*Match,Dt); return;
     }
     if(FParse::Param(FCommandLine::Get(),TEXT("PlaylistProof"))){
         ArenaPlaylistProof::Check(*Match,Dt); return;

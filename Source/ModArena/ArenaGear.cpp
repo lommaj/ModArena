@@ -209,20 +209,22 @@ float UArenaGear::Delay(const AArenaRunner* Hero,bool Heavy)
 {
     const auto* Gear=Hero->FindComponentByClass<UArenaGear>();
     const uint8 Slot=Gear?(Hero->HasAuthority()?Gear->Equipped:Gear->Local.Selected):0;
-    if(Slot && Slot<ArenaGear::Slots) return ArenaCatalog::Base[Slot].DelayMS*.001f;
-    return Heavy?.67f:.15f;
+    const auto* State=Hero->GetWorld()->GetGameState<AArenaState>();
+    const auto& Active=ArenaCatalog::View(State,Slot,ArenaCatalog::Kit(Hero));
+    if(Heavy && (!Slot || Active.Priority==0)) return .67f;
+    return Active.DelayMS*.001f;
 }
 
 uint8 ArenaGear::PickForBot(const FArenaGearState& Bag,double Distance)
 {
     // Pulse remains a usable fallback even if every carried upgrade is out of range.
-    const uint8 Priority[]={3,8,7,6,5,4,1,2};
-    const double Reach[]={8000,2300,3850,215,2300,3500,920,8000,1550};
-    static_assert(UE_ARRAY_COUNT(Reach)==ArenaCatalog::Size);
-    for(uint8 Candidate:Priority){
-        if(Remaining(Bag,Candidate)!=0 && Distance<=Reach[Candidate]) return Candidate;
+    uint8 Best=0;
+    for(uint8 Slot=1;Slot<ArenaCatalog::Size;++Slot){
+        const auto& Item=ArenaCatalog::Base[Slot];
+        if(Item.Priority>ArenaCatalog::Base[Best].Priority && Distance<=Item.BotRange && Remaining(Bag,Slot)!=0)
+            Best=Slot;
     }
-    return 0;
+    return Best;
 }
 
 void UArenaGear::SelectForBot(double Distance)
@@ -389,8 +391,8 @@ bool UArenaGear::Draw(AArenaHUD* HUD,AArenaRunner* Hero,const AArenaState* State
     const bool Added=Gear->CueLeft>0;
     const int Current=Gear->Local.Selected;
     const int Count=Gear->Charges(Current);
-    const FString Detail=Added?FString::Printf(TEXT("GOT %s    /    %d TO EQUIP"),ArenaCatalog::Base[Gear->Recent].Label,Gear->Recent+1):
-        FString::Printf(TEXT("%s    /    %s     Q  LAST"),ArenaCatalog::Base[Current].Label,Count<0?TEXT("UNLIMITED"):*FString::FromInt(Count));
+    const FString Detail=Added?FString::Printf(TEXT("GOT %s    /    %d TO EQUIP"),*ArenaCatalog::Base[Gear->Recent].Name().ToString(),Gear->Recent+1):
+        FString::Printf(TEXT("%s    /    %s     Q  LAST"),*ArenaCatalog::Base[Current].Name().ToString(),Count<0?TEXT("UNLIMITED"):*FString::FromInt(Count));
     HUD->DrawText(Detail,Added?ArenaCatalog::Base[Gear->Recent].Tint:Pale,X+14*S,Y+54*S,GEngine->GetMediumFont(),1.03f*S);
     return true;
 }

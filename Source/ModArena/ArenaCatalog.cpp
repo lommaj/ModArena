@@ -1,70 +1,204 @@
 #include "ArenaCatalog.h"
 #include "ArenaMode.h"
 #include "ArenaIdentity.h"
+#include "Conversion/SaltRun.h"
+#include "Conversion/RelayMode.h"
 #include "Kismet/GameplayStatics.h"
-#include "Misc/SecureHash.h"
+#include "Hash/Blake3.h"
+#include "Misc/PackageName.h"
 
 namespace ArenaCatalog
 {
-// Stable slot order is part of the network schema. Zero charge means unlimited.
+// Wire order is local to each catalog. The action ID is the stable event key.
+// Priority is a relative preference. Zero means a fallback or a fixed kit.
 const FRow Base[Size]={
-    {TEXT("PULSE"),   TEXT("pulse"),    0,150,{.08f,.95f,.69f}},
-    {TEXT("TIDE"),    TEXT("fan"),     12,680,{.14f,.63f,1}},
-    {TEXT("NOVA"),    TEXT("burst"),   52, 95,{1,.52f,.088f}},
-    {TEXT("FLUX"),    TEXT("orbit"),    0,330,{.54f,1,.05f}},
-    {TEXT("COMET"),   TEXT("bounce"),   8,710,{1,.06f,.29f}},
-    {TEXT("VORTEX"),  TEXT("splash"),  10,790,{.52f,.11f,1}},
-    {TEXT("ARC"),     TEXT("channel"), 80, 80,{.02f,.90f,1}},
-    {TEXT("PRISM"),   TEXT("focus"),    7,995,{.82f,.69f,1}},
-    {TEXT("ECLIPSE"), TEXT("field"),    2,1250,{1,.76f,.08f}}
+    {TEXT("PULSE"),TEXT("pulse"),0,150,{.08f,.95f,.69f},EForm::Pulse,TEXT("starter"),8000,0,0,36,105,false,TEXT("/Game/Pickups/Aegis/SM_Pulse")},
+    {TEXT("TIDE"),TEXT("fan"),12,680,{.14f,.63f,1},EForm::Tide,TEXT("spread"),2300,2,0,0,0,false,TEXT("/Game/Pickups/Aegis/SM_Tide")},
+    {TEXT("NOVA"),TEXT("burst"),52,95,{1,.52f,.088f},EForm::Nova,TEXT("rapid"),3850,1,0,0,0,false,TEXT("/Game/Pickups/Aegis/SM_Nova")},
+    {TEXT("FLUX"),TEXT("orbit"),0,330,{.54f,1,.05f},EForm::Flux,TEXT("contact"),215,8,0,0,0,false,TEXT("/Game/Pickups/Aegis/SM_Flux")},
+    {TEXT("COMET"),TEXT("bounce"),8,710,{1,.06f,.29f},EForm::Comet,TEXT("arc"),2300,3,0,0,0,false,TEXT("/Game/Pickups/Aegis/SM_Comet")},
+    {TEXT("VORTEX"),TEXT("splash"),10,790,{.52f,.11f,1},EForm::Vortex,TEXT("impact"),3500,4,0,0,0,false,TEXT("/Game/Pickups/Aegis/SM_Vortex")},
+    {TEXT("ARC"),TEXT("channel"),80,80,{.02f,.90f,1},EForm::Arc,TEXT("sustained"),920,5,0,0,0,false,TEXT("/Game/Pickups/Aegis/SM_Arc")},
+    {TEXT("PRISM"),TEXT("focus"),7,995,{.82f,.69f,1},EForm::Prism,TEXT("precision"),8000,6,0,0,0,false,TEXT("/Game/Pickups/Aegis/SM_Prism")},
+    {TEXT("ECLIPSE"),TEXT("field"),2,1250,{1,.76f,.08f},EForm::Eclipse,TEXT("control"),1550,7,0,0,0,false,TEXT("/Game/Pickups/Aegis/SM_Eclipse")}
 };
-static bool Validate(TConstArrayView<FRow> Rows)
+const FRow Salt[]={
+    {TEXT("SPARK"),TEXT("spark"),0,150,{1,.27f,.025f},EForm::Spark,TEXT("starter"),8000,0,0,28,60},
+    {TEXT("WAVE"),TEXT("wave"),0,150,{.015f,.56f,1},EForm::Wave,TEXT("assault"),8000,0,2,44,65},
+    {TEXT("PRISM"),TEXT("saltprism"),0,150,{1,.07f,.45f},EForm::SaltPrism,TEXT("precision"),8000,0,4,30,100,true}
+};
+const FRow Relay[]={
+    {TEXT("SWIFT"),TEXT("swift"),0,150,{.02f,.95f,.66f},EForm::Courier,TEXT("courier")},
+    {TEXT("BASTION"),TEXT("bastion"),0,150,{1,.68f,.12f},EForm::Warden,TEXT("warden")}
+};
+const FRow Beam[]={{TEXT("LANCE"),TEXT("lance"),0,670,{.29f,.38f,1},EForm::Beam,TEXT("instant")}};
+const FRow Freeze[]={{TEXT("RIME"),TEXT("rime"),0,150,{.1f,.84f,1},EForm::Frost,TEXT("freeze")}};
+const FRow InstaFreeze[]={{TEXT("GLACIER"),TEXT("glacier"),0,670,{.29f,.38f,1},EForm::Beam,TEXT("instant")}};
+const FRow Surge[]={{TEXT("SURGE"),TEXT("surge"),0,150,{.45f,1,.038f},EForm::Surge,TEXT("mobility")}};
+
+static const TCHAR* const PackIds[]={TEXT("arena"),TEXT("beam"),TEXT("freeze"),TEXT("instafreeze"),TEXT("salt"),TEXT("surge"),TEXT("relay")};
+
+TConstArrayView<FRow> Rows(const FString& Pack)
 {
-    if(Rows.Num()!=Size || Rows[0].MaxCharge) return false;
-    TSet<FString> Names,Actions;
-    for(int I=0;I<Size;++I){
-        const auto& R=Rows[I];
-        if(!R.Label || !*R.Label || !R.Action || !*R.Action || Names.Contains(R.Label) || Actions.Contains(R.Action) ||
-           FCString::Strcmp(R.Action,Base[I].Action) || R.DelayMS<50 || R.DelayMS>3000) return false;
-        Names.Add(R.Label); Actions.Add(R.Action);
-    }
-    return true;
+    if(Pack=="arena") return Base;
+    if(Pack=="beam") return Beam;
+    if(Pack=="freeze") return Freeze;
+    if(Pack=="instafreeze") return InstaFreeze;
+    if(Pack=="salt") return Salt;
+    if(Pack=="surge") return Surge;
+    if(Pack=="relay") return Relay;
+    return {};
 }
-FString Digest()
+
+FText FRow::Name() const
 {
-    static const FString ID=[](){
-        FString Canonical=TEXT("arena-core-v1|fixed:beam,freeze,salt,surge,relay");
-        for(int I=0;I<Size;++I){
-            const auto& R=Base[I];
-            Canonical+=FString::Printf(TEXT("|%d,%s,%s,%d,%d"),I,R.Label,R.Action,int(R.MaxCharge),int(R.DelayMS));
-        }
-        return FMD5::HashAnsiString(*Canonical);
-    }();
-    return ID;
+    return FText::AsLocalizable_Advanced(TEXT("ModArena.Gear"),Action,Label);
 }
+
 FString Profile(const AArenaState* S)
 {
     if(!S) return TEXT("none");
-    if(S->BeamGame()) return TEXT("beam");
-    if(S->FreezeGame()) return TEXT("freeze");
+    if(S->Playlist=="INSTAFREEZE") return TEXT("instafreeze");
+    if(S->Playlist=="INSTAGIB") return TEXT("beam");
+    if(S->Playlist=="FREEZE") return TEXT("freeze");
     if(S->Playlist=="SALTRUN") return TEXT("salt");
     if(S->Rules.Title=="SURGE") return TEXT("surge");
     if(S->GameModeClass && S->GameModeClass->GetName()=="RelayMode") return TEXT("relay");
-    return TEXT("arena");
+    if(S->Playlist=="DM" || S->Playlist=="TDM" || S->Playlist=="CTF") return TEXT("arena");
+    return TEXT("none");
 }
-void CheckPeer(const FString& Options,FString& Error)
+
+int32 Kit(const AArenaRunner* Player)
+{
+    if(const auto* P=Cast<ASaltRunner>(Player)) return P->Kit;
+    if(const auto* P=Cast<ARelayRunner>(Player)) return P->bWarden?1:0;
+    return 0;
+}
+
+const FRow& View(const AArenaState* State,int32 Slot,int32 KitIndex)
+{
+    const FString Pack=Profile(State);
+    const auto Items=Rows(Pack);
+    const int32 Index=Pack=="arena"?Slot:KitIndex;
+    if(Items.IsEmpty()) return Base[0];
+    return Items[Items.IsValidIndex(Index)?Index:0];
+}
+
+static bool Validate(const FString& Pack,TConstArrayView<FRow> Items,bool Assets)
+{
+    const auto Registered=Rows(Pack);
+    if(Items.IsEmpty() || Items.Num()!=Registered.Num() || Items[0].MaxCharge || Items[0].Cost) return false;
+    TSet<FString> Names,Actions;
+    for(int32 I=0;I<Items.Num();++I){
+        const auto& R=Items[I];
+        if(!R.Label || !*R.Label || !R.Action || !*R.Action || !R.Category || !*R.Category ||
+           Names.Contains(R.Label) || Actions.Contains(R.Action) || R.Form>=EForm::Count ||
+           FCString::Strcmp(R.Action,Registered[I].Action) || R.Form!=Registered[I].Form ||
+           R.DelayMS<50 || R.DelayMS>3000 || R.BotRange==0 || !FMath::IsFinite(R.Tint.R) ||
+           !FMath::IsFinite(R.Tint.G) || !FMath::IsFinite(R.Tint.B) || !FMath::IsFinite(R.Tint.A)) return false;
+        if(Pack=="arena" && (!R.Collector || !*R.Collector ||
+            FCString::Strcmp(R.Collector,Registered[I].Collector) ||
+            (Assets && !FPackageName::DoesPackageExist(R.Collector)))) return false;
+        Names.Add(R.Label);
+        Actions.Add(R.Action);
+    }
+    return true;
+}
+
+static FString Fingerprint(const FString& Pack,TConstArrayView<FRow> Items)
+{
+    FString Canonical=TEXT("arena-kit-v2|")+Pack+TEXT("@1.0.0");
+    for(int32 I=0;I<Items.Num();++I){
+        const auto& R=Items[I];
+        Canonical+=FString::Printf(TEXT("|%d,%s,%s,%s,%u,%s,%u,%u,%u,%u,%u,%u,%u,%d,%s"),I,
+            R.Action,R.Label,R.Category,uint32(R.Form),R.Collector?R.Collector:TEXT("generated"),
+            uint32(R.MaxCharge),uint32(R.DelayMS),uint32(R.BotRange),uint32(R.Priority),
+            uint32(R.Cost),uint32(R.Primary),uint32(R.Secondary),int32(R.Cross),*R.Tint.ToFColor(true).ToHex());
+    }
+    FTCHARToUTF8 Bytes(*Canonical);
+    return LexToString(FBlake3::HashBuffer(Bytes.Get(),Bytes.Length()));
+}
+
+bool Trade(const FString& Pack,int32 Owned,int32 Wanted,int32 Credits,int32& Balance)
+{
+    Balance=Credits;
+    const auto Items=Rows(Pack);
+    if(Pack!="salt" || !Items.IsValidIndex(Owned) || !Items.IsValidIndex(Wanted) ||
+       Owned==Wanted || Credits<0 || Credits>10) return false;
+    const int32 Price=Items[Wanted].Cost-Items[Owned].Cost;
+    if(Credits<Price || Credits-Price>10) return false;
+    Balance=Credits-Price;
+    return true;
+}
+
+FString Digest(const FString& Pack)
+{
+    static const auto Digests=[](){
+        TMap<FString,FString> Result;
+        for(const auto* Id:PackIds){
+            const auto Items=Rows(Id);
+            if(Validate(Id,Items,false)) Result.Add(Id,Fingerprint(Id,Items));
+        }
+        return Result;
+    }();
+    return Digests.FindRef(Pack);
+}
+
+static FString Option(const FString& Pack)
+{
+    return Pack=="arena"?FString(TEXT("ArenaEquipment")):TEXT("ArenaKit_")+Pack;
+}
+
+FString Login()
+{
+    TArray<FString> Values;
+#if WITH_EDITOR
+    FString Missing,Stale;
+    if(FParse::Param(FCommandLine::Get(),TEXT("CatalogAdmissionProof"))){
+        FParse::Value(FCommandLine::Get(),TEXT("MissingKit="),Missing);
+        FParse::Value(FCommandLine::Get(),TEXT("StaleKit="),Stale);
+    }
+#endif
+    for(const auto* Id:PackIds){
+        auto Hash=Digest(Id);
+#if WITH_EDITOR
+        if(Missing==Id) continue;
+        if(Stale==Id && !Hash.IsEmpty()) Hash[0]=Hash[0]=='0'?'1':'0';
+#endif
+        if(!Hash.IsEmpty() && Validate(Id,Rows(Id),true))
+            Values.Add(Option(Id)+TEXT("=")+Hash);
+    }
+    return FString::Join(Values,TEXT("?"));
+}
+
+FString Mismatch(const FString& Pack)
+{
+    if(Pack=="arena") return TEXT("Equipment versions do not match. Install the same ModArena build as the host.");
+    return TEXT("Requires ")+Pack+TEXT(" kit 1.0.0. Install the host's version and rejoin.");
+}
+
+bool IsMismatch(const FString& Message)
+{
+    for(const auto* Id:PackIds) if(Message.Equals(Mismatch(Id),ESearchCase::CaseSensitive)) return true;
+    return false;
+}
+
+void CheckPeer(const FString& Options,FString& Error,const FString& Pack)
 {
     if(!Error.IsEmpty()) return;
-    if(!Validate(Base)){ Error=TEXT("The server equipment catalog is invalid."); return; }
-    if(UGameplayStatics::ParseOption(Options,TEXT("ArenaEquipment"))!=Digest())
-        Error=TEXT("Equipment versions do not match. Install the same ModArena build as the host.");
+    auto Require=[&](const FString& Id){
+        const auto Hash=Digest(Id);
+        if(Hash.IsEmpty()){ Error=TEXT("The server equipment catalog is invalid."); return; }
+        if(UGameplayStatics::ParseOption(Options,*Option(Id))!=Hash) Error=Mismatch(Id);
+    };
+    Require(TEXT("arena"));
+    if(Error.IsEmpty() && Pack!="arena") Require(Pack);
 }
 }
 
 FString UArenaLocalPlayer::GetGameLoginOptions() const
 {
-    // All connection paths, including server listings and reconnects, share this URL suffix.
-    return TEXT("ArenaEquipment=")+ArenaCatalog::Digest()+ArenaIdentity::LoginOptions();
+    return ArenaCatalog::Login()+ArenaIdentity::LoginOptions();
 }
 
 #if WITH_DEV_AUTOMATION_TESTS
@@ -74,17 +208,52 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCoreCatalogTest,"ModArena.Gear.Catalog",
 bool FCoreCatalogTest::RunTest(const FString&)
 {
     using namespace ArenaCatalog;
-    TestTrue(TEXT("Valid base roster"),Validate(Base));
+    const FString Options=TEXT("?")+Login();
+    TSet<FString> Hashes;
+    for(const auto* Id:PackIds){
+        auto Items=Rows(Id);
+        TestTrue(Id,Validate(Id,Items,true));
+        TestTrue(TEXT("Unique stable identity"),Digest(Id).Len()==64 && !Hashes.Contains(Digest(Id)));
+        Hashes.Add(Digest(Id));
+        FString Error;
+        CheckPeer(Options,Error,Id);
+        TestTrue(TEXT("Approved pack"),Error.IsEmpty());
+        CheckPeer(Options.Replace(*Digest(Id),TEXT("stale")),Error,Id);
+        TestTrue(TEXT("Stale pack identified"),Error==Mismatch(Id) && IsMismatch(Error));
+        Error.Reset();
+        if(FString(Id)!="arena"){
+            CheckPeer(TEXT("?ArenaEquipment=")+Digest(),Error,Id);
+            TestTrue(TEXT("Missing pack"),Error==Mismatch(Id));
+            Error.Reset();
+            CheckPeer(Options.Replace(*Digest(Id),TEXT("stale")),Error,TEXT("arena"));
+            TestTrue(TEXT("Unselected kit cannot block base"),Error.IsEmpty());
+        }
+    }
     TArray<FRow> Copy(Base,Size);
     Copy[2].Label=Copy[1].Label;
-    TestFalse(TEXT("Duplicate"),Validate(Copy));
+    TestFalse(TEXT("Duplicate label"),Validate(TEXT("arena"),Copy,true));
     Copy[2]=Base[2]; Copy[3].Action=TEXT("unknown");
-    TestFalse(TEXT("Unregistered action"),Validate(Copy));
+    TestFalse(TEXT("Unregistered action"),Validate(TEXT("arena"),Copy,true));
+    Copy[3]=Base[3]; Copy[5].Collector=TEXT("/Game/Unknown");
+    TestFalse(TEXT("Unapproved asset"),Validate(TEXT("arena"),Copy,true));
+    Copy[5]=Base[5]; Copy[7].Form=EForm::Count;
+    TestFalse(TEXT("Missing form"),Validate(TEXT("arena"),Copy,true));
+    int32 Left=0;
+    TestTrue(TEXT("Buy and replace"),Trade(TEXT("salt"),0,1,4,Left) && Left==2 &&
+        Trade(TEXT("salt"),1,2,Left,Left) && Left==0 && Trade(TEXT("salt"),2,0,Left,Left) && Left==4);
+    TestTrue(TEXT("No duplicate debit"),!Trade(TEXT("salt"),1,1,2,Left) && Left==2);
+    TestTrue(TEXT("Reject unavailable"),!Trade(TEXT("salt"),0,2,2,Left) && Left==2 &&
+        !Trade(TEXT("salt"),-1,0,1,Left) && !Trade(TEXT("salt"),0,3,4,Left));
+    TestFalse(TEXT("No shop in Relay"),Trade(TEXT("relay"),0,1,4,Left));
+    TArray<FRow> Changed(Salt,UE_ARRAY_COUNT(Salt));
+    Changed[2].Cost++;
+    TestTrue(TEXT("Price changes digest"),Fingerprint(TEXT("salt"),Changed)!=Digest(TEXT("salt")));
     FString Error;
-    CheckPeer(TEXT("?ArenaEquipment=")+Digest(),Error);
-    TestTrue(TEXT("Same identity"),Error.IsEmpty());
-    CheckPeer(TEXT("?ArenaEquipment=other"),Error);
-    TestTrue(TEXT("Mismatch"),!Error.IsEmpty());
+    CheckPeer(Options,Error,TEXT("unknown"));
+    TestTrue(TEXT("Unavailable pack"),!Error.IsEmpty());
+    Error.Reset();
+    CheckPeer(Options.Replace(*Digest(),TEXT("bad")),Error,TEXT("salt"));
+    TestTrue(TEXT("Base is mandatory"),Error==Mismatch(TEXT("arena")));
     return true;
 }
 #endif

@@ -31,7 +31,7 @@ function Start-GearPeer([string]$Role){
         if($Role -eq 'first'){$argsList+='-GearFirst'}
     }
     foreach($arg in @($uproject)+$argsList+@(
-        '-GearProof','-DisablePlugins=ModelContextProtocol','-nullrhi','-nosound','-unattended','-NoSteam','-NoShaderCompile',
+        '-GearProof','-ini:EditorPerProjectUserSettings:[/Script/ModelContextProtocol.ModelContextProtocolSettings]:bAutoStartServer=False','-DisablePlugins=ModelContextProtocol','-nullrhi','-nosound','-unattended','-NoSteam','-NoShaderCompile',
         '-NoSplash','-NoLiveCoding','-MULTIHOME=127.0.0.1','-nop4','-ExecCmds=t.MaxFPS 60',
         "-UserDir=$run\$Role",'-FORCELOGFLUSH',"-AbsLog=$log"
     )){ $start.ArgumentList.Add($arg) }

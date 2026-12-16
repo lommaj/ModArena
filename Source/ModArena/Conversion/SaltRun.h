@@ -23,6 +23,9 @@ public:
     UPROPERTY(Replicated) int32 Credits=4;
     UPROPERTY(Replicated) int32 Kit=0;
     UFUNCTION(Server,Reliable) void ChooseKit(int32 Index);
+#if WITH_EDITOR
+    bool VerifySpectatorGear(const AArenaRunner* Focus,const AArenaState* State) const;
+#endif
     virtual void Tick(float Dt) override;
     virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& Out) const override;
 };

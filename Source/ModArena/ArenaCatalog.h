@@ -4,10 +4,12 @@
 #include "ArenaCatalog.generated.h"
 
 class AArenaState;
+class AArenaRunner;
 
 namespace ArenaCatalog
 {
 constexpr int32 Size=9;
+enum class EForm : uint8 { Pulse, Beam, Spark, Wave, SaltPrism, Surge, Tide, Nova, Flux, Comet, Vortex, Arc, Prism, Eclipse, Frost, Courier, Warden, Count };
 struct FRow
 {
     const TCHAR* Label;
@@ -15,11 +17,28 @@ struct FRow
     uint8 MaxCharge;
     uint16 DelayMS;
     FLinearColor Tint;
+    EForm Form;
+    const TCHAR* Category;
+    uint16 BotRange=8000;
+    uint8 Priority=0;
+    uint8 Cost=0;
+    uint8 Primary=36;
+    uint8 Secondary=105;
+    bool Cross=false;
+    const TCHAR* Collector=nullptr;
+    FText Name() const;
 };
 extern const FRow Base[Size];
-FString Digest();
+TConstArrayView<FRow> Rows(const FString& Pack);
+int32 Kit(const AArenaRunner* Player);
+const FRow& View(const AArenaState* State,int32 Slot,int32 KitIndex);
+bool Trade(const FString& Pack,int32 Owned,int32 Wanted,int32 Credits,int32& Balance);
+FString Digest(const FString& Pack=TEXT("arena"));
+FString Login();
+FString Mismatch(const FString& Pack);
+bool IsMismatch(const FString& Message);
 FString Profile(const AArenaState* S);
-void CheckPeer(const FString& Options,FString& Error);
+void CheckPeer(const FString& Options,FString& Error,const FString& Pack=TEXT("arena"));
 }
 
 UCLASS()

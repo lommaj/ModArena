@@ -1,5 +1,6 @@
 #include "ArenaMode.h"
 #include "ArenaGear.h"
+#include "ArenaCatalog.h"
 #include "Conversion/SaltRun.h"
 #include "Camera/CameraComponent.h"
 #include "Components/PointLightComponent.h"
@@ -15,23 +16,8 @@
 // Local camera-space bodies, rings and crystals have no collision or gameplay state.
 namespace ArenaView
 {
-enum class EForm { Pulse, Beam, Spark, Wave, SaltPrism, Surge, Tide, Nova, Flux, Comet, Vortex, Arc, Prism, Eclipse };
+using ArenaCatalog::EForm;
 enum ECoat { Rubber, Graphite, Titanium, Porcelain, Signal, Flux, Glass, Count };
-
-// Slot order is shared by the floor pickup, third-person hand and local collector.
-// Special playlists keep separate procedural forms outside this table.
-struct FCollectorStyle { EForm Form; const TCHAR* Path; };
-constexpr FCollectorStyle Collectors[]={
-    {EForm::Pulse,   TEXT("/Game/Pickups/Aegis/SM_Pulse")},
-    {EForm::Tide,    TEXT("/Game/Pickups/Aegis/SM_Tide")},
-    {EForm::Nova,    TEXT("/Game/Pickups/Aegis/SM_Nova")},
-    {EForm::Flux,    TEXT("/Game/Pickups/Aegis/SM_Flux")},
-    {EForm::Comet,   TEXT("/Game/Pickups/Aegis/SM_Comet")},
-    {EForm::Vortex,  TEXT("/Game/Pickups/Aegis/SM_Vortex")},
-    {EForm::Arc,     TEXT("/Game/Pickups/Aegis/SM_Arc")},
-    {EForm::Prism,   TEXT("/Game/Pickups/Aegis/SM_Prism")},
-    {EForm::Eclipse, TEXT("/Game/Pickups/Aegis/SM_Eclipse")}
-};
 
 struct FPalette
 {
@@ -43,20 +29,23 @@ struct FPalette
 FPalette Palette(EForm Form)
 {
     switch(Form){
+    case EForm::Frost: return {{.10f,.84f,1.f},{.45f,.63f,.99f},6,6,2.12,2.78};
+    case EForm::Courier:return {{.02f,.95f,.66f},{.22f,.39f,.47f},3,5,1.8,2.72};
+    case EForm::Warden:return {{1,.68f,.12f},{.64f,.34f,.12f},4,8,2.98,3.12};
     case EForm::Beam:  return {{.29f,.38f,1.f},{.59f,.29f,1.f},2,5,1.52,3.65};
     case EForm::Spark: return {{1.f,.27f,.025f},{1.f,.63f,.052f},8,5,2.48,2.38};
     case EForm::Wave:  return {{.015f,.56f,1.f},{.055f,.36f,.79f},4,12,2.83,1.95};
     case EForm::SaltPrism: return {{1.f,.07f,.45f},{.92f,.22f,.59f},3,3,2.55,3.12};
     case EForm::Surge: return {{.45f,1.f,.038f},{.32f,.085f,.88f},5,5,2.3,2.66};
-    case EForm::Tide:  return {{.035f,.44f,1.f},{.07f,.82f,.94f},2,8,2.66,2.08};
-    case EForm::Nova:  return {{1.f,.44f,.05f},{.96f,.12f,.023f},6,4,2.27,2.93};
+    case EForm::Tide:  return {ArenaCatalog::Base[1].Tint,{.07f,.82f,.94f},2,8,2.66,2.08};
+    case EForm::Nova:  return {ArenaCatalog::Base[2].Tint,{.96f,.12f,.023f},6,4,2.27,2.93};
     case EForm::Flux:  return {{.54f,1.f,.05f},{.21f,.59f,.022f},3,5,2.27,2.25};
     case EForm::Comet: return {{1.f,.06f,.29f},{.79f,.019f,.075f},2,10,2.49,2.29};
     case EForm::Vortex:return {{.52f,.11f,1.f},{.25f,.02f,.63f},5,7,2.17,2.27};
     case EForm::Arc:   return {{.02f,.90f,1.f},{.044f,.34f,.66f},4,3,1.68,2.65};
     case EForm::Prism: return {{.82f,.69f,1.f},{.32f,.21f,.76f},4,4,1.64,2.75};
     case EForm::Eclipse:return {{1.f,.76f,.08f},{.91f,.38f,.028f},9,12,2.42,2.34};
-    default:           return {{.022f,1.f,.74f},{1.f,.255f,.043f},3,6,2.34,2.82};
+    default:           return {ArenaCatalog::Base[0].Tint,{1.f,.255f,.043f},3,6,2.34,2.82};
     }
 }
 
@@ -189,6 +178,17 @@ struct FShape
             if(Form==EForm::Spark) Band(Signal,.33,.6,3.45,4.3,A+4,12);
             if(Form==EForm::Beam) Band(Titanium,.07,.49,3.9,4.32,A+23,73);
             if(Form==EForm::SaltPrism) Band(Flux,-.21,.23,3.64,4.27,A+79,7);
+            if(Form==EForm::Frost){
+                Band(Flux,0,.54,3.1,4.1,A+11,6);
+                Band(Porcelain,0,.48,3.68,3.95,A+5,19);
+            }
+            if(Form==EForm::Courier){
+                for(int32 J=0;J<3;++J) Band(Flux,.08,.35,3.02+J*.37,3.28+J*.37,A+10*J,32);
+            }
+            if(Form==EForm::Warden){
+                Band(Titanium,.08,.7,3.28,4.17,A-2,54);
+                Band(Flux,-.23,.72,3.6,3.84,A+8,33);
+            }
             if(Form==EForm::Tide){
                 Band(Signal,.18,.31,3.56,3.79,A-24,128);
                 Band(Flux,-.05,.29,3.08,3.24,A-56,97);
@@ -260,15 +260,12 @@ namespace ArenaView
 {
 EForm FromSlot(uint8 Slot)
 {
-    return Slot<UE_ARRAY_COUNT(Collectors)?Collectors[Slot].Form:EForm::Pulse;
+    return Slot<ArenaCatalog::Size?ArenaCatalog::Base[Slot].Form:EForm::Pulse;
 }
 
 EForm ResolveForm(const AArenaState* State,uint8 Slot,int32 Kit)
 {
-    if(State->BeamGame()) return EForm::Beam;
-    if(State->Rules.Title=="SURGE") return EForm::Surge;
-    if(State->Playlist=="SALTRUN") return Kit==2?EForm::SaltPrism:Kit==1?EForm::Wave:EForm::Spark;
-    return FromSlot(Slot);
+    return ArenaCatalog::View(State,Slot,Kit).Form;
 }
 
 void PaintCore(UObject* Owner,UMaterialInterface* Alloy,const FPalette& Style,UMaterialInstanceDynamic** Paint)
@@ -319,12 +316,14 @@ UProceduralMeshComponent* AttachArenaCore(AArenaState* State,USkeletalMeshCompon
     const FName Hand(TEXT("hand_r")),Arm(TEXT("lowerarm_r"));
     const FName Socket=Rig->GetBoneIndex(Hand)!=INDEX_NONE?Hand:Arm;
     if(Rig->GetBoneIndex(Socket)==INDEX_NONE) return nullptr;
-    const auto Form=ResolveForm(State,Slot,Kit);
+    const auto& Entry=ArenaCatalog::View(State,Slot,Kit);
+    const auto Form=Entry.Form;
     const auto Style=Palette(Form);
     auto* Outer=Rig->GetOwner();
     UMaterialInstanceDynamic* Paint[Count];
     PaintCore(Outer,State->Alloy,Style,Paint);
     auto* Part=NewObject<UProceduralMeshComponent>(Outer);
+    Part->ComponentTags.Add(FName(*(FString(TEXT("ArenaForm."))+Entry.Action)));
     Part->SetupAttachment(Rig,Socket);
     Part->SetCollisionEnabled(ECollisionEnabled::NoCollision);
     Part->SetGenerateOverlapEvents(false);
@@ -366,9 +365,9 @@ struct FArenaViewModel
     bool EquipCollector()
     {
         const TCHAR* Path=nullptr;
-        for(const auto& Style:ArenaView::Collectors){
+        for(const auto& Style:ArenaCatalog::Base){
             if(Style.Form==Form){
-                Path=Style.Path;
+                Path=Style.Collector;
                 break;
             }
         }
@@ -481,8 +480,7 @@ void AArenaRunner::UpdateViewModel(const AArenaState* State,float Dt)
     using ArenaView::EForm;
     const auto* Gear=FindComponentByClass<UArenaGear>();
     const uint8 VisualSlot=Gear?(Watched?Gear->ConfirmedSlot():Gear->DisplaySlot()):0;
-    const auto* Salt=Cast<ASaltRunner>(this);
-    const EForm Variant=ArenaView::ResolveForm(State,VisualSlot,Salt?Salt->Kit:0);
+    const EForm Variant=ArenaView::ResolveForm(State,VisualSlot,ArenaCatalog::Kit(this));
     if(!ViewModel) ViewModel=MakeShared<FArenaViewModel>();
     auto& Model=*ViewModel;
     if(!Model.Body.IsValid() || Model.Form!=Variant) Model.Build(this,State->Alloy,Variant);
@@ -526,3 +524,38 @@ void AArenaRunner::UpdateViewModel(const AArenaState* State,float Dt)
     if(Model.Charge.IsValid()) Model.Charge->SetScalarParameterValue(TEXT("Glow"),Glow);
     if(Model.Trim.IsValid()) Model.Trim->SetVectorParameterValue(TEXT("Signal"),Model.LightColor*Glow);
 }
+
+#if WITH_EDITOR
+bool ASaltRunner::VerifySpectatorGear(const AArenaRunner* Focus,const AArenaState* State) const
+{
+    if(!State || !State->bFromLobby || !Focus || !Focus->Scorecard() || !Scorecard() ||
+       Focus->Scorecard()->Team!=Scorecard()->Team || Focus->Health<=0) return false;
+    const bool Watching=Focus!=this;
+    const auto Expected=Watching?ArenaCatalog::EForm::SaltPrism:ArenaCatalog::EForm::Spark;
+    const FName Tag(Watching?TEXT("ArenaForm.saltprism"):TEXT("ArenaForm.spark"));
+    int32 Bodies=0,Hands=0;
+    for(const auto& PS:State->PlayerArray){
+        const auto* P=PS?Cast<AArenaRunner>(PS->GetPawn()):nullptr;
+        if(!P) continue;
+        const auto* Model=P->ViewModel.Get();
+        if(Model && Model->Body.IsValid() && Model->Body->IsVisible()){
+            if(P!=Focus || Model->Form!=Expected || !Model->Body->IsRegistered() ||
+               !Model->Body->bOnlyOwnerSee || Model->Body->GetAttachParent()!=P->Eyes ||
+               Model->Body->GetNumSections()==0 || !Model->Ring.IsValid() || !Model->Core.IsValid() ||
+               !Model->Ring->IsVisible() || !Model->Core->IsVisible()) return false;
+            ++Bodies;
+        }
+        if(P!=this && P!=Focus) continue;
+        TInlineComponentArray<UProceduralMeshComponent*> Parts(P);
+        for(const auto* Part:Parts){
+            if(Part->GetAttachSocketName()!=TEXT("hand_r")) continue;
+            if(P!=Focus || !Part->ComponentHasTag(Tag) || !Part->IsRegistered() || !Part->bOwnerNoSee ||
+               Part->GetCollisionEnabled()!=ECollisionEnabled::NoCollision) return false;
+            ++Hands;
+        }
+    }
+    if(Bodies!=1 || Hands!=1) return false;
+    UE_LOG(LogTemp,Display,TEXT("SESSION salt gear %s bodies=1 hands=1"),Watching?TEXT("teammate-prism"):TEXT("own-spark"));
+    return true;
+}
+#endif

@@ -1,8 +1,8 @@
 # Rook opponent
 
-Rook is the clothed human presentation for lobby match opponents. The jacket, boots, eyes, brows, hair and visible skin follow the existing mannequin skeleton. Shoulder webbing, contrast bands, a split rear chevron and paired breast stripes sit on the jacket. Free-for-all selects one of four kits by player or bot identity. Red and blue take precedence in team games. The variations use a common face shape and hairstyle. The editor now provides a profile editor. TeamRooms includes the earlier four-outfit selector.
+Rook is the clothed human presentation for lobby match opponents. The jacket, boots, eyes, brows, hair and visible skin follow the existing mannequin skeleton. Shoulder webbing, contrast bands, a split rear chevron and paired breast stripes sit on the jacket. Free-for-all selects one of four kits by player or bot identity. Red and blue take precedence in team games. The variations use a common face shape and hairstyle. The [CrestRooms desktop release](PlayerBuild.md) includes the profile editor. TeamRooms retains the earlier four-outfit selector.
 
-## Player profile in the editor
+## Player profile
 
 Choose **Settings → Player profile**. Use the arrows or click either side of an adjustable row. Rotate in 15-degree steps and switch between a full-length view and a head-and-shoulders portrait. Neutral, red and blue previews are separate from the preferred team. The host assigns the final team. Paste a display name with Ctrl+V. Apply saves the outfit, name and team preference together. Cancel discards edits, including Restore defaults.
 

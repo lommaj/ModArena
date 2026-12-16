@@ -1,4 +1,5 @@
 #include "ArenaInstance.h"
+#include "ArenaCatalog.h"
 #include "ArenaReflex.h"
 #include "ArenaMode.h"
 #include "HAL/IConsoleManager.h"
@@ -124,6 +125,7 @@ FString NetworkMessage(ENetworkFailure::Type Type,const FString& Reason)
 {
     // Only show known admission messages. Engine diagnostics can include
     // machine names, paths, URLs and arbitrary text supplied by a peer.
+    if(ArenaCatalog::IsMismatch(Reason)) return Reason;
     for(const TCHAR* Known:{
         TEXT("Arena full. Choose another host or wait for a free slot."),
         TEXT("Profile mismatch. Install the host's rules version and reconnect."),

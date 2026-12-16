@@ -1,6 +1,6 @@
 #include "ArenaGear.h"
 #include "ArenaMode.h"
-#include "Conversion/SaltRun.h"
+#include "ArenaCatalog.h"
 #include "GoreLab.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Engine/World.h"
@@ -34,9 +34,8 @@ void UArenaGear::UpdatePresentation(AArenaRunner* Hero,AArenaState* State,float 
         ArenaWear::Remove(Attachment);
         return;
     }
-    const auto* Salt=Cast<ASaltRunner>(Hero);
-    const int32 Kit=Salt?Salt->Kit:0;
-    const uint8 Visual=Salt?uint8(10+FMath::Clamp(Kit,0,2)):Equipped;
+    const int32 Kit=ArenaCatalog::Kit(Hero);
+    const uint8 Visual=uint8(ArenaCatalog::View(State,Equipped,Kit).Form);
     if(Attachment.IsValid() && (Attachment->GetAttachParent()!=Rig || Worn!=Visual))
         ArenaWear::Remove(Attachment);
     if(!Attachment.IsValid()){

@@ -63,7 +63,14 @@ void AArenaRunner::RestoreLobbySettings()
         ChoiceBits=G->LobbyBits; GoalChoice=G->LobbyGoal; TimeChoice=G->LobbyTime;
         if(GetNetMode()==NM_ListenServer)
             if(const auto* S=GetWorld()->GetGameState<AArenaState>()) ChoiceBots=S->BotSlots;
-        if(!G->Error.IsEmpty()){ FrontNotice=G->Error; G->Error.Reset(); }
+        if(!G->Error.IsEmpty()){
+            FrontNotice=G->Error;
+            G->Error.Reset();
+#if WITH_EDITOR
+            if(FParse::Param(FCommandLine::Get(),TEXT("CatalogAdmissionProof")))
+                UE_LOG(LogTemp,Display,TEXT("CATALOG_NOTICE %s"),*FrontNotice);
+#endif
+        }
     }
 }
 

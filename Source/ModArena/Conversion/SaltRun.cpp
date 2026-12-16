@@ -1,4 +1,5 @@
 #include "SaltRun.h"
+#include "../ArenaCatalog.h"
 #include "../Saltworks.h"
 #include "../GoreLab.h"
 #include "Engine/Canvas.h"
@@ -43,7 +44,7 @@ void ASaltRunState::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLif
 void ASaltRunner::ChooseKit_Implementation(int32 Index)
 {
     auto* State=GetWorld()->GetGameState<ASaltRunState>();
-    if(!State || State->bLobbyOpen || State->Flow.Phase!="Buy" || State->Flow.Expired(State->GetServerWorldTimeSeconds()) || State->Winner>=0 || Index<0 || Index>2){
+    if(!State || State->bLobbyOpen || State->Flow.Phase!="Buy" || State->Flow.Expired(State->GetServerWorldTimeSeconds()) || State->Winner>=0 || Health<=0 || !Scorecard() || Scorecard()->IsOnlyASpectator()){
 #if WITH_EDITOR
         if(State && State->Flow.Phase=="Live" && FParse::Param(FCommandLine::Get(),TEXT("ShopProof"))){
             UE_LOG(LogTemp,Display,TEXT("SHOP denied index=%d phase=Live kit=%d credits=%d"),Index,Kit,Credits);
@@ -51,11 +52,11 @@ void ASaltRunner::ChooseKit_Implementation(int32 Index)
 #endif
         return;
     }
-    static constexpr int Cost[]={0,2,4};
-    const int32 Available=Credits+Cost[Kit];
-    if(Available<Cost[Index]) return;
+    int32 Balance=0;
+    if(!ArenaCatalog::Trade(ArenaCatalog::Profile(State),Kit,Index,Credits,Balance)) return;
     Kit=Index;
-    Credits=Available-Cost[Index];
+    Credits=Balance;
+    ForceNetUpdate();
 }
 
 void ASaltRunner::Tick(float Dt)
@@ -82,6 +83,14 @@ void ASaltRunner::Tick(float Dt)
     }
     if(PC->GetViewTarget()!=Focus) PC->SetViewTarget(Focus);
     if(GetNetMode()==NM_Client && FParse::Param(FCommandLine::Get(),TEXT("TeamHandoff")) && Scorecard()){
+#if WITH_EDITOR
+        // NetProof bypasses the normal local input and first-person presentation path.
+        const bool CheckGear=FParse::Param(FCommandLine::Get(),TEXT("SpectatorGear"));
+        if(CheckGear) UpdateViewModel(State,Dt);
+        const bool Inspect=(Health<=0 && !bProofAck && (State->Notice=="salt-watch" || State->Notice=="salt-return")) ||
+            (Health>0 && bProofAck && State->Notice=="salt-resume");
+        if(CheckGear && Inspect && !VerifySpectatorGear(Focus,State)) return;
+#endif
         const bool Replacement=FParse::Param(FCommandLine::Get(),TEXT("ReturnProof"));
         if(State->Notice=="salt-watch" && Health<=0 && PC->GetViewTarget()!=this && !bProofAck){
             UE_LOG(LogTemp,Display,TEXT("SESSION salt spectating teammate"));
@@ -129,15 +138,13 @@ bool ASaltRunMode::AllowContact(AArenaRunner* Player) const
 
 int32 ASaltRunMode::PlayerContact(AArenaRunner* Player,bool Heavy) const
 {
-    const int32 Kit=CastChecked<ASaltRunner>(Player)->Kit;
-    if(Kit==1) return Heavy?65:44;
-    if(Kit==2) return Heavy?100:30;
-    return Heavy?60:28;
+    const auto& Item=ArenaCatalog::View(Match,0,ArenaCatalog::Kit(Player));
+    return Heavy?Item.Secondary:Item.Primary;
 }
 
 bool ASaltRunMode::CanCross(AArenaRunner* Player) const
 {
-    return Super::CanCross(Player) && CastChecked<ASaltRunner>(Player)->Kit==2;
+    return Super::CanCross(Player) && ArenaCatalog::View(Match,0,ArenaCatalog::Kit(Player)).Cross;
 }
 
 void ASaltRunMode::RosterChanged()
@@ -242,12 +249,15 @@ void ASaltHUD::DrawHUD()
     if(State->bFromLobby && (Player->bFrontTravel || (PlayerOwner && PlayerOwner->IsInputKeyDown(EKeys::Tab)))) return;
     const float Scale=FMath::Min(Canvas->SizeX/1440.f,Canvas->SizeY/810.f);
     const bool Attack=Player->Scorecard()->Team==State->Attacking;
-    const TCHAR* Kits[]={TEXT("SPARK"),TEXT("WAVE"),TEXT("PRISM")};
+    const auto Pack=ArenaCatalog::Profile(State);
+    const auto Kits=ArenaCatalog::Rows(Pack);
+    if(!Kits.IsValidIndex(Player->Kit)) return;
+    const bool Buying=State->Flow.Phase=="Buy";
     const bool Lobby=State->Flow.Phase=="Lobby";
-    const FString Task=State->Flow.Phase=="Buy"?TEXT("BUY     1 Spark  0     2 Wave  2     3 Prism  4"):
+    const FString Task=Buying?TEXT("BUY   /   1 - 3  Select kit"):
         State->Flow.Phase=="RoundEnd"?TEXT("Switching sides"):Player->Health<=0?TEXT("Spectating"):Attack?TEXT("Hold A or B for 5s"):TEXT("Deny access to A and B");
     const FString Banner=Lobby?TEXT("LOBBY     Waiting for a player on each team"):
-        FString::Printf(TEXT("R%d   %02ds    %s   %d CR     %s     %d%%"),State->Round,State->PhaseSecondsLeft(),Kits[Player->Kit],Player->Credits,*Task,State->Progress);
+        FString::Printf(TEXT("R%d   %02ds    %s   %d CR     %s     %d%%"),State->Round,State->PhaseSecondsLeft(),*Kits[Player->Kit].Name().ToString(),Player->Credits,*Task,State->Progress);
     const float Top=Player->SettingsTimer>0?181.f:90.f;
     const float Half=State->Flow.Phase=="Buy"?350.f:292.f;
     float TW,TH;
@@ -255,6 +265,24 @@ void ASaltHUD::DrawHUD()
     const float Size=FMath::Min(1.15f,(2*Half-26)/FMath::Max(1.f,TW))*Scale;
     DrawRect({.01f,.012f,.02f,.95f},Canvas->SizeX*.5f-Half*Scale,Top*Scale,2*Half*Scale,42*Scale);
     DrawText(Banner,FLinearColor::White,Canvas->SizeX*.5f-TW*Size*.5f,(Top+21)*Scale-TH*Size*.5f,GEngine->GetMediumFont(),Size);
+    if(Buying){
+        const float Origin=Canvas->SizeX*.5f-350*Scale;
+        const float Line=(Top+50)*Scale;
+        const FLinearColor Ink(.008f,.018f,.03f,.96f),Mint(.16f,1,.73f),Muted(.61f,.7f,.79f);
+        for(int32 I=0;I<Kits.Num();++I){
+            const auto& Item=Kits[I];
+            const bool Current=Player->Kit==I;
+            int32 After=0;
+            const bool Allowed=ArenaCatalog::Trade(Pack,Player->Kit,I,Player->Credits,After);
+            const float Left=Origin+I*236*Scale;
+            DrawRect(Ink,Left,Line,228*Scale,74*Scale);
+            DrawRect(Current?Mint:Allowed?Item.Tint:Muted,Left,Line,228*Scale,4*Scale);
+            const FString Name=FString::Printf(TEXT("%d    %s     %d CR"),I+1,*Item.Name().ToString(),int32(Item.Cost));
+            DrawText(Name,Current || Allowed?FLinearColor::White:Muted,Left+12*Scale,Line+12*Scale,GEngine->GetMediumFont(),1.1f*Scale);
+            const FString Detail=Current?TEXT("EQUIPPED"):Allowed?FString::Printf(TEXT("%d CR after trade"),After):TEXT("More credits needed");
+            DrawText(Detail,Current?Mint:Muted,Left+12*Scale,Line+42*Scale,GEngine->GetMediumFont(),.98f*Scale);
+        }
+    }
 #if WITH_EDITOR
     SampleShop(*Player,*State);
 #endif
@@ -366,9 +394,15 @@ void ASaltRunMode::RunHandoff()
     if(ProofPhase==5){ Super::RunHandoff(); return; }
     for(auto& P:Players) if(!P->Scorecard()) return;
     if(ProofPhase==0 && Players.Num()==3){
+        // A lobby match can still be in its countdown when the third peer arrives.
+        if(Board()->Flow.Phase!="Buy") return;
         auto* Out=CastChecked<ASaltRunner>(Players[0].Get());
         Departing=Out->Scorecard()->GetPlayerId();
         Out->ChooseKit(1);
+#if WITH_EDITOR
+        if(FParse::Param(FCommandLine::Get(),TEXT("SpectatorGear")))
+            CastChecked<ASaltRunner>(Players[2].Get())->ChooseKit(2);
+#endif
         if(Out->Credits!=2 || PlayerContact(Out,false)!=44) UE_LOG(LogTemp,Error,TEXT("SESSION salt wave kit"));
         AdvanceLifecycle(Board()->Flow.Deadline);
         HurtPlayer(Out,100,Players[1]);

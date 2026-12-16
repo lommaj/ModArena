@@ -76,6 +76,7 @@ function Start-LifecyclePeer([string]$Role) {
     if ($CaptureShop -and $Role -eq 'server') { $options += '-ShopProof' }
     if ($CaptureShop -and $Role -eq 'client1') { $options += "-ShopCapture=$(Split-Path $directory -Leaf)" }
     foreach ($value in $project + $options + @(
+        '-DisablePlugins=ModelContextProtocol','-ini:EditorPerProjectUserSettings:[/Script/ModelContextProtocol.ModelContextProtocolSettings]:bAutoStartServer=False',
         '-NoSteam', '-NoSplash', '-unattended', '-nop4', '-NoLiveCoding', '-FORCELOGFLUSH', "-AbsLog=$log"
     )) { $start.ArgumentList.Add($value) }
     $process = [Diagnostics.Process]::Start($start)

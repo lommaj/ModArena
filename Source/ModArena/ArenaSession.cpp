@@ -400,7 +400,14 @@ void AArenaMode::PreLogin(const FString& Options,const FString& Address,const FU
         else if(UGameplayStatics::GetIntOption(Options,TEXT("SpectatorOnly"),0)!=0)
             ErrorMessage=TEXT("This team room requires a player slot.");
     }
-    if(Match && Match->bFromLobby) ArenaCatalog::CheckPeer(Options,ErrorMessage);
+    if(Match && Match->bFromLobby && ErrorMessage.IsEmpty()){
+        const FString Pack=ArenaCatalog::Profile(Match);
+        ArenaCatalog::CheckPeer(Options,ErrorMessage,Pack);
+#if WITH_EDITOR
+        if(FParse::Param(FCommandLine::Get(),TEXT("CatalogAdmissionProof")))
+            UE_LOG(LogTemp,Display,TEXT("CATALOG_ADMIT pack=%s result=%s"),*Pack,ErrorMessage.IsEmpty()?TEXT("accepted"):TEXT("rejected"));
+#endif
+    }
     if(!ErrorMessage.IsEmpty()) return;
     int32 MaxPlayers=0;
     FString Hash;

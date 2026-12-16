@@ -1,11 +1,37 @@
 #include "ArenaGear.h"
 #include "ArenaMode.h"
-#include "Conversion/SaltRun.h"
+#include "ArenaCatalog.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
 #include "GameFramework/PlayerController.h"
 #include "Materials/MaterialInstanceDynamic.h"
+
+namespace ArenaPulseArt
+{
+// Preserve the multicast's original Salt and Surge style numbers. The
+// other catalogs use their local indices. Only the active pack interprets
+// that byte, so Relay's second role does not inherit Tide's fan effect.
+static int32 Offset(const FString& Pack)
+{
+    return Pack=="salt"?9:Pack=="surge"?12:0;
+}
+
+static uint8 Encode(const FString& Pack,uint8 Origin,uint8 Equipped,int32 Kit)
+{
+    if(Pack=="arena" || Pack=="none") return Origin!=255?Origin:Equipped;
+    const auto Items=ArenaCatalog::Rows(Pack);
+    return uint8(Offset(Pack)+(Items.IsValidIndex(Kit)?Kit:0));
+}
+
+static const ArenaCatalog::FRow* Resolve(const FString& Pack,uint8 Style)
+{
+    // Non-playlist practice scenes use the base appearance.
+    const auto Items=Pack=="none"?ArenaCatalog::Rows(TEXT("arena")):ArenaCatalog::Rows(Pack);
+    const int32 Index=int32(Style)-Offset(Pack);
+    return Items.IsValidIndex(Index)?&Items[Index]:nullptr;
+}
+}
 
 // A bounded pool of short-lived, non-colliding marks. Clients animate a visual
 // event from the already resolved endpoints. This code never queries the world.
@@ -100,9 +126,10 @@ void UArenaGearPool::PresentPulse(ACharacter* Source,FVector From,FVector End,FV
     const auto* S=Cast<AArenaState>(GetOwner());
     if(!S || S->BeamGame()) return;
     const auto* Gear=Source->FindComponentByClass<UArenaGear>();
-    uint8 Style=Origin!=255?Origin:Gear?Gear->ConfirmedSlot():0;
-    if(const auto* Salt=Cast<ASaltRunner>(Source)) Style=uint8(9+FMath::Clamp(Salt->Kit,0,2));
-    else if(S->Rules.Title=="SURGE") Style=12;
+    // Capture the source's role at contact. The viewer can be another
+    // player, and a delayed base effect may predate an equipment switch.
+    const uint8 Style=ArenaPulseArt::Encode(ArenaCatalog::Profile(S),Origin,
+        Gear?Gear->ConfirmedSlot():0,ArenaCatalog::Kit(Cast<AArenaRunner>(Source)));
     ShowPulse(From,End,Normal,Style,Burst);
 }
 
@@ -114,13 +141,12 @@ void UArenaGearPool::ShowPulse_Implementation(FVector_NetQuantize10 From,FVector
     const auto* PC=GetWorld()->GetFirstPlayerController();
     const auto* Viewer=PC?Cast<AArenaRunner>(PC->GetPawn()):nullptr;
     const bool Reduced=Viewer && (Viewer->bReduced || Viewer->EffectsPreset==0);
-    const FLinearColor Tints[]={{.035f,1,.64f},{.035f,.42f,1},{1,.44f,.05f},
-                               {.54f,1,.05f},{1,.06f,.29f},{.52f,.11f,1},{.02f,.90f,1},{.82f,.69f,1},{1,.76f,.08f},
-                               {1,.22f,.03f},{.015f,.55f,1},{1,.065f,.45f},{.39f,1,.04f}};
-    if(Style>=UE_ARRAY_COUNT(Tints)) return;
-    const auto Tint=Tints[Style];
-    const bool Wave=Style==1 || Style==10;
-    const bool Star=Style==2 || Style==9;
+    const auto* Item=ArenaPulseArt::Resolve(ArenaCatalog::Profile(State),Style);
+    if(!Item) return;
+    using ArenaCatalog::EForm;
+    const auto Tint=Item->Tint;
+    const bool Wave=Item->Form==EForm::Tide || Item->Form==EForm::Wave;
+    const bool Star=Item->Form==EForm::Nova || Item->Form==EForm::Spark;
     const FVector Axis=FVector(End)-FVector(From);
     const float Distance=Axis.Size();
     if(Distance<1) return;
@@ -160,3 +186,29 @@ void UArenaGearPool::ShowPulse_Implementation(FVector_NetQuantize10 From,FVector
     Pulses->Add(State,FMath::Lerp(Tint,FLinearColor::White,.52f),Center,Center+N*4,FVector::ZeroVector,
                 Diameter,Diameter,Gain*4,.085f,Travel*.65f,true);
 }
+
+#if WITH_DEV_AUTOMATION_TESTS
+#include "Misc/AutomationTest.h"
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FArenaPulseArtTest,"ModArena.Gear.PulseArt",
+    EAutomationTestFlags::EditorContext|EAutomationTestFlags::ClientContext|EAutomationTestFlags::EngineFilter)
+bool FArenaPulseArtTest::RunTest(const FString&)
+{
+    using namespace ArenaPulseArt;
+    for(uint8 I=0;I<ArenaCatalog::Size;++I){
+        TestTrue(TEXT("confirmed slot"),Resolve(TEXT("arena"),Encode(TEXT("arena"),255,I,0))==&ArenaCatalog::Base[I]);
+        TestTrue(TEXT("launch slot survives a switch"),Resolve(TEXT("arena"),Encode(TEXT("arena"),I,(I+1)%ArenaCatalog::Size,0))==&ArenaCatalog::Base[I]);
+    }
+    for(const TCHAR* Pack:{TEXT("salt"),TEXT("surge"),TEXT("freeze"),TEXT("relay")}){
+        const auto Items=ArenaCatalog::Rows(Pack);
+        TestFalse(TEXT("known conversion"),Items.IsEmpty());
+        for(int32 I=0;I<Items.Num();++I){
+            const uint8 Style=Encode(Pack,255,7,I);
+            TestTrue(TEXT("source kit supplies color and form"),Resolve(Pack,Style)==&Items[I]);
+        }
+    }
+    TestEqual(TEXT("Salt wire style"),Encode(TEXT("salt"),255,0,2),uint8(11));
+    TestEqual(TEXT("Surge wire style"),Encode(TEXT("surge"),255,0,0),uint8(12));
+    TestTrue(TEXT("invalid style discarded"),!Resolve(TEXT("arena"),255) && !Resolve(TEXT("salt"),8));
+    return true;
+}
+#endif
