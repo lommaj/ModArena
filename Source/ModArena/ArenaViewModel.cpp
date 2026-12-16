@@ -258,14 +258,26 @@ struct FShape
 
 namespace ArenaView
 {
-EForm FromSlot(uint8 Slot)
+UStaticMesh* CollectorMesh(const ArenaCatalog::FRow& Entry)
 {
-    return Slot<ArenaCatalog::Size?ArenaCatalog::Base[Slot].Form:EForm::Pulse;
+    if(!Entry.Collector || !FPackageName::DoesPackageExist(Entry.Collector)) return nullptr;
+    auto* Mesh=LoadObject<UStaticMesh>(nullptr,Entry.Collector);
+    return Mesh && Mesh->GetMaterialIndex(TEXT("Ion"))!=INDEX_NONE?Mesh:nullptr;
 }
 
-EForm ResolveForm(const AArenaState* State,uint8 Slot,int32 Kit)
+void MountCollector(UProceduralMeshComponent* Root,UStaticMesh* Mesh,bool Carried)
 {
-    return ArenaCatalog::View(State,Slot,Kit).Form;
+    auto* Shell=NewObject<UStaticMeshComponent>(Root->GetOwner());
+    Shell->ComponentTags.Add(TEXT("ArenaCollector"));
+    Shell->SetupAttachment(Root);
+    Shell->SetStaticMesh(Mesh);
+    Shell->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+    Shell->SetGenerateOverlapEvents(false);
+    Shell->SetCanEverAffectNavigation(false);
+    Shell->SetCastShadow(Carried);
+    Shell->SetOwnerNoSee(Carried);
+    Shell->SetAffectDynamicIndirectLighting(false);
+    Shell->RegisterComponent();
 }
 
 void PaintCore(UObject* Owner,UMaterialInterface* Alloy,const FPalette& Style,UMaterialInstanceDynamic** Paint)
@@ -291,7 +303,9 @@ void PaintCore(UObject* Owner,UMaterialInterface* Alloy,const FPalette& Style,UM
 UProceduralMeshComponent* CreateArenaCore(AArenaState* State,uint8 Slot)
 {
     using namespace ArenaView;
-    const EForm Form=FromSlot(Slot);
+    const auto& Entry=ArenaCatalog::Base[Slot<ArenaCatalog::Size?Slot:0];
+    auto* Mesh=CollectorMesh(Entry);
+    const auto Form=Entry.Form;
     const FPalette Style=Palette(Form);
     UMaterialInstanceDynamic* Paint[Count];
     PaintCore(State,State->Alloy,Style,Paint);
@@ -300,12 +314,13 @@ UProceduralMeshComponent* CreateArenaCore(AArenaState* State,uint8 Slot)
     Part->SetGenerateOverlapEvents(false);
     Part->SetCanEverAffectNavigation(false);
     Part->SetCastShadow(false);
-    Part->SetWorldScale3D(FVector(6.4));
+    Part->SetWorldScale3D(FVector(Mesh?2.15:6.4));
     FShape Pickup;
     Pickup.Orbit(Form,Style.Petals);
     Pickup.Crystal(Style);
     Pickup.Submit(Part,Paint);
     Part->RegisterComponent();
+    if(Mesh) MountCollector(Part,Mesh,false);
     return Part;
 }
 
@@ -317,6 +332,7 @@ UProceduralMeshComponent* AttachArenaCore(AArenaState* State,USkeletalMeshCompon
     const FName Socket=Rig->GetBoneIndex(Hand)!=INDEX_NONE?Hand:Arm;
     if(Rig->GetBoneIndex(Socket)==INDEX_NONE) return nullptr;
     const auto& Entry=ArenaCatalog::View(State,Slot,Kit);
+    auto* Mesh=CollectorMesh(Entry);
     const auto Form=Entry.Form;
     const auto Style=Palette(Form);
     auto* Outer=Rig->GetOwner();
@@ -336,20 +352,37 @@ UProceduralMeshComponent* AttachArenaCore(AArenaState* State,USkeletalMeshCompon
     const FTransform SocketFrame=Rig->GetSocketTransform(Socket);
     const FVector Axis=SocketFrame.InverseTransformVectorNoScale(
         SocketFrame.GetLocation()-Rig->GetSocketLocation(Rig->GetParentBone(Socket))).GetSafeNormal();
-    Part->SetRelativeLocationAndRotation(Axis*(Socket==Hand?14.:36.),
-        FQuat::FindBetweenNormals(FVector::UpVector,Axis.IsNearlyZero()?FVector::UpVector:Axis));
-    Part->SetRelativeScale3D(FVector(1.65));
+    const FVector Up=Axis.IsNearlyZero()?FVector::UpVector:Axis;
+    const FVector Forward=SocketFrame.InverseTransformVectorNoScale(Rig->GetRightVector());
+    const double Reach=Mesh?Mesh->GetBounds().BoxExtent.Z*1.25+6.:14.;
+    Part->SetRelativeLocationAndRotation(Up*(Reach+(Socket==Hand?0.:22.)),
+        FRotationMatrix::MakeFromZX(Up,Forward).ToQuat());
+    Part->SetRelativeScale3D(FVector(Mesh?1.25:1.65));
     FShape Piece;
     Piece.Orbit(Form,Style.Petals);
     Piece.Crystal(Style);
-    Piece.Band(Graphite,0,2.1,5.23,6.15,212,116,.15);
-    Piece.Band(Signal,0,2.4,5.72,6.38,247,46,.12);
-    Piece.Frame=FTransform(FQuat(FVector::UpVector,UE_PI*.5));
-    Piece.Band(Titanium,0,.31,3.88,4.06);
-    Piece.Band(Flux,0,.43,3.98,4.17,25,130);
+    if(!Mesh){
+        Piece.Band(Graphite,0,2.1,5.23,6.15,212,116,.15);
+        Piece.Band(Signal,0,2.4,5.72,6.38,247,46,.12);
+        Piece.Frame=FTransform(FQuat(FVector::UpVector,UE_PI*.5));
+        Piece.Band(Titanium,0,.31,3.88,4.06);
+        Piece.Band(Flux,0,.43,3.98,4.17,25,130);
+    }
     Piece.Submit(Part,Paint);
     Part->RegisterComponent();
+    if(Mesh) MountCollector(Part,Mesh,true);
     return Part;
+}
+
+void DestroyArenaCore(UProceduralMeshComponent* Part)
+{
+    if(!IsValid(Part)) return;
+    // DestroyComponent reparents attached children. Remove our shell first.
+    TArray<USceneComponent*> Children;
+    Part->GetChildrenComponents(false,Children);
+    for(auto* Child:Children)
+        if(IsValid(Child) && Child->ComponentHasTag(TEXT("ArenaCollector"))) Child->DestroyComponent();
+    Part->DestroyComponent();
 }
 
 struct FArenaViewModel
@@ -362,18 +395,12 @@ struct FArenaViewModel
     ArenaView::EForm Form=ArenaView::EForm::Pulse;
     float Phase=0,Stride=0,Run=0,Air=0,Turn=0,LastYaw=0,Reveal=0,Spin=0;
 
-    bool EquipCollector()
+    bool EquipCollector(const ArenaCatalog::FRow& Entry)
     {
-        const TCHAR* Path=nullptr;
-        for(const auto& Style:ArenaCatalog::Base){
-            if(Style.Form==Form){
-                Path=Style.Collector;
-                break;
-            }
-        }
+        const TCHAR* Path=Entry.Collector;
         Trim.Reset();
         Collector->EmptyOverrideMaterials();
-        UStaticMesh* Mesh=Path && FPackageName::DoesPackageExist(Path)?LoadObject<UStaticMesh>(nullptr,Path):nullptr;
+        UStaticMesh* Mesh=ArenaView::CollectorMesh(Entry);
         Collector->SetStaticMesh(Mesh);
         if(Mesh){
             const int32 IonIndex=Collector->GetMaterialIndex(TEXT("Ion"));
@@ -392,10 +419,10 @@ struct FArenaViewModel
         return Trim.IsValid();
     }
 
-    void Build(AArenaRunner* Hero,UMaterialInterface* Alloy,ArenaView::EForm Variant)
+    void Build(AArenaRunner* Hero,UMaterialInterface* Alloy,const ArenaCatalog::FRow& Entry)
     {
         using namespace ArenaView;
-        Form=Variant;
+        Form=Entry.Form;
         const FPalette Style=Palette(Form);
         LightColor=Style.Light;
         UMaterialInstanceDynamic* Paint[Count];
@@ -443,7 +470,7 @@ struct FArenaViewModel
         }
         // Body remains the shared transform and visibility parent. Removing the
         // inactive geometry keeps the previous form hidden after any menu closes.
-        if(EquipCollector()){
+        if(EquipCollector(Entry)){
             Body->ClearAllMeshSections();
         }else{
             FShape Shell;
@@ -480,10 +507,10 @@ void AArenaRunner::UpdateViewModel(const AArenaState* State,float Dt)
     using ArenaView::EForm;
     const auto* Gear=FindComponentByClass<UArenaGear>();
     const uint8 VisualSlot=Gear?(Watched?Gear->ConfirmedSlot():Gear->DisplaySlot()):0;
-    const EForm Variant=ArenaView::ResolveForm(State,VisualSlot,ArenaCatalog::Kit(this));
+    const auto& Entry=ArenaCatalog::View(State,VisualSlot,ArenaCatalog::Kit(this));
     if(!ViewModel) ViewModel=MakeShared<FArenaViewModel>();
     auto& Model=*ViewModel;
-    if(!Model.Body.IsValid() || Model.Form!=Variant) Model.Build(this,State->Alloy,Variant);
+    if(!Model.Body.IsValid() || Model.Form!=Entry.Form) Model.Build(this,State->Alloy,Entry);
     if(!Model.Body->IsVisible()) Model.Body->SetVisibility(true,true);
 
     int32 W=0,H=0;
@@ -541,7 +568,11 @@ bool ASaltRunner::VerifySpectatorGear(const AArenaRunner* Focus,const AArenaStat
         if(Model && Model->Body.IsValid() && Model->Body->IsVisible()){
             if(P!=Focus || Model->Form!=Expected || !Model->Body->IsRegistered() ||
                !Model->Body->bOnlyOwnerSee || Model->Body->GetAttachParent()!=P->Eyes ||
-               Model->Body->GetNumSections()==0 || !Model->Ring.IsValid() || !Model->Core.IsValid() ||
+               Model->Body->GetNumSections()!=0 || !Model->Collector.IsValid() ||
+               !Model->Collector->IsRegistered() || !Model->Collector->IsVisible() ||
+               !Model->Collector->bOnlyOwnerSee || !Model->Collector->GetStaticMesh() ||
+               Model->Collector->GetStaticMesh()!=ArenaView::CollectorMesh(ArenaCatalog::Rows(TEXT("salt"))[Watching?2:0]) ||
+               !Model->Ring.IsValid() || !Model->Core.IsValid() ||
                !Model->Ring->IsVisible() || !Model->Core->IsVisible()) return false;
             ++Bodies;
         }

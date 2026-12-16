@@ -30,6 +30,7 @@ foreach($requested in ($Arenas|Sort-Object -Unique)){
     $start.RedirectStandardOutput=$true
     foreach($arg in @("$root\ModArena.uproject",$url,'-game','-nullrhi','-NoShaderCompile','-NoLiveCoding',
         '-NoSplash','-nosound','-unattended','-nop4','-DisablePlugins=ModelContextProtocol',
+        '-ini:EditorPerProjectUserSettings:[/Script/ModelContextProtocol.ModelContextProtocolSettings]:bAutoStartServer=False',
         '-MULTIHOME=127.0.0.1','-UseFixedTimeStep','-FPS=60','-LobbyProof','-LoadoutProof','-ArenaStats',
         "-UserDir=$dir","-AbsLog=$log")){
         $start.ArgumentList.Add($arg)

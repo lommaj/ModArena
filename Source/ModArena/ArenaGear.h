@@ -108,3 +108,4 @@ private:
 // Uses the same ring and crystal profiles as the player's camera model.
 UProceduralMeshComponent* CreateArenaCore(AArenaState* State,uint8 Slot);
 UProceduralMeshComponent* AttachArenaCore(AArenaState* State,USkeletalMeshComponent* Rig,uint8 Slot,int32 Kit);
+void DestroyArenaCore(UProceduralMeshComponent* Part);

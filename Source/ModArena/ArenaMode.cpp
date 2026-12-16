@@ -145,6 +145,13 @@ void AArenaMode::Pulse(AArenaRunner* Who,bool Heavy)
     if(!Match || Match->bLobbyOpen || Match->Winner>=0 || Match->Warmup>0 || !AllowContact(Who) || !Players.Contains(Who) || Who->Health<=0) return;
     FVector Start=Who->Eyes->GetComponentLocation();
     FVector Aim=Who->GetControlRotation().Vector();
+    if(Match->bFromLobby && !Heavy && !Who->bReportedRoomAction && GetNetMode()==NM_DedicatedServer &&
+       Match->bHumansOnly && Who->Scorecard()){
+        Who->bReportedRoomAction=true;
+        const auto Pack=ArenaCatalog::Profile(Match);
+        if(Pack!=TEXT("arena"))
+            UE_LOG(LogTemp,Display,TEXT("ROOM action id=%d pack=%s kit=%d"),Who->Scorecard()->GetPlayerId(),*Pack,ArenaCatalog::Kit(Who));
+    }
     if(Match->bFromLobby && ArenaCatalog::Profile(Match)==TEXT("arena")){
         const auto* Gear=Who->FindComponentByClass<UArenaGear>();
         const uint8 Core=Gear?Gear->ConfirmedSlot():0;

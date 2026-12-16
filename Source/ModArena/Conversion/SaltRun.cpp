@@ -56,6 +56,8 @@ void ASaltRunner::ChooseKit_Implementation(int32 Index)
     if(!ArenaCatalog::Trade(ArenaCatalog::Profile(State),Kit,Index,Credits,Balance)) return;
     Kit=Index;
     Credits=Balance;
+    if(State->bHumansOnly && GetNetMode()==NM_DedicatedServer)
+        UE_LOG(LogTemp,Display,TEXT("SALT trade id=%d kit=%d credits=%d"),Scorecard()->GetPlayerId(),Kit,Credits);
     ForceNetUpdate();
 }
 

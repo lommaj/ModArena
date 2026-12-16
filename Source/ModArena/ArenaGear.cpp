@@ -502,7 +502,7 @@ void UArenaGearPool::TickComponent(float Dt,ELevelTick Type,FActorComponentTickF
     for(int32 I=0;I<Items.Num();++I){
         auto* Part=Items[I].Get();
         const bool Show=Live && (Available&(2<<I));
-        if(Show!=Part->IsVisible()) Part->SetVisibility(Show);
+        if(Show!=Part->IsVisible()) Part->SetVisibility(Show,true);
         if(!Show) continue;
         const float T=S->Elapsed+I*1.75f;
         Part->SetWorldLocationAndRotation(ArenaGear::Point(S->Layout,I)+FVector(0,0,6*FMath::Sin(T*2)),

@@ -10,6 +10,8 @@ $ErrorActionPreference='Stop'
 $project=Split-Path $PSScriptRoot -Parent
 $editor=(Get-Item -LiteralPath "$EngineRoot\Engine\Binaries\Win64\UnrealEditor-Cmd.exe").FullName
 $uproject=(Get-Item -LiteralPath "$project\ModArena.uproject").FullName
+$module="$project\Binaries\Win64\UnrealEditor-ModArena.dll"
+$hash=(Get-FileHash -LiteralPath $module).Hash
 $run=Join-Path $project "Saved\Gear\$([guid]::NewGuid().ToString('N'))"
 New-Item -Path $run -ItemType Directory -Force | Out-Null
 $owned=[ordered]@{}
@@ -25,7 +27,7 @@ function Start-GearPeer([string]$Role){
     $log=Join-Path $run "$Role.log"
     $start.Environment['TMP']=$start.Environment['TEMP']="$project\Intermediate"
     if($Role -eq 'server'){
-        $argsList=@('/Engine/Maps/Entry?game=/Script/ModArena.ArenaMode?Arena=PumpHouse?Front=Match?Mode=TDM?Profile=Foundry?TimeLimit=0','-server',"-port=$Port")
+        $argsList=@('/Engine/Maps/Entry?game=/Script/ModArena.ArenaMode?Arena=PumpHouse?Front=Match?Mode=TDM?Profile=Foundry?TimeLimit=0','-server',"-port=$Port",'-ArenaStats','-HumansOnly')
     }else{
         $argsList=@("127.0.0.1:$Port",'-game')
         if($Role -eq 'first'){$argsList+='-GearFirst'}
@@ -55,7 +57,7 @@ function Wait-GearEvent([string]$Role,[string]$Pattern){
         foreach($key in $owned.Keys){
             $peer=$owned[$key]
             $contents=Read-GearLog $peer.Path
-            if($contents -match '(?im)^.*(?:Fatal error|Ensure condition failed|Assertion failed|GEAR failed|TravelFailure:|Failed to bind.*port).*?$'){
+            if($contents -match '(?im)^.*(?:Fatal error|Ensure condition failed|Assertion failed|GEAR failed|COLLECTOR procedural fallback|TravelFailure:|Failed to bind.*port).*?$'){
                 throw "$key failed. $($Matches[0])"
             }
             if($peer.Process.HasExited){throw "$key exited early. Code $($peer.Process.ExitCode)"}
@@ -67,6 +69,68 @@ function Wait-GearEvent([string]$Role,[string]$Pattern){
     throw "Timed out waiting for $Role to log $Pattern"
 }
 
+function Confirm-GearEvidence {
+    # These expected input/action/model triples are independent of the client
+    # catalog so a swapped row cannot appear correct on all three processes.
+    $actions='pulse','fan','burst','orbit','bounce','splash','channel','focus','field'
+    $meshes='Pulse','Tide','Nova','Flux','Comet','Vortex','Arc','Prism','Eclipse'
+    $records=@()
+    foreach($i in 0..8){
+        $records+=[ordered]@{key=$i+1;action=$actions[$i];mesh="/Game/Pickups/Aegis/SM_$($meshes[$i])"}
+    }
+    foreach($peer in 'server','first','second'){
+        $role=@{server='server';first='owner';second='observer'}[$peer]
+        $text=Read-GearLog $owned[$peer].Path
+        $checks=[regex]::Matches($text,"GEAR $role key=[^\r\n]+")
+        if($checks.Count -ne 9){throw "Expected 9 switches on $role, got $($checks.Count)"}
+        foreach($i in 0..8){
+            $row=$records[$i]
+            $expected="GEAR $role key=$($row.key) action=$($row.action)"
+            if($role -eq 'server'){$expected+=" ownerAck=$($i+4) observerAck=$($i+3)"}
+            else{$expected+=" mesh=$($row.mesh)"}
+            if($checks[$i].Value.TrimEnd() -cne $expected){throw "Expected $expected, got $($checks[$i].Value)"}
+        }
+        if($role -ne 'server'){
+            $death=$text.IndexOf("GEAR $role death hand=0 collectors=0")
+            $respawn=$text.IndexOf("GEAR $role respawn hand=1 collectors=1 slot=0")
+            if($death -le $checks[8].Index -or $respawn -le $death){throw "Missing $role attachment teardown or clean respawn"}
+        }
+    }
+    $streams=@(Get-ChildItem -LiteralPath "$run\server" -File -Recurse -Filter '*.jsonl')
+    if($streams.Count -ne 1){throw 'Expected a single authoritative telemetry stream'}
+    # The server is still running. Wait for the asynchronous write of the
+    # post-death spawn before validating this prefix of its event stream.
+    $until=$clock.Elapsed.TotalSeconds+5
+    do{
+        $events=@((Read-GearLog $streams[0].FullName) -split '\r?\n'|Where-Object { $_.EndsWith('}') }|ConvertFrom-Json)
+        $deaths=@($events|Where-Object event -eq 'score.deaths')
+        $spawn=@($events|Where-Object {$_.event -eq 'participant.spawn' -and $deaths.Count -and $_.seq -gt $deaths[0].seq})
+        if($spawn.Count){break}
+        Start-Sleep -Milliseconds 100
+    }while($clock.Elapsed.TotalSeconds -lt $until)
+    $seq=0
+    foreach($event in $events){
+        if($event.session -ne $streams[0].BaseName -or $event.seq -ne (++$seq) -or $event.map -ne 'PumpHouse'){
+            throw "Bad server event at $($event.seq)"
+        }
+    }
+    $joins=@($events|Where-Object event -eq 'participant.join')
+    $grants=@($events|Where-Object event -eq 'pickup.gear')
+    if($joins.Count -ne 2 -or $joins[0].actor -eq $joins[1].actor -or ($grants.value -join ',') -ne '1,2,1,3,4,5,6,7,8'){
+        throw 'Expected two players, eight owner grants and one observer refill'
+    }
+    for($i=0;$i -lt $grants.Count;++$i){
+        $who=if($i -eq 2){$joins[1].actor}else{$joins[0].actor}
+        if($grants[$i].actor -ne $who){throw "Incorrect recipient for pickup $i"}
+    }
+    if($deaths.Count -ne 1 -or $deaths[0].actor -ne $joins[0].actor -or $deaths[0].seq -le $grants[-1].seq -or
+       $spawn.Count -ne 1 -or $spawn[0].actor -ne $joins[0].actor){throw 'Missing owner death and respawn after final pickup'}
+    if((Get-FileHash -LiteralPath $module).Hash -ne $hash){throw 'Editor module changed during test'}
+    [ordered]@{sha256=$hash;port=$Port;session=$streams[0].BaseName;owner=$joins[0].actor;observer=$joins[1].actor
+        pickups=$grants;switches=$records;deathSeq=$deaths[0].seq;respawnSeq=$spawn[0].seq
+        seconds=[Math]::Round($clock.Elapsed.TotalSeconds,2)}|ConvertTo-Json -Depth 5|Set-Content -LiteralPath "$run\report.json"
+}
+
 $reservation=[Net.Sockets.UdpClient]::new()
 try{
     $reservation.ExclusiveAddressUse=$true
@@ -76,18 +140,22 @@ try{
     $reservation.Dispose()
     Start-GearPeer server
     Wait-GearEvent server 'FRONT stage=Match mode=TDM arena=PumpHouse'
+    $bound=@(Get-NetUDPEndpoint -OwningProcess $owned.server.Process.Id -LocalPort $Port -ErrorAction Stop)
+    if($bound.Count -ne 1 -or $bound[0].LocalAddress -ne '127.0.0.1'){throw 'Expected loopback-only game socket'}
     Start-GearPeer first
     Wait-GearEvent server 'GEAR first connected'
     Start-GearPeer second
     Wait-GearEvent server 'GEAR contention resolved'
     Wait-GearEvent first 'GEAR input direct wheel previous verified'
     Wait-GearEvent second 'GEAR public selection verified'
+    Wait-GearEvent server 'GEAR observer confirmed Nova'
     Wait-GearEvent server 'GEAR switch accepted invalid rejected'
     Wait-GearEvent server 'GEAR refill verified'
     Wait-GearEvent second 'GEAR observer passed'
     Wait-GearEvent server 'GEAR server passed'
     Wait-GearEvent first 'GEAR owner passed'
-    Write-Host 'Gear passed on server, owner and observer.'
+    Confirm-GearEvidence
+    Write-Host 'Gear passed on server, owner and observer. All nine hand models switched, cleared on death and restored the starter on respawn.'
     [pscustomobject]@{Passed=$true;Seconds=[Math]::Round($clock.Elapsed.TotalSeconds,2);Logs=$run}
 }catch{
     foreach($key in $owned.Keys){

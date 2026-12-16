@@ -2,6 +2,9 @@
 #if WITH_EDITOR
 #include "ArenaCatalog.h"
 #include "ArenaGear.h"
+#include "Camera/CameraComponent.h"
+#include "Components/StaticMeshComponent.h"
+#include "Engine/StaticMesh.h"
 #include "Conversion/SaltRun.h"
 #include "Conversion/RelayMode.h"
 #include "Engine/World.h"
@@ -23,7 +26,7 @@ static const FCase Route[]={
     {7,TEXT("surge"),TEXT("surge"),nullptr},
     {0,TEXT("arena"),TEXT("pulse"),nullptr}
 };
-enum class EStep { Setup, Browse, Activate, Launch, Inspect, Switch, Pause, Leave, Return, Done };
+enum class EStep { Setup, Browse, Activate, Launch, Inspect, Switch, Upgrade, Pause, Leave, Return, Done };
 
 void Tick(AArenaState& S,float Dt)
 {
@@ -65,6 +68,27 @@ void Tick(AArenaState& S,float Dt)
             Hand=Part;
         }
         if(!Hand || !Hand->ComponentHasTag(FName(*(FString(TEXT("ArenaForm."))+Action)))) return false;
+        const auto& Entry=ArenaCatalog::View(&S,0,ArenaCatalog::Kit(P));
+        TInlineComponentArray<UStaticMeshComponent*> Shells(P);
+        int32 HeldCount=0,ViewCount=0;
+        for(auto* Shell:Shells){
+            if(!Shell->IsRegistered() || !Shell->GetStaticMesh()) continue;
+            const bool HeldItem=Shell->ComponentHasTag(TEXT("ArenaCollector"));
+            // Unreal also attaches a hidden editor camera mesh to Eyes.
+            if(!HeldItem && (!Shell->IsAttachedTo(P->Eyes) ||
+               !Shell->GetStaticMesh()->GetOutermost()->GetName().StartsWith(TEXT("/Game/Pickups/")))) continue;
+            if(!Entry.Collector || Shell->GetStaticMesh()->GetOutermost()->GetName()!=Entry.Collector ||
+               !Shell->IsVisible() || Shell->GetCollisionEnabled()!=ECollisionEnabled::NoCollision ||
+               Shell->GetMaterialIndex(TEXT("Ion"))==INDEX_NONE) return false;
+            if(HeldItem){
+                if(Shell->GetAttachParent()!=Hand || !Shell->bOwnerNoSee) return false;
+                ++HeldCount;
+            }else{
+                if(!Shell->bOnlyOwnerSee) return false;
+                ++ViewCount;
+            }
+        }
+        if(HeldCount!=int32(Entry.Collector!=nullptr) || HeldCount!=ViewCount) return false;
         if(Last.IsValid() && Last->IsRegistered()) return false;
         Last=Hand;
         UE_LOG(LogTemp,Display,TEXT("PACK checked id=%s action=%s form=1 private=1"),Item.Pack,Action);
@@ -95,7 +119,15 @@ void Tick(AArenaState& S,float Dt)
     case EStep::Switch:
         if(Age<.22f) return;
         if(ArenaCatalog::Kit(P)!=1 || !CheckItem(Item.Second)) return Fail(TEXT("replacement form"));
-        if(const auto* Salt=Cast<ASaltRunner>(P); Salt && Salt->Credits!=2) return Fail(TEXT("trade balance"));
+        if(const auto* Salt=Cast<ASaltRunner>(P)){
+            if(Salt->Credits!=2) return Fail(TEXT("trade balance"));
+            Press(EKeys::Three);Go(EStep::Upgrade);break;
+        }
+        Press(EKeys::Escape);Go(EStep::Pause);break;
+    case EStep::Upgrade:
+        if(Age<.22f) return;
+        if(ArenaCatalog::Kit(P)!=2 || CastChecked<ASaltRunner>(P)->Credits || !CheckItem(TEXT("saltprism")))
+            return Fail(TEXT("final trade"));
         Press(EKeys::Escape);Go(EStep::Pause);break;
     case EStep::Pause:
         if(!P->bMenu || P->FrontPage!=3) return Fail(TEXT("pause"));
@@ -109,7 +141,7 @@ void Tick(AArenaState& S,float Dt)
         if((Last.IsValid() && Last->IsRegistered()) || S.PlayerArray.Num()!=1 || S.Winner>=0 ||
            !S.BotCards.IsEmpty() || !S.Snapshot.IsEmpty() || !S.OrbPositions.IsEmpty()) return Fail(TEXT("old room"));
         if(++Index<UE_ARRAY_COUNT(Route)){Go(EStep::Setup);break;}
-        UE_LOG(LogTemp,Display,TEXT("PACK passed rooms=7 forms=9"));
+        UE_LOG(LogTemp,Display,TEXT("PACK passed rooms=7 forms=10"));
         Go(EStep::Done);
         FPlatformMisc::RequestExit(false);
         break;

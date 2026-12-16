@@ -23,9 +23,9 @@ const FRow Base[Size]={
     {TEXT("ECLIPSE"),TEXT("field"),2,1250,{1,.76f,.08f},EForm::Eclipse,TEXT("control"),1550,7,0,0,0,false,TEXT("/Game/Pickups/Aegis/SM_Eclipse")}
 };
 const FRow Salt[]={
-    {TEXT("SPARK"),TEXT("spark"),0,150,{1,.27f,.025f},EForm::Spark,TEXT("starter"),8000,0,0,28,60},
-    {TEXT("WAVE"),TEXT("wave"),0,150,{.015f,.56f,1},EForm::Wave,TEXT("assault"),8000,0,2,44,65},
-    {TEXT("PRISM"),TEXT("saltprism"),0,150,{1,.07f,.45f},EForm::SaltPrism,TEXT("precision"),8000,0,4,30,100,true}
+    {TEXT("SPARK"),TEXT("spark"),0,150,{1,.27f,.025f},EForm::Spark,TEXT("starter"),8000,0,0,28,60,false,TEXT("/Game/Pickups/Salt/SM_Spark")},
+    {TEXT("WAVE"),TEXT("wave"),0,150,{.015f,.56f,1},EForm::Wave,TEXT("assault"),8000,0,2,44,65,false,TEXT("/Game/Pickups/Salt/SM_Wave")},
+    {TEXT("PRISM"),TEXT("saltprism"),0,150,{1,.07f,.45f},EForm::SaltPrism,TEXT("precision"),8000,0,4,30,100,true,TEXT("/Game/Pickups/Salt/SM_SaltPrism")}
 };
 const FRow Relay[]={
     {TEXT("SWIFT"),TEXT("swift"),0,150,{.02f,.95f,.66f},EForm::Courier,TEXT("courier")},
@@ -96,7 +96,7 @@ static bool Validate(const FString& Pack,TConstArrayView<FRow> Items,bool Assets
            FCString::Strcmp(R.Action,Registered[I].Action) || R.Form!=Registered[I].Form ||
            R.DelayMS<50 || R.DelayMS>3000 || R.BotRange==0 || !FMath::IsFinite(R.Tint.R) ||
            !FMath::IsFinite(R.Tint.G) || !FMath::IsFinite(R.Tint.B) || !FMath::IsFinite(R.Tint.A)) return false;
-        if(Pack=="arena" && (!R.Collector || !*R.Collector ||
+        if((Pack=="arena" || Pack=="salt" || R.Collector || Registered[I].Collector) && (!Registered[I].Collector || !R.Collector || !*R.Collector ||
             FCString::Strcmp(R.Collector,Registered[I].Collector) ||
             (Assets && !FPackageName::DoesPackageExist(R.Collector)))) return false;
         Names.Add(R.Label);

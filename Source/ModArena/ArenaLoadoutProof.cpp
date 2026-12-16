@@ -39,6 +39,25 @@ bool HasModel(AArenaRunner* P,const UArenaGear* Gear,int32 Slot)
     return Visible==1;
 }
 
+bool FloorModel(AArenaState& S,int32 Slot,bool Available)
+{
+    TInlineComponentArray<UStaticMeshComponent*> Parts(&S);
+    int32 CountFound=0;
+    const FVector Point=ArenaGear::Point(S.Layout,Slot-1);
+    for(auto* Part:Parts){
+        if(!Part->ComponentHasTag(TEXT("ArenaCollector")) || !Part->GetStaticMesh() ||
+           Part->GetStaticMesh()->GetName()!=Meshes[Slot]) continue;
+        auto* Parent=Part->GetAttachParent();
+        if(!Part->IsRegistered() || !Parent || Part->bOwnerNoSee || Part->bOnlyOwnerSee ||
+           Part->IsVisible()!=Available || Parent->IsVisible()!=Available ||
+           Part->GetCollisionEnabled()!=ECollisionEnabled::NoCollision ||
+           Part->GetGenerateOverlapEvents() || Part->GetMaterialIndex(TEXT("Ion"))==INDEX_NONE ||
+           FVector::Dist(Part->GetComponentLocation(),Point)>6.1) return false;
+        ++CountFound;
+    }
+    return CountFound==1;
+}
+
 bool CheckPoints(AArenaState& S,AArenaRunner* P,FVector* Positions)
 {
     const auto* Capsule=P->GetCapsuleComponent();
@@ -47,6 +66,7 @@ bool CheckPoints(AArenaState& S,AArenaRunner* P,FVector* Positions)
     const FCollisionQueryParams Query(SCENE_QUERY_STAT(LoadoutPickup),false,P);
     bool Clear=true;
     for(int32 I=1;I<Count;++I){
+        if(!FloorModel(S,I,true)) return false;
         const FVector Center=ArenaGear::Point(S.Layout,I-1);
         FHitResult Floor;
         const bool Walkable=S.GetWorld()->LineTraceSingleByChannel(Floor,Center+FVector(0,0,16),
@@ -130,6 +150,7 @@ void Check(AArenaState& S,float Dt)
         if(Wait<.1f) return;
         if(!HasModel(P,Gear,0)) return Fail(TEXT("unexpected automatic equip"));
         if(Gear->Charges(Slot)!=(Infinite?-1:int32(ArenaCatalog::Base[Slot].MaxCharge))) return Fail(TEXT("missing grant"));
+        if(!FloorModel(S,Slot,false)) return Fail(TEXT("pickup mesh still visible"));
         UE_LOG(LogTemp,Display,TEXT("LOADOUT collected key=%d charges=%d"),Slot+1,Gear->Charges(Slot));
         if(Slot<Count-1){
             ++Slot; Visit(Slot); Next(EStep::Collect);

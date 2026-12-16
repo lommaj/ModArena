@@ -232,6 +232,7 @@ public:
     float PadDelay=0, Respawn=0, JumpQueue=0, CueTime=0;
     int32 Slot=0;
     float Grace=0;
+    bool bReportedRoomAction=false;
     bool bProofAck=false, bSawOrb=false, bSawSnapshot=false;
     void ApplyJumpInput(float Dt,bool Pressed,bool Held);
     void ObserveJumpProof(float Dt,bool Local);

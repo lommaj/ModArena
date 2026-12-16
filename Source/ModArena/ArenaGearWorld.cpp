@@ -11,7 +11,7 @@ namespace ArenaWear
 {
 void Remove(TWeakObjectPtr<UProceduralMeshComponent>& Existing)
 {
-    if(auto* Item=Existing.Get()) Item->DestroyComponent();
+    DestroyArenaCore(Existing.Get());
     Existing.Reset();
 }
 
