@@ -88,3 +88,26 @@ The desktop shortcut still opens the editor game in Pump House. The [packaged la
 After the refresh fix, I compared the new 1440 × 810 views at the start and after fall recovery on both profiles. The dark outline keeps the white reticle arms distinct on a light suit. The optional yellow center reads more clearly against the suit. The speed label stays legible over the bright, wet ground. Pump House has a bright opening beyond the suits and dark side aisles. Spillway's pale background still reduces contrast on the far suit, while its helmet and moving limbs remain visible. The roof lights remain very bright. The HUD backing adds no change to collision or movement.
 
 [Clearance and fall checks](Art/LightingReview.md) and [24 complete rounds](Session.md) supplement the earlier full-speed runs. These observations cover route and HUD visibility. Movement feel and final player approval stay open.
+
+## Packaged movement at 60 and 120 FPS
+
+Run `./Tools/TestPackagedRoutes.ps1 -PackageRoot "$HOME\ArenaPackages\20261215-221508"` to repeat the two route stages in Pump House and Spillway. To review an existing run without starting the game, add `-CheckOnly Saved/Movement/20261215-224641-33420`. Each test has an isolated settings directory. The script checks the client and both profiles against the release manifest.
+
+These runs use the packaged Windows Development client with offscreen D3D12 at 1440 × 810, full render scale, VSync off and real elapsed time. Only the test processes set a frame cap. The two-frame GPU queue is specific to the offscreen benchmark. Each profile runs the same speed, stopping and three-jump sequence followed by two independently started routes. The course uses normal movement input after each start. The first stage circles the arena. The second takes the gallery or service stairs to a drop. Its time ends at the last marker. A separate check requires the runner to land on the lower floor.
+
+The measured rate uses the first and last timestamps of the full frame trace. The verifier checks both this average and the three-jump rate within the [existing movement test](../Tools/TestRoutes.ps1) tolerance of 5%. The averages do not establish a minimum frame rate.
+
+| Arena | Profile | Cap | Measured Hz | Circuit s | Upper route s | Jump cm | Stop cm |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Pump House | Foundry | 60 | 60.02 | 15.050 | 17.583 | 118.45 | 115.48 |
+| Pump House | Foundry | 120 | 119.98 | 15.042 | 17.567 | 118.49 | 115.48 |
+| Pump House | Orbit | 60 | 60.02 | 13.017 | 15.233 | 245.86 | 200.69 |
+| Pump House | Orbit | 120 | 119.98 | 12.992 | 15.167 | 245.86 | 200.69 |
+| Spillway | Foundry | 60 | 60.04 | 15.400 | 2.650 | 118.45 | 115.48 |
+| Spillway | Foundry | 120 | 119.85 | 15.401 | 2.633 | 118.49 | 115.48 |
+| Spillway | Orbit | 60 | 60.04 | 13.317 | 2.267 | 245.86 | 200.69 |
+| Spillway | Orbit | 120 | 119.89 | 13.308 | 2.267 | 245.86 | 200.69 |
+
+All eight runs passed, covering 20,966 frames and 72 ordered waypoint crossings. Foundry held 820 cm/s and Orbit held 950 cm/s. The largest difference between caps on a single route was 0.066 s on the Pump House gallery. Under Orbit the last marker was reached while airborne. The lower-floor check finished about 0.25 s later in Pump House and 0.4 s later in Spillway. Every final view reached Z = 156.15 cm. Comparing caps within each arena and profile, the final horizontal camera positions differed by 9.49 to 17.78 cm.
+
+These are automated paths on the 20261215-221508 client. The earlier fixed-step table used an older build. Compare rates within each table. Manual reversals, landing feel and preferred settings remain open for player review.
