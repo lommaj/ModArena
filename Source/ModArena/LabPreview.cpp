@@ -133,6 +133,73 @@ void Capture(AImpactRig& Rig,APlayerController& Player,int Tick)
         *Rig.Body->GetBoneLocation(TEXT("lowerarm_l")).ToString(),*Rig.Body->GetBoneLocation(TEXT("lowerarm_r")).ToString());
     FScreenshotRequest::RequestScreenshot(FPaths::ProjectSavedDir()/Name,false,false);
 }
+
+#if WITH_EDITOR
+// Each take runs uninterrupted from the moving sleeve to the free rigid body.
+// Follow the midpoint so neither coupling leaves the square review frame.
+void CaptureRelease(AImpactRig& Rig,APlayerController& Player,int Tick)
+{
+    constexpr int Warmup=72, Frames=78, Release=26, Cycle=Warmup+Frames;
+    const int Side=Tick/Cycle;
+    if(Side>=2){
+        if(Tick==2*Cycle+2){
+            UE_LOG(LogTemp,Display,TEXT("PREVIEW complete frames=%d"),2*Frames);
+            FPlatformMisc::RequestExit(false);
+        }
+        return;
+    }
+    const int Frame=Tick%Cycle-Warmup;
+    const FName Joint=Side?TEXT("lowerarm_r"):TEXT("lowerarm_l");
+    auto Fail=[&](const TCHAR* Reason){
+        UE_LOG(LogTemp,Error,TEXT("PREVIEW %s frame=%d %s"),*Joint.ToString(),Frame,Reason);
+        FPlatformMisc::RequestExit(false);
+    };
+    auto* Camera=Cast<ACameraActor>(Player.GetViewTarget());
+    if(!Camera || Rig.Model!=2) return Fail(TEXT("missing camera or Courier"));
+    if(Frame==-Warmup){
+        Rig.LabMode=false;
+        Rig.Intensity=0;
+        Rig.Rebuild();
+        Player.PlayerCameraManager->SetGameCameraCutThisFrame();
+    }
+    auto* Sleeve=Rig.Sleeves.FindRef(Joint).Get();
+    if(!Sleeve) return Fail(TEXT("missing sleeve"));
+    FVector Anchor=Rig.Body->GetBoneLocation(Joint);
+    FVector Center=Anchor+Sleeve->GetUpVector()*17;
+    if(Frame>=0 && Frame<=Release && (Sleeve->GetAttachParent()!=Rig.Body.Get() ||
+        Sleeve->GetAttachSocketName()!=Joint || !Sleeve->GetComponentLocation().Equals(Anchor,.25)))
+        return Fail(TEXT("sleeve drift before release"));
+    if(Frame==Release) Rig.Strike(Joint,Anchor,true);
+    if(Frame>=Release){
+        auto* Socket=Rig.LastSocket.Get();
+        if(!Socket || Socket->GetAttachParent()!=Rig.Body.Get() ||
+            Socket->GetAttachSocketName()!=Rig.Body->GetParentBone(Joint) ||
+            !Rig.Removed.Contains(Joint) || Rig.Flying.Num()!=1)
+            return Fail(TEXT("invalid elbow socket"));
+        auto& Arm=Rig.Flying[0];
+        auto* Rigid=Arm.Rigid.Get();
+        if(!Arm.Authored || !Rigid || !Rigid->IsSimulatingPhysics() || !Cast<ULabFragment>(Arm.Part.Get()) ||
+            Sleeve->GetAttachParent()!=Arm.Part.Get() || !Sleeve->GetComponentLocation().Equals(Arm.JointPosition(),.25) ||
+            (Sleeve->GetUpVector()|Rigid->GetUpVector())<.99)
+            return Fail(TEXT("loose sleeve drift"));
+        Anchor=Socket->GetComponentLocation();
+        Center=Rigid->GetComponentLocation();
+        if(Frame==Frames-1){
+            const double Travel=FVector::Distance(Anchor,Arm.JointPosition());
+            if(!(Travel>60)) return Fail(TEXT("insufficient travel"));
+            UE_LOG(LogTemp,Display,TEXT("PREVIEW release %s frames=%d gap=%.1f"),*Joint.ToString(),Frames,Travel);
+        }
+    }
+    const FVector Focus=(Anchor+Center)*.5+FVector(0,0,-6);
+    const FVector Direction=FVector(-1,Anchor.Y>0?.54:-.54,.09).GetSafeNormal();
+    const double Range=115+FVector::Distance(Anchor,Center)*1.82;
+    Camera->SetActorLocationAndRotation(Focus+Direction*Range,(-Direction).Rotation());
+    Camera->GetCameraComponent()->SetFieldOfView(36);
+    if(Frame<0) return;
+    const FString Name=FString::Printf(TEXT("CourierReleaseFrames/Frame%04d.png"),Side*Frames+Frame);
+    FScreenshotRequest::RequestScreenshot(FPaths::ProjectSavedDir()/Name,false,false);
+}
+#endif
 }
 
 // Opt-in offscreen capture. Run 60 fixed ticks per simulated second and
@@ -141,6 +208,9 @@ void AGoreLab::CapturePreview()
 {
     if(FParse::Param(FCommandLine::Get(),TEXT("CourierDistance"))){CheckDistance();return;}
     if(FParse::Param(FCommandLine::Get(),TEXT("CourierSurvey"))){CourierSurvey::Capture(*Rig.Get(),*PC.Get(),Step++);return;}
+#if WITH_EDITOR
+    if(FParse::Param(FCommandLine::Get(),TEXT("PreviewBothArms"))){CourierSurvey::CaptureRelease(*Rig.Get(),*PC.Get(),Step++);return;}
+#endif
     constexpr int Warmup=72, ResetFrames=28, Cut=84, Total=156;
     const int TickIndex=Step++-Warmup;
     const bool Cases=FParse::Param(FCommandLine::Get(),TEXT("PreviewCases"));

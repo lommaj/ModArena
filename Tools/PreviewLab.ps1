@@ -4,6 +4,7 @@ param(
     [switch]$Cases,
     [switch]$Timber,
     [switch]$Forearm,
+    [switch]$BothArms,
     [switch]$Motion,
     [switch]$Courier,
     [switch]$Excessive,
@@ -23,6 +24,12 @@ if(!(Test-Path -LiteralPath $probe)){throw "Expected ffprobe.exe next to FFmpeg"
 $frames="$root\Saved\PreviewFrames"
 $reviews="$root\Saved\Reviews"
 $log="$root\Saved\LabPreview.log"
+if($BothArms){
+    if($Deathmatch -or $Arenas -or $Forearm -or $Cases -or $Timber -or $Motion -or $Excessive){throw 'Use -BothArms on its own'}
+    $Courier=$true
+    $log="$root\Saved\CourierRelease.log"
+    $frames="$root\Saved\CourierReleaseFrames"
+}
 if($Deathmatch -and $Arenas){throw 'Choose one preview scene'}
 if($Deathmatch){$log="$root\Saved\DmPreview.log";$frames="$root\Saved\DmPreviewFrames"}
 if($Arenas){$log="$root\Saved\MapPreview.log";$frames="$root\Saved\MapPreviewFrames"}
@@ -31,7 +38,7 @@ if(!$EncodeOnly){
     $env:TMP="$root\Intermediate"
     $env:TEMP=$env:TMP
     $start=Get-Date
-    $scene=if($Motion){'-PreviewMotion'}elseif($Forearm){'-PreviewForearm'}elseif($Timber){'-PreviewTimber'}elseif($Cases){'-PreviewCases'}else{'-PreviewGlass'}
+    $scene=if($BothArms){'-PreviewBothArms'}elseif($Motion){'-PreviewMotion'}elseif($Forearm){'-PreviewForearm'}elseif($Timber){'-PreviewTimber'}elseif($Cases){'-PreviewCases'}else{'-PreviewGlass'}
     $character=if($Courier){'-Courier'}else{'-Relay'}
     $effects=if($Excessive){'-LabExcessive'}else{'-LabHybrid'}
     $target=if($Deathmatch){@("/Engine/Maps/Entry?game=/Script/ModArena.ArenaMode?Arena=PumpHouse","-ReviewDeathmatch")}elseif($Arenas){@("/Engine/Maps/Entry?game=/Script/ModArena.ArenaMode?Arena=Sunlock","-Survey","-MapReview")}else{@("-LabPreview",$scene,$character,$effects)}
@@ -41,6 +48,11 @@ if(!$EncodeOnly){
 if(!$EncodeOnly -and (Get-Item $log).LastWriteTime -lt $start){throw "Stale log: $log"}
 if(!(Select-String 'PREVIEW complete frames=156' $log -Quiet) -or
     (Select-String 'Error: PREVIEW|Fatal error|Ensure condition failed' $log -Quiet)){throw "Check $log"}
+if($BothArms){
+    foreach($side in 'l','r'){
+        if(!(Select-String "PREVIEW release lowerarm_$side frames=78 gap=" $log -Quiet)){throw "Missing Courier release for $side"}
+    }
+}
 for($i=0;$i -lt 156;$i++){
     $frame=Get-Item -LiteralPath (Join-Path $frames ('Frame{0:D4}.png' -f $i))
     if($frame.Length -lt 1000 -or (!$EncodeOnly -and $frame.LastWriteTime -lt $start)){throw "Missing capture $i"}
@@ -63,6 +75,10 @@ if($Deathmatch){
     $filter[4]=$filter[4].Replace('DAMAGE LAB','ARENA TOUR')
     $parts=@('Sunlock','Cableworks','Saltworks')
     $bounds=@(0,52,104,156)
+}elseif($BothArms){
+    $filter[4]=$filter[4].Replace('DAMAGE LAB','COURIER-01')
+    $parts=@('Left forearm','Right forearm')
+    $bounds=@(0,78,156)
 }elseif(Select-String 'PREVIEW motion' $log -Quiet){
     $title=if(Select-String 'PREVIEW courier' $log -Quiet){'Courier-01 idle'}else{'Relay-01 idle'}
     $parts=@($title,'Run and strafe','Jump and land')
@@ -80,7 +96,7 @@ if($Deathmatch){
     $parts=@('Glass fracture','Shard contact','Shockwave')
     $bounds=@(0,44,84,156)
 }
-for($i=0;$i -lt 3;$i++){
+for($i=0;$i -lt $parts.Count;$i++){
     $when="enable='between(n,$($bounds[$i]),$($bounds[$i+1]-1))'"
     $filter+="drawtext=${font}:text='0$($i+1)':fontsize=36:fontcolor=0x54E2CB:x=35:y=967:$when"
     $filter+="drawtext=${font}:text='$($parts[$i])':fontsize=40:fontcolor=white:x=109:y=964:$when"
@@ -94,6 +110,7 @@ elseif($encoders -match 'libopenh264 '){$codec=@('-c:v','libopenh264','-b:v','23
 else {throw 'An FFmpeg build with libx264 or libopenh264 is required.'}
 if($Deathmatch){$base=$base.Replace('ModArena-Lab','ModArena-Deathmatch')}
 if($Arenas){$base=$base.Replace('ModArena-Lab','ModArena-Maps')}
+if($BothArms){$base=$base.Replace('ModArena-Lab','ModArena-Courier')}
 $path="$base.mp4"
 if(Test-Path -LiteralPath $path){throw "Review already exists: $path"}
 & $ff -n -hide_banner -loglevel error -framerate 24 -i "$frames\Frame%04d.png" -vf ($filter -join ',') @codec -an -pix_fmt yuv420p -movflags +faststart $path

@@ -85,3 +85,9 @@ Run `./Tools/TestCourierSurvey.ps1` for twelve 1080 × 1080 diagnostic images un
 All twelve captures passed on December 15. I compared the strafe and jump at all three levels. The orange seals, wrist stripes and leg armor stay attached to the joint without a sheet of stretched geometry spanning the elbow or knee. The detached left and right ends both have concentric mechanical fittings, orange seals, gray rings, perimeter bolts and turquoise cores. The paired ends stay filled at each level. Darker socket shading distinguishes the recessed end. LOD2 shows angular edges around the arm and chest ring when enlarged, especially in the jump. It is intended for distant views.
 
 The earlier distance sweep verifies automatic switching, 630 animated samples and frame costs. The matched stills establish appearance at those sampled poses. The slow-motion forearm clip remains available for the player's review of movement across the moment of separation.
+
+## Continuous forearm review
+
+Run `./Tools/PreviewLab.ps1 -BothArms` on a built editor target. The clip follows the left forearm, then the right, for 78 frames each. Both takes use 60 simulation steps per second and play at 24 fps. Each starts on the animated suit and releases the sleeve at frame 26. Only the camera follows the moving parts. The arena path runs with spray turned down to zero so the fittings remain visible.
+
+Both takes passed on December 15. Each sleeve tracked its elbow within 0.25 cm through release. Afterward, the socket remained on the parent bone and the sleeve followed the simulated glove assembly within 0.25 cm of the physics joint. Both gaps exceeded 60 cm by the last frame. The local MP4 passed the 156-frame, 840 × 1050 H.264 check. These checks cover transforms and playback. Player review of seams and stretching during motion remains open.
