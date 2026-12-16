@@ -7,12 +7,14 @@ param(
     [switch]$DifferentRules,
     [switch]$DifferentVersion,
     [switch]$MatchingProfile,
+    [switch]$StartingProfile,
     [string]$EngineRoot="$HOME\Epic Games\UE_5.9",
     [ValidateRange(60,300)][int]$TimeoutSeconds=145
 )
 $ErrorActionPreference='Stop'
 if($DifferentRules -and $DifferentVersion){throw 'Choose one mismatch'}
 if($DifferentRules -or $DifferentVersion){$Profiles=$true}
+if($StartingProfile -and ($Profiles -or $MatchingProfile)){throw 'Choose one initial profile scenario'}
 if($Profiles -and $MatchingProfile){throw 'Choose matching profiles or a rejection test'}
 $port=17881
 $root=Split-Path $PSScriptRoot -Parent
@@ -31,7 +33,7 @@ try{
     for($i=0;$i -lt 3;++$i){
         $name=$cases[$i]
         $dir=(New-Item -ItemType Directory -Path "$folder\$name").FullName
-        if($MatchingProfile -or ($Profiles -and ($i -lt 2 -or $DifferentRules -or $DifferentVersion))){
+        if($StartingProfile -or $MatchingProfile -or ($Profiles -and ($i -lt 2 -or $DifferentRules -or $DifferentVersion))){
             $community=New-Item -ItemType Directory -Path "$dir\Saved\CommunityMods"
             $fixture="$root\Mods\Fixtures\Drift.profile.json"
             if($i -eq 2 -and $DifferentVersion){
@@ -53,6 +55,7 @@ try{
         $url=if($i){"127.0.0.1:$port"}else{
             '/Engine/Maps/Entry?game=/Script/ModArena.ArenaMode?Arena=PumpHouse?Mode=DM?Target=1?TimeLimit=600?Profile=Foundry?Front=Room?listen'
         }
+        if($StartingProfile -and !$i){$url=$url.Replace('Profile=Foundry','Profile=Community_Drift')}
         $opts=@("$root\ModArena.uproject",$url,'-game','-MULTIHOME=127.0.0.1','-nullrhi','-NoSteam','-unattended',
             '-nosound','-NoShaderCompile','-NoLiveCoding','-nop4','-NoSplash','-ExecCmds=t.MaxFPS 120',
             '-ini:EditorPerProjectUserSettings:[/Script/ModelContextProtocol.ModelContextProtocolSettings]:bAutoStartServer=False',
@@ -62,6 +65,7 @@ try{
         $opts+='-NoMessaging'
         if($Profiles){$opts+='-PartyProfiles'}
         if($MatchingProfile){$opts+='-PartyMatching'}
+        if($StartingProfile){$opts+=@('-PartyStartingProfile','-CommunityJoinProof=Drift')}
         if(!$i -and $Film){
             $opts=@($opts|Where-Object {$_ -notin '-nullrhi','-NoShaderCompile'})
             $opts+=@('-PartyFilm','-RenderOffscreen','-windowed','-ResX=1440','-ResY=810','-DisablePlugins=ModelContextProtocol')
@@ -132,10 +136,12 @@ try{
             throw "Runtime error in $($logs[$i])"
         }
         if($i -and !$text.Contains('Welcomed by server')){throw "Missing guest connection $i"}
-        if($MatchingProfile){
-            if(!$i -and (!$text.Contains('MOD active foundry@1.0.0 -> community_drift@1.0.0 rules=') -or
-                [regex]::Matches($text,'LogNet: Login request: .*ArenaCommunity=[a-f0-9]{64}').Count -ne 2)){
-                throw 'Expected two exact profile logins for the final TDM round'
+        if($MatchingProfile -or $StartingProfile){
+            $loads=if($StartingProfile){4}else{1}
+            $pins=[regex]::Matches($text,'LogNet: Login request: .*ArenaCommunity=([a-f0-9]{64})')
+            if(!$i -and ([regex]::Matches($text,'MOD active foundry@1\.0\.0 -> community_drift@1\.0\.0 rules=').Count -ne $loads -or
+                $pins.Count -ne 2*$loads -or @($pins|ForEach-Object {$_.Groups[1].Value}|Sort-Object -Unique).Count -ne 1)){
+                throw "Expected identical Drift versions in $loads rooms"
             }
             if($i -and !$text.Contains('ROOM content check available=1')){throw "Guest failed profile check on $name"}
         }

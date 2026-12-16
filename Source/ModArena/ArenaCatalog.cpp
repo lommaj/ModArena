@@ -227,9 +227,6 @@ FString UArenaLocalPlayer::GetGameLoginOptions() const
             }
         }
     }
-#if WITH_EDITOR
-    FParse::Value(FCommandLine::Get(),TEXT("CommunityJoinProof="),Selected);
-#endif
     if(!Selected.IsEmpty()){
         const auto Pin=FModBrowser::NetworkPin(Selected);
         if(!Pin.IsEmpty()) Options+=TEXT("?ArenaCommunity=")+Pin;

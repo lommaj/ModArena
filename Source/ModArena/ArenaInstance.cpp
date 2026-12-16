@@ -103,6 +103,8 @@ void UArenaInstance::Init()
         FailureHandle=GEngine->OnNetworkFailure().AddUObject(this,&UArenaInstance::NetworkFailure);
         TravelFailureHandle=GEngine->OnTravelFailure().AddUObject(this,&UArenaInstance::TravelFailure);
 #if WITH_EDITOR
+        // Direct-start tests seed the same selection held by the Mods menu.
+        FParse::Value(FCommandLine::Get(),TEXT("CommunityJoinProof="),LobbyProfile);
         if(FParse::Param(FCommandLine::Get(),TEXT("HostRecoveryProof"))) ArenaRecoveryProof::Start(this);
 #endif
     }

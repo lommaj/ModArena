@@ -79,12 +79,13 @@ struct FParty
         }
         const bool Final=Room==4;
         const bool Matching=FParse::Param(FCommandLine::Get(),TEXT("PartyMatching"));
-        const FString Expected=Final && Matching?TEXT("COMMUNITY_DRIFT"):
+        const bool Community=(Final && Matching) || FParse::Param(FCommandLine::Get(),TEXT("PartyStartingProfile"));
+        const FString Expected=Community?TEXT("COMMUNITY_DRIFT"):
             Final && FParse::Param(FCommandLine::Get(),TEXT("PartyProfiles"))?TEXT("ORBIT"):TEXT("FOUNDRY");
         if(!S.bHumansOnly || !S.BotCards.IsEmpty() || !S.RemoteBots.IsEmpty() || !S.Opponents.IsEmpty())
             return Fail(TEXT("expected humans only"));
         if(S.Layout!=(Final?TEXT("Spillway"):TEXT("PumpHouse")) || S.Playlist!=(Final?TEXT("TDM"):TEXT("DM")) ||
-           S.Rules.Title!=Expected || (Final && Matching && S.Rules.Speed!=970) || S.Rules.Goal!=1 || S.TimeLimit!=600 || S.FreeRun)
+           S.Rules.Title!=Expected || (Community && S.Rules.Speed!=970) || S.Rules.Goal!=1 || S.TimeLimit!=600 || S.FreeRun)
             return Fail(TEXT("options not retained"));
         AArenaPlayer* Cards[3]={};
         for(const auto& Base:S.PlayerArray){

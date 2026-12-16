@@ -295,14 +295,14 @@ void AArenaRunner::FrontAction(int Row,int Direction)
     auto* G=GetGameInstance<UArenaInstance>();
     if(!G) return;
     FrontNotice.Reset();
-    auto SetMode=[&](int M){
+    auto SetMode=[&](int M,bool KeepProfile=false){
         ChoiceMode=M; ChoiceRules=ChoiceBits=GoalChoice=0;
         ChoiceMap=(M==2 || M==8)?3:FMath::Min(2,ChoiceMap);
-        G->LobbyProfile.Reset();
+        if(!KeepProfile) G->LobbyProfile.Reset();
     };
     switch(A){
     case Start: LaunchMatch(false); break;
-    case Mode: SetMode(ChoiceMode>=3?0:(ChoiceMode+Direction+3)%3); break;
+    case Mode: SetMode(ChoiceMode>=3?0:(ChoiceMode+Direction+3)%3,ChoiceMode<3); break;
     case RoomMode:
         if(GetNetMode()==NM_ListenServer && ChoiceMode<3){
             ChoiceMode=(ChoiceMode+Direction+3)%3;

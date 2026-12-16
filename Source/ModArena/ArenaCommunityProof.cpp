@@ -39,7 +39,7 @@ static bool Isolated(bool ExpectDrift)
         Actual==Fixture;
 }
 
-enum class EStage { Boot, Browse, Missing, Invalid, Replay, ReviewNew, Select, Activate, Switch, Toggle, Setup, Launch, Play, Run,
+enum class EStage { Boot, Browse, Missing, Invalid, Replay, ReviewNew, CycleMode, Select, Activate, Switch, Toggle, Setup, Launch, Play, Run,
     Menu, Leave, Return, Reopen, Remove, CheckRemoved, Back, Clear, Restore, Review, NextPage, Canceled, Approve, Installed, Rollback, Done };
 
 void Check(AArenaState& S,float Dt)
@@ -186,7 +186,17 @@ void Check(AArenaState& S,float Dt)
         Key(EKeys::Enter,EStage::Switch); break;
     case EStage::Switch:
         if(P->FrontPage || G->LobbyProfile!="Drift") return Fail(TEXT("profile activation"));
+        if(Scenario=="Import"){Key(EKeys::Down,EStage::CycleMode);break;}
         Key(EKeys::G,EStage::Toggle); break;
+    case EStage::CycleMode:{
+        static int32 Steps=0;
+        if(P->FrontRow!=1 || P->ChoiceMode!=Steps%3 || G->LobbyProfile!="Drift") return Fail(TEXT("lost selected rules on mode change"));
+        if(Steps++<3) Key(EKeys::Right,EStage::CycleMode);
+        else {
+            UE_LOG(LogTemp,Display,TEXT("COMMUNITY Drift held through DM TDM CTF DM"));
+            Key(EKeys::G,EStage::Toggle);
+        }
+        break;}
     case EStage::Toggle:
         if(P->FrontPage!=2 || P->FrontRow || P->ChoiceBits) return Fail(TEXT("unexpected starting switches"));
         Key(EKeys::Right,EStage::Setup); break;
