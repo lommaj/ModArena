@@ -5,9 +5,12 @@ param(
     [string]$OutputRoot="$HOME\ArenaPackages",
     [string]$Resume,
     [string]$Refresh,
-    [switch]$SkipTests
+    [switch]$SkipTests,
+    [ValidateSet('Development','Shipping')][string]$Configuration='Development'
 )
 $ErrorActionPreference='Stop'
+$shipping=$Configuration -eq 'Shipping'
+$Configuration=if($shipping){'Shipping'}else{'Development'}
 $live=Split-Path $PSScriptRoot -Parent
 $uat=Join-Path $EngineRoot 'Engine\Build\BatchFiles\RunUAT.bat'
 if(!(Test-Path -LiteralPath $uat)){throw "RunUAT not found at $uat"}
@@ -18,6 +21,11 @@ if($Resume -or $Refresh){
     if(!(Test-Path -LiteralPath "$job\arena-snapshot.txt" -PathType Leaf) -or !(Test-Path "$job\Project\ModArena.uproject")){
         throw 'Expected a dated job created by PackageWindows.ps1.'
     }
+    # Original jobs predate the marker and were always Development builds.
+    $existing=if(Test-Path -LiteralPath "$job\configuration.txt"){
+        (Get-Content -LiteralPath "$job\configuration.txt" -Raw).Trim()
+    }else{'Development'}
+    if($existing -ne $Configuration){throw "Cannot reuse $existing job as $Configuration. Start a new job."}
     if($Refresh){
         # Refuse stale inputs instead of deleting files from the working copy.
         foreach($entry in $inputs){
@@ -41,8 +49,11 @@ if($Resume -or $Refresh){
         Write-Output "Prior inputs and archive preserved in $backup"
     }
 } else {
-    $job=Join-Path ([IO.Path]::GetFullPath($OutputRoot,$PWD.Path)) (Get-Date -Format 'yyyyMMdd-HHmmss')
+    $base=[IO.Path]::GetFullPath($OutputRoot,$PWD.Path)
+    if($shipping){$base=Join-Path $base 'Shipping'}
+    $job=Join-Path $base (Get-Date -Format 'yyyyMMdd-HHmmss')
     New-Item -ItemType Directory -Path "$job\Project" | Out-Null
+    $Configuration | Set-Content -LiteralPath "$job\configuration.txt"
 }
 if(!$Resume){
     foreach($entry in $inputs){
@@ -75,6 +86,16 @@ if(!$Resume){
     if(Test-Path -LiteralPath "$job\Project\Content\Rigs" -PathType Container){
         Add-Content -LiteralPath "$job\Project\Config\DefaultGame.ini" -Value '+DirectoriesToAlwaysCook=(Path="/Game/Rigs")'
     }
+    if($shipping){
+        # Stock Shipping ignores map URLs on the command line. Enter setup
+        # even when players open the bootstrap directly.
+        Add-Content -LiteralPath "$job\Project\Config\DefaultEngine.ini" -Value @'
+
+[/Script/EngineSettings.GameMapsSettings]
+GlobalDefaultGameMode=/Script/ModArena.ArenaMode
+LocalMapOptions=?game=/Script/ModArena.ArenaMode?Arena=PumpHouse?Profile=Foundry?Front=Setup
+'@
+    }
     $inputs | ForEach-Object {Get-ChildItem -LiteralPath "$job\Project\$_" -Recurse -File} | Sort-Object FullName | ForEach-Object {
         "$((Get-FileHash $_.FullName).Hash) $([io.path]::GetRelativePath($job,$_.FullName))"
     } | Set-Content "$job\arena-snapshot.txt"
@@ -85,19 +106,23 @@ $oldTmp=$env:TMP
 $env:TMP=$env:TEMP=(New-Item -ItemType Directory -Force "$job\Temp").FullName
 $log="$job\BuildCookRun.log"
 Write-Output "Packaging $project. See $log"
+Write-Output "Client configuration $Configuration"
 Push-Location "$job\Project"
 try {
     $build=Join-Path $EngineRoot 'Engine\Build\BatchFiles\Build.bat'
     & $build ModArenaEditor Win64 Development "-Project=$project" -WaitMutex -NoHotReloadFromIDE "-UbaRootDir=$job\UBA" -MaxParallelActions=6 *> "$job\EditorBuild.log"
     if($LASTEXITCODE -ne 0){ Get-Content "$job\EditorBuild.log" -Tail 15; throw "Snapshot editor build failed. See $job\EditorBuild.log" }
-    & $uat BuildCookRun -skipbuildeditor "-project=$project" -installed -platform=Win64 -clientconfig=Development -build -cook -stage -pak -iostore -package -archive "-archivedirectory=$job\Archive" "-map=/Engine/Maps/Entry" -unattended -noP4 -utf8output -NoCompileUAT "-ubtargs=-UbaRootDir=$job\UBA -MaxParallelActions=6 -NoHotReloadFromIDE -WaitMutex" *> $log
+    $packagingFlags=@()
+    if($shipping){$packagingFlags+='-nodebuginfo'}
+    & $uat BuildCookRun -skipbuildeditor "-project=$project" -installed -platform=Win64 "-clientconfig=$Configuration" @packagingFlags -build -cook -stage -pak -iostore -package -archive "-archivedirectory=$job\Archive" "-map=/Engine/Maps/Entry" -unattended -noP4 -utf8output -NoCompileUAT "-ubtargs=-UbaRootDir=$job\UBA -MaxParallelActions=6 -NoHotReloadFromIDE -WaitMutex" *> $log
     if($LASTEXITCODE -ne 0){Get-Content $log -Tail 18; throw "UAT failed ($LASTEXITCODE). See $log"}
 } finally {
     Pop-Location
     $env:TEMP=$oldTemp
     $env:TMP=$oldTmp
 }
-$binary=(Get-ChildItem "$job\Archive" -Recurse -File -Filter ModArena.exe | Where-Object {$_.Directory.Name -eq 'Win64'} | Select-Object -First 1)
+$binaryName=if($shipping){'ModArena-Win64-Shipping.exe'}else{'ModArena.exe'}
+$binary=(Get-ChildItem "$job\Archive" -Recurse -File -Filter $binaryName | Where-Object {$_.Directory.Name -eq 'Win64'} | Select-Object -First 1)
 if(!$binary){throw "Game executable missing in $job\Archive"}
 $gameRoot=$binary.Directory.Parent.Parent.FullName
 $mods=New-Item -ItemType Directory -Force (Join-Path $gameRoot 'Mods')
@@ -126,15 +151,30 @@ $entries=[ordered]@{
 # picks its own network interface and does not offer the hosting action.
 $localOptions=' -LocalSession -MULTIHOME=127.0.0.1 -port=17866'
 foreach($entry in $entries.GetEnumerator()){
-    $command='start "" "%~dp0ModArena.exe" "/Engine/Maps/Entry?game=/Script/ModArena.'+$entry.Value+'" -windowed -ResX=1440 -ResY=810 -NoSplash'
+    if($shipping -and $entry.Key -notin 'Play ModArena','Play Private'){continue}
+    $url=if($shipping){''}else{' "/Engine/Maps/Entry?game=/Script/ModArena.'+$entry.Value+'"'}
+    $command='start "" "%~dp0ModArena.exe"'+$url+' -windowed -ResX=1440 -ResY=810 -NoSplash'
     if($entry.Key -eq 'Play ModArena'){$command+=$localOptions}
     if($entry.Key -eq 'Play Private'){$command+=' -PrivateClient'}
     @('@echo off',$command) | Set-Content -LiteralPath "$windows\$($entry.Key).cmd" -Encoding ascii
 }
-$launcher4K='start "" "%~dp0Archive\Windows\ModArena.exe" "/Engine/Maps/Entry?game=/Script/ModArena.'+$entries['Play ModArena']+'" -windowed -ResX=3840 -ResY=2160 -NoSplash'
+$url=if($shipping){''}else{' "/Engine/Maps/Entry?game=/Script/ModArena.'+$entries['Play ModArena']+'"'}
+$launcher4K='start "" "%~dp0Archive\Windows\ModArena.exe"'+$url+' -windowed -ResX=3840 -ResY=2160 -NoSplash'
 @('@echo off',($launcher4K+$localOptions)) | Set-Content -LiteralPath "$job\Play ModArena 4K.cmd" -Encoding ascii
 Get-ChildItem -LiteralPath $windows -File -Recurse | Sort-Object FullName | ForEach-Object {
     "$((Get-FileHash -LiteralPath $_.FullName).Hash) $([io.path]::GetRelativePath($job,$_.FullName))"
 } | Set-Content "$job\archive-sha256.txt"
 Write-Output "Packaged $($binary.FullName)"
-if(!$SkipTests){ & "$PSScriptRoot\PackageVerify.ps1" -JobRoot $job }
+if($shipping){
+    # PackageVerify launches development-only probes. Shipping verification
+    # is static, so the game never runs as part of this job.
+    foreach($ext in 'pak','utoc','ucas'){
+        if(!(Get-ChildItem -LiteralPath "$gameRoot\Content\Paks" -File -Filter "ModArena*.$ext" | Where-Object Length -gt 0)){
+            throw "Missing Shipping $ext content"
+        }
+    }
+    if(Test-Path -LiteralPath "$gameRoot\Binaries\Win64\ModArena.exe"){throw 'Found a Development executable in the Shipping job'}
+    $receipt=Get-Content -LiteralPath "$job\Project\Binaries\Win64\ModArena-Win64-Shipping.target" -Raw|ConvertFrom-Json
+    if($receipt.Configuration -ne 'Shipping' -or $receipt.Platform -ne 'Win64'){throw 'Shipping receipt mismatch'}
+    Write-Output "Shipping SHA-256 $((Get-FileHash -LiteralPath $binary.FullName).Hash)"
+}elseif(!$SkipTests){ & "$PSScriptRoot\PackageVerify.ps1" -JobRoot $job }
