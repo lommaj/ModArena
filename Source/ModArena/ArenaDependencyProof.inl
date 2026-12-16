@@ -100,6 +100,49 @@
     DepBrowser->Remove(TEXT("HandLeaf"));
     DepBrowser->Remove(TEXT("HandBase"));
 
+    // A dependency can be removed and reinstalled between review and consent.
+    // The same recipe from a different origin must still match the same peer,
+    // but must not be accepted in place of the source the player saw.
+    {
+        const FString RootData=RecipeWith(TEXT("OriginBase"),Foundation,TEXT("\"Speed\":935"));
+        const FString MiddleData=RecipeWith(TEXT("OriginLink"),RequiresRecipe(TEXT("OriginBase")),TEXT("\"Goal\":17"));
+        const FString LeafData=RecipeWith(TEXT("OriginLeaf"),RequiresRecipe(TEXT("OriginLink")),TEXT("\"Goal\":22"));
+        const FString FirstSource=TEXT("https://github.com/example/first");
+        const FString SecondSource=TEXT("https://github.com/example/other");
+        auto SetBases=[&](const FString& RootSource){
+            DepBrowser->Stage(RootData,RootSource);
+            DepBrowser->Install();
+            PublishRecipe(MiddleData);
+        };
+        SetBases(FirstSource);
+        const FString MiddlePin=FModBrowser::NetworkPin(TEXT("OriginLink"));
+        auto Reviewer=MakeShared<FModBrowser>();
+        Reviewer->Stage(LeafData);
+        const FString Before=Reviewer->Plan;
+        const auto& Lines=Reviewer->Details;
+        const int32 Grandparent=Lines.IndexOfByKey(FString(TEXT("Requires OriginBase@1.0.0")));
+        const int32 Middle=Lines.IndexOfByKey(FString(TEXT("Requires OriginLink@1.0.0")));
+        TestTrue(TEXT("review discloses ordered origin, author and rights for inherited profiles"),
+            Grandparent>=0 && Middle>Grandparent+3 && Lines[Grandparent+1]==TEXT("From   /   ")+FirstSource &&
+            Lines[Grandparent+2]==TEXT("Author   /   Cliff") && Lines[Grandparent+3]==TEXT("Rights   /   Test only") &&
+            Lines.IsValidIndex(Middle+1) && Lines[Middle+1]==TEXT("From   /   local"));
+        DepBrowser->Remove(TEXT("OriginLink"));
+        DepBrowser->Remove(TEXT("OriginBase"));
+        SetBases(SecondSource);
+        TestTrue(TEXT("origin-only change does not affect peers"),MiddlePin.Len()==64 &&
+            MiddlePin==FModBrowser::NetworkPin(TEXT("OriginLink")));
+        Reviewer->Install();
+        TestTrue(TEXT("reinstalled grandparent from another source invalidates pending consent"),
+            Reviewer->PendingId.IsEmpty() && Reviewer->Message.Contains(TEXT("reviewed plan changed")) &&
+            FModBrowser::NetworkPin(TEXT("OriginLeaf")).IsEmpty());
+        Reviewer->Stage(LeafData);
+        TestTrue(TEXT("fresh review pins the new source"),Before.Len()==64 && Reviewer->Plan.Len()==64 &&
+            Reviewer->Plan!=Before && Reviewer->Details.Contains(TEXT("From   /   ")+SecondSource));
+        Reviewer->Install();
+        TestTrue(TEXT("fresh consent installs new plan"),FModBrowser::NetworkPin(TEXT("OriginLeaf")).Len()==64);
+        for(const TCHAR* Name:{TEXT("OriginLeaf"),TEXT("OriginLink"),TEXT("OriginBase")}) DepBrowser->Remove(Name);
+    }
+
     WriteLocal(TEXT("CycleNorth"),RecipeWith(TEXT("CycleNorth"),RequiresRecipe(TEXT("CycleSouth")),TEXT("\"Goal\":2")));
     WriteLocal(TEXT("CycleSouth"),RecipeWith(TEXT("CycleSouth"),RequiresRecipe(TEXT("CycleNorth")),TEXT("\"Goal\":3")));
     TestTrue(TEXT("circular local profiles return no partial rules or pin"),

@@ -2,7 +2,7 @@
 
 Open **Mods** from the lobby with **M**. Copy a public GitHub repository link or the GitHub file page for a JSON recipe. Select **Paste GitHub link** or press **Ctrl+V**. A repository link looks for `modarena.json` at the default branch root.
 
-1. Choose **Review changes** when the fetch finishes. Use the left and right arrows on **Review details** to read the version, author, origin, rights, dependency, BLAKE3 fingerprint and effective settings.
+1. Choose **Review changes** when the fetch finishes. Use the left and right arrows on **Review details** to read the version, author, origin, rights, dependencies, BLAKE3 fingerprints and effective settings. Upgrades and rollbacks show changed settings with the old value first. `default` means the profile leaves that setting to the game. Check any notices about a changed source, author, rights or base profile before you continue.
 2. Select **Install** or **Upgrade** to save the reviewed version. Escape discards the review. An existing ID requires a higher three-part version. A new release never updates a saved installation automatically.
 3. Choose **Use selected mod** to take the rules into the base game. The match applies its settings when the world starts. In the current editor build, switching between Deathmatch, Team Deathmatch and Capture the Flag keeps your selected recipe. Restore the base game in Mods to clear it.
 4. To undo an upgrade, browse to that profile, select **Review rollback**, and select **Restore version**. The version you just left becomes the next rollback option. **Remove local profile** forgets the profile and its revision history.
@@ -25,7 +25,9 @@ The in-game installer accepts one exact parent per profile, with up to four comm
 }
 ```
 
-The review lists the chain, parent fingerprint and final merged rules. Missing versions, circular references and excess depth stop installation. Update or remove children first to release a parent for upgrade, rollback or removal. Changing a parent file outside the game can invalidate the child. Restore the exact parent if that happens. The offline export tool also handles larger dependency lists for developer manifests. The game installer accepts only a single line of inheritance.
+The review lists the chain in load order. Foundry is marked as bundled. Each community dependency shows its source, author and rights. The **Local review** fingerprint covers the proposed recipe and each community dependency's exact recipe text and source. If another installation replaces a dependency during review, even an identical copy from a different source needs fresh approval. Open the recipe again and check its sources before installing. Multiplayer still compares the source-independent fingerprint described below.
+
+Missing versions, circular references and excess depth stop installation. Update or remove children first to release a parent for upgrade, rollback or removal. Changing a parent file outside the game can invalidate the child. Restore the exact parent if that happens. The offline export tool also handles larger dependency lists for developer manifests. The game installer accepts only a single line of inheritance.
 
 ## Join a multiplayer room
 
@@ -42,6 +44,8 @@ The two alternating receipts with suffixes `.a` and `.b` hold upgrades. Each con
 The installer serializes writers, checks that the reviewed installation is still current and rereads staged bytes before publishing. A failed upgrade leaves the current slot untouched. A stray staging file is ignored. If interruption leaves receipts without a discovery file, a later explicit install checks their identities before replacing them. Removing a profile deletes the discovery file first so a failed deletion cannot silently activate a different version. Avoid editing receipts by hand. To back up a profile, copy its discovery file and all receipts together.
 
 ## Verification
+
+The isolated `ModArena.Workshop.CommunityProfiles` test also stages a child, changes the source of its grandparent while preserving the same recipe, and requires fresh review before installation. It checks that the network fingerprint remains compatible. Upgrade and rollback cases cover changes to settings, removed overrides, changes to rights, and version-only updates.
 
 Run `.\Tools\TestLobby.ps1 Units` for the isolated recipe suite, including cancellation, stale reviews, wrong origins, failed activation, restart, rollback and altered data. Run `.\Tools\TestCommunity.ps1` for six independent game launches in a disposable user directory. A replay of the local Drift file goes through the download handler, UTF-8 decoding and first-time review. An install attempt before review must leave the profile absent. The test then uses menu input for approval. It verifies speed 970, upgrade speed 1010, rollback speed 970 and the bundled default of 820 after removal. Original fixture and bundled data hashes must remain unchanged.
 

@@ -138,11 +138,18 @@ struct FRecipe;
 static bool Inherit(const FString& Name,const FString& Required,const TArray<FString>& Trail,
     FRecipe& Child,FString& Base,FString& Error);
 
+// Snapshot the same verified dependencies that supplied the effective rules.
+// Only the review screen needs these local details. Never send them to peers.
+struct FBaseReview
+{
+    FString Identity,Origin,Author,Rights,Receipt;
+};
+
 struct FRecipe
 {
     FString Id,Pin,Author,Rights,Ini,Summary;
     FString Parent,ParentPin;
-    TArray<FString> Chain;
+    TArray<FBaseReview> Chain;
     bool Parse(const FString& Text,FString& Error,TArray<FString> Trail={})
     {
         Error=TEXT("Expected a small API 1 rules recipe with unique fields.");
@@ -178,7 +185,6 @@ struct FRecipe
                 FString Key,Value;
                 if(Line.Split(TEXT("="),&Key,&Value)) Rules.Add(Key,Value);
             }
-            Chain.Add(Parent+TEXT("@")+Required);
         }
 
         Error=TEXT("Only the ten numeric Arena rules are supported.");
@@ -291,6 +297,7 @@ static bool Inherit(const FString& Name,const FString& Required,const TArray<FSt
         if(Required!="1.0.0" || !FModManifest::Resolve(TEXT("Foundry"),Base,Info,Reason) ||
             !Info.StartsWith(TEXT("foundry@1.0.0 rules="))) return false;
         Child.Parent=TEXT("Foundry");
+        Child.Chain.Add(FBaseReview{TEXT("Foundry@1.0.0"),TEXT("bundled"),{},{},{}});
         Child.Summary=TEXT("foundry@1.0.0 -> ");
         return true;
     }
@@ -306,9 +313,52 @@ static bool Inherit(const FString& Name,const FString& Required,const TArray<FSt
     Child.Parent=Rules.Id;
     Child.ParentPin=PeerPin(Parent.Current);
     Child.Chain=Rules.Chain;
+    Child.Chain.Add(FBaseReview{Rules.Id+TEXT("@")+Required,Parent.Current.Origin,Rules.Author,
+        Rules.Rights,Parent.Current.Hash});
     Child.Summary=Rules.Summary.Left(Rules.Summary.Find(TEXT(" rules=")))+TEXT(" -> ");
     Base=Rules.Ini;
     return true;
+}
+
+// Peer pins deliberately ignore origin and line endings. Before accepting a
+// local review, bind every ancestor's exact bytes and source as well. This
+// leaves both the on-disk receipt format and network compatibility unchanged.
+static FString ReviewPin(const FRevision& Revision)
+{
+    if(Revision.Rules.ParentPin.IsEmpty()) return Revision.Hash;
+    FString Payload=TEXT("ModArena.review.v1\n")+Revision.Hash;
+    for(const FBaseReview& Item:Revision.Rules.Chain){
+        if(!Item.Receipt.IsEmpty()) Payload+=TEXT("\n")+Item.Receipt;
+    }
+    return FRevision::Fingerprint(Payload);
+}
+
+// Only compare numeric settings emitted by FRecipe. A missing setting falls
+// back to the game default, so removed overrides matter as much as new ones.
+static TArray<FString> RuleChanges(const FString& Before,const FString& After)
+{
+    TMap<FString,FString> Old,New;
+    TArray<FString> Names,Changes;
+    auto Collect=[&](const FString& Ini,TMap<FString,FString>& Rules){
+        TArray<FString> Lines;
+        Ini.ParseIntoArrayLines(Lines);
+        for(const FString& Line:Lines){
+            FString Key,Value;
+            if(Line.Split(TEXT("="),&Key,&Value)){
+                Rules.Add(Key,Value);
+                Names.AddUnique(Key);
+            }
+        }
+    };
+    Collect(Before,Old);
+    Collect(After,New);
+    Names.Sort();
+    for(const FString& Key:Names){
+        const FString A=Old.Contains(Key)?Old.FindChecked(Key):FString(TEXT("default"));
+        const FString B=New.Contains(Key)?New.FindChecked(Key):FString(TEXT("default"));
+        if(A!=B) Changes.Add(Key+TEXT("   ")+A+TEXT(" -> ")+B);
+    }
+    return Changes;
 }
 
 // Run inside the same writer lock as publication and removal. A new child
@@ -400,7 +450,7 @@ void FModBrowser::Stage(const FString& Recipe,const FString& Origin,bool Rollbac
     }
     Expected=H.Current.Stamp();
     Source=Origin;
-    Plan=Review.Hash;
+    Plan=ReviewPin(Review);
     PendingId=Parsed.Id;
     PendingRecipe=Recipe;
     Updating=H.Exists;
@@ -416,17 +466,37 @@ void FModBrowser::Stage(const FString& Recipe,const FString& Origin,bool Rollbac
         Details.Add(Line);
     };
     Add(Updating?TEXT("v")+H.Current.Rules.Pin+TEXT("   >   v")+Parsed.Pin:TEXT("Version ")+Parsed.Pin);
+    if(Updating){
+        const FRecipe& InstalledRules=H.Current.Rules;
+        if(H.Current.Origin!=Origin) Add(TEXT("Source changed. Previously ")+H.Current.Origin);
+        if(InstalledRules.Author!=Parsed.Author) Add(TEXT("Author changed. Previously ")+InstalledRules.Author);
+        if(InstalledRules.Rights!=Parsed.Rights) Add(TEXT("Usage rights changed. Review the new terms."));
+        if(InstalledRules.Parent!=Parsed.Parent) Add(TEXT("Base profile changed."));
+        const auto Changes=RuleChanges(InstalledRules.Ini,Parsed.Ini);
+        if(Changes.IsEmpty()) Add(TEXT("No numeric settings changed."));
+        else{
+            Add(TEXT("Setting changes"));
+            for(const FString& Change:Changes) Add(Change);
+        }
+    }
     Add(TEXT("Author   /   ")+Parsed.Author);
     Add(TEXT("From   /   ")+Origin);
     Add(TEXT("Rights   /   ")+Parsed.Rights);
     if(Parsed.Chain.IsEmpty()) Add(TEXT("No dependencies"));
-    for(const FString& Name:Parsed.Chain) Add(TEXT("Requires ")+Name);
+    for(const FBaseReview& Item:Parsed.Chain){
+        Add(TEXT("Requires ")+Item.Identity);
+        Add(TEXT("From   /   ")+Item.Origin);
+        if(!Item.Receipt.IsEmpty()){
+            Add(TEXT("Author   /   ")+Item.Author);
+            Add(TEXT("Rights   /   ")+Item.Rights);
+        }
+    }
     if(!Parsed.ParentPin.IsEmpty()){
         Add(TEXT("Parent chain   /   BLAKE3"));
         Add(Parsed.ParentPin.Left(32));
         Add(Parsed.ParentPin.Mid(32));
     }
-    Add(TEXT("Pinned plan   /   BLAKE3"));
+    Add(TEXT("Local review   /   BLAKE3"));
     Add(Plan.Left(32));
     Add(Plan.Mid(32));
     Add(TEXT("Effective match settings"));
@@ -520,7 +590,7 @@ void FModBrowser::Install()
     const FString Id=PendingId;
     if(!H.Open(Id,Error) || H.Current.Stamp()!=Expected ||
         !Next.Init(PendingRecipe,Source,H.Exists?H.Current.Serial+1:0,Error) ||
-        Next.Hash!=Plan || Next.Rules.Id!=Id ||
+        ReviewPin(Next)!=Plan || Next.Rules.Id!=Id ||
         (RollingBack && (H.Prior.Text!=PendingRecipe || H.Prior.Origin!=Source))){
         Cancel();
         Message=TEXT("The reviewed plan changed. Review it again.");
@@ -708,7 +778,15 @@ bool FModBrowserTest::RunTest(const FString& Parameters)
     Browser->Install();
     TestTrue(TEXT("retry after interrupted first install"),Active(1));
     Browser->Stage(V2,Source);
-    TestTrue(TEXT("upgrade has no effect before consent"),Browser->Updating && Active(1));
+    TestTrue(TEXT("upgrade shows old and new numeric settings before consent"),Browser->Updating && Active(1) &&
+        Browser->Details.Contains(TEXT("Goal   1 -> 2")));
+    Browser->Stage(V2.Replace(TEXT("\"Goal\":2"),TEXT("\"Speed\":925")).Replace(TEXT("Test"),TEXT("Another"))
+        .Replace(TEXT("Local"),TEXT("Private")),TEXT("local"));
+    TestTrue(TEXT("upgrade discloses changed terms, author, source and removed settings"),
+        Browser->Details.Contains(TEXT("Goal   1 -> default")) && Browser->Details.Contains(TEXT("Speed   default -> 925")) &&
+        FString::Join(Browser->Details,TEXT("")).Contains(TEXT("Source changed. Previously ")+Source) &&
+        Browser->Details.Contains(TEXT("Author changed. Previously Test")) &&
+        Browser->Details.Contains(TEXT("Usage rights changed. Review the new terms.")));
     Browser->Cancel();
     Browser->Install();
     TestTrue(TEXT("cancel preserves original"),Active(1));
@@ -752,7 +830,8 @@ bool FModBrowserTest::RunTest(const FString& Parameters)
         TestTrue(TEXT("restore alternate"),FFileHelper::SaveStringToFile(Stored,*OldPath));
     }
     Browser->ReviewPrevious(TEXT("Lite"));
-    TestTrue(TEXT("rollback requires review"),Browser->RollingBack && Active(3));
+    TestTrue(TEXT("rollback reverses the displayed changes before consent"),Browser->RollingBack && Active(3) &&
+        Browser->Details.Contains(TEXT("Goal   3 -> 2")));
     Browser->Install();
     TestTrue(TEXT("rollback survives restart"),Active(2) && Browser->Versions.FindRef(TEXT("Lite"))=="1.1.0");
     Browser->ReviewPrevious(TEXT("Lite"));
@@ -775,6 +854,8 @@ bool FModBrowserTest::RunTest(const FString& Parameters)
         IFileManager::Get().FileExists(*(BasePath+TEXT(".pin"))) &&
         LocalPin==FModBrowser::NetworkPin(TEXT("Lite")));
     Browser->Stage(LF.Replace(TEXT("1.0.0"),TEXT("1.0.1")),Source);
+    TestTrue(TEXT("version-only changes say settings stayed the same"),
+        Browser->Details.Contains(TEXT("No numeric settings changed.")));
     Browser->Install();
     const FString UpdatedPin=FModBrowser::NetworkPin(TEXT("Lite"));
     TestTrue(TEXT("new version changes pin even with identical settings"),Active(1) && UpdatedPin.Len()==64 && UpdatedPin!=LocalPin);
