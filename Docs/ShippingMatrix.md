@@ -6,6 +6,17 @@ Each run uses two separate installations from the same Windows Shipping ZIP. The
 
 The route checks use deliberate inputs with an idle opponent or a cooperating second seat. They demonstrate a reachable outcome. Human opposition, balance, private LAN connectivity, separate computers, longer score limits and independent player approval still need review.
 
+## SeatRooms
+
+Windows Shipping `20261216-152918` and the Linux Development server matched across 475 frozen inputs and 36 client files. The Linux binary matched the image at SHA-256 `0063E62D547620F78ACDB9CF9CED7A599F280A305836E359626AFB30248FF7E2`. Docker ran the image `qa-seatrooms` as UID 19001. SHA-256 for the client executable is `3D92D68509D4F820CC41F842313B6190E42A83CA70664427E70462BC366CA2B2`.
+
+| Scenario | Report under Saved/ShippingRoom | First win | Second win | Events | Samples |
+| --- | --- | ---: | ---: | ---: | ---: |
+| Salt Run on Saltworks | `20261216-154134-22768` | 74.133 s | 73.410 s | 142 | 692 |
+| Circuit on Foundry | `20261216-154623-22768` | 5.551 s | 4.284 s | 63 | 377 |
+
+`TestPairedReports.ps1 -RequireLifecycle` checked both matches per scenario, fresh votes, countdowns between 2.976 and 2.977 seconds, results between 15.006 and 15.015 seconds, final room and return to a solo bot game. The [separate Salt reconnect run](SaltRun.md#reconnect-checks) restored the buyer before reaching Live. The solo client passed both local socket checks, with 31 headless and 40 rendered samples. Neither run recorded a listener, UDP binding or matching firewall event. There was no change to the machine's firewall policy.
+
 ## SaltSix
 
 Windows Shipping `20261216-150905` and the Linux Development server matched across 471 inputs and 36 client files. The server ran as UID 19001. The packaged Linux executable and image copy share SHA-256 `8D36511836EC401A9424E01064B85C6BC7DE0BED8A4B3380921CDED7BEA02502`. Image tags `qa-saltsix` and `player-186a1fc562d6` resolve to `6fd7a50168136e975b8cb2b0db207edab5e26021d7584bb751c2f28de7f868d6`. The client binary SHA-256 is `48C18E377BAD0FF8EC02C6727A1C2E6BD49A642C0A1D8ACC1EE21A0FFF21B3F1`.
