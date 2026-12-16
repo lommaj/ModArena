@@ -6,6 +6,12 @@ Each run uses two separate installations from the same Windows Shipping ZIP. The
 
 The route checks use deliberate inputs with an idle opponent or a cooperating second seat. They demonstrate a reachable outcome. Human opposition, balance, private LAN connectivity, separate computers, longer score limits and independent player approval still need review.
 
+## EchoRooms
+
+Windows Shipping job `20261216-133806` matched all 416 inputs from the Linux snapshot and 36 archived client files. The desktop host tag `player-fbba3f94e312` references the same image as `qa-echorooms`. The dedicated Linux build uses the Development configuration with the gameplay debugger disabled.
+
+The Foundry Deathmatch check in `Saved/ShippingRoom/20261216-134612-17336` passed the lifecycle audit with three client processes, 59 server events in three sessions and 530 client samples. The third process was refused while full, took a vacated seat without relaunching and won the second game. The original first client returned to solo play and observed a bot score after 4.949 seconds. All clients exited normally. The full ten-run matrix below belongs to SaltRooms.
+
 ## SaltRooms
 
 Windows job `20261216-123548` and Docker image `qa-saltrooms` played Salt Run 1.1.0 on Saltworks. See `Saved/ShippingRoom/20261216-124926-45936`. The audit verified 114 authoritative events in three sessions, 766 client samples and a separate 22-event local return. There were no matching firewall events or actor channel failures.

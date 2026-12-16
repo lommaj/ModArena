@@ -14,15 +14,26 @@ A cold start can take a few minutes. On the December 16 cold run, Docker took ab
 
 ## Portable copy
 
-The December 16 Windows Shipping build is in `C:\Users\John\ArenaPackages\Shipping\20261216-123548`. For another Windows PC, copy `ModArena-Windows.zip` and its checksum file. Compare `Get-FileHash .\ModArena-Windows.zip` with the hash below. Use **Extract All** into an empty directory and keep the entire Windows folder together. The ZIP includes the client. The host runs Docker separately.
+The December 16 Windows Shipping build is in `C:\Users\John\ArenaPackages\Shipping\20261216-133806`. For another Windows PC, copy `ModArena-Windows.zip` and its checksum file. Compare `Get-FileHash .\ModArena-Windows.zip` with the hash below. Use **Extract All** into an empty directory and keep the entire Windows folder together. The ZIP includes the client. The host runs Docker separately.
 
-- ZIP SHA-256 is `0F607B75A9B6514BBD2130C009315440A721FA40B95C951F531F95825AB232B2`. The ZIP contains 512,631,578 bytes. The 36 extracted files total 623,041,638 bytes.
+- ZIP SHA-256 is `5F7AA5F9B1FC2C5EE09C4EA34EFC8EED8D2F232808078470B51D4402DC54A6EE`. The ZIP contains 512,647,594 bytes. The 36 extracted files total 623,063,702 bytes.
 - Launch **Play ModArena.cmd** for local play. **Play Private.cmd** is the explicit private-network option. For a private invitation, the host selects LAN in the server launcher and enters both private IPv4 addresses. The guest uses Join server and enters the supplied host address with port 7777. The host can still use Join Docker server.
 - Only loopback was exercised. Two people on separate PCs, private-network connectivity and any local firewall policy still need independent verification. No firewall settings were changed. No public listing or port forwarding is required for local play.
 
-## SaltRooms desktop review
+## EchoRooms desktop review
 
-**ModArena** and **ModArena Server** now use SaltRooms. Use the same ZIP for both players. This package includes Salt 1.1.0, the armor shop and the corrected Relay 1.1.0 notice. The earlier shortcuts and server selection are saved under `Saved/LauncherBackups/20261216-125500-49400`.
+**ModArena** and **ModArena Server** use EchoRooms. This pair adds [per-item audio](EquipmentCatalog.md) and [community profile versions and dependencies](Mods/CommunityVersions.md). It includes the seven original catalogs. Circuit is under development in a separate revision. Use the same ZIP for both players. The previous shortcuts and host selection are saved under `Saved/LauncherBackups/20261216-135108-34172`.
+
+| Check | Recorded result |
+| --- | --- |
+| Local launch | 21 socket checks across 15 seconds of rendered play found no listeners, UDP bindings or matching firewall events. See `Saved/LocalShipping/20261216-134114-50680`. |
+| Solo | The first extraction recorded a bot score at 4.950 seconds, exit from play at 6.947 seconds, 22 events and normal quit. See `Saved/ShippingJourney/20261216-134132-50680`. |
+| Profile | The second extraction applied settings, restarted, canceled a reset and changed outfits. Both launches exited normally across 93 samples. See `Saved/ShippingProfile/20261216-134204-50680`. |
+| Multiplayer | [Two wins, a replacement player and a return to solo](ShippingMatrix.md#echorooms) used a local Linux server. |
+
+## Previous SaltRooms desktop review
+
+**ModArena** and **ModArena Server** previously used SaltRooms. Use the same ZIP for both players. This package includes Salt 1.1.0, the armor shop and the corrected Relay 1.1.0 notice. The earlier shortcuts and server selection are saved under `Saved/LauncherBackups/20261216-125500-49400`.
 
 | Check | Recorded result |
 | --- | --- |
@@ -92,6 +103,7 @@ The automated clients use scoped window input and local observation flags. These
 From PowerShell 7.4 or later in the project directory, run one of these commands. Add `-CheckOnly` to verify a pair without changing the shortcuts. The installer saves existing managed links under `Saved/LauncherBackups`. It leaves the editor launcher alone.
 
 ```powershell
+.\Tools\InstallPartyShortcuts.ps1 -PackageRoot "$HOME\ArenaPackages\Shipping\20261216-133806" -Snapshot EchoRooms
 .\Tools\InstallPartyShortcuts.ps1 -PackageRoot "$HOME\ArenaPackages\Shipping\20261216-123548" -Snapshot SaltRooms
 # Previous RelayRooms pair
 .\Tools\InstallPartyShortcuts.ps1 -PackageRoot "$HOME\ArenaPackages\Shipping\20261216-115932" -Snapshot RelayRooms
