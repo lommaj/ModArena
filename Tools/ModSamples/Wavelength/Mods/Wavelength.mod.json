@@ -1,0 +1,15 @@
+{
+  "api": 1,
+  "id": "Wavelength",
+  "version": "1.0.0",
+  "kind": "rules",
+  "entry": "Wavelength.ini",
+  "author": "ModArena",
+  "rights": "Original numeric rules for the Wavelength example.",
+  "dependencies": [
+    {
+      "id": "Foundry",
+      "version": "1.0.0"
+    }
+  ]
+}

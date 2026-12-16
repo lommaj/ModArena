@@ -12,6 +12,7 @@ public:
     virtual void Shutdown() override;
     FString Error;
     bool ReturnMenu=false;
+    int32 JoinedListedPort=0;
 private:
     FDelegateHandle FailureHandle;
     void NetworkFailure(UWorld* World,UNetDriver* Driver,ENetworkFailure::Type Type,const FString& Reason);

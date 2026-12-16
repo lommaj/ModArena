@@ -37,6 +37,10 @@ Use a single [Arena] section, one setting per line, with unsigned decimal notati
 
 The host log reports the dependency order and a rules digest. It hashes the normalized INI before game clamps. Different numeric spellings can produce different digests. Use identical profile files for a session.
 
+## Generate an independent conversion
+
+Follow [Wavelength](Conversions.md) for a separate generated map, objective, pawn, HUD, audio cues and explicit asset hooks. The guide also covers legacy INI migration, switch combinations, profile composition and offline host/client compatibility tests.
+
 ## Extend the sample
 
 Start from [SurgeMode.h](../../Source/ModArena/Conversion/SurgeMode.h) and [SurgeMode.cpp](../../Source/ModArena/Conversion/SurgeMode.cpp). The game mode selects the replacement pawn, HUD and game state. The game state builds the same geometry on the authority and on joining clients through BuildGeometry. PointsForFrag checks the scoring player's position on the authority. The pawn extends the existing movement system with an additional air jump. The HUD reports the scoring multiplier and points. Game mode selection is an explicit map option and cannot come from a numeric INI.

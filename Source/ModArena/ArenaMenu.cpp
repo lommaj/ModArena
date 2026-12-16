@@ -12,9 +12,9 @@ namespace {
 const TCHAR* Maps[]={TEXT("PumpHouse"),TEXT("Spillway"),TEXT("Foundry"),TEXT("Sunlock"),TEXT("Cableworks")};
 const TCHAR* Profiles[]={TEXT("Foundry"),TEXT("Orbit"),TEXT("Surge")};
 const TCHAR* ArenaMenuSettings=TEXT("ModArena.View");
-const TCHAR* Rows[]={TEXT("Resume"),TEXT("Arena"),TEXT("Rules"),TEXT("Play"),TEXT("Free run"),TEXT("Damage lab"),
+const TCHAR* ArenaMenuLabels[]={TEXT("Resume"),TEXT("Arena"),TEXT("Rules"),TEXT("Play"),TEXT("Free run"),TEXT("Damage lab"),
     TEXT("Camera"),TEXT("Reticle"),TEXT("Impact effects"),TEXT("Volume"),TEXT("Graphics"),TEXT("Match"),TEXT("Quit")};
-constexpr int ArenaMenuRowCount=UE_ARRAY_COUNT(Rows);
+constexpr int ArenaMenuRowCount=UE_ARRAY_COUNT(ArenaMenuLabels);
 }
 
 FString AArenaRunner::MenuPlaylist() const
@@ -118,10 +118,12 @@ void AArenaRunner::MenuInput(APlayerController* PC)
     if(Key(EKeys::F9) && SupportsLocalSession()){
         bSwitchMenu=false;
         bSessionMenu=!bSessionMenu;
+        if(bSessionMenu) RefreshListings();
         MenuRow=0;
         return;
     }
-    const int RowCount=(bSessionMenu || bSwitchMenu)?5:ArenaMenuRowCount;
+    if(bSessionMenu && GetWorld()->GetTimeSeconds()>=NextRefresh) RefreshListings();
+    const int RowCount=bSessionMenu?7:bSwitchMenu?5:ArenaMenuRowCount;
     int W,H;
     PC->GetViewportSize(W,H);
     const float S=FMath::Min(W/1440.f,H/810.f);
@@ -139,7 +141,7 @@ void AArenaRunner::MenuInput(APlayerController* PC)
     if(Key(EKeys::Up)) MenuRow=(MenuRow+RowCount-1)%RowCount;
     if(Key(EKeys::Down)) MenuRow=(MenuRow+1)%RowCount;
     if(Key(EKeys::Enter) || (MenuRow>=6 && MenuRow<=11 && (Key(EKeys::Left)||Key(EKeys::Right))) ||
-        ((bSwitchMenu || MenuRow==1 || MenuRow==2) && (Key(EKeys::Left)||Key(EKeys::Right))))
+        ((bSwitchMenu || (bSessionMenu && MenuRow==5) || MenuRow==1 || MenuRow==2) && (Key(EKeys::Left)||Key(EKeys::Right))))
         SelectMenu(MenuRow,Key(EKeys::Left)?-1:1);
 }
 
@@ -171,19 +173,25 @@ void AArenaHUD::DrawMenu(AArenaRunner* Hero,const AArenaState* State)
     }
     if(Hero->bSessionMenu){
         const FString Link=FString::Printf(TEXT("127.0.0.1   /   %d"),Hero->LocalPort);
-        const FString Actions[]={TEXT("Back"),TEXT("Port"),TEXT("Host this arena"),TEXT("Join local host"),TEXT("Leave session")};
-        for(int i=0;i<5;i++){
+        const FString Actions[]={TEXT("Back"),TEXT("Port"),TEXT("Host this arena"),TEXT("Join local host"),TEXT("Leave session"),TEXT("Listed match"),TEXT("Join listed match")};
+        const auto* Entry=Hero->SelectedListing();
+        for(int i=0;i<7;i++){
             float Top=-250+i*44;
             if(Hero->MenuRow==i) DrawRect({.026f,.135f,.159f,1},X-295*S,Y+Top*S,590*S,39*S);
             Text(Actions[i],-271,Top+10,Hero->MenuRow==i?Mint:Light);
             if(i==1) Text(Link,30,Top+10,Grey);
+            if(i==5) Text(Entry?Entry->Map.Left(16)+TEXT("  /  ")+FString::FromInt(Entry->Port):TEXT("None"),-30,Top+10,Grey,1.12f);
         }
-        Text(TEXT("Local network test"),-271,45,Mint,1.5f);
-        Text(TEXT("Host and join from separate windows on this PC."),-271,87,Grey);
-        Text(TEXT("Choose matching rules before connecting."),-271,118,Grey);
-        Text(TEXT("LEFT / RIGHT  Port      F9  Back"),-271,297,Grey);
+        if(Entry){
+            Text(Entry->Mode.Left(15)+TEXT("     ")+Entry->Profile.Left(18),-271,83,Mint);
+            Text(Entry->Population+TEXT(" players      Score  ")+Entry->Score,-271,119,Light);
+            Text(Entry->Problem.IsEmpty()?TEXT("Compatible"):Entry->Problem,-271,156,Grey);
+        }else Text(TEXT("No local hosts advertising yet."),-271,90,Grey);
+        if(!State->Notice.IsEmpty()) Text(State->Notice.Left(50),-271,214,Light,1.f);
+        Text(TEXT("LEFT / RIGHT  Select      F9  Back"),-271,297,Grey);
         return;
     }
+    if(!State->Notice.IsEmpty()) Text(State->Notice.Left(48),-271,281,Grey,.87f);
     const TCHAR* Presets[]={TEXT("Reduced"),TEXT("Hybrid"),TEXT("Excessive"),TEXT("Restrained")};
     const FString Values[]={TEXT("Esc"),Hero->ChoiceRules==2?TEXT("Conduit"):Hero->ChoiceMode==6?TEXT("Saltworks"):Maps[Hero->ChoiceMap],
         Profiles[Hero->ChoiceRules],TEXT("New round"),TEXT("No opponents"),TEXT("F2"),
@@ -197,7 +205,7 @@ void AArenaHUD::DrawMenu(AArenaRunner* Hero,const AArenaState* State)
             DrawRect({.026f,.135f,.159f,1},X-295*S,Y+Top*S,590*S,39*S);
             DrawRect(Mint,X-295*S,Y+Top*S,4*S,39*S);
         }
-        Text(Rows[i],-271,Top+10,Active?Mint:Light);
+        Text(ArenaMenuLabels[i],-271,Top+10,Active?Mint:Light);
         Text(Values[i],99,Top+10,Active?Mint:Grey);
     }
     Text(Hero->SupportsLocalSession()?TEXT("G  Switches     F9  Local     ENTER  Select     ESC  Resume"):TEXT("G  Switches     ARROWS  Adjust     ENTER  Select     ESC  Resume"),-271,301,Grey,1.05f);

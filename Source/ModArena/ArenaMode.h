@@ -72,6 +72,8 @@ public:
     UPROPERTY(Replicated,BlueprintReadOnly) float Elapsed=0;
     UPROPERTY(Replicated) float Warmup=0;
     UPROPERTY(Replicated) int32 Winner=-1;
+    UPROPERTY(Replicated) int32 TimeLimit=0;
+    UPROPERTY(Replicated) bool Overtime=false;
     UPROPERTY(Replicated) FString Playlist=TEXT("DM");
     UPROPERTY(Replicated) FIntPoint TeamScores=FIntPoint::ZeroValue;
     UPROPERTY(ReplicatedUsing=OnFlags) TArray<FArenaFlag> Flags;
@@ -162,6 +164,18 @@ public:
     bool SupportsLocalSession() const;
     bool bSessionMenu=false;
     int32 LocalPort=17866;
+    struct FListing {
+        int32 Port=0;
+        FString Map,Profile,Mode,Score,Population,Problem,Hash;
+        int32 Mask=0;
+    };
+    TArray<FListing> Listings;
+    float NextRefresh=0;
+    int32 ChosenPort=0;
+    void RefreshListings();
+    bool WatchListing(APlayerController* Controller);
+    bool bListingMissing=false,bListingRestored=false;
+    const FListing* SelectedListing() const;
     void LocalAction(int32 Row, int32 Step);
     void CheckLocalSession(float Dt);
     bool bSessionTest=false;
@@ -247,6 +261,9 @@ public:
     float ProofTime=0, ProofStart=0;
     int32 ProofPhase=0;
     void NetProof(float Dt);
+    void RunHandoff();
+    void RunRuleCheck(AArenaRunner* A,AArenaRunner* B);
+    int32 Departing=-1;
     uint32 Sequence=0;
     float NextSnapshot=0, PaneReset=0;
     void BreakWindow();

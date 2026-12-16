@@ -23,6 +23,11 @@ void AArenaMode::ConfigureMatch()
     if(Match->FreezeGame()) Match->Rules.Goal=1;
     if(Match->Playlist!="CTF") return;
     Match->Rules.Goal=3;
+    const FString Seconds=UGameplayStatics::ParseOption(OptionsString,TEXT("TimeLimit"));
+    int32 Limit=0;
+    if(Seconds.IsEmpty()) Match->TimeLimit=600;
+    else if(LexTryParseString(Limit,*Seconds) && Limit>=0 && Limit<=86400) Match->TimeLimit=Limit;
+    else {Match->TimeLimit=600;Match->Notice=TEXT("Invalid time limit. Using 10 minutes.");}
     const double Base=Match->Layout=="PumpHouse"?1800.:Match->Layout=="Spillway"?1750.:960.;
     Match->Flags.SetNum(2);
     for(int32 T=0;T<2;++T){
@@ -83,7 +88,7 @@ void AArenaMode::ScoreTeam(AArenaRunner* Player)
     if(Team!=0 && Team!=1) return;
     const int32 Total=++Match->TeamScores[Team];
     Record(TEXT("score.team"),Player,Total);
-    if(Total>=Match->Rules.Goal){
+    if(Total>=Match->Rules.Goal || Match->Overtime){
         Match->Winner=Team;
         Record(TEXT("round.win"),Player,Total);
         OnRoundComplete();
@@ -111,6 +116,18 @@ void AArenaMode::UpdateObjectives(float Dt)
         }
     }
     if(Match->Flags.Num()!=2) return;
+    if(Match->TimeLimit>0 && Match->Elapsed>=Match->TimeLimit && !Match->Overtime && Match->Winner<0){
+        if(Match->TeamScores.X==Match->TeamScores.Y){
+            Match->Overtime=true;
+            Record(TEXT("round.overtime"));
+        }else{
+            Match->Winner=Match->TeamScores.X>Match->TeamScores.Y?0:1;
+            Record(TEXT("round.win"),nullptr,FMath::Max(Match->TeamScores.X,Match->TeamScores.Y));
+            OnRoundComplete();
+            Match->ForceNetUpdate();
+            return;
+        }
+    }
     for(int32 T=0;T<2;++T){
         auto& Flag=Match->Flags[T];
         if(Flag.ReturnAt>0 && Match->Elapsed>=Flag.ReturnAt){

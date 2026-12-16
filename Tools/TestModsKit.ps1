@@ -9,6 +9,15 @@ $entries=@('Source/ModArena/Conversion/SurgeMode.h','Source/ModArena/Conversion/
     'Docs/Mods/CreatorGuide.md','Docs/Mods/Hosting.md','Docs/Mods/Profiles.md','Tools/TestMods.ps1',
     'Tools/ModProfiles.ps1','Tools/New-ModProfile.ps1','Tools/TestModsCreator.ps1','Mods/profile.schema.json',
     'Mods/Fixtures/Drift.profile.json','Mods/Fixtures/Drift.mod.json','Mods/Fixtures/Drift.ini',
+    'Docs/Mods/Conversions.md','Mods/Fixtures/Wavelength.profile.json',
+    'Tools/ModConversion.ps1','Tools/New-ModConversion.ps1','Tools/Test-ModConversion.ps1',
+    'Tools/ConvertTo-ModRecipe.ps1','Tools/TestModsConversions.ps1',
+    'Tools/ModSamples/Alternator/Mode.h.in','Tools/ModSamples/Alternator/Mode.cpp.in','Tools/ModSamples/Alternator/Rules.h.in',
+    'Tools/ModSamples/Wavelength/recipe.json','Tools/ModSamples/Wavelength/review.json',
+    'Tools/ModSamples/Wavelength/Mods/Wavelength.ini','Tools/ModSamples/Wavelength/Mods/Wavelength.mod.json',
+    'Tools/ModSamples/Wavelength/Source/ModArena/Conversion/Wavelength/FieldWavelengthMode.h',
+    'Tools/ModSamples/Wavelength/Source/ModArena/Conversion/Wavelength/FieldWavelengthMode.cpp',
+    'Tools/ModSamples/Wavelength/Source/ModArena/Conversion/Wavelength/FieldWavelengthRules.h',
     'Tools/TestModsHost.ps1','Tools/TestModsHostCases.ps1','Tools/TestModsAdmission.ps1')
 foreach($name in 'Foundry','Surge','Orbit'){
     $entries+="Mods/$name.ini"
@@ -46,13 +55,18 @@ try {
     [IO.Compression.ZipFile]::ExtractToDirectory($file,$temp.FullName)
     & (Join-Path $temp.FullName 'Tools\TestMods.ps1')
     & (Join-Path $temp.FullName 'Tools\TestModsHostCases.ps1')
+    & (Join-Path $temp.FullName 'Tools\TestModsConversions.ps1')
+    & (Join-Path $temp.FullName 'Tools\Test-ModConversion.ps1') -Bundle (Join-Path $temp.FullName 'Tools\ModSamples\Wavelength') | Out-Null
     Write-Output "Clean extraction passed with $($entries.Count) allowlisted files."
 } finally {
     foreach($entry in $entries) {
         $path=Join-Path $temp.FullName $entry
         if(Test-Path -LiteralPath $path){Remove-Item -LiteralPath $path}
     }
-    foreach($d in 'Source/ModArena/Conversion','Source/ModArena','Source','Mods/Examples','Mods/Fixtures','Mods','Docs/Mods','Docs','Tools'){
+    foreach($d in 'Source/ModArena/Conversion','Source/ModArena','Source','Mods/Examples','Mods/Fixtures','Mods','Docs/Mods','Docs',
+        'Tools/ModSamples/Wavelength/Source/ModArena/Conversion/Wavelength','Tools/ModSamples/Wavelength/Source/ModArena/Conversion',
+        'Tools/ModSamples/Wavelength/Source/ModArena','Tools/ModSamples/Wavelength/Source','Tools/ModSamples/Wavelength/Mods',
+        'Tools/ModSamples/Wavelength','Tools/ModSamples/Alternator','Tools/ModSamples','Tools'){
         $path=Join-Path $temp.FullName $d
         if(Test-Path -LiteralPath $path){[IO.Directory]::Delete($path)}
     }

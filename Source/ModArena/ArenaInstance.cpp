@@ -33,6 +33,7 @@ void UArenaInstance::NetworkFailure(UWorld* World,UNetDriver* Driver,ENetworkFai
     if((World && World!=GetWorld()) || ReturnMenu || IsDedicatedServerInstance() ||
         (World && World->GetNetMode()==NM_ListenServer)) return;
     UE_LOG(LogTemp,Display,TEXT("LOCAL disconnect type=%d"),int32(Type));
+    JoinedListedPort=0;
     Error=Reason.IsEmpty()?TEXT("Connection lost. Check the host and local port."):Reason.Left(95);
     ReturnMenu=true;
     FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateUObject(this,&UArenaInstance::Recover),.45f);
@@ -57,8 +58,26 @@ void AArenaRunner::LocalAction(int32 Row,int32 Step)
     if(!PC) return;
     if(Row==0){bSessionMenu=false; MenuRow=0;return;}
     if(Row==1){LocalPort=FMath::Clamp(LocalPort+Step,1024,65535);return;}
+    if(Row==5){
+        if(Listings.IsEmpty()){RefreshListings(); return;}
+        const int32 Current=Listings.IndexOfByPredicate([&](const FListing& I){return I.Port==ChosenPort;});
+        ChosenPort=Listings[(Current+Step+Listings.Num())%Listings.Num()].Port;
+        return;
+    }
+    if(Row==6 && GetNetMode()==NM_Standalone){
+        const int32 Intended=ChosenPort;
+        RefreshListings();
+        const auto* Host=SelectedListing();
+        if(!Host || Intended!=Host->Port || !Host->Problem.IsEmpty()){
+            GetWorld()->GetGameState<AArenaState>()->Notice=(!Host || Intended!=Host->Port)?TEXT("Listing expired. Select another match."):Host->Problem;
+            return;
+        }
+        if(auto* Instance=GetGameInstance<UArenaInstance>()) Instance->JoinedListedPort=Host->Port;
+        PC->ClientTravel(FString::Printf(TEXT("127.0.0.1:%d?ArenaRulesHash=%s"),Host->Port,*Host->Hash),TRAVEL_Absolute);
+        return;
+    }
     if(Row==4){
-        if(auto* Instance=GetGameInstance<UArenaInstance>()) Instance->ReturnMenu=true;
+        if(auto* Instance=GetGameInstance<UArenaInstance>()){Instance->JoinedListedPort=0;Instance->ReturnMenu=true;}
         UGameplayStatics::OpenLevel(this,TEXT("/Engine/Maps/Entry"),true,TEXT("game=/Script/ModArena.ArenaMode?Arena=PumpHouse"));
         return;
     }
@@ -101,7 +120,15 @@ void AArenaRunner::CheckLocalSession(float Dt)
         Started=true;
         ToggleMenu();
         bSessionMenu=true;
-        SelectMenu(Host?2:3);
+        if(FParse::Param(FCommandLine::Get(),TEXT("LocalMismatch"))) ChoiceRules=1;
+        int32 TestPort=0;
+        if(FParse::Value(FCommandLine::Get(),TEXT("JoinListing="),TestPort)){
+            RefreshListings();
+            ChosenPort=TestPort;
+            const auto* Listing=SelectedListing();
+            if(!Listing || !Listing->Problem.IsEmpty()) UE_LOG(LogTemp,Error,TEXT("LOCAL listing not joinable"));
+            SelectMenu(6);
+        }else SelectMenu(Host?2:3);
     }
     if(Host && GetNetMode()==NM_ListenServer){
         auto* Mode=GetWorld()->GetAuthGameMode<AArenaMode>();

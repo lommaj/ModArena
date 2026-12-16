@@ -1,4 +1,4 @@
-param([Parameter(Mandatory)][string]$Path,[switch]$Stress,[string]$Mode="DM")
+param([Parameter(Mandatory)][string]$Path,[switch]$Stress,[switch]$Handoff,[string]$Mode="DM")
 $ErrorActionPreference='Stop'
 $rows=@(Get-Content -LiteralPath $Path | ConvertFrom-Json)
 if(!$rows.Count -or $rows[0].event -ne 'round.open' -or $rows[-1].event -ne 'round.close'){throw 'Missing round boundary'}
@@ -13,6 +13,19 @@ foreach($row in $rows){
 function Assert-EventCount([string]$Name,[int]$Count){
     $actual=@($rows|Where-Object event -eq $Name).Count
     if($actual -ne $Count){throw "Expected $Count occurrences of $Name, got $actual"}
+}
+if($Handoff){
+    Assert-EventCount participant.join 4
+    Assert-EventCount participant.leave 4
+    Assert-EventCount round.win 1
+    Assert-EventCount score.team 1
+    if($Mode -eq 'CTF'){
+        Assert-EventCount objective.return 1
+        Assert-EventCount objective.capture 1
+        Assert-EventCount round.overtime 1
+    }else{Assert-EventCount objective.freeze 3}
+    Write-Output "$seq ordered $Mode events verified through disconnect and late join"
+    return
 }
 $joins=if($Stress -or $Mode -in @('FREEZE','INSTAFREEZE')){3}else{2}
 Assert-EventCount participant.join $joins

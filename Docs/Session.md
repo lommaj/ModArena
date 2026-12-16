@@ -82,7 +82,7 @@ Run these PowerShell commands from the UE project root, one at a time.
 .\Tools\StartLocalRotation.ps1 -RoundSeconds 4
 ```
 
-The editor server and two separate clients agreed on the controlled 2–0 Pump House team score. Duplicate damage did not award another point. Both fortress maps finished 3–0 with 29 ordered events apiece. The test drives simultaneous opposing takes, blocked capture while the home flag is away, death, recovery, return and scoring using scripted relocations. Each process passed 1,020 Sunlock geometry checks and 1,274 Cableworks checks. These checks do not establish route balance, complete movement feel or an overtime rule.
+The editor server and two separate clients agreed on the controlled 2–0 Pump House team score. Duplicate damage did not award another point. Both fortress maps finished 3–0 with 29 ordered events apiece. The test drives simultaneous opposing takes, blocked capture while the home flag is away, death, recovery, return and scoring using scripted relocations. Each process passed 1,020 Sunlock geometry checks and 1,274 Cableworks checks. These checks do not establish route balance or complete movement feel.
 
 The baseline Deathmatch loopback recorded 22 ordered events without writer drops. Only the first health claimant received supply. Both players acknowledged one death and one frag before the host processed a contested final score in order. The event writer reads the departing controller's player state because logout can follow pawn destruction. See [local statistics](StatsStream.md) for replay.
 
@@ -110,7 +110,7 @@ Freeze Tag immobilizes a defeated player. Stand within 180 cm with a clear path 
 .\Tools\TestLocalSession.ps1 -Stats -Mode INSTAGIB -Directory
 ```
 
-The three-client tests recorded 22 and 21 events respectively. The controlled single hit froze the target only in Instafreeze. Both tests verified three freezes, one thaw, post-thaw protection, a 1–0 team result and zero individual frags. The two-client Instagib test recorded 19 events and checked a miss, a rejected rapid repeat, a confirmed hit, respawn and the ordered score limit. All three sessions unlisted on shutdown. Freeze-specific late join, departures and simultaneous thaw edge cases need separate coverage.
+The three-client tests recorded 22 and 21 events respectively. The controlled single hit froze the target only in Instafreeze. Both tests verified three freezes, one thaw, post-thaw protection, a 1–0 team result and zero individual frags. The two-client Instagib test recorded 19 events and checked a miss, a rejected rapid repeat, a confirmed hit, respawn and the ordered score limit. All three sessions unlisted on shutdown. Separate handoff tests exercised actual player departure and a replacement connection. See below.
 
 ## Salt Run
 
@@ -129,3 +129,26 @@ Two clients and the host passed 1,636 geometry probes each. Scripted assertions 
 ## Review capture
 
 Run `.\Tools\PreviewLab.ps1 -Arenas` for a 6.5-second local tour of Sunlock, Cableworks and Saltworks. Timed camera paths are exclusive to `-MapReview -Survey`. The frame sequence uses 52 frames per map. Encoding verifies dimensions, H.264 pixel format, count, duration and size.
+
+## Disconnects and overtime
+
+CTF starts with a ten-minute limit unless the host sets `?TimeLimit=seconds` in the URL. A zero value disables the timer. A tie at expiry starts sudden death. The next capture wins. Hosts can still win by reaching the normal three captures before time expires.
+
+```powershell
+.\Tools\TestLocalSession.ps1 -Mode CTF -Arena Sunlock -Stats -Handoff
+.\Tools\TestLocalSession.ps1 -Mode FREEZE -Stats -Handoff
+```
+
+Three clients acknowledge the same flag carrier or frozen player. That player leaves. After the server verifies cleanup, another client joins and confirms fresh state. The CTF test then shortens the timer to trigger overtime and wins with one capture. Freeze Tag finishes the round by freezing both remaining opponents. Four joins and four departures were recorded in each case. The CTF report had 22 events and the Freeze Tag report had 23, all ordered without writer drops.
+
+## Two-player switch checks
+
+Run `.\Tools\TestSwitches.ps1` for the eight Foundry and Orbit movement combinations, the invalid mask and the solid floor check. Run the following for the server-side checks in the arenas.
+
+```powershell
+foreach($room in 'PumpHouse','Spillway'){
+    .\Tools\TestLocalSession.ps1 -Mode TDM -Arena $room -RuleProof -Stats -Port 17879 -Switches 15
+}
+```
+
+The host repeats one scripted contact on fresh glass. With the switch off the pane breaks and the opposite player keeps 100 health. With it on, the player ends at 64 even with an immediate second request. The test also checks positive launch velocity and immediate repeat suppression. Each match then completes 2–0. The first Pump House run exposed a solid pipe behind the pane. Moving the pane 180 cm into the aisle made room for both players while preserving the solid pipe.

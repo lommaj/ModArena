@@ -6,6 +6,12 @@ Use this optional directory to find dedicated ModArena matches running on the sa
 
 The screenshot uses synthetic matches. It shows two compatible configurations and one full server with different rules.
 
+## Join through the game
+
+Run `.\Tools\PlayLocal.ps1`, press Escape, then F9. Choose **Listed match** and use left or right to cycle local hosts. **Join listed match** checks the selected port, freshness, available slots, engine build and local rules profile before connecting. The address is always the loopback address. The optional web page provides filtering and stats, and the game owns joining.
+
+Run `.\Tools\TestModsAdmission.ps1 -Menu` to verify the in-game path against a one-slot loopback server. The first client tried a different profile and returned to the menu. A matching client joined from the listing. The next client hit the capacity limit and recovered to the menu. After the server process stopped, the connected client also recovered. The original abrupt-stop run waited for the network timeout of about 60 seconds. These are controlled editor processes on the same computer.
+
 ## Run the browser
 
 Use Node.js 24 and PowerShell 7.4 or later from the project root. Start the directory with the following command.
@@ -71,3 +77,7 @@ node --test Tools/Directory/directory.test.mjs
 ```
 
 Stop an existing directory instance first so test port 17974 is available. The tests use temporary files and close each loopback listener. They cover live expiry, refreshed scores, restart, explicit unlisting, deletion, missing and malformed data, strict fields, profile matching, filtering and the read-only page.
+
+## Interrupted listings
+
+A host listing can expire while the network session is still working. The player sees an expiry message and can press **L** to leave immediately. If the host resumes advertising, the message clears and play continues. Direct connections do not depend on the directory. In the repeat admission rehearsal, the client saw an expired and restored listing without being disconnected. When the server stopped, the client saw another expiry after the eight-second listing lifetime and the leave action returned to the menu in under a second. The two interruptions were recorded in the same client log.

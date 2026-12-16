@@ -201,6 +201,10 @@ void AArenaMode::NetProof(float Dt)
         UE_LOG(LogTemp,Error,TEXT("SESSION timeout phase=%d count=%d"),ProofPhase,Players.Num());
         FPlatformMisc::RequestExit(false); return;
     }
+    if(FParse::Param(FCommandLine::Get(),TEXT("TeamHandoff"))){
+        RunHandoff();
+        return;
+    }
     if(ProofPhase==6 && Players.Num()==1){
         UE_LOG(LogTemp,Display,TEXT("SESSION reconnect window players=1"));
         ProofPhase=7;
@@ -236,6 +240,7 @@ void AArenaMode::NetProof(float Dt)
     if(!A->Scorecard() || !B->Scorecard()) return;
     if(Match->TeamGame()){
         if(ProofPhase==0){
+            if(FParse::Param(FCommandLine::Get(),TEXT("RuleProof"))) RunRuleCheck(A,B);
             if(!CheckTeamRules(A,B)){
                 UE_LOG(LogTemp,Error,TEXT("SESSION team check failed mode=%s"),*Match->Playlist);
                 FPlatformMisc::RequestExit(false); return;
@@ -319,7 +324,7 @@ void AArenaState::InstallPane()
 {
     if(Layout!="PumpHouse" && Layout!="Spillway" && Layout!="Saltworks") return;
     if(!Window) Window=GetWorld()->SpawnActor<AImpactRig>();
-    const FVector Center=Layout=="Saltworks"?FVector(1050,2690,104):Layout=="PumpHouse"?FVector(700,1555,104):FVector(-1470,1570,104);
+    const FVector Center=Layout=="Saltworks"?FVector(1050,2690,104):Layout=="PumpHouse"?FVector(700,1375,104):FVector(-1470,1570,104);
     Window->BuildArenaPane(Center,FRotator(0,-90,0));
     if(PaneBroken) OnPane();
 }

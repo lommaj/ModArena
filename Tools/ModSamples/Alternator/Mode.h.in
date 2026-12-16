@@ -1,0 +1,42 @@
+#pragma once
+
+#include "CoreMinimal.h"
+#include "../../ArenaMode.h"
+#include "Field__ID__Mode.generated.h"
+
+UCLASS()
+class AField__ID__State : public AArenaState
+{
+    GENERATED_BODY()
+public:
+    virtual void BuildGeometry() override;
+};
+
+UCLASS()
+class AField__ID__Runner : public AArenaRunner
+{
+    GENERATED_BODY()
+public:
+    AField__ID__Runner(const FObjectInitializer& Init) : Super(Init) {}
+    virtual void Tick(float Dt) override;
+private:
+    bool bInBay=false;
+};
+
+UCLASS()
+class AField__ID__HUD : public AArenaHUD
+{
+    GENERATED_BODY()
+public:
+    virtual void DrawHUD() override;
+};
+
+UCLASS()
+class AField__ID__Mode : public AArenaMode
+{
+    GENERATED_BODY()
+public:
+    AField__ID__Mode();
+    virtual void ConfigureMatch() override;
+    virtual int32 PointsForFrag(AArenaRunner* Player) const override;
+};

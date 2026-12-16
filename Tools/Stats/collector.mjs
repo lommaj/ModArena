@@ -7,7 +7,7 @@ export const MAX_BODY = 32768;
 const columns = ['version','session','seq','ms','event','actor','value','map','profile'];
 const MAX_INT = 2147483647;
 const types = new Map([
-  ['round.open', [0,0]], ['round.close', [0,0]], ['mod.active', [1,99]],
+  ['round.open', [0,0]], ['round.close', [0,0]], ['round.overtime',[0,0]], ['mod.active', [1,99]],
   ['participant.join', [-1,1]], ['participant.leave', [0,0]], ['participant.spawn', [0,0]],
   ['objective.return', [0,1]], ['objective.drop', [0,1]], ['objective.take', [0,1]],
   ['objective.freeze', [0,1]], ['objective.thaw', [0,1]],

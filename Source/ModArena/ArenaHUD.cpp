@@ -67,6 +67,11 @@ void AArenaHUD::DrawHUD()
         DrawRect(Ink,X-331*S,H-137*S,662*S,40*S);
         Label(TEXT("WASD MOVE    SPACE HOP    LMB PULSE    RMB BURST    ESC MENU"),X,H-126*S,1.16f,White,true);
     }
+    if(State->TimeLimit>0 && State->Winner<0 && !Hero->bListingMissing){
+        const int32 Left=FMath::Max(0,State->TimeLimit-FMath::FloorToInt(State->Elapsed));
+        Label(State->Overtime?FString(TEXT("OVERTIME    /    NEXT CAPTURE WINS")):FString::Printf(TEXT("%02d:%02d"),Left/60,Left%60),X,104*S,1.18f,White,true);
+    }
+    if(Hero->bListingMissing) Label(TEXT("HOST LISTING EXPIRED     /     L  LEAVE MATCH"),X,106*S,1.12f,Red,true);
     if(!State->Notice.IsEmpty()) Label(State->Notice,X,82*S,1.14f,Red,true);
     if(State->Warmup>0) Label(FString::Printf(TEXT("READY    %d"),FMath::CeilToInt(State->Warmup)),X,Y-112*S,2,Ice,true);
     if(State->Playlist=="SALTRUN" && Hero->Health<=0) Label(TEXT("OUT THIS ROUND"),X,Y-72*S,1.45f,Red,true);

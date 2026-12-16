@@ -57,6 +57,8 @@ void AArenaState::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifet
     DOREPLIFETIME(AArenaState,PaneBroken);
     DOREPLIFETIME(AArenaState,Warmup);
     DOREPLIFETIME(AArenaState,Winner);
+    DOREPLIFETIME(AArenaState,TimeLimit);
+    DOREPLIFETIME(AArenaState,Overtime);
     DOREPLIFETIME(AArenaState,Notice);
     DOREPLIFETIME(AArenaState,PickupAvailable);
     DOREPLIFETIME(AArenaState,Snapshot);
@@ -237,12 +239,35 @@ void AArenaRunner::Tick(float Dt)
     CueTime=FMath::Max(0.f,CueTime-Dt);
     if(GetNetMode()==NM_Client && FParse::Param(FCommandLine::Get(),TEXT("NetProof"))){
         if(!State->Ready || !Scorecard()) return;
-        if(FMath::Abs(GetActorLocation().X)>945) AddMovementInput(PC->GetControlRotation().Vector());
+        if(!FParse::Param(FCommandLine::Get(),TEXT("TeamHandoff")) && FMath::Abs(GetActorLocation().X)>945) AddMovementInput(PC->GetControlRotation().Vector());
         const bool Stress=FParse::Param(FCommandLine::Get(),TEXT("SessionStress"));
         const bool Return=FParse::Param(FCommandLine::Get(),TEXT("ReturnProof"));
         bReduced=Stress && FParse::Param(FCommandLine::Get(),TEXT("LowEffects"));
         bSawSnapshot|=State->RemoteBots.Num()==4 && State->Snapshot.Num()==4;
         bSawOrb|=!State->RemoteOrbs.IsEmpty();
+        if(FParse::Param(FCommandLine::Get(),TEXT("TeamHandoff")) && State->Notice!="test-complete"){
+            const bool Flag=State->Playlist=="CTF";
+            if(State->Notice=="handoff" && State->PlayerArray.Num()==3 && !bProofAck){
+                bool Found=false;
+                for(auto& PS:State->PlayerArray){
+                    auto* P=Cast<AArenaRunner>(PS->GetPawn());
+                    if(Flag && State->Flags.Num()==2 && State->Flags[1].Carrier==PS->GetPlayerId()) Found=true;
+                    if(!Flag && P && P->Frozen) Found=true;
+                }
+                if(Found){bProofAck=true;ServerProofAck();}
+            }
+            if(State->Notice=="exit-carrier" && ((Flag && State->Flags.Num()==2 && State->Flags[1].Carrier==Scorecard()->GetPlayerId()) || (!Flag && Frozen))){
+                UE_LOG(LogTemp,Display,TEXT("SESSION handoff leaving"));
+                PC->ConsoleCommand(TEXT("quit"));
+            }
+            if(State->Notice=="rejoined" && State->PlayerArray.Num()==3 && !bProofAck &&
+               FParse::Param(FCommandLine::Get(),TEXT("ReturnProof")) && (!Flag ||
+               (State->Flags.Num()==2 && State->Flags[1].Home()))){
+                bProofAck=true;
+                ServerProofAck();
+            }
+            return;
+        }
         if(State->Notice=="ice-ready" && !bProofAck && State->PlayerArray.Num()==3 && State->Winner==1 &&
             State->TeamScores.Y==1 && Scorecard()->Team>=0 && Frozen==(Scorecard()->Team==0) && !Scorecard()->Frags){
             UE_LOG(LogTemp,Display,TEXT("SESSION ice client team=%d frozen=%d"),Scorecard()->Team,Frozen);
@@ -285,6 +310,7 @@ void AArenaRunner::Tick(float Dt)
         }
         return;
     }
+    if(GetNetMode()==NM_Client && WatchListing(PC)) return;
     if(bSessionTest){CheckLocalSession(Dt);return;}
     if(bPractice) return;
     auto Key=[&](FKey K){return PC->WasInputKeyJustPressed(K);};

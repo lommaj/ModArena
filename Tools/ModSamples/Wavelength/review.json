@@ -1,0 +1,19 @@
+{
+  "format": 1,
+  "template": "Alternator/1",
+  "id": "Wavelength",
+  "version": "1.0.0",
+  "order": "foundry@1.0.0 -> wavelength@1.0.0",
+  "switches": 3,
+  "rulesHash": "07a548878657837372b1817ffe0943aa",
+  "conversionHash": "FBBA10987779FB00EF08EA497C68CFC911BFEE66222A71A9CEE9CFC8387414BA",
+  "mapUrl": "/Engine/Maps/Entry?game=/Script/ModArena.FieldWavelengthMode?Profile=Wavelength?Mode=DM?Switches=3",
+  "sha256": {
+    "recipe.json": "75E614971539AF4AE4B1A1F5908517DAEDBF16DF0C166032BF3421836947742D",
+    "Mods/Wavelength.ini": "579E2B3EE0D01B80895C498F55AA1EFE8EF33F28ED9C409BE1A10629AB69EE40",
+    "Mods/Wavelength.mod.json": "966B317112368B19D24232E1B4EB5A3716FD70C05E15C4C35C75410B9E1FE085",
+    "Source/ModArena/Conversion/Wavelength/FieldWavelengthMode.h": "F2D65257D3BB77A0B23372EE70FE6B410636B0E383D97A8DB94E3E612FC617D6",
+    "Source/ModArena/Conversion/Wavelength/FieldWavelengthMode.cpp": "403B4D90B81A69129FDE3416556CFF681B5FBEECFBD4EA9502EB6389B55A571D",
+    "Source/ModArena/Conversion/Wavelength/FieldWavelengthRules.h": "26FB98D3895AC78DB469092BFC069253C438455BBA4E142684289D4E25620A58"
+  }
+}

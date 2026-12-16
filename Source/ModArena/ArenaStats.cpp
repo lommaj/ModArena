@@ -75,6 +75,13 @@ void AArenaMode::Heartbeat(float Dt,bool bClose)
     const FString Path=Dir/(FString::FromInt(ListingPort)+TEXT(".json"));
     const auto Row=MakeShared<FJsonObject>();
     Row->SetNumberField(TEXT("version"),1);
+    // A local admission rehearsal simulates an interrupted heartbeat while gameplay continues.
+    if(!bClose && FParse::Param(FCommandLine::Get(),TEXT("LocalListingGap")) && !Players.IsEmpty()){
+        static double FirstJoin=-1;
+        if(FirstJoin<0) FirstJoin=FPlatformTime::Seconds();
+        const double Age=FPlatformTime::Seconds()-FirstJoin;
+        bClose=Age>=3 && Age<8;
+    }
     Row->SetBoolField(TEXT("listed"),!bClose);
     Row->SetNumberField(TEXT("port"),ListingPort);
     if(!bClose){

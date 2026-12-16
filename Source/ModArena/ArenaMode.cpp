@@ -99,6 +99,8 @@ void AArenaMode::Pulse(AArenaRunner* Who,bool Heavy)
     FHitResult Hit;
     if(Match->BeamGame()) Heavy=true;
     const bool Through=TraceArenaPulse(Start,Start+Aim*8000,Who,Hit);
+    if(FParse::Param(FCommandLine::Get(),TEXT("RuleProof")))
+        UE_LOG(LogTemp,Display,TEXT("SESSION rule trace start=%s end=%s through=%d actor=%s comp=%s"),*Start.ToString(),*Hit.ImpactPoint.ToString(),Through,*GetNameSafe(Hit.GetActor()),*GetNameSafe(Hit.GetComponent()));
     if(Through) BreakWindow();
     if(Heavy && !Match->BeamGame()) BoostFromContact(Who,Hit);
     const FVector From=Start+Who->GetControlRotation().RotateVector({45,17,-16});
