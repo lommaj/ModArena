@@ -75,6 +75,17 @@ The three clients in `Tools/TestFreezeGear.ps1` represent the frozen player, a r
 
 The initial run `20261216-163447-13636` checked the camera as soon as the roster arrived and failed in the second lobby. The repeated InstaFreeze run recorded a temporary spectator camera on all three clients. Each acquired the correct contestant and held it for 200 ms within 250 ms of the first sample. The test now waits for stable possession before voting, fails immediately on a different contestant and times out after three seconds. It never sets the camera. The checks verify rendered components and state. Visual clipping during fast movement still needs review.
 
+### Tracking an animated hand
+
+In the second match, the optional `-Motion` check sends movement, jump and mouse input to the blue contestant. Two stationary remote players observe the moving Rook. All three clients compare the equipped mesh with the hand socket and the initial mount offset through idle, forward travel, lateral travel, ascent, descent, landing and a turn. The camera owner has a hidden fixed-pose mesh. Remote clients must measure changes in the animated hand relative to the rig. Headless checks force bone updates. These offscreen D3D12 runs used the normal animation settings.
+
+| Run under Saved/FreezeGear | Mode | Frames per client | Remote hand travel from first pose | Maximum measured alignment error |
+| --- | --- | ---: | --- | --- |
+| `20261216-165437-41348` | Freeze | 273 | 60.91 and 60.92 cm | 0 cm and 0° at logged precision |
+| `20261216-165555-11276` | InstaFreeze | 273 | 60.59 cm on both clients | 0 cm and 0° at logged precision |
+
+Replay either report using `Tools/TestFreezeGear.ps1 -Motion -Render -Modes FREEZE -ReviewRun 20261216-165437-41348` or the corresponding InstaFreeze mode and run ID. The earlier accidental duplicate without motion, `20261216-164711-34192`, was stopped before the match and is excluded.
+
 ## Compatibility
 
 `ArenaCatalog.cpp` validates the local definitions and builds a BLAKE3 fingerprint for each ordered set of records. The canonical input includes the format, pack ID, version, action and form IDs, labels, categories, collector paths, charge, timing, bot choices, cost, effect values, crossing flag and tint. The fingerprint describes definitions. It does not hash the mesh payload or prove what code a peer is running.

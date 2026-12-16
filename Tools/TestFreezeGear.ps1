@@ -2,6 +2,8 @@
 # Three real client processes are required for a freeze with a living rescuer.
 # Inspect registered components, optionally with offscreen D3D12 clients.
 # Neither path requests screenshots. The dedicated server stays headless.
+# -Motion exercises the blue player after travel. Only in null RHI, the two
+# observers force the moving mesh to refresh bones without a rendering pass.
 [CmdletBinding()]
 param(
     [ValidateSet('FREEZE','INSTAFREEZE')][ValidateNotNullOrEmpty()][string[]]$Modes=@('FREEZE','INSTAFREEZE'),
@@ -9,6 +11,7 @@ param(
     [ValidateRange(80,360)][int]$TimeoutSeconds=155,
     [switch]$Delayed,
     [switch]$Render,
+    [switch]$Motion,
     [ValidatePattern('^[0-9]{8}-[0-9]{6}-[0-9]+\z')][string]$ReviewRun
 )
 $ErrorActionPreference='Stop'
@@ -55,6 +58,7 @@ function Invoke-IceRoom([string]$Mode,[string]$Dir){
                 $options+=@('-RenderOffscreen','-d3d12','-windowed','-ForceRes','-ResX=960','-ResY=540')
             }else{$options+=@('-nullrhi','-NoShaderCompile')}
             if($Delayed){$options+=@('-PktLag=60','-PktLagVariance=20','-PktLoss=2')}
+            if($Motion){$options+='-FreezeGearMotion'}
             $start=[Diagnostics.ProcessStartInfo]::new($exe)
             $start.WorkingDirectory=$root
             $start.UseShellExecute=$false
@@ -87,6 +91,7 @@ function Invoke-IceRoom([string]$Mode,[string]$Dir){
         # A file only releases the next input. Never set the match timer,
         # votes, inventory, thaw progress, winner or travel URL from the test.
         $gates=@('waiting-1','live-1','frozen-1','thawed-1','waiting-2','live-2')
+        if($Motion){$gates+='motion-2'}
         $gate=0
         while($children|Where-Object {!$_.HasExited}){
             if($clock.Elapsed.TotalSeconds -gt $TimeoutSeconds){throw "Timeout at gate $gate in $Dir"}
@@ -123,6 +128,49 @@ function Invoke-IceRoom([string]$Mode,[string]$Dir){
             if(!$child.HasExited){$child.Kill($true);$null=$child.WaitForExit(5000)}
             $child.Dispose()
         }
+    }
+}
+
+function Confirm-IceMotion([string]$Dir,[int]$Actor,[int]$Owner){
+    $number=[cultureinfo]::InvariantCulture
+    $pattern='ICEMOVE summary role=(\d) actor=(\d+) owner=(\d) frames=(\d+) forward=([\d.]+) lateral=([\d.]+) height=([\d.]+) yaw=([\d.]+) world=([\d.]+) pose=([\d.]+) changes=(\d+) error=([\d.]+) angle=([\d.]+) phases=(\d+,\d+,\d+,\d+,\d+,\d+)'
+    foreach($index in 0..3){
+        $log="$Dir\$($roles[$index])\Game.log"
+        $text=Get-Content -LiteralPath $log -Raw
+        $rows=[regex]::Matches($text,$pattern)
+        $local=[int]($index -eq $Owner)
+        if($rows.Count -ne 1 -or !$text.Contains('-FreezeGearMotion') -or
+           $rows[0].Index -le $text.IndexOf("ICEGEAR live room=2 role=$index ") -or
+           $rows[0].Index -ge $text.IndexOf("ICEGEAR motion room=2 role=$index actor=$Actor")){
+            throw "Missing second-room motion report in $log"
+        }
+        $g=$rows[0].Groups
+        $values=foreach($field in 1..13){[double]::Parse($g[$field].Value,$number)}
+        $peer,$id,$ownerBit,$frames,$forward,$side,$height,$yaw,$span,$pose,$changes,$errorCm,$angle=$values
+        $phases=[int[]]$g[14].Value.Split(',')
+        if($peer -ne $index -or $id -ne $Actor -or $ownerBit -ne $local -or
+           $forward -lt 150 -or $side -lt 85 -or $height -lt 60 -or $yaw -lt 25 -or
+           $phases[0] -lt 3 -or $phases[1] -lt 3 -or $phases[2] -lt 2 -or $phases[3] -lt 2 -or
+           $phases[4] -lt 3 -or $phases[5] -lt 3){throw "Incomplete movement in $log"}
+        if(!$index){
+            if($span -or $changes -or $text.Contains('ICEMOVE sample ')){throw 'Server measured a cosmetic attachment'}
+            continue
+        }
+        $refresh=[int](!$Render -and !$local)
+        if(!$text.Contains("ICEMOVE start role=$index actor=$Actor owner=$local refresh=$refresh") -or
+           $span -lt 150 -or $errorCm -gt 1 -or $angle -gt 1 -or (!$local -and ($changes -lt 8 -or $pose -lt 2))){
+            throw "Stale hand pose or attachment drift in $log"
+        }
+        $samples=[regex]::Matches($text,"ICEMOVE sample role=$index actor=$Actor stage=(\w+) frame=(\d+) hand=[^\r\n]+ pose=[^\r\n]+ expected=[^\r\n]+ actual=[^\r\n]+")
+        $order=foreach($sample in $samples){$sample.Groups[1].Value}
+        if(($order -join ',') -cne 'idle,forward,lateral,rise,fall,landed,turn'){throw "Missing pose phase in $log"}
+        $prior=0
+        foreach($sample in $samples){
+            $frame=[int]$sample.Groups[2].Value
+            if($frame -le $prior -or $frame -gt $frames){throw "Unordered pose samples in $log"}
+            $prior=$frame
+        }
+        Write-Host "$($roles[$index]) observed actor $Actor, $frames frames, pose span $pose cm, max error $errorCm cm / $angle deg"
     }
 }
 
@@ -213,6 +261,13 @@ function Confirm-IceRoom([string]$Mode,[string]$Dir){
         $events=@($rows|Where-Object {$_.event -match '^(objective\.|score\.|round\.win|impact\.damage|gear\.use)'})
         if($room -eq '2'){
             if($events.Count){throw "Unexpected carry-over in $stream"}
+            if($Motion -or $server.Contains('-FreezeGearMotion')){
+                $blue=@($joined|Where-Object value -eq 1)
+                if($blue.Count -ne 1){throw 'Expected exactly one moving blue player'}
+                $owner=1+[array]::IndexOf($actors,[int]$blue[0].actor)
+                if(!$owner){throw 'Moving player missing from the rematch roster'}
+                Confirm-IceMotion $Dir $blue[0].actor $owner
+            }
             continue
         }
         $damage=if($Mode -eq 'FREEZE'){'36,36,28,100,100'}else{'100,100,100'}

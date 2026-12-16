@@ -8,6 +8,7 @@
 #include "Components/StaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
 #include "GameFramework/PlayerController.h"
+#include "InputKeyEventArgs.h"
 #include "Misc/Paths.h"
 #include "ProceduralMeshComponent.h"
 #include "UObject/Package.h"
@@ -112,11 +113,120 @@ struct FPresentation
     }
 };
 
+// Exercise the solo blue player in room two. Both red spawns already face
+// that player across the open lane. Only the owner supplies game input.
+struct FMotion
+{
+    float Age=0;
+    int32 Frames=0,Advance=0,Strafe=0,Rise=0,Fall=0,Land=0,Turn=0,PoseFrames=0;
+    double Forward=0,Side=0,Height=0,Yaw=0,WorldSpan=0,PoseSpan=0,Error=0,Angle=0;
+    FVector Initial[3]={},FirstHand={},FirstPose={},LastPose={};
+    FTransform Mount;
+    double StartYaw=0;
+    bool W=false,D=false,Jump=false,Finished=false;
+
+    const TCHAR* Sample(float Dt,int32 Role,AArenaRunner* Me,AArenaRunner* const* Runners,FPresentation* Visual,bool Instant)
+    {
+        if(Finished) return nullptr;
+        int32 Mover=INDEX_NONE;
+        for(int32 I=0;I<3;++I) if(Runners[I]->Scorecard()->Team==1){
+            if(Mover!=INDEX_NONE) return TEXT("multiple blue contestants");
+            Mover=I;
+        }
+        if(Mover==INDEX_NONE) return TEXT("missing blue contestant");
+        auto* P=Runners[Mover];
+        const bool Local=Me==P;
+        const int32 Id=P->Scorecard()->GetPlayerId();
+        auto* Rig=P->GetMesh();
+        auto& Model=Visual[Mover];
+        if(!Frames){
+            for(int32 I=0;I<3;++I) Initial[I]=Runners[I]->GetActorLocation();
+            StartYaw=P->GetActorRotation().Yaw;
+            if(Me){
+                if(!Model.Grip.IsValid()) return TEXT("initial grip");
+                Mount=Model.Grip->GetRelativeTransform();
+                const bool Refresh=!Local && FParse::Param(FCommandLine::Get(),TEXT("nullrhi"));
+                // Headless clients never submit a mesh to the renderer.
+                // Only keep their remote animation evaluation running.
+                if(Refresh) Rig->VisibilityBasedAnimTickOption=EVisibilityBasedAnimTickOption::AlwaysTickPoseAndRefreshBones;
+                UE_LOG(LogTemp,Display,TEXT("ICEMOVE start role=%d actor=%d owner=%d refresh=%d"),Role,Id,int32(Local),int32(Refresh));
+            }
+        }
+        Age+=Dt;
+        ++Frames;
+        for(int32 I=0;I<3;++I){
+            if(I!=Mover && FVector::Dist2D(Runners[I]->GetActorLocation(),Initial[I])>3.) return TEXT("observer moved");
+            if(const auto* Why=Visual[I].Check(*Runners[I],Instant,!Me,Me==Runners[I],true,0)) return Why;
+        }
+        const FVector At=P->GetActorLocation(),Delta=At-Initial[Mover],V=P->GetVelocity();
+        const double Facing=FMath::Abs(FMath::FindDeltaAngleDegrees(StartYaw,P->GetActorRotation().Yaw));
+        Forward=FMath::Max(Forward,-Delta.X);
+        Side=FMath::Max(Side,FMath::Abs(Delta.Y));
+        Height=FMath::Max(Height,Delta.Z);
+        Yaw=FMath::Max(Yaw,Facing);
+        if(Local){
+            auto* PC=CastChecked<APlayerController>(Me->GetController());
+            const auto Device=FInputDeviceId::CreateFromInternalId(0);
+            auto Key=[&](FKey K,bool& Down,float Begin,float End){
+                const bool Active=Age>=Begin && Age<End;
+                if(Down==Active) return;
+                Down=Active;
+                PC->InputKey(FInputKeyEventArgs(nullptr,Device,K,Down?IE_Pressed:IE_Released,
+                    Down?1.f:0.f,false,FPlatformTime::Cycles64()));
+            };
+            Key(EKeys::W,W,.35f,.76f);
+            Key(EKeys::D,D,1.25f,1.54f);
+            Key(EKeys::SpaceBar,Jump,2.05f,2.17f);
+            if(Age>=2.95f && Age<3.95f && Facing<38.)
+                PC->InputKey(FInputKeyEventArgs(nullptr,Device,EKeys::MouseX,6.f,Dt,1,FPlatformTime::Cycles64()));
+        }
+        const TCHAR* Stage=Frames==1?TEXT("idle"):nullptr;
+        if(V.X < -200 && ++Advance==3) Stage=TEXT("forward");
+        if(FMath::Abs(V.Y)>200 && ++Strafe==3) Stage=TEXT("lateral");
+        if(Delta.Z>10 && V.Z>60 && ++Rise==2) Stage=TEXT("rise");
+        if(Rise && Delta.Z>10 && V.Z < -60 && ++Fall==2) Stage=TEXT("fall");
+        if(Fall && Delta.Z<4 && FMath::Abs(V.Z)<5 && ++Land==3) Stage=TEXT("landed");
+        if(Facing>25 && ++Turn==3) Stage=TEXT("turn");
+        if(Me){
+            // Compare against the original grip offset, not an offset read back
+            // from the moving part. Also measure the collector itself.
+            const FTransform Hand=Rig->GetSocketTransform(TEXT("hand_r"));
+            const FVector Pose=Rig->GetSocketTransform(TEXT("hand_r"),RTS_Component).GetLocation();
+            const FTransform Expected=Mount*Hand;
+            const FTransform Item=Model.Held->GetComponentTransform();
+            if(!Expected.IsValid() || !Item.IsValid() || Pose.ContainsNaN()) return TEXT("invalid moving transform");
+            if(Frames==1){FirstHand=Hand.GetLocation();FirstPose=LastPose=Pose;}
+            WorldSpan=FMath::Max(WorldSpan,FVector::Dist(FirstHand,Hand.GetLocation()));
+            PoseSpan=FMath::Max(PoseSpan,FVector::Dist(FirstPose,Pose));
+            if(FVector::Dist(LastPose,Pose)>.05) ++PoseFrames;
+            LastPose=Pose;
+            Error=FMath::Max(Error,FVector::Dist(Expected.GetLocation(),Item.GetLocation()));
+            Angle=FMath::Max(Angle,FMath::RadiansToDegrees(Expected.GetRotation().AngularDistance(Item.GetRotation())));
+            if(Stage) UE_LOG(LogTemp,Display,TEXT("ICEMOVE sample role=%d actor=%d stage=%s frame=%d hand=%s pose=%s expected=%s actual=%s"),
+                Role,Id,Stage,Frames,*Hand.GetLocation().ToString(),*Pose.ToString(),*Expected.GetLocation().ToString(),*Item.GetLocation().ToString());
+        }
+        if(Age<4.55f) return nullptr;
+        UE_LOG(LogTemp,Display,TEXT("ICEMOVE summary role=%d actor=%d owner=%d frames=%d forward=%.2f lateral=%.2f height=%.2f yaw=%.2f world=%.2f pose=%.2f changes=%d error=%.4f angle=%.4f phases=%d,%d,%d,%d,%d,%d"),
+            Role,Id,int32(Local),Frames,Forward,Side,Height,Yaw,WorldSpan,PoseSpan,PoseFrames,Error,Angle,Advance,Strafe,Rise,Fall,Land,Turn);
+        if(Advance<3 || Strafe<3 || Rise<2 || Fall<2 || Land<3 || Turn<3 ||
+           Forward<150 || Side<85 || Height<60 || Yaw<25) return TEXT("incomplete movement");
+        if(Me && (WorldSpan<150 || Error>1. || Angle>1.)) return TEXT("moving alignment");
+        // The owner's hidden mannequin has a fixed rest pose. The observers
+        // see the animated Rook, so world-space translation alone is not enough.
+        if(Me && !Local && (PoseFrames<8 || PoseSpan<2.)) return TEXT("static observer hand");
+        UE_LOG(LogTemp,Display,TEXT("ICEGEAR motion room=2 role=%d actor=%d"),Role,Id);
+        Finished=true;
+        return nullptr;
+    }
+};
+
 enum EStep { Lobby, Start, Playing, Frozen, Rescuing, Thawed, Finished, Travel, Done };
 struct FProof
 {
     TWeakObjectPtr<AArenaState> World;
     FPresentation Visual[3];
+    FMotion Motion;
+    bool CheckMotion=false;
     FString Sync;
     int32 Role=-1,Room=0;
     EStep Step=Lobby;
@@ -138,6 +248,7 @@ struct FProof
         };
         if(World.Get()!=&S){
             if(!Room){
+                CheckMotion=FParse::Param(FCommandLine::Get(),TEXT("FreezeGearMotion"));
                 if(!FParse::Value(FCommandLine::Get(),TEXT("ReplayRole="),Role) || Role<0 || Role>3 ||
                    (Role==0)!=(Mode!=nullptr) || !FParse::Value(FCommandLine::Get(),TEXT("ReplaySync="),Sync) ||
                    !FPaths::DirectoryExists(Sync)) return Fail(TEXT("arguments"));
@@ -156,7 +267,7 @@ struct FProof
         }
         if((Age+=Dt)>65.f) return Fail(TEXT("timeout"));
         if(Step==Travel) return;
-        if(Room==2 && Step==Playing && Released(TEXT("live"))){
+        if(Room==2 && Step==Playing && (CheckMotion?Released(TEXT("motion")):Released(TEXT("live")))){
             if(Mode && (Stable+=Dt)<1.f) return;
             UE_LOG(LogTemp,Display,TEXT("ICEGEAR passed role=%d rounds=2"),Role);
             Step=Done;
@@ -232,7 +343,14 @@ struct FProof
             if(Ready!=3 || (Me && (!Voted || Me->bFrontFocus))) return Fail(TEXT("missing ready votes"));
             return Record(TEXT("live"),Playing,true);
         }
-        if(Room==2 || S.bLobbyOpen) return;
+        if(Room==2){
+            if(CheckMotion && Released(TEXT("live"))){
+                if(!Clean) return Fail(TEXT("unexpected match change during motion"));
+                if(const auto* Why=Motion.Sample(Dt,Role,Me,Runners,Visual,Instant)) return Fail(Why);
+            }
+            return;
+        }
+        if(S.bLobbyOpen) return;
         if(Step==Playing){
             if(Mode && Released(TEXT("live")) && S.Elapsed>=1.6f && !A->Frozen){
                 // Same clear lane as TestIceRound. Isolate the rescuer until
