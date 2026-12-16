@@ -1,6 +1,8 @@
 #include "ArenaMode.h"
 
 #if WITH_EDITOR && WITH_DEV_AUTOMATION_TESTS
+#include "ArenaCatalog.h"
+#include "ArenaGear.h"
 #include "Camera/CameraComponent.h"
 #include "Camera/PlayerCameraManager.h"
 #include "Components/DirectionalLightComponent.h"
@@ -12,10 +14,12 @@
 #include "Engine/World.h"
 #include "GameFramework/HUD.h"
 #include "GameFramework/PlayerController.h"
+#include "InputKeyEventArgs.h"
 #include "Misc/AutomationTest.h"
 #include "ProceduralMeshComponent.h"
 #include "StaticMeshResources.h"
 #include "UnrealClient.h"
+#include "UObject/Package.h"
 
 namespace ArenaClearance
 {
@@ -82,15 +86,54 @@ class FRun final : public IAutomationLatentCommand
     TWeakObjectPtr<AArenaRunner> Subject;
     FReadback Pixels;
     FDelegateHandle Capture;
-    int32 Case=0,Phase=0,Wait=0;
+    int32 Case=0,Phase=0,Wait=0,PickFrames=0,Failures=0;
+    TArray<uint8> Slots;
+    FKey Held;
     bool Outside=false;
-    const FSite& Site() const {return Sites[(Outside?2:0)+(Case/6)%2];}
-    int32 Fov() const {constexpr int32 Fovs[]={80,106,125};return Fovs[Case%3];}
-    bool Reduced() const {return (Case/3)%2!=0;}
-    bool Competitive() const {return Case>=12;}
+    // No mask = the original exhaustive Pulse run. Explicit batches pair
+    // both FOV endpoints with both sites and both visual presets per item.
+    int32 Pose() const {
+        constexpr int32 Selected[]={0,8,17,21};
+        return Slots.IsEmpty()?Case:Selected[Case%4];
+    }
+    uint8 Slot() const {return Slots.IsEmpty()?0:Slots[Case/4];}
+    const FSite& Site() const {return Sites[(Outside?2:0)+(Pose()/6)%2];}
+    int32 Fov() const {constexpr int32 Fovs[]={80,106,125};return Fovs[Pose()%3];}
+    bool Reduced() const {return (Pose()/3)%2!=0;}
+    bool Competitive() const {return Pose()>=12;}
     bool Fail(const TCHAR* Message){
-        Test.AddError(FString::Printf(TEXT("Gear clearance %s case %d shot %d: %s"),Site().Name,Case,Phase,Message));
+        Test.AddError(FString::Printf(TEXT("Gear clearance %s slot %d case %d shot %d: %s"),Site().Name,Slot()+1,Case,Phase,Message));
         return true;
+    }
+
+    // Only move the player. The practice pickup pool grants ownership, and
+    // the controller sends the same selection through the normal input path.
+    void Select(AArenaRunner& P,APlayerController& PC,AArenaState& S,UArenaGear& Gear)
+    {
+        auto Key=[&PC](FKey K,bool Down){
+            PC.InputKey(FInputKeyEventArgs(nullptr,FInputDeviceId::CreateFromInternalId(0),K,
+                Down?IE_Pressed:IE_Released,Down?1.f:0.f,false,FPlatformTime::Cycles64()));
+        };
+        if(Held.IsValid()){Key(Held,false);Held=FKey();}
+        if(Gear.DisplaySlot()==Slot() && Gear.ConfirmedSlot()==Slot()){
+            P.SetActorTickEnabled(false);
+            PickFrames=0;
+            return;
+        }
+        if(++PickFrames==1){
+            P.SetActorTickEnabled(true);
+            P.bCleanView=false;
+            P.GetCharacterMovement()->StopMovementImmediately();
+            if(Slot() && Gear.Charges(Slot())==0)
+                P.SetActorLocation(ArenaGear::Point(S.Layout,Slot()-1)+FVector(0,0,14),false,nullptr,ETeleportType::TeleportPhysics);
+            return;
+        }
+        if(Gear.Charges(Slot())==0 || PickFrames%8!=2) return;
+        const FKey Keys[]={EKeys::One,EKeys::Two,EKeys::Three,EKeys::Four,EKeys::Five,
+            EKeys::Six,EKeys::Seven,EKeys::Eight,EKeys::Nine};
+        static_assert(UE_ARRAY_COUNT(Keys)==ArenaCatalog::Size);
+        Held=P.Bindings.Key(Keys[Slot()]);
+        Key(Held,true);
     }
 
     const TCHAR* Check(AArenaRunner& P,APlayerController& PC,AArenaState& S)
@@ -109,10 +152,10 @@ class FRun final : public IAutomationLatentCommand
         };
         const FVector Front=View.Rotation.Vector(),Side=View.Rotation.RotateVector(FVector::RightVector);
         const double Wall=Distance(Front),Ceiling=Distance(FVector::UpVector);
-        const bool Corner=!Outside && (Case/6)%2;
+        const bool Corner=!Outside && (Pose()/6)%2;
         const double Right=Corner?Distance(Side):DBL_MAX;
         if(FMath::Abs(Wall-36.)>1. || (Corner && FMath::Abs(Right-36.)>1.)) return TEXT("missing nearby wall");
-        const bool Sun=Outside && (Case/6)%2==0;
+        const bool Sun=Outside && (Pose()/6)%2==0;
         if(!Sun && (Ceiling<90. || Ceiling>130.)) return TEXT("missing low ceiling");
         if(Outside){
             const auto* Light=S.FindComponentByClass<UDirectionalLightComponent>();
@@ -155,8 +198,9 @@ class FRun final : public IAutomationLatentCommand
             const auto& Transform=Part->GetComponentTransform();
             if(auto* Shell=Cast<UStaticMeshComponent>(Part)){
                 UStaticMesh* Mesh=Shell->GetStaticMesh();
-                if(!Mesh || Mesh->GetFName()!=TEXT("SM_Pulse") || !Mesh->GetRenderData() ||
-                   Mesh->GetRenderData()->LODResources.IsEmpty()) return TEXT("starter shell");
+                if(!Mesh || Mesh->GetOutermost()->GetName()!=ArenaCatalog::Base[Slot()].Collector ||
+                   Shell->GetMaterialIndex(TEXT("Ion"))==INDEX_NONE || !Mesh->GetRenderData() ||
+                   Mesh->GetRenderData()->LODResources.IsEmpty()) return TEXT("missing or incorrect collector shell");
                 ++Shells;
                 const auto& Positions=Mesh->GetRenderData()->LODResources[0].VertexBuffers.PositionVertexBuffer;
                 if(!Positions.GetVertexData() || !Positions.GetNumVertices()) return TEXT("missing shell vertices");
@@ -180,7 +224,9 @@ class FRun final : public IAutomationLatentCommand
     }
 
 public:
-    FRun(FAutomationTestBase& InTest,AArenaRunner& P,bool Outdoor):Test(InTest),Subject(&P),Outside(Outdoor){}
+    FRun(FAutomationTestBase& InTest,AArenaRunner& P,bool Outdoor,int32 Mask):Test(InTest),Subject(&P),Outside(Outdoor){
+        for(uint8 I=0;I<ArenaCatalog::Size;++I) if(Mask&(1<<I)) Slots.Add(I);
+    }
     ~FRun() override{
         if(Capture.IsValid()) UGameViewportClient::OnScreenshotCaptured().Remove(Capture);
     }
@@ -202,19 +248,38 @@ public:
         if(!Pixels.Shot[Phase].IsEmpty()){
             if(++Phase==3){
                 const bool Pass=Pixels.Compare();
-                UE_LOG(LogTemp,Display,TEXT("GEAR_CLEAR site=%s size=%dx%d fov=%d competitive=%d reduced=%d near=%.2f gap=%.2f coverage=%d core=%d charge=%d spread=%d reticle=%d pass=%d"),
+                const FString Item=Slots.IsEmpty()?FString():FString::Printf(TEXT(" slot=%d item=%s"),Slot()+1,ArenaCatalog::Base[Slot()].Label);
+                UE_LOG(LogTemp,Display,TEXT("GEAR_CLEAR site=%s size=%dx%d fov=%d competitive=%d reduced=%d near=%.2f gap=%.2f coverage=%d core=%d charge=%d spread=%d reticle=%d pass=%d%s"),
                     Site().Name,Pixels.W,Pixels.H,Fov(),int32(Competitive()),int32(Reduced()),Pixels.Near,Pixels.Gap,
-                    Pixels.Coverage,Pixels.Core,Pixels.Charge,Pixels.Spread,Pixels.Reticle,int32(Pass));
-                if(!Pass) return Fail(TEXT("surface, recharge or reticle comparison"));
-                if(++Case==24) return true;
+                    Pixels.Coverage,Pixels.Core,Pixels.Charge,Pixels.Spread,Pixels.Reticle,int32(Pass),*Item);
+                if(!Pass){
+                    if(Slots.IsEmpty()) return Fail(TEXT("surface, recharge or reticle comparison"));
+                    ++Failures;
+                }
+                if(++Case==(Slots.IsEmpty()?24:Slots.Num()*4)){
+                    if(Failures) Test.AddError(FString::Printf(TEXT("Failed %d rendered gear comparisons. See GEAR_CLEAR pass=0."),Failures));
+                    return true;
+                }
                 Pixels=FReadback{};
                 Phase=0;
             }
             Wait=0;
         }
+        if(!Slots.IsEmpty()){
+            auto* Gear=P->FindComponentByClass<UArenaGear>();
+            if(!Gear || !S->Rules.AllowsSlot(Slot())) return Fail(TEXT("unavailable inventory"));
+            if(!Wait && !Phase && Case%4==0){
+                Select(*P,*PC,*S,*Gear);
+                if(PickFrames>=120) return Fail(TEXT("pickup or equipped slot timed out"));
+                if(PickFrames) return false;
+            }
+            const int32 Max=ArenaCatalog::Base[Slot()].MaxCharge;
+            if(Gear->DisplaySlot()!=Slot() || Gear->ConfirmedSlot()!=Slot() || Gear->Charges(Slot())!=(Max?Max:-1))
+                return Fail(TEXT("inventory or selected slot changed"));
+        }
         if(!Wait){
             if(!Phase){
-                if(Case==0 || Case==12) P->ApplyGraphics(Competitive());
+                if(Slots.IsEmpty()?(Case==0 || Case==12):Case%2==0) P->ApplyGraphics(Competitive());
                 P->bCompetitive=Competitive();
                 P->bReduced=Reduced();
                 P->EffectsPreset=Reduced()?0:1;
@@ -260,7 +325,13 @@ bool FArenaGearClearance::RunTest(const FString&)
         AddError(TEXT("Expected isolated offscreen Pump House or Spillway practice"));
         return false;
     }
-    ADD_LATENT_AUTOMATION_COMMAND(ArenaClearance::FRun(*this,*P,S->Layout=="Spillway"));
+    int32 Mask=0;
+    if(FParse::Value(FCommandLine::Get(),TEXT("ClearanceMask="),Mask) &&
+       (Mask<=0 || Mask>=(1<<ArenaCatalog::Size))){
+        AddError(TEXT("Invalid clearance item mask"));
+        return false;
+    }
+    ADD_LATENT_AUTOMATION_COMMAND(ArenaClearance::FRun(*this,*P,S->Layout=="Spillway",Mask));
     return true;
 }
 #endif
