@@ -123,9 +123,10 @@ void AArenaMode::Award(AArenaRunner* P)
     if(Match->Playlist=="TDM") ScoreTeam(P);
     if(!Match->TeamGame() && Card->Frags>=Match->Rules.Goal){
         Match->Winner=Card->GetPlayerId();
+        Match->ForceNetUpdate();
         Record(TEXT("round.win"),P,Card->Frags);
         OnRoundComplete();
-    }
+    }else if(!Match->TeamGame() && Match->Overtime) ResolveDeadline(Card->GetPlayerId());
 }
 
 void AArenaMode::HurtPlayer(AArenaRunner* P,int32 Damage,AArenaRunner* Attacker)

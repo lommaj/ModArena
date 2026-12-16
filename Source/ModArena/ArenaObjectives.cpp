@@ -116,18 +116,8 @@ void AArenaMode::UpdateObjectives(float Dt)
         }
     }
     if(Match->Flags.Num()!=2) return;
-    if(Match->TimeLimit>0 && Match->Elapsed>=Match->TimeLimit && !Match->Overtime && Match->Winner<0){
-        if(Match->TeamScores.X==Match->TeamScores.Y){
-            Match->Overtime=true;
-            Record(TEXT("round.overtime"));
-        }else{
-            Match->Winner=Match->TeamScores.X>Match->TeamScores.Y?0:1;
-            Record(TEXT("round.win"),nullptr,FMath::Max(Match->TeamScores.X,Match->TeamScores.Y));
-            OnRoundComplete();
-            Match->ForceNetUpdate();
-            return;
-        }
-    }
+    ResolveDeadline();
+    if(Match->Winner>=0) return;
     for(int32 T=0;T<2;++T){
         auto& Flag=Match->Flags[T];
         if(Flag.ReturnAt>0 && Match->Elapsed>=Flag.ReturnAt){

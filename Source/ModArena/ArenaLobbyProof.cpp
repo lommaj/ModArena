@@ -12,6 +12,10 @@ namespace ArenaLoadoutProof { void Check(AArenaState& S,float Dt); }
 
 void AArenaMode::CheckLobby(float Dt)
 {
+    FString DeadlineCase;
+    if(FParse::Value(FCommandLine::Get(),TEXT("DeadlineProof="),DeadlineCase)){
+        CheckDeadline(DeadlineCase);return;
+    }
     if(FParse::Param(FCommandLine::Get(),TEXT("LoadoutProof"))){
         ArenaLoadoutProof::Check(*Match,Dt); return;
     }

@@ -8,7 +8,7 @@
 
 void AArenaMode::BotContact(int32 Index,AArenaRunner* P,int32 Amount)
 {
-    if(!P || P->Health<=0 || !Stats.IsValidIndex(Index)) return;
+    if(!P || P->Health<=0 || Match->Winner>=0 || !Stats.IsValidIndex(Index)) return;
     HurtPlayer(P,Amount);
     if(P->Health>0 || !Match->BotCards.IsValidIndex(Index)) return;
     const int32 Frags=++Match->BotCards[Index].X;
@@ -16,9 +16,10 @@ void AArenaMode::BotContact(int32 Index,AArenaRunner* P,int32 Amount)
     Record(TEXT("score.frags"),nullptr,Frags,Id);
     if(Frags>=Match->Rules.Goal){
         Match->Winner=Id;
+        Match->ForceNetUpdate();
         Record(TEXT("round.win"),nullptr,Frags,Id);
         OnRoundComplete();
-    }
+    }else if(Match->Overtime) ResolveDeadline(Id);
 }
 
 void AArenaMode::RestartDeathmatch()
@@ -28,6 +29,7 @@ void AArenaMode::RestartDeathmatch()
     ResultsDelay=ResultsTime=PickupTime=PaneReset=NextSnapshot=0;
     Match->Winner=-1;
     Match->Elapsed=0;
+    Match->Overtime=false;
     Match->Warmup=bNetProof?0.f:2.f;
     Match->PickupAvailable=true;
     Match->Notice.Reset();

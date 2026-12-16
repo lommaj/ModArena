@@ -87,7 +87,7 @@ TArray<FOption> Rows(const AArenaRunner* H)
         if(M!=6 && M!=7) Add(Arena,TEXT("Arena"),Layouts[H->ChoiceMap],true);
         if(M<3) Add(Profile,TEXT("Rules"),G && !G->LobbyProfile.IsEmpty()?G->LobbyProfile:H->ChoiceRules?FString(TEXT("Orbit")):FString(TEXT("Foundry")),true);
         if(M!=4 && M!=5 && M!=6){
-            Add(Score,M==2 || M==8?TEXT("Capture limit"):TEXT("Frag limit"),Goals[H->GoalChoice],true);
+            Add(Score,M==2 || M==8?TEXT("Capture limit"):M==7?TEXT("Point limit"):TEXT("Frag limit"),Goals[H->GoalChoice],true);
             Add(Clock,TEXT("Time limit"),Times[H->TimeChoice],true);
         }
         Add(Switches,TEXT("Gameplay switches"),TEXT("G"));
@@ -133,7 +133,7 @@ TArray<FOption> Rows(const AArenaRunner* H)
             if(M!=6 && M!=7) Add(RoomMap,TEXT("Next arena"),Layouts[H->ChoiceMap],true);
             if(M!=6 && M!=7) Add(ApplyRoom,TEXT("Apply and reopen room"),H->PendingRoomChanges()?TEXT("NEW VOTE"):TEXT("UNCHANGED"));
             if(M!=4 && M!=5 && M!=6 && M!=7){
-                Add(Score,M==2 || M==8?TEXT("Capture limit"):TEXT("Frag limit"),Goals[H->GoalChoice],true);
+                Add(Score,M==2 || M==8?TEXT("Capture limit"):M==7?TEXT("Point limit"):TEXT("Frag limit"),Goals[H->GoalChoice],true);
                 Add(Clock,TEXT("Time limit"),Times[H->TimeChoice],true);
             }
             const auto* S=H->GetWorld()->GetGameState<AArenaState>();

@@ -348,26 +348,8 @@ void AArenaMode::Tick(float Dt)
         return;
     }
     Match->Elapsed+=Dt;
-    if(Match->TimeLimit>0 && Match->Elapsed>=Match->TimeLimit && Match->Flags.IsEmpty() && Match->bFromLobby){
-        int32 Best=-1,Top=-1,Count=0;
-        auto Include=[&](int32 Id,int32 Score){
-            if(Score>Best){Best=Score; Top=Id; Count=1;}
-            else if(Score==Best) ++Count;
-        };
-        if(Match->TeamGame()){
-            Include(0,Match->TeamScores.X); Include(1,Match->TeamScores.Y);
-        }else{
-            for(AArenaRunner* P:Players) if(auto* C=P->Scorecard()) Include(C->GetPlayerId(),C->Frags);
-            for(int I=0;I<Match->BotCards.Num();++I) Include(AArenaState::BotId(I),Match->BotCards[I].X);
-        }
-        if(Count==1 && Top>=0){
-            Match->Winner=Top; Match->ForceNetUpdate();
-            Record(TEXT("round.win"),nullptr,Best,Top);
-            OnRoundComplete();
-            return;
-        }
-        Match->Overtime=true;
-    }
+    ResolveDeadline();
+    if(Match->Winner>=0) return;
     if(GetNetMode()==NM_Standalone && !Match->FreeRun && Match->TeamGame()) UpdateTeamBots(Dt);
     AdvanceMode(Dt);
     if(Match->FreezeGame()) UpdateFrozen(Dt);

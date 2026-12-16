@@ -349,6 +349,7 @@ public:
     void TickDedicatedLobby(float Dt);
 #if WITH_EDITOR
     void CheckDedicatedReplay(float Dt);
+    void CheckDeadline(const FString& Case);
 #endif
     void ReadHostedSettings();
     void CheckHostedCountdown();
@@ -361,6 +362,7 @@ public:
     void ResetRunner(AArenaRunner* Player);
     void HurtPlayer(AArenaRunner* Player,int32 Amount,AArenaRunner* Attacker=nullptr);
     void Award(AArenaRunner* Player);
+    void ResolveDeadline(int32 Scorer=-1);
     virtual int32 PointsForFrag(AArenaRunner* Player) const { return 1; }
     UPROPERTY() TArray<TObjectPtr<AArenaRunner>> Players;
     bool bNetProof=false, bStress=false;

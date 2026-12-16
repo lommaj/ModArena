@@ -63,7 +63,8 @@ void AArenaHUD::DrawHUD()
         }
     }
     else if(State->FreeRun) Label(TEXT("FREE RUN"),W-163*S,39*S,1.2f,Ice,true);
-    else Label(FString::Printf(TEXT("%02d / %02d    FRAGS     %02d  DOWN"),Hero->Scorecard()->Frags,State->Rules.Goal,Hero->Scorecard()->Deaths),W-163*S,39*S,1.2f,White,true);
+    else Label(FString::Printf(TEXT("%02d / %02d    %s     %02d  DOWN"),Hero->Scorecard()->Frags,State->Rules.Goal,
+        State->Rules.Title=="SURGE"?TEXT("PTS"):TEXT("FRAGS"),Hero->Scorecard()->Deaths),W-163*S,39*S,1.2f,White,true);
     DrawRect(Ink,24*S,H-108*S,268*S,84*S);
     Label(FString::FromInt(Hero->Health),42*S,H-105*S,3.25f,White);
     Label(TEXT("VITALS"),170*S,H-84*S,1.1f,Ice);
@@ -89,9 +90,18 @@ void AArenaHUD::DrawHUD()
         DrawRect(Ink,X-331*S,H-137*S,662*S,40*S);
         Label(TEXT("WASD MOVE    SPACE HOP    LMB PULSE    RMB BURST    ESC MENU"),X,H-126*S,1.16f,White,true);
     }
-    if(State->TimeLimit>0 && State->Winner<0 && !Hero->bListingMissing){
+    if(State->Winner<0 && !Hero->bListingMissing && !Hero->SettingsTimer && !State->FreeRun &&
+       (State->TimeLimit>0 || State->Playlist=="CTF" || State->Playlist=="TDM")){
         const int32 Left=FMath::Max(0,State->TimeLimit-FMath::FloorToInt(State->Elapsed));
-        Label(State->Overtime?FString(TEXT("OVERTIME    /    NEXT CAPTURE WINS")):FString::Printf(TEXT("%02d:%02d"),Left/60,Left%60),X,104*S,1.18f,White,true);
+        FString Clock=State->TimeLimit>0?FString::Printf(TEXT("%02d:%02d"),Left/60,Left%60):FString(TEXT("UNTIMED"));
+        if(State->Overtime){
+            Clock=State->Playlist=="CTF"?TEXT("OVERTIME    /    NEXT CAPTURE WINS"):
+                State->Playlist=="TDM"?TEXT("OVERTIME    /    NEXT TEAM FRAG WINS"):TEXT("OVERTIME    /    TAKE THE LEAD TO WIN");
+        }else if(State->Playlist=="CTF" || State->Playlist=="TDM"){
+            Clock+=FString::Printf(TEXT("    /    FIRST TO %d %s"),State->Rules.Goal,
+                State->Playlist=="CTF"?(State->Rules.Goal==1?TEXT("CAPTURE"):TEXT("CAPTURES")):(State->Rules.Goal==1?TEXT("FRAG"):TEXT("FRAGS")));
+        }
+        Label(Clock,X,104*S,1.18f,White,true);
     }
     if(Hero->bListingMissing) Label(TEXT("HOST LISTING EXPIRED     /     L  LEAVE MATCH"),X,106*S,1.12f,Red,true);
     if(!State->Notice.IsEmpty()) Label(State->Notice,X,82*S,1.14f,Red,true);
