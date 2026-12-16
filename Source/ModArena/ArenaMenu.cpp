@@ -1,4 +1,5 @@
 #include "ArenaMode.h"
+#include "ArenaReflex.h"
 #include "Engine/Engine.h"
 #include "InputKeyEventArgs.h"
 #include "Engine/Canvas.h"
@@ -13,7 +14,8 @@ const TCHAR* Maps[]={TEXT("PumpHouse"),TEXT("Spillway"),TEXT("Foundry"),TEXT("Su
 const TCHAR* Profiles[]={TEXT("Foundry"),TEXT("Orbit"),TEXT("Surge")};
 const TCHAR* ArenaMenuSettings=TEXT("ModArena.View");
 const TCHAR* ArenaMenuLabels[]={TEXT("Resume"),TEXT("Arena"),TEXT("Rules"),TEXT("Play"),TEXT("Free run"),TEXT("Damage lab"),
-    TEXT("Camera"),TEXT("Reticle"),TEXT("Impact effects"),TEXT("Volume"),TEXT("Graphics"),TEXT("Match"),TEXT("Quit")};
+    TEXT("Camera"),TEXT("Reticle"),TEXT("Impact effects"),TEXT("Volume"),TEXT("Graphics"),TEXT("Match"),TEXT("NVIDIA Reflex"),TEXT("Quit")};
+constexpr int MainRowHeight=37;
 constexpr int ArenaMenuRowCount=UE_ARRAY_COUNT(ArenaMenuLabels);
 }
 
@@ -103,7 +105,8 @@ void AArenaRunner::SelectMenu(int32 Row,int32 Step)
     case 9: Volume=FMath::Clamp(Volume+Step*.1f,0.f,1.f); if(Volume<.01f) Volume=0; break;
     case 10: bCompetitive=!bCompetitive; ApplyGraphics(bCompetitive); break;
     case 11: ChoiceMode=(ChoiceMode+Step+7)%7; return;
-    case 12: if(GetWorld()->WorldType==EWorldType::Game) CastChecked<APlayerController>(GetController())->ConsoleCommand(TEXT("quit")); return;
+    case ArenaReflex::MenuIndex: ArenaReflex::Toggle(); return;
+    case 13: if(GetWorld()->WorldType==EWorldType::Game) CastChecked<APlayerController>(GetController())->ConsoleCommand(TEXT("quit")); return;
     default:return;
     }
     SaveSettings();
@@ -133,7 +136,7 @@ void AArenaRunner::MenuInput(APlayerController* PC)
     float X,Y;
     if(S>0 && PC->GetMousePosition(X,Y)){
         const FVector2D Here(X,Y);
-        int Row=FMath::FloorToInt(((Y-H*.5f)/S+250)/((bSessionMenu || bSwitchMenu)?44:41));
+        int Row=FMath::FloorToInt(((Y-H*.5f)/S+250)/((bSessionMenu || bSwitchMenu)?44:MainRowHeight));
         if(FMath::Abs(X-W*.5f)<=295*S && Row>=0 && Row<RowCount){
             const bool Click=Key(EKeys::LeftMouseButton) || Key(EKeys::RightMouseButton);
             if(Here!=MenuMouse || Click) MenuRow=Row;
@@ -143,7 +146,7 @@ void AArenaRunner::MenuInput(APlayerController* PC)
     }
     if(Key(EKeys::Up)) MenuRow=(MenuRow+RowCount-1)%RowCount;
     if(Key(EKeys::Down)) MenuRow=(MenuRow+1)%RowCount;
-    if(Key(EKeys::Enter) || (MenuRow>=6 && MenuRow<=11 && (Key(EKeys::Left)||Key(EKeys::Right))) ||
+    if(Key(EKeys::Enter) || (MenuRow>=6 && MenuRow<=ArenaReflex::MenuIndex && (Key(EKeys::Left)||Key(EKeys::Right))) ||
         ((bSwitchMenu || (bSessionMenu && MenuRow==5) || MenuRow==1 || MenuRow==2) && (Key(EKeys::Left)||Key(EKeys::Right))))
         SelectMenu(MenuRow,Key(EKeys::Left)?-1:1);
 }
@@ -200,13 +203,14 @@ void AArenaHUD::DrawMenu(AArenaRunner* Hero,const AArenaState* State)
         Profiles[Hero->ChoiceRules],TEXT("New round"),TEXT("No opponents"),TEXT("F2"),
         Hero->bFieldCamera?TEXT("Field"):TEXT("Clear"),Hero->bContrast?TEXT("Contrast"):TEXT("Classic"),
         Presets[Hero->EffectsPreset],FString::Printf(TEXT("%d %%"),FMath::RoundToInt(100*Hero->Volume)),
-        Hero->bCompetitive?TEXT("Competitive"):TEXT("Quality"),Hero->ChoiceRules==2?FString(TEXT("Surge")):Hero->MenuPlaylist(),TEXT("")};
+        Hero->bCompetitive?TEXT("Competitive"):TEXT("Quality"),Hero->ChoiceRules==2?FString(TEXT("Surge")):Hero->MenuPlaylist(),ArenaReflex::Label(),TEXT("")};
+    static_assert(UE_ARRAY_COUNT(Values)==ArenaMenuRowCount);
     for(int i=0;i<ArenaMenuRowCount;++i){
-        const float Top=-250+41*i;
+        const float Top=-250+MainRowHeight*i;
         bool Active=i==Hero->MenuRow;
         if(Active){
-            DrawRect({.026f,.135f,.159f,1},X-295*S,Y+Top*S,590*S,39*S);
-            DrawRect(Mint,X-295*S,Y+Top*S,4*S,39*S);
+            DrawRect({.026f,.135f,.159f,1},X-295*S,Y+Top*S,590*S,(MainRowHeight-2)*S);
+            DrawRect(Mint,X-295*S,Y+Top*S,4*S,(MainRowHeight-2)*S);
         }
         Text(ArenaMenuLabels[i],-271,Top+10,Active?Mint:Light);
         Text(Values[i],99,Top+10,Active?Mint:Grey);

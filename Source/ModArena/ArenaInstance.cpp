@@ -1,4 +1,5 @@
 #include "ArenaInstance.h"
+#include "ArenaReflex.h"
 #include "ArenaMode.h"
 #include "ModManifest.h"
 #include "Containers/Ticker.h"
@@ -19,6 +20,7 @@ bool Loopback()
 void UArenaInstance::Init()
 {
     Super::Init();
+    ArenaReflex::Initialize();
     if(Loopback()) FailureHandle=GEngine->OnNetworkFailure().AddUObject(this,&UArenaInstance::NetworkFailure);
 }
 

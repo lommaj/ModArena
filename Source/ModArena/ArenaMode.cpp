@@ -1,4 +1,5 @@
 #include "ArenaMode.h"
+#include "ArenaReflex.h"
 #include "GoreLab.h"
 #include "Animation/AnimSequence.h"
 #include "Camera/CameraComponent.h"
@@ -221,6 +222,9 @@ void AArenaMode::Tick(float Dt)
     if(!bNetProof && GetNetMode()!=NM_Standalone && HostLimit<=0 && Match->Winner>=0 &&
        Match->Playlist=="DM" && !Match->BotCards.IsEmpty() && (ResultsDelay+=Dt)>=8.f) RestartDeathmatch();
     if(Players.IsEmpty()) return;
+#if !UE_BUILD_SHIPPING && !UE_SERVER
+    if(GetNetMode()==NM_Standalone) ArenaReflex::Check(Players[0]);
+#endif
     if(TrailTime>0 && (TrailTime-=Dt)<=0 && Trail) Trail->SetVisibility(false);
     if(CourseTest && Runner){ RunCourse(Dt); return; }
     if(PhotoTest && Runner){ Survey(Dt); return; }
