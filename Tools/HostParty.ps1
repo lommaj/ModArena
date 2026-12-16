@@ -85,6 +85,8 @@ if(!$Local){
     }elseif($custom -and $custom -ne 'N'){throw 'Use Y, N or Enter.'}
 }
 if($ShowSettings){return $job}
+Write-Host 'Starting Docker and checking the game files. Cold starts can take a few minutes.'
+Write-Host 'Wait for the Windows UDP address before joining.' -ForegroundColor Yellow
 Write-Host 'On the host PC launch ModArena and select Join server > Join Docker server.'
 Write-Host 'Both players choose Ready up. The three-second countdown starts together.'
 & $server @job

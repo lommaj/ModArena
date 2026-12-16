@@ -10,7 +10,7 @@ For **SALTRUN**, the server loads Saltworks. Press **2** for Wave or **3** for P
 
 **RELAY** offers Sunlock and Cableworks. For solo practice open **Mods**, activate **Relay**, then choose a map. At a friendly spawn with full health and no flag, press **1** for Courier or **2** for Warden. Press **E** to give yourself and nearby teammates three seconds of haste or a 25-point barrier lasting up to five seconds. Both roles share a 14-second cooldown. See [Relay](Relay.md). **SURGE** loads Conduit with double jump enabled.
 
-On a cold start Docker took about 35 seconds to respond during verification. Wait for the Windows UDP address to appear. Keep the host window running. Open **ModArena** twice for local play. In each window choose **Join server → Join Docker server** and **Ready up**. Two votes start a three-second countdown. Results stay up for 15 seconds, then everyone returns to the room. Both players must vote again. Ctrl+C in the host window ends the server.
+A cold start can take a few minutes. On the December 16 cold run, Docker took about 77 seconds to become available and the game server needed another minute. The launcher reports progress while the Linux server loads. Wait for **Windows UDP** with the address to appear. Keep the host window running. Open **ModArena** twice for local play. In each window choose **Join server → Join Docker server** and **Ready up**. Two votes start a three-second countdown. Results stay up for 15 seconds, then everyone returns to the room. Both players must vote again. Ctrl+C in the host window ends the server.
 
 ## Portable copy
 

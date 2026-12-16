@@ -93,7 +93,7 @@ try{
         & "$tools\DockerArena.ps1" -Step Play -Port 7777 -Mode $Mode -Arena $rules.arena -Goal $rules.goal -Profile $rules.profile -Switches $rules.bits -Snapshot $snapshot -ArchiveName $archive -PackageRoot $package -ImageTag $ImageTag -StopFile $stop -ServerLog $server
     }
     try{
-        $until=(Get-Date).AddSeconds(100)
+        $until=(Get-Date).AddSeconds(240)
         while(!($job.Output -match 'Windows UDP 127\.0\.0\.1:7777 to ModArenaDocker 127\.0\.0\.1:7777')){
             if($job.State -notin 'Running','NotStarted' -or (Get-Date) -gt $until){throw 'Loopback server did not start'}
             Start-Sleep -Milliseconds 400

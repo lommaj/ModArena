@@ -141,10 +141,22 @@ function Start-ArenaContainer {
     $id=Invoke-LocalDocker @opts $image
     Write-Host "Container $id"
     $script:created=$id
-    for($i=0;$i -lt 65;$i++){
+    # A cold Linux filesystem can take over a minute to page in the
+    # server. Exit promptly on a stopped container and wait for real health.
+    $startup=[Diagnostics.Stopwatch]::StartNew()
+    $nextNotice=15
+    while($startup.Elapsed.TotalSeconds -lt 150){
         $state=Invoke-LocalDocker inspect --format '{{.State.Status}} {{.State.Health.Status}}' $id
-        if($state -eq 'running healthy'){Write-Host "Server listening on Windows via the local bridge on UDP $Port"; return}
+        if($state -eq 'running healthy'){
+            if($Step -eq 'Play'){Write-Host 'Linux server ready. Connecting the Windows game port...'}
+            else{Write-Host "Linux server ready on UDP $Port."}
+            return
+        }
         if($state -notlike 'running *'){break}
+        if($startup.Elapsed.TotalSeconds -ge $nextNotice){
+            Write-Host "Waiting for the Linux game server ($([int]$startup.Elapsed.TotalSeconds) seconds)..."
+            $nextNotice+=15
+        }
         Start-Sleep -Seconds 1
     }
     Invoke-LocalDocker logs --tail 30 $id
