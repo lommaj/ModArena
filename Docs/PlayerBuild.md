@@ -18,15 +18,28 @@ A cold start can take a few minutes. On the December 16 cold run, Docker took ab
 
 ## Portable copy
 
-The December 16 Windows Shipping build is in `D:\MA\ArenaPackages\Shipping\20261216-170931`. For another Windows PC, copy `ModArena-Windows.zip` and its checksum file. Compare `Get-FileHash .\ModArena-Windows.zip` with the hash below. Use **Extract All** into an empty directory and keep the entire Windows folder together. The ZIP includes the client. The host runs Docker separately.
+The December 16 Windows Shipping build is in `D:\MA\ArenaPackages\Shipping\20261216-174559`. For another Windows PC, copy `ModArena-Windows.zip` and its checksum file. Compare `Get-FileHash .\ModArena-Windows.zip` with the hash below. Use **Extract All** into an empty directory and keep the entire Windows folder together. The ZIP includes the client. The host runs Docker separately.
 
-- ZIP SHA-256 is `8A0C119278C3622D851B64708B6791FE1580895B5B368769601E57FC090807DF`. The ZIP contains 525,807,477 bytes. The 36 extracted files total 636,216,411 bytes.
+- ZIP SHA-256 is `D369DAE4D131050738FE5E96AC78CDBC32FCE0109F9D6679CE34A85927BA303A`. The ZIP contains 525,813,169 bytes. The 37 extracted files total 636,224,467 bytes.
 - Launch **Play ModArena.cmd** for local play. **Play Private.cmd** is the explicit private-network option. For a private invitation, the host selects LAN in the server launcher and enters both private IPv4 addresses. The guest uses Join server and enters the supplied host address with port 7777. The host can still use Join Docker server.
 - Only loopback was exercised. Two people on separate PCs, private-network connectivity and any local firewall policy still need independent verification. No firewall settings were changed. No public listing or port forwarding is required for local play.
 
-## Controls desktop release
+## Crest desktop release
 
-**ModArena** and **ModArena Server** use the Controls build with Docker tag `player-5488686037ee`. The Overtime shortcuts and previous selection are in `Saved/LauncherBackups/20261216-172404-28508`. The separate **ModArena Demo** still opens the editor version.
+**ModArena** and **ModArena Server** use Crest with Docker tag `player-cb3c1885e97f`. The previous shortcuts and selection are backed up under `Saved/LauncherBackups/20261216-180659-8960`. **ModArena Demo** still opens the editor version.
+
+For a first [CrestDuel](Mods/CatalogRecipe.md) match, copy the contents of `Windows\Examples\CrestDuel.json` from the extracted package into **Mods → Paste link or JSON**. Review and install it, then select it in Mods. Both clients and the host need the same recipe. The desktop build includes catalog selection. The new inactive list and solo rival changes are in development after this snapshot.
+
+| Check | Recorded result |
+| --- | --- |
+| Offline | 30 headless and 24 rendered samples, no listeners or matching firewall events. See `Saved/LocalShipping/20261216-175749-36352` and `20261216-175839-36352`. |
+| Solo | A bot scored at 4.949 seconds. The player returned to setup and exited normally. See `Saved/ShippingJourney/20261216-175806-36352`. |
+| Profile | Six identity and 12 controls checks including relaunch passed in `Saved/ShippingProfile/20261216-175856-36352`. |
+| Docker | [Crest results](ShippingMatrix.md#crest) cover a full reviewed match, rematch, return to base and refusal of missing and alternate selections. |
+
+## Previous Controls desktop release
+
+**ModArena** and **ModArena Server** previously used the Controls build with Docker tag `player-5488686037ee`. The Overtime shortcuts and previous selection are in `Saved/LauncherBackups/20261216-172404-28508`. The separate **ModArena Demo** still opens the editor version.
 
 | Check | Recorded result |
 | --- | --- |
@@ -186,7 +199,7 @@ The automated clients use scoped window input and local observation flags. These
 From PowerShell 7.4 or later in the project directory, run one of these commands. Add `-CheckOnly` to verify a pair without changing the shortcuts. The installer saves existing managed links under `Saved/LauncherBackups`. It leaves the editor launcher alone.
 
 ```powershell
-.\Tools\InstallPartyShortcuts.ps1 -PackageRoot "D:\MA\ArenaPackages\Shipping\20261216-170931" -Snapshot Overtime
+.\Tools\InstallPartyShortcuts.ps1 -PackageRoot "D:\MA\ArenaPackages\Shipping\20261216-174559" -Snapshot Overtime
 .\Tools\InstallPartyShortcuts.ps1 -PackageRoot "D:\MA\ArenaPackages\Shipping\20261216-161704" -Snapshot Reviewed
 .\Tools\InstallPartyShortcuts.ps1 -PackageRoot "D:\MA\ArenaPackages\Shipping\20261216-154550" -Snapshot RelaySix
 .\Tools\InstallPartyShortcuts.ps1 -PackageRoot "$HOME\ArenaPackages\Shipping\20261216-150905" -Snapshot SaltSix

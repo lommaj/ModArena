@@ -6,6 +6,19 @@ Each run uses two separate installations from the same Windows Shipping ZIP. The
 
 The route checks use deliberate inputs with an idle opponent or a cooperating second seat. They demonstrate a reachable outcome. Human opposition, balance, private LAN connectivity, separate computers, longer score limits and independent player approval still need review.
 
+## Crest
+
+The Windows Shipping package `20261216-174559` and Linux Development server matched across 511 inputs. Both clean installs passed all 37 file checks. The Windows executable digest was `4E28903CFE6DCAA904306EF08D554FB59A66966E5F637332E9C43ADF4CCF1F34`. The server digest `A2AE8B20B1972EAFC0CA3A243E0ADC98C490773CC60ED44B4B9687E5A15DB5FF` matched across the build, archive and Docker image. The Linux cook processed 832 packages with zero reported errors or warnings. Image `qa-crest` is `sha256:b1d69812c7f121a6683e70b7a1fa85dc66f7fc1c82f67dcc67653ff4bb650fe9`. It ran as user 19001. All 14 offline checks passed along with a read-only CrestDuel startup and the `arena@1` capability check.
+
+Two Windows installs selected [CrestDuel](Mods/CatalogRecipe.md) through the Mods menu and joined Foundry Deathmatch on Docker. Both entered the lobby as independent players and cast ready votes. First won at 3,645 ms and Second at 3,678 ms. Both returned to a third lobby. First restored the full base game and played a solo Pump House game, recording a bot point at 4,954 ms. The verifier reconciled 52 server events and 388 client socket samples across the room test. All monitored sockets stayed on loopback, and the test recorded no matching firewall event. The reviewed files came from an isolated installation. Live download from a public GitHub repository still needs a published recipe.
+
+```powershell
+$pair=@{PackageRoot='D:\MA\ArenaPackages\Shipping\20261216-174559';Snapshot='Crest';ImageTag='qa-crest'}
+.\Tools\TestPairedReports.ps1 @pair -Runs '20261216-180229-45636' -RequireCatalogPack -RequireLifecycle
+```
+
+The separate `Tools/TestShippingCatalogMismatch.ps1` run `Saved/ShippingCatalogMismatch/20261216-180511-41804` kept a matching client connected. The server refused a second install with no selection and a third with a different same-version selection. Both guests returned to setup and closed cleanly. An earlier attempt reached the correct refusal, then failed to quit the guest. The test now waits for teardown and resets menu focus before quitting.
+
 ## Controls
 
 The Windows Shipping package `20261216-170931` and Linux Development server matched across 506 inputs. The portable copy passed all 36 file checks. The Windows executable digest was `2918EBD73F6DA1401D70F070A4CA7CA73BC5A7C4EF602DE248BEA4E45429803E`. The server digest `893C259CFCFAF10ED76F696B9E00708471C04B8C52834B995C774D555F9B4F63` matched across build, archive and Docker. The Linux cook processed 832 packages with zero reported errors or warnings. Image `qa-controls` is `sha256:3dc1f70795d13a571688908467e43717b6a180673c51180bad4abe87b2b30638`. It ran as 19001 and passed 14 offline checks.

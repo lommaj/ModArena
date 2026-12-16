@@ -57,6 +57,10 @@ The local review records the source and exact recipe. Peers compare a fingerprin
 
 The stock catalog in this build is arena 1.1.0. The recipe's `arena@1` selects the compatible major version. A change to the underlying catalog digest invalidates a previous local review even when the major version stays the same. Inactive installation recovery is tracked in WORKSHOP-6.
 
+## Packaged play
+
+[Crest on Windows and Docker](../ShippingMatrix.md#crest) passed the two-client match and rematch. A separate admission test held one matching player connected and confirmed refusal of the missing and alternate selection. Successful publication and download of a public recipe is a separate test.
+
 ## Verification
 
 Run `Tools/TestCommunityHost.ps1` for offline menu and staging checks. Run `Tools/TestLobby.ps1 Units` for `ModArena.Workshop.CommunityProfiles`, including parser rejection, reviewed installation, selection changes and rollback.
