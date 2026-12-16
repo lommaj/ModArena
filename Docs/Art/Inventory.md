@@ -39,6 +39,8 @@ FallRooms verified all 272 input packages across ten groups. Use `-FallRooms` wi
 
 CircuitFix verified all 271 input packages across ten groups. Its Windows container holds 143 project packages and 51 template packages. The Linux stage verified the 27 Circuit packages including the nine named meshes. Use `-CircuitFix` with either verifier for those snapshots. Earlier 244-package builds use the `-EchoRooms` switch.
 
+RelaySix verified 489 inputs, including 302 art packages. The Windows container `20261216-154550` contains 174 project art packages plus 51 template packages. The Linux cook processed 832 packages with zero warnings and errors. The Linux staging check covered 115 pickup packages including all 12 additional Relay assets, four rig meshes and eight mod files.
+
 The RelayRooms pair matched 410 total inputs, including 244 art packages. The Windows container for `20261216-115932` includes all 116 project art packages and 51 template packages. The staged Linux build includes the 15 new Fixed packages. Use `TestCookedArt.ps1 -EchoRooms` for the 244-package RelayRooms, SaltRooms and EchoRooms snapshots.
 
 The GearRooms Windows and Linux inputs matched all 229 packages. Run `.\Tools\TestCookedArt.ps1 -GearRooms -PackageRoot "$HOME\ArenaPackages\Shipping\20261216-113016"` to check the actual Windows container. Its index contained all 101 project art packages and 51 of 128 template packages. The check specifically requires the three mannequin mesh and skeleton packages, their physics asset and the six clips in the rig profile.

@@ -6,6 +6,19 @@ Each run uses two separate installations from the same Windows Shipping ZIP. The
 
 The route checks use deliberate inputs with an idle opponent or a cooperating second seat. They demonstrate a reachable outcome. Human opposition, balance, private LAN connectivity, separate computers, longer score limits and independent player approval still need review.
 
+## RelaySix
+
+Windows Shipping `20261216-154550` and the Linux Development server matched across 489 frozen inputs and 36 Windows files. The Windows executable has SHA-256 `D063612C6CB8A672E77C94EB63C4E11D7E988ECA777820EAB0D37F2BD4F86E08`. The staged Linux executable and the executable in the Docker image both have SHA-256 `89BFE1A5C0F5B0CB73BA462267D5CA9BB2874AFCEC6451CDE8218F7D65E7BF7E`. The image `qa-relaysix` ran as UID 19001. The image ID is `sha256:881aaff9425c170e1266ada9422c203afae4ab37d4c03c68115dc2f54d480400`. All seven offline launch checks passed. The Linux cook processed 832 packages with no errors or warnings.
+
+Each run opened private Windows desktops for two separate ZIP installs. The players joined the local server, voted, then used the role keys at home before moving. Player one switched from Courier through Warden, Mender, Anchor, Kite and Weaver, then back to Courier. Player two cycled the other way. They used the same sequence after returning to the ready room. A different player carried the flag each time. No support ability or game command accelerated the run.
+
+| Scenario | Report under Saved/ShippingRoom | First win | Second win | Server events | Samples |
+| --- | --- | ---: | ---: | ---: | ---: |
+| Relay on Sunlock | `20261216-155747-14412` | 37.136 s | 35.579 s | 76 | 563 |
+| Relay on Cableworks | `20261216-160126-14412` | 36.352 s | 35.720 s | 76 | 536 |
+
+`TestPairedReports.ps1 -RequireLifecycle -RequireRelayRoster` verified key order against each participant's server events, the two flag takes, captures and victories on each map, fresh defaults on travel and return to a solo match. Both client processes in each test exited through their menus. The earlier [editor tests](Relay.md) cover support, denial, additional players and both bot team sizes.
+
 ## SeatRooms
 
 Windows Shipping `20261216-152918` and the Linux Development server matched across 475 frozen inputs and 36 client files. The Linux binary matched the image at SHA-256 `0063E62D547620F78ACDB9CF9CED7A599F280A305836E359626AFB30248FF7E2`. Docker ran the image `qa-seatrooms` as UID 19001. SHA-256 for the client executable is `3D92D68509D4F820CC41F842313B6190E42A83CA70664427E70462BC366CA2B2`.

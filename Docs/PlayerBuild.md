@@ -8,23 +8,34 @@ To run a two-player room, open **ModArena Server** first. Press Enter for a room
 
 For **CIRCUIT**, open **Mods** with **M** in setup and select **Circuit** after Relay. Activate it, pick Pump House, Spillway or Foundry, then start. In the server window enter **CIRCUIT** as the mode. Each of the nine [artifacts](Circuit.md) has primary and alternate actions. The client can also practice offline.
 
-For **SALTRUN**, the server loads Saltworks. During the 20-second buy phase use **1–3** or **5–0** for a kit and **4** for 25 armor. **8** offers Chime to defenders. **0** offers Veil to attackers. During live play, **G** drops your kit and **E** picks up or swaps for the nearest visible item. Survive to keep your kit and remaining armor when sides change. See [all prices and abilities](SaltRun.md).
+For **SALTRUN**, the server loads Saltworks. During the 20-second buy phase use **1–3** or **5–0** for a kit and **4** for 25 armor. **8** offers Chime to defenders. **0** offers Veil to attackers. During live play, **G** drops your kit and **E** picks up or swaps for the nearest visible item. Survive to keep your kit and remaining armor when sides change. If disconnected from a two-player room, choose **Join server** again in the same running game within 25 seconds of the server detecting the departure. The remaining player can see the countdown. See [prices, abilities and reconnect rules](SaltRun.md).
 
-**RELAY** offers Sunlock and Cableworks. For solo practice open **Mods**, activate **Relay**, then choose a map. At a friendly spawn with full health and no flag, press **1** for Courier or **2** for Warden. Press **E** to give yourself and nearby teammates three seconds of haste or a 25-point barrier lasting up to five seconds. Both roles share a 14-second cooldown. See [Relay](Relay.md). **SURGE** loads Conduit with double jump enabled.
+**RELAY** offers Sunlock and Cableworks. For solo practice open **Mods**, activate **Relay**, then choose a map. Set **Solo teams** to **6 vs 6** to start with all six roles on each side. **2 vs 2** is the default. At a friendly spawn with full health and no flag, press **1** Courier, **2** Warden, **3** Mender, **4** Anchor, **5** Kite or **6** Weaver. Press **E** to use your support action. Changing class keeps the 14-second cooldown. See [Relay](Relay.md). **SURGE** loads Conduit with double jump enabled.
 
 A cold start can take a few minutes. On the December 16 cold run, Docker took about 77 seconds to become available and the game server needed another minute. The launcher reports progress while the Linux server loads. Wait for **Windows UDP** with the address to appear. Keep the host window running. Open **ModArena** twice for local play. In each window choose **Join server → Join Docker server** and **Ready up**. Two votes start a three-second countdown. Results stay up for 15 seconds, then everyone returns to the room. Both players must vote again. Ctrl+C in the host window ends the server.
 
 ## Portable copy
 
-The December 16 Windows Shipping build is in `C:\Users\John\ArenaPackages\Shipping\20261216-150905`. For another Windows PC, copy `ModArena-Windows.zip` and its checksum file. Compare `Get-FileHash .\ModArena-Windows.zip` with the hash below. Use **Extract All** into an empty directory and keep the entire Windows folder together. The ZIP includes the client. The host runs Docker separately.
+The December 16 Windows Shipping build is in `D:\MA\ArenaPackages\Shipping\20261216-154550`. For another Windows PC, copy `ModArena-Windows.zip` and its checksum file. Compare `Get-FileHash .\ModArena-Windows.zip` with the hash below. Use **Extract All** into an empty directory and keep the entire Windows folder together. The ZIP includes the client. The host runs Docker separately.
 
-- ZIP SHA-256 is `B4910687CAB9FA8FBE04D84D7BF9860124351B6166B4B9DC6FC7B97BD20E869A`. The ZIP contains 523,127,731 bytes. The 36 extracted files total 633,509,565 bytes.
+- ZIP SHA-256 is `AB851664AB56035FD0B36A8C32945221D285E4D357E0AD2F9E75724EB1C25C94`. The ZIP contains 525,739,700 bytes. The 36 extracted files total 636,123,227 bytes.
 - Launch **Play ModArena.cmd** for local play. **Play Private.cmd** is the explicit private-network option. For a private invitation, the host selects LAN in the server launcher and enters both private IPv4 addresses. The guest uses Join server and enters the supplied host address with port 7777. The host can still use Join Docker server.
 - Only loopback was exercised. Two people on separate PCs, private-network connectivity and any local firewall policy still need independent verification. No firewall settings were changed. No public listing or port forwarding is required for local play.
 
-## SaltSix desktop review
+## RelaySix desktop review
 
-**ModArena** and **ModArena Server** use SaltSix with image tag `player-186a1fc562d6`. The previous pair is in `Saved/LauncherBackups/20261216-152714-45836`. This version has the nine-kit shop, live exchanges, armor, side-specific utility actions and 66 sound variations. It predates the reconnect reservation.
+**ModArena** and **ModArena Server** use RelaySix with Docker tag `player-acd99f82de24`. The SaltSix shortcuts and selection are backed up in `Saved/LauncherBackups/20261216-160504-34712`. This build adds Salt reconnect, six Relay roles, the option to practice with eleven bots, and 74 sound variations. The [framing adjustment](EquipmentCatalog.md#first-person-framing) for narrow and ultrawide displays is in the editor only.
+
+| Check | Recorded result |
+| --- | --- |
+| Offline | No TCP listeners, UDP bindings or matching firewall events in 27 headless and 21 rendered samples. See `Saved/LocalShipping/20261216-155242-7468` and `20261216-155340-7468`. |
+| Solo | Scoring bot at 4.949 seconds, return to setup and normal exit in `Saved/ShippingJourney/20261216-155300-7468`. |
+| Profile | Apply, restart, cancel and reapply passed in `Saved/ShippingProfile/20261216-155358-7468`. |
+| Multiplayer | [Both fortresses](ShippingMatrix.md#relaysix) with two Windows installs on Docker and a return to solo play. |
+
+## Previous SaltSix desktop review
+
+**ModArena** and **ModArena Server** previously used SaltSix with image tag `player-186a1fc562d6`. The previous pair is in `Saved/LauncherBackups/20261216-152714-45836`. This version has the nine-kit shop, live exchanges, armor, side-specific utility actions and 66 sound variations. It predates the reconnect reservation.
 
 | Check | Recorded result |
 | --- | --- |
@@ -138,6 +149,9 @@ The automated clients use scoped window input and local observation flags. These
 From PowerShell 7.4 or later in the project directory, run one of these commands. Add `-CheckOnly` to verify a pair without changing the shortcuts. The installer saves existing managed links under `Saved/LauncherBackups`. It leaves the editor launcher alone.
 
 ```powershell
+.\Tools\InstallPartyShortcuts.ps1 -PackageRoot "D:\MA\ArenaPackages\Shipping\20261216-154550" -Snapshot RelaySix
+.\Tools\InstallPartyShortcuts.ps1 -PackageRoot "$HOME\ArenaPackages\Shipping\20261216-150905" -Snapshot SaltSix
+.\Tools\InstallPartyShortcuts.ps1 -PackageRoot "$HOME\ArenaPackages\Shipping\20261216-144201" -Snapshot FallRooms
 .\Tools\InstallPartyShortcuts.ps1 -PackageRoot "$HOME\ArenaPackages\Shipping\20261216-140600" -Snapshot CircuitFix
 .\Tools\InstallPartyShortcuts.ps1 -PackageRoot "$HOME\ArenaPackages\Shipping\20261216-133806" -Snapshot EchoRooms
 .\Tools\InstallPartyShortcuts.ps1 -PackageRoot "$HOME\ArenaPackages\Shipping\20261216-123548" -Snapshot SaltRooms

@@ -5,6 +5,7 @@ param(
     [Parameter(Mandatory)][string]$PackageRoot,
     [switch]$FullMatrix,
     [switch]$RequireLifecycle,
+    [switch]$RequireRelayRoster,
     [Parameter(Mandatory)][ValidatePattern('^[A-Za-z0-9_-]{1,22}\z')][string]$Snapshot,
     [Parameter(Mandatory)][ValidatePattern('^qa-[a-z0-9][a-z0-9-]{0,40}\z')][string]$ImageTag,
     [Parameter(Mandatory)][ValidatePattern('^[0-9]{8}-[0-9]{6}-[0-9]+\z')][string[]]$Runs
@@ -16,6 +17,7 @@ $root=Split-Path $PSScriptRoot -Parent
 . "$PSScriptRoot\ShippingObjectives.ps1"
 . "$PSScriptRoot\ShippingSaltRoute.ps1"
 . "$PSScriptRoot\ShippingRoomHistory.ps1"
+. "$PSScriptRoot\ShippingRosterAudit.ps1"
 $PackageRoot=(Get-Item -LiteralPath $PackageRoot).FullName
 & "$PSScriptRoot\TestPartyPair.ps1" -PackageRoot $PackageRoot -ServerRoot "D:\MA\Linux59\$Snapshot" -CheckArchive|Out-Host
 $exes=@{}
@@ -24,6 +26,7 @@ $exes.Third="$PackageRoot\Archive\Windows\ModArena\Binaries\Win64\ModArena-Win64
 $sha=(Get-FileHash -LiteralPath $exes.Third).Hash
 $sessions=[Collections.Generic.HashSet[string]]::new()
 $played=[Collections.Generic.HashSet[string]]::new()
+$rosterRuns=0
 foreach($run in $Runs){
     $path=@('Room','Conversion'|ForEach-Object {"$root\Saved\Shipping$_\$run"}|Where-Object {Test-Path -LiteralPath "$_\report.json"})
     if($path.Count -ne 1){throw "Missing or ambiguous report $run"}
@@ -55,6 +58,14 @@ foreach($run in $Runs){
         }
         Confirm-ShippingHistory $audit $dir $ImageTag $mode
         if($transfers){Confirm-ShippingSaltKeys $audit}
+        # Old Relay runs used only Courier. Require explicit evidence for
+        # roster runs, even if a saved summary lost the opt-in field.
+        if($audit['relayRoster'] -or ($mode -eq 'RELAY' -and ($RequireRelayRoster -or
+           ($audit['keys']|Where-Object {$_ -match ' role\b'}) -or
+           ($audit.server.sessions.timeline|Where-Object {$_.event -eq 'relay.role' -and $_.ms -gt 0})))){
+            Confirm-ShippingRosterHistory $audit
+            ++$rosterRuns
+        }
         $map=$audit.server.arena
         foreach($i in 0,1){
             if($audit.rounds[$i].countdownMs -ne $r.rounds[$i].countdownMs -or $audit.rounds[$i].resultsMs -ne $r.rounds[$i].resultsMs){
@@ -154,6 +165,7 @@ foreach($run in $Runs){
         Samples=($r.observations.samples|Measure-Object -Sum).Sum}
 }
 
+if($RequireRelayRoster -and !$rosterRuns){throw 'No Relay roster evidence in the requested runs'}
 if($FullMatrix){
     $required='DM/Foundry','TDM/Foundry','CTF/Foundry','INSTAGIB/Foundry','FREEZE/Foundry','INSTAFREEZE/Foundry',
         'RELAY/Sunlock','RELAY/Cableworks','SURGE/Conduit','SALTRUN/Saltworks'

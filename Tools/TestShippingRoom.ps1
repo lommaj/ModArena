@@ -13,14 +13,17 @@ param(
     [ValidatePattern('^(?-i:qa-[a-z0-9][a-z0-9-]{0,40})\z')][string]$ImageTag='qa-shipping',
     [switch]$Replacement,
     [switch]$Armor,
+    [switch]$RelayRoster,
     [ValidateSet('DM','TDM','INSTAGIB','FREEZE','INSTAFREEZE','SURGE','CTF','RELAY','SALTRUN','CIRCUIT')][string]$Mode='DM',
     [ValidateSet('Foundry','Conduit','Saltworks','Sunlock','Cableworks')][string]$Arena
 )
 $ErrorActionPreference='Stop'
 $Mode=$Mode.ToUpperInvariant()
+if($RelayRoster -and $Mode -ne 'RELAY'){throw 'Role checks require Relay'}
 if($Armor -and $Mode -ne 'SALTRUN'){throw 'Armor checks require Salt Run'}
 $freezeMatch=$Mode -in 'FREEZE','INSTAFREEZE'
 . "$PSScriptRoot\ShippingWindow.ps1"
+if($RelayRoster){. "$PSScriptRoot\ShippingRoleCycle.ps1"}
 . "$PSScriptRoot\ShippingObjectives.ps1"
 . "$PSScriptRoot\ShippingSolo.ps1"
 . "$PSScriptRoot\ShippingRoomHistory.ps1"
@@ -39,6 +42,7 @@ $proof.Report.image="modarena-server:$ImageTag"
 $proof.Report.mode=$Mode
 $proof.Report.arena=$rules.arena
 $proof.Report.armor=[bool]$Armor
+if($RelayRoster){$proof.Report.relayRoster=$true}
 if($saltTransfers){$proof.Report.saltTransfers=$true}
 $container="modarena-local-7777-$ImageTag"
 $stopFile="$($proof.Dir)\stop.txt"
@@ -189,6 +193,7 @@ try{
             Wait-ShippingStep $proof 1500
             foreach($client in $players){Assert-ShippingLink $client $true}
 
+            if($RelayRoster){Invoke-ShippingRoleCycle $proof $players}
             if($rules.special){
                 Invoke-ShippingObjective $proof $players $number $Mode $rules $voters $session $container -Armor:$Armor
             }else{
@@ -270,6 +275,7 @@ try{
     }
     Confirm-ShippingHistory $proof.Report $proof.Dir $ImageTag $Mode
     if($saltTransfers){Confirm-ShippingSaltKeys $proof.Report}
+    if($RelayRoster){Confirm-ShippingRoleCycle $proof.Report}
     $proof.Report.result='passed'
 }finally{
     Close-ShippingProof $proof
