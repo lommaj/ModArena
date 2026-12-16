@@ -34,7 +34,7 @@ function Test-PackagedMode {
     $start.CreateNoWindow=$true
     $start.RedirectStandardOutput=$true
     $start.WindowStyle='Hidden'
-    $options=@("/Engine/Maps/Entry?game=/Script/ModArena.$Mode",$TestFlag,'-nosound','-unattended','-NoSplash','-nop4','-NoSteam',"-AbsLog=$log","-UserDir=$report\$Label")
+    $options=@("/Engine/Maps/Entry?game=/Script/ModArena.$Mode",$TestFlag,'-nosound','-unattended','-NoSplash','-nop4','-NoSteam','-NoMessaging','-MULTIHOME=127.0.0.1',"-AbsLog=$log","-UserDir=$report\$Label")
     if($Render){
         $options+=@('-RenderOffscreen','-windowed','-ResX=1440','-ResY=810')
         if($TestFlag -eq '-ArenaTest'){

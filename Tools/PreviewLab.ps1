@@ -42,7 +42,7 @@ if(!$EncodeOnly){
     $character=if($Courier){'-Courier'}else{'-Relay'}
     $effects=if($Excessive){'-LabExcessive'}else{'-LabHybrid'}
     $target=if($Deathmatch){@("/Engine/Maps/Entry?game=/Script/ModArena.ArenaMode?Arena=PumpHouse","-ReviewDeathmatch")}elseif($Arenas){@("/Engine/Maps/Entry?game=/Script/ModArena.ArenaMode?Arena=Sunlock","-Survey","-MapReview")}else{@("-LabPreview",$scene,$character,$effects)}
-    & "$EngineRoot\Engine\Binaries\Win64\UnrealEditor-Cmd.exe" "$root\ModArena.uproject" @target -game -RenderOffscreen -windowed -ResX=840 -ResY=840 -UseFixedTimeStep -FPS=60 -nosound -unattended -nop4 -NoLiveCoding -NoSplash "-AbsLog=$log" *> "$root\Saved\LabPreview-console.txt"
+    & "$EngineRoot\Engine\Binaries\Win64\UnrealEditor-Cmd.exe" "$root\ModArena.uproject" @target -game -RenderOffscreen -windowed -ResX=840 -ResY=840 -UseFixedTimeStep -FPS=60 -nosound -unattended -MULTIHOME=127.0.0.1 -NoMessaging -DisablePlugins=ModelContextProtocol -nop4 -NoLiveCoding -NoSplash "-AbsLog=$log" *> "$root\Saved\LabPreview-console.txt"
     if($LASTEXITCODE){throw "Capture failed. Check Saved\LabPreview-console.txt and $log"}
 }
 if(!$EncodeOnly -and (Get-Item $log).LastWriteTime -lt $start){throw "Stale log: $log"}

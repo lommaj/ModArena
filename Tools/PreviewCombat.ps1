@@ -18,7 +18,7 @@ if(!$EncodeOnly){
     $settings=if($CheckOnly){@('-nullrhi','-NoShaderCompile')}else{@('-RenderOffscreen','-windowed','-ResX=1280','-ResY=720')}
     New-Item -ItemType Directory -Path $frames -Force | Out-Null
     $start=Get-Date
-    & "$EngineRoot\Engine\Binaries\Win64\UnrealEditor-Cmd.exe" "$root\ModArena.uproject" $url -game -CueReview -BotSeed=7919 -UseFixedTimeStep -FPS=60 -unattended -NoLiveCoding -nosound -NoSplash -nop4 @settings "-AbsLog=$log" *> "$log.console.txt"
+    & "$EngineRoot\Engine\Binaries\Win64\UnrealEditor-Cmd.exe" "$root\ModArena.uproject" $url -game -CueReview -BotSeed=7919 -UseFixedTimeStep -FPS=60 -unattended -MULTIHOME=127.0.0.1 -NoMessaging -DisablePlugins=ModelContextProtocol -NoLiveCoding -nosound -NoSplash -nop4 @settings "-AbsLog=$log" *> "$log.console.txt"
     if($LASTEXITCODE -or (Get-Item $log).LastWriteTime -lt $start){throw "Check $log"}
 }
 $expected=if($CheckOnly){0}else{240}

@@ -5,12 +5,16 @@ param(
     [string]$OutputRoot="$HOME\ArenaPackages",
     [string]$Resume,
     [string]$Refresh,
-    [switch]$SkipTests,
+    [switch]$SkipTests, # Retained for existing build commands.
+    [switch]$RunDevelopmentProbes,
     [ValidateSet('Development','Shipping')][string]$Configuration='Development'
 )
 $ErrorActionPreference='Stop'
 $shipping=$Configuration -eq 'Shipping'
 $Configuration=if($shipping){'Shipping'}else{'Development'}
+if($RunDevelopmentProbes -and ($SkipTests -or $shipping)){
+    throw 'Use -RunDevelopmentProbes with Development only, without -SkipTests.'
+}
 $live=Split-Path $PSScriptRoot -Parent
 $uat=Join-Path $EngineRoot 'Engine\Build\BatchFiles\RunUAT.bat'
 if(!(Test-Path -LiteralPath $uat)){throw "RunUAT not found at $uat"}
@@ -177,4 +181,8 @@ if($shipping){
     $receipt=Get-Content -LiteralPath "$job\Project\Binaries\Win64\ModArena-Win64-Shipping.target" -Raw|ConvertFrom-Json
     if($receipt.Configuration -ne 'Shipping' -or $receipt.Platform -ne 'Win64'){throw 'Shipping receipt mismatch'}
     Write-Output "Shipping SHA-256 $((Get-FileHash -LiteralPath $binary.FullName).Hash)"
-}elseif(!$SkipTests){ & "$PSScriptRoot\PackageVerify.ps1" -JobRoot $job }
+}elseif($RunDevelopmentProbes){
+    & "$PSScriptRoot\PackageVerify.ps1" -JobRoot $job
+}else{
+    Write-Output 'Development build complete. No game launched. Use PackageVerify.ps1 for explicit diagnostic runs.'
+}

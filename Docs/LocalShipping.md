@@ -2,6 +2,8 @@
 
 Use the installed editor for normal development iterations. Use the Shipping build below when checking a fresh local install for listeners. Keep Development packages for dedicated diagnostic runs that need their extra logging and commands. Each new Development folder can cause another firewall prompt.
 
+Run `Tools/TestPackageLaunch.ps1` to check the Development launch guard without starting the engine. Fresh, resumed and refreshed builds all require `-RunDevelopmentProbes` to launch the packaged Development game automatically. Keep that switch off for unattended builds. The explicit standalone `PackageVerify.ps1` script still launches the diagnostic build. Loopback binding and disabling messaging reduce network activity but do not control every engine subsystem.
+
 ## Local package check
 
 Run from PowerShell 7.4 or later in the project directory. Substitute the output directory printed by the packaging command.

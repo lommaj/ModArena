@@ -6,6 +6,8 @@ Run from the project root in PowerShell 7.4 or later, with the installed UE 5.9 
 .\Tools\PackageWindows.ps1
 ```
 
+The default command builds Development and exits without launching the game. For unattended play checks use the [Shipping workflow](LocalShipping.md). To run the Development diagnostics automatically after building, explicitly add `-RunDevelopmentProbes`. Windows may ask for firewall approval for each new Development executable path.
+
 The default engine location is `$HOME\Epic Games\UE_5.9`. Use `-EngineRoot` to select another installation. Each run creates a new dated job in `$HOME\ArenaPackages`. Use `-OutputRoot` for another local folder outside the project. Keep the path short and allow space for intermediate build files and debug symbols. The initial shader cook can occupy most CPU cores for several minutes.
 
 ## What the job contains
@@ -13,7 +15,7 @@ The default engine location is `$HOME\Epic Games\UE_5.9`. Use `-EngineRoot` to s
 - `Project\` holds a separate copy of the descriptor, Config, Source, Mods and Content. Only this copy receives extra cook paths for the scanned surfaces, unarmed motion clips, the optional `Content\Rigs` tree and runtime-loaded engine assets. The template models come from the local project. `arena-snapshot.txt` records the build inputs and their SHA-256 hashes before compilation.
 - `EditorBuild.log` records the editor module build required by the cook commandlet. `BuildCookRun.log` records the Win64 Development game build, cook, stage, package and archive. The built-in Entry map starts each game mode. Pak and IoStore containers hold the cooked assets.
 - `Archive\Windows\` is the standalone build. Keep the entire directory together. The job's `archive-sha256.txt` records the packaged files before first play. `ModArena\Mods\` contains only the Foundry, Orbit and Surge numeric rule files and their manifests. The sample conversion's native code is compiled into the game. The test fixtures and the creator kit stay out of the package.
-- `Verify-*\` holds one log per test and a list of completed checks. The default run is headless. Eight passes cover the lab, three layouts with two rulesets each, and the Surge conversion including restart. An exit code of zero alone is insufficient. When the Courier mesh is present, the lab must load it alongside Manny and Quinn and complete its rig profile. The rendered test checks its expected 30,752 triangles and seven mesh sections. Verification checks the staged mod files against the job snapshot and reads runtime markers from a fresh log per case.
+- `Verify-*\` holds one log per test and a list of completed checks when diagnostics are requested. The default diagnostic run is headless. Eight passes cover the lab, three layouts with two rulesets each, and the Surge conversion including restart. An exit code of zero alone is insufficient. When the Courier mesh is present, the lab must load it alongside Manny and Quinn and complete its rig profile. The rendered test checks its expected 30,752 triangles and seven mesh sections. Verification checks the staged mod files against the job snapshot and reads runtime markers from a fresh log per case.
 
 ## Play locally
 
@@ -31,7 +33,7 @@ $job = Join-Path $HOME 'ArenaPackages\YYYYMMDD-HHMMSS'
 .\Tools\PackageVerify.ps1 -JobRoot $job -Render -TimeoutSeconds 240
 ```
 
-Use `-SkipTests` on the packaging script only when deferring runtime checks. The separate verifier launches the nested Win64 executable directly, so it checks the actual game process. The optional rendered pass runs offscreen and additionally checks Nanite availability and mesh data in each arena. Rendered arena tests use a fixed 120 Hz simulation step to keep screenshot stalls from advancing the jump timer. Headless checks and normal play use the regular game clock. It verifies three 1440 × 810 PNG captures per arena and profile in the case's `Saved\` folder. Run it separately from performance tests. A headless pass cannot establish image quality or frame rate.
+Existing build commands with `-SkipTests` still work. This flag conflicts with `-RunDevelopmentProbes`. Neither switch is needed for a build by itself. The separate verifier launches the nested Win64 executable directly, so it checks the actual game process. The optional rendered pass runs offscreen and additionally checks Nanite availability and mesh data in each arena. Rendered arena tests use a fixed 120 Hz simulation step to keep screenshot stalls from advancing the jump timer. Headless checks and normal play use the regular game clock. It verifies three 1440 × 810 PNG captures per arena and profile in the case's `Saved\` folder. Run it separately from performance tests. A headless pass cannot establish image quality or frame rate.
 
 Pass `-Case Spillway-Foundry` or `-Case Lab,Surge` to the verifier to repeat specific tests after a failure. A filtered run only reports those cases.
 
