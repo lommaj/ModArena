@@ -1,5 +1,12 @@
 # ModArena development backlog
 
+## Release goal
+Ship a complete, original UE5 arena shooter that two people can install, join through a self-hosted Docker server, play to a result and play again. The same menus must support solo bot matches. A complete release requires playable Deathmatch, Team Deathmatch and Capture the Flag, indoor and outdoor arenas, clothed human contestants, distinct equipment and impact behavior, reactive physics, configurable effects and movement, complete HUDs and match flow, accessible settings, self-hosted stats and uncapped rendering.
+
+Offer explicitly activated conversions with their own equipment catalogs, maps, bots and lifecycle, including both fortress layouts, Freeze Tag and its instant variant, Instagib, a tournament ruleset and the round-based tactical game. Support installation from a GitHub link with review and compatibility checks. Prefer original or licensed free assets. Preserve the feel of the current movement.
+
+Use the linked GitHub epics to divide independent work among agents. Add issues for new scope, automate checks alongside each feature and retain evidence before closing stories. Release sign-off requires the [two-player game](https://github.com/lommaj/ModArena/issues/185), [equipment catalogs](https://github.com/lommaj/ModArena/issues/190) and [fresh-install release matrix](https://github.com/lommaj/ModArena/issues/197). A scripted success, a menu entry or a prototype alone does not establish playability. Keep MP4 reviews local and leave player approvals explicit.
+
 [Parallel work plan](ROADMAP.md) · [Current game](../README.md) · [Modding and hosting](../Mods/README.md)
 
 The [private GitHub tracker](https://github.com/lommaj/ModArena/issues?q=label%3AModArena) groups UE5 stories under epics. The previous Godot issues keep their own history. See [issue maintenance](ISSUES.md).
@@ -17,7 +24,7 @@ Prove that speed comes from player input and that the camera stays readable thro
 | [x] | MOVE-1 | Measure the existing movement | - | Record run speed, stopping distance, jump height and a three-hop route in Foundry and Orbit at capped 60 and 120 FPS. Save the input sequence and numbers. | Codex on master · [Rendered 60/120 FPS runs and fixed steps to 1,000 Hz](../Docs/ArenaReview.md). |
 | [x] | MOVE-2 | Tune acceleration and hopping | MOVE-1 | Repeat the route with ground friction, air acceleration and buffered jump changes. Diagonal ground input cannot exceed straight speed. A well-timed air strafe gains speed. | Codex · [Buffered input, diagonal and air checks](../Docs/ArenaReview.md) |
 | [x] | MOVE-3 | Separate camera style from aim | MOVE-1 | Expose sensitivity, invert Y, FOV and optional subtle lens effects. Aim stays aligned with the center reticle during rapid turns with either camera preset. | Codex · [Rapid aim sweep and view settings](../Docs/ArenaReview.md) |
-| [~] | MOVE-4 | Approve the movement route | MOVE-2 MOVE-3 IN-2 OUT-2 | Run both layouts with the desktop build. Save the preferred settings and player feedback for jumps, reversals and landings. Confirm both routes remain viable at both frame caps. | Codex · [All eight packaged runs at 60 and 120 FPS passed 72 waypoint checks and eight landings. Maximum route difference between caps was 0.066 s.](../Docs/ArenaReview.md#packaged-movement-at-60-and-120-fps) Player requested leaving sign-off open. |
+| [~] | MOVE-4 | Approve the movement route | MOVE-2 MOVE-3 IN-2 OUT-2 | Run both layouts with the desktop build. Save the preferred settings and player feedback for jumps, reversals and landings. Confirm both routes remain viable at both frame caps. | Codex · [All eight packaged runs at 60 and 120 FPS passed 72 waypoint checks and eight landings. Maximum route difference between caps was 0.066 s.](../Docs/ArenaReview.md#packaged-movement-at-60-and-120-fps) Player reports movement feels good. Keep current settings. No separate preferences specified. |
 
 ## 02 · VIS · Photoreal environment kit
 
@@ -303,3 +310,102 @@ Give trusted conversion authors server-owned phases, timed and event-driven tran
 | [x] | FLOW-5 | Verify lifecycle phases in the standalone release pair | FLOW-3 QA-3 | Connect two packaged clients to a staged source server through the pinned host plan, verify normal buy timing and replacement, and make the flow accessible for local review. Keep earlier archives and the desktop demo intact. | Codex · [All 13 standalone checks passed. Buy lasted 19.989 seconds headless and 19.984 seconds with the rendered review launcher. Replacement clients received a fresh window.](../Docs/Packaging.md) |
 | [x] | FLOW-6 | Verify purchases through a live multiplayer client | FLOW-3 | Have a rendered client buy an item over the network and try to switch after Buy closes. Check replicated credits, the full countdown on the HUD, host rejection and a fresh shop after replacement. | Codex · [Two rendered loopback runs verified all 20 HUD seconds, the Wave purchase, late Prism refusal and a full shop reset. The final server window lasted 19.983 s. The 66-file creator kit passed extraction.](../Docs/Mods/Lifecycle.md#multiplayer-shop-review) |
 | [x] | FLOW-7 | Exercise lifecycle events in a compiled Blueprint | FLOW-1 | Author phase defaults on a temporary Blueprint game mode. Connect the roster event to Signal Phase and use On Phase Entered to record the current snapshot. Verify startup, a timed phase and timeout without creating project assets. | Codex · [A compiled Blueprint received Grid, signaled Ready from the roster event and recorded Sprint and Podium on time. All three editor tests, the Win64 game build and the 66-file kit check passed.](../Docs/Mods/Lifecycle.md#blueprint-example) |
+
+## 25 · LOBBY · Playable desktop match loop
+
+The desktop icon must take a player through an actual match. Test the same controls used by the player. Clean-room work uses high-level behavior and project-owned Unreal code.
+
+| State | ID | Work item | Needs | Acceptance check | Owner / evidence |
+| --- | --- | --- | --- | --- | --- |
+| [x] | LOBBY-1 | Start in a real match lobby | UX-3 FLOW-1 | Launch the review icon into setup. Select mode, compatible arena, rules and switches. Prevent scoring and input behind the lobby, show the objective and run a countdown before play. | Codex · Desktop shortcut verified. Tools/TestLobby.ps1 drove the launch URL through setup, rules, mode selection, switches and a short round. Countdown and input focus passed headless and rendered runs. |
+| [x] | LOBBY-2 | Populate solo Freeze and Salt Run matches | LOBBY-1 FREEZE-3 TACT-1 | Solo play must supply both teams and allow rounds to end. Verify Freeze, InstaFreeze and Salt Run with acting bots and no extra clients. | Codex · [Three team bots competed in Freeze, InstaFreeze and Salt Run. Both ice games completed. The tactical match finished 2–1 with 9 purchases and three rounds.](../Docs/PartyQA.md) |
+| [x] | LOBBY-3 | Run a shared local waiting room | LOBBY-1 UX-4 | Two local processes join the same room. Display the roster and readiness, prevent early starts, let the host start and confirm agreement on countdown and play. | Codex · [Loopback host refused an early start, unready guest 257 left, replacement 258 joined and both clients entered play after matching countdowns.](../Docs/PartyQA.md) |
+| [~] | LOBBY-4 | Connect live standings, results and next match | LOBBY-1 | Open standings in play. After results, rematch with retained options or return to setup, including after conversions. Check keyboard and pointer focus. | Codex · [Live table, results focus, replay and return passed by keyboard in 21 combinations, including all six conversions. Mouse and large roster paging checks remain.](../Docs/PartyQA.md) |
+| [x] | LOBBY-5 | Carry a player identity across sessions | LOBBY-3 | Set a display name and team preference, reflect actual assignment on the roster and standings and retain preferences on return. | Codex · [Two-client guest replacement verified Cobalt and Cobalt #2, preferred blue team, auto-balanced red and independent Rook styles. ModArena.Lobby.Identity passed alias validation and persisted login options.](../Docs/PartyQA.md) |
+| [ ] | LOBBY-6 | Expand host control over the party | LOBBY-3 LOBBY-4 | Keep the party together through warm-up, return votes and rematch. Allow the host to manage bot slots and end a round. | Pending |
+| [ ] | LOBBY-7 | Improve feedback between match phases | LOBBY-4 | Show a concise event feed, objective directions and status during play and check the mode-specific guidance in live matches. | Pending |
+
+## 26 · GEAR · Arena equipment and pickups
+
+Give players a clear visual connection between what they hold, what they select and what other players see.
+
+| State | ID | Work item | Needs | Acceptance check | Owner / evidence |
+| --- | --- | --- | --- | --- | --- |
+| [~] | GEAR-1 | Model the first-person arena kit | PLAY-1 | Show animated, distinct original first-person models for the normal kit, beam modes and Salt loadouts. Check sprint, jump, feedback, hiding and reset. | Codex · Nine original Blender items were selected and verified in five arenas. The packaged game contains all nine models. Fixed-kit conversions and animation review remain. |
+| [x] | GEAR-2 | Pick up and cycle equipment | GEAR-1 | Give pickups an authoritative inventory slot and an onscreen cue. Support direct selection, scroll and last slot, predict only presentation and verify ownership through death and respawn. | Codex · Tools/TestGear.ps1 on the integrated client confirmed authoritative ownership, shared pickup, denied invalid selection, observer state, refill and respawn. All three six-material Blender shells loaded. The observer test waits for a genuine acknowledgement. |
+| [~] | GEAR-3 | Show equipped items to spectators and opponents | GEAR-1 CAST-1 | Replicate selection, attach a third-person model to each human rig, and clear stale items on death, spectating, switching and travel. | Codex · TestGear verified replicated selection, ownership, rejection, refill and respawn across two clients in Pump House after the nine-item upgrade. Spectator transitions and conversion-specific kit checks remain. |
+| [x] | GEAR-4 | Collect and spend shared Aegis armor | GEAR-2 | Spawn an original floating armor model, grant up to 25 armor on authoritative contact, apply it to incoming game damage and show the remaining amount. Test depletion, death, contention and timed return. | Codex · Tools/TestArmor.ps1 passed armor accounting and the five map pickup and refill checks. The integrated Game client also passed ModArena.Gear.Armor. |
+
+## 27 · CAST · Human contestants
+
+Make arena players readable as original human characters in motion with consistent teams and silhouettes.
+
+| State | ID | Work item | Needs | Acceptance check | Owner / evidence |
+| --- | --- | --- | --- | --- | --- |
+| [~] | CAST-1 | Replace mannequin opponents in matches | RIG-2 | Deliver clothed human contestants, document asset rights, verify movement, rig compatibility, hit regions, respawn and visibility across both teams. | Codex · [Rook imported with 89 bones, 10 materials and matching existing physics. Three dressed opponents verified per team fixture. Final visual damage and fallback review remains.](../Docs/Rook.md) |
+| [~] | CAST-2 | Select contestant identity and team colors | CAST-1 | Let the player preview an avatar and edit their appearance. Replicate a safe asset identifier and preserve team readability, even on fallback assets. | Codex · Four Rook outfits and team preference persist. Login now carries the profile on all connection paths. Portraits, preview rotation and color-independent team checks remain. |
+
+## 28 · AI · Match-aware opponents
+
+Make solo players face opponents who can compete for the same objectives, fight and recover.
+
+| State | ID | Work item | Needs | Acceptance check | Owner / evidence |
+| --- | --- | --- | --- | --- | --- |
+| [x] | AI-1 | Track and challenge players in Deathmatch | BOT-4 | Give every competitive opponent purposeful movement. Check pursuit, sight loss, varied approaches, cover, recovery, visibility and round completion. | Codex · [Pursuit moved laterally in both directions on all three maps. Ordinary bots finished all three Deathmatches and all three Instagib matches without forced points.](../Docs/PartyQA.md) |
+| [x] | AI-2 | Prove a complete bot match per arena and mode | LOBBY-2 AI-1 | Exercise the same menu choices as a player, collect team events and flag stalled navigation. Play a rematch with fresh scores and no leaked mode state. | Codex · [All 21 playable combinations passed lobby selection, normal scoring, one rematch and return. The 42 event streams had one result each, no dropped events and fresh clocks, scores and objectives. Match timeouts detect stalled games but not all individual pathing loops.](../Docs/PartyQA.md) |
+| [~] | AI-3 | Balance shared pickups and preserve objective routes | AI-2 GEAR-2 | Have team and solo opponents contest visible pickups with ordinary charge and ownership rules. Preserve flag progress and review opening scores and match pace. | Codex · [Team bots used upgrades 51 times in three ten-point games and both fortresses reached a capture twice after a routing fix. Deathmatch parity and pacing review remain.](../Docs/PartyQA.md) |
+
+## 29 · WORKSHOP · Optional mods and repository installation
+
+Keep the base playlists immediately playable and make opting into community rules explicit.
+
+| State | ID | Work item | Needs | Acceptance check | Owner / evidence |
+| --- | --- | --- | --- | --- | --- |
+| [x] | WORKSHOP-1 | Browse bundled modes separately from the base game | MOD-3 | Keep DM, TDM and CTF as the base rotation. Show conversion cards with objectives and required maps. Enable one deliberately and switch back to base without leftover rules. | Codex · [All six optional modes loaded from the Mods screen and completed two rounds before returning to the base rules. The three core modes remain available separately.](../Docs/PartyQA.md) |
+| [~] | WORKSHOP-2 | Install a rules mod from a GitHub link | MOD-2 | Paste a GitHub repository or file URL, validate the data, review the author and version, and install to a local user folder. Reject unsupported executable content and unsafe paths. | Codex · ModArena.Workshop.CommunityProfiles passed URL validation, offline review, no-overwrite install, persisted re-read, tamper detection and removal. No live public profile download verified. |
+| [x] | WORKSHOP-3 | Apply, persist and remove a community profile | WORKSHOP-2 WORKSHOP-1 | Start a match from a downloaded profile. Confirm its speed, scoring and switches in live play. Relaunch and remove it without changing built-in content. | Codex · Tools/TestCommunity.ps1 tested three isolated starts. Drift selected twice from Mods measured speed 970, effective gravity 0.8525, one point of 15 and matching rules hashes. Removal restored Foundry speed 820 and target 12 through restart. Bundled files unchanged. |
+| [ ] | WORKSHOP-4 | Resolve versioned content and conversion packs | WORKSHOP-3 CREATOR-3 | Support explicit trust and asset rights, dependencies, compatibility checks, a pinned package plan, rollback and mismatch handling across client and server. | Pending |
+
+## 30 · MATCH · Complete match progression
+
+Keep a player oriented from the first choice through the next round on solo and hosted matches.
+
+| State | ID | Work item | Needs | Acceptance check | Owner / evidence |
+| --- | --- | --- | --- | --- | --- |
+| [~] | MATCH-1 | Apply score targets, round clocks and sudden death | LOBBY-1 | Respect playlist rules, make scoring and remaining time visible, handle ties and complete a match without a manual restart. Provide short and full-length configurations. | Codex · Short games and forced tied clock passed in Tools/TestLobby.ps1. Full normal clock expirations per playlist and late join during sudden death remain. |
+| [x] | MATCH-2 | Run the desktop journey automatically | LOBBY-4 | Exercise the distributed launch arguments, mouse or key selection, scoring, end screen, replay and return to lobby using visible state. Catch dead controls and missing opponents. | Codex · Tools/TestLobby.ps1 ran the desktop launch, selected a mod, restored base, toggled a mutator, played to a scripted one-point result, replayed, tested overtime and returned to setup. The same path passed an offscreen rendered run. |
+| [ ] | MATCH-3 | Keep the host party together after results | LOBBY-3 LOBBY-4 | Verify rematch readiness, reset, reselection and host departure from actual joined clients. Preserve the intended group through travel. | Pending |
+
+## 31 · DOCKER · Two-player dedicated game in Docker
+
+Run a real headless ModArena server as a private container and play from two independent desktop clients.
+
+| State | ID | Work item | Needs | Acceptance check | Owner / evidence |
+| --- | --- | --- | --- | --- | --- |
+| [x] | DOCKER-1 | Build and cook a native Linux server | HOST-2 | Compile the UE5 Linux ModArenaServer target. Cook the current maps, profiles, characters and mode content. Confirm the packaged binary can boot without an editor, display, audio device or installation of Unreal on the host. | Codex · [LinuxServer x86-64 compiled, cooked 742 packages and booted with no editor. The current Next release includes Rook, Aegis, Pulse, Tide and Nova.](../Docs/LinuxServer.md) |
+| [x] | DOCKER-2 | Run a reproducible non-root container | DOCKER-1 HOST-3 | Start one container from a private local build with map, mode, slot limit and UDP port configurable. Preserve profiles read-only and game logs separately. Support graceful shutdown and restart. | Codex · [Current Next container ran as UID 19001. Two restart cycles retained telemetry in the named volume. Two slots on loopback UDP 7777 passed packaged ready-up, round and reconnect tests. Invalid host settings rejected.](../Docs/DockerNext.md) |
+| [~] | DOCKER-3 | Play a full match across two desktop clients | DOCKER-2 LOBBY-4 | Launch two distinct clients into the same container. Require matching rosters, movement, combat score, a winner, a second round and recovery from disconnect. Keep both direct joins and error messages usable without developer commands. | Codex · [Two packaged clients entered the live match while a third received the capacity refusal twice. Verified scripted scoring, rematch and reconnect on loopback. Full play by two people on separate machines remains open.](../Docs/DockerRoster.md) |
+| [~] | DOCKER-4 | Connect by address and invite a second player | DOCKER-3 UX-4 | Enter an operator-provided host and UDP port in the Join screen. See pending connection, current playlist and incompatibility guidance. Provide an operator guide for a private network. | Codex · [HostParty.cmd supports private host and invited guest IPs. WinPS 5.1 startup, address checks and two simultaneous loopback peers with the same UDP port verified. No actual LAN session performed.](../Docs/DockerNext.md) |
+
+## 32 · ARSENAL · Original base and mod equipment libraries
+
+Build complete original equipment rosters with the range of gameplay roles found in classic arena, tournament, tactical and class-based shooters.
+
+| State | ID | Work item | Needs | Acceptance check | Owner / evidence |
+| --- | --- | --- | --- | --- | --- |
+| [~] | ARSENAL-1 | Define versioned equipment catalogs and mod boundaries | MOD-3 GEAR-2 | Load the base catalog first, then explicitly mount only the selected conversion. Reject duplicate IDs, missing presentation, unsupported behavior and incompatible clients before the match. | Codex · Catalog tests passed validation, duplicate names, unsupported actions and wrong versions. Seven Windows editor logins to Docker reported the same digest. Conversion pack identity and independent catalogs remain. |
+| [~] | ARSENAL-2 | Give every game item its own shot behavior | ARSENAL-1 PLAY-3 | Replace the generic laser presentation with per-item hitscan, pellets, traveling projectiles, arcs, continuous effects or close-range feedback. Only intentional energy modes should look like beams. | Codex · Nine behaviors implemented including a fixed-step bounce and timed field. CorePlay tests passed. Replicated orb views retain their type and phase across gear switches. Multiplayer timing and sound review remain. |
+| [~] | ARSENAL-3 | Complete the base arena roster | ARSENAL-2 GEAR-3 | Cover the Quake III era arena roles with original designs for close contact, rapid fire, spread, bouncing area effects, propelled splash, sustained energy, precision rail, rapid plasma and a scarce power pickup. Give each a readable silhouette and a distinct place in map control. | Codex · [Five arenas passed 40 pickup checks, 45 numeric selections, 875 actions, 45 cooldown denials and 35 empty returns. Team bots used collected upgrades 51 times in three longer games. Full remote observer and per-item feedback coverage remain open.](../Docs/PartyQA.md) |
+| [ ] | ARSENAL-4 | Build a separate tournament-style conversion kit | ARSENAL-2 WORKSHOP-4 | Offer an opt-in tournament ruleset with original dual-function items, paired sidearms, returning and arcing effects, burst, precision, energy interactions, splinter effects, guided fantasy projectiles and rare area-control pickups. | Pending |
+| [ ] | ARSENAL-5 | Complete Salt Run tactical buy inventory | ARSENAL-2 TACT-1 | Create a full economy-driven catalog of fictional sidearms, compact, long-range, precision, spread, support, close-contact and utility roles. Integrate distinct conventional shot visuals, armor, team restrictions, buy time and carry-over. | Pending |
+| [ ] | ARSENAL-6 | Complete Relay class inventories on both fortresses | ARSENAL-2 FORT-2 | Ship class-specific primary, secondary, utility and support actions with recognizable player silhouettes, class HUDs and coordinated bot roles on Sunlock and Cableworks. | Pending |
+
+## 33 · RELEASE · Full-game readiness and playable content
+
+Judge completion on the experience of a player starting from a clean install. Technical fixtures and demonstrations are supporting evidence.
+
+| State | ID | Work item | Needs | Acceptance check | Owner / evidence |
+| --- | --- | --- | --- | --- | --- |
+| [ ] | RELEASE-1 | Replace prototype visuals throughout the playable game | CAST-1 GEAR-3 VIS-3 | Track every contestant, wearable, first- and third-person model, pickup, surface, sound, animation and UI icon. Record rights and provenance and replace placeholder content with original or licensed art. | Pending |
+| [ ] | RELEASE-2 | Finish HUDs, settings and accessibility across conversions | LOBBY-7 GEAR-2 | Show health, resources, kit, score, clock, team, objective state, event feed and mode-specific actions without obscuring play. Respect settings during lobby, play, spectating and results. | Pending |
+| [~] | RELEASE-3 | Run the release matrix on fresh installs | DOCKER-4 ARSENAL-3 ARSENAL-4 ARSENAL-5 ARSENAL-6 RELEASE-1 RELEASE-2 AI-2 QA-4 | Install on two independent clients and host with Docker. Play the base modes and every supported conversion, then switch back to the base game. Repeat with bots and a human party without debug flags or forced outcomes. | Codex · [Verified Windows ZIP extraction, lobby and bot smoke tests. TestPartyPair compared 358 inputs and rejected the old package. Independent PCs, human play and complete conversion coverage remain.](../Docs/PackagedParty.md) |

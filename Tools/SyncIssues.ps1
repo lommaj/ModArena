@@ -24,6 +24,13 @@ foreach($line in Get-Content -LiteralPath $path -Encoding UTF8){
 if($checks.Count -ne $rows.Count){throw 'Unmapped tickets'}
 foreach($e in $epics.Values){if(!$e.Stories.Count -or !$e.Summary){throw "Empty epic $($e.Title)"}}
 foreach($r in $rows){if($r.Status -eq 'Done' -and $r.OwnerOrEvidence -in @('','—','-')){throw "Missing evidence $($r.ID)"}}
+$specs=@{}
+foreach($spec in Get-ChildItem -LiteralPath (Join-Path $PSScriptRoot '../Planning/Specs') -Filter '*.md' -File){
+    $id=$spec.BaseName
+    if(!$checks.ContainsKey($id)){throw "Unknown specification $id"}
+    $specs[$id]=(Get-Content -LiteralPath $spec.FullName -Raw -Encoding UTF8).Trim().Replace("`r","")
+    if($specs[$id].Length -lt 180){throw "Incomplete specification $id"}
+}
 $done=@($rows | Where-Object Status -eq Done).Count
 Write-Output "$($epics.Count) epics, $($rows.Count) stories, $done verified"
 if(!$Apply){return}
@@ -80,7 +87,9 @@ foreach($code in $epics.Keys){
     $children=@(Invoke-Tracker "ModArena/issues/$n/sub_issues?per_page=100" | ForEach-Object {$_})
     foreach($r in $ep.Stories){
         $id=$r.ID
-        $body="Part of #$n`n`n## Acceptance`n$($checks[$id])"
+        $body="Part of #$n"
+        if($specs[$id]){$body+="`n`n$($specs[$id])"}
+        $body+="`n`n## Acceptance`n$($checks[$id])"
         if($r.Needs.Count){$body+="`n`n## Dependencies`n$($r.Needs -join ', ')"}
         $body+="`n`n## Progress`n$($r.Status)"
         if($r.OwnerOrEvidence -notin @('—','-','')){
