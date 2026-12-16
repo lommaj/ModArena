@@ -10,6 +10,10 @@
 #include "RenderTimer.h"
 #include "RHICommandList.h"
 #include "RenderingThread.h"
+#if !UE_BUILD_SHIPPING && !UE_SERVER
+#include "EngineModule.h"
+#include "RendererInterface.h"
+#endif
 
 #if !UE_BUILD_SHIPPING
 namespace ArenaBenchmark
@@ -64,6 +68,33 @@ void Record()
     }
 }
 
+#if !UE_SERVER
+// A post-opaque viewport measures the rendered scene, before temporal upscaling.
+// Canvas size is observed independently in the local HUD's draw path.
+struct FSizeRange
+{
+    FIntPoint First=FIntPoint::ZeroValue;
+    int32 Count=0, Changes=0;
+    void Add(FIntPoint Size){
+        if(!Count) First=Size;
+        if(First!=Size) ++Changes;
+        ++Count;
+    }
+};
+FDelegateHandle RasterHook;
+FSizeRange Scene, Canvas;
+void ObserveScene(FPostOpaqueRenderParameters& Pass)
+{
+    Scene.Add(Pass.ViewportRect.Size());
+}
+bool ObserveCanvas(int32 Width,int32 Height)
+{
+    if(!RasterHook.IsValid()) return false;
+    Canvas.Add({Width,Height});
+    return true;
+}
+#endif
+
 void Finish()
 {
     FCoreDelegates::OnEndFrame.Remove(Hook);
@@ -73,6 +104,15 @@ void Finish()
         });
         FlushRenderingCommands();
     }
+#if !UE_SERVER
+    if(RasterHook.IsValid()){
+        FlushRenderingCommands();
+        GetRendererModule().RemovePostOpaqueRenderDelegate(RasterHook);
+        RasterHook.Reset();
+        UE_LOG(LogTemp,Display,TEXT("RASTER scene=%dx%d hud=%dx%d sceneFrames=%d hudFrames=%d changes=%d"),
+            Scene.First.X,Scene.First.Y,Canvas.First.X,Canvas.First.Y,Scene.Count,Canvas.Count,Scene.Changes+Canvas.Changes);
+    }
+#endif
     FString Csv=TEXT("seconds,frame_ms,game_ms,render_ms,gpu_ms,x,y,z,pitch,yaw,resident_bytes,pool_bytes,required_bytes\n");
     for(const FSample& F:Frames){
         Csv+=FString::Printf(TEXT("%.6f,%.4f,%.4f,%.4f,%.4f,%.2f,%.2f,%.2f,%.2f,%.2f,%lld,%lld,%lld\n"),
@@ -101,6 +141,13 @@ void Begin(UWorld* World)
         Value(TEXT("r.Lumen.Reflections.DownsampleFactor")),Value(TEXT("r.ShadowQuality")),Value(TEXT("r.ScreenPercentage")));
     PaceOffscreen=FParse::Param(Cmd,TEXT("RenderOffscreen")) && FParse::Param(Cmd,TEXT("BenchmarkQueue")) && GDynamicRHI;
     if(PaceOffscreen) UE_LOG(LogTemp,Display,TEXT("BENCH offscreen GPU queue depth 2"));
+#if !UE_SERVER
+    if(FParse::Param(Cmd,TEXT("MeasureRaster")) && FParse::Param(Cmd,TEXT("PanStudy"))){
+        FlushRenderingCommands();
+        RasterHook=GetRendererModule().RegisterPostOpaqueRenderDelegate(FPostOpaqueRenderDelegate::CreateStatic(&ObserveScene));
+        UE_LOG(LogTemp,Display,TEXT("RASTER aa=%d dynamic=%d"),Value(TEXT("r.AntiAliasingMethod")),Value(TEXT("r.DynamicRes.OperationMode")));
+    }
+#endif
     PlayWorld=World;
     Frames.Reserve(65536);
     FCoreDelegates::OnPreExit.AddStatic(&Finish);

@@ -151,6 +151,18 @@ void AArenaMode::Survey(float Dt)
         {{-1340,0,512},{-3,9,0}},{{-790,-1690,92},{3,12,0}},{{-1060,820,92},{3,-9,0}}};
     const FShot Saltworks[]={
         {{-1130,-1060,452},{-10,-12,0}},{{2030,-1790,92},{2,157,0}},{{830,1820,92},{-3,-148,0}}};
+    // A measurement pan is driven entirely by PanStudy. Do not teleport it
+    // to the still cameras between phases or block rendering on PNG writes.
+    static const bool MeasurePan=FParse::Param(FCommandLine::Get(),TEXT("MeasureRaster")) &&
+        FParse::Param(FCommandLine::Get(),TEXT("PanStudy")) && FParse::Param(FCommandLine::Get(),TEXT("ArenaBenchmark"));
+    if(MeasurePan){
+        CheckTime+=FMath::Min(Dt,.035f);
+        if(CheckTime>=6.3f){
+            UE_LOG(LogTemp,Display,TEXT("RASTER pan complete"));
+            FPlatformMisc::RequestExit(false);
+        }
+        return;
+    }
     if(Stage>=3){FPlatformMisc::RequestExit(false); return;}
     const auto& Shot=Match->Layout==TEXT("PumpHouse")?Pump[Stage]:
         Match->Layout==TEXT("Sunlock")?Sunlock[Stage]:

@@ -4,12 +4,23 @@
 #include "Engine/World.h"
 #include "GameFramework/PlayerController.h"
 
+#if !UE_BUILD_SHIPPING && !UE_SERVER
+namespace ArenaBenchmark {bool ObserveCanvas(int32 Width,int32 Height);}
+#endif
+
 void AArenaHUD::DrawHUD()
 {
     Super::DrawHUD();
     const auto* State=GetWorld()->GetGameState<AArenaState>();
     auto* Hero=Cast<AArenaRunner>(GetOwningPawn());
-    if(!State || !Hero || !Hero->Scorecard() || (Hero->bCleanView && !Hero->bMenu) || !Canvas || FParse::Param(FCommandLine::Get(),TEXT("Survey"))) return;
+    if(!State || !Hero || !Hero->Scorecard() || (Hero->bCleanView && !Hero->bMenu) || !Canvas) return;
+    if(FParse::Param(FCommandLine::Get(),TEXT("Survey"))){
+#if !UE_BUILD_SHIPPING && !UE_SERVER
+        if(!ArenaBenchmark::ObserveCanvas(Canvas->SizeX,Canvas->SizeY)) return;
+#else
+        return;
+#endif
+    }
     if(Hero->bMenu){DrawMenu(Hero,State);return;}
     const float W=Canvas->SizeX,H=Canvas->SizeY,S=FMath::Min(W/1440.f,H/810.f);
     const FLinearColor Ice(.08f,.85f,1), Red(1,.12f,.035f), White(1,1,1), Ink(.004f,.009f,.018f,.8f);
