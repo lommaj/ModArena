@@ -17,7 +17,7 @@ $fixture="$root\Mods\Fixtures\Drift.profile.json"
 $base="$root\Mods\Foundry.ini"
 $report=[ordered]@{result='incomplete';host="127.0.0.1:$Port";module=(Get-FileHash -LiteralPath $binary).Hash
     fixture=(Get-FileHash -LiteralPath $fixture).Hash;foundry=(Get-FileHash -LiteralPath $base).Hash;cases=@()}
-$mismatch="Community rules differ. Select the host's version in Mods and rejoin."
+$mismatch=if($Inherited){'Open Mods for Glide@1.0.0. Retry.'}else{'Open Mods for Drift@1.0.0. Retry.'}
 $unavailable='Community rules unavailable on this host.'
 $body=[IO.File]::ReadAllText($fixture)
 $recipe=$body|ConvertFrom-Json

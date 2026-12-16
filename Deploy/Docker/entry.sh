@@ -43,6 +43,17 @@ case $mode in
     *) fail "unsupported MODE" ;;
 esac
 [[ $game == SurgeMode || $profile == Foundry || $profile == Orbit ]] || fail "unsupported PROFILE"
+if [[ -v COMMUNITY_ID || -v HOST_RECEIPT ]]; then
+    [[ ${MODARENA_COMMUNITY:-} == receipts-v1 ]] || fail "image does not support community hosting"
+    [[ $game == ArenaMode && $profile == Foundry && ${SCENARIO:-Game} == Game &&
+       ( $mode == DM || $mode == TDM || $mode == CTF ) ]] || fail "unsupported community playlist"
+    [[ ${COMMUNITY_ID:-} =~ ^[a-zA-Z0-9_-]{1,40}$ ]] || fail "invalid community ID"
+    case ${COMMUNITY_ID^^} in
+        COMMUNITY_*|CON|PRN|AUX|NUL|COM[0-9]|LPT[0-9]|FOUNDRY|ORBIT|SURGE|SALTRUN) fail "reserved community ID" ;;
+    esac
+    [[ ${HOST_RECEIPT:-} =~ ^[0-9a-f]{64}(,[0-9a-f]{64}){0,3}$ ]] || fail "invalid community receipts"
+    profile="Community_$COMMUNITY_ID"
+fi
 [[ $game == ArenaMode || ${SCENARIO:-Game} == Game ]] || fail "conversion requires a playable room"
 [[ $slots =~ ^([2-9]|1[0-6])$ ]] || fail "SLOTS must be 2..16"
 [[ $goal =~ ^([0-9]|[12][0-9]|30)$ ]] || fail "GOAL must be 0..30"
@@ -50,6 +61,7 @@ esac
 [[ $switches =~ ^([0-9]|1[0-5])$ ]] || fail "SWITCHES must be 0..15"
 if [[ $game == SurgeMode ]]; then switches=$((switches | 2)); fi
 args=(-server -port=7777 -nullrhi -unattended -nosound -nop4 -NoSteam -stdout -FullStdOutLogOutput -ArenaStats "-ArenaMaxPlayers=$slots")
+if [[ -v HOST_RECEIPT ]]; then args+=("-ArenaHostReceipt=$HOST_RECEIPT"); fi
 url="/Engine/Maps/Entry?game=/Script/ModArena.$game?Arena=$map?Mode=$mode?Profile=$profile?Switches=$switches?Target=$goal?TimeLimit=$clock"
 case ${SCENARIO:-Game} in
     Game) url+="?Front=Room"; args+=(-HumansOnly) ;;

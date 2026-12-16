@@ -7,6 +7,7 @@
 #include "GameFramework/GameStateBase.h"
 #include "GameFramework/PlayerState.h"
 #include "ArenaLifecycle.h"
+#include "ArenaCommunityPlan.h"
 #include "ArenaGear.h"
 #include "ArenaBotSupply.h"
 #include "ArenaIdentity.h"
@@ -95,7 +96,7 @@ struct MODARENA_API FArenaRules
     UPROPERTY(BlueprintReadOnly) float Spray=2;
     UPROPERTY(BlueprintReadOnly) int32 Goal=12;
     UPROPERTY(BlueprintReadOnly) float BotDelay=2.2f;
-    bool Load(const FString& Profile,FString* OutCommunityPin=nullptr);
+    bool Load(const FString& Profile,FString* OutCommunityPin=nullptr,FArenaCommunityPlan* OutPlan=nullptr);
 };
 
 USTRUCT()
@@ -392,6 +393,7 @@ private:
     // Freeze the exact recipe used at world creation for all incoming peers.
     bool bCommunityRequested=false;
     FString ActiveCommunityPin;
+    FArenaCommunityPlan ActiveCommunityPlan;
     bool bReportedWin=false;
     void PublishPhase();
     FArenaLifecycle FlowMachine;

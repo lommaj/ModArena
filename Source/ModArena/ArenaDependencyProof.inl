@@ -49,6 +49,55 @@
         FModBrowser::Resolve(TEXT("ProofTail"),Ini,Summary,Error,&TailPin) && TailPin.Len()==64 &&
         Ini.Contains(TEXT("Speed=985\n")) && !Ini.Contains(TEXT("Speed=955\n")) &&
         Ini.Contains(TEXT("Friction=7\n")) && Ini.Contains(TEXT("Goal=21\n")) && Ini.Contains(TEXT("Fov=106\n")));
+    {
+        FArenaCommunityPlan Resolved;
+        if(!TestTrue(TEXT("offer built from the verified four-layer snapshot"),
+            FModBrowser::NetworkPin(TEXT("ProofTail"),&Resolved)==TailPin &&
+            Resolved.Packages.Num()==4 && Resolved.Packages[0].Peer==RootPin &&
+            Resolved.Packages[3].Peer==TailPin && Resolved.ParentPins().Len()==194)) return false;
+        TArray<FString> Receipts;
+        for(const auto& Part:Resolved.Packages) Receipts.Add(Part.Receipt);
+        const FString Flag=TEXT("-ArenaHostReceipt=");
+        const FString Requested=Flag+FString::Join(Receipts,TEXT(","));
+        const FString FullCmd=TEXT("ModArenaServer -NoSound ")+Requested+TEXT(" -log");
+        TestTrue(TEXT("host checks every local receipt in load order"),
+            Resolved.HostRequested(*FullCmd) && Resolved.MatchesHost(*FullCmd));
+        if(FParse::Param(FCommandLine::Get(),TEXT("ArenaExportProof"))){
+            // Persist the product's real installer output for isolated host tests.
+            auto& Files=IFileManager::Get();
+            const FString Export=FPaths::ProjectSavedDir()/TEXT("ReviewedFixture");
+            if(Files.DirectoryExists(*Export) || !Files.MakeDirectory(*Export,true)) return false;
+            for(const auto& Part:Resolved.Packages){
+                FString Name,Ver;
+                if(!Part.Identity.Split(TEXT("@"),&Name,&Ver)) return false;
+                for(const TCHAR* Ext:{TEXT(""),TEXT(".pin"),TEXT(".a"),TEXT(".b")}){
+                    const FString FileName=Name+Suffix+Ext;
+                    const FString From=TestFolder/FileName;
+                    if(Files.FileExists(*From) && Files.Copy(*(Export/FileName),*From,false)!=COPY_OK)
+                        return false;
+                }
+            }
+            UE_LOG(LogTemp,Display,TEXT("HOST_FIXTURE exported packages=%d"),Resolved.Packages.Num());
+        }
+        Receipts.Swap(1,2);
+        TestFalse(TEXT("reordered plan refused"),Resolved.MatchesHost(*(Flag+FString::Join(Receipts,TEXT(",")))));
+        TestFalse(TEXT("truncated plan refused"),Resolved.MatchesHost(*Requested.LeftChop(1)));
+        TestFalse(TEXT("duplicate pin argument refused"),Resolved.MatchesHost(*(Requested+TEXT(" ")+Requested)));
+        TestFalse(TEXT("empty pin argument refused"),Resolved.MatchesHost(*Flag));
+        TestTrue(TEXT("explicitly malformed host argument is not optional"),
+            Resolved.HostRequested(*Flag) && Resolved.HostRequested(TEXT("-ArenaHostReceipt")));
+        TestTrue(TEXT("missing parent named first"),Resolved.Mismatch(TEXT(""))==TEXT("Open Mods for ProofBase@1.0.0. Retry."));
+        TestTrue(TEXT("first changed dependency named"),Resolved.Mismatch(RootPin)==TEXT("Open Mods for ProofWing@1.0.0. Retry."));
+        const FString Hint=Resolved.Mismatch(Resolved.ParentPins());
+        TestTrue(TEXT("leaf named after parents match"),Hint==TEXT("Open Mods for ProofTail@1.0.0. Retry.") && Resolved.IsMismatch(Hint));
+        for(const TCHAR* Unsafe:{TEXT("Open Mods for ../path@1.0.0. Retry."),TEXT("Open Mods for Lite@v1. Retry."),
+            TEXT("Open Mods for Lite@1.0.0. Retry. https://example.com"),TEXT("Open Mods for bad id@1.0.0. Retry.")})
+            TestFalse(TEXT("untrusted server text blocked"),Resolved.IsMismatch(Unsafe));
+        Resolved.Packages[0].Receipt.Reset();
+        TestFalse(TEXT("unreviewed dependency cannot be used in Docker"),Resolved.MatchesHost(*Requested));
+        TestTrue(TEXT("failed resolution clears the whole plan"),
+            FModBrowser::NetworkPin(TEXT("Missing"),&Resolved).IsEmpty() && Resolved.Packages.IsEmpty());
+    }
     RefuseRecipe(TEXT("fifth community layer refused"),
         RecipeWith(TEXT("ProofOver"),RequiresRecipe(TEXT("ProofTail")),TEXT("\"Goal\":18")));
     auto ChainIntact=[&](){

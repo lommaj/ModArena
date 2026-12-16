@@ -223,13 +223,14 @@ static void SelfTest(const FString& Root)
 }
 }
 
-bool FModManifest::Resolve(const FString& Profile,FString& OutIni,FString& OutSummary,FString& OutError,FString* OutCommunityPin)
+bool FModManifest::Resolve(const FString& Profile,FString& OutIni,FString& OutSummary,FString& OutError,FString* OutCommunityPin,FArenaCommunityPlan* OutPlan)
 {
+    if(OutPlan) OutPlan->Packages.Reset();
     if(OutCommunityPin) OutCommunityPin->Reset();
     OutIni.Reset();
     OutSummary.Reset();
     OutError.Reset();
-    if(Profile.StartsWith(TEXT("Community_"))) return FModBrowser::Resolve(Profile.Mid(10),OutIni,OutSummary,OutError,OutCommunityPin);
+    if(Profile.StartsWith(TEXT("Community_"))) return FModBrowser::Resolve(Profile.Mid(10),OutIni,OutSummary,OutError,OutCommunityPin,OutPlan);
     const FString Root=FPaths::ProjectDir()/TEXT("Mods");
     if (FParse::Param(FCommandLine::Get(),TEXT("ModSelfTest"))) ModArenaProfiles::SelfTest(Root/TEXT("Examples"));
     ModArenaProfiles::FResolver Resolver(Root);

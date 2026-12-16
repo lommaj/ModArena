@@ -7,7 +7,7 @@ Open **Mods** from the lobby with **M**. Copy a public GitHub repository link or
 3. Choose **Use selected mod** to take the rules into the base game. The match applies its settings when the world starts. In the current editor build, switching between Deathmatch, Team Deathmatch and Capture the Flag keeps your selected recipe. Restore the base game in Mods to clear it.
 4. To undo an upgrade, browse to that profile, select **Review rollback**, and select **Restore version**. The version you just left becomes the next rollback option. **Remove local profile** forgets the profile and its revision history.
 
-The author and rights are supplied by the recipe. The fingerprint detects changes to the reviewed source, JSON and effective rules. It cannot establish who authored a file. The new dependency and multiplayer checks are in the editor build. The SaltRooms desktop release still supports standalone API 1 rules and the bundled Foundry 1.0.0 dependency. The recipe cannot add executable code, plugins or cooked assets. The host cannot install a file for a player.
+The author and rights are supplied by the recipe. The fingerprint detects changes to the reviewed source, JSON and effective rules. It cannot establish who authored a file. The [Docker launcher](CommunityHosting.md) checks the approved parent chain when hosting with a matching build. Older launchers support built-in profiles. The recipe cannot add executable code, plugins or cooked assets. The host cannot install a file for a player.
 
 ## Build a ruleset on an installed mod
 
@@ -31,9 +31,13 @@ Missing versions, circular references and excess depth stop installation. Update
 
 ## Join a multiplayer room
 
-Activate the host's recipe under **Mods** before joining. Only the selected community profile's fingerprint travels with the login. A base room ignores it. If the host proposes different community rules in a listen room, each guest needs those recipes installed. A failed proposal keeps the current room and ready votes. A successful proposal carries the matching profile through travel and leaves the guest's solo selection alone.
+Activate the host's recipe under **Mods** before joining. Only the selected community profile and its required chain contribute community fingerprints to the login. A base room ignores it. If the host proposes different community rules in a listen room, each guest needs those recipes installed. A failed proposal keeps the current room and ready votes. A successful proposal carries the matching profile through travel and leaves the guest's solo selection alone.
 
-The host checks the version, complete recipe and inherited rules as loaded for the match. This catches a change in author or rights even when the movement settings agree. The network fingerprint ignores download location, installation order, line endings and trailing whitespace. Other edits, including reformatting JSON, can prevent a match. Share the same files. The fingerprint helps players match builds and does not authenticate a client. A server missing its requested community recipe refuses connections even if the world fell back to Foundry.
+The host checks the version, complete recipe and inherited rules as loaded for the match. The selected profile's network fingerprint binds the full chain. When there are community dependencies the client also sends their source-independent fingerprints in load order. These help the server name the first required dependency on a failed join. A peer cannot gain admission by supplying only those hints. No inactive profiles, file paths or receipt hashes are sent to peers.
+
+A notice such as **Open Mods for Glide@1.0.0. Retry.** means that the installed version is missing, inactive or differs from the host's copy. Check the required version, its author and the exact recipe, then reselect the final profile in Mods and rejoin. A matching version number alone is insufficient. The notice does not download anything. Only a bounded ID and a three-part version can appear in this message.
+
+The network fingerprint covers the effective settings. This catches a change in author or rights even when the movement settings agree. The network fingerprint ignores download location, installation order, line endings and trailing whitespace. Other edits, including reformatting JSON, can prevent a match. Share the same files. The fingerprint helps players match builds and does not authenticate a client. A server missing its requested community recipe refuses connections even if the world fell back to Foundry.
 
 ## Local storage
 

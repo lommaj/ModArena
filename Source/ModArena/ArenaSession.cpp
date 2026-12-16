@@ -438,7 +438,7 @@ void AArenaMode::PreLogin(const FString& Options,const FString& Address,const FU
     if(ErrorMessage.IsEmpty() && bCommunityRequested){
         if(ActiveCommunityPin.IsEmpty()) ErrorMessage=UArenaInstance::CommunityUnavailable;
         else if(!ActiveCommunityPin.Equals(UGameplayStatics::ParseOption(Options,TEXT("ArenaCommunity")),ESearchCase::CaseSensitive))
-            ErrorMessage=UArenaInstance::CommunityMismatch;
+            ErrorMessage=ActiveCommunityPlan.Mismatch(UGameplayStatics::ParseOption(Options,TEXT("ArenaBases")));
     }
     if(!ErrorMessage.IsEmpty()) {
 #if WITH_EDITOR

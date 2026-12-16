@@ -79,7 +79,7 @@ struct FHistory
 {
     FString Path;
     FRevision Current,Prior;
-    bool Exists=false;
+    bool Exists=false,Managed=false;
     FString Slot(int32 N) const {return Path+(N==0?TEXT(".pin"):N%2?TEXT(".a"):TEXT(".b"));}
     bool Open(const FString& Id,FString& Error,const TArray<FString>& Trail={})
     {
@@ -100,6 +100,7 @@ struct FHistory
         FString Raw;
         if(!LoadBounded(Path,Raw,MaxBytes)) return false;
         if(Files.FileExists(*Slot(0))){
+            Managed=true;
             if(!DecodeRevision(Slot(0),Id,Current) || Current.Serial!=0 || Current.Text!=Raw){
                 Error=TEXT("The pinned original changed. Restore the reviewed copy.");
                 return false;

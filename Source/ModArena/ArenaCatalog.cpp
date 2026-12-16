@@ -287,8 +287,13 @@ FString UArenaLocalPlayer::GetGameLoginOptions() const
         }
     }
     if(!Selected.IsEmpty()){
-        const auto Pin=FModBrowser::NetworkPin(Selected);
-        if(!Pin.IsEmpty()) Options+=TEXT("?ArenaCommunity=")+Pin;
+        FArenaCommunityPlan Plan;
+        const auto Pin=FModBrowser::NetworkPin(Selected,&Plan);
+        if(!Pin.IsEmpty()){
+            Options+=TEXT("?ArenaCommunity=")+Pin;
+            const FString Parents=Plan.ParentPins();
+            if(!Parents.IsEmpty()) Options+=TEXT("?ArenaBases=")+Parents;
+        }
     }
     return Options;
 }

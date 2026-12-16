@@ -10,6 +10,10 @@ param(
     [ValidateSet('DM','TDM','CTF','FREEZE','INSTAGIB','INSTAFREEZE','SALTRUN','SURGE','RELAY','CIRCUIT')][string]$Mode='DM',
     [ValidateSet('PumpHouse','Spillway','Foundry','Cableworks','Sunlock','Saltworks','Conduit')][string]$Arena='PumpHouse',
     [ValidateSet('Foundry','Orbit','Surge')][string]$Profile='Foundry',
+    [string]$CommunityId,
+    [string]$HostReceipt,
+    [string]$HostReview,
+    [Parameter(DontShow=$true)][string]$CommunityRoot,
     [ValidateRange(0,30)][int]$Goal=0,
     [ValidateRange(0,86400)][int]$TimeLimit=600,
     [ValidateRange(0,15)][int]$Switches=0,
@@ -52,6 +56,20 @@ if($Step -in 'Play','Start','Proof'){
 $isolated=$ImageTag.StartsWith('qa-')
 $candidate=$isolated -and $ImageTag -cnotin 'qa-shipping','qa-nodebug'
 $player=$ImageTag.StartsWith('player-')
+$community=$PSBoundParameters.ContainsKey('CommunityId') -or $PSBoundParameters.ContainsKey('HostReceipt') -or
+    $PSBoundParameters.ContainsKey('CommunityRoot') -or $PSBoundParameters.ContainsKey('HostReview')
+if($community){
+    . "$PSScriptRoot\CommunityHost.ps1"
+    if($Step -ne 'Play' -or !($player -or $candidate) -or $Scenario -ne 'Game' -or
+       $Mode -notin 'DM','TDM','CTF' -or $Profile -ne 'Foundry'){
+        throw 'Community rules require a paired Play room using DM, TDM or CTF without another profile.'
+    }
+    Assert-ArenaHostId $CommunityId
+    if($HostReceipt -cnotmatch '\A[0-9a-f]{64}(,[0-9a-f]{64}){0,3}\z' -or
+       ($HostReview -and $HostReview -cnotmatch '\A[A-F0-9]{64}\z')){throw 'Expected a reviewed community receipt chain.'}
+    if($CommunityRoot -and !$candidate){throw 'Custom community folders are available only for isolated QA.'}
+    if(!$CommunityRoot){$CommunityRoot=Get-ArenaCommunityRoot}
+}
 $circuitLabel='SALTRUN,RELAY,SURGE,CIRCUIT'
 $circuitHeader='Source\ModArena\Conversion\CircuitMode.h'
 $debuggerOff='-ini:Engine:[ConsoleVariables]:GameplayDebugger.AutoCreateGameplayDebuggerManager=0'
@@ -99,6 +117,18 @@ function Get-WSLDirectory([string]$folder){
     if($p -notmatch '^([a-zA-Z]):\\'){throw "Expected local drive for $folder"}
     return '/mnt/'+$Matches[1].ToLowerInvariant()+$p.Substring(2).Replace('\','/')
 }
+function Test-CommunitySnapshot {
+    $manifest=Get-Content -LiteralPath "$Job\$Snapshot\inputs.txt"
+    foreach($file in 'ArenaModBrowser.cpp','Foundry.cpp'){
+        $path="Source\ModArena\$file"
+        $frozen="$Job\$Snapshot\$path"
+        if(!(Test-Path -LiteralPath $frozen -PathType Leaf) -or
+           "$((Get-FileHash -LiteralPath $frozen).Hash) $path" -cnotin $manifest){return $false}
+        $marker=if($file -eq 'Foundry.cpp'){'HOST_PROFILE verified'}else{'-ArenaHostReceipt='}
+        if(!(Select-String -LiteralPath $frozen -Quiet -SimpleMatch $marker)){return $false}
+    }
+    return $true
+}
 function Test-CircuitSnapshot {
     # Never infer support from the live editor tree. The paired input check
     # verifies both frozen source trees and the archived client separately.
@@ -142,6 +172,10 @@ function Assert-ArenaImage([string]$image,[string]$stamp,[string]$ExpectedConver
     $config=Invoke-LocalDocker image inspect --format '{{json .Config}}' $image | ConvertFrom-Json
     if($config.Labels.'io.modarena.inputs' -cne $stamp){throw "Image $image does not match the complete $Snapshot manifest."}
     if(($player -or $isolated) -and $config.WorkingDir -cne '/opt/shipping'){throw 'Unexpected Shipping runtime location.'}
+    if(($community -or ($Step -eq 'Build' -and $candidate -and $supportReceipts)) -and
+       ($config.Labels.'io.modarena.community' -cne 'receipts-v1' -or $config.User -cne '19001:19001')){
+        throw 'The selected server image does not support reviewed community profiles.'
+    }
     if($Mode -eq 'CIRCUIT' -and $config.Labels.'io.modarena.conversions' -cne $circuitLabel){
         throw 'The selected server image does not advertise Circuit.'
     }
@@ -151,6 +185,7 @@ function Assert-ArenaImage([string]$image,[string]$stamp,[string]$ExpectedConver
 }
 function Start-ArenaContainer {
     $stamp=Assert-Snapshot
+    if($community -and !(Test-CommunitySnapshot)){throw 'The paired game lacks community host receipt checks.'}
     Assert-ArenaImage $image $stamp
     $build=Get-Content "$engine\Build\Build.version" -Raw|ConvertFrom-Json
     if($build.MajorVersion -ne 5 -or $build.MinorVersion -ne 9 -or $build.Changelist -ne 61469031){throw 'Recheck the source and installed client network versions.'}
@@ -163,6 +198,12 @@ function Start-ArenaContainer {
         $runtime=if($player){'/opt/shipping'}else{'/opt/modarena'}
         $opts+=@('-v',"modarena-save-$($Port):$runtime/ModArena/Saved")
     }
+    if($community){
+        $script:communityStage=New-ArenaHostStage $CommunityId $CommunityRoot $HostReceipt $HostReview
+        $source=Get-WSLDirectory $communityStage.Path
+        $opts+=@('--mount',"type=bind,src=$source,dst=/opt/shipping/ModArena/Saved/CommunityMods,readonly",
+            '-e',"COMMUNITY_ID=$($communityStage.Id)",'-e',"HOST_RECEIPT=$HostReceipt")
+    }
     $id=Invoke-LocalDocker @opts $image
     Write-Host "Container $id"
     $script:created=$id
@@ -173,6 +214,15 @@ function Start-ArenaContainer {
     while($startup.Elapsed.TotalSeconds -lt 150){
         $state=Invoke-LocalDocker inspect --format '{{.State.Status}} {{.State.Health.Status}}' $id
         if($state -eq 'running healthy'){
+            if($community){
+                $count=$HostReceipt.Split(',').Length
+                $startupLog=Invoke-LocalDocker logs $id 2>&1
+                if($startupLog -match 'HOST_PROFILE refused'){throw 'The server refused the community plan.'}
+                if(!($startupLog -match "HOST_PROFILE verified packages=$count\b")){
+                    Start-Sleep -Seconds 1
+                    continue
+                }
+            }
             if($Step -eq 'Play'){Write-Host 'Linux server ready. Connecting the Windows game port...'}
             else{Write-Host "Linux server ready on UDP $Port."}
             return
@@ -202,6 +252,7 @@ function Stop-ArenaContainer([string]$which){
     }finally{Invoke-LocalDocker rm $which}
 }
 $created=$null
+$communityStage=$null
 switch($Step){
     Build {
         $stamp=Assert-Snapshot
@@ -244,6 +295,8 @@ switch($Step){
             if($candidate){
                 $conversions=if(Test-CircuitSnapshot){$circuitLabel}else{'SALTRUN,RELAY,SURGE'}
                 $options+=@('--build-arg',"MODARENA_CONVERSIONS=$conversions")
+                $supportReceipts=Test-CommunitySnapshot
+                if($supportReceipts){$options+=@('--build-arg','MODARENA_COMMUNITY=receipts-v1')}
             }
         }
         Invoke-LocalDocker build @options --build-context "stage=$path" --label "io.modarena.inputs=$stamp" -t $image $context
@@ -268,7 +321,10 @@ switch($Step){
             if($LanAddress){$bridge+=@('--lan-address',$LanAddress,'--guest-address',$GuestAddress)}
             & $python @bridge
             if($LASTEXITCODE){throw 'Loopback bridge exited.'}
-        }finally{if($created){Stop-ArenaContainer $created}}
+        }finally{
+            if($created){Stop-ArenaContainer $created}
+            if($communityStage){Remove-ArenaHostStage $communityStage}
+        }
     }
     Proof {
         $result=New-Item -ItemType Directory -Path "$root\Saved\DockerProof\$(Get-Date -Format yyyyMMdd-HHmmss)-$Scenario-$PID" -Force

@@ -142,7 +142,8 @@ static bool Inherit(const FString& Name,const FString& Required,const TArray<FSt
 // Only the review screen needs these local details. Never send them to peers.
 struct FBaseReview
 {
-    FString Identity,Origin,Author,Rights,Receipt;
+    FString Identity,Origin,Author,Rights,Receipt,Peer;
+    bool Managed=false;
 };
 
 struct FRecipe
@@ -297,7 +298,7 @@ static bool Inherit(const FString& Name,const FString& Required,const TArray<FSt
         if(Required!="1.0.0" || !FModManifest::Resolve(TEXT("Foundry"),Base,Info,Reason) ||
             !Info.StartsWith(TEXT("foundry@1.0.0 rules="))) return false;
         Child.Parent=TEXT("Foundry");
-        Child.Chain.Add(FBaseReview{TEXT("Foundry@1.0.0"),TEXT("bundled"),{},{},{}});
+        Child.Chain.Add(FBaseReview{TEXT("Foundry@1.0.0"),TEXT("bundled"),{},{},{},{},false});
         Child.Summary=TEXT("foundry@1.0.0 -> ");
         return true;
     }
@@ -314,7 +315,7 @@ static bool Inherit(const FString& Name,const FString& Required,const TArray<FSt
     Child.ParentPin=PeerPin(Parent.Current);
     Child.Chain=Rules.Chain;
     Child.Chain.Add(FBaseReview{Rules.Id+TEXT("@")+Required,Parent.Current.Origin,Rules.Author,
-        Rules.Rights,Parent.Current.Hash});
+        Rules.Rights,Parent.Current.Hash,Child.ParentPin,Parent.Managed});
     Child.Summary=Rules.Summary.Left(Rules.Summary.Find(TEXT(" rules=")))+TEXT(" -> ");
     Base=Rules.Ini;
     return true;
@@ -379,6 +380,63 @@ static bool InUse(const FString& Id,FString& Reason)
     }
     return false;
 }
+}
+
+FString FArenaCommunityPlan::ParentPins() const
+{
+    FString Result;
+    for(int32 I=0;I+1<Packages.Num();++I){
+        if(I) Result+=TEXT("-");
+        Result+=Packages[I].Peer;
+    }
+    return Result;
+}
+
+FString FArenaCommunityPlan::Mismatch(const FString& OfferedParents) const
+{
+    // Only the complete leaf fingerprint authorizes a join. Shorter offers
+    // and previous revisions of the client can only affect the suggestion.
+    TArray<FString> Offered;
+    if(OfferedParents.Len()<=194) OfferedParents.ParseIntoArray(Offered,TEXT("-"),false);
+    for(int32 I=0;I<Packages.Num();++I){
+        if(I+1==Packages.Num() || !Offered.IsValidIndex(I) ||
+            !Offered[I].Equals(Packages[I].Peer,ESearchCase::CaseSensitive))
+            return TEXT("Open Mods for ")+Packages[I].Identity+TEXT(". Retry.");
+    }
+    return TEXT("Community rules unavailable on this host.");
+}
+
+bool FArenaCommunityPlan::IsMismatch(const FString& Message)
+{
+    // Never render arbitrary network errors or use them as a local path.
+    if(Message.Len()>83) return false;
+    FString Value=Message,Name,Version;
+    return Value.RemoveFromStart(TEXT("Open Mods for "),ESearchCase::CaseSensitive) &&
+        Value.RemoveFromEnd(TEXT(". Retry."),ESearchCase::CaseSensitive) &&
+        Value.Split(TEXT("@"),&Name,&Version) &&
+        CommunityProfiles::SafeId(Name) && CommunityProfiles::Version(Version);
+}
+
+bool FArenaCommunityPlan::HostRequested(const TCHAR* Args)
+{
+    return FCString::Stristr(Args,TEXT("-ArenaHostReceipt="))!=nullptr ||
+        FParse::Param(Args,TEXT("ArenaHostReceipt"));
+}
+
+bool FArenaCommunityPlan::MatchesHost(const TCHAR* Args) const
+{
+    if(Packages.IsEmpty() || Packages.Num()>4) return false;
+    const TCHAR* Marker=TEXT("-ArenaHostReceipt=");
+    const TCHAR* First=FCString::Stristr(Args,Marker);
+    if(!First || FCString::Stristr(First+FCString::Strlen(Marker),Marker)) return false;
+    FString Requested,Approved;
+    if(!FParse::Value(Args,Marker,Requested,false)) return false;
+    for(const FPackage& Part:Packages){
+        if(Part.Receipt.Len()!=64) return false;
+        if(!Approved.IsEmpty()) Approved+=TEXT(",");
+        Approved+=Part.Receipt;
+    }
+    return Requested.Equals(Approved,ESearchCase::CaseSensitive);
 }
 
 void FModBrowser::Refresh()
@@ -628,19 +686,31 @@ void FModBrowser::Remove(const FString& Id)
     Refresh();
 }
 
-bool FModBrowser::Resolve(const FString& Id,FString& Ini,FString& Summary,FString& Error,FString* OutPin)
+bool FModBrowser::Resolve(const FString& Id,FString& Ini,FString& Summary,FString& Error,FString* OutPin,FArenaCommunityPlan* OutPlan)
 {
     using namespace CommunityProfiles;
+    if(OutPlan) OutPlan->Packages.Reset();
     Ini.Reset();
     Summary.Reset();
     if(OutPin) OutPin->Reset();
     FString Actual;
     if(!InstalledId(Id,Actual,Error)) return false;
     FRecipe Parsed;
-    if(OutPin){
+    if(OutPin || OutPlan){
         FHistory History;
         if(!History.Open(Actual,Error) || !History.Exists) return false;
-        *OutPin=PeerPin(History.Current);
+        const auto& Current=History.Current;
+        const FString Peer=PeerPin(Current);
+        if(OutPin) *OutPin=Peer;
+        if(OutPlan){
+            for(const auto& Base:Current.Rules.Chain){
+                if(Base.Peer.IsEmpty()) continue; // bundled Foundry
+                OutPlan->Packages.Add(FArenaCommunityPlan::FPackage{Base.Identity,Base.Peer,
+                    Base.Managed?Base.Receipt.ToLower():FString()});
+            }
+            OutPlan->Packages.Add(FArenaCommunityPlan::FPackage{
+                Current.Rules.Id+TEXT("@")+Current.Rules.Pin,Peer,History.Managed?Current.Hash.ToLower():FString()});
+        }
         Parsed=MoveTemp(History.Current.Rules);
     }else if(!CommunityProfiles::Read(Actual,Parsed,Error)) return false;
     Ini=MoveTemp(Parsed.Ini);
@@ -648,10 +718,10 @@ bool FModBrowser::Resolve(const FString& Id,FString& Ini,FString& Summary,FStrin
     return true;
 }
 
-FString FModBrowser::NetworkPin(const FString& Id)
+FString FModBrowser::NetworkPin(const FString& Id,FArenaCommunityPlan* OutPlan)
 {
     FString Ini,Summary,Error,Pin;
-    Resolve(Id,Ini,Summary,Error,&Pin);
+    Resolve(Id,Ini,Summary,Error,&Pin,OutPlan);
     return Pin;
 }
 

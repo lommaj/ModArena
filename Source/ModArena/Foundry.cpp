@@ -67,7 +67,19 @@ void AArenaMode::BeginPlay()
     FString Profile=UGameplayStatics::ParseOption(OptionsString,TEXT("Profile"));
     if(Profile.IsEmpty() && !FParse::Value(FCommandLine::Get(),TEXT("ArenaMod="),Profile)) Profile=TEXT("Foundry");
     bCommunityRequested=Profile.StartsWith(TEXT("Community_"));
-    if(!Match->Rules.Load(Profile,&ActiveCommunityPin)){
+    const bool Loaded=Match->Rules.Load(Profile,&ActiveCommunityPin,&ActiveCommunityPlan);
+    const TCHAR* Cmd=FCommandLine::Get();
+    if(GetNetMode()==NM_DedicatedServer && FArenaCommunityPlan::HostRequested(Cmd)){
+        if(!Loaded || !bCommunityRequested || !ActiveCommunityPlan.MatchesHost(Cmd)){
+            ActiveCommunityPin.Reset();
+            bCommunityRequested=true;
+            UE_LOG(LogTemp,Error,TEXT("HOST_PROFILE refused. Select a reviewed community version and restart."));
+            FPlatformMisc::RequestExitWithStatus(false,3);
+            return;
+        }
+        UE_LOG(LogTemp,Display,TEXT("HOST_PROFILE verified packages=%d"),ActiveCommunityPlan.Packages.Num());
+    }
+    if(!Loaded){
         Match->Notice=TEXT("Profile unavailable. Using Foundry rules.");
         Match->Rules.Load(TEXT("Foundry"));
     }

@@ -17,8 +17,11 @@ RUN ldd ModArena/Binaries/Linux/ModArenaServer >/tmp/shipping-libs && ! grep -F 
 FROM shipping AS candidate
 # Older verified snapshots keep their original menu and reject Circuit.
 ARG MODARENA_CONVERSIONS=SALTRUN,RELAY,SURGE
+ARG MODARENA_COMMUNITY=none
 LABEL io.modarena.conversions="${MODARENA_CONVERSIONS}"
+LABEL io.modarena.community="${MODARENA_COMMUNITY}"
 ENV MODARENA_CONVERSIONS=${MODARENA_CONVERSIONS}
+ENV MODARENA_COMMUNITY=${MODARENA_COMMUNITY}
 USER root
 RUN set -eu; file=/usr/local/bin/modarena; \
     test "$(grep -c '^args=(-server ' "$file")" = 1; \
@@ -26,6 +29,10 @@ RUN set -eu; file=/usr/local/bin/modarena; \
     chmod 0555 "$file"; bash -n "$file"
 USER 19001:19001
 RUN /usr/local/bin/modarena --check | grep -Fxq -- '-ini:Engine:[ConsoleVariables]:GameplayDebugger.AutoCreateGameplayDebuggerManager=0'
+RUN if [ "$MODARENA_COMMUNITY" = receipts-v1 ]; then \
+        pin="$(printf '%064d' 1),$(printf '%064d' 2)" && \
+        COMMUNITY_ID=Drift HOST_RECEIPT="$pin" /usr/local/bin/modarena --check | grep -Fxq -- "-ArenaHostReceipt=$pin"; \
+    else test "$MODARENA_COMMUNITY" = none; fi
 RUN case "$MODARENA_CONVERSIONS" in \
     SALTRUN,RELAY,SURGE,CIRCUIT) MODE=CIRCUIT /usr/local/bin/modarena --check | grep -Fq 'game=/Script/ModArena.CircuitMode?Arena=PumpHouse?Mode=DM?Profile=Foundry?' ;; \
     SALTRUN,RELAY,SURGE) MODE=CIRCUIT /usr/local/bin/modarena --check >/dev/null 2>&1; test "$?" = 64 ;; \

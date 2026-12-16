@@ -1,7 +1,9 @@
 #requires -Version 5.1
 [CmdletBinding()]
-param([switch]$Local,[switch]$Check,[switch]$ShowSettings,[Parameter(DontShow=$true)][switch]$PreviewConversions,[Parameter(DontShow=$true)][string]$StopFile)
+param([switch]$Local,[switch]$Check,[switch]$ShowSettings,[Parameter(DontShow=$true)][switch]$PreviewConversions,
+    [Parameter(DontShow=$true)][string]$PreviewCommunityRoot,[Parameter(DontShow=$true)][string]$StopFile)
 $ErrorActionPreference='Stop'
+if($PreviewCommunityRoot -and !$ShowSettings){throw 'The preview folder is only for ShowSettings.'}
 $server=Join-Path $PSScriptRoot 'DockerArena.ps1'
 $pair=Join-Path (Split-Path $PSScriptRoot -Parent) 'Saved\DesktopPair.json'
 $release=@{Snapshot='Party';ArchiveName='ArchiveParty';ImageTag='5.9'}
@@ -72,8 +74,31 @@ if(!$Local){
     $custom=(Read-Host 'Customize rules, clock or movement? Y / Enter for defaults').Trim()
     if($custom -eq 'Y'){
         $rule=''
-        if($mode -notin 'SURGE','CIRCUIT'){$rule=(Read-Host 'Profile Foundry or Orbit [Foundry]').Trim()}
-        if($rule -eq 'Orbit'){$job.Profile='Orbit'}
+        $allowCommunity=$job.Mode -in 'DM','TDM','CTF' -and $release.ImageTag.StartsWith('player-') -and
+            $release.PackageRoot -and [IO.File]::Exists("$($release.PackageRoot)\Project\Source\ModArena\ArenaModBrowser.cpp") -and
+            (Select-String -LiteralPath "$($release.PackageRoot)\Project\Source\ModArena\ArenaModBrowser.cpp" -Quiet -SimpleMatch '-ArenaHostReceipt=')
+        if($allowCommunity){$rule=(Read-Host 'Profile Foundry, Orbit or Community [Foundry]').Trim()}
+        elseif($mode -notin 'SURGE','CIRCUIT'){$rule=(Read-Host 'Profile Foundry or Orbit [Foundry]').Trim()}
+        if($allowCommunity -and $rule -eq 'Community'){
+            . "$PSScriptRoot\CommunityHost.ps1"
+            $recipes=if($PreviewCommunityRoot){$PreviewCommunityRoot}else{Get-ArenaCommunityRoot}
+            $plan=Get-ArenaReceiptPlan (Read-Host 'Installed community profile ID from Mods').Trim() $recipes
+            Write-Host 'Numeric rules only. Load order follows. Later profiles override earlier settings.'
+            if($plan.Foundry){Write-Host 'Foundry@1.0.0  (bundled)'}
+            foreach($item in $plan.Items){
+                Write-Host "$($item.Id)@$($item.Version)  /  $($item.Origin)" -ForegroundColor Cyan
+                Write-Host "  Author  $($item.Author)"
+                Write-Host "  Rights  $($item.Rights)"
+                Write-Host "  Rules   $($item.Rules)"
+                Write-Host "  BLAKE3  $($item.Receipt)"
+            }
+            if($job.Goal){Write-Host "The selected score limit $($job.Goal) overrides the recipe goal."}
+            if((Read-Host 'Host these reviewed versions? Type YES to approve').Trim() -ne 'YES'){throw 'Community hosting canceled.'}
+            $job.CommunityId=$plan.Id
+            $job.HostReceipt=$plan.Receipt
+            $job.HostReview=$plan.Review
+            Write-Host "Both players must select $($plan.Id) in Mods before joining." -ForegroundColor Yellow
+        }elseif($rule -eq 'Orbit'){$job.Profile='Orbit'}
         elseif($rule -and $rule -ne 'Foundry'){throw 'Unknown profile.'}
         if($mode -notin 'FREEZE','INSTAFREEZE','SALTRUN'){
             $clock=(Read-Host 'Minutes 0 to 60, 0 disables the clock [10]').Trim()
