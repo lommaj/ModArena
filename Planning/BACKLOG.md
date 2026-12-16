@@ -347,7 +347,7 @@ Make arena players readable as original human characters in motion with consiste
 | State | ID | Work item | Needs | Acceptance check | Owner / evidence |
 | --- | --- | --- | --- | --- | --- |
 | [~] | CAST-1 | Replace mannequin opponents in matches | RIG-2 | Deliver clothed human contestants, document asset rights, verify movement, rig compatibility, hit regions, respawn and visibility across both teams. | Codex · [The fallback test preserved four original appearances, used three base-mesh fallbacks and restored Rook on the next valid lookup. Visual review in motion and under damage remains.](../Docs/Rook.md#missing-appearance-checks) |
-| [~] | CAST-2 | Select contestant identity and team colors | CAST-1 | Let the player preview an avatar and edit their appearance. Replicate a safe asset identifier and preserve team readability, even on fallback assets. | Codex · [All 16 close-ups had localized contour depth changes. All 32 team-color checks passed at 7 and 21 metres under studio lights. Arena lighting, motion and player review remain.](../Docs/RookDistance.md) |
+| [~] | CAST-2 | Select contestant identity and team colors | CAST-1 | Let the player preview an avatar and edit their appearance. Replicate a safe asset identifier and preserve team readability, even on fallback assets. | Codex · [All 96 moving chest comparisons passed on two real arenas and both graphics presets. Closest result was 64.04% paired color coverage. Recognition by symbol and player review remain.](../Docs/RookArena.md) |
 
 ## 28 · AI · Match-aware opponents
 
