@@ -137,7 +137,7 @@ function New-ShippingProof([string]$PackageRoot,[string]$Kind,[switch]$InstallPa
         foreach($seat in 'First','Second'){$copies[$seat]=Test-ShippingInstall $PackageRoot $seat}
         if($copies.First -eq $copies.Second){throw 'Duplicate game directory'}
     }
-    [pscustomobject]@{Exe=$exe;Copies=$copies;Options=$opts;Log=$log;Dir=$dest;Start=(Get-Date);Clients=@()
+    [pscustomobject]@{PackageRoot=$PackageRoot;Exe=$exe;Copies=$copies;Options=$opts;Log=$log;Dir=$dest;Start=(Get-Date);Clients=@()
         Report=[ordered]@{sha256=$sha;kind=$Kind;observations=@();keys=@();result='incomplete'}}
 }
 

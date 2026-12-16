@@ -18,6 +18,7 @@ $ErrorActionPreference='Stop'
 Set-StrictMode -Version Latest
 $root=Split-Path $PSScriptRoot -Parent
 . "$PSScriptRoot\ShippingWindow.ps1"
+. "$PSScriptRoot\ShippingSolo.ps1"
 . "$PSScriptRoot\ShippingObjectives.ps1"
 . "$PSScriptRoot\ShippingSaltRoute.ps1"
 . "$PSScriptRoot\ShippingRoomHistory.ps1"
@@ -153,7 +154,7 @@ foreach($run in $Runs){
             $baseEvents=@(Get-Content -LiteralPath $solo[0].FullName|ConvertFrom-Json)
             $bot=$baseEvents|Where-Object event -eq score.frags|Select-Object -First 1
             if($RequireLifecycle -or $reviewed){
-                $joins=@($baseEvents|Where-Object event -eq participant.join)
+                $joins=@(Confirm-ShippingSoloRoster $PackageRoot $baseEvents $bot)
                 $leaves=@($baseEvents|Where-Object event -eq participant.leave)
                 $switches=@($baseEvents|Where-Object event -eq rules.switches)
                 $profiles=@($baseEvents|Where-Object event -eq mod.active)

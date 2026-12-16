@@ -8,6 +8,23 @@ function Get-ShippingStats($Client){
         if($line.EndsWith('}')){$line|ConvertFrom-Json}
     }
 }
+function Confirm-ShippingSoloRoster([string]$PackageRoot,$Rows,$First){
+    $src=Join-Path $PackageRoot 'Project\Source\ModArena\ArenaTeamBots.cpp'
+    $rivals=(Test-Path -LiteralPath $src) -and (Select-String -LiteralPath $src -Quiet -SimpleMatch 'bool SoloDeathmatch(')
+    $joins=@($Rows|Where-Object event -eq participant.join)
+    $human=@($joins|Where-Object actor -lt 10001)
+    $bots=@($joins|Where-Object actor -ge 10001)
+    if(!$First -or $human.Count -ne 1 -or $human[0].seq -ge $First.seq -or
+       (!$rivals -and $bots.Count)){
+        throw 'Solo participant count does not match the packaged rules'
+    }
+    if($rivals -and ((@($bots.actor|Sort-Object) -join ',') -ne '10001,10002,10003,10004' -or
+       $First.actor -notin $bots.actor -or @($joins|Where-Object {$_.value -ne -1 -or $_.seq -ge $First.seq}).Count)){
+        throw 'Expected four independent rivals before the first point'
+    }
+    return $human[0]
+}
+
 function Invoke-ShippingSolo($proof,$player,$Receipt){
     if(@(Get-ShippingStats $player).Count){throw 'Match began before setup input'}
     Send-ShippingKeys $proof $player Enter
@@ -22,8 +39,8 @@ function Invoke-ShippingSolo($proof,$player,$Receipt){
     $first=$rows|Where-Object event -eq score.frags|Select-Object -First 1
     if($first.actor -lt 10001 -or $first.ms -le 0 -or 'score.deaths' -notin $rows.event -or
        $rows[0].event -ne 'round.open' -or $rows[0].map -ne 'PumpHouse' -or $rows[0].profile -ne 'FOUNDRY' -or
-       @($rows|Where-Object event -eq participant.join).Count -ne 1 -or
        'round.close' -in $rows.event -or 'round.win' -in $rows.event){throw 'Unexpected solo session'}
+    $null=Confirm-ShippingSoloRoster $proof.PackageRoot $rows $first
     Write-Host "First bot score at $($first.ms) ms"
     $Receipt.botScoreMs=$first.ms
     Send-ShippingKeys $proof $player Escape,Down,Down,Enter
