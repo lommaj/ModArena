@@ -61,6 +61,20 @@ The base nine and nine Salt Run choices use the same Blender shell in the first-
 
 Use `.\Tools\PreviewWear.ps1` to capture a twelve-second local review in Pump House and Saltworks. It follows an animated Rook wearing each selection on an isolated rig. This is staged footage. The network test below checks the replicated selection and the actual components on two clients. Movement under network delay, freeze poses and rapid spectator target changes still need rendered coverage.
 
+### Freeze and thaw
+
+Rime and the instant variant's Lance mesh stay attached to the contestant's right hand while frozen. Only the frozen player's camera model and its light disappear. The nine ice pieces are visible to everyone. They hide again after rescue. The normal two-second thaw restores the owner's view. At results, the hand models clear. A new match creates fresh ones.
+
+The three clients in `Tools/TestFreezeGear.ps1` represent the frozen player, a rescuer and an opponent. The fixture arranges their positions and the contacts. The game decides thaw progress, scoring, results and session travel. The server and all three clients must agree at eight checkpoints in each mode. The checks cover socket alignment, ownership, collision, duplicate attachments, visibility, old components after travel and a fresh ready vote.
+
+| Run under Saved/FreezeGear | Configuration |
+| --- | --- |
+| `20261216-163631-50316` | Headless Freeze and InstaFreeze |
+| `20261216-163846-41724` | Both modes with 60 ms simulated lag, 20 ms variation and 2% packet loss |
+| `20261216-164038-33192` | Both modes with three offscreen D3D12 clients requesting 960 × 540 |
+
+The initial run `20261216-163447-13636` checked the camera as soon as the roster arrived and failed in the second lobby. The repeated InstaFreeze run recorded a temporary spectator camera on all three clients. Each acquired the correct contestant and held it for 200 ms within 250 ms of the first sample. The test now waits for stable possession before voting, fails immediately on a different contestant and times out after three seconds. It never sets the camera. The checks verify rendered components and state. Visual clipping during fast movement still needs review.
+
 ## Compatibility
 
 `ArenaCatalog.cpp` validates the local definitions and builds a BLAKE3 fingerprint for each ordered set of records. The canonical input includes the format, pack ID, version, action and form IDs, labels, categories, collector paths, charge, timing, bot choices, cost, effect values, crossing flag and tint. The fingerprint describes definitions. It does not hash the mesh payload or prove what code a peer is running.

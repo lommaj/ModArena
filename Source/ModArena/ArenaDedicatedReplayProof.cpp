@@ -257,9 +257,12 @@ struct FProof
 };
 }
 
+namespace ArenaFreezeGearProof { void Check(float Dt,AArenaState& State,AArenaMode* Mode,AArenaRunner* Me); }
+
 void AArenaMode::CheckDedicatedReplay(float Dt)
 {
     if(!Match || !Match->Ready || GetNetMode()!=NM_DedicatedServer) return;
+    if(FParse::Param(FCommandLine::Get(),TEXT("FreezeGearProof"))) return ArenaFreezeGearProof::Check(Dt,*Match,this,nullptr);
     if(FParse::Param(FCommandLine::Get(),TEXT("LateClock"))){
         static ArenaLateClock::FProof Late;
         Late.Tick(Dt,*Match,this,nullptr);
@@ -278,6 +281,7 @@ void AArenaRunner::CheckDedicatedReplay(float Dt,AArenaState* S)
         return;
     }
     if(GetNetMode()!=NM_Client) return;
+    if(FParse::Param(FCommandLine::Get(),TEXT("FreezeGearProof"))) return ArenaFreezeGearProof::Check(Dt,*S,nullptr,this);
     static ArenaDedicatedReplay::FObserver Observer;
     Observer.Tick(Dt,*S,nullptr,this);
 }
