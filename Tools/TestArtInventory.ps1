@@ -10,20 +10,32 @@ param(
     [switch]$EchoRooms,
     [switch]$CircuitFix,
     [switch]$FallRooms,
+    [switch]$SaltSix,
+    [switch]$ListPackages,
     [switch]$RestoreTemplate,
     [string]$RestoreCourierFrom
 )
 $ErrorActionPreference='Stop'
 $root=(Get-Item -LiteralPath $ContentRoot -Force).FullName
-$ledger=Import-Csv -LiteralPath "$PSScriptRoot\..\Docs\Art\Packages.csv"
-if(!$CrestRooms){$ledger+=Import-Csv -LiteralPath "$PSScriptRoot\..\Docs\Art\Salt.csv"}
-$historical=[int]$CrestRooms.IsPresent+[int]$GearRooms.IsPresent+[int]$EchoRooms.IsPresent+[int]$CircuitFix.IsPresent+[int]$FallRooms.IsPresent
-if($historical -gt 1){throw 'Choose one historical art inventory'}
-if(!$CrestRooms -and !$GearRooms){$ledger+=Import-Csv -LiteralPath "$PSScriptRoot\..\Docs\Art\Fixed.csv"}
-if(!$CrestRooms -and !$GearRooms -and !$EchoRooms){$ledger+=Import-Csv -LiteralPath "$PSScriptRoot\..\Docs\Art\Circuit.csv"}
-if(!$historical -or $FallRooms){$ledger+=Import-Csv -LiteralPath "$PSScriptRoot\..\Docs\Art\Sleeves.csv"}
-if(!$historical){$ledger+=Import-Csv -LiteralPath "$PSScriptRoot\..\Docs\Art\SaltSix.csv"}
+# Each release adds a ledger to the previous snapshot. The cooked verifier
+# consumes exactly this list after all hash and path checks have succeeded.
+$versions=[ordered]@{
+    CrestRooms='Packages.csv'
+    GearRooms='Salt.csv'
+    EchoRooms='Fixed.csv'
+    CircuitFix='Circuit.csv'
+    FallRooms='Sleeves.csv'
+    SaltSix='SaltSix.csv'
+    Current='RelayFour.csv'
+}
+$historical=@(foreach($version in $versions.Keys){if($PSBoundParameters[$version]){$version}})
+if($historical.Count -gt 1){throw 'Choose one historical art inventory'}
+$ledger=@(foreach($version in $versions.Keys){
+    Import-Csv -LiteralPath "$PSScriptRoot\..\Docs\Art\$($versions[$version])"
+    if($version -in $historical){break}
+})
 $families=[ordered]@{
+    Relay='^Pickups/Relay/'
     Circuit='^Pickups/Circuit/'
     EpicTemplate='^Characters/Mannequins/'
     Courier='^Rigs/Courier/'
@@ -108,4 +120,5 @@ if($errors.Count){
     $examples=($errors|Select-Object -First 8) -join [Environment]::NewLine
     throw "Art inventory failed ($summary). See Docs/Art/Inventory.md.$([Environment]::NewLine)$examples"
 }
+if($ListPackages){return $ledger}
 [pscustomobject]@{Packages=$ledger.Count;Groups=@($ledger|Group-Object Source).Count;TemplateFilesAdded=$added.EpicTemplate;CourierFilesAdded=$added.Courier;CheckedSources=[bool]$CheckSources;Root=$root}
