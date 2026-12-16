@@ -24,6 +24,14 @@ function Save-ArenaHostCase([scriptblock]$Change){
 }
 try {
     foreach($file in $files){Copy-Item (Join-Path $src $file) -Destination $client.FullName}
+    $salt=@(& $tool -Config (Join-Path $src 'salt-host.json') -ClientModsRoot $client.FullName)
+    if($salt.Count -ne 2 -or $salt[0].HostOptions[0] -ne '/Engine/Maps/Entry?game=/Script/ModArena.SaltRunMode?Arena=Saltworks?Profile=Foundry' -or
+       $salt[1].HostOptions[0] -ne '/Engine/Maps/Entry?game=/Script/ModArena.ArenaMode?Arena=PumpHouse?Profile=Foundry' -or
+       $salt[0].JoinURL -ne "127.0.0.1:17889?ArenaRulesHash=$($salt[0].RulesHash)"){throw 'Salt Run rotation mismatch'}
+    Save-ArenaHostCase {param($c) $c.rotation[0].arena='Saltworks';$c.maxPlayers=1}
+    Assert-ArenaRejection 'both teams'
+    Save-ArenaHostCase {param($c) $c.rotation[2].arena='Saltworks'}
+    Assert-ArenaRejection 'requires Conduit'
     Save-ArenaHostCase {}
     $checks=@(& $tool -Config $temp.FullName -ClientModsRoot $client.FullName)
     if ($checks.Count -ne 3 -or $checks[2].Arena -ne 'Conduit' -or $checks[2].RulesHash -ne 'da1523ef623e79943492feb67becaf0d') {

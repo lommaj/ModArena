@@ -118,3 +118,16 @@ In the 20261215-213001 Windows review build use **Escape → Render scale** to s
 The packaged check started with a fresh user folder. On this system Auto selected a 1920 × 1080 scene at a 3840 × 2160 output. This depends on Unreal's display-based selection. Explicit TSR 50% matched that input and persisted on the other map. Native 100% selected a 3840 × 2160 scene both immediately and after relaunch. Returning to Auto restored the original render size and setting, including on the next launch. The 75% console override remained at 2880 × 1620. The menu reported Unavailable for an external override and for a renderer-free launch. No step changed the player's own settings.
 
 Reproduce with `./Tools/TestRenderScale.ps1 -PackageRoot <job>`. The nine launches are documented in the local Saved/ScaleChecks/20261215-213302-20628 folder. The eight graphics runs each checked 181 scene and HUD pairs. The HUD remained 3840 × 2160 in every one. This fixed-step test checks dimensions and persistence. Use the separate uncapped comparison for performance.
+
+## Lifecycle review client at 1440 × 810
+
+The 20261215-214823 client ran the standard two camera pans at full internal resolution with no opponents. All 4,063 scene and HUD frame pairs held 1440 × 810. The RTX 3090 used the benchmark-only queue setting. Each line represents one run after 1.5 s of warmup. The FPS column is 1,000 divided by the median frame time in milliseconds.
+
+| Arena | Preset | Median FPS | Frame p95 ms | Frame p99 ms | GPU p95 ms |
+| --- | --- | ---: | ---: | ---: | ---: |
+| Pump House | Quality | 159.8 | 7.047 | 7.401 | 6.362 |
+| Pump House | Competitive | 167.5 | 6.661 | 7.272 | 6.032 |
+| Spillway | Quality | 162.8 | 7.000 | 7.780 | 6.483 |
+| Spillway | Competitive | 168.3 | 6.973 | 7.741 | 6.299 |
+
+See `Saved/Performance/20261215-215853-11584` for the 48ecc8c build metadata, matching release hash, cold intervals, CPU timings, memory and outliers. No frame-rate target or budget was applied. These camera runs are separate from the multiplayer tests.

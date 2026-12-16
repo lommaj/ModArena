@@ -29,6 +29,11 @@ $outputs=foreach($round in $settings.rotation){
     }
     $layout=$round.arena
     $mode='ArenaMode'
+    if($layout -eq 'Saltworks'){
+        if($round.profile -eq 'Surge'){throw 'The Surge conversion requires Conduit.'}
+        if($settings.maxPlayers -lt 2){throw 'Salt Run needs room for both teams.'}
+        $mode='SaltRunMode'
+    }
     if($layout -in 'Sunlock','Cableworks'){
         if($round.profile -eq 'Surge'){throw 'The Surge conversion requires Conduit.'}
         $mode='RelayMode'

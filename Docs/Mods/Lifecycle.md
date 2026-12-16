@@ -66,3 +66,15 @@ The first check uses normal game time and logs the server interval between Buy a
 The Conversion and Validation tests passed in the headless game and again in the full editor with offscreen rendering. The full editor with NullRHI failed during initialization before automation. Use the game process for NullRHI. The voting and race example exercises the transition engine only. The Blueprint API compiled through Unreal Header Tool. No separate Blueprint widget was playtested.
 
 The two real-time Saltworks sessions measured 19.988 and 19.989 seconds between Buy and Live in the server log. Both clients observed the same transitions. The remaining client returned to Lobby and the replacement received the fresh Buy snapshot. Separate round tests reached Results at 2–0 and 2–1, verified 27 and 43 ordered telemetry events, and unloaded the conversion. Pump House deathmatch passed with 23 ordered events. These checks used an editor server and game clients on loopback. Packaged client and server archives from before this change retain the older rules.
+
+## Play the packaged review locally
+
+Open **Play Salt Run Multiplayer.cmd** in the dated review directory. The visible client starts on the first team. After it sees the lobby a second client joins the other team automatically. That player stays idle so one person can try the shop, the countdown and the objectives. Use 1, 2 or 3 while Buy is open. Close the game to end the session and release the helper processes. Each launch has a separate settings and log directory under `SaltReview/Saved/Lifecycle`. This rehearsal does not change your normal controls or video settings.
+
+To create a launcher for a newly built [release pair](../DedicatedServer.md#lifecycle-release-pair), define the two paths from that page, then run the command below once. Keep both packages and the PowerShell 7 runtime in the recorded locations. The launcher is local to this machine.
+
+```powershell
+.\Tools\New-SaltReview.ps1 -PackageRoot $package -ServerBinary $server -SourceRelease59
+```
+
+The generator copies the launcher scripts and host plan outside the hashed archive. It creates the playable shortcut only after the copied runner passes an offscreen D3D12 test. Use `SaltReview/Check.cmd` to repeat the automatic test. The interactive launcher leaves the player in control through Live. The automatic check deliberately removes and replaces the second client.

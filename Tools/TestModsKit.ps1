@@ -5,7 +5,7 @@ param()
 $ErrorActionPreference='Stop'
 $root=Split-Path -Parent $PSScriptRoot
 $entries=@('Source/ModArena/Conversion/SurgeMode.h','Source/ModArena/Conversion/SurgeMode.cpp',
-    'Mods/README.md','Mods/manifest.schema.json','Mods/host.schema.json','Mods/local-host.json',
+    'Mods/README.md','Mods/manifest.schema.json','Mods/host.schema.json','Mods/local-host.json','Mods/salt-host.json',
     'Docs/Mods/CreatorGuide.md','Docs/Mods/Lifecycle.md','Docs/Mods/Hosting.md','Docs/Mods/Profiles.md','Tools/TestMods.ps1',
     'Tools/ModProfiles.ps1','Tools/New-ModProfile.ps1','Tools/TestModsCreator.ps1','Mods/profile.schema.json',
     'Mods/Fixtures/Drift.profile.json','Mods/Fixtures/Drift.mod.json','Mods/Fixtures/Drift.ini',

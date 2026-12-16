@@ -1,17 +1,40 @@
-#requires -Version 7.0
+#requires -Version 7.4
 # Run from a built editor project. This exercises normal replication and real
 # disconnect detection with no in-game test actions or accelerated game time.
 param(
     [string]$EngineRoot = "$HOME\Epic Games\UE_5.9",
+    [string]$ServerBinary,
+    [string]$ClientBinary,
+    [switch]$SourceRelease59,
+    [switch]$Review,
+    [switch]$Render,
     [ValidateRange(0,65535)][int]$Port = 0,
     [ValidateRange(30,600)][int]$TimeoutSeconds = 150,
     [ValidateRange(0.1,5)][double]$ToleranceSeconds = 2
 )
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot -Parent
-$project = (Get-Item -LiteralPath "$root\ModArena.uproject").FullName
-$editor = (Get-Item -LiteralPath "$EngineRoot\Engine\Binaries\Win64\UnrealEditor-Cmd.exe").FullName
-$map = '/Engine/Maps/Entry?game=/Script/ModArena.SaltRunMode?Arena=Saltworks?Profile=Foundry'
+if ([bool]$ServerBinary -ne [bool]$ClientBinary -or ($SourceRelease59 -and !$ServerBinary)) {
+    throw 'Provide both staged binaries or use the editor pair. SourceRelease59 requires a staged pair.'
+}
+if ($Review -and $Render) { throw 'Choose an interactive review or an offscreen test.' }
+$serverMods = $clientMods = "$root\Mods"
+if ($ServerBinary) {
+    $server = Get-Item -LiteralPath $ServerBinary
+    $client = Get-Item -LiteralPath $ClientBinary
+    if ($server.Name -ne 'ModArenaServer.exe' -or $client.Name -ne 'ModArena.exe' -or
+        $server.Directory.Name -ne 'Win64' -or $client.Directory.Name -ne 'Win64') {
+        throw 'Expected the inner Win64 release pair.'
+    }
+    $serverMods = Join-Path $server.Directory.Parent.Parent.FullName 'Mods'
+    $clientMods = Join-Path $client.Directory.Parent.Parent.FullName 'Mods'
+    $project = @()
+} else {
+    $project = @((Get-Item -LiteralPath "$root\ModArena.uproject").FullName)
+    $server = $client = Get-Item -LiteralPath "$EngineRoot\Engine\Binaries\Win64\UnrealEditor-Cmd.exe"
+}
+$plan = @(& "$PSScriptRoot\TestModsHost.ps1" -Config "$root\Mods\salt-host.json" -ModsRoot $serverMods -ClientModsRoot $clientMods)[0]
+if ($plan.Arena -ne 'Saltworks' -or '-MULTIHOME=127.0.0.1' -notin $plan.HostOptions) { throw 'Expected a loopback Saltworks host.' }
 $address = [Net.IPAddress]::Loopback
 $owned = [ordered]@{}
 $events = @(
@@ -26,21 +49,27 @@ $events = @(
 function Start-LifecyclePeer([string]$Role) {
     $log = Join-Path $directory "$Role.log"
     $start = [Diagnostics.ProcessStartInfo]::new()
-    $start.FileName = $editor
+    $start.FileName = if ($Role -eq 'server') { $server.FullName } else { $client.FullName }
     $start.WorkingDirectory = $root
     $start.UseShellExecute = $false
     $start.CreateNoWindow = $true
     $start.WindowStyle = [Diagnostics.ProcessWindowStyle]::Hidden
     $start.Environment['TMP'] = $start.Environment['TEMP'] = "$root\Intermediate"
-    $options = if ($Role -eq 'server') {
-        @($map, '-server', "-port=$Port")
+    if ($Role -eq 'server') {
+        $options = @($plan.HostOptions | Where-Object { $_ -notlike '-port=*' }) + @("-port=$Port")
+        if ($SourceRelease59) { $options += '-networkversionoverride=61469031' }
     } else {
-        @("127.0.0.1:$Port", '-game')
+        $options = @("127.0.0.1:$($Port)?ArenaRulesHash=$($plan.RulesHash)", '-game', '-MULTIHOME=127.0.0.1', "-UserDir=$directory\$Role")
     }
-    foreach ($value in @($project) + $options + @(
-        '-MULTIHOME=127.0.0.1', '-nullrhi', '-nosound', '-NoSteam', '-NoSplash',
-        '-unattended', '-nop4', '-NoShaderCompile', '-NoLiveCoding', '-FORCELOGFLUSH',
-        '-ExecCmds=t.MaxFPS 60', "-AbsLog=$log"
+    if ($Role -eq 'client1' -and ($Review -or $Render)) {
+        $options += @('-windowed','-ResX=1440','-ResY=810')
+        if ($Render) { $options += @('-RenderOffscreen','-nosound') }
+        else { $start.WindowStyle = [Diagnostics.ProcessWindowStyle]::Normal }
+    } else {
+        $options += @('-nullrhi', '-nosound', '-NoShaderCompile', '-ExecCmds=t.MaxFPS 60')
+    }
+    foreach ($value in $project + $options + @(
+        '-NoSteam', '-NoSplash', '-unattended', '-nop4', '-NoLiveCoding', '-FORCELOGFLUSH', "-AbsLog=$log"
     )) { $start.ArgumentList.Add($value) }
     $process = [Diagnostics.Process]::Start($start)
     $owned[$Role] = @{Process=$process; Log=$log; Stopped=$false; Times=@{}}
@@ -144,6 +173,13 @@ try {
     Wait-LifecyclePhase 1 @('server','client1')
     Start-LifecyclePeer client2
     Wait-LifecyclePhase 2 @('server','client1','client2')
+    if ($Review) {
+        Write-Host 'Use 1, 2 or 3 to select a kit. Close the game to stop this practice session.'
+        while (!$owned.client1.Process.WaitForExit(500)) {
+            if ($owned.server.Process.HasExited -or $owned.client2.Process.HasExited) { throw 'A practice peer exited.' }
+        }
+        return
+    }
     Wait-LifecyclePhase 3 @('server','client1','client2')
     $duration = ($owned.server.Times[3] - $owned.server.Times[2]).TotalSeconds
     if ([math]::Abs($duration-20) -gt $ToleranceSeconds) {
@@ -154,6 +190,9 @@ try {
     Wait-LifecyclePhase 4 @('server','client1')
     Start-LifecyclePeer replacement
     Wait-LifecyclePhase 5 @('server','client1','replacement')
+    if ($Render -and (Read-LifecycleLog $owned.client1.Log) -notmatch 'LogD3D12RHI:.*(Adapter|device)') {
+        throw 'The rendered client did not initialize D3D12.'
+    }
     Write-Output "PASS. Lobby, Buy, Live, roster loss and replacement verified. Logs in $directory"
 } catch {
     foreach ($role in $owned.Keys) {

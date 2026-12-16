@@ -82,3 +82,17 @@ The refreshed Windows candidate 20261215-203654 paired with the D: archive Serve
 ## Landmark review pairing
 
 The 20261215-205845 Windows client and D: Server-20261215-210634 passed all 11 cases in Saved/ReleasePairs/20261215-210808-34304. This includes reconnect, both fortress layouts, the flag carrier case, Salt Run, rejoin and rotation. The source-release version pin was enabled for the loopback suite. The server uses e6de66a's unique name for the audio sample rate to avoid a declaration conflict in a combined source file. The [client notes](Packaging.md) identify the matching executable and source change. The earlier verified archives remain separate.
+
+## Lifecycle release pair
+
+Client 20261215-214823 and D: archive `D:\MA\261215-183950\Server-20261215-215339` passed all thirteen loopback cases in `Saved/ReleasePairs/20261215-215548-16424`. Both are Development builds with the lifecycle code at 48ecc8c. The source build reused the existing 5.9 engine on D: and retained the prior inputs and cooked files in `Prior/20261215-215118`. The installed-client and source-server net version adjustment remains in effect for this pair.
+
+The suite recorded executable hashes and checked the host plans against the two staged Mods folders. In addition to the original eleven checks, Lifecycle started a server with the Saltworks profile digest, waited for one client on each side, measured 19.989 seconds in Buy, removed one side during Live, then verified a fresh Buy on the remaining and replacement clients. SaltRotation confirmed the lobby opened in Saltworks and that the operator's time limit cleanly moved the server to Pump House. The separate accelerated Salt Run tests checked 27 and 43 ordered events including a spectator rejoin, side swap and exit to the base playlist.
+
+```powershell
+$package = "$HOME\ArenaPackages\20261215-214823"
+$server = "D:\MA\261215-183950\Server-20261215-215339\WindowsServer\ModArena\Binaries\Win64\ModArenaServer.exe"
+.\Tools\TestReleasePair.ps1 -PackageRoot $package -ServerBinary $server -SourceRelease59
+```
+
+These checks use the loopback interface on one PC. They do not establish internet hosting or compatibility with older builds.

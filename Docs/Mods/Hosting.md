@@ -24,6 +24,17 @@ $rounds | Format-List
 
 Running those commands opens no ports. To check a second installed profile folder, add `-ClientModsRoot "D:\ModArena\Mods"` to TestModsHost.ps1. This checks exact versions, dependency order and the merged rules digest. Missing profiles, mismatched numeric files, invalid values and unsupported entry kinds stop preflight. The digest detects compatibility mistakes. It is a client-supplied value and does not authenticate players or certify binaries.
 
+## Host Salt Run
+
+Use [salt-host.json](../../Mods/salt-host.json) for Saltworks followed by Pump House. It selects the Salt Run conversion for the first entry, then returns to the standard arena mode. Both entries use Foundry 1.0.0. Salt Run needs at least two slots so the lobby can start, and Surge needs its own Conduit entry.
+
+```powershell
+./Tools/TestModsHost.ps1 -Config ./Mods/salt-host.json
+./Tools/StartLocalRotation.ps1 -Config ./Mods/salt-host.json -ServerBinary $server -SourceRelease59
+```
+
+Use the release option only for the matching 5.9.0 source and installed engine pair described in [the build notes](../DedicatedServer.md). Join with the preflight's JoinURL, which includes the rules digest. The host's rotation limit applies to the entire map session including waiting in the lobby. Keep enough time for multiple rounds. The [lifecycle guide](Lifecycle.md) covers a separate automated session that supplies both players on loopback and verifies the game clock.
+
 ## Rehearse one entry
 
 After building the project with the matching host hooks, select one entry and start its server in a dedicated PowerShell window. The options bind the game server to 127.0.0.1. They do not request external access, port forwarding or firewall changes.

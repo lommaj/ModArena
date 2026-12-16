@@ -4,7 +4,7 @@ param(
     [Parameter(Mandatory)][string]$PackageRoot,
     [Parameter(Mandatory)][string]$ServerBinary,
     [switch]$SourceRelease59,
-    [ValidateSet('Admission','Surge','Reconnect','PumpHouse','Spillway','Sunlock','Cableworks','Carrier','SaltRun','Rejoin','Rotation')]
+    [ValidateSet('Admission','Surge','Reconnect','PumpHouse','Spillway','Sunlock','Cableworks','Carrier','SaltRun','Rejoin','Rotation','Lifecycle','SaltRotation')]
     [string[]]$Case
 )
 $ErrorActionPreference='Stop'
@@ -22,7 +22,7 @@ foreach($name in 'Sunlock','Cableworks'){
     $file="Fortress\$name.map.json"
     if((Get-FileHash "$hostMods\$file").Hash -ne (Get-FileHash "$gameMods\$file").Hash){throw "$name data mismatch"}
 }
-foreach($plan in 'local-host','relay-host'){
+foreach($plan in 'local-host','relay-host','salt-host'){
     & "$PSScriptRoot\TestModsHost.ps1" -Config "$root\Mods\$plan.json" -ModsRoot $hostMods -ClientModsRoot $gameMods |
         ConvertTo-Json -Depth 5 | Set-Content "$report\$plan.json"
 }
@@ -37,7 +37,9 @@ $cases=[ordered]@{
     Carrier={ & "$PSScriptRoot\TestLocalSession.ps1" @pair -Arena Cableworks -Mode CTF -Handoff -Stats -Directory -Port 17881 }
     SaltRun={ & "$PSScriptRoot\TestLocalSession.ps1" @pair -Arena Saltworks -Mode SALTRUN -Stats -Directory -Switches 8 -SaltExitProof -Port 17882 }
     Rejoin={ & "$PSScriptRoot\TestLocalSession.ps1" @pair -Arena Saltworks -Mode SALTRUN -Stats -Directory -Switches 8 -SaltExitProof -Handoff -Port 17887 }
-    Rotation={ & "$PSScriptRoot\StartLocalRotation.ps1" -Config "$root\Mods\relay-host.json" -ServerBinary $server.FullName -RoundSeconds 4 }
+    Rotation={ & "$PSScriptRoot\StartLocalRotation.ps1" -Config "$root\Mods\relay-host.json" -ServerBinary $server.FullName -SourceRelease59:$SourceRelease59 -RoundSeconds 4 }
+    Lifecycle={ & "$PSScriptRoot\TestLifecycle.ps1" @pair }
+    SaltRotation={ & "$PSScriptRoot\StartLocalRotation.ps1" -Config "$root\Mods\salt-host.json" -ServerBinary $server.FullName -SourceRelease59:$SourceRelease59 -RoundSeconds 4 }
 }
 $failed=@()
 foreach($key in $cases.Keys){
