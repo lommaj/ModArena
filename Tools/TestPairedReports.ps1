@@ -1,0 +1,65 @@
+#requires -Version 7.4
+# Recheck persisted evidence against the current staged files without game launches.
+[CmdletBinding()]
+param(
+    [Parameter(Mandatory)][string]$PackageRoot,
+    [Parameter(Mandatory)][ValidatePattern('^[A-Za-z0-9_-]{1,22}\z')][string]$Snapshot,
+    [Parameter(Mandatory)][ValidatePattern('^qa-[a-z0-9][a-z0-9-]{0,40}\z')][string]$ImageTag,
+    [Parameter(Mandatory)][ValidatePattern('^[0-9]{8}-[0-9]{6}-[0-9]+\z')][string[]]$Runs
+)
+$ErrorActionPreference='Stop'
+Set-StrictMode -Version Latest
+$root=Split-Path $PSScriptRoot -Parent
+. "$PSScriptRoot\ShippingWindow.ps1"
+$PackageRoot=(Get-Item -LiteralPath $PackageRoot).FullName
+& "$PSScriptRoot\TestPartyPair.ps1" -PackageRoot $PackageRoot -ServerRoot "D:\MA\Linux59\$Snapshot" -CheckArchive|Out-Host
+$exes=@{}
+foreach($seat in 'First','Second'){$exes[$seat]=Test-ShippingInstall $PackageRoot $seat}
+$exes.Third="$PackageRoot\Archive\Windows\ModArena\Binaries\Win64\ModArena-Win64-Shipping.exe"
+$sha=(Get-FileHash -LiteralPath $exes.Third).Hash
+$sessions=[Collections.Generic.HashSet[string]]::new()
+foreach($run in $Runs){
+    $path=@('Room','Conversion'|ForEach-Object {"$root\Saved\Shipping$_\$run"}|Where-Object {Test-Path -LiteralPath "$_\report.json"})
+    if($path.Count -ne 1){throw "Missing or ambiguous report $run"}
+    $dir=$path[0]
+    $r=Get-Content -LiteralPath "$dir\report.json" -Raw|ConvertFrom-Json
+    if($r.result -ne 'passed' -or $r.sha256 -cne $sha -or $r.snapshot -cne $Snapshot -or
+       $r.image -cne "modarena-server:$ImageTag" -or $r.firewallEventIds.Count -or
+       $r.server.logSha256 -ne (Get-FileHash -LiteralPath "$dir\Server.log").Hash){throw "Unverified pair or server history in $run"}
+    if($r.observations.Count -notin 2,3 -or ($r.observations.client -join ',') -notin 'First,Second','First,Second,Third' -or
+       @($r.observations.pid|Sort-Object -Unique).Count -ne $r.observations.Count){throw "Client list error $run"}
+    foreach($o in $r.observations){
+        if($o.executable -ne $exes[$o.client] -or !$o.normalExit -or !$o.sockets.Count -or
+           ($o.sockets|Where-Object {$_ -notmatch '^UDP 127\.0\.0\.1 [0-9]+$'})){throw "Invalid installation or socket in $run"}
+    }
+    if($r.kind -eq 'Room'){
+        $mode=$r.server.mode
+        $map='Foundry'
+        $streams=$r.server.sessions
+        if($r.actorChannelFailures -or $streams.Count -ne 3 -or $r.rounds.Count -ne 2 -or
+           $r.rounds[0].winner -eq $r.rounds[1].winner){throw "Expected two clean rounds with different winners in $run"}
+    }else{
+        $mode=$r.options.mode
+        $map=$r.options.arena
+        $streams=@($r.server)
+        if($mode -eq 'RELAY' -and ($r.support.casts.Count -ne 2 -or $r.support.swap.value -ne 0)){throw "Support evidence missing in $run"}
+    }
+    $total=0
+    foreach($s in $streams){
+        if($s.session -cnotmatch '^[A-F0-9]{32}$' -or !$sessions.Add($s.session)){throw "Repeated or invalid session $run"}
+        $file="$dir\Server.stats\$($s.session).jsonl"
+        if((Get-FileHash -LiteralPath $file).Hash -ne $s.streamSha256){throw "Changed stream $file"}
+        $rows=@(Get-Content -LiteralPath $file|ConvertFrom-Json)
+        if($rows.Count -ne $s.timeline.Count -or $rows[0].event -ne 'round.open' -or $rows[-1].event -ne 'round.close'){throw "Incomplete stream $file"}
+        foreach($entry in $rows){
+            $saved=$s.timeline[$entry.seq-1]
+            if($entry.session -cne $s.session -or $entry.map -cne $map -or $entry.seq -ne $saved.seq -or
+               $entry.event -cne $saved.event -or $entry.actor -ne $saved.actor -or
+               $entry.value -ne $saved.value -or $entry.ms -ne $saved.ms){throw "Event mismatch in $file"}
+        }
+        $total+=$rows.Count
+    }
+    if($total -ne $r.server.events){throw "Event count mismatch in $run"}
+    [pscustomobject]@{Run=$run;Mode=$mode;Arena=$map;Clients=$r.observations.Count;Sessions=$streams.Count;Events=$total
+        Samples=($r.observations.samples|Measure-Object -Sum).Sum}
+}

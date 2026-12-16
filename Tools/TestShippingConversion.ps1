@@ -4,6 +4,7 @@
 [CmdletBinding()]
 param(
     [Parameter(Mandatory)][string]$PackageRoot,
+    [switch]$InstallPair,
     [Parameter(Mandatory)][ValidatePattern('^[A-Za-z0-9_-]{1,22}\z')][string]$Snapshot,
     [Parameter(Mandatory)][ValidatePattern('^Archive[A-Za-z0-9_-]*\z')][string]$ArchiveName,
     [ValidatePattern('^(?-i:qa-[a-z0-9][a-z0-9-]{0,40})\z')][string]$ImageTag='qa-shipping',
@@ -11,10 +12,12 @@ param(
     [ValidateSet('Saltworks','Sunlock','Cableworks','Conduit')][string]$Arena,
     [ValidateSet('Foundry','Surge')][string]$Profile,
     [ValidateRange(2,2)][int]$Goal=2,
-    [ValidateSet(0,2)][int]$Switches
+    [ValidateSet(0,2)][int]$Switches,
+    [switch]$RelaySupport
 )
 $ErrorActionPreference='Stop'
 $Mode=$Mode.ToUpperInvariant()
+if($RelaySupport -and $Mode -ne 'RELAY'){throw 'Support checks require RELAY'}
 $spec=switch($Mode){
     SALTRUN {@{maps=@('Saltworks');class='SaltRunMode';playlist='SALTRUN';profile='Foundry';bits=0;pack='salt';kits=@(1,2)}}
     RELAY   {@{maps=@('Sunlock','Cableworks');class='RelayMode';playlist='CTF';profile='Foundry';bits=0;pack='relay';kits=@(0,1)}}
@@ -30,7 +33,7 @@ $Arena=$spec.maps|Where-Object {$_ -eq $Arena}
 $Profile=$spec.profile
 . "$PSScriptRoot\ShippingWindow.ps1"
 
-# ShippingWindow deliberately limits keys. Add only the two number keys here
+# ShippingWindow deliberately limits keys. Add the three role/shop keys and E here
 # and verify the private game's window and PID again for each event.
 if(!('ArenaConversionKeys' -as [type])){
 Add-Type -TypeDefinition @'
@@ -42,10 +45,10 @@ public static class ArenaConversionKeys {
     [DllImport("user32.dll")] static extern uint MapVirtualKey(uint code,uint kind);
     [DllImport("user32.dll",CharSet=CharSet.Unicode,SetLastError=true)]
     static extern bool PostMessage(IntPtr h,uint message,IntPtr key,IntPtr data);
-    public static void Digit(IntPtr h,int game,int digit,bool down){
-        if((digit!=2 && digit!=3) || h==IntPtr.Zero || GetWindowThreadProcessId(h,out int pid)==0 || pid!=game)
-            throw new InvalidOperationException("Missing private game window or invalid digit");
-        int key=48+digit, flags=1|((int)MapVirtualKey((uint)key,0)<<16);
+    public static void Key(IntPtr h,int game,int key,bool down){
+        if((key!=49 && key!=50 && key!=51 && key!=69) || h==IntPtr.Zero || GetWindowThreadProcessId(h,out int pid)==0 || pid!=game)
+            throw new InvalidOperationException("Missing private game window or invalid key");
+        int flags=1|((int)MapVirtualKey((uint)key,0)<<16);
         if(!down) flags|=unchecked((int)0xC0000000);
         if(!PostMessage(h,down?0x100u:0x101u,(IntPtr)key,(IntPtr)flags)) throw new Win32Exception();
     }
@@ -53,14 +56,14 @@ public static class ArenaConversionKeys {
 '@
 }
 
-function Send-ConversionDigit($Client,[int]$Digit){
+function Send-ConversionKey($Client,[ValidateSet('1','2','3','E')][string]$Button){
     $ui=$Client.UI
     foreach($down in $true,$false){
         if(!$ui.Find()){throw 'Private UE window lost'}
-        [ArenaConversionKeys]::Digit($ui.Window,$ui.Game.Id,$Digit,$down)
+        [ArenaConversionKeys]::Key($ui.Window,$ui.Game.Id,[int][char]$Button,$down)
         if($down){Start-Sleep -Milliseconds 125}
     }
-    $proof.Report.keys+="$($Client.Name) $Digit"
+    $proof.Report.keys+="$($Client.Name) $Button"
     Wait-ShippingStep $proof 370
 }
 
@@ -157,6 +160,18 @@ function Confirm-ConversionHistory {
             if($spawns[$n].value -ne $n+1){throw "Invalid life number for $id"}
         }
     }
+    if($RelaySupport){
+        $used=@($rows|Where-Object event -eq 'relay.support')
+        if($used.Count -ne 2 -or ($used.actor -join ',') -ne ($voters -join ',') -or
+           ($used.value -join ',') -ne '0,1' -or ($rows.event -contains 'relay.assist') -or
+           [regex]::Matches($text,'RELAY support id=').Count -ne 2){
+            throw 'Expected one successful cast per opposing player, with no cross-team assists'
+        }
+        $changed=@($rows|Where-Object {$_.event -eq 'relay.role' -and $_.actor -eq $voters[1] -and $_.seq -gt $used[1].seq})
+        if($changed.Count -ne 1 -or $changed[0].value -ne 0 -or $changed[0].ms -ge $used[1].ms+14000 -or
+           $changed[0].seq -ge $leaves[0].seq){throw 'Expected a return to Courier during cooldown'}
+        $proof.Report.support=[ordered]@{casts=$used;swap=$changed[0]}
+    }
     $markers=@($stage,$vote,$countdown,$live,'STATS session=','STATS finished','LogNet: Join succeeded:','UNetConnection::Close:','ROOM action id=','SALT trade id=')
     $counts=@(1,2,1,1,1,1,2,2,2,([int]($Mode -eq 'SALTRUN')*2))
     for($i=0;$i -lt $markers.Count;$i++){
@@ -184,14 +199,14 @@ function Confirm-ConversionHistory {
     }
     $proof.Report.server=[ordered]@{session=$session;logSha256=(Get-FileHash -LiteralPath $serverLog).Hash
         streamSha256=(Get-FileHash -LiteralPath $files[0].FullName).Hash;events=$rows.Count
-        markers=@($text -split '\r?\n'|Where-Object {$_ -match 'Game class is|FRONT |LOCATION |ROOM dedicated |ROOM action |SALT trade |FLOW server|STATS (session|finished)'})
+        markers=@($text -split '\r?\n'|Where-Object {$_ -match 'Game class is|FRONT |LOCATION |ROOM dedicated |ROOM action |RELAY support |SALT trade |FLOW server|STATS (session|finished)'})
         timeline=@($rows|Select-Object seq,ms,event,actor,value)}
 }
 
 $PackageRoot=(Resolve-Path -LiteralPath $PackageRoot).Path
 if(Get-NetUDPEndpoint -LocalPort 7777 -ErrorAction SilentlyContinue){throw 'Loopback UDP 7777 is occupied'}
 if(& "$PSScriptRoot\DockerArena.ps1" -Step Status -ImageTag $ImageTag -Port 7777){throw 'A QA container is already present'}
-$proof=New-ShippingProof $PackageRoot Conversion
+$proof=New-ShippingProof $PackageRoot Conversion -InstallPair:$InstallPair
 $proof.Report.snapshot=$Snapshot
 $proof.Report.archive=$ArchiveName
 $proof.Report.image="modarena-server:$ImageTag"
@@ -254,14 +269,14 @@ try{
             $null=Wait-ConversionMarker $buy
             $trades=@("SALT trade id=$($voters[0]) kit=1 credits=2\b","SALT trade id=$($voters[1]) kit=2 credits=0\b")
             foreach($i in 0,1){
-                Send-ConversionDigit $players[$i] ($i+2)
+                Send-ConversionKey $players[$i] ($i+2)
                 $null=Wait-ConversionMarker $trades[$i]
             }
             $null=Wait-ConversionMarker $playable
             Wait-ShippingStep $proof 1300
         }elseif($Mode -eq 'RELAY'){
             # First stays Courier. Second requests Warden at the home spawn.
-            Send-ConversionDigit $second 2
+            Send-ConversionKey $second 2
         }
         foreach($client in $players){Assert-ConversionLink $client $true}
         $actions=foreach($i in 0,1){"ROOM action id=$($voters[$i]) pack=$($spec.pack) kit=$($spec.kits[$i])\b"}
@@ -279,6 +294,21 @@ try{
                 if($observed -match "ROOM action id=$($voters[$i]) "){throw "Wrong kit for $($client.Name)"}
                 if($attempt -eq 3){throw "Missing primary action for $($client.Name)"}
                 Assert-ConversionLink $client $true
+            }
+        }
+        if($RelaySupport){
+            foreach($i in 0,1){
+                Send-ConversionKey $players[$i] E
+                $null=Wait-ConversionMarker "RELAY support id=$($voters[$i]) role=$i allies=0\b"
+            }
+            # Switch back to Courier at the same spawn. A second request
+            # during the shared cooldown must not yield another effect.
+            Send-ConversionKey $second 1
+            Wait-ShippingStep $proof 800
+            Send-ConversionKey $second E
+            Wait-ShippingStep $proof 1100
+            if([regex]::Matches((Read-ConversionLog),'RELAY support id=').Count -ne 2){
+                throw 'Unexpected extra support cast after changing roles'
             }
         }
         foreach($i in 0,1){

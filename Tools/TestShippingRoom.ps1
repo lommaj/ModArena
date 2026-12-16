@@ -5,20 +5,24 @@
 [CmdletBinding()]
 param(
     [Parameter(Mandatory)][string]$PackageRoot,
+    [switch]$InstallPair,
     [Parameter(Mandatory)][ValidatePattern('^[a-zA-Z0-9_-]+$')][string]$Snapshot,
     [Parameter(Mandatory)][ValidatePattern('^Archive[a-zA-Z0-9_-]+$')][string]$ArchiveName,
     [ValidatePattern('^(?-i:qa-[a-z0-9][a-z0-9-]{0,40})\z')][string]$ImageTag='qa-shipping',
-    [switch]$Replacement
+    [switch]$Replacement,
+    [ValidateSet('DM','TDM')][string]$Mode='DM'
 )
 $ErrorActionPreference='Stop'
+$Mode=$Mode.ToUpperInvariant()
 . "$PSScriptRoot\ShippingWindow.ps1"
 $PackageRoot=(Resolve-Path -LiteralPath $PackageRoot).Path
 if(Get-NetUDPEndpoint -LocalPort 7777 -ErrorAction SilentlyContinue){throw 'Loopback UDP 7777 is occupied'}
 if(& "$PSScriptRoot\DockerArena.ps1" -Step Status -ImageTag $ImageTag -Port 7777){throw 'A Shipping QA container is already present'}
-$proof=New-ShippingProof $PackageRoot Room
+$proof=New-ShippingProof $PackageRoot Room -InstallPair:$InstallPair
 $proof.Report.snapshot=$Snapshot
 $proof.Report.archive=$ArchiveName
 $proof.Report.image="modarena-server:$ImageTag"
+$proof.Report.mode=$Mode
 $container="modarena-local-7777-$ImageTag"
 $stopFile="$($proof.Dir)\stop.txt"
 $serverLog="$($proof.Dir)\Server.log"
@@ -70,7 +74,7 @@ function Assert-ShippingLink($Client,[bool]$Connected){
 
 # Check the final, flushed server streams independently of the mid-game
 # samples. Keep this function read-only on disk so saved runs can be replayed.
-function Confirm-ShippingHistory($Report,[string]$Directory,[string]$ImageTag){
+function Confirm-ShippingHistory($Report,[string]$Directory,[string]$ImageTag,[string]$Mode='DM'){
     $log="$Directory\Server.log"
     $final=Get-Content -LiteralPath $log -Raw
     $Report.actorChannelFailures=[regex]::Matches($final,'(?i)Actor channel failed').Count
@@ -86,11 +90,13 @@ function Confirm-ShippingHistory($Report,[string]$Directory,[string]$ImageTag){
     $files=@(Get-ChildItem -LiteralPath $folder -Filter '*.jsonl' -File)
     $replacementRun=$null -ne $Report.replacement
     $names=if($replacementRun){'First','Third'}else{'First','Second'}
+    $isTeam=$Mode -eq 'TDM'
+    $expectedScore=if($isTeam){'score.deaths,score.frags,score.team,round.win'}else{'score.deaths,score.frags,round.win'}
     if($Report.rounds.Count -ne 2 -or $sessions.Count -ne 4 -or $files.Count -ne 3 -or
-        [regex]::Matches($final,'FRONT stage=Room mode=DM arena=Foundry goal=1 bits=0\b').Count -ne 3){
-        throw 'Expected two Foundry matches and a fresh two-seat waiting room'
+        [regex]::Matches($final,"FRONT stage=Room mode=$Mode arena=Foundry goal=1 bits=0\b").Count -ne 3){
+        throw "Expected two Foundry $Mode matches and a fresh two-seat waiting room"
     }
-    $server=[ordered]@{logSha256=(Get-FileHash -LiteralPath $log).Hash;mode='DM';goal=1
+    $server=[ordered]@{logSha256=(Get-FileHash -LiteralPath $log).Hash;mode=$Mode;goal=1
         joins=[regex]::Matches($final,'LogNet: Join succeeded:').Count
         denials=[regex]::Matches($final,'PreLogin failure:').Count
         sessions=@();events=0}
@@ -121,6 +127,13 @@ function Confirm-ShippingHistory($Report,[string]$Directory,[string]$ImageTag){
             if($entry.event -eq 'participant.join'){
                 if($entry.actor -lt 0 -or $roster.Contains($key) -or $ms -ne 0){throw "Invalid join in $session"}
                 $roster[$key]=[ordered]@{actor=$entry.actor;joinSeq=$seq;leaveSeq=0;spawns=0;uses=0;damageTaken=0;frags=0;deaths=0}
+                if($isTeam){
+                    if($entry.value -notin 0,1){throw "Missing team on join in $session"}
+                    $roster[$key].team=$entry.value
+                }
+            }
+            if($isTeam -and $entry.event -eq 'participant.team'){
+                throw "Unexpected team change in two-seat room $session"
             }
             if($entry.actor -lt 0){continue}
             $player=$roster[$key]
@@ -141,6 +154,13 @@ function Confirm-ShippingHistory($Report,[string]$Directory,[string]$ImageTag){
             [regex]::Matches($part,'SESSION joined slot=0 players=1').Count -ne 1 -or
             [regex]::Matches($part,'SESSION joined slot=1 players=2').Count -ne ($expected-1)){
             throw "Incomplete two-seat roster for $session"
+        }
+        if($isTeam){
+            # Include the final waiting room, where no player should vote.
+            $sides=@($roster.Values|ForEach-Object team)
+            if($sides[0] -eq $sides[1] -or ($changing -and $sides[1] -ne $sides[2])){
+                throw "Unbalanced room or wrong replacement team in $session"
+            }
         }
         $server.events+=$rows.Count
         $server.sessions+=[ordered]@{session=$session;sequence=$index+1;map=$rows[0].map;profile=$rows[0].profile
@@ -172,11 +192,11 @@ function Confirm-ShippingHistory($Report,[string]$Directory,[string]$ImageTag){
             $Report.replacement.departedId=$departed.actor
             $Report.replacement.admittedId=$ids[2]
         }
-        $score=@($rows|Where-Object event -in 'score.deaths','score.frags','round.win')
+        $score=@($rows|Where-Object event -in 'score.deaths','score.frags','score.team','round.win')
         $uses=@($rows|Where-Object event -eq 'gear.use')
         $hits=@($rows|Where-Object event -eq 'impact.damage')
-        if(($score.event -join ',') -ne 'score.deaths,score.frags,round.win' -or
-            $score[0].actor -ne $record.victimId -or ($score[1..2]|Where-Object actor -ne $record.winnerId) -or
+        if(($score.event -join ',') -ne $expectedScore -or
+            $score[0].actor -ne $record.victimId -or ($score|Select-Object -Skip 1|Where-Object actor -ne $record.winnerId) -or
             ($score|Where-Object {$_.value -ne 1 -or $_.ms -ne $record.winMs}) -or
             !$uses.Count -or !$hits.Count -or $uses[0].seq -ge $hits[0].seq -or
             ($uses|Where-Object {$_.actor -ne $record.winnerId -or $_.ms -le 0 -or $_.seq -ge $score[0].seq}) -or
@@ -186,11 +206,24 @@ function Confirm-ShippingHistory($Report,[string]$Directory,[string]$ImageTag){
         }
         foreach($seat in 0,1){
             $participant=$roster[[string]$votes[$seat]]
-            if(!$participant -or $participant.leaveSeq -le $score[2].seq){throw "Participant missing before win in $session"}
+            if(!$participant -or $participant.leaveSeq -le $score[-1].seq){throw "Participant missing before win in $session"}
             $participant.client=$names[$seat]
         }
+        if($isTeam){
+            # Votes identify the actual clients. Rematch travel can reverse
+            # the join order, so resolve both sides afresh for each session.
+            $sides=@($votes|ForEach-Object {$roster[[string]$_].team})
+            if($sides[0] -eq $sides[1] -or ($sides -join ',') -ne ($record.voterTeams -join ',') -or
+                $roster[[string]$score[2].actor].team -ne $sides[$index]){
+                throw "Ready voters or team score attribution changed in $session"
+            }
+            $record.winnerTeam=$sides[$index]
+            $record.victimTeam=$sides[1-$index]
+            $record.teamScore=$score[2].value
+            $record.teamScoreSeq=$score[2].seq
+        }
         $record.events=$rows.Count
-        $record.winSeq=$score[2].seq
+        $record.winSeq=$score[-1].seq
         $record.frags=$score[1].value
         $record.deaths=$score[0].value
         $record.uses=$uses.Count
@@ -200,10 +233,10 @@ function Confirm-ShippingHistory($Report,[string]$Directory,[string]$ImageTag){
 }
 
 try{
-    $job=Start-ThreadJob -ArgumentList $PSScriptRoot,$PackageRoot,$Snapshot,$ArchiveName,$stopFile,$serverLog,$ImageTag -ScriptBlock {
-        param($tools,$package,$snapshot,$archive,$stop,$server,$ImageTag)
+    $job=Start-ThreadJob -ArgumentList $PSScriptRoot,$PackageRoot,$Snapshot,$ArchiveName,$stopFile,$serverLog,$ImageTag,$Mode -ScriptBlock {
+        param($tools,$package,$snapshot,$archive,$stop,$server,$ImageTag,$Mode)
         $ErrorActionPreference='Stop'
-        & "$tools\DockerArena.ps1" -Step Play -Port 7777 -Mode DM -Arena Foundry -Goal 1 -Profile Foundry -Snapshot $snapshot -ArchiveName $archive -PackageRoot $package -ImageTag $ImageTag -StopFile $stop -ServerLog $server
+        & "$tools\DockerArena.ps1" -Step Play -Port 7777 -Mode $Mode -Arena Foundry -Goal 1 -Profile Foundry -Snapshot $snapshot -ArchiveName $archive -PackageRoot $package -ImageTag $ImageTag -StopFile $stop -ServerLog $server
     }
     try{
         $until=(Get-Date).AddSeconds(100)
@@ -274,7 +307,7 @@ try{
         $proof.Report.rounds=@()
         $priorCloses=0
         $countdown='ROOM dedicated countdown players=2 ready=2 automatic=0 humansOnly=1'
-        $running='FRONT live DM players=2 opponents=0'
+        $running="FRONT live $Mode players=2 opponents=0"
         $travel='ROOM dedicated rematch players=2'
         foreach($number in 1,2){
             $winner=$players[$number-1]
@@ -299,7 +332,7 @@ try{
             Wait-ShippingStep $proof 1500
             foreach($client in $players){Assert-ShippingLink $client $true}
 
-            # Foundry DM starts on opposite sides of the same center lane.
+            # Both Foundry modes start on opposite sides of the center lane.
             # Use only normal inputs. The other player scores the rematch.
             foreach($client in $players){
                 $client.UI.Key(87,$true)
@@ -325,16 +358,28 @@ try{
                $deaths[0].actor -ne $voters[2-$number] -or $deaths[0].value -ne 1 -or
                $data[0].map -ne 'Foundry' -or $data[0].profile -ne 'FOUNDRY' -or
                'gear.use' -notin $data.event -or 'impact.damage' -notin $data.event){throw "Unexpected one-point match result in round $number"}
-            Write-Host "$($winner.Name) won round $number at $($win[0].ms) ms. Waiting for results to return both clients."
             $record=[ordered]@{session=$session;voters=$voters;winner=$winner.Name;winnerId=$win[0].actor
                 victimId=$deaths[0].actor;winMs=$win[0].ms;ports=@($one.Report.playPort,$two.Report.playPort)}
+            if($Mode -eq 'TDM'){
+                $record.voterTeams=@(foreach($id in $voters){
+                    $join=@($data|Where-Object {$_.event -eq 'participant.join' -and $_.actor -eq $id})
+                    if($join.Count -ne 1 -or $join[0].value -notin 0,1){throw "No unique team assignment for voter $id"}
+                    $join[0].value
+                })
+                $point=@($data|Where-Object event -eq 'score.team')
+                if($record.voterTeams[0] -eq $record.voterTeams[1] -or $point.Count -ne 1 -or
+                    $point[0].actor -ne $record.winnerId -or $point[0].value -ne 1 -or $point[0].ms -ne $record.winMs){
+                    throw "Expected opposing voters and one team point for $($winner.Name) in round $number"
+                }
+            }
+            Write-Host "$($winner.Name) won $Mode round $number at $($win[0].ms) ms. Waiting for results to return both clients."
             $proof.Report.rounds+=$record
             $null=Wait-ShippingServer $travel $number
             $fresh=Wait-ShippingServer 'LogNet: Join succeeded:' (2*($number+1)+$extra)
             $priorCloses=[regex]::Matches($fresh,'UNetConnection::Close:').Count
             Wait-ShippingStep $proof 3800
             $newRoom=(Read-ShippingServer) -split $travel|Select-Object -Last 1
-            if($newRoom -notmatch 'FRONT stage=Room mode=DM arena=Foundry goal=1' -or
+            if($newRoom -notmatch "FRONT stage=Room mode=$Mode arena=Foundry goal=1 bits=0\b" -or
                $newRoom -notmatch 'SESSION joined slot=1 players=2' -or $newRoom -match 'ROOM dedicated (ready|countdown)|FRONT live'){
                 throw 'Missing fresh two-player wait after results'
             }
@@ -371,7 +416,7 @@ try{
        $final -match 'Fatal error|Ensure condition failed|Error: (ROOM|SESSION)|ROOM dedicated countdown canceled'){
         throw 'Incomplete server record'
     }
-    Confirm-ShippingHistory $proof.Report $proof.Dir $ImageTag
+    Confirm-ShippingHistory $proof.Report $proof.Dir $ImageTag $Mode
     foreach($record in $proof.Report.rounds){
         $part=($final -split "STATS session=$($record.session)",2)[1] -split 'STATS finished',2|Select-Object -First 1
         $times=foreach($marker in $countdown,$running,$travel){
@@ -389,4 +434,5 @@ try{
     Close-ShippingProof $proof
 }
 if($Replacement){Write-Output 'PASS third guest denied at capacity, same process recovered a vacant seat and won the rematch.'}
+if($Mode -eq 'TDM'){Write-Output 'PASS TDM, opposing voters and one attributable team point per match.'}
 "PASS Shipping room, two active clients voted twice, each won once and all clients quit cleanly. Report $($proof.Dir)\report.json"

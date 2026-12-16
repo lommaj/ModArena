@@ -104,7 +104,17 @@ public sealed class ArenaWindowSession : IDisposable {
 '@
 }
 
-function New-ShippingProof([string]$PackageRoot,[string]$Kind){
+function Test-ShippingInstall([string]$PackageRoot,[ValidateSet('First','Second')][string]$Seat){
+    $root=(Get-Item -LiteralPath "$PackageRoot\Test installs\$Seat").FullName
+    $manifest=Get-Content -LiteralPath "$PackageRoot\archive-sha256.txt"
+    $files=@(Get-ChildItem -LiteralPath "$root\Archive" -File -Recurse -Force|ForEach-Object {
+        "$((Get-FileHash -LiteralPath $_.FullName).Hash) $([IO.Path]::GetRelativePath($root,$_.FullName))"
+    })
+    if(Compare-Object $manifest $files -CaseSensitive){throw "Unexpected or changed $Seat install"}
+    (Get-Item -LiteralPath "$root\Archive\Windows\ModArena\Binaries\Win64\ModArena-Win64-Shipping.exe").FullName
+}
+
+function New-ShippingProof([string]$PackageRoot,[string]$Kind,[switch]$InstallPair){
     $rel='Archive\Windows\ModArena\Binaries\Win64\ModArena-Win64-Shipping.exe'
     $exe=(Get-Item -LiteralPath "$PackageRoot\$rel").FullName
     $sha=(Get-FileHash -LiteralPath $exe).Hash
@@ -121,13 +131,19 @@ function New-ShippingProof([string]$PackageRoot,[string]$Kind){
     $base=Split-Path $PSScriptRoot -Parent
     $dest=(New-Item -ItemType Directory -Path "$base\Saved\Shipping$Kind\$(Get-Date -Format yyyyMMdd-HHmmss)-$PID").FullName
     Write-Host "Evidence $dest"
-    [pscustomobject]@{Exe=$exe;Options=$opts;Log=$log;Dir=$dest;Start=(Get-Date);Clients=@()
+    $copies=@{}
+    if($InstallPair){
+        foreach($seat in 'First','Second'){$copies[$seat]=Test-ShippingInstall $PackageRoot $seat}
+        if($copies.First -eq $copies.Second){throw 'Duplicate game directory'}
+    }
+    [pscustomobject]@{Exe=$exe;Copies=$copies;Options=$opts;Log=$log;Dir=$dest;Start=(Get-Date);Clients=@()
         Report=[ordered]@{sha256=$sha;kind=$Kind;observations=@();keys=@();result='incomplete'}}
 }
 
 function Start-ShippingClient($Proof,[string]$Name){
     $dir=(New-Item -ItemType Directory -Path "$($Proof.Dir)\$Name").FullName
-    $ui=[ArenaWindowSession]::new($Proof.Exe,$dir,$Proof.Options)
+    $binary=if($Proof.Copies.ContainsKey($Name)){$Proof.Copies[$Name]}else{$Proof.Exe}
+    $ui=[ArenaWindowSession]::new($binary,$dir,$Proof.Options)
     $report=[ordered]@{client=$Name;pid=$ui.Game.Id;samples=0;sockets=@();normalExit=$false}
     $c=[pscustomobject]@{Dir=$dir;Name=$Name;UI=$ui;Report=$report}
     $Proof.Clients+=$c
@@ -137,6 +153,8 @@ function Start-ShippingClient($Proof,[string]$Name){
         if($ui.Game.HasExited -or (Get-Date) -gt $until){throw "Missing UE game window for $Name"}
         Wait-ShippingStep $Proof 300
     }
+    $report.executable=$ui.Game.MainModule.FileName
+    if($report.executable -ne $binary){throw "Unexpected running client path for $Name"}
     $report.hwnd=$ui.Window.ToInt64()
     Write-Host "$Name found UnrealWindow $($report.hwnd)"
     Wait-ShippingStep $Proof 9000
@@ -199,8 +217,14 @@ function Exit-ShippingSetup($Proof,$Client){
 function Close-ShippingProof($Proof){
     foreach($client in $Proof.Clients){$client.UI.Dispose()}
     Start-Sleep -Milliseconds 1200
+    $binaries=@($Proof.Exe)+@($Proof.Copies.Values)
     $ids=@(Get-WinEvent -LogName $Proof.Log -MaxEvents 500 |Where-Object {
-        $_.TimeCreated -ge $Proof.Start -and ($_.Message -like "*$($Proof.Exe)*" -or $_.Properties.Value -contains $Proof.Exe)
+        $ev=$_
+        if($ev.TimeCreated -lt $Proof.Start){return $false}
+        foreach($path in $binaries){
+            if($ev.Properties.Value -contains $path -or ([string]$ev.Message).IndexOf($path,[StringComparison]::OrdinalIgnoreCase) -ge 0){return $true}
+        }
+        $false
     }|ForEach-Object Id)
     $Proof.Report.firewallEventIds=$ids
     $valid=!$ids.Count
