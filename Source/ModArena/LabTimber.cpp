@@ -120,6 +120,14 @@ void AImpactRig::CaptureCover()
 
 float AImpactRig::Transmission(FVector End,bool SkipCases) const
 {
+    // Arena cover shares the visibility collision used by the game. Ignore
+    // this pane and its fragments so it cannot shield itself.
+    if(!LabMode && !End.Equals(BlastCenter,.1)){
+        FHitResult Hit;
+        FCollisionQueryParams Query(SCENE_QUERY_STAT(ArenaWaveCover),false,this);
+        if(GetWorld()->LineTraceSingleByChannel(Hit,BlastCenter,End,ECC_Visibility,Query)
+            && Hit.Distance+1.f<FVector::Distance(BlastCenter,End)) return 0.f;
+    }
     const FBox Bounds(FVector(-50),FVector(50));
     // The touching cases move as a stack. Only a screen shields that stack.
     const int32 Count=SkipCases?TimberBounds:Cover.Num();

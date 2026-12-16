@@ -421,6 +421,10 @@ void AArenaMode::RunChecks(float Dt)
             if(!TraceArenaPulse(P-FVector(0,90,0),P+FVector(0,90,0),Runner,Hit) || Hit.GetActor()==Match->Window)
                 UE_LOG(LogTemp,Error,TEXT("ARENA pass through rule failed"));
             Match->Rules.Switches=SavedBits;
+            Match->Window->BlastCenter=P+Match->Window->PaneNormal*36.;
+            if(Match->Window->Transmission(P)!=1.f ||
+               Match->Window->Transmission(Match->Window->BlastCenter-FVector(0,0,480))!=0.f)
+                UE_LOG(LogTemp,Error,TEXT("ARENA blast occlusion failed"));
             BreakWindow();
         }
         break;
@@ -446,7 +450,9 @@ void AArenaMode::RunChecks(float Dt)
         break;
     case 16:{
         if(Runner->GetActorLocation().Z<Spawn.Z+15) UE_LOG(LogTemp,Error,TEXT("ARENA jump buffer failed"));
-        if(Runner->Health<=0 || Match->PaneBroken || (Match->Window && !Match->Window->Glass.IsValid()))
+        if(Runner->Health<=0 || Match->PaneBroken || (Match->Window && (!Match->Window->Glass.IsValid() ||
+                Match->Window->Released || Match->Window->RingTime>0 || Match->Window->Blasted ||
+                Match->Window->Flare.IsValid() || !Match->Window->Sparks.IsEmpty())))
             UE_LOG(LogTemp,Error,TEXT("ARENA reset failed"));
         const int32 Goal=Match->Rules.Goal;
         for(int i=0;i<Goal+1;++i) Award(Runner);

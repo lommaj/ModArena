@@ -187,3 +187,9 @@ The first network rehearsal showed only one of the three detached regions on bot
 Run `./Tools/TestLocalSession.ps1 -Arena Saltworks -Mode SALTRUN -Stats -Switches 8 -SaltExitProof` and repeat with `-Handoff`. The two-client round produced 25 ordered events. The server checked the purchase window, duplicate purchases, kit-specific contact through the pane with both switch settings, interrupted site control, timeout, side swap and the win. The second session produced 41 events with three players and a replacement. A defeated client followed a live teammate. The player rejoining an active round had zero health, starter equipment and four credits, watched a teammate, and regained control at the next buy phase. The match ended 2–1.
 
 The clients then loaded Pump House and checked the base runner and state classes, fresh score, Foundry speed 820, 12-point goal and default switches. In Salt Run use F3, F4 or F5 to return to base play.
+
+## Arena glass and cover
+
+`./Tools/TestArena.ps1 -Map PumpHouse,Spillway,Foundry` checks each arena under Foundry and Orbit. Pump House and Spillway exercise glass contact with penetration disabled and enabled. The same pressure origin reaches the near face of the pane, while a point below the solid floor receives zero transmission. The test cycles the pane after the pressure wave, verifies that the replacement has no active ring, sparks, flare or released fragments, and checks a single death on two consecutive contacts. The Foundry training room has no pane and exercises the fallback path. The local lab retains the separate breakable timber and case shielding model.
+
+The multiplayer Deathmatch test separately checks remote cleanup on the rematch. The window, bot pose, removed regions and soft fragments must reset on both clients before they acknowledge the next round.
