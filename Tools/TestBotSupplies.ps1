@@ -96,10 +96,20 @@ function Invoke-SupplyCheck([string]$Map,[string]$Mode,[string]$Kind,[string]$Le
             if($Kind -eq 'Fixture'){
                 if(!$text.Contains("BOTSUPPLY passed mode=$Mode map=$Map ")){throw 'Missing fixture completion'}
                 $grants=@($events|Where-Object event -eq 'pickup.gear')
+                $damage=@($events|Where-Object event -eq 'impact.damage')
                 if($Mode -eq 'INSTAGIB'){
                     if($grants.Count -or 'gear.use' -in $events.event){throw 'Unexpected fixed-kit equipment'}
+                }elseif($Mode -eq 'TDM'){
+                    if(!$text.Contains('runner grace direct delayed field reset death') -or
+                       $damage.Count -ne 2 -or $damage[0].value -ne 16 -or $damage[0].actor -ge 10001 -or
+                       $damage[1].value -ne 100 -or $damage[1].actor -ne 10001){
+                        throw 'Expected only post-grace direct contact and a single runner reset'
+                    }
                 }elseif(@($events|Where-Object {$_.event -eq 'participant.spawn' -and $_.actor -eq [int]::MaxValue}).Count -ne 2 -or
-                    !$text.Contains("contested exhaustion respawn fall")){throw 'Expected one elimination reset and one fall reset'}
+                    !$text.Contains("contested exhaustion respawn fall guide grace death")){throw 'Expected one elimination reset and one fall reset'}
+                elseif($damage.Count -ne 1 -or $damage[0].value -ne 14 -or $damage[0].actor -ge 10001){
+                    throw 'Expected one post-grace guide contact'
+                }
                 elseif($grants.Count -ne 2 -or $grants[0].value -ne 1 -or $grants[0].actor -ge 10001 -or
                          $grants[1].value -ne 8 -or $grants[1].actor -ne [int]::MaxValue){throw 'Unexpected contest outcome'}
             }else{
@@ -121,6 +131,7 @@ function Invoke-SupplyCheck([string]$Map,[string]$Mode,[string]$Kind,[string]$Le
 if($Suite -in 'All','Fixtures'){
     Invoke-SupplyCheck 'Foundry' 'DM' 'Units'
     foreach($map in $Maps){Invoke-SupplyCheck $map 'DM' 'Fixture'}
+    Invoke-SupplyCheck 'Foundry' 'TDM' 'Fixture'
     Invoke-SupplyCheck 'PumpHouse' 'INSTAGIB' 'Fixture'
 }
 if($Suite -in 'All','Matches'){

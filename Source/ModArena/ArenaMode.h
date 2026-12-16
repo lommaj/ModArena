@@ -94,6 +94,20 @@ struct MODARENA_API FArenaRules
     bool Load(const FString& Profile);
 };
 
+USTRUCT()
+struct FArenaReturnVote
+{
+    GENERATED_BODY()
+    UPROPERTY() int32 Serial=0;
+    UPROPERTY() TArray<int32> Yes;
+    UPROPERTY() int32 Required=0;
+    UPROPERTY() double Deadline=0;
+    UPROPERTY() FString Message;
+    bool Active() const { return Required>0; }
+    int32 Seconds(double Now) const { return FMath::Clamp(FMath::CeilToInt(Deadline-Now),0,15); }
+    FString Caption(double Now,int32 PlayerId) const;
+};
+
 UCLASS()
 class MODARENA_API AArenaState : public AGameStateBase
 {
@@ -110,6 +124,7 @@ public:
     UPROPERTY(Replicated) bool bLobbyOpen=false;
     UPROPERTY(Replicated) bool bFromLobby=false;
     UPROPERTY(Replicated) bool bHumansOnly=false;
+    UPROPERTY(Replicated) FArenaReturnVote ReturnVote;
     UPROPERTY(Replicated) int32 BotSlots=4;
     UPROPERTY(Replicated) float Warmup=0;
     UPROPERTY(Replicated) int32 Winner=-1;
@@ -248,11 +263,13 @@ public:
 #if WITH_EDITOR
     void CheckPartyClient(float Dt,AArenaState* S);
     void CheckHostTools(float Dt,AArenaState* S);
+    void CheckReturnVote(float Dt,AArenaState* S);
     void CheckDedicatedReplay(float Dt,AArenaState* S);
 #endif
     bool PendingRoomChanges() const;
     void ApplyRoomChanges();
     void ReopenHostedRoom();
+    UFUNCTION(Server,Reliable) void ServerReturnVote(int32 Serial,bool bStart,bool bYes);
     int32 ChoiceBots=4;
     void Rematch();
     FString LobbyOptions(bool Host,bool Free) const;
@@ -309,6 +326,7 @@ public:
     virtual void DrawHUD() override;
     void DrawResults(AArenaRunner* Hero,const AArenaState* State,bool bLive=false);
     void DrawMatchInfo(const AArenaRunner* Hero,const AArenaState* State);
+    void DrawReturnVote(const AArenaRunner* Hero,const AArenaState* State);
     void DrawLobby(AArenaRunner* Hero,const AArenaState* State);
     void DrawMenu(AArenaRunner* Hero,AArenaState const* State);
 };
@@ -387,6 +405,8 @@ public:
 #endif
     void ReadHostedSettings();
     void CheckHostedCountdown();
+    void UpdateReturnVote(AArenaRunner* Voter=nullptr,int32 Serial=0,bool bStart=false,bool bYes=false);
+    TArray<TWeakObjectPtr<AArenaRunner>> ReturnRoster;
     int32 HostedCountdownCount=0;
     void TryBeginHostedGame(AArenaRunner* Host);
     void AddRunner(APlayerController* PC);
@@ -488,7 +508,8 @@ private:
 #endif
     void DriveGuide(ACharacter* Guide,FVector Goal,float Dt,FBot& S);
     TArray<FVector> Circuit() const;
-    struct FOrb {TWeakObjectPtr<UStaticMeshComponent> Visual; FVector Velocity; float TTL; int32 OwnerIndex;};
+    void QueueBotPulse(int32 Index,FVector Start,FVector Velocity);
+    struct FOrb {TWeakObjectPtr<UStaticMeshComponent> Visual; FVector Velocity; float TTL; int32 OwnerIndex,OwnerLife;};
     TArray<FBot> Stats;
     TArray<FOrb> Orbs;
     UPROPERTY() TObjectPtr<UStaticMeshComponent> Trail;

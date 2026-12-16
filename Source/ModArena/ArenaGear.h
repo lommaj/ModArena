@@ -50,6 +50,7 @@ public:
     static float Delay(const AArenaRunner* Hero,bool Heavy);
     uint8 DisplaySlot() const {return Local.Selected;}
     uint8 ConfirmedSlot() const {return Equipped;}
+    uint32 InventoryLife() const {return Inventory.Life;}
     virtual void TickComponent(float Dt,ELevelTick Type,FActorComponentTickFunction* Fn) override;
     virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& Out) const override;
 private:

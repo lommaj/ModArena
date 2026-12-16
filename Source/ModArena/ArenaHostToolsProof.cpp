@@ -20,6 +20,7 @@ struct FJourney
     TWeakObjectPtr<AArenaState> World;
     TWeakObjectPtr<UProceduralMeshComponent> LastAttachment;
     FString SyncDir;
+    FString Playlist=TEXT("DM");
     float Age=0;
     int32 Room=0;
     bool Release=false,Requested=false;
@@ -30,15 +31,68 @@ struct FJourney
         return FPaths::FileExists(SyncDir/FString::Printf(TEXT("%s-%d.ok"),Phase,Room));
     }
 
+    // Team modes reserve slots while humans vote. Once live the server
+    // creates normal replicated runners instead of the DM impact rigs.
+    TArray<TWeakObjectPtr<UProceduralMeshComponent>> TeamItems;
+    bool CheckTeams(AArenaState& S,int32 Slots,bool Live,int32 HostSide)
+    {
+        auto Blocked=[this](const TCHAR* Reason){Missing=Reason;return false;};
+        const int32 Count=Live?Slots:0;
+        auto* Mode=S.GetWorld()->GetAuthGameMode<AArenaMode>();
+        if(S.PlayerArray.Num()!=2+Count || (Mode && Mode->Players.Num()!=2+Count))
+            return Blocked(TEXT("team player count"));
+        if(!Count){
+            for(const auto& Item:TeamItems)
+                if(Item.IsValid() && Item->IsRegistered()) return Blocked(TEXT("stale team equipment"));
+        }
+        if(S.Flags.Num()!=(S.Playlist=="CTF"?2:0)) return Blocked(TEXT("flag count"));
+        if(!Live){
+            if(S.TeamScores!=FIntPoint::ZeroValue || S.Overtime) return Blocked(TEXT("stale team score"));
+            for(const auto& Flag:S.Flags) if(!Flag.Home()) return Blocked(TEXT("stale flag"));
+        }
+        int32 Seen=0,Humans=0,Side[2]={0,0};
+        for(TActorIterator<AArenaRunner> It(S.GetWorld());It;++It){
+            auto* P=*It;
+            auto* C=P->Scorecard();
+            if(!C || !S.PlayerArray.Contains(C) || (Mode && !Mode->Players.Contains(P)))
+                return Blocked(TEXT("untracked team pawn"));
+            if(C->Team<0 || C->Team>1) return Blocked(TEXT("unassigned team"));
+            ++Side[C->Team];
+            if(!C->IsABot()){++Humans;continue;}
+            const int32 Index=C->GetPlayerId()-10001;
+            if(Index<0 || Index>=Count || (Seen&(1<<Index))) return Blocked(TEXT("bot identity"));
+            Seen|=1<<Index;
+            if(C->bRoomHost || C->bLobbyReady || C->IsOnlyASpectator()) return Blocked(TEXT("bot authority"));
+            if(C->Team!=((HostSide+Index+1)%2)) return Blocked(TEXT("bot team"));
+            auto* Mesh=P->GetMesh();
+            if(!Mesh || !Mesh->GetSkeletalMeshAsset() || Mesh->GetSkeletalMeshAsset()->GetName()!="SK_Rook" ||
+               P->DressedTeam!=C->Team) return Blocked(TEXT("team Rook"));
+            TInlineComponentArray<UProceduralMeshComponent*> Parts(P);
+            int32 Hands=0;
+            for(auto* Part:Parts){
+                if(Part->GetAttachParent()!=Mesh || Part->GetAttachSocketName()!="hand_r") continue;
+                if(!Part->IsRegistered() || !Part->IsVisible() || Part->GetNumSections()<=0)
+                    return Blocked(TEXT("team held item"));
+                ++Hands;
+                TeamItems.AddUnique(TWeakObjectPtr<UProceduralMeshComponent>(Part));
+            }
+            if(Hands!=1) return Blocked(TEXT("team hand count"));
+        }
+        if(Humans!=2 || Seen!=(1<<Count)-1) return Blocked(TEXT("missing team pawn"));
+        if(Side[0]!=1+Count/2 || Side[1]!=Side[0]) return Blocked(TEXT("team balance"));
+        return true;
+    }
+
     // Check the actual actor and hand attachment as well as replicated rows.
     // The glass pane is also an impact rig. It is never an opponent.
     const TCHAR* Missing=TEXT("none");
-    bool CheckBots(AArenaState& S,int32 Count,bool Live)
+    bool CheckBots(AArenaState& S,int32 Slots,bool Live,int32 HostSide)
     {
+        const int32 Count=S.TeamGame()?0:Slots;
         auto* Mode=S.GetWorld()->GetAuthGameMode<AArenaMode>();
         const auto& Rigs=Mode?Mode->Bots:S.RemoteBots;
         auto Blocked=[this](const TCHAR* Reason){Missing=Reason;return false;};
-        if(S.BotSlots!=Count) return Blocked(TEXT("BotSlots"));
+        if(S.BotSlots!=Slots) return Blocked(TEXT("BotSlots"));
         if(S.Opponents.Num()!=Count) return Blocked(TEXT("Opponents"));
         if(S.BotCards.Num()!=Count) return Blocked(TEXT("BotCards"));
         if(Rigs.Num()!=Count) return Blocked(TEXT("Rig count"));
@@ -68,7 +122,7 @@ struct FJourney
         }
         if(Actors!=Count) return Blocked(TEXT("actor count"));
         if(Attachments!=(Live?Count:0)) return Blocked(TEXT("attachment count"));
-        if(!Live || !Count){
+        if(!Live || !Slots){
             if(LastAttachment.IsValid() && LastAttachment->IsRegistered()) return Blocked(TEXT("old attachment"));
             if(S.OrbPositions.Num()) return Blocked(TEXT("orb positions"));
             if(S.RemoteOrbs.Num()) return Blocked(TEXT("remote orbs"));
@@ -79,6 +133,7 @@ struct FJourney
             if(S.Snapshot[0].Down) return Blocked(TEXT("snapshot down"));
             if(!Mode && S.Lives[0]!=S.Snapshot[0].Life) return Blocked(TEXT("remote life"));
         }
+        if(S.TeamGame() && !CheckTeams(S,Slots,Live,HostSide)) return false;
         Missing=TEXT("none");
         return true;
     }
@@ -109,6 +164,7 @@ struct FJourney
             if(Room && Step!=EStage::Travel) return Fail(TEXT("unexpected travel"));
             if(!Room && Host && !FParse::Value(FCommandLine::Get(),TEXT("HostToolsSync="),SyncDir))
                 return Fail(TEXT("missing observer"));
+            if(!Room) FParse::Value(FCommandLine::Get(),TEXT("HostToolsMode="),Playlist);
             ++Room; World=&S; Release=false;
             Go(EStage::Lobby);
         }
@@ -122,18 +178,24 @@ struct FJourney
             FPlatformMisc::RequestExit(false);
             return;
         }
-        const int32 Count=Room==2 || Room==3 ? 1 : 0;
-        if(S.Layout!="PumpHouse" || S.Playlist!="DM" || S.Rules.Title!="FOUNDRY" ||
+        const int32 Edits=Playlist=="CTF"?4:Playlist=="TDM"?2:1;
+        const int32 Count=Room==2 || Room==3 ? Edits : 0;
+        if(S.Layout!=(Playlist=="CTF"?TEXT("Sunlock"):TEXT("PumpHouse")) || S.Playlist!=Playlist ||
+           S.Rules.Title!="FOUNDRY" || S.bHumansOnly || !S.bFromLobby ||
            S.Rules.Goal!=10 || S.TimeLimit!=600 || S.FreeRun || S.Winner>=0) return Fail(TEXT("room settings"));
+        int32 Humans=0;
         AArenaPlayer* Owner=nullptr;
         AArenaPlayer* Guest=nullptr;
         for(const auto& Other:S.PlayerArray){
             auto* Card=Cast<AArenaPlayer>(Other.Get());
             if(!Card || Card->IsABot() || Card->IsOnlyASpectator()) continue;
+            ++Humans;
             if(Card->bRoomHost && Card->GetPlayerName()=="Cobalt" && Card->RookStyle==1) Owner=Card;
             if(!Card->bRoomHost && Card->GetPlayerName()=="Juniper" && Card->RookStyle==2) Guest=Card;
         }
-        if(S.PlayerArray.Num()!=2 || !Owner || !Guest || Owner->GetPlayerId()==Guest->GetPlayerId() ||
+        if(Humans!=2 || (!S.TeamGame() && S.PlayerArray.Num()!=2) || !Owner || !Guest ||
+           Owner->GetPlayerId()==Guest->GetPlayerId() || (S.TeamGame() &&
+           (Owner->Team<0 || Owner->Team>1 || Guest->Team!=1-Owner->Team)) ||
            Me.Scorecard()!=(Host?Owner:Guest)){
             if(Step==EStage::Lobby) return;
             return Fail(TEXT("lost player"));
@@ -143,7 +205,18 @@ struct FJourney
         switch(Step){
         case EStage::Lobby:
             if(!S.bLobbyOpen || Guest->bLobbyReady || Owner->bLobbyReady) return Fail(TEXT("stale votes"));
-            if(!Me.bFrontFocus || Me.FrontPage!=4 || !CheckBots(S,Count,false)) return;
+            if(!Me.bFrontFocus || Me.FrontPage!=4 || !CheckBots(S,Count,false,Owner->Team)) return;
+            if(!Host){
+                // The guest has no slot/apply rows. Calling those indices and
+                // the underlying command must leave both local and server state alone.
+                const int32 Before=Me.ChoiceBots;
+                Me.FrontAction(6,1);
+                Me.FrontAction(3,1);
+                Me.ApplyRoomChanges();
+                if(Me.ChoiceBots!=Before || Me.PendingRoomChanges() || Me.bFrontTravel || Me.RoomCheck.IsValid() ||
+                   !S.bLobbyOpen || S.BotSlots!=Count) return Fail(TEXT("guest could edit room"));
+                UE_LOG(LogTemp,Display,TEXT("HOSTTOOLS guest edit refused room=%d"),Room);
+            }
             UE_LOG(LogTemp,Display,TEXT("HOSTTOOLS room=%d host=%d owner=%d guest=%d bots=%d clean"),
                 Room,Host,Owner->GetPlayerId(),Guest->GetPlayerId(),Count);
             Go(Room==1 || Room==3?EStage::Edit:EStage::Vote);
@@ -151,18 +224,22 @@ struct FJourney
         case EStage::Edit:
             if(!Host){Go(EStage::Travel);return;}
             if(!GuestSaw(TEXT("room")) || Age<.3f) return;
-            Me.FrontAction(6,Room==1?1:-1);
-            if(!Me.PendingRoomChanges() || !S.bLobbyOpen || !CheckBots(S,Count,false))
+            for(int32 I=0;I<Edits;++I){
+                Me.FrontAction(6,Room==1?1:-1);
+                if(Me.ChoiceBots!=(Room==1?I+1:Edits-I-1)) return Fail(TEXT("slot selector"));
+            }
+            if(!Me.PendingRoomChanges() || !S.bLobbyOpen || !CheckBots(S,Count,false,Owner->Team))
                 return Fail(TEXT("slot edit was not pending"));
             Me.FrontAction(3,1);
             if(!Me.bFrontTravel) return Fail(TEXT("apply"));
-            UE_LOG(LogTemp,Display,TEXT("HOSTTOOLS applied room=%d from=%d to=%d"),Room,Count,1-Count);
+            UE_LOG(LogTemp,Display,TEXT("HOSTTOOLS applied room=%d from=%d to=%d"),Room,Count,Edits-Count);
             Go(EStage::Travel);
             break;
         case EStage::Vote:
             if(!S.bLobbyOpen){
                 if(!Requested || !Guest->bLobbyReady || S.Warmup<2.3f || S.Warmup>3.01f)
                     return Fail(TEXT("readiness bypass"));
+                if(S.TeamGame() && !CheckTeams(S,Count,false,Owner->Team)) return Fail(TEXT("bots before start"));
                 UE_LOG(LogTemp,Display,TEXT("HOSTTOOLS countdown room=%d host=%d seconds=%.2f"),Room,Host,S.Warmup);
                 Go(EStage::Warmup);
                 return;
@@ -179,8 +256,15 @@ struct FJourney
             break;
         case EStage::Warmup:
             if(S.bLobbyOpen) return Fail(TEXT("countdown aborted"));
-            if(S.Warmup>0 || S.Elapsed<.65f || !CheckBots(S,Count,true)) return;
+            if(S.Warmup>0 || S.Elapsed<.65f || !CheckBots(S,Count,true,Owner->Team)) return;
             if(Age<2.35f || Me.bFrontFocus || Me.bMenu) return Fail(TEXT("play input"));
+            if(!Host){
+                Me.ReopenHostedRoom();
+                if(Me.bFrontTravel || S.bLobbyOpen) return Fail(TEXT("guest reopened room"));
+                UE_LOG(LogTemp,Display,TEXT("HOSTTOOLS guest reopen refused room=%d"),Room);
+            }
+            if(S.TeamGame()) UE_LOG(LogTemp,Display,TEXT("HOSTTOOLS team room=%d host=%d mode=%s ownerSide=%d perSide=%d"),
+                Room,Host,*Playlist,Owner->Team,1+Count/2);
             UE_LOG(LogTemp,Display,TEXT("HOSTTOOLS live room=%d host=%d bots=%d cards=%d snapshots=%d hands=%d"),
                 Room,Host,Count,S.BotCards.Num(),S.Snapshot.Num(),Count);
             Go(Host?EStage::Live:(Room==2?EStage::Travel:EStage::Finish));

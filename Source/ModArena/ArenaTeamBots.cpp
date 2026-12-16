@@ -51,6 +51,31 @@ bool AArenaTeamController::Prepare(int32 Id,int32 Side,const FString& Name)
 
 namespace ArenaTeams
 {
+bool Hosted(const AArenaMode& Mode)
+{
+    const auto* State=Mode.Match.Get();
+    return State && Mode.GetNetMode()==NM_ListenServer && Mode.GetClass()==AArenaMode::StaticClass() &&
+        State->bFromLobby && !State->FreeRun && !State->bHumansOnly &&
+        (State->Playlist=="TDM" || State->Playlist=="CTF");
+}
+
+// In a tie, give the host an opponent before adding a teammate.
+static int32 NextSide(FIntPoint Population,int32 HostSide)
+{
+    if(Population.X==Population.Y) return HostSide==1?0:1;
+    return Population.X<Population.Y?0:1;
+}
+
+static FIntPoint CountSides(const AArenaMode& Mode)
+{
+    FIntPoint Population(0,0);
+    for(const AArenaRunner* P:Mode.Players){
+        const auto* Card=P->Scorecard();
+        if(Card && (Card->Team==0 || Card->Team==1)) ++Population[Card->Team];
+    }
+    return Population;
+}
+
 struct FNode
 {
     FVector Point=FVector::ZeroVector;
@@ -268,6 +293,43 @@ struct FArenaTeamBotSession
     FTimerHandle Proof;
 };
 
+// A new connection already joins the smaller side. If departures unbalance
+// a live match, move a bot first and leave human teams and scores intact.
+static void BalanceHostedBots(AArenaMode& Mode,FArenaTeamBotSession& Session,bool Capture)
+{
+    FIntPoint Population=ArenaTeams::CountSides(Mode);
+    for(auto& Member:Session.Members){
+        if(FMath::Abs(Population.X-Population.Y)<=1) break;
+        auto* P=Member.Pawn.Get();
+        auto* Card=P?P->Scorecard():nullptr;
+        const int32 Side=Population.X<Population.Y?0:1;
+        if(!Card || Card->Team!=1-Side) continue;
+        --Population[Card->Team];
+        ++Population[Side];
+        Mode.ReleaseFlags(Card->GetPlayerId(),true);
+        Card->Team=Side;
+        Card->ForceNetUpdate();
+        Mode.Record(TEXT("participant.team"),P,Side);
+        Member.Supply.Stop();
+        Member.Planned=false;
+        Member.Focus.Reset();
+        Member.NextShot=1.f;
+        Member.Watch=Member.Escape=Member.Scan=0;
+        if(P->Health>0) Mode.ResetRunner(P);
+        Member.Last=P->GetActorLocation();
+        UE_LOG(LogTemp,Display,TEXT("TEAMAI balanced id=%d team=%d"),Card->GetPlayerId(),Side);
+    }
+    if(Capture){
+        // Send the first available bot on each side after the opposing flag.
+        // A second teammate can afford to guard.
+        FIntPoint Assigned(0,0);
+        for(auto& Member:Session.Members){
+            const auto* P=Member.Pawn.Get();
+            if(P && P->Scorecard()) Member.Guard=Assigned[P->Scorecard()->Team]++>0;
+        }
+    }
+}
+
 // Poll after scoring. AArenaMode stops the bot decision loop at Winner and
 // delivers the lifecycle's MatchWon signal on the following frame.
 static void WatchSoloResult(AArenaMode& Mode)
@@ -336,7 +398,9 @@ static bool ReadyForSalt(FArenaTeamBotSession& S,ASaltRunState& State)
 void AArenaMode::UpdateTeamBots(float Dt)
 {
     using namespace ArenaTeams;
-    if(GetNetMode()!=NM_Standalone || Match->FreeRun || Match->Winner>=0 || Match->Warmup>0) return;
+    const bool Listen=Hosted(*this);
+    if(GetNetMode()!=NM_Standalone && (!Listen || Match->BotSlots<=0)) return;
+    if(!HasAuthority() || Match->FreeRun || Match->Winner>=0 || Match->Warmup>0) return;
     const bool Capture=Match->Playlist=="CTF";
     const bool TeamDM=Match->Playlist=="TDM";
     const bool Ice=Match->FreezeGame();
@@ -346,8 +410,8 @@ void AArenaMode::UpdateTeamBots(float Dt)
     if(!TeamBots){
         TeamBots=MakeShared<FArenaTeamBotSession>();
         auto& S=*TeamBots;
-        S.Defense=Capture && FParse::Param(FCommandLine::Get(),TEXT("TeamBotDefense"));
-        S.Test=S.Defense || FParse::Param(FCommandLine::Get(),TEXT("TeamBotTest"));
+        S.Defense=!Listen && Capture && FParse::Param(FCommandLine::Get(),TEXT("TeamBotDefense"));
+        S.Test=S.Defense || (!Listen && FParse::Param(FCommandLine::Get(),TEXT("TeamBotTest")));
         if(!S.Test && FParse::Param(FCommandLine::Get(),TEXT("NoTeamBots"))) return;
         S.Routes=Fortress && Capture && S.Test && !S.Defense && FParse::Param(FCommandLine::Get(),TEXT("FortressRoutes"));
         if(S.Routes){
@@ -363,19 +427,33 @@ void AArenaMode::UpdateTeamBots(float Dt)
 
         // Capture practice isolates one courier. Defense adds one counterplayer
         // who engages only once the courier picks up the flag.
-        const int Count=S.Test && Capture?(S.Defense?2:1):3;
-        for(int Slot=1;Slot<=Count;++Slot){
-            const int Side=(Slot+(!Players.IsEmpty() && Players[0]->Scorecard() && Players[0]->Scorecard()->Team==1?1:0))%2;
+        const int32 Count=Listen?FMath::Clamp(Match->BotSlots,0,FMath::Clamp(MaxRoster-Players.Num(),0,MaxBots)):
+            S.Test && Capture?(S.Defense?2:1):3;
+        static const TCHAR* const Names[]={TEXT("Kite"),TEXT("Rook"),TEXT("Flint"),TEXT("Vale")};
+        static_assert(UE_ARRAY_COUNT(Names)==MaxBots);
+        int32 HostSide=0;
+        for(const AArenaRunner* P:Players){
+            if(const auto* Card=P->Scorecard();Card && (!Listen || Card->bRoomHost)){
+                HostSide=Card->Team==1?1:0;
+                break;
+            }
+        }
+        for(int32 Index=1;Index<=Count;++Index){
+            int32 Slot=Listen?0:Index;
+            while(Listen && Players.ContainsByPredicate([Slot](const auto& Other){return Other->Slot==Slot;})) ++Slot;
+            const int Side=Listen?NextSide(CountSides(*this),HostSide):(Slot+HostSide)%2;
             const bool Guard=Capture && (Slot==3 || (S.Defense && Slot==2));
             auto* Bot=GetWorld()->SpawnActor<AArenaTeamController>();
-            if(!Bot || !Bot->Prepare(10000+Slot,Side,Slot==1?TEXT("Kite"):Slot==2?TEXT("Rook"):TEXT("Flint"))){
+            FString Name=Names[Index-1];
+            if(Listen) Name+=TEXT(" [AI]");
+            if(!Bot || !Bot->Prepare(10000+Index,Side,Name)){
                 if(Bot) Bot->Destroy();
                 UE_LOG(LogTemp,Error,TEXT("TEAMAI could not create controller state slot=%d"),Slot);
                 break;
             }
             FActorSpawnParameters Params;
             Params.SpawnCollisionHandlingOverride=ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
-            const FVector Start=Fortress?Fortress->Spawns[Side][Slot/2]:Spawn;
+            const FVector Start=Fortress?Fortress->Spawns[Side][(Slot/2)%Fortress->Spawns[Side].Num()]:Spawn;
             auto* P=GetWorld()->SpawnActor<AArenaRunner>(RunnerClass,Start,FRotator::ZeroRotator,Params);
             if(P) Bot->Possess(P);
             if(!P || Bot->GetPawn()!=P || !P->Scorecard() || P->Scorecard()->Team!=Side){
@@ -386,6 +464,11 @@ void AArenaMode::UpdateTeamBots(float Dt)
             }
             P->Slot=Slot;
             P->Volume=0;
+            if(Listen){
+                P->Scorecard()->RookStyle=Index-1;
+                P->Scorecard()->ForceNetUpdate();
+                UE_LOG(LogTemp,Display,TEXT("TEAMAI hosted id=%d slot=%d team=%d"),10000+Index,Slot,Side);
+            }
             Players.Add(P);
             Record(TEXT("participant.join"),P,Side);
             ResetRunner(P);
@@ -400,11 +483,17 @@ void AArenaMode::UpdateTeamBots(float Dt)
         UE_LOG(LogTemp,Display,TEXT("TEAMAI start map=%s mode=%s bots=%d nodes=%d defense=%d"),
             *Match->Layout,*Match->Playlist,S.Members.Num(),S.Graph.Nodes.Num(),S.Defense);
         if(S.Members.Num()!=Count && S.Test){FPlatformMisc::RequestExit(false);return;}
-        if(Salt && !S.Members.IsEmpty()) NotifyRosterChange(true);
+        if(Listen && Match->BotSlots!=S.Members.Num()){
+            Match->BotSlots=S.Members.Num();
+            Match->Notice=TEXT("Some team bots could not join. Check the room before the next match.");
+            Match->ForceNetUpdate();
+        }
+        if((Listen || Salt) && !S.Members.IsEmpty()) NotifyRosterChange(true);
         if(S.Test && (Salt || Ice)) WatchSoloResult(*this);
     }
     auto& S=*TeamBots;
     if(S.Members.IsEmpty()) return;
+    if(Listen) BalanceHostedBots(*this,S,Capture);
     if(Salt && !ReadyForSalt(S,*Salt)) return;
     S.Time+=Dt;
     if(S.Routes){
@@ -503,7 +592,7 @@ void AArenaMode::UpdateTeamBots(float Dt)
             }
         }
         auto* Target=Member.Focus.Get();
-        if(!Engage || (Target && Target->Health<=0)) Target=nullptr;
+        if(!Engage || (Target && (Target->Health<=0 || !Target->Scorecard() || Target->Scorecard()->Team==Side))) Target=nullptr;
         FVector Goal;
         bool Hold=false;
         if(Salt){
@@ -594,6 +683,35 @@ void AArenaMode::UpdateTeamBots(float Dt)
 
 #if WITH_DEV_AUTOMATION_TESTS
 #include "Misc/AutomationTest.h"
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FArenaHostedTeamsTest,"ModArena.Lobby.HostedTeams",
+    EAutomationTestFlags::EditorContext|EAutomationTestFlags::ClientContext|EAutomationTestFlags::EngineFilter)
+bool FArenaHostedTeamsTest::RunTest(const FString& Parameters)
+{
+    using namespace ArenaTeams;
+    TestEqual(TEXT("human-only room"),HumanSlots(0),8);
+    TestEqual(TEXT("four reserved bot slots"),HumanSlots(4),4);
+    TestEqual(TEXT("never extend the roster with a negative reservation"),HumanSlots(-1),8);
+    TestEqual(TEXT("never reserve more than four"),HumanSlots(5),4);
+    for(int32 Host=0;Host<=1;++Host){
+        TestEqual(TEXT("first bot opposes the host in a tied room"),NextSide(FIntPoint(1,1),Host),1-Host);
+        for(int32 Count=0;Count<=MaxBots;++Count){
+            for(int32 Humans=2;Humans<=HumanSlots(Count);++Humans){
+                FIntPoint Population(Humans/2,Humans/2);
+                Population[Host]+=Humans%2;
+                for(int32 I=0;I<Count;++I){
+                    const int32 Side=NextSide(Population,Host);
+                    ++Population[Side];
+                    TestTrue(TEXT("each reservation keeps both teams within one player"),
+                        FMath::Abs(Population.X-Population.Y)<=1);
+                }
+                TestEqual(TEXT("all reserved slots are filled"),Population.X+Population.Y,Humans+Count);
+                TestTrue(TEXT("four authored starts per side suffice"),Population.X<=4 && Population.Y<=4);
+            }
+        }
+    }
+    return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FArenaTeamTimingTest,"ModArena.AI.TeamTiming",
     EAutomationTestFlags::EditorContext|EAutomationTestFlags::ClientContext|EAutomationTestFlags::EngineFilter)
 bool FArenaTeamTimingTest::RunTest(const FString& Parameters)

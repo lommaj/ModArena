@@ -16,7 +16,8 @@ static_assert(Eclipse+1==ArenaCatalog::Size);
 struct FMoving
 {
     TWeakObjectPtr<ACharacter> Owner;
-    int32 BotLife=0;
+    TWeakObjectPtr<UArenaGear> RunnerGear;
+    uint32 OwnerLife=0;
     TWeakObjectPtr<UStaticMeshComponent> Visual;
     FVector At=FVector::ZeroVector;
     FVector Velocity=FVector::ZeroVector;
@@ -155,11 +156,14 @@ bool AArenaMode::PlayCore(ACharacter* Who,uint8 Core,bool Heavy,FVector Start,FV
     case Comet:
     case Vortex:
     case Eclipse:{
+        auto* Gear=Hero?Hero->FindComponentByClass<UArenaGear>():nullptr;
+        if(Hero && !Gear) return true;
         if(!CoreSim) CoreSim=MakeShared<FArenaCoreSim>();
         if(CoreSim->Moving.Num()>=MaxOrbs) return true;
         FMoving& Orb=CoreSim->Moving.AddDefaulted_GetRef();
         Orb.Owner=Who;
-        Orb.BotLife=Hero?0:Stats[Bot].Life;
+        Orb.RunnerGear=Gear;
+        Orb.OwnerLife=Gear?Gear->InventoryLife():uint32(Stats[Bot].Life);
         Orb.Kind=Core;
         Orb.Heavy=Heavy;
         Orb.At=Start;
@@ -191,10 +195,18 @@ void AArenaMode::TickCores(float Dt)
         ACharacter* OwnerPlayer=Orb.Owner.Get();
         auto* Hero=Cast<AArenaRunner>(OwnerPlayer);
         bool Done=!Live || Match->Winner>=0 || !OwnerPlayer;
-        if(!Done && Hero) Done=!Players.Contains(Hero) || !Hero->GetController() || !AllowContact(Hero);
+        // Both rig guides and runners reuse their pawn across lives. A valid
+        // weak pointer alone does not prove a delayed effect still belongs to it.
+        if(!Done && Hero){
+            const auto* Gear=Orb.RunnerGear.Get();
+            Done=Hero->Health<=0 || Hero->Frozen || Hero->GetActorLocation().Z<-600 ||
+                !Gear || Gear->InventoryLife()!=Orb.OwnerLife || !Players.Contains(Hero) ||
+                !Hero->GetController() || !AllowContact(Hero);
+        }
         if(!Done && !Hero){
             const int32 Bot=Guides.IndexOfByKey(OwnerPlayer);
-            Done=!Stats.IsValidIndex(Bot) || Stats[Bot].HP<=0 || Stats[Bot].Life!=Orb.BotLife;
+            Done=!Stats.IsValidIndex(Bot) || Stats[Bot].HP<=0 || uint32(Stats[Bot].Life)!=Orb.OwnerLife ||
+                OwnerPlayer->GetActorLocation().Z<-500;
         }
         auto Spread=[&](double Radius,int32 MaxValue,const AActor* Direct){
             Around(*this,OwnerPlayer,Orb.At,Radius,MaxValue,Direct,

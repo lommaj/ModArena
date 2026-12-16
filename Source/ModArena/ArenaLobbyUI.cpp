@@ -13,7 +13,7 @@ namespace ArenaFront
 {
 enum EAction { Start,Mode,Arena,Profile,Score,Clock,Switches,Mods,Host,Join,Free,Lab,Settings,Quit,Back,Leave,
     Ready,Port,Connect,Container,Address,Paste,Identity,Alias,Preference,Look,Pick,Enable,Disable,Import,Install,Remove,
-    RoomMode,RoomMap,ApplyRoom,CancelRoom,RoomBots,EndMatch,Reopen,RoomProfile,Bit=40,Setting=50 };
+    RoomMode,RoomMap,ApplyRoom,CancelRoom,RoomBots,EndMatch,Reopen,RoomProfile,VoteYes=44,VoteNo,Bit=40,Setting=50 };
 // A local host is bound to loopback. PrivateClient starts a client-only session
 // with an OS-selected adapter so that another PC on the LAN is reachable.
 static FString PendingLAN;
@@ -130,7 +130,22 @@ TArray<FOption> Rows(const AArenaRunner* H)
     case 3:
         Add(Back,TEXT("RESUME"),TEXT("ESC")); Add(Settings,TEXT("Settings"));
         if(H->GetNetMode()==NM_ListenServer) Add(EndMatch,TEXT("Return party to room"));
-        Add(Leave,H->GetNetMode()==NM_ListenServer?TEXT("Close room"):TEXT("Leave for lobby")); Add(Quit,TEXT("Quit game")); break;
+        // Keep leave and quit at stable positions if a vote ends while the menu is open.
+        if(H->GetNetMode()==NM_ListenServer){ Add(Leave,TEXT("Close room")); Add(Quit,TEXT("Quit game")); }
+        if(const auto* S=H->GetWorld()->GetGameState<AArenaState>();S && S->PlayerArray.ContainsByPredicate([](const auto& Entry){
+            const auto* Card=Cast<AArenaPlayer>(Entry.Get());
+            return Card && Card->bRoomHost;
+        })){
+            const auto& Vote=S->ReturnVote;
+            const bool Confirmed=H->Scorecard() && Vote.Yes.Contains(H->Scorecard()->GetPlayerId());
+            if(H->GetNetMode()==NM_Client){
+                if(Vote.Active()) Add(VoteYes,Confirmed?TEXT("Voted to return"):TEXT("Vote to return"),TEXT("Y"));
+                else Add(VoteYes,TEXT("Request return vote"),TEXT("15 seconds"));
+            }else if(Vote.Active()) Add(VoteYes,Confirmed?TEXT("Voted to return"):TEXT("Vote to return"),TEXT("Y"));
+            if(H->GetNetMode()==NM_Client){ Add(Leave,TEXT("Leave for lobby")); Add(Quit,TEXT("Quit game")); }
+            if(Vote.Active()) Add(VoteNo,Confirmed?TEXT("Cancel vote"):TEXT("Keep playing"),TEXT("N"));
+        }else if(H->GetNetMode()!=NM_ListenServer){ Add(Leave,TEXT("Leave for lobby")); Add(Quit,TEXT("Quit game")); }
+        break;
     case 8:
         Add(Back,TEXT("KEEP PLAYING"),TEXT("ESC"));
         if(H->GetNetMode()==NM_ListenServer) Add(Reopen,TEXT("End match for everyone"));
@@ -146,7 +161,7 @@ TArray<FOption> Rows(const AArenaRunner* H)
                 Add(Clock,TEXT("Time limit"),Times[H->TimeChoice],true);
             }
             const auto* S=H->GetWorld()->GetGameState<AArenaState>();
-            if((M==0 || M==3) && S && !S->bHumansOnly)
+            if(M>=0 && M<=3 && S && !S->bHumansOnly)
                 Add(RoomBots,TEXT("Bot slots"),H->ChoiceBots?FString::FromInt(H->ChoiceBots):FString(TEXT("Humans only")),true);
             if(M<3) Add(Switches,TEXT("Gameplay switches"),TEXT("G"));
             if(H->PendingRoomChanges()) Add(CancelRoom,TEXT("Discard edits"));
@@ -253,6 +268,17 @@ void AArenaRunner::FrontAction(int Row,int Direction)
     }
     case RoomBots: ChoiceBots=(ChoiceBots+5+Direction)%5; break;
     case EndMatch: OpenFrontPage(8); break;
+    case VoteYes: case VoteNo:{
+        const auto* S=GetWorld()->GetGameState<AArenaState>();
+        if(!S || S->Warmup>0){ FrontNotice=TEXT("Wait for the match to start."); break; }
+        const auto& Vote=S->ReturnVote;
+        if(!Vote.Active() && S->GetServerWorldTimeSeconds()<Vote.Deadline){
+            FrontNotice=TEXT("Wait a few seconds before requesting another vote."); break;
+        }
+        if(Vote.Active() || (A==VoteYes && GetNetMode()==NM_Client))
+            ServerReturnVote(Vote.Serial,!Vote.Active(),A==VoteYes);
+        break;
+    }
     case Reopen: ReopenHostedRoom(); break;
     case ApplyRoom:
         if(PendingRoomChanges()) ApplyRoomChanges();
@@ -342,6 +368,10 @@ bool AArenaRunner::FrontInput(APlayerController* PC,AArenaState* S)
     }
     auto Key=[PC](FKey K){return PC->WasInputKeyJustPressed(K);};
     const bool Esc=Key(EKeys::Escape) || Key(EKeys::F10);
+    if(S->ReturnVote.Active() && (Key(EKeys::Y) || Key(EKeys::N))){
+        ServerReturnVote(S->ReturnVote.Serial,false,!Key(EKeys::N));
+        return true;
+    }
     if(!S->bLobbyOpen && !bMenu){
         if(bFrontFocus || bResultsFocus){bResultsFocus=false; SetFrontFocus(false);}
         if(Esc){bMenu=true; OpenFrontPage(3); SetFrontFocus(true); return true;}
@@ -462,7 +492,7 @@ void AArenaHUD::DrawLobby(AArenaRunner* H,const AArenaState* S)
             const FString TeamName=S->TeamGame()?(C->Team==0?TEXT("RED  "):TEXT("BLUE  ")):TEXT("");
             Line(TeamName+C->GetPlayerName().Left(24)+(C==H->Scorecard()?TEXT("  (you)"):TEXT(""))+TEXT("     /     ")+Status,I++,C->bLobbyReady?Mint:White);
         }
-        if(I<6 && !S->TeamGame()) Line(S->BotSlots?FString::Printf(TEXT("Bot opponents    /    %d"),S->BotSlots):FString(TEXT("Humans only")),I++,Muted);
+        if(I<6 && (!S->TeamGame() || S->Playlist=="CTF" || S->Playlist=="TDM")) Line(S->BotSlots?FString::Printf(TEXT("Reserved bot slots    /    %d"),S->BotSlots):FString(TEXT("Humans only")),I++,Muted);
         if(I<6){
             FString ActiveRules;
             const TCHAR* Labels[]={TEXT("Low gravity"),TEXT("Double jump"),TEXT("Rocket jump"),TEXT("Penetration")};
@@ -500,7 +530,15 @@ void AArenaHUD::DrawLobby(AArenaRunner* H,const AArenaState* S)
         Line(TEXT("WASD   Move      SPACE   Jump      TAB   Standings"),0,White);
         Line(TEXT("F7   Clean view        F8   View settings"),1,Muted);
         Line(TEXT("[  ]   Field of view        -  +   Look sensitivity"),2,Muted);
-        if(H->bMenu) Line(TEXT("The match continues while this menu is open."),3,Gold);
+        if(H->bMenu){
+            Line(TEXT("The match continues while this menu is open."),3,Gold);
+            const auto& Vote=S->ReturnVote;
+            if(H->Scorecard()){
+                const FString Status=Vote.Caption(S->GetServerWorldTimeSeconds(),H->Scorecard()->GetPlayerId());
+                if(!Status.IsEmpty()) Line(Status,4,Mint);
+            }
+            if(Vote.Active()) Line(TEXT("Everyone must agree. Returning clears scores."),5,Muted);
+        }
     }
     const FString Msg=!H->FrontNotice.IsEmpty()?H->FrontNotice:
         H->FrontPage==4 && H->PendingRoomChanges()?FString(TEXT("Apply changes to bring everyone to a fresh waiting room. All guests must ready up again.")):S->Notice;

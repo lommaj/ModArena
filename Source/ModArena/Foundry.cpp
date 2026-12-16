@@ -1,5 +1,6 @@
 #include "ArenaMode.h"
 #include "ArenaLimits.h"
+#include "ArenaTeamBots.h"
 #include "ArenaGear.h"
 #include "ArenaInstance.h"
 #include "RenderUtils.h"
@@ -9,6 +10,7 @@
 #include "Components/StaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
+#include "GameFramework/GameSession.h"
 #include "GameFramework/PlayerController.h"
 #include "Kismet/GameplayStatics.h"
 #include "Materials/MaterialInstanceDynamic.h"
@@ -129,6 +131,23 @@ void AArenaMode::BeginPlay()
     Match->bFromLobby=Match->bLobbyOpen || Front=="Match";
     if(Setup) Match->FreeRun=true;
     ConfigureMatch();
+    if(ArenaTeams::Hosted(*this)){
+        bool Invalid=false;
+        Match->BotSlots=ArenaLimits::Read(OptionsString,TEXT("BotSlots"),0,ArenaTeams::MaxBots,Invalid);
+        if(FParse::Param(FCommandLine::Get(),TEXT("NoTeamBots"))) Match->BotSlots=0;
+        if(Invalid) Match->Notice=TEXT("Invalid team bot count. No bots reserved.");
+        // GameSession rechecks capacity at Login, even if two clients passed
+        // PreLogin before either of their controllers had been created.
+        int32 HumanLimit=ArenaTeams::HumanSlots(Match->BotSlots);
+        int32 ExplicitLimit=0;
+        if(FParse::Value(FCommandLine::Get(),TEXT("ArenaMaxPlayers="),ExplicitLimit) && ExplicitLimit>0)
+            HumanLimit=FMath::Min(HumanLimit,ExplicitLimit);
+        if(GameSession){
+            if(GameSession->MaxPlayers>0) HumanLimit=FMath::Min(HumanLimit,GameSession->MaxPlayers);
+            GameSession->MaxPlayers=HumanLimit;
+        }
+        UE_LOG(LogTemp,Display,TEXT("ROOM team capacity humans=%d bots=%d"),HumanLimit,Match->BotSlots);
+    }
     if(Match->bFromLobby){
         if(auto* Instance=GetGameInstance<UArenaInstance>()) Instance->bDesktopLobby=true;
         if(!Match->FreeRun && !Match->FreezeGame() && Match->Playlist!="SALTRUN"){

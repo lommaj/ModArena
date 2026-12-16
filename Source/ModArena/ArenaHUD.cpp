@@ -18,7 +18,8 @@ void AArenaHUD::DrawHUD()
     if(State->bFromLobby){
         if(Hero->bFrontTravel || State->bLobbyOpen || Hero->bMenu){ DrawLobby(Hero,State); return; }
         if(State->Winner>=0){ DrawResults(Hero,State); return; }
-        if(PlayerOwner && PlayerOwner->IsInputKeyDown(EKeys::Tab)){ DrawResults(Hero,State,true); return; }
+        if(PlayerOwner && PlayerOwner->IsInputKeyDown(EKeys::Tab)){ DrawResults(Hero,State,true); DrawReturnVote(Hero,State); return; }
+        DrawReturnVote(Hero,State);
     }
     if(Hero->bCleanView && !Hero->bMenu){DrawMatchInfo(Hero,State);return;}
     if(FParse::Param(FCommandLine::Get(),TEXT("Survey"))){

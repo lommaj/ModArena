@@ -1,5 +1,6 @@
 #include "ArenaMode.h"
 #include "ArenaLimits.h"
+#include "ArenaTeamBots.h"
 #include "ArenaInstance.h"
 #include "ModManifest.h"
 #include "Misc/SecureHash.h"
@@ -110,6 +111,14 @@ void AArenaRunner::ApplyRoomChanges()
     if(bFrontTravel || RoomCheck.IsValid() || !S || !S->bLobbyOpen || !PendingRoomChanges()) return;
     const auto* G=GetGameInstance<UArenaInstance>();
     if(!G || (G->LobbyMode>=3 && ChoiceMode!=G->LobbyMode) || (G->LobbyMode<3 && ChoiceMode>=3)) return;
+    if(ChoiceMode==1 || ChoiceMode==2){
+        int32 Humans=0;
+        for(const auto& Card:S->PlayerArray) if(Card && !Card->IsABot() && !Card->IsOnlyASpectator()) ++Humans;
+        if(Humans>ArenaTeams::HumanSlots(ChoiceBots)){
+            FrontNotice=TEXT("Team arenas fit eight players. Reduce bot slots to keep everyone together.");
+            return;
+        }
+    }
     if(ChoiceMode<3 && (!ChoiceCommunity.IsEmpty() || G->LobbyProfile!=ChoiceCommunity || G->LobbyRules!=ChoiceRules)){
         auto* Mode=GetWorld()->GetAuthGameMode<AArenaMode>();
         if(!Mode || !Mode->Players.Contains(this)) return;

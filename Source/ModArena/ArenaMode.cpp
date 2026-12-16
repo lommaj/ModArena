@@ -189,7 +189,11 @@ void AArenaMode::ResolveCore(ACharacter* Source,bool Heavy,FVector Start,FVector
         return;
     }
     if(auto* Target=Cast<AArenaRunner>(Hit.GetActor())){
-        if(Target->Health>0){
+        // Resolve at contact, since the runner may have respawned since launch.
+        // Conversions with their own shields keep their own protection rules.
+        const bool Protected=Target->Grace>0 &&
+            (Origin!=255 || (Match->bFromLobby && ArenaCatalog::Profile(Match)==TEXT("arena")));
+        if(Target->Health>0 && !Protected){
             Who->Feedback(1);
             HurtPlayer(Target,Value>0?Value:PlayerContact(Who,Heavy),Who);
         }else if(Announce) Who->Feedback(8);
@@ -236,6 +240,13 @@ void AArenaMode::ResolveCore(ACharacter* Source,bool Heavy,FVector Start,FVector
     }
     S.Respawn=3.25f;
     Award(Who,AArenaState::BotId(Id));
+}
+
+void AArenaMode::QueueBotPulse(int32 Index,FVector Start,FVector Velocity)
+{
+    auto* Orb=Panel(Start,FVector(24),{1,.095f,.01f},12,false);
+    Orb->SetStaticMesh(Match->Sphere);
+    Orbs.Add({Orb,Velocity,5,Index,Stats[Index].Life});
 }
 
 void AArenaMode::SimulateBots(float Dt)
@@ -311,19 +322,24 @@ void AArenaMode::SimulateBots(float Dt)
             if(Match->Winner>=0) return;
             continue;
         }
-        auto* Orb=Panel(Hand+V*55,FVector(24),{1,.095f,.01f},12,false);
-        Orb->SetStaticMesh(Match->Sphere);
-        Orbs.Add({Orb,V*(bHard?1200.:565.),5,i});
+        QueueBotPulse(i,Hand+V*55,V*(bHard?1200.:565.));
     }
     for(int i=Orbs.Num()-1;i>=0;--i){
         auto& Orb=Orbs[i];
+        if(!Orb.Visual.IsValid() || !Stats.IsValidIndex(Orb.OwnerIndex) ||
+           Stats[Orb.OwnerIndex].HP<=0 || Stats[Orb.OwnerIndex].Life!=Orb.OwnerLife){
+            if(auto* Visual=Orb.Visual.Get()) Visual->DestroyComponent();
+            Orbs.RemoveAtSwap(i);
+            continue;
+        }
         FVector A=Orb.Visual->GetComponentLocation(), B=A+Orb.Velocity*Dt;
         Orb.TTL-=Dt;
         FHitResult Hit;
         FCollisionQueryParams Params;
         for(AImpactRig* Bot:Bots) Params.AddIgnoredActor(Bot);
         bool Blocked=GetWorld()->LineTraceSingleByChannel(Hit,A,B,ECC_Visibility,Params);
-        if(auto* Player=Cast<AArenaRunner>(Hit.GetActor()); Player && !bNetProof) BotContact(Orb.OwnerIndex,Player,14);
+        if(auto* Player=Cast<AArenaRunner>(Hit.GetActor()); Player && Player->Grace<=0 && !bNetProof)
+            BotContact(Orb.OwnerIndex,Player,14);
         if(Orb.TTL<=0 || Blocked){
             Orb.Visual->DestroyComponent();
             Orbs.RemoveAtSwap(i);
@@ -353,6 +369,7 @@ void AArenaMode::Tick(float Dt)
     }
     if(GetNetMode()==NM_ListenServer && Match->bFromLobby && !Match->bLobbyOpen && Match->Warmup>0)
         CheckHostedCountdown();
+    if(Match->ReturnVote.Active()) UpdateReturnVote();
     if(Match->bLobbyOpen) return;
     if(Match->Flow.Serial){
         AdvanceLifecycle(Match->GetServerWorldTimeSeconds());
@@ -393,7 +410,7 @@ void AArenaMode::Tick(float Dt)
     Match->Elapsed+=Dt;
     ResolveDeadline();
     if(Match->Winner>=0) return;
-    if(GetNetMode()==NM_Standalone && !Match->FreeRun && Match->TeamGame()) UpdateTeamBots(Dt);
+    if(!Match->FreeRun && Match->TeamGame()) UpdateTeamBots(Dt);
     AdvanceMode(Dt);
     if(Match->FreezeGame()) UpdateFrozen(Dt);
     UpdateObjectives(Dt);

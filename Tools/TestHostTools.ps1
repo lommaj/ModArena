@@ -3,9 +3,20 @@
 [CmdletBinding()]
 param(
     [string]$EngineRoot="$HOME\Epic Games\UE_5.9",
-    [ValidateRange(60,300)][int]$TimeoutSeconds=145
+    [ValidateRange(60,300)][int]$TimeoutSeconds=145,
+    [ValidateSet('DM','TDM','CTF')][string[]]$Mode=@('DM','TDM','CTF')
 )
 $ErrorActionPreference='Stop'
+if($Mode.Count -gt 1){
+    foreach($item in $Mode){
+        & $PSCommandPath -EngineRoot $EngineRoot -Mode $item -TimeoutSeconds $TimeoutSeconds
+    }
+    return
+}
+$playlist=$Mode[0].ToUpperInvariant()
+$arena=if($playlist -eq 'CTF'){'Sunlock'}else{'PumpHouse'}
+$slots=@{DM=1;TDM=2;CTF=4}[$playlist]
+$team=$playlist -ne 'DM'
 $port=17882
 $root=Split-Path $PSScriptRoot -Parent
 $exe="$EngineRoot\Engine\Binaries\Win64\UnrealEditor-Cmd.exe"
@@ -13,7 +24,7 @@ $binary="$root\Binaries\Win64\UnrealEditor-ModArena.dll"
 $sha=(Get-FileHash -LiteralPath $binary).Hash
 if(Get-NetUDPEndpoint -LocalPort $port -ErrorAction SilentlyContinue){throw "UDP $port already occupied"}
 $folder=(New-Item -ItemType Directory -Path "$root\Saved\HostToolsProof\$(Get-Date -Format yyyyMMdd-HHmmss)-$PID").FullName
-Write-Output "Host controls proof $folder"
+Write-Output "Host controls proof $playlist $arena $folder"
 Write-Output "Module SHA-256 $sha"
 $cases=@('Cobalt','Juniper')
 $logs=@()
@@ -26,13 +37,13 @@ try{
         $log="$dir\Game.log"
         $logs+=$log
         $url=if($i){"127.0.0.1:$port"}else{
-            '/Engine/Maps/Entry?game=/Script/ModArena.ArenaMode?Arena=PumpHouse?Mode=DM?BotSlots=0?Target=10?TimeLimit=600?Profile=Foundry?Front=Room?listen'
+            "/Engine/Maps/Entry?game=/Script/ModArena.ArenaMode?Arena=$($arena)?Mode=$($playlist)?BotSlots=0?Target=10?TimeLimit=600?Profile=Foundry?Front=Room?listen"
         }
         $opts=@("$root\ModArena.uproject",$url,'-game','-MULTIHOME=127.0.0.1','-nullrhi','-NoSteam','-unattended',
             '-nosound','-NoShaderCompile','-NoLiveCoding','-nop4','-NoSplash','-ExecCmds=t.MaxFPS 120',
             '-ini:EditorPerProjectUserSettings:[/Script/ModelContextProtocol.ModelContextProtocolSettings]:bAutoStartServer=False',
             "-ini:GameUserSettings:[ModArena.Identity]:Display=$name,[ModArena.Identity]:Team=0,[ModArena.Identity]:Style=$($i+1)",
-            '-HostToolsProof','-FORCELOGFLUSH',"-UserDir=$dir","-AbsLog=$log")
+            '-HostToolsProof',"-HostToolsMode=$playlist",'-FORCELOGFLUSH',"-UserDir=$dir","-AbsLog=$log")
         if(!$i){$opts+=@("-port=$port",'-LocalSession','-ArenaStats',"-HostToolsSync=$folder")}
         $start=[Diagnostics.ProcessStartInfo]::new($exe)
         $start.WorkingDirectory=$root
@@ -82,6 +93,7 @@ try{
     }
     if($index -ne $gates.Count){throw 'Incomplete guest proof'}
     $pairs=@{}
+    $sides=@{}
     for($i=0;$i -lt 2;++$i){
         $text=Get-Content -LiteralPath $logs[$i] -Raw
         $listen=1-$i
@@ -90,16 +102,27 @@ try{
             throw "Runtime error in $($logs[$i])"
         }
         foreach($r in 1..4){
-            $bots=[int]($r -in 2,3)
+            $bots=if($r -in 2,3){$slots}else{0}
             if($text -notmatch "HOSTTOOLS room=$r host=$listen owner=(\d+) guest=(\d+) bots=$bots clean"){
                 throw "Room $r did not load correctly in $($logs[$i])"
             }
             $ids="$($Matches[1]),$($Matches[2])"
             if(!$i){$pairs[$r]=$ids}
             if($ids -ne $pairs[$r]){throw "Roster differs in room $r"}
+            if($i -and !$text.Contains("HOSTTOOLS guest edit refused room=$r")){throw "Guest admin check missing in room $r"}
             if($r -in 2,4){
+                $cards=if($team){0}else{$bots}
+                if($i -and !$text.Contains("HOSTTOOLS guest reopen refused room=$r")){throw 'Guest reopen not tested'}
+                if($team){
+                    $perSide=1+$bots/2
+                    if($text -notmatch "HOSTTOOLS team room=$r host=$listen mode=$playlist ownerSide=([01]) perSide=$perSide"){
+                        throw "Unbalanced $playlist in room $r"
+                    }
+                    if(!$i){$sides[$r]=[int]$Matches[1]}
+                    if($sides[$r] -ne [int]$Matches[1]){throw 'Guest and owner disagree on teams'}
+                }
                 if(!$text.Contains("HOSTTOOLS countdown room=$r host=$listen ") -or
-                   !$text.Contains("HOSTTOOLS live room=$r host=$listen bots=$bots cards=$bots snapshots=$bots hands=$bots")){
+                   !$text.Contains("HOSTTOOLS live room=$r host=$listen bots=$bots cards=$cards snapshots=$cards hands=$bots")){
                     throw "Missing live game or equipment check in room $r"
                 }
             }
@@ -107,13 +130,17 @@ try{
         $required=if($i){
             'Welcomed by server','HOSTTOOLS vote room=2','HOSTTOOLS vote room=4'
         }else{
-            'HOSTTOOLS applied room=1 from=0 to=1','HOSTTOOLS applied room=3 from=1 to=0',
+            "HOSTTOOLS applied room=1 from=0 to=$slots","HOSTTOOLS applied room=3 from=$slots to=0",
             'HOSTTOOLS confirmation kept party live','HOSTTOOLS confirmed return',
-            'FRONT live DM players=2 opponents=1','FRONT live DM players=2 opponents=0'
+            "FRONT live $playlist players=2 opponents=0"
         }
         foreach($marker in $required){if(!$text.Contains($marker)){throw "Missing $marker"}}
     }
     $server=Get-Content -LiteralPath $logs[0] -Raw
+    if([regex]::Matches($server,"FRONT live $playlist players=2 opponents=[01]").Count -ne 2 -or
+        (!$team -and !$server.Contains('FRONT live DM players=2 opponents=1'))){
+        throw 'Expected one live start before and one after bot removal'
+    }
     $sessions=[regex]::Matches($server,'STATS session=([0-9a-fA-F]{32})')
     $files=@(Get-ChildItem -LiteralPath "$folder\Cobalt" -File -Recurse -Filter '*.jsonl')
     if($sessions.Count -ne 4 -or $files.Count -ne 4 -or [regex]::Matches($server,'STATS finished events=\d+ dropped=0').Count -ne 4){
@@ -123,16 +150,36 @@ try{
         $file=$files |Where-Object BaseName -eq $sessions[$r-1].Groups[1].Value
         $rows=@(Get-Content -LiteralPath $file.FullName|ConvertFrom-Json)
         $joins=@($rows|Where-Object event -eq participant.join)
+        $humans=@($joins|Where-Object actor -lt 10001)
+        $bots=@($joins|Where-Object actor -ge 10001)
+        $expected=if($team -and $r -eq 2){$slots}else{0}
+        if($bots.Count -ne $expected){throw "Wrong bot count in room $r"}
+        if($team){
+            $perSide=1+$expected/2
+            foreach($side in 0,1){
+                if(@($joins|Where-Object value -eq $side).Count -ne $perSide){throw "Unbalanced team $side in room $r"}
+            }
+            if($r -in 2,4 -and $humans[0].value -ne $sides[$r]){throw "Owner side mismatch in room $r"}
+            for($index=0;$index -lt $expected;++$index){
+                $id=10001+$index
+                $side=($sides[$r]+1+$index)%2
+                if(@($bots|Where-Object {$_.actor -eq $id -and $_.value -eq $side}).Count -ne 1 -or
+                   !($rows|Where-Object {$_.event -eq 'participant.spawn' -and $_.actor -eq $id})){
+                    throw "Bot $id was not spawned on team $side"
+                }
+            }
+            if(!$expected -and ($rows|Where-Object {$_.actor -in 10001..10004})){throw "Stale team bot in room $r"}
+        }
         $last=$rows[-1]
         if($rows[0].event -ne 'round.open' -or $last.event -ne 'round.close' -or
-           $joins.Count -ne 2 -or ($joins.actor -join ',') -ne $pairs[$r] -or
+           $rows[0].map -ne $arena -or $humans.Count -ne 2 -or ($humans.actor -join ',') -ne $pairs[$r] -or
            'round.win' -in $rows.event){throw "Unexpected round or players in room $r"}
         if(($r -in 1,3 -and $last.ms -ne 0) -or ($r -in 2,4 -and $last.ms -lt 650)){
             throw "Unexpected elapsed time in room $r"
         }
     }
     if((Get-FileHash -LiteralPath $binary).Hash -ne $sha){throw 'Editor changed during run'}
-    Write-Output "PASS two players, one live Rook bot, confirmed return to room, new vote and live DM without bots. $folder"
+    Write-Output "PASS $playlist $arena, two players, $slots live bots, guest edits refused, return to room and fresh start without bots. $folder"
 }finally{
     foreach($child in $procs){
         if(!$child.HasExited){$child.Kill($true);$null=$child.WaitForExit(5000)}

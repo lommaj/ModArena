@@ -82,7 +82,29 @@ void AArenaMode::Logout(AController* Exiting)
         Record(TEXT("participant.leave"),nullptr,0,Card->GetPlayerId());
     }
     if(auto* P=Cast<AArenaRunner>(Exiting->GetPawn())){
-        if(Players.Remove(P)) NotifyRosterChange(false);
+        if(Players.Remove(P)){
+            // Several guests may leave the same side before launch. Repair
+            // the waiting roster without changing the host's preferred side.
+            if(ArenaTeams::Hosted(*this) && (Match->bLobbyOpen || Match->Warmup>0)){
+                int32 Difference=0;
+                for(AArenaRunner* Other:Players)
+                    if(const auto* Card=Other->Scorecard()) Difference+=(Card->Team==0)-(Card->Team==1);
+                for(int32 I=Players.Num()-1;I>=0 && FMath::Abs(Difference)>1;--I){
+                    auto* Other=Players[I].Get();
+                    auto* Card=Other->Scorecard();
+                    if(!Card || Card->bRoomHost || Card->Team!=(Difference>0?0:1)) continue;
+                    Card->Team=1-Card->Team;
+                    Difference+=Card->Team==0?2:-2;
+                    Card->bLobbyReady=false;
+                    Card->ForceNetUpdate();
+                    Record(TEXT("participant.team"),Other,Card->Team);
+                    ResetRunner(Other);
+                    Other->GetCharacterMovement()->DisableMovement();
+                    Match->Notice=TEXT("Teams rebalanced. Check your team and ready up.");
+                }
+            }
+            NotifyRosterChange(false);
+        }
     }
     Super::Logout(Exiting);
 }
@@ -93,8 +115,18 @@ void AArenaMode::ResetRunner(AArenaRunner* P)
     const int32 Side=Match->TeamGame() && P->Scorecard()?FMath::Clamp(P->Scorecard()->Team,0,1):P->Slot%2;
     if(Side) Home=Match->Layout=="PumpHouse"?FVector(1970,0,92):
         Match->Layout=="Spillway"?FVector(2040,0,92):FVector(1060,0,92);
-    Home.Y+=120*(P->Slot/2);
-    if(Fortress) Home=Fortress->Spawns[Side][(P->Slot/2)%Fortress->Spawns[Side].Num()];
+    int32 StartIndex=P->Slot/2;
+    if(ArenaTeams::Hosted(*this)){
+        // Team preferences and reconnects can put consecutive slots on the
+        // same side. Give each teammate a distinct start, including bots.
+        StartIndex=0;
+        for(const AArenaRunner* Other:Players){
+            if(Other==P) break;
+            if(Other->Scorecard() && Other->Scorecard()->Team==Side) ++StartIndex;
+        }
+    }
+    Home.Y+=120*StartIndex;
+    if(Fortress) Home=Fortress->Spawns[Side][StartIndex%Fortress->Spawns[Side].Num()];
     const bool Alternate=UseAlternateStart(P,Home);
     if(P->Scorecard()) ReleaseFlags(P->Scorecard()->GetPlayerId(),true);
     Record(TEXT("participant.spawn"),P);
@@ -359,6 +391,12 @@ void AArenaRunner::ServerProofAck_Implementation()
 void AArenaMode::PreLogin(const FString& Options,const FString& Address,const FUniqueNetIdRepl& ID,FString& ErrorMessage)
 {
     Super::PreLogin(Options,Address,ID,ErrorMessage);
+    if(ArenaTeams::Hosted(*this) && (ErrorMessage.IsEmpty() || ErrorMessage==TEXT("Server full."))){
+        if(GetNumPlayers()>=ArenaTeams::HumanSlots(Match->BotSlots))
+            ErrorMessage=TEXT("Arena full. All human slots in this team room are taken.");
+        else if(UGameplayStatics::GetIntOption(Options,TEXT("SpectatorOnly"),0)!=0)
+            ErrorMessage=TEXT("This team room requires a player slot.");
+    }
     if(Match && Match->bFromLobby) ArenaCatalog::CheckPeer(Options,ErrorMessage);
     if(!ErrorMessage.IsEmpty()) return;
     int32 MaxPlayers=0;
