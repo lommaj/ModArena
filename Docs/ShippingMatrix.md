@@ -15,7 +15,30 @@ Windows job `20261216-123548` and Docker image `qa-saltrooms` played Salt Run 1.
 - The winning player's balances in each match were 4, 2, 0, 4, 4 and 8. The other player's balances were 4, 0, 2, 2, 0 and 2. The server reported one armor purchase and one retained kit per match. The package records accepted transactions. It does not identify rejected inputs or report remaining armor at the side swap. [The editor checks](Mods/Lifecycle.md) verify a partially consumed pool and the exact rejection effects.
 - After the second match, the first player disconnected and started a base Pump House Deathmatch without restarting the client. A bot scored at 4.950 seconds. The local session closed at 7.052 seconds without Salt events or team scoring. Both game processes exited normally.
 
-The other modes below were exercised on RelayRooms. The complete matrix has not yet run against SaltRooms or a two-PC party.
+### All nine modes on the desktop pair
+
+The December 16 SaltRooms audit covered 20 network matches in ten runs. Both players won in every run. The two Relay runs cover different fortresses. After both wins, each first client left the server, started a local Pump House game, saw a bot score and returned to setup. The game process stayed open throughout the switch.
+
+The audit verified 36 files in the Windows ZIP and 410 shared build inputs. Across 30 server sessions and ten solo sessions it checked 560 server events, 220 solo events and 4,882 process samples across 22 client launches. Each solo return had one human slot, a goal of 12, all switches off and a first bot point between 4.941 and 4.958 seconds. All observed game sockets were on loopback. The reports recorded no matching firewall events or actor channel failures.
+
+DM and TDM each included a third client that was refused by a full room, then joined from the same window when a seat opened. The original first client and the replacement traded wins. Times below start at live play and exclude the ready countdown, results and loading. The run IDs identify folders under `Saved/ShippingRoom`.
+
+| Mode | Arena | Win times in ms | Server events | First solo bot point in ms | Run ID |
+| --- | --- | ---: | ---: | ---: | --- |
+| SALTRUN | Saltworks | 73787 / 73560 | 114 | 4950 | `20261216-124926-45936` |
+| DM | Foundry | 3311 / 3477 | 59 | 4941 | `20261216-125746-28980` |
+| TDM | Foundry | 3177 / 3411 | 61 | 4947 | `20261216-130142-28980` |
+| CTF | Foundry | 8331 / 7994 | 46 | 4958 | `20261216-130435-28980` |
+| INSTAGIB | Foundry | 3077 / 3310 | 42 | 4949 | `20261216-130714-28980` |
+| FREEZE | Foundry | 3913 / 4012 | 46 | 4951 | `20261216-130939-28980` |
+| INSTAFREEZE | Foundry | 3043 / 3009 | 42 | 4949 | `20261216-131207-28980` |
+| SURGE | Conduit | 4482 / 3813 | 46 | 4956 | `20261216-131431-28980` |
+| RELAY | Sunlock | 31904 / 31771 | 52 | 4943 | `20261216-131700-28980` |
+| RELAY | Cableworks | 32441 / 31598 | 52 | 4945 | `20261216-132024-28980` |
+
+These are the Windows and Linux builds served by the player shortcuts. The newer [community dependency and admission checks](Mods/CommunityVersions.md) were exercised separately in the editor.
+
+To repeat Salt Run alone, use the following command.
 
 ```powershell
 .\Tools\TestShippingRoom.ps1 -PackageRoot "$HOME\ArenaPackages\Shipping\20261216-123548" -Snapshot SaltRooms -ArchiveName ArchiveSaltRooms -ImageTag qa-saltrooms -InstallPair -Mode SALTRUN -Armor -BackToBase
