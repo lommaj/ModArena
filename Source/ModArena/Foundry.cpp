@@ -1,4 +1,5 @@
 #include "ArenaMode.h"
+#include "ArenaLimits.h"
 #include "ArenaGear.h"
 #include "ArenaInstance.h"
 #include "RenderUtils.h"
@@ -130,10 +131,13 @@ void AArenaMode::BeginPlay()
     ConfigureMatch();
     if(Match->bFromLobby){
         if(auto* Instance=GetGameInstance<UArenaInstance>()) Instance->bDesktopLobby=true;
-        const int Goal=UGameplayStatics::GetIntOption(OptionsString,TEXT("Target"),0);
-        if(Goal>=1 && Goal<=30 && !Match->FreezeGame() && Match->Playlist!="SALTRUN") Match->Rules.Goal=Goal;
-        if(!Match->FreeRun && !Match->FreezeGame() && Match->Playlist!="SALTRUN")
-            Match->TimeLimit=FMath::Clamp(UGameplayStatics::GetIntOption(OptionsString,TEXT("TimeLimit"),600),0,86400);
+        if(!Match->FreeRun && !Match->FreezeGame() && Match->Playlist!="SALTRUN"){
+            bool Invalid=false;
+            const int32 Goal=ArenaLimits::Read(OptionsString,TEXT("Target"),0,30,Invalid);
+            if(Goal>0) Match->Rules.Goal=Goal;
+            Match->TimeLimit=ArenaLimits::Read(OptionsString,TEXT("TimeLimit"),600,86400,Invalid);
+            if(Invalid) Match->Notice=TEXT("Invalid limit. Playlist defaults applied to invalid fields.");
+        }else Match->TimeLimit=0;
         Match->Warmup=Match->FreeRun?0:3;
         if(GetNetMode()==NM_ListenServer && Match->bLobbyOpen) ReadHostedSettings();
         UE_LOG(LogTemp,Display,TEXT("FRONT stage=%s mode=%s arena=%s goal=%d bits=%d"),*Front,*Match->Playlist,*Match->Layout,Match->Rules.Goal,Match->Rules.Switches);

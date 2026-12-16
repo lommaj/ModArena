@@ -2,7 +2,7 @@
 [CmdletBinding()]
 param(
     [ValidateSet('CTF','FREEZE','SALTRUN')][string[]]$Modes=@('CTF','FREEZE','SALTRUN'),
-    [switch]$Film,[switch]$Render,
+    [switch]$Film,[switch]$Render,[switch]$Layout,[switch]$Competitive,
     [int]$Width=1440,[int]$Height=810,
     [string]$EngineRoot="$HOME\Epic Games\UE_5.9"
 )
@@ -20,8 +20,13 @@ foreach($mode in $Modes){
         '-nosound','-NoLiveCoding','-unattended','-NoSplash','-nop4','-ini:EditorPerProjectUserSettings:[/Script/ModelContextProtocol.ModelContextProtocolSettings]:bAutoStartServer=False',
         '-MULTIHOME=127.0.0.1',"-UserDir=$out\$mode","-AbsLog=$log")
     if($mode -eq 'CTF'){$argsList+='-NoTeamBots'}
-    if($Render -or $Film){$argsList+=@('-RenderOffscreen','-windowed',"-ResX=$Width","-ResY=$Height")}
+    if($Render -or $Film -or $Layout){$argsList+=@('-RenderOffscreen','-windowed',"-ResX=$Width","-ResY=$Height")}
     else{$argsList+=@('-nullrhi','-NoShaderCompile')}
+    if($Layout){
+        if($mode -ne 'CTF' -or $Film){throw 'Use -Modes CTF without -Film for layout checks.'}
+        $argsList+='-FeedLayout'
+    }
+    if($Competitive){$argsList+='-CompetitiveProfile'}
     if($Film){$argsList+='-FeedFilm'}
     $start=[Diagnostics.ProcessStartInfo]::new("$EngineRoot\Engine\Binaries\Win64\UnrealEditor-Cmd.exe")
     $start.WorkingDirectory=$root
@@ -40,4 +45,18 @@ foreach($mode in $Modes){
     if($text -match 'LogTemp: Error:|Fatal error|Ensure condition failed' -or
        $text -notmatch "FEED verified $mode step=\d+ serial=[1-9]\d*"){throw "Feed checks failed in $log"}
     "PASS $($Matches[0])"
+    if($Layout){
+        $size="$($Width)x$Height"
+        $policy=[int]$Competitive.IsPresent
+        $signals=@("FEED layout $size clock=05:00 target=FIRST TO 5 CAPTURES high=0 competitive=$policy score=0",
+            "FEED layout standings $size","FEED layout clean",
+            "FEED layout $size clock=04:57 target=FIRST TO 5 CAPTURES high=1 competitive=$policy score=1")
+        $from=0
+        foreach($signal in $signals){
+            $index=$text.IndexOf($signal,$from,[StringComparison]::Ordinal)
+            if($index -lt 0){throw "Expected '$signal' in $log"}
+            $from=$index+$signal.Length
+        }
+        "PASS layout $size competitive=$policy standings clean contrast clock score"
+    }
 }

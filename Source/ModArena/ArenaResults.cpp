@@ -196,6 +196,11 @@ void AArenaHUD::DrawResults(AArenaRunner* Hero,const AArenaState* State,bool bLi
 {
     using namespace ArenaResults;
     if(!Canvas || !Hero || !State || !GEngine) return;
+#if WITH_EDITOR
+    if(bLive && FParse::Param(FCommandLine::Get(),TEXT("FeedLayout"))){
+        UE_LOG(LogTemp,Display,TEXT("FEED layout standings %dx%d"),Canvas->SizeX,Canvas->SizeY);
+    }
+#endif
     const FResultScreen Screen(Canvas->SizeX,Canvas->SizeY,GetNetMode());
     const float S=Screen.S;
     if(S<=0) return;

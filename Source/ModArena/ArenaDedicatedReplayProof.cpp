@@ -1,5 +1,6 @@
 #include "ArenaMode.h"
 #if WITH_EDITOR
+#include "GameFramework/PlayerController.h"
 #include "Misc/CommandLine.h"
 #include "Misc/Parse.h"
 #include "Misc/Paths.h"
@@ -139,16 +140,144 @@ struct FObserver
 };
 }
 
+namespace ArenaLateClock
+{
+// Clients boot to separate setup screens, then travel only when the external
+// observer confirms the expected phase. The game clock never waits for IO.
+struct FProof
+{
+    FString Sync;
+    TWeakObjectPtr<AArenaState> Staging;
+    int32 Role=-1,Serial=0;
+    bool Sent=false,Joined=false,Live=false,Over=false,Ready=false,Scored=false,Result=false,Done=false;
+    float Age=0,Hold=0;
+
+    void Tick(float Dt,AArenaState& S,AArenaMode* Server,AArenaRunner* Me)
+    {
+        if(Done) return;
+        auto Fail=[&](const TCHAR* Why){
+            UE_LOG(LogTemp,Error,TEXT("LATECLOCK failed role=%d elapsed=%.3f players=%d reason=%s"),Role,S.Elapsed,S.PlayerArray.Num(),Why);
+            Done=true; FPlatformMisc::RequestExit(false);
+        };
+        if(Role<0){
+            if(!FParse::Value(FCommandLine::Get(),TEXT("ReplayRole="),Role) || Role<0 || Role>3 ||
+               (Role==0)!=(Server!=nullptr) || !FParse::Value(FCommandLine::Get(),TEXT("ReplaySync="),Sync) ||
+               !FPaths::DirectoryExists(Sync)) return Fail(TEXT("configuration"));
+            UE_LOG(LogTemp,Display,TEXT("LATECLOCK waiting role=%d"),Role);
+        }
+        if((Age+=Dt)>120) return Fail(TEXT("timeout"));
+        // PendingNetDriver can switch the old setup world to NM_Client
+        // before the server has welcomed us or replicated its own state.
+        if(Me && !Sent && Me->GetNetMode()==NM_Standalone) Staging=&S;
+        if(Me && Staging.Get()==&S){
+            if(!Sent && S.bLobbyOpen && Me->bFrontFocus && FPaths::FileExists(Sync/FString::Printf(TEXT("join%d.ok"),Role))){
+                auto* PC=Cast<APlayerController>(Me->GetController());
+                if(!PC) return Fail(TEXT("controller"));
+                Sent=true;
+                PC->ClientTravel(TEXT("127.0.0.1:17908"),TRAVEL_Absolute);
+            }
+            return;
+        }
+        if(Result && FPaths::FileExists(Sync/TEXT("finish.ok"))){
+            if(Server && (Hold+=Dt)<1.f) return;
+            UE_LOG(LogTemp,Display,TEXT("LATECLOCK passed role=%d"),Role);
+            Done=true; FPlatformMisc::RequestExit(false);
+            return;
+        }
+        if(!S.bHumansOnly || !S.bFromLobby || S.bLobbyOpen || S.FreeRun || S.Layout!="PumpHouse" ||
+           S.Playlist!="DM" || S.TimeLimit!=8 || S.Rules.Goal!=5 || !S.BotCards.IsEmpty() || !S.Opponents.IsEmpty() ||
+           S.SecondsLeft()!=FMath::Max(0,8-FMath::FloorToInt(S.Elapsed))) return Fail(TEXT("settings or clock"));
+        if(!Joined){
+            if((Role<=1 && (S.Warmup<=0 || S.Elapsed!=0)) ||
+               (Role==2 && (S.Warmup>0 || S.Elapsed<=0 || S.Elapsed>=8)) ||
+               (Role==3 && !S.Overtime)) return Fail(TEXT("join phase"));
+            Joined=true;
+            UE_LOG(LogTemp,Display,TEXT("LATECLOCK joined role=%d warmup=%.3f elapsed=%.3f left=%d goal=5 limit=8"),
+                Role,S.Warmup,S.Elapsed,S.SecondsLeft());
+        }
+        if(!Live && S.Elapsed>.25f && !S.Overtime){
+            Live=true;
+            UE_LOG(LogTemp,Display,TEXT("LATECLOCK live role=%d left=%d"),Role,S.SecondsLeft());
+        }
+        if(!S.Overtime){
+            if(S.Winner>=0 || S.Elapsed>=8 || Over) return Fail(TEXT("missed tied deadline"));
+            return;
+        }
+        if(S.SecondsLeft()!=0 || S.Elapsed<8 || (Role<3 && !Live)) return Fail(TEXT("overtime boundary"));
+        const FArenaAnnouncement* OT=nullptr;
+        const FArenaAnnouncement* Frag=nullptr;
+        for(const auto& Event:S.Announcements){
+            if(Event.Kind=="round.overtime"){
+                if(OT || (Serial && Serial!=Event.Serial)) return Fail(TEXT("duplicate overtime"));
+                OT=&Event;
+            }
+            if(Event.Kind=="frag"){
+                if(Frag) return Fail(TEXT("duplicate frag"));
+                Frag=&Event;
+            }
+        }
+        if(!Over){
+            if(!OT) return;
+            if(OT->At<8.f || OT->At>8.5f || OT->Serial<=0 || OT->Opacity(S.Elapsed)<=0) return Fail(TEXT("overtime announcement"));
+            Over=true; Serial=OT->Serial;
+            UE_LOG(LogTemp,Display,TEXT("LATECLOCK overtime role=%d serial=%d at=%.3f"),Role,Serial,OT->At);
+        }
+        if(S.PlayerArray.Num()!=3) return;
+        AArenaPlayer* Cards[3]={};
+        const TCHAR* Names[]={TEXT("Cobalt"),TEXT("Juniper"),TEXT("Amber")};
+        for(const auto& Base:S.PlayerArray){
+            auto* Card=Cast<AArenaPlayer>(Base.Get());
+            if(!Card || Card->IsABot() || Card->IsOnlyASpectator()) return Fail(TEXT("unexpected participant"));
+            for(int I=0;I<3;++I) if(Card->GetPlayerName()==Names[I]) Cards[I]=Card;
+        }
+        if(!Cards[0] || !Cards[1] || !Cards[2] || (Me && Me->Scorecard()!=Cards[Role-1])) return;
+        const int32 A=Cards[0]->GetPlayerId(),B=Cards[1]->GetPlayerId(),C=Cards[2]->GetPlayerId();
+        if(A==B || A==C || B==C || FMath::Min3(A,B,C)<0) return;
+        if(!Ready){
+            for(const auto* Card:Cards) if(Card->Frags || Card->Deaths) return Fail(TEXT("unclean scoreboard"));
+            if(S.Winner>=0 || Frag) return Fail(TEXT("premature result"));
+            Ready=true;
+            UE_LOG(LogTemp,Display,TEXT("LATECLOCK ready role=%d ids=%d,%d,%d scores=0,0,0 serial=%d"),Role,A,B,C,Serial);
+        }
+        if(Server && !Scored && FPaths::FileExists(Sync/TEXT("score.ok"))){
+            auto* Player=Cast<AArenaRunner>(Cards[2]->GetPawn());
+            if(!Player) return;
+            Scored=true; Server->Award(Player);
+            if(S.Winner!=C) return Fail(TEXT("winner not immediate"));
+            return; // Award may reallocate the announcements array.
+        }
+        if(S.Winner<0 || !Frag || (Me && !Me->bResultsFocus) || Cards[2]->Frags!=1) return;
+        if(S.Winner!=C || Cards[0]->Frags || Cards[1]->Frags || Cards[0]->Deaths || Cards[1]->Deaths ||
+           Cards[2]->Deaths || Frag->PlayerId!=C || Frag->Serial<=Serial) return Fail(TEXT("incorrect final result"));
+        if(!Result){
+            Result=true;
+            UE_LOG(LogTemp,Display,TEXT("LATECLOCK result role=%d winner=%d scores=0,0,1 serial=%d"),Role,C,Frag->Serial);
+        }
+    }
+};
+}
+
 void AArenaMode::CheckDedicatedReplay(float Dt)
 {
     if(!Match || !Match->Ready || GetNetMode()!=NM_DedicatedServer) return;
+    if(FParse::Param(FCommandLine::Get(),TEXT("LateClock"))){
+        static ArenaLateClock::FProof Late;
+        Late.Tick(Dt,*Match,this,nullptr);
+        return;
+    }
     static ArenaDedicatedReplay::FObserver Observer;
     Observer.Tick(Dt,*Match,this,nullptr);
 }
 
 void AArenaRunner::CheckDedicatedReplay(float Dt,AArenaState* S)
 {
-    if(!S || !S->Ready || !Scorecard() || !IsLocallyControlled() || GetNetMode()!=NM_Client) return;
+    if(!S || !S->Ready || !Scorecard() || !IsLocallyControlled()) return;
+    if(FParse::Param(FCommandLine::Get(),TEXT("LateClock"))){
+        static ArenaLateClock::FProof Late;
+        Late.Tick(Dt,*S,nullptr,this);
+        return;
+    }
+    if(GetNetMode()!=NM_Client) return;
     static ArenaDedicatedReplay::FObserver Observer;
     Observer.Tick(Dt,*S,nullptr,this);
 }

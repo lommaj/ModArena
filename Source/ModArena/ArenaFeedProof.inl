@@ -1,6 +1,7 @@
 #if WITH_EDITOR
 #include "Engine/World.h"
 #include "UnrealClient.h"
+#include "InputKeyEventArgs.h"
 #include "Misc/Paths.h"
 
 void AArenaMode::CheckMatchFeed(float Dt)
@@ -34,6 +35,18 @@ void AArenaMode::CheckMatchFeed(float Dt)
     };
     if(S.Elapsed>30 || S.Winner>=0){Stop(false);return;}
     if(S.Playlist=="CTF"){
+        if(FParse::Param(FCommandLine::Get(),TEXT("FeedLayout"))){
+            static bool Pressed=false;
+            const bool Hold=S.Elapsed>1.38f && S.Elapsed<1.95f;
+            if(Hold!=Pressed){
+                auto* PC=GetWorld()->GetFirstPlayerController();
+                PC->InputKey(FInputKeyEventArgs(nullptr,FInputDeviceId::CreateFromInternalId(0),EKeys::Tab,
+                    Hold?IE_Pressed:IE_Released,Hold?1.f:0.f,false,FPlatformTime::Cycles64()));
+                Pressed=Hold;
+            }
+            P->bCleanView=S.Elapsed>2.32f && S.Elapsed<2.88f;
+            P->bContrast=S.Elapsed>1.08f;
+        }
         const int Team=Me->Team,Enemy=1-Team;
         auto Place=[&](FVector Target){
             P->SetActorLocation(Target+FVector(0,0,88),false,nullptr,ETeleportType::TeleportPhysics);

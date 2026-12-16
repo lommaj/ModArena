@@ -59,9 +59,9 @@ constexpr const TCHAR* Info[]={
     TEXT("Every frag counts for your team. Cover your allies."),
     TEXT("Bring their flag home while keeping yours safe."),
     TEXT("One hit scores a frag. Keep moving between shots."),
-    TEXT("Freeze the opposing team. Stay near allies to thaw them."),
-    TEXT("One touch freezes. Rescue teammates before the last freeze."),
-    TEXT("Buy a kit, then play the objective in Saltworks."),
+    TEXT("Freeze every rival. Stand near an ally for 2s to thaw."),
+    TEXT("One hit freezes. Thaw allies in 2s. No time limit."),
+    TEXT("First to 2 rounds. Buy for 20s, then play for 80s."),
     TEXT("Use the extra jump to control the upper levels of Conduit."),
     TEXT("Pick a role, then take the flag across the fortress.")};
 FString Community(const AArenaRunner* H)
@@ -418,8 +418,8 @@ void AArenaHUD::DrawLobby(AArenaRunner* H,const AArenaState* S)
     if(H->FrontPage==4){
         const FString Unit=S->Playlist=="CTF"?TEXT("captures"):S->Rules.Title=="SURGE"?TEXT("points"):TEXT("frags");
         const FString Time=S->TimeLimit?FString::Printf(TEXT("%d:%02d"),S->TimeLimit/60,S->TimeLimit%60):TEXT("Untimed");
-        Detail=S->FreezeGame()?TEXT("Freeze every rival. Stay close to rescue allies."):
-            S->Playlist=="SALTRUN"?TEXT("Buy your kit and play the objective."):
+        Detail=S->FreezeGame()?TEXT("Freeze every rival. Thaw in 2s. No time limit."):
+            S->Playlist=="SALTRUN"?TEXT("First to 2 rounds. Buy for 20s, then play for 80s."):
             FString::Printf(TEXT("%s    /    %d %s    /    %s"),*S->Rules.Title,S->Rules.Goal,*Unit,*Time);
     }
     Text(Detail,810,317,21,514,Muted);

@@ -19,6 +19,10 @@ Run `Tools\TestMatchDeadline.ps1` from PowerShell 7.4 or later. Each case runs a
 
 All six passed with no telemetry drops. Four entered overtime exactly once. Five games produced one winning event each. The untimed game produced none. Local evidence is in `Saved/MatchDeadline/20261216-092027-50624/Results.json`. The tested editor module SHA-256 was `51D1B6B5067CC33D38D9233E0C6FCBF3CA4DDB5CE4CFA6DDA920C507544381EE`.
 
-This change follows the Party Windows and Docker release. That pair retains its earlier timing behavior. Full-length playlist expirations, late joins in overtime and rendered clocks across quality profiles remain to be checked before match timing sign-off.
-
 The same editor module also passed the full lobby journey, seven unit checks and all 21 unassisted match and replay combinations. A two-player dedicated server repeated both matches with four explicit votes. Local evidence is under `Saved/Unassisted/20261216-092137-46868` and `Saved/DedicatedReplay/20261216-092311-45444`.
+
+## Full clocks, late joins and display
+
+- `Tools/TestMatchClock.ps1` passed all 17 cases with deterministic editor ticks at 16 Hz, seeded standings and bot attacks suppressed. The test advances through every tick. Normal play remains uncapped. Deathmatch, Team Deathmatch, Capture the Flag, Instagib, Surge and Relay settled each one-minute lead at 60 seconds. Ties at 600 seconds went to overtime until the decisive action at 600.5 or 600.5625 seconds. Each clock showed all 16 final positive samples. Freeze, Instafreeze, free practice and untimed Deathmatch stayed open for 61 seconds. Salt Run completed its own 20-second buy phase and entered Live with 80 seconds. See `Saved/MatchClock/20261216-094120-45452/Results.json`.
+- `Tools/TestLateClock.ps1` connected three independent loopback players to the editor dedicated server during warmup, live play and overtime. All saw the eight-second limit, goal of five, one overtime notice and the same 0–0–1 final standings after one scripted award to the late joiner. The server dropped no events. See `Saved/LateClock/20261216-094109-1952`.
+- [Rendered checks](MatchFeed.md) cover both quality presets. Nine editor lobby tests include malformed and disabled limits. The newer editor reports malformed direct options and uses safe defaults. The packaged 093257 snapshot predates this extra input validation and the clearer labels for locked rules. Use the validated menu or server prompts for that package.

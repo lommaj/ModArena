@@ -184,16 +184,46 @@ void AArenaHUD::DrawMatchInfo(const AArenaRunner* Hero,const AArenaState* State)
     const FLinearColor Ink(.004f,.009f,.019f,High?1.f:.93f), White=FLinearColor::White;
     const FLinearColor Mint=High?FLinearColor::Yellow:FLinearColor(.16f,1.f,.72f);
     const FLinearColor Amber(1.f,.67f,.2f), Sky(.35f,.83f,1.f), Coral(1.f,.39f,.3f);
-    auto Box=[&](float X,float Y,float W,float H,FLinearColor Color){DrawRect(Color,X*S,Y*S,W*S,H*S);};
+#if WITH_EDITOR
+    const bool Inspect=FParse::Param(FCommandLine::Get(),TEXT("FeedLayout"));
+    TArray<FBox2D,TInlineAllocator<24>> Drawn;
+#endif
+    auto Box=[&](float X,float Y,float W,float H,FLinearColor Color){
+#if WITH_EDITOR
+        if(Inspect && (X<20 || Y<20 || X+W>Layout.Width-20 || Y+H>Layout.Height-20)){
+            UE_LOG(LogTemp,Error,TEXT("FEED panel outside safe area"));
+        }
+#endif
+        DrawRect(Color,X*S,Y*S,W*S,H*S);
+    };
     auto Text=[&](const FString& Value,float X,float Y,float H,float W,FLinearColor Color,float Align=0.f){
         if(Value.IsEmpty()) return;
         auto* Font=GEngine->GetMediumFont();
         float TW,TH;
         GetTextSize(Value,TW,TH,Font,1);
         const float Scale=S*FMath::Min(H/FMath::Max(TH,1.f),W/FMath::Max(TW,1.f));
+#if WITH_EDITOR
+        if(Inspect){
+            const FVector2D Pos(X*S-TW*Scale*Align,Y*S-TH*Scale*.5f);
+            const FBox2D Bounds(Pos,Pos+FVector2D(TW*Scale,TH*Scale));
+            if(Bounds.Min.X<16*S || Bounds.Max.X>Canvas->SizeX-16*S || Bounds.Min.Y<16*S ||
+               Bounds.Max.Y>Canvas->SizeY-16*S || Drawn.ContainsByPredicate([&](const FBox2D& B){return B.Intersect(Bounds);})){
+                UE_LOG(LogTemp,Error,TEXT("FEED text geometry conflict %s"),*Value);
+            }
+            Drawn.Add(Bounds);
+            if(High && Color.A>.99f && (Ink.A<1 || (Color.GetLuminance()+.05f)/(Ink.GetLuminance()+.05f)<4.5f)){
+                UE_LOG(LogTemp,Error,TEXT("FEED contrast ratio failed %s"),*Value);
+            }
+        }
+#endif
         DrawText(Value,Color,X*S-TW*Scale*Align,Y*S-TH*Scale*.5f,Font,Scale);
     };
     if(Hero->bCleanView){
+#if WITH_EDITOR
+        if(Inspect && State->Elapsed>2.4f && State->Elapsed<2.8f){
+            UE_LOG(LogTemp,Display,TEXT("FEED layout clean"));
+        }
+#endif
         if(State->Warmup>0) Text(FString::Printf(TEXT("READY   %d"),FMath::CeilToInt(State->Warmup)),Center,66,28,220,White,.5f);
         return;
     }
@@ -217,6 +247,12 @@ void AArenaHUD::DrawMatchInfo(const AArenaRunner* Hero,const AArenaState* State)
         Text(Time,Center-154,49,24,150,Accent,.5f);
         Text(Limit,Center+84,41,15,284,White,.5f);
         Text(Standing(*State,Me),Center+84,59,15,284,Accent,.5f);
+#if WITH_EDITOR
+        if(Inspect && State->Elapsed>0){
+            UE_LOG(LogTemp,Display,TEXT("FEED layout %dx%d clock=%s target=%s high=%d competitive=%d score=%d"),
+                Canvas->SizeX,Canvas->SizeY,*Time,*Limit,High,Hero->bCompetitive,State->TeamScores.X+State->TeamScores.Y);
+        }
+#endif
     }
     if(!Surge){
         const float R=Layout.Width-24;

@@ -1,4 +1,5 @@
 #include "ArenaMode.h"
+#include "ArenaLimits.h"
 #include "ArenaInstance.h"
 #include "Engine/World.h"
 #include "GameFramework/PlayerController.h"
@@ -30,8 +31,9 @@ void AArenaMode::ReadHostedSettings()
     G->LobbyRules=Match->Rules.Title=="ORBIT"?1:0;
     const FString Profile=UGameplayStatics::ParseOption(OptionsString,TEXT("Profile"));
     G->LobbyProfile=Profile.StartsWith(TEXT("Community_"))?Profile.Mid(10):FString();
-    const int Target=UGameplayStatics::GetIntOption(OptionsString,TEXT("Target"),0);
-    const int Seconds=UGameplayStatics::GetIntOption(OptionsString,TEXT("TimeLimit"),600);
+    bool Invalid=false;
+    const int Target=ArenaLimits::Read(OptionsString,TEXT("Target"),0,30,Invalid);
+    const int Seconds=ArenaLimits::Read(OptionsString,TEXT("TimeLimit"),600,86400,Invalid);
     G->LobbyGoal=0; G->LobbyTime=2;
     for(int I=0;I<UE_ARRAY_COUNT(ArenaRoom::Scores);++I)
         if(ArenaRoom::Scores[I]==Target) G->LobbyGoal=I;

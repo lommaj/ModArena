@@ -193,3 +193,28 @@ void AArenaMode::CheckMatchClock(float Dt)
     Test.Tick(*this,*Match,Dt);
 }
 #endif
+
+#if WITH_DEV_AUTOMATION_TESTS
+#include "ArenaLimits.h"
+#include "Misc/AutomationTest.h"
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FArenaLimitsTest,"ModArena.Lobby.Limits",
+    EAutomationTestFlags::EditorContext|EAutomationTestFlags::ClientContext|EAutomationTestFlags::EngineFilter)
+bool FArenaLimitsTest::RunTest(const FString& Parameters)
+{
+    auto Check=[&](const TCHAR* Options,int Goal,int Seconds,bool Bad){
+        bool Invalid=false;
+        TestEqual(Options,ArenaLimits::Read(Options,TEXT("Target"),0,30,Invalid),Goal);
+        TestEqual(Options,ArenaLimits::Read(Options,TEXT("TimeLimit"),600,86400,Invalid),Seconds);
+        TestEqual(Options,Invalid,Bad);
+    };
+    Check(TEXT("?Mode=DM"),0,600,false);
+    Check(TEXT("?TimeLimit=0?Target=30"),30,0,false);
+    Check(TEXT("?TimeLimit=86400?Target=0"),0,86400,false);
+    Check(TEXT("?TimeLimit=60?Target=31"),0,60,true);
+    Check(TEXT("?TimeLimit=86401?Target=5"),5,600,true);
+    Check(TEXT("?TimeLimit=garbage?Target=1x"),0,600,true);
+    Check(TEXT("?TimeLimit=-1?Target=-2"),0,600,true);
+    Check(TEXT("?TimeLimit=?Target=999999999999"),0,600,true);
+    return true;
+}
+#endif
