@@ -182,6 +182,9 @@ struct FMember
     FTeamTiming Timing;
     float Watch=0, Escape=0, NextShot=0, Scan=0, PlanDelay=0;
     int32 Recoveries=0;
+#if WITH_EDITOR
+    int32 LastRouteMask=-1, LastRecoveries=0;
+#endif
     TWeakObjectPtr<AArenaRunner> Focus;
 };
 
@@ -288,6 +291,9 @@ struct FArenaTeamBotSession
     float Depart=0;
     bool Routes=false;
     bool Test=false, Defense=false, Took=false, Dropped=false, Returned=false;
+#if WITH_EDITOR
+    bool ObserveRoutes=false;
+#endif
     int32 SaltPhase=0, Purchases=0, LiveRounds=0, Contacts=0;
     bool ReachedSite=false;
     FTimerHandle Proof;
@@ -412,6 +418,9 @@ void AArenaMode::UpdateTeamBots(float Dt)
         auto& S=*TeamBots;
         S.Defense=!Listen && Capture && FParse::Param(FCommandLine::Get(),TEXT("TeamBotDefense"));
         S.Test=S.Defense || (!Listen && FParse::Param(FCommandLine::Get(),TEXT("TeamBotTest")));
+#if WITH_EDITOR
+        S.ObserveRoutes=Capture && !Listen && !S.Test && FParse::Param(FCommandLine::Get(),TEXT("PlaylistProof"));
+#endif
         if(!S.Test && FParse::Param(FCommandLine::Get(),TEXT("NoTeamBots"))) return;
         S.Routes=Fortress && Capture && S.Test && !S.Defense && FParse::Param(FCommandLine::Get(),TEXT("FortressRoutes"));
         if(S.Routes){
@@ -632,6 +641,22 @@ void AArenaMode::UpdateTeamBots(float Dt)
                 Carrying,Recover,Member.Guard,Capture && Match->Flags[Enemy].ReturnAt>0);
             Move(Member,P,S.Graph,Goal,Dt,Seek?Match->FindComponentByClass<UArenaGearPool>():nullptr);
         }
+#if WITH_EDITOR
+        // Observe the actual steering state after Move. Merely crossing a
+        // pickup while carrying a flag is legal and is not a route change.
+        if(S.ObserveRoutes){
+            const bool Dropped=Match->Flags[Enemy].ReturnAt>0;
+            const int32 Slot=Member.Supply.Slot;
+            const int32 Mask=(Slot<<4)|(Dropped?8:0)|(Member.Guard?4:0)|(Recover?2:0)|(Carrying?1:0);
+            if(Member.LastRouteMask!=Mask || Member.LastRecoveries!=Member.Recoveries){
+                UE_LOG(LogTemp,Display,TEXT("TEAMROUTE id=%d carrier=%d recover=%d guard=%d dropped=%d detour=%d unsticks=%d"),
+                    P->Scorecard()->GetPlayerId(),int32(Carrying),int32(Recover),int32(Member.Guard),
+                    int32(Dropped),Slot,Member.Recoveries);
+                Member.LastRouteMask=Mask;
+                Member.LastRecoveries=Member.Recoveries;
+            }
+        }
+#endif
         if(P->Slot==1) S.Distance+=float(P->GetVelocity().Size2D())*Dt;
         Member.NextShot-=Dt;
         const FVector Aim=Target?Target->GetActorLocation()-P->Eyes->GetComponentLocation():Goal-At;

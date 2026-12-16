@@ -168,6 +168,17 @@ bool FArenaBotDetourTest::RunTest(const FString& Parameters)
     TestTrue(TEXT("retry on new grant"),Trip.CanSeek(.6f,2) && Trip.Advance(1,300,.1f));
     TestTrue(TEXT("progress renews watch"),Trip.Advance(1,240,.2f) && Trip.Advance(1,190,.2f));
     TestTrue(TEXT("blocked detour releases route"),!Trip.Advance(1,190,.3f) && Trip.Retry>0 && !Trip.Slot);
+    Trip.Stop();
+    for(int32 I=0;I<11;++I){
+        TestTrue(TEXT("a moving detour can advance"),Trip.Advance(2,600.-I*30.,.25f));
+    }
+    TestFalse(TEXT("even a moving detour must end after three seconds"),Trip.Advance(2,240.,.3f));
+    TestTrue(TEXT("timed out detour clears its target and waits before retrying"),
+        !Trip.Slot && !Trip.CanSeek(.2f,4));
+    Trip.Stop();
+    TestTrue(TEXT("new life can seek a different pickup"),Trip.CanSeek(.05f,8) && Trip.Advance(3,200.,.05f));
+    TestFalse(TEXT("a vanished path releases the target"),Trip.Advance(0,0.,.05f));
+    TestFalse(TEXT("lost path does not trigger immediate reselection"),Trip.CanSeek(.1f,8));
     for(int32 Flags=0;Flags<16;++Flags){
         TestEqual(TEXT("flag and role constraints"),FArenaBotSupply::MayLeaveRoute(
             (Flags&1)!=0,(Flags&2)!=0,(Flags&4)!=0,(Flags&8)!=0),Flags==0);
