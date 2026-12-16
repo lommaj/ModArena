@@ -70,6 +70,8 @@ static bool CheckHand(AArenaRunner* Pawn,UProceduralMeshComponent* Root,int32 Sl
 }
 }
 
+#include "ArenaGearFollowProof.inl"
+
 struct FArenaGearProbe
 {
     int32 Step=0;
@@ -110,6 +112,25 @@ struct FArenaGearProbe
 
 void UArenaGearPool::CheckGear(AArenaState* State,float Dt)
 {
+    if(FParse::Param(FCommandLine::Get(),TEXT("GearFollow"))){
+        // The proof needs read-only access to the private owner bag and the
+        // cached attachment. Keep it here, inside the editor-only friend.
+        static ArenaGearFollow::FJourney Journey;
+        Journey.Tick(*State,Dt,[this](AArenaRunner* Pawn,int32 Slot,bool Watch){
+            const auto* Gear=Pawn->FindComponentByClass<UArenaGear>();
+            if(!Gear || Gear->Equipped!=FMath::Max(Slot,0)) return false;
+            if(Pawn->HasAuthority()) return !Gear->Attachment.IsValid() && Items.IsEmpty() && !ArmorItem;
+            if(Pawn->IsLocallyControlled()){
+                if(!Gear->Inventory.Life || Gear->Local.Selected!=Gear->Equipped || Gear->Inventory.Selected!=Gear->Equipped) return false;
+            }else{
+                const auto& Bag=Gear->Inventory;
+                if(Bag.Owned!=1 || Bag.Life || Bag.Ack || Bag.Selected || Bag.Previous || Bag.Armor) return false;
+                for(uint8 N:Bag.Charge) if(N) return false;
+            }
+            return ArenaGearProbe::CheckHand(Pawn,Gear->Attachment.Get(),Slot,ArenaCatalog::Base,Watch);
+        });
+        return;
+    }
     const bool Circuit=ArenaCatalog::IsCircuit(State);
     const bool Film=Circuit && FParse::Param(FCommandLine::Get(),TEXT("FallFilm"));
     const auto* Catalog=Circuit?ArenaCatalog::Circuit:ArenaCatalog::Base;
