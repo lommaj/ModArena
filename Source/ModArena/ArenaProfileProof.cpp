@@ -13,12 +13,65 @@ namespace ArenaProfileProof
 {
 bool Click(AArenaRunner& Player,float U,float V);
 
+// Use linear Rec.709 luminance in 0..255 units. A change of jacket hue
+// alone must never count as a new glyph.
+static int32 Luminance(FColor Pixel)
+{
+    const FLinearColor C=FLinearColor::FromSRGBColor(Pixel);
+    return FMath::RoundToInt(255.f*(.2126f*C.R+.7152f*C.G+.0722f*C.B));
+}
+
+static bool CheckCrests(UArenaPortraitCache* Cache,int32 Team,TArray<FColor>& Normal,TArray<uint8>& Red)
+{
+    TArray<FColor> Hidden,Backing,Sleeves;
+    if(!Cache || !Cache->ReadCrestPasses(Team,Hidden,Backing,Sleeves,Normal)){
+        UE_LOG(LogTemp,Error,TEXT("PROFILE crest capture failed team=%d"),Team);
+        return false;
+    }
+    TArray<uint8> Marks;
+    Marks.SetNumZeroed(Normal.Num());
+    int32 Changed=0,Contrast=0,Back=0,Shoulder=0;
+    for(int32 I=0;I<Normal.Num();++I){
+        const int32 On=Luminance(Normal[I]),Side=Luminance(Sleeves[I]);
+        const int32 Delta=FMath::Abs(On-Luminance(Hidden[I]));
+        if(Delta>=12){ ++Changed; Contrast+=Delta; }
+        // Isolate pale strokes from the underlying dark patch, including
+        // when the garment's original markings happen to be just as bright.
+        if(On-Side>=24){ Marks[I]|=1; ++Back; }
+        if(Side-Luminance(Backing[I])>=24){ Marks[I]|=2; ++Shoulder; }
+    }
+    const double Mean=double(Contrast)/FMath::Max(Changed,1);
+    UE_LOG(LogTemp,Display,TEXT("PROFILE crest team=%d yaw=135 close=1 changed=%d meanDelta=%.2f back=%d sleeve=%d"),
+        Team,Changed,Mean,Back,Shoulder);
+    if(Changed<1200 || Changed>Normal.Num()/3 || Mean<24. || Back<200 || Shoulder<40) return false;
+    if(Team==0){ Red=MoveTemp(Marks); return true; }
+    if(Team!=1 || Red.Num()!=Marks.Num()) return false;
+    bool Passed=true;
+    for(int32 Bit:{1,2}){
+        int32 Both=0,RedOnly=0,BlueOnly=0;
+        for(int32 I=0;I<Marks.Num();++I){
+            const bool A=(Red[I]&Bit)!=0,B=(Marks[I]&Bit)!=0;
+            if(A && B) ++Both;
+            else if(A) ++RedOnly;
+            else if(B) ++BlueOnly;
+        }
+        const int32 Union=Both+RedOnly+BlueOnly;
+        const double Difference=double(RedOnly+BlueOnly)/FMath::Max(Union,1);
+        UE_LOG(LogTemp,Display,TEXT("PROFILE crest shape=%s union=%d redOnly=%d blueOnly=%d difference=%.3f"),
+            Bit==1?TEXT("back"):TEXT("sleeve"),Union,RedOnly,BlueOnly,Difference);
+        if(Difference<.18 || RedOnly*20<Union || BlueOnly*20<Union) Passed=false;
+    }
+    Red.Empty();
+    return Passed;
+}
+
 void Check(AArenaState& S,float Dt)
 {
     static int32 Step=0;
     static float Age=0,Wait=0;
     static FKey Held;
     static TSet<uint32> Views;
+    static TArray<uint8> RedCrest;
     const bool Film=FParse::Param(FCommandLine::Get(),TEXT("ProfileFilm"));
     const bool Restart=FParse::Param(FCommandLine::Get(),TEXT("ProfileRestart"));
     auto Stop=[&](const TCHAR* Error){
@@ -50,7 +103,11 @@ void Check(AArenaState& S,float Dt)
         auto* Texture=Cast<UTextureRenderTarget2D>(ArenaPortrait::Get(PC->GetHUD(),D.Outfit,D.PreviewSide,D.Angle,D.CloseUp));
         if(!Texture || !Texture->GameThread_GetRenderTargetResource()) return false;
         TArray<FColor> Pixels;
-        if(!Texture->GameThread_GetRenderTargetResource()->ReadPixels(Pixels) || Pixels.Num()!=512*768) return false;
+        if(Shot==6 || Shot==7){
+            if(!D.CloseUp || D.PreviewSide!=Shot-6 ||
+               !CheckCrests(PC->GetHUD()->FindComponentByClass<UArenaPortraitCache>(),D.PreviewSide,Pixels,RedCrest))
+                return false;
+        }else if(!Texture->GameThread_GetRenderTargetResource()->ReadPixels(Pixels) || Pixels.Num()!=512*768) return false;
         // Reject a missing, uniform or unlit model, even when the surrounding menu is valid.
         int32 Visible=0,Max=0;
         for(const FColor& C:Pixels){

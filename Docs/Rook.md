@@ -23,7 +23,11 @@ Red players wear **two upward chevrons**. Blue players wear **a ring with a cent
 
 [ArenaCrest.cpp](../Source/ModArena/ArenaCrest.cpp) creates curved patches from the local Rook reference pose at `upperarm_l`, `upperarm_r` and `spine_05`. The patches use Rook’s own Harness and Reflector materials, follow the existing bone animation and have no collision, navigation or replicated state. Changing teams replaces these three attachments. Closing the portrait releases them along with the capture. The geometry is fitted to Rook’s sleeve and rear yoke dimensions and should be reviewed if the clothing changes.
 
-The `ModArena.Cast.TeamCrests` automation test exercises repeated team changes on the local Rook asset, checks the three mounts, compares the two generated shapes and verifies neutral cleanup, capture membership and collision settings. It requires a running UE game world and supports headless rendering. Check readability during movement, at gameplay distances and in grayscale separately.
+The `ModArena.Cast.TeamCrests` automation test exercises repeated team changes on the local Rook asset, checks the three mounts, compares the two generated shapes and verifies neutral cleanup, capture membership and collision settings. It requires a running UE game world and supports headless rendering.
+
+The editor command `Tools/TestPlayerProfile.ps1 -Film` also tests the rendered red and blue close-ups at 135°. It samples the same 512 × 768 render target four times per team, with all patches hidden, with the dark backing alone, with sleeve symbols and finally with all symbols. Camera, pose and lighting stay fixed. The extra comparisons run in memory and the normal image is restored for the preview.
+
+The `PROFILE crest team=` log reports the area and mean absolute difference between the normal and hidden captures. Measurements use linear Rec. 709 luminance scaled to 0–255. At least 1,200 pixels must change by 12 or more levels, averaging at least 24 levels. A change to more than a third of the image fails the comparison. The reflective strokes must brighten at least 200 back pixels and 40 sleeve pixels by 24 levels relative to their backing. Each `PROFILE crest shape=` line compares the red and blue stroke masks in grayscale. At least 18% of their combined area must differ, with each kit contributing at least 5% exclusive area. These checks cover a single rear-quarter view. Readability during motion and at gameplay distances still requires review.
 
 ### Verification on December 16
 

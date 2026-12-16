@@ -12,6 +12,10 @@
 #include "GameFramework/PlayerController.h"
 #include "Misc/App.h"
 #include "RHI.h"
+#if WITH_EDITOR
+#include "ProceduralMeshComponent.h"
+#include "UnrealClient.h"
+#endif
 
 namespace ArenaPortrait
 {
@@ -174,6 +178,45 @@ UTexture* UArenaPortraitCache::Render(int32 Style,int32 Team,float Yaw,bool Clos
     UE_LOG(LogTemp,Verbose,TEXT("PORTRAIT capture style=%d team=%d yaw=%.1f close=%d"),Style,Team,Yaw,CloseUp);
     return Capture->TextureTarget.Get();
 }
+
+#if WITH_EDITOR
+bool UArenaPortraitCache::ReadCrestPasses(int32 Team,TArray<FColor>& Hidden,TArray<FColor>& Backing,
+                                           TArray<FColor>& Sleeves,TArray<FColor>& Normal)
+{
+    if(!Capture || !Subject || !Capture->TextureTarget || LastTeam!=Team ||
+       !LastClose || !FMath::IsNearlyEqual(LastYaw,135.f,.01f) || Capture->ShowOnlyComponents.Num()!=4)
+        return false;
+    TArray<UProceduralMeshComponent*> Patches;
+    UProceduralMeshComponent* Rear=nullptr;
+    for(const auto& Visible:Capture->ShowOnlyComponents){
+        auto* Part=Cast<UProceduralMeshComponent>(Visible.Get());
+        if(!Part) continue;
+        if(!Part->IsMeshSectionVisible(0) || !Part->IsMeshSectionVisible(1)) return false;
+        Patches.Add(Part);
+        if(Part->GetAttachSocketName()==TEXT("spine_05")) Rear=Part;
+    }
+    if(!Rear || Patches.Num()!=3) return false;
+    auto Read=[&](TArray<FColor>& Pixels){
+        Capture->CaptureScene();
+        auto* Resource=Capture->TextureTarget->GameThread_GetRenderTargetResource();
+        return Resource && Resource->ReadPixels(Pixels) && Pixels.Num()==512*768;
+    };
+
+    // Keep camera, light, cloth, animation time and target identical. Only
+    // change visibility. Restore the normal HUD texture even on read failure.
+    Capture->ClearShowOnlyComponents();
+    Capture->ShowOnlyComponent(Subject.Get());
+    const bool NoPatches=Read(Hidden);
+    ArenaCrest::ShowOnly(Subject.Get(),Capture.Get());
+    for(auto* Part:Patches) Part->SetMeshSectionVisible(1,false);
+    const bool NoSymbols=Read(Backing);
+    for(auto* Part:Patches) if(Part!=Rear) Part->SetMeshSectionVisible(1,true);
+    const bool NoRear=Read(Sleeves);
+    Rear->SetMeshSectionVisible(1,true);
+    const bool Complete=Read(Normal);
+    return NoPatches && NoSymbols && NoRear && Complete;
+}
+#endif
 
 void UArenaPortraitCache::Close()
 {

@@ -27,6 +27,12 @@ class UArenaPortraitCache final : public UActorComponent
     GENERATED_BODY()
 public:
     UTexture* Render(int32 Style,int32 Team,float Yaw,bool CloseUp);
+#if WITH_EDITOR
+    // Profile-film proof only. Recapture a single pose without the mounts,
+    // with backing only, with sleeve symbols and finally the complete outfit.
+    bool ReadCrestPasses(int32 Team,TArray<FColor>& Hidden,TArray<FColor>& Backing,
+                         TArray<FColor>& Sleeves,TArray<FColor>& Normal);
+#endif
 protected:
     virtual void EndPlay(const EEndPlayReason::Type Reason) override;
     virtual void OnUnregister() override;
