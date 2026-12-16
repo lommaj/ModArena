@@ -8,7 +8,9 @@ For [solo Deathmatch](BotRivals.md), press **G** in setup, select **Solo opponen
 
 Use **Settings → Controls** to change movement, equipment, scoreboard, role and shop keys. Press **Apply** to keep the layout on this PC. The keys below describe the defaults. See [keyboard and mouse](Controls.md) for swaps and reset.
 
-To run a two-player room, open **ModArena Server** first. Press Enter for a room on this machine. Select a mode, map and target. Choose Y for custom settings to pick a profile, set the clock in minutes and switch low gravity, double jump, rocket jump and penetration independently. Zero minutes disables the clock. Freeze uses team elimination.
+To play [a player-hosted room](ListenRivals.md) on this PC, select Deathmatch and press **H**. Set **Bot slots** in the waiting room, then **Apply and reopen room**. In a second window press **J** and choose **Join local room**. The guest readies up before the host starts. This option supports up to four independent bots.
+
+To run a two-player Docker room, open **ModArena Server** first. Press Enter for a room on this machine. Select a mode, map and target. Choose Y for custom settings to pick a profile, set the clock in minutes and switch low gravity, double jump, rocket jump and penetration independently. Zero minutes disables the clock. Freeze uses team elimination.
 
 For **CIRCUIT**, open **Mods** with **M** in setup and select **Circuit** after Relay. Activate it, pick Pump House, Spillway or Foundry, then start. In the server window enter **CIRCUIT** as the mode. Each of the nine [artifacts](Circuit.md) has primary and alternate actions. The client can also practice offline.
 
@@ -20,15 +22,27 @@ A cold start can take a few minutes. On the December 16 cold run, Docker took ab
 
 ## Portable copy
 
-The December 16 Windows Shipping build is in `D:\MA\ArenaPackages\Shipping\20261216-181320`. For another Windows PC, copy `ModArena-Windows.zip` and its checksum file. Compare `Get-FileHash .\ModArena-Windows.zip` with the hash below. Use **Extract All** into an empty directory and keep the entire Windows folder together. The ZIP includes the client. The host runs Docker separately.
+The December 16 Windows Shipping build is in `D:\MA\ArenaPackages\Shipping\20261216-183359`. For another Windows PC, copy `ModArena-Windows.zip` and its checksum file. Compare `Get-FileHash .\ModArena-Windows.zip` with the hash below. Use **Extract All** into an empty directory and keep the entire Windows folder together. The ZIP includes the client. The host runs Docker separately.
 
-- ZIP SHA-256 is `A07F6F5643AF28BF17EB6471B571C2D0FF5822BAB5EAD7EDD3B3B22F37333C26`. The ZIP contains 525,827,681 bytes. The 37 extracted files total 636,240,339 bytes.
+- ZIP SHA-256 is `4CA3ACF3A81538885A16D8B444C76C8973AD845510EBC4F9AA6DE76BA8EAE977`. The ZIP contains 525,839,589 bytes. The 37 extracted files total 636,250,067 bytes.
 - Launch **Play ModArena.cmd** for local play. **Play Private.cmd** is the explicit private-network option. For a private invitation, the host selects LAN in the server launcher and enters both private IPv4 addresses. The guest uses Join server and enters the supplied host address with port 7777. The host can still use Join Docker server.
 - Only loopback was exercised. Two people on separate PCs, private-network connectivity and any local firewall policy still need independent verification. No firewall settings were changed. No public listing or port forwarding is required for local play.
 
-## Rivals desktop release
+## Roster101 desktop playtest
 
-**ModArena** and **ModArena Server** use the Rivals release with Docker tag `player-ffe879da80b5`. The previous shortcuts and pairing are under `Saved/LauncherBackups/20261216-183012-45348`. The separate **ModArena Demo** opens the editor. Use the packaged shortcuts together. This release includes [inactive profile recovery](Mods/CommunityVersions.md) and the [CrestDuel example](Mods/CatalogRecipe.md). [Player-hosted competing bots](ListenRivals.md) are in the subsequent editor build.
+**ModArena** and **ModArena Server** use network version 1.0.1 and Docker tag `player-d7d9f1f803c4`. Use the matching Windows package and server together. The separate **ModArena Demo** uses the editor. The previous pairing is saved in `Saved/LauncherBackups/20261216-184916-39440`.
+
+| Check | Recorded result |
+| --- | --- |
+| Offline | 27 headless and 25 rendered samples. No observed TCP listeners, UDP bindings or matching firewall events in `Saved/LocalShipping/20261216-184003-44932` and `20261216-184101-43996`. |
+| Solo | The default four-rival match, one-on-one and empty practice all returned to setup and exited. |
+| Profile | `Saved/ShippingProfile/20261216-184117-43996` passed appearance, controls, discard, restart and reset checks. |
+| Player host | Two installations, four active rivals, readiness, guest departure, session close and normal exit passed. See [hosted rivals](ListenRivals.md). |
+| Docker | See [Roster101](ShippingMatrix.md#roster101) for admission, two results, a replacement guest, mixed controls and the return to solo. |
+
+## Previous Rivals desktop release
+
+**ModArena** and **ModArena Server** previously used the Rivals release with Docker tag `player-ffe879da80b5`. The previous shortcuts and pairing are under `Saved/LauncherBackups/20261216-183012-45348`. The separate **ModArena Demo** opens the editor. Use the packaged shortcuts together. This release includes [inactive profile recovery](Mods/CommunityVersions.md) and the [CrestDuel example](Mods/CatalogRecipe.md). [Player-hosted competing bots](ListenRivals.md) are in the subsequent editor build.
 
 | Check | Recorded result |
 | --- | --- |
@@ -212,6 +226,7 @@ The automated clients use scoped window input and local observation flags. These
 From PowerShell 7.4 or later in the project directory, run one of these commands. Add `-CheckOnly` to verify a pair without changing the shortcuts. The installer saves existing managed links under `Saved/LauncherBackups`. It leaves the editor launcher alone.
 
 ```powershell
+.\Tools\InstallPartyShortcuts.ps1 -PackageRoot "D:\MA\ArenaPackages\Shipping\20261216-183359" -Snapshot Roster101
 .\Tools\InstallPartyShortcuts.ps1 -PackageRoot "D:\MA\ArenaPackages\Shipping\20261216-181320" -Snapshot Rivals
 .\Tools\InstallPartyShortcuts.ps1 -PackageRoot "D:\MA\ArenaPackages\Shipping\20261216-174559" -Snapshot Crest
 .\Tools\InstallPartyShortcuts.ps1 -PackageRoot "D:\MA\ArenaPackages\Shipping\20261216-170931" -Snapshot Controls

@@ -6,6 +6,31 @@ Each run uses two separate installations from the same Windows Shipping ZIP. The
 
 The route checks use deliberate inputs with an idle opponent or a cooperating second seat. They demonstrate a reachable outcome. Human opposition, balance, private LAN connectivity, separate computers, longer score limits and independent player approval still need review.
 
+## Roster101
+
+Windows Shipping `20261216-183359` and the Linux Development server use network version 1.0.1. All 521 shared inputs matched. The two fresh installs matched all 37 Windows files. The Linux cook processed 832 packages and reported no warnings or errors.
+
+| Artifact | SHA-256 |
+| --- | --- |
+| Windows executable | `D156A30EDD8A23BB28FB163BFE687398412E5E875301FE592CB5519C0877C4A2` |
+| Linux executable | `947C09BE4D12AE963693BC48E3C9CC2D3A1D4B508BE62DF13B80AFD0DCD3E49D` |
+| Docker image `qa-roster101` | `395e311b438c5d147f5888be7d6e01408d0bb7544d7dd7d85575428f7068d6b4` |
+
+In `Saved/ShippingJourney/20261216-184024-43996`, the first point came at 1,835 ms. Rival 10004 defeated 10002 at 2,514 ms and 10001 defeated 10003 at 3,001 ms. The separate duel and empty-arena checks recorded a rival point at 2,279 ms and zero points across 9,320 ms respectively. The two local sessions had no network sockets or matching firewall events in 120 samples.
+
+```powershell
+$p='D:\MA\ArenaPackages\Shipping\20261216-183359'
+.\Tools\TestShippingSoloRivals.ps1 -PackageRoot $p -InstallPair -ReviewRun '20261216-184233-46524'
+```
+
+[Player-hosted rivals](ListenRivals.md#packaged-check) also passed on the same ZIP. The Docker image ran with nonroot UID 19001. All 14 offline startup checks passed plus the extra CrestDuel mount and catalog label checks. WSL printed a root systemd user-session startup warning. The engine started and the loopback game still completed.
+
+The first two clients filled the Docker room. A third was refused at capacity. It retried from the same window after the original guest left. The first client won with remapped controls at 3,678 ms. The replacement won on defaults at 3,444 ms. Both reached the third waiting room. The first client returned to solo play and observed a bot point at 1,732 ms. Re-audit passed with 59 events, 571 socket observations and no matching firewall events.
+
+```powershell
+.\Tools\TestPairedReports.ps1 -PackageRoot 'D:\MA\ArenaPackages\Shipping\20261216-183359' -Snapshot Roster101 -ImageTag qa-roster101 -RequireBindings -RequireLifecycle -Runs '20261216-184543-32972'
+```
+
 ## Rivals
 
 The Windows package `20261216-181320` matched the Linux Development server across 515 inputs. Both test installations matched the 37 archived files. The Windows executable digest is `2E76BFC9899FEE803EFC8CCF4D31427202ED5F5E09BA88F41A4347F47677966D`. The Linux server digest `0BC37EC0AFCFAD30B688C6FB35793C616D548AE2F9D83D30E5C1353F6D874780` matched across the build, archive and image. The Linux cook processed 832 packages with zero reported warnings or errors. The Docker image `qa-rivals` is `sha256:65d8d3a92dc9479d5059f2b238816adb7e1bb6127f6f21b3c39c53da08f0ea70`. It ran as user 19001. All 14 offline checks passed plus the additional reviewed CrestDuel mount and catalog label checks.
