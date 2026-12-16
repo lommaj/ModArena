@@ -1,12 +1,12 @@
 # Release art inventory
 
-[Packages.csv](Packages.csv) lists each Unreal package relative to Content, its source group and its SHA-256 in the CrestRooms input snapshot. [Salt.csv](Salt.csv) adds nine packages for GearRooms, bringing the total to 229. [Fixed.csv](Fixed.csv) adds five meshes and ten materials for RelayRooms. These lists record 244 packages through EchoRooms. [Circuit.csv](Circuit.csv) adds 27 for a total of 271 packages before cooking. For code-generated art, audio and engine fallbacks see [Runtime art](../RuntimeArt.md).
+[Packages.csv](Packages.csv) lists each Unreal package relative to Content, its source group and its SHA-256 in the CrestRooms input snapshot. [Salt.csv](Salt.csv) adds nine packages for GearRooms, bringing the total to 229. [Fixed.csv](Fixed.csv) adds five meshes and ten materials for RelayRooms. These lists record 244 packages through EchoRooms. [Circuit.csv](Circuit.csv) adds 27 for CircuitFix. [Sleeves.csv](Sleeves.csv) records the additional Rook mesh, bringing the current input count to 272. For code-generated art, audio and engine fallbacks see [Runtime art](../RuntimeArt.md).
 
 | Group | Files | Origin and release considerations |
 | --- | ---: | --- |
 | EpicTemplate | 128 | Local UE 5.9 High Characters template for the shared skeleton, animation, physics, mannequin meshes and materials. The installation matched all 128 files. Git excludes the template. Keep template dependencies separate from original art and third-party texture records. |
 | Courier | 9 | Two generated suit meshes and seven materials from [RigForge](../RigCourier.md). Uses the template reference pose and skeleton. These packages were in both release snapshots and are ignored by Git. The preferred distance mesh has all seven materials. The older base fallback has empty assignments. The clean reimport verified seven bindings on both meshes. |
-| Rook | 19 | One mesh, ten materials and eight textures. [HumanForge records](../Rook.md) identify the three MakeHuman source inputs as CC0. Their hashes matched the cached inputs. Rigging uses the local UE template. |
+| Rook | 20 | Two meshes share ten materials and eight textures. [HumanForge records](../Rook.md) identify the three MakeHuman source inputs as CC0. Their hashes matched the cached inputs. The additional mesh has original split cuffs. Both use the local UE template rig. |
 | PolyHaven | 18 | Six sets of color, normal and roughness maps. See [source and license records](SurfaceSources.md) and [source checksums](../../Tools/SurfaceSources/SOURCES.json). All 18 imported maps matched their JPEG source records. |
 | Scenery | 10 | [Environment.py](../../Tools/Environment.py) generates three crags, the scan material and six instances. The instances reference the recorded texture sets. |
 | Foundry | 2 | [Foundry.py](../../Tools/Foundry.py) creates a beveled panel and procedural alloy material. |
@@ -28,7 +28,7 @@ Run in PowerShell 7.4 or later from the project root. The default check is read-
 .\Tools\TestArtInventory.ps1 -CrestRooms -ContentRoot D:\MA\Linux59\CrestRooms\Content
 ```
 
-CircuitFix verified all 271 input packages across ten groups. Its Windows container holds 143 project packages and 51 template packages. The Linux stage verified the 27 Circuit packages including the nine named meshes. Earlier 244-package builds use the `-EchoRooms` switch.
+CircuitFix verified all 271 input packages across ten groups. Its Windows container holds 143 project packages and 51 template packages. The Linux stage verified the 27 Circuit packages including the nine named meshes. Use `-CircuitFix` with either verifier for those snapshots. Earlier 244-package builds use the `-EchoRooms` switch.
 
 The RelayRooms pair matched 410 total inputs, including 244 art packages. The Windows container for `20261216-115932` includes all 116 project art packages and 51 template packages. The staged Linux build includes the 15 new Fixed packages. Use `TestCookedArt.ps1 -EchoRooms` for the 244-package RelayRooms, SaltRooms and EchoRooms snapshots.
 

@@ -62,3 +62,19 @@ Use PowerShell 7, Visual Studio C++ and the UE 5.9 template environment. On a cl
 CheckPose produces `Saved/HumanForge/Bind.png` with the front, a close facial view and the rear. This offline software projection checks fit and UV orientation. Lighting and shadows must be reviewed in the game. Run import against a built editor project with the Rook asset directory absent for a new generation. It reuses existing Rook packages by default. The editor commandlet saves one mesh, ten materials and eight textures under `/Game/Rigs/Rook`. The existing packaging steps cook `/Game/Rigs`.
 
 The first import logged 36,586 triangles across ten sections. The importer checked the mannequin skeleton and resolved physics and material references. The outfit swap starts idle motion on the original component and delegates movement to the existing match animation logic. Review shoulder deformation, eye placement, sleeve coverage and foot contact during gameplay, including after respawn. A `ROOK skipped` line means the fallback retained the previous asset.
+
+## Split sleeves for fallen contestants
+
+Call `ArenaOpponent::Dress(Mesh, Style, Team, true)` before physics starts to prefer `SK_RookSleeves`. The original three-argument call still selects `SK_Rook`. If the extra mesh is missing or its skeleton or physics asset differs from the current rig, the helper tries the original. The log identifies the mesh actually selected.
+
+[StageSleeves.py](../Tools/HumanForge/StageSleeves.py) derives the sibling from the same Rook intermediate. It splits the jacket at both elbows, closes each joint with overlapping padded surfaces and removes stray torso influences at the wrists. It adds 5,408 triangles for a total of 41,994. Both meshes share the ten material assignments, skeleton and physics asset. The change covers the elbows only.
+
+After the base build, use Blender 5.3 and a separate built project containing the original Rook packages. The importer creates only the new sibling. Run it twice to verify the saved package on reload.
+
+```powershell
+.\Tools\HumanForge\StageSleeves.ps1
+.\Tools\HumanForge\ImportSleeves.ps1 -ScratchProject $ScratchProject
+.\Tools\HumanForge\ImportSleeves.ps1 -ScratchProject $ScratchProject
+```
+
+The staged mesh had zero triangles crossing either elbow, down from 277 per side. The geometry check passed 47,541 rays over 29 synthetic bends from −30° through 110°. See `Saved/HumanForge/Sleeves/Report.json` for the checks and intermediate hashes. The isolated UE 5.9 import and reload verified the ten sections, bindings and rig with no warnings or errors. The [package hash](Art/Sleeves.csv) identifies the copy staged in Content. Gameplay review should still check motion, separation and lighting.

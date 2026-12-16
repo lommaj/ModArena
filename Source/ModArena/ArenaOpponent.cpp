@@ -11,21 +11,26 @@
 
 namespace ArenaOpponent
 {
-void Dress(USkeletalMeshComponent* Mesh,int32 Style,int32 Team)
+void Dress(USkeletalMeshComponent* Mesh,int32 Style,int32 Team,bool bFallen)
 {
     if(!IsValid(Mesh) || Mesh->IsSimulatingPhysics() || !Mesh->GetWorld() ||
        Mesh->GetWorld()->GetNetMode()==NM_DedicatedServer) return;
 
-    constexpr TCHAR Package[]=TEXT("/Game/Rigs/Rook/SK_Rook");
-    static TWeakObjectPtr<USkeletalMesh> Cached;
-    auto* Model=Cached.Get();
-    if(!Model && FPackageName::DoesPackageExist(Package)){
-        Model=LoadObject<USkeletalMesh>(nullptr,Package);
-        Cached=Model;
-    }
     auto* Original=Mesh->GetSkeletalMeshAsset();
-    if(!Model || !Original || Model->GetSkeleton()!=Original->GetSkeleton() ||
-       !Model->GetPhysicsAsset() || Model->GetPhysicsAsset()!=Original->GetPhysicsAsset()){
+    auto Compatible=[Original](const TCHAR* Package,TWeakObjectPtr<USkeletalMesh>& Cached)->USkeletalMesh* {
+        auto* Candidate=Cached.Get();
+        if(!Candidate && FPackageName::DoesPackageExist(Package)){
+            Candidate=LoadObject<USkeletalMesh>(nullptr,Package);
+            Cached=Candidate;
+        }
+        if(!Candidate || !Original || Candidate->GetSkeleton()!=Original->GetSkeleton() ||
+           !Candidate->GetPhysicsAsset() || Candidate->GetPhysicsAsset()!=Original->GetPhysicsAsset()) return nullptr;
+        return Candidate;
+    };
+    static TWeakObjectPtr<USkeletalMesh> Base,Sleeves;
+    auto* Model=bFallen?Compatible(TEXT("/Game/Rigs/Rook/SK_RookSleeves"),Sleeves):nullptr;
+    if(!Model) Model=Compatible(TEXT("/Game/Rigs/Rook/SK_Rook"),Base);
+    if(!Model){
         UE_LOG(LogTemp,Warning,TEXT("ROOK skipped unavailable or incompatible rig on %s"),*GetNameSafe(Original));
         return;
     }
