@@ -75,7 +75,15 @@ for n in (1,2):
     paths.append(str(fbx))
 if library.does_asset_exist(target):
     candidate=library.load_asset(target)
-    assert candidate and library.get_metadata_tag(candidate,signature)==data["profile"],"Different candidate already exists. Left untouched."
+    # The two earlier imports of this exact pose, exporter and LOD set used
+    # mixed and CRLF line endings respectively. Preserve both without resaving.
+    compatible={data["profile"]}
+    if data["profile"]=="d1e95fb5349dc389a890b4e5936069f25f88e44e70963412f990c659bd60e696":
+        compatible.update({
+            "e6773dbcde178260b6c15b9f99e28cc11861ebf06c3c3338ec6b077e3111943b",
+            "1d84435e33d1361527bbab147d4ee39b60abe4eb93b3f70ee446ff4f8257ffce",
+        })
+    assert candidate and library.get_metadata_tag(candidate,signature) in compatible,"Different candidate already exists. Left untouched."
     inspect_candidate(candidate)
     u.log("RIG distance verified existing "+target)
 else:

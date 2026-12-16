@@ -123,7 +123,9 @@ def stage():
             profiles.append(info)
             print("LOD",lod,json.dumps(info))
     # FBX writers insert timestamps. Identify reruns by authored source hashes.
-    identity=[digest(BASE/"Pose.txt"),digest(HERE/"RigBridge.cpp")]
+    # A Git export can rewrite line endings independently of authored geometry.
+    bridge=(HERE/"RigBridge.cpp").read_bytes().replace(b"\r\n",b"\n")
+    identity=[digest(BASE/"Pose.txt"),hashlib.sha256(bridge).hexdigest()]
     identity.extend((p["source_sha256"],p["screen_size"]) for p in profiles)
     report={"profile":hashlib.sha256(json.dumps(identity).encode()).hexdigest(),
             "bind_bones":len((BASE/"Pose.txt").read_text().splitlines()),"lods":profiles}

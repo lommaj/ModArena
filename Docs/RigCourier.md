@@ -22,11 +22,18 @@ No additional asset downloads, plugins from third parties, external rigging serv
 Use the Windows editor project with the UE 5.9 High Characters template under `Content/Characters/Mannequins` and Visual Studio x64 C++ tools. With the editor closed, run the following from the project root.
 
 ```powershell
+.\BuildLab.ps1
 .\Tools\RigForge\MakeCourier.ps1
+.\Tools\RigForge\StageDistance.ps1
+.\Tools\RigForge\RunEditor.ps1 -Step ImportDistance
 .\BuildLab.ps1 -Test -LabRates 60
 ```
 
-The generator stops if the target mesh already exists. It compiles the local FBX helper, exports the temporary reference using an Unreal Python commandlet, generates and validates the original suit, then imports it with a second commandlet. The individual stages were run on this machine. The convenience wrapper targets a clean checkout.
+The generator stops if the target mesh already exists. It compiles the local FBX helper, exports the temporary reference using an Unreal Python commandlet, generates and validates the original suit, then imports it with a second commandlet. The first build provides the project module and restores the mannequin folder if absent. For a partial template, [restore the missing files](Art/Inventory.md) first. The inventory will continue to report missing Courier packages until the import.
+
+A separate export of commit `6189135` compiled the editor and regenerated all nine Courier packages from scratch. The bind pose, material description and three control mesh hashes matched the original. UE verified 89 bones, seven sections at each detail level, and 30,752, 18,368 and 11,584 triangles respectively. The nine serialized packages differed from the frozen release. Use the frozen files when exact package hashes are required.
+
+The distance profile uses LF line endings when hashing the exporter source. The importer recognizes the two older profiles of this same geometry that used mixed or CRLF line endings. It verifies the skeleton, physics, materials and per-section detail before accepting either existing mesh.
 
 All intermediate files, including the temporary reference, generated FBX, executable, geometry and logs, stay in `Saved/RigForge`. The asset folder ignores generated Unreal packages. The authored scripts provide the editable source. This workflow does not grant a separate license to distribute Epic's template files or Autodesk's SDK. Check the applicable engine terms before distributing the compiled product, development tools or raw assets. See [Unreal Engine EULA](https://www.unrealengine.com/eula/unrealengine).
 
@@ -60,7 +67,7 @@ To opt in with the editor closed, run the import step below. Repeating it checks
 
 On December 15, 2026, the local importer saved the mesh and seven materials without FBX warnings. The source validator measured 180.61 cm overall height, 32,474 generated control points and 55 joints carrying nonzero weights. Unreal reported 30,752 triangles, seven material sections, one LOD and 89 skeleton bones.
 
-On the same date the distance import created `SK_Courier_Distance`. A second editor process opened the saved package and logged `RIG distance verified existing`. All three levels matched the table, including each slot's triangle count. The skeleton and physics asset matched the original. The original local mesh has seven named sections but zero assigned material interfaces. Its package remains untouched. The new sibling resolves the seven materials by imported slot name and verified all seven references after reopening. Fresh base imports now write the updated material structs back to the array and assert the assignments before saving. A fresh base import has yet to be repeated.
+On the same date the distance import created `SK_Courier_Distance`. A second editor process opened the saved package and logged `RIG distance verified existing`. All three levels matched the table, including each slot's triangle count. The skeleton and physics asset matched the original. The original local mesh has seven named sections but zero assigned material interfaces. Its package remains untouched. The new sibling resolves the seven materials by imported slot name and verified all seven references after reopening. Fresh base imports now write the updated material structs back to the array and assert the assignments before saving. The December 16 clean export repeated the base import. Reopening the new base mesh confirmed seven assigned material interfaces. The earlier frozen base mesh still reports zero. Both distance meshes passed all three level checks and retained all seven materials after reopening. The lab prefers the distance mesh.
 
 The fixed 60 Hz headless regression recorded all three bodies in `Saved/LabRate60.log`. Both `modarena.courier-01` and `courier-base` passed the 13-region mapping, six motion samples, missing-bone rejection, 12 chained separations, a separate mirrored hand check and ragdoll transition. The head-to-foot bone distance was 154.3 cm. Three dropped modules settled on the stair, slope and elevated deck. The glass study recorded 12 tracked surface marks and seven lodged pieces. The run reached `LAB test complete` with no lab errors.
 

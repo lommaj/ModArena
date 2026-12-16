@@ -5,7 +5,7 @@
 | Group | Files | Origin and release considerations |
 | --- | ---: | --- |
 | EpicTemplate | 128 | Local UE 5.9 High Characters template for the shared skeleton, animation, physics, mannequin meshes and materials. The installation matched all 128 files. Git excludes the template. Keep template dependencies separate from original art and third-party texture records. |
-| Courier | 9 | Two generated suit meshes and seven materials from [RigForge](../RigCourier.md). Uses the template reference pose and skeleton. These packages were in both release snapshots and are ignored by Git. |
+| Courier | 9 | Two generated suit meshes and seven materials from [RigForge](../RigCourier.md). Uses the template reference pose and skeleton. These packages were in both release snapshots and are ignored by Git. The preferred distance mesh has all seven materials. The older base fallback has empty assignments. The clean reimport verified seven bindings on both meshes. |
 | Rook | 19 | One mesh, ten materials and eight textures. [HumanForge records](../Rook.md) identify the three MakeHuman source inputs as CC0. Their hashes matched the cached inputs. Rigging uses the local UE template. |
 | PolyHaven | 18 | Six sets of color, normal and roughness maps. See [source and license records](SurfaceSources.md) and [source checksums](../../Tools/SurfaceSources/SOURCES.json). All 18 imported maps matched their JPEG source records. |
 | Scenery | 10 | [Environment.py](../../Tools/Environment.py) generates three crags, the scan material and six instances. The instances reference the recorded texture sets. |
@@ -24,6 +24,10 @@ Run in PowerShell 7.4 or later from the project root. The default check is read-
 .\Tools\TestArtInventory.ps1 -ContentRoot D:\MA\Linux59\CrestRooms\Content
 ```
 
-The working copy and both frozen projects matched all 220 entries. A separate fixture with a changed template file, an unlisted map and 127 missing template files verified that `-RestoreTemplate` installs only missing, hash-matched template packages. It preserved the changed file, flagged the unexpected map and made no changes on a second run. This option does not restore Courier or replace existing content.
+The working copy and both frozen projects matched all 220 entries. A separate fixture with a changed template file, an unlisted map and 127 missing template files verified that `-RestoreTemplate` installs only missing, hash-matched template packages. It preserved the changed file, flagged the unexpected map and made no changes on a second run. The template restore leaves existing files alone. For Courier, either [regenerate both meshes](../RigCourier.md) or point `-RestoreCourierFrom` to a frozen project's Content folder. Both restore options verify source hashes first and only fill gaps. A fixture rejected an incomplete source, then restored all nine files from the frozen release.
+
+```powershell
+.\Tools\TestArtInventory.ps1 -RestoreTemplate -RestoreCourierFrom "$HOME\ArenaPackages\Shipping\20261216-105032\Project\Content"
+```
 
 Before refreshing the ledger, review new files, their authoring sources and rights records. Use hashes from the new paired release. Reimporting a mesh can change package bytes even when geometry matches, so validate the imported model separately.

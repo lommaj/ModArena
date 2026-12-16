@@ -5,7 +5,8 @@ param(
     [string]$ContentRoot=(Join-Path (Split-Path $PSScriptRoot -Parent) 'Content'),
     [string]$EngineRoot="$HOME\Epic Games\UE_5.9",
     [switch]$CheckSources,
-    [switch]$RestoreTemplate
+    [switch]$RestoreTemplate,
+    [string]$RestoreCourierFrom
 )
 $ErrorActionPreference='Stop'
 $root=(Get-Item -LiteralPath $ContentRoot -Force).FullName
@@ -33,27 +34,34 @@ if(!$expected.Count){throw 'Empty art inventory'}
 function Test-ArtHash([string]$File,[string]$Hash){
     (Test-Path -LiteralPath $File -PathType Leaf) -and (Get-FileHash -LiteralPath $File -Algorithm SHA256).Hash -ceq $Hash
 }
-$added=0
+$added=@{EpicTemplate=0;Courier=0}
 $template=Join-Path $EngineRoot 'Templates/TemplateResources/High/Characters/Content'
-if($CheckSources -or $RestoreTemplate){
+if($CheckSources -or $RestoreTemplate -or $RestoreCourierFrom){
+    if(($RestoreTemplate -or $RestoreCourierFrom) -and ([IO.File]::GetAttributes($root) -band [IO.FileAttributes]::ReparsePoint)){
+        throw "Restore refuses linked content root $root"
+    }
     $planned=@(foreach($row in $ledger){
-        if($row.Source -ne 'EpicTemplate'){continue}
-        $source=Join-Path $template $row.Package.Substring('Characters/'.Length)
-        if(!(Test-ArtHash $source $row.SHA256)){throw "Missing or changed installed template $source"}
-        if(!$RestoreTemplate){continue}
+        if($row.Source -eq 'EpicTemplate' -and ($CheckSources -or $RestoreTemplate)){
+            $source=Join-Path $template $row.Package.Substring('Characters/'.Length)
+            if(!(Test-ArtHash $source $row.SHA256)){throw "Missing or changed installed template $source"}
+            if(!$RestoreTemplate){continue}
+        }elseif($row.Source -eq 'Courier' -and $RestoreCourierFrom){
+            $source=Join-Path $RestoreCourierFrom $row.Package
+            if(!(Test-ArtHash $source $row.SHA256)){throw "Missing or changed frozen Courier file $source"}
+        }else{continue}
         $dest=$root
         foreach($segment in $row.Package.Split('/')){
             $dest=Join-Path $dest $segment
             if([IO.Path]::Exists($dest) -and (([IO.File]::GetAttributes($dest) -band [IO.FileAttributes]::ReparsePoint) -ne 0)){
-                throw "Template restore refuses linked path $dest"
+                throw "Restore refuses linked path $dest"
             }
         }
-        if(!(Test-Path -LiteralPath $dest)){[pscustomobject]@{Source=$source;Destination=$dest}}
+        if(!(Test-Path -LiteralPath $dest)){[pscustomobject]@{Source=$source;Destination=$dest;Group=$row.Source}}
     })
     foreach($copy in $planned){
         $null=[IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($copy.Destination))
         [IO.File]::Copy($copy.Source,$copy.Destination,$false)
-        $added++
+        $added[$copy.Group]++
     }
 }
 if($CheckSources){
@@ -85,4 +93,4 @@ if($errors.Count){
     $examples=($errors|Select-Object -First 8) -join [Environment]::NewLine
     throw "Art inventory failed ($summary). See Docs/Art/Inventory.md.$([Environment]::NewLine)$examples"
 }
-[pscustomobject]@{Packages=$ledger.Count;Groups=@($ledger|Group-Object Source).Count;TemplateFilesAdded=$added;CheckedSources=[bool]$CheckSources;Root=$root}
+[pscustomobject]@{Packages=$ledger.Count;Groups=@($ledger|Group-Object Source).Count;TemplateFilesAdded=$added.EpicTemplate;CourierFilesAdded=$added.Courier;CheckedSources=[bool]$CheckSources;Root=$root}
