@@ -44,6 +44,7 @@ try{
             '-ini:EditorPerProjectUserSettings:[/Script/ModelContextProtocol.ModelContextProtocolSettings]:bAutoStartServer=False',
             "-ini:GameUserSettings:[ModArena.Identity]:Display=$name,[ModArena.Identity]:Team=0,[ModArena.Identity]:Style=$($i+1)",
             '-HostToolsProof',"-HostToolsMode=$playlist",'-FORCELOGFLUSH',"-UserDir=$dir","-AbsLog=$log")
+        if(!$team){$opts+='-HostToolsFlight'}
         if(!$i){$opts+=@("-port=$port",'-LocalSession','-ArenaStats',"-HostToolsSync=$folder")}
         $start=[Diagnostics.ProcessStartInfo]::new($exe)
         $start.WorkingDirectory=$root
@@ -66,13 +67,15 @@ try{
     }
     # Pause host edits until the actual guest game log shows the previous
     # lobby or live world, independent of map load and replication latency.
-    $gates='room-1','room-2','live-2','room-3','room-4','live-4'
+    $gates=@('room-1','room-2','live-2')
+    if(!$team){$gates+='flight-2'}
+    $gates+=@('room-3','room-4','live-4')
     $index=0
     while($procs |Where-Object {!$_.HasExited}){
         if($index -lt $gates.Count -and (Test-Path -LiteralPath $logs[1])){
             $gate=$gates[$index]
             $phase,$n=$gate.Split('-')
-            $marker=if($phase -eq 'room'){"HOSTTOOLS room=$n host=0 "}else{"HOSTTOOLS live room=$n host=0 "}
+            $marker=if($phase -eq 'room'){"HOSTTOOLS room=$n host=0 "}else{"HOSTTOOLS $phase room=$n host=0 "}
             if(Select-String -LiteralPath $logs[1] -SimpleMatch $marker -Quiet){
                 New-Item -ItemType File -Path "$folder\$gate.ok"|Out-Null
                 ++$index
@@ -127,6 +130,19 @@ try{
                 }
             }
         }
+        if(!$team){
+            $ordered=@("HOSTTOOLS live room=2 host=$listen ","HOSTTOOLS flight room=2 host=$listen positions=",
+                "HOSTTOOLS departing host=$listen active=1 positions=")
+            if(!$i){$ordered+='HOSTTOOLS unloading active=1 positions='}
+            $ordered+=@("HOSTTOOLS retired room=3 host=$listen","HOSTTOOLS retired room=4 host=$listen",
+                "HOSTTOOLS no stale flight host=$listen seconds=","HOSTTOOLS live room=4 host=$listen ")
+            $lastMarker=-1
+            foreach($needle in $ordered){
+                $at=$text.IndexOf($needle,[StringComparison]::Ordinal)
+                if($at -le $lastMarker){throw "Missing or out-of-order effect check '$needle' in $($logs[$i])"}
+                $lastMarker=$at
+            }
+        }
         $required=if($i){
             'Welcomed by server','HOSTTOOLS vote room=2','HOSTTOOLS vote room=4'
         }else{
@@ -171,6 +187,12 @@ try{
             if(!$expected -and ($rows|Where-Object {$_.actor -in 10001..10004})){throw "Stale team bot in room $r"}
         }
         $last=$rows[-1]
+        if(!$team -and $r -ge 3){
+            if($rows|Where-Object event -in 'impact.damage','score.frags','score.deaths','gear.use','participant.fall'){
+                throw "Stale contact, item use or score after changing room $r"
+            }
+            if($r -eq 4 -and $last.ms -lt 5200){throw 'The next game did not run beyond the old pulse lifetime'}
+        }
         if($rows[0].event -ne 'round.open' -or $last.event -ne 'round.close' -or
            $rows[0].map -ne $arena -or $humans.Count -ne 2 -or ($humans.actor -join ',') -ne $pairs[$r] -or
            'round.win' -in $rows.event){throw "Unexpected round or players in room $r"}
@@ -179,6 +201,7 @@ try{
         }
     }
     if((Get-FileHash -LiteralPath $binary).Hash -ne $sha){throw 'Editor changed during run'}
+    if(!$team){Write-Output 'PASS DM moving bot effect active on both peers at travel and host at teardown, absent after travel and 5.2s into fresh play.'}
     Write-Output "PASS $playlist $arena, two players, $slots live bots, guest edits refused, return to room and fresh start without bots. $folder"
 }finally{
     foreach($child in $procs){

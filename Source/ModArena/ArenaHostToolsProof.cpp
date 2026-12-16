@@ -4,6 +4,9 @@
 #include "Components/SkeletalMeshComponent.h"
 #include "Engine/SkeletalMesh.h"
 #include "Engine/World.h"
+#include "Engine/GameInstance.h"
+#include "Components/StaticMeshComponent.h"
+#include "Engine/StaticMesh.h"
 #include "EngineUtils.h"
 #include "GameFramework/PlayerController.h"
 #include "InputKeyEventArgs.h"
@@ -30,6 +33,79 @@ struct FJourney
     {
         return FPaths::FileExists(SyncDir/FString::Printf(TEXT("%s-%d.ok"),Phase,Room));
     }
+
+#if WITH_DEV_AUTOMATION_TESTS
+    // The existing bot pulse lasts five seconds. Give it a clear flight
+    // across the upper Pump House so it survives UE's four-second travel
+    // pause. The real simulation, replication and lifetime are unchanged.
+    static FVector FlightStart(){return FVector(-1040,-137,471);}
+    TWeakObjectPtr<UStaticMeshComponent> FlightVisual;
+    FDelegateHandle BeforeTravel,BeforeUnload;
+    bool Flight=false,Launched=false,Moving=false,SeenAtTravel=false,SeenAtUnload=false;
+    double FirstX=0,LastX=0;
+    int32 Positions=0;
+
+    bool ObserveFlight(AArenaState& S,bool Host)
+    {
+        const FVector Start=FlightStart();
+        for(int32 I=0;I<S.OrbPositions.Num();++I){
+            const auto& View=S.OrbPositions[I];
+            const FVector At=View.Location;
+            if(View.Kind || View.Field || FMath::Abs(At.Y-Start.Y)>.2 || FMath::Abs(At.Z-Start.Z)>.2) continue;
+            UStaticMeshComponent* Item=nullptr;
+            if(Host){
+                const auto* Mode=S.GetWorld()->GetAuthGameMode<AArenaMode>();
+                if(!Mode) return false;
+                for(const auto& Orb:Mode->Orbs){
+                    if(Orb.Visual==FlightVisual && Orb.OwnerIndex==0 && Orb.TTL>0 &&
+                       Mode->Stats.IsValidIndex(0) && Orb.OwnerLife==Mode->Stats[0].Life){
+                        Item=Orb.Visual.Get();
+                        break;
+                    }
+                }
+            }else if(S.RemoteOrbs.IsValidIndex(I)) Item=S.RemoteOrbs[I].Get();
+            if(!Item || !Item->IsRegistered() || !Item->IsVisible() || Item->GetStaticMesh()!=S.Sphere.Get() ||
+               Item->GetOwner()!=&S || !Item->GetComponentLocation().Equals(At,Host?90.:.25)) return false;
+            if(!Host) FlightVisual=Item;
+            if(Positions==0) FirstX=At.X;
+            if(Positions==0 || At.X>LastX+1.){
+                LastX=At.X;
+                ++Positions;
+            }
+            if(!Moving && Positions>=2 && LastX-FirstX>10.){
+                Moving=true;
+                UE_LOG(LogTemp,Display,TEXT("HOSTTOOLS flight room=2 host=%d positions=%d distance=%.1f"),Host,Positions,LastX-FirstX);
+            }
+            return Moving;
+        }
+        return false;
+    }
+
+    void WatchFlight(AArenaRunner& Me,bool Host)
+    {
+        // Catch client travel before the old net driver is disconnected.
+        BeforeTravel=Me.GetGameInstance()->OnNotifyPreClientTravel().AddLambda(
+            [this,Host](const FString&,ETravelType,bool){
+                if(Room!=2 || !World.IsValid()) return;
+                SeenAtTravel=ObserveFlight(*World.Get(),Host);
+                UE_LOG(LogTemp,Display,TEXT("HOSTTOOLS departing host=%d active=%d positions=%d"),Host,SeenAtTravel,Positions);
+            });
+        if(Host) BeforeUnload=FWorldDelegates::OnWorldBeginTearDown.AddLambda([this](UWorld* Old){
+            if(Room!=2 || !World.IsValid() || World->GetWorld()!=Old) return;
+            SeenAtUnload=ObserveFlight(*World.Get(),true);
+            UE_LOG(LogTemp,Display,TEXT("HOSTTOOLS unloading active=%d positions=%d distance=%.1f"),SeenAtUnload,Positions,LastX-FirstX);
+        });
+    }
+
+    bool FlightRetired(AArenaRunner& Me,AArenaState& S)
+    {
+        auto* Mode=S.GetWorld()->GetAuthGameMode<AArenaMode>();
+        return (!FlightVisual.IsValid() || !FlightVisual->IsRegistered()) &&
+            S.OrbPositions.IsEmpty() && S.RemoteOrbs.IsEmpty() &&
+            (!Mode || (Mode->Orbs.IsEmpty() && !Mode->CoreSim)) &&
+            Me.DamageCue<=0 && Me.FragCue<=0 && Me.Health==100;
+    }
+#endif
 
     // Team modes reserve slots while humans vote. Once live the server
     // creates normal replicated runners instead of the DM impact rigs.
@@ -166,10 +242,23 @@ struct FJourney
                 return Fail(TEXT("missing observer"));
             if(!Room) FParse::Value(FCommandLine::Get(),TEXT("HostToolsMode="),Playlist);
             ++Room; World=&S; Release=false;
+#if WITH_DEV_AUTOMATION_TESTS
+            if(Room==1) Flight=Playlist=="DM" && FParse::Param(FCommandLine::Get(),TEXT("HostToolsFlight"));
+            if(Flight && Room==2) WatchFlight(Me,Host);
+            if(Flight && Room==3){
+                Me.GetGameInstance()->OnNotifyPreClientTravel().Remove(BeforeTravel);
+                if(Host) FWorldDelegates::OnWorldBeginTearDown.Remove(BeforeUnload);
+                if(!Moving || !SeenAtTravel || (Host && !SeenAtUnload)) return Fail(TEXT("flight missed travel"));
+            }
+#endif
             Go(EStage::Lobby);
         }
         if(Release){Escape(false); Release=false;}
         if((Age+=Dt)>35) return Fail(TEXT("timeout"));
+#if WITH_DEV_AUTOMATION_TESTS
+        if(Flight && Room==2 && !Host && Step==EStage::Travel) ObserveFlight(S,false);
+        if(Flight && Room>=3 && !FlightRetired(Me,S)) return Fail(TEXT("stale flight after travel"));
+#endif
         if(Step==EStage::Travel) return;
         if(Step==EStage::Finish){
             if(Age<(Host?1.5f:.5f)) return;
@@ -217,6 +306,9 @@ struct FJourney
                    !S.bLobbyOpen || S.BotSlots!=Count) return Fail(TEXT("guest could edit room"));
                 UE_LOG(LogTemp,Display,TEXT("HOSTTOOLS guest edit refused room=%d"),Room);
             }
+#if WITH_DEV_AUTOMATION_TESTS
+            if(Flight && Room>=3) UE_LOG(LogTemp,Display,TEXT("HOSTTOOLS retired room=%d host=%d"),Room,Host);
+#endif
             UE_LOG(LogTemp,Display,TEXT("HOSTTOOLS room=%d host=%d owner=%d guest=%d bots=%d clean"),
                 Room,Host,Owner->GetPlayerId(),Guest->GetPlayerId(),Count);
             Go(Room==1 || Room==3?EStage::Edit:EStage::Vote);
@@ -257,6 +349,12 @@ struct FJourney
         case EStage::Warmup:
             if(S.bLobbyOpen) return Fail(TEXT("countdown aborted"));
             if(S.Warmup>0 || S.Elapsed<.65f || !CheckBots(S,Count,true,Owner->Team)) return;
+#if WITH_DEV_AUTOMATION_TESTS
+            if(Flight && Room==4){
+                if(S.Elapsed<5.2f) return;
+                UE_LOG(LogTemp,Display,TEXT("HOSTTOOLS no stale flight host=%d seconds=%.2f"),Host,S.Elapsed);
+            }
+#endif
             if(Age<2.35f || Me.bFrontFocus || Me.bMenu) return Fail(TEXT("play input"));
             if(!Host){
                 Me.ReopenHostedRoom();
@@ -284,6 +382,21 @@ struct FJourney
         case EStage::Confirm:
             if(Age<.35f) return;
             if(!Me.bMenu || Me.FrontPage!=8 || S.bLobbyOpen) return Fail(TEXT("confirmation lost"));
+#if WITH_DEV_AUTOMATION_TESTS
+            if(Flight){
+                if(!Launched){
+                    auto* Mode=S.GetWorld()->GetAuthGameMode<AArenaMode>();
+                    if(!Mode || !Mode->Stats.IsValidIndex(0) || Mode->Stats[0].HP<=0)
+                        return Fail(TEXT("missing guide"));
+                    Mode->QueueBotPulse(0,FlightStart(),FVector(410,0,0));
+                    FlightVisual=Mode->Orbs.Last().Visual;
+                    Launched=true;
+                }
+                // The guest observer must see at least two different positions
+                // on a registered component before we permit the normal travel.
+                if(!ObserveFlight(S,true) || !GuestSaw(TEXT("flight"))) return;
+            }
+#endif
             Me.FrontAction(1,1);
             if(!Me.bFrontTravel) return Fail(TEXT("return refused"));
             UE_LOG(LogTemp,Display,TEXT("HOSTTOOLS confirmed return"));

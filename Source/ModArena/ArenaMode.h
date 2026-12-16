@@ -12,6 +12,8 @@
 #include "ArenaIdentity.h"
 #include "ArenaMode.generated.h"
 
+namespace ArenaHostToolsProof { struct FJourney; }
+
 // Numeric identities keep a server event unambiguous when players share a name.
 USTRUCT(BlueprintType)
 struct MODARENA_API FArenaAnnouncement
@@ -460,6 +462,9 @@ public:
     bool Automated=false;
 private:
     friend class UArenaGearPool;
+#if WITH_DEV_AUTOMATION_TESTS
+    friend struct ArenaHostToolsProof::FJourney;
+#endif
     enum class EIntent : uint8 { Patrol, Pursue, Cover, Recover, Escape };
     struct FBot {
         int HP=100;
