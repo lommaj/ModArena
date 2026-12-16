@@ -126,6 +126,7 @@ FString NetworkMessage(ENetworkFailure::Type Type,const FString& Reason)
     // Only show known admission messages. Engine diagnostics can include
     // machine names, paths, URLs and arbitrary text supplied by a peer.
     if(ArenaCatalog::IsMismatch(Reason)) return Reason;
+    if(Reason==UArenaInstance::CommunityMismatch || Reason==UArenaInstance::CommunityUnavailable) return Reason;
     for(const TCHAR* Known:{
         TEXT("Arena full. Choose another host or wait for a free slot."),
         TEXT("Profile mismatch. Install the host's rules version and reconnect."),
@@ -291,7 +292,9 @@ void AArenaRunner::LocalAction(int32 Row,int32 Step)
         UGameplayStatics::OpenLevel(this,TEXT("/Engine/Maps/Entry"),true,Options);
     }else if(Row==3){
         FString Ini,Summary,Error;
-        if(!FModManifest::Resolve(Profile,Ini,Summary,Error)){
+        const auto* Instance=GetGameInstance<UArenaInstance>();
+        const FString Selected=Instance && !Instance->LobbyProfile.IsEmpty()?TEXT("Community_")+Instance->LobbyProfile:Profile;
+        if(!FModManifest::Resolve(Selected,Ini,Summary,Error)){
             GetWorld()->GetGameState<AArenaState>()->Notice=Error.Left(80);
             ToggleMenu(); return;
         }

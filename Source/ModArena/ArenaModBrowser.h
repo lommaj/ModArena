@@ -23,7 +23,10 @@ struct MODARENA_API FModBrowser : public TSharedFromThis<FModBrowser>
 #if WITH_EDITOR
     void StageTestRecipe(const FString& Text){ Stage(Text,TEXT("https://github.com/example/rules")); }
 #endif
-    static bool Resolve(const FString& Id,FString& Ini,FString& Summary,FString& Error);
+    // Use the unprefixed community ID. Resolve returns the optional peer pin
+    // from the same verified revision as the rules, or clears it on failure.
+    static bool Resolve(const FString& Id,FString& Ini,FString& Summary,FString& Error,FString* OutPin=nullptr);
+    static FString NetworkPin(const FString& Id);
 
 private:
     FString PendingRecipe,Source,Plan,Expected;

@@ -18,10 +18,10 @@
 #include "Misc/SecureHash.h"
 #include "Net/UnrealNetwork.h"
 
-bool FArenaRules::Load(const FString& Profile)
+bool FArenaRules::Load(const FString& Profile,FString* OutCommunityPin)
 {
     FString Text, Summary, Error;
-    if(!FModManifest::Resolve(Profile,Text,Summary,Error)){
+    if(!FModManifest::Resolve(Profile,Text,Summary,Error,OutCommunityPin)){
         UE_LOG(LogTemp,Warning,TEXT("MOD rejected %s"),*Error);
         return false;
     }

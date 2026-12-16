@@ -11,6 +11,14 @@
 
 namespace ArenaRoom
 {
+static FString RuleDigest(const FString& Profile)
+{
+    FString Ini,Info,Error,Pin;
+    if(Profile.Len()>80 || !(Profile=="Foundry" || Profile=="Orbit" || Profile.StartsWith(TEXT("Community_"))) ||
+       !FModManifest::Resolve(Profile,Ini,Info,Error,&Pin)) return FString();
+    return Profile.StartsWith(TEXT("Community_"))?Pin:FMD5::HashAnsiString(*Ini);
+}
+
 constexpr int Scores[]={0,1,3,5,10,20,30};
 constexpr int Minutes[]={1,5,10,15,20,0};
 constexpr const TCHAR* Arenas[]={TEXT("PumpHouse"),TEXT("Spillway"),TEXT("Foundry"),TEXT("Sunlock"),TEXT("Cableworks")};
@@ -131,24 +139,23 @@ void AArenaRunner::ApplyRoomChanges()
         if(!Mode || !Mode->Players.Contains(this)) return;
         ProposedRoom=LobbyOptions(true,false);
         const FString Profile=UGameplayStatics::ParseOption(TEXT("?")+ProposedRoom,TEXT("Profile"));
-        FString Ini,Info,Error;
-        if(!FModManifest::Resolve(Profile,Ini,Info,Error)){
+        ProposedDigest=ArenaRoom::RuleDigest(Profile);
+        if(ProposedDigest.IsEmpty()){
             RestoreLobbySettings();
             FrontNotice=TEXT("Rules unavailable on this host. Pick a different profile.");
             return;
         }
-        const FString Digest=FMD5::HashAnsiString(*Ini);
         RoomCheck=FGuid::NewGuid();
         FrontNotice=TEXT("Checking the rules profile with everyone in the room...");
         for(AArenaRunner* Guest:Mode->Players){
-            if(Guest && Guest!=this) RoomGuests.Add(Guest);
+            if(Guest && Guest!=this && Cast<APlayerController>(Guest->GetController())) RoomGuests.Add(Guest);
         }
         AwaitingProfiles=RoomGuests;
         if(AwaitingProfiles.IsEmpty()){ FinishRoomCheck(true); return; }
         GetWorldTimerManager().SetTimer(RoomCheckExpiry,FTimerDelegate::CreateWeakLambda(this,[this](){
             FinishRoomCheck(false);
         }),8.f,false);
-        for(const auto& Guest:RoomGuests) Guest->ClientCheckRoomProfile(RoomCheck,Profile,Digest);
+        for(const auto& Guest:RoomGuests) Guest->ClientCheckRoomProfile(RoomCheck,Profile,ProposedDigest);
         return;
     }
     // Travel only on explicit Apply. The new room creates fresh cards, so a
@@ -160,9 +167,10 @@ void AArenaRunner::ApplyRoomChanges()
 void AArenaRunner::ClientCheckRoomProfile_Implementation(FGuid Request,const FString& Profile,const FString& Digest)
 {
     if(GetNetMode()!=NM_Client || !IsLocallyControlled() || !Request.IsValid()) return;
-    FString Ini,Info,Error;
-    const bool Available=Profile.Len()<=80 && (Profile=="Foundry" || Profile=="Orbit" || Profile.StartsWith(TEXT("Community_"))) &&
-        FModManifest::Resolve(Profile,Ini,Info,Error) && Digest==FMD5::HashAnsiString(*Ini);
+    const bool Available=!Digest.IsEmpty() && Digest==ArenaRoom::RuleDigest(Profile);
+    if(Available && Profile.StartsWith(TEXT("Community_"))){
+        if(auto* G=GetGameInstance<UArenaInstance>()) G->CheckedCommunity=Profile.Mid(10);
+    }
     UE_LOG(LogTemp,Display,TEXT("ROOM content check available=%d"),Available);
     ServerRoomProfileReply(Request,Available);
 }
@@ -186,13 +194,19 @@ void AArenaRunner::FinishRoomCheck(bool bAccepted)
     GetWorldTimerManager().ClearTimer(RoomCheckExpiry);
     const auto* Mode=GetWorld()->GetAuthGameMode<AArenaMode>();
     auto* S=GetWorld()->GetGameState<AArenaState>();
-    const bool SameRoster=Mode && Mode->Players.Num()==RoomGuests.Num()+1 &&
-        !RoomGuests.ContainsByPredicate([&](const auto& P){return !P.IsValid() || !Mode->Players.Contains(P.Get());});
+    int32 Humans=0;
+    if(Mode) for(AArenaRunner* P:Mode->Players) if(P && Cast<APlayerController>(P->GetController())) ++Humans;
+    const bool SameRoster=Mode && Humans==RoomGuests.Num()+1 && Mode->Players.Contains(this) &&
+        !RoomGuests.ContainsByPredicate([&](const auto& P){
+            return !P.IsValid() || !Cast<APlayerController>(P->GetController()) || !Mode->Players.Contains(P.Get());
+        });
     RoomGuests.Reset();
     AwaitingProfiles.Reset();
     FrontNotice.Reset();
     if(!S || !S->bLobbyOpen || bFrontTravel) return;
-    if(!bAccepted || !SameRoster || ProposedRoom!=LobbyOptions(true,false)){
+    const FString Profile=UGameplayStatics::ParseOption(TEXT("?")+ProposedRoom,TEXT("Profile"));
+    if(!bAccepted || !SameRoster || ProposedRoom!=LobbyOptions(true,false) ||
+       ProposedDigest.IsEmpty() || ProposedDigest!=ArenaRoom::RuleDigest(Profile)){
         RestoreLobbySettings();
         S->Notice=TEXT("Rules check failed. A guest lacks matching rules or the party changed. Kept current settings.");
         S->ForceNetUpdate();

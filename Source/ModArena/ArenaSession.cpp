@@ -411,7 +411,17 @@ void AArenaMode::PreLogin(const FString& Options,const FString& Address,const FU
             UE_LOG(LogTemp,Display,TEXT("CATALOG_ADMIT pack=%s result=%s"),*Pack,ErrorMessage.IsEmpty()?TEXT("accepted"):TEXT("rejected"));
 #endif
     }
-    if(!ErrorMessage.IsEmpty()) return;
+    if(ErrorMessage.IsEmpty() && bCommunityRequested){
+        if(ActiveCommunityPin.IsEmpty()) ErrorMessage=UArenaInstance::CommunityUnavailable;
+        else if(!ActiveCommunityPin.Equals(UGameplayStatics::ParseOption(Options,TEXT("ArenaCommunity")),ESearchCase::CaseSensitive))
+            ErrorMessage=UArenaInstance::CommunityMismatch;
+    }
+    if(!ErrorMessage.IsEmpty()) {
+#if WITH_EDITOR
+        UE_LOG(LogTemp,Display,TEXT("COMMUNITY_ADMIT result=rejected"));
+#endif
+        return;
+    }
     int32 MaxPlayers=0;
     FString Hash;
     if(FParse::Value(FCommandLine::Get(),TEXT("ArenaMaxPlayers="),MaxPlayers) && MaxPlayers>0 && GetNumPlayers()>=MaxPlayers)
@@ -419,6 +429,9 @@ void AArenaMode::PreLogin(const FString& Options,const FString& Address,const FU
     else if(FParse::Value(FCommandLine::Get(),TEXT("RequireProfileHash="),Hash) &&
         !Hash.Equals(UGameplayStatics::ParseOption(Options,TEXT("ArenaRulesHash")),ESearchCase::IgnoreCase))
         ErrorMessage=TEXT("Profile mismatch. Install the host's rules version and reconnect.");
+#if WITH_EDITOR
+    UE_LOG(LogTemp,Display,TEXT("COMMUNITY_ADMIT result=%s"),ErrorMessage.IsEmpty()?TEXT("accepted"):TEXT("rejected"));
+#endif
 }
 
 void AArenaState::InstallPane()

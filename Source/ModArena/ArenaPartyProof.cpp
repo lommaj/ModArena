@@ -78,10 +78,13 @@ struct FParty
             return;
         }
         const bool Final=Room==4;
+        const bool Matching=FParse::Param(FCommandLine::Get(),TEXT("PartyMatching"));
+        const FString Expected=Final && Matching?TEXT("COMMUNITY_DRIFT"):
+            Final && FParse::Param(FCommandLine::Get(),TEXT("PartyProfiles"))?TEXT("ORBIT"):TEXT("FOUNDRY");
         if(!S.bHumansOnly || !S.BotCards.IsEmpty() || !S.RemoteBots.IsEmpty() || !S.Opponents.IsEmpty())
             return Fail(TEXT("expected humans only"));
         if(S.Layout!=(Final?TEXT("Spillway"):TEXT("PumpHouse")) || S.Playlist!=(Final?TEXT("TDM"):TEXT("DM")) ||
-           S.Rules.Title!=(Final && FParse::Param(FCommandLine::Get(),TEXT("PartyProfiles"))?TEXT("ORBIT"):TEXT("FOUNDRY")) || S.Rules.Goal!=1 || S.TimeLimit!=600 || S.FreeRun)
+           S.Rules.Title!=Expected || (Final && Matching && S.Rules.Speed!=970) || S.Rules.Goal!=1 || S.TimeLimit!=600 || S.FreeRun)
             return Fail(TEXT("options not retained"));
         AArenaPlayer* Cards[3]={};
         for(const auto& Base:S.PlayerArray){
@@ -157,7 +160,15 @@ struct FParty
                         Me.FrontAction(5,1);
                         ++CheckStep;
                     }
-                    if(LastFrame<6){ Me.FrontAction(1,1); Me.FrontAction(2,1); }
+                    if(LastFrame<6){
+                        if(Matching){
+                            Me.FrontAction(6,1);
+                            Me.FrontAction(4,-1);
+                            if(Me.ChoiceCommunity!="Drift") return Fail(TEXT("missing shared selection"));
+                            Me.FrontAction(5,1);
+                        }
+                        Me.FrontAction(1,1); Me.FrontAction(2,1);
+                    }
                     if(Me.ChoiceMode!=1 || Me.ChoiceMap!=1 || Me.GoalChoice!=1)
                         return Fail(TEXT("TDM Spillway selection"));
                     if(FParse::Param(FCommandLine::Get(),TEXT("PartyFilm")) && LastFrame<6){

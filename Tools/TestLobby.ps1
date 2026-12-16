@@ -12,7 +12,7 @@ function Invoke-GameCheck($Tag,$Params,$Checks){
     $s.CreateNoWindow=$true
     $s.RedirectStandardOutput=$true
     $s.WorkingDirectory=$root
-    foreach($argument in (@("$root\ModArena.uproject")+$Params+@('-NoSteam','-nosound','-unattended','-NoSplash','-NoLiveCoding','-nop4','-DisablePlugins=ModelContextProtocol','-ini:EditorPerProjectUserSettings:[/Script/ModelContextProtocol.ModelContextProtocolSettings]:bAutoStartServer=False',"-UserDir=$out\$Tag","-AbsLog=$log"))){
+    foreach($argument in (@("$root\ModArena.uproject")+$Params+@('-NoMessaging','-NoSteam','-nosound','-unattended','-NoSplash','-NoLiveCoding','-nop4','-DisablePlugins=ModelContextProtocol','-ini:EditorPerProjectUserSettings:[/Script/ModelContextProtocol.ModelContextProtocolSettings]:bAutoStartServer=False',"-UserDir=$out\$Tag","-AbsLog=$log"))){
         $s.ArgumentList.Add($argument)
     }
     Write-Output $log

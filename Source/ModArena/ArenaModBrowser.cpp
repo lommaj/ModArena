@@ -241,6 +241,37 @@ static bool PathFor(const FString& Id,FString& Path)
 }
 
 #include "ArenaRecipeStore.inl"
+
+// A replicated FName can have a different spelling on the two machines.
+// Use the actual filename for receipt checks, including on case-sensitive hosts.
+static bool InstalledId(const FString& Id,FString& Actual,FString& Error)
+{
+    Error=TEXT("Missing or unsafe community profile.");
+    if(!SafeId(Id) || IFileManager::Get().IsSymlink(*Folder())) return false;
+    TArray<FString> Files;
+    IFileManager::Get().FindFiles(Files,*(Folder()/(FString(TEXT("*"))+Suffix)),true,false);
+    const FString Wanted=Id+Suffix;
+    for(const FString& File:Files){
+        if(!File.Equals(Wanted,ESearchCase::IgnoreCase)) continue;
+        if(!Actual.IsEmpty()){
+            Error=TEXT("Ambiguous case variants of community profile ")+Id;
+            return false;
+        }
+        Actual=File.Left(Id.Len());
+    }
+    return !Actual.IsEmpty();
+}
+
+static FString PeerPin(const FRevision& Revision)
+{
+    // Unlike the receipt, this binds the reviewed recipe (including exact
+    // metadata and dependencies) and its sorted effective rules, regardless
+    // of download location, installation history or checkout line endings.
+    FString Recipe=Revision.Text.Replace(TEXT("\r\n"),TEXT("\n"));
+    Recipe.ReplaceInline(TEXT("\r"),TEXT("\n"));
+    Recipe.TrimEndInline();
+    return FRevision::Fingerprint(TEXT("ModArena.community.v1\n")+Revision.Rules.Ini+TEXT("\n")+Recipe).ToLower();
+}
 }
 
 void FModBrowser::Refresh()
@@ -431,15 +462,31 @@ void FModBrowser::Remove(const FString& Id)
     Refresh();
 }
 
-bool FModBrowser::Resolve(const FString& Id,FString& Ini,FString& Summary,FString& Error)
+bool FModBrowser::Resolve(const FString& Id,FString& Ini,FString& Summary,FString& Error,FString* OutPin)
 {
+    using namespace CommunityProfiles;
     Ini.Reset();
     Summary.Reset();
-    CommunityProfiles::FRecipe Parsed;
-    if(!CommunityProfiles::Read(Id,Parsed,Error)) return false;
-    Ini=Parsed.Ini;
-    Summary=Parsed.Summary;
+    if(OutPin) OutPin->Reset();
+    FString Actual;
+    if(!InstalledId(Id,Actual,Error)) return false;
+    FRecipe Parsed;
+    if(OutPin){
+        FHistory History;
+        if(!History.Open(Actual,Error) || !History.Exists) return false;
+        *OutPin=PeerPin(History.Current);
+        Parsed=MoveTemp(History.Current.Rules);
+    }else if(!CommunityProfiles::Read(Actual,Parsed,Error)) return false;
+    Ini=MoveTemp(Parsed.Ini);
+    Summary=MoveTemp(Parsed.Summary);
     return true;
+}
+
+FString FModBrowser::NetworkPin(const FString& Id)
+{
+    FString Ini,Summary,Error,Pin;
+    Resolve(Id,Ini,Summary,Error,&Pin);
+    return Pin;
 }
 
 
@@ -515,6 +562,18 @@ bool FModBrowserTest::RunTest(const FString& Parameters)
     TestTrue(TEXT("canonical order and inheritance"),Ini==TEXT("[Arena]\nAirAccel=1.4\nBotDelay=2.2\nFov=106\n")
         TEXT("Friction=6\nGoal=15\nGravity=1.55\nGroundAccel=11\nJumpSpeed=690\nSpeed=970\nSpray=2.25\n") &&
         Summary.Contains(TEXT("foundry@1.0.0 -> community_drift@1.0.0 rules=")));
+    FString Pin;
+    const FString Inherited=Ini;
+    TestTrue(TEXT("same revision supplies inherited rules and pin"),FModBrowser::Resolve(TEXT("DRIFT"),Ini,Summary,Error,&Pin) &&
+        Ini==Inherited && Pin==FModBrowser::NetworkPin(TEXT("drift")));
+    bool ValidPin=Pin.Len()==64;
+    for(TCHAR C:Pin) if(!(C>='0' && C<='9') && !(C>='a' && C<='f')) ValidPin=false;
+    TestTrue(TEXT("lowercase BLAKE3 network pin"),ValidPin);
+    FRevision Dependency;
+    if(TestTrue(TEXT("parse inherited recipe"),Dependency.Init(Fixture,TEXT("local"),0,Error))){
+        Dependency.Rules.Ini.ReplaceInline(TEXT("Fov=106"),TEXT("Fov=107"));
+        TestTrue(TEXT("different inherited settings change the pin"),PeerPin(Dependency)!=Pin);
+    }
     Browser->Stage(Fixture.Replace(TEXT("970"),TEXT("975")));
     Browser->Install();
     Browser->Remove(TEXT("../Drift"));
@@ -522,8 +581,9 @@ bool FModBrowserTest::RunTest(const FString& Parameters)
         Ini.Contains(TEXT("Speed=970\n")));
     if(IFileManager::Get().FileExists(*Path)){
         TestTrue(TEXT("simulate local edit"),FFileHelper::SaveStringToFile(Minimal,*Path));
-        TestFalse(TEXT("reject changed identity"),FModBrowser::Resolve(TEXT("Drift"),Ini,Summary,Error));
-        TestTrue(TEXT("no partial result"),Ini.IsEmpty() && Summary.IsEmpty() && !Error.IsEmpty());
+        TestFalse(TEXT("reject changed identity"),FModBrowser::Resolve(TEXT("Drift"),Ini,Summary,Error,&Pin));
+        TestTrue(TEXT("no partial result"),Pin.IsEmpty() && Ini.IsEmpty() && Summary.IsEmpty() && !Error.IsEmpty() &&
+            FModBrowser::NetworkPin(TEXT("Drift")).IsEmpty());
         TestTrue(TEXT("restore fixture"),FFileHelper::SaveStringToFile(Fixture,*Path,FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM));
     }
     Reloaded.Remove(TEXT("Drift"));
@@ -607,6 +667,32 @@ bool FModBrowserTest::RunTest(const FString& Parameters)
     Browser->Remove(TEXT("Lite"));
     TestTrue(TEXT("all revisions removed"),!Active(3) && !IFileManager::Get().FileExists(*(BasePath+TEXT(".pin"))) &&
         !IFileManager::Get().FileExists(*(BasePath+TEXT(".a"))) && !IFileManager::Get().FileExists(*(BasePath+TEXT(".b"))));
+    TestTrue(TEXT("absent profile has no network pin"),FModBrowser::NetworkPin(TEXT("Lite")).IsEmpty());
+    const FString LF=Minimal.Replace(TEXT(",\"rules\""),TEXT(",\n\"rules\""));
+    const FString CRLF=LF.Replace(TEXT("\n"),TEXT("\r\n"))+TEXT("\r\n");
+    TestTrue(TEXT("local CRLF copy"),FFileHelper::SaveStringToFile(CRLF,*BasePath,FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM));
+    const FString LocalPin=FModBrowser::NetworkPin(TEXT("Lite"));
+    Browser->Remove(TEXT("Lite"));
+    Browser->Stage(LF,Source);
+    Browser->Install();
+    TestTrue(TEXT("local CRLF and downloaded LF match"),LocalPin.Len()==64 && Active(1) &&
+        IFileManager::Get().FileExists(*(BasePath+TEXT(".pin"))) &&
+        LocalPin==FModBrowser::NetworkPin(TEXT("Lite")));
+    Browser->Stage(LF.Replace(TEXT("1.0.0"),TEXT("1.0.1")),Source);
+    Browser->Install();
+    const FString UpdatedPin=FModBrowser::NetworkPin(TEXT("Lite"));
+    TestTrue(TEXT("new version changes pin even with identical settings"),Active(1) && UpdatedPin.Len()==64 && UpdatedPin!=LocalPin);
+    Browser->ReviewPrevious(TEXT("Lite"));
+    Browser->Install();
+    TestTrue(TEXT("rollback restores pin regardless of generation"),Active(1) && FModBrowser::NetworkPin(TEXT("Lite"))==LocalPin);
+    Browser->Remove(TEXT("Lite"));
+    for(const FString& Changed:{LF.Replace(TEXT("Test"),TEXT("Other")),LF.Replace(TEXT("Local"),TEXT("Share"))}){
+        Browser->Stage(Changed,Source);
+        Browser->Install();
+        const FString ChangedPin=FModBrowser::NetworkPin(TEXT("Lite"));
+        TestTrue(TEXT("author and rights are pinned"),Active(1) && ChangedPin.Len()==64 && ChangedPin!=LocalPin);
+        Browser->Remove(TEXT("Lite"));
+    }
     TestTrue(TEXT("bundled profile intact"),FModManifest::Resolve(TEXT("Foundry"),Ini,Summary,Error) &&
         Ini.Contains(TEXT("Speed=820\n")));
     return true;

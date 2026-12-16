@@ -95,7 +95,7 @@ struct MODARENA_API FArenaRules
     UPROPERTY(BlueprintReadOnly) float Spray=2;
     UPROPERTY(BlueprintReadOnly) int32 Goal=12;
     UPROPERTY(BlueprintReadOnly) float BotDelay=2.2f;
-    bool Load(const FString& Profile);
+    bool Load(const FString& Profile,FString* OutCommunityPin=nullptr);
 };
 
 USTRUCT()
@@ -297,7 +297,7 @@ public:
     UFUNCTION(Server,Reliable) void ServerRoomProfileReply(FGuid Request,bool bAvailable);
     FString ChoiceCommunity;
     FGuid RoomCheck;
-    FString ProposedRoom;
+    FString ProposedRoom,ProposedDigest;
     TArray<TWeakObjectPtr<AArenaRunner>> RoomGuests,AwaitingProfiles;
     FTimerHandle RoomCheckExpiry;
     void FinishRoomCheck(bool bAccepted);
@@ -368,6 +368,9 @@ private:
     void BeginLobbyGame();
     void CheckLobby(float Dt);
     void NotifyRosterChange(bool Joined);
+    // Freeze the exact recipe used at world creation for all incoming peers.
+    bool bCommunityRequested=false;
+    FString ActiveCommunityPin;
     bool bReportedWin=false;
     void PublishPhase();
     FArenaLifecycle FlowMachine;

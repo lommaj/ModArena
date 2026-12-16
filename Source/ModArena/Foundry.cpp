@@ -66,7 +66,8 @@ void AArenaMode::BeginPlay()
     Match=GetGameState<AArenaState>();
     FString Profile=UGameplayStatics::ParseOption(OptionsString,TEXT("Profile"));
     if(Profile.IsEmpty() && !FParse::Value(FCommandLine::Get(),TEXT("ArenaMod="),Profile)) Profile=TEXT("Foundry");
-    if(!Match->Rules.Load(Profile)){
+    bCommunityRequested=Profile.StartsWith(TEXT("Community_"));
+    if(!Match->Rules.Load(Profile,&ActiveCommunityPin)){
         Match->Notice=TEXT("Profile unavailable. Using Foundry rules.");
         Match->Rules.Load(TEXT("Foundry"));
     }
@@ -101,6 +102,7 @@ void AArenaMode::BeginPlay()
     bHard=Difficulty=="Hard";
     if(GetNetMode()==NM_Standalone){
         if(auto* Instance=GetGameInstance<UArenaInstance>()){
+            Instance->CheckedCommunity.Reset();
             if(!Difficulty.IsEmpty()) Instance->HardPractice=bHard;
             else bHard=Instance->HardPractice;
         }

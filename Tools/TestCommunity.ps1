@@ -40,7 +40,7 @@ foreach($scenario in 'Drift','Upgrade','Rollback','Remove','Clean'){
     $s.WorkingDirectory=$root
     $s.RedirectStandardOutput=$true
     foreach($arg in @("$root\ModArena.uproject",'/Engine/Maps/Entry?game=/Script/ModArena.ArenaMode?Arena=PumpHouse?Front=Setup',
-        '-game','-MULTIHOME=127.0.0.1','-ini:EditorPerProjectUserSettings:[/Script/ModelContextProtocol.ModelContextProtocolSettings]:bAutoStartServer=False','-LobbyProof','-CommunityProof',"-ProofNonce=$nonce","-CommunityCase=$scenario","-UserDir=$run","-AbsLog=$log",
+        '-game','-NoMessaging','-MULTIHOME=127.0.0.1','-ini:EditorPerProjectUserSettings:[/Script/ModelContextProtocol.ModelContextProtocolSettings]:bAutoStartServer=False','-LobbyProof','-CommunityProof',"-ProofNonce=$nonce","-CommunityCase=$scenario","-UserDir=$run","-AbsLog=$log",
         '-nullrhi','-NoShaderCompile','-UseFixedTimeStep','-FPS=60','-NoLiveCoding','-NoSplash','-unattended','-nosound',
         '-nop4','-NoSteam','-DisablePlugins=ModelContextProtocol')){
         $s.ArgumentList.Add($arg)

@@ -1,0 +1,197 @@
+#requires -Version 7.4
+# Real direct logins on loopback. Each process sees a separate CommunityMods
+# directory. No listing, explicit URL hash, profile download or user install.
+[CmdletBinding()]
+param(
+    [string]$EngineRoot="$HOME\Epic Games\UE_5.9",
+    [ValidateRange(1024,65535)][int]$Port=17891,
+    [ValidateRange(30,300)][int]$TimeoutSeconds=90
+)
+$ErrorActionPreference='Stop'
+$root=Split-Path $PSScriptRoot -Parent
+$editor=(Get-Item -LiteralPath "$EngineRoot\Engine\Binaries\Win64\UnrealEditor-Cmd.exe").FullName
+$binary="$root\Binaries\Win64\UnrealEditor-ModArena.dll"
+$fixture="$root\Mods\Fixtures\Drift.profile.json"
+$base="$root\Mods\Foundry.ini"
+$report=[ordered]@{result='incomplete';host="127.0.0.1:$Port";module=(Get-FileHash -LiteralPath $binary).Hash
+    fixture=(Get-FileHash -LiteralPath $fixture).Hash;foundry=(Get-FileHash -LiteralPath $base).Hash;cases=@()}
+$mismatch="Community rules differ. Select the host's version in Mods and rejoin."
+$unavailable='Community rules unavailable on this host.'
+$body=[IO.File]::ReadAllText($fixture)
+# Change only the recipe version. Even the spelling of every numeric literal
+# and the pinned version of Foundry stay identical.
+$pin=[regex]::new('(?m)^([ \t]*"version"\s*:\s*")1\.0\.0(")')
+$other=$pin.Replace($body,'${1}1.1.0${2}',1)
+$recipe=$other|ConvertFrom-Json
+if($recipe.id -cne 'Drift' -or $recipe.version -cne '1.1.0' -or $recipe.dependencies[0].version -cne '1.0.0' -or
+   $other.Replace('1.1.0','1.0.0') -cne $body){throw 'Expected the Drift 1.0.0 fixture with a Foundry 1.0.0 dependency'}
+if(Get-NetUDPEndpoint -LocalPort $Port -ErrorAction SilentlyContinue){throw "UDP $Port is occupied"}
+$suite="$root\Saved\CommunityAdmission"
+foreach($path in "$root\Saved",$suite){
+    if(!(Test-Path -LiteralPath $path)){New-Item -ItemType Directory -Path $path|Out-Null}
+    $item=Get-Item -LiteralPath $path -Force
+    if(!$item.PSIsContainer -or ($item.Attributes -band [IO.FileAttributes]::ReparsePoint)){throw "Unsafe test path $path"}
+}
+$dir=(New-Item -ItemType Directory -Path "$suite\$(Get-Date -Format yyyyMMdd-HHmmss)-$PID").FullName
+Write-Output "Community admission evidence in $dir"
+
+function Start-CommunityPeer([string]$Name,[ValidateSet('Stock','Other','Missing')][string]$Install,[string]$Profile){
+    $user=(New-Item -ItemType Directory -Path "$dir\$Name").FullName
+    $folder=(New-Item -ItemType Directory -Path "$user\Saved\CommunityMods").FullName
+    $file="$folder\Drift.profile.json"
+    if($Install -eq 'Stock'){[IO.File]::Copy($fixture,$file,$false)}
+    if($Install -eq 'Other'){[IO.File]::WriteAllText($file,$other,[Text.UTF8Encoding]::new($false))}
+    $hash=if($Install -ne 'Missing'){(Get-FileHash -LiteralPath $file).Hash}
+    $url=if($Profile){
+        "/Engine/Maps/Entry?game=/Script/ModArena.ArenaMode?Arena=PumpHouse?Profile=$($Profile)?Mode=DM?Front=Room"
+    }else{$report.host}
+    $options=@("$root\ModArena.uproject",$url,'-MULTIHOME=127.0.0.1','-NoMessaging','-NoSteam','-nullrhi',
+        '-unattended','-NoShaderCompile','-NoLiveCoding','-NoSplash','-nosound','-nop4','-FORCELOGFLUSH',
+        '-DisablePlugins=ModelContextProtocol','-ExecCmds=t.MaxFPS 60',"-UserDir=$user","-AbsLog=$user\Game.log",
+        '-ini:EditorPerProjectUserSettings:[/Script/ModelContextProtocol.ModelContextProtocolSettings]:bAutoStartServer=False')
+    if($Profile){
+        $options+=@('-server',"-port=$Port",'-HumansOnly','-ArenaMaxPlayers=1')
+    }else{
+        # CatalogAdmissionProof only exposes the message restored on Setup.
+        $options+=@('-game','-CommunityJoinProof=Drift','-CatalogAdmissionProof',"-ini:GameUserSettings:[ModArena.Identity]:Display=$Name")
+    }
+    $start=[Diagnostics.ProcessStartInfo]::new($editor)
+    $start.WorkingDirectory=$root
+    $start.UseShellExecute=$false
+    $start.WindowStyle='Hidden'
+    $start.CreateNoWindow=$true
+    $start.RedirectStandardOutput=$true
+    foreach($option in $options){$start.ArgumentList.Add($option)}
+    $child=[Diagnostics.Process]::Start($start)
+    $peer=[pscustomobject]@{Process=$child;Log="$user\Game.log";File=$file;Hash=$hash}
+    $peers.Add($peer)
+    $child.BeginOutputReadLine()
+    $peer
+}
+
+function Read-CommunityLog($Peer){
+    if($Peer.Process.HasExited){throw "Unexpected exit $($Peer.Process.ExitCode). See $($Peer.Log)"}
+    if(!(Test-Path -LiteralPath $Peer.Log)){return ''}
+    $text=[string](Get-Content -LiteralPath $Peer.Log -Raw)
+    if($text -match 'Fatal error|Ensure condition failed|LogTemp: Error:|OutdatedClient|OutdatedServer|NetChecksumMismatch|ROOM travel failed|FRONT live |ROOM dedicated countdown'){
+        throw "Unexpected failure or automatic start. See $($Peer.Log)"
+    }
+    $text
+}
+
+function Stop-CommunityPeer($Peer){
+    $child=$Peer.Process
+    if(!$child.HasExited){$child.Kill($true);$null=$child.WaitForExit(8000)}
+    if(!$child.HasExited){throw "Could not stop owned process $($child.Id)"}
+    $child.Dispose()
+    $null=$peers.Remove($Peer)
+    $actual=if(Test-Path -LiteralPath $Peer.File){(Get-FileHash -LiteralPath $Peer.File).Hash}
+    if($actual -cne $Peer.Hash){throw "Fixture changed in $($Peer.File)"}
+}
+
+function Get-CommunityOffer([string]$Text,[string]$Install){
+    $requests=[regex]::Matches($Text,'LogNet: Login request: ([^\r\n]+)')
+    if(!$requests.Count){return} # Some builds omit the request line.
+    if($requests.Count -ne 1){throw 'Unexpected number of requests for a single connection'}
+    $fields=[regex]::Matches($requests[0].Groups[1].Value,'\?ArenaCommunity=([^?\s]*)')
+    if($Install -eq 'Missing'){
+        if($fields.Count){throw 'Client without Drift sent a community offer'}
+        return
+    }
+    if($fields.Count -ne 1 -or $fields[0].Groups[1].Value -cnotmatch '^[a-f0-9]{64}$'){
+        throw 'Expected one valid Drift offer in the login request'
+    }
+    $fields[0].Groups[1].Value
+}
+
+function Test-CommunityRoom([string]$Name,[string]$Profile,[string]$Install,[System.Collections.IDictionary]$Cases){
+    if(Get-NetUDPEndpoint -LocalPort $Port -ErrorAction SilentlyContinue){throw "UDP $Port is occupied"}
+    $server=Start-CommunityPeer $Name $Install $Profile
+    $timer=[Diagnostics.Stopwatch]::StartNew()
+    do{
+        Start-Sleep -Milliseconds 300
+        $text=Read-CommunityLog $server
+        if($timer.Elapsed.TotalSeconds -gt $TimeoutSeconds){throw "Host timeout. See $($server.Log)"}
+    }until($text.Contains("IpNetDriver listening on port $Port") -and $text.Contains('FRONT stage=Room mode=DM arena=PumpHouse'))
+    $bound=@(Get-NetUDPEndpoint -OwningProcess $server.Process.Id -LocalPort $Port)
+    if($bound.Count -ne 1 -or $bound[0].LocalAddress -ne '127.0.0.1'){throw "Unexpected bind for $Name"}
+    if($Install -eq 'Stock'){
+        if($text -match 'MOD rejected' -or $text -notmatch 'MOD active foundry@1\.0\.0 -> community_drift@1\.0\.0 rules=([a-f0-9]{32})\b'){
+            throw "Host did not load Drift. See $($server.Log)"
+        }
+        $report.rules=$Matches[1]
+    }elseif($text -notmatch 'MOD active foundry@1\.0\.0 rules=[a-f0-9]{32}\b' -or
+        (($text -match 'MOD rejected') -ne ($Profile -eq 'Community_Drift'))){
+        throw "Expected the correct fallback or unmodified Foundry host. See $($server.Log)"
+    }
+    $joined=0
+    foreach($case in $Cases.Keys){
+        $variant=$Cases[$case]
+        $reason=if($Name -eq 'UnavailableHost'){$unavailable}elseif($Name -eq 'DriftHost' -and $variant -ne 'Stock'){$mismatch}
+        $expected=if($reason){'rejected'}else{'accepted'}
+        $offset=$text.Length
+        $client=Start-CommunityPeer $case $variant
+        $timer.Restart()
+        do{
+            Start-Sleep -Milliseconds 250
+            $text=Read-CommunityLog $server
+            $part=$text.Substring($offset)
+            $guest=Read-CommunityLog $client
+            if($timer.Elapsed.TotalSeconds -gt $TimeoutSeconds){throw "Timeout for $case. See $($client.Log) and $($server.Log)"}
+            if($part -match 'COMMUNITY_ADMIT result=(accepted|rejected)' -and $Matches[1] -ne $expected){
+                throw "Unexpected admission for $case. See $($server.Log)"
+            }
+            if($reason){
+                if($guest.Contains('Welcomed by server') -or $part -match 'Join succeeded:|SESSION joined'){throw "$case obtained a seat"}
+                $ready=$part.Contains("LogNet: PreLogin failure: $reason") -and
+                    $guest.Contains("PendingConnectionFailure, ErrorString = $reason") -and
+                    $guest.Contains("CATALOG_NOTICE $reason") -and $guest.Contains('ROOM recovered destination=Setup')
+            }else{
+                if($guest -match 'PendingConnectionFailure|LOCAL disconnect|CATALOG_NOTICE' -or $part.Contains('PreLogin failure:')){
+                    throw "Unexpected refusal for $case. See $($client.Log)"
+                }
+                $ready=$guest -match 'Welcomed by server .*Game: /Script/ModArena\.ArenaMode' -and
+                    $guest.Contains('SESSION geometry PumpHouse targets=0') -and $part.Contains('SESSION joined slot=0 players=1') -and
+                    $part.Contains("LogNet: Join succeeded: $case")
+            }
+        }until($ready -and $part.Contains("COMMUNITY_ADMIT result=$expected"))
+        if(!$reason){
+            ++$joined
+            $sockets=@(Get-NetUDPEndpoint -OwningProcess $client.Process.Id -LocalAddress '127.0.0.1')
+            if(!$sockets.Count){throw "No loopback connection for $case"}
+        }
+        $offer=Get-CommunityOffer $part $variant
+        $report.cases+=[ordered]@{server=$Name;client=$case;install=$variant;sha256=$client.Hash;offer=$offer;result=$expected;notice=$reason}
+        Write-Output "$Name / $case $expected"
+        Stop-CommunityPeer $client
+    }
+    $text=Read-CommunityLog $server
+    if([regex]::Matches($text,'COMMUNITY_ADMIT result=').Count -ne $Cases.Count -or
+       [regex]::Matches($text,'LogNet: PreLogin failure:').Count -ne ($Cases.Count-$joined) -or
+       [regex]::Matches($text,'LogNet: Join succeeded:').Count -ne $joined -or
+       [regex]::Matches($text,'SESSION joined slot=').Count -ne $joined){
+        throw "Unexpected server admission counts. See $($server.Log)"
+    }
+    Stop-CommunityPeer $server
+}
+
+$peers=[Collections.Generic.List[object]]::new()
+try{
+    # The successful login must still get the only seat after both denials.
+    Test-CommunityRoom DriftHost Community_Drift Stock ([ordered]@{Missing='Missing';WrongVersion='Other';Matching='Stock'})
+    Test-CommunityRoom UnavailableHost Community_Drift Missing ([ordered]@{NoRecipe='Missing'})
+    Test-CommunityRoom BaseHost Foundry Missing ([ordered]@{BaseGuest='Stock'})
+    $wrong,$stock,$plain=$report.cases[1,2,4]
+    if(($wrong.offer -and $stock.offer -and $wrong.offer -ceq $stock.offer) -or
+       ($plain.offer -and $stock.offer -and $plain.offer -cne $stock.offer)){throw 'Unexpected version-specific login digests'}
+    if($report.module -ne (Get-FileHash -LiteralPath $binary).Hash -or $report.fixture -ne (Get-FileHash -LiteralPath $fixture).Hash -or
+       $report.foundry -ne (Get-FileHash -LiteralPath $base).Hash){throw 'Editor or source profiles changed during proof'}
+    $report.result='passed'
+}finally{
+    foreach($peer in $peers.ToArray()){
+        try{Stop-CommunityPeer $peer}catch{Write-Warning $_;$report.result='cleanup failed'}
+    }
+    $report|ConvertTo-Json -Depth 5|Set-Content -LiteralPath "$dir\report.json"
+}
+if($report.result -ne 'passed'){throw "Cleanup failed. See $dir"}
+Write-Output "PASS Drift matching, missing, wrong-version, missing-host and base-room admission. See $dir\report.json"

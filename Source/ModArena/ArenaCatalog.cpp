@@ -1,6 +1,10 @@
 #include "ArenaCatalog.h"
 #include "ArenaMode.h"
 #include "ArenaIdentity.h"
+#include "ArenaInstance.h"
+#include "ArenaModBrowser.h"
+#include "Engine/Engine.h"
+#include "Engine/PendingNetGame.h"
 #include "Conversion/SaltRun.h"
 #include "Conversion/RelayMode.h"
 #include "Kismet/GameplayStatics.h"
@@ -206,7 +210,31 @@ void CheckPeer(const FString& Options,FString& Error,const FString& Pack)
 
 FString UArenaLocalPlayer::GetGameLoginOptions() const
 {
-    return ArenaCatalog::Login()+ArenaIdentity::LoginOptions();
+    FString Options=ArenaCatalog::Login()+ArenaIdentity::LoginOptions();
+    // Only advertise the selected rules. On server travel, a checked room
+    // proposal can also supply the ID. Never read an arbitrary peer's path.
+    FString Selected;
+    if(const auto* G=Cast<UArenaInstance>(GetGameInstance())){
+        Selected=G->LobbyProfile;
+        const auto* Context=G->GetWorldContext();
+        if(Context && Context->PendingNetGame){
+            const auto* Next=Context->PendingNetGame->URL.GetOption(TEXT("Profile="),nullptr);
+            if(Next){
+                const FString Profile(Next);
+                if(!G->CheckedCommunity.IsEmpty() && Profile==TEXT("Community_")+G->CheckedCommunity)
+                    Selected=G->CheckedCommunity;
+                else if(Profile!=TEXT("Community_")+Selected) Selected.Reset();
+            }
+        }
+    }
+#if WITH_EDITOR
+    FParse::Value(FCommandLine::Get(),TEXT("CommunityJoinProof="),Selected);
+#endif
+    if(!Selected.IsEmpty()){
+        const auto Pin=FModBrowser::NetworkPin(Selected);
+        if(!Pin.IsEmpty()) Options+=TEXT("?ArenaCommunity=")+Pin;
+    }
+    return Options;
 }
 
 #if WITH_DEV_AUTOMATION_TESTS
