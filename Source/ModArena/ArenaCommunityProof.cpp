@@ -40,7 +40,7 @@ static bool Isolated(bool ExpectDrift)
 }
 
 enum class EStage { Boot, Browse, Select, Activate, Switch, Toggle, Setup, Launch, Play, Run,
-    Menu, Leave, Return, Reopen, Remove, CheckRemoved, Back, Clear, Restore, Done };
+    Menu, Leave, Return, Reopen, Remove, CheckRemoved, Back, Clear, Restore, Review, NextPage, Canceled, Approve, Installed, Rollback, Done };
 
 void Check(AArenaState& S,float Dt)
 {
@@ -87,7 +87,7 @@ void Check(AArenaState& S,float Dt)
     case EStage::Boot:
         if(World->GetNetMode()!=NM_Standalone || !S.bLobbyOpen ||
             !FParse::Value(FCommandLine::Get(),TEXT("CommunityCase="),Scenario) ||
-            (Scenario!="Drift" && Scenario!="Remove" && Scenario!="Clean") || !Isolated(Scenario!="Clean"))
+            (Scenario!="Drift" && Scenario!="Upgrade" && Scenario!="Rollback" && Scenario!="Remove" && Scenario!="Clean") || !Isolated(Scenario!="Clean"))
             return Fail(TEXT("unsafe directory or unexpected fixture"));
         if(!P->bFrontFocus || Age<.35f) return;
         Base=Scenario=="Clean";
@@ -106,6 +106,43 @@ void Check(AArenaState& S,float Dt)
         break;
     case EStage::Select:
         if(!OneFixture() || P->ModIndex!=6) return Fail(TEXT("browse Drift"));
+        if(Scenario=="Upgrade") Stage=EStage::Review;
+        else if(Scenario=="Rollback") Stage=EStage::Rollback;
+        else Key(EKeys::Down,EStage::Activate);
+        break;
+    case EStage::Review:
+    case EStage::Canceled:{
+        if(!OneFixture() || !Isolated(true) || P->ModBrowser->Versions.FindRef(TEXT("Drift"))!="1.0.0")
+            return Fail(TEXT("unconfirmed upgrade changed current plan"));
+        FString Text;
+        if(!FFileHelper::LoadFileToString(Text,*(FPaths::ProjectDir()/TEXT("Mods/Fixtures/Drift.profile.json"))))
+            return Fail(TEXT("read recipe"));
+        const int32 Pin=Text.Find(TEXT("1.0.0"));
+        if(Pin==INDEX_NONE) return Fail(TEXT("fixture version"));
+        Text[Pin+2]='1';
+        Text.ReplaceInline(TEXT("970"),TEXT("1010"));
+        P->ModBrowser->StageTestRecipe(Text);
+        if(!P->ModBrowser->Updating || P->ModBrowser->PendingId!="Drift" ||
+            !P->ModBrowser->Details.Contains(TEXT("Speed=1010"))) return Fail(TEXT("upgrade review"));
+        Key(Stage==EStage::Review?EKeys::Right:EKeys::Down,Stage==EStage::Review?EStage::NextPage:EStage::Approve);
+        break;}
+    case EStage::NextPage:
+        if(Scenario=="Rollback"){Key(EKeys::Down,EStage::Approve);break;}
+        if(!P->ModBrowser || P->ModBrowser->Page!=1) return Fail(TEXT("review navigation"));
+        Key(EKeys::Escape,EStage::Canceled); break;
+    case EStage::Rollback:
+        if(!OneFixture() || P->ModBrowser->Versions.FindRef(TEXT("Drift"))!="1.1.0" ||
+           P->ModBrowser->Previous.FindRef(TEXT("Drift"))!="1.0.0") return Fail(TEXT("persisted upgrade"));
+        if(P->FrontRow<5){Key(EKeys::Down,EStage::Rollback);break;}
+        Key(EKeys::Enter,EStage::NextPage); break;
+    case EStage::Approve:
+        if(P->FrontRow!=1 || !P->ModBrowser || P->ModBrowser->PendingId!="Drift" ||
+            P->ModBrowser->RollingBack!=(Scenario=="Rollback")) return Fail(TEXT("review confirmation"));
+        Key(EKeys::Enter,EStage::Installed); break;
+    case EStage::Installed:
+        if(!OneFixture() || P->ModIndex!=6 || P->FrontRow!=0 ||
+            P->ModBrowser->Versions.FindRef(TEXT("Drift"))!=(Scenario=="Upgrade"?TEXT("1.1.0"):TEXT("1.0.0")))
+            return Fail(TEXT("installation"));
         Key(EKeys::Down,EStage::Activate); break;
     case EStage::Activate:
         if(P->FrontRow!=1) return Fail(TEXT("use profile row"));
@@ -131,7 +168,7 @@ void Check(AArenaState& S,float Dt)
     case EStage::Run:{
         const auto& R=S.Rules;
         const auto* Move=P->GetCharacterMovement();
-        const float Speed=Base?820.f:970.f,Gravity=Base?2.05f:1.55f;
+        const float Speed=Base?820.f:Scenario=="Upgrade"?1010.f:970.f,Gravity=Base?2.05f:1.55f;
         const double Actual=P->GetVelocity().Size2D();
         if(R.Title!=(Base?TEXT("FOUNDRY"):TEXT("COMMUNITY_DRIFT")) || R.Goal!=(Base?12:15) ||
            R.Speed!=Speed || R.Gravity!=Gravity || R.JumpSpeed!=690 || R.Switches!=(Base?0:1) || R.Digest.IsEmpty() ||
@@ -159,7 +196,7 @@ void Check(AArenaState& S,float Dt)
         Key(EKeys::M,EStage::Reopen); break;
     case EStage::Reopen:
         if(!OneFixture() || P->ModIndex!=6) return Fail(TEXT("lost selection"));
-        if(Scenario=="Drift") return Pass();
+        if(Scenario!="Remove") return Pass();
         Key(EKeys::Down,EStage::Remove); break;
     case EStage::Remove:
         if(!OneFixture() || P->ModIndex!=6 || G->LobbyProfile!="Drift") return Fail(TEXT("wrong removal target"));

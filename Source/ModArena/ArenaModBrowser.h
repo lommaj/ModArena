@@ -9,16 +9,25 @@ struct MODARENA_API FModBrowser : public TSharedFromThis<FModBrowser>
     TArray<FString> Installed;
     FString Message;
     FString PendingId;
-    bool Busy=false;
+    bool Busy=false,ReviewReady=true;
+    TMap<FString,FString> Versions,Previous;
+    TArray<FString> Details;
+    int32 Page=0;
+    bool Updating=false,RollingBack=false;
+    void ReviewPrevious(const FString& Id);
+    void Cancel();
     void Refresh();
     void Fetch(const FString& Url);
     void Install();
     void Remove(const FString& Id);
+#if WITH_EDITOR
+    void StageTestRecipe(const FString& Text){ Stage(Text,TEXT("https://github.com/example/rules")); }
+#endif
     static bool Resolve(const FString& Id,FString& Ini,FString& Summary,FString& Error);
 
 private:
-    FString PendingRecipe;
-    void Stage(const FString& Recipe);
+    FString PendingRecipe,Source,Plan,Expected;
+    void Stage(const FString& Recipe,const FString& Origin=TEXT("local"),bool Rollback=false);
 #if WITH_DEV_AUTOMATION_TESTS
     friend class FModBrowserTest;
 #endif

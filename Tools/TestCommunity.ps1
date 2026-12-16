@@ -31,7 +31,7 @@ $sentinel=Join-Path $run 'Saved\CommunityMods\Proof.sentinel'
 [IO.File]::WriteAllText($sentinel,$nonce,[Text.UTF8Encoding]::new($false))
 Write-Output "Disposable profile and logs in $run"
 $digests=@{}
-foreach($scenario in 'Drift','Remove','Clean'){
+foreach($scenario in 'Drift','Upgrade','Rollback','Remove','Clean'){
     $log=Join-Path $run "$scenario.log"
     $s=[Diagnostics.ProcessStartInfo]::new($editor)
     $s.UseShellExecute=$false
@@ -40,7 +40,7 @@ foreach($scenario in 'Drift','Remove','Clean'){
     $s.WorkingDirectory=$root
     $s.RedirectStandardOutput=$true
     foreach($arg in @("$root\ModArena.uproject",'/Engine/Maps/Entry?game=/Script/ModArena.ArenaMode?Arena=PumpHouse?Front=Setup',
-        '-game','-LobbyProof','-CommunityProof',"-ProofNonce=$nonce","-CommunityCase=$scenario","-UserDir=$run","-AbsLog=$log",
+        '-game','-MULTIHOME=127.0.0.1','-ini:EditorPerProjectUserSettings:[/Script/ModelContextProtocol.ModelContextProtocolSettings]:bAutoStartServer=False','-LobbyProof','-CommunityProof',"-ProofNonce=$nonce","-CommunityCase=$scenario","-UserDir=$run","-AbsLog=$log",
         '-nullrhi','-NoShaderCompile','-UseFixedTimeStep','-FPS=60','-NoLiveCoding','-NoSplash','-unattended','-nosound',
         '-nop4','-NoSteam','-DisablePlugins=ModelContextProtocol')){
         $s.ArgumentList.Add($arg)
@@ -62,19 +62,22 @@ foreach($scenario in 'Drift','Remove','Clean'){
         throw "Failed $scenario. See $log"
     }
     if($scenario -eq 'Remove' -and $t -notmatch 'COMMUNITY removed Drift via Mods'){throw 'UI removal missing'}
-    if($scenario -ne 'Clean' -and $t -notmatch 'community_drift@1\.0\.0 rules='){throw 'Drift did not resolve'}
-    $ids=switch($scenario){'Drift'{'COMMUNITY_DRIFT'}'Remove'{'COMMUNITY_DRIFT';'FOUNDRY'}'Clean'{'FOUNDRY'}}
+    if($scenario -eq 'Upgrade' -and $t -notmatch 'community_drift@1\.1\.0 rules='){throw 'Upgrade did not resolve'}
+    if($scenario -notin 'Clean','Upgrade' -and $t -notmatch 'community_drift@1\.0\.0 rules='){throw 'Drift did not resolve'}
+    $ids=switch($scenario){'Drift'{'COMMUNITY_DRIFT'}'Upgrade'{'COMMUNITY_DRIFT'}'Rollback'{'COMMUNITY_DRIFT'}'Remove'{'COMMUNITY_DRIFT';'FOUNDRY'}'Clean'{'FOUNDRY'}}
     foreach($id in $ids){
         if($t -notmatch "COMMUNITY live id=$id .*?digest=([0-9a-f]{32})"){throw "$id missing in $scenario"}
+        if($scenario -eq 'Upgrade'){$id='Upgraded'}
         if($digests.ContainsKey($id) -and $digests[$id] -ne $Matches[1]){throw "Different digest after restart for $id"}
         $digests[$id]=$Matches[1]
     }
     if([IO.File]::ReadAllText($sentinel) -cne $nonce -or (Get-FileHash -LiteralPath $base).Hash -ne $baseline -or
        (Get-FileHash -LiteralPath $fixture).Hash -ne $expected){throw 'Unexpected change to sentinel or built-in data'}
-    if($scenario -eq 'Drift'){
+    if($scenario -in 'Drift','Upgrade','Rollback'){
         if((Get-FileHash -LiteralPath $copy).Hash -ne $expected){throw 'Fixture changed while active'}
     }elseif(Test-Path -LiteralPath $copy){throw 'Removed fixture still present'}
     Select-String -LiteralPath $log -Pattern 'COMMUNITY live|COMMUNITY passed|COMMUNITY removed'|ForEach-Object Line
 }
+if(!$digests.Upgraded -or $digests.Upgraded -eq $digests.COMMUNITY_DRIFT){throw 'Upgrade must change gameplay'}
 if($digests.FOUNDRY -eq $digests.COMMUNITY_DRIFT){throw 'Expected distinct profile digests'}
-Write-Output 'Passed community profile travel, relaunch and removal.'
+Write-Output 'Passed community profile travel, cancel, upgrade, relaunch, rollback and removal.'

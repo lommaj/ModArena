@@ -16,7 +16,7 @@ namespace ArenaFront
 enum EAction { Start,Mode,Arena,Profile,Score,Clock,Switches,Mods,Host,Join,Free,Lab,Settings,Quit,Back,Leave,
     Ready,Port,Connect,Container,Address,Paste,Identity,Alias,Preference,Look,Pick,Enable,Disable,Import,Install,Remove,
     RoomMode,RoomMap,ApplyRoom,CancelRoom,RoomBots,EndMatch,Reopen,RoomProfile,VoteYes=44,VoteNo,Bit=40,Setting=50,
-    TurnKit=70,KitView,KitTeam,ApplyKit,DefaultKit };
+    TurnKit=70,KitView,KitTeam,ApplyKit,DefaultKit,RestoreMod,ReviewPage };
 // A local host is bound to loopback. PrivateClient starts a client-only session
 // with an OS-selected adapter so that another PC on the LAN is reachable.
 static FString PendingLAN;
@@ -194,12 +194,31 @@ TArray<FOption> Rows(const AArenaRunner* H)
         Add(DefaultKit,TEXT("Restore defaults"));
         Add(Back,TEXT("Cancel"),TEXT("ESC")); break;}
     case 6:
+        if(B && B->Busy){
+            Add(Back,TEXT("Cancel download"),TEXT("ESC"));
+            break;
+        }
+        if(B && !B->PendingId.IsEmpty()){
+            if(!B->ReviewReady){
+                Add(ReviewPage,TEXT("Review changes"),TEXT("ENTER"));
+                Add(Back,TEXT("Cancel"),TEXT("ESC"));
+                break;
+            }
+            const int Count=FMath::DivideAndRoundUp(B->Details.Num(),16);
+            Add(ReviewPage,TEXT("Review details"),FString::Printf(TEXT("%d / %d"),B->Page+1,Count),true);
+            Add(Install,B->RollingBack?TEXT("Restore version"):B->Updating?TEXT("Upgrade"):TEXT("Install"),B->PendingId);
+            Add(Back,TEXT("Cancel"),TEXT("ESC"));
+            break;
+        }
         Add(Pick,TEXT("Browse"),H->ModIndex<6?FString(Names[3+H->ModIndex]):Community(H),true);
         Add(Enable,TEXT("Use selected mod"));
         Add(Disable,TEXT("Restore base game"));
         Add(Import,TEXT("Paste GitHub link"),TEXT("CTRL + V"));
-        if(B && !B->PendingId.IsEmpty()) Add(Install,TEXT("Install"),B->PendingId);
-        if(H->ModIndex>=6) Add(Remove,TEXT("Remove local profile"),Community(H));
+        if(H->ModIndex>=6){
+            const FString Current=Community(H);
+            Add(Remove,TEXT("Remove local profile"),Current);
+            if(B && B->Previous.Contains(Current)) Add(RestoreMod,TEXT("Review rollback"),TEXT("v")+B->Previous[Current]);
+        }
         Add(Back,TEXT("Back"),TEXT("ESC")); break;
     }
     return Out;
@@ -359,6 +378,10 @@ void AArenaRunner::FrontAction(int Row,int Direction)
     case Settings: OpenFrontPage(1); break;
     case Quit: SelectMenu(15); break;
     case Back:
+        if(FrontPage==6 && ModBrowser){
+            if(!ModBrowser->PendingId.IsEmpty()){ModBrowser->Cancel();FrontRow=0;break;}
+            ModBrowser.Reset();
+        }
         if(FrontPage==9) OpenFrontPage(4);
         else if(FrontPage==3 || FrontPage==8){ bMenu=false; SetFrontFocus(false); }
         else OpenFrontPage(FrontPage==7?1:bMenu?3:0);
@@ -392,9 +415,18 @@ void AArenaRunner::FrontAction(int Row,int Direction)
     case Import:{
         FString Link; FPlatformApplicationMisc::ClipboardPaste(Link);
         ModBrowser->Fetch(Link.TrimStartAndEnd()); break;}
-    case Install:
+    case ReviewPage:{
+        if(!ModBrowser->ReviewReady){ModBrowser->ReviewReady=true;FrontRow=0;break;}
+        const int Count=FMath::Max(1,FMath::DivideAndRoundUp(ModBrowser->Details.Num(),16));
+        ModBrowser->Page=(ModBrowser->Page+Direction+Count)%Count; break;}
+    case RestoreMod:
+        ModBrowser->ReviewPrevious(Community(this)); FrontRow=0; break;
+    case Install:{
+        const FString Id=ModBrowser->PendingId;
         ModBrowser->Install();
-        ModIndex=FMath::Clamp(ModIndex,0,5+ModBrowser->Installed.Num()); break;
+        const int Selected=ModBrowser->Installed.IndexOfByKey(Id);
+        ModIndex=Selected==INDEX_NONE?0:6+Selected;
+        FrontRow=0; break;}
     case Remove:{
         const FString Id=Community(this);
         ModBrowser->Remove(Id);
@@ -527,6 +559,20 @@ void AArenaHUD::DrawLobby(AArenaRunner* H,const AArenaState* S)
         Text(TEXT("UP / DOWN   Navigate        LEFT / RIGHT   Adjust        ENTER   Select"),88,738,16,615,White);
         return;
     }
+    if(H->FrontPage==6 && H->ModBrowser && !H->ModBrowser->PendingId.IsEmpty()){
+        const auto& B=*H->ModBrowser;
+        Box(784,32,566,739,FLinearColor(.004f,.011f,.017f,.97f));
+        Box(784,32,566,4,Mint);
+        Text(B.RollingBack?TEXT("RESTORE  /  RULES"):B.Updating?TEXT("UPGRADE  /  RULES"):TEXT("INSTALL  /  RULES"),810,77,17,510,Mint);
+        Text(B.PendingId,810,126,39,513,White);
+        for(int I=0;I<16;++I){
+            const int Index=16*B.Page+I;
+            if(B.Details.IsValidIndex(Index)) Text(B.Details[Index],810,182+I*32,19,514,White);
+        }
+        Text(TEXT("Numeric settings only. No executable code."),810,724,18,514,Mint);
+        Text(TEXT("LEFT / RIGHT   Review pages       ESC   Cancel"),88,734,17,619,Muted);
+        return;
+    }
     const int ModeIndex=H->FrontPage==6 && H->ModIndex<6?H->ModIndex+3:H->ChoiceMode;
     const bool Active=!S->bLobbyOpen || H->FrontPage==4;
     Box(784,181,566,241,FLinearColor(.004f,.011f,.017f,.90f));
@@ -536,6 +582,7 @@ void AArenaHUD::DrawLobby(AArenaRunner* H,const AArenaState* S)
         Active?TEXT("CURRENT MATCH"):ModeIndex>=3?TEXT("MOD ACTIVE"):TEXT("BASE GAME"),810,218,17,480,Mint);
     Text(Custom?Community(H):Active?S->Playlist:FString(Names[ModeIndex]),808,269,43,516,White);
     FString Detail=Custom?FString(TEXT("Select this profile to use it in the base game.")):FString(Info[ModeIndex]);
+    if(Custom && H->ModBrowser) Detail=TEXT("Version ")+H->ModBrowser->Versions.FindRef(Community(H))+TEXT("   /   Base game rules");
     if(H->FrontPage==4){
         const FString Unit=S->Playlist=="CTF"?TEXT("captures"):S->Rules.Title=="SURGE"?TEXT("points"):TEXT("frags");
         const FString Time=S->TimeLimit?FString::Printf(TEXT("%d:%02d"),S->TimeLimit/60,S->TimeLimit%60):TEXT("Untimed");

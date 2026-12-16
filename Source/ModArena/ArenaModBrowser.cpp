@@ -10,9 +10,11 @@
 #include "Misc/SecureHash.h"
 #include "Serialization/JsonReader.h"
 #include "Serialization/JsonSerializer.h"
+#include "Hash/Blake3.h"
+#include "HAL/CriticalSection.h"
+#include "Misc/ScopeExit.h"
 #if WITH_DEV_AUTOMATION_TESTS
 #include "Misc/AutomationTest.h"
-#include "Misc/ScopeExit.h"
 #endif
 
 namespace CommunityProfiles
@@ -238,58 +240,112 @@ static bool PathFor(const FString& Id,FString& Path)
     return !IFileManager::Get().IsSymlink(*Path);
 }
 
-static bool Read(const FString& Id,FRecipe& Parsed,FString& Error)
-{
-    Error=TEXT("Missing or unsafe community profile.");
-    FString Path,Text;
-    if(!PathFor(Id,Path)) return false;
-    TUniquePtr<FArchive> File(IFileManager::Get().CreateFileReader(*Path,FILEREAD_Silent));
-    if(!File || File->TotalSize()<1 || File->TotalSize()>MaxBytes) return false;
-    FBody Data;
-    Data.Bytes.SetNumUninitialized(int32(File->TotalSize()));
-    File->Serialize(Data.Bytes.GetData(),Data.Bytes.Num());
-    if(File->IsError() || !Data.Decode(Text) || !Parsed.Parse(Text,Error)) return false;
-    if(!Parsed.Id.Equals(Id,ESearchCase::IgnoreCase)){
-        Error=TEXT("Recipe ID does not match its filename.");
-        return false;
-    }
-    return true;
-}
+#include "ArenaRecipeStore.inl"
 }
 
 void FModBrowser::Refresh()
 {
     using namespace CommunityProfiles;
     Installed.Reset();
+    Versions.Reset();
+    Previous.Reset();
     if(IFileManager::Get().IsSymlink(*Folder())) return;
     TArray<FString> Files;
     IFileManager::Get().FindFiles(Files,*(Folder()/(FString(TEXT("*"))+Suffix)),true,false);
     Files.Sort();
     for(const auto& File:Files){
         const FString Id=File.LeftChop(UE_ARRAY_COUNT(Suffix)-1);
-        FRecipe Parsed;
+        FHistory H;
         FString Error;
-        if(Read(Id,Parsed,Error)) Installed.Add(Parsed.Id);
+        if(H.Open(Id,Error) && H.Exists){
+            const auto& Choice=H.Current.Rules;
+            Installed.Add(Choice.Id);
+            Versions.Add(Choice.Id,Choice.Pin);
+            if(!H.Prior.Hash.IsEmpty()) Previous.Add(Choice.Id,H.Prior.Rules.Pin);
+        }
     }
 }
 
-void FModBrowser::Stage(const FString& Recipe)
+void FModBrowser::Cancel()
 {
+    Details.Reset();
     PendingId.Reset();
     PendingRecipe.Reset();
-    CommunityProfiles::FRecipe Parsed;
+    Expected.Reset();
+    Plan.Reset();
+    Source.Reset();
+    Message.Reset();
+    Updating=RollingBack=false;
+    ReviewReady=true;
+    Page=0;
+}
+
+void FModBrowser::ReviewPrevious(const FString& Id)
+{
+    if(Busy) return;
+    Cancel();
+    CommunityProfiles::FHistory H;
+    if(H.Open(Id,Message) && !H.Prior.Hash.IsEmpty()) Stage(H.Prior.Text,H.Prior.Origin,true);
+    else Message=TEXT("No previous version available.");
+}
+
+void FModBrowser::Stage(const FString& Recipe,const FString& Origin,bool Rollback)
+{
+    using namespace CommunityProfiles;
+    Cancel();
+    FRecipe Parsed;
     if(!Parsed.Parse(Recipe,Message)) return;
+    FHistory H;
+    if(!H.Open(Parsed.Id,Message)) return;
+    if(H.Exists){
+        if(!H.Current.Rules.Id.Equals(Parsed.Id,ESearchCase::CaseSensitive)){
+            Message=TEXT("Profile name conflicts with the installed spelling."); return;
+        }
+        if(!Rollback && !Newer(Parsed.Pin,H.Current.Rules.Pin)){
+            Message=TEXT("Already installed. Only a higher version can replace it."); return;
+        }
+    }
+    FRevision Review;
+    if(!Review.Init(Recipe,Origin,H.Exists?H.Current.Serial+1:0,Message)) return;
+    if(Rollback && Review.Hash!=H.Prior.Hash){
+        Message=TEXT("Dependency changed. Cannot restore this version.");return;
+    }
+    Expected=H.Current.Stamp();
+    Source=Origin;
+    Plan=Review.Hash;
     PendingId=Parsed.Id;
     PendingRecipe=Recipe;
+    Updating=H.Exists;
+    RollingBack=Rollback;
     Message=FString::Printf(TEXT("%s  v%s  by %s  |  %s"),*Parsed.Id,*Parsed.Pin,*Parsed.Author,*Parsed.Rights);
+    auto Add=[&](FString Line){
+        while(Line.Len()>48){
+            int32 Count=48;
+            if(Line[47]>=0xd800 && Line[47]<=0xdbff) --Count;
+            Details.Add(Line.Left(Count));
+            Line.RightChopInline(Count);
+        }
+        Details.Add(Line);
+    };
+    Add(Updating?TEXT("v")+H.Current.Rules.Pin+TEXT("   >   v")+Parsed.Pin:TEXT("Version ")+Parsed.Pin);
+    Add(TEXT("Author   /   ")+Parsed.Author);
+    Add(TEXT("From   /   ")+Origin);
+    Add(TEXT("Rights   /   ")+Parsed.Rights);
+    Add(Parsed.Summary.StartsWith(TEXT("foundry@"))?TEXT("Requires Foundry 1.0.0"):TEXT("No dependencies"));
+    Add(TEXT("Pinned plan   /   BLAKE3"));
+    Add(Plan.Left(32));
+    Add(Plan.Mid(32));
+    Add(TEXT("Effective match settings"));
+    TArray<FString> Settings;
+    Parsed.Ini.ParseIntoArrayLines(Settings);
+    for(int32 I=1;I<Settings.Num();++I) Add(Settings[I]);
 }
 
 void FModBrowser::Fetch(const FString& Url)
 {
     using namespace CommunityProfiles;
     if(Busy) return;
-    PendingId.Reset();
-    PendingRecipe.Reset();
+    Cancel();
     FString Raw;
     if(!RawUrl(Url,Raw)){
         Message=TEXT("Paste a public https://github.com/owner/repo link or a GitHub blob JSON link.");
@@ -308,7 +364,7 @@ void FModBrowser::Fetch(const FString& Url)
         return;
     }
     TWeakPtr<FModBrowser> Weak=AsShared();
-    Request->OnProcessRequestComplete().BindLambda([Weak,Buffer,Raw](FHttpRequestPtr,FHttpResponsePtr Response,bool Ok){
+    Request->OnProcessRequestComplete().BindLambda([Weak,Buffer,Raw,Origin=Url.TrimStartAndEnd()](FHttpRequestPtr,FHttpResponsePtr Response,bool Ok){
         auto Browser=Weak.Pin();
         if(!Browser) return;
         Browser->Busy=false;
@@ -317,7 +373,11 @@ void FModBrowser::Fetch(const FString& Url)
         else if(!Ok || !Response || Response->GetResponseCode()!=200 || Response->GetEffectiveURL()!=Raw)
             Browser->Message=TEXT("Cannot read a public recipe. Check the JSON link or repository root modarena.json.");
         else if(!Buffer->Decode(Text)) Browser->Message=TEXT("Expected a UTF-8 JSON recipe.");
-        else Browser->Stage(Text);
+        else {
+            Browser->Stage(Text,Origin);
+            // A response must never turn a pending click into consent.
+            Browser->ReviewReady=false;
+        }
     });
     Busy=true;
     Message=TEXT("Checking public rules recipe...");
@@ -330,40 +390,44 @@ void FModBrowser::Fetch(const FString& Url)
 void FModBrowser::Install()
 {
     using namespace CommunityProfiles;
-    if(Busy || PendingId.IsEmpty()) return;
-    FRecipe Parsed;
-    FString Path;
-    if(!Parsed.Parse(PendingRecipe,Message) || Parsed.Id!=PendingId || !PathFor(PendingId,Path)){
-        PendingId.Reset();
-        PendingRecipe.Reset();
-        Message=TEXT("Cannot install this recipe. Check its ID and user folder.");
+    if(Busy || !ReviewReady || PendingId.IsEmpty()) return;
+    FSystemWideCriticalSection Writer(TEXT("ModArenaCommunityWriter"));
+    if(!Writer.IsValid()){Message=TEXT("Another install is in progress. Try again.");return;}
+    FHistory H;
+    FRevision Next;
+    FString Error;
+    const FString Id=PendingId;
+    if(!H.Open(Id,Error) || H.Current.Stamp()!=Expected ||
+        !Next.Init(PendingRecipe,Source,H.Exists?H.Current.Serial+1:0,Error) ||
+        Next.Hash!=Plan || Next.Rules.Id!=Id ||
+        (RollingBack && (H.Prior.Text!=PendingRecipe || H.Prior.Origin!=Source))){
+        Cancel();
+        Message=TEXT("The reviewed plan changed. Review it again.");
         return;
     }
-    auto& Files=IFileManager::Get();
-    if(Files.FileExists(*Path)){
-        Message=TEXT("This ID is already installed. Remove it before replacing it.");
-        return;
-    }
-    if(!Files.MakeDirectory(*Folder(),true) || !FFileHelper::SaveStringToFile(PendingRecipe,*Path,
-        FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM,&Files,FILEWRITE_NoReplaceExisting)){
-        Message=TEXT("Cannot create the local rules file.");
-        return;
-    }
-    Message=TEXT("Installed ")+PendingId;
-    PendingRecipe.Reset();
-    PendingId.Reset();
+    bool Ok=Publish(H,Next);
+    Cancel();
     Refresh();
+    Message=Ok?TEXT("Installed ")+Id+TEXT("  v")+Next.Rules.Pin:TEXT("Could not activate the reviewed version.");
 }
 
 void FModBrowser::Remove(const FString& Id)
 {
     if(Busy) return;
-    FString Path;
-    if(!CommunityProfiles::PathFor(Id,Path) || !IFileManager::Get().Delete(*Path,true,false,true)){
-        Message=TEXT("Cannot remove this community profile.");
+    Cancel();
+    CommunityProfiles::FHistory H;
+    FSystemWideCriticalSection Writer(TEXT("ModArenaCommunityWriter"));
+    if(!Writer.IsValid()){Message=TEXT("Another install is in progress. Try again.");return;}
+    if(!H.Open(Id,Message) || !H.Exists){
+        Message=TEXT("Cannot remove an unverified profile.");
         return;
     }
-    Message=TEXT("Removed ")+Id;
+    auto& Files=IFileManager::Get();
+    // The discovery file is the commit point. A locked file must leave
+    // all active data intact. Stray receipts cannot reactivate a profile.
+    const bool Ok=Files.Delete(*H.Path,true,false,true);
+    if(Ok) for(int32 I=2;I>=0;--I) Files.Delete(*H.Slot(I),false,false,true);
+    Message=Ok?TEXT("Removed ")+Id:TEXT("Cannot remove this community profile.");
     Refresh();
 }
 
@@ -460,10 +524,89 @@ bool FModBrowserTest::RunTest(const FString& Parameters)
         TestTrue(TEXT("simulate local edit"),FFileHelper::SaveStringToFile(Minimal,*Path));
         TestFalse(TEXT("reject changed identity"),FModBrowser::Resolve(TEXT("Drift"),Ini,Summary,Error));
         TestTrue(TEXT("no partial result"),Ini.IsEmpty() && Summary.IsEmpty() && !Error.IsEmpty());
+        TestTrue(TEXT("restore fixture"),FFileHelper::SaveStringToFile(Fixture,*Path,FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM));
     }
     Reloaded.Remove(TEXT("Drift"));
     TestTrue(TEXT("removal persists"),!IFileManager::Get().FileExists(*Path) && Reloaded.Installed.IsEmpty() &&
         !FModManifest::Resolve(TEXT("Community_Drift"),Ini,Summary,Error));
+    const FString V2=Minimal.Replace(TEXT("1.0.0"),TEXT("1.1.0")).Replace(TEXT("\"Goal\":1"),TEXT("\"Goal\":2"));
+    const FString V3=Minimal.Replace(TEXT("1.0.0"),TEXT("1.10.0")).Replace(TEXT("\"Goal\":1"),TEXT("\"Goal\":3"));
+    const FString Source=TEXT("https://github.com/example/rules");
+    const FString BasePath=TestFolder/TEXT("Lite.profile.json");
+    Browser->Stage(Minimal,Source);
+    TestTrue(TEXT("review includes source and numeric settings"),Browser->Details.Contains(TEXT("From   /   ")+Source) &&
+        Browser->Details.Contains(TEXT("Goal=1")) && Browser->Plan.Len()==64);
+    Browser->ReviewReady=false;
+    Browser->Install();
+    TestFalse(TEXT("async result cannot consume another action"),IFileManager::Get().FileExists(*BasePath));
+    Browser->ReviewReady=true;
+    Browser->Install();
+    auto Active=[&](int32 Goal){
+        FModBrowser Restart;
+        Restart.Refresh();
+        return Restart.Installed.Contains(TEXT("Lite")) && FModBrowser::Resolve(TEXT("Lite"),Ini,Summary,Error) &&
+            Ini==FString::Printf(TEXT("[Arena]\nGoal=%d\n"),Goal);
+    };
+    TestTrue(TEXT("simulate interruption after pin"),IFileManager::Get().Delete(*BasePath,true,false,true) && !Active(1));
+    Browser->Stage(Minimal,Source);
+    Browser->Install();
+    TestTrue(TEXT("retry after interrupted first install"),Active(1));
+    Browser->Stage(V2,Source);
+    TestTrue(TEXT("upgrade has no effect before consent"),Browser->Updating && Active(1));
+    Browser->Cancel();
+    Browser->Install();
+    TestTrue(TEXT("cancel preserves original"),Active(1));
+    Browser->Stage(V2,Source);
+    Browser->Source=TEXT("https://github.com/another/rules");
+    Browser->Install();
+    TestTrue(TEXT("changed origin invalidates review"),Active(1) && Browser->PendingId.IsEmpty());
+    Browser->Stage(V2,Source);
+    Browser->PendingRecipe=V3;
+    Browser->Install();
+    TestTrue(TEXT("changed bytes invalidate review"),Active(1));
+    auto Other=MakeShared<FModBrowser>();
+    Other->Stage(V3,Source);
+    Browser->Stage(V2,Source);
+    Browser->Install();
+    TestTrue(TEXT("upgrade and restart"),Active(2) && Browser->Previous.FindRef(TEXT("Lite"))==TEXT("1.0.0"));
+    Other->Install();
+    TestTrue(TEXT("stale review cannot replace current plan"),Active(2));
+    const FString Orphan=TestFolder/TEXT("interrupted.stage");
+    TestTrue(TEXT("interrupted staging ignored"),FFileHelper::SaveStringToFile(TEXT("{"),*Orphan) && Active(2));
+    IFileManager::Get().Delete(*Orphan);
+    Browser->Stage(V3,Source);
+    const FString Blocked=BasePath+TEXT(".b");
+    TestTrue(TEXT("simulate unavailable destination"),IFileManager::Get().MakeDirectory(*Blocked));
+    Browser->Install();
+    TestTrue(TEXT("failed activation leaves current version"),Active(2));
+    IFileManager::Get().DeleteDirectory(*Blocked);
+    Browser->Stage(V3,Source);
+    Browser->Install();
+    TestTrue(TEXT("semantic version 1.10 follows 1.1"),Active(3));
+    // Simulate a prior installation made against a different bundled
+    // dependency. Its stored digest must not disable the standalone update.
+    const FString OldPath=BasePath+TEXT(".a");
+    FRevision Old;
+    if(TestTrue(TEXT("read inactive slot"),DecodeRevision(OldPath,TEXT("Lite"),Old))){
+        const FString Stored=Old.Encode();
+        Old.Hash=FString::ChrN(64,'0');
+        TestTrue(TEXT("old dependency unavailable"),FFileHelper::SaveStringToFile(Old.Encode(),*OldPath));
+        Browser->ReviewPrevious(TEXT("Lite"));
+        TestTrue(TEXT("current playable, stale rollback refused"),Active(3) && Browser->PendingId.IsEmpty());
+        TestTrue(TEXT("restore alternate"),FFileHelper::SaveStringToFile(Stored,*OldPath));
+    }
+    Browser->ReviewPrevious(TEXT("Lite"));
+    TestTrue(TEXT("rollback requires review"),Browser->RollingBack && Active(3));
+    Browser->Install();
+    TestTrue(TEXT("rollback survives restart"),Active(2) && Browser->Versions.FindRef(TEXT("Lite"))=="1.1.0");
+    Browser->ReviewPrevious(TEXT("Lite"));
+    Browser->Install();
+    TestTrue(TEXT("rollback is reversible"),Active(3));
+    TestTrue(TEXT("valid numeric edit violates original pin"),FFileHelper::SaveStringToFile(V2,*BasePath) && !Active(3));
+    TestTrue(TEXT("restore original"),FFileHelper::SaveStringToFile(Minimal,*BasePath) && Active(3));
+    Browser->Remove(TEXT("Lite"));
+    TestTrue(TEXT("all revisions removed"),!Active(3) && !IFileManager::Get().FileExists(*(BasePath+TEXT(".pin"))) &&
+        !IFileManager::Get().FileExists(*(BasePath+TEXT(".a"))) && !IFileManager::Get().FileExists(*(BasePath+TEXT(".b"))));
     TestTrue(TEXT("bundled profile intact"),FModManifest::Resolve(TEXT("Foundry"),Ini,Summary,Error) &&
         Ini.Contains(TEXT("Speed=820\n")));
     return true;
