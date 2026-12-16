@@ -277,3 +277,12 @@ Identify why offscreen runs show occasional long frames despite modest GPU timin
 | [x] | PERF-1 | Isolate the Foundry tail latency | QA-1 | Compare warmed 1440 × 810 and 2560 × 1440 runs with and without capture. Record CPU, GPU, p95 and p99 timing with outlier timestamps. | Codex · [Four warmed Quality runs compared capture on and off at both resolutions, with CPU, GPU and outlier timestamps. Long frames also occurred without capture.](../Docs/Performance.md) |
 | [x] | PERF-2 | Verify a frame pacing fix | PERF-1 | Compare the same camera path before and after the change. Record residual stalls, image quality and evidence that normal gameplay remains uncapped. | Codex · [Offscreen two-frame GPU queue reduced 1440p p99 from 202 ms to about 13.4 ms twice. Gameplay remains uncapped.](../Docs/Performance.md) |
 | [x] | PERF-3 | Isolate long stalls in the rendered lab | GORE-4 | Repeat the 900 intervals with warm shaders and no concurrent builds. Compare p99, worst frame and event timing against the initial run. Trace recurring stalls or document what failed to reproduce. | Codex · [Two more runs with builds stopped peaked at 27.14 and 26.95 ms. The multi-second stall did not recur. Cause unproven.](../Docs/GoreLab.md) |
+
+## 23 · NVIDIA · NVIDIA Reflex and DLSS Super Resolution
+
+Let players reduce input latency and upscale a 1080p scene to 4K independently. Keep normal gameplay uncapped and the dedicated server free of graphics plugin dependencies.
+
+| State | ID | Work item | Needs | Acceptance check | Owner / evidence |
+| --- | --- | --- | --- | --- | --- |
+| [ ] | NVIDIA-1 | Support NVIDIA Reflex Low Latency | - | Add a saved Off / On control on supported Win64 clients. Evaluate the bundled Reflex plugin and ensure only one Reflex provider runs when DLSS is installed. Compare measured PC latency with Reflex off and on in the same GPU-bound arena run, including with DLSS disabled. Verify graceful fallback on unsupported hardware and no forced frame cap. | — |
+| [ ] | NVIDIA-2 | Support NVIDIA DLSS Super Resolution from 1080p to 4K | - | Confirm a [DLSS plugin](https://developer.nvidia.com/rtx/dlss) compatible with the project's UE 5.9 release before integration. Add a saved Performance option and verify actual scene input of 1920 × 1080, output of 3840 × 2160 and a native-resolution HUD in the packaged client. Compare GPU time, motion clarity and ghosting against native 4K in Pump House and Spillway with dynamic resolution and Frame Generation off. Verify fallback to the existing renderer when unavailable. | — |
