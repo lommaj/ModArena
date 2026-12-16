@@ -60,3 +60,17 @@ $pair = @{ServerBinary=$server; ClientBinary=$game; SourceRelease59=$true; Stats
 * The [player-host rehearsal](Mods/Hosting.md) ran a fresh guest on each of two maps. Tests used independent packaged directories on one Windows PC. Another machine, internet discovery and public deployment have not been tested.
 
 For a later refresh use `Tools/RefreshSourceServer.ps1 -Snapshot D:\MA\261215-183950 -PackageRoot $package` with a newly verified Windows job. Use the new staged path printed at completion. Keep compatible clients and servers together.
+
+## Paired release check
+
+Run `Tools/TestReleasePair.ps1` after packaging both sides. Supply the Windows job directory and the inner Win64 server executable. Use `-SourceRelease59` only for the matching source release and installed engine described above. This option applies to local connection tests. It does not change the engine or the packaged executable.
+
+```powershell
+$package = "$HOME\ArenaPackages\20261215-200125"
+$server = "D:\MA\261215-183950\Server-20261215-200610\WindowsServer\ModArena\Binaries\Win64\ModArenaServer.exe"
+.\Tools\TestReleasePair.ps1 -PackageRoot $package -ServerBinary $server -SourceRelease59
+```
+
+The script records binary hashes, verifies the two installed fortress files match, checks the two host plans and runs the cases in sequence on loopback. Results and logs go to a new folder under `Saved/ReleasePairs`. A failure in one session leaves the remaining cases available. Use `-Case Sunlock,Cableworks` or other case names from the results file to reproduce specific sessions. The unfiltered suite checks admission for two profiles, reconnection under delay, Deathmatch rematches in both arenas, both Relay matches, a flag-carrier handoff, two Salt Run scenarios including spectator rejoin and return to base rules, and the two-map rotation.
+
+The December 15 release pair above passed all eleven cases. The results are in `Saved/ReleasePairs/20261215-200804-13672`. Each Relay session recorded 34 ordered events. The carrier handoff recorded 23, the stressed reconnect recorded 24 and the Salt Run sessions recorded 25 and 41. Both Deathmatch rematches finished 2–0 with independent client effects. The host completed both rotation entries. The two eight-case Windows verification runs also passed, first headless and then rendered. The archive snapshot contains 272 inputs including its four configuration files. All 268 other files matched the live source, content, project and mods by SHA-256 after the run. These results cover one-machine loopback with the local compiler adjustment and release-specific network version setting described above.

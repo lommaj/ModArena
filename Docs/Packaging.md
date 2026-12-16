@@ -17,7 +17,7 @@ The default engine location is `$HOME\Epic Games\UE_5.9`. Use `-EngineRoot` to s
 
 ## Play locally
 
-In `Archive\Windows\`, double-click **Play ModArena.cmd** for PumpHouse with Foundry rules, **Play Spillway.cmd** for Spillway with Orbit rules, **Play Surge.cmd** for Conduit, or **Open Lab.cmd** for the damage lab. These launch the standalone build in a 1440 × 810 window. No editor or server is started. The desktop shortcut stays unchanged.
+In `Archive\Windows\`, double-click **Play ModArena.cmd** for PumpHouse with Foundry rules, **Play Spillway.cmd** for Spillway with Orbit rules, **Play Surge.cmd** for Conduit, or **Open Lab.cmd** for the damage lab. Use **Play Sunlock.cmd** or **Play Cableworks.cmd** for Relay CTF, with Courier and Warden roles available at spawn. **Play Salt Run.cmd** opens the Saltworks conversion. The full Salt Run team and economy checks use multiple clients, as described in [Session](Session.md). These shortcuts launch the standalone build in a 1440 × 810 window. No editor or server is started. The desktop shortcut stays unchanged.
 
 ## Repeat and diagnose
 

@@ -74,3 +74,11 @@ The arena smoke test also switches camera treatment, toggles the HUD, compares a
 A press up to 120 ms before landing queues the next jump. Holding Space continues hopping. Air acceleration adds velocity along the requested direction and preserves perpendicular momentum. On the floor, a turn cannot add speed above the run limit, but incoming excess momentum can decay through friction.
 
 The arena test compares diagonal speed to forward speed and verifies a perpendicular airborne input increases speed. It sweeps yaw at 690 degrees per second with changing pitch under each lens preset and compares the camera to the controller every frame. A short jump buffer is exercised immediately before landing. Player sign-off on the feel of these changes remains open.
+
+## Windows candidate 20261215-200125
+
+The Windows game passed all eight launch cases in headless mode and again with offscreen rendering. The rendered lab loaded the three-level Courier with 89 bones, 13 mapped regions and six animation clips. The rig checks recorded 12 chained separations. All six arena and profile combinations reported valid Nanite data. The Surge conversion completed its restart check.
+
+I reviewed the 1440 × 810 spawn images for Pump House with Foundry and Spillway with Orbit. Health, score, mode and input prompts are readable in both. In Pump House the dark galleries contrast with the white suits, though the roof lights clip to white. On Spillway the default white crosshair overlaps the light suit at center and the speed readout sits on sunlit ground. Use the reticle contrast setting to add a black backing and yellow center. Check readability while moving between bright and sheltered lanes before changing the default. A still image cannot establish tracking or motion clarity.
+
+The desktop shortcut still opens the editor game in Pump House. The [packaged launchers](Packaging.md) open a separate Development build. Movement approval, hardware budgets and promotion to the stable demo remain open.
