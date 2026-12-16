@@ -65,3 +65,11 @@ Run `./Tools/TestTeamBots.ps1 -Map Sunlock,Cableworks -Scenario Routes` and repe
 | Cableworks | 23.39–32.21 s | 20.27–27.93 s | 0.02 s |
 
 Each map passed eight captures and two recoveries per profile at 60 simulation steps per second. Sunlock covers Sunwalk, Settling Ponds and Rotor Court. Cableworks covers Relay Hall, Busway, Outer Track and Cable Run, including the upper capture decks.
+
+## Relay class mode
+
+Launch `./Tools/StartLocalRotation.ps1 -Config Mods/relay-host.json` for a local eight-slot host. Join using the printed address. The first match runs on Sunlock and the next on Cableworks. Rejoin on the same address after the next host starts. The default rotation length is 900 seconds per map. Use the game class `/Script/ModArena.RelayMode` for this CTF variant. The class inherits flag handling from the base game. Players can still launch ordinary CTF on either layout.
+
+At a friendly spawn with full health, press **1** to play Courier or **2** to play Warden. Couriers move at 110% of profile speed. Wardens move at 90%. A living Warden within 600 cm of the home flag stand restores 5 health per second to living teammates in that area, including the Warden. Extra Wardens do not multiply the bonus. Carriers cannot switch classes. Class choice persists through respawns.
+
+`./Tools/TestLocalSession.ps1 -Mode CTF -Arena Sunlock -Relay -Stats` and its Cableworks counterpart passed on a local server and two clients. The test resets both players to spawn before role assignment, rejects a role change away from spawn, verifies friendly recovery, excludes opponents and caps health at 100. Both games completed 3–0. A separate four-second rotation started and cleanly stopped both map processes.

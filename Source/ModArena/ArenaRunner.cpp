@@ -70,14 +70,15 @@ void AArenaState::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifet
 }
 
 // Limit acceleration along the input direction. Preserve orthogonal momentum.
-FVector UArenaMovement::Accelerate(FVector V,FVector Wish,bool Ground,float Dt,const FArenaRules& R,FVector* Mean)
+FVector UArenaMovement::Accelerate(FVector V,FVector Wish,bool Ground,float Dt,const FArenaRules& R,FVector* Mean,float Pace)
 {
     const FVector Dir=Wish.GetSafeNormal2D();
     // Only subdivide the math. Unreal still handles the sweep, steps and floor once
     // per movement update. In air PhysFalling already uses the mean velocity.
     const int32 Steps=Ground?FMath::Clamp(FMath::CeilToInt(Dt*1200.f),1,120):1;
     const double H=double(Dt)/Steps;
-    const double Threshold=R.Speed*.31;
+    const float Limit=R.Speed*Pace;
+    const double Threshold=Limit*.31;
     const double Decay=Ground?FMath::Exp(-R.Friction*H):1.;
     FVector Sum=FVector::ZeroVector;
     for(int32 I=0;I<Steps;++I){
@@ -90,12 +91,12 @@ FVector UArenaMovement::Accelerate(FVector V,FVector Wish,bool Ground,float Dt,c
             V.X*=Retain;
             V.Y*=Retain;
         }
-        const double Room=R.Speed-FVector::DotProduct(V,Dir);
-        if(Room>0) V+=Dir*FMath::Min(Room,R.Speed*(Ground?R.GroundAccel:R.AirAccel)*H);
+        const double Room=Limit-FVector::DotProduct(V,Dir);
+        if(Room>0) V+=Dir*FMath::Min(Room,Limit*(Ground?R.GroundAccel:R.AirAccel)*H);
         if(Ground){
             // Turning on the floor cannot manufacture speed. Preserve the
             // remaining momentum from a faster airborne entry as it decays.
-            const double Cap=FMath::Max(double(R.Speed),Speed*Decay);
+            const double Cap=FMath::Max(double(Limit),Speed*Decay);
             if(V.SizeSquared2D()>Cap*Cap) V=V.GetClampedToMaxSize2D(Cap);
         }
         Sum+=Before+V;
@@ -122,12 +123,14 @@ void UArenaMovement::CalcVelocity(float Dt,float Friction,bool Fluid,float Brake
         Super::CalcVelocity(Dt,Friction,Fluid,Brake);
         return;
     }
+    const auto* Pawn=Cast<AArenaRunner>(CharacterOwner);
+    const float Pace=Pawn?Pawn->MovementScale():1.f;
     bGroundStep=IsMovingOnGround();
     if(bGroundStep){
-        PlannedEnd=Accelerate(Velocity,Acceleration,true,Dt,State->Rules,&PlannedMean);
+        PlannedEnd=Accelerate(Velocity,Acceleration,true,Dt,State->Rules,&PlannedMean,Pace);
         Velocity=PlannedMean;
     }else{
-        Velocity=Accelerate(Velocity,Acceleration,false,Dt,State->Rules);
+        Velocity=Accelerate(Velocity,Acceleration,false,Dt,State->Rules,nullptr,Pace);
     }
 }
 
@@ -230,7 +233,7 @@ void AArenaRunner::Tick(float Dt)
     if(!State) return;
     const auto& R=State->Rules;
     auto* Move=GetCharacterMovement();
-    Move->MaxWalkSpeed=R.Speed;
+    Move->MaxWalkSpeed=R.Speed*MovementScale();
     Move->GravityScale=R.EffectiveGravity();
     JumpMaxCount=(R.Switches&FArenaRules::DoubleJump)?2:1;
     Move->JumpZVelocity=R.JumpSpeed;

@@ -133,7 +133,7 @@ class MODARENA_API UArenaMovement : public UCharacterMovementComponent
     GENERATED_BODY()
 public:
     virtual void CalcVelocity(float Dt,float Friction,bool bFluid,float Brake) override;
-    static FVector Accelerate(FVector V,FVector Wish,bool Ground,float Dt,const FArenaRules& Rules,FVector* Mean=nullptr);
+    static FVector Accelerate(FVector V,FVector Wish,bool Ground,float Dt,const FArenaRules& Rules,FVector* Mean=nullptr,float Pace=1.f);
 private:
     virtual void MaintainHorizontalGroundVelocity() override;
     FVector PlannedMean=FVector::ZeroVector, PlannedEnd=FVector::ZeroVector;
@@ -146,6 +146,7 @@ class MODARENA_API AArenaRunner : public ACharacter
     GENERATED_BODY()
 public:
     AArenaRunner(const FObjectInitializer& Init);
+    virtual float MovementScale() const {return 1.f;}
     virtual void Tick(float Delta) override;
     UPROPERTY(VisibleAnywhere,BlueprintReadOnly) TObjectPtr<class UCameraComponent> Eyes;
     UPROPERTY(Replicated,BlueprintReadOnly) int32 Health=100;

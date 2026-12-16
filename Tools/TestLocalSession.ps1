@@ -1,6 +1,6 @@
 param([string]$EngineRoot="$HOME\Epic Games\UE_5.9",[ValidateRange(1024,65535)][int]$Port=17864,[switch]$Stress,[switch]$Stats,
     [string]$ServerBinary,[string]$ClientProject,[string]$ClientBinary,[switch]$SourceRelease59,
-    [switch]$Directory,[switch]$RuleProof,[switch]$JumpProof,[switch]$DmProof,[switch]$Handoff,[switch]$SaltExitProof,[ValidateRange(0,15)][int]$Switches=0,
+    [switch]$Directory,[switch]$RuleProof,[switch]$JumpProof,[switch]$DmProof,[switch]$Handoff,[switch]$SaltExitProof,[switch]$Relay,[ValidateRange(0,15)][int]$Switches=0,
     [ValidateSet('DM','TDM','CTF','INSTAGIB','FREEZE','INSTAFREEZE','SALTRUN')][string]$Mode='DM',
     [ValidateSet('Foundry','PumpHouse','Spillway','Sunlock','Cableworks','Saltworks')][string]$Arena='Foundry')
 $ErrorActionPreference='Stop'
@@ -13,7 +13,8 @@ if($Handoff -and $Mode -notin @('CTF','FREEZE','INSTAFREEZE','SALTRUN')){throw '
 if($DmProof -and ($Mode -ne 'DM' -or $Stress -or $Stats)){throw 'Use a plain DM session for the two-round check'}
 if($JumpProof -and ($Mode -ne 'TDM' -or $Arena -ne 'Foundry')){throw 'Use the Foundry TDM jump lane'}
 if($teams -and $Stress){throw 'Stress scenario requires the Deathmatch profile'}
-$class=if($Mode -eq 'SALTRUN'){'SaltRunMode'}else{'ArenaMode'}
+if($Relay -and ($Arena -notin 'Sunlock','Cableworks' -or $Mode -ne 'CTF' -or $Handoff)){throw 'Relay requires a standard fortress CTF session'}
+$class=if($Relay){'RelayMode'}elseif($Mode -eq 'SALTRUN'){'SaltRunMode'}else{'ArenaMode'}
 if(($Mode -eq 'SALTRUN') -ne ($Arena -eq 'Saltworks')){throw 'Use Saltworks and SALTRUN together'}
 $prefix=if($DmProof){"Deathmatch-$Arena"}elseif($Handoff){"Handoff-$Arena-$Mode"}elseif($teams){"Team-$Arena-$Mode"}else{'Loopback'}
 $project="$root\ModArena.uproject"
@@ -101,7 +102,10 @@ try {
         }
     }
     $end=(Get-Date).AddSeconds(105)
-    while((Get-Date) -lt $end -and ($jobs|Where-Object {!$_.HasExited})){Start-Sleep -Milliseconds 750}
+    while((Get-Date) -lt $end -and ($jobs|Where-Object {!$_.HasExited})){
+        if($jobs[0].HasExited -and !(Select-String 'SESSION server complete' $logs[0] -Quiet)){break}
+        Start-Sleep -Milliseconds 750
+    }
     for($i=0;$i -lt $jobs.Count;$i++){
         $log=$logs[$i]
         $expect=if($i -eq 0){'SESSION server complete'}elseif($Handoff -and $i -lt 4){'SESSION client complete|SESSION handoff leaving'}elseif($Stress -and $i -lt 3){'SESSION client complete|SESSION client reconnecting'}else{'SESSION client complete'}
@@ -123,6 +127,7 @@ try {
     }
     if($RuleProof -and !(Select-String 'SESSION switch proof complete' $logs[0] -Quiet)){throw 'Missing switch proof'}
     if($Directory -and (Get-Content -LiteralPath $path -Raw | ConvertFrom-Json).listed){throw 'Server did not unlist'}
+    if($Relay -and !(Select-String 'RELAY roles verified' $logs[0] -Quiet)){throw 'Missing role check'}
     if($teams -and !(Select-String "SESSION team verified $Arena $Mode" $logs[0] -Quiet)){throw 'Missing team agreement'}
     if($Arena -in @('Sunlock','Cableworks')){
         foreach($log in $logs){

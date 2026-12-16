@@ -29,6 +29,10 @@ $outputs=foreach($round in $settings.rotation){
     }
     $layout=$round.arena
     $mode='ArenaMode'
+    if($layout -in 'Sunlock','Cableworks'){
+        if($round.profile -eq 'Surge'){throw 'The Surge conversion requires Conduit.'}
+        $mode='RelayMode'
+    }
     if($layout -eq 'Conduit'){
         if($round.profile -ne 'Surge'){throw 'Conduit requires the Surge profile.'}
         $mode='SurgeMode'

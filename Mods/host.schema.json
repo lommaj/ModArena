@@ -54,7 +54,9 @@
               "PumpHouse",
               "Spillway",
               "Foundry",
-              "Conduit"
+              "Conduit",
+              "Sunlock",
+              "Cableworks"
             ]
           },
           "profile": {
