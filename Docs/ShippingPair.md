@@ -1,8 +1,62 @@
 # Windows Shipping and Linux server pairing
 
-## GearRooms desktop review
+## RelayRooms pairing
 
-Windows Shipping job `20261216-113016` and the Linux Development server share 390 frozen inputs from `e46d0b5`. See [player instructions](PlayerBuild.md) for the ZIP and rollback commands. The later Fixed meshes and HUD updates need a new pair. Use PowerShell 7.4 or later and a free loopback UDP port 7777. Run the room checks sequentially.
+Windows Shipping job `20261216-115932` and the Linux Development server use 410 shared inputs frozen at `adf6974`. The server and game both cooked 784 packages without errors or warnings. The editor tested after this snapshot corrects a Relay version string on a rejected join. An older incompatible client may see 1.0.0 instead of 1.1.0 from this server. Match the ZIP to the host.
+
+- Windows binary SHA-256 `10126D493B5A6B15533B3DEC3191F432F2F58AC9882874341AA8B7FA23FC50E8`.
+- Linux manifest under `D:\MA\Linux59\RelayRooms` has SHA-256 `E87EE07243292C93460530F8BA6260DCE8DBE50D3E3BC1DC36B547B8B4E8E655`.
+- The Linux archive contains 3,532 files totaling 792,941,673 bytes, including 34 Aegis, nine Salt and 15 Fixed packages. The server binary SHA-256 is `707BE7A67E19D52E8782C8461E5016A20E986F5C5CE2A94C910F47021BA97F4F`.
+- Image `modarena-server:qa-relayrooms` runs as 19001:19001. The image ID is `sha256:ac7eaf86704e5cba5a0876bbe8a2255d746efbda6e3d8478388a220b66c7d39d`.
+
+### Repeat the local checks
+
+Use PowerShell 7.4 and a free loopback UDP port 7777. Run the commands sequentially. Both seats have their own physical copy of the ZIP contents, fresh user directory, process, private desktop and game socket. The third process uses the staged copy for the capacity check. The tests use automated input on the same PC.
+
+```powershell
+$package = "$HOME\ArenaPackages\Shipping\20261216-115932"
+.\Tools\TestCookedArt.ps1 -PackageRoot $package
+if (!(Test-Path -LiteralPath "$package\Test installs")) {
+    .\Tools\NewShippingInstalls.ps1 -PackageRoot $package
+}
+.\Tools\TestShippingJourney.ps1 -PackageRoot "$package\Test installs\First"
+.\Tools\TestShippingProfile.ps1 -PackageRoot "$package\Test installs\Second"
+.\Tools\TestShippingLocal.ps1 -PackageRoot $package -Render
+$pair = @{ PackageRoot=$package; Snapshot='RelayRooms'; ArchiveName='ArchiveRelayRooms'; ImageTag='qa-relayrooms'; InstallPair=$true }
+.\Tools\TestShippingConversion.ps1 @pair -Mode RELAY -Arena Sunlock -RelaySupport
+.\Tools\TestShippingConversion.ps1 @pair -Mode RELAY -Arena Cableworks -RelaySupport
+.\Tools\TestShippingRoom.ps1 @pair -Mode TDM -Replacement
+.\Tools\TestShippingRoom.ps1 @pair -Mode DM -Replacement
+.\Tools\TestShippingConversion.ps1 @pair -Mode SALTRUN
+.\Tools\TestShippingConversion.ps1 @pair -Mode SURGE
+```
+
+The match-history check compares each report to the server log and original JSONL streams, validates session IDs and timelines, rejects unexpected firewall or socket observations and rechecks all archived files. It can run again without opening any clients.
+
+### Local results
+
+The desktop host uses the same image tagged `modarena-server:player-e87ee0724329`. Windows PowerShell 5.1 started a Pump House room bound to `127.0.0.1:7777`. The host then stopped, removed its container and released the port. Both PowerShell 5.1 and 7 passed all 19 launcher settings and refusal checks.
+
+These six runs cover ten sessions, 191 server events and 1,575 process samples. The audit matched both ZIP extractions to the staged Windows files and checked all 410 paired inputs. The runs recorded clean exits, no matching firewall events and no actor channel failures. Only loopback was tested.
+
+| Run directory under Saved | Mode and map | Sessions | Events | Samples | Observation |
+| --- | --- | ---: | ---: | ---: | --- |
+| ShippingRoom/20261216-121152-45580 | TDM, Foundry | 3 | 61 | 441 | First player scored at 3.846 seconds. Replacement scored at 3.913 seconds in the rematch. Both wins credited one point to the correct team. |
+| ShippingRoom/20261216-121431-47716 | DM, Foundry | 3 | 59 | 414 | First player scored at 3.345 seconds. Replacement won the next round at 3.512 seconds. |
+| ShippingConversion/20261216-120848-39756 | Relay, Sunlock | 1 | 20 | 183 | Role changes, haste and barrier. |
+| ShippingConversion/20261216-121030-3356 | Relay, Cableworks | 1 | 20 | 182 | Role changes, haste and barrier. |
+| ShippingConversion/20261216-121710-45816 | Salt Run, Saltworks | 1 | 19 | 195 | The shop stayed open for 20.027 seconds before live play. |
+| ShippingConversion/20261216-122008-22108 | Surge, Conduit | 1 | 12 | 160 | Both clients used their selected kits. |
+
+For both Foundry runs a third client tried to join a full room, retried in the same window after a departure and won the rematch. Each scored round required two ready votes, and the third session checked the fresh room. The conversion checks reached live play and stopped before scoring. End-to-end conversion results and two people on different PCs remain open.
+
+```powershell
+.\Tools\TestPairedReports.ps1 -PackageRoot $package -Snapshot RelayRooms -ImageTag qa-relayrooms -Runs '20261216-121152-45580','20261216-121431-47716','20261216-120848-39756','20261216-121030-3356','20261216-121710-45816','20261216-122008-22108'
+```
+
+## Previous GearRooms desktop review
+
+Windows Shipping job `20261216-113016` and the Linux Development server share 390 frozen inputs from `e46d0b5`. See [player instructions](PlayerBuild.md) for the ZIP and rollback commands. The later Fixed meshes and HUD updates shipped in RelayRooms. Use PowerShell 7.4 or later and a free loopback UDP port 7777. Run the room checks sequentially.
 
 ```powershell
 $package = "$HOME\ArenaPackages\Shipping\20261216-113016"

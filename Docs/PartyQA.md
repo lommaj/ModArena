@@ -1,5 +1,13 @@
 # Solo and party checks
 
+## Relay 1.1 editor sweep
+
+Run `Tools/TestUnassistedMatches.ps1 -Modes DM,TDM,CTF,INSTAGIB,FREEZE,INSTAFREEZE,SALTRUN,SURGE,RELAY -Replay` with PowerShell 7.4 after the editor build. The test drives setup, plays to the selected goal through ordinary bots, requests a rematch and returns to the base setup. The player remains idle in play. These results do not establish human match balance.
+
+All 21 combinations passed twice in `Saved/Unassisted/20261216-121248-43376`. Every game had dressed opponents. Deathmatch, Team Deathmatch, Instagib, Freeze and Instafreeze each ran on Foundry, Pump House and Spillway. CTF and Relay ran on Sunlock and Cableworks. Salt Run used Saltworks and Surge used Conduit.
+
+The local collector accepted 2,506 events from the 42 sessions, including 180 frags, 180 deaths and 32 team points. A second replay marked all 2,506 as duplicates and added zero events. Both passes reported zero gaps. See `Collector-41020/replay.json` in the run folder. The independent [Relay team test](Relay.md) checks two captures per game and both class abilities.
+
 ## Life boundaries in lobby games
 
 The server protects a living player for one second after a spawn or fall. This applies to human runners, team bots, and the guides in solo Deathmatch, Surge and Instagib. Freeze games also give one second after a thaw. Firing does not cancel, renew or extend protection. Team bots choose to wait before shooting. Players can move and act immediately when their mode allows it. Salt Run still prohibits contact until its live phase. The buy phase consumes the ordinary spawn timer.

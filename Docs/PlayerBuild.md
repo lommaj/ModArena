@@ -6,21 +6,32 @@ Double-click **ModArena**. Press Enter to play against bots, or choose the map, 
 
 To run a two-player room, open **ModArena Server** first. Press Enter for a room on this machine. Select a mode, map and target. Choose Y for custom settings to pick a profile, set the clock in minutes and switch low gravity, double jump, rocket jump and penetration independently. Zero minutes disables the clock. Freeze uses team elimination.
 
-For **SALTRUN**, the server loads Saltworks. Press **2** for Wave or **3** for Prism during the 20-second buy phase. Press **1** to return to Spark. **RELAY** offers Sunlock and Cableworks. Select Courier or Warden at home. **SURGE** loads Conduit with double jump enabled.
+For **SALTRUN**, the server loads Saltworks. Press **2** for Wave or **3** for Prism during the 20-second buy phase. Press **1** to return to Spark. **RELAY** offers Sunlock and Cableworks. For solo practice open **Mods**, activate **Relay**, then choose a map. At a friendly spawn with full health and no flag, press **1** for Courier or **2** for Warden. Press **E** to give yourself and nearby teammates three seconds of haste or a 25-point barrier lasting up to five seconds. Both roles share a 14-second cooldown. See [Relay](Relay.md). **SURGE** loads Conduit with double jump enabled.
 
 On a cold start Docker took about 35 seconds to respond during verification. Wait for the Windows UDP address to appear. Keep the host window running. Open **ModArena** twice for local play. In each window choose **Join server → Join Docker server** and **Ready up**. Two votes start a three-second countdown. Results stay up for 15 seconds, then everyone returns to the room. Both players must vote again. Ctrl+C in the host window ends the server.
 
 ## Portable copy
 
-The December 16 Windows Shipping build is in `C:\Users\John\ArenaPackages\Shipping\20261216-113016`. For another Windows PC, copy `ModArena-Windows.zip` and its checksum file. Compare `Get-FileHash .\ModArena-Windows.zip` with the hash below. Use **Extract All** into an empty directory and keep the entire Windows folder together. The ZIP includes the client. The host runs Docker separately.
+The December 16 Windows Shipping build is in `C:\Users\John\ArenaPackages\Shipping\20261216-115932`. For another Windows PC, copy `ModArena-Windows.zip` and its checksum file. Compare `Get-FileHash .\ModArena-Windows.zip` with the hash below. Use **Extract All** into an empty directory and keep the entire Windows folder together. The ZIP includes the client. The host runs Docker separately.
 
-- ZIP SHA-256 is `6FC09D973317A32C1B84B12041D35F635674C6AC77F2D32D86FE565E9C977535`. The ZIP contains 509,752,038 bytes. The 36 extracted files total 620,179,468 bytes.
+- ZIP SHA-256 is `84D51C2E17CF410F1040365F75E4FAE78674BAB6E106E1245F77276E94F75709`. The ZIP contains 512,624,478 bytes. The 36 extracted files total 623,032,838 bytes.
 - Launch **Play ModArena.cmd** for local play. **Play Private.cmd** is the explicit private-network option. For a private invitation, the host selects LAN in the server launcher and enters both private IPv4 addresses. The guest uses Join server and enters the supplied host address with port 7777. The host can still use Join Docker server.
 - Only loopback was exercised. Two people on separate PCs, private-network connectivity and any local firewall policy still need independent verification. No firewall settings were changed. No public listing or port forwarding is required for local play.
 
-## GearRooms desktop review
+## RelayRooms desktop review
 
-The **ModArena** and **ModArena Server** shortcuts use GearRooms. This pair includes the [equipment catalogs](EquipmentCatalog.md), updated Salt Run shop and twelve Blender models for the base and Salt Run selections. The next five conversion meshes and long-name HUD changes are in the editor build.
+**ModArena** and **ModArena Server** now use RelayRooms. Use the matching ZIP. The server checks Relay 1.1.0, but an incompatible client may see 1.0.0 in a rejection notice. Source revision `51e5178` corrects that message. The previous links are saved in `Saved/LauncherBackups/20261216-122149-35184`.
+
+| Check | Recorded result |
+| --- | --- |
+| Local launch | The rendered Shipping client ran for 15 seconds across 22 samples. See `Saved/LocalShipping/20261216-120411-2640`. |
+| Solo | The first fresh extraction recorded a bot score at 4.949 seconds, exit from play at 6.791 seconds, 22 events and a normal quit. See `Saved/ShippingJourney/20261216-120235-2640`. |
+| Profile | The second fresh extraction applied settings, restarted, canceled a reset and reapplied settings. Six checks and two normal exits across 89 samples. See `Saved/ShippingProfile/20261216-120308-2640`. |
+| Multiplayer | Both installs joined the Linux host for [six paired checks](ShippingPair.md). These tests used automated input on one PC. The conversion sessions tested live actions and left before scoring. |
+
+## Previous GearRooms desktop review
+
+The **ModArena** and **ModArena Server** shortcuts used GearRooms. This pair included the [equipment catalogs](EquipmentCatalog.md), updated Salt Run shop and twelve Blender models for the base and Salt Run selections. The next five conversion meshes and long-name HUD changes were still in the editor at that point.
 
 | Check | Recorded result |
 | --- | --- |
@@ -68,6 +79,8 @@ The automated clients use scoped window input and local observation flags. These
 From PowerShell 7.4 or later in the project directory, run one of these commands. Add `-CheckOnly` to verify a pair without changing the shortcuts. The installer saves existing managed links under `Saved/LauncherBackups`. It leaves the editor launcher alone.
 
 ```powershell
+.\Tools\InstallPartyShortcuts.ps1 -PackageRoot "$HOME\ArenaPackages\Shipping\20261216-115932" -Snapshot RelayRooms
+# Previous GearRooms pair
 .\Tools\InstallPartyShortcuts.ps1 -PackageRoot "$HOME\ArenaPackages\Shipping\20261216-113016" -Snapshot GearRooms
 # Previous CrestRooms pair
 .\Tools\InstallPartyShortcuts.ps1 -PackageRoot "$HOME\ArenaPackages\Shipping\20261216-105032" -Snapshot CrestRooms
