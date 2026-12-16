@@ -203,7 +203,6 @@ bool AArenaMode::Steer(int32 Index,AArenaRunner* Target,float Dt)
         }
     }
     if(!G) return S.Sees;
-    if(P.Z<-500){SetupGuide(Index);return false;}
     if(S.Intent==EIntent::Recover && PickupTime<=0 && HealthItem &&
         FVector::Distance(P,HealthItem->GetComponentLocation())<100){
         S.HP=FMath::Min(S.HP+35,100);
@@ -214,7 +213,13 @@ bool AArenaMode::Steer(int32 Index,AArenaRunner* Target,float Dt)
         const FVector Facing=(S.Sees?Player:S.Goal)-P;
         ArenaBotMotion::Update(Bots[Index]->Body,G->GetVelocity(),Facing);
     }
-    DriveGuide(G,S.Goal,Dt,S);
+    FVector Steering=S.Goal;
+    if(UseDuelAI() && Match->bFromLobby && Match->Playlist=="DM" &&
+       S.Intent!=EIntent::Recover && S.Intent!=EIntent::Escape && S.Escape<=0){
+        if(const auto* Pool=Match->FindComponentByClass<UArenaGearPool>())
+            Pool->BotDetour(G,Steering,Dt,S.Supply,&S.Bag,Bots[Index]);
+    }else S.Supply.Stop();
+    DriveGuide(G,Steering,Dt,S);
     return S.Sees;
 }
 

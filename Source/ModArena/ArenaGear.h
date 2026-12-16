@@ -6,6 +6,8 @@
 
 namespace ArenaGear { FVector Point(const FString& Map,int32 Index); }
 class AArenaRunner;
+class ACharacter;
+struct FArenaBotSupply;
 class AArenaState;
 class AArenaHUD;
 class UProceduralMeshComponent;
@@ -24,6 +26,13 @@ struct FArenaGearState
     UPROPERTY() uint8 Previous=0;
     UPROPERTY() uint8 Armor=0;
 };
+
+namespace ArenaGear
+{
+    int32 DamageAfterArmor(FArenaGearState& Bag,int32 Damage);
+    uint8 PickForBot(const FArenaGearState& Bag,double Distance);
+    bool Spend(FArenaGearState& Bag);
+}
 
 // An owner-only inventory. Public equipment presentation is a separate concern.
 UCLASS()
@@ -68,8 +77,9 @@ class UArenaGearPool : public UActorComponent
     GENERATED_BODY()
 public:
     UArenaGearPool();
-    bool BotDetour(AArenaRunner* Hero,FVector& Goal) const;
-    void PresentPulse(AArenaRunner* Source,FVector From,FVector End,FVector Normal,bool Burst,uint8 Origin=255);
+    bool BotDetour(ACharacter* Pawn,FVector& Goal,float Dt,FArenaBotSupply& Trip,
+                   const FArenaGearState* DuelBag=nullptr,const AActor* Rig=nullptr) const;
+    void PresentPulse(ACharacter* Source,FVector From,FVector End,FVector Normal,bool Burst,uint8 Origin=255);
     virtual void TickComponent(float Dt,ELevelTick Type,FActorComponentTickFunction* Fn) override;
     virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& Out) const override;
 private:
@@ -84,6 +94,7 @@ private:
     TSharedPtr<struct FArenaPulseCloud> Pulses;
     void UpdateBotGear(AArenaState* State);
     TArray<TWeakObjectPtr<UProceduralMeshComponent>> BotItems;
+    TArray<uint8> BotStyles;
 #if WITH_EDITOR
     void CheckGear(AArenaState* State,float Dt);
     void CheckArmor(AArenaState* State,float Dt);

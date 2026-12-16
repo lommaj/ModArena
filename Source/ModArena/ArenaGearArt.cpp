@@ -94,7 +94,7 @@ void UArenaGearPool::UpdatePulseArt(float Dt,bool Stop)
     if(Pulses) Pulses->Update(Dt,Stop);
 }
 
-void UArenaGearPool::PresentPulse(AArenaRunner* Source,FVector From,FVector End,FVector Normal,bool Burst,uint8 Origin)
+void UArenaGearPool::PresentPulse(ACharacter* Source,FVector From,FVector End,FVector Normal,bool Burst,uint8 Origin)
 {
     if(!Source || !Source->HasAuthority()) return;
     const auto* S=Cast<AArenaState>(GetOwner());

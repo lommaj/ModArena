@@ -15,7 +15,8 @@ static_assert(Eclipse+1==ArenaCatalog::Size);
 
 struct FMoving
 {
-    TWeakObjectPtr<AArenaRunner> Owner;
+    TWeakObjectPtr<ACharacter> Owner;
+    int32 BotLife=0;
     TWeakObjectPtr<UStaticMeshComponent> Visual;
     FVector At=FVector::ZeroVector;
     FVector Velocity=FVector::ZeroVector;
@@ -63,7 +64,7 @@ int32 Points(int32 Max,double Distance,double Range)
 // A direct contact already scored. Other players and rigs need an
 // unobstructed line from the center of the effect to their own collider.
 template<typename Apply>
-int32 Around(AArenaMode& Mode,AArenaRunner* Owner,FVector Center,double Range,int32 Max,
+int32 Around(AArenaMode& Mode,ACharacter* Owner,FVector Center,double Range,int32 Max,
              const AActor* Direct,Apply&& Resolve)
 {
     int32 Count=0;
@@ -72,18 +73,21 @@ int32 Around(AArenaMode& Mode,AArenaRunner* Owner,FVector Center,double Range,in
         const int32 Value=Points(Max,FVector::Distance(Center,At),Range);
         if(!Value) return;
         FHitResult Contact;
-        const FCollisionQueryParams Params(SCENE_QUERY_STAT(ArenaField),false,Owner);
+        FCollisionQueryParams Params(SCENE_QUERY_STAT(ArenaField),false,Owner);
+        if(!Owner->IsA<AArenaRunner>()) for(AImpactRig* Rig:Mode.Bots) Params.AddIgnoredActor(Rig);
         Mode.GetWorld()->LineTraceSingleByChannel(Contact,Center,At,ECC_Visibility,Params);
         if(Contact.GetActor()!=Other || !Contact.bBlockingHit) return;
         Resolve((At-Center).GetSafeNormal(),Contact,Value);
         ++Count;
     };
+    const auto* RunnerOwner=Cast<AArenaRunner>(Owner);
     for(AArenaRunner* Other:Mode.Players){
         if(!IsValid(Other) || Other->Health<=0 || Other->Frozen || Other->Grace>0) continue;
-        if(Mode.Match->TeamGame() && Owner->Scorecard() && Other->Scorecard() &&
-           Owner->Scorecard()->Team==Other->Scorecard()->Team) continue;
+        if(Mode.Match->TeamGame() && RunnerOwner && RunnerOwner->Scorecard() && Other->Scorecard() &&
+           RunnerOwner->Scorecard()->Team==Other->Scorecard()->Team) continue;
         Visit(Other,Other->GetActorLocation());
     }
+    if(!RunnerOwner) return Count;
     for(AImpactRig* Rig:Mode.Bots){
         if(!IsValid(Rig) || Rig->Fallen || !IsValid(Rig->Body)) continue;
         Visit(Rig,Rig->Body->GetComponentLocation()+FVector(0,0,95));
@@ -105,12 +109,17 @@ struct FArenaCoreSim
     }
 };
 
-bool AArenaMode::PlayCore(AArenaRunner* Who,uint8 Core,bool Heavy,FVector Start,FVector Aim)
+bool AArenaMode::PlayCore(ACharacter* Who,uint8 Core,bool Heavy,FVector Start,FVector Aim)
 {
     using namespace ArenaCorePlay;
     if(!Core || Core>Eclipse) return false;
     if(!HasAuthority() || !Match || Match->bLobbyOpen || Match->Winner>=0 || Match->Warmup>0 ||
-       !IsValid(Who) || !Players.Contains(Who) || Who->Health<=0 || !AllowContact(Who)) return true;
+       !IsValid(Who)) return true;
+    auto* Hero=Cast<AArenaRunner>(Who);
+    const int32 Bot=Hero?INDEX_NONE:Guides.IndexOfByKey(Who);
+    if(Hero){
+        if(!Players.Contains(Hero) || Hero->Health<=0 || !AllowContact(Hero)) return true;
+    }else if(!Stats.IsValidIndex(Bot) || Stats[Bot].HP<=0) return true;
     auto CastLine=[&](const FVector& Direction,double Range,int32 Value,bool Announce=true){
         FHitResult Contact;
         if(TraceArenaPulse(Start,Start+Direction*Range,Who,Contact)) BreakWindow();
@@ -150,6 +159,7 @@ bool AArenaMode::PlayCore(AArenaRunner* Who,uint8 Core,bool Heavy,FVector Start,
         if(CoreSim->Moving.Num()>=MaxOrbs) return true;
         FMoving& Orb=CoreSim->Moving.AddDefaulted_GetRef();
         Orb.Owner=Who;
+        Orb.BotLife=Hero?0:Stats[Bot].Life;
         Orb.Kind=Core;
         Orb.Heavy=Heavy;
         Orb.At=Start;
@@ -160,7 +170,7 @@ bool AArenaMode::PlayCore(AArenaRunner* Who,uint8 Core,bool Heavy,FVector Start,
             auto* Shape=Panel(Start,FVector(Core==Eclipse?36.:24.),Tint,11,false);
             if(Shape){Shape->SetStaticMesh(Match->Sphere); Orb.Visual=Shape;}
         }
-        Who->Feedback(Heavy?5:4);
+        if(Hero) Hero->Feedback(Heavy?5:4);
         break;}
     default:return false;
     }
@@ -178,9 +188,14 @@ void AArenaMode::TickCores(float Dt)
     const int32 Steps=Sim.TakeSteps(Dt);
     for(int32 I=Sim.Moving.Num()-1;I>=0;--I){
         FMoving& Orb=Sim.Moving[I];
-        AArenaRunner* OwnerPlayer=Orb.Owner.Get();
-        bool Done=!Live || Match->Winner>=0 || !OwnerPlayer || !Players.Contains(OwnerPlayer) ||
-            !OwnerPlayer->GetController() || !AllowContact(OwnerPlayer);
+        ACharacter* OwnerPlayer=Orb.Owner.Get();
+        auto* Hero=Cast<AArenaRunner>(OwnerPlayer);
+        bool Done=!Live || Match->Winner>=0 || !OwnerPlayer;
+        if(!Done && Hero) Done=!Players.Contains(Hero) || !Hero->GetController() || !AllowContact(Hero);
+        if(!Done && !Hero){
+            const int32 Bot=Guides.IndexOfByKey(OwnerPlayer);
+            Done=!Stats.IsValidIndex(Bot) || Stats[Bot].HP<=0 || Stats[Bot].Life!=Orb.BotLife;
+        }
         auto Spread=[&](double Radius,int32 MaxValue,const AActor* Direct){
             Around(*this,OwnerPlayer,Orb.At,Radius,MaxValue,Direct,
                 [&](FVector Dir,const FHitResult& Contact,int32 Value){
@@ -204,7 +219,7 @@ void AArenaMode::TickCores(float Dt)
             if(Contact.bBlockingHit && !Cast<AArenaRunner>(Other) && !Cast<AImpactRig>(Other) &&
                Orb.Bounce(Contact.ImpactNormal)) continue;
             if(Contact.bBlockingHit){
-                if(Orb.Kind!=Eclipse) BoostFromContact(OwnerPlayer,Contact);
+                if(Hero && Orb.Kind!=Eclipse) BoostFromContact(Hero,Contact);
                 ResolveCore(OwnerPlayer,Orb.Heavy,From,Orb.Velocity.GetSafeNormal(),Contact,
                     Orb.Kind==Eclipse?36:Orb.Heavy?108:88,false,Orb.Kind);
             }

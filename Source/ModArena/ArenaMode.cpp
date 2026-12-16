@@ -101,6 +101,8 @@ void AArenaMode::RespawnBot(int32 Index)
     if(Index>0 || UseDuelAI()) Bot->Body->PlayAnimation(Strafe,true);
     Stats[Index]={100,0,(2.f+.65f*Index)*(bHard?.7f:1.f),Stats[Index].Life+1};
     if(Index>0 || UseDuelAI()) SetupGuide(Index);
+    if(Match->bFromLobby && Match->Playlist=="DM" && Stats[Index].Life>1)
+        Record(TEXT("participant.spawn"),nullptr,0,AArenaState::BotId(Index));
 }
 
 int32 AArenaMode::ImpactDamage_Implementation(FName Joint,bool Heavy)
@@ -108,9 +110,11 @@ int32 AArenaMode::ImpactDamage_Implementation(FName Joint,bool Heavy)
     return Joint=="head"?110:(Heavy?105:36);
 }
 
-bool AArenaMode::TraceArenaPulse(FVector Start,FVector End,AArenaRunner* Who,FHitResult& Hit)
+bool AArenaMode::TraceArenaPulse(FVector Start,FVector End,ACharacter* Source,FHitResult& Hit)
 {
-    FCollisionQueryParams Q(SCENE_QUERY_STAT(Pulse),false,Who);
+    auto* Who=Cast<AArenaRunner>(Source);
+    FCollisionQueryParams Q(SCENE_QUERY_STAT(Pulse),false,Source);
+    if(!Who) for(AImpactRig* Rig:Bots) Q.AddIgnoredActor(Rig);
     GetWorld()->LineTraceSingleByChannel(Hit,Start,End,ECC_Visibility,Q);
     if(!Match->Window || Hit.GetActor()!=Match->Window || !CanCross(Who)) return false;
     // Only the scripted breakable window may be crossed. World geometry always stops the pulse.
@@ -150,9 +154,22 @@ void AArenaMode::Pulse(AArenaRunner* Who,bool Heavy)
     ResolveCore(Who,Heavy,Start,Aim,Hit);
 }
 
-void AArenaMode::ResolveCore(AArenaRunner* Who,bool Heavy,FVector Start,FVector Aim,const FHitResult& Hit,int32 Value,bool Announce,uint8 Origin)
+void AArenaMode::ResolveCore(ACharacter* Source,bool Heavy,FVector Start,FVector Aim,const FHitResult& Hit,int32 Value,bool Announce,uint8 Origin)
 {
-    if(!IsValid(Who) || !Match || Match->Winner>=0 || Match->bLobbyOpen || Match->Warmup>0) return;
+    if(!IsValid(Source) || !Match || Match->Winner>=0 || Match->bLobbyOpen || Match->Warmup>0) return;
+    auto* Who=Cast<AArenaRunner>(Source);
+    if(!Who){
+        const int32 Index=Guides.IndexOfByKey(Source);
+        if(!Stats.IsValidIndex(Index) || Stats[Index].HP<=0) return;
+        const FVector Finish=Hit.bBlockingHit?FVector(Hit.ImpactPoint):Start+Aim*4000;
+        if(auto* Art=Match->FindComponentByClass<UArenaGearPool>())
+            Art->PresentPulse(Source,Start,Finish,Hit.bBlockingHit?FVector(Hit.ImpactNormal):FVector::ZeroVector,
+                Heavy,Origin==255?Stats[Index].Bag.Selected:Origin);
+        if(Match->Window && Hit.GetActor()==Match->Window) BreakWindow();
+        else if(auto* Target=Cast<AArenaRunner>(Hit.GetActor()); Target && Target->Grace<=0 && Value>0)
+            BotContact(Index,Target,Value);
+        return;
+    }
     const FVector From=Origin!=255?Start:Start+Who->GetControlRotation().RotateVector({45,17,-16});
     const FVector End=Hit.bBlockingHit?FVector(Hit.ImpactPoint):Start+Aim*4000;
     if(Match->BeamGame()){
@@ -188,6 +205,11 @@ void AArenaMode::ResolveCore(AArenaRunner* Who,bool Heavy,FVector Start,FVector 
     const FName Joint=Rig->SelectJoint(Hit.BoneName);
     bool Alive=S.HP>0;
     int Damage=FMath::Clamp(Value>0?Value:ImpactDamage(Joint,Heavy),0,500);
+    if(Alive && S.Bag.Armor){
+        const int32 HealthDamage=ArenaGear::DamageAfterArmor(S.Bag,Damage);
+        Record(TEXT("impact.armor"),nullptr,Damage-HealthDamage,AArenaState::BotId(Id));
+        Damage=HealthDamage;
+    }
     S.HP-=Damage;
     ++Sequence;
     const bool Cut=Heavy || S.HP<=0;
@@ -227,6 +249,12 @@ void AArenaMode::SimulateBots(float Dt)
             if(S.Respawn<=0) RespawnBot(i);
             continue;
         }
+        // Fall recovery must also run when every possible target is protected.
+        if(Guides[i] && Guides[i]->GetActorLocation().Z<-500){
+            if(Match->bFromLobby && Match->Playlist=="DM") RespawnBot(i);
+            else SetupGuide(i);
+            continue;
+        }
         const FVector Pos=Guides[i]?Guides[i]->GetActorLocation()-FVector(0,0,90.15):Rig->Origin;
         AArenaRunner* Target=nullptr;
         double Best=DBL_MAX;
@@ -254,6 +282,18 @@ void AArenaMode::SimulateBots(float Dt)
         // future input or reading the scripted runner's route.
         const double LookAhead=FMath::Clamp(Dir.Size2D()/1200.,.12,.42);
         FVector V=(Player-Hand+(bHard?Target->GetVelocity()*LookAhead:Decisions.VRand()*35)).GetSafeNormal();
+        if(Match->bFromLobby && Match->Playlist=="DM" && UseDuelAI() && Guides[i] &&
+           ArenaCatalog::Profile(Match)==TEXT("arena")){
+            S.Bag.Selected=ArenaGear::PickForBot(S.Bag,FVector::Distance(Hand,Player));
+            const uint8 Core=S.Bag.Selected;
+            if(!ArenaGear::Spend(S.Bag)) continue;
+            Record(TEXT("gear.use"),nullptr,Core,AArenaState::BotId(i));
+            S.Next=FMath::Max(S.Next,ArenaCatalog::Base[Core].DelayMS*.001f);
+            if(Core && PlayCore(Guides[i],Core,false,Hand,V)){
+                if(Match->Winner>=0) return;
+                continue;
+            }
+        }
         if(Match->bFromLobby && Match->Playlist=="INSTAGIB"){
             FHitResult Contact;
             FCollisionQueryParams IgnoreRigs;
@@ -300,6 +340,7 @@ void AArenaMode::Tick(float Dt)
     if(FParse::Param(FCommandLine::Get(),TEXT("LobbyProof"))) CheckLobby(Dt);
     if(FParse::Param(FCommandLine::Get(),TEXT("MatchClockProof"))) CheckMatchClock(Dt);
     if(FParse::Param(FCommandLine::Get(),TEXT("MatchFeedProof"))) CheckMatchFeed(Dt);
+    if(FParse::Param(FCommandLine::Get(),TEXT("BotSupplyProof"))) CheckBotSupply();
 #endif
     if(Players.RemoveAll([](const auto& P){return !IsValid(P.Get()) || !P->GetController();})){
         NotifyRosterChange(false);
@@ -398,6 +439,7 @@ void AArenaMode::Tick(float Dt)
             Frame.Yaw=Bots[i]->Body->GetComponentRotation().Yaw;
             Frame.Down=Stats[i].HP<=0;
             Frame.Life=Stats[i].Life;
+            Frame.Equipped=Stats[i].Bag.Selected;
         }
         Match->OrbPositions.Reset();
         for(auto& O:Orbs) if(O.Visual.IsValid()) Match->OrbPositions.AddDefaulted_GetRef().Location=O.Visual->GetComponentLocation();

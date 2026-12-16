@@ -12,7 +12,7 @@ function Invoke-GameCheck($Tag,$Params,$Checks){
     $s.CreateNoWindow=$true
     $s.RedirectStandardOutput=$true
     $s.WorkingDirectory=$root
-    foreach($argument in (@("$root\ModArena.uproject")+$Params+@('-nosound','-unattended','-NoSplash','-NoLiveCoding','-nop4','-DisablePlugins=ModelContextProtocol',"-UserDir=$out\$Tag","-AbsLog=$log"))){
+    foreach($argument in (@("$root\ModArena.uproject")+$Params+@('-nosound','-unattended','-NoSplash','-NoLiveCoding','-nop4','-DisablePlugins=ModelContextProtocol','-ini:EditorPerProjectUserSettings:[/Script/ModelContextProtocol.ModelContextProtocolSettings]:bAutoStartServer=False',"-UserDir=$out\$Tag","-AbsLog=$log"))){
         $s.ArgumentList.Add($argument)
     }
     Write-Output $log
@@ -32,8 +32,8 @@ $game=@('-game','-UseFixedTimeStep','-FPS=60')
 $nullFlags=@('-nullrhi','-NoShaderCompile')
 switch($Case){
     Units {
-        $tests=@('ModArena.Workshop.CommunityProfiles','ModArena.Gear.Selection','ModArena.Lobby.Identity','ModArena.Gear.Armor','ModArena.Gear.Catalog','ModArena.Gear.CorePlay','ModArena.Lobby.Results','ModArena.Lobby.MatchFeed','ModArena.Lobby.Limits')
-        Invoke-GameCheck Units (@("$($base)PumpHouse?Front=Setup",'-game')+$nullFlags+@("-ExecCmds=Automation RunTests $($tests -join '+')",'-TestExit=Automation Test Queue Empty')) @('Result=\{Success\}.*CommunityProfiles','Result=\{Success\}.*Selection','Result=\{Success\}.*Identity','Result=\{Success\}.*Armor','Result=\{Success\}.*Catalog','Result=\{Success\}.*CorePlay','Result=\{Success\}.*Results','Result=\{Success\}.*MatchFeed','Result=\{Success\}.*Limits')
+        $tests=@('ModArena.Workshop.CommunityProfiles','ModArena.Gear.Selection','ModArena.Lobby.Identity','ModArena.Gear.Armor','ModArena.Gear.Catalog','ModArena.Gear.CorePlay','ModArena.Lobby.Results','ModArena.Lobby.MatchFeed','ModArena.Lobby.Limits','ModArena.AI.SupplyRoutes')
+        Invoke-GameCheck Units (@("$($base)PumpHouse?Front=Setup",'-game')+$nullFlags+@("-ExecCmds=Automation RunTests $($tests -join '+')",'-TestExit=Automation Test Queue Empty')) @('Result=\{Success\}.*CommunityProfiles','Result=\{Success\}.*Selection','Result=\{Success\}.*Identity','Result=\{Success\}.*Armor','Result=\{Success\}.*Catalog','Result=\{Success\}.*CorePlay','Result=\{Success\}.*Results','Result=\{Success\}.*MatchFeed','Result=\{Success\}.*Limits','Result=\{Success\}.*SupplyRoutes')
     }
     Pursuit {
         foreach($map in 'Foundry','PumpHouse','Spillway'){

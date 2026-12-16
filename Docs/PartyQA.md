@@ -1,5 +1,39 @@
 # Solo and party checks
 
+## December 16 at 10:01 ET · Shared supplies and difficulty
+
+The editor allows Normal or Hard in Settings for solo Deathmatch and Team Deathmatch. The choice follows the player through local travel. Team opponents now use a separate seeded stream per slot to vary how soon they scan, react and try again. The same charge, pickup timer and cooldown rules apply at both levels. Losing a contested pickup releases the detour. A guard, flag carrier or player on a return route stays on the objective.
+
+The earlier team timing test produced identical results on Normal 7919 and Hard 9371 for all three maps. After the change, all 18 ten-point matches below finished. An idle local player was present. All times are simulated seconds from the stats stream. Each cell lists **time to first frag / time to win / upgraded bot actions**.
+
+| Map | Mode | Seed | Normal | Hard |
+| --- | --- | --- | --- | --- |
+| Foundry | DM | 7919 | 3.667 / 64.166 / 33 | 3.050 / 64.066 / 54 |
+| Pump House | DM | 7919 | 4.967 / 137.394 / 56 | 3.767 / 66.766 / 36 |
+| Spillway | DM | 7919 | 4.967 / 104.041 / 38 | 3.767 / 106.775 / 92 |
+| Foundry | TDM | 7919 | 1.350 / 17.150 / 23 | 1.233 / 13.850 / 25 |
+| Foundry | TDM | 9371 | 1.483 / 14.667 / 15 | 1.267 / 13.600 / 20 |
+| Pump House | TDM | 7919 | 1.817 / 17.467 / 19 | 1.617 / 14.600 / 12 |
+| Pump House | TDM | 9371 | 1.483 / 17.050 / 18 | 1.617 / 13.933 / 9 |
+| Spillway | TDM | 7919 | 1.817 / 23.766 / 12 | 1.617 / 18.000 / 12 |
+| Spillway | TDM | 9371 | 1.483 / 15.817 / 15 | 1.617 / 15.833 / 9 |
+
+At Normal 7919 the three team games used upgrades 54 times, compared with the earlier 51. The first scorer's last recorded item action before the opening frag was Prism in eight of twelve team matches. This association alone cannot show which item caused that frag. The short openings warrant a human pacing review before changing balance. No pass threshold or frame cap was imposed.
+
+Reproduce from PowerShell 7.4 or later. The editor uses a fixed timestep only in these tests.
+
+```powershell
+.\Tools\TestBotSupplies.ps1 -Suite Matches -Modes DM -Difficulty Normal,Hard -Seeds 7919
+.\Tools\TestBotSupplies.ps1 -Suite Matches -Modes TDM -Difficulty Normal,Hard -Seeds 7919,9371
+.\Tools\TestBotSupplies.ps1 -Suite Fixtures
+.\Tools\TestBotSupplies.ps1 -Suite Fortress
+.\Tools\TestLobby.ps1 Journey
+```
+
+The match logs under `Saved/BotSupplies/20261216-095739-48804` and `20261216-095733-22276` use editor module `74E4B53269BCFD1C2F931B6C10403C34C7B89C4A3F3C148E2879C52091C55A9D`. The runner checks one winner, ten points, complete stats, item ownership per life, charges and cooldowns. Later checks with the setup difficulty control and fall reset use module `CCEC935C5AB1F8E0DE037F33C12749BA3EF71902331CF4FA56D823A508AC9EBC`. The menu journey at `Saved/LobbyTest/20261216-100103-44756-Journey` selected Hard and returned to Normal, finished the match, replayed and returned to setup.
+
+The same later module passed the five checks in `Saved/BotSupplies/20261216-100114-6836`. Route and timing automation covered stolen supplies, stalls, repeatability and independent timing. Foundry, Pump House and Spillway each had a contested grant, exhaustion, elimination and fall. The guide returned with full health and default inventory after each reset. Stats showed exactly two spawns per tested guide. Instagib rejected upgrades. The fortress run in `Saved/Unassisted/20261216-100118-3316` recorded two Sunlock captures at 41.316 seconds and two Cableworks captures at 61.249 seconds. Spawn protection and the lifetime of delayed effects remain separate checks under AI-4.
+
 ## December 16 at 08:51 ET · TeamPlay regression
 
 All 21 mode and arena combinations completed a game and a rematch from setup on the corrected editor revision below. The two runs in `Saved/Unassisted/20261216-081353-10972` and `Saved/Unassisted/20261216-084932-4960` covered five team combinations and sixteen other combinations, respectively. They produced 42 unique sessions, 42 victory events and 1,674 events with zero drops. The local player remained idle. These are headless keyboard checks with normal scoring.

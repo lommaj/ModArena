@@ -56,7 +56,16 @@ void AArenaMode::CheckLobby(float Dt)
     };
     switch(Step){
     case 0: if(P->bFrontFocus && Match->bLobbyOpen && Match->Elapsed==0 && Match->Opponents.IsEmpty() && Age>1) Next(FKey(),1); break;
-    case 1: Next(EKeys::M); break;
+    case 1:{
+        const bool WasHard=bHard;
+        P->OpenFrontPage(1);
+        P->FrontAction(1,1);
+        if(bHard==WasHard){Stop(false); return;}
+        P->FrontAction(1,1);
+        if(bHard!=WasHard){Stop(false); return;}
+        P->OpenFrontPage(0);
+        Next(EKeys::M); break;
+    }
     case 2: if(P->FrontPage==6) Next(FKey(),2); break;
     case 3: Next(EKeys::Down); break;
     case 4: Next(EKeys::Enter); break;

@@ -136,12 +136,25 @@ struct FNetwork
     }
 };
 
+// Per-player streams keep one bot's visibility changes from advancing
+// another bot's decisions. Only TDM uses these practice timings.
+struct FTeamTiming
+{
+    FRandomStream Stream;
+    void Start(int32 Seed,int32 Slot){ Stream.Initialize(Seed^(Slot*0x1f123bb5)); }
+    float Scan(bool Hard){ return Hard?Stream.FRandRange(.068f,.089f):Stream.FRandRange(.10f,.13f); }
+    float React(bool Hard){ return Hard?Stream.FRandRange(.17f,.23f):Stream.FRandRange(.26f,.34f); }
+    float Followup(bool Hard){ return Hard?Stream.FRandRange(.35f,.40f):Stream.FRandRange(.41f,.48f); }
+};
+
 struct FMember
 {
     TWeakObjectPtr<AArenaRunner> Pawn;
     TArray<FVector> Path;
     FVector Destination=FVector::ZeroVector, Last=FVector::ZeroVector;
     bool Planned=false, Guard=false, Down=false;
+    FArenaBotSupply Supply;
+    FTeamTiming Timing;
     float Watch=0, Escape=0, NextShot=0, Scan=0, PlanDelay=0;
     int32 Recoveries=0;
     TWeakObjectPtr<AArenaRunner> Focus;
@@ -162,11 +175,12 @@ static void Move(FMember& Bot,AArenaRunner* P,const FNetwork& Graph,const FVecto
 
     FVector Waypoint=Bot.Path.IsEmpty()?Goal:Bot.Path.Last();
     // Opportunistic pickups must never replace the objective in the route planner.
-    if(Supplies) Supplies->BotDetour(P,Waypoint);
+    const bool Shopping=Supplies && Supplies->BotDetour(P,Waypoint,Dt,Bot.Supply);
+    if(!Supplies) Bot.Supply.Stop();
     const FVector To=Waypoint-Foot;
     const FVector Velocity=P->GetVelocity();
     if((Bot.Watch+=Dt)>.55f){
-        if(To.Size2D()>94 && FVector::Dist2D(Bot.Last,Foot)<34 && P->GetCharacterMovement()->IsMovingOnGround()){
+        if(!Shopping && To.Size2D()>94 && FVector::Dist2D(Bot.Last,Foot)<34 && P->GetCharacterMovement()->IsMovingOnGround()){
             ++Bot.Recoveries;
             Bot.Escape=.32f;
             Bot.Planned=false;
@@ -324,6 +338,7 @@ void AArenaMode::UpdateTeamBots(float Dt)
     using namespace ArenaTeams;
     if(GetNetMode()!=NM_Standalone || Match->FreeRun || Match->Winner>=0 || Match->Warmup>0) return;
     const bool Capture=Match->Playlist=="CTF";
+    const bool TeamDM=Match->Playlist=="TDM";
     const bool Ice=Match->FreezeGame();
     auto* Salt=Cast<ASaltRunState>(Match.Get());
     if(Match->bLobbyOpen || (!Ice && !Salt && !Capture && Match->Playlist!="TDM") ||
@@ -380,6 +395,7 @@ void AArenaMode::UpdateTeamBots(float Dt)
             Member.Guard=Guard;
             Member.Last=P->GetActorLocation();
             Member.NextShot=.9f+.11f*Slot;
+            if(TeamDM) Member.Timing.Start(Seed,Slot);
         }
         UE_LOG(LogTemp,Display,TEXT("TEAMAI start map=%s mode=%s bots=%d nodes=%d defense=%d"),
             *Match->Layout,*Match->Playlist,S.Members.Num(),S.Graph.Nodes.Num(),S.Defense);
@@ -458,6 +474,7 @@ void AArenaMode::UpdateTeamBots(float Dt)
         if(!P || !P->Scorecard() || !P->GetController()) continue;
         if(P->Health<=0){
             Member.Down=true;
+            Member.Supply.Stop();
             Member.Focus.Reset();
             Member.Planned=false;
             continue;
@@ -477,12 +494,12 @@ void AArenaMode::UpdateTeamBots(float Dt)
         const bool Recover=Capture && !Match->Flags[Side].Home() && (Member.Guard || !Carrying);
         const bool Engage=!S.Test || !Capture || (S.Defense && Member.Guard && Thief>=0);
         if((Member.Scan-=Dt)<=0){
-            Member.Scan=.095f;
+            Member.Scan=TeamDM?Member.Timing.Scan(bHard):.095f;
             auto* Target=Engage?VisibleEnemy(*this,P,Side,Thief):nullptr;
             if(Target!=Member.Focus.Get()){
                 Member.Focus=Target;
-                const float Reaction=(Salt || Ice)?.52f:.22f;
-                Member.NextShot=FMath::Max(Member.NextShot,S.Defense?.085f:Reaction+P->Slot*.038f);
+                const float Reaction=TeamDM?Member.Timing.React(bHard):((Salt || Ice)?.52f:.22f)+P->Slot*.038f;
+                Member.NextShot=FMath::Max(Member.NextShot,S.Defense?.085f:Reaction);
             }
         }
         auto* Target=Member.Focus.Get();
@@ -522,7 +539,8 @@ void AArenaMode::UpdateTeamBots(float Dt)
             }
         }
         if(!Hold){
-            const bool Seek=!Carrying && !Recover && !Member.Guard && !Ice && !Salt && Match->bFromLobby;
+            const bool Seek=!Ice && !Salt && Match->bFromLobby && FArenaBotSupply::MayLeaveRoute(
+                Carrying,Recover,Member.Guard,Capture && Match->Flags[Enemy].ReturnAt>0);
             Move(Member,P,S.Graph,Goal,Dt,Seek?Match->FindComponentByClass<UArenaGearPool>():nullptr);
         }
         if(P->Slot==1) S.Distance+=float(P->GetVelocity().Size2D())*Dt;
@@ -542,7 +560,10 @@ void AArenaMode::UpdateTeamBots(float Dt)
                 Gear->SelectForBot(FVector::Distance(At,Target->GetActorLocation()));
             P->ServerPulse(Prism || S.Defense || (Member.Guard && Thief>=0));
             if(Target->Health<Before) ++S.Contacts;
-            Member.NextShot=(Prism || Member.Guard || Match->BeamGame())?.68f:.38f+P->Slot*.032f;
+            // This schedules the bot's next attempt. ServerPulse still owns
+            // the equipment cooldown, inventory validation and charge spend.
+            Member.NextShot=TeamDM?Member.Timing.Followup(bHard):
+                (Prism || Member.Guard || Match->BeamGame())?.68f:.38f+P->Slot*.032f;
         }
         if(S.Test && S.Time>=S.NextLog){
             UE_LOG(LogTemp,Display,TEXT("TEAMAI slot=%d at=%s goal=%s remaining=%d recoveries=%d hp=%d"),
@@ -570,3 +591,35 @@ void AArenaMode::UpdateTeamBots(float Dt)
         FPlatformMisc::RequestExit(false);
     }
 }
+
+#if WITH_DEV_AUTOMATION_TESTS
+#include "Misc/AutomationTest.h"
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FArenaTeamTimingTest,"ModArena.AI.TeamTiming",
+    EAutomationTestFlags::EditorContext|EAutomationTestFlags::ClientContext|EAutomationTestFlags::EngineFilter)
+bool FArenaTeamTimingTest::RunTest(const FString& Parameters)
+{
+    using ArenaTeams::FTeamTiming;
+    FTeamTiming Normal,Replay,Hard,OtherSeed,OtherSlot;
+    Normal.Start(7919,1);
+    Replay.Start(7919,1);
+    Hard.Start(7919,1);
+    OtherSeed.Start(9371,1);
+    OtherSlot.Start(7919,2);
+    bool SeedChanged=false,SlotChanged=false;
+    for(int32 I=0;I<64;++I){
+        const float Scan=Normal.Scan(false),Reaction=Normal.React(false),Followup=Normal.Followup(false);
+        TestTrue(TEXT("repeatable decisions"),Scan==Replay.Scan(false) && Reaction==Replay.React(false) &&
+            Followup==Replay.Followup(false));
+        TestTrue(TEXT("hard scans sooner"),Hard.Scan(true)<Scan);
+        TestTrue(TEXT("hard reacts sooner"),Hard.React(true)<Reaction);
+        TestTrue(TEXT("hard attempts sooner"),Hard.Followup(true)<Followup);
+        if(OtherSeed.Scan(false)!=Scan) SeedChanged=true;
+        if(OtherSlot.Scan(false)!=Scan) SlotChanged=true;
+        OtherSeed.React(false); OtherSeed.Followup(false);
+        OtherSlot.React(false); OtherSlot.Followup(false);
+    }
+    TestTrue(TEXT("seed changes scan delays"),SeedChanged);
+    TestTrue(TEXT("distinct bot schedules"),SlotChanged);
+    return true;
+}
+#endif

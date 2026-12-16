@@ -193,12 +193,16 @@ int32 UArenaGear::Absorb(AArenaRunner* Hero,int32 Damage)
     return HealthDamage;
 }
 
-int32 UArenaGear::Charges(uint8 Slot) const
+static int32 Remaining(const FArenaGearState& Bag,uint8 Slot)
 {
     if(Slot>=ArenaGear::Slots) return 0;
-    const auto& Bag=GetOwner()->HasAuthority()?Inventory:Local;
     if(!(Bag.Owned&(1<<Slot))) return 0;
     return ArenaCatalog::Base[Slot].MaxCharge?int32(Bag.Charge[Slot]):-1;
+}
+
+int32 UArenaGear::Charges(uint8 Slot) const
+{
+    return Remaining(GetOwner()->HasAuthority()?Inventory:Local,Slot);
 }
 
 float UArenaGear::Delay(const AArenaRunner* Hero,bool Heavy)
@@ -209,19 +213,24 @@ float UArenaGear::Delay(const AArenaRunner* Hero,bool Heavy)
     return Heavy?.67f:.15f;
 }
 
+uint8 ArenaGear::PickForBot(const FArenaGearState& Bag,double Distance)
+{
+    // Pulse remains a usable fallback even if every carried upgrade is out of range.
+    const uint8 Priority[]={3,8,7,6,5,4,1,2};
+    const double Reach[]={8000,2300,3850,215,2300,3500,920,8000,1550};
+    static_assert(UE_ARRAY_COUNT(Reach)==ArenaCatalog::Size);
+    for(uint8 Candidate:Priority){
+        if(Remaining(Bag,Candidate)!=0 && Distance<=Reach[Candidate]) return Candidate;
+    }
+    return 0;
+}
+
 void UArenaGear::SelectForBot(double Distance)
 {
     auto* Hero=Cast<AArenaRunner>(GetOwner());
     if(!Hero || !Hero->HasAuthority() || !Hero->Scorecard() || !Hero->Scorecard()->IsABot() ||
        !ArenaGear::Eligible(Hero,GetWorld()->GetGameState<AArenaState>())) return;
-    // Pulse remains a usable fallback even if every carried upgrade is out of range.
-    const uint8 Priority[]={3,8,7,6,5,4,1,2};
-    const double Reach[]={8000,2300,3850,215,2300,3500,920,8000,1550};
-    static_assert(UE_ARRAY_COUNT(Reach)==ArenaCatalog::Size);
-    uint8 Pick=0;
-    for(uint8 Candidate:Priority){
-        if(Charges(Candidate)!=0 && Distance<=Reach[Candidate]){Pick=Candidate;break;}
-    }
+    const uint8 Pick=ArenaGear::PickForBot(Inventory,Distance);
     if(ArenaGear::Choose(Inventory,Pick)){
         Equipped=Inventory.Selected;
         ReceiveInventory();
@@ -229,32 +238,55 @@ void UArenaGear::SelectForBot(double Distance)
     }
 }
 
-bool UArenaGearPool::BotDetour(AArenaRunner* Hero,FVector& Goal) const
+bool UArenaGearPool::BotDetour(ACharacter* Pawn,FVector& Goal,float Dt,FArenaBotSupply& Trip,
+                              const FArenaGearState* DuelBag,const AActor* Rig) const
 {
     const auto* S=Cast<AArenaState>(GetOwner());
-    if(!S || !S->HasAuthority() || !ArenaGear::Eligible(Hero,S) || !Hero->Scorecard()->IsABot()) return false;
-    const auto* Gear=Hero->FindComponentByClass<UArenaGear>();
-    if(!Gear) return false;
-    const FVector At=Hero->GetActorLocation();
+    if(!S || !S->HasAuthority() || !ArenaGear::Enabled(S) || S->Warmup>0 || !Pawn || !Trip.CanSeek(Dt,Available)) return false;
+    if(!DuelBag){
+        const auto* Hero=Cast<AArenaRunner>(Pawn);
+        if(!ArenaGear::Eligible(Hero,S) || !Hero->Scorecard()->IsABot()) return false;
+        const auto* Gear=Hero->FindComponentByClass<UArenaGear>();
+        if(!Gear) return false;
+        DuelBag=&Gear->Inventory;
+    }
+    const FVector At=Pawn->GetActorLocation();
     const FVector Heading=(Goal-At).GetSafeNormal2D();
     const bool Capture=S->Playlist==TEXT("CTF");
-    double Best=Capture?300.:920.;
-    bool Found=false;
-    FVector Supply=Goal;
-    for(int32 I=1;I<ArenaGear::Slots;++I){
-        if(!(Available&(1<<I)) || Gear->Charges(I)!=0) continue;
-        const FVector Item=ArenaGear::Point(S->Layout,I-1);
-        const FVector Delta=Item-At;
-        if(FMath::Abs(Delta.Z)>65 || (Delta|Heading)<0 || (Capture && Delta.Size2D()>FVector::Dist2D(At,Goal))) continue;
-        const double Cost=Delta.Size2D()+.7*(FVector::Dist2D(Item,Goal)-FVector::Dist2D(At,Goal)+Delta.Size2D());
-        if(Cost>=Best || GetWorld()->LineTraceTestByChannel(At,Item,ECC_Visibility,
-              FCollisionQueryParams(SCENE_QUERY_STAT(ArenaSupply),false,Hero))) continue;
-        Best=Cost;
-        Supply=Item-FVector(0,0,76);
-        Found=true;
+    uint8 Pick=Trip.Slot;
+    if(Trip.Scan<=0){
+        Trip.Scan=.12f;
+        double Best=Capture?300.:920.;
+        Pick=0;
+        FCollisionQueryParams Q(SCENE_QUERY_STAT(ArenaSupply),false,Pawn);
+        if(Rig) Q.AddIgnoredActor(Rig);
+        const double RemainingRoute=FVector::Dist2D(At,Goal);
+        for(uint8 I=1;I<ArenaGear::Slots;++I){
+            if((Trip.Slot && I!=Trip.Slot) || !(Available&(1<<I)) || Remaining(*DuelBag,I)!=0) continue;
+            const FVector Item=ArenaGear::Point(S->Layout,I-1);
+            const FVector Delta=Item-At;
+            if(FMath::Abs(Delta.Z)>65 || (Delta|Heading)<0 || (Capture && Delta.Size2D()>RemainingRoute)) continue;
+            const double Cost=Delta.Size2D()+.7*(FVector::Dist2D(Item,Goal)-RemainingRoute+Delta.Size2D());
+            if(Cost>=Best || GetWorld()->LineTraceTestByChannel(At,Item,ECC_Visibility,Q) ||
+               GetWorld()->SweepTestByChannel(At,Item,FQuat::Identity,ECC_Pawn,FCollisionShape::MakeSphere(32),Q)) continue;
+            Best=Cost; Pick=I;
+        }
     }
-    if(Found) Goal=Supply;
-    return Found;
+    const FVector Item=Pick?ArenaGear::Point(S->Layout,Pick-1):At;
+    if(!Trip.Advance(Pick,FVector::Dist2D(At,Item),Dt)) return false;
+    Goal=Item-FVector(0,0,76);
+    return true;
+}
+
+bool ArenaGear::Spend(FArenaGearState& Bag)
+{
+    const uint8 Slot=Bag.Selected;
+    if(Remaining(Bag,Slot)==0){
+        Choose(Bag,0);
+        return false;
+    }
+    if(ArenaCatalog::Base[Slot].MaxCharge) --Bag.Charge[Slot];
+    return true;
 }
 
 bool UArenaGear::Commit(AArenaRunner* Hero)
@@ -266,12 +298,8 @@ bool UArenaGear::Commit(AArenaRunner* Hero)
     if(!Hero->HasAuthority() || Slot>=ArenaGear::Slots || Bag.Selected!=Slot ||
         !(Bag.Owned&(1<<Slot)) || !ArenaGear::Eligible(Hero,Hero->GetWorld()->GetGameState<AArenaState>())) return false;
     if(!ArenaCatalog::Base[Slot].MaxCharge) return true;
-    const bool Charged=Bag.Charge[Slot]>0;
-    if(Charged) --Bag.Charge[Slot];
-    else{
-        ArenaGear::Choose(Bag,0);
-        Gear->Equipped=0;
-    }
+    const bool Charged=ArenaGear::Spend(Bag);
+    Gear->Equipped=Bag.Selected;
     Gear->ReceiveInventory();
     Hero->ForceNetUpdate();
     return Charged;
@@ -427,6 +455,23 @@ void UArenaGearPool::TickComponent(float Dt,ELevelTick Type,FActorComponentTickF
                     Mode->Record(TEXT("pickup.gear"),P,Slot);
                     Available&=~Bit;
                 }
+                Refill[I]=Slot==8?35.f:ArenaGear::RespawnSeconds;
+                break;
+            }
+            // Snapshot DM opponents have no player state. They take their
+            // turn after the player roster, against the same bit and timer.
+            if(!(Armor?bArmorAvailable:(Available&Bit)!=0) || S->Playlist!="DM" ||
+               S->FreeRun || !Mode->UseDuelAI()) continue;
+            for(int32 Id=0;Id<Mode->Guides.Num();++Id){
+                auto* Guide=Mode->Guides[Id].Get();
+                auto& Bot=Mode->Stats[Id];
+                if(!IsValid(Guide) || Bot.HP<=0 || !S->BotCards.IsValidIndex(Id) ||
+                   FVector::DistSquared(Guide->GetActorLocation(),Center)>106.*106.) continue;
+                const int32 Value=Armor?ArenaGear::Recharge(Bot.Bag):ArenaGear::Give(Bot.Bag,Slot)?int32(Slot):0;
+                if(!Value) continue;
+                if(Armor) bArmorAvailable=false;
+                else Available&=~Bit;
+                Mode->Record(Armor?TEXT("pickup.armor"):TEXT("pickup.gear"),nullptr,Value,AArenaState::BotId(Id));
                 Refill[I]=Slot==8?35.f:ArenaGear::RespawnSeconds;
                 break;
             }

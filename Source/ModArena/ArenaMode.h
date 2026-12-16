@@ -7,6 +7,8 @@
 #include "GameFramework/GameStateBase.h"
 #include "GameFramework/PlayerState.h"
 #include "ArenaLifecycle.h"
+#include "ArenaGear.h"
+#include "ArenaBotSupply.h"
 #include "ArenaMode.generated.h"
 
 // Numeric identities keep a server event unambiguous when players share a name.
@@ -56,6 +58,7 @@ struct FArenaBotView
     UPROPERTY() float Yaw=0;
     UPROPERTY() bool Down=false;
     UPROPERTY() int32 Life=0;
+    UPROPERTY() uint8 Equipped=0;
 };
 
 USTRUCT()
@@ -412,12 +415,12 @@ public:
     void BreakWindow();
     bool ClaimSupply(AArenaRunner* P,FVector Position);
     void Pulse(AArenaRunner* Who,bool Heavy);
-    void ResolveCore(AArenaRunner* Who,bool Heavy,FVector Start,FVector Aim,const FHitResult& Hit,int32 Value=0,bool Announce=true,uint8 Origin=255);
-    bool PlayCore(AArenaRunner* Who,uint8 Core,bool Heavy,FVector Start,FVector Aim);
+    void ResolveCore(ACharacter* Source,bool Heavy,FVector Start,FVector Aim,const FHitResult& Hit,int32 Value=0,bool Announce=true,uint8 Origin=255);
+    bool PlayCore(ACharacter* Source,uint8 Core,bool Heavy,FVector Start,FVector Aim);
     void TickCores(float Dt);
     void AppendCoreOrbs() const;
     TSharedPtr<struct FArenaCoreSim> CoreSim;
-    bool TraceArenaPulse(FVector Start,FVector End,AArenaRunner* Who,FHitResult& Hit);
+    bool TraceArenaPulse(FVector Start,FVector End,ACharacter* Source,FHitResult& Hit);
     bool BoostFromContact(AArenaRunner* Who,const FHitResult& Hit);
     UFUNCTION(BlueprintNativeEvent, Category="Arena") void BuildRoom();
     UFUNCTION(BlueprintNativeEvent, Category="Arena") int32 ImpactDamage(FName Joint,bool Heavy);
@@ -434,6 +437,7 @@ public:
     UPROPERTY(BlueprintReadWrite,Category="Arena") FVector Spawn=FVector(-1060,0,92);
     bool Automated=false;
 private:
+    friend class UArenaGearPool;
     enum class EIntent : uint8 { Patrol, Pursue, Cover, Recover, Escape };
     struct FBot {
         int HP=100;
@@ -449,6 +453,8 @@ private:
         FVector LastSeen=FVector::ZeroVector;
         float Reposition=0;
         int32 StepSide=0;
+        FArenaGearState Bag;
+        FArenaBotSupply Supply;
     };
     UPROPERTY() TArray<TObjectPtr<ACharacter>> Guides;
     bool bFxTest=false,bSwitchTest=false;
@@ -477,6 +483,9 @@ private:
     void SetupGuide(int32 Index);
     bool Steer(int32 Index,AArenaRunner* Target,float Dt);
     void RunBotTest(float Dt);
+#if WITH_EDITOR
+    void CheckBotSupply();
+#endif
     void DriveGuide(ACharacter* Guide,FVector Goal,float Dt,FBot& S);
     TArray<FVector> Circuit() const;
     struct FOrb {TWeakObjectPtr<UStaticMeshComponent> Visual; FVector Velocity; float TTL; int32 OwnerIndex;};

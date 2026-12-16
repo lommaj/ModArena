@@ -53,6 +53,7 @@ void UArenaGearPool::UpdateBotGear(AArenaState* State)
     const int32 Num=ArenaWear::Visible(State)?Rigs.Num():0;
     for(int32 I=Num;I<BotItems.Num();++I) ArenaWear::Remove(BotItems[I]);
     BotItems.SetNum(Num);
+    BotStyles.SetNumZeroed(Num);
     for(int32 I=0;I<Num;++I){
         auto* Bot=Rigs[I].Get();
         auto* Rig=IsValid(Bot)?Bot->Body.Get():nullptr;
@@ -62,7 +63,12 @@ void UArenaGearPool::UpdateBotGear(AArenaState* State)
             ArenaWear::Remove(Part);
             continue;
         }
-        if(Part.IsValid() && Part->GetAttachParent()!=Rig) ArenaWear::Remove(Part);
-        if(!Part.IsValid()) Part=AttachArenaCore(State,Rig,0,0);
+        const uint8 Style=Mode?Mode->Stats[I].Bag.Selected:
+            State->Snapshot.IsValidIndex(I)?State->Snapshot[I].Equipped:0;
+        if(Part.IsValid() && (Part->GetAttachParent()!=Rig || BotStyles[I]!=Style)) ArenaWear::Remove(Part);
+        if(!Part.IsValid()){
+            Part=AttachArenaCore(State,Rig,Style,0);
+            BotStyles[I]=Style;
+        }
     }
 }

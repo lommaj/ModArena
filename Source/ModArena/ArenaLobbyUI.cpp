@@ -77,7 +77,7 @@ TArray<FOption> Rows(const AArenaRunner* H)
     const auto& B=H->ModBrowser;
     auto Add=[&](int Id,FString Name,FString Value=FString(),bool Adjust=false){
         const int I=Out.Num();
-        const float Pitch=H->FrontPage==4?48.f:59.f;
+        const float Pitch=H->FrontPage==4?48.f:H->FrontPage==1?52.f:59.f;
         Out.Add({Id,Name,Value,88.f,181.f+I*Pitch,620.f,Pitch-6,Adjust});
     };
     switch(H->FrontPage){
@@ -107,6 +107,14 @@ TArray<FOption> Rows(const AArenaRunner* H)
     case 1:{
         const TCHAR* Presets[]={TEXT("Minimal"),TEXT("Default"),TEXT("Maximum"),TEXT("Reduced")};
         if(!H->bMenu) Add(Identity,TEXT("Player profile"),ArenaIdentity::Name());
+        if(H->GetNetMode()==NM_Standalone){
+            const auto* Mode=H->GetWorld()->GetAuthGameMode<AArenaMode>();
+            const auto* S=H->GetWorld()->GetGameState<AArenaState>();
+            if(Mode && S && (S->bLobbyOpen?M<2:(!S->FreeRun && (S->Playlist=="DM" || S->Playlist=="TDM")))){
+                const FString Level=Mode->PracticeDifficultyLabel();
+                if(Level=="Normal" || Level=="Hard") Add(Setting+13,TEXT("Bot difficulty"),Level,true);
+            }
+        }
         Add(Setting+6,TEXT("Camera"),H->bFieldCamera?TEXT("Field"):TEXT("Classic"),true);
         Add(Setting+7,TEXT("Reticle"),H->bContrast?TEXT("High contrast"):TEXT("Standard"),true);
         Add(Setting+8,TEXT("Impact effects"),Presets[FMath::Clamp(H->EffectsPreset,0,3)],true);
