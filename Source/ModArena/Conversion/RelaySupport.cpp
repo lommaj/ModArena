@@ -5,7 +5,7 @@
 
 namespace
 {
-constexpr float Reach=600.f;
+constexpr float RelaySupportRange=600.f;
 constexpr float SupportCooldown=14.f;
 constexpr float HasteSeconds=3.f, BarrierSeconds=5.f;
 constexpr uint8 Capacity=25;
@@ -61,7 +61,7 @@ void ARelayMode::Support(ARelayRunner* Source)
            Ally->Scorecard()->Team!=Team) continue;
         if(Ally!=Source){
             const FVector A=Source->GetActorLocation(), B=Ally->GetActorLocation();
-            if(FVector::DistSquared(A,B)>Reach*Reach || GetWorld()->LineTraceTestByChannel(A,B,ECC_Visibility,Query)) continue;
+            if(FVector::DistSquared(A,B)>RelaySupportRange*RelaySupportRange || GetWorld()->LineTraceTestByChannel(A,B,ECC_Visibility,Query)) continue;
             Record(TEXT("relay.assist"),Ally,int32(Armor));
             ++Allies;
         }
