@@ -184,9 +184,13 @@ void AArenaHUD::DrawMenu(AArenaRunner* Hero,const AArenaState* State)
 {
     const float W=Canvas->SizeX,H=Canvas->SizeY,S=FMath::Min(W/1440.f,H/810.f);
     const float X=W*.5f,Y=H*.5f;
-    const FLinearColor Mint(.15f,.93f,.79f),Light(.86f,.91f,.97f),Grey(.44f,.56f,.68f);
+    const bool High=Hero->bContrast;
+    const FLinearColor Mint=High?FLinearColor::Yellow:FLinearColor(.15f,.93f,.79f);
+    const FLinearColor Light=High?FLinearColor::White:FLinearColor(.86f,.91f,.97f);
+    const FLinearColor Grey=High?FLinearColor(.81f,.89f,1):FLinearColor(.44f,.56f,.68f);
+    const FLinearColor Selection=High?FLinearColor(.063f,.055f,.004f):FLinearColor(.026f,.135f,.159f);
     DrawRect({.002f,.006f,.014f,.63f},0,0,W,H);
-    DrawRect({.008f,.016f,.028f,.98f},X-312*S,Y-355*S,624*S,710*S);
+    DrawRect(High?FLinearColor::Black:FLinearColor(.008f,.016f,.028f,.98f),X-312*S,Y-355*S,624*S,710*S);
     DrawRect(Mint,X-312*S,Y-355*S,624*S,4*S);
     auto Text=[&](FString V,float L,float T,FLinearColor Color,float Scale=1.28f){
         DrawText(V,Color,X+S*L,Y+S*T,GEngine->GetMediumFont(),Scale*S);
@@ -198,7 +202,7 @@ void AArenaHUD::DrawMenu(AArenaRunner* Hero,const AArenaState* State)
         const TCHAR* Actions[]={TEXT("Back"),TEXT("Low gravity"),TEXT("Double jump"),TEXT("Rocket jump"),TEXT("Bullet penetration")};
         for(int i=0;i<5;i++){
             const float Top=-250+i*44;
-            if(Hero->MenuRow==i) DrawRect({.026f,.135f,.159f,1},X-295*S,Y+Top*S,590*S,39*S);
+            if(Hero->MenuRow==i) DrawRect(Selection,X-295*S,Y+Top*S,590*S,39*S);
             Text(Actions[i],-271,Top+10,Hero->MenuRow==i?Mint:Light);
             if(i>0) Text((Hero->ChoiceBits&(1<<(i-1)))?TEXT("ON"):TEXT("OFF"),190,Top+10,Light);
         }
@@ -212,7 +216,7 @@ void AArenaHUD::DrawMenu(AArenaRunner* Hero,const AArenaState* State)
         const auto* Entry=Hero->SelectedListing();
         for(int i=0;i<7;i++){
             float Top=-250+i*44;
-            if(Hero->MenuRow==i) DrawRect({.026f,.135f,.159f,1},X-295*S,Y+Top*S,590*S,39*S);
+            if(Hero->MenuRow==i) DrawRect(Selection,X-295*S,Y+Top*S,590*S,39*S);
             Text(Actions[i],-271,Top+10,Hero->MenuRow==i?Mint:Light);
             if(i==1) Text(Link,30,Top+10,Grey);
             if(i==5) Text(Entry?Entry->Map.Left(16)+TEXT("  /  ")+FString::FromInt(Entry->Port):TEXT("None"),-30,Top+10,Grey,1.12f);
@@ -241,10 +245,10 @@ void AArenaHUD::DrawMenu(AArenaRunner* Hero,const AArenaState* State)
         const float Top=-250+MainRowHeight*i;
         bool Active=i==Hero->MenuRow;
         if(Active){
-            DrawRect({.026f,.135f,.159f,1},X-295*S,Y+Top*S,590*S,(MainRowHeight-2)*S);
+            DrawRect(Selection,X-295*S,Y+Top*S,590*S,(MainRowHeight-2)*S);
             DrawRect(Mint,X-295*S,Y+Top*S,4*S,(MainRowHeight-2)*S);
         }
-        Text(ArenaMenuLabels[i],-271,Top+10,Active?Mint:Light);
+        Text(i==7?TEXT("HUD and reticle"):ArenaMenuLabels[i],-271,Top+10,Active?Mint:Light);
         Text(Values[i],99,Top+10,Active?Mint:Grey);
     }
     Text(Hero->SupportsLocalSession()?TEXT("G  Switches     F9  Local     ENTER  Select     ESC  Resume"):TEXT("G  Switches     ARROWS  Adjust     ENTER  Select     ESC  Resume"),-271,301,Grey,1.05f);

@@ -211,9 +211,14 @@ void AArenaHUD::DrawResults(AArenaRunner* Hero,const AArenaState* State,bool bLi
     auto Rows=Roster(State,Me);
     Rank(Rows,State->Winner,Teams,Freeze,bLive);
 
-    const FLinearColor Ink(.005f,.011f,.022f,.98f), Tile(.014f,.026f,.044f), Rule(.046f,.071f,.102f);
-    const FLinearColor White(.91f,.95f,1), Grey(.39f,.51f,.64f), Mint(.08f,.96f,.68f), Amber(1,.55f,.105f);
-    const FLinearColor Red(1,.24f,.19f), Blue(.16f,.6f,1);
+    const bool High=Hero->bContrast;
+    const FLinearColor Ink=High?FLinearColor::Black:FLinearColor(.005f,.011f,.022f,.98f);
+    const FLinearColor Tile(.014f,.026f,.044f), Rule(.046f,.071f,.102f);
+    const FLinearColor White=High?FLinearColor::White:FLinearColor(.91f,.95f,1);
+    const FLinearColor Grey=High?FLinearColor(.81f,.89f,1):FLinearColor(.39f,.51f,.64f);
+    const FLinearColor Mint=High?FLinearColor::Yellow:FLinearColor(.08f,.96f,.68f), Amber(1,.55f,.105f);
+    const FLinearColor Red=High?FLinearColor(1,.47f,.33f):FLinearColor(1,.24f,.19f);
+    const FLinearColor Blue=High?FLinearColor(.31f,.77f,1):FLinearColor(.16f,.6f,1);
     const FLinearColor Accent=bLive || Won?Mint:Amber;
     auto Box=[&](float X,float Y,float W,float H,FLinearColor Tint){
         DrawRect(Tint,Screen.Ox+X*S,Screen.Oy+Y*S,W*S,H*S);
@@ -280,7 +285,8 @@ void AArenaHUD::DrawResults(AArenaRunner* Hero,const AArenaState* State,bool bLi
             const bool Victor=!bLive && (Teams?Entry.Team:Entry.Id)==State->Winner;
             const float Top=284+R*Step, Y=Top+Step*.5f;
             const float TagX=Teams?SideX-58:ScoreX-145;
-            Box(X,Top,ColW,Step-2,Entry.Local?FLinearColor(.012f,.095f,.092f):Tile);
+            const FLinearColor LocalTile=High?FLinearColor(.063f,.055f,.004f):FLinearColor(.012f,.095f,.092f);
+            Box(X,Top,ColW,Step-2,Entry.Local?LocalTile:Tile);
             if(Victor || Entry.Local) Box(X,Top,4,Step-2,Entry.Local?Mint:Amber);
             Text(FString::Printf(TEXT("%02d"),I+1),X+27,Y,Body*.8f,36,Victor?Amber:Grey,.5f);
             Text(Entry.Label.Left(28),NameX,Y,Body,TagX-NameX-8,Entry.Local?Mint:White);

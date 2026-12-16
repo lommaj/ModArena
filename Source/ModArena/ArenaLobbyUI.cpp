@@ -10,6 +10,10 @@
 #include "GameFramework/PlayerController.h"
 #include "HAL/PlatformApplicationMisc.h"
 #include "Kismet/GameplayStatics.h"
+#if WITH_EDITOR
+#include "UnrealClient.h"
+#include "Misc/Paths.h"
+#endif
 
 namespace ArenaFront
 {
@@ -123,7 +127,7 @@ TArray<FOption> Rows(const AArenaRunner* H)
             }
         }
         Add(Setting+6,TEXT("Camera"),H->bFieldCamera?TEXT("Field"):TEXT("Classic"),true);
-        Add(Setting+7,TEXT("Reticle"),H->bContrast?TEXT("High contrast"):TEXT("Standard"),true);
+        Add(Setting+7,TEXT("HUD and reticle"),H->bContrast?TEXT("High contrast"):TEXT("Standard"),true);
         Add(Setting+8,TEXT("Impact effects"),Presets[FMath::Clamp(H->EffectsPreset,0,3)],true);
         Add(Setting+9,TEXT("Volume"),FString::Printf(TEXT("%d%%"),FMath::RoundToInt(H->Volume*100)),true);
         Add(Setting+10,TEXT("Graphics"),H->bCompetitive?TEXT("Competitive"):TEXT("Quality"),true);
@@ -242,6 +246,49 @@ static int32 HitRow(const TArray<FOption>& Options,float U,float V,int32& Dir)
 }
 
 #if WITH_EDITOR
+namespace ArenaHUDProof
+{
+// Opt-in overlay on the lobby journey. Only a disposable profile can be
+// modified, and the second launch must load the saved setting on its own.
+void Observe(AArenaRunner& H,const AArenaState& State,bool Tab,int32 Width,int32 Height)
+{
+    using namespace ArenaFront;
+    if(!State.bFromLobby || H.bFrontTravel || H.GetNetMode()!=NM_Standalone ||
+       !FParse::Param(FCommandLine::Get(),TEXT("LobbyProof"))) return;
+    static const FString Root=FPaths::ConvertRelativePathToFull(FPaths::ProjectDir()/TEXT("Saved/HUDContrast"));
+    static const FString Output=FPaths::ConvertRelativePathToFull(FPaths::ProjectSavedDir());
+    static const bool Isolated=FPaths::IsUnderDirectory(Output,Root) &&
+        FPaths::IsUnderDirectory(FPaths::ConvertRelativePathToFull(FPaths::GeneratedConfigDir()),Output);
+    if(!Isolated || FScreenshotRequest::IsScreenshotRequested()) return;
+    static TSet<FString> Seen;
+    auto Shot=[&](const FString& Phase){
+        if(Seen.Contains(Phase)) return;
+        Seen.Add(Phase);
+        UE_LOG(LogTemp,Display,TEXT("HUD_RENDER phase=%s high=%d size=%dx%d"),*Phase,H.bContrast,Width,Height);
+        FScreenshotRequest::RequestScreenshot(Output/(Phase+TEXT(".png")),false,false);
+    };
+    if(State.bLobbyOpen){
+        if(!H.bFrontFocus) return;
+        if(FParse::Param(FCommandLine::Get(),TEXT("HUDContrastSet")) && !Seen.Contains(TEXT("Lobby"))){
+            if(!Seen.Contains(TEXT("Standard"))){Shot(TEXT("Standard"));return;}
+            if(!Seen.Contains(TEXT("Settings"))){
+                H.OpenFrontPage(1);
+                H.FrontRow=Rows(&H).IndexOfByPredicate([](const FOption& R){return R.Id==Setting+7;});
+                H.FrontAction(H.FrontRow,1);
+                Shot(TEXT("Settings"));
+                return;
+            }
+            H.OpenFrontPage(0);
+        }
+        if(H.FrontPage==0) Shot(Seen.Contains(TEXT("Results"))?TEXT("Returned"):TEXT("Lobby"));
+        if(H.FrontPage==6) Shot(TEXT("Mods"));
+    }else if(State.Winner>=0) Shot(TEXT("Results"));
+    else if(Tab) Shot(TEXT("Standings"));
+    else if(State.Warmup>0) Shot(Seen.Contains(TEXT("Results"))?TEXT("Rematch"):TEXT("Countdown"));
+    else if(State.Elapsed>.1f && H.Health>0) Shot(TEXT("Live"));
+}
+}
+
 namespace ArenaProfileProof
 {
 bool Click(AArenaRunner& Player,float U,float V)
@@ -514,9 +561,16 @@ void AArenaHUD::DrawLobby(AArenaRunner* H,const AArenaState* S)
     using namespace ArenaFront;
     const float K=FMath::Min(Canvas->SizeX/1440.f,Canvas->SizeY/810.f);
     const float OX=(Canvas->SizeX-K*1440)*.5f, OY=(Canvas->SizeY-K*810)*.5f;
-    const FLinearColor Ink(.005f,.011f,.017f),Mint(.18f,.95f,.72f),White(.94f,.97f,.99f),
-        Muted(.51f,.64f,.69f),Gold(1,.63f,.23f),Tile(.021f,.042f,.056f,.96f);
-    auto Box=[&](float X,float Y,float W,float Height,FLinearColor Color){DrawRect(Color,OX+X*K,OY+Y*K,W*K,Height*K);};
+    const bool High=H->bContrast;
+    const FLinearColor Ink=High?FLinearColor::Black:FLinearColor(.005f,.011f,.017f);
+    const FLinearColor Mint=High?FLinearColor::Yellow:FLinearColor(.18f,.95f,.72f);
+    const FLinearColor White=High?FLinearColor::White:FLinearColor(.94f,.97f,.99f);
+    const FLinearColor Muted=High?FLinearColor(.81f,.89f,1):FLinearColor(.51f,.64f,.69f);
+    const FLinearColor Gold(1,.63f,.23f),Tile(.021f,.042f,.056f,.96f);
+    auto Box=[&](float X,float Y,float W,float Height,FLinearColor Color){
+        if(High) Color.A=1;
+        DrawRect(Color,OX+X*K,OY+Y*K,W*K,Height*K);
+    };
     auto Text=[&](FString T,float X,float Y,float Height,float Width,FLinearColor Color,bool Right=false){
         if(T.IsEmpty()) return;
         auto* Font=GEngine->GetMediumFont(); float W=0,V=0;
@@ -526,6 +580,7 @@ void AArenaHUD::DrawLobby(AArenaRunner* H,const AArenaState* S)
     };
     DrawRect(FLinearColor(.001f,.005f,.009f,.68f),0,0,Canvas->SizeX,Canvas->SizeY);
     Box(48,32,700,739,FLinearColor(.004f,.009f,.017f,.94f));
+    if(High) Box(748,677,610,85,Ink);
     for(int I=0;I<3;++I) Box(88+13*I,69-5*I,8,19+5*I,Mint);
     Text(TEXT("MODARENA"),143,73,27,280,White);
     Text(TEXT("ARENA  /  01"),704,73,16,260,Muted,true);
@@ -648,6 +703,8 @@ void AArenaHUD::DrawLobby(AArenaRunner* H,const AArenaState* S)
         Line(TEXT("WASD   Move      SPACE   Jump      TAB   Standings"),0,White);
         Line(TEXT("F7   Clean view        F8   View settings"),1,Muted);
         Line(TEXT("[  ]   Field of view        -  +   Look sensitivity"),2,Muted);
+        if(H->FrontPage==1 && !H->bMenu)
+            Line(TEXT("High contrast adds solid panels and yellow highlights."),3,Mint);
         if(H->bMenu){
             Line(TEXT("The match continues while this menu is open."),3,Gold);
             const auto& Vote=S->ReturnVote;

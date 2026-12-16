@@ -110,14 +110,17 @@ void ASurgeHUD::DrawHUD()
     if (!Canvas || !State || !Player) return;
     if(State->bFromLobby && (State->bLobbyOpen || Player->bMenu || State->Winner>=0 ||
        (PlayerOwner && PlayerOwner->IsInputKeyDown(EKeys::Tab)))){Super::DrawHUD();return;}
+    if(Player->Health<=0 && State->Playlist==TEXT("DM") && State->Winner<0){Super::DrawHUD();return;}
     if(Player->bCleanView) return;
     if (Player->bMenu || Player->SettingsTimer>0) { Super::DrawHUD(); return; }
     AHUD::DrawHUD();
-    DrawMatchInfo(Player,State);
     const float W=Canvas->SizeX,H=Canvas->SizeY,S=FMath::Min(W/1440.f,H/810.f);
-    const FLinearColor Ink(.008f,.009f,.025f,.88f), White=FLinearColor::White;
+    if (Player->Hurt>0) DrawRect({1,.04f,.02f,Player->Hurt*.43f},0,0,W,H);
+    DrawMatchInfo(Player,State);
+    const bool High=Player->bContrast;
+    const FLinearColor Ink=High?FLinearColor::Black:FLinearColor(.008f,.009f,.025f,.88f), White=FLinearColor::White;
     const bool Charged=Surge::Charged(Player);
-    const FLinearColor Accent=Charged?Surge::Lime:FLinearColor(.76f,.57f,1.f);
+    const FLinearColor Accent=High?FLinearColor::Yellow:Charged?Surge::Lime:FLinearColor(.76f,.57f,1.f);
     auto Label=[&](const FString& Text,float X,float Y,float Scale,FLinearColor Color){
         float Width,Height;
         GetTextSize(Text,Width,Height,GEngine->GetMediumFont(),Scale*S);
@@ -130,7 +133,6 @@ void ASurgeHUD::DrawHUD()
     Label(TEXT("SURGE    /    CONDUIT"),184*S,58*S,1.66f,White);
     DrawRect(Ink,W-347*S,24*S,323*S,68*S);
     Label(FString::Printf(TEXT("%02d   /   %02d    POINTS"),Points,State->Rules.Goal),W-185*S,58*S,1.7f,White);
-    if (Player->Hurt>0) DrawRect({1,.04f,.02f,Player->Hurt*.43f},0,0,W,H);
     DrawRect(Ink,W*.5f-316*S,H-108*S,632*S,77*S);
     Label(Charged?TEXT("3x    CHARGED     /     HOLD THE LIME RING"):TEXT("1x    ENTER THE LIME RING FOR TRIPLE POINTS"),W*.5f,H-83*S,1.41f,Accent);
     Label(FString::Printf(TEXT("HP %d      %s      R   RESTART      F4   EXIT MODE"),Player->Health,Player->JumpMaxCount==2?TEXT("SPACE x2   AIR JUMP"):TEXT("SPACE   JUMP")),W*.5f,H-51*S,1.04f,White);
@@ -145,10 +147,16 @@ void ASurgeHUD::DrawHUD()
         const FLinearColor Dot=Player->Confirm>0?Surge::Lime:White;
         for (float Sign : {-1.f,1.f})
         {
+            if(High){
+                DrawLine(W*.5f+Sign*4*S,H*.5f,W*.5f+Sign*14*S,H*.5f,Ink,4*S);
+                DrawLine(W*.5f,H*.5f+Sign*4*S,W*.5f,H*.5f+Sign*14*S,Ink,4*S);
+            }
             DrawLine(W*.5f+Sign*5*S,H*.5f,W*.5f+Sign*13*S,H*.5f,Dot,2*S);
             DrawLine(W*.5f,H*.5f+Sign*5*S,W*.5f,H*.5f+Sign*13*S,Dot,2*S);
         }
-        DrawRect(Accent,W*.5f-S,H*.5f-S,2*S,2*S);
+        if(High) DrawRect(Ink,W*.5f-5*S,H*.5f-5*S,10*S,10*S);
+        const float Radius=(High?3:1)*S;
+        DrawRect(Accent,W*.5f-Radius,H*.5f-Radius,2*Radius,2*Radius);
     }
 }
 void ASurgeMode::Tick(float Dt)

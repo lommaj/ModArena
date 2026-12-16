@@ -381,13 +381,16 @@ bool UArenaGear::Draw(AArenaHUD* HUD,AArenaRunner* Hero,const AArenaState* State
     PC->GetViewportSize(Width,Height);
     const float S=FMath::Min(Width/1440.f,Height/810.f);
     const float X=Width-304*S,Y=Height-108*S;
-    const FLinearColor Ink(.005f,.011f,.022f,.91f), Pale(.82f,.89f,.96f), Dim(.29f,.36f,.47f);
-    const FLinearColor Mint(.18f,1,.72f);
+    const bool High=Hero->bContrast;
+    const FLinearColor Ink=High?FLinearColor::Black:FLinearColor(.005f,.011f,.022f,.91f);
+    const FLinearColor Pale=High?FLinearColor::White:FLinearColor(.82f,.89f,.96f);
+    const FLinearColor Dim=High?FLinearColor(.49f,.55f,.62f):FLinearColor(.29f,.36f,.47f);
+    const FLinearColor Mint=High?FLinearColor::Yellow:FLinearColor(.18f,1,.72f);
     const int32 Armor=Gear->Local.Armor;
     HUD->DrawRect(Ink,304*S,Y,158*S,84*S);
     HUD->DrawText(FString::FromInt(Armor),Armor?Pale:Dim,318*S,Y+6*S,GEngine->GetMediumFont(),2.7f*S);
     HUD->DrawText(TEXT("ARMOR"),Mint,383*S,Y+24*S,GEngine->GetMediumFont(),1.1f*S);
-    HUD->DrawRect(Dim,319*S,Y+61*S,128*S,8*S);
+    HUD->DrawRect(High?FLinearColor(.08f,.09f,.11f):Dim,319*S,Y+61*S,128*S,8*S);
     if(Armor) HUD->DrawRect(Mint,319*S,Y+61*S,128*S*Armor/ArenaGear::ArmorMax,8*S);
     if(Gear->ArmorCue>0){
         HUD->DrawRect(Ink,304*S,Y-39*S,158*S,32*S);
@@ -398,9 +401,9 @@ bool UArenaGear::Draw(AArenaHUD* HUD,AArenaRunner* Hero,const AArenaState* State
     for(int32 I=0;I<ArenaGear::Slots;++I){
         const bool Selected=Gear->Local.Selected==I,Owned=(Gear->Local.Owned&(1<<I))!=0;
         const float At=X+(7+30*I)*S;
-        const auto Color=Items[I].Tint;
+        const auto Color=High?Mint:Items[I].Tint;
         HUD->DrawRect(Selected?Color:FLinearColor(.022f,.036f,.06f),At,Y+8*S,26*S,32*S);
-        if(Owned) HUD->DrawRect(Color,At,Y+40*S,26*S,2*S);
+        if(Owned) HUD->DrawRect(Color,At,Y+40*S,26*S,(High?4:2)*S);
         HUD->DrawText(FString::FromInt(I+1),Selected?Ink:Owned?Pale:Dim,At+8*S,Y+15*S,GEngine->GetMediumFont(),1.1f*S);
     }
     const bool Added=Gear->CueLeft>0;
@@ -411,7 +414,10 @@ bool UArenaGear::Draw(AArenaHUD* HUD,AArenaRunner* Hero,const AArenaState* State
         FString::Printf(TEXT("%s   /   1   PRIMARY ONLY"),Items[Current].Label):
         Added?FString::Printf(TEXT("GOT %s    /    %d TO EQUIP"),*Items[Gear->Recent].Name().ToString(),Gear->Recent+1):
         FString::Printf(TEXT("%s    /    %s     Q  LAST"),*Items[Current].Name().ToString(),Count<0?TEXT("UNLIMITED"):*FString::FromInt(Count));
-    HUD->DrawText(Detail,Added?Items[Gear->Recent].Tint:Pale,X+14*S,Y+54*S,GEngine->GetMediumFont(),1.03f*S);
+    float TextWidth,TextHeight;
+    HUD->GetTextSize(Detail,TextWidth,TextHeight,GEngine->GetMediumFont(),1);
+    const float Size=FMath::Min(1.03f,252.f/FMath::Max(1.f,TextWidth));
+    HUD->DrawText(Detail,Added?(High?Mint:Items[Gear->Recent].Tint):Pale,X+14*S,Y+54*S,GEngine->GetMediumFont(),Size*S);
     return true;
 }
 
