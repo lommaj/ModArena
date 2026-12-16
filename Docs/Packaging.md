@@ -66,3 +66,20 @@ The new Windows job is `$HOME\ArenaPackages\20261215-214823`. Run **Play Salt Ru
 All eight headless checks passed in Verify-20261215-215105-37148 and all eight rendered checks passed in Verify-20261215-215252-37824. The menu passed the lab return, difficulty, travel and practice checks. Nine scaling checks passed on the same build. The source server matched all 279 snapshot inputs and every one of the 63 original Windows archive hashes was rechecked. The new local host plan and schema ship with the review tools alongside the archive.
 
 The [release pair](DedicatedServer.md#lifecycle-release-pair) passed all thirteen loopback scenarios. The interactive wrapper entered Live with the game window open during the first check. The initial check command wrote its offscreen flag on a separate line. After correction the automatic wrapper rendered through D3D12, measured 19.984 seconds in Buy, completed disconnect and replacement and exited. The release folder keeps the failed run in SaltReview-FirstCheck. The [camera timings](Performance.md#lifecycle-review-client-at-1440--810) cover both presets. These are review candidates. The existing desktop shortcut, prior archives and player approval status remain unchanged.
+
+## Combat feedback review
+
+The 8bdd6f1 fix is in `$HOME\ArenaPackages\20261215-221508`. **Archive\Windows\Play ModArena.cmd** opens Pump House with Foundry rules. **Archive\Windows\Play Spillway.cmd** opens Spillway with Orbit. **Play Salt Run Multiplayer.cmd** at the top level opens a practice session with the matched dedicated server. All three launchers are separate from the desktop demo.
+
+The input manifest matched 281 server files and the live source and content trees. The verifier rechecked all 63 archived Windows files by SHA-256. Eight headless cases passed in Verify-20261215-221750-5416 and eight rendered cases passed in Verify-20261215-221938-23256. All twelve runs that used a base arena logged the new immediate miss assertion and the existing overlapping notification check. The practice menu passed focus, difficulty, travel, return from the lab and Free Run. The [eight-second review](Session.md#rapid-hit-and-miss-review) is an editor-only recording from the same source revision. The package includes the gameplay fix without the scripted recording harness.
+
+The stable release still awaits player approval. The previous 20261215-214823 client and Server-20261215-215339 remain available as a matched rollback pair.
+
+The [paired dedicated server](DedicatedServer.md#combat-feedback-release-pair) passed all thirteen local cases. The nine scale checks in `Saved/ScaleChecks/20261215-222158-13572` passed on this client. The benchmark matched its executable hash against the release report. After multiplayer tests stopped, the RTX 3090 ran the standard uncapped 1440 × 810 camera pans. The table uses warm median frame time for the FPS conversion. These runs have no opponents and no capture writes. See `Saved/Performance/20261215-222435-39200` for CPU, GPU, memory and cold-start data.
+
+| Arena | Preset | Median FPS | Frame p95 ms | Frame p99 ms |
+| --- | --- | ---: | ---: | ---: |
+| Pump House | Quality | 160.6 | 6.938 | 7.616 |
+| Pump House | Competitive | 168.4 | 6.538 | 7.123 |
+| Spillway | Quality | 163.9 | 7.068 | 7.759 |
+| Spillway | Competitive | 169.2 | 6.825 | 7.562 |

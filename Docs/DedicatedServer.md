@@ -96,3 +96,9 @@ $server = "D:\MA\261215-183950\Server-20261215-215339\WindowsServer\ModArena\Bin
 ```
 
 These checks use the loopback interface on one PC. They do not establish internet hosting or compatibility with older builds.
+
+## Combat feedback release pair
+
+Windows 20261215-221508 and `D:\MA\261215-183950\Server-20261215-221941` use 8bdd6f1. The thirteen tests in `Saved/ReleasePairs/20261215-222139-1976` passed with the same release-specific server override. They include both rematches, both Relay maps, admission, Surge, reconnect, the carrier and spectator handoffs, the original rounds and both rotations. The Saltworks lobby on the source server opened buying for 19.986 s on the real-time check. The remaining player returned to Lobby when the other side emptied, then saw a fresh Buy with the replacement. The accelerated scenarios recorded 27 and 43 ordered Salt Run events. The separate offscreen launcher test also passed. All sessions used loopback.
+
+To repeat with the command in the previous section, set `$package` to `$HOME\ArenaPackages\20261215-221508` and `$server` to `D:\MA\261215-183950\Server-20261215-221941\WindowsServer\ModArena\Binaries\Win64\ModArenaServer.exe`.
