@@ -3,6 +3,7 @@
 [CmdletBinding()]
 param(
     [Parameter(Mandatory)][string]$PackageRoot,
+    [switch]$FullMatrix,
     [Parameter(Mandatory)][ValidatePattern('^[A-Za-z0-9_-]{1,22}\z')][string]$Snapshot,
     [Parameter(Mandatory)][ValidatePattern('^qa-[a-z0-9][a-z0-9-]{0,40}\z')][string]$ImageTag,
     [Parameter(Mandatory)][ValidatePattern('^[0-9]{8}-[0-9]{6}-[0-9]+\z')][string[]]$Runs
@@ -11,6 +12,9 @@ $ErrorActionPreference='Stop'
 Set-StrictMode -Version Latest
 $root=Split-Path $PSScriptRoot -Parent
 . "$PSScriptRoot\ShippingWindow.ps1"
+. "$PSScriptRoot\ShippingObjectives.ps1"
+. "$PSScriptRoot\ShippingSaltRoute.ps1"
+. "$PSScriptRoot\ShippingRoomHistory.ps1"
 $PackageRoot=(Get-Item -LiteralPath $PackageRoot).FullName
 & "$PSScriptRoot\TestPartyPair.ps1" -PackageRoot $PackageRoot -ServerRoot "D:\MA\Linux59\$Snapshot" -CheckArchive|Out-Host
 $exes=@{}
@@ -18,6 +22,7 @@ foreach($seat in 'First','Second'){$exes[$seat]=Test-ShippingInstall $PackageRoo
 $exes.Third="$PackageRoot\Archive\Windows\ModArena\Binaries\Win64\ModArena-Win64-Shipping.exe"
 $sha=(Get-FileHash -LiteralPath $exes.Third).Hash
 $sessions=[Collections.Generic.HashSet[string]]::new()
+$played=[Collections.Generic.HashSet[string]]::new()
 foreach($run in $Runs){
     $path=@('Room','Conversion'|ForEach-Object {"$root\Saved\Shipping$_\$run"}|Where-Object {Test-Path -LiteralPath "$_\report.json"})
     if($path.Count -ne 1){throw "Missing or ambiguous report $run"}
@@ -34,7 +39,41 @@ foreach($run in $Runs){
     }
     if($r.kind -eq 'Room'){
         $mode=$r.server.mode
-        $map='Foundry'
+        # Replay the score rules from the archived server files, not just
+        # the summary counters. The earliest reports used victimId throughout.
+        $audit=Get-Content -LiteralPath "$dir\report.json" -Raw|ConvertFrom-Json -AsHashtable
+        if(!$audit.Contains('arena')){$audit.arena='Foundry'}
+        if(!$audit.Contains('replacement')){$audit.replacement=$null}
+        foreach($round in $audit.rounds){
+            if(!$round.Contains('opponentId')){$round.opponentId=$round.victimId}
+        }
+        Confirm-ShippingHistory $audit $dir $ImageTag $mode
+        $map=$audit.server.arena
+        foreach($i in 0,1){
+            if($audit.rounds[$i].countdownMs -ne $r.rounds[$i].countdownMs -or $audit.rounds[$i].resultsMs -ne $r.rounds[$i].resultsMs){
+                throw "Stored clock disagrees with server timestamps for $run"
+            }
+        }
+        if($audit.Contains('baseReturn')){
+            $back=$r.baseReturn
+            $solo=@(Get-ChildItem -LiteralPath "$dir\First" -Recurse -File -Filter '*.jsonl')
+            if($solo.Count -ne 1 -or (Get-FileHash -LiteralPath $solo[0].FullName).Hash -cne $back.streamSha256){
+                throw "Changed post-match session in $run"
+            }
+            $baseEvents=@(Get-Content -LiteralPath $solo[0].FullName|ConvertFrom-Json)
+            $bot=$baseEvents|Where-Object event -eq score.frags|Select-Object -First 1
+            if($baseEvents.Count -ne $back.events -or $baseEvents[0].event -ne 'round.open' -or
+               $baseEvents[-1].event -ne 'round.close' -or $baseEvents[-1].ms -ne $back.leaveMs -or
+               !$bot -or $bot.actor -lt 10001 -or $bot.ms -ne $back.botScoreMs -or !$sessions.Add($back.session) -or
+               ($baseEvents|Where-Object {$_.session -cne $back.session -or $_.map -cne 'PumpHouse' -or
+                   $_.profile -cne 'FOUNDRY' -or $_.event -match '^(?:salt\.|relay\.|score\.team$)'})){
+                throw "Invalid return to Pump House in $run"
+            }
+        }
+        $null=$played.Add("$mode/$map")
+        if($audit.mode -cne $mode -or $audit.server.goal -ne $r.server.goal -or
+           ($audit.server.sessions.session -join ',') -cne ($r.server.sessions.session -join ',') -or
+           $audit.finalRoom -cne $r.finalRoom){throw "Changed room history in $run"}
         $streams=$r.server.sessions
         if($r.actorChannelFailures -or $streams.Count -ne 3 -or $r.rounds.Count -ne 2 -or
            $r.rounds[0].winner -eq $r.rounds[1].winner){throw "Expected two clean rounds with different winners in $run"}
@@ -62,4 +101,12 @@ foreach($run in $Runs){
     if($total -ne $r.server.events){throw "Event count mismatch in $run"}
     [pscustomobject]@{Run=$run;Mode=$mode;Arena=$map;Clients=$r.observations.Count;Sessions=$streams.Count;Events=$total
         Samples=($r.observations.samples|Measure-Object -Sum).Sum}
+}
+
+if($FullMatrix){
+    $required='DM/Foundry','TDM/Foundry','CTF/Foundry','INSTAGIB/Foundry','FREEZE/Foundry','INSTAFREEZE/Foundry',
+        'RELAY/Sunlock','RELAY/Cableworks','SURGE/Conduit','SALTRUN/Saltworks'
+    $missing=@($required|Where-Object {!$played.Contains($_)})
+    if($missing.Count){throw "Missing two-winner runs from this snapshot for $($missing -join ', ')"}
+    Write-Host 'Verified two winners on both Relay maps and in all eight other playlists.'
 }

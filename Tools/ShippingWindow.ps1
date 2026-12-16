@@ -76,7 +76,8 @@ public sealed class ArenaWindowSession : IDisposable {
         return true;
     }
     public void Key(uint key,bool down){
-        if(key!=13 && key!=27 && key!=38 && key!=40 && key!=74 && key!=87) throw new ArgumentException("Unexpected key");
+        if(key!=13 && key!=27 && key!=32 && key!=38 && key!=40 && key!=49 && key!=50 && key!=51 && key!=52 &&
+           key!=65 && key!=68 && key!=69 && key!=74 && key!=83 && key!=87) throw new ArgumentException("Unexpected key");
         if(!IsGame(Window)) throw new InvalidOperationException("Game window is missing or changed");
         int flags=1|((int)MapVirtualKey(key,0)<<16);
         if(key==38 || key==40) flags|=1<<24;

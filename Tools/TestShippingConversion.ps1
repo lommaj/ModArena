@@ -33,34 +33,11 @@ $Arena=$spec.maps|Where-Object {$_ -eq $Arena}
 $Profile=$spec.profile
 . "$PSScriptRoot\ShippingWindow.ps1"
 
-# ShippingWindow deliberately limits keys. Add the three role/shop keys and E here
-# and verify the private game's window and PID again for each event.
-if(!('ArenaConversionKeys' -as [type])){
-Add-Type -TypeDefinition @'
-using System;
-using System.ComponentModel;
-using System.Runtime.InteropServices;
-public static class ArenaConversionKeys {
-    [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h,out int pid);
-    [DllImport("user32.dll")] static extern uint MapVirtualKey(uint code,uint kind);
-    [DllImport("user32.dll",CharSet=CharSet.Unicode,SetLastError=true)]
-    static extern bool PostMessage(IntPtr h,uint message,IntPtr key,IntPtr data);
-    public static void Key(IntPtr h,int game,int key,bool down){
-        if((key!=49 && key!=50 && key!=51 && key!=69) || h==IntPtr.Zero || GetWindowThreadProcessId(h,out int pid)==0 || pid!=game)
-            throw new InvalidOperationException("Missing private game window or invalid key");
-        int flags=1|((int)MapVirtualKey((uint)key,0)<<16);
-        if(!down) flags|=unchecked((int)0xC0000000);
-        if(!PostMessage(h,down?0x100u:0x101u,(IntPtr)key,(IntPtr)flags)) throw new Win32Exception();
-    }
-}
-'@
-}
-
 function Send-ConversionKey($Client,[ValidateSet('1','2','3','E')][string]$Button){
     $ui=$Client.UI
     foreach($down in $true,$false){
         if(!$ui.Find()){throw 'Private UE window lost'}
-        [ArenaConversionKeys]::Key($ui.Window,$ui.Game.Id,[int][char]$Button,$down)
+        $ui.Key([int][char]$Button,$down)
         if($down){Start-Sleep -Milliseconds 125}
     }
     $proof.Report.keys+="$($Client.Name) $Button"
