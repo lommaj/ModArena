@@ -33,6 +33,19 @@ const FLinearColor Blood(.33f,.003f,.009f), Clot(.085f,.001f,.004f);
 void ULabFragment::Capture(USkeletalMeshComponent* Source, FName Joint)
 {
     SetSkinnedAssetAndUpdate(Source->GetSkeletalMeshAsset());
+    // Freeze the outfit at impact. Respawn and team changes can recolor the
+    // source's dynamic materials while pieces from the old life are still visible.
+    EmptyOverrideMaterials();
+    for(int32 I=0;I<Source->GetNumMaterials();++I){
+        auto* Material=Source->GetMaterial(I);
+        if(auto* Dynamic=Cast<UMaterialInstanceDynamic>(Material)){
+            if(auto* Snapshot=UMaterialInstanceDynamic::Create(Dynamic->Parent,this)){
+                Snapshot->CopyParameterOverrides(Dynamic);
+                Material=Snapshot;
+            }
+        }
+        if(Material!=GetMaterial(I)) SetMaterial(I,Material);
+    }
     SetWorldTransform(Source->GetComponentTransform());
     SetComponentSpaceTransformsDoubleBuffering(false);
     SetComponentTickEnabled(false);
