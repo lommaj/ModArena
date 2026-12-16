@@ -13,7 +13,7 @@ param(
     [ValidatePattern('^(?-i:qa-[a-z0-9][a-z0-9-]{0,40})\z')][string]$ImageTag='qa-shipping',
     [switch]$Replacement,
     [switch]$Armor,
-    [ValidateSet('DM','TDM','INSTAGIB','FREEZE','INSTAFREEZE','SURGE','CTF','RELAY','SALTRUN')][string]$Mode='DM',
+    [ValidateSet('DM','TDM','INSTAGIB','FREEZE','INSTAFREEZE','SURGE','CTF','RELAY','SALTRUN','CIRCUIT')][string]$Mode='DM',
     [ValidateSet('Foundry','Conduit','Saltworks','Sunlock','Cableworks')][string]$Arena
 )
 $ErrorActionPreference='Stop'

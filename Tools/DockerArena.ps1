@@ -7,7 +7,7 @@ param(
     [ValidatePattern('^Archive[A-Za-z0-9_-]*$')][string]$ArchiveName='ArchiveParty',
     [ValidateSet('Game','RoundProof','Reconnect')][string]$Scenario='Game',
     [ValidateRange(1024,65535)][int]$Port=7777,
-    [ValidateSet('DM','TDM','CTF','FREEZE','INSTAGIB','INSTAFREEZE','SALTRUN','SURGE','RELAY')][string]$Mode='DM',
+    [ValidateSet('DM','TDM','CTF','FREEZE','INSTAGIB','INSTAFREEZE','SALTRUN','SURGE','RELAY','CIRCUIT')][string]$Mode='DM',
     [ValidateSet('PumpHouse','Spillway','Foundry','Cableworks','Sunlock','Saltworks','Conduit')][string]$Arena='PumpHouse',
     [ValidateSet('Foundry','Orbit','Surge')][string]$Profile='Foundry',
     [ValidateRange(0,30)][int]$Goal=0,
@@ -34,6 +34,11 @@ if($Step -in 'Play','Start','Proof'){
     }elseif($Mode -eq 'RELAY'){
         if(!$PSBoundParameters.ContainsKey('Arena')){$Arena='Sunlock'}
         if($Arena -notin 'Sunlock','Cableworks'){throw 'Relay requires Sunlock or Cableworks.'}
+    }elseif($Mode -eq 'CIRCUIT'){
+        if($Profile -ne 'Foundry' -or $Arena -notin 'PumpHouse','Foundry','Spillway'){
+            throw 'Circuit requires Foundry rules on PumpHouse, Foundry or Spillway.'
+        }
+        if($Scenario -ne 'Game' -or $Step -eq 'Proof'){throw 'Circuit requires a playable room.'}
     }elseif($Mode -eq 'SURGE'){
         if(!$PSBoundParameters.ContainsKey('Arena')){$Arena='Conduit'}
         if(!$PSBoundParameters.ContainsKey('Profile')){$Profile='Surge'}
@@ -47,6 +52,8 @@ if($Step -in 'Play','Start','Proof'){
 $isolated=$ImageTag.StartsWith('qa-')
 $candidate=$isolated -and $ImageTag -cnotin 'qa-shipping','qa-nodebug'
 $player=$ImageTag.StartsWith('player-')
+$circuitLabel='SALTRUN,RELAY,SURGE,CIRCUIT'
+$circuitHeader='Source\ModArena\Conversion\CircuitMode.h'
 $debuggerOff='-ini:Engine:[ConsoleVariables]:GameplayDebugger.AutoCreateGameplayDebuggerManager=0'
 if($candidate -and $Step -notin 'Status','Stop'){
     if(!$PackageRoot){throw 'A candidate requires its paired Windows Shipping package.'}
@@ -92,6 +99,18 @@ function Get-WSLDirectory([string]$folder){
     if($p -notmatch '^([a-zA-Z]):\\'){throw "Expected local drive for $folder"}
     return '/mnt/'+$Matches[1].ToLowerInvariant()+$p.Substring(2).Replace('\','/')
 }
+function Test-CircuitSnapshot {
+    # Never infer support from the live editor tree. The paired input check
+    # verifies both frozen source trees and the archived client separately.
+    $header="$Job\$Snapshot\$circuitHeader"
+    if(!(Test-Path -LiteralPath $header -PathType Leaf)){return $false}
+    $line="$((Get-FileHash -LiteralPath $header).Hash) $circuitHeader"
+    return $line -cin (Get-Content -LiteralPath "$Job\$Snapshot\inputs.txt")
+}
+if($Mode -eq 'CIRCUIT' -and $Step -in 'Start','Play','Build' -and
+   (!($candidate -or $player) -or !(Test-CircuitSnapshot))){
+    throw 'Circuit needs a paired Shipping release that includes CircuitMode.h.'
+}
 function Assert-Snapshot {
     $manifest="$Job\$ArchiveName\stage-complete.txt"
     if(!(Test-Path $manifest) -or (Get-FileHash -LiteralPath $manifest).Hash -ne (Get-FileHash -LiteralPath "$Job\$Snapshot\inputs.txt").Hash){throw "Unverified stage $stage"}
@@ -119,10 +138,16 @@ function Assert-Snapshot {
     }
     return $stamp
 }
-function Assert-ArenaImage([string]$image,[string]$stamp){
+function Assert-ArenaImage([string]$image,[string]$stamp,[string]$ExpectedConversions){
     $config=Invoke-LocalDocker image inspect --format '{{json .Config}}' $image | ConvertFrom-Json
     if($config.Labels.'io.modarena.inputs' -cne $stamp){throw "Image $image does not match the complete $Snapshot manifest."}
     if(($player -or $isolated) -and $config.WorkingDir -cne '/opt/shipping'){throw 'Unexpected Shipping runtime location.'}
+    if($Mode -eq 'CIRCUIT' -and $config.Labels.'io.modarena.conversions' -cne $circuitLabel){
+        throw 'The selected server image does not advertise Circuit.'
+    }
+    if($ExpectedConversions -and $config.Labels.'io.modarena.conversions' -cne $ExpectedConversions){
+        throw 'Candidate conversions do not match the verified snapshot.'
+    }
 }
 function Start-ArenaContainer {
     $stamp=Assert-Snapshot
@@ -216,9 +241,13 @@ switch($Step){
                 $target='candidate'
             }
             $options=@('--network=none','--pull=false','--target',$target,'-f',$file)
+            if($candidate){
+                $conversions=if(Test-CircuitSnapshot){$circuitLabel}else{'SALTRUN,RELAY,SURGE'}
+                $options+=@('--build-arg',"MODARENA_CONVERSIONS=$conversions")
+            }
         }
         Invoke-LocalDocker build @options --build-context "stage=$path" --label "io.modarena.inputs=$stamp" -t $image $context
-        if($candidate){Assert-ArenaImage $image $stamp}
+        if($candidate){Assert-ArenaImage $image $stamp $conversions}
         $startup=@(Invoke-LocalDocker run --rm --pull=never --network none $image --check)
         if($candidate -and (@($startup -ceq $debuggerOff).Count -ne 1 -or '-HumansOnly' -cnotin $startup)){
             throw 'Candidate failed the debugger or human-only server startup check.'

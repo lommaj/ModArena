@@ -3,6 +3,9 @@
 function Get-ShippingRules([string]$Mode,[string]$Arena){
     $rules=[ordered]@{playlist=$Mode;arena='Foundry';profile='Foundry';goal=1;bits=0;class='ArenaMode';special=$false}
     switch($Mode){
+        CIRCUIT {
+            $rules.playlist='DM';$rules.class='CircuitMode'
+        }
         SURGE {
             $rules.playlist='DM';$rules.arena='Conduit';$rules.profile='Surge'
             $rules.bits=2;$rules.class='SurgeMode';$rules.goal=2;$rules.special=$true

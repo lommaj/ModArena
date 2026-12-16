@@ -1,7 +1,7 @@
 # Check the final, flushed server streams independently of the mid-game
 # samples. Keep this function read-only on disk so saved runs can be replayed.
 function Confirm-ShippingHistory($Report,[string]$Directory,[string]$ImageTag,[string]$Mode='DM'){
-    if($Mode -notin 'DM','TDM','FREEZE','INSTAFREEZE','INSTAGIB','CTF','RELAY','SURGE','SALTRUN'){throw 'Unknown game mode'}
+    if($Mode -notin 'DM','TDM','FREEZE','INSTAFREEZE','INSTAGIB','CTF','RELAY','SURGE','SALTRUN','CIRCUIT'){throw 'Unknown game mode'}
     $rules=Get-ShippingRules $Mode $Report.arena
     $log="$Directory\Server.log"
     $final=Get-Content -LiteralPath $log -Raw
@@ -161,10 +161,22 @@ function Confirm-ShippingHistory($Report,[string]$Directory,[string]$ImageTag,[s
             ($hits|Measure-Object value -Sum).Sum -ne 100){
             throw "Invalid server damage or one-point $Mode score sequence in $session"
         }
-        if($Mode -in 'DM','TDM'){
+        if($Mode -in 'DM','TDM','CIRCUIT'){
+            if($Mode -eq 'CIRCUIT'){
+                # Walking the Foundry lane grants Wisp and Crown to opposite
+                # seats. Neither pickup should replace the selected starter.
+                $grants=@($rows|Where-Object event -eq 'pickup.gear')
+                if([regex]::Matches($part,"ROOM action id=$($record.winnerId) pack=circuit kit=0\b").Count -ne 1 -or
+                   (($grants.value|Sort-Object) -join ',') -ne '7,8' -or
+                   (($grants.actor|Sort-Object) -join ',') -ne (($votes|Sort-Object) -join ',') -or
+                   ($uses|Where-Object value -ne 0) -or $uses.Count -lt 3 -or
+                   ($hits.value -join ',') -ne '19,19,19,19,19,5'){
+                    throw "Expected lane pickups and Duet activations from the winner in $session"
+                }
+            }
             if(!$uses.Count -or $uses[0].seq -ge $hits[0].seq -or
                 ($uses|Where-Object {$_.actor -ne $record.winnerId -or $_.ms -le 0 -or $_.seq -ge $score[0].seq})){
-                throw "Invalid base gear use in $session"
+                throw "Invalid $Mode gear use in $session"
             }
         }else{
             # The fixed kits bypass the base inventory. The two instant

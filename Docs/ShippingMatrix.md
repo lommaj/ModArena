@@ -6,6 +6,12 @@ Each run uses two separate installations from the same Windows Shipping ZIP. The
 
 The route checks use deliberate inputs with an idle opponent or a cooperating second seat. They demonstrate a reachable outcome. Human opposition, balance, private LAN connectivity, separate computers, longer score limits and independent player approval still need review.
 
+## CircuitRooms
+
+The first Circuit pair used Windows job `20261216-135818` and the `qa-circuitrooms` image. In `Saved/ShippingRoom/20261216-140621-44204` both clients finished a Foundry match and a rematch. Winners 256 and 259 scored at 4.282 and 4.181 seconds. The route passed through Wisp and Crown. Both pickups were granted, but no one switched away from Duet. The first check wrongly rejected the pickups. An independent rerun of `Confirm-ShippingHistory` over the saved logs and 62 events passed after checking the two grants and the actual starter uses. The original report retains its original `incomplete` status. The first client also returned to a solo game before both quit. No matching firewall events appeared in 391 client samples.
+
+For snapshots containing Circuit, `-FullMatrix` requires eleven room runs including CIRCUIT on Foundry. Older snapshots keep their original ten-run coverage requirement.
+
 ## EchoRooms
 
 Windows Shipping job `20261216-133806` matched all 416 inputs from the Linux snapshot and 36 archived client files. The desktop host tag `player-fbba3f94e312` references the same image as `qa-echorooms`. The dedicated Linux build uses the Development configuration with the gameplay debugger disabled.
@@ -21,7 +27,7 @@ Windows job `20261216-123548` and Docker image `qa-saltrooms` played Salt Run 1.
 - The winning player's balances in each match were 4, 2, 0, 4, 4 and 8. The other player's balances were 4, 0, 2, 2, 0 and 2. The server reported one armor purchase and one retained kit per match. The package records accepted transactions. It does not identify rejected inputs or report remaining armor at the side swap. [The editor checks](Mods/Lifecycle.md) verify a partially consumed pool and the exact rejection effects.
 - After the second match, the first player disconnected and started a base Pump House Deathmatch without restarting the client. A bot scored at 4.950 seconds. The local session closed at 7.052 seconds without Salt events or team scoring. Both game processes exited normally.
 
-### All nine modes on the desktop pair
+### All nine modes on the SaltRooms pair
 
 The December 16 SaltRooms audit covered 20 network matches in ten runs. Both players won in every run. The two Relay runs cover different fortresses. After both wins, each first client left the server, started a local Pump House game, saw a bot score and returned to setup. The game process stayed open throughout the switch.
 

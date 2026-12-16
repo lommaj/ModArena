@@ -2,7 +2,7 @@
 # Check the generated URLs without starting a container or any game processes.
 set -euo pipefail
 cd "$(dirname "$0")"
-unset MODE SCENARIO ARENA GOAL TIME_LIMIT SLOTS PROFILE SWITCHES NETWORK_VERSION
+unset MODE SCENARIO ARENA GOAL TIME_LIMIT SLOTS PROFILE SWITCHES NETWORK_VERSION MODARENA_CONVERSIONS
 expect() {
     local expected=$1 valid
     shift
@@ -25,6 +25,19 @@ expect 'RelayMode?Arena=Sunlock?Mode=CTF?Profile=Foundry?Switches=0?Target=0?Tim
 expect 'RelayMode?Arena=Cableworks?Mode=CTF?Profile=Orbit?Switches=3?Target=4?TimeLimit=0' MODE=RELAY ARENA=Cableworks PROFILE=Orbit GOAL=4 SWITCHES=3 TIME_LIMIT=0
 expect 'SurgeMode?Arena=Conduit?Mode=DM?Profile=Surge?Switches=2?Target=0?TimeLimit=600' MODE=SURGE
 expect 'SurgeMode?Arena=Conduit?Mode=DM?Profile=Surge?Switches=11?Target=2?TimeLimit=90' MODE=SURGE ARENA=Conduit PROFILE=Surge SWITCHES=9 GOAL=2 TIME_LIMIT=90
+circuit='MODARENA_CONVERSIONS=SALTRUN,RELAY,SURGE,CIRCUIT'
+expect 'CircuitMode?Arena=PumpHouse?Mode=DM?Profile=Foundry?Switches=0?Target=0?TimeLimit=600' "$circuit" MODE=CIRCUIT
+expect 'CircuitMode?Arena=Foundry?Mode=DM?Profile=Foundry?Switches=0?Target=1?TimeLimit=600' "$circuit" MODE=CIRCUIT ARENA=Foundry GOAL=1
+expect 'CircuitMode?Arena=Spillway?Mode=DM?Profile=Foundry?Switches=15?Target=30?TimeLimit=0' "$circuit" MODE=CIRCUIT ARENA=Spillway GOAL=30 TIME_LIMIT=0 SWITCHES=15
+expect 'ArenaMode?Arena=PumpHouse?Mode=DM?Profile=Foundry?Switches=0?Target=0?TimeLimit=600' "$circuit"
+reject MODE=CIRCUIT
+reject MODE=CIRCUIT MODARENA_CONVERSIONS=SALTRUN,RELAY,SURGE
+reject MODE=CIRCUIT MODARENA_CONVERSIONS=CIRCUIT
+reject MODE=CIRCUIT "$circuit" PROFILE=Orbit
+reject MODE=CIRCUIT "$circuit" PROFILE=Surge
+reject MODE=CIRCUIT "$circuit" ARENA=Sunlock
+reject MODE=CIRCUIT "$circuit" ARENA=Saltworks
+reject MODE=CIRCUIT "$circuit" SCENARIO=RoundProof
 reject MODE=SALTRUN ARENA=Sunlock
 reject MODE=SALTRUN GOAL=5
 reject MODE=RELAY ARENA=PumpHouse
@@ -35,4 +48,4 @@ reject MODE=RELAY SCENARIO=RoundProof
 reject MODE=SURGE SWITCHES=16
 reject MODE=SALTRUN SLOTS=1
 reject MODE=OTHER
-echo 'PASS 12 room URLs and 10 invalid room configurations'
+echo 'PASS 16 room URLs and 18 invalid room configurations'

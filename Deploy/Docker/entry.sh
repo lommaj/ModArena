@@ -22,6 +22,12 @@ case $mode in
         mode=CTF
         map=${ARENA:-Sunlock}
         [[ $map == Sunlock || $map == Cableworks ]] || fail "RELAY requires a fortress" ;;
+    CIRCUIT)
+        [[ ${MODARENA_CONVERSIONS:-} == SALTRUN,RELAY,SURGE,CIRCUIT ]] || fail "this image does not support CIRCUIT"
+        [[ $profile == Foundry ]] || fail "CIRCUIT requires the Foundry profile"
+        [[ $map == PumpHouse || $map == Foundry || $map == Spillway ]] || fail "unsupported CIRCUIT arena"
+        game=CircuitMode
+        mode=DM ;;
     SURGE)
         game=SurgeMode
         mode=DM

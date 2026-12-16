@@ -5,12 +5,14 @@ $ErrorActionPreference='Stop'
 $server=Join-Path $PSScriptRoot 'DockerArena.ps1'
 $pair=Join-Path (Split-Path $PSScriptRoot -Parent) 'Saved\DesktopPair.json'
 $release=@{Snapshot='Party';ArchiveName='ArchiveParty';ImageTag='5.9'}
+$conversions=''
 if(Test-Path -LiteralPath $pair){
     $choice=Get-Content -LiteralPath $pair -Raw | ConvertFrom-Json
     if($choice.ImageTag -cnotmatch '^(player-[0-9a-f]{12}|5\.9)$' -or $choice.Snapshot -cnotmatch '^[A-Za-z0-9_-]{1,22}$'){
         throw 'Invalid desktop release selection. Run InstallPartyShortcuts with the matching pair.'
     }
     $release=@{Snapshot=$choice.Snapshot;ArchiveName="Archive$($choice.Snapshot)";ImageTag=$choice.ImageTag;PackageRoot=$choice.PackageRoot}
+    if($choice.PSObject.Properties['Conversions']){$conversions=$choice.Conversions}
 }
 if($Check){& $server -Step Status @release;return}
 Write-Host 'MODARENA     /     TWO-PLAYER SERVER' -ForegroundColor Cyan
@@ -33,8 +35,13 @@ if(!$Local){
         Write-Host "Guest joins at $($job.LanAddress):7777 through Play Private."
     }elseif($kind){throw 'Expected Enter or LAN.'}
     $modes=@('DM','TDM','CTF','FREEZE','INSTAFREEZE','INSTAGIB')
-    if(($PreviewConversions -and $ShowSettings) -or $choice.Conversions -ceq 'SALTRUN,RELAY,SURGE'){
+    if($PreviewConversions -and $ShowSettings){$conversions='SALTRUN,RELAY,SURGE'}
+    if($conversions -cin 'SALTRUN,RELAY,SURGE','SALTRUN,RELAY,SURGE,CIRCUIT'){
         $modes+=@('SALTRUN','RELAY','SURGE')
+    }
+    if($conversions -ceq 'SALTRUN,RELAY,SURGE,CIRCUIT' -and $release.ImageTag.StartsWith('player-') -and
+       $release.PackageRoot -and (Test-Path -LiteralPath "$($release.PackageRoot)\Project\Source\ModArena\Conversion\CircuitMode.h" -PathType Leaf)){
+        $modes+='CIRCUIT'
     }
     $mode=(Read-Host "Mode $($modes -join ', ') [DM]").Trim().ToUpperInvariant()
     if($mode){
@@ -65,7 +72,7 @@ if(!$Local){
     $custom=(Read-Host 'Customize rules, clock or movement? Y / Enter for defaults').Trim()
     if($custom -eq 'Y'){
         $rule=''
-        if($mode -ne 'SURGE'){$rule=(Read-Host 'Profile Foundry or Orbit [Foundry]').Trim()}
+        if($mode -notin 'SURGE','CIRCUIT'){$rule=(Read-Host 'Profile Foundry or Orbit [Foundry]').Trim()}
         if($rule -eq 'Orbit'){$job.Profile='Orbit'}
         elseif($rule -and $rule -ne 'Foundry'){throw 'Unknown profile.'}
         if($mode -notin 'FREEZE','INSTAFREEZE','SALTRUN'){

@@ -23,11 +23,17 @@ if(!$shipping -and $Snapshot -ne 'Party'){throw 'Only the Party rollback uses a 
 $stamp=(Get-FileHash -LiteralPath "D:\MA\Linux59\$Snapshot\inputs.txt").Hash.ToLowerInvariant()
 $tag=if($shipping){"player-"+$stamp.Substring(0,12)}else{'5.9'}
 $labels=& wsl.exe -d ModArenaDocker -u root --exec docker image inspect --format '{{json .Config.Labels}}' "modarena-server:$tag"
-if($LASTEXITCODE -or ($labels|ConvertFrom-Json).'io.modarena.inputs' -ne $stamp){throw 'Missing matching local server image'}
+$imageLabels=$labels|ConvertFrom-Json
+if($LASTEXITCODE -or $imageLabels.'io.modarena.inputs' -ne $stamp){throw 'Missing matching local server image'}
 if((Get-FileHash -LiteralPath "D:\MA\Linux59\Archive$Snapshot\stage-complete.txt").Hash -ne $stamp){throw 'Missing matching archive'}
 $selection=[ordered]@{Snapshot=$Snapshot;ImageTag=$tag;PackageRoot=$PackageRoot}
-if($shipping -and ($labels|ConvertFrom-Json).'io.modarena.conversions' -ceq 'SALTRUN,RELAY,SURGE'){
-    $selection['Conversions']='SALTRUN,RELAY,SURGE'
+$conversions=$imageLabels.'io.modarena.conversions'
+if($shipping -and $conversions -cin 'SALTRUN,RELAY,SURGE','SALTRUN,RELAY,SURGE,CIRCUIT'){
+    if($conversions -ceq 'SALTRUN,RELAY,SURGE,CIRCUIT' -and
+       !(Test-Path -LiteralPath "$PackageRoot\Project\Source\ModArena\Conversion\CircuitMode.h" -PathType Leaf)){
+        throw 'Server advertises Circuit but the paired snapshot lacks CircuitMode.h.'
+    }
+    $selection['Conversions']=$conversions
 }
 if($CheckOnly){$selection;return}
 $desktop=[Environment]::GetFolderPath('Desktop')
