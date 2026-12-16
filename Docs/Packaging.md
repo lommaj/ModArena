@@ -36,3 +36,11 @@ Use `-SkipTests` on the packaging script only when deferring runtime checks. The
 Pass `-Case Spillway-Foundry` or `-Case Lab,Surge` to the verifier to repeat specific tests after a failure. A filtered run only reports those cases.
 
 For a build failure, inspect the first compiler or cook error. For a runtime failure, use the failing test log in the named verification folder. If a profile file was manually changed, restore its exact contents from the same job's `Project\Mods` directory before repeating verification. Keep earlier jobs intact to return to a previously tested local build. This is a Development rehearsal on the build machine. Clean-machine prerequisites, distribution rights, installer signing, Shipping builds and dedicated-server packaging are separate checks.
+
+## Refresh regression and rollback check
+
+On December 15 a Windows build copied the latest source and reused an older executable. Its Pump House match still hit the old pane at X 615.482 and failed one of 84 geometry checks. The pane had moved in the source file during the earlier compile. Preserving the source timestamp made the previous object file look current.
+
+`PackageWindows.ps1 -Refresh` now sets fresh timestamps on the copied project source after preserving the old archive and inputs under Prior. The server refresh updates timestamps only for files it actually replaces. Neither step changes the original project files. The verification script checks the expected runtime markers and fails on a blocked route. Earlier archives retain their own launch expectations.
+
+The refreshed 20261215-203654 job compiled 46 game actions. All eight headless and eight rendered launch cases passed. Pump House reported all 84 checks and three gallery sweeps with the pane intact, broken and restored. Spillway passed all 156 checks. Both profiles on the three maps returned to spawn after a fall. This candidate includes the practice controls and HUD outlines. The later changes to overlapping feedback, the separate armor survey and fortress scenery are in the editor build.

@@ -48,6 +48,15 @@ if(!$Resume){
     foreach($entry in $inputs){
         Copy-Item -LiteralPath (Join-Path $live $entry) -Destination "$job\Project" -Recurse -Force
     }
+    if($Refresh){
+        # Copy-Item preserves timestamps. A file edited during a previous
+        # compile can predate the object made from the older snapshot.
+        # Invalidate project code on refresh, including prior failed builds.
+        $stamp=[DateTime]::UtcNow
+        foreach($file in Get-ChildItem -LiteralPath "$job\Project\Source" -File -Recurse){
+            $file.LastWriteTimeUtc=$stamp
+        }
+    }
     foreach($model in 'Manny','Quinn'){
         if(!(Test-Path -LiteralPath "$job\Project\Content\Characters\Mannequins\Meshes\SKM_$($model)_Simple.uasset")){
             throw "Missing $model. Restore the template content before packaging."

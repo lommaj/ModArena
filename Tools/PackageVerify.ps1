@@ -62,8 +62,13 @@ function Test-PackagedMode {
     if($content -match 'Fatal error|Ensure condition failed|Error: (LAB|ARENA|SURGE|MOD)|MOD rejected|MAPFALLBACK|Failed to load package|Couldn.t find file for package|Failed to find object.*(/Game/|/Engine/BasicShapes|/Engine/EngineSky)'){
         throw "Runtime failure in $log"
     }
+    if($TestFlag -eq '-ArenaTest' -and $content -match 'Error: COURSE|MAPCHECK \w+ total=\d+ failed=[1-9]'){
+        throw "Check route clearance in $log"
+    }
     if($Render -and $TestFlag -eq '-ArenaTest'){
-        foreach($frame in 0,2,6){
+        $frames=@(0,2,6)
+        if($content -match 'ARENA fall recovery passed'){$frames+=17}
+        foreach($frame in $frames){
             $shot="$report\$Label\Saved\Arena$frame.png"
             $header=Get-Content -LiteralPath $shot -AsByteStream -TotalCount 24
             # PNG signature, IHDR and the requested 1440 x 810 dimensions.
@@ -87,7 +92,17 @@ foreach($layout in 'PumpHouse','Spillway','Foundry'){
         $url="ArenaMode?Arena=$($layout)?Profile=$profile"
         $resolved='MOD active foundry@1.0.0'
         if($profile -eq 'Orbit'){$resolved+=' -> orbit@1.0.0'}
-        Test-PackagedMode "$layout-$profile" $url -TestFlag '-ArenaTest' -Expected @($resolved,"LOCATION $layout practice=0","ARENA $profile opponents=4",'ARENA complete')
+        $checks=@($resolved,"LOCATION $layout practice=0","ARENA $profile opponents=4",'ARENA complete')
+        # Keep earlier dated candidates testable against their own launch contract.
+        if(Select-String 'ARENA gallery clear' "$job\Project\Source\ModArena\ArenaMode.cpp" -Quiet){
+            $checks+='ARENA fall recovery passed'
+            if($layout -eq 'PumpHouse'){
+                $checks+=@('MAPCHECK PumpHouse total=84 failed=0','gallery clear stage=0 broken=0',
+                    'gallery clear stage=12 broken=1','gallery clear stage=17 broken=0')
+            }
+            if($layout -eq 'Spillway'){$checks+='MAPCHECK Spillway total=156 failed=0'}
+        }
+        Test-PackagedMode "$layout-$profile" $url -TestFlag '-ArenaTest' -Expected $checks
     }
 }
 Test-PackagedMode Surge 'SurgeMode?Profile=Surge' -TestFlag '-SurgeTest' -Expected @('LOCATION Conduit practice=0','MOD active foundry@1.0.0 -> surge@1.0.0','SURGE test complete map=Conduit pawn=SurgeRunner hud=SurgeHUD points=1+3 restart=pass')

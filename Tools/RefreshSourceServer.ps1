@@ -31,6 +31,8 @@ foreach($file in $files){
     if(!(Test-Path -LiteralPath $dest) -or (Get-FileHash -LiteralPath $file.FullName).Hash -ne (Get-FileHash -LiteralPath $dest).Hash){
         [void][IO.Directory]::CreateDirectory((Split-Path -Parent $dest))
         Copy-Item -LiteralPath $file.FullName -Destination $dest -Force
+        # An edit made during a previous compile may predate its output object.
+        if($path -like 'Source\*'){[IO.File]::SetLastWriteTimeUtc($dest,[DateTime]::UtcNow)}
     }
 }
 $priorCook="$work\Saved\Cooked\WindowsServer"
