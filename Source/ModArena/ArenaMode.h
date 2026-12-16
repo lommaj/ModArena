@@ -247,6 +247,9 @@ public:
 protected:
     void AdvanceLifecycle(double Now);
 private:
+#if WITH_EDITOR
+    friend class FArenaBlueprintLifecycleTest;
+#endif
     void StartLifecycle();
     void NotifyRosterChange(bool Joined);
     bool bReportedWin=false;

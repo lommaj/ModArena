@@ -36,6 +36,20 @@ The server sets the deadline using game time and resolves expiry on the first ti
 
 Clients may skip brief intermediate phases during replication. Treat Flow as the current state. Use the serial to avoid playing an effect twice. Keep purchases and rewards on the server. For timed actions validate the current phase and `!Flow.Expired(GetServerWorldTimeSeconds())` on the server game state before accepting a request, even when a client still shows the menu.
 
+## Blueprint example
+
+To try the event hooks in an ArenaMode Blueprint, set these three entries under **Class Defaults → Lifecycle**.
+
+| Name | Seconds | Routes |
+| --- | ---: | --- |
+| Grid | 0 | Ready → Sprint |
+| Sprint | 12 | Timeout → Podium |
+| Podium | 0 | None |
+
+In the Event Graph, connect **Event On Roster Changed** to **Signal Phase** with Event set to `Ready`. This minimal example starts on the first roster change. For a multiplayer lobby, put a Branch before Signal Phase and check Joined and your readiness condition. A team game should check each team separately, since the count alone cannot prove that both sides have players.
+
+Create a variable named `LastEntry` of type Arena Flow State. Connect **Event On Phase Entered** to **Set LastEntry** and pass State to the value pin. After compiling, you can inspect LastEntry on the server. A client widget should instead use Phase Changed on the replicated game state and read Flow on creation.
+
 ## Salt Run
 
 | Phase | Duration | Routes and behavior |
@@ -63,7 +77,9 @@ The first check uses normal game time and logs the server interval between Buy a
 
 ## Local verification on UE 5.9
 
-The Conversion and Validation tests passed in the headless game and again in the full editor with offscreen rendering. The full editor with NullRHI failed during initialization before automation. Use the game process for NullRHI. The voting and race example exercises the transition engine only. The Blueprint API compiled through Unreal Header Tool. No separate Blueprint widget was playtested.
+The Conversion and Validation tests passed in the headless game and again in the full editor with offscreen rendering. The full editor with NullRHI failed during initialization before automation. Use the game process for NullRHI. The voting and race example exercises the transition engine only.
+
+The editor-only `ModArena.Lifecycle.Blueprint` test builds the Grid example above in memory, compiles its event graph, sets the class defaults and recompiles. A fresh instance in an isolated game world records Grid on startup, Sprint after a simulated roster change and Podium at the deadline. The test checks the full 12 seconds at entry, advances directly to just before the deadline and then to the exact deadline, and verifies that another roster change leaves Podium in place. All three tests passed in the offscreen editor. No asset is saved. This check does not run a separate Blueprint widget or measure real elapsed time.
 
 The two real-time Saltworks sessions measured 19.988 and 19.989 seconds between Buy and Live in the server log. Both clients observed the same transitions. The remaining client returned to Lobby and the replacement received the fresh Buy snapshot. Separate round tests reached Results at 2–0 and 2–1, verified 27 and 43 ordered telemetry events, and unloaded the conversion. Pump House deathmatch passed with 23 ordered events. These checks used an editor server and game clients on loopback. Packaged client and server archives from before this change retain the older rules.
 
