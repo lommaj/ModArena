@@ -7,10 +7,10 @@ function Read-Host([string]$Prompt){
     if(!$answers.Count){throw "Unexpected prompt $Prompt"}
     $answers.Dequeue()
 }
-function Test-HostConfiguration([string[]]$Responses,[hashtable]$Expected,[string]$Problem=''){
+function Test-HostConfiguration([string[]]$Responses,[hashtable]$Expected,[string]$Problem='',[switch]$Conversions){
     $answers=[Collections.Generic.Queue[string]]::new($Responses)
     try{
-        $plan=& "$PSScriptRoot\HostParty.ps1" -ShowSettings 6>$null
+        $plan=& "$PSScriptRoot\HostParty.ps1" -ShowSettings -PreviewConversions:$Conversions 6>$null
         if($Problem){throw 'Incorrectly accepted invalid room'}
     }catch{
         if($Problem -and $_.Exception.Message -like "$Problem*"){return}
@@ -33,4 +33,11 @@ Test-HostConfiguration @('','','','','Y','','61') @{} 'Choose 0'
 Test-HostConfiguration @('','','','','Y','custom') @{} 'Unknown profile'
 Test-HostConfiguration @('','Unknown') @{} 'Unknown mode'
 Test-HostConfiguration @('WAN') @{} 'Expected Enter'
-"PASS 12 desktop server configurations and refusal cases"
+Test-HostConfiguration @('','SALTRUN','') @{Mode='SALTRUN';Profile='Foundry';Arena='Saltworks';Goal=2;TimeLimit=0;Switches=0} -Conversions
+Test-HostConfiguration @('','SALTRUN','Y','Orbit','Y','','Y','Y') @{Profile='Orbit';Goal=2;TimeLimit=0;Switches=13} -Conversions
+Test-HostConfiguration @('','RELAY','','3','') @{Mode='RELAY';Arena='Sunlock';Goal=3} -Conversions
+Test-HostConfiguration @('','RELAY','Cableworks','2','Y','','0','','Y','','') @{Arena='Cableworks';Goal=2;TimeLimit=0;Switches=2} -Conversions
+Test-HostConfiguration @('','RELAY','Foundry') @{} 'Unknown arena' -Conversions
+Test-HostConfiguration @('','SURGE','','') @{Mode='SURGE';Arena='Conduit';Profile='Surge';Goal=0;Switches=2} -Conversions
+Test-HostConfiguration @('','SURGE','5','Y','2','Y','','Y') @{Arena='Conduit';Goal=5;TimeLimit=120;Switches=11} -Conversions
+"PASS 19 desktop server configurations and refusal cases"

@@ -58,6 +58,16 @@ function Assert-LinuxStage {
             throw "Missing cooked model $model"
         }
     }
+    # Check against the frozen inputs so pre-Salt archives remain verifiable.
+    foreach($kit in 'Spark','Wave','SaltPrism'){
+        foreach($name in "SM_$kit","M_$($kit)_Ion","M_$($kit)_Signal"){
+            $asset="Content\Pickups\Salt\$name.uasset"
+            if((Test-Path -LiteralPath "$project\$asset" -PathType Leaf) -and
+               !(Test-Path -LiteralPath "$game\$asset" -PathType Leaf)){
+                throw "Missing cooked Salt asset $asset"
+            }
+        }
+    }
     foreach($f in $files){
         if((Get-FileHash "$game\Mods\$f").Hash -ne (Get-FileHash "$project\Mods\$f").Hash){throw "Profile or layout mismatch at $f"}
     }

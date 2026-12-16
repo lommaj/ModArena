@@ -15,6 +15,7 @@ RUN ldd ModArena/Binaries/Linux/ModArenaServer >/tmp/shipping-libs && ! grep -F 
 # A stock Shipping client has no GameplayDebuggerCategoryReplicator.
 # Install the startup override in the candidate itself, before it is tagged.
 FROM shipping AS candidate
+LABEL io.modarena.conversions="SALTRUN,RELAY,SURGE"
 USER root
 RUN set -eu; file=/usr/local/bin/modarena; \
     test "$(grep -c '^args=(-server ' "$file")" = 1; \

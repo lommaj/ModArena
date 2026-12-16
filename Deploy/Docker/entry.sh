@@ -8,19 +8,43 @@ slots=${SLOTS:-2}
 goal=${GOAL:-0}
 clock=${TIME_LIMIT:-600}
 switches=${SWITCHES:-0}
-case $mode in DM|TDM|CTF|INSTAGIB|FREEZE|INSTAFREEZE) ;; *) fail "unsupported MODE";; esac
-case $map in
-    PumpHouse|Foundry|Spillway) ;;
-    Cableworks|Sunlock) [[ $mode == CTF ]] || fail "fortresses require CTF" ;;
-    *) fail "unsupported ARENA" ;;
+game=ArenaMode
+case $mode in
+    SALTRUN)
+        game=SaltRunMode
+        map=${ARENA:-Saltworks}
+        [[ $map == Saltworks ]] || fail "SALTRUN requires Saltworks"
+        [[ $goal == 0 || $goal == 2 ]] || fail "SALTRUN has a two-round target"
+        goal=2
+        clock=0 ;;
+    RELAY)
+        game=RelayMode
+        mode=CTF
+        map=${ARENA:-Sunlock}
+        [[ $map == Sunlock || $map == Cableworks ]] || fail "RELAY requires a fortress" ;;
+    SURGE)
+        game=SurgeMode
+        mode=DM
+        map=${ARENA:-Conduit}
+        profile=${PROFILE:-Surge}
+        [[ $map == Conduit && $profile == Surge ]] || fail "SURGE requires Conduit and the Surge profile" ;;
+    DM|TDM|CTF|INSTAGIB|FREEZE|INSTAFREEZE)
+        case $map in
+            PumpHouse|Foundry|Spillway) ;;
+            Cableworks|Sunlock) [[ $mode == CTF ]] || fail "fortresses require CTF" ;;
+            *) fail "unsupported ARENA" ;;
+        esac ;;
+    *) fail "unsupported MODE" ;;
 esac
-[[ $profile == Foundry || $profile == Orbit ]] || fail "unsupported PROFILE"
+[[ $game == SurgeMode || $profile == Foundry || $profile == Orbit ]] || fail "unsupported PROFILE"
+[[ $game == ArenaMode || ${SCENARIO:-Game} == Game ]] || fail "conversion requires a playable room"
 [[ $slots =~ ^([2-9]|1[0-6])$ ]] || fail "SLOTS must be 2..16"
 [[ $goal =~ ^([0-9]|[12][0-9]|30)$ ]] || fail "GOAL must be 0..30"
 [[ $clock =~ ^(0|[1-9][0-9]{0,4})$ ]] && ((clock<=86400)) || fail "TIME_LIMIT must be 0..86400"
 [[ $switches =~ ^([0-9]|1[0-5])$ ]] || fail "SWITCHES must be 0..15"
+if [[ $game == SurgeMode ]]; then switches=$((switches | 2)); fi
 args=(-server -port=7777 -nullrhi -unattended -nosound -nop4 -NoSteam -stdout -FullStdOutLogOutput -ArenaStats "-ArenaMaxPlayers=$slots")
-url="/Engine/Maps/Entry?game=/Script/ModArena.ArenaMode?Arena=$map?Mode=$mode?Profile=$profile?Switches=$switches?Target=$goal?TimeLimit=$clock"
+url="/Engine/Maps/Entry?game=/Script/ModArena.$game?Arena=$map?Mode=$mode?Profile=$profile?Switches=$switches?Target=$goal?TimeLimit=$clock"
 case ${SCENARIO:-Game} in
     Game) url+="?Front=Room"; args+=(-HumansOnly) ;;
     RoundProof) args+=(-NetProof -DmProof) ;;

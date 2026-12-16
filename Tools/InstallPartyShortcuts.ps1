@@ -26,6 +26,9 @@ $labels=& wsl.exe -d ModArenaDocker -u root --exec docker image inspect --format
 if($LASTEXITCODE -or ($labels|ConvertFrom-Json).'io.modarena.inputs' -ne $stamp){throw 'Missing matching local server image'}
 if((Get-FileHash -LiteralPath "D:\MA\Linux59\Archive$Snapshot\stage-complete.txt").Hash -ne $stamp){throw 'Missing matching archive'}
 $selection=[ordered]@{Snapshot=$Snapshot;ImageTag=$tag;PackageRoot=$PackageRoot}
+if($shipping -and ($labels|ConvertFrom-Json).'io.modarena.conversions' -ceq 'SALTRUN,RELAY,SURGE'){
+    $selection['Conversions']='SALTRUN,RELAY,SURGE'
+}
 if($CheckOnly){$selection;return}
 $desktop=[Environment]::GetFolderPath('Desktop')
 $shell=New-Object -ComObject WScript.Shell

@@ -7,9 +7,9 @@ param(
     [ValidatePattern('^Archive[A-Za-z0-9_-]*$')][string]$ArchiveName='ArchiveParty',
     [ValidateSet('Game','RoundProof','Reconnect')][string]$Scenario='Game',
     [ValidateRange(1024,65535)][int]$Port=7777,
-    [ValidateSet('DM','TDM','CTF','FREEZE','INSTAGIB','INSTAFREEZE')][string]$Mode='DM',
-    [ValidateSet('PumpHouse','Spillway','Foundry','Cableworks','Sunlock')][string]$Arena='PumpHouse',
-    [ValidateSet('Foundry','Orbit')][string]$Profile='Foundry',
+    [ValidateSet('DM','TDM','CTF','FREEZE','INSTAGIB','INSTAFREEZE','SALTRUN','SURGE','RELAY')][string]$Mode='DM',
+    [ValidateSet('PumpHouse','Spillway','Foundry','Cableworks','Sunlock','Saltworks','Conduit')][string]$Arena='PumpHouse',
+    [ValidateSet('Foundry','Orbit','Surge')][string]$Profile='Foundry',
     [ValidateRange(0,30)][int]$Goal=0,
     [ValidateRange(0,86400)][int]$TimeLimit=600,
     [ValidateRange(0,15)][int]$Switches=0,
@@ -22,6 +22,28 @@ param(
     [string]$ServerLog
 )
 $ErrorActionPreference='Stop'
+$Mode=$Mode.ToUpperInvariant()
+$Arena=@('PumpHouse','Spillway','Foundry','Cableworks','Sunlock','Saltworks','Conduit') -eq $Arena | Select-Object -First 1
+$Profile=@('Foundry','Orbit','Surge') -eq $Profile | Select-Object -First 1
+if($Step -in 'Play','Start','Proof'){
+    if($Mode -eq 'SALTRUN'){
+        if(!$PSBoundParameters.ContainsKey('Arena')){$Arena='Saltworks'}
+        if($Arena -ne 'Saltworks' -or $Goal -notin 0,2){throw 'Salt Run uses Saltworks with a two-round target.'}
+        $Goal=2
+        $TimeLimit=0
+    }elseif($Mode -eq 'RELAY'){
+        if(!$PSBoundParameters.ContainsKey('Arena')){$Arena='Sunlock'}
+        if($Arena -notin 'Sunlock','Cableworks'){throw 'Relay requires Sunlock or Cableworks.'}
+    }elseif($Mode -eq 'SURGE'){
+        if(!$PSBoundParameters.ContainsKey('Arena')){$Arena='Conduit'}
+        if(!$PSBoundParameters.ContainsKey('Profile')){$Profile='Surge'}
+        if($Arena -ne 'Conduit' -or $Profile -ne 'Surge'){throw 'Surge requires Conduit and the Surge profile.'}
+        $Switches=$Switches -bor 2
+    }elseif($Arena -in 'Saltworks','Conduit' -or ($Arena -in 'Sunlock','Cableworks' -and $Mode -ne 'CTF')){
+        throw 'Unsupported arena for this mode.'
+    }
+    if($Profile -eq 'Surge' -and $Mode -ne 'SURGE'){throw 'Surge profile requires Surge mode.'}
+}
 $isolated=$ImageTag.StartsWith('qa-')
 $candidate=$isolated -and $ImageTag -cnotin 'qa-shipping','qa-nodebug'
 $player=$ImageTag.StartsWith('player-')
