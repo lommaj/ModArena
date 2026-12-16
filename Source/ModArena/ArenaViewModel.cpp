@@ -1,5 +1,7 @@
 #include "ArenaMode.h"
 #include "ArenaGear.h"
+#include "ArenaViewFit.h"
+#include "Engine/LocalPlayer.h"
 #include "ArenaCatalog.h"
 #include "Conversion/SaltRun.h"
 #include "Camera/CameraComponent.h"
@@ -537,7 +539,12 @@ void AArenaRunner::UpdateViewModel(const AArenaState* State,float Dt)
     int32 W=0,H=0;
     PC->GetViewportSize(W,H);
     const double Ratio=W>0 && H>0?double(W)/H:16./9.;
-    const double Fit=FMath::Clamp((16./9.)/Ratio,.4,1.35);
+    const ULocalPlayer* Local=PC->GetLocalPlayer();
+    const EAspectRatioAxisConstraint Axis=Eyes->bOverrideAspectRatioAxisConstraint
+        ? Eyes->AspectRatioAxisConstraint.GetValue()
+        : (Local?Local:GetDefault<ULocalPlayer>())->AspectRatioAxisConstraint.GetValue();
+    const bool bMaintainX=Axis==AspectRatio_MaintainXFOV || (Axis==AspectRatio_MajorAxisFOV && W>H);
+    const double Fit=ArenaView::ViewFit(Ratio,bMaintainX);
     const FVector V=GetVelocity();
     const float Speed=FMath::Clamp(float(V.Size2D())/FMath::Max(State->Rules.Speed,1.f),0.f,1.3f);
     const float Yaw=GetControlRotation().Yaw;

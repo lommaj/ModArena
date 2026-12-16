@@ -38,6 +38,21 @@ The eight catalogs use 37 action IDs, each with two original 24 kHz mono variati
 - `Tools/TestLobby.ps1 -Case ActionJourney` checked all three Salt purchases or starter choices, the first two Relay roles, Lance, Rime, Glacier, Surge and the return to Pulse in one session. See `Saved/LobbyTest/20261216-133540-34068-ActionJourney`.
 - `Tools/PreviewActions.ps1` records the nine base items and game mix for local review. Listening on real hardware and human balance review remain open.
 
+## First-person framing
+
+The camera normally maintains the vertical field of view. Fitting models for a fixed horizontal field of view instead made them too large at 4:3 and too small on very wide displays. The adjusted fit preserves screen height at and above 16:9. It reserves a little more turning room at narrower widths and handles an explicit horizontal camera override separately. It leaves movement, collision, frame timing and the player's selected field of view untouched.
+
+Run `Tools/TestGearProjection.ps1` against the rebuilt editor. It samples the live model mount in practice with full motion at 60 Hz and reduced motion at 144 Hz. At each rate it captures rest, sprint, strafe with feedback, airborne rise and fall, and landing. Each of the 37 entries uses its highest-detail geometry. Three camera settings (80°, 106°, 125°) and four aspect ratios give 5,328 cases. The check measures the orbiting core, near clip plane, clearance around the reticle, the right edge, visible bounds and share of mesh vertices in frame. Models can extend through the bottom edge.
+
+| Resolution | Minimum visible vertices before | After | Failed shell checks before | After |
+| --- | ---: | ---: | ---: | ---: |
+| 1440 × 1080 | 18.1% | 81.9% | 1,245 | 0 |
+| 1920 × 1080 | 60.4% | 60.3% | 0 | 0 |
+| 3440 × 1440 | 98.2% | 60.3% | 0 | 0 |
+| 5120 × 1440 | 100% | 60.3% | 0 | 0 |
+
+The old 32:9 model was so small that its core sat too close to the center in all 36 poses and FOV combinations. The revised core passed every case. Reports under `Saved/GearProjection` are `20261216-155652-32592` and `20261216-155723-33300`. The test uses a single sampled mount with each model, so lighting, wall occlusion and player review remain separate. This correction postdates the RelaySix package. `Tools/PreviewLoadout.ps1 -Aspect 4x3` rendered all nine base items at 1440 × 1080 and encoded the local nine-second review at 1120 × 840. The other aspect presets are `16x9` and `32x9`.
+
 ## Opponent models
 
 The base nine and nine Salt Run choices use the same Blender shell in the first-person and opponent views. RelayRooms adds five more Blender shells across Beam, Freeze, Instafreeze, Surge and Relay. Glacier shares the Lance shell. Relay 1.2.0 adds four distinct silhouettes to Swift and Bastion. The 21 unit tests in `Saved/LobbyTest/20261216-153800-23336-Units` cover the expanded catalog. Four Relay admission cases passed in `Saved/CatalogAdmission/20261216-153824-5640`. The previous GearRooms package predates these five shells. See [Relay](Relay.md) for role selection, E support, secondary actions and counters. Base pickups also use their full shell around a ring and crystal. A new selection removes both pieces of the old world model. Only the server's confirmed selection is visible on another player. The client's predicted choice stays local. Picking an item up hides its shell and center together without changing the pickup radius.
