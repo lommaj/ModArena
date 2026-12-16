@@ -1,5 +1,6 @@
 #include "ArenaTeamBots.h"
 #include "ArenaGear.h"
+#include "ArenaInstance.h"
 #include "ArenaMode.h"
 #include "Fortress.h"
 #include "Conversion/RelayMode.h"
@@ -53,6 +54,23 @@ bool AArenaTeamController::Prepare(int32 Id,int32 Side,const FString& Name)
 
 namespace ArenaTeams
 {
+int32 SoloStart(int32 Slot,int32 Count,int32 Seed,int32 Round,bool Observer)
+{
+    const int32 First=Observer?0:1;
+    if(Count<2 || Count>MaxBots || Slot<First || Slot>=First+Count) return Slot;
+    // Map a multiplicative hash into the roster without advancing any bot's
+    // timing stream. Keep the original 7919 benchmark as the zero rotation.
+    const uint32 Mix=(uint32(Seed)-7919u)*2654435769u;
+    const int32 Offset=int32((uint64(Mix)*uint64(Count))>>32);
+    return First+(Slot-First+Offset+FMath::Max(Round,0)%Count)%Count;
+}
+
+int32 PhysicalSlot(const AArenaRunner& Pawn)
+{
+    const auto* Bot=Cast<AArenaTeamController>(Pawn.GetController());
+    return Bot && Bot->SoloStartSlot!=INDEX_NONE?Bot->SoloStartSlot:Pawn.Slot;
+}
+
 bool SoloDeathmatch(const AArenaMode& Mode)
 {
     const auto* S=Mode.Match.Get();
@@ -576,6 +594,8 @@ void AArenaMode::UpdateTeamBots(float Dt)
         const int32 Count=Listen?FMath::Clamp(Match->BotSlots,0,FMath::Clamp(MaxRoster-Players.Num(),0,MaxBots)):
             SoloDM?Match->BotSlots:Benchmark?MaxBots:
             S.Test && Capture?(S.Defense?2:1):Crew?11:3;
+        const auto* Instance=SoloDM?GetGameInstance<UArenaInstance>():nullptr;
+        const int32 StartRound=Instance?Instance->SoloStartRound:0;
         static const TCHAR* const Names[]={TEXT("Kite"),TEXT("Rook"),TEXT("Flint"),TEXT("Vale"),TEXT("Wren"),TEXT("Cove"),
             TEXT("Flake"),TEXT("Junco"),TEXT("Crest"),TEXT("Otter"),TEXT("Mint")};
         static_assert(UE_ARRAY_COUNT(Names)>=MaxBots);
@@ -612,6 +632,7 @@ void AArenaMode::UpdateTeamBots(float Dt)
                 break;
             }
             P->Slot=Slot;
+            if(SoloDM) Bot->SoloStartSlot=SoloStart(Slot,Count,Seed,StartRound,Benchmark);
             P->Volume=0;
             if(SoloDM || Benchmark) P->Scorecard()->RookStyle=Index-1;
             if(Listen){
@@ -639,6 +660,10 @@ void AArenaMode::UpdateTeamBots(float Dt)
         }
         UE_LOG(LogTemp,Display,TEXT("TEAMAI start map=%s mode=%s bots=%d nodes=%d defense=%d"),
             *Match->Layout,*Match->Playlist,S.Members.Num(),S.Graph.Nodes.Num(),S.Defense);
+#if WITH_EDITOR
+        if(SoloDM && FParse::Param(FCommandLine::Get(),TEXT("RivalRotationProof")))
+            CheckRivalRotation(*this,Seed,StartRound,Benchmark);
+#endif
         if(S.Members.Num()!=Count && S.Test){FPlatformMisc::RequestExit(false);return;}
         if(Listen && Match->BotSlots!=S.Members.Num()){
             Match->BotSlots=S.Members.Num();
@@ -739,7 +764,7 @@ void AArenaMode::UpdateTeamBots(float Dt)
             if(RelayPawn && RelayPawn->RelayRole!=Member.Duty) AssignRelayRole(*RelayPawn,Member.Duty);
         }
         // In FFA, alternate patrol directions only. Identity determines rivalry.
-        const int Side=SoloDM?P->Slot%2:P->Scorecard()->Team, Enemy=1-Side;
+        const int Side=SoloDM?PhysicalSlot(*P)%2:P->Scorecard()->Team, Enemy=1-Side;
         const FVector At=P->GetActorLocation();
         const int32 Thief=Capture?Match->Flags[Side].Carrier:-1;
         const bool Carrying=Capture && Match->Flags[Enemy].Carrier==P->Scorecard()->GetPlayerId();
