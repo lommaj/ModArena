@@ -10,27 +10,25 @@ Keep the host window running. Open **ModArena** twice for local play. In each wi
 
 ## Portable copy
 
-The December 16 Windows Shipping build is in `C:\Users\John\ArenaPackages\Shipping\20261216-093257`. For another Windows PC, copy `ModArena-Windows.zip` and its checksum file. Compare `Get-FileHash .\ModArena-Windows.zip` with the hash below. Use **Extract All** into an empty directory and keep the entire Windows folder together. The ZIP includes the client. The host runs Docker separately.
+The December 16 Windows Shipping build is in `C:\Users\John\ArenaPackages\Shipping\20261216-101038`. For another Windows PC, copy `ModArena-Windows.zip` and its checksum file. Compare `Get-FileHash .\ModArena-Windows.zip` with the hash below. Use **Extract All** into an empty directory and keep the entire Windows folder together. The ZIP includes the client. The host runs Docker separately.
 
-- ZIP SHA-256 is `ACBF0D22B7CA7591C5DD85525F66069F3C28510256F0789449926DF9300B4F40`. The ZIP contains 507,744,901 bytes. The 36 extracted files total 618,157,995 bytes.
+- ZIP SHA-256 is `AAD0B0EDCF32D91945A73F6548429BF068D3F52B3FD92F21CA5C8BE158B13DB5`. The ZIP contains 507,763,280 bytes. The 36 extracted files total 618,188,443 bytes.
 - Launch **Play ModArena.cmd** for local play. **Play Private.cmd** is the explicit private-network option. For a private invitation, the host selects LAN in the server launcher and enters both private IPv4 addresses. The guest uses Join server and enters the supplied host address with port 7777. The host can still use Join Docker server.
 - Only loopback was exercised. Two people on separate PCs, private-network connectivity and any local firewall policy still need independent verification. No firewall settings were changed. No public listing or port forwarding is required for local play.
 
 ## Verification
 
-The source snapshot for this pair includes the [match feedback](MatchFeed.md) and [match clocks](MatchDeadline.md). The editor also has additional malformed-input checks and locked-rule labels. The server prompts validate player choices before launching. The packaged clients run without the editor or developer console.
+The TeamRooms release includes [match feedback](MatchFeed.md), [match clocks](MatchDeadline.md), [hosted team bots and return votes](PartyFlow.md), the profile compatibility check and the Deathmatch bot inventory changes. In a listen game, guests may request a vote with Escape. Everyone must agree within 15 seconds. You can still use the four-outfit selector in this package. The new [rotating portrait](Rook.md) and numbered life telemetry are in the newer editor build.
 
 | Check | Recorded result |
 | --- | --- |
-| Local launch | Headless and rendered Shipping runs of 15 seconds each sampled 21 and 22 times. No TCP listener, UDP binding or matching Windows firewall event. |
-| Solo | A fresh extraction with spaces in its path entered a bot game, observed a bot score at 9.059 seconds, returned to setup at 11.387 and exited through the menus. No listeners or matching firewall events in 45 samples. See `Saved/ShippingJourney/20261216-093618-37444`. |
-| Two players | On Foundry, two separate Shipping clients entered Docker from the menus. Both moved. One won by normal game input. Fresh votes started the next match and the other client won. The server recorded 23 events in each game and returned both players to a third room. See `Saved/ShippingRoom/20261216-095050-36632`. |
-| Host settings | `Tools/TestHostOptions.ps1` verified 12 valid and invalid configurations under Windows PowerShell 5.1 and PowerShell 7. |
-| Pair | [Shipping pair verification](ShippingPair.md) checks 368 shared inputs, 36 archived Windows files and the server image stamp. |
+| Local launch | The rendered Shipping run sampled 26 times over 15 seconds with no TCP listener, UDP binding or matching Windows firewall event. |
+| Solo | A fresh extraction with spaces in its path entered a bot game, observed a bot score at 4.951 seconds and closed the game session at 7.107 seconds. The player returned to setup and exited through the menus. No listeners or matching firewall events in 39 samples. See `Saved/ShippingJourney/20261216-101620-33628`. |
+| Two seats, three clients | Two Shipping clients joined on Foundry. A third got the full-room error. After the second left, the same third window joined without restarting. The initial player won at 3.311 seconds. After new votes the replacement won at 3.378 seconds. Both results screens lasted 15.014 seconds. |
+| Recovery | All three exited normally. The server recorded 26, 23 and 10 events in successive rooms with no losses or actor-channel failures. There were 437 endpoint samples across the clients and no matching firewall events. See `Saved/ShippingRoom/20261216-102045-49204`. |
+| Pair | [Shipping pair verification](ShippingPair.md) checked 373 inputs, 36 archived files and the server image. All files still matched after play. |
 
-The first server sent a developer-only debugging actor to each Shipping client on every connection. Disabling its creation at server startup reduced failed actor channels from six to zero. On the final run the two wins took 3.679 and 3.411 seconds, results lasted 15.013 and 15.016 seconds and both clients exited normally. There were no matching firewall events across 333 endpoint samples.
-
-Both managed shortcuts were installed with a backup in `Saved/LauncherBackups/20261216-095314-40684`. The Windows PowerShell 5.1 host launcher started a Pump House room from `modarena-server:player-d77cb5b62847`. Windows bound only 127.0.0.1 on UDP 7777. Shutting down the host released the port and removed the container.
+Both managed shortcuts were installed with a backup in `Saved/LauncherBackups/20261216-102433-28416`. The PowerShell 5.1 launcher started a Pump House room from `modarena-server:player-1c2a04d35bb0`. Windows bound only 127.0.0.1 on UDP 7777. Shutdown released the port and removed the container.
 
 The automated clients use scoped window input and local observation flags. These results do not establish the experience of two human players. Sampling can miss short-lived sockets. During Docker play, the clients bind local UDP sockets as expected.
 
@@ -39,6 +37,8 @@ The automated clients use scoped window input and local observation flags. These
 From PowerShell 7.4 or later in the project directory, run one of these commands. Add `-CheckOnly` to verify a pair without changing the shortcuts. The installer saves existing managed links under `Saved/LauncherBackups`. It leaves the editor launcher alone.
 
 ```powershell
+.\Tools\InstallPartyShortcuts.ps1 -PackageRoot "$HOME\ArenaPackages\Shipping\20261216-101038" -Snapshot TeamRooms
+# Previous Shipping pair
 .\Tools\InstallPartyShortcuts.ps1 -PackageRoot "$HOME\ArenaPackages\Shipping\20261216-093257" -Snapshot ShippingPair
 # Previous Party Development build
 .\Tools\InstallPartyShortcuts.ps1 -PackageRoot "$HOME\ArenaPackages\20261216-090818"

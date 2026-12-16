@@ -1,6 +1,6 @@
 # Use the installed runtime offline. A separate root prevents any stale
 # map, profile, executable or cooked asset from entering the tested game.
-FROM modarena-server:5.9
+FROM modarena-server:5.9 AS shipping
 USER root
 WORKDIR /opt/shipping
 COPY --chmod=0555 entry.sh /usr/local/bin/modarena
@@ -11,3 +11,14 @@ RUN test -f Engine/Content/Maps/Entry.umap && test -f ModArena/Mods/Foundry.ini 
     && mkdir -p ModArena/Saved && chown -R arena:arena ModArena/Saved
 USER 19001:19001
 RUN ldd ModArena/Binaries/Linux/ModArenaServer >/tmp/shipping-libs && ! grep -F 'not found' /tmp/shipping-libs
+
+# A stock Shipping client has no GameplayDebuggerCategoryReplicator.
+# Install the startup override in the candidate itself, before it is tagged.
+FROM shipping AS candidate
+USER root
+RUN set -eu; file=/usr/local/bin/modarena; \
+    test "$(grep -c '^args=(-server ' "$file")" = 1; \
+    sed -i 's/^args=(-server /args=(-server "-ini:Engine:[ConsoleVariables]:GameplayDebugger.AutoCreateGameplayDebuggerManager=0" /' "$file"; \
+    chmod 0555 "$file"; bash -n "$file"
+USER 19001:19001
+RUN /usr/local/bin/modarena --check | grep -Fxq -- '-ini:Engine:[ConsoleVariables]:GameplayDebugger.AutoCreateGameplayDebuggerManager=0'

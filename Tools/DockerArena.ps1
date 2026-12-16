@@ -23,7 +23,13 @@ param(
 )
 $ErrorActionPreference='Stop'
 $isolated=$ImageTag.StartsWith('qa-')
+$candidate=$isolated -and $ImageTag -cnotin 'qa-shipping','qa-nodebug'
 $player=$ImageTag.StartsWith('player-')
+$debuggerOff='-ini:Engine:[ConsoleVariables]:GameplayDebugger.AutoCreateGameplayDebuggerManager=0'
+if($candidate -and $Step -notin 'Status','Stop'){
+    if(!$PackageRoot){throw 'A candidate requires its paired Windows Shipping package.'}
+    if($Scenario -ne 'Game' -or $Step -eq 'Proof'){throw 'Use real menu input with a Shipping candidate.'}
+}
 if($player){
     if($Step -notin 'Start','Play','Status','Stop' -or $Scenario -ne 'Game'){
         throw 'A player tag can only run a promoted Game image.'
@@ -76,6 +82,7 @@ function Assert-Snapshot {
         $shipping=(Test-Path -LiteralPath "$PackageRoot\configuration.txt") -and
             (Get-Content -LiteralPath "$PackageRoot\configuration.txt" -Raw).Trim() -ceq 'Shipping'
         if($player -and !$shipping){throw 'Player activation requires a Shipping package.'}
+        if($candidate -and !$shipping){throw 'A candidate requires a Shipping package.'}
         if($Step -eq 'Proof' -and $shipping){
             throw 'Shipping uses -Step Play and real menu input. Development automation switches are unavailable.'
         }
@@ -156,8 +163,7 @@ switch($Step){
             }
             Assert-ArenaImage $image $stamp
             $after=@(Invoke-LocalDocker run --rm --pull=never --network none $image --check)
-            $flag='-ini:Engine:[ConsoleVariables]:GameplayDebugger.AutoCreateGameplayDebuggerManager=0'
-            if(@($after -ceq $flag).Count -ne 1 -or (($after -cne $flag) -join "`n") -cne ($before -join "`n")){
+            if(@($after -ceq $debuggerOff).Count -ne 1 -or (($after -cne $debuggerOff) -join "`n") -cne ($before -join "`n")){
                 throw 'Unexpected changes to server startup arguments.'
             }
             $after
@@ -168,10 +174,22 @@ switch($Step){
             # Its tag, assets, named container and persistent save volume stay intact.
             $base=Invoke-LocalDocker image inspect --format '{{.Id}}' modarena-server:5.9
             $file=(Get-WSLDirectory $PSScriptRoot)+'/ShippingPair.Dockerfile'
-            $options=@('--network=none','--pull=false','-f',$file)
+            $target='shipping'
+            if($candidate){
+                if(Invoke-LocalDocker image ls --quiet --filter "reference=$image"){
+                    throw "Candidate $image already exists. Choose a fresh QA tag."
+                }
+                $target='candidate'
+            }
+            $options=@('--network=none','--pull=false','--target',$target,'-f',$file)
         }
         Invoke-LocalDocker build @options --build-context "stage=$path" --label "io.modarena.inputs=$stamp" -t $image $context
-        Invoke-LocalDocker run --rm --pull=never --network none $image --check
+        if($candidate){Assert-ArenaImage $image $stamp}
+        $startup=@(Invoke-LocalDocker run --rm --pull=never --network none $image --check)
+        if($candidate -and (@($startup -ceq $debuggerOff).Count -ne 1 -or '-HumansOnly' -cnotin $startup)){
+            throw 'Candidate failed the debugger or human-only server startup check.'
+        }
+        $startup
         if($isolated -and $base -ne (Invoke-LocalDocker image inspect --format '{{.Id}}' modarena-server:5.9)){
             throw 'The desktop image changed during QA packaging.'
         }

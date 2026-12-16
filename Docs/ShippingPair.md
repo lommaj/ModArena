@@ -1,6 +1,25 @@
 # Windows Shipping and Linux server pairing
 
-## Verify a pair offline
+## TeamRooms release
+
+The current desktop package is Windows Shipping job `20261216-101038` and the matching Linux Development server for UE 5.9. See [player instructions](PlayerBuild.md). Recheck the existing release from the repository root in PowerShell 7.4 or later.
+
+```powershell
+$package = "$HOME\ArenaPackages\Shipping\20261216-101038"
+.\Tools\InstallPartyShortcuts.ps1 -PackageRoot $package -Snapshot TeamRooms -CheckOnly
+.\Tools\TestShippingRoom.ps1 -PackageRoot $package -Snapshot TeamRooms -ArchiveName ArchiveTeamRooms -ImageTag qa-teamrooms -Replacement
+```
+
+The room test requires free loopback UDP 7777. It starts three clients on isolated desktops and stops the temporary server. It verifies two occupied seats, a failed join, reuse of the rejected process and window, a new player ID, two winners, normal exits and complete stats. It does not open a LAN or public endpoint.
+
+- The Linux snapshot manifest under `D:\MA\Linux59\TeamRooms` is `1c2a04d35bb045114939f0f061c66deb2cb64cc7a652648863d60aa7e8377637`. All 373 inputs and 36 Windows archive files matched.
+- The Linux cook processed 760 packages with no errors or warnings. The archive contains 3,484 files totaling 784,026,722 bytes. The Linux server SHA-256 is `4BDE08F052BA725C70C997F31CD6F87DD549245F286B80CDCAD722A56BB87ADB`.
+- The local tags `qa-teamrooms` and `player-1c2a04d35bb0` share image ID `sha256:519f7d508eedada1503352021e74fca4d4f81ec857c1c4aefa4d7aaf0afb68b0`. The candidate build verifies the debugger is off and the room is human-only before promotion. Existing tags remain available.
+- The Windows binary SHA-256 is `F7C1CA507A9C19C2DCF30D830A627FFCC993A7F1CBFBA7D929BEA57FB4C6558F`. Runtime sources are frozen. The editor capture test subsequently changed two frame timings.
+
+## Previous ShippingPair release
+
+### Verify the earlier pair offline
 
 From the repository root in PowerShell 7.4 or later, select the matching Windows package and frozen Linux source directory. The same pairing check also runs in Windows PowerShell 5.1.
 

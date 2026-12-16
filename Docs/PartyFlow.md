@@ -5,7 +5,7 @@
 Choose **Host local room** on the setup screen to run a listen game on this PC. Guests choose **Join server** and **Join local room** in their own game windows. For a separate private network client use the [Docker instructions](PlayerBuild.md). A listen room has a player host. The Docker server runs independently of either player.
 
 - In the waiting room, each guest chooses **Ready up**. Only the listen host can start play. If the roster changes during countdown, the room asks everyone to confirm again.
-- The host can edit the base playlist, arena, score target, clock and gameplay switches. Capture the Flag selects a fortress map. Deathmatch and Instagib allow zero through four bot opponents unless the server enforces human play. Apply edits to move the group to a new room, or discard them. Clients see the current settings and vote again after travel. Active conversions keep their own rules.
+- The host can edit the base playlist, arena, score target, clock and gameplay switches. Capture the Flag selects a fortress map. Deathmatch, Instagib, Team Deathmatch and Capture the Flag allow zero through four bot opponents unless the server enforces human play. Apply edits to move the group to a new room, or discard them. Clients see the current settings and vote again after travel. Active conversions keep their own rules.
 - Hold Tab for standings. At the end, the host can choose **Reopen room** to keep the party together. A guest can leave or quit. **Close room** releases the group. During play, the host can use Escape → Return party to room → End match for everyone. This clears scores. Keep playing cancels.
 - Dedicated rooms return to the waiting room after 15 seconds on the results screen. A matching head count is insufficient to begin another match. Both players must confirm readiness.
 
@@ -42,11 +42,11 @@ The editor module with SHA-256 `38BD308F6F3182ED613B8E3762F9BDA5C7D77A1FD7A45B49
 
 ## Checking a new rules profile in the editor
 
-In a listen room for Deathmatch, Team Deathmatch or Capture the Flag, open **Gameplay switches** with G. Cycle **Rules profile** to Foundry, Orbit or an installed community profile. Return and choose **Apply and reopen room**. This feature is in the current editor. The 093257 packaged pair predates it.
+In a listen room for Deathmatch, Team Deathmatch or Capture the Flag, open **Gameplay switches** with G. Cycle **Rules profile** to Foundry, Orbit or an installed community profile. Return and choose **Apply and reopen room**. The TeamRooms package includes these controls.
 
 Before changing profiles the host resolves the chosen rules locally and asks each current guest to resolve the same profile. The check compares the resolved configuration, so matching names alone are insufficient. It does not transfer files. Replies belong to a single request and a specific player. Old replies, duplicate replies and an altered roster cannot trigger travel. After eight seconds without agreement the room keeps its current settings. Players can retry with an available profile or leave. A successful change clears ready votes before the next countdown.
 
-This check covers numeric rule profiles. Larger content packs still need their own versioned compatibility checks. Guest voting on an early return and team bot slots remain open.
+This check covers numeric rule profiles. Larger content packs still need their own versioned compatibility checks. Team rooms also check available player slots before applying edits.
 
 ### Loopback results
 
@@ -54,3 +54,16 @@ Both profile tests on editor module `766471E3543B14E9AEA62F4220B07D80C8B616836A1
 
 - `Tools/TestPartyFlow.ps1 -Profiles` gave Drift to the host and only one guest. See `Saved/PartyProof/20261216-095320-45728`.
 - `Tools/TestPartyFlow.ps1 -DifferentRules` gave every player Drift 1.0.0 with a different speed on the last guest. See `Saved/PartyProof/20261216-095451-31860`.
+
+## Team rooms and return votes
+
+A listen host can reserve up to four bot slots before starting a team game. Each reservation uses one of eight places. Guests can inspect the settings before casting a fresh ready vote. Bots join after warmup, fill the smaller side and drop objectives before changing sides. Removing the slots and applying reopens the room. The new arena starts without the old bots, gear, effects or scores. Dedicated human-only servers keep their existing two-player flow.
+
+During a live listen match a guest can press Escape and choose **Request return vote**. A 15-second timer and the number of votes appear during play and in the match menu. Y accepts, N declines. The requester starts with one vote. All human players, including the host, must agree. Bots never vote. A refusal, timeout or change in membership leaves the match running. A five-second pause prevents immediate repeat votes. The host retains the explicit **Return party to room** action, with a confirmation screen. After a successful return everyone readies again.
+
+### Local acceptance on December 16
+
+- `Tools/TestHostTools.ps1` ran a listen host and a guest over loopback. Pump House TDM with two bots reached 2v2. Sunlock CTF with four bots reached 3v3. Pump House DM added a single bot. In each case the guest could neither apply edits nor reopen the room. Both peers observed equipment on the playing bots, returned, removed all slots, and reached live play again with clean totals. The four worlds in each sequence produced independent event streams. See `Saved/HostToolsProof/20261216-100808-10396`, `20261216-100850-10396` and `20261216-100931-10396`.
+- `Tools/TestReturnVote.ps1` exercised a host, guest and one bot. The first vote expired after 14.994 seconds of wall time. The second was declined. The third succeeded. The server counted exactly four confirmations across the three votes despite duplicate and old requests. Both players reached a second live match with cleared votes and scores. See `Saved/ReturnVoteProof/20261216-100756-39720`.
+- `ModArena.Lobby.HostedTeams` checked the roster limit and balance for both host teams and every legal human and bot count. See `Saved/LobbyTest/20261216-100812-47212-Units`. These checks used editor module `CC35189DEDB1090FD9BF12CB4DD6BE1E202BD1D4DA810DF1B17003E0A6470423`.
+- `Tools/PreviewReturnVote.ps1` repeats the vote exercise with a rendered host and records eight views for local review. The TeamRooms build uses stable positions for Leave and Quit while the menu is open. Later editor changes adjusted frame timing in the capture harness.
