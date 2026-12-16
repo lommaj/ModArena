@@ -16,15 +16,26 @@ A cold start can take a few minutes. On the December 16 cold run, Docker took ab
 
 ## Portable copy
 
-The December 16 Windows Shipping build is in `C:\Users\John\ArenaPackages\Shipping\20261216-140600`. For another Windows PC, copy `ModArena-Windows.zip` and its checksum file. Compare `Get-FileHash .\ModArena-Windows.zip` with the hash below. Use **Extract All** into an empty directory and keep the entire Windows folder together. The ZIP includes the client. The host runs Docker separately.
+The December 16 Windows Shipping build is in `C:\Users\John\ArenaPackages\Shipping\20261216-144201`. For another Windows PC, copy `ModArena-Windows.zip` and its checksum file. Compare `Get-FileHash .\ModArena-Windows.zip` with the hash below. Use **Extract All** into an empty directory and keep the entire Windows folder together. The ZIP includes the client. The host runs Docker separately.
 
-- ZIP SHA-256 is `60AED0FDDA78E11B0840A99101745102260AE213EBF3366B299CC122E8EE1FCF`. The ZIP contains 518,536,889 bytes. The 36 extracted files total 628,943,222 bytes.
+- ZIP SHA-256 is `CD2143273ABB67A7EF295792623FF0A3D9DCB84BE1787214535E2ABDD87F07C5`. The ZIP contains 519,120,227 bytes. The 36 extracted files total 629,510,993 bytes.
 - Launch **Play ModArena.cmd** for local play. **Play Private.cmd** is the explicit private-network option. For a private invitation, the host selects LAN in the server launcher and enters both private IPv4 addresses. The guest uses Join server and enters the supplied host address with port 7777. The host can still use Join Docker server.
 - Only loopback was exercised. Two people on separate PCs, private-network connectivity and any local firewall policy still need independent verification. No firewall settings were changed. No public listing or port forwarding is required for local play.
 
-## CircuitFix desktop review
+## FallRooms desktop review
 
-**ModArena** and **ModArena Server** use CircuitFix. It includes the eight equipment catalogs. The matching image tag is `player-87f881f58a2f`. The previous desktop pair is saved under `Saved/LauncherBackups/20261216-141948-48452`.
+**ModArena** and **ModArena Server** use FallRooms with image tag `player-6b01444d1502`. The previous shortcuts and selection are in `Saved/LauncherBackups/20261216-150741-42712`. This pair adds [contestant falls and following the scoring player](ContestantFalls.md), high contrast, and more detail in mod installation reviews.
+
+| Check | Recorded result |
+| --- | --- |
+| Local launch | 21 headless and 41 rendered samples without listeners, UDP bindings or matching firewall events. See `Saved/LocalShipping/20261216-144708-10700` and `20261216-145443-34588`. |
+| Solo | Bot score at 4.939 seconds, exit to setup and normal quit. See `Saved/ShippingJourney/20261216-144725-10700`. |
+| Profile | Apply, restart, cancel and reapply passed in `Saved/ShippingProfile/20261216-145511-34588`. |
+| Multiplayer | [Four wins in Circuit and Salt Run](ShippingMatrix.md#fallrooms), including the return to solo practice. |
+
+## Previous CircuitFix desktop review
+
+**ModArena** and **ModArena Server** previously used CircuitFix. It includes the eight equipment catalogs. The matching image tag is `player-87f881f58a2f`. The previous desktop pair is saved under `Saved/LauncherBackups/20261216-141948-48452`.
 
 | Check | Recorded result |
 | --- | --- |

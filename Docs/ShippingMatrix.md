@@ -6,17 +6,59 @@ Each run uses two separate installations from the same Windows Shipping ZIP. The
 
 The route checks use deliberate inputs with an idle opponent or a cooperating second seat. They demonstrate a reachable outcome. Human opposition, balance, private LAN connectivity, separate computers, longer score limits and independent player approval still need review.
 
+## FallRooms
+
+Two independent ZIP installations of Windows Shipping `20261216-144201` played against the matching local Linux Development server. All 449 project inputs and 36 client files matched. The `qa-fallrooms` and `player-6b01444d1502` tags identify image `99bac4af7511677d81db5955f0f71a7c4e18bc49069f253f9cb164b8c6bba239`. This pair has the first-person spectator transition, contestant falls, outfit continuity, elbow repair, high contrast and expanded dependency review. It still has Salt 1.1.0.
+
+| Run in Saved/ShippingRoom | Scenario | First and second wins | Server events | Client samples | Solo bot point |
+| --- | --- | --- | ---: | ---: | ---: |
+| 20261216-150001-40620 | Circuit on Foundry | 4.868 s and 4.482 s | 63 | 365 | 4.958 s |
+| 20261216-150241-40620 | Salt Run on Saltworks with armor | 73.461 s and 74.190 s | 114 | 720 | 4.961 s |
+
+Each run logged three sessions, two wins, a return to solo play and two normal client exits. Each Salt Run win took two rounds with a fresh shop and side swap. These were two scenarios on this build. The full eleven-scenario run below used its predecessor.
+
 ## CircuitFix
 
-The desktop pair uses client `20261216-140600` and image `player-87f881f58a2f`. Its image ID matches `qa-circuitfix`. All 446 frozen inputs and 36 Windows archive files matched. The Linux server was built in Development configuration with the gameplay debugger disabled. Its executable matched the copy in the local Docker image.
+The earlier pair used client `20261216-140600` and image `player-87f881f58a2f`. Its image ID matches `qa-circuitfix`. All 446 frozen inputs and 36 Windows archive files matched. The Linux server was built in Development configuration with the gameplay debugger disabled. Its executable matched the copy in the local Docker image.
 
 In `Saved/ShippingRoom/20261216-141653-43560`, two ZIP installations joined the same Foundry room. The clients both voted again after the first match. Player 256 won at 3.812 seconds and player 259 won the rematch at 3.778 seconds. Each player followed the center lane and collected one pickup. The winning player in each match kept Duet selected. The server reported five 19-point contacts and a final five points in each game.
 
-The first client returned to a solo Pump House match without restarting. A bot scored at 4.956 seconds. Both clients quit normally. The lifecycle audit checked 62 server events in three sessions, 22 solo events and 432 samples across the two clients. There were no matching firewall events or failed actor channels. This run verifies Circuit on Foundry. The full eleven-run matrix on this snapshot and play across two PCs remain open.
+The first client returned to a solo Pump House match without restarting. A bot scored at 4.956 seconds. Both clients quit normally. The lifecycle audit checked 62 server events in three sessions, 22 solo events and 432 samples across the two clients. There were no matching firewall events or failed actor channels. This run verifies Circuit on Foundry. The complete local matrix is below. Two-PC testing remains open.
+
+Both clients won in every one of the eleven scenarios. All eleven returned to a solo Pump House match with a bot point before exiting. The audit verified 622 ordered Docker events, 242 solo events and 4,991 client samples. Deathmatch and Team Deathmatch also tested rejection of a third client and recovery after a seat opened.
+
+| Mode | Arena | Saved/ShippingRoom | Win times in ms | Server events | Solo events |
+| --- | --- | --- | ---: | ---: | ---: |
+| CIRCUIT | Foundry | 20261216-141653-43560 | 3812 / 3778 | 62 | 22 |
+| SALTRUN | Saltworks | 20261216-142424-18876 | 73823 / 73926 | 114 | 22 |
+| DM | Foundry | 20261216-143006-18876 | 3612 / 4080 | 59 | 22 |
+| TDM | Foundry | 20261216-143303-18876 | 3711 / 3948 | 61 | 22 |
+| CTF | Foundry | 20261216-143604-18876 | 7826 / 7961 | 46 | 22 |
+| INSTAGIB | Foundry | 20261216-143839-18876 | 3545 / 3578 | 42 | 22 |
+| FREEZE | Foundry | 20261216-144107-18876 | 3980 / 3646 | 46 | 22 |
+| INSTAFREEZE | Foundry | 20261216-144343-18876 | 4017 / 3044 | 42 | 22 |
+| SURGE | Conduit | 20261216-144623-18876 | 4047 / 4387 | 46 | 22 |
+| RELAY | Sunlock | 20261216-144857-18876 | 32369 / 31693 | 52 | 22 |
+| RELAY | Cableworks | 20261216-145629-36744 | 31900 / 32341 | 52 | 22 |
+
+The first Cableworks run `20261216-145225-18876` recorded a flag take in the second match but no capture. The input durations matched the first route closely. The server stream does not establish where the return diverged. The next run passed both gallery captures with the same client, server and route. Consider the timed route sensitive to variation. No changes were made to the goal, scoring volume or winner checks.
 
 ```powershell
 $pair=@{PackageRoot="$HOME\ArenaPackages\Shipping\20261216-140600";Snapshot="CircuitFix";ImageTag="qa-circuitfix"}
-.\Tools\TestPairedReports.ps1 @pair -Runs "20261216-141653-43560" -RequireLifecycle
+$runs=@(
+    '20261216-141653-43560',
+    '20261216-142424-18876',
+    '20261216-143006-18876',
+    '20261216-143303-18876',
+    '20261216-143604-18876',
+    '20261216-143839-18876',
+    '20261216-144107-18876',
+    '20261216-144343-18876',
+    '20261216-144623-18876',
+    '20261216-144857-18876',
+    '20261216-145629-36744'
+)
+.\Tools\TestPairedReports.ps1 @pair -Runs $runs -RequireLifecycle -FullMatrix
 ```
 
 ## CircuitRooms
