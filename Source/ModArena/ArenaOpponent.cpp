@@ -1,5 +1,6 @@
 #include "ArenaOpponent.h"
 #include "ArenaCrest.h"
+#include "ArenaRookHair.h"
 #include "LabRigProfile.h"
 #include "Animation/AnimSequence.h"
 #include "Components/SkeletalMeshComponent.h"
@@ -61,14 +62,16 @@ void Dress(USkeletalMeshComponent* Mesh,int32 Style,int32 Team,bool bFallen)
     };
     SetColor(TEXT("Jacket"),Kit.Cloth,0);
     SetColor(TEXT("Band"),Kit.Webbing,.29f);
-    SetColor(TEXT("Hair"),Variant==2?FLinearColor(2.15f,1.41f,1.05f):FLinearColor::White,0);
+    ArenaRookHair::Dress(Mesh,Variant);
     const int32 Skin=Mesh->GetMaterialIndex(TEXT("Skin"));
     if(Skin!=INDEX_NONE){
         // Reset to the asset texture before applying a new style to a reused component.
         Mesh->SetMaterial(Skin,Model->GetMaterials()[Skin].MaterialInterface);
-        if((Variant&1u)!=0){
-            if(auto* Alternate=LoadObject<UTexture2D>(nullptr,TEXT("/Game/Rigs/Rook/T_Rook_Alt"))){
-                if(auto* Face=Mesh->CreateDynamicMaterialInstance(Skin))
+        if(auto* Face=Mesh->CreateDynamicMaterialInstance(Skin)){
+            static const FLinearColor Tones[]={{.91f,.83f,.75f},{.93f,.96f,1.f},{1.f,1.04f,1.08f},{1.26f,1.18f,1.12f}};
+            Face->SetVectorParameterValue(TEXT("Tint"),Tones[Variant]);
+            if((Variant&1u)!=0){
+                if(auto* Alternate=LoadObject<UTexture2D>(nullptr,TEXT("/Game/Rigs/Rook/T_Rook_Alt")))
                     Face->SetTextureParameterValue(TEXT("Fabric"),Alternate);
             }
         }

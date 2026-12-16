@@ -1,6 +1,6 @@
 # Rook opponent
 
-Rook is the clothed human presentation for lobby match opponents. The jacket, boots, eyes, brows, hair and visible skin follow the existing mannequin skeleton. Shoulder webbing, contrast bands, a split rear chevron and paired breast stripes sit on the jacket. Free-for-all selects one of four kits by player or bot identity. Red and blue take precedence in team games. The variations use a common face shape and hairstyle. The [CrestRooms desktop release](PlayerBuild.md) includes the profile editor. TeamRooms retains the earlier four-outfit selector.
+Rook is the clothed human presentation for lobby match opponents. The jacket, boots, eyes, brows, hair and visible skin follow the existing mannequin skeleton. Shoulder webbing, contrast bands, a split rear chevron and paired breast stripes sit on the jacket. Free-for-all selects one of four kits by player or bot identity. Red and blue take precedence on clothing in team games. Each kit keeps its own hair, brow and skin colors. The [CrestRooms desktop release](PlayerBuild.md) introduced the profile editor. The hairstyles below are a later source change.
 
 ## Player profile
 
@@ -8,14 +8,22 @@ Choose **Settings → Player profile**. Use the arrows or click either side of a
 
 The local preview uses an isolated scene capture, the Rook gameplay mesh, the ordinary dressing code and an idle pose. It renders a new texture when the outfit, kit, angle or framing changes. Closing the page releases the capture. A server receives the versioned outfit key and maps it to a validated style index. It never loads a player-supplied asset path.
 
-| Outfit | Catalog key |
-| --- | --- |
-| Amber | `rook1_amber` |
-| Jade | `rook1_jade` |
-| Orchid | `rook1_orchid` |
-| Ash | `rook1_ash` |
+| Outfit | Catalog key | Head and face |
+| --- | --- | --- |
+| Amber | `rook1_amber` | Warm brown swept quiff and short parted moustache |
+| Jade | `rook1_jade` | Close dark coils and a cropped goatee |
+| Orchid | `rook1_orchid` | Auburn hair gathered into a high knot, clean-shaven |
+| Ash | `rook1_ash` | Silver side part, lighter temples and a full beard |
 
-Earlier numeric profiles remain readable. Unknown catalog keys fall back to Amber. The new names reflect the existing neutral colors. All four use the same underlying character. Distinct silhouettes and hairstyles remain future work.
+Earlier numeric profiles remain readable. Unknown catalog keys fall back to Amber. The four looks still share the same adult face anatomy and body proportions. Switch to a close view and compare the front and side profiles. Rotate Orchid to 135° to see the knot.
+
+### Hair and facial details
+
+[ArenaRookHair.cpp](../Source/ModArena/ArenaRookHair.cpp) generates four original sets of curved, tapered locks fitted in centimetres to the hairline, upper lip and jaw in the Rook reference pose. Each cut uses the dense strand area of the existing `T_Rook_Hair` texture over the original short hair. Two material instances separate the shadows and highlights. [ArenaOpponent.cpp](../Source/ModArena/ArenaOpponent.cpp) also applies a skin tint to the existing face, neck and hand material. No new packages or identity keys are required.
+
+One local component follows the `head` bone. It inherits first-person hiding and portrait lighting, has no collision, and requires no animation tick. The geometry stays cached across outfit changes. Fallen rigs register this component with the same cleanup and attachment transfer used by other cosmetic details. The [portrait](../Source/ModArena/ArenaPortrait.cpp) keeps hair visible throughout the team symbol comparisons and releases it when closing the page.
+
+Run `ModArena.Cast.RookHair` in an editor standalone game world. It cycles all four styles through neutral, red and blue, checks attachment, materials, mesh data, portrait inclusion and respawn visibility, then checks transfer to a captured head and removal on the next bot reset. Review the rendered hairline and jaw in motion separately. The locks follow the head rigidly and have no individual strand simulation.
 
 ## Team symbols
 
@@ -31,6 +39,7 @@ The `PROFILE crest team=` log reports the area and mean absolute difference betw
 
 ### Verification on December 16
 
+- `Tools/TestLobby.ps1 Units` passed `RookHair`, `FragmentOutfit` and `TeamCrests` in `Saved/LobbyTest/20261216-161420-46684-Units/Units.log`. The two hair sections add 6,384 triangles for Amber, 17,472 for Jade, 10,688 for Orchid and 13,712 for Ash. This was a headless test. The earlier profile runs below predate these hairstyles.
 - `Tools/TestPlayerProfile.ps1` used isolated settings, tested menu input and pointer hit regions, saved a selection, canceled a reset and restored the selection in a second UE process. It also tested fallback for a retired key. See `Saved/ProfileReview/20261216-101806-32312`.
 - `Tools/PreviewPlayerProfile.ps1` ran the same journey with rendering and eight distinct views. The test samples the actual portrait render target and rejects missing, dark or repeated captures. This does not establish visual appeal or long-distance identification. See `Saved/ProfileReview/20261216-101821-32312`.
 - `Tools/TestLobby.ps1 Units` passed catalog, identifier, equipment and lobby checks. `Tools/TestPartyFlow.ps1 -DifferentRules` confirmed three distinct outfit choices through four rooms and three starts, including a switch from Deathmatch to Team Deathmatch. See `Saved/PartyProof/20261216-101836-22184`. These tests ran on editor module `F07AFC4B22ECCD18EAB317CFB9485E14F150F7C6773D3731FAA712CAB1911152`.

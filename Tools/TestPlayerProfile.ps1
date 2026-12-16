@@ -13,7 +13,7 @@ if($Film){$null=New-Item -ItemType Directory -Path "$root\Saved\ProfileFilm" -Fo
 foreach($i in 0,1){
     $log="$dir\Profile-$i.log"
     $opts=@("$root\ModArena.uproject",'/Engine/Maps/Entry?game=/Script/ModArena.ArenaMode?Arena=PumpHouse?Front=Setup',
-        '-game','-MULTIHOME=127.0.0.1','-NoSteam','-nosound','-NoSplash','-unattended','-NoLiveCoding','-nop4',
+        '-game','-MULTIHOME=127.0.0.1','-NoMessaging','-NoSteam','-nosound','-NoSplash','-unattended','-NoLiveCoding','-nop4',
         '-DisablePlugins=ModelContextProtocol','-ini:EditorPerProjectUserSettings:[/Script/ModelContextProtocol.ModelContextProtocolSettings]:bAutoStartServer=False',
         '-LobbyProof','-ProfileProof',"-UserDir=$dir","-AbsLog=$log")
     if($Film -and !$i){$opts+=@('-RenderOffscreen','-windowed','-ResX=1440','-ResY=810','-ProfileFilm')}

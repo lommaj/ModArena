@@ -1,6 +1,7 @@
 #include "ArenaPortrait.h"
 #include "ArenaOpponent.h"
 #include "ArenaCrest.h"
+#include "ArenaRookHair.h"
 #include "LabRigProfile.h"
 #include "Components/PointLightComponent.h"
 #include "Components/SceneCaptureComponent2D.h"
@@ -160,6 +161,7 @@ UTexture* UArenaPortraitCache::Render(int32 Style,int32 Team,float Yaw,bool Clos
         Subject->RefreshBoneTransforms();
         Subject->SetComponentTickEnabled(false);
         ArenaCrest::ShowOnly(Subject.Get(),Capture.Get());
+        ArenaRookHair::AddToPortrait(Subject.Get(),Capture.Get());
     }
     Subject->SetWorldRotation(FRotator(0,Yaw-90.,0));
     const FVector Head=Subject->GetBoneLocation(TEXT("head"))-ArenaPortrait::Stage;
@@ -184,13 +186,13 @@ bool UArenaPortraitCache::ReadCrestPasses(int32 Team,TArray<FColor>& Hidden,TArr
                                            TArray<FColor>& Sleeves,TArray<FColor>& Normal)
 {
     if(!Capture || !Subject || !Capture->TextureTarget || LastTeam!=Team ||
-       !LastClose || !FMath::IsNearlyEqual(LastYaw,135.f,.01f) || Capture->ShowOnlyComponents.Num()!=4)
+       !LastClose || !FMath::IsNearlyEqual(LastYaw,135.f,.01f) || Capture->ShowOnlyComponents.Num()!=5)
         return false;
     TArray<UProceduralMeshComponent*> Patches;
     UProceduralMeshComponent* Rear=nullptr;
     for(const auto& Visible:Capture->ShowOnlyComponents){
         auto* Part=Cast<UProceduralMeshComponent>(Visible.Get());
-        if(!Part) continue;
+        if(!Part || Part->GetAttachSocketName()==TEXT("head")) continue;
         if(!Part->IsMeshSectionVisible(0) || !Part->IsMeshSectionVisible(1)) return false;
         Patches.Add(Part);
         if(Part->GetAttachSocketName()==TEXT("spine_05")) Rear=Part;
@@ -206,8 +208,10 @@ bool UArenaPortraitCache::ReadCrestPasses(int32 Team,TArray<FColor>& Hidden,TArr
     // change visibility. Restore the normal HUD texture even on read failure.
     Capture->ClearShowOnlyComponents();
     Capture->ShowOnlyComponent(Subject.Get());
+    ArenaRookHair::AddToPortrait(Subject.Get(),Capture.Get());
     const bool NoPatches=Read(Hidden);
     ArenaCrest::ShowOnly(Subject.Get(),Capture.Get());
+    ArenaRookHair::AddToPortrait(Subject.Get(),Capture.Get());
     for(auto* Part:Patches) Part->SetMeshSectionVisible(1,false);
     const bool NoSymbols=Read(Backing);
     for(auto* Part:Patches) if(Part!=Rear) Part->SetMeshSectionVisible(1,true);
@@ -221,6 +225,7 @@ bool UArenaPortraitCache::ReadCrestPasses(int32 Team,TArray<FColor>& Hidden,TArr
 void UArenaPortraitCache::Close()
 {
     ArenaCrest::Clear(Subject.Get());
+    ArenaRookHair::Clear(Subject.Get());
     if(IsValid(Capture)){
         if(auto* Texture=Capture->TextureTarget.Get()) Texture->ReleaseResource();
         Capture->TextureTarget=nullptr;
