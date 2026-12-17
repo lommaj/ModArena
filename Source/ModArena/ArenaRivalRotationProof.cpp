@@ -1,10 +1,82 @@
 #include "ArenaTeamBots.h"
 #if WITH_EDITOR
 #include "ArenaMode.h"
+#include "ArenaGear.h"
 #include "Engine/World.h"
+#include "GameFramework/PlayerController.h"
+#include "InputKeyEventArgs.h"
 #include "Misc/CommandLine.h"
 #include "Misc/Parse.h"
 #include "TimerManager.h"
+
+namespace RivalOpening
+{
+// Optional comparison to the idle contestant. Hold only W during the first
+// two seconds. No steering correction, changed positions or free grants.
+static void RunForward(AArenaRunner* Local,int32 Round,bool Held=false,double Best=-1.)
+{
+    auto* World=Local->GetWorld();
+    const auto* State=World->GetGameState<AArenaState>();
+    auto* PC=Cast<APlayerController>(Local->GetController());
+    if(!State || State->Layout!="Foundry" || !PC || !Local->Scorecard()){
+        UE_LOG(LogTemp,Error,TEXT("RIVAL_FORWARD invalid setup"));
+        FPlatformMisc::RequestExit(false);
+        return;
+    }
+    auto Input=[PC](bool Down){
+        PC->InputKey(FInputKeyEventArgs(nullptr,FInputDeviceId::CreateFromInternalId(0),EKeys::W,
+            Down?IE_Pressed:IE_Released,Down?1.f:0.f,false,FPlatformTime::Cycles64()));
+    };
+    const FVector At=Local->GetActorLocation();
+    const double Gap=FVector::Dist2D(At,ArenaGear::Point(State->Layout,6));
+    if(Best<0.){
+        Input(true);
+        Held=true;
+        Best=Gap;
+        UE_LOG(LogTemp,Display,TEXT("RIVAL_FORWARD W down round=%d ms=%d"),Round,FMath::RoundToInt(State->Elapsed*1000.f));
+    }
+    const bool Alive=!Local->Scorecard()->Deaths && Local->Health>0;
+    if(Alive) Best=FMath::Min(Best,Gap);
+    if(Held && (!Alive || State->Elapsed>=2.04f)){
+        Input(false);
+        Held=false;
+        UE_LOG(LogTemp,Display,TEXT("RIVAL_FORWARD W up round=%d ms=%d x=%.1f"),Round,FMath::RoundToInt(State->Elapsed*1000.f),At.X);
+    }
+    if(State->Elapsed>=2.4f){
+        UE_LOG(LogTemp,Display,TEXT("RIVAL_FORWARD sampled round=%d ms=%d alive=%d closest=%.1f gap=%.1f"),
+            Round,FMath::RoundToInt(State->Elapsed*1000.f),int(Alive),Best,Gap);
+        return;
+    }
+    World->GetTimerManager().SetTimerForNextTick(FTimerDelegate::CreateWeakLambda(Local,[Local,Round,Held,Best]{
+        RunForward(Local,Round,Held,Best);
+    }));
+}
+
+// Observe a real result. Score, pickups and health stay untouched.
+static void AwaitResult(AArenaRunner* Local,int32 Round)
+{
+    auto* World=Local->GetWorld();
+    const auto* State=World->GetGameState<AArenaState>();
+    if(!State || State->Elapsed>300.f){
+        UE_LOG(LogTemp,Error,TEXT("RIVAL_CONTEST timeout round=%d"),Round);
+        FPlatformMisc::RequestExit(false);
+        return;
+    }
+    if(State->Winner<0){
+        FTimerHandle Poll;
+        World->GetTimerManager().SetTimer(Poll,FTimerDelegate::CreateWeakLambda(Local,[Local,Round]{
+            AwaitResult(Local,Round);
+        }),.25f,false);
+        return;
+    }
+    UE_LOG(LogTemp,Display,TEXT("RIVAL_CONTEST result round=%d winner=%d"),Round,State->Winner);
+    if(Round<State->BotSlots) Local->Rematch();
+    else{
+        UE_LOG(LogTemp,Display,TEXT("RIVAL_ROTATION passed"));
+        FPlatformMisc::RequestExit(false);
+    }
+}
+}
 
 void ArenaTeams::CheckRivalRotation(AArenaMode& Mode,int32 Seed,int32 Round,bool Observer)
 {
@@ -43,6 +115,27 @@ void ArenaTeams::CheckRivalRotation(AArenaMode& Mode,int32 Seed,int32 Round,bool
     }
     UE_LOG(LogTemp,Display,TEXT("RIVAL_ROTATION checked map=%s round=%d seed=%d rivals=%d human=%d"),
         *State->Layout,Round,Seed,Count,int32(Local!=nullptr));
+    if(Cycle && FParse::Param(FCommandLine::Get(),TEXT("RotationScoring"))){
+        if(Count!=4 || State->Rules.Goal!=10 || !Mode.StatsWriter || Mode.GetNetMode()!=NM_Standalone){
+            UE_LOG(LogTemp,Error,TEXT("RIVAL_CONTEST expected four solo rivals, stats and ten points"));
+            FPlatformMisc::RequestExit(false);
+            return;
+        }
+        // A direct URL skips the menu. Remember that URL once so the normal
+        // Rematch handler has the same map and score target as a menu start.
+        if(!Round) Mode.ReadHostedSettings();
+        UE_LOG(LogTemp,Display,TEXT("RIVAL_CONTEST start round=%d local=%d pace=%d"),Round,
+            Local->Scorecard()->GetPlayerId(),int32(Mode.GuidePace()));
+        const FVector Prism=ArenaGear::Point(State->Layout,6);
+        for(const AArenaRunner* P:Mode.Players){
+            const FVector At=P->GetActorLocation();
+            UE_LOG(LogTemp,Display,TEXT("RIVAL_CONTEST entry id=%d home=%d x=%.1f y=%.1f prism=%.1f"),
+                P->Scorecard()->GetPlayerId(),PhysicalSlot(*P),At.X,At.Y,FVector::Dist2D(At,Prism));
+        }
+        if(FParse::Param(FCommandLine::Get(),TEXT("RivalForward"))) RivalOpening::RunForward(Local,Round);
+        RivalOpening::AwaitResult(Local,Round);
+        return;
+    }
     if(!Cycle || Round==Count){
         UE_LOG(LogTemp,Display,TEXT("RIVAL_ROTATION passed"));
         FPlatformMisc::RequestExit(false);

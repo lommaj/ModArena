@@ -2,6 +2,7 @@
 #include "ArenaMode.h"
 #include "ArenaCatalog.h"
 #include "ArenaSlotArt.h"
+#include "ArenaTeamBots.h"
 #include "Conversion/CircuitPlay.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/Engine.h"
@@ -25,6 +26,17 @@ constexpr uint16 Shared=(1u<<Slots)-2; // Slot 0 is the permanent starter.
 constexpr uint8 ArmorMax=25;
 constexpr int32 ArmorIndex=Slots-1;
 constexpr float RespawnSeconds=12.f;
+
+// On stock Foundry start 3 reaches Prism in 0.33s. A straight run from
+// the player's start takes about two seconds. Open it for everyone together.
+constexpr uint8 PrismSlot=7;
+static float PrismOpening(bool SoloDM,const FString& Layout,int32 Rivals,const FArenaRules& Rules)
+{
+    if(!SoloDM || Layout!="Foundry" || Rivals<2 || Rivals>ArenaTeams::MaxBots ||
+       Rules.Title!="FOUNDRY" || Rules.Switches || Rules.CatalogMask!=FArenaRules::FullCatalog ||
+       !Rules.CatalogArt.IsEmpty() || Rules.Resources.Mask) return 0.f;
+    return 2.25f;
+}
 
 bool Enabled(const AArenaState* S)
 {
@@ -505,14 +517,22 @@ void UArenaGearPool::TickComponent(float Dt,ELevelTick Type,FActorComponentTickF
     const bool Live=ArenaGear::Enabled(S) && S->Warmup<=0;
     if(!Live && !Active) return;
     if(S->HasAuthority()){
+        auto* Mode=GetWorld()->GetAuthGameMode<AArenaMode>();
         const uint16 Before=Available;
         const bool HadArmor=bArmorAvailable;
         if(Live!=Active){
             Available=Live?(ArenaGear::Shared&S->Rules.CatalogMask):0;
             bArmorAvailable=Live;
             for(float& Time:Refill) Time=0;
+            if(Live && Mode){
+                const float Open=ArenaGear::PrismOpening(ArenaTeams::SoloDeathmatch(*Mode),S->Layout,S->BotSlots,S->Rules);
+                if(Open>S->Elapsed){
+                    Available&=~(1<<ArenaGear::PrismSlot);
+                    // Elapsed excludes countdown. The refill loop consumes Dt below.
+                    Refill[ArenaGear::PrismSlot-1]=Open-S->Elapsed+Dt;
+                }
+            }
         }
-        auto* Mode=GetWorld()->GetAuthGameMode<AArenaMode>();
         if(Mode && Live) for(int32 I=0;I<=ArenaGear::ArmorIndex;++I){
             const uint8 Slot=I+1;
             const uint16 Bit=1<<Slot;
@@ -661,6 +681,35 @@ void UArenaGearPool::CheckArmor(AArenaState* State,float Dt)
 
 #if WITH_DEV_AUTOMATION_TESTS
 #include "ArenaResourcesProof.inl"
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FArenaPrismOpeningTest,"ModArena.AI.PrismOpening",
+    EAutomationTestFlags::EditorContext|EAutomationTestFlags::ClientContext|EAutomationTestFlags::EngineFilter)
+bool FArenaPrismOpeningTest::RunTest(const FString& Parameters)
+{
+    using namespace ArenaGear;
+    FArenaRules R;
+    for(int32 N=0;N<=5;++N){
+        TestEqual(TEXT("Only two through four rivals"),PrismOpening(true,TEXT("Foundry"),N,R),
+            N>=2 && N<=4?2.25f:0.f);
+    }
+    TestEqual(TEXT("Other games and hosted rooms"),PrismOpening(false,TEXT("Foundry"),4,R),0.f);
+    for(const TCHAR* Map:{TEXT("PumpHouse"),TEXT("Spillway"),TEXT("Sunlock"),TEXT("Cableworks")})
+        TestEqual(TEXT("Other arenas"),PrismOpening(true,Map,4,R),0.f);
+    R.Switches=FArenaRules::LowGravity;
+    TestEqual(TEXT("Movement options"),PrismOpening(true,TEXT("Foundry"),4,R),0.f);
+    R.Switches=0;
+    R.Title=TEXT("ORBIT");
+    TestEqual(TEXT("Other profile"),PrismOpening(true,TEXT("Foundry"),4,R),0.f);
+    R.Title=TEXT("FOUNDRY");
+    R.CatalogMask=7;
+    TestEqual(TEXT("Restricted catalog"),PrismOpening(true,TEXT("Foundry"),4,R),0.f);
+    R.CatalogMask=FArenaRules::FullCatalog;
+    R.Resources.Mask=7;
+    TestEqual(TEXT("Custom resources"),PrismOpening(true,TEXT("Foundry"),4,R),0.f);
+    R.Resources.Mask=0;
+    TestEqual(TEXT("Refill remains stock"),RefillDelay(PrismSlot,false,R.Resources),RespawnSeconds);
+    return !HasAnyErrors();
+}
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FArenaArmorTest,"ModArena.Gear.Armor",
     EAutomationTestFlags::EditorContext|EAutomationTestFlags::ClientContext|EAutomationTestFlags::EngineFilter)

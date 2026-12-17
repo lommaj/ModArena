@@ -105,3 +105,61 @@ Both matches started with a clean countdown, one rival and no points. Local play
 ## Rematch starting positions
 
 Run `Tools/TestRivalRotation.ps1` to repeat the solo start checks. The editor may use `UE_SKIP_UBT_SDK_SETUP=1` in the test process when the installed editor and game module are already built. Six checks passed in `Saved/RivalRotation/20261216-181559-20272`. Two sets of five Pump House games rotated the four different rivals through the starts and returned each to its original position. The human start and individual player identities were unchanged. Foundry and Spillway also passed the spectator checks and the Foundry duel retained its start. The active seed 7919 baseline keeps the same initial positions as the recorded film. Rotation distributes starting positions across identities. It does not establish balance between physical routes or team spawns.
+
+## Who scores first after a rematch?
+
+`Tools/TestRivalOpenings.ps1` plays five ten-point solo Deathmatch games per arena. A human pawn stays idle at start 0. The same four rivals each occupy starts 1 through 4 exactly once, then repeat the opening formation. The test remembers the direct launch URL once, waits for a natural winner, then uses the ordinary rematch handler. It never grants equipment or scores and never moves a player. The explicit seed, difficulty, arena, profile, score limit and roster stay fixed across the cycle.
+
+`-ReviewRun` audits existing evidence without launching Unreal. It reads the roster, physical locations, difficulty and results in each game log and checks the five JSONL streams for the same map, score target, human and rivals. It reconciles damage with health and spawn protection, deaths with frags, upgrades with ownership in that life, and the winner with the ten-point result. `-SelfTest` checks seven deliberate in-memory corruptions per map. The gameplay hash includes every timestamp, event, actor and value through victory in order, substituting a stable label for the local player's temporary ID. The wrap check compares game five with game one. Opening counts exclude game five.
+
+### Original Foundry opening
+
+The following runs used editor module `D5F9C78BEC18D5A242D2FC1EE15204AECCF7B23F8D942DBC6AF4FBCA5C76E7D9`. Each run covers Foundry and Pump House. Run `Tools/TestRivalOpenings.ps1 -ReviewRun <run> -SelfTest` to audit the reports under `Saved/RivalOpenings`.
+
+| Run | Difficulty and seed | Foundry start 3 openings | Foundry start 3 wins | Pump House openers by start |
+| --- | --- | ---: | ---: | --- |
+| 20261216-213016-49212 | Normal 7919 | 4/4 | 1/4 | 3 twice, 4 twice |
+| 20261216-213105-47684 | Normal 9371 | 4/4 | 3/4 | 1 twice, 3 twice |
+| 20261216-213143-30308 | Hard 7919 | 4/4 | 3/4 | 1 once, 3 twice, 4 once |
+
+On Foundry the rival starting at position 3 took Prism at 333 ms and scored first in all twelve measured openings. In each case a Prism action by that player immediately preceded the lethal damage at the same timestamp. Start 3 won seven of the twelve matches. The ID at start 3 changed each rematch. On Pump House, all twelve first scorers last used the starter. All six repeat matches reproduced the corresponding opening game's gameplay hash. Event adjacency describes timing and cannot establish causality for delayed effects.
+
+The stock Foundry Prism lies 280.1 cm from position 3 and 419.2 cm from position 2. The next rival starts are 541.5 and 868.5 cm away. The player begins 1,658.5 cm away. These are horizontal straight-line distances to the pickup center. They do not include obstacles or the pickup radius.
+
+### Foundry opening trial
+
+On standard solo Foundry DM with two to four rivals, Prism first becomes available to every contestant 2.25 seconds after warmup. Once collected it returns on its normal 12-second timer. The delay leaves Eclipse, the starting positions and movement alone. The rule excludes duels, other arenas, team modes, hosted matches, practice, conversions, alternative profiles, customized catalogs and enabled gameplay switches.
+
+~~~powershell
+.\Tools\TestRivalOpenings.ps1 -RequirePrismDelay -SelfTest
+.\Tools\TestRivalOpenings.ps1 -Maps Foundry -Seed 9371 -RequirePrismDelay -SelfTest
+.\Tools\TestRivalOpenings.ps1 -Maps Foundry -Difficulty Hard -RequirePrismDelay -SelfTest
+~~~
+
+Editor module `C484B6FE2B542549EC9A2AB2E5B5C6F1919E89812BAECA20098B7FF1A757F37B` passed the placement and opening rule unit tests. The timing check in the commands above requires an actual Prism grant in the series and rejects any grant before 2,250 ms. The previous 333 ms run fails that check as expected.
+
+| Run | Difficulty and seed | First scorers by start | First Prism grants (ms) | Winners by start |
+| --- | --- | --- | --- | --- |
+| 20261216-213513-4724 | Normal 7919 | 3, 1, 1, 3 | 4,917 / 3,283 / 3,167 / 3,400 | 3, 2, 3, 4 |
+| 20261216-213549-17132 | Normal 9371 | 1, 1, 1, 3 | 2,267 / 2,683 / 4,450 / 3,033 | 4, 4, 3, 4 |
+| 20261216-213612-2996 | Hard 7919 | 3, 1, 1, 3 | 3,333 / 2,817 / 4,633 / 5,450 | 4, 2, 3, 4 |
+
+Start 3 scored first in five of twelve measured games, down from twelve. It won four games. The first Prism pickup went to start 2 five times, start 3 once and start 4 six times. All five Pump House Normal 7919 gameplay hashes matched the original run, and every series repeated the first game's hash on wrap.
+
+The first score moved from a mean of 1.42 to 1.90 seconds. Mean match duration rose from 24.13 to 28.19 seconds. The stationary player became the first victim in all twelve trial games, up from zero previously. Across full matches, idle deaths were 60 of 366 points in the trial and 55 of 312 before. This prompted a comparison with a moving contestant.
+
+### Forward input on Foundry
+
+Add `-Forward` to the commands above to run the Foundry comparison. The editor sends W to the local player's controller at the first live tick. It releases W at the first tick after 2.04 seconds or on elimination. It sends no aim, jump, strafe or action inputs. The test samples survival and closest horizontal approach to Prism on the first life through 2,417 ms at the fixed 60 Hz step. The rest of the match runs to ten points as usual. The audit rejects a missing input, less than 150 cm of progress toward the pickup, or a survival result inconsistent with the death ledger.
+
+The runs below used module `4BF13EBF305BC4AA584765721860A3E8E9E27B460CC0F1F895EEAC3AE92765E6`. All three repeats reproduced their opening game's gameplay hash. Use `Tools/TestRivalOpenings.ps1 -ReviewRun <run> -Forward -RequirePrismDelay -SelfTest` for offline replay.
+
+| Run | Difficulty and seed | Local first victim | Alive at sample | Closest approach range |
+| --- | --- | ---: | ---: | ---: |
+| 20261216-213851-40844 | Normal 7919 | 1/4 | 3/4 | 449.5–962.0 cm |
+| 20261216-213913-48188 | Normal 9371 | 2/4 | 3/4 | 426.4–919.1 cm |
+| 20261216-213928-5448 | Hard 7919 | 0/4 | 4/4 | 423.0–459.9 cm |
+
+Across the twelve distinct games, rival starts 1 through 4 scored first one, five, one and five times respectively. One opening immediately followed a Prism action. The local contestant survived the sample in ten games and was first victim in three. These counts overlap because one first death happened after the sample.
+
+Keep the 2.25-second delay for solo playtesting. It reduced the repeatable Prism advantage and shifted the first fight. The short straight run never reached the 106 cm pickup radius. A real player should test moving around opponents, contesting the pickup and playing the full match before declaring the route fair. The results cover two seeds on Normal and one on Hard, with four rivals and no local scoring. Multiplayer and team starts remain outside this trial.
