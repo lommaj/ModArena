@@ -1,7 +1,8 @@
 #requires -Version 7.4
 [CmdletBinding()]
 param([switch]$Export,[switch]$Alternate,[switch]$Recovery,[string]$EngineRoot="$HOME\Epic Games\UE_5.9",
-      [switch]$ArtPack,[switch]$Render,[switch]$ResourcePack)
+      [switch]$ArtPack,[switch]$Render,[switch]$ResourcePack,[switch]$IntervalPack)
+if($IntervalPack){$ResourcePack=$true}
 if($ResourcePack){$ArtPack=[switch]$true}
 $ErrorActionPreference='Stop'
 if($Recovery -and (!$Export -or $Alternate -or $ArtPack)){throw 'Use -Recovery with a stock CrestDuel -Export'}
@@ -12,7 +13,7 @@ $exe="$EngineRoot\Engine\Binaries\Win64\UnrealEditor-Cmd.exe"
 $dir=(New-Item -ItemType Directory -Path "$root\Saved\PackReview\$(Get-Date -Format yyyyMMdd-HHmmss)-$PID").FullName
 $binary="$root\Binaries\Win64\UnrealEditor-ModArena.dll"
 $sha=(Get-FileHash -LiteralPath $binary).Hash
-$id=if($ResourcePack){'TempoDuel'}elseif($ArtPack){'GlyphDuel'}else{'CrestDuel'}
+$id=if($IntervalPack){'CadenceDuel'}elseif($ResourcePack){'TempoDuel'}elseif($ArtPack){'GlyphDuel'}else{'CrestDuel'}
 $fixture="$root\Mods\Fixtures\$id.profile.json"
 $recipe=(Get-FileHash -LiteralPath $fixture).Hash
 $log="$dir\Game.log"
@@ -30,6 +31,7 @@ function Invoke-PackRun([string]$LogPath,[switch]$Restart){
     if($Alternate){$opts+='-PackAlternate'}
     if($ArtPack){$opts+='-PackArt','-ActionAudioProof'}
     if($ResourcePack){$opts+='-PackResources'}
+    if($IntervalPack){$opts+='-PackIntervals','-ArenaStats'}
     if($Restart){$opts+='-PackRestart'}
     if($Restart -and $Render){
         $opts+='-PackIcons','-RenderOffscreen','-windowed','-ForceRes','-ResX=1440','-ResY=810'
@@ -73,9 +75,17 @@ function Confirm-PackActions([string]$Text,[switch]$Restart){
         $slot=$i%3
         $match=[math]::Floor($i/3)
         $run=if($Restart){0}else{1+$match}
+        $alt=[int]($IntervalPack -and $run -in 0,2)
+        if($IntervalPack){
+            $row=$expected.catalog.intervals[$slot]
+            $ms=if($alt){$row.alternateMs}else{$row.primaryMs}
+            if(!$Text.Contains("PACK interval run=$run slot=$slot alt=$alt ms=$ms rejected=1")){
+                throw "Missing verified action interval for $run/$slot"
+            }
+        }
         if([int]$u[1].Value -ne $run -or $u[2].Value -cne $modes[$match] -or [int]$u[3].Value -ne $slot -or
            $u[4].Value -cne $names[$slot] -or [int]$u[5].Value -ne $remaining[$slot] -or $u[6].Value -ne $s[1].Value -or
-           $s[2].Value -cne $actions[$slot] -or $s[3].Value -ne '0' -or [int]$s[4].Value -le 0 -or
+           $s[2].Value -cne $actions[$slot] -or [int]$s[3].Value -ne $alt -or [int]$s[4].Value -le 0 -or
            $sounds[$i].Index -gt $uses[$i].Index -or ($i -gt 0 -and $sounds[$i].Index -lt $uses[$i-1].Index)){
             throw "Unexpected local action $($uses[$i].Value) with $($sounds[$i].Value)"
         }
@@ -118,9 +128,13 @@ if($ArtPack){
         throw "Missing paged artwork review in $log"
     }
     $expected=Get-Content -LiteralPath $fixture -Raw|ConvertFrom-Json
-    if($ResourcePack -and $Alternate){$expected.catalog.resources[1].charges=5}
+    if($IntervalPack -and $Alternate){$expected.catalog.intervals[1].primaryMs=851}
+    elseif($ResourcePack -and $Alternate){$expected.catalog.resources[1].charges=5}
     elseif($Alternate){$expected.catalog.art[0].icon='183C7E1818183C01'}
     $installed=Get-Content -LiteralPath $path -Raw|ConvertFrom-Json
+    if($IntervalPack -and ($installed.catalog.intervals|ConvertTo-Json -Compress) -cne ($expected.catalog.intervals|ConvertTo-Json -Compress)){
+        throw "Changed action intervals in $path"
+    }
     if($ResourcePack -and ($installed.catalog.resources|ConvertTo-Json -Compress) -cne ($expected.catalog.resources|ConvertTo-Json -Compress)){
         throw "Changed resource values in $path"
     }
@@ -175,6 +189,47 @@ if($ArtPack){
         }
     }
     Confirm-PackActions $text
+    if($IntervalPack){
+        # Use only the first long, unassisted DM. The following sessions
+        # include scripted local uses, different teams and a stock restore.
+        $streams=@(foreach($file in Get-ChildItem "$dir\Saved\Stats" -Filter '*.jsonl'){
+            $history=@(Get-Content -LiteralPath $file.FullName | ConvertFrom-Json)
+            if($history.Count -and $history[-1].ms -ge 36000 -and $history[0].profile -ceq 'COMMUNITY_CADENCEDUEL'){
+                [pscustomobject]@{rows=$history;session=$file.BaseName}
+            }
+        })
+        if($streams.Count -ne 1){throw 'Expected one full CadenceDuel rival session'}
+        $history=$streams[0].rows
+        $prior=@{}
+        $uses=@{}
+        $observations=@()
+        $seq=0
+        foreach($event in $history){
+            if($event.session -cne $streams[0].session -or $event.seq -ne (++$seq) -or $event.map -cne 'PumpHouse'){
+                throw 'Unexpected event order or session in the rival trial'
+            }
+            if($event.event -eq 'participant.spawn'){$prior.Remove($event.actor)}
+            if($event.event -ne 'gear.use'){continue}
+            if($event.actor -notin 10001..10004 -or $event.value -notin 0,1,2){throw 'Unexpected actor or slot in the rival trial'}
+            if($prior.ContainsKey($event.actor)){
+                $previous=$prior[$event.actor]
+                $ms=$event.ms-$previous.ms
+                $period=$expected.catalog.intervals[$previous.value].primaryMs
+                # One 60 Hz quantization interval plus 10 ms authority tolerance.
+                if($ms -lt $period-27){throw "Rival $($event.actor) acted too early at $ms ms after slot $($previous.value)"}
+                $observations+=[pscustomobject]@{id=$event.actor;slot=$previous.value;elapsed=$ms;interval=$period}
+            }
+            $prior[$event.actor]=$event
+            $uses[$event.actor]+=1
+        }
+        $starter=@($observations|Where-Object slot -eq 0)
+        $fastest=($starter.elapsed|Measure-Object -Minimum).Minimum
+        if($uses.Count -ne 4 -or $starter.Count -lt 12 -or $fastest -gt $expected.catalog.intervals[0].primaryMs+100){
+            throw 'Insufficient evidence of the starter cadence from four active rivals'
+        }
+        $observations|Export-Csv -LiteralPath "$dir\botIntervals.csv" -NoTypeInformation
+        "PASS $($observations.Count) authorized intervals across four rivals. Fastest starter repeat $fastest ms."
+    }
     $before=(Get-FileHash -LiteralPath $path,"$path.pin").Hash -join '/'
     $cold=Invoke-PackRun "$dir\Restart.log" -Restart
     $icons=if($Render){6}else{0}

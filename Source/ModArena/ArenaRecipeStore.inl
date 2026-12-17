@@ -20,7 +20,8 @@ struct FRevision
         FString Prefix=Rules.ParentPin.IsEmpty()?FString(TEXT("rules-v1\n")):
             TEXT("rules-chain-v1\n")+Rules.ParentPin+TEXT("\n");
         if(Rules.CatalogMask){
-            const TCHAR* Domain=!Rules.CatalogResources.IsEmpty()?TEXT("catalog-v4\n"):
+            const TCHAR* Domain=!Rules.CatalogIntervals.IsEmpty()?TEXT("catalog-v5\n"):
+                !Rules.CatalogResources.IsEmpty()?TEXT("catalog-v4\n"):
                 Rules.CatalogArt.IsEmpty()?TEXT("catalog-v2\n"):TEXT("catalog-v3\n");
             Prefix=Domain+Rules.CatalogSelection+TEXT("\n")+Rules.CatalogDigest+TEXT("\n")+Prefix;
         }

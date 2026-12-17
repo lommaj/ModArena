@@ -5,7 +5,15 @@
 # Receipt and Review come from Get-ArenaReceiptPlan on the approved export.
 # Leaf and Equipment come from the matching community admission login.
 function Get-ShippingCatalogVector {
-    param([switch]$ArtPack,[switch]$ResourcePack)
+    param([switch]$ArtPack,[switch]$ResourcePack,[switch]$IntervalPack)
+    if($IntervalPack){
+        return @{
+            Receipt='41271932becb1b2a627e0a4617f560616c1fe2832bd400a03d815b73df50fb99'
+            Review='4B121F97D89775347A92E683067F6C36865B58475F203F2195ACA7ED9C4F781C'
+            Leaf='be5e6cab2145925b0a10ad77db2a578694584ad87222f33610f8b47fc6a8cdd4'
+            Equipment='ad428a89f02e61386736879b00ded24b08d425f7317494d3c27f8351d28d9d0d'
+        }
+    }
     if($ResourcePack){
         return @{
             Receipt='543a385313786a675f59767548810fef0bc864809e72cf78a0a8477352a9bfbc'
@@ -30,10 +38,10 @@ function Get-ShippingCatalogVector {
     }
 }
 
-function Get-ShippingReviewedPlan([string]$Root,[switch]$CatalogPack,[switch]$ArtPack,[switch]$ResourcePack){
+function Get-ShippingReviewedPlan([string]$Root,[switch]$CatalogPack,[switch]$ArtPack,[switch]$ResourcePack,[switch]$IntervalPack){
     if($CatalogPack){
-        $vector=Get-ShippingCatalogVector -ArtPack:$ArtPack -ResourcePack:$ResourcePack
-        $id=if($ResourcePack){'TempoDuel'}elseif($ArtPack){'GlyphDuel'}else{'CrestDuel'}
+        $vector=Get-ShippingCatalogVector -ArtPack:$ArtPack -ResourcePack:$ResourcePack -IntervalPack:$IntervalPack
+        $id=if($IntervalPack){'CadenceDuel'}elseif($ResourcePack){'TempoDuel'}elseif($ArtPack){'GlyphDuel'}else{'CrestDuel'}
         $plan=Get-ArenaReceiptPlan $id $Root
         $names=@(Get-ChildItem -LiteralPath $Root -Force | ForEach-Object Name | Sort-Object)
         if(!$plan.Foundry -or $plan.Files.Count -ne 2 -or $plan.Items.Count -ne 1 -or
@@ -54,7 +62,7 @@ function Get-ShippingReviewedPlan([string]$Root,[switch]$CatalogPack,[switch]$Ar
     $plan
 }
 
-function Get-ShippingReviewedLogins([string]$Text,[switch]$CatalogPack,[switch]$ArtPack,[switch]$ResourcePack){
+function Get-ShippingReviewedLogins([string]$Text,[switch]$CatalogPack,[switch]$ArtPack,[switch]$ResourcePack,[switch]$IntervalPack){
     # Known BLAKE3 PeerPin vectors, in effective rules order, not alphabetical
     # Mods browser order. The login pins differ from the install receipts.
     $parents=@(
@@ -70,11 +78,14 @@ function Get-ShippingReviewedLogins([string]$Text,[switch]$CatalogPack,[switch]$
     $pinCount=2
     if($CatalogPack){
         $parents=''
-        $vector=Get-ShippingCatalogVector -ArtPack:$ArtPack -ResourcePack:$ResourcePack
+        $vector=Get-ShippingCatalogVector -ArtPack:$ArtPack -ResourcePack:$ResourcePack -IntervalPack:$IntervalPack
         $leaf=$vector.Leaf
         $chain='foundry@1.0.0 -> community_crestduel@1.0.0 rules=142e5282ca1ad4d4832e32904991ac5d'
         $profile='Community_CrestDuel'
-        if($ResourcePack){
+        if($IntervalPack){
+            $profile='Community_CadenceDuel'
+            $chain='foundry@1.0.0 -> community_cadenceduel@1.0.0 rules=b01e31a7a34038f9cf19545ff425fc10'
+        }elseif($ResourcePack){
             $profile='Community_TempoDuel'
             $chain='foundry@1.0.0 -> community_tempoduel@1.0.0 rules=e67b64dbe8d7d08a42074cc3a509cfef'
         }elseif($ArtPack){
@@ -123,7 +134,8 @@ function Get-ShippingReviewedLogins([string]$Text,[switch]$CatalogPack,[switch]$
 
 function Confirm-ShippingReviewed($Report,[string]$Directory){
     $meta=$Report['reviewed']
-    $resourcePack=$meta -and $meta.profile -ceq 'Community_TempoDuel'
+    $intervalPack=$meta -and $meta.profile -ceq 'Community_CadenceDuel'
+    $resourcePack=$intervalPack -or ($meta -and $meta.profile -ceq 'Community_TempoDuel')
     $artPack=$resourcePack -or ($meta -and $meta.profile -ceq 'Community_GlyphDuel')
     $catalogPack=$artPack -or ($meta -and $meta.profile -ceq 'Community_CrestDuel')
     $profile=if($catalogPack){$meta.profile}else{'Community_ProofTail'}
@@ -135,7 +147,7 @@ function Confirm-ShippingReviewed($Report,[string]$Directory){
         throw 'Missing reviewed two-seat DM, target override or return to base'
     }
     foreach($seat in 'First','Second'){
-        $plan=Get-ShippingReviewedPlan "$Directory\$seat\Saved\CommunityMods" -CatalogPack:$catalogPack -ArtPack:$artPack -ResourcePack:$resourcePack
+        $plan=Get-ShippingReviewedPlan "$Directory\$seat\Saved\CommunityMods" -CatalogPack:$catalogPack -ArtPack:$artPack -ResourcePack:$resourcePack -IntervalPack:$intervalPack
         if($catalogPack -and ($meta.catalog -cne $plan.Catalog -or $meta.catalogMask -ne $plan.CatalogMask -or
            $meta.catalogNames -cne $plan.CatalogNames)){throw "Changed $seat catalog selection"}
         if($meta.review -cne $plan.Review -or $meta.receipts -cne $plan.Receipt -or
@@ -155,7 +167,7 @@ function Confirm-ShippingReviewed($Report,[string]$Directory){
         'Second Escape,Second Up,Second Enter (quit)'
     ) -join ','
     if(($Report['keys'] -join ',') -cne $expected){throw 'Unexpected profile selection, room, restoration or solo controls'}
-    $logins=@(Get-ShippingReviewedLogins (Get-Content -LiteralPath "$Directory\Server.log" -Raw) -CatalogPack:$catalogPack -ArtPack:$artPack -ResourcePack:$resourcePack)
+    $logins=@(Get-ShippingReviewedLogins (Get-Content -LiteralPath "$Directory\Server.log" -Raw) -CatalogPack:$catalogPack -ArtPack:$artPack -ResourcePack:$resourcePack -IntervalPack:$intervalPack)
     if($meta.logins.Count -ne 6){throw 'Expected six saved profile logins'}
     for($i=0;$i -lt 6;$i++){
         $session=$Report.server.sessions[[int][Math]::Floor($i/2)]

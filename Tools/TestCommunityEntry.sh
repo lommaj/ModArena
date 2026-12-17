@@ -44,6 +44,15 @@ for mode in DM TDM CTF; do
     # Only the recipe ID changes. No raw art, charges or timers go into game arguments.
     [[ $lines == "${old/GlyphDuel/TempoDuel}" ]]
 done
+cadence=("${tempo[@]}" COMMUNITY_ID=CadenceDuel MODARENA_INTERVALS=intervals-v1 COMMUNITY_INTERVALS=intervals-v1)
+for mode in DM TDM CTF; do
+    lines=$(check "${cadence[@]}" MODE="$mode")
+    grep -Fq -- "?Mode=$mode?Profile=Community_CadenceDuel?" <<<"$lines"
+done
+refuse "${cadence[@]}" MODARENA_INTERVALS=none
+refuse "${cadence[@]}" COMMUNITY_INTERVALS=bad
+refuse "${glyph[@]}" MODARENA_INTERVALS=intervals-v1 COMMUNITY_INTERVALS=intervals-v1
+refuse COMMUNITY_INTERVALS=intervals-v1
 refuse COMMUNITY_RESOURCES=charges-v1
 refuse "${glyph[@]}" COMMUNITY_RESOURCES=charges-v1
 refuse "${args[@]}" MODARENA_RESOURCES=charges-v1 COMMUNITY_RESOURCES=charges-v1
@@ -52,4 +61,4 @@ refuse "${tempo[@]}" MODARENA_RESOURCES=none
 refuse "${tempo[@]}" COMMUNITY_ART=none
 refuse "${tempo[@]}" MODARENA_ART=none
 refuse "${tempo[@]}" MODE=RELAY
-echo 'PASS three community playlists, default profiles, API 3 artwork, API 4 resources and invalid environment cases'
+echo 'PASS three community playlists, default profiles, API 3 artwork, API 4 resources, API 5 intervals and invalid environment cases'

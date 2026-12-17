@@ -17,6 +17,10 @@ Older releases keep their previous profile choices. A Roster101 host can run Cre
 4. Check the load order, versions, source, author, rights, numeric overrides, selected equipment and fingerprints. For API 4, review each named pickup's charge count and return time. Later profiles override earlier settings. Type **YES** to approve that plan. Any other response cancels before Docker starts. Set the clock and movement switches as usual.
 5. Both players select the leaf under **Mods** using **Use selected mod** before joining the server. If a version differs, check the dependency identified by the join screen, install or roll back the relevant recipes and try again. The server sends no automatic installs. To change the hosted profile, end the server with Ctrl+C and run the launcher again.
 
+## CadenceDuel action intervals
+
+[CadenceDuel](CadenceDuel.md) uses API 5. The review shows the primary and alternate intervals for each selected action as well as its pickup rules. Check both values before accepting. The server launcher requires an API 5 project snapshot and the Docker image must declare matching interval, resource and artwork support. Restart with a compatible client and server if that check fails. No raw timing values are passed on the command line.
+
 ## TempoDuel pickup settings
 
 The [TempoDuel example](../../Mods/Fixtures/TempoDuel.profile.json) uses the same actions and art as GlyphDuel. Review the three rows in action order.

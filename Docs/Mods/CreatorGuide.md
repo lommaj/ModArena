@@ -4,6 +4,8 @@ This source kit targets the ModArena UE 5.9 project. It provides data profiles a
 
 Start with the [offline profile recipe](Profiles.md) to generate a pair of validated data files. The same workflow is available from a clean extraction of this kit. A JSON recipe can be drafted by hand or with an AI assistant.
 
+To customize equipment, start from [a slot selection](CatalogRecipe.md), [item artwork](GlyphDuel.md), [resource rules](TempoDuel.md) or [primary and alternate timing](CadenceDuel.md). These data profiles can be reviewed and installed through the in-game Mods browser.
+
 For a mod with a lobby, shop, round timer or rematch vote, see [match lifecycle hooks](Lifecycle.md).
 
 ## Resolution and trust

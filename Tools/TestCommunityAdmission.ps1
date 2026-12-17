@@ -10,9 +10,11 @@ param(
     [switch]$CatalogPack,
     [switch]$ArtPack,
     [switch]$ResourcePack,
+    [switch]$IntervalPack,
     [switch]$Recovery
 )
 $ErrorActionPreference='Stop'
+if($IntervalPack){$ResourcePack=$true}
 if($ResourcePack){$ArtPack=$true}
 if($ArtPack){
     if($Recovery){throw 'Recovery proof requires the original API 2 recipe'}
@@ -25,7 +27,7 @@ if($CatalogPack -and !$PSBoundParameters.ContainsKey('Port')){$Port=17894}
 $root=Split-Path $PSScriptRoot -Parent
 $editor=(Get-Item -LiteralPath "$EngineRoot\Engine\Binaries\Win64\UnrealEditor-Cmd.exe").FullName
 $binary="$root\Binaries\Win64\UnrealEditor-ModArena.dll"
-$offerId=if($ResourcePack){'TempoDuel'}elseif($ArtPack){'GlyphDuel'}elseif($CatalogPack){'CrestDuel'}else{'Drift'}
+$offerId=if($IntervalPack){'CadenceDuel'}elseif($ResourcePack){'TempoDuel'}elseif($ArtPack){'GlyphDuel'}elseif($CatalogPack){'CrestDuel'}else{'Drift'}
 $fixture="$root\Mods\Fixtures\$offerId.profile.json"
 $base="$root\Mods\Foundry.ini"
 $report=[ordered]@{result='incomplete';host="127.0.0.1:$Port";module=(Get-FileHash -LiteralPath $binary).Hash
@@ -40,7 +42,7 @@ if($recipe.id -cne $offerId -or $recipe.version -cne '1.0.0' -or $recipe.depende
 }
 if($CatalogPack){
     . "$PSScriptRoot\CommunityHost.ps1"
-    if($recipe.api -ne (2+[int]$ArtPack.IsPresent+[int]$ResourcePack.IsPresent) -or $recipe.catalog.version -cne 'arena@1' -or
+    if($recipe.api -ne (2+[int]$ArtPack.IsPresent+[int]$ResourcePack.IsPresent+[int]$IntervalPack.IsPresent) -or $recipe.catalog.version -cne 'arena@1' -or
        ($recipe.catalog.actions -join ',') -cne 'pulse,fan,burst'){throw "Unexpected $offerId catalog"}
     $report.chain="foundry@1.0.0 -> community_$($offerId.ToLowerInvariant())@1.0.0"
     $canonical=@('[Arena]','AirAccel=1.4','BotDelay=2.2','Fov=106','Friction=6','Goal=10','Gravity=2.05',
@@ -49,6 +51,7 @@ if($CatalogPack){
         $canonical+="CatalogArt=Beacon:59D9DA:183C7E1818183C00|Swell:89ACFF:000E1F393163FE7C|Flare:FFB862:18245A3C3C5A2418`n"
     }
     if($ResourcePack){$canonical+="CatalogResources=0:0|4:5|16:8`n"}
+    if($IntervalPack){$canonical+="CatalogIntervals=700:920|850:1200|125:240`n"}
     $report.expectedRules=[Convert]::ToHexString([Security.Cryptography.MD5]::HashData([Text.Encoding]::ASCII.GetBytes($canonical))).ToLowerInvariant()
 }elseif($Inherited){
     # Every peer has exactly the same leaf. Glide contributes AirAccel and
@@ -83,11 +86,11 @@ function Get-AdmissionPack([switch]$Alternate){
     # Exports exercise the actual review UI. Reuse the host receipt reader
     # and freeze just the initial recipe and matching receipt in memory.
     $recoverStock=$Recovery -and !$Alternate
-    $exports=@(& "$PSScriptRoot\TestCatalogPack.ps1" -EngineRoot $EngineRoot -Export -Alternate:$Alternate -Recovery:$recoverStock -ArtPack:$ArtPack -ResourcePack:$ResourcePack)
+    $exports=@(& "$PSScriptRoot\TestCatalogPack.ps1" -EngineRoot $EngineRoot -Export -Alternate:$Alternate -Recovery:$recoverStock -ArtPack:$ArtPack -ResourcePack:$ResourcePack -IntervalPack:$IntervalPack)
     if($exports.Count -ne 1 -or $exports[0] -isnot [string]){throw 'Expected one reviewed export directory'}
     $plan=Get-ArenaReceiptPlan $offerId $exports[0]
     $mask=if($Alternate -and !$ArtPack){11}else{7}
-    $expected=if($ResourcePack -and $Alternate){$body.Replace('"charges": 4','"charges": 5')}elseif($ArtPack -and $Alternate){$body.Replace('183C7E1818183C00','183C7E1818183C01')}elseif($Alternate){$body.Replace('"burst"','"orbit"')}else{$body}
+    $expected=if($IntervalPack -and $Alternate){$body.Replace('"primaryMs": 850','"primaryMs": 851')}elseif($ResourcePack -and $Alternate){$body.Replace('"charges": 4','"charges": 5')}elseif($ArtPack -and $Alternate){$body.Replace('183C7E1818183C00','183C7E1818183C01')}elseif($Alternate){$body.Replace('"burst"','"orbit"')}else{$body}
     $files=$plan.Files
     if(!$plan.Foundry -or $plan.Catalog -cne 'arena@1' -or $plan.CatalogMask -ne $mask -or
        $files.Count -ne (2+[int]$recoverStock) -or ($recoverStock -and !$files.ContainsKey('CrestDuel.profile.json.b')) -or
@@ -132,6 +135,7 @@ function Start-CommunityPeer([string]$Name,[ValidateSet('Stock','Other','Missing
     if($Profile){
         $options+=@('-server',"-port=$Port",'-HumansOnly','-ArenaMaxPlayers=1')
     }else{
+        if($IntervalPack){$options+='-IntervalLoginProof'}
         # CatalogAdmissionProof only exposes the message restored on Setup.
         $options+=@('-game',"-CommunityJoinProof=$offerId",'-CatalogAdmissionProof',"-ini:GameUserSettings:[ModArena.Identity]:Display=$Name")
     }
@@ -259,6 +263,12 @@ function Test-CommunityRoom([string]$Name,[string]$Profile,[string]$Install,[Sys
                 $ready=$guest -match 'Welcomed by server .*Game: /Script/ModArena\.ArenaMode' -and
                     $guest.Contains('SESSION geometry PumpHouse targets=0') -and $part.Contains('SESSION joined slot=0 players=1') -and
                     $part.Contains("LogNet: Join succeeded: $case")
+                if($IntervalPack){
+                    if($guest.Contains('PACK peer') -and !$guest.Contains('PACK peer mask=7 starter=700:920 fan=850:1200 burst=125:240 prediction=700:920')){
+                        throw "Wrong replicated intervals in $($client.Log)"
+                    }
+                    $ready=$ready -and $guest.Contains('PACK peer mask=7 starter=700:920 fan=850:1200 burst=125:240 prediction=700:920')
+                }
             }
         }until($ready -and $part.Contains("COMMUNITY_ADMIT result=$expected"))
         if(!$reason){
@@ -304,7 +314,9 @@ try{
         $report.recovery=[bool]$Recovery
         $packs=@{Stock=Get-AdmissionPack;Other=Get-AdmissionPack -Alternate}
         if($packs.Stock.Receipt -ceq $packs.Other.Receipt){throw 'Expected different catalog receipts'}
-        if($ResourcePack){
+        if($IntervalPack){
+            Test-CommunityRoom CadenceHost Community_CadenceDuel Stock ([ordered]@{Missing='Missing';WrongDelay='Other';Matching='Stock'})
+        }elseif($ResourcePack){
             Test-CommunityRoom TempoHost Community_TempoDuel Stock ([ordered]@{Missing='Missing';WrongCharge='Other';Matching='Stock'})
         }elseif($ArtPack){
             Test-CommunityRoom GlyphHost Community_GlyphDuel Stock ([ordered]@{Missing='Missing';WrongPixel='Other';Matching='Stock'})

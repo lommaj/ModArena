@@ -13,6 +13,7 @@
 #include "ArenaIdentity.h"
 #include "ArenaBindings.h"
 #include "ArenaResources.h"
+#include "ArenaIntervals.h"
 #include "ArenaMode.generated.h"
 
 namespace ArenaHostToolsProof { struct FJourney; }
@@ -102,6 +103,8 @@ struct MODARENA_API FArenaRules
     static constexpr int32 FullCatalog=(1<<9)-1;
     UPROPERTY(BlueprintReadOnly) int32 CatalogMask=FullCatalog;
     UPROPERTY(BlueprintReadOnly) FString CatalogArt;
+    // Local prediction and authority read the same approved action intervals.
+    UPROPERTY(BlueprintReadOnly) TArray<int32> IntervalsMS;
     // Server-local input to pickup grants and refill scheduling. Never replicated.
     ArenaResources::FPolicy Resources;
     bool AllowsSlot(int32 Slot) const {return Slot>=0 && Slot<9 && (CatalogMask&(1<<Slot))!=0;}
@@ -289,6 +292,7 @@ public:
     void CheckLocalSession(float Dt);
     bool bSessionTest=false;
     bool bMenu=false, bContrast=false, bReduced=false, bStableView=false;
+    bool bContrastReticle=false;
     float Volume=.8f;
     int32 MenuRow=0, ChoiceMap=0, ChoiceRules=0, ChoiceMode=0;
     FString MenuPlaylist() const;
@@ -358,6 +362,7 @@ public:
     void SaveSettings();
     void Travel(FString Map,FString Profile,bool Practice,bool Lab=false);
     float Flash=0, Confirm=0, Hurt=0, NextPulse=0, LastAccepted=-1;
+    float LocalPulsePeriod=.67f;
     bool bSettingsLoaded=false;
     float EffectScale(float Default) const;
     bool bPractice=false;

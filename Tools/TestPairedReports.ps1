@@ -11,6 +11,7 @@ param(
     [switch]$RequireCatalogPack,
     [switch]$RequireArtPack,
     [switch]$RequireResourcePack,
+    [switch]$RequireIntervalPack,
     [switch]$OvertimeOnly,
     [Parameter(Mandatory)][ValidatePattern('^[A-Za-z0-9_-]{1,22}\z')][string]$Snapshot,
     [Parameter(Mandatory)][ValidatePattern('^qa-[a-z0-9][a-z0-9-]{0,40}\z')][string]$ImageTag,
@@ -29,7 +30,7 @@ $root=Split-Path $PSScriptRoot -Parent
 . "$PSScriptRoot\ShippingControls.ps1"
 if($RequireBindings -and $OvertimeOnly){throw 'Mixed controls require a full deathmatch.'}
 if($OvertimeOnly){
-    if($FullMatrix -or $RequireReviewed -or $RequireCatalogPack -or $RequireArtPack -or $RequireResourcePack -or $RequireRelayRoster -or $RequireLifecycle){
+    if($FullMatrix -or $RequireReviewed -or $RequireCatalogPack -or $RequireArtPack -or $RequireResourcePack -or $RequireIntervalPack -or $RequireRelayRoster -or $RequireLifecycle){
         throw 'Check the seven-round series separately from the two-winner matrix.'
     }
     . "$PSScriptRoot\ShippingOvertimeAudit.ps1"
@@ -47,6 +48,7 @@ $reviewedRuns=0
 $catalogRuns=0
 $artRuns=0
 $resourceRuns=0
+$intervalRuns=0
 $bindingRuns=0
 foreach($run in $Runs){
     $path=@('Room','Conversion'|ForEach-Object {"$root\Saved\Shipping$_\$run"}|Where-Object {Test-Path -LiteralPath "$_\report.json"})
@@ -107,6 +109,7 @@ foreach($run in $Runs){
             Confirm-ShippingReviewed $audit $dir
             if($audit.reviewed.profile -ceq 'Community_CrestDuel'){++$catalogRuns}
             elseif($audit.reviewed.profile -ceq 'Community_GlyphDuel'){++$artRuns}
+            elseif($audit.reviewed.profile -ceq 'Community_CadenceDuel'){++$intervalRuns}
             elseif($audit.reviewed.profile -ceq 'Community_TempoDuel'){++$resourceRuns}
             else{++$reviewedRuns}
         }
@@ -222,6 +225,7 @@ foreach($run in $Runs){
 if($RequireRelayRoster -and !$rosterRuns){throw 'No Relay roster evidence in the requested runs'}
 if($RequireBindings -and !$bindingRuns){throw 'No mixed-control deathmatch evidence in the requested runs'}
 if($RequireReviewed -and !$reviewedRuns){throw 'No reviewed profile evidence in the requested runs'}
+if($RequireIntervalPack -and !$intervalRuns){throw 'No reviewed CadenceDuel evidence in the requested runs'}
 if($RequireResourcePack -and !$resourceRuns){throw 'No reviewed TempoDuel evidence in the requested runs'}
 if($RequireArtPack -and !$artRuns){throw 'No reviewed GlyphDuel evidence in the requested runs'}
 if($RequireCatalogPack -and !$catalogRuns){throw 'No reviewed CrestDuel evidence in the requested runs'}

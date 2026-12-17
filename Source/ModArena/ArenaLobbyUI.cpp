@@ -3,6 +3,7 @@
 #include "ArenaIdentity.h"
 #include "ArenaPortrait.h"
 #include "ArenaRoomLayout.h"
+#include "ArenaReticle.h"
 #include "Engine/Texture.h"
 #include "ArenaModBrowser.h"
 #include "Engine/Canvas.h"
@@ -114,8 +115,10 @@ TArray<FOption> Rows(const AArenaRunner* H)
     const auto& B=H->ModBrowser;
     auto Add=[&](int Id,FString Name,FString Value=FString(),bool Adjust=false){
         const int I=Out.Num();
-        const float Pitch=(H->FrontPage==4 || H->FrontPage==1)?48.f:H->FrontPage==7?52.f:59.f;
-        Out.Add({Id,Name,Value,88.f,181.f+I*Pitch,620.f,Pitch-6,Adjust});
+        // Leave space below the longest Settings list for status and navigation.
+        const float Pitch=H->FrontPage==1?40.5f:H->FrontPage==4?48.f:H->FrontPage==7?52.f:59.f;
+        const float Top=H->FrontPage==1?201.f:181.f;
+        Out.Add({Id,Name,Value,88.f,Top+I*Pitch,620.f,Pitch-6,Adjust});
     };
     switch(H->FrontPage){
     case 0:{
@@ -159,11 +162,12 @@ TArray<FOption> Rows(const AArenaRunner* H)
             }
         }
         Add(Setting+6,TEXT("Camera"),H->bFieldCamera?TEXT("Field"):TEXT("Classic"),true);
-        Add(Setting+7,TEXT("HUD and reticle"),H->bContrast?TEXT("High contrast"):TEXT("Standard"),true);
+        Add(Setting+7,TEXT("HUD"),H->bContrast?TEXT("High contrast"):TEXT("Standard"),true);
         Add(Setting+8,TEXT("Impact effects"),Presets[FMath::Clamp(H->EffectsPreset,0,3)],true);
         Add(Setting+9,TEXT("Volume"),FString::Printf(TEXT("%d%%"),FMath::RoundToInt(H->Volume*100)),true);
         Add(Setting+10,TEXT("Graphics"),H->bCompetitive?TEXT("Competitive"):TEXT("Quality"),true);
         if(G) Add(Setting+14,TEXT("Render scale"),G->ScaleLabel(),true);
+        Add(Setting+17,TEXT("Reticle"),H->bContrastReticle?TEXT("High contrast"):TEXT("Standard"),true);
         Add(Setting+16,TEXT("Equipment motion"),H->bStableView?TEXT("Stable"):TEXT("Dynamic"),true);
         Add(Controls,TEXT("Controls"),TEXT("Keyboard + mouse"));
         Add(Back,TEXT("Back"),TEXT("ESC")); break;}
@@ -858,6 +862,16 @@ void AArenaHUD::DrawLobby(AArenaRunner* H,const AArenaState* S)
         const bool AllowBots=!S->TeamGame() || S->Playlist=="CTF" || S->Playlist=="TDM";
         ArenaRoomLayout::Draw(*Canvas,{White,Mint,Muted,Tile},Seats,AllowBots?S->BotSlots:-1,S->Rules.Switches,
             ModeLabel,Detail,Location.ToUpper(),Box,Text);
+    }else if(H->FrontPage==1){
+        Text(TEXT("RETICLE PREVIEW"),810,218,17,280,Mint);
+        Text(H->bContrastReticle?TEXT("High contrast"):TEXT("Standard"),1324,218,20,225,White,true);
+        for(int I=0;I<2;++I){
+            const float Center=935+I*264;
+            Box(Center-125,246,250,122,I?FLinearColor(.91f,.91f,.89f):FLinearColor(.012f,.018f,.024f));
+            ArenaReticle::Draw(*this,OX+Center*K,OY+307*K,K*2,High,H->bContrastReticle,0,false);
+        }
+        Text(TEXT("Dark background"),810,391,18,251,Muted);
+        Text(TEXT("Light background"),1074,391,18,251,Muted);
     }else{
         Text(H->FrontPage==6?(Custom?TEXT("INSTALLED  /  RULES"):TEXT("BUNDLED  /  OPTIONAL")):
             Active?TEXT("CURRENT MATCH"):ModeIndex>=3?TEXT("MOD ACTIVE"):TEXT("BASE GAME"),810,218,17,480,Mint);
@@ -894,7 +908,10 @@ void AArenaHUD::DrawLobby(AArenaRunner* H,const AArenaState* S)
     }else if(H->FrontPage==3 || H->FrontPage==1){
         Line(FString::Printf(TEXT("%s   Move     %s   Jump     %s   Standings"),*H->MovementHint(),
             *H->Bindings.Hint(EKeys::SpaceBar),*H->Bindings.Hint(EKeys::Tab)),0,White);
-        if(H->FrontPage==1 && Options.IsValidIndex(H->FrontRow) && Options[H->FrontRow].Id==Setting+16){
+        if(H->FrontPage==1 && Options.IsValidIndex(H->FrontRow) && Options[H->FrontRow].Id==Setting+17){
+            Line(TEXT("The black outline keeps the yellow marks visible."),1,Mint);
+            Line(TEXT("Preview at 2x size. Aim stays centered."),2,Muted);
+        }else if(H->FrontPage==1 && Options.IsValidIndex(H->FrontRow) && Options[H->FrontRow].Id==Setting+16){
             Line(TEXT("Stable keeps equipment still while you move."),1,Mint);
             Line(TEXT("Aim, movement and impact effects stay the same."),2,Muted);
         }else{
@@ -902,7 +919,7 @@ void AArenaHUD::DrawLobby(AArenaRunner* H,const AArenaState* S)
             Line(TEXT("[  ]   Field of view        -  +   Look sensitivity"),2,Muted);
         }
         if(H->FrontPage==1 && !H->bMenu)
-            Line(TEXT("High contrast adds solid panels and yellow highlights."),3,Mint);
+            Line(TEXT("HUD contrast adds solid panels and yellow highlights."),3,Mint);
         if(H->bMenu){
             Line(TEXT("The match continues while this menu is open."),3,Gold);
             const auto& Vote=S->ReturnVote;
@@ -915,7 +932,7 @@ void AArenaHUD::DrawLobby(AArenaRunner* H,const AArenaState* S)
     }
     const FString Msg=!H->FrontNotice.IsEmpty()?H->FrontNotice:
         H->FrontPage==4 && H->PendingRoomChanges()?FString(TEXT("Apply changes to bring everyone to a fresh waiting room. All guests must ready up again.")):S->Notice;
-    if(!Msg.IsEmpty()) Text(Msg.Left(110),88,685,20,1220,Gold);
+    if(!Msg.IsEmpty()) Text(Msg.Left(110),88,H->FrontPage==1?695:685,20,1220,Gold);
     Box(88,710,1262,1,Muted);
     Text(TEXT("UP / DOWN    Navigate         LEFT / RIGHT    Adjust         ENTER    Select"),88,738,18,822,Muted);
     Text(H->FrontPage==0?TEXT("M    MODS"):TEXT("ESC    BACK"),1347,738,18,300,Mint,true);

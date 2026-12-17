@@ -612,7 +612,7 @@ void AArenaRunner::UpdateViewModel(const AArenaState* State,float Dt)
     // decides whether it moves, including during a teammate or frag follow.
     const auto Pose=Model.Motion.Advance(Dt,Fit,GetControlRotation().Yaw,Speed,float(V.Z),
         GetCharacterMovement()->IsMovingOnGround(),Viewer->bStableView,Viewer->bReduced || Viewer->EffectsPreset==0,
-        Flash,Confirm,Hurt,NextPulse);
+        Flash,Confirm,Hurt,State->Rules.IntervalsMS.IsEmpty()?NextPulse:NextPulse*.67f/LocalPulsePeriod);
     Model.Body->SetRelativeTransform(Pose.Body);
     Model.Ring->SetRelativeRotation(Pose.Ring);
     Model.Core->SetRelativeTransform(Pose.Core);

@@ -46,7 +46,7 @@ case $mode in
     *) fail "unsupported MODE" ;;
 esac
 [[ $game == SurgeMode || $profile == Foundry || $profile == Orbit ]] || fail "unsupported PROFILE"
-if [[ -v COMMUNITY_ID || -v HOST_RECEIPT || -v COMMUNITY_ART || -v COMMUNITY_RESOURCES ]]; then
+if [[ -v COMMUNITY_ID || -v HOST_RECEIPT || -v COMMUNITY_ART || -v COMMUNITY_RESOURCES || -v COMMUNITY_INTERVALS ]]; then
     [[ ${MODARENA_COMMUNITY:-} == receipts-v1 ]] || fail "image does not support community hosting"
     [[ $game == ArenaMode && $profile == Foundry && ${SCENARIO:-Game} == Game &&
        ( $mode == DM || $mode == TDM || $mode == CTF ) ]] || fail "unsupported community playlist"
@@ -61,6 +61,10 @@ if [[ -v COMMUNITY_ID || -v HOST_RECEIPT || -v COMMUNITY_ART || -v COMMUNITY_RES
     if [[ -v COMMUNITY_RESOURCES ]]; then
         [[ $COMMUNITY_RESOURCES == charges-v1 && ${MODARENA_RESOURCES:-} == charges-v1 &&
            ${COMMUNITY_ART:-} == glyphs-v1 ]] || fail "unsupported community resources"
+    fi
+    if [[ -v COMMUNITY_INTERVALS ]]; then
+        [[ $COMMUNITY_INTERVALS == intervals-v1 && ${MODARENA_INTERVALS:-} == intervals-v1 &&
+           ${COMMUNITY_RESOURCES:-} == charges-v1 ]] || fail "unsupported community action timing"
     fi
     profile="Community_$COMMUNITY_ID"
 fi

@@ -329,6 +329,44 @@ Confirm-Refusal {Get-ArenaReceiptPlan ResourceChild $mods} 'Only the final'
 foreach($oldPlan in $preview,$catalogPlan,$artPlan){
     if((Get-ArenaReceiptPlan $oldPlan.Id $mods).Review -cne $oldPlan.Review){throw 'API 4 changed an older review.'}
 }
+# API 5 keeps the reviewed resource and art contract.
+$cadence=[IO.File]::ReadAllText((Join-Path (Split-Path $PSScriptRoot -Parent) 'Mods\Fixtures\CadenceDuel.profile.json'))
+Set-TestCatalog $cadence CadenceDuel
+$intervalPlan=Get-ArenaReceiptPlan CadenceDuel $mods
+if($intervalPlan.CatalogIntervals -cne '700:920|850:1200|125:240' -or $intervalPlan.CatalogResources -cne '0:0|4:5|16:8' -or
+   ($intervalPlan.IntervalRows.Action -join ',') -cne 'pulse,fan,burst'){throw 'Unexpected input timings.'}
+Confirm-Refusal {Get-FixtureMenu DM YES -Profile CadenceDuel} 'lacks API 5'
+[IO.File]::AppendAllText($guard,' ModArena.catalog.v5')
+$intervalHeader="$fixture\Project\Source\ModArena\ArenaIntervals.h"
+[IO.File]::WriteAllText($intervalHeader,'fixture')
+if(Test-ArenaIntervalSource "$fixture\Project" -Pinned){throw 'Unpinned action timings accepted.'}
+$inputList=@("$((Get-FileHash $guard).Hash) Source\ModArena\ArenaModBrowser.cpp",$artInputs[1],$resourceInputs[2],
+    "$((Get-FileHash $intervalHeader).Hash) Source\ModArena\ArenaIntervals.h")
+[IO.File]::WriteAllLines("$fixture\Project\inputs.txt",$inputList)
+if(!(Test-ArenaIntervalSource "$fixture\Project" -Pinned)){throw 'Pinned timing support missing.'}
+Confirm-Refusal {Assert-ArenaIntervalImage $config} 'lacks API 5'
+$config.Labels.'io.modarena.intervals'='intervals-v1'
+Confirm-Refusal {Assert-ArenaIntervalImage $config} 'lacks API 5'
+$config.Env+='MODARENA_INTERVALS=intervals-v1'
+Assert-ArenaIntervalImage $config
+foreach($mode in 'DM','TDM','CTF'){
+    $job=Get-FixtureMenu $mode YES -Profile CadenceDuel
+    if($job.HostReview -cne $intervalPlan.Review -or ($job|ConvertTo-Json) -match 'primaryMs|alternateMs|700:920'){
+        throw 'Host must pass approval, not raw interval data.'
+    }
+}
+$stage5=New-ArenaHostStage CadenceDuel $mods $intervalPlan.Receipt $intervalPlan.Review
+try{
+    if($stage5.CatalogIntervals -cne $intervalPlan.CatalogIntervals){throw 'Missing intervals in host stage'}
+    Set-TestCatalog ($cadence.Replace('"primaryMs": 850','"primaryMs": 851')) CadenceDuel
+    Confirm-Refusal {New-ArenaHostStage CadenceDuel $mods $intervalPlan.Receipt $intervalPlan.Review} 'files changed'
+}finally{Remove-ArenaHostStage $stage5}
+foreach($v in '79','3001','300.0','3e2','-1','null','"300"'){
+    Set-TestCatalog ($cadence.Replace('"primaryMs": 700','"primaryMs": '+$v)) CadenceDuel
+    Confirm-Refusal {Get-ArenaReceiptPlan CadenceDuel $mods} 'integer'
+}
+Set-TestCatalog ($cadence.Replace('"primaryMs": 850','"primaryMs": 850,"primaryMs": 851')) CadenceDuel
+Confirm-Refusal {Get-ArenaReceiptPlan CadenceDuel $mods} 'duplicate'
 [IO.File]::WriteAllText($guard,'previous release')
 Confirm-Refusal {Get-FixtureMenu DM 'yes'} 'Unknown profile'
 $stage=New-ArenaHostStage Drift $mods $pin $preview.Review
@@ -393,4 +431,4 @@ Confirm-Refusal {& $tool -Step Play -CommunityId Drift -HostReceipt $pin} 'paire
 Confirm-Refusal {& $tool -Step Play -ImageTag qa-fixture -Mode SALTRUN -CommunityId Drift -HostReceipt $pin} 'paired Play'
 Confirm-Refusal {& $tool -Step Play -ImageTag qa-fixture -CommunityId Drift -HostReceipt 'ABC'} 'reviewed community receipt'
 Confirm-Refusal {& $tool -Step Play -ImageTag player-0123456789ab -CommunityId Drift -HostReceipt $pin -CommunityRoot $mods} 'isolated QA'
-"PASS host prompts, API 1 to 4 reviews, artwork and resource limits and disclosure, frozen managed receipts, approval, rollback, four-level plans, staging isolation, cleanup and refusal cases. $fixture"
+"PASS host prompts, API 1 to 5 reviews, artwork and resource limits and disclosure, frozen managed receipts, approval, rollback, four-level plans, staging isolation, cleanup and refusal cases. $fixture"

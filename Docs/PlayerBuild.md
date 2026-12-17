@@ -6,6 +6,8 @@ Double-click **ModArena**. Press Enter to play against bots, or choose the map, 
 
 For [solo Deathmatch](BotRivals.md), press **G** in setup, select **Solo opponents** and use **Left** or **Right**. Pick zero for an empty arena, one for a duel or up to four independent opponents. Each rival can score against the others. A rematch keeps the count and rotates the starting positions among multiple rivals.
 
+In version 1.0.6, choose **Settings → Reticle → High contrast** for a yellow aiming mark with a black outline. The [reticle setting](Reticle.md) works independently of HUD contrast and stays on this PC. Press **F7** to hide or show gameplay overlays.
+
 Use **Settings → Controls** to change movement, equipment, scoreboard, role and shop keys. Press **Apply** to keep the layout on this PC. The keys below describe the defaults. See [keyboard and mouse](Controls.md) for swaps and reset.
 
 To play [a player-hosted room](ListenRivals.md) on this PC, select Deathmatch and press **H**. Set **Bot slots** in the waiting room, then **Apply and reopen room**. In a second window press **J** and choose **Join local room**. The guest readies up before the host starts. This option supports up to four independent bots.

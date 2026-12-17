@@ -98,6 +98,14 @@ if(!$Local){
                             throw 'This release lacks API 4 resource support. Use a compatible pair or a profile without custom resources.'
                         }
                         Write-Host 'Pickup charges and return times in action order'
+                        if($plan.CatalogIntervals){
+                            if(!(Test-ArenaIntervalSource "$($release.PackageRoot)\Project")){
+                                throw 'This release lacks API 5 action timing support. Use a matching pair.'
+                            }
+                            foreach($time in $plan.IntervalRows){
+                                Write-Host "  $($time.Name) ($($time.Action))  /  primary $($time.PrimaryMs) ms  /  alternate $($time.AlternateMs) ms"
+                            }
+                        }
                         foreach($resource in $plan.ResourceRows){
                             $count=if(!$resource.Charges){'unlimited'}elseif($resource.Charges -eq 1){'1 charge'}else{"$($resource.Charges) charges"}
                             $timer=if($resource.Seconds){"returns in $($resource.Seconds)s"}else{'starter'}

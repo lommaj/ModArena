@@ -67,6 +67,7 @@ void AArenaRunner::SaveSettings()
     if(FParse::Param(FCommandLine::Get(),TEXT("ArenaTest"))) return;
     GConfig->SetBool(ArenaMenuSettings,TEXT("Field"),bFieldCamera,GGameUserSettingsIni);
     GConfig->SetBool(ArenaMenuSettings,TEXT("Contrast"),bContrast,GGameUserSettingsIni);
+    GConfig->SetBool(ArenaMenuSettings,TEXT("ContrastReticle"),bContrastReticle,GGameUserSettingsIni);
     GConfig->SetBool(ArenaMenuSettings,TEXT("StableView"),bStableView,GGameUserSettingsIni);
     GConfig->SetInt(ArenaMenuSettings,TEXT("Effects"),EffectsPreset,GGameUserSettingsIni);
     GConfig->SetFloat(ArenaMenuSettings,TEXT("Volume"),Volume,GGameUserSettingsIni);
@@ -137,6 +138,7 @@ void AArenaRunner::SelectMenu(int32 Row,int32 Step)
         if(auto* Game=GetGameInstance<UArenaInstance>()) Game->ChangeScale(Step);
         return;
     case 16: bStableView=!bStableView; break;
+    case 17: bContrastReticle=!bContrastReticle; break;
     case 15: if(GetWorld()->WorldType==EWorldType::Game) CastChecked<APlayerController>(GetController())->ConsoleCommand(TEXT("quit")); return;
     default:return;
     }

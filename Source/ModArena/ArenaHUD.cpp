@@ -9,6 +9,7 @@
 #include "Engine/Engine.h"
 #include "Engine/World.h"
 #include "ArenaPointer.h"
+#include "ArenaReticle.h"
 
 #if WITH_EDITOR
 namespace ArenaHUDProof {void Observe(AArenaRunner& H,const AArenaState& State,bool Tab,int32 Width,int32 Height);}
@@ -252,20 +253,7 @@ void AArenaHUD::DrawHUD()
         const TCHAR* Text=Dual && Hero->Cue==4?TEXT("PRIMARY"):Dual && Hero->Cue==5?TEXT("ALT"):Names[Hero->Cue];
         CueLabel(Text,X,Y+48*S,Hero->Cue==8?White:Ice);
     }
-    if(Hero->bContrast){
-        DrawRect(FLinearColor::Black,X-5*S,Y-5*S,10*S,10*S);
-        DrawRect(FLinearColor::Yellow,X-3*S,Y-3*S,6*S,6*S);
-    }
-    float Gap=(6+Hero->Flash*90)*S;
-    for(float D:{-1.f,1.f}){
-        // Keep both reticle styles visible against sunlit concrete and pale suits.
-        DrawLine(X+D*(Gap-S),Y,X+D*(Gap+8*S),Y,Ink,4*S);
-        DrawLine(X,Y+D*(Gap-S),X,Y+D*(Gap+8*S),Ink,4*S);
-        DrawLine(X+D*Gap,Y,X+D*(Gap+7*S),Y,White,2*S);
-        DrawLine(X,Y+D*Gap,X,Y+D*(Gap+7*S),White,2*S);
-        if(Hero->Confirm>0) for(float E:{-1.f,1.f}) DrawLine(X+D*10*S,Y+E*10*S,X+D*18*S,Y+E*18*S,Red,3*S);
-    }
-    DrawRect(Ice,X-S,Y-S,2*S,2*S);
+    ArenaReticle::Draw(*this,X,Y,S,High,Hero->bContrastReticle,Hero->Flash,Hero->Confirm>0);
     if(!State->BotCards.IsEmpty() && ArenaPointer::Standings(PlayerOwner,Hero->Bindings.Key(EKeys::Tab))){
         struct FStanding {FString Name; int32 Frags,Deaths; bool Local;};
         TArray<FStanding> Rows;

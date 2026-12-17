@@ -23,6 +23,9 @@ LABEL io.modarena.catalog="${MODARENA_CATALOG}"
 ARG MODARENA_ART=none
 LABEL io.modarena.art="${MODARENA_ART}"
 ENV MODARENA_ART=${MODARENA_ART}
+ARG MODARENA_INTERVALS=none
+LABEL io.modarena.intervals="${MODARENA_INTERVALS}"
+ENV MODARENA_INTERVALS=${MODARENA_INTERVALS}
 ARG MODARENA_RESOURCES=none
 LABEL io.modarena.resources="${MODARENA_RESOURCES}"
 ENV MODARENA_RESOURCES=${MODARENA_RESOURCES}
@@ -62,6 +65,12 @@ RUN set -eu; export COMMUNITY_ID=TempoDuel HOST_RECEIPT="$(printf '%064d' 1)" CO
     else test "$MODARENA_RESOURCES" = none; fi; \
     if MODARENA_RESOURCES=none /usr/local/bin/modarena --check >/dev/null 2>&1; then exit 1; else test "$?" = 64; fi; \
     if COMMUNITY_ART=none /usr/local/bin/modarena --check >/dev/null 2>&1; then exit 1; else test "$?" = 64; fi
+RUN set -eu; export COMMUNITY_ID=CadenceDuel HOST_RECEIPT="$(printf '%064d' 1)" COMMUNITY_ART=glyphs-v1 COMMUNITY_RESOURCES=charges-v1 COMMUNITY_INTERVALS=intervals-v1; \
+    if [ "$MODARENA_INTERVALS" = intervals-v1 ]; then \
+        test "$MODARENA_RESOURCES" = charges-v1; \
+        /usr/local/bin/modarena --check | grep -Fq '?Profile=Community_CadenceDuel?'; \
+    else test "$MODARENA_INTERVALS" = none; fi; \
+    if MODARENA_INTERVALS=none /usr/local/bin/modarena --check >/dev/null 2>&1; then exit 1; else test "$?" = 64; fi
 RUN case "$MODARENA_CONVERSIONS" in \
     SALTRUN,RELAY,SURGE,CIRCUIT) MODE=CIRCUIT /usr/local/bin/modarena --check | grep -Fq 'game=/Script/ModArena.CircuitMode?Arena=PumpHouse?Mode=DM?Profile=Foundry?' ;; \
     SALTRUN,RELAY,SURGE) MODE=CIRCUIT /usr/local/bin/modarena --check >/dev/null 2>&1; test "$?" = 64 ;; \

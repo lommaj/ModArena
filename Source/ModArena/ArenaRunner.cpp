@@ -24,6 +24,7 @@
 bool FArenaRules::Load(const FString& Profile,FString* OutCommunityPin,FArenaCommunityPlan* OutPlan)
 {
     Resources=ArenaResources::FPolicy{};
+    IntervalsMS.Reset();
     CatalogMask=FullCatalog;
     CatalogArt.Reset();
     FString Text, Summary, Error;
@@ -44,6 +45,9 @@ bool FArenaRules::Load(const FString& Profile,FString* OutCommunityPin,FArenaCom
        (!Community || !ArenaSlotArt::Valid(Art,Mask))) return false;
     if(Config.GetString(TEXT("Arena"),TEXT("CatalogResources"),ResourceText) &&
        (!Community || Art.IsEmpty() || !ArenaResources::Parse(ResourceText,Mask,Resources))) return false;
+    FString Timing;
+    if(Config.GetString(TEXT("Arena"),TEXT("CatalogIntervals"),Timing) &&
+       (!Community || Resources.Mask!=Mask || !ArenaIntervals::Parse(Timing,Mask,IntervalsMS))) return false;
     CatalogMask=Mask;
     CatalogArt=MoveTemp(Art);
     UE_LOG(LogTemp,Display,TEXT("MOD active %s"),*Summary);
@@ -259,6 +263,7 @@ void AArenaRunner::LoadViewSettings(bool Test)
     if(!Test){
         GConfig->GetBool(ViewSection,TEXT("Competitive"),bCompetitive,GGameUserSettingsIni);
         GConfig->GetBool(ViewSection,TEXT("Contrast"),bContrast,GGameUserSettingsIni);
+        GConfig->GetBool(ViewSection,TEXT("ContrastReticle"),bContrastReticle,GGameUserSettingsIni);
         GConfig->GetBool(ViewSection,TEXT("StableView"),bStableView,GGameUserSettingsIni);
         GConfig->GetInt(ViewSection,TEXT("Effects"),EffectsPreset,GGameUserSettingsIni);
         GConfig->GetFloat(ViewSection,TEXT("Volume"),Volume,GGameUserSettingsIni);
@@ -331,6 +336,19 @@ void AArenaRunner::Tick(float Dt)
     if(State->bFromLobby && !IsLocallyControlled() && GetNetMode()==NM_Client && Health>0 && !Frozen)
         ArenaBotMotion::Update(GetMesh(),GetVelocity(),GetActorForwardVector());
     const auto& R=State->Rules;
+#if WITH_EDITOR
+    if(GetNetMode()==NM_Client && IsLocallyControlled() && R.IntervalsMS.Num()==ArenaIntervals::Count &&
+       FParse::Param(FCommandLine::Get(),TEXT("IntervalLoginProof"))){
+        static TWeakObjectPtr<AArenaState> Reported;
+        if(Reported.Get()!=State){
+            Reported=State;
+            UE_LOG(LogTemp,Display,TEXT("PACK peer mask=%d starter=%d:%d fan=%d:%d burst=%d:%d prediction=%d:%d"),
+                R.CatalogMask,R.IntervalsMS[0],R.IntervalsMS[1],R.IntervalsMS[2],R.IntervalsMS[3],
+                R.IntervalsMS[4],R.IntervalsMS[5],FMath::RoundToInt(UArenaGear::Delay(this,false)*1000),
+                FMath::RoundToInt(UArenaGear::Delay(this,true)*1000));
+        }
+    }
+#endif
     auto* Move=GetCharacterMovement();
     Move->MaxWalkSpeed=R.Speed*MovementScale();
     Move->GravityScale=R.EffectiveGravity();
@@ -576,7 +594,8 @@ void AArenaRunner::Tick(float Dt)
     const bool SameHold=Gear && Gear->SampleHold(Heavy);
     if(NextPulse<=0){
         Flash=.085f;
-        NextPulse=ArenaCadence::Restart(UArenaGear::Delay(this,Heavy),NextPulse,Dt,SameHold);
+        LocalPulsePeriod=UArenaGear::Delay(this,Heavy);
+        NextPulse=ArenaCadence::Restart(LocalPulsePeriod,NextPulse,Dt,SameHold);
         ServerPulse(Heavy);
     }
 }

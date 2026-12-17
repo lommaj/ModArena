@@ -10,6 +10,7 @@ namespace ArenaEnvironmentProof {void Check(AArenaState& State,float Dt);}
 namespace ArenaActionMixerProof {void Tick(AArenaState& State,float Dt);}
 namespace ArenaPackProof { void Check(AArenaState& S,float Dt); }
 namespace ArenaControlsProof { void Check(AArenaState& S,float Dt); }
+namespace ArenaReticleProof { void Check(AArenaState& S,float Dt); }
 namespace ArenaProfileProof { void Check(AArenaState& S,float Dt); }
 namespace ArenaPlaylistProof { void Check(AArenaState& S,float Dt); }
 namespace ArenaWearReview { void Check(AArenaState& S,float Dt); }
@@ -21,6 +22,9 @@ namespace ArenaDuelProof { void Check(AArenaState& S,float Dt); }
 
 void AArenaMode::CheckLobby(float Dt)
 {
+    if(FParse::Param(FCommandLine::Get(),TEXT("ReticleProof"))){
+        ArenaReticleProof::Check(*Match,Dt); return;
+    }
     if(FParse::Param(FCommandLine::Get(),TEXT("HeldCadenceProof"))){
         ArenaHeldCadenceProof::Check(*Match,Dt); return;
     }

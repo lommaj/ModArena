@@ -247,8 +247,9 @@ float UArenaGear::Delay(const AArenaRunner* Hero,bool Heavy)
     const auto* State=Hero->GetWorld()->GetGameState<AArenaState>();
     if(ArenaCatalog::IsCircuit(State)) return CircuitPlay::Rule(Slot,Heavy).DelayMS*.001f;
     const auto& Active=ArenaCatalog::View(State,Slot,ArenaCatalog::Kit(Hero));
-    if(Heavy && (!Slot || Active.Priority==0)) return .67f;
-    return Active.DelayMS*.001f;
+    const float Stock=Heavy && (!Slot || Active.Priority==0)?.67f:Active.DelayMS*.001f;
+    return State && !State->Rules.IntervalsMS.IsEmpty() && ArenaCatalog::Profile(State)==TEXT("arena")?
+        ArenaIntervals::Period(State->Rules.IntervalsMS,Slot,Heavy,Stock):Stock;
 }
 
 uint8 ArenaGear::PickForBot(const FArenaGearState& Bag,double Distance,bool Circuit)

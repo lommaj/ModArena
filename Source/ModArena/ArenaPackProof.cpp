@@ -71,7 +71,14 @@ bool UArenaGearPool::VerifyPack(const AArenaState& S,AArenaRunner& Hero,int32 Ma
     }
     if(S.Playlist=="DM" && Mask==7 && S.Elapsed>=36.f && !TookAllowedItem) return false;
     if(FirstFrame){
-        if(Available!=(Mask&~1) || !bArmorAvailable) return false;
+        int32 Expected=Mask&~1;
+        // The stock solo return uses Foundry with four bots. Its Prism is
+        // present but locked for the first 2.25 seconds of live play.
+        if(Mask==511 && S.Layout=="Foundry" && S.Playlist=="DM" && S.BotSlots==4 && S.Elapsed<2.25f){
+            Expected&=~(1<<7);
+            if(!FMath::IsNearlyEqual(Refill[6]+S.Elapsed,2.25f,.04f)) return false;
+        }
+        if(Available!=Expected || !bArmorAvailable) return false;
         // A direct grant must obey the same policy as touching a pickup.
         if(Mask==7 && (Gear->Grant(8) || Gear->Charges(8)!=0)) return false;
     }
@@ -88,18 +95,25 @@ static bool Artwork(const FArenaRules& Rules,bool Art,bool Alternate)
         ArenaSlotArt::Valid(Rules.CatalogArt,Rules.CatalogMask);
 }
 
+static bool Timed(){return FParse::Param(FCommandLine::Get(),TEXT("PackIntervals"));}
+
 static bool Policy(const FArenaRules& Rules,bool Custom,bool Alternate=false)
 {
     const auto& R=Rules.Resources;
-    if(!Custom) return !R.Mask;
-    return R.Mask==7 && R.Charges[1]==(Alternate?5:4) && R.Charges[2]==16 &&
+    if(!Custom) return !R.Mask && Rules.IntervalsMS.IsEmpty();
+    if(Timed()){
+        TArray<int32> Expected;
+        if(!ArenaIntervals::Parse(Alternate?TEXT("700:920|851:1200|125:240"):TEXT("700:920|850:1200|125:240"),7,Expected)
+            || Rules.IntervalsMS!=Expected) return false;
+    }else if(!Rules.IntervalsMS.IsEmpty()) return false;
+    return R.Mask==7 && R.Charges[1]==(Alternate && !Timed()?5:4) && R.Charges[2]==16 &&
         R.Seconds[1]==5 && R.Seconds[2]==8 && !R.Charges[0] && !R.Seconds[0];
 }
 
 static bool Reviewed(const FModBrowser& Browser,bool Alternate,bool Custom)
 {
     const TCHAR* Expected[]={
-        Custom?TEXT("API 4   /   HUD artwork and resources"):TEXT("API 3   /   HUD artwork"),TEXT("Slot 1   PULSE   /   pulse"),TEXT("Beacon   #59D9DA"),
+        Timed()?TEXT("API 5   /   Art, resources and intervals"):Custom?TEXT("API 4   /   HUD artwork and resources"):TEXT("API 3   /   HUD artwork"),TEXT("Slot 1   PULSE   /   pulse"),TEXT("Beacon   #59D9DA"),
         Alternate && !Custom?TEXT("8 x 8   /   183C7E1818183C01"):TEXT("8 x 8   /   183C7E1818183C00"),
         TEXT("Slot 2   TIDE   /   fan"),TEXT("Swell   #89ACFF"),TEXT("8 x 8   /   000E1F393163FE7C"),
         TEXT("Slot 3   NOVA   /   burst"),TEXT("Flare   #FFB862"),TEXT("8 x 8   /   18245A3C3C5A2418")
@@ -107,11 +121,17 @@ static bool Reviewed(const FModBrowser& Browser,bool Alternate,bool Custom)
     const int32 Start=Browser.Details.IndexOfByKey(FString(Expected[0]));
     if(Start<0) return false;
     int32 I=Start;
-    const TCHAR* Values[]={TEXT("Unlimited   /   Starter"),Alternate?TEXT("5 charges   /   Respawn 5s"):
+    const TCHAR* Values[]={TEXT("Unlimited   /   Starter"),Alternate && !Timed()?TEXT("5 charges   /   Respawn 5s"):
         TEXT("4 charges   /   Respawn 5s"),TEXT("16 charges   /   Respawn 8s")};
     int32 Row=0;
     for(const TCHAR* Line:Expected){
         if(!Browser.Details.IsValidIndex(I) || !Browser.Details[I++].Equals(Line,ESearchCase::CaseSensitive)) return false;
+        if(Timed() && FCString::Strncmp(Line,TEXT("8 x 8"),5)==0){
+            const TCHAR* Timing[]={TEXT("Primary 700 ms   /   Alternate 920 ms"),
+                Alternate?TEXT("Primary 851 ms   /   Alternate 1200 ms"):TEXT("Primary 850 ms   /   Alternate 1200 ms"),
+                TEXT("Primary 125 ms   /   Alternate 240 ms")};
+            if(!Browser.Details.IsValidIndex(I) || Browser.Details[I++]!=Timing[Row]) return false;
+        }
         if(Custom && FCString::Strncmp(Line,TEXT("8 x 8"),5)==0 &&
            (!Browser.Details.IsValidIndex(I) || Browser.Details[I++]!=Values[Row++])) return false;
     }
@@ -137,6 +157,7 @@ struct FActions
         };
         const FKey Keys[]={EKeys::One,EKeys::Two,EKeys::Three};
         const bool Custom=FParse::Param(FCommandLine::Get(),TEXT("PackResources"));
+        const bool Alt=Timed() && (Round==2 || Round==0);
         const int32 Initial[]={-1,Custom?4:12,Custom?16:52};
         const TCHAR* Names[]={TEXT("Beacon"),TEXT("Swell"),TEXT("Flare")};
         ++Frames;
@@ -165,11 +186,31 @@ struct FActions
                Gear->DisplaySlot()!=Slot || Gear->ConfirmedSlot()!=Slot || Gear->Charges(Slot)!=Initial[Slot])
                 return TEXT("equipped action and artwork");
             Before=P.LastAccepted;
-            Tap(EKeys::LeftMouseButton); Next(5); break;}
+            Tap(Alt?EKeys::RightMouseButton:EKeys::LeftMouseButton); Next(5); break;}
         case 5:
             if(P.LastAccepted<=Before) break;
             if(Gear->Charges(Slot)!=(Slot?Initial[Slot]-1:-1) || Gear->ConfirmedSlot()!=Slot)
                 return TEXT("action balance");
+            if(Timed()){
+                const int32 Expected[]={700,920,850,1200,125,240};
+                const int32 Ms=Expected[2*Slot+int32(Alt)];
+                const float Deadline=P.LastAccepted;
+                // The tap was processed one frame before this observation.
+                // A continuous input can keep the previous cadence anchor.
+                const float T=S.GetWorld()->GetTimeSeconds()-S.GetWorld()->GetDeltaSeconds();
+                const float Nominal=Ms*.001f;
+                const float ExpectedEnd=ArenaCadence::Deadline(T,Before,Nominal);
+                if(!FMath::IsNearlyEqual(P.LocalPulsePeriod,Nominal,.0001f) ||
+                   !FMath::IsNearlyEqual(Deadline,ExpectedEnd,.0001f)){
+                    UE_LOG(LogTemp,Error,TEXT("PACK timing slot=%d local=%.5f actual=%.5f expected=%.5f before=%.5f tap=%.5f"),
+                        Slot,P.LocalPulsePeriod,Deadline,ExpectedEnd,Before,T);
+                    return TEXT("authority or local interval");
+                }
+                P.ServerPulse(!Alt);
+                if(P.LastAccepted!=Deadline || Gear->Charges(Slot)!=(Slot?Initial[Slot]-1:-1))
+                    return TEXT("early alternate accepted");
+                UE_LOG(LogTemp,Display,TEXT("PACK interval run=%d slot=%d alt=%d ms=%d rejected=1"),Round,Slot,Alt,Ms);
+            }
             UE_LOG(LogTemp,Display,TEXT("PACK use run=%d mode=%s slot=%d name=%s remaining=%d actor=%d"),
                 Round,*S.Playlist,Slot,Names[Slot],Gear->Charges(Slot),P.Scorecard()->GetPlayerId());
             Next(Render?6:8); break;
@@ -207,7 +248,7 @@ void Check(AArenaState& S,float Dt)
     static const bool Restart=FParse::Param(FCommandLine::Get(),TEXT("PackRestart"));
     static const bool Render=FParse::Param(FCommandLine::Get(),TEXT("PackIcons"));
     static const bool Custom=FParse::Param(FCommandLine::Get(),TEXT("PackResources"));
-    static const FString Id=Custom?TEXT("TempoDuel"):Art?TEXT("GlyphDuel"):TEXT("CrestDuel");
+    static const FString Id=Timed()?TEXT("CadenceDuel"):Custom?TEXT("TempoDuel"):Art?TEXT("GlyphDuel"):TEXT("CrestDuel");
     static const FString Profile=TEXT("Community_")+Id;
     static FActions Actions;
     static TWeakObjectPtr<AArenaState> Old;
@@ -256,8 +297,8 @@ void Check(AArenaState& S,float Dt)
         if(Alternate){
             FString Fixture;
             if(!Export || !FFileHelper::LoadFileToString(Fixture,*Path) ||
-                Fixture.ReplaceInline(Custom?TEXT("\"charges\": 4"):Art?TEXT("183C7E1818183C00"):TEXT("\"burst\""),
-                    Custom?TEXT("\"charges\": 5"):Art?TEXT("183C7E1818183C01"):TEXT("\"orbit\""),ESearchCase::CaseSensitive)!=1)
+                Fixture.ReplaceInline(Timed()?TEXT("\"primaryMs\": 850"):Custom?TEXT("\"charges\": 4"):Art?TEXT("183C7E1818183C00"):TEXT("\"burst\""),
+                    Timed()?TEXT("\"primaryMs\": 851"):Custom?TEXT("\"charges\": 5"):Art?TEXT("183C7E1818183C01"):TEXT("\"orbit\""),ESearchCase::CaseSensitive)!=1)
                 return Stop(TEXT("alternate selection"));
             const FTCHARToUTF8 Payload(*Fixture);
             Bytes.Reset();
@@ -336,7 +377,9 @@ void Check(AArenaState& S,float Dt)
             return;
         }
         if(Restart) return Stop(nullptr);
-        if(S.Elapsed<(Round==0?36.f:(Custom && Round==1?8.8f:1.1f))) return;
+        if(S.Elapsed<(Round==0?36.f:(Custom && Round==1?8.8f:Base?2.6f:1.1f))) return;
+        if(Base && (!FMath::IsNearlyEqual(UArenaGear::Delay(P,false),.15f) ||
+            !FMath::IsNearlyEqual(UArenaGear::Delay(P,true),.67f))) return Stop(TEXT("base intervals"));
         UE_LOG(LogTemp,Display,TEXT("PACK run=%d mode=%s mask=%d elapsed=%.2f checks=%d art=%d"),Round,*S.Playlist,S.Rules.CatalogMask,S.Elapsed,Checks,int32(!S.Rules.CatalogArt.IsEmpty()));
         Checks=0;
         if(Base) return Stop(nullptr);

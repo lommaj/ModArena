@@ -216,6 +216,7 @@ function Assert-ArenaImage([string]$image,[string]$stamp,[string]$ExpectedConver
         . "$PSScriptRoot\CommunityHost.ps1"
         Assert-ArenaArtImage $config
         if($supportResources){Assert-ArenaResourceImage $config}
+        if($supportIntervals){Assert-ArenaIntervalImage $config}
     }
     if(($extended -or ($Step -eq 'Build' -and $candidate -and $supportSeries)) -and
        $config.Labels.'io.modarena.series' -cne 'overtime-v1'){
@@ -261,6 +262,11 @@ function Start-ArenaContainer {
                 if(!(Test-ResourceSnapshot)){throw 'The paired server lacks API 4 resource support.'}
                 Assert-ArenaResourceImage $imageConfig
                 $opts+=@('-e','COMMUNITY_RESOURCES=charges-v1')
+                if($communityStage.CatalogIntervals){
+                    if(!(Test-ArenaIntervalSource "$Job\$Snapshot" -Pinned)){throw 'The paired server lacks API 5 action timing support.'}
+                    Assert-ArenaIntervalImage $imageConfig
+                    $opts+=@('-e','COMMUNITY_INTERVALS=intervals-v1')
+                }
             }
         }
         $source=Get-WSLDirectory $communityStage.Path
@@ -366,6 +372,8 @@ switch($Step){
                 if($supportArt){$options+=@('--build-arg','MODARENA_ART=glyphs-v1')}
                 $supportResources=$supportArt -and (Test-ResourceSnapshot)
                 if($supportResources){$options+=@('--build-arg','MODARENA_RESOURCES=charges-v1')}
+                $supportIntervals=$supportResources -and (Test-ArenaIntervalSource "$Job\$Snapshot" -Pinned)
+                if($supportIntervals){$options+=@('--build-arg','MODARENA_INTERVALS=intervals-v1')}
                 $supportReceipts=Test-CommunitySnapshot
                 if($supportReceipts){$options+=@('--build-arg','MODARENA_COMMUNITY=receipts-v1')}
             }

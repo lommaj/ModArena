@@ -10,6 +10,7 @@ param(
     [Parameter(Mandatory)][string]$AlternateFixture,
     [switch]$ArtPack,
     [switch]$ResourcePack,
+    [switch]$IntervalPack,
     [switch]$PassThru
 )
 $ErrorActionPreference='Stop'
@@ -18,9 +19,18 @@ $ErrorActionPreference='Stop'
 $PackageRoot=(Get-Item -LiteralPath $PackageRoot).FullName
 $approved=(Get-Item -LiteralPath $ReviewedFixture).FullName
 $alternate=(Get-Item -LiteralPath $AlternateFixture).FullName
-$vector=Get-ShippingCatalogVector -ArtPack:$ArtPack -ResourcePack:$ResourcePack
-$plan=Get-ShippingReviewedPlan $approved -CatalogPack -ArtPack:$ArtPack -ResourcePack:$ResourcePack
-if($ResourcePack){
+$vector=Get-ShippingCatalogVector -ArtPack:$ArtPack -ResourcePack:$ResourcePack -IntervalPack:$IntervalPack
+$plan=Get-ShippingReviewedPlan $approved -CatalogPack -ArtPack:$ArtPack -ResourcePack:$ResourcePack -IntervalPack:$IntervalPack
+if($IntervalPack){
+    $packId='CadenceDuel'
+    $rulesHash='b01e31a7a34038f9cf19545ff425fc10'
+    $otherMask=7
+    $otherLeaf='aadb07a08784515be1ad617564e1caa6c906f4f6a98ce6196f756f9b86974d0b'
+    $otherReview='4B6E73866A792041950E4F64EE9E441F0A6EFA6DDAA9DCDE8973A648BC45E36B'
+    $otherReceipt='d0cc79308e789808bb1c870089598d9b23127095a6b4942038220d1f8a4cc89e'
+    $before='"primaryMs": 850'
+    $after='"primaryMs": 851'
+}elseif($ResourcePack){
     $packId='TempoDuel'
     $rulesHash='e67b64dbe8d7d08a42074cc3a509cfef'
     $otherMask=7

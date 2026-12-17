@@ -328,7 +328,8 @@ void AArenaMode::SimulateBots(float Dt)
             const uint8 Core=S.Bag.Selected;
             if((bCircuit && !CircuitCapacity(Core,false)) || !ArenaGear::Spend(S.Bag,bCircuit)) continue;
             Record(TEXT("gear.use"),nullptr,Core,AArenaState::BotId(i));
-            S.Next=FMath::Max(S.Next,ArenaCatalog::View(Match,Core,0).DelayMS*.001f);
+            const float Stock=ArenaCatalog::View(Match,Core,0).DelayMS*.001f;
+            S.Next=FMath::Max(S.Next,bCircuit?Stock:ArenaIntervals::Period(Match->Rules.IntervalsMS,Core,false,Stock));
             if((bCircuit || Core) && PlayCore(Guides[i],Core,false,Hand,V)){
                 if(Match->Winner>=0) return;
                 continue;
