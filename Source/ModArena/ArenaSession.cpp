@@ -364,6 +364,8 @@ void AArenaState::OnSnapshots()
         const auto& S=Snapshot[i];
         if(S.Life!=Lives[i]){
             Lives[i]=S.Life;
+            Rig=NextBotRig(Rig);
+            RemoteBots[i]=Rig;
             Rig->Rebuild();
             if(bFromLobby) ArenaOpponent::Dress(Rig->Body,i,-1);
             Rig->Body->SetCollisionResponseToChannel(ECC_Pawn,ECR_Ignore);

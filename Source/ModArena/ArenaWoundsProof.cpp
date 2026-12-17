@@ -2,6 +2,7 @@
 #if WITH_EDITOR
 #include "ArenaTeamBots.h"
 #include "GoreLab.h"
+#include "ProceduralMeshComponent.h"
 #include "Camera/CameraComponent.h"
 #include "Components/CapsuleComponent.h"
 #include "Components/SkeletalMeshComponent.h"
@@ -68,7 +69,7 @@ static bool MatchesMesh(AArenaRunner* P,uint8 Expected)
 
 #include "ArenaWoundFilm.inl"
 
-enum class EStep { Start, Position, Ready, Contact, Inspect, Respawn, Done };
+enum class EStep { Start, Position, Ready, Contact, Inspect, Respawn, Expire, Done };
 
 void Check(AArenaMode& Mode,float Dt)
 {
@@ -78,7 +79,7 @@ void Check(AArenaMode& Mode,float Dt)
     static float Age=0;
     static uint16 Life=0;
     static TWeakObjectPtr<AArenaRunner> Rival,Ally;
-    static TWeakObjectPtr<AImpactRig> OldFall,OldLive;
+    static TWeakObjectPtr<AImpactRig> OldFall,OldLive,FirstFall;
     auto& S=*Mode.Match;
     if(Step==EStep::Done || S.Warmup>0) return;
     // Include both incoming and outgoing contacts, then compare all four
@@ -106,6 +107,12 @@ void Check(AArenaMode& Mode,float Dt)
         FPlatformMisc::RequestExit(false);
     };
     Age+=Dt;
+    if(Step==EStep::Expire){
+        if(Age<AArenaState::RemainsSeconds+.25f) return;
+        for(const auto& Item:S.Remains) if(Item.IsValid()) return Fail(TEXT("expired death pile"));
+        for(const auto& Item:S.LooseCuts) if(Item.IsValid()) return Fail(TEXT("expired live limb"));
+        return Finish();
+    }
     if(Mode.GetNetMode()!=NM_Standalone || !S.bFromLobby || S.bLobbyOpen || S.FreeRun || (!Ice && S.Playlist!="CTF") ||
        S.Layout!="Foundry" || S.Winner>=0 || S.TeamScores!=FIntPoint::ZeroValue || Age>4 || S.Elapsed>40 ||
        !FParse::Param(FCommandLine::Get(),TEXT("NoTeamBots"))) return Fail(TEXT("scenario, score or timeout"));
@@ -130,6 +137,7 @@ void Check(AArenaMode& Mode,float Dt)
     case EStep::Position:
         Hero->EffectsPreset=Preset;
         Hero->bReduced=Preset==0;
+        OldLive.Reset();
         Hits=0;
         Deaths=Card->Deaths;
         Frags=Scorer->Frags;
@@ -192,15 +200,30 @@ void Check(AArenaMode& Mode,float Dt)
         UE_LOG(LogTemp,Display,TEXT("WOUNDS fall pass=%d preset=%d hits=%d detached=%d flying=%d soft=%d"),
             Pass,Preset,Hits,Detached,Flying,Soft);
         OldFall=Rig;
+        if(!Pass) FirstFall=Rig;
         Next(EStep::Respawn);
         break;}
     case EStep::Respawn:
         if(Victim->Health<=0 || Age<1.15f) return;
-        if(!Clean() || W.Life!=Life+1 || OldLive.IsValid() || OldFall.IsValid() ||
+        if(!Clean() || W.Life!=Life+1 ||
            Victim->GetCapsuleComponent()->GetCollisionEnabled()==ECollisionEnabled::NoCollision)
             return Fail(TEXT("respawn cleanup"));
+        if(!OldFall.IsValid() || !S.Remains.Contains(OldFall) || OldFall->Flying.IsEmpty() ||
+           OldFall->Body->GetCollisionResponseToChannel(ECC_Visibility)!=ECR_Ignore ||
+           (!Heavy && (!OldLive.IsValid() || !S.LooseCuts.Contains(OldLive) || OldLive->Flying.IsEmpty())))
+            return Fail(TEXT("debris lost or blocking shots"));
+        if(S.Remains.Num()!=FMath::Min(Pass+1,AArenaState::RemainsLimit) ||
+           FirstFall.IsValid()!=(Pass<AArenaState::RemainsLimit)) return Fail(TEXT("oldest pile eviction"));
+        if(Pass==AArenaState::RemainsLimit-1){
+            if(FirstFall->IsActorTickEnabled() || FirstFall->Flying.IsEmpty() ||
+               FirstFall->SoftMeshes.IsEmpty() || !FirstFall->SoftMeshes[0]->IsVisible())
+                return Fail(TEXT("settled pieces"));
+            for(const auto& Part:FirstFall->Flying)
+                if(Part.Rigid.IsValid() && Part.Rigid->IsSimulatingPhysics()) return Fail(TEXT("physics still active"));
+        }
         UE_LOG(LogTemp,Display,TEXT("WOUNDS restored pass=%d hp=100"),Pass);
-        if(++Pass==UE_ARRAY_COUNT(Presets)) return Finish();
+        if(Pass+1==UE_ARRAY_COUNT(Presets)){ Next(EStep::Expire); break; }
+        ++Pass;
         Next(EStep::Position);
         break;
     default: break;

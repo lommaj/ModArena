@@ -39,26 +39,35 @@ if(!$EncodeOnly){
         Sort-Object Name -Descending|Select-Object -First 1 -ExpandProperty FullName
 }
 if(!$dir -or !(Test-Path -LiteralPath "$dir\verified.txt") -or
-   (Get-Content -LiteralPath "$dir\verified.txt" -Raw).Trim() -ne 'CTF LIVE RESPAWN OVERKILL'){
+   (Get-Content -LiteralPath "$dir\verified.txt" -Raw).Trim() -ne 'CTF PERSISTENT GIBS'){
     throw "No verified gameplay capture. Check $dir\Game.log"
 }
 $frames=@(Get-ChildItem -File -LiteralPath $dir -Filter 'Frame????.png'|Sort-Object Name)
-if($frames.Count -ne 180){throw "Expected 180 gameplay frames in $dir"}
-for($i=0;$i -lt 180;$i++){
+if($frames.Count -ne 240){throw "Expected 240 gameplay frames in $dir"}
+for($i=0;$i -lt 240;$i++){
     if($frames[$i].Name -ne ('Frame{0:D4}.png' -f $i) -or $frames[$i].Length -lt 10000){throw "Bad frame $i"}
 }
 $font="fontfile='C\:/Windows/Fonts/segoeuib.ttf'"
 $filters=@('pad=1280:792:0:72:color=0x09131E','drawbox=x=29:y=21:w=6:h=30:color=0x74EFDD:t=fill',
     "drawtext=$($font):text='CTF    /    FOUNDRY':fontsize=29:fontcolor=white:x=51:y=(72-th)/2",
-    "drawtext=$($font):text='LIVE HIT    /    PRIMARY':fontsize=27:fontcolor=0xBCE0EB:x=w-tw-30:y=(72-th)/2:enable='lt(n,90)'",
-    "drawtext=$($font):text='OVERKILL    /    HALF SPEED':fontsize=27:fontcolor=0xBCE0EB:x=w-tw-30:y=(72-th)/2:enable='gte(n,90)'")
+    "drawtext=$($font):text='FIRST LIFE':fontsize=27:fontcolor=0xBCE0EB:x=w-tw-30:y=(72-th)/2:enable='lt(n,112)'",
+    "drawtext=$($font):text='SECOND LIFE    /    DEBRIS STAYS':fontsize=27:fontcolor=0xBCE0EB:x=w-tw-30:y=(72-th)/2:enable='gte(n,112)'")
 $reviews=New-Item -ItemType Directory -Force -Path "$root\Saved\Reviews"
 $out=Join-Path $reviews "ModArena-Wounds-$(Get-Date -Format yyyyMMdd-HHmmss).mp4"
 & $encoder -n -hide_banner -loglevel error -framerate 30 -i "$dir\Frame%04d.png" -vf ($filters -join ',') -an -c:v libopenh264 -b:v 3600k -pix_fmt yuv420p -movflags +faststart $out
 if($LASTEXITCODE){throw 'Encoding failed. Retry with -EncodeOnly.'}
 $video=(& $probe -v error -select_streams v:0 -count_frames -show_entries stream=codec_name,width,height,pix_fmt,nb_read_frames,duration -of json $out|ConvertFrom-Json).streams[0]
 if($LASTEXITCODE -or $video.codec_name -ne 'h264' -or $video.width -ne 1280 -or $video.height -ne 792 -or
-    $video.pix_fmt -ne 'yuv420p' -or $video.nb_read_frames -ne 180 -or [Math]::Abs([double]$video.duration-6) -gt .02){
+    $video.pix_fmt -ne 'yuv420p' -or $video.nb_read_frames -ne 240 -or [Math]::Abs([double]$video.duration-8) -gt .02){
     throw "Invalid preview $out"
+}
+# Only discard this invocation's own numbered frames after H.264 verification.
+# Leave failed captures available for -EncodeOnly.
+if(!$EncodeOnly -and $dir -ceq (Join-Path $base $take) -and $take -cmatch '^\d+$'){
+    foreach($frame in $frames){
+        if($frame.DirectoryName -ceq $dir -and $frame.Name -cmatch '^Frame\d{4}\.png$' -and !$frame.LinkType){
+            Remove-Item -LiteralPath $frame.FullName
+        }
+    }
 }
 Write-Output $out

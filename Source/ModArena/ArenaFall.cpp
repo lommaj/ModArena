@@ -5,6 +5,8 @@
 #include "Animation/AnimSingleNodeInstance.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Components/CapsuleComponent.h"
+#include "Components/StaticMeshComponent.h"
+#include "TimerManager.h"
 #include "Engine/SkeletalMesh.h"
 #include "Engine/World.h"
 #include "GameFramework/PlayerController.h"
@@ -47,7 +49,7 @@ void Restore(AArenaRunner* Pawn)
     for(int I=0;I<4;++I) if(Pawn->VisibleWounds&(1<<I))
         Pawn->GetMesh()->UnHideBoneByName(Bones[I]);
     Pawn->VisibleWounds=0;
-    if(auto* FX=Pawn->WoundRig.Get()) FX->Destroy();
+    AArenaState::RetireDebris(Pawn->WoundRig.Get());
     Pawn->WoundRig.Reset();
 }
 
@@ -330,7 +332,7 @@ void AArenaRunner::UpdateWounds(const AArenaState* State)
     const bool Strong=Wounds.Energy>=2;
     if(NewHit && FX){
         const uint32 Seed=uint32(Wounds.Life)*7919u+Wounds.Serial;
-        FX->SetLifeSpan(3.f);
+        FX->SetLifeSpan(DeltaMask || !FX->Flying.IsEmpty()?AArenaState::RemainsSeconds:3.f);
         FX->ImpactRandom.Initialize(int32(Seed));
         const FVector At=VictimMesh->GetBoneLocation(Bones[FMath::Min(Wounds.Region,Core)]);
         const float Amount=FMath::Clamp(State->Rules.Spray,1.f,3.f);
@@ -359,9 +361,99 @@ void AArenaRunner::SetOutCollision(bool Out)
     }
 }
 
+namespace ArenaTrauma
+{
+// Let the fragments make real contacts first. Keep the last rendered poses
+// without continuing to solve chains, simulate capsules or tick animations.
+void Settle(AImpactRig* Rig)
+{
+    for(auto& Piece:Rig->SoftPieces) Piece.Active=false;
+    bool Moving=false;
+    for(auto& Part:Rig->Flying){
+        auto* Shape=Part.Rigid.Get();
+        if(!Shape || !Shape->IsSimulatingPhysics()) continue;
+        if(Shape->GetPhysicsLinearVelocity().SizeSquared()>FMath::Square(60.)){
+            Moving=true;
+            continue;
+        }
+        Shape->SetNotifyRigidBodyCollision(false);
+        Shape->SetSimulatePhysics(false);
+        Shape->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+    }
+    if(Moving && Rig->GetLifeSpan()>AArenaState::RemainsSeconds-7.f){
+        FTimerHandle Retry;
+        Rig->GetWorldTimerManager().SetTimer(Retry,FTimerDelegate::CreateWeakLambda(Rig,[Rig]{ Settle(Rig); }),.25f,false);
+        return;
+    }
+    // Don't leave a piece suspended if it fell out of the playable space.
+    for(auto& Part:Rig->Flying) if(auto* Shape=Part.Rigid.Get();Shape && Shape->IsSimulatingPhysics()){
+        if(auto* Mesh=Part.Part.Get()) Mesh->SetVisibility(false,true);
+        Shape->DestroyComponent();
+    }
+    if(auto* Body=Rig->Body.Get()){
+        Body->SetComponentTickEnabled(false);
+        Body->SetAllBodiesSimulatePhysics(false);
+        Body->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+    }
+    for(auto& Drop:Rig->DropMeshes) if(IsValid(Drop)) Drop->SetVisibility(false);
+    Rig->Drops.Reset();
+    Rig->SetActorTickEnabled(false);
+}
+}
+
+void AArenaState::RetireDebris(AImpactRig* Rig)
+{
+    if(!IsValid(Rig)) return;
+    auto* World=Rig->GetWorld();
+    if(!World || World->bIsTearingDown) return;
+    auto* State=World->GetGameState<AArenaState>();
+    if(!State || State->bLobbyOpen || World->GetNetMode()==NM_DedicatedServer ||
+       (Rig->Flying.IsEmpty() && Rig->SoftPieces.IsEmpty())){
+        Rig->Destroy();
+        return;
+    }
+    if(auto* Body=Rig->Body.Get()){
+        // A former snapshot opponent must never absorb another shot.
+        Body->SetGenerateOverlapEvents(false);
+        Body->SetCanEverAffectNavigation(false);
+        Body->SetCollisionEnabled(ECollisionEnabled::PhysicsOnly);
+        Body->SetCollisionResponseToAllChannels(ECR_Ignore);
+        Body->SetCollisionResponseToChannel(ECC_WorldStatic,ECR_Block);
+        Body->SetCollisionResponseToChannel(ECC_WorldDynamic,ECR_Block);
+        if(!Rig->Fallen) Body->SetHiddenInGame(true);
+    }
+    if(Rig->WoundedPose) Rig->WoundedPose->SetHiddenInGame(true);
+    auto& Queue=Rig->Body?State->Remains:State->LooseCuts;
+    Queue.RemoveAll([](const TWeakObjectPtr<AImpactRig>& Item){ return !Item.IsValid(); });
+    if(Queue.Num()>=RemainsLimit){
+        Queue[0]->Destroy();
+        Queue.RemoveAt(0);
+    }
+    Queue.Add(Rig);
+    Rig->SetLifeSpan(RemainsSeconds);
+    // Use the burst age because respawn delays vary between playlists.
+    const float Age=Rig->SoftPieces.IsEmpty()?0.f:Rig->SoftPieces[0].Age;
+    FTimerHandle Timer;
+    World->GetTimerManager().SetTimer(Timer,FTimerDelegate::CreateWeakLambda(Rig,
+        [Rig]{ ArenaTrauma::Settle(Rig); }),FMath::Max(.01f,4.f-Age),false);
+}
+
+AImpactRig* AArenaState::NextBotRig(AImpactRig* Rig)
+{
+    if(Rig->GetNetMode()==NM_DedicatedServer || (Rig->Flying.IsEmpty() && Rig->SoftPieces.IsEmpty())) return Rig;
+    auto* Next=Rig->GetWorld()->SpawnActor<AImpactRig>(Rig->GetClass());
+    if(!Next) return Rig;
+    Next->Origin=Rig->Origin;
+    Next->Model=Rig->Model;
+    Next->bRelay=Rig->bRelay;
+    Next->Intensity=Rig->Intensity;
+    RetireDebris(Rig);
+    return Next;
+}
+
 void AArenaRunner::ClearFall()
 {
-    if(IsValid(FallRig)) FallRig->Destroy();
+    AArenaState::RetireDebris(FallRig);
     FallRig=nullptr;
 }
 
@@ -410,7 +502,6 @@ void AArenaRunner::ScatterFrozenBody(const FVector& Center,const FVector& Direct
     LastIceRig=Rig;
     // Independent of the possessed pawn. An immediate round reset can move
     // that pawn across the arena while the fragments are still airborne.
-    Rig->SetLifeSpan(6.f);
     CopyArenaPose(*this,*Rig,*Card,Center-FVector(0,0,11));
     FArenaWounds Wipe;
     Wipe.Energy=3;
@@ -428,6 +519,7 @@ void AArenaRunner::ScatterFrozenBody(const FVector& Center,const FVector& Direct
             FVector(0,0,Scatter.FRandRange(370.f,740.f)),Scatter.VRand()*15.);
     }
     Rig->Collapse(Push*480.+FVector(0,0,440));
+    AArenaState::RetireDebris(Rig);
 }
 
 void AArenaRunner::UpdateFall(const AArenaState* State)

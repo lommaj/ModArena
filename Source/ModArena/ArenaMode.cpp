@@ -125,7 +125,8 @@ bool AArenaMode::ProtectedGuide(int32 Index) const
 
 void AArenaMode::RespawnBot(int32 Index)
 {
-    AImpactRig* Bot=Bots[Index];
+    AImpactRig* Bot=AArenaState::NextBotRig(Bots[Index]);
+    Bots[Index]=Bot;
     Bot->Model=Index%2;
     Bot->bRelay=false;
     Bot->Rebuild();
@@ -807,9 +808,13 @@ void AArenaMode::RunFxTest(float Dt)
         Match->Warmup=0;
         Match->Rules.Goal=16;
     }
-    auto* Rig=Bots[0].Get();
     const int Preset=Stage%4;
+    auto* Previous=Bots[0].Get();
     RespawnBot(0);
+    auto* Rig=Bots[0].Get();
+    if(Stage && (Rig==Previous || !Match->Remains.Contains(Previous) ||
+        Previous->Body->GetCollisionResponseToChannel(ECC_Visibility)!=ECR_Ignore))
+        UE_LOG(LogTemp,Error,TEXT("PRESET previous life lost or targetable"));
     P->EffectsPreset=Preset;
     P->bReduced=Preset==0;
     if(!Rig->SoftPieces.IsEmpty() || Rig->Effects.Num()>24 || Rig->DropMeshes.Num() || Rig->Stains.Num() || Rig->Flying.Num())

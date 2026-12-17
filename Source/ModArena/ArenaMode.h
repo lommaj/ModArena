@@ -196,6 +196,12 @@ public:
     UPROPERTY() TArray<TObjectPtr<class AImpactRig>> RemoteBots;
     UPROPERTY() TArray<TObjectPtr<UStaticMeshComponent>> RemoteOrbs;
     TArray<int32> Lives;
+    // Local presentation only. Neither queue owns a live participant.
+    TArray<TWeakObjectPtr<AImpactRig>> Remains,LooseCuts;
+    static constexpr float RemainsSeconds=30.f;
+    static constexpr int32 RemainsLimit=8;
+    static void RetireDebris(AImpactRig* Rig);
+    static AImpactRig* NextBotRig(AImpactRig* Rig);
     UFUNCTION() void OnRoomReady();
     UFUNCTION() void OnSnapshots();
     UFUNCTION(NetMulticast,Unreliable) void Impact(int32 Id,int32 Life,FName Bone,FVector_NetQuantize10 Point,FVector_NetQuantizeNormal Normal,uint32 Sequence);

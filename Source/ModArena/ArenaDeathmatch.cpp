@@ -137,6 +137,7 @@ void AArenaMode::ReviewDeathmatch()
         const int32 Step=Frame%52;
         if(!Step){
             RespawnBot(0);
+            Target=Bots[0].Get();
             Target->Body->SetWorldRotation(FRotator(0,90,0));
             P->EffectsPreset=Preset;
             P->bReduced=Preset==0;
