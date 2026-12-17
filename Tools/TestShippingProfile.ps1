@@ -28,6 +28,18 @@ function Restart-ShippingProfileClient($Proof,$First){
     $client
 }
 
+function Assert-EquipmentMotion($Proof,$Client,[string]$Phase,[bool]$Expected){
+    $settings=Join-Path $Client.Dir 'Saved\Config\Windows\GameUserSettings.ini'
+    $inView=$false
+    $values=@(foreach($line in Get-Content -LiteralPath $settings){
+        $text=$line.Trim()
+        if($text -match '^\[.*\]$'){$inView=$text -eq '[ModArena.View]'}
+        elseif($inView -and $text -match '^StableView\s*=\s*(True|False)$'){[bool]::Parse($Matches[1])}
+    })
+    if($values.Count -ne 1 -or $values[0] -ne $Expected){throw "Unexpected equipment setting at $Phase"}
+    $Proof.Report.motion+=[ordered]@{phase=$Phase;stable=$values[0]}
+}
+
 function Read-ShippingIdentity([string]$Settings){
     $values=@{}
     if(!(Test-Path -LiteralPath $Settings -PathType Leaf)){return $values}
@@ -95,6 +107,7 @@ function Assert-ShippingBindings($Proof,$Client,[string]$Phase,[ValidateSet('Fre
 $proof=New-ShippingProof $PackageRoot Profile
 $proof.Report.checks=@()
 $proof.Report.controls=@()
+$proof.Report.motion=@()
 try{
     $first=Start-ShippingClient $proof Player
     $ini=Join-Path $first.Dir 'Saved\Config\Windows\GameUserSettings.ini'
@@ -115,9 +128,10 @@ try{
     # Skip Paste name, preserving the default alias and the user's clipboard.
     Send-ShippingKeys $proof $first Down,Down,Enter
     Assert-ShippingIdentity $proof $first Applied 2 rook1_orchid
-    # Settings starts on Player profile. Wrap past Back to Controls and
-    # capture 1 for Forward. Up three times selects Apply from the first row.
-    Send-ShippingKeys $proof $first Up,Up,Enter,Enter
+    # Wrap past Back and Controls. Enable stable motion and then capture 1 for Forward.
+    Send-ShippingKeys $proof $first Up,Up,Up,Enter
+    Assert-EquipmentMotion $proof $first Enabled $true
+    Send-ShippingKeys $proof $first Down,Enter,Enter
     Send-ShippingBinding $proof $first 1
     Assert-ShippingBindings $proof $first Unapplied Fresh
     Send-ShippingKeys $proof $first Up,Up,Up,Enter
@@ -141,7 +155,11 @@ try{
     Wait-ShippingStep $proof 1100
     Send-ShippingKeys $proof $second Enter,Up,Up,Up,Enter
     Assert-ShippingIdentity $proof $second Reapplied 3 rook1_ash
-    Send-ShippingKeys $proof $second Up,Up,Enter,Up,Up,Enter
+    # Toggling back proves that the new process actually loaded Stable.
+    Assert-EquipmentMotion $proof $second Reloaded $true
+    Send-ShippingKeys $proof $second Up,Up,Up,Enter
+    Assert-EquipmentMotion $proof $second Dynamic $false
+    Send-ShippingKeys $proof $second Down,Enter,Up,Up,Enter
     Assert-ShippingBindings $proof $second DraftDefaults One
     Send-ShippingKeys $proof $second Escape
     Assert-ShippingBindings $proof $second Discarded One
@@ -170,4 +188,4 @@ try{
 }finally{
     Close-ShippingProof $proof
 }
-"PASS Shipping profile, restart, outfit change, controls swap, discard, reload and default restoration. Report $($proof.Dir)\report.json"
+"PASS Shipping profile, restart, stable motion, outfit change, controls swap, discard, reload and default restoration. Report $($proof.Dir)\report.json"

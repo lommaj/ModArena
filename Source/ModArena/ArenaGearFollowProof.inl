@@ -17,6 +17,8 @@ struct FJourney
     FKey Held;
     TWeakObjectPtr<AArenaRunner> Leaving;
     TArray<TWeakObjectPtr<USceneComponent>> Retire;
+    FTransform FirstPose;
+    bool MotionSeen=false;
     int32 Id[3]={-1,-1,-1};
 
     void Fail(const TCHAR* Why){
@@ -45,6 +47,12 @@ struct FJourney
                 if(!Eye && Mesh->FirstPersonPrimitiveType!=EFirstPersonPrimitiveType::FirstPerson) continue;
                 if(!Eye || Mesh->IsVisible()!=Visible || !Mesh->bOnlyOwnerSee ||
                    Mesh->GetCollisionEnabled()!=ECollisionEnabled::NoCollision) return false;
+                if(Visible && Mesh->GetAttachParent()==P.Eyes){
+                    const auto& Pose=Mesh->GetRelativeTransform();
+                    if(Stable==0){ FirstPose=Pose; MotionSeen=false; }
+                    else MotionSeen|=!FirstPose.Equals(Pose,.00001);
+                    if(Role==1 && (MotionSeen || !Pose.Rotator().Equals(FRotator(12,-15,-13),.01f))) return false;
+                }
                 ++Parts;
             }
         }
@@ -108,6 +116,9 @@ struct FJourney
         }
         if(S.PlayerArray.Num()!=Count || !P[0] || !P[1] || (Count==3 && !P[2]) ||
            (Role && P[Role-1]!=Me) || (Mode && Mode->Players.Num()!=Count)) return Pending(TEXT("roster"));
+        // Only Aster chooses Stable. Birch's item moves for Birch but stays
+        // fixed for Aster's camera, including through a live item change.
+        if(Me) Me->bStableView=Role==1;
         if(Stage==Ready && Mode && !Placed){
             for(int32 I=1;I<=2;++I) P[I]->SetActorLocation(ArenaGear::Point(S.Layout,I-1)+FVector(0,0,16),
                 false,nullptr,ETeleportType::TeleportPhysics);
@@ -164,6 +175,10 @@ struct FJourney
         }
         Stable+=Dt;
         if(Stable<.18f) return;
+        if(Visible){
+            if(MotionSeen!=(Role!=1)) return Fail(TEXT("motion differs from observer preference"));
+            UE_LOG(LogTemp,Display,TEXT("GEARFOLLOW motion role=%d phase=%s moving=%d"),Role,Stages[Stage],MotionSeen);
+        }
         UE_LOG(LogTemp,Display,TEXT("GEARFOLLOW check role=%d phase=%s ids=%d,%d,%d watch=%d visible=%d slots=%d,%d,%d retired=%d"),
             Role,Stages[Stage],Id[0],Id[1],Id[2],Watch,Visible,Stage==Ready || Stage==Respawn?0:-1,
             Stage<Switch?1:Stage==Switch || Stage==Respawn?0:-1,Count==3?2:-1,Stage>=Departed?Retire.Num():0);

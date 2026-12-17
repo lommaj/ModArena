@@ -257,6 +257,7 @@ void AArenaRunner::LoadViewSettings(bool Test)
     if(!Test){
         GConfig->GetBool(ViewSection,TEXT("Competitive"),bCompetitive,GGameUserSettingsIni);
         GConfig->GetBool(ViewSection,TEXT("Contrast"),bContrast,GGameUserSettingsIni);
+        GConfig->GetBool(ViewSection,TEXT("StableView"),bStableView,GGameUserSettingsIni);
         GConfig->GetInt(ViewSection,TEXT("Effects"),EffectsPreset,GGameUserSettingsIni);
         GConfig->GetFloat(ViewSection,TEXT("Volume"),Volume,GGameUserSettingsIni);
         EffectsPreset=FMath::Clamp(EffectsPreset,0,3);
@@ -273,7 +274,7 @@ void AArenaRunner::LoadViewSettings(bool Test)
     }
     if(FParse::Param(FCommandLine::Get(),TEXT("CompetitiveProfile"))){ bCompetitive=true; ApplyGraphics(bCompetitive); }
     SetFieldCamera(Field);
-    UE_LOG(LogTemp,Display,TEXT("VIEW field=%d fovOverride=%.0f"),Field,PlayerFov);
+    UE_LOG(LogTemp,Display,TEXT("VIEW field=%d fovOverride=%.0f stable=%d"),Field,PlayerFov,bStableView);
 }
 
 bool AArenaRunner::CanFollowFrag(const AArenaRunner* Target,const AArenaState* State) const
@@ -536,6 +537,7 @@ void AArenaRunner::Tick(float Dt)
         return;
     }
     if(State->Winner>=0 || Health<=0) return;
+    if(ConsumePlayInput(PC,State)) return;
     if(Key(EKeys::B) && State->FreeRun && GetNetMode()==NM_Standalone)
         if(auto* Mode=GetWorld()->GetAuthGameMode<AArenaMode>()) Mode->BreakWindow();
     float X=0,Y=0;

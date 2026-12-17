@@ -144,6 +144,13 @@ function Confirm-GearFollow {
            $text -match 'GEARFOLLOW failed|Ensure condition failed|Fatal error|Assertion failed|COLLECTOR procedural fallback|TravelFailure:|LogTemp: Error:'){
             throw "Unexpected failure in $log"
         }
+        if($i -in 1,2){
+            foreach($phase in 'follow','switch','respawn'){
+                if(!$text.Contains("GEARFOLLOW motion role=$i phase=$phase moving=$($i-1)")){
+                    throw "Missing viewer motion evidence for $phase in $log"
+                }
+            }
+        }
         $cmd=[regex]::Match($text,'LogInit: Command Line: (.*)').Groups[1].Value
         foreach($option in '-MULTIHOME=127.0.0.1','-NoMessaging','-GearFollow','-GearProof','-DisablePlugins=ModelContextProtocol',"-FollowRole=$i"){
             if($option -cnotin $cmd.Split(' ')){throw "Missing $option in $log"}
@@ -207,4 +214,4 @@ function Confirm-GearFollow {
 if(!$ReviewRun){Invoke-GearFollow}
 $report=Confirm-GearFollow
 if(!$ReviewRun){$report | ConvertTo-Json -Depth 5 | Set-Content -LiteralPath "$folder\report.json"}
-"PASS DM follow, live switch, permission loss, watched player leaving and two respawns. Server session $($report.session)."
+"PASS DM follow, viewer motion preference, live switch, permission loss, watched player leaving and two respawns. Server session $($report.session)."

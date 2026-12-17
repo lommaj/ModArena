@@ -114,7 +114,7 @@ TArray<FOption> Rows(const AArenaRunner* H)
     const auto& B=H->ModBrowser;
     auto Add=[&](int Id,FString Name,FString Value=FString(),bool Adjust=false){
         const int I=Out.Num();
-        const float Pitch=H->FrontPage==4?48.f:(H->FrontPage==1 || H->FrontPage==7)?52.f:59.f;
+        const float Pitch=(H->FrontPage==4 || H->FrontPage==1)?48.f:H->FrontPage==7?52.f:59.f;
         Out.Add({Id,Name,Value,88.f,181.f+I*Pitch,620.f,Pitch-6,Adjust});
     };
     switch(H->FrontPage){
@@ -164,6 +164,7 @@ TArray<FOption> Rows(const AArenaRunner* H)
         Add(Setting+9,TEXT("Volume"),FString::Printf(TEXT("%d%%"),FMath::RoundToInt(H->Volume*100)),true);
         Add(Setting+10,TEXT("Graphics"),H->bCompetitive?TEXT("Competitive"):TEXT("Quality"),true);
         if(G) Add(Setting+14,TEXT("Render scale"),G->ScaleLabel(),true);
+        Add(Setting+16,TEXT("Equipment motion"),H->bStableView?TEXT("Stable"):TEXT("Dynamic"),true);
         Add(Controls,TEXT("Controls"),TEXT("Keyboard + mouse"));
         Add(Back,TEXT("Back"),TEXT("ESC")); break;}
     case 2: case 9:{
@@ -616,6 +617,7 @@ void AArenaRunner::FrontAction(int Row,int Direction)
 bool AArenaRunner::FrontInput(APlayerController* PC,AArenaState* S)
 {
     using namespace ArenaFront;
+    if(ConversionInput(PC,S)) return true;
     if(bFrontTravel) return true;
     if(S->Winner>=0 && !S->bLobbyOpen){
         bMenu=false; return ResultsInput(PC,S);
@@ -892,8 +894,13 @@ void AArenaHUD::DrawLobby(AArenaRunner* H,const AArenaState* S)
     }else if(H->FrontPage==3 || H->FrontPage==1){
         Line(FString::Printf(TEXT("%s   Move     %s   Jump     %s   Standings"),*H->MovementHint(),
             *H->Bindings.Hint(EKeys::SpaceBar),*H->Bindings.Hint(EKeys::Tab)),0,White);
-        Line(TEXT("F7   Clean view        F8   View settings"),1,Muted);
-        Line(TEXT("[  ]   Field of view        -  +   Look sensitivity"),2,Muted);
+        if(H->FrontPage==1 && Options.IsValidIndex(H->FrontRow) && Options[H->FrontRow].Id==Setting+16){
+            Line(TEXT("Stable keeps equipment still while you move."),1,Mint);
+            Line(TEXT("Aim, movement and impact effects stay the same."),2,Muted);
+        }else{
+            Line(TEXT("F7   Clean view        F8   View settings"),1,Muted);
+            Line(TEXT("[  ]   Field of view        -  +   Look sensitivity"),2,Muted);
+        }
         if(H->FrontPage==1 && !H->bMenu)
             Line(TEXT("High contrast adds solid panels and yellow highlights."),3,Mint);
         if(H->bMenu){

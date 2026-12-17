@@ -51,11 +51,16 @@ void Check(AArenaState& S,float Dt)
     switch(Step++){
     case 0:
         if(!FPaths::ConvertRelativePathToFull(FPaths::ProjectSavedDir()).Contains(TEXT("/ControlsReview/"))) return Stop(TEXT("requires isolated settings"));
-        if(!P->bFrontFocus || !S.bLobbyOpen || Restart!=Saved()) return Stop(TEXT("unexpected layout"));
+        if(!P->bFrontFocus || !S.bLobbyOpen || Restart!=P->bStableView || Restart!=Saved()) return Stop(TEXT("unexpected layout"));
         P->OpenFrontPage(1);
         Press(EKeys::Up);
         break;
-    case 1: Press(EKeys::Up); break;
+    case 1: Press(EKeys::Up); if(!Restart) Step=41; break;
+    case 41: Press(EKeys::Up); break;
+    case 42: Press(EKeys::Right); break;
+    case 43:
+        if(!P->bStableView || P->FrontPage!=1) return Stop(TEXT("stable motion"));
+        Press(EKeys::Down); Step=2; break;
     case 2: Shot(); break;
     case 3: Press(EKeys::Enter); break;
     case 4:
@@ -104,7 +109,7 @@ void Check(AArenaState& S,float Dt)
         Press(EKeys::Enter); break;
     case 33:
         if(S.bLobbyOpen || S.Warmup>0 || S.Elapsed<.1f){--Step;break;}
-        if(!Saved()) return Stop(TEXT("travel"));
+        if(!Saved() || !P->bStableView) return Stop(TEXT("travel"));
         Start=P->GetActorLocation(); Press(EKeys::W); break;
     case 34:
         if(FVector::Dist2D(Start,P->GetActorLocation())>2) return Stop(TEXT("old key moved"));
@@ -119,7 +124,13 @@ void Check(AArenaState& S,float Dt)
         if(!P->bMenu || P->FrontPage!=3) return Stop(TEXT("live menu"));
         P->OpenFrontPage(1);
         Press(EKeys::Up); break;
-    case 38: Press(EKeys::Up); break;
+    case 38: Press(EKeys::Up); Step=44; break;
+    case 44: Press(EKeys::Up); break;
+    case 45: Press(EKeys::Left); break;
+    case 46:
+        if(P->bStableView || !P->bMenu) return Stop(TEXT("restore motion in match"));
+        UE_LOG(LogTemp,Display,TEXT("CONTROLS motion stable across restart and travel, restored dynamic in play"));
+        Press(EKeys::Down); Step=39; break;
     case 39: Press(EKeys::Enter); break;
     case 40:
         if(P->FrontPage!=10 || !Click(620,670) || !Click(180,670) || P->Bindings.Key(EKeys::W)!=EKeys::W)

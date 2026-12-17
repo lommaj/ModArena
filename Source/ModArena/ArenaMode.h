@@ -285,7 +285,7 @@ public:
     void LocalAction(int32 Row, int32 Step);
     void CheckLocalSession(float Dt);
     bool bSessionTest=false;
-    bool bMenu=false, bContrast=false, bReduced=false;
+    bool bMenu=false, bContrast=false, bReduced=false, bStableView=false;
     float Volume=.8f;
     int32 MenuRow=0, ChoiceMap=0, ChoiceRules=0, ChoiceMode=0;
     FString MenuPlaylist() const;
@@ -320,6 +320,9 @@ public:
     int32 ModIndex=0;
     void ReturnToLobby();
     void LaunchMatch(bool Host,bool Free=false);
+    // Conversions can own a modal surface before shortcuts, or suppress only gameplay after them.
+    virtual bool ConversionInput(APlayerController* PC,AArenaState* State){return false;}
+    virtual bool ConsumePlayInput(APlayerController* PC,AArenaState* State){return false;}
     bool FrontInput(APlayerController* PC,AArenaState* State);
     void FrontAction(int Row,int Direction);
     void SetFrontFocus(bool Show);

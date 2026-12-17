@@ -32,6 +32,7 @@ foreach($i in 0,1){
         if(!$proc.WaitForExit(180000)){$proc.Kill($true);throw "Controls timeout in $log"}
         $text=Get-Content -LiteralPath $log -Raw
         $views=if($Film -and !$i){8}else{0}
+        if($i -and !$text.Contains('CONTROLS motion stable across restart and travel, restored dynamic in play')){throw "Equipment motion proof failed in $log"}
         if($proc.ExitCode -or !$text.Contains("CONTROLS passed restart=$i views=$views") -or
            $text -match 'LogTemp: Error:|Fatal error:|Ensure condition failed|ROOK skipped|CONTROLS failed'){
             Select-String -LiteralPath $log -Pattern 'LogTemp: Display: CONTROLS |LogTemp: Error:|Fatal error:|Ensure condition failed|ROOK skipped'|ForEach-Object Line|Select-Object -Last 6
@@ -40,4 +41,4 @@ foreach($i in 0,1){
     }finally{$proc.Dispose()}
 }
 if((Get-FileHash -LiteralPath $binary).Hash -ne $sha){throw 'Editor changed during tests'}
-"PASS controls, collision swap, reservation, cancel, restart, match travel, previous key inactive, rebound movement and jump, live reset. $dir"
+"PASS controls, stable motion and restoration, collision swap, reservation, cancel, restart, match travel, previous key inactive, rebound movement and jump, live reset. $dir"

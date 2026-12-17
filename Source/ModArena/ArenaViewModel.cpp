@@ -1,3 +1,4 @@
+#include "ArenaViewModel.h"
 #include "ArenaMode.h"
 #include "ArenaGear.h"
 #include "ArenaViewFit.h"
@@ -415,7 +416,7 @@ struct FArenaViewModel
     static_assert(uint32(ArenaCatalog::EForm::Count)<=64);
     uint64 LoggedForms=0;
     ArenaView::EForm Form=ArenaView::EForm::Pulse;
-    float Phase=0,Stride=0,Run=0,Air=0,Turn=0,LastYaw=0,Reveal=0,Spin=0;
+    ArenaView::FViewMotion Motion;
 
     bool EquipCollector(const ArenaCatalog::FRow& Entry)
     {
@@ -504,10 +505,58 @@ struct FArenaViewModel
         Gem.Crystal(Style);
         Orbit.Submit(Ring.Get(),Paint);
         Gem.Submit(Core.Get(),Paint);
-        Reveal=0;
-        LastYaw=Hero->GetControlRotation().Yaw;
+        Motion.Reveal=0;
+        Motion.LastYaw=Hero->GetControlRotation().Yaw;
     }
 };
+
+ArenaView::FViewPose ArenaView::FViewMotion::Advance(float Dt,double Fit,float Yaw,float Speed,float VerticalSpeed,
+    bool Grounded,bool Stable,bool Reduced,float Flash,float Confirm,float Hurt,float NextPulse)
+{
+    const float Pulse=FMath::Clamp(Flash/.085f,0.f,1.f);
+    const float FeedbackGlow=FMath::Clamp(Confirm/.17f,0.f,1.f);
+    const float Refill=1-FMath::Clamp(NextPulse/.67f,0.f,1.f);
+    const float ReadyGlow=.75f+Refill*1.44f;
+    if(Stable){
+        // Reset rather than pause. Leaving stable view should not replay a
+        // previous turn, mid-air lean, selection dip or stored spin phase.
+        *this=FViewMotion{};
+        LastYaw=Yaw;
+        Reveal=1;
+        return {
+            FTransform(FRotator(12,-15,-13),MountPivot+FVector(0,0,-13.7)*Fit,FVector(Fit)),
+            FRotator(0,21,0),
+            FTransform(FRotator(0,0,12),FVector::ZeroVector),
+            ReadyGlow+.52f*Pulse+.22f*FeedbackGlow
+        };
+    }
+    const float Pan=FMath::FindDeltaAngleDegrees(LastYaw,Yaw)/FMath::Max(Dt,.001f);
+    LastYaw=Yaw;
+    Turn=FMath::FInterpTo(Turn,FMath::Clamp(Pan/425.f,-1.f,1.f),Dt,10.f);
+    Air=FMath::FInterpTo(Air,FMath::Clamp(VerticalSpeed/670.f,-1.f,1.f),Dt,8.f);
+    Run=FMath::FInterpTo(Run,Grounded?Speed:0.f,Dt,8.f);
+    Stride=FMath::Fmod(Stride+Dt*Run*12.f,2.f*PI);
+    Phase=FMath::Fmod(Phase+Dt*1.7f,2.f*PI);
+    Reveal=FMath::Min(1.f,Reveal+Dt*4.4f);
+    const float Motion=Reduced?.22f:1.f;
+    const float Float=FMath::Sin(Phase);
+    const float Sway=Run*FMath::Sin(Stride);
+    const float Bob=Run*FMath::Cos(2*Stride);
+    const float Rise=FMath::Square(1-Reveal);
+    const float Lateral=Motion*(.43f*Sway-.74f*Turn);
+    const float Vertical=Motion*(.19f*Float+.29f*Bob-.82f*Air+.4f*Pulse-1.35f*Hurt);
+    const FVector Place=MountPivot+FVector(0,Lateral,-13.7+Vertical-11*Rise)*Fit;
+    const FRotator Attitude(12+Motion*Air*3,-15+Motion*Turn*4,
+                            -13+Motion*(1.9f*Sway+4.2f*Turn+Pulse*4)+Rise*17);
+    Spin=FMath::Fmod(Spin+Dt*(11+Motion*(Run*9+Pulse*545+FeedbackGlow*180)),360.f);
+    const float Size=1.f+Motion*(.11f*Pulse+.04f*FeedbackGlow)-.13f*(1-Refill);
+    return {
+        FTransform(Attitude,Place,FVector(Fit)),
+        FRotator(9*Float,14+7*FMath::Cos(Phase),Spin),
+        FTransform(FRotator(0,-2*Spin,12),FVector(0,0,.23f*Float),FVector(Size)),
+        ReadyGlow+.16f*Float+Motion*(Pulse*4+FeedbackGlow*1.7f)
+    };
+}
 
 void AArenaRunner::UpdateViewModel(const AArenaState* State,float Dt)
 {
@@ -523,7 +572,7 @@ void AArenaRunner::UpdateViewModel(const AArenaState* State,float Dt)
     if(!Visible){
         if(ViewModel && ViewModel->Body.IsValid() && ViewModel->Body->IsVisible()){
             ViewModel->Body->SetVisibility(false,true);
-            ViewModel->Reveal=0;
+            ViewModel->Motion.Reveal=0;
         }
         return;
     }
@@ -547,37 +596,16 @@ void AArenaRunner::UpdateViewModel(const AArenaState* State,float Dt)
     const double Fit=ArenaView::ViewFit(Ratio,bMaintainX);
     const FVector V=GetVelocity();
     const float Speed=FMath::Clamp(float(V.Size2D())/FMath::Max(State->Rules.Speed,1.f),0.f,1.3f);
-    const float Yaw=GetControlRotation().Yaw;
-    const float Pan=FMath::FindDeltaAngleDegrees(Model.LastYaw,Yaw)/FMath::Max(Dt,.001f);
-    Model.LastYaw=Yaw;
-    Model.Turn=FMath::FInterpTo(Model.Turn,FMath::Clamp(Pan/425.f,-1.f,1.f),Dt,10.f);
-    Model.Air=FMath::FInterpTo(Model.Air,FMath::Clamp(float(V.Z)/670.f,-1.f,1.f),Dt,8.f);
-    Model.Run=FMath::FInterpTo(Model.Run,GetCharacterMovement()->IsMovingOnGround()?Speed:0.f,Dt,8.f);
-    Model.Stride=FMath::Fmod(Model.Stride+Dt*Model.Run*12.f,2.f*PI);
-    Model.Phase=FMath::Fmod(Model.Phase+Dt*1.7f,2.f*PI);
-    Model.Reveal=FMath::Min(1.f,Model.Reveal+Dt*4.4f);
-    const float Motion=(Viewer->bReduced || Viewer->EffectsPreset==0)?.22f:1.f;
-    const float Pulse=FMath::Clamp(Flash/.085f,0.f,1.f);
-    const float FeedbackGlow=FMath::Clamp(Confirm/.17f,0.f,1.f);
-    const float Refill=1-FMath::Clamp(NextPulse/.67f,0.f,1.f);
-    const float Float=FMath::Sin(Model.Phase);
-    const float Sway=Model.Run*FMath::Sin(Model.Stride);
-    const float Bob=Model.Run*FMath::Cos(2*Model.Stride);
-    const float Rise=FMath::Square(1-Model.Reveal);
-    const float Lateral=Motion*(.43f*Sway-.74f*Model.Turn);
-    const float Vertical=Motion*(.19f*Float+.29f*Bob-.82f*Model.Air+.4f*Pulse-1.35f*Hurt);
-    const FVector Place=ArenaView::MountPivot+FVector(0,Lateral,-13.7+Vertical-11*Rise)*Fit;
-    const FRotator Attitude(12+Motion*Model.Air*3,-15+Motion*Model.Turn*4,
-                            -13+Motion*(1.9f*Sway+4.2f*Model.Turn+Pulse*4)+Rise*17);
-    Model.Body->SetRelativeTransform(FTransform(Attitude,Place,FVector(Fit)));
-    Model.Spin=FMath::Fmod(Model.Spin+Dt*(11+Motion*(Model.Run*9+Pulse*545+FeedbackGlow*180)),360.f);
-    Model.Ring->SetRelativeRotation(FRotator(9*Float,14+7*FMath::Cos(Model.Phase),Model.Spin));
-    const float Size=1.f+Motion*(.11f*Pulse+.04f*FeedbackGlow)-.13f*(1-Refill);
-    Model.Core->SetRelativeTransform(FTransform(FRotator(0,-2*Model.Spin,12),
-        FVector(0,0,.23f*Float),FVector(Size)));
-    const float Glow=.75f+Refill*1.44f+.16f*Float+Motion*(Pulse*4+FeedbackGlow*1.7f);
-    if(Model.Charge.IsValid()) Model.Charge->SetScalarParameterValue(TEXT("Glow"),Glow);
-    if(Model.Trim.IsValid()) Model.Trim->SetVectorParameterValue(TEXT("Signal"),Model.LightColor*Glow);
+    // The viewed pawn supplies the item and feedback. Only the local viewer
+    // decides whether it moves, including during a teammate or frag follow.
+    const auto Pose=Model.Motion.Advance(Dt,Fit,GetControlRotation().Yaw,Speed,float(V.Z),
+        GetCharacterMovement()->IsMovingOnGround(),Viewer->bStableView,Viewer->bReduced || Viewer->EffectsPreset==0,
+        Flash,Confirm,Hurt,NextPulse);
+    Model.Body->SetRelativeTransform(Pose.Body);
+    Model.Ring->SetRelativeRotation(Pose.Ring);
+    Model.Core->SetRelativeTransform(Pose.Core);
+    if(Model.Charge.IsValid()) Model.Charge->SetScalarParameterValue(TEXT("Glow"),Pose.Glow);
+    if(Model.Trim.IsValid()) Model.Trim->SetVectorParameterValue(TEXT("Signal"),Model.LightColor*Pose.Glow);
 }
 
 #if WITH_EDITOR
