@@ -106,9 +106,9 @@ Select **FREEZE**, **INSTAFREEZE** or **INSTAGIB** in the Match row. These are o
 
 Freeze Tag and InstaFreeze award one team point for freezing every opponent. **First to three points wins** by default. Choose **Team points to win** in setup to raise the target as high as 30. A host can also use `?Target=5`. Values below three resolve to three. Both modes are untimed and award no individual frags or deaths.
 
-Stand within 180 cm of a frozen teammate with a clear path for two seconds to thaw them. Leaving range cancels progress. A thawed player has one second of protection. InstaFreeze uses a single-hit precision beam. Instagib keeps Deathmatch respawns and scoring.
+Stand within 180 cm of a frozen teammate with a clear path for three seconds to thaw them. Leaving range cancels progress. A thawed player has one second of protection. InstaFreeze uses a single-hit precision beam. Instagib keeps Deathmatch respawns and scoring.
 
-After a point, all players return to their team starts at full health. A two-second countdown precedes the next round. Simultaneous full-team freezes replay with no point. The scoreboard carries over between rounds, and the final frozen opponents remain on display through results. A rematch starts at 0–0.
+After a point, all players return to their team starts at full health. A two-second countdown precedes the next round. Simultaneous full-team freezes replay with no point. The scoreboard carries over between rounds, and the final wipe leads to results. The body and ice burst on a completed thaw and on a team wipe. Enemy fire against a frozen player cannot cause this effect. A rematch starts at 0–0.
 
 ```powershell
 .\Tools\TestLocalSession.ps1 -Stats -Mode FREEZE -Directory

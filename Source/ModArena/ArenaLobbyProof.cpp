@@ -120,7 +120,8 @@ static void Check(AArenaState& S,float Dt)
     case EStage::Direct:
         if(!Mods || P->FrontRow || P->ModIndex!=Index) return Stop(TEXT("preview selection"));
         if(Index%2){
-            if(!ArenaProfileProof::Click(*P,390,200) || !P->bFrontTravel || P->ChoiceMode!=ExpectedMode) return Stop(TEXT("play button"));
+            const bool Twin=Index==5 && !FParse::Param(FCommandLine::Get(),TEXT("SunlockLaunch"));
+            if(!ArenaProfileProof::Click(*P,390,Index==5?(Twin?344:296):200) || !P->bFrontTravel || P->ChoiceMode!=ExpectedMode) return Stop(TEXT("play button"));
             Go(EStage::Live);
         }else Press(EKeys::Enter,EStage::Live);
         break;
@@ -128,6 +129,8 @@ static void Check(AArenaState& S,float Dt)
         if(S.bLobbyOpen || S.Warmup>0 || S.Elapsed<.15f) return;
         if(!S.bFromLobby || S.FreeRun || S.Winner>=0 || G->LobbyMode!=ExpectedMode ||
            S.Playlist!=Modes[Index] || ArenaCatalog::Profile(&S)!=Packs[Index]) return Stop(TEXT("wrong match"));
+        if((Index==3 && S.Layout!="Saltworks") || (Index==5 && S.Layout!=(FParse::Param(FCommandLine::Get(),TEXT("SunlockLaunch"))?TEXT("Sunlock"):TEXT("Cableworks"))))
+            return Stop(TEXT("wrong conversion map"));
         if(Index==7){
             if(G->LobbyProfile!=Id || FModBrowser::NetworkPin(Id)!=Pin || S.Rules.Title!="COMMUNITY_CADENCEDUEL" ||
                S.Rules.Speed!=950 || S.Rules.CatalogMask!=7 || S.Rules.CatalogArt.IsEmpty() ||

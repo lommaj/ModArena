@@ -119,7 +119,7 @@ FTask Objective(const AArenaState& S,const AArenaRunner& Viewer,const AArenaPlay
             const double D=FVector::DistSquared(Ally->GetActorLocation(),Viewer.GetActorLocation());
             if(D<Best){Best=D;Closest=Ally;}
         }
-        if(Closest) return {TEXT("THAW ALLY   /   STAY CLOSE 2s"),Closest->GetActorLocation(),true};
+        if(Closest) return {TEXT("THAW ALLY   /   STAY CLOSE 3s"),Closest->GetActorLocation(),true};
         return {TEXT("FREEZE THE OTHER TEAM")};
     }
     return {};

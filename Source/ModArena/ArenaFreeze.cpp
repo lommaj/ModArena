@@ -2,9 +2,20 @@
 #include "Components/StaticMeshComponent.h"
 #include "Engine/World.h"
 
+// Called only after a completed rescue or a full-team freeze. Keep the
+// original world position for clients even when the round immediately resets.
+void AArenaMode::BreakIce(AArenaRunner* Victim)
+{
+    const FVector Push=Victim->FreezePush.IsNearlyZero()?FVector::ForwardVector:Victim->FreezePush;
+    const int32 IceSeed=(uint32(Victim->Scorecard()->GetPlayerId())*7919u+uint32(++Victim->IceSequence)*3571u)&0x7fffffff;
+    Victim->BreakEffect(Victim->GetActorLocation()+FVector(0,0,11),Push,IceSeed);
+}
+
 void AArenaMode::FreezeRunner(AArenaRunner* Victim,AArenaRunner* Source)
 {
     if(Victim->Frozen) return;
+    Victim->FreezePush=Source?(Victim->GetActorLocation()-Source->GetActorLocation()).GetSafeNormal2D():FVector::ForwardVector;
+    Victim->IceBroken=false;
     Victim->Frozen=true;
     Victim->ThawSeconds=0;
     Victim->Thaw=0;
@@ -42,14 +53,15 @@ void AArenaMode::UpdateFrozen(float Dt)
             }
         }
         P->ThawSeconds=Near?P->ThawSeconds+Dt:0;
-        P->Thaw=uint8(FMath::Clamp(P->ThawSeconds*50.f,0.f,100.f));
-        if(P->ThawSeconds>=2.f) Restored.Add(P);
+        P->Thaw=uint8(FMath::Clamp(P->ThawSeconds*(100.f/3.f),0.f,100.f));
+        if(P->ThawSeconds>=3.f) Restored.Add(P);
     }
     for(auto* P:Restored){
         P->Health=100;
         P->Thaw=0;
         P->ThawSeconds=0;
         P->Shield=1;
+        BreakIce(P);
         P->Frozen=false;
         P->GetCharacterMovement()->SetMovementMode(MOVE_Falling);
         P->RefreshFrost();
@@ -60,15 +72,25 @@ void AArenaMode::UpdateFrozen(float Dt)
     if(!Present[0] || !Present[1] || (Active[0] && Active[1])) return;
     // Resolve after all thaws, once per round, independent of roster order.
     const int Side=Active[0]?0:Active[1]?1:INDEX_NONE;
+    // Send the actual location before a reset can teleport this pawn.
+    // A closeout in a duel also gets a full burst without another shot.
+    for(const auto& P:Players)
+        if(Playing(P) && P->Frozen) BreakIce(P);
     if(Side!=INDEX_NONE){
         for(const auto& P:Players){
             if(!Playing(P) || P->Frozen || P->Scorecard()->Team!=Side) continue;
             ScoreTeam(P);
             break;
         }
-        // Keep the final frozen poses through results. Rematch creates a
-        // fresh world, while earlier rounds keep this roster and score.
-        if(Match->Winner>=0) return;
+        // Keep final elimination state through results.
+        if(Match->Winner>=0){
+            for(auto& P:Players) if(Playing(P) && P->Frozen){
+                P->IceBroken=true;
+                P->RefreshFrost();
+                P->ForceNetUpdate();
+            }
+            return;
+        }
     }
     ++Match->RoundNumber;
     Match->Warmup=2.f;
@@ -76,6 +98,7 @@ void AArenaMode::UpdateFrozen(float Dt)
     for(const auto& P:Players){
         if(!Playing(P)) continue;
         P->Frozen=false;
+        P->IceBroken=false;
         P->Thaw=0;
         P->ThawSeconds=0;
         P->RefreshFrost();
@@ -113,9 +136,9 @@ void AArenaMode::TestIceRound(AArenaRunner* A,AArenaRunner* B,AArenaRunner* C)
     Require(A->Frozen==Match->BeamGame(),TEXT("beam variant"));
     if(!A->Frozen) HurtPlayer(A,100,B);
     HurtPlayer(A,100,B);
-    UpdateFrozen(1);
+    UpdateFrozen(1.5f);
     Require(A->Frozen && A->Thaw==50 && !B->Scorecard()->Frags,TEXT("half thaw"));
-    UpdateFrozen(1);
+    UpdateFrozen(1.5f);
     HurtPlayer(A,100,B);
     Require(!A->Frozen && A->Health==100,TEXT("protected"));
     UpdateFrozen(1.1f);

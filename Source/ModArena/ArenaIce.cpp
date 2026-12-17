@@ -7,6 +7,8 @@
 
 namespace ArenaIce
 {
+void Burst(AArenaRunner& Pawn,const FVector& Center,const FVector& Direction,int32 Seed);
+void Pop(AArenaRunner& Pawn,const FVector& Center,int32 Seed);
 constexpr double Radius=66., HalfHeight=99., CenterZ=11.;
 
 static void VisualOnly(UPrimitiveComponent& C)
@@ -148,16 +150,20 @@ static void Build(AArenaRunner& Pawn)
         Panel({0,0,S*87.},{124,124,11},Haze,1);
     }
     Detail(Pawn,*Pawn.Frost[0],Haze,Alloy);
+
 }
 }
 
 void AArenaRunner::RefreshFrost()
 {
+    const bool Intact=Frozen && !IceBroken;
+    const bool Broken=Frozen && IceBroken;
     if(GetNetMode()==NM_DedicatedServer) return;
     if(Frozen && Frost.IsEmpty()) ArenaIce::Build(*this);
-    for(auto& C:Frost) if(IsValid(C.Get())) C->SetVisibility(Frozen,true);
+    for(auto& C:Frost) if(IsValid(C.Get())) C->SetVisibility(Intact,true);
     // Hold the captured pose. Only undo a pause made here, including round resets.
     if(auto* Body=GetMesh()){
+        Body->SetHiddenInGame(Broken,true);
         static const FName Paused(TEXT("IcePaused"));
         if(Frozen && !Body->bPauseAnims){
             Body->bPauseAnims=true;
@@ -166,4 +172,14 @@ void AArenaRunner::RefreshFrost()
             Body->bPauseAnims=false;
         }
     }
+}
+
+void AArenaRunner::BreakEffect_Implementation(FVector_NetQuantize10 Center,FVector_NetQuantizeNormal Direction,int32 Seed)
+{
+    if(GetNetMode()==NM_DedicatedServer) return;
+    LastIceSeed=Seed;
+    ++LocalShatters;
+    ScatterFrozenBody(Center,Direction,Seed);
+    ArenaIce::Burst(*this,Center,Direction,Seed);
+    ArenaIce::Pop(*this,Center,Seed);
 }

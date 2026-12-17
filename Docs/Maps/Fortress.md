@@ -1,6 +1,11 @@
 # Fortress arenas
 
-The Godot project at revision `eecdc4ba3756df306bc8920bc73aa2d559185012` defines two procedural selectors in `mods/fortress/maps`. Both descriptors have an empty geometry field. Their IDs remain as provenance in the new map data. The dimensions, floor plans, scenery and names here are original. The Unreal maps use the project's existing [surface library](../Art/SurfaceSources.md).
+The Godot project at revision `eecdc4ba3756df306bc8920bc73aa2d559185012` defines two procedural selectors in `mods/fortress/maps`. Both descriptors have an empty geometry field. Their actual layouts are created by scripts. The UE maps retain the IDs as provenance and the distinction between ground and elevated capture. They are independent layouts.
+
+- `src/arena/twofort_builder.gd` builds a canyon with stone fortresses, a moat, a covered timber bridge, upper rooms and skylights. Sunlock uses a dry industrial basin. Its inspection walk does not reproduce the original moat, bridge or fort interiors.
+- `src/arena/arena_builder.gd` builds Twin Forts in `_build_twinforts_layout`. It includes a bridge roof route, gated approaches, upper battlements, ramps, four jump pads and resupply. Cableworks has a playable raised return. Compare each route and resupply location separately before declaring the Godot map complete.
+
+Open **Mods → Squad Fortress → Play Two Forts** for Sunlock or **Play Twin Forts** for Cableworks. The dimensions, floor plans, scenery and names here are original. The Unreal maps use the project's existing [surface library](../Art/SurfaceSources.md).
 
 | UE layout | Legacy source selector | Size | Objective |
 | --- | --- | --- | --- |

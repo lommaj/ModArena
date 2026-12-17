@@ -1,6 +1,6 @@
 # Saltworks
 
-Saltworks is an original 84 × 55 m desert processing yard for Salt Run. Eleven stepped evaporation pans separate a west loading shed from an east dispatch yard. Site A sits in the open beneath the north wall. Site B is sheltered by the eastern cooling hall. A 3.6 m inspection bridge crosses the yard above a north–south cut-through.
+Saltworks is an original 84 × 55 m desert processing yard for Modern Strike (formerly Salt Run). Choose **Mods → Modern Strike → Play now**. [Compare the current hold-site objective with the planned defusal rules](../Rules/ModernStrike.md). Eleven stepped evaporation pans separate a west loading shed from an east dispatch yard. Site A sits in the open beneath the north wall. Site B is sheltered by the eastern cooling hall. A 3.6 m inspection bridge crosses the yard above a north–south cut-through.
 
 ![Scaled overhead plan showing the two courtyards, eleven salt pans, elevated crossing, cooling chambers, both objectives and team starts](Saltworks.svg)
 

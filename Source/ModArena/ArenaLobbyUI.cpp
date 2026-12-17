@@ -23,7 +23,7 @@ enum EAction { Start,Mode,Arena,Profile,Score,Clock,Switches,Mods,Host,Join,Free
     Ready,Port,Connect,Container,Address,Paste,Identity,Alias,Preference,Look,Pick,Enable,Disable,Import,Install,Remove,
     RoomMode,RoomMap,ApplyRoom,CancelRoom,RoomBots,EndMatch,Reopen,RoomProfile,VoteYes=44,VoteNo,Bit=40,Setting=50,
     TurnKit=70,KitView,KitTeam,ApplyKit,DefaultKit,RestoreMod,ReviewPage,RelayCrew,SaltSeries,
-    Controls,SaveBindings,ResetBindings,ShowInactive,RecoverMod,SoloBots,OpenFiles,PickFile,ReadFile,CheckGitHub,PlayPick,BindAction=100 };
+    Controls,SaveBindings,ResetBindings,ShowInactive,RecoverMod,SoloBots,OpenFiles,PickFile,ReadFile,CheckGitHub,PlayPick,PlaySunlock,PlayCableworks,BindAction=100 };
 constexpr float BrowseWidth=64.f;
 constexpr int BindingRows=11;
 constexpr int BindingCount=2*BindingRows;
@@ -74,7 +74,7 @@ constexpr const TCHAR* Info[]={
     TEXT("Every frag counts for your team. Cover your allies."),
     TEXT("Bring their flag home while keeping yours safe."),
     TEXT("Railgun only. Hold aim to zoom. One hit, one frag."),
-    TEXT("Freeze every opponent for a point. Thaw allies in 2s."),
+    TEXT("Freeze every opponent for a point. Thaw allies in 3s."),
     TEXT("One hit freezes. Freeze the whole team for a point."),
     TEXT("Buy for 20s. Toggle aim with the zoom button."),
     TEXT("Surge rifle and double jumps. Hold the high ground."),
@@ -113,6 +113,12 @@ static int MapForMode(int M,int Previous)
 {
     return M==2 || M==8?3:FMath::Min(2,Previous);
 }
+static FString MapLabel(int Index)
+{
+    if(Index==3) return TEXT("Two Forts / Sunlock");
+    if(Index==4) return TEXT("Twin Forts / Cableworks");
+    return Layouts[Index];
+}
 static int PreviewMode(const AArenaRunner* H,const UArenaInstance* G)
 {
     if(H->ModIndex<BundledCount) return FirstMod+H->ModIndex;
@@ -141,7 +147,7 @@ TArray<FOption> Rows(const AArenaRunner* H)
         Add(Start,M>=FirstMod?FString(TEXT("PLAY  "))+FString(Names[M]).ToUpper():StartLabel,TEXT("ENTER"));
         if(M>=FirstMod) Add(Mode,TEXT("Change mod"),Names[M]);
         else Add(Mode,TEXT("Game mode"),Names[M],true);
-        if(M!=6 && M!=7) Add(Arena,TEXT("Arena"),Layouts[H->ChoiceMap],true);
+        if(M!=6 && M!=7) Add(Arena,TEXT("Arena"),MapLabel(H->ChoiceMap),true);
         if(M<3) Add(Profile,TEXT("Rules"),G && !G->LobbyProfile.IsEmpty()?G->LobbyProfile:H->ChoiceRules?FString(TEXT("Orbit")):FString(TEXT("Foundry")),true);
         if(M==4 || M==5) Add(Score,TEXT("Team points to win"),FString::FromInt(H->GoalChoice+3),true);
         else if(M!=6){
@@ -220,7 +226,7 @@ TArray<FOption> Rows(const AArenaRunner* H)
         Add(Ready,H->GetNetMode()==NM_ListenServer?TEXT("START MATCH"):H->Scorecard() && H->Scorecard()->bLobbyReady?TEXT("CANCEL READY"):TEXT("READY UP"),TEXT("ENTER"));
         if(H->GetNetMode()==NM_ListenServer){
             if(M<3) Add(RoomMode,TEXT("Next mode"),Names[M],true);
-            if(M!=6 && M!=7) Add(RoomMap,TEXT("Next arena"),Layouts[H->ChoiceMap],true);
+            if(M!=6 && M!=7) Add(RoomMap,TEXT("Next arena"),MapLabel(H->ChoiceMap),true);
             if(M!=6 && M!=7) Add(ApplyRoom,TEXT("Apply and reopen room"),H->PendingRoomChanges()?TEXT("NEW VOTE"):TEXT("UNCHANGED"));
             if(M==4 || M==5) Add(Score,TEXT("Team points to win"),FString::FromInt(H->GoalChoice+3),true);
             else if(M!=6 && M!=7){
@@ -311,6 +317,10 @@ TArray<FOption> Rows(const AArenaRunner* H)
         }else if(H->ModIndex<BundledCount || !Current.IsEmpty()){
             Add(PlayPick,TEXT("PLAY NOW"),H->ModIndex<BundledCount?FString(Names[FirstMod+H->ModIndex]):Current,true);
             Add(Enable,TEXT("Customize match"),TEXT("SETUP"));
+            if(PreviewMode(H,G)==8){
+                Add(PlaySunlock,TEXT("Play Two Forts"),TEXT("SUNLOCK"));
+                Add(PlayCableworks,TEXT("Play Twin Forts"),TEXT("CABLEWORKS"));
+            }
         }else{
             Add(Pick,TEXT("Browse"),TEXT("Unavailable"),true);
         }
@@ -623,7 +633,7 @@ void AArenaRunner::FrontAction(int Row,int Direction)
         const FString Id=InactiveId(this);
         if(!Id.IsEmpty() && ModBrowser->Reviewable.Contains(Id)) ModBrowser->ReviewInactive(Id);
         FrontRow=0; break;}
-    case PlayPick: case Enable:{
+    case PlaySunlock: case PlayCableworks: case PlayPick: case Enable:{
         const FString Id=Community(this);
         if(ModIndex>=BundledCount && (Id.IsEmpty() || FModBrowser::NetworkPin(Id).IsEmpty())){
             OpenFrontPage(6);
@@ -636,7 +646,8 @@ void AArenaRunner::FrontAction(int Row,int Direction)
         if(SelectedMode!=ChoiceMode || Id!=G->LobbyProfile) SetMode(SelectedMode);
         G->LobbyProfile=ChoiceCommunity=Id;
         OpenFrontPage(0);
-        if(A==PlayPick) LaunchMatch(false);
+        if(A==PlaySunlock || A==PlayCableworks) ChoiceMap=A==PlaySunlock?3:4;
+        if(A!=Enable) LaunchMatch(false);
         break;}
     case Disable: SetMode(0); OpenFrontPage(0); break;
     case Import:{
@@ -939,19 +950,22 @@ void AArenaHUD::DrawLobby(AArenaRunner* H,const AArenaState* S)
     const bool HasRecipe=Session && !Session->LobbyProfile.IsEmpty() && H->ChoiceMode<FirstMod;
     const bool SameSelection=Preview && ModeIndex==H->ChoiceMode &&
         (HasRecipe?Session->LobbyProfile==Community(H):ModeIndex>=FirstMod);
-    const int MapIndex=Preview && !SameSelection?MapForMode(ModeIndex,H->ChoiceMap):H->ChoiceMap;
+    const int Hover=Preview && Options.IsValidIndex(H->FrontRow)?Options[H->FrontRow].Id:INDEX_NONE;
+    const int MapIndex=Hover==PlaySunlock?3:Hover==PlayCableworks?4:
+        Preview && !SameSelection?MapForMode(ModeIndex,H->ChoiceMap):H->ChoiceMap;
     Box(784,181,566,241,FLinearColor(.004f,.011f,.017f,.90f));
     Box(784,181,566,4,Mint);
     const bool Custom=Preview && H->ModIndex>=BundledCount;
     const FString ModeLabel=Custom?Community(H):Active && !Preview && ModeIndex<FirstMod?S->Playlist:FString(Names[ModeIndex]);
     FString Detail=Custom?FString(TEXT("Select this profile to use it in the base game.")):FString(Info[ModeIndex]);
+    if(Preview && ModeIndex==8) Detail=MapIndex==4?TEXT("Twin Forts   /   Capture on the upper deck."):TEXT("Two Forts   /   Capture at your flag stand.");
     if(!Custom && ModeIndex==6 && H->bSaltSeries) Detail=TEXT("First to 3. At 2-2, play to 4.");
     if(Custom && H->ModBrowser) Detail=TEXT("Version ")+H->ModBrowser->Versions.FindRef(Community(H))+TEXT("   /   ")+Names[ModeIndex];
     if(H->FrontPage==0 && HasRecipe) Detail=TEXT("Rules   /   ")+Session->LobbyProfile;
     if(H->FrontPage==4){
         const FString Unit=S->Playlist=="CTF"?TEXT("captures"):S->Rules.Title=="SURGE"?TEXT("points"):TEXT("frags");
         const FString Time=S->TimeLimit?FString::Printf(TEXT("%d:%02d"),S->TimeLimit/60,S->TimeLimit%60):TEXT("Untimed");
-        Detail=S->FreezeGame()?FString::Printf(TEXT("First to %d team points. Thaw in 2s. No clock."),S->Rules.Goal):
+        Detail=S->FreezeGame()?FString::Printf(TEXT("First to %d team points. Thaw in 3s. No clock."),S->Rules.Goal):
             S->Playlist=="SALTRUN"?(S->Rules.Goal>=3?TEXT("First to 3. At 2-2, play to 4."):TEXT("First to 2 rounds. Buy for 20s, then play for 80s.")):
             FString::Printf(TEXT("%s    /    %d %s    /    %s"),*S->Rules.Title,S->Rules.Goal,*Unit,*Time);
     }
@@ -1001,9 +1015,17 @@ void AArenaHUD::DrawLobby(AArenaRunner* H,const AArenaState* S)
         const FString Current=HasRecipe?Session->LobbyProfile:
             H->ChoiceMode>=FirstMod?FString(Names[H->ChoiceMode]):FString(TEXT("Base game"));
         Line(TEXT("Active in setup   /   ")+Current,0,Mint);
-        Line(Preview?TEXT("Play now starts a solo match. Customize to host."):TEXT("Review the profile before installing it."),1,White);
-        Line(H->ModBrowser && H->ModBrowser->GitHubSources.Contains(Community(H))?
-            TEXT("GitHub updates require a separate review."):TEXT("Add mods from local files, public GitHub links or JSON."),2,Muted);
+        if(Preview && ModeIndex==8){
+            Line(TEXT("Choose a fort on the left to play with bots."),1,White);
+            Line(TEXT("Customize match to host or change teams."),2,Muted);
+        }else if(Preview && ModeIndex==6){
+            Line(TEXT("Saltworks   /   Desert yard with two sites"),1,White);
+            Line(TEXT("Hold A or B for 5s or eliminate the defenders."),2,Muted);
+        }else{
+            Line(Preview?TEXT("Play now starts a solo match. Customize to host."):TEXT("Review the profile before installing it."),1,White);
+            Line(H->ModBrowser && H->ModBrowser->GitHubSources.Contains(Community(H))?
+                TEXT("GitHub updates require a separate review."):TEXT("Add mods from local files, public GitHub links or JSON."),2,Muted);
+        }
         if(H->ModBrowser){
             FString T=H->ModBrowser->Message;
             for(int I=0;I<3 && !T.IsEmpty();++I){Line(T.Left(53),3+I,Gold); T.RightChopInline(FMath::Min(53,T.Len()));}

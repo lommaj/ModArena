@@ -275,6 +275,14 @@ public:
     void UpdateRespawnView(APlayerController* PC,const AArenaState* State);
     virtual void CalcCamera(float DeltaTime,FMinimalViewInfo& OutResult) override;
     UPROPERTY(ReplicatedUsing=RefreshFrost) bool Frozen=false;
+    UPROPERTY(ReplicatedUsing=RefreshFrost) bool IceBroken=false;
+    FVector FreezePush=FVector::ZeroVector;
+    int32 IceSequence=0;
+    int32 LastIceSeed=0;
+    int32 LocalShatters=0;
+    TWeakObjectPtr<AImpactRig> LastIceRig;
+    UFUNCTION(NetMulticast,Reliable) void BreakEffect(FVector_NetQuantize10 Center,FVector_NetQuantizeNormal Direction,int32 Seed);
+    void ScatterFrozenBody(const FVector& Center,const FVector& Direction,int32 Seed);
     UPROPERTY(Replicated) uint8 Thaw=0;
     float ThawSeconds=0, Shield=0;
     // Authority tests the actual timers. The compact replicated value is HUD-only.
@@ -471,6 +479,7 @@ public:
     void UpdateTeamBots(float Dt);
     TSharedPtr<struct FArenaTeamBotSession> TeamBots;
     void FreezeRunner(AArenaRunner* Victim,AArenaRunner* Source);
+    void BreakIce(AArenaRunner* Victim);
     void UpdateFrozen(float Dt);
     void TestIceRound(AArenaRunner* A,AArenaRunner* B,AArenaRunner* C);
     void UpdateObjectives(float Dt);

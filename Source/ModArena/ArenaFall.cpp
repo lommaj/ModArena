@@ -336,6 +336,63 @@ void AArenaRunner::EndPlay(const EEndPlayReason::Type Reason)
     Super::EndPlay(Reason);
 }
 
+static void CopyArenaPose(AArenaRunner& Pawn,AImpactRig& RigRef,const AArenaPlayer& CardRef,const FVector& Location)
+{
+    auto* Rig=&RigRef;
+    auto* Card=&CardRef;
+    auto* Mesh=Pawn.GetMesh();
+    auto Pose=Mesh->GetComponentTransform();
+    Pose.AddToTranslation(Location-Pawn.GetActorLocation());
+    Rig->Origin=Pose.GetLocation();
+    Rig->bRelay=false;
+    Rig->Rebuild();
+    auto* Body=Rig->Body.Get();
+    ArenaOpponent::Dress(Body,Card->RookStyle>=0?Card->RookStyle:Card->GetPlayerId(),Card->Team,true);
+    Body->SetWorldTransform(Pose,false,nullptr,ETeleportType::TeleportPhysics);
+    Body->SetCanEverAffectNavigation(false);
+    Body->SetGenerateOverlapEvents(false);
+    Body->SetCollisionResponseToAllChannels(ECR_Ignore);
+    Body->SetCollisionResponseToChannel(ECC_WorldStatic,ECR_Block);
+    Body->SetCollisionResponseToChannel(ECC_WorldDynamic,ECR_Block);
+    if(auto* Animation=Mesh->GetSingleNodeInstance()){
+        if(auto* Clip=Animation->GetCurrentAsset()){
+            Body->PlayAnimation(Clip,true);
+            Body->SetPosition(Mesh->GetPosition(),false);
+        }
+    }
+    Body->TickAnimation(0,false);
+    Body->RefreshBoneTransforms();
+}
+
+void AArenaRunner::ScatterFrozenBody(const FVector& Center,const FVector& Direction,int32 Seed)
+{
+    auto* Card=Scorecard();
+    if(!Card || !GetMesh()) return;
+    auto* Rig=GetWorld()->SpawnActor<AImpactRig>();
+    if(!Rig) return;
+    LastIceRig=Rig;
+    // Independent of the possessed pawn. An immediate round reset can move
+    // that pawn across the arena while the fragments are still airborne.
+    Rig->SetLifeSpan(6.f);
+    CopyArenaPose(*this,*Rig,*Card,Center-FVector(0,0,11));
+    FArenaWounds Wipe;
+    Wipe.Energy=3;
+    Wipe.Region=ArenaTrauma::Core;
+    FVector Push=Direction.GetSafeNormal2D();
+    if(Push.IsNearlyZero()) Push=FVector::ForwardVector;
+    ArenaTrauma::PresentBurst(Rig,ArenaTrauma::Viewer(this),Wipe,Push,uint32(Seed),2.6f);
+    FRandomStream Scatter(Seed);
+    const double Offset=Scatter.FRandRange(-PI,PI);
+    int32 I=0;
+    for(auto& Limb:Rig->Flying){
+        const double Angle=Offset+I++*2.399963;
+        const FVector Radial(FMath::Cos(Angle),FMath::Sin(Angle),0);
+        Limb.Launch(Push*245.+Radial*Scatter.FRandRange(460.f,825.f)+
+            FVector(0,0,Scatter.FRandRange(370.f,740.f)),Scatter.VRand()*15.);
+    }
+    Rig->Collapse(Push*480.+FVector(0,0,440));
+}
+
 void AArenaRunner::UpdateFall(const AArenaState* State)
 {
     // The runner remains possessed. Never turn its movement or hit capsule into
@@ -366,26 +423,7 @@ void AArenaRunner::UpdateFall(const AArenaState* State)
     if(!Rig) return;
     PresentedFall=FallExpires;
     FallRig=Rig;
-    Rig->Origin=GetMesh()->GetComponentLocation();
-    Rig->bRelay=false;
-    Rig->Rebuild();
-    auto* Body=Rig->Body.Get();
-    ArenaOpponent::Dress(Body,Card->RookStyle>=0?Card->RookStyle:Card->GetPlayerId(),Card->Team,true);
-    Body->SetWorldTransform(GetMesh()->GetComponentTransform(),false,nullptr,ETeleportType::TeleportPhysics);
-    Body->SetCanEverAffectNavigation(false);
-    Body->SetGenerateOverlapEvents(false);
-    Body->SetCollisionResponseToAllChannels(ECR_Ignore);
-    Body->SetCollisionResponseToChannel(ECC_WorldStatic,ECR_Block);
-    Body->SetCollisionResponseToChannel(ECC_WorldDynamic,ECR_Block);
-    if(auto* Animation=GetMesh()->GetSingleNodeInstance()){
-        if(auto* Clip=Animation->GetCurrentAsset()){
-            Body->PlayAnimation(Clip,true);
-            Body->SetPosition(GetMesh()->GetPosition(),false);
-        }
-    }
-    Body->TickAnimation(0,false);
-    Body->RefreshBoneTransforms();
-
+    CopyArenaPose(*this,*Rig,*Card,GetActorLocation());
     const uint32 Seed=uint32(Card->GetPlayerId())*7919u+uint32(FallExpires*100.);
     const FVector Push=FallDirection.IsNearlyZero()?-GetActorForwardVector():FVector(FallDirection);
     const bool Strong=Wounds.Energy>=2;

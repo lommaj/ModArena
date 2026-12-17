@@ -291,7 +291,7 @@ function Confirm-IceRoom([string]$Mode,[string]$Dir){
            ($score.actor -join ',') -ne "$a,$a,$a,$c,$b,$a,$c,$b,$a,$c,$b,$b" -or
            ($score.value -join ',') -ne '0,0,0,0,1,0,0,2,0,0,3,3' -or
            $score[7].ms-$score[4].ms -lt 990 -or $score[10].ms-$score[7].ms -lt 990 -or
-           $score[1].ms-$score[0].ms -lt 2000 -or $score[2].ms-$score[1].ms -lt 990){
+           $score[1].ms-$score[0].ms -lt 3000 -or $score[2].ms-$score[1].ms -lt 990){
             throw "Invalid server freeze, rescue or scoring in $stream"
         }
     }

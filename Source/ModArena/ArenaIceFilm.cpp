@@ -2,6 +2,9 @@
 
 #if WITH_EDITOR
 #include "ArenaTeamBots.h"
+#include "GoreLab.h"
+#include "EngineUtils.h"
+namespace ArenaIce { bool WritePop(const FString& Path,int32 Seed); }
 #include "Camera/CameraActor.h"
 #include "Camera/CameraComponent.h"
 #include "Components/SkeletalMeshComponent.h"
@@ -21,7 +24,7 @@
 namespace ArenaIceFilm
 {
 // Staged participants and camera only. Contact, immobilization, visibility,
-// ally proximity, the two-second thaw and return to movement use game code.
+// ally proximity, the three-second thaw and return to movement use game code.
 struct FTake
 {
     FDelegateHandle Tick;
@@ -30,7 +33,7 @@ struct FTake
     FString Folder;
     int32 Step=-100,PeakThaw=0,Thawed=0;
     bool Done=false;
-    static constexpr int32 Contact=60,Approach=180,End=420;
+    static constexpr int32 Contact=60,Approach=115,End=420;
 
     void Stop(const TCHAR* Error=nullptr)
     {
@@ -94,7 +97,7 @@ struct FTake
            !Body->IsVisible() || P.IsHidden() || bool(Body->bPauseAnims)!=P.Frozen || P.Frost.Num()!=9) return false;
         for(const auto& C:P.Frost){
             if(!IsValid(C.Get()) || !C->IsRegistered() || C->GetOwner()!=&P || C->GetAttachParent()!=P.GetRootComponent() ||
-               C->IsVisible()!=P.Frozen || C->GetCollisionEnabled()!=ECollisionEnabled::NoCollision ||
+               C->IsVisible()!=(P.Frozen && !P.IceBroken) || C->GetCollisionEnabled()!=ECollisionEnabled::NoCollision ||
                !C->GetMaterial(0) || C->GetMaterial(0)->GetBlendMode()!=BLEND_Translucent) return false;
         }
         auto* Core=P.Frost[0].Get();
@@ -104,7 +107,7 @@ struct FTake
         for(USceneComponent* C:Core->GetAttachChildren()){
             auto* Detail=Cast<UProceduralMeshComponent>(C);
             if(!Detail || !Detail->ComponentHasTag(TEXT("IceDetail"))) continue;
-            if(!Detail->IsRegistered() || Detail->IsVisible()!=P.Frozen || Detail->GetOwner()!=&P ||
+            if(!Detail->IsRegistered() || Detail->IsVisible()!=(P.Frozen && !P.IceBroken) || Detail->GetOwner()!=&P ||
                Detail->GetNumSections()!=2 || Detail->GetCollisionEnabled()!=ECollisionEnabled::NoCollision ||
                !Detail->bOwnerNoSee) return false;
             ++Count;
@@ -132,15 +135,30 @@ struct FTake
         const double T=FMath::SmoothStep(0.,double(End),double(Step));
         const double Follow=FMath::SmoothStep(166.,258.,double(Step));
         const double Angle=FMath::DegreesToRadians(36.-60.*T);
-        const double Distance=580.-50.*FMath::Sin(T*PI)+55.*Follow;
+        const double Open=FMath::SmoothStep(252.,318.,double(Step));
+        const double Distance=580.-50.*FMath::Sin(T*PI)+55.*Follow+Open*180.;
         const FVector Focus=Center+FVector(0,Follow*60.,0);
         const FVector Eye=Focus+FVector(-Distance*FMath::Cos(Angle),Distance*FMath::Sin(Angle),42.+53.*T);
         Cam->SetActorLocationAndRotation(Eye,(Focus-Eye).Rotation());
         if(Step==Contact){
             if(P->Frozen || P->ProtectedNow() || !P->Frost.IsEmpty()) return Stop(TEXT("unexpected start state"));
             PC->SetControlRotation((P->GetActorLocation()+FVector(0,0,16)-Hero->Eyes->GetComponentLocation()).Rotation());
-            Mode->Pulse(Hero,!S->BeamGame());
+            for(int I=0;I<(S->BeamGame()?1:3);++I) Mode->Pulse(Hero,false);
             if(!P->Frozen) return Stop(TEXT("contact"));
+        }
+        if(Step==180){
+            PC->SetControlRotation((P->GetActorLocation()-Hero->Eyes->GetComponentLocation()).Rotation());
+            Mode->Pulse(Hero,false);
+            if(!P->Frozen || P->LocalShatters) return Stop(TEXT("enemy shot broke ice"));
+        }
+        if(Thawed && Step==Thawed+6){
+            int32 Moving=0;
+            for(TActorIterator<AActor> It(World);It;++It) if(It->ActorHasTag(TEXT("IceBurst"))){
+                TInlineComponentArray<UProceduralMeshComponent*> Parts(*It);
+                for(auto* Part:Parts) if(Part->IsSimulatingPhysics() && Part->GetPhysicsLinearVelocity().Size()>80.)
+                    ++Moving;
+            }
+            if(Moving<25) return Stop(TEXT("missing moving ice"));
         }
         if(Step>=Contact){
             if(!Check(*P)) return Stop(TEXT("Rook pose, ice, material, ownership or cleanup"));
@@ -148,8 +166,12 @@ struct FTake
                 if(Thawed) return Stop(TEXT("unexpected refreeze"));
                 PeakThaw=FMath::Max(PeakThaw,int32(P->Thaw));
             }else if(!Thawed){
-                if(PeakThaw<95 || P->Thaw!=0 || P->Health!=100 || Step<Approach+119 ||
+                if(PeakThaw<95 || P->Thaw!=0 || P->Health!=100 || Step<Approach+179 ||
                    P->GetCharacterMovement()->MovementMode==MOVE_None) return Stop(TEXT("invalid thaw"));
+                auto* Rig=P->LastIceRig.Get();
+                if(!Rig || Rig->Flying.Num()<5 || Rig->SoftPieces.Num()<14 || P->LocalShatters!=1)
+                    return Stop(TEXT("missing thaw shatter or dismemberment"));
+                if(!ArenaIce::WritePop(Folder/TEXT("Break.wav"),P->LastIceSeed)) return Stop(TEXT("missing audio"));
                 Thawed=Step;
             }
         }
@@ -168,8 +190,11 @@ struct FTake
         }
         if(Step==End+3){
             if(!Thawed || P->GetActorLocation().Y>-10.) return Stop(TEXT("missing thaw or movement"));
-            const FString Result=FString::Printf(TEXT("%s Foundry frames=210 panels=9 thaw=%d peak=%d resumed=1"),
+            if(P->LocalShatters!=1 || P->IceBroken || P->GetMesh()->bHiddenInGame)
+                return Stop(TEXT("broken player did not recover"));
+            FString Result=FString::Printf(TEXT("%s Foundry frames=210 panels=9 thaw=%d peak=%d resumed=1"),
                 *S->Playlist,Thawed,PeakThaw);
+            Result+=TEXT(" shatter=thaw");
             UE_LOG(LogTemp,Display,TEXT("ICEFILM %s"),*Result);
             if(!FFileHelper::SaveStringToFile(Result,*(Folder/TEXT("Complete.txt")),FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM))
                 return Stop(TEXT("completion marker"));

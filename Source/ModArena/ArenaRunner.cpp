@@ -210,6 +210,7 @@ void AArenaRunner::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLife
     DOREPLIFETIME(AArenaRunner,Wounds);
     DOREPLIFETIME_CONDITION(AArenaRunner,RespawnFocus,COND_OwnerOnly);
     DOREPLIFETIME(AArenaRunner,Frozen);
+    DOREPLIFETIME(AArenaRunner,IceBroken);
     DOREPLIFETIME(AArenaRunner,Thaw);
     DOREPLIFETIME(AArenaRunner,ProtectionTenths);
 }

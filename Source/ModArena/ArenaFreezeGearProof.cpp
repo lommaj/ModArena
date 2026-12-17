@@ -99,7 +99,7 @@ struct FPresentation
         TSet<UStaticMeshComponent*> Unique;
         for(auto& Shard:P.Frost){
             if(!IsValid(Shard.Get()) || !Shard->IsRegistered() || Shard->GetAttachParent()!=P.GetRootComponent() ||
-               Shard->GetCollisionEnabled()!=ECollisionEnabled::NoCollision || Shard->IsVisible()!=P.Frozen ||
+               Shard->GetCollisionEnabled()!=ECollisionEnabled::NoCollision || Shard->IsVisible()!=(P.Frozen && !P.IceBroken) ||
                Shard->bOwnerNoSee || Shard->bOnlyOwnerSee || Unique.Contains(Shard.Get())) return TEXT("ice attachment");
             Unique.Add(Shard.Get());
             Seen.AddUnique(Shard.Get());
@@ -370,6 +370,10 @@ struct FProof
         }
         if(Step==Frozen){
             if(Mode && Released(TEXT("frozen"))){
+                // A direct enemy shot on a frozen victim must have no effect.
+                B->GetController()->SetControlRotation((A->GetActorLocation()-B->Eyes->GetComponentLocation()).Rotation());
+                Mode->Pulse(B,false);
+                if(!A->Frozen || A->IceBroken || A->IceSequence) return Fail(TEXT("enemy shattered frozen player"));
                 C->SetActorLocation(A->GetActorLocation()+FVector(0,120,0));
                 Step=Rescuing;
             }else if(!Mode && A->Thaw>0) Step=Rescuing;
@@ -378,10 +382,13 @@ struct FProof
         if(Step==Rescuing){
             if(!A->Frozen || A->Health) return Fail(TEXT("skipped thaw progress"));
             if(A->Thaw<20 || A->Thaw>90) return;
+            if(A->IceBroken || A->LocalShatters || A->IceSequence) return Fail(TEXT("premature shatter"));
             return Record(TEXT("rescue"),Thawed,true);
         }
         if(Step==Thawed){
             if(!Clean || (Stable+=Dt)<.25f) return;
+            if(A->IceBroken || (Mode?A->IceSequence!=1:A->LocalShatters!=1 || A->GetMesh()->bHiddenInGame))
+                return Fail(TEXT("missing thaw burst or restored player"));
             return Record(TEXT("thawed"),Finished,true);
         }
         if(S.Winner<0 && S.RoundNumber>LastBreak){
@@ -401,6 +408,9 @@ struct FProof
         if(S.Winner<0 || !A->Frozen || !C->Frozen || (Me && !Me->bResultsFocus) || (Stable+=Dt)<.25f) return;
         if(S.Winner!=1 || S.TeamScores!=FIntPoint(0,3) || LastBreak!=3 || B->Frozen || A->Health || C->Health)
             return Fail(TEXT("incorrect results"));
+        if(!A->IceBroken || !C->IceBroken ||
+           A->LocalShatters!=(Mode?0:4) || C->LocalShatters!=(Mode?0:3) || B->LocalShatters)
+            return Fail(TEXT("duplicate or missing shatter"));
         Record(TEXT("results"),Travel,false);
     }
 };
