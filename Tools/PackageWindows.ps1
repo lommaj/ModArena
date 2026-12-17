@@ -2,7 +2,7 @@
 [CmdletBinding()]
 param(
     [string]$EngineRoot="$HOME\Epic Games\UE_5.9",
-    [string]$OutputRoot="$HOME\ArenaPackages",
+    [string]$OutputRoot='D:\MA\ArenaPackages',
     [string]$Resume,
     [string]$Refresh,
     [switch]$SkipTests, # Retained for existing build commands.

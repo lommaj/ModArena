@@ -1,8 +1,9 @@
 #requires -Version 7.4
-param([string]$EngineRoot="$HOME\Epic Games\UE_5.9",[string]$Resume)
+param([string]$EngineRoot="$HOME\Epic Games\UE_5.9",[string]$Resume,
+      [string]$OutputRoot='D:\MA\ArenaPackages')
 $ErrorActionPreference='Stop'
 $root=Split-Path $PSScriptRoot -Parent
-$job=if($Resume){(Resolve-Path -LiteralPath $Resume).Path}else{"$HOME\ArenaPackages\Creator-$(Get-Date -Format 'yyyyMMdd-HHmmss')"}
+$job=if($Resume){(Resolve-Path -LiteralPath $Resume).Path}else{Join-Path ([IO.Path]::GetFullPath($OutputRoot,$PWD.Path)) "Creator-$(Get-Date -Format 'yyyyMMdd-HHmmss')"}
 $test="$job\Project"
 if(!$Resume){
     New-Item -ItemType Directory -Path $test |Out-Null

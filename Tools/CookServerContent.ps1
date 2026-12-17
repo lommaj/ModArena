@@ -1,11 +1,12 @@
 #requires -Version 7.4
 # Prepare a separate content cook so it cannot replace the active editor or server output.
 [CmdletBinding()]
-param([Parameter(Mandatory)][string]$Snapshot,[string]$EngineRoot="$HOME\Epic Games\UE_5.9",[string]$Resume)
+param([Parameter(Mandatory)][string]$Snapshot,[string]$EngineRoot="$HOME\Epic Games\UE_5.9",[string]$Resume,
+      [string]$OutputRoot='D:\MA\ArenaPackages')
 $ErrorActionPreference='Stop'
 $source=(Resolve-Path -LiteralPath $Snapshot).Path
 if(!(Test-Path "$source\inputs.txt") -or !(Test-Path "$source\Source\ModArenaServer.Target.cs")){throw 'Expected a source build snapshot'}
-$job=if($Resume){(Resolve-Path -LiteralPath $Resume).Path}else{"$HOME\ArenaPackages\CookServer-$(Get-Date -Format 'yyyyMMdd-HHmmss')"}
+$job=if($Resume){(Resolve-Path -LiteralPath $Resume).Path}else{Join-Path ([IO.Path]::GetFullPath($OutputRoot,$PWD.Path)) "CookServer-$(Get-Date -Format 'yyyyMMdd-HHmmss')"}
 if(!$Resume){
     New-Item -ItemType Directory -Path "$job\Project" | Out-Null
     foreach($part in 'Config','Source','Content','Mods','ModArena.uproject','inputs.txt'){
