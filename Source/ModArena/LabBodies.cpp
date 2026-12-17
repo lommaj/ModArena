@@ -3,6 +3,12 @@
 #include "Components/SkeletalMeshComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
+#include "GameFramework/Pawn.h"
+
+namespace
+{
+constexpr int32 MaxLandingHits=36;
+}
 
 FVector AImpactRig::FMotion::JointPosition() const
 {
@@ -42,6 +48,10 @@ void AImpactRig::SimulatePart(FMotion& M)
     C->SetAngularDamping(.6f);
     C->SetUseCCD(true);
     C->SetCollisionResponseToChannel(ECC_Pawn,ECR_Ignore);
+    if(!LabMode && GetNetMode()!=NM_DedicatedServer && LimbBloodHits<MaxLandingHits){
+        C->SetNotifyRigidBodyCollision(true);
+        C->OnComponentHit.AddDynamic(this,&AImpactRig::LimbContact);
+    }
     C->SetMaxDepenetrationVelocity(NAME_None,90.f);
     C->RegisterComponent();
     const bool Large=M.Part->IsA<ULabFragment>();
@@ -51,6 +61,47 @@ void AImpactRig::SimulatePart(FMotion& M)
     M.Rigid=C;
     C->SetSimulatePhysics(true);
     M.Launch(M.Velocity,FVector(M.Velocity.Y>=0?4.5:-4.5,1.6,-1.2));
+}
+
+void AImpactRig::LimbContact(UPrimitiveComponent* Part,AActor* OtherActor,UPrimitiveComponent* Other,
+    FVector Impulse,const FHitResult& Hit)
+{
+    if(LabMode || GetNetMode()==NM_DedicatedServer || !IsValid(Part) || !IsValid(Other) ||
+       !IsValid(OtherActor) || OtherActor==this || Other->IsSimulatingPhysics()) return;
+    if(LimbBloodHits>=MaxLandingHits){
+        Part->SetNotifyRigidBodyCollision(false);
+        return;
+    }
+    const auto Channel=Other->GetCollisionObjectType();
+    if(Channel!=ECC_WorldStatic && Channel!=ECC_WorldDynamic) return;
+    for(auto* Parent=OtherActor;Parent;Parent=Parent->GetAttachParentActor())
+        if(Parent->IsA<APawn>() || Parent->IsA<AImpactRig>()) return;
+
+    for(auto& Piece:Flying){
+        if(Piece.Rigid.Get()!=Part) continue;
+        if(Piece.bBloodMarked || !Piece.Part.IsValid()) return;
+        const FVector N=Hit.ImpactNormal.GetSafeNormal();
+        if(N.IsNearlyZero()) return;
+        const double Speed=FMath::Max(FMath::Abs(Piece.Velocity|N),
+            FMath::Abs(Impulse|N)/FMath::Max(.01f,Part->GetMass()));
+        if(Speed<85.) return;
+        // Resolve the solver contact back onto this exact receiver. A near
+        // edge, corner or thin wall must never paint the floor behind it.
+        FHitResult Surface;
+        const FVector P=Hit.ImpactPoint;
+        FCollisionQueryParams Query(SCENE_QUERY_STAT(ArenaLimbLanding),false);
+        if(!Other->LineTraceComponent(Surface,P+N*8.,P-N*8.,Query) || Surface.bStartPenetrating) return;
+        const bool Large=Piece.Part->IsA<ULabFragment>();
+        const float Width=FMath::Clamp(float(Piece.Radius*2.+Speed*.035)+(Large?15.f:0.f),
+            Large?31.f:13.f,Large?56.f:30.f);
+        if(LandingMarks()->SurfaceMark(Surface,Piece.Velocity,Width,false)){
+            Piece.bBloodMarked=true;
+            ++LimbBloodHits;
+            if(!Large) ++GibBloodHits;
+            Part->SetNotifyRigidBodyCollision(false);
+        }
+        return;
+    }
 }
 
 FName AImpactRig::NearCaseArm() const

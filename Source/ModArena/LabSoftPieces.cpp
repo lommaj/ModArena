@@ -20,6 +20,7 @@ void AImpactRig::ResetSoftPieces()
     SoftMeshes.Reset();
     SoftPieces.Reset();
     SoftCursor=0;
+    SoftBloodHits=0;
     SoftRemainder=0;
 }
 
@@ -49,6 +50,19 @@ void AImpactRig::ResolveArenaContacts(FSoftPiece& Piece,const FVector* Start)
         if(Point.Equals(Start[J],.001)) continue;
         FHitResult Hit;
         if(!GetWorld()->SweepSingleByObjectType(Hit,Start[J],Point,FQuat::Identity,WorldGeometry,Sphere,Params)) continue;
+        // The age-zero sweep only fits the freshly generated chain into the
+        // level. Measure incoming speed over one Verlet step, independent of
+        // the number of steps this frame. Resting contacts only correct pose.
+        const FVector Velocity=(Point-Old)/LabSoft::Step;
+        const double SpeedIntoSurface=-(Velocity|Hit.ImpactNormal);
+        if(!Piece.bBloodMarked && Piece.Age>0 && Hit.IsValidBlockingHit() && SpeedIntoSurface>35. &&
+           Hit.GetComponent() && !Hit.GetComponent()->IsSimulatingPhysics() && GetNetMode()!=NM_DedicatedServer){
+            const float Width=FMath::Clamp(Piece.Radius*4.f+float(SpeedIntoSurface)*.042f,14.f,48.f);
+            if(auto* Marks=LandingMarks(); Marks && Marks->SurfaceMark(Hit,Velocity,Width,false)){
+                Piece.bBloodMarked=true;
+                ++SoftBloodHits;
+            }
+        }
         const FVector Tangent=FVector::VectorPlaneProject(Point-Old,Hit.Normal);
         Point=Hit.Location+Hit.Normal*(Hit.PenetrationDepth+.035);
         Old=Point-Tangent*.73;
@@ -82,6 +96,7 @@ void AImpactRig::ExtraFragments(FVector At,USceneComponent* Root,uint32 Seed,int
         }
         auto& P=SoftPieces[Slot];
         P.Active=true;
+        P.bBloodMarked=false;
         P.Age=0;
         P.Kind=I%4;
         P.Anchor=I==0?Root:nullptr;
@@ -297,20 +312,37 @@ void AImpactRig::TestSoftPieces()
     Sample->Model=Model;
     Sample->Rebuild();
     if(!Sample->PresentElimination(6601u) || Sample->PresentElimination(6601u) ||
-        Sample->SoftPieces.Num()!=14 || Sample->Health!=100 || Sample->Hits || Sample->Fallen)
+        Sample->SoftPieces.Num()!=14 || Sample->Health!=100 || Sample->Hits || Sample->Fallen ||
+        Sample->SoftBloodHits || !Sample->Stains.IsEmpty())
         UE_LOG(LogTemp,Error,TEXT("LAB arena elimination isolation failed"));
     for(int Frame=0;Frame<90;++Frame) Sample->Advance(1.f/60);
-    int32 Supported=0;
+    int32 Supported=0,Marked=0,OnDeck=0;
     for(const auto& Piece:Sample->SoftPieces){
+        if(Piece.bBloodMarked) ++Marked;
         for(const auto& Node:Piece.Position)
             if(Node.Z>=88 && Node.Z<=94) ++Supported;
     }
     if(Supported<Links) UE_LOG(LogTemp,Error,TEXT("LAB arena raised support failed"));
+    for(const auto& Mark:Sample->Stains){
+        if(Mark->GetAttachParent()==Deck && Mark->GetUpVector().Z>.99 &&
+           FMath::IsNearlyEqual(Mark->GetComponentLocation().Z,88.12,.1)) ++OnDeck;
+    }
+    if(!OnDeck || Sample->SoftBloodHits!=Marked || Sample->Stains.Num()!=Marked)
+        UE_LOG(LogTemp,Error,TEXT("LAB arena soft landing failed hits=%d marked=%d deck=%d"),Sample->SoftBloodHits,Marked,OnDeck);
+    for(int Frame=0;Frame<60;++Frame) Sample->Advance(1.f/60);
+    int32 Settled=0;
+    for(const auto& Piece:Sample->SoftPieces) if(Piece.bBloodMarked) ++Settled;
+    if(Settled<Marked || Sample->SoftBloodHits!=Settled || Sample->Stains.Num()!=Settled)
+        UE_LOG(LogTemp,Error,TEXT("LAB arena soft repeated landing failed"));
+    UE_LOG(LogTemp,Display,TEXT("LAB arena soft landing hits=%d deck=%d"),Marked,OnDeck);
     if(Sample->PresentElimination(6601u) || Sample->SoftMeshes.Num()!=14)
         UE_LOG(LogTemp,Error,TEXT("LAB repeated snapshot changed elimination"));
+    Sample->ExtraFragments({0,370,88},nullptr,6603u,SoftLimit);
+    if(Sample->SoftBloodHits!=Settled || Sample->SoftPieces.ContainsByPredicate([](const FSoftPiece& P){return P.bBloodMarked;}))
+        UE_LOG(LogTemp,Error,TEXT("LAB arena soft reused slot or spawn contact failed"));
     Sample->Rebuild();
     if(!Sample->PresentElimination(6602u,SoftLimit) || Sample->SoftMeshes.Num()!=SoftLimit ||
-        Sample->LooseCount() || Sample->Health!=100)
+        Sample->LooseCount() || Sample->Health!=100 || Sample->SoftBloodHits || !Sample->Stains.IsEmpty())
         UE_LOG(LogTemp,Error,TEXT("LAB arena repeat life failed"));
     Sample->Rebuild();
     if(!Sample->SoftMeshes.IsEmpty() || Sample->bEliminationPresented)

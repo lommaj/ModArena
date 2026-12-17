@@ -233,6 +233,7 @@ struct FProof
     float Age=0,Stable=0,Arrival=0;
     bool Voted=false;
     int32 LastBreak=1;
+    FVector IceLocation=FVector::ZeroVector;
 
     bool Released(const TCHAR* Phase) const
     {
@@ -366,6 +367,7 @@ struct FProof
             }
             if(!A->Frozen || A->Health || (Stable+=Dt)<.25f) return;
             if(B->Frozen || C->Frozen || A->Thaw) return Fail(TEXT("early thaw"));
+            IceLocation=A->GetActorLocation();
             return Record(TEXT("frozen"),Frozen,true);
         }
         if(Step==Frozen){
@@ -389,6 +391,11 @@ struct FProof
             if(!Clean || (Stable+=Dt)<.25f) return;
             if(A->IceBroken || (Mode?A->IceSequence!=1:A->LocalShatters!=1 || A->GetMesh()->bHiddenInGame))
                 return Fail(TEXT("missing thaw burst or restored player"));
+            const FVector Spot=A->GetActorLocation();
+            if(Spot.X>=0 || FVector::Dist2D(Spot,IceLocation)<499. ||
+                FVector::Dist2D(Spot,C->GetActorLocation())<109. || FVector::Dist2D(Spot,B->GetActorLocation())<109.)
+                return Fail(TEXT("missing distant thaw respawn"));
+            UE_LOG(LogTemp,Display,TEXT("ICEGEAR respawn role=%d x=%.0f y=%.0f distance=%.0f"),Role,Spot.X,Spot.Y,FVector::Dist2D(Spot,IceLocation));
             return Record(TEXT("thawed"),Finished,true);
         }
         if(S.Winner<0 && S.RoundNumber>LastBreak){

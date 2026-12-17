@@ -170,6 +170,7 @@ void AImpactRig::Rebuild()
     Health=100; Embedded=LooseHits=0; Blasted=false;
     Timber.Reset(); Cover.Reset(); BrokenPlanks=0;
     Flying.Reset(); Cases.Reset(); CaseContacts=LimbContacts=0;
+    LimbBloodHits=GibBloodHits=0;
     Leaks.Reset();
     ResetSurfaces();
     ResetSoftPieces();
@@ -323,6 +324,9 @@ void AImpactRig::Advance(float Delta)
         auto* Rigid=M.Rigid.Get();
         if(!Rigid){ Flying.RemoveAtSwap(i); continue; }
         M.Age+=Delta;
+        // Save the incoming velocity. Chaos reports contacts after applying
+        // its collision impulse, when the body may already be rebounding.
+        if(!LabMode && !M.bBloodMarked) M.Velocity=Rigid->GetPhysicsLinearVelocity();
         // Arena cosmetics never collide with players or influence movement.
         if(LabMode && M.Age>=.16f && M.Age-Delta<.16f)
             Rigid->SetCollisionResponseToChannel(ECC_Pawn,ECR_Block);

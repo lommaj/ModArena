@@ -53,17 +53,25 @@ void Restore(AArenaRunner* Pawn)
 
 // A single bounded, viewer-owned pool outlives individual respawns. Only
 // existing static surfaces receive marks. Don't attach to other players.
-void Stain(AArenaRunner* Local,FVector Point,FVector Push,uint32 Seed,int32 Count)
+AImpactRig* MarksFor(AArenaRunner* Local)
 {
     auto* World=Local->GetWorld();
     auto* Rack=Local->ArenaStains.Get();
     if(!Rack){
         Rack=World->SpawnActor<AImpactRig>();
-        if(!Rack) return;
+        if(!Rack) return nullptr;
         Rack->SetActorTickEnabled(false);
         Local->ArenaStains=Rack;
     }
     Rack->SetLifeSpan(18.f);
+    return Rack;
+}
+
+void Stain(AArenaRunner* Local,FVector Point,FVector Push,uint32 Seed,int32 Count)
+{
+    auto* Rack=MarksFor(Local);
+    if(!Rack) return;
+    auto* World=Local->GetWorld();
     FRandomStream Stream(int32(Seed^0x14ec03u));
     FCollisionObjectQueryParams Geometry;
     Geometry.AddObjectTypesToQuery(ECC_WorldStatic);
@@ -173,6 +181,16 @@ void PresentBurst(AImpactRig* Rig,AArenaRunner* Local,const FArenaWounds& Wounds
     FRandomStream Scatter(int32(Seed^0x371dc2u));
     // Synthetic cuts are local to this burst. Keep issued hit IDs monotonic
     // across respawns, even if the original multicast was lost or delayed.
+    // Reserve the first drops for an outward fan before the smaller
+    // joint jets fill the capped per-body droplet pool.
+    if(Strong){
+        for(int I=0;I<36;++I){
+            const double Angle=I*2.399963;
+            const FVector Radial(FMath::Cos(Angle),FMath::Sin(Angle),Scatter.FRandRange(-.45f,.65f));
+            const FVector Launch=Push*185.+Radial*Scatter.FRandRange(260.f,660.f)+FVector(0,0,130);
+            Rig->SpawnDrop(Center,Launch,Scatter.FRandRange(1.6f,4.f),Scatter.FRandRange(8.f,23.f));
+        }
+    }
     TGuardValue<uint32> RestoreSequence(Rig->LastSequence,0u);
     uint32 Sequence=0;
     for(int J=0;J<5 && Rig->Removed.Num()<Limit;++J){
@@ -194,6 +212,20 @@ void PresentBurst(AImpactRig* Rig,AArenaRunner* Local,const FArenaWounds& Wounds
     Rig->PresentElimination(Seed,Strong?24:14);
     if(Local) ArenaTrauma::Stain(Local,Center,Push,Seed,Strong?12:7);
 }
+}
+
+// A piece can outlive the original pawn's current life. Keep its contact
+// mark on the viewer's bounded surface pool through ordinary respawns.
+AImpactRig* AImpactRig::LandingMarks()
+{
+    auto* World=GetWorld();
+    if(!World || LabMode || World->GetNetMode()==NM_DedicatedServer) return this;
+    const auto* State=World->GetGameState<AArenaState>();
+    if(!State || !State->bFromLobby || State->bLobbyOpen) return this;
+    auto* PC=World->GetFirstPlayerController();
+    auto* Viewer=PC && PC->IsLocalController()?Cast<AArenaRunner>(PC->GetPawn()):nullptr;
+    if(Viewer) if(auto* Rack=ArenaTrauma::MarksFor(Viewer)) return Rack;
+    return this;
 }
 
 // Snapshot opponents expose a skeletal hit target. Keep the unmodified,
@@ -259,6 +291,9 @@ void AArenaRunner::UpdateWounds(const AArenaState* State)
     using namespace ArenaTrauma;
     auto* Local=Viewer(this);
     if(!Local || !State || GetNetMode()==NM_DedicatedServer) return;
+    // This pooled actor has no physics tick. Retire marks when their
+    // receiver disappears, including a pane shattered later in the round.
+    if(auto* Marks=ArenaStains.Get()) Marks->AdvanceDrops(0.f);
     if(SeenLife!=Wounds.Life){
         Restore(this);
         SeenHit=0;
@@ -268,8 +303,10 @@ void AArenaRunner::UpdateWounds(const AArenaState* State)
         !Frozen && !State->FreezeGame();
     if(!Show){
         Restore(this);
-        if(auto* Marks=ArenaStains.Get()) Marks->Destroy();
-        ArenaStains.Reset();
+        if(!State->bFromLobby || State->bLobbyOpen){
+            if(auto* Marks=ArenaStains.Get()) Marks->Destroy();
+            ArenaStains.Reset();
+        }
         SeenHit=Wounds.Serial;
         return;
     }

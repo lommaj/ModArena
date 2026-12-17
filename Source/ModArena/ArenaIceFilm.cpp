@@ -33,7 +33,8 @@ struct FTake
     FString Folder;
     int32 Step=-100,PeakThaw=0,Thawed=0;
     bool Done=false;
-    static constexpr int32 Contact=60,Approach=115,End=420;
+    static constexpr int32 Contact=60,Approach=115,End=540;
+    FVector Returned=FVector::ZeroVector;
 
     void Stop(const TCHAR* Error=nullptr)
     {
@@ -139,7 +140,18 @@ struct FTake
         const double Distance=580.-50.*FMath::Sin(T*PI)+55.*Follow+Open*180.;
         const FVector Focus=Center+FVector(0,Follow*60.,0);
         const FVector Eye=Focus+FVector(-Distance*FMath::Cos(Angle),Distance*FMath::Sin(Angle),42.+53.*T);
-        Cam->SetActorLocationAndRotation(Eye,(Focus-Eye).Rotation());
+        const double Landing=Thawed?FMath::SmoothStep(9.,108.,double(Step-Thawed)):0.;
+        if(Thawed && Step>=Thawed+138){
+            // Cut to the live pawn at the server-selected team start.
+            const FVector Aim=P->GetActorLocation()+FVector(0,0,5);
+            const FVector Inward=(-Aim).GetSafeNormal2D();
+            const FVector ReturnEye=Aim+Inward*425.+FVector(0,0,146);
+            Cam->SetActorLocationAndRotation(ReturnEye,(Aim-ReturnEye).Rotation());
+        }else{
+            const FVector Over=Eye+FVector(220,0,420)*Landing;
+            const FVector Aim=Focus-FVector(0,22,81)*Landing;
+            Cam->SetActorLocationAndRotation(Over,(Aim-Over).Rotation());
+        }
         if(Step==Contact){
             if(P->Frozen || P->ProtectedNow() || !P->Frost.IsEmpty()) return Stop(TEXT("unexpected start state"));
             PC->SetControlRotation((P->GetActorLocation()+FVector(0,0,16)-Hero->Eyes->GetComponentLocation()).Rotation());
@@ -172,6 +184,9 @@ struct FTake
                 if(!Rig || Rig->Flying.Num()<5 || Rig->SoftPieces.Num()<14 || P->LocalShatters!=1)
                     return Stop(TEXT("missing thaw shatter or dismemberment"));
                 if(!ArenaIce::WritePop(Folder/TEXT("Break.wav"),P->LastIceSeed)) return Stop(TEXT("missing audio"));
+                Returned=P->GetActorLocation();
+                if(FVector::Dist2D(Returned,Center)<500. || (P->Scorecard()->Team==1)!=(Returned.X>0) ||
+                   FVector::Dist2D(Rig->Origin,Center)>55.) return Stop(TEXT("burst and spawn positions"));
                 Thawed=Step;
             }
         }
@@ -179,7 +194,8 @@ struct FTake
             if(Ally->GetActorLocation().Y>146.) Ally->AddMovementInput(FVector(0,-1,0),1.f,true);
             else Ally->GetCharacterMovement()->StopMovementImmediately();
         }
-        if(Thawed && Step>=Thawed+12 && Step<Thawed+27) P->AddMovementInput(FVector(0,-1,0),1.f,true);
+        if(Thawed && Step>=Thawed+151 && Step<Thawed+165)
+            P->AddMovementInput((-Returned).GetSafeNormal2D(),1.f,true);
         // The fixture owns these bot controllers outside the normal AI roster.
         // Route their movement through the same locomotion clip selector.
         for(auto* Runner:{P,Ally}) if(!Runner->Frozen)
@@ -189,12 +205,20 @@ struct FTake
             FScreenshotRequest::RequestScreenshot(Folder/FString::Printf(TEXT("Frame%04d.png"),Step/2),false,false);
         }
         if(Step==End+3){
-            if(!Thawed || P->GetActorLocation().Y>-10.) return Stop(TEXT("missing thaw or movement"));
+            if(!Thawed || FVector::Dist2D(P->GetActorLocation(),Returned)<20.) return Stop(TEXT("missing thaw or movement"));
+            auto* Rig=P->LastIceRig.Get();
+            auto* Marks=Hero->ArenaStains.Get();
+            if(!Rig || !Rig->GibBloodHits || Rig->LimbBloodHits<=Rig->GibBloodHits || !Rig->SoftBloodHits ||
+               !Marks || Marks->Stains.IsEmpty() || Marks->Stains.Num()>AImpactRig::StainLimit){
+                UE_LOG(LogTemp,Error,TEXT("ICEFILM rigid=%d gibs=%d soft=%d marks=%d"),Rig?Rig->LimbBloodHits:0,
+                    Rig?Rig->GibBloodHits:0,Rig?Rig->SoftBloodHits:0,Marks?Marks->Stains.Num():0);
+                return Stop(TEXT("missing blood at rigid or soft impact"));
+            }
             if(P->LocalShatters!=1 || P->IceBroken || P->GetMesh()->bHiddenInGame)
                 return Stop(TEXT("broken player did not recover"));
-            FString Result=FString::Printf(TEXT("%s Foundry frames=210 panels=9 thaw=%d peak=%d resumed=1"),
+            FString Result=FString::Printf(TEXT("%s Foundry frames=270 panels=9 thaw=%d peak=%d resumed=1"),
                 *S->Playlist,Thawed,PeakThaw);
-            Result+=TEXT(" shatter=thaw");
+            Result+=TEXT(" shatter=thaw relocated=1 landing=1");
             UE_LOG(LogTemp,Display,TEXT("ICEFILM %s"),*Result);
             if(!FFileHelper::SaveStringToFile(Result,*(Folder/TEXT("Complete.txt")),FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM))
                 return Stop(TEXT("completion marker"));

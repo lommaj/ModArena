@@ -184,12 +184,20 @@ function Confirm-IceMotion([string]$Dir,[int]$Actor,[int]$Owner){
 function Confirm-IceRoom([string]$Mode,[string]$Dir){
     $sequence='waiting-1','live-1','frozen-1','rescue-1','thawed-1','results-1','waiting-2','live-2'
     $ids=@{}
+    $returnSpot=$null
     $mesh=if($Mode -eq 'FREEZE'){'SM_Rime'}else{'SM_Lance'}
     for($i=0;$i -lt 4;++$i){
         $log="$Dir\$($roles[$i])\Game.log"
         $text=Get-Content -LiteralPath $log -Raw
         if(!$text.Contains("ICEGEAR passed role=$i rounds=2") -or $text -match 'Fatal error|Ensure condition failed|LogTemp: Error:|ICEGEAR failed|COLLECTOR procedural fallback'){
             throw "Unexpected exit or visual fallback in $log"
+        }
+        $spot=[regex]::Match($text,"ICEGEAR respawn role=$i x=(-?\d+) y=(-?\d+) distance=(\d+)")
+        if(!$spot.Success -or [int]$spot.Groups[3].Value -lt 499){throw "Missing player relocation in $log"}
+        $pos=@([int]$spot.Groups[1].Value,[int]$spot.Groups[2].Value)
+        if(!$i){$returnSpot=$pos}
+        elseif([math]::Abs($pos[0]-$returnSpot[0]) -gt 3 -or [math]::Abs($pos[1]-$returnSpot[1]) -gt 3){
+            throw "Client thaw location differs from the authoritative spawn in $log"
         }
         foreach($round in 2,3){
             if(!$text.Contains("ICEGEAR reset role=$i round=$round blue=$($round-1) cleaned=3")){
@@ -286,6 +294,9 @@ function Confirm-IceRoom([string]$Mode,[string]$Dir){
         $hits=@($events|Where-Object event -eq impact.damage)
         $score=@($events|Where-Object event -ne impact.damage)
         $a,$b,$c=$actors
+        $thawed=@($rows | Where-Object event -eq 'objective.thaw')
+        if($thawed.Count -ne 1 -or $rows[$thawed[0].seq].event -ne 'participant.spawn' -or
+           $rows[$thawed[0].seq].actor -ne $a){throw "Missing new life after thaw in $stream"}
         if(($hits.value -join ',') -ne $damage -or ($hits|Where-Object actor -ne $a|Where-Object actor -ne $c) -or
            ($score.event -join ',') -ne ('objective.freeze,objective.thaw,'+'objective.freeze,objective.freeze,score.team,'*3+'round.win') -or
            ($score.actor -join ',') -ne "$a,$a,$a,$c,$b,$a,$c,$b,$a,$c,$b,$b" -or

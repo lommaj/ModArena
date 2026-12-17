@@ -18,6 +18,60 @@
 
 namespace
 {
+// Freeze modes use a team-side start, never the ice as a respawn marker.
+// Probe the authored start lane first, then the adjacent lanes. A rescue
+// remains in live play, so prefer cover and separation from living opponents.
+FVector FreezeStart(const AArenaMode& Mode,AArenaRunner* Pawn,int32 Team,FVector Base,FVector Home)
+{
+    auto* World=Pawn->GetWorld();
+    const FVector Ice=Pawn->GetActorLocation();
+    FCollisionQueryParams Clear(SCENE_QUERY_STAT(FreezeStart),false,Pawn);
+    FCollisionQueryParams Sight=Clear;
+    for(const auto& Other:Mode.Players) if(IsValid(Other.Get())) Sight.AddIgnoredActor(Other.Get());
+    const auto Capsule=FCollisionShape::MakeCapsule(35.f,89.f);
+    FVector Best=Home;
+    double BestScore=-DBL_MAX;
+    auto Consider=[&](FVector Spot){
+        const double Away=FVector::Dist2D(Spot,Ice);
+        if(Away<500. || World->OverlapBlockingTestByChannel(Spot,FQuat::Identity,ECC_Pawn,Capsule,Clear)) return;
+        for(const auto& Pad:Mode.Pads) if(FVector::Dist2D(Pad,Spot)<140.) return;
+        FHitResult Floor;
+        if(!World->LineTraceSingleByChannel(Floor,Spot,Spot-FVector(0,0,104),ECC_Pawn,Clear) ||
+           Floor.ImpactNormal.Z<.8 || Cast<APawn>(Floor.GetActor()) || !Floor.GetComponent() || Floor.GetComponent()->IsSimulatingPhysics()) return;
+        double Safety=0;
+        if(Mode.Match->Warmup<=0){
+            double Nearest=2400.;
+            for(const auto& Other:Mode.Players){
+                if(!IsValid(Other.Get()) || Other==Pawn || !Other->Scorecard() || Other->Scorecard()->IsOnlyASpectator()) continue;
+                const FVector At=Other->GetActorLocation();
+                const double Dist=FVector::Dist2D(Spot,At);
+                if(Dist<110.) return;
+                if(Other->Frozen || Other->Scorecard()->Team==Team || Other->Health<=0) continue;
+                Nearest=FMath::Min(Nearest,Dist);
+                const FVector Eye(0,0,46);
+                if(!World->LineTraceTestByChannel(At+Eye,Spot+Eye,ECC_Visibility,Sight)) Safety-=400.;
+            }
+            Safety+=Nearest;
+        }
+        const double Value=Safety-.24*FVector::Dist2D(Spot,Home);
+        if(Value>BestScore){ BestScore=Value; Best=Spot; }
+    };
+    Consider(Home);
+    if(Mode.Match->Warmup>0 && BestScore>-DBL_MAX) return Best;
+    for(double X:{0.,-160.,160.,320.,-320.}){
+        for(double Y:{0.,-260.,260.,-520.,520.,-780.,780.}){
+            Consider(Base+FVector(Team?-X:X,Y,0));
+        }
+    }
+    if(BestScore==-DBL_MAX){
+        // The normal pads are crowded. Search the remaining team half for
+        // clear floor, still excluding the impact site.
+        for(double X=400.;X<FMath::Abs(Base.X)+400.;X+=150.)
+            for(double Y=-900.;Y<=900.;Y+=150.) Consider({Team?X:-X,Y,Base.Z});
+    }
+    return Best;
+}
+
 // A respawn or a replacement can arrive while another contestant is standing
 // on the authored marker. Check the whole capsule and keep the same arena floor.
 FVector HostedDeathmatchStart(const AArenaMode& Mode,AArenaRunner* P,FVector Home)
@@ -175,7 +229,9 @@ void AArenaMode::ResetRunner(AArenaRunner* P)
             if(Other->Scorecard() && Other->Scorecard()->Team==Side) ++StartIndex;
         }
     }
+    const FVector TeamBase=Home;
     Home.Y+=120*StartIndex;
+    if(Match->FreezeGame() && P->Frozen) Home=FreezeStart(*this,P,Side,TeamBase,Home);
     if(SoloDM && Match->Opponents.IsValidIndex(StartSlot-1))
         Home=Match->Opponents[StartSlot-1]+FVector(0,0,92);
     if(Fortress) Home=Fortress->Spawns[Side][StartIndex%Fortress->Spawns[Side].Num()];

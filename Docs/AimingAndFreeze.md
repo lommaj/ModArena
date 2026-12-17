@@ -14,7 +14,7 @@ Left mouse still fires while zoomed. Modern Strike uses **V** for the medic rifl
 
 ## Freeze Tag and InstaFreeze
 
-Freeze every opponent at the same time to score one team point. Stay within 1.8 m with clear sight for three continuous seconds to free a teammate. The frozen body and ice burst on rescue or a team wipe. The rescued player returns alive at the thaw spot. Enemy shots leave ice intact. See the [rules comparison](Rules/FreezeAndRail.md). If both teams freeze together, replay the round without awarding a point.
+Freeze every opponent at the same time to score one team point. Stay within 1.8 m with clear sight for three continuous seconds to free a teammate. The frozen body and ice burst on rescue or a team wipe. The rescued player respawns on their team’s side, away from the frozen body. Enemy shots leave ice intact. See the [rules comparison](Rules/FreezeAndRail.md). If both teams freeze together, replay the round without awarding a point.
 
 Both teams respawn after each nonfinal wipe. The score carries over through a two-second countdown. First to three wins by default. You can set a target from 3 to 30. There is no match timer in either variant.
 

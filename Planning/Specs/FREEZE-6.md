@@ -4,7 +4,7 @@ Leave the ice intact through repeated enemy hits. At three seconds of uninterrup
 
 ## Behavior
 
-Use a single server event for each affected player. Emit fragments at the old location even when the next round teleports everyone. Restore a rescued player in place with protection. Keep scores and hit tests independent of debris.
+Use a single server event for each affected player. Emit fragments at the old location even when the next round teleports everyone. Return the rescued player at a separate team spawn with protection. Keep scores and hit tests independent of debris.
 
 ## Acceptance checks
 

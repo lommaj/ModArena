@@ -57,17 +57,19 @@ void AArenaMode::UpdateFrozen(float Dt)
         if(P->ThawSeconds>=3.f) Restored.Add(P);
     }
     for(auto* P:Restored){
-        P->Health=100;
+        BreakIce(P);
+        Record(TEXT("objective.thaw"),P,P->Scorecard()->Team);
         P->Thaw=0;
         P->ThawSeconds=0;
-        P->Shield=1;
-        BreakIce(P);
+        P->StopJumping();
+        P->PadDelay=P->JumpQueue=0;
+        ResetRunner(P);
         P->Frozen=false;
-        P->GetCharacterMovement()->SetMovementMode(MOVE_Falling);
+        P->Shield=1;
+        P->UpdateProtectionCue();
         P->RefreshFrost();
         P->ForceNetUpdate();
         ++Active[P->Scorecard()->Team];
-        Record(TEXT("objective.thaw"),P,P->Scorecard()->Team);
     }
     if(!Present[0] || !Present[1] || (Active[0] && Active[1])) return;
     // Resolve after all thaws, once per round, independent of roster order.
@@ -95,17 +97,20 @@ void AArenaMode::UpdateFrozen(float Dt)
     ++Match->RoundNumber;
     Match->Warmup=2.f;
     Match->Announcements.Reset();
-    for(const auto& P:Players){
-        if(!Playing(P)) continue;
-        P->Frozen=false;
+    // Place surviving players first so the alternate ice starts cannot
+    // overlap their assigned home positions.
+    for(bool WasFrozen:{false,true}) for(const auto& P:Players){
+        if(!Playing(P) || P->Frozen!=WasFrozen) continue;
         P->IceBroken=false;
         P->Thaw=0;
         P->ThawSeconds=0;
-        P->RefreshFrost();
         P->StopJumping();
         P->PadDelay=P->JumpQueue=0;
         P->LastAccepted=-1;
         ResetRunner(P);
+        P->Frozen=false;
+        P->UpdateProtectionCue();
+        P->RefreshFrost();
         P->ForceNetUpdate();
     }
     if(Match->PaneBroken){
@@ -138,7 +143,10 @@ void AArenaMode::TestIceRound(AArenaRunner* A,AArenaRunner* B,AArenaRunner* C)
     HurtPlayer(A,100,B);
     UpdateFrozen(1.5f);
     Require(A->Frozen && A->Thaw==50 && !B->Scorecard()->Frags,TEXT("half thaw"));
+    const FVector Ice=A->GetActorLocation();
     UpdateFrozen(1.5f);
+    Require(A->GetActorLocation().X<0 && FVector::Dist2D(A->GetActorLocation(),Ice)>=500. &&
+        FVector::Dist2D(A->GetActorLocation(),C->GetActorLocation())>=110.,TEXT("separate return"));
     HurtPlayer(A,100,B);
     Require(!A->Frozen && A->Health==100,TEXT("protected"));
     UpdateFrozen(1.1f);

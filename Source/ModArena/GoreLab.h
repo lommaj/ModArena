@@ -64,11 +64,17 @@ public:
         bool TouchedCase=false;
         bool WaveHit=false;
         TWeakObjectPtr<UPrimitiveComponent> Rigid;
+        bool bBloodMarked=false;
         FVector JointPosition() const;
         void Launch(FVector Speed, FVector Spin);
     };
     TArray<FMotion> Flying;
     void SimulatePart(FMotion& Motion);
+    // Combined rigid contact count, with the small gib subset tracked separately.
+    int32 LimbBloodHits=0, GibBloodHits=0;
+    AImpactRig* LandingMarks();
+    UFUNCTION() void LimbContact(UPrimitiveComponent* Part,AActor* OtherActor,UPrimitiveComponent* Other,
+        FVector Impulse,const FHitResult& Hit);
     UPROPERTY() TArray<TObjectPtr<UMaterialInterface>> ArmPaint;
     TMap<FName,TWeakObjectPtr<UProceduralMeshComponent>> Sleeves;
     TWeakObjectPtr<UProceduralMeshComponent> LastSocket;
@@ -189,8 +195,10 @@ public:
         float Age=0, Radius=0, Length=0;
         int32 Kind=0;
         bool Active=false;
+        bool bBloodMarked=false;
     };
     TArray<FSoftPiece> SoftPieces;
+    int32 SoftBloodHits=0;
     UPROPERTY() TArray<TObjectPtr<UProceduralMeshComponent>> SoftMeshes;
     UPROPERTY() TArray<TObjectPtr<UMaterialInterface>> SoftCoats;
     int32 SoftCursor=0;
