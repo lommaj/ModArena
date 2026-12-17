@@ -163,6 +163,8 @@ try {
     if($RuleProof -and !(Select-String 'SESSION switch proof complete' $logs[0] -Quiet)){throw 'Missing switch proof'}
     if($Directory -and (Get-Content -LiteralPath $path -Raw | ConvertFrom-Json).listed){throw 'Server did not unlist'}
     if($RelayCrew -and !(Select-String 'RELAY crew verified heal=35 brace=40 sprint=5 recharge=4 counters=4' $logs[0] -Quiet)){throw 'Missing class mechanic checks'}
+    if($RelayCrew -and !(Select-String 'RELAY intent verified stationary=1 shielded=1 outside=0 enemy=0 frozen=0 brace=contact sprint=flag' $logs[0] -Quiet)){throw 'Missing Relay bot support checks'}
+    if($RelayCrew -and !(Select-String 'RELAY benefit verified restore=35,14,8 shield=9->25 stronger=40 noops=0' $logs[0] -Quiet)){throw 'Missing Relay partial aid checks'}
     if($Relay -and !(Select-String 'RELAY roles verified' $logs[0] -Quiet)){throw 'Missing role check'}
     if($Relay -and !$ServerBinary -and !(Select-String 'RELAY support verified both sides' $logs[0] -Quiet)){throw 'Missing support checks'}
     if($teams -and !(Select-String "SESSION team verified $Arena $Mode" $logs[0] -Quiet)){throw 'Missing team agreement'}
@@ -207,6 +209,7 @@ try {
     if($Stats){
         $id=(Select-String 'STATS session=([0-9A-Fa-f]{32})' $logs[0]).Matches.Groups[1].Value
         if(!$id -or !(Select-String 'STATS finished events=\d+ dropped=0' $logs[0] -Quiet)){throw 'Missing stats or dropped events'}
+        if($RelayCrew){& "$PSScriptRoot\TestRelaySupport.ps1" -Path "$serverSaved\Stats\$id.jsonl"}
         if(!$ServerBinary -or $ClientBinary){
             $mask=@(Get-Content -LiteralPath "$serverSaved\Stats\$id.jsonl"|ConvertFrom-Json|Where-Object event -eq 'rules.switches')
             if($mask.Count -ne 1 -or $mask[0].value -ne $Switches){throw 'Round report disagrees with host switches'}

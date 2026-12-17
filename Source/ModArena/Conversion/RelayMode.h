@@ -86,6 +86,7 @@ public:
     virtual void AlternateContact(AArenaRunner* Player,AArenaRunner* Target) override;
     virtual int32 PlayerContact(AArenaRunner* Player,bool Heavy) const override;
     void Support(ARelayRunner* Source);
+    const ARelayRunner* BotSupportTarget(const ARelayRunner& Source,bool Contact,bool FlagRun) const;
     float Recovery=0;
 #if WITH_EDITOR
     bool CheckCrew(ARelayRunner* First,ARelayRunner* Second);

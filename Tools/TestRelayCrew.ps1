@@ -104,6 +104,13 @@ function Confirm-RelayEvents([string]$Map,[string]$Text,$Events,$Report){
     $win=$false
     $cast=$null
     $logs=[regex]::Matches($Text,'RELAY support id=(\d+) role=(\d+) allies=(\d+)')
+    $decisions=[regex]::Matches($Text,'TEAMAI relay support id=(\d+) team=(\d+) warden=(\d+) partner=(-?\d+) t=(\d+\.\d+) contact=([01]) flagrun=([01])')
+    # Archived pre-intent runs are still useful for their original checks.
+    # Fresh runs must account for every cast, including partial self-heals.
+    $verifyDecisions=!$ReviewRun -or $Text.Contains(' flagrun=')
+    if($verifyDecisions -and $decisions.Count -ne $logs.Count){throw 'Expected one bot decision for every cast'}
+    $Report.decisionCount=$decisions.Count
+    $Report.partnerCount=0
     $casts=0
     $last=0
     $seq=0
@@ -137,6 +144,9 @@ function Confirm-RelayEvents([string]$Map,[string]$Text,$Events,$Report){
         if($cast -and ($cast.ms -ne $now -or $kind -notin 'relay.assist','relay.restore')){
             if($cast.seen.Count -ne $cast.expected -or ($cast.role -eq 2 -and !$cast.heals.Count)){
                 throw "Incomplete support for $($cast.actor) at $seq"
+            }
+            if($cast.partner -ne -1 -and !$cast.seen.ContainsKey($cast.partner)){
+                throw "Planned ally $($cast.partner) never received support from $($cast.actor) at $seq"
             }
             $cast=$null
         }
@@ -181,7 +191,21 @@ function Confirm-RelayEvents([string]$Map,[string]$Text,$Events,$Report){
                 $expected=[int]$groups[3].Value
                 if([int]$groups[1].Value -ne $id -or [int]$groups[2].Value -ne $v -or $expected -gt 5 -or
                    ($v -in 3,4 -and $expected)){throw "Support log mismatch at $seq"}
-                $cast=@{ms=$now;actor=$id;role=$v;team=$p.team;expected=$expected;seen=@{};heals=@{}}
+                $partner=-1
+                if($verifyDecisions){
+                    $decision=$decisions[$casts-1].Groups
+                    $partner=[int]$decision[4].Value
+                    $at=1000*[double]::Parse($decision[5].Value,[Globalization.CultureInfo]::InvariantCulture)
+                    if([int]$decision[1].Value -ne $id -or [int]$decision[2].Value -ne $p.team -or
+                       [int]$decision[3].Value -ne $v -or [Math]::Abs($at-$now) -gt 2){
+                        throw "Mismatched bot support decision at $seq"
+                    }
+                    if($v -in 3,4 -and ($partner -ne -1 -or ($decision[6].Value -eq '0' -and $decision[7].Value -eq '0'))){
+                        throw "Self-only support used without personal contact or flag objective at $seq"
+                    }
+                    if($partner -ne -1){++$Report.partnerCount}
+                }
+                $cast=@{ms=$now;actor=$id;role=$v;team=$p.team;expected=$expected;seen=@{};heals=@{};partner=$partner}
                 $p.ready=$now+14000
                 Set-RelayBarrier $p $v $now
                 ++$p.casts

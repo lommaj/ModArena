@@ -217,10 +217,13 @@ bool ARelayMode::CheckTeamRules(AArenaRunner* A,AArenaRunner* B)
        W->Barrier || C->Barrier || W->HasteUntil || C->HasteUntil) return false;
     W->ServerSupport();
     if(W->HasteUntil || C->HasteUntil) return false;
-    Match->Flags[1].Carrier=W->Scorecard()->GetPlayerId();
-    W->SelectRole(true);
-    if(W->RelayRole) return false;
-    ReleaseFlags(W->Scorecard()->GetPlayerId(),true);
+    {
+        // The role gate only reads the carrier. Restore the fixture state
+        // without publishing a flag return for a pickup that never occurred.
+        TGuardValue<int32> TestCarrier(Match->Flags[1].Carrier,W->Scorecard()->GetPlayerId());
+        W->SelectRole(true);
+        if(W->RelayRole) return false;
+    }
     W->SelectRole(true);
     C->SelectRole(false);
     if(!W->RelayRole || C->RelayRole) return false;

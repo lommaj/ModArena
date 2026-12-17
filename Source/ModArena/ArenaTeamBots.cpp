@@ -272,41 +272,25 @@ static void AssignRelayRole(ARelayRunner& P,uint8 Duty)
         P.Scorecard()->GetPlayerId(),P.Scorecard()->Team,int32(P.RelayRole));
 }
 
-// Called on the normal perception scan. Pair up for an opening push, then
-// save the next charge for contact, a flag run or a teammate carrying home.
+// Relay decides who can benefit. Only the normal perception cadence and
+// the bot's current flag assignment come from the shared team AI.
 static void RelaySupport(AArenaMode& Mode,FMember& Member,ARelayRunner& P,bool Contact,bool Recover)
 {
     const float Now=Mode.Match->Elapsed;
     if(Now<Member.SupportRetryAt || !P.SupportReady()) return;
     const int32 Team=P.Scorecard()->Team;
     const auto& Away=Mode.Match->Flags[1-Team];
-    const auto Covered=[&](const ARelayRunner& Runner){
-        if(P.RelayRole==Relay::Mender) return Runner.Health>=100;
-        if(P.RelayRole==Relay::Courier || P.RelayRole==Relay::Kite) return Runner.HasteUntil>Now;
-        return Runner.Barrier>0 && Runner.BarrierUntil>Now;
-    };
-    int32 Partner=INDEX_NONE;
-    for(const auto& Other:Mode.Players){
-        const auto* Ally=Cast<ARelayRunner>(Other.Get());
-        if(!Ally || Ally==&P || !Ally->Scorecard() || Ally->Scorecard()->Team!=Team || Ally->Health<=0 || Ally->Frozen ||
-           Covered(*Ally) || FVector::DistSquared(P.GetActorLocation(),Ally->GetActorLocation())>600.*600.) continue;
-        if(Ally->Scorecard()->GetPlayerId()==Away.Carrier || Ally->GetVelocity().SizeSquared2D()>120.*120. || Contact){
-            FCollisionQueryParams Query(SCENE_QUERY_STAT(RelayBotAid),false,&P);
-            Query.AddIgnoredActor(Ally);
-            if(Mode.GetWorld()->LineTraceTestByChannel(P.GetActorLocation(),Ally->GetActorLocation(),ECC_Visibility,Query)) continue;
-            Partner=Ally->Scorecard()->GetPlayerId();
-            break;
-        }
-    }
     const bool FlagRun=Away.Carrier==P.Scorecard()->GetPlayerId() || Recover || (!Member.Guard && Away.ReturnAt>0);
-    if(Partner==INDEX_NONE && (Covered(P) || (!Contact && !FlagRun && P.RelayRole!=Relay::Mender))) return;
+    const auto* Reason=CastChecked<ARelayMode>(&Mode)->BotSupportTarget(P,Contact,FlagRun);
+    if(!Reason) return;
+    const int32 Partner=Reason==&P?INDEX_NONE:Reason->Scorecard()->GetPlayerId();
     // Never retry a denied request every frame. On success SupportReady
     // tracks the real cooldown, including reductions earned by a Courier.
     Member.SupportRetryAt=Now+1.f;
     P.ServerSupport();
-    if(P.ReadyAt>Now && Covered(P)){
-        UE_LOG(LogTemp,Display,TEXT("TEAMAI relay support id=%d team=%d warden=%d partner=%d t=%.3f"),
-            P.Scorecard()->GetPlayerId(),Team,int32(P.RelayRole),Partner,Now);
+    if(P.ReadyAt>Now){
+        UE_LOG(LogTemp,Display,TEXT("TEAMAI relay support id=%d team=%d warden=%d partner=%d t=%.3f contact=%d flagrun=%d"),
+            P.Scorecard()->GetPlayerId(),Team,int32(P.RelayRole),Partner,Now,int32(Contact),int32(FlagRun));
     }
 }
 

@@ -38,7 +38,28 @@ Group support includes you and living teammates within 6 meters with a clear pat
 
 For a group push, use Courier's haste while allies are close, then let Weaver shorten spent cooldowns. Keep Mender near injured teammates. Kite can sprint independently on the return route. The six shoulder shapes use team materials and are hidden from the wearer's first-person view. They have no collision or server gameplay effect.
 
+## When a teammate needs support
+
+A Mender bot can heal you while you stand still between fights. Stay within six meters and in sight. A wall blocks group support. Another runner crossing the path does not. A Weaver can shorten your cooldown even if your shield is already stronger than Recharge. A Warden can replenish a weakened shield during a push. Anchor and Kite save their personal actions for enemy contact, a flag run or a recovery.
+
+The server spends a charge only when someone benefits. A stronger active shield prevents a weaker pulse from replacing it. Extending an effect can still help a teammate when its strength stays the same. The server records one assist per teammate who received a benefit, even when both shield and cooldown improve. Healing credits match the HP actually restored. For example, restoring a teammate at 86 HP credits 14 HP.
+
 ## Verified play
+
+### Support decisions on both fortresses
+
+The December 16 run in `Saved/RelayCrew/20261216-224826-27396/Results.json` used six players per team, one idle red player, eleven bots and a one-capture limit. Every class used support on both maps. The server matched all 61 bot decisions to actual casts. Every teammate named as a reason to cast received aid. A cast can also benefit other nearby players.
+
+| Map | Winning blue role | Live time | Casts | Casts prompted by an ally | Assists | HP restored | Shield spent |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Sunlock | Weaver | 60.199 s | 43 | 19 | 38 | 359 | 146 |
+| Cableworks | Courier | 23.416 s | 18 | 8 | 15 | 102 | 95 |
+
+In the earlier full-crew run below, seven of eight Anchor and Kite casts on each map named a teammate as their trigger. In the new run, those roles made 19 personal casts. Eleven occurred with an opponent in sight and eight during a flag objective without contact. None named a teammate. Menders healed allies four times on Sunlock. Cableworks had no Mender assists in this ordinary match.
+
+The separate two-client fixture checked a wounded stationary ally on **both** maps. Each server wrote 107 ordered events without drops and completed three captures. The Sunlock stream is `Saved/Stats/CA15992D4AFDCE94FD2550BE3E3ED218.jsonl` and the Cableworks stream is `Saved/Stats/926C11B34729901AED3E6DAD8459CF88.jsonl`. The role-switch refusal temporarily simulates carrying a flag and restores the carrier without generating a spurious return event.
+
+### Earlier baseline
 
 The December 16 solo runs below used the same editor module, a ten-minute clock and one idle local player on red. Bots moved, used support and scored without scripted flag travel or points. The scores are red–blue. Times are seconds of live play.
 
@@ -72,8 +93,10 @@ Use PowerShell 7.4 from the project directory with a rebuilt editor module.
 .\Tools\TestRelayCrew.ps1
 .\Tools\TestRelayMatch.ps1
 .\Tools\TestRelayRoles.ps1
-.\Tools\TestLocalSession.ps1 -Mode CTF -Arena Sunlock -Relay -RelayCrew
-.\Tools\TestLocalSession.ps1 -Mode CTF -Arena Cableworks -Relay -RelayCrew
+.\Tools\TestLocalSession.ps1 -Mode CTF -Arena Sunlock -Relay -RelayCrew -Stats
+.\Tools\TestLocalSession.ps1 -Mode CTF -Arena Cableworks -Relay -RelayCrew -Stats
 ```
+
+The two-client fixture checks a stationary patient, a shielded teammate with a spent cooldown, an ally outside six meters, an opponent, a frozen ally, both personal abilities and a Warden replenishing a shield from 9 points to 25 while preserving a stronger 40-point shield. With `-Stats`, `TestRelaySupport.ps1` checks the resulting nine casts, five assists and three heals of 35, 14 and 8 HP. Full-crew matches check each bot's chosen teammate against the recorded recipients and require a flag objective or enemy contact for every personal cast. Older runs without decision logs retain their original checks when replayed using `-ReviewRun`.
 
 For a local model review, `Tools/PreviewWear.ps1 -RelayOnly` stages the six collectors on a dressed Rook on Sunlock. `Tools/PreviewRelay.ps1` shows the original Courier and Warden with a teammate and their support actions.
