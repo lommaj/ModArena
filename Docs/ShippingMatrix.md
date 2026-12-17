@@ -6,6 +6,36 @@ Each run uses two separate installations from the same Windows Shipping ZIP. The
 
 The route checks use deliberate inputs with an idle opponent or a cooperating second seat. They demonstrate a reachable outcome. Human opposition, balance, private LAN connectivity, separate computers, longer score limits and independent player approval still need review.
 
+## Access104
+
+Windows Shipping 1.0.4 (`20261216-203426`) and the Linux Development dedicated server share 546 project files. Both Windows installations matched the 39 archived files. The Linux cook completed 832 packages with no reported errors or warnings. The nonroot container passed 28 offline checks including reviewed resource profiles in DM, TDM and CTF. WSL reported a root systemd session warning during setup. Docker completed all container runs.
+
+| Artifact | SHA-256 |
+| --- | --- |
+| Common inputs | `28723307AA21ABC704A50B15F893C3B4622297C52E4C064C3D49B8B73AB79B74` |
+| Windows executable | `95BB647FE38AAB37A373D7FB7D3BF834F76D53B5F33A7C58C85050560EA622CD` |
+| Linux executable | `1143D3D4111C73EBD93D1FF89518E69589CE4EEFC8618112C490E1CFBACC936B` |
+| Windows ZIP | `4C076FD59E42425C305E58F3187896BD9C287A2B1C86A54229D07696B2E18EDF` |
+| Docker image | `cf94dc2aaf696b92f211a0e68c6f626af1ec25cf9486a08c8578590462b8b22e` |
+
+All eleven rooms passed the two-winner and return-to-solo checks. The server logged 652 events. The client checks recorded 5,589 samples and no matching firewall events. The final column identifies each report under `Saved/ShippingRoom`. Times in milliseconds describe these automated routes. They do not measure network latency.
+
+| Mode | Arena | Wins (ms) | Solo point (ms) | Events | Samples | Run |
+| --- | --- | --- | --- | --- | --- | --- |
+| DM | Foundry | 3109 / 3109 | 2138 | 59 | 588 | 20261216-204738-48728 |
+| SALTRUN | Saltworks | 73323 / 74029 | 2298 | 142 | 759 | 20261216-205501-39756 |
+| TDM | Foundry | 3043 / 3411 | 2299 | 61 | 559 | 20261216-205946-39756 |
+| CTF | Foundry | 7791 / 7389 | 2310 | 46 | 408 | 20261216-210231-39756 |
+| INSTAGIB | Foundry | 2775 / 2809 | 2307 | 42 | 425 | 20261216-210500-39756 |
+| FREEZE | Foundry | 3076 / 3143 | 1734 | 46 | 426 | 20261216-210720-39756 |
+| INSTAFREEZE | Foundry | 2775 / 2808 | 1851 | 42 | 428 | 20261216-210941-39756 |
+| SURGE | Conduit | 3511 / 3845 | 1741 | 46 | 427 | 20261216-211159-39756 |
+| RELAY | Sunlock | 31465 / 31600 | 2319 | 52 | 574 | 20261216-211420-39756 |
+| RELAY | Cableworks | 31465 / 31531 | 2318 | 52 | 563 | 20261216-211737-39756 |
+| CIRCUIT | Foundry | 3444 / 3444 | 2300 | 64 | 432 | 20261216-212054-39756 |
+
+A separate [TempoDuel](Mods/TempoDuel.md#windows-and-docker-results) room passed both winners with six verified logins. Another test kept the first player in the lobby while the server refused a missing and an altered recipe. The [standalone and player-hosted checks](LocalShipping.md#access104-local-client) cover restart, controls and a guest leaving while four bots stay in play. Remote two-person play remains unverified.
+
 ## Tempo103
 
 The Windows Shipping client `20261216-191802` and Linux Development server use version 1.0.3. All 534 shared inputs matched. The two clean installs matched all 38 Windows files. The Windows content check verified 302 source packages and all 11 inventory groups. Linux cooked 832 packages with ten platform skips and zero reported errors or warnings. The nonroot image passed 20 offline checks including prior profiles, series options, missing capabilities and reviewed GlyphDuel on all three base modes.
