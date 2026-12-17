@@ -241,6 +241,7 @@ void Check(AArenaState& S,float Dt)
     static float Age=0,Delay=0;
     static FKey Held;
     const bool Export=FParse::Param(FCommandLine::Get(),TEXT("PackExport"));
+    const bool LocalFiles=FParse::Param(FCommandLine::Get(),TEXT("PackLocalFiles"));
     const bool Recovery=FParse::Param(FCommandLine::Get(),TEXT("PackRecovery"));
     static bool Recovered=false;
     const bool Alternate=FParse::Param(FCommandLine::Get(),TEXT("PackAlternate"));
@@ -290,6 +291,11 @@ void Check(AArenaState& S,float Dt)
             Key(EKeys::Left,4);
             break;
         }
+        if(LocalFiles){
+            if(Export || Alternate || !P->ModBrowser || !P->ModBrowser->Installed.IsEmpty()) return Stop(TEXT("initial files"));
+            Key(EKeys::Up,60);
+            break;
+        }
         const FString Path=FPaths::ProjectDir()/TEXT("Mods/Fixtures")/(Id+TEXT(".profile.json"));
         TArray<uint8> Bytes;
         if(!P->ModBrowser || !P->ModBrowser->Installed.IsEmpty() ||
@@ -314,9 +320,29 @@ void Check(AArenaState& S,float Dt)
             return Stop(TEXT("review"));
         UE_LOG(LogTemp,Display,TEXT("PACK pending id=%s source=%s art=%d"),*Id,Export?TEXT("download"):TEXT("paste"),int32(Art));
         Key(EKeys::Enter,2);break;}
+    case 60: Key(EKeys::Up,61);break;
+    case 61: Key(EKeys::Enter,62);break;
+    case 62:{
+        if(!P->ModBrowser || !P->ModBrowser->BrowsingFiles || !P->ModBrowser->SelectedFile()) return Stop(TEXT("opening files"));
+        if(P->ModBrowser->SelectedFile()->Id!=Id){Key(EKeys::Right,62);break;}
+        Key(EKeys::Down,63);break;}
+    case 63: Key(EKeys::Enter,64);break;
+    case 64:
+        if(P->ModBrowser->PendingId!=Id || P->ModBrowser->ReviewReady || P->ModBrowser->CanConfirm()) return Stop(TEXT("premature file confirmation"));
+        Key(EKeys::Escape,65);break;
+    case 65:
+        if(!P->ModBrowser->BrowsingFiles || !P->ModBrowser->Installed.IsEmpty() ||
+           !P->ModBrowser->PendingId.IsEmpty() || !FModBrowser::NetworkPin(Id).IsEmpty()) return Stop(TEXT("declined file"));
+        Key(EKeys::Down,66);break;
+    case 66: Key(EKeys::Enter,67);break;
+    case 67:
+        if(P->ModBrowser->PendingId!=Id || P->ModBrowser->ReviewReady || (Art && !Reviewed(*P->ModBrowser,false,Custom)))
+            return Stop(TEXT("review file"));
+        UE_LOG(LogTemp,Display,TEXT("PACK pending id=%s source=file art=%d"),*Id,int32(Art));
+        Key(EKeys::Enter,2);break;
     case 2:
         if(!P->ModBrowser->ReviewReady || !P->ModBrowser->Installed.IsEmpty()) return Stop(TEXT("consent"));
-        if(Art && (P->ModBrowser->Page+1)*16<P->ModBrowser->Details.Num()){Key(EKeys::Right,2);break;}
+        if((Art || LocalFiles) && (P->ModBrowser->Page+1)*16<P->ModBrowser->Details.Num()){Key(EKeys::Right,2);break;}
         UE_LOG(LogTemp,Display,TEXT("PACK reviewed id=%s pages=%d"),*Id,P->ModBrowser->Page+1);
         Key(EKeys::Down,3);break;
     case 3: Key(EKeys::Enter,4);break;

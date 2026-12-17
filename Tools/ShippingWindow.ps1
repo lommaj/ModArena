@@ -206,7 +206,7 @@ function Send-ShippingBinding($Proof,$Client,[ValidateSet(1,2)][int]$Slot){
 }
 
 function Send-ShippingKeys($Proof,$Client,[string[]]$Keys){
-    $codes=@{Enter=13;Escape=27;Up=38;Down=40;Left=37;J=74;M=77}
+    $codes=@{Enter=13;Escape=27;Up=38;Down=40;Left=37;Right=39;J=74;M=77}
     foreach($key in $Keys){
         if(!$codes.ContainsKey($key)){throw "Unsupported key $key"}
         $Client.UI.Key($codes[$key],$true)

@@ -1,7 +1,8 @@
 #requires -Version 7.4
 [CmdletBinding()]
 param([switch]$Export,[switch]$Alternate,[switch]$Recovery,[string]$EngineRoot="$HOME\Epic Games\UE_5.9",
-      [switch]$ArtPack,[switch]$Render,[switch]$ResourcePack,[switch]$IntervalPack)
+      [switch]$FromFiles,[switch]$ArtPack,[switch]$Render,[switch]$ResourcePack,[switch]$IntervalPack)
+if($FromFiles -and $Export){throw 'Use -FromFiles for local file reviews only'}
 if($IntervalPack){$ResourcePack=$true}
 if($ResourcePack){$ArtPack=[switch]$true}
 $ErrorActionPreference='Stop'
@@ -26,6 +27,7 @@ function Invoke-PackRun([string]$LogPath,[switch]$Restart){
         '-game','-MULTIHOME=127.0.0.1','-NoMessaging','-NoSteam','-nosound','-NoSplash','-unattended','-NoLiveCoding','-nop4',
         '-DisablePlugins=ModelContextProtocol','-ini:EditorPerProjectUserSettings:[/Script/ModelContextProtocol.ModelContextProtocolSettings]:bAutoStartServer=False',
         '-LobbyProof','-PackProof',"-UserDir=$dir","-AbsLog=$LogPath",'-UseFixedTimeStep','-FPS=60')
+    if($FromFiles){$opts+='-PackLocalFiles'}
     if($Recovery){$opts+='-PackRecovery'}
     if($Export){$opts+='-PackExport'}
     if($Alternate){$opts+='-PackAlternate'}
@@ -123,7 +125,7 @@ function Confirm-PackIcons($Rows){
 
 $text=Invoke-PackRun $log
 if($ArtPack){
-    $source=if($Export){'download'}else{'paste'}
+    $source=if($Export){'download'}elseif($FromFiles){'file'}else{'paste'}
     if(!$text.Contains("PACK pending id=$id source=$source art=1") -or $text -notmatch "PACK reviewed id=$id pages=[2-9]\b"){
         throw "Missing paged artwork review in $log"
     }

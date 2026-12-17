@@ -4,6 +4,14 @@
 #include "ArenaCommunityPlan.h"
 #include "ArenaSlotArt.h"
 
+class IHttpRequest;
+
+struct FLocalRecipeFile
+{
+    FString Name,Id;
+    bool Example=false;
+};
+
 // Owned by the front end. Downloading prepares a recipe for review. Only a
 // separate Install call can publish it to this user's community directory.
 struct MODARENA_API FModBrowser : public TSharedFromThis<FModBrowser>
@@ -25,6 +33,20 @@ struct MODARENA_API FModBrowser : public TSharedFromThis<FModBrowser>
     void Cancel();
     void Refresh();
     void Fetch(const FString& Url);
+    TMap<FString,FString> GitHubSources;
+    void CheckUpdate(const FString& Id);
+    TArray<FLocalRecipeFile> RecipeFiles;
+    int32 FileIndex=0;
+    bool BrowsingFiles=false,ReadAllPages=false;
+    static constexpr int32 LinesPerPage=16;
+    int32 PageCount() const {return FMath::Max(1,FMath::DivideAndRoundUp(Details.Num(),LinesPerPage));}
+    bool CanConfirm() const {return ReviewReady && !PendingId.IsEmpty() && (!ReadAllPages || Page==PageCount()-1);}
+    FString FileByline,FileFeature;
+    TArray<ArenaSlotArt::FRow> FileIcons;
+    void BrowseFiles();
+    void InspectFile();
+    void ReviewFile();
+    const FLocalRecipeFile* SelectedFile() const {return RecipeFiles.IsValidIndex(FileIndex)?&RecipeFiles[FileIndex]:nullptr;}
     void Install();
     void Remove(const FString& Id);
 #if WITH_EDITOR
@@ -40,6 +62,14 @@ struct MODARENA_API FModBrowser : public TSharedFromThis<FModBrowser>
 
 private:
     FString PendingRecipe,Source,Plan,Expected;
+    TOptional<FLocalRecipeFile> PendingFile;
+    TSharedPtr<IHttpRequest,ESPMode::ThreadSafe> Download;
+    uint64 Serial=0;
+    TMap<FString,FString> SourceStamps;
+    FString UpdateId,UpdateStamp;
+    bool PrepareUpdate(const FString& Id,FString& Url);
+    void StartRequest(const FString& Url);
+    void FinishRequest(uint64 Token,TArray<uint8>&& Bytes,bool Overflow,bool TransportOk,int32 Status,const FString& Origin);
     void Receive(TArray<uint8>&& Bytes,bool Overflow,bool TransportOk,int32 Status,const FString& Origin);
     void Stage(const FString& Recipe,const FString& Origin=TEXT("local"),bool Rollback=false,bool Recover=false);
 #if WITH_DEV_AUTOMATION_TESTS

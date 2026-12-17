@@ -564,6 +564,8 @@ bool FArenaCommunityPlan::MatchesHost(const TCHAR* Args) const
     return Requested.Equals(Approved,ESearchCase::CaseSensitive);
 }
 
+#include "ArenaLocalRecipes.inl"
+
 void FModBrowser::Refresh()
 {
     using namespace CommunityProfiles;
@@ -571,6 +573,8 @@ void FModBrowser::Refresh()
     Inactive.Reset();
     InactiveReasons.Reset();
     Reviewable.Reset();
+    GitHubSources.Reset();
+    SourceStamps.Reset();
     Versions.Reset();
     Previous.Reset();
     if(IFileManager::Get().IsSymlink(*Folder())) return;
@@ -585,6 +589,11 @@ void FModBrowser::Refresh()
             const auto& Choice=H.Current.Rules;
             Installed.Add(Choice.Id);
             Versions.Add(Choice.Id,Choice.Pin);
+            FString Raw;
+            if(H.Managed && RawUrl(H.Current.Origin,Raw)){
+                GitHubSources.Add(Choice.Id,H.Current.Origin);
+                SourceStamps.Add(Choice.Id,H.Current.Stamp());
+            }
             if(!H.Prior.Hash.IsEmpty()) Previous.Add(Choice.Id,H.Prior.Rules.Pin);
         }else if(SafeId(Id)){
             Inactive.Add(Id);
@@ -612,6 +621,13 @@ void FModBrowser::Refresh()
 
 void FModBrowser::Cancel()
 {
+    ++Serial;
+    Busy=false;
+    if(auto Old=MoveTemp(Download)) Old->CancelRequest();
+    UpdateId.Reset();
+    UpdateStamp.Reset();
+    PendingFile.Reset();
+    ReadAllPages=false;
     Details.Reset();
     ArtReview.Reset();
     PendingId.Reset();
@@ -811,6 +827,40 @@ void FModBrowser::Fetch(const FString& Url)
         ReviewReady=false;
         return;
     }
+    StartRequest(Url);
+}
+
+bool FModBrowser::PrepareUpdate(const FString& Id,FString& Url)
+{
+    using namespace CommunityProfiles;
+    if(Busy) return false;
+    Cancel();
+    const FString* Origin=GitHubSources.Find(Id);
+    FHistory History;
+    FString Raw;
+    if(!Origin || !History.Open(Id,Message) || !History.Managed ||
+       !History.Current.Rules.Id.Equals(Id,ESearchCase::CaseSensitive) ||
+       !Origin->Equals(History.Current.Origin,ESearchCase::CaseSensitive) ||
+       !SourceStamps.FindRef(Id).Equals(History.Current.Stamp(),ESearchCase::CaseSensitive) ||
+       !RawUrl(*Origin,Raw)){
+        Message=TEXT("No matching GitHub installation. Reopen Mods to refresh.");
+        return false;
+    }
+    UpdateId=Id;
+    UpdateStamp=History.Current.Stamp();
+    Url=*Origin;
+    return true;
+}
+
+void FModBrowser::CheckUpdate(const FString& Id)
+{
+    FString Url;
+    if(PrepareUpdate(Id,Url)) StartRequest(Url);
+}
+
+void FModBrowser::StartRequest(const FString& Url)
+{
+    using namespace CommunityProfiles;
     FString Raw;
     if(!RawUrl(Url,Raw)){
         Message=TEXT("Paste a public GitHub link or copy the contents of a JSON recipe.");
@@ -832,18 +882,27 @@ void FModBrowser::Fetch(const FString& Url)
         return;
     }
     TWeakPtr<FModBrowser> Weak=AsShared();
-    Request->OnProcessRequestComplete().BindLambda([Weak,Buffer,Raw,Origin=Url.TrimStartAndEnd()](FHttpRequestPtr,FHttpResponsePtr Response,bool Ok){
+    Request->OnProcessRequestComplete().BindLambda([Weak,Buffer,Raw,Token=Serial,Origin=Url.TrimStartAndEnd()](FHttpRequestPtr,FHttpResponsePtr Response,bool Ok){
         auto Browser=Weak.Pin();
         if(!Browser) return;
-        Browser->Receive(MoveTemp(Buffer->Bytes),Buffer->Overflow,Ok && Response &&
+        Browser->FinishRequest(Token,MoveTemp(Buffer->Bytes),Buffer->Overflow,Ok && Response &&
             Response->GetEffectiveURL().Equals(Raw,ESearchCase::CaseSensitive),Response?Response->GetResponseCode():0,Origin);
     });
+    Download=Request;
     Busy=true;
-    Message=TEXT("Checking public rules recipe...");
+    Message=UpdateId.IsEmpty()?TEXT("Checking public rules recipe..."):TEXT("Checking GitHub for updates...");
     if(!Request->ProcessRequest()){
-        Busy=false;
+        Cancel();
         Message=TEXT("Could not start the GitHub request.");
     }
+}
+
+void FModBrowser::FinishRequest(uint64 Token,TArray<uint8>&& Bytes,bool Overflow,bool TransportOk,int32 Status,const FString& Origin)
+{
+    // Cancellation can complete asynchronously after the next check has begun.
+    if(Token!=Serial || !Busy) return;
+    Download.Reset();
+    Receive(MoveTemp(Bytes),Overflow,TransportOk,Status,Origin);
 }
 
 void FModBrowser::Receive(TArray<uint8>&& Bytes,bool Overflow,bool TransportOk,int32 Status,const FString& Origin)
@@ -862,7 +921,32 @@ void FModBrowser::Receive(TArray<uint8>&& Bytes,bool Overflow,bool TransportOk,i
     Body.Bytes=MoveTemp(Bytes);
     FString Text;
     if(!Body.Decode(Text)){Message=TEXT("Expected a UTF-8 JSON recipe.");return;}
+    if(!UpdateId.IsEmpty()){
+        using namespace CommunityProfiles;
+        FHistory Current;
+        FRecipe Incoming;
+        if(!Current.Open(UpdateId,Message) || !Current.Managed ||
+           !Current.Current.Stamp().Equals(UpdateStamp,ESearchCase::CaseSensitive) ||
+           !Current.Current.Origin.Equals(Origin,ESearchCase::CaseSensitive)){
+            Message=TEXT("Installation changed during download. Reopen Mods.");
+            return;
+        }
+        if(!Incoming.Parse(Text,Message)) return;
+        if(!Incoming.Id.Equals(UpdateId,ESearchCase::CaseSensitive)){
+            Message=TEXT("GitHub returned a different profile. No changes made.");
+            return;
+        }
+        if(!Newer(Incoming.Pin,Current.Current.Rules.Pin)){
+            Message=Current.Current.Text.Equals(Text,ESearchCase::CaseSensitive)?
+                TEXT("Already up to date."):Incoming.Pin==Current.Current.Rules.Pin?
+                TEXT("Published file changed without a new version. Keeping your copy."):
+                TEXT("GitHub has an older version. Keeping your copy.");
+            return;
+        }
+    }
+    const bool Checking=!UpdateId.IsEmpty();
     Stage(Text,Origin);
+    ReadAllPages=Checking;
     // A response must never turn a pending click into consent.
     ReviewReady=false;
 }
@@ -899,13 +983,22 @@ void FModBrowser::ReplayDownload(const TArray<uint8>& Bytes)
 void FModBrowser::Install()
 {
     using namespace CommunityProfiles;
-    if(Busy || !ReviewReady || PendingId.IsEmpty()) return;
+    if(Busy || !CanConfirm()) return;
     FSystemWideCriticalSection Writer(TEXT("ModArenaCommunityWriter"));
     if(!Writer.IsValid()){Message=TEXT("Another install is in progress. Try again.");return;}
     FHistory H;
     FRevision Next;
     FString Error;
     const FString Id=PendingId;
+    if(PendingFile.IsSet()){
+        FString CurrentText;
+        if(!ReadLocalRecipe(PendingFile.GetValue(),CurrentText) ||
+           !CurrentText.Equals(PendingRecipe,ESearchCase::CaseSensitive)){
+            Cancel();
+            Message=TEXT("File changed during review. Rescan and review it again.");
+            return;
+        }
+    }
     const bool Valid=H.Open(Id,Error);
     if((Recovering ? !H.MatchesRepair(PendingRecipe,Source) : !Valid) || H.Current.Stamp()!=Expected ||
         !Next.Init(PendingRecipe,Source,H.Exists?H.Current.Serial+1:0,Error) ||
@@ -927,6 +1020,7 @@ void FModBrowser::Install()
     }
     Cancel();
     Refresh();
+    if(Ok) BrowsingFiles=false;
     Message=Ok?TEXT("Installed ")+Id+TEXT("  v")+Next.Rules.Pin:TEXT("Could not activate the reviewed version.");
 }
 
@@ -1207,6 +1301,7 @@ bool FModBrowserTest::RunTest(const FString& Parameters)
         TestTrue(TEXT("author and rights are pinned"),Active(1) && ChangedPin.Len()==64 && ChangedPin!=LocalPin);
         Browser->Remove(TEXT("Lite"));
     }
+#include "ArenaLocalRecipeProof.inl"
 #include "ArenaDependencyProof.inl"
 #include "ArenaGlyphProof.inl"
 #include "ArenaResourceProof.inl"

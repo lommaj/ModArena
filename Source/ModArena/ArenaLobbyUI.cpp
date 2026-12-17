@@ -23,7 +23,7 @@ enum EAction { Start,Mode,Arena,Profile,Score,Clock,Switches,Mods,Host,Join,Free
     Ready,Port,Connect,Container,Address,Paste,Identity,Alias,Preference,Look,Pick,Enable,Disable,Import,Install,Remove,
     RoomMode,RoomMap,ApplyRoom,CancelRoom,RoomBots,EndMatch,Reopen,RoomProfile,VoteYes=44,VoteNo,Bit=40,Setting=50,
     TurnKit=70,KitView,KitTeam,ApplyKit,DefaultKit,RestoreMod,ReviewPage,RelayCrew,SaltSeries,
-    Controls,SaveBindings,ResetBindings,ShowInactive,RecoverMod,SoloBots,BindAction=100 };
+    Controls,SaveBindings,ResetBindings,ShowInactive,RecoverMod,SoloBots,OpenFiles,PickFile,ReadFile,CheckGitHub,BindAction=100 };
 constexpr int BindingRows=11;
 constexpr int BindingCount=2*BindingRows;
 // A local host is bound to loopback. PrivateClient starts a client-only session
@@ -98,7 +98,7 @@ static FString InactiveId(const AArenaRunner* H)
 
 static int ReviewPages(const FModBrowser& B)
 {
-    return FMath::Max(1,FMath::DivideAndRoundUp(B.Details.Num(),16));
+    return B.PageCount();
 }
 
 FString Community(const AArenaRunner* H)
@@ -116,7 +116,7 @@ TArray<FOption> Rows(const AArenaRunner* H)
     auto Add=[&](int Id,FString Name,FString Value=FString(),bool Adjust=false){
         const int I=Out.Num();
         // Leave space below the longest Settings list for status and navigation.
-        const float Pitch=H->FrontPage==1?40.5f:H->FrontPage==4?48.f:H->FrontPage==7?52.f:59.f;
+        const float Pitch=H->FrontPage==1?40.5f:H->FrontPage==4?48.f:H->FrontPage==7?52.f:H->FrontPage==6?48.f:59.f;
         const float Top=H->FrontPage==1?201.f:181.f;
         Out.Add({Id,Name,Value,88.f,Top+I*Pitch,620.f,Pitch-6,Adjust});
     };
@@ -274,8 +274,17 @@ TArray<FOption> Rows(const AArenaRunner* H)
             if(B->Recovering){
                 if(B->Page==Count-1 && !B->Details.IsEmpty() && B->Reviewable.Contains(B->PendingId))
                     Add(Install,TEXT("Approve recovery"),TEXT("SAVE"));
-            }else Add(Install,B->RollingBack?TEXT("Restore version"):B->Updating?TEXT("Upgrade"):TEXT("Install"),B->PendingId);
+            }else if(B->CanConfirm()) Add(Install,B->RollingBack?TEXT("Restore version"):B->Updating?TEXT("Upgrade"):TEXT("Install"),B->PendingId);
             Add(Back,TEXT("Cancel"),TEXT("ESC"));
+            break;
+        }
+        if(B->BrowsingFiles){
+            if(const auto* File=B->SelectedFile()){
+                Add(PickFile,TEXT("Recipe file"),FString::Printf(TEXT("%d / %d"),B->FileIndex+1,B->RecipeFiles.Num()),true);
+                Add(ReadFile,TEXT("Review file"),File->Id);
+            }
+            Add(OpenFiles,TEXT("Rescan folders"));
+            Add(Back,TEXT("Back to Mods"),TEXT("ESC"));
             break;
         }
         const FString Inactive=InactiveId(H);
@@ -295,6 +304,8 @@ TArray<FOption> Rows(const AArenaRunner* H)
             if(B->Previous.Contains(Current)) Add(RestoreMod,TEXT("Review rollback"),TEXT("v")+B->Previous[Current]);
         }
         if(Inactive.IsEmpty() && B->Inactive.Num()) Add(ShowInactive,TEXT("Inactive profiles"),FString::FromInt(B->Inactive.Num()));
+        if(B->GitHubSources.Contains(Current)) Add(CheckGitHub,TEXT("Check for updates"),TEXT("GITHUB"));
+        Add(OpenFiles,TEXT("Examples and local files"));
         Add(Back,TEXT("Back"),TEXT("ESC")); break;}
     }
     return Out;
@@ -534,6 +545,10 @@ void AArenaRunner::FrontAction(int Row,int Direction)
         }
         if(FrontPage==6 && ModBrowser){
             if(!ModBrowser->PendingId.IsEmpty()){ModBrowser->Cancel();FrontRow=0;break;}
+            if(ModBrowser->Busy){ModBrowser->Cancel();FrontRow=0;break;}
+            if(ModBrowser->BrowsingFiles){
+                ModBrowser->Cancel(); ModBrowser->BrowsingFiles=false; FrontRow=0; break;
+            }
             ModBrowser.Reset();
         }
         if(FrontPage==9) OpenFrontPage(4);
@@ -565,6 +580,15 @@ void AArenaRunner::FrontAction(int Row,int Direction)
         ModIndex=(ModIndex+Direction+Count)%Count;
         ModBrowser->Message.Reset();
         break;}
+    case OpenFiles: ModBrowser->BrowseFiles();FrontRow=0;break;
+    case PickFile:{
+        auto& B=*ModBrowser;
+        if(B.RecipeFiles.Num()) B.FileIndex=(B.FileIndex+Direction+B.RecipeFiles.Num())%B.RecipeFiles.Num();
+        B.Message.Reset();
+        B.InspectFile();
+        break;}
+    case ReadFile: ModBrowser->ReviewFile(); FrontRow=0;break;
+    case CheckGitHub: ModBrowser->CheckUpdate(Community(this)); FrontRow=0;break;
     case ShowInactive:
         ModIndex=BundledCount+ModBrowser->Installed.Num();
         ModBrowser->Message.Reset();
@@ -592,7 +616,7 @@ void AArenaRunner::FrontAction(int Row,int Direction)
         if(!ModBrowser->ReviewReady){ModBrowser->ReviewReady=true;FrontRow=0;break;}
         const int Count=ReviewPages(*ModBrowser);
         const int Next=ModBrowser->Page+Direction;
-        ModBrowser->Page=ModBrowser->Recovering?FMath::Clamp(Next,0,Count-1):(Next+Count)%Count; break;}
+        ModBrowser->Page=(ModBrowser->Recovering || ModBrowser->ReadAllPages)?FMath::Clamp(Next,0,Count-1):(Next+Count)%Count; break;}
     case RestoreMod:
         ModBrowser->ReviewPrevious(Community(this)); FrontRow=0; break;
     case Install:{
@@ -813,6 +837,35 @@ void AArenaHUD::DrawLobby(AArenaRunner* H,const AArenaState* S)
                 88,734,17,619,Muted);
             return;
         }
+        if(B.BrowsingFiles && !B.Busy){
+            Box(784,116,566,580,FLinearColor(.004f,.011f,.017f,.97f));
+            Box(784,116,566,4,Mint);
+            const auto* File=B.SelectedFile();
+            Text(!File?TEXT("LOCAL RECIPES"):File->Example?TEXT("INCLUDED EXAMPLE"):TEXT("LOCAL INBOX"),810,161,18,510,Mint);
+            Text(File?File->Id:FString(TEXT("No files found")),810,223,41,510,White);
+            if(File){
+                Text(B.FileByline,810,270,22,510,White);
+                Text(B.FileFeature,810,316,20,510,B.FileByline.IsEmpty()?Gold:Muted);
+                const FString Version=B.Versions.FindRef(File->Id);
+                Text(Version.IsEmpty()?TEXT("NOT INSTALLED"):TEXT("INSTALLED   /   ")+Version,1323,161,16,239,Muted,true);
+                for(int I=0;I<B.FileIcons.Num();++I){
+                    const auto& Icon=B.FileIcons[I];
+                    const float X0=810+I*57;
+                    Box(X0,362,48,48,Tile);
+                    for(int V=0;V<8;++V) for(int U=0;U<8;++U) if(Icon.Pixel(U,V))
+                        Box(X0+8+U*4,370+V*4,4,4,High?Mint:Icon.Tint);
+                }
+                Text(File->Name,810,450,18,510,Muted);
+            }
+            Box(810,488,510,1,Muted);
+            Text(TEXT("Save ID.json under Saved/ModInbox."),810,533,21,510,White);
+            Text(TEXT("Use the profile ID as the file name."),810,566,20,510,Muted);
+            Text(TEXT("Rescan for new files. UTF-8, up to 64 KiB."),810,599,20,510,Muted);
+            Text(TEXT("No file is installed until you confirm."),810,642,19,510,Mint);
+            Status(B.Message);
+            Text(TEXT("LEFT / RIGHT   Browse       ENTER   Select       ESC   Back"),88,734,17,619,Muted);
+            return;
+        }
         if(!Inactive.IsEmpty() && !B.Busy){
             const bool Repair=B.Reviewable.Contains(Inactive);
             const FString Reason=B.InactiveReasons.FindRef(Inactive);
@@ -895,7 +948,8 @@ void AArenaHUD::DrawLobby(AArenaRunner* H,const AArenaState* S)
     }else if(H->FrontPage==6){
         Line(TEXT("Copy a public GitHub link or the JSON recipe itself."),0,White);
         Line(TEXT("Review the profile here before installing it."),1,Muted);
-        Line(TEXT("Only game rules and built-in item selections."),2,Muted);
+        Line(H->ModBrowser && H->ModBrowser->GitHubSources.Contains(Community(H))?
+            TEXT("GitHub updates require a separate review."):TEXT("Try an example offline from the local files list."),2,Muted);
         if(H->ModBrowser){
             FString T=H->ModBrowser->Message;
             for(int I=0;I<3 && !T.IsEmpty();++I){Line(T.Left(53),3+I,Gold); T.RightChopInline(FMath::Min(53,T.Len()));}
@@ -1001,7 +1055,30 @@ bool FArenaInactiveProfiles::RunTest(const FString&)
     Layout();
     const int32 Shortcut=RowFor(ShowInactive);
     if(!TestTrue(TEXT("visible inactive shortcut"),Shortcut>=0)) return false;
-    ArenaProfileProof::Click(*Player,210,200+59*Shortcut);
+    B.GitHubSources.Add(B.Installed[0],TEXT("https://github.com/example/recipe"));
+    TestTrue(TEXT("GitHub check is separate from file browsing"),RowFor(CheckGitHub)>0 && RowFor(OpenFiles)>0);
+    Layout();
+    const auto Open=Rows(Player)[RowFor(OpenFiles)];
+    ArenaProfileProof::Click(*Player,Open.X+60,Open.Y+10);
+    if(!TestTrue(TEXT("file picker opens with examples"),B.BrowsingFiles && B.FileIcons.Num()==3 &&
+        B.FileFeature.Contains(TEXT("timing")) && RowFor(PickFile)==0 &&
+        RowFor(ReadFile)==1 && RowFor(Install)<0 && RowFor(Import)<0)) return false;
+    Layout();
+    ArenaProfileProof::Click(*Player,680,200);
+    TestTrue(TEXT("next recipe by pointer"),B.FileIndex==1 && B.FileIcons.IsEmpty() && B.FileFeature.Contains(TEXT("standard artwork")));
+    ArenaProfileProof::Click(*Player,100,200);
+    Player->FrontAction(RowFor(ReadFile),1);
+    if(!TestTrue(TEXT("file requires manual review"),!B.CanConfirm() && !B.PendingId.IsEmpty() && RowFor(ReviewPage)==0)) return false;
+    Player->FrontAction(0,1);
+    Player->FrontAction(0,-1);
+    TestTrue(TEXT("cannot skip to the final page"),B.Page==0 && B.PageCount()>1 && RowFor(Install)<0);
+    for(int Folio=1;Folio<B.PageCount();++Folio) Player->FrontAction(0,1);
+    TestTrue(TEXT("review complete"),RowFor(Install)==1);
+    Player->FrontAction(RowFor(Back),1);
+    TestTrue(TEXT("file review cancel returns to list"),B.BrowsingFiles && B.PendingId.IsEmpty() && RowFor(ReadFile)==1);
+    Player->FrontAction(RowFor(Back),1);
+    if(!TestTrue(TEXT("browser selection restored"),!B.BrowsingFiles && RowFor(ShowInactive)==Shortcut)) return false;
+    ArenaProfileProof::Click(*Player,210,Rows(Player)[Shortcut].Y+12);
     if(!TestTrue(TEXT("shortcut focuses first inactive profile"),InactiveId(Player)==Stale && Player->FrontRow==0)) return false;
     B.PendingId=Stale;
     B.Recovering=true;
@@ -1018,7 +1095,7 @@ bool FArenaInactiveProfiles::RunTest(const FString&)
     TestTrue(TEXT("approval follows last page"),B.Page==2 && RowFor(Install)==1 && RowFor(Back)==2);
     Layout();
     if(RowFor(Back)!=2) return false;
-    ArenaProfileProof::Click(*Player,210,318);
+    ArenaProfileProof::Click(*Player,210,Rows(Player)[2].Y+12);
     TestTrue(TEXT("cancel leaves stale entry and clears draft"),!B.Recovering && B.PendingId.IsEmpty() &&
         InactiveId(Player)==Stale && Player->FrontRow==0);
     B.PendingId=TEXT("OrdinaryInstall");
