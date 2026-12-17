@@ -1,4 +1,5 @@
 #include "ArenaMode.h"
+#include "ArenaLimits.h"
 #include "Fortress.h"
 #include "Components/StaticMeshComponent.h"
 #include "Kismet/GameplayStatics.h"
@@ -20,7 +21,12 @@ void AArenaMode::ConfigureMatch()
         Mode=TEXT("DM");
     }
     Match->Playlist=(Match->FreeRun || Match->Rules.Title=="SURGE")?TEXT("DM"):Mode;
-    if(Match->FreezeGame()) Match->Rules.Goal=1;
+    if(Match->FreezeGame()){
+        bool Invalid=false;
+        Match->Rules.Goal=FMath::Max(3,ArenaLimits::Read(OptionsString,TEXT("Target"),3,30,Invalid));
+        Match->TimeLimit=0;
+        if(Invalid) Match->Notice=TEXT("Invalid Freeze target. First to 3 points.");
+    }
     if(Match->Playlist!="CTF") return;
     Match->Rules.Goal=3;
     const FString Seconds=UGameplayStatics::ParseOption(OptionsString,TEXT("TimeLimit"));

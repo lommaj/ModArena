@@ -76,7 +76,7 @@ void ASaltRunMode::PreLogin(const FString& Options,const FString& Address,const 
     if(!UsesReservedSeats()) return;
     if(ErrorMessage==TEXT("Server full.")) ErrorMessage=TEXT("Arena full. Choose another host or wait for a free slot.");
     if(ErrorMessage.IsEmpty() && Options.Contains(TEXT("SpectatorOnly=1")))
-        ErrorMessage=TEXT("Salt Run requires a player seat.");
+        ErrorMessage=TEXT("Modern Strike requires a player seat.");
 }
 
 void ASaltRunMode::AddRunner(APlayerController* PC)
@@ -86,7 +86,7 @@ void ASaltRunMode::AddRunner(APlayerController* PC)
     auto* Seat=Cast<ASaltSeatController>(PC);
     const auto* Card=PC->GetPlayerState<AArenaPlayer>();
     if(!Seat || !Card || Card->IsOnlyASpectator()){
-        if(!GameSession || !GameSession->KickPlayer(PC,FText::FromString(TEXT("Salt Run requires a player seat.")))) PC->Destroy();
+        if(!GameSession || !GameSession->KickPlayer(PC,FText::FromString(TEXT("Modern Strike requires a player seat.")))) PC->Destroy();
         return;
     }
     if(Seat->Challenge.IsValid()) return;

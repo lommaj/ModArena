@@ -34,7 +34,12 @@ foreach($row in $cases){
     Write-Output "Server $server"
     Write-Output "Clients $clients"
     $log=Get-Content -LiteralPath $server -Raw
-    $actualGoal=if($mode -like '*FREEZE'){1}else{$goal}
+    $actualGoal=if($mode -like '*FREEZE'){
+        $src="$PackageRoot\Project\Source\ModArena\ArenaFreeze.cpp"
+        if((Test-Path -LiteralPath $src) -and (Get-Content -LiteralPath $src -Raw).Contains('ICE reset round=')){
+            [Math]::Max(3,[int]$goal)
+        }else{1}
+    }else{$goal}
     $markers=@(
         "FRONT stage=Room mode=$mode arena=$map goal=$actualGoal bits=$bits"
         "LOCATION $map practice=0"

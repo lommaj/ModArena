@@ -72,6 +72,7 @@ function Read-MatchResult([string]$text,[System.IO.FileInfo]$stream){
         if(!$uses){throw 'No bot used a collected upgrade'}
         Write-Output "BOTKIT $map actor-item pairs=$($seen.Count) upgraded uses=$uses" | Out-Host
     }
+    if($mode -in 'FREEZE','INSTAFREEZE'){& "$PSScriptRoot\ConfirmFreezeSeries.ps1" -Rows $events -Target $goal}
     $wins=@($events|Where-Object event -eq 'round.win')
     if($wins.Count -ne 1){throw "Expected one victory after $seconds seconds, saw $($wins.Count)"}
     $win=$wins[0]
@@ -107,9 +108,9 @@ foreach($mode in ($Modes.ToUpperInvariant()|Select-Object -Unique)){
     $playlist=switch($mode){ RELAY {'CTF'}; SURGE {'DM'}; CIRCUIT {'DM'}; default {$mode} }
     $profile=if($mode -eq 'SURGE'){'Surge'}else{'Foundry'}
     $bits=if($mode -eq 'SURGE'){2}else{0}
-    $goal=if($TeamEquipment){10}elseif($mode -eq 'SALTRUN'){2}else{1}
+    $goal=if($TeamEquipment){10}elseif($mode -eq 'SALTRUN'){2}elseif($mode -in 'FREEZE','INSTAFREEZE'){3}else{1}
     $team=$playlist -notin 'DM','INSTAGIB'
-    $seconds=if($TeamEquipment){150}elseif($mode -eq 'RELAY'){610}else{switch($playlist){ CTF {100}; SALTRUN {240}; default {35} }}
+    $seconds=if($TeamEquipment){150}elseif($mode -eq 'RELAY'){610}elseif($mode -in 'FREEZE','INSTAFREEZE'){180}else{switch($playlist){ CTF {100}; SALTRUN {240}; default {35} }}
     foreach($map in $maps){
         $dir=Join-Path $folder "$mode-$map"
         if($ReviewRun){

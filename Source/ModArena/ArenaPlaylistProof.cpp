@@ -42,7 +42,7 @@ struct FJourney
         if(MapIndex==INDEX_NONE || Fortress!=(MapIndex>=3)) return false;
         // A contested Relay return on Cableworks can take several minutes.
         // This watchdog only bounds the harness. The match still needs a real win.
-        Limit=Mode==8?610.f:Mode==6?320.f:Fortress?135.f:75.f;
+        Limit=Mode==8?610.f:Mode==6?320.f:Mode==4 || Mode==5?180.f:Fortress?135.f:75.f;
         auto Repeat=[this](FKey Key,int32 Count){for(int32 I=0;I<Count;++I) Keys.Add(Key);};
         if(Mode>=3){
             Keys.Add(EKeys::M);
@@ -81,7 +81,7 @@ struct FJourney
            S.Winner!=-1 || S.Flow.Serial || S.RoundNumber!=1 || S.TeamScores!=FIntPoint::ZeroValue ||
            S.PaneBroken || !S.PickupAvailable || P.Frozen || P.Health!=100 || P.bResultsFocus ||
            P.Scorecard()->Frags || P.Scorecard()->Deaths || S.PlayerArray.Num()!=1) return false;
-        if(S.Playlist!=Playlist || S.Layout!=Map || S.Rules.Goal!=(Mode==6?2:1) ||
+        if(S.Playlist!=Playlist || S.Layout!=Map || S.Rules.Goal!=(Mode==6?2:S.FreezeGame()?3:1) ||
            S.Rules.Title!=(Mode==7?TEXT("SURGE"):TEXT("FOUNDRY")) || S.Rules.Switches!=(Mode==7?2:0)) return false;
         if(S.Flags.Num()!=(Playlist=="CTF"?2:0)) return false;
         for(const FArenaFlag& Flag:S.Flags) if(!Flag.Home()) return false;

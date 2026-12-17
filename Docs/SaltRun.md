@@ -1,8 +1,10 @@
-# Salt Run on Saltworks
+# Modern Strike on Saltworks
 
 ## Buy, play and switch sides
 
-In **ModArena Demo**, press **M**, browse to **Salt Run** and press **Enter** for a solo match on Saltworks. Choose **Customize match** to set the series length. You can also join a Saltworks room. Both sides start with four credits, a pistol and no armor. The server opens a 20-second shop, then starts an 80-second round. Attackers win by holding either site uncontested for five seconds. Defenders win on time. Eliminating the other team also wins the round. By default, the first side to win two rounds takes the match. Sides swap after each round.
+In **ModArena Demo**, press **M**, browse to **Modern Strike** and press **Enter** for a solo match on Saltworks. Choose **Customize match** to set the series length. You can also join a Saltworks room. Both sides start with four credits, a pistol and no armor. The server opens a 20-second shop, then starts an 80-second round. Attackers win by holding either site uncontested for five seconds. Defenders win on time. Eliminating the other team also wins the round. By default, the first side to win two rounds takes the match. Sides swap after each round.
+
+Click **right mouse** to raise your weapon and aim. Click again to lower it. **Left mouse** fires. Press **V** for the medic or recall action. The older 1.0.6 package lists this mod as **Salt Run** and uses right mouse for secondary actions. Server commands still accept `SALTRUN`.
 
 **Salt 1.3.0** includes the complete table below. The older Windows 1.0.6 client uses the names in parentheses. On that client choose **Use selected mod** and press **Enter** from setup to start. FallRooms and CircuitFix have Salt 1.1.0 and use the first four keys.
 
@@ -14,10 +16,10 @@ In **ModArena Demo**, press **M**, browse to **Salt Run** and press **Enter** fo
 | 4 | Armor | 2 | Absorb 25 points before health |
 | 5 | SMG (Skip) | 1 | Fast compact option |
 | 6 | Marksman rifle (Reach) | 3 | Long sight lines |
-| 7 | Shotgun (Fold) | 3 | Five-way fan, horizontal on primary and vertical on alternate |
-| 8 | Medic rifle (Chime) | 3 | Defender purchase. Alternate restores up to 28 health to the user and each teammate within 5.5 m |
+| 7 | Shotgun (Fold) | 3 | Five-way horizontal fan |
+| 8 | Medic rifle (Chime) | 3 | Defender purchase. V restores up to 28 health to the user and each teammate within 5.5 m |
 | 9 | Knife (Knot) | 1 | Close contact |
-| 0 | Recall pistol (Veil) | 2 | Attacker purchase. Alternate returns the player to their start without refilling health |
+| 0 | Recall pistol (Veil) | 2 | Attacker purchase. V returns the player to their start without refilling health |
 
 The medic rifle and recall pistol share one successful utility action per player per round. A heal at full squad health or an obstructed return leaves that action available. Side restrictions apply when buying. You can keep an item across a side change. Surviving preserves the current kit and remaining armor. A win earns four credits and a loss earns two, up to ten. Exchanging a purchase in the same shop returns its price. Carried gear has no resale value. Armor cannot be topped up. Joining as a spectator earns no award for a round already in progress.
 

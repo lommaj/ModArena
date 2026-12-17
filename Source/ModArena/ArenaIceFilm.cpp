@@ -1,0 +1,191 @@
+#include "ArenaMode.h"
+
+#if WITH_EDITOR
+#include "ArenaTeamBots.h"
+#include "Camera/CameraActor.h"
+#include "Camera/CameraComponent.h"
+#include "Components/SkeletalMeshComponent.h"
+#include "Components/StaticMeshComponent.h"
+#include "Engine/SkeletalMesh.h"
+#include "Engine/World.h"
+#include "GameFramework/CharacterMovementComponent.h"
+#include "GameFramework/PlayerController.h"
+#include "Materials/MaterialInterface.h"
+#include "Misc/CoreDelegates.h"
+#include "Misc/DelayedAutoRegister.h"
+#include "Misc/FileHelper.h"
+#include "Misc/Paths.h"
+#include "ProceduralMeshComponent.h"
+#include "UnrealClient.h"
+
+namespace ArenaIceFilm
+{
+// Staged participants and camera only. Contact, immobilization, visibility,
+// ally proximity, the two-second thaw and return to movement use game code.
+struct FTake
+{
+    FDelegateHandle Tick;
+    TWeakObjectPtr<ACameraActor> Camera;
+    TWeakObjectPtr<AArenaRunner> Target,Partner;
+    FString Folder;
+    int32 Step=-100,PeakThaw=0,Thawed=0;
+    bool Done=false;
+    static constexpr int32 Contact=60,Approach=180,End=420;
+
+    void Stop(const TCHAR* Error=nullptr)
+    {
+        Done=true;
+        if(Error) UE_LOG(LogTemp,Error,TEXT("ICEFILM failed step=%d peak=%d thaw=%d reason=%s"),Step,PeakThaw,Thawed,Error);
+        FPlatformMisc::RequestExit(false);
+    }
+
+    AArenaRunner* Add(AArenaMode& Mode,int32 Id,int32 Team)
+    {
+        auto* World=Mode.GetWorld();
+        auto* Bot=World->SpawnActor<AArenaTeamController>();
+        if(!Bot || !Bot->Prepare(10000+Id,Team,Id==1?TEXT("Frost"):TEXT("Rescue"))) return nullptr;
+        FActorSpawnParameters Params;
+        Params.SpawnCollisionHandlingOverride=ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+        auto* P=World->SpawnActor<AArenaRunner>(Mode.RunnerClass,Mode.Spawn,FRotator::ZeroRotator,Params);
+        if(!P) return nullptr;
+        Bot->Possess(P);
+        if(Bot->GetPawn()!=P || !P->Scorecard() || !P->Scorecard()->IsABot()) return nullptr;
+        P->Slot=Id;
+        P->Scorecard()->RookStyle=Id;
+        Mode.Players.Add(P);
+        Mode.Record(TEXT("participant.join"),P,Team);
+        Mode.ResetRunner(P);
+        const FRotator Face(0,Id==1?180.:-90.,0);
+        Bot->SetControlRotation(Face);
+        P->SetActorLocationAndRotation({-470.,Id==1?0.:420.,92.},Face,false,nullptr,ETeleportType::TeleportPhysics);
+        return P;
+    }
+
+    bool Stage(AArenaMode& Mode,APlayerController& PC,AArenaRunner& Hero)
+    {
+        FString Id;
+        if(!FParse::Value(FCommandLine::Get(),TEXT("IceTake="),Id) || Id.IsEmpty() || Id.Len()>32) return false;
+        for(TCHAR C:Id) if(!FChar::IsDigit(C)) return false;
+        Folder=FPaths::ConvertRelativePathToFull(FPaths::ProjectDir()/TEXT("Saved/IceFilm")/Id);
+        if(!PC.GetHUD() || Mode.Players.Num()!=1 || !Hero.Scorecard() || Mode.Players[0]!=&Hero) return false;
+        const int32 Team=Mode.Match->BeamGame()?1:0;
+        Hero.Scorecard()->Team=1-Team;
+        Hero.SetActorLocation({-1310,0,92},false,nullptr,ETeleportType::TeleportPhysics);
+        Target=Add(Mode,1,Team);
+        Partner=Add(Mode,2,Team);
+        auto* Cam=Mode.GetWorld()->SpawnActor<ACameraActor>();
+        if(!Cam || !Target.IsValid() || !Partner.IsValid()) return false;
+        Camera=Cam;
+        auto* Lens=Cam->GetCameraComponent();
+        Lens->SetFieldOfView(49.f);
+        Lens->bConstrainAspectRatio=false;
+        Lens->PostProcessSettings.bOverride_MotionBlurAmount=true;
+        Lens->PostProcessSettings.MotionBlurAmount=0;
+        PC.bAutoManageActiveCameraTarget=false;
+        PC.SetViewTarget(Cam);
+        PC.GetHUD()->bShowHUD=false;
+        return true;
+    }
+
+    bool Check(AArenaRunner& P)
+    {
+        const auto* Body=P.GetMesh();
+        if(!Body || !Body->GetSkeletalMeshAsset() || Body->GetSkeletalMeshAsset()->GetFName()!=TEXT("SK_Rook") ||
+           !Body->IsVisible() || P.IsHidden() || bool(Body->bPauseAnims)!=P.Frozen || P.Frost.Num()!=9) return false;
+        for(const auto& C:P.Frost){
+            if(!IsValid(C.Get()) || !C->IsRegistered() || C->GetOwner()!=&P || C->GetAttachParent()!=P.GetRootComponent() ||
+               C->IsVisible()!=P.Frozen || C->GetCollisionEnabled()!=ECollisionEnabled::NoCollision ||
+               !C->GetMaterial(0) || C->GetMaterial(0)->GetBlendMode()!=BLEND_Translucent) return false;
+        }
+        auto* Core=P.Frost[0].Get();
+        const FVector Extent=Core->Bounds.BoxExtent;
+        if(Extent.X<61 || Extent.Y<61 || Extent.Z<95) return false;
+        int32 Count=0;
+        for(USceneComponent* C:Core->GetAttachChildren()){
+            auto* Detail=Cast<UProceduralMeshComponent>(C);
+            if(!Detail || !Detail->ComponentHasTag(TEXT("IceDetail"))) continue;
+            if(!Detail->IsRegistered() || Detail->IsVisible()!=P.Frozen || Detail->GetOwner()!=&P ||
+               Detail->GetNumSections()!=2 || Detail->GetCollisionEnabled()!=ECollisionEnabled::NoCollision ||
+               !Detail->bOwnerNoSee) return false;
+            ++Count;
+        }
+        return Count==1;
+    }
+
+    void Direct(UWorld* World,ELevelTick,float Dt)
+    {
+        if(Done || !World || World->WorldType!=EWorldType::Game) return;
+        auto* Mode=World->GetAuthGameMode<AArenaMode>();
+        auto* S=World->GetGameState<AArenaState>();
+        if(!Mode || !S || !S->Ready || S->Warmup>0) return;
+        auto* PC=World->GetFirstPlayerController();
+        auto* Hero=PC?Cast<AArenaRunner>(PC->GetPawn()):nullptr;
+        if(Mode->GetNetMode()!=NM_Standalone || !S->FreezeGame() || S->Layout!="Foundry" || S->Winner>=0 ||
+            !Hero || !S->bFromLobby || S->bLobbyOpen || !FMath::IsNearlyEqual(Dt,1.f/60.f,.00001f))
+            return Stop(TEXT("match or fixed clock"));
+        if(Step==-100 && !Stage(*Mode,*PC,*Hero)) return Stop(TEXT("staging"));
+        auto* P=Target.Get();
+        auto* Ally=Partner.Get();
+        auto* Cam=Camera.Get();
+        if(!P || !Ally || !Cam || PC->GetViewTarget()!=Cam) return Stop(TEXT("participants or camera"));
+        const FVector Center(-470,0,102);
+        const double T=FMath::SmoothStep(0.,double(End),double(Step));
+        const double Follow=FMath::SmoothStep(166.,258.,double(Step));
+        const double Angle=FMath::DegreesToRadians(36.-60.*T);
+        const double Distance=580.-50.*FMath::Sin(T*PI)+55.*Follow;
+        const FVector Focus=Center+FVector(0,Follow*60.,0);
+        const FVector Eye=Focus+FVector(-Distance*FMath::Cos(Angle),Distance*FMath::Sin(Angle),42.+53.*T);
+        Cam->SetActorLocationAndRotation(Eye,(Focus-Eye).Rotation());
+        if(Step==Contact){
+            if(P->Frozen || P->ProtectedNow() || !P->Frost.IsEmpty()) return Stop(TEXT("unexpected start state"));
+            PC->SetControlRotation((P->GetActorLocation()+FVector(0,0,16)-Hero->Eyes->GetComponentLocation()).Rotation());
+            Mode->Pulse(Hero,!S->BeamGame());
+            if(!P->Frozen) return Stop(TEXT("contact"));
+        }
+        if(Step>=Contact){
+            if(!Check(*P)) return Stop(TEXT("Rook pose, ice, material, ownership or cleanup"));
+            if(P->Frozen){
+                if(Thawed) return Stop(TEXT("unexpected refreeze"));
+                PeakThaw=FMath::Max(PeakThaw,int32(P->Thaw));
+            }else if(!Thawed){
+                if(PeakThaw<95 || P->Thaw!=0 || P->Health!=100 || Step<Approach+119 ||
+                   P->GetCharacterMovement()->MovementMode==MOVE_None) return Stop(TEXT("invalid thaw"));
+                Thawed=Step;
+            }
+        }
+        if(Step>=Approach){
+            if(Ally->GetActorLocation().Y>146.) Ally->AddMovementInput(FVector(0,-1,0),1.f,true);
+            else Ally->GetCharacterMovement()->StopMovementImmediately();
+        }
+        if(Thawed && Step>=Thawed+12 && Step<Thawed+27) P->AddMovementInput(FVector(0,-1,0),1.f,true);
+        // The fixture owns these bot controllers outside the normal AI roster.
+        // Route their movement through the same locomotion clip selector.
+        for(auto* Runner:{P,Ally}) if(!Runner->Frozen)
+            ArenaBotMotion::Update(Runner->GetMesh(),Runner->GetVelocity(),Runner->GetActorForwardVector());
+        if(Step>=0 && Step<End && Step%2==0){
+            if(FScreenshotRequest::IsScreenshotRequested()) return Stop(TEXT("concurrent capture"));
+            FScreenshotRequest::RequestScreenshot(Folder/FString::Printf(TEXT("Frame%04d.png"),Step/2),false,false);
+        }
+        if(Step==End+3){
+            if(!Thawed || P->GetActorLocation().Y>-10.) return Stop(TEXT("missing thaw or movement"));
+            const FString Result=FString::Printf(TEXT("%s Foundry frames=210 panels=9 thaw=%d peak=%d resumed=1"),
+                *S->Playlist,Thawed,PeakThaw);
+            UE_LOG(LogTemp,Display,TEXT("ICEFILM %s"),*Result);
+            if(!FFileHelper::SaveStringToFile(Result,*(Folder/TEXT("Complete.txt")),FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM))
+                return Stop(TEXT("completion marker"));
+            return Stop();
+        }
+        ++Step;
+    }
+};
+
+static FDelayedAutoRegisterHelper Register(EDelayedRegisterRunPhase::EndOfEngineInit,[]{
+    const TCHAR* Args=FCommandLine::Get();
+    if(!FParse::Param(Args,TEXT("IceFilm")) || !FParse::Param(Args,TEXT("game")) ||
+       !FParse::Param(Args,TEXT("RenderOffscreen")) || !FParse::Param(Args,TEXT("NoTeamBots"))) return;
+    static FTake Take;
+    Take.Tick=FWorldDelegates::OnWorldPreActorTick.AddRaw(&Take,&FTake::Direct);
+    FCoreDelegates::OnEnginePreExit.AddLambda([]{FWorldDelegates::OnWorldPreActorTick.Remove(Take.Tick);});
+});
+}
+#endif

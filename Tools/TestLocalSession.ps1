@@ -150,8 +150,24 @@ try {
     }
     if($Stress -and !(Select-String 'SESSION reconnect verified' $logs[0] -Quiet)){throw 'Reconnect check failed.'}
     if($DmProof){
-    if(!(Select-String "SESSION DM impact reduced=1 soft=24 regions=5 glass=80" $logs[1] -Quiet) -or !(Select-String "SESSION DM impact reduced=0 soft=24 regions=5 glass=80" $logs[2] -Quiet)){throw 'Missing full death effects on either client'}
+        if(!(Select-String "SESSION DM impact reduced=1 soft=24 regions=5 glass=80" $logs[1] -Quiet) -or !(Select-String "SESSION DM impact reduced=0 soft=24 regions=5 glass=80" $logs[2] -Quiet)){throw 'Missing full death effects on either client'}
         foreach($log in $logs){if(!(Select-String "SESSION DM rematch" $log -Quiet)){throw "Missing rematch confirmation in $log"}}
+    }
+    if($Mode -in 'FREEZE','INSTAFREEZE' -and !$Handoff){
+        $server=Get-Content -LiteralPath $logs[0] -Raw
+        if(!$server.Contains("SESSION team verified $Arena $Mode red=0 blue=3") -or
+           !$server.Contains('ICE reset round=2 point=-1 score=0-0 goal=3') -or
+           [regex]::Matches($server,'ICE reset round=').Count -ne 3){throw 'Missing tied replay or first-to-three finish'}
+        foreach($log in $logs[1..3]){
+            $client=Get-Content -LiteralPath $log -Raw
+            foreach($round in 2..4){
+                if(!$client.Contains("SESSION ice reset round=$round blue=$($round-2) goal=3 clean=3")){
+                    throw "Missing restored roster in round $round of $log"
+                }
+            }
+            if(!$client.Contains('SESSION ice client team=')){throw "Missing final freeze in $log"}
+        }
+        Write-Output "PASS $Mode tied wipe replayed, three clients confirmed all resets and first to three."
     }
     if($JumpProof){
         $expected=if($Switches -band 2){2}else{1}

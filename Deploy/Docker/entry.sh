@@ -72,6 +72,10 @@ fi
 [[ $slots =~ ^([2-9]|1[0-6])$ ]] || fail "SLOTS must be 2..16"
 [[ $goal =~ ^([0-9]|[12][0-9]|30)$ ]] || fail "GOAL must be 0..30"
 [[ $clock =~ ^(0|[1-9][0-9]{0,4})$ ]] && ((clock<=86400)) || fail "TIME_LIMIT must be 0..86400"
+if [[ $mode == FREEZE || $mode == INSTAFREEZE ]]; then
+    if ((goal < 3)); then goal=3; fi
+    clock=0
+fi
 [[ $switches =~ ^([0-9]|1[0-5])$ ]] || fail "SWITCHES must be 0..15"
 if [[ $game == SurgeMode ]]; then switches=$((switches | 2)); fi
 args=(-server -port=7777 -nullrhi -unattended -nosound -nop4 -NoSteam -stdout -FullStdOutLogOutput -ArenaStats "-ArenaMaxPlayers=$slots")

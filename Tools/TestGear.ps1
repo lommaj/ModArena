@@ -235,7 +235,7 @@ function Confirm-GearEvidence {
             $firstAction=if($role -eq 'late'){7}else{0}
             if($messages.Count -ne ($actions.Count-$firstAction)){throw "Expected $($actions.Count-$firstAction) actions on $role, got $($messages.Count)"}
             foreach($i in $firstAction..8){
-                $suffix="action=$($actions[$i]) alt=$($i%2)"
+                $suffix="action=$($actions[$i]) alt=$([int]($Circuit -and $i%2))"
                 $expected=if($role -eq 'server'){"ACTION_APPROVED source=$($joins[0].actor) $suffix"}
                     else{"ACTION_SOUND source=$($joins[0].actor) local=$([int]($role -eq 'first')) $suffix samples="}
                 if(!$messages[$i-$firstAction].Contains($expected)){throw "Expected $expected on $role"}

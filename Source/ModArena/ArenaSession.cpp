@@ -396,18 +396,40 @@ void AArenaMode::NetProof(float Dt)
 #endif
         if(ProofPhase==0 || ProofPhase==13){
             if(ProofPhase==0) TestIceRound(Players[0],Players[1],Players[2]);
-            else{
-                HurtPlayer(Players[0],100,Players[1]); HurtPlayer(Players[2],100,Players[1]);
-                UpdateFrozen(.05f);
-                if(!Players[0]->Frozen || !Players[2]->Frozen || Match->Winner!=1 || Players[1]->Scorecard()->Frags)
-                    UE_LOG(LogTemp,Error,TEXT("SESSION ice failed delayed team win"));
+            // Simultaneous last freezes are a draw, never a point for the
+            // first player in the replicated roster. Then play to the goal.
+            for(auto& P:Players){P->bProofAck=false; HurtPlayer(P,100);}
+            UpdateFrozen(.05f);
+            Match->Notice=TEXT("ice-series");
+            ProofPhase=14;
+        }else if(ProofPhase==14){
+            for(const auto& P:Players) if(!P->bProofAck || P->ProtectedNow()) return;
+            if(Match->Warmup>0) return;
+            for(auto& P:Players) P->bProofAck=false;
+            HurtPlayer(Players[0],100,Players[1]); HurtPlayer(Players[2],100,Players[1]);
+            UpdateFrozen(.05f);
+            if(Match->Winner>=0){
+                if(!Players[0]->Frozen || !Players[2]->Frozen || Match->Winner!=1 ||
+                   Match->TeamScores!=FIntPoint(0,Match->Rules.Goal) || Players[1]->Scorecard()->Frags)
+                    UE_LOG(LogTemp,Error,TEXT("SESSION ice failed series win"));
+                Match->Notice=TEXT("ice-ready");
+                ProofPhase=11;
+                return;
             }
-            Match->Notice=TEXT("ice-ready");
-            ProofPhase=11;
         }else if(ProofPhase==11 && Players[0]->bProofAck && Players[1]->bProofAck && Players[2]->bProofAck){
-            UE_LOG(LogTemp,Display,TEXT("SESSION team verified %s %s red=0 blue=1"),*Match->Layout,*Match->Playlist);
+            UE_LOG(LogTemp,Display,TEXT("SESSION team verified %s %s red=0 blue=%d"),*Match->Layout,*Match->Playlist,Match->TeamScores.Y);
             Match->Notice=TEXT("test-complete");
             ProofPhase=5;
+        }
+        if(ProofPhase==14){
+            // An attack during the break must not change the new roster.
+            HurtPlayer(Players[0],100,Players[1]);
+            UpdateFrozen(.05f);
+            if(Match->Warmup<=0 || Match->TeamScores!=FIntPoint(0,Match->RoundNumber-2) ||
+               Players.ContainsByPredicate([](const auto& P){
+                   return P->Health!=100 || P->Frozen || P->Thaw || P->ThawSeconds || P->Shield ||
+                       P->Scorecard()->Deaths || P->Scorecard()->Frags;
+               })) UE_LOG(LogTemp,Error,TEXT("SESSION ice failed reset"));
         }
         return;
     }

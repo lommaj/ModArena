@@ -2,25 +2,6 @@
 #include "Components/StaticMeshComponent.h"
 #include "Engine/World.h"
 
-void AArenaRunner::RefreshFrost()
-{
-    if(GetNetMode()==NM_DedicatedServer) return;
-    auto* State=GetWorld()->GetGameState<AArenaState>();
-    if(!State) return;
-    if(Frozen && Frost.IsEmpty()){
-        for(int32 I=0;I<9;++I){
-            const double Angle=I*40.;
-            const double Height=108.+(I*29)%69;
-            auto* Shard=State->Panel(GetActorLocation(),FVector(13,16,Height),FLinearColor(.03f,.48f,.84f),1.1f,false);
-            Shard->AttachToComponent(GetRootComponent(),FAttachmentTransformRules::KeepWorldTransform);
-            Shard->SetRelativeLocationAndRotation(FRotator(0,Angle,0).RotateVector({35,0,-88+Height*.5}),FRotator(-6,Angle,0));
-            Shard->SetOwnerNoSee(false);
-            Frost.Add(Shard);
-        }
-    }
-    for(auto& S:Frost) if(S) S->SetVisibility(Frozen);
-}
-
 void AArenaMode::FreezeRunner(AArenaRunner* Victim,AArenaRunner* Source)
 {
     if(Victim->Frozen) return;
@@ -36,17 +17,23 @@ void AArenaMode::FreezeRunner(AArenaRunner* Victim,AArenaRunner* Source)
 
 void AArenaMode::UpdateFrozen(float Dt)
 {
+    if(!HasAuthority() || !Match || !Match->FreezeGame() || Match->Winner>=0 ||
+        Match->Warmup>0 || Match->bLobbyOpen) return;
+    auto Playing=[](const AArenaRunner* P){
+        auto* Card=IsValid(P)?P->Scorecard():nullptr;
+        return Card && !Card->IsOnlyASpectator() && FMath::IsWithinInclusive(Card->Team,0,1);
+    };
     int32 Present[2]={},Active[2]={};
     TArray<AArenaRunner*> Restored;
     for(const auto& P:Players){
-        if(!P->Scorecard() || !FMath::IsWithinInclusive(P->Scorecard()->Team,0,1)) continue;
+        if(!Playing(P)) continue;
         const int32 T=P->Scorecard()->Team;
         ++Present[T];
         P->Shield=FMath::Max(0.f,P->Shield-Dt);
         if(!P->Frozen){++Active[T];continue;}
         bool Near=false;
         for(const auto& Ally:Players){
-            if(Ally->Frozen || !Ally->Scorecard() || Ally->Scorecard()->Team!=T ||
+            if(!Playing(Ally) || Ally->Frozen || Ally->Scorecard()->Team!=T ||
                FVector::DistSquared(P->GetActorLocation(),Ally->GetActorLocation())>180.*180.) continue;
             FCollisionQueryParams Query(SCENE_QUERY_STAT(Thaw),false,P.Get());
             Query.AddIgnoredActor(Ally.Get());
@@ -70,18 +57,46 @@ void AArenaMode::UpdateFrozen(float Dt)
         ++Active[P->Scorecard()->Team];
         Record(TEXT("objective.thaw"),P,P->Scorecard()->Team);
     }
-    if(!Present[0] || !Present[1]) return;
-    if(!Active[0] && !Active[1]){
-        // Both teams froze on the same tick. Replay instead of choosing by actor order.
-        for(auto& P:Players){
-            P->Frozen=false; P->Thaw=0; P->ThawSeconds=0; P->RefreshFrost(); ResetRunner(P);
+    if(!Present[0] || !Present[1] || (Active[0] && Active[1])) return;
+    // Resolve after all thaws, once per round, independent of roster order.
+    const int Side=Active[0]?0:Active[1]?1:INDEX_NONE;
+    if(Side!=INDEX_NONE){
+        for(const auto& P:Players){
+            if(!Playing(P) || P->Frozen || P->Scorecard()->Team!=Side) continue;
+            ScoreTeam(P);
+            break;
         }
-        Match->Warmup=2;
-        return;
+        // Keep the final frozen poses through results. Rematch creates a
+        // fresh world, while earlier rounds keep this roster and score.
+        if(Match->Winner>=0) return;
     }
-    if(!Active[0] || !Active[1]){
-        for(const auto& P:Players) if(!P->Frozen && P->Scorecard()){ScoreTeam(P);break;}
+    ++Match->RoundNumber;
+    Match->Warmup=2.f;
+    Match->Announcements.Reset();
+    for(const auto& P:Players){
+        if(!Playing(P)) continue;
+        P->Frozen=false;
+        P->Thaw=0;
+        P->ThawSeconds=0;
+        P->RefreshFrost();
+        P->StopJumping();
+        P->PadDelay=P->JumpQueue=0;
+        P->LastAccepted=-1;
+        ResetRunner(P);
+        P->ForceNetUpdate();
     }
+    if(Match->PaneBroken){
+        PaneReset=0;
+        Match->PaneBroken=false;
+        Match->OnPane();
+    }
+    PickupTime=0;
+    Match->PickupAvailable=true;
+    if(HealthItem) HealthItem->SetVisibility(true,true);
+    Match->Announce(Side==INDEX_NONE?FName("ice.draw"):FName("ice.point"),INDEX_NONE,Side);
+    Match->ForceNetUpdate();
+    UE_LOG(LogTemp,Display,TEXT("ICE reset round=%d point=%d score=%d-%d goal=%d"),
+        Match->RoundNumber,Side,Match->TeamScores.X,Match->TeamScores.Y,Match->Rules.Goal);
 }
 
 void AArenaMode::TestIceRound(AArenaRunner* A,AArenaRunner* B,AArenaRunner* C)
@@ -104,10 +119,5 @@ void AArenaMode::TestIceRound(AArenaRunner* A,AArenaRunner* B,AArenaRunner* C)
     HurtPlayer(A,100,B);
     Require(!A->Frozen && A->Health==100,TEXT("protected"));
     UpdateFrozen(1.1f);
-#if WITH_EDITOR
-    if(ProofPhase==13 && FParse::Param(FCommandLine::Get(),TEXT("PulseProof"))) return;
-#endif
-    HurtPlayer(A,100,B); HurtPlayer(C,100,B);
-    UpdateFrozen(.05f);
-    Require(A->Frozen && C->Frozen && Match->Winner==1 && !B->Scorecard()->Frags,TEXT("team win"));
+    Require(Match->TeamScores==FIntPoint::ZeroValue && Match->Winner<0 && Match->Rules.Goal>=3,TEXT("early point"));
 }

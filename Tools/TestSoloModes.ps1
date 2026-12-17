@@ -19,7 +19,7 @@ foreach($name in ($Mode.ToUpperInvariant() | Select-Object -Unique)){
     $salt=$name -eq 'SALTRUN'
     $map=if($salt){'Saltworks'}else{'Foundry'}
     $class=if($salt){'SaltRunMode'}else{'ArenaMode'}
-    $goal=if($salt){2}else{1}
+    $goal=if($salt){2}else{3}
     $url="/Engine/Maps/Entry?game=/Script/ModArena.$($class)?Arena=$($map)?Mode=$($name)?Profile=Foundry?Front=Match"
     $start=[Diagnostics.ProcessStartInfo]::new()
     $start.FileName=$editor
@@ -95,8 +95,8 @@ foreach($name in ($Mode.ToUpperInvariant() | Select-Object -Unique)){
                 !$text.Contains('TEAMAI salt phase=Live round=2 attack=1')){
                 throw 'Salt Run did not demonstrate kit purchases, site arrival, side swap and Results'
             }
-        }elseif(@($events | Where-Object event -eq 'objective.freeze').Count -lt 2 -or 'score.frags' -in $events.event){
-            throw 'Expected a freeze victory with no frag points'
+        }else{
+            & "$PSScriptRoot\ConfirmFreezeSeries.ps1" -Rows $events -Target $goal
         }
         Write-Output $result.Value
     } catch {

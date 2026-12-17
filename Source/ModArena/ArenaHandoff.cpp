@@ -53,11 +53,14 @@ void AArenaMode::RunHandoff()
             if(Match->Winner!=0 || Match->TeamScores.X!=1)
                 UE_LOG(LogTemp,Error,TEXT("SESSION overtime capture failed"));
         }else{
-            // One remaining opponent cannot thaw a teammate. Freezing both red players ends the round.
+            // The replacement remains a full participant between points.
+            if(Match->Warmup>0 || Late->ProtectedNow()) return;
             HurtPlayer(Late,100,Guard);
             HurtPlayer(Players[1],100,Guard);
             UpdateFrozen(.1f);
-            if(Match->Winner!=1) UE_LOG(LogTemp,Error,TEXT("SESSION freeze finish failed"));
+            if(Match->Winner<0) return;
+            if(Match->Winner!=1 || Match->TeamScores!=FIntPoint(0,Match->Rules.Goal))
+                UE_LOG(LogTemp,Error,TEXT("SESSION freeze finish failed"));
         }
         UE_LOG(LogTemp,Display,TEXT("SESSION team verified %s %s handoff"),*Match->Layout,*Match->Playlist);
         Match->Notice=TEXT("test-complete");
@@ -95,7 +98,14 @@ void AArenaMode::RunRuleCheck(AArenaRunner* A,AArenaRunner* B)
     Match->OnPane();
     A->GetController()->SetControlRotation(FRotator(-85,0,0));
     A->LastAccepted=-1;
+    // The base starter has no heavy RPC. Test a real blast contact separately.
     A->ServerPulse(true);
+    if(A->LastAccepted!=-1) UE_LOG(LogTemp,Error,TEXT("SESSION starter accepted alternate"));
+    FHitResult Floor;
+    const FVector From=A->GetActorLocation();
+    GetWorld()->LineTraceSingleByChannel(Floor,From,From-FVector(0,0,200),ECC_Visibility,
+        FCollisionQueryParams(SCENE_QUERY_STAT(ArenaJumpProof),false,A));
+    BoostFromContact(A,Floor);
     auto* Move=A->GetCharacterMovement();
     const FVector First=Move->PendingLaunchVelocity;
     A->ServerPulse(true);

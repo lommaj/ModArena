@@ -42,13 +42,13 @@ for($row=0;$row -lt $slots.Count;++$row){
     }
     if($left -lt 0){
         Add-Check main
-        Add-Check alt
+        if($Circuit){Add-Check alt}else{Add-Check main}
         Add-Check main
     }else{
         if(!$Circuit){
             foreach($i in 1..$counts[$slot]){
                 --$left
-                if($i -eq 2){Add-Check alt}else{Add-Check main}
+                Add-Check main
             }
         }elseif($slot -eq 8){
             $left=0

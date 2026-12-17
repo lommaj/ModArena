@@ -14,6 +14,7 @@ function Test-HostConfiguration([string[]]$Responses,[hashtable]$Expected,[strin
     # or replace the installed desktop pair or rely on the live source tree.
     function Test-Path([string]$LiteralPath,[string]$PathType){
         if($LiteralPath.EndsWith('\Saved\DesktopPair.json')){return $FixtureKind -ne 'Base'}
+        if($LiteralPath -ceq 'X:\Fixture\Project\Source\ModArena\ArenaFreeze.cpp'){return $FixtureKind -eq 'Extended'}
         if($LiteralPath -ceq 'X:\Fixture\Project\Source\ModArena\Conversion\CircuitMode.h' -and $PathType -eq 'Leaf'){
             return $FixtureKind -in 'Circuit','MissingLabel','Extended'
         }
@@ -23,6 +24,7 @@ function Test-HostConfiguration([string[]]$Responses,[hashtable]$Expected,[strin
         throw "Unexpected fixture lookup $LiteralPath"
     }
     function Get-Content([string]$LiteralPath,[switch]$Raw){
+        if($Raw -and $LiteralPath -ceq 'X:\Fixture\Project\Source\ModArena\ArenaFreeze.cpp'){return 'ICE reset round='}
         if($Raw -and $LiteralPath -ceq 'X:\Fixture\Project\Source\ModArena\Conversion\SaltRun.cpp'){
             if($FixtureKind -eq 'Extended'){return 'Record(TEXT("salt.overtime"),Salt,4);'}
             if($FixtureKind -eq 'Circuit'){return 'Record(TEXT("salt.round"),Salt,2);'}
@@ -89,4 +91,11 @@ Test-HostConfiguration @('','SALTRUN','Y','','1') @{} 'Choose 2 or 3' -Release E
 Test-HostConfiguration @('','SALTRUN','Y','','4') @{} 'Choose 2 or 3' -Release Extended
 Test-HostConfiguration @('','SALTRUN','Y','','03') @{} 'Choose 2 or 3' -Release Extended
 Test-HostConfiguration @('','RELAY','','3','Y','','10','','','','') @{Mode='RELAY';Goal=3;TimeLimit=600} -Release Extended
-"PASS 41 desktop server configurations and refusal cases"
+Test-HostConfiguration @('','FREEZE','','','') @{Goal=3;TimeLimit=0} -Release Extended
+Test-HostConfiguration @('','INSTAFREEZE','','5','') @{Goal=5;TimeLimit=0} -Release Extended
+Test-HostConfiguration @('','FREEZE','','2') @{} 'Choose 3 to 30' -Release Extended
+Test-HostConfiguration @('','INSTAFREEZE','','31') @{} 'Choose 3 to 30' -Release Extended
+Test-HostConfiguration @('','Modern Strike','') @{Mode='SALTRUN';Arena='Saltworks'} -Release Extended
+Test-HostConfiguration @('','Squad Fortress','','','') @{Mode='RELAY';Arena='Sunlock'} -Release Extended
+Test-HostConfiguration @('','Unreal Shooter','','','') @{Mode='CIRCUIT';Arena='PumpHouse'} -Release Extended
+"PASS 48 desktop server configurations and refusal cases"

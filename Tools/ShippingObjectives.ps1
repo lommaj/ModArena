@@ -18,6 +18,7 @@ function Get-ShippingRules([string]$Mode,[string]$Arena){
             $rules.arena=if($Arena -eq 'Cableworks'){'Cableworks'}else{'Sunlock'}
         }
         CTF {$rules.special=$true}
+        {$_ -in 'FREEZE','INSTAFREEZE'} {$rules.goal=3}
     }
     if($Arena -and $Arena -ne $rules.arena){throw "Invalid arena $Arena for $Mode"}
     # The game builds Conduit after the initial FRONT line. Check LOCATION

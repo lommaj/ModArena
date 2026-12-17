@@ -1,6 +1,6 @@
-# Relay on Sunlock and Cableworks
+# Squad Fortress on Sunlock and Cableworks
 
-In **ModArena Demo**, open **Mods**, browse to **Relay** and press **Enter** to play. For a different map or team size, choose **Customize match**, set **Arena**, **Capture limit**, **Time limit** and **Solo teams**, then select **Play Relay**. On the older 1.0.6 client, choose **Use selected mod** and **Start with bots**. For a local multiplayer session, select **RELAY** in the desktop server launcher. Two players must ready up.
+In **ModArena Demo**, open **Mods**, browse to **Squad Fortress** and press **Enter** to play. For a different map or team size, choose **Customize match**, set **Arena**, **Capture limit**, **Time limit** and **Solo teams**, then select **Play Squad Fortress**. On the older 1.0.6 client, select **Relay**, then choose **Use selected mod** and **Start with bots**. For a local multiplayer session, select **RELAY** in the desktop server launcher. Two players must ready up.
 
 ## How to score
 

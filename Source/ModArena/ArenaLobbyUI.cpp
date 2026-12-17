@@ -63,23 +63,23 @@ struct FOption
     bool Adjust;
 };
 constexpr const TCHAR* Names[]={TEXT("Deathmatch"),TEXT("Team Deathmatch"),TEXT("Capture the Flag"),TEXT("Instagib"),
-    TEXT("Freeze Tag"),TEXT("InstaFreeze"),TEXT("Salt Run"),TEXT("Surge"),TEXT("Relay"),TEXT("Circuit")};
+    TEXT("Freeze Tag"),TEXT("InstaFreeze"),TEXT("Modern Strike"),TEXT("Surge"),TEXT("Squad Fortress"),TEXT("Unreal Shooter")};
 constexpr int32 FirstMod=3;
 constexpr int32 BundledCount=UE_ARRAY_COUNT(Names)-FirstMod;
 constexpr const TCHAR* Layouts[]={TEXT("Pump House"),TEXT("Spillway"),TEXT("Foundry"),TEXT("Sunlock"),TEXT("Cableworks")};
 constexpr const TCHAR* Goals[]={TEXT("Playlist default"),TEXT("1"),TEXT("3"),TEXT("5"),TEXT("10"),TEXT("20"),TEXT("30")};
 constexpr const TCHAR* Times[]={TEXT("1 min"),TEXT("5 min"),TEXT("10 min"),TEXT("15 min"),TEXT("20 min"),TEXT("No limit")};
 constexpr const TCHAR* Info[]={
-    TEXT("Frag your rivals. Pick up guns, ammo and armor."),
+    TEXT("Pick up weapons. Hold the aim button to zoom."),
     TEXT("Every frag counts for your team. Cover your allies."),
     TEXT("Bring their flag home while keeping yours safe."),
-    TEXT("Railgun only. One hit, one frag."),
-    TEXT("Freeze the enemy team. Stay near allies for 2s to thaw."),
-    TEXT("One railgun hit freezes. Thaw allies in 2s."),
-    TEXT("Buy guns and armor in 20s. First to 2 rounds wins."),
+    TEXT("Railgun only. Hold aim to zoom. One hit, one frag."),
+    TEXT("Freeze every opponent for a point. Thaw allies in 2s."),
+    TEXT("One hit freezes. Freeze the whole team for a point."),
+    TEXT("Buy for 20s. Toggle aim with the zoom button."),
     TEXT("Surge rifle and double jumps. Hold the high ground."),
     TEXT("Class-based CTF. Pick a class and steal their flag."),
-    TEXT("Deathmatch with 9 weapons, each with alternate fire.")};
+    TEXT("9 weapons with primary and alternate fire.")};
 static_assert(UE_ARRAY_COUNT(Info)==UE_ARRAY_COUNT(Names));
 static bool CanManageMods(const AArenaRunner* H)
 {
@@ -143,7 +143,8 @@ TArray<FOption> Rows(const AArenaRunner* H)
         else Add(Mode,TEXT("Game mode"),Names[M],true);
         if(M!=6 && M!=7) Add(Arena,TEXT("Arena"),Layouts[H->ChoiceMap],true);
         if(M<3) Add(Profile,TEXT("Rules"),G && !G->LobbyProfile.IsEmpty()?G->LobbyProfile:H->ChoiceRules?FString(TEXT("Orbit")):FString(TEXT("Foundry")),true);
-        if(M!=4 && M!=5 && M!=6){
+        if(M==4 || M==5) Add(Score,TEXT("Team points to win"),FString::FromInt(H->GoalChoice+3),true);
+        else if(M!=6){
             Add(Score,M==2 || M==8?TEXT("Capture limit"):M==7?TEXT("Point limit"):TEXT("Frag limit"),Goals[H->GoalChoice],true);
             Add(Clock,TEXT("Time limit"),Times[H->TimeChoice],true);
         }
@@ -221,7 +222,8 @@ TArray<FOption> Rows(const AArenaRunner* H)
             if(M<3) Add(RoomMode,TEXT("Next mode"),Names[M],true);
             if(M!=6 && M!=7) Add(RoomMap,TEXT("Next arena"),Layouts[H->ChoiceMap],true);
             if(M!=6 && M!=7) Add(ApplyRoom,TEXT("Apply and reopen room"),H->PendingRoomChanges()?TEXT("NEW VOTE"):TEXT("UNCHANGED"));
-            if(M!=4 && M!=5 && M!=6 && M!=7){
+            if(M==4 || M==5) Add(Score,TEXT("Team points to win"),FString::FromInt(H->GoalChoice+3),true);
+            else if(M!=6 && M!=7){
                 Add(Score,M==2 || M==8?TEXT("Capture limit"):M==7?TEXT("Point limit"):TEXT("Frag limit"),Goals[H->GoalChoice],true);
                 Add(Clock,TEXT("Time limit"),Times[H->TimeChoice],true);
             }
@@ -514,7 +516,11 @@ void AArenaRunner::FrontAction(int Row,int Direction)
         else ChoiceMap=(ChoiceMap+Direction+3)%3;
         break;
     case Profile: ChoiceRules=G->LobbyProfile.IsEmpty()?1-ChoiceRules:0; G->LobbyProfile.Reset(); break;
-    case Score: GoalChoice=(GoalChoice+Direction+7)%7; break;
+    case Score:{
+        const int Count=(ChoiceMode==4 || ChoiceMode==5)?28:UE_ARRAY_COUNT(Goals);
+        GoalChoice=(GoalChoice+Direction+Count)%Count;
+        break;
+    }
     case Clock: TimeChoice=(TimeChoice+Direction+6)%6; break;
     case Switches: OpenFrontPage(FrontPage==4?9:2); break;
     case Mods: OpenFrontPage(6); break;
@@ -925,9 +931,11 @@ void AArenaHUD::DrawLobby(AArenaRunner* H,const AArenaState* S)
     }
     const bool Active=!S->bLobbyOpen || H->FrontPage==4;
     const bool Circuit=Active && S->GameModeClass && S->GameModeClass->GetName()=="CircuitMode";
+    const bool Fortress=Active && S->GameModeClass && S->GameModeClass->GetName()=="RelayMode";
     const auto* Session=H->GetGameInstance<UArenaInstance>();
     const bool Preview=H->FrontPage==6 && !Options.IsEmpty() && Options[0].Id==PlayPick;
-    const int ModeIndex=Circuit?9:Preview?PreviewMode(H,Session):H->ChoiceMode;
+    const int ModeIndex=Preview?PreviewMode(H,Session):Circuit?9:Fortress?8:
+        Active && S->Playlist=="SALTRUN"?6:H->ChoiceMode;
     const bool HasRecipe=Session && !Session->LobbyProfile.IsEmpty() && H->ChoiceMode<FirstMod;
     const bool SameSelection=Preview && ModeIndex==H->ChoiceMode &&
         (HasRecipe?Session->LobbyProfile==Community(H):ModeIndex>=FirstMod);
@@ -935,7 +943,7 @@ void AArenaHUD::DrawLobby(AArenaRunner* H,const AArenaState* S)
     Box(784,181,566,241,FLinearColor(.004f,.011f,.017f,.90f));
     Box(784,181,566,4,Mint);
     const bool Custom=Preview && H->ModIndex>=BundledCount;
-    const FString ModeLabel=Custom?Community(H):Active && !Circuit?S->Playlist:FString(Names[ModeIndex]);
+    const FString ModeLabel=Custom?Community(H):Active && !Preview && ModeIndex<FirstMod?S->Playlist:FString(Names[ModeIndex]);
     FString Detail=Custom?FString(TEXT("Select this profile to use it in the base game.")):FString(Info[ModeIndex]);
     if(!Custom && ModeIndex==6 && H->bSaltSeries) Detail=TEXT("First to 3. At 2-2, play to 4.");
     if(Custom && H->ModBrowser) Detail=TEXT("Version ")+H->ModBrowser->Versions.FindRef(Community(H))+TEXT("   /   ")+Names[ModeIndex];
@@ -943,7 +951,7 @@ void AArenaHUD::DrawLobby(AArenaRunner* H,const AArenaState* S)
     if(H->FrontPage==4){
         const FString Unit=S->Playlist=="CTF"?TEXT("captures"):S->Rules.Title=="SURGE"?TEXT("points"):TEXT("frags");
         const FString Time=S->TimeLimit?FString::Printf(TEXT("%d:%02d"),S->TimeLimit/60,S->TimeLimit%60):TEXT("Untimed");
-        Detail=S->FreezeGame()?TEXT("Freeze every rival. Thaw in 2s. No time limit."):
+        Detail=S->FreezeGame()?FString::Printf(TEXT("First to %d team points. Thaw in 2s. No clock."),S->Rules.Goal):
             S->Playlist=="SALTRUN"?(S->Rules.Goal>=3?TEXT("First to 3. At 2-2, play to 4."):TEXT("First to 2 rounds. Buy for 20s, then play for 80s.")):
             FString::Printf(TEXT("%s    /    %d %s    /    %s"),*S->Rules.Title,S->Rules.Goal,*Unit,*Time);
     }
@@ -1018,7 +1026,10 @@ void AArenaHUD::DrawLobby(AArenaRunner* H,const AArenaState* S)
             Line(TEXT("Stable keeps equipment still while you move."),1,Mint);
             Line(TEXT("Aim, movement and impact effects stay the same."),2,Muted);
         }else{
-            Line(TEXT("F7   Clean view        F8   View settings"),1,Muted);
+            if(H->bMenu) Line(FString::Printf(TEXT("%s  FIRE      %s  %s"),
+                *H->Bindings.Hint(EKeys::LeftMouseButton),*H->Bindings.Hint(EKeys::RightMouseButton),
+                ArenaAim::Hint(ArenaAim::Mode(S))),1,Mint);
+            else Line(TEXT("F7   Clean view        F8   View settings"),1,Muted);
             Line(TEXT("[  ]   Field of view        -  +   Look sensitivity"),2,Muted);
         }
         if(H->FrontPage==1 && !H->bMenu)

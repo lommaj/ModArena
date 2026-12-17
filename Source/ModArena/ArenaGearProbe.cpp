@@ -299,7 +299,7 @@ void UArenaGearPool::CheckGear(AArenaState* State,float Dt)
                     C->Scorecard()->GetPlayerId(),A->Scorecard()->GetPlayerId(),Slot+1);
             }
             if(CheckAudio){
-                const bool Alternate=(Slot&1)!=0;
+                const bool Alternate=Circuit && (Slot&1)!=0;
                 A->GetController()->SetControlRotation(FRotator(85,0,0));
                 const float Before=A->LastAccepted;
                 A->ServerPulse(Alternate);

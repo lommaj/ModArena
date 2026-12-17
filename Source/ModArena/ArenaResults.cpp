@@ -152,13 +152,14 @@ void Rank(TArray<FResultEntry>& Rows,int32 Winner,bool Teams,bool Freeze,bool Li
 FString ModeName(const AArenaState* State)
 {
     if(State->FreeRun) return TEXT("FREE RUN");
-    if(State->GameModeClass && State->GameModeClass->GetName()=="CircuitMode") return TEXT("CIRCUIT");
+    if(State->GameModeClass && State->GameModeClass->GetName()=="CircuitMode") return TEXT("UNREAL SHOOTER");
+    if(State->GameModeClass && State->GameModeClass->GetName()=="RelayMode") return TEXT("SQUAD FORTRESS");
     if(State->Rules.Title=="SURGE") return TEXT("SURGE");
     if(State->Playlist=="DM") return TEXT("DEATHMATCH");
     if(State->Playlist=="CTF") return TEXT("CAPTURE THE FLAG");
     if(State->Playlist=="TDM") return TEXT("TEAM DEATHMATCH");
     if(State->Playlist=="INSTAFREEZE") return TEXT("INSTA FREEZE");
-    if(State->Playlist=="SALTRUN") return TEXT("SALT RUN");
+    if(State->Playlist=="SALTRUN") return TEXT("MODERN STRIKE");
     return State->Playlist.ToUpper();
 }
 }
@@ -254,6 +255,9 @@ void AArenaHUD::DrawResults(AArenaRunner* Hero,const AArenaState* State,bool bLi
         const FString Goal=State->Overtime?FString(TEXT("NEXT CAPTURE WINS")):
             FString::Printf(TEXT("FIRST TO %d %s"),State->Rules.Goal,State->Rules.Goal==1?TEXT("CAPTURE"):TEXT("CAPTURES"));
         Text(Goal,Left,214,18,365,Grey);
+    }else if(Freeze && bLive){
+        Text(FString::Printf(TEXT("ROUND %d"),State->RoundNumber),Left,183,28,365,Accent);
+        Text(FString::Printf(TEXT("FIRST TO %d TEAM POINTS"),State->Rules.Goal),Left,214,18,365,Grey);
     }else Text(bLive?TEXT("SCORES"):Won?TEXT("VICTORY"):TEXT("DEFEAT"),Left,193,59,365,Accent);
     Box(554,149,1,68,Rule);
     const TCHAR* Metric=Points?TEXT("POINTS"):TEXT("FRAGS");

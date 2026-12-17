@@ -29,9 +29,9 @@ if($Circuit){
     if([regex]::Matches($server,'PULSE_SEND style=4 alt=0').Count -ne 1 -or
         [regex]::Matches($server,'PULSE_SEND style=3 alt=1').Count -lt 3){throw 'Missing Needle or Chorus contacts'}
 }else{
-    if([regex]::Matches($server,'PULSE_SEND style=1 alt=1').Count -ne 5 -or
-        $server -notmatch 'PULSE_SEND style=3 alt=1 distance=[\d.]+ contact=0' -or
-        $server -notmatch 'PULSE_SEND style=7 alt=1'){throw 'Missing Tide fan, open sweep or Prism'}
+    if([regex]::Matches($server,'PULSE_SEND style=1 alt=0').Count -ne 5 -or
+        $server -notmatch 'PULSE_SEND style=3 alt=0 distance=[\d.]+ contact=0' -or
+        $server -notmatch 'PULSE_SEND style=7 alt=0'){throw 'Missing Tide fan, open sweep or Prism'}
 }
 $results=foreach($peer in 'first','second'){
     $log=Get-Content -Raw -LiteralPath "$Directory\$peer.log"

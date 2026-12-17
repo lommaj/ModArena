@@ -4,7 +4,7 @@
 
 On the build PC, open **ModArena Demo** for the latest editor playtest. Press **Enter** for a solo match. **G** opens gameplay switches and **J** opens Join server. Change your display name, team preference and Rook outfit in Settings → Player profile.
 
-**To play a mod**, press **M**, browse with **Left** and **Right**, then press **Enter** or click **Play now**. Try **Instagib** for one-hit railgun matches, [Salt Run](Docs/SaltRun.md) for round-based combat, [Relay](Docs/Relay.md) for class-based CTF or [Circuit](Docs/Circuit.md) for nine weapons with alternate fire. To pick a map or host, choose **Customize match** instead. **Mods → Restore base game** clears the active mod.
+**To play a mod**, press **M**, browse with **Left** and **Right**, then press **Enter** or click **Play now**. Try **Instagib** for one-hit railgun matches, [Modern Strike](Docs/SaltRun.md) for round-based combat, [Squad Fortress](Docs/Relay.md) for class-based CTF or [Unreal Shooter](Docs/Circuit.md) for nine weapons with alternate fire. To pick a map or host, choose **Customize match** instead. **Mods → Restore base game** clears the active mod.
 
 **ModArena** and the December 16 Windows ZIP run the older 1.0.6 release. On that menu, browse to the mod, press **Down → Enter** for **Use selected mod**, then press **Enter** again from setup to start. Use matching packaged clients for the Docker room.
 
@@ -34,7 +34,9 @@ Use **1–9** to select a weapon, scroll to cycle or press **Q** for the previou
 | WASD and mouse | Move and look |
 | Hold Space | Chain jumps. Turn into a strafe to accelerate in the air |
 | Left mouse | Primary fire |
-| Right mouse | Alternate fire |
+| Right mouse | Hold to zoom in stock modes. Toggle aim in Modern Strike. Use alternate fire in Unreal Shooter or a class action in Squad Fortress. |
+| V | Heal or recall with the corresponding Modern Strike kit. |
+
 | F3 | Swap Standard and Orbit rules on the current map |
 | F4 | Cycle maps |
 | F5 | Toggle free run |
@@ -49,6 +51,8 @@ Use **1–9** to select a weapon, scroll to cycle or press **Q** for the previou
 | F2 | Open the damage lab |
 | F1 in the lab | Return to your previous map and rules |
 | Enter at solo results | Play again |
+
+[Controls, bot tracking and Freeze Tag team scoring](Docs/AimingAndFreeze.md)
 
 Field adds fine grain, a vignette, subtle color fringing and a cooler grade. Clear uses the original treatment. Both keep the same aiming axis and disable motion blur. Camera preferences persist locally. Hiding the HUD lasts until you toggle it again or restart the map.
 

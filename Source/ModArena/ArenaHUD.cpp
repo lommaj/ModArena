@@ -227,9 +227,9 @@ void AArenaHUD::DrawHUD()
     }
     if(!State->bFromLobby && State->Elapsed<10){
         DrawRect(Ink,X-331*S,H-137*S,662*S,40*S);
-        const FString Help=FString::Printf(TEXT("%s MOVE    %s HOP    %s PRIMARY    %s ALT    ESC MENU"),
+        const FString Help=FString::Printf(TEXT("%s MOVE    %s HOP    %s FIRE    %s %s    ESC MENU"),
             *Hero->MovementHint(),*Hero->Bindings.Hint(EKeys::SpaceBar),
-            *Hero->Bindings.Hint(EKeys::LeftMouseButton),*Hero->Bindings.Hint(EKeys::RightMouseButton));
+            *Hero->Bindings.Hint(EKeys::LeftMouseButton),*Hero->Bindings.Hint(EKeys::RightMouseButton),ArenaAim::Hint(ArenaAim::Mode(State)));
         float HelpW,HelpH;
         GetTextSize(Help,HelpW,HelpH,GEngine->GetMediumFont(),1);
         Label(Help,X,H-126*S,FMath::Min(1.16f,640.f/FMath::Max(1.f,HelpW)),White,true);
@@ -255,6 +255,8 @@ void AArenaHUD::DrawHUD()
         const TCHAR* Names[]={TEXT(""),TEXT("HIT"),TEXT(""),TEXT(""),TEXT("PRIMARY"),TEXT("ALT FIRE"),TEXT("LIFT"),TEXT(""),TEXT("MISS")};
         const bool Dual=ArenaCatalog::IsCircuit(State);
         const TCHAR* Text=Dual && Hero->Cue==4?TEXT("PRIMARY"):Dual && Hero->Cue==5?TEXT("ALT"):Names[Hero->Cue];
+        if(Hero->Cue==5 && State->BeamGame()) Text=TEXT("RAILGUN");
+        if(Hero->Cue==5 && State->Playlist=="SALTRUN") Text=TEXT("UTILITY");
         CueLabel(Text,X,Y+48*S,Hero->Cue==8?White:Ice);
     }
     ArenaReticle::Draw(*this,X,Y,S,High,Hero->bContrastReticle,Hero->Flash,Hero->Confirm>0);

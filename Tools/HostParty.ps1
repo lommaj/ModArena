@@ -45,7 +45,10 @@ if(!$Local){
        $release.PackageRoot -and (Test-Path -LiteralPath "$($release.PackageRoot)\Project\Source\ModArena\Conversion\CircuitMode.h" -PathType Leaf)){
         $modes+='CIRCUIT'
     }
-    $mode=(Read-Host "Mode $($modes -join ', ') [DM]").Trim().ToUpperInvariant()
+    $labels=@{SALTRUN='Modern Strike';RELAY='Squad Fortress';CIRCUIT='Unreal Shooter'}
+    $names=foreach($id in $modes){if($labels[$id]){$labels[$id]}else{$id}}
+    $mode=(Read-Host "Mode $($names -join ', ') [DM]").Trim().ToUpperInvariant()
+    foreach($id in $labels.Keys){if($mode -eq $labels[$id]){$mode=$id; break}}
     if($mode){
         if($mode -notin $modes){throw 'Unknown mode.'}
         $job.Mode=$mode
@@ -70,7 +73,20 @@ if(!$Local){
             $job.Goal=[int]$limit
         }
     }elseif($mode -eq 'SALTRUN'){Write-Host 'First to two rounds by default. Buy for 20 seconds, then defend or secure a site.'}
-    else{Write-Host 'First team to freeze every opponent wins.'}
+    else{
+        # Match the installed pair. Older packages stop at the first wipe.
+        $source=if($release.PackageRoot){"$($release.PackageRoot)\Project\Source\ModArena\ArenaFreeze.cpp"}
+        if($source -and (Test-Path -LiteralPath $source -PathType Leaf) -and
+           (Get-Content -LiteralPath $source -Raw).Contains('ICE reset round=')){
+            $job.Goal=3
+            $job.TimeLimit=0
+            $points=(Read-Host 'Team points to win, 3 to 30 [3]. Freeze the whole team to score').Trim()
+            if($points){
+                if($points -notmatch '^([3-9]|[12][0-9]|30)$'){throw 'Choose 3 to 30 team points.'}
+                $job.Goal=[int]$points
+            }
+        }else{Write-Host 'This older build ends after the first team freeze.'}
+    }
     $custom=(Read-Host 'Customize rules, clock or movement? Y / Enter for defaults').Trim()
     if($custom -eq 'Y'){
         $rule=''

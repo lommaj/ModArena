@@ -208,7 +208,7 @@ struct FRun
             if(Mode){
                 FString Reason;
                 Mode->PreLogin(FString(TEXT("?SpectatorOnly=1?"))+ArenaCatalog::Login(),TEXT("127.0.0.1"),FUniqueNetIdRepl(),Reason);
-                if(Reason!=TEXT("Salt Run requires a player seat.") || Mode->Players.Num()!=1 || S.ReconnectUntil!=Until)
+                if(Reason!=TEXT("Modern Strike requires a player seat.") || Mode->Players.Num()!=1 || S.ReconnectUntil!=Until)
                     return Fail(TEXT("spectator reservation"));
                 UE_LOG(LogTemp,Display,TEXT("SALT_REJOIN spectator refused during reservation"));
             }
@@ -265,7 +265,7 @@ struct FRun
                Me->bFrontFocus || Me->bMenu || ((Step==Spend || Step==Retry) && Me->NextPulse>0)) return;
             if(Step==Buy) Held=Me==A?EKeys::Zero:EKeys::Five;
             if(Step==Armor) Held=EKeys::Four;
-            if(Me==A && (Step==Spend || Step==Retry)) Held=EKeys::RightMouseButton;
+            if(Me==A && (Step==Spend || Step==Retry)) Held=EKeys::V;
             if(Held.IsValid()) Key(Held,true);
             Active=true;
             return;

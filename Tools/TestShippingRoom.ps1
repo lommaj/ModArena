@@ -254,26 +254,43 @@ try{
             }elseif($rules.special){
                 Invoke-ShippingObjective $proof $players $number $Mode $rules $voters $session $container -Armor:$Armor
             }else{
-                # These Foundry modes start on opposite sides of the center lane.
-                # Use only normal inputs. The other player scores the rematch.
-                foreach($client in $players){
-                    $custom=$RebindFirst -and $client.Name -eq 'First'
-                    $client.UI.Key( ($custom ? 49 : 87),$true)
-                    $proof.Report.keys+="$($client.Name) $($custom ? '1' : 'W') held"
-                }
-                try{Start-Sleep -Milliseconds $advanceMs}
-                finally{
+                $points=if($freezeMatch){$rules.goal}else{1}
+                for($point=1;$point -le $points;$point++){
+                    # These Foundry modes start on opposite sides of the center lane.
+                    # Use only normal inputs. The other player scores the rematch.
                     foreach($client in $players){
                         $custom=$RebindFirst -and $client.Name -eq 'First'
-                        $client.UI.Key( ($custom ? 49 : 87),$false)
+                        $client.UI.Key( ($custom ? 49 : 87),$true)
+                        $proof.Report.keys+="$($client.Name) $($custom ? '1' : 'W') held"
                     }
+                    try{Start-Sleep -Milliseconds $advanceMs}
+                    finally{
+                        foreach($client in $players){
+                            $custom=$RebindFirst -and $client.Name -eq 'First'
+                            $client.UI.Key( ($custom ? 49 : 87),$false)
+                        }
+                    }
+                    Wait-ShippingStep $proof 400
+                    $custom=$RebindFirst -and $winner.Name -eq 'First'
+                    $proof.Report.keys+="$($winner.Name) $($custom ? '2' : 'primary') held"
+                    if($custom){$winner.UI.Key(50,$true)}else{$winner.UI.Primary($true)}
+                    try{Wait-ShippingStep $proof ($freezeMatch ? 1050 : 3600)}
+                    finally{if($custom){$winner.UI.Key(50,$false)}else{$winner.UI.Primary($false)}}
+                    if(!$freezeMatch){continue}
+                    $deadline=[datetime]::UtcNow.AddSeconds(4)
+                    do{
+                        Wait-ShippingStep $proof 150
+                        $progress=@(Get-ShippingEvents $container $session)
+                        $scores=@($progress|Where-Object event -eq 'score.team')
+                        $finished='round.win' -in $progress.event
+                        if($scores.Count -ge $point -and ($point -lt $points -or $finished)){break}
+                    }while([datetime]::UtcNow -lt $deadline)
+                    if($scores.Count -ne $point -or $scores[-1].actor -ne $voters[$number-1] -or
+                       $scores[-1].value -ne $point -or $finished -ne ($point -eq $points)){
+                        throw "Unexpected $Mode score after point $point in match $number"
+                    }
+                    if(!$finished){Wait-ShippingStep $proof 2500}
                 }
-                Wait-ShippingStep $proof 400
-                $custom=$RebindFirst -and $winner.Name -eq 'First'
-                $proof.Report.keys+="$($winner.Name) $($custom ? '2' : 'primary') held"
-                if($custom){$winner.UI.Key(50,$true)}else{$winner.UI.Primary($true)}
-                try{Wait-ShippingStep $proof 3600}
-                finally{if($custom){$winner.UI.Key(50,$false)}else{$winner.UI.Primary($false)}}
             }
             $data=@(Get-ShippingEvents $container $session)
             $win=@($data|Where-Object event -eq round.win)
@@ -359,6 +376,6 @@ if($PassThru){[pscustomobject]@{Run=(Split-Path -Leaf $proof.Dir);Mode=$Mode;Are
 if($SaltOvertime){"PASS seven rounds, 4-3, fresh two-seat lobby and clean exit. Report $($proof.Dir)\report.json";return}
 if($Replacement){Write-Output 'PASS third guest denied at capacity, same process recovered a vacant seat and won the rematch.'}
 if($Mode -eq 'TDM'){Write-Output 'PASS TDM, opposing voters and one attributable team point per match.'}
-if($freezeMatch){Write-Output "PASS $Mode, one opposing player frozen, no deaths or frags and one team point per match."}
+if($freezeMatch){Write-Output "PASS $Mode, one opposing player frozen per round, no deaths or frags and $($rules.goal) team points per match."}
 if($Mode -eq 'INSTAGIB'){Write-Output 'PASS INSTAGIB, one hit and one individual frag per match.'}
 "PASS Shipping room, two active clients voted twice, each won once and all clients quit cleanly. Report $($proof.Dir)\report.json"

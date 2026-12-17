@@ -38,7 +38,7 @@ if($approved.Count -ne 9 -or $audio.Count -ne (9+[int][bool]$Burst) -or
 foreach($slot in 0..8){
     $approval=$approved[$slot]
     $batch=$audio[$slot+[int][bool]$Burst]
-    if($approval.Value -cne "ACTION_APPROVED source=$OwnerId action=$($actions[$slot]) alt=$($slot%2)" -or
+    if($approval.Value -cne "ACTION_APPROVED source=$OwnerId action=$($actions[$slot]) alt=$([int]($Circuit -and $slot%2))" -or
         $batch.Value -ne 'ACTION_BATCH count=1' -or $batch.Index -lt $approval.Index -or
         ($slot -lt 8 -and $batch.Index -gt $approved[$slot+1].Index)){throw "Wrong server sound batch for slot $slot"}
 }
@@ -70,15 +70,15 @@ foreach($batch in $batches){
 }
 if($submitted -ne $sends.Count){throw 'Unsubmitted host paths'}
 foreach($send in $sends){
-    if([int]$send.Groups[2].Value -ne ([int]$send.Groups[1].Value%2)){throw "Wrong alternate on $($send.Value)"}
+    if([int]$send.Groups[2].Value -ne [int]($Circuit -and ([int]$send.Groups[1].Value%2))){throw "Wrong alternate on $($send.Value)"}
 }
 if($Circuit){
     if([regex]::Matches($server,'PULSE_SEND style=4 alt=0').Count -ne 1 -or
        [regex]::Matches($server,'PULSE_SEND style=3 alt=1').Count -lt 3){throw 'Missing Needle or Chorus contacts'}
 }else{
-    if([regex]::Matches($server,'PULSE_SEND style=1 alt=1').Count -ne 5 -or
-        $server -notmatch 'PULSE_SEND style=3 alt=1 distance=[\d.]+ contact=0' -or
-        $server -notmatch 'PULSE_SEND style=7 alt=1'){throw 'Missing Tide fan, open sweep or Prism'}
+    if([regex]::Matches($server,'PULSE_SEND style=1 alt=0').Count -ne 5 -or
+        $server -notmatch 'PULSE_SEND style=3 alt=0 distance=[\d.]+ contact=0' -or
+        $server -notmatch 'PULSE_SEND style=7 alt=0'){throw 'Missing Tide fan, open sweep or Prism'}
 }
 
 # Match the next entire multicast payload. Never realign inside a batch, even
@@ -143,7 +143,7 @@ $clients=foreach($peer in 'first','second'){
         if($slot -lt 0 -or $samples -lt 1800 -or $samples -gt 12000){throw "Unknown or empty clip on $peer"}
         if($id -eq $OwnerId){
             if($slot -le $previous -or [int]$cue[2].Value -ne [int]($peer -eq 'first') -or
-                [int]$cue[4].Value -ne ($slot%2)){throw "Incorrect or duplicated action sound on $peer at $slot"}
+                [int]$cue[4].Value -ne [int]($Circuit -and $slot%2)){throw "Incorrect or duplicated action sound on $peer at $slot"}
             $previous=$slot
             $played+=$actions[$slot]
         }elseif($Burst -and !$played.Count -and $id -eq (90001+$burstCount) -and $slot -eq $burstCount -and

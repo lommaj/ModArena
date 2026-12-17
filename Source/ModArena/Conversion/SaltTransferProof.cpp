@@ -237,7 +237,7 @@ struct FRun
             if(Step==Buy) Tap(Me==A?EKeys::Zero:EKeys::Five);
             if(Step==Armor) Tap(EKeys::Four);
             if(Step==Early && Me==A) Me->ServerTransfer(0,BuySerial);
-            if((Step==Spend || Step==Exhausted) && Me==A) Tap(EKeys::RightMouseButton);
+            if((Step==Spend || Step==Exhausted) && Me==A) Tap(EKeys::V);
             if((Step==Drop && Me==A) || (Step==Pair && Me==B)) Tap(EKeys::G);
             if((Step==Swap && Me==B) || (Step==Nearest && Me==A) || (Step==Reclaim && Me==B)) Tap(EKeys::E);
             if((Step==Far || Step==Wall || Step==OldPhase || Step==Stale) && Me==B)

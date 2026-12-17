@@ -28,7 +28,10 @@ foreach($layout in $Map){
         $start.UseShellExecute=$false
         $start.CreateNoWindow=$true
         $start.RedirectStandardOutput=$true
+        $start.Environment['UE_SKIP_UBT_SDK_SETUP']='1'
         foreach($arg in @("$project\ModArena.uproject",$url,'-game','-nullrhi','-nosound','-NoSplash','-NoShaderCompile','-NoLiveCoding',
+                '-NoSteam','-NoMessaging','-MULTIHOME=127.0.0.1','-DisablePlugins=ModelContextProtocol',
+                '-ini:EditorPerProjectUserSettings:[/Script/ModelContextProtocol.ModelContextProtocolSettings]:bAutoStartServer=False',
                 '-unattended','-nop4','-UseFixedTimeStep','-FPS=60','-ArenaStats',$flag,"-UserDir=$folder","-AbsLog=$log")){
             $start.ArgumentList.Add($arg)
         }

@@ -1,14 +1,14 @@
-# Circuit
+# Unreal Shooter
 
-Circuit is an optional Deathmatch conversion with nine original weapons. Each has a different secondary fire mode. No external game content or code is required.
+Unreal Shooter is an optional Deathmatch conversion with nine original weapons. Each has a different secondary fire mode. No external game content or code is required.
 
 ## Start a match
 
-In **ModArena Demo**, press **M**, browse past Relay to **Circuit**, then press **Enter** to play now. Choose **Customize match** to set the map, frag limit and clock. Free practice keeps the Circuit weapons. Use **F4** to cycle Pump House, Spillway and Foundry. Return to setup and select **Mods → Restore base game** to switch back.
+In **ModArena Demo**, press **M**, select **Unreal Shooter**, then press **Enter** to play now. Choose **Customize match** to set the map, frag limit and clock. Free practice keeps the Unreal Shooter weapons. Use **F4** to cycle Pump House, Spillway and Foundry. Return to setup and select **Mods → Restore base game** to switch back.
 
 Start with twin pistols. Walk over a colored pickup to claim it. Use the number row to select an owned weapon or **Q** for the previous one. Left mouse fires a primary shot and right mouse uses alternate fire. On keys 2–8, primary fire costs one ammo and alternate fire costs two. Trying to fire an empty weapon returns you to the pistols. Pickups respawn after 12 seconds, or 35 seconds for the siege cannon.
 
-The older 1.0.6 package calls **Customize match** **Use selected mod**. Its weapon names are in parentheses below.
+Use `CIRCUIT` for existing server commands. The older 1.0.6 package lists this mod as **Circuit** and calls **Customize match** **Use selected mod**. Its weapon names are in parentheses below.
 
 | Key | Weapon | Ammo | Primary | Alternate |
 | --- | --- | ---: | --- | --- |

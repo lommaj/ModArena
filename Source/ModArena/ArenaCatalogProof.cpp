@@ -42,7 +42,7 @@ static const FOrder Orders[]={
     {EKeys::Zero,TEXT("veil"),TEXT("Veil"),2}
 };
 enum class EStep { Setup, Browse, Activate, Launch, Inspect, Cycle, Switch, Upgrade, Support, LiveSalt,
-    PrepOrder, CheckOrder, CheckArmor, ClosedShop, Primary, Alternate, ConfirmAlternate, Pause, Leave, Return, Done };
+    PrepOrder, CheckOrder, CheckArmor, ClosedShop, Primary, Alternate, Raised, Lowered, ConfirmAlternate, Pause, Leave, Return, Done };
 
 void Tick(AArenaState& S,float Dt)
 {
@@ -280,7 +280,7 @@ void Tick(AArenaState& S,float Dt)
         if(!Mode || S.Flow.Phase!="Live" || Salt->Kit!=ShopIndex || Salt->bUtilitySpent) return Fail(TEXT("primary state"));
         if(ShopIndex==6){
             // Fixture: give a nearby ally and the user 28 missing health.
-            // Recovery and the public sound both require the real RMB action.
+            // Recovery and the public sound both require the real utility action.
             Patient.Reset();
             for(auto& Other:Mode->Players){
                 if(Other && Other!=P && Other->Scorecard() && Other->Scorecard()->Team==P->Scorecard()->Team &&
@@ -298,7 +298,18 @@ void Tick(AArenaState& S,float Dt)
                FVector::Dist2D(Home,P->GetActorLocation())<100.) return Fail(TEXT("Veil fixture"));
         }
         PriorAction=P->LastAccepted;
-        Press(EKeys::RightMouseButton);Go(EStep::ConfirmAlternate);break;}
+        Press(EKeys::RightMouseButton);Go(EStep::Raised);break;}
+    case EStep::Raised:
+        if(Age<.23f) return;
+        if(!Salt || P->LastAccepted!=PriorAction || Salt->bUtilitySpent || P->WeaponFocus.Sights()<.999f ||
+           P->Eyes->FieldOfView>=80) return Fail(TEXT("raising sights fired or failed"));
+        Press(EKeys::RightMouseButton);Go(EStep::Lowered);break;
+    case EStep::Lowered:
+        if(Age<.23f) return;
+        if(!Salt || P->LastAccepted!=PriorAction || Salt->bUtilitySpent || P->WeaponFocus.Sights()!=0 ||
+           P->Eyes->FieldOfView<80) return Fail(TEXT("lowering sights fired or failed"));
+        Press(ArenaAim::HasUtility(P)?EKeys::V:EKeys::LeftMouseButton);
+        Go(EStep::ConfirmAlternate);break;
     case EStep::ConfirmAlternate:
         if(P->LastAccepted<=PriorAction) return;
         if(!Salt || S.Flow.Phase!="Live" || Salt->Kit!=ShopIndex ||
@@ -307,7 +318,7 @@ void Tick(AArenaState& S,float Dt)
         if(ShopIndex==6 && (!Patient.IsValid() || Patient->Health!=100 || P->Health!=100))
             return Fail(TEXT("Chime did not heal both players"));
         if(ShopIndex==8 && FVector::Dist2D(Home,P->GetActorLocation())>10.) return Fail(TEXT("Veil did not return"));
-        UE_LOG(LogTemp,Display,TEXT("INVENTORY live kit=%d action=%s primary=1 alternate=1 spent=%d"),
+        UE_LOG(LogTemp,Display,TEXT("INVENTORY live kit=%d action=%s primary=1 toggle=1 spent=%d"),
             ShopIndex,Orders[ShopIndex].Action,int32(Salt->bUtilitySpent));
         Press(EKeys::Escape);Go(EStep::Pause);break;
     case EStep::Pause:

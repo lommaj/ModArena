@@ -232,6 +232,7 @@ struct FProof
     EStep Step=Lobby;
     float Age=0,Stable=0,Arrival=0;
     bool Voted=false;
+    int32 LastBreak=1;
 
     bool Released(const TCHAR* Phase) const
     {
@@ -274,7 +275,7 @@ struct FProof
             FPlatformMisc::RequestExit(false);
             return;
         }
-        if(!S.bFromLobby || !S.bHumansOnly || !S.FreezeGame() || S.Rules.Goal!=1 || S.Layout!="Foundry" ||
+        if(!S.bFromLobby || !S.bHumansOnly || !S.FreezeGame() || S.Rules.Goal!=3 || S.Layout!="Foundry" ||
            S.FreeRun || !S.BotCards.IsEmpty() || !S.RemoteBots.IsEmpty()) return Fail(TEXT("unexpected mode"));
         AArenaRunner* Runners[3]={};
         static const TCHAR* Names[]={TEXT("Frost"),TEXT("Ocean"),TEXT("Ember")};
@@ -383,14 +384,22 @@ struct FProof
             if(!Clean || (Stable+=Dt)<.25f) return;
             return Record(TEXT("thawed"),Finished,true);
         }
-        if(Mode && S.Winner<0 && Released(TEXT("thawed")) && !A->ProtectedNow()){
+        if(S.Winner<0 && S.RoundNumber>LastBreak){
+            if(S.Warmup<=0 || S.RoundNumber!=LastBreak+1) return Fail(TEXT("missed point countdown"));
+            if(S.TeamScores!=FIntPoint(0,LastBreak) || A->Frozen || B->Frozen || C->Frozen ||
+                A->Health!=100 || B->Health!=100 || C->Health!=100 || A->Thaw || B->Thaw || C->Thaw) return;
+            for(const auto* P:Runners) for(auto& Part:P->Frost) if(Part && Part->IsVisible()) return;
+            LastBreak=S.RoundNumber;
+            UE_LOG(LogTemp,Display,TEXT("ICEGEAR reset role=%d round=%d blue=%d cleaned=3"),Role,LastBreak,S.TeamScores.Y);
+        }
+        if(Mode && S.Winner<0 && S.Warmup<=0 && Released(TEXT("thawed")) && !A->ProtectedNow()){
             // End by freezing an entire team. UpdateFrozen determines the
             // winner and the regular dedicated results timer reloads the map.
             Mode->HurtPlayer(A,100,B);
             Mode->HurtPlayer(C,100,B);
         }
         if(S.Winner<0 || !A->Frozen || !C->Frozen || (Me && !Me->bResultsFocus) || (Stable+=Dt)<.25f) return;
-        if(S.Winner!=1 || S.TeamScores!=FIntPoint(0,1) || B->Frozen || A->Health || C->Health)
+        if(S.Winner!=1 || S.TeamScores!=FIntPoint(0,3) || LastBreak!=3 || B->Frozen || A->Health || C->Health)
             return Fail(TEXT("incorrect results"));
         Record(TEXT("results"),Travel,false);
     }

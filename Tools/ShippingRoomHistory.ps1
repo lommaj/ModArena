@@ -23,7 +23,7 @@ function Confirm-ShippingHistory($Report,[string]$Directory,[string]$ImageTag,[s
     $names=if($replacementRun){'First','Third'}else{'First','Second'}
     $isFreeze=$Mode -in 'FREEZE','INSTAFREEZE'
     $isTeam=$isFreeze -or $Mode -in 'TDM','CTF','RELAY','SALTRUN'
-    $expectedScore=if($isFreeze){'objective.freeze,score.team,round.win'}
+    $expectedScore=if($isFreeze){('objective.freeze,score.team,'*$rules.goal)+'round.win'}
         elseif($isTeam){'score.deaths,score.frags,score.team,round.win'}
         else{'score.deaths,score.frags,round.win'}
     if($Report.rounds.Count -ne 2 -or $sessions.Count -ne 4 -or $files.Count -ne 3 -or
@@ -133,6 +133,8 @@ function Confirm-ShippingHistory($Report,[string]$Directory,[string]$ImageTag,[s
         }
         $record.countdownMs=($times[1]-$times[0]).TotalMilliseconds
         $record.resultsMs=($times[2]-$times[1]).TotalMilliseconds-$record.winMs
+        # Inter-round warmups pause the replicated match clock.
+        if($isFreeze){$record.resultsMs-=2000*($rules.goal-1)}
         if($record.countdownMs -lt 2600 -or $record.countdownMs -gt 4000 -or $record.resultsMs -lt 14500 -or $record.resultsMs -gt 18000){
             throw "Unexpected countdown or results duration in $session"
         }
@@ -162,9 +164,28 @@ function Confirm-ShippingHistory($Report,[string]$Directory,[string]$ImageTag,[s
         # A two-seat freeze ends when the other side has no active player.
         # The freeze reports the victim's side and precedes UpdateFrozen,
         # which can award the point on the next server tick.
-        if(($score.event -join ',') -ne $expectedScore -or
+        if($isFreeze){
+            $perPoint=if($Mode -eq 'FREEZE'){3}else{1}
+            if(($score.event -join ',') -ne $expectedScore -or $hits.Count -ne $perPoint*$rules.goal -or
+                $score[-1].actor -ne $record.winnerId -or $score[-1].value -ne $rules.goal -or $score[-2].ms -ne $record.winMs){
+                throw "Unexpected $Mode series in $session"
+            }
+            $prior=0
+            for($r=0;$r -lt $rules.goal;$r++){
+                $freeze=$score[2*$r]
+                $point=$score[2*$r+1]
+                $last=($r+1)*$perPoint-1
+                $damage=$hits[($r*$perPoint)..$last]
+                if($freeze.actor -ne $record.victimId -or $freeze.value -ne $record.voterTeams[1-$index] -or
+                   $freeze.ms -ne $hits[$last].ms -or $point.actor -ne $record.winnerId -or $point.value -ne $r+1 -or
+                   ($damage|Where-Object {$_.actor -ne $record.victimId -or $_.ms -le 0 -or $_.seq -le $prior -or $_.seq -ge $freeze.seq})){
+                    throw "Wrong damage or point attribution in $Mode round $($r+1) in $session"
+                }
+                $prior=$point.seq
+            }
+        }elseif(($score.event -join ',') -ne $expectedScore -or
             $score[0].actor -ne $record.victimId -or !$hits.Count -or $score[0].ms -ne $hits[-1].ms -or
-            (!$isFreeze -and ($score[0].value -ne 1 -or $score[0].ms -ne $record.winMs)) -or
+            ($score[0].value -ne 1 -or $score[0].ms -ne $record.winMs) -or
             ($score|Select-Object -Skip 1|Where-Object {$_.actor -ne $record.winnerId -or $_.value -ne 1 -or $_.ms -ne $record.winMs}) -or
             ($hits|Where-Object {$_.actor -ne $record.victimId -or $_.value -le 0 -or $_.ms -le 0 -or $_.seq -ge $score[0].seq}) -or
             ($hits|Measure-Object value -Sum).Sum -ne 100){
@@ -191,6 +212,7 @@ function Confirm-ShippingHistory($Report,[string]$Directory,[string]$ImageTag,[s
             # The fixed kits bypass the base inventory. The two instant
             # variants force the heavy action even for a primary click.
             $expectedHits=if($Mode -eq 'FREEZE'){'36,36,28'}else{'100'}
+            if($isFreeze){$expectedHits=(@($expectedHits)*$rules.goal) -join ','}
             if($uses.Count -or 'pickup.gear' -in $rows.event -or ($hits.value -join ',') -ne $expectedHits){
                 throw "Unexpected fixed kit or damage sequence in $session"
             }
@@ -216,9 +238,8 @@ function Confirm-ShippingHistory($Report,[string]$Directory,[string]$ImageTag,[s
             $record.teamScore=$score[-2].value
             $record.teamScoreSeq=$score[-2].seq
             if($isFreeze){
-                if($score[0].value -ne $record.victimTeam){throw "Wrong frozen team in $session"}
-                $record.freezeSeq=$score[0].seq
-                $record.freezeMs=$score[0].ms
+                $record.freezeSeq=$score[-3].seq
+                $record.freezeMs=$score[-3].ms
             }
         }
         $record.events=$rows.Count

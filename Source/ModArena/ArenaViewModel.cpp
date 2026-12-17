@@ -847,7 +847,28 @@ void AArenaRunner::UpdateViewModel(const AArenaState* State,float Dt)
         GetCharacterMovement()->IsMovingOnGround(),Viewer->bStableView,Viewer->bReduced || Viewer->EffectsPreset==0,
         Flash,Confirm,Hurt,State->Rules.IntervalsMS.IsEmpty()?NextPulse:NextPulse*.67f/LocalPulsePeriod);
     Model.UpdateGrip(Flash,Viewer->bStableView,Viewer->bReduced || Viewer->EffectsPreset==0);
-    Model.Body->SetRelativeTransform(Pose.Body);
+    FTransform Ready=Pose.Body;
+    if(Viewer==this && WeaponFocus.Sights()>0){
+        // Raise and square the entire assembly around each model's authored
+        // sight line. Keep the top of the sight just below the center dot.
+        double Sight=4.;
+        switch(Entry.Form){
+        case EForm::Spark: Sight=2.39; break;
+        case EForm::Wave: Sight=5.7; break;
+        case EForm::SaltPrism: Sight=7.02; break;
+        case EForm::Skip: Sight=4.31; break;
+        case EForm::Reach: Sight=6.68; break;
+        case EForm::Fold: Sight=4.73; break;
+        case EForm::Chime: Sight=4.72; break;
+        case EForm::Veil: Sight=4.09; break;
+        default: break;
+        }
+        const bool Blade=Entry.Form==EForm::Knot;
+        const FRotator Rotation=Blade?FRotator(0,-4,-8):FRotator::ZeroRotator;
+        const FVector At=Blade?FVector(54,12,-10.5):FVector(54,0,-(Sight+2.9)*Fit);
+        Ready.Blend(Pose.Body,FTransform(Rotation,At,FVector(Fit)),WeaponFocus.Sights());
+    }
+    Model.Body->SetRelativeTransform(Ready);
     if(Model.BarrelTip.IsZero()){
         Model.Ring->SetRelativeRotation(Pose.Ring);
         Model.Core->SetRelativeTransform(Pose.Core);

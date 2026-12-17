@@ -133,6 +133,7 @@ void AArenaMode::RespawnBot(int32 Index)
     Bot->Body->SetCollisionResponseToChannel(ECC_Pawn,ECR_Ignore);
     if(Index>0 || UseDuelAI()) Bot->Body->PlayAnimation(Strafe,true);
     Stats[Index]={100,0,(2.f+.65f*Index)*(bHard?.7f:1.f),Stats[Index].Life+1};
+    Stats[Index].Aim.Start(Seed,Index,Stats[Index].Life);
     if(Index>0 || UseDuelAI()) SetupGuide(Index);
     if(Match->bFromLobby && (Match->Playlist=="DM" || Match->Playlist=="INSTAGIB")){
         Stats[Index].Grace=1.f;
@@ -321,25 +322,34 @@ void AArenaMode::SimulateBots(float Dt)
             double Dist=FVector::DistSquared(Pos,P->GetActorLocation());
             if(Dist<Best){Target=P; Best=Dist;}
         }
-        if(!Target) continue;
+        if(!Target){S.Aim.Lose(); continue;}
+        // Steer samples visibility only on a think tick. An old sighting is
+        // never a grant to track a newly selected opponent through a wall.
+        const bool Scanned=S.Think<=Dt;
         const bool Visible=Steer(i,Target,Dt);
         const FVector Player=Target->GetActorLocation();
         FVector Dir=Player-Pos;
-        const FVector Facing=UseDuelAI() && !Visible && Guides[i] ? S.Goal-Pos : Dir;
-        Rig->Body->SetWorldLocationAndRotation(Pos,FRotator(0,Facing.Rotation().Yaw-90,0));
+        const FVector Hand=Pos+FVector(0,0,120);
+        const bool Beam=Match->BeamGame();
+        const bool CanSee=Visible && !(Guides[i] && S.Intent==EIntent::Cover);
+        if(!CanSee || !S.Aim.Tracking(Target->GetUniqueID())) S.Aim.Lose();
+        if(Scanned && CanSee)
+            S.Aim.Observe(Target->GetUniqueID(),Player,FRotator(0,Rig->Body->GetComponentRotation().Yaw+90,0),bHard,Beam);
+        const bool Tracking=S.Aim.Tracking(Target->GetUniqueID());
+        const double Lead=bHard && !Beam?FMath::Clamp(Dir.Size2D()/1200.,.12,.42):0.;
+        const FRotator Look=Tracking?S.Aim.Track(Dt,Hand,bHard,Beam,Lead):
+            (Guides[i]?S.Goal-Pos:Dir).Rotation();
+        Rig->Body->SetWorldLocationAndRotation(Pos,FRotator(0,Look.Yaw-90,0));
         S.Next-=Dt;
-        if(S.Next>0 || !Visible || (Guides[i] && S.Intent==EIntent::Cover)) continue;
+        if(S.Next>0 || S.Grace>0 || !Tracking || !S.Aim.Ready()) continue;
         // Seed Hard timing too, so repeated rounds don't follow one fixed rhythm.
         // A short pair followed by a longer opening to reposition. The second
         // orb must still pass the same visibility, cover and grace checks.
         S.FollowUp=bHard && !S.FollowUp;
         S.Next=S.FollowUp?Decisions.FRandRange(.32f,.48f):
             (Match->Rules.BotDelay+.2f*i)*(bHard?Decisions.FRandRange(.72f,.88f):1.f);
-        FVector Hand=Pos+FVector(0,0,120);
-        // Give Hard a short movement prediction window without reacting to
-        // future input or reading the scripted runner's route.
-        const double LookAhead=FMath::Clamp(Dir.Size2D()/1200.,.12,.42);
-        FVector V=(Player-Hand+(bHard?Target->GetVelocity()*LookAhead:Decisions.VRand()*35)).GetSafeNormal();
+        S.Next=FMath::Max(S.Next,S.Aim.Fired(bHard,Beam));
+        const FVector V=Look.Vector();
         if(Match->bFromLobby && Match->Playlist=="DM" && UseDuelAI() && Guides[i] &&
            (ArenaCatalog::IsCircuit(Match) || ArenaCatalog::Profile(Match)==TEXT("arena"))){
             const bool bCircuit=ArenaCatalog::IsCircuit(Match);
@@ -440,7 +450,8 @@ void AArenaMode::Tick(float Dt)
 #if WITH_EDITOR
         if(FParse::Param(FCommandLine::Get(),TEXT("DedicatedReplayProof"))) CheckDedicatedReplay(Dt);
 #endif
-        TickDedicatedLobby(Dt);
+        // A Freeze intermission is not an initial ready vote.
+        if(!Match->FreezeGame() || Match->RoundNumber==1 || Match->Warmup<=0) TickDedicatedLobby(Dt);
     }
     if(GetNetMode()==NM_ListenServer && Match->bFromLobby && !Match->bLobbyOpen && Match->Warmup>0)
         CheckHostedCountdown();
@@ -484,7 +495,10 @@ void AArenaMode::Tick(float Dt)
     if(Match->Winner>=0) return;
     if(Match->Warmup>0){
         Match->Warmup=FMath::Max(0.f,Match->Warmup-Dt);
-        if(Match->bFromLobby && Match->Warmup==0) BeginLobbyGame();
+        if(Match->bFromLobby && Match->Warmup==0){
+            if(Match->FreezeGame() && Match->RoundNumber>1) Match->Announce("Live");
+            else BeginLobbyGame();
+        }
         return;
     }
     Match->Elapsed+=Dt;
@@ -494,7 +508,10 @@ void AArenaMode::Tick(float Dt)
         UpdateTeamBots(Dt);
     if(Match->Winner>=0) return;
     AdvanceMode(Dt);
-    if(Match->FreezeGame()) UpdateFrozen(Dt);
+    if(Match->FreezeGame()){
+        UpdateFrozen(Dt);
+        if(Match->Warmup>0 || Match->Winner>=0) return;
+    }
     UpdateObjectives(Dt);
     if(Match->PaneBroken && (PaneReset-=Dt)<=0){
         Match->PaneBroken=false;
@@ -603,7 +620,7 @@ void AArenaMode::RunChecks(float Dt)
             UE_LOG(LogTemp,Error,TEXT("ARENA movement or spawn failed"));
         break;
     }
-    case 1: Runner->ServerPulse(true); break;
+    case 1: Pulse(Runner,true); break;
     case 2:
         if(Runner->Scorecard()->Frags!=1 || !Bots[0]->Fallen) UE_LOG(LogTemp,Error,TEXT("ARENA impact failed"));
         Runner->Jump();

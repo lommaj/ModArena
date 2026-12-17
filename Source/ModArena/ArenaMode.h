@@ -10,8 +10,10 @@
 #include "ArenaCommunityPlan.h"
 #include "ArenaGear.h"
 #include "ArenaBotSupply.h"
+#include "ArenaBotAim.h"
 #include "ArenaIdentity.h"
 #include "ArenaBindings.h"
+#include "ArenaAim.h"
 #include "ArenaResources.h"
 #include "ArenaIntervals.h"
 #include "ArenaMode.generated.h"
@@ -320,6 +322,7 @@ public:
     void CheckLocalSession(float Dt);
     bool bSessionTest=false;
     bool bMenu=false, bContrast=false, bReduced=false, bStableView=false;
+    ArenaAim::FFocus WeaponFocus;
     bool bContrastReticle=false;
     float Volume=.8f;
     int32 MenuRow=0, ChoiceMap=0, ChoiceRules=0, ChoiceMode=0;
@@ -581,6 +584,7 @@ private:
         float Grace=0;
         FArenaWounds Wounds;
         int32 WoundProgress=0;
+        FArenaBotAim Aim;
     };
     UPROPERTY() TArray<TObjectPtr<ACharacter>> Guides;
     bool bFxTest=false,bSwitchTest=false;

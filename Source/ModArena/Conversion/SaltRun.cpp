@@ -626,9 +626,9 @@ void ASaltHUD::DrawHUD()
     const auto Pack=ArenaCatalog::Profile(State);
     const auto Kits=ArenaCatalog::Rows(Pack);
     if(!Kits.IsValidIndex(Player->Kit)) return;
-    const auto Hint=[Player](int32 Kit){
+    const auto Hint=[](int32 Kit){
         const FString Prefix=Kit==SaltShop::Chime || Kit==SaltShop::Veil?
-            Player->Bindings.Hint(EKeys::RightMouseButton)+TEXT("   /   "):FString();
+            FString(TEXT("V   /   ")):FString();
         return Prefix+SaltShop::Hint(Kit);
     };
     const bool Buying=State->Flow.Phase=="Buy";
@@ -724,10 +724,12 @@ void ASaltHUD::DrawHUD()
         (Player->Kit==SaltShop::Chime || Player->Kit==SaltShop::Veil);
     const bool Live=State->Flow.Phase=="Live" && Player->Health>0;
     const FSaltDrop* Nearby=Live?State->Nearest(*Player):nullptr;
-    const bool Controls=Live && (Player->Kit || Nearby);
+    const bool Controls=Live;
     if(Controls){
         DrawRect(Ink,Origin,Top+64*Scale,Width*Scale,29*Scale);
         if(Utility) Label(Player->bUtilitySpent?TEXT("Utility used"):Hint(Player->Kit),14,78,216,1.04f,Accent);
+        else Label(Player->Bindings.Hint(EKeys::RightMouseButton)+(Player->WeaponFocus.Toggled?
+            TEXT("   Lower weapon"):TEXT("   Aim")),14,78,216,1.04f,Accent);
         if(Player->Kit) Label(Player->Bindings.Hint(EKeys::G)+TEXT("   Drop"),242,78,90,1.04f,Muted);
         if(Nearby && Kits.IsValidIndex(Nearby->Kit)){
             const FString Action=Player->Bindings.Hint(EKeys::E)+(Player->Kit?TEXT("   Swap for "):TEXT("   Collect "));

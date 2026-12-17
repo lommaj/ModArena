@@ -25,7 +25,7 @@ namespace ArenaBindingData
             {EKeys::D,TEXT("D"),TEXT("Strafe right"),true},
             {EKeys::SpaceBar,TEXT("Space"),TEXT("Jump"),true},
             {EKeys::LeftMouseButton,TEXT("LMB"),TEXT("Primary"),true},
-            {EKeys::RightMouseButton,TEXT("RMB"),TEXT("Alternate"),true},
+            {EKeys::RightMouseButton,TEXT("RMB"),TEXT("Zoom / aim / alt"),true},
             {EKeys::E,TEXT("E"),TEXT("Use / support")},
             {EKeys::G,TEXT("G"),TEXT("Drop")},
             {EKeys::Tab,TEXT("Tab"),TEXT("Scoreboard"),true},

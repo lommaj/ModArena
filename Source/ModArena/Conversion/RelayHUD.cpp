@@ -147,7 +147,7 @@ void ARelayHUD::DrawRoles(const ARelayRunner& P,const AArenaState& State)
     };
     Box({400,170,640,476},Ink);
     Box({400,170,640,3},Accent);
-    Text(TEXT("RELAY   /   CHOOSE A ROLE"),420,201,455,25,White);
+    Text(TEXT("SQUAD FORTRESS   /   CHOOSE A ROLE"),420,201,455,25,White);
     const auto Back=RelayMenu::Target(RelayMenu::Close);
     Box(Back,P.RoleHover==RelayMenu::Close?Hover:Tile);
     Text(TEXT("ESC   CLOSE"),Back.X+15,201,106,18,White);

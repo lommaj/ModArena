@@ -119,7 +119,7 @@ struct FJourney
             FHitResult Visible;
             S.GetWorld()->LineTraceSingleByChannel(Visible,Eye,Eye+View.Vector()*4000.,ECC_Visibility,
                 FCollisionQueryParams(SCENE_QUERY_STAT(RunnerDuel),false,P));
-            if(Visible.GetActor()==Rival){Tap(EKeys::RightMouseButton);++Clicks;}
+            if(Visible.GetActor()==Rival){Tap(EKeys::LeftMouseButton);++Clicks;}
             break;}
         case EStep::Results:
             if(!P->bResultsFocus || Age<.35f) return;

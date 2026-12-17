@@ -47,6 +47,11 @@ void AArenaMode::ReadHostedSettings()
     bool Invalid=false;
     const int Target=ArenaLimits::Read(OptionsString,TEXT("Target"),0,30,Invalid);
     const int Seconds=ArenaLimits::Read(OptionsString,TEXT("TimeLimit"),600,86400,Invalid);
+    if(Match->FreezeGame()){
+        G->LobbyGoal=Match->Rules.Goal-3;
+        G->LobbyTime=5;
+        return;
+    }
     // A Salt series target is separate from the ordinary score limit.
     if(G->LobbyMode==6){
         G->bSaltSeries=UGameplayStatics::ParseOption(OptionsString,TEXT("Target"))==TEXT("3");
@@ -107,9 +112,11 @@ FString AArenaRunner::LobbyOptions(bool Host,bool Free) const
     const TCHAR* Type=Mode==6?TEXT("SaltRunMode"):Mode==7?TEXT("SurgeMode"):
         Mode==8?TEXT("RelayMode"):Mode==9?TEXT("CircuitMode"):TEXT("ArenaMode");
     const FString Playlist=Free?FString(TEXT("DM")):MenuPlaylist();
+    const bool Ice=Mode==4 || Mode==5;
+    const int Target=Ice?FMath::Clamp(GoalChoice+3,3,30):Mode==6?(bSaltSeries?3:2):Scores[FMath::Clamp(GoalChoice,0,6)];
     return FString::Printf(TEXT("game=/Script/ModArena.%s?Arena=%s?Profile=%s?Mode=%s?Practice=%d?Switches=%d?Target=%d?TimeLimit=%d?Front=%s"),
-        Type,*Map,*Profile,*Playlist,int(Free),ChoiceBits|(Mode==7?2:0),Mode==6?(bSaltSeries?3:2):Scores[FMath::Clamp(GoalChoice,0,6)],
-        Minutes[FMath::Clamp(TimeChoice,0,5)]*60,Host?TEXT("Room?listen"):TEXT("Match"))+
+        Type,*Map,*Profile,*Playlist,int(Free),ChoiceBits|(Mode==7?2:0),Target,
+        Ice?0:Minutes[FMath::Clamp(TimeChoice,0,5)]*60,Host?TEXT("Room?listen"):TEXT("Match"))+
         (Host?FString::Printf(TEXT("?BotSlots=%d"),FMath::Clamp(ChoiceBots,0,4)):
             Mode==0 && !Free && G?FString::Printf(TEXT("?BotSlots=%d"),FMath::Clamp(G->SoloRivals,0,ArenaTeams::MaxBots)):
             Mode==8 && !Free && bRelayCrew?FString(TEXT("?RelayCrew=1")):FString());
@@ -328,6 +335,9 @@ void AArenaMode::CheckHostedCountdown()
 
 void AArenaMode::BeginLobbyGame()
 {
+    // The initial ready vote is settled. Later Freeze countdowns reset
+    // the active roster between points without reopening the room.
+    if(Match->FreezeGame()) HostedCountdownCount=0;
     if(Lifecycle.IsEmpty()) Match->Announce("Live");
     if(!Lifecycle.IsEmpty() && Match->Flow.Serial==0){
         StartLifecycle();

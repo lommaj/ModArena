@@ -50,7 +50,7 @@ struct FTrial
             auto Add=[&](EOp Op){Plan.Add({Op,Slot,Left});};
             if(Slot){ Add(EOp::Pickup); Add(EOp::Direct); Add(EOp::Up); Add(EOp::Down); }
             if(Left<0){
-                Add(EOp::Main); Add(EOp::Alt); Add(EOp::Main);
+                Add(EOp::Main); Add(Circuit?EOp::Alt:EOp::Main); Add(EOp::Main);
             }else{
                 if(Circuit && Slot==8){
                     --Left;
@@ -61,7 +61,7 @@ struct FTrial
                         while(Left>1){ Left-=2; Add(EOp::Alt); }
                         Add(EOp::Short); // two-charge alternate must not consume the last primary
                     }else{
-                        --Left; Add(EOp::Alt);
+                        --Left; Add(EOp::Main);
                     }
                     while(Left>0){ --Left; Add(EOp::Main); }
                 }

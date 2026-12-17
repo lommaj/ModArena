@@ -243,7 +243,7 @@ void AArenaHUD::DrawMenu(AArenaRunner* Hero,const AArenaState* State)
         Profiles[Hero->ChoiceRules],TEXT("New round"),TEXT("No opponents"),TEXT("F2"),
         Hero->bFieldCamera?TEXT("Field"):TEXT("Clear"),Hero->bContrast?TEXT("Contrast"):TEXT("Classic"),
         Presets[Hero->EffectsPreset],FString::Printf(TEXT("%d %%"),FMath::RoundToInt(100*Hero->Volume)),
-        Hero->bCompetitive?TEXT("Competitive"):TEXT("Quality"),Hero->ChoiceRules==2?FString(TEXT("Surge")):Hero->MenuPlaylist(),ArenaReflex::Label(),
+        Hero->bCompetitive?TEXT("Competitive"):TEXT("Quality"),Hero->ChoiceRules==2?FString(TEXT("Surge")):Hero->ChoiceMode==6?FString(TEXT("Modern Strike")):Hero->MenuPlaylist(),ArenaReflex::Label(),
         Host?Host->PracticeDifficultyLabel():FString(TEXT("Host managed")),Game?Game->ScaleLabel():FString(TEXT("Unavailable")),TEXT("")};
     static_assert(UE_ARRAY_COUNT(Values)==ArenaMenuRowCount);
     for(int i=0;i<ArenaMenuRowCount;++i){

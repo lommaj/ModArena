@@ -17,6 +17,7 @@
 #include "GameFramework/PlayerController.h"
 #include "Kismet/GameplayStatics.h"
 #include "Misc/ConfigCacheIni.h"
+#include "Misc/ScopeExit.h"
 #include "Misc/FileHelper.h"
 #include "Misc/SecureHash.h"
 #include "Net/UnrealNetwork.h"
@@ -218,9 +219,13 @@ void AArenaRunner::ServerPulse_Implementation(bool Heavy)
     auto* Mode=GetWorld()->GetAuthGameMode<AArenaMode>();
     float Now=GetWorld()->GetTimeSeconds();
     if(!Mode || Now<LastAccepted || Health<=0) return;
-    if(const auto* State=GetWorld()->GetGameState<AArenaState>(); State && State->BeamGame()) Heavy=true;
     const auto* MatchState=GetWorld()->GetGameState<AArenaState>();
     if(!MatchState || MatchState->bLobbyOpen || MatchState->Warmup>0 || MatchState->Winner>=0 || !Mode->AllowContact(this)) return;
+    if(MatchState->BeamGame()) Heavy=true;
+    else if(Heavy){
+        const auto Use=ArenaAim::Mode(MatchState);
+        if(Use!=ArenaAim::EMode::Alternate && !(Use==ArenaAim::EMode::Sights && ArenaAim::HasUtility(this))) return;
+    }
     if(!UArenaGear::Commit(this,Heavy)) return;
     LastAccepted=ArenaCadence::Deadline(Now,LastAccepted,UArenaGear::Delay(this,Heavy));
     Mode->Pulse(this,Heavy);
@@ -458,8 +463,24 @@ void AArenaRunner::Tick(float Dt)
         }
         if(State->Notice.IsEmpty() && FParse::Param(FCommandLine::Get(),TEXT("PulseProof"))) bProofAck=false;
 #endif
+        if(State->Notice=="ice-series" && State->PlayerArray.Num()==3 && State->Winner<0 &&
+           State->RoundNumber>ProofPresses && State->RoundNumber>=2 && State->Rules.Goal>=3 &&
+           State->TeamScores==FIntPoint(0,State->RoundNumber-2)){
+            for(auto& Base:State->PlayerArray){
+                auto* P=Cast<AArenaRunner>(Base->GetPawn());
+                if(!P || P->Health!=100 || P->Frozen || P->Thaw || !P->Scorecard() ||
+                   P->Scorecard()->Deaths || P->Scorecard()->Frags) return;
+            }
+            UE_LOG(LogTemp,Display,TEXT("SESSION ice reset round=%d blue=%d goal=%d clean=3"),
+                State->RoundNumber,State->TeamScores.Y,State->Rules.Goal);
+            ProofPresses=State->RoundNumber;
+            bProofAck=false;
+            ServerProofAck();
+            return;
+        }
         if(State->Notice=="ice-ready" && !bProofAck && State->PlayerArray.Num()==3 && State->Winner==1 &&
-            State->TeamScores.Y==1 && Scorecard()->Team>=0 && Frozen==(Scorecard()->Team==0) && !Scorecard()->Frags){
+            State->TeamScores==FIntPoint(0,State->Rules.Goal) && State->Rules.Goal>=3 &&
+            Scorecard()->Team>=0 && Frozen==(Scorecard()->Team==0) && !Scorecard()->Frags){
             UE_LOG(LogTemp,Display,TEXT("SESSION ice client team=%d frozen=%d"),Scorecard()->Team,Frozen);
             bProofAck=true;
             ServerProofAck();
@@ -502,6 +523,13 @@ void AArenaRunner::Tick(float Dt)
         }
         return;
     }
+    // Menus, frozen rounds, respawns, shopping and spectators must all
+    // leave the camera at the player's saved field of view.
+    bool AcceptedLook=false;
+    ON_SCOPE_EXIT {
+        if(!AcceptedLook) WeaponFocus.Reset();
+        if(State->bFromLobby && !bPractice && !bSessionTest) UpdateViewModel(State,Dt);
+    };
     if(bFollowingFrag || RespawnFocus) UpdateRespawnView(PC,State);
     if(GetNetMode()==NM_Client && WatchListing(PC)) return;
     if(bSessionTest){CheckLocalSession(Dt);return;}
@@ -517,7 +545,6 @@ void AArenaRunner::Tick(float Dt)
         if(FParse::Param(FCommandLine::Get(),TEXT("DedicatedReplayProof"))) CheckDedicatedReplay(Dt,State);
 #endif
 #endif
-        UpdateViewModel(State,Dt);
         if(FrontInput(PC,State)) return;
     }
     auto Key=[&](FKey K){return PC->WasInputKeyJustPressed(Bindings.Key(K));};
@@ -570,23 +597,35 @@ void AArenaRunner::Tick(float Dt)
         UGameplayStatics::OpenLevel(this,Level,true,TEXT("game=")+Class+Options+(State->bFromLobby?TEXT("?Front=Match"):TEXT("")));
         return;
     }
-    if(State->Winner>=0 || Health<=0) return;
+    if(State->Winner>=0 || Health<=0 || Frozen) return;
     if(ConsumePlayInput(PC,State)) return;
     if(Key(EKeys::B) && State->FreeRun && GetNetMode()==NM_Standalone)
         if(auto* Mode=GetWorld()->GetAuthGameMode<AArenaMode>()) Mode->BreakWindow();
+    auto Down=[&](FKey K){return int(PC->IsInputKeyDown(Bindings.Key(K)));};
+    const auto Use=ArenaAim::Mode(State);
+    const bool Tactical=Use==ArenaAim::EMode::Sights;
+    const bool Live=!Tactical || State->Flow.Phase=="Live";
+    const bool Right=Down(EKeys::RightMouseButton)!=0;
+    const float NormalFov=PlayerFov>0?PlayerFov:R.Fov;
+    AcceptedLook=Live && PC->GetViewTarget()==this && !PC->bShowMouseCursor;
+    const float CurrentFov=AcceptedLook?WeaponFocus.Step(Use,Tactical?ArenaCatalog::Kit(this):0,
+        Right,Key(EKeys::RightMouseButton),Dt,NormalFov,bStableView):NormalFov;
+    Eyes->SetFieldOfView(CurrentFov);
+    const float AimScale=LookScale*ArenaAim::FFocus::MouseRatio(CurrentFov,NormalFov);
     float X=0,Y=0;
     PC->GetInputMouseDelta(X,Y);
     FRotator View=PC->GetControlRotation().GetNormalized();
-    View.Yaw+=X*LookScale;
-    View.Pitch=FMath::Clamp(View.Pitch+Y*LookScale*(bInvertPitch?-1.f:1.f),-87.,87.);
+    View.Yaw+=X*AimScale;
+    View.Pitch=FMath::Clamp(View.Pitch+Y*AimScale*(bInvertPitch?-1.f:1.f),-87.,87.);
     PC->SetControlRotation(View);
-    auto Down=[&](FKey K){return int(PC->IsInputKeyDown(Bindings.Key(K)));};
     FRotator Facing(0,View.Yaw,0);
     AddMovementInput(Facing.Vector(),Down(EKeys::W)-Down(EKeys::S));
     AddMovementInput(Facing.RotateVector(FVector::RightVector),Down(EKeys::D)-Down(EKeys::A));
     ApplyJumpInput(Dt,Key(EKeys::SpaceBar),Down(EKeys::SpaceBar)!=0);
     NextPulse-=Dt;
-    const bool Secondary=Down(EKeys::RightMouseButton)!=0;
+    if(!AcceptedLook) return;
+    const bool Utility=Tactical && ArenaAim::HasUtility(this) && PC->WasInputKeyJustPressed(EKeys::V);
+    const bool Secondary=(Use==ArenaAim::EMode::Alternate && Right) || Utility;
     bool Heavy=Secondary || State->BeamGame();
     if(!Secondary && !Down(EKeys::LeftMouseButton)) return;
     auto* Gear=FindComponentByClass<UArenaGear>();

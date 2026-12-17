@@ -251,7 +251,7 @@ struct FMember
     TArray<FVector> Path;
     FVector Destination=FVector::ZeroVector, Last=FVector::ZeroVector;
     bool Planned=false, Guard=false, Down=false;
-    FVector LastSight=FVector::ZeroVector;
+    FArenaBotAim Aim;
     int32 Sortie=0;
     uint8 Duty=Relay::Courier;
     FArenaBotSupply Supply;
@@ -428,7 +428,7 @@ struct FArenaTeamBotSession
     bool ObserveRoutes=false;
     bool ObserveOpening=false;
 #endif
-    int32 SaltPhase=0, Purchases=0, Retained=0, ArmorBuys=0, LiveRounds=0, Contacts=0;
+    int32 IceRound=1, SaltPhase=0, Purchases=0, Retained=0, ArmorBuys=0, LiveRounds=0, Contacts=0;
     bool ReachedSite=false;
     FTimerHandle Proof;
 };
@@ -453,6 +453,7 @@ static void BalanceHostedBots(AArenaMode& Mode,FArenaTeamBotSession& Session,boo
         Member.Supply.Stop();
         Member.Planned=false;
         Member.Focus.Reset();
+        Member.Aim.Lose();
         Member.NextShot=1.f;
         Member.Watch=Member.Escape=Member.Scan=0;
         if(P->Health>0) Mode.ResetRunner(P);
@@ -486,7 +487,7 @@ static void WatchSoloResult(AArenaMode& Mode)
         const auto* Salt=Cast<ASaltRunState>(State);
         const double Seconds=Mode.GetWorld()->GetTimeSeconds()-Start;
         const bool Finished=State->Winner>=0 && (!Salt || State->Flow.Phase=="Results");
-        if(!Finished && Seconds<(Salt?320.:75.)) return;
+        if(!Finished && Seconds<(Salt?320.:180.)) return;
         Mode.GetWorld()->GetTimerManager().ClearTimer(Mode.TeamBots->Proof);
         bool Passed=Finished && State->Winner<=1 && State->TeamScores[State->Winner]==State->Rules.Goal &&
             Mode.Players.Num()==4 && S.Members.Num()==3 && S.Contacts>0;
@@ -512,7 +513,7 @@ static void WatchSoloResult(AArenaMode& Mode)
 }
 
 // Use the player's kit transaction and the normal Buy-to-Live reset.
-static bool ReadyForSalt(FArenaTeamBotSession& S,ASaltRunState& State)
+static bool ReadyForSalt(FArenaTeamBotSession& S,ASaltRunState& State,int32 Seed)
 {
     if(S.SaltPhase!=State.Flow.Serial){
         S.SaltPhase=State.Flow.Serial;
@@ -546,6 +547,7 @@ static bool ReadyForSalt(FArenaTeamBotSession& S,ASaltRunState& State)
             if(!Live) continue;
             Member=ArenaTeams::FMember();
             Member.Pawn=Player;
+            Member.Aim.Start(Seed,Player->Slot,State.Round);
             Member.Last=Player->GetActorLocation();
             Member.NextShot=.85f;
             Player->StopJumping();
@@ -682,6 +684,7 @@ void AArenaMode::UpdateTeamBots(float Dt)
             Member.Duty=Duty;
             Member.Last=P->GetActorLocation();
             Member.NextShot=.9f+.11f*Slot;
+            Member.Aim.Start(Seed,Slot);
             if(Deathmatch) Member.Timing.Start(Seed,Slot);
         }
         UE_LOG(LogTemp,Display,TEXT("TEAMAI start map=%s mode=%s bots=%d nodes=%d defense=%d"),
@@ -701,8 +704,22 @@ void AArenaMode::UpdateTeamBots(float Dt)
     }
     auto& S=*TeamBots;
     if(S.Members.IsEmpty()) return;
+    if(Ice && S.IceRound!=Match->RoundNumber){
+        // A new point resets everyone, including survivors. Never reuse a
+        // sighting, thaw route or burst from before the countdown.
+        S.IceRound=Match->RoundNumber;
+        for(auto& Member:S.Members){
+            auto* P=Member.Pawn.Get();
+            if(!P) continue;
+            Member=FMember();
+            Member.Pawn=P;
+            Member.Last=P->GetActorLocation();
+            Member.NextShot=.9f+.11f*P->Slot;
+            Member.Aim.Start(Seed,P->Slot,S.IceRound);
+        }
+    }
     if(ListenTeam) BalanceHostedBots(*this,S,Capture);
-    if(Salt && !ReadyForSalt(S,*Salt)) return;
+    if(Salt && !ReadyForSalt(S,*Salt,Seed)) return;
     S.Time+=Dt;
     if(S.Routes){
         auto* P=S.Members[0].Pawn.Get();
@@ -775,6 +792,7 @@ void AArenaMode::UpdateTeamBots(float Dt)
             Member.OpeningLane=INDEX_NONE;
             Member.Supply.Stop();
             Member.Focus.Reset();
+            Member.Aim.Lose();
             Member.Planned=false;
             continue;
         }
@@ -809,16 +827,17 @@ void AArenaMode::UpdateTeamBots(float Dt)
             }
 #endif
             if(RelayPawn) RelaySupport(*this,Member,*RelayPawn,Target!=nullptr,Recover);
-            if(Full && Target) Member.LastSight=Target->GetActorLocation();
+            if(Target) Member.Aim.Observe(Target->GetUniqueID(),Target->GetActorLocation(),P->GetControlRotation(),bHard,Match->BeamGame());
             if(Target!=Member.Focus.Get()){
                 Member.Focus=Target;
                 const float Reaction=Deathmatch?Member.Timing.React(bHard):
                     Full?.42f+.035f*Member.Duty:((Salt || Ice)?.52f:.22f)+P->Slot*.038f;
-                Member.NextShot=FMath::Max(Member.NextShot,S.Defense?.085f:Reaction);
+                Member.NextShot=FMath::Max(Member.NextShot,Reaction);
             }
         }
         auto* Target=Member.Focus.Get();
         if(!Engage || !Rival(*this,P,Target)){
+            Member.Aim.Lose();
             if(ListenDM && (Target || Member.Focus.IsStale())){
                 Member.Focus.Reset();
                 Member.Scan=0;
@@ -908,13 +927,12 @@ void AArenaMode::UpdateTeamBots(float Dt)
 #endif
         if(P->Slot==1) S.Distance+=float(P->GetVelocity().Size2D())*Dt;
         Member.NextShot-=Dt;
-        const FVector Aim=Target?(Full?Member.LastSight:Target->GetActorLocation())-P->Eyes->GetComponentLocation():Goal-At;
-        const FRotator Look=Aim.Rotation();
+        const FRotator Look=Target?Member.Aim.Track(Dt,P->Eyes->GetComponentLocation(),bHard,Match->BeamGame()):(Goal-At).Rotation();
         P->GetController()->SetControlRotation(Look);
         P->FaceRotation(Look,Dt);
         if(GetNetMode()!=NM_DedicatedServer && !S.Test)
             ArenaBotMotion::Update(P->GetMesh(),P->GetVelocity(),Look.Vector());
-        if(Target && Member.NextShot<=0 && P->Grace<=0){
+        if(Target && Member.NextShot<=0 && P->Grace<=0 && Member.Aim.Ready()){
             // Only the standard player action resolves the trace, obstruction,
             // cooldown, team checks, damage and score.
             auto* Trader=Salt?CastChecked<ASaltRunner>(P):nullptr;
@@ -929,7 +947,10 @@ void AArenaMode::UpdateTeamBots(float Dt)
                 RelayPawn->RelayRole==Relay::Mender?RelayPawn->Health<=92:
                 RelayPawn->RelayRole==Relay::Weaver?Rival->SupportReady():
                 RelayPawn->RelayRole==Relay::Courier?RelayPawn->ReadyAt>Match->Elapsed+2.f:Rival->Barrier>0);
-            bool Alternate=Prism || S.Defense || (Member.Guard && Thief>=0) || Counter;
+            // A flag carrier or a purchased rifle never grants a stronger
+            // attack. Only a class ability can request alternate fire here.
+            // ServerPulse itself enforces the rules of the two beam playlists.
+            bool Alternate=Counter;
             if(Trader && Trader->Kit==SaltShop::Chime){
                 Alternate=!Trader->bUtilitySpent && Players.ContainsByPredicate([&](const auto& Other){
                     return Other && Other->Scorecard() && Other->Scorecard()->Team==Side &&
@@ -937,12 +958,15 @@ void AArenaMode::UpdateTeamBots(float Dt)
                         FVector::DistSquared(At,Other->GetActorLocation())<=FMath::Square(SaltShop::Radius);
                 });
             }
+            const float Previous=P->LastAccepted;
             P->ServerPulse(Alternate);
             if(Target->Health<Before) ++S.Contacts;
             // This schedules the bot's next attempt. ServerPulse still owns
             // the equipment cooldown, inventory validation and charge spend.
             Member.NextShot=Deathmatch?Member.Timing.Followup(bHard):Full?(Counter?.88f:.64f+.025f*Member.Duty):
-                (Prism || Member.Guard || Counter || Match->BeamGame())?.68f:.38f+P->Slot*.032f;
+                (Prism || Counter || Match->BeamGame())?.68f:.38f+P->Slot*.032f;
+            if(P->LastAccepted!=Previous)
+                Member.NextShot=FMath::Max(Member.NextShot,Member.Aim.Fired(bHard,Match->BeamGame()));
             if(Deathmatch && Match->Winner>=0) return;
         }
         if(S.Test && S.Time>=S.NextLog){
@@ -975,6 +999,77 @@ void AArenaMode::UpdateTeamBots(float Dt)
 
 #if WITH_DEV_AUTOMATION_TESTS
 #include "Misc/AutomationTest.h"
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FArenaBotAimTest,"ModArena.AI.BotAim",
+    EAutomationTestFlags::EditorContext|EAutomationTestFlags::ClientContext|EAutomationTestFlags::EngineFilter)
+bool FArenaBotAimTest::RunTest(const FString&)
+{
+    for(int32 Hz:{30,60,144,480}){
+        const float Dt=1.f/Hz;
+        const FVector Eye=FVector::ZeroVector, At(1200.,0.,0.);
+        // Estimate first-shot accuracy through a stationary capsule-width
+        // opening. No actual score is awarded by this geometry check.
+        auto Trial=[&](int32 Seed,bool Hard,bool Beam,double Yaw,double Speed){
+            FArenaBotAim Aim;
+            Aim.Start(Seed,1);
+            FRotator View(0,Yaw,0);
+            float Scan=0;
+            for(int I=0;I<Hz*2;++I){
+                const FVector Point=At+FVector(0,Speed*I*Dt,0);
+                if((Scan-=Dt)<=0){
+                    Aim.Observe(42,Point,View,Hard,Beam);
+                    Scan=.1f;
+                }
+                const double Previous=View.Yaw;
+                View=Aim.Track(Dt,Eye,Hard,Beam);
+                if(FMath::Abs(FRotator::NormalizeAxis(Previous-View.Yaw))>(Hard?400.:270.)*Dt+.001)
+                    AddError(TEXT("view snapped beyond turn limit"));
+                if(!Aim.Ready()) continue;
+                const FVector Direction=View.Vector();
+                const bool Hit=Direction.X>0 &&
+                    FMath::Abs(At.X*Direction.Y/Direction.X-Point.Y)<=34. &&
+                    FMath::Abs(At.X*Direction.Z/Direction.X)<=54.;
+                return FVector2D((I+1)*Dt,Hit?1.:0.);
+            }
+            AddError(TEXT("failed to acquire"));
+            return FVector2D::ZeroVector;
+        };
+        int Normal=0,Hard=0,Beam=0,Moving=0;
+        bool Timely=true;
+        for(int I=0;I<128;++I){
+            const int32 Seed=7919+I*9371;
+            const auto A=Trial(Seed,false,false,0.,0.);
+            const auto B=Trial(Seed,true,false,0.,0.);
+            const auto C=Trial(Seed,false,true,0.,0.);
+            const auto D=Trial(Seed,false,false,0.,650.);
+            Normal+=int(A.Y); Hard+=int(B.Y); Beam+=int(C.Y); Moving+=int(D.Y);
+            Timely&=A.X>=.339 && A.X<.51 && B.X>=.219 && B.X<A.X && C.X>=.479 && C.X>A.X;
+        }
+        UE_LOG(LogTemp,Display,TEXT("BOT_AIM hz=%d seeds=128 normal=%d hard=%d beam=%d moving=%d"),Hz,Normal,Hard,Beam,Moving);
+        TestTrue(TEXT("observation before fire and extra beam warmup"),Timely);
+        TestTrue(TEXT("normal and hard both miss and land shots"),Normal>16 && Hard>Normal && Hard<121);
+        TestTrue(TEXT("beam users and moving targets are fallible"),Beam>8 && Beam<Normal && Moving>8 && Moving<Normal);
+        TestTrue(TEXT("rear approach gives time to move"),Trial(7919,false,false,175.,0.).X>.62);
+    }
+    FArenaBotAim Aim;
+    Aim.Start(9371,2);
+    for(int I=0;I<60;++I){
+        if(I%6==0) Aim.Observe(17,FVector(800,0,0),FRotator::ZeroRotator,false,false);
+        Aim.Track(1.f/60.f,FVector::ZeroVector,false,false);
+    }
+    TestTrue(TEXT("sustained sight can lead to fire"),Aim.Ready());
+    TestTrue(TEXT("normal pair leaves a recovery window"),Aim.Fired(false,false)==0 && Aim.Fired(false,false)>=.75f);
+    TestTrue(TEXT("beams never burst"),Aim.Fired(false,true)>=1.f && Aim.Fired(true,true)>=.8f);
+    for(int I=0;I<20;++I) Aim.Track(1.f/60.f,FVector::ZeroVector,false,false);
+    TestFalse(TEXT("old sight line expires"),Aim.Ready());
+    Aim.Observe(17,FVector(800,0,0),FRotator::ZeroRotator,false,false);
+    TestFalse(TEXT("reacquire after cover"),Aim.Ready());
+    Aim.Observe(23,FVector(800,0,0),FRotator::ZeroRotator,false,false);
+    TestTrue(TEXT("new subject cannot inherit lock"),Aim.Tracking(23) && !Aim.Tracking(17) && !Aim.Ready());
+    Aim.Lose();
+    TestFalse(TEXT("clear at death or reset"),Aim.Tracking(23));
+    return !HasAnyErrors();
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FArenaFortressPathTest,"ModArena.AI.FortressPath",
     EAutomationTestFlags::EditorContext|EAutomationTestFlags::ClientContext|EAutomationTestFlags::EngineFilter)
 bool FArenaFortressPathTest::RunTest(const FString& Parameters)

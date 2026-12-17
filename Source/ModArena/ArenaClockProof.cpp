@@ -40,7 +40,7 @@ struct FJourney
         Type=Choice==6?TEXT("SaltRunMode"):Choice==7?TEXT("SurgeMode"):Choice==8?TEXT("RelayMode"):
             Choice==9?TEXT("CircuitMode"):TEXT("ArenaMode");
         Map=Choice==6?TEXT("Saltworks"):Choice==7?TEXT("Conduit"):Capture?TEXT("Sunlock"):TEXT("PumpHouse");
-        Goal=Locked?(Choice==6?2:1):5;
+        Goal=Choice==6?2:5;
         Limit=Locked || Practice?0:Minutes*60;
         Tie=Limit==600;
 
@@ -53,7 +53,11 @@ struct FJourney
             P.FrontAction(1,1);
         }else for(int32 I=0;I<Choice;++I) P.FrontAction(1,1);
         if(P.ChoiceMode!=Choice || P.FrontPage!=0) return false;
-        if(!Locked){
+        if(Choice==4 || Choice==5){
+            P.FrontAction(3,1);
+            P.FrontAction(3,1);
+            if(P.GoalChoice!=2) return false;
+        }else if(!Locked){
             const int32 Row=Choice<3?4:Choice==7?2:3;
             const int32 Desired=Minutes==0?5:Minutes==1?0:2;
             for(int32 I=0;I<3;++I) P.FrontAction(Row,1);

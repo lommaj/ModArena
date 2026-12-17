@@ -104,7 +104,11 @@ The Spillway server and both clients agreed on the combined mask 15. A separate 
 
 Select **FREEZE**, **INSTAFREEZE** or **INSTAGIB** in the Match row. These are original rules in the current development build. They use the selected movement profile and remain part of the compiled game.
 
-Freeze Tag immobilizes a defeated player. Stand within 180 cm with a clear path for two seconds to thaw a teammate. Going out of reach cancels progress. A thawed player has one second of protection. Freezing the entire opposing team awards the win without awarding regular frags. Simultaneous full-team freezes reset the round. Instafreeze uses a single-hit precision beam. Instagib uses the same beam and regular Deathmatch respawns and scoring.
+Freeze Tag and InstaFreeze award one team point for freezing every opponent. **First to three points wins** by default. Choose **Team points to win** in setup to raise the target as high as 30. A host can also use `?Target=5`. Values below three resolve to three. Both modes are untimed and award no individual frags or deaths.
+
+Stand within 180 cm of a frozen teammate with a clear path for two seconds to thaw them. Leaving range cancels progress. A thawed player has one second of protection. InstaFreeze uses a single-hit precision beam. Instagib keeps Deathmatch respawns and scoring.
+
+After a point, all players return to their team starts at full health. A two-second countdown precedes the next round. Simultaneous full-team freezes replay with no point. The scoreboard carries over between rounds, and the final frozen opponents remain on display through results. A rematch starts at 0–0.
 
 ```powershell
 .\Tools\TestLocalSession.ps1 -Stats -Mode FREEZE -Directory
@@ -112,7 +116,7 @@ Freeze Tag immobilizes a defeated player. Stand within 180 cm with a clear path 
 .\Tools\TestLocalSession.ps1 -Stats -Mode INSTAGIB -Directory
 ```
 
-The three-client tests recorded 22 and 21 events respectively. The controlled single hit froze the target only in Instafreeze. Both tests verified three freezes, one thaw, post-thaw protection, a 1–0 team result and zero individual frags. The two-client Instagib test recorded 19 events and checked a miss, a rejected rapid repeat, a confirmed hit, respawn and the ordered score limit. All three sessions unlisted on shutdown. Separate handoff tests exercised actual player departure and a replacement connection. See below.
+The three-client tests check thaw protection, a tied wipe, a 3–0 series and the restored roster on every client. `Tools/TestFreezeGear.ps1` requests targets of one and two and checks both resolve to three through a dedicated rematch. `Tools/TestSoloModes.ps1 -Mode FREEZE,INSTAFREEZE` reconstructs the two-on-two matches from freeze, thaw, respawn and score events. The separate handoff tests exercise player departure and a replacement connection.
 
 ## Salt Run
 

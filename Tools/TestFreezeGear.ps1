@@ -46,7 +46,9 @@ function Invoke-IceRoom([string]$Mode,[string]$Dir){
             $log="$profile\Game.log"
             $logs+=$log
             $url=if(!$i){
-                "/Engine/Maps/Entry?game=/Script/ModArena.ArenaMode?Arena=Foundry?Mode=$($Mode)?Profile=Foundry?Target=1?Switches=0?TimeLimit=0?Front=Room"
+                # Both former short-game options must now resolve to three.
+                $requested=if($Mode -eq 'FREEZE'){1}else{2}
+                "/Engine/Maps/Entry?game=/Script/ModArena.ArenaMode?Arena=Foundry?Mode=$($Mode)?Profile=Foundry?Target=$($requested)?Switches=0?TimeLimit=0?Front=Room"
             }else{"127.0.0.1:$port"}
             $options=@("$root\ModArena.uproject",$url,'-MULTIHOME=127.0.0.1','-NoMessaging','-unattended','-NoSteam',
                 '-nosound','-NoLiveCoding','-nop4','-NoSplash','-DisablePlugins=ModelContextProtocol',
@@ -189,6 +191,11 @@ function Confirm-IceRoom([string]$Mode,[string]$Dir){
         if(!$text.Contains("ICEGEAR passed role=$i rounds=2") -or $text -match 'Fatal error|Ensure condition failed|LogTemp: Error:|ICEGEAR failed|COLLECTOR procedural fallback'){
             throw "Unexpected exit or visual fallback in $log"
         }
+        foreach($round in 2,3){
+            if(!$text.Contains("ICEGEAR reset role=$i round=$round blue=$($round-1) cleaned=3")){
+                throw "Missed replicated point or team reset in $log"
+            }
+        }
         $command=[regex]::Match($text,'(?m)^LogInit: Command Line: ([^\r\n]+)').Groups[1].Value
         if(!$command.Contains('-MULTIHOME=127.0.0.1') -or !$text.Contains('t.MaxFPS = "60"')){
             throw "Missing loopback or test frame-rate limit in $log"
@@ -275,13 +282,15 @@ function Confirm-IceRoom([string]$Mode,[string]$Dir){
             }
             continue
         }
-        $damage=if($Mode -eq 'FREEZE'){'36,36,28,100,100'}else{'100,100,100'}
+        $damage=if($Mode -eq 'FREEZE'){'36,36,28,100,100,100,100,100,100'}else{'100,100,100,100,100,100,100'}
         $hits=@($events|Where-Object event -eq impact.damage)
         $score=@($events|Where-Object event -ne impact.damage)
         $a,$b,$c=$actors
         if(($hits.value -join ',') -ne $damage -or ($hits|Where-Object actor -ne $a|Where-Object actor -ne $c) -or
-           ($score.event -join ',') -ne 'objective.freeze,objective.thaw,objective.freeze,objective.freeze,score.team,round.win' -or
-           ($score.actor -join ',') -ne "$a,$a,$a,$c,$b,$b" -or ($score.value -join ',') -ne '0,0,0,0,1,1' -or
+           ($score.event -join ',') -ne ('objective.freeze,objective.thaw,'+'objective.freeze,objective.freeze,score.team,'*3+'round.win') -or
+           ($score.actor -join ',') -ne "$a,$a,$a,$c,$b,$a,$c,$b,$a,$c,$b,$b" -or
+           ($score.value -join ',') -ne '0,0,0,0,1,0,0,2,0,0,3,3' -or
+           $score[7].ms-$score[4].ms -lt 990 -or $score[10].ms-$score[7].ms -lt 990 -or
            $score[1].ms-$score[0].ms -lt 2000 -or $score[2].ms-$score[1].ms -lt 990){
             throw "Invalid server freeze, rescue or scoring in $stream"
         }

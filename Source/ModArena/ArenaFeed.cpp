@@ -91,6 +91,8 @@ FLine Describe(const FArenaAnnouncement& E,const AArenaState& S,const AArenaPlay
     if(E.Kind=="objective.drop") return {TEXT("DROP"),Who+TEXT(" dropped the ")+Flag};
     if(E.Kind=="objective.return") return {TEXT("HOME"),E.PlayerId<0?Flag+TEXT(" reset"):Who+TEXT(" returned the ")+Flag};
     if(E.Kind=="objective.capture") return {TEXT("SCORE"),Who+TEXT(" captured the ")+Flag};
+    if(E.Kind=="ice.point") return {TEXT("POINT"),E.Detail==0?TEXT("Red won the round"):TEXT("Blue won the round")};
+    if(E.Kind=="ice.draw") return {TEXT("DRAW"),TEXT("Both teams frozen. No point.")};
     if(E.Kind=="objective.freeze") return {TEXT("ICE"),Who+TEXT(" froze")};
     if(E.Kind=="objective.thaw") return {TEXT("SAVE"),Who+TEXT(" returned to play")};
     if(E.Kind=="Buy") return {TEXT("BUY"),TEXT("Choose your kit")};
@@ -248,11 +250,11 @@ void AArenaHUD::DrawMatchInfo(const AArenaRunner* Hero,const AArenaState* State)
         const bool Salt=State->Playlist=="SALTRUN";
         const int Left=State->SecondsLeft();
         const FString Time=Countdown?FString::Printf(TEXT("READY   %d"),FMath::CeilToInt(State->Warmup)):
-            OT?FString(TEXT("OVERTIME")):State->FreezeGame()?FString(TEXT("ELIMINATION")):
+            OT?FString(TEXT("OVERTIME")):State->FreezeGame()?FString::Printf(TEXT("ROUND %d"),State->RoundNumber):
             Salt?State->Flow.Phase.ToString().ToUpper():
             State->TimeLimit?FString::Printf(TEXT("%02d:%02d"),Left/60,Left%60):FString(TEXT("UNTIMED"));
         const FString Limit=OT?(State->Playlist=="CTF"?TEXT("NEXT CAPTURE WINS"):State->Playlist=="TDM"?TEXT("NEXT TEAM FRAG WINS"):TEXT("TAKE THE LEAD")):
-            State->FreezeGame()?FString(TEXT("THAW YOUR ALLIES")):Salt?FString(TEXT("SALT RUN")):
+            State->FreezeGame()?FString::Printf(TEXT("FIRST TO %d TEAM POINTS"),State->Rules.Goal):Salt?FString(TEXT("MODERN STRIKE")):
             FString::Printf(TEXT("FIRST TO %d %s"),State->Rules.Goal,State->Playlist=="CTF"?(State->Rules.Goal==1?TEXT("CAPTURE"):TEXT("CAPTURES")):
                 Surge?(State->Rules.Goal==1?TEXT("POINT"):TEXT("POINTS")):(State->Rules.Goal==1?TEXT("FRAG"):TEXT("FRAGS")));
         const FLinearColor Accent=OT || (State->TimeLimit>0 && Left<11 && !Countdown)?Amber:Mint;
