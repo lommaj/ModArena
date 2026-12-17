@@ -18,10 +18,10 @@ For a listen game on this PC, choose **Host local room**. Other windows use **Jo
 
 ## Fresh Unreal checkout
 
-This Unreal project lives on the [ue5 branch](https://github.com/lommaj/ModArena/tree/ue5). On Windows with Unreal Engine 5.9, the High Characters template, C++ build tools and PowerShell 7.4 or later installed, start in a short local path with room for build output.
+The default branch, `main`, contains the Unreal project. On Windows with Unreal Engine 5.9, the High Characters template, C++ build tools and PowerShell 7.4 or later installed, start in a short local path with room for build output.
 
 ```powershell
-git clone --branch ue5 --single-branch https://github.com/lommaj/ModArena.git
+git clone https://github.com/lommaj/ModArena.git
 Set-Location ModArena
 .\Tools\TestArtInventory.ps1 -RestoreTemplate -CheckSources
 .\BuildLab.ps1 -Test
