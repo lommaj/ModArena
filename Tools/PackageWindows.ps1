@@ -114,11 +114,11 @@ Write-Output "Client configuration $Configuration"
 Push-Location "$job\Project"
 try {
     $build=Join-Path $EngineRoot 'Engine\Build\BatchFiles\Build.bat'
-    & $build ModArenaEditor Win64 Development "-Project=$project" -WaitMutex -NoHotReloadFromIDE "-UbaRootDir=$job\UBA" -MaxParallelActions=6 *> "$job\EditorBuild.log"
+    & $build ModArenaEditor Win64 Development "-Project=$project" -WaitMutex -NoHotReloadFromIDE -UBADisableRemote "-UbaRootDir=$job\UBA" -MaxParallelActions=6 *> "$job\EditorBuild.log"
     if($LASTEXITCODE -ne 0){ Get-Content "$job\EditorBuild.log" -Tail 15; throw "Snapshot editor build failed. See $job\EditorBuild.log" }
     $packagingFlags=@()
     if($shipping){$packagingFlags+='-nodebuginfo'}
-    & $uat BuildCookRun -skipbuildeditor "-project=$project" -installed -platform=Win64 "-clientconfig=$Configuration" @packagingFlags -build -cook -stage -pak -iostore -package -archive "-archivedirectory=$job\Archive" "-map=/Engine/Maps/Entry" -unattended -noP4 -utf8output -NoCompileUAT "-ubtargs=-UbaRootDir=$job\UBA -MaxParallelActions=6 -NoHotReloadFromIDE -WaitMutex" *> $log
+    & $uat BuildCookRun -skipbuildeditor "-project=$project" -installed -platform=Win64 "-clientconfig=$Configuration" @packagingFlags -build -cook -stage -pak -iostore -package -archive "-archivedirectory=$job\Archive" "-map=/Engine/Maps/Entry" -unattended -noP4 -utf8output -NoCompileUAT "-ubtargs=-UbaRootDir=$job\UBA -MaxParallelActions=6 -NoHotReloadFromIDE -UBADisableRemote -WaitMutex" *> $log
     if($LASTEXITCODE -ne 0){Get-Content $log -Tail 18; throw "UAT failed ($LASTEXITCODE). See $log"}
 } finally {
     Pop-Location

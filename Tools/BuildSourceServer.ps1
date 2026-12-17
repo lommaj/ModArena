@@ -22,7 +22,7 @@ if(!$Resume){
 if($SnapshotOnly){Write-Output $work; return}
 Write-Output "Building snapshot $work"
 $log="$work\ServerBuild-$(Get-Date -Format 'yyyyMMdd-HHmmss').log"
-& $build ModArenaServer Win64 Development "-Project=$work\ModArena.uproject" -WaitMutex -NoHotReloadFromIDE "-MaxParallelActions=$Parallel" "-UbaRootDir=$JobRoot\UBA" *> $log
+& $build ModArenaServer Win64 Development "-Project=$work\ModArena.uproject" -WaitMutex -NoHotReloadFromIDE -UBADisableRemote "-MaxParallelActions=$Parallel" "-UbaRootDir=$JobRoot\UBA" *> $log
 $result=$LASTEXITCODE
 Get-Content -LiteralPath $log -Tail 10
 if($result -ne 0 -or !(Test-Path -LiteralPath "$work\Binaries\Win64\ModArenaServer.exe")){throw "Server build unsuccessful. Inspect $log"}

@@ -62,6 +62,28 @@ On the test PC, the firewall channel recorded new rules for 15 distinct paths en
 
 A solo run under concurrent graphics load recorded a bot score but did not return to setup after the input sequence. No new firewall event or socket appeared. Two isolated repetitions completed the return and normal exit. Keep timing-sensitive menu checks separate from other rendered test suites when investigating input problems.
 
+## Local build workers
+
+The initial 1.0.6 Windows editor and packaging logs recorded `UbaServer - Listening on 0.0.0.0:1345`. Windows reported a listening TCP socket on that port during compilation. This is a possible prompt source. The check does not identify which executable caused an earlier Windows dialog.
+
+The local scripts now pass `-UBADisableRemote` to UnrealBuildTool, including the UBT arguments inside BuildCookRun. This keeps the local executor and skips the remote worker server. It does not change Windows Firewall, port forwarding, the executable used for multiplayer or Unreal's separate trace listener. Local editor checks and cooks also request loopback and turn off messaging and the MCP plugin when launching directly from the updated scripts.
+
+On December 16, `Tools/TestLocalBuild.ps1` checked seven compiler commands. The original log reproduced the listener signature. The Linux Development server compile (`Server-20261216-230537.log`) and Windows editor compile for the Linux cook (`Cook-Rhythm106/Editor-20261216-231032.log`) completed with local UBA actions and no such signature. The previously built 1.0.6 Windows ZIP predates this script change. No client binary change is required for this build setting. The local two-player join and recovery test, six map/profile runs, and the explicit Development diagnostic launch guard passed.
+
+## Rhythm106 local client
+
+The 1.0.6 ZIP (`20261216-230444`) contains 40 files. Both installations matched all checksums. ZIP size is 525,887,635 bytes.
+
+| Check | Observed result | Run |
+| --- | --- | --- |
+| Headless, 15 seconds | 22 samples without listeners or UDP bindings | 20261216-231058-36840 |
+| Offscreen, 15 seconds | 21 samples without listeners or UDP bindings | 20261216-231153-25672 |
+| Solo play | 36 samples and a normal exit | 20261216-231118-25672 |
+| Profile, controls and reticle | 134 samples across two launches. High contrast persisted and reset independently of HUD contrast, motion and bindings. | 20261216-231449-45212 |
+| Player-hosted loopback | 157 samples, two clients and four rivals. Guest left, bots continued, and host closed after 148 events. | 20261216-231333-44884 |
+
+All five reports recorded zero matching firewall events. Only the player-hosted run used game sockets.
+
 ## Signals105 local client
 
 The Windows Shipping 1.0.5 archive (`20261216-214746`) contains 39 verified files. Both clean installations matched. The executable hash is `28121EA506AE487F63774C92E7A3F91EADFEB11146E6E4889F843936C1954492`. The 525,883,031-byte ZIP hash is `20F75A99396F6E5648FB8FFA1399A2327C497F47ECD2BCA13E804E67E3948A5D`.

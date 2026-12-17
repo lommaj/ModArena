@@ -27,9 +27,9 @@ $project="$job\Project\ModArena.uproject"
 $env:TMP="$job\Temp";$env:TEMP=$env:TMP
 New-Item -ItemType Directory -Path $env:TMP -Force |Out-Null
 Write-Output "Cook root $job"
-& "$EngineRoot\Engine\Build\BatchFiles\Build.bat" ModArenaEditor Win64 Development "-Project=$project" -MaxParallelActions=3 -WaitMutex -NoHotReloadFromIDE "-UbaRootDir=$job\UBA" *> "$job\Editor.log"
+& "$EngineRoot\Engine\Build\BatchFiles\Build.bat" ModArenaEditor Win64 Development "-Project=$project" -MaxParallelActions=3 -WaitMutex -NoHotReloadFromIDE -UBADisableRemote "-UbaRootDir=$job\UBA" *> "$job\Editor.log"
 if($LASTEXITCODE){throw "Editor build failed. See $job\Editor.log"}
-& "$EngineRoot\Engine\Binaries\Win64\UnrealEditor-Cmd.exe" $project -run=Cook -SkipZenStore -TargetPlatform=WindowsServer -Map=/Engine/Maps/Entry -unattended -nop4 -nosound -nullrhi -NoLiveCoding -NoSplash "-AbsLog=$job\Cook.log" *> "$job\Console.log"
+& "$EngineRoot\Engine\Binaries\Win64\UnrealEditor-Cmd.exe" $project -run=Cook -SkipZenStore -TargetPlatform=WindowsServer -Map=/Engine/Maps/Entry -unattended -nop4 -MULTIHOME=127.0.0.1 '-NoMessaging' '-DisablePlugins=ModelContextProtocol' '-ini:EditorPerProjectUserSettings:[/Script/ModelContextProtocol.ModelContextProtocolSettings]:bAutoStartServer=False' -nosound -nullrhi -NoLiveCoding -NoSplash "-AbsLog=$job\Cook.log" *> "$job\Console.log"
 if($LASTEXITCODE -or !(Test-Path "$job\Project\Saved\Cooked\WindowsServer\Engine\Content\Maps\Entry.umap")){
     throw "Check the server cook and platform support in $job\Cook.log"
 }

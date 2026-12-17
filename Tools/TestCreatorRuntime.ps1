@@ -23,10 +23,10 @@ if(!(Test-Path "$job\Plan.json")){throw 'Expected a creator kit rehearsal folder
 $project="$test\ModArena.uproject"
 $env:TMP="$job\Temp";$env:TEMP=$env:TMP
 New-Item -ItemType Directory -Path $env:TMP -Force|Out-Null
-& "$EngineRoot\Engine\Build\BatchFiles\Build.bat" ModArenaEditor Win64 Development "-Project=$project" -MaxParallelActions=3 -WaitMutex -NoHotReloadFromIDE "-UbaRootDir=$job\UBA" *> "$job\Build.log"
+& "$EngineRoot\Engine\Build\BatchFiles\Build.bat" ModArenaEditor Win64 Development "-Project=$project" -MaxParallelActions=3 -WaitMutex -NoHotReloadFromIDE -UBADisableRemote "-UbaRootDir=$job\UBA" *> "$job\Build.log"
 if($LASTEXITCODE){throw "Check $job\Build.log"}
 $log="$job\Wavelength.log"
-& "$EngineRoot\Engine\Binaries\Win64\UnrealEditor-Cmd.exe" $project "/Engine/Maps/Entry?game=/Script/ModArena.FieldWavelengthMode?Profile=Wavelength" -game -nullrhi -nosound -unattended -nop4 -NoLiveCoding -NoShaderCompile -FxPresetTest -UseFixedTimeStep -FPS=60 "-AbsLog=$log" *> "$job\Console.log"
+& "$EngineRoot\Engine\Binaries\Win64\UnrealEditor-Cmd.exe" $project "/Engine/Maps/Entry?game=/Script/ModArena.FieldWavelengthMode?Profile=Wavelength" -game -nullrhi -nosound -unattended -nop4 -MULTIHOME=127.0.0.1 '-NoMessaging' '-DisablePlugins=ModelContextProtocol' '-ini:EditorPerProjectUserSettings:[/Script/ModelContextProtocol.ModelContextProtocolSettings]:bAutoStartServer=False' -NoLiveCoding -NoShaderCompile -FxPresetTest -UseFixedTimeStep -FPS=60 "-AbsLog=$log" *> "$job\Console.log"
 if($LASTEXITCODE -or !(Select-String 'Game class is .*FieldWavelengthMode' $log -Quiet) -or
    !(Select-String 'ARENA WAVELENGTH opponents=4' $log -Quiet) -or !(Select-String 'PRESET complete' $log -Quiet) -or
    (Select-String 'Error: PRESET|Fatal error|Ensure condition failed|MOD rejected' $log -Quiet)){throw "Check $log"}

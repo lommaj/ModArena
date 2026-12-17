@@ -213,7 +213,7 @@ try {
         }
         $log="$cook\Cook-$stamp.log"
         Write-Output "Cook log $log"
-        $p=Start-Process -FilePath "$EditorEngine\Engine\Binaries\Win64\UnrealEditor-Cmd.exe" -ArgumentList @("`"$uproject`"",'-run=Cook','-SkipZenStore','-TargetPlatform=LinuxServer','-Map=/Engine/Maps/Entry','-unattended','-nop4','-nosound','-nullrhi','-NoLiveCoding','-NoSplash',"-AbsLog=`"$log`"") -WindowStyle Hidden -Wait -PassThru -RedirectStandardOutput "$cook\Cook-$stamp.out" -RedirectStandardError "$cook\Cook-$stamp.err"
+        $p=Start-Process -FilePath "$EditorEngine\Engine\Binaries\Win64\UnrealEditor-Cmd.exe" -ArgumentList @("`"$uproject`"",'-run=Cook','-MULTIHOME=127.0.0.1','-NoMessaging','-DisablePlugins=ModelContextProtocol','-ini:EditorPerProjectUserSettings:[/Script/ModelContextProtocol.ModelContextProtocolSettings]:bAutoStartServer=False','-SkipZenStore','-TargetPlatform=LinuxServer','-Map=/Engine/Maps/Entry','-unattended','-nop4','-nosound','-nullrhi','-NoLiveCoding','-NoSplash',"-AbsLog=`"$log`"") -WindowStyle Hidden -Wait -PassThru -RedirectStandardOutput "$cook\Cook-$stamp.out" -RedirectStandardError "$cook\Cook-$stamp.err"
         if($p.ExitCode -or !(Test-Path "$cook\Project\Saved\Cooked\LinuxServer\Engine\Content\Maps\Entry.umap")){throw "LinuxServer cook failed. See $log"}
         Write-Output "Cooked LinuxServer from $uproject"
         return

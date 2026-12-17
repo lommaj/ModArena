@@ -9,7 +9,7 @@ foreach($profileName in @('Foundry','Orbit')) {
     $log="$root\Saved\Test-$layout-$profileName.log"
     $options=@('-nullrhi','-NoShaderCompile')
     if($Render){ $options=@('-RenderOffscreen','-ArenaShots','-UseFixedTimeStep','-FPS=120') }
-    & "$EngineRoot\Engine\Binaries\Win64\UnrealEditor-Cmd.exe" "$root\ModArena.uproject" "/Engine/Maps/Entry?game=/Script/ModArena.ArenaMode?Arena=${layout}?Profile=$profileName" -game -windowed -ResX=1440 -ResY=810 -NoSplash -NoLiveCoding -ArenaTest -unattended -nop4 -nosound @options "-AbsLog=$log"
+    & "$EngineRoot\Engine\Binaries\Win64\UnrealEditor-Cmd.exe" "$root\ModArena.uproject" "/Engine/Maps/Entry?game=/Script/ModArena.ArenaMode?Arena=${layout}?Profile=$profileName" -game -windowed -ResX=1440 -ResY=810 -NoSplash -NoLiveCoding -ArenaTest -unattended -nop4 -MULTIHOME=127.0.0.1 '-NoMessaging' '-DisablePlugins=ModelContextProtocol' '-ini:EditorPerProjectUserSettings:[/Script/ModelContextProtocol.ModelContextProtocolSettings]:bAutoStartServer=False' -nosound @options "-AbsLog=$log"
     if ($LASTEXITCODE -or !(Select-String "LOCATION $layout practice=0" $log -Quiet) -or !(Select-String "ARENA $profileName opponents=4" $log -Quiet) -or !(Select-String 'ARENA complete' $log -Quiet) -or (Select-String 'Error: ARENA|Fatal error|Ensure condition failed' $log -Quiet)) { throw "Check $log" }
     if(!(Select-String 'ARENA fall recovery passed' $log -Quiet)){throw "Check fall recovery in $log"}
     if($layout -ne 'Foundry' -and !(Select-String "MAPCHECK $layout total=\d+ failed=0" $log -Quiet)){throw "Check geometry in $log"}

@@ -13,6 +13,7 @@ if($ClientBinary){
     $project=@()
 }
 $base=$project+@("/Engine/Maps/Entry?game=/Script/ModArena.ArenaMode?Arena=$($Arena)?Profile=$Profile",'-game','-LocalSession','-MULTIHOME=127.0.0.1','-port=17866','-NoLiveCoding','-NoSplash','-nop4')
+if(!$ClientBinary){$base+=@('-NoMessaging','-DisablePlugins=ModelContextProtocol','-ini:EditorPerProjectUserSettings:[/Script/ModelContextProtocol.ModelContextProtocolSettings]:bAutoStartServer=False')}
 if(!$Test){
     if(!$ClientBinary){$program="$EngineRoot\Engine\Binaries\Win64\UnrealEditor.exe"}
     & $program @base -windowed -ResX=1440 -ResY=810
