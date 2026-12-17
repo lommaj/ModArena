@@ -6,6 +6,35 @@ Each run uses two separate installations from the same Windows Shipping ZIP. The
 
 The route checks use deliberate inputs with an idle opponent or a cooperating second seat. They demonstrate a reachable outcome. Human opposition, balance, private LAN connectivity, separate computers, longer score limits and independent player approval still need review.
 
+## Rhythm106
+
+Windows Shipping 1.0.6 (`20261216-230444`) and the Linux Development server matched all 554 inputs. The client and host need to agree on the new timing fields in the replicated rules. Both Windows installations matched the 40 files in the portable ZIP. The Linux cook processed 842 packages, cooked 832 and skipped 10 for the target platform with zero errors and warnings. The archive contains 3,648 files. WSL reported a user-session startup warning. Docker subsequently completed 36 network-disabled checks in a nonroot container.
+
+| Artifact | SHA-256 |
+| --- | --- |
+| Windows executable | `88299072B7CE05A6ED07172CD081DEEB7F5ADF1C7A9E08A57D60442DE19B0DA3` |
+| Linux executable | `DC5DE5956C0C347AF13326FA16DF329BD5F89084662EF0663BA5C9EF0DA97C73` |
+| Windows ZIP | `72B84C7D9B0F11AE1845A31A54426310A622487C9CC7EB4D1B14B4114DE7F20A` |
+| Docker image | `6fb7ba8d7492bd96cf829b4a983220e13e758c716ad4311ff679e69879b9ebd6` |
+
+Both Windows clients won once per room, for 22 wins across 11 rooms. Each pairing returned to solo play and recorded a rival score. The host recorded 652 events. The clients collected 5,546 samples with zero matching firewall events. Deathmatch also checked a replacement client, a remapped primary action and a rematch on default controls. See [local client tests](LocalShipping.md#rhythm106-local-client) for offline and player-hosted sessions.
+
+| Mode | Arena | Wins (ms) | Solo point (ms) | Events | Samples | Run |
+| --- | --- | --- | ---: | ---: | ---: | --- |
+| DM | Foundry | 3845 / 3512 | 2314 | 59 | 551 | 20261216-232043-27864 |
+| SALTRUN | Saltworks | 74461 / 73493 | 2395 | 142 | 751 | 20261216-232401-5420 |
+| TDM | Foundry | 3678 / 3444 | 2315 | 61 | 548 | 20261216-232847-5420 |
+| CTF | Foundry | 7859 / 7557 | 2224 | 46 | 404 | 20261216-233134-5420 |
+| INSTAGIB | Foundry | 2809 / 2809 | 2297 | 42 | 418 | 20261216-233403-5420 |
+| FREEZE | Foundry | 3377 / 3410 | 2298 | 46 | 428 | 20261216-233623-5420 |
+| INSTAFREEZE | Foundry | 2842 / 3110 | 2300 | 42 | 428 | 20261216-233844-5420 |
+| SURGE | Conduit | 3544 / 3578 | 1723 | 46 | 428 | 20261216-234104-5420 |
+| RELAY | Sunlock | 31497 / 31797 | 2314 | 52 | 586 | 20261216-234325-5420 |
+| RELAY | Cableworks | 31530 / 31500 | 2315 | 52 | 570 | 20261216-234643-5420 |
+| CIRCUIT | Foundry | 3912 / 3444 | 2317 | 64 | 434 | 20261216-235000-5420 |
+
+[CadenceDuel](Mods/CadenceDuel.md#packaged-host) run `20261216-235228-18772` added two more wins, 52 events and 460 samples. Run `20261216-235504-48748` tested a missing selection and a changed delay in another 230 samples. Both incompatible clients returned to setup, and the approved client stayed in the room. Neither report contained matching firewall events.
+
 ## Signals105
 
 The December 16 Windows Shipping 1.0.5 client (`20261216-214746`) and Linux Development dedicated server share 548 inputs. All 39 files on each clean Windows install matched the archive. The Linux cook processed 832 packages with zero errors or warnings. The resulting archive contains 3,648 files. The nonroot container passed 28 offline checks including approved and altered resource profiles. WSL reported a root systemd session startup warning. Docker completed the checks and live matches.

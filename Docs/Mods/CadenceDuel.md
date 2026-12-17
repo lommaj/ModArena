@@ -49,3 +49,7 @@ The first command checks the recipe grammar, exact review, rollback and sparse s
 On December 16, editor build `8A3C36F3` passed the Units test, the live input and restart run `20261216-230347-15104`, and the API 4 regression run `20261216-230445-48028`. The timed Deathmatch round recorded 79 same-life bot action intervals from four rivals. The shortest of 68 Beacon intervals was 700 ms. The shortest Swell interval measured 834 ms against 850 ms requested. Event samples allow one 60 Hz frame plus the 10 ms authority tolerance. These are gameplay event times, not a measurement of physical input latency.
 
 Loopback admission run `20261216-230406-43524` rejected a missing recipe and a copy changing Swell from 850 to 851 ms. A client with the approved settings joined successfully. PowerShell 5 and 7 host tests and the Linux entry script checks passed. The fixtures use local exports and do not exercise a public GitHub download.
+
+## Packaged host
+
+Windows Shipping 1.0.6 and the matching Linux container passed the reviewed installation test on loopback. In `20261216-235228-18772` both clients won once, at 4,748 ms and 4,079 ms of live play, then returned to the base game. The first solo point arrived at 2,315 ms. In `20261216-235504-48748` a client with no selection and another with Swell set to 851 ms instead of 850 ms were both refused. Each could leave through the ordinary UI. The approved player stayed connected. Tests used two clean installations on one PC.

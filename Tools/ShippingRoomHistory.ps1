@@ -3,7 +3,7 @@
 function Confirm-ShippingHistory($Report,[string]$Directory,[string]$ImageTag,[string]$Mode='DM'){
     if($Mode -notin 'DM','TDM','FREEZE','INSTAFREEZE','INSTAGIB','CTF','RELAY','SURGE','SALTRUN','CIRCUIT'){throw 'Unknown game mode'}
     $rules=Get-ShippingRules $Mode $Report.arena
-    $catalogPack=$Report['reviewed'] -and $Report.reviewed.profile -cin 'Community_CrestDuel','Community_GlyphDuel','Community_TempoDuel'
+    $catalogPack=$Report['reviewed'] -and $Report.reviewed.profile -cin 'Community_CrestDuel','Community_GlyphDuel','Community_TempoDuel','Community_CadenceDuel'
     if($catalogPack){$rules.profile=$Report.reviewed.profile}
     elseif($Report['reviewed']){$rules.profile='Community_ProofTail'}
     $log="$Directory\Server.log"
