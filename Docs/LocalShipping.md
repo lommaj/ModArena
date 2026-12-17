@@ -70,6 +70,8 @@ The local scripts now pass `-UBADisableRemote` to UnrealBuildTool, including the
 
 On December 16, `Tools/TestLocalBuild.ps1` checked seven compiler commands. The original log reproduced the listener signature. The Linux Development server compile (`Server-20261216-230537.log`) and Windows editor compile for the Linux cook (`Cook-Rhythm106/Editor-20261216-231032.log`) completed with local UBA actions and no such signature. The previously built 1.0.6 Windows ZIP predates this script change. No client binary change is required for this build setting. The local two-player join and recovery test, six map/profile runs, and the explicit Development diagnostic launch guard passed.
 
+The next fresh Windows package (`20261217-001039`, 1.0.7) passed the same audit for both build stages. The editor executed 139 build actions and the nested Shipping compile executed 147, with neither log emitting the earlier UBA listener line.
+
 ## Rhythm106 local client
 
 The 1.0.6 ZIP (`20261216-230444`) contains 40 files. Both installations matched all checksums. ZIP size is 525,887,635 bytes.
