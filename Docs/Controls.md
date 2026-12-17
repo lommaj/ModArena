@@ -19,6 +19,12 @@ Open **Settings → Controls** in the lobby or press **Esc → Settings → Cont
 | Last shop card | 0 |
 | Cycle equipment | Scroll up or down |
 
+## Equipment and conversion menus
+
+Choose **Settings → Equipment motion → Stable** to hold first-person equipment steady without changing your aim or effects preset. [Stable motion](StableView.md) also applies while following another player.
+
+In [Salt Run](SaltShop.md), point and click during Buy, or use the bindings printed on the cards. In [Relay](RelayMenu.md), press **C** or click the middle mouse button for a role list and support controls. If you have reassigned the middle button, use **C**. A visible menu gets priority over gameplay bindings for left and right clicks.
+
 ## Verification
 
 `Tools/TestLobby.ps1 -Case Units` checks config round trips, malformed files, swaps and invalid wheel assignments. `Tools/TestControls.ps1` uses two editor game processes in a disposable user directory. It exercises pointer and keyboard navigation, restarts, enters a bot match, checks old and new movement inputs and resets in the live menu. `Tools/TestShippingProfile.ps1` exercises saved layouts and swaps with a packaged client on a separate desktop. The existing player profile is never used by these checks.

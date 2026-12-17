@@ -39,8 +39,20 @@ public:
     float DeniedUntil=0;
     uint8 DeniedReason=Relay::NoRefusal;
     uint8 DeniedRole=Relay::Courier;
+    // Local UI state. Role, support and denials still come from the normal RPCs.
+    bool bRoleMenu=false, bRoleRelease=false;
+    int32 RoleHover=INDEX_NONE, RoleRequest=INDEX_NONE;
+    float RolePendingUntil=0;
+    bool MiddleOpensRoles() const;
+    bool WaitingForRole() const;
+    void RoleAction(int32 Action);
+    virtual bool ConversionInput(APlayerController* PC,AArenaState* State) override;
+    virtual bool ConsumePlayInput(APlayerController*,AArenaState*) override {return bRoleRelease;}
 #if WITH_EDITOR
     int32 ReviewState=INDEX_NONE;
+    void CheckRelayMenu(APlayerController* PC,const AArenaState& State);
+    TOptional<FVector2D> ProofPointer;
+    FIntPoint ProofViewport=FIntPoint::ZeroValue;
 #endif
     bool SupportReady() const;
     float SupportFraction(float Now) const;
@@ -55,6 +67,7 @@ class ARelayHUD : public AArenaHUD
     GENERATED_BODY()
 public:
     virtual void DrawHUD() override;
+    void DrawRoles(const ARelayRunner& P,const AArenaState& State);
 };
 
 UCLASS()

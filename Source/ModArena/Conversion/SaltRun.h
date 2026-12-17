@@ -84,6 +84,16 @@ public:
 #endif
     virtual void Tick(float Dt) override;
     virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& Out) const override;
+    virtual bool ConsumePlayInput(APlayerController* PC,AArenaState* State) override;
+private:
+    friend class ASaltHUD;
+    int32 HoveredCard=INDEX_NONE;
+    bool bShopCursor=false,bWaitForShopRelease=false;
+    void CloseShopCursor(APlayerController& PC);
+#if WITH_EDITOR
+    void CheckShopPointer(ASaltRunState& State,APlayerController& PC,float Dt);
+    TOptional<FVector2D> TestShopPointer;
+#endif
 };
 
 UCLASS()

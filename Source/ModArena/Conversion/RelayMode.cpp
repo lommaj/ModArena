@@ -1,6 +1,7 @@
 #include "RelayMode.h"
 #include "RelayInsignia.h"
 #include "RelayFilm.h"
+#include "RelayMenu.h"
 #include "../Fortress.h"
 #include "../ArenaCatalog.h"
 #include "Engine/World.h"
@@ -92,6 +93,7 @@ void ARelayRunner::SelectRole_Implementation(uint8 Choice)
 
 void ARelayRunner::Tick(float Dt)
 {
+    const bool WasChoosing=bRoleMenu;
     Super::Tick(Dt);
     RelayInsignia::Update(*this);
     auto* PC=Cast<APlayerController>(GetController());
@@ -111,11 +113,19 @@ void ARelayRunner::Tick(float Dt)
         }
     }
 #endif
+#if WITH_EDITOR
+    if(PC && PC->IsLocalController() && State && FParse::Param(FCommandLine::Get(),TEXT("RelayMenuProof")))
+        CheckRelayMenu(PC,*State);
+#endif
+    if(WasChoosing || bRoleMenu || bRoleRelease){
+        NextPulse=FMath::Max(0.f,NextPulse-Dt);
+        return;
+    }
     if(!PC || !PC->IsLocalController() || bMenu || !State || State->bLobbyOpen || State->Winner>=0 ||
        bFrontTravel || Health<=0 || PC->IsInputKeyDown(Bindings.Key(EKeys::Tab))) return;
     if(PC->WasInputKeyJustPressed(Bindings.Key(EKeys::E)) && SupportReady()) ServerSupport();
-    const FKey Keys[]={EKeys::One,EKeys::Two,EKeys::Three,EKeys::Four,EKeys::Five,EKeys::Six};
-    for(uint8 I=0;I<UE_ARRAY_COUNT(Keys);++I) if(PC->WasInputKeyJustPressed(Bindings.Key(Keys[I]))){SelectRole(I);break;}
+    for(uint8 I=0;I<Relay::Count;++I)
+        if(PC->WasInputKeyJustPressed(Bindings.Key(RelayMenu::Key(I)))){SelectRole(I);break;}
 }
 
 void ARelayMode::AdvanceMode(float Dt)

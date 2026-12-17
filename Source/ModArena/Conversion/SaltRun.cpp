@@ -1,5 +1,6 @@
 #include "SaltRun.h"
 #include "SaltShop.h"
+#include "SaltShopLayout.h"
 #include "../ArenaGear.h"
 #include "../ArenaCatalog.h"
 #include "../Saltworks.h"
@@ -8,7 +9,7 @@
 #include "Engine/Engine.h"
 #include "Engine/World.h"
 #include "Kismet/GameplayStatics.h"
-#include "GameFramework/PlayerController.h"
+#include "../ArenaPointer.h"
 #include "GameFramework/GameSession.h"
 #include "Net/UnrealNetwork.h"
 #if WITH_EDITOR
@@ -163,13 +164,104 @@ int32 ASaltRunner::AbsorbArmor(int32 Damage)
     return Damage-Used;
 }
 
+namespace SaltShop
+{
+static const FKey& CardKey(int32 Card)
+{
+    static const FKey Keys[]={EKeys::One,EKeys::Two,EKeys::Three,EKeys::Four,EKeys::Five,
+        EKeys::Six,EKeys::Seven,EKeys::Eight,EKeys::Nine,EKeys::Zero};
+    static_assert(UE_ARRAY_COUNT(Keys)==FLayout::Count);
+    return Keys[Card];
+}
+
+static bool Active(const ASaltRunner& Player)
+{
+    const auto* Card=Player.Scorecard();
+    return Card && Player.Health>0 && !Card->IsOnlyASpectator() && FMath::IsWithinInclusive(Card->Team,0,1);
+}
+}
+
+void ASaltRunner::CloseShopCursor(APlayerController& PC)
+{
+    if(!bShopCursor) return;
+    bShopCursor=false;
+    HoveredCard=INDEX_NONE;
+    // A newly opened pause menu, lobby or results screen owns its own focus.
+    if(bMenu || bFrontFocus || bResultsFocus || bFrontTravel) return;
+    PC.bShowMouseCursor=false;
+    PC.SetInputMode(FInputModeGameOnly().SetConsumeCaptureMouseDown(false));
+}
+
+bool ASaltRunner::ConsumePlayInput(APlayerController* PC,AArenaState* Base)
+{
+    auto* State=Cast<ASaltRunState>(Base);
+    if(!State) return false;
+    auto Held=[&]{
+        return PC->IsInputKeyDown(EKeys::LeftMouseButton) ||
+            PC->IsInputKeyDown(Bindings.Key(EKeys::LeftMouseButton)) ||
+            PC->IsInputKeyDown(Bindings.Key(EKeys::RightMouseButton));
+    };
+    if(State->Flow.Phase!="Buy" || State->ReconnectUntil>0 || !SaltShop::Active(*this)){
+        const bool Closing=bShopCursor;
+        if(Closing || bWaitForShopRelease) bWaitForShopRelease=Held();
+        CloseShopCursor(*PC);
+        // Do not convert the recapture delta or a held click into an action.
+        return Closing || bWaitForShopRelease || State->ReconnectUntil>0;
+    }
+    const bool Opening=!bShopCursor;
+    if(Opening){
+        PC->bShowMouseCursor=true;
+        PC->SetInputMode(FInputModeGameAndUI().SetHideCursorDuringCapture(false));
+        bShopCursor=true;
+    }
+    bWaitForShopRelease=Held();
+    HoveredCard=INDEX_NONE;
+    if(ArenaPointer::Standings(PC,Bindings.Key(EKeys::Tab))) return true;
+
+    int32 W=0,H=0;
+    float X=0,Y=0;
+    PC->GetViewportSize(W,H);
+    bool Pointer=PC->GetMousePosition(X,Y);
+#if WITH_EDITOR
+    if(TestShopPointer.IsSet()){
+        if(W<=0 || H<=0){W=1440;H=810;}
+        X=TestShopPointer->X; Y=TestShopPointer->Y;
+        Pointer=true;
+    }
+#endif
+    if(Pointer){
+        const SaltShop::FLayout Layout(W,H,SettingsTimer>0,bListingMissing || !State->Notice.IsEmpty());
+        HoveredCard=Layout.Hit(FVector2D(X,Y));
+    }
+    int32 Order=INDEX_NONE;
+    if(PC->WasInputKeyJustPressed(EKeys::LeftMouseButton)){
+        // A menu click (including a click in a gap) always takes precedence
+        // over a simultaneous bound shortcut or a remapped gameplay action.
+        if(!Opening) Order=HoveredCard;
+    }else{
+        for(int32 I=0;I<SaltShop::FLayout::Count;++I){
+            if(PC->WasInputKeyJustPressed(Bindings.Key(SaltShop::CardKey(I)))){Order=I; break;}
+        }
+    }
+    if(Order==SaltShop::ArmorCard) BuyArmor();
+    else if(Order!=INDEX_NONE) ChooseKit(SaltShop::ItemForCard(Order));
+    return true;
+}
+
 void ASaltRunner::Tick(float Dt)
 {
     Super::Tick(Dt);
     auto* PC=Cast<APlayerController>(GetController());
     auto* State=GetWorld()->GetGameState<ASaltRunState>();
-    if(!State || State->bLobbyOpen || !PC || !PC->IsLocalController() || bMenu) return;
-    if(State->ReconnectUntil<=0 && State->Winner<0 && !bFrontTravel && !PC->IsInputKeyDown(Bindings.Key(EKeys::Tab))){
+    if(!PC || !PC->IsLocalController()) return;
+    if(!State || State->bLobbyOpen || bMenu || bFrontTravel || State->Winner>=0 || !SaltShop::Active(*this))
+        CloseShopCursor(*PC);
+#if WITH_EDITOR
+    if(State && FParse::Param(FCommandLine::Get(),TEXT("SaltShopPointer"))) CheckShopPointer(*State,*PC,Dt);
+#endif
+    if(!State || State->bLobbyOpen || bMenu) return;
+    if(State->Flow.Phase!="Buy" && State->ReconnectUntil<=0 && State->Winner<0 && !bFrontTravel &&
+       !bWaitForShopRelease && !PC->IsInputKeyDown(Bindings.Key(EKeys::Tab))){
         if(State->Flow.Phase=="Live" && Health>0){
             if(PC->WasInputKeyJustPressed(Bindings.Key(EKeys::G))) ServerTransfer(0,State->Flow.Serial);
             else if(PC->WasInputKeyJustPressed(Bindings.Key(EKeys::E))){
@@ -177,13 +269,10 @@ void ASaltRunner::Tick(float Dt)
                 else ShopReply(TEXT("No item within reach"));
             }
         }
-        const FKey Keys[]={EKeys::One,EKeys::Two,EKeys::Three,EKeys::Four,EKeys::Five,
-            EKeys::Six,EKeys::Seven,EKeys::Eight,EKeys::Nine,EKeys::Zero};
-        for(int32 I=0;I<UE_ARRAY_COUNT(Keys);++I) if(PC->WasInputKeyJustPressed(Bindings.Key(Keys[I]))){
-            if(State->Flow.Phase!="Buy") ShopReply(TEXT("Shop closed. Buy at the start of each round."));
-            else if(I==SaltShop::ArmorCard) BuyArmor();
-            else ChooseKit(SaltShop::ItemForCard(I));
-            break;
+        for(int32 I=0;I<SaltShop::FLayout::Count;++I){
+            if(PC->WasInputKeyJustPressed(Bindings.Key(SaltShop::CardKey(I)))){
+                ShopReply(TEXT("Shop closed. Buy at the start of each round.")); break;
+            }
         }
     }
     AArenaRunner* Focus=this;
@@ -511,8 +600,7 @@ void ASaltHUD::DrawHUD()
     auto* State=GetWorld()->GetGameState<ASaltRunState>();
     if(!Canvas || Canvas->SizeX<=0 || Canvas->SizeY<=0 || !Player || !Player->Scorecard() || Player->bMenu ||
        !State || (Player->bCleanView && State->Flow.Phase!="Buy") || State->bLobbyOpen || State->Winner>=0) return;
-    if(State->bFromLobby && (Player->bFrontTravel || (PlayerOwner && PlayerOwner->IsInputKeyDown(Player->Bindings.Key(EKeys::Tab))))) return;
-    const float Scale=FMath::Min(Canvas->SizeX/1440.f,Canvas->SizeY/810.f);
+    if(State->bFromLobby && (Player->bFrontTravel || (ArenaPointer::Standings(PlayerOwner,Player->Bindings.Key(EKeys::Tab))))) return;
     const bool Attack=Player->Scorecard()->Team==State->Attacking;
     const auto Pack=ArenaCatalog::Profile(State);
     const auto Kits=ArenaCatalog::Rows(Pack);
@@ -524,9 +612,9 @@ void ASaltHUD::DrawHUD()
     };
     const bool Buying=State->Flow.Phase=="Buy";
     const bool Lobby=State->Flow.Phase=="Lobby";
-    const float Top=Player->SettingsTimer>0?181.f:90.f;
-    const float Width=Buying?1032.f:602.f;
-    const float Origin=(Canvas->SizeX-Width*Scale)*.5f;
+    const SaltShop::FLayout Layout(Canvas->SizeX,Canvas->SizeY,Player->SettingsTimer>0,
+        Player->bListingMissing || !State->Notice.IsEmpty(),Buying);
+    const float Width=Layout.Width,Scale=Layout.Scale,Origin=Layout.Origin,Top=Layout.Top;
     const FLinearColor Ink(.008f,.018f,.03f,Player->bContrast?1.f:.96f);
     const FLinearColor Accent=Player->bContrast?FLinearColor::Yellow:FLinearColor(.16f,1,.73f);
     const FLinearColor Muted=Player->bContrast?FLinearColor::White:FLinearColor(.67f,.77f,.86f);
@@ -534,17 +622,22 @@ void ASaltHUD::DrawHUD()
     auto Label=[&](const FString& Text,float X,float Y,float MaxWidth,float Size,FLinearColor Color){
         float W,H;
         GetTextSize(Text,W,H,GEngine->GetMediumFont(),1.f);
-        const float Fit=FMath::Min(Size,MaxWidth/FMath::Max(1.f,W))*Scale;
-        DrawText(Text,Color,Origin+X*Scale,(Top+Y)*Scale-H*Fit*.5f,GEngine->GetMediumFont(),Fit);
+        const float Fit=FMath::Min3(Size,MaxWidth/FMath::Max(1.f,W),21.f/FMath::Max(1.f,H))*Scale;
+        DrawText(Text,Color,Origin+X*Scale,Top+Y*Scale-H*Fit*.5f,GEngine->GetMediumFont(),Fit);
     };
     if(State->ReconnectUntil>0){
         const int32 Left=FMath::Max(0,FMath::CeilToInt(State->ReconnectUntil-State->GetServerWorldTimeSeconds()));
-        DrawRect(Ink,Origin,Top*Scale,Width*Scale,62*Scale);
+        DrawRect(Ink,Origin,Top,Width*Scale,62*Scale);
         Label(FString::Printf(TEXT("PAUSED     Waiting for reconnect     %ds"),Left),14,19,Width-28,1.19f,Alert);
         Label(TEXT("If time runs out, both players must ready up again."),14,45,Width-28,1.05f,Muted);
         return;
     }
-    DrawRect(Ink,Origin,Top*Scale,Width*Scale,(Buying || Lobby?40:62)*Scale);
+    if(Buying && !SaltShop::Active(*Player)){
+        DrawRect(Ink,Origin,Top,Width*Scale,40*Scale);
+        Label(TEXT("SPECTATING     Only active players can buy."),14,20,Width-28,1.1f,Muted);
+        return;
+    }
+    DrawRect(Ink,Origin,Top,Width*Scale,(Buying || Lobby?Layout.Header:62)*Scale);
     if(Lobby){
         Label(TEXT("LOBBY     Waiting for a player on each team"),14,20,Width-28,1.15f,FLinearColor::White);
     }else{
@@ -571,8 +664,12 @@ void ASaltHUD::DrawHUD()
                 const TCHAR* Site=State->Site==0?TEXT("A"):State->Site==1?TEXT("B"):TEXT("A / B");
                 Label(FString::Printf(TEXT("%s     %d%%"),Site,State->Progress),Width-172,46,158,1.08f,Muted);
             }
-        }else Label(Decider?TEXT("Next round wins   /   Choose kit"):
-            Overtime?TEXT("First to 4   /   Choose kit"):TEXT("Select kit or armor"),334,20,336,1.08f,Muted);
+        }else{
+            const bool Narrow=Layout.Columns==3;
+            const FString How=Decider?TEXT("Next round wins   /   Click or press a key"):
+                Overtime?TEXT("First to 4   /   Click or press a key"):TEXT("Click a card or press its key");
+            Label(How,Narrow?14:334,Narrow?48:20,Narrow?Width-28:416,1.08f,Muted);
+        }
     }
     if(Buying){
         for(int32 Card=0;Card<=Kits.Num();++Card){
@@ -581,20 +678,25 @@ void ASaltHUD::DrawHUD()
             const bool Current=ArmorCard?Player->Armor>0:Player->Kit==I;
             int32 After=0;
             const TCHAR* Denied=ArmorCard?SaltShop::ArmorQuote(*Player,After):SaltShop::KitQuote(*Player,I,After);
-            const float Left=(Card%5)*208.f;
-            const float Line=Card/5*94.f;
+            const float Left=Layout.Left(Card),Line=Layout.Line(Card);
+            const bool Hover=Card==Player->HoveredCard;
             const FLinearColor Bar=Current?Accent:Denied?Muted:ArmorCard?Alert:Kits[I].Tint;
-            DrawRect(Ink,Origin+Left*Scale,(Top+46+Line)*Scale,200*Scale,88*Scale);
-            DrawRect(Bar,Origin+Left*Scale,(Top+46+Line)*Scale,200*Scale,4*Scale);
+            const FVector2D Point=Layout.Corner(Card);
+            const float W=Layout.CardW*Scale,H=Layout.CardH*Scale;
+            if(Hover) DrawRect(Denied?Alert:Accent,Point.X-2*Scale,Point.Y-2*Scale,W+4*Scale,H+4*Scale);
+            DrawRect(Ink,Point.X,Point.Y,W,H);
+            DrawRect(Bar,Point.X,Point.Y,W,4*Scale);
             const FString Name=ArmorCard?TEXT("ARMOR +25"):Kits[I].Name().ToString();
             const int32 Cost=ArmorCard?SaltShop::ArmorCost:Kits[I].Cost;
-            Label(FString::Printf(TEXT("%s    %s"),*Player->SlotHint(Card),*Name),Left+10,67+Line,124,1.13f,FLinearColor::White);
-            Label(FString::Printf(TEXT("%d CR"),Cost),Left+145,67+Line,48,1.f,Muted);
-            Label(ArmorCard?TEXT("Protection"):Hint(I),Left+10,90+Line,180,1.f,Muted);
+            const FString Key=Player->Bindings.Key(SaltShop::CardKey(Card))==EKeys::LeftMouseButton?
+                FString(TEXT("Click")):Player->SlotHint(Card);
+            Label(FString::Printf(TEXT("%s    %s"),*Key,*Name),Left+10,21+Line,124,1.13f,FLinearColor::White);
+            Label(FString::Printf(TEXT("%d CR"),Cost),Left+145,21+Line,48,1.f,Muted);
+            Label(ArmorCard?TEXT("Protection"):Hint(I),Left+10,44+Line,180,1.f,Muted);
             const FString Detail=Current?
                 (!ArmorCard && Player->bCarriedKit?TEXT("CARRIED   /   No resale"):TEXT("EQUIPPED")):
                 Denied?FString(Denied):FString::Printf(TEXT("%d CR left"),After);
-            Label(Detail,Left+10,114+Line,180,1.f,Current?Accent:Muted);
+            Label(Detail,Left+10,68+Line,180,1.f,Current?Accent:Denied?Alert:Muted);
         }
     }
     const bool Utility=!Buying && !Lobby && State->Flow.Phase=="Live" && Player->Health>0 &&
@@ -603,7 +705,7 @@ void ASaltHUD::DrawHUD()
     const FSaltDrop* Nearby=Live?State->Nearest(*Player):nullptr;
     const bool Controls=Live && (Player->Kit || Nearby);
     if(Controls){
-        DrawRect(Ink,Origin,(Top+64)*Scale,Width*Scale,29*Scale);
+        DrawRect(Ink,Origin,Top+64*Scale,Width*Scale,29*Scale);
         if(Utility) Label(Player->bUtilitySpent?TEXT("Utility used"):Hint(Player->Kit),14,78,216,1.04f,Accent);
         if(Player->Kit) Label(Player->Bindings.Hint(EKeys::G)+TEXT("   Drop"),242,78,90,1.04f,Muted);
         if(Nearby && Kits.IsValidIndex(Nearby->Kit)){
@@ -612,8 +714,8 @@ void ASaltHUD::DrawHUD()
         }
     }
     if(!Lobby && !Player->ShopNotice.IsEmpty() && Player->ShopNoticeUntil>GetWorld()->GetTimeSeconds()){
-        const float Below=Buying?234.f:Controls?97.f:68.f;
-        DrawRect(Ink,Origin,(Top+Below)*Scale,Width*Scale,32*Scale);
+        const float Below=Buying?Layout.Below():Controls?97.f:68.f;
+        DrawRect(Ink,Origin,Top+Below*Scale,Width*Scale,32*Scale);
         Label(Player->ShopNotice,14,Below+16,Width-28,1.06f,Alert);
     }
 #if WITH_EDITOR

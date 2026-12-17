@@ -8,7 +8,7 @@
 #include "Engine/Canvas.h"
 #include "Engine/Engine.h"
 #include "Engine/World.h"
-#include "GameFramework/PlayerController.h"
+#include "ArenaPointer.h"
 
 #if WITH_EDITOR
 namespace ArenaHUDProof {void Observe(AArenaRunner& H,const AArenaState& State,bool Tab,int32 Width,int32 Height);}
@@ -28,12 +28,12 @@ void AArenaHUD::DrawHUD()
     if(!State || !Hero || !Hero->Scorecard() || !Canvas) return;
 #if WITH_EDITOR
     static const bool Probe=FParse::Param(FCommandLine::Get(),TEXT("HUDContrastProof"));
-    if(Probe) ArenaHUDProof::Observe(*Hero,*State,PlayerOwner && PlayerOwner->IsInputKeyDown(Hero->Bindings.Key(EKeys::Tab)),Canvas->SizeX,Canvas->SizeY);
+    if(Probe) ArenaHUDProof::Observe(*Hero,*State,ArenaPointer::Standings(PlayerOwner,Hero->Bindings.Key(EKeys::Tab)),Canvas->SizeX,Canvas->SizeY);
 #endif
     if(State->bFromLobby){
         if(Hero->bFrontTravel || State->bLobbyOpen || Hero->bMenu){ DrawLobby(Hero,State); return; }
         if(State->Winner>=0){ DrawResults(Hero,State); return; }
-        if(PlayerOwner && PlayerOwner->IsInputKeyDown(Hero->Bindings.Key(EKeys::Tab))){ DrawResults(Hero,State,true); DrawReturnVote(Hero,State); return; }
+        if(ArenaPointer::Standings(PlayerOwner,Hero->Bindings.Key(EKeys::Tab))){ DrawResults(Hero,State,true); DrawReturnVote(Hero,State); return; }
         DrawReturnVote(Hero,State);
     }
     // The camera may follow another runner. Only use their public name here.
@@ -266,7 +266,7 @@ void AArenaHUD::DrawHUD()
         if(Hero->Confirm>0) for(float E:{-1.f,1.f}) DrawLine(X+D*10*S,Y+E*10*S,X+D*18*S,Y+E*18*S,Red,3*S);
     }
     DrawRect(Ice,X-S,Y-S,2*S,2*S);
-    if(!State->BotCards.IsEmpty() && PlayerOwner && PlayerOwner->IsInputKeyDown(Hero->Bindings.Key(EKeys::Tab))){
+    if(!State->BotCards.IsEmpty() && ArenaPointer::Standings(PlayerOwner,Hero->Bindings.Key(EKeys::Tab))){
         struct FStanding {FString Name; int32 Frags,Deaths; bool Local;};
         TArray<FStanding> Rows;
         for(const auto& PS:State->PlayerArray) if(auto* C=Cast<AArenaPlayer>(PS.Get())){

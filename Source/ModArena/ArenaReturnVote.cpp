@@ -3,7 +3,7 @@
 #include "Engine/Canvas.h"
 #include "Engine/Engine.h"
 #include "Engine/World.h"
-#include "GameFramework/PlayerController.h"
+#include "ArenaPointer.h"
 
 FString FArenaReturnVote::Caption(double Now,int32 PlayerId) const
 {
@@ -98,7 +98,7 @@ void AArenaHUD::DrawReturnVote(const AArenaRunner* Hero,const AArenaState* State
     GetTextSize(T,W,H,Font,1);
     const float Scale=K*FMath::Min(23.f/FMath::Max(1.f,H),630.f/FMath::Max(1.f,W));
     if(K<=0) return;
-    const bool Standings=PlayerOwner && PlayerOwner->IsInputKeyDown(Hero->Bindings.Key(EKeys::Tab));
+    const bool Standings=ArenaPointer::Standings(PlayerOwner,Hero->Bindings.Key(EKeys::Tab));
     const float Half=Standings?17:22;
     const float X=Canvas->SizeX*.5f,Y=ArenaLiveLayout::VoteCenter(Canvas->SizeY/K,Standings)*K;
     DrawRect(Hero->bContrast?FLinearColor::Black:FLinearColor(.004f,.009f,.018f,.96f),X-332*K,Y-Half*K,664*K,2*Half*K);
