@@ -22,15 +22,29 @@ A cold start can take a few minutes. On the December 16 cold run, Docker took ab
 
 ## Portable copy
 
-The December 16 Windows Shipping build is in `D:\MA\ArenaPackages\Shipping\20261216-183359`. For another Windows PC, copy `ModArena-Windows.zip` and its checksum file. Compare `Get-FileHash .\ModArena-Windows.zip` with the hash below. Use **Extract All** into an empty directory and keep the entire Windows folder together. The ZIP includes the client. The host runs Docker separately.
+The December 16 Windows Shipping build is in `D:\MA\ArenaPackages\Shipping\20261216-191802`. For another Windows PC, copy `ModArena-Windows.zip` and its checksum file. Compare `Get-FileHash .\ModArena-Windows.zip` with the hash below. Use **Extract All** into an empty directory and keep the entire Windows folder together. The ZIP includes the client. The host runs Docker separately.
 
-- ZIP SHA-256 is `4CA3ACF3A81538885A16D8B444C76C8973AD845510EBC4F9AA6DE76BA8EAE977`. The ZIP contains 525,839,589 bytes. The 37 extracted files total 636,250,067 bytes.
+- ZIP SHA-256 is `70937A8FF986D7A47668A75BDFC69B5A0FDD812411F2D1E55DCCD50FC993D3A0`. The ZIP contains 525,856,374 bytes. The 38 extracted files total 636,290,266 bytes.
 - Launch **Play ModArena.cmd** for local play. **Play Private.cmd** is the explicit private-network option. For a private invitation, the host selects LAN in the server launcher and enters both private IPv4 addresses. The guest uses Join server and enters the supplied host address with port 7777. The host can still use Join Docker server.
 - Only loopback was exercised. Two people on separate PCs, private-network connectivity and any local firewall policy still need independent verification. No firewall settings were changed. No public listing or port forwarding is required for local play.
 
-## Roster101 desktop playtest
+## Tempo103 desktop playtest
 
-**ModArena** and **ModArena Server** use network version 1.0.1 and Docker tag `player-d7d9f1f803c4`. Use the matching Windows package and server together. The separate **ModArena Demo** uses the editor. The previous pairing is saved in `Saved/LauncherBackups/20261216-184916-39440`.
+**ModArena** and **ModArena Server** use version 1.0.3 with Docker tag `player-9e2de437d213`. The prior selection is backed up under `Saved/LauncherBackups/20261216-201403-41412`. **ModArena Demo** continues to use the editor. The Windows package includes both the [GlyphDuel](Mods/GlyphDuel.md) and [CrestDuel](Mods/CatalogRecipe.md) examples.
+
+This build adds [arena ambience](Art/Ambience.md), a [two-flag display](MatchFeed.md) with carrier and return information, bitmap artwork in the Mods review and equipment HUD, and [consistent held inputs](HeldCadence.md) across different frame rates.
+
+| Check | Result |
+| --- | --- |
+| Offline | 31 headless and 29 rendered samples. No observed TCP listeners, UDP bindings or matching firewall events in `Saved/LocalShipping/20261216-192629-32720` and `20261216-193431-39108`. |
+| Solo | Four opponents, a first point at 2,289 ms, a return to setup and normal exit. |
+| Profile | `Saved/ShippingProfile/20261216-193448-39108` passed appearance, controls, discard, restart and reset checks. |
+| Local host | Two players and four competing bots completed the readiness, guest departure, host closure and menu checks. |
+| Docker | [Tempo103](ShippingMatrix.md#tempo103) covers stock rooms, six verified mod logins, a two-client rematch with approved art, return to stock, and rejection of missing or changed art. |
+
+## Previous Roster101 desktop playtest
+
+**ModArena** and **ModArena Server** previously used network version 1.0.1 and Docker tag `player-d7d9f1f803c4`. Use the matching Windows package and server together. The separate **ModArena Demo** uses the editor. The previous pairing is saved in `Saved/LauncherBackups/20261216-184916-39440`.
 
 | Check | Recorded result |
 | --- | --- |
@@ -226,6 +240,7 @@ The automated clients use scoped window input and local observation flags. These
 From PowerShell 7.4 or later in the project directory, run one of these commands. Add `-CheckOnly` to verify a pair without changing the shortcuts. The installer saves existing managed links under `Saved/LauncherBackups`. It leaves the editor launcher alone.
 
 ```powershell
+.\Tools\InstallPartyShortcuts.ps1 -PackageRoot "D:\MA\ArenaPackages\Shipping\20261216-191802" -Snapshot Tempo103
 .\Tools\InstallPartyShortcuts.ps1 -PackageRoot "D:\MA\ArenaPackages\Shipping\20261216-183359" -Snapshot Roster101
 .\Tools\InstallPartyShortcuts.ps1 -PackageRoot "D:\MA\ArenaPackages\Shipping\20261216-181320" -Snapshot Rivals
 .\Tools\InstallPartyShortcuts.ps1 -PackageRoot "D:\MA\ArenaPackages\Shipping\20261216-174559" -Snapshot Crest

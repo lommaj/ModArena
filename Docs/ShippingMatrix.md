@@ -6,6 +6,60 @@ Each run uses two separate installations from the same Windows Shipping ZIP. The
 
 The route checks use deliberate inputs with an idle opponent or a cooperating second seat. They demonstrate a reachable outcome. Human opposition, balance, private LAN connectivity, separate computers, longer score limits and independent player approval still need review.
 
+## Tempo103
+
+The Windows Shipping client `20261216-191802` and Linux Development server use version 1.0.3. All 534 shared inputs matched. The two clean installs matched all 38 Windows files. The Windows content check verified 302 source packages and all 11 inventory groups. Linux cooked 832 packages with ten platform skips and zero reported errors or warnings. The nonroot image passed 20 offline checks including prior profiles, series options, missing capabilities and reviewed GlyphDuel on all three base modes.
+
+| Artifact | SHA-256 |
+| --- | --- |
+| Common inputs | `9E2DE437D213DB82D85E1CC2B22555DC2EC1ECE7FB481F7AC72541A314788585` |
+| Windows executable | `77674229720E0556042038C14B3A491E303C2AEDCDB8E027D1FEAF072A1D41BE` |
+| Linux executable | `0F225D8B16BFA0427D4AD2F7CB878BC59FAD108938CDF33B413731F4A514E542` |
+| Docker image `qa-tempo103` | `a963a7ae593879439a41254dc90ece29332d106e4e21b1c42c55dce405fcfb34` |
+
+In `Saved/ShippingJourney/20261216-193400-39108`, a rival scored after 2,289 ms and the solo game completed a normal return and exit. In `Saved/ShippingHostedRivals/20261216-193600-40584`, the two packaged clients and four competing bots produced 136 events. Rival 10003 scored against 10004, 10001 scored against 10003 and 10002 scored against the host. The game continued after the guest left. The host closed it, both clients exited through setup and 179 socket checks found no matching firewall events.
+
+The dedicated server rejected the third player at capacity and later accepted it after a vacancy. The first client used remapped inputs to win in 3,343 ms. The replacement client used defaults and won the rematch in 3,445 ms. Both returned to the next lobby. First entered solo play and recorded a bot score after 2,836 ms. The audit validated 59 events and 600 socket samples without matching firewall events.
+
+```powershell
+$p='D:\MA\ArenaPackages\Shipping\20261216-191802'
+.\Tools\TestShippingHostedRivals.ps1 -PackageRoot $p -InstallPair -ReviewRun 20261216-193600-40584
+.\Tools\TestPairedReports.ps1 -PackageRoot $p -Snapshot Tempo103 -ImageTag qa-tempo103 -RequireBindings -RequireLifecycle -Runs '20261216-193712-46924'
+```
+
+The separate [GlyphDuel](Mods/GlyphDuel.md) session `20261216-194035-50780` used the two approved files on both installations and a read-only mount on the host. Six logins agreed with the expected artwork and catalog fingerprints across three rooms. Each client won once at 3,277 and 3,143 ms. The return to the base game restored Foundry, with a solo bot point at 1,865 ms. The audit verified 52 events and 449 socket samples with no matching firewall events.
+
+```powershell
+.\Tools\TestPairedReports.ps1 -PackageRoot 'D:\MA\ArenaPackages\Shipping\20261216-191802' -Snapshot Tempo103 -ImageTag qa-tempo103 -RequireArtPack -RequireLifecycle -Runs '20261216-194035-50780'
+```
+
+A separate admission test in `Saved/ShippingCatalogMismatch/20261216-194324-36744` connected the approved client and kept it in the room. The server rejected the unmodified base client and then a client with a single changed Beacon pixel. Both returned to setup. The approved player kept its original session. The clients and host exited normally and 227 network samples recorded no matching firewall events.
+
+### Complete Tempo103 matrix
+
+All 11 standard scenarios passed. Two independent client windows each won once per scenario, returned to the waiting room and subsequently completed the solo check. Both slots were tested from the same PC. These tests ran locally on December 16 on the same Windows package and Docker image that the desktop shortcuts now open.
+
+The standard scenarios produced 651 server events, 5,618 socket samples and no matching Windows firewall events. The two [GlyphDuel](Mods/GlyphDuel.md) wins and separate admission tests above are additional. They are excluded from these totals. The last column identifies the evidence folder under `Saved/ShippingRoom`.
+
+| Mode | Arena | Wins in ms | Solo bot score in ms | Events | Samples | Run |
+| --- | --- | ---: | ---: | ---: | ---: | --- |
+| DM | Foundry | 3343 / 3445 | 2836 | 59 | 600 | 20261216-193712-46924 |
+| SALTRUN | Saltworks | 73257 / 73392 | 2298 | 142 | 747 | 20261216-194512-34116 |
+| TDM | Foundry | 3344 / 3377 | 2325 | 61 | 568 | 20261216-194955-34116 |
+| CTF | Foundry | 7423 / 7723 | 2309 | 46 | 424 | 20261216-195244-34116 |
+| INSTAGIB | Foundry | 2742 / 2809 | 1850 | 42 | 422 | 20261216-195520-34116 |
+| FREEZE | Foundry | 3411 / 3109 | 2330 | 46 | 430 | 20261216-195740-34116 |
+| INSTAFREEZE | Foundry | 2976 / 2808 | 2495 | 42 | 425 | 20261216-200004-34116 |
+| SURGE | Conduit | 3578 / 3578 | 2299 | 46 | 434 | 20261216-200227-34116 |
+| RELAY | Sunlock | 31800 / 31567 | 2293 | 52 | 580 | 20261216-200453-34116 |
+| RELAY | Cableworks | 31466 / 31799 | 2290 | 52 | 564 | 20261216-200814-34116 |
+| CIRCUIT | Foundry | 3946 / 3745 | 2333 | 63 | 424 | 20261216-201131-34116 |
+
+```powershell
+$ids='20261216-193712-46924','20261216-194512-34116','20261216-194955-34116','20261216-195244-34116','20261216-195520-34116','20261216-195740-34116','20261216-200004-34116','20261216-200227-34116','20261216-200453-34116','20261216-200814-34116','20261216-201131-34116'
+.\Tools\TestPairedReports.ps1 -PackageRoot 'D:\MA\ArenaPackages\Shipping\20261216-191802' -Snapshot Tempo103 -ImageTag qa-tempo103 -RequireBindings -RequireLifecycle -FullMatrix -Runs $ids
+```
+
 ## Roster101
 
 Windows Shipping `20261216-183359` and the Linux Development server use network version 1.0.1. All 521 shared inputs matched. The two fresh installs matched all 37 Windows files. The Linux cook processed 832 packages and reported no warnings or errors.

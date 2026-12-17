@@ -10,7 +10,7 @@ A standalone UE 5.9 editor test on December 16 reported `LogTrace: Display: Cont
 
 Use the **ModArena** shortcut for the packaged client. **ModArena Demo** runs the editor. These checks do not change firewall rules, approve prompts, configure port forwarding or require a user to authorize inbound access.
 
-The Shipping checks read the firewall event XML during the observation window. That avoids a localized message formatting failure on an unrelated security identifier. The reader found the earlier event 2011 for the Development build and found no additional events matching the game or editor between 11:20 and 18:19 on December 16. A missing channel or a read error fails the test.
+The Shipping checks read the firewall event XML during the observation window. That avoids a localized message formatting failure on an unrelated security identifier. The reader found the earlier event 2011 for the Development build and found no additional events matching the game or editor between 11:20 and 20:14 on December 16. A missing channel or a read error fails the test.
 
 ## WSL diagnostics
 
@@ -56,6 +56,7 @@ On the test PC, the firewall channel recorded new rules for 15 distinct paths en
 
 | Release | Headless and rendered checks | Active multiplayer |
 | --- | --- | --- |
+| Tempo103 | 31 and 29 samples without TCP listeners or UDP sockets | 5,618 observations across 22 standard matches and 11 solo returns. The separate reviewed profile recorded 449 additional samples across two wins. No matching firewall events. See [full test results](ShippingMatrix.md#complete-tempo103-matrix). |
 | Reviewed | 30 and 22 samples without TCP listeners or UDP sockets | 976 samples across four wins and two returns to solo. Client sockets were loopback UDP only. |
 | Overtime | 24 and 27 samples without TCP listeners or UDP sockets | See [packaged results](ShippingMatrix.md). |
 

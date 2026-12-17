@@ -61,6 +61,8 @@ The cold relaunch in `Saved/PackReview/20261216-190238-25700` reloaded the same 
 
 ## Packaged admission
 
+[The 1.0.3 checks](../ShippingMatrix.md#tempo103) cover two live games with the same approved artwork, six matching logins, a return to the base game and both refusal cases on the new build.
+
 The intermediate 1.0.2 client in `20261216-190033` and the `qa-glyph102` Linux Docker image matched on 531 inputs. Two clean installations matched all 38 files. Both clients included the example in `Windows/Examples`. An offline startup test checked each of DM, TDM and CTF with the two reviewed files and denied two incompatible art capability declarations.
 
 The first real room in `Saved/ShippingCatalogMismatch/20261216-192420-9868` was incomplete on bridge collection. See [WSL diagnostics](../LocalShipping.md#wsl-diagnostics). The complete rerun `20261216-193104-41008` admitted the reviewed recipe, denied both a missing installation and the single modified bit, preserved the original connection through the refusals, then closed the room. It recorded 222 socket samples without matching firewall events. The host returned a precise `GlyphDuel@1.0.0` correction prompt. Both rejected clients could reopen Join and leave normally.
