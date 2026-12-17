@@ -1,0 +1,88 @@
+#requires -Version 7.4
+# Run the normal constructors with existing assets, followed by faulted copies
+# of one row. No edits to packages, catalog entries, user config or live games.
+[CmdletBinding()]
+param(
+    [string]$EngineRoot="$HOME\Epic Games\UE_5.9",
+    [ValidatePattern('^\d{8}-\d{6}-\d+\z')][string]$ReviewRun
+)
+Set-StrictMode -Version Latest
+$ErrorActionPreference='Stop'
+$root=Split-Path -Parent $PSScriptRoot
+$base="$root\Saved\CollectorRecovery"
+if($ReviewRun){
+    $out=(Resolve-Path -LiteralPath "$base\$ReviewRun").Path
+    $log="$out\Game.log"
+}else{
+    $out=(New-Item -ItemType Directory -Path "$base\$(Get-Date -Format yyyyMMdd-HHmmss)-$PID").FullName
+    $log="$out\Game.log"
+    $module="$root\Binaries\Win64\UnrealEditor-ModArena.dll"
+    $hash=(Get-FileHash -LiteralPath $module).Hash
+    $start=[Diagnostics.ProcessStartInfo]::new("$EngineRoot\Engine\Binaries\Win64\UnrealEditor-Cmd.exe")
+    $start.UseShellExecute=$false
+    $start.WindowStyle='Hidden'
+    $start.CreateNoWindow=$true
+    $start.RedirectStandardOutput=$true
+    $start.WorkingDirectory=$root
+    $start.Environment['UE_SKIP_UBT_SDK_SETUP']='1'
+    foreach($arg in @("$root\ModArena.uproject",'/Engine/Maps/Entry?game=/Script/ModArena.ArenaMode?Arena=PumpHouse?Mode=DM?Practice=1?Front=Match',
+        '-game','-nullrhi','-NoShaderCompile','-NoLiveCoding','-NoSplash','-nosound','-unattended','-nop4','-NoSteam',
+        '-NoMessaging','-MULTIHOME=127.0.0.1','-NoTrace','-NoTraceServer','-DisablePlugins=ModelContextProtocol',
+        '-ini:EditorPerProjectUserSettings:[/Script/ModelContextProtocol.ModelContextProtocolSettings]:bAutoStartServer=False',
+        '-CollectorProof','-ExecCmds=Automation RunTests ModArena.Gear.CollectorRecovery','-TestExit=Automation Test Queue Empty',
+        "-UserDir=$out","-AbsLog=$log")){
+        $start.ArgumentList.Add($arg)
+    }
+    Write-Output $log
+    $process=[Diagnostics.Process]::Start($start)
+    try{
+        $process.BeginOutputReadLine()
+        if(!$process.WaitForExit(180000)){throw "Timeout in $log"}
+        if($process.ExitCode -or (Get-FileHash -LiteralPath $module).Hash -ne $hash){throw "Editor failed or changed in $log"}
+    }finally{
+        if(!$process.HasExited){$process.Kill($true);[void]$process.WaitForExit(10000)}
+        $process.Dispose()
+    }
+}
+
+$text=Get-Content -LiteralPath $log -Raw
+if($text -match 'LogTemp: Error:|LogAutomationController: Error:|Fatal error:|Ensure condition failed|Result=\{Fail|MAPFALLBACK|AEGIS mesh unavailable' -or
+   $text -notmatch 'Result=\{Success\}.*ModArena\.Gear\.CollectorRecovery' -or
+   !$text.Contains('COLLECTOR_CHECK passed views=37 hands=37 pickups=16 drops=8 faults=2 recovery=2')){
+    throw "Missing or failed collector recovery test in $log"
+}
+# Independent expected action-to-package mapping, including the single shared
+# Lance form and both directories used by Relay.
+$expected=foreach($group in @(
+    'arena Aegis pulse=Pulse fan=Tide burst=Nova orbit=Flux bounce=Comet splash=Vortex channel=Arc focus=Prism field=Eclipse',
+    'circuit Circuit duet=Duet loop=Loop vault=Vault chorus=Chorus needle=Needle nexus=Nexus bloom=Bloom wisp=Wisp crown=Crown',
+    'beam Fixed lance=Lance','freeze Fixed rime=Rime','instafreeze Fixed glacier=Lance','surge Fixed surge=Surge',
+    'relay Fixed swift=Swift bastion=Bastion','relay Relay mender=Mender anchor=Anchor kite=Kite weaver=Weaver',
+    'salt Salt spark=Spark wave=Wave saltprism=SaltPrism skip=Skip reach=Reach fold=Fold chime=Chime knot=Knot veil=Veil'
+)){
+    $pack,$folder,$items=$group.Split(' ')
+    foreach($pair in $items){
+        $action,$mesh=$pair.Split('=')
+        "pack=$pack action=$action mesh=/Game/Pickups/$folder/SM_$mesh"
+    }
+}
+$rows=[regex]::Matches($text,'LogTemp: Display: COLLECTOR_CHECK row ([^\r\n]+)')
+if($rows.Count -ne 37 -or (($rows|ForEach-Object {$_.Groups[1].Value.TrimEnd()}) -join '|') -cne ($expected -join '|')){
+    throw "Wrong model or incomplete healthy roster in $log"
+}
+# Expected automation warnings may be demoted to Verbose. Only the deliberately
+# unavailable package and the valid mesh lacking Ion are acceptable.
+$warnings=[regex]::Matches($text,'LogTemp: (?:Warning|Verbose): COLLECTOR procedural fallback for ([^\r\n]+)')
+if($warnings.Count -ne 8 -or $warnings[0].Index -lt $rows[-1].Index){throw "Unexpected fallback during healthy setup, or missing diagnostics in $log"}
+$messages=@($warnings|ForEach-Object {$_.Groups[1].Value.TrimEnd()})
+foreach($context in 'camera','hand','pickup','drop'){
+    foreach($fault in '/Game/Pickups/ProofMissing/SM_Absent package','/Engine/BasicShapes/Sphere ion'){
+        $path,$reason=$fault.Split(' ')
+        if("$path context=$context action=wave reason=$reason" -cnotin $messages){throw "Missing $context $reason diagnostic in $log"}
+    }
+}
+if(!$ReviewRun){
+    [ordered]@{sha256=$hash;verifiedRows=$expected;warnings=$messages;views=37;hands=37;pickups=16;drops=8;recoveries=2}|
+        ConvertTo-Json -Depth 4|Set-Content -LiteralPath "$out\report.json"
+}
+"PASS 37 camera and hand models, 16 pickups, 8 Salt drops. Both faults recovered, with one warning per affected context. $log"

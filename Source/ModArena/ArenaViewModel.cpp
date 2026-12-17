@@ -4,6 +4,7 @@
 #include "ArenaViewFit.h"
 #include "Engine/LocalPlayer.h"
 #include "ArenaCatalog.h"
+#include "ArenaCollector.h"
 #include "Conversion/SaltRun.h"
 #include "Camera/CameraComponent.h"
 #include "Components/PointLightComponent.h"
@@ -280,11 +281,65 @@ struct FShape
 
 namespace ArenaView
 {
-UStaticMesh* CollectorMesh(const ArenaCatalog::FRow& Entry)
+static void ReportFallback(const ArenaCatalog::FRow& Entry,const TCHAR* Context,const TCHAR* Reason)
 {
-    if(!Entry.Collector || !FPackageName::DoesPackageExist(Entry.Collector)) return nullptr;
-    auto* Mesh=LoadObject<UStaticMesh>(nullptr,Entry.Collector);
-    return Mesh && Mesh->GetMaterialIndex(TEXT("Ion"))!=INDEX_NONE?Mesh:nullptr;
+    // Factory calls run on the game thread. Bound repeat warnings by the
+    // catalog and context, even when many bots switch to the same broken row.
+    const TCHAR* Path=Entry.Collector && *Entry.Collector?Entry.Collector:TEXT("<unset>");
+    const FString Key=FString::Printf(TEXT("%s context=%s action=%s reason=%s"),Path,Context,Entry.Action,Reason);
+    static TSet<FString> Reported;
+    if(Reported.Contains(Key)) return;
+    Reported.Add(Key);
+    UE_LOG(LogTemp,Warning,TEXT("COLLECTOR procedural fallback for %s"),*Key);
+}
+
+static UStaticMesh* CollectorMesh(const ArenaCatalog::FRow& Entry,const TCHAR* Context)
+{
+    const TCHAR* Path=Entry.Collector;
+    if(!Path || !*Path || !FPackageName::DoesPackageExist(Path)){
+        ReportFallback(Entry,Context,TEXT("package"));
+        return nullptr;
+    }
+    auto* Mesh=LoadObject<UStaticMesh>(nullptr,Path);
+    if(!Mesh){
+        ReportFallback(Entry,Context,TEXT("mesh"));
+        return nullptr;
+    }
+    const int32 Ion=Mesh->GetMaterialIndex(TEXT("Ion"));
+    if(Ion==INDEX_NONE || !Mesh->GetMaterial(Ion)){
+        ReportFallback(Entry,Context,TEXT("ion"));
+        return nullptr;
+    }
+    return Mesh;
+}
+
+UStaticMeshComponent* CreateDrop(AArenaState* State,const ArenaCatalog::FRow& Entry,FVector Location)
+{
+    auto* Mesh=CollectorMesh(Entry,TEXT("drop"));
+    auto* Model=NewObject<UStaticMeshComponent>(State);
+    Model->ComponentTags.Add(TEXT("SaltDrop"));
+    Model->SetMobility(EComponentMobility::Movable);
+    Model->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+    Model->SetGenerateOverlapEvents(false);
+    Model->SetCanEverAffectNavigation(false);
+    Model->SetWorldLocation(Location);
+    if(Mesh){
+        Model->SetStaticMesh(Mesh);
+        Model->SetWorldScale3D(FVector(1.75));
+    }else{
+        Model->ComponentTags.Add(TEXT("ArenaCollectorFallback"));
+        Model->SetStaticMesh(State->Sphere?State->Sphere.Get():State->Block.Get());
+        Model->SetWorldScale3D(FVector(.28,.28,.38));
+        Model->SetCastShadow(false);
+        if(State->Alloy){
+            auto* Marker=UMaterialInstanceDynamic::Create(State->Alloy,Model);
+            Marker->SetVectorParameterValue(TEXT("Tint"),Entry.Tint);
+            Marker->SetScalarParameterValue(TEXT("Glow"),1.8f);
+            Model->SetMaterial(0,Marker);
+        }
+    }
+    Model->RegisterComponent();
+    return Model;
 }
 
 void MountCollector(UProceduralMeshComponent* Root,UStaticMesh* Mesh,bool Carried)
@@ -322,16 +377,16 @@ void PaintCore(UObject* Owner,UMaterialInterface* Alloy,const FPalette& Style,UM
 }
 }
 
-UProceduralMeshComponent* CreateArenaCore(AArenaState* State,uint8 Slot)
+static UProceduralMeshComponent* MakePickupCore(AArenaState* State,const ArenaCatalog::FRow& Entry)
 {
     using namespace ArenaView;
-    const auto& Entry=ArenaCatalog::View(State,Slot,0);
-    auto* Mesh=CollectorMesh(Entry);
+    auto* Mesh=CollectorMesh(Entry,TEXT("pickup"));
     const auto Form=Entry.Form;
     const FPalette Style=Palette(Form);
     UMaterialInstanceDynamic* Paint[Count];
     PaintCore(State,State->Alloy,Style,Paint);
     auto* Part=NewObject<UProceduralMeshComponent>(State);
+    if(!Mesh) Part->ComponentTags.Add(TEXT("ArenaCollectorFallback"));
     Part->SetCollisionEnabled(ECollisionEnabled::NoCollision);
     Part->SetGenerateOverlapEvents(false);
     Part->SetCanEverAffectNavigation(false);
@@ -346,21 +401,26 @@ UProceduralMeshComponent* CreateArenaCore(AArenaState* State,uint8 Slot)
     return Part;
 }
 
-UProceduralMeshComponent* AttachArenaCore(AArenaState* State,USkeletalMeshComponent* Rig,uint8 Slot,int32 Kit)
+UProceduralMeshComponent* CreateArenaCore(AArenaState* State,uint8 Slot)
+{
+    return MakePickupCore(State,ArenaCatalog::View(State,Slot,0));
+}
+
+static UProceduralMeshComponent* MakeHeldCore(AArenaState* State,USkeletalMeshComponent* Rig,const ArenaCatalog::FRow& Entry)
 {
     using namespace ArenaView;
     if(!Rig || !Rig->GetOwner() || !Rig->GetSkeletalMeshAsset()) return nullptr;
     const FName Hand(TEXT("hand_r")),Arm(TEXT("lowerarm_r"));
     const FName Socket=Rig->GetBoneIndex(Hand)!=INDEX_NONE?Hand:Arm;
     if(Rig->GetBoneIndex(Socket)==INDEX_NONE) return nullptr;
-    const auto& Entry=ArenaCatalog::View(State,Slot,Kit);
-    auto* Mesh=CollectorMesh(Entry);
+    auto* Mesh=CollectorMesh(Entry,TEXT("hand"));
     const auto Form=Entry.Form;
     const auto Style=Palette(Form);
     auto* Outer=Rig->GetOwner();
     UMaterialInstanceDynamic* Paint[Count];
     PaintCore(Outer,State->Alloy,Style,Paint);
     auto* Part=NewObject<UProceduralMeshComponent>(Outer);
+    if(!Mesh) Part->ComponentTags.Add(TEXT("ArenaCollectorFallback"));
     Part->ComponentTags.Add(FName(*(FString(TEXT("ArenaForm."))+Entry.Action)));
     Part->SetupAttachment(Rig,Socket);
     Part->SetCollisionEnabled(ECollisionEnabled::NoCollision);
@@ -394,6 +454,11 @@ UProceduralMeshComponent* AttachArenaCore(AArenaState* State,USkeletalMeshCompon
     Part->RegisterComponent();
     if(Mesh) MountCollector(Part,Mesh,true);
     return Part;
+}
+
+UProceduralMeshComponent* AttachArenaCore(AArenaState* State,USkeletalMeshComponent* Rig,uint8 Slot,int32 Kit)
+{
+    return MakeHeldCore(State,Rig,ArenaCatalog::View(State,Slot,Kit));
 }
 
 void DestroyArenaCore(UProceduralMeshComponent* Part)
@@ -447,24 +512,22 @@ struct FArenaViewModel
 
     bool EquipCollector(const ArenaCatalog::FRow& Entry)
     {
-        const TCHAR* Path=Entry.Collector;
         Trim.Reset();
         Collector->EmptyOverrideMaterials();
-        UStaticMesh* Mesh=ArenaView::CollectorMesh(Entry);
+        UStaticMesh* Mesh=ArenaView::CollectorMesh(Entry,TEXT("camera"));
         Collector->SetStaticMesh(Mesh);
         if(Mesh){
             const int32 IonIndex=Collector->GetMaterialIndex(TEXT("Ion"));
             if(IonIndex!=INDEX_NONE) Trim=Collector->CreateDynamicMaterialInstance(IonIndex);
-            if(!Trim.IsValid()) Collector->SetStaticMesh(nullptr);
+            if(!Trim.IsValid()){
+                Collector->SetStaticMesh(nullptr);
+                ArenaView::ReportFallback(Entry,TEXT("camera"),TEXT("trim"));
+            }
         }
         const uint64 Bit=uint64(1)<<uint32(Form);
-        if(Path && !(LoggedForms&Bit)){
+        if(Trim.IsValid() && !(LoggedForms&Bit)){
             LoggedForms|=Bit;
-            if(Trim.IsValid()){
-                UE_LOG(LogTemp,Display,TEXT("COLLECTOR equipped %s slots=%d"),*Mesh->GetName(),Collector->GetNumMaterials());
-            }else{
-                UE_LOG(LogTemp,Warning,TEXT("COLLECTOR procedural fallback for %s"),Path);
-            }
+            UE_LOG(LogTemp,Display,TEXT("COLLECTOR equipped %s slots=%d"),*Mesh->GetName(),Collector->GetNumMaterials());
         }
         return Trim.IsValid();
     }
@@ -505,8 +568,10 @@ struct FArenaViewModel
         // Body remains the shared transform and visibility parent. Removing the
         // inactive geometry keeps the previous form hidden after any menu closes.
         if(EquipCollector(Entry)){
+            Body->ComponentTags.Remove(TEXT("ArenaCollectorFallback"));
             Body->ClearAllMeshSections();
         }else{
+            Body->ComponentTags.AddUnique(TEXT("ArenaCollectorFallback"));
             FShape Shell;
             Shell.Cradle(Form);
             Shell.Submit(Body.Get(),Paint);
@@ -639,7 +704,7 @@ bool ASaltRunner::VerifySpectatorGear(const AArenaRunner* Focus,const AArenaStat
                Model->Body->GetNumSections()!=0 || !Model->Collector.IsValid() ||
                !Model->Collector->IsRegistered() || !Model->Collector->IsVisible() ||
                !Model->Collector->bOnlyOwnerSee || !Model->Collector->GetStaticMesh() ||
-               Model->Collector->GetStaticMesh()!=ArenaView::CollectorMesh(ArenaCatalog::Rows(TEXT("salt"))[Watching?2:0]) ||
+               Model->Collector->GetStaticMesh()!=ArenaView::CollectorMesh(ArenaCatalog::Rows(TEXT("salt"))[Watching?2:0],TEXT("camera")) ||
                !Model->Ring.IsValid() || !Model->Core.IsValid() ||
                !Model->Ring->IsVisible() || !Model->Core->IsVisible()) return false;
             ++Bodies;
@@ -657,4 +722,8 @@ bool ASaltRunner::VerifySpectatorGear(const AArenaRunner* Focus,const AArenaStat
     UE_LOG(LogTemp,Display,TEXT("SESSION salt gear %s bodies=1 hands=1"),Watching?TEXT("teammate-prism"):TEXT("own-spark"));
     return true;
 }
+#endif
+
+#if WITH_EDITOR && WITH_DEV_AUTOMATION_TESTS
+#include "ArenaCollectorProof.inl"
 #endif

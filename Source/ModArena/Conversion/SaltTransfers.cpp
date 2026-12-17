@@ -1,6 +1,7 @@
 #include "SaltRun.h"
 #include "SaltShop.h"
 #include "../ArenaCatalog.h"
+#include "../ArenaCollector.h"
 #include "Components/CapsuleComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
@@ -47,19 +48,8 @@ void ASaltRunState::OnRep_Drops()
     const auto Kits=ArenaCatalog::Rows(TEXT("salt"));
     for(const auto& D:Drops){
         if(FloorModels.Contains(D.Id) || !Kits.IsValidIndex(D.Kit) || D.Kit<1) continue;
-        auto* Mesh=LoadObject<UStaticMesh>(nullptr,Kits[D.Kit].Collector);
-        if(!Mesh) continue;
         SetActorHiddenInGame(false);
-        auto* Model=NewObject<UStaticMeshComponent>(this);
-        Model->ComponentTags.Add(TEXT("SaltDrop"));
-        Model->SetMobility(EComponentMobility::Movable);
-        Model->SetStaticMesh(Mesh);
-        Model->SetCollisionEnabled(ECollisionEnabled::NoCollision);
-        Model->SetGenerateOverlapEvents(false);
-        Model->SetWorldLocation(D.Location);
-        Model->SetWorldScale3D(FVector(1.75));
-        Model->RegisterComponent();
-        FloorModels.Add(D.Id,Model);
+        FloorModels.Add(D.Id,ArenaView::CreateDrop(this,Kits[D.Kit],D.Location));
     }
 }
 
