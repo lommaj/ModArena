@@ -5,4 +5,16 @@ Saved/
 .vs/
 *.sln
 *.slnx
+# Restore Epic's stock dependencies from the installed UE template.
 Content/Characters/
+__pycache__/
+*.pyc
+*.suo
+*.VC.db
+.vscode/
+.idea/
+.env
+.env.local
+*.pfx
+*.key
+*.pem

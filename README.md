@@ -16,6 +16,19 @@ For a listen game on this PC, choose **Host local room**. Other windows use **Jo
 
 [Match feedback](Docs/MatchFeed.md) · [Timing and overtime](Docs/MatchDeadline.md)
 
+## Fresh Unreal checkout
+
+This Unreal project lives on the [ue5 branch](https://github.com/lommaj/ModArena/tree/ue5). On Windows with Unreal Engine 5.9, the High Characters template, C++ build tools and PowerShell 7.4 or later installed, start in a short local path with room for build output.
+
+```powershell
+git clone --branch ue5 --single-branch https://github.com/lommaj/ModArena.git
+Set-Location ModArena
+.\Tools\TestArtInventory.ps1 -RestoreTemplate -CheckSources
+.\BuildLab.ps1 -Test
+```
+
+If Unreal is installed elsewhere, pass `-EngineRoot` to both scripts. Git contains the original assets including Courier. The first check restores the Epic dependencies from the local engine install and verifies the [art inventory](Docs/Art/Inventory.md). Keep packaged games, derived data, local credentials, intermediates and review captures outside Git. See [Windows packaging](Docs/Packaging.md) for build output locations.
+
 ## Choose an arena
 
 Start Deathmatch or Team Deathmatch on **Pump House**, **Spillway** or **Foundry**. Capture the Flag uses **Sunlock** and **Cableworks**. Select Free practice to learn a route without bots. All layouts are built at runtime on Entry.
