@@ -1,6 +1,6 @@
 #requires -Version 7.4
 # Local QA only. Leave one verified player in the room while an empty install
-# and a same-version alternate selection try to occupy the other seat.
+# and a same-version alternate selection or single changed icon pixel try to join.
 [CmdletBinding()]
 param(
     [Parameter(Mandatory)][string]$PackageRoot,
@@ -8,6 +8,7 @@ param(
     [Parameter(Mandatory)][ValidatePattern('^qa-[a-z0-9][a-z0-9-]{0,40}\z')][string]$ImageTag,
     [Parameter(Mandatory)][string]$ReviewedFixture,
     [Parameter(Mandatory)][string]$AlternateFixture,
+    [switch]$ArtPack,
     [switch]$PassThru
 )
 $ErrorActionPreference='Stop'
@@ -16,15 +17,47 @@ $ErrorActionPreference='Stop'
 $PackageRoot=(Get-Item -LiteralPath $PackageRoot).FullName
 $approved=(Get-Item -LiteralPath $ReviewedFixture).FullName
 $alternate=(Get-Item -LiteralPath $AlternateFixture).FullName
-$vector=Get-ShippingCatalogVector
-$plan=Get-ShippingReviewedPlan $approved -CatalogPack
-$other=Get-ArenaReceiptPlan CrestDuel $alternate
-$otherLeaf='b30c330b2e6e98dc5121bc7abab432380e50518a754d615cdabc140a720fe69a'
-if($other.CatalogMask -ne 11 -or $other.Items.Count -ne 1 -or $other.Files.Count -ne 2 -or
-   $other.Review -cne '484BAC2142568CDC9607B41E8E396ABCAC6F8CC505F23CDB9CBF58FF3C3C7BD9' -or
-   $other.Receipt -cne '6e930547febae404c430a2b5b62da4ac28ebb4b7648a6313da659d6326c0cc5c'){
-    throw 'Expected the mask 11 fixture from TestCatalogPack.ps1 -Export -Alternate'
+$vector=Get-ShippingCatalogVector -ArtPack:$ArtPack
+$plan=Get-ShippingReviewedPlan $approved -CatalogPack -ArtPack:$ArtPack
+if($ArtPack){
+    $packId='GlyphDuel'
+    $rulesHash='310685c98136393122dd502a5ad221a8'
+    $otherMask=7
+    $otherLeaf='710d193110264a5af24128019dc24a4fd74b89c9c4ad1f5d9fcdbc1540c8660e'
+    $otherReview='722122B92965B9A7C0AD61DCACA602EA05992102365CFD504F20ABA6EF55C833'
+    $otherReceipt='6d9c7034b97d918e985b7138b7fffd00ed661290c42fa47937c0aae3bf7a12ed'
+    $before='183C7E1818183C00'
+    $after='183C7E1818183C01'
+}else{
+    $packId='CrestDuel'
+    $rulesHash='142e5282ca1ad4d4832e32904991ac5d'
+    $otherMask=11
+    $otherLeaf='b30c330b2e6e98dc5121bc7abab432380e50518a754d615cdabc140a720fe69a'
+    $otherReview='484BAC2142568CDC9607B41E8E396ABCAC6F8CC505F23CDB9CBF58FF3C3C7BD9'
+    $otherReceipt='6e930547febae404c430a2b5b62da4ac28ebb4b7648a6313da659d6326c0cc5c'
+    $before='"burst"'
+    $after='"orbit"'
 }
+$other=Get-ArenaReceiptPlan $packId $alternate
+$recipeName="$packId.profile.json"
+$entries=@(Get-ChildItem -LiteralPath $alternate -Force | ForEach-Object Name | Sort-Object)
+if($plan.Id -cne $packId -or $plan.CatalogMask -ne 7 -or $plan.Review -cne $vector.Review -or
+   $plan.Receipt -cne $vector.Receipt -or $other.Id -cne $packId -or !$other.Foundry -or
+   $other.Catalog -cne 'arena@1' -or $other.CatalogMask -ne $otherMask -or $other.Items.Count -ne 1 -or
+   $other.Items[0].Version -cne '1.0.0' -or $other.Files.Count -ne 2 -or
+   ($entries -join ',') -cne "$recipeName,$recipeName.pin" -or
+   $other.Review -cne $otherReview -or $other.Receipt -cne $otherReceipt){
+    throw "Expected the exact $packId fixtures from TestCatalogPack.ps1 -Export with and without -Alternate"
+}
+# Check the loaded bytes. The alternate must exercise only the intended edit.
+$original=[Text.Encoding]::UTF8.GetString($plan.Files[$recipeName])
+$changed=[Text.Encoding]::UTF8.GetString($other.Files[$recipeName])
+if([regex]::Matches($original,[regex]::Escape($before)).Count -ne 1 -or
+   !$original.Replace($before,$after).Equals($changed,[StringComparison]::Ordinal)){
+    throw "$packId alternate contains unrelated changes"
+}
+$chain="MOD active foundry@1.0.0 -> community_$($packId.ToLowerInvariant())@1.0.0 rules=$rulesHash"
+$arenaLine="ARENA COMMUNITY_$($packId.ToUpperInvariant()) opponents=0 speed=950"
 if(Get-NetUDPEndpoint -LocalPort 7777 -ErrorAction SilentlyContinue){throw 'Loopback UDP 7777 is occupied'}
 if(& "$PSScriptRoot\DockerArena.ps1" -Step Status -ImageTag $ImageTag -Port 7777){throw 'An isolated QA container is already present'}
 $proof=New-ShippingProof $PackageRoot CatalogMismatch -InstallPair
@@ -35,7 +68,7 @@ $proof.Report.snapshot=$Snapshot
 $proof.Report.image="modarena-server:$ImageTag"
 $proof.Report.reviews=@($plan.Review,$other.Review)
 $proof.Report.receipts=@($plan.Receipt,$other.Receipt)
-$denial='LogNet: PreLogin failure: Open Mods for CrestDuel@1.0.0. Retry.'
+$denial="LogNet: PreLogin failure: Open Mods for $packId@1.0.0. Retry."
 $ready='LogNet: Join succeeded:'
 $job=$null
 
@@ -43,13 +76,13 @@ function Confirm-CatalogRequests([string]$Text,[int]$Rejected){
     $requests=[regex]::Matches($Text,'LogNet: Login request: ([^\r\n]+)')
     if($Text -match 'HOST_PROFILE refused|MOD rejected|Actor channel failed|Ensure condition failed|Fatal error|ROOM dedicated (ready|countdown)|FRONT live|SESSION joined slot=1' -or
        [regex]::Matches($Text,'HOST_PROFILE verified packages=1\b').Count -ne 1 -or
-       [regex]::Matches($Text,'MOD active foundry@1\.0\.0 -> community_crestduel@1\.0\.0 rules=142e5282ca1ad4d4832e32904991ac5d\b').Count -ne 1 -or
-       [regex]::Matches($Text,'ARENA COMMUNITY_CRESTDUEL opponents=0 speed=950\b').Count -ne 1 -or
+       [regex]::Matches($Text,[regex]::Escape($chain)+'\b').Count -ne 1 -or
+       [regex]::Matches($Text,[regex]::Escape($arenaLine)+'\b').Count -ne 1 -or
        [regex]::Matches($Text,'SESSION joined slot=0 players=1\b').Count -ne 1 -or
        [regex]::Matches($Text,[regex]::Escape($ready)).Count -ne 1 -or
        [regex]::Matches($Text,'PreLogin failure:').Count -ne $Rejected -or
        [regex]::Matches($Text,[regex]::Escape($denial)).Count -ne $Rejected -or
-       $requests.Count -ne (1+$Rejected)){throw "Expected one seat and $Rejected precise CrestDuel refusals"}
+       $requests.Count -ne (1+$Rejected)){throw "Expected one seat and $Rejected precise $packId refusals"}
     for($n=0;$n -lt $requests.Count;++$n){
         $line=$requests[$n].Groups[1].Value
         $equipment=[regex]::Matches($line,'\?ArenaEquipment=([^?\s]*)','IgnoreCase')
@@ -138,7 +171,7 @@ try{
         foreach($case in 1,2){
             if($case -eq 1){
                 $guest=Start-ShippingClient $proof Second
-                if(Test-Path -LiteralPath "$($guest.Dir)\Saved\CommunityMods\CrestDuel.profile.json"){throw 'Unexpected guest install'}
+                if(Test-Path -LiteralPath "$($guest.Dir)\Saved\CommunityMods\$recipeName"){throw 'Unexpected guest install'}
             }else{
                 $guest=Start-ShippingClient $proof Third -ReviewedFiles $other.Files
                 Send-ShippingKeys $proof $guest M,Left,Down,Enter
@@ -165,7 +198,7 @@ try{
     if(Get-NetUDPEndpoint -LocalPort 7777 -ErrorAction SilentlyContinue){throw 'UDP relay still present'}
     Confirm-CatalogRequests (Get-Content -LiteralPath $serverLog -Raw) 2
     $proof.Report.server=[ordered]@{logSha256=(Get-FileHash -LiteralPath $serverLog).Hash;admitted=1;denied=2;
-        profile='CrestDuel@1.0.0';approvedMask=7;alternateMask=11;reason=$denial}
+        profile="$packId@1.0.0";approvedMask=$plan.CatalogMask;alternateMask=$other.CatalogMask;reason=$denial}
     $proof.Report.result='passed'
 }finally{
     Close-ShippingProof $proof

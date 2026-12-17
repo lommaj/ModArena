@@ -1,5 +1,6 @@
 #include "ArenaModBrowser.h"
 #include "ArenaCatalog.h"
+#include "ArenaSlotArt.h"
 #include "ModManifest.h"
 #include "Dom/JsonObject.h"
 #include "HAL/FileManager.h"
@@ -123,7 +124,7 @@ static bool ReadTokens(const FString& Text,TMap<FString,FString>& Literals)
             Keys.Last().Add(Name);
         }
         if(Token==EJsonNotation::ObjectStart || Token==EJsonNotation::ArrayStart){
-            if(Keys.Num()>=3) return false;
+            if(Keys.Num()>=4) return false;
             Keys.AddDefaulted();
         }else if(Token==EJsonNotation::Number){
             const FString Literal=Reader->GetValueAsNumberString();
@@ -151,18 +152,18 @@ struct FRecipe
 {
     FString Id,Pin,Author,Rights,Ini,Summary;
     FString Parent,ParentPin;
-    FString CatalogSelection,CatalogDigest;
+    FString CatalogSelection,CatalogDigest,CatalogArt;
     uint16 CatalogMask=0;
     TArray<FBaseReview> Chain;
 
-    bool ReadCatalog(const FJsonObject& Doc,FString& Error)
+    bool ReadCatalog(const FJsonObject& Doc,FString& Error,bool WithArt)
     {
-        Error=TEXT("API 2 requires an arena@1 catalog with actions.");
+        Error=WithArt?TEXT("API 3 needs arena@1 actions and HUD art."):TEXT("API 2 requires an arena@1 catalog with actions.");
         const TSharedPtr<FJsonObject>* Catalog=nullptr;
         const TArray<TSharedPtr<FJsonValue>>* Actions=nullptr;
         FString CatalogVersion;
         if(!Doc.TryGetObjectField(TEXT("catalog"),Catalog) || !Catalog || !Catalog->IsValid() ||
-           (*Catalog)->Values.Num()!=2 || !TextField(**Catalog,TEXT("version"),CatalogVersion) ||
+           (*Catalog)->Values.Num()!=(WithArt?3:2) || !TextField(**Catalog,TEXT("version"),CatalogVersion) ||
            !CatalogVersion.Equals(TEXT("arena@1"),ESearchCase::CaseSensitive) ||
            !(*Catalog)->TryGetArrayField(TEXT("actions"),Actions) || !Actions) return false;
 
@@ -179,6 +180,23 @@ struct FRecipe
             CatalogSelection+=TEXT("|")+IdValue;
             ++Next;
         }
+        if(WithArt){
+            Error=TEXT("Provide one name, RGB accent and bitmap per action.");
+            const TArray<TSharedPtr<FJsonValue>>* Art=nullptr;
+            if(!(*Catalog)->TryGetArrayField(TEXT("art"),Art) || !Art || Art->Num()!=Actions->Num()) return false;
+            for(const auto& Value:*Art){
+                const TSharedPtr<FJsonObject>* Row=nullptr;
+                FString Name,RGB,Icon;
+                if(!Value || !Value->TryGetObject(Row) || !Row || !Row->IsValid() || (*Row)->Values.Num()!=3 ||
+                   !TextField(**Row,TEXT("name"),Name) || !TextField(**Row,TEXT("rgb"),RGB) ||
+                   !TextField(**Row,TEXT("icon"),Icon) || Name.Len()>10 || RGB.Len()!=6 || Icon.Len()!=16 ||
+                   Name.Contains(TEXT(":")) || Name.Contains(TEXT("|"))) return false;
+                if(!CatalogArt.IsEmpty()) CatalogArt+=TEXT("|");
+                CatalogArt+=Name+TEXT(":")+RGB+TEXT(":")+Icon;
+            }
+            Error=TEXT("Use distinct HUD names and icons with bright RGB accents.");
+            if(!ArenaSlotArt::Valid(CatalogArt,CatalogMask)) return false;
+        }
         CatalogDigest=ArenaCatalog::Digest(TEXT("arena")).ToLower();
         if(CatalogDigest.Len()!=64){Error=TEXT("The stock arena catalog is unavailable.");return false;}
         return true;
@@ -187,7 +205,7 @@ struct FRecipe
     bool Parse(const FString& Text,FString& Error,TArray<FString> Trail={})
     {
         *this=FRecipe{};
-        Error=TEXT("Expected a small API 1 or 2 recipe with unique fields.");
+        Error=TEXT("Expected a small API 1, 2 or 3 recipe with unique fields.");
         if(Text.IsEmpty() || Text.Len()>MaxBytes || FTCHARToUTF8(*Text,Text.Len()).Length()>MaxBytes) return false;
         for(TCHAR C:Text) if(!C) return false;
         TMap<FString,FString> Literals;
@@ -196,9 +214,9 @@ struct FRecipe
         if(!FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(Text),Doc) || !Doc ||
            !Doc->HasTypedField<EJson::Number>(TEXT("api"))) return false;
         const double Api=Doc->GetNumberField(TEXT("api"));
-        if(Api==2.){
+        if(Api==2. || Api==3.){
             if(!Trail.IsEmpty()){Error=TEXT("Catalog recipes must be the last profile in the chain.");return false;}
-            if(Doc->Values.Num()!=8 || !ReadCatalog(*Doc,Error)) return false;
+            if(Doc->Values.Num()!=8 || !ReadCatalog(*Doc,Error,Api==3.)) return false;
         }else if(Api!=1. || Doc->Values.Num()!=7) return false;
         Error=TEXT("Check the profile ID, exact version, author and rights. Built-in IDs are reserved.");
         if(!TextField(*Doc,TEXT("id"),Id) || !SafeId(Id) || !TextField(*Doc,TEXT("version"),Pin) ||
@@ -262,6 +280,7 @@ struct FRecipe
         Ini=TEXT("[Arena]\n");
         for(const FString& Key:Names) Ini+=Key+TEXT("=")+Rules.FindChecked(Key)+TEXT("\n");
         if(CatalogMask) Ini+=FString::Printf(TEXT("CatalogMask=%d\n"),int32(CatalogMask));
+        if(!CatalogArt.IsEmpty()) Ini+=TEXT("CatalogArt=")+CatalogArt+TEXT("\n");
         Summary+=TEXT("community_")+Id.ToLower()+TEXT("@")+Pin+TEXT(" rules=")+FMD5::HashAnsiString(*Ini);
         Error.Reset();
         return true;
@@ -333,7 +352,7 @@ static FString PeerPin(const FRevision& Revision)
     FString Prefix=Revision.Rules.ParentPin.IsEmpty()?FString(TEXT("ModArena.community.v1\n")):
         TEXT("ModArena.community.chain.v1\n")+Revision.Rules.ParentPin+TEXT("\n");
     if(Revision.Rules.CatalogMask){
-        Prefix=TEXT("ModArena.catalog.v2\n")+Revision.Rules.CatalogSelection+TEXT("\n")+
+        Prefix=(Revision.Rules.CatalogArt.IsEmpty()?TEXT("ModArena.catalog.v2\n"):TEXT("ModArena.catalog.v3\n"))+Revision.Rules.CatalogSelection+TEXT("\n")+
             Revision.Rules.CatalogDigest+TEXT("\n")+Prefix;
     }
     return FRevision::Fingerprint(Prefix+Revision.Rules.Ini+TEXT("\n")+Recipe).ToLower();
@@ -395,7 +414,7 @@ static TArray<FString> RuleChanges(const FString& Before,const FString& After)
         Ini.ParseIntoArrayLines(Lines);
         for(const FString& Line:Lines){
             FString Key,Value;
-            if(Line.Split(TEXT("="),&Key,&Value)){
+            if(Line.Split(TEXT("="),&Key,&Value) && Key!=TEXT("CatalogArt")){
                 Rules.Add(Key,Value);
                 Names.AddUnique(Key);
             }
@@ -538,6 +557,7 @@ void FModBrowser::Refresh()
 void FModBrowser::Cancel()
 {
     Details.Reset();
+    ArtReview.Reset();
     PendingId.Reset();
     PendingRecipe.Reset();
     Expected.Reset();
@@ -613,13 +633,30 @@ void FModBrowser::Stage(const FString& Recipe,const FString& Origin,bool Rollbac
     };
     Add(Updating?TEXT("v")+H.Current.Rules.Pin+TEXT("   >   v")+Parsed.Pin:TEXT("Version ")+Parsed.Pin);
     auto ShowCatalog=[&](const FRecipe& Rules){
+        TArray<FString> Rows;
+        int32 Row=0;
+        ArenaSlotArt::FCatalog Sheet;
+        if(!Rules.CatalogArt.IsEmpty() && ArenaSlotArt::Parse(Rules.CatalogArt,Rules.CatalogMask,Sheet)){
+            Add(TEXT("API 3   /   HUD artwork"));
+            Rules.CatalogArt.ParseIntoArray(Rows,TEXT("|"),false);
+        }
         for(int32 Slot=0;Slot<ArenaCatalog::Size;++Slot){
             if(!(Rules.CatalogMask & (1u<<Slot))) continue;
             const auto& Item=ArenaCatalog::Base[Slot];
             Add(FString::Printf(TEXT("Slot %d   %s   /   %s"),Slot+1,Item.Label,Item.Action));
+            if(Rows.IsValidIndex(Row)){
+                TArray<FString> Fields;
+                Rows[Row++].ParseIntoArray(Fields,TEXT(":"),false);
+                if(Fields.Num()==3){
+                    if(const auto* Icon=Sheet.Find(Slot)) ArtReview.Add(Details.Num(),*Icon);
+                    Add(Fields[0]+TEXT("   #")+Fields[1]);
+                    Add(TEXT("8 x 8   /   ")+Fields[2]);
+                }
+            }
         }
     };
-    if(Updating && H.Current.Rules.CatalogMask && H.Current.Rules.CatalogMask!=Parsed.CatalogMask){
+    if(Updating && H.Current.Rules.CatalogMask && (H.Current.Rules.CatalogMask!=Parsed.CatalogMask ||
+        !H.Current.Rules.CatalogArt.Equals(Parsed.CatalogArt,ESearchCase::CaseSensitive))){
         Add(TEXT("Previous arena@1 selection"));
         ShowCatalog(H.Current.Rules);
         if(!Parsed.CatalogMask) Add(TEXT("Restores all nine stock slots."));
@@ -628,7 +665,8 @@ void FModBrowser::Stage(const FString& Recipe,const FString& Origin,bool Rollbac
         Add(TEXT("arena@1   /   DM, TDM and CTF"));
         Add(TEXT("Only these stock slots will be available"));
         ShowCatalog(Parsed);
-        Add(TEXT("Uses built-in assets. No code or downloads."));
+        Add(Parsed.CatalogArt.IsEmpty()?TEXT("Uses built-in assets. No code or downloads."):
+            TEXT("Inline icons only. No code or extra files."));
         Add(TEXT("Stock catalog   /   BLAKE3"));
         Add(Parsed.CatalogDigest.Left(32));
         Add(Parsed.CatalogDigest.Mid(32));
@@ -679,7 +717,7 @@ void FModBrowser::Stage(const FString& Recipe,const FString& Origin,bool Rollbac
     Add(TEXT("Effective match settings"));
     TArray<FString> Settings;
     Parsed.Ini.ParseIntoArrayLines(Settings);
-    for(int32 I=1;I<Settings.Num();++I) Add(Settings[I]);
+    for(int32 I=1;I<Settings.Num();++I) if(!Settings[I].StartsWith(TEXT("CatalogArt="))) Add(Settings[I]);
 }
 
 void FModBrowser::Fetch(const FString& Url)
@@ -1091,6 +1129,7 @@ bool FModBrowserTest::RunTest(const FString& Parameters)
         Browser->Remove(TEXT("Lite"));
     }
 #include "ArenaDependencyProof.inl"
+#include "ArenaGlyphProof.inl"
     {
         FString Example;
         if(!TestTrue(TEXT("CrestDuel fixture available"),FFileHelper::LoadFileToString(Example,

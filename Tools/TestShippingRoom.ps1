@@ -10,6 +10,7 @@ param(
     [switch]$BackToBase,
     [ValidateNotNullOrEmpty()][string]$ReviewedFixture,
     [switch]$CatalogPack,
+    [switch]$ArtPack,
     [Parameter(Mandatory)][ValidatePattern('^[a-zA-Z0-9_-]+$')][string]$Snapshot,
     [Parameter(Mandatory)][ValidatePattern('^Archive[a-zA-Z0-9_-]+$')][string]$ArchiveName,
     [ValidatePattern('^(?-i:qa-[a-z0-9][a-z0-9-]{0,40})\z')][string]$ImageTag='qa-shipping',
@@ -23,6 +24,7 @@ param(
 )
 $ErrorActionPreference='Stop'
 $Mode=$Mode.ToUpperInvariant()
+if($ArtPack){$CatalogPack=$true}
 if($RelayRoster -and $Mode -ne 'RELAY'){throw 'Role checks require Relay'}
 if($Armor -and $Mode -ne 'SALTRUN'){throw 'Armor checks require Salt Run'}
 $freezeMatch=$Mode -in 'FREEZE','INSTAFREEZE'
@@ -60,7 +62,7 @@ if($ReviewedFixture){
     }
     . "$PSScriptRoot\ShippingReviewed.ps1"
     $fixture=(Get-Item -LiteralPath $ReviewedFixture).FullName
-    $plan=Get-ShippingReviewedPlan $fixture -CatalogPack:$CatalogPack
+    $plan=Get-ShippingReviewedPlan $fixture -CatalogPack:$CatalogPack -ArtPack:$ArtPack
     $communityArgs=@{CommunityId=$plan.Id;HostReceipt=$plan.Receipt;HostReview=$plan.Review;CommunityRoot=$fixture}
     $clientFiles=$plan.Files
     $advanceMs=if($CatalogPack){550}else{530}
@@ -339,7 +341,7 @@ try{
     if($SaltOvertime){Confirm-ShippingOvertime $proof.Report $proof.Dir}
     else{Confirm-ShippingHistory $proof.Report $proof.Dir $ImageTag $Mode}
     if($ReviewedFixture){
-        $proof.Report.reviewed.logins=@(Get-ShippingReviewedLogins $final -CatalogPack:$CatalogPack)
+        $proof.Report.reviewed.logins=@(Get-ShippingReviewedLogins $final -CatalogPack:$CatalogPack -ArtPack:$ArtPack)
         Confirm-ShippingReviewed $proof.Report $proof.Dir
     }
     if($saltTransfers -and !$SaltOvertime){Confirm-ShippingSaltKeys $proof.Report}

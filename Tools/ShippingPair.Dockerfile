@@ -20,6 +20,9 @@ ARG MODARENA_CONVERSIONS=SALTRUN,RELAY,SURGE
 ARG MODARENA_COMMUNITY=none
 ARG MODARENA_CATALOG=none
 LABEL io.modarena.catalog="${MODARENA_CATALOG}"
+ARG MODARENA_ART=none
+LABEL io.modarena.art="${MODARENA_ART}"
+ENV MODARENA_ART=${MODARENA_ART}
 ARG MODARENA_SERIES=none
 LABEL io.modarena.series="${MODARENA_SERIES}"
 ENV MODARENA_SERIES=${MODARENA_SERIES}
@@ -41,6 +44,13 @@ RUN if [ "$MODARENA_COMMUNITY" = receipts-v1 ]; then \
         pin="$(printf '%064d' 1),$(printf '%064d' 2)" && \
         COMMUNITY_ID=Drift HOST_RECEIPT="$pin" /usr/local/bin/modarena --check | grep -Fxq -- "-ArenaHostReceipt=$pin"; \
     else test "$MODARENA_COMMUNITY" = none; fi
+RUN set -eu; export COMMUNITY_ID=GlyphDuel HOST_RECEIPT="$(printf '%064d' 1)" COMMUNITY_ART=glyphs-v1; \
+    if [ "$MODARENA_ART" = glyphs-v1 ]; then \
+        test "$MODARENA_CATALOG" = arena@1; test "$MODARENA_COMMUNITY" = receipts-v1; \
+        /usr/local/bin/modarena --check | grep -Fq '?Profile=Community_GlyphDuel?'; \
+        /usr/local/bin/modarena --check | grep -Fxq -- "-ArenaHostReceipt=$HOST_RECEIPT"; \
+    else test "$MODARENA_ART" = none; fi; \
+    if MODARENA_ART=none /usr/local/bin/modarena --check >/dev/null 2>&1; then exit 1; else test "$?" = 64; fi
 RUN case "$MODARENA_CONVERSIONS" in \
     SALTRUN,RELAY,SURGE,CIRCUIT) MODE=CIRCUIT /usr/local/bin/modarena --check | grep -Fq 'game=/Script/ModArena.CircuitMode?Arena=PumpHouse?Mode=DM?Profile=Foundry?' ;; \
     SALTRUN,RELAY,SURGE) MODE=CIRCUIT /usr/local/bin/modarena --check >/dev/null 2>&1; test "$?" = 64 ;; \

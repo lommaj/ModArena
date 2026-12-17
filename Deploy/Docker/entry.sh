@@ -46,7 +46,7 @@ case $mode in
     *) fail "unsupported MODE" ;;
 esac
 [[ $game == SurgeMode || $profile == Foundry || $profile == Orbit ]] || fail "unsupported PROFILE"
-if [[ -v COMMUNITY_ID || -v HOST_RECEIPT ]]; then
+if [[ -v COMMUNITY_ID || -v HOST_RECEIPT || -v COMMUNITY_ART ]]; then
     [[ ${MODARENA_COMMUNITY:-} == receipts-v1 ]] || fail "image does not support community hosting"
     [[ $game == ArenaMode && $profile == Foundry && ${SCENARIO:-Game} == Game &&
        ( $mode == DM || $mode == TDM || $mode == CTF ) ]] || fail "unsupported community playlist"
@@ -55,6 +55,9 @@ if [[ -v COMMUNITY_ID || -v HOST_RECEIPT ]]; then
         COMMUNITY_*|CON|PRN|AUX|NUL|COM[0-9]|LPT[0-9]|FOUNDRY|ORBIT|SURGE|SALTRUN) fail "reserved community ID" ;;
     esac
     [[ ${HOST_RECEIPT:-} =~ ^[0-9a-f]{64}(,[0-9a-f]{64}){0,3}$ ]] || fail "invalid community receipts"
+    if [[ -v COMMUNITY_ART ]]; then
+        [[ $COMMUNITY_ART == glyphs-v1 && ${MODARENA_ART:-} == glyphs-v1 ]] || fail "unsupported community artwork"
+    fi
     profile="Community_$COMMUNITY_ID"
 fi
 [[ $game == ArenaMode || ${SCENARIO:-Game} == Game ]] || fail "conversion requires a playable room"

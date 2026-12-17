@@ -1,6 +1,7 @@
 #include "ArenaGear.h"
 #include "ArenaMode.h"
 #include "ArenaCatalog.h"
+#include "ArenaSlotArt.h"
 #include "Conversion/CircuitPlay.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/Engine.h"
@@ -407,6 +408,7 @@ bool UArenaGear::Draw(AArenaHUD* HUD,AArenaRunner* Hero,const AArenaState* State
         HUD->DrawText(FString::Printf(TEXT("AEGIS   +%d"),Gear->ArmorGained),Mint,320*S,Y-33*S,GEngine->GetMediumFont(),1.2f*S);
     }
     const auto* Items=ArenaCatalog::IsCircuit(State)?ArenaCatalog::Circuit:ArenaCatalog::Base;
+    const auto& Art=ArenaSlotArt::Resolve(*State);
     HUD->DrawRect(Ink,X,Y,280*S,84*S);
     const int32 Visible=FMath::CountBits64(uint64(State->Rules.CatalogMask));
     int32 Drawn=0;
@@ -414,19 +416,49 @@ bool UArenaGear::Draw(AArenaHUD* HUD,AArenaRunner* Hero,const AArenaState* State
         if(!State->Rules.AllowsSlot(I)) continue;
         const bool Selected=Gear->Local.Selected==I,Owned=(Gear->Local.Owned&(1<<I))!=0;
         const float At=X+(7+15*(ArenaGear::Slots-Visible)+30*Drawn++)*S;
-        const auto Color=High?Mint:Items[I].Tint;
+        const auto* Row=Art.Find(I);
+        const auto Color=High?Mint:Row?Row->Tint:Items[I].Tint;
         HUD->DrawRect(Selected?Color:FLinearColor(.022f,.036f,.06f),At,Y+8*S,26*S,32*S);
         if(Owned) HUD->DrawRect(Color,At,Y+40*S,26*S,(High?4:2)*S);
         const FString KeyName=Hero->SlotHint(I);
         float KeyWidth,KeyHeight;
         HUD->GetTextSize(KeyName,KeyWidth,KeyHeight,GEngine->GetMediumFont(),1);
         const float KeyScale=FMath::Min(1.1f,24.f/FMath::Max(1.f,KeyWidth));
-        HUD->DrawText(KeyName,Selected?Ink:Owned?Pale:Dim,At+(13-KeyWidth*KeyScale*.5f)*S,Y+(24-KeyHeight*KeyScale*.5f)*S,GEngine->GetMediumFont(),KeyScale*S);
+        const auto SelectedInk=Row && !High && Color.GetLuminance()<.18f?FLinearColor::White:Ink;
+        HUD->DrawText(KeyName,Selected?SelectedInk:Owned?Pale:Dim,At+(13-KeyWidth*KeyScale*.5f)*S,Y+(24-KeyHeight*KeyScale*.5f)*S,GEngine->GetMediumFont(),KeyScale*S);
     }
     const bool Added=Gear->CueLeft>0;
     const int Current=Gear->Local.Selected;
     const int Count=Gear->Charges(Current);
     const bool PrimaryOnly=ArenaCatalog::IsCircuit(State) && Count==1 && CircuitPlay::Rule(Current,true).Cost>1;
+    const bool ShowPickup=Added && !PrimaryOnly && Art.Find(Gear->Recent);
+    if(const auto* Row=Art.Find(ShowPickup?Gear->Recent:Current)){
+        // The entire lower band is separate from key caps and ownership bars.
+        // Draw adjacent set bits in one run with integer edges, even at 4:3.
+        const auto Cell=ArenaSlotArt::CellRect(Width,Height,0,0);
+        const int32 Unit=Cell.Width();
+        HUD->DrawRect(FLinearColor::Black,Cell.Min.X,Cell.Min.Y,8*Unit,8*Unit);
+        for(int32 R=0;R<8;++R){
+            for(int32 C=0;C<8;){
+                if(!Row->Pixel(C,R)){ ++C; continue; }
+                const int32 Start=C++;
+                while(C<8 && Row->Pixel(C,R)) ++C;
+                HUD->DrawRect(High?Mint:Row->Tint,Cell.Min.X+Start*Unit,Cell.Min.Y+R*Unit,(C-Start)*Unit,Unit);
+            }
+        }
+        auto Label=[&](const FString& Value,float Left,float Mid,float MaxWidth,float MaxHeight,FLinearColor Color,bool Right=false){
+            float W=0,H=0;
+            HUD->GetTextSize(Value,W,H,GEngine->GetMediumFont(),1);
+            const float Scale=FMath::Min(MaxWidth/FMath::Max(1.f,W),MaxHeight/FMath::Max(1.f,H));
+            HUD->DrawText(Value,Color,X+(Left-(Right?W*Scale:0))*S,Y+(Mid-.5f*H*Scale)*S,GEngine->GetMediumFont(),Scale*S);
+        };
+        const int32 RemainingCount=ShowPickup?Gear->Charges(Gear->Recent):Count;
+        Label(ShowPickup?TEXT("GOT ")+Row->Name:Row->Name,46,64,116,20,ShowPickup?Mint:Pale);
+        Label(RemainingCount<0?FString(TEXT("UNLIMITED")):FString::FromInt(RemainingCount),266,55,96,17,Pale,true);
+        Label(PrimaryOnly?FString(TEXT("PRIMARY ONLY")):ShowPickup?Hero->SlotHint(Gear->Recent)+TEXT(" TO EQUIP"):
+            Hero->Bindings.Hint(EKeys::Q)+TEXT(" LAST"),266,73,96,16,High?Mint:Pale,true);
+        return true;
+    }
     const FString Detail=PrimaryOnly?
         FString::Printf(TEXT("%s   /   1   PRIMARY ONLY"),Items[Current].Label):
         Added?FString::Printf(TEXT("GOT %s    /    %s TO EQUIP"),*Items[Gear->Recent].Name().ToString(),*Hero->SlotHint(Gear->Recent)):

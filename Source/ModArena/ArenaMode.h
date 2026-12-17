@@ -100,6 +100,7 @@ struct MODARENA_API FArenaRules
     // Replicated with Rules on travel. A recipe filters the stock slots, never reindexes them.
     static constexpr int32 FullCatalog=(1<<9)-1;
     UPROPERTY(BlueprintReadOnly) int32 CatalogMask=FullCatalog;
+    UPROPERTY(BlueprintReadOnly) FString CatalogArt;
     bool AllowsSlot(int32 Slot) const {return Slot>=0 && Slot<9 && (CatalogMask&(1<<Slot))!=0;}
     bool Load(const FString& Profile,FString* OutCommunityPin=nullptr,FArenaCommunityPlan* OutPlan=nullptr);
 };

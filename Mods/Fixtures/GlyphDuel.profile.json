@@ -1,0 +1,42 @@
+{
+  "api": 3,
+  "id": "GlyphDuel",
+  "version": "1.0.0",
+  "author": "ModArena",
+  "rights": "Original ModArena bitmap art and settings, free to use and modify in ModArena. References stock actions.",
+  "dependencies": [
+    {
+      "id": "Foundry",
+      "version": "1.0.0"
+    }
+  ],
+  "rules": {
+    "Speed": 950,
+    "Goal": 10
+  },
+  "catalog": {
+    "version": "arena@1",
+    "actions": [
+      "pulse",
+      "fan",
+      "burst"
+    ],
+    "art": [
+      {
+        "name": "Beacon",
+        "rgb": "59D9DA",
+        "icon": "183C7E1818183C00"
+      },
+      {
+        "name": "Swell",
+        "rgb": "89ACFF",
+        "icon": "000E1F393163FE7C"
+      },
+      {
+        "name": "Flare",
+        "rgb": "FFB862",
+        "icon": "18245A3C3C5A2418"
+      }
+    ]
+  }
+}

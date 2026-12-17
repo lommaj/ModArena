@@ -1,0 +1,3 @@
+# Local receipt tests cover the exact distributed bytes.
+Mods/Fixtures/GlyphDuel.profile.json text eol=lf
+Mods/Fixtures/CrestDuel.profile.json text eol=lf

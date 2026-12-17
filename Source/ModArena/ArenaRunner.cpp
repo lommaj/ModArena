@@ -1,6 +1,7 @@
 #include "ArenaMode.h"
 #include "ArenaGear.h"
 #include "ArenaCatalog.h"
+#include "ArenaSlotArt.h"
 #include "Conversion/CircuitPlay.h"
 #include "ArenaOpponent.h"
 #include "ArenaTeamBots.h"
@@ -37,6 +38,12 @@ bool FArenaRules::Load(const FString& Profile,FString* OutCommunityPin,FArenaCom
         if(!Profile.StartsWith(TEXT("Community_")) || !LexTryParseString(Value,*MaskText) ||
            FString::FromInt(Value)!=MaskText || Value<=1 || Value>=FullCatalog || !(Value&1)) return false;
         CatalogMask=Value;
+    }
+    CatalogArt.Reset();
+    FString Art;
+    if(Config.GetString(TEXT("Arena"),TEXT("CatalogArt"),Art)){
+        if(!Profile.StartsWith(TEXT("Community_")) || !ArenaSlotArt::Valid(Art,CatalogMask)) return false;
+        CatalogArt=MoveTemp(Art);
     }
     auto Read=[&](const TCHAR* Name,float& V,float Min,float Max){
         float Value=0;

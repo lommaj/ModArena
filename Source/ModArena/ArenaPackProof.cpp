@@ -2,13 +2,16 @@
 #if WITH_EDITOR
 #include "ArenaInstance.h"
 #include "ArenaModBrowser.h"
+#include "ArenaSlotArt.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/World.h"
 #include "GameFramework/PlayerController.h"
+#include "GameFramework/CharacterMovementComponent.h"
 #include "InputKeyEventArgs.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
 #include "ProceduralMeshComponent.h"
+#include "UnrealClient.h"
 
 // Validate the actual server inventories, including each DM runner's own bag.
 // The explicit parameter keeps this independent of the runtime filter under test.
@@ -57,6 +60,106 @@ bool UArenaGearPool::VerifyPack(const AArenaState& S,AArenaRunner& Hero,int32 Ma
 
 namespace ArenaPackProof
 {
+static bool Artwork(const FArenaRules& Rules,bool Art,bool Alternate)
+{
+    if(!Art) return Rules.CatalogArt.IsEmpty();
+    const FString Expected=FString::Printf(TEXT("Beacon:59D9DA:183C7E1818183C0%d|Swell:89ACFF:000E1F393163FE7C|Flare:FFB862:18245A3C3C5A2418"),int32(Alternate));
+    return Rules.CatalogArt.Equals(Expected,ESearchCase::CaseSensitive) &&
+        ArenaSlotArt::Valid(Rules.CatalogArt,Rules.CatalogMask);
+}
+
+static bool Reviewed(const FModBrowser& Browser,bool Alternate)
+{
+    const TCHAR* Expected[]={
+        TEXT("API 3   /   HUD artwork"),TEXT("Slot 1   PULSE   /   pulse"),TEXT("Beacon   #59D9DA"),
+        Alternate?TEXT("8 x 8   /   183C7E1818183C01"):TEXT("8 x 8   /   183C7E1818183C00"),
+        TEXT("Slot 2   TIDE   /   fan"),TEXT("Swell   #89ACFF"),TEXT("8 x 8   /   000E1F393163FE7C"),
+        TEXT("Slot 3   NOVA   /   burst"),TEXT("Flare   #FFB862"),TEXT("8 x 8   /   18245A3C3C5A2418")
+    };
+    const int32 Start=Browser.Details.IndexOfByKey(FString(Expected[0]));
+    if(Start<0) return false;
+    int32 I=Start;
+    for(const TCHAR* Line:Expected){
+        if(!Browser.Details.IsValidIndex(I) || !Browser.Details[I++].Equals(Line,ESearchCase::CaseSensitive)) return false;
+    }
+    return true;
+}
+
+// Only the fixture's position is controlled. Pickups, switching, the one
+// frame primary input and the resulting balance use the ordinary game path.
+struct FActions
+{
+    int32 Phase=0,Slot=0,Frames=0;
+    float Before=-1;
+    bool Ready=false;
+    const TCHAR* Tick(AArenaState& S,AArenaRunner& P,bool Render,int32 Round,TFunctionRef<void(FKey)> Tap)
+    {
+        if(S.Elapsed>10 || P.Health<=0) return TEXT("actions timeout or eliminated");
+        auto* Gear=P.FindComponentByClass<UArenaGear>();
+        if(!Gear) return TEXT("no player inventory");
+        auto Place=[&](FVector Point){
+            P.GetCharacterMovement()->StopMovementImmediately();
+            P.GetCharacterMovement()->DisableMovement();
+            P.SetActorLocation(Point,false,nullptr,ETeleportType::TeleportPhysics);
+        };
+        const FKey Keys[]={EKeys::One,EKeys::Two,EKeys::Three};
+        const int32 Initial[]={-1,12,52};
+        const TCHAR* Names[]={TEXT("Beacon"),TEXT("Swell"),TEXT("Flare")};
+        ++Frames;
+        auto Next=[&](int32 Step){Phase=Step;Frames=0;};
+        switch(Phase){
+        case 0:
+            Place(ArenaGear::Point(S.Layout,0)+FVector(0,0,20));
+            Next(1); break;
+        case 1:
+            if(Gear->Charges(1)!=Initial[1]) break;
+            Place(ArenaGear::Point(S.Layout,1)+FVector(0,0,20));
+            Next(2); break;
+        case 2:
+            if(Gear->Charges(2)!=Initial[2]) break;
+            Place(FVector(0,0,4200));
+            Tap(EKeys::Nine);
+            Next(3); break;
+        case 3:
+            if(Frames<5) break;
+            if(Gear->DisplaySlot() || Gear->ConfirmedSlot()) return TEXT("outside selection");
+            Tap(Keys[Slot]); Next(4); break;
+        case 4:{
+            if(Frames<5 || P.NextPulse>0 || P.LastAccepted>S.GetWorld()->GetTimeSeconds()) break;
+            const auto* Row=ArenaSlotArt::Resolve(S).Find(Slot);
+            if(!Row || !Row->Name.Equals(Names[Slot],ESearchCase::CaseSensitive) ||
+               Gear->DisplaySlot()!=Slot || Gear->ConfirmedSlot()!=Slot || Gear->Charges(Slot)!=Initial[Slot])
+                return TEXT("equipped action and artwork");
+            Before=P.LastAccepted;
+            Tap(EKeys::LeftMouseButton); Next(5); break;}
+        case 5:
+            if(P.LastAccepted<=Before) break;
+            if(Gear->Charges(Slot)!=(Slot?Initial[Slot]-1:-1) || Gear->ConfirmedSlot()!=Slot)
+                return TEXT("action balance");
+            UE_LOG(LogTemp,Display,TEXT("PACK use run=%d mode=%s slot=%d name=%s remaining=%d actor=%d"),
+                Round,*S.Playlist,Slot,Names[Slot],Gear->Charges(Slot),P.Scorecard()->GetPlayerId());
+            Next(Render?6:8); break;
+        case 6: case 7:{
+            // Leave 2.1 s for the acquisition caption to clear before
+            // judging the selected icon. No preference is written to disk.
+            if(Frames<5 || S.Elapsed<2.7f || FScreenshotRequest::IsScreenshotRequested()) break;
+            const bool High=Phase==7;
+            if(P.bContrast!=High){P.bContrast=High;Frames=0;break;}
+            if(Gear->DisplaySlot()!=Slot || P.bCleanView || !S.GetWorld()->GetFirstPlayerController()->GetHUD())
+                return TEXT("active HUD");
+            const FString File=FString::Printf(TEXT("%s-%d.png"),Names[Slot],int32(High));
+            FScreenshotRequest::RequestScreenshot(FPaths::ConvertRelativePathToFull(FPaths::ProjectSavedDir()/File),false,false);
+            Next(Phase+1); break;}
+        case 8:
+            if(Render && (Frames<5 || FScreenshotRequest::IsScreenshotRequested())) break;
+            if(Render) P.bContrast=false;
+            if(++Slot==3){Ready=true;break;}
+            Tap(Keys[Slot]); Next(4); break;
+        }
+        return nullptr;
+    }
+};
+
 void Check(AArenaState& S,float Dt)
 {
     static int32 Step=0,Round=0,Checks=0,Total=0;
@@ -66,6 +169,12 @@ void Check(AArenaState& S,float Dt)
     const bool Recovery=FParse::Param(FCommandLine::Get(),TEXT("PackRecovery"));
     static bool Recovered=false;
     const bool Alternate=FParse::Param(FCommandLine::Get(),TEXT("PackAlternate"));
+    static const bool Art=FParse::Param(FCommandLine::Get(),TEXT("PackArt"));
+    static const bool Restart=FParse::Param(FCommandLine::Get(),TEXT("PackRestart"));
+    static const bool Render=FParse::Param(FCommandLine::Get(),TEXT("PackIcons"));
+    static const FString Id=Art?TEXT("GlyphDuel"):TEXT("CrestDuel");
+    static const FString Profile=TEXT("Community_")+Id;
+    static FActions Actions;
     static TWeakObjectPtr<AArenaState> Old;
     auto* World=S.GetWorld();
     auto* PC=World->GetFirstPlayerController();
@@ -75,6 +184,8 @@ void Check(AArenaState& S,float Dt)
         if(Reason){
             UE_LOG(LogTemp,Error,TEXT("PACK failed step=%d run=%d elapsed=%.3f mask=%d page=%d row=%d reason=%s"),Step,Round,
                 S.Elapsed,S.Rules.CatalogMask,P?P->FrontPage:-1,P?P->FrontRow:-1,Reason);
+        }else if(Restart){
+            UE_LOG(LogTemp,Display,TEXT("PACK restart passed id=%s art=1 actions=3 icons=%d"),*Id,Render?6:0);
         }else{
             UE_LOG(LogTemp,Display,TEXT("PACK passed install=1 runs=5 refill=36 restore=511 checks=%d"),Total);
         }
@@ -97,13 +208,21 @@ void Check(AArenaState& S,float Dt)
         if(P->bFrontFocus) Key(EKeys::M,1);
         break;
     case 1:{
+        if(Restart){
+            if(!Art || !P->ModBrowser || !G->LobbyProfile.IsEmpty() || P->ModBrowser->Installed.Num()!=1 ||
+               P->ModBrowser->Installed[0]!=Id || !P->ModBrowser->Inactive.IsEmpty()) return Stop(TEXT("cold profile discovery"));
+            Key(EKeys::Left,4);
+            break;
+        }
+        const FString Path=FPaths::ProjectDir()/TEXT("Mods/Fixtures")/(Id+TEXT(".profile.json"));
         TArray<uint8> Bytes;
         if(!P->ModBrowser || !P->ModBrowser->Installed.IsEmpty() ||
-           !FFileHelper::LoadFileToArray(Bytes,*(FPaths::ProjectDir()/TEXT("Mods/Fixtures/CrestDuel.profile.json")))) return Stop(TEXT("fixture"));
+           !FFileHelper::LoadFileToArray(Bytes,*Path)) return Stop(TEXT("fixture"));
         if(Alternate){
             FString Fixture;
-            if(!Export || !FFileHelper::LoadFileToString(Fixture,*(FPaths::ProjectDir()/TEXT("Mods/Fixtures/CrestDuel.profile.json"))) ||
-                Fixture.ReplaceInline(TEXT("\"burst\""),TEXT("\"orbit\""),ESearchCase::CaseSensitive)!=1)
+            if(!Export || !FFileHelper::LoadFileToString(Fixture,*Path) ||
+                Fixture.ReplaceInline(Art?TEXT("183C7E1818183C00"):TEXT("\"burst\""),
+                    Art?TEXT("183C7E1818183C01"):TEXT("\"orbit\""),ESearchCase::CaseSensitive)!=1)
                 return Stop(TEXT("alternate selection"));
             const FTCHARToUTF8 Payload(*Fixture);
             Bytes.Reset();
@@ -115,14 +234,18 @@ void Check(AArenaState& S,float Dt)
             FFileHelper::BufferToString(Text,Bytes.GetData(),Bytes.Num());
             P->ModBrowser->Fetch(Text.TrimStartAndEnd());
         }
-        if(P->ModBrowser->PendingId!="CrestDuel" || P->ModBrowser->ReviewReady) return Stop(TEXT("review"));
+        if(P->ModBrowser->PendingId!=Id || P->ModBrowser->ReviewReady || (Art && !Reviewed(*P->ModBrowser,Alternate)))
+            return Stop(TEXT("review"));
+        UE_LOG(LogTemp,Display,TEXT("PACK pending id=%s source=%s art=%d"),*Id,Export?TEXT("download"):TEXT("paste"),int32(Art));
         Key(EKeys::Enter,2);break;}
     case 2:
         if(!P->ModBrowser->ReviewReady || !P->ModBrowser->Installed.IsEmpty()) return Stop(TEXT("consent"));
+        if(Art && (P->ModBrowser->Page+1)*16<P->ModBrowser->Details.Num()){Key(EKeys::Right,2);break;}
+        UE_LOG(LogTemp,Display,TEXT("PACK reviewed id=%s pages=%d"),*Id,P->ModBrowser->Page+1);
         Key(EKeys::Down,3);break;
     case 3: Key(EKeys::Enter,4);break;
     case 4:
-        if(P->ModBrowser->Installed.Num()!=1 || P->ModBrowser->Installed[0]!="CrestDuel") return Stop(TEXT("install"));
+        if(P->ModBrowser->Installed.Num()!=1 || P->ModBrowser->Installed[0]!=Id) return Stop(TEXT("install"));
         if(Recovery && !Recovered){
             if(!Export || Alternate || !P->ModBrowser->ReplayCatalogUpdate()) return Stop(TEXT("catalog update"));
             // The selected position now contains the only inactive entry.
@@ -130,9 +253,9 @@ void Check(AArenaState& S,float Dt)
         }
         if(Export){
             FArenaRules Rules;
-            if(!Rules.Load(TEXT("Community_CrestDuel")) || Rules.CatalogMask!=(Alternate?11:7))
+            if(!Rules.Load(Profile) || Rules.CatalogMask!=(!Art && Alternate?11:7) || !Artwork(Rules,Art,Alternate))
                 return Stop(TEXT("managed installation"));
-            UE_LOG(LogTemp,Display,TEXT("PACK export mask=%d"),Rules.CatalogMask);
+            UE_LOG(LogTemp,Display,TEXT("PACK export mask=%d art=%d"),Rules.CatalogMask,int32(Art));
             Step=-1;
             FPlatformMisc::RequestExit(false);
             return;
@@ -153,7 +276,7 @@ void Check(AArenaState& S,float Dt)
         Key(EKeys::Enter,4);break;
     case 5: Key(EKeys::Enter,6);break;
     case 6:
-        if(!S.bLobbyOpen || P->FrontPage || (Round==4?!G->LobbyProfile.IsEmpty():G->LobbyProfile!="CrestDuel"))
+        if(!S.bLobbyOpen || P->FrontPage || (Round==4?!G->LobbyProfile.IsEmpty():G->LobbyProfile!=Id))
             return Stop(TEXT("profile"));
         if(Round==0) P->FrontAction(4,-1); // ordinary 30-frag limit for the 36s refill observation
         Old=&S;
@@ -163,13 +286,23 @@ void Check(AArenaState& S,float Dt)
         const TCHAR* Expected[]={TEXT("DM"),TEXT("DM"),TEXT("TDM"),TEXT("CTF"),TEXT("DM")};
         const bool Base=Round==4;
         if(S.Playlist!=Expected[Round] || S.FreeRun || S.Winner>=0 ||
-           (Base?S.Rules.Title!="FOUNDRY":(S.Rules.Title!="COMMUNITY_CRESTDUEL" || S.Rules.Speed!=950)))
+           (Base?S.Rules.Title!="FOUNDRY":(S.Rules.Title!=Profile.ToUpper() || S.Rules.Speed!=950)) ||
+           !Artwork(S.Rules,Art && !Base,false))
             return Stop(TEXT("mode or effective rules"));
         const auto* Pool=S.FindComponentByClass<UArenaGearPool>();
         if(!Pool || !Pool->VerifyPack(S,*P,Base?511:7,Checks==0)) return Stop(TEXT("pickup pool or inventory"));
+        if(!Checks){
+            if(Base && ArenaSlotArt::Resolve(S).Find(0)) return Stop(TEXT("art leaked into base game"));
+            Actions=FActions();
+        }
         ++Checks; ++Total;
+        if(Art && !Base && (Round || Restart) && !Actions.Ready){
+            if(const auto* Problem=Actions.Tick(S,*P,Render,Round,[&](FKey K){Send(K,true); Held=K;})) return Stop(Problem);
+            return;
+        }
+        if(Restart) return Stop(nullptr);
         if(S.Elapsed<(Round==0?36.f:1.1f)) return;
-        UE_LOG(LogTemp,Display,TEXT("PACK run=%d mode=%s mask=%d elapsed=%.2f checks=%d"),Round,*S.Playlist,S.Rules.CatalogMask,S.Elapsed,Checks);
+        UE_LOG(LogTemp,Display,TEXT("PACK run=%d mode=%s mask=%d elapsed=%.2f checks=%d art=%d"),Round,*S.Playlist,S.Rules.CatalogMask,S.Elapsed,Checks,int32(!S.Rules.CatalogArt.IsEmpty()));
         Checks=0;
         if(Base) return Stop(nullptr);
         Old=&S;
@@ -181,7 +314,7 @@ void Check(AArenaState& S,float Dt)
         Key(EKeys::Enter,9);break;
     case 9:
         if(!P->bFrontFocus || !S.bLobbyOpen) return;
-        if(G->LobbyProfile!="CrestDuel") return Stop(TEXT("lost profile on return"));
+        if(G->LobbyProfile!=Id) return Stop(TEXT("lost profile on return"));
         if(Round==4){Key(EKeys::M,10);break;}
         P->FrontAction(1,1);
         Step=6;break;

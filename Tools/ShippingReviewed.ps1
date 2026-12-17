@@ -5,6 +5,15 @@
 # Receipt and Review come from Get-ArenaReceiptPlan on the approved export.
 # Leaf and Equipment come from the matching community admission login.
 function Get-ShippingCatalogVector {
+    param([switch]$ArtPack)
+    if($ArtPack){
+        return @{
+            Receipt='920d869d2937ba524c8b344f313dae6497a32561af1a43c1dbbe6ed0d02f700e'
+            Review='24499CDFF84D578F2B4A396A623D76F74784B7330B82BC1C406D18D59401BF89'
+            Leaf='f78fc757fe67770d006402629023e5b5d32f6ac9adfbdd6e7f267840d257d385'
+            Equipment='ad428a89f02e61386736879b00ded24b08d425f7317494d3c27f8351d28d9d0d'
+        }
+    }
     @{
         Receipt='a5efff74d07690d0bff0d26d2a63d47f93aa7aacbcd653c04505ea696548d057'
         Review='663EF5248910589D5F511FDBFAAB43D1C0114FC1017A3392550830DBB8E1B456'
@@ -13,17 +22,18 @@ function Get-ShippingCatalogVector {
     }
 }
 
-function Get-ShippingReviewedPlan([string]$Root,[switch]$CatalogPack){
+function Get-ShippingReviewedPlan([string]$Root,[switch]$CatalogPack,[switch]$ArtPack){
     if($CatalogPack){
-        $vector=Get-ShippingCatalogVector
-        $plan=Get-ArenaReceiptPlan CrestDuel $Root
+        $vector=Get-ShippingCatalogVector -ArtPack:$ArtPack
+        $id=if($ArtPack){'GlyphDuel'}else{'CrestDuel'}
+        $plan=Get-ArenaReceiptPlan $id $Root
         $names=@(Get-ChildItem -LiteralPath $Root -Force | ForEach-Object Name | Sort-Object)
         if(!$plan.Foundry -or $plan.Files.Count -ne 2 -or $plan.Items.Count -ne 1 -or
-           ($names -join ',') -cne 'CrestDuel.profile.json,CrestDuel.profile.json.pin' -or
-           $plan.Id -cne 'CrestDuel' -or $plan.Items[0].Version -cne '1.0.0' -or
+           ($names -join ',') -cne "$id.profile.json,$id.profile.json.pin" -or
+           $plan.Id -cne $id -or $plan.Items[0].Version -cne '1.0.0' -or
            $plan.Catalog -cne 'arena@1' -or $plan.CatalogMask -ne 7 -or $plan.CatalogNames -cne 'PULSE, TIDE, NOVA' -or
            $plan.Receipt -cne $vector.Receipt -or $plan.Review -cne $vector.Review){
-            throw 'Expected the two exact CrestDuel files from TestCatalogPack.ps1 -Export'
+            throw "Expected the two exact $id files from TestCatalogPack.ps1 -Export"
         }
         return $plan
     }
@@ -36,7 +46,7 @@ function Get-ShippingReviewedPlan([string]$Root,[switch]$CatalogPack){
     $plan
 }
 
-function Get-ShippingReviewedLogins([string]$Text,[switch]$CatalogPack){
+function Get-ShippingReviewedLogins([string]$Text,[switch]$CatalogPack,[switch]$ArtPack){
     # Known BLAKE3 PeerPin vectors, in effective rules order, not alphabetical
     # Mods browser order. The login pins differ from the install receipts.
     $parents=@(
@@ -52,10 +62,14 @@ function Get-ShippingReviewedLogins([string]$Text,[switch]$CatalogPack){
     $pinCount=2
     if($CatalogPack){
         $parents=''
-        $vector=Get-ShippingCatalogVector
+        $vector=Get-ShippingCatalogVector -ArtPack:$ArtPack
         $leaf=$vector.Leaf
         $chain='foundry@1.0.0 -> community_crestduel@1.0.0 rules=142e5282ca1ad4d4832e32904991ac5d'
         $profile='Community_CrestDuel'
+        if($ArtPack){
+            $profile='Community_GlyphDuel'
+            $chain='foundry@1.0.0 -> community_glyphduel@1.0.0 rules=310685c98136393122dd502a5ad221a8'
+        }
         $packages=1
         $speed=950
         $pinCount=1
@@ -81,7 +95,7 @@ function Get-ShippingReviewedLogins([string]$Text,[switch]$CatalogPack){
             if($CatalogPack){
                 $equipment=[regex]::Matches($line,'\?ArenaEquipment=([^?\s]*)','IgnoreCase')
                 if($equipment.Count -ne 1 -or $equipment[0].Value -cne "?ArenaEquipment=$($vector.Equipment)"){
-                    throw "CrestDuel room $room login $($index+1) has the wrong stock catalog"
+                    throw "$profile room $room login $($index+1) has the wrong stock catalog"
                 }
             }
             $pins=[regex]::Matches($line,'\?(ArenaCommunity|ArenaBases)=([^?\s]*)','IgnoreCase')
@@ -98,8 +112,9 @@ function Get-ShippingReviewedLogins([string]$Text,[switch]$CatalogPack){
 
 function Confirm-ShippingReviewed($Report,[string]$Directory){
     $meta=$Report['reviewed']
-    $catalogPack=$meta -and $meta.profile -ceq 'Community_CrestDuel'
-    $profile=if($catalogPack){'Community_CrestDuel'}else{'Community_ProofTail'}
+    $artPack=$meta -and $meta.profile -ceq 'Community_GlyphDuel'
+    $catalogPack=$artPack -or ($meta -and $meta.profile -ceq 'Community_CrestDuel')
+    $profile=if($catalogPack){$meta.profile}else{'Community_ProofTail'}
     $speed=if($catalogPack){950}else{985}
     $advance=if($catalogPack){550}else{530}
     if(!$meta -or $Report.mode -cne 'DM' -or $Report.arena -cne 'Foundry' -or
@@ -108,7 +123,7 @@ function Confirm-ShippingReviewed($Report,[string]$Directory){
         throw 'Missing reviewed two-seat DM, target override or return to base'
     }
     foreach($seat in 'First','Second'){
-        $plan=Get-ShippingReviewedPlan "$Directory\$seat\Saved\CommunityMods" -CatalogPack:$catalogPack
+        $plan=Get-ShippingReviewedPlan "$Directory\$seat\Saved\CommunityMods" -CatalogPack:$catalogPack -ArtPack:$artPack
         if($catalogPack -and ($meta.catalog -cne $plan.Catalog -or $meta.catalogMask -ne $plan.CatalogMask -or
            $meta.catalogNames -cne $plan.CatalogNames)){throw "Changed $seat catalog selection"}
         if($meta.review -cne $plan.Review -or $meta.receipts -cne $plan.Receipt -or
@@ -128,7 +143,7 @@ function Confirm-ShippingReviewed($Report,[string]$Directory){
         'Second Escape,Second Up,Second Enter (quit)'
     ) -join ','
     if(($Report['keys'] -join ',') -cne $expected){throw 'Unexpected profile selection, room, restoration or solo controls'}
-    $logins=@(Get-ShippingReviewedLogins (Get-Content -LiteralPath "$Directory\Server.log" -Raw) -CatalogPack:$catalogPack)
+    $logins=@(Get-ShippingReviewedLogins (Get-Content -LiteralPath "$Directory\Server.log" -Raw) -CatalogPack:$catalogPack -ArtPack:$artPack)
     if($meta.logins.Count -ne 6){throw 'Expected six saved profile logins'}
     for($i=0;$i -lt 6;$i++){
         $session=$Report.server.sessions[[int][Math]::Floor($i/2)]

@@ -2,6 +2,7 @@
 
 #include "CoreMinimal.h"
 #include "ArenaCommunityPlan.h"
+#include "ArenaSlotArt.h"
 
 // Owned by the front end. Downloading prepares a recipe for review. Only a
 // separate Install call can publish it to this user's community directory.
@@ -17,6 +18,7 @@ struct MODARENA_API FModBrowser : public TSharedFromThis<FModBrowser>
     bool Busy=false,ReviewReady=true;
     TMap<FString,FString> Versions,Previous;
     TArray<FString> Details;
+    TMap<int32,ArenaSlotArt::FRow> ArtReview;
     int32 Page=0;
     bool Updating=false,RollingBack=false;
     void ReviewPrevious(const FString& Id);

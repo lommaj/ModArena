@@ -8,9 +8,14 @@ param(
     [ValidateRange(30,300)][int]$TimeoutSeconds=90,
     [switch]$Inherited,
     [switch]$CatalogPack,
+    [switch]$ArtPack,
     [switch]$Recovery
 )
 $ErrorActionPreference='Stop'
+if($ArtPack){
+    if($Recovery){throw 'Recovery proof requires the original API 2 recipe'}
+    $CatalogPack=$true
+}
 if($Recovery -and !$CatalogPack){throw 'Use -Recovery with -CatalogPack'}
 if($Inherited -and $CatalogPack){throw 'Choose either -Inherited or -CatalogPack'}
 if($Inherited -and !$PSBoundParameters.ContainsKey('Port')){$Port=17892}
@@ -18,7 +23,7 @@ if($CatalogPack -and !$PSBoundParameters.ContainsKey('Port')){$Port=17894}
 $root=Split-Path $PSScriptRoot -Parent
 $editor=(Get-Item -LiteralPath "$EngineRoot\Engine\Binaries\Win64\UnrealEditor-Cmd.exe").FullName
 $binary="$root\Binaries\Win64\UnrealEditor-ModArena.dll"
-$offerId=if($CatalogPack){'CrestDuel'}else{'Drift'}
+$offerId=if($ArtPack){'GlyphDuel'}elseif($CatalogPack){'CrestDuel'}else{'Drift'}
 $fixture="$root\Mods\Fixtures\$offerId.profile.json"
 $base="$root\Mods\Foundry.ini"
 $report=[ordered]@{result='incomplete';host="127.0.0.1:$Port";module=(Get-FileHash -LiteralPath $binary).Hash
@@ -33,11 +38,14 @@ if($recipe.id -cne $offerId -or $recipe.version -cne '1.0.0' -or $recipe.depende
 }
 if($CatalogPack){
     . "$PSScriptRoot\CommunityHost.ps1"
-    if($recipe.api -ne 2 -or $recipe.catalog.version -cne 'arena@1' -or
-       ($recipe.catalog.actions -join ',') -cne 'pulse,fan,burst'){throw 'Unexpected CrestDuel catalog'}
-    $report.chain='foundry@1.0.0 -> community_crestduel@1.0.0'
+    if($recipe.api -ne (2+[int]$ArtPack.IsPresent) -or $recipe.catalog.version -cne 'arena@1' -or
+       ($recipe.catalog.actions -join ',') -cne 'pulse,fan,burst'){throw "Unexpected $offerId catalog"}
+    $report.chain="foundry@1.0.0 -> community_$($offerId.ToLowerInvariant())@1.0.0"
     $canonical=@('[Arena]','AirAccel=1.4','BotDelay=2.2','Fov=106','Friction=6','Goal=10','Gravity=2.05',
         'GroundAccel=11','JumpSpeed=690','Speed=950','Spray=2.25','CatalogMask=7','') -join [char]10
+    if($ArtPack){
+        $canonical+="CatalogArt=Beacon:59D9DA:183C7E1818183C00|Swell:89ACFF:000E1F393163FE7C|Flare:FFB862:18245A3C3C5A2418`n"
+    }
     $report.expectedRules=[Convert]::ToHexString([Security.Cryptography.MD5]::HashData([Text.Encoding]::ASCII.GetBytes($canonical))).ToLowerInvariant()
 }elseif($Inherited){
     # Every peer has exactly the same leaf. Glide contributes AirAccel and
@@ -72,17 +80,17 @@ function Get-AdmissionPack([switch]$Alternate){
     # Exports exercise the actual review UI. Reuse the host receipt reader
     # and freeze just the initial recipe and matching receipt in memory.
     $recoverStock=$Recovery -and !$Alternate
-    $exports=@(& "$PSScriptRoot\TestCatalogPack.ps1" -EngineRoot $EngineRoot -Export -Alternate:$Alternate -Recovery:$recoverStock)
+    $exports=@(& "$PSScriptRoot\TestCatalogPack.ps1" -EngineRoot $EngineRoot -Export -Alternate:$Alternate -Recovery:$recoverStock -ArtPack:$ArtPack)
     if($exports.Count -ne 1 -or $exports[0] -isnot [string]){throw 'Expected one reviewed export directory'}
-    $plan=Get-ArenaReceiptPlan CrestDuel $exports[0]
-    $mask=if($Alternate){11}else{7}
-    $expected=if($Alternate){$body.Replace('"burst"','"orbit"')}else{$body}
+    $plan=Get-ArenaReceiptPlan $offerId $exports[0]
+    $mask=if($Alternate -and !$ArtPack){11}else{7}
+    $expected=if($ArtPack -and $Alternate){$body.Replace('183C7E1818183C00','183C7E1818183C01')}elseif($Alternate){$body.Replace('"burst"','"orbit"')}else{$body}
     $files=$plan.Files
     if(!$plan.Foundry -or $plan.Catalog -cne 'arena@1' -or $plan.CatalogMask -ne $mask -or
        $files.Count -ne (2+[int]$recoverStock) -or ($recoverStock -and !$files.ContainsKey('CrestDuel.profile.json.b')) -or
-       !$files.ContainsKey('CrestDuel.profile.json') -or !$files.ContainsKey('CrestDuel.profile.json.pin') -or
-       [Text.Encoding]::UTF8.GetString($files['CrestDuel.profile.json']) -cne $expected){
-        throw "Unexpected reviewed CrestDuel export for mask $mask"
+       !$files.ContainsKey("$offerId.profile.json") -or !$files.ContainsKey("$offerId.profile.json.pin") -or
+       [Text.Encoding]::UTF8.GetString($files["$offerId.profile.json"]) -cne $expected){
+        throw "Unexpected reviewed $offerId export for mask $mask"
     }
     return $plan
 }
@@ -269,7 +277,7 @@ function Test-CommunityRoom([string]$Name,[string]$Profile,[string]$Install,[Sys
             $record.mask=if($variant -ne 'Missing'){$packs[$variant].CatalogMask}
             if(($client.Hash -ceq $server.Hash) -ne ($variant -eq 'Stock') -or
                ($client.PinHash -ceq $server.PinHash) -ne ($variant -eq 'Stock')){
-                throw "Unexpected CrestDuel recipe or pin on $case"
+                throw "Unexpected $offerId recipe or pin on $case"
             }
         }
         $report.cases+=$record
@@ -293,7 +301,11 @@ try{
         $report.recovery=[bool]$Recovery
         $packs=@{Stock=Get-AdmissionPack;Other=Get-AdmissionPack -Alternate}
         if($packs.Stock.Receipt -ceq $packs.Other.Receipt){throw 'Expected different catalog receipts'}
-        Test-CommunityRoom CrestHost Community_CrestDuel Stock ([ordered]@{Missing='Missing';WrongSelection='Other';Matching='Stock'})
+        if($ArtPack){
+            Test-CommunityRoom GlyphHost Community_GlyphDuel Stock ([ordered]@{Missing='Missing';WrongPixel='Other';Matching='Stock'})
+        }else{
+            Test-CommunityRoom CrestHost Community_CrestDuel Stock ([ordered]@{Missing='Missing';WrongSelection='Other';Matching='Stock'})
+        }
         $missing,$wrong,$stock=$report.cases
         if($missing.offer -or !$wrong.offer -or !$stock.offer -or $wrong.offer -ceq $stock.offer){
             throw 'Expected distinct login pins for two selections at the same recipe version'
@@ -323,7 +335,7 @@ try{
 }
 if($report.result -ne 'passed'){throw "Cleanup failed. See $dir"}
 if($CatalogPack){
-    Write-Output "PASS CrestDuel reviewed catalog, missing, different selection and matching admission. See $dir\report.json"
+    Write-Output "PASS $offerId reviewed catalog, missing, changed catalog and matching admission. See $dir\report.json"
 }elseif($Inherited){
     Write-Output "PASS Drift inherited rules, missing Glide, changed Glide author and matching chain. See $dir\report.json"
 }else{

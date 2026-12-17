@@ -34,6 +34,71 @@ function Read-ArenaHostFile([string]$Path,[int]$Limit){
     }finally{$stream.Dispose()}
 }
 
+function Test-ArenaArtSource([string]$Project,[switch]$Pinned){
+    $dir=Join-Path $Project 'Source\ModArena'
+    $browser=Join-Path $dir 'ArenaModBrowser.cpp'
+    if(![IO.File]::Exists("$dir\ArenaSlotArt.h") -or ![IO.File]::Exists($browser) -or
+       ![IO.File]::ReadAllText($browser).Contains('ModArena.catalog.v3')){return $false}
+    if($Pinned){
+        $manifest=[IO.File]::ReadAllLines("$Project\inputs.txt")
+        foreach($path in 'Source\ModArena\ArenaModBrowser.cpp','Source\ModArena\ArenaSlotArt.h'){
+            if("$((Get-FileHash -LiteralPath "$Project\$path").Hash) $path" -cnotin $manifest){return $false}
+        }
+    }
+    return $true
+}
+
+function Assert-ArenaArtImage($Config){
+    if($Config.Labels.'io.modarena.art' -cne 'glyphs-v1' -or 'MODARENA_ART=glyphs-v1' -cnotin $Config.Env){
+        throw 'The selected server image lacks API 3 artwork support.'
+    }
+}
+
+function Get-ArenaCatalogArt($Recipe,[string]$Raw,[string[]]$Stock){
+    $selection=$Recipe.catalog
+    if($selection.art -isnot [array] -or $selection.art.Count -ne $Stock.Count -or
+       'art' -cnotin $selection.PSObject.Properties.Name){throw 'Expected one art row per selected action.'}
+    foreach($key in 'api','id','version','author','rights','dependencies','rules','catalog'){
+        if($key -cnotin $Recipe.PSObject.Properties.Name){throw 'Unexpected API 3 root keys.'}
+    }
+    # ConvertFrom-Json collapses duplicate members. Count original field tokens
+    # against the closed schema, consuming escaped strings (including rights).
+    $expected=8+3+3*$Stock.Count+2*$Recipe.dependencies.Count+@($Recipe.rules.PSObject.Properties).Count
+    $fields=0
+    foreach($token in [regex]::Matches($Raw,'"(?:[^"\\]|\\.)*"\s*(:)?')){
+        if($token.Groups[1].Success){++$fields}
+    }
+    if($fields -ne $expected -or $Raw.Trim()[0] -ne '{'){throw 'Unexpected or duplicate API 3 members.'}
+    $names=@{}
+    $icons=@{}
+    $ones=@(0,1,1,2,1,2,2,3,1,2,2,3,2,3,3,4)
+    for($i=0;$i -lt $Stock.Count;++$i){
+        $row=$selection.art[$i]
+        if($row -isnot [pscustomobject] -or @($row.PSObject.Properties).Count -ne 3 -or
+           'name' -cnotin $row.PSObject.Properties.Name -or 'rgb' -cnotin $row.PSObject.Properties.Name -or
+           'icon' -cnotin $row.PSObject.Properties.Name){throw 'Expected only name, rgb and icon in each art row.'}
+        if($row.name -isnot [string] -or $row.name -cnotmatch '\A[A-Z][a-z]{2,9}\z' -or $names.ContainsKey($row.name)){
+            throw 'Each art name must be distinct, capitalized and 3 to 10 ASCII letters.'
+        }
+        if($row.rgb -isnot [string] -or $row.rgb -cnotmatch '\A[0-9A-F]{6}\z'){
+            throw 'Expected six uppercase RGB hex digits.'
+        }
+        $r=[Convert]::ToInt32($row.rgb.Substring(0,2),16)
+        $g=[Convert]::ToInt32($row.rgb.Substring(2,2),16)
+        $b=[Convert]::ToInt32($row.rgb.Substring(4,2),16)
+        if([Math]::Max($r,[Math]::Max($g,$b)) -lt 160 -or ($r+$g+$b) -lt 340){throw 'Art color is too dark.'}
+        if($row.icon -isnot [string] -or $row.icon -cnotmatch '\A[0-9A-F]{16}\z' -or $icons.ContainsKey($row.icon)){
+            throw 'Each icon must be distinct with sixteen uppercase hex digits.'
+        }
+        $lit=0
+        foreach($digit in $row.icon.ToCharArray()){$lit+=$ones[[Convert]::ToInt32([string]$digit,16)]}
+        if($lit -lt 8 -or $lit -gt 48){throw 'Each 8x8 icon must have 8 to 48 set bits.'}
+        $names[$row.name]=$true
+        $icons[$row.icon]=$true
+        [pscustomobject]@{Stock=$Stock[$i];Action=$selection.actions[$i];Name=$row.name;Rgb=$row.rgb;Icon=$row.icon}
+    }
+}
+
 function Get-ArenaReceiptPlan([string]$CommunityId,[string]$Root=(Get-ArenaCommunityRoot)){
     Assert-ArenaHostId $CommunityId
     Assert-ArenaHostDirectory $Root
@@ -45,6 +110,7 @@ function Get-ArenaReceiptPlan([string]$CommunityId,[string]$Root=(Get-ArenaCommu
     $catalog=''
     $catalogMask=0
     $catalogNames=@()
+    $catalogArt=@()
     $versionPattern='\A(?:0|[1-9][0-9]{0,5})(?:\.(?:0|[1-9][0-9]{0,5})){2}\z'
     while($true){
         Assert-ArenaHostId $id
@@ -82,17 +148,17 @@ function Get-ArenaReceiptPlan([string]$CommunityId,[string]$Root=(Get-ArenaCommu
         }
         if($active.Serial){$files[$name+$active.Slot]=$active.Bytes}
         try{$recipe=ConvertFrom-Json -InputObject $active.Text -ErrorAction Stop}catch{throw "Invalid recipe for $id."}
-        if($recipe.api -isnot [ValueType] -or $recipe.api -is [bool] -or $recipe.api -notin 1,2 -or
+        if($recipe.api -isnot [ValueType] -or $recipe.api -is [bool] -or $recipe.api -notin 1,2,3 -or
            $recipe.id -isnot [string] -or $recipe.id -ne $id -or
            $recipe.version -isnot [string] -or $recipe.version -cnotmatch $versionPattern -or
            $recipe.dependencies -isnot [array] -or $recipe.dependencies.Count -gt 1 -or
-           $recipe.rules -isnot [pscustomobject] -or @($recipe.PSObject.Properties).Count -ne (6+$recipe.api)){
-            throw "Invalid API 1 or 2 recipe for $id."
+           $recipe.rules -isnot [pscustomobject] -or @($recipe.PSObject.Properties).Count -ne (7+[int]($recipe.api -ge 2))){
+            throw "Invalid API 1, 2 or 3 recipe for $id."
         }
-        if($recipe.api -eq 2){
+        if($recipe.api -ge 2){
             if($required){throw 'Only the final profile can select an arena catalog.'}
             $selection=$recipe.catalog
-            if($selection -isnot [pscustomobject] -or @($selection.PSObject.Properties).Count -ne 2 -or
+            if($selection -isnot [pscustomobject] -or @($selection.PSObject.Properties).Count -ne $recipe.api -or
                'catalog' -cnotin $recipe.PSObject.Properties.Name -or 'version' -cnotin $selection.PSObject.Properties.Name -or
                'actions' -cnotin $selection.PSObject.Properties.Name -or $selection.version -isnot [string] -or
                $selection.version -cne 'arena@1' -or $selection.actions -isnot [array] -or
@@ -112,6 +178,9 @@ function Get-ArenaReceiptPlan([string]$CommunityId,[string]$Root=(Get-ArenaCommu
                 $catalogMask=$catalogMask -bor (1 -shl $slot)
                 $catalogNames+=$labels[$slot]
                 $previous=$slot
+            }
+            if($recipe.api -eq 3){
+                $catalogArt=@(Get-ArenaCatalogArt $recipe $active.Text $catalogNames)
             }
         }
         Assert-ArenaHostId $recipe.id
@@ -152,7 +221,7 @@ function Get-ArenaReceiptPlan([string]$CommunityId,[string]$Root=(Get-ArenaCommu
         $stamp=[BitConverter]::ToString($hash.ComputeHash([Text.Encoding]::UTF8.GetBytes(($digests -join '|')))).Replace('-','')
         [pscustomobject]@{Id=$items[-1].Id;Items=$items;Foundry=($id -eq 'Foundry');Files=$files;
             Receipt=($items.Receipt -join ',');Review=$stamp;
-            Catalog=$catalog;CatalogMask=$catalogMask;CatalogNames=($catalogNames -join ', ')}
+            Catalog=$catalog;CatalogMask=$catalogMask;CatalogNames=($catalogNames -join ', ');CatalogArt=$catalogArt}
     }finally{$hash.Dispose()}
 }
 
@@ -165,7 +234,7 @@ function New-ArenaHostStage([string]$CommunityId,[string]$Root,[string]$Receipt,
     $folder=Join-Path $temp ('ModArenaHost-'+[guid]::NewGuid().ToString('N'))
     New-Item -ItemType Directory -Path $folder -ErrorAction Stop | Out-Null
     $stage=[pscustomobject]@{Path=$folder;Names=@($plan.Files.Keys);Id=$plan.Id;
-        Catalog=$plan.Catalog;CatalogMask=$plan.CatalogMask;CatalogNames=$plan.CatalogNames}
+        Catalog=$plan.Catalog;CatalogMask=$plan.CatalogMask;CatalogNames=$plan.CatalogNames;CatalogArt=$plan.CatalogArt}
     try{
         foreach($key in $stage.Names){
             $stream=[IO.File]::Open((Join-Path $folder $key),'CreateNew','Write','None')

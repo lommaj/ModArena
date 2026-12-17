@@ -166,10 +166,12 @@ $url=if($shipping){''}else{' "/Engine/Maps/Entry?game=/Script/ModArena.'+$entrie
 $launcher4K='start "" "%~dp0Archive\Windows\ModArena.exe"'+$url+' -windowed -ResX=3840 -ResY=2160 -NoSplash'
 @('@echo off',($launcher4K+$localOptions)) | Set-Content -LiteralPath "$job\Play ModArena 4K.cmd" -Encoding ascii
 # Keep this optional example outside the live Mods and user settings folders.
-$example="$job\Project\Mods\Fixtures\CrestDuel.profile.json"
-if($shipping -and (Test-Path -LiteralPath $example -PathType Leaf)){
-    $examples=New-Item -ItemType Directory -Force "$windows\Examples"
-    Copy-Item -LiteralPath $example -Destination "$($examples.FullName)\CrestDuel.json" -Force
+foreach($name in 'CrestDuel','GlyphDuel'){
+    $example="$job\Project\Mods\Fixtures\$name.profile.json"
+    if($shipping -and (Test-Path -LiteralPath $example -PathType Leaf)){
+        $examples=New-Item -ItemType Directory -Force "$windows\Examples"
+        Copy-Item -LiteralPath $example -Destination "$($examples.FullName)\$name.json" -Force
+    }
 }
 Get-ChildItem -LiteralPath $windows -File -Recurse | Sort-Object FullName | ForEach-Object {
     "$((Get-FileHash -LiteralPath $_.FullName).Hash) $([io.path]::GetRelativePath($job,$_.FullName))"

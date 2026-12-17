@@ -85,6 +85,15 @@ if(!$Local){
             $plan=Get-ArenaReceiptPlan (Read-Host 'Installed community profile ID from Mods').Trim() $recipes
             if($plan.CatalogMask){
                 Write-Host "Equipment from the built-in catalog ($($plan.Catalog)): $($plan.CatalogNames)" -ForegroundColor Yellow
+                if($plan.CatalogArt.Count){
+                    if(!(Test-ArenaArtSource "$($release.PackageRoot)\Project")){
+                        throw 'This release lacks API 3 artwork support. Use a compatible pair or a profile without artwork.'
+                    }
+                    Write-Host 'Equipment labels, colors and 8x8 icons in action order'
+                    foreach($art in $plan.CatalogArt){
+                        Write-Host "  $($art.Stock) ($($art.Action))  /  $($art.Name)  /  #$($art.Rgb)  /  $($art.Icon)"
+                    }
+                }
             }else{
                 Write-Host 'Numeric rules only.'
             }

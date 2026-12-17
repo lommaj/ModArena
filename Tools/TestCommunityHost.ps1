@@ -43,6 +43,13 @@ function Get-FixtureMenu([string]$Mode,[string]$Answer,[string]$Reply='Community
     if($Profile -eq 'CrestDuel' -and ($messages -join ' ') -cnotlike '*arena@1*PULSE, TIDE, NOVA*'){
         throw 'Catalog review omitted selected equipment.'
     }
+    if($Profile -eq 'GlyphDuel'){
+        $expected=@('PULSE (pulse)  /  Beacon  /  #59D9DA  /  183C7E1818183C00',
+                    'TIDE (fan)  /  Swell  /  #89ACFF  /  000E1F393163FE7C',
+                    'NOVA (burst)  /  Flare  /  #FFB862  /  18245A3C3C5A2418')
+        $shown=@($messages|Where-Object {$_ -match '  /  #'}|ForEach-Object {$_.Trim()})
+        if(($shown -join '|') -cne ($expected -join '|')){throw 'Host review omitted or misordered artwork.'}
+    }
     return $settings
 }
 Add-TestRecipe Glide Foundry
@@ -65,8 +72,8 @@ foreach($mode in 'DM','TDM','CTF'){
 Confirm-Refusal {Get-FixtureMenu DM 'no'} 'canceled'
 # Wire format only. The fake digest intentionally stays constant for the
 # replacement test, to catch a launcher that trusts it instead of the bytes.
-function Set-TestCatalog([string]$Raw){
-    $path="$mods\CrestDuel.profile.json"
+function Set-TestCatalog([string]$Raw,[string]$Id='CrestDuel'){
+    $path="$mods\$Id.profile.json"
     [IO.File]::WriteAllText($path,$Raw)
     $record=(('0'*64),0,'local',('f'*64),$Raw) -join [char]10
     [IO.File]::WriteAllText($path+'.pin',$record)
@@ -120,6 +127,104 @@ Set-TestCatalog ($example.Replace('"actions":','"path":"test","actions":'))
 Confirm-Refusal {Get-ArenaReceiptPlan CrestDuel $mods} 'arena@1'
 Set-TestCatalog $example
 if((Get-ArenaReceiptPlan Drift $mods).Review -cne $preview.Review){throw 'API 2 changed unrelated API 1 review.'}
+
+# API 3 preserves the same gameplay catalog and reviewed byte contract.
+$glyph=[IO.File]::ReadAllText((Join-Path (Split-Path $PSScriptRoot -Parent) 'Mods\Fixtures\GlyphDuel.profile.json'))
+Set-TestCatalog $glyph GlyphDuel
+$artPlan=Get-ArenaReceiptPlan GlyphDuel $mods
+if($preview.CatalogArt.Count -or $catalogPlan.CatalogArt.Count -or !$artPlan.Foundry -or
+   $artPlan.Catalog -cne 'arena@1' -or $artPlan.CatalogMask -ne 7 -or $artPlan.CatalogArt.Count -ne 3 -or
+   $artPlan.CatalogNames -cne $catalogPlan.CatalogNames -or $artPlan.Receipt -cne ('f'*64)){
+    throw 'Artwork changed the stock action set or existing profiles.'
+}
+Confirm-Refusal {Get-FixtureMenu DM YES -Profile GlyphDuel} 'lacks API 3'
+[IO.File]::WriteAllText($guard,'-ArenaHostReceipt= ModArena.catalog.v3')
+Confirm-Refusal {Get-FixtureMenu DM YES -Profile GlyphDuel} 'lacks API 3'
+$artHeader="$fixture\Project\Source\ModArena\ArenaSlotArt.h"
+[IO.File]::WriteAllText($artHeader,'fixture')
+$artInputs=@("$((Get-FileHash $guard).Hash) Source\ModArena\ArenaModBrowser.cpp",
+             "$((Get-FileHash $artHeader).Hash) Source\ModArena\ArenaSlotArt.h")
+[IO.File]::WriteAllLines("$fixture\Project\inputs.txt",[string[]]$artInputs)
+if(!(Test-ArenaArtSource "$fixture\Project" -Pinned)){throw 'Compatible artwork pair rejected.'}
+foreach($file in $artHeader,$guard){
+    $savedText=[IO.File]::ReadAllText($file)
+    [IO.File]::AppendAllText($file,'changed')
+    if(Test-ArenaArtSource "$fixture\Project" -Pinned){throw 'Unpinned API 3 snapshot accepted.'}
+    [IO.File]::WriteAllText($file,$savedText)
+}
+$config=@{Labels=@{'io.modarena.art'='glyphs-v1'};Env=@('MODARENA_ART=glyphs-v1')}
+Assert-ArenaArtImage $config
+Confirm-Refusal {Assert-ArenaArtImage @{Labels=@{};Env=$config.Env}} 'lacks API 3'
+Confirm-Refusal {Assert-ArenaArtImage @{Labels=$config.Labels;Env=@('MODARENA_ART=none')}} 'lacks API 3'
+foreach($mode in 'DM','TDM','CTF'){
+    $job=Get-FixtureMenu $mode YES -Profile GlyphDuel
+    if($job.CommunityId -cne 'GlyphDuel' -or $job.HostReceipt -cne $artPlan.Receipt -or
+       $job.HostReview -cne $artPlan.Review -or ($job|ConvertTo-Json) -match 'Beacon|59D9DA|183C7E1818183C00'){
+        throw 'The artwork approval must pass only the ID and exact review pins.'
+    }
+}
+Confirm-Refusal {Get-FixtureMenu DM no -Profile GlyphDuel} 'canceled'
+$artStage=New-ArenaHostStage GlyphDuel $mods $artPlan.Receipt $artPlan.Review
+try{
+    if($artStage.CatalogMask -ne 7 -or ($artStage.CatalogArt.Name -join ',') -cne 'Beacon,Swell,Flare' -or
+       (Compare-Object @('GlyphDuel.profile.json','GlyphDuel.profile.json.pin') $artStage.Names)){
+        throw 'Wrong artwork stage.'
+    }
+    foreach($change in @($glyph.Replace('Beacon','Signal'),$glyph.Replace('59D9DA','FFFFFF'),
+                         $glyph.Replace('183C7E1818183C00','183C7EFF7E3C1800'))){
+        Set-TestCatalog $change GlyphDuel
+        Confirm-Refusal {New-ArenaHostStage GlyphDuel $mods $artPlan.Receipt $artPlan.Review} 'files changed'
+        if((Get-ArenaReceiptPlan GlyphDuel $artStage.Path).Review -cne $artPlan.Review){throw 'Frozen artwork mutated.'}
+    }
+}finally{Remove-ArenaHostStage $artStage}
+if([IO.Directory]::Exists($artStage.Path)){throw 'Artwork cleanup failed.'}
+function Confirm-ArtRefusal([string]$Raw,[string]$ErrorPart){
+    Set-TestCatalog $Raw GlyphDuel
+    Confirm-Refusal {Get-ArenaReceiptPlan GlyphDuel $mods} $ErrorPart
+}
+foreach($name in 'Ab','Abcdefghijk','beacon','BeaCon','ABc','Glyph2','Swell','A b'){
+    Confirm-ArtRefusal ($glyph.Replace('Beacon',$name)) 'art name'
+}
+foreach($color in 'A0A0A','59d9da','GG1122','FFB86200'){
+    Confirm-ArtRefusal ($glyph.Replace('59D9DA',$color)) 'RGB hex'
+}
+foreach($color in '9F9F9F','A05A59'){
+    Confirm-ArtRefusal ($glyph.Replace('59D9DA',$color)) 'too dark'
+}
+foreach($icon in '183c7e1818183c00','123','000E1F393163FE7C','000E1F393163FE7Z'){
+    Confirm-ArtRefusal ($glyph.Replace('183C7E1818183C00',$icon)) 'sixteen uppercase'
+}
+foreach($icon in '000000000000007F','FFFFFFFFFFFF0001'){
+    Confirm-ArtRefusal ($glyph.Replace('183C7E1818183C00',$icon)) '8 to 48'
+}
+Confirm-ArtRefusal ($glyph.Replace('"icon":','"icon":"FFFFFFFFFFFF0000","icon":')) 'duplicate'
+Confirm-ArtRefusal ($glyph.Replace('"name":','"Name":')) 'only name'
+Confirm-ArtRefusal ($glyph.Replace('"rgb":','"path":"anything","rgb":')) 'members'
+Confirm-ArtRefusal ($glyph.Replace('"rules":','"anything":1,"rules":')) 'recipe'
+Confirm-ArtRefusal ($glyph.Replace('"art":','"extra":1,"art":')) 'arena@1'
+Confirm-ArtRefusal ($glyph.Replace('"fan"','"orbit"')) 'stock actions'
+Confirm-ArtRefusal ($glyph.Replace('"api": 3','"api": 2')) 'arena@1'
+Confirm-ArtRefusal ($example.Replace('CrestDuel','GlyphDuel').Replace('"api": 2','"api": 3')) 'arena@1'
+$edited=ConvertFrom-Json -InputObject $glyph
+$edited.catalog.art=@($edited.catalog.art[0],$edited.catalog.art[1])
+Confirm-ArtRefusal ($edited|ConvertTo-Json -Depth 6) 'one art row'
+$edited.catalog.actions=@('pulse','field')
+$edited.catalog.art[0].name='Abc'
+$edited.catalog.art[1].name='Abcdefghij'
+$edited.catalog.art[0].icon='00000000000000FF'
+$edited.catalog.art[1].icon='FFFFFFFFFFFF0000'
+$edited.catalog.art[0].rgb='A05A5A'
+$edited.dependencies=@(@{id='Glide';version='1.0.0'})
+$edited.rights='Use "as is", with "credit": please.'
+Set-TestCatalog ($edited|ConvertTo-Json -Depth 6) GlyphDuel
+$sparse=Get-ArenaReceiptPlan GlyphDuel $mods
+if($sparse.CatalogMask -ne 257 -or $sparse.CatalogArt[1].Stock -cne 'ECLIPSE' -or
+   $sparse.Receipt -cne (('a'*64)+','+('f'*64))){throw 'Sparse slot, numeric parent or art thresholds failed.'}
+Set-TestCatalog $glyph GlyphDuel
+Add-TestRecipe ArtChild GlyphDuel
+Confirm-Refusal {Get-ArenaReceiptPlan ArtChild $mods} 'Only the final'
+if((Get-ArenaReceiptPlan CrestDuel $mods).Review -cne $catalogPlan.Review -or
+   (Get-ArenaReceiptPlan Drift $mods).Review -cne $preview.Review){throw 'API 3 changed older reviews.'}
 [IO.File]::WriteAllText($guard,'previous release')
 Confirm-Refusal {Get-FixtureMenu DM 'yes'} 'Unknown profile'
 $stage=New-ArenaHostStage Drift $mods $pin $preview.Review
@@ -184,4 +289,4 @@ Confirm-Refusal {& $tool -Step Play -CommunityId Drift -HostReceipt $pin} 'paire
 Confirm-Refusal {& $tool -Step Play -ImageTag qa-fixture -Mode SALTRUN -CommunityId Drift -HostReceipt $pin} 'paired Play'
 Confirm-Refusal {& $tool -Step Play -ImageTag qa-fixture -CommunityId Drift -HostReceipt 'ABC'} 'reviewed community receipt'
 Confirm-Refusal {& $tool -Step Play -ImageTag player-0123456789ab -CommunityId Drift -HostReceipt $pin -CommunityRoot $mods} 'isolated QA'
-"PASS host prompts, API 1 and arena@1 catalog reviews, frozen managed receipts, approval, rollback, four-level plans, staging isolation, cleanup and refusal cases. $fixture"
+"PASS host prompts, API 1, 2 and 3 reviews, artwork limits and disclosure, frozen managed receipts, approval, rollback, four-level plans, staging isolation, cleanup and refusal cases. $fixture"

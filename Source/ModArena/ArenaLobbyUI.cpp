@@ -785,7 +785,15 @@ void AArenaHUD::DrawLobby(AArenaRunner* H,const AArenaState* S)
             Text(B.PendingId,810,126,39,513,White);
             for(int I=0;I<16;++I){
                 const int Index=16*B.Page+I;
-                if(B.Details.IsValidIndex(Index)) Text(B.Details[Index],810,182+I*32,19,514,White);
+                if(!B.Details.IsValidIndex(Index)) continue;
+                const auto* Icon=B.ArtReview.Find(Index);
+                const float Line=182+I*32;
+                Text(B.Details[Index],810,Line,19,Icon?468:514,White);
+                if(Icon){
+                    for(int Y=0;Y<8;++Y) for(int X=0;X<8;++X){
+                        if(Icon->Pixel(X,Y)) Box(1296+X*3,Line-12+Y*3,3,3,High?Mint:Icon->Tint);
+                    }
+                }
             }
             if(B.Recovering){
                 Text(TEXT("The current files stay in place until you approve."),88,390,20,620,White);
@@ -793,7 +801,8 @@ void AArenaHUD::DrawLobby(AArenaRunner* H,const AArenaState* S)
                 Text(TEXT("Select the repaired profile separately to play."),88,462,19,620,Muted);
             }
             Status(H->FrontNotice);
-            Text(TEXT("Rules and built-in items. No executable code."),810,724,18,514,Mint);
+            Text(B.ArtReview.IsEmpty()?TEXT("Rules and built-in items. No executable code."):
+                TEXT("HUD icons and stock actions. No executable code."),810,724,18,514,Mint);
             Text(B.ReviewReady?TEXT("LEFT / RIGHT   Review pages       ESC   Cancel"):TEXT("ENTER   Review changes       ESC   Cancel"),
                 88,734,17,619,Muted);
             return;
