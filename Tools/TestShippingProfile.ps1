@@ -1,7 +1,7 @@
 #requires -Version 7.4
 # Keyboard-only Shipping profile and controls journey. Both launches share one fresh -UserDir.
 [CmdletBinding()]
-param([Parameter(Mandatory)][string]$PackageRoot)
+param([Parameter(Mandatory)][string]$PackageRoot,[switch]$Reticle)
 $ErrorActionPreference='Stop'
 . "$PSScriptRoot\ShippingWindow.ps1"
 
@@ -38,6 +38,23 @@ function Assert-EquipmentMotion($Proof,$Client,[string]$Phase,[bool]$Expected){
     })
     if($values.Count -ne 1 -or $values[0] -ne $Expected){throw "Unexpected equipment setting at $Phase"}
     $Proof.Report.motion+=[ordered]@{phase=$Phase;stable=$values[0]}
+}
+
+function Assert-ShippingReticle($Proof,$Client,[string]$Phase,[bool]$Expected){
+    $settings=Join-Path $Client.Dir 'Saved\Config\Windows\GameUserSettings.ini'
+    $fields=@{}
+    $inView=$false
+    foreach($line in Get-Content -LiteralPath $settings){
+        $text=$line.Trim()
+        if($text -match '^\[.*\]$'){$inView=$text -eq '[ModArena.View]'}
+        elseif($inView -and $text -match '^(ContrastReticle|Contrast)\s*=\s*(True|False)$'){
+            $fields.Add($Matches[1],[bool]::Parse($Matches[2]))
+        }
+    }
+    if($fields.Count -ne 2 -or $fields.Contrast -or $fields.ContrastReticle -ne $Expected){
+        throw "Unexpected reticle or HUD contrast at $Phase"
+    }
+    $Proof.Report.reticle+=[ordered]@{phase=$Phase;high=$fields.ContrastReticle;hud=$fields.Contrast}
 }
 
 function Read-ShippingIdentity([string]$Settings){
@@ -108,6 +125,7 @@ $proof=New-ShippingProof $PackageRoot Profile
 $proof.Report.checks=@()
 $proof.Report.controls=@()
 $proof.Report.motion=@()
+if($Reticle){$proof.Report.reticle=@()}
 try{
     $first=Start-ShippingClient $proof Player
     $ini=Join-Path $first.Dir 'Saved\Config\Windows\GameUserSettings.ini'
@@ -131,6 +149,12 @@ try{
     # Wrap past Back and Controls. Enable stable motion and then capture 1 for Forward.
     Send-ShippingKeys $proof $first Up,Up,Up,Enter
     Assert-EquipmentMotion $proof $first Enabled $true
+    if($Reticle){
+        Assert-ShippingReticle $proof $first Standard $false
+        Send-ShippingKeys $proof $first Up,Enter,Down
+        Assert-ShippingReticle $proof $first Enabled $true
+        Assert-EquipmentMotion $proof $first AfterReticle $true
+    }
     Send-ShippingKeys $proof $first Down,Enter,Enter
     Send-ShippingBinding $proof $first 1
     Assert-ShippingBindings $proof $first Unapplied Fresh
@@ -159,6 +183,12 @@ try{
     Assert-EquipmentMotion $proof $second Reloaded $true
     Send-ShippingKeys $proof $second Up,Up,Up,Enter
     Assert-EquipmentMotion $proof $second Dynamic $false
+    if($Reticle){
+        Assert-ShippingReticle $proof $second Reloaded $true
+        Send-ShippingKeys $proof $second Up,Enter,Down
+        Assert-ShippingReticle $proof $second Restored $false
+        Assert-EquipmentMotion $proof $second AfterReticle $false
+    }
     Send-ShippingKeys $proof $second Down,Enter,Up,Up,Enter
     Assert-ShippingBindings $proof $second DraftDefaults One
     Send-ShippingKeys $proof $second Escape
@@ -180,6 +210,7 @@ try{
     Exit-ShippingSetup $proof $second
     Assert-ShippingIdentity $proof $second SecondExit 3 rook1_ash
     Assert-ShippingBindings $proof $second SecondExit Defaults
+    if($Reticle){Assert-ShippingReticle $proof $second SecondExit $false}
     if(Get-ChildItem -LiteralPath $first.Dir -Recurse -File -Filter '*.jsonl'){throw 'Unexpected gameplay session'}
     foreach($client in $proof.Clients){
         if($client.Report.sockets.Count){throw 'Profile session opened a network socket'}

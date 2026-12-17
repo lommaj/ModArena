@@ -35,3 +35,5 @@ On 16 December 2026, rendered run `20261216-224643-36028` passed. The dark and l
 Pixel samples verify these particular rendered locations. They do not measure every text glyph or background, monitor calibration, HDR output or readability for an individual player. Live captures cover one local practice map. Hit marks and expansion are verified through the shared drawing code in the unit test.
 
 On build `8A3C36F3`, run `20261216-230331-46284` passed at 1024 × 768, 1920 × 1080, 2560 × 1080 and 3840 × 2160. This covers the two background previews, reduced effects, aiming after restart and the F7 hide and restore path. Run `20261216-230510-46284` also passed the independent equipment motion, charge indication and spectator handoff checks with no reticle drift.
+
+The 1.0.6 Shipping ZIP passed `Tools/TestShippingProfile.ps1 -Reticle` in run `20261216-231449-45212`. Both launches used one isolated profile. The five recorded states were Standard, High contrast, High contrast after restart, Standard and Standard after exit. HUD contrast stayed off throughout.

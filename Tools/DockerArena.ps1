@@ -149,6 +149,10 @@ function Test-ResourceSnapshot {
     . "$PSScriptRoot\CommunityHost.ps1"
     return (Test-CatalogSnapshot) -and (Test-ArenaResourceSource "$Job\$Snapshot" -Pinned)
 }
+function Test-IntervalSnapshot {
+    . "$PSScriptRoot\CommunityHost.ps1"
+    return (Test-CatalogSnapshot) -and (Test-ArenaIntervalSource "$Job\$Snapshot" -Pinned)
+}
 function Test-SeriesSnapshot {
     $path='Source\ModArena\Conversion\SaltRun.cpp'
     $source="$Job\$Snapshot\$path"
@@ -263,7 +267,7 @@ function Start-ArenaContainer {
                 Assert-ArenaResourceImage $imageConfig
                 $opts+=@('-e','COMMUNITY_RESOURCES=charges-v1')
                 if($communityStage.CatalogIntervals){
-                    if(!(Test-ArenaIntervalSource "$Job\$Snapshot" -Pinned)){throw 'The paired server lacks API 5 action timing support.'}
+                    if(!(Test-IntervalSnapshot)){throw 'The paired server lacks API 5 action timing support.'}
                     Assert-ArenaIntervalImage $imageConfig
                     $opts+=@('-e','COMMUNITY_INTERVALS=intervals-v1')
                 }
@@ -372,7 +376,7 @@ switch($Step){
                 if($supportArt){$options+=@('--build-arg','MODARENA_ART=glyphs-v1')}
                 $supportResources=$supportArt -and (Test-ResourceSnapshot)
                 if($supportResources){$options+=@('--build-arg','MODARENA_RESOURCES=charges-v1')}
-                $supportIntervals=$supportResources -and (Test-ArenaIntervalSource "$Job\$Snapshot" -Pinned)
+                $supportIntervals=$supportResources -and (Test-IntervalSnapshot)
                 if($supportIntervals){$options+=@('--build-arg','MODARENA_INTERVALS=intervals-v1')}
                 $supportReceipts=Test-CommunitySnapshot
                 if($supportReceipts){$options+=@('--build-arg','MODARENA_COMMUNITY=receipts-v1')}
