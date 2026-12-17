@@ -2,6 +2,9 @@
 #include "Engine/World.h"
 #include "GameFramework/PlayerController.h"
 #include "Kismet/GameplayStatics.h"
+#if WITH_EDITOR && !UE_SERVER
+#include "ArenaListenMotionProof.inl"
+#endif
 
 void AArenaMode::ToggleDedicatedReady(AArenaRunner* Player)
 {
@@ -141,6 +144,12 @@ void AArenaRunner::CheckRoomClient(float Dt,AArenaState* S)
         ProofPresses=3;
         JumpTestTime=0;
     }
+#if WITH_EDITOR
+    if(FParse::Param(FCommandLine::Get(),TEXT("ListenMotionProof"))){
+        if(S->Warmup>0 || S->Elapsed<=0 || ProofPresses==4) return;
+        if(!ArenaListenMotion::Observe(*this,*S,Host)) return;
+    }
+#endif
     if(S->Warmup>0 || S->Elapsed<(Host?1.6f:.55f)) return;
     if(ProofPresses!=3 || JumpTestTime<2.4f || (!Host && !Scorecard()->bLobbyReady)) return Fail(TEXT("skipped readiness or countdown"));
     UE_LOG(LogTemp,Display,TEXT("ROOMPROOF live id=%d host=%d humansOnly=%d"),Scorecard()->GetPlayerId(),Host,S->bHumansOnly);

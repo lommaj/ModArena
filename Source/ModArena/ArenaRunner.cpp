@@ -333,7 +333,10 @@ void AArenaRunner::Tick(float Dt)
         ArenaOpponent::Dress(GetMesh(),DressedStyle>=0?DressedStyle:Scorecard()->GetPlayerId(),DressedTeam);
     }
     if((Health<=0 || bHiddenForFall) && GetNetMode()!=NM_DedicatedServer) UpdateFall(State);
-    if(State->bFromLobby && !IsLocallyControlled() && GetNetMode()==NM_Client && Health>0 && !Frozen)
+    // A guest on a listen server is authoritative here, not a simulated proxy.
+    // Server bots already advance their clips in UpdateTeamBots.
+    if(State->bFromLobby && !IsLocallyControlled() && Health>0 && !Frozen &&
+       (GetNetMode()==NM_Client || (GetNetMode()==NM_ListenServer && Scorecard() && !Scorecard()->IsABot())))
         ArenaBotMotion::Update(GetMesh(),GetVelocity(),GetActorForwardVector());
     const auto& R=State->Rules;
 #if WITH_EDITOR

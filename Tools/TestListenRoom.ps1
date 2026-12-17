@@ -7,10 +7,12 @@ param(
     [switch]$Identity,
     [switch]$DropCountdown,
     [ValidateRange(1024,65535)][int]$Port=17866,
-    [ValidateRange(30,180)][int]$TimeoutSeconds=85
+    [ValidateRange(30,180)][int]$TimeoutSeconds=85,
+    [switch]$Motion
 )
 $ErrorActionPreference='Stop'
 if($Identity -or $DropCountdown){$ReplaceGuest=$true}
+if($Motion -and ($ReplaceGuest -or $PackageRoot)){throw 'Use -Motion with an ordinary editor pair only'}
 $root=Split-Path -Parent $PSScriptRoot
 if(Get-NetUDPEndpoint -LocalPort $Port -ErrorAction SilentlyContinue){throw "UDP port $Port already in use"}
 $prefix=@("$root\ModArena.uproject")
@@ -30,7 +32,8 @@ try{
         $dir=(New-Item -ItemType Directory -Path "$report\$role").FullName
         $log=Join-Path $dir 'Game.log'
         $url=if($role -eq 'Listen'){
-            '/Engine/Maps/Entry?game=/Script/ModArena.ArenaMode?Arena=PumpHouse?Mode=DM?Profile=Foundry?Front=Room?listen'
+            if($Motion){'/Engine/Maps/Entry?game=/Script/ModArena.ArenaMode?Arena=Foundry?Mode=DM?Profile=Foundry?BotSlots=0?Front=Room?listen'}
+            else{'/Engine/Maps/Entry?game=/Script/ModArena.ArenaMode?Arena=PumpHouse?Mode=DM?Profile=Foundry?Front=Room?listen'}
         }else{"127.0.0.1:$Port"}
         if($Identity){
             # Both guests ask for the host's side. Force the tie-break to a
@@ -47,6 +50,7 @@ try{
         $options=$prefix+@($url,'-game','-MULTIHOME=127.0.0.1','-nullrhi','-NoSteam','-unattended',
             '-nosound','-NoShaderCompile','-NoLiveCoding','-nop4','-NoSplash','-ExecCmds=t.MaxFPS 120',"-UserDir=$dir","-AbsLog=$log")
         $options+='-NoMessaging'
+        if($Motion){$options+=@('-ListenMotionProof','-FORCELOGFLUSH','-NoTraceServer')}
         if(!$PackageRoot){
             $options+=@('-DisablePlugins=ModelContextProtocol',
                 '-ini:EditorPerProjectUserSettings:[/Script/ModelContextProtocol.ModelContextProtocolSettings]:bAutoStartServer=False')
@@ -125,6 +129,25 @@ try{
            [regex]::Matches($hostLog,'FRONT live ').Count -ne 1){throw 'Expected two votes, one canceled start and one live match'}
     }
     if($ids[0] -eq $ids[1]){throw 'Expected two distinct player IDs'}
+    if($Motion){
+        $clips='MM_Idle','MF_Unarmed_Jog_Fwd','MF_Unarmed_Jog_Right','MM_Idle'
+        foreach($i in 0,1){
+            $role=('Listen','Guest')[$i]
+            $text=Get-Content -LiteralPath "$report\$role\Game.log" -Raw
+            $events=[regex]::Matches($text,'ROOMPROOF motion host=(\d) peer=(\d+) phase=(\d) clip=(\w+)')
+            if($events.Count -ne 4 -or $text -match 'ROOK skipped|LogTemp: Error:|ROOMPROOF motion failed'){
+                throw "Expected four clean remote animation observations in $report\$role\Game.log"
+            }
+            foreach($phase in 0..3){
+                $g=$events[$phase].Groups
+                if($g[1].Value -ne (1-$i) -or $g[2].Value -ne $ids[1-$i] -or
+                   $g[3].Value -ne $phase -or $g[4].Value -cne $clips[$phase]){
+                    throw "Unexpected motion in $role at step $phase. $($events[$phase].Value)"
+                }
+            }
+        }
+        Write-Output 'PASS host and guest each saw remote Rook idle, jog forward, strafe right and stop'
+    }
     if($ReplaceGuest){
         $events=Get-Content -LiteralPath $stream.FullName|ForEach-Object {ConvertFrom-Json -InputObject $_}
         $changes=@($events|Where-Object event -in 'participant.join','participant.leave')
