@@ -10,7 +10,9 @@ param(
     [switch]$SelfTest,
     [switch]$RequirePrismDelay,
     [switch]$Forward,
-    [string]$EngineRoot="$HOME\Epic Games\UE_5.9"
+    [string]$EngineRoot="$HOME\Epic Games\UE_5.9",
+    [ValidatePattern('^\d{8}-\d{6}-\d+\z')][string]$CompareRun,
+    [switch]$RequireFullReplay
 )
 $ErrorActionPreference='Stop'
 Set-StrictMode -Version Latest
@@ -62,6 +64,11 @@ if($ReviewRun){
 }
 . "$PSScriptRoot\RivalOpeningAudit.ps1"
 $rows=@(Read-RivalContest $dir -SelfTest:$SelfTest)
+if($RequireFullReplay){
+    foreach($group in $rows|Group-Object Map){
+        if($group.Group[0].GameplaySHA256 -cne $group.Group[4].GameplaySHA256){throw "Full gameplay changed on wrap in $($group.Name)"}
+    }
+}
 if($Forward -and 'Wms' -notin $rows[0].PSObject.Properties.Name){throw 'Expected a forward route run'}
 if($RequirePrismDelay){
     $foundry=@($rows|Where-Object Map -eq Foundry)
@@ -71,6 +78,15 @@ if($RequirePrismDelay){
     }
 }
 if(!$ReviewRun){$rows|ConvertTo-Json -Depth 5|Set-Content "$dir\Results.json"}
+if($CompareRun){
+    . "$PSScriptRoot\CompareRivalOpenings.ps1"
+    $comparison=Compare-RivalOpenings "$base\$CompareRun" $dir $rows -RequirePrismDelay:$RequirePrismDelay -SelfTest:$SelfTest -RequireFullReplay:$RequireFullReplay
+    if(!$ReviewRun){$comparison|ConvertTo-Json -Depth 8|Set-Content "$dir\Comparison.json"}
+    $comparison.summary|Format-Table Map,Build,FirstVictim,FirstEclipse,Alive2417,LocalDeaths,Points,MeanFirstMs,MeanFinishMs,OpenerHomes,WinnerHomes -AutoSize
+    $comparison.rounds|Format-Table Map,Round,PatrolX,FirstTargets,LocalFocus,BeforeVictim,AfterVictim,BeforeFirstMs,AfterFirstMs -AutoSize
+    $comparison.replay|Format-Table Map,Build,PrefixMs,FullReplay,FirstDifferenceMs,FirstEvent,RepeatEvent -AutoSize
+    Write-Output "Compared $($comparison.rounds.Count) distinct opening pairs. All openings matched exactly on wrap. Baseline $CompareRun."
+}
 $rows|Format-Table Map,Round,PickupMs,PrismHome,PrismMs,FirstDamageMs,OpeningMs,Opener,Home,Victim,Slot,Winner,WinnerHome,WinMs -AutoSize
 if('Wms' -in $rows[0].PSObject.Properties.Name){
     $rows|Format-Table Round,Wms,ClosestCm,SampleMs,SampleGapCm,AliveAtSample,LocalPrism,VictimHome -AutoSize

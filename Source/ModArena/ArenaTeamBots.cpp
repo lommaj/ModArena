@@ -247,6 +247,7 @@ struct FMember
 {
     TWeakObjectPtr<AArenaRunner> Pawn;
     int32 PatrolSide=0;
+    int32 OpeningLane=INDEX_NONE;
     TArray<FVector> Path;
     FVector Destination=FVector::ZeroVector, Last=FVector::ZeroVector;
     bool Planned=false, Guard=false, Down=false;
@@ -260,6 +261,7 @@ struct FMember
     int32 Recoveries=0;
 #if WITH_EDITOR
     int32 LastRouteMask=-1, LastRecoveries=0;
+    bool FirstSight=false;
 #endif
     TWeakObjectPtr<AArenaRunner> Focus;
 };
@@ -424,6 +426,7 @@ struct FArenaTeamBotSession
     bool Test=false, Defense=false, Took=false, Dropped=false, Returned=false;
 #if WITH_EDITOR
     bool ObserveRoutes=false;
+    bool ObserveOpening=false;
 #endif
     int32 SaltPhase=0, Purchases=0, Retained=0, ArmorBuys=0, LiveRounds=0, Contacts=0;
     bool ReachedSite=false;
@@ -579,6 +582,8 @@ void AArenaMode::UpdateTeamBots(float Dt)
 #if WITH_EDITOR
         S.ObserveRoutes=Capture && !Listen && !S.Test && (FParse::Param(FCommandLine::Get(),TEXT("PlaylistProof")) ||
             (S.Relay && FParse::Param(FCommandLine::Get(),TEXT("RelayObserve"))));
+        S.ObserveOpening=SoloDM && FParse::Param(FCommandLine::Get(),TEXT("RivalRotationProof")) &&
+            FParse::Param(FCommandLine::Get(),TEXT("RotationScoring"));
 #endif
         if(!S.Test && FParse::Param(FCommandLine::Get(),TEXT("NoTeamBots"))) return;
         S.Routes=Fortress && Capture && S.Test && !S.Defense && FParse::Param(FCommandLine::Get(),TEXT("FortressRoutes"));
@@ -605,6 +610,12 @@ void AArenaMode::UpdateTeamBots(float Dt)
             S.Test && Capture?(S.Defense?2:1):Crew?11:3;
         const auto* Instance=SoloDM?GetGameInstance<UArenaInstance>():nullptr;
         const int32 StartRound=Instance?Instance->SoloStartRound:0;
+        // Foundry has a short straight lane between its two end starts. Split
+        // the opening across the four outer corners instead of converging on
+        // one center item. A separate draw leaves reaction streams untouched.
+        // The lane travels with the identity as physical starts rotate.
+        const bool SplitOpening=SoloDM && Count>1 && Match->Layout=="Foundry";
+        const int32 Offset=SplitOpening?FRandomStream(Seed^0x416e676c).RandHelper(4):0;
         static const TCHAR* const Names[]={TEXT("Kite"),TEXT("Rook"),TEXT("Flint"),TEXT("Vale"),TEXT("Wren"),TEXT("Cove"),
             TEXT("Flake"),TEXT("Junco"),TEXT("Crest"),TEXT("Otter"),TEXT("Mint")};
         static_assert(UE_ARRAY_COUNT(Names)>=MaxBots);
@@ -664,6 +675,9 @@ void AArenaMode::UpdateTeamBots(float Dt)
             auto& Member=S.Members.AddDefaulted_GetRef();
             Member.Pawn=P;
             if(ListenDM) Member.PatrolSide=P->GetActorLocation().X>0?1:0;
+            // Pickup indices 2..5 are the four ground-level corner lanes.
+            // A waypoint does not claim a pickup or override normal detours.
+            if(SplitOpening) Member.OpeningLane=2+(Offset+Index-1)%4;
             Member.Guard=Guard;
             Member.Duty=Duty;
             Member.Last=P->GetActorLocation();
@@ -758,6 +772,7 @@ void AArenaMode::UpdateTeamBots(float Dt)
         if(!P || !P->Scorecard() || !P->GetController()) continue;
         if(P->Health<=0){
             Member.Down=true;
+            Member.OpeningLane=INDEX_NONE;
             Member.Supply.Stop();
             Member.Focus.Reset();
             Member.Planned=false;
@@ -775,7 +790,7 @@ void AArenaMode::UpdateTeamBots(float Dt)
             P->StopJumping();
             if(RelayPawn && RelayPawn->RelayRole!=Member.Duty) AssignRelayRole(*RelayPawn,Member.Duty);
         }
-        // In FFA, alternate patrol directions only. Identity determines rivalry.
+        // Free-for-all patrol direction never determines hostility.
         const int Side=ListenDM?Member.PatrolSide:SoloDM?PhysicalSlot(*P)%2:P->Scorecard()->Team, Enemy=1-Side;
         const FVector At=P->GetActorLocation();
         const int32 Thief=Capture?Match->Flags[Side].Carrier:-1;
@@ -785,6 +800,14 @@ void AArenaMode::UpdateTeamBots(float Dt)
         if((Member.Scan-=Dt)<=0){
             Member.Scan=Deathmatch?Member.Timing.Scan(bHard):Full?.16f:.095f;
             auto* Target=Engage?VisibleEnemy(*this,P,Thief):nullptr;
+#if WITH_EDITOR
+            if(S.ObserveOpening && Target && !Member.FirstSight){
+                Member.FirstSight=true;
+                UE_LOG(LogTemp,Display,TEXT("RIVAL_SIGHT id=%d target=%d ms=%d x=%.1f y=%.1f range=%.1f"),
+                    P->Scorecard()->GetPlayerId(),Target->Scorecard()->GetPlayerId(),FMath::RoundToInt(Match->Elapsed*1000.f),
+                    At.X,At.Y,FVector::Dist2D(At,Target->GetActorLocation()));
+            }
+#endif
             if(RelayPawn) RelaySupport(*this,Member,*RelayPawn,Target!=nullptr,Recover);
             if(Full && Target) Member.LastSight=Target->GetActorLocation();
             if(Target!=Member.Focus.Get()){
@@ -839,6 +862,16 @@ void AArenaMode::UpdateTeamBots(float Dt)
             // opponent, break formation and alternate direction to evade.
             const double Base=Match->Layout=="PumpHouse"?1800.:Match->Layout=="Spillway"?1750.:960.;
             Goal=Fortress?Fortress->Flags[Enemy]:FVector(Enemy?Base:-Base,0,0);
+            if(Member.OpeningLane!=INDEX_NONE){
+                const FVector Corner=ArenaGear::Point(Match->Layout,Member.OpeningLane)-FVector(0,0,76);
+                if(Target || FVector::Dist2D(At,Corner)<=106. || S.Time>=3.f) Member.OpeningLane=INDEX_NONE;
+                else Goal=Corner;
+            }
+#if WITH_EDITOR
+            if(S.ObserveOpening && S.Time==Dt)
+                UE_LOG(LogTemp,Display,TEXT("RIVAL_PATROL id=%d home=%d goalX=%.1f goalY=%.1f lane=%d"),
+                    P->Scorecard()->GetPlayerId(),PhysicalSlot(*P),Goal.X,Goal.Y,Member.OpeningLane);
+#endif
             if(Target){
                 const FVector Forward=(Target->GetActorLocation()-At).GetSafeNormal2D();
                 if(FVector::Dist2D(At,Target->GetActorLocation())<900){

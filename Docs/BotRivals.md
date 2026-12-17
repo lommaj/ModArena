@@ -163,3 +163,45 @@ The runs below used module `4BF13EBF305BC4AA584765721860A3E8E9E27B460CC0F1F895EE
 Across the twelve distinct games, rival starts 1 through 4 scored first one, five, one and five times respectively. One opening immediately followed a Prism action. The local contestant survived the sample in ten games and was first victim in three. These counts overlap because one first death happened after the sample.
 
 Keep the 2.25-second delay for solo playtesting. It reduced the repeatable Prism advantage and shifted the first fight. The short straight run never reached the 106 cm pickup radius. A real player should test moving around opponents, contesting the pickup and playing the full match before declaring the route fair. The results cover two seeds on Normal and one on Hard, with four rivals and no local scoring. Multiplayer and team starts remain outside this trial.
+
+### Foundry patrol trials on 17 December
+
+The rival at Foundry home 1 starts at X = −270 cm. Its original patrol target at X = −960 cm led past Eclipse at X = −598.5 cm toward the local start at X = −1,060 cm. Home 1 collected Eclipse at 400 ms in all 12 idle and all 12 forward openings after the Prism timing change. Before spawn protection lapses, the rival has no eligible target and follows the patrol or a detour. Once opponents are visible, the nearest legal one wins the scan, regardless of identity or movement.
+
+**First trial, rejected.** Using the opposite end from each actual spawn for every patrol took pressure off a stationary local player but funneled rivals into the forward route. Home 4 scored first 10 times in 12 idle openings. Moving players were first to die in 11 of 12 games. Pump House and Spillway each had four openings led by the same Prism start, respectively 2 and 4. These are results from editor module `41AB5698EE26E2E40ED86308741ABDC9A79F1568A48FDF248FCC0855FD497B28`.
+
+**Second trial, retained for playtesting.** Foundry solo Deathmatch with two to four rivals divides the initial patrol among the four outer ground-level lanes at X = ±950 and Y = ±530 cm. A separate seeded draw chooses the lane offset. Each rival keeps its lane assignment while physical starts rotate on rematch. This lets different starts contest the same route across games. Item availability, detours and player choices still apply. Each rival resumes its original behavior at first sight, arrival within 106 cm, death or three seconds, whichever comes first. No later life gets the initial assignment. Duels, team games, hosted games and other arenas keep their prior patrols. The test module was `9FF6DFCC210F8985E2F0613957276C5AC5DC5DD5C4571EBEC72214084E9C33C5`.
+
+| Foundry gameplay | Local first victim | Alive at 2,417 ms | Eclipse first pickup | Mean first score | Mean duration | Local deaths / points |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Idle, reference | 12/12 | 0/12 | 12/12 | 1.90 s | 28.19 s | 60/366 |
+| Idle, opposite end | 0/12 | 12/12 | 0/12 | 2.38 s | 25.40 s | 55/331 |
+| Idle, split lanes | 6/12 | 4/12 | 6/12 | 2.03 s | 25.74 s | 57/336 |
+| Forward, reference | 3/12 | 10/12 | 12/12 | 2.29 s | 25.63 s | 56/326 |
+| Forward, opposite end | 11/12 | 2/12 | 0/12 | 2.24 s | 26.59 s | 59/344 |
+| Forward, split lanes | 3/12 | 10/12 | 6/12 | 2.40 s | 26.79 s | 64/342 |
+
+With split lanes, homes 1 through 4 scored first 6/0/3/3 times in idle games and 1/4/2/5 in forward games. Every home won at least one game in each set. All ten individual Pump House and Spillway control games, including wrap repeats, reproduced the original pre-trial gameplay hashes. The moving totals hide differences by seed. On Normal 9371 the forward opener cost the local player two first deaths before and zero after. On Hard 7919 it went from zero to two. The share of points from local deaths over complete games rose slightly for idle and from 17.2% to 18.7% for forward. The forward test releases W after about two seconds and stays idle thereafter. These results cover four rivals at 60 Hz and need player feedback on both opening movement and subsequent match pacing.
+
+#### Evidence and replay
+
+Each row is one five-game rotation under `Saved/RivalOpenings`. The summary uses the first four distinct starts and holds the fifth game for replay checks. The Normal 7919 reference runs used the 1.0.6 editor immediately before the change. The other two reference pairs use the earlier recorded Prism-delay builds above.
+
+| Input | Difficulty | Seed | Reference | Opposite end | Split lanes |
+| --- | --- | ---: | --- | --- | --- |
+| Idle + controls | Normal | 7919 | 20261217-000008-40060 | 20261217-000400-36636 | 20261217-000643-45392 |
+| Idle | Normal | 9371 | 20261216-213549-17132 | 20261217-000402-29004 | 20261217-000646-41792 |
+| Idle | Hard | 7919 | 20261216-213612-2996 | 20261217-000526-12788 | 20261217-000723-41792 |
+| Forward | Normal | 7919 | 20261217-000054-40060 | 20261217-000453-36636 | 20261217-000741-45392 |
+| Forward | Normal | 9371 | 20261216-213913-48188 | 20261217-000510-12788 | 20261217-000703-41792 |
+| Forward | Hard | 7919 | 20261216-213928-5448 | 20261217-000540-12788 | 20261217-000743-41792 |
+
+~~~powershell
+.\Tools\TestRivalOpenings.ps1 -Maps Foundry,PumpHouse,Spillway -RequirePrismDelay -SelfTest -CompareRun 20261217-000008-40060
+.\Tools\TestRivalOpenings.ps1 -Forward -RequirePrismDelay -SelfTest -CompareRun 20261217-000054-40060
+.\Tools\TestRivalOpenings.ps1 -ReviewRun 20261217-000646-41792 -CompareRun 20261216-213549-17132 -RequirePrismDelay -SelfTest -RequireFullReplay
+~~~
+
+The third command reads existing logs only. Substitute the candidate and corresponding reference IDs above. Each new run with `-CompareRun` writes Comparison.json alongside Results.json. The audit pairs identical start assignments and positions, seed, difficulty, input and score target across builds. It verifies each patrol goal, first sight, movement toward a goal and first target identity on wrap. FirstTargets displays target home numbers in order of rival home 1 through 4, with 0 for the local player. LocalFocus counts rivals that first noticed the local player by the first point. First sight precedes a targeting decision and does not establish who took damage. No particular winner or victim is required.
+
+The comparison requires all opening events to match on wrap through the later of the first point and 2,417 ms. It also reports complete gameplay hash equality and the first difference if any. The strict `-RequireFullReplay` option requires the full game through victory to repeat. All 40 split-lane games including controls passed both levels and the in-memory corruption checks. The opposite-end trial on Normal 9371 idle failed strict replay at 20,167 ms. Rival 10001 on life five collected Comet at 19,433 ms and acted at 19,467 ms in both games. Its next use was at 20,617 ms in game one and at 20,167 ms on wrap, at the 700 ms acceptance boundary. Both reached the same winner at 29,066 ms. The event stream cannot determine the cause of the timing difference.
