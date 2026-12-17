@@ -3,6 +3,7 @@
 # and input on two clients. -LateJoin starts a third only after key 8 is worn.
 # -Circuit tests the optional Circuit catalog and a fresh pickup after respawn.
 # -Delayed applies packet simulation to every peer, including the late joiner.
+# -Exhaustion isolates two peers and drains each real reserve, one life per row.
 # Pixel-level appearance needs a rendered review.
 param(
     [string]$EngineRoot="$HOME\Epic Games\UE_5.9",
@@ -15,9 +16,17 @@ param(
     [switch]$PulseBurst,
     [switch]$LateJoin,
     [switch]$FallFilm,
-    [switch]$Circuit
+    [switch]$Circuit,
+    [switch]$Exhaustion
 )
 $ErrorActionPreference='Stop'
+if($Exhaustion){
+    if($Delayed -or $LateJoin -or $FallFilm -or $PulseProof -or $PulseDelay -or $PulseBurst){
+        throw 'Exhaustion uses clean loopback and two clients. Only Circuit and ActionAudio can be combined with it.'
+    }
+    if(!$PSBoundParameters.ContainsKey('TimeoutSeconds')){$TimeoutSeconds=300}
+    $ActionAudio=$true
+}
 if($ActionAudio -and ($Delayed -or ($LateJoin -and !$Circuit))){throw 'Exact sound counts require clean transport. Late audio is supported with -Circuit.'}
 if($LateJoin -and !$PSBoundParameters.ContainsKey('TimeoutSeconds')){$TimeoutSeconds=150}
 if($FallFilm -and (!$Circuit -or !$LateJoin -or $Delayed -or $ActionAudio)){throw 'Fall film requires a clean, silent Circuit late-join run'}
@@ -69,6 +78,10 @@ function Start-GearPeer([string]$Role,[int]$WatchId=-1){
         }
     }
     if($ActionAudio){$argsList+='-ActionAudioProof'}
+    if($Exhaustion){
+        $start.Environment['UE_SKIP_UBT_SDK_SETUP']='1'
+        $argsList+=@('-GearExhaustion','-NoTrace','-NoTraceServer')
+    }
     if($PulseProof){$argsList+='-PulseProof'}
     if($PulseBurst){$argsList+='-PulseBurst'}
     if($PulseDelay){$argsList+=@('-PktLag=60','-PktLagVariance=15')}
@@ -294,6 +307,15 @@ try{
     Start-GearPeer first
     Wait-GearEvent server 'GEAR first connected'
     Start-GearPeer second
+    if($Exhaustion){
+        Wait-GearEvent server 'GEAR server passed'
+        Wait-GearEvent first 'GEAR owner passed'
+        Wait-GearEvent second 'GEAR observer passed'
+        if((Get-FileHash -LiteralPath $module).Hash -ne $hash){throw 'Editor module changed during exhaustion test'}
+        & "$PSScriptRoot\ConfirmGearExhaustion.ps1" -Directory $run -Circuit:$Circuit -ModuleHash $hash
+        [pscustomobject]@{Passed=$true;Seconds=[Math]::Round($clock.Elapsed.TotalSeconds,2);Logs=$run}
+        return
+    }
     Wait-GearEvent server 'GEAR contention resolved'
     Wait-GearEvent first 'GEAR input direct wheel previous verified'
     Wait-GearEvent second 'GEAR public selection verified'
@@ -322,7 +344,7 @@ try{
 }catch{
     foreach($key in $owned.Keys){
         Write-Host "Recent events from $key"
-        (Read-GearLog $owned[$key].Path) -split '\r?\n' | Where-Object {$_ -match 'GEAR |FRONT |Error:|Warning:.*net|LogNet:.*(Join|Close)'} |
+        (Read-GearLog $owned[$key].Path) -split '\r?\n' | Where-Object {$_ -match 'GEAR |EXHAUST |FRONT |Error:|Warning:.*net|LogNet:.*(Join|Close)'} |
             Select-Object -Last 12 | ForEach-Object {Write-Host $_}
     }
     throw

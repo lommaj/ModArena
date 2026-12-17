@@ -71,6 +71,7 @@ static bool CheckHand(AArenaRunner* Pawn,UProceduralMeshComponent* Root,int32 Sl
 }
 
 #include "ArenaGearFollowProof.inl"
+#include "ArenaGearExhaustion.inl"
 
 struct FArenaGearProbe
 {
@@ -112,6 +113,15 @@ struct FArenaGearProbe
 
 void UArenaGearPool::CheckGear(AArenaState* State,float Dt)
 {
+    if(FParse::Param(FCommandLine::Get(),TEXT("GearExhaustion"))){
+        static ArenaGearExhaustion::FTrial Trial;
+        Trial.Tick(*State,Dt,Available,Items.IsEmpty() && !ArmorItem,
+            [](UArenaGear* Gear)->ArenaGearExhaustion::FView{
+                return {Gear->Inventory,Gear->Local,Gear->Attachment.Get()};
+            },
+            [](UArenaGear* Gear){Gear->ServerSelect(255,Gear->Inventory.Life,++Gear->RequestId);});
+        return;
+    }
     if(FParse::Param(FCommandLine::Get(),TEXT("GearFollow"))){
         // The proof needs read-only access to the private owner bag and the
         // cached attachment. Keep it here, inside the editor-only friend.
