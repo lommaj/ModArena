@@ -23,28 +23,30 @@
 
 bool FArenaRules::Load(const FString& Profile,FString* OutCommunityPin,FArenaCommunityPlan* OutPlan)
 {
+    Resources=ArenaResources::FPolicy{};
+    CatalogMask=FullCatalog;
+    CatalogArt.Reset();
     FString Text, Summary, Error;
     if(!FModManifest::Resolve(Profile,Text,Summary,Error,OutCommunityPin,OutPlan)){
         UE_LOG(LogTemp,Warning,TEXT("MOD rejected %s"),*Error);
         return false;
     }
-    UE_LOG(LogTemp,Display,TEXT("MOD active %s"),*Summary);
     FConfigFile Config;
     Config.ProcessInputFileContents(Text,Profile);
-    CatalogMask=FullCatalog;
-    FString MaskText;
+    const bool Community=Profile.StartsWith(TEXT("Community_"));
+    int32 Mask=FullCatalog;
+    FString MaskText,Art,ResourceText;
     if(Config.GetString(TEXT("Arena"),TEXT("CatalogMask"),MaskText)){
-        int32 Value=0;
-        if(!Profile.StartsWith(TEXT("Community_")) || !LexTryParseString(Value,*MaskText) ||
-           FString::FromInt(Value)!=MaskText || Value<=1 || Value>=FullCatalog || !(Value&1)) return false;
-        CatalogMask=Value;
+        if(!Community || !LexTryParseString(Mask,*MaskText) ||
+           FString::FromInt(Mask)!=MaskText || Mask<=1 || Mask>=FullCatalog || !(Mask&1)) return false;
     }
-    CatalogArt.Reset();
-    FString Art;
-    if(Config.GetString(TEXT("Arena"),TEXT("CatalogArt"),Art)){
-        if(!Profile.StartsWith(TEXT("Community_")) || !ArenaSlotArt::Valid(Art,CatalogMask)) return false;
-        CatalogArt=MoveTemp(Art);
-    }
+    if(Config.GetString(TEXT("Arena"),TEXT("CatalogArt"),Art) &&
+       (!Community || !ArenaSlotArt::Valid(Art,Mask))) return false;
+    if(Config.GetString(TEXT("Arena"),TEXT("CatalogResources"),ResourceText) &&
+       (!Community || Art.IsEmpty() || !ArenaResources::Parse(ResourceText,Mask,Resources))) return false;
+    CatalogMask=Mask;
+    CatalogArt=MoveTemp(Art);
+    UE_LOG(LogTemp,Display,TEXT("MOD active %s"),*Summary);
     auto Read=[&](const TCHAR* Name,float& V,float Min,float Max){
         float Value=0;
         if(Config.GetFloat(TEXT("Arena"),Name,Value) && FMath::IsFinite(Value)) V=FMath::Clamp(Value,Min,Max);

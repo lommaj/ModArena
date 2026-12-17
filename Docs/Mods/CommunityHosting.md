@@ -1,12 +1,35 @@
 # Hosting a reviewed community profile
 
-The private Docker launcher supports API 1 numeric profiles, [API 2 equipment selections](CatalogRecipe.md) and [API 3 artwork](GlyphDuel.md) in **Deathmatch**, **Team Deathmatch** and **Capture the Flag**. It needs a paired Windows Shipping release and matching server image carrying the `receipts-v1` capability. API 2 needs the additional `io.modarena.catalog=arena@1` image label and a matching catalog in the Windows game. API 3 also needs `io.modarena.art=glyphs-v1` on the image and a client with bitmap support. The launcher shows the new display names, colors and bitmaps before approval. A Roster101 host can still run CrestDuel but cannot run GlyphDuel. Older releases keep their previous profile choices.
+The private Docker launcher supports community profiles in **Deathmatch**, **Team Deathmatch** and **Capture the Flag**. Use a paired Windows Shipping release and matching server image. Each new API requires the features of the earlier versions.
+
+| API | What the host reviews | Additional image capability |
+| --- | --- | --- |
+| 1 | Numeric rules and dependency versions | `io.modarena.community=receipts-v1` |
+| 2 | [Equipment selections](CatalogRecipe.md) | `io.modarena.catalog=arena@1` |
+| 3 | [Display names, colors and icons](GlyphDuel.md) | `io.modarena.art=glyphs-v1` |
+| 4 | Pickup charges and return times | `io.modarena.resources=charges-v1` |
+
+Older releases keep their previous profile choices. A Roster101 host can run CrestDuel but cannot run GlyphDuel. A host with artwork support alone cannot run TempoDuel. If your release lacks a capability, choose a compatible pair or a recipe for an earlier API.
 
 1. On each PC, [install the exact community versions through Mods](CommunityVersions.md), starting with the oldest ancestor. The permitted chain contains one to four community profiles and may start with bundled Foundry 1.0.0. The host needs a managed installation of every community profile. Copying a JSON file alone does not provide the review receipts.
 2. Open **ModArena Server** or `HostParty.cmd`. Press Enter for local play, or use the existing private LAN invitation option. Choose DM, TDM or CTF and an arena. Leave the score limit blank to use the recipe goal.
 3. Answer **Y** to **Customize rules, clock or movement?** Enter **Community**, then the installed leaf profile ID, such as `LongDrift`. Use the ID from Mods without a prefix, URL or filename.
-4. Check the load order, versions, source, author, rights, numeric overrides, selected equipment and fingerprints. Later profiles override earlier ones. Type **YES** to approve that plan. Any other response cancels before Docker starts. Set the clock and movement switches as usual.
+4. Check the load order, versions, source, author, rights, numeric overrides, selected equipment and fingerprints. For API 4, review each named pickup's charge count and return time. Later profiles override earlier settings. Type **YES** to approve that plan. Any other response cancels before Docker starts. Set the clock and movement switches as usual.
 5. Both players select the leaf under **Mods** using **Use selected mod** before joining the server. If a version differs, check the dependency identified by the join screen, install or roll back the relevant recipes and try again. The server sends no automatic installs. To change the hosted profile, end the server with Ctrl+C and run the launcher again.
+
+## TempoDuel pickup settings
+
+The [TempoDuel example](../../Mods/Fixtures/TempoDuel.profile.json) uses the same actions and art as GlyphDuel. Review the three rows in action order.
+
+| Name | Action | Charges on pickup | Pickup return |
+| --- | --- | --- | --- |
+| Beacon | `pulse` | Unlimited | Always equipped as the starter |
+| Swell | `fan` | 4 | 5 seconds |
+| Flare | `burst` | 16 | 8 seconds |
+
+Each API 4 catalog has two to eight actions in stock order. The first action must be `pulse`. The `art` and `resources` arrays each contain one row per selected action in that order. Each resource row contains exactly `charges` and `seconds` as unsigned JSON integers. Use zero for both fields on `pulse`. For the unlimited `orbit` pickup, set charges to zero and seconds to 2–60. All other pickups require 1–99 charges and 2–60 seconds. Only the final profile can select a catalog. Its optional community parents use API 1.
+
+The ordered selection yields `CatalogResources=0:0|4:5|16:8` for TempoDuel. The host freezes the exact approved files, including those values. Revisit the review after any change. The server reads the resource rows from the staged recipe. Docker receives only a capability flag for them, `COMMUNITY_RESOURCES=charges-v1`, alongside the artwork flag. The image must provide the matching label and `MODARENA_RESOURCES=charges-v1`.
 
 ## Files and verification
 
@@ -30,7 +53,7 @@ Both seats voted for each match. A different player won the rematch. The server 
 
 ## Offline checks
 
-* `powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File .\Tools\TestCommunityHost.ps1` exercises the menu, cancellation, load order, upgrades, rollback, stale reviews and isolated staging using synthetic receipt fields.
+* `powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File .\Tools\TestCommunityHost.ps1` exercises the menu, cancellation, load order, upgrades, rollback, stale reviews and isolated staging using synthetic receipt fields. API 4 checks include strict numeric syntax, matching art and resource rows, sparse selections, old release refusal, the displayed values, and changes made between review and staging.
 * `powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File .\Tools\TestHostOptions.ps1` checks the built-in launcher choices.
-* In Git Bash, `bash Tools/TestCommunityEntry.sh` checks the final argument lists and rejection cases without running Docker.
+* In Git Bash, `bash Tools/TestCommunityEntry.sh` checks the final argument lists and rejection cases without running Docker. It confirms the resource flags add no raw values to the command line. These offline checks do not establish multiplayer compatibility or verify actual pickup timing.
 * `Tools/TestReviewedRoom.ps1` is the separate UE integration check. It uses the actual installer, export and loopback game processes to verify accepted and refused plans.

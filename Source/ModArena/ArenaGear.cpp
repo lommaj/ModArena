@@ -19,6 +19,7 @@
 namespace ArenaGear
 {
 constexpr int32 Slots=ArenaCatalog::Size;
+static_assert(Slots==ArenaResources::Slots);
 static_assert(FArenaRules::FullCatalog==(1u<<Slots)-1);
 constexpr uint16 Shared=(1u<<Slots)-2; // Slot 0 is the permanent starter.
 constexpr uint8 ArmorMax=25;
@@ -107,10 +108,20 @@ UStaticMeshComponent* CreateArmor(AArenaState* State)
     return Part;
 }
 
-bool Give(FArenaGearState& Bag,uint8 Slot,bool Circuit=false)
+static float RefillDelay(uint8 Slot,bool Circuit,const ArenaResources::FPolicy& Policy)
+{
+    // Slot 9 is armor, outside the nine indexed action slots. Slot 8
+    // retains its longer stock timer unless explicitly configured.
+    if(!Circuit && Slot>0 && Slot<Slots && (Policy.Mask&(1<<Slot))) return float(Policy.Seconds[Slot]);
+    return Slot==8?35.f:RespawnSeconds;
+}
+
+bool Give(FArenaGearState& Bag,uint8 Slot,bool Circuit=false,const ArenaResources::FPolicy& Policy={})
 {
     if(!Slot || Slot>=Slots) return false;
-    const uint8 Max=(Circuit?ArenaCatalog::Circuit:ArenaCatalog::Base)[Slot].MaxCharge;
+    const bool Custom=!Circuit && Policy.Mask!=0;
+    if(Custom && !(Policy.Mask&(1<<Slot))) return false;
+    const uint8 Max=Custom?uint8(Policy.Charges[Slot]):(Circuit?ArenaCatalog::Circuit:ArenaCatalog::Base)[Slot].MaxCharge;
     if((Bag.Owned&(1<<Slot)) && Bag.Charge[Slot]>=Max) return false;
     Bag.Owned|=1<<Slot;
     Bag.Charge[Slot]=Max;
@@ -332,7 +343,7 @@ bool UArenaGear::Grant(uint8 Slot)
 {
     const auto* S=GetWorld()->GetGameState<AArenaState>();
     if(!GetOwner()->HasAuthority() || !S || !S->Rules.AllowsSlot(Slot) ||
-       !ArenaGear::Give(Inventory,Slot,ArenaCatalog::IsCircuit(S))) return false;
+       !ArenaGear::Give(Inventory,Slot,ArenaCatalog::IsCircuit(S),S->Rules.Resources)) return false;
     ReceiveInventory();
     GetOwner()->ForceNetUpdate();
     return true;
@@ -533,7 +544,7 @@ void UArenaGearPool::TickComponent(float Dt,ELevelTick Type,FActorComponentTickF
                     Mode->Record(TEXT("pickup.gear"),P,Slot);
                     Available&=~Bit;
                 }
-                Refill[I]=Slot==8?35.f:ArenaGear::RespawnSeconds;
+                Refill[I]=ArenaGear::RefillDelay(Slot,ArenaCatalog::IsCircuit(S),S->Rules.Resources);
                 break;
             }
             // Snapshot DM opponents have no player state. They take their
@@ -545,12 +556,13 @@ void UArenaGearPool::TickComponent(float Dt,ELevelTick Type,FActorComponentTickF
                 auto& Bot=Mode->Stats[Id];
                 if(!IsValid(Guide) || Bot.HP<=0 || !S->BotCards.IsValidIndex(Id) ||
                    FVector::DistSquared(Guide->GetActorLocation(),Center)>106.*106.) continue;
-                const int32 Value=Armor?ArenaGear::Recharge(Bot.Bag):ArenaGear::Give(Bot.Bag,Slot,ArenaCatalog::IsCircuit(S))?int32(Slot):0;
+                const int32 Value=Armor?ArenaGear::Recharge(Bot.Bag):
+                    ArenaGear::Give(Bot.Bag,Slot,ArenaCatalog::IsCircuit(S),S->Rules.Resources)?int32(Slot):0;
                 if(!Value) continue;
                 if(Armor) bArmorAvailable=false;
                 else Available&=~Bit;
                 Mode->Record(Armor?TEXT("pickup.armor"):TEXT("pickup.gear"),nullptr,Value,AArenaState::BotId(Id));
-                Refill[I]=Slot==8?35.f:ArenaGear::RespawnSeconds;
+                Refill[I]=ArenaGear::RefillDelay(Slot,ArenaCatalog::IsCircuit(S),S->Rules.Resources);
                 break;
             }
         }
@@ -648,6 +660,8 @@ void UArenaGearPool::CheckArmor(AArenaState* State,float Dt)
 #endif
 
 #if WITH_DEV_AUTOMATION_TESTS
+#include "ArenaResourcesProof.inl"
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FArenaArmorTest,"ModArena.Gear.Armor",
     EAutomationTestFlags::EditorContext|EAutomationTestFlags::ClientContext|EAutomationTestFlags::EngineFilter)
 bool FArenaArmorTest::RunTest(const FString& Parameters)

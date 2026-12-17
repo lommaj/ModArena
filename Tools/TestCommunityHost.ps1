@@ -43,12 +43,19 @@ function Get-FixtureMenu([string]$Mode,[string]$Answer,[string]$Reply='Community
     if($Profile -eq 'CrestDuel' -and ($messages -join ' ') -cnotlike '*arena@1*PULSE, TIDE, NOVA*'){
         throw 'Catalog review omitted selected equipment.'
     }
-    if($Profile -eq 'GlyphDuel'){
+    if($Profile -in 'GlyphDuel','TempoDuel'){
         $expected=@('PULSE (pulse)  /  Beacon  /  #59D9DA  /  183C7E1818183C00',
                     'TIDE (fan)  /  Swell  /  #89ACFF  /  000E1F393163FE7C',
                     'NOVA (burst)  /  Flare  /  #FFB862  /  18245A3C3C5A2418')
         $shown=@($messages|Where-Object {$_ -match '  /  #'}|ForEach-Object {$_.Trim()})
         if(($shown -join '|') -cne ($expected -join '|')){throw 'Host review omitted or misordered artwork.'}
+    }
+    if($Profile -eq 'TempoDuel'){
+        $expected=@('Beacon (pulse)  /  unlimited  /  starter',
+                    'Swell (fan)  /  4 charges  /  returns in 5s',
+                    'Flare (burst)  /  16 charges  /  returns in 8s')
+        $shown=@($messages|Where-Object {$_ -match '  /  (starter|returns in)'}|ForEach-Object {$_.Trim()})
+        if(($shown -join '|') -cne ($expected -join '|')){throw 'Host review omitted or misordered resources.'}
     }
     return $settings
 }
@@ -225,6 +232,103 @@ Add-TestRecipe ArtChild GlyphDuel
 Confirm-Refusal {Get-ArenaReceiptPlan ArtChild $mods} 'Only the final'
 if((Get-ArenaReceiptPlan CrestDuel $mods).Review -cne $catalogPlan.Review -or
    (Get-ArenaReceiptPlan Drift $mods).Review -cne $preview.Review){throw 'API 3 changed older reviews.'}
+# API 4 keeps the artwork contract and adds one resource pair per selected action.
+$tempo=[IO.File]::ReadAllText((Join-Path (Split-Path $PSScriptRoot -Parent) 'Mods\Fixtures\TempoDuel.profile.json'))
+Set-TestCatalog $tempo TempoDuel
+$tempoPlan=Get-ArenaReceiptPlan TempoDuel $mods
+$canonical='0:0|4:5|16:8'
+if($preview.CatalogResources -or $catalogPlan.CatalogResources -or $artPlan.CatalogResources -or
+   $tempoPlan.CatalogResources -cne $canonical -or $tempoPlan.CatalogMask -ne 7 -or
+   ($tempoPlan.ResourceRows.Action -join ',') -cne 'pulse,fan,burst' -or
+   ($tempoPlan.ResourceRows.Name -join ',') -cne 'Beacon,Swell,Flare'){throw 'Unexpected TempoDuel resources.'}
+Confirm-Refusal {Get-FixtureMenu DM YES -Profile TempoDuel} 'lacks API 4'
+[IO.File]::AppendAllText($guard,' ModArena.catalog.v4')
+Confirm-Refusal {Get-FixtureMenu DM YES -Profile TempoDuel} 'lacks API 4'
+$resourceHeader="$fixture\Project\Source\ModArena\ArenaResources.h"
+[IO.File]::WriteAllText($resourceHeader,'fixture')
+if(Test-ArenaResourceSource "$fixture\Project" -Pinned){throw 'New source admitted with an old manifest.'}
+$resourceInputs=@("$((Get-FileHash $guard).Hash) Source\ModArena\ArenaModBrowser.cpp",$artInputs[1],
+    "$((Get-FileHash $resourceHeader).Hash) Source\ModArena\ArenaResources.h")
+[IO.File]::WriteAllLines("$fixture\Project\inputs.txt",[string[]]$resourceInputs)
+if(!(Test-ArenaResourceSource "$fixture\Project" -Pinned)){throw 'API 4 snapshot rejected.'}
+foreach($file in $resourceHeader,$artHeader,$guard){
+    $savedText=[IO.File]::ReadAllText($file)
+    [IO.File]::AppendAllText($file,'changed')
+    if(Test-ArenaResourceSource "$fixture\Project" -Pinned){throw 'Unpinned API 4 snapshot accepted.'}
+    [IO.File]::WriteAllText($file,$savedText)
+}
+Confirm-Refusal {Assert-ArenaResourceImage $config} 'lacks API 4'
+$config.Labels['io.modarena.resources']='charges-v1'
+Confirm-Refusal {Assert-ArenaResourceImage $config} 'lacks API 4'
+$config.Env+='MODARENA_RESOURCES=charges-v1'
+Assert-ArenaResourceImage $config
+Confirm-Refusal {Assert-ArenaResourceImage @{Labels=$config.Labels;Env=@('MODARENA_RESOURCES=charges-v1')}} 'lacks API 3'
+foreach($mode in 'DM','TDM','CTF'){
+    $job=Get-FixtureMenu $mode YES -Profile TempoDuel
+    if($job.CommunityId -cne 'TempoDuel' -or $job.HostReceipt -cne $tempoPlan.Receipt -or
+       $job.HostReview -cne $tempoPlan.Review -or ($job|ConvertTo-Json) -match 'Beacon|59D9DA|0:0|charges|seconds'){
+        throw 'The resource approval must pass only the ID and exact review pins.'
+    }
+}
+Confirm-Refusal {Get-FixtureMenu DM no -Profile TempoDuel} 'canceled'
+$tempoStage=New-ArenaHostStage TempoDuel $mods $tempoPlan.Receipt $tempoPlan.Review
+try{
+    if($tempoStage.CatalogResources -cne $canonical -or ($tempoStage.ResourceRows.Charges -join ',') -cne '0,4,16' -or
+       (Compare-Object @('TempoDuel.profile.json','TempoDuel.profile.json.pin') $tempoStage.Names)){throw 'Wrong resource stage.'}
+    foreach($change in @($tempo.Replace('"charges": 4','"charges": 5'),$tempo.Replace('"seconds": 5','"seconds": 6'))){
+        Set-TestCatalog $change TempoDuel
+        Confirm-Refusal {New-ArenaHostStage TempoDuel $mods $tempoPlan.Receipt $tempoPlan.Review} 'files changed'
+    }
+    $copy=Get-ArenaReceiptPlan TempoDuel $tempoStage.Path
+    if($copy.Review -cne $tempoPlan.Review -or $copy.CatalogResources -cne $canonical){throw 'Frozen resources mutated.'}
+}finally{Remove-ArenaHostStage $tempoStage}
+if([IO.Directory]::Exists($tempoStage.Path)){throw 'Resource cleanup failed.'}
+function Confirm-ResourceRefusal([string]$Raw,[string]$ErrorPart){
+    Set-TestCatalog $Raw TempoDuel
+    Confirm-Refusal {Get-ArenaReceiptPlan TempoDuel $mods} $ErrorPart
+}
+foreach($v in '4.0','4e0','04','-1','100','true','null','"4"','[4]'){
+    Confirm-ResourceRefusal ($tempo.Replace('"charges": 4','"charges": '+$v)) 'integers'
+}
+Confirm-ResourceRefusal ($tempo.Replace('"api": 4','"api": 4.0')) 'integers'
+Confirm-ResourceRefusal ($tempo.Replace('"charges": 0','"charges": -0')) 'integers'
+Confirm-ResourceRefusal ($tempo.Replace('"seconds": 5','"seconds": 5e0')) 'integers'
+Confirm-ResourceRefusal ($tempo.Replace('"charges": 4','"charges": 0')) '1 to 99'
+Confirm-ResourceRefusal ($tempo.Replace('"charges": 0','"charges": 1')) 'for pulse'
+Confirm-ResourceRefusal ($tempo.Replace('"seconds": 0','"seconds": 2')) 'for pulse'
+foreach($v in '0','1','61'){Confirm-ResourceRefusal ($tempo.Replace('"seconds": 5','"seconds": '+$v)) '2 to 60'}
+Confirm-ResourceRefusal ($tempo.Replace('"burst"','"orbit"')) 'zero charges for orbit'
+Confirm-ResourceRefusal ($tempo.Replace('"charges": 4','"charges": 4,"charges": 4')) 'members'
+Confirm-ResourceRefusal ($tempo.Replace('"seconds": 8','"seconds": 8,"extra": 1')) 'members'
+Confirm-ResourceRefusal ($tempo.Replace('"charges": 4','"Charges": 4')) 'resource row'
+Confirm-ResourceRefusal ($tempo.Replace('"resources"','"Resources"')) 'one resource row'
+Confirm-ResourceRefusal ($tempo.Replace('"art"','"Art"')) 'one art row'
+Confirm-ResourceRefusal ($tempo.Replace('Beacon','Swell')) 'art name'
+Confirm-ResourceRefusal ($tempo.Replace('"api": 4','"api": 3')) 'arena@1'
+Confirm-ResourceRefusal ($glyph.Replace('GlyphDuel','TempoDuel').Replace('"api": 3','"api": 4')) 'arena@1'
+$variant=ConvertFrom-Json -InputObject $tempo
+$variant.catalog.resources=@($variant.catalog.resources[0],$variant.catalog.resources[1])
+Confirm-ResourceRefusal ($variant|ConvertTo-Json -Depth 6) 'members'
+$variant.catalog.actions=@('pulse','orbit')
+$variant.catalog.art=@($variant.catalog.art[0],$variant.catalog.art[1])
+$variant.catalog.resources[1].charges=0
+$variant.catalog.resources[1].seconds=2
+$variant.dependencies=@(@{id='Glide';version='1.0.0'})
+$variant.rights='Contains "seconds": 4.0 in a string.'
+Set-TestCatalog (($variant|ConvertTo-Json -Depth 6).Replace('"charges"','"ch\u0061rges"')) TempoDuel
+$orbitPlan=Get-ArenaReceiptPlan TempoDuel $mods
+if($orbitPlan.CatalogResources -cne '0:0|0:2' -or $orbitPlan.CatalogMask -ne 9 -or
+   $orbitPlan.Receipt -cne (('a'*64)+','+('f'*64))){throw 'Sparse resources or numeric parent failed.'}
+$variant.catalog.resources[1].seconds=1
+Confirm-ResourceRefusal ($variant|ConvertTo-Json -Depth 6) '2 to 60'
+Set-TestCatalog ($tempo.Replace('"charges": 4','"charges": 1').Replace('"seconds": 5','"seconds": 2').Replace('"charges": 16','"charges": 99').Replace('"seconds": 8','"seconds": 60')) TempoDuel
+if((Get-ArenaReceiptPlan TempoDuel $mods).CatalogResources -cne '0:0|1:2|99:60'){throw 'Resource boundaries rejected.'}
+Set-TestCatalog $tempo TempoDuel
+Add-TestRecipe ResourceChild TempoDuel
+Confirm-Refusal {Get-ArenaReceiptPlan ResourceChild $mods} 'Only the final'
+foreach($oldPlan in $preview,$catalogPlan,$artPlan){
+    if((Get-ArenaReceiptPlan $oldPlan.Id $mods).Review -cne $oldPlan.Review){throw 'API 4 changed an older review.'}
+}
 [IO.File]::WriteAllText($guard,'previous release')
 Confirm-Refusal {Get-FixtureMenu DM 'yes'} 'Unknown profile'
 $stage=New-ArenaHostStage Drift $mods $pin $preview.Review
@@ -289,4 +393,4 @@ Confirm-Refusal {& $tool -Step Play -CommunityId Drift -HostReceipt $pin} 'paire
 Confirm-Refusal {& $tool -Step Play -ImageTag qa-fixture -Mode SALTRUN -CommunityId Drift -HostReceipt $pin} 'paired Play'
 Confirm-Refusal {& $tool -Step Play -ImageTag qa-fixture -CommunityId Drift -HostReceipt 'ABC'} 'reviewed community receipt'
 Confirm-Refusal {& $tool -Step Play -ImageTag player-0123456789ab -CommunityId Drift -HostReceipt $pin -CommunityRoot $mods} 'isolated QA'
-"PASS host prompts, API 1, 2 and 3 reviews, artwork limits and disclosure, frozen managed receipts, approval, rollback, four-level plans, staging isolation, cleanup and refusal cases. $fixture"
+"PASS host prompts, API 1 to 4 reviews, artwork and resource limits and disclosure, frozen managed receipts, approval, rollback, four-level plans, staging isolation, cleanup and refusal cases. $fixture"

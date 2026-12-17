@@ -12,6 +12,7 @@
 #include "ArenaBotSupply.h"
 #include "ArenaIdentity.h"
 #include "ArenaBindings.h"
+#include "ArenaResources.h"
 #include "ArenaMode.generated.h"
 
 namespace ArenaHostToolsProof { struct FJourney; }
@@ -101,6 +102,8 @@ struct MODARENA_API FArenaRules
     static constexpr int32 FullCatalog=(1<<9)-1;
     UPROPERTY(BlueprintReadOnly) int32 CatalogMask=FullCatalog;
     UPROPERTY(BlueprintReadOnly) FString CatalogArt;
+    // Server-local input to pickup grants and refill scheduling. Never replicated.
+    ArenaResources::FPolicy Resources;
     bool AllowsSlot(int32 Slot) const {return Slot>=0 && Slot<9 && (CatalogMask&(1<<Slot))!=0;}
     bool Load(const FString& Profile,FString* OutCommunityPin=nullptr,FArenaCommunityPlan* OutPlan=nullptr);
 };

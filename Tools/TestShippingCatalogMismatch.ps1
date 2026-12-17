@@ -9,6 +9,7 @@ param(
     [Parameter(Mandatory)][string]$ReviewedFixture,
     [Parameter(Mandatory)][string]$AlternateFixture,
     [switch]$ArtPack,
+    [switch]$ResourcePack,
     [switch]$PassThru
 )
 $ErrorActionPreference='Stop'
@@ -17,9 +18,18 @@ $ErrorActionPreference='Stop'
 $PackageRoot=(Get-Item -LiteralPath $PackageRoot).FullName
 $approved=(Get-Item -LiteralPath $ReviewedFixture).FullName
 $alternate=(Get-Item -LiteralPath $AlternateFixture).FullName
-$vector=Get-ShippingCatalogVector -ArtPack:$ArtPack
-$plan=Get-ShippingReviewedPlan $approved -CatalogPack -ArtPack:$ArtPack
-if($ArtPack){
+$vector=Get-ShippingCatalogVector -ArtPack:$ArtPack -ResourcePack:$ResourcePack
+$plan=Get-ShippingReviewedPlan $approved -CatalogPack -ArtPack:$ArtPack -ResourcePack:$ResourcePack
+if($ResourcePack){
+    $packId='TempoDuel'
+    $rulesHash='e67b64dbe8d7d08a42074cc3a509cfef'
+    $otherMask=7
+    $otherLeaf='9db266bbc4eb1035ee885333eb890d8bfe7ca9bbaf9a74b2c35288ae0b850cc4'
+    $otherReview='33FAA96C36A2A386D3EBD526CBB81C5F8BC90F47F85E3850D2D117EFF3E3488B'
+    $otherReceipt='e375fd52ecb836fb354ace86fb79473d4eec0e088521b8de8b76ea36699fde56'
+    $before='"charges": 4'
+    $after='"charges": 5'
+}elseif($ArtPack){
     $packId='GlyphDuel'
     $rulesHash='310685c98136393122dd502a5ad221a8'
     $otherMask=7

@@ -145,6 +145,10 @@ function Test-ArtSnapshot {
     . "$PSScriptRoot\CommunityHost.ps1"
     return (Test-CatalogSnapshot) -and (Test-ArenaArtSource "$Job\$Snapshot" -Pinned)
 }
+function Test-ResourceSnapshot {
+    . "$PSScriptRoot\CommunityHost.ps1"
+    return (Test-CatalogSnapshot) -and (Test-ArenaResourceSource "$Job\$Snapshot" -Pinned)
+}
 function Test-SeriesSnapshot {
     $path='Source\ModArena\Conversion\SaltRun.cpp'
     $source="$Job\$Snapshot\$path"
@@ -211,6 +215,7 @@ function Assert-ArenaImage([string]$image,[string]$stamp,[string]$ExpectedConver
     if($Step -eq 'Build' -and $candidate -and $supportArt){
         . "$PSScriptRoot\CommunityHost.ps1"
         Assert-ArenaArtImage $config
+        if($supportResources){Assert-ArenaResourceImage $config}
     }
     if(($extended -or ($Step -eq 'Build' -and $candidate -and $supportSeries)) -and
        $config.Labels.'io.modarena.series' -cne 'overtime-v1'){
@@ -248,9 +253,15 @@ function Start-ArenaContainer {
         }
         if($communityStage.CatalogArt.Count){
             if(!(Test-ArtSnapshot)){throw 'The paired server lacks API 3 artwork support.'}
-            Assert-ArenaArtImage (Invoke-LocalDocker image inspect --format '{{json .Config}}' $image | ConvertFrom-Json)
+            $imageConfig=Invoke-LocalDocker image inspect --format '{{json .Config}}' $image | ConvertFrom-Json
+            Assert-ArenaArtImage $imageConfig
             # Art stays in the reviewed read-only mount. Pass the capability only.
             $opts+=@('-e','COMMUNITY_ART=glyphs-v1')
+            if($communityStage.CatalogResources){
+                if(!(Test-ResourceSnapshot)){throw 'The paired server lacks API 4 resource support.'}
+                Assert-ArenaResourceImage $imageConfig
+                $opts+=@('-e','COMMUNITY_RESOURCES=charges-v1')
+            }
         }
         $source=Get-WSLDirectory $communityStage.Path
         $opts+=@('--mount',"type=bind,src=$source,dst=/opt/shipping/ModArena/Saved/CommunityMods,readonly",
@@ -353,6 +364,8 @@ switch($Step){
                 if($supportCatalog){$options+=@('--build-arg','MODARENA_CATALOG=arena@1')}
                 $supportArt=$supportCatalog -and (Test-ArtSnapshot)
                 if($supportArt){$options+=@('--build-arg','MODARENA_ART=glyphs-v1')}
+                $supportResources=$supportArt -and (Test-ResourceSnapshot)
+                if($supportResources){$options+=@('--build-arg','MODARENA_RESOURCES=charges-v1')}
                 $supportReceipts=Test-CommunitySnapshot
                 if($supportReceipts){$options+=@('--build-arg','MODARENA_COMMUNITY=receipts-v1')}
             }

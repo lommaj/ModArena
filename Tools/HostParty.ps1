@@ -93,6 +93,17 @@ if(!$Local){
                     foreach($art in $plan.CatalogArt){
                         Write-Host "  $($art.Stock) ($($art.Action))  /  $($art.Name)  /  #$($art.Rgb)  /  $($art.Icon)"
                     }
+                    if($plan.CatalogResources){
+                        if(!(Test-ArenaResourceSource "$($release.PackageRoot)\Project")){
+                            throw 'This release lacks API 4 resource support. Use a compatible pair or a profile without custom resources.'
+                        }
+                        Write-Host 'Pickup charges and return times in action order'
+                        foreach($resource in $plan.ResourceRows){
+                            $count=if(!$resource.Charges){'unlimited'}elseif($resource.Charges -eq 1){'1 charge'}else{"$($resource.Charges) charges"}
+                            $timer=if($resource.Seconds){"returns in $($resource.Seconds)s"}else{'starter'}
+                            Write-Host "  $($resource.Name) ($($resource.Action))  /  $count  /  $timer"
+                        }
+                    }
                 }
             }else{
                 Write-Host 'Numeric rules only.'

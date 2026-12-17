@@ -19,7 +19,11 @@ struct FRevision
         // Retain the exact encoding of existing standalone and bundled receipts.
         FString Prefix=Rules.ParentPin.IsEmpty()?FString(TEXT("rules-v1\n")):
             TEXT("rules-chain-v1\n")+Rules.ParentPin+TEXT("\n");
-        if(Rules.CatalogMask) Prefix=(Rules.CatalogArt.IsEmpty()?TEXT("catalog-v2\n"):TEXT("catalog-v3\n"))+Rules.CatalogSelection+TEXT("\n")+Rules.CatalogDigest+TEXT("\n")+Prefix;
+        if(Rules.CatalogMask){
+            const TCHAR* Domain=!Rules.CatalogResources.IsEmpty()?TEXT("catalog-v4\n"):
+                Rules.CatalogArt.IsEmpty()?TEXT("catalog-v2\n"):TEXT("catalog-v3\n");
+            Prefix=Domain+Rules.CatalogSelection+TEXT("\n")+Rules.CatalogDigest+TEXT("\n")+Prefix;
+        }
         return Fingerprint(Prefix+Origin+TEXT("\n")+Rules.Ini+TEXT("\n")+Text);
     }
 

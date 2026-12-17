@@ -35,4 +35,21 @@ for mode in INSTAFREEZE FREEZE INSTAGIB SALTRUN SURGE RELAY CIRCUIT; do
 done
 refuse "${args[@]}" PROFILE=Orbit
 refuse "${args[@]}" SCENARIO=Reconnect
-echo 'PASS three community playlists, default profiles and 25 invalid environment cases'
+glyph=(MODARENA_COMMUNITY=receipts-v1 COMMUNITY_ID=GlyphDuel HOST_RECEIPT="$a" MODARENA_ART=glyphs-v1 COMMUNITY_ART=glyphs-v1)
+tempo=("${glyph[@]}" COMMUNITY_ID=TempoDuel MODARENA_RESOURCES=charges-v1 COMMUNITY_RESOURCES=charges-v1)
+for mode in DM TDM CTF; do
+    old=$(check "${glyph[@]}" MODE="$mode")
+    grep -Fq -- "?Mode=$mode?Profile=Community_GlyphDuel?" <<<"$old"
+    lines=$(check "${tempo[@]}" MODE="$mode")
+    # Only the recipe ID changes. No raw art, charges or timers go into game arguments.
+    [[ $lines == "${old/GlyphDuel/TempoDuel}" ]]
+done
+refuse COMMUNITY_RESOURCES=charges-v1
+refuse "${glyph[@]}" COMMUNITY_RESOURCES=charges-v1
+refuse "${args[@]}" MODARENA_RESOURCES=charges-v1 COMMUNITY_RESOURCES=charges-v1
+refuse "${tempo[@]}" COMMUNITY_RESOURCES=none
+refuse "${tempo[@]}" MODARENA_RESOURCES=none
+refuse "${tempo[@]}" COMMUNITY_ART=none
+refuse "${tempo[@]}" MODARENA_ART=none
+refuse "${tempo[@]}" MODE=RELAY
+echo 'PASS three community playlists, default profiles, API 3 artwork, API 4 resources and invalid environment cases'

@@ -1,7 +1,8 @@
 #requires -Version 7.4
 [CmdletBinding()]
 param([switch]$Export,[switch]$Alternate,[switch]$Recovery,[string]$EngineRoot="$HOME\Epic Games\UE_5.9",
-      [switch]$ArtPack,[switch]$Render)
+      [switch]$ArtPack,[switch]$Render,[switch]$ResourcePack)
+if($ResourcePack){$ArtPack=[switch]$true}
 $ErrorActionPreference='Stop'
 if($Recovery -and (!$Export -or $Alternate -or $ArtPack)){throw 'Use -Recovery with a stock CrestDuel -Export'}
 if($Alternate -and !$Export){throw 'Use -Alternate with -Export'}
@@ -11,7 +12,7 @@ $exe="$EngineRoot\Engine\Binaries\Win64\UnrealEditor-Cmd.exe"
 $dir=(New-Item -ItemType Directory -Path "$root\Saved\PackReview\$(Get-Date -Format yyyyMMdd-HHmmss)-$PID").FullName
 $binary="$root\Binaries\Win64\UnrealEditor-ModArena.dll"
 $sha=(Get-FileHash -LiteralPath $binary).Hash
-$id=if($ArtPack){'GlyphDuel'}else{'CrestDuel'}
+$id=if($ResourcePack){'TempoDuel'}elseif($ArtPack){'GlyphDuel'}else{'CrestDuel'}
 $fixture="$root\Mods\Fixtures\$id.profile.json"
 $recipe=(Get-FileHash -LiteralPath $fixture).Hash
 $log="$dir\Game.log"
@@ -28,6 +29,7 @@ function Invoke-PackRun([string]$LogPath,[switch]$Restart){
     if($Export){$opts+='-PackExport'}
     if($Alternate){$opts+='-PackAlternate'}
     if($ArtPack){$opts+='-PackArt','-ActionAudioProof'}
+    if($ResourcePack){$opts+='-PackResources'}
     if($Restart){$opts+='-PackRestart'}
     if($Restart -and $Render){
         $opts+='-PackIcons','-RenderOffscreen','-windowed','-ForceRes','-ResX=1440','-ResY=810'
@@ -62,7 +64,7 @@ function Confirm-PackActions([string]$Text,[switch]$Restart){
     $modes='DM','TDM','CTF'
     $names='Beacon','Swell','Flare'
     $actions='pulse','fan','burst'
-    $remaining=-1,11,51
+    $remaining=if($ResourcePack){-1,3,15}else{-1,11,51}
     $count=if($Restart){3}else{9}
     if($uses.Count -ne $count -or $sounds.Count -ne $count){throw "Expected $count actions, got $($uses.Count) uses and $($sounds.Count) local sounds"}
     for($i=0;$i -lt $count;$i++){
@@ -112,15 +114,19 @@ function Confirm-PackIcons($Rows){
 $text=Invoke-PackRun $log
 if($ArtPack){
     $source=if($Export){'download'}else{'paste'}
-    if(!$text.Contains("PACK pending id=$id source=$source art=1") -or $text -notmatch 'PACK reviewed id=GlyphDuel pages=[2-9]\b'){
+    if(!$text.Contains("PACK pending id=$id source=$source art=1") -or $text -notmatch "PACK reviewed id=$id pages=[2-9]\b"){
         throw "Missing paged artwork review in $log"
     }
     $expected=Get-Content -LiteralPath $fixture -Raw|ConvertFrom-Json
-    if($Alternate){$expected.catalog.art[0].icon='183C7E1818183C01'}
+    if($ResourcePack -and $Alternate){$expected.catalog.resources[1].charges=5}
+    elseif($Alternate){$expected.catalog.art[0].icon='183C7E1818183C01'}
     $installed=Get-Content -LiteralPath $path -Raw|ConvertFrom-Json
-    if($installed.api -ne 3 -or $installed.id -cne $id -or $installed.catalog.art.Count -ne 3 -or
+    if($ResourcePack -and ($installed.catalog.resources|ConvertTo-Json -Compress) -cne ($expected.catalog.resources|ConvertTo-Json -Compress)){
+        throw "Changed resource values in $path"
+    }
+    if($installed.api -ne $expected.api -or $installed.id -cne $id -or $installed.catalog.art.Count -ne 3 -or
        ($installed.catalog.actions -join ',') -cne 'pulse,fan,burst' -or !(Test-Path -LiteralPath "$path.pin" -PathType Leaf)){
-        throw "Missing installed GlyphDuel recipe or pin at $path"
+        throw "Missing installed $id recipe or pin at $path"
     }
     foreach($i in 0..2){
         foreach($field in 'name','icon','rgb'){
@@ -157,6 +163,17 @@ foreach($i in 0..4){
     $played[$i].Value
 }
 if($ArtPack){
+    if($ResourcePack){
+        foreach($slot in 1,2){
+            $delay=$expected.catalog.resources[$slot].seconds
+            $observations=[regex]::Matches($text,"PACK respawn slot=$slot elapsed=([\d.]+)")
+            if(!$observations.Count){throw "Missing pickup respawn for $slot"}
+            foreach($event in $observations){
+                if([math]::Abs([double]$event.Groups[1].Value-$delay) -gt .055){throw "Wrong respawn delay for $slot"}
+            }
+            "PASS slot $slot replenished after $delay seconds"
+        }
+    }
     Confirm-PackActions $text
     $before=(Get-FileHash -LiteralPath $path,"$path.pin").Hash -join '/'
     $cold=Invoke-PackRun "$dir\Restart.log" -Restart
@@ -170,6 +187,6 @@ if($ArtPack){
         Confirm-PackIcons $expected.catalog.art
         'PASS 384 rendered HUD bitmap cells across standard and high contrast'
     }
-    'PASS GlyphDuel reviewed artwork, all three local actions and audio events across DM, TDM, CTF and cold restart'
+    "PASS $id reviewed artwork, all three local actions and audio events across DM, TDM, CTF and cold restart"
 }
 "PASS reviewed catalog, restricted inventory and respawn, DM rematch, TDM, CTF and full base restore. Module $sha"

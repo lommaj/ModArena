@@ -54,21 +54,56 @@ function Assert-ArenaArtImage($Config){
     }
 }
 
+function Test-ArenaResourceSource([string]$Project,[switch]$Pinned){
+    if(!(Test-ArenaArtSource $Project -Pinned:$Pinned)){return $false}
+    $path='Source\ModArena\ArenaResources.h'
+    if(![IO.File]::Exists("$Project\$path") -or
+       ![IO.File]::ReadAllText("$Project\Source\ModArena\ArenaModBrowser.cpp").Contains('ModArena.catalog.v4')){return $false}
+    if($Pinned -and "$((Get-FileHash -LiteralPath "$Project\$path").Hash) $path" -cnotin [IO.File]::ReadAllLines("$Project\inputs.txt")){return $false}
+    return $true
+}
+
+function Assert-ArenaResourceImage($Config){
+    Assert-ArenaArtImage $Config
+    if($Config.Labels.'io.modarena.resources' -cne 'charges-v1' -or 'MODARENA_RESOURCES=charges-v1' -cnotin $Config.Env){
+        throw 'The selected server image lacks API 4 resource support.'
+    }
+}
+
 function Get-ArenaCatalogArt($Recipe,[string]$Raw,[string[]]$Stock){
     $selection=$Recipe.catalog
     if($selection.art -isnot [array] -or $selection.art.Count -ne $Stock.Count -or
        'art' -cnotin $selection.PSObject.Properties.Name){throw 'Expected one art row per selected action.'}
     foreach($key in 'api','id','version','author','rights','dependencies','rules','catalog'){
-        if($key -cnotin $Recipe.PSObject.Properties.Name){throw 'Unexpected API 3 root keys.'}
+        if($key -cnotin $Recipe.PSObject.Properties.Name){throw 'Unexpected artwork recipe root keys.'}
     }
     # ConvertFrom-Json collapses duplicate members. Count original field tokens
     # against the closed schema, consuming escaped strings (including rights).
     $expected=8+3+3*$Stock.Count+2*$Recipe.dependencies.Count+@($Recipe.rules.PSObject.Properties).Count
+    $resources=$Recipe.api -eq 4
+    if($resources){$expected+=1+2*$Stock.Count}
     $fields=0
-    foreach($token in [regex]::Matches($Raw,'"(?:[^"\\]|\\.)*"\s*(:)?')){
-        if($token.Groups[1].Success){++$fields}
+    $numbers=0
+    foreach($token in [regex]::Matches($Raw,'("(?:[^"\\]|\\.)*")\s*(:)?')){
+        if(!$token.Groups[2].Success){continue}
+        ++$fields
+        if(!$resources){continue}
+        # Check number tokens before PowerShell can coerce -0, 4e0 or 4.0.
+        # Decode escaped JSON keys the same way as the recipe reader.
+        $key=$token.Groups[1].Value
+        if($key.Contains('\')){$key=(ConvertFrom-Json -InputObject ('{"key":'+$key+'}')).key}
+        else{$key=$key.Substring(1,$key.Length-2)}
+        if($key -cin 'charges','seconds','api'){
+            if($numbers -ge 1+2*$Stock.Count){throw 'Unexpected or duplicate catalog members.'}
+            $pattern=if($key -ceq 'api'){'\A\s*4\s*[,}]'}else{'\A\s*(?:0|[1-9][0-9]?)\s*[,}]'}
+            if($Raw.Substring($token.Index+$token.Length) -cnotmatch $pattern){
+                throw 'API 4 and resource values must be unsigned integers with no leading zeros.'
+            }
+            ++$numbers
+        }
     }
-    if($fields -ne $expected -or $Raw.Trim()[0] -ne '{'){throw 'Unexpected or duplicate API 3 members.'}
+    if($fields -ne $expected -or $Raw.Trim()[0] -ne '{'){throw 'Unexpected or duplicate catalog members.'}
+    if($resources -and $numbers -ne (1+2*$Stock.Count)){throw 'Expected charges and seconds in every resource row.'}
     $names=@{}
     $icons=@{}
     $ones=@(0,1,1,2,1,2,2,3,1,2,2,3,2,3,3,4)
@@ -99,6 +134,33 @@ function Get-ArenaCatalogArt($Recipe,[string]$Raw,[string[]]$Stock){
     }
 }
 
+function Get-ArenaCatalogResources($Selection,$Art){
+    if('resources' -cnotin $Selection.PSObject.Properties.Name -or $Selection.resources -isnot [array] -or
+       $Selection.resources.Count -ne $Art.Count){throw 'Expected one resource row per selected action.'}
+    for($i=0;$i -lt $Art.Count;++$i){
+        $row=$Selection.resources[$i]
+        if($row -isnot [pscustomobject] -or @($row.PSObject.Properties).Count -ne 2 -or
+           'charges' -cnotin $row.PSObject.Properties.Name -or 'seconds' -cnotin $row.PSObject.Properties.Name){
+            throw 'Expected only charges and seconds in a resource row.'
+        }
+        $action=$Art[$i].Action
+        $charges=$row.charges
+        $seconds=$row.seconds
+        foreach($value in $charges,$seconds){
+            if($value -isnot [int] -and $value -isnot [long]){throw 'Expected resource integers.'}
+        }
+        if($action -ceq 'pulse'){
+            if($charges -ne 0 -or $seconds -ne 0){throw 'Expected zero charges and seconds for pulse.'}
+        }else{
+            if($seconds -lt 2 -or $seconds -gt 60){throw "Expected 2 to 60 seconds for $action."}
+            if($action -ceq 'orbit'){
+                if($charges -ne 0){throw 'Expected zero charges for orbit.'}
+            }elseif($charges -lt 1 -or $charges -gt 99){throw "Expected 1 to 99 charges for $action."}
+        }
+        [pscustomobject]@{Action=$action;Name=$Art[$i].Name;Stock=$Art[$i].Stock;Charges=$charges;Seconds=$seconds}
+    }
+}
+
 function Get-ArenaReceiptPlan([string]$CommunityId,[string]$Root=(Get-ArenaCommunityRoot)){
     Assert-ArenaHostId $CommunityId
     Assert-ArenaHostDirectory $Root
@@ -111,6 +173,7 @@ function Get-ArenaReceiptPlan([string]$CommunityId,[string]$Root=(Get-ArenaCommu
     $catalogMask=0
     $catalogNames=@()
     $catalogArt=@()
+    $resourceRows=@()
     $versionPattern='\A(?:0|[1-9][0-9]{0,5})(?:\.(?:0|[1-9][0-9]{0,5})){2}\z'
     while($true){
         Assert-ArenaHostId $id
@@ -148,12 +211,12 @@ function Get-ArenaReceiptPlan([string]$CommunityId,[string]$Root=(Get-ArenaCommu
         }
         if($active.Serial){$files[$name+$active.Slot]=$active.Bytes}
         try{$recipe=ConvertFrom-Json -InputObject $active.Text -ErrorAction Stop}catch{throw "Invalid recipe for $id."}
-        if($recipe.api -isnot [ValueType] -or $recipe.api -is [bool] -or $recipe.api -notin 1,2,3 -or
+        if($recipe.api -isnot [ValueType] -or $recipe.api -is [bool] -or $recipe.api -notin 1,2,3,4 -or
            $recipe.id -isnot [string] -or $recipe.id -ne $id -or
            $recipe.version -isnot [string] -or $recipe.version -cnotmatch $versionPattern -or
            $recipe.dependencies -isnot [array] -or $recipe.dependencies.Count -gt 1 -or
            $recipe.rules -isnot [pscustomobject] -or @($recipe.PSObject.Properties).Count -ne (7+[int]($recipe.api -ge 2))){
-            throw "Invalid API 1, 2 or 3 recipe for $id."
+            throw "Invalid API 1, 2, 3 or 4 recipe for $id."
         }
         if($recipe.api -ge 2){
             if($required){throw 'Only the final profile can select an arena catalog.'}
@@ -179,8 +242,9 @@ function Get-ArenaReceiptPlan([string]$CommunityId,[string]$Root=(Get-ArenaCommu
                 $catalogNames+=$labels[$slot]
                 $previous=$slot
             }
-            if($recipe.api -eq 3){
+            if($recipe.api -ge 3){
                 $catalogArt=@(Get-ArenaCatalogArt $recipe $active.Text $catalogNames)
+                if($recipe.api -eq 4){$resourceRows=@(Get-ArenaCatalogResources $selection $catalogArt)}
             }
         }
         Assert-ArenaHostId $recipe.id
@@ -220,7 +284,8 @@ function Get-ArenaReceiptPlan([string]$CommunityId,[string]$Root=(Get-ArenaCommu
         }
         $stamp=[BitConverter]::ToString($hash.ComputeHash([Text.Encoding]::UTF8.GetBytes(($digests -join '|')))).Replace('-','')
         [pscustomobject]@{Id=$items[-1].Id;Items=$items;Foundry=($id -eq 'Foundry');Files=$files;
-            Receipt=($items.Receipt -join ',');Review=$stamp;
+            Receipt=($items.Receipt -join ',');Review=$stamp;ResourceRows=$resourceRows;
+            CatalogResources=(($resourceRows|ForEach-Object {"$($_.Charges):$($_.Seconds)"}) -join '|');
             Catalog=$catalog;CatalogMask=$catalogMask;CatalogNames=($catalogNames -join ', ');CatalogArt=$catalogArt}
     }finally{$hash.Dispose()}
 }
@@ -234,6 +299,7 @@ function New-ArenaHostStage([string]$CommunityId,[string]$Root,[string]$Receipt,
     $folder=Join-Path $temp ('ModArenaHost-'+[guid]::NewGuid().ToString('N'))
     New-Item -ItemType Directory -Path $folder -ErrorAction Stop | Out-Null
     $stage=[pscustomobject]@{Path=$folder;Names=@($plan.Files.Keys);Id=$plan.Id;
+        CatalogResources=$plan.CatalogResources;ResourceRows=$plan.ResourceRows;
         Catalog=$plan.Catalog;CatalogMask=$plan.CatalogMask;CatalogNames=$plan.CatalogNames;CatalogArt=$plan.CatalogArt}
     try{
         foreach($key in $stage.Names){
