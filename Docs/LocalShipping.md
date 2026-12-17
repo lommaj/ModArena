@@ -62,6 +62,20 @@ On the test PC, the firewall channel recorded new rules for 15 distinct paths en
 
 A solo run under concurrent graphics load recorded a bot score but did not return to setup after the input sequence. No new firewall event or socket appeared. Two isolated repetitions completed the return and normal exit. Keep timing-sensitive menu checks separate from other rendered test suites when investigating input problems.
 
+## Signals105 local client
+
+The Windows Shipping 1.0.5 archive (`20261216-214746`) contains 39 verified files. Both clean installations matched. The executable hash is `28121EA506AE487F63774C92E7A3F91EADFEB11146E6E4889F843936C1954492`. The 525,883,031-byte ZIP hash is `20F75A99396F6E5648FB8FFA1399A2327C497F47ECD2BCA13E804E67E3948A5D`.
+
+| Check | Observed result | Run |
+| --- | --- | --- |
+| Headless, 15 seconds | 28 samples with no TCP listeners or UDP bindings | 20261216-215241-40536 |
+| Offscreen rendering, 15 seconds | 23 samples with no TCP listeners or UDP bindings | 20261216-215332-50372 |
+| Solo player | 36 samples, 48 events, rival scored after 2,288 ms and player left normally | 20261216-215301-50372 |
+| Profile and restart | 134 samples, 12 control states, outfit and stable motion persisted, defaults restored | 20261216-215348-50372 |
+| Player-hosted loopback | 184 samples, two clients with four rivals, guest departure, continued rival play and host exit in 127 events | 20261216-215504-49548 |
+
+No matching firewall event appeared in these observation windows. The player-hosted check used local game sockets. The measurements describe this PC and these launches. No firewall policy or prompts were changed. The editor and build utilities can open separate diagnostic listeners.
+
 ## Access104 local client
 
 The Windows Shipping client passed the December 16 clean install checks. The portable archive is 525,873,916 bytes and expands to 39 verified files. Both isolated installs matched. The launcher selection remains separate from this test.

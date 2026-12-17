@@ -51,3 +51,7 @@ The live loopback run in `Saved/ShippingRoom/20261216-205046-23512` verified six
 In `Saved/ShippingCatalogMismatch/20261216-205320-33372`, the host admitted the approved player and refused both a missing profile and a reviewed version with the Swell quantity increased from four to five. Both rejected clients could return to setup. The approved player stayed in the room until leaving normally. Neither test recorded matching firewall events.
 
 These are automated connections between installations on one computer. They do not measure a remote connection between two people.
+
+### Signals105 pair
+
+Version 1.0.5 on December 16 repeated the two tests. The approved resource recipe passed six admissions, opposite winners, a fresh room and a return to regular solo play. Run `Saved/ShippingRoom/20261216-223310-39668` recorded 52 server events and 452 samples. Run `Saved/ShippingCatalogMismatch/20261216-223547-33036` recorded 233 process samples. The approved player remained connected while the two other clients were denied for missing and changed recipes. Both refused clients reached setup. There were no matching firewall events during either test.

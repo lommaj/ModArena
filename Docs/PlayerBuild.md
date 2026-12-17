@@ -22,15 +22,23 @@ A cold start can take a few minutes. On the December 16 cold run, Docker took ab
 
 ## Portable copy
 
-The December 16 Windows Shipping build is in `D:\MA\ArenaPackages\Shipping\20261216-191802`. For another Windows PC, copy `ModArena-Windows.zip` and its checksum file. Compare `Get-FileHash .\ModArena-Windows.zip` with the hash below. Use **Extract All** into an empty directory and keep the entire Windows folder together. The ZIP includes the client. The host runs Docker separately.
+The December 16 Windows Shipping 1.0.5 build is in `D:\MA\ArenaPackages\Shipping\20261216-214746`. For another Windows PC, copy `ModArena-Windows.zip` and its checksum file. Compare `Get-FileHash .\ModArena-Windows.zip` with the hash below. Use **Extract All** into an empty directory and keep the entire Windows folder together. The ZIP includes the client. The host runs Docker separately.
 
-- ZIP SHA-256 is `70937A8FF986D7A47668A75BDFC69B5A0FDD812411F2D1E55DCCD50FC993D3A0`. The ZIP contains 525,856,374 bytes. The 38 extracted files total 636,290,266 bytes.
+- ZIP SHA-256 is `20F75A99396F6E5648FB8FFA1399A2327C497F47ECD2BCA13E804E67E3948A5D`. The ZIP contains 525,883,031 bytes. The 39 extracted files total 636,322,079 bytes.
 - Launch **Play ModArena.cmd** for local play. **Play Private.cmd** is the explicit private-network option. For a private invitation, the host selects LAN in the server launcher and enters both private IPv4 addresses. The guest uses Join server and enters the supplied host address with port 7777. The host can still use Join Docker server.
 - Only loopback was exercised. Two people on separate PCs, private-network connectivity and any local firewall policy still need independent verification. No firewall settings were changed. No public listing or port forwarding is required for local play.
 
-## Access104 desktop playtest
+## Signals105 desktop playtest
 
-**ModArena** opens the 1.0.4 Shipping build from `D:\MA\ArenaPackages\Shipping\20261216-203426`. **ModArena Server** selects the matching Docker image `player-28723307aa21`. The previous selection and shortcuts are in `Saved/LauncherBackups/20261216-212328-35116`. **ModArena Demo** remains the separate editor launcher.
+**ModArena** opens version 1.0.5 from `D:\MA\ArenaPackages\Shipping\20261216-214746`. **ModArena Server** selects the matching Docker image `player-882df28757fa`. Use matching versions on both ends because sound and action events changed. The previous shortcuts and selection are in `Saved/LauncherBackups/20261216-223728-10776`. **ModArena Demo** still opens the editor.
+
+Look for [white team symbols](RookArena.md) on the chest, back and sleeves. In [Salt Run](SaltFollow.md), a fallen teammate can follow a living teammate's equipment change until the target becomes ineligible. In stock solo Foundry Deathmatch with two to four rivals, the first Prism appears at 2.25 seconds. Game frame rates remain uncapped.
+
+The [packaged multiplayer report](ShippingMatrix.md#signals105) covers 22 games across 11 rooms, two additional TempoDuel games and two rejected client configurations. All connections were on this PC. Separate human opponents and private LAN play remain unverified.
+
+## Previous Access104 desktop playtest
+
+**ModArena** previously opened the 1.0.4 Shipping build from `D:\MA\ArenaPackages\Shipping\20261216-203426`. **ModArena Server** selected the matching Docker image `player-28723307aa21`. The previous selection and shortcuts are in `Saved/LauncherBackups/20261216-212328-35116`. **ModArena Demo** remains the separate editor launcher.
 
 Use **Settings → Equipment motion → Stable** if you want [steady equipment](StableView.md) while playing or following a teammate. Dynamic remains the default. Salt Run and Relay now have mouse controls in addition to keyboard shortcuts. The portable ZIP includes [TempoDuel](Mods/TempoDuel.md), [GlyphDuel](Mods/GlyphDuel.md) and [CrestDuel](Mods/CatalogRecipe.md) in the Examples folder. Install an example by copying its JSON into the Mods review.
 
@@ -248,6 +256,8 @@ The automated clients use scoped window input and local observation flags. These
 From PowerShell 7.4 or later in the project directory, run one of these commands. Add `-CheckOnly` to verify a pair without changing the shortcuts. The installer saves existing managed links under `Saved/LauncherBackups`. It leaves the editor launcher alone.
 
 ```powershell
+.\Tools\InstallPartyShortcuts.ps1 -PackageRoot "D:\MA\ArenaPackages\Shipping\20261216-214746" -Snapshot Signals105
+.\Tools\InstallPartyShortcuts.ps1 -PackageRoot "D:\MA\ArenaPackages\Shipping\20261216-203426" -Snapshot Access104
 .\Tools\InstallPartyShortcuts.ps1 -PackageRoot "D:\MA\ArenaPackages\Shipping\20261216-191802" -Snapshot Tempo103
 .\Tools\InstallPartyShortcuts.ps1 -PackageRoot "D:\MA\ArenaPackages\Shipping\20261216-183359" -Snapshot Roster101
 .\Tools\InstallPartyShortcuts.ps1 -PackageRoot "D:\MA\ArenaPackages\Shipping\20261216-181320" -Snapshot Rivals

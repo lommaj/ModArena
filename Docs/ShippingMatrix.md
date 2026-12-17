@@ -6,6 +6,38 @@ Each run uses two separate installations from the same Windows Shipping ZIP. The
 
 The route checks use deliberate inputs with an idle opponent or a cooperating second seat. They demonstrate a reachable outcome. Human opposition, balance, private LAN connectivity, separate computers, longer score limits and independent player approval still need review.
 
+## Signals105
+
+The December 16 Windows Shipping 1.0.5 client (`20261216-214746`) and Linux Development dedicated server share 548 inputs. All 39 files on each clean Windows install matched the archive. The Linux cook processed 832 packages with zero errors or warnings. The resulting archive contains 3,648 files. The nonroot container passed 28 offline checks including approved and altered resource profiles. WSL reported a root systemd session startup warning. Docker completed the checks and live matches.
+
+Use these builds together. Version 1.0.5 changes the RPCs used to deliver [simultaneous action sounds and effects](ActionPresentation.md). It also adds [team symbols](RookArena.md), [Salt Run spectator safeguards](SaltFollow.md) and a [solo Foundry opening change](BotRivals.md).
+
+| Artifact | SHA-256 |
+| --- | --- |
+| Common inputs | `882DF28757FA5D3463BFAE62230C1BA7F4F7E7D221388D536D9C0714BA7BE674` |
+| Windows executable | `28121EA506AE487F63774C92E7A3F91EADFEB11146E6E4889F843936C1954492` |
+| Linux executable | `693FCE4B921D0E92EB9963D120990B41B9E21F22322E291AAFC92CB7A9E06FD2` |
+| Windows ZIP | `20F75A99396F6E5648FB8FFA1399A2327C497F47ECD2BCA13E804E67E3948A5D` |
+| Docker image | `fb09b9df8f7959c9978743cfccb977624329333ee823eec891626e03369ef0b5` |
+
+The 11 automated rooms finished 22 games and returned to solo play. The server recorded 652 events. Across 5,629 client samples there were no matching firewall events. The times measure how long the automated gameplay routes took. Run IDs refer to `Saved/ShippingRoom`. See [local checks](LocalShipping.md#signals105-local-client) for solo, restart and player-hosted sessions.
+
+| Mode | Arena | Wins (ms) | Solo point (ms) | Events | Samples | Run |
+| --- | --- | --- | --- | --- | --- | --- |
+| DM | Foundry | 3076 / 3678 | 1733 | 59 | 603 | 20261216-220108-4224 |
+| SALTRUN | Saltworks | 74259 / 72987 | 1740 | 142 | 758 | 20261216-220442-8960 |
+| TDM | Foundry | 3377 / 3076 | 2288 | 61 | 566 | 20261216-220928-8960 |
+| CTF | Foundry | 7423 / 7690 | 2325 | 46 | 426 | 20261216-221214-8960 |
+| INSTAGIB | Foundry | 2775 / 3042 | 2305 | 42 | 430 | 20261216-221443-8960 |
+| FREEZE | Foundry | 3410 / 3577 | 2304 | 46 | 404 | 20261216-221703-8960 |
+| INSTAFREEZE | Foundry | 2775 / 3077 | 2320 | 42 | 430 | 20261216-221924-8960 |
+| SURGE | Conduit | 3711 / 3578 | 1865 | 46 | 430 | 20261216-222145-8960 |
+| RELAY | Sunlock | 31467 / 31800 | 1730 | 52 | 588 | 20261216-222410-8960 |
+| RELAY | Cableworks | 31431 / 31500 | 1750 | 52 | 563 | 20261216-222727-8960 |
+| CIRCUIT | Foundry | 3444 / 3945 | 2132 | 64 | 431 | 20261216-223042-8960 |
+
+[TempoDuel](Mods/TempoDuel.md#signals105-pair) also passed two games and rejected both a missing recipe and an altered recipe. Both the approved mod and mismatch checks reported no matching firewall events.
+
 ## Access104
 
 Windows Shipping 1.0.4 (`20261216-203426`) and the Linux Development dedicated server share 546 project files. Both Windows installations matched the 39 archived files. The Linux cook completed 832 packages with no reported errors or warnings. The nonroot container passed 28 offline checks including reviewed resource profiles in DM, TDM and CTF. WSL reported a root systemd session warning during setup. Docker completed all container runs.
