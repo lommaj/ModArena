@@ -315,7 +315,16 @@ void Check(AArenaState& S,float Dt)
         if(Gear->Charges(Slot)!=(Infinite?-1:Before-Cost)) return Fail(TEXT("incorrect charge use"));
         ++Uses;
         Accepted=P->LastAccepted;
-        if(Uses==1) Next(EStep::Retry);
+        if(Uses==1){
+            // The second action must still be on cooldown when the next
+            // input frame consumes it. At 30 Hz some short delays cannot fit
+            // an extra blank frame between release and the second press.
+            const double Now=S.GetWorld()->GetTimeSeconds();
+            if(P->NextPulse<=Dt || P->LastAccepted<=Now+Dt) return Fail(TEXT("no retry frame"));
+            if(P->NextPulse<=2*Dt || P->LastAccepted<=Now+2*Dt){
+                Tap(EKeys::LeftMouseButton,EStep::Cooldown);
+            }else Next(EStep::Retry);
+        }
         else if(Infinite) Complete();
         else Next(EStep::Ready);
         break;
@@ -328,6 +337,7 @@ void Check(AArenaState& S,float Dt)
         if(Wait<3*Dt) return;
         if(P->LastAccepted!=Accepted || Gear->Charges(Slot)!=(Infinite?-1:Before-Cost))
             return Fail(TEXT("cooldown bypass"));
+        UE_LOG(LogTemp,Display,TEXT("LOADOUT retry key=%d dt=%.9f denied=1"),Slot+1,Dt);
         Next(EStep::Ready);
         break;
     case EStep::Dry:

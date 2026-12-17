@@ -215,7 +215,7 @@ void AArenaRunner::ServerPulse_Implementation(bool Heavy)
     const auto* MatchState=GetWorld()->GetGameState<AArenaState>();
     if(!MatchState || MatchState->bLobbyOpen || MatchState->Warmup>0 || MatchState->Winner>=0 || !Mode->AllowContact(this)) return;
     if(!UArenaGear::Commit(this,Heavy)) return;
-    LastAccepted=Now+UArenaGear::Delay(this,Heavy)-.01f;
+    LastAccepted=ArenaCadence::Deadline(Now,LastAccepted,UArenaGear::Delay(this,Heavy));
     Mode->Pulse(this,Heavy);
 }
 
@@ -552,19 +552,20 @@ void AArenaRunner::Tick(float Dt)
     NextPulse-=Dt;
     const bool Secondary=Down(EKeys::RightMouseButton)!=0;
     bool Heavy=Secondary || State->BeamGame();
-    if(NextPulse<=0 && (Secondary || Down(EKeys::LeftMouseButton))){
-        if(bCircuit && Secondary){
-            if(const auto* Gear=FindComponentByClass<UArenaGear>()){
-                const auto Selected=Gear->DisplaySlot();
-                if(Gear->Charges(Selected)==1 && CircuitPlay::Rule(Selected,true).Cost>1){
-                    // Leave the final charge available for primary immediately.
-                    if(!Down(EKeys::LeftMouseButton)) return;
-                    Heavy=false;
-                }
-            }
+    if(!Secondary && !Down(EKeys::LeftMouseButton)) return;
+    auto* Gear=FindComponentByClass<UArenaGear>();
+    if(bCircuit && Secondary && Gear){
+        const auto Selected=Gear->DisplaySlot();
+        if(Gear->Charges(Selected)==1 && CircuitPlay::Rule(Selected,true).Cost>1){
+            // Leave the final charge available for primary immediately.
+            if(!Down(EKeys::LeftMouseButton)) return;
+            Heavy=false;
         }
+    }
+    const bool SameHold=Gear && Gear->SampleHold(Heavy);
+    if(NextPulse<=0){
         Flash=.085f;
-        NextPulse=UArenaGear::Delay(this,Heavy);
+        NextPulse=ArenaCadence::Restart(UArenaGear::Delay(this,Heavy),NextPulse,Dt,SameHold);
         ServerPulse(Heavy);
     }
 }

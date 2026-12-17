@@ -130,3 +130,5 @@ Run `Tools/TestEffectRates.ps1` in the editor build, or replay `-ReviewRun 20261
 | 480 | 506 | 0 | 6 |
 
 The rates apply only to the standalone test. The normal renderer stays uncapped. This verifies simulated contacts, component registration and scoring. Pixel appearance, sound playback, client prediction and transmission delays need separate observations.
+
+See [held inputs and cooldowns](HeldCadence.md) for the 1.0.3 timing fix, before and after counts, server checks and the complete base and Circuit input comparison across four simulation rates.

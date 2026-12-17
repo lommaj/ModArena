@@ -2,6 +2,7 @@
 #include "CoreMinimal.h"
 #include "Components/ActorComponent.h"
 #include "Engine/NetSerialization.h"
+#include "ArenaCadence.h"
 #include "ArenaGear.generated.h"
 
 namespace ArenaGear { FVector Point(const FString& Map,int32 Index); }
@@ -49,6 +50,7 @@ public:
     void SelectForBot(double Distance);
     static float Delay(const AArenaRunner* Hero,bool Heavy);
     uint8 DisplaySlot() const {return Local.Selected;}
+    bool SampleHold(bool Secondary){return Hold.Sample(GFrameCounter,Local.Life,Local.Selected,Secondary);}
     uint8 ConfirmedSlot() const {return Equipped;}
     uint32 InventoryLife() const {return Inventory.Life;}
     virtual void TickComponent(float Dt,ELevelTick Type,FActorComponentTickFunction* Fn) override;
@@ -65,6 +67,7 @@ private:
     UFUNCTION() void ReceiveInventory();
     UFUNCTION(Server,Reliable) void ServerSelect(uint8 Slot,uint32 Life,uint32 Request);
     FArenaGearState Local;
+    ArenaCadence::FHold Hold;
     uint32 RequestId=0;
     uint8 Recent=0;
     float CueLeft=0;

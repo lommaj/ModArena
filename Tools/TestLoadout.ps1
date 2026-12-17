@@ -7,7 +7,8 @@ param(
     [string[]]$Arenas=@('PumpHouse','Foundry','Spillway','Sunlock','Cableworks'),
     [string]$EngineRoot="$HOME\Epic Games\UE_5.9",
     [ValidateSet('Base','Circuit','CircuitAlt')][string]$Pack='Base',
-    [ValidateRange(30,600)][int]$WallSeconds=120
+    [ValidateRange(30,600)][int]$WallSeconds=120,
+    [ValidateSet(30,60,144,480)][int]$SimulationHz=60
 )
 $ErrorActionPreference='Stop'
 $root=Split-Path -Parent $PSScriptRoot
@@ -36,13 +37,13 @@ foreach($requested in ($Arenas|Sort-Object -Unique)){
     foreach($arg in @("$root\ModArena.uproject",$url,'-game','-nullrhi','-NoShaderCompile','-NoLiveCoding',
         '-NoSplash','-nosound','-unattended','-nop4','-DisablePlugins=ModelContextProtocol',
         '-ini:EditorPerProjectUserSettings:[/Script/ModelContextProtocol.ModelContextProtocolSettings]:bAutoStartServer=False',
-        '-MULTIHOME=127.0.0.1','-NoMessaging','-ActionAudioProof','-UseFixedTimeStep','-FPS=60','-LobbyProof','-LoadoutProof','-ArenaStats',
+        '-MULTIHOME=127.0.0.1','-NoMessaging','-ActionAudioProof','-UseFixedTimeStep',"-FPS=$SimulationHz",'-LobbyProof','-LoadoutProof','-ArenaStats',
         "-UserDir=$dir","-AbsLog=$log")){
         $start.ArgumentList.Add($arg)
     }
     if($circuit){$start.ArgumentList.Add('-CircuitProof')}
     if($alternate){$start.ArgumentList.Add('-CircuitAlt')}
-    $row=[ordered]@{pack=$Pack;map=$map;result='fail';uses=0;problem='';sha256=$sha}
+    $row=[ordered]@{pack=$Pack;map=$map;simulationHz=$SimulationHz;result='fail';uses=0;problem='';sha256=$sha}
     try{
         if((Get-FileHash -LiteralPath $module).Hash -ne $sha){throw 'Editor changed during tests'}
         $proc=[Diagnostics.Process]::Start($start)
@@ -52,6 +53,7 @@ foreach($requested in ($Arenas|Sort-Object -Unique)){
             if($proc.ExitCode){throw "Exit $($proc.ExitCode)"}
         }finally{$proc.Dispose()}
         $text=Get-Content -LiteralPath $log -Raw
+        if(!$text.Contains("-FPS=$SimulationHz ")){throw 'Missing simulation rate argument'}
         $issues=[regex]::Matches($text,'LOADOUT (?:blocked|failed) [^\r\n]+')
         if($issues.Count){throw ($issues.Value -join ' / ')}
         if($text -match 'LogTemp: Error:|Fatal error|Ensure condition failed|COLLECTOR procedural fallback'){

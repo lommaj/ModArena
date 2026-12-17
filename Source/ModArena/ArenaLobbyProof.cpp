@@ -16,10 +16,14 @@ namespace ArenaWearReview { void Check(AArenaState& S,float Dt); }
 namespace ArenaCatalogProof { void Tick(AArenaState& S,float Dt); }
 namespace ArenaCommunityProof { void Check(AArenaState& S,float Dt); }
 namespace ArenaLoadoutProof { void Check(AArenaState& S,float Dt); }
+namespace ArenaHeldCadenceProof { void Check(AArenaState& S,float Dt); }
 namespace ArenaDuelProof { void Check(AArenaState& S,float Dt); }
 
 void AArenaMode::CheckLobby(float Dt)
 {
+    if(FParse::Param(FCommandLine::Get(),TEXT("HeldCadenceProof"))){
+        ArenaHeldCadenceProof::Check(*Match,Dt); return;
+    }
     if(FParse::Param(FCommandLine::Get(),TEXT("RoomMixerProof"))){
         ArenaEnvironmentProof::Check(*Match,Dt);
         return;
