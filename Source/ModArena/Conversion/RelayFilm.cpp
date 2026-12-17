@@ -3,6 +3,7 @@
 #if WITH_EDITOR
 #include "RelayMode.h"
 #include "RelayInsignia.h"
+#include "RelayWard.h"
 #include "../ArenaTeamBots.h"
 #include "Camera/CameraActor.h"
 #include "Camera/CameraComponent.h"
@@ -169,6 +170,10 @@ struct FTake
                         return Stop(TEXT("missing player or teammate effect"));
                 }
                 if(Hero->ReadyAt<=Now) return Stop(TEXT("missing cooldown"));
+                if(!RelayWard::Verify(*Mate,Warden,!Warden) || !RelayWard::Verify(*Hero,false,false))
+                    return Stop(TEXT("missing teammate status or leaked owner mark"));
+                if(Step==188) UE_LOG(LogTemp,Display,TEXT("RELAYFILM status=%s ally=1 own=0"),
+                    Warden?TEXT("barrier"):TEXT("haste"));
             }
         }
         if(Step>=0 && (Step<Cut || Step>=FirstPerson) && Step<End && Step%2==0){

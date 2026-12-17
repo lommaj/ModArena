@@ -36,6 +36,8 @@ public:
     UPROPERTY(Replicated) float BarrierUntil=0;
     UPROPERTY(Replicated) float ReadyAt=0;
     UPROPERTY(Replicated) uint8 Barrier=0;
+    // Local presentation only. Server timers above remain the single source of truth.
+    TSharedPtr<struct FRelayWard> WardView;
     float DeniedUntil=0;
     uint8 DeniedReason=Relay::NoRefusal;
     uint8 DeniedRole=Relay::Courier;

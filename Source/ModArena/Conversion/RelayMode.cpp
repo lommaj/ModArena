@@ -1,5 +1,6 @@
 #include "RelayMode.h"
 #include "RelayInsignia.h"
+#include "RelayWard.h"
 #include "RelayFilm.h"
 #include "RelayMenu.h"
 #include "../Fortress.h"
@@ -98,6 +99,7 @@ void ARelayRunner::Tick(float Dt)
     RelayInsignia::Update(*this);
     auto* PC=Cast<APlayerController>(GetController());
     const auto* State=GetWorld()->GetGameState<AArenaState>();
+    RelayWard::Update(*this,State,Dt);
 #if WITH_EDITOR
     if(State && Scorecard() && State->bFromLobby && State->Elapsed>.3f && State->Winner<0 &&
        GetNetMode()==NM_Standalone && FParse::Param(FCommandLine::Get(),TEXT("RelayObserve"))){
