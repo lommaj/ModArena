@@ -172,7 +172,11 @@ void AArenaHUD::DrawHUD()
     Label(FString::Printf(TEXT("%.1f  m/s"),Hero->GetVelocity().Size2D()/100.),X,H-71*S,1.4f,White,true);
     if(!UArenaGear::Draw(this,Hero,State)){
         DrawRect(Ink,W-304*S,H-108*S,280*S,84*S);
-        if(GetNetMode()==NM_Standalone){
+        if(State->bFromLobby){
+            const auto& Weapon=ArenaCatalog::View(State,0,ArenaCatalog::Kit(Hero));
+            Label(Weapon.Name().ToString(),W-286*S,H-92*S,1.28f,Ice);
+            Label(State->BeamGame()?TEXT("ONE SHOT     /     RECHARGE"):TEXT("UNLIMITED AMMO"),W-286*S,H-62*S,1.03f,White);
+        }else if(GetNetMode()==NM_Standalone){
             Label(TEXT("F4  NEXT MAP      F5  FREE RUN"),W-286*S,H-92*S,1.16f,Ice);
             Label(TEXT("F2 LAB    F3 RULES    R RESTART"),W-286*S,H-62*S,1.08f,White);
         }else{
@@ -248,7 +252,7 @@ void AArenaHUD::DrawHUD()
     if(Hero->FragCue>0) CueLabel(TEXT("FRAG"),W-163*S,86*S,Ice);
     if(Hero->CueTime>0 && Hero->Cue<9){
         // Only an explicit server miss should display MISS.
-        const TCHAR* Names[]={TEXT(""),TEXT("HIT"),TEXT(""),TEXT(""),TEXT("PULSE"),TEXT("BURST"),TEXT("LIFT"),TEXT(""),TEXT("MISS")};
+        const TCHAR* Names[]={TEXT(""),TEXT("HIT"),TEXT(""),TEXT(""),TEXT("PRIMARY"),TEXT("ALT FIRE"),TEXT("LIFT"),TEXT(""),TEXT("MISS")};
         const bool Dual=ArenaCatalog::IsCircuit(State);
         const TCHAR* Text=Dual && Hero->Cue==4?TEXT("PRIMARY"):Dual && Hero->Cue==5?TEXT("ALT"):Names[Hero->Cue];
         CueLabel(Text,X,Y+48*S,Hero->Cue==8?White:Ice);

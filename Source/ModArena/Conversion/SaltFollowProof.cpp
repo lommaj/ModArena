@@ -37,8 +37,8 @@ constexpr FStage Plan[]={
 static_assert(UE_ARRAY_COUNT(Plan)==Done);
 constexpr const TCHAR* Roles[]={TEXT("viewer"),TEXT("enemy"),TEXT("mate"),TEXT("server")};
 constexpr const TCHAR* Actions[]={TEXT("spark"),TEXT("wave"),TEXT("saltprism"),TEXT("skip")};
-constexpr const TCHAR* Assets[]={TEXT("/Game/Pickups/Salt/SM_Spark"),TEXT("/Game/Pickups/Salt/SM_Wave"),
-    TEXT("/Game/Pickups/Salt/SM_SaltPrism"),TEXT("/Game/Pickups/Salt/SM_Skip")};
+constexpr const TCHAR* Assets[]={TEXT("/Game/Pickups/Armory/SM_Spark"),TEXT("/Game/Pickups/Armory/SM_Wave"),
+    TEXT("/Game/Pickups/Armory/SM_SaltPrism"),TEXT("/Game/Pickups/Armory/SM_Skip")};
 
 struct FRun
 {

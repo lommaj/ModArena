@@ -14,6 +14,7 @@ class ULabFragment : public UPoseableMeshComponent
     GENERATED_BODY()
 public:
     void Capture(USkeletalMeshComponent* Source, FName Joint);
+    void Follow(USkeletalMeshComponent* Source,uint8 Mask);
 };
 
 UCLASS()
@@ -46,6 +47,8 @@ public:
     UPROPERTY() TObjectPtr<class UAnimSequence> Idle;
     UPROPERTY() TArray<TObjectPtr<UAnimSequence>> Clips;
     bool bRelay=true;
+    UPROPERTY(Transient) TObjectPtr<ULabFragment> WoundedPose;
+    uint8 VisibleCuts=0;
     int32 MotionIndex=0;
     void SetMotion(int32 Index);
     void TestRigProfile();
@@ -177,9 +180,7 @@ public:
     void ImpactAt(const FHitResult& Hit,bool Cut);
     bool HitLoose(FVector Start,FVector End,bool Break);
     void Spray(FVector Point,FVector Normal,int32 Count,float Amount=1.f);
-    void Gibs(FVector At,int32 Count);
-    int32 LabPreset=1;
-    void SetLabPreset(int32 Value);
+    void Gibs(FVector At,int32 Count,float Scale=1.f);
     static constexpr int32 SoftLimit=24;
     static constexpr int32 Links=10;
     struct FSoftPiece {
@@ -195,9 +196,8 @@ public:
     int32 SoftCursor=0;
     double SoftRemainder=0;
     void ExtraFragments(FVector At,USceneComponent* Root,uint32 Seed,int32 Count);
-    // Called once or from repeated down-state snapshots. False also clears
-    // an active presentation if this viewer switches to a quieter preset.
-    bool PresentElimination(bool bExcessive,uint32 Seed);
+    // Emit once per life even when the server repeats the down-state snapshot.
+    bool PresentElimination(uint32 Seed,int32 Count=14);
     bool bEliminationPresented=false;
     void ResolveArenaContacts(FSoftPiece& Piece,const FVector* Start);
     void ResetSoftPieces();

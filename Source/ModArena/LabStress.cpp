@@ -76,7 +76,7 @@ void AGoreLab::StartLabStress()
     IFileManager::Get().MakeDirectory(*Directory,true);
     S.Destination=Directory/TEXT("Frames.csv");
     S.Samples.Reserve(S.Cycles*LabLoad::CycleFrames);
-    Rig->SetLabPreset(2);
+    Rig->Intensity=3.f;
     Rig->SetWaveSize(3);
     Rig->Pattern=0;
     Rig->Model=0;

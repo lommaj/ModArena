@@ -150,7 +150,7 @@ try {
     }
     if($Stress -and !(Select-String 'SESSION reconnect verified' $logs[0] -Quiet)){throw 'Reconnect check failed.'}
     if($DmProof){
-        if(!(Select-String "SESSION DM impact reduced=1 soft=0" $logs[1] -Quiet) -or !(Select-String "SESSION DM impact reduced=0 soft=8" $logs[2] -Quiet)){throw 'Missing independent client effect results'}
+    if(!(Select-String "SESSION DM impact reduced=1 soft=24 regions=5 glass=80" $logs[1] -Quiet) -or !(Select-String "SESSION DM impact reduced=0 soft=24 regions=5 glass=80" $logs[2] -Quiet)){throw 'Missing full death effects on either client'}
         foreach($log in $logs){if(!(Select-String "SESSION DM rematch" $log -Quiet)){throw "Missing rematch confirmation in $log"}}
     }
     if($JumpProof){

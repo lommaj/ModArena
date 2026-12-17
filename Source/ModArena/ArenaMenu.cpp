@@ -15,7 +15,7 @@ const TCHAR* Maps[]={TEXT("PumpHouse"),TEXT("Spillway"),TEXT("Foundry"),TEXT("Su
 const TCHAR* Profiles[]={TEXT("Foundry"),TEXT("Orbit"),TEXT("Surge")};
 const TCHAR* ArenaMenuSettings=TEXT("ModArena.View");
 const TCHAR* ArenaMenuLabels[]={TEXT("Resume"),TEXT("Arena"),TEXT("Rules"),TEXT("Play"),TEXT("Free run"),TEXT("Damage lab"),
-    TEXT("Camera"),TEXT("Reticle"),TEXT("Impact effects"),TEXT("Volume"),TEXT("Graphics"),TEXT("Match"),TEXT("NVIDIA Reflex"),TEXT("Practice bots"),TEXT("Render scale"),TEXT("Quit")};
+    TEXT("Camera"),TEXT("Reticle"),TEXT("Flashes & impact detail"),TEXT("Volume"),TEXT("Graphics"),TEXT("Match"),TEXT("NVIDIA Reflex"),TEXT("Practice bots"),TEXT("Render scale"),TEXT("Quit")};
 constexpr int MainRowHeight=33;
 constexpr int DifficultyRow=13;
 constexpr int ArenaMenuRowCount=UE_ARRAY_COUNT(ArenaMenuLabels);
@@ -234,8 +234,9 @@ void AArenaHUD::DrawMenu(AArenaRunner* Hero,const AArenaState* State)
         Text(TEXT("LEFT / RIGHT  Select      F9  Back"),-271,297,Grey);
         return;
     }
-    if(!State->Notice.IsEmpty()) Text(State->Notice.Left(48),-271,281,Grey,.87f);
-    const TCHAR* Presets[]={TEXT("Reduced"),TEXT("Hybrid"),TEXT("Excessive"),TEXT("Restrained")};
+    if(Hero->MenuRow==8) Text(TEXT("Gore stays on at every setting."),-271,281,Mint,.97f);
+    else if(!State->Notice.IsEmpty()) Text(State->Notice.Left(48),-271,281,Grey,.87f);
+    const TCHAR* Presets[]={TEXT("Minimal"),TEXT("Default"),TEXT("Maximum"),TEXT("Reduced")};
     const auto* Host=GetWorld()->GetAuthGameMode<AArenaMode>();
     const auto* Game=GetGameInstance<UArenaInstance>();
     const FString Values[]={TEXT("Esc"),Hero->ChoiceRules==2?TEXT("Conduit"):Hero->ChoiceMode==6?TEXT("Saltworks"):Maps[Hero->ChoiceMap],

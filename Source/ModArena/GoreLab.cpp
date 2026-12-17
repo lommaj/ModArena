@@ -157,10 +157,7 @@ void AGoreLab::BeginPlay()
         UE_LOG(LogTemp,Error,TEXT("PREVIEW courier unavailable"));
     }
     Rig->LabMode=true;
-    int32 Preset=1;
-    if(!Testing && !Preview) GConfig->GetInt(TEXT("ModArena.View"),TEXT("Effects"),Preset,GGameUserSettingsIni);
-    if(!Testing && FParse::Param(FCommandLine::Get(),TEXT("LabExcessive"))) Preset=2;
-    Rig->SetLabPreset(Preset);
+    Rig->Intensity=3.f;
     Rig->Rebuild();
     if(FParse::Param(FCommandLine::Get(),TEXT("LabStress"))) StartLabStress();
 }
@@ -177,6 +174,9 @@ void AImpactRig::Rebuild()
     ResetSurfaces();
     ResetSoftPieces();
     bEliminationPresented=false;
+    if(WoundedPose) WoundedPose->DestroyComponent();
+    WoundedPose=nullptr;
+    VisibleCuts=0;
     Sleeves.Reset();
     LastSocket.Reset();
     for(auto& C:Effects) if(IsValid(C)) C->DestroyComponent();
@@ -285,7 +285,7 @@ bool AImpactRig::PresentImpact(const FArenaImpact& Event)
             auto* End=Shape(At,FVector(Size*.92f),Blood);
             End->AttachToComponent(Part,FAttachmentTransformRules::KeepWorldTransform);
         }
-        if(!LabMode || LabPreset!=0) Leaks.Add({Cap,nullptr,0,.1f,42.f*FMath::Sqrt(Amount)});
+        Leaks.Add({Cap,nullptr,0,.1f,42.f*FMath::Sqrt(Amount)});
         if(LabMode && Amount>0) ExtraFragments(At,Cap,Event.Seed,Blasted?3:5);
         if(!Fallen && (Joint=="head" || Joint.ToString().StartsWith(TEXT("thigh")) || Joint.ToString().StartsWith(TEXT("calf")))){
             Body->SetSimulatePhysics(true);
@@ -306,7 +306,13 @@ bool AImpactRig::PresentImpact(const FArenaImpact& Event)
 
 void AImpactRig::Advance(float Delta)
 {
-    if(!Body){ if(Blasted) AnimateLab(Delta); else TickGlass(Delta); return; }
+    if(WoundedPose && Body) WoundedPose->Follow(Body,VisibleCuts);
+    // A live arena wound owns detached cosmetics only. It must never use a
+    // contestant's actual skeletal mesh as a laboratory physics body.
+    if(!Body && (LabMode || (Flying.IsEmpty() && Drops.IsEmpty()))){
+        if(Blasted) AnimateLab(Delta); else TickGlass(Delta);
+        return;
+    }
     if(LabMode) AnimateLab(Delta);
     else AdvanceSoftPieces(Delta);
     AdvanceDrops(Delta);
@@ -390,12 +396,12 @@ void AImpactRig::AnimateLab(float Dt)
     AdvanceSoftPieces(Dt);
 }
 
-void AImpactRig::Gibs(FVector At,int32 Count)
+void AImpactRig::Gibs(FVector At,int32 Count,float Scale)
 {
     // Spread the initial volumes over a sphere to avoid explosive overlap correction.
-    const double Spread=Count>6?16.:10.;
+    const double Spread=(Count>6?16.:10.)*Scale;
     for(int i=0;i<Count && Effects.Num()+2<=(Blasted?MaxEffects:CosmeticLimit);++i){
-        const double D=ImpactRandom.FRandRange(3.f,8.f);
+        const double D=ImpactRandom.FRandRange(3.f,8.f)*Scale;
         const double Z=1.-(2.*i+1.)/Count;
         const double R=FMath::Sqrt(1.-Z*Z);
         const FVector Dir(R*FMath::Cos(i*2.399963),R*FMath::Sin(i*2.399963),Z);
@@ -403,7 +409,7 @@ void AImpactRig::Gibs(FVector At,int32 Count)
         Spawn.Z=FMath::Max(Spawn.Z,D*.6);
         auto* Piece=Shape(Spawn,{D,D*.76,D*1.6},i%3?Blood:Clot);
         Piece->SetWorldRotation(Dir.Rotation());
-        const FVector Kick=Dir*ImpactRandom.FRandRange(120.f,250.f)+FVector(0,0,170);
+        const FVector Kick=Dir*ImpactRandom.FRandRange(120.f,250.f)*Scale+FVector(0,0,170*Scale);
         Flying.Add({Piece,Kick,FVector::ZeroVector,float(D*.6)});
         SimulatePart(Flying.Last());
     }
@@ -733,11 +739,6 @@ void AGoreLab::Tick(float Delta)
         const int32 Next=(Rig->MotionIndex+1)%Rig->Clips.Num();
         Rig->Rebuild();
         Rig->SetMotion(Next);
-        return;
-    }
-    if(PC->WasInputKeyJustPressed(EKeys::K)){
-        Rig->SetLabPreset((Rig->LabPreset+1)%4);
-        Rig->Rebuild();
         return;
     }
     if(PC->WasInputKeyJustPressed(EKeys::H)){

@@ -5,7 +5,7 @@
 1. From the match lobby, press **M** and select **Examples and local files**.
 2. Use Left and Right on **Recipe file** to browse the examples. The panel shows the ID, author, version, features and any item icons. Pick [CadenceDuel](CadenceDuel.md) to try primary and alternate timing.
 3. Choose **Review file**, then **Review changes**. Read the pages with Right. Check the declared author, usage rights, base profile, gameplay settings and source. **Escape** cancels without installing. **Install** becomes available on the last page.
-4. Choose **Use selected mod** to return to setup with that profile selected. Start a match. To switch back, open **Mods → Restore base game**. To remove an installed profile, browse to it and choose **Remove local profile**. Its source file stays intact.
+4. Press **Enter** or click **Play now** to start a solo match. For maps, team modes or hosting, choose **Customize match** instead. Older builds call this **Use selected mod**. To switch back, open **Mods → Restore base game**. To remove an installed profile, browse to it and choose **Remove local profile**. Its source file stays intact.
 
 The ZIP carries four examples in `Examples` next to the game launcher. The editor uses the corresponding four recipes in `Mods/Fixtures`. The files have no effect on a match until a user installs and selects one.
 

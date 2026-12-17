@@ -51,7 +51,7 @@ struct FJourney
                     const auto& Pose=Mesh->GetRelativeTransform();
                     if(Stable==0){ FirstPose=Pose; MotionSeen=false; }
                     else MotionSeen|=!FirstPose.Equals(Pose,.00001);
-                    if(Role==1 && (MotionSeen || !Pose.Rotator().Equals(FRotator(12,-15,-24),.01f))) return false;
+                    if(Role==1 && (MotionSeen || !Pose.Rotator().Equals(FRotator(3,-7,-15),.01f))) return false;
                 }
                 if(Mesh->ComponentHasTag(TEXT("ArenaGrip")) && !Mesh->bHiddenInGame) ++Gloves;
                 ++Parts;

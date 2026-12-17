@@ -206,6 +206,7 @@ void AArenaRunner::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLife
     DOREPLIFETIME(AArenaRunner,Health);
     DOREPLIFETIME(AArenaRunner,FallExpires);
     DOREPLIFETIME(AArenaRunner,FallDirection);
+    DOREPLIFETIME(AArenaRunner,Wounds);
     DOREPLIFETIME_CONDITION(AArenaRunner,RespawnFocus,COND_OwnerOnly);
     DOREPLIFETIME(AArenaRunner,Frozen);
     DOREPLIFETIME(AArenaRunner,Thaw);
@@ -332,7 +333,10 @@ void AArenaRunner::Tick(float Dt)
         DressedStyle=Scorecard()->RookStyle;
         ArenaOpponent::Dress(GetMesh(),DressedStyle>=0?DressedStyle:Scorecard()->GetPlayerId(),DressedTeam);
     }
-    if((Health<=0 || bHiddenForFall) && GetNetMode()!=NM_DedicatedServer) UpdateFall(State);
+    if(GetNetMode()!=NM_DedicatedServer){
+        if(Wounds.Serial || SeenHit || VisibleWounds || WoundRig.IsValid() || ArenaStains.IsValid()) UpdateWounds(State);
+        if(Health<=0 || bHiddenForFall) UpdateFall(State);
+    }
     // A guest on a listen server is authoritative here, not a simulated proxy.
     // Server bots already advance their clips in UpdateTeamBots.
     if(State->bFromLobby && !IsLocallyControlled() && Health>0 && !Frozen &&
@@ -391,12 +395,12 @@ void AArenaRunner::Tick(float Dt)
             }
             if(State->Notice=="bot-tie" && State->BotCards[0]==FIntPoint(1,1) && State->Winner<0 && ProofPresses==-1){
                 if(!State->PaneBroken || State->Window->Released!=80 || !Target->Fallen || Target->Removed.IsEmpty()) return;
-                if(Target->SoftPieces.Num()!=(bReduced?0:8)) UE_LOG(LogTemp,Error,TEXT("SESSION DM visual preset mismatch"));
+                if(Target->SoftPieces.Num()!=24) UE_LOG(LogTemp,Error,TEXT("SESSION DM visual preset mismatch"));
                 for(auto& PS:State->PlayerArray){
                     auto* C=Cast<AArenaPlayer>(PS);
                     if(!C || C->Frags!=1 || C->Deaths!=1) return;
                 }
-                if(Target->Removed.Num()!=3) UE_LOG(LogTemp,Error,TEXT("SESSION DM missing region"));
+                if(Target->Removed.Num()!=5) UE_LOG(LogTemp,Error,TEXT("SESSION DM missing region"));
                 UE_LOG(LogTemp,Display,TEXT("SESSION DM impact reduced=%d soft=%d regions=%d glass=%d"),bReduced,Target->SoftPieces.Num(),Target->Removed.Num(),State->Window->Released);
                 ProofPresses=1; ServerProofAck();
             }

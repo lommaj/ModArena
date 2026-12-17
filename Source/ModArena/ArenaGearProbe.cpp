@@ -415,8 +415,7 @@ void UArenaGearPool::CheckGear(AArenaState* State,float Dt)
         if(!Body || !Body->GetSkeletalMeshAsset() || Body->GetSkeletalMeshAsset()->GetFName()!=TEXT("SK_RookSleeves") ||
            !Body->IsSimulatingPhysics() || Body->GetCollisionResponseToChannel(ECC_Pawn)!=ECR_Ignore ||
            Body->GetCollisionResponseToChannel(ECC_Visibility)!=ECR_Ignore ||
-           Rig->SoftPieces.Num()!=(Reduced?0:8) || Rig->Removed.Num()!=(Reduced?0:1) ||
-           Rig->Flying.Num()!=(Reduced?0:1)) return false;
+           Rig->SoftPieces.Num()!=14 || Rig->Removed.Num()!=3 || Rig->Flying.Num()!=20) return false;
         Pawn->UpdateFall(State);
         if(Pawn->FallRig!=Rig) return false;
         if(!Probe->SeenFall.IsValid()){

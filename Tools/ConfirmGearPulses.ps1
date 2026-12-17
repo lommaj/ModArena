@@ -4,7 +4,7 @@ param([Parameter(Mandatory)][string]$Directory,[switch]$Circuit,[switch]$Delay,[
 Set-StrictMode -Version Latest
 $ErrorActionPreference='Stop'
 $actions=if($Circuit){'duet','loop','vault','chorus','needle','nexus','bloom','wisp','crown'}else{'pulse','fan','burst','orbit','bounce','splash','channel','focus','field'}
-$types=if($Circuit){'field','field','field','field','trace','pulse','field','field','field'}else{'pulse','trace','pulse','contact','field','field','arc','beam','field'}
+$types=if($Circuit){'field','field','field','field','trace','pulse','field','field','field'}else{'trace','trace','trace','contact','field','field','arc','beam','field'}
 $server=Get-Content -Raw -LiteralPath "$Directory\server.log"
 if($server.Contains('LogNet: PktLag set to 60') -ne [bool]$Delay -or
    $server.Contains('LogNet: PktLagVariance set to 15') -ne [bool]$Delay){throw "Unexpected host packet settings in $Directory"}
@@ -63,13 +63,15 @@ $results=foreach($peer in 'first','second'){
     if(!$last.Count -or $last[-1].Index -lt $events[-1].Index){throw "Missing cleanup on $peer"}
     $maxPool=($last|ForEach-Object {[int]$_.Groups[1].Value}|Measure-Object -Maximum).Maximum
     if($maxPool -gt 96){throw "Pool grew too large on $peer"}
-    $chips=[regex]::Matches($log,'PULSE_CONTACT action=(fan|needle) chips=(\d) delay=([\d.]+)')
-    $expected=if($Circuit){1}else{5}
-    if($chips.Count -ne $expected){throw "Wrong contact count on $peer"}
+    $chips=[regex]::Matches($log,'PULSE_CONTACT action=(pulse|burst|fan|needle) chips=(\d) delay=([\d.]+)')
+    $traces=@($events|Where-Object {$_.Groups[2].Value -eq 'trace'})
+    $contacts=@($traces|Where-Object {$_.Groups[6].Value -eq '1'})
+    if($chips.Count -ne $contacts.Count -or ($chips|ForEach-Object {$_.Groups[1].Value}) -join ',' -cne
+        (($contacts|ForEach-Object {$_.Groups[1].Value}) -join ',')){throw "Wrong contact count or type on $peer"}
     $spans=[regex]::Matches($log,'PULSE_DRAW span=1').Count
     $glints=[regex]::Matches($log,'PULSE_DRAW span=0 length=([\d.]+) path=([\d.]+) valid=1')
-    $limit=if($Circuit){22}else{12}
-    $moving=@($glints|Where-Object {[double]$_.Groups[2].Value -gt 500 -and [double]$_.Groups[1].Value -le $limit})
+    $expected=@($traces|Where-Object {[double]$_.Groups[5].Value -gt 522}).Count
+    $moving=@($glints|Where-Object {[double]$_.Groups[2].Value -gt 500 -and [double]$_.Groups[1].Value -le 22})
     if($moving.Count -ne $expected -or $spans -ne $(if($Circuit){0}else{9})){throw "Wrong trace count or style on $peer"}
     [ordered]@{peer=$peer;paths=$events.Count;maxCoordinateErrorCm=[math]::Round($worst,4);glints=$moving.Count;spans=$spans;pool=$maxPool}
 }

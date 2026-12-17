@@ -10,7 +10,7 @@
 
 ## Try it
 
-Use a build that supports API 5. In **Mods**, choose **Paste link or JSON**. Paste the fixture or an anonymously readable GitHub link to the recipe. Choose **Review changes**. Inspect the delays next to the item names and charges, navigate to the last page, then choose **Install**. Select the installed profile and choose **Use selected mod**. Play Deathmatch, Team Deathmatch or Capture the Flag. Use **Restore base game** to put all nine base items and their normal timing back in play.
+Use a build that supports API 5. In **Mods**, choose **Paste link or JSON**. Paste the fixture or an anonymously readable GitHub link to the recipe. Choose **Review changes**. Inspect the delays next to the item names and charges, navigate to the last page, then choose **Install**. Select the installed profile and choose **Customize match**. Play Deathmatch, Team Deathmatch or Capture the Flag. Use **Restore base game** to put all nine base items and their normal timing back in play.
 
 For multiplayer, install exactly the same revision on each client and on the host. Compare the action intervals during the [host review](CommunityHosting.md). Changing one millisecond requires a new version and another review. The network check also compares the effective rules and recipe. A match cannot authorize an install by itself.
 

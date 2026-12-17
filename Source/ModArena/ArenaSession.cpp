@@ -191,6 +191,7 @@ void AArenaMode::ResetRunner(AArenaRunner* P)
     if(auto* Card=P->Scorecard()) Card->FeedAfter=Match->LastAnnouncement;
     P->RespawnFocus=nullptr;
     P->FallExpires=0;
+    P->ResetWounds();
     P->Health=100;
     UArenaGear::ResetFor(P);
     P->Grace=1.f;
@@ -228,7 +229,7 @@ void AArenaMode::Award(AArenaRunner* P,int32 Victim)
     }else if(!Match->TeamGame() && Match->Overtime) ResolveDeadline(Card->GetPlayerId());
 }
 
-void AArenaMode::HurtPlayer(AArenaRunner* P,int32 Damage,AArenaRunner* Attacker)
+void AArenaMode::HurtPlayer(AArenaRunner* P,int32 Damage,AArenaRunner* Attacker,const FHitResult* Contact,bool Heavy,bool Burst)
 {
     if(Match->bRunnerDeathmatch && (!ArenaTeams::Contestant(*this,P) ||
         (Attacker && !ArenaTeams::Contestant(*this,Attacker)))) return;
@@ -240,6 +241,9 @@ void AArenaMode::HurtPlayer(AArenaRunner* P,int32 Damage,AArenaRunner* Attacker)
     if(Damage<=0){P->Feedback(2);return;}
     Record(TEXT("impact.damage"),P,FMath::Min(P->Health,Damage));
     P->Health=FMath::Max(0,P->Health-Damage);
+    if(Contact && Match->bFromLobby && !Match->FreezeGame()){
+        P->RegisterWound(*Contact,Damage,Heavy,Burst,float(Match->GetServerWorldTimeSeconds()));
+    }
     P->Feedback(2);
     if(P->Health) return;
     ResetModeEffects(P,false);
@@ -254,7 +258,12 @@ void AArenaMode::HurtPlayer(AArenaRunner* P,int32 Damage,AArenaRunner* Attacker)
     if(Match->bFromLobby){
         P->SetOutCollision(true);
         P->FallExpires=Match->GetServerWorldTimeSeconds()+6.;
-        P->FallDirection=IsValid(Attacker)?(P->GetActorLocation()-Attacker->GetActorLocation()).GetSafeNormal2D():FVector::ZeroVector;
+        P->FallDirection=Contact?FVector(P->Wounds.Direction):IsValid(Attacker)?
+            (P->GetActorLocation()-Attacker->GetActorLocation()).GetSafeNormal2D():FVector::ZeroVector;
+        if(!Contact){
+            P->Wounds.Energy=0;
+            P->Wounds.Region=5;
+        }
     }
     if(Attacker && Attacker!=P) Award(Attacker,P->Scorecard()->GetPlayerId());
     P->RespawnFocus=nullptr;
@@ -279,6 +288,7 @@ void AArenaState::OnRoomReady()
         auto* Rig=GetWorld()->SpawnActor<AImpactRig>();
         Rig->Origin=Start;
         Rig->Model=RemoteBots.Num()%2;
+        Rig->bRelay=false;
         Rig->Rebuild();
         if(bFromLobby) ArenaOpponent::Dress(Rig->Body,RemoteBots.Num(),-1);
         Rig->Body->SetCollisionResponseToChannel(ECC_Pawn,ECR_Ignore);
@@ -305,12 +315,8 @@ void AArenaState::OnSnapshots()
         if(bFromLobby && !S.Down && !Rig->Fallen)
             ArenaBotMotion::Update(Rig->Body,(FVector(S.Location)-Rig->Body->GetComponentLocation())*20,FRotator(0,S.Yaw+90,0).Vector());
         if(!Rig->Fallen) Rig->Body->SetWorldLocationAndRotation(S.Location,FRotator(0,S.Yaw,0));
-        if(S.Down){
-            auto* PC=GetWorld()->GetFirstPlayerController();
-            auto* Viewer=PC?Cast<AArenaRunner>(PC->GetPawn()):nullptr;
-            if(Viewer) Rig->PresentElimination(Viewer->EffectsPreset==2 && !Viewer->bReduced,uint32(S.Life)*7919u+uint32(i));
-            if(!Rig->Fallen) Rig->Collapse({0,0,80});
-        }
+        S.Wounds.PresentGuide(Rig,S.Down,float(GetServerWorldTimeSeconds()),Rules.Spray,uint32(S.Life)*7919u+uint32(i));
+        if(S.Down && !Rig->Fallen) Rig->Collapse({0,0,80});
     }
     while(RemoteOrbs.Num()>OrbPositions.Num()) RemoteOrbs.Pop()->DestroyComponent();
     for(int i=0;i<OrbPositions.Num();++i){
@@ -330,24 +336,12 @@ void AArenaState::OnSnapshots()
     }
 }
 
-void AArenaState::Impact_Implementation(int32 Id,int32 Life,FName Bone,FVector_NetQuantize10 Point,FVector_NetQuantizeNormal Normal,uint32 Sequence,bool Cut,bool Scatter)
+void AArenaState::Impact_Implementation(int32 Id,int32 Life,FName Bone,FVector_NetQuantize10 Point,FVector_NetQuantizeNormal Normal,uint32 Sequence)
 {
     if(HasAuthority() || !RemoteBots.IsValidIndex(Id) || Life!=Lives[Id]) return;
-    float Amount=Rules.Spray;
-    if(auto* PC=GetWorld()->GetFirstPlayerController()){
-        if(auto* P=Cast<AArenaRunner>(PC->GetPawn())) Amount=P->EffectScale(Amount);
-    }
-    auto Present=[&](FName Part,bool bCut){
-        RemoteBots[Id]->PresentImpact(FArenaImpact{Part,Point,Normal,Amount,Sequence*7919u,Sequence,bCut});
-    };
-    Present(Bone,Cut);
-    // All regions from the same elimination travel in a single multicast.
-    if(Scatter){
-        for(FName Part:{FName("upperarm_r"),FName("upperarm_l"),FName("head")}){
-            ++Sequence;
-            Present(Part,true);
-        }
-    }
+    // The unreliable cue is optional. The snapshot carries authoritative
+    // missing regions and elimination energy even when this packet is lost.
+    RemoteBots[Id]->PresentImpact({Bone,Point,Normal,FMath::Clamp(Rules.Spray,1.f,3.f),Sequence*7919u,Sequence,false});
 }
 
 void AArenaMode::NetProof(float Dt)

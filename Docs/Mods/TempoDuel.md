@@ -10,7 +10,7 @@
 
 ## Try it
 
-Use a build that supports API 4. In **Mods**, choose **Paste link or JSON** and paste the file contents. A GitHub link works for an anonymously readable recipe. A private repository can stay private when you use the JSON directly. Choose **Review changes** and inspect every page. The review shows the name, bitmap and resource settings for each slot. Choose **Install**, select **TempoDuel**, then choose **Use selected mod**. Start a DM, TDM or CTF match.
+Use a build that supports API 4. In **Mods**, choose **Paste link or JSON** and paste the file contents. A GitHub link works for an anonymously readable recipe. A private repository can stay private when you use the JSON directly. Choose **Review changes** and inspect every page. The review shows the name, bitmap and resource settings for each slot. Choose **Install**, select **TempoDuel**, then choose **Customize match**. Start a DM, TDM or CTF match.
 
 Other players must install the same reviewed version before joining. A difference in even one quantity creates a different approval and login digest. [Community hosting](CommunityHosting.md) explains how to supply the host with a matching version.
 

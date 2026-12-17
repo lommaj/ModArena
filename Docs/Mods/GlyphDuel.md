@@ -6,7 +6,7 @@
 
 1. On a build with API 3 support, copy the contents of `Windows\Examples\GlyphDuel.json` or the linked source file. Use the file contents on a private repository. For an anonymously readable repository you can paste a GitHub file link or use `modarena.json` at the repository root.
 2. In **Mods** select **Paste link or JSON → Review changes**. Use the arrows to review the author, rights, source, action mapping, bitmap previews, color codes and settings. Escape discards the proposal. Choose **Install** after reviewing the pages.
-3. Select **GlyphDuel → Use selected mod** and start Deathmatch, Team Deathmatch or Capture the Flag. Beacon is available immediately. Collect Swell and Flare. The lower-right panel shows the active item or most recent pickup. The key labels follow your bindings. High contrast uses yellow on black.
+3. Select **GlyphDuel → Customize match** and start Deathmatch, Team Deathmatch or Capture the Flag. Beacon is available immediately. Collect Swell and Flare. The lower-right panel shows the active item or most recent pickup. The key labels follow your bindings. High contrast uses yellow on black.
 4. In a shared room every client needs the same reviewed version. A host needs a compatible image and the matching local review. Follow [community hosting](CommunityHosting.md). A failed join never installs anything. After correcting a mismatch in Mods, retry the join.
 5. Use **Restore base game** to return to the normal nine slots. **Review rollback** restores a previous approved version. Removing the profile leaves the stock kit intact.
 

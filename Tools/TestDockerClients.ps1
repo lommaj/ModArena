@@ -42,6 +42,14 @@ if(!$private -and $Address -ne '127.0.0.1'){throw 'Use a loopback or private LAN
 if($WslRelay -and $Address -ne '127.0.0.1'){throw 'The WSL relay is local only.'}
 if($PackageRoot -and $ClientBinary){throw 'Choose either PackageRoot or ClientBinary.'}
 $prefix=@()
+# Keep reproducible checks for archived pairs. Only a frozen source that
+# explicitly checks the former counts authorizes a legacy result.
+$legacyDM=$false
+if($Scenario -eq 'Deathmatch' -and ($PackageRoot -or $PairedProject)){
+    $proofSource=if($PackageRoot){Join-Path $PackageRoot 'Project'}else{$PairedProject}
+    $runner=Get-Content -LiteralPath (Join-Path $proofSource 'Source\ModArena\ArenaRunner.cpp') -Raw
+    $legacyDM=$runner.Contains('Target->SoftPieces.Num()!=(bReduced?0:8)') -and $runner.Contains('Target->Removed.Num()!=3')
+}
 if($PackageRoot){
     $relative='Archive\Windows\ModArena\Binaries\Win64\ModArena.exe'
     $ClientBinary=Join-Path $PackageRoot $relative
@@ -163,8 +171,9 @@ try{
             $scores+="$($Matches[2])/$($Matches[3])"
             if($Matches[4] -ne '1'){throw "Missing replicated opponents in $($job.Log)"}
             if($Scenario -eq 'Deathmatch'){
-                $visual=if($job.Role -eq 'First'){'reduced=1 soft=0'}else{'reduced=0 soft=8'}
-                if($Matches[5] -ne '1' -or !$text.Contains("SESSION DM impact $visual regions=3 glass=80") -or
+                $reduced=[int]($job.Role -eq 'First')
+                $visual=if(!$legacyDM){'soft=24 regions=5'}elseif($reduced){'soft=0 regions=3'}else{'soft=8 regions=3'}
+                if($Matches[5] -ne '1' -or !$text.Contains("SESSION DM impact reduced=$reduced $visual glass=80") -or
                     !$text.Contains('SESSION DM rematch client verified')){
                     throw "Missing independent effect, bot orb or rematch proof in $($job.Log)"
                 }

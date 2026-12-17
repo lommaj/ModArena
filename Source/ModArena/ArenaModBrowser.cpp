@@ -721,7 +721,7 @@ void FModBrowser::Stage(const FString& Recipe,const FString& Origin,bool Rollbac
         for(int32 Slot=0;Slot<ArenaCatalog::Size;++Slot){
             if(!(Rules.CatalogMask & (1u<<Slot))) continue;
             const auto& Item=ArenaCatalog::Base[Slot];
-            Add(FString::Printf(TEXT("Slot %d   %s   /   %s"),Slot+1,Item.Label,Item.Action));
+            Add(FString::Printf(TEXT("Slot %d   %s   /   %s"),Slot+1,*Item.Name().ToString(),Item.Action));
             if(Rows.IsValidIndex(Row)){
                 TArray<FString> Fields;
                 Rows[Row++].ParseIntoArray(Fields,TEXT(":"),false);
@@ -1348,8 +1348,8 @@ bool FModBrowserTest::RunTest(const FString& Parameters)
         Browser->Install();
         Browser->Stage(Derived,Source);
         TestTrue(TEXT("actual stock names and slots in review"),Browser->PendingId==TEXT("Lite") &&
-            Browser->Details.Contains(TEXT("Slot 1   PULSE   /   pulse")) &&
-            Browser->Details.Contains(TEXT("Slot 9   ECLIPSE   /   field")));
+            Browser->Details.Contains(TEXT("Slot 1   CARBINE   /   pulse")) &&
+            Browser->Details.Contains(TEXT("Slot 9   PLASMA CANNON   /   field")));
         Browser->Install();
         FArenaCommunityPlan CatalogPlan;
         const FString OldPin=FModBrowser::NetworkPin(TEXT("Lite"),&CatalogPlan);
@@ -1372,7 +1372,7 @@ bool FModBrowserTest::RunTest(const FString& Parameters)
         Browser->Stage(Changed,Source);
         TestTrue(TEXT("selection upgrade preview leaves active plan intact"),Browser->Updating &&
             Browser->Details.Contains(TEXT("Previous arena@1 selection")) &&
-            Browser->Details.Contains(TEXT("Slot 2   TIDE   /   fan")) && FModBrowser::NetworkPin(TEXT("Lite"))==OldPin);
+            Browser->Details.Contains(TEXT("Slot 2   SHOTGUN   /   fan")) && FModBrowser::NetworkPin(TEXT("Lite"))==OldPin);
         Browser->Cancel();
         Browser->Install();
         TestEqual(TEXT("declined upgrade keeps catalog"),FModBrowser::NetworkPin(TEXT("Lite")),OldPin);

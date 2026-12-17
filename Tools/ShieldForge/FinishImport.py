@@ -91,7 +91,7 @@ for family, names in (("Grip", ["Carbon"]), ("Brushed", ["Enamel", "Titanium", "
     maps = [texture(family, normal) for normal in (False, True)]
     for name in names:
         finish(name, maps)
-meshes = [p for p in lib.list_assets("/Game/Pickups", recursive=True) if "/SM_" in p]
+meshes = [p for p in lib.list_assets("/Game/Pickups", recursive=True) if "/SM_" in p and "/Armory/" not in p]
 assert len(meshes) == 37, len(meshes)
 for path in meshes:
     model = lib.load_asset(path)

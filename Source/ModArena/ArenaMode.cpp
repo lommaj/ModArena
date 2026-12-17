@@ -35,6 +35,23 @@ TArray<int16> CueSamples(uint8 Kind)
     return PCM;
 }
 
+template<class TGuideStats>
+void SnapshotGuides(AArenaMode& Mode,const TGuideStats& Stats)
+{
+    auto& Views=Mode.Match->Snapshot;
+    Views.SetNum(Mode.Bots.Num());
+    for(int i=0;i<Mode.Bots.Num();++i){
+        auto& Frame=Views[i];
+        Frame.Location=Mode.Bots[i]->Body->GetComponentLocation();
+        Frame.Yaw=Mode.Bots[i]->Body->GetComponentRotation().Yaw;
+        Frame.Down=Stats[i].HP<=0;
+        Frame.Life=Stats[i].Life;
+        Frame.Equipped=Stats[i].Bag.Selected;
+        Frame.bProtected=Mode.ProtectedGuide(i);
+        Frame.Wounds=Stats[i].Wounds;
+    }
+}
+
 void SoundCue(UWorld* World,uint8 Kind,float Volume)
 {
     if(!World->AllowAudioPlayback() || !Kind || Kind>=UE_ARRAY_COUNT(CueHertz) || Volume<=0) return;
@@ -110,6 +127,7 @@ void AArenaMode::RespawnBot(int32 Index)
 {
     AImpactRig* Bot=Bots[Index];
     Bot->Model=Index%2;
+    Bot->bRelay=false;
     Bot->Rebuild();
     if(Match->bFromLobby) ArenaOpponent::Dress(Bot->Body,Index,-1);
     Bot->Body->SetCollisionResponseToChannel(ECC_Pawn,ECR_Ignore);
@@ -182,7 +200,7 @@ void AArenaMode::Pulse(AArenaRunner* Who,bool Heavy)
     ResolveCore(Who,Heavy,Start,Aim,Hit);
 }
 
-void AArenaMode::ResolveCore(ACharacter* Source,bool Heavy,FVector Start,FVector Aim,const FHitResult& Hit,int32 Value,bool Announce,uint8 Origin)
+void AArenaMode::ResolveCore(ACharacter* Source,bool Heavy,FVector Start,FVector Aim,const FHitResult& Hit,int32 Value,bool Announce,uint8 Origin,bool Burst)
 {
     if(!IsValid(Source) || !Match || Match->Winner>=0 || Match->bLobbyOpen || Match->Warmup>0) return;
     auto* Who=Cast<AArenaRunner>(Source);
@@ -195,7 +213,7 @@ void AArenaMode::ResolveCore(ACharacter* Source,bool Heavy,FVector Start,FVector
                 Heavy,Origin==255?Stats[Index].Bag.Selected:Origin);
         if(Match->Window && Hit.GetActor()==Match->Window) BreakWindow();
         else if(auto* Target=Cast<AArenaRunner>(Hit.GetActor()); Target && !Target->ProtectedNow() && Value>0)
-            BotContact(Index,Target,Value);
+            BotContact(Index,Target,Value,&Hit,Heavy,Burst);
         return;
     }
     const FVector From=Origin!=255?Start:Start+Who->GetControlRotation().RotateVector({45,17,-16});
@@ -218,7 +236,7 @@ void AArenaMode::ResolveCore(ACharacter* Source,bool Heavy,FVector Start,FVector
             Who->Feedback(1);
             if(Heavy && !Value && Who!=Target && Who->Scorecard() && Target->Scorecard() &&
                 Who->Scorecard()->Team!=Target->Scorecard()->Team) AlternateContact(Who,Target);
-            HurtPlayer(Target,Value>0?Value:PlayerContact(Who,Heavy),Who);
+            HurtPlayer(Target,Value>0?Value:PlayerContact(Who,Heavy),Who,&Hit,Heavy,Burst);
         }else if(Announce) Who->Feedback(8);
         return;
     }
@@ -240,29 +258,30 @@ void AArenaMode::ResolveCore(ACharacter* Source,bool Heavy,FVector Start,FVector
     }
     S.HP-=Damage;
     ++Sequence;
-    const bool Cut=Heavy || S.HP<=0;
-    const bool Scatter=Alive && S.HP<=0 && Heavy && Joint.IsNone();
-    Match->Impact(Id,S.Life,Hit.BoneName,Hit.ImpactPoint,Hit.ImpactNormal,Sequence,Cut,Scatter);
-    const float Amount=Who->EffectScale(Match->Rules.Spray);
-    Rig->PresentImpact(FArenaImpact{Hit.BoneName,Hit.ImpactPoint,Hit.ImpactNormal,Amount,Sequence*7919u,Sequence,Cut});
+    // Live snapshot rigs still own their hit geometry. Show missing parts on
+    // an independent animated pose until the actual elimination.
+    Match->Impact(Id,S.Life,Hit.BoneName,Hit.ImpactPoint,Hit.ImpactNormal,Sequence);
+    const float Amount=FMath::Clamp(Match->Rules.Spray,1.f,3.f);
+    if(GetNetMode()!=NM_DedicatedServer)
+        Rig->PresentImpact(FArenaImpact{Hit.BoneName,Hit.ImpactPoint,Hit.ImpactNormal,Amount,Sequence*7919u,Sequence,false});
     Who->Feedback(1);
-    if(!Alive || S.HP>0) return;
-    if(Scatter){
-        for(FName Extra:{FName("upperarm_r"),FName("upperarm_l"),FName("head")})
-        {
-            ++Sequence;
-            Rig->PresentImpact(FArenaImpact{Extra,Hit.ImpactPoint,Hit.ImpactNormal,Amount,Sequence*7919u,Sequence,true});
-        }
+    if(Alive && Damage>0){
+        S.Wounds.Life=uint16(S.Life);
+        S.Wounds.Contact(nullptr,Hit,Damage,Heavy,Burst,float(Match->GetServerWorldTimeSeconds()),S.WoundProgress,S.HP>0);
+        S.Wounds.PresentGuide(Rig,S.HP<=0,S.Wounds.At,Amount,uint32(S.Life)*7919u+uint32(Id));
     }
-    // A listen host sees their own presentation preference even when a remote player scores.
-    AArenaRunner* Viewer=nullptr;
-    for(const auto& Player:Players) if(Player->IsLocallyControlled()){Viewer=Player;break;}
-    Rig->PresentElimination(Viewer && Viewer->EffectsPreset==2 && !Viewer->bReduced,uint32(S.Life)*7919u+uint32(Id));
+    if(!Alive || S.HP>0) return;
     Rig->Collapse(Aim*(Heavy?485:260)+FVector(0,0,175));
     if(Match->BotCards.IsValidIndex(Id)){
         Record(TEXT("score.deaths"),nullptr,++Match->BotCards[Id].Y,AArenaState::BotId(Id));
     }
     S.Respawn=3.25f;
+    // Award can end the round before the next periodic snapshot. Include
+    // the final wound and down state in the same update as the result.
+    if(GetNetMode()!=NM_Standalone){
+        SnapshotGuides(*this,Stats);
+        Match->ForceNetUpdate();
+    }
     Award(Who,AArenaState::BotId(Id));
 }
 
@@ -346,7 +365,7 @@ void AArenaMode::SimulateBots(float Dt)
             if(auto* Art=Match->FindComponentByClass<UArenaGearPool>())
                 Art->PresentPulse(Guides[i],Hand,End,Contact.bBlockingHit?FVector(Contact.ImpactNormal):FVector::ZeroVector,true);
             if(auto* Victim=Cast<AArenaRunner>(Contact.GetActor()); Victim && !Victim->ProtectedNow() && !bNetProof)
-                BotContact(i,Victim,Victim->Health);
+                BotContact(i,Victim,Victim->Health,&Contact,true);
             if(Match->Winner>=0) return;
             continue;
         }
@@ -367,7 +386,7 @@ void AArenaMode::SimulateBots(float Dt)
         for(AImpactRig* Bot:Bots) Params.AddIgnoredActor(Bot);
         bool Blocked=GetWorld()->LineTraceSingleByChannel(Hit,A,B,ECC_Visibility,Params);
         if(auto* Player=Cast<AArenaRunner>(Hit.GetActor()); Player && !Player->ProtectedNow() && !bNetProof)
-            BotContact(Orb.OwnerIndex,Player,14);
+            BotContact(Orb.OwnerIndex,Player,14,&Hit);
         if(Orb.TTL<=0 || Blocked){
             Orb.Visual->DestroyComponent();
             Orbs.RemoveAtSwap(i);
@@ -516,16 +535,7 @@ void AArenaMode::Tick(float Dt)
     SimulateBots(Dt);
     if(GetNetMode()!=NM_Standalone && (NextSnapshot-=Dt)<=0){
         NextSnapshot=.05f;
-        Match->Snapshot.SetNum(Bots.Num());
-        for(int i=0;i<Bots.Num();++i){
-            auto& Frame=Match->Snapshot[i];
-            Frame.Location=Bots[i]->Body->GetComponentLocation();
-            Frame.Yaw=Bots[i]->Body->GetComponentRotation().Yaw;
-            Frame.Down=Stats[i].HP<=0;
-            Frame.Life=Stats[i].Life;
-            Frame.Equipped=Stats[i].Bag.Selected;
-            Frame.bProtected=ProtectedGuide(i);
-        }
+        SnapshotGuides(*this,Stats);
         Match->OrbPositions.Reset();
         for(auto& O:Orbs) if(O.Visual.IsValid()) Match->OrbPositions.AddDefaulted_GetRef().Location=O.Visual->GetComponentLocation();
         if(CoreSim) AppendCoreOrbs();
@@ -799,7 +809,7 @@ void AArenaMode::RunFxTest(float Dt)
     Pulse(P,true);
     Pulse(P,true);
     if(P->Scorecard()->Frags!=Before+1) UE_LOG(LogTemp,Error,TEXT("PRESET duplicate elimination"));
-    if(Rig->SoftPieces.Num()!=(Preset==2?8:0))
+    if(Rig->SoftPieces.Num()!=24 || Rig->Removed.Num()!=5)
         UE_LOG(LogTemp,Error,TEXT("PRESET soft fragments mismatch preset=%d num=%d"),Preset,Rig->SoftPieces.Num());
     const int Count=Rig->Effects.Num()+Rig->DropMeshes.Num()+Rig->Stains.Num();
     if(Stage<4) FXComponents=FMath::Max(FXComponents,Count);

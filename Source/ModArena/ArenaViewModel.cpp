@@ -19,7 +19,7 @@
 #include "Misc/PackageName.h"
 #include "ProceduralMeshComponent.h"
 
-// Local camera-space bodies, rings and crystals have no collision or gameplay state.
+// The view model and muzzle effects are cosmetic.
 namespace ArenaView
 {
 using ArenaCatalog::EForm;
@@ -71,6 +71,61 @@ FPalette Palette(EForm Form)
     case EForm::Prism: return {{.82f,.69f,1.f},{.32f,.21f,.76f},4,4,1.64,2.75};
     case EForm::Eclipse:return {{1.f,.76f,.08f},{.91f,.38f,.028f},9,12,2.42,2.34};
     default:           return {ArenaCatalog::Base[0].Tint,{1.f,.255f,.043f},3,6,2.34,2.82};
+    }
+}
+
+// Weapon-local muzzle positions from the original ArmoryForge exports.
+static FVector Muzzle(EForm Form)
+{
+    switch(Form){
+    case EForm::Pulse: return {49.41,0,-1.54};
+    case EForm::Arc: return {55.59,0,-.10};
+    case EForm::Flux: return {23.82,0,-6.81};
+    case EForm::Eclipse: return {45.44,0,1.32};
+    case EForm::Nova: return {56.59,0,.14};
+    case EForm::Comet: return {42.775,0,-.18};
+    case EForm::Spark: return {21.565,0,-.44};
+    case EForm::Wave: return {55.49,0,-.86};
+    case EForm::SaltPrism: return {68.715,0,.21};
+    case EForm::Tide: return {46.93,0,.25};
+    case EForm::Vortex: return {39.945,0,1.25};
+    case EForm::Courier: return {44.7,0,-1.18};
+    case EForm::Warden: return {56.58,0,-1.18};
+    case EForm::Mender: return {42.98,0,-1.18};
+    case EForm::Anchor: return {45.36,0,-1.18};
+    case EForm::Kite: return {35.09,0,-1.18};
+    case EForm::Weaver: return {41.99,0,-1.18};
+    case EForm::Skip: return {33.13,0,-1.18};
+    case EForm::Reach: return {60.5,0,-1.18};
+    case EForm::Fold: return {41.09,0,-1.21};
+    case EForm::Chime: return {39.73,0,-1.18};
+    case EForm::Knot: return {26.31,0,8.02};
+    case EForm::Veil: return {28.455,0,-0.44};
+    case EForm::Beam: return {65.12,0,-1.31};
+    case EForm::Frost: return {46.39,0,-1.18};
+    case EForm::Surge: return {47.19,0,-1.18};
+    case EForm::Duet: return {24.695,0,0.12};
+    case EForm::Loop: return {44.285,0,-0.34};
+    case EForm::Vault: return {39.885,0,-0.86};
+    case EForm::Chorus: return {46.535,0,-0.91};
+    case EForm::Needle: return {67.775,0,0.43};
+    case EForm::Nexus: return {50.79,0,-1.18};
+    case EForm::Bloom: return {42.865,0,-1.12};
+    case EForm::Wisp: return {36.385,0,1.02};
+    case EForm::Crown: return {48.49,0,1.63};
+    case EForm::Prism: return {62.95,0,-.12};
+    default: return FVector::ZeroVector;
+    }
+}
+
+// For paired barrels Muzzle returns the midpoint, in weapon-local cm.
+static FVector BarrelOffset(EForm Form)
+{
+    switch(Form){
+    case EForm::Duet: return {0,3.48,0};
+    case EForm::Tide: return {0,2.26,0};
+    case EForm::Fold: return {0,0,2.10};
+    default: return FVector::ZeroVector;
     }
 }
 
@@ -255,6 +310,39 @@ struct FShape
         }
     }
 
+    void Barrel(EForm Form,const FVector& Tip)
+    {
+        if(Form==EForm::Flux || Form==EForm::Knot){
+            // Melee tools get a recessed pommel fastener instead of a bore.
+            Frame=FTransform(FQuat::FindBetweenNormals(FVector::ForwardVector,-FVector::UpVector),
+                FVector(0,0,Form==EForm::Flux?-18.55:-18.9));
+            Band(Titanium,0,.33,.63,1.22);
+            Band(Graphite,.04,.1,.01,.64);
+            return;
+        }
+        // A dark recessed bore and beveled crown, along the actual barrel axis.
+        const auto Offset=BarrelOffset(Form);
+        for(int I=0;I<(Offset.IsZero()?1:2);++I){
+            Frame=FTransform(Tip+(I?Offset:-Offset));
+            Band(Graphite,-.14,.36,.38,.76);
+            Band(Rubber,.02,.08,.01,.39);
+        }
+    }
+
+    void FlashCone(FVector Center)
+    {
+        for(int I=0;I<8;++I){
+            const double A=UE_TWO_PI*I/8.;
+            const FVector D(0,FMath::Cos(A),FMath::Sin(A));
+            const FVector T(0,-FMath::Sin(A),FMath::Cos(A));
+            const FVector End=FVector(I%2?4:6,0,0)+D*(I%2?.6:1.8);
+            const FVector Base=Center+D*.45;
+            const FVector Point=Center+End;
+            Batch[Flux].Face(Base-T*.28,Point-T*.04,Point+T*.04,Base+T*.28);
+            Batch[Flux].Face(Base+T*.28,Point+T*.04,Point-T*.04,Base-T*.28);
+        }
+    }
+
     void Crystal(const FPalette& Style)
     {
         const int32 N=Style.Facets;
@@ -421,8 +509,11 @@ static UProceduralMeshComponent* MakePickupCore(AArenaState* State,const ArenaCa
     Part->SetCastShadow(false);
     Part->SetWorldScale3D(FVector(Mesh?2.15:6.4));
     FShape Pickup;
-    Pickup.Orbit(Form,Style.Petals);
-    Pickup.Crystal(Style);
+    if(Mesh && !Muzzle(Form).IsZero()) Pickup.Barrel(Form,Muzzle(Form));
+    else{
+        Pickup.Orbit(Form,Style.Petals);
+        Pickup.Crystal(Style);
+    }
     Pickup.Submit(Part,Paint);
     Part->RegisterComponent();
     if(Mesh) MountCollector(Part,Mesh,false);
@@ -458,7 +549,7 @@ static UProceduralMeshComponent* MakeHeldCore(AArenaState* State,USkeletalMeshCo
     Part->SetCastShadow(true);
     Part->SetAffectDynamicIndirectLighting(false);
     // Use the rig's own hand axis. A short continuation past the palm keeps
-    // the entire crystal outside the glove throughout the running cycle.
+    // the receiver clear of the glove throughout the running cycle.
     const FTransform SocketFrame=Rig->GetSocketTransform(Socket);
     const FVector Axis=SocketFrame.InverseTransformVectorNoScale(
         SocketFrame.GetLocation()-Rig->GetSocketLocation(Rig->GetParentBone(Socket))).GetSafeNormal();
@@ -469,8 +560,11 @@ static UProceduralMeshComponent* MakeHeldCore(AArenaState* State,USkeletalMeshCo
         FRotationMatrix::MakeFromZX(Up,Forward).ToQuat());
     Part->SetRelativeScale3D(FVector(Mesh?1.25:1.65));
     FShape Piece;
-    Piece.Orbit(Form,Style.Petals);
-    Piece.Crystal(Style);
+    if(Mesh && !Muzzle(Form).IsZero()) Piece.Barrel(Form,Muzzle(Form));
+    else{
+        Piece.Orbit(Form,Style.Petals);
+        Piece.Crystal(Style);
+    }
     if(!Mesh){
         Piece.Band(Graphite,0,2.1,5.23,6.15,212,116,.15);
         Piece.Band(Signal,0,2.4,5.72,6.38,247,46,.12);
@@ -507,6 +601,7 @@ struct FArenaViewModel
     TWeakObjectPtr<UPoseableMeshComponent> Grip;
     FTransform ClosedIndex=FTransform::Identity;
     float LastRelax=-1;
+    FVector BarrelTip=FVector::ZeroVector;
 
     void UpdateGrip(float Flash,bool Stable,bool Reduced)
     {
@@ -621,7 +716,7 @@ struct FArenaViewModel
             Hero->Eyes->SetEnableFirstPersonFieldOfView(true);
             Hero->Eyes->SetFirstPersonFieldOfView(76.f);
             Hero->Eyes->SetEnableFirstPersonScale(true);
-            Hero->Eyes->SetFirstPersonScale(.33f);
+            Hero->Eyes->SetFirstPersonScale(.309f);
         }
         // Body remains the shared transform and visibility parent. Removing the
         // inactive geometry keeps the previous form hidden after any menu closes.
@@ -637,8 +732,20 @@ struct FArenaViewModel
             Shell.Submit(Body.Get(),Paint);
         }
         FShape Orbit,Gem;
-        Orbit.Orbit(Form,Style.Petals);
-        Gem.Crystal(Style);
+        BarrelTip=Trim.IsValid()?Muzzle(Form):FVector::ZeroVector;
+        if(!BarrelTip.IsZero()){
+            Orbit.Barrel(Form,BarrelTip);
+            const FVector Offset=BarrelOffset(Form);
+            Gem.FlashCone(-Offset);
+            if(!Offset.IsZero()) Gem.FlashCone(Offset);
+            Charge->SetVectorParameterValue(TEXT("Tint"),Form==EForm::Prism || Form==EForm::Beam?
+                Style.Light:FLinearColor(1.f,.36f,.046f));
+            Ring->SetRelativeRotation(FRotator::ZeroRotator);
+            Core->SetRelativeTransform(FTransform(FQuat::Identity,BarrelTip,FVector::ZeroVector));
+        }else{
+            Orbit.Orbit(Form,Style.Petals);
+            Gem.Crystal(Style);
+        }
         Orbit.Submit(Ring.Get(),Paint);
         Gem.Submit(Core.Get(),Paint);
         Motion.Reveal=0;
@@ -653,6 +760,7 @@ ArenaView::FViewPose ArenaView::FViewMotion::Advance(float Dt,double Fit,float Y
     const float FeedbackGlow=FMath::Clamp(Confirm/.17f,0.f,1.f);
     const float Refill=1-FMath::Clamp(NextPulse/.67f,0.f,1.f);
     const float ReadyGlow=.75f+Refill*1.44f;
+    const FRotator Aim(2,-5.5,-15);
     if(Stable){
         // Reset rather than pause. Leaving stable view should not replay a
         // previous turn, mid-air lean, selection dip or stored spin phase.
@@ -660,7 +768,7 @@ ArenaView::FViewPose ArenaView::FViewMotion::Advance(float Dt,double Fit,float Y
         LastYaw=Yaw;
         Reveal=1;
         return {
-            FTransform(FRotator(12,-15,-24),MountPivot+FVector(0,0,-12.25)*Fit,FVector(Fit)),
+            FTransform(Aim,MountPivot+FVector(0,0,-12.25)*Fit,FVector(Fit)),
             FRotator(0,21,0),
             FTransform(FRotator(0,0,12),FVector::ZeroVector),
             ReadyGlow+.52f*Pulse+.22f*FeedbackGlow
@@ -682,8 +790,8 @@ ArenaView::FViewPose ArenaView::FViewMotion::Advance(float Dt,double Fit,float Y
     const float Lateral=Motion*(.43f*Sway-.74f*Turn);
     const float Vertical=Motion*(.19f*Float+.29f*Bob-.82f*Air+.4f*Pulse-1.35f*Hurt);
     const FVector Place=MountPivot+FVector(0,Lateral,-12.25+Vertical-11*Rise)*Fit;
-    const FRotator Attitude(12+Motion*Air*3,-15+Motion*Turn*4,
-                            -24+Motion*(1.9f*Sway+4.2f*Turn+Pulse*4)+Rise*17);
+    const FRotator Attitude(Aim.Pitch+Motion*Air*1.4,Aim.Yaw+Motion*Turn*2,
+                            Aim.Roll+Motion*(1.4f*Sway+2.2f*Turn+Pulse*2)+Rise*17);
     Spin=FMath::Fmod(Spin+Dt*(11+Motion*(Run*9+Pulse*545+FeedbackGlow*180)),360.f);
     const float Size=1.f+Motion*(.11f*Pulse+.04f*FeedbackGlow)-.13f*(1-Refill);
     return {
@@ -740,8 +848,15 @@ void AArenaRunner::UpdateViewModel(const AArenaState* State,float Dt)
         Flash,Confirm,Hurt,State->Rules.IntervalsMS.IsEmpty()?NextPulse:NextPulse*.67f/LocalPulsePeriod);
     Model.UpdateGrip(Flash,Viewer->bStableView,Viewer->bReduced || Viewer->EffectsPreset==0);
     Model.Body->SetRelativeTransform(Pose.Body);
-    Model.Ring->SetRelativeRotation(Pose.Ring);
-    Model.Core->SetRelativeTransform(Pose.Core);
+    if(Model.BarrelTip.IsZero()){
+        Model.Ring->SetRelativeRotation(Pose.Ring);
+        Model.Core->SetRelativeTransform(Pose.Core);
+    }else{
+        const float Burst=Model.Form==EForm::Flux || Model.Form==EForm::Knot || Viewer->bReduced || Viewer->EffectsPreset==0?0.f:FMath::Clamp((Flash-.035f)*20.f,0.f,1.f);
+        // Collapse the flare along the bore so paired muzzles stay aligned.
+        const double Width=Burst>0?1.:0.;
+        Model.Core->SetRelativeTransform(FTransform(FQuat::Identity,Model.BarrelTip,FVector(Burst,Width,Width)));
+    }
     if(Model.Charge.IsValid()) Model.Charge->SetScalarParameterValue(TEXT("Glow"),Pose.Glow);
     if(Model.Trim.IsValid()) Model.Trim->SetVectorParameterValue(TEXT("Signal"),Model.LightColor*Pose.Glow);
 }

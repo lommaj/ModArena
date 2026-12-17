@@ -14,14 +14,6 @@ constexpr float FadeStart=4.75f;
 const FLinearColor Coats[]={{.41f,.028f,.037f},{.28f,.009f,.021f},{.124f,.003f,.011f},{.56f,.15f,.082f}};
 }
 
-void AImpactRig::SetLabPreset(int32 Value)
-{
-    LabPreset=FMath::Clamp(Value,0,3);
-    const float Scales[]={.1f,1.f,3.f,.75f};
-    Intensity=Scales[LabPreset];
-    if(LabPreset!=2) ResetSoftPieces();
-}
-
 void AImpactRig::ResetSoftPieces()
 {
     for(auto& C:SoftMeshes) if(IsValid(C)) C->DestroyComponent();
@@ -31,19 +23,14 @@ void AImpactRig::ResetSoftPieces()
     SoftRemainder=0;
 }
 
-bool AImpactRig::PresentElimination(bool bExcessive,uint32 Seed)
+bool AImpactRig::PresentElimination(uint32 Seed,int32 Count)
 {
     if(LabMode || !Body || GetNetMode()==NM_DedicatedServer) return false;
-    if(!bExcessive){
-        bEliminationPresented=true;
-        if(!SoftPieces.IsEmpty()) ResetSoftPieces();
-        return false;
-    }
     if(bEliminationPresented) return false;
     bEliminationPresented=true;
     const FVector Point=Body->GetBoneIndex("spine_03")!=INDEX_NONE?
         Body->GetBoneLocation("spine_03"):Body->GetComponentLocation()+FVector(0,0,100);
-    ExtraFragments(Point,nullptr,Seed,8);
+    ExtraFragments(Point,nullptr,Seed,Count);
     return !SoftPieces.IsEmpty();
 }
 
@@ -70,7 +57,7 @@ void AImpactRig::ResolveArenaContacts(FSoftPiece& Piece,const FVector* Start)
 
 void AImpactRig::ExtraFragments(FVector At,USceneComponent* Root,uint32 Seed,int32 Count)
 {
-    if(!Body || (LabMode?LabPreset!=2:!bEliminationPresented)) return;
+    if(!Body || (!LabMode && !bEliminationPresented)) return;
     // A private stream keeps cosmetic variation out of the rigid parts and spray.
     FRandomStream Rand(int32(Seed^0x9317bd17u));
     if(SoftCoats.IsEmpty()){
@@ -101,6 +88,10 @@ void AImpactRig::ExtraFragments(FVector At,USceneComponent* Root,uint32 Seed,int
         const bool Strand=P.Kind<2;
         P.Length=Rand.FRandRange(Strand?3.3f:.8f,Strand?5.7f:1.8f);
         P.Radius=Rand.FRandRange(Strand?1.38f:2.6f,Strand?2.15f:4.6f);
+        if(!LabMode && Count>8){
+            P.Radius*=1.55f;
+            P.Length*=1.32f;
+        }
         const double Side=I%2?1.:-1.;
         FVector Direction=FVector(-.6,Side*.86,Rand.FRandRange(-.42f,.62f)).GetSafeNormal();
         if(!LabMode) Direction=Direction.RotateAngleAxis(double(Seed%360u)+I*137.5,FVector::UpVector);
@@ -244,16 +235,12 @@ void AImpactRig::DrawSoftPiece(int32 Index,bool Initialize)
 
 void AImpactRig::TestSoftPieces()
 {
-    const int32 PreviousPreset=LabPreset;
     const FName Bone("lowerarm_l");
-    for(const int32 Preset:{0,1,3,2}){
-        SetLabPreset(Preset);
-        Rebuild();
-        const FArenaImpact Event{Bone,Body->GetBoneLocation(Bone),FVector::RightVector,Intensity,449u,LastSequence+1,true};
-        if(!PresentImpact(Event) || PresentImpact(Event) || Hits!=1 || Removed.Num()!=1 || Health!=100 ||
-            SoftPieces.Num()!=(Preset==2?5:0) || (Preset==0 && (!Drops.IsEmpty() || !Leaks.IsEmpty())))
-            UE_LOG(LogTemp,Error,TEXT("LAB cosmetic preset isolation failed %d"),Preset);
-    }
+    Rebuild();
+    const FArenaImpact Event{Bone,Body->GetBoneLocation(Bone),FVector::RightVector,Intensity,449u,LastSequence+1,true};
+    if(Intensity!=3.f || !PresentImpact(Event) || PresentImpact(Event) || Hits!=1 || Removed.Num()!=1 || Health!=100 ||
+       SoftPieces.Num()!=5)
+        UE_LOG(LogTemp,Error,TEXT("LAB always-on dismemberment failed"));
     if(SoftPieces.Num()==5){
         auto* Source=SoftPieces[0].Anchor.Get();
         if(!Source || SoftPieces[0].Kind!=0 || SoftPieces[1].Kind!=1 ||
@@ -281,29 +268,24 @@ void AImpactRig::TestSoftPieces()
         for(int I=0;I<SoftPieces.Num();++I)
             if(SoftPieces[I].Active || SoftMeshes[I]->IsVisible() || SoftMeshes[I]->GetCollisionEnabled()!=ECollisionEnabled::NoCollision)
                 UE_LOG(LogTemp,Error,TEXT("LAB soft expiry failed"));
-        UE_LOG(LogTemp,Display,TEXT("LAB soft presets=4 shapes=4 pool=%d travel=%.2f replay=30/120"),SoftMeshes.Num(),(End-Start).Size());
+        UE_LOG(LogTemp,Display,TEXT("LAB soft always-on shapes=4 pool=%d travel=%.2f replay=30/120"),SoftMeshes.Num(),(End-Start).Size());
         Rebuild();
         if(First.IsValid() || SoftMeshes.Num() || SoftPieces.Num() || SoftCursor || SoftRemainder!=0)
             UE_LOG(LogTemp,Error,TEXT("LAB soft reset failed"));
     }else UE_LOG(LogTemp,Error,TEXT("LAB soft creation failed"));
-    // Replay the large wave through the real lab path with and without the
-    // extra presentation. Health and collision-bearing pieces must agree.
+    // Repeated waves must refill the entire pool after a reset.
     const int32 PreviousSize=WaveSize;
-    for(const int32 Preset:{2,0}){
-        SetLabPreset(Preset);
+    for(int32 Pass=0;Pass<2;++Pass){
         SetWaveSize(3);
         Rebuild();
         Blast();
         Wave(.53f);
         AdvanceSoftPieces(.1f);
-        UE_LOG(LogTemp,Display,TEXT("LAB soft wave preset=%d extra=%d loose=%d cuts=%d hp=%d"),
-            Preset,SoftPieces.Num(),LooseCount(),Removed.Num(),Health);
-        if(Health!=0 || !Fallen || Removed.Num()!=5 || LooseCount()!=25 ||
-            SoftPieces.Num()!=(Preset==2?SoftLimit:0) ||
-            (Preset==0 && (SoftMeshes.Num() || Leaks.Num() || Drops.Num())))
+        UE_LOG(LogTemp,Display,TEXT("LAB soft wave pass=%d extra=%d loose=%d cuts=%d hp=%d"),
+            Pass,SoftPieces.Num(),LooseCount(),Removed.Num(),Health);
+        if(Health!=0 || !Fallen || Removed.Num()!=5 || LooseCount()!=25 || SoftPieces.Num()!=SoftLimit)
             UE_LOG(LogTemp,Error,TEXT("LAB soft wave parity failed"));
     }
-    SetLabPreset(PreviousPreset);
     SetWaveSize(PreviousSize);
     Rebuild();
 
@@ -314,8 +296,8 @@ void AImpactRig::TestSoftPieces()
     Sample->Models=Models;
     Sample->Model=Model;
     Sample->Rebuild();
-    if(!Sample->PresentElimination(true,6601u) || Sample->PresentElimination(true,6601u) ||
-        Sample->SoftPieces.Num()!=8 || Sample->Health!=100 || Sample->Hits || Sample->Fallen)
+    if(!Sample->PresentElimination(6601u) || Sample->PresentElimination(6601u) ||
+        Sample->SoftPieces.Num()!=14 || Sample->Health!=100 || Sample->Hits || Sample->Fallen)
         UE_LOG(LogTemp,Error,TEXT("LAB arena elimination isolation failed"));
     for(int Frame=0;Frame<90;++Frame) Sample->Advance(1.f/60);
     int32 Supported=0;
@@ -324,13 +306,12 @@ void AImpactRig::TestSoftPieces()
             if(Node.Z>=88 && Node.Z<=94) ++Supported;
     }
     if(Supported<Links) UE_LOG(LogTemp,Error,TEXT("LAB arena raised support failed"));
-    const bool Suppressed=!Sample->PresentElimination(false,6601u) && Sample->SoftMeshes.IsEmpty();
+    if(Sample->PresentElimination(6601u) || Sample->SoftMeshes.Num()!=14)
+        UE_LOG(LogTemp,Error,TEXT("LAB repeated snapshot changed elimination"));
     Sample->Rebuild();
-    if(!Suppressed || Sample->PresentElimination(false,6602u) || Sample->PresentElimination(true,6602u) ||
-        Sample->SoftMeshes.Num() || Sample->LooseCount() || Sample->Health!=100)
-        UE_LOG(LogTemp,Error,TEXT("LAB arena reduced viewer failed"));
-    Sample->Rebuild();
-    if(!Sample->PresentElimination(true,6603u)) UE_LOG(LogTemp,Error,TEXT("LAB arena repeat life failed"));
+    if(!Sample->PresentElimination(6602u,SoftLimit) || Sample->SoftMeshes.Num()!=SoftLimit ||
+        Sample->LooseCount() || Sample->Health!=100)
+        UE_LOG(LogTemp,Error,TEXT("LAB arena repeat life failed"));
     Sample->Rebuild();
     if(!Sample->SoftMeshes.IsEmpty() || Sample->bEliminationPresented)
         UE_LOG(LogTemp,Error,TEXT("LAB arena elimination cleanup failed"));

@@ -1,24 +1,26 @@
 # Circuit
 
-Circuit is an optional Deathmatch conversion. The design takes 1999-era arena tournaments as a reference for the variety of roles and alternate actions. The models, names, sounds, game rules and code are original. Every selection is a fictional sporting artifact. No external game content or code is required.
+Circuit is an optional Deathmatch conversion with nine original weapons. Each has a different secondary fire mode. No external game content or code is required.
 
 ## Start a match
 
-Open **Mods** with **M** at setup. Browse past Relay to **Circuit**, activate it and choose Pump House, Spillway or Foundry. Set the frag target and clock, then start. Free practice keeps the selected Circuit inventory. Use **F4** to cycle the three arenas without leaving Circuit. The Foundry rules stay active. Return to setup, open Mods and disable the conversion to restore the base equipment.
+In **ModArena Demo**, press **M**, browse past Relay to **Circuit**, then press **Enter** to play now. Choose **Customize match** to set the map, frag limit and clock. Free practice keeps the Circuit weapons. Use **F4** to cycle Pump House, Spillway and Foundry. Return to setup and select **Mods → Restore base game** to switch back.
 
-Start with Duet. Walk over a colored pickup to claim it. Use the number row to select an owned item or **Q** for the previous one. The left and right mouse buttons choose the two actions. The HUD displays remaining charge. Primary actions cost one and alternate actions cost two except for Duet and Crown. With just one charge left on keys 2–8, use primary. The next attempt with an empty item returns to Duet. Other players can collect the same item after 12 seconds, or 35 seconds for Crown.
+Start with twin pistols. Walk over a colored pickup to claim it. Use the number row to select an owned weapon or **Q** for the previous one. Left mouse fires a primary shot and right mouse uses alternate fire. On keys 2–8, primary fire costs one ammo and alternate fire costs two. Trying to fire an empty weapon returns you to the pistols. Pickups respawn after 12 seconds, or 35 seconds for the siege cannon.
 
-| Key | Artifact | Charge | Primary | Alternate |
+The older 1.0.6 package calls **Customize match** **Use selected mod**. Its weapon names are in parentheses below.
+
+| Key | Weapon | Ammo | Primary | Alternate |
 | --- | --- | ---: | --- | --- |
-| 1 | Duet | Unlimited | Two close orbiting cores | A wider, reversed pair |
-| 2 | Loop | 12 | A ring returns on contact with scenery or after 0.7 seconds | Earlier turn and faster return |
-| 3 | Vault | 8 | An arcing sun | A higher arc with one rebound |
-| 4 | Chorus | 24 | Three horizontal notes | Three vertical notes |
-| 5 | Needle | 10 | A single focus point | A pair of offset points |
-| 6 | Nexus | 16 | A line that activates your own live orb on contact | Launch an orb, then use primary for the combo |
-| 7 | Bloom | 10 | A crystal splits into three fragments | Five fragments in a wider pattern |
-| 8 | Wisp | 12 | A light that follows your gaze | Slower flight with a tighter turn |
-| 9 | Crown | 1 | A six-pulse halo | Four wider pulses, also costs one |
+| 1 | Twin pistols (Duet) | Unlimited | Two close orbiting cores | A wider, reversed pair |
+| 2 | Disc launcher (Loop) | 12 | A ring returns on contact with scenery or after 0.7 seconds | Earlier turn and faster return |
+| 3 | Grenade launcher (Vault) | 8 | An arcing sun | A higher arc with one rebound |
+| 4 | Burst rifle (Chorus) | 24 | Three horizontal notes | Three vertical notes |
+| 5 | Sniper rifle (Needle) | 10 | A single focus point | A pair of offset points |
+| 6 | Shock rifle (Nexus) | 16 | A line that activates your own live orb on contact | Launch an orb, then use primary for the combo |
+| 7 | Flak cannon (Bloom) | 10 | A crystal splits into three fragments | Five fragments in a wider pattern |
+| 8 | Guided rockets (Wisp) | 12 | A light that follows your gaze | Slower flight with a tighter turn |
+| 9 | Siege cannon (Crown) | 1 | A six-pulse halo | Four wider pulses, also costs one |
 
 ## How the conversion fits into the game
 

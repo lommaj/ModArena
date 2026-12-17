@@ -339,7 +339,7 @@ void AGoreLab::CapturePreview()
             if(Rig->MotionIndex!=5) UE_LOG(LogTemp,Error,TEXT("PREVIEW landing failed"));
             UE_LOG(LogTemp,Display,TEXT("PREVIEW motion clips=6"));
         }else if(Rig->Removed.IsEmpty()) UE_LOG(LogTemp,Error,TEXT("PREVIEW wave failed"));
-        if(Rig->LabPreset==2 && !Motion){
+        if(!Motion){
             UE_LOG(LogTemp,Display,TEXT("PREVIEW excessive active pool=%d"),Rig->SoftMeshes.Num());
             if(Rig->SoftPieces.IsEmpty() || Rig->SoftMeshes.Num()>AImpactRig::SoftLimit)
                 UE_LOG(LogTemp,Error,TEXT("PREVIEW missing excessive pieces"));

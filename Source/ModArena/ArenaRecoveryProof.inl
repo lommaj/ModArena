@@ -32,7 +32,7 @@
     Browser->ReviewInactive(Name);
     TestTrue(TEXT("compare intact selection, old receipt and new review"),Browser->Recovering &&
         !Browser->ReviewReady && Browser->Details.Contains(Stock.Hash.Left(32)) &&
-        Browser->Details.Contains(TEXT("Slot 9   ECLIPSE   /   field")));
+        Browser->Details.Contains(TEXT("Slot 9   PLASMA CANNON   /   field")));
     Browser->Install();
     Browser->Cancel();
     TestTrue(TEXT("declining review leaves bytes untouched"),Dormant() &&

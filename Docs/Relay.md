@@ -1,6 +1,6 @@
 # Relay on Sunlock and Cableworks
 
-Open **Mods**, activate **Relay** and choose an arena. Set **Capture limit**, **Time limit** and **Solo teams**, then select **START WITH BOTS**. For a local multiplayer session, select **RELAY** in the desktop server launcher. Two players must ready up.
+In **ModArena Demo**, open **Mods**, browse to **Relay** and press **Enter** to play. For a different map or team size, choose **Customize match**, set **Arena**, **Capture limit**, **Time limit** and **Solo teams**, then select **Play Relay**. On the older 1.0.6 client, choose **Use selected mod** and **Start with bots**. For a local multiplayer session, select **RELAY** in the desktop server launcher. Two players must ready up.
 
 ## How to score
 
@@ -25,14 +25,14 @@ Press **1–6** within 1.8 meters of a friendly spawn, at full health and withou
 
 Use **left mouse** for the primary action, **right mouse** for the secondary action and **E** for support. Both mouse actions have unlimited uses with individual recovery times. The secondary effects below require a hit on an unprotected opponent. Pace is relative to the normal movement speed before temporary boosts.
 
-| Key and role | Shoulder marking and pace | E support | Right mouse effect |
+| Key, class and weapon | Shoulder marking and pace | E support | Right mouse effect |
 | --- | --- | --- | --- |
-| **1 Courier** · Swift | Swept vanes, +10% | Haste gives the group 20% more speed for 3 seconds. | Recover up to 2 seconds of your support cooldown. |
-| **2 Warden** · Bastion | Squared plates, −10% | Barrier gives the group up to 25 shield points for 5 seconds. | Cancel enemy haste. |
-| **3 Mender** | Split tuning forks, normal pace | Restore heals each injured group member by up to 35 HP. If everyone is healthy, the charge stays ready. | Recover up to 8 HP yourself. |
-| **4 Anchor** | Segmented drums, −18% | Brace gives you 40 shield points for 6 seconds. | Remove up to 10 points of enemy barrier. |
-| **5 Kite** | Tall folded sails, +17% | Sprint gives you 20% more speed for 5 seconds. | Shorten an enemy barrier by 2 seconds. |
-| **6 Weaver** | Open loom with crossed threads, −3% | Recharge gives the group up to 12 shield points for 4 seconds and cuts up to 4 seconds from teammates' active cooldowns, excluding Weavers. | Add 2 seconds to the opponent's remaining support cooldown, capped at 14 seconds. |
+| **1 Courier** · Scout carbine | Swept vanes, +10% | Haste gives the group 20% more speed for 3 seconds. | Recover up to 2 seconds of your support cooldown. |
+| **2 Warden** · Heavy rifle | Squared plates, −10% | Barrier gives the group up to 25 shield points for 5 seconds. | Cancel enemy haste. |
+| **3 Mender** · Medic rifle | Split tuning forks, normal pace | Restore heals each injured group member by up to 35 HP. If everyone is healthy, the charge stays ready. | Recover up to 8 HP yourself. |
+| **4 Anchor** · Guard rifle | Segmented drums, −18% | Brace gives you 40 shield points for 6 seconds. | Remove up to 10 points of enemy barrier. |
+| **5 Kite** · Scout SMG | Tall folded sails, +17% | Sprint gives you 20% more speed for 5 seconds. | Shorten an enemy barrier by 2 seconds. |
+| **6 Weaver** · Engineer rifle | Open loom with crossed threads, −3% | Recharge gives the group up to 12 shield points for 4 seconds and cuts up to 4 seconds from teammates' active cooldowns, excluding Weavers. | Add 2 seconds to the opponent's remaining support cooldown, capped at 14 seconds. |
 
 Group support includes you and living teammates within 6 meters with a clear path. Anchor and Kite affect only themselves. Each player has a **14-second support cooldown** shared across all six roles. Changing role or dying clears active buffs and preserves that cooldown. Speed boosts do not stack. Barriers share one pool, so a weaker pulse cannot replace a stronger active barrier. A Warden within 6 meters of the home flag also restores 5 HP each second to teammates in that same area. Extra Wardens do not multiply this pulse.
 

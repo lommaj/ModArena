@@ -101,7 +101,13 @@ bool FSaltSeriesTest::RunTest(const FString&)
             if(!Check(TEXT("short series is selectable"),!Menu.bSaltSeries &&
                 Menu.LobbyOptions(true,false).Contains(TEXT("?Target=2?")))) return false;
             Menu.FrontAction(2,1);
+            // Change mod opens the carousel without clearing the active series.
+            // Only Restore base game should switch the playlist and target.
+            TGuardValue<bool> Setup(Board->bLobbyOpen,true);
             Menu.FrontAction(1,1);
+            if(!Check(TEXT("change mod retains Salt setup"),Menu.FrontPage==6 && Menu.ChoiceMode==6 &&
+                Menu.ModIndex==3 && Menu.LobbyOptions(false,false).Contains(TEXT("?Target=3?")))) return false;
+            Menu.FrontAction(2,1);
             if(!Check(TEXT("switch back to base uses base target"),Menu.ChoiceMode==0 &&
                 Menu.LobbyOptions(false,false).Contains(TEXT("?Target=0?")))) return false;
         }

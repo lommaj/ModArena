@@ -17,12 +17,12 @@ namespace RelayRolesProof
 // different orders so an observer using the local player's role will fail.
 struct FItem { const TCHAR* Action; const TCHAR* Path; };
 static constexpr FItem Items[]={
-    {TEXT("swift"),TEXT("/Game/Pickups/Fixed/SM_Swift")},
-    {TEXT("bastion"),TEXT("/Game/Pickups/Fixed/SM_Bastion")},
-    {TEXT("mender"),TEXT("/Game/Pickups/Relay/SM_Mender")},
-    {TEXT("anchor"),TEXT("/Game/Pickups/Relay/SM_Anchor")},
-    {TEXT("kite"),TEXT("/Game/Pickups/Relay/SM_Kite")},
-    {TEXT("weaver"),TEXT("/Game/Pickups/Relay/SM_Weaver")}
+    {TEXT("swift"),TEXT("/Game/Pickups/Armory/SM_Swift")},
+    {TEXT("bastion"),TEXT("/Game/Pickups/Armory/SM_Bastion")},
+    {TEXT("mender"),TEXT("/Game/Pickups/Armory/SM_Mender")},
+    {TEXT("anchor"),TEXT("/Game/Pickups/Armory/SM_Anchor")},
+    {TEXT("kite"),TEXT("/Game/Pickups/Armory/SM_Kite")},
+    {TEXT("weaver"),TEXT("/Game/Pickups/Armory/SM_Weaver")}
 };
 enum EStep : int32 { Start,Switch1,Switch2,Switch3,Switch4,Switch5,Switch6,
     Invalid,Away,Wounded,Take,Carrier,Rearm,Reset,Done };

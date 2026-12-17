@@ -31,7 +31,6 @@ void AImpactRig::SpawnDrop(FVector Point,FVector Velocity,float Diameter,float W
 
 void AImpactRig::Spray(FVector Point,FVector Normal,int32 Count,float Amount)
 {
-    if(LabMode && LabPreset==0) return;
     const float Scale=FMath::Sqrt(Amount);
     for(int i=0;i<Count && Drops.Num()<DropLimit;++i){
         const float D=ImpactRandom.FRandRange(.65f,2.4f);
@@ -44,7 +43,7 @@ void AImpactRig::Spray(FVector Point,FVector Normal,int32 Count,float Amount)
 bool AImpactRig::TraceSurface(FVector Start,FVector End,FHitResult& Hit) const
 {
     FCollisionQueryParams Params(SCENE_QUERY_STAT(LabSurface),false);
-    Params.AddIgnoredComponent(Body.Get());
+    if(Body) Params.AddIgnoredComponent(Body.Get());
     return GetWorld()->LineTraceSingleByChannel(Hit,Start,End,ECC_Visibility,Params)
         && !Hit.bStartPenetrating && Hit.GetComponent();
 }
@@ -52,7 +51,8 @@ bool AImpactRig::TraceSurface(FVector Start,FVector End,FHitResult& Hit) const
 UProceduralMeshComponent* AImpactRig::SurfaceMark(const FHitResult& Hit,FVector Velocity,float Width,bool Pool)
 {
     auto* Target=Hit.GetComponent();
-    if(!Target || Width<=0 || Target->IsA<USkeletalMeshComponent>()) return nullptr;
+    if(!Target || Width<=0 || Target->IsA<USkeletalMeshComponent>() ||
+       (!LabMode && Target->GetCollisionObjectType()==ECC_Pawn)) return nullptr;
     const FVector N=Hit.ImpactNormal.GetSafeNormal();
     FVector Axis=FVector::VectorPlaneProject(Velocity,N).GetSafeNormal();
     if(Axis.IsNearlyZero()) Axis=FMath::Abs(N.X)<.8?N^FVector::ForwardVector:N^FVector::RightVector;

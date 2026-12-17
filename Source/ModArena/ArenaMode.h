@@ -57,6 +57,23 @@ struct FArenaOrbView
     UPROPERTY() bool Field=false;
 };
 
+// Server-owned cosmetic markers. No bones, particles or physics bodies replicate.
+USTRUCT()
+struct FArenaWounds
+{
+    GENERATED_BODY()
+    UPROPERTY() uint16 Life=0;
+    UPROPERTY() uint16 Serial=0;
+    UPROPERTY() uint8 Missing=0;
+    UPROPERTY() uint8 Region=0;
+    UPROPERTY() uint8 Energy=0;
+    UPROPERTY() float At=0.f;
+    UPROPERTY() FVector_NetQuantizeNormal Direction=FVector::ZeroVector;
+    void Contact(const class AArenaRunner* Pawn,const FHitResult& Hit,int32 Amount,bool Heavy,bool Burst,
+        float Now,int32& Progress,bool Alive);
+    void PresentGuide(class AImpactRig* Rig,bool Down,float Now,float Spray,uint32 Seed) const;
+};
+
 USTRUCT()
 struct FArenaBotView
 {
@@ -67,6 +84,7 @@ struct FArenaBotView
     UPROPERTY() int32 Life=0;
     UPROPERTY() uint8 Equipped=0;
     UPROPERTY() bool bProtected=false;
+    UPROPERTY() FArenaWounds Wounds;
 };
 
 USTRUCT()
@@ -178,7 +196,7 @@ public:
     TArray<int32> Lives;
     UFUNCTION() void OnRoomReady();
     UFUNCTION() void OnSnapshots();
-    UFUNCTION(NetMulticast,Unreliable) void Impact(int32 Id,int32 Life,FName Bone,FVector_NetQuantize10 Point,FVector_NetQuantizeNormal Normal,uint32 Sequence,bool Cut,bool Scatter);
+    UFUNCTION(NetMulticast,Unreliable) void Impact(int32 Id,int32 Life,FName Bone,FVector_NetQuantize10 Point,FVector_NetQuantizeNormal Normal,uint32 Sequence);
     AArenaState();
     virtual void BuildGeometry();
     bool BuildFortress();
@@ -218,6 +236,7 @@ private:
     bool bGroundStep=false;
 };
 
+
 UCLASS()
 class MODARENA_API AArenaRunner : public ACharacter
 {
@@ -234,6 +253,15 @@ public:
     UPROPERTY(Replicated) double FallExpires=0;
     UPROPERTY(Replicated) FVector_NetQuantizeNormal FallDirection=FVector::ZeroVector;
     UPROPERTY(Transient) TObjectPtr<AImpactRig> FallRig;
+    UPROPERTY(Replicated) FArenaWounds Wounds;
+    TWeakObjectPtr<AImpactRig> WoundRig;
+    TWeakObjectPtr<AImpactRig> ArenaStains;
+    uint16 SeenLife=0,SeenHit=0;
+    uint8 VisibleWounds=0;
+    int32 WoundProgress=0;
+    void ResetWounds();
+    void RegisterWound(const FHitResult& Contact,int32 Amount,bool Heavy,bool Burst,float Now);
+    void UpdateWounds(const AArenaState* State);
     double PresentedFall=0;
     bool bHiddenForFall=false;
     TOptional<ECollisionEnabled::Type> LiveCollision;
@@ -483,7 +511,7 @@ public:
     FString PracticeDifficultyLabel() const;
     float GuidePace() const {return bHard?490.f:365.f;}
     void ResetRunner(AArenaRunner* Player);
-    void HurtPlayer(AArenaRunner* Player,int32 Amount,AArenaRunner* Attacker=nullptr);
+    void HurtPlayer(AArenaRunner* Player,int32 Amount,AArenaRunner* Attacker=nullptr,const FHitResult* Contact=nullptr,bool Heavy=false,bool Burst=false);
     void Award(AArenaRunner* Player,int32 Victim=-1);
     void ResolveDeadline(int32 Scorer=-1);
     virtual int32 PointsForFrag(AArenaRunner* Player) const { return 1; }
@@ -493,7 +521,7 @@ public:
     int32 ProofPhase=0;
     void NetProof(float Dt);
     bool ProtectedGuide(int32 Index) const;
-    void BotContact(int32 Index,AArenaRunner* P,int32 Amount);
+    void BotContact(int32 Index,AArenaRunner* P,int32 Amount,const FHitResult* Contact=nullptr,bool Heavy=false,bool Burst=false);
     void RestartDeathmatch();
     void CheckDeathmatch(AArenaRunner* A,AArenaRunner* B);
     float ResultsDelay=0;
@@ -505,7 +533,7 @@ public:
     void BreakWindow();
     bool ClaimSupply(AArenaRunner* P,FVector Position);
     void Pulse(AArenaRunner* Who,bool Heavy);
-    void ResolveCore(ACharacter* Source,bool Heavy,FVector Start,FVector Aim,const FHitResult& Hit,int32 Value=0,bool Announce=true,uint8 Origin=255);
+    void ResolveCore(ACharacter* Source,bool Heavy,FVector Start,FVector Aim,const FHitResult& Hit,int32 Value=0,bool Announce=true,uint8 Origin=255,bool Burst=false);
     bool CircuitCapacity(uint8 Slot,bool Alternate) const;
     bool PlayCore(ACharacter* Source,uint8 Core,bool Heavy,FVector Start,FVector Aim);
     void TickCores(float Dt);
@@ -551,6 +579,8 @@ private:
         FArenaGearState Bag;
         FArenaBotSupply Supply;
         float Grace=0;
+        FArenaWounds Wounds;
+        int32 WoundProgress=0;
     };
     UPROPERTY() TArray<TObjectPtr<ACharacter>> Guides;
     bool bFxTest=false,bSwitchTest=false;

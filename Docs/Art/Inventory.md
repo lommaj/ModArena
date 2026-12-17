@@ -1,6 +1,6 @@
 # Release art inventory
 
-[Packages.csv](Packages.csv) lists each Unreal package relative to Content, its source group and its SHA-256 in the CrestRooms input snapshot. [Salt.csv](Salt.csv) adds nine packages for GearRooms, bringing the total to 229. [Fixed.csv](Fixed.csv) adds five meshes and ten materials for RelayRooms. These lists record 244 packages through EchoRooms. [Circuit.csv](Circuit.csv) adds 27 for CircuitFix. [Sleeves.csv](Sleeves.csv) records the additional Rook mesh for FallRooms. [SaltSix.csv](SaltSix.csv) adds 18 for the 290-package Salt build. [RelayFour.csv](RelayFour.csv) adds 12 for 302 inputs through Studio107. [Finishes.csv](Finishes.csv) adds four materials and four textures for 310 current inputs. For code-generated art, audio and engine fallbacks see [Runtime art](../RuntimeArt.md).
+[Packages.csv](Packages.csv) lists each Unreal package relative to Content, its source group and its SHA-256 in the CrestRooms input snapshot. [Salt.csv](Salt.csv) adds nine packages for GearRooms, bringing the total to 229. [Fixed.csv](Fixed.csv) adds five meshes and ten materials for RelayRooms. These lists record 244 packages through EchoRooms. [Circuit.csv](Circuit.csv) adds 27 for CircuitFix. [Sleeves.csv](Sleeves.csv) records the additional Rook mesh for FallRooms. [SaltSix.csv](SaltSix.csv) adds 18 for the 290-package Salt build. [RelayFour.csv](RelayFour.csv) adds 12 for 302 inputs through Studio107. [Finishes.csv](Finishes.csv) adds four materials and four textures for 310 inputs. [Grip.csv](Grip.csv) adds the nine right-hand packages. [Armory.csv](Armory.csv) adds 108 packages for 427 current inputs. For code-generated art, audio and engine fallbacks see [Runtime art](../RuntimeArt.md).
 
 | Group | Files | Origin and release considerations |
 | --- | ---: | --- |
@@ -14,6 +14,8 @@
 | Circuit | 27 | Nine original [Blender meshes](../../Tools/ShieldForge/Circuit.py) and 18 materials. The [importer](../../Tools/ShieldForge/ImportCircuit.py) checks sizes, slots and material parameters. Uses four shared Aegis materials. The independent import and reload each finished without errors or warnings. |
 | Fixed | 15 | Five original [Blender shells](../../Tools/ShieldForge/Fixed.py) and ten finishes. A second [UE import](../../Tools/ShieldForge/ImportFixed.py) validated the existing packages, dimensions and six slots on each model. |
 | Relay | 12 | Four original [Relay collectors](../../Tools/ShieldForge/RelayFour.md) and eight materials. Mender, Anchor, Kite and Weaver share the Fixed grip and four Aegis finishes. The isolated UE import and reload verified all twelve packages. |
+| Armory | 108 | [36 original weapons](../../Tools/ArmoryForge/README.md), each with two accent materials and four shared finishes. Instagib and InstaFreeze share a railgun. |
+| Grip | 9 | [Original rigged right glove](../../Tools/HandForge/README.md) and its seven materials and skeleton. |
 | Finishes | 8 | [Grip and metal](Finishes.md) use original procedural material maps, generated on the build PC and verified in an isolated Windows cook. |
 | Collectors | 34 | [ShieldForge](../../Tools/ShieldForge/README.md) and [variants](../../Tools/ShieldForge/Variants.md) generate ten original Blender meshes and 24 materials. The ten import hashes matched the local FBX intermediates. |
 
@@ -34,7 +36,7 @@ Run in PowerShell 7.4 or later from the project root. The default check is read-
 .\Tools\TestArtInventory.ps1 -CrestRooms -ContentRoot D:\MA\Linux59\CrestRooms\Content
 ```
 
-Use `-SaltSix` with either verifier for the 290-package builds including SeatRooms with nine Salt collectors and the original two Relay collectors. Use `-RelayFour` for 302-package snapshots through Studio107. The default check requires all six Relay collectors and the new finishes. Both verifiers use the same package list. `TestArtInventory.ps1 -ListPackages` returns the individual rows after full verification.
+Use `-SaltSix` with either verifier for the 290-package builds including SeatRooms with nine Salt collectors and the original two Relay collectors. Use `-RelayFour` for 302-package snapshots through Studio107. Use `-Finishes` for the 310-package snapshot and `-Grip` for 319 packages. The default check includes the full Armory. Both verifiers use the same package list. `TestArtInventory.ps1 -ListPackages` returns the individual rows after full verification.
 
 FallRooms verified all 272 input packages across ten groups. Use `-FallRooms` with either verifier to include the split-sleeve Rook mesh and the original three Salt collectors.
 

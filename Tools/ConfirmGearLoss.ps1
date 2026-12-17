@@ -12,7 +12,7 @@ Set-StrictMode -Version Latest
 $ErrorActionPreference='Stop'
 if($Circuit -and $Burst){throw 'Only the base catalog has synthetic bursts'}
 $actions=if($Circuit){'duet','loop','vault','chorus','needle','nexus','bloom','wisp','crown'}else{'pulse','fan','burst','orbit','bounce','splash','channel','focus','field'}
-$types=if($Circuit){'field','field','field','field','trace','pulse','field','field','field'}else{'pulse','trace','pulse','contact','field','field','arc','beam','field'}
+$types=if($Circuit){'field','field','field','field','trace','pulse','field','field','field'}else{'trace','trace','trace','contact','field','field','arc','beam','field'}
 $extraBatches=3*[int][bool]$Burst
 $extraSounds=8*[int][bool]$Burst
 $packetDrops=[ordered]@{}
@@ -160,7 +160,7 @@ $clients=foreach($peer in 'first','second'){
             'beam' {$expectedSpans+=2}
             'arc' {$expectedSpans+=7}
             'contact' {$expectedMoving++}
-            'trace' {$expectedMoving++;$traces+=$event}
+            'trace' {$expectedMoving++;if($event.Groups[6].Value -eq '1'){$traces+=$event}}
             'pulse' {$expectedMoving+=switch($event.Groups[1].Value){'burst'{3} 'nexus'{5} default{1}}}
         }
     }
@@ -168,16 +168,17 @@ $clients=foreach($peer in 'first','second'){
     $spans=@($marks|Where-Object {$_.Groups[1].Value -eq '1'}).Count
     if($marks.Count -ne [regex]::Matches($log,'PULSE_DRAW').Count -or $spans -ne $expectedSpans -or
         $marks.Count-$spans -ne $expectedMoving){throw "Wrong registered geometry count or style on $peer"}
-    $chips=[regex]::Matches($log,'PULSE_CONTACT action=(fan|needle) chips=(\d) delay=(\d+\.\d+)')
+    $chips=[regex]::Matches($log,'PULSE_CONTACT action=(pulse|burst|fan|needle) chips=(\d) delay=(\d+\.\d+)')
     if($chips.Count -ne $traces.Count -or $chips.Count -ne [regex]::Matches($log,'PULSE_CONTACT').Count){throw "Wrong contact count on $peer"}
-    $limit=if($Circuit){22}else{12}
     foreach($trace in $traces){
         $distance=[double]$trace.Groups[5].Value
+        $fan=$trace.Groups[1].Value -eq 'fan'
+        $limit=[math]::Min($distance*.18,$(if($fan){12.0}else{22.0}))
         $chip=$chips[$traces.IndexOf($trace)]
         $glints=@($marks|Where-Object {$_.Groups[1].Value -eq '0' -and [double]$_.Groups[2].Value -le $limit -and
             [math]::Abs([double]$_.Groups[3].Value+$limit-$distance) -lt .07})
         if($distance -le 500 -or $glints.Count -ne 1 -or $chip.Groups[1].Value -cne $trace.Groups[1].Value -or
-            [int]$chip.Groups[2].Value -ne $(if($Circuit){4}else{2}) -or
+            [int]$chip.Groups[2].Value -ne $(if($fan){2}else{4}) -or
             [math]::Abs([double]$chip.Groups[3].Value-(.025+$distance*.000018)) -gt .00006){throw "Incorrect short trace or contact styling on $peer"}
     }
     $clear=[regex]::Matches($log,'PULSE_CLEAR visible=0 pool=(\d+) stop=[01]')

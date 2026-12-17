@@ -7,7 +7,6 @@ param(
     [switch]$BothArms,
     [switch]$Motion,
     [switch]$Courier,
-    [switch]$Excessive,
     [switch]$Arenas,
     [switch]$Deathmatch,
     [switch]$EncodeOnly
@@ -25,7 +24,7 @@ $frames="$root\Saved\PreviewFrames"
 $reviews="$root\Saved\Reviews"
 $log="$root\Saved\LabPreview.log"
 if($BothArms){
-    if($Deathmatch -or $Arenas -or $Forearm -or $Cases -or $Timber -or $Motion -or $Excessive){throw 'Use -BothArms on its own'}
+    if($Deathmatch -or $Arenas -or $Forearm -or $Cases -or $Timber -or $Motion){throw 'Use -BothArms on its own'}
     $Courier=$true
     $log="$root\Saved\CourierRelease.log"
     $frames="$root\Saved\CourierReleaseFrames"
@@ -40,8 +39,7 @@ if(!$EncodeOnly){
     $start=Get-Date
     $scene=if($BothArms){'-PreviewBothArms'}elseif($Motion){'-PreviewMotion'}elseif($Forearm){'-PreviewForearm'}elseif($Timber){'-PreviewTimber'}elseif($Cases){'-PreviewCases'}else{'-PreviewGlass'}
     $character=if($Courier){'-Courier'}else{'-Relay'}
-    $effects=if($Excessive){'-LabExcessive'}else{'-LabHybrid'}
-    $target=if($Deathmatch){@("/Engine/Maps/Entry?game=/Script/ModArena.ArenaMode?Arena=PumpHouse","-ReviewDeathmatch")}elseif($Arenas){@("/Engine/Maps/Entry?game=/Script/ModArena.ArenaMode?Arena=Sunlock","-Survey","-MapReview")}else{@("-LabPreview",$scene,$character,$effects)}
+    $target=if($Deathmatch){@("/Engine/Maps/Entry?game=/Script/ModArena.ArenaMode?Arena=PumpHouse","-ReviewDeathmatch")}elseif($Arenas){@("/Engine/Maps/Entry?game=/Script/ModArena.ArenaMode?Arena=Sunlock","-Survey","-MapReview")}else{@("-LabPreview",$scene,$character)}
     & "$EngineRoot\Engine\Binaries\Win64\UnrealEditor-Cmd.exe" "$root\ModArena.uproject" @target -game -RenderOffscreen -windowed -ResX=840 -ResY=840 -UseFixedTimeStep -FPS=60 -nosound -unattended -MULTIHOME=127.0.0.1 -NoMessaging -DisablePlugins=ModelContextProtocol -nop4 -NoLiveCoding -NoSplash "-AbsLog=$log" *> "$root\Saved\LabPreview-console.txt"
     if($LASTEXITCODE){throw "Capture failed. Check Saved\LabPreview-console.txt and $log"}
 }
@@ -69,7 +67,7 @@ $filter=@(
 )
 if($Deathmatch){
     $filter[4]=$filter[4].Replace('DAMAGE LAB','PUMP HOUSE')
-    $parts=@('Reduced','Hybrid','Excessive')
+    $parts=@('Low flash','Standard flash','Bright flash')
     $bounds=@(0,52,104,156)
 }elseif($Arenas){
     $filter[4]=$filter[4].Replace('DAMAGE LAB','ARENA TOUR')

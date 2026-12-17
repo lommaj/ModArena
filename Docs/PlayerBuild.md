@@ -2,7 +2,19 @@
 
 ## On the build PC
 
-Double-click **ModArena**. Press Enter to play against bots, or choose the map, mode, score and time first. **ModArena Demo** is the separate editor launcher.
+Open **ModArena Demo** to play the current editor build. Press Enter to play against bots, or choose the map, mode, score and time first.
+
+## Start a mod
+
+1. From setup, press **M**. Use **Left** and **Right** or the arrow buttons to browse. The preview shows the map and rules. The line **Active in setup** shows what will be used if you go back with **Esc**.
+2. Press **Enter** or click the center **Play now** button for a solo match. For example, press **M → Enter** to play Instagib from a fresh setup.
+3. To configure the match or host a room, choose **Customize match** with **Down → Enter** instead. Set the options and select the first row to start, or choose **Host local room**. **Change mod** returns to the browser. **Mods → Restore base game** clears the selection without uninstalling it.
+
+The [current editor playtest](PlaytestCombat.md) includes these buttons, new weapon models and live dismemberment. **ModArena** and the December 16 Windows ZIP still run the older 1.0.6 menu. There, browse with **Left** and **Right**, choose **Use selected mod** with **Down → Enter**, then press **Enter** at setup to start. Use this older build with the matching Docker server.
+
+In the editor, **Settings → Flashes & impact detail** adjusts visual feedback. Gore stays enabled at every preset. Freeze Tag and InstaFreeze freeze opponents instead of eliminating them.
+
+## Match and server settings
 
 For [solo Deathmatch](BotRivals.md), press **G** in setup, select **Solo opponents** and use **Left** or **Right**. Pick zero for an empty arena, one for a duel or up to four independent opponents. Each rival can score against the others. A rematch keeps the count and rotates the starting positions among multiple rivals.
 
@@ -14,11 +26,11 @@ To play [a player-hosted room](ListenRivals.md) on this PC, select Deathmatch an
 
 To run a two-player Docker room, open **ModArena Server** first. Press Enter for a room on this machine. Select a mode, map and target. Choose Y for custom settings to pick a profile, set the clock in minutes and switch low gravity, double jump, rocket jump and penetration independently. Zero minutes disables the clock. Freeze uses team elimination.
 
-For **CIRCUIT**, open **Mods** with **M** in setup and select **Circuit** after Relay. Activate it, pick Pump House, Spillway or Foundry, then start. In the server window enter **CIRCUIT** as the mode. Each of the nine [artifacts](Circuit.md) has primary and alternate actions. The client can also practice offline.
+For **CIRCUIT**, select **Circuit** after Relay in Mods. Choose **Customize match** to pick Pump House, Spillway or Foundry. In the server window enter **CIRCUIT** as the mode. Each of the nine [weapons](Circuit.md) has primary and alternate fire. The client can also practice offline.
 
-For **SALTRUN**, the server loads Saltworks. The default is first to two wins. For a longer series, choose **Customize → Y** and enter **3** at the Series prompt after selecting a profile. In solo play, choose **Mods → Salt Run**, then change **Series** to **First to 3 + OT**. At 2–2, play to four. At 3–3, the next round wins. During the 20-second buy phase, click a [shop card](SaltShop.md) or use **1–3** or **5–0** for a kit and **4** for 25 armor. **8** offers Chime to defenders. **0** offers Veil to attackers. During live play, **G** drops your kit and **E** picks up or swaps for the nearest visible item. Survive to keep your kit and remaining armor when sides change. If disconnected from a two-player room, choose **Join server** again in the same running game within 25 seconds of the server detecting the departure. The remaining player can see the countdown. See [prices, abilities and reconnect rules](SaltRun.md).
+For **SALTRUN**, the server loads Saltworks. The default is first to two wins. For a longer series, choose **Customize → Y** and enter **3** at the Series prompt after selecting a profile. In solo play, choose **Mods → Salt Run → Customize match**, then change **Series** to **First to 3 + OT**. At 2–2, play to four. At 3–3, the next round wins. During the 20-second buy phase, click a [shop card](SaltShop.md) or use **1–3** or **5–0** for a kit and **4** for 25 armor. **8** offers the medic rifle (Chime) to defenders. **0** offers the recall pistol (Veil) to attackers. During live play, **G** drops your kit and **E** picks up or swaps for the nearest visible item. Survive to keep your kit and remaining armor when sides change. If disconnected from a two-player room, choose **Join server** again in the same running game within 25 seconds of the server detecting the departure. The remaining player can see the countdown. See [prices, abilities and reconnect rules](SaltRun.md).
 
-**RELAY** offers Sunlock and Cableworks. For solo practice open **Mods**, activate **Relay**, then choose a map. Set **Solo teams** to **6 vs 6** to start with all six roles on each side. **2 vs 2** is the default. Press **C** or click the middle mouse button to open the [role chooser](RelayMenu.md). At a friendly spawn with full health and no flag, press **1** Courier, **2** Warden, **3** Mender, **4** Anchor, **5** Kite or **6** Weaver. Press **E** to use your support action. Changing class keeps the 14-second cooldown. See [Relay](Relay.md). **SURGE** loads Conduit with double jump enabled.
+**RELAY** offers Sunlock and Cableworks. For solo practice choose **Mods → Relay → Customize match**, then pick a map. Set **Solo teams** to **6 vs 6** to start with all six roles on each side. **2 vs 2** is the default. Press **C** or click the middle mouse button to open the [role chooser](RelayMenu.md). At a friendly spawn with full health and no flag, press **1** Courier, **2** Warden, **3** Mender, **4** Anchor, **5** Kite or **6** Weaver. Press **E** to use your support action. Changing class keeps the 14-second cooldown. See [Relay](Relay.md). **SURGE** loads Conduit with double jump enabled.
 
 A cold start can take a few minutes. On the December 16 cold run, Docker took about 77 seconds to become available and the game server needed another minute. The launcher reports progress while the Linux server loads. Wait for **Windows UDP** with the address to appear. Keep the host window running. Open **ModArena** twice for local play. In each window choose **Join server → Join Docker server** and **Ready up**. Two votes start a three-second countdown. Results stay up for 15 seconds, then everyone returns to the room. Both players must vote again. Ctrl+C in the host window ends the server.
 

@@ -13,6 +13,7 @@ param(
     [switch]$SaltSix,
     [switch]$RelayFour,
     [switch]$Finishes,
+    [switch]$Grip,
     [switch]$ListPackages,
     [switch]$RestoreTemplate,
     [string]$RestoreCourierFrom
@@ -30,7 +31,8 @@ $versions=[ordered]@{
     SaltSix='SaltSix.csv'
     RelayFour='RelayFour.csv'
     Finishes='Finishes.csv'
-    Current='Grip.csv'
+    Grip='Grip.csv'
+    Current='Armory.csv'
 }
 $historical=@(foreach($version in $versions.Keys){if($PSBoundParameters[$version]){$version}})
 if($historical.Count -gt 1){throw 'Choose one historical art inventory'}
@@ -41,6 +43,7 @@ $ledger=@(foreach($version in $versions.Keys){
 $families=[ordered]@{
     Finishes='^Pickups/Aegis/[MT]_MA_'
     Grip='^Rigs/Grip/'
+    Armory='^Pickups/Armory/'
     Relay='^Pickups/Relay/'
     Circuit='^Pickups/Circuit/'
     EpicTemplate='^Characters/Mannequins/'

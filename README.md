@@ -2,7 +2,11 @@
 
 [Parallel work plan](Planning/ROADMAP.md) · [Development backlog](Planning/BACKLOG.md) · Run `.\Tools\Backlog.ps1` for ready tasks.
 
-On the build PC, double-click **ModArena** for the packaged Windows game. **ModArena Demo** runs the current editor build. Both open the match setup screen. Choose **Start with bots** or press Enter for a solo match. Change the map, mode, score and time before starting. **M** opens Mods, **G** opens gameplay switches and **J** opens Join server. Change your display name, team preference and Rook outfit in Settings → Player profile.
+On the build PC, open **ModArena Demo** for the latest editor playtest. Press **Enter** for a solo match. **G** opens gameplay switches and **J** opens Join server. Change your display name, team preference and Rook outfit in Settings → Player profile.
+
+**To play a mod**, press **M**, browse with **Left** and **Right**, then press **Enter** or click **Play now**. Try **Instagib** for one-hit railgun matches, [Salt Run](Docs/SaltRun.md) for round-based combat, [Relay](Docs/Relay.md) for class-based CTF or [Circuit](Docs/Circuit.md) for nine weapons with alternate fire. To pick a map or host, choose **Customize match** instead. **Mods → Restore base game** clears the active mod.
+
+**ModArena** and the December 16 Windows ZIP run the older 1.0.6 release. On that menu, browse to the mod, press **Down → Enter** for **Use selected mod**, then press **Enter** again from setup to start. Use matching packaged clients for the Docker room.
 
 For a two-player room, open **ModArena Server** and follow the prompts. Press Enter at Connection to stay on this PC. For another PC on your private network choose LAN and supply the host and invited guest addresses. Choose Y at Customize for the clock, profile and gameplay switches. Keep the host window open. On the host, select **Join server → Join Docker server**. On the other PC extract the matching ZIP, start **Play Private.cmd**, then paste the host address and port in Join server. Both players choose **Ready up**. Close the server with Ctrl+C. Only loopback has been tested. This setup does not configure firewall rules.
 
@@ -22,15 +26,15 @@ Start Deathmatch or Team Deathmatch on **Pump House**, **Spillway** or **Foundry
 
 [First arena review and route times](Docs/ArenaReview.md) · [Environment sources and licenses](Docs/Art/SurfaceSources.md)
 
-Use **1–9** to select collected equipment, scroll to cycle or press **Q** to return to the previous item. The standard roster is Pulse, Tide, Nova, Flux, Comet, Vortex, Arc, Prism and Eclipse. Pulse is always available. The other items appear at shared pickups. Depleted items switch back to Pulse. Watch the HUD for charges, armor and current objectives. Hold **Tab** for standings.
+Use **1–9** to select a weapon, scroll to cycle or press **Q** for the previous weapon. The editor HUD labels the nine base slots **Carbine, Shotgun, Machine Gun, Gauntlet, Grenade Launcher, Rocket Launcher, Lightning Gun, Railgun** and **Plasma Cannon**. The older ZIP labels them Pulse, Tide, Nova, Flux, Comet, Vortex, Arc, Prism and Eclipse, in that order. The carbine is always available. Collect the others at shared pickups. Watch the HUD for ammo, armor and objectives. Hold **Tab** for standings.
 
 | Control | Action |
 | --- | --- |
 | Esc or F10 | Open or close the menu. Choose Play, Free run, Damage lab, settings or Quit. |
 | WASD and mouse | Move and look |
 | Hold Space | Chain jumps. Turn into a strafe to accelerate in the air |
-| Left mouse | Repeat pulse |
-| Right mouse | Heavy burst |
+| Left mouse | Primary fire |
+| Right mouse | Alternate fire |
 | F3 | Swap Standard and Orbit rules on the current map |
 | F4 | Cycle maps |
 | F5 | Toggle free run |

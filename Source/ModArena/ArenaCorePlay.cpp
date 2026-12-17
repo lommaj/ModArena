@@ -255,7 +255,7 @@ bool AArenaMode::PlayCore(ACharacter* Who,uint8 Core,bool Heavy,FVector Start,FV
                             Pool->PresentPulse(Who,Start,Center,-Direction,true,Core);
                         Around(*this,Who,Center,R.Radius,R.Area,nullptr,
                             [&](FVector Dir,const FHitResult& Hit,int32 Value){
-                                ResolveCore(Who,true,Center,Dir,Hit,Value,false,Core);
+                                ResolveCore(Who,true,Center,Dir,Hit,Value,false,Core,true);
                             });
                         return true;
                     }
@@ -287,7 +287,7 @@ bool AArenaMode::PlayCore(ACharacter* Who,uint8 Core,bool Heavy,FVector Start,FV
         bool First=true;
         const int32 Hits=Around(*this,Who,Center,Heavy?275.:225.,Heavy?105:78,nullptr,
             [&](FVector Dir,const FHitResult& Contact,int32 Value){
-                ResolveCore(Who,Heavy,Center,Dir,Contact,Value,First);
+                ResolveCore(Who,Heavy,Center,Dir,Contact,Value,First,255,true);
                 First=false;
             });
         if(!Hits) ResolveCore(Who,Heavy,Start,Aim*.05,FHitResult(),1);
@@ -354,7 +354,7 @@ void AArenaMode::TickCores(float Dt)
         auto Spread=[&](double Radius,int32 MaxValue,const AActor* Direct){
             Around(*this,OwnerPlayer,Orb.At,Radius,MaxValue,Direct,
                 [&](FVector Dir,const FHitResult& Contact,int32 Value){
-                    ResolveCore(OwnerPlayer,Orb.Heavy,Orb.At,Dir,Contact,Value,false,Orb.Kind);
+                    ResolveCore(OwnerPlayer,Orb.Heavy,Orb.At,Dir,Contact,Value,false,Orb.Kind,true);
                 });
         };
         for(int32 N=0;N<Steps && !Done && Match->Winner<0;++N){
@@ -376,7 +376,7 @@ void AArenaMode::TickCores(float Dt)
             if(Contact.bBlockingHit){
                 if(Hero && Orb.Kind!=Eclipse) BoostFromContact(Hero,Contact);
                 ResolveCore(OwnerPlayer,Orb.Heavy,From,Orb.Velocity.GetSafeNormal(),Contact,
-                    Orb.Kind==Eclipse?36:Orb.Heavy?108:88,false,Orb.Kind);
+                    Orb.Kind==Eclipse?36:Orb.Heavy?108:88,false,Orb.Kind,true);
             }
             if(Orb.Kind==Eclipse){
                 Orb.OpenField();
@@ -432,7 +432,7 @@ void AArenaMode::TickCores(float Dt)
                     if(!R.Radius || !R.Area) return;
                     Around(*this,Source,P.At,R.Radius,R.Area,Direct,
                         [&](FVector Dir,const FHitResult& Hit,int32 Value){
-                            ResolveCore(Source,P.Alternate,P.At,Dir,Hit,Value,false,P.Kind);
+                            ResolveCore(Source,P.Alternate,P.At,Dir,Hit,Value,false,P.Kind,true);
                         });
                 };
                 if(P.Field){
@@ -467,7 +467,7 @@ void AArenaMode::TickCores(float Dt)
                         }
                         if(auto* Player=Cast<AArenaRunner>(Source); Player && P.Kind==CircuitPlay::Vault)
                             BoostFromContact(Player,Contact);
-                        ResolveCore(Source,P.Alternate,From,Dir,Contact,P.Value(),false,P.Kind);
+                        ResolveCore(Source,P.Alternate,From,Dir,Contact,P.Value(),false,P.Kind,R.Radius>0);
                     }
                     if(Active(Orb)){
                         if(P.Kind==CircuitPlay::Crown){ P.OpenField(); continue; }

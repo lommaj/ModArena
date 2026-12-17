@@ -6,10 +6,10 @@
 #include "Camera/CameraComponent.h"
 #include "GameFramework/Controller.h"
 
-void AArenaMode::BotContact(int32 Index,AArenaRunner* P,int32 Amount)
+void AArenaMode::BotContact(int32 Index,AArenaRunner* P,int32 Amount,const FHitResult* Contact,bool Heavy,bool Burst)
 {
     if(!P || P->Health<=0 || Match->Winner>=0 || !Stats.IsValidIndex(Index)) return;
-    HurtPlayer(P,Amount);
+    HurtPlayer(P,Amount,nullptr,Contact,Heavy,Burst);
     if(P->Health>0 || !Match->BotCards.IsValidIndex(Index)) return;
     const int32 Frags=++Match->BotCards[Index].X;
     const int32 Id=AArenaState::BotId(Index);
@@ -145,7 +145,7 @@ void AArenaMode::ReviewDeathmatch()
             P->GetController()->SetControlRotation((Target->Body->GetBoneLocation("spine_03")-P->Eyes->GetComponentLocation()).Rotation());
             Pulse(P,true);
             if(P->Scorecard()->Frags!=Preset+1 || Match->BotCards[0].Y!=Preset+1 ||
-               Target->SoftPieces.Num()!=(Preset==2?8:0) || Target->Removed.Num()!=3)
+               Target->SoftPieces.Num()!=24 || Target->Removed.Num()!=5)
                 UE_LOG(LogTemp,Error,TEXT("PREVIEW outcome mismatch at preset %d"),Preset);
         }
         const FString Name=FString::Printf(TEXT("DmPreviewFrames/Frame%04d.png"),Frame);

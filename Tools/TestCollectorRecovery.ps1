@@ -51,19 +51,18 @@ if($text -match 'LogTemp: Error:|LogAutomationController: Error:|Fatal error:|En
    !$text.Contains('COLLECTOR_CHECK passed views=37 hands=37 pickups=16 drops=8 faults=2 recovery=2')){
     throw "Missing or failed collector recovery test in $log"
 }
-# Independent expected action-to-package mapping, including the single shared
-# Lance form and both directories used by Relay.
+# The two instant modes intentionally share one railgun.
 $expected=foreach($group in @(
-    'arena Aegis pulse=Pulse fan=Tide burst=Nova orbit=Flux bounce=Comet splash=Vortex channel=Arc focus=Prism field=Eclipse',
-    'circuit Circuit duet=Duet loop=Loop vault=Vault chorus=Chorus needle=Needle nexus=Nexus bloom=Bloom wisp=Wisp crown=Crown',
-    'beam Fixed lance=Lance','freeze Fixed rime=Rime','instafreeze Fixed glacier=Lance','surge Fixed surge=Surge',
-    'relay Fixed swift=Swift bastion=Bastion','relay Relay mender=Mender anchor=Anchor kite=Kite weaver=Weaver',
-    'salt Salt spark=Spark wave=Wave saltprism=SaltPrism skip=Skip reach=Reach fold=Fold chime=Chime knot=Knot veil=Veil'
+    'arena pulse=Pulse fan=Tide burst=Nova orbit=Flux bounce=Comet splash=Vortex channel=Arc focus=Prism field=Eclipse',
+    'circuit duet=Duet loop=Loop vault=Vault chorus=Chorus needle=Needle nexus=Nexus bloom=Bloom wisp=Wisp crown=Crown',
+    'beam lance=Lance','freeze rime=Rime','instafreeze glacier=Lance','surge surge=Surge',
+    'relay swift=Swift bastion=Bastion mender=Mender anchor=Anchor kite=Kite weaver=Weaver',
+    'salt spark=Spark wave=Wave saltprism=SaltPrism skip=Skip reach=Reach fold=Fold chime=Chime knot=Knot veil=Veil'
 )){
-    $pack,$folder,$items=$group.Split(' ')
+    $pack,$items=$group.Split(' ')
     foreach($pair in $items){
         $action,$mesh=$pair.Split('=')
-        "pack=$pack action=$action mesh=/Game/Pickups/$folder/SM_$mesh"
+        "pack=$pack action=$action mesh=/Game/Pickups/Armory/SM_$mesh"
     }
 }
 $rows=[regex]::Matches($text,'LogTemp: Display: COLLECTOR_CHECK row ([^\r\n]+)')

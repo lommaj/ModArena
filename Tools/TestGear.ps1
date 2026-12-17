@@ -43,7 +43,7 @@ if($PulseProof){
 $catalog=if($Circuit){'circuit'}else{'arena'}
 $gameClass=if($Circuit){'CircuitMode'}else{'ArenaMode'}
 $playlist=if($Circuit){'DM'}else{'TDM'}
-$meshFolder=if($Circuit){'Circuit'}else{'Aegis'}
+$meshFolder='Armory'
 if($Circuit){
     $meshes='Duet','Loop','Vault','Chorus','Needle','Nexus','Bloom','Wisp','Crown'
     $actions='duet','loop','vault','chorus','needle','nexus','bloom','wisp','crown'
@@ -178,7 +178,7 @@ function Confirm-GearEvidence {
         if($role -eq 'server'){
             if($text -match 'ROOK dressed|GEAR fall rig='){throw 'Dedicated host performed cosmetic work'}
         }else{
-            $fall=if($role -eq 'late'){'reduced=1 soft=0 detached=0'}else{'reduced=0 soft=8 detached=1'}
+        $fall=if($role -eq 'late'){'reduced=1 soft=14 detached=3'}else{'reduced=0 soft=14 detached=3'}
             if([regex]::Matches($text,'GEAR fall rig=').Count -ne 1 -or !$text.Contains("GEAR fall rig=SK_RookSleeves $fall")){
                 throw "Expected one matching local Rook fall on $role"
             }

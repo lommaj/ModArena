@@ -1,6 +1,6 @@
 #requires -Version 7.4
 [CmdletBinding()]
-param([ValidateSet('Journey','Units','Pursuit','Film','Catalog','ActionAudio','ActionMixer','RoomMixer','ActionJourney','SaltInventory')][string]$Case='Journey',[string]$EngineRoot="$HOME\Epic Games\UE_5.9")
+param([ValidateSet('Journey','ModLaunch','Units','Pursuit','Film','Catalog','ActionAudio','ActionMixer','RoomMixer','ActionJourney','SaltInventory')][string]$Case='Journey',[string]$EngineRoot="$HOME\Epic Games\UE_5.9")
 $ErrorActionPreference='Stop'
 $root=Split-Path -Parent $PSScriptRoot
 $out=(New-Item -ItemType Directory -Path "$root\Saved\LobbyTest\$(Get-Date -Format yyyyMMdd-HHmmss)-$PID-$Case" -Force).FullName
@@ -33,6 +33,24 @@ $base='/Engine/Maps/Entry?game=/Script/ModArena.ArenaMode?Arena='
 $game=@('-game','-UseFixedTimeStep','-FPS=60')
 $nullFlags=@('-nullrhi','-NoShaderCompile')
 switch($Case){
+    ModLaunch {
+        Invoke-GameCheck ModLaunch (@("$($base)PumpHouse?Front=Setup")+$game+$nullFlags+@(
+            '-LobbyProof','-ModLaunchProof','-MULTIHOME=127.0.0.1')) @('MOD_LAUNCH passed bundled=7 local=1 base=1')
+        $log=Get-Content -LiteralPath "$out\ModLaunch.log" -Raw
+        $live=[regex]::Matches($log,'MOD_LAUNCH live index=(\d+) pack=(\w+) mode=(\w+) profile=(\w+) input=(\w+)')
+        $expected=@('beam/INSTAGIB/enter','freeze/FREEZE/pointer','instafreeze/INSTAFREEZE/enter',
+            'salt/SALTRUN/pointer','surge/DM/enter','relay/CTF/pointer','circuit/DM/enter','arena/TDM/pointer','arena/DM/setup')
+        if($live.Count -ne $expected.Count){throw "Expected nine matches. See $out\ModLaunch.log"}
+        for($i=0;$i -lt $expected.Count;++$i){
+            $fields=$live[$i].Groups
+            if([int]$fields[1].Value -ne $i -or "$($fields[2].Value)/$($fields[3].Value)/$($fields[5].Value)" -cne $expected[$i]){
+                throw "Unexpected match $i. $($live[$i].Value)"
+            }
+        }
+        if($live[7].Groups[4].Value -cne 'COMMUNITY_CADENCEDUEL' -or $live[8].Groups[4].Value -cne 'FOUNDRY'){
+            throw 'Approved profile or stock restoration missing'
+        }
+    }
     ActionAudio {
         Invoke-GameCheck ActionAudio (@("$($base)PumpHouse?Front=Setup",'-game')+$nullFlags+@('-MULTIHOME=127.0.0.1',
             '-ActionAudioReview','-ExecCmds=Automation RunTests ModArena.Gear.ActionAudio','-TestExit=Automation Test Queue Empty')) @(

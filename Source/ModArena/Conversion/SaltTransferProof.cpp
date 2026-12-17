@@ -35,8 +35,8 @@ static const FVector Away(-3750,-460,92);
 
 static const TCHAR* Path(int32 Kit)
 {
-    return Kit==8?TEXT("/Game/Pickups/Salt/SM_Veil"):
-           Kit==3?TEXT("/Game/Pickups/Salt/SM_Skip"):TEXT("/Game/Pickups/Salt/SM_Spark");
+    return Kit==8?TEXT("/Game/Pickups/Armory/SM_Veil"):
+           Kit==3?TEXT("/Game/Pickups/Armory/SM_Skip"):TEXT("/Game/Pickups/Armory/SM_Spark");
 }
 
 static bool Models(ASaltRunner* Player,bool Owner)

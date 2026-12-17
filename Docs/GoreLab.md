@@ -12,7 +12,6 @@ Press **F2** in the desktop demo. **F1** returns to the selected arena, rules an
 | Right click the pane or press G | Release the rest of the glass. G starts at a repeatable point. Shards collide with each other, the frame, the floor and the animated physics bodies. |
 | J | Switch between the Relay-01 shell and the plain template body, resetting the room. |
 | M | Reset and cycle through idle, forward jog, right and left strafe, jump and land. |
-| K | Reset and cycle the lab effects preset. The lab reads the saved arena choice on entry. K changes this visit only. |
 | H | Toggle a seven-board timber screen. Left click chips a board, then splits it on the second hit. Right click splits it at once. |
 | C | Toggle a stack of three cargo cases and reset the room. Click a case near an edge to tip it. |
 | V | Reset and switch between the default pane angle and an offset position. Compare the same break with the mannequin out of the way. |
@@ -38,23 +37,21 @@ Press **F2** in the desktop demo. **F1** returns to the selected arena, rules an
 
 Each rig reuses up to 128 spray meshes and 96 surface marks. Droplets sweep the segment they traveled. Marks use a flat triangle fan aligned to the first blocking face, with the perimeter sampled against the same component. A downward trace finds a support for each growing pool. The mesh follows its receiver and disappears when the receiver is removed. A reset releases the pool components. The sampling approximates curved edges and small gaps.
 
-## Excessive effects
+## Always-on dismemberment
 
-Press K until the HUD shows **Excessive**. Select 3 and press B, or right click an arm and then the released piece. Press T to follow the motion at one-fifth speed. Switch to Reduced with K to repeat the comparison after the reset.
+Select **3** and press **B**, or right-click an arm and then the released piece. Press **T** to follow the motion at one-fifth speed. Reset with **R**. The lab always uses the full effect, independent of saved flash settings.
 
 The additional soft pieces use four procedural shapes. A curled tube and a broad ribbon bend along ten links. A lobed fragment and a tapered chip use shorter links with stronger bend resistance. One strand can stay attached to the moving joint for the first 0.52 seconds. Gravity then carries the free pieces down to the lab floor. The simulation also checks the rear wall. It omits prop, glass and body collisions for these presentation-only pieces.
 
-The lab keeps up to 24 reusable soft meshes. Later bursts replace older slots. Pieces shrink in the final second and disappear at 5.75 seconds. Reset destroys the pool. Only Excessive adds these shapes. Reduced also skips spray and growing pools while keeping the detachable parts and their interactions available. Hybrid and Restrained use the regular parts with their respective spray settings.
-
-The December 15 fixed 60 Hz test exercised all four presets on Manny, Quinn and Courier. The seeded strand tip moved 97.26 cm in half a second, with matching endpoints at 30 and 120 update calls per second. Each large wave produced five separations, 25 rigid pieces and zero remaining HP. Excessive added 24 soft pieces. Reduced added zero. The test checked slot reuse, expiry, duplicate event rejection and reset. These checks cover simulation and resource counts.
+The lab keeps up to 24 reusable soft meshes. Later bursts replace older slots. Pieces shrink in the final second and disappear at 5.75 seconds. Reset destroys the pool.
 
 ### Arena elimination hook
 
-`AImpactRig::PresentElimination(bExcessive, Seed)` receives the viewing player's preference. The first down-state notification spends the current life’s event. Repeated snapshots cannot spawn a second burst. A false value also clears any pieces already on screen. The next `Rebuild` restores eligibility. Dedicated servers skip this presentation.
+`AImpactRig::PresentElimination(Seed, Count)` emits once per life. Repeated snapshots leave the first burst in place. The next `Rebuild` restores eligibility. Dedicated servers skip this presentation.
 
-An arena burst contains eight pieces. Each sweeps its eleven nodes against static and dynamic world geometry once per simulation update. These traces never impart forces. The meshes have no gameplay collision or navigation effect. Their motion follows a local simulation, so final poses can differ on clients. In the lab, the approximated floor and wall remain in use for the higher piece count.
+A regular elimination emits 14 soft pieces. A heavy elimination emits 24. Each sweeps its eleven nodes against static and dynamic world geometry once per simulation update. These traces never impart forces. The meshes have no gameplay collision or navigation effect. Their motion follows a local simulation, so final poses can differ on clients. In the lab, the approximated floor and wall remain in use for the higher piece count.
 
-The arena regression in `-LabTest` creates a separate opponent above an 88 cm deck. It checks that the burst hits the deck, repeated down-state notifications stay idempotent, a reduced viewer sees no extra pieces and a new life permits one more burst. The hook leaves health, score and physics-bearing parts to the game mode.
+The arena regression in `-LabTest` creates a separate opponent above an 88 cm deck. It checks that the burst hits the deck, repeated down-state notifications stay idempotent, the initial 14 pieces stay present and the next life permits a full 24-piece burst. The hook leaves health, score and physics-bearing parts to the game mode.
 
 ## Character choice and provenance
 
@@ -96,7 +93,7 @@ Run `.\Tools\TestLabPhotos.ps1` for rendered inspection. To run directly, launch
 
 Run `.\Tools\TestLabStress.ps1 -Cycles 6` with the current editor build. It launches one game process with graphics disabled, excludes a full warmup cycle and records 900 frame intervals. Each cycle runs for 150 simulation frames at 60 Hz. Manny, Quinn and Courier rotate in order when installed. The script accepts 1–60 cycles. Use a multiple of three to compare equal numbers of passes on all three models.
 
-Every cycle releases all 80 glass pieces, starts a forward jog with lateral travel, traces three impacts on the moving body and fires the large wave while shards remain embedded. The checks require moving contact positions, continuing surface tracking, five separated branches and cleanup after rebuilding the room. They also check high-water limits of 128 drop meshes, 96 stains, 24 flexible pieces and 750 other effect components. Old components must be unregistered and the rig must return to its initial component count. The stress scene uses Excessive without changing saved preferences.
+Every cycle releases all 80 glass pieces, starts a forward jog with lateral travel, traces three impacts on the moving body and fires the large wave while shards remain embedded. The checks require moving contact positions, continuing surface tracking, five separated branches and cleanup after rebuilding the room. They also check high-water limits of 128 drop meshes, 96 stains, 24 flexible pieces and 750 other effect components. Old components must be unregistered and the rig must return to its initial component count. The stress scene uses the same intensity as normal lab play.
 
 The results under `Saved/LabStress/<run>` include `LabStress.log`, `Frames.csv` and `Summary.json`. CSV frame 149 includes the cost of rebuilding. The script reports nearest-rank p50, p95, p99 and maximum wall time between successive game-mode ticks. These include engine scheduling and log overhead. Fixed simulation time does not determine the measured wall time. The default headless run does not measure graphical frame rate.
 
@@ -135,6 +132,6 @@ UE projects contacts onto nearby triangles influenced by the same body region. T
 
 ## Phone previews
 
-From the project root, run `.\BuildLab.ps1` and then `.\Tools\PreviewLab.ps1`. The opt-in `-LabPreview` path uses the normal glass and wave logic in an offscreen game session. The default clip shows glass, embedded shards and a wave. Pass `-Courier -Excessive` to show the imported character and the flexible effects in the same study. Pass `-Cases` to see the forearm hit the stack before a wave moves the cases. Use `-Timber` for a supported board, a shielded wave and the same wave after collapse. Use `-Motion` for the six animation samples at equal durations. The preview supplies a short vertical arc during the jump. Use `-Forearm` for close views of the worn shell, elbow socket and loose module. Playback is 0.4× speed, with 60 simulation ticks per second and 24 video frames per second. Audio and the interactive HUD are omitted.
+From the project root, run `.\BuildLab.ps1` and then `.\Tools\PreviewLab.ps1`. The opt-in `-LabPreview` path uses the normal glass and wave logic in an offscreen game session. The default clip shows glass, embedded shards and a wave. Pass `-Courier` to show the imported character and the flexible effects in the same study. Pass `-Cases` to see the forearm hit the stack before a wave moves the cases. Use `-Timber` for a supported board, a shielded wave and the same wave after collapse. Use `-Motion` for the six animation samples at equal durations. The preview supplies a short vertical arc during the jump. Use `-Forearm` for close views of the worn shell, elbow socket and loose module. Playback is 0.4× speed, with 60 simulation ticks per second and 24 video frames per second. Audio and the interactive HUD are omitted.
 
 Each run writes one dated 840 × 1050 H.264 MP4 under `Saved\Reviews`. The script checks capture success, decodes and counts all 156 frames, verifies format, duration and a 5 MiB ceiling, then prints one line with the path. Unreal output stays in `Saved\LabPreview-console.txt` and `Saved\LabPreview.log`. Use `-EncodeOnly` to reuse the latest frames in `Saved\PreviewFrames` when adjusting labels. If needed, pass `-FFmpeg` with the path to an FFmpeg executable with drawtext and H.264 support and ffprobe in the same directory. The files stay on the workstation.

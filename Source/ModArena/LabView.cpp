@@ -47,8 +47,7 @@ void ALabHUD::DrawHUD()
         DrawText(Lab->Zoom?TEXT("Z    RESET VIEW"):TEXT("Z    ZOOM HERE"),Accent,W-198*S,322*S,GEngine->GetMediumFont(),1.04f*S);
         DrawText(Rig->bRelay?TEXT("J    RELAY-01"):TEXT("J    BASE RIG"),Accent,W-198*S,349*S,GEngine->GetMediumFont(),1.04f*S);
         DrawText(TEXT("M   NEXT MOTION"),Accent,W-198*S,376*S,GEngine->GetMediumFont(),1.04f*S);
-        const TCHAR* Presets[]={TEXT("K    REDUCED"),TEXT("K    HYBRID"),TEXT("K    EXCESSIVE"),TEXT("K    RESTRAINED")};
-        DrawText(Presets[Rig->LabPreset],Rig->LabPreset==2?Hot:Accent,W-198*S,403*S,GEngine->GetMediumFont(),1.04f*S);
+        DrawText(TEXT("GORE   ALWAYS ON"),Hot,W-198*S,403*S,GEngine->GetMediumFont(),1.04f*S);
         DrawRect(Dark,0,H-54*S,W,54*S);
         DrawText(TEXT("LMB  Hit    RMB  Break    G  Glass    V  Pane    C  Cases    H  Timber    1-3  Size    B  Wave    SHIFT+B  At cursor    TAB  Swap    R  Reset    F1  Arena"),FLinearColor::White,28*S,H-38*S,GEngine->GetMediumFont(),1.18f*S);
     }

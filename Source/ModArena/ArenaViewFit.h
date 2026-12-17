@@ -13,7 +13,7 @@ inline double ViewFit(double Ratio,bool bMaintainX)
     // camera constraint already compensates for a wider viewport. At 4:3
     // reserve some room to turn without pushing the outer shell offscreen.
     constexpr double Reference=16./9.;
-    const double SafeWidth=FMath::Clamp(Ratio/Reference,.90,1.);
+    const double SafeWidth=FMath::Clamp(Ratio/Reference,.88,1.);
     return bMaintainX ? FMath::Clamp(SafeWidth*Reference/Ratio,.4,1.35) : SafeWidth;
 }
 }

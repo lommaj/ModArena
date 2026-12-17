@@ -15,7 +15,7 @@ Older releases keep their previous profile choices. A Roster101 host can run Cre
 2. Open **ModArena Server** or `HostParty.cmd`. Press Enter for local play, or use the existing private LAN invitation option. Choose DM, TDM or CTF and an arena. Leave the score limit blank to use the recipe goal.
 3. Answer **Y** to **Customize rules, clock or movement?** Enter **Community**, then the installed leaf profile ID, such as `LongDrift`. Use the ID from Mods without a prefix, URL or filename.
 4. Check the load order, versions, source, author, rights, numeric overrides, selected equipment and fingerprints. For API 4, review each named pickup's charge count and return time. Later profiles override earlier settings. Type **YES** to approve that plan. Any other response cancels before Docker starts. Set the clock and movement switches as usual.
-5. Both players select the leaf under **Mods** using **Use selected mod** before joining the server. If a version differs, check the dependency identified by the join screen, install or roll back the relevant recipes and try again. The server sends no automatic installs. To change the hosted profile, end the server with Ctrl+C and run the launcher again.
+5. Both players select the leaf under **Mods** using **Customize match** before joining the server. If a version differs, check the dependency identified by the join screen, install or roll back the relevant recipes and try again. The server sends no automatic installs. To change the hosted profile, end the server with Ctrl+C and run the launcher again.
 
 ## CadenceDuel action intervals
 

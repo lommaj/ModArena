@@ -483,14 +483,21 @@ bool UArenaGear::Draw(AArenaHUD* HUD,AArenaRunner* Hero,const AArenaState* State
             Hero->Bindings.Hint(EKeys::Q)+TEXT(" LAST"),266,73,96,16,High?Mint:Pale,true);
         return true;
     }
-    const FString Detail=PrimaryOnly?
-        FString::Printf(TEXT("%s   /   1   PRIMARY ONLY"),Items[Current].Label):
-        Added?FString::Printf(TEXT("GOT %s    /    %s TO EQUIP"),*Items[Gear->Recent].Name().ToString(),*Hero->SlotHint(Gear->Recent)):
-        FString::Printf(TEXT("%s    /    %s     Q  LAST"),*Items[Current].Name().ToString(),Count<0?TEXT("UNLIMITED"):*FString::FromInt(Count));
-    float TextWidth,TextHeight;
-    HUD->GetTextSize(Detail,TextWidth,TextHeight,GEngine->GetMediumFont(),1);
-    const float Size=FMath::Min(1.03f,252.f/FMath::Max(1.f,TextWidth));
-    HUD->DrawText(Detail,Added?(High?Mint:Items[Gear->Recent].Tint):Pale,X+14*S,Y+54*S,GEngine->GetMediumFont(),Size*S);
+    // Keep the equipped weapon and ammo visible while announcing a pickup.
+    auto Print=[&](const FString& Text,float Offset,float Mid,float Span,float Height,FLinearColor Color,bool Right=false){
+        float W=0,H=0;
+        HUD->GetTextSize(Text,W,H,GEngine->GetMediumFont(),1);
+        const float Scale=FMath::Min(Span/FMath::Max(W,1.f),Height/FMath::Max(H,1.f));
+        HUD->DrawText(Text,Color,X+(Offset-(Right?W*Scale:0))*S,Y+(Mid-H*Scale*.5f)*S,GEngine->GetMediumFont(),Scale*S);
+    };
+    Print(Items[Current].Name().ToString(),11,64,182,21,Pale);
+    Print(Count<0?FString(TEXT("UNLIMITED")):FString::FromInt(Count),268,64,72,Count<0?16:23,Mint,true);
+    if(Added || PrimaryOnly){
+        HUD->DrawRect(Ink,X,Y-39*S,280*S,32*S);
+        const auto Notice=Added?Hero->SlotHint(Gear->Recent)+TEXT("   EQUIP ")+Items[Gear->Recent].Name().ToString():
+            FString(TEXT("PRIMARY FIRE ONLY"));
+        Print(Notice,11,-23,258,18,Mint);
+    }
     return true;
 }
 

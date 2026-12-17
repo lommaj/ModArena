@@ -101,7 +101,7 @@ void Tick(AArenaState& S,float Dt)
             if(Salt->Kit<0 || Salt->Kit>=UE_ARRAY_COUNT(Orders) || !Entry.Collector) return false;
             const auto& Expected=Orders[Salt->Kit];
             if(FCString::Strcmp(Expected.Action,Action)!=0 || Entry.Cost!=Expected.Cost ||
-               !FString(Entry.Collector).Equals(FString(TEXT("/Game/Pickups/Salt/SM_"))+Expected.Mesh,ESearchCase::CaseSensitive)) return false;
+               !FString(Entry.Collector).Equals(FString(TEXT("/Game/Pickups/Armory/SM_"))+Expected.Mesh,ESearchCase::CaseSensitive)) return false;
         }
         TInlineComponentArray<UStaticMeshComponent*> Shells(P);
         int32 HeldCount=0,ViewCount=0;

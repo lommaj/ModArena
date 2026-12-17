@@ -19,15 +19,15 @@ namespace ArenaCatalog
 // Wire order is local to each catalog. The action ID is the stable event key.
 // Priority is a relative preference. Zero means a fallback or a fixed kit.
 const FRow Base[Size]={
-    {TEXT("PULSE"),TEXT("pulse"),0,150,{.08f,.95f,.69f},EForm::Pulse,TEXT("starter"),8000,0,0,36,105,false,TEXT("/Game/Pickups/Aegis/SM_Pulse")},
-    {TEXT("TIDE"),TEXT("fan"),12,680,{.14f,.63f,1},EForm::Tide,TEXT("spread"),2300,2,0,0,0,false,TEXT("/Game/Pickups/Aegis/SM_Tide")},
-    {TEXT("NOVA"),TEXT("burst"),52,95,{1,.52f,.088f},EForm::Nova,TEXT("rapid"),3850,1,0,0,0,false,TEXT("/Game/Pickups/Aegis/SM_Nova")},
-    {TEXT("FLUX"),TEXT("orbit"),0,330,{.54f,1,.05f},EForm::Flux,TEXT("contact"),215,8,0,0,0,false,TEXT("/Game/Pickups/Aegis/SM_Flux")},
-    {TEXT("COMET"),TEXT("bounce"),8,710,{1,.06f,.29f},EForm::Comet,TEXT("arc"),2300,3,0,0,0,false,TEXT("/Game/Pickups/Aegis/SM_Comet")},
-    {TEXT("VORTEX"),TEXT("splash"),10,790,{.52f,.11f,1},EForm::Vortex,TEXT("impact"),3500,4,0,0,0,false,TEXT("/Game/Pickups/Aegis/SM_Vortex")},
-    {TEXT("ARC"),TEXT("channel"),80,80,{.02f,.90f,1},EForm::Arc,TEXT("sustained"),920,5,0,0,0,false,TEXT("/Game/Pickups/Aegis/SM_Arc")},
-    {TEXT("PRISM"),TEXT("focus"),7,995,{.82f,.69f,1},EForm::Prism,TEXT("precision"),8000,6,0,0,0,false,TEXT("/Game/Pickups/Aegis/SM_Prism")},
-    {TEXT("ECLIPSE"),TEXT("field"),2,1250,{1,.76f,.08f},EForm::Eclipse,TEXT("control"),1550,7,0,0,0,false,TEXT("/Game/Pickups/Aegis/SM_Eclipse")}
+    {TEXT("PULSE"),TEXT("pulse"),0,150,{.08f,.95f,.69f},EForm::Pulse,TEXT("starter"),8000,0,0,36,105,false,TEXT("/Game/Pickups/Armory/SM_Pulse")},
+    {TEXT("TIDE"),TEXT("fan"),12,680,{.14f,.63f,1},EForm::Tide,TEXT("spread"),2300,2,0,0,0,false,TEXT("/Game/Pickups/Armory/SM_Tide")},
+    {TEXT("NOVA"),TEXT("burst"),52,95,{1,.52f,.088f},EForm::Nova,TEXT("rapid"),3850,1,0,0,0,false,TEXT("/Game/Pickups/Armory/SM_Nova")},
+    {TEXT("FLUX"),TEXT("orbit"),0,330,{.54f,1,.05f},EForm::Flux,TEXT("contact"),215,8,0,0,0,false,TEXT("/Game/Pickups/Armory/SM_Flux")},
+    {TEXT("COMET"),TEXT("bounce"),8,710,{1,.06f,.29f},EForm::Comet,TEXT("arc"),2300,3,0,0,0,false,TEXT("/Game/Pickups/Armory/SM_Comet")},
+    {TEXT("VORTEX"),TEXT("splash"),10,790,{.52f,.11f,1},EForm::Vortex,TEXT("impact"),3500,4,0,0,0,false,TEXT("/Game/Pickups/Armory/SM_Vortex")},
+    {TEXT("ARC"),TEXT("channel"),80,80,{.02f,.90f,1},EForm::Arc,TEXT("sustained"),920,5,0,0,0,false,TEXT("/Game/Pickups/Armory/SM_Arc")},
+    {TEXT("PRISM"),TEXT("focus"),7,995,{.82f,.69f,1},EForm::Prism,TEXT("precision"),8000,6,0,0,0,false,TEXT("/Game/Pickups/Armory/SM_Prism")},
+    {TEXT("ECLIPSE"),TEXT("field"),2,1250,{1,.76f,.08f},EForm::Eclipse,TEXT("control"),1550,7,0,0,0,false,TEXT("/Game/Pickups/Armory/SM_Eclipse")}
 };
 static FRow CircuitRow(uint8 Slot,const TCHAR* Label,const TCHAR* Action,FLinearColor Tint,EForm Form,
                        const TCHAR* Category,uint8 Priority,const TCHAR* Mesh)
@@ -38,15 +38,15 @@ static FRow CircuitRow(uint8 Slot,const TCHAR* Label,const TCHAR* Action,FLinear
 }
 static_assert(int32(CircuitPlay::Count)==Size);
 const FRow Circuit[Size]={
-    CircuitRow(CircuitPlay::Duet,TEXT("DUET"),TEXT("duet"),{.025f,1.f,.73f},EForm::Duet,TEXT("paired"),0,TEXT("/Game/Pickups/Circuit/SM_Duet")),
-    CircuitRow(CircuitPlay::Loop,TEXT("LOOP"),TEXT("loop"),{1.f,.072f,.31f},EForm::Loop,TEXT("return"),2,TEXT("/Game/Pickups/Circuit/SM_Loop")),
-    CircuitRow(CircuitPlay::Vault,TEXT("VAULT"),TEXT("vault"),{1.f,.62f,.065f},EForm::Vault,TEXT("vault"),3,TEXT("/Game/Pickups/Circuit/SM_Vault")),
-    CircuitRow(CircuitPlay::Chorus,TEXT("CHORUS"),TEXT("chorus"),{1.f,.225f,.026f},EForm::Chorus,TEXT("triad"),1,TEXT("/Game/Pickups/Circuit/SM_Chorus")),
-    CircuitRow(CircuitPlay::Needle,TEXT("NEEDLE"),TEXT("needle"),{.61f,.18f,1.f},EForm::Needle,TEXT("lens"),6,TEXT("/Game/Pickups/Circuit/SM_Needle")),
-    CircuitRow(CircuitPlay::Nexus,TEXT("NEXUS"),TEXT("nexus"),{.028f,.76f,1.f},EForm::Nexus,TEXT("resonance"),5,TEXT("/Game/Pickups/Circuit/SM_Nexus")),
-    CircuitRow(CircuitPlay::Bloom,TEXT("BLOOM"),TEXT("bloom"),{.41f,1.f,.042f},EForm::Bloom,TEXT("split"),4,TEXT("/Game/Pickups/Circuit/SM_Bloom")),
-    CircuitRow(CircuitPlay::Wisp,TEXT("WISP"),TEXT("wisp"),{.56f,.78f,1.f},EForm::Wisp,TEXT("guide"),7,TEXT("/Game/Pickups/Circuit/SM_Wisp")),
-    CircuitRow(CircuitPlay::Crown,TEXT("CROWN"),TEXT("crown"),{1.f,.43f,.038f},EForm::Crown,TEXT("control"),8,TEXT("/Game/Pickups/Circuit/SM_Crown"))
+    CircuitRow(CircuitPlay::Duet,TEXT("DUET"),TEXT("duet"),{.025f,1.f,.73f},EForm::Duet,TEXT("paired"),0,TEXT("/Game/Pickups/Armory/SM_Duet")),
+    CircuitRow(CircuitPlay::Loop,TEXT("LOOP"),TEXT("loop"),{1.f,.072f,.31f},EForm::Loop,TEXT("return"),2,TEXT("/Game/Pickups/Armory/SM_Loop")),
+    CircuitRow(CircuitPlay::Vault,TEXT("VAULT"),TEXT("vault"),{1.f,.62f,.065f},EForm::Vault,TEXT("vault"),3,TEXT("/Game/Pickups/Armory/SM_Vault")),
+    CircuitRow(CircuitPlay::Chorus,TEXT("CHORUS"),TEXT("chorus"),{1.f,.225f,.026f},EForm::Chorus,TEXT("triad"),1,TEXT("/Game/Pickups/Armory/SM_Chorus")),
+    CircuitRow(CircuitPlay::Needle,TEXT("NEEDLE"),TEXT("needle"),{.61f,.18f,1.f},EForm::Needle,TEXT("lens"),6,TEXT("/Game/Pickups/Armory/SM_Needle")),
+    CircuitRow(CircuitPlay::Nexus,TEXT("NEXUS"),TEXT("nexus"),{.028f,.76f,1.f},EForm::Nexus,TEXT("resonance"),5,TEXT("/Game/Pickups/Armory/SM_Nexus")),
+    CircuitRow(CircuitPlay::Bloom,TEXT("BLOOM"),TEXT("bloom"),{.41f,1.f,.042f},EForm::Bloom,TEXT("split"),4,TEXT("/Game/Pickups/Armory/SM_Bloom")),
+    CircuitRow(CircuitPlay::Wisp,TEXT("WISP"),TEXT("wisp"),{.56f,.78f,1.f},EForm::Wisp,TEXT("guide"),7,TEXT("/Game/Pickups/Armory/SM_Wisp")),
+    CircuitRow(CircuitPlay::Crown,TEXT("CROWN"),TEXT("crown"),{1.f,.43f,.038f},EForm::Crown,TEXT("control"),8,TEXT("/Game/Pickups/Armory/SM_Crown"))
 };
 
 bool IsCircuit(const AArenaState* State)
@@ -55,28 +55,28 @@ bool IsCircuit(const AArenaState* State)
 }
 
 const FRow Salt[]={
-    {TEXT("SPARK"),TEXT("spark"),0,150,{1,.27f,.025f},EForm::Spark,TEXT("starter"),8000,0,0,28,60,false,TEXT("/Game/Pickups/Salt/SM_Spark")},
-    {TEXT("WAVE"),TEXT("wave"),0,150,{.015f,.56f,1},EForm::Wave,TEXT("assault"),8000,0,2,44,65,false,TEXT("/Game/Pickups/Salt/SM_Wave")},
-    {TEXT("PRISM"),TEXT("saltprism"),0,150,{1,.07f,.45f},EForm::SaltPrism,TEXT("precision"),8000,0,4,30,100,true,TEXT("/Game/Pickups/Salt/SM_SaltPrism")},
-    {TEXT("SKIP"),TEXT("skip"),0,100,{.59f,.13f,1.f},EForm::Skip,TEXT("compact"),1230,0,1,19,43,false,TEXT("/Game/Pickups/Salt/SM_Skip")},
-    {TEXT("REACH"),TEXT("reach"),0,280,{.40f,.88f,1.f},EForm::Reach,TEXT("distance"),9600,0,3,53,77,true,TEXT("/Game/Pickups/Salt/SM_Reach")},
-    {TEXT("FOLD"),TEXT("fold"),0,400,{1.f,.32f,.085f},EForm::Fold,TEXT("spread"),1730,0,3,13,18,false,TEXT("/Game/Pickups/Salt/SM_Fold")},
-    {TEXT("CHIME"),TEXT("chime"),0,220,{.10f,1.f,.62f},EForm::Chime,TEXT("support"),2700,0,3,32,0,false,TEXT("/Game/Pickups/Salt/SM_Chime")},
-    {TEXT("KNOT"),TEXT("knot"),0,210,{1.f,.024f,.086f},EForm::Knot,TEXT("contact"),195,0,1,65,92,false,TEXT("/Game/Pickups/Salt/SM_Knot")},
-    {TEXT("VEIL"),TEXT("veil"),0,170,{1.f,.78f,.095f},EForm::Veil,TEXT("utility"),2050,0,2,28,0,false,TEXT("/Game/Pickups/Salt/SM_Veil")}
+    {TEXT("SPARK"),TEXT("spark"),0,150,{1,.27f,.025f},EForm::Spark,TEXT("starter"),8000,0,0,28,60,false,TEXT("/Game/Pickups/Armory/SM_Spark")},
+    {TEXT("WAVE"),TEXT("wave"),0,150,{.015f,.56f,1},EForm::Wave,TEXT("assault"),8000,0,2,44,65,false,TEXT("/Game/Pickups/Armory/SM_Wave")},
+    {TEXT("PRISM"),TEXT("saltprism"),0,150,{1,.07f,.45f},EForm::SaltPrism,TEXT("precision"),8000,0,4,30,100,true,TEXT("/Game/Pickups/Armory/SM_SaltPrism")},
+    {TEXT("SKIP"),TEXT("skip"),0,100,{.59f,.13f,1.f},EForm::Skip,TEXT("compact"),1230,0,1,19,43,false,TEXT("/Game/Pickups/Armory/SM_Skip")},
+    {TEXT("REACH"),TEXT("reach"),0,280,{.40f,.88f,1.f},EForm::Reach,TEXT("distance"),9600,0,3,53,77,true,TEXT("/Game/Pickups/Armory/SM_Reach")},
+    {TEXT("FOLD"),TEXT("fold"),0,400,{1.f,.32f,.085f},EForm::Fold,TEXT("spread"),1730,0,3,13,18,false,TEXT("/Game/Pickups/Armory/SM_Fold")},
+    {TEXT("CHIME"),TEXT("chime"),0,220,{.10f,1.f,.62f},EForm::Chime,TEXT("support"),2700,0,3,32,0,false,TEXT("/Game/Pickups/Armory/SM_Chime")},
+    {TEXT("KNOT"),TEXT("knot"),0,210,{1.f,.024f,.086f},EForm::Knot,TEXT("contact"),195,0,1,65,92,false,TEXT("/Game/Pickups/Armory/SM_Knot")},
+    {TEXT("VEIL"),TEXT("veil"),0,170,{1.f,.78f,.095f},EForm::Veil,TEXT("utility"),2050,0,2,28,0,false,TEXT("/Game/Pickups/Armory/SM_Veil")}
 };
 const FRow Relay[]={
-    {TEXT("SWIFT"),TEXT("swift"),0,120,{.02f,.95f,.66f},EForm::Courier,TEXT("courier"),8000,0,0,23,52,false,TEXT("/Game/Pickups/Fixed/SM_Swift")},
-    {TEXT("BASTION"),TEXT("bastion"),0,235,{1,.68f,.12f},EForm::Warden,TEXT("warden"),8000,0,0,43,67,false,TEXT("/Game/Pickups/Fixed/SM_Bastion")},
-    {TEXT("MENDER"),TEXT("mender"),0,165,{.16f,1.f,.66f},EForm::Mender,TEXT("medic"),8000,0,0,26,38,false,TEXT("/Game/Pickups/Relay/SM_Mender")},
-    {TEXT("ANCHOR"),TEXT("anchor"),0,300,{1.f,.54f,.09f},EForm::Anchor,TEXT("keeper"),8000,0,0,52,75,false,TEXT("/Game/Pickups/Relay/SM_Anchor")},
-    {TEXT("KITE"),TEXT("kite"),0,105,{.52f,.83f,1.f},EForm::Kite,TEXT("scout"),8000,0,0,17,39,false,TEXT("/Game/Pickups/Relay/SM_Kite")},
-    {TEXT("WEAVER"),TEXT("weaver"),0,180,{.72f,.22f,1.f},EForm::Weaver,TEXT("engineer"),8000,0,0,32,43,false,TEXT("/Game/Pickups/Relay/SM_Weaver")}
+    {TEXT("SWIFT"),TEXT("swift"),0,120,{.02f,.95f,.66f},EForm::Courier,TEXT("courier"),8000,0,0,23,52,false,TEXT("/Game/Pickups/Armory/SM_Swift")},
+    {TEXT("BASTION"),TEXT("bastion"),0,235,{1,.68f,.12f},EForm::Warden,TEXT("warden"),8000,0,0,43,67,false,TEXT("/Game/Pickups/Armory/SM_Bastion")},
+    {TEXT("MENDER"),TEXT("mender"),0,165,{.16f,1.f,.66f},EForm::Mender,TEXT("medic"),8000,0,0,26,38,false,TEXT("/Game/Pickups/Armory/SM_Mender")},
+    {TEXT("ANCHOR"),TEXT("anchor"),0,300,{1.f,.54f,.09f},EForm::Anchor,TEXT("keeper"),8000,0,0,52,75,false,TEXT("/Game/Pickups/Armory/SM_Anchor")},
+    {TEXT("KITE"),TEXT("kite"),0,105,{.52f,.83f,1.f},EForm::Kite,TEXT("scout"),8000,0,0,17,39,false,TEXT("/Game/Pickups/Armory/SM_Kite")},
+    {TEXT("WEAVER"),TEXT("weaver"),0,180,{.72f,.22f,1.f},EForm::Weaver,TEXT("engineer"),8000,0,0,32,43,false,TEXT("/Game/Pickups/Armory/SM_Weaver")}
 };
-const FRow Beam[]={{TEXT("LANCE"),TEXT("lance"),0,670,{.29f,.38f,1},EForm::Beam,TEXT("instant"),8000,0,0,36,105,false,TEXT("/Game/Pickups/Fixed/SM_Lance")}};
-const FRow Freeze[]={{TEXT("RIME"),TEXT("rime"),0,150,{.1f,.84f,1},EForm::Frost,TEXT("freeze"),8000,0,0,36,105,false,TEXT("/Game/Pickups/Fixed/SM_Rime")}};
-const FRow InstaFreeze[]={{TEXT("GLACIER"),TEXT("glacier"),0,670,{.29f,.38f,1},EForm::Beam,TEXT("instant"),8000,0,0,36,105,false,TEXT("/Game/Pickups/Fixed/SM_Lance")}};
-const FRow Surge[]={{TEXT("SURGE"),TEXT("surge"),0,150,{.45f,1,.038f},EForm::Surge,TEXT("mobility"),8000,0,0,36,105,false,TEXT("/Game/Pickups/Fixed/SM_Surge")}};
+const FRow Beam[]={{TEXT("LANCE"),TEXT("lance"),0,670,{.29f,.38f,1},EForm::Beam,TEXT("instant"),8000,0,0,36,105,false,TEXT("/Game/Pickups/Armory/SM_Lance")}};
+const FRow Freeze[]={{TEXT("RIME"),TEXT("rime"),0,150,{.1f,.84f,1},EForm::Frost,TEXT("freeze"),8000,0,0,36,105,false,TEXT("/Game/Pickups/Armory/SM_Rime")}};
+const FRow InstaFreeze[]={{TEXT("GLACIER"),TEXT("glacier"),0,670,{.29f,.38f,1},EForm::Beam,TEXT("instant"),8000,0,0,36,105,false,TEXT("/Game/Pickups/Armory/SM_Lance")}};
+const FRow Surge[]={{TEXT("SURGE"),TEXT("surge"),0,150,{.45f,1,.038f},EForm::Surge,TEXT("mobility"),8000,0,0,36,105,false,TEXT("/Game/Pickups/Armory/SM_Surge")}};
 
 static const TCHAR* const PackIds[]={TEXT("arena"),TEXT("beam"),TEXT("freeze"),TEXT("instafreeze"),TEXT("salt"),TEXT("surge"),TEXT("relay"),TEXT("circuit")};
 
@@ -95,7 +95,48 @@ TConstArrayView<FRow> Rows(const FString& Pack)
 
 FText FRow::Name() const
 {
-    return FText::AsLocalizable_Advanced(TEXT("ModArena.Gear"),Action,Label);
+    // Persistent recipe and telemetry IDs are independent of the player's weapon name.
+    const TCHAR* Title=Label;
+    switch(Form){
+    case EForm::Pulse: Title=TEXT("CARBINE"); break;
+    case EForm::Tide: Title=TEXT("SHOTGUN"); break;
+    case EForm::Nova: Title=TEXT("MACHINE GUN"); break;
+    case EForm::Flux: Title=TEXT("GAUNTLET"); break;
+    case EForm::Comet: Title=TEXT("GRENADE LAUNCHER"); break;
+    case EForm::Vortex: Title=TEXT("ROCKET LAUNCHER"); break;
+    case EForm::Arc: Title=TEXT("LIGHTNING GUN"); break;
+    case EForm::Prism: Title=TEXT("RAILGUN"); break;
+    case EForm::Eclipse: Title=TEXT("PLASMA CANNON"); break;
+    case EForm::Beam: Title=TEXT("RAILGUN"); break;
+    case EForm::Frost: Title=TEXT("FREEZE RIFLE"); break;
+    case EForm::Surge: Title=TEXT("SURGE RIFLE"); break;
+    case EForm::Spark: Title=TEXT("PISTOL"); break;
+    case EForm::Wave: Title=TEXT("ASSAULT RIFLE"); break;
+    case EForm::SaltPrism: Title=TEXT("SNIPER RIFLE"); break;
+    case EForm::Skip: Title=TEXT("SMG"); break;
+    case EForm::Reach: Title=TEXT("MARKSMAN RIFLE"); break;
+    case EForm::Fold: Title=TEXT("SHOTGUN"); break;
+    case EForm::Chime: Title=TEXT("MEDIC RIFLE"); break;
+    case EForm::Knot: Title=TEXT("KNIFE"); break;
+    case EForm::Veil: Title=TEXT("RECALL PISTOL"); break;
+    case EForm::Duet: Title=TEXT("TWIN PISTOLS"); break;
+    case EForm::Loop: Title=TEXT("DISC LAUNCHER"); break;
+    case EForm::Vault: Title=TEXT("GRENADE LAUNCHER"); break;
+    case EForm::Chorus: Title=TEXT("BURST RIFLE"); break;
+    case EForm::Needle: Title=TEXT("SNIPER RIFLE"); break;
+    case EForm::Nexus: Title=TEXT("SHOCK RIFLE"); break;
+    case EForm::Bloom: Title=TEXT("FLAK CANNON"); break;
+    case EForm::Wisp: Title=TEXT("GUIDED ROCKETS"); break;
+    case EForm::Crown: Title=TEXT("SIEGE CANNON"); break;
+    case EForm::Courier: Title=TEXT("SCOUT CARBINE"); break;
+    case EForm::Warden: Title=TEXT("HEAVY RIFLE"); break;
+    case EForm::Mender: Title=TEXT("MEDIC RIFLE"); break;
+    case EForm::Anchor: Title=TEXT("GUARD RIFLE"); break;
+    case EForm::Kite: Title=TEXT("SCOUT SMG"); break;
+    case EForm::Weaver: Title=TEXT("ENGINEER RIFLE"); break;
+    default: break;
+    }
+    return FText::AsLocalizable_Advanced(TEXT("ModArena.Weapons"),Action,Title);
 }
 
 FString Profile(const AArenaState* S)

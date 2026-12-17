@@ -1,5 +1,7 @@
 # Connected player eliminations
 
+The [current editor playtest](PlaytestCombat.md) adds live wounds and always-on gibs. The historical results below describe the earlier fall system.
+
 ## What players see
 
 When the server records an elimination in a match, the player falls where they were standing. The visible outfit follows the same avatar and team selection as the live runner. The match keeps the runner and controller for respawn. The old hand model, team marker and upright character disappear. The collision capsule stops blocking play until the next spawn. Freeze and InstaFreeze retain their separate frozen state, thaw marker and team rescue rules.
@@ -9,11 +11,11 @@ Deathmatch can follow the scoring player during the 1.2-second respawn. The view
 ## Presentation and limits
 
 - The authoritative state carries a six-second expiration and a direction for a live elimination. A local rig takes over the current mesh transform, animation and time. The shape is visual and ignores player and visibility queries. A dedicated server creates no such rigs. A fresh spectator has no expiry. A player who receives an old marker more than 750 ms after the event hides the defeated contestant without replaying the fall.
-- Each viewer creates at most one temporary rig per runner. Respawn, actor teardown, lobby return or the expiry clears it. New impact events cannot score from a local rig. The reduced setting keeps the physical fall. Excessive adds a forearm release and eight soft fragments. The side comes from the event seed. This release does not reconstruct the precise contact point from a player capsule.
+- Each viewer creates at most one temporary fall rig per runner. Respawn, actor teardown, lobby return or expiry clears it. New impact events cannot score from a local rig. Live wound state comes from the server. Every preset now shows the same debris counts.
 - The [split sleeve mesh](Rook.md) shares the live skeleton and materials. A missing or incompatible sleeve asset falls back to Rook. Dynamic clothing, trim and skin parameters are copied into the detached piece so a later change of avatar or team cannot recolor it.
 - The dedicated server restores the previous collision mode at spawn. An observer who arrived during a live round stays nonblocking without a second falling character. Cosmetic simulation runs locally, so exact resting positions can differ between clients.
 
-## Recorded editor tests
+## Historical editor tests before live wounds
 
 | Test | Observation |
 | --- | --- |

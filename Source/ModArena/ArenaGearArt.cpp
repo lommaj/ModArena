@@ -22,6 +22,7 @@ static EPath Path(ArenaCatalog::EForm Form,bool Alternate)
         return EPath::Field; // Flight is drawn from authoritative snapshots.
     case F::Chime: case F::Veil:
         return Alternate?EPath::Utility:EPath::Trace;
+    case F::Pulse: case F::Nova:
     case F::Tide: case F::Spark: case F::Wave: case F::SaltPrism: case F::Skip:
     case F::Reach: case F::Fold: case F::Needle:
     case F::Courier: case F::Warden: case F::Anchor: case F::Kite:
@@ -263,7 +264,7 @@ void UArenaGearPool::ShowPulse(FVector From,FVector End,FVector Normal,uint8 Sty
     Forward.FindBestAxisVectors(A,B);
     const bool Ordinary=Type==EPath::Trace;
     const bool Fan=Item->Form==EForm::Fold || Item->Form==EForm::Tide;
-    const bool Star=Item->Form==EForm::Nova || Item->Form==EForm::Frost;
+    const bool Star=Item->Form==EForm::Frost;
     const FLinearColor Tint=Ordinary?FLinearColor(1,.63f,.24f):
         State->Playlist=="INSTAFREEZE"?FLinearColor(.12f,.82f,1.f):Item->Tint;
     float Travel=0;
@@ -385,6 +386,7 @@ bool FArenaPulseArtTest::RunTest(const FString&)
             TestTrue(TEXT("No sustained Salt paths"),Type!=EPath::Beam && Type!=EPath::Arc);
         }
     }
+    TestTrue(TEXT("Carbine, shotgun and machine gun use bullets"),Path(F::Pulse,false)==EPath::Trace && Path(F::Nova,false)==EPath::Trace && Path(F::Tide,true)==EPath::Trace);
     TestTrue(TEXT("Contact stays local"),Path(F::Knot,false)==EPath::Contact && Path(F::Flux,true)==EPath::Contact);
     TestTrue(TEXT("Utility and primary differ"),Path(F::Chime,true)==EPath::Utility && Path(F::Chime,false)==EPath::Trace);
     TestTrue(TEXT("Explicit energy only"),Path(F::Arc,false)==EPath::Arc &&
