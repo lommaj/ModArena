@@ -30,23 +30,35 @@ struct FPatch
 {
     FTransform Bone;
     FVector Center,Across,Up,Out;
-    bool Sleeve=false;
+    bool Sleeve=false,Front=false;
     FSection Backing,Symbol;
+
+    void TurnToChest()
+    {
+        // The jacket stands further from the spine at the sternum than at
+        // the collar. Both faces share one component and the same sections.
+        Front=true;
+        Out=-Out;
+        Center=Bone.GetLocation()+Out*18.95-Up*6.6;
+    }
+
+    FVector SurfacePoint(double X,double Y,double Lift,FVector& N) const
+    {
+        if(Sleeve){
+            const double Angle=.18+X*1.01;
+            N=Out*FMath::Cos(Angle)+Across*FMath::Sin(Angle);
+            return Center+Up*(7.35*Y)+N*(7.05+Lift);
+        }
+        // A shallow crown on the yoke and a gently inclined chest bib.
+        const double Slope=Front?2.9:0.;
+        N=(Out+Across*(.19*X)+Up*(Slope/9.25)).GetSafeNormal();
+        return Center+Across*(9.9*X)+Up*(9.25*Y)+Out*(Lift-.91*X*X-Slope*Y);
+    }
 
     int32 Add(FSection& Section,double X,double Y)
     {
-        const double Lift=(&Section==&Symbol) ? .22 : 0.;
-        FVector P,N;
-        if(Sleeve){
-            // Wrap the outside of the sleeve, angled slightly toward the front.
-            const double Angle=.35+X*.92;
-            N=Out*FMath::Cos(Angle)+Across*FMath::Sin(Angle);
-            P=Center+Up*(6.15*Y)+N*(6.65+Lift);
-        }else{
-            // Shallow crown follows the yoke above its existing webbing.
-            N=(Out+Across*(.19*X)).GetSafeNormal();
-            P=Center+Across*(9.9*X)+Up*(9.25*Y)+Out*(Lift-.91*X*X);
-        }
+        FVector N;
+        const FVector P=SurfacePoint(X,Y,(&Section==&Symbol)?.24:0.,N);
         Section.Normals.Add(Bone.InverseTransformVectorNoScale(N));
         return Section.Positions.Add(Bone.InverseTransformPosition(P));
     }
@@ -73,9 +85,9 @@ struct FPatch
         Strip(Backing,.78,1,-1,-.78,1,.78);
         if(Team==0){
             // Two rising chevrons with a dark gap between the strokes.
-            for(double Tip:{.76,.11}){
-                Strip(Symbol,-.72,0,Tip-.82,Tip-.34,Tip-.48,Tip);
-                Strip(Symbol,0,.72,Tip-.34,Tip-.82,Tip,Tip-.48);
+            for(double Tip:{.84,.05}){
+                Strip(Symbol,-.82,0,Tip-.82,Tip-.40,Tip-.42,Tip);
+                Strip(Symbol,0,.82,Tip-.40,Tip-.82,Tip,Tip-.42);
             }
         }else{
             // Closed ring with a separate central disc.
@@ -83,9 +95,9 @@ struct FPatch
             for(int32 I=0;I<=32;++I){
                 const double Theta=UE_TWO_PI*I/32.;
                 const double X=FMath::Cos(Theta),Y=FMath::Sin(Theta);
-                const int32 J=Add(Symbol,.21*X,.21*Y);
-                Add(Symbol,.47*X,.47*Y);
-                Add(Symbol,.77*X,.77*Y);
+                const int32 J=Add(Symbol,.19*X,.19*Y);
+                Add(Symbol,.52*X,.52*Y);
+                Add(Symbol,.86*X,.86*Y);
                 if(I){
                     Symbol.Triangle(CenterIndex,J-3,J);
                     Symbol.Triangle(J-2,J+1,J+2);
@@ -113,28 +125,19 @@ void ShowOnly(USkeletalMeshComponent* Mesh,USceneCaptureComponent2D* Capture)
             Capture->ShowOnlyComponent(Part);
 }
 
-void Dress(USkeletalMeshComponent* Mesh,int32 Team)
+static bool Fit(USkeletalMeshComponent& Mesh,FPatch* Patches)
 {
-    Clear(Mesh);
-    if((Team!=0 && Team!=1) || !IsValid(Mesh) || !Mesh->GetWorld() ||
-       Mesh->GetWorld()->GetNetMode()==NM_DedicatedServer || !Mesh->GetSkeletalMeshAsset()) return;
-    const int32 ClothIndex=Mesh->GetMaterialIndex(TEXT("Harness"));
-    const int32 InkIndex=Mesh->GetMaterialIndex(TEXT("Reflector"));
-    if(ClothIndex==INDEX_NONE || InkIndex==INDEX_NONE) return;
-    auto* Cloth=Mesh->GetMaterial(ClothIndex);
-    auto* Ink=Mesh->GetMaterial(InkIndex);
-    if(!Cloth || !Ink) return;
-    const FReferenceSkeleton& Ref=Mesh->GetSkeletalMeshAsset()->GetRefSkeleton();
+    const FReferenceSkeleton& Ref=Mesh.GetSkeletalMeshAsset()->GetRefSkeleton();
     const FName Bones[]={Mounts[0],Mounts[1],Mounts[2],TEXT("lowerarm_l"),TEXT("lowerarm_r")};
     FTransform Bind[UE_ARRAY_COUNT(Bones)];
     for(int32 I=0;I<UE_ARRAY_COUNT(Bones);++I){
         const int32 Index=Ref.FindBoneIndex(Bones[I]);
-        if(Index==INDEX_NONE) return;
+        if(Index==INDEX_NONE) return false;
         Bind[I]=Ref.GetBoneAbsoluteTransform(Index);
     }
     const FVector Left=(Bind[1].GetLocation()-Bind[2].GetLocation()).GetSafeNormal2D();
     for(int32 I=0;I<UE_ARRAY_COUNT(Mounts);++I){
-        FPatch Patch;
+        FPatch& Patch=Patches[I];
         Patch.Bone=Bind[I];
         if(I==0){
             Patch.Across=Left;
@@ -149,7 +152,53 @@ void Dress(USkeletalMeshComponent* Mesh,int32 Team)
             Patch.Across=(Patch.Up^Patch.Out)*Side;
             Patch.Center=Bind[I].GetLocation()-Patch.Up*10.2;
         }
+    }
+    return true;
+}
+
+#if WITH_EDITOR && WITH_DEV_AUTOMATION_TESTS
+bool Surface(USkeletalMeshComponent& Mesh,EPanel Panel,int32 Grid,TArray<FVector>& Out)
+{
+    FPatch Patches[UE_ARRAY_COUNT(Mounts)];
+    if(Grid<2 || Grid>64 || !Mesh.GetSkeletalMeshAsset() || !Fit(Mesh,Patches)) return false;
+    const int32 I=Panel==EPanel::Left?1:Panel==EPanel::Right?2:0;
+    FPatch& Patch=Patches[I];
+    if(Panel==EPanel::Chest) Patch.TurnToChest();
+    for(USceneComponent* Child:Mesh.GetAttachChildren()){
+        if(!IsValid(Child) || !Child->ComponentHasTag(Tag) || Child->GetAttachSocketName()!=Mounts[I]) continue;
+        if(!Child->IsRegistered() || !Child->IsVisible()) return false;
+        const FTransform Pose=Child->GetComponentTransform();
+        Out.Reset(Grid*Grid);
+        for(int32 Y=0;Y<Grid;++Y) for(int32 X=0;X<Grid;++X){
+            FVector N;
+            const FVector P=Patch.SurfacePoint(2.*X/(Grid-1)-1.,2.*Y/(Grid-1)-1.,.24,N);
+            Out.Add(Pose.TransformPosition(Patch.Bone.InverseTransformPosition(P)));
+        }
+        return true;
+    }
+    return false;
+}
+#endif
+
+void Dress(USkeletalMeshComponent* Mesh,int32 Team)
+{
+    Clear(Mesh);
+    if((Team!=0 && Team!=1) || !IsValid(Mesh) || !Mesh->GetWorld() ||
+       Mesh->GetWorld()->GetNetMode()==NM_DedicatedServer || !Mesh->GetSkeletalMeshAsset()) return;
+    const int32 ClothIndex=Mesh->GetMaterialIndex(TEXT("Harness"));
+    const int32 InkIndex=Mesh->GetMaterialIndex(TEXT("Reflector"));
+    if(ClothIndex==INDEX_NONE || InkIndex==INDEX_NONE) return;
+    auto* Cloth=Mesh->GetMaterial(ClothIndex);
+    auto* Ink=Mesh->GetMaterial(InkIndex);
+    FPatch Patches[UE_ARRAY_COUNT(Mounts)];
+    if(!Cloth || !Ink || !Fit(*Mesh,Patches)) return;
+    for(int32 I=0;I<UE_ARRAY_COUNT(Mounts);++I){
+        FPatch& Patch=Patches[I];
         Patch.Build(Team);
+        if(!I){
+            Patch.TurnToChest();
+            Patch.Build(Team);
+        }
         auto* Part=NewObject<UProceduralMeshComponent>(Mesh,NAME_None,RF_Transient);
         Part->ComponentTags.Add(Tag);
         Part->SetupAttachment(Mesh,Mounts[I]);

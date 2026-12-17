@@ -1,6 +1,7 @@
 #include "ArenaMode.h"
 
 #if WITH_EDITOR && WITH_DEV_AUTOMATION_TESTS
+#include "ArenaCrest.h"
 #include "ArenaOpponent.h"
 #include "ArenaTeamBots.h"
 #include "LabRigProfile.h"
@@ -17,12 +18,16 @@
 #include "GameFramework/PlayerController.h"
 #include "HAL/IConsoleManager.h"
 #include "Misc/AutomationTest.h"
+#include "Misc/FileHelper.h"
+#include "Misc/Paths.h"
 #include "UnrealClient.h"
 
 namespace ArenaRookArena
 {
 constexpr int32 Width=1280,Height=720;
 constexpr int32 Samples[]={10,25,40};
+
+#include "ArenaRookShape.inl"
 
 struct FChest
 {
@@ -63,10 +68,15 @@ class FRun final : public IAutomationLatentCommand
     TWeakObjectPtr<USkeletalMeshComponent> Bodies[2];
     FDelegateHandle Capture;
     FChest Before[2][3],Current[2];
+    TUniquePtr<FShapeSeries> Shapes;
     FVector FirstFoot[2];
     double Swing[2]={};
     int32 Pass=0,Frame=-24,Sample=0,Failures=0;
     bool Pending=false,Received=false,BadSize=false;
+
+    int32 PerPreset() const {return Shapes?6:8;}
+    int32 Angle() const {return Shapes?(Pass/2)%3:0;}
+    int32 Facing() const {return Angle()==1?180:Angle()==2?(Pass<6?90:-90):0;}
 
     bool Fail(const TCHAR* Reason)
     {
@@ -80,7 +90,12 @@ class FRun final : public IAutomationLatentCommand
         Pending=false;
         BadSize=W!=Width || H!=Height || Pixels.Num()!=Width*Height;
         if(BadSize) return;
-        for(int32 Lane=0;Lane<2;++Lane) Current[Lane].Measure(Pixels,Lane^(Pass&1));
+        for(int32 Lane=0;Lane<2;++Lane){
+            if(Shapes) Shapes->Patch[Lane].Measure(Pixels);
+            else Current[Lane].Measure(Pixels,Lane^(Pass&1));
+        }
+        if(Shapes && !(Pass&1) && FParse::Param(FCommandLine::Get(),TEXT("RookReel")))
+            Shapes->Crop(Pixels);
         Received=true;
     }
 
@@ -119,12 +134,13 @@ class FRun final : public IAutomationLatentCommand
 
     bool Dress()
     {
-        if(Pass%8==0) AArenaRunner::ApplyGraphics(Pass>=8);
+        if(Pass%PerPreset()==0) AArenaRunner::ApplyGraphics(Pass>=PerPreset());
         auto* Run=LoadObject<UAnimSequence>(nullptr,RelayRig::Clips[1].Path);
         if(!Run || Run->GetPlayLength()<=0) return false;
         for(int32 Lane=0;Lane<2;++Lane){
             auto* Body=Bodies[Lane].Get();
-            ArenaOpponent::Dress(Body,(Pass/2)%4,Lane^(Pass&1));
+            if(Shapes) Body->SetWorldRotation(FRotator(0,Facing()-90,0));
+            ArenaOpponent::Dress(Body,Shapes?Lane+2*(Pass/6):(Pass/2)%4,Lane^(Pass&1));
             if(!Body->GetSkeletalMeshAsset() || Body->GetSkeletalMeshAsset()->GetFName()!=TEXT("SK_Rook") ||
                Body->GetBoneIndex(TEXT("spine_03"))<0 || Body->GetBoneIndex(TEXT("foot_r"))<0 ||
                Body->GetMaterialIndex(TEXT("Jacket"))<0) return false;
@@ -145,7 +161,13 @@ class FRun final : public IAutomationLatentCommand
         const double Time=FMath::Max(0,Frame)/60.;
         for(int32 Lane=0;Lane<2;++Lane){
             auto* Body=Bodies[Lane].Get();
-            Body->SetWorldLocation(FVector(-445+425*Time,Lane?117:-117,1));
+            FVector Position(-445+425*Time,Lane?117:-117,1);
+            if(Shapes){
+                Position=FVector(-410+425*Time,Lane?160:-160,1);
+                if(Angle()==1) Position.X=-80-425*Time;
+                if(Angle()==2) Position=FVector(-205,(Lane?130:-130)+(425*Time-142)*(Pass<6?1:-1),1);
+            }
+            Body->SetWorldLocation(Position);
             Body->SetPosition(FMath::Fmod(float(Time),Body->GetSingleNodeInstance()->GetLength()),false);
             Body->TickAnimation(0,false);
             Body->RefreshBoneTransforms();
@@ -164,7 +186,11 @@ class FRun final : public IAutomationLatentCommand
         const int32 GI=Value(TEXT("r.Lumen.ScreenProbeGather.DownsampleFactor"));
         const int32 Reflections=Value(TEXT("r.Lumen.Reflections.DownsampleFactor"));
         const int32 Shadows=Value(TEXT("r.ShadowQuality"));
-        if(GI<=0 || Reflections<=0 || Shadows<0 || (GI==32 && Reflections==2 && Shadows==2)!=(Pass>=8)) return false;
+        if(GI<=0 || Reflections<=0 || Shadows<0 || (GI==32 && Reflections==2 && Shadows==2)!=(Pass>=PerPreset())) return false;
+        if(Shapes){
+            if(!Shapes->Compare(Layout,Pass,Sample,Frame)) ++Failures;
+            return true;
+        }
         for(int32 Lane=0;Lane<2;++Lane){
             auto& A=Before[Lane][Sample];
             auto& B=Current[Lane];
@@ -186,7 +212,10 @@ class FRun final : public IAutomationLatentCommand
     }
 
 public:
-    FRun(FAutomationTestBase& In,AArenaRunner& P):Test(In),Player(&P){}
+    FRun(FAutomationTestBase& In,AArenaRunner& P):Test(In),Player(&P)
+    {
+        if(FParse::Param(FCommandLine::Get(),TEXT("RookShape"))) Shapes=MakeUnique<FShapeSeries>();
+    }
     ~FRun() override
     {
         if(Capture.IsValid()) UGameViewportClient::OnScreenshotCaptured().Remove(Capture);
@@ -210,8 +239,11 @@ public:
                 const double Movement=FMath::Min(Swing[0],Swing[1]);
                 UE_LOG(LogTemp,Display,TEXT("ROOK_JOG map=%s run=%d footCM=%.1f"),*S->Layout,Pass,Movement);
                 if(Movement<10) return Fail(TEXT("missing jog pose movement"));
-                if(++Pass==16){
-                    if(Failures) Test.AddError(FString::Printf(TEXT("%d failed ROOK_ARENA comparisons"),Failures));
+                if(++Pass==2*PerPreset()){
+                    if(Failures) Test.AddError(FString::Printf(TEXT("%d failed %s comparisons"),Failures,
+                        Shapes?TEXT("ROOK_SHAPE"):TEXT("ROOK_ARENA")));
+                    else if(Shapes && FParse::Param(FCommandLine::Get(),TEXT("RookReel")) && !Shapes->Save())
+                        return Fail(TEXT("unable to write local preview"));
                     return true;
                 }
                 Sample=0;
@@ -221,8 +253,13 @@ public:
         if(Frame==-24 && !Dress()) return Fail(TEXT("Rook mesh or jog fallback"));
         Advance();
         if(Frame!=Samples[Sample]){ ++Frame; return false; }
-        for(int32 Lane=0;Lane<2;++Lane)
-            if(!Current[Lane].Project(*PC,*Bodies[Lane].Get())) return Fail(TEXT("chest projection out of bounds"));
+        for(int32 Lane=0;Lane<2;++Lane){
+            if(Shapes){
+                using EPanel=ArenaCrest::EPanel;
+                const EPanel Panel=Angle()==0?EPanel::Chest:Angle()==1?EPanel::Back:Pass<6?EPanel::Left:EPanel::Right;
+                if(!Shapes->Patch[Lane].Project(*PC,*Bodies[Lane].Get(),Panel)) return Fail(TEXT("crest projection lost"));
+            }else if(!Current[Lane].Project(*PC,*Bodies[Lane].Get())) return Fail(TEXT("chest projection out of bounds"));
+        }
         if(FScreenshotRequest::IsScreenshotRequested()) return Fail(TEXT("unexpected screenshot request"));
         Pending=true;
         FScreenshotRequest::RequestScreenshot(false);
