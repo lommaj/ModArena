@@ -31,6 +31,29 @@ The first two clients filled the Docker room. A third was refused at capacity. I
 .\Tools\TestPairedReports.ps1 -PackageRoot 'D:\MA\ArenaPackages\Shipping\20261216-183359' -Snapshot Roster101 -ImageTag qa-roster101 -RequireBindings -RequireLifecycle -Runs '20261216-184543-32972'
 ```
 
+### Complete Roster101 matrix
+
+All 11 packaged rooms passed on December 16. Both clients won once in each scenario, with an intervening return vote and a subsequent return to solo. Each solo journey recorded a bot point. The aggregate audit covered 652 server events and 5,064 socket samples, with no matching Windows firewall events. Each entry in the final column refers to a local folder under `Saved/ShippingRoom`.
+
+| Mode | Arena | Wins in ms | Solo bot score in ms | Events | Samples | Run |
+| --- | --- | ---: | ---: | ---: | ---: | --- |
+| DM | Foundry | 3678 / 3444 | 1732 | 59 | 571 | 20261216-184543-32972 |
+| SALTRUN | Saltworks | 73729 / 74366 | 1887 | 142 | 723 | 20261216-185215-47272 |
+| TDM | Foundry | 4147 / 3712 | 2569 | 61 | 478 | 20261216-185711-47272 |
+| CTF | Foundry | 8193 / 13479 | 1889 | 46 | 372 | 20261216-190004-47272 |
+| INSTAGIB | Foundry | 2909 / 3480 | 2337 | 42 | 390 | 20261216-190245-47272 |
+| FREEZE | Foundry | 3681 / 3879 | 1729 | 46 | 375 | 20261216-190517-47272 |
+| INSTAFREEZE | Foundry | 3144 / 3513 | 2150 | 42 | 361 | 20261216-190746-47272 |
+| SURGE | Conduit | 3646 / 3980 | 2335 | 46 | 351 | 20261216-191011-47272 |
+| RELAY | Sunlock | 32364 / 31730 | 2322 | 52 | 511 | 20261216-191244-47272 |
+| RELAY | Cableworks | 31972 / 32047 | 2150 | 52 | 507 | 20261216-191611-47272 |
+| CIRCUIT | Foundry | 3881 / 4549 | 2338 | 64 | 425 | 20261216-191942-47272 |
+
+```powershell
+$ids='20261216-184543-32972','20261216-185215-47272','20261216-185711-47272','20261216-190004-47272','20261216-190245-47272','20261216-190517-47272','20261216-190746-47272','20261216-191011-47272','20261216-191244-47272','20261216-191611-47272','20261216-191942-47272'
+.\Tools\TestPairedReports.ps1 -PackageRoot 'D:\MA\ArenaPackages\Shipping\20261216-183359' -Snapshot Roster101 -ImageTag qa-roster101 -RequireBindings -RequireLifecycle -FullMatrix -Runs $ids
+```
+
 ## Rivals
 
 The Windows package `20261216-181320` matched the Linux Development server across 515 inputs. Both test installations matched the 37 archived files. The Windows executable digest is `2E76BFC9899FEE803EFC8CCF4D31427202ED5F5E09BA88F41A4347F47677966D`. The Linux server digest `0BC37EC0AFCFAD30B688C6FB35793C616D548AE2F9D83D30E5C1353F6D874780` matched across the build, archive and image. The Linux cook processed 832 packages with zero reported warnings or errors. The Docker image `qa-rivals` is `sha256:65d8d3a92dc9479d5059f2b238816adb7e1bb6127f6f21b3c39c53da08f0ea70`. It ran as user 19001. All 14 offline checks passed plus the additional reviewed CrestDuel mount and catalog label checks.
