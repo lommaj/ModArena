@@ -35,7 +35,7 @@ bool FArenaStableMotionTest::RunTest(const FString&)
             return P.Body.Equals(Ready.Body,1.e-6) && P.Ring.Equals(Ready.Ring,1.e-6) && P.Core.Equals(Ready.Core,1.e-6);
         };
         if(!TestTrue(TEXT("first update mounted without entrance"),Ready.Body.GetLocation().Equals(
-            ArenaView::MountPivot+FVector(0,0,-13.7)*Fit,1.e-6) && Ready.Core.GetScale3D().Equals(FVector::OneVector))) return false;
+            ArenaView::MountPivot+FVector(0,0,-12.25)*Fit,1.e-6) && Ready.Core.GetScale3D().Equals(FVector::OneVector))) return false;
         for(int32 I=0;I<Rate*2;++I){
             const float Z=I<Rate/2?670.f:I<Rate?-840.f:0.f;
             // Include a fresh equipment selection halfway through each sweep.
@@ -71,7 +71,7 @@ struct FMount
     TMap<UPrimitiveComponent*,FTransform> Parts;
     bool Inspect(AArenaRunner& Pawn,bool Shown,bool Remember=false,bool ExpectMotion=false)
     {
-        int32 Count=0,Shells=0;
+        int32 Count=0,Shells=0,Gloves=0;
         bool Moved=false;
         TInlineComponentArray<UPrimitiveComponent*> All(&Pawn);
         for(auto* Part:All){
@@ -82,6 +82,7 @@ struct FMount
                 if(!Shell->GetStaticMesh() || Shell->GetStaticMesh()->GetName()!=TEXT("SM_Pulse")) return false;
                 ++Shells;
             }
+            if(Part->ComponentHasTag(TEXT("ArenaGrip")) && !Part->bHiddenInGame) ++Gloves;
             const auto& Current=Part->GetRelativeTransform();
             if(Remember) Parts.Add(Part,Current);
             const auto* Reference=Parts.Find(Part);
@@ -89,7 +90,7 @@ struct FMount
             if(!Current.Equals(*Reference,1.e-5)) Moved=true;
             ++Count;
         }
-        return Count==4 && Shells==1 && Moved==ExpectMotion;
+        return Count==5 && Shells==1 && Gloves==1 && Moved==ExpectMotion;
     }
 };
 

@@ -64,6 +64,14 @@ static bool Camera(const FArenaViewModel& Model,AArenaRunner* Hero,const ArenaCa
     if(!Safe(Body) || !Safe(Shell) || Body->GetAttachParent()!=Hero->Eyes || Shell->GetAttachParent()!=Body ||
         !Body->bOnlyOwnerSee || !Shell->bOnlyOwnerSee || Body->ComponentHasTag(TEXT("ArenaCollectorFallback"))!=Missing ||
         !Geometry(Model.Ring.Get()) || !Geometry(Model.Core.Get()) || Model.Form!=Row.Form) return false;
+    auto* Glove=Model.Grip.Get();
+    if(!IsValid(Glove) || !Glove->IsRegistered() || Glove->IsVisible()==Missing ||
+       Glove->GetCollisionEnabled()!=ECollisionEnabled::NoCollision || Glove->GetGenerateOverlapEvents() ||
+       !Glove->bOnlyOwnerSee || bool(Glove->bHiddenInGame)!=Missing ||
+       Glove->GetAttachParent()!=Body || !Glove->GetRelativeTransform().Equals(FTransform::Identity) ||
+       !Glove->GetSkinnedAsset() || Glove->GetSkinnedAsset()->GetName()!=TEXT("SK_Glove_R") ||
+       Glove->GetNumMaterials()!=7 || Glove->GetBoneIndex(TEXT("index_03"))==INDEX_NONE ||
+       !Model.ClosedIndex.GetLocation().Equals(FVector(5.,4.87,-12.54),.05)) return false;
     if(Missing) return !Shell->GetStaticMesh() && !Model.Trim.IsValid() && Geometry(Body);
     return Model.Trim.IsValid() && !Body->GetNumSections() && Exact(Shell,Row);
 }
@@ -152,6 +160,20 @@ bool FArenaCollectorProof::RunTest(const FString&)
         Check(Copy,true,true,true);
         Check(Wave,false,true,false);
         Check(ArenaCatalog::Base[1],true,false,false);
+    }
+    if(auto* Glove=Sample.Grip.Get()){
+        auto Tip=[&](float Flash,bool Stable,bool Reduced){
+            Sample.UpdateGrip(Flash,Stable,Reduced);
+            return Glove->GetBoneTransformByName(TEXT("index_03"),EBoneSpaces::ComponentSpace).GetLocation();
+        };
+        const auto Closed=Tip(.085f,false,false);
+        const auto Relaxed=Tip(0,false,false);
+        const auto Reduced=Tip(0,false,true);
+        TestTrue(TEXT("index motion follows action"),Closed.Equals(FVector(5.62,.78,-12.52),.05) &&
+            Relaxed.X>Closed.X+.1 && Reduced.X>Closed.X && Reduced.X<Relaxed.X);
+        TestTrue(TEXT("stable grip and repeatable motion"),Tip(0,true,false).Equals(Closed,.001) &&
+            Tip(0,false,false).Equals(Relaxed,.001) && Tip(.085f,false,false).Equals(Closed,.001));
+        Glove->DestroyComponent();
     }
     if(Sample.Collector.IsValid()) Sample.Collector->DestroyComponent();
     if(Sample.Core.IsValid()) Sample.Core->DestroyComponent();

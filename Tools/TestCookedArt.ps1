@@ -11,10 +11,11 @@ param(
     [switch]$CircuitFix,
     [switch]$FallRooms,
     [switch]$SaltSix,
-    [switch]$RelayFour
+    [switch]$RelayFour,
+    [switch]$Finishes
 )
 $ErrorActionPreference='Stop'
-$snapshots=@{CrestRooms=$CrestRooms;GearRooms=$GearRooms;EchoRooms=$EchoRooms;CircuitFix=$CircuitFix;FallRooms=$FallRooms;SaltSix=$SaltSix;RelayFour=$RelayFour}
+$snapshots=@{CrestRooms=$CrestRooms;GearRooms=$GearRooms;EchoRooms=$EchoRooms;CircuitFix=$CircuitFix;FallRooms=$FallRooms;SaltSix=$SaltSix;RelayFour=$RelayFour;Finishes=$Finishes}
 $expected=@(& "$PSScriptRoot\TestArtInventory.ps1" -ContentRoot "$PackageRoot\Project\Content" -ListPackages @snapshots)
 $pak="$PackageRoot\Archive\Windows\ModArena\Content\Paks\ModArena-Windows.utoc"
 $exe="$EngineRoot\Engine\Binaries\Win64\UnrealPak.exe"

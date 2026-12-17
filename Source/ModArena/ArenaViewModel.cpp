@@ -8,6 +8,8 @@
 #include "Conversion/SaltRun.h"
 #include "Camera/CameraComponent.h"
 #include "Components/PointLightComponent.h"
+#include "Components/PoseableMeshComponent.h"
+#include "Engine/SkeletalMesh.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
@@ -502,6 +504,22 @@ struct FArenaViewModel
 {
     TWeakObjectPtr<UProceduralMeshComponent> Body,Ring,Core;
     TWeakObjectPtr<UStaticMeshComponent> Collector;
+    TWeakObjectPtr<UPoseableMeshComponent> Grip;
+    FTransform ClosedIndex=FTransform::Identity;
+    float LastRelax=-1;
+
+    void UpdateGrip(float Flash,bool Stable,bool Reduced)
+    {
+        if(!Grip.IsValid() || !Grip->GetSkinnedAsset()) return;
+        // The authored pose closes around the grip. Rest opens the middle
+        // index joint slightly. Never accumulate rotation or move the aim.
+        const float Relax=Stable?0.f:(Reduced?.55f:2.5f)*(1.f-FMath::Clamp(Flash/.085f,0.f,1.f));
+        if(FMath::IsNearlyEqual(Relax,LastRelax)) return;
+        LastRelax=Relax;
+        FTransform Pose=ClosedIndex;
+        Pose.SetRotation(FQuat(FVector::UpVector,FMath::DegreesToRadians(Relax))*ClosedIndex.GetRotation());
+        Grip->SetBoneTransformByName(TEXT("index_02"),Pose,EBoneSpaces::ComponentSpace);
+    }
     TWeakObjectPtr<UMaterialInstanceDynamic> Charge,Trim;
     FLinearColor LightColor=FLinearColor::White;
     static_assert(uint32(ArenaCatalog::EForm::Count)<=64);
@@ -587,6 +605,19 @@ struct FArenaViewModel
             Ring=Make(NewObject<UProceduralMeshComponent>(Hero),Body.Get());
             Core=Make(NewObject<UProceduralMeshComponent>(Hero),Body.Get());
             Collector=Make(NewObject<UStaticMeshComponent>(Hero),Body.Get());
+            constexpr const TCHAR* GripPath=TEXT("/Game/Rigs/Grip/SK_Glove_R");
+            auto* Mesh=FPackageName::DoesPackageExist(GripPath)?LoadObject<USkeletalMesh>(nullptr,GripPath):nullptr;
+            if(Mesh && Mesh->GetRefSkeleton().FindBoneIndex(TEXT("index_02"))!=INDEX_NONE){
+                auto* Glove=NewObject<UPoseableMeshComponent>(Hero);
+                Glove->SetSkinnedAssetAndUpdate(Mesh);
+                Glove->ComponentTags.Add(TEXT("ArenaGrip"));
+                Grip=Make(Glove,Body.Get());
+                const auto& Rig=Mesh->GetRefSkeleton();
+                for(int32 I=Rig.FindBoneIndex(TEXT("index_02"));I!=INDEX_NONE;I=Rig.GetParentIndex(I))
+                    ClosedIndex*=Rig.GetRefBonePose()[I];
+            }else{
+                UE_LOG(LogTemp,Warning,TEXT("GRIP unavailable %s"),GripPath);
+            }
             Hero->Eyes->SetEnableFirstPersonFieldOfView(true);
             Hero->Eyes->SetFirstPersonFieldOfView(76.f);
             Hero->Eyes->SetEnableFirstPersonScale(true);
@@ -595,9 +626,11 @@ struct FArenaViewModel
         // Body remains the shared transform and visibility parent. Removing the
         // inactive geometry keeps the previous form hidden after any menu closes.
         if(EquipCollector(Entry)){
+            if(Grip.IsValid()) Grip->SetHiddenInGame(false);
             Body->ComponentTags.Remove(TEXT("ArenaCollectorFallback"));
             Body->ClearAllMeshSections();
         }else{
+            if(Grip.IsValid()) Grip->SetHiddenInGame(true);
             Body->ComponentTags.AddUnique(TEXT("ArenaCollectorFallback"));
             FShape Shell;
             Shell.Cradle(Form);
@@ -627,7 +660,7 @@ ArenaView::FViewPose ArenaView::FViewMotion::Advance(float Dt,double Fit,float Y
         LastYaw=Yaw;
         Reveal=1;
         return {
-            FTransform(FRotator(12,-15,-13),MountPivot+FVector(0,0,-13.7)*Fit,FVector(Fit)),
+            FTransform(FRotator(12,-15,-24),MountPivot+FVector(0,0,-12.25)*Fit,FVector(Fit)),
             FRotator(0,21,0),
             FTransform(FRotator(0,0,12),FVector::ZeroVector),
             ReadyGlow+.52f*Pulse+.22f*FeedbackGlow
@@ -648,9 +681,9 @@ ArenaView::FViewPose ArenaView::FViewMotion::Advance(float Dt,double Fit,float Y
     const float Rise=FMath::Square(1-Reveal);
     const float Lateral=Motion*(.43f*Sway-.74f*Turn);
     const float Vertical=Motion*(.19f*Float+.29f*Bob-.82f*Air+.4f*Pulse-1.35f*Hurt);
-    const FVector Place=MountPivot+FVector(0,Lateral,-13.7+Vertical-11*Rise)*Fit;
+    const FVector Place=MountPivot+FVector(0,Lateral,-12.25+Vertical-11*Rise)*Fit;
     const FRotator Attitude(12+Motion*Air*3,-15+Motion*Turn*4,
-                            -13+Motion*(1.9f*Sway+4.2f*Turn+Pulse*4)+Rise*17);
+                            -24+Motion*(1.9f*Sway+4.2f*Turn+Pulse*4)+Rise*17);
     Spin=FMath::Fmod(Spin+Dt*(11+Motion*(Run*9+Pulse*545+FeedbackGlow*180)),360.f);
     const float Size=1.f+Motion*(.11f*Pulse+.04f*FeedbackGlow)-.13f*(1-Refill);
     return {
@@ -705,6 +738,7 @@ void AArenaRunner::UpdateViewModel(const AArenaState* State,float Dt)
     const auto Pose=Model.Motion.Advance(Dt,Fit,GetControlRotation().Yaw,Speed,float(V.Z),
         GetCharacterMovement()->IsMovingOnGround(),Viewer->bStableView,Viewer->bReduced || Viewer->EffectsPreset==0,
         Flash,Confirm,Hurt,State->Rules.IntervalsMS.IsEmpty()?NextPulse:NextPulse*.67f/LocalPulsePeriod);
+    Model.UpdateGrip(Flash,Viewer->bStableView,Viewer->bReduced || Viewer->EffectsPreset==0);
     Model.Body->SetRelativeTransform(Pose.Body);
     Model.Ring->SetRelativeRotation(Pose.Ring);
     Model.Core->SetRelativeTransform(Pose.Core);

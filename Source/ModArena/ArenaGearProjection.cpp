@@ -5,6 +5,8 @@
 #include "ArenaViewFit.h"
 #include "Camera/CameraComponent.h"
 #include "Components/StaticMeshComponent.h"
+#include "Components/PoseableMeshComponent.h"
+#include "Rendering/SkeletalMeshRenderData.h"
 #include "Engine/Engine.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
@@ -186,6 +188,14 @@ bool FArenaGearProjection::RunTest(const FString&)
     if(!Shell || !Shell->GetStaticMesh() || !Shell->GetRelativeTransform().Equals(FTransform::Identity)){
         AddError(TEXT("Missing or displaced mounted collector"));return false;
     }
+    auto* Glove=Hero->FindComponentByClass<UPoseableMeshComponent>();
+    if(!Glove || Glove->GetAttachParent()!=Shell->GetAttachParent() || !Glove->IsVisible() ||
+       !Glove->GetRelativeTransform().Equals(FTransform::Identity) || !Glove->GetSkeletalMeshRenderData() ||
+       Glove->GetSkeletalMeshRenderData()->LODRenderData.IsEmpty()){
+        AddError(TEXT("Missing or displaced glove"));return false;
+    }
+    const auto& Points=Glove->GetSkeletalMeshRenderData()->LODRenderData[0].StaticVertexBuffers.PositionVertexBuffer;
+    if(!Points.GetVertexData() || Points.GetNumVertices()<1000){AddError(TEXT("Missing glove geometry"));return false;}
     FMinimalViewInfo Camera;
     Hero->CalcCamera(0,Camera);
     if(!TestTrue(TEXT("Independent first-person projection"),Camera.bUseFirstPersonParameters &&
@@ -228,6 +238,8 @@ bool FArenaGearProjection::RunTest(const FString&)
         const double Ratio=double(Size.X)/Size.Y,Fit=ArenaView::ViewFit(Ratio,MaintainX);
         FMargins Stats;
         int32 CoreFailures=0,ShellFailures=0;
+        int32 MinGlove=MAX_int32;
+        double GripDepth=DBL_MAX;
         for(float Fov:{80.f,106.f,125.f}){
             const FMatrix Projection=Lens(Camera,Axis,Size,Fov);
             for(const FPose& Pose:Poses){
@@ -237,6 +249,16 @@ bool FArenaGearProjection::RunTest(const FString&)
                 const double Scale=Fit/Pose.Body.GetScale3D().X;
                 const FVector Offset=Pivot+(Pose.Body.GetLocation()-Pivot)*Scale;
                 const FMatrix Clip=FTransform(Pose.Body.GetRotation(),Offset,FVector(Fit)).ToMatrixWithScale()*Projection;
+                int32 Inside=0;
+                for(uint32 J=0;J<Points.GetNumVertices();++J){
+                    const auto V=Clip.TransformFVector4(FVector4(FVector(Points.VertexPosition(J)),1.));
+                    GripDepth=FMath::Min(GripDepth,V.W);
+                    if(V.ContainsNaN() || V.W<=0 || V.Y>-.12*V.W){
+                        AddError(TEXT("Glove crosses aiming area"));return false;
+                    }
+                    if(V.Y>=-V.W && FMath::Abs(V.X)<=V.W) ++Inside;
+                }
+                MinGlove=FMath::Min(MinGlove,Inside);
                 if(!CoreFits(Clip,Ratio,Near) && ++CoreFailures==1)
                     AddError(FString::Printf(TEXT("Core outside usable area %dx%d %.0f %s"),Size.X,Size.Y,Fov,*Pose.Name));
                 for(const auto* Mesh:Meshes){
@@ -246,6 +268,9 @@ bool FArenaGearProjection::RunTest(const FString&)
             }
         }
         Total+=Stats.Cases;
+        UE_LOG(LogTemp,Display,TEXT("GRIP_PROJECTION viewport=%dx%d depth=%.2f near=%.2f inFrame=%d/%u"),
+            Size.X,Size.Y,GripDepth,Near,MinGlove,Points.GetNumVertices());
+        if(GripDepth<=Near || MinGlove<100) AddError(TEXT("Grip clipped or offscreen"));
         UE_LOG(LogTemp,Display,TEXT("GEAR_PROJECTION viewport=%dx%d fit=%.3f depth=%.2f visible=%.3f right=%.3f coreFailures=%d shellFailures=%d cases=%d"),
             Size.X,Size.Y,Fit,Stats.Nearest,Stats.Visible,Stats.Right,CoreFailures,ShellFailures,Stats.Cases);
     }

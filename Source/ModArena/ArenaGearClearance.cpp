@@ -7,6 +7,8 @@
 #include "Camera/PlayerCameraManager.h"
 #include "Components/DirectionalLightComponent.h"
 #include "Components/PointLightComponent.h"
+#include "Components/PoseableMeshComponent.h"
+#include "Rendering/SkeletalMeshRenderData.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/Engine.h"
 #include "Engine/GameViewportClient.h"
@@ -264,7 +266,7 @@ class FRun final : public IAutomationLatentCommand
         const bool CheckEdges=Motion && Shown;
         if(Motion && !View.Rotation.Equals(FRotator(0,Site().Yaw,0),.01)) return TEXT("aim changed");
         if(CheckEdges && !Edge.Open(PC)) return TEXT("viewport projection");
-        int32 Shells=0,Surfaces=0,Fill=0,Parts=0;
+        int32 Shells=0,Surfaces=0,Fill=0,Parts=0,Gloves=0;
         auto Vertex=[&](const FTransform& Transform,const FVector& V){
             const FVector Q=View.TransformWorldToFirstPerson(Transform.TransformPosition(V),false)-Origin;
             const double Depth=Q.Dot(Front);
@@ -318,6 +320,20 @@ class FRun final : public IAutomationLatentCommand
                     if(Motion) Pixels.Shift=(At-Pixels.Origin).Size();
                 }
                 if(Motion && Shot()==FReadback::Recovery && !At.Equals(Pixels.Center,.01)) return TEXT("recovery changed pose");
+            }else if(auto* Glove=Cast<UPoseableMeshComponent>(Part)){
+                const auto* Data=Glove->GetSkeletalMeshRenderData();
+                if(!Glove->ComponentHasTag(TEXT("ArenaGrip")) || Glove->bHiddenInGame ||
+                   !Data || Data->LODRenderData.IsEmpty()) return TEXT("missing grip");
+                ++Gloves;
+                const auto& LOD=Data->LODRenderData[0];
+                const auto& Points=LOD.StaticVertexBuffers.PositionVertexBuffer;
+                if(!Points.GetVertexData() || !Points.GetNumVertices()) return TEXT("missing glove vertices");
+                for(uint32 I=0;I<Points.GetNumVertices();++I) Vertex(Transform,FVector(Points.VertexPosition(I)));
+                if(CheckEdges){
+                    TArray<uint32> Triangles;
+                    LOD.MultiSizeIndexContainer.GetIndexBuffer(Triangles);
+                    if(!Edge.Measure(Triangles,Pixels.Right)) return TEXT("bad glove indices");
+                }
             }else if(auto* Procedural=Cast<UProceduralMeshComponent>(Part)){
                 bool Populated=false;
                 for(int32 I=0;I<Procedural->GetNumSections();++I){
@@ -330,7 +346,7 @@ class FRun final : public IAutomationLatentCommand
                 if(Populated) ++Surfaces;
             }
         }
-        if(Parts!=4 || Shells!=1 || Surfaces!=2 || Fill!=1) return TEXT("incomplete model");
+        if(Parts!=5 || Gloves!=1 || Shells!=1 || Surfaces!=2 || Fill!=1) return TEXT("incomplete model");
         if(Pixels.Near<=0 || Pixels.Gap<=0) return TEXT("plane intersection");
         return nullptr;
     }

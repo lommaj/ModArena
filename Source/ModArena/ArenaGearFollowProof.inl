@@ -31,7 +31,7 @@ struct FJourney
     // and right-hand collector. A hidden shell alone cannot pass cleanup.
     bool Optics(AArenaRunner& P,bool Visible,bool Remember)
     {
-        int32 Parts=0,Lights=0;
+        int32 Parts=0,Lights=0,Gloves=0;
         TInlineComponentArray<USceneComponent*> All(&P);
         for(auto* C:All){
             // CameraComponent attaches editor-only preview geometry to every pawn.
@@ -51,13 +51,14 @@ struct FJourney
                     const auto& Pose=Mesh->GetRelativeTransform();
                     if(Stable==0){ FirstPose=Pose; MotionSeen=false; }
                     else MotionSeen|=!FirstPose.Equals(Pose,.00001);
-                    if(Role==1 && (MotionSeen || !Pose.Rotator().Equals(FRotator(12,-15,-13),.01f))) return false;
+                    if(Role==1 && (MotionSeen || !Pose.Rotator().Equals(FRotator(12,-15,-24),.01f))) return false;
                 }
+                if(Mesh->ComponentHasTag(TEXT("ArenaGrip")) && !Mesh->bHiddenInGame) ++Gloves;
                 ++Parts;
             }
         }
         if(!Role) return !Parts && !Lights;
-        return (Parts==4 && Lights==int32(P.IsLocallyControlled())) || (!Visible && !Parts && !Lights);
+        return (Parts==5 && Gloves==1 && Lights==int32(P.IsLocallyControlled())) || (!Visible && !Parts && !Lights);
     }
 
     void Tick(AArenaState& S,float Dt,TFunctionRef<bool(AArenaRunner*,int32,bool)> Hand)
