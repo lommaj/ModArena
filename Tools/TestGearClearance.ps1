@@ -4,12 +4,13 @@
 [CmdletBinding()]
 param(
     [ValidateNotNullOrEmpty()][ValidateSet('PumpHouse','Spillway')][string[]]$Maps=@('PumpHouse','Spillway'),
-    [ValidateNotNullOrEmpty()][ValidateSet(960,1280)][int[]]$Widths=@(960,1280),
+    [ValidateNotNullOrEmpty()][ValidateSet(720,960,1280,1920)][int[]]$Widths=@(960,1280),
     [string]$EngineRoot="$HOME\Epic Games\UE_5.9",
-    [ValidateRange(30,600)][int]$WallSeconds=180,
+    [ValidateRange(30,1200)][int]$WallSeconds=180,
     [ValidatePattern('^[0-9]{8}-[0-9]{6}-[0-9]+\z')][string]$ReviewRun,
     [Alias('Item')][ValidateNotNullOrEmpty()]
-    [ValidateSet('All','Pulse','Tide','Nova','Flux','Comet','Vortex','Arc','Prism','Eclipse')][string[]]$Items
+    [ValidateSet('All','Pulse','Tide','Nova','Flux','Comet','Vortex','Arc','Prism','Eclipse')][string[]]$Items,
+    [switch]$Motion
 )
 Set-StrictMode -Version Latest
 $ErrorActionPreference='Stop'
@@ -19,7 +20,9 @@ $exe="$EngineRoot\Engine\Binaries\Win64\UnrealEditor-Cmd.exe"
 $catalog='Pulse','Tide','Nova','Flux','Comet','Vortex','Arc','Prism','Eclipse'
 $mask=0
 $selected=@()
-if($PSBoundParameters.ContainsKey('Items')){
+if($Motion -and !$PSBoundParameters.ContainsKey('WallSeconds')){$WallSeconds=600}
+if($Motion -and !$PSBoundParameters.ContainsKey('Items')){$Items=@('All')}
+if($Motion -or $PSBoundParameters.ContainsKey('Items')){
     if('All' -in $Items -and $Items.Count -gt 1){throw 'Use All alone or select individual items'}
     foreach($name in $catalog){
         if('All' -in $Items -or $name -in $Items){
@@ -60,6 +63,7 @@ function Invoke-Clearance([string]$Map,[int]$Width,[string]$Dir){
         $launch.ArgumentList.Add($option)
     }
     if($mask){$launch.ArgumentList.Add("-ClearanceMask=$mask")}
+    if($Motion){$launch.ArgumentList.Add('-ClearanceMotion')}
     $proc=[Diagnostics.Process]::Start($launch)
     try{
         $proc.BeginOutputReadLine()
@@ -80,6 +84,7 @@ function Confirm-Clearance([string]$Map,[int]$Width,[string]$Log){
         if($option -cnotin $command.Split(' ')){throw "Missing $option in $Log"}
     }
     $masks=@($command.Split(' ') | Where-Object {$_ -like '-ClearanceMask=*'})
+    if([bool]$Motion -ne ('-ClearanceMotion' -cin $command.Split(' '))){throw "Wrong -Motion selection in $Log"}
     if(($mask -and ($masks.Count -ne 1 -or $masks[0] -cne "-ClearanceMask=$mask")) -or (!$mask -and $masks.Count)){
         throw "Wrong item selection in $Log. Use the original -Items filter for review."
     }
@@ -95,7 +100,9 @@ function Confirm-Clearance([string]$Map,[int]$Width,[string]$Log){
     $expected=24
     if($mask){
         $expected=4*$selected.Count
+        if($Motion){$expected*=3}
         $pattern+=' slot=([1-9]) item=([A-Z]+)\b'
+        if($Motion){$pattern+=' pose=(sprint|rise|drop|land) shift=(\d+\.\d+) moved=(\d+) right=(\d+\.\d+)\b'}
         foreach($name in $selected){
             if($text -cnotmatch "COLLECTOR equipped SM_$name slots=[1-9]\d*\b"){throw "Missing equipped $name in $Log"}
         }
@@ -104,6 +111,14 @@ function Confirm-Clearance([string]$Map,[int]$Width,[string]$Log){
     if($samples.Count -ne $expected -or [regex]::Matches($text,'GEAR_CLEAR site=').Count -ne $expected){throw "Expected $expected cases in $Log"}
     $sites=if($Map -eq 'PumpHouse'){'shutter','corner'}else{'sun','shade'}
     $poses="$($sites[0])/80/0/0","$($sites[1])/125/0/0","$($sites[0])/125/1/1","$($sites[1])/80/1/1"
+    if($Motion){
+        $poses=foreach($fov in 80,106,125){
+            "$($sites[0])/$fov/0/0"
+            "$($sites[1])/$fov/0/1"
+            "$($sites[0])/$fov/1/0"
+            "$($sites[1])/$fov/1/1"
+        }
+    }
     $seen=@{}
     foreach($sample in $samples){
         $g=$sample.Groups
@@ -122,6 +137,18 @@ function Confirm-Clearance([string]$Map,[int]$Width,[string]$Log){
                 throw "Unexpected slot $slot, label $($g[14].Value) or pose $key in $Log"
             }
             Add-Member -InputObject $row -NotePropertyMembers @{Item=$name; Slot=$slot}
+            if($Motion){
+                $activity=$g[15].Value
+                $shift=[double]$g[16].Value
+                $moved=[int]$g[17].Value
+                $right=[double]$g[18].Value
+                $expectedActivity=@('sprint','rise','drop','land')[[array]::IndexOf($poses,$key)%4]
+                if($activity -cne $expectedActivity -or $shift -lt .5 -or $moved -lt 300 -or
+                    $moved -gt $row.Coverage -or $right -lt 1 -or $right -gt $Width/2){
+                    throw "Invalid gear movement or right edge for $name/$key in $Log"
+                }
+                Add-Member -InputObject $row -NotePropertyMembers @{Pose=$activity;ShiftPx=$shift;Moved=$moved;RightPx=$right}
+            }
             $key="$name/$key"
         }
         if($seen[$key] -or $row.Site -cnotin $sites -or $row.Width -ne $Width -or $row.Fov -notin 80,106,125 -or
@@ -144,4 +171,11 @@ if(!$ReviewRun){$rows | Export-Csv -LiteralPath "$folder\measurements.csv"}
 $near=($rows.NearCM | Measure-Object -Minimum).Minimum
 $gap=($rows.GapCM | Measure-Object -Minimum).Minimum
 $charge=($rows.Charge | Measure-Object -Minimum).Minimum
-"Passed $($rows.Count) cases, $($rows.Count*3) rendered frames. Minimum clearance $near cm at near plane and $gap cm at walls. Minimum $charge charge pixels."
+$photos=if($Motion){4}else{3}
+"Passed $($rows.Count) cases, $($rows.Count*$photos) rendered frames. Minimum clearance $near cm at near plane and $gap cm at walls. Minimum $charge charge pixels."
+if($Motion){
+    $minRight=($rows.RightPx|Measure-Object -Minimum).Minimum
+    $minShift=($rows.ShiftPx|Measure-Object -Minimum).Minimum
+    $minMotion=($rows.Moved|Measure-Object -Minimum).Minimum
+    "Minimum right edge $minRight px, movement $minShift px and $minMotion changed model pixels."
+}

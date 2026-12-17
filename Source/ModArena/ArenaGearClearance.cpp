@@ -10,6 +10,7 @@
 #include "Components/StaticMeshComponent.h"
 #include "Engine/Engine.h"
 #include "Engine/GameViewportClient.h"
+#include "Engine/LocalPlayer.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
 #include "GameFramework/HUD.h"
@@ -17,6 +18,7 @@
 #include "InputKeyEventArgs.h"
 #include "Misc/AutomationTest.h"
 #include "ProceduralMeshComponent.h"
+#include "SceneView.h"
 #include "StaticMeshResources.h"
 #include "UnrealClient.h"
 #include "UObject/Package.h"
@@ -36,11 +38,12 @@ static const FSite Sites[]={
 // endpoints of its normal recharge curve, then ask clean view to hide it.
 struct FReadback
 {
-    TArray<FColor> Shot[3];
+    enum EShot { Ready,Recovery,Clean,Rest,Count };
+    TArray<FColor> Shot[Count];
     int32 W=0,H=0,Pending=INDEX_NONE;
-    FVector2D Center;
-    double Gap=DBL_MAX,Near=DBL_MAX;
-    int32 Coverage=0,Core=0,Charge=0,Reticle=0,Spread=0;
+    FVector2D Center,Origin;
+    double Gap=DBL_MAX,Near=DBL_MAX,Right=DBL_MAX,Shift=0;
+    int32 Coverage=0,Core=0,Charge=0,Reticle=0,Spread=0,Moved=0;
     bool BadSize=false;
 
     void Receive(int32 Width,int32 Height,const TArray<FColor>& Pixels)
@@ -50,9 +53,9 @@ struct FReadback
         else { W=Width;H=Height;Shot[Pending]=Pixels; }
         Pending=INDEX_NONE;
     }
-    bool Compare()
+    bool Compare(bool Motion)
     {
-        if(BadSize || H!=540 || (W!=960 && W!=1280) || Center.X<W*.5+.14*H ||
+        if(BadSize || H!=540 || (W!=720 && W!=960 && W!=1280 && W!=1920) || Center.X<W*.5+.14*H ||
            Center.Y<H*.70 || Center.Y>H*.91) return false;
         auto Diff=[](FColor A,FColor B){
             return FMath::Max3(FMath::Abs(A.R-B.R),FMath::Abs(A.G-B.G),FMath::Abs(A.B-B.B));
@@ -60,9 +63,11 @@ struct FReadback
         int32 Histogram[256]={};
         for(int32 Y=H/2-14;Y<H;++Y) for(int32 X=W/2-14;X<W;++X){
             const int32 I=Y*W+X;
-            const auto A=Shot[0][I],B=Shot[1][I],Background=Shot[2][I];
-            if(FMath::Abs(X-W/2)<=14 && FMath::Abs(Y-H/2)<=14 && Diff(A,Background)>44) ++Reticle;
+            const auto A=Shot[Ready][I],B=Shot[Recovery][I],Background=Shot[Clean][I];
+            if(FMath::Abs(X-W/2)<=14 && FMath::Abs(Y-H/2)<=14 &&
+                (Diff(A,Background)>44 || (Motion && (Diff(B,Background)>44 || Diff(Shot[Rest][I],Background)>44)))) ++Reticle;
             if(FMath::Abs(X-Center.X)>.35*H || FMath::Abs(Y-Center.Y)>.26*H || Diff(A,Background)<30) continue;
+            if(Motion && Diff(A,Shot[Rest][I])>=32) ++Moved;
             ++Coverage;
             ++Histogram[(54*A.R+183*A.G+19*A.B)>>8];
             if(FMath::Square(X-Center.X)+FMath::Square(Y-Center.Y)<FMath::Square(.065*H)){
@@ -76,7 +81,55 @@ struct FReadback
             return 255;
         };
         Spread=Percentile(90)-Percentile(10);
-        return Coverage>=3000 && Core>=480 && Charge>=100 && Spread>=35 && Reticle<=25;
+        return Coverage>=3000 && Core>=480 && Charge>=100 && Spread>=35 && Reticle<=25 &&
+            (!Motion || (Shift>=.5 && Moved>=300 && Right>=1.));
+    }
+};
+
+// The handle can exit through the bottom edge. Clip each crossing edge at
+// the bottom before testing its right margin so an oblique fin cannot escape
+// through the right side between vertices.
+struct FEdgeCheck
+{
+    FMatrix Projection;
+    FIntRect Screen;
+    TArray<FVector2D> Points;
+
+    bool Open(APlayerController& PC)
+    {
+        auto* Local=PC.GetLocalPlayer();
+        FSceneViewProjectionData Data;
+        if(!Local || !Local->ViewportClient || !Local->ViewportClient->Viewport ||
+           !Local->GetProjectionData(Local->ViewportClient->Viewport,Data)) return false;
+        Projection=Data.ComputeViewProjectionMatrix();
+        Screen=Data.GetConstrainedViewRect();
+        return Screen.Min==FIntPoint::ZeroValue && Screen.Height()==540;
+    }
+    void Add(const FVector& Position)
+    {
+        FVector2D Pixel;
+        if(!FSceneView::ProjectWorldToScreen(Position,Screen,Projection,Pixel)) Pixel=FVector2D(Screen.Max.X,0);
+        Points.Add(Pixel);
+    }
+    template<typename Indices>
+    bool Measure(const Indices& Faces,double& Margin)
+    {
+        if(!Faces.Num() || Faces.Num()%3) return false;
+        const double Width=Screen.Width(),Height=Screen.Height();
+        for(const auto& V:Points) if(V.Y<=Height) Margin=FMath::Min(Margin,Width-V.X);
+        for(int32 I=0;I<Faces.Num();I+=3){
+            for(int32 J=0;J<3;++J){
+                const int32 A=Faces[I+J],B=Faces[I+(J+1)%3];
+                if(!Points.IsValidIndex(A) || !Points.IsValidIndex(B)) return false;
+                const auto& P=Points[A];
+                const auto& Q=Points[B];
+                if((P.Y>Height)==(Q.Y>Height)) continue;
+                const double X=FMath::Lerp(P.X,Q.X,(Height-P.Y)/(Q.Y-P.Y));
+                Margin=FMath::Min(Margin,Width-X);
+            }
+        }
+        Points.Reset();
+        return true;
     }
 };
 
@@ -89,14 +142,22 @@ class FRun final : public IAutomationLatentCommand
     int32 Case=0,Phase=0,Wait=0,PickFrames=0,Failures=0;
     TArray<uint8> Slots;
     FKey Held;
-    bool Outside=false;
-    // No mask = the original exhaustive Pulse run. Explicit batches pair
-    // both FOV endpoints with both sites and both visual presets per item.
+    bool Outside=false,Motion=false;
+    // Keep the original Pulse and four-sample static batches intact.
+    // Motion cycles all four activities at each of the three world FOVs.
+    int32 CasesPerSlot() const {return Motion?12:4;}
     int32 Pose() const {
         constexpr int32 Selected[]={0,8,17,21};
+        constexpr int32 Moving[]={0,9,12,21};
+        if(Motion) return Moving[Case%4]+(Case%CasesPerSlot())/4;
         return Slots.IsEmpty()?Case:Selected[Case%4];
     }
-    uint8 Slot() const {return Slots.IsEmpty()?0:Slots[Case/4];}
+    int32 Shot() const {return Motion?(Phase+3)%4:Phase;}
+    const TCHAR* Activity() const {
+        constexpr const TCHAR* Names[]={TEXT("sprint"),TEXT("rise"),TEXT("drop"),TEXT("land")};
+        return Names[Case%4];
+    }
+    uint8 Slot() const {return Slots.IsEmpty()?0:Slots[Case/CasesPerSlot()];}
     const FSite& Site() const {return Sites[(Outside?2:0)+(Pose()/6)%2];}
     int32 Fov() const {constexpr int32 Fovs[]={80,106,125};return Fovs[Pose()%3];}
     bool Reduced() const {return (Pose()/3)%2!=0;}
@@ -136,6 +197,42 @@ class FRun final : public IAutomationLatentCommand
         Key(Held,true);
     }
 
+    // Play real first-person motion at a fixed step. Only the presenter sees
+    // the synthetic movement inputs. Restore every input before the next world
+    // tick, keeping the camera and geometry identical across the four frames.
+    bool Drive(AArenaRunner& P,APlayerController& PC,AArenaState& S)
+    {
+        const auto Aim=PC.GetControlRotation();
+        const auto Eye=P.Eyes->GetRelativeTransform();
+        auto* Move=P.GetCharacterMovement();
+        TGuardValue<FVector> Velocity(Move->Velocity,FVector::ZeroVector);
+        TGuardValue<TEnumAsByte<EMovementMode>> Mode(Move->MovementMode,MOVE_Walking);
+        TGuardValue<float> Flash(P.Flash,0),Confirm(P.Confirm,0),Hurt(P.Hurt,0);
+        TGuardValue<bool> Stable(P.bStableView,false);
+        constexpr float Dt=1.f/60.f;
+        if(Shot()==FReadback::Rest){
+            // Clear accumulated selection, spin, stride and turn state.
+            P.bStableView=true;
+            P.UpdateViewModel(&S,0);
+            P.bStableView=false;
+            for(int32 I=0;I<36;++I) P.UpdateViewModel(&S,Dt);
+        }else if(Shot()==FReadback::Ready){
+            const int32 Kind=Case%4;
+            const int32 Steps=Kind==0?14:22;
+            const float Pan=(Kind==0 || Kind==3?-425.f:425.f)*Dt;
+            for(int32 I=0;I<Steps;++I){
+                const bool Airborne=Kind==1 || Kind==2 || (Kind==3 && I<Steps-4);
+                Move->MovementMode=Airborne?MOVE_Falling:MOVE_Walking;
+                Move->Velocity=FVector(0,1.3*S.Rules.Speed,Airborne?(Kind==1?670.:-850.):0.);
+                const auto Requested=Aim+FRotator(0,(I+1-Steps)*Pan,0);
+                PC.SetControlRotation(Requested);
+                P.UpdateViewModel(&S,Dt);
+                if(!PC.GetControlRotation().Equals(Requested,.001)) return false;
+            }
+        }else P.UpdateViewModel(&S,0);
+        return PC.GetControlRotation().Equals(Aim,.001) && Eye.Equals(P.Eyes->GetRelativeTransform(),.001);
+    }
+
     const TCHAR* Check(AArenaRunner& P,APlayerController& PC,AArenaState& S)
     {
         if(!PC.PlayerCameraManager || PC.GetViewTarget()!=&P) return TEXT("camera target");
@@ -162,13 +259,18 @@ class FRun final : public IAutomationLatentCommand
             if(!Light || !Light->CastShadows || Light->Intensity<=0 ||
                (Distance(-Light->GetForwardVector())==DBL_MAX)!=Sun) return TEXT("unexpected sun occlusion");
         }
-        const bool Shown=Phase!=2;
+        const bool Shown=Shot()!=FReadback::Clean;
+        FEdgeCheck Edge;
+        const bool CheckEdges=Motion && Shown;
+        if(Motion && !View.Rotation.Equals(FRotator(0,Site().Yaw,0),.01)) return TEXT("aim changed");
+        if(CheckEdges && !Edge.Open(PC)) return TEXT("viewport projection");
         int32 Shells=0,Surfaces=0,Fill=0,Parts=0;
         auto Vertex=[&](const FTransform& Transform,const FVector& V){
             const FVector Q=View.TransformWorldToFirstPerson(Transform.TransformPosition(V),false)-Origin;
             const double Depth=Q.Dot(Front);
             Pixels.Near=FMath::Min(Pixels.Near,Depth-View.GetFinalPerspectiveNearClipPlane());
             Pixels.Gap=FMath::Min(Pixels.Gap,FMath::Min3(Wall-Depth,Right-Q.Dot(Side),Ceiling-Q.Z));
+            if(CheckEdges) Edge.Add(Q+Origin);
         };
         TInlineComponentArray<USceneComponent*> All(&P);
         for(auto* C:All){
@@ -202,17 +304,27 @@ class FRun final : public IAutomationLatentCommand
                    Shell->GetMaterialIndex(TEXT("Ion"))==INDEX_NONE || !Mesh->GetRenderData() ||
                    Mesh->GetRenderData()->LODResources.IsEmpty()) return TEXT("missing or incorrect collector shell");
                 ++Shells;
-                const auto& Positions=Mesh->GetRenderData()->LODResources[0].VertexBuffers.PositionVertexBuffer;
+                const auto& LOD=Mesh->GetRenderData()->LODResources[0];
+                const auto& Positions=LOD.VertexBuffers.PositionVertexBuffer;
                 if(!Positions.GetVertexData() || !Positions.GetNumVertices()) return TEXT("missing shell vertices");
                 for(uint32 I=0;I<Positions.GetNumVertices();++I) Vertex(Transform,FVector(Positions.VertexPosition(I)));
+                if(CheckEdges && !Edge.Measure(LOD.IndexBuffer.GetArrayView(),Pixels.Right)) return TEXT("bad shell indices");
                 const auto Pivot=View.TransformWorldToFirstPerson(Transform.GetLocation(),false);
-                if(!PC.ProjectWorldLocationToScreen(Pivot,Pixels.Center)) return TEXT("unprojectable core");
+                FVector2D At;
+                if(!PC.ProjectWorldLocationToScreen(Pivot,At)) return TEXT("unprojectable core");
+                if(Shot()==FReadback::Rest) Pixels.Origin=At;
+                if(Shot()==FReadback::Ready){
+                    Pixels.Center=At;
+                    if(Motion) Pixels.Shift=(At-Pixels.Origin).Size();
+                }
+                if(Motion && Shot()==FReadback::Recovery && !At.Equals(Pixels.Center,.01)) return TEXT("recovery changed pose");
             }else if(auto* Procedural=Cast<UProceduralMeshComponent>(Part)){
                 bool Populated=false;
                 for(int32 I=0;I<Procedural->GetNumSections();++I){
                     const auto* Section=Procedural->GetProcMeshSection(I);
                     if(!Section || !Section->bSectionVisible || Section->ProcIndexBuffer.IsEmpty()) continue;
                     for(const auto& V:Section->ProcVertexBuffer) Vertex(Transform,V.Position);
+                    if(CheckEdges && !Edge.Measure(Section->ProcIndexBuffer,Pixels.Right)) return TEXT("bad core indices");
                     Populated=true;
                 }
                 if(Populated) ++Surfaces;
@@ -224,7 +336,7 @@ class FRun final : public IAutomationLatentCommand
     }
 
 public:
-    FRun(FAutomationTestBase& InTest,AArenaRunner& P,bool Outdoor,int32 Mask):Test(InTest),Subject(&P),Outside(Outdoor){
+    FRun(FAutomationTestBase& InTest,AArenaRunner& P,bool Outdoor,int32 Mask,bool Moving):Test(InTest),Subject(&P),Outside(Outdoor),Motion(Moving){
         for(uint8 I=0;I<ArenaCatalog::Size;++I) if(Mask&(1<<I)) Slots.Add(I);
     }
     ~FRun() override{
@@ -245,18 +357,19 @@ public:
         }
         if(Pixels.Pending!=INDEX_NONE) return false;
         if(Pixels.BadSize) return Fail(TEXT("invalid viewport dimensions"));
-        if(!Pixels.Shot[Phase].IsEmpty()){
-            if(++Phase==3){
-                const bool Pass=Pixels.Compare();
+        if(!Pixels.Shot[Shot()].IsEmpty()){
+            if(++Phase==(Motion?4:3)){
+                const bool Pass=Pixels.Compare(Motion);
                 const FString Item=Slots.IsEmpty()?FString():FString::Printf(TEXT(" slot=%d item=%s"),Slot()+1,ArenaCatalog::Base[Slot()].Label);
-                UE_LOG(LogTemp,Display,TEXT("GEAR_CLEAR site=%s size=%dx%d fov=%d competitive=%d reduced=%d near=%.2f gap=%.2f coverage=%d core=%d charge=%d spread=%d reticle=%d pass=%d%s"),
+                const FString Travel=Motion?FString::Printf(TEXT(" pose=%s shift=%.2f moved=%d right=%.2f"),Activity(),Pixels.Shift,Pixels.Moved,Pixels.Right):FString();
+                UE_LOG(LogTemp,Display,TEXT("GEAR_CLEAR site=%s size=%dx%d fov=%d competitive=%d reduced=%d near=%.2f gap=%.2f coverage=%d core=%d charge=%d spread=%d reticle=%d pass=%d%s%s"),
                     Site().Name,Pixels.W,Pixels.H,Fov(),int32(Competitive()),int32(Reduced()),Pixels.Near,Pixels.Gap,
-                    Pixels.Coverage,Pixels.Core,Pixels.Charge,Pixels.Spread,Pixels.Reticle,int32(Pass),*Item);
+                    Pixels.Coverage,Pixels.Core,Pixels.Charge,Pixels.Spread,Pixels.Reticle,int32(Pass),*Item,*Travel);
                 if(!Pass){
                     if(Slots.IsEmpty()) return Fail(TEXT("surface, recharge or reticle comparison"));
                     ++Failures;
                 }
-                if(++Case==(Slots.IsEmpty()?24:Slots.Num()*4)){
+                if(++Case==(Slots.IsEmpty()?24:Slots.Num()*CasesPerSlot())){
                     if(Failures) Test.AddError(FString::Printf(TEXT("Failed %d rendered gear comparisons. See GEAR_CLEAR pass=0."),Failures));
                     return true;
                 }
@@ -268,7 +381,7 @@ public:
         if(!Slots.IsEmpty()){
             auto* Gear=P->FindComponentByClass<UArenaGear>();
             if(!Gear || !S->Rules.AllowsSlot(Slot())) return Fail(TEXT("unavailable inventory"));
-            if(!Wait && !Phase && Case%4==0){
+            if(!Wait && !Phase && Case%CasesPerSlot()==0){
                 Select(*P,*PC,*S,*Gear);
                 if(PickFrames>=120) return Fail(TEXT("pickup or equipped slot timed out"));
                 if(PickFrames) return false;
@@ -290,14 +403,16 @@ public:
                 PC->SetControlRotation(Facing);
                 P->GetCharacterMovement()->StopMovementImmediately();
             }
-            P->bCleanView=Phase==2;
-            P->NextPulse=Phase==1?.67f:0.f;
-            P->UpdateViewModel(S,Phase==0?.5f:0.f);
+            P->bCleanView=Shot()==FReadback::Clean;
+            P->NextPulse=Shot()==FReadback::Recovery?.67f:0.f;
+            if(Motion){
+                if(!Drive(*P,*PC,*S)) return Fail(TEXT("motion changed aim"));
+            }else P->UpdateViewModel(S,Phase==0?.5f:0.f);
         }
         if(++Wait<(Phase==0?16:8)) return false;
         if(const auto* Reason=Check(*P,*PC,*S)) return Fail(Reason);
         if(FScreenshotRequest::IsScreenshotRequested()) return Fail(TEXT("unexpected screenshot request"));
-        Pixels.Pending=Phase;
+        Pixels.Pending=Shot();
         FScreenshotRequest::RequestScreenshot(false);
         return false;
     }
@@ -331,7 +446,9 @@ bool FArenaGearClearance::RunTest(const FString&)
         AddError(TEXT("Invalid clearance item mask"));
         return false;
     }
-    ADD_LATENT_AUTOMATION_COMMAND(ArenaClearance::FRun(*this,*P,S->Layout=="Spillway",Mask));
+    const bool Motion=FParse::Param(FCommandLine::Get(),TEXT("ClearanceMotion"));
+    if(Motion && !Mask){AddError(TEXT("Motion sweep requires explicit model slots"));return false;}
+    ADD_LATENT_AUTOMATION_COMMAND(ArenaClearance::FRun(*this,*P,S->Layout=="Spillway",Mask,Motion));
     return true;
 }
 #endif
