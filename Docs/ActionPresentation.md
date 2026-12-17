@@ -59,3 +59,16 @@ All rows below used module `0CAC417DD9576D6C521471735AA0179BD55C89B8CB2EA5DDADB9
 | Freeze | PulseDelivery/20261216-214734-48984-FREEZE | Three delayed clients, one moving mark on reduced and three on full, no fixed beam |
 
 In both base runs the eight synthetic sound sources arrived once each on both clients. Each equipment run then passed the nine normal actions, nine cooldown refusals, source-specific sound checks and equipment restoration after death. Maximum coordinate deviation on both clients was 0.05 cm in all three runs.
+
+## Simulated packet loss
+
+On December 16, editor build `8A3C36F3` ran two fresh two-client rooms. Each requested 5% loss and 60 ms lag with 15 ms variance. All three processes in each room logged outbound packet drops during play. These counts include traffic unrelated to action cues.
+
+| Run under Saved/Gear | Dropped packets, server / owner / observer | Delivered paths, owner / observer | Delivered sounds, owner / observer |
+| --- | --- | --- | --- |
+| Base with simultaneous actions, `b1cd7ca4c1a84e63acb43097d2e89121` | 92 / 73 / 70 | 59 / 43 of 59 | 17 / 17 of 17 |
+| Circuit, `6daf7dbd38d2435aa6830f2e18bb1e05` | 98 / 90 / 60 | 10 / 9 of 10 | 8 / 9 of 9 |
+
+The base observer missed one batch of 16 visual paths. In Circuit the observer missed one path and the owner missed the Nexus sound. The logs cannot associate these omissions with individual dropped packets. All received paths agreed with the host within 0.05 cm per coordinate. Both rooms preserved pickup ownership, cooldown refusals, inventory changes, death and respawn.
+
+Run `Tools/TestGear.ps1 -PulseBurst -PulseLoss` and `Tools/TestGear.ps1 -Circuit -PulseLoss` for these conditions. The opt-in audit permits whole missing batches on the unreliable cosmetic streams. It rejects partial batches, duplicate or incorrect deliveries, changed endpoints and incorrect owner routing. The regular checks still require all expected cues. Each run writes `delivery.json` alongside the ordinary gear report.

@@ -3,6 +3,8 @@
 # and input on two clients. -LateJoin starts a third only after key 8 is worn.
 # -Circuit tests the optional Circuit catalog and a fresh pickup after respawn.
 # -Delayed applies packet simulation to every peer, including the late joiner.
+# -PulseLoss opts into visual and sound delivery under 5% loss, 60 ms +/-15.
+# Regular PulseProof/PulseDelay/PulseBurst still require exact delivery.
 # -Exhaustion isolates two peers and drains each real reserve, one life per row.
 # Pixel-level appearance needs a rendered review.
 param(
@@ -17,9 +19,11 @@ param(
     [switch]$LateJoin,
     [switch]$FallFilm,
     [switch]$Circuit,
-    [switch]$Exhaustion
+    [switch]$Exhaustion,
+    [switch]$PulseLoss
 )
 $ErrorActionPreference='Stop'
+if($PulseLoss){$PulseDelay=$true}
 if($Exhaustion){
     if($Delayed -or $LateJoin -or $FallFilm -or $PulseProof -or $PulseDelay -or $PulseBurst){
         throw 'Exhaustion uses clean loopback and two clients. Only Circuit and ActionAudio can be combined with it.'
@@ -33,7 +37,7 @@ if($FallFilm -and (!$Circuit -or !$LateJoin -or $Delayed -or $ActionAudio)){thro
 if($PulseBurst -and $Circuit){throw 'Use the base catalog for simultaneous cues'}
 if($PulseDelay -or $PulseBurst){$PulseProof=$true}
 if($PulseProof){
-    if($Delayed -or $LateJoin -or $FallFilm){throw 'Pulse checks require two peers with no packet loss'}
+    if($Delayed -or $LateJoin -or $FallFilm){throw 'Pulse checks use two clients. For simulated packet loss use -PulseLoss alone or with -PulseBurst or -Circuit.'}
     $ActionAudio=$true
 }
 $catalog=if($Circuit){'circuit'}else{'arena'}
@@ -85,6 +89,10 @@ function Start-GearPeer([string]$Role,[int]$WatchId=-1){
     if($PulseProof){$argsList+='-PulseProof'}
     if($PulseBurst){$argsList+='-PulseBurst'}
     if($PulseDelay){$argsList+=@('-PktLag=60','-PktLagVariance=15')}
+    if($PulseLoss){
+        $start.Environment['UE_SKIP_UBT_SDK_SETUP']='1'
+        $argsList+=@('-PktLoss=5','-LogCmds=LogNet VeryVerbose','-NoTrace','-NoTraceServer')
+    }
     if($Circuit){$argsList+='-GearCircuit'}
     if($FallFilm){
         $argsList+='-FallFilm'
@@ -210,6 +218,8 @@ function Confirm-GearEvidence {
             throw 'Expected exactly one accepted use per slot despite double input'
         }
         foreach($role in $roles.Keys){
+            # Only unreliable client receipts are audited separately under loss.
+            if($PulseLoss -and $role -ne 'server'){continue}
             $body=Read-GearLog $owned[$role].Path
             $messages=@($body -split "\r?\n"|Where-Object {$_ -match 'ACTION_(?:SOUND|APPROVED) '})
             if($PulseBurst -and $role -ne 'server'){
@@ -237,9 +247,14 @@ function Confirm-GearEvidence {
             if(($counts -join ',') -cne '1=0,2=10,3=7,4=22,5=9,6=14,7=9,8=10,9=0'){throw 'Wrong Circuit charge after action and cooldown refusal'}
             if($LateJoin){Write-Host 'ACTION_AUDIO late observer received Wisp and Crown only'}
         }
-        Write-Host 'ACTION_AUDIO verified 9 accepted actions, 9 cooldown refusals, 9 owner cues and 9 observer cues'
+        if(!$PulseLoss){Write-Host 'ACTION_AUDIO verified 9 accepted actions, 9 cooldown refusals, 9 owner cues and 9 observer cues'}
     }
-    if($PulseProof){& "$PSScriptRoot\ConfirmGearPulses.ps1" -Directory $run -Circuit:$Circuit -Delay:$PulseDelay -Burst:$PulseBurst}
+    if($PulseLoss){
+        $delivery=& "$PSScriptRoot\ConfirmGearLoss.ps1" -Directory $run -OwnerId $joins[0].actor -Circuit:$Circuit -Burst:$PulseBurst
+        foreach($client in $delivery.clients){
+            Write-Host "PULSE_LOSS $($client.peer) verified $($client.paths)/$($delivery.sentPaths) paths and $($client.sounds)/$($delivery.sentSounds) sound cues"
+        }
+    }elseif($PulseProof){& "$PSScriptRoot\ConfirmGearPulses.ps1" -Directory $run -Circuit:$Circuit -Delay:$PulseDelay -Burst:$PulseBurst}
     $grants=@($events|Where-Object event -eq 'pickup.gear')
     $expectedJoins=2+[int][bool]$LateJoin
     $expectedGrants=if($Circuit){'1,2,1,3,4,5,6,7,8,2'}else{'1,2,1,3,4,5,6,7,8'}
@@ -274,6 +289,10 @@ function Confirm-GearEvidence {
         $report.follow=[ordered]@{actor=$frags[0].actor;fragSeq=$frags[0].seq;item=$records[1];restored=$true}
     }
     if($Circuit -and $ActionAudio){$report.remaining=$counts}
+    if($PulseLoss){
+        $report.pulseLoss=$delivery
+        $delivery|ConvertTo-Json -Depth 5|Set-Content -LiteralPath "$run\delivery.json"
+    }
     if($LateJoin){
         if($joins[0].actor -ne $ownerId -or $joins[2].actor -ne $lateId -or
            $joins[2].seq -le $grants[7].seq -or $joins[2].seq -ge $grants[8].seq -or
