@@ -1,0 +1,669 @@
+#include "ArenaMode.h"
+#include "ArenaGear.h"
+#include "ArenaCatalog.h"
+#include "ArenaSlotArt.h"
+#include "Conversion/CircuitPlay.h"
+#include "ArenaOpponent.h"
+#include "ArenaTeamBots.h"
+#include "ArenaInstance.h"
+#include "ModManifest.h"
+#include "GoreLab.h"
+#include "Components/SkeletalMeshComponent.h"
+#include "Engine/SkeletalMesh.h"
+#include "UObject/ConstructorHelpers.h"
+#include "Camera/CameraComponent.h"
+#include "Components/CapsuleComponent.h"
+#include "Engine/World.h"
+#include "GameFramework/PlayerController.h"
+#include "Kismet/GameplayStatics.h"
+#include "Misc/ConfigCacheIni.h"
+#include "Misc/ScopeExit.h"
+#include "Misc/FileHelper.h"
+#include "Misc/SecureHash.h"
+#include "Net/UnrealNetwork.h"
+
+bool FArenaRules::Load(const FString& Profile,FString* OutCommunityPin,FArenaCommunityPlan* OutPlan)
+{
+    Resources=ArenaResources::FPolicy{};
+    IntervalsMS.Reset();
+    CatalogMask=FullCatalog;
+    CatalogArt.Reset();
+    FString Text, Summary, Error;
+    if(!FModManifest::Resolve(Profile,Text,Summary,Error,OutCommunityPin,OutPlan)){
+        UE_LOG(LogTemp,Warning,TEXT("MOD rejected %s"),*Error);
+        return false;
+    }
+    FConfigFile Config;
+    Config.ProcessInputFileContents(Text,Profile);
+    const bool Community=Profile.StartsWith(TEXT("Community_"));
+    int32 Mask=FullCatalog;
+    FString MaskText,Art,ResourceText;
+    if(Config.GetString(TEXT("Arena"),TEXT("CatalogMask"),MaskText)){
+        if(!Community || !LexTryParseString(Mask,*MaskText) ||
+           FString::FromInt(Mask)!=MaskText || Mask<=1 || Mask>=FullCatalog || !(Mask&1)) return false;
+    }
+    if(Config.GetString(TEXT("Arena"),TEXT("CatalogArt"),Art) &&
+       (!Community || !ArenaSlotArt::Valid(Art,Mask))) return false;
+    if(Config.GetString(TEXT("Arena"),TEXT("CatalogResources"),ResourceText) &&
+       (!Community || Art.IsEmpty() || !ArenaResources::Parse(ResourceText,Mask,Resources))) return false;
+    FString Timing;
+    if(Config.GetString(TEXT("Arena"),TEXT("CatalogIntervals"),Timing) &&
+       (!Community || Resources.Mask!=Mask || !ArenaIntervals::Parse(Timing,Mask,IntervalsMS))) return false;
+    CatalogMask=Mask;
+    CatalogArt=MoveTemp(Art);
+    UE_LOG(LogTemp,Display,TEXT("MOD active %s"),*Summary);
+    auto Read=[&](const TCHAR* Name,float& V,float Min,float Max){
+        float Value=0;
+        if(Config.GetFloat(TEXT("Arena"),Name,Value) && FMath::IsFinite(Value)) V=FMath::Clamp(Value,Min,Max);
+    };
+    Read(TEXT("Speed"),Speed,350,1600);
+    Read(TEXT("Gravity"),Gravity,.5f,4);
+    Read(TEXT("JumpSpeed"),JumpSpeed,300,1100);
+    Read(TEXT("AirAccel"),AirAccel,.2f,6);
+    Read(TEXT("GroundAccel"),GroundAccel,3,25);
+    Read(TEXT("Friction"),Friction,1,12);
+    Read(TEXT("Fov"),Fov,80,125);
+    Read(TEXT("Spray"),Spray,.1f,3);
+    Read(TEXT("BotDelay"),BotDelay,.7f,8);
+    float Limit=Goal;
+    Read(TEXT("Goal"),Limit,1,99);
+    Goal=FMath::RoundToInt(Limit);
+    Digest=FMD5::HashAnsiString(*Text);
+    Title=Profile.ToUpper();
+    return true;
+}
+
+void AArenaState::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
+{
+    Super::GetLifetimeReplicatedProps(OutLifetimeProps);
+    DOREPLIFETIME(AArenaState,Flow);
+    DOREPLIFETIME(AArenaState,Rules);
+    DOREPLIFETIME(AArenaState,Layout);
+    DOREPLIFETIME(AArenaState,Playlist);
+    DOREPLIFETIME(AArenaState,TeamScores);
+    DOREPLIFETIME(AArenaState,Flags);
+    DOREPLIFETIME(AArenaState,FreeRun);
+    DOREPLIFETIME(AArenaState,Ready);
+    DOREPLIFETIME(AArenaState,bFromLobby);
+    DOREPLIFETIME(AArenaState,bHumansOnly);
+    DOREPLIFETIME(AArenaState,bRunnerDeathmatch);
+    DOREPLIFETIME(AArenaState,BotSlots);
+    DOREPLIFETIME(AArenaState,bLobbyOpen);
+    DOREPLIFETIME(AArenaState,PaneBroken);
+    DOREPLIFETIME(AArenaState,Warmup);
+    DOREPLIFETIME(AArenaState,Winner);
+    DOREPLIFETIME(AArenaState,BotCards);
+    DOREPLIFETIME(AArenaState,RoundNumber);
+    DOREPLIFETIME(AArenaState,TimeLimit);
+    DOREPLIFETIME(AArenaState,Announcements);
+    DOREPLIFETIME(AArenaState,Overtime);
+    DOREPLIFETIME(AArenaState,Notice);
+    DOREPLIFETIME(AArenaState,ReturnVote);
+    DOREPLIFETIME(AArenaState,PickupAvailable);
+    DOREPLIFETIME(AArenaState,Snapshot);
+    DOREPLIFETIME(AArenaState,OrbPositions);
+    DOREPLIFETIME(AArenaState,Elapsed);
+}
+
+// Limit acceleration along the input direction. Preserve orthogonal momentum.
+FVector UArenaMovement::Accelerate(FVector V,FVector Wish,bool Ground,float Dt,const FArenaRules& R,FVector* Mean,float Pace)
+{
+    const FVector Dir=Wish.GetSafeNormal2D();
+    // Only subdivide the math. Unreal still handles the sweep, steps and floor once
+    // per movement update. In air PhysFalling already uses the mean velocity.
+    const int32 Steps=Ground?FMath::Clamp(FMath::CeilToInt(Dt*1200.f),1,120):1;
+    const double H=double(Dt)/Steps;
+    const float Limit=R.Speed*Pace;
+    const double Threshold=Limit*.31;
+    const double Decay=Ground?FMath::Exp(-R.Friction*H):1.;
+    FVector Sum=FVector::ZeroVector;
+    for(int32 I=0;I<Steps;++I){
+        const FVector Before=V;
+        const double Speed=V.Size2D();
+        if(Ground && Speed>0){
+            // Above the control speed drag is proportional. Below it, brake at
+            // constant acceleration until rest, without reversing direction.
+            const double Retain=Speed>Threshold?Decay:FMath::Max(0.,1.-Threshold*R.Friction*H/Speed);
+            V.X*=Retain;
+            V.Y*=Retain;
+        }
+        const double Room=Limit-FVector::DotProduct(V,Dir);
+        if(Room>0) V+=Dir*FMath::Min(Room,Limit*(Ground?R.GroundAccel:R.AirAccel)*H);
+        if(Ground){
+            // Turning on the floor cannot manufacture speed. Preserve the
+            // remaining momentum from a faster airborne entry as it decays.
+            const double Cap=FMath::Max(double(Limit),Speed*Decay);
+            if(V.SizeSquared2D()>Cap*Cap) V=V.GetClampedToMaxSize2D(Cap);
+        }
+        Sum+=Before+V;
+    }
+    if(Mean) *Mean=Sum/(2.*Steps);
+    return V;
+}
+
+void UArenaMovement::MaintainHorizontalGroundVelocity()
+{
+    Super::MaintainHorizontalGroundVelocity();
+    if(!bGroundStep) return;
+    bGroundStep=false;
+    // PhysWalking reconstructs velocity from the distance it actually swept.
+    // Keep that collision response if a wall or step changed the requested move.
+    if(!bJustTeleported && IsMovingOnGround() && Velocity.Equals(PlannedMean,.001))
+        Velocity=PlannedEnd;
+}
+
+void UArenaMovement::CalcVelocity(float Dt,float Friction,bool Fluid,float Brake)
+{
+    const auto* State=GetWorld()->GetGameState<AArenaState>();
+    if(!State || (!IsMovingOnGround() && !IsFalling()) || HasAnimRootMotion()){
+        Super::CalcVelocity(Dt,Friction,Fluid,Brake);
+        return;
+    }
+    const auto* Pawn=Cast<AArenaRunner>(CharacterOwner);
+    const float Pace=Pawn?Pawn->MovementScale():1.f;
+    bGroundStep=IsMovingOnGround();
+    if(bGroundStep){
+        PlannedEnd=Accelerate(Velocity,Acceleration,true,Dt,State->Rules,&PlannedMean,Pace);
+        Velocity=PlannedMean;
+    }else{
+        Velocity=Accelerate(Velocity,Acceleration,false,Dt,State->Rules,nullptr,Pace);
+    }
+}
+
+AArenaRunner::AArenaRunner(const FObjectInitializer& Init)
+ :Super(Init.SetDefaultSubobjectClass<UArenaMovement>(ACharacter::CharacterMovementComponentName))
+{
+    GetCapsuleComponent()->InitCapsuleSize(34,88);
+    CreateDefaultSubobject<UArenaGear>(TEXT("Gear"));
+    GetCapsuleComponent()->SetCollisionResponseToChannel(ECC_Visibility,ECR_Block);
+    GetMesh()->SetSkeletalMesh(ConstructorHelpers::FObjectFinder<USkeletalMesh>(TEXT("/Game/Characters/Mannequins/Meshes/SKM_Manny_Simple")).Object);
+    GetMesh()->SetRelativeLocationAndRotation({0,0,-88},FRotator(0,-90,0));
+    GetMesh()->SetOwnerNoSee(true);
+    GetMesh()->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+    Eyes=CreateDefaultSubobject<UCameraComponent>(TEXT("Eyes"));
+    Eyes->SetupAttachment(GetCapsuleComponent());
+    Eyes->SetRelativeLocation({0,0,66});
+    Eyes->bUsePawnControlRotation=true;
+    auto& PP=Eyes->PostProcessSettings;
+    PP.bOverride_AutoExposureMinBrightness=PP.bOverride_AutoExposureMaxBrightness=true;
+    PP.AutoExposureMinBrightness=PP.AutoExposureMaxBrightness=0;
+    PP.bOverride_MotionBlurAmount=true; PP.MotionBlurAmount=0;
+    PP.bOverride_BloomIntensity=true; PP.BloomIntensity=.48f;
+    auto* Move=GetCharacterMovement();
+    Move->AirControl=1;
+    Move->AirControlBoostMultiplier=1;
+    Move->MaxAcceleration=10000;
+    Move->MaxStepHeight=42;
+    Move->MaxSimulationTimeStep=.0125f;
+    Move->MaxSimulationIterations=24;
+    Move->bUseFlatBaseForFloorChecks=true;
+    Move->bOrientRotationToMovement=false;
+    bUseControllerRotationYaw=true;
+}
+
+void AArenaRunner::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
+{
+    Super::GetLifetimeReplicatedProps(OutLifetimeProps);
+    DOREPLIFETIME(AArenaRunner,Health);
+    DOREPLIFETIME(AArenaRunner,FallExpires);
+    DOREPLIFETIME(AArenaRunner,FallDirection);
+    DOREPLIFETIME(AArenaRunner,Wounds);
+    DOREPLIFETIME_CONDITION(AArenaRunner,RespawnFocus,COND_OwnerOnly);
+    DOREPLIFETIME(AArenaRunner,Frozen);
+    DOREPLIFETIME(AArenaRunner,IceBroken);
+    DOREPLIFETIME(AArenaRunner,Thaw);
+    DOREPLIFETIME(AArenaRunner,ProtectionTenths);
+}
+
+void AArenaRunner::ServerPulse_Implementation(bool Heavy)
+{
+    auto* Mode=GetWorld()->GetAuthGameMode<AArenaMode>();
+    float Now=GetWorld()->GetTimeSeconds();
+    if(!Mode || Now<LastAccepted || Health<=0) return;
+    const auto* MatchState=GetWorld()->GetGameState<AArenaState>();
+    if(!MatchState || MatchState->bLobbyOpen || MatchState->Warmup>0 || MatchState->Winner>=0 || !Mode->AllowContact(this)) return;
+    if(MatchState->BeamGame()) Heavy=true;
+    else if(Heavy){
+        const auto Use=ArenaAim::Mode(MatchState);
+        if(Use!=ArenaAim::EMode::Alternate && !(Use==ArenaAim::EMode::Sights && ArenaAim::HasUtility(this))) return;
+    }
+    if(!UArenaGear::Commit(this,Heavy)) return;
+    LastAccepted=ArenaCadence::Deadline(Now,LastAccepted,UArenaGear::Delay(this,Heavy));
+    Mode->Pulse(this,Heavy);
+}
+
+void AArenaRunner::SetFieldCamera(bool Enabled)
+{
+    bFieldCamera=Enabled;
+    auto& P=Eyes->PostProcessSettings;
+    // Optical treatment only. Leave the projection, camera transform and mouse input alone.
+    P.bOverride_ColorContrast=P.bOverride_ColorSaturation=P.bOverride_ColorGain=Enabled;
+    P.bOverride_VignetteIntensity=P.bOverride_SceneFringeIntensity=P.bOverride_FilmGrainIntensity=Enabled;
+    P.ColorContrast=FVector4(1.,1.,1.,1.09);
+    P.ColorSaturation=FVector4(1.,1.,1.,.84);
+    P.ColorGain=FVector4(.965,1.,1.038,1.);
+    P.VignetteIntensity=.51f;
+    P.SceneFringeIntensity=.58f;
+    P.FilmGrainIntensity=.21f;
+    P.BloomIntensity=Enabled?.68f:.48f;
+}
+
+namespace { const TCHAR* ViewSection=TEXT("ModArena.View"); }
+
+FString AArenaRunner::SlotHint(int32 Index) const
+{
+    static const FKey Slots[]={EKeys::One,EKeys::Two,EKeys::Three,EKeys::Four,EKeys::Five,EKeys::Six,EKeys::Seven,EKeys::Eight,EKeys::Nine,EKeys::Zero};
+    return Index>=0 && Index<10?Bindings.Hint(Slots[Index]):FString();
+}
+
+FString AArenaRunner::MovementHint() const
+{
+    return Bindings.Hint(EKeys::W)+TEXT(" ")+Bindings.Hint(EKeys::A)+TEXT(" ")+Bindings.Hint(EKeys::S)+TEXT(" ")+Bindings.Hint(EKeys::D);
+}
+
+void AArenaRunner::LoadViewSettings(bool Test)
+{
+    bSettingsLoaded=true;
+    if(!Test) Bindings.Load();
+    if(auto* Game=GetGameInstance<UArenaInstance>()) Game->RefreshScale();
+    bool Field=!Test || FParse::Param(FCommandLine::Get(),TEXT("FieldCamera"));
+    if(!Test){
+        GConfig->GetBool(ViewSection,TEXT("Competitive"),bCompetitive,GGameUserSettingsIni);
+        GConfig->GetBool(ViewSection,TEXT("Contrast"),bContrast,GGameUserSettingsIni);
+        GConfig->GetBool(ViewSection,TEXT("ContrastReticle"),bContrastReticle,GGameUserSettingsIni);
+        GConfig->GetBool(ViewSection,TEXT("StableView"),bStableView,GGameUserSettingsIni);
+        GConfig->GetInt(ViewSection,TEXT("Effects"),EffectsPreset,GGameUserSettingsIni);
+        GConfig->GetFloat(ViewSection,TEXT("Volume"),Volume,GGameUserSettingsIni);
+        EffectsPreset=FMath::Clamp(EffectsPreset,0,3);
+        bReduced=EffectsPreset==0;
+        Volume=FMath::IsFinite(Volume)?FMath::Clamp(Volume,0.f,1.f):.8f;
+        ApplyGraphics(bCompetitive);
+        GConfig->GetBool(ViewSection,TEXT("Field"),Field,GGameUserSettingsIni);
+        GConfig->GetBool(ViewSection,TEXT("InvertPitch"),bInvertPitch,GGameUserSettingsIni);
+        GConfig->GetFloat(ViewSection,TEXT("Sensitivity"),LookScale,GGameUserSettingsIni);
+        GConfig->GetFloat(ViewSection,TEXT("Fov"),PlayerFov,GGameUserSettingsIni);
+        if(!FMath::IsFinite(LookScale)) LookScale=1.7f;
+        LookScale=FMath::Clamp(LookScale,.1f,5.f);
+        if(!FMath::IsFinite(PlayerFov) || PlayerFov<80 || PlayerFov>125) PlayerFov=0;
+    }
+    if(FParse::Param(FCommandLine::Get(),TEXT("CompetitiveProfile"))){ bCompetitive=true; ApplyGraphics(bCompetitive); }
+    SetFieldCamera(Field);
+    UE_LOG(LogTemp,Display,TEXT("VIEW field=%d fovOverride=%.0f stable=%d"),Field,PlayerFov,bStableView);
+}
+
+bool AArenaRunner::CanFollowFrag(const AArenaRunner* Target,const AArenaState* State) const
+{
+    return Health<=0 && !Frozen && Target==RespawnFocus.Get() && IsValid(Target) && Target!=this &&
+        Target->Health>0 && !Target->Frozen && IsValid(Target->Scorecard()) && !Target->Scorecard()->IsOnlyASpectator() &&
+        State && State->bFromLobby && State->Ready && State->Playlist=="DM" && !State->bLobbyOpen &&
+        State->Winner<0 && !bFrontTravel && !bMenu;
+}
+
+void AArenaRunner::UpdateRespawnView(APlayerController* PC,const AArenaState* State)
+{
+    if(CanFollowFrag(RespawnFocus.Get(),State)){
+        if(PC->GetViewTarget()!=RespawnFocus.Get()) PC->SetViewTarget(RespawnFocus.Get());
+        bFollowingFrag=true;
+    }else if(bFollowingFrag){
+        // Don't take the camera back from a separate cinematic or lobby preview.
+        if(Cast<AArenaRunner>(PC->GetViewTarget())!=nullptr && PC->GetViewTarget()!=this)
+            PC->SetViewTarget(this);
+        bFollowingFrag=false;
+    }
+}
+
+void AArenaRunner::CalcCamera(float DeltaTime,FMinimalViewInfo& OutResult)
+{
+    Super::CalcCamera(DeltaTime,OutResult);
+    const auto* PC=GetWorld()->GetFirstPlayerController();
+    const auto* Viewer=PC && PC->IsLocalController()?Cast<AArenaRunner>(PC->GetPawn()):nullptr;
+    if(!Viewer || Viewer==this || !Viewer->Eyes || !Eyes || PC->GetViewTarget()!=this) return;
+    // A simulated proxy has no local controller to pitch its camera component.
+    // Align its attached model with the replicated view and retain the viewer's optics.
+    const FRotator Facing=GetController()?GetControlRotation():GetBaseAimRotation();
+    Eyes->SetWorldRotation(Facing);
+    OutResult.Rotation=Facing;
+    OutResult.FOV=Viewer->Eyes->FieldOfView;
+    OutResult.PostProcessSettings=Viewer->Eyes->PostProcessSettings;
+    OutResult.PostProcessBlendWeight=Viewer->Eyes->PostProcessBlendWeight;
+}
+
+void AArenaRunner::Tick(float Dt)
+{
+    Super::Tick(Dt);
+    auto* State=GetWorld()->GetGameState<AArenaState>();
+    if(!State) return;
+    if(State->bFromLobby && Scorecard() && (Scorecard()->IsABot() || !IsLocallyControlled()) && GetNetMode()!=NM_DedicatedServer &&
+        (!State->TeamGame() || Scorecard()->Team>=0) && (DressedTeam!=Scorecard()->Team || DressedStyle!=Scorecard()->RookStyle)){
+        DressedTeam=Scorecard()->Team;
+        DressedStyle=Scorecard()->RookStyle;
+        ArenaOpponent::Dress(GetMesh(),DressedStyle>=0?DressedStyle:Scorecard()->GetPlayerId(),DressedTeam);
+    }
+    if(GetNetMode()!=NM_DedicatedServer){
+        if(Wounds.Serial || SeenHit || VisibleWounds || WoundRig.IsValid() || ArenaStains.IsValid()) UpdateWounds(State);
+        if(Health<=0 || bHiddenForFall) UpdateFall(State);
+    }
+    // A guest on a listen server is authoritative here, not a simulated proxy.
+    // Server bots already advance their clips in UpdateTeamBots.
+    if(State->bFromLobby && !IsLocallyControlled() && Health>0 && !Frozen &&
+       (GetNetMode()==NM_Client || (GetNetMode()==NM_ListenServer && Scorecard() && !Scorecard()->IsABot())))
+        ArenaBotMotion::Update(GetMesh(),GetVelocity(),GetActorForwardVector());
+    const auto& R=State->Rules;
+#if WITH_EDITOR
+    if(GetNetMode()==NM_Client && IsLocallyControlled() && R.IntervalsMS.Num()==ArenaIntervals::Count &&
+       FParse::Param(FCommandLine::Get(),TEXT("IntervalLoginProof"))){
+        static TWeakObjectPtr<AArenaState> Reported;
+        if(Reported.Get()!=State){
+            Reported=State;
+            UE_LOG(LogTemp,Display,TEXT("PACK peer mask=%d starter=%d:%d fan=%d:%d burst=%d:%d prediction=%d:%d"),
+                R.CatalogMask,R.IntervalsMS[0],R.IntervalsMS[1],R.IntervalsMS[2],R.IntervalsMS[3],
+                R.IntervalsMS[4],R.IntervalsMS[5],FMath::RoundToInt(UArenaGear::Delay(this,false)*1000),
+                FMath::RoundToInt(UArenaGear::Delay(this,true)*1000));
+        }
+    }
+#endif
+    auto* Move=GetCharacterMovement();
+    Move->MaxWalkSpeed=R.Speed*MovementScale();
+    Move->GravityScale=R.EffectiveGravity();
+    JumpMaxCount=(R.Switches&FArenaRules::DoubleJump)?2:1;
+    Move->JumpZVelocity=R.JumpSpeed;
+    Eyes->SetFieldOfView(PlayerFov>0?PlayerFov:R.Fov);
+    auto* PC=Cast<APlayerController>(GetController());
+    if(!PC || !PC->IsLocalController()) return;
+    if(GetNetMode()==NM_Standalone && FParse::Param(FCommandLine::Get(),TEXT("SaltExitProof")) &&
+       State->Ready && State->Layout=="PumpHouse" && Scorecard()){
+        if(State->Playlist!="DM" || R.Switches || R.Title!="FOUNDRY" || R.Speed!=820 || R.Goal!=12 ||
+           State->TeamScores!=FIntPoint::ZeroValue || Scorecard()->Frags || Scorecard()->Deaths ||
+           GetClass()!=AArenaRunner::StaticClass() || State->GetClass()!=AArenaState::StaticClass())
+            UE_LOG(LogTemp,Error,TEXT("SESSION salt rules leaked"));
+        UE_LOG(LogTemp,Display,TEXT("SESSION salt unloaded to PumpHouse"));
+        PC->ConsoleCommand(TEXT("quit"));
+        return;
+    }
+    if(GetNetMode()==NM_Client && !bSettingsLoaded) LoadViewSettings(FParse::Param(FCommandLine::Get(),TEXT("NetProof")));
+    Flash=FMath::Max(Flash-Dt,0.f); Confirm=FMath::Max(Confirm-Dt,0.f); Hurt=FMath::Max(Hurt-Dt,0.f);
+    CueTime=FMath::Max(0.f,CueTime-Dt);
+    DamageCue=FMath::Max(0.f,DamageCue-Dt);
+    SupplyCue=FMath::Max(0.f,SupplyCue-Dt);
+    FragCue=FMath::Max(0.f,FragCue-Dt);
+    if(GetNetMode()==NM_Client && FParse::Param(FCommandLine::Get(),TEXT("NetProof"))){
+        if(!State->Ready || !Scorecard()) return;
+        if(FParse::Param(FCommandLine::Get(),TEXT("DmProof")) && State->Notice!="test-complete"){
+            if(State->PlayerArray.Num()!=2 || State->BotCards.IsEmpty()) return;
+            bReduced=FParse::Param(FCommandLine::Get(),TEXT("LowEffects"));
+            EffectsPreset=bReduced?0:2;
+            if(State->RemoteBots.IsEmpty() || !State->Window) return;
+            auto* Target=State->RemoteBots[0].Get();
+            bSawOrb|=!State->RemoteOrbs.IsEmpty();
+            if(State->Notice=="dm-ready" && ProofPresses==0 && State->Snapshot.Num()==4 &&
+               State->Lives[0]>0 && bSawOrb && State->PickupAvailable){
+                ProofPresses=-1; ServerProofAck();
+            }
+            if(State->Notice=="bot-tie" && State->BotCards[0]==FIntPoint(1,1) && State->Winner<0 && ProofPresses==-1){
+                if(!State->PaneBroken || State->Window->Released!=80 || !Target->Fallen || Target->Removed.IsEmpty()) return;
+                if(Target->SoftPieces.Num()!=24) UE_LOG(LogTemp,Error,TEXT("SESSION DM visual preset mismatch"));
+                for(auto& PS:State->PlayerArray){
+                    auto* C=Cast<AArenaPlayer>(PS);
+                    if(!C || C->Frags!=1 || C->Deaths!=1) return;
+                }
+                if(Target->Removed.Num()!=5) UE_LOG(LogTemp,Error,TEXT("SESSION DM missing region"));
+                UE_LOG(LogTemp,Display,TEXT("SESSION DM impact reduced=%d soft=%d regions=%d glass=%d"),bReduced,Target->SoftPieces.Num(),Target->Removed.Num(),State->Window->Released);
+                ProofPresses=1; ServerProofAck();
+            }
+            if(State->Notice=="bot-win" && State->BotCards[0].X==2 && State->Winner==AArenaState::BotId(0) && ProofPresses==1){
+                ProofPresses=2; ServerProofAck();
+            }
+            if(State->Notice=="dm-clean" && State->RoundNumber==2 && State->Winner<0 && State->BotCards[0]==FIntPoint::ZeroValue &&
+               !Scorecard()->Frags && !Scorecard()->Deaths && Health==100 && ProofPresses==2){
+                if(State->PaneBroken || State->Window->Released || Target->Fallen || !Target->Removed.IsEmpty() || !Target->SoftPieces.IsEmpty()) return;
+                ProofPresses=3; ServerProofAck();
+            }
+            if(State->Notice=="player-win" && State->Winner>=0 && State->Winner!=AArenaState::BotId(0) && ProofPresses==3){
+                for(auto& PS:State->PlayerArray) if(auto* C=Cast<AArenaPlayer>(PS); C && C->GetPlayerId()==State->Winner && C->Frags==2){
+                    UE_LOG(LogTemp,Display,TEXT("SESSION DM rematch client verified"));
+                    ProofPresses=4; ServerProofAck();
+                }
+            }
+            return;
+        }
+        if(FParse::Param(FCommandLine::Get(),TEXT("JumpProof"))){
+            if(State->Notice=="jump-required"){ObserveJumpProof(Dt,true); return;}
+        }else if(!FParse::Param(FCommandLine::Get(),TEXT("TeamHandoff")) && FMath::Abs(GetActorLocation().X)>945) AddMovementInput(PC->GetControlRotation().Vector());
+        const bool Stress=FParse::Param(FCommandLine::Get(),TEXT("SessionStress"));
+        const bool Return=FParse::Param(FCommandLine::Get(),TEXT("ReturnProof"));
+        bReduced=FParse::Param(FCommandLine::Get(),TEXT("LowEffects"));
+        bSawSnapshot|=State->RemoteBots.Num()==4 && State->Snapshot.Num()==4;
+        bSawOrb|=!State->RemoteOrbs.IsEmpty();
+        if(FParse::Param(FCommandLine::Get(),TEXT("TeamHandoff")) && State->Notice!="test-complete"){
+            const bool Flag=State->Playlist=="CTF";
+            if(State->Notice=="handoff" && State->PlayerArray.Num()==3 && !bProofAck){
+                bool Found=false;
+                for(auto& PS:State->PlayerArray){
+                    auto* P=Cast<AArenaRunner>(PS->GetPawn());
+                    if(Flag && State->Flags.Num()==2 && State->Flags[1].Carrier==PS->GetPlayerId()) Found=true;
+                    if(!Flag && P && P->Frozen) Found=true;
+                }
+                if(Found){bProofAck=true;ServerProofAck();}
+            }
+            if(State->Notice=="exit-carrier" && ((Flag && State->Flags.Num()==2 && State->Flags[1].Carrier==Scorecard()->GetPlayerId()) || (!Flag && Frozen))){
+                UE_LOG(LogTemp,Display,TEXT("SESSION handoff leaving"));
+                PC->ConsoleCommand(TEXT("quit"));
+            }
+            if(State->Notice=="rejoined" && State->PlayerArray.Num()==3 && !bProofAck &&
+               FParse::Param(FCommandLine::Get(),TEXT("ReturnProof")) && (!Flag ||
+               (State->Flags.Num()==2 && State->Flags[1].Home()))){
+                bProofAck=true;
+                ServerProofAck();
+            }
+            return;
+        }
+#if WITH_EDITOR
+        if(State->Notice=="pulse-ready" && FParse::Param(FCommandLine::Get(),TEXT("PulseProof"))){
+            if(!bProofAck && State->PlayerArray.Num()==3 && State->Winner<0){bProofAck=true; ServerProofAck();}
+            return;
+        }
+        if(State->Notice.IsEmpty() && FParse::Param(FCommandLine::Get(),TEXT("PulseProof"))) bProofAck=false;
+#endif
+        if(State->Notice=="ice-series" && State->PlayerArray.Num()==3 && State->Winner<0 &&
+           State->RoundNumber>ProofPresses && State->RoundNumber>=2 && State->Rules.Goal>=3 &&
+           State->TeamScores==FIntPoint(0,State->RoundNumber-2)){
+            for(auto& Base:State->PlayerArray){
+                auto* P=Cast<AArenaRunner>(Base->GetPawn());
+                if(!P || P->Health!=100 || P->Frozen || P->Thaw || !P->Scorecard() ||
+                   P->Scorecard()->Deaths || P->Scorecard()->Frags) return;
+            }
+            UE_LOG(LogTemp,Display,TEXT("SESSION ice reset round=%d blue=%d goal=%d clean=3"),
+                State->RoundNumber,State->TeamScores.Y,State->Rules.Goal);
+            ProofPresses=State->RoundNumber;
+            bProofAck=false;
+            ServerProofAck();
+            return;
+        }
+        if(State->Notice=="ice-ready" && !bProofAck && State->PlayerArray.Num()==3 && State->Winner==1 &&
+            State->TeamScores==FIntPoint(0,State->Rules.Goal) && State->Rules.Goal>=3 &&
+            Scorecard()->Team>=0 && Frozen==(Scorecard()->Team==0) && !Scorecard()->Frags){
+            UE_LOG(LogTemp,Display,TEXT("SESSION ice client team=%d frozen=%d"),Scorecard()->Team,Frozen);
+            bProofAck=true;
+            ServerProofAck();
+        }
+        if(State->Notice=="team-ready" && !bProofAck && State->PlayerArray.Num()==2 && Scorecard()->Team>=0 &&
+            State->Winner==0 && State->TeamScores.Y==0 && State->TeamScores.X==State->Rules.Goal &&
+            (State->Playlist=="TDM" || State->Playlist=="SALTRUN" || (State->Flags.Num()==2 && State->Flags[0].Home() && State->Flags[1].Home() && State->Banners.Num()==4))){
+            UE_LOG(LogTemp,Display,TEXT("SESSION team client %d %s"),Scorecard()->Team,*State->Playlist);
+            bProofAck=true;
+            ServerProofAck();
+        }
+        if(State->Notice=="return-window"){
+            if(Return && bSawSnapshot && State->PlayerArray.Num()==2){
+                if(!bProofAck){ServerReturnProof(); bProofAck=true;}
+            }else if(!Return && GetActorLocation().X>0){
+                UE_LOG(LogTemp,Display,TEXT("SESSION client reconnecting"));
+                PC->ConsoleCommand(TEXT("quit"));
+            }
+            return;
+        }
+        if(State->Notice=="test-complete"){
+            int32 Expected=0;
+            if(FParse::Value(FCommandLine::Get(),TEXT("ExpectSwitches="),Expected) &&
+               (Expected!=R.Switches || JumpMaxCount!=((Expected&2)?2:1) ||
+                !FMath::IsNearlyEqual(Move->GravityScale,R.Gravity*((Expected&1)?.55f:1.f))))
+                UE_LOG(LogTemp,Error,TEXT("SESSION rule switches not synchronized"));
+            UE_LOG(LogTemp,Display,TEXT("SESSION client complete id=%d score=%d deaths=%d snapshots=%d orb=%d reduced=%d"),Scorecard()->GetPlayerId(),Scorecard()->Frags,Scorecard()->Deaths,bSawSnapshot,bSawOrb,bReduced);
+            if(State->Playlist=="SALTRUN" && FParse::Param(FCommandLine::Get(),TEXT("SaltExitProof")))
+                UGameplayStatics::OpenLevel(this,TEXT("/Engine/Maps/Entry"),true,TEXT("game=/Script/ModArena.ArenaMode?Arena=PumpHouse"));
+            else PC->ConsoleCommand(TEXT("quit"));
+            return;
+        }
+        if(State->Notice=="scores-ready" && !bProofAck && State->PlayerArray.Num()==2 && State->HealthItem && State->Elapsed>1 && Health==100){
+            bool Done=true;
+            for(auto& Base:State->PlayerArray){
+                auto* Card=Cast<AArenaPlayer>(Base.Get());
+                if(!Card || Card->Frags!=1 || Card->Deaths!=1) Done=false;
+            }
+            if(Done && (!Stress || (bSawSnapshot && bSawOrb))){bProofAck=true; ServerProofAck();}
+        }
+        return;
+    }
+    // Menus, frozen rounds, respawns, shopping and spectators must all
+    // leave the camera at the player's saved field of view.
+    bool AcceptedLook=false;
+    ON_SCOPE_EXIT {
+        if(!AcceptedLook) WeaponFocus.Reset();
+        if(State->bFromLobby && !bPractice && !bSessionTest) UpdateViewModel(State,Dt);
+    };
+    if(bFollowingFrag || RespawnFocus) UpdateRespawnView(PC,State);
+    if(GetNetMode()==NM_Client && WatchListing(PC)) return;
+    if(bSessionTest){CheckLocalSession(Dt);return;}
+    if(bPractice) return;
+    if(State->bFromLobby){
+#if !UE_BUILD_SHIPPING && !UE_SERVER
+        if(FParse::Param(FCommandLine::Get(),TEXT("RoomProof"))) CheckRoomClient(Dt,State);
+#if WITH_EDITOR
+        if(FParse::Param(FCommandLine::Get(),TEXT("PartyProof"))) CheckPartyClient(Dt,State);
+        if(FParse::Param(FCommandLine::Get(),TEXT("HostToolsProof"))) CheckHostTools(Dt,State);
+        if(FParse::Param(FCommandLine::Get(),TEXT("ListenRivalsProof"))) CheckListenRivals(Dt,State);
+        if(FParse::Param(FCommandLine::Get(),TEXT("ReturnVoteProof"))) CheckReturnVote(Dt,State);
+        if(FParse::Param(FCommandLine::Get(),TEXT("DedicatedReplayProof"))) CheckDedicatedReplay(Dt,State);
+#endif
+#endif
+        if(FrontInput(PC,State)) return;
+    }
+    auto Key=[&](FKey K){return PC->WasInputKeyJustPressed(Bindings.Key(K));};
+    if(Key(EKeys::Escape) || Key(EKeys::F10)){ToggleMenu(); return;}
+    if(bMenu){MenuInput(PC); return;}
+    SettingsTimer=FMath::Max(0.f,SettingsTimer-Dt);
+    if(Key(EKeys::F7)) bCleanView=!bCleanView;
+    if(Key(EKeys::F8)) SettingsTimer=SettingsTimer>0?0.f:12.f;
+    const int ViewStep=int(Key(EKeys::RightBracket))-int(Key(EKeys::LeftBracket));
+    const int LookStep=int(Key(EKeys::Equals))-int(Key(EKeys::Hyphen));
+    if(Key(EKeys::F6) || ViewStep || LookStep || Key(EKeys::I) || Key(EKeys::BackSpace)){
+        if(Key(EKeys::F6)) SetFieldCamera(!bFieldCamera);
+        if(Key(EKeys::I)) bInvertPitch=!bInvertPitch;
+        if(ViewStep) PlayerFov=FMath::Clamp((PlayerFov>0?PlayerFov:R.Fov)+2*ViewStep,80.f,125.f);
+        LookScale=FMath::Clamp(LookScale+.1f*LookStep,.1f,5.f);
+        if(Key(EKeys::BackSpace)){
+            PlayerFov=0;
+            LookScale=1.7f;
+            bInvertPitch=false;
+            SetFieldCamera(true);
+        }
+        SettingsTimer=Key(EKeys::F6)?2.5f:6.f;
+        if(!FParse::Param(FCommandLine::Get(),TEXT("ArenaTest"))){
+            GConfig->SetBool(ViewSection,TEXT("Field"),bFieldCamera,GGameUserSettingsIni);
+            GConfig->SetBool(ViewSection,TEXT("InvertPitch"),bInvertPitch,GGameUserSettingsIni);
+            GConfig->SetFloat(ViewSection,TEXT("Sensitivity"),LookScale,GGameUserSettingsIni);
+            GConfig->SetFloat(ViewSection,TEXT("Fov"),PlayerFov,GGameUserSettingsIni);
+            GConfig->Flush(false,GGameUserSettingsIni);
+        }
+    }
+    const bool bCircuit=ArenaCatalog::IsCircuit(State);
+    const bool NextMap=Key(EKeys::F4), SwitchRules=!bCircuit && Key(EKeys::F3), ChangePractice=Key(EKeys::F5);
+    const bool StartLab=Key(EKeys::F2);
+    if(Key(EKeys::R) || NextMap || SwitchRules || ChangePractice || StartLab){
+        const auto* Mode=GetWorld()->GetAuthGameMode<AArenaMode>();
+        if(!Mode || GetNetMode()!=NM_Standalone) return;
+        FString Map=State->Layout, Profile=R.Title;
+        if(NextMap) Map=Map==TEXT("Foundry")?TEXT("PumpHouse"):(Map==TEXT("PumpHouse")?TEXT("Spillway"):TEXT("Foundry"));
+        if(SwitchRules) Profile=Profile==TEXT("ORBIT")?TEXT("Foundry"):TEXT("Orbit");
+        const bool ExitConversion=(State->Playlist=="SALTRUN" && (NextMap || SwitchRules || ChangePractice)) ||
+            (State->Layout=="Conduit" && (NextMap || SwitchRules));
+        if(ExitConversion){
+            Map=TEXT("PumpHouse");
+            if(!SwitchRules) Profile=TEXT("Foundry");
+        }
+        const FString Options=FString::Printf(TEXT("?Arena=%s?Profile=%s?Practice=%d?Mode=%s?Switches=%d"),*Map,*Profile,State->FreeRun!=ChangePractice,ExitConversion?TEXT("DM"):*State->Playlist,ExitConversion?0:R.Switches);
+        const bool BuiltIn=(NextMap && !bCircuit) || SwitchRules || StartLab || (State->Playlist=="SALTRUN" && ChangePractice);
+        const FString Class=StartLab?TEXT("/Script/ModArena.GoreLab"):(BuiltIn?FString(TEXT("/Script/ModArena.ArenaMode")):Mode->GetClass()->GetPathName());
+        const FName Level=BuiltIn?FName(TEXT("/Engine/Maps/Entry")):FName(*UGameplayStatics::GetCurrentLevelName(this));
+        UGameplayStatics::OpenLevel(this,Level,true,TEXT("game=")+Class+Options+(State->bFromLobby?TEXT("?Front=Match"):TEXT("")));
+        return;
+    }
+    if(State->Winner>=0 || Health<=0 || Frozen) return;
+    if(ConsumePlayInput(PC,State)) return;
+    if(Key(EKeys::B) && State->FreeRun && GetNetMode()==NM_Standalone)
+        if(auto* Mode=GetWorld()->GetAuthGameMode<AArenaMode>()) Mode->BreakWindow();
+    auto Down=[&](FKey K){return int(PC->IsInputKeyDown(Bindings.Key(K)));};
+    const auto Use=ArenaAim::Mode(State);
+    const bool Tactical=Use==ArenaAim::EMode::Sights;
+    const bool Live=!Tactical || State->Flow.Phase=="Live";
+    const bool Right=Down(EKeys::RightMouseButton)!=0;
+    const float NormalFov=PlayerFov>0?PlayerFov:R.Fov;
+    AcceptedLook=Live && PC->GetViewTarget()==this && !PC->bShowMouseCursor;
+    const float CurrentFov=AcceptedLook?WeaponFocus.Step(Use,Tactical?ArenaCatalog::Kit(this):0,
+        Right,Key(EKeys::RightMouseButton),Dt,NormalFov,bStableView):NormalFov;
+    Eyes->SetFieldOfView(CurrentFov);
+    const float AimScale=LookScale*ArenaAim::FFocus::MouseRatio(CurrentFov,NormalFov);
+    float X=0,Y=0;
+    PC->GetInputMouseDelta(X,Y);
+    FRotator View=PC->GetControlRotation().GetNormalized();
+    View.Yaw+=X*AimScale;
+    View.Pitch=FMath::Clamp(View.Pitch+Y*AimScale*(bInvertPitch?-1.f:1.f),-87.,87.);
+    PC->SetControlRotation(View);
+    FRotator Facing(0,View.Yaw,0);
+    AddMovementInput(Facing.Vector(),Down(EKeys::W)-Down(EKeys::S));
+    AddMovementInput(Facing.RotateVector(FVector::RightVector),Down(EKeys::D)-Down(EKeys::A));
+    ApplyJumpInput(Dt,Key(EKeys::SpaceBar),Down(EKeys::SpaceBar)!=0);
+    NextPulse-=Dt;
+    if(!AcceptedLook) return;
+    const bool Utility=Tactical && ArenaAim::HasUtility(this) && PC->WasInputKeyJustPressed(EKeys::V);
+    const bool Secondary=(Use==ArenaAim::EMode::Alternate && Right) || Utility;
+    bool Heavy=Secondary || State->BeamGame();
+    if(!Secondary && !Down(EKeys::LeftMouseButton)) return;
+    auto* Gear=FindComponentByClass<UArenaGear>();
+    if(bCircuit && Secondary && Gear){
+        const auto Selected=Gear->DisplaySlot();
+        if(Gear->Charges(Selected)==1 && CircuitPlay::Rule(Selected,true).Cost>1){
+            // Leave the final charge available for primary immediately.
+            if(!Down(EKeys::LeftMouseButton)) return;
+            Heavy=false;
+        }
+    }
+    const bool SameHold=Gear && Gear->SampleHold(Heavy);
+    if(NextPulse<=0){
+        Flash=.085f;
+        LocalPulsePeriod=UArenaGear::Delay(this,Heavy);
+        NextPulse=ArenaCadence::Restart(LocalPulsePeriod,NextPulse,Dt,SameHold);
+        ServerPulse(Heavy);
+    }
+}
+
+float AArenaRunner::EffectScale(float Default) const
+{
+    if(bReduced || EffectsPreset==0) return .1f;
+    if(EffectsPreset==3) return .75f;
+    return EffectsPreset==2?3.f:Default;
+}
+
+void AArenaRunner::ApplyJumpInput(float Dt,bool Pressed,bool Held)
+{
+    auto* Move=GetCharacterMovement();
+    JumpQueue=FMath::Max(0.f,JumpQueue-Dt);
+    if(Pressed) JumpQueue=.12f;
+    if((Held || JumpQueue>0) && Move->IsMovingOnGround()){
+        JumpQueue=0;
+        Jump();
+    }else if(Pressed && JumpMaxCount==2 && Move->IsFalling() && JumpCurrentCount<JumpMaxCount){
+        JumpQueue=0;
+        Jump();
+    }else StopJumping();
+}

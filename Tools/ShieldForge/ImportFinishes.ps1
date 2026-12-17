@@ -1,0 +1,55 @@
+#requires -Version 7.4
+# Use a scratch copy of a pre-finishes project. A repeat run verifies loaded assets.
+param([Parameter(Mandatory)][string]$ScratchProject,[string]$EngineRoot="$HOME\Epic Games\UE_5.9")
+$ErrorActionPreference='Stop'
+$live=Split-Path (Split-Path $PSScriptRoot -Parent) -Parent
+$project=Get-Item -LiteralPath $ScratchProject
+$root=$project.FullName.TrimEnd('\')
+if($root -eq $live -or !(Test-Path -LiteralPath "$root\ModArena.uproject")){throw 'Specify a separate scratch ModArena project.'}
+for($folder=$project;$folder;$folder=$folder.Parent){
+    if($folder.LinkType){throw 'Refusing a linked scratch project.'}
+}
+foreach($relative in 'Content','Content\Pickups','Content\Pickups\Aegis'){
+    if((Get-Item -LiteralPath "$root\$relative").LinkType){throw 'Use copied content, not links.'}
+}
+
+if(!(Test-Path -LiteralPath "$root\Binaries\Win64\UnrealEditor-ModArena.dll")){throw 'No scratch project module.'}
+$work="$root\Saved\Finishes"
+foreach($dir in "$root\Saved",$work){
+    if((Test-Path -LiteralPath $dir) -and (Get-Item -LiteralPath $dir).LinkType){throw "Linked output directory $dir"}
+}
+New-Item -ItemType Directory -Path $work -Force | Out-Null
+Set-Content -LiteralPath "$work\isolated.txt" -Value 'isolated'
+& "$EngineRoot\Engine\Binaries\ThirdParty\Python3\3.13\Win64\python.exe" -I -B "$PSScriptRoot\FinishMaps.py" $work
+if($LASTEXITCODE){throw "Map generation failed"}
+$script="$PSScriptRoot\FinishImport.py"
+$packages=@('M_MA_Carbon','M_MA_Obsidian','M_MA_Enamel','M_MA_Titanium',
+    'T_MA_Grip_M','T_MA_Grip_N','T_MA_Brushed_M','T_MA_Brushed_N')
+$before=@{}
+foreach($file in Get-ChildItem -LiteralPath "$root\Content" -Recurse -File -Filter '*.uasset'){
+    $before[$file.FullName]=(Get-FileHash -LiteralPath $file.FullName).Hash
+}
+$targets=@(foreach($name in $packages){"$root\Content\Pickups\Aegis\$name.uasset"})
+$stage=if(@($targets|Where-Object { !$before.ContainsKey($_) }).Count){'Import'}else{'Reload'}
+$log="$work\$stage.log"
+$started=Get-Date
+$arguments=@("`"$root\ModArena.uproject`"",'-run=pythonscript',"-script=`"$script`"",'-nullrhi',
+    '-ini:Engine:[/Script/Engine.Engine]:LocalPlayerClassName=/Script/Engine.LocalPlayer',
+    '-ExecCmds="Interchange.FeatureFlags.Import.FBX 0"','-NoSplash','-NoLiveCoding','-unattended','-nop4',
+    '-NoUBA','-NoUBALocalExecutor','-nosound','-NoMessaging','-MULTIHOME=127.0.0.1','-DisablePlugins=ModelContextProtocol',
+    '-ini:EditorPerProjectUserSettings:[/Script/ModelContextProtocol.ModelContextProtocolSettings]:bAutoStartServer=False',
+    "-AbsLog=`"$log`"")
+$temp=(New-Item -ItemType Directory -Path "$work\Temp" -Force).FullName
+$p=Start-Process -FilePath "$EngineRoot\Engine\Binaries\Win64\UnrealEditor-Cmd.exe" -ArgumentList $arguments -WorkingDirectory $root -WindowStyle Hidden -Wait -PassThru -RedirectStandardOutput "$work\$stage.out" -RedirectStandardError "$work\$stage.err" -Environment @{TEMP=$temp;TMP=$temp;UE_SKIP_UBT_SDK_SETUP='1'}
+Select-String -LiteralPath $log -Pattern 'LogPython: Error|LogPython: .*FORGE |LogPython: .*FINISH |Fatal error|Ensure condition|FBXImport: Warning:|LogInit: Display: Success -' | Select-Object -Last 15 | ForEach-Object {$_.Line}
+if($p.ExitCode -ne 0 -or (Get-Item -LiteralPath $log).LastWriteTime -lt $started -or !(Select-String -Path $log -Quiet -Pattern 'FINISH ready')){throw "Import failed. See $log"}
+foreach($file in $before.Keys){
+    if((Get-FileHash -LiteralPath $file).Hash -cne $before[$file]){throw "Input changed $file"}
+}
+foreach($file in Get-ChildItem -LiteralPath "$root\Content" -Recurse -File -Filter '*.uasset'){
+    if(!$before.ContainsKey($file.FullName) -and $file.FullName -cnotin $targets){throw "Unexpected new package $file"}
+}
+$result=[ordered]@{}
+foreach($file in $targets){$result[[IO.Path]::GetFileName($file)]=(Get-FileHash -LiteralPath $file).Hash}
+$result|ConvertTo-Json|Set-Content -Path "$work\$stage.json"
+Write-Output "$stage verified $($result.Count) material packages, $($before.Count) prior packages unchanged"

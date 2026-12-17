@@ -1,0 +1,13 @@
+using UnrealBuildTool;
+public class ModArena : ModuleRules {
+ public ModArena(ReadOnlyTargetRules target) : base(target) {
+  bool useReflex = target.Platform == UnrealTargetPlatform.Win64 && target.Type != TargetType.Server && target.Architecture == UnrealArch.X64;
+  PrivateDefinitions.Add("MODARENA_REFLEX=" + (useReflex ? "1" : "0"));
+  if (useReflex) PrivateDependencyModuleNames.Add("Reflex");
+  PrivateDependencyModuleNames.Add("OpenSSL");
+  if (target.Type == TargetType.Editor)
+   PrivateDependencyModuleNames.AddRange(new [] {"UnrealEd","BlueprintGraph"});
+  PCHUsage = PCHUsageMode.UseExplicitOrSharedPCHs;
+  PublicDependencyModuleNames.AddRange(new [] {"Core","CoreUObject","Engine","InputCore","RenderCore","RHI","Json","HTTP","ApplicationCore","PhysicsCore","ProceduralMeshComponent"});
+ }
+}

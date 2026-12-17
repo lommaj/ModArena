@@ -1,0 +1,240 @@
+#include "RelayMode.h"
+#include "RelayInsignia.h"
+#include "RelayWard.h"
+#include "RelayFilm.h"
+#include "RelayMenu.h"
+#include "../Fortress.h"
+#include "../ArenaCatalog.h"
+#include "Engine/World.h"
+#include "GameFramework/PlayerController.h"
+#include "Net/UnrealNetwork.h"
+#include "Kismet/GameplayStatics.h"
+
+ARelayState::ARelayState()
+{
+#if WITH_EDITOR
+    PrimaryActorTick.bCanEverTick=true;
+    PrimaryActorTick.bStartWithTickEnabled=FParse::Param(FCommandLine::Get(),TEXT("RelayRolesProof"));
+#endif
+}
+#if WITH_EDITOR
+namespace RelayRolesProof { void Check(ARelayMode* Mode,AArenaState& State,float Dt); }
+void ARelayState::Tick(float Dt)
+{
+    Super::Tick(Dt);
+    if(FParse::Param(FCommandLine::Get(),TEXT("RelayRolesProof")))
+        RelayRolesProof::Check(GetWorld()->GetAuthGameMode<ARelayMode>(),*this,Dt);
+}
+#endif
+
+ARelayMode::ARelayMode()
+{
+    GameStateClass=ARelayState::StaticClass();
+    RunnerClass=ARelayRunner::StaticClass();
+    HUDClass=ARelayHUD::StaticClass();
+}
+
+void ARelayMode::ConfigureMatch()
+{
+    Super::ConfigureMatch();
+    bFullCrew=GetNetMode()==NM_Standalone && Match->bFromLobby && !Match->FreeRun &&
+        UGameplayStatics::GetIntOption(OptionsString,TEXT("RelayCrew"),0)==1;
+}
+
+bool ARelayMode::UseAlternateStart(AArenaRunner* P,FVector& Location) const
+{
+    if(!bFullCrew || !Fortress || !P->Scorecard()) return false;
+    const int32 Team=P->Scorecard()->Team;
+    if(!FMath::IsWithinInclusive(Team,0,1)) return false;
+    const auto& Starts=Fortress->Spawns[Team];
+    if(Starts.IsEmpty()) return false;
+    const int32 Seat=P->Slot/2;
+    Location=Starts[Seat%Starts.Num()];
+    // Stagger additional players toward the open route from each start.
+    if(Seat>=Starts.Num()) Location.X+=FMath::Sign(-Location.X)*92.*(Seat/Starts.Num());
+    return true;
+}
+
+void ARelayRunner::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
+{
+    Super::GetLifetimeReplicatedProps(OutLifetimeProps);
+    DOREPLIFETIME(ARelayRunner,RelayRole);
+    DOREPLIFETIME(ARelayRunner,HasteUntil);
+    DOREPLIFETIME(ARelayRunner,BarrierUntil);
+    DOREPLIFETIME(ARelayRunner,Barrier);
+    DOREPLIFETIME_CONDITION(ARelayRunner,ReadyAt,COND_OwnerOnly);
+}
+
+void ARelayRunner::SelectRole_Implementation(uint8 Choice)
+{
+    auto* Mode=GetWorld()->GetAuthGameMode<ARelayMode>();
+    if(Choice==RelayRole || !Mode || !Mode->Fortress || !Scorecard() || !Mode->Match ||
+       Mode->Match->Winner>=0 || !Mode->Players.Contains(this)) return;
+    if(Choice>=Relay::Count){
+        if(!Scorecard()->IsABot()) RoleDenied(Relay::InvalidRole);
+        return;
+    }
+    const int Side=Scorecard()->Team;
+    if(Side<0 || Side>1 || Mode->Match->Flags.Num()!=2) return;
+    if(Health==100 && !Frozen && Mode->Match->Flags[1-Side].Carrier!=Scorecard()->GetPlayerId()){
+        for(const FVector& Start:Mode->Fortress->Spawns[Side]){
+            if(FVector::DistSquared(GetActorLocation(),Start)>180.*180.) continue;
+            Mode->ResetModeEffects(this,false);
+            RelayRole=Choice;
+            Mode->Record(TEXT("relay.role"),this,RelayRole);
+            ForceNetUpdate();
+            return;
+        }
+    }
+    if(!Scorecard()->IsABot()){
+        const bool Carrying=Mode->Match->Flags[1-Side].Carrier==Scorecard()->GetPlayerId();
+        RoleDenied(Carrying?Relay::CarryingFlag:Health!=100?Relay::NeedFullHealth:Relay::ReturnToSpawn);
+    }
+}
+
+void ARelayRunner::Tick(float Dt)
+{
+    const bool WasChoosing=bRoleMenu;
+    Super::Tick(Dt);
+    RelayInsignia::Update(*this);
+    auto* PC=Cast<APlayerController>(GetController());
+    const auto* State=GetWorld()->GetGameState<AArenaState>();
+    RelayWard::Update(*this,State,Dt);
+#if WITH_EDITOR
+    if(State && Scorecard() && State->bFromLobby && State->Elapsed>.3f && State->Winner<0 &&
+       GetNetMode()==NM_Standalone && FParse::Param(FCommandLine::Get(),TEXT("RelayObserve"))){
+        const bool Show=Scorecard()->IsABot() && Health>0;
+        const int32 Sample=(int32(Show)<<4)|(int32(Health>0)<<3)|int32(RelayRole);
+        if(Sample!=ReviewState){
+            if(!RelayInsignia::Verify(*this,Show)){
+                UE_LOG(LogTemp,Error,TEXT("RELAY dress failure id=%d role=%d show=%d"),Scorecard()->GetPlayerId(),int(RelayRole),int(Show));
+            }else{
+                UE_LOG(LogTemp,Display,TEXT("RELAY dress id=%d role=%d show=%d alive=%d"),Scorecard()->GetPlayerId(),int(RelayRole),int(Show),int(Health>0));
+            }
+            ReviewState=Sample;
+        }
+    }
+#endif
+#if WITH_EDITOR
+    if(PC && PC->IsLocalController() && State && FParse::Param(FCommandLine::Get(),TEXT("RelayMenuProof")))
+        CheckRelayMenu(PC,*State);
+#endif
+    if(WasChoosing || bRoleMenu || bRoleRelease){
+        NextPulse=FMath::Max(0.f,NextPulse-Dt);
+        return;
+    }
+    if(!PC || !PC->IsLocalController() || bMenu || !State || State->bLobbyOpen || State->Winner>=0 ||
+       bFrontTravel || Health<=0 || PC->IsInputKeyDown(Bindings.Key(EKeys::Tab))) return;
+    if(PC->WasInputKeyJustPressed(Bindings.Key(EKeys::E)) && SupportReady()) ServerSupport();
+    for(uint8 I=0;I<Relay::Count;++I)
+        if(PC->WasInputKeyJustPressed(Bindings.Key(RelayMenu::Key(I)))){SelectRole(I);break;}
+}
+
+void ARelayMode::AdvanceMode(float Dt)
+{
+#if WITH_EDITOR
+    RelayFilm::Tick(*this,Dt);
+#endif
+    if(!Fortress || Match->Flags.Num()!=2 || Match->Winner>=0) return;
+    for(auto& P:Players){
+        if(auto* R=Cast<ARelayRunner>(P.Get()); R && R->Barrier && R->BarrierUntil<=Match->Elapsed){
+            R->Barrier=0;
+            R->BarrierUntil=0;
+            R->ForceNetUpdate();
+        }
+    }
+    if((Recovery+=Dt)<1.f) return;
+    Recovery=FMath::Fmod(Recovery,1.f);
+    // A single pulse per defended base, even with multiple wardens.
+    bool Active[2]={};
+    for(auto& P:Players){
+        auto* Defender=Cast<ARelayRunner>(P.Get());
+        if(!Defender || Defender->RelayRole!=Relay::Warden || Defender->Health<=0 || !P->Scorecard()) continue;
+        const int Side=P->Scorecard()->Team;
+        if(Side>=0 && Side<2 && FVector::DistSquared(P->GetActorLocation(),HomeFlags[Side])<600.*600.) Active[Side]=true;
+    }
+    for(auto& P:Players){
+        if(!P->Scorecard() || P->Health<=0 || P->Health>=100) continue;
+        const int Side=P->Scorecard()->Team;
+        if(Side>=0 && Side<2 && Active[Side] && FVector::DistSquared(P->GetActorLocation(),HomeFlags[Side])<600.*600.)
+            P->Health=FMath::Min(P->Health+5,100);
+    }
+}
+
+bool ARelayMode::CheckTeamRules(AArenaRunner* A,AArenaRunner* B)
+{
+    auto* W=Cast<ARelayRunner>(A);
+    auto* C=Cast<ARelayRunner>(B);
+    if(!Fortress || !W || !C || !W->Scorecard() || !C->Scorecard()) return false;
+    ResetRunner(W);
+    ResetRunner(C);
+    W->SelectRole(true);
+    C->SelectRole(false);
+    UE_LOG(LogTemp,Display,TEXT("RELAY spawn roles=%d,%d at=%s"),W->RelayRole,C->RelayRole,*W->GetActorLocation().ToString());
+    if(!W->RelayRole || C->RelayRole || W->MovementScale()>=C->MovementScale()) return false;
+    W->SetActorLocation(HomeFlags[0]+FVector(0,0,90));
+    C->SetActorLocation(HomeFlags[0]+FVector(150,0,90));
+    W->SelectRole(false);
+    W->Health=C->Health=93;
+    AdvanceMode(1.f);
+    UE_LOG(LogTemp,Display,TEXT("RELAY hostile pulse=%d,%d"),W->Health,C->Health);
+    if(!W->RelayRole || W->Health!=98 || C->Health!=93) return false;
+    C->Scorecard()->Team=0;
+    AdvanceMode(1.f);
+    UE_LOG(LogTemp,Display,TEXT("RELAY friendly pulse=%d,%d"),W->Health,C->Health);
+    if(W->Health!=100 || C->Health!=98) return false;
+    // Same-side support reaches both runners, never damages a teammate,
+    // and cannot refill an already spent barrier on a repeated request.
+    W->ServerSupport();
+    C->ServerSupport();
+    if(W->Barrier!=25 || C->Barrier!=25 || W->HasteUntil<=Match->Elapsed || C->HasteUntil<=Match->Elapsed ||
+       W->MovementScale()<1.f || C->MovementScale()<1.3f || W->SupportReady() || C->SupportReady()) return false;
+    HurtPlayer(C,10,W);
+    if(C->Barrier!=25 || C->Health!=98) return false;
+    C->Scorecard()->Team=1;
+    HurtPlayer(C,10,W);
+    W->ServerSupport();
+    if(C->Barrier!=15 || C->Health!=98 || W->Barrier!=25) return false;
+    HurtPlayer(C,20,W);
+    if(C->Barrier || C->Health!=93 || C->BarrierUntil!=0) return false;
+    W->Grace=C->Grace=0;
+    const float Original=C->ReadyAt;
+    AlternateContact(W,C);
+    AlternateContact(C,W);
+    if(C->HasteUntil!=0 || C->ReadyAt!=Original-2.f || PlayerContact(W,true)!=67 ||
+       PlayerContact(C,true)!=52 || PlayerContact(W,false)!=43 || PlayerContact(C,false)!=23) return false;
+    // Recast with an enemy inside the radius. The first barrier has expired.
+    W->BarrierUntil=Match->Elapsed;
+    W->ReadyAt=0;
+    if(FilterDamage(W,30)!=30) return false;
+    W->ServerSupport();
+    if(C->Barrier || W->Barrier!=25) return false;
+    HurtPlayer(W,125,C);
+    if(W->Health || W->Barrier || W->HasteUntil || W->SupportReady()) return false;
+    ResetRunner(W);
+    ResetRunner(C);
+    W->SelectRole(false);
+    C->SelectRole(true);
+    if(W->RelayRole || !C->RelayRole || W->SupportReady() || C->SupportReady() ||
+       W->Barrier || C->Barrier || W->HasteUntil || C->HasteUntil) return false;
+    W->ServerSupport();
+    if(W->HasteUntil || C->HasteUntil) return false;
+    {
+        // The role gate only reads the carrier. Restore the fixture state
+        // without publishing a flag return for a pickup that never occurred.
+        TGuardValue<int32> TestCarrier(Match->Flags[1].Carrier,W->Scorecard()->GetPlayerId());
+        W->SelectRole(true);
+        if(W->RelayRole) return false;
+    }
+    W->SelectRole(true);
+    C->SelectRole(false);
+    if(!W->RelayRole || C->RelayRole) return false;
+    UE_LOG(LogTemp,Display,TEXT("RELAY support verified both sides, cooldown, expiry, counters, friendly, carrier, death"));
+    ResetRunner(W);
+    ResetRunner(C);
+#if WITH_EDITOR
+    if(FParse::Param(FCommandLine::Get(),TEXT("RelayCrew")) && !CheckCrew(W,C)) return false;
+#endif
+    UE_LOG(LogTemp,Display,TEXT("RELAY roles verified"));
+    return Super::CheckTeamRules(A,B);
+}

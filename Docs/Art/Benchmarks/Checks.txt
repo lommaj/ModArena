@@ -1,0 +1,198 @@
+Foundry-Competitive-1.log [2026.12.15-22.53.29:823][  0]LogTemp: Display: BENCH competitive=1 seed=7919 gi=32 reflections=2 shadows=2 screen=100
+Foundry-Competitive-1.log [2026.12.15-22.53.31:434][140]LogTemp: Display: METRIC speed=820.00 stop=115.48
+Foundry-Competitive-1.log [2026.12.15-22.53.33:767][357]LogTemp: Display: METRIC hops=3 height=118.49 time=2.184 hz=92.99
+Foundry-Competitive-1.log [2026.12.15-22.53.40:841][ 28]LogTemp: Display: METRIC route=3 elapsed=6.922 highest=90.2
+Foundry-Competitive-1.log [2026.12.15-22.53.40:841][ 28]LogTemp: Display: COURSE complete
+Foundry-Competitive-1.log [2026.12.15-22.53.41:686][ 29]LogTemp: Display: BENCH samples=1029
+Foundry-Quality-1.log [2026.12.15-22.53.07:483][  0]LogTemp: Display: BENCH competitive=0 seed=7919 gi=16 reflections=1 shadows=5 screen=100
+Foundry-Quality-1.log [2026.12.15-22.53.08:885][127]LogTemp: Display: METRIC speed=820.00 stop=115.48
+Foundry-Quality-1.log [2026.12.15-22.53.11:118][300]LogTemp: Display: METRIC hops=3 height=118.49 time=2.083 hz=77.49
+Foundry-Quality-1.log [2026.12.15-22.53.18:265][911]LogTemp: Display: METRIC route=3 elapsed=6.997 highest=90.2
+Foundry-Quality-1.log [2026.12.15-22.53.18:265][911]LogTemp: Display: COURSE complete
+Foundry-Quality-1.log [2026.12.15-22.53.19:332][912]LogTemp: Display: BENCH samples=912
+Lab-Competitive-1.log [2026.12.15-22.54.32:347][  0]LogTemp: Display: BENCH competitive=1 seed=7919 gi=32 reflections=2 shadows=2 screen=100
+Lab-Competitive-1.log [2026.12.15-22.54.36:376][433]LogTemp: Display: LAB shockwave size=3 cuts=5 removed=5 loose=25
+Lab-Competitive-1.log [2026.12.15-22.54.41:980][ 31]LogTemp: Display: LAB shockwave size=2 cuts=2 removed=2 loose=10
+Lab-Competitive-1.log [2026.12.15-22.54.44:533][299]LogTemp: Display: LAB shockwave size=3 cuts=5 removed=6 loose=29
+Lab-Competitive-1.log [2026.12.15-22.54.45:840][429]LogTemp: Display: LAB shockwave size=3 cuts=0 removed=0 loose=0
+Lab-Competitive-1.log [2026.12.15-22.54.45:850][429]LogTemp: Display: LAB shockwave size=3 cuts=5 removed=5 loose=25
+Lab-Competitive-1.log [2026.12.15-22.54.47:320][580]LogTemp: Display: LAB repeated waves checked
+Lab-Competitive-1.log [2026.12.15-22.54.51:410][ 18]LogTemp: Display: LAB shockwave size=3 cuts=5 removed=5 loose=25
+Lab-Competitive-1.log [2026.12.15-22.54.57:032][620]LogTemp: Display: LAB shockwave size=2 cuts=2 removed=2 loose=10
+Lab-Competitive-1.log [2026.12.15-22.54.59:582][889]LogTemp: Display: LAB shockwave size=3 cuts=5 removed=6 loose=29
+Lab-Competitive-1.log [2026.12.15-22.55.00:868][ 20]LogTemp: Display: LAB shockwave size=3 cuts=0 removed=0 loose=0
+Lab-Competitive-1.log [2026.12.15-22.55.00:878][ 20]LogTemp: Display: LAB shockwave size=3 cuts=5 removed=5 loose=25
+Lab-Competitive-1.log [2026.12.15-22.55.02:362][177]LogTemp: Display: LAB repeated waves checked
+Lab-Competitive-1.log [2026.12.15-22.55.02:362][177]LogTemp: Display: LAB test complete
+Lab-Competitive-1.log [2026.12.15-22.55.03:390][178]LogTemp: Display: BENCH samples=3178
+Lab-Quality-1.log [2026.12.15-22.53.52:171][  0]LogTemp: Display: BENCH competitive=0 seed=7919 gi=16 reflections=1 shadows=5 screen=100
+Lab-Quality-1.log [2026.12.15-22.53.56:159][398]LogTemp: Display: LAB shockwave size=3 cuts=5 removed=5 loose=25
+Lab-Quality-1.log [2026.12.15-22.54.01:777][955]LogTemp: Display: LAB shockwave size=2 cuts=2 removed=2 loose=10
+Lab-Quality-1.log [2026.12.15-22.54.04:342][205]LogTemp: Display: LAB shockwave size=3 cuts=5 removed=6 loose=29
+Lab-Quality-1.log [2026.12.15-22.54.05:629][323]LogTemp: Display: LAB shockwave size=3 cuts=0 removed=0 loose=0
+Lab-Quality-1.log [2026.12.15-22.54.05:650][323]LogTemp: Display: LAB shockwave size=3 cuts=5 removed=5 loose=25
+Lab-Quality-1.log [2026.12.15-22.54.07:100][462]LogTemp: Display: LAB repeated waves checked
+Lab-Quality-1.log [2026.12.15-22.54.11:201][875]LogTemp: Display: LAB shockwave size=3 cuts=5 removed=5 loose=25
+Lab-Quality-1.log [2026.12.15-22.54.16:801][432]LogTemp: Display: LAB shockwave size=2 cuts=2 removed=2 loose=10
+Lab-Quality-1.log [2026.12.15-22.54.19:364][685]LogTemp: Display: LAB shockwave size=3 cuts=5 removed=6 loose=29
+Lab-Quality-1.log [2026.12.15-22.54.20:652][806]LogTemp: Display: LAB shockwave size=3 cuts=0 removed=0 loose=0
+Lab-Quality-1.log [2026.12.15-22.54.20:662][806]LogTemp: Display: LAB shockwave size=3 cuts=5 removed=5 loose=25
+Lab-Quality-1.log [2026.12.15-22.54.22:148][952]LogTemp: Display: LAB repeated waves checked
+Lab-Quality-1.log [2026.12.15-22.54.22:148][952]LogTemp: Display: LAB test complete
+Lab-Quality-1.log [2026.12.15-22.54.23:086][953]LogTemp: Display: BENCH samples=2953
+PumpHouse-Competitive-1.log [2026.12.15-22.55.29:870][  0]LogTemp: Display: MAPCHECK PumpHouse total=84 failed=0
+PumpHouse-Competitive-1.log [2026.12.15-22.55.29:977][  0]LogTemp: Display: BENCH competitive=1 seed=7919 gi=32 reflections=2 shadows=2 screen=100
+PumpHouse-Competitive-1.log [2026.12.15-22.55.32:043][183]LogTemp: Display: SURVEY 0 at X=280.000 Y=1319.358 Z=92.000
+PumpHouse-Competitive-1.log [2026.12.15-22.55.32:458][183]LogCore: Display: Tracing Screenshot "PumpHouseView0" taken with size: 2560 x 1440
+PumpHouse-Competitive-1.log [2026.12.15-22.55.34:869][362]LogTemp: Display: SURVEY 1 at X=280.000 Y=635.574 Z=92.000
+PumpHouse-Competitive-1.log [2026.12.15-22.55.34:932][362]LogCore: Display: Tracing Screenshot "PumpHouseView1" taken with size: 2560 x 1440
+PumpHouse-Competitive-1.log [2026.12.15-22.55.37:358][542]LogTemp: Display: SURVEY 2 at X=280.000 Y=100.000 Z=92.000
+PumpHouse-Competitive-1.log [2026.12.15-22.55.37:425][542]LogCore: Display: Tracing Screenshot "PumpHouseView2" taken with size: 2560 x 1440
+PumpHouse-Competitive-1.log [2026.12.15-22.55.38:919][544]LogTemp: Display: BENCH samples=544
+PumpHouse-Quality-1.log [2026.12.15-22.55.12:474][  0]LogTemp: Display: MAPCHECK PumpHouse total=84 failed=0
+PumpHouse-Quality-1.log [2026.12.15-22.55.12:572][  0]LogTemp: Display: BENCH competitive=0 seed=7919 gi=16 reflections=1 shadows=5 screen=100
+PumpHouse-Quality-1.log [2026.12.15-22.55.14:639][168]LogTemp: Display: SURVEY 0 at X=280.000 Y=1319.326 Z=92.000
+PumpHouse-Quality-1.log [2026.12.15-22.55.15:039][168]LogCore: Display: Tracing Screenshot "PumpHouseView0" taken with size: 2560 x 1440
+PumpHouse-Quality-1.log [2026.12.15-22.55.17:442][331]LogTemp: Display: SURVEY 1 at X=280.000 Y=635.898 Z=92.000
+PumpHouse-Quality-1.log [2026.12.15-22.55.17:511][331]LogCore: Display: Tracing Screenshot "PumpHouseView1" taken with size: 2560 x 1440
+PumpHouse-Quality-1.log [2026.12.15-22.55.19:929][498]LogTemp: Display: SURVEY 2 at X=280.000 Y=100.000 Z=92.000
+PumpHouse-Quality-1.log [2026.12.15-22.55.19:997][498]LogCore: Display: Tracing Screenshot "PumpHouseView2" taken with size: 2560 x 1440
+PumpHouse-Quality-1.log [2026.12.15-22.55.20:553][500]LogTemp: Display: BENCH samples=500
+Spillway-Competitive-1.log [2026.12.15-22.56.07:804][  0]LogTemp: Display: MAPCHECK Spillway total=116 failed=0
+Spillway-Competitive-1.log [2026.12.15-22.56.07:927][  0]LogTemp: Display: BENCH competitive=1 seed=7919 gi=32 reflections=2 shadows=2 screen=100
+Spillway-Competitive-1.log [2026.12.15-22.56.10:029][179]LogTemp: Display: SURVEY 0 at X=257.977 Y=1110.000 Z=92.000
+Spillway-Competitive-1.log [2026.12.15-22.56.10:435][179]LogCore: Display: Tracing Screenshot "SpillwayView0" taken with size: 2560 x 1440
+Spillway-Competitive-1.log [2026.12.15-22.56.12:828][380]LogTemp: Display: SURVEY 1 at X=1113.883 Y=1110.000 Z=92.000
+Spillway-Competitive-1.log [2026.12.15-22.56.12:883][380]LogCore: Display: Tracing Screenshot "SpillwayView1" taken with size: 2560 x 1440
+Spillway-Competitive-1.log [2026.12.15-22.56.15:316][584]LogTemp: Display: SURVEY 2 at X=1786.000 Y=1110.000 Z=92.000
+Spillway-Competitive-1.log [2026.12.15-22.56.15:378][584]LogCore: Display: Tracing Screenshot "SpillwayView2" taken with size: 2560 x 1440
+Spillway-Competitive-1.log [2026.12.15-22.56.16:717][586]LogTemp: Display: BENCH samples=586
+Spillway-Quality-1.log [2026.12.15-22.55.48:225][  0]LogTemp: Display: MAPCHECK Spillway total=116 failed=0
+Spillway-Quality-1.log [2026.12.15-22.55.48:330][  0]LogTemp: Display: BENCH competitive=0 seed=7919 gi=16 reflections=1 shadows=5 screen=100
+Spillway-Quality-1.log [2026.12.15-22.55.50:401][171]LogTemp: Display: SURVEY 0 at X=257.955 Y=1110.000 Z=92.000
+Spillway-Quality-1.log [2026.12.15-22.55.50:795][171]LogCore: Display: Tracing Screenshot "SpillwayView0" taken with size: 2560 x 1440
+Spillway-Quality-1.log [2026.12.15-22.55.53:201][356]LogTemp: Display: SURVEY 1 at X=1113.570 Y=1110.000 Z=92.000
+Spillway-Quality-1.log [2026.12.15-22.55.53:266][356]LogCore: Display: Tracing Screenshot "SpillwayView1" taken with size: 2560 x 1440
+Spillway-Quality-1.log [2026.12.15-22.55.55:688][549]LogTemp: Display: SURVEY 2 at X=1786.000 Y=1110.000 Z=92.000
+Spillway-Quality-1.log [2026.12.15-22.55.55:747][549]LogCore: Display: Tracing Screenshot "SpillwayView2" taken with size: 2560 x 1440
+Spillway-Quality-1.log [2026.12.15-22.55.57:106][551]LogTemp: Display: BENCH samples=551
+Test-Foundry-Foundry.log [2026.12.15-22.53.42:395][  0]LogTemp: Display: LOCATION Foundry practice=0
+Test-Foundry-Foundry.log [2026.12.15-22.53.42:420][  0]LogTemp: Display: ARENA FOUNDRY opponents=4 speed=820 nanite enabled=1 valid=1
+Test-Foundry-Foundry.log [2026.12.15-22.53.43:147][520]LogTemp: Display: ARENA check 0 at X=-1060.000 Y=0.000 Z=90.150 score=0
+Test-Foundry-Foundry.log [2026.12.15-22.53.43:547][219]LogTemp: Display: ARENA check 1 at X=-1060.000 Y=0.000 Z=90.150 score=0
+Test-Foundry-Foundry.log [2026.12.15-22.53.43:948][542]LogTemp: Display: ARENA check 2 at X=-1060.000 Y=0.000 Z=90.150 score=1
+Test-Foundry-Foundry.log [2026.12.15-22.53.44:348][872]LogTemp: Display: ARENA check 3 at X=-1060.000 Y=0.000 Z=205.348 score=1
+Test-Foundry-Foundry.log [2026.12.15-22.53.44:748][303]LogTemp: Display: ARENA check 4 at X=0.000 Y=-827.373 Z=441.642 score=1
+Test-Foundry-Foundry.log [2026.12.15-22.53.45:149][755]LogTemp: Display: ARENA check 5 at X=0.000 Y=-1019.372 Z=466.858 score=1
+Test-Foundry-Foundry.log [2026.12.15-22.53.45:549][176]LogTemp: Display: ARENA check 6 at X=-1060.000 Y=0.000 Z=90.150 score=1
+Test-Foundry-Foundry.log [2026.12.15-22.53.45:950][624]LogTemp: Display: ARENA check 7 at X=-781.121 Y=0.000 Z=90.150 score=1
+Test-Foundry-Foundry.log [2026.12.15-22.53.46:350][131]LogTemp: Display: ARENA check 8 at X=-452.920 Y=0.000 Z=205.500 score=1
+Test-Foundry-Foundry.log [2026.12.15-22.53.46:750][687]LogTemp: Display: ARENA check 9 at X=0.000 Y=0.000 Z=90.150 score=1
+Test-Foundry-Foundry.log [2026.12.15-22.53.47:151][248]LogTemp: Display: ARENA check 10 at X=-1060.000 Y=0.000 Z=90.150 score=1
+Test-Foundry-Foundry.log [2026.12.15-22.53.47:552][675]LogTemp: Display: ARENA check 11 at X=-1060.000 Y=0.000 Z=90.150 score=1
+Test-Foundry-Foundry.log [2026.12.15-22.53.47:952][177]LogTemp: Display: ARENA check 12 at X=-1060.000 Y=0.000 Z=90.150 score=1
+Test-Foundry-Foundry.log [2026.12.15-22.53.48:352][814]LogTemp: Display: ARENA check 13 at X=-1060.000 Y=0.000 Z=90.150 score=1
+Test-Foundry-Foundry.log [2026.12.15-22.53.48:752][437]LogTemp: Display: ARENA check 14 at X=-1060.000 Y=0.000 Z=90.150 score=1
+Test-Foundry-Foundry.log [2026.12.15-22.53.49:152][ 36]LogTemp: Display: ARENA check 15 at X=-1060.000 Y=0.000 Z=91.999 score=1
+Test-Foundry-Foundry.log [2026.12.15-22.53.49:553][590]LogTemp: Display: ARENA check 16 at X=-1060.000 Y=0.000 Z=90.150 score=1
+Test-Foundry-Foundry.log [2026.12.15-22.53.49:553][590]LogTemp: Display: ARENA complete
+Test-Foundry-Orbit.log [2026.12.15-22.54.02:148][  0]LogTemp: Display: LOCATION Foundry practice=0
+Test-Foundry-Orbit.log [2026.12.15-22.54.02:178][  0]LogTemp: Display: ARENA ORBIT opponents=4 speed=950 nanite enabled=1 valid=1
+Test-Foundry-Orbit.log [2026.12.15-22.54.03:035][127]LogTemp: Display: ARENA check 0 at X=-1060.000 Y=0.000 Z=90.150 score=0
+Test-Foundry-Orbit.log [2026.12.15-22.54.03:436][413]LogTemp: Display: ARENA check 1 at X=-1060.000 Y=0.000 Z=90.150 score=0
+Test-Foundry-Orbit.log [2026.12.15-22.54.03:839][593]LogTemp: Display: ARENA check 2 at X=-1060.000 Y=0.000 Z=90.150 score=1
+Test-Foundry-Orbit.log [2026.12.15-22.54.04:239][785]LogTemp: Display: ARENA check 3 at X=-1060.000 Y=0.000 Z=279.887 score=1
+Test-Foundry-Orbit.log [2026.12.15-22.54.04:639][  7]LogTemp: Display: ARENA check 4 at X=0.000 Y=-827.246 Z=535.840 score=1
+Test-Foundry-Orbit.log [2026.12.15-22.54.05:039][225]LogTemp: Display: ARENA check 5 at X=0.000 Y=-1019.085 Z=783.679 score=1
+Test-Foundry-Orbit.log [2026.12.15-22.54.05:440][448]LogTemp: Display: ARENA check 6 at X=-1060.000 Y=0.000 Z=90.150 score=1
+Test-Foundry-Orbit.log [2026.12.15-22.54.05:841][671]LogTemp: Display: ARENA check 7 at X=-727.633 Y=0.000 Z=90.150 score=1
+Test-Foundry-Orbit.log [2026.12.15-22.54.06:240][887]LogTemp: Display: ARENA check 8 at X=-347.165 Y=0.000 Z=279.001 score=1
+Test-Foundry-Orbit.log [2026.12.15-22.54.06:641][134]LogTemp: Display: ARENA check 9 at X=0.000 Y=0.000 Z=90.150 score=1
+Test-Foundry-Orbit.log [2026.12.15-22.54.07:042][446]LogTemp: Display: ARENA check 10 at X=-1060.000 Y=0.000 Z=90.150 score=1
+Test-Foundry-Orbit.log [2026.12.15-22.54.07:443][853]LogTemp: Display: ARENA check 11 at X=-1060.000 Y=0.000 Z=90.150 score=1
+Test-Foundry-Orbit.log [2026.12.15-22.54.07:844][255]LogTemp: Display: ARENA check 12 at X=-1060.000 Y=0.000 Z=90.150 score=1
+Test-Foundry-Orbit.log [2026.12.15-22.54.08:244][708]LogTemp: Display: ARENA check 13 at X=-1060.000 Y=0.000 Z=90.150 score=1
+Test-Foundry-Orbit.log [2026.12.15-22.54.08:645][131]LogTemp: Display: ARENA check 14 at X=-1060.000 Y=0.000 Z=90.150 score=1
+Test-Foundry-Orbit.log [2026.12.15-22.54.09:045][563]LogTemp: Display: ARENA check 15 at X=-1060.000 Y=0.000 Z=92.000 score=1
+Test-Foundry-Orbit.log [2026.12.15-22.54.09:445][956]LogTemp: Display: ARENA check 16 at X=-1060.000 Y=0.000 Z=90.150 score=1
+Test-Foundry-Orbit.log [2026.12.15-22.54.09:445][956]LogTemp: Display: ARENA complete
+Test-PumpHouse-Foundry.log [2026.12.15-22.52.31:819][  0]LogTemp: Display: LOCATION PumpHouse practice=0
+Test-PumpHouse-Foundry.log [2026.12.15-22.52.31:857][  0]LogTemp: Display: ARENA FOUNDRY opponents=4 speed=820 nanite enabled=1 valid=1
+Test-PumpHouse-Foundry.log [2026.12.15-22.52.33:044][ 65]LogTemp: Display: ARENA check 0 at X=-1850.000 Y=0.000 Z=90.150 score=0
+Test-PumpHouse-Foundry.log [2026.12.15-22.52.33:444][594]LogTemp: Display: ARENA check 1 at X=-1850.000 Y=0.000 Z=90.150 score=0
+Test-PumpHouse-Foundry.log [2026.12.15-22.52.33:844][953]LogTemp: Display: ARENA check 2 at X=-1850.000 Y=0.000 Z=90.150 score=1
+Test-PumpHouse-Foundry.log [2026.12.15-22.52.34:245][442]LogTemp: Display: ARENA check 3 at X=-1850.000 Y=0.000 Z=128.790 score=1
+Test-PumpHouse-Foundry.log [2026.12.15-22.52.34:646][981]LogTemp: Display: ARENA check 4 at X=0.000 Y=-1032.338 Z=441.608 score=1
+Test-PumpHouse-Foundry.log [2026.12.15-22.52.35:046][530]LogTemp: Display: ARENA check 5 at X=0.000 Y=-1224.627 Z=466.678 score=1
+Test-PumpHouse-Foundry.log [2026.12.15-22.52.35:447][103]LogTemp: Display: ARENA check 6 at X=-1850.000 Y=0.000 Z=90.150 score=1
+Test-PumpHouse-Foundry.log [2026.12.15-22.52.35:846][656]LogTemp: Display: ARENA check 7 at X=-1571.362 Y=0.000 Z=90.150 score=1
+Test-PumpHouse-Foundry.log [2026.12.15-22.52.36:247][180]LogTemp: Display: ARENA check 8 at X=-1243.155 Y=0.000 Z=205.479 score=1
+Test-PumpHouse-Foundry.log [2026.12.15-22.52.36:647][629]LogTemp: Display: ARENA check 9 at X=0.000 Y=0.000 Z=90.150 score=1
+Test-PumpHouse-Foundry.log [2026.12.15-22.52.37:047][224]LogTemp: Display: ARENA check 10 at X=-1850.000 Y=0.000 Z=90.150 score=1
+Test-PumpHouse-Foundry.log [2026.12.15-22.52.37:448][888]LogTemp: Display: ARENA check 11 at X=-1850.000 Y=0.000 Z=90.150 score=1
+Test-PumpHouse-Foundry.log [2026.12.15-22.52.37:848][168]LogTemp: Display: ARENA check 12 at X=-1850.000 Y=0.000 Z=90.150 score=1
+Test-PumpHouse-Foundry.log [2026.12.15-22.52.38:246][875]LogTemp: Display: ARENA check 13 at X=-1850.000 Y=0.000 Z=90.150 score=1
+Test-PumpHouse-Foundry.log [2026.12.15-22.52.38:644][602]LogTemp: Display: ARENA check 14 at X=-1850.000 Y=0.000 Z=90.150 score=1
+Test-PumpHouse-Foundry.log [2026.12.15-22.52.39:034][376]LogTemp: Display: ARENA check 15 at X=-1850.000 Y=0.000 Z=91.995 score=1
+Test-PumpHouse-Foundry.log [2026.12.15-22.52.39:434][ 64]LogTemp: Display: ARENA check 16 at X=-1850.000 Y=0.000 Z=90.150 score=1
+Test-PumpHouse-Foundry.log [2026.12.15-22.52.39:434][ 64]LogTemp: Display: ARENA complete
+Test-PumpHouse-Orbit.log [2026.12.15-22.52.49:572][  0]LogTemp: Display: LOCATION PumpHouse practice=0
+Test-PumpHouse-Orbit.log [2026.12.15-22.52.49:601][  0]LogTemp: Display: ARENA ORBIT opponents=4 speed=950 nanite enabled=1 valid=1
+Test-PumpHouse-Orbit.log [2026.12.15-22.52.50:292][495]LogTemp: Display: ARENA check 0 at X=-1850.000 Y=0.000 Z=90.150 score=0
+Test-PumpHouse-Orbit.log [2026.12.15-22.52.50:692][189]LogTemp: Display: ARENA check 1 at X=-1850.000 Y=0.000 Z=90.150 score=0
+Test-PumpHouse-Orbit.log [2026.12.15-22.52.51:093][624]LogTemp: Display: ARENA check 2 at X=-1850.000 Y=0.000 Z=90.150 score=1
+Test-PumpHouse-Orbit.log [2026.12.15-22.52.51:493][104]LogTemp: Display: ARENA check 3 at X=-1850.000 Y=0.000 Z=155.134 score=1
+Test-PumpHouse-Orbit.log [2026.12.15-22.52.51:893][622]LogTemp: Display: ARENA check 4 at X=0.000 Y=-1032.144 Z=535.640 score=1
+Test-PumpHouse-Orbit.log [2026.12.15-22.52.52:293][138]LogTemp: Display: ARENA check 5 at X=0.000 Y=-1224.287 Z=843.801 score=1
+Test-PumpHouse-Orbit.log [2026.12.15-22.52.52:694][662]LogTemp: Display: ARENA check 6 at X=-1850.000 Y=0.000 Z=90.150 score=1
+Test-PumpHouse-Orbit.log [2026.12.15-22.52.53:094][109]LogTemp: Display: ARENA check 7 at X=-1516.898 Y=0.000 Z=90.150 score=1
+Test-PumpHouse-Orbit.log [2026.12.15-22.52.53:494][623]LogTemp: Display: ARENA check 8 at X=-1136.540 Y=0.000 Z=279.353 score=1
+Test-PumpHouse-Orbit.log [2026.12.15-22.52.53:895][136]LogTemp: Display: ARENA check 9 at X=0.000 Y=0.000 Z=90.150 score=1
+Test-PumpHouse-Orbit.log [2026.12.15-22.52.54:295][783]LogTemp: Display: ARENA check 10 at X=-1850.000 Y=0.000 Z=90.150 score=1
+Test-PumpHouse-Orbit.log [2026.12.15-22.52.54:695][456]LogTemp: Display: ARENA check 11 at X=-1850.000 Y=0.000 Z=90.150 score=1
+Test-PumpHouse-Orbit.log [2026.12.15-22.52.55:096][781]LogTemp: Display: ARENA check 12 at X=-1850.000 Y=0.000 Z=90.150 score=1
+Test-PumpHouse-Orbit.log [2026.12.15-22.52.55:496][479]LogTemp: Display: ARENA check 13 at X=-1850.000 Y=0.000 Z=90.150 score=1
+Test-PumpHouse-Orbit.log [2026.12.15-22.52.55:895][207]LogTemp: Display: ARENA check 14 at X=-1850.000 Y=0.000 Z=90.150 score=1
+Test-PumpHouse-Orbit.log [2026.12.15-22.52.56:285][973]LogTemp: Display: ARENA check 15 at X=-1850.000 Y=0.000 Z=91.999 score=1
+Test-PumpHouse-Orbit.log [2026.12.15-22.52.56:685][701]LogTemp: Display: ARENA check 16 at X=-1850.000 Y=0.000 Z=90.150 score=1
+Test-PumpHouse-Orbit.log [2026.12.15-22.52.56:685][701]LogTemp: Display: ARENA complete
+Test-Spillway-Foundry.log [2026.12.15-22.53.06:533][  0]LogTemp: Display: LOCATION Spillway practice=0
+Test-Spillway-Foundry.log [2026.12.15-22.53.06:580][  0]LogTemp: Display: ARENA FOUNDRY opponents=4 speed=820 nanite enabled=1 valid=1
+Test-Spillway-Foundry.log [2026.12.15-22.53.07:325][318]LogTemp: Display: ARENA check 0 at X=-1810.000 Y=0.000 Z=90.150 score=0
+Test-Spillway-Foundry.log [2026.12.15-22.53.07:726][778]LogTemp: Display: ARENA check 1 at X=-1810.000 Y=0.000 Z=90.150 score=0
+Test-Spillway-Foundry.log [2026.12.15-22.53.08:126][ 60]LogTemp: Display: ARENA check 2 at X=-1810.000 Y=0.000 Z=90.150 score=1
+Test-Spillway-Foundry.log [2026.12.15-22.53.08:527][375]LogTemp: Display: ARENA check 3 at X=-1810.000 Y=0.000 Z=205.275 score=1
+Test-Spillway-Foundry.log [2026.12.15-22.53.08:927][688]LogTemp: Display: ARENA check 4 at X=-450.000 Y=-682.566 Z=441.828 score=1
+Test-Spillway-Foundry.log [2026.12.15-22.53.09:329][ 15]LogTemp: Display: ARENA check 5 at X=-450.000 Y=-875.009 Z=466.407 score=1
+Test-Spillway-Foundry.log [2026.12.15-22.53.09:729][341]LogTemp: Display: ARENA check 6 at X=-1810.000 Y=0.000 Z=90.150 score=1
+Test-Spillway-Foundry.log [2026.12.15-22.53.10:129][649]LogTemp: Display: ARENA check 7 at X=-1531.724 Y=0.000 Z=90.150 score=1
+Test-Spillway-Foundry.log [2026.12.15-22.53.10:529][947]LogTemp: Display: ARENA check 8 at X=-1204.054 Y=0.000 Z=205.583 score=1
+Test-Spillway-Foundry.log [2026.12.15-22.53.10:929][259]LogTemp: Display: ARENA check 9 at X=0.000 Y=0.000 Z=90.150 score=1
+Test-Spillway-Foundry.log [2026.12.15-22.53.11:330][680]LogTemp: Display: ARENA check 10 at X=-1810.000 Y=0.000 Z=90.150 score=1
+Test-Spillway-Foundry.log [2026.12.15-22.53.11:730][139]LogTemp: Display: ARENA check 11 at X=-1810.000 Y=0.000 Z=90.150 score=1
+Test-Spillway-Foundry.log [2026.12.15-22.53.12:130][318]LogTemp: Display: ARENA check 12 at X=-1810.000 Y=0.000 Z=90.150 score=1
+Test-Spillway-Foundry.log [2026.12.15-22.53.12:530][792]LogTemp: Display: ARENA check 13 at X=-1810.000 Y=0.000 Z=90.150 score=1
+Test-Spillway-Foundry.log [2026.12.15-22.53.12:931][312]LogTemp: Display: ARENA check 14 at X=-1810.000 Y=0.000 Z=90.150 score=1
+Test-Spillway-Foundry.log [2026.12.15-22.53.13:332][867]LogTemp: Display: ARENA check 15 at X=-1810.000 Y=0.000 Z=91.991 score=1
+Test-Spillway-Foundry.log [2026.12.15-22.53.13:733][406]LogTemp: Display: ARENA check 16 at X=-1810.000 Y=0.000 Z=90.150 score=1
+Test-Spillway-Foundry.log [2026.12.15-22.53.13:734][406]LogTemp: Display: ARENA complete
+Test-Spillway-Orbit.log [2026.12.15-22.53.24:102][  0]LogTemp: Display: LOCATION Spillway practice=0
+Test-Spillway-Orbit.log [2026.12.15-22.53.24:142][  0]LogTemp: Display: ARENA ORBIT opponents=4 speed=950 nanite enabled=1 valid=1
+Test-Spillway-Orbit.log [2026.12.15-22.53.24:837][435]LogTemp: Display: ARENA check 0 at X=-1810.000 Y=0.000 Z=90.150 score=0
+Test-Spillway-Orbit.log [2026.12.15-22.53.25:238][915]LogTemp: Display: ARENA check 1 at X=-1810.000 Y=0.000 Z=90.150 score=0
+Test-Spillway-Orbit.log [2026.12.15-22.53.25:639][234]LogTemp: Display: ARENA check 2 at X=-1810.000 Y=0.000 Z=90.150 score=1
+Test-Spillway-Orbit.log [2026.12.15-22.53.26:039][628]LogTemp: Display: ARENA check 3 at X=-1810.000 Y=0.000 Z=279.598 score=1
+Test-Spillway-Orbit.log [2026.12.15-22.53.26:439][ 30]LogTemp: Display: ARENA check 4 at X=-450.000 Y=-682.367 Z=536.077 score=1
+Test-Spillway-Orbit.log [2026.12.15-22.53.26:840][444]LogTemp: Display: ARENA check 5 at X=-450.000 Y=-874.826 Z=844.478 score=1
+Test-Spillway-Orbit.log [2026.12.15-22.53.27:241][895]LogTemp: Display: ARENA check 6 at X=-1810.000 Y=0.000 Z=90.150 score=1
+Test-Spillway-Orbit.log [2026.12.15-22.53.27:642][309]LogTemp: Display: ARENA check 7 at X=-1476.141 Y=0.000 Z=90.150 score=1
+Test-Spillway-Orbit.log [2026.12.15-22.53.28:042][723]LogTemp: Display: ARENA check 8 at X=-1096.222 Y=0.000 Z=279.202 score=1
+Test-Spillway-Orbit.log [2026.12.15-22.53.28:442][ 95]LogTemp: Display: ARENA check 9 at X=0.000 Y=0.000 Z=90.150 score=1
+Test-Spillway-Orbit.log [2026.12.15-22.53.28:842][487]LogTemp: Display: ARENA check 10 at X=-1810.000 Y=0.000 Z=90.150 score=1
+Test-Spillway-Orbit.log [2026.12.15-22.53.29:243][967]LogTemp: Display: ARENA check 11 at X=-1810.000 Y=0.000 Z=90.150 score=1
+Test-Spillway-Orbit.log [2026.12.15-22.53.29:645][155]LogTemp: Display: ARENA check 12 at X=-1810.000 Y=0.000 Z=90.150 score=1
+Test-Spillway-Orbit.log [2026.12.15-22.53.30:045][619]LogTemp: Display: ARENA check 13 at X=-1810.000 Y=0.000 Z=90.150 score=1
+Test-Spillway-Orbit.log [2026.12.15-22.53.30:446][ 81]LogTemp: Display: ARENA check 14 at X=-1810.000 Y=0.000 Z=90.150 score=1
+Test-Spillway-Orbit.log [2026.12.15-22.53.30:848][538]LogTemp: Display: ARENA check 15 at X=-1810.000 Y=0.000 Z=91.996 score=1
+Test-Spillway-Orbit.log [2026.12.15-22.53.31:247][ 10]LogTemp: Display: ARENA check 16 at X=-1810.000 Y=0.000 Z=90.150 score=1
+Test-Spillway-Orbit.log [2026.12.15-22.53.31:248][ 10]LogTemp: Display: ARENA complete

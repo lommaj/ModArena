@@ -1,0 +1,71 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "ModArena local host rotation API 1",
+  "type": "object",
+  "required": [
+    "api",
+    "port",
+    "maxPlayers",
+    "required",
+    "rotation"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "api": {
+      "type": "integer",
+      "const": 1
+    },
+    "port": {
+      "type": "integer",
+      "minimum": 1024,
+      "maximum": 65535
+    },
+    "maxPlayers": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 16
+    },
+    "required": {
+      "type": "object",
+      "minProperties": 1,
+      "maxProperties": 64,
+      "propertyNames": {
+        "pattern": "^[A-Za-z0-9_-]{1,40}$"
+      },
+      "additionalProperties": {
+        "type": "string",
+        "pattern": "^(0|[1-9][0-9]{0,5})\\.(0|[1-9][0-9]{0,5})\\.(0|[1-9][0-9]{0,5})$"
+      }
+    },
+    "rotation": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 32,
+      "items": {
+        "type": "object",
+        "required": [
+          "arena",
+          "profile"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "arena": {
+            "enum": [
+              "PumpHouse",
+              "Spillway",
+              "Foundry",
+              "Conduit",
+              "Sunlock",
+              "Cableworks",
+              "Saltworks"
+            ]
+          },
+          "profile": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_-]{1,40}$"
+          }
+        }
+      }
+    }
+  }
+}

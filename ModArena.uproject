@@ -1,0 +1,24 @@
+{
+  "FileVersion": 3,
+  "EngineAssociation": "5.9",
+  "Category": "",
+  "Description": "",
+  "Plugins": [
+    { "Name": "Reflex", "Enabled": true, "PlatformAllowList": ["Win64"], "TargetDenyList": ["Server", "Program"] },
+		{ "Name": "ProceduralMeshComponent", "Enabled": true },
+    {
+      "Name": "ModelingToolsEditorMode",
+      "Enabled": true,
+      "TargetAllowList": [
+        "Editor"
+      ]
+    }
+  ],
+  "Modules": [
+    {
+      "Name": "ModArena",
+      "LoadingPhase": "Default",
+      "Type": "Runtime"
+    }
+  ]
+}

@@ -1,0 +1,68 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "ModArena API 2 stock catalog recipe",
+  "description": "DM, TDM and CTF leaf using a subset of the built-in arena catalog. The installer also checks unique JSON fields, ID restrictions, plain decimal spelling, dependency receipts and action order.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["api", "id", "version", "author", "rights", "dependencies", "rules", "catalog"],
+  "properties": {
+    "api": {"const": 2},
+    "id": {"$ref": "#/$defs/id"},
+    "version": {"$ref": "#/$defs/version"},
+    "author": {"$ref": "#/$defs/text"},
+    "rights": {"$ref": "#/$defs/text"},
+    "dependencies": {
+      "type": "array",
+      "description": "One exact API 1 parent or bundled Foundry 1.0.0. Leave empty for a standalone profile.",
+      "maxItems": 1,
+      "items": {
+        "type": "object",
+        "required": ["id", "version"],
+        "additionalProperties": false,
+        "properties": {
+          "id": {"$ref": "#/$defs/id"},
+          "version": {"$ref": "#/$defs/version"}
+        }
+      }
+    },
+    "rules": {
+      "type": "object",
+      "minProperties": 1,
+      "additionalProperties": false,
+      "properties": {
+        "Speed": {"type": "number", "minimum": 350, "maximum": 1600},
+        "Gravity": {"type": "number", "minimum": 0.5, "maximum": 4},
+        "JumpSpeed": {"type": "number", "minimum": 300, "maximum": 1100},
+        "AirAccel": {"type": "number", "minimum": 0.2, "maximum": 6},
+        "GroundAccel": {"type": "number", "minimum": 3, "maximum": 25},
+        "Friction": {"type": "number", "minimum": 1, "maximum": 12},
+        "Fov": {"type": "number", "minimum": 80, "maximum": 125},
+        "Spray": {"type": "number", "minimum": 0.1, "maximum": 3},
+        "Goal": {"type": "integer", "minimum": 1, "maximum": 99},
+        "BotDelay": {"type": "number", "minimum": 0.7, "maximum": 8}
+      }
+    },
+    "catalog": {
+      "type": "object",
+      "required": ["version", "actions"],
+      "additionalProperties": false,
+      "properties": {
+        "version": {"const": "arena@1"},
+        "actions": {
+          "description": "Choose a subsequence in stock order. Begin with pulse and include one through seven of the following actions in the order shown.",
+          "type": "array",
+          "uniqueItems": true,
+          "minItems": 2,
+          "maxItems": 8,
+          "prefixItems": [{"const": "pulse"}],
+          "items": {"enum": ["fan", "burst", "orbit", "bounce", "splash", "channel", "focus", "field"]}
+        }
+      }
+    }
+  },
+  "$defs": {
+    "id": {"type": "string", "pattern": "^[A-Za-z0-9_-]{1,40}$"},
+    "version": {"type": "string", "pattern": "^(0|[1-9][0-9]{0,5})\\.(0|[1-9][0-9]{0,5})\\.(0|[1-9][0-9]{0,5})$"},
+    "text": {"type": "string", "minLength": 1, "maxLength": 512, "pattern": "\\S"}
+  }
+}

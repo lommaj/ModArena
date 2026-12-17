@@ -1,0 +1,10 @@
+# Unreal packages are binary, regardless of local line-ending settings.
+*.uasset binary
+*.umap binary
+*.ubulk binary
+*.uexp binary
+
+# Local receipt tests cover the exact distributed bytes.
+Mods/Fixtures/GlyphDuel.profile.json text eol=lf
+Mods/Fixtures/CrestDuel.profile.json text eol=lf
+Mods/Fixtures/TempoDuel.profile.json text eol=lf

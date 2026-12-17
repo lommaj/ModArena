@@ -1,0 +1,18 @@
+{
+  "api": 2,
+  "id": "CrestDuel",
+  "version": "1.0.0",
+  "author": "ModArena",
+  "rights": "Original settings for use with ModArena. References built-in assets only.",
+  "dependencies": [
+    {"id": "Foundry", "version": "1.0.0"}
+  ],
+  "rules": {
+    "Speed": 950,
+    "Goal": 10
+  },
+  "catalog": {
+    "version": "arena@1",
+    "actions": ["pulse", "fan", "burst"]
+  }
+}

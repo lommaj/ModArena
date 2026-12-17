@@ -1,0 +1,15 @@
+{
+  "api": 1,
+  "id": "Drift",
+  "version": "1.0.0",
+  "kind": "rules",
+  "entry": "Drift.ini",
+  "author": "ModArena",
+  "rights": "Original numeric settings for local testing.",
+  "dependencies": [
+    {
+      "id": "Foundry",
+      "version": "1.0.0"
+    }
+  ]
+}

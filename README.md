@@ -1,126 +1,117 @@
-# QuankFree Arena (MIT)
+# ModArena
 
-**Engine development** · [Four-pillar work plan](docs/ENGINE_PLAN.md) · [Epics and starting issues](https://github.com/lommaj/QuankFree/issues/3) · [Browser comparison clips and timings](docs/benchmarks/engine/README.md)
+[Mode rules and map guide](Docs/Rules/README.md) · [Parallel work plan](Planning/ROADMAP.md) · [Development backlog](Planning/BACKLOG.md) · Run `.\Tools\Backlog.ps1` for ready tasks.
 
-A modern **Quake 3-inspired multiplayer arena FPS** built with **Godot 4** (**Forward+ Vulkan / Metal PBR**, built-in **Jolt Physics 3D**, `PhysicalBoneSimulator3D`, **128Hz** fixed simulation tick). All starter geometry, PBR materials, weapons, humanoid rigs, blood splatter textures, and sound effects are generated procedurally (with exported `.glb` base character rigs) so the project opens and runs immediately with zero proprietary assets and zero GPL code.
+On the build PC, open **ModArena Demo** for the latest editor playtest. Press **Enter** for a solo match. **G** opens gameplay switches and **J** opens Join server. Change your display name, team preference and Rook outfit in Settings → Player profile.
 
-> ### **[Modding, Skins & Content Architecture Spec → `docs/MODDING_ARCHITECTURE.md`](docs/MODDING_ARCHITECTURE.md)**
-> Read the canonical blueprint for `.qfpak` content packs, custom player skins, Blender/TrenchBroom `.glb` maps, data-driven weapons, stackable mutators, competitive brightskins, and safe server auto-downloads.
+**To play a mod**, press **M**, browse with **Left** and **Right**, then press **Enter** or click **Play now**. Try **Instagib** for one-hit railgun matches, [Modern Strike](Docs/SaltRun.md) for round-based combat, [Squad Fortress](Docs/Relay.md) for class-based CTF or [Unreal Shooter](Docs/Circuit.md) for nine weapons with alternate fire. To pick a map or host, choose **Customize match** instead. **Mods → Restore base game** clears the active mod.
 
-**Weapon authoring tools:** [Validate JSON, load custom GLB weapons, and render previews](docs/WEAPON_MODDING.md). Includes a runnable example mod and machine-readable diagnostics for AI-assisted modding.
+**ModArena** and the December 16 Windows ZIP run the older 1.0.6 release. On that menu, browse to the mod, press **Down → Enter** for **Use selected mod**, then press **Enter** again from setup to start. Use matching packaged clients for the Docker room.
 
-**[Combat effects](docs/WEAPON_EFFECTS.md)** include pooled rail trails and explosions. Weapon JSON controls their appearance. Client graphics budgets cap active effects and lights.
+For a two-player room, open **ModArena Server** and follow the prompts. Press Enter at Connection to stay on this PC. For another PC on your private network choose LAN and supply the host and invited guest addresses. Choose Y at Customize for the clock, profile and gameplay switches. Keep the host window open. On the host, select **Join server → Join Docker server**. On the other PC extract the matching ZIP, start **Play Private.cmd**, then paste the host address and port in Join server. Both players choose **Ready up**. Close the server with Ctrl+C. Only loopback has been tested. This setup does not configure firewall rules.
 
-**[WebGPU character and movement prototype](web/README.md)** — Run `npm ci --prefix web` once, then `tools/qf preview-web`. Open [Turbine Hall](http://127.0.0.1:5174/) to inspect the recon soldier, test modular damage and switch between arena and tactical movement. Open [Squad](http://127.0.0.1:5174/?squad) to compare three characters at once, or [Hall run](http://127.0.0.1:5174/?drill) for a timed course with moving characters and an inspection view at the finish. Try [Chase](http://127.0.0.1:5174/?chase) to evade the crew on the night shift. Press N to switch lighting before starting, M for sound and Enter to begin. Use the solo character picker to compare [Vega](http://127.0.0.1:5174/?character=vega) and [Kestrel](http://127.0.0.1:5174/?character=kestrel), or [import a rigged GLB](web/README.md#import-a-rigged-glb). Open [Impact study](http://127.0.0.1:5174/?study=contact&squad&night) to compare the same events across three rigs and share a paused frame. Use [the rig checker](web/README.md#check-a-rig) to test a character without a browser. See the [Close Quarters epic](docs/CLOSE_QUARTERS.md) for scope and acceptance checks. This standalone browser experiment shares movement settings with Godot. The Godot game keeps its existing assets and multiplayer code.
+For a listen game on this PC, choose **Host local room**. Other windows use **Join server → Join local room**. The host can apply new settings, set bot slots in Deathmatch, Team Deathmatch, Capture the Flag or Instagib, and reopen the room during play or at results. Guests can request a return with Escape. All humans have 15 seconds to agree. Docker rooms reopen automatically after 15 seconds. Both players must choose **Ready up** again. See [room controls and tests](Docs/PartyFlow.md).
 
-[Compare three shockwave sizes on Alpine Ridge](http://127.0.0.1:5174/?ridge&study=shockwave&character=vega&tick=83&size=medium). Press **1**, **2** or **3** to compare the same frame and **R** to replay. In the [three-character barrier test](http://127.0.0.1:5174/?ridge&study=barrier&character=vega&size=large&tick=85), **C** toggles the divider and **D** shows frame intervals and physics counts. See the [engine roadmap](docs/ENGINE.md) and the [local movement server](web/README.md#local-movement-server).
+[Windows package and second PC instructions](Docs/PlayerBuild.md) · [Docker verification](Docs/ShippingPair.md) · [Private issues](https://github.com/lommaj/ModArena/issues?q=label%3AModArena)
 
----
+[Match feedback](Docs/MatchFeed.md) · [Timing and overtime](Docs/MatchDeadline.md)
 
-## Core Highlights
+## Fresh Unreal checkout
 
-| System | Implementation | Key Files |
-| :--- | :--- | :--- |
-| **128Hz Clean-Room Movement** | Strafe-jumping, circle-jumping, jump queueing, air control, ramp sliding/launching, curb step-up, and high-apex ballistic jump pads running identically on server and client prediction. | [q3_movement.gd](src/movement/q3_movement.gd), [jump_pad.gd](src/arena/jump_pad.gd), [movement.json](mods/core/movement.json) |
-| **Data-Driven Weapons** | **Instagib Railgun** (piercing, lag-compensated, limb severing & torso instagib explosions, procedural 4-rail PBR viewmodel/worldmodel with sequential 6-coil charge wave) & **Rocket Launcher** (swept 128Hz projectile, radial splash + rocket-jumping self-knockback, overkill gibs, procedural 8-round rotating drum & heat-blued exhaust nozzle). | [railgun.json](mods/core/weapons/railgun.json), [rocket_launcher.json](mods/core/weapons/rocket_launcher.json), [railgun_mesh_builder.gd](src/weapons/railgun_mesh_builder.gd), [rocket_launcher_mesh_builder.gd](src/weapons/rocket_launcher_mesh_builder.gd), [projectile_rocket.gd](src/weapons/projectile_rocket.gd) |
-| **Standardized Rig, Ragdolls & Gore** | JSON-driven 12-bone `Skeleton3D` (`humanoid_combat_base`) with **Armored Gladiator** & **Commando** variants, shared `team_accent_mat`, per-bone `Area3D` hitboxes, linked `HingeJoint3D` severed limbs, `PhysicalBoneSimulator3D` ragdolls, full-body overkill gibs, and organic `CPUParticles3D` blood spray + `Decal` wall/floor splatters simulated 100% client-side from minimal server event packets. | [humanoid_combat_base.json](mods/core/rigs/humanoid_combat_base.json), [humanoid_rig.gd](src/character/humanoid_rig.gd), [armor_mesh_builder.gd](src/character/armor_mesh_builder.gd), [ragdoll_system.gd](src/character/ragdoll_system.gd), [weapon_effects.gd](src/weapons/weapon_effects.gd) |
-| **Authoritative Netcode** | ENet authoritative dedicated/listen server, 128Hz client-side prediction & reconciliation with input replay, 64Hz snapshots, remote entity interpolation, and a 500ms server-side per-bone hitbox rewind ring buffer. | [match_manager.gd](src/net/match_manager.gd), [lag_compensation.gd](src/net/lag_compensation.gd), [player_character.gd](src/character/player_character.gd) |
-| **Bots & Hot-Reload Modding** | Collider-baked `NavigationRegion3D` (headless-safe) + `NavigationLink3D` off-mesh jump links feeding bots through the exact same `PlayerInput` pipeline as humans. Live 0.5s file-watching + `F5` JSON hot-reload synced from server to clients. | [bot_controller.gd](src/bots/bot_controller.gd), [arena_builder.gd](src/arena/arena_builder.gd), [mod_config_loader.gd](src/modding/mod_config_loader.gd), [mods/core/bots/](mods/core/bots/) |
-| **FPS Viewmodel & HUD** | Dedicated `56°` FOV transparent `SubViewport` viewmodel overlay (zero wide-FOV stretch, zero wall clipping), smooth RMB hold-to-zoom (`42°`) with scaled mouse sensitivity, top match bar, styled HP/AP bars, UPS speedometer, killfeed, Tab scoreboard, and `F3` netcode/hitbox telemetry. | [viewmodel.gd](src/character/viewmodel.gd), [hud.gd](src/ui/hud.gd), [main_menu.gd](src/ui/main_menu.gd) |
+This Unreal project lives on the [ue5 branch](https://github.com/lommaj/ModArena/tree/ue5). On Windows with Unreal Engine 5.9, the High Characters template, C++ build tools and PowerShell 7.4 or later installed, start in a short local path with room for build output.
 
----
-
-## Quickstart (Godot 4.4+ / Verified on Godot 4.7.2)
-
-### 1. Play Immediately (Listen Server + Bots)
-1. Open [project.godot](project.godot) in **Godot 4.4+** (or launch directly from terminal):
-   ```bash
-   # macOS (with Godot installed in /Applications)
-   /Applications/Godot.app/Contents/MacOS/Godot --path .
-   ```
-2. Choose your **Callsign**, **Model** (`Armored Gladiator` or `Commando`), and **Bot Count**, then click **Launch Arena**.
-
-### 2. Dedicated Headless Server + Clients
-Start a headless 128Hz dedicated server:
-```bash
-/Applications/Godot.app/Contents/MacOS/Godot --headless --path . -- --server --port=7777 --bots=3
+```powershell
+git clone --branch ue5 --single-branch https://github.com/lommaj/ModArena.git
+Set-Location ModArena
+.\Tools\TestArtInventory.ps1 -RestoreTemplate -CheckSources
+.\BuildLab.ps1 -Test
 ```
 
-Connect clients via CLI (or via the in-game Join panel):
-```bash
-/Applications/Godot.app/Contents/MacOS/Godot --path . -- --connect=127.0.0.1 --port=7777 --name=Ranger --variant=armored
-/Applications/Godot.app/Contents/MacOS/Godot --path . -- --connect=127.0.0.1 --port=7777 --name=Sarge --variant=commando
-```
+If Unreal is installed elsewhere, pass `-EngineRoot` to both scripts. Git contains the original assets including Courier. The first check restores the Epic dependencies from the local engine install and verifies the [art inventory](Docs/Art/Inventory.md). Keep packaged games, derived data, local credentials, intermediates and review captures outside Git. See [Windows packaging](Docs/Packaging.md) for build output locations.
 
-### 3. Headless Verification & Base `.glb` Rig Export
-Run the automated subsystem self-test (movement math, JSON mods, both character variants, `Area3D` hitboxes, `PhysicalBoneSimulator3D`, piercing lag-comp rewind, NavMesh, weapon meshes, blood decals, HUD):
-```bash
-/Applications/Godot.app/Contents/MacOS/Godot --headless --path . -- --selftest
-```
+## Choose an arena
 
-Re-export the canonical A-pose base character `.glb` templates ([humanoid_combat.glb](mods/core/models/humanoid_combat.glb) & [humanoid_commando.glb](mods/core/models/humanoid_commando.glb)) for Blender skinning:
-```bash
-/Applications/Godot.app/Contents/MacOS/Godot --headless --path . -- --export-rig-glb
-```
+Start Deathmatch or Team Deathmatch on **Pump House**, **Spillway** or **Foundry**. Capture the Flag uses **Sunlock** and **Cableworks**. Select Free practice to learn a route without bots. All layouts are built at runtime on Entry.
 
----
+- [Pump House](Docs/Maps/PumpHouse.md) has a turbine aisle, covered service lanes, stairs and an upper loop.
+- [Spillway](Docs/Maps/Spillway.md) has a quarry ridge, channel, covered culvert and overhead crossing.
+- Foundry remains the original movement and combat reference.
 
-## Controls
+[First arena review and route times](Docs/ArenaReview.md) · [Environment sources and licenses](Docs/Art/SurfaceSources.md)
 
-| Input | Action |
-| :--- | :--- |
-| `W A S D` | Move / Strafe-jump |
-| `Space` | Jump (hold before touchdown to queue jump & preserve horizontal speed) |
-| `Ctrl` / `C` | Crouch |
-| `Left Click` | Fire active weapon |
-| `Right Click` (Hold) | Zoom (`42°` FOV with scaled mouse sensitivity & precision reticle) |
-| `1` / `2` / `Mouse Wheel` | Switch between Railgun and Rocket Launcher |
-| `Tab` (Hold) | Live Scoreboard |
-| `F3` | Toggle Netcode/Movement Telemetry & Per-Bone Hitbox Overlay |
-| `F5` | Force hot-reload JSON mod configs |
-| `Esc` | Pause / Sensitivity / FOV / Live Bot Spawner / Disconnect |
+Use **1–9** to select a weapon, scroll to cycle or press **Q** for the previous weapon. The editor HUD labels the nine base slots **Carbine, Shotgun, Machine Gun, Gauntlet, Grenade Launcher, Rocket Launcher, Lightning Gun, Railgun** and **Plasma Cannon**. The older ZIP labels them Pulse, Tide, Nova, Flux, Comet, Vortex, Arc, Prism and Eclipse, in that order. The carbine is always available. Collect the others at shared pickups. Watch the HUD for ammo, armor and objectives. Hold **Tab** for standings.
 
----
+| Control | Action |
+| --- | --- |
+| Esc or F10 | Open or close the menu. Choose Play, Free run, Damage lab, settings or Quit. |
+| WASD and mouse | Move and look |
+| Hold Space | Chain jumps. Turn into a strafe to accelerate in the air |
+| Left mouse | Primary fire |
+| Right mouse | Hold to zoom in stock modes. Toggle aim in Modern Strike. Use alternate fire in Unreal Shooter or a class action in Squad Fortress. |
+| V | Heal or recall with the corresponding Modern Strike kit. |
 
-## Live Modding & Configuration
+| F3 | Swap Standard and Orbit rules on the current map |
+| F4 | Cycle maps |
+| F5 | Toggle free run |
+| F6 | Switch between Field and Clear camera treatments |
+| F7 | Hide or restore the full HUD for clean views |
+| F8 | Show view controls and current values |
+| [ and ] | Change horizontal field of view |
+| - and = | Change mouse sensitivity |
+| I | Invert vertical mouse input |
+| Backspace | Reset look settings and use the active profile's FOV |
+| R | Restart the round |
+| F2 | Open the damage lab |
+| F1 in the lab | Return to your previous map and rules |
+| Enter at solo results | Play again |
 
-See **[docs/MODDING_ARCHITECTURE.md](docs/MODDING_ARCHITECTURE.md)** for the full modding, skin, map, and `.qfpak` architecture specification.
+[Controls, bot tracking and Freeze Tag team scoring](Docs/AimingAndFreeze.md)
 
-You can edit any JSON file in `mods/core/` (or drop overrides into `user://mods/`) while a match is running — changes hot-reload automatically within 0.5 seconds (or immediately with `F5`) and sync from the server to all connected clients:
+Field adds fine grain, a vignette, subtle color fringing and a cooler grade. Clear uses the original treatment. Both keep the same aiming axis and disable motion blur. Camera preferences persist locally. Hiding the HUD lasts until you toggle it again or restart the map.
 
-- [mods/core/weapons/railgun.json](mods/core/weapons/railgun.json) — `instagib`, damage, cooldown, piercing, rewind cap, sever thresholds, bone multipliers, beam colors.
-- [mods/core/weapons/rocket_launcher.json](mods/core/weapons/rocket_launcher.json) — direct/splash damage, splash radius, rocket-jump self-knockback, joint-break radius, overkill gib threshold.
-- [mods/core/rigs/humanoid_combat_base.json](mods/core/rigs/humanoid_combat_base.json) — canonical 12-bone skeleton, per-bone hitboxes, sever thresholds, `lethal_on_sever`, `cascade_children`, ragdoll masses & joint limits.
-- [mods/core/bots/](mods/core/bots/) — `visor.json`, `sarge.json`, `anarki.json` (variant, accent color, aim/strafe-jump skill, weapon ranges, rocket-jump chance).
-- [mods/core/movement.json](mods/core/movement.json) — gravity, jump velocity, acceleration, friction, air control, ramp-slide thresholds.
+### Practice and display options
 
----
+Open **Escape → Practice bots** to change between Normal and Hard during a solo round. The choice lasts through map changes and lab visits. F5 starts Free Run without bots. Select **Reticle → Contrast** for a yellow center on bright backgrounds. A miss appears near the reticle, a frag near the score and health changes above your vitals.
 
-## Repository Layout
+**Settings → Render scale** cycles between Auto, TSR 50% and Native 100% on supported Windows clients. Auto leaves the decision to Unreal. At 3840 × 2160, TSR 50% renders the scene at 1920 × 1080 and keeps the HUD at 3840 × 2160. Native 100% renders both at the output resolution. The choice persists across sessions and leaves frame timing uncapped. [View the measured performance](Docs/Performance.md).
 
-```text
-quankfree/
-├── docs/
-│   └── MODDING_ARCHITECTURE.md       # Canonical modding, skins, maps & .qfpak spec
-├── mods/core/
-│   ├── movement.json                 # 128Hz movement constants
-│   ├── weapons/                      # railgun.json, rocket_launcher.json
-│   ├── bots/                         # visor.json, sarge.json, anarki.json
-│   ├── rigs/                         # humanoid_combat_base.json
-│   └── models/                       # Exported humanoid_combat.glb & humanoid_commando.glb
-├── scenes/main.tscn                  # Entry scene
-└── src/
-    ├── arena/                        # ArenaBuilder, JumpPad, PickupItem
-    ├── bots/                         # BotController (NavMesh + off-mesh jump links)
-    ├── character/                    # PlayerCharacter, HumanoidRig, ArmorMeshBuilder, RagdollSystem, Viewmodel, HitboxProfile
-    ├── core/                         # GameConstants, PlayerInput, AudioSynth, SelfTest
-    ├── modding/                      # ModConfigLoader (hot-reload + server sync)
-    ├── movement/                     # Clean-room Q3Movement solver
-    ├── net/                          # MatchManager, LagCompensation
-    ├── ui/                           # HudController, MainMenu
-    └── weapons/                      # RailgunMesh, RocketLauncherMesh, ProjectileRocket, WeaponEffects
-```
+On a compatible Windows client, select **Escape → NVIDIA Reflex → On**. The preference is saved and normal rendering stays uncapped. [NVIDIA settings and measurements](Docs/NVIDIA.md) cover supported hardware, fallback behavior and the planned 1080p to 4K DLSS test. This build does not include DLSS.
 
-## License
+## Build and verify
 
-MIT — see [LICENSE](LICENSE).
+From PowerShell at the project root, run `.\BuildLab.ps1 -Test` to compile the editor target and check the damage lab. Then run `.\Tools\TestArena.ps1` for both rule sets across all three maps. Run `.\Tools\TestRoutes.ps1` for fixed-step course tests or add `-Photos` to capture the new environments. For [movement measurements](Docs/ArenaReview.md), use `-Map Foundry -Render -Rates 60,120` to test actual offscreen frame caps or `-Map Foundry -Rates 60,120,240,360,600,1000` to simulate fast updates without rendering. Only the test processes use those limits. Run `.\Tools\InstallLobbyShortcut.ps1` to recreate the Windows desktop shortcut. Add `-Render` to `TestArena.ps1` to request screenshots and check Nanite data. Build with the editor closed. See [modding and hosting](Mods/README.md) for architecture and limitations.
+
+Tools/Foundry.py and Tools/Environment.py build the shared assets. The latter imports the CC0 maps in Tools/SurfaceSources into Content/Environment/Common. The generated panel and alloy material are tracked under Content/Foundry. The project targets DirectX 12 and shader model 6 with Lumen and virtual shadow maps. Nanite is enabled on the architectural panel mesh. Characters use ordinary skeletal animation.
+
+## Damage lab
+
+Press **F2** in the demo and **F1** to return. See the [lab controls and rendered previews](Docs/GoreLab.md). You can also run PlayLab.cmd on this machine, or open ModArena.uproject and press Play. The room appears at runtime in the engine Entry map. The editor viewport before Play is empty. First launch can take several minutes to compile shaders.
+
+| Input | Result |
+| --- | --- |
+| Left click | Local hit mark and spray on the model |
+| Right click | Remove a head or limb branch, or mark the torso |
+| Left / right click a loose part | Kick it or break it down into gibs |
+| Left / right click glass | Left click to crack, click again for a hole, right click for full release |
+| C | Reset with or without three movable cargo cases. Click a case to push it. |
+| H | Toggle the timber cover. Click a board to chip it and right-click to break it. |
+| J / M | Toggle the Relay armor and cycle motion clips. |
+| G | Break the pane and watch glass contacts and HP |
+| V | Reset and move the pane to compare hits and misses |
+| T / Z | Toggle one-fifth speed or toggle zoom at the cursor |
+| 1 / 2 / 3 | Select small, medium or large waves |
+| B | Trigger the selected wave. Left Shift + B places the center at the cursor |
+| R | Reset the mannequin, health, glass and effects |
+| Tab | Swap Manny and Quinn and reset |
+
+The lab accepts up to 32 ordinary mannequin hits per reset. Another blast is available after the pulse fades, within the lab effect budget. A lost head, thigh or calf initiates ragdoll. The torso stays intact. Joint selection walks up the skeleton from the collision bone. There are thirteen supported branches, including hands and feet. Individual clickable areas depend on the physics asset.
+
+### Engine location and lab checks
+
+Use PowerShell from the project folder with the editor closed. Run `.\BuildLab.ps1 -Test`. Pass -EngineRoot for another UE 5.9 installation. Set UE_ROOT for PlayLab.cmd if the engine lives outside the default location. The script restores the ignored Content/Characters directory from the installed UE 5.9 High Characters template on a fresh checkout. Keep third-party or custom characters in separate folders. The engine template assets remain subject to Epic's terms.
+
+The -LabTest game option tests impacts, branch removal, loose parts, shard damage, blasts and cleanup on both mannequins. Run `.\Tools\TestLabPhotos.ps1` for a rendered single-model pass. -LabShots additionally requests screenshots during a rendered test. The headless test cannot assess materials or deformation.
+
+## Prototype boundaries
+
+The damage lab remains local. The two armored template characters use the UE mannequin skeleton. Detached pieces use a frozen pose with unrelated bones collapsed to the joint. Chaos simulates loose pieces in the lab and arenas. Relay adds mechanical sleeves and coupling faces to the template skeleton. Triangles can stretch near cuts, and the collision capsules only approximate the visible pose. The character uses Chaos ragdoll physics. Wound caps, droplets and stains use tinted geometry. There are no authored anatomical interiors or texture masks. The lab demonstrates impacts separately from arena scoring. Loopback testing covers independent clients, scoring, respawns and reconnects. The installed editor distribution cannot produce the dedicated server binary. Glass in the lab uses Chaos rigid bodies with generated convex hulls.

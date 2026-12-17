@@ -1,0 +1,228 @@
+#include "RelayMode.h"
+
+#if WITH_EDITOR
+#include "../Fortress.h"
+#include "Camera/CameraComponent.h"
+#include "Components/SkeletalMeshComponent.h"
+#include "Components/StaticMeshComponent.h"
+#include "Engine/StaticMesh.h"
+#include "Engine/World.h"
+#include "GameFramework/PlayerController.h"
+#include "InputKeyEventArgs.h"
+#include "ProceduralMeshComponent.h"
+
+namespace RelayRolesProof
+{
+// Keep expectations separate from the live catalog. The two peers use
+// different orders so an observer using the local player's role will fail.
+struct FItem { const TCHAR* Action; const TCHAR* Path; };
+static constexpr FItem Items[]={
+    {TEXT("swift"),TEXT("/Game/Pickups/Armory/SM_Swift")},
+    {TEXT("bastion"),TEXT("/Game/Pickups/Armory/SM_Bastion")},
+    {TEXT("mender"),TEXT("/Game/Pickups/Armory/SM_Mender")},
+    {TEXT("anchor"),TEXT("/Game/Pickups/Armory/SM_Anchor")},
+    {TEXT("kite"),TEXT("/Game/Pickups/Armory/SM_Kite")},
+    {TEXT("weaver"),TEXT("/Game/Pickups/Armory/SM_Weaver")}
+};
+enum EStep : int32 { Start,Switch1,Switch2,Switch3,Switch4,Switch5,Switch6,
+    Invalid,Away,Wounded,Take,Carrier,Rearm,Reset,Done };
+struct FStep { const TCHAR* Label; uint8 Red,Blue; };
+static constexpr FStep Steps[]={
+    {TEXT("start"),0,0},{TEXT("switch1"),1,5},{TEXT("switch2"),2,4},
+    {TEXT("switch3"),3,3},{TEXT("switch4"),4,2},{TEXT("switch5"),5,1},{TEXT("switch6"),0,0},
+    {TEXT("invalid"),0,0},{TEXT("away"),0,0},{TEXT("wounded"),0,0},
+    {TEXT("take"),0,0},{TEXT("carrier"),0,0},{TEXT("rearm"),5,4},{TEXT("reset"),0,0}
+};
+static_assert(UE_ARRAY_COUNT(Steps)==Done);
+
+static bool Models(ARelayRunner* P,uint8 Expected,bool Owner)
+{
+    const auto& Item=Items[Expected];
+    const FName Form(*(FString(TEXT("ArenaForm."))+Item.Action));
+    const UProceduralMeshComponent* Hand=nullptr;
+    TInlineComponentArray<UProceduralMeshComponent*> Parts(P);
+    for(const auto* Part:Parts){
+        if(!Part->IsRegistered() || Part->GetAttachSocketName()!="hand_r") continue;
+        if(Hand || Part->GetAttachParent()!=P->GetMesh() || !Part->ComponentHasTag(Form) ||
+           !Part->IsVisible() || !Part->bOwnerNoSee || !Part->GetNumSections() ||
+           Part->GetCollisionEnabled()!=ECollisionEnabled::NoCollision) return false;
+        Hand=Part;
+    }
+    if(!Hand) return false;
+    int32 Held=0,View=0;
+    TInlineComponentArray<UStaticMeshComponent*> Meshes(P);
+    for(const auto* Shell:Meshes){
+        if(!Shell->IsRegistered()) continue;
+        const UStaticMesh* Mesh=Shell->GetStaticMesh();
+        const bool Tagged=Shell->ComponentHasTag(TEXT("ArenaCollector"));
+        const FString Path=Mesh?Mesh->GetOutermost()->GetName():FString();
+        if(!Tagged && !Path.StartsWith(TEXT("/Game/Pickups/"))) continue;
+        if(!Path.Equals(Item.Path,ESearchCase::CaseSensitive) || !Shell->IsVisible() ||
+           Shell->GetCollisionEnabled()!=ECollisionEnabled::NoCollision ||
+           Shell->GetMaterialIndex(TEXT("Ion"))==INDEX_NONE) return false;
+        if(Tagged){
+            if(Shell->GetAttachParent()!=Hand || !Shell->bOwnerNoSee || Shell->bOnlyOwnerSee) return false;
+            ++Held;
+        }else{
+            if(!Shell->IsAttachedTo(P->Eyes) || Shell->bOwnerNoSee || !Shell->bOnlyOwnerSee) return false;
+            ++View;
+        }
+    }
+    return Held==1 && View==int32(Owner);
+}
+
+struct FRun
+{
+    FFortressMap Map;
+    int32 Step=Start,RedId=-1,BlueId=-1;
+    float Age=0,PriorDenial=0;
+    bool Loaded=false,First=false,Voted=false,Active=false,Finished=false;
+    FKey Held;
+
+    FVector Location(int32 Side) const
+    {
+        if(Step==Take) return Map.Flags[1-Side]+FVector(0,0,92);
+        return Map.Spawns[Step==Away?1-Side:Side][0];
+    }
+
+    bool Conditions(const AArenaState& S,ARelayRunner* P,int32 Side) const
+    {
+        if(P->Health!=(Step==Wounded?72:100) || P->Frozen ||
+           FVector::Dist(P->GetActorLocation(),Location(Side))>12.) return false;
+        const auto& Flag=S.Flags[1-Side];
+        return (Step==Take || Step==Carrier)?Flag.Carrier==P->Scorecard()->GetPlayerId():Flag.Home();
+    }
+
+    void Tick(ARelayMode* Mode,AArenaState& S,float Dt)
+    {
+        if(Finished || !S.Ready) return;
+        auto* PC=Mode?nullptr:S.GetWorld()->GetFirstPlayerController();
+        auto* Me=PC?Cast<ARelayRunner>(PC->GetPawn()):nullptr;
+        auto Input=[&](FKey Key,bool Press){
+            PC->InputKey(FInputKeyEventArgs(nullptr,FInputDeviceId::CreateFromInternalId(0),Key,
+                Press?IE_Pressed:IE_Released,Press?1.f:0.f,false,FPlatformTime::Cycles64()));
+        };
+        if(Held.IsValid() && PC){Input(Held,false);Held=FKey();}
+        ARelayRunner* Red=nullptr;
+        ARelayRunner* Blue=nullptr;
+        for(const auto& Base:S.PlayerArray){
+            auto* Card=Cast<AArenaPlayer>(Base.Get());
+            if(!Card || Card->IsABot() || Card->IsOnlyASpectator() || Card->Team<0 || Card->Team>1) continue;
+            auto* P=Cast<ARelayRunner>(Card->GetPawn());
+            if(!IsValid(P) || P->Scorecard()!=Card || (Mode && !Mode->Players.Contains(P))) continue;
+            (Card->Team==0?Red:Blue)=P;
+        }
+        auto Fail=[&](const TCHAR* Why){
+            UE_LOG(LogTemp,Error,TEXT("RELAY_ROLES failed reason=%s step=%d active=%d notice=%s red=%d blue=%d ack=%d,%d denied=%.2f prior=%.2f"),
+                Why,Step,int32(Active),*S.Notice,Red?int32(Red->RelayRole):-1,Blue?int32(Blue->RelayRole):-1,
+                Red?int32(Red->bProofAck):-1,Blue?int32(Blue->bProofAck):-1,Me?Me->DeniedUntil:0.f,PriorDenial);
+            Finished=true;
+        };
+        if(!S.bFromLobby || !S.bHumansOnly || S.Playlist!="CTF" || S.FreeRun || S.BotSlots ||
+           S.Winner>=0 || S.TeamScores!=FIntPoint::ZeroValue) return Fail(TEXT("unexpected room or score"));
+        if(!Loaded){
+            if(!FFortressMap::Load(S.Layout,Map)) return Fail(TEXT("fortress data"));
+            Loaded=true;
+        }
+        if(Mode && !First && Red && !Blue && S.bLobbyOpen){
+            First=true;
+            UE_LOG(LogTemp,Display,TEXT("RELAY_ROLES first connected"));
+        }
+        if(!Red || !Blue || S.PlayerArray.Num()!=2 || (!Mode && Me!=Red && Me!=Blue)) return;
+        if(S.bLobbyOpen){
+            if(Me && Me->bFrontFocus && Me->FrontPage==4 && !Voted && !Me->Scorecard()->bLobbyReady){
+                Me->FrontAction(0,1);
+                Voted=true;
+            }
+            return;
+        }
+        if(S.Warmup>0 || S.Elapsed<.2f) return;
+        if((Age+=Dt)>10.f) return Fail(TEXT("role, field or model acknowledgement timeout"));
+        if(S.Flags.Num()!=2 || (Me && !Voted)) return Fail(TEXT("room start"));
+        if(RedId<0){
+            RedId=Red->Scorecard()->GetPlayerId();
+            BlueId=Blue->Scorecard()->GetPlayerId();
+        }
+        if(RedId==BlueId || Red->Scorecard()->GetPlayerId()!=RedId || Blue->Scorecard()->GetPlayerId()!=BlueId)
+            return Fail(TEXT("changed roster"));
+        const TCHAR* Peer=Mode?TEXT("server"):Me==Red?TEXT("red"):TEXT("blue");
+        if(Step==Done){
+            if(Mode){S.Notice=TEXT("role-done"); S.ForceNetUpdate();}
+            if(S.Notice!="role-done") return;
+            UE_LOG(LogTemp,Display,TEXT("RELAY_ROLES passed peer=%s map=%s red=%d blue=%d"),Peer,*S.Layout,RedId,BlueId);
+            Finished=true;
+            return;
+        }
+        const auto& Expected=Steps[Step];
+        const FString Notice=FString(TEXT("role-"))+Expected.Label;
+        if(Mode && !Active){
+            for(auto* P:{Red,Blue}){
+                // Physical setup only. Both real flags must be collected by
+                // the objective tick. Both remain stolen when the players
+                // return to full health at home for the carrier-only refusal.
+                if(Step==Away || Step==Wounded || Step==Take || Step==Carrier){
+                    P->Health=Step==Wounded?72:100;
+                    P->GetCharacterMovement()->StopMovementImmediately();
+                    P->SetActorLocation(Location(P==Red?0:1),false,nullptr,ETeleportType::TeleportPhysics);
+                    P->ForceNetUpdate();
+                }
+                if(Step==Rearm) Mode->ReleaseFlags(P->Scorecard()->GetPlayerId(),true);
+                P->bProofAck=false;
+            }
+            S.Notice=Notice;
+            S.ForceNetUpdate();
+            Active=true;
+            return;
+        }
+        if(S.Notice!=Notice) return;
+        const bool Reject=Step==Invalid || Step==Away || Step==Wounded || Step==Carrier;
+        if(Mode && (!Red->bProofAck || !Blue->bProofAck)) return;
+        if(!Conditions(S,Red,0) || !Conditions(S,Blue,1)){
+            if(Mode) return Fail(TEXT("flag, spawn or health mismatch"));
+            return;
+        }
+        if(Me && !Active){
+            if(!PC->PlayerInput || PC->AcknowledgedPawn!=Me || !Me->IsLocallyControlled() || Me->bFrontFocus || Me->bMenu) return;
+            PriorDenial=Me->DeniedUntil;
+            // Only the out-of-range RPC bypasses normal role key handling.
+            if(Step==Invalid) Me->SelectRole(255);
+            else if(Step!=Start && Step!=Take){
+                const FKey Keys[]={EKeys::One,EKeys::Two,EKeys::Three,EKeys::Four,EKeys::Five,EKeys::Six};
+                const int32 Choice=Step==Away?1:Step==Wounded?2:Step==Carrier?3:Me==Red?Expected.Red:Expected.Blue;
+                Held=Keys[Choice];
+                Input(Held,true);
+            }
+            Active=true;
+            return;
+        }
+        if(Me && Reject && Me->DeniedUntil<=PriorDenial) return;
+        if(Me && Reject){
+            const uint8 Why=Step==Invalid?Relay::InvalidRole:Step==Away?Relay::ReturnToSpawn:
+                Step==Wounded?Relay::NeedFullHealth:Relay::CarryingFlag;
+            if(Me->DeniedReason!=Why || Me->DeniedRole!=Me->RelayRole) return Fail(TEXT("incorrect refusal reason"));
+        }
+        if(Me && !Reject && Me->DeniedUntil>PriorDenial) return Fail(TEXT("valid role denied"));
+        if(Red->RelayRole!=Expected.Red || Blue->RelayRole!=Expected.Blue){
+            if(Mode || Reject) return Fail(TEXT("wrong accepted role"));
+            return;
+        }
+        if(Me){
+            if(!Models(Red,Expected.Red,Me==Red) || !Models(Blue,Expected.Blue,Me==Blue)) return;
+            Me->ServerProofAck();
+        }
+        UE_LOG(LogTemp,Display,TEXT("RELAY_ROLES step=%s peer=%s red=%s blue=%s denied=%d"),
+            Expected.Label,Peer,Items[Expected.Red].Action,Items[Expected.Blue].Action,int32(Reject));
+        ++Step;
+        Active=false;
+        Age=0;
+    }
+};
+
+void Check(ARelayMode* Mode,AArenaState& State,float Dt)
+{
+    if(State.GetNetMode()!=(Mode?NM_DedicatedServer:NM_Client)) return;
+    static FRun Run;
+    Run.Tick(Mode,State,Dt);
+}
+}
+#endif

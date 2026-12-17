@@ -1,9 +1,0 @@
-{
-  "schema_version": "1.0",
-  "id": "armored",
-  "display_name": "Armored Gladiator",
-  "rig_id": "humanoid_combat_base",
-  "model": "res://mods/core/models/humanoid_combat.glb",
-  "stump_style": "mechanical",
-  "default_accent_color": "#00E5FF"
-}

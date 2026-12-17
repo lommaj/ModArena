@@ -1,0 +1,255 @@
+#include "RelayMode.h"
+#include "RelayMenu.h"
+#include "../ArenaCatalog.h"
+#include "Engine/Canvas.h"
+#include "Engine/Engine.h"
+#include "Engine/World.h"
+#include "../ArenaPointer.h"
+#if WITH_EDITOR
+#include "InputKeyEventArgs.h"
+#include "UnrealClient.h"
+#endif
+
+namespace RelayHUD
+{
+struct FRoleHint { const TCHAR* Key; const TCHAR* Support; const TCHAR* Alternate; };
+constexpr FRoleHint Hints[]={
+    {TEXT("Courier"),TEXT("Team haste +20%   3s"),TEXT("Hit to cut cooldown 2s")},
+    {TEXT("Warden"), TEXT("Team shield 25   5s"), TEXT("Hit to stop haste")},
+    {TEXT("Mender"), TEXT("Heal team +35 HP"),    TEXT("Hit to heal 8 HP")},
+    {TEXT("Anchor"), TEXT("Shield 40   6s"),      TEXT("Hit to strip 10 shield")},
+    {TEXT("Kite"),   TEXT("Haste +20%   5s"),     TEXT("Hit to cut shield 2s")},
+    {TEXT("Weaver"), TEXT("Shield 12 / Ally CD -4s"),TEXT("Delay enemy ability 2s")}
+};
+static_assert(UE_ARRAY_COUNT(Hints)==Relay::Count);
+
+const TCHAR* Refusal(uint8 Reason)
+{
+    switch(Reason){
+    case Relay::InvalidRole:    return TEXT("Choose a role with keys 1 to 6");
+    case Relay::ReturnToSpawn:  return TEXT("Return to your spawn to switch");
+    case Relay::NeedFullHealth: return TEXT("Restore 100 HP before switching");
+    case Relay::CarryingFlag:   return TEXT("Deliver the flag before switching");
+    case Relay::TeamFull:       return TEXT("Team at full health / Heal kept");
+    case Relay::OutOfReach:     return TEXT("Heal within 6 m and clear sight");
+    default:                    return TEXT("");
+    }
+}
+
+FString Detail(const ARelayRunner& P,float Now)
+{
+    FString Buffs;
+    if(P.HasteUntil>Now) Buffs=FString::Printf(TEXT("Haste %ds"),FMath::CeilToInt(P.HasteUntil-Now));
+    if(P.Barrier && P.BarrierUntil>Now){
+        if(!Buffs.IsEmpty()) Buffs+=TEXT("   /   ");
+        Buffs+=FString::Printf(TEXT("Shield %d   %ds"),int32(P.Barrier),FMath::CeilToInt(P.BarrierUntil-Now));
+    }
+    if(!Buffs.IsEmpty()) return Buffs;
+    if(P.RelayRole==Relay::Warden) return TEXT("Heal allies at home / +5 HP/s");
+    if(P.RelayRole==Relay::Mender) return TEXT("Heal in sight within 6 m");
+    return TEXT("Switch at spawn with 100 HP");
+}
+
+bool Denied(const ARelayRunner& P)
+{
+    const bool Heal=P.DeniedReason==Relay::TeamFull || P.DeniedReason==Relay::OutOfReach;
+    return P.DeniedRole==P.RelayRole && P.DeniedUntil>P.GetWorld()->GetTimeSeconds() && (!Heal || P.SupportReady());
+}
+
+#if WITH_EDITOR
+void Observe(ARelayRunner& P,const AArenaState& State,int32 W,int32 H,float MinHeight,
+             const FString& Status,const FString& DetailText,bool Denied);
+#endif
+}
+
+void ARelayHUD::DrawHUD()
+{
+    Super::DrawHUD();
+    auto* P=Cast<ARelayRunner>(GetOwningPawn());
+    auto* State=GetWorld()->GetGameState<AArenaState>();
+    if(Canvas && Canvas->SizeX>0 && Canvas->SizeY>0 && P && P->bRoleMenu && State &&
+       State->Winner<0 && !P->bFrontTravel && !State->bLobbyOpen && !P->bMenu && P->Health>0 && !P->Frozen)
+        DrawRoles(*P,*State);
+    if(!Canvas || Canvas->SizeX<=0 || Canvas->SizeY<=0 || !P || P->SettingsTimer>0 || P->bMenu ||
+       P->bCleanView || P->Health<=0 || P->Frozen || !State || State->Winner>=0 || State->bLobbyOpen ||
+       P->bFrontTravel || P->bListingMissing || !State->Notice.IsEmpty() ||
+       (ArenaPointer::Standings(PlayerOwner,P->Bindings.Key(EKeys::Tab)))) return;
+    const auto Crew=ArenaCatalog::Rows(TEXT("relay"));
+    const uint8 I=P->RelayRole;
+    if(I>=Relay::Count || !Crew.IsValidIndex(I)) return;
+    // At minimum width the objective ends at 376 and the feed starts at 1050.
+    // Keep all three rows between the clock (73) and world labels (161).
+    const float S=FMath::Min(Canvas->SizeX/1440.f,Canvas->SizeY/810.f);
+    const float X=Canvas->SizeX*.5f-320*S;
+    const auto& Hint=RelayHUD::Hints[I];
+    const FLinearColor Accent=P->bContrast?FLinearColor::Yellow:Crew[I].Tint;
+    const FLinearColor Ink(.005f,.013f,.025f,P->bContrast?1.f:.95f);
+    const float Now=State->Elapsed;
+    const int32 Wait=FMath::Max(0,FMath::CeilToInt(P->ReadyAt-Now));
+    const bool Ready=P->SupportReady();
+    const FString Charge=Ready?FString(TEXT("READY")):Wait?FString::Printf(TEXT("%ds"),Wait):FString(TEXT("WAIT"));
+    // A successful heal or role change supersedes any previous refusal.
+    const bool Denied=RelayHUD::Denied(*P);
+    const FString Context=Denied?FString(RelayHUD::Refusal(P->DeniedReason)):RelayHUD::Detail(*P,Now);
+    float MinHeight=MAX_flt;
+    auto Label=[&](const FString& T,float Left,float CenterY,float Width,FLinearColor Tint,bool Center=false){
+        float W,H;
+        GetTextSize(T,W,H,GEngine->GetMediumFont(),1);
+        const float Scale=S*FMath::Min(19.f/FMath::Max(1.f,H),Width/FMath::Max(1.f,W));
+        const float Offset=Center?(Width*S-W*Scale)*.5f:0.f;
+        MinHeight=FMath::Min(MinHeight,H*Scale);
+        DrawText(T,Tint,X+Left*S+Offset,CenterY*S-H*Scale*.5f,GEngine->GetMediumFont(),Scale);
+    };
+    DrawRect(Ink,X,80*S,640*S,80*S);
+    DrawRect(Accent,X,80*S,4*S,80*S);
+    Label(FString::Printf(TEXT("%s   %s"),*P->Bindings.Hint(EKeys::LeftMouseButton),Crew[I].Label),15,94,155,Accent);
+    Label(P->Bindings.Hint(EKeys::E)+TEXT("   ")+Hint.Support,180,94,250,FLinearColor::White);
+    Label(Charge,438,94,82,Accent,true);
+    DrawRect(FLinearColor(.06f,.12f,.17f),X+530*S,91*S,96*S,6*S);
+    DrawRect(Accent,X+530*S,91*S,96*S*(Wait || Ready?P->SupportFraction(Now):0.f),6*S);
+    Label(P->Bindings.Hint(EKeys::RightMouseButton)+TEXT("   ")+Hint.Alternate,15,119,290,FLinearColor::White);
+    Label(Context,318,119,309,Denied?FLinearColor::Yellow:FLinearColor::White);
+    for(uint8 Slot=0;Slot<Relay::Count;++Slot){
+        const float Left=10+104*Slot;
+        Label(P->SlotHint(Slot)+TEXT(" ")+RelayHUD::Hints[Slot].Key,Left,143,100,Slot==I?Accent:FLinearColor::White,true);
+        if(Slot==I) DrawRect(Accent,X+(Left+4)*S,155*S,92*S,4*S);
+    }
+    if(!P->bRoleMenu && State->bFromLobby && State->Ready && State->Warmup<=0 && !State->FreeRun &&
+       !State->ReturnVote.Active() && (State->Layout=="Sunlock" || State->Layout=="Cableworks")){
+        DrawRect(Ink,X+412*S,Canvas->SizeY-80*S,210*S,40*S);
+        Label(P->MiddleOpensRoles()?TEXT("MMB  /  C    ROLES"):TEXT("C    ROLES"),
+            419,Canvas->SizeY/S-60,196,Accent,true);
+    }
+#if WITH_EDITOR
+    if(FParse::Param(FCommandLine::Get(),TEXT("RelayHUDProof")))
+        RelayHUD::Observe(*P,*State,Canvas->SizeX,Canvas->SizeY,MinHeight,Charge,Context,Denied);
+#endif
+}
+
+void ARelayHUD::DrawRoles(const ARelayRunner& P,const AArenaState& State)
+{
+    const auto Crew=ArenaCatalog::Rows(TEXT("relay"));
+    if(Crew.Num()!=Relay::Count || P.RelayRole>=Relay::Count) return;
+    const float S=FMath::Min(Canvas->SizeX/1440.f,Canvas->SizeY/810.f);
+    const float X=Canvas->SizeX*.5f-720*S,Y=Canvas->SizeY*.5f-405*S;
+    const FLinearColor Ink=P.bContrast?FLinearColor::Black:FLinearColor(.005f,.012f,.022f,.98f);
+    const FLinearColor White=FLinearColor::White,Dim=P.bContrast?White:FLinearColor(.59f,.73f,.81f);
+    const FLinearColor Accent=P.bContrast?FLinearColor::Yellow:Crew[P.RelayRole].Tint;
+    const FLinearColor Hover=P.bContrast?FLinearColor(.14f,.14f,.14f):FLinearColor(.048f,.112f,.154f);
+    const FLinearColor Tile(.014f,.031f,.048f);
+    auto Box=[&](RelayMenu::FRect R,FLinearColor Color){DrawRect(Color,X+R.X*S,Y+R.Y*S,R.W*S,R.H*S);};
+    auto Text=[&](const FString& Value,float Left,float Center,float Width,float Size,FLinearColor Color){
+        auto* Font=GEngine->GetMediumFont();
+        float W,H;
+        GetTextSize(Value,W,H,Font,1.f);
+        const float K=S*FMath::Min(Size/FMath::Max(1.f,H),Width/FMath::Max(1.f,W));
+        DrawText(Value,Color,X+Left*S,Y+Center*S-K*H*.5f,Font,K);
+    };
+    Box({400,170,640,476},Ink);
+    Box({400,170,640,3},Accent);
+    Text(TEXT("SQUAD FORTRESS   /   CHOOSE A ROLE"),420,201,455,25,White);
+    const auto Back=RelayMenu::Target(RelayMenu::Close);
+    Box(Back,P.RoleHover==RelayMenu::Close?Hover:Tile);
+    Text(TEXT("ESC   CLOSE"),Back.X+15,201,106,18,White);
+    Text(TEXT("Switch at your spawn with 100 HP and no flag. Play continues."),421,240,600,18,Dim);
+    for(int32 I=0;I<Relay::Count;++I){
+        const auto R=RelayMenu::Target(I);
+        const float Mid=R.Y+R.H*.5f;
+        const bool Selected=P.RelayRole==I,Over=P.RoleHover==I;
+        const FLinearColor Tint=P.bContrast?FLinearColor::Yellow:Crew[I].Tint;
+        Box(R,Over?Hover:Selected?FLinearColor(.033f,.072f,.097f):Tile);
+        if(Selected) Box({R.X,R.Y,6,R.H},Tint);
+        if(Over) Box({R.X+6,R.Y+R.H-2,R.W-6,2},White);
+        Text(P.SlotHint(I),433,Mid,69,17,Dim);
+        Text(RelayHUD::Hints[I].Key,505,Mid,93,21,Selected?Tint:White);
+        Text(Crew[I].Label,603,Mid,91,17,Tint);
+        Text(FString::Printf(TEXT("%d%%"),FMath::RoundToInt(Relay::Pace[I]*100.f)),699,Mid,53,17,Dim);
+        Text(RelayHUD::Hints[I].Support,757,Mid,254,18,White);
+    }
+    const bool Denied=RelayHUD::Denied(P);
+    const bool Pending=P.WaitingForRole();
+    const bool Ready=P.SupportReady() && !Pending;
+    const int32 Wait=FMath::Max(0,FMath::CeilToInt(P.ReadyAt-State.Elapsed));
+    FString Status=Denied?FString(RelayHUD::Refusal(P.DeniedReason)):RelayHUD::Detail(P,State.Elapsed);
+    if(Pending) Status=TEXT("Waiting for server");
+    else if(!Denied && P.HasteUntil<=State.Elapsed && !(P.Barrier && P.BarrierUntil>State.Elapsed)){
+        if(P.RelayRole==Relay::Kite || P.RelayRole==Relay::Anchor) Status=TEXT("Support affects only you");
+        else if(P.RelayRole!=Relay::Warden) Status=TEXT("Nearby allies need clear sight within 6 m");
+    }
+    Text(Status,421,560,600,19,Denied?FLinearColor::Yellow:Dim);
+    auto Action=RelayMenu::Target(RelayMenu::Support);
+    Box(Action,Ready?(P.RoleHover==RelayMenu::Support?FLinearColor::White:Accent):Tile);
+    const FLinearColor Button=Ready?FLinearColor::Black:White;
+    Text(P.Bindings.Hint(EKeys::E)+TEXT("   USE SUPPORT    /    ")+RelayHUD::Hints[P.RelayRole].Key,
+        Action.X+16,605,411,21,Button);
+    const FString Charge=Ready?FString(TEXT("READY")):Wait?FString::Printf(TEXT("IN %ds"),Wait):FString(TEXT("WAIT"));
+    Text(Charge,913,605,98,20,Button);
+    if(Wait) Box({Action.X,Action.Y+Action.H-5,Action.W*P.SupportFraction(State.Elapsed),5},Accent);
+}
+
+#if WITH_EDITOR
+// Drive the normal key bindings only in a separate standalone test profile.
+// The script also samples the saved pixels independently of these markers.
+void RelayHUD::Observe(ARelayRunner& P,const AArenaState& State,int32 W,int32 H,float MinHeight,
+                       const FString& Status,const FString& DetailText,bool Denied)
+{
+    auto* PC=Cast<APlayerController>(P.GetController());
+    if(!PC || !State.bFromLobby || P.GetNetMode()!=NM_Standalone || State.Warmup>0 || !State.Ready) return;
+    static const FString Root=FPaths::ConvertRelativePathToFull(FPaths::ProjectDir()/TEXT("Saved/RelayHUD"));
+    static const FString Output=FPaths::ConvertRelativePathToFull(FPaths::ProjectSavedDir());
+    if(!FPaths::IsUnderDirectory(Output,Root) ||
+       !FPaths::IsUnderDirectory(FPaths::ConvertRelativePathToFull(FPaths::GeneratedConfigDir()),Output) ||
+       FScreenshotRequest::IsScreenshotRequested()) return;
+    struct FStep {const TCHAR* Phase; uint8 Role; FKey Next;};
+    static const FStep Steps[]={
+        {TEXT("Courier"),0,EKeys::Two},{TEXT("Warden"),1,EKeys::Three},{TEXT("Mender"),2,EKeys::E},
+        {TEXT("Full"),2,EKeys::Four},{TEXT("Anchor"),3,EKeys::Five},{TEXT("Kite"),4,EKeys::Six},
+        {TEXT("Weaver"),5,EKeys::E},{TEXT("Shield"),5,EKeys::One},{TEXT("Shared"),0,FKey()}
+    };
+    static int32 Step=0,Frames=0;
+    static FKey Held;
+    static float Deadline=0;
+    if(Step<0) return;
+    auto Input=[&](FKey Key,bool Press){
+        PC->InputKey(FInputKeyEventArgs(nullptr,FInputDeviceId::CreateFromInternalId(0),Key,
+            Press?IE_Pressed:IE_Released,Press?1.f:0.f,false,FPlatformTime::Cycles64()));
+    };
+    if(Held.IsValid()){Input(Held,false);Held=FKey();}
+    if(++Frames<5) return;
+    if(Step==UE_ARRAY_COUNT(Steps)){
+        UE_LOG(LogTemp,Display,TEXT("RELAY_HUD complete"));
+        Step=-1;
+        FPlatformMisc::RequestExit(false);
+        return;
+    }
+    // The first role is captured in the ordinary palette. Exercise the
+    // accessibility palette on subsequent frames without saving a preference.
+    if(Step==1 && !P.bContrast){P.bContrast=true;return;}
+    const FStep& Expect=Steps[Step];
+    const bool Full=Step==3, Shield=Step==7, Shared=Step==8;
+    const bool Ready=!(Shield || Shared);
+    const float S=FMath::Min(W/1440.f,H/810.f);
+    const bool Good=P.RelayRole==Expect.Role && P.SupportReady()==Ready &&
+        P.bContrast==(Step!=0) && Denied==Full && MinHeight>=16.85f*S &&
+        (Ready?Status==TEXT("READY"):Status==FString::Printf(TEXT("%ds"),FMath::CeilToInt(P.ReadyAt-State.Elapsed))) &&
+        (!Full || (P.DeniedReason==Relay::TeamFull && DetailText.Contains(TEXT("full health")))) &&
+        (!Shield || (P.Barrier==12 && DetailText.Contains(TEXT("Shield 12")))) &&
+        (!Shared || (!P.Barrier && !DetailText.Contains(TEXT("Shield")) && P.ReadyAt==Deadline));
+    if(!Good){
+        if(Frames<45) return;
+        UE_LOG(LogTemp,Error,TEXT("RELAY_HUD failed phase=%s role=%d pixels=%.2f status=%s reason=%d detail=%s"),
+            Expect.Phase,int32(P.RelayRole),MinHeight,*Status,int32(P.DeniedReason),*DetailText);
+        Step=-1;
+        FPlatformMisc::RequestExit(false);
+        return;
+    }
+    if(Shield) Deadline=P.ReadyAt;
+    UE_LOG(LogTemp,Display,TEXT("RELAY_HUD phase=%s role=%d high=%d size=%dx%d pixels=%.2f status=%s denied=%d detail=%s"),
+        Expect.Phase,int32(P.RelayRole),int32(P.bContrast),W,H,MinHeight,*Status,int32(Denied),*DetailText);
+    FScreenshotRequest::RequestScreenshot(Output/(FString(Expect.Phase)+TEXT(".png")),false,false);
+    Held=Expect.Next;
+    if(Held.IsValid()) Input(Held,true);
+    ++Step;
+    Frames=0;
+}
+#endif

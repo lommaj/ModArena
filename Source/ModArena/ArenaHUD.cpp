@@ -1,0 +1,297 @@
+#include "ArenaMode.h"
+#include "ArenaLiveLayout.h"
+#include "ArenaGear.h"
+#include "ArenaCatalog.h"
+#include "GoreLab.h"
+#include "Components/SkeletalMeshComponent.h"
+#include "ArenaPortrait.h"
+#include "Engine/Canvas.h"
+#include "Engine/Engine.h"
+#include "Engine/World.h"
+#include "ArenaPointer.h"
+#include "ArenaReticle.h"
+
+#if WITH_EDITOR
+namespace ArenaHUDProof {void Observe(AArenaRunner& H,const AArenaState& State,bool Tab,int32 Width,int32 Height);}
+#endif
+
+#if !UE_BUILD_SHIPPING && !UE_SERVER
+namespace ArenaBenchmark {bool ObserveCanvas(int32 Width,int32 Height);}
+#endif
+
+void AArenaHUD::DrawHUD()
+{
+    Super::DrawHUD();
+    const auto* State=GetWorld()->GetGameState<AArenaState>();
+    auto* Hero=Cast<AArenaRunner>(GetOwningPawn());
+    if(!Hero || !State || !State->bLobbyOpen || Hero->FrontPage!=7 || Hero->bFrontTravel)
+        ArenaPortrait::Release(this);
+    if(!State || !Hero || !Hero->Scorecard() || !Canvas) return;
+#if WITH_EDITOR
+    static const bool Probe=FParse::Param(FCommandLine::Get(),TEXT("HUDContrastProof"));
+    if(Probe) ArenaHUDProof::Observe(*Hero,*State,ArenaPointer::Standings(PlayerOwner,Hero->Bindings.Key(EKeys::Tab)),Canvas->SizeX,Canvas->SizeY);
+#endif
+    if(State->bFromLobby){
+        if(Hero->bFrontTravel || State->bLobbyOpen || Hero->bMenu){ DrawLobby(Hero,State); return; }
+        if(State->Winner>=0){ DrawResults(Hero,State); return; }
+        if(ArenaPointer::Standings(PlayerOwner,Hero->Bindings.Key(EKeys::Tab))){ DrawResults(Hero,State,true); DrawReturnVote(Hero,State); return; }
+        DrawReturnVote(Hero,State);
+    }
+    // The camera may follow another runner. Only use their public name here.
+    // Keep the viewer's own preferences and do not draw a gameplay reticle,
+    // hit cues or resource readouts over another player's view.
+    if(State->Playlist==TEXT("DM") && Hero->Health<=0 && State->Winner<0 && !Hero->bMenu){
+        DrawMatchInfo(Hero,State);
+        if(Hero->bCleanView) return;
+        const auto* Target=PlayerOwner?Cast<AArenaRunner>(PlayerOwner->GetViewTarget()):nullptr;
+        auto* Card=Hero->CanFollowFrag(Target,State)?Target->Scorecard():nullptr;
+        FString Name;
+        if(IsValid(Card) && Card!=Hero->Scorecard() && Card->GetPawn()==Target && State->PlayerArray.Contains(Card)){
+            Name=Card->GetPlayerName().TrimStartAndEnd().Left(24);
+            Name.ReplaceInline(TEXT("\n"),TEXT(" "));
+            Name.ReplaceInline(TEXT("\r"),TEXT(" "));
+            Name.ReplaceInline(TEXT("\t"),TEXT(" "));
+        }
+        const FString Caption=Name.IsEmpty()?FString(TEXT("RESPAWNING")):
+            FString::Printf(TEXT("WATCHING  %s    /    RESPAWNING"),*Name);
+#if WITH_EDITOR
+        static bool LoggedWatch=false;
+        if(!LoggedWatch && !Name.IsEmpty() && FParse::Param(FCommandLine::Get(),TEXT("GearProof")) &&
+           FParse::Param(FCommandLine::Get(),TEXT("GearFirst")) && FParse::Param(FCommandLine::Get(),TEXT("GearCircuit"))){
+            LoggedWatch=true;
+            UE_LOG(LogTemp,Display,TEXT("HUD_WATCH viewer=%d target=%d high=%d caption=%s"),
+                Hero->Scorecard()->GetPlayerId(),Card->GetPlayerId(),Hero->bContrast,*Caption);
+        }
+#endif
+        const float Scale=FMath::Min(Canvas->SizeX/1440.f,Canvas->SizeY/810.f);
+        const float Center=Canvas->SizeX*.5f, Mid=Canvas->SizeY*.23f;
+        float TW,TH;
+        auto* Font=GEngine->GetMediumFont();
+        GetTextSize(Caption,TW,TH,Font,1);
+        const float Size=Scale*FMath::Min(1.46f,670.f/FMath::Max(1.f,TW));
+        const float Width=TW*Size+44*Scale;
+        DrawRect(Hero->bContrast?FLinearColor::Black:FLinearColor(.003f,.009f,.018f,.93f),
+            Center-Width*.5f,Mid-24*Scale,Width,48*Scale);
+        DrawRect(Hero->bContrast?FLinearColor::Yellow:FLinearColor(.08f,.85f,1),
+            Center-Width*.5f,Mid-24*Scale,4*Scale,48*Scale);
+        DrawText(Caption,FLinearColor::White,Center-TW*Size*.5f,Mid-TH*Size*.5f,Font,Size);
+        return;
+    }
+    if(Hero->bCleanView && !Hero->bMenu){DrawMatchInfo(Hero,State);return;}
+    if(FParse::Param(FCommandLine::Get(),TEXT("Survey"))){
+#if !UE_BUILD_SHIPPING && !UE_SERVER
+        if(!ArenaBenchmark::ObserveCanvas(Canvas->SizeX,Canvas->SizeY)) return;
+#else
+        return;
+#endif
+    }
+    if(Hero->bMenu){DrawMenu(Hero,State);return;}
+    const float W=Canvas->SizeX,H=Canvas->SizeY,S=FMath::Min(W/1440.f,H/810.f);
+    const bool High=Hero->bContrast;
+    const FLinearColor Ice=High?FLinearColor::Yellow:FLinearColor(.08f,.85f,1);
+    const FLinearColor Red=High?FLinearColor(1,.47f,.23f):FLinearColor(1,.12f,.035f);
+    const FLinearColor White(1,1,1), Ink=High?FLinearColor::Black:FLinearColor(.004f,.009f,.018f,.8f);
+    auto Label=[&](FString T,float X,float Y,float Size,FLinearColor Color,bool Center=false){
+        float Width,Height;
+        GetTextSize(T,Width,Height,GEngine->GetMediumFont(),Size*S);
+        const float Left=X-(Center?Width*.5f:0);
+        // Floating feedback (including countdown and ally labels) otherwise
+        // loses its contrast over sunlit geometry.
+        if(High && Center && !T.IsEmpty()) DrawRect(Ink,Left-4*S,Y-1*S,Width+8*S,Height+2*S);
+        DrawText(T,Color,Left,Y,GEngine->GetMediumFont(),Size*S);
+    };
+    float X=W*.5f,Y=H*.5f;
+    if(Hero->Hurt>0) DrawRect({1,0,0,Hero->Hurt*.48f},0,0,W,H);
+    DrawRect(Ink,24*S,24*S,334*S,49*S);
+    DrawRect(Ice,24*S,24*S,4*S,49*S);
+    FString Place=State->Layout==TEXT("PumpHouse")?TEXT("PUMP HOUSE"):State->Layout.ToUpper();
+    Label(Place,43*S,37*S,1.38f,White);
+    Label(State->Rules.Title==TEXT("ORBIT")?TEXT("LOW GRAVITY"):State->Rules.Title==TEXT("FOUNDRY")?FString(TEXT("STANDARD")):State->Rules.Title.Left(12),229*S,41*S,1.02f,Ice);
+    DrawMatchInfo(Hero,State);
+    const bool Settings=Hero->SettingsTimer>0;
+    const bool Alert=Hero->bListingMissing || !State->Notice.IsEmpty();
+    auto MarkerFree=[&](const FVector& At,float Margin){
+        return At.Z>0 && ArenaLiveLayout::MarkerClear(W/S,H/S,At.X/S,At.Y/S,Margin,Alert,Settings);
+    };
+    if(State->bFromLobby && State->Warmup<=0 && PlayerOwner){
+        FVector Camera;
+        FRotator View;
+        PlayerOwner->GetPlayerViewPoint(Camera,View);
+        // Check the body itself before exposing a marker above cover. No
+        // traces for unprotected opponents or those outside the play area.
+        auto Marker=[&](AActor* Subject,const FVector& Torso){
+            if(!IsValid(Subject) || (Torso-Camera).Dot(View.Vector())<=0) return;
+            const FVector Here=Project(Torso+FVector(0,0,104));
+            if(!MarkerFree(Here,65)) return;
+            FCollisionQueryParams Query(SCENE_QUERY_STAT(ArenaProtection),false,Hero);
+            Query.AddIgnoredActor(Subject);
+            if(GetWorld()->LineTraceTestByChannel(Camera,Torso,ECC_Visibility,Query)) return;
+            DrawRect(Ink,Here.X-51*S,Here.Y-4*S,102*S,24*S);
+            Label(TEXT("PROTECTED"),Here.X,Here.Y,.91f,Ice,true);
+        };
+        for(const auto& Base:State->PlayerArray){
+            auto* Card=Cast<AArenaPlayer>(Base.Get());
+            if(!Card || Card==Hero->Scorecard() || (State->TeamGame() && Card->Team==Hero->Scorecard()->Team)) continue;
+            auto* Pawn=Cast<AArenaRunner>(Card->GetPawn());
+            if(Pawn && Pawn->ProtectionTenths && Pawn->Health>0 && !Pawn->Frozen)
+                Marker(Pawn,Pawn->GetActorLocation()+FVector(0,0,16));
+        }
+        const auto* Mode=GetWorld()->GetAuthGameMode<AArenaMode>();
+        const auto& Rigs=Mode?Mode->Bots:State->RemoteBots;
+        for(int I=0;I<Rigs.Num();++I){
+            const bool Protected=Mode?Mode->ProtectedGuide(I):State->Snapshot.IsValidIndex(I) && State->Snapshot[I].bProtected;
+            if(Protected && IsValid(Rigs[I]) && IsValid(Rigs[I]->Body))
+                Marker(Rigs[I],Rigs[I]->Body->GetComponentLocation()+FVector(0,0,105));
+        }
+    }
+    if(State->TeamGame() && !Hero->Scorecard()->IsOnlyASpectator() &&
+       (Hero->Scorecard()->Team==0 || Hero->Scorecard()->Team==1)){
+        const int32 Side=Hero->Scorecard()->Team;
+        for(const auto& Base:State->PlayerArray){
+            auto* Card=Cast<AArenaPlayer>(Base.Get());
+            if(!IsValid(Card) || Card==Hero->Scorecard() || Card->Team!=Side || Card->IsOnlyASpectator()) continue;
+            const auto* Mate=Cast<AArenaRunner>(Card->GetPawn());
+            if(!IsValid(Mate) || Mate->Scorecard()!=Card) continue;
+            // Frozen players can be at zero health and still need a thaw marker.
+            if(!Mate->Frozen && (Mate->Health<=0 || Mate->IsHidden())) continue;
+            const auto Here=Project(Mate->GetActorLocation()+FVector(0,0,115));
+            const bool Shielded=!Mate->Frozen && Mate->ProtectionTenths;
+            const float Half=Shielded?89:52;
+            if(MarkerFree(Here,Half)){
+                const FLinearColor SideTint=Side==0?Red:High?FLinearColor(.31f,.77f,1):Ice;
+                Label(Mate->Frozen?TEXT("THAW"):Shielded?TEXT("ALLY  /  PROTECTED"):TEXT("ALLY"),
+                    Here.X,Here.Y,.85f,SideTint,true);
+            }
+        }
+    }
+    DrawRect(Ink,24*S,H-108*S,268*S,84*S);
+    Label(FString::FromInt(Hero->Health),42*S,H-105*S,3.25f,White);
+    Label(TEXT("VITALS"),170*S,H-84*S,1.1f,Ice);
+    for(int i=0;i<10;i++) DrawRect(i*10<Hero->Health?(Hero->Health>30?Ice:Red):FLinearColor(.12f,.15f,.18f), (43+23*i)*S,H-47*S,20*S,8*S);
+    DrawRect(Ink,X-70*S,H-80*S,140*S,40*S);
+    Label(FString::Printf(TEXT("%.1f  m/s"),Hero->GetVelocity().Size2D()/100.),X,H-71*S,1.4f,White,true);
+    if(!UArenaGear::Draw(this,Hero,State)){
+        DrawRect(Ink,W-304*S,H-108*S,280*S,84*S);
+        if(State->bFromLobby){
+            const auto& Weapon=ArenaCatalog::View(State,0,ArenaCatalog::Kit(Hero));
+            Label(Weapon.Name().ToString(),W-286*S,H-92*S,1.28f,Ice);
+            Label(State->BeamGame()?TEXT("ONE SHOT     /     RECHARGE"):TEXT("UNLIMITED AMMO"),W-286*S,H-62*S,1.03f,White);
+        }else if(GetNetMode()==NM_Standalone){
+            Label(TEXT("F4  NEXT MAP      F5  FREE RUN"),W-286*S,H-92*S,1.16f,Ice);
+            Label(TEXT("F2 LAB    F3 RULES    R RESTART"),W-286*S,H-62*S,1.08f,White);
+        }else{
+            Label(Hero->Bindings.Hint(EKeys::Tab)+TEXT("    STANDINGS"),W-286*S,H-92*S,1.16f,Ice);
+            Label(TEXT("ESC    MATCH MENU"),W-286*S,H-62*S,1.08f,White);
+        }
+    }
+    if(Settings || Alert){
+        using namespace ArenaLiveLayout;
+        const auto Panel=[&](float Top,float Height,FLinearColor Accent){
+            DrawRect(High?FLinearColor::Black:FLinearColor(.004f,.009f,.018f,.96f),X-CenterHalf*S,Top*S,2*CenterHalf*S,Height*S);
+            DrawRect(Accent,X-CenterHalf*S,Top*S,4*S,Height*S);
+        };
+        const auto Caption=[&](const FString& T,float Center,float At,float Height,float Width,FLinearColor Color){
+            float TW,TH;
+            auto* Font=GEngine->GetMediumFont();
+            GetTextSize(T,TW,TH,Font,1);
+            const float K=S*FMath::Min(Height/FMath::Max(1.f,TH),Width/FMath::Max(1.f,TW));
+            DrawText(T,Color,Center-TW*K*.5f,At*S-TH*K*.5f,Font,K);
+#if WITH_EDITOR
+            if(FParse::Param(FCommandLine::Get(),TEXT("FeedLayout")) && Settings && At<NoticeTop(true) &&
+               (TH*K<16.85f*S || TW*K>Width*S+.1f)){
+                UE_LOG(LogTemp,Error,TEXT("FEED F8 caption does not fit %s"),*T);
+            }
+#endif
+        };
+        if(Settings){
+            Panel(SettingsTop,SettingsHeight,Ice);
+            Caption(FString::Printf(TEXT("%s     FOV %.0f     MOUSE %.1f     %s"),
+                Hero->bFieldCamera?TEXT("FIELD"):TEXT("CLEAR"),
+                Hero->PlayerFov>0?Hero->PlayerFov:State->Rules.Fov,Hero->LookScale,
+                Hero->bInvertPitch?TEXT("INVERTED"):TEXT("NORMAL")),X,SettingsTop+14,20,610,Ice);
+            Caption(TEXT("F6  CAMERA     F7  HIDE HUD     [  ]  FOV     -  =  MOUSE"),X,SettingsTop+38,18,610,White);
+            Caption(TEXT("I  INVERT Y     BACKSPACE  RESET     F8  CLOSE"),X,SettingsTop+60,18,610,White);
+#if WITH_EDITOR
+            if(FParse::Param(FCommandLine::Get(),TEXT("FeedLayout")))
+                UE_LOG(LogTemp,Display,TEXT("FEED F8 %dx%d"),Canvas->SizeX,Canvas->SizeY);
+#endif
+        }
+        if(Alert){
+            const FLinearColor Warning=High?FLinearColor::Yellow:FLinearColor(1,.67f,.2f);
+            const bool Both=Hero->bListingMissing && !State->Notice.IsEmpty();
+            const float Top=NoticeTop(Settings),At=Top+NoticeHeight*.5f;
+            Panel(Top,NoticeHeight,Warning);
+            if(Hero->bListingMissing) Caption(TEXT("LISTING EXPIRED   /   L  LEAVE"),X-(Both?160*S:0),At,17,300,Warning);
+            if(!State->Notice.IsEmpty()) Caption(State->Notice,X+(Both?160*S:0),At,17,Both?300:610,White);
+        }
+    }
+    if(!State->bFromLobby && State->Elapsed<10){
+        DrawRect(Ink,X-331*S,H-137*S,662*S,40*S);
+        const FString Help=FString::Printf(TEXT("%s MOVE    %s HOP    %s FIRE    %s %s    ESC MENU"),
+            *Hero->MovementHint(),*Hero->Bindings.Hint(EKeys::SpaceBar),
+            *Hero->Bindings.Hint(EKeys::LeftMouseButton),*Hero->Bindings.Hint(EKeys::RightMouseButton),ArenaAim::Hint(ArenaAim::Mode(State)));
+        float HelpW,HelpH;
+        GetTextSize(Help,HelpW,HelpH,GEngine->GetMediumFont(),1);
+        Label(Help,X,H-126*S,FMath::Min(1.16f,640.f/FMath::Max(1.f,HelpW)),White,true);
+    }
+    if(State->Warmup>0) Label(FString::Printf(TEXT("READY    %d"),FMath::CeilToInt(State->Warmup)),X,Y-112*S,2,Ice,true);
+    if(State->Playlist=="SALTRUN" && Hero->Health<=0) Label(TEXT("OUT THIS ROUND"),X,Y-72*S,1.45f,Red,true);
+    else if(Hero->Frozen) Label(FString::Printf(TEXT("FROZEN   /   THAW  %d%%"),int32(Hero->Thaw)),X,Y-72*S,1.4f,Ice,true);
+    else if(Hero->Health<=0) Label(TEXT("RESPAWNING"),X,Y-72*S,1.45f,Red,true);
+    else if(State->bFromLobby && State->Warmup<=0 && Hero->ProtectionTenths){
+        DrawRect(Ink,X-95*S,Y-79*S,190*S,34*S);
+        DrawRect(Ice,X-95*S,Y-48*S,19*Hero->ProtectionTenths*S,3*S);
+        Label(FString::Printf(TEXT("PROTECTED   %.1f s"),Hero->ProtectionTenths*.1f),X,Y-73*S,1.08f,Ice,true);
+    }
+    auto CueLabel=[&](const TCHAR* Name,float Left,float Top,FLinearColor Color){
+        DrawRect(Ink,Left-60*S,Top-6*S,120*S,32*S);
+        Label(Name,Left,Top,1.2f,Color,true);
+    };
+    if(Hero->DamageCue>0) CueLabel(TEXT("DAMAGE"),88*S,H-141*S,Red);
+    if(Hero->SupplyCue>0) CueLabel(TEXT("+ HEALTH"),228*S,H-141*S,Ice);
+    if(Hero->FragCue>0) CueLabel(TEXT("FRAG"),W-163*S,86*S,Ice);
+    if(Hero->CueTime>0 && Hero->Cue<9){
+        // Only an explicit server miss should display MISS.
+        const TCHAR* Names[]={TEXT(""),TEXT("HIT"),TEXT(""),TEXT(""),TEXT("PRIMARY"),TEXT("ALT FIRE"),TEXT("LIFT"),TEXT(""),TEXT("MISS")};
+        const bool Dual=ArenaCatalog::IsCircuit(State);
+        const TCHAR* Text=Dual && Hero->Cue==4?TEXT("PRIMARY"):Dual && Hero->Cue==5?TEXT("ALT"):Names[Hero->Cue];
+        if(Hero->Cue==5 && State->BeamGame()) Text=TEXT("RAILGUN");
+        if(Hero->Cue==5 && State->Playlist=="SALTRUN") Text=TEXT("UTILITY");
+        CueLabel(Text,X,Y+48*S,Hero->Cue==8?White:Ice);
+    }
+    ArenaReticle::Draw(*this,X,Y,S,High,Hero->bContrastReticle,Hero->Flash,Hero->Confirm>0);
+    if(!State->BotCards.IsEmpty() && ArenaPointer::Standings(PlayerOwner,Hero->Bindings.Key(EKeys::Tab))){
+        struct FStanding {FString Name; int32 Frags,Deaths; bool Local;};
+        TArray<FStanding> Rows;
+        for(const auto& PS:State->PlayerArray) if(auto* C=Cast<AArenaPlayer>(PS.Get())){
+            const bool Me=C==Hero->Scorecard();
+            Rows.Add({Me?FString(TEXT("YOU")):FString::Printf(TEXT("PLAYER  %d"),C->GetPlayerId()),C->Frags,C->Deaths,Me});
+        }
+        for(int32 I=0;I<State->BotCards.Num();++I){
+            const auto& Card=State->BotCards[I];
+            Rows.Add({FString::Printf(TEXT("BOT  %02d"),I+1),Card.X,Card.Y,false});
+        }
+        Rows.StableSort([](const FStanding& A,const FStanding& B){return A.Frags==B.Frags?A.Deaths<B.Deaths:A.Frags>B.Frags;});
+        const int32 Count=FMath::Min(12,Rows.Num());
+        float Top=Y-(Count*18+42)*S;
+        DrawRect(Ink,X-243*S,Top,486*S,(Count*36+80)*S);
+        Label(FString::Printf(TEXT("ROUND   %02d"),State->RoundNumber),X-208*S,Top+19*S,1.38f,Ice);
+        Label(TEXT("FRAGS      DOWN"),X+40*S,Top+19*S,1.2f,White);
+        for(int32 I=0;I<Count;++I){
+            const auto& Row=Rows[I];
+            const auto Tint=Row.Local?Ice:White;
+            const float At=Top+(60+36*I)*S;
+            Label(Row.Name,X-208*S,At,1.28f,Tint);
+            Label(FString::FromInt(Row.Frags),X+72*S,At,1.28f,Tint,true);
+            Label(FString::FromInt(Row.Deaths),X+179*S,At,1.28f,Tint,true);
+        }
+        return;
+    }
+    if(State->Winner>=0){
+        DrawRect(Ink,0,Y-80*S,W,160*S);
+        Label(State->Winner==(State->TeamGame()?Hero->Scorecard()->Team:Hero->Scorecard()->GetPlayerId())?TEXT("ROUND CLEAR"):TEXT("ROUND OVER"),X,Y-57*S,3.4f,Ice,true);
+        const bool Network=GetNetMode()!=NM_Standalone;
+        const FString Hint=Network?(!State->BotCards.IsEmpty()?Hero->Bindings.Hint(EKeys::Tab)+TEXT("   STANDINGS"):TEXT("WAITING FOR HOST")):TEXT("R   PLAY AGAIN");
+        Label(FString::Printf(TEXT("%.1f SECONDS      /      %s"),State->Elapsed,*Hint),X,Y+22*S,1.4f,White,true);
+    }
+}

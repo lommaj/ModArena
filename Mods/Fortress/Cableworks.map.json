@@ -1,0 +1,224 @@
+{
+  "version": 1,
+  "id": "Cableworks",
+  "sourceId": "ctf_twinforts",
+  "mode": "CTF",
+  "units": "cm",
+  "bounds": [3600, 2000, 1450],
+  "ground": {"id": "apron", "center": [0, 0, -45], "size": [7200, 4000, 90], "material": "concrete"},
+  "teams": [
+    {
+      "id": "red",
+      "flag": [-2990, 0, 0],
+      "capture": [-1540, 0, 420],
+      "captureRadius": 130,
+      "spawnYaw": 0,
+      "spawns": [[-3270, -1060, 0], [-3270, -1470, 0], [-3270, 1060, 0], [-3270, 1470, 0]],
+      "spawnExits": [
+        {
+          "id": "red_north_inside",
+          "clearWidth": 180,
+          "points": [[-3270, -1060, 0], [-3270, 0, 0], [-2990, 0, 0]],
+          "lengthCm": 1340.0,
+          "foundrySeconds": 1.634,
+          "orbitSeconds": 1.411
+        },
+        {
+          "id": "red_north_outside",
+          "clearWidth": 180,
+          "points": [[-3270, -1470, 0], [-3270, -1850, 0], [-2700, -1850, 0], [-2700, -460, 0], [-2990, -460, 0], [-2990, 0, 0]],
+          "lengthCm": 3090.0,
+          "foundrySeconds": 3.768,
+          "orbitSeconds": 3.253
+        },
+        {
+          "id": "red_south_inside",
+          "clearWidth": 180,
+          "points": [[-3270, 1060, 0], [-3270, 0, 0], [-2990, 0, 0]],
+          "lengthCm": 1340.0,
+          "foundrySeconds": 1.634,
+          "orbitSeconds": 1.411
+        },
+        {
+          "id": "red_south_outside",
+          "clearWidth": 180,
+          "points": [[-3270, 1470, 0], [-3270, 1850, 0], [-2700, 1850, 0], [-2700, 460, 0], [-2990, 460, 0], [-2990, 0, 0]],
+          "lengthCm": 3090.0,
+          "foundrySeconds": 3.768,
+          "orbitSeconds": 3.253
+        }
+      ],
+      "returns": [
+        {
+          "id": "red_north_return",
+          "clearWidth": 180,
+          "points": [[-2990, 0, 0], [-2990, -460, 0], [-2670, -460, 0], [-2670, -1100, 0], [-2500, -1100, 0], [-1900, -1100, 420], [-1540, -1100, 420], [-1540, 0, 420]],
+          "lengthCm": 3782.39,
+          "foundrySeconds": 4.613,
+          "orbitSeconds": 3.981
+        },
+        {
+          "id": "red_south_return",
+          "clearWidth": 180,
+          "points": [[-2990, 0, 0], [-2990, 460, 0], [-2670, 460, 0], [-2670, 1100, 0], [-2500, 1100, 0], [-1900, 1100, 420], [-1540, 1100, 420], [-1540, 0, 420]],
+          "lengthCm": 3782.39,
+          "foundrySeconds": 4.613,
+          "orbitSeconds": 3.981
+        }
+      ]
+    },
+    {
+      "id": "blue",
+      "flag": [2990, 0, 0],
+      "capture": [1540, 0, 420],
+      "captureRadius": 130,
+      "spawnYaw": 180,
+      "spawns": [[3270, -1060, 0], [3270, -1470, 0], [3270, 1060, 0], [3270, 1470, 0]],
+      "spawnExits": [
+        {
+          "id": "blue_north_inside",
+          "clearWidth": 180,
+          "points": [[3270, -1060, 0], [3270, 0, 0], [2990, 0, 0]],
+          "lengthCm": 1340.0,
+          "foundrySeconds": 1.634,
+          "orbitSeconds": 1.411
+        },
+        {
+          "id": "blue_north_outside",
+          "clearWidth": 180,
+          "points": [[3270, -1470, 0], [3270, -1850, 0], [2700, -1850, 0], [2700, -460, 0], [2990, -460, 0], [2990, 0, 0]],
+          "lengthCm": 3090.0,
+          "foundrySeconds": 3.768,
+          "orbitSeconds": 3.253
+        },
+        {
+          "id": "blue_south_inside",
+          "clearWidth": 180,
+          "points": [[3270, 1060, 0], [3270, 0, 0], [2990, 0, 0]],
+          "lengthCm": 1340.0,
+          "foundrySeconds": 1.634,
+          "orbitSeconds": 1.411
+        },
+        {
+          "id": "blue_south_outside",
+          "clearWidth": 180,
+          "points": [[3270, 1470, 0], [3270, 1850, 0], [2700, 1850, 0], [2700, 460, 0], [2990, 460, 0], [2990, 0, 0]],
+          "lengthCm": 3090.0,
+          "foundrySeconds": 3.768,
+          "orbitSeconds": 3.253
+        }
+      ],
+      "returns": [
+        {
+          "id": "blue_north_return",
+          "clearWidth": 180,
+          "points": [[2990, 0, 0], [2990, -460, 0], [2670, -460, 0], [2670, -1100, 0], [2500, -1100, 0], [1900, -1100, 420], [1540, -1100, 420], [1540, 0, 420]],
+          "lengthCm": 3782.39,
+          "foundrySeconds": 4.613,
+          "orbitSeconds": 3.981
+        },
+        {
+          "id": "blue_south_return",
+          "clearWidth": 180,
+          "points": [[2990, 0, 0], [2990, 460, 0], [2670, 460, 0], [2670, 1100, 0], [2500, 1100, 0], [1900, 1100, 420], [1540, 1100, 420], [1540, 0, 420]],
+          "lengthCm": 3782.39,
+          "foundrySeconds": 4.613,
+          "orbitSeconds": 3.981
+        }
+      ]
+    }
+  ],
+  "decks": [
+    {"id": "red_gallery", "center": [-1540, 0, 400], "size": [720, 2960, 40], "material": "corrugated"},
+    {"id": "blue_gallery", "center": [1540, 0, 400], "size": [720, 2960, 40], "material": "corrugated"},
+    {"id": "busway_deck", "center": [0, 0, 400], "size": [2360, 520, 40], "material": "rust"}
+  ],
+  "ramps": [
+    {"id": "red_north_ramp", "start": [-2500, -1100, 0], "end": [-1900, -1100, 420], "width": 400, "material": "concrete"},
+    {"id": "red_south_ramp", "start": [-2500, 1100, 0], "end": [-1900, 1100, 420], "width": 400, "material": "concrete"},
+    {"id": "blue_north_ramp", "start": [2500, -1100, 0], "end": [1900, -1100, 420], "width": 400, "material": "concrete"},
+    {"id": "blue_south_ramp", "start": [2500, 1100, 0], "end": [1900, 1100, 420], "width": 400, "material": "concrete"}
+  ],
+  "cover": [
+    {"id": "red_vault", "center": [-2450, 0, 175], "size": [160, 480, 350], "material": "corrugated"},
+    {"id": "red_north_screen", "center": [-2930, -1280, 160], "size": [180, 900, 320], "material": "concrete"},
+    {"id": "red_north_pier", "center": [-740, -214, 190], "size": [90, 70, 380], "material": "rust"},
+    {"id": "red_north_arch", "center": [-1450, -665, 190], "size": [320, 220, 380], "material": "corrugated"},
+    {"id": "red_north_transformer", "center": [-420, -1180, 136], "size": [360, 350, 272], "material": "rust"},
+    {"id": "red_south_screen", "center": [-2930, 1280, 160], "size": [180, 900, 320], "material": "concrete"},
+    {"id": "red_south_pier", "center": [-740, 214, 190], "size": [90, 70, 380], "material": "rust"},
+    {"id": "red_south_arch", "center": [-1450, 665, 190], "size": [320, 220, 380], "material": "corrugated"},
+    {"id": "red_south_transformer", "center": [-420, 1180, 136], "size": [360, 350, 272], "material": "rust"},
+    {"id": "blue_vault", "center": [2450, 0, 175], "size": [160, 480, 350], "material": "corrugated"},
+    {"id": "blue_north_screen", "center": [2930, -1280, 160], "size": [180, 900, 320], "material": "concrete"},
+    {"id": "blue_north_pier", "center": [740, -214, 190], "size": [90, 70, 380], "material": "rust"},
+    {"id": "blue_north_arch", "center": [1450, -665, 190], "size": [320, 220, 380], "material": "corrugated"},
+    {"id": "blue_north_transformer", "center": [420, -1180, 136], "size": [360, 350, 272], "material": "rust"},
+    {"id": "blue_south_screen", "center": [2930, 1280, 160], "size": [180, 900, 320], "material": "concrete"},
+    {"id": "blue_south_pier", "center": [740, 214, 190], "size": [90, 70, 380], "material": "rust"},
+    {"id": "blue_south_arch", "center": [1450, 665, 190], "size": [320, 220, 380], "material": "corrugated"},
+    {"id": "blue_south_transformer", "center": [420, 1180, 136], "size": [360, 350, 272], "material": "rust"}
+  ],
+  "pads": [
+    {"id": "red_north_lift", "start": [-900, -1250, 0], "end": [-1540, -1250, 420], "flightSeconds": 1.95, "radius": 90, "action": "interact", "trigger": "touch"},
+    {"id": "red_south_lift", "start": [-900, 1250, 0], "end": [-1540, 1250, 420], "flightSeconds": 1.95, "radius": 90, "action": "interact", "trigger": "touch"},
+    {"id": "blue_north_lift", "start": [900, -1250, 0], "end": [1540, -1250, 420], "flightSeconds": 1.95, "radius": 90, "action": "interact", "trigger": "touch"},
+    {"id": "blue_south_lift", "start": [900, 1250, 0], "end": [1540, 1250, 420], "flightSeconds": 1.95, "radius": 90, "action": "interact", "trigger": "touch"}
+  ],
+  "routes": [
+    {
+      "id": "RelayHall",
+      "clearWidth": 180,
+      "points": [[-2990, 0, 0], [-2990, 460, 0], [-2150, 460, 0], [-2150, 0, 0], [2150, 0, 0], [2150, 460, 0], [2990, 460, 0], [2990, 0, 0]],
+      "lengthCm": 7820.0,
+      "foundrySeconds": 9.537,
+      "orbitSeconds": 8.232
+    },
+    {
+      "id": "Busway",
+      "clearWidth": 180,
+      "points": [[-2990, 0, 0], [-2990, -460, 0], [-2670, -460, 0], [-2670, -1100, 0], [-2500, -1100, 0], [-1900, -1100, 420], [-1540, -1100, 420], [-1540, 0, 420], [1540, 0, 420], [1540, -1100, 420], [1900, -1100, 420], [2500, -1100, 0], [2670, -1100, 0], [2670, -460, 0], [2990, -460, 0], [2990, 0, 0]],
+      "lengthCm": 10644.79,
+      "foundrySeconds": 12.981,
+      "orbitSeconds": 11.205
+    },
+    {
+      "id": "OuterTrack",
+      "clearWidth": 180,
+      "points": [[-2990, 0, 0], [-2990, -460, 0], [-2700, -460, 0], [-2700, -1690, 0], [-810, -1690, 0], [810, -1690, 0], [2700, -1690, 0], [2700, -460, 0], [2990, -460, 0], [2990, 0, 0]],
+      "lengthCm": 9360.0,
+      "foundrySeconds": 11.415,
+      "orbitSeconds": 9.853
+    },
+    {
+      "id": "CableRun",
+      "clearWidth": 180,
+      "points": [[-2990, 0, 0], [-2990, 460, 0], [-2700, 460, 0], [-2700, 1690, 0], [-1100, 1690, 0], [-1100, 820, 0], [1100, 820, 0], [1100, 1690, 0], [2700, 1690, 0], [2700, 460, 0], [2990, 460, 0], [2990, 0, 0]],
+      "lengthCm": 11100.0,
+      "foundrySeconds": 13.537,
+      "orbitSeconds": 11.684
+    }
+  ],
+  "links": [
+    {
+      "id": "west_lift_connect",
+      "clearWidth": 140,
+      "points": [[-810, -1690, 0], [-810, -1250, 0], [-900, -1250, 0], [-900, 1250, 0], [-810, 1250, 0], [-810, 820, 0]],
+      "lengthCm": 3550.0,
+      "foundrySeconds": 4.329,
+      "orbitSeconds": 3.737
+    },
+    {
+      "id": "east_lift_connect",
+      "clearWidth": 140,
+      "points": [[810, -1690, 0], [810, -1250, 0], [900, -1250, 0], [900, 1250, 0], [810, 1250, 0], [810, 820, 0]],
+      "lengthCm": 3550.0,
+      "foundrySeconds": 4.329,
+      "orbitSeconds": 3.737
+    },
+    {"id": "red_north_lift_exit", "clearWidth": 180, "points": [[-1540, -1250, 420], [-1540, -1100, 420]], "lengthCm": 150, "foundrySeconds": 0.183, "orbitSeconds": 0.158},
+    {"id": "red_south_lift_exit", "clearWidth": 180, "points": [[-1540, 1250, 420], [-1540, 1100, 420]], "lengthCm": 150, "foundrySeconds": 0.183, "orbitSeconds": 0.158},
+    {"id": "blue_north_lift_exit", "clearWidth": 180, "points": [[1540, -1250, 420], [1540, -1100, 420]], "lengthCm": 150, "foundrySeconds": 0.183, "orbitSeconds": 0.158},
+    {"id": "blue_south_lift_exit", "clearWidth": 180, "points": [[1540, 1250, 420], [1540, 1100, 420]], "lengthCm": 150, "foundrySeconds": 0.183, "orbitSeconds": 0.158}
+  ]
+}

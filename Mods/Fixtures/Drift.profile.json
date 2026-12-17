@@ -1,0 +1,18 @@
+{
+  "api": 1,
+  "id": "Drift",
+  "version": "1.0.0",
+  "author": "ModArena",
+  "rights": "Original numeric settings for local testing.",
+  "dependencies": [
+    {
+      "id": "Foundry",
+      "version": "1.0.0"
+    }
+  ],
+  "rules": {
+    "Speed": 970,
+    "Gravity": 1.55,
+    "Goal": 15
+  }
+}

@@ -1,0 +1,24 @@
+{
+  "api": 1,
+  "port": 17866,
+  "maxPlayers": 4,
+  "required": {
+    "Foundry": "1.0.0",
+    "Orbit": "1.0.0",
+    "Surge": "1.0.0"
+  },
+  "rotation": [
+    {
+      "arena": "PumpHouse",
+      "profile": "Foundry"
+    },
+    {
+      "arena": "Spillway",
+      "profile": "Orbit"
+    },
+    {
+      "arena": "Conduit",
+      "profile": "Surge"
+    }
+  ]
+}

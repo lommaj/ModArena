@@ -1,0 +1,410 @@
+#include "ArenaCatalog.h"
+#include "ArenaMode.h"
+#include "ArenaIdentity.h"
+#include "ArenaInstance.h"
+#include "ArenaModBrowser.h"
+#include "Engine/Engine.h"
+#include "Engine/PendingNetGame.h"
+#include "Conversion/SaltRun.h"
+#include "Conversion/SaltShop.h"
+#include "Conversion/RelayMode.h"
+#include "Conversion/CircuitMode.h"
+#include "Conversion/CircuitPlay.h"
+#include "Kismet/GameplayStatics.h"
+#include "Hash/Blake3.h"
+#include "Misc/PackageName.h"
+
+namespace ArenaCatalog
+{
+// Wire order is local to each catalog. The action ID is the stable event key.
+// Priority is a relative preference. Zero means a fallback or a fixed kit.
+const FRow Base[Size]={
+    {TEXT("PULSE"),TEXT("pulse"),0,150,{.08f,.95f,.69f},EForm::Pulse,TEXT("starter"),8000,0,0,36,105,false,TEXT("/Game/Pickups/Armory/SM_Pulse")},
+    {TEXT("TIDE"),TEXT("fan"),12,680,{.14f,.63f,1},EForm::Tide,TEXT("spread"),2300,2,0,0,0,false,TEXT("/Game/Pickups/Armory/SM_Tide")},
+    {TEXT("NOVA"),TEXT("burst"),52,95,{1,.52f,.088f},EForm::Nova,TEXT("rapid"),3850,1,0,0,0,false,TEXT("/Game/Pickups/Armory/SM_Nova")},
+    {TEXT("FLUX"),TEXT("orbit"),0,330,{.54f,1,.05f},EForm::Flux,TEXT("contact"),215,8,0,0,0,false,TEXT("/Game/Pickups/Armory/SM_Flux")},
+    {TEXT("COMET"),TEXT("bounce"),8,710,{1,.06f,.29f},EForm::Comet,TEXT("arc"),2300,3,0,0,0,false,TEXT("/Game/Pickups/Armory/SM_Comet")},
+    {TEXT("VORTEX"),TEXT("splash"),10,790,{.52f,.11f,1},EForm::Vortex,TEXT("impact"),3500,4,0,0,0,false,TEXT("/Game/Pickups/Armory/SM_Vortex")},
+    {TEXT("ARC"),TEXT("channel"),80,80,{.02f,.90f,1},EForm::Arc,TEXT("sustained"),920,5,0,0,0,false,TEXT("/Game/Pickups/Armory/SM_Arc")},
+    {TEXT("PRISM"),TEXT("focus"),7,995,{.82f,.69f,1},EForm::Prism,TEXT("precision"),8000,6,0,0,0,false,TEXT("/Game/Pickups/Armory/SM_Prism")},
+    {TEXT("ECLIPSE"),TEXT("field"),2,1250,{1,.76f,.08f},EForm::Eclipse,TEXT("control"),1550,7,0,0,0,false,TEXT("/Game/Pickups/Armory/SM_Eclipse")}
+};
+static FRow CircuitRow(uint8 Slot,const TCHAR* Label,const TCHAR* Action,FLinearColor Tint,EForm Form,
+                       const TCHAR* Category,uint8 Priority,const TCHAR* Mesh)
+{
+    const auto Main=CircuitPlay::Rule(Slot);
+    return {Label,Action,Main.MaxCharge,Main.DelayMS,Tint,Form,Category,Main.Range,Priority,0,
+            Main.Value,CircuitPlay::Rule(Slot,true).Value,false,Mesh};
+}
+static_assert(int32(CircuitPlay::Count)==Size);
+const FRow Circuit[Size]={
+    CircuitRow(CircuitPlay::Duet,TEXT("DUET"),TEXT("duet"),{.025f,1.f,.73f},EForm::Duet,TEXT("paired"),0,TEXT("/Game/Pickups/Armory/SM_Duet")),
+    CircuitRow(CircuitPlay::Loop,TEXT("LOOP"),TEXT("loop"),{1.f,.072f,.31f},EForm::Loop,TEXT("return"),2,TEXT("/Game/Pickups/Armory/SM_Loop")),
+    CircuitRow(CircuitPlay::Vault,TEXT("VAULT"),TEXT("vault"),{1.f,.62f,.065f},EForm::Vault,TEXT("vault"),3,TEXT("/Game/Pickups/Armory/SM_Vault")),
+    CircuitRow(CircuitPlay::Chorus,TEXT("CHORUS"),TEXT("chorus"),{1.f,.225f,.026f},EForm::Chorus,TEXT("triad"),1,TEXT("/Game/Pickups/Armory/SM_Chorus")),
+    CircuitRow(CircuitPlay::Needle,TEXT("NEEDLE"),TEXT("needle"),{.61f,.18f,1.f},EForm::Needle,TEXT("lens"),6,TEXT("/Game/Pickups/Armory/SM_Needle")),
+    CircuitRow(CircuitPlay::Nexus,TEXT("NEXUS"),TEXT("nexus"),{.028f,.76f,1.f},EForm::Nexus,TEXT("resonance"),5,TEXT("/Game/Pickups/Armory/SM_Nexus")),
+    CircuitRow(CircuitPlay::Bloom,TEXT("BLOOM"),TEXT("bloom"),{.41f,1.f,.042f},EForm::Bloom,TEXT("split"),4,TEXT("/Game/Pickups/Armory/SM_Bloom")),
+    CircuitRow(CircuitPlay::Wisp,TEXT("WISP"),TEXT("wisp"),{.56f,.78f,1.f},EForm::Wisp,TEXT("guide"),7,TEXT("/Game/Pickups/Armory/SM_Wisp")),
+    CircuitRow(CircuitPlay::Crown,TEXT("CROWN"),TEXT("crown"),{1.f,.43f,.038f},EForm::Crown,TEXT("control"),8,TEXT("/Game/Pickups/Armory/SM_Crown"))
+};
+
+bool IsCircuit(const AArenaState* State)
+{
+    return State && State->GameModeClass==ACircuitMode::StaticClass();
+}
+
+const FRow Salt[]={
+    {TEXT("SPARK"),TEXT("spark"),0,150,{1,.27f,.025f},EForm::Spark,TEXT("starter"),8000,0,0,28,60,false,TEXT("/Game/Pickups/Armory/SM_Spark")},
+    {TEXT("WAVE"),TEXT("wave"),0,150,{.015f,.56f,1},EForm::Wave,TEXT("assault"),8000,0,2,44,65,false,TEXT("/Game/Pickups/Armory/SM_Wave")},
+    {TEXT("PRISM"),TEXT("saltprism"),0,150,{1,.07f,.45f},EForm::SaltPrism,TEXT("precision"),8000,0,4,30,100,true,TEXT("/Game/Pickups/Armory/SM_SaltPrism")},
+    {TEXT("SKIP"),TEXT("skip"),0,100,{.59f,.13f,1.f},EForm::Skip,TEXT("compact"),1230,0,1,19,43,false,TEXT("/Game/Pickups/Armory/SM_Skip")},
+    {TEXT("REACH"),TEXT("reach"),0,280,{.40f,.88f,1.f},EForm::Reach,TEXT("distance"),9600,0,3,53,77,true,TEXT("/Game/Pickups/Armory/SM_Reach")},
+    {TEXT("FOLD"),TEXT("fold"),0,400,{1.f,.32f,.085f},EForm::Fold,TEXT("spread"),1730,0,3,13,18,false,TEXT("/Game/Pickups/Armory/SM_Fold")},
+    {TEXT("CHIME"),TEXT("chime"),0,220,{.10f,1.f,.62f},EForm::Chime,TEXT("support"),2700,0,3,32,0,false,TEXT("/Game/Pickups/Armory/SM_Chime")},
+    {TEXT("KNOT"),TEXT("knot"),0,210,{1.f,.024f,.086f},EForm::Knot,TEXT("contact"),195,0,1,65,92,false,TEXT("/Game/Pickups/Armory/SM_Knot")},
+    {TEXT("VEIL"),TEXT("veil"),0,170,{1.f,.78f,.095f},EForm::Veil,TEXT("utility"),2050,0,2,28,0,false,TEXT("/Game/Pickups/Armory/SM_Veil")}
+};
+const FRow Relay[]={
+    {TEXT("SWIFT"),TEXT("swift"),0,120,{.02f,.95f,.66f},EForm::Courier,TEXT("courier"),8000,0,0,23,52,false,TEXT("/Game/Pickups/Armory/SM_Swift")},
+    {TEXT("BASTION"),TEXT("bastion"),0,235,{1,.68f,.12f},EForm::Warden,TEXT("warden"),8000,0,0,43,67,false,TEXT("/Game/Pickups/Armory/SM_Bastion")},
+    {TEXT("MENDER"),TEXT("mender"),0,165,{.16f,1.f,.66f},EForm::Mender,TEXT("medic"),8000,0,0,26,38,false,TEXT("/Game/Pickups/Armory/SM_Mender")},
+    {TEXT("ANCHOR"),TEXT("anchor"),0,300,{1.f,.54f,.09f},EForm::Anchor,TEXT("keeper"),8000,0,0,52,75,false,TEXT("/Game/Pickups/Armory/SM_Anchor")},
+    {TEXT("KITE"),TEXT("kite"),0,105,{.52f,.83f,1.f},EForm::Kite,TEXT("scout"),8000,0,0,17,39,false,TEXT("/Game/Pickups/Armory/SM_Kite")},
+    {TEXT("WEAVER"),TEXT("weaver"),0,180,{.72f,.22f,1.f},EForm::Weaver,TEXT("engineer"),8000,0,0,32,43,false,TEXT("/Game/Pickups/Armory/SM_Weaver")}
+};
+const FRow Beam[]={{TEXT("LANCE"),TEXT("lance"),0,670,{.29f,.38f,1},EForm::Beam,TEXT("instant"),8000,0,0,36,105,false,TEXT("/Game/Pickups/Armory/SM_Lance")}};
+const FRow Freeze[]={{TEXT("RIME"),TEXT("rime"),0,150,{.1f,.84f,1},EForm::Frost,TEXT("freeze"),8000,0,0,36,105,false,TEXT("/Game/Pickups/Armory/SM_Rime")}};
+const FRow InstaFreeze[]={{TEXT("GLACIER"),TEXT("glacier"),0,670,{.29f,.38f,1},EForm::Beam,TEXT("instant"),8000,0,0,36,105,false,TEXT("/Game/Pickups/Armory/SM_Lance")}};
+const FRow Surge[]={{TEXT("SURGE"),TEXT("surge"),0,150,{.45f,1,.038f},EForm::Surge,TEXT("mobility"),8000,0,0,36,105,false,TEXT("/Game/Pickups/Armory/SM_Surge")}};
+
+static const TCHAR* const PackIds[]={TEXT("arena"),TEXT("beam"),TEXT("freeze"),TEXT("instafreeze"),TEXT("salt"),TEXT("surge"),TEXT("relay"),TEXT("circuit")};
+
+TConstArrayView<FRow> Rows(const FString& Pack)
+{
+    if(Pack=="arena") return Base;
+    if(Pack=="circuit") return Circuit;
+    if(Pack=="beam") return Beam;
+    if(Pack=="freeze") return Freeze;
+    if(Pack=="instafreeze") return InstaFreeze;
+    if(Pack=="salt") return Salt;
+    if(Pack=="surge") return Surge;
+    if(Pack=="relay") return Relay;
+    return {};
+}
+
+FText FRow::Name() const
+{
+    // Persistent recipe and telemetry IDs are independent of the player's weapon name.
+    const TCHAR* Title=Label;
+    switch(Form){
+    case EForm::Pulse: Title=TEXT("CARBINE"); break;
+    case EForm::Tide: Title=TEXT("SHOTGUN"); break;
+    case EForm::Nova: Title=TEXT("MACHINE GUN"); break;
+    case EForm::Flux: Title=TEXT("GAUNTLET"); break;
+    case EForm::Comet: Title=TEXT("GRENADE LAUNCHER"); break;
+    case EForm::Vortex: Title=TEXT("ROCKET LAUNCHER"); break;
+    case EForm::Arc: Title=TEXT("LIGHTNING GUN"); break;
+    case EForm::Prism: Title=TEXT("RAILGUN"); break;
+    case EForm::Eclipse: Title=TEXT("PLASMA CANNON"); break;
+    case EForm::Beam: Title=TEXT("RAILGUN"); break;
+    case EForm::Frost: Title=TEXT("FREEZE RIFLE"); break;
+    case EForm::Surge: Title=TEXT("SURGE RIFLE"); break;
+    case EForm::Spark: Title=TEXT("PISTOL"); break;
+    case EForm::Wave: Title=TEXT("ASSAULT RIFLE"); break;
+    case EForm::SaltPrism: Title=TEXT("SNIPER RIFLE"); break;
+    case EForm::Skip: Title=TEXT("SMG"); break;
+    case EForm::Reach: Title=TEXT("MARKSMAN RIFLE"); break;
+    case EForm::Fold: Title=TEXT("SHOTGUN"); break;
+    case EForm::Chime: Title=TEXT("MEDIC RIFLE"); break;
+    case EForm::Knot: Title=TEXT("KNIFE"); break;
+    case EForm::Veil: Title=TEXT("RECALL PISTOL"); break;
+    case EForm::Duet: Title=TEXT("TWIN PISTOLS"); break;
+    case EForm::Loop: Title=TEXT("DISC LAUNCHER"); break;
+    case EForm::Vault: Title=TEXT("GRENADE LAUNCHER"); break;
+    case EForm::Chorus: Title=TEXT("BURST RIFLE"); break;
+    case EForm::Needle: Title=TEXT("SNIPER RIFLE"); break;
+    case EForm::Nexus: Title=TEXT("SHOCK RIFLE"); break;
+    case EForm::Bloom: Title=TEXT("FLAK CANNON"); break;
+    case EForm::Wisp: Title=TEXT("GUIDED ROCKETS"); break;
+    case EForm::Crown: Title=TEXT("SIEGE CANNON"); break;
+    case EForm::Courier: Title=TEXT("SCOUT CARBINE"); break;
+    case EForm::Warden: Title=TEXT("HEAVY RIFLE"); break;
+    case EForm::Mender: Title=TEXT("MEDIC RIFLE"); break;
+    case EForm::Anchor: Title=TEXT("GUARD RIFLE"); break;
+    case EForm::Kite: Title=TEXT("SCOUT SMG"); break;
+    case EForm::Weaver: Title=TEXT("ENGINEER RIFLE"); break;
+    default: break;
+    }
+    return FText::AsLocalizable_Advanced(TEXT("ModArena.Weapons"),Action,Title);
+}
+
+FString Profile(const AArenaState* S)
+{
+    if(!S) return TEXT("none");
+    if(IsCircuit(S)) return TEXT("circuit");
+    if(S->Playlist=="INSTAFREEZE") return TEXT("instafreeze");
+    if(S->Playlist=="INSTAGIB") return TEXT("beam");
+    if(S->Playlist=="FREEZE") return TEXT("freeze");
+    if(S->Playlist=="SALTRUN") return TEXT("salt");
+    if(S->Rules.Title=="SURGE") return TEXT("surge");
+    if(S->GameModeClass && S->GameModeClass->GetName()=="RelayMode") return TEXT("relay");
+    if(S->Playlist=="DM" || S->Playlist=="TDM" || S->Playlist=="CTF") return TEXT("arena");
+    return TEXT("none");
+}
+
+int32 Kit(const AArenaRunner* Player)
+{
+    if(const auto* P=Cast<ASaltRunner>(Player)) return P->Kit;
+    if(const auto* P=Cast<ARelayRunner>(Player)) return P->RelayRole;
+    return 0;
+}
+
+const FRow& View(const AArenaState* State,int32 Slot,int32 KitIndex)
+{
+    const FString Pack=Profile(State);
+    const auto Items=Rows(Pack);
+    const int32 Index=(Pack=="arena" || Pack=="circuit")?Slot:KitIndex;
+    if(Items.IsEmpty()) return Base[0];
+    return Items[Items.IsValidIndex(Index)?Index:0];
+}
+
+static bool Validate(const FString& Pack,TConstArrayView<FRow> Items,bool Assets)
+{
+    const auto Registered=Rows(Pack);
+    if(Items.IsEmpty() || Items.Num()!=Registered.Num() || Items[0].MaxCharge || Items[0].Cost) return false;
+    TSet<FString> Names,Actions;
+    for(int32 I=0;I<Items.Num();++I){
+        const auto& R=Items[I];
+        if(!R.Label || !*R.Label || !R.Action || !*R.Action || !R.Category || !*R.Category ||
+           Names.Contains(R.Label) || Actions.Contains(R.Action) || R.Form>=EForm::Count ||
+           FCString::Strcmp(R.Action,Registered[I].Action) || R.Form!=Registered[I].Form ||
+           R.DelayMS<50 || R.DelayMS>3000 || R.BotRange==0 || !FMath::IsFinite(R.Tint.R) ||
+           !FMath::IsFinite(R.Tint.G) || !FMath::IsFinite(R.Tint.B) || !FMath::IsFinite(R.Tint.A)) return false;
+        if(!Registered[I].Collector || !R.Collector || !*R.Collector ||
+            FCString::Strcmp(R.Collector,Registered[I].Collector) ||
+            (Assets && !FPackageName::DoesPackageExist(R.Collector))) return false;
+        Names.Add(R.Label);
+        Actions.Add(R.Action);
+    }
+    return true;
+}
+
+static const TCHAR* Version(const FString& Pack)
+{
+    // Every mode replicates FArenaRules. Reject peers from before CatalogMask
+    // in the mandatory base handshake, before either side receives a game state.
+    if(Pack=="arena") return TEXT("1.1.0");
+    return Pack=="salt"?TEXT("1.5.0"):Pack=="relay"?TEXT("1.3.0"):TEXT("1.0.0");
+}
+
+static FString Fingerprint(const FString& Pack,TConstArrayView<FRow> Items)
+{
+    FString Canonical=TEXT("arena-kit-v2|")+Pack+TEXT("@")+Version(Pack);
+    for(int32 I=0;I<Items.Num();++I){
+        const auto& R=Items[I];
+        Canonical+=FString::Printf(TEXT("|%d,%s,%s,%s,%u,%s,%u,%u,%u,%u,%u,%u,%u,%d,%s"),I,
+            R.Action,R.Label,R.Category,uint32(R.Form),R.Collector?R.Collector:TEXT("generated"),
+            uint32(R.MaxCharge),uint32(R.DelayMS),uint32(R.BotRange),uint32(R.Priority),
+            uint32(R.Cost),uint32(R.Primary),uint32(R.Secondary),int32(R.Cross),*R.Tint.ToFColor(true).ToHex());
+    }
+    if(Pack=="salt"){
+        Canonical+=FString::Printf(TEXT("|armor=%d,%d|heal=%d,%d|fan=%d,%d|once=1"),
+            SaltShop::ArmorCost,SaltShop::ArmorCapacity,SaltShop::Restore,SaltShop::Radius,SaltShop::FanCount,SaltShop::FanStep);
+        Canonical+=FString::Printf(TEXT("|transfer=%d,%d,%d"),SaltShop::PickupRadius,SaltShop::MaxDrops,SaltShop::Hover);
+        for(int32 I=0;I<Items.Num();++I) for(bool Attack:{false,true})
+            Canonical+=SaltShop::Restriction(I,Attack)?TEXT("0"):TEXT("1");
+    }
+    if(Pack=="circuit"){
+        // Include timing, resources and area behavior for both actions.
+        for(uint8 I=0;I<Size;++I) for(bool Alt:{false,true}){
+            const auto R=CircuitPlay::Rule(I,Alt);
+            Canonical+=FString::Printf(TEXT("|%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d"),
+                R.MaxCharge,R.Cost,R.DelayMS,R.Value,R.Count,R.Range,R.Radius,R.Area,R.Steps,R.Speed,int32(Alt));
+        }
+    }
+    FTCHARToUTF8 Bytes(*Canonical);
+    return LexToString(FBlake3::HashBuffer(Bytes.Get(),Bytes.Length()));
+}
+
+bool Trade(const FString& Pack,int32 Owned,int32 Wanted,int32 Credits,int32& Balance)
+{
+    Balance=Credits;
+    const auto Items=Rows(Pack);
+    if(Pack!="salt" || !Items.IsValidIndex(Owned) || !Items.IsValidIndex(Wanted) ||
+       Owned==Wanted || Credits<0 || Credits>10) return false;
+    const int32 Price=Items[Wanted].Cost-Items[Owned].Cost;
+    if(Credits<Price || Credits-Price>10) return false;
+    Balance=Credits-Price;
+    return true;
+}
+
+FString Digest(const FString& Pack)
+{
+    static const auto Digests=[](){
+        TMap<FString,FString> Result;
+        for(const auto* Id:PackIds){
+            const auto Items=Rows(Id);
+            if(Validate(Id,Items,false)) Result.Add(Id,Fingerprint(Id,Items));
+        }
+        return Result;
+    }();
+    return Digests.FindRef(Pack);
+}
+
+static FString Option(const FString& Pack)
+{
+    return Pack=="arena"?FString(TEXT("ArenaEquipment")):TEXT("ArenaKit_")+Pack;
+}
+
+FString Login()
+{
+    TArray<FString> Values;
+#if WITH_EDITOR
+    FString Missing,Stale;
+    if(FParse::Param(FCommandLine::Get(),TEXT("CatalogAdmissionProof"))){
+        FParse::Value(FCommandLine::Get(),TEXT("MissingKit="),Missing);
+        FParse::Value(FCommandLine::Get(),TEXT("StaleKit="),Stale);
+    }
+#endif
+    for(const auto* Id:PackIds){
+        auto Hash=Digest(Id);
+#if WITH_EDITOR
+        if(Missing==Id) continue;
+        if(Stale==Id && !Hash.IsEmpty()) Hash[0]=Hash[0]=='0'?'1':'0';
+#endif
+        if(!Hash.IsEmpty() && Validate(Id,Rows(Id),true))
+            Values.Add(Option(Id)+TEXT("=")+Hash);
+    }
+    return FString::Join(Values,TEXT("?"));
+}
+
+FString Mismatch(const FString& Pack)
+{
+    if(Pack=="arena") return TEXT("Equipment versions do not match. Install the same ModArena build as the host.");
+    return TEXT("Requires ")+Pack+TEXT(" kit ")+Version(Pack)+TEXT(". Install the host's version and rejoin.");
+}
+
+bool IsMismatch(const FString& Message)
+{
+    // A previously installed host can still require one of the original kits.
+    if(Message.Equals(TEXT("Requires salt kit 1.4.0. Install the host's version and rejoin."),ESearchCase::CaseSensitive)) return true;
+    if(Message.Equals(TEXT("Requires salt kit 1.3.0. Install the host's version and rejoin."),ESearchCase::CaseSensitive)) return true;
+    if(Message.Equals(TEXT("Requires salt kit 1.2.0. Install the host's version and rejoin."),ESearchCase::CaseSensitive)) return true;
+    if(Message.Equals(TEXT("Requires salt kit 1.1.0. Install the host's version and rejoin."),ESearchCase::CaseSensitive)) return true;
+    if(Message.Equals(TEXT("Requires salt kit 1.0.0. Install the host's version and rejoin."),ESearchCase::CaseSensitive)) return true;
+    if(Message.Equals(TEXT("Requires relay kit 1.2.0. Install the host's version and rejoin."),ESearchCase::CaseSensitive)) return true;
+    if(Message.Equals(TEXT("Requires relay kit 1.1.0. Install the host's version and rejoin."),ESearchCase::CaseSensitive)) return true;
+    if(Message.Equals(TEXT("Requires relay kit 1.0.0. Install the host's version and rejoin."),ESearchCase::CaseSensitive)) return true;
+    for(const auto* Id:PackIds) if(Message.Equals(Mismatch(Id),ESearchCase::CaseSensitive)) return true;
+    return false;
+}
+
+void CheckPeer(const FString& Options,FString& Error,const FString& Pack)
+{
+    if(!Error.IsEmpty()) return;
+    auto Require=[&](const FString& Id){
+        const auto Hash=Digest(Id);
+        if(Hash.IsEmpty()){ Error=TEXT("The server equipment catalog is invalid."); return; }
+        if(UGameplayStatics::ParseOption(Options,*Option(Id))!=Hash) Error=Mismatch(Id);
+    };
+    Require(TEXT("arena"));
+    if(Error.IsEmpty() && Pack!="arena") Require(Pack);
+}
+}
+
+FString UArenaLocalPlayer::GetGameLoginOptions() const
+{
+    FString Options=ArenaCatalog::Login()+ArenaIdentity::LoginOptions();
+    // Only advertise the selected rules. On server travel, a checked room
+    // proposal can also supply the ID. Never read an arbitrary peer's path.
+    FString Selected;
+    if(const auto* G=Cast<UArenaInstance>(GetGameInstance())){
+        Selected=G->LobbyProfile;
+        const auto* Context=G->GetWorldContext();
+        if(Context && Context->PendingNetGame){
+            const auto* Next=Context->PendingNetGame->URL.GetOption(TEXT("Profile="),nullptr);
+            if(Next){
+                const FString Profile(Next);
+                if(!G->CheckedCommunity.IsEmpty() && Profile==TEXT("Community_")+G->CheckedCommunity)
+                    Selected=G->CheckedCommunity;
+                else if(Profile!=TEXT("Community_")+Selected) Selected.Reset();
+            }
+        }
+    }
+    if(!Selected.IsEmpty()){
+        FArenaCommunityPlan Plan;
+        const auto Pin=FModBrowser::NetworkPin(Selected,&Plan);
+        if(!Pin.IsEmpty()){
+            Options+=TEXT("?ArenaCommunity=")+Pin;
+            const FString Parents=Plan.ParentPins();
+            if(!Parents.IsEmpty()) Options+=TEXT("?ArenaBases=")+Parents;
+        }
+    }
+    return Options;
+}
+
+#if WITH_DEV_AUTOMATION_TESTS
+#include "Misc/AutomationTest.h"
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCoreCatalogTest,"ModArena.Gear.Catalog",
+    EAutomationTestFlags::EditorContext|EAutomationTestFlags::ClientContext|EAutomationTestFlags::EngineFilter)
+bool FCoreCatalogTest::RunTest(const FString&)
+{
+    using namespace ArenaCatalog;
+    TestTrue(TEXT("Base includes replicated catalog selection"),FString(Version(TEXT("arena")))==TEXT("1.1.0"));
+    TestTrue(TEXT("Salt series version"),Mismatch(TEXT("salt")).Contains(TEXT("salt kit 1.5.0.")));
+    TestTrue(TEXT("Accept Reviewed notice"),IsMismatch(TEXT("Requires salt kit 1.4.0. Install the host's version and rejoin.")));
+    TestTrue(TEXT("Accept old Salt host"),IsMismatch(TEXT("Requires salt kit 1.0.0. Install the host's version and rejoin.")));
+    TestTrue(TEXT("Show requested version"),Mismatch(TEXT("relay")).Contains(TEXT("relay kit 1.3.0.")));
+    TestTrue(TEXT("Accept SaltSix notice"),IsMismatch(TEXT("Requires salt kit 1.3.0. Install the host's version and rejoin.")));
+    TestTrue(TEXT("Accept old host notice"),IsMismatch(TEXT("Requires relay kit 1.0.0. Install the host's version and rejoin.")));
+    TestFalse(TEXT("Reject injected suffix"),IsMismatch(Mismatch(TEXT("relay"))+TEXT(" Download.")));
+    const FString Options=TEXT("?")+Login();
+    TSet<FString> Hashes;
+    for(const auto* Id:PackIds){
+        auto Items=Rows(Id);
+        TestTrue(Id,Validate(Id,Items,true));
+        TestTrue(TEXT("Unique stable identity"),Digest(Id).Len()==64 && !Hashes.Contains(Digest(Id)));
+        Hashes.Add(Digest(Id));
+        FString Error;
+        CheckPeer(Options,Error,Id);
+        TestTrue(TEXT("Approved pack"),Error.IsEmpty());
+        CheckPeer(Options.Replace(*Digest(Id),TEXT("stale")),Error,Id);
+        TestTrue(TEXT("Stale pack identified"),Error==Mismatch(Id) && IsMismatch(Error));
+        Error.Reset();
+        if(FString(Id)!="arena"){
+            CheckPeer(TEXT("?ArenaEquipment=")+Digest(),Error,Id);
+            TestTrue(TEXT("Missing pack"),Error==Mismatch(Id));
+            Error.Reset();
+            CheckPeer(Options.Replace(*Digest(Id),TEXT("stale")),Error,TEXT("arena"));
+            TestTrue(TEXT("Unselected kit cannot block base"),Error.IsEmpty());
+        }
+    }
+    TArray<FRow> Copy(Base,Size);
+    Copy[2].Label=Copy[1].Label;
+    TestFalse(TEXT("Duplicate label"),Validate(TEXT("arena"),Copy,true));
+    Copy[2]=Base[2]; Copy[3].Action=TEXT("unknown");
+    TestFalse(TEXT("Unregistered action"),Validate(TEXT("arena"),Copy,true));
+    Copy[3]=Base[3]; Copy[5].Collector=TEXT("/Game/Unknown");
+    TestFalse(TEXT("Unapproved asset"),Validate(TEXT("arena"),Copy,true));
+    Copy[5]=Base[5]; Copy[7].Form=EForm::Count;
+    TestFalse(TEXT("Missing form"),Validate(TEXT("arena"),Copy,true));
+    int32 Left=0;
+    TestTrue(TEXT("Buy and replace"),Trade(TEXT("salt"),0,1,4,Left) && Left==2 &&
+        Trade(TEXT("salt"),1,2,Left,Left) && Left==0 && Trade(TEXT("salt"),2,0,Left,Left) && Left==4);
+    TestTrue(TEXT("No duplicate debit"),!Trade(TEXT("salt"),1,1,2,Left) && Left==2);
+    TestTrue(TEXT("Reject unavailable"),!Trade(TEXT("salt"),0,2,2,Left) && Left==2 &&
+        !Trade(TEXT("salt"),-1,0,1,Left) && !Trade(TEXT("salt"),0,9,4,Left));
+    TestFalse(TEXT("No shop in Relay"),Trade(TEXT("relay"),0,1,4,Left));
+    TArray<FRow> Changed(Salt,UE_ARRAY_COUNT(Salt));
+    Changed[2].Cost++;
+    TestTrue(TEXT("Price changes digest"),Fingerprint(TEXT("salt"),Changed)!=Digest(TEXT("salt")));
+    FString Error;
+    CheckPeer(Options,Error,TEXT("unknown"));
+    TestTrue(TEXT("Unavailable pack"),!Error.IsEmpty());
+    Error.Reset();
+    CheckPeer(Options.Replace(*Digest(),TEXT("bad")),Error,TEXT("salt"));
+    TestTrue(TEXT("Base is mandatory"),Error==Mismatch(TEXT("arena")));
+    return true;
+}
+#endif

@@ -1,0 +1,669 @@
+#include "ArenaMode.h"
+#include "ArenaCatalog.h"
+#include "ArenaGear.h"
+#include "ArenaIdentity.h"
+#include "ArenaOpponent.h"
+#include "ArenaTeamBots.h"
+#include "Fortress.h"
+#include "ArenaInstance.h"
+#include "GoreLab.h"
+#include "Components/SkeletalMeshComponent.h"
+#include "Components/StaticMeshComponent.h"
+#include "Engine/StaticMesh.h"
+#include "Engine/World.h"
+#include "HAL/FileManager.h"
+#include "GameFramework/PlayerController.h"
+#include "Net/UnrealNetwork.h"
+#include "Kismet/GameplayStatics.h"
+
+namespace
+{
+// Freeze modes use a team-side start, never the ice as a respawn marker.
+// Probe the authored start lane first, then the adjacent lanes. A rescue
+// remains in live play, so prefer cover and separation from living opponents.
+FVector FreezeStart(const AArenaMode& Mode,AArenaRunner* Pawn,int32 Team,FVector Base,FVector Home)
+{
+    auto* World=Pawn->GetWorld();
+    const FVector Ice=Pawn->GetActorLocation();
+    FCollisionQueryParams Clear(SCENE_QUERY_STAT(FreezeStart),false,Pawn);
+    FCollisionQueryParams Sight=Clear;
+    for(const auto& Other:Mode.Players) if(IsValid(Other.Get())) Sight.AddIgnoredActor(Other.Get());
+    const auto Capsule=FCollisionShape::MakeCapsule(35.f,89.f);
+    FVector Best=Home;
+    double BestScore=-DBL_MAX;
+    auto Consider=[&](FVector Spot){
+        const double Away=FVector::Dist2D(Spot,Ice);
+        if(Away<500. || World->OverlapBlockingTestByChannel(Spot,FQuat::Identity,ECC_Pawn,Capsule,Clear)) return;
+        for(const auto& Pad:Mode.Pads) if(FVector::Dist2D(Pad,Spot)<140.) return;
+        FHitResult Floor;
+        if(!World->LineTraceSingleByChannel(Floor,Spot,Spot-FVector(0,0,104),ECC_Pawn,Clear) ||
+           Floor.ImpactNormal.Z<.8 || Cast<APawn>(Floor.GetActor()) || !Floor.GetComponent() || Floor.GetComponent()->IsSimulatingPhysics()) return;
+        double Safety=0;
+        if(Mode.Match->Warmup<=0){
+            double Nearest=2400.;
+            for(const auto& Other:Mode.Players){
+                if(!IsValid(Other.Get()) || Other==Pawn || !Other->Scorecard() || Other->Scorecard()->IsOnlyASpectator()) continue;
+                const FVector At=Other->GetActorLocation();
+                const double Dist=FVector::Dist2D(Spot,At);
+                if(Dist<110.) return;
+                if(Other->Frozen || Other->Scorecard()->Team==Team || Other->Health<=0) continue;
+                Nearest=FMath::Min(Nearest,Dist);
+                const FVector Eye(0,0,46);
+                if(!World->LineTraceTestByChannel(At+Eye,Spot+Eye,ECC_Visibility,Sight)) Safety-=400.;
+            }
+            Safety+=Nearest;
+        }
+        const double Value=Safety-.24*FVector::Dist2D(Spot,Home);
+        if(Value>BestScore){ BestScore=Value; Best=Spot; }
+    };
+    Consider(Home);
+    if(Mode.Match->Warmup>0 && BestScore>-DBL_MAX) return Best;
+    for(double X:{0.,-160.,160.,320.,-320.}){
+        for(double Y:{0.,-260.,260.,-520.,520.,-780.,780.}){
+            Consider(Base+FVector(Team?-X:X,Y,0));
+        }
+    }
+    if(BestScore==-DBL_MAX){
+        // The normal pads are crowded. Search the remaining team half for
+        // clear floor, still excluding the impact site.
+        for(double X=400.;X<FMath::Abs(Base.X)+400.;X+=150.)
+            for(double Y=-900.;Y<=900.;Y+=150.) Consider({Team?X:-X,Y,Base.Z});
+    }
+    return Best;
+}
+
+// A respawn or a replacement can arrive while another contestant is standing
+// on the authored marker. Check the whole capsule and keep the same arena floor.
+FVector HostedDeathmatchStart(const AArenaMode& Mode,AArenaRunner* P,FVector Home)
+{
+    auto* World=P->GetWorld();
+    FCollisionQueryParams Query(SCENE_QUERY_STAT(HostedDeathmatchStart),false,P);
+    const auto Capsule=FCollisionShape::MakeCapsule(35.f,89.f);
+    auto Clear=[&](const FVector& At){
+        return !World->OverlapBlockingTestByChannel(At,FQuat::Identity,ECC_Pawn,Capsule,Query);
+    };
+    if(Clear(Home)) return Home;
+    FCollisionQueryParams Route=Query;
+    for(const auto& Other:Mode.Players) if(IsValid(Other.Get())) Route.AddIgnoredActor(Other.Get());
+    for(double Radius:{128.,256.,384.}){
+        for(int32 I=0;I<8;++I){
+            const FVector At=Home+FVector(0,Radius,0).RotateAngleAxis(45.*I,FVector::UpVector);
+            if(!Clear(At)) continue;
+            FHitResult Floor;
+            if(World->LineTraceSingleByChannel(Floor,At,At-FVector(0,0,108),ECC_Pawn,Query) &&
+               Floor.ImpactNormal.Z>.7 && !Cast<APawn>(Floor.GetActor()) &&
+               !World->LineTraceTestByChannel(Home,At,ECC_Pawn,Route)) return At;
+        }
+    }
+    World->FindTeleportSpot(P,Home,P->GetActorRotation());
+    return Home;
+}
+}
+
+void AArenaPlayer::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
+{
+    Super::GetLifetimeReplicatedProps(OutLifetimeProps);
+    DOREPLIFETIME(AArenaPlayer,Frags);
+    DOREPLIFETIME(AArenaPlayer,Team);
+    DOREPLIFETIME(AArenaPlayer,RookStyle);
+    DOREPLIFETIME(AArenaPlayer,bLobbyReady);
+    DOREPLIFETIME(AArenaPlayer,bRoomHost);
+    DOREPLIFETIME(AArenaPlayer,FeedAfter);
+    DOREPLIFETIME(AArenaPlayer,Deaths);
+}
+
+void AArenaMode::HandleStartingNewPlayer_Implementation(APlayerController* PC)
+{
+    if(Match && Match->Ready) AddRunner(PC);
+}
+
+void AArenaMode::AddRunner(APlayerController* PC)
+{
+    if(!PC || Cast<AArenaRunner>(PC->GetPawn())) return;
+#if WITH_EDITOR
+    if(ArenaTeams::ActiveBenchmark(*this)){
+        // No pawn, roster slot, collision, supply claims or gameplay events.
+        auto* Card=PC->GetPlayerState<AArenaPlayer>();
+        if(Card) Card->SetIsOnlyASpectator(true);
+        UE_LOG(LogTemp,Display,TEXT("RIVAL observer unpossessed=%d spectator=%d"),
+            !PC->GetPawn(),Card && Card->IsOnlyASpectator());
+        return;
+    }
+#endif
+    // A disconnect can unpossess the pawn before Logout. Reclaim its low
+    // slot now, even if the replacement arrives before the next world tick.
+    if(Match->bRunnerDeathmatch) Players.RemoveAll([](const auto& P){
+        return !IsValid(P.Get()) || !IsValid(P->GetController()) ||
+            P->GetController()->GetPawn()!=P.Get() || P->GetController()->IsActorBeingDestroyed();
+    });
+    int Slot=0;
+    while(Players.ContainsByPredicate([Slot](const auto& P){return P->Slot==Slot;})) ++Slot;
+    FActorSpawnParameters Params;
+    Params.SpawnCollisionHandlingOverride=ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+    AArenaRunner* P=GetWorld()->SpawnActor<AArenaRunner>(RunnerClass,Spawn,FRotator::ZeroRotator,Params);
+    if(!P){UE_LOG(LogTemp,Error,TEXT("ARENA spawn failed")); return;}
+    P->Slot=Slot;
+    Players.Add(P);
+    if(!Runner && (Automated || CourseTest || PhotoTest)) Runner=P;
+    PC->Possess(P);
+    if(P->Scorecard()) P->Scorecard()->bRoomHost=GetNetMode()==NM_ListenServer && PC->IsLocalController();
+    if(Match->TeamGame() && P->Scorecard()){
+        P->Scorecard()->Team=ArenaIdentity::PickTeam(Players,P);
+    }
+    const int32 PreviousSeat=RestoreSeat(P);
+    Record(TEXT("participant.join"),P,P->Scorecard()?P->Scorecard()->Team:-1);
+    if(PreviousSeat==INDEX_NONE) ResetRunner(P);
+    else Record(TEXT("participant.resume"),P,PreviousSeat);
+    if(Match->bLobbyOpen) P->GetCharacterMovement()->DisableMovement();
+    P->bPractice=Automated || CourseTest || PhotoTest;
+#if WITH_EDITOR
+    if(bCueReview) P->bPractice=true;
+#endif
+    if(PC->IsLocalController()){
+        P->bSessionTest=P->SupportsLocalSession() && FParse::Param(FCommandLine::Get(),TEXT("LocalUITest"));
+        PC->SetViewTarget(P);
+        PC->bShowMouseCursor=false;
+        PC->SetInputMode(FInputModeGameOnly());
+        P->LoadViewSettings(P->bPractice);
+        if(auto* Instance=GetGameInstance<UArenaInstance>(); Instance && Instance->ReturnMenu){
+            Instance->ReturnMenu=false;
+            Match->Notice=Instance->Error;
+            Instance->Error.Reset();
+            if(!Match->bLobbyOpen) P->ToggleMenu();
+            UE_LOG(LogTemp,Display,TEXT("LOCAL returned to menu"));
+        }
+    }
+    if(!Match->bLobbyOpen) NotifyRosterChange(true);
+    UE_LOG(LogTemp,Display,TEXT("SESSION joined slot=%d players=%d"),Slot,Players.Num());
+}
+
+void AArenaMode::Logout(AController* Exiting)
+{
+    if(auto* Card=Exiting->GetPlayerState<AArenaPlayer>()){
+        ReleaseFlags(Card->GetPlayerId(),true);
+        Record(TEXT("participant.leave"),nullptr,0,Card->GetPlayerId());
+    }
+    if(auto* P=Cast<AArenaRunner>(Exiting->GetPawn())){
+        if(Players.Remove(P)){
+            // Several guests may leave the same side before launch. Repair
+            // the waiting roster without changing the host's preferred side.
+            if(ArenaTeams::Hosted(*this) && (Match->bLobbyOpen || Match->Warmup>0)){
+                int32 Difference=0;
+                for(AArenaRunner* Other:Players)
+                    if(const auto* Card=Other->Scorecard()) Difference+=(Card->Team==0)-(Card->Team==1);
+                for(int32 I=Players.Num()-1;I>=0 && FMath::Abs(Difference)>1;--I){
+                    auto* Other=Players[I].Get();
+                    auto* Card=Other->Scorecard();
+                    if(!Card || Card->bRoomHost || Card->Team!=(Difference>0?0:1)) continue;
+                    Card->Team=1-Card->Team;
+                    Difference+=Card->Team==0?2:-2;
+                    Card->bLobbyReady=false;
+                    Card->ForceNetUpdate();
+                    Record(TEXT("participant.team"),Other,Card->Team);
+                    ResetRunner(Other);
+                    Other->GetCharacterMovement()->DisableMovement();
+                    Match->Notice=TEXT("Teams rebalanced. Check your team and ready up.");
+                }
+            }
+            NotifyRosterChange(false);
+        }
+    }
+    Super::Logout(Exiting);
+}
+
+void AArenaMode::ResetRunner(AArenaRunner* P)
+{
+    FVector Home=Spawn;
+    const bool SoloDM=ArenaTeams::SoloDeathmatch(*this);
+    const int32 StartSlot=SoloDM?ArenaTeams::PhysicalSlot(*P):P->Slot;
+    const int32 Side=Match->TeamGame() && P->Scorecard()?FMath::Clamp(P->Scorecard()->Team,0,1):StartSlot%2;
+    if(Side) Home=Match->Layout=="PumpHouse"?FVector(1970,0,92):
+        Match->Layout=="Spillway"?FVector(2040,0,92):FVector(1060,0,92);
+    int32 StartIndex=StartSlot/2;
+    if(ArenaTeams::Hosted(*this)){
+        // Team preferences and reconnects can put consecutive slots on the
+        // same side. Give each teammate a distinct start, including bots.
+        StartIndex=0;
+        for(const AArenaRunner* Other:Players){
+            if(Other==P) break;
+            if(Other->Scorecard() && Other->Scorecard()->Team==Side) ++StartIndex;
+        }
+    }
+    const FVector TeamBase=Home;
+    Home.Y+=120*StartIndex;
+    if(Match->FreezeGame() && P->Frozen) Home=FreezeStart(*this,P,Side,TeamBase,Home);
+    if(SoloDM && Match->Opponents.IsValidIndex(StartSlot-1))
+        Home=Match->Opponents[StartSlot-1]+FVector(0,0,92);
+    if(Fortress) Home=Fortress->Spawns[Side][StartIndex%Fortress->Spawns[Side].Num()];
+    if(Match->bRunnerDeathmatch){
+        const auto* Bot=Cast<AArenaTeamController>(P->GetController());
+        if(Bot && HostedStarts.IsValidIndex(Bot->HostedStartIndex))
+            Home=HostedStarts[Bot->HostedStartIndex]+FVector(0,0,92);
+        Home=HostedDeathmatchStart(*this,P,Home);
+    }
+    const bool Alternate=UseAlternateStart(P,Home);
+    if(P->Scorecard()) ReleaseFlags(P->Scorecard()->GetPlayerId(),true);
+    Record(TEXT("participant.spawn"),P);
+    if(auto* Card=P->Scorecard()) Card->FeedAfter=Match->LastAnnouncement;
+    P->RespawnFocus=nullptr;
+    P->FallExpires=0;
+    P->ResetWounds();
+    P->Health=100;
+    UArenaGear::ResetFor(P);
+    P->Grace=1.f;
+    P->Shield=0;
+    P->UpdateProtectionCue();
+    P->Respawn=0;
+    P->GetCharacterMovement()->StopMovementImmediately();
+    P->GetCharacterMovement()->SetMovementMode(MOVE_Falling);
+    P->SetActorLocation(Home,false,nullptr,ETeleportType::TeleportPhysics);
+    P->SetOutCollision(false);
+    ResetModeEffects(P,true);
+    const FRotator Facing(-4,(Alternate?Home.X>0:Side!=0)?180.:0.,0);
+    if(auto* PC=Cast<APlayerController>(P->GetController())){
+        PC->SetControlRotation(Facing);
+        PC->ClientSetRotation(Facing,true);
+    }
+}
+
+void AArenaMode::Award(AArenaRunner* P,int32 Victim)
+{
+    auto* Card=P->Scorecard();
+    if(!Card || Match->Winner>=0 || Match->Warmup>0) return;
+    Card->Frags+=PointsForFrag(P);
+    Match->Announce("frag",Card->GetPlayerId(),Victim);
+    Card->SetScore(Card->Frags);
+    Record(TEXT("score.frags"),P,Card->Frags);
+    OnFrag(Card->Frags);
+    P->Feedback(3);
+    if(Match->Playlist=="TDM") ScoreTeam(P);
+    if(!Match->TeamGame() && Card->Frags>=Match->Rules.Goal){
+        Match->Winner=Card->GetPlayerId();
+        Match->ForceNetUpdate();
+        Record(TEXT("round.win"),P,Card->Frags);
+        OnRoundComplete();
+    }else if(!Match->TeamGame() && Match->Overtime) ResolveDeadline(Card->GetPlayerId());
+}
+
+void AArenaMode::HurtPlayer(AArenaRunner* P,int32 Damage,AArenaRunner* Attacker,const FHitResult* Contact,bool Heavy,bool Burst)
+{
+    if(Match->bRunnerDeathmatch && (!ArenaTeams::Contestant(*this,P) ||
+        (Attacker && !ArenaTeams::Contestant(*this,Attacker)))) return;
+    if(!AllowContact(P) || P->Health<=0 || Damage<=0 || Match->Winner>=0 || Match->Warmup>0 || !P->Scorecard()) return;
+    if(Attacker && Match->TeamGame() && Attacker->Scorecard() && Attacker->Scorecard()->Team==P->Scorecard()->Team) return;
+    if(Match->FreezeGame() && P->Shield>0) return;
+    Damage=FilterDamage(P,Damage);
+    if(Damage>0) Damage=UArenaGear::Absorb(P,Damage);
+    if(Damage<=0){P->Feedback(2);return;}
+    Record(TEXT("impact.damage"),P,FMath::Min(P->Health,Damage));
+    P->Health=FMath::Max(0,P->Health-Damage);
+    if(Contact && Match->bFromLobby && !Match->FreezeGame()){
+        P->RegisterWound(*Contact,Damage,Heavy,Burst,float(Match->GetServerWorldTimeSeconds()));
+    }
+    P->Feedback(2);
+    if(P->Health) return;
+    ResetModeEffects(P,false);
+    P->UpdateProtectionCue();
+    if(Match->FreezeGame()){FreezeRunner(P,Attacker); return;}
+    UArenaGear::ResetFor(P);
+    ReleaseFlags(P->Scorecard()->GetPlayerId(),false);
+    ++P->Scorecard()->Deaths;
+    Record(TEXT("score.deaths"),P,P->Scorecard()->Deaths);
+    P->GetCharacterMovement()->DisableMovement();
+    P->Respawn=1.2f;
+    if(Match->bFromLobby){
+        P->SetOutCollision(true);
+        P->FallExpires=Match->GetServerWorldTimeSeconds()+6.;
+        P->FallDirection=Contact?FVector(P->Wounds.Direction):IsValid(Attacker)?
+            (P->GetActorLocation()-Attacker->GetActorLocation()).GetSafeNormal2D():FVector::ZeroVector;
+        if(!Contact){
+            P->Wounds.Energy=0;
+            P->Wounds.Region=5;
+        }
+    }
+    if(Attacker && Attacker!=P) Award(Attacker,P->Scorecard()->GetPlayerId());
+    P->RespawnFocus=nullptr;
+    if(IsValid(Attacker) && Attacker!=P && Attacker->Health>0 && Match->bFromLobby &&
+       Match->Playlist=="DM" && Match->Winner<0 && Players.Contains(Attacker)){
+        P->RespawnFocus=Attacker;
+    }
+    P->ForceNetUpdate();
+}
+
+void AArenaState::OnRoomReady()
+{
+    if(!Ready || HasAuthority()) return;
+    SetActorHiddenInGame(false);
+    BuildGeometry();
+    // Replicated runner pawns already own their mesh, gear and death state.
+    // Only snapshot playlists create local presentation rigs at these starts.
+    if(bRunnerDeathmatch) Opponents.Reset();
+    InstallPane();
+    OnFlags();
+    for(FVector Start:Opponents){
+        auto* Rig=GetWorld()->SpawnActor<AImpactRig>();
+        Rig->Origin=Start;
+        Rig->Model=RemoteBots.Num()%2;
+        Rig->bRelay=false;
+        Rig->Rebuild();
+        if(bFromLobby) ArenaOpponent::Dress(Rig->Body,RemoteBots.Num(),-1);
+        Rig->Body->SetCollisionResponseToChannel(ECC_Pawn,ECR_Ignore);
+        RemoteBots.Add(Rig);
+        Lives.Add(0);
+    }
+    OnSnapshots();
+    UE_LOG(LogTemp,Display,TEXT("SESSION geometry %s targets=%d"),*Layout,RemoteBots.Num());
+}
+
+void AArenaState::OnSnapshots()
+{
+    if(!Ready || HasAuthority() || !HealthItem) return;
+    HealthItem->SetVisibility(PickupAvailable,true);
+    for(int i=0;i<FMath::Min(Snapshot.Num(),RemoteBots.Num());++i){
+        auto* Rig=RemoteBots[i].Get();
+        const auto& S=Snapshot[i];
+        if(S.Life!=Lives[i]){
+            Lives[i]=S.Life;
+            Rig=NextBotRig(Rig);
+            RemoteBots[i]=Rig;
+            Rig->Rebuild();
+            if(bFromLobby) ArenaOpponent::Dress(Rig->Body,i,-1);
+            Rig->Body->SetCollisionResponseToChannel(ECC_Pawn,ECR_Ignore);
+        }
+        if(bFromLobby && !S.Down && !Rig->Fallen)
+            ArenaBotMotion::Update(Rig->Body,(FVector(S.Location)-Rig->Body->GetComponentLocation())*20,FRotator(0,S.Yaw+90,0).Vector());
+        if(!Rig->Fallen) Rig->Body->SetWorldLocationAndRotation(S.Location,FRotator(0,S.Yaw,0));
+        S.Wounds.PresentGuide(Rig,S.Down,float(GetServerWorldTimeSeconds()),Rules.Spray,uint32(S.Life)*7919u+uint32(i));
+        if(S.Down && !Rig->Fallen) Rig->Collapse({0,0,80});
+    }
+    while(RemoteOrbs.Num()>OrbPositions.Num()) RemoteOrbs.Pop()->DestroyComponent();
+    for(int i=0;i<OrbPositions.Num();++i){
+        const auto& View=OrbPositions[i];
+        const FLinearColor Color=ArenaCatalog::IsCircuit(this) && View.Kind<ArenaCatalog::Size?
+            ArenaCatalog::Circuit[View.Kind].Tint:View.Kind>0 && View.Kind<ArenaCatalog::Size?
+            ArenaCatalog::Base[View.Kind].Tint:FLinearColor(1,.095f,.01f);
+        if(!RemoteOrbs.IsValidIndex(i)){
+            auto* Orb=Panel(View.Location,FVector(24),Color,12,false);
+            Orb->SetStaticMesh(Sphere);
+            RemoteOrbs.Add(Orb);
+        }
+        // The server removes by swap. A reused index can change type or enter field mode.
+        RemoteOrbs[i]->SetWorldLocation(View.Location);
+        RemoteOrbs[i]->SetWorldScale3D(FVector(View.Field?.75:View.Kind==8?.36:.24));
+        RemoteOrbs[i]->SetVectorParameterValueOnMaterials(TEXT("Tint"),FVector(Color.R,Color.G,Color.B));
+    }
+}
+
+void AArenaState::Impact_Implementation(int32 Id,int32 Life,FName Bone,FVector_NetQuantize10 Point,FVector_NetQuantizeNormal Normal,uint32 Sequence)
+{
+    if(HasAuthority() || !RemoteBots.IsValidIndex(Id) || Life!=Lives[Id]) return;
+    // The unreliable cue is optional. The snapshot carries authoritative
+    // missing regions and elimination energy even when this packet is lost.
+    RemoteBots[Id]->PresentImpact({Bone,Point,Normal,FMath::Clamp(Rules.Spray,1.f,3.f),Sequence*7919u,Sequence,false});
+}
+
+void AArenaMode::NetProof(float Dt)
+{
+    ProofTime+=Dt;
+    if(ProofTime>75){
+        UE_LOG(LogTemp,Error,TEXT("SESSION timeout phase=%d count=%d"),ProofPhase,Players.Num());
+        FPlatformMisc::RequestExit(false); return;
+    }
+    if(FParse::Param(FCommandLine::Get(),TEXT("TeamHandoff"))){
+        RunHandoff();
+        return;
+    }
+    if(ProofPhase==6 && Players.Num()==1){
+        UE_LOG(LogTemp,Display,TEXT("SESSION reconnect window players=1"));
+        ProofPhase=7;
+    }
+    if(ProofPhase==7 && Players.Num()==2 && Players[1]->bProofAck){
+        if(Players[0]->Scorecard()->Frags!=1 || Players[1]->Scorecard()->Frags!=0 || Match->PlayerArray.Num()!=2)
+            UE_LOG(LogTemp,Error,TEXT("SESSION reconnect duplicate"));
+        UE_LOG(LogTemp,Display,TEXT("SESSION reconnect verified"));
+        Match->Notice=TEXT("test-complete");
+        ProofPhase=5;
+    }
+    if(ProofPhase==5 && Players.IsEmpty()){
+        UE_LOG(LogTemp,Display,TEXT("SESSION server complete"));
+        FPlatformMisc::RequestExit(false); return;
+    }
+    if(Match->FreezeGame()){
+        if(Players.Num()!=3) return;
+        for(auto& P:Players) if(!P->Scorecard()) return;
+        // Keep the observed action in live play instead of simulating the
+        // entire thaw and victory in its replication frame.
+#if WITH_EDITOR
+        if(FParse::Param(FCommandLine::Get(),TEXT("PulseProof"))){
+            if(ProofPhase==0){
+                Match->Notice=TEXT("pulse-ready");
+                ProofPhase=12;
+                return;
+            }
+            if(ProofPhase==12){
+                for(auto& P:Players) if(!P->bProofAck) return;
+                for(auto& P:Players) P->bProofAck=false;
+                Match->Notice.Reset();
+                ProofStart=ProofTime;
+                ProofPhase=13;
+                TestIceRound(Players[0],Players[1],Players[2]);
+                return;
+            }
+            if(ProofPhase==13 && ProofTime-ProofStart<1.f) return;
+        }
+#endif
+        if(ProofPhase==0 || ProofPhase==13){
+            if(ProofPhase==0) TestIceRound(Players[0],Players[1],Players[2]);
+            // Simultaneous last freezes are a draw, never a point for the
+            // first player in the replicated roster. Then play to the goal.
+            for(auto& P:Players){P->bProofAck=false; HurtPlayer(P,100);}
+            UpdateFrozen(.05f);
+            Match->Notice=TEXT("ice-series");
+            ProofPhase=14;
+        }else if(ProofPhase==14){
+            for(const auto& P:Players) if(!P->bProofAck || P->ProtectedNow()) return;
+            if(Match->Warmup>0) return;
+            for(auto& P:Players) P->bProofAck=false;
+            HurtPlayer(Players[0],100,Players[1]); HurtPlayer(Players[2],100,Players[1]);
+            UpdateFrozen(.05f);
+            if(Match->Winner>=0){
+                if(!Players[0]->Frozen || !Players[2]->Frozen || Match->Winner!=1 ||
+                   Match->TeamScores!=FIntPoint(0,Match->Rules.Goal) || Players[1]->Scorecard()->Frags)
+                    UE_LOG(LogTemp,Error,TEXT("SESSION ice failed series win"));
+                Match->Notice=TEXT("ice-ready");
+                ProofPhase=11;
+                return;
+            }
+        }else if(ProofPhase==11 && Players[0]->bProofAck && Players[1]->bProofAck && Players[2]->bProofAck){
+            UE_LOG(LogTemp,Display,TEXT("SESSION team verified %s %s red=0 blue=%d"),*Match->Layout,*Match->Playlist,Match->TeamScores.Y);
+            Match->Notice=TEXT("test-complete");
+            ProofPhase=5;
+        }
+        if(ProofPhase==14){
+            // An attack during the break must not change the new roster.
+            HurtPlayer(Players[0],100,Players[1]);
+            UpdateFrozen(.05f);
+            if(Match->Warmup<=0 || Match->TeamScores!=FIntPoint(0,Match->RoundNumber-2) ||
+               Players.ContainsByPredicate([](const auto& P){
+                   return P->Health!=100 || P->Frozen || P->Thaw || P->ThawSeconds || P->Shield ||
+                       P->Scorecard()->Deaths || P->Scorecard()->Frags;
+               })) UE_LOG(LogTemp,Error,TEXT("SESSION ice failed reset"));
+        }
+        return;
+    }
+    if(Players.Num()!=2) return;
+    auto* A=Players[0].Get();
+    auto* B=Players[1].Get();
+    if(!A->Scorecard() || !B->Scorecard()) return;
+    if(FParse::Param(FCommandLine::Get(),TEXT("DmProof"))){CheckDeathmatch(A,B);return;}
+    if(Match->TeamGame()){
+        if(ProofPhase==0){
+            if(FParse::Param(FCommandLine::Get(),TEXT("JumpProof"))){
+                Match->Notice=TEXT("jump-required");
+                A->ObserveJumpProof(Dt,false);
+                B->ObserveJumpProof(Dt,false);
+                if(!A->bProofLanded || !B->bProofLanded || !A->bProofAck || !B->bProofAck) return;
+                A->bProofAck=B->bProofAck=false;
+                Match->Notice=TEXT("");
+            }
+            if(FParse::Param(FCommandLine::Get(),TEXT("RuleProof"))) RunRuleCheck(A,B);
+            if(!CheckTeamRules(A,B)){
+                UE_LOG(LogTemp,Error,TEXT("SESSION team check failed mode=%s"),*Match->Playlist);
+                FPlatformMisc::RequestExit(false); return;
+            }
+            Match->Notice=TEXT("team-ready");
+            ProofPhase=10;
+        }else if(ProofPhase==10 && A->bProofAck && B->bProofAck){
+            UE_LOG(LogTemp,Display,TEXT("SESSION team verified %s %s red=%d blue=%d"),*Match->Layout,*Match->Playlist,Match->TeamScores.X,Match->TeamScores.Y);
+            Match->Notice=TEXT("test-complete");
+            ProofPhase=5;
+        }
+        return;
+    }
+    if(ProofPhase==0){
+        if(A->Scorecard()==B->Scorecard() || FMath::Abs(A->GetActorLocation().X-Spawn.X)<40 ||
+           FMath::Abs(B->GetActorLocation().X-1060)<40) return;
+        if(Match->BeamGame()){
+            A->SetActorLocation({-950,0,92});
+            B->SetActorLocation({-450,0,92});
+            A->GetController()->SetControlRotation(FRotator(0,180,0));
+            A->ServerPulse(false);
+            A->GetController()->SetControlRotation(FRotator(0,0,0));
+            A->ServerPulse(false);
+            if(B->Health!=100) UE_LOG(LogTemp,Error,TEXT("SESSION beam cooldown failed"));
+            A->LastAccepted=-1;
+            A->ServerPulse(false);
+            if(B->Health>0 || A->Scorecard()->Frags!=1) UE_LOG(LogTemp,Error,TEXT("SESSION insta hit failed"));
+            ProofPhase=2;return;
+        }
+        HurtPlayer(A,25); HurtPlayer(B,30);
+        ProofStart=ProofTime; ++ProofPhase;
+    }else if(ProofPhase==1 && ProofTime-ProofStart>.6f){
+        if(A->Health!=75 || B->Health!=70) UE_LOG(LogTemp,Error,TEXT("SESSION independent damage failed"));
+        const FVector Supply=HealthItem->GetComponentLocation();
+        if(!ClaimSupply(A,Supply) || ClaimSupply(B,Supply) || A->Health!=100 || B->Health!=70)
+            UE_LOG(LogTemp,Error,TEXT("SESSION supply contention failed"));
+        HurtPlayer(B,100,A); HurtPlayer(B,100,A);
+        ++ProofPhase;
+    }else if(ProofPhase==2 && B->Health==100){
+        HurtPlayer(A,100,B);
+        ++ProofPhase;
+    }else if(ProofPhase==3 && A->Health==100){
+        for(AArenaRunner* P:Players)
+            if(P->Scorecard()->Frags!=1 || P->Scorecard()->Deaths!=1)
+                UE_LOG(LogTemp,Error,TEXT("SESSION score failed"));
+        UE_LOG(LogTemp,Display,TEXT("SESSION server scores verified"));
+        Match->Notice=TEXT("scores-ready");
+        ++ProofPhase;
+    }else if(ProofPhase==4 && A->bProofAck && B->bProofAck){
+        if(!bStress){
+            Match->Rules.Goal=2;
+            Award(A); Award(B);
+            if(Match->Winner!=A->Scorecard()->GetPlayerId() || A->Scorecard()->Frags!=2 || B->Scorecard()->Frags!=1)
+                UE_LOG(LogTemp,Error,TEXT("SESSION finish order failed"));
+            UE_LOG(LogTemp,Display,TEXT("SESSION contention and ordered finish checked"));
+        }
+        Match->Notice=bStress?TEXT("return-window"):TEXT("test-complete");
+        ProofPhase=bStress?6:5;
+    }
+}
+
+void AArenaRunner::ServerProofAck_Implementation()
+{
+    if(auto* Mode=GetWorld()->GetAuthGameMode<AArenaMode>(); Mode && Mode->bNetProof) bProofAck=true;
+#if WITH_EDITOR
+    if(auto* State=GetWorld()->GetGameState<AArenaState>(); State && State->Playlist=="CTF" &&
+       FParse::Param(FCommandLine::Get(),TEXT("RelayRolesProof"))) bProofAck=true;
+    if(auto* State=GetWorld()->GetGameState<AArenaState>(); State && State->Playlist=="SALTRUN" &&
+       (FParse::Param(FCommandLine::Get(),TEXT("SaltTransferProof")) ||
+        FParse::Param(FCommandLine::Get(),TEXT("SaltFollowProof")) ||
+        FParse::Param(FCommandLine::Get(),TEXT("SaltRejoinProof")))) bProofAck=true;
+#endif
+}
+
+void AArenaMode::PreLogin(const FString& Options,const FString& Address,const FUniqueNetIdRepl& ID,FString& ErrorMessage)
+{
+    Super::PreLogin(Options,Address,ID,ErrorMessage);
+    const bool ListenDM=ArenaTeams::HostedDeathmatch(*this);
+    if((ListenDM || ArenaTeams::Hosted(*this)) && (ErrorMessage.IsEmpty() || ErrorMessage==TEXT("Server full."))){
+        if(GetNumPlayers()>=ArenaTeams::HumanSlots(Match->BotSlots))
+            ErrorMessage=ListenDM?TEXT("Arena full. All human slots in this Deathmatch room are taken."):
+                TEXT("Arena full. All human slots in this team room are taken.");
+        else if(UGameplayStatics::GetIntOption(Options,TEXT("SpectatorOnly"),0)!=0)
+            ErrorMessage=ListenDM?TEXT("This Deathmatch room requires a player slot."):
+                TEXT("This team room requires a player slot.");
+    }
+    if(Match && Match->bFromLobby && ErrorMessage.IsEmpty()){
+        const FString Pack=ArenaCatalog::Profile(Match);
+        ArenaCatalog::CheckPeer(Options,ErrorMessage,Pack);
+#if WITH_EDITOR
+        if(FParse::Param(FCommandLine::Get(),TEXT("CatalogAdmissionProof")))
+            UE_LOG(LogTemp,Display,TEXT("CATALOG_ADMIT pack=%s result=%s"),*Pack,ErrorMessage.IsEmpty()?TEXT("accepted"):TEXT("rejected"));
+#endif
+    }
+    if(ErrorMessage.IsEmpty() && bCommunityRequested){
+        if(ActiveCommunityPin.IsEmpty()) ErrorMessage=UArenaInstance::CommunityUnavailable;
+        else if(!ActiveCommunityPin.Equals(UGameplayStatics::ParseOption(Options,TEXT("ArenaCommunity")),ESearchCase::CaseSensitive))
+            ErrorMessage=ActiveCommunityPlan.Mismatch(UGameplayStatics::ParseOption(Options,TEXT("ArenaBases")));
+    }
+    if(!ErrorMessage.IsEmpty()) {
+#if WITH_EDITOR
+        UE_LOG(LogTemp,Display,TEXT("COMMUNITY_ADMIT result=rejected"));
+#endif
+        return;
+    }
+    int32 MaxPlayers=0;
+    FString Hash;
+    if(FParse::Value(FCommandLine::Get(),TEXT("ArenaMaxPlayers="),MaxPlayers) && MaxPlayers>0 && GetNumPlayers()>=MaxPlayers)
+        ErrorMessage=TEXT("Arena full. Choose another host or wait for a free slot.");
+    else if(FParse::Value(FCommandLine::Get(),TEXT("RequireProfileHash="),Hash) &&
+        !Hash.Equals(UGameplayStatics::ParseOption(Options,TEXT("ArenaRulesHash")),ESearchCase::IgnoreCase))
+        ErrorMessage=TEXT("Profile mismatch. Install the host's rules version and reconnect.");
+#if WITH_EDITOR
+    UE_LOG(LogTemp,Display,TEXT("COMMUNITY_ADMIT result=%s"),ErrorMessage.IsEmpty()?TEXT("accepted"):TEXT("rejected"));
+#endif
+}
+
+void AArenaState::InstallPane()
+{
+    if(Layout!="PumpHouse" && Layout!="Spillway" && Layout!="Saltworks") return;
+    if(!Window) Window=GetWorld()->SpawnActor<AImpactRig>();
+    // Leave the lower gallery through lane (Y 1390) clear, including the frame feet.
+    const FVector Center=Layout=="Saltworks"?FVector(1050,2490,104):Layout=="PumpHouse"?FVector(700,1515,104):FVector(-1470,1570,104);
+    Window->BuildArenaPane(Center,FRotator(0,-90,0));
+    if(PaneBroken) OnPane();
+}
+
+void AArenaState::OnPane()
+{
+    if(!Window) return;
+    if(!PaneBroken){ InstallPane(); return; }
+    Window->BlastAt(Window->PaneCenter+Window->PaneNormal*36.);
+    Window->BreakPane(Window->PaneCenter,true,true);
+}
+
+void AArenaMode::BreakWindow()
+{
+    if(!Match || !Match->Window || Match->PaneBroken) return;
+    Match->PaneBroken=true;
+    PaneReset=8;
+    Match->OnPane();
+    Match->ForceNetUpdate();
+}
+
+void AArenaRunner::ServerReturnProof_Implementation()
+{
+    if(auto* M=GetWorld()->GetAuthGameMode<AArenaMode>(); M && M->bNetProof && M->ProofPhase==7)
+        bProofAck=true;
+}
+
+void AArenaMode::UpdateHost(float Dt)
+{
+    if(Match->Winner>=0) ResultsTime+=Dt;
+    if((HostCheck-=Dt)>0) return;
+    HostCheck=.25f;
+    const bool Stop=!StopMarker.IsEmpty() && IFileManager::Get().FileExists(*StopMarker);
+    if(!Stop && !(HostLimit>0 && (GetWorld()->GetTimeSeconds()>=HostLimit || ResultsTime>=5))) return;
+    UE_LOG(LogTemp,Display,TEXT("HOST graceful exit map=%s reason=%s"),*Match->Layout,Stop?TEXT("operator"):TEXT("rotation"));
+    FPlatformMisc::RequestExit(false);
+}

@@ -1,0 +1,323 @@
+#include "ArenaMode.h"
+#include "ArenaLimits.h"
+#include "ArenaTeamBots.h"
+#include "ArenaGear.h"
+#include "ArenaInstance.h"
+#include "RenderUtils.h"
+#include "GoreLab.h"
+#include "Animation/AnimSequence.h"
+#include "Components/PointLightComponent.h"
+#include "Components/StaticMeshComponent.h"
+#include "Engine/StaticMesh.h"
+#include "Engine/World.h"
+#include "GameFramework/GameSession.h"
+#include "GameFramework/PlayerController.h"
+#include "Kismet/GameplayStatics.h"
+#include "Materials/MaterialInstanceDynamic.h"
+#include "UObject/ConstructorHelpers.h"
+
+AArenaMode::AArenaMode()
+{
+    PrimaryActorTick.bCanEverTick=true;
+    PrimaryActorTick.bStartWithTickEnabled=true;
+    DefaultPawnClass=nullptr;
+    GameStateClass=AArenaState::StaticClass();
+    HUDClass=AArenaHUD::StaticClass();
+    PlayerStateClass=AArenaPlayer::StaticClass();
+    RigClass=AImpactRig::StaticClass();
+    RunnerClass=AArenaRunner::StaticClass();
+    Strafe=ConstructorHelpers::FObjectFinder<UAnimSequence>(TEXT("/Game/Characters/Mannequins/Anims/Unarmed/Jog/MF_Unarmed_Jog_Right")).Object;
+}
+
+AArenaState::AArenaState()
+{
+    CreateDefaultSubobject<UArenaGearPool>(TEXT("GearPool"));
+    SetNetUpdateFrequency(30.f);
+    LoadEnvironment();
+    Block=ConstructorHelpers::FObjectFinder<UStaticMesh>(TEXT("/Game/Foundry/SM_Panel")).Object;
+    Alloy=ConstructorHelpers::FObjectFinder<UMaterialInterface>(TEXT("/Game/Foundry/M_Alloy")).Object;
+    Sphere=ConstructorHelpers::FObjectFinder<UStaticMesh>(TEXT("/Engine/BasicShapes/Sphere")).Object;
+}
+
+UStaticMeshComponent* AArenaState::Panel(FVector At,FVector Size,FLinearColor Tint,float Glow,bool Solid)
+{
+    FName Key=Solid?FName(*FString::Printf(TEXT("Panel_%d"),SolidPanelID++)):NAME_None;
+    auto* C=NewObject<UStaticMeshComponent>(this,Key);
+    C->SetMobility(EComponentMobility::Movable);
+    C->SetStaticMesh(Block);
+    C->SetWorldLocation(At);
+    C->SetWorldScale3D(Size/100.);
+    C->SetCollisionProfileName(Solid?TEXT("BlockAllDynamic"):TEXT("NoCollision"));
+    C->SetCastShadow(Solid);
+    if(Solid) C->SetNetAddressable();
+    auto* Mat=UMaterialInstanceDynamic::Create(Alloy,this);
+    Mat->SetVectorParameterValue(TEXT("Tint"),Tint);
+    Mat->SetScalarParameterValue(TEXT("Glow"),Glow);
+    Mat->SetScalarParameterValue(TEXT("Rough"),Size.Z<30?.32f:.57f);
+    C->SetMaterial(0,Mat);
+    C->RegisterComponent();
+    return C;
+}
+
+void AArenaMode::BeginPlay()
+{
+    Super::BeginPlay();
+    SetActorHiddenInGame(false);
+    Match=GetGameState<AArenaState>();
+    FString Profile=UGameplayStatics::ParseOption(OptionsString,TEXT("Profile"));
+    if(Profile.IsEmpty() && !FParse::Value(FCommandLine::Get(),TEXT("ArenaMod="),Profile)) Profile=TEXT("Foundry");
+    bCommunityRequested=Profile.StartsWith(TEXT("Community_"));
+    const bool Loaded=Match->Rules.Load(Profile,&ActiveCommunityPin,&ActiveCommunityPlan);
+    const TCHAR* Cmd=FCommandLine::Get();
+    if(GetNetMode()==NM_DedicatedServer && FArenaCommunityPlan::HostRequested(Cmd)){
+        if(!Loaded || !bCommunityRequested || !ActiveCommunityPlan.MatchesHost(Cmd)){
+            ActiveCommunityPin.Reset();
+            bCommunityRequested=true;
+            UE_LOG(LogTemp,Error,TEXT("HOST_PROFILE refused. Select a reviewed community version and restart."));
+            FPlatformMisc::RequestExitWithStatus(false,3);
+            return;
+        }
+        UE_LOG(LogTemp,Display,TEXT("HOST_PROFILE verified packages=%d"),ActiveCommunityPlan.Packages.Num());
+    }
+    if(!Loaded){
+        Match->Notice=TEXT("Profile unavailable. Using Foundry rules.");
+        Match->Rules.Load(TEXT("Foundry"));
+    }
+    const FString Layout=UGameplayStatics::ParseOption(OptionsString,TEXT("Arena"));
+    if(Layout==TEXT("PumpHouse") || Layout==TEXT("Spillway") || Layout=="Sunlock" || Layout=="Cableworks" || (Layout=="Saltworks" && GetClass()->GetName()=="SaltRunMode")) Match->Layout=Layout;
+    else if(!Layout.IsEmpty() && Layout!=TEXT("Foundry") && !(Layout=="Conduit" && Match->Rules.Title=="SURGE")){
+        UE_LOG(LogTemp,Warning,TEXT("Unknown arena %s. Using Foundry."),*Layout);
+        Match->Notice=TEXT("Unknown arena. Loading Foundry.");
+        Match->Layout=TEXT("Foundry");
+    }
+    CourseTest=FParse::Param(FCommandLine::Get(),TEXT("CourseTest"));
+    PhotoTest=FParse::Param(FCommandLine::Get(),TEXT("Survey"));
+    Match->FreeRun=CourseTest || PhotoTest || UGameplayStatics::ParseOption(OptionsString,TEXT("Practice"))==TEXT("1");
+    Automated=FParse::Param(FCommandLine::Get(),TEXT("ArenaTest"));
+    bSwitchTest=FParse::Param(FCommandLine::Get(),TEXT("SwitchTest"));
+    bDMReview=GetNetMode()==NM_Standalone && FParse::Param(FCommandLine::Get(),TEXT("ReviewDeathmatch"));
+#if WITH_EDITOR
+    bCueReview=GetNetMode()==NM_Standalone && FParse::Param(FCommandLine::Get(),TEXT("CueReview"));
+#endif
+    bFxTest=FParse::Param(FCommandLine::Get(),TEXT("FxPresetTest"));
+    bBotMatch=FParse::Param(FCommandLine::Get(),TEXT("BotMatch"));
+    bMenuTest=FParse::Param(FCommandLine::Get(),TEXT("MenuTest"));
+    if(GetNetMode()==NM_DedicatedServer){
+        int32 ArenaPort=0;
+        if(FParse::Value(FCommandLine::Get(),TEXT("port="),ArenaPort) && ArenaPort>0 && ArenaPort<65536){
+            StopMarker=FPaths::ProjectSavedDir()/FString::Printf(TEXT("StopHost-%d.flag"),ArenaPort);
+        }
+        FParse::Value(FCommandLine::Get(),TEXT("ArenaRoundSeconds="),HostLimit);
+    }
+    bBotTest=FParse::Param(FCommandLine::Get(),TEXT("BotTest"));
+    const FString Difficulty=UGameplayStatics::ParseOption(OptionsString,TEXT("Difficulty"));
+    bHard=Difficulty=="Hard";
+    if(GetNetMode()==NM_Standalone){
+        if(auto* Instance=GetGameInstance<UArenaInstance>()){
+            Instance->CheckedCommunity.Reset();
+            if(!Difficulty.IsEmpty()) Instance->HardPractice=bHard;
+            else bHard=Instance->HardPractice;
+        }
+    }
+    FParse::Value(FCommandLine::Get(),TEXT("BotSeed="),Seed);
+    Decisions.Initialize(Seed);
+    bStress=FParse::Param(FCommandLine::Get(),TEXT("SessionStress"));
+    bNetProof=FParse::Param(FCommandLine::Get(),TEXT("NetProof"));
+    Match->Warmup=Match->FreeRun || Automated || bNetProof || bBotTest?0:2.f;
+    Match->SetActorHiddenInGame(false);
+    Match->Rules.Switches=DefaultSwitches();
+    FString Bits=UGameplayStatics::ParseOption(OptionsString,TEXT("Switches"));
+    if(Bits.IsEmpty()) FParse::Value(FCommandLine::Get(),TEXT("ArenaSwitches="),Bits);
+    if(!Bits.IsEmpty()){
+        int32 Mask=0;
+        if(Bits.Len()<=2 && LexTryParseString(Mask,*Bits) && Mask>=0 && Mask<=15 && Bits==FString::FromInt(Mask))
+            Match->Rules.Switches=Mask;
+        else Match->Notice=TEXT("Invalid gameplay switches. Defaults restored.");
+    }
+    const FString Front=UGameplayStatics::ParseOption(OptionsString,TEXT("Front"));
+    Match->bHumansOnly=(GetNetMode()==NM_DedicatedServer || GetNetMode()==NM_ListenServer) &&
+        FParse::Param(FCommandLine::Get(),TEXT("HumansOnly"));
+    if(GetNetMode()==NM_ListenServer && Front=="Room")
+        Match->BotSlots=FMath::Clamp(UGameplayStatics::GetIntOption(OptionsString,TEXT("BotSlots"),4),0,4);
+    if(Match->bHumansOnly) Match->BotSlots=0;
+    const bool Setup=Front=="Setup" && GetNetMode()==NM_Standalone;
+    Match->bLobbyOpen=Setup || (Front=="Room" && (GetNetMode()==NM_ListenServer || GetNetMode()==NM_DedicatedServer));
+    Match->bFromLobby=Match->bLobbyOpen || Front=="Match" || GetClass()->GetName()=="CircuitMode";
+    if(Setup) Match->FreeRun=true;
+    ConfigureMatch();
+    if(ArenaTeams::SoloDeathmatch(*this)){
+        bool Invalid=false;
+        Match->BotSlots=ArenaLimits::Read(OptionsString,TEXT("BotSlots"),ArenaTeams::MaxBots,ArenaTeams::MaxBots,Invalid);
+        if(Invalid) Match->Notice=TEXT("Invalid rival count. Using four bots.");
+    }
+    Match->bRunnerDeathmatch=ArenaTeams::HostedDeathmatch(*this);
+    if(Match->bRunnerDeathmatch || ArenaTeams::Hosted(*this)){
+        bool Invalid=false;
+        const int32 DefaultSlots=Match->bRunnerDeathmatch?ArenaTeams::MaxBots:0;
+        Match->BotSlots=ArenaLimits::Read(OptionsString,TEXT("BotSlots"),DefaultSlots,ArenaTeams::MaxBots,Invalid);
+        if(FParse::Param(FCommandLine::Get(),TEXT("NoTeamBots"))) Match->BotSlots=0;
+        if(Invalid){
+            Match->BotSlots=0;
+            Match->Notice=TEXT("Invalid bot count. No bots reserved.");
+        }
+        // GameSession rechecks capacity at Login, even if two clients passed
+        // PreLogin before either of their controllers had been created.
+        int32 HumanLimit=ArenaTeams::HumanSlots(Match->BotSlots);
+        int32 ExplicitLimit=0;
+        if(FParse::Value(FCommandLine::Get(),TEXT("ArenaMaxPlayers="),ExplicitLimit) && ExplicitLimit>0)
+            HumanLimit=FMath::Min(HumanLimit,ExplicitLimit);
+        if(GameSession){
+            if(GameSession->MaxPlayers>0) HumanLimit=FMath::Min(HumanLimit,GameSession->MaxPlayers);
+            GameSession->MaxPlayers=HumanLimit;
+        }
+        UE_LOG(LogTemp,Display,TEXT("ROOM %s capacity humans=%d bots=%d"),
+            Match->bRunnerDeathmatch?TEXT("DM"):TEXT("team"),HumanLimit,Match->BotSlots);
+    }
+    if(Match->bFromLobby){
+        if(auto* Instance=GetGameInstance<UArenaInstance>()) Instance->bDesktopLobby=true;
+        if(!Match->FreeRun && !Match->FreezeGame() && Match->Playlist!="SALTRUN"){
+            bool Invalid=false;
+            const int32 Goal=ArenaLimits::Read(OptionsString,TEXT("Target"),0,30,Invalid);
+            if(Goal>0) Match->Rules.Goal=Goal;
+            Match->TimeLimit=ArenaLimits::Read(OptionsString,TEXT("TimeLimit"),600,86400,Invalid);
+            if(Invalid) Match->Notice=TEXT("Invalid limit. Playlist defaults applied to invalid fields.");
+        }else Match->TimeLimit=0;
+        Match->Warmup=Match->FreeRun?0:3;
+        if(GetNetMode()==NM_ListenServer && Match->bLobbyOpen) ReadHostedSettings();
+        UE_LOG(LogTemp,Display,TEXT("FRONT stage=%s mode=%s arena=%s goal=%d bits=%d"),*Front,*Match->Playlist,*Match->Layout,Match->Rules.Goal,Match->Rules.Switches);
+    }
+    BuildRoom();
+    Match->OnFlags();
+    Match->InstallPane();
+    UE_LOG(LogTemp,Display,TEXT("LOCATION %s practice=%d"),*Match->Layout,Match->FreeRun);
+    if(!Setup) BeginStats();
+    if(GetNetMode()==NM_DedicatedServer && FParse::Param(FCommandLine::Get(),TEXT("ArenaDirectory"))){
+        ListingPort=7777;
+        FParse::Value(FCommandLine::Get(),TEXT("port="),ListingPort);
+        FParse::Value(FCommandLine::Get(),TEXT("ArenaMaxPlayers="),ListingLimit);
+        if(ListingPort<1024 || ListingPort>65535) ListingPort=0;
+    }
+    if(!Match->bLobbyOpen && (!Match->bFromLobby || Match->FreeRun)) StartLifecycle();
+    Match->Ready=true;
+    Match->ForceNetUpdate();
+    for(auto It=GetWorld()->GetPlayerControllerIterator();It;++It) AddRunner(It->Get());
+#if WITH_EDITOR
+    const bool bNaniteEnabled=Match->Block->IsNaniteEnabled();
+#else
+    const bool bNaniteEnabled=UseNanite(GMaxRHIShaderPlatform);
+#endif
+    UE_LOG(LogTemp,Display,TEXT("ARENA %s opponents=%d speed=%.0f nanite enabled=%d valid=%d"),
+        *Match->Rules.Title,Bots.Num(),Match->Rules.Speed,bNaniteEnabled,Match->Block->HasValidNaniteData());
+}
+
+UStaticMeshComponent* AArenaMode::Panel(FVector At,FVector Size,FLinearColor Tint,float Glow,bool Solid)
+{
+    return Match->Panel(At,Size,Tint,Glow,Solid);
+}
+
+void AArenaMode::BuildRoom_Implementation()
+{
+    Match->BuildGeometry();
+    Spawn=Match->Spawn;
+    Pads=Match->Pads;
+    HealthItem=Match->HealthItem;
+    if(Match->bRunnerDeathmatch){
+        HostedStarts=MoveTemp(Match->Opponents);
+        return;
+    }
+    // The FFA runner roster uses these authored starts on the first live tick.
+    if(!ArenaTeams::SoloDeathmatch(*this))
+        for(const FVector& P:Match->Opponents) AddOpponent(P);
+}
+
+void AArenaState::AddOpponent(FVector Start)
+{
+    if(!bHumansOnly && !FreeRun && !TeamGame() && Opponents.Num()<BotSlots) Opponents.Add(Start);
+}
+
+void AArenaState::BuildGeometry()
+{
+    if(Layout=="Saltworks"){ BuildSaltworks(); return; }
+    if((Layout=="Sunlock" || Layout=="Cableworks") && BuildFortress()) return;
+    if(Layout==TEXT("PumpHouse")){ BuildPumpHouse(); return; }
+    if(Layout==TEXT("Spillway")){ BuildSpillway(); return; }
+    const FLinearColor Iron(.075f,.092f,.12f), Steel(.24f,.28f,.32f), Dark(.022f,.032f,.047f);
+    const FLinearColor Cold(.12f,.76f,1), Hot(1,.155f,.027f), White(.84f,.94f,1);
+    auto Lamp=[&](FVector Pos,FLinearColor Color,float Power,float Radius,bool Shadow){
+        auto* L=NewObject<UPointLightComponent>(this);
+        L->SetMobility(EComponentMobility::Movable);
+        L->SetWorldLocation(Pos); L->SetLightColor(Color); L->SetIntensity(Power);
+        L->SetAttenuationRadius(Radius); L->SetSourceRadius(42);
+        L->SetCastShadows(Shadow); L->RegisterComponent();
+    };
+    // Continuous collision under the individually beveled floor plates.
+    Panel({0,0,-16},{3400,2600,32},Dark);
+    for(int x=-5;x<=5;x++) for(int y=-4;y<=4;y++){
+        Panel({x*300.,y*280.,-3.7f},{298,278,8},(x+y)%2?FLinearColor(.15f,.19f,.23f):FLinearColor(.19f,.22f,.25f),0,false);
+    }
+    Panel({0,0,910},{3500,2800,70},Dark);
+    for(int s:{-1,1}){
+        const auto Accent=s>0?Hot:Cold;
+        Panel({s*1640.,0,425},{80,2650,900},Iron);
+        Panel({0,s*1240.,425},{3300,80,900},Dark);
+        for(int j=-3;j<=3;j++){
+            double y=j*345.;
+            Panel({s*1580.,y,360},{50,332,700},j%2?Steel:Iron);
+            Panel({s*1545.,y-152,410},{40,22,805},Dark);
+            Panel({s*1523.,y-152,426},{5,7,555},Accent,7,false);
+            for(int k=0;k<5;k++) Panel({s*1550.,y,500+k*26.},{26,225,12},Dark,0,false);
+        }
+        for(int j=-3;j<=3;j++){
+            double x=j*450.;
+            Panel({x,s*1180.,430},{429,75,850},Iron);
+            Panel({x,s*1130.,460},{373,36,260},Dark);
+            Panel({x,s*1108.,585},{354,8,13},White,6,false);
+            Panel({x+210,s*1110.,410},{56,150,820},Steel);
+            Panel({x+210,s*1029.,380},{16,14,510},Accent,4,false);
+            Panel({x,s*780.,830},{65,950,75},Iron,0,false)->SetWorldRotation(FRotator(0,0,s*13.));
+        }
+        // Raised side routes. Pads launch inward and up onto the catwalk.
+        Panel({0,s*988.,255},{1790,400,50},Steel);
+        Panel({0,s*783.,257},{1780,12,13},Accent,5,false);
+        for(int dir:{-1,1}){
+            double x=dir*632.;
+            Panel({x,s*870.,135},{90,165,265},Dark);
+            Panel({x,s*555.,131},{180,195,262},Iron);
+            Panel({x,s*555.,240},{191,206,19},Steel);
+            Panel({x,s*555.,206},{183,198,7},Accent,4,false);
+            for(int j=0;j<4;j++) Panel({x-63+j*42,s*454.,106},{14,8,146},Steel,0,false);
+        }
+        Pads.Add({0,s*635.,0});
+        Panel({0,s*635.,2},{231,211,4},Dark,0,false);
+        for(int j=-1;j<=1;j++) for(int dir:{-1,1})
+            Panel({dir*39.,s*(635.+j*51.),5},{85,11,4},Accent,6,false)->SetWorldRotation(FRotator(0,-s*dir*22.,0));
+        for(int j=-2;j<=2;j++){
+            Panel({j*600.,s*370.,812},{553,98,50},Iron,0,false);
+            Panel({j*600.,s*370.,784},{505,64,7},White,10,false);
+            Lamp({j*600.,s*370.,674},j==0?White:FLinearColor(.73f,.84f,1),28500,1150,j==0);
+        }
+        Lamp({s*1310.,0,340},Accent,12800,890,false);
+        Lamp({0,s*925.,392},Accent,9200,720,false);
+        for(int d:{-1,1}){
+            Panel({d*860.,s*338.,1},{1250,5,1},Accent,1.7f,false);
+            Panel({d*1490.,s*480.,48},{62,495,95},Iron);
+        }
+    }
+    // Inlaid track and a suspended crown over the center pickup.
+    for(int i=0;i<32;i++){
+        double A=i*2*PI/32;
+        FVector D(FMath::Cos(A),FMath::Sin(A),0);
+        auto Place=[&](double Radius,double Height,FVector Scale,FLinearColor Color,float Glow){
+            Panel(D*Radius+FVector(0,0,Height),Scale,Color,Glow,false)->SetWorldRotation(FRotator(0,A*180/PI,0));
+        };
+        Place(320,1,{7,60,1},i%4?Steel:White,1.5f);
+        Place(320,698,{79,65,110},Iron,0);
+        Place(320,639,{50,60,9},i%4?Cold:White,6);
+        Place(278,708,{8,53,12},Hot,4);
+    }
+    BuildHealthItem();
+    AddOpponent({-270,0,0});
+    AddOpponent({340,-330,0});
+    AddOpponent({590,280,0});
+    AddOpponent({1140,0,0});
+}

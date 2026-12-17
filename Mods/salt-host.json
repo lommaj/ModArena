@@ -1,0 +1,10 @@
+{
+  "api": 1,
+  "port": 17889,
+  "maxPlayers": 8,
+  "required": { "Foundry": "1.0.0" },
+  "rotation": [
+    { "arena": "Saltworks", "profile": "Foundry" },
+    { "arena": "PumpHouse", "profile": "Foundry" }
+  ]
+}

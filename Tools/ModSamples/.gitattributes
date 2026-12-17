@@ -1,0 +1,3 @@
+# Keep the generator's reviewed bytes unchanged on checkout.
+Wavelength/** -text
+Alternator/*.in text eol=lf

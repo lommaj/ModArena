@@ -1,26 +1,20 @@
-# Godot 4+ specific ignores
-.godot/
-
-# Python CLI test bytecode
+Binaries/
+DerivedDataCache/
+Intermediate/
+Saved/
+.vs/
+*.sln
+*.slnx
+# Restore Epic's stock dependencies from the installed UE template.
+Content/Characters/
 __pycache__/
-
-# Godot-specific ignores
-*.translation
-
-# Imported textures and samples (regenerated in .godot/)
-*.import
-
-# Mono/C# (unused, defensive)
-.mono/
-data_*/
-mono_crash.*.json
-
-# OS files
-.DS_Store
-Thumbs.db
-
-# Local reference source code (never committed)
-.reference/
-
-# Local Asset Sheet PNG snapshots
-docs/snapshots/
+*.pyc
+*.suo
+*.VC.db
+.vscode/
+.idea/
+.env
+.env.local
+*.pfx
+*.key
+*.pem

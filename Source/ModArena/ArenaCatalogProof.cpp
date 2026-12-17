@@ -1,0 +1,353 @@
+#include "ArenaMode.h"
+#if WITH_EDITOR
+#include "ArenaCatalog.h"
+#include "ArenaGear.h"
+#include "Camera/CameraComponent.h"
+#include "Components/StaticMeshComponent.h"
+#include "Engine/StaticMesh.h"
+#include "Conversion/SaltRun.h"
+#include "Conversion/RelayMode.h"
+#include "Engine/World.h"
+#include "InputKeyEventArgs.h"
+#include "GameFramework/PlayerController.h"
+#include "ProceduralMeshComponent.h"
+
+namespace ArenaCatalogProof
+{
+// Follow ordinary commands in one process, including a shop replacement,
+// a class change and a return from a conversion to the original catalog.
+struct FCase { int32 Mode; const TCHAR* Pack; const TCHAR* First; const TCHAR* Second; };
+static const FCase Route[]={
+    {6,TEXT("salt"),TEXT("spark"),TEXT("wave")},
+    {8,TEXT("relay"),TEXT("swift"),TEXT("bastion")},
+    {3,TEXT("beam"),TEXT("lance"),nullptr},
+    {4,TEXT("freeze"),TEXT("rime"),nullptr},
+    {5,TEXT("instafreeze"),TEXT("glacier"),nullptr},
+    {7,TEXT("surge"),TEXT("surge"),nullptr},
+    {9,TEXT("circuit"),TEXT("duet"),nullptr},
+    {0,TEXT("arena"),TEXT("pulse"),nullptr}
+};
+// Independent expectations for the shop. Card 4 buys armor and has no
+// corresponding form. Each row is exercised in a fresh match.
+struct FOrder { FKey Key; const TCHAR* Action; const TCHAR* Mesh; int32 Cost; };
+static const FOrder Orders[]={
+    {EKeys::One,TEXT("spark"),TEXT("Spark"),0},
+    {EKeys::Two,TEXT("wave"),TEXT("Wave"),2},
+    {EKeys::Three,TEXT("saltprism"),TEXT("SaltPrism"),4},
+    {EKeys::Five,TEXT("skip"),TEXT("Skip"),1},
+    {EKeys::Six,TEXT("reach"),TEXT("Reach"),3},
+    {EKeys::Seven,TEXT("fold"),TEXT("Fold"),3},
+    {EKeys::Eight,TEXT("chime"),TEXT("Chime"),3},
+    {EKeys::Nine,TEXT("knot"),TEXT("Knot"),1},
+    {EKeys::Zero,TEXT("veil"),TEXT("Veil"),2}
+};
+enum class EStep { Setup, Browse, Activate, Launch, Inspect, Cycle, Switch, Upgrade, Support, LiveSalt,
+    PrepOrder, CheckOrder, CheckArmor, ClosedShop, Primary, Alternate, Raised, Lowered, ConfirmAlternate, Pause, Leave, Return, Done };
+
+void Tick(AArenaState& S,float Dt)
+{
+    static EStep Step=EStep::Setup;
+    static int32 Index=0,ShopIndex=0;
+    static FString ExpectedMap;
+    static const bool SoundRun=FParse::Param(FCommandLine::Get(),TEXT("ActionJourney"));
+    static const bool Inventory=FParse::Param(FCommandLine::Get(),TEXT("SaltInventory"));
+    static float PriorAction=-1;
+    static FVector Home;
+    static TWeakObjectPtr<AArenaRunner> Patient;
+    static float Age=0,Delay=0;
+    static FKey Held;
+    static TWeakObjectPtr<AArenaState> Previous;
+    static TWeakObjectPtr<UProceduralMeshComponent> Last;
+    if(Step==EStep::Done) return;
+    auto* PC=S.GetWorld()->GetFirstPlayerController();
+    auto* P=PC?Cast<AArenaRunner>(PC->GetPawn()):nullptr;
+    const FCase& Item=Route[Index];
+    auto* Salt=Cast<ASaltRunner>(P);
+    auto* Board=Cast<ASaltRunState>(&S);
+    auto Fail=[&](const TCHAR* Why){
+        UE_LOG(LogTemp,Error,TEXT("PACK failed reason=%s index=%d step=%d age=%.2f mode=%d page=%d row=%d state=%s"),
+            Why,Index,int(Step),Age,P?P->ChoiceMode:-1,P?P->FrontPage:-1,P?P->FrontRow:-1,*ArenaCatalog::Profile(&S));
+        if(Inventory && Salt)
+            UE_LOG(LogTemp,Error,TEXT("INVENTORY requested=%d phase=%s kit=%d credits=%d armor=%d notice=%s"),
+                ShopIndex,*S.Flow.Phase.ToString(),Salt->Kit,Salt->Credits,Salt->Armor,*Salt->ShopNotice);
+        Step=EStep::Done;
+        FPlatformMisc::RequestExit(false);
+    };
+    const bool ActionStep=Step==EStep::Primary || Step==EStep::Alternate || Step==EStep::ConfirmAlternate;
+    if((Age+=Dt)>(Step==EStep::LiveSalt?28.f:ActionStep?4.f:14.f)) return Fail(TEXT("timeout"));
+    if(!P || P->bFrontTravel || !P->Scorecard()) return;
+    auto Input=[&](FKey Key,bool Press){
+        PC->InputKey(FInputKeyEventArgs(nullptr,FInputDeviceId::CreateFromInternalId(0),Key,
+            Press?IE_Pressed:IE_Released,Press?1.f:0.f,false,FPlatformTime::Cycles64()));
+    };
+    if(Held.IsValid()){Input(Held,false);Held=FKey();}
+    if((Delay-=Dt)>0) return;
+    auto Go=[&](EStep Next){Step=Next;Age=0;};
+    auto Press=[&](FKey Key){Input(Key,true);Held=Key;Delay=.1f;};
+    auto CheckItem=[&](const TCHAR* Action,bool Changed=true){
+        const auto* Gear=P->FindComponentByClass<UArenaGear>();
+        if(!Gear || Gear->ConfirmedSlot()!=0 || Gear->DisplaySlot()!=0) return false;
+        TInlineComponentArray<UProceduralMeshComponent*> Parts(P);
+        UProceduralMeshComponent* Hand=nullptr;
+        for(auto* Part:Parts){
+            if(Part->GetAttachSocketName()!=TEXT("hand_r")) continue;
+            if(Hand || !Part->IsRegistered() || Part->GetNumSections()==0 || !Part->bOwnerNoSee ||
+                Part->GetCollisionEnabled()!=ECollisionEnabled::NoCollision) return false;
+            Hand=Part;
+        }
+        if(!Hand || !Hand->ComponentHasTag(FName(*(FString(TEXT("ArenaForm."))+Action)))) return false;
+        const auto& Entry=ArenaCatalog::View(&S,0,ArenaCatalog::Kit(P));
+        if(Inventory && Salt){
+            if(Salt->Kit<0 || Salt->Kit>=UE_ARRAY_COUNT(Orders) || !Entry.Collector) return false;
+            const auto& Expected=Orders[Salt->Kit];
+            if(FCString::Strcmp(Expected.Action,Action)!=0 || Entry.Cost!=Expected.Cost ||
+               !FString(Entry.Collector).Equals(FString(TEXT("/Game/Pickups/Armory/SM_"))+Expected.Mesh,ESearchCase::CaseSensitive)) return false;
+        }
+        TInlineComponentArray<UStaticMeshComponent*> Shells(P);
+        int32 HeldCount=0,ViewCount=0;
+        for(auto* Shell:Shells){
+            if(!Shell->IsRegistered() || !Shell->GetStaticMesh()) continue;
+            const bool HeldItem=Shell->ComponentHasTag(TEXT("ArenaCollector"));
+            // Unreal also attaches a hidden editor camera mesh to Eyes.
+            if(!HeldItem && (!Shell->IsAttachedTo(P->Eyes) ||
+               !Shell->GetStaticMesh()->GetOutermost()->GetName().StartsWith(TEXT("/Game/Pickups/")))) continue;
+            if(!Entry.Collector || Shell->GetStaticMesh()->GetOutermost()->GetName()!=Entry.Collector ||
+               !Shell->IsVisible() || Shell->GetCollisionEnabled()!=ECollisionEnabled::NoCollision ||
+               Shell->GetMaterialIndex(TEXT("Ion"))==INDEX_NONE) return false;
+            if(HeldItem){
+                if(Shell->GetAttachParent()!=Hand || !Shell->bOwnerNoSee || Shell->bOnlyOwnerSee) return false;
+                ++HeldCount;
+            }else{
+                if(!Shell->bOnlyOwnerSee || Shell->bOwnerNoSee) return false;
+                ++ViewCount;
+            }
+        }
+        if(HeldCount!=int32(Entry.Collector!=nullptr) || HeldCount!=ViewCount) return false;
+        if(Last.IsValid() && Last->IsRegistered() && (Changed || Last.Get()!=Hand)) return false;
+        Last=Hand;
+        UE_LOG(LogTemp,Display,TEXT("PACK checked id=%s action=%s form=1 private=1"),Item.Pack,Action);
+        return true;
+    };
+    auto ActivateSound=[&](){
+        // The server must reject another action on the very same tick.
+        PC->SetControlRotation(FRotator(80,0,0));
+        const float Prior=P->LastAccepted;
+        P->ServerPulse(false);
+        const float Stamp=P->LastAccepted;
+        P->ServerPulse(false);
+        return Stamp>Prior && P->LastAccepted==Stamp;
+    };
+    switch(Step){
+    case EStep::Setup:
+        if(!S.bLobbyOpen || !P->bFrontFocus || Age<.45f) return;
+        if(P->FrontPage || P->FrontRow || S.GetNetMode()!=NM_Standalone) return Fail(TEXT("setup"));
+        Press(EKeys::M);Go(EStep::Browse);break;
+    case EStep::Browse:
+        if(P->FrontPage!=6 || P->FrontRow) return Fail(TEXT("mods menu"));
+        if(Item.Mode && P->ModIndex!=Item.Mode-3){Press(EKeys::Right);break;}
+        Press(EKeys::Down);Go(EStep::Activate);break;
+    case EStep::Activate:
+        if(!Item.Mode && P->FrontRow==1){Press(EKeys::Down);break;}
+        if(P->FrontRow!=(Item.Mode?1:2)) return Fail(TEXT("activate row"));
+        Press(EKeys::Enter);Go(EStep::Launch);break;
+    case EStep::Launch:
+        if(P->FrontPage || P->FrontRow || P->ChoiceMode!=Item.Mode) return Fail(TEXT("mode"));
+        Previous=&S;Press(EKeys::Enter);Go(EStep::Inspect);break;
+    case EStep::Inspect:
+        if(Previous.Get()==&S || S.bLobbyOpen || S.Warmup>0 || S.Elapsed<.18f) return;
+        if(!S.bFromLobby || S.Winner>=0 || ArenaCatalog::Profile(&S)!=Item.Pack || !CheckItem(Item.First))
+            return Fail(TEXT("first form"));
+        if(Inventory){
+            if(Index!=0){
+                if(Salt || Board || S.Playlist!="DM" || ArenaCatalog::Kit(P)) return Fail(TEXT("base not restored"));
+                Go(EStep::Primary);break;
+            }
+            if(!Salt || !Board || S.Flow.Phase!="Buy" || Board->Round!=1 || Salt->Kit || Salt->Armor ||
+               Salt->Credits!=4 || Salt->bUtilitySpent || Salt->bCarriedKit || ActivateSound())
+                return Fail(TEXT("fresh shop or premature action"));
+            // Editor fixture: choose the role of this team in round one.
+            // Both players and bots are repositioned normally at Live.
+            if(ShopIndex==6 || ShopIndex==8){
+                Board->Attacking=ShopIndex==6?1-P->Scorecard()->Team:P->Scorecard()->Team;
+                Press(ShopIndex==6?EKeys::Zero:EKeys::Eight);
+                Go(EStep::PrepOrder);break;
+            }
+            // Ensure key 1 really selects Spark by trading from Wave.
+            if(!ShopIndex){Press(EKeys::Two);Go(EStep::PrepOrder);break;}
+            Press(Orders[ShopIndex].Key);Go(EStep::CheckOrder);break;
+        }
+        if(SoundRun){
+            if(Cast<ASaltRunner>(P)){
+                if(S.Flow.Phase!="Buy" || ActivateSound()) return Fail(TEXT("audio during shop"));
+                if(ShopIndex==0){Go(EStep::LiveSalt);break;}
+            }else if(!ActivateSound()) return Fail(TEXT("first activation"));
+        }
+        if(Item.Mode==9 && !SoundRun){
+            ExpectedMap=S.Layout=="Foundry"?TEXT("PumpHouse"):S.Layout=="PumpHouse"?TEXT("Spillway"):TEXT("Foundry");
+            Previous=&S;
+            Press(EKeys::F4);
+            Go(EStep::Cycle);
+            break;
+        }
+        if(Item.Second){Press(EKeys::Two);Go(EStep::Switch);break;}
+        Press(EKeys::Escape);Go(EStep::Pause);break;
+    case EStep::Cycle:
+        if(Previous.Get()==&S || S.bLobbyOpen || S.Warmup>0 || S.Elapsed<.18f) return;
+        if(S.Layout!=ExpectedMap || !S.bFromLobby || ArenaCatalog::Profile(&S)!="circuit" || !CheckItem(TEXT("duet")))
+            return Fail(TEXT("Circuit F4 travel"));
+        UE_LOG(LogTemp,Display,TEXT("PACK Circuit F4 retained Duet on %s"),*S.Layout);
+        Press(EKeys::Escape);Go(EStep::Pause);break;
+    case EStep::Switch:
+        if(Age<.22f) return;
+        if(ArenaCatalog::Kit(P)!=1 || !CheckItem(Item.Second)) return Fail(TEXT("replacement form"));
+        if(Salt){
+            if(Salt->Credits!=2) return Fail(TEXT("trade balance"));
+            if(SoundRun && ShopIndex==1){Go(EStep::LiveSalt);break;}
+            Press(EKeys::Three);Go(EStep::Upgrade);break;
+        }
+        if(Cast<ARelayRunner>(P)){Press(EKeys::E);Go(EStep::Support);break;}
+        Press(EKeys::Escape);Go(EStep::Pause);break;
+    case EStep::Support:{
+        if(Age<.20f) return;
+        auto* Ward=CastChecked<ARelayRunner>(P);
+        if(Ward->RelayRole!=Relay::Warden || Ward->Barrier!=25 || Ward->BarrierUntil<S.Elapsed+4.f ||
+           Ward->ReadyAt<S.Elapsed+13.f || Ward->SupportReady()) return Fail(TEXT("warden support input"));
+        if(SoundRun && !ActivateSound()) return Fail(TEXT("warden activation"));
+        UE_LOG(LogTemp,Display,TEXT("PACK relay key E confirmed barrier=25"));
+        Press(EKeys::Escape);Go(EStep::Pause);break;
+    }
+    case EStep::Upgrade:
+        if(Age<.22f) return;
+        if(ArenaCatalog::Kit(P)!=2 || CastChecked<ASaltRunner>(P)->Credits || !CheckItem(TEXT("saltprism")))
+            return Fail(TEXT("final trade"));
+        if(SoundRun){Go(EStep::LiveSalt);break;}
+        Press(EKeys::Escape);Go(EStep::Pause);break;
+    case EStep::PrepOrder:
+        if(!Salt || S.Flow.Phase!="Buy") return Fail(TEXT("pre-order phase"));
+        if(!ShopIndex){
+            if(Salt->Kit!=1 || Salt->Credits!=2 || Salt->Armor || !CheckItem(TEXT("wave")))
+                return Fail(TEXT("pre-order Wave"));
+        }else{
+            const TCHAR* Reason=ShopIndex==6?TEXT("Attackers only"):TEXT("Defenders only");
+            if(Salt->Kit || Salt->Credits!=4 || Salt->Armor || Salt->ShopNotice!=Reason || !CheckItem(TEXT("spark"),false))
+                return Fail(TEXT("opposing role restriction"));
+            UE_LOG(LogTemp,Display,TEXT("INVENTORY denied key=%d reason=%s credits=4 kit=0"),ShopIndex==6?0:8,Reason);
+        }
+        Press(Orders[ShopIndex].Key);Go(EStep::CheckOrder);break;
+    case EStep::CheckOrder:{
+        const auto& Order=Orders[ShopIndex];
+        if(!Salt || S.Flow.Phase!="Buy" || Salt->Kit!=ShopIndex || Salt->Credits!=4-Order.Cost ||
+           Salt->Armor || !Salt->ShopNotice.IsEmpty() || !CheckItem(Order.Action)) return Fail(TEXT("purchase or model"));
+        UE_LOG(LogTemp,Display,TEXT("INVENTORY buy key=%s kit=%d action=%s credits=%d hands=1 view=1"),
+            *Order.Key.GetFName().ToString(),ShopIndex,Order.Action,Salt->Credits);
+        if(ShopIndex==1){Press(EKeys::Four);Go(EStep::CheckArmor);}
+        else Go(EStep::LiveSalt);
+        break;}
+    case EStep::CheckArmor:
+        if(!Salt || S.Flow.Phase!="Buy" || Salt->Kit!=1 || Salt->Credits!=0 || Salt->Armor!=25 ||
+           !CheckItem(TEXT("wave"),false)) return Fail(TEXT("armor card displaced Wave"));
+        UE_LOG(LogTemp,Display,TEXT("INVENTORY armor key=4 kit=1 credits=0 armor=25"));
+        Go(EStep::LiveSalt);break;
+    case EStep::LiveSalt:
+        if(S.Flow.Phase!="Live") return;
+        if(Inventory){
+            // Leave the full 20-second purchase window intact. A second
+            // order during play must leave both resources and models alone.
+            Press(ShopIndex==1?EKeys::One:EKeys::Two);Go(EStep::ClosedShop);break;
+        }
+        if(ArenaCatalog::Kit(P)!=ShopIndex || !ActivateSound()) return Fail(TEXT("live shop kit"));
+        Press(EKeys::Escape);Go(EStep::Pause);break;
+    case EStep::ClosedShop:
+        if(!Salt || S.Flow.Phase!="Live" || Salt->Kit!=ShopIndex || Salt->bUtilitySpent ||
+           Salt->Armor!=(ShopIndex==1?25:0) || Salt->Credits!=(ShopIndex==1?0:4-Orders[ShopIndex].Cost) ||
+           !Salt->ShopNotice.StartsWith(TEXT("Shop closed")) || !CheckItem(Orders[ShopIndex].Action,false))
+            return Fail(TEXT("live kit or closed shop"));
+        Go(EStep::Primary);break;
+    case EStep::Primary:
+        if(P->NextPulse>0 || P->LastAccepted>S.GetWorld()->GetTimeSeconds()) return;
+        PC->SetControlRotation(FRotator(80,0,0));
+        PriorAction=P->LastAccepted;
+        Press(EKeys::LeftMouseButton);Go(EStep::Alternate);break;
+    case EStep::Alternate:{
+        if(P->LastAccepted<=PriorAction) return;
+        if(!Salt){
+            if(!Index || !CheckItem(TEXT("pulse"),false)) return Fail(TEXT("base action"));
+            UE_LOG(LogTemp,Display,TEXT("INVENTORY restored action=pulse"));
+            Press(EKeys::Escape);Go(EStep::Pause);break;
+        }
+        if(P->NextPulse>0 || P->LastAccepted>S.GetWorld()->GetTimeSeconds()) return;
+        auto* Mode=S.GetWorld()->GetAuthGameMode<ASaltRunMode>();
+        if(!Mode || S.Flow.Phase!="Live" || Salt->Kit!=ShopIndex || Salt->bUtilitySpent) return Fail(TEXT("primary state"));
+        if(ShopIndex==6){
+            // Fixture: give a nearby ally and the user 28 missing health.
+            // Recovery and the public sound both require the real utility action.
+            Patient.Reset();
+            for(auto& Other:Mode->Players){
+                if(Other && Other!=P && Other->Scorecard() && Other->Scorecard()->Team==P->Scorecard()->Team &&
+                   Other->Health>0 && FVector::DistSquared(Other->GetActorLocation(),P->GetActorLocation())<500.*500.){
+                    Patient=Other.Get();break;
+                }
+            }
+            if(!Patient.IsValid()) return Fail(TEXT("no nearby teammate for Chime"));
+            Patient->Health=72;
+            Salt->Health=72;
+        }else if(ShopIndex==8){
+            // Begin away from home so a successful return must move the pawn.
+            if(!Mode->UseAlternateStart(P,Home) ||
+               !P->TeleportTo(Home+FVector(180,0,0),P->GetActorRotation()) ||
+               FVector::Dist2D(Home,P->GetActorLocation())<100.) return Fail(TEXT("Veil fixture"));
+        }
+        PriorAction=P->LastAccepted;
+        Press(EKeys::RightMouseButton);Go(EStep::Raised);break;}
+    case EStep::Raised:
+        if(Age<.23f) return;
+        if(!Salt || P->LastAccepted!=PriorAction || Salt->bUtilitySpent || P->WeaponFocus.Sights()<.999f ||
+           P->Eyes->FieldOfView>=80) return Fail(TEXT("raising sights fired or failed"));
+        Press(EKeys::RightMouseButton);Go(EStep::Lowered);break;
+    case EStep::Lowered:
+        if(Age<.23f) return;
+        if(!Salt || P->LastAccepted!=PriorAction || Salt->bUtilitySpent || P->WeaponFocus.Sights()!=0 ||
+           P->Eyes->FieldOfView<80) return Fail(TEXT("lowering sights fired or failed"));
+        Press(ArenaAim::HasUtility(P)?EKeys::V:EKeys::LeftMouseButton);
+        Go(EStep::ConfirmAlternate);break;
+    case EStep::ConfirmAlternate:
+        if(P->LastAccepted<=PriorAction) return;
+        if(!Salt || S.Flow.Phase!="Live" || Salt->Kit!=ShopIndex ||
+           Salt->bUtilitySpent!=(ShopIndex==6 || ShopIndex==8) || !CheckItem(Orders[ShopIndex].Action,false))
+            return Fail(TEXT("alternate state"));
+        if(ShopIndex==6 && (!Patient.IsValid() || Patient->Health!=100 || P->Health!=100))
+            return Fail(TEXT("Chime did not heal both players"));
+        if(ShopIndex==8 && FVector::Dist2D(Home,P->GetActorLocation())>10.) return Fail(TEXT("Veil did not return"));
+        UE_LOG(LogTemp,Display,TEXT("INVENTORY live kit=%d action=%s primary=1 toggle=1 spent=%d"),
+            ShopIndex,Orders[ShopIndex].Action,int32(Salt->bUtilitySpent));
+        Press(EKeys::Escape);Go(EStep::Pause);break;
+    case EStep::Pause:
+        if(!P->bMenu || P->FrontPage!=3) return Fail(TEXT("pause"));
+        Press(EKeys::Down);Go(EStep::Leave);break;
+    case EStep::Leave:
+        if(P->FrontRow==1){Press(EKeys::Down);break;}
+        if(P->FrontRow!=2) return Fail(TEXT("leave"));
+        Previous=&S;Press(EKeys::Enter);Go(EStep::Return);break;
+    case EStep::Return:
+        if(Previous.Get()==&S || !S.bLobbyOpen || !P->bFrontFocus) return;
+        if((Last.IsValid() && Last->IsRegistered()) || S.PlayerArray.Num()!=1 || S.Winner>=0 ||
+           !S.BotCards.IsEmpty() || !S.Snapshot.IsEmpty() || !S.OrbPositions.IsEmpty()) return Fail(TEXT("old room"));
+        if(Inventory){
+            if(!Index){
+                if(++ShopIndex==UE_ARRAY_COUNT(Orders)){Index=UE_ARRAY_COUNT(Route)-1;ShopIndex=0;}
+                Go(EStep::Setup);break;
+            }
+            UE_LOG(LogTemp,Display,TEXT("INVENTORY passed kits=9 live=18 base=1"));
+            Go(EStep::Done);FPlatformMisc::RequestExit(false);break;
+        }
+        if(SoundRun && !Index && ShopIndex++<2){Go(EStep::Setup);break;}
+        if(++Index<UE_ARRAY_COUNT(Route)){Go(EStep::Setup);break;}
+        UE_LOG(LogTemp,Display,TEXT("PACK passed rooms=8 forms=11"));
+        Go(EStep::Done);
+        FPlatformMisc::RequestExit(false);
+        break;
+    default: break;
+    }
+}
+}
+#endif

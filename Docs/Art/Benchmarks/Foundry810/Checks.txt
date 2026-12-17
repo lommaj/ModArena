@@ -1,0 +1,20 @@
+Foundry-Competitive-1.log [2026.12.15-23.03.27:163][  0]LogTemp: Display: BENCH competitive=1 seed=7919 gi=32 reflections=2 shadows=2 screen=100
+Foundry-Competitive-1.log [2026.12.15-23.03.28:642][267]LogTemp: Display: METRIC speed=820.00 stop=115.48
+Foundry-Competitive-1.log [2026.12.15-23.03.30:808][657]LogTemp: Display: METRIC hops=3 height=118.49 time=2.016 hz=180.04
+Foundry-Competitive-1.log [2026.12.15-23.03.33:619][162]LogTemp: Display: COURSE waypoint 3/0 at X=1055.700 Y=-305.000 Z=90.150
+Foundry-Competitive-1.log [2026.12.15-23.03.34:430][302]LogTemp: Display: COURSE waypoint 3/1 at X=1103.026 Y=297.824 Z=90.150
+Foundry-Competitive-1.log [2026.12.15-23.03.37:181][810]LogTemp: Display: COURSE waypoint 3/2 at X=-1068.508 Y=306.483 Z=90.150
+Foundry-Competitive-1.log [2026.12.15-23.03.37:873][945]LogTemp: Display: COURSE waypoint 3/3 at X=-1109.940 Y=-262.339 Z=90.150
+Foundry-Competitive-1.log [2026.12.15-23.03.37:873][945]LogTemp: Display: METRIC route=3 elapsed=6.915 highest=90.2
+Foundry-Competitive-1.log [2026.12.15-23.03.37:873][945]LogTemp: Display: COURSE complete
+Foundry-Competitive-1.log [2026.12.15-23.03.38:176][946]LogTemp: Display: BENCH samples=1946
+Foundry-Quality-1.log [2026.12.15-23.03.05:978][  0]LogTemp: Display: BENCH competitive=0 seed=7919 gi=16 reflections=1 shadows=5 screen=100
+Foundry-Quality-1.log [2026.12.15-23.03.07:470][253]LogTemp: Display: METRIC speed=820.00 stop=115.48
+Foundry-Quality-1.log [2026.12.15-23.03.09:685][625]LogTemp: Display: METRIC hops=3 height=118.49 time=2.065 hz=167.98
+Foundry-Quality-1.log [2026.12.15-23.03.12:525][ 99]LogTemp: Display: COURSE waypoint 3/0 at X=1057.217 Y=-305.000 Z=90.150
+Foundry-Quality-1.log [2026.12.15-23.03.13:283][251]LogTemp: Display: COURSE waypoint 3/1 at X=1108.656 Y=264.200 Z=90.150
+Foundry-Quality-1.log [2026.12.15-23.03.16:002][705]LogTemp: Display: COURSE waypoint 3/2 at X=-1056.328 Y=306.381 Z=90.150
+Foundry-Quality-1.log [2026.12.15-23.03.16:731][830]LogTemp: Display: COURSE waypoint 3/3 at X=-1108.853 Y=-261.897 Z=90.150
+Foundry-Quality-1.log [2026.12.15-23.03.16:731][830]LogTemp: Display: METRIC route=3 elapsed=6.896 highest=90.2
+Foundry-Quality-1.log [2026.12.15-23.03.16:731][830]LogTemp: Display: COURSE complete
+Foundry-Quality-1.log [2026.12.15-23.03.16:999][831]LogTemp: Display: BENCH samples=1831

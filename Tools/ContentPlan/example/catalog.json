@@ -1,0 +1,120 @@
+{
+  "format": 1,
+  "root": {
+    "id": "Switchback",
+    "version": "1.0.0"
+  },
+  "packages": [
+    {
+      "api": 1,
+      "id": "Switchback",
+      "kind": "conversion",
+      "entry": "CTF",
+      "version": "1.0.0",
+      "author": "ModArena",
+      "rights": "Original example data for use and modification in ModArena.",
+      "source": "local",
+      "game": "1.0.7",
+      "runtime": "5.9.0",
+      "permissions": [
+        "select-playlist"
+      ],
+      "dependencies": [
+        {
+          "id": "Glide",
+          "version": "1.0.0"
+        },
+        {
+          "id": "Classic",
+          "version": "1.0.0"
+        }
+      ],
+      "assets": [
+        {
+          "path": "Switchback.conversion.json",
+          "sha256": "be78e74468c23eced54ee1929838cd974f6a2d5a132fdc9d25468b860f569479",
+          "rights": "Original ModArena data. No external assets."
+        }
+      ]
+    },
+    {
+      "api": 1,
+      "id": "Classic",
+      "kind": "rules",
+      "entry": "Classic.ini",
+      "version": "1.0.0",
+      "author": "ModArena",
+      "rights": "Original example data for use and modification in ModArena.",
+      "source": "local",
+      "game": "1.0.7",
+      "runtime": "5.9.0",
+      "permissions": [
+        "numeric-rules"
+      ],
+      "dependencies": [
+        {
+          "id": "Stride",
+          "version": "1.0.0"
+        }
+      ],
+      "assets": [
+        {
+          "path": "Classic.ini",
+          "sha256": "16c40e83060370f00e838eff1fd0570eb8ea1837095685c3eca1b7633fb77900",
+          "rights": "Original ModArena data. No external assets."
+        }
+      ]
+    },
+    {
+      "api": 1,
+      "id": "Glide",
+      "kind": "rules",
+      "entry": "Glide.ini",
+      "version": "1.0.0",
+      "author": "ModArena",
+      "rights": "Original example data for use and modification in ModArena.",
+      "source": "local",
+      "game": "1.0.7",
+      "runtime": "5.9.0",
+      "permissions": [
+        "numeric-rules"
+      ],
+      "dependencies": [
+        {
+          "id": "Stride",
+          "version": ">=1.0.0 <2.0.0"
+        }
+      ],
+      "assets": [
+        {
+          "path": "Glide.ini",
+          "sha256": "4dcb98fe1ad5f8fe561ac062f63aa7c49d8b21e1edc064e285ba3ca512f08387",
+          "rights": "Original ModArena data. No external assets."
+        }
+      ]
+    },
+    {
+      "api": 1,
+      "id": "Stride",
+      "kind": "rules",
+      "entry": "Stride.ini",
+      "version": "1.0.0",
+      "author": "ModArena",
+      "rights": "Original example data for use and modification in ModArena.",
+      "source": "local",
+      "game": "1.0.7",
+      "runtime": "5.9.0",
+      "permissions": [
+        "numeric-rules"
+      ],
+      "dependencies": [],
+      "assets": [
+        {
+          "path": "Stride.ini",
+          "sha256": "f8dab7635b59230e602a184dd80180946e91c111c040ca8e96f3df8f3faa4606",
+          "rights": "Original ModArena data. No external assets."
+        }
+      ]
+    }
+  ]
+}

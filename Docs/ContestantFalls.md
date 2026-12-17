@@ -1,0 +1,47 @@
+# Connected player eliminations
+
+The [current editor playtest](PlaytestCombat.md) adds live wounds and always-on gibs. The historical results below describe the earlier fall system.
+
+## What players see
+
+When the server records an elimination in a match, the player falls where they were standing. The visible outfit follows the same avatar and team selection as the live runner. The match keeps the runner and controller for respawn. The old hand model, team marker and upright character disappear. The collision capsule stops blocking play until the next spawn. Freeze and InstaFreeze retain their separate frozen state, thaw marker and team rescue rules.
+
+Deathmatch can follow the scoring player during the 1.2-second respawn. The viewer sees the public model and a **Watching** banner. The active opponent's balance, charges and inventory are private. The camera returns to the viewer after respawn. The overlay uses the viewer's contrast preference and respects the hidden HUD. Salt Run only follows a living teammate. A replacement joining mid-round starts as an observer. A spectator cannot earn credits for a round already in progress.
+
+## Presentation and limits
+
+- The authoritative state carries a six-second expiration and a direction for a live elimination. A local rig takes over the current mesh transform, animation and time. The shape is visual and ignores player and visibility queries. A dedicated server creates no such rigs. A fresh spectator has no expiry. A player who receives an old marker more than 750 ms after the event hides the defeated contestant without replaying the fall.
+- Each viewer creates at most one temporary fall rig per runner. Respawn, actor teardown, lobby return or expiry clears it. New impact events cannot score from a local rig. Live wound state comes from the server. Every preset now shows the same debris counts.
+- The [split sleeve mesh](Rook.md) shares the live skeleton and materials. A missing or incompatible sleeve asset falls back to Rook. Dynamic clothing, trim and skin parameters are copied into the detached piece so a later change of avatar or team cannot recolor it.
+- The dedicated server restores the previous collision mode at spawn. An observer who arrived during a live round stays nonblocking without a second falling character. Cosmetic simulation runs locally, so exact resting positions can differ between clients.
+
+## Historical editor tests before live wounds
+
+| Test | Observation |
+| --- | --- |
+| Circuit with owner, scorer and late player, `d198255644ca49a293ad956cbf9e8705` under Saved/Gear | Both full clients saw the new Rook rig, one release and eight soft pieces. The reduced client saw no detached or soft pieces. Duplicate updates retained the same rig. Server and client collision, hidden body, restored hand, cleared rig and follow camera all passed. |
+| Circuit with simulated transport loss, `53a95a51d45a4446a96bd749d9f13608` | All three clients checked the same conditions with 60 ms delay, 20 ms variance and 2% loss. |
+| Team Deathmatch, `4bbfd87b963a4265aa103baf623c2dd5` | All nine base models, different local effect levels and clean Pulse respawn passed. |
+| Salt Run on Saltworks | A defeated participant earned two credits from zero. The inactive replacement kept four credits, then reached eight and ten by playing. The spectator verified Prism, six-second cleanup, no body or collision for the new observer, and restored Spark and collision on spawn. |
+| Freeze on Pump House | The original disconnect and replacement test passed with 24 ordered events. |
+| Circuit motion capture | `Tools/PreviewFall.ps1` verified a real first-person camera handoff between networked pawns, a matching public name in the banner and a restored view. The test arranges the positions and requests an elimination on the server. The 5.7-second clip slows the spectator segment. It is separate from the unassisted Shipping match tests. |
+
+The final offscreen HUD check under `Saved/HUDContrast/20261216-144231-35660` passed 34 frames on 1024 × 768, 1920 × 1080, 2560 × 1080 and 3840 × 2160 displays. It toggled contrast through the real settings menu, then used three cold starts to verify persistence. Checks covered setup, settings, the mod browser, countdown, active play, standings, results and rematch. The game continued rendering uncapped outside the test tools.
+
+## Repeat
+
+Use a freshly built editor module. Run the commands sequentially in PowerShell 7 from the project folder. The editor tests use loopback and the graphics probes use a separate offscreen viewport.
+
+```powershell
+.\Tools\TestGear.ps1 -Circuit -LateJoin -ActionAudio
+.\Tools\TestGear.ps1 -Circuit -LateJoin -Delayed
+.\Tools\TestGear.ps1 -LateJoin
+.\Tools\TestLocalSession.ps1 -Arena Saltworks -Mode SALTRUN -Stats -Switches 8 -SaltExitProof
+.\Tools\TestLocalSession.ps1 -Arena Saltworks -Mode SALTRUN -Stats -Switches 8 -Handoff -SpectatorGear
+.\Tools\TestLocalSession.ps1 -Arena PumpHouse -Mode FREEZE -Stats -Handoff
+.\Tools\TestLobby.ps1 -Case Units
+.\Tools\TestHUDContrast.ps1
+.\Tools\PreviewFall.ps1
+```
+
+A human visual review of movement, the transition from the live sleeve and lighting, and a two-PC party remain outstanding.

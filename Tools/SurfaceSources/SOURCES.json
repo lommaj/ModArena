@@ -1,0 +1,164 @@
+[
+  {
+    "name": "concrete_color.jpg",
+    "source": "concrete_wall_006",
+    "author": "Dario Barresi, Charlotte Baglioni",
+    "tile_cm": 200.0,
+    "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/concrete_wall_006/concrete_wall_006_diff_2k.jpg",
+    "md5": "604ffd4e767e1949d714ee9ee35215ca",
+    "size": 3109558
+  },
+  {
+    "name": "concrete_normal.jpg",
+    "source": "concrete_wall_006",
+    "author": "Dario Barresi, Charlotte Baglioni",
+    "tile_cm": 200.0,
+    "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/concrete_wall_006/concrete_wall_006_nor_dx_2k.jpg",
+    "md5": "dd9e2cd10661efbbecaff52a9f205bac",
+    "size": 4958473
+  },
+  {
+    "name": "concrete_rough.jpg",
+    "source": "concrete_wall_006",
+    "author": "Dario Barresi, Charlotte Baglioni",
+    "tile_cm": 200.0,
+    "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/concrete_wall_006/concrete_wall_006_rough_2k.jpg",
+    "md5": "787cbb1279ff3a1d06627931fef98a48",
+    "size": 1102752
+  },
+  {
+    "name": "rock_color.jpg",
+    "source": "rock_face_03",
+    "author": "Dario Barresi, Rico Cilliers",
+    "tile_cm": 270.0,
+    "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/rock_face_03/rock_face_03_diff_2k.jpg",
+    "md5": "657add9e8a8dffaeed19bdfc58078b59",
+    "size": 3814362
+  },
+  {
+    "name": "rock_normal.jpg",
+    "source": "rock_face_03",
+    "author": "Dario Barresi, Rico Cilliers",
+    "tile_cm": 270.0,
+    "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/rock_face_03/rock_face_03_nor_dx_2k.jpg",
+    "md5": "daca10c7ff9153b89c47893b9ddf0707",
+    "size": 4462567
+  },
+  {
+    "name": "rock_rough.jpg",
+    "source": "rock_face_03",
+    "author": "Dario Barresi, Rico Cilliers",
+    "tile_cm": 270.0,
+    "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/rock_face_03/rock_face_03_rough_2k.jpg",
+    "md5": "8895a8b199487fd6cfeed2fed1fb39b4",
+    "size": 2601552
+  },
+  {
+    "name": "rust_color.jpg",
+    "source": "rusty_metal_sheet",
+    "author": "Amal Kumar",
+    "tile_cm": 200.0,
+    "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/rusty_metal_sheet/rusty_metal_sheet_diff_2k.jpg",
+    "md5": "a7af114ffca2ec2b363acc7d55007439",
+    "size": 2802519
+  },
+  {
+    "name": "rust_normal.jpg",
+    "source": "rusty_metal_sheet",
+    "author": "Amal Kumar",
+    "tile_cm": 200.0,
+    "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/rusty_metal_sheet/rusty_metal_sheet_nor_dx_2k.jpg",
+    "md5": "e21760a5cfa0026ca7cca51b6eb88b33",
+    "size": 2067724
+  },
+  {
+    "name": "rust_rough.jpg",
+    "source": "rusty_metal_sheet",
+    "author": "Amal Kumar",
+    "tile_cm": 200.0,
+    "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/rusty_metal_sheet/rusty_metal_sheet_rough_2k.jpg",
+    "md5": "e2f9b105b53183ea7767b94daa479cef",
+    "size": 2157951
+  },
+  {
+    "name": "gravel_color.jpg",
+    "source": "gravel_floor_04",
+    "author": "Charlotte Baglioni",
+    "tile_cm": 246.0,
+    "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/gravel_floor_04/gravel_floor_04_diff_2k.jpg",
+    "md5": "f6bf2949038a5d8f445c67ad59c77007",
+    "size": 3971898
+  },
+  {
+    "name": "gravel_normal.jpg",
+    "source": "gravel_floor_04",
+    "author": "Charlotte Baglioni",
+    "tile_cm": 246.0,
+    "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/gravel_floor_04/gravel_floor_04_nor_dx_2k.jpg",
+    "md5": "15d141db4607099cb9bd9358597d1873",
+    "size": 5739421
+  },
+  {
+    "name": "gravel_rough.jpg",
+    "source": "gravel_floor_04",
+    "author": "Charlotte Baglioni",
+    "tile_cm": 246.0,
+    "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/gravel_floor_04/gravel_floor_04_rough_2k.jpg",
+    "md5": "25afd9258b98b21f5c100caf17dd4c72",
+    "size": 1214552
+  },
+  {
+    "name": "corrugated_color.jpg",
+    "source": "worn_corrugated_iron",
+    "author": "Jenelle van Heerden, Dimitrios Savva",
+    "tile_cm": 180.0,
+    "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/worn_corrugated_iron/worn_corrugated_iron_diff_2k.jpg",
+    "md5": "11cfe299bae991f40a39db04047342de",
+    "size": 3254293
+  },
+  {
+    "name": "corrugated_normal.jpg",
+    "source": "worn_corrugated_iron",
+    "author": "Jenelle van Heerden, Dimitrios Savva",
+    "tile_cm": 180.0,
+    "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/worn_corrugated_iron/worn_corrugated_iron_nor_dx_2k.jpg",
+    "md5": "fb8232c0ed958f3a91b7c1d25fc34931",
+    "size": 4260888
+  },
+  {
+    "name": "corrugated_rough.jpg",
+    "source": "worn_corrugated_iron",
+    "author": "Jenelle van Heerden, Dimitrios Savva",
+    "tile_cm": 180.0,
+    "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/worn_corrugated_iron/worn_corrugated_iron_rough_2k.jpg",
+    "md5": "59aa43e2bb3d703caf783dcccdc5c280",
+    "size": 2207801
+  },
+  {
+    "name": "soil_color.jpg",
+    "source": "dirt",
+    "author": "Charlotte Baglioni",
+    "tile_cm": 200.0,
+    "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/dirt/dirt_diff_2k.jpg",
+    "md5": "8e6fb7316bca5840c386cb72a3f16c62",
+    "size": 3053062
+  },
+  {
+    "name": "soil_normal.jpg",
+    "source": "dirt",
+    "author": "Charlotte Baglioni",
+    "tile_cm": 200.0,
+    "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/dirt/dirt_nor_dx_2k.jpg",
+    "md5": "687cd5baab1e037734a391ba575e1e7a",
+    "size": 4899425
+  },
+  {
+    "name": "soil_rough.jpg",
+    "source": "dirt",
+    "author": "Charlotte Baglioni",
+    "tile_cm": 200.0,
+    "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/dirt/dirt_rough_2k.jpg",
+    "md5": "420569deb8fab894119e32ed3712f7b8",
+    "size": 964887
+  }
+]
