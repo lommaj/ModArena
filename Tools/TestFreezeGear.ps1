@@ -12,7 +12,8 @@ param(
     [switch]$Delayed,
     [switch]$Render,
     [switch]$Motion,
-    [ValidatePattern('^[0-9]{8}-[0-9]{6}-[0-9]+\z')][string]$ReviewRun
+    [ValidatePattern('^[0-9]{8}-[0-9]{6}-[0-9]+\z')][string]$ReviewRun,
+    [ValidateCount(3,3)][ValidateSet('Amber','Jade','Orchid','Ash')][string[]]$Appearances
 )
 $ErrorActionPreference='Stop'
 Set-StrictMode -Version Latest
@@ -53,7 +54,11 @@ function Invoke-IceRoom([string]$Mode,[string]$Dir){
                 '-ExecCmds=t.MaxFPS 60','-FORCELOGFLUSH','-DedicatedReplayProof','-FreezeGearProof',"-ReplayRole=$i",
                 "-ReplaySync=$Dir","-UserDir=$profile","-AbsLog=$log")
             if(!$i){$options+=@('-server','-ArenaStats','-HumansOnly','-ArenaMaxPlayers=3',"-port=$port")}
-            else{$options+=@('-game',"-ini:GameUserSettings:[ModArena.Identity]:Display=$role")}
+            else{
+                $identity="-ini:GameUserSettings:[ModArena.Identity]:Display=$role"
+                if($Appearances){$identity+=",[ModArena.Identity]:Avatar=rook1_$($Appearances[$i-1].ToLowerInvariant())"}
+                $options+=@('-game',$identity)
+            }
             if($Render -and $i){
                 $options+=@('-RenderOffscreen','-d3d12','-windowed','-ForceRes','-ResX=960','-ResY=540')
             }else{$options+=@('-nullrhi','-NoShaderCompile')}
@@ -290,4 +295,9 @@ foreach($name in $Modes){
     $dir="$folder\$modeName"
     if(!$ReviewRun){Invoke-IceRoom $modeName $dir}
     Confirm-IceRoom $modeName $dir
+    if($Appearances){
+        . "$PSScriptRoot\ConfirmGearAppearances.ps1"
+        $check=Confirm-GearAppearances -Folder $dir -Mode $modeName -Outfits $Appearances
+        if(!$ReviewRun){$check|ConvertTo-Json -Depth 5|Set-Content -LiteralPath "$dir\appearances.json"}
+    }
 }

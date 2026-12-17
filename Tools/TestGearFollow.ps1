@@ -7,7 +7,8 @@ param(
     [switch]$Render,
     [string]$EngineRoot="$HOME\Epic Games\UE_5.9",
     [ValidateRange(80,360)][int]$TimeoutSeconds=160,
-    [ValidatePattern('^[0-9]{8}-[0-9]{6}-[0-9]+\z')][string]$ReviewRun
+    [ValidatePattern('^[0-9]{8}-[0-9]{6}-[0-9]+\z')][string]$ReviewRun,
+    [ValidateCount(3,3)][ValidateSet('Amber','Jade','Orchid','Ash')][string[]]$Appearances
 )
 $ErrorActionPreference='Stop'
 Set-StrictMode -Version Latest
@@ -49,7 +50,9 @@ function Invoke-GearFollow {
             if(!$i){
                 $options+=@('-server','-ArenaStats','-HumansOnly','-ArenaMaxPlayers=3',"-port=$port","-FollowSync=$profile")
             }else{
-                $options+=@('-game',"-ini:GameUserSettings:[ModArena.Identity]:Display=$role","-FollowSync=$folder")
+                $identity="-ini:GameUserSettings:[ModArena.Identity]:Display=$role"
+                if($Appearances){$identity+=",[ModArena.Identity]:Avatar=rook1_$($Appearances[$i-1].ToLowerInvariant())"}
+                $options+=@('-game',$identity,"-FollowSync=$folder")
             }
             if($Render -and $i){
                 $options+=@('-RenderOffscreen','-d3d12','-windowed','-ForceRes','-ResX=960','-ResY=540')
@@ -213,5 +216,9 @@ function Confirm-GearFollow {
 
 if(!$ReviewRun){Invoke-GearFollow}
 $report=Confirm-GearFollow
+if($Appearances){
+    . "$PSScriptRoot\ConfirmGearAppearances.ps1"
+    $report.appearances=Confirm-GearAppearances -Folder $folder -Mode DM -Outfits $Appearances
+}
 if(!$ReviewRun){$report | ConvertTo-Json -Depth 5 | Set-Content -LiteralPath "$folder\report.json"}
 "PASS DM follow, viewer motion preference, live switch, permission loss, watched player leaving and two respawns. Server session $($report.session)."
