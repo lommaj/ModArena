@@ -10,6 +10,9 @@ param(
     [switch]$Delayed,
     [ValidateRange(20,600)][int]$TimeoutSeconds=100,
     [switch]$ActionAudio,
+    [switch]$PulseProof,
+    [switch]$PulseDelay,
+    [switch]$PulseBurst,
     [switch]$LateJoin,
     [switch]$FallFilm,
     [switch]$Circuit
@@ -18,6 +21,12 @@ $ErrorActionPreference='Stop'
 if($ActionAudio -and ($Delayed -or ($LateJoin -and !$Circuit))){throw 'Exact sound counts require clean transport. Late audio is supported with -Circuit.'}
 if($LateJoin -and !$PSBoundParameters.ContainsKey('TimeoutSeconds')){$TimeoutSeconds=150}
 if($FallFilm -and (!$Circuit -or !$LateJoin -or $Delayed -or $ActionAudio)){throw 'Fall film requires a clean, silent Circuit late-join run'}
+if($PulseBurst -and $Circuit){throw 'Use the base catalog for simultaneous cues'}
+if($PulseDelay -or $PulseBurst){$PulseProof=$true}
+if($PulseProof){
+    if($Delayed -or $LateJoin -or $FallFilm){throw 'Pulse checks require two peers with no packet loss'}
+    $ActionAudio=$true
+}
 $catalog=if($Circuit){'circuit'}else{'arena'}
 $gameClass=if($Circuit){'CircuitMode'}else{'ArenaMode'}
 $playlist=if($Circuit){'DM'}else{'TDM'}
@@ -60,6 +69,9 @@ function Start-GearPeer([string]$Role,[int]$WatchId=-1){
         }
     }
     if($ActionAudio){$argsList+='-ActionAudioProof'}
+    if($PulseProof){$argsList+='-PulseProof'}
+    if($PulseBurst){$argsList+='-PulseBurst'}
+    if($PulseDelay){$argsList+=@('-PktLag=60','-PktLagVariance=15')}
     if($Circuit){$argsList+='-GearCircuit'}
     if($FallFilm){
         $argsList+='-FallFilm'
@@ -187,6 +199,16 @@ function Confirm-GearEvidence {
         foreach($role in $roles.Keys){
             $body=Read-GearLog $owned[$role].Path
             $messages=@($body -split "\r?\n"|Where-Object {$_ -match 'ACTION_(?:SOUND|APPROVED) '})
+            if($PulseBurst -and $role -ne 'server'){
+                $burst=@($messages|Where-Object {$_ -match 'ACTION_SOUND source=9000[1-8] '})
+                if($burst.Count -ne 8){throw "Missing simultaneous sounds for $role"}
+                foreach($j in 0..7){
+                    if(!$burst[$j].Contains("ACTION_SOUND source=$(90001+$j) local=0 action=$($actions[$j]) alt=0 samples=")){
+                        throw "Wrong simultaneous sound on $role at $j"
+                    }
+                }
+                $messages=@($messages|Where-Object {$_ -notmatch 'ACTION_SOUND source=9000[1-8] '})
+            }
             $firstAction=if($role -eq 'late'){7}else{0}
             if($messages.Count -ne ($actions.Count-$firstAction)){throw "Expected $($actions.Count-$firstAction) actions on $role, got $($messages.Count)"}
             foreach($i in $firstAction..8){
@@ -204,6 +226,7 @@ function Confirm-GearEvidence {
         }
         Write-Host 'ACTION_AUDIO verified 9 accepted actions, 9 cooldown refusals, 9 owner cues and 9 observer cues'
     }
+    if($PulseProof){& "$PSScriptRoot\ConfirmGearPulses.ps1" -Directory $run -Circuit:$Circuit -Delay:$PulseDelay -Burst:$PulseBurst}
     $grants=@($events|Where-Object event -eq 'pickup.gear')
     $expectedJoins=2+[int][bool]$LateJoin
     $expectedGrants=if($Circuit){'1,2,1,3,4,5,6,7,8,2'}else{'1,2,1,3,4,5,6,7,8'}

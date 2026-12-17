@@ -8,10 +8,12 @@ param(
     [ValidatePattern('^[0-9]{8}-[0-9]{6}-[0-9]+$')][string]$ReviewRun,
     [switch]$Replay,
     [switch]$TeamEquipment,
+    [switch]$PulseProof,
     [string]$EngineRoot="$HOME\Epic Games\UE_5.9",
     [ValidateRange(30,900)][int]$WallSeconds=180
 )
 $ErrorActionPreference='Stop'
+if($PulseProof -and ($Replay -or $TeamEquipment -or $Modes.Count -ne 1 -or $Modes[0] -ne 'INSTAGIB')){throw 'Use PulseProof with direct INSTAGIB only'}
 $root=Split-Path -Parent $PSScriptRoot
 $exe="$EngineRoot\Engine\Binaries\Win64\UnrealEditor-Cmd.exe"
 $module="$root\Binaries\Win64\UnrealEditor-ModArena.dll"
@@ -122,6 +124,7 @@ foreach($mode in ($Modes.ToUpperInvariant()|Select-Object -Unique)){
         $argsList=@("$root\ModArena.uproject",$url,'-game','-nullrhi','-NoShaderCompile','-NoLiveCoding','-NoMessaging','-DisablePlugins=ModelContextProtocol',
             '-ini:EditorPerProjectUserSettings:[/Script/ModelContextProtocol.ModelContextProtocolSettings]:bAutoStartServer=False','-MULTIHOME=127.0.0.1','-nosound','-NoSplash','-unattended','-nop4',
             '-UseFixedTimeStep','-FPS=60','-ArenaStats',"-UserDir=$dir","-AbsLog=$log")
+        if($PulseProof){$argsList+='-PulseProof'}
         if($Replay){
             $argsList+=@('-LocalSession','-port=17866','-LobbyProof','-PlaylistProof',"-PlaylistCase=$mode-$map")
         }else{$argsList+="-SECONDS=$seconds"}
@@ -145,6 +148,12 @@ foreach($mode in ($Modes.ToUpperInvariant()|Select-Object -Unique)){
             $text=Get-Content -LiteralPath $log -Raw
             if($text -match 'PLAYLIST failed [^\r\n]+'){throw $Matches[0]}
             if($text -match 'LogTemp: Error:|Fatal error|Ensure condition failed|MOD rejected'){throw 'Runtime error'}
+            if($PulseProof){
+                $shots=[regex]::Matches($text,'PULSE_SEND style=0 alt=1 distance=[\d.]+ contact=\d dedicated=0')
+                $arrivals=[regex]::Matches($text,'PULSE_RECV action=lance type=beam style=0 alt=1')
+                if(!$shots.Count -or $shots.Count -ne $arrivals.Count -or $text -match 'PULSE_DRAW span=0|PULSE_DRAW .*valid=0|PULSE_CLEAR visible=[1-9]' -or
+                   $text.LastIndexOf('PULSE_CLEAR visible=0') -lt $arrivals[-1].Index){throw "Missing bot presentation or reset on $map"}
+            }
             $sessions=[regex]::Matches($text,'STATS session=([A-F0-9a-f]+)')
             $files=@(Get-ChildItem -LiteralPath $dir -File -Recurse -Filter '*.jsonl')
             $rounds=if($Replay){2}else{1}

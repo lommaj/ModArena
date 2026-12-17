@@ -512,6 +512,7 @@ void UArenaGearPool::TickComponent(float Dt,ELevelTick Type,FActorComponentTickF
     auto* S=Cast<AArenaState>(GetOwner());
     if(!S) return;
     UpdateRoomSound(*S);
+    FlushActionAudio(S->bLobbyOpen || S->Winner>=0);
     UpdatePulseArt(Dt,S->bLobbyOpen || S->Winner>=0);
     if(S->GetNetMode()!=NM_DedicatedServer) UpdateBotGear(S);
     const bool Live=ArenaGear::Enabled(S) && S->Warmup<=0;

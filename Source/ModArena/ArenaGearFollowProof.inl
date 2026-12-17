@@ -40,7 +40,7 @@ struct FJourney
             if(Remember && (Eye || C->ComponentHasTag(TEXT("ArenaCollector")) || C->GetAttachSocketName()==TEXT("hand_r")))
                 Retire.AddUnique(C);
             if(const auto* Light=Cast<ULightComponent>(C)){
-                if(!Eye || Light->IsVisible()!=Visible || Light->LightingChannels.bChannel0 ||
+                if(!P.IsLocallyControlled() || !Eye || Light->IsVisible()!=Visible || Light->LightingChannels.bChannel0 ||
                    !Light->LightingChannels.bChannel2 || Light->CastShadows) return false;
                 ++Lights;
             }else if(const auto* Mesh=Cast<UPrimitiveComponent>(C)){
@@ -57,7 +57,7 @@ struct FJourney
             }
         }
         if(!Role) return !Parts && !Lights;
-        return (Parts==4 && Lights==1) || (!Visible && !Parts && !Lights);
+        return (Parts==4 && Lights==int32(P.IsLocallyControlled())) || (!Visible && !Parts && !Lights);
     }
 
     void Tick(AArenaState& S,float Dt,TFunctionRef<bool(AArenaRunner*,int32,bool)> Hand)
@@ -171,7 +171,7 @@ struct FJourney
         }
         if(Stage==Handoff){
             Leaving=P[2];
-            if(Role && Retire.Num()<(Role==2 || Role==3?7:2)) return Pending(TEXT("missing retirement references"));
+            if(Role && Retire.Num()<(Role==3?7:Role==2?6:2)) return Pending(TEXT("missing retirement references"));
         }
         Stable+=Dt;
         if(Stable<.18f) return;

@@ -104,6 +104,9 @@ void AArenaMode::TestIceRound(AArenaRunner* A,AArenaRunner* B,AArenaRunner* C)
     HurtPlayer(A,100,B);
     Require(!A->Frozen && A->Health==100,TEXT("protected"));
     UpdateFrozen(1.1f);
+#if WITH_EDITOR
+    if(ProofPhase==13 && FParse::Param(FCommandLine::Get(),TEXT("PulseProof"))) return;
+#endif
     HurtPlayer(A,100,B); HurtPlayer(C,100,B);
     UpdateFrozen(.05f);
     Require(A->Frozen && C->Frozen && Match->Winner==1 && !B->Scorecard()->Frags,TEXT("team win"));

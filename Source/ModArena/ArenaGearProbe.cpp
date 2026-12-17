@@ -218,6 +218,17 @@ void UArenaGearPool::CheckGear(AArenaState* State,float Dt)
             Move(A,Pickup(1)-FVector(52,0,0));
             State->Notice.Reset();
             UE_LOG(LogTemp,Display,TEXT("GEAR switch accepted invalid rejected"));
+            if(FParse::Param(FCommandLine::Get(),TEXT("PulseBurst"))){
+                // Synthetic presentation only. Do not touch cooldowns, scores,
+                // loadouts or the actual actions exercised after this step.
+                const FVector Here=A->GetActorLocation();
+                for(int32 I=0;I<52;++I){
+                    const FVector P=Here+FVector(0,I*2,0);
+                    PresentPulse(A,P,P+FVector(100+I,0,0),FVector::ZeroVector,false,0);
+                }
+                for(int32 I=0;I<8;++I) PresentAction(Here,90001+I,I,false);
+                UE_LOG(LogTemp,Display,TEXT("GEAR simultaneous paths=52 sounds=8"));
+            }
             Step=5;
             break;
         case 5:

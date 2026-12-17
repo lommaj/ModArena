@@ -1,4 +1,5 @@
 param([string]$EngineRoot="$HOME\Epic Games\UE_5.9",[ValidateRange(1024,65535)][int]$Port=17864,[switch]$Stress,[switch]$Stats,
+    [switch]$PulseProof,[switch]$PulseDelay,[switch]$RenderPulse,
     [string]$ServerBinary,[string]$ClientProject,[string]$ClientBinary,[switch]$SourceRelease59,
     [switch]$Directory,[switch]$RuleProof,[switch]$JumpProof,[switch]$DmProof,[switch]$Handoff,[switch]$SpectatorGear,[switch]$SaltExitProof,[switch]$SaltStock,[switch]$RelayCrew,[switch]$Relay,[ValidateRange(0,15)][int]$Switches=0,
     [ValidateSet('DM','TDM','CTF','INSTAGIB','FREEZE','INSTAFREEZE','SALTRUN')][string]$Mode='DM',
@@ -22,6 +23,15 @@ if(($Mode -eq 'SALTRUN') -ne ($Arena -eq 'Saltworks')){throw 'Use Saltworks and 
 $prefix=if($DmProof){"Deathmatch-$Arena"}elseif($Handoff){"Handoff-$Arena-$Mode"}elseif($teams){"Team-$Arena-$Mode"}else{'Loopback'}
 $project="$root\ModArena.uproject"
 $serverSaved="$root\Saved"
+if($PulseDelay -or $RenderPulse){$PulseProof=$true}
+if($PulseProof){
+    if($ClientBinary -or $ClientProject -or $ServerBinary -or $Stress -or $Handoff -or $SpectatorGear -or $Directory -or
+       $Mode -notin 'INSTAGIB','INSTAFREEZE','FREEZE'){throw 'Use an isolated editor session for the instant and freeze checks'}
+    $pulseDir=New-Item -ItemType Directory -Path "$root\Saved\PulseDelivery\$(Get-Date -Format yyyyMMdd-HHmmss)-$PID-$Mode"
+    $serverSaved="$pulseDir\server\Saved"
+    $prefix="PulseDelivery\$($pulseDir.Name)\Game"
+    Write-Host "Pulse delivery $pulseDir"
+}
 if($ServerBinary){
     $binary=Get-Item -LiteralPath $ServerBinary
     if($binary.Name -ne 'ModArenaServer.exe' -or $binary.Directory.Name -ne 'Win64'){throw 'Select the staged Win64 ModArenaServer.exe'}
@@ -65,6 +75,14 @@ try {
         $argsList=$commandLine+"$session -MULTIHOME=127.0.0.1 -NoMessaging -NetProof -nullrhi -unattended -nosound -NoShaderCompile -NoLiveCoding -nop4 -NoSplash -NoSteam -ExecCmds=""t.MaxFPS 120"" -AbsLog=""$log"""
         if($program -eq $exe){
             $argsList+=' -DisablePlugins=ModelContextProtocol -ini:EditorPerProjectUserSettings:[/Script/ModelContextProtocol.ModelContextProtocolSettings]:bAutoStartServer=False'
+        }
+        if($PulseProof){
+            $argsList+=' -PulseProof -FORCELOGFLUSH -UserDir="'+$pulseDir.FullName+'\'+$role+'"'
+            if($PulseDelay){$argsList+=' -PktLag=60 -PktLagVariance=15'}
+            if($role -eq 'client1'){$argsList+=' -LowEffects'}
+            if($RenderPulse -and $role -ne 'server'){
+                $argsList=$argsList.Replace('-nullrhi','-RenderOffscreen -d3d12 -windowed -ForceRes -ResX=960 -ResY=540').Replace('-NoShaderCompile','')
+            }
         }
         if($SpectatorGear){
             $argsList+=' -SpectatorGear -FORCELOGFLUSH'
@@ -126,6 +144,9 @@ try {
         if(!$jobs[$i].HasExited -or $jobs[$i].ExitCode -ne 0 -or !(Select-String $expect $log -Quiet) -or
            (Select-String 'Error: SESSION|Fatal error|Ensure condition failed' $log -Quiet)){throw "Check $log"}
         Select-String $expect $log|ForEach-Object Line
+    }
+    if($PulseProof){
+        & "$PSScriptRoot\ConfirmPulseDelivery.ps1" -Directory $pulseDir.FullName -Mode $Mode -Delay:$PulseDelay -Render:$RenderPulse
     }
     if($Stress -and !(Select-String 'SESSION reconnect verified' $logs[0] -Quiet)){throw 'Reconnect check failed.'}
     if($DmProof){

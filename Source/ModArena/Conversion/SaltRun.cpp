@@ -248,6 +248,22 @@ bool ASaltRunner::ConsumePlayInput(APlayerController* PC,AArenaState* Base)
     return true;
 }
 
+bool ASaltRunner::CanFollowSalt(const AArenaRunner* Target,const AArenaState* State) const
+{
+    if(!IsValid(State) || !IsValid(Target) || Target==this || !Target->IsA<ASaltRunner>() ||
+       Target->IsActorBeingDestroyed() || Target->GetWorld()!=GetWorld() || State!=GetWorld()->GetGameState<AArenaState>() ||
+       State->Playlist!="SALTRUN" || State->bLobbyOpen || State->Winner>=0 || !State->Ready ||
+       (State->Flow.Phase!="Live" && State->Flow.Phase!="RoundEnd") || Health>0 || Target->Health<=0) return false;
+    // PlayerState, pawn and team can arrive or disappear in different frames.
+    // Never infer team permission from two default (-1) values or a stale card.
+    auto* Viewer=Scorecard();
+    auto* Mate=Target->Scorecard();
+    return IsValid(Viewer) && IsValid(Mate) && Viewer!=Mate && Viewer->GetPawn()==this && Mate->GetPawn()==Target &&
+        FMath::IsWithinInclusive(Viewer->Team,0,1) && Viewer->Team==Mate->Team &&
+        !Viewer->IsInactive() && !Mate->IsInactive() && !Viewer->IsOnlyASpectator() && !Mate->IsOnlyASpectator() &&
+        State->PlayerArray.Contains(Viewer) && State->PlayerArray.Contains(Mate);
+}
+
 void ASaltRunner::Tick(float Dt)
 {
     Super::Tick(Dt);
@@ -259,7 +275,12 @@ void ASaltRunner::Tick(float Dt)
 #if WITH_EDITOR
     if(State && FParse::Param(FCommandLine::Get(),TEXT("SaltShopPointer"))) CheckShopPointer(*State,*PC,Dt);
 #endif
-    if(!State || State->bLobbyOpen || bMenu) return;
+    if(!State || State->bLobbyOpen || bMenu){
+        // Honor a disconnect or a lost permission even while the menu is up.
+        auto* Prior=Cast<AArenaRunner>(PC->GetViewTarget());
+        if(Prior && Prior!=this && !CanFollowSalt(Prior,State)) PC->SetViewTarget(this);
+        return;
+    }
     if(State->Flow.Phase!="Buy" && State->ReconnectUntil<=0 && State->Winner<0 && !bFrontTravel &&
        !bWaitForShopRelease && !PC->IsInputKeyDown(Bindings.Key(EKeys::Tab))){
         if(State->Flow.Phase=="Live" && Health>0){
@@ -280,7 +301,7 @@ void ASaltRunner::Tick(float Dt)
         for(auto& Base:State->PlayerArray){
             auto* Card=Cast<AArenaPlayer>(Base.Get());
             auto* Mate=Card?Cast<AArenaRunner>(Card->GetPawn()):nullptr;
-            if(Mate && Mate!=this && Mate->Health>0 && Card->Team==Scorecard()->Team){
+            if(CanFollowSalt(Mate,State)){
                 Focus=Mate;
                 break;
             }
@@ -403,7 +424,7 @@ bool ASaltRunMode::PlayConversionAction(AArenaRunner* Player,bool Alternate,FVec
                 Other->ForceNetUpdate();
                 Total+=Restored;
                 Record(TEXT("salt.restore"),Other,Restored);
-                if(Art) Art->PresentPulse(P,Start,Other->GetActorLocation(),FVector::UpVector,false);
+                if(Art) Art->PresentPulse(P,Start,Other->GetActorLocation(),FVector::UpVector,true);
             }
             if(!Total){
                 SaltShop::Reply(*P,TEXT("No injured teammates nearby"));
@@ -418,7 +439,7 @@ bool ASaltRunMode::PlayConversionAction(AArenaRunner* Player,bool Alternate,FVec
             }
             P->GetCharacterMovement()->StopMovementImmediately();
             Record(TEXT("salt.return"),P,1);
-            if(Art) Art->PresentPulse(P,Start,Start+FVector(0,0,120),FVector::UpVector,false);
+            if(Art) Art->PresentPulse(P,Start,Start+FVector(0,0,120),FVector::UpVector,true);
             SaltShop::Reply(*P,TEXT("Returned to spawn"));
         }
         if(Art) Art->PresentAction(Start,P->Scorecard()->GetPlayerId(),Kit,true);

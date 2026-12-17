@@ -583,8 +583,6 @@ private:
     struct FOrb {TWeakObjectPtr<UStaticMeshComponent> Visual; FVector Velocity; float TTL; int32 OwnerIndex,OwnerLife;};
     TArray<FBot> Stats;
     TArray<FOrb> Orbs;
-    UPROPERTY() TObjectPtr<UStaticMeshComponent> Trail;
-    float TrailTime=0;
     UPROPERTY() TObjectPtr<class UAnimSequence> Strafe;
     UPROPERTY() TObjectPtr<UStaticMeshComponent> HealthItem;
     void RespawnBot(int32 Index);

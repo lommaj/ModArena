@@ -12,6 +12,32 @@
 #include "Sound/SoundWaveProcedural.h"
 #endif
 
+namespace ArenaActionAudio
+{
+// One multicast per pool tick. Match the mixer voice budget and never
+// carry old sounds into a later tick to make room for a large visual fan.
+constexpr int32 Voices=16;
+
+static bool Append(TArray<FArenaActionCue>& Queue,FVector From,int32 SourceId,uint8 Slot,bool Alternate)
+{
+    if(Queue.Num()>=Voices) return false;
+    auto& Cue=Queue.AddDefaulted_GetRef();
+    Cue.From=From;
+    Cue.SourceId=SourceId;
+    Cue.Slot=Slot;
+    Cue.Alternate=Alternate;
+    return true;
+}
+
+static void Flush(TArray<FArenaActionCue>& Queue,bool Stop,TFunctionRef<void(const TArray<FArenaActionCue>&)> Send)
+{
+    if(!Queue.IsEmpty()){
+        if(!Stop) Send(Queue);
+        Queue.Reset();
+    }
+}
+}
+
 void UArenaGearPool::PresentAction(FVector From,int32 SourceId,uint8 Slot,bool Alternate)
 {
     const auto* S=Cast<AArenaState>(GetOwner());
@@ -19,10 +45,37 @@ void UArenaGearPool::PresentAction(FVector From,int32 SourceId,uint8 Slot,bool A
        SourceId<0 || From.ContainsNaN() || !ArenaCatalog::Rows(ArenaCatalog::Profile(S)).IsValidIndex(Slot)) return;
     // Each event identifies the committed slot. The observer may hear it
     // after a switch or respawn and should never look up current equipment.
-    HearAction(From,SourceId,Slot,Alternate);
+    const ENetMode Net=S->GetNetMode();
+    if(Net!=NM_DedicatedServer) HearAction(From,SourceId,Slot,Alternate);
+    if(Net==NM_Standalone) return;
+    if(!ArenaActionAudio::Append(PendingActions,From,SourceId,Slot,Alternate)){
+#if WITH_EDITOR
+        if(FParse::Param(FCommandLine::Get(),TEXT("ActionAudioProof")))
+            UE_LOG(LogTemp,Display,TEXT("ACTION_DROP source=%d reason=capacity"),SourceId);
+#endif
+    }
 }
 
-void UArenaGearPool::HearAction_Implementation(FVector_NetQuantize10 From,int32 SourceId,uint8 Slot,bool Alternate)
+void UArenaGearPool::FlushActionAudio(bool Stop)
+{
+    ArenaActionAudio::Flush(PendingActions,Stop,[this](const TArray<FArenaActionCue>& Cues){
+#if WITH_EDITOR
+        if(FParse::Param(FCommandLine::Get(),TEXT("ActionAudioProof")))
+            UE_LOG(LogTemp,Display,TEXT("ACTION_BATCH count=%d"),Cues.Num());
+#endif
+        HearActions(Cues);
+        GetOwner()->ForceNetUpdate();
+    });
+}
+
+void UArenaGearPool::HearActions_Implementation(const TArray<FArenaActionCue>& Cues)
+{
+    // Listen hosts already played each cue immediately on acceptance.
+    if(GetOwner()->GetNetMode()!=NM_Client) return;
+    for(const auto& Cue:Cues) HearAction(Cue.From,Cue.SourceId,Cue.Slot,Cue.Alternate);
+}
+
+void UArenaGearPool::HearAction(FVector From,int32 SourceId,uint8 Slot,bool Alternate)
 {
 #if !UE_SERVER
     auto* World=GetWorld();
@@ -65,7 +118,7 @@ void UArenaGearPool::HearAction_Implementation(FVector_NetQuantize10 From,int32 
     }
     if(!ActionVoices){
         ActionVoices=NewObject<USoundConcurrency>(this);
-        ActionVoices->Concurrency.MaxCount=16;
+        ActionVoices->Concurrency.MaxCount=ArenaActionAudio::Voices;
         ActionVoices->Concurrency.ResolutionRule=EMaxConcurrentResolutionRule::StopQuietest;
     }
 
@@ -82,3 +135,37 @@ void UArenaGearPool::HearAction_Implementation(FVector_NetQuantize10 From,int32 
     if(Audio) Audio->StopDelayed(Wave->Duration+.05f);
 #endif
 }
+
+#if WITH_DEV_AUTOMATION_TESTS
+#include "Misc/AutomationTest.h"
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FArenaActionBatchTest,"ModArena.Gear.ActionBatch",
+    EAutomationTestFlags::EditorContext|EAutomationTestFlags::ClientContext|EAutomationTestFlags::EngineFilter)
+bool FArenaActionBatchTest::RunTest(const FString&)
+{
+    using namespace ArenaActionAudio;
+    TArray<FArenaActionCue> Queue;
+    int32 Sends=0;
+    auto Capture=[&](const TArray<FArenaActionCue>& Cues){
+        ++Sends;
+        TestEqual(TEXT("One bounded batch"),Cues.Num(),Voices);
+        for(int32 I=0;I<Cues.Num();++I){
+            const auto& Cue=Cues[I];
+            TestTrue(TEXT("Preserves order, source, location and selected articulation"),
+                Cue.From.Equals(FVector(3*I,-I,72)) && Cue.SourceId==256+I &&
+                Cue.Slot==I%9 && Cue.Alternate==bool(I%2));
+        }
+    };
+    for(int32 I=0;I<Voices+3;++I){
+        const bool Added=Append(Queue,FVector(3*I,-I,72),256+I,uint8(I%9),bool(I%2));
+        TestTrue(TEXT("Only excess cues are discarded"),Added==(I<Voices));
+    }
+    Flush(Queue,false,Capture);
+    Flush(Queue,false,Capture);
+    TestEqual(TEXT("No second multicast or overflow backlog"),Sends,1);
+    TestTrue(TEXT("Next tick takes new cues"),Append(Queue,FVector::ZeroVector,301,1,false));
+    Flush(Queue,true,Capture);
+    Flush(Queue,false,Capture);
+    TestTrue(TEXT("Stop cancels without replay"),Queue.IsEmpty() && Sends==1);
+    return true;
+}
+#endif

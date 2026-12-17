@@ -426,6 +426,13 @@ void AArenaRunner::Tick(float Dt)
             }
             return;
         }
+#if WITH_EDITOR
+        if(State->Notice=="pulse-ready" && FParse::Param(FCommandLine::Get(),TEXT("PulseProof"))){
+            if(!bProofAck && State->PlayerArray.Num()==3 && State->Winner<0){bProofAck=true; ServerProofAck();}
+            return;
+        }
+        if(State->Notice.IsEmpty() && FParse::Param(FCommandLine::Get(),TEXT("PulseProof"))) bProofAck=false;
+#endif
         if(State->Notice=="ice-ready" && !bProofAck && State->PlayerArray.Num()==3 && State->Winner==1 &&
             State->TeamScores.Y==1 && Scorecard()->Team>=0 && Frozen==(Scorecard()->Team==0) && !Scorecard()->Frags){
             UE_LOG(LogTemp,Display,TEXT("SESSION ice client team=%d frozen=%d"),Scorecard()->Team,Frozen);

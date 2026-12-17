@@ -79,6 +79,7 @@ public:
     FString ShopNotice;
     double ShopNoticeUntil=0;
     int32 AbsorbArmor(int32 Damage);
+    bool CanFollowSalt(const AArenaRunner* Target,const AArenaState* State) const;
 #if WITH_EDITOR
     bool VerifySpectatorGear(const AArenaRunner* Focus,const AArenaState* State) const;
 #endif

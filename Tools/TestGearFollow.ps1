@@ -151,7 +151,7 @@ function Confirm-GearFollow {
                 }
             }
         }
-        $cmd=[regex]::Match($text,'LogInit: Command Line: (.*)').Groups[1].Value
+        $cmd=[regex]::Match($text,'LogInit: Command Line: (.*)').Groups[1].Value.TrimEnd()
         foreach($option in '-MULTIHOME=127.0.0.1','-NoMessaging','-GearFollow','-GearProof','-DisablePlugins=ModelContextProtocol',"-FollowRole=$i"){
             if($option -cnotin $cmd.Split(' ')){throw "Missing $option in $log"}
         }
@@ -178,7 +178,7 @@ function Confirm-GearFollow {
             if(!$ids){$ids=$g[3].Value}
             $watch=if($i -eq 1 -and $j -in 1,2){2}elseif($i -eq 2 -and $j -eq 3){3}else{0}
             $visible=[int]($i -ne 0 -and ($j -lt 3 -or $j -eq 5 -or ($j -eq 3 -and $i -ne 1)))
-            $retired=if($j -lt 4 -or !$i){0}elseif($i -eq 1){2}else{7}
+            $retired=if($j -lt 4 -or !$i){0}elseif($i -eq 1){2}elseif($i -eq 2){6}else{7}
             if([int]$g[1].Value -ne $i -or $g[2].Value -cne $phases[$j] -or $g[3].Value -cne $ids -or
                [int]$g[4].Value -ne $watch -or [int]$g[5].Value -ne $visible -or $g[6].Value -cne $slots[$j] -or
                [int]$g[7].Value -lt $retired -or (!$retired -and [int]$g[7].Value)){

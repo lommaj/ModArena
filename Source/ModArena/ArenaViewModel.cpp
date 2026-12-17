@@ -418,6 +418,33 @@ struct FArenaViewModel
     ArenaView::EForm Form=ArenaView::EForm::Pulse;
     ArenaView::FViewMotion Motion;
 
+    TWeakObjectPtr<UPointLightComponent> PrivateFill;
+    void SyncLight(AArenaRunner* Hero,bool Owner)
+    {
+        if(!Owner){
+            if(auto* Fill=PrivateFill.Get()) Fill->DestroyComponent();
+            PrivateFill.Reset();
+        }else if(!PrivateFill.IsValid()){
+            // A local fill isolates the edge highlights in unlit corners. Channel
+            // two excludes the world, so this never advertises a player's location.
+            auto* Fill=NewObject<UPointLightComponent>(Hero);
+            Fill->SetupAttachment(Body.Get());
+            Fill->SetRelativeLocation({-14,-9,14});
+            Fill->SetLightingChannels(false,false,true);
+            Fill->SetCastShadows(false);
+            Fill->SetAffectGlobalIllumination(false);
+            Fill->SetAffectReflection(false);
+            Fill->SetUseInverseSquaredFalloff(false);
+            Fill->SetAttenuationRadius(53);
+            Fill->SetLightFalloffExponent(2);
+            Fill->SetSourceRadius(3.4f);
+            Fill->SetLightColor({.73f,.89f,1.f});
+            Fill->SetIntensity(3.3f);
+            Fill->RegisterComponent();
+            PrivateFill=Fill;
+        }
+    }
+
     bool EquipCollector(const ArenaCatalog::FRow& Entry)
     {
         const TCHAR* Path=Entry.Collector;
@@ -470,22 +497,6 @@ struct FArenaViewModel
             Ring=Make(NewObject<UProceduralMeshComponent>(Hero),Body.Get());
             Core=Make(NewObject<UProceduralMeshComponent>(Hero),Body.Get());
             Collector=Make(NewObject<UStaticMeshComponent>(Hero),Body.Get());
-            // A local fill isolates the edge highlights in unlit corners. Channel
-            // two excludes the world, so this never advertises a player's location.
-            auto* Fill=NewObject<UPointLightComponent>(Hero);
-            Fill->SetupAttachment(Body.Get());
-            Fill->SetRelativeLocation({-14,-9,14});
-            Fill->SetLightingChannels(false,false,true);
-            Fill->SetCastShadows(false);
-            Fill->SetAffectGlobalIllumination(false);
-            Fill->SetAffectReflection(false);
-            Fill->SetUseInverseSquaredFalloff(false);
-            Fill->SetAttenuationRadius(53);
-            Fill->SetLightFalloffExponent(2);
-            Fill->SetSourceRadius(3.4f);
-            Fill->SetLightColor({.73f,.89f,1.f});
-            Fill->SetIntensity(3.3f);
-            Fill->RegisterComponent();
             Hero->Eyes->SetEnableFirstPersonFieldOfView(true);
             Hero->Eyes->SetFirstPersonFieldOfView(76.f);
             Hero->Eyes->SetEnableFirstPersonScale(true);
@@ -563,8 +574,8 @@ void AArenaRunner::UpdateViewModel(const AArenaState* State,float Dt)
     auto* PC=Cast<APlayerController>(GetController());
     if(!PC || !PC->IsLocalController()) PC=GetWorld()->GetFirstPlayerController();
     const auto* Viewer=PC?Cast<AArenaRunner>(PC->GetPawn()):nullptr;
-    const bool Teammate=Viewer && Viewer!=this && Viewer->Health<=0 && State && State->Playlist=="SALTRUN" &&
-        Viewer->Scorecard() && Scorecard() && Viewer->Scorecard()->Team>=0 && Viewer->Scorecard()->Team==Scorecard()->Team;
+    const auto* SaltViewer=Cast<ASaltRunner>(Viewer);
+    const bool Teammate=SaltViewer && SaltViewer->CanFollowSalt(this,State);
     const bool Watched=Teammate || (Viewer && Viewer->CanFollowFrag(this,State));
     const bool Visible=PC && PC->IsLocalController() && (Viewer==this || Watched) && State && State->bFromLobby && State->Ready &&
         !State->bLobbyOpen && State->Winner<0 && !Viewer->bMenu && !Viewer->bFrontTravel && !Viewer->bCleanView && Health>0 &&
@@ -583,6 +594,7 @@ void AArenaRunner::UpdateViewModel(const AArenaState* State,float Dt)
     if(!ViewModel) ViewModel=MakeShared<FArenaViewModel>();
     auto& Model=*ViewModel;
     if(!Model.Body.IsValid() || Model.Form!=Entry.Form) Model.Build(this,State->Alloy,Entry);
+    Model.SyncLight(this,Viewer==this);
     if(!Model.Body->IsVisible()) Model.Body->SetVisibility(true,true);
 
     int32 W=0,H=0;

@@ -1,0 +1,77 @@
+#requires -Version 7.4
+[CmdletBinding()]
+param([Parameter(Mandatory)][string]$Directory,[switch]$Circuit,[switch]$Delay,[switch]$Burst)
+Set-StrictMode -Version Latest
+$ErrorActionPreference='Stop'
+$actions=if($Circuit){'duet','loop','vault','chorus','needle','nexus','bloom','wisp','crown'}else{'pulse','fan','burst','orbit','bounce','splash','channel','focus','field'}
+$types=if($Circuit){'field','field','field','field','trace','pulse','field','field','field'}else{'pulse','trace','pulse','contact','field','field','arc','beam','field'}
+$server=Get-Content -Raw -LiteralPath "$Directory\server.log"
+if($server.Contains('LogNet: PktLag set to 60') -ne [bool]$Delay -or
+   $server.Contains('LogNet: PktLagVariance set to 15') -ne [bool]$Delay){throw "Unexpected host packet settings in $Directory"}
+$sends=[regex]::Matches($server,'PULSE_SEND style=(\d+) alt=(\d) distance=([\d.]+) contact=(\d) dedicated=1 cloud=0 xyz=([-\d.,]+)')
+if(!$sends.Count -or $sends.Count -ne [regex]::Matches($server,'PULSE_SEND').Count -or $server -match 'PULSE_DRAW|PULSE_RECV|cloud=1'){throw "Bad send log in $Directory"}
+$batches=[regex]::Matches($server,'PULSE_BATCH count=(\d+) pending=(\d+)')
+$submitted=($batches|ForEach-Object {[int]$_.Groups[1].Value}|Measure-Object -Sum).Sum
+if($submitted -ne $sends.Count -or $server -match 'PULSE_CANCEL'){throw 'Host did not submit every accepted path'}
+$drops=[regex]::Matches($server,'PULSE_DROP full=48').Count
+if($Burst){
+    if($drops -ne 4 -or !$server.Contains('GEAR simultaneous paths=52 sounds=8') -or !$server.Contains('ACTION_BATCH count=8')){
+        throw 'Simultaneous cue cap or audio batch failed'
+    }
+    foreach($pending in 48,32,16){
+        if(!$server.Contains("PULSE_BATCH count=16 pending=$pending")){throw "Missing batch with $pending pending"}
+    }
+    foreach($index in 0..47){
+        if([double]$sends[$index].Groups[3].Value -ne (100+$index)){throw 'Host changed simultaneous path order'}
+    }
+}elseif($drops){throw "Unexpected host overflow"}
+if($Circuit){
+    if([regex]::Matches($server,'PULSE_SEND style=4 alt=0').Count -ne 1 -or
+        [regex]::Matches($server,'PULSE_SEND style=3 alt=1').Count -lt 3){throw 'Missing Needle or Chorus contacts'}
+}else{
+    if([regex]::Matches($server,'PULSE_SEND style=1 alt=1').Count -ne 5 -or
+        $server -notmatch 'PULSE_SEND style=3 alt=1 distance=[\d.]+ contact=0' -or
+        $server -notmatch 'PULSE_SEND style=7 alt=1'){throw 'Missing Tide fan, open sweep or Prism'}
+}
+$results=foreach($peer in 'first','second'){
+    $log=Get-Content -Raw -LiteralPath "$Directory\$peer.log"
+    $events=[regex]::Matches($log,'PULSE_RECV action=(\w+) type=(\w+) style=(\d+) alt=(\d) distance=([\d.]+) contact=(\d) reduced=0 xyz=([-\d.,]+)')
+    if($events.Count -ne $sends.Count -or $events.Count -ne [regex]::Matches($log,'PULSE_RECV').Count -or
+       $log.Contains('LogNet: PktLag set to 60') -ne [bool]$Delay -or
+       $log.Contains('LogNet: PktLagVariance set to 15') -ne [bool]$Delay -or $log -match 'PULSE_SEND|PULSE_DRAW .*valid=0|PULSE_CLEAR visible=[1-9]'){
+        throw "$peer received $($events.Count) of $($sends.Count) paths or used the wrong settings in $Directory"
+    }
+    $worst=0.
+    for($i=0;$i -lt $sends.Count;$i++){
+        $s=$sends[$i].Groups
+        $r=$events[$i].Groups
+        $slot=[int]$s[1].Value
+        if($r[1].Value -cne $actions[$slot] -or $r[2].Value -cne $types[$slot] -or
+           $r[3].Value -ne $s[1].Value -or $r[4].Value -ne $s[2].Value -or
+           [math]::Abs([double]$r[5].Value-[double]$s[3].Value) -gt .3 -or $r[6].Value -ne $s[4].Value){
+            throw "Wrong event $i on $peer in $Directory"
+        }
+        $a=$s[5].Value.Split(',')
+        $b=$r[7].Value.Split(',')
+        if($a.Count -ne 6 -or $b.Count -ne 6){throw "Missing endpoint coordinates on $peer"}
+        foreach($j in 0..5){
+            $worst=[math]::Max($worst,[math]::Abs([double]$a[$j]-[double]$b[$j]))
+        }
+    }
+    if($worst -gt .061){throw "Position diverged by $worst cm on $peer"}
+    $last=[regex]::Matches($log,'PULSE_CLEAR visible=0 pool=(\d+) stop=\d')
+    if(!$last.Count -or $last[-1].Index -lt $events[-1].Index){throw "Missing cleanup on $peer"}
+    $maxPool=($last|ForEach-Object {[int]$_.Groups[1].Value}|Measure-Object -Maximum).Maximum
+    if($maxPool -gt 96){throw "Pool grew too large on $peer"}
+    $chips=[regex]::Matches($log,'PULSE_CONTACT action=(fan|needle) chips=(\d) delay=([\d.]+)')
+    $expected=if($Circuit){1}else{5}
+    if($chips.Count -ne $expected){throw "Wrong contact count on $peer"}
+    $spans=[regex]::Matches($log,'PULSE_DRAW span=1').Count
+    $glints=[regex]::Matches($log,'PULSE_DRAW span=0 length=([\d.]+) path=([\d.]+) valid=1')
+    $limit=if($Circuit){22}else{12}
+    $moving=@($glints|Where-Object {[double]$_.Groups[2].Value -gt 500 -and [double]$_.Groups[1].Value -le $limit})
+    if($moving.Count -ne $expected -or $spans -ne $(if($Circuit){0}else{9})){throw "Wrong trace count or style on $peer"}
+    [ordered]@{peer=$peer;paths=$events.Count;maxCoordinateErrorCm=[math]::Round($worst,4);glints=$moving.Count;spans=$spans;pool=$maxPool}
+}
+$results | ConvertTo-Json -Depth 5 | Set-Content -LiteralPath "$Directory\delivery.json"
+"PASS $($sends.Count) paths on both clients including origin, contact position, action identity, short traces and cleanup."

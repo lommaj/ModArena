@@ -200,14 +200,7 @@ void AArenaMode::ResolveCore(ACharacter* Source,bool Heavy,FVector Start,FVector
     }
     const FVector From=Origin!=255?Start:Start+Who->GetControlRotation().RotateVector({45,17,-16});
     const FVector End=Hit.bBlockingHit?FVector(Hit.ImpactPoint):Start+Aim*4000;
-    if(Match->BeamGame()){
-        if(!Trail) Trail=Panel(From,FVector(1),FLinearColor::White,6,false);
-        Trail->SetWorldLocationAndRotation((From+End)*.5,(End-From).Rotation());
-        Trail->SetWorldScale3D({(End-From).Size()/100,.026,.026});
-        Trail->SetVisibility(true);
-        Trail->SetVectorParameterValueOnMaterials(TEXT("Tint"),FVector(.38,1,.82));
-        TrailTime=.102f;
-    }else if(auto* Art=Match->FindComponentByClass<UArenaGearPool>()){
+    if(auto* Art=Match->FindComponentByClass<UArenaGearPool>()){
         Art->PresentPulse(Who,From,End,Hit.bBlockingHit?FVector(Hit.ImpactNormal):FVector::ZeroVector,Heavy,Origin);
     }
     if(Announce) Who->Feedback(Heavy?5:4);
@@ -349,12 +342,8 @@ void AArenaMode::SimulateBots(float Dt)
             for(AImpactRig* Other:Bots) IgnoreRigs.AddIgnoredActor(Other);
             GetWorld()->LineTraceSingleByChannel(Contact,Hand,Hand+V*8000,ECC_Visibility,IgnoreRigs);
             const FVector End=Contact.bBlockingHit?Contact.ImpactPoint:Hand+V*4000;
-            if(!Trail) Trail=Panel(Hand,FVector(1),FLinearColor::White,6,false);
-            Trail->SetWorldLocationAndRotation((Hand+End)*.5,(End-Hand).Rotation());
-            Trail->SetWorldScale3D({(End-Hand).Size()/100,.026,.026});
-            Trail->SetVisibility(true);
-            Trail->SetVectorParameterValueOnMaterials(TEXT("Tint"),FVector(1,.22,.08));
-            TrailTime=.102f;
+            if(auto* Art=Match->FindComponentByClass<UArenaGearPool>())
+                Art->PresentPulse(Guides[i],Hand,End,Contact.bBlockingHit?FVector(Contact.ImpactNormal):FVector::ZeroVector,true);
             if(auto* Victim=Cast<AArenaRunner>(Contact.GetActor()); Victim && !Victim->ProtectedNow() && !bNetProof)
                 BotContact(i,Victim,Victim->Health);
             if(Match->Winner>=0) return;
@@ -460,7 +449,6 @@ void AArenaMode::Tick(float Dt)
 #if !UE_BUILD_SHIPPING && !UE_SERVER
     if(!Players.IsEmpty() && GetNetMode()==NM_Standalone) ArenaReflex::Check(Players[0]);
 #endif
-    if(TrailTime>0 && (TrailTime-=Dt)<=0 && Trail) Trail->SetVisibility(false);
     if(CourseTest && Runner){ RunCourse(Dt); return; }
     if(PhotoTest && Runner){ Survey(Dt); return; }
     if(bBotTest){RunBotTest(Dt);return;}

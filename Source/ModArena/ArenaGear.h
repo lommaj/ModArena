@@ -75,6 +75,27 @@ private:
     float ArmorCue=0;
 };
 
+USTRUCT()
+struct FArenaActionCue
+{
+    GENERATED_BODY()
+    UPROPERTY() FVector_NetQuantize10 From=FVector::ZeroVector;
+    UPROPERTY() int32 SourceId=INDEX_NONE;
+    UPROPERTY() uint8 Slot=0;
+    UPROPERTY() bool Alternate=false;
+};
+
+USTRUCT()
+struct FArenaPulseEvent
+{
+    GENERATED_BODY()
+    UPROPERTY() FVector_NetQuantize10 From=FVector::ZeroVector;
+    UPROPERTY() FVector_NetQuantize10 End=FVector::ZeroVector;
+    UPROPERTY() FVector_NetQuantizeNormal Normal=FVector::ZeroVector;
+    UPROPERTY() uint8 Style=0;
+    UPROPERTY() bool Burst=false;
+};
+
 UCLASS()
 class UArenaGearPool : public UActorComponent
 {
@@ -97,10 +118,15 @@ private:
     UPROPERTY(Transient) TObjectPtr<UStaticMeshComponent> ArmorItem;
     float Refill[9]={};
     bool Active=false;
-    UFUNCTION(NetMulticast,Unreliable) void HearAction(FVector_NetQuantize10 From,int32 SourceId,uint8 Slot,bool Alternate);
+    UFUNCTION(NetMulticast,Unreliable) void HearActions(const TArray<FArenaActionCue>& Cues);
+    void HearAction(FVector From,int32 SourceId,uint8 Slot,bool Alternate);
+    void FlushActionAudio(bool Stop);
+    TArray<FArenaActionCue> PendingActions;
     UPROPERTY(Transient) TObjectPtr<class USoundAttenuation> ActionFalloff;
     UPROPERTY(Transient) TObjectPtr<class USoundConcurrency> ActionVoices;
-    UFUNCTION(NetMulticast,Unreliable) void ShowPulse(FVector_NetQuantize10 From,FVector_NetQuantize10 End,FVector_NetQuantizeNormal Normal,uint8 Style,bool Burst);
+    UFUNCTION(NetMulticast,Unreliable) void ShowPulses(const TArray<FArenaPulseEvent>& Events);
+    void ShowPulse(FVector From,FVector End,FVector Normal,uint8 Style,bool Burst);
+    TArray<FArenaPulseEvent> PendingPulses;
     virtual void EndPlay(const EEndPlayReason::Type Reason) override;
     void UpdateRoomSound(const AArenaState& State);
     TSharedPtr<struct FArenaRoomSound> RoomSound;

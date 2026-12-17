@@ -84,7 +84,7 @@ switch($Case){
         # sides in the two restricted rounds, prepares an injured ally and
         # moves the Veil user away from spawn before the alternate action.
         Invoke-GameCheck SaltInventory (@("$($base)PumpHouse?Front=Setup")+$game+$nullFlags+@(
-            '-LobbyProof','-CatalogProof','-SaltInventory','-ActionAudioProof','-MULTIHOME=127.0.0.1')) @(
+            '-LobbyProof','-CatalogProof','-SaltInventory','-PulseProof','-ActionAudioProof','-MULTIHOME=127.0.0.1')) @(
             'INVENTORY denied key=0 reason=Attackers only credits=4 kit=0',
             'INVENTORY denied key=8 reason=Defenders only credits=4 kit=0',
             'INVENTORY armor key=4 kit=1 credits=0 armor=25',
@@ -100,8 +100,33 @@ switch($Case){
                !$text.Contains("INVENTORY live kit=$i action=$name primary=1 alternate=1 spent=$spent")){
                 throw "Missing inventory or live proof for $name in $out\SaltInventory.log"
             }
+            foreach($alt in 0,1){
+                $kind=if($name -eq 'knot'){'contact'}elseif($alt -and $spent){'utility'}else{'trace'}
+                $contact=[int]($kind -ne 'contact')
+                $pattern="PULSE_RECV action=$name type=$kind style=$($i+9) alt=$alt distance=([\d.]+) contact=$contact reduced=0"
+                $lanes=[regex]::Matches($text,$pattern)
+                $count=if($name -eq 'fold'){5}elseif($name -eq 'chime' -and $alt){2}else{1}
+                if($lanes.Count -ne $count){throw "Missing $kind or unexpected lane count for $name.$alt"}
+                if($name -eq 'fold' -and @($lanes|ForEach-Object {$_.Groups[1].Value}|Sort-Object -Unique).Count -lt 2){
+                    throw "Fold resolved to identical distances"
+                }
+            }
             "$name.0"
             "$name.1"
+        }
+        $contacts=[regex]::Matches($text,'PULSE_CONTACT action=(\w+) chips=(\d) delay=([\d.]+)')
+        $marks=[regex]::Matches($text,'PULSE_DRAW span=0 length=([\d.]+) path=([\d.]+) valid=1')
+        if($contacts.Count -ne 22 -or $marks.Count -ne 25 -or $text -match 'PULSE_DRAW span=1|PULSE_DRAW .*valid=0|PULSE_CLEAR visible=[1-9]'){
+            throw 'Unexpected contact or path geometry in Salt inventory'
+        }
+        foreach($effect in $contacts){
+            $g=$effect.Groups
+            $chips=if($g[1].Value -eq 'fold'){2}else{4}
+            if([int]$g[2].Value -ne $chips -or ([double]$g[3].Value -lt .038 -or [double]$g[3].Value -gt .085)){throw "Invalid contact $effect"}
+        }
+        foreach($mark in $marks){
+            $length=[double]$mark.Groups[1].Value
+            if($length -le 0 -or $length -gt 32 -or $length -ge .5*[double]$mark.Groups[2].Value){throw "Invalid glint or sweep $mark"}
         }
         $expected+='pulse.0'
         $heard=[regex]::Matches($text,'ACTION_SOUND source=\d+ local=1 action=(\w+) alt=(\d+) samples=([1-9]\d*)')
@@ -110,8 +135,8 @@ switch($Case){
         Write-Output "PASS 9 Salt kits, 2 side locks, armor, 18 live actions and base return. $order"
     }
     Units {
-        $tests=@('ModArena.Lobby.Bindings','ModArena.Lobby.InactiveProfiles','ModArena.Audio.Ambience','ModArena.Gear.SlotArt','ModArena.Gear.Cadence','ModArena.Gear.StableView','ModArena.Gear.ResourceGrammar','ModArena.Gear.ResourcePolicy','ModArena.Salt.ShopLayout','ModArena.Lobby.RoomReadability','ModArena.Lobby.FlagReadout','ModArena.AI.RivalRotation','ModArena.Cast.RookHair','ModArena.Cast.RelayInsignia','ModArena.Salt.Continuity','ModArena.Salt.SeatAdmission','ModArena.Salt.Series','ModArena.Gear.CircuitBudget','ModArena.Gear.CircuitPlay','ModArena.Gear.ActionAudio','ModArena.Workshop.CommunityProfiles','ModArena.Gear.Selection','ModArena.Lobby.Identity','ModArena.Gear.Armor','ModArena.Gear.Catalog','ModArena.Gear.PulseArt','ModArena.Gear.CorePlay','ModArena.Lobby.Results','ModArena.Lobby.MatchFeed','ModArena.Lobby.FeedNames','ModArena.Lobby.Limits','ModArena.AI.SupplyRoutes','ModArena.Lobby.HostedTeams','ModArena.Cast.TeamCrests','ModArena.Cast.FragmentOutfit','ModArena.AI.FortressPath')
-        Invoke-GameCheck Units (@("$($base)PumpHouse?Front=Setup",'-game')+$nullFlags+@('-MULTIHOME=127.0.0.1',"-ExecCmds=Automation RunTests $($tests -join '+')",'-TestExit=Automation Test Queue Empty')) @('Result=\{Success\}.*Bindings','Result=\{Success\}.*InactiveProfiles','Result=\{Success\}.*Ambience','Result=\{Success\}.*SlotArt','Result=\{Success\}.*Cadence','Result=\{Success\}.*StableView','Result=\{Success\}.*ResourceGrammar','Result=\{Success\}.*ResourcePolicy','Result=\{Success\}.*ShopLayout','Result=\{Success\}.*RoomReadability','Result=\{Success\}.*FlagReadout','Result=\{Success\}.*RivalRotation','Result=\{Success\}.*RookHair','Result=\{Success\}.*RelayInsignia','Result=\{Success\}.*Continuity','Result=\{Success\}.*SeatAdmission','Result=\{Success\}.*Series','Result=\{Success\}.*CircuitBudget','Result=\{Success\}.*CircuitPlay','Result=\{Success\}.*ActionAudio','Result=\{Success\}.*CommunityProfiles','Result=\{Success\}.*Selection','Result=\{Success\}.*Identity','Result=\{Success\}.*Armor','Result=\{Success\}.*Catalog','Result=\{Success\}.*PulseArt','Result=\{Success\}.*CorePlay','Result=\{Success\}.*Results','Result=\{Success\}.*MatchFeed','Result=\{Success\}.*FeedNames','Result=\{Success\}.*Limits','Result=\{Success\}.*SupplyRoutes','Result=\{Success\}.*HostedTeams','Result=\{Success\}.*TeamCrests','Result=\{Success\}.*FragmentOutfit','Result=\{Success\}.*FortressPath')
+        $tests=@('ModArena.Lobby.Bindings','ModArena.Lobby.InactiveProfiles','ModArena.Audio.Ambience','ModArena.Gear.SlotArt','ModArena.Gear.Cadence','ModArena.Gear.StableView','ModArena.Gear.ResourceGrammar','ModArena.Gear.ResourcePolicy','ModArena.Salt.ShopLayout','ModArena.Lobby.RoomReadability','ModArena.Lobby.FlagReadout','ModArena.AI.RivalRotation','ModArena.AI.PrismOpening','ModArena.Cast.RookHair','ModArena.Cast.RelayInsignia','ModArena.Salt.Continuity','ModArena.Salt.SeatAdmission','ModArena.Salt.Series','ModArena.Gear.CircuitBudget','ModArena.Gear.CircuitPlay','ModArena.Gear.ActionAudio','ModArena.Gear.ActionBatch','ModArena.Workshop.CommunityProfiles','ModArena.Gear.Selection','ModArena.Lobby.Identity','ModArena.Gear.Armor','ModArena.Gear.Catalog','ModArena.Gear.PulseArt','ModArena.Gear.PulsePool','ModArena.Gear.CorePlay','ModArena.Lobby.Results','ModArena.Lobby.MatchFeed','ModArena.Lobby.FeedNames','ModArena.Lobby.Limits','ModArena.AI.SupplyRoutes','ModArena.Lobby.HostedTeams','ModArena.Cast.TeamCrests','ModArena.Cast.FragmentOutfit','ModArena.AI.FortressPath')
+        Invoke-GameCheck Units (@("$($base)PumpHouse?Front=Setup",'-game')+$nullFlags+@('-MULTIHOME=127.0.0.1',"-ExecCmds=Automation RunTests $($tests -join '+')",'-TestExit=Automation Test Queue Empty')) @('Result=\{Success\}.*Bindings','Result=\{Success\}.*InactiveProfiles','Result=\{Success\}.*Ambience','Result=\{Success\}.*SlotArt','Result=\{Success\}.*Cadence','Result=\{Success\}.*StableView','Result=\{Success\}.*ResourceGrammar','Result=\{Success\}.*ResourcePolicy','Result=\{Success\}.*ShopLayout','Result=\{Success\}.*RoomReadability','Result=\{Success\}.*FlagReadout','Result=\{Success\}.*RivalRotation','Result=\{Success\}.*PrismOpening','Result=\{Success\}.*RookHair','Result=\{Success\}.*RelayInsignia','Result=\{Success\}.*Continuity','Result=\{Success\}.*SeatAdmission','Result=\{Success\}.*Series','Result=\{Success\}.*CircuitBudget','Result=\{Success\}.*CircuitPlay','Result=\{Success\}.*ActionAudio','Result=\{Success\}.*ActionBatch','Result=\{Success\}.*CommunityProfiles','Result=\{Success\}.*Selection','Result=\{Success\}.*Identity','Result=\{Success\}.*Armor','Result=\{Success\}.*Catalog','Result=\{Success\}.*PulseArt','Result=\{Success\}.*PulsePool','Result=\{Success\}.*CorePlay','Result=\{Success\}.*Results','Result=\{Success\}.*MatchFeed','Result=\{Success\}.*FeedNames','Result=\{Success\}.*Limits','Result=\{Success\}.*SupplyRoutes','Result=\{Success\}.*HostedTeams','Result=\{Success\}.*TeamCrests','Result=\{Success\}.*FragmentOutfit','Result=\{Success\}.*FortressPath')
     }
     Catalog {
         Invoke-GameCheck Catalog (@("$($base)PumpHouse?Front=Setup")+$game+$nullFlags+@('-LobbyProof','-LocalSession','-MULTIHOME=127.0.0.1','-port=17866','-CatalogProof')) @('PACK passed rooms=8 forms=11','PACK checked id=salt action=saltprism','PACK checked id=salt action=wave','PACK checked id=relay action=bastion','PACK relay key E confirmed barrier=25','PACK checked id=circuit action=duet','PACK Circuit F4 retained Duet','PACK checked id=arena action=pulse')

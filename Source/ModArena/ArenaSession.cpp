@@ -379,8 +379,35 @@ void AArenaMode::NetProof(float Dt)
     if(Match->FreezeGame()){
         if(Players.Num()!=3) return;
         for(auto& P:Players) if(!P->Scorecard()) return;
-        if(ProofPhase==0){
-            TestIceRound(Players[0],Players[1],Players[2]);
+        // Keep the observed action in live play instead of simulating the
+        // entire thaw and victory in its replication frame.
+#if WITH_EDITOR
+        if(FParse::Param(FCommandLine::Get(),TEXT("PulseProof"))){
+            if(ProofPhase==0){
+                Match->Notice=TEXT("pulse-ready");
+                ProofPhase=12;
+                return;
+            }
+            if(ProofPhase==12){
+                for(auto& P:Players) if(!P->bProofAck) return;
+                for(auto& P:Players) P->bProofAck=false;
+                Match->Notice.Reset();
+                ProofStart=ProofTime;
+                ProofPhase=13;
+                TestIceRound(Players[0],Players[1],Players[2]);
+                return;
+            }
+            if(ProofPhase==13 && ProofTime-ProofStart<1.f) return;
+        }
+#endif
+        if(ProofPhase==0 || ProofPhase==13){
+            if(ProofPhase==0) TestIceRound(Players[0],Players[1],Players[2]);
+            else{
+                HurtPlayer(Players[0],100,Players[1]); HurtPlayer(Players[2],100,Players[1]);
+                UpdateFrozen(.05f);
+                if(!Players[0]->Frozen || !Players[2]->Frozen || Match->Winner!=1 || Players[1]->Scorecard()->Frags)
+                    UE_LOG(LogTemp,Error,TEXT("SESSION ice failed delayed team win"));
+            }
             Match->Notice=TEXT("ice-ready");
             ProofPhase=11;
         }else if(ProofPhase==11 && Players[0]->bProofAck && Players[1]->bProofAck && Players[2]->bProofAck){
@@ -475,6 +502,7 @@ void AArenaRunner::ServerProofAck_Implementation()
        FParse::Param(FCommandLine::Get(),TEXT("RelayRolesProof"))) bProofAck=true;
     if(auto* State=GetWorld()->GetGameState<AArenaState>(); State && State->Playlist=="SALTRUN" &&
        (FParse::Param(FCommandLine::Get(),TEXT("SaltTransferProof")) ||
+        FParse::Param(FCommandLine::Get(),TEXT("SaltFollowProof")) ||
         FParse::Param(FCommandLine::Get(),TEXT("SaltRejoinProof")))) bProofAck=true;
 #endif
 }

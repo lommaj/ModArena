@@ -11,18 +11,22 @@ ASaltRunState::ASaltRunState()
 #if WITH_EDITOR
     PrimaryActorTick.bCanEverTick=true;
     PrimaryActorTick.bStartWithTickEnabled=FParse::Param(FCommandLine::Get(),TEXT("SaltTransferProof")) ||
+        FParse::Param(FCommandLine::Get(),TEXT("SaltFollowProof")) ||
         FParse::Param(FCommandLine::Get(),TEXT("SaltRejoinProof")) ||
         FParse::Param(FCommandLine::Get(),TEXT("SaltSeriesNet"));
 #endif
 }
 
 #if WITH_EDITOR
+namespace SaltFollowProof {void Check(ASaltRunMode* Mode,ASaltRunState& State,float Dt);}
 namespace SaltSeriesNet {void Check(ASaltRunMode* Mode,ASaltRunState& State,float Dt);}
 namespace SaltRejoinProof {void Check(ASaltRunMode* Mode,ASaltRunState& State,float Dt);}
 namespace SaltTransferProof {void Check(ASaltRunMode* Mode,ASaltRunState& State,float Dt);}
 void ASaltRunState::Tick(float Dt)
 {
     Super::Tick(Dt);
+    if(FParse::Param(FCommandLine::Get(),TEXT("SaltFollowProof")))
+        SaltFollowProof::Check(GetWorld()->GetAuthGameMode<ASaltRunMode>(),*this,Dt);
     if(FParse::Param(FCommandLine::Get(),TEXT("SaltSeriesNet")))
         SaltSeriesNet::Check(GetWorld()->GetAuthGameMode<ASaltRunMode>(),*this,Dt);
     if(FParse::Param(FCommandLine::Get(),TEXT("SaltRejoinProof")))
