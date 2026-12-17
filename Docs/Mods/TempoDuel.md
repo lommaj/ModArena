@@ -41,3 +41,13 @@ Use `Tools/TestCatalogPack.ps1 -ResourcePack` to exercise review, restart, picku
 ## Editor results on December 16
 
 All 36 automated checks passed. The installation test measured both pickup timers at their configured values, exercised all three actions with audio in DM, TDM and CTF and on a cold restart, and verified 384 icon cells across two contrast settings. Returning to base restored all nine slots. The prior two catalog formats passed the same install and base restoration path. A loopback room refused a fresh profile and the altered five-charge recipe, then admitted the approved four-charge profile. The host review tests passed under both Windows PowerShell and PowerShell 7.
+
+## Windows and Docker results
+
+Access104 used the 1.0.4 Windows Shipping client on two independent installations and the matching Linux Development server. The Windows example and both installed recipes had the same 981-byte payload. The nonroot Docker image passed 28 offline checks. Those included TempoDuel in all three base modes and five refusal cases for missing support.
+
+The live loopback run in `Saved/ShippingRoom/20261216-205046-23512` verified six approved logins across three rooms and two wins with opposite winners. It returned to solo play with the stock profile. The run sampled the client processes 446 times and recorded 52 server events.
+
+In `Saved/ShippingCatalogMismatch/20261216-205320-33372`, the host admitted the approved player and refused both a missing profile and a reviewed version with the Swell quantity increased from four to five. Both rejected clients could return to setup. The approved player stayed in the room until leaving normally. Neither test recorded matching firewall events.
+
+These are automated connections between installations on one computer. They do not measure a remote connection between two people.

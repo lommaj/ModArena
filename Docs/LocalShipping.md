@@ -61,3 +61,17 @@ On the test PC, the firewall channel recorded new rules for 15 distinct paths en
 | Overtime | 24 and 27 samples without TCP listeners or UDP sockets | See [packaged results](ShippingMatrix.md). |
 
 A solo run under concurrent graphics load recorded a bot score but did not return to setup after the input sequence. No new firewall event or socket appeared. Two isolated repetitions completed the return and normal exit. Keep timing-sensitive menu checks separate from other rendered test suites when investigating input problems.
+
+## Access104 local client
+
+The Windows Shipping client passed the December 16 clean install checks. The portable archive is 525,873,916 bytes and expands to 39 verified files. Both isolated installs matched. The launcher selection remains separate from this test.
+
+| Check | Observed result | Run |
+| --- | --- | --- |
+| 15 seconds headless | 33 samples, no TCP listener, UDP binding or matching firewall event | 20261216-203959-16440 |
+| 15 seconds offscreen | 27 samples, no TCP listener, UDP binding or matching firewall event | 20261216-204052-43540 |
+| Keyboard journey | Passed, 42 samples | 20261216-204021-43540 |
+| Two-launch profile | 135 samples, Stable saved and loaded, Dynamic restored, controls swap and defaults passed | 20261216-204110-43540 |
+| Local host | Two automated clients with four independent rivals. The guest left, rivals continued and the host closed the room. Both clients exited cleanly. | 20261216-204227-38596 |
+
+The offline checks cover this executable during the measured intervals. They cannot rule out a Windows prompt for another Unreal binary. These checks did not change firewall settings.
