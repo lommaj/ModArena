@@ -1,4 +1,5 @@
 #requires -Version 7.4
+. "$PSScriptRoot\ShippingBridge.ps1"
 # Only dot-source this file from the Shipping journey tests. No keyboard or
 # mouse emulation on the interactive desktop, no foreground or focus calls.
 if(!('ArenaWindowSession' -as [type])){

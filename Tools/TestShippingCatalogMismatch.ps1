@@ -191,7 +191,7 @@ try{
         [IO.File]::WriteAllText($stopFile,'stop')
         $null=Wait-Job -Job $job -Timeout 100
         if($job.State -in 'NotStarted','Running'){throw "Server did not stop. Review $($proof.Dir)"}
-        try{Receive-Job -Job $job |Set-Content -LiteralPath "$($proof.Dir)\Bridge.log"}
+        try{Receive-ShippingBridge -Job $job |Set-Content -LiteralPath "$($proof.Dir)\Bridge.log"}
         finally{Remove-Job -Job $job}
     }
     if(& "$PSScriptRoot\DockerArena.ps1" -Step Status -ImageTag $ImageTag -Port 7777){throw 'QA container still present'}
