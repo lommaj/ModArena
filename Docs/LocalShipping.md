@@ -72,6 +72,21 @@ On December 16, `Tools/TestLocalBuild.ps1` checked seven compiler commands. The 
 
 The next fresh Windows package (`20261217-001039`, 1.0.7) passed the same audit for both build stages. The editor executed 139 build actions and the nested Shipping compile executed 147, with neither log emitting the earlier UBA listener line.
 
+## Studio107 local client
+
+Windows Shipping 1.0.7 (`20261217-001039`) verified all 40 files in two independent installs. The table shows the completed runs for the current client. The first attempt at the example test stopped because the automation could not send the Right arrow. The harness now supports that key. The successful run used the same game executable.
+
+| Check | Result | Run |
+| --- | --- | --- |
+| Headless, 15 seconds | No listeners or UDP bindings in 32 samples | 20261217-001842-23868 |
+| Offscreen, 15 seconds | No listeners or UDP bindings in 29 samples | 20261217-002059-52164 |
+| Solo | 44 samples, 47 events and first rival score at 1,822 ms | 20261217-002027-52164 |
+| Profile and restart | 140 samples. High contrast persisted, bindings and motion restored | 20261217-002116-52164 |
+| Example from ZIP | 78 samples. Approval, exact install, match, removal and source checks passed | 20261217-001937-42772 |
+| Player-hosted loopback | 185 samples, 170 events. A guest left while four bots continued playing. The host closed and both clients quit normally | 20261217-002234-52136 |
+
+None of the six reports recorded a matching firewall event. For the dedicated host see [packaged multiplayer results](ShippingMatrix.md#studio107).
+
 ## Rhythm106 local client
 
 The 1.0.6 ZIP (`20261216-230444`) contains 40 files. Both installations matched all checksums. ZIP size is 525,887,635 bytes.
