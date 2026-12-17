@@ -11,6 +11,7 @@ param(
     [switch]$CircuitFix,
     [switch]$FallRooms,
     [switch]$SaltSix,
+    [switch]$RelayFour,
     [switch]$ListPackages,
     [switch]$RestoreTemplate,
     [string]$RestoreCourierFrom
@@ -26,7 +27,8 @@ $versions=[ordered]@{
     CircuitFix='Circuit.csv'
     FallRooms='Sleeves.csv'
     SaltSix='SaltSix.csv'
-    Current='RelayFour.csv'
+    RelayFour='RelayFour.csv'
+    Current='Finishes.csv'
 }
 $historical=@(foreach($version in $versions.Keys){if($PSBoundParameters[$version]){$version}})
 if($historical.Count -gt 1){throw 'Choose one historical art inventory'}
@@ -35,6 +37,7 @@ $ledger=@(foreach($version in $versions.Keys){
     if($version -in $historical){break}
 })
 $families=[ordered]@{
+    Finishes='^Pickups/Aegis/[MT]_MA_'
     Relay='^Pickups/Relay/'
     Circuit='^Pickups/Circuit/'
     EpicTemplate='^Characters/Mannequins/'

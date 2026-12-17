@@ -313,6 +313,30 @@ static UStaticMesh* CollectorMesh(const ArenaCatalog::FRow& Entry,const TCHAR* C
     return Mesh;
 }
 
+// Override only the four neutral surfaces. Each collector's authored Signal
+// and Ion slots still own team colors and the live charge cue respectively.
+static void FinishShell(UStaticMeshComponent* Shell)
+{
+    struct FFinish {
+        FName Slot;
+        const TCHAR* Path;
+        TWeakObjectPtr<UMaterialInterface> Cached;
+    };
+    static FFinish Finishes[]={
+        {TEXT("Carbon"),TEXT("/Game/Pickups/Aegis/M_MA_Carbon"),{}},
+        {TEXT("Enamel"),TEXT("/Game/Pickups/Aegis/M_MA_Enamel"),{}},
+        {TEXT("Titanium"),TEXT("/Game/Pickups/Aegis/M_MA_Titanium"),{}},
+        {TEXT("Obsidian"),TEXT("/Game/Pickups/Aegis/M_MA_Obsidian"),{}}
+    };
+    for(auto& Finish:Finishes){
+        const int32 Index=Shell->GetMaterialIndex(Finish.Slot);
+        if(Index==INDEX_NONE) continue;
+        if(!Finish.Cached.IsValid() && FPackageName::DoesPackageExist(Finish.Path))
+            Finish.Cached=LoadObject<UMaterialInterface>(nullptr,Finish.Path);
+        if(auto* Surface=Finish.Cached.Get()) Shell->SetMaterial(Index,Surface);
+    }
+}
+
 UStaticMeshComponent* CreateDrop(AArenaState* State,const ArenaCatalog::FRow& Entry,FVector Location)
 {
     auto* Mesh=CollectorMesh(Entry,TEXT("drop"));
@@ -325,6 +349,7 @@ UStaticMeshComponent* CreateDrop(AArenaState* State,const ArenaCatalog::FRow& En
     Model->SetWorldLocation(Location);
     if(Mesh){
         Model->SetStaticMesh(Mesh);
+        FinishShell(Model);
         Model->SetWorldScale3D(FVector(1.75));
     }else{
         Model->ComponentTags.Add(TEXT("ArenaCollectorFallback"));
@@ -348,6 +373,7 @@ void MountCollector(UProceduralMeshComponent* Root,UStaticMesh* Mesh,bool Carrie
     Shell->ComponentTags.Add(TEXT("ArenaCollector"));
     Shell->SetupAttachment(Root);
     Shell->SetStaticMesh(Mesh);
+    FinishShell(Shell);
     Shell->SetCollisionEnabled(ECollisionEnabled::NoCollision);
     Shell->SetGenerateOverlapEvents(false);
     Shell->SetCanEverAffectNavigation(false);
@@ -517,6 +543,7 @@ struct FArenaViewModel
         UStaticMesh* Mesh=ArenaView::CollectorMesh(Entry,TEXT("camera"));
         Collector->SetStaticMesh(Mesh);
         if(Mesh){
+            ArenaView::FinishShell(Collector.Get());
             const int32 IonIndex=Collector->GetMaterialIndex(TEXT("Ion"));
             if(IonIndex!=INDEX_NONE) Trim=Collector->CreateDynamicMaterialInstance(IonIndex);
             if(!Trim.IsValid()){
