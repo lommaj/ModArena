@@ -223,4 +223,180 @@ private:
     bool Rebounded=false;
     FVector Forward=FVector::ZeroVector,Side=FVector::ZeroVector;
 };
+
+enum class ETriggerEvent : uint8
+{
+    None = 0,
+    PrimaryFire,
+    SecondaryFire,
+    ChargeVolleyRelease,
+    ScopeToggle,
+    Cancelled
+};
+
+struct FTriggerOutput
+{
+    ETriggerEvent Event = ETriggerEvent::None;
+    uint8 Slot = Count;
+    bool bAlternate = false;
+    bool bTightVolley = false;
+    bool bScoped = false;
+    int32 ProjectileCount = 0;
+};
+
+/**
+ * Authoritative primary/secondary trigger state machine for Unreal Shooter (Circuit).
+ * Handles tap, hold, release, simultaneous buttons, multi-rocket charge loading (1..6),
+ * zero-ammo scope toggle, depleted-ammo guards, mid-charge weapon swaps, and respawn reset.
+ */
+struct FTriggerState
+{
+    static constexpr int32 MaxRocketLoad = 6;
+    static constexpr float RocketLoadIntervalSec = 0.45f;
+
+    uint8 ActiveSlot = Duet;
+    bool bPrimaryDown = false;
+    bool bSecondaryDown = false;
+    bool bScoped = false;
+    bool bTightVolley = false;
+    int32 LoadedCount = 0;
+    float ChargeSec = 0.f;
+    int64 NextReadyMS = 0;
+
+    void Reset(uint8 NewSlot = Duet)
+    {
+        ActiveSlot = NewSlot < Count ? NewSlot : uint8(Duet);
+        bPrimaryDown = false;
+        bSecondaryDown = false;
+        bScoped = false;
+        bTightVolley = false;
+        LoadedCount = 0;
+        ChargeSec = 0.f;
+        NextReadyMS = 0;
+    }
+
+    FTriggerOutput Step(uint8 Slot, bool bPrimary, bool bSecondary, uint8& Charge, int64 NowMS, float Dt, bool bUseScopeAlt = false)
+    {
+        FTriggerOutput Out;
+        Out.Slot = Slot;
+        if (Slot >= Count)
+        {
+            Reset(Duet);
+            return Out;
+        }
+
+        // Switching weapons mid-charge or mid-scope cleanly cancels without spending extra ammo.
+        if (Slot != ActiveSlot)
+        {
+            const bool bHadState = (LoadedCount > 0 || bScoped || ChargeSec > 0.f);
+            ActiveSlot = Slot;
+            LoadedCount = 0;
+            ChargeSec = 0.f;
+            bScoped = false;
+            bTightVolley = false;
+            bPrimaryDown = bPrimary;
+            bSecondaryDown = bSecondary;
+            if (bHadState)
+            {
+                Out.Event = ETriggerEvent::Cancelled;
+            }
+            return Out;
+        }
+
+        const bool bPrimaryJustPressed   = bPrimary && !bPrimaryDown;
+        const bool bPrimaryJustReleased  = !bPrimary && bPrimaryDown;
+        const bool bSecondaryJustPressed = bSecondary && !bSecondaryDown;
+
+        // Sniper (Needle) zero-ammo toggle scope when bUseScopeAlt is enabled.
+        if (Slot == Needle && bUseScopeAlt && bSecondaryJustPressed)
+        {
+            bScoped = !bScoped;
+            bPrimaryDown = bPrimary;
+            bSecondaryDown = bSecondary;
+            Out.Event = ETriggerEvent::ScopeToggle;
+            Out.bScoped = bScoped;
+            return Out;
+        }
+
+        // Rocket Launcher (Wisp) multi-rocket charge load (1..6) on hold, release to fire salvo,
+        // and simultaneous Secondary toggles tight spiral volley.
+        if (Slot == Wisp && (bPrimary || LoadedCount > 0))
+        {
+            if (bPrimary && bSecondary)
+            {
+                bTightVolley = true;
+            }
+            if (bPrimaryJustPressed && LoadedCount == 0 && NowMS >= NextReadyMS && Charge >= 1)
+            {
+                LoadedCount = 1;
+                ChargeSec = 0.f;
+            }
+            else if (bPrimary && LoadedCount > 0 && LoadedCount < MaxRocketLoad && Charge > LoadedCount)
+            {
+                ChargeSec += FMath::Max(0.f, Dt);
+                while (ChargeSec >= RocketLoadIntervalSec && LoadedCount < MaxRocketLoad && Charge > LoadedCount)
+                {
+                    ChargeSec -= RocketLoadIntervalSec;
+                    ++LoadedCount;
+                }
+            }
+
+            if (LoadedCount > 0 && (bPrimaryJustReleased || LoadedCount >= MaxRocketLoad || LoadedCount >= Charge))
+            {
+                if (NowMS >= NextReadyMS && Charge >= LoadedCount)
+                {
+                    const int32 Fired = LoadedCount;
+                    Charge -= uint8(Fired);
+                    NextReadyMS = NowMS + Rule(Wisp, bTightVolley).DelayMS;
+                    Out.Event = ETriggerEvent::ChargeVolleyRelease;
+                    Out.bAlternate = bTightVolley;
+                    Out.bTightVolley = bTightVolley;
+                    Out.ProjectileCount = Fired;
+                    LoadedCount = 0;
+                    ChargeSec = 0.f;
+                    bTightVolley = false;
+                    bPrimaryDown = bPrimary;
+                    bSecondaryDown = bSecondary;
+                    return Out;
+                }
+            }
+            bPrimaryDown = bPrimary;
+            bSecondaryDown = bSecondary;
+            Out.bScoped = bScoped;
+            return Out;
+        }
+
+        // Standard primary / alternate-only / simultaneous button resolution with server cadence & ammo bounds.
+        if (bSecondary && !(Slot == Needle && bUseScopeAlt))
+        {
+            if (Spend(Slot, true, Charge, NowMS, NextReadyMS))
+            {
+                Out.Event = ETriggerEvent::SecondaryFire;
+                Out.bAlternate = true;
+                Out.ProjectileCount = Rule(Slot, true).Count;
+            }
+            else if (bPrimary && Spend(Slot, false, Charge, NowMS, NextReadyMS))
+            {
+                // Final single charge falls back cleanly to primary when simultaneous buttons held.
+                Out.Event = ETriggerEvent::PrimaryFire;
+                Out.bAlternate = false;
+                Out.ProjectileCount = Rule(Slot, false).Count;
+            }
+        }
+        else if (bPrimary)
+        {
+            if (Spend(Slot, false, Charge, NowMS, NextReadyMS))
+            {
+                Out.Event = ETriggerEvent::PrimaryFire;
+                Out.bAlternate = false;
+                Out.bScoped = bScoped;
+                Out.ProjectileCount = Rule(Slot, false).Count;
+            }
+        }
+
+        bPrimaryDown = bPrimary;
+        bSecondaryDown = bSecondary;
+        return Out;
+    }
+};
 }

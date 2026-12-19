@@ -151,4 +151,89 @@ bool FCircuitPlayTest::RunTest(const FString& Parameters)
         FMath::IsNearlyEqual(A.Velocity.Size(),double(Rule(Wisp).Speed),.001));
     return !HasAnyErrors();
 }
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+    FCircuitSecondaryTriggersTest,
+    "ModArena.Circuit.SecondaryTriggers",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext | EAutomationTestFlags::ProductFilter)
+
+bool FCircuitSecondaryTriggersTest::RunTest(const FString&)
+{
+    using namespace CircuitPlay;
+    FTriggerState Trig;
+
+    // 1. Wisp Rocket Launcher: tap fires 1, hold loads 3, release fires 3, simultaneous secondary produces tight volley!
+    Trig.Reset(Wisp);
+    uint8 Charge = 12;
+    auto Out = Trig.Step(Wisp, true, false, Charge, 0, 0.016f);
+    TestEqual(TEXT("Initial press loads 1 rocket"), Trig.LoadedCount, 1);
+    TestEqual(TEXT("Charge not spent while loading"), int32(Charge), 12);
+    // Tap release -> fires 1 rocket
+    Out = Trig.Step(Wisp, false, false, Charge, 50, 0.05f);
+    TestEqual(TEXT("Tap release emits ChargeVolleyRelease"), Out.Event, ETriggerEvent::ChargeVolleyRelease);
+    TestEqual(TEXT("Tap fires 1 rocket"), Out.ProjectileCount, 1);
+    TestFalse(TEXT("Tap volley is spread (not tight)"), Out.bTightVolley);
+    TestEqual(TEXT("1 charge consumed"), int32(Charge), 11);
+
+    // Hold + simultaneous secondary loads 3 tight rockets and releases cleanly
+    const int64 AfterCooldown = Trig.NextReadyMS;
+    Trig.Step(Wisp, true, false, Charge, AfterCooldown, 0.016f);
+    Trig.Step(Wisp, true, true, Charge, AfterCooldown + 460, 0.46f);
+    Trig.Step(Wisp, true, false, Charge, AfterCooldown + 920, 0.46f);
+    TestEqual(TEXT("Loaded 3 rockets during hold"), Trig.LoadedCount, 3);
+    Out = Trig.Step(Wisp, false, false, Charge, AfterCooldown + 950, 0.03f);
+    TestEqual(TEXT("Release fires 3-rocket tight volley"), Out.ProjectileCount, 3);
+    TestTrue(TEXT("Simultaneous secondary latched tight volley"), Out.bTightVolley);
+    TestEqual(TEXT("3 charges spent (11 -> 8)"), int32(Charge), 8);
+
+    // 2. Cap at MaxRocketLoad (6) even with 8 ammo
+    const int64 T2 = Trig.NextReadyMS;
+    Trig.Step(Wisp, true, false, Charge, T2, 0.016f);
+    Out = Trig.Step(Wisp, true, false, Charge, T2 + 3000, 3.0f);
+    TestEqual(TEXT("Auto-releases at max 6 rockets"), Out.Event, ETriggerEvent::ChargeVolleyRelease);
+    TestEqual(TEXT("Max volley count is 6"), Out.ProjectileCount, 6);
+    TestEqual(TEXT("6 charges spent (8 -> 2)"), int32(Charge), 2);
+
+    // 3. Switch weapon mid-charge cancels cleanly with 0 ammo spent!
+    const int64 T3 = Trig.NextReadyMS;
+    Trig.Step(Wisp, true, false, Charge, T3, 0.016f);
+    TestEqual(TEXT("Loaded 1 rocket before swap"), Trig.LoadedCount, 1);
+    Out = Trig.Step(Nexus, true, false, Charge, T3 + 100, 0.1f);
+    TestEqual(TEXT("Switching mid-charge cancels cleanly"), Out.Event, ETriggerEvent::Cancelled);
+    TestEqual(TEXT("Cancel spends 0 ammo"), int32(Charge), 2);
+    TestEqual(TEXT("LoadedCount cleared"), Trig.LoadedCount, 0);
+
+    // 4. Sniper (Needle) zero-ammo toggle scope + scoped primary shot + swap/respawn clears scope.
+    Trig.Reset(Needle);
+    uint8 SniperCharge = 5;
+    Out = Trig.Step(Needle, false, true, SniperCharge, 0, 0.016f, true);
+    TestEqual(TEXT("Needle secondary toggles scope ON"), Out.Event, ETriggerEvent::ScopeToggle);
+    TestTrue(TEXT("Scope active"), Out.bScoped && Trig.bScoped);
+    TestEqual(TEXT("Scope spends 0 ammo"), int32(SniperCharge), 5);
+    Out = Trig.Step(Needle, true, false, SniperCharge, 100, 0.1f, true);
+    TestEqual(TEXT("Scoped primary fires 1 shot"), Out.Event, ETriggerEvent::PrimaryFire);
+    TestTrue(TEXT("Scoped flag preserved on shot"), Out.bScoped);
+    TestEqual(TEXT("Primary spends 1 charge (5 -> 4)"), int32(SniperCharge), 4);
+    Trig.Reset(Duet); // Respawn
+    TestFalse(TEXT("Respawn resets scope"), Trig.bScoped);
+
+    // 5. Alternate-only input + final-charge fallback + depleted ammo refusal.
+    Trig.Reset(Vault);
+    uint8 VaultCharge = 3;
+    Out = Trig.Step(Vault, false, true, VaultCharge, 0, 0.016f);
+    TestEqual(TEXT("Alternate-only fires bouncing Vault grenade"), Out.Event, ETriggerEvent::SecondaryFire);
+    TestTrue(TEXT("Alternate flag set"), Out.bAlternate);
+    TestEqual(TEXT("Alternate spends 2 charges (3 -> 1)"), int32(VaultCharge), 1);
+    // Final 1 charge with simultaneous buttons falls back to primary cleanly!
+    Out = Trig.Step(Vault, true, true, VaultCharge, Trig.NextReadyMS, 0.016f);
+    TestEqual(TEXT("Final 1 charge falls back to primary"), Out.Event, ETriggerEvent::PrimaryFire);
+    TestFalse(TEXT("Fallback is primary (not alternate)"), Out.bAlternate);
+    TestEqual(TEXT("Depleted to 0 charges"), int32(VaultCharge), 0);
+    // Depleted ammo refuses further shots
+    Out = Trig.Step(Vault, true, false, VaultCharge, Trig.NextReadyMS, 0.016f);
+    TestEqual(TEXT("Depleted weapon emits None"), Out.Event, ETriggerEvent::None);
+    TestEqual(TEXT("Zero projectiles spawned when empty"), Out.ProjectileCount, 0);
+
+    return !HasAnyErrors();
+}
 #endif
