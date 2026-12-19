@@ -1,4 +1,5 @@
 #include "ArenaMode.h"
+#include "ArenaProjectileArt.h"
 #include "ArenaLagComp.h"
 #include "ArenaCatalog.h"
 #include "ArenaGear.h"
@@ -414,23 +415,30 @@ void AArenaState::SyncRemoteOrbs(int32 ExpectedCount)
 {
     if(!Ready || HasAuthority()) return;
     const int32 Target=ExpectedCount>=0?FMath::Min(ExpectedCount,OrbPositions.Num()):OrbPositions.Num();
-    while(RemoteOrbs.Num()>Target) RemoteOrbs.Pop()->DestroyComponent();
+    while(RemoteOrbs.Num()>Target) ArenaProjectileArt::Retire(RemoteOrbs.Pop());
     if(ExpectedCount>=0) return;
     const double Now=GetServerWorldTimeSeconds();
+    const bool bCircuit=ArenaCatalog::IsCircuit(this);
     for(int32 i=0;i<OrbPositions.Num();++i){
         auto& View=OrbPositions[i];
         const FVector Pos=View.PredictAt(Now);
         View.Location=Pos;
-        const FLinearColor Color=ArenaCatalog::IsCircuit(this) && View.Kind<ArenaCatalog::Size?
+        const FLinearColor Color=bCircuit && View.Kind<ArenaCatalog::Size?
             ArenaCatalog::Circuit[View.Kind].Tint:View.Kind>0 && View.Kind<ArenaCatalog::Size?
             ArenaCatalog::Base[View.Kind].Tint:FLinearColor(1,.095f,.01f);
         if(!RemoteOrbs.IsValidIndex(i)){
             auto* Orb=Panel(Pos,FVector(24),Color,12,false);
             Orb->SetStaticMesh(Sphere);
+            if(View.Kind>0 || bCircuit) ArenaProjectileArt::Dress(Orb,this,View.Kind,bCircuit,View.Field);
             RemoteOrbs.Add(Orb);
         }
-        RemoteOrbs[i]->SetWorldLocation(Pos);
-        RemoteOrbs[i]->SetWorldScale3D(FVector(View.Field?.75:View.Kind==8?.36:.24));
+        if(View.Kind>0 || bCircuit){
+            float DummyTrail=1.f;
+            ArenaProjectileArt::Update(RemoteOrbs[i],this,Pos,FVector(View.Velocity),View.Kind,bCircuit,View.Field,DummyTrail,0.f);
+        }else{
+            RemoteOrbs[i]->SetWorldLocation(Pos);
+            RemoteOrbs[i]->SetWorldScale3D(FVector(View.Field?.75:.24));
+        }
         RemoteOrbs[i]->SetVectorParameterValueOnMaterials(TEXT("Tint"),FVector(Color.R,Color.G,Color.B));
     }
     bOrbsDirty=false;
@@ -443,11 +451,21 @@ void AArenaState::TickRemoteOrbs()
     if(OrbPositions.IsEmpty()) return;
     if(RemoteOrbs.Num()!=OrbPositions.Num()) SyncRemoteOrbs();
     const double Now=GetServerWorldTimeSeconds();
+    const bool bCircuit=ArenaCatalog::IsCircuit(this);
+    const float Dt=GetWorld()?GetWorld()->GetDeltaSeconds():0.016f;
+    static TMap<uint32,float> RemoteTrailTimers;
     for(int32 i=0;i<OrbPositions.Num() && i<RemoteOrbs.Num();++i){
         auto& View=OrbPositions[i];
         const FVector Pos=View.PredictAt(Now);
         View.Location=Pos;
-        if(auto* Orb=RemoteOrbs[i].Get()) Orb->SetWorldLocation(Pos);
+        if(auto* Orb=RemoteOrbs[i].Get()){
+            if(View.Kind>0 || bCircuit){
+                float& Timer=RemoteTrailTimers.FindOrAdd(View.Id);
+                ArenaProjectileArt::Update(Orb,this,Pos,FVector(View.Velocity),View.Kind,bCircuit,View.Field,Timer,Dt);
+            }else{
+                Orb->SetWorldLocation(Pos);
+            }
+        }
     }
 }
 

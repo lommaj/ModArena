@@ -1,6 +1,7 @@
 #include "ArenaMode.h"
 #include "ArenaGear.h"
 #include "ArenaCatalog.h"
+#include "ArenaProjectileArt.h"
 #include "Conversion/CircuitPlay.h"
 #include "GoreLab.h"
 #include "Components/SkeletalMeshComponent.h"
@@ -31,14 +32,15 @@ struct FCircuitOrb
     TWeakObjectPtr<UArenaGear> Gear;
     uint32 Life=0;
     uint32 NetId=0;
+    float TrailTimer=0.f;
     TWeakObjectPtr<UStaticMeshComponent> Visual;
 
     void Retire()
     {
-        if(auto* Shape=Visual.Get()) Shape->DestroyComponent();
+        if(auto* Shape=Visual.Get()) ArenaProjectileArt::Retire(Shape);
         Visual.Reset();
     }
-    void Present(AArenaMode& Mode)
+    void Present(AArenaMode& Mode,float Dt)
     {
         if(Mode.GetNetMode()==NM_DedicatedServer) return;
         auto* Shape=Visual.Get();
@@ -47,10 +49,10 @@ struct FCircuitOrb
             Shape=Mode.Panel(Path.At,FVector(Path.Kind==CircuitPlay::Crown?36.:24.),Tint,11,false);
             if(!Shape) return;
             Shape->SetStaticMesh(Mode.Match->Sphere);
+            ArenaProjectileArt::Dress(Shape,Mode.Match,Path.Kind,true,Path.Field);
             Visual=Shape;
         }
-        Shape->SetWorldLocation(Path.At);
-        if(Path.Field) Shape->SetWorldScale3D(FVector(.75));
+        ArenaProjectileArt::Update(Shape,Mode.Match,Path.At,Path.Velocity,Path.Kind,true,Path.Field,TrailTimer,Dt);
     }
 };
 
@@ -68,6 +70,7 @@ struct FMoving
     int32 CustomMaxBounces=-1;
     float CustomGravity=-1.f;
     float CustomSplash=-1.f;
+    float TrailTimer=0.f;
     int32 CustomDamage=0;
     uint8 Kind=Pulse;
     bool Heavy=false;
@@ -347,7 +350,11 @@ bool AArenaMode::PlayCore(ACharacter* Who,uint8 Core,bool Heavy,FVector Start,FV
                 if(GetNetMode()!=NM_DedicatedServer){
                     const FLinearColor Tint=ArenaCatalog::Base[FMath::Clamp<int32>(Core,0,Eclipse)].Tint;
                     auto* Shape=Panel(Start,FVector(26.),Tint,11,false);
-                    if(Shape){Shape->SetStaticMesh(Match->Sphere); Orb.Visual=Shape;}
+                    if(Shape){
+                        Shape->SetStaticMesh(Match->Sphere);
+                        ArenaProjectileArt::Dress(Shape,Match,Core,false,false);
+                        Orb.Visual=Shape;
+                    }
                 }
                 if(Hero) Hero->Feedback(Heavy?5:4);
                 return true;}
@@ -398,7 +405,11 @@ bool AArenaMode::PlayCore(ACharacter* Who,uint8 Core,bool Heavy,FVector Start,FV
         if(GetNetMode()!=NM_DedicatedServer){
             const FLinearColor Tint=ArenaCatalog::Base[Core].Tint;
             auto* Shape=Panel(Start,FVector(Core==Eclipse?36.:24.),Tint,11,false);
-            if(Shape){Shape->SetStaticMesh(Match->Sphere); Orb.Visual=Shape;}
+            if(Shape){
+                Shape->SetStaticMesh(Match->Sphere);
+                ArenaProjectileArt::Dress(Shape,Match,Core,false,false);
+                Orb.Visual=Shape;
+            }
         }
         if(Hero) Hero->Feedback(Heavy?5:4);
         break;}
@@ -476,10 +487,10 @@ void AArenaMode::TickCores(float Dt)
             }
         }
         if(Done || Match->Winner>=0){
-            if(auto* Shape=Orb.Visual.Get()) Shape->DestroyComponent();
+            if(auto* Shape=Orb.Visual.Get()) ArenaProjectileArt::Retire(Shape);
             Sim.Moving.RemoveAtSwap(I);
         }else if(auto* Shape=Orb.Visual.Get()){
-            Shape->SetWorldLocation(Orb.At);
+            ArenaProjectileArt::Update(Shape,Match,Orb.At,Orb.Velocity,Orb.Kind,false,Orb.Field,Orb.TrailTimer,Dt);
         }
     }
     // A Nexus line may have consumed the last orb between fixed ticks.
@@ -584,7 +595,7 @@ void AArenaMode::TickCores(float Dt)
         for(int32 I=Sim.Circuit.Num()-1;I>=0;--I){
             auto& Orb=Sim.Circuit[I];
             if(Active(Orb)){
-                Orb.Present(*this);
+                Orb.Present(*this,Dt);
             }else{
                 Orb.Retire();
                 Sim.Circuit.RemoveAtSwap(I);

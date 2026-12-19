@@ -246,6 +246,18 @@ void UArenaGearPool::ShowPulses_Implementation(const TArray<FArenaPulseEvent>& E
     for(const auto& E:Events) ShowPulse(E.From,E.End,E.Normal,E.Style,E.Burst);
 }
 
+void UArenaGearPool::EmitProjectileTrail(FVector At,FVector BackwardDir,FLinearColor Tint,float Scale)
+{
+    auto* State=Cast<AArenaState>(GetOwner());
+    if(!State || State->GetNetMode()==NM_DedicatedServer || !FApp::CanEverRender()) return;
+    const auto* PC=GetWorld()?GetWorld()->GetFirstPlayerController():nullptr;
+    const auto* Viewer=PC?Cast<AArenaRunner>(PC->GetPawn()):nullptr;
+    const bool Reduced=Viewer && (Viewer->bReduced || Viewer->EffectsPreset==0);
+    if(Reduced) return;
+    if(!NiagaraFX) NiagaraFX=MakeShared<FArenaNiagaraPool>();
+    NiagaraFX->SpawnTrail(State,At,BackwardDir,Tint,Scale,Reduced);
+}
+
 void UArenaGearPool::ShowPulse(FVector From,FVector End,FVector Normal,uint8 Style,bool Burst)
 {
     auto* State=Cast<AArenaState>(GetOwner());
@@ -342,7 +354,7 @@ void UArenaGearPool::ShowPulse(FVector From,FVector End,FVector Normal,uint8 Sty
     if(N.IsNearlyZero()) return;
     if(bNiagaraLive){
         if(Burst || Type==EPath::Field){
-            NiagaraFX->SpawnBlast(State,FVector(End)+N*4.,Tint,Burst?1.25f:1.f,Reduced);
+            NiagaraFX->SpawnBlast(State,FVector(End)+N*4.,Tint,Burst?1.35f:1.1f,Reduced,N);
         }else{
             const FLinearColor SparkColor=Ordinary?FLinearColor(1.f,.76f,.32f):Tint;
             NiagaraFX->SpawnImpact(State,FVector(End),N,SparkColor,Fan?.8f:1.f,Reduced);

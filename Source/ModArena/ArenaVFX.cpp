@@ -1,6 +1,9 @@
 #include "ArenaVFX.h"
 #include "Core/ArenaLog.h"
 #include "Core/ArenaGameState.h"
+#include "Components/PointLightComponent.h"
+#include "Components/StaticMeshComponent.h"
+#include "Materials/MaterialInstanceDynamic.h"
 #include "NiagaraComponent.h"
 #include "NiagaraSystem.h"
 #include "Engine/World.h"
@@ -102,10 +105,18 @@ void FArenaNiagaraPool::SpawnImpact(AArenaState* State, const FVector& At, const
 }
 
 void FArenaNiagaraPool::SpawnBlast(AArenaState* State, const FVector& At, const FLinearColor& Tint,
-                                   float Scale, bool Reduced)
+                                   float Scale, bool Reduced, const FVector& SurfaceNormal)
 {
     const float S = Scale * (Reduced ? 0.50f : 1.0f);
-    Emit(State, EKind::Blast, At, FRotator::ZeroRotator, Tint, S * 0.72f, Reduced ? 0.20f : 0.36f);
+    Emit(State, EKind::Blast, At, FRotator::ZeroRotator, Tint, S * 1.02f, Reduced ? 0.22f : 0.42f);
+    if (!Reduced)
+    {
+        EmitBlastLight(State, At, Tint, Scale);
+        if (!SurfaceNormal.IsNearlyZero())
+        {
+            EmitScorch(State, At, SurfaceNormal, Scale);
+        }
+    }
 }
 
 void FArenaNiagaraPool::SpawnTracer(AArenaState* State, const FVector& Start, const FVector& End,
@@ -116,22 +127,130 @@ void FArenaNiagaraPool::SpawnTracer(AArenaState* State, const FVector& Start, co
     Emit(State, EKind::Tracer, Start, Dir.Rotation(), Tint, S * 0.20f, Reduced ? 0.08f : 0.13f);
 }
 
+void FArenaNiagaraPool::SpawnTrail(AArenaState* State, const FVector& At, const FVector& BackwardDir,
+                                   const FLinearColor& Tint, float Scale, bool Reduced)
+{
+    if (Reduced) return;
+    const FRotator Rot = BackwardDir.IsNearlyZero() ? FRotator::ZeroRotator : BackwardDir.Rotation();
+    Emit(State, EKind::Impact, At, Rot, Tint, Scale * 0.22f, 0.20f);
+}
+
+void FArenaNiagaraPool::EmitBlastLight(AArenaState* State, const FVector& At, const FLinearColor& Tint, float Scale)
+{
+    if (!IsValid(State) || State->GetNetMode() == NM_DedicatedServer) return;
+    int32 Index = Lights.IndexOfByPredicate([](const FBlastLight& L) { return L.Age >= L.Duration; });
+    if (Index == INDEX_NONE)
+    {
+        if (Lights.Num() < LightLimit) Index = Lights.AddDefaulted();
+        else { Index = LightCursor; LightCursor = (LightCursor + 1) % LightLimit; }
+    }
+    FBlastLight& Slot = Lights[Index];
+    if (!Slot.Light.IsValid())
+    {
+        auto* Light = NewObject<UPointLightComponent>(State);
+        Light->SetMobility(EComponentMobility::Movable);
+        Light->SetCastShadows(false);
+        Light->SetIntensityUnits(ELightUnits::Candelas);
+        Light->RegisterComponent();
+        Slot.Light = Light;
+    }
+    UPointLightComponent* Light = Slot.Light.Get();
+    const FLinearColor FlashColor = FMath::Lerp(Tint, FLinearColor(1.f, 0.62f, 0.22f), 0.55f);
+    Slot.PeakIntensity = 75.f * FMath::Clamp(Scale, 0.6f, 2.0f);
+    Slot.Duration = 0.28f;
+    Slot.Age = 0.f;
+    Light->SetWorldLocation(At);
+    Light->SetLightColor(FlashColor.ToFColor(true));
+    Light->SetAttenuationRadius(950.f * FMath::Clamp(Scale, 0.7f, 1.8f));
+    Light->SetIntensity(Slot.PeakIntensity);
+    Light->SetVisibility(true);
+}
+
+void FArenaNiagaraPool::EmitScorch(AArenaState* State, const FVector& At, const FVector& Normal, float Scale)
+{
+    if (!IsValid(State) || State->GetNetMode() == NM_DedicatedServer || !State->Sphere || !State->Alloy) return;
+    const FVector N = Normal.GetSafeNormal();
+    if (N.IsNearlyZero()) return;
+    int32 Index = Scorches.IndexOfByPredicate([](const FScorch& Sc) { return Sc.Age >= Sc.Duration; });
+    if (Index == INDEX_NONE)
+    {
+        if (Scorches.Num() < ScorchLimit) Index = Scorches.AddDefaulted();
+        else { Index = ScorchCursor; ScorchCursor = (ScorchCursor + 1) % ScorchLimit; }
+    }
+    FScorch& Slot = Scorches[Index];
+    if (!Slot.Disc.IsValid())
+    {
+        auto* Disc = NewObject<UStaticMeshComponent>(State);
+        Disc->SetStaticMesh(State->Sphere);
+        Disc->SetMobility(EComponentMobility::Movable);
+        Disc->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+        Disc->SetGenerateOverlapEvents(false);
+        Disc->SetCanEverAffectNavigation(false);
+        Disc->SetCastShadow(false);
+        if (auto* Mat = UMaterialInstanceDynamic::Create(State->Alloy, Disc))
+        {
+            Mat->SetVectorParameterValue(TEXT("Tint"), FLinearColor(0.015f, 0.014f, 0.016f));
+            Mat->SetScalarParameterValue(TEXT("Metal"), 0.05f);
+            Mat->SetScalarParameterValue(TEXT("Rough"), 0.96f);
+            Mat->SetScalarParameterValue(TEXT("Glow"), 0.0f);
+            Disc->SetMaterial(0, Mat);
+        }
+        Disc->RegisterComponent();
+        Slot.Disc = Disc;
+    }
+    UStaticMeshComponent* Disc = Slot.Disc.Get();
+    const float Radius = FMath::Clamp(Scale, 0.7f, 1.6f) * 1.15f;
+    // Align local +X along the surface normal and flatten X so it sits flush as a dark charred blast mark.
+    Disc->SetWorldLocationAndRotation(At - N * 1.5, N.Rotation());
+    Disc->SetWorldScale3D(FVector(0.015f, Radius, Radius));
+    Disc->SetVisibility(true);
+    Slot.Age = 0.f;
+    Slot.Duration = 18.f;
+}
+
 void FArenaNiagaraPool::Update(float Dt, bool Stop)
 {
-    if (!Active) return;
-    for (FEntry& Slot : Entries)
+    if (Active)
+    {
+        for (FEntry& Slot : Entries)
+        {
+            if (Slot.Age >= Slot.Duration) continue;
+            Slot.Age = Stop ? Slot.Duration : Slot.Age + Dt;
+            if (Slot.Age >= Slot.Duration || !Slot.Comp.IsValid())
+            {
+                if (UNiagaraComponent* Comp = Slot.Comp.Get())
+                {
+                    Comp->DeactivateImmediate();
+                    Comp->SetVisibility(false);
+                }
+                Slot.Age = Slot.Duration;
+                --Active;
+            }
+        }
+    }
+    for (FBlastLight& Slot : Lights)
     {
         if (Slot.Age >= Slot.Duration) continue;
         Slot.Age = Stop ? Slot.Duration : Slot.Age + Dt;
-        if (Slot.Age >= Slot.Duration || !Slot.Comp.IsValid())
+        if (Slot.Age >= Slot.Duration || !Slot.Light.IsValid())
         {
-            if (UNiagaraComponent* Comp = Slot.Comp.Get())
-            {
-                Comp->DeactivateImmediate();
-                Comp->SetVisibility(false);
-            }
+            if (UPointLightComponent* Light = Slot.Light.Get()) Light->SetVisibility(false);
             Slot.Age = Slot.Duration;
-            --Active;
+        }
+        else
+        {
+            const float Remain = 1.f - (Slot.Age / FMath::Max(0.01f, Slot.Duration));
+            Slot.Light->SetIntensity(Slot.PeakIntensity * Remain * Remain);
+        }
+    }
+    for (FScorch& Slot : Scorches)
+    {
+        if (Slot.Age >= Slot.Duration) continue;
+        Slot.Age = Stop ? Slot.Duration : Slot.Age + Dt;
+        if (Slot.Age >= Slot.Duration || !Slot.Disc.IsValid())
+        {
+            if (UStaticMeshComponent* Disc = Slot.Disc.Get()) Disc->SetVisibility(false);
+            Slot.Age = Slot.Duration;
         }
     }
 }

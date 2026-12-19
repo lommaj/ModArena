@@ -6,6 +6,7 @@
 #include "ArenaGear.h"
 #include "ArenaGripPose.h"
 #include "ArenaOpponent.h"
+#include "ArenaProjectileArt.h"
 #include "ArenaViewModel.h"
 #include "Camera/CameraActor.h"
 #include "Camera/CameraComponent.h"
@@ -49,6 +50,8 @@ static const FShot Shots[] = {
     { TEXT("Menu_04_Switches.png"),   TEXT("arena"), 0, false, true, 2, 0 },
     // Offhand Grapple live 1st-person cable + HUD verification
     { TEXT("FP_Grapple_Active.png"),  TEXT("arena"), 5, false, false, 99, 0 },
+    // Oriented 3D Rocket Warhead in flight + thruster glow + Niagara exhaust trail
+    { TEXT("FP_Rocket_Flight.png"),   TEXT("arena"), 5, false, false, 98, 0 },
     // All 9 Modern Strike (SaltRun) 1st-person weapon + glove holds
     { TEXT("FP_Salt_Spark.png"),      TEXT("salt"),  0, false, false, 0, 0 },
     { TEXT("FP_Salt_Wave.png"),       TEXT("salt"),  1, false, false, 0, 0 },
@@ -82,6 +85,7 @@ class FAuditRunner final : public IAutomationLatentCommand
     TWeakObjectPtr<UProceduralMeshComponent> HeldItem;
     TWeakObjectPtr<UStaticMeshComponent> CustomFPWeapon;
     TWeakObjectPtr<UPoseableMeshComponent> CustomFPGlove;
+    TWeakObjectPtr<UStaticMeshComponent> PreviewRocket;
     FArenaGripBoneCache CustomGloveCache;
     FString OutDir;
     int32 Index = 0;
@@ -111,6 +115,7 @@ class FAuditRunner final : public IAutomationLatentCommand
     {
         if (CustomFPWeapon.IsValid()) { CustomFPWeapon->DestroyComponent(); CustomFPWeapon.Reset(); }
         if (CustomFPGlove.IsValid())  { CustomFPGlove->DestroyComponent();  CustomFPGlove.Reset(); }
+        if (PreviewRocket.IsValid())  { ArenaProjectileArt::Retire(PreviewRocket.Get()); PreviewRocket.Reset(); }
     }
 
     void StageShot(const FShot& S)
@@ -166,7 +171,8 @@ class FAuditRunner final : public IAutomationLatentCommand
             // Render live 1st-person viewmodel using the exact production Body/Collector/SK_Glove_R pipeline.
             PC->SetViewTarget(P);
             const bool bGrappleShot = (S.MenuPage == 99);
-            if (auto* HUD = PC->GetHUD()) HUD->bShowHUD = bGrappleShot;
+            const bool bRocketShot = (S.MenuPage == 98);
+            if (auto* HUD = PC->GetHUD()) HUD->bShowHUD = bGrappleShot || bRocketShot;
             if (bGrappleShot)
             {
                 GS->Rules.Switches |= FArenaRules::OffhandGrapple;
@@ -177,6 +183,17 @@ class FAuditRunner final : public IAutomationLatentCommand
             else
             {
                 GS->Rules.Switches &= ~FArenaRules::OffhandGrapple;
+            }
+            if (bRocketShot)
+            {
+                if (auto* Orb = GS->Panel(FVector(-320, -24, 172), FVector(24), FLinearColor(1.f, .48f, .08f), 11, false))
+                {
+                    Orb->SetStaticMesh(GS->Sphere);
+                    ArenaProjectileArt::Dress(Orb, GS, 5, false, false);
+                    float DummyTrail = 0.f;
+                    ArenaProjectileArt::Update(Orb, GS, FVector(-320, -24, 172), FVector(1400, 320, 90), 5, false, false, DummyTrail, 0.05f);
+                    PreviewRocket = Orb;
+                }
             }
             P->bCleanView = false;
             P->bStableView = true;
@@ -323,8 +340,8 @@ public:
         if (FScreenshotRequest::IsScreenshotRequested()) return false;
 
         const FString Path = OutDir / Shots[Index].FileName;
-        // Include UI (Canvas + Slate) on Menu and Grapple HUD shots!
-        FScreenshotRequest::RequestScreenshot(Path, Shots[Index].bMenu || Shots[Index].MenuPage == 99, false);
+        // Include UI (Canvas + Slate) on Menu and live HUD shots!
+        FScreenshotRequest::RequestScreenshot(Path, Shots[Index].bMenu || Shots[Index].MenuPage >= 98, false);
         ++Index;
         bStaged = false;
         return false;

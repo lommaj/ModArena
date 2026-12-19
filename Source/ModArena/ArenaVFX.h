@@ -4,9 +4,12 @@
 class AArenaState;
 class UNiagaraComponent;
 class UNiagaraSystem;
+class UPointLightComponent;
+class UStaticMeshComponent;
 
 // Bounded per-match pool of Niagara weapon VFX components (muzzle flash,
-// tracer streak, surface-typed impact sparks, and explosive shockwave bursts).
+// tracer streak, surface-typed impact sparks, explosive shockwave bursts,
+// transient blast flash lights, and charred surface scorch marks).
 // Never allocates per shot once warmed, never collides, and never runs on
 // dedicated servers.
 struct MODARENA_API FArenaNiagaraPool
@@ -14,6 +17,8 @@ struct MODARENA_API FArenaNiagaraPool
     enum class EKind : uint8 { Muzzle = 0, Impact = 1, Blast = 2, Tracer = 3, Count = 4 };
 
     static constexpr int32 Limit = 32;
+    static constexpr int32 LightLimit = 8;
+    static constexpr int32 ScorchLimit = 28;
 
     struct FEntry
     {
@@ -23,8 +28,27 @@ struct MODARENA_API FArenaNiagaraPool
         float Duration = 0.f;
     };
 
+    struct FBlastLight
+    {
+        TWeakObjectPtr<UPointLightComponent> Light;
+        float Age = 1.f;
+        float Duration = 0.f;
+        float PeakIntensity = 0.f;
+    };
+
+    struct FScorch
+    {
+        TWeakObjectPtr<UStaticMeshComponent> Disc;
+        float Age = 1.f;
+        float Duration = 0.f;
+    };
+
     TArray<FEntry> Entries;
+    TArray<FBlastLight> Lights;
+    TArray<FScorch> Scorches;
     int32 Cursor = 0;
+    int32 LightCursor = 0;
+    int32 ScorchCursor = 0;
     int32 Active = 0;
 
     bool EnsureAssets();
@@ -32,8 +56,9 @@ struct MODARENA_API FArenaNiagaraPool
 
     void SpawnMuzzle(AArenaState* State, const FVector& At, const FVector& Forward, const FLinearColor& Tint, float Scale, bool Reduced);
     void SpawnImpact(AArenaState* State, const FVector& At, const FVector& Normal, const FLinearColor& Tint, float Scale, bool Reduced);
-    void SpawnBlast(AArenaState* State, const FVector& At, const FLinearColor& Tint, float Scale, bool Reduced);
+    void SpawnBlast(AArenaState* State, const FVector& At, const FLinearColor& Tint, float Scale, bool Reduced, const FVector& SurfaceNormal = FVector::ZeroVector);
     void SpawnTracer(AArenaState* State, const FVector& Start, const FVector& End, const FLinearColor& Tint, float Scale, bool Reduced);
+    void SpawnTrail(AArenaState* State, const FVector& At, const FVector& BackwardDir, const FLinearColor& Tint, float Scale, bool Reduced);
     void Update(float Dt, bool Stop);
 
 private:
@@ -42,4 +67,6 @@ private:
 
     void Emit(AArenaState* State, EKind Kind, const FVector& At, const FRotator& Rot,
               const FLinearColor& Tint, float Scale, float Duration);
+    void EmitBlastLight(AArenaState* State, const FVector& At, const FLinearColor& Tint, float Scale);
+    void EmitScorch(AArenaState* State, const FVector& At, const FVector& Normal, float Scale);
 };
