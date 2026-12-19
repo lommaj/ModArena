@@ -3,6 +3,7 @@
 #include "Core/ArenaRunner.h"
 #include "Core/ArenaSettingsSubsystem.h"
 #include "UI/SArenaFrontOverlay.h"
+#include "EnhancedInputComponent.h"
 #include "Engine/Engine.h"
 #include "Engine/GameInstance.h"
 #include "Engine/GameViewportClient.h"
@@ -16,6 +17,50 @@
 AArenaPlayerController::AArenaPlayerController()
 {
     bAutoManageActiveCameraTarget = true;
+}
+
+void AArenaPlayerController::SetupInputComponent()
+{
+    Super::SetupInputComponent();
+    if (!InputRouter)
+    {
+        InputRouter = NewObject<UArenaInputRouter>(this, TEXT("ArenaInputRouter"));
+        InputRouter->Initialize();
+    }
+    if (UEnhancedInputComponent* EIC = Cast<UEnhancedInputComponent>(InputComponent))
+    {
+        InputRouter->BindToInputComponent(EIC);
+    }
+}
+
+void AArenaPlayerController::SetInputLayer(EArenaInputLayer Layer)
+{
+    if (!InputRouter)
+    {
+        InputRouter = NewObject<UArenaInputRouter>(this, TEXT("ArenaInputRouter"));
+        InputRouter->Initialize();
+    }
+    InputRouter->SetActiveLayer(this, Layer);
+}
+
+void AArenaPlayerController::SyncEnhancedBindings(const FArenaBindings& Bindings)
+{
+    if (!InputRouter)
+    {
+        InputRouter = NewObject<UArenaInputRouter>(this, TEXT("ArenaInputRouter"));
+        InputRouter->Initialize();
+    }
+    InputRouter->RebuildBindings(this, Bindings);
+}
+
+FArenaGameplayInputSample AArenaPlayerController::SampleGameplayInput(const FArenaBindings& Bindings)
+{
+    if (!InputRouter)
+    {
+        InputRouter = NewObject<UArenaInputRouter>(this, TEXT("ArenaInputRouter"));
+        InputRouter->Initialize();
+    }
+    return InputRouter->SampleGameplay(this, Bindings);
 }
 
 void AArenaPlayerController::ApplyUiInputMode(bool bShowUi, bool bFlushPressedKeys)

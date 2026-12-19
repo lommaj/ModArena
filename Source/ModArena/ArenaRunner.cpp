@@ -593,6 +593,7 @@ void AArenaRunner::Tick(float Dt)
     if(GetNetMode()==NM_Client && WatchListing(PC)) return;
     if(bSessionTest){CheckLocalSession(Dt);return;}
     if(bPractice) return;
+    auto* ArenaPC=Cast<AArenaPlayerController>(PC);
     if(State->bFromLobby){
 #if !UE_BUILD_SHIPPING && !UE_SERVER
         static const bool bRoomProof=FParse::Param(FCommandLine::Get(),TEXT("RoomProof"));
@@ -610,11 +611,18 @@ void AArenaRunner::Tick(float Dt)
         if(bDedicatedReplayProof) CheckDedicatedReplay(Dt,State);
 #endif
 #endif
-        if(FrontInput(PC,State)) return;
+        if(FrontInput(PC,State)){
+            if(ArenaPC) ArenaPC->SetInputLayer(EArenaInputLayer::Lobby);
+            return;
+        }
     }
     auto Key=[&](FKey K){return PC->WasInputKeyJustPressed(Bindings.Key(K));};
     if(Key(EKeys::Escape) || Key(EKeys::F10)){ToggleMenu(); return;}
-    if(bMenu){MenuInput(PC); return;}
+    if(bMenu){
+        if(ArenaPC) ArenaPC->SetInputLayer(EArenaInputLayer::Pause);
+        MenuInput(PC);
+        return;
+    }
     SettingsTimer=FMath::Max(0.f,SettingsTimer-Dt);
     if(Key(EKeys::F7)) bCleanView=!bCleanView;
     if(Key(EKeys::F8)) SettingsTimer=SettingsTimer>0?0.f:12.f;
@@ -666,43 +674,65 @@ void AArenaRunner::Tick(float Dt)
         UGameplayStatics::OpenLevel(this,Level,true,TEXT("game=")+Class+Options+(State->bFromLobby?TEXT("?Front=Match"):TEXT("")));
         return;
     }
-    if(State->Winner>=0 || Health<=0 || Frozen) return;
-    if(ConsumePlayInput(PC,State)) return;
+    if(State->Winner>=0 || Health<=0 || Frozen){
+        if(ArenaPC) ArenaPC->SetInputLayer(EArenaInputLayer::Spectator);
+        return;
+    }
+    if(ConsumePlayInput(PC,State)){
+        if(ArenaPC) ArenaPC->SetInputLayer(State->PlaylistRules().IsTacticalPlaylist()?EArenaInputLayer::Shop:EArenaInputLayer::ClassMenu);
+        return;
+    }
     if(Key(EKeys::B) && State->FreeRun && GetNetMode()==NM_Standalone)
         if(auto* Mode=GetWorld()->GetAuthGameMode<AArenaMode>()) Mode->BreakWindow();
-    auto Down=[&](FKey K){return int(PC->IsInputKeyDown(Bindings.Key(K)));};
+    FArenaGameplayInputSample Input;
+    if(ArenaPC){
+        Input=ArenaPC->SampleGameplayInput(Bindings);
+    }else{
+        auto Down=[&](FKey K){return int(PC->IsInputKeyDown(Bindings.Key(K)));};
+        Input.MoveForward=float(Down(EKeys::W)-Down(EKeys::S));
+        Input.MoveRight=float(Down(EKeys::D)-Down(EKeys::A));
+        Input.bJumpPressed=Key(EKeys::SpaceBar);
+        Input.bJumpHeld=Down(EKeys::SpaceBar)!=0;
+        Input.bPrimaryHeld=Down(EKeys::LeftMouseButton)!=0;
+        Input.bSecondaryPressed=Key(EKeys::RightMouseButton);
+        Input.bSecondaryHeld=Down(EKeys::RightMouseButton)!=0;
+        Input.bUtilityPressed=PC->WasInputKeyJustPressed(EKeys::V);
+    }
     const auto Use=ArenaAim::Mode(State);
     const bool Tactical=Use==ArenaAim::EMode::Sights;
     const bool Live=!Tactical || State->Flow.Phase=="Live";
-    const bool Right=Down(EKeys::RightMouseButton)!=0;
+    const bool Right=Input.bSecondaryHeld;
     const float NormalFov=PlayerFov>0?PlayerFov:R.Fov;
     AcceptedLook=Live && PC->GetViewTarget()==this && !PC->bShowMouseCursor;
     const float CurrentFov=AcceptedLook?WeaponFocus.Step(Use,Tactical?ArenaCatalog::Kit(this):0,
-        Right,Key(EKeys::RightMouseButton),Dt,NormalFov,bStableView):NormalFov;
+        Right,Input.bSecondaryPressed,Dt,NormalFov,bStableView):NormalFov;
     Eyes->SetFieldOfView(CurrentFov);
     const float AimScale=LookScale*ArenaAim::FFocus::MouseRatio(CurrentFov,NormalFov);
     float X=0,Y=0;
     PC->GetInputMouseDelta(X,Y);
+    constexpr float GamepadTurnRate=140.f;
+    X+=Input.GamepadLook.X*GamepadTurnRate*Dt;
+    Y+=Input.GamepadLook.Y*GamepadTurnRate*Dt;
     FRotator View=PC->GetControlRotation().GetNormalized();
     View.Yaw+=X*AimScale;
     View.Pitch=FMath::Clamp(View.Pitch+Y*AimScale*(bInvertPitch?-1.f:1.f),-87.,87.);
     PC->SetControlRotation(View);
     FRotator Facing(0,View.Yaw,0);
-    AddMovementInput(Facing.Vector(),Down(EKeys::W)-Down(EKeys::S));
-    AddMovementInput(Facing.RotateVector(FVector::RightVector),Down(EKeys::D)-Down(EKeys::A));
-    ApplyJumpInput(Dt,Key(EKeys::SpaceBar),Down(EKeys::SpaceBar)!=0);
+    AddMovementInput(Facing.Vector(),Input.MoveForward);
+    AddMovementInput(Facing.RotateVector(FVector::RightVector),Input.MoveRight);
+    ApplyJumpInput(Dt,Input.bJumpPressed,Input.bJumpHeld);
     NextPulse-=Dt;
     if(!AcceptedLook) return;
-    const bool Utility=Tactical && ArenaAim::HasUtility(this) && PC->WasInputKeyJustPressed(EKeys::V);
+    const bool Utility=Tactical && ArenaAim::HasUtility(this) && Input.bUtilityPressed;
     const bool Secondary=(Use==ArenaAim::EMode::Alternate && Right) || Utility;
     bool Heavy=Secondary || State->BeamGame();
-    if(!Secondary && !Down(EKeys::LeftMouseButton)) return;
+    if(!Secondary && !Input.bPrimaryHeld) return;
     auto* Gear=FindComponentByClass<UArenaGear>();
     if(bCircuit && Secondary && Gear){
         const auto Selected=Gear->DisplaySlot();
         if(Gear->Charges(Selected)==1 && CircuitPlay::Rule(Selected,true).Cost>1){
             // Leave the final charge available for primary immediately.
-            if(!Down(EKeys::LeftMouseButton)) return;
+            if(!Input.bPrimaryHeld) return;
             Heavy=false;
         }
     }

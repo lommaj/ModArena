@@ -839,6 +839,7 @@ void AArenaRunner::FrontAction(int Row,int Direction)
                 Settings->SaveBindings(Bindings);
             }else Bindings.Save();
         }else Bindings.Save();
+        if(auto* ArenaPC=Cast<AArenaPlayerController>(GetController())) ArenaPC->SyncEnhancedBindings(Bindings);
         [[fallthrough]];
     case Back:
         if(FrontPage==10){

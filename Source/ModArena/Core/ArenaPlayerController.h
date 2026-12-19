@@ -2,6 +2,7 @@
 
 #include "CoreMinimal.h"
 #include "GameFramework/PlayerController.h"
+#include "Core/ArenaEnhancedInput.h"
 #include "ArenaPlayerController.generated.h"
 
 class UArenaSettingsSubsystem;
@@ -24,12 +25,19 @@ public:
     UPROPERTY(Transient, BlueprintReadOnly, Category="UI")
     bool bUiMenuFocused = false;
 
+    UPROPERTY(Transient)
+    TObjectPtr<UArenaInputRouter> InputRouter;
+
     void ApplyUiInputMode(bool bShowUi, bool bFlushPressedKeys = false);
+    void SetInputLayer(EArenaInputLayer Layer);
+    void SyncEnhancedBindings(const FArenaBindings& Bindings);
+    FArenaGameplayInputSample SampleGameplayInput(const FArenaBindings& Bindings);
 
     UArenaSettingsSubsystem* GetSettingsSubsystem() const;
     TSharedPtr<FModBrowser> GetOrCreateModBrowser() const;
 
 protected:
+    virtual void SetupInputComponent() override;
     virtual void OnPossess(APawn* InPawn) override;
     virtual void OnUnPossess() override;
     virtual void AcknowledgePossession(APawn* P) override;
