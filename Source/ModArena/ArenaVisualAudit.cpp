@@ -186,6 +186,13 @@ class FAuditRunner final : public IAutomationLatentCommand
             }
             if (bRocketShot)
             {
+                P->MedalTitle = TEXT("DOUBLE KILL");
+                P->MedalSub = TEXT("2 RAPID FRAGS");
+                P->MedalAccent = 1;
+                P->MedalTime = 2.0f;
+                P->HitMarkerTier = 2;
+                P->HitMarkerTime = 0.5f;
+                P->Confirm = 0.5f;
                 if (auto* Orb = GS->Panel(FVector(-320, -24, 172), FVector(24), FLinearColor(1.f, .48f, .08f), 11, false))
                 {
                     Orb->SetStaticMesh(GS->Sphere);
@@ -194,6 +201,12 @@ class FAuditRunner final : public IAutomationLatentCommand
                     ArenaProjectileArt::Update(Orb, GS, FVector(-320, -24, 172), FVector(1400, 320, 90), 5, false, false, DummyTrail, 0.05f);
                     PreviewRocket = Orb;
                 }
+            }
+            else
+            {
+                P->MedalTime = 0.f;
+                P->HitMarkerTime = 0.f;
+                P->Confirm = 0.f;
             }
             P->bCleanView = false;
             P->bStableView = true;

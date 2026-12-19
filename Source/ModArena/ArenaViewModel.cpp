@@ -835,11 +835,13 @@ ArenaView::FViewPose ArenaView::FViewMotion::Advance(float Dt,double Fit,float Y
     const float Sway=Run*FMath::Sin(Stride);
     const float Bob=Run*FMath::Cos(2*Stride);
     const float Rise=FMath::Square(1-Reveal);
+    const float Kick=FMath::Pow(Pulse,.65f);
+    const float KickBack=-Motion*3.8f*Kick;
     const float Lateral=Motion*(.43f*Sway-.74f*Turn);
-    const float Vertical=Motion*(.19f*Float+.29f*Bob-.82f*Air+.4f*Pulse-1.35f*Hurt);
-    const FVector Place=MountPivot+FVector(0,Lateral,-12.25+Vertical-11*Rise)*Fit;
-    const FRotator Attitude(Aim.Pitch+Motion*Air*1.4,Aim.Yaw+Motion*Turn*2,
-                            Aim.Roll+Motion*(1.4f*Sway+2.2f*Turn+Pulse*2)+Rise*17);
+    const float Vertical=Motion*(.19f*Float+.29f*Bob-.82f*Air+1.25f*Kick-1.35f*Hurt);
+    const FVector Place=MountPivot+FVector(KickBack,Lateral,-12.25+Vertical-11*Rise)*Fit;
+    const FRotator Attitude(Aim.Pitch+Motion*(Air*1.4f+Kick*5.4f),Aim.Yaw+Motion*Turn*2,
+                            Aim.Roll+Motion*(1.4f*Sway+2.2f*Turn+Kick*3.2f)+Rise*17);
     Spin=FMath::Fmod(Spin+Dt*(11+Motion*(Run*9+Pulse*545+FeedbackGlow*180)),360.f);
     const float Size=1.f+Motion*(.11f*Pulse+.04f*FeedbackGlow)-.13f*(1-Refill);
     return {

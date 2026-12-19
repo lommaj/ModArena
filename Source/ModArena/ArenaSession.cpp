@@ -283,6 +283,24 @@ void AArenaMode::Award(AArenaRunner* P,int32 Victim)
     Record(TEXT("score.frags"),P,Card->Frags);
     OnFrag(Card->Frags);
     P->Feedback(3);
+    if(P->IsPlayerControlled()){
+        const double Now=Match->GetServerWorldTimeSeconds();
+        if(Now-P->LastFragServerTime<=4.5) ++P->MultiKillStreak;
+        else P->MultiKillStreak=1;
+        P->LastFragServerTime=Now;
+        if(!bFirstBloodAwarded){
+            bFirstBloodAwarded=true;
+            P->ClientMedal(TEXT("FIRST BLOOD"),WeaponTag.IsEmpty()?TEXT("OPENING FRAG"):WeaponTag,2);
+        }else if(P->MultiKillStreak==2){
+            P->ClientMedal(TEXT("DOUBLE KILL"),TEXT("2 RAPID FRAGS"),1);
+        }else if(P->MultiKillStreak==3){
+            P->ClientMedal(TEXT("TRIPLE KILL"),TEXT("3 RAPID FRAGS"),2);
+        }else if(P->MultiKillStreak==4){
+            P->ClientMedal(TEXT("MEGA KILL"),TEXT("4 RAPID FRAGS"),2);
+        }else if(P->MultiKillStreak>=5){
+            P->ClientMedal(TEXT("UNSTOPPABLE"),FString::Printf(TEXT("%d MULTI-KILL"),P->MultiKillStreak),2);
+        }
+    }
     if(Match->Playlist=="TDM") ScoreTeam(P);
     if(!Match->TeamGame() && Card->Frags>=Match->Rules.Goal){
         Match->Winner=Card->GetPlayerId();
@@ -343,7 +361,15 @@ void AArenaMode::HurtPlayer(AArenaRunner* P,int32 Damage,AArenaRunner* Attacker,
             P->Wounds.Region=5;
         }
     }
-    if(Attacker && Attacker!=P) Award(Attacker,P->Scorecard()->GetPlayerId());
+    if(Attacker && Attacker!=P){
+        const bool bVictimAirborne=P->GetCharacterMovement() && P->GetCharacterMovement()->IsFalling();
+        const bool bHeadFrag=Contact && Contact->BoneName==TEXT("head") && !Burst;
+        Award(Attacker,P->Scorecard()->GetPlayerId());
+        if(Attacker->IsPlayerControlled() && Attacker->MultiKillStreak<2 && Match->Winner<0){
+            if(bHeadFrag) Attacker->ClientMedal(TEXT("HEADSHOT"),TEXT("PRECISION FRAG"),1);
+            else if(bVictimAirborne && Burst) Attacker->ClientMedal(TEXT("MID-AIR"),TEXT("AIRSHOT DIRECT"),0);
+        }
+    }
     P->RespawnFocus=nullptr;
     if(IsValid(Attacker) && Attacker!=P && Attacker->Health>0 && Match->bFromLobby &&
        Match->Playlist=="DM" && Match->Winner<0 && Players.Contains(Attacker)){

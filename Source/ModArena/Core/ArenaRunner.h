@@ -78,6 +78,16 @@ public:
     UFUNCTION(Server,Reliable) void ServerPulse(bool Heavy);
     AArenaPlayer* Scorecard() const { return GetPlayerState<AArenaPlayer>(); }
     UFUNCTION(Client,Reliable) void Feedback(uint8 Kind);
+    UFUNCTION(Client,Unreliable) void ClientMedal(const FString& Title,const FString& Subtitle,uint8 AccentKind);
+    void AddCameraShake(float Amount);
+    FString MedalTitle, MedalSub;
+    float MedalTime=0.f;
+    uint8 MedalAccent=0;
+    uint8 HitMarkerTier=0; // 0=normal white, 1=headshot gold, 2=frag crimson
+    float HitMarkerTime=0.f;
+    float ShakeTrauma=0.f, ShakePhase=0.f;
+    double LastFragServerTime=-100.;
+    int32 MultiKillStreak=0;
     struct FDamageArc { FVector Origin=FVector::ZeroVector; float Age=0.f; float Duration=.95f; float Strength=1.f; };
     TArray<FDamageArc> DamageArcs;
     UFUNCTION(Client,Unreliable) void ClientHitDirection(FVector_NetQuantize10 SourceLocation,uint8 Intensity);

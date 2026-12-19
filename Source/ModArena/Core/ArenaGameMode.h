@@ -131,6 +131,7 @@ public:
     virtual void RunHandoff();
     void RunRuleCheck(AArenaRunner* A,AArenaRunner* B);
     int32 Departing=-1;
+    bool bFirstBloodAwarded=false;
     uint32 Sequence=0;
     float NextSnapshot=0, PaneReset=0;
     void BreakWindow();

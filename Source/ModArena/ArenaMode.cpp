@@ -21,17 +21,26 @@
 
 namespace {
 constexpr int ArenaCueSampleRate=24000;
-constexpr float CueHertz[]={0,720,82,980,460,155,690,1150};
-float CueLength(uint8 Kind){return Kind==5?.32f:.15f;}
+constexpr float CueHertz[]={0,720,82,980,460,155,690,1150,0,1560,1320};
+float CueLength(uint8 Kind){return Kind==5?.32f:Kind==10?.28f:.15f;}
 TArray<int16> CueSamples(uint8 Kind)
 {
-    const float Hz=CueHertz[Kind],Length=CueLength(Kind),Noise=Kind==2?.45f:.15f;
+    const float Hz=CueHertz[Kind],Length=CueLength(Kind),Noise=Kind==2?.45f:Kind==9?.06f:.15f;
     TArray<int16> PCM;
+    if(Hz<=0.f) return PCM;
     FRandomStream Rand(314);
     for(int i=0;i<int(ArenaCueSampleRate*Length);++i){
         float T=float(i)/ArenaCueSampleRate, Life=T/Length;
         float Tone=FMath::Sin(2*PI*Hz*T*(1-.39f*Life));
-        PCM.Add(int16((Tone*(1-Noise)+Noise*Rand.FRandRange(-1.f,1.f))*FMath::Exp(-5*Life)*14500));
+        if(Kind==9){
+            // Crisp metallic headshot ding (fundamental + 1.5x fifth + 2.4x bell harmonic).
+            Tone=0.55f*FMath::Sin(2*PI*Hz*T)+0.30f*FMath::Sin(2*PI*(Hz*1.5f)*T)+0.15f*FMath::Sin(2*PI*(Hz*2.38f)*T);
+        }else if(Kind==10){
+            // Triumphant Q3A/UT-style two-tone medal chime.
+            const float StepHz=Life<0.38f?Hz:(Hz*1.25f);
+            Tone=0.65f*FMath::Sin(2*PI*StepHz*T)+0.35f*FMath::Sin(2*PI*(StepHz*1.5f)*T);
+        }
+        PCM.Add(int16((Tone*(1-Noise)+Noise*Rand.FRandRange(-1.f,1.f))*FMath::Exp((Kind==9||Kind==10?-3.2f:-5.f)*Life)*14500));
     }
     return PCM;
 }
@@ -128,15 +137,31 @@ void AArenaRunner::ClientHitDirection_Implementation(FVector_NetQuantize10 Sourc
     DamageArcs.Add({Origin,0.f,.95f,Strength});
 }
 
+void AArenaRunner::ClientMedal_Implementation(const FString& Title,const FString& Subtitle,uint8 AccentKind)
+{
+    MedalTitle=Title;
+    MedalSub=Subtitle;
+    MedalAccent=AccentKind;
+    MedalTime=2.2f;
+    SoundCue(GetWorld(),10,Volume);
+}
+
+void AArenaRunner::AddCameraShake(float Amount)
+{
+    if(bStableView || bReduced || EffectsPreset==0) return;
+    ShakeTrauma=FMath::Clamp(ShakeTrauma+Amount,0.f,1.f);
+}
+
 void AArenaRunner::Feedback_Implementation(uint8 Kind)
 {
     // Keep simultaneous health and score events visible through the next action.
-    if(Kind==2) DamageCue=.55f;
+    if(Kind==2){ DamageCue=.55f; AddCameraShake(.42f); }
     else if(Kind==7) SupplyCue=.8f;
-    else if(Kind==3){ FragCue=.85f; CueTime=0; }
-    else { Cue=Kind; CueTime=.55f; }
-    if(Kind==1 || Kind==3) Confirm=.17f;
-    else if(Kind==8) Confirm=0; // A new miss supersedes the previous hit before the marker fades.
+    else if(Kind==3){ FragCue=.85f; CueTime=0; HitMarkerTier=2; HitMarkerTime=.34f; }
+    else if(Kind==9){ HitMarkerTier=FMath::Max<uint8>(HitMarkerTier,1); HitMarkerTime=.30f; Cue=1; CueTime=.55f; }
+    else { Cue=Kind; CueTime=.55f; if(Kind==1){ if(HitMarkerTime<=0.f) HitMarkerTier=0; HitMarkerTime=.22f; } }
+    if(Kind==1 || Kind==3 || Kind==9) Confirm=.22f;
+    else if(Kind==8){ Confirm=0; HitMarkerTime=0.f; } // A new miss supersedes the previous hit before the marker fades.
     if(Kind==2) Hurt=.32f;
     // Keep the original visual signals. Lobby games play the accepted action
     // once at launch, independently of hit, miss and elimination feedback.
@@ -371,12 +396,13 @@ void AArenaMode::ResolveCore(ACharacter* Source,bool Heavy,FVector Start,FVector
         // modes can also grant protection on thaw. Firing never extends it.
         const bool Protected=(Origin!=255 || Match->bFromLobby) && Target->ProtectedNow();
         if(Target->Health>0 && !Protected){
-            Who->Feedback(1);
+            const bool bHeadshot=Hit.BoneName==TEXT("head") && !Burst && !Match->BeamGame() && !Match->FreezeGame() &&
+                (ArenaCatalog::Profile(Match)==TEXT("arena") || ArenaCatalog::IsCircuit(Match));
+            Who->Feedback(bHeadshot?9:1);
             if(Heavy && !Value && Who!=Target && Who->Scorecard() && Target->Scorecard() &&
                 Who->Scorecard()->Team!=Target->Scorecard()->Team) AlternateContact(Who,Target);
             int32 AppliedDamage=Value>0?Value:PlayerContact(Who,Heavy);
-            if(Hit.BoneName==TEXT("head") && !Burst && !Match->BeamGame() && !Match->FreezeGame() &&
-               (ArenaCatalog::Profile(Match)==TEXT("arena") || ArenaCatalog::IsCircuit(Match))){
+            if(bHeadshot){
                 AppliedDamage=FMath::Min(150,FMath::RoundToInt(AppliedDamage*1.5f));
             }
             HurtPlayer(Target,AppliedDamage,Who,&Hit,Heavy,Burst);

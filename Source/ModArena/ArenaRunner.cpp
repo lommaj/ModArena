@@ -590,6 +590,20 @@ void AArenaRunner::Tick(float Dt)
     if(GetNetMode()==NM_Client && !bSettingsLoaded) LoadViewSettings(false);
 #endif
     Flash=FMath::Max(Flash-Dt,0.f); Confirm=FMath::Max(Confirm-Dt,0.f); Hurt=FMath::Max(Hurt-Dt,0.f);
+    HitMarkerTime=FMath::Max(HitMarkerTime-Dt,0.f);
+    if(HitMarkerTime<=0.f) HitMarkerTier=0;
+    MedalTime=FMath::Max(MedalTime-Dt,0.f);
+    ShakeTrauma=FMath::Max(ShakeTrauma-Dt*3.2f,0.f);
+    if(Eyes){
+        if(ShakeTrauma>0.01f && !bStableView && !bReduced && EffectsPreset!=0){
+            ShakePhase+=Dt*54.f;
+            const float Amp=ShakeTrauma*ShakeTrauma;
+            const FVector ShakeOffset(0.f,FMath::Sin(ShakePhase*1.3f)*Amp*2.8f,FMath::Cos(ShakePhase*1.7f)*Amp*2.4f);
+            Eyes->SetRelativeLocation(FVector(0,0,66)+ShakeOffset);
+        }else{
+            Eyes->SetRelativeLocation(FVector(0,0,66));
+        }
+    }
     CueTime=FMath::Max(0.f,CueTime-Dt);
     DamageCue=FMath::Max(0.f,DamageCue-Dt);
     SupplyCue=FMath::Max(0.f,SupplyCue-Dt);
@@ -939,6 +953,7 @@ void AArenaRunner::Tick(float Dt)
     const bool SameHold=Gear && Gear->SampleHold(Heavy);
     if(NextPulse<=0){
         Flash=.085f;
+        AddCameraShake(Heavy?0.24f:0.12f);
         LocalPulsePeriod=UArenaGear::Delay(this,Heavy);
         NextPulse=ArenaCadence::Restart(LocalPulsePeriod,NextPulse,Dt,SameHold);
         if(GetNetMode()==NM_Client)

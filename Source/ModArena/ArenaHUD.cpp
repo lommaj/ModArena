@@ -270,7 +270,18 @@ void AArenaHUD::DrawHUD()
         if(Hero->Cue==5 && State->Playlist=="SALTRUN") Text=TEXT("UTILITY");
         CueLabel(Text,X,Y+48*S,Hero->Cue==8?White:Ice);
     }
-    ArenaReticle::Draw(*this,X,Y,S,High,Hero->bContrastReticle,Hero->Flash,Hero->Confirm>0);
+    if(Hero->MedalTime>0.f && !Hero->MedalTitle.IsEmpty() && State->Winner<0 && State->Warmup<=0){
+        const float Alpha=FMath::Clamp(Hero->MedalTime/.35f,0.f,1.f);
+        const FLinearColor Accent=Hero->MedalAccent==2?Red:Hero->MedalAccent==1?FLinearColor(1.f,.78f,.16f):FLinearColor(.14f,.96f,.76f);
+        const FLinearColor Bg(Ink.R,Ink.G,Ink.B,Ink.A*Alpha);
+        const FLinearColor Bar(Accent.R,Accent.G,Accent.B,Alpha);
+        const float Top=136.f*S;
+        DrawRect(Bg,X-148.f*S,Top,296.f*S,58.f*S);
+        DrawRect(Bar,X-148.f*S,Top,296.f*S,3.f*S);
+        Label(Hero->MedalTitle,X,Top+9.f*S,1.55f,Bar,true);
+        if(!Hero->MedalSub.IsEmpty()) Label(Hero->MedalSub,X,Top+36.f*S,.95f,FLinearColor(1,1,1,Alpha),true);
+    }
+    ArenaReticle::Draw(*this,X,Y,S,High,Hero->bContrastReticle,Hero->Flash,Hero->Confirm>0 || Hero->HitMarkerTime>0.f,Hero->HitMarkerTier);
     if(PlayerOwner && !Hero->DamageArcs.IsEmpty()){
         FVector ViewLoc; FRotator ViewRot;
         PlayerOwner->GetPlayerViewPoint(ViewLoc,ViewRot);

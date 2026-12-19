@@ -6,11 +6,13 @@ namespace ArenaReticle
 // Use the same center and flash displacement in the preview and live game.
 // The renderer never reads or writes camera orientation or input.
 template<typename FBox,typename FLine>
-void Paint(float X,float Y,float S,bool HighHUD,bool Bold,float Flash,bool Hit,FBox Box,FLine Line)
+void Paint(float X,float Y,float S,bool HighHUD,bool Bold,float Flash,bool Hit,FBox Box,FLine Line,uint8 HitTier=0)
 {
     const FLinearColor Ink=HighHUD || Bold?FLinearColor::Black:FLinearColor(.004f,.009f,.018f,.8f);
     const FLinearColor Dot=HighHUD || Bold?FLinearColor::Yellow:FLinearColor(.08f,.85f,1);
     const FLinearColor Red=HighHUD || Bold?FLinearColor(1,.47f,.23f):FLinearColor(1,.12f,.035f);
+    const FLinearColor Gold=FLinearColor(1.f,.78f,.16f);
+    const FLinearColor HitColor=HitTier>=2?Red:HitTier==1?Gold:HighHUD?FLinearColor::Yellow:FLinearColor::White;
     if(HighHUD || Bold){
         Box(FLinearColor::Black,X-5*S,Y-5*S,10*S,10*S);
         Box(FLinearColor::Yellow,X-3*S,Y-3*S,6*S,6*S);
@@ -35,18 +37,21 @@ void Paint(float X,float Y,float S,bool HighHUD,bool Bold,float Flash,bool Hit,F
             Line(X,Y+D*Gap,X,Y+D*(Gap+7*S),FLinearColor::White,2*S);
         }
         if(Hit) for(float E:{-1.f,1.f}){
-            if(Bold) Line(X+D*9*S,Y+E*9*S,X+D*19*S,Y+E*19*S,Ink,7*S);
-            Line(X+D*10*S,Y+E*10*S,X+D*18*S,Y+E*18*S,Red,(Bold?4:3)*S);
+            const float Inner=(HitTier>=2?8.f:HitTier==1?9.f:10.f)*S;
+            const float Outer=(HitTier>=2?21.f:HitTier==1?20.f:18.f)*S;
+            if(Bold || HitTier>=1)
+                Line(X+D*(Inner-1.f*S),Y+E*(Inner-1.f*S),X+D*(Outer+1.f*S),Y+E*(Outer+1.f*S),Ink,(Bold?7.f:5.f)*S);
+            Line(X+D*Inner,Y+E*Inner,X+D*Outer,Y+E*Outer,HitColor,(Bold?4.f:HitTier>=1?3.2f:3.f)*S);
         }
     }
     if(!Bold) Box(Dot,X-S,Y-S,2*S,2*S);
 }
 
-inline void Draw(AArenaHUD& HUD,float X,float Y,float S,bool HighHUD,bool Bold,float Flash,bool Hit)
+inline void Draw(AArenaHUD& HUD,float X,float Y,float S,bool HighHUD,bool Bold,float Flash,bool Hit,uint8 HitTier=0)
 {
     Paint(X,Y,S,HighHUD,Bold,Flash,Hit,
         [&HUD](FLinearColor C,float Left,float Top,float W,float H){HUD.DrawRect(C,Left,Top,W,H);},
-        [&HUD](float X1,float Y1,float X2,float Y2,FLinearColor C,float Width){HUD.DrawLine(X1,Y1,X2,Y2,C,Width);});
+        [&HUD](float X1,float Y1,float X2,float Y2,FLinearColor C,float Width){HUD.DrawLine(X1,Y1,X2,Y2,C,Width);},HitTier);
 }
 
 inline float DamageArcYawDelta(const FVector& ViewerLocation,float ViewerYawDeg,const FVector& SourceLocation)
