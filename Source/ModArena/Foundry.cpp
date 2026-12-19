@@ -97,7 +97,9 @@ UStaticMeshComponent* AArenaState::Panel(FVector At,FVector Size,FLinearColor Ti
 {
     FName Key=Solid?FName(*FString::Printf(TEXT("Panel_%d"),SolidPanelID++)):NAME_None;
     auto* C=NewObject<UStaticMeshComponent>(this,Key);
-    C->SetMobility(bBuildingMap?EComponentMobility::Static:EComponentMobility::Movable);
+    // Keep individual returned panels Movable so callers can call SetWorldRotation (ramps, pipes, trim).
+    // Batched static decoration uses BatchStatic() with EComponentMobility::Static and upfront FTransform.
+    C->SetMobility(EComponentMobility::Movable);
     C->SetStaticMesh(Block);
     C->SetWorldLocation(At);
     C->SetWorldScale3D(Size/100.);

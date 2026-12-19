@@ -26,7 +26,8 @@ UStaticMeshComponent* AArenaState::Surface(FVector At,FVector Size,FLinearColor 
     // Lights, client-only dressing and dynamic effects can differ across peers.
     const FName Name=Solid?FName(*FString::Printf(TEXT("Surface_%d"),SolidSurfaceID++)):NAME_None;
     auto* Mesh=NewObject<UStaticMeshComponent>(this,Name);
-    Mesh->SetMobility(bBuildingMap?EComponentMobility::Static:EComponentMobility::Movable);
+    // Keep returned surfaces Movable so sloped ramps (Sunlock, Cableworks, Saltworks) accept SetWorldRotation().
+    Mesh->SetMobility(EComponentMobility::Movable);
     if(Solid) Mesh->SetNetAddressable();
     Mesh->SetStaticMesh(Block);
     Mesh->SetWorldLocation(At);

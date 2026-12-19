@@ -238,3 +238,70 @@ bool ARelayMode::CheckTeamRules(AArenaRunner* A,AArenaRunner* B)
     UE_LOG(LogTemp,Display,TEXT("RELAY roles verified"));
     return Super::CheckTeamRules(A,B);
 }
+
+#if WITH_DEV_AUTOMATION_TESTS
+#include "Fortress.h"
+#include "ArenaCatalog.h"
+#include "Misc/AutomationTest.h"
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+    FArenaFortressRoutesAndClassesTest,
+    "ModArena.Fortress.RoutesAndClasses",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter)
+
+bool FArenaFortressRoutesAndClassesTest::RunTest(const FString&)
+{
+    // 1. FORT-6: Verify Sunlock (ctf_2fort) canyon routes, 4 starts/side, symmetric flags & crossing exits.
+    FFortressMap Sunlock;
+    TestTrue(TEXT("Sunlock.map.json loads cleanly"), FFortressMap::Load(TEXT("Sunlock"), Sunlock));
+    TestEqual(TEXT("Sunlock Red has 4 spawns"), Sunlock.Spawns[0].Num(), 4);
+    TestEqual(TEXT("Sunlock Blue has 4 spawns"), Sunlock.Spawns[1].Num(), 4);
+    TestTrue(TEXT("Sunlock has multiple crossing routes"), Sunlock.Routes.Num() >= 2);
+    TestTrue(TEXT("Sunlock flags are symmetric across X"),
+        FMath::IsNearlyEqual(Sunlock.Flags[0].X, -Sunlock.Flags[1].X, 1.f));
+    TestTrue(TEXT("Sunlock Red and Blue each have 4 spawn exits"),
+        Sunlock.Exits[0].Num() == 4 && Sunlock.Exits[1].Num() == 4);
+
+    // 2. FORT-7: Verify Cableworks (ctf_twinforts) 4 starts/side, 4+ lifts, ramp returns, elevated capture gallery!
+    FFortressMap Cableworks;
+    TestTrue(TEXT("Cableworks.map.json loads cleanly"), FFortressMap::Load(TEXT("Cableworks"), Cableworks));
+    TestEqual(TEXT("Cableworks Red has 4 spawns"), Cableworks.Spawns[0].Num(), 4);
+    TestEqual(TEXT("Cableworks Blue has 4 spawns"), Cableworks.Spawns[1].Num(), 4);
+    TestTrue(TEXT("Cableworks has >= 4 lift pads"), Cableworks.Pads.Num() >= 4);
+    TestTrue(TEXT("Cableworks has ramps and return routes on both sides"),
+        Cableworks.Ramps.Num() >= 2 && !Cableworks.Returns[0].IsEmpty() && !Cableworks.Returns[1].IsEmpty());
+    // Elevated gallery capture prevention: Capture zone Z is well above ground flag Z (> 200 cm)!
+    TestTrue(TEXT("Cableworks Red capture gallery elevated above ground flag"),
+        Cableworks.Captures[0].Z - Cableworks.Flags[0].Z >= 200.f);
+    TestTrue(TEXT("Cableworks Blue capture gallery elevated above ground flag"),
+        Cableworks.Captures[1].Z - Cableworks.Flags[1].Z >= 200.f);
+
+    // 3. FORT-8: Verify all 6 Relay fortress classes have distinct combat damage, cadence, and pace.
+    const auto RelayItems = ArenaCatalog::Rows(TEXT("relay"));
+    TestEqual(TEXT("Relay catalog has all 6 distinct fortress classes"), RelayItems.Num(), 6);
+    TSet<int32> SeenPrimaries, SeenIntervals;
+    for (int32 Role = 0; Role < RelayItems.Num(); ++Role)
+    {
+        const auto& Item = RelayItems[Role];
+        TestTrue(FString::Printf(TEXT("Relay role %d has valid primary/secondary damage"), Role),
+            Item.Primary > 0 && Item.Secondary > Item.Primary && Item.DelayMS > 0);
+        SeenPrimaries.Add(Item.Primary);
+        SeenIntervals.Add(Item.DelayMS);
+    }
+    TestEqual(TEXT("All 6 Relay classes have distinct primary damage values"), SeenPrimaries.Num(), 6);
+    TestEqual(TEXT("All 6 Relay classes have distinct firing intervals"), SeenIntervals.Num(), 6);
+
+    // Distinct class movement scales (Kite fastest, Anchor heaviest).
+    ARelayRunner* Runner = NewObject<ARelayRunner>(GetTransientPackage());
+    Runner->RelayRole = Relay::Kite;
+    const float KiteSpeed = Runner->MovementScale();
+    Runner->RelayRole = Relay::Courier;
+    const float CourierSpeed = Runner->MovementScale();
+    Runner->RelayRole = Relay::Anchor;
+    const float AnchorSpeed = Runner->MovementScale();
+    TestTrue(TEXT("Class mobility hierarchy: Kite > Courier > Anchor"),
+        KiteSpeed > CourierSpeed && CourierSpeed > AnchorSpeed);
+
+    return true;
+}
+#endif
