@@ -143,6 +143,7 @@ private:
     TSharedPtr<struct FArenaRoomSound> RoomSound;
     void UpdatePulseArt(float Dt,bool Stop);
     TSharedPtr<struct FArenaPulseCloud> Pulses;
+    TSharedPtr<struct FArenaNiagaraPool> NiagaraFX;
     void UpdateBotGear(AArenaState* State);
     TArray<TWeakObjectPtr<UProceduralMeshComponent>> BotItems;
     TArray<uint8> BotStyles;

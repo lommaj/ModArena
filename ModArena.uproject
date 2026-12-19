@@ -6,6 +6,7 @@
   "Plugins": [
     { "Name": "Reflex", "Enabled": true, "PlatformAllowList": ["Win64"], "TargetDenyList": ["Server", "Program"] },
 		{ "Name": "ProceduralMeshComponent", "Enabled": true },
+    { "Name": "Niagara", "Enabled": true },
     {
       "Name": "ModelingToolsEditorMode",
       "Enabled": true,

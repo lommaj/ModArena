@@ -1,11 +1,13 @@
 #include "ArenaGear.h"
 #include "ArenaMode.h"
 #include "ArenaCatalog.h"
+#include "ArenaVFX.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
 #include "GameFramework/PlayerController.h"
 #include "Materials/MaterialInstanceDynamic.h"
+#include "Misc/App.h"
 
 namespace ArenaPulseArt
 {
@@ -189,6 +191,7 @@ void UArenaGearPool::UpdatePulseArt(float Dt,bool Stop)
         }
         GetOwner()->ForceNetUpdate();
     }
+    if(NiagaraFX) NiagaraFX->Update(Dt,Stop);
     if(!Pulses) return;
 #if WITH_EDITOR
     const bool Had=Pulses->Active!=0;
@@ -259,6 +262,8 @@ void UArenaGearPool::ShowPulse(FVector From,FVector End,FVector Normal,uint8 Sty
     const float Distance=Axis.Size();
     if(Distance<1 || !FMath::IsFinite(Distance)) return;
     if(!Pulses) Pulses=MakeShared<FArenaPulseCloud>();
+    if(!NiagaraFX) NiagaraFX=MakeShared<FArenaNiagaraPool>();
+    const bool bNiagaraLive=FApp::CanEverRender() && !GUsingNullRHI && NiagaraFX->EnsureAssets();
     FVector A,B;
     const FVector Forward=Axis.GetSafeNormal();
     Forward.FindBestAxisVectors(A,B);
@@ -326,10 +331,24 @@ void UArenaGearPool::ShowPulse(FVector From,FVector End,FVector Normal,uint8 Sty
             Pulses->Add(State,Color,From,End,Radial*Span,Length,Burst?3.2f:2.2f,5.f*Gain,Travel,0,false);
         }
     }
+    if(bNiagaraLive && Type!=EPath::Utility && Type!=EPath::Contact){
+        const float MuzzleScale=Burst?1.25f:(Type==EPath::Beam || Type==EPath::Arc?1.15f:(Fan?1.1f:.85f));
+        NiagaraFX->SpawnMuzzle(State,From,Forward,Tint,MuzzleScale,Reduced);
+        if(Ordinary && !Fan) NiagaraFX->SpawnTracer(State,From,End,Tint,.85f,Reduced);
+    }
     // A zero normal represents open air. Surface contact adds a colored cloud
     // with a brighter, shorter-lived center and drifting fragments of light.
     const FVector N=FVector(Normal).GetSafeNormal();
     if(N.IsNearlyZero()) return;
+    if(bNiagaraLive){
+        if(Burst || Type==EPath::Field){
+            NiagaraFX->SpawnBlast(State,FVector(End)+N*4.,Tint,Burst?1.25f:1.f,Reduced);
+        }else{
+            const FLinearColor SparkColor=Ordinary?FLinearColor(1.f,.76f,.32f):Tint;
+            NiagaraFX->SpawnImpact(State,FVector(End),N,SparkColor,Fan?.8f:1.f,Reduced);
+        }
+        return;
+    }
     N.FindBestAxisVectors(A,B);
     const FVector Center=FVector(End)+N*2.;
     if(Ordinary){
