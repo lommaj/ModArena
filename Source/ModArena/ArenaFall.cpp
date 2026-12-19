@@ -1,4 +1,5 @@
 #include "ArenaMode.h"
+#include "ArenaAnimInstance.h"
 #include "ArenaOpponent.h"
 #include "GoreLab.h"
 #include "Animation/AnimationAsset.h"
@@ -500,7 +501,13 @@ static void CopyArenaPose(AArenaRunner& Pawn,AImpactRig& RigRef,const AArenaPlay
     Body->SetCollisionResponseToAllChannels(ECR_Ignore);
     Body->SetCollisionResponseToChannel(ECC_WorldStatic,ECR_Block);
     Body->SetCollisionResponseToChannel(ECC_WorldDynamic,ECR_Block);
-    if(auto* Animation=Mesh->GetSingleNodeInstance()){
+    if(const auto* Locomotion=Cast<UArenaLocomotionAnimInstance>(Mesh->GetAnimInstance())){
+        float ClipTime=0.f;
+        if(auto* Clip=Locomotion->GetActiveClipAndTime(ClipTime)){
+            Body->PlayAnimation(Clip,true);
+            Body->SetPosition(ClipTime,false);
+        }
+    }else if(auto* Animation=Mesh->GetSingleNodeInstance()){
         if(auto* Clip=Animation->GetCurrentAsset()){
             Body->PlayAnimation(Clip,true);
             Body->SetPosition(Mesh->GetPosition(),false);

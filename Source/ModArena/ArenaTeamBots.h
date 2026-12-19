@@ -43,5 +43,5 @@ public:
 class USkeletalMeshComponent;
 namespace ArenaBotMotion
 {
-    void Update(USkeletalMeshComponent* Mesh,FVector Velocity,FVector Facing);
+    void Update(USkeletalMeshComponent* Mesh,FVector Velocity,FVector Facing,float AimPitchDeg=0.f,bool bAirborne=false);
 }

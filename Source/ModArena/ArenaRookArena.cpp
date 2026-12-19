@@ -144,7 +144,7 @@ class FRun final : public IAutomationLatentCommand
             if(!Body->GetSkeletalMeshAsset() || Body->GetSkeletalMeshAsset()->GetFName()!=TEXT("SK_Rook") ||
                Body->GetBoneIndex(TEXT("spine_03"))<0 || Body->GetBoneIndex(TEXT("foot_r"))<0 ||
                Body->GetMaterialIndex(TEXT("Jacket"))<0) return false;
-            ArenaBotMotion::Update(Body,FVector(425,0,0),FVector::ForwardVector);
+            Body->PlayAnimation(Run,true);
             auto* Node=Body->GetSingleNodeInstance();
             if(!Node || Node->GetCurrentAsset()!=Run) return false;
             // Sample the same jog trajectory on both passes, independent

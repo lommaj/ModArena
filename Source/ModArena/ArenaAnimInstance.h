@@ -1,0 +1,93 @@
+#pragma once
+
+#include "CoreMinimal.h"
+#include "Animation/AnimInstance.h"
+#include "Animation/AnimInstanceProxy.h"
+#include "ArenaAnimInstance.generated.h"
+
+class UAnimSequence;
+
+enum class EArenaAnimClip : uint8
+{
+    Idle = 0,
+    JogFwd,
+    JogFwdRight,
+    JogRight,
+    JogBwdRight,
+    JogBwd,
+    JogBwdLeft,
+    JogLeft,
+    JogFwdLeft,
+    Jump,
+    Fall,
+    Land,
+    Count
+};
+
+enum class EArenaAirState : uint8
+{
+    Grounded = 0,
+    Jumping,
+    Falling,
+    Landing
+};
+
+struct FArenaLocomotionAnimProxy : public FAnimInstanceProxy
+{
+    FArenaLocomotionAnimProxy() = default;
+    explicit FArenaLocomotionAnimProxy(UAnimInstance* InInstance) : FAnimInstanceProxy(InInstance) {}
+
+    virtual void Initialize(UAnimInstance* InAnimInstance) override;
+    virtual void Update(float DeltaSeconds) override;
+    virtual bool Evaluate(FPoseContext& Output) override;
+
+    void SetMotionInput(const FVector& InVelocity, const FVector& InFacing, float InAimPitchDeg, bool bInAirborne);
+    UAnimSequence* GetPrimaryClip(float& OutTime) const;
+
+    // Exposed state for deterministic unit tests and debugging.
+    EArenaAnimClip ActiveClip = EArenaAnimClip::Idle;
+    EArenaAnimClip PrevClip = EArenaAnimClip::Idle;
+    EArenaAirState AirState = EArenaAirState::Grounded;
+    float BlendAlpha = 1.f;
+    float ActiveTime = 0.f;
+    float PrevTime = 0.f;
+    float PlayRate = 1.f;
+    float SmoothedPitchDeg = 0.f;
+    float TargetPitchDeg = 0.f;
+    float LandTimer = 0.f;
+    float JumpTimer = 0.f;
+    FVector Velocity = FVector::ZeroVector;
+    FVector Facing = FVector::ForwardVector;
+    bool bAirborne = false;
+    bool bWasAirborne = false;
+
+    static EArenaAnimClip SelectGroundedClip(const FVector& Vel, const FVector& Face);
+
+private:
+    UAnimSequence* ResolveClip(EArenaAnimClip Slot) const;
+    void TransitionTo(EArenaAnimClip Next);
+    void ApplyUpperBodyPitch(FPoseContext& Output, float PitchDeg) const;
+
+    mutable TWeakObjectPtr<UAnimSequence> CachedClips[int32(EArenaAnimClip::Count)];
+};
+
+// Lightweight C++ UAnimInstance providing smooth 8-directional locomotion cross-fading,
+// Jump/Fall/Land transitions, and procedural upper-body pitch Aim Offset across all
+// Mannequin-compatible rigs (Manny, Quinn, Courier, Rook).
+UCLASS(Transient)
+class MODARENA_API UArenaLocomotionAnimInstance : public UAnimInstance
+{
+    GENERATED_BODY()
+public:
+    void SetMotionState(const FVector& Velocity, const FVector& Facing, float AimPitchDeg, bool bAirborne);
+    UAnimSequence* GetActiveClipAndTime(float& OutTime) const;
+
+    const FArenaLocomotionAnimProxy& GetLocomotionProxy() const { return Proxy; }
+
+protected:
+    virtual FAnimInstanceProxy* CreateAnimInstanceProxy() override { return &Proxy; }
+    virtual void DestroyAnimInstanceProxy(FAnimInstanceProxy* InProxy) override {}
+
+private:
+    FArenaLocomotionAnimProxy Proxy{this};
+};

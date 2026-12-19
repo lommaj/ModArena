@@ -382,7 +382,8 @@ void AArenaRunner::Tick(float Dt)
     // Server bots already advance their clips in UpdateTeamBots.
     if(State->bFromLobby && !IsLocallyControlled() && Health>0 && !Frozen &&
        (GetNetMode()==NM_Client || (GetNetMode()==NM_ListenServer && Scorecard() && !Scorecard()->IsABot())))
-        ArenaBotMotion::Update(GetMesh(),GetVelocity(),GetActorForwardVector());
+        ArenaBotMotion::Update(GetMesh(),GetVelocity(),GetActorForwardVector(),
+            FRotator::NormalizeAxis(GetBaseAimRotation().Pitch),GetCharacterMovement() && GetCharacterMovement()->IsFalling());
     const auto& R=State->Rules;
 #if WITH_EDITOR
     if(GetNetMode()==NM_Client && IsLocallyControlled() && R.IntervalsMS.Num()==ArenaIntervals::Count &&

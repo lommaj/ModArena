@@ -9,6 +9,7 @@
 #include "Saltworks.h"
 #include "TimerManager.h"
 #include "LabRigProfile.h"
+#include "ArenaAnimInstance.h"
 #include "Animation/AnimSingleNodeInstance.h"
 #include "Animation/AnimSequence.h"
 #include "Camera/CameraComponent.h"
@@ -17,16 +18,26 @@
 #include "Misc/CommandLine.h"
 #include "Misc/Parse.h"
 
-void ArenaBotMotion::Update(USkeletalMeshComponent* Mesh,FVector Velocity,FVector Facing)
+void ArenaBotMotion::Update(USkeletalMeshComponent* Mesh,FVector Velocity,FVector Facing,float AimPitchDeg,bool bAirborne)
 {
     if(!Mesh || !Mesh->GetSkeletalMeshAsset() || Mesh->IsSimulatingPhysics()) return;
+    auto* Anim=Cast<UArenaLocomotionAnimInstance>(Mesh->GetAnimInstance());
+    if(!Anim){
+        Mesh->SetAnimationMode(EAnimationMode::AnimationBlueprint);
+        Mesh->SetAnimInstanceClass(UArenaLocomotionAnimInstance::StaticClass());
+        Mesh->InitAnim(true);
+        Anim=Cast<UArenaLocomotionAnimInstance>(Mesh->GetAnimInstance());
+    }
+    if(Anim){
+        Anim->SetMotionState(Velocity,Facing,AimPitchDeg,bAirborne);
+        return;
+    }
+    // Fallback to single-node playback only if AnimInstance creation is unavailable.
     const double Speed=Velocity.Size2D();
     const FVector Forward=Facing.GetSafeNormal2D();
     const double Along=Forward|Velocity;
     const double Across=(FVector::UpVector^Forward)|Velocity;
     const int32 Index=Speed<38?0:FMath::Abs(Across)>FMath::Abs(Along)?(Across>0?2:3):1;
-    // Reuse the same four clips as the lab motion study. The active single
-    // node owns its clip. A weak cache keeps unused assets collectable.
     static TWeakObjectPtr<UAnimSequence> Clips[4];
     auto* Clip=Clips[Index].Get();
     if(!Clip){
@@ -931,7 +942,8 @@ void AArenaMode::UpdateTeamBots(float Dt)
         P->GetController()->SetControlRotation(Look);
         P->FaceRotation(Look,Dt);
         if(GetNetMode()!=NM_DedicatedServer && !S.Test)
-            ArenaBotMotion::Update(P->GetMesh(),P->GetVelocity(),Look.Vector());
+            ArenaBotMotion::Update(P->GetMesh(),P->GetVelocity(),Look.Vector(),
+            FRotator::NormalizeAxis(Look.Pitch),P->GetCharacterMovement() && P->GetCharacterMovement()->IsFalling());
         if(Target && Member.NextShot<=0 && P->Grace<=0 && Member.Aim.Ready()){
             // Only the standard player action resolves the trace, obstruction,
             // cooldown, team checks, damage and score.
