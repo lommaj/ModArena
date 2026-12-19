@@ -223,3 +223,11 @@ The -LabTest game option tests impacts, branch removal, loose parts, shard damag
 ## Prototype boundaries
 
 The damage lab remains local. The two armored template characters use the UE mannequin skeleton. Detached pieces use a frozen pose with unrelated bones collapsed to the joint. Chaos simulates loose pieces in the lab and arenas. Relay adds mechanical sleeves and coupling faces to the template skeleton. Triangles can stretch near cuts, and the collision capsules only approximate the visible pose. The character uses Chaos ragdoll physics. Wound caps, droplets and stains use tinted geometry. There are no authored anatomical interiors or texture masks. The lab demonstrates impacts separately from arena scoring. Loopback testing covers independent clients, scoring, respawns and reconnects. The installed editor distribution cannot produce the dedicated server binary. Glass in the lab uses Chaos rigid bodies with generated convex hulls.
+
+## License
+
+ModArena's source code, tooling, mod definitions, documentation, and original project assets are released under the [MIT License](LICENSE).
+
+- Environment surface textures sourced from Poly Haven ([Docs/Art/SurfaceSources.md](Docs/Art/SurfaceSources.md)) are dedicated under [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/).
+- Unreal Engine runtime components and template assets (such as the gitignored `Content/Characters` mannequin templates restored from a local UE 5.9 installation) remain subject to the Epic Games Unreal Engine EULA.
+
