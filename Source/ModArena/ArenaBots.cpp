@@ -138,8 +138,30 @@ bool AArenaMode::Steer(int32 Index,AArenaRunner* Target,float Dt)
             S.Reposition-=S.Think;
         }
         if(S.Escape<=0){
+            // Projectile threat evasion: dynamically sidestep & vault incoming enemy rockets/grenades.
+            bool bDodgedRocket=false;
+            for(const auto& Orb:Orbs){
+                if(!Orb.Visual.IsValid() || Orb.OwnerIndex==Index) continue;
+                const FVector OrbPos=Orb.Visual->GetComponentLocation();
+                const FVector ToBot=P-OrbPos;
+                const double Dist=ToBot.Size();
+                if(Dist>950. || Dist<20.) continue;
+                const FVector OrbDir=Orb.Velocity.GetSafeNormal();
+                if(FVector::DotProduct(ToBot/Dist,OrbDir)>0.78){
+                    const FVector SideDir=(FVector::UpVector^OrbDir).GetSafeNormal2D();
+                    const double Sign=FVector::DotProduct(ToBot,SideDir)>=0.?1.:-1.;
+                    S.StepSide=Sign>0.?1:-1;
+                    S.Goal=P+SideDir*(Sign*360.);
+                    S.Intent=EIntent::Escape;
+                    S.Escape=0.28f;
+                    if(G->GetCharacterMovement()->IsMovingOnGround() && (bHard || (Index+S.Life)%2==0)) G->Jump();
+                    bDodgedRocket=true;
+                    break;
+                }
+            }
             const auto Route=Circuit();
-            if(S.HP<(Duel?70:60) && HealthItem && PickupTime<=0 && S.Retry<=0){
+            if(bDodgedRocket){
+            }else if(S.HP<(Duel?70:60) && HealthItem && PickupTime<=0 && S.Retry<=0){
                 S.Intent=EIntent::Recover;
                 S.Goal=HealthItem->GetComponentLocation();
                 if((S.Unreachable+=S.Think)>5.f){S.Unreachable=0;S.Retry=5;}

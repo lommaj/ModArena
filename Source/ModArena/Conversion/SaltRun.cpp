@@ -715,6 +715,7 @@ void ASaltHUD::DrawHUD()
         return;
     }
     DrawRect(Ink,Origin,Top,Width*Scale,(Buying || Lobby?Layout.Header:62)*Scale);
+    DrawRect(Accent,Origin,Top,Width*Scale,3.f*Scale);
     if(Lobby){
         Label(TEXT("LOBBY     Waiting for a player on each team"),14,20,Width-28,1.15f,FLinearColor::White);
     }else{

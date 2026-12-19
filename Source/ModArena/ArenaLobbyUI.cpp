@@ -138,7 +138,7 @@ struct FOption
     bool Adjust;
 };
 constexpr const TCHAR* Names[]={TEXT("Deathmatch"),TEXT("Team Deathmatch"),TEXT("Capture the Flag"),TEXT("Instagib"),
-    TEXT("Freeze Tag"),TEXT("InstaFreeze"),TEXT("Modern Strike"),TEXT("Surge"),TEXT("Squad Fortress"),TEXT("Unreal Shooter")};
+    TEXT("Freeze Tag"),TEXT("InstaFreeze"),TEXT("Modern Strike"),TEXT("Surge"),TEXT("Squad Fortress"),TEXT("Unreal Shooter"),TEXT("InstaFreeze CTF")};
 constexpr int32 FirstMod=3;
 constexpr int32 BundledCount=UE_ARRAY_COUNT(Names)-FirstMod;
 constexpr const TCHAR* Layouts[]={TEXT("Pump House"),TEXT("Spillway"),TEXT("Foundry"),TEXT("Sunlock"),TEXT("Cableworks")};
@@ -154,7 +154,8 @@ constexpr const TCHAR* Info[]={
     TEXT("Buy for 20s. Toggle aim with the zoom button."),
     TEXT("Surge rifle and double jumps. Hold the high ground."),
     TEXT("Class-based CTF. Pick a class and steal their flag."),
-    TEXT("9 weapons with primary and alternate fire.")};
+    TEXT("9 weapons with primary and alternate fire."),
+    TEXT("One-hit freeze railgun + Two Forts CTF. Thaw allies & cap.")};
 static_assert(UE_ARRAY_COUNT(Info)==UE_ARRAY_COUNT(Names));
 constexpr const TCHAR* ModeTags[]={
     TEXT("FREE-FOR-ALL  /  BASE"),
@@ -166,7 +167,8 @@ constexpr const TCHAR* ModeTags[]={
     TEXT("TACTICAL BUY  /  CS STYLE"),
     TEXT("HIGH-GROUND  /  DOUBLE JUMP"),
     TEXT("CLASS CTF  /  FORTRESS STYLE"),
-    TEXT("9 DUAL-FIRE  /  UT STYLE")};
+    TEXT("9 DUAL-FIRE  /  UT STYLE"),
+    TEXT("RAILGUN FREEZE  /  CTF")};
 static_assert(UE_ARRAY_COUNT(ModeTags)==UE_ARRAY_COUNT(Names));
 constexpr const TCHAR* ModTags[]={
     TEXT("RAILGUN  /  1-HIT FRAG"),
@@ -175,7 +177,8 @@ constexpr const TCHAR* ModTags[]={
     TEXT("TACTICAL BUY  /  CS STYLE"),
     TEXT("HIGH-GROUND  /  DOUBLE JUMP"),
     TEXT("CLASS CTF  /  FORTRESS STYLE"),
-    TEXT("9 DUAL-FIRE  /  UT STYLE")};
+    TEXT("9 DUAL-FIRE  /  UT STYLE"),
+    TEXT("RAILGUN FREEZE  /  CTF")};
 static_assert(UE_ARRAY_COUNT(ModTags)==BundledCount);
 
 struct FNavRegion { float X,Y,W,H; int32 Kind; int32 Arg; };
@@ -244,18 +247,18 @@ static TArray<FNavRegion> NavRegions(const AArenaRunner* H,const AArenaState* S)
     // Unified clickable Game Modes & Loaded Mods list on FrontPage==0
     if(H->FrontPage==0 && S->bLobbyOpen && H->GetNetMode()==NM_Standalone && !H->bMenu && !H->bFrontTravel){
         const int32 Total=UnifiedModeCount(H);
-        const int32 VisibleMax=FMath::Min(Total,10);
+        const int32 VisibleMax=FMath::Min(Total,11);
         const int32 StartIdx=ComputePlayModeWindowStart(H,G,Total,VisibleMax);
         if(Total>VisibleMax){
             Regions.Add({1314.f,205.f,34.f,22.f,6,-1});
             Regions.Add({1354.f,205.f,34.f,22.f,6,1});
         }
-        const float ListTop=230.f, ListPitch=33.f;
+        const float ListTop=230.f, ListPitch=30.f;
         for(int32 Row=0;Row<VisibleMax;++Row){
             const int32 Idx=StartIdx+Row;
             const float Y=ListTop+Row*ListPitch;
-            Regions.Add({784.f,Y,508.f,30.f,4,Idx});
-            Regions.Add({1296.f,Y,92.f,30.f,5,Idx});
+            Regions.Add({784.f,Y,508.f,27.5f,4,Idx});
+            Regions.Add({1296.f,Y,92.f,27.5f,5,Idx});
         }
         // Quick Bot Difficulty & Solo Bots controls below Multiplayer & Tools
         Regions.Add({784.f,672.f,298.f,30.f,7,1});
@@ -357,7 +360,7 @@ static bool HandleNavClick(AArenaRunner* H,const AArenaState* S,float U,float V)
             return true;
         }
         if(R.Kind==6){
-            const int32 MaxStart=FMath::Max(0,UnifiedModeCount(H)-10);
+            const int32 MaxStart=FMath::Max(0,UnifiedModeCount(H)-11);
             PlayModeScroll=FMath::Clamp(PlayModeScroll+R.Arg,0,MaxStart);
             return true;
         }
@@ -446,7 +449,7 @@ FString Community(const AArenaRunner* H)
 // Preview and launch must agree. Browsing never edits the active setup.
 static int MapForMode(int M,int Previous)
 {
-    return M==2 || M==8?3:FMath::Min(2,Previous);
+    return M==2 || M==8 || M==10?3:FMath::Min(2,Previous);
 }
 static FString MapLabel(int Index)
 {
@@ -487,7 +490,7 @@ TArray<FOption> Rows(const AArenaRunner* H)
         if(M<3) Add(Profile,TEXT("Rules"),G && !G->LobbyProfile.IsEmpty()?G->LobbyProfile:H->ChoiceRules?FString(TEXT("Low Gravity (Orbit)")):FString(TEXT("Standard (Foundry)")),true);
         if(M==4 || M==5) Add(Score,TEXT("Team points to win"),FString::FromInt(H->GoalChoice+3),true);
         else if(M!=6){
-            Add(Score,M==2 || M==8?TEXT("Capture limit"):M==7?TEXT("Point limit"):TEXT("Frag limit"),Goals[H->GoalChoice],true);
+            Add(Score,M==2 || M==8 || M==10?TEXT("Capture limit"):M==7?TEXT("Point limit"):TEXT("Frag limit"),Goals[H->GoalChoice],true);
             Add(Clock,TEXT("Time limit"),Times[H->TimeChoice],true);
         }
         if(M==6) Add(SaltSeries,TEXT("Series"),H->bSaltSeries?TEXT("First to 3 + OT"):TEXT("First to 2"),true);
@@ -909,7 +912,7 @@ void AArenaRunner::FrontAction(int Row,int Direction)
         else FrontNotice=TEXT("The current settings are already active.");
         break;
     case Arena: case RoomMap:
-        if(ChoiceMode==2 || ChoiceMode==8) ChoiceMap=ChoiceMap==3?4:3;
+        if(ChoiceMode==2 || ChoiceMode==8 || ChoiceMode==10) ChoiceMap=ChoiceMap==3?4:3;
         else ChoiceMap=(ChoiceMap+Direction+3)%3;
         break;
     case Profile: ChoiceRules=G->LobbyProfile.IsEmpty()?1-ChoiceRules:0; G->LobbyProfile.Reset(); break;
@@ -1451,7 +1454,7 @@ void AArenaHUD::DrawLobby(AArenaRunner* H,const AArenaState* S)
         Text(Detail,806.f,179.f,17.f,560.f,Muted);
 
         const int32 Total=UnifiedModeCount(H);
-        const int32 VisibleMax=FMath::Min(Total,10);
+        const int32 VisibleMax=FMath::Min(Total,11);
         const int32 StartIdx=ComputePlayModeWindowStart(H,Session,Total,VisibleMax);
         const int32 ActiveIdx=ActiveUnifiedModeIndex(H,Session);
         Text(TEXT("GAME MODES  &  LOADED MODS"),786.f,216.f,15.f,320.f,White);
@@ -1465,7 +1468,7 @@ void AArenaHUD::DrawLobby(AArenaRunner* H,const AArenaState* S)
             Text(FString::Printf(TEXT("%d AVAILABLE"),Total),1386.f,216.f,14.f,180.f,Muted,true);
         }
         const int32 AllModes=UE_ARRAY_COUNT(Names);
-        const float ListTop=230.f, ListPitch=33.f;
+        const float ListTop=230.f, ListPitch=30.f;
         for(int32 Row=0;Row<VisibleMax;++Row){
             const int32 Idx=StartIdx+Row;
             const float RY=ListTop+Row*ListPitch;
@@ -1476,16 +1479,16 @@ void AArenaHUD::DrawLobby(AArenaRunner* H,const AArenaState* S)
             const FString Tag=IsBuiltIn?FString(ModeTags[Idx]):FString(TEXT("COMMUNITY MOD"));
             const FLinearColor Accent=IsModItem?Gold:Mint;
             const FLinearColor SelectedBg=IsModItem?FLinearColor(.19f,.12f,.03f,.98f):FLinearColor(.05f,.21f,.18f,.98f);
-            Box(784.f,RY,508.f,30.f,IsSelected?SelectedBg:Tile);
-            if(IsSelected) Box(784.f,RY,4.f,30.f,Accent);
-            Text(ItemName,798.f,RY+15.f,18.f,210.f,IsSelected?Accent:White);
-            Text(Tag,1274.f,RY+15.f,13.f,242.f,IsSelected?White:Muted,true);
-            Box(1296.f,RY,92.f,30.f,IsSelected?Accent:FLinearColor(.026f,.062f,.084f,.96f));
+            Box(784.f,RY,508.f,27.5f,IsSelected?SelectedBg:Tile);
+            if(IsSelected) Box(784.f,RY,4.f,27.5f,Accent);
+            Text(ItemName,798.f,RY+14.f,17.f,210.f,IsSelected?Accent:White);
+            Text(Tag,1274.f,RY+14.f,12.5f,242.f,IsSelected?White:Muted,true);
+            Box(1296.f,RY,92.f,27.5f,IsSelected?Accent:FLinearColor(.026f,.062f,.084f,.96f));
             {
                 auto* Font=FArenaUIStyle::CanvasFont(); float PW=0,PV=0;
                 GetTextSize(TEXT("PLAY"),PW,PV,Font,1);
-                const float PSize=FMath::Min(14.f/FMath::Max(1.f,PV),74.f/FMath::Max(1.f,PW));
-                DrawText(TEXT("PLAY"),IsSelected?Ink:White,OX+(1296.f+(92.f-PW*PSize)*.5f)*K,OY+(RY+15.f-PV*PSize*.5f)*K,Font,K*PSize);
+                const float PSize=FMath::Min(13.5f/FMath::Max(1.f,PV),74.f/FMath::Max(1.f,PW));
+                DrawText(TEXT("PLAY"),IsSelected?Ink:White,OX+(1296.f+(92.f-PW*PSize)*.5f)*K,OY+(RY+14.f-PV*PSize*.5f)*K,Font,K*PSize);
             }
         }
         Text(TEXT("MULTIPLAYER  &  TOOLS"),786.f,571.f,14.f,260.f,Muted);
@@ -1825,11 +1828,11 @@ bool FArenaTopNavAndGoreTest::RunTest(const FString&)
     TestTrue(TEXT("Top nav visible on Play"),ShowTopNav(Player,State));
     const auto PlayRows=Rows(Player);
     TestTrue(TEXT("Game mode row is always adjustable"),PlayRows.Num()>1 && PlayRows[1].Id==EAction::Mode && PlayRows[1].Adjust);
-    // Cycle across base modes into bundled conversions directly on Play (0 -> 1 -> 2 -> 3 Instagib, and wrap 0 -> 9 Unreal Shooter).
+    // Cycle across base modes into bundled conversions directly on Play (0 -> 1 -> 2 -> ... -> 10 InstaFreeze CTF, and wrap 0 -> 10).
     Player->FrontAction(1,-1);
-    TestEqual(TEXT("Game mode wraps backward from Deathmatch to Unreal Shooter"),Player->ChoiceMode,9);
+    TestEqual(TEXT("Game mode wraps backward from Deathmatch to InstaFreeze CTF"),Player->ChoiceMode,10);
     Player->FrontAction(1,1);
-    TestEqual(TEXT("Game mode wraps forward from Unreal Shooter to Deathmatch"),Player->ChoiceMode,0);
+    TestEqual(TEXT("Game mode wraps forward from InstaFreeze CTF to Deathmatch"),Player->ChoiceMode,0);
     for(int32 Step=0;Step<6;++Step) Player->FrontAction(1,1);
     TestEqual(TEXT("Game mode reaches Modern Strike directly from Play"),Player->ChoiceMode,6);
     TestTrue(TEXT("Game mode stays adjustable when Modern Strike is active"),Rows(Player)[1].Adjust);

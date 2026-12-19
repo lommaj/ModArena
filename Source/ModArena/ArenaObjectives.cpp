@@ -16,18 +16,18 @@ void AArenaMode::ConfigureMatch()
     }
     FString Mode=UGameplayStatics::ParseOption(OptionsString,TEXT("Mode")).ToUpper();
     if(Mode.IsEmpty()) Mode=Fortress?TEXT("CTF"):TEXT("DM");
-    if(Mode!="CTF" && Mode!="TDM" && Mode!="DM" && Mode!="INSTAGIB" && Mode!="FREEZE" && Mode!="INSTAFREEZE"){
+    if(Mode!="CTF" && Mode!="TDM" && Mode!="DM" && Mode!="INSTAGIB" && Mode!="FREEZE" && Mode!="INSTAFREEZE" && Mode!="INSTAFREEZECTF"){
         Match->Notice=TEXT("Unknown match mode. Loading Deathmatch.");
         Mode=TEXT("DM");
     }
     Match->Playlist=(Match->FreeRun || Match->Rules.Title=="SURGE")?TEXT("DM"):Mode;
-    if(Match->FreezeGame()){
+    if(Match->FreezeGame() && !Match->CaptureGame()){
         bool Invalid=false;
         Match->Rules.Goal=FMath::Max(3,ArenaLimits::Read(OptionsString,TEXT("Target"),3,30,Invalid));
         Match->TimeLimit=0;
         if(Invalid) Match->Notice=TEXT("Invalid Freeze target. First to 3 points.");
     }
-    if(Match->Playlist!="CTF") return;
+    if(!Match->CaptureGame()) return;
     Match->Rules.Goal=3;
     const FString Seconds=UGameplayStatics::ParseOption(OptionsString,TEXT("TimeLimit"));
     int32 Limit=0;

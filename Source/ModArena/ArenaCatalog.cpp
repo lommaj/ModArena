@@ -144,7 +144,8 @@ FString Profile(const AArenaState* S)
     if(!S) return TEXT("none");
     if(IsCircuit(S)) return TEXT("circuit");
     const auto& Rules=S->PlaylistRules();
-    if(Rules.Kind==EArenaPlaylistKind::InstaFreeze || Rules.Kind==EArenaPlaylistKind::Instagib ||
+    if(Rules.Kind==EArenaPlaylistKind::InstaFreeze || Rules.Kind==EArenaPlaylistKind::InstaFreezeCTF ||
+       Rules.Kind==EArenaPlaylistKind::Instagib ||
        Rules.Kind==EArenaPlaylistKind::FreezeTag || Rules.Kind==EArenaPlaylistKind::SaltRun)
         return Rules.CatalogKey;
     if(S->Rules.Title=="SURGE") return TEXT("surge");

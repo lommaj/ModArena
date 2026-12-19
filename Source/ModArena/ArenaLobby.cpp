@@ -37,6 +37,7 @@ void AArenaMode::ReadHostedSettings()
         if(Match->Layout==ArenaRoom::Arenas[I]) G->LobbyMap=I;
     for(int I=0;I<UE_ARRAY_COUNT(ArenaRoom::Modes);++I)
         if(Match->Playlist==ArenaRoom::Modes[I]) G->LobbyMode=I;
+    if(Match->Playlist=="INSTAFREEZECTF") G->LobbyMode=10;
     if(GetClass()->GetName()=="RelayMode") G->LobbyMode=8;
     if(GetClass()->GetName()=="SurgeMode") G->LobbyMode=7;
     if(GetClass()->GetName()=="CircuitMode") G->LobbyMode=9;
@@ -47,7 +48,7 @@ void AArenaMode::ReadHostedSettings()
     bool Invalid=false;
     const int Target=ArenaLimits::Read(OptionsString,TEXT("Target"),0,30,Invalid);
     const int Seconds=ArenaLimits::Read(OptionsString,TEXT("TimeLimit"),600,86400,Invalid);
-    if(Match->FreezeGame()){
+    if(Match->FreezeGame() && !Match->CaptureGame()){
         G->LobbyGoal=Match->Rules.Goal-3;
         G->LobbyTime=5;
         return;

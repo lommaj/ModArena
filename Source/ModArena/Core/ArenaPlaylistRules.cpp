@@ -44,6 +44,12 @@ const FArenaPlaylistDescriptor& FArenaPlaylistDescriptor::FromKind(EArenaPlaylis
             EArenaPlaylistKind::SaltRun, TEXT("SALTRUN"), TEXT("salt"),
             TEXT("ROUND"), TEXT("ROUNDS"), TEXT("OVERTIME"),
             true, false, false, false, true, false, false
+        },
+        // InstaFreezeCTF
+        {
+            EArenaPlaylistKind::InstaFreezeCTF, TEXT("INSTAFREEZECTF"), TEXT("instafreeze"),
+            TEXT("CAPTURE"), TEXT("CAPTURES"), TEXT("NEXT CAPTURE WINS"),
+            true, true, true, true, false, false, false
         }
     };
     const int32 Index = FMath::Clamp(static_cast<int32>(Kind), 0, static_cast<int32>(UE_ARRAY_COUNT(Table)) - 1);
@@ -57,6 +63,7 @@ const FArenaPlaylistDescriptor& FArenaPlaylistDescriptor::FromName(const FString
     if (PlaylistName.Equals(TEXT("INSTAGIB"), ESearchCase::IgnoreCase)) return FromKind(EArenaPlaylistKind::Instagib);
     if (PlaylistName.Equals(TEXT("FREEZE"), ESearchCase::IgnoreCase)) return FromKind(EArenaPlaylistKind::FreezeTag);
     if (PlaylistName.Equals(TEXT("INSTAFREEZE"), ESearchCase::IgnoreCase)) return FromKind(EArenaPlaylistKind::InstaFreeze);
+    if (PlaylistName.Equals(TEXT("INSTAFREEZECTF"), ESearchCase::IgnoreCase)) return FromKind(EArenaPlaylistKind::InstaFreezeCTF);
     if (PlaylistName.Equals(TEXT("SALTRUN"), ESearchCase::IgnoreCase)) return FromKind(EArenaPlaylistKind::SaltRun);
     return FromKind(EArenaPlaylistKind::Deathmatch);
 }

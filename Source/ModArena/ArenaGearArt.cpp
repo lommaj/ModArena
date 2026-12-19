@@ -283,7 +283,7 @@ void UArenaGearPool::ShowPulse(FVector From,FVector End,FVector Normal,uint8 Sty
     const bool Fan=Item->Form==EForm::Fold || Item->Form==EForm::Tide;
     const bool Star=Item->Form==EForm::Frost;
     const FLinearColor Tint=Ordinary?FLinearColor(1,.63f,.24f):
-        State->Playlist=="INSTAFREEZE"?FLinearColor(.12f,.82f,1.f):Item->Tint;
+        (State->Playlist=="INSTAFREEZE" || State->Playlist=="INSTAFREEZECTF")?FLinearColor(.12f,.82f,1.f):Item->Tint;
     float Travel=0;
     const float Gain=Reduced?.35f:1.f;
 #if WITH_EDITOR

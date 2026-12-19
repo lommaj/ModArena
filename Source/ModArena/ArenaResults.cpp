@@ -160,6 +160,7 @@ FString ModeName(const AArenaState* State)
     if(State->Playlist=="CTF") return TEXT("CAPTURE THE FLAG");
     if(State->Playlist=="TDM") return TEXT("TEAM DEATHMATCH");
     if(State->Playlist=="INSTAFREEZE") return TEXT("INSTA FREEZE");
+    if(State->Playlist=="INSTAFREEZECTF") return TEXT("INSTAFREEZE CTF");
     if(State->Playlist=="SALTRUN") return TEXT("MODERN STRIKE");
     return State->Playlist.ToUpper();
 }
@@ -247,7 +248,7 @@ void AArenaHUD::DrawResults(AArenaRunner* Hero,const AArenaState* State,bool bLi
     Text(FString::Printf(TEXT("%02d:%02d"),Time/60,Time%60),1272,90,24,115,White,1);
     Box(Left,120,Width,1,Rule);
 
-    const bool Flags=bLive && Teams && State->Playlist=="CTF" && State->Flags.Num()==2;
+    const bool Flags=bLive && Teams && State->CaptureGame() && State->Flags.Num()==2;
     Text(bLive?TEXT("LIVE STANDINGS"):TEXT("MATCH COMPLETE"),Left,151,17,335,Grey);
     if(Flags){
         const bool Playing=Me && !Me->IsOnlyASpectator();

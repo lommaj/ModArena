@@ -129,7 +129,7 @@ bool Hosted(const AArenaMode& Mode)
     const auto* State=Mode.Match.Get();
     return State && Mode.GetNetMode()==NM_ListenServer && Mode.GetClass()==AArenaMode::StaticClass() &&
         State->bFromLobby && !State->FreeRun && !State->bHumansOnly &&
-        (State->Playlist=="TDM" || State->Playlist=="CTF");
+        (State->Playlist=="TDM" || State->CaptureGame());
 }
 
 bool HostedDeathmatch(const AArenaMode& Mode)
@@ -593,7 +593,7 @@ void AArenaMode::UpdateTeamBots(float Dt)
     const bool Listen=ListenTeam || ListenDM;
     if(GetNetMode()!=NM_Standalone && (!Listen || Match->BotSlots<=0)) return;
     if(!HasAuthority() || Match->FreeRun || Match->Winner>=0 || Match->Warmup>0) return;
-    const bool Capture=Match->Playlist=="CTF";
+    const bool Capture=Match->CaptureGame();
     const bool SoloDM=SoloDeathmatch(*this);
     const bool FreeForAll=SoloDM || ListenDM;
     if(FreeForAll && Match->BotSlots<=0) return;

@@ -45,6 +45,7 @@ public:
     UFUNCTION() void OnFlags();
     const FArenaPlaylistDescriptor& PlaylistRules() const { return FArenaPlaylistDescriptor::FromName(Playlist); }
     bool TeamGame() const { return PlaylistRules().IsTeamPlaylist(); }
+    bool CaptureGame() const { return PlaylistRules().IsCapturePlaylist(); }
     bool FreezeGame() const { return PlaylistRules().IsFreezePlaylist(); }
     bool BeamGame() const { return PlaylistRules().IsBeamPlaylist(); }
     UPROPERTY(ReplicatedUsing=OnSnapshots) bool PickupAvailable=true;

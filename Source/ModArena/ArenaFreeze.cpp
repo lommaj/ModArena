@@ -22,6 +22,7 @@ void AArenaMode::FreezeRunner(AArenaRunner* Victim,AArenaRunner* Source)
     Victim->GetCharacterMovement()->DisableMovement();
     Victim->RefreshFrost();
     Victim->ForceNetUpdate();
+    if(Match->CaptureGame() && Victim->Scorecard()) ReleaseFlags(Victim->Scorecard()->GetPlayerId(),false);
     Record(TEXT("objective.freeze"),Victim,Victim->Scorecard()->Team);
     if(Source) Source->Feedback(1);
 }
@@ -52,7 +53,7 @@ void AArenaMode::UpdateFrozen(float Dt)
                 Near=true; break;
             }
         }
-        P->ThawSeconds=Near?P->ThawSeconds+Dt:0;
+        P->ThawSeconds=Near?P->ThawSeconds+Dt:(Match->CaptureGame()?P->ThawSeconds+Dt*.25f:0);
         P->Thaw=uint8(FMath::Clamp(P->ThawSeconds*(100.f/3.f),0.f,100.f));
         if(P->ThawSeconds>=3.f) Restored.Add(P);
     }
@@ -72,6 +73,17 @@ void AArenaMode::UpdateFrozen(float Dt)
         ++Active[P->Scorecard()->Team];
     }
     if(!Present[0] || !Present[1] || (Active[0] && Active[1])) return;
+    if(Match->CaptureGame()){
+        // In InstaFreeze CTF, freezing a full team breaks them free immediately so CTF play keeps flowing without round wipes.
+        for(auto& P:Players) if(Playing(P) && P->Frozen && Active[P->Scorecard()->Team]==0){
+            BreakIce(P);
+            P->Thaw=0; P->ThawSeconds=0;
+            P->StopJumping(); P->PadDelay=P->JumpQueue=0;
+            ResetRunner(P); P->Frozen=false; P->Shield=1.5f;
+            P->UpdateProtectionCue(); P->RefreshFrost(); P->ForceNetUpdate();
+        }
+        return;
+    }
     // Resolve after all thaws, once per round, independent of roster order.
     const int Side=Active[0]?0:Active[1]?1:INDEX_NONE;
     // Send the actual location before a reset can teleport this pawn.
@@ -201,6 +213,11 @@ bool FArenaFreezeRailRulesTest::RunTest(const FString&)
 
     State->Playlist = TEXT("INSTAFREEZE");
     TestTrue(TEXT("INSTAFREEZE is FreezeGame + BeamGame + TeamGame"), State->FreezeGame() && State->BeamGame() && State->TeamGame());
+
+    State->Playlist = TEXT("INSTAFREEZECTF");
+    TestTrue(TEXT("INSTAFREEZECTF is FreezeGame + BeamGame + TeamGame + CaptureGame"),
+        State->FreezeGame() && State->BeamGame() && State->TeamGame() && State->CaptureGame());
+    TestEqual(TEXT("INSTAFREEZECTF uses instafreeze catalog"), ArenaCatalog::Profile(State), FString(TEXT("instafreeze")));
 
     State->Playlist = TEXT("INSTAGIB");
     TestTrue(TEXT("INSTAGIB is BeamGame, non-Freeze, non-Team"), State->BeamGame() && !State->FreezeGame() && !State->TeamGame());

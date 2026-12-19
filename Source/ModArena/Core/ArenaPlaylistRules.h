@@ -10,7 +10,8 @@ enum class EArenaPlaylistKind : uint8
     Instagib,
     FreezeTag,
     InstaFreeze,
-    SaltRun
+    SaltRun,
+    InstaFreezeCTF
 };
 
 /**
