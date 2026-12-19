@@ -44,6 +44,11 @@ void FArenaLocomotionAnimProxy::Initialize(UAnimInstance* InAnimInstance)
     JumpTimer = 0.f;
     bAirborne = false;
     bWasAirborne = false;
+    GripStyle = EArenaGripStyle::None;
+    GripBlendAlpha = 0.f;
+    CrouchBlendAlpha = 0.f;
+    GripRecoilAlpha = 0.f;
+    bCrouching = false;
 }
 
 UAnimSequence* FArenaLocomotionAnimProxy::ResolveClip(EArenaAnimClip Slot) const
@@ -113,12 +118,21 @@ void FArenaLocomotionAnimProxy::SetMotionInput(const FVector& InVelocity, const 
     bAirborne = bInAirborne || FMath::Abs(InVelocity.Z) > 110.0;
 }
 
+void FArenaLocomotionAnimProxy::SetWeaponGripInput(EArenaGripStyle InStyle, bool bInCrouching, float InFireFlash)
+{
+    GripStyle = InStyle;
+    bCrouching = bInCrouching;
+    GripRecoilAlpha = FMath::Clamp(InFireFlash / 0.085f, 0.f, 1.f);
+}
+
 void FArenaLocomotionAnimProxy::Update(float DeltaSeconds)
 {
     const float Dt = FMath::Clamp(DeltaSeconds, 0.f, 0.1f);
 
     // Smooth upper-body aim pitch toward replicated control/look pitch.
     SmoothedPitchDeg = FMath::FInterpTo(SmoothedPitchDeg, TargetPitchDeg, Dt, 14.f);
+    GripBlendAlpha = FMath::FInterpTo(GripBlendAlpha, GripStyle != EArenaGripStyle::None ? 1.f : 0.f, Dt, 12.f);
+    CrouchBlendAlpha = FMath::FInterpTo(CrouchBlendAlpha, bCrouching ? 1.f : 0.f, Dt, 10.f);
 
     // Update airborne state machine (Grounded -> Jumping -> Falling -> Landing -> Grounded).
     if (bAirborne)
@@ -226,6 +240,90 @@ void FArenaLocomotionAnimProxy::ApplyUpperBodyPitch(FPoseContext& Output, float 
     FCSPose<FCompactPose>::ConvertComponentPosesToLocalPoses(MoveTemp(CSPose), Output.Pose);
 }
 
+void FArenaLocomotionAnimProxy::ApplyWeaponGripPose(FPoseContext& Output) const
+{
+    if (GripBlendAlpha < 0.01f && CrouchBlendAlpha < 0.01f) return;
+    const FBoneContainer& Bones = Output.Pose.GetBoneContainer();
+    if (!Bones.IsValid() || !Bones.GetSkeletonAsset()) return;
+
+    const FReferenceSkeleton& RefSkel = Bones.GetSkeletonAsset()->GetReferenceSkeleton();
+    FCSPose<FCompactPose> CSPose;
+    CSPose.InitPose(Output.Pose);
+
+    auto RotateBoneCS = [&](FName BoneName, const FVector& Axis, float Degrees) {
+        if (FMath::IsNearlyZero(Degrees, 0.05f)) return;
+        const int32 SkelIdx = RefSkel.FindBoneIndex(BoneName);
+        if (SkelIdx == INDEX_NONE) return;
+        const FCompactPoseBoneIndex Idx = Bones.GetCompactPoseIndexFromSkeletonIndex(SkelIdx);
+        if (!Idx.IsValid()) return;
+        FTransform BoneCS = CSPose.GetComponentSpaceTransform(Idx);
+        const FQuat Delta(Axis, FMath::DegreesToRadians(Degrees));
+        BoneCS.SetRotation((Delta * BoneCS.GetRotation()).GetNormalized());
+        CSPose.SetComponentSpaceTransform(Idx, BoneCS);
+    };
+
+    // Subtle upper-torso tactical crouch lean so 3P grips stay level when crouched.
+    if (CrouchBlendAlpha > 0.01f)
+    {
+        RotateBoneCS(TEXT("spine_01"), FVector::UnitX(), -8.f * CrouchBlendAlpha);
+        RotateBoneCS(TEXT("spine_02"), FVector::UnitX(), -6.f * CrouchBlendAlpha);
+    }
+
+    if (GripBlendAlpha > 0.01f && GripStyle != EArenaGripStyle::None)
+    {
+        const float W = GripBlendAlpha;
+        const float Kick = GripRecoilAlpha * 6.5f * W;
+
+        // UE Mannequin faces +Y, +X is lateral right, +Z is up.
+        // Rotating upperarm/lowerarm around +X raises the arm forward into firing posture.
+        switch (GripStyle)
+        {
+        case EArenaGripStyle::OneHanded:
+            RotateBoneCS(TEXT("upperarm_r"), FVector::UnitX(), (42.f + Kick) * W);
+            RotateBoneCS(TEXT("lowerarm_r"), FVector::UnitX(), (18.f + Kick * 0.5f) * W);
+            RotateBoneCS(TEXT("upperarm_l"), FVector::UnitX(), 18.f * W);
+            RotateBoneCS(TEXT("lowerarm_l"), FVector::UnitZ(), -18.f * W);
+            break;
+
+        case EArenaGripStyle::PairedDual:
+            RotateBoneCS(TEXT("upperarm_r"), FVector::UnitX(), (38.f + Kick) * W);
+            RotateBoneCS(TEXT("lowerarm_r"), FVector::UnitX(), 16.f * W);
+            RotateBoneCS(TEXT("upperarm_l"), FVector::UnitX(), (36.f + Kick * 0.6f) * W);
+            RotateBoneCS(TEXT("lowerarm_l"), FVector::UnitX(), 16.f * W);
+            break;
+
+        case EArenaGripStyle::MeleeBlade:
+            RotateBoneCS(TEXT("upperarm_r"), FVector::UnitX(), (28.f + Kick * 1.4f) * W);
+            RotateBoneCS(TEXT("lowerarm_r"), FVector::UnitZ(), 24.f * W);
+            RotateBoneCS(TEXT("hand_r"),     FVector::UnitY(), -16.f * W);
+            RotateBoneCS(TEXT("upperarm_l"), FVector::UnitX(), 20.f * W);
+            break;
+
+        case EArenaGripStyle::HeavyLauncher:
+            RotateBoneCS(TEXT("clavicle_r"), FVector::UnitZ(), -6.f * W);
+            RotateBoneCS(TEXT("upperarm_r"), FVector::UnitX(), (48.f + Kick * 1.2f) * W);
+            RotateBoneCS(TEXT("lowerarm_r"), FVector::UnitX(), 22.f * W);
+            // Left support hand sweeps across chest to cradle launcher forend.
+            RotateBoneCS(TEXT("upperarm_l"), FVector::UnitX(), (44.f + Kick * 0.6f) * W);
+            RotateBoneCS(TEXT("upperarm_l"), FVector::UnitZ(), -26.f * W);
+            RotateBoneCS(TEXT("lowerarm_l"), FVector::UnitZ(), -22.f * W);
+            break;
+
+        case EArenaGripStyle::TwoHandedRifle:
+        default:
+            RotateBoneCS(TEXT("upperarm_r"), FVector::UnitX(), (44.f + Kick) * W);
+            RotateBoneCS(TEXT("lowerarm_r"), FVector::UnitX(), 20.f * W);
+            // Left support arm crosses forward to meet rifle handguard.
+            RotateBoneCS(TEXT("upperarm_l"), FVector::UnitX(), (42.f + Kick * 0.5f) * W);
+            RotateBoneCS(TEXT("upperarm_l"), FVector::UnitZ(), -28.f * W);
+            RotateBoneCS(TEXT("lowerarm_l"), FVector::UnitZ(), -24.f * W);
+            break;
+        }
+    }
+
+    FCSPose<FCompactPose>::ConvertComponentPosesToLocalPoses(MoveTemp(CSPose), Output.Pose);
+}
+
 bool FArenaLocomotionAnimProxy::Evaluate(FPoseContext& Output)
 {
     UAnimSequence* ActiveSeq = ResolveClip(ActiveClip);
@@ -269,6 +367,7 @@ bool FArenaLocomotionAnimProxy::Evaluate(FPoseContext& Output)
     }
 
     ApplyUpperBodyPitch(Output, SmoothedPitchDeg);
+    ApplyWeaponGripPose(Output);
     return true;
 }
 
@@ -281,6 +380,11 @@ UAnimSequence* FArenaLocomotionAnimProxy::GetPrimaryClip(float& OutTime) const
 void UArenaLocomotionAnimInstance::SetMotionState(const FVector& Velocity, const FVector& Facing, float AimPitchDeg, bool bAirborne)
 {
     Proxy.SetMotionInput(Velocity, Facing, AimPitchDeg, bAirborne);
+}
+
+void UArenaLocomotionAnimInstance::SetWeaponGrip(EArenaGripStyle InStyle, bool bInCrouching, float InFireFlash)
+{
+    Proxy.SetWeaponGripInput(InStyle, bInCrouching, InFireFlash);
 }
 
 UAnimSequence* UArenaLocomotionAnimInstance::GetActiveClipAndTime(float& OutTime) const

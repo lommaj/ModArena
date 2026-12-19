@@ -1,4 +1,5 @@
 #include "ArenaViewModel.h"
+#include "ArenaGripPose.h"
 #include "ArenaMode.h"
 #include "ArenaGear.h"
 #include "ArenaViewFit.h"
@@ -556,9 +557,12 @@ static UProceduralMeshComponent* MakeHeldCore(AArenaState* State,USkeletalMeshCo
     const FVector Down=Axis.IsNearlyZero()?-FVector::UpVector:Axis;
     const FVector Up=-Down;
     const FVector Forward=SocketFrame.InverseTransformVectorNoScale(Rig->GetRightVector());
+    const FArenaHeldGripAnchor Anchor=ArenaGripPose::HeldAnchor(Form);
     const double Reach=Mesh?FMath::Clamp(Mesh->GetBounds().BoxExtent.Z*0.65+4.,7.,15.):14.;
-    Part->SetRelativeLocationAndRotation(Down*(Reach+(Socket==Hand?0.:22.)),
-        FRotationMatrix::MakeFromZX(Up,Forward).ToQuat());
+    const FQuat BaseRot=FRotationMatrix::MakeFromZX(Up,Forward).ToQuat();
+    const FQuat FinalRot=(BaseRot*Anchor.LocalRotation.Quaternion()).GetNormalized();
+    const FVector BaseLoc=Down*(Reach+(Socket==Hand?0.:22.));
+    Part->SetRelativeLocationAndRotation(BaseLoc+BaseRot.RotateVector(Anchor.LocalOffset),FinalRot);
     Part->SetRelativeScale3D(FVector(Mesh?1.25:1.65));
     FShape Piece;
     if(Mesh && !Muzzle(Form).IsZero()) Piece.Barrel(Form,Muzzle(Form));
@@ -600,21 +604,44 @@ struct FArenaViewModel
     TWeakObjectPtr<UProceduralMeshComponent> Body,Ring,Core;
     TWeakObjectPtr<UStaticMeshComponent> Collector;
     TWeakObjectPtr<UPoseableMeshComponent> Grip;
+    TWeakObjectPtr<UMaterialInstanceDynamic> GripSignal;
+    FArenaGripBoneCache GripBones;
     FTransform ClosedIndex=FTransform::Identity;
-    float LastRelax=-1;
+    int32 LastGripTeam=-2;
+    ArenaView::EForm LastGripForm=ArenaView::EForm::Count;
+    float LastGripStamp=-1.f;
     FVector BarrelTip=FVector::ZeroVector;
 
     void UpdateGrip(float Flash,bool Stable,bool Reduced)
     {
+        UpdateGrip(Flash,1.f,0.f,0.f,0.f,Stable,Reduced,-1);
+    }
+
+    void UpdateGrip(float Flash,float Reveal,float Run,float Stride,float Air,bool Stable,bool Reduced,int32 Team)
+    {
         if(!Grip.IsValid() || !Grip->GetSkinnedAsset()) return;
-        // The authored pose closes around the grip. Rest opens the middle
-        // index joint slightly. Never accumulate rotation or move the aim.
-        const float Relax=Stable?0.f:(Reduced?.55f:2.5f)*(1.f-FMath::Clamp(Flash/.085f,0.f,1.f));
-        if(FMath::IsNearlyEqual(Relax,LastRelax)) return;
-        LastRelax=Relax;
-        FTransform Pose=ClosedIndex;
-        Pose.SetRotation(FQuat(FVector::UpVector,FMath::DegreesToRadians(Relax))*ClosedIndex.GetRotation());
-        Grip->SetBoneTransformByName(TEXT("index_02"),Pose,EBoneSpaces::ComponentSpace);
+        if(!GripBones.bInitialized) GripBones.InitializeFromMesh(Grip.Get());
+        if(GripSignal.IsValid() && (LastGripTeam!=Team || LastGripForm!=Form)){
+            LastGripTeam=Team;
+            LastGripForm=Form;
+            const FLinearColor TeamSig=ArenaGripPose::TeamSignalColor(Team,LightColor);
+            GripSignal->SetVectorParameterValue(TEXT("Tint"),TeamSig);
+            GripSignal->SetVectorParameterValue(TEXT("Signal"),TeamSig*1.35f);
+        }
+        FArenaGripInputs Inputs;
+        Inputs.Style=ArenaGripPose::Classify(Form);
+        Inputs.Flash=Flash;
+        Inputs.Reveal=Reveal;
+        Inputs.Run=Run;
+        Inputs.Stride=Stride;
+        Inputs.Air=Air;
+        Inputs.bStable=Stable;
+        Inputs.bReduced=Reduced;
+        const float Stamp=Stable?(float(Inputs.Style)*100.f)
+            :(float(Inputs.Style)*100.f+Flash*37.f+Reveal*13.f+Run*7.f+Stride*3.f+Air*5.f+(Reduced?0.5f:0.f));
+        if(FMath::IsNearlyEqual(Stamp,LastGripStamp,1e-4f)) return;
+        LastGripStamp=Stamp;
+        ArenaGripPose::ApplyFirstPersonPose(Grip.Get(),GripBones,Inputs);
     }
     TWeakObjectPtr<UMaterialInstanceDynamic> Charge,Trim;
     FLinearColor LightColor=FLinearColor::White;
@@ -708,9 +735,13 @@ struct FArenaViewModel
                 Glove->SetSkinnedAssetAndUpdate(Mesh);
                 Glove->ComponentTags.Add(TEXT("ArenaGrip"));
                 Grip=Make(Glove,Body.Get());
-                const auto& Rig=Mesh->GetRefSkeleton();
-                for(int32 I=Rig.FindBoneIndex(TEXT("index_02"));I!=INDEX_NONE;I=Rig.GetParentIndex(I))
-                    ClosedIndex*=Rig.GetRefBonePose()[I];
+                GripBones.InitializeFromMesh(Glove);
+                if(GripBones.bValid[3]) ClosedIndex=GripBones.RefCS[3];
+                const int32 SigIdx=Glove->GetMaterialIndex(TEXT("Signal"));
+                if(SigIdx!=INDEX_NONE) GripSignal=Glove->CreateDynamicMaterialInstance(SigIdx);
+                LastGripTeam=-2;
+                LastGripForm=ArenaView::EForm::Count;
+                LastGripStamp=-1.f;
             }else{
                 UE_LOG(LogTemp,Warning,TEXT("GRIP unavailable %s"),GripPath);
             }
@@ -847,7 +878,9 @@ void AArenaRunner::UpdateViewModel(const AArenaState* State,float Dt)
     const auto Pose=Model.Motion.Advance(Dt,Fit,GetControlRotation().Yaw,Speed,float(V.Z),
         GetCharacterMovement()->IsMovingOnGround(),Viewer->bStableView,Viewer->bReduced || Viewer->EffectsPreset==0,
         Flash,Confirm,Hurt,State->Rules.IntervalsMS.IsEmpty()?NextPulse:NextPulse*.67f/LocalPulsePeriod);
-    Model.UpdateGrip(Flash,Viewer->bStableView,Viewer->bReduced || Viewer->EffectsPreset==0);
+    const int32 GripTeam=Scorecard()?Scorecard()->Team:-1;
+    Model.UpdateGrip(Flash,Model.Motion.Reveal,Model.Motion.Run,Model.Motion.Stride,Model.Motion.Air,
+        Viewer->bStableView,Viewer->bReduced || Viewer->EffectsPreset==0,GripTeam);
     FTransform Ready=Pose.Body;
     if(Viewer==this && WeaponFocus.Sights()>0){
         // Raise and square the entire assembly around each model's authored
@@ -874,7 +907,7 @@ void AArenaRunner::UpdateViewModel(const AArenaState* State,float Dt)
         Model.Ring->SetRelativeRotation(Pose.Ring);
         Model.Core->SetRelativeTransform(Pose.Core);
     }else{
-        const float Burst=Model.Form==EForm::Flux || Model.Form==EForm::Knot || Viewer->bReduced || Viewer->EffectsPreset==0?0.f:FMath::Clamp((Flash-.035f)*20.f,0.f,1.f);
+        const float Burst=Model.Form==EForm::Flux || Model.Form==EForm::Knot || Viewer->bStableView || Viewer->bReduced || Viewer->EffectsPreset==0?0.f:FMath::Clamp((Flash-.035f)*20.f,0.f,1.f);
         // Collapse the flare along the bore so paired muzzles stay aligned.
         const double Width=Burst>0?1.:0.;
         Model.Core->SetRelativeTransform(FTransform(FQuat::Identity,Model.BarrelTip,FVector(Burst,Width,Width)));

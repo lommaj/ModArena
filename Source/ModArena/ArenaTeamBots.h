@@ -41,7 +41,9 @@ public:
 // Pass the world velocity and the facing direction of the pawn, before any
 // local rotation needed to align its mesh.
 class USkeletalMeshComponent;
+enum class EArenaGripStyle : uint8;
 namespace ArenaBotMotion
 {
-    void Update(USkeletalMeshComponent* Mesh,FVector Velocity,FVector Facing,float AimPitchDeg=0.f,bool bAirborne=false);
+    void Update(USkeletalMeshComponent* Mesh,FVector Velocity,FVector Facing,float AimPitchDeg=0.f,bool bAirborne=false,
+        EArenaGripStyle GripStyle=static_cast<EArenaGripStyle>(0),bool bCrouching=false,float FireFlash=0.f);
 }

@@ -1,6 +1,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "ArenaGripPose.h"
 #include "Animation/AnimInstance.h"
 #include "Animation/AnimInstanceProxy.h"
 #include "ArenaAnimInstance.generated.h"
@@ -42,6 +43,7 @@ struct FArenaLocomotionAnimProxy : public FAnimInstanceProxy
     virtual bool Evaluate(FPoseContext& Output) override;
 
     void SetMotionInput(const FVector& InVelocity, const FVector& InFacing, float InAimPitchDeg, bool bInAirborne);
+    void SetWeaponGripInput(EArenaGripStyle InStyle, bool bInCrouching, float InFireFlash);
     UAnimSequence* GetPrimaryClip(float& OutTime) const;
 
     // Exposed state for deterministic unit tests and debugging.
@@ -60,6 +62,11 @@ struct FArenaLocomotionAnimProxy : public FAnimInstanceProxy
     FVector Facing = FVector::ForwardVector;
     bool bAirborne = false;
     bool bWasAirborne = false;
+    EArenaGripStyle GripStyle = EArenaGripStyle::None;
+    float GripBlendAlpha = 0.f;
+    float CrouchBlendAlpha = 0.f;
+    float GripRecoilAlpha = 0.f;
+    bool bCrouching = false;
 
     static EArenaAnimClip SelectGroundedClip(const FVector& Vel, const FVector& Face);
 
@@ -67,6 +74,7 @@ private:
     UAnimSequence* ResolveClip(EArenaAnimClip Slot) const;
     void TransitionTo(EArenaAnimClip Next);
     void ApplyUpperBodyPitch(FPoseContext& Output, float PitchDeg) const;
+    void ApplyWeaponGripPose(FPoseContext& Output) const;
 
     mutable TWeakObjectPtr<UAnimSequence> CachedClips[int32(EArenaAnimClip::Count)];
 };
@@ -80,6 +88,7 @@ class MODARENA_API UArenaLocomotionAnimInstance : public UAnimInstance
     GENERATED_BODY()
 public:
     void SetMotionState(const FVector& Velocity, const FVector& Facing, float AimPitchDeg, bool bAirborne);
+    void SetWeaponGrip(EArenaGripStyle InStyle, bool bInCrouching = false, float InFireFlash = 0.f);
     UAnimSequence* GetActiveClipAndTime(float& OutTime) const;
 
     const FArenaLocomotionAnimProxy& GetLocomotionProxy() const { return Proxy; }

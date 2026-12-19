@@ -1,6 +1,7 @@
 #include "Core/ArenaRunner.h"
 #include "ArenaMode.h"
 #include "ArenaGear.h"
+#include "ArenaGripPose.h"
 #include "ArenaCatalog.h"
 #include "ArenaSlotArt.h"
 #include "Conversion/CircuitPlay.h"
@@ -391,9 +392,14 @@ void AArenaRunner::Tick(float Dt)
     // A guest on a listen server is authoritative here, not a simulated proxy.
     // Server bots already advance their clips in UpdateTeamBots.
     if(State->bFromLobby && !IsLocallyControlled() && Health>0 && !Frozen &&
-       (GetNetMode()==NM_Client || (GetNetMode()==NM_ListenServer && Scorecard() && !Scorecard()->IsABot())))
+       (GetNetMode()==NM_Client || (GetNetMode()==NM_ListenServer && Scorecard() && !Scorecard()->IsABot()))){
+        const auto* RunGear=FindComponentByClass<UArenaGear>();
+        const uint8 RunSlot=RunGear?RunGear->ConfirmedSlot():0;
+        const auto& RunRow=ArenaCatalog::View(State,RunSlot,ArenaCatalog::Kit(this));
         ArenaBotMotion::Update(GetMesh(),GetVelocity(),GetActorForwardVector(),
-            FRotator::NormalizeAxis(GetBaseAimRotation().Pitch),GetCharacterMovement() && GetCharacterMovement()->IsFalling());
+            FRotator::NormalizeAxis(GetBaseAimRotation().Pitch),GetCharacterMovement() && GetCharacterMovement()->IsFalling(),
+            ArenaGripPose::Classify(RunRow.Form),bIsCrouched,Flash);
+    }
     const auto& R=State->Rules;
 #if WITH_EDITOR
     if(GetNetMode()==NM_Client && IsLocallyControlled() && R.IntervalsMS.Num()==ArenaIntervals::Count &&
