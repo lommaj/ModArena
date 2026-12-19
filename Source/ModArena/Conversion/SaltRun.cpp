@@ -361,6 +361,7 @@ void ASaltRunMode::ConfigureMatch()
     Match->Layout=TEXT("Saltworks");
     Match->Playlist=TEXT("SALTRUN");
     Match->FreeRun=false;
+    bDefusalRules=UGameplayStatics::GetIntOption(OptionsString,TEXT("Defusal"),0)!=0;
     Match->Rules.Speed*=.73f;
     // Long series starts with four regulation rounds. Leave the short
     // default unchanged for old hosts, missing values and invalid targets.
@@ -393,6 +394,9 @@ void ASaltRunMode::ResetModeEffects(AArenaRunner* Player,bool Spawning)
     // their equipment. The lobby starts a completely new economy below.
     if(Spawning) return;
     if(auto* Salt=Cast<ASaltRunner>(Player)){
+        if(bDefusalRules && Salt->Health<=0 && Salt->Scorecard()){
+            Defusal.DropCore(Salt->Scorecard()->GetPlayerId(),Salt->GetActorLocation());
+        }
         if(Salt->Kit && Salt->Health<=0 && Salt->bPlayedRound && AllowContact(Salt)) Board()->Publish(*Salt);
         Salt->Kit=0;
         Salt->bUtilitySpent=false;
@@ -551,11 +555,15 @@ void ASaltRunMode::PhaseEntered(const FArenaFlowState& Flow)
             Salt->ForceNetUpdate();
         }
     }else if(Flow.Phase=="Live"){
+        if(bDefusalRules) Defusal.ResetForRound(State->Attacking);
         for(auto& P:Players){
             ResetRunner(P);
             auto* Salt=CastChecked<ASaltRunner>(P.Get());
             const auto* Card=Salt->Scorecard();
             Salt->bPlayedRound=Card && !Card->IsOnlyASpectator() && FMath::IsWithinInclusive(Card->Team,0,1);
+            if(bDefusalRules && Salt->bPlayedRound && Card->Team==State->Attacking && Defusal.CarrierId==INDEX_NONE){
+                Defusal.AssignCarrier(Card->GetPlayerId(),Salt->GetActorLocation());
+            }
         }
     }
 }
@@ -600,6 +608,46 @@ void ASaltRunMode::AdvanceMode(float Dt)
     auto* State=Board();
     if(bNetProof && FParse::Param(FCommandLine::Get(),TEXT("TeamHandoff")) && Dt<1.f) return;
     if(State->bLobbyOpen || State->Flow.Phase!="Live") return;
+    if(bDefusalRules){
+        int32 AliveAttackers=0, AliveDefenders=0;
+        int32 DefuserCandidate=INDEX_NONE;
+        FVector DefuserPos=FVector::ZeroVector;
+        bool bHasDefuser=false;
+        for(const auto& P:Players){
+            if(!P || !P->Scorecard() || P->Health<=0) continue;
+            const int32 Team=P->Scorecard()->Team;
+            if(Team!=0 && Team!=1) continue;
+            const int32 Id=P->Scorecard()->GetPlayerId();
+            const FVector Loc=P->GetActorLocation();
+            if(Team==State->Attacking){
+                ++AliveAttackers;
+                if(Defusal.Phase==ESaltCorePhase::Dropped)
+                    Defusal.TryRecoverCore(Id,true,true,Loc);
+                if(Defusal.CarrierId==Id){
+                    int32 InSite=INDEX_NONE;
+                    for(int32 S=0;S<2;++S){
+                        if(FVector::Dist2D(Loc,Saltworks::Site(S))<=Saltworks::SiteRadius){ InSite=S; break; }
+                    }
+                    Defusal.StepPlant(Id,InSite,InSite!=INDEX_NONE,InSite!=INDEX_NONE,Loc,Dt);
+                }
+            }else{
+                ++AliveDefenders;
+                if(!bHasDefuser && (Defusal.Phase==ESaltCorePhase::Planted || Defusal.Phase==ESaltCorePhase::Defusing) &&
+                   FVector::Dist2D(Loc,Defusal.CoreLocation)<=FSaltDefusalState::DefuseRadiusCm){
+                    DefuserCandidate=Id;
+                    DefuserPos=Loc;
+                    bHasDefuser=true;
+                }
+            }
+        }
+        const ESaltDefusalOutcome Result=Defusal.StepRound(Dt,false,AliveAttackers,AliveDefenders,DefuserCandidate,bHasDefuser,DefuserPos,false);
+        State->Site=Defusal.PlantedSite;
+        State->Progress=Defusal.ProgressPercent();
+        if(Result!=ESaltDefusalOutcome::None && Defusal.WinningTeam()!=INDEX_NONE){
+            FinishSide(Defusal.WinningTeam());
+        }
+        return;
+    }
     bool Alive[2]={},Inside[2][2]={};
     for(const auto& P:Players){
         if(!P->Scorecard()) continue;

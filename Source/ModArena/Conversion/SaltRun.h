@@ -1,6 +1,7 @@
 #pragma once
 #include "CoreMinimal.h"
 #include "../ArenaMode.h"
+#include "SaltDefusal.h"
 #include "GameFramework/PlayerController.h"
 #include "SaltRun.generated.h"
 
@@ -157,6 +158,8 @@ private:
     virtual void PhaseEntered(const FArenaFlowState& State) override;
     virtual void RosterChanged() override;
     float Hold=0;
+    bool bDefusalRules=false;
+    FSaltDefusalState Defusal;
     void AwardSide(int32 Winner);
     void FinishSide(int32 Winner);
 };
