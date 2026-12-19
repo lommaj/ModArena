@@ -55,11 +55,11 @@ struct FJourney
                P->GoalChoice || G->SoloRivals!=4) return Fail(TEXT("default lobby"));
             Keys={EKeys::Down,EKeys::Down,EKeys::Right,EKeys::Right,EKeys::Down,EKeys::Down,
                 EKeys::Right,EKeys::Up,EKeys::Up,EKeys::Up,EKeys::Up,
-                EKeys::G,EKeys::Down,EKeys::Down,EKeys::Down,EKeys::Down};
+                EKeys::G,EKeys::Down,EKeys::Down,EKeys::Down,EKeys::Down,EKeys::Down};
             Go(EStep::Options); break;
         case EStep::Options:
             if(Keys.IsValidIndex(Cursor)){Tap(Keys[Cursor++]);return;}
-            if(P->FrontPage!=2 || P->FrontRow!=4 || P->ChoiceMap!=2 || P->GoalChoice!=1)
+            if(P->FrontPage!=2 || P->FrontRow!=5 || P->ChoiceMap!=2 || P->GoalChoice!=1)
                 return Fail(TEXT("options"));
             Go(EStep::Slots); break;
         case EStep::Slots:{

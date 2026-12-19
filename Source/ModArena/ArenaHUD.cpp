@@ -169,6 +169,18 @@ void AArenaHUD::DrawHUD()
     for(int i=0;i<10;i++) DrawRect(i*10<Hero->Health?(Hero->Health>30?Ice:Red):FLinearColor(.12f,.15f,.18f), (43+23*i)*S,H-47*S,20*S,8*S);
     DrawRect(Ink,X-70*S,H-80*S,140*S,40*S);
     Label(FString::Printf(TEXT("%.1f  m/s"),Hero->GetVelocity().Size2D()/100.),X,H-71*S,1.4f,White,true);
+    if((State->Rules.Switches&FArenaRules::OffhandGrapple)!=0 && Hero->Health>0 && !Hero->Frozen){
+        bool bThumbFree=true;
+        for(const FKey& Act:FArenaBindings::Actions())
+            if(Hero->Bindings.Key(Act)==EKeys::ThumbMouseButton){ bThumbFree=false; break; }
+        const FString GrappleText=Hero->bGrappling
+            ? FString::Printf(TEXT("GRAPPLE   %.1f m"),FVector::Distance(Hero->GetActorLocation(),FVector(Hero->GrappleAnchor))/100.)
+            : (bThumbFree ? FString(TEXT("Q / M4   GRAPPLE")) : FString(TEXT("Q   GRAPPLE")));
+        const FLinearColor GrappleTint=Hero->bGrappling?FLinearColor(.12f,1.f,.76f):Ice;
+        DrawRect(Ink,X-94*S,H-114*S,188*S,28*S);
+        if(Hero->bGrappling) DrawRect(GrappleTint,X-94*S,H-114*S,4*S,28*S);
+        Label(GrappleText,X,H-107*S,1.02f,GrappleTint,true);
+    }
     if(!UArenaGear::Draw(this,Hero,State)){
         DrawRect(Ink,W-304*S,H-108*S,280*S,84*S);
         if(State->bFromLobby){

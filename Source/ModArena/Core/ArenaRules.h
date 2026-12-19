@@ -175,7 +175,7 @@ struct MODARENA_API FArenaRules
     GENERATED_BODY()
     UPROPERTY(BlueprintReadOnly) int32 Switches=0;
     UPROPERTY(BlueprintReadOnly) FString Digest;
-    enum ESwitch : int32 { LowGravity=1, DoubleJump=2, RocketJump=4, Penetration=8 };
+    enum ESwitch : int32 { LowGravity=1, DoubleJump=2, RocketJump=4, Penetration=8, OffhandGrapple=16 };
     float EffectiveGravity() const {return (Switches&LowGravity)?Gravity*.55f:Gravity;}
     UPROPERTY(BlueprintReadOnly) FString Title=TEXT("FOUNDRY");
     UPROPERTY(BlueprintReadOnly) float Speed=820;

@@ -196,7 +196,7 @@ void AArenaMode::BeginPlay()
     if(Bits.IsEmpty()) FParse::Value(FCommandLine::Get(),TEXT("ArenaSwitches="),Bits);
     if(!Bits.IsEmpty()){
         int32 Mask=0;
-        if(Bits.Len()<=2 && LexTryParseString(Mask,*Bits) && Mask>=0 && Mask<=15 && Bits==FString::FromInt(Mask))
+        if(Bits.Len()<=2 && LexTryParseString(Mask,*Bits) && Mask>=0 && Mask<=31 && Bits==FString::FromInt(Mask))
             Match->Rules.Switches=Mask;
         else Match->Notice=TEXT("Invalid gameplay switches. Defaults restored.");
     }

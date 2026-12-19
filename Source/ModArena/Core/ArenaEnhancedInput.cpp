@@ -34,6 +34,7 @@ void UArenaInputRouter::Initialize()
     IA_PrimaryFire  = MakeAction(this, TEXT("IA_ModArena_PrimaryFire"),  EInputActionValueType::Boolean);
     IA_SecondaryAim = MakeAction(this, TEXT("IA_ModArena_SecondaryAim"), EInputActionValueType::Boolean);
     IA_Utility      = MakeAction(this, TEXT("IA_ModArena_Utility"),      EInputActionValueType::Boolean);
+    IA_Grapple      = MakeAction(this, TEXT("IA_ModArena_Grapple"),      EInputActionValueType::Boolean);
     IA_PauseMenu    = MakeAction(this, TEXT("IA_ModArena_PauseMenu"),    EInputActionValueType::Boolean);
 
     IMC_Gameplay  = NewObject<UInputMappingContext>(this, TEXT("IMC_ModArena_Gameplay"));
@@ -77,6 +78,7 @@ void UArenaInputRouter::BindToInputComponent(UEnhancedInputComponent* InputComp)
     BindBool(IA_PrimaryFire,  bActionPrimary);
     BindBool(IA_SecondaryAim, bActionSecondary);
     BindBool(IA_Utility,      bActionUtility);
+    BindBool(IA_Grapple,      bActionGrapple);
 
     if (IA_GamepadMove)
     {
@@ -101,6 +103,12 @@ uint32 UArenaInputRouter::ComputeBindingsHash(const FArenaBindings& Bindings)
     {
         Hash = HashCombineFast(Hash, GetTypeHash(Bindings.Key(K)));
     }
+    bool bThumbUsed = false;
+    for (const FKey& Act : FArenaBindings::Actions())
+    {
+        if (Bindings.Key(Act) == EKeys::ThumbMouseButton) { bThumbUsed = true; break; }
+    }
+    Hash = HashCombineFast(Hash, bThumbUsed ? 1u : 0u);
     return Hash;
 }
 
@@ -127,6 +135,18 @@ void UArenaInputRouter::RebuildBindings(APlayerController* PC, const FArenaBindi
     IMC_Gameplay->MapKey(IA_PrimaryFire,  Bindings.Key(EKeys::LeftMouseButton));
     IMC_Gameplay->MapKey(IA_SecondaryAim, Bindings.Key(EKeys::RightMouseButton));
     IMC_Gameplay->MapKey(IA_Utility,      EKeys::V);
+    IMC_Gameplay->MapKey(IA_Grapple,      EKeys::Q);
+    {
+        bool bThumbUsed = false;
+        for (const FKey& Act : FArenaBindings::Actions())
+        {
+            if (Bindings.Key(Act) == EKeys::ThumbMouseButton) { bThumbUsed = true; break; }
+        }
+        if (!bThumbUsed)
+        {
+            IMC_Gameplay->MapKey(IA_Grapple, EKeys::ThumbMouseButton);
+        }
+    }
     IMC_Gameplay->MapKey(IA_PauseMenu,    EKeys::Escape);
     IMC_Gameplay->MapKey(IA_PauseMenu,    EKeys::F10);
 
@@ -137,6 +157,7 @@ void UArenaInputRouter::RebuildBindings(APlayerController* PC, const FArenaBindi
     IMC_Gameplay->MapKey(IA_PrimaryFire,  EKeys::Gamepad_RightTrigger);
     IMC_Gameplay->MapKey(IA_SecondaryAim, EKeys::Gamepad_LeftTrigger);
     IMC_Gameplay->MapKey(IA_Utility,      EKeys::Gamepad_RightShoulder);
+    IMC_Gameplay->MapKey(IA_Grapple,      EKeys::Gamepad_LeftShoulder);
     IMC_Gameplay->MapKey(IA_PauseMenu,    EKeys::Gamepad_Special_Right);
 
     if (PC)
@@ -206,7 +227,7 @@ void UArenaInputRouter::SetActiveLayer(APlayerController* PC, EArenaInputLayer N
     if (NewLayer != EArenaInputLayer::Gameplay)
     {
         bActionForward = bActionBackward = bActionRight = bActionLeft = false;
-        bActionJump = bActionPrimary = bActionSecondary = bActionUtility = false;
+        bActionJump = bActionPrimary = bActionSecondary = bActionUtility = bActionGrapple = false;
         ActionGamepadMove = FVector2D::ZeroVector;
         ActionGamepadLook = FVector2D::ZeroVector;
     }
@@ -274,6 +295,13 @@ FArenaGameplayInputSample UArenaInputRouter::SampleGameplay(APlayerController* P
     const bool bPrimDown  = ReadBoolAction(IA_PrimaryFire,  bActionPrimary,   Bindings.Key(EKeys::LeftMouseButton), EKeys::Gamepad_RightTrigger);
     const bool bSecDown   = ReadBoolAction(IA_SecondaryAim, bActionSecondary, Bindings.Key(EKeys::RightMouseButton), EKeys::Gamepad_LeftTrigger);
     const bool bUtilDown  = ReadBoolAction(IA_Utility,      bActionUtility,   EKeys::V, EKeys::Gamepad_RightShoulder);
+    bool bThumbFree = true;
+    for (const FKey& Act : FArenaBindings::Actions())
+    {
+        if (Bindings.Key(Act) == EKeys::ThumbMouseButton) { bThumbFree = false; break; }
+    }
+    const bool bGrappleDown = ReadBoolAction(IA_Grapple, bActionGrapple, EKeys::Q, EKeys::Gamepad_LeftShoulder)
+        || (bThumbFree && PC->IsInputKeyDown(EKeys::ThumbMouseButton));
 
     FVector2D StickMove = ActionGamepadMove;
     FVector2D StickLook = ActionGamepadLook;
@@ -292,6 +320,10 @@ FArenaGameplayInputSample UArenaInputRouter::SampleGameplay(APlayerController* P
     Sample.bSecondaryHeld   = bSecDown;
     Sample.bSecondaryPressed = (bSecDown && !bPrevSecondaryHeld) || PC->WasInputKeyJustPressed(Bindings.Key(EKeys::RightMouseButton)) || PC->WasInputKeyJustPressed(EKeys::Gamepad_LeftTrigger);
     Sample.bUtilityPressed  = (bUtilDown && !bPrevUtilityHeld) || PC->WasInputKeyJustPressed(EKeys::V) || PC->WasInputKeyJustPressed(EKeys::Gamepad_RightShoulder);
+    Sample.bGrappleHeld     = bGrappleDown;
+    Sample.bGrapplePressed  = (bGrappleDown && !bPrevGrappleHeld) || PC->WasInputKeyJustPressed(EKeys::Q)
+        || (bThumbFree && PC->WasInputKeyJustPressed(EKeys::ThumbMouseButton))
+        || PC->WasInputKeyJustPressed(EKeys::Gamepad_LeftShoulder);
 
     // Held-click leak suppression after dismissing modal UI.
     if (bRequirePrimaryRelease)
@@ -310,6 +342,7 @@ FArenaGameplayInputSample UArenaInputRouter::SampleGameplay(APlayerController* P
     bPrevJumpHeld      = bJumpDown;
     bPrevSecondaryHeld = bSecDown;
     bPrevUtilityHeld   = bUtilDown;
+    bPrevGrappleHeld   = bGrappleDown;
     return Sample;
 }
 

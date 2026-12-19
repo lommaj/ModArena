@@ -391,6 +391,8 @@ void UArenaGear::TickComponent(float Dt,ELevelTick Type,FActorComponentTickFunct
        !ArenaGear::Eligible(Hero,GetWorld()->GetGameState<AArenaState>())) return;
     const auto Key=[PC,Hero](FKey K){return PC->WasInputKeyJustPressed(Hero->Bindings.Key(K));};
     uint8 Slot=Local.Selected;
+    const auto* S=GetWorld()->GetGameState<AArenaState>();
+    const bool bOffhandGrapple=S && (S->Rules.Switches&FArenaRules::OffhandGrapple)!=0;
     if(Key(EKeys::One)) Slot=0;
     else if(Key(EKeys::Two)) Slot=1;
     else if(Key(EKeys::Three)) Slot=2;
@@ -400,10 +402,9 @@ void UArenaGear::TickComponent(float Dt,ELevelTick Type,FActorComponentTickFunct
     else if(Key(EKeys::Seven)) Slot=6;
     else if(Key(EKeys::Eight)) Slot=7;
     else if(Key(EKeys::Nine)) Slot=8;
-    else if(Key(EKeys::Q)) Slot=Local.Previous;
+    else if(!bOffhandGrapple && Key(EKeys::Q)) Slot=Local.Previous;
     else if(Key(EKeys::MouseScrollUp)) Slot=ArenaGear::Cycle(Local,1);
     else if(Key(EKeys::MouseScrollDown)) Slot=ArenaGear::Cycle(Local,-1);
-    const auto* S=GetWorld()->GetGameState<AArenaState>();
     if(S && S->Rules.AllowsSlot(Slot) && ArenaGear::Choose(Local,Slot)) ServerSelect(Slot,Local.Life,++RequestId);
 }
 

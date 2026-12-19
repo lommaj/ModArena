@@ -46,6 +46,9 @@ static const FShot Shots[] = {
     { TEXT("Menu_01_Play_Mod.png"),   TEXT("salt"),  0, false, true, 0, 6 },
     { TEXT("Menu_02_Mods.png"),       TEXT("arena"), 0, false, true, 6, 0 },
     { TEXT("Menu_03_Pause.png"),      TEXT("arena"), 0, false, true, 3, 0 },
+    { TEXT("Menu_04_Switches.png"),   TEXT("arena"), 0, false, true, 2, 0 },
+    // Offhand Grapple live 1st-person cable + HUD verification
+    { TEXT("FP_Grapple_Active.png"),  TEXT("arena"), 5, false, false, 99, 0 },
     // All 9 Modern Strike (SaltRun) 1st-person weapon + glove holds
     { TEXT("FP_Salt_Spark.png"),      TEXT("salt"),  0, false, false, 0, 0 },
     { TEXT("FP_Salt_Wave.png"),       TEXT("salt"),  1, false, false, 0, 0 },
@@ -144,6 +147,7 @@ class FAuditRunner final : public IAutomationLatentCommand
                 GS->bLobbyOpen = true;
                 P->bMenu = false;
                 P->ChoiceMode = S.MenuMode;
+                if (S.MenuPage == 2) P->ChoiceBits = FArenaRules::OffhandGrapple;
                 P->OpenFrontPage(S.MenuPage);
             }
             return;
@@ -151,7 +155,9 @@ class FAuditRunner final : public IAutomationLatentCommand
 
         GS->bLobbyOpen = false;
         P->bMenu = false;
-        P->bFrontFocus = false;
+        P->SetFrontFocus(false);
+        P->bGrappling = false;
+        P->ClearGrappleVisual();
         const auto Rows = ArenaCatalog::Rows(S.Pack);
         const auto& Row = Rows[FMath::Clamp(S.RowIndex, 0, Rows.Num() - 1)];
 
@@ -159,7 +165,19 @@ class FAuditRunner final : public IAutomationLatentCommand
         {
             // Render live 1st-person viewmodel using the exact production Body/Collector/SK_Glove_R pipeline.
             PC->SetViewTarget(P);
-            if (auto* HUD = PC->GetHUD()) HUD->bShowHUD = false;
+            const bool bGrappleShot = (S.MenuPage == 99);
+            if (auto* HUD = PC->GetHUD()) HUD->bShowHUD = bGrappleShot;
+            if (bGrappleShot)
+            {
+                GS->Rules.Switches |= FArenaRules::OffhandGrapple;
+                P->bGrappling = true;
+                P->GrappleAnchor = FVector(320, 60, 420);
+                P->UpdateGrappleVisual(GS);
+            }
+            else
+            {
+                GS->Rules.Switches &= ~FArenaRules::OffhandGrapple;
+            }
             P->bCleanView = false;
             P->bStableView = true;
             P->UpdateViewModel(GS, 0.016f);
@@ -305,8 +323,8 @@ public:
         if (FScreenshotRequest::IsScreenshotRequested()) return false;
 
         const FString Path = OutDir / Shots[Index].FileName;
-        // Include UI (Canvas + Slate) on Menu shots so any overlapping Slate chrome is visible!
-        FScreenshotRequest::RequestScreenshot(Path, Shots[Index].bMenu, false);
+        // Include UI (Canvas + Slate) on Menu and Grapple HUD shots!
+        FScreenshotRequest::RequestScreenshot(Path, Shots[Index].bMenu || Shots[Index].MenuPage == 99, false);
         ++Index;
         bStaged = false;
         return false;

@@ -55,8 +55,8 @@ void Draw(UCanvas& Canvas,const FPalette& Colors,TConstArrayView<FSeat> Seats,in
     Text(Visible==Seats.Num()?FString(TEXT("WAITING ROOM")):FString::Printf(TEXT("SHOWING %d / %d"),Visible,Seats.Num()),
         1323,349,18,195,Colors.Accent,true);
     FString Rules;
-    const TCHAR* Labels[]={TEXT("Low gravity"),TEXT("Double jump"),TEXT("Rocket jump"),TEXT("Penetration")};
-    for(int32 I=0;I<4;++I) if(Switches&(1<<I)){
+    const TCHAR* Labels[]={TEXT("Low gravity"),TEXT("Double jump"),TEXT("Rocket jump"),TEXT("Penetration"),TEXT("Offhand grapple")};
+    for(int32 I=0;I<5;++I) if(Switches&(1<<I)){
         if(!Rules.IsEmpty()) Rules+=TEXT(" / ");
         Rules+=Labels[I];
     }

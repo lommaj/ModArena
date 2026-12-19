@@ -55,6 +55,16 @@ public:
     UFUNCTION(NetMulticast,Reliable) void BreakEffect(FVector_NetQuantize10 Center,FVector_NetQuantizeNormal Direction,int32 Seed);
     void ScatterFrozenBody(const FVector& Center,const FVector& Direction,int32 Seed);
     UPROPERTY(Replicated) uint8 Thaw=0;
+    UPROPERTY(Replicated) bool bGrappling=false;
+    UPROPERTY(Replicated) FVector_NetQuantize10 GrappleAnchor=FVector::ZeroVector;
+    UPROPERTY(Transient) TObjectPtr<UStaticMeshComponent> GrappleBeam;
+    UPROPERTY(Transient) TObjectPtr<UStaticMeshComponent> GrappleAnchorNode;
+    bool bLocalGrappleWanted=false;
+    UFUNCTION(Server,Reliable) void ServerSetGrapple(bool bAttach,FVector_NetQuantize10 AimOrigin,FVector_NetQuantizeNormal AimDir);
+    void UpdateGrapple(const AArenaState* State,float Dt);
+    void UpdateGrappleVisual(const AArenaState* State);
+    void ClearGrappleVisual();
+    static FVector ComputeGrappleVelocity(const FVector& CurrentVel,const FVector& RunnerLoc,const FVector& AnchorLoc,float Dt,bool& OutReached);
     float ThawSeconds=0, Shield=0;
     // Authority tests the actual timers. The compact replicated value is HUD-only.
     UPROPERTY(Replicated) uint8 ProtectionTenths=0;

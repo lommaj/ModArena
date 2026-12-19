@@ -135,7 +135,7 @@ void AArenaRunner::SelectMenu(int32 Row,int32 Step)
 {
     if(bSwitchMenu){
         if(Row==0){bSwitchMenu=false;MenuRow=0;}
-        else if(GetNetMode()==NM_Standalone && Row>0 && Row<5) ChoiceBits^=1<<(Row-1);
+        else if(GetNetMode()==NM_Standalone && Row>0 && Row<6) ChoiceBits^=1<<(Row-1);
         return;
     }
     if(bSessionMenu){ LocalAction(Row,Step); return; }
@@ -186,7 +186,7 @@ void AArenaRunner::MenuInput(APlayerController* PC)
         return;
     }
     if(bSessionMenu && GetWorld()->GetTimeSeconds()>=NextRefresh) RefreshListings();
-    const int RowCount=bSessionMenu?7:bSwitchMenu?5:ArenaMenuRowCount;
+    const int RowCount=bSessionMenu?7:bSwitchMenu?6:ArenaMenuRowCount;
     int W,H;
     PC->GetViewportSize(W,H);
     const float S=FMath::Min(W/1440.f,H/810.f);
@@ -227,8 +227,8 @@ void AArenaHUD::DrawMenu(AArenaRunner* Hero,const AArenaState* State)
     Text(TEXT("PLAYTEST  02"),130,-316,Mint,1.12f);
     Text(State->Layout.ToUpper()+TEXT("   /   ")+State->Rules.Title,-272,-281,Grey,1.1f);
     if(Hero->bSwitchMenu){
-        const TCHAR* Actions[]={TEXT("Back"),TEXT("Low gravity"),TEXT("Double jump"),TEXT("Rocket jump"),TEXT("Bullet penetration")};
-        for(int i=0;i<5;i++){
+        const TCHAR* Actions[]={TEXT("Back"),TEXT("Low gravity"),TEXT("Double jump"),TEXT("Rocket jump"),TEXT("Bullet penetration"),TEXT("Offhand grapple")};
+        for(int i=0;i<6;i++){
             const float Top=-250+i*44;
             if(Hero->MenuRow==i) DrawRect(Selection,X-295*S,Y+Top*S,590*S,39*S);
             Text(Actions[i],-271,Top+10,Hero->MenuRow==i?Mint:Light);

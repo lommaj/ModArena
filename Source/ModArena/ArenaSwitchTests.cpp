@@ -32,9 +32,9 @@ void AArenaMode::RunSwitchTest(float Dt)
             Require(Mask==0 && Match->Notice.Contains(TEXT("Invalid gameplay switches")),TEXT("reject invalid mask"));
             P->ToggleMenu();
             P->bSwitchMenu=true;
-            for(int32 Row=1;Row<=4;++Row) P->SelectMenu(Row);
-            Require(P->ChoiceBits==15,TEXT("enable all"));
-            for(int32 Row=1;Row<=4;++Row) P->SelectMenu(Row);
+            for(int32 Row=1;Row<=5;++Row) P->SelectMenu(Row);
+            Require(P->ChoiceBits==31,TEXT("enable all"));
+            for(int32 Row=1;Row<=5;++Row) P->SelectMenu(Row);
             Require(P->ChoiceBits==0,TEXT("disable all"));
             P->ToggleMenu();
         }

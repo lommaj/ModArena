@@ -32,6 +32,8 @@ struct MODARENA_API FArenaGameplayInputSample
     bool bSecondaryPressed = false;
     bool bSecondaryHeld = false;
     bool bUtilityPressed = false;
+    bool bGrapplePressed = false;
+    bool bGrappleHeld = false;
 };
 
 /**
@@ -55,6 +57,7 @@ public:
     UPROPERTY(Transient) TObjectPtr<UInputAction> IA_PrimaryFire;
     UPROPERTY(Transient) TObjectPtr<UInputAction> IA_SecondaryAim;
     UPROPERTY(Transient) TObjectPtr<UInputAction> IA_Utility;
+    UPROPERTY(Transient) TObjectPtr<UInputAction> IA_Grapple;
     UPROPERTY(Transient) TObjectPtr<UInputAction> IA_PauseMenu;
 
     UPROPERTY(Transient) TObjectPtr<UInputMappingContext> IMC_Gameplay;
@@ -86,6 +89,7 @@ private:
     bool bPrevJumpHeld = false;
     bool bPrevSecondaryHeld = false;
     bool bPrevUtilityHeld = false;
+    bool bPrevGrappleHeld = false;
     uint32 LastBindingsHash = 0;
 
     // Live EnhancedInput callback state (updated via UEnhancedInputComponent::BindAction).
@@ -97,6 +101,7 @@ private:
     bool bActionPrimary = false;
     bool bActionSecondary = false;
     bool bActionUtility = false;
+    bool bActionGrapple = false;
     FVector2D ActionGamepadMove = FVector2D::ZeroVector;
     FVector2D ActionGamepadLook = FVector2D::ZeroVector;
 

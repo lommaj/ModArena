@@ -12,7 +12,9 @@
 #include "ModManifest.h"
 #include "GoreLab.h"
 #include "Components/SkeletalMeshComponent.h"
+#include "Components/StaticMeshComponent.h"
 #include "Engine/SkeletalMesh.h"
+#include "Materials/MaterialInstanceDynamic.h"
 #include "UObject/ConstructorHelpers.h"
 #include "Camera/CameraComponent.h"
 #include "Components/CapsuleComponent.h"
@@ -218,7 +220,142 @@ void AArenaRunner::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLife
     DOREPLIFETIME(AArenaRunner,Frozen);
     DOREPLIFETIME(AArenaRunner,IceBroken);
     DOREPLIFETIME(AArenaRunner,Thaw);
+    DOREPLIFETIME(AArenaRunner,bGrappling);
+    DOREPLIFETIME(AArenaRunner,GrappleAnchor);
     DOREPLIFETIME(AArenaRunner,ProtectionTenths);
+}
+
+FVector AArenaRunner::ComputeGrappleVelocity(const FVector& CurrentVel,const FVector& RunnerLoc,const FVector& AnchorLoc,float Dt,bool& OutReached)
+{
+    const FVector Delta=AnchorLoc-RunnerLoc;
+    const double Dist=Delta.Size();
+    if(Dist<=85.0){
+        OutReached=true;
+        return CurrentVel*FMath::Exp(-14.f*FMath::Clamp(Dt,0.f,0.1f));
+    }
+    OutReached=false;
+    const FVector Dir=Delta/Dist;
+    constexpr double ReelSpeed=1480.0;
+    const FVector TargetVel=Dir*ReelSpeed;
+    return FMath::VInterpTo(CurrentVel,TargetVel,FMath::Clamp(Dt,0.f,0.1f),12.f);
+}
+
+void AArenaRunner::ServerSetGrapple_Implementation(bool bAttach,FVector_NetQuantize10 AimOrigin,FVector_NetQuantizeNormal AimDir)
+{
+    const auto* State=GetWorld()?GetWorld()->GetGameState<AArenaState>():nullptr;
+    if(!bAttach || !State || !(State->Rules.Switches&FArenaRules::OffhandGrapple) ||
+       State->bLobbyOpen || State->Warmup>0 || State->Winner>=0 || Health<=0 || Frozen){
+        bGrappling=false;
+        return;
+    }
+    const FVector EyeLoc=Eyes?Eyes->GetComponentLocation():(GetActorLocation()+FVector(0,0,66));
+    const FVector Origin=FVector::DistSquared(FVector(AimOrigin),EyeLoc)<=120.*120.?FVector(AimOrigin):EyeLoc;
+    FVector Dir=FVector(AimDir).GetSafeNormal();
+    if(Dir.IsNearlyZero()) Dir=(GetController()?GetControlRotation():GetBaseAimRotation()).Vector();
+    constexpr double MaxRange=2800.0;
+    FCollisionQueryParams Query(SCENE_QUERY_STAT(ArenaGrapple),false,this);
+    if(const auto* Mode=GetWorld()->GetAuthGameMode<AArenaMode>()){
+        for(const auto& P:Mode->Players) if(IsValid(P.Get())) Query.AddIgnoredActor(P.Get());
+        for(const auto& R:Mode->Bots) if(IsValid(R.Get())) Query.AddIgnoredActor(R.Get());
+    }
+    FHitResult Hit;
+    if(GetWorld()->LineTraceSingleByChannel(Hit,Origin,Origin+Dir*MaxRange,ECC_Visibility,Query) && Hit.bBlockingHit &&
+       !Cast<APawn>(Hit.GetActor()) && !Cast<AImpactRig>(Hit.GetActor())){
+        bGrappling=true;
+        GrappleAnchor=FVector(Hit.ImpactPoint)+FVector(Hit.ImpactNormal)*4.;
+        Feedback(6);
+    }else{
+        bGrappling=false;
+        Feedback(8);
+    }
+}
+
+void AArenaRunner::UpdateGrapple(const AArenaState* State,float Dt)
+{
+    const bool Allowed=State && (State->Rules.Switches&FArenaRules::OffhandGrapple)!=0 &&
+        !State->bLobbyOpen && State->Warmup<=0 && State->Winner<0 && Health>0 && !Frozen;
+    if(!Allowed || !bGrappling){
+        if(bGrappling && HasAuthority()) bGrappling=false;
+        return;
+    }
+    if(FVector::DistSquared(GetActorLocation(),FVector(GrappleAnchor))>3200.*3200.){
+        if(HasAuthority()) bGrappling=false;
+        return;
+    }
+    auto* Move=GetCharacterMovement();
+    if(!Move) return;
+    if(Move->IsMovingOnGround() && GrappleAnchor.Z>GetActorLocation().Z-25.){
+        Move->SetMovementMode(MOVE_Falling);
+    }
+    bool Reached=false;
+    Move->Velocity=ComputeGrappleVelocity(Move->Velocity,GetActorLocation(),FVector(GrappleAnchor),Dt,Reached);
+    Move->GravityScale=0.08f;
+}
+
+void AArenaRunner::ClearGrappleVisual()
+{
+    if(GrappleBeam){
+        GrappleBeam->DestroyComponent();
+        GrappleBeam=nullptr;
+    }
+    if(GrappleAnchorNode){
+        GrappleAnchorNode->DestroyComponent();
+        GrappleAnchorNode=nullptr;
+    }
+}
+
+void AArenaRunner::UpdateGrappleVisual(const AArenaState* State)
+{
+    if(GetNetMode()==NM_DedicatedServer) return;
+    if(!bGrappling || !State || !State->Block || !State->Sphere || Health<=0 || Frozen || State->bLobbyOpen){
+        if(GrappleBeam || GrappleAnchorNode) ClearGrappleVisual();
+        return;
+    }
+    const bool LocalFirstPerson=IsLocallyControlled() && GetWorld() &&
+        GetWorld()->GetFirstPlayerController() && GetWorld()->GetFirstPlayerController()->GetViewTarget()==this;
+    FVector Start=GetActorLocation()+GetActorRotation().RotateVector(FVector(18,-22,24));
+    if(LocalFirstPerson && Eyes){
+        const FRotator CamRot=Eyes->GetComponentRotation();
+        Start=Eyes->GetComponentLocation()+CamRot.RotateVector(FVector(6,-24,-22));
+    }
+    const FVector End=FVector(GrappleAnchor);
+    const FVector Delta=End-Start;
+    const double Length=Delta.Size();
+    if(Length<8.0){
+        if(GrappleBeam) GrappleBeam->SetVisibility(false);
+        return;
+    }
+    FLinearColor Tint(.12f,.98f,.78f);
+    if(State->TeamGame() && Scorecard()){
+        if(Scorecard()->Team==0) Tint=FLinearColor(1.f,.24f,.12f);
+        else if(Scorecard()->Team==1) Tint=FLinearColor(.12f,.76f,1.f);
+    }
+    auto MakeMesh=[&](TObjectPtr<UStaticMeshComponent>& Comp,UStaticMesh* ShapeMesh,float Glow){
+        if(!Comp){
+            Comp=NewObject<UStaticMeshComponent>(this);
+            Comp->SetStaticMesh(ShapeMesh);
+            Comp->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+            Comp->SetCastShadow(false);
+            Comp->RegisterComponent();
+            if(State->Alloy){
+                if(auto* Mat=UMaterialInstanceDynamic::Create(State->Alloy,Comp)){
+                    Mat->SetVectorParameterValue(TEXT("Tint"),Tint);
+                    Mat->SetScalarParameterValue(TEXT("Glow"),Glow);
+                    Mat->SetScalarParameterValue(TEXT("Rough"),0.18f);
+                    Comp->SetMaterial(0,Mat);
+                }
+            }
+        }
+        Comp->SetVisibility(true);
+    };
+    MakeMesh(GrappleBeam,State->Block,4.2f);
+    MakeMesh(GrappleAnchorNode,State->Sphere,8.5f);
+    const FVector Mid=(Start+End)*0.5;
+    const FRotator Orient=Delta.Rotation();
+    GrappleBeam->SetWorldLocationAndRotation(Mid,Orient);
+    GrappleBeam->SetWorldScale3D(FVector(Length/100.0,0.014,0.014));
+    GrappleAnchorNode->SetWorldLocation(End);
+    GrappleAnchorNode->SetWorldScale3D(FVector(0.14));
 }
 
 void AArenaRunner::ServerPulse_Implementation(bool Heavy)
@@ -430,6 +567,8 @@ void AArenaRunner::Tick(float Dt)
     Move->GravityScale=R.EffectiveGravity();
     JumpMaxCount=(R.Switches&FArenaRules::DoubleJump)?2:1;
     Move->JumpZVelocity=R.JumpSpeed;
+    UpdateGrapple(State,Dt);
+    UpdateGrappleVisual(State);
     Eyes->SetFieldOfView(PlayerFov>0?PlayerFov:R.Fov);
     auto* PC=Cast<APlayerController>(GetController());
     if(!PC || !PC->IsLocalController()) return;
@@ -692,6 +831,11 @@ void AArenaRunner::Tick(float Dt)
         return;
     }
     if(State->Winner>=0 || Health<=0 || Frozen){
+        if(bLocalGrappleWanted || bGrappling){
+            bLocalGrappleWanted=false;
+            bGrappling=false;
+            ServerSetGrapple(false,FVector::ZeroVector,FVector::ForwardVector);
+        }
         if(ArenaPC) ArenaPC->SetInputLayer(EArenaInputLayer::Spectator);
         return;
     }
@@ -714,6 +858,11 @@ void AArenaRunner::Tick(float Dt)
         Input.bSecondaryPressed=Key(EKeys::RightMouseButton);
         Input.bSecondaryHeld=Down(EKeys::RightMouseButton)!=0;
         Input.bUtilityPressed=PC->WasInputKeyJustPressed(EKeys::V);
+        bool bThumbFree=true;
+        for(const FKey& Act:FArenaBindings::Actions())
+            if(Bindings.Key(Act)==EKeys::ThumbMouseButton){ bThumbFree=false; break; }
+        Input.bGrappleHeld=PC->IsInputKeyDown(EKeys::Q) || (bThumbFree && PC->IsInputKeyDown(EKeys::ThumbMouseButton));
+        Input.bGrapplePressed=PC->WasInputKeyJustPressed(EKeys::Q) || (bThumbFree && PC->WasInputKeyJustPressed(EKeys::ThumbMouseButton));
     }
     const auto Use=ArenaAim::Mode(State);
     const bool Tactical=Use==ArenaAim::EMode::Sights;
@@ -737,6 +886,40 @@ void AArenaRunner::Tick(float Dt)
     FRotator Facing(0,View.Yaw,0);
     AddMovementInput(Facing.Vector(),Input.MoveForward);
     AddMovementInput(Facing.RotateVector(FVector::RightVector),Input.MoveRight);
+    const bool bGrappleSwitch=(R.Switches&FArenaRules::OffhandGrapple)!=0 && AcceptedLook && State->Warmup<=0;
+    if(bGrappleSwitch){
+        if(Input.bGrapplePressed && !bLocalGrappleWanted){
+            bLocalGrappleWanted=true;
+            const FVector Origin=Eyes?Eyes->GetComponentLocation():(GetActorLocation()+FVector(0,0,66));
+            const FVector AimDir=View.Vector();
+            ServerSetGrapple(true,Origin,AimDir);
+            if(!HasAuthority()){
+                // Zero-latency client prediction for crisp feel on networked servers.
+                FCollisionQueryParams Query(SCENE_QUERY_STAT(ArenaGrapplePred),false,this);
+                FHitResult PredHit;
+                if(GetWorld()->LineTraceSingleByChannel(PredHit,Origin,Origin+AimDir*2800.0,ECC_Visibility,Query) &&
+                   PredHit.bBlockingHit && !Cast<APawn>(PredHit.GetActor()) && !Cast<AImpactRig>(PredHit.GetActor())){
+                    bGrappling=true;
+                    GrappleAnchor=FVector(PredHit.ImpactPoint)+FVector(PredHit.ImpactNormal)*4.;
+                }
+            }
+        }else if(!Input.bGrappleHeld && bLocalGrappleWanted){
+            bLocalGrappleWanted=false;
+            bGrappling=false;
+            ServerSetGrapple(false,FVector::ZeroVector,FVector::ForwardVector);
+        }else if(bGrappling && Input.bJumpPressed){
+            // Classic Quake grapple-jump: pressing Space while hooked releases with an upward vault boost!
+            bLocalGrappleWanted=false;
+            bGrappling=false;
+            ServerSetGrapple(false,FVector::ZeroVector,FVector::ForwardVector);
+            LaunchCharacter(FVector(0,0,420),false,false);
+            Input.bJumpPressed=false;
+        }
+    }else if(bLocalGrappleWanted || bGrappling){
+        bLocalGrappleWanted=false;
+        bGrappling=false;
+        ServerSetGrapple(false,FVector::ZeroVector,FVector::ForwardVector);
+    }
     ApplyJumpInput(Dt,Input.bJumpPressed,Input.bJumpHeld);
     NextPulse-=Dt;
     if(!AcceptedLook) return;
@@ -784,3 +967,24 @@ void AArenaRunner::ApplyJumpInput(float Dt,bool Pressed,bool Held)
         Jump();
     }else StopJumping();
 }
+
+#if WITH_DEV_AUTOMATION_TESTS
+#include "Misc/AutomationTest.h"
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FArenaOffhandGrappleTest,"ModArena.Gameplay.OffhandGrapple",
+    EAutomationTestFlags::EditorContext|EAutomationTestFlags::ClientContext|EAutomationTestFlags::EngineFilter)
+
+bool FArenaOffhandGrappleTest::RunTest(const FString&)
+{
+    TestEqual(TEXT("OffhandGrapple bit is 16"),int32(FArenaRules::OffhandGrapple),16);
+    bool Reached=false;
+    const FVector Pulled=AArenaRunner::ComputeGrappleVelocity(FVector::ZeroVector,FVector::ZeroVector,FVector(1000,0,500),0.05f,Reached);
+    TestFalse(TEXT("Not yet reached at 1118 cm"),Reached);
+    TestTrue(TEXT("Pull accelerates strongly toward anchor"),Pulled.X>400. && Pulled.Z>200.);
+
+    const FVector Braked=AArenaRunner::ComputeGrappleVelocity(FVector(800,0,400),FVector(960,0,480),FVector(1000,0,500),0.05f,Reached);
+    TestTrue(TEXT("Close to anchor enters hang/perch state"),Reached);
+    TestTrue(TEXT("Hang damps velocity cleanly"),Braked.Size()<500.);
+    return !HasAnyErrors();
+}
+#endif

@@ -517,8 +517,8 @@ TArray<FOption> Rows(const AArenaRunner* H)
         Add(Controls,TEXT("Controls"),TEXT("Keyboard + mouse"));
         Add(Back,TEXT("Back"),TEXT("ESC")); break;}
     case 2: case 9:{
-        const TCHAR* Labels[]={TEXT("Low gravity"),TEXT("Double jump"),TEXT("Rocket jump"),TEXT("Bullet penetration")};
-        for(int I=0;I<4;++I) if(I!=1 || M!=7) Add(Bit+I,Labels[I],H->ChoiceBits&(1<<I)?TEXT("On"):TEXT("Off"),true);
+        const TCHAR* Labels[]={TEXT("Low gravity"),TEXT("Double jump"),TEXT("Rocket jump"),TEXT("Bullet penetration"),TEXT("Offhand grapple")};
+        for(int I=0;I<5;++I) if(I!=1 || M!=7) Add(Bit+I,Labels[I],H->ChoiceBits&(1<<I)?TEXT("On"):TEXT("Off"),true);
         if(H->FrontPage==2 && H->GetNetMode()==NM_Standalone && M==0 && G)
             Add(SoloBots,TEXT("Solo opponents"),G->SoloRivals==0?FString(TEXT("0   /   No bots")):
                 G->SoloRivals==1?FString(TEXT("1   /   Duel")):FString::FromInt(G->SoloRivals),true);
@@ -1065,7 +1065,7 @@ void AArenaRunner::FrontAction(int Row,int Direction)
     default:
         if(A>=BindAction && A<BindAction+BindingCount) AwaitBinding=FArenaBindings::Actions()[A-BindAction];
         else if(A>=Setting) SelectMenu(A-Setting,Direction);
-        else if(A>=Bit && A<Bit+4) ChoiceBits^=1<<(A-Bit);
+        else if(A>=Bit && A<Bit+5) ChoiceBits^=1<<(A-Bit);
         break;
     }
     if(GetNetMode()==NM_Standalone && !bMenu && bFrontFocus) RememberLobbySettings();

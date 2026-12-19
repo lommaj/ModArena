@@ -480,6 +480,7 @@ void AArenaRunner::EndPlay(const EEndPlayReason::Type Reason)
     ArenaTrauma::Restore(this);
     if(auto* Marks=ArenaStains.Get()) Marks->Destroy();
     ClearFall();
+    ClearGrappleVisual();
     Super::EndPlay(Reason);
 }
 
