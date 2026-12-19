@@ -218,3 +218,153 @@ bool AArenaMode::CheckTeamRules(AArenaRunner* A,AArenaRunner* B)
     }
     return Match->Winner==0;
 }
+
+#if WITH_DEV_AUTOMATION_TESTS
+#include "Conversion/SurgeMode.h"
+#include "Misc/AutomationTest.h"
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+    FArenaModeBoundariesTest,
+    "ModArena.Rules.ModeBoundaries",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter)
+
+bool FArenaModeBoundariesTest::RunTest(const FString&)
+{
+    UWorld* World = UWorld::CreateWorld(EWorldType::Game, false, TEXT("ModArenaMode5TestWorld"));
+    TestNotNull(TEXT("Transient world created"), World);
+    if (!World) return false;
+
+    FActorSpawnParameters SP;
+    SP.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+
+    auto MakeRunner = [&](int32 Id, int32 Team, const FVector& Loc) -> AArenaRunner*
+    {
+        AArenaRunner* R = World->SpawnActor<AArenaRunner>(AArenaRunner::StaticClass(), Loc, FRotator::ZeroRotator, SP);
+        AArenaPlayer* PS = World->SpawnActor<AArenaPlayer>(AArenaPlayer::StaticClass(), FVector::ZeroVector, FRotator::ZeroRotator, SP);
+        PS->SetPlayerId(Id);
+        PS->Team = Team;
+        R->SetPlayerState(PS);
+        R->Health = 100;
+        R->Grace = 0.f;
+        return R;
+    };
+
+    // 1. Surge 404 / 405 / 406 cm boundary, Z-independence, and triple-point overshoot.
+    {
+        ASurgeMode* Surge = World->SpawnActor<ASurgeMode>(ASurgeMode::StaticClass(), FVector::ZeroVector, FRotator::ZeroRotator, SP);
+        ASurgeState* SState = World->SpawnActor<ASurgeState>(ASurgeState::StaticClass(), FVector::ZeroVector, FRotator::ZeroRotator, SP);
+        Surge->Match = SState;
+        SState->Playlist = TEXT("DM");
+        SState->Rules.Goal = 12;
+        SState->Warmup = 0.f;
+        SState->Winner = -1;
+
+        AArenaRunner* Shooter = MakeRunner(101, -1, FVector(404.f, 0.f, 92.f));
+        TestEqual(TEXT("Surge 404 cm awards 3 pts"), Surge->PointsForFrag(Shooter), 3);
+
+        Shooter->SetActorLocation(FVector(405.f, 0.f, 92.f));
+        TestEqual(TEXT("Surge exact 405 cm boundary awards 3 pts"), Surge->PointsForFrag(Shooter), 3);
+
+        Shooter->SetActorLocation(FVector(405.f, 0.f, 650.f));
+        TestEqual(TEXT("Surge 405 cm elevated ignores Z height (3 pts)"), Surge->PointsForFrag(Shooter), 3);
+
+        Shooter->SetActorLocation(FVector(406.f, 0.f, 92.f));
+        TestEqual(TEXT("Surge 406 cm awards 1 pt"), Surge->PointsForFrag(Shooter), 1);
+
+        // Standing inside awards 0 without a frag; triple-point overshoot locks single win.
+        Shooter->SetActorLocation(FVector(200.f, 0.f, 92.f));
+        Shooter->Scorecard()->Frags = 10;
+        Surge->Award(Shooter, 202);
+        TestEqual(TEXT("Surge triple-point overshoot reaches 13 (> Goal 12)"), Shooter->Scorecard()->Frags, 13);
+        TestEqual(TEXT("Surge winner locked to shooter on overshoot"), SState->Winner, 101);
+        Surge->Award(Shooter, 203);
+        TestEqual(TEXT("Post-win award ignored (single win)"), Shooter->Scorecard()->Frags, 13);
+    }
+
+    // 2. CTF & TDM rules: warmup guard, same-team immunity, hazard/self death, elevated zone, simultaneous return+capture, 15s drop expiry, sudden death.
+    {
+        AArenaMode* Mode = World->SpawnActor<AArenaMode>(AArenaMode::StaticClass(), FVector::ZeroVector, FRotator::ZeroRotator, SP);
+        AArenaState* State = World->SpawnActor<AArenaState>(AArenaState::StaticClass(), FVector::ZeroVector, FRotator::ZeroRotator, SP);
+        Mode->Match = State;
+        State->Playlist = TEXT("CTF");
+        State->Rules.Goal = 3;
+        State->Flags.SetNum(2);
+        Mode->HomeFlags[0] = FVector(-1000.f, 0.f, 0.f);
+        Mode->HomeFlags[1] = FVector(1000.f, 0.f, 0.f);
+        Mode->CaptureZones[0] = FVector(-1000.f, 0.f, 300.f); // Elevated gallery (Cableworks-style)
+        Mode->CaptureZones[1] = FVector(1000.f, 0.f, 0.f);
+        Mode->CaptureRange[0] = 130.f;
+        Mode->CaptureRange[1] = 130.f;
+        Mode->ReturnFlag(0);
+        Mode->ReturnFlag(1);
+
+        AArenaRunner* Red1 = MakeRunner(1, 0, FVector(-1000.f, 0.f, 88.f));
+        AArenaRunner* Red2 = MakeRunner(2, 0, FVector(-800.f, 0.f, 88.f));
+        AArenaRunner* Blue1 = MakeRunner(3, 1, FVector(1000.f, 0.f, 88.f));
+        Mode->Players = { Red1, Red2, Blue1 };
+
+        // Warmup guard blocks damage & scoring.
+        State->Warmup = 2.f;
+        Mode->HurtPlayer(Blue1, 100, Red1);
+        TestEqual(TEXT("Warmup blocks damage"), Blue1->Health, 100);
+        State->Warmup = 0.f;
+
+        // Same-team hit deals 0 damage.
+        Mode->HurtPlayer(Red2, 50, Red1);
+        TestEqual(TEXT("Same-team hit blocked"), Red2->Health, 100);
+
+        // Hazard / environmental death increments Deaths only (no frag or team score).
+        Mode->HurtPlayer(Blue1, 120, nullptr);
+        TestEqual(TEXT("Hazard death sets HP=0"), Blue1->Health, 0);
+        TestEqual(TEXT("Hazard death increments victim Deaths"), Blue1->Scorecard()->Deaths, 1);
+        TestEqual(TEXT("Hazard death awards 0 team points"), State->TeamScores, FIntPoint::ZeroValue);
+        Blue1->Health = 100;
+
+        // Elevated zone false-capture prevention: Red1 carries Blue flag directly underneath elevated Red capture zone (Z=0 vs Z=300).
+        State->Flags[1].Carrier = 1;
+        Red1->SetActorLocation(FVector(-1000.f, 0.f, 88.f)); // Feet at Z=0
+        Mode->UpdateObjectives(0.f);
+        TestEqual(TEXT("Standing underneath elevated capture zone cannot score"), State->TeamScores, FIntPoint::ZeroValue);
+
+        // Home flag missing blocks capture even at exact elevated capture zone.
+        State->Flags[0].Carrier = -1;
+        State->Flags[0].Position = FVector(-400.f, 0.f, 0.f);
+        State->Flags[0].ReturnAt = 15.f;
+        Red1->SetActorLocation(FVector(-1000.f, 0.f, 388.f)); // Feet at Z=300
+        Mode->UpdateObjectives(0.f);
+        TestEqual(TEXT("Capture blocked while home flag is dropped away"), State->TeamScores, FIntPoint::ZeroValue);
+
+        // Simultaneous flag return (Red2 touches dropped Red flag) + capture (Red1 on Red zone) on same tick!
+        Red2->SetActorLocation(FVector(-400.f, 0.f, 88.f));
+        Mode->UpdateObjectives(0.f);
+        TestTrue(TEXT("Simultaneous tick returned Red home flag"), State->Flags[0].Home());
+        TestTrue(TEXT("Simultaneous tick returned Blue flag after capture"), State->Flags[1].Home());
+        TestEqual(TEXT("Simultaneous tick awarded Red capture (1-0)"), State->TeamScores, FIntPoint(1, 0));
+
+        // Dropped flag 15-second expiry.
+        State->Elapsed = 10.f;
+        State->Flags[1].Carrier = 1;
+        State->Flags[1].Position = FVector(200.f, 0.f, 88.f);
+        Mode->ReleaseFlags(1, false);
+        TestEqual(TEXT("Dropped flag sets 15s return deadline"), State->Flags[1].ReturnAt, 25.f);
+        State->Elapsed = 24.9f;
+        Mode->UpdateObjectives(0.f);
+        TestFalse(TEXT("Flag stays dropped before 15s expiry"), State->Flags[1].Home());
+        State->Elapsed = 25.0f;
+        Mode->UpdateObjectives(0.f);
+        TestTrue(TEXT("Flag auto-returns at exact 15s expiry"), State->Flags[1].Home());
+
+        // Sudden death (Overtime): next capture wins immediately.
+        State->TeamScores = FIntPoint(1, 1);
+        State->Overtime = true;
+        State->Flags[0].Carrier = 3; // Blue1 carries Red flag
+        Blue1->SetActorLocation(FVector(1000.f, 0.f, 88.f));
+        Mode->UpdateObjectives(0.f);
+        TestEqual(TEXT("Overtime capture awards 1-2"), State->TeamScores, FIntPoint(1, 2));
+        TestEqual(TEXT("Overtime capture immediately locks Blue winner"), State->Winner, 1);
+    }
+
+    World->DestroyWorld(false);
+    return true;
+}
+#endif
