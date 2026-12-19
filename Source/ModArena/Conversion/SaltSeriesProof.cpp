@@ -101,11 +101,16 @@ bool FSaltSeriesTest::RunTest(const FString&)
             if(!Check(TEXT("short series is selectable"),!Menu.bSaltSeries &&
                 Menu.LobbyOptions(true,false).Contains(TEXT("?Target=2?")))) return false;
             Menu.FrontAction(2,1);
-            // Change mod opens the carousel without clearing the active series.
-            // Only Restore base game should switch the playlist and target.
+            // Unified Game mode cycles away and back on Play without losing the series preference,
+            // while Manage mods (row 4) opens page 6 without clearing the active series until Restore base game.
             TGuardValue<bool> Setup(Board->bLobbyOpen,true);
             Menu.FrontAction(1,1);
-            if(!Check(TEXT("change mod retains Salt setup"),Menu.FrontPage==6 && Menu.ChoiceMode==6 &&
+            if(!Check(TEXT("unified mode cycles to Surge"),Menu.FrontPage==0 && Menu.ChoiceMode==7)) return false;
+            Menu.FrontAction(1,-1);
+            if(!Check(TEXT("unified mode returns to Salt with series intact"),Menu.FrontPage==0 && Menu.ChoiceMode==6 &&
+                Menu.bSaltSeries && Menu.LobbyOptions(false,false).Contains(TEXT("?Target=3?")))) return false;
+            Menu.FrontAction(4,1);
+            if(!Check(TEXT("manage mods retains Salt setup"),Menu.FrontPage==6 && Menu.ChoiceMode==6 &&
                 Menu.ModIndex==3 && Menu.LobbyOptions(false,false).Contains(TEXT("?Target=3?")))) return false;
             Menu.FrontAction(2,1);
             if(!Check(TEXT("switch back to base uses base target"),Menu.ChoiceMode==0 &&

@@ -304,21 +304,16 @@ void AArenaMode::CheckLobby(float Dt)
     case 41: if(P->FrontRow==2) Next(EKeys::Enter); break;
     case 42: if(Match->bLobbyOpen && P->bFrontFocus && !P->FrontPage && P->ChoiceMode==3) Next(EKeys::Down); break;
     case 43: if(P->FrontRow==1) Next(EKeys::Right); break;
-    case 44: if(!P->FrontPage && P->ChoiceMode==3) Next(EKeys::Enter); break;
+    case 44:
+        // Unified Game mode row advances directly from Instagib (3) -> Freeze Tag (4) without leaving Play.
+        if(!P->FrontPage && P->ChoiceMode==4) Next(EKeys::Up);
+        break;
     case 45:
-        if(P->FrontPage==6 && P->ChoiceMode==3 && !P->ModIndex){
-            if(!ArenaProfileProof::Click(*P,680,200) || P->bFrontTravel || P->ModIndex!=1 || P->ChoiceMode!=3){
-                Stop(false); return;
-            }
-            Next();
-        }
+        if(!P->FrontPage && P->FrontRow==0 && P->ChoiceMode==4) Next(EKeys::Enter);
         break;
     case 46:
-        if(!ArenaProfileProof::Click(*P,390,200) || !P->bFrontTravel || P->ChoiceMode!=4){Stop(false);return;}
-        Next(); break;
-    case 47:
         if(!Match->bLobbyOpen && Match->Playlist=="FREEZE" && !Match->FreeRun && Match->Elapsed>.1f){
-            UE_LOG(LogTemp,Display,TEXT("LOBBY direct play by pointer FREEZE"));
+            UE_LOG(LogTemp,Display,TEXT("LOBBY direct play from unified Play mode row FREEZE"));
             Stop(true); ++Step;
         }
         break;

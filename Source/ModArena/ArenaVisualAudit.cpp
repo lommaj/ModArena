@@ -37,34 +37,36 @@ struct FShot
     bool bThirdPerson;
     bool bMenu;
     int32 MenuPage; // 0=Play, 6=Mods, 3=Pause
+    int32 MenuMode; // ChoiceMode to display when bMenu && MenuPage==0
 };
 
 static const FShot Shots[] = {
     // Menus with full Slate + Canvas UI (bShowUI=true)
-    { TEXT("Menu_01_Play.png"),       TEXT("arena"), 0, false, true, 0 },
-    { TEXT("Menu_02_Mods.png"),       TEXT("arena"), 0, false, true, 6 },
-    { TEXT("Menu_03_Pause.png"),      TEXT("arena"), 0, false, true, 3 },
+    { TEXT("Menu_01_Play.png"),       TEXT("arena"), 0, false, true, 0, 0 },
+    { TEXT("Menu_01_Play_Mod.png"),   TEXT("salt"),  0, false, true, 0, 6 },
+    { TEXT("Menu_02_Mods.png"),       TEXT("arena"), 0, false, true, 6, 0 },
+    { TEXT("Menu_03_Pause.png"),      TEXT("arena"), 0, false, true, 3, 0 },
     // All 9 Modern Strike (SaltRun) 1st-person weapon + glove holds
-    { TEXT("FP_Salt_Spark.png"),      TEXT("salt"),  0, false, false, 0 },
-    { TEXT("FP_Salt_Wave.png"),       TEXT("salt"),  1, false, false, 0 },
-    { TEXT("FP_Salt_SaltPrism.png"),  TEXT("salt"),  2, false, false, 0 },
-    { TEXT("FP_Salt_Skip.png"),       TEXT("salt"),  3, false, false, 0 },
-    { TEXT("FP_Salt_Reach.png"),      TEXT("salt"),  4, false, false, 0 },
-    { TEXT("FP_Salt_Fold.png"),       TEXT("salt"),  5, false, false, 0 },
-    { TEXT("FP_Salt_Chime.png"),      TEXT("salt"),  6, false, false, 0 },
-    { TEXT("FP_Salt_Knot.png"),       TEXT("salt"),  7, false, false, 0 },
-    { TEXT("FP_Salt_Veil.png"),       TEXT("salt"),  8, false, false, 0 },
+    { TEXT("FP_Salt_Spark.png"),      TEXT("salt"),  0, false, false, 0, 0 },
+    { TEXT("FP_Salt_Wave.png"),       TEXT("salt"),  1, false, false, 0, 0 },
+    { TEXT("FP_Salt_SaltPrism.png"),  TEXT("salt"),  2, false, false, 0, 0 },
+    { TEXT("FP_Salt_Skip.png"),       TEXT("salt"),  3, false, false, 0, 0 },
+    { TEXT("FP_Salt_Reach.png"),      TEXT("salt"),  4, false, false, 0, 0 },
+    { TEXT("FP_Salt_Fold.png"),       TEXT("salt"),  5, false, false, 0, 0 },
+    { TEXT("FP_Salt_Chime.png"),      TEXT("salt"),  6, false, false, 0, 0 },
+    { TEXT("FP_Salt_Knot.png"),       TEXT("salt"),  7, false, false, 0, 0 },
+    { TEXT("FP_Salt_Veil.png"),       TEXT("salt"),  8, false, false, 0, 0 },
     // Key Base Q3A 1st-person weapon + glove holds
-    { TEXT("FP_Base_Pulse.png"),      TEXT("arena"), 0, false, false, 0 },
-    { TEXT("FP_Base_Tide.png"),       TEXT("arena"), 1, false, false, 0 },
-    { TEXT("FP_Base_Vortex.png"),     TEXT("arena"), 5, false, false, 0 },
-    { TEXT("FP_Base_Prism.png"),      TEXT("arena"), 7, false, false, 0 },
+    { TEXT("FP_Base_Pulse.png"),      TEXT("arena"), 0, false, false, 0, 0 },
+    { TEXT("FP_Base_Tide.png"),       TEXT("arena"), 1, false, false, 0, 0 },
+    { TEXT("FP_Base_Vortex.png"),     TEXT("arena"), 5, false, false, 0, 0 },
+    { TEXT("FP_Base_Prism.png"),      TEXT("arena"), 7, false, false, 0, 0 },
     // Third-person SK_Rook with live 2-bone IK + finger curl holding weapons
-    { TEXT("TP_Base_Pulse.png"),      TEXT("arena"), 0, true,  false, 0 },
-    { TEXT("TP_Salt_Spark.png"),      TEXT("salt"),  0, true,  false, 0 },
-    { TEXT("TP_Salt_Fold.png"),       TEXT("salt"),  5, true,  false, 0 },
-    { TEXT("TP_Salt_Knot.png"),       TEXT("salt"),  7, true,  false, 0 },
-    { TEXT("TP_Base_Vortex.png"),     TEXT("arena"), 5, true,  false, 0 },
+    { TEXT("TP_Base_Pulse.png"),      TEXT("arena"), 0, true,  false, 0, 0 },
+    { TEXT("TP_Salt_Spark.png"),      TEXT("salt"),  0, true,  false, 0, 0 },
+    { TEXT("TP_Salt_Fold.png"),       TEXT("salt"),  5, true,  false, 0, 0 },
+    { TEXT("TP_Salt_Knot.png"),       TEXT("salt"),  7, true,  false, 0, 0 },
+    { TEXT("TP_Base_Vortex.png"),     TEXT("arena"), 5, true,  false, 0, 0 },
 };
 
 class FAuditRunner final : public IAutomationLatentCommand
@@ -141,6 +143,7 @@ class FAuditRunner final : public IAutomationLatentCommand
             {
                 GS->bLobbyOpen = true;
                 P->bMenu = false;
+                P->ChoiceMode = S.MenuMode;
                 P->OpenFrontPage(S.MenuPage);
             }
             return;
