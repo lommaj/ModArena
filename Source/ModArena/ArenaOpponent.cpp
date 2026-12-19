@@ -1,5 +1,6 @@
 #include "ArenaOpponent.h"
 #include "ArenaCrest.h"
+#include "ArenaFacialMotion.h"
 #include "ArenaRookHair.h"
 #include "LabRigProfile.h"
 #include "Animation/AnimSequence.h"
@@ -85,6 +86,7 @@ void Dress(USkeletalMeshComponent* Mesh,int32 Style,int32 Team,bool bFallen)
     // alternate texture and the player's tint. Create it after the skin reset.
     ArenaRookHair::Dress(Mesh,Variant);
     ArenaCrest::Dress(Mesh,Team);
+    ArenaFacialMotion::ResetMaterialsToOpen(Mesh,Variant);
     UE_LOG(LogTemp,Display,TEXT("ROOK dressed %s style=%u team=%d bones=%d slots=%d"),
         *Model->GetName(),Variant,Team,Mesh->GetNumBones(),Mesh->GetNumMaterials());
 }

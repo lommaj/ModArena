@@ -49,6 +49,13 @@ void FArenaLocomotionAnimProxy::Initialize(UAnimInstance* InAnimInstance)
     CrouchBlendAlpha = 0.f;
     GripRecoilAlpha = 0.f;
     bCrouching = false;
+    DesiredFaceLife = EArenaFaceLifeState::Alive;
+    DesiredGazeYawDeg = 0.f;
+    DesiredGazePitchDeg = 0.f;
+    DesiredHurtAlpha = 0.f;
+    AppearanceStyle = 0;
+    bFacialEnabled = false;
+    Facial.ResetForSpawn(17);
 }
 
 UAnimSequence* FArenaLocomotionAnimProxy::ResolveClip(EArenaAnimClip Slot) const
@@ -125,6 +132,26 @@ void FArenaLocomotionAnimProxy::SetWeaponGripInput(EArenaGripStyle InStyle, bool
     GripRecoilAlpha = FMath::Clamp(InFireFlash / 0.085f, 0.f, 1.f);
 }
 
+void FArenaLocomotionAnimProxy::SetFacialInput(EArenaFaceLifeState InLife, float InGazeYawDeg, float InGazePitchDeg, float InHurtAlpha, uint32 InAppearanceStyle)
+{
+    DesiredFaceLife = InLife;
+    DesiredGazeYawDeg = InGazeYawDeg;
+    DesiredGazePitchDeg = InGazePitchDeg;
+    DesiredHurtAlpha = InHurtAlpha;
+    AppearanceStyle = InAppearanceStyle % 4u;
+    bFacialEnabled = true;
+}
+
+void FArenaLocomotionAnimProxy::ResetFacialForSpawn(int32 Seed)
+{
+    Facial.ResetForSpawn(Seed);
+    DesiredFaceLife = EArenaFaceLifeState::Alive;
+    DesiredGazeYawDeg = 0.f;
+    DesiredGazePitchDeg = 0.f;
+    DesiredHurtAlpha = 0.f;
+    bFacialEnabled = true;
+}
+
 void FArenaLocomotionAnimProxy::Update(float DeltaSeconds)
 {
     const float Dt = FMath::Clamp(DeltaSeconds, 0.f, 0.1f);
@@ -133,6 +160,10 @@ void FArenaLocomotionAnimProxy::Update(float DeltaSeconds)
     SmoothedPitchDeg = FMath::FInterpTo(SmoothedPitchDeg, TargetPitchDeg, Dt, 14.f);
     GripBlendAlpha = FMath::FInterpTo(GripBlendAlpha, GripStyle != EArenaGripStyle::None ? 1.f : 0.f, Dt, 12.f);
     CrouchBlendAlpha = FMath::FInterpTo(CrouchBlendAlpha, bCrouching ? 1.f : 0.f, Dt, 10.f);
+    if (bFacialEnabled)
+    {
+        Facial.Update(Dt, DesiredFaceLife, DesiredGazeYawDeg, DesiredGazePitchDeg, DesiredHurtAlpha);
+    }
 
     // Update airborne state machine (Grounded -> Jumping -> Falling -> Landing -> Grounded).
     if (bAirborne)
@@ -324,6 +355,43 @@ void FArenaLocomotionAnimProxy::ApplyWeaponGripPose(FPoseContext& Output) const
     FCSPose<FCompactPose>::ConvertComponentPosesToLocalPoses(MoveTemp(CSPose), Output.Pose);
 }
 
+void FArenaLocomotionAnimProxy::ApplyFacialHeadMotion(FPoseContext& Output) const
+{
+    if (!bFacialEnabled) return;
+    const float YawDeg = Facial.EffectiveGazeYawDeg();
+    const float PitchDeg = Facial.EffectiveGazePitchDeg();
+    if (FMath::Abs(YawDeg) < 0.05f && FMath::Abs(PitchDeg) < 0.05f) return;
+
+    const FBoneContainer& Bones = Output.Pose.GetBoneContainer();
+    if (!Bones.IsValid() || !Bones.GetSkeletonAsset()) return;
+    const FReferenceSkeleton& RefSkel = Bones.GetSkeletonAsset()->GetReferenceSkeleton();
+
+    struct FHeadChain { FName Name; float Weight; };
+    static const FHeadChain Chain[3] = {
+        { TEXT("neck_01"), 0.25f },
+        { TEXT("neck_02"), 0.25f },
+        { TEXT("head"),    0.50f }
+    };
+
+    FCSPose<FCompactPose> CSPose;
+    CSPose.InitPose(Output.Pose);
+
+    for (const FHeadChain& Entry : Chain)
+    {
+        const int32 SkelIdx = RefSkel.FindBoneIndex(Entry.Name);
+        if (SkelIdx == INDEX_NONE) continue;
+        const FCompactPoseBoneIndex Idx = Bones.GetCompactPoseIndexFromSkeletonIndex(SkelIdx);
+        if (!Idx.IsValid()) continue;
+        FTransform BoneCS = CSPose.GetComponentSpaceTransform(Idx);
+        const FQuat YawQ(FVector::UnitZ(), FMath::DegreesToRadians(YawDeg * Entry.Weight));
+        const FQuat PitchQ(FVector::UnitX(), FMath::DegreesToRadians(PitchDeg * Entry.Weight));
+        BoneCS.SetRotation((YawQ * PitchQ * BoneCS.GetRotation()).GetNormalized());
+        CSPose.SetComponentSpaceTransform(Idx, BoneCS);
+    }
+
+    FCSPose<FCompactPose>::ConvertComponentPosesToLocalPoses(MoveTemp(CSPose), Output.Pose);
+}
+
 bool FArenaLocomotionAnimProxy::Evaluate(FPoseContext& Output)
 {
     UAnimSequence* ActiveSeq = ResolveClip(ActiveClip);
@@ -368,6 +436,7 @@ bool FArenaLocomotionAnimProxy::Evaluate(FPoseContext& Output)
 
     ApplyUpperBodyPitch(Output, SmoothedPitchDeg);
     ApplyWeaponGripPose(Output);
+    ApplyFacialHeadMotion(Output);
     return true;
 }
 
@@ -385,6 +454,28 @@ void UArenaLocomotionAnimInstance::SetMotionState(const FVector& Velocity, const
 void UArenaLocomotionAnimInstance::SetWeaponGrip(EArenaGripStyle InStyle, bool bInCrouching, float InFireFlash)
 {
     Proxy.SetWeaponGripInput(InStyle, bInCrouching, InFireFlash);
+}
+
+void UArenaLocomotionAnimInstance::SetFacialState(EArenaFaceLifeState InLife, float InGazeYawDeg, float InGazePitchDeg, float InHurtAlpha, uint32 InAppearanceStyle)
+{
+    Proxy.SetFacialInput(InLife, InGazeYawDeg, InGazePitchDeg, InHurtAlpha, InAppearanceStyle);
+}
+
+void UArenaLocomotionAnimInstance::ResetFacialForSpawn(int32 Seed)
+{
+    Proxy.ResetFacialForSpawn(Seed);
+}
+
+void UArenaLocomotionAnimInstance::NativeUpdateAnimation(float DeltaSeconds)
+{
+    Super::NativeUpdateAnimation(DeltaSeconds);
+    if (Proxy.bFacialEnabled)
+    {
+        if (USkeletalMeshComponent* SkelComp = GetSkelMeshComponent())
+        {
+            ArenaFacialMotion::ApplyMaterials(SkelComp, Proxy.Facial, Proxy.AppearanceStyle);
+        }
+    }
 }
 
 UAnimSequence* UArenaLocomotionAnimInstance::GetActiveClipAndTime(float& OutTime) const

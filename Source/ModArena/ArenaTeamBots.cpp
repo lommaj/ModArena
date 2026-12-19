@@ -54,6 +54,16 @@ void ArenaBotMotion::Update(USkeletalMeshComponent* Mesh,FVector Velocity,FVecto
     Mesh->SetPlayRate(Index==1 && Along<0?-Pace:Pace);
 }
 
+void ArenaBotMotion::UpdateFace(USkeletalMeshComponent* Mesh,EArenaFaceLifeState LifeState,float GazeYawDeg,float GazePitchDeg,
+    float HurtAlpha,uint32 AppearanceStyle,bool bResetForSpawn,int32 Seed)
+{
+    if(!Mesh || !Mesh->GetSkeletalMeshAsset() || Mesh->IsSimulatingPhysics()) return;
+    if(auto* Anim=Cast<UArenaLocomotionAnimInstance>(Mesh->GetAnimInstance())){
+        if(bResetForSpawn) Anim->ResetFacialForSpawn(Seed);
+        Anim->SetFacialState(LifeState,GazeYawDeg,GazePitchDeg,HurtAlpha,AppearanceStyle);
+    }
+}
+
 bool AArenaTeamController::Prepare(int32 Id,int32 Side,const FString& Name)
 {
     if(!GetPlayerState<AArenaPlayer>()) InitPlayerState();
@@ -954,6 +964,13 @@ void AArenaMode::UpdateTeamBots(float Dt)
             ArenaBotMotion::Update(P->GetMesh(),P->GetVelocity(),Look.Vector(),
                 FRotator::NormalizeAxis(Look.Pitch),P->GetCharacterMovement() && P->GetCharacterMovement()->IsFalling(),
                 ArenaGripPose::Classify(BotRow.Form),P->bIsCrouched,P->Flash);
+            const uint32 BotFaceStyle=uint32(P->DressedStyle>=0?P->DressedStyle:(P->Scorecard()?P->Scorecard()->GetPlayerId():0));
+            const float BotGazeYaw=FMath::FindDeltaAngleDegrees(P->GetActorRotation().Yaw,Look.Yaw);
+            const EArenaFaceLifeState BotFaceLife=P->Health<=0?EArenaFaceLifeState::Eliminated:(P->Frozen?EArenaFaceLifeState::Frozen:EArenaFaceLifeState::Alive);
+            const bool bBotReset=P->bFaceWasInactive && BotFaceLife==EArenaFaceLifeState::Alive;
+            P->bFaceWasInactive=(BotFaceLife!=EArenaFaceLifeState::Alive);
+            ArenaBotMotion::UpdateFace(P->GetMesh(),BotFaceLife,BotGazeYaw,FRotator::NormalizeAxis(Look.Pitch)*0.35f,
+                P->Hurt,BotFaceStyle,bBotReset,P->Scorecard()?P->Scorecard()->GetPlayerId():1);
         }
         if(Target && Member.NextShot<=0 && P->Grace<=0 && Member.Aim.Ready()){
             // Only the standard player action resolves the trace, obstruction,

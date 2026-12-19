@@ -1,6 +1,7 @@
 #include "Core/ArenaRunner.h"
 #include "ArenaMode.h"
 #include "ArenaGear.h"
+#include "ArenaFacialMotion.h"
 #include "ArenaGripPose.h"
 #include "ArenaCatalog.h"
 #include "ArenaSlotArt.h"
@@ -399,6 +400,16 @@ void AArenaRunner::Tick(float Dt)
         ArenaBotMotion::Update(GetMesh(),GetVelocity(),GetActorForwardVector(),
             FRotator::NormalizeAxis(GetBaseAimRotation().Pitch),GetCharacterMovement() && GetCharacterMovement()->IsFalling(),
             ArenaGripPose::Classify(RunRow.Form),bIsCrouched,Flash);
+    }
+    if(State->bFromLobby && !IsLocallyControlled() && GetNetMode()!=NM_DedicatedServer){
+        const EArenaFaceLifeState FaceLife=Health<=0?EArenaFaceLifeState::Eliminated:(Frozen?EArenaFaceLifeState::Frozen:EArenaFaceLifeState::Alive);
+        const bool bResetFace=bFaceWasInactive && FaceLife==EArenaFaceLifeState::Alive;
+        bFaceWasInactive=(FaceLife!=EArenaFaceLifeState::Alive);
+        const uint32 FaceStyle=uint32(DressedStyle>=0?DressedStyle:(Scorecard()?Scorecard()->GetPlayerId():0));
+        const FRotator AimRot=GetBaseAimRotation();
+        const float GazeYaw=FMath::FindDeltaAngleDegrees(GetActorRotation().Yaw,AimRot.Yaw);
+        ArenaBotMotion::UpdateFace(GetMesh(),FaceLife,GazeYaw,FRotator::NormalizeAxis(AimRot.Pitch)*0.35f,
+            Hurt,FaceStyle,bResetFace,Scorecard()?Scorecard()->GetPlayerId():1);
     }
     const auto& R=State->Rules;
 #if WITH_EDITOR

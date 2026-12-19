@@ -210,6 +210,7 @@ void Dress(USkeletalMeshComponent* Mesh,int32 Team)
         Part->SetVisibleInRayTracing(false);
         Part->SetOwnerNoSee(Mesh->bOwnerNoSee);
         Part->SetVisibleInSceneCaptureOnly(Mesh->bVisibleInSceneCaptureOnly);
+        Part->SetCachedMaxDrawDistance(6000.f);
         const auto& Channels=Mesh->LightingChannels;
         Part->SetLightingChannels(Channels.bChannel0,Channels.bChannel1,Channels.bChannel2);
         auto Submit=[&](int32 Section,FSection& Data,UMaterialInterface* Material){

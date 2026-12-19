@@ -265,6 +265,7 @@ void Dress(USkeletalMeshComponent* Mesh,uint32 Style)
     Part->SetVisibleInSceneCaptureOnly(Mesh->bVisibleInSceneCaptureOnly);
     Part->SetHiddenInGame(Mesh->bHiddenInGame);
     Part->SetVisibility(Mesh->GetVisibleFlag());
+    Part->SetCachedMaxDrawDistance(6000.f);
     const auto& Channels=Mesh->LightingChannels;
     Part->SetLightingChannels(Channels.bChannel0,Channels.bChannel1,Channels.bChannel2);
     for(int32 Section=0;Section<2;++Section){

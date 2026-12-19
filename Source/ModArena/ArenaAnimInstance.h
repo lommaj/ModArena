@@ -1,6 +1,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "ArenaFacialMotion.h"
 #include "ArenaGripPose.h"
 #include "Animation/AnimInstance.h"
 #include "Animation/AnimInstanceProxy.h"
@@ -44,6 +45,8 @@ struct FArenaLocomotionAnimProxy : public FAnimInstanceProxy
 
     void SetMotionInput(const FVector& InVelocity, const FVector& InFacing, float InAimPitchDeg, bool bInAirborne);
     void SetWeaponGripInput(EArenaGripStyle InStyle, bool bInCrouching, float InFireFlash);
+    void SetFacialInput(EArenaFaceLifeState InLife, float InGazeYawDeg, float InGazePitchDeg, float InHurtAlpha, uint32 InAppearanceStyle);
+    void ResetFacialForSpawn(int32 Seed);
     UAnimSequence* GetPrimaryClip(float& OutTime) const;
 
     // Exposed state for deterministic unit tests and debugging.
@@ -67,6 +70,13 @@ struct FArenaLocomotionAnimProxy : public FAnimInstanceProxy
     float CrouchBlendAlpha = 0.f;
     float GripRecoilAlpha = 0.f;
     bool bCrouching = false;
+    FArenaFacialState Facial;
+    EArenaFaceLifeState DesiredFaceLife = EArenaFaceLifeState::Alive;
+    float DesiredGazeYawDeg = 0.f;
+    float DesiredGazePitchDeg = 0.f;
+    float DesiredHurtAlpha = 0.f;
+    uint32 AppearanceStyle = 0;
+    bool bFacialEnabled = false;
 
     static EArenaAnimClip SelectGroundedClip(const FVector& Vel, const FVector& Face);
 
@@ -75,6 +85,7 @@ private:
     void TransitionTo(EArenaAnimClip Next);
     void ApplyUpperBodyPitch(FPoseContext& Output, float PitchDeg) const;
     void ApplyWeaponGripPose(FPoseContext& Output) const;
+    void ApplyFacialHeadMotion(FPoseContext& Output) const;
 
     mutable TWeakObjectPtr<UAnimSequence> CachedClips[int32(EArenaAnimClip::Count)];
 };
@@ -89,11 +100,14 @@ class MODARENA_API UArenaLocomotionAnimInstance : public UAnimInstance
 public:
     void SetMotionState(const FVector& Velocity, const FVector& Facing, float AimPitchDeg, bool bAirborne);
     void SetWeaponGrip(EArenaGripStyle InStyle, bool bInCrouching = false, float InFireFlash = 0.f);
+    void SetFacialState(EArenaFaceLifeState InLife, float InGazeYawDeg, float InGazePitchDeg, float InHurtAlpha, uint32 InAppearanceStyle);
+    void ResetFacialForSpawn(int32 Seed);
     UAnimSequence* GetActiveClipAndTime(float& OutTime) const;
 
     const FArenaLocomotionAnimProxy& GetLocomotionProxy() const { return Proxy; }
 
 protected:
+    virtual void NativeUpdateAnimation(float DeltaSeconds) override;
     virtual FAnimInstanceProxy* CreateAnimInstanceProxy() override { return &Proxy; }
     virtual void DestroyAnimInstanceProxy(FAnimInstanceProxy* InProxy) override {}
 

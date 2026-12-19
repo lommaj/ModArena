@@ -156,6 +156,7 @@ public:
     int32 FrontRow=0, FrontPage=0, GoalChoice=0, TimeChoice=2;
     bool bFrontFocus=false, bFrontTravel=false;
     int32 DressedTeam=-2,DressedStyle=-2;
+    bool bFaceWasInactive=true;
     FString FrontNotice;
     bool bTypingFrontText=false;
     FString FrontTextDraft;
