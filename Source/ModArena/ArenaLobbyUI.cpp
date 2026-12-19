@@ -1,4 +1,5 @@
 #include "ArenaMode.h"
+#include "UI/ArenaUIStyle.h"
 #include "ArenaInstance.h"
 #include "ArenaIdentity.h"
 #include "ArenaPortrait.h"
@@ -269,8 +270,7 @@ static bool HandleTypingInput(AArenaRunner* H,APlayerController* PC)
     const bool Shift=PC->IsInputKeyDown(EKeys::LeftShift) || PC->IsInputKeyDown(EKeys::RightShift);
     const bool Ctrl=PC->IsInputKeyDown(EKeys::LeftControl) || PC->IsInputKeyDown(EKeys::RightControl);
     if(Key(EKeys::Escape)){
-        H->bTypingFrontText=false;
-        H->FrontNotice=TEXT("Typing cancelled.");
+        H->CancelFrontTextDraft();
         return true;
     }
     if(Ctrl && Key(EKeys::V)){
@@ -284,16 +284,7 @@ static bool HandleTypingInput(AArenaRunner* H,APlayerController* PC)
         return true;
     }
     if(Key(EKeys::Enter)){
-        H->bTypingFrontText=false;
-        if(H->FrontPage==5){
-            if(!ParseAddress(H->FrontTextDraft,PendingLAN,&bPendingExternal))
-                H->FrontNotice=TEXT("Invalid address. Try 192.168.1.20:7777, arena.example.com:7777 or [::1]:7777.");
-            else{
-                H->FrontNotice=bPendingExternal?
-                    FString::Printf(TEXT("External server ready: %s. Join only trusted hosts."),*PendingLAN):
-                    FString::Printf(TEXT("Server address ready: %s."),*PendingLAN);
-            }
-        }
+        H->CommitFrontTextDraft(H->FrontTextDraft);
         return true;
     }
     auto Append=[&](TCHAR C){ if(H->FrontTextDraft.Len()<120) H->FrontTextDraft.AppendChar(C); };
@@ -681,6 +672,30 @@ void AArenaRunner::OpenFrontPage(int Page)
     }
 }
 
+void AArenaRunner::CommitFrontTextDraft(const FString& InText)
+{
+    FrontTextDraft=InText.TrimStartAndEnd().Left(160);
+    bTypingFrontText=false;
+    if(FrontPage==5){
+        if(!ArenaFront::ParseAddress(FrontTextDraft,ArenaFront::PendingLAN,&ArenaFront::bPendingExternal))
+            FrontNotice=TEXT("Invalid address. Try 192.168.1.20:7777, arena.example.com:7777 or [::1]:7777.");
+        else{
+            FrontNotice=ArenaFront::bPendingExternal?
+                FString::Printf(TEXT("External server ready: %s. Join only trusted hosts."),*ArenaFront::PendingLAN):
+                FString::Printf(TEXT("Server address ready: %s."),*ArenaFront::PendingLAN);
+        }
+    }else if(FrontPage==6 && ModBrowser && !FrontTextDraft.IsEmpty()){
+        ModBrowser->Fetch(FrontTextDraft);
+        FrontNotice=TEXT("Checking community ruleset URL...");
+    }
+}
+
+void AArenaRunner::CancelFrontTextDraft()
+{
+    bTypingFrontText=false;
+    FrontNotice=TEXT("Typing cancelled.");
+}
+
 void AArenaRunner::SetFrontFocus(bool Show)
 {
     auto* PC=Cast<APlayerController>(GetController());
@@ -1048,7 +1063,7 @@ void AArenaHUD::DrawLobby(AArenaRunner* H,const AArenaState* S)
     };
     auto Text=[&](FString T,float X,float Y,float Height,float Width,FLinearColor Color,bool Right=false){
         if(T.IsEmpty()) return;
-        auto* Font=GEngine->GetMediumFont(); float W=0,V=0;
+        auto* Font=FArenaUIStyle::CanvasFont(); float W=0,V=0;
         GetTextSize(T,W,V,Font,1);
         const float Size=FMath::Min(Height/FMath::Max(1.f,V),Width/FMath::Max(1.f,W));
         DrawText(T,Color,OX+(X-(Right?W*Size:0))*K,OY+(Y-V*Size*.5f)*K,Font,K*Size);

@@ -1,4 +1,5 @@
 #include "ArenaMode.h"
+#include "UI/ArenaUIStyle.h"
 #include "ArenaReflex.h"
 #include "ArenaInstance.h"
 #include "Engine/Engine.h"
@@ -220,7 +221,7 @@ void AArenaHUD::DrawMenu(AArenaRunner* Hero,const AArenaState* State)
     DrawRect(High?FLinearColor::Black:FLinearColor(.008f,.016f,.028f,.98f),X-312*S,Y-355*S,624*S,710*S);
     DrawRect(Mint,X-312*S,Y-355*S,624*S,4*S);
     auto Text=[&](FString V,float L,float T,FLinearColor Color,float Scale=1.28f){
-        DrawText(V,Color,X+S*L,Y+S*T,GEngine->GetMediumFont(),Scale*S);
+        DrawText(V,Color,X+S*L,Y+S*T,FArenaUIStyle::CanvasFont(),Scale*S);
     };
     Text(TEXT("MODARENA"),-272,-325,Light,2.15f);
     Text(TEXT("PLAYTEST  02"),130,-316,Mint,1.12f);

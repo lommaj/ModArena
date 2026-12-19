@@ -1,4 +1,5 @@
 #include "SaltRun.h"
+#include "UI/ArenaUIStyle.h"
 #include "SaltShop.h"
 #include "SaltShopLayout.h"
 #include "../ArenaGear.h"
@@ -642,9 +643,9 @@ void ASaltHUD::DrawHUD()
     const FLinearColor Alert=Player->bContrast?FLinearColor::Yellow:FLinearColor(1,.73f,.33f);
     auto Label=[&](const FString& Text,float X,float Y,float MaxWidth,float Size,FLinearColor Color){
         float W,H;
-        GetTextSize(Text,W,H,GEngine->GetMediumFont(),1.f);
+        GetTextSize(Text,W,H,FArenaUIStyle::CanvasFont(),1.f);
         const float Fit=FMath::Min3(Size,MaxWidth/FMath::Max(1.f,W),21.f/FMath::Max(1.f,H))*Scale;
-        DrawText(Text,Color,Origin+X*Scale,Top+Y*Scale-H*Fit*.5f,GEngine->GetMediumFont(),Fit);
+        DrawText(Text,Color,Origin+X*Scale,Top+Y*Scale-H*Fit*.5f,FArenaUIStyle::CanvasFont(),Fit);
     };
     if(State->ReconnectUntil>0){
         const int32 Left=FMath::Max(0,FMath::CeilToInt(State->ReconnectUntil-State->GetServerWorldTimeSeconds()));

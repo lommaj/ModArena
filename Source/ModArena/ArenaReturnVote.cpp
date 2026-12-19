@@ -1,4 +1,5 @@
 #include "ArenaMode.h"
+#include "UI/ArenaUIStyle.h"
 #include "ArenaLiveLayout.h"
 #include "Engine/Canvas.h"
 #include "Engine/Engine.h"
@@ -93,7 +94,7 @@ void AArenaHUD::DrawReturnVote(const AArenaRunner* Hero,const AArenaState* State
     const FString T=Vote.Caption(State->GetServerWorldTimeSeconds(),Hero->Scorecard()->GetPlayerId());
     if(T.IsEmpty()) return;
     const float K=FMath::Min(Canvas->SizeX/1440.f,Canvas->SizeY/810.f);
-    auto* Font=GEngine->GetMediumFont();
+    auto* Font=FArenaUIStyle::CanvasFont();
     float W=0,H=0;
     GetTextSize(T,W,H,Font,1);
     const float Scale=K*FMath::Min(23.f/FMath::Max(1.f,H),630.f/FMath::Max(1.f,W));

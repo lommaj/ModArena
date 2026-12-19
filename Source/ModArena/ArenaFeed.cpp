@@ -1,4 +1,5 @@
 #include "ArenaMode.h"
+#include "UI/ArenaUIStyle.h"
 #include "ArenaLiveLayout.h"
 #include "Engine/Canvas.h"
 #include "Engine/Engine.h"
@@ -227,7 +228,7 @@ void AArenaHUD::DrawMatchInfo(const AArenaRunner* Hero,const AArenaState* State)
     };
     auto Text=[&](const FString& Value,float X,float Y,float H,float W,FLinearColor Color,float Align=0.f){
         if(Value.IsEmpty()) return;
-        auto* Font=GEngine->GetMediumFont();
+        auto* Font=FArenaUIStyle::CanvasFont();
         float TW,TH;
         GetTextSize(Value,TW,TH,Font,1);
         const float Scale=S*FMath::Min(H/FMath::Max(TH,1.f),W/FMath::Max(TW,1.f));
@@ -330,7 +331,7 @@ void AArenaHUD::DrawMatchInfo(const AArenaRunner* Hero,const AArenaState* State)
                 if(Flag.Carrier>=0 && Flag.Carrier!=Me.GetPlayerId()){
                     Detail=Carrier(Display(*State,Me,Flag.Carrier,24),[&](const FString& Value){
                         float W,H;
-                        GetTextSize(Value,W,H,GEngine->GetMediumFont(),1);
+                        GetTextSize(Value,W,H,FArenaUIStyle::CanvasFont(),1);
                         return 17*W<=216*H;
                     });
                 }
@@ -356,14 +357,14 @@ void AArenaHUD::DrawMatchInfo(const AArenaRunner* Hero,const AArenaState* State)
         if(!Line.Second.IsEmpty()){
             Line.Text=NamePair(Line.Text,Line.Second,[&](const FString& Value){
                 float TW,TH;
-                GetTextSize(Value,TW,TH,GEngine->GetMediumFont(),1);
+                GetTextSize(Value,TW,TH,FArenaUIStyle::CanvasFont(),1);
                 return TW*Layout.NameHeight()/FMath::Max(1.f,TH);
             });
         }
 #if WITH_EDITOR
         if(WidePair){
             float W,H;
-            GetTextSize(Line.Text,W,H,GEngine->GetMediumFont(),1);
+            GetTextSize(Line.Text,W,H,FArenaUIStyle::CanvasFont(),1);
             const float Pixels=S*FMath::Min(FLayout::BodyHeight,H*FLayout::BodyWidth/FMath::Max(1.f,W));
             if(H<=0 || W<=0 || Pixels<11.99f || !Line.Text.Contains(TEXT("01  /  W")) || !Line.Text.EndsWith(TEXT("02"))){
                 UE_LOG(LogTemp,Error,TEXT("FEED wide pair unreadable %.2f px %s"),Pixels,*Line.Text);

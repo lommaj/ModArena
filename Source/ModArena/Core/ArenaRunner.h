@@ -159,6 +159,8 @@ public:
     FString FrontNotice;
     bool bTypingFrontText=false;
     FString FrontTextDraft;
+    void CommitFrontTextDraft(const FString& InText);
+    void CancelFrontTextDraft();
     ArenaIdentity::FProfile ProfileDraft;
     float TravelAge=0;
     bool bSwitchMenu=false;

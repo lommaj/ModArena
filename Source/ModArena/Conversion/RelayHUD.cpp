@@ -1,4 +1,5 @@
 #include "RelayMode.h"
+#include "UI/ArenaUIStyle.h"
 #include "RelayMenu.h"
 #include "../ArenaCatalog.h"
 #include "Engine/Canvas.h"
@@ -94,11 +95,11 @@ void ARelayHUD::DrawHUD()
     float MinHeight=MAX_flt;
     auto Label=[&](const FString& T,float Left,float CenterY,float Width,FLinearColor Tint,bool Center=false){
         float W,H;
-        GetTextSize(T,W,H,GEngine->GetMediumFont(),1);
+        GetTextSize(T,W,H,FArenaUIStyle::CanvasFont(),1);
         const float Scale=S*FMath::Min(19.f/FMath::Max(1.f,H),Width/FMath::Max(1.f,W));
         const float Offset=Center?(Width*S-W*Scale)*.5f:0.f;
         MinHeight=FMath::Min(MinHeight,H*Scale);
-        DrawText(T,Tint,X+Left*S+Offset,CenterY*S-H*Scale*.5f,GEngine->GetMediumFont(),Scale);
+        DrawText(T,Tint,X+Left*S+Offset,CenterY*S-H*Scale*.5f,FArenaUIStyle::CanvasFont(),Scale);
     };
     DrawRect(Ink,X,80*S,640*S,80*S);
     DrawRect(Accent,X,80*S,4*S,80*S);
@@ -139,7 +140,7 @@ void ARelayHUD::DrawRoles(const ARelayRunner& P,const AArenaState& State)
     const FLinearColor Tile(.014f,.031f,.048f);
     auto Box=[&](RelayMenu::FRect R,FLinearColor Color){DrawRect(Color,X+R.X*S,Y+R.Y*S,R.W*S,R.H*S);};
     auto Text=[&](const FString& Value,float Left,float Center,float Width,float Size,FLinearColor Color){
-        auto* Font=GEngine->GetMediumFont();
+        auto* Font=FArenaUIStyle::CanvasFont();
         float W,H;
         GetTextSize(Value,W,H,Font,1.f);
         const float K=S*FMath::Min(Size/FMath::Max(1.f,H),Width/FMath::Max(1.f,W));

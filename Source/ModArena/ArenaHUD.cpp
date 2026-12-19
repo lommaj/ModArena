@@ -1,4 +1,5 @@
 #include "Core/ArenaHUD.h"
+#include "UI/ArenaUIStyle.h"
 #include "ArenaMode.h"
 #include "ArenaLiveLayout.h"
 #include "ArenaGear.h"
@@ -67,7 +68,7 @@ void AArenaHUD::DrawHUD()
         const float Scale=FMath::Min(Canvas->SizeX/1440.f,Canvas->SizeY/810.f);
         const float Center=Canvas->SizeX*.5f, Mid=Canvas->SizeY*.23f;
         float TW,TH;
-        auto* Font=GEngine->GetMediumFont();
+        auto* Font=FArenaUIStyle::CanvasFont();
         GetTextSize(Caption,TW,TH,Font,1);
         const float Size=Scale*FMath::Min(1.46f,670.f/FMath::Max(1.f,TW));
         const float Width=TW*Size+44*Scale;
@@ -91,12 +92,12 @@ void AArenaHUD::DrawHUD()
     const FLinearColor White(1,1,1), Ink=High?FLinearColor::Black:FLinearColor(.004f,.009f,.018f,.8f);
     auto Label=[&](FString T,float X,float Y,float Size,FLinearColor Color,bool Center=false){
         float Width,Height;
-        GetTextSize(T,Width,Height,GEngine->GetMediumFont(),Size*S);
+        GetTextSize(T,Width,Height,FArenaUIStyle::CanvasFont(),Size*S);
         const float Left=X-(Center?Width*.5f:0);
         // Floating feedback (including countdown and ally labels) otherwise
         // loses its contrast over sunlit geometry.
         if(High && Center && !T.IsEmpty()) DrawRect(Ink,Left-4*S,Y-1*S,Width+8*S,Height+2*S);
-        DrawText(T,Color,Left,Y,GEngine->GetMediumFont(),Size*S);
+        DrawText(T,Color,Left,Y,FArenaUIStyle::CanvasFont(),Size*S);
     };
     float X=W*.5f,Y=H*.5f;
     if(Hero->Hurt>0) DrawRect({1,0,0,Hero->Hurt*.48f},0,0,W,H);
@@ -190,7 +191,7 @@ void AArenaHUD::DrawHUD()
         };
         const auto Caption=[&](const FString& T,float Center,float At,float Height,float Width,FLinearColor Color){
             float TW,TH;
-            auto* Font=GEngine->GetMediumFont();
+            auto* Font=FArenaUIStyle::CanvasFont();
             GetTextSize(T,TW,TH,Font,1);
             const float K=S*FMath::Min(Height/FMath::Max(1.f,TH),Width/FMath::Max(1.f,TW));
             DrawText(T,Color,Center-TW*K*.5f,At*S-TH*K*.5f,Font,K);
@@ -229,7 +230,7 @@ void AArenaHUD::DrawHUD()
             *Hero->MovementHint(),*Hero->Bindings.Hint(EKeys::SpaceBar),
             *Hero->Bindings.Hint(EKeys::LeftMouseButton),*Hero->Bindings.Hint(EKeys::RightMouseButton),ArenaAim::Hint(ArenaAim::Mode(State)));
         float HelpW,HelpH;
-        GetTextSize(Help,HelpW,HelpH,GEngine->GetMediumFont(),1);
+        GetTextSize(Help,HelpW,HelpH,FArenaUIStyle::CanvasFont(),1);
         Label(Help,X,H-126*S,FMath::Min(1.16f,640.f/FMath::Max(1.f,HelpW)),White,true);
     }
     if(State->Warmup>0) Label(FString::Printf(TEXT("READY    %d"),FMath::CeilToInt(State->Warmup)),X,Y-112*S,2,Ice,true);

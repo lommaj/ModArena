@@ -1,4 +1,5 @@
 #include "ArenaGear.h"
+#include "UI/ArenaUIStyle.h"
 #include "ArenaMode.h"
 #include "ArenaCatalog.h"
 #include "ArenaSlotArt.h"
@@ -423,13 +424,13 @@ bool UArenaGear::Draw(AArenaHUD* HUD,AArenaRunner* Hero,const AArenaState* State
     const FLinearColor Mint=High?FLinearColor::Yellow:FLinearColor(.18f,1,.72f);
     const int32 Armor=Gear->Local.Armor;
     HUD->DrawRect(Ink,304*S,Y,158*S,84*S);
-    HUD->DrawText(FString::FromInt(Armor),Armor?Pale:Dim,318*S,Y+6*S,GEngine->GetMediumFont(),2.7f*S);
-    HUD->DrawText(TEXT("ARMOR"),Mint,383*S,Y+24*S,GEngine->GetMediumFont(),1.1f*S);
+    HUD->DrawText(FString::FromInt(Armor),Armor?Pale:Dim,318*S,Y+6*S,FArenaUIStyle::CanvasFont(),2.7f*S);
+    HUD->DrawText(TEXT("ARMOR"),Mint,383*S,Y+24*S,FArenaUIStyle::CanvasFont(),1.1f*S);
     HUD->DrawRect(High?FLinearColor(.08f,.09f,.11f):Dim,319*S,Y+61*S,128*S,8*S);
     if(Armor) HUD->DrawRect(Mint,319*S,Y+61*S,128*S*Armor/ArenaGear::ArmorMax,8*S);
     if(Gear->ArmorCue>0){
         HUD->DrawRect(Ink,304*S,Y-39*S,158*S,32*S);
-        HUD->DrawText(FString::Printf(TEXT("AEGIS   +%d"),Gear->ArmorGained),Mint,320*S,Y-33*S,GEngine->GetMediumFont(),1.2f*S);
+        HUD->DrawText(FString::Printf(TEXT("AEGIS   +%d"),Gear->ArmorGained),Mint,320*S,Y-33*S,FArenaUIStyle::CanvasFont(),1.2f*S);
     }
     const auto* Items=ArenaCatalog::IsCircuit(State)?ArenaCatalog::Circuit:ArenaCatalog::Base;
     const auto& Art=ArenaSlotArt::Resolve(*State);
@@ -446,10 +447,10 @@ bool UArenaGear::Draw(AArenaHUD* HUD,AArenaRunner* Hero,const AArenaState* State
         if(Owned) HUD->DrawRect(Color,At,Y+40*S,26*S,(High?4:2)*S);
         const FString KeyName=Hero->SlotHint(I);
         float KeyWidth,KeyHeight;
-        HUD->GetTextSize(KeyName,KeyWidth,KeyHeight,GEngine->GetMediumFont(),1);
+        HUD->GetTextSize(KeyName,KeyWidth,KeyHeight,FArenaUIStyle::CanvasFont(),1);
         const float KeyScale=FMath::Min(1.1f,24.f/FMath::Max(1.f,KeyWidth));
         const auto SelectedInk=Row && !High && Color.GetLuminance()<.18f?FLinearColor::White:Ink;
-        HUD->DrawText(KeyName,Selected?SelectedInk:Owned?Pale:Dim,At+(13-KeyWidth*KeyScale*.5f)*S,Y+(24-KeyHeight*KeyScale*.5f)*S,GEngine->GetMediumFont(),KeyScale*S);
+        HUD->DrawText(KeyName,Selected?SelectedInk:Owned?Pale:Dim,At+(13-KeyWidth*KeyScale*.5f)*S,Y+(24-KeyHeight*KeyScale*.5f)*S,FArenaUIStyle::CanvasFont(),KeyScale*S);
     }
     const bool Added=Gear->CueLeft>0;
     const int Current=Gear->Local.Selected;
@@ -472,9 +473,9 @@ bool UArenaGear::Draw(AArenaHUD* HUD,AArenaRunner* Hero,const AArenaState* State
         }
         auto Label=[&](const FString& Value,float Left,float Mid,float MaxWidth,float MaxHeight,FLinearColor Color,bool Right=false){
             float W=0,H=0;
-            HUD->GetTextSize(Value,W,H,GEngine->GetMediumFont(),1);
+            HUD->GetTextSize(Value,W,H,FArenaUIStyle::CanvasFont(),1);
             const float Scale=FMath::Min(MaxWidth/FMath::Max(1.f,W),MaxHeight/FMath::Max(1.f,H));
-            HUD->DrawText(Value,Color,X+(Left-(Right?W*Scale:0))*S,Y+(Mid-.5f*H*Scale)*S,GEngine->GetMediumFont(),Scale*S);
+            HUD->DrawText(Value,Color,X+(Left-(Right?W*Scale:0))*S,Y+(Mid-.5f*H*Scale)*S,FArenaUIStyle::CanvasFont(),Scale*S);
         };
         const int32 RemainingCount=ShowPickup?Gear->Charges(Gear->Recent):Count;
         Label(ShowPickup?TEXT("GOT ")+Row->Name:Row->Name,46,64,116,20,ShowPickup?Mint:Pale);
@@ -486,9 +487,9 @@ bool UArenaGear::Draw(AArenaHUD* HUD,AArenaRunner* Hero,const AArenaState* State
     // Keep the equipped weapon and ammo visible while announcing a pickup.
     auto Print=[&](const FString& Text,float Offset,float Mid,float Span,float Height,FLinearColor Color,bool Right=false){
         float W=0,H=0;
-        HUD->GetTextSize(Text,W,H,GEngine->GetMediumFont(),1);
+        HUD->GetTextSize(Text,W,H,FArenaUIStyle::CanvasFont(),1);
         const float Scale=FMath::Min(Span/FMath::Max(W,1.f),Height/FMath::Max(H,1.f));
-        HUD->DrawText(Text,Color,X+(Offset-(Right?W*Scale:0))*S,Y+(Mid-H*Scale*.5f)*S,GEngine->GetMediumFont(),Scale*S);
+        HUD->DrawText(Text,Color,X+(Offset-(Right?W*Scale:0))*S,Y+(Mid-H*Scale*.5f)*S,FArenaUIStyle::CanvasFont(),Scale*S);
     };
     Print(Items[Current].Name().ToString(),11,64,182,21,Pale);
     Print(Count<0?FString(TEXT("UNLIMITED")):FString::FromInt(Count),268,64,72,Count<0?16:23,Mint,true);

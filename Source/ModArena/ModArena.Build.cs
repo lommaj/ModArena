@@ -4,6 +4,7 @@ public class ModArena : ModuleRules {
  public ModArena(ReadOnlyTargetRules target) : base(target) {
   PublicIncludePaths.Add(ModuleDirectory);
   PublicIncludePaths.Add(Path.Combine(ModuleDirectory, "Core"));
+  PublicIncludePaths.Add(Path.Combine(ModuleDirectory, "UI"));
   bool useReflex = target.Platform == UnrealTargetPlatform.Win64 && target.Type != TargetType.Server && target.Architecture == UnrealArch.X64;
   PrivateDefinitions.Add("MODARENA_REFLEX=" + (useReflex ? "1" : "0"));
   if (useReflex) PrivateDependencyModuleNames.Add("Reflex");
@@ -11,6 +12,6 @@ public class ModArena : ModuleRules {
   if (target.Type == TargetType.Editor)
    PrivateDependencyModuleNames.AddRange(new [] {"UnrealEd","BlueprintGraph"});
   PCHUsage = PCHUsageMode.UseExplicitOrSharedPCHs;
-  PublicDependencyModuleNames.AddRange(new [] {"Core","CoreUObject","Engine","InputCore","RenderCore","RHI","Json","HTTP","ApplicationCore","PhysicsCore","ProceduralMeshComponent","NetCore","Niagara"});
+  PublicDependencyModuleNames.AddRange(new [] {"Core","CoreUObject","Engine","InputCore","RenderCore","RHI","Json","HTTP","ApplicationCore","PhysicsCore","ProceduralMeshComponent","NetCore","Niagara","Slate","SlateCore","UMG"});
  }
 }

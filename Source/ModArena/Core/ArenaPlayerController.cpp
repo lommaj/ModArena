@@ -2,8 +2,16 @@
 #include "Core/ArenaLog.h"
 #include "Core/ArenaRunner.h"
 #include "Core/ArenaSettingsSubsystem.h"
+#include "UI/SArenaFrontOverlay.h"
+#include "Engine/Engine.h"
 #include "Engine/GameInstance.h"
+#include "Engine/GameViewportClient.h"
 #include "Engine/World.h"
+#include "Framework/Application/SlateApplication.h"
+#include "Misc/App.h"
+#include "Misc/CommandLine.h"
+#include "Misc/Parse.h"
+#include "Widgets/SWeakWidget.h"
 
 AArenaPlayerController::AArenaPlayerController()
 {
@@ -55,6 +63,7 @@ void AArenaPlayerController::OnPossess(APawn* InPawn)
     if (IsLocalController())
     {
         HydrateRunnerFromSubsystem(InPawn);
+        EnsureSlateOverlay(InPawn);
     }
 }
 
@@ -63,6 +72,10 @@ void AArenaPlayerController::OnUnPossess()
     if (IsLocalController())
     {
         PersistRunnerToSubsystem(GetPawn());
+        if (SlateFrontOverlay.IsValid())
+        {
+            SlateFrontOverlay->SetRunner(nullptr);
+        }
     }
     Super::OnUnPossess();
 }
@@ -73,7 +86,53 @@ void AArenaPlayerController::AcknowledgePossession(APawn* P)
     if (IsLocalController())
     {
         HydrateRunnerFromSubsystem(P);
+        EnsureSlateOverlay(P);
     }
+}
+
+void AArenaPlayerController::EndPlay(const EEndPlayReason::Type EndPlayReason)
+{
+    TeardownSlateOverlay();
+    Super::EndPlay(EndPlayReason);
+}
+
+void AArenaPlayerController::EnsureSlateOverlay(APawn* InPawn)
+{
+    AArenaRunner* Runner = Cast<AArenaRunner>(InPawn);
+    if (!Runner || !IsLocalController()) return;
+    // Skip mounting live Slate chrome under headless -NullRHI, commandlets, or deterministic screenshot proofs.
+    const TCHAR* Cmd = FCommandLine::Get();
+    const bool bAutomatedProof = IsRunningCommandlet() || GUsingNullRHI || !FApp::CanEverRender()
+        || FParse::Param(Cmd, TEXT("ArenaTest"))
+        || FParse::Param(Cmd, TEXT("LobbyFilm"))
+        || FParse::Param(Cmd, TEXT("LobbyJourney"))
+        || FParse::Param(Cmd, TEXT("ControlsReview"))
+        || FParse::Param(Cmd, TEXT("SaltShopProof"))
+        || FParse::Param(Cmd, TEXT("RelayMenuProof"));
+    if (bAutomatedProof || !FSlateApplication::IsInitialized() || !GEngine || !GEngine->GameViewport)
+    {
+        return;
+    }
+    if (!SlateFrontOverlay.IsValid())
+    {
+        SlateFrontOverlay = SNew(SArenaFrontOverlay).Runner(Runner);
+        SlateOverlayContainer = SNew(SWeakWidget).PossiblyNullContent(SlateFrontOverlay.ToSharedRef());
+        GEngine->GameViewport->AddViewportWidgetContent(SlateOverlayContainer.ToSharedRef(), 50);
+    }
+    else
+    {
+        SlateFrontOverlay->SetRunner(Runner);
+    }
+}
+
+void AArenaPlayerController::TeardownSlateOverlay()
+{
+    if (SlateOverlayContainer.IsValid() && GEngine && GEngine->GameViewport)
+    {
+        GEngine->GameViewport->RemoveViewportWidgetContent(SlateOverlayContainer.ToSharedRef());
+    }
+    SlateOverlayContainer.Reset();
+    SlateFrontOverlay.Reset();
 }
 
 void AArenaPlayerController::HydrateRunnerFromSubsystem(APawn* InPawn)

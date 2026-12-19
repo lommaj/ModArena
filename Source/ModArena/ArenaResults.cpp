@@ -1,4 +1,5 @@
 #include "ArenaMode.h"
+#include "UI/ArenaUIStyle.h"
 #include "ArenaLiveLayout.h"
 #include "Engine/Canvas.h"
 #include "Engine/Engine.h"
@@ -229,7 +230,7 @@ void AArenaHUD::DrawResults(AArenaRunner* Hero,const AArenaState* State,bool bLi
     auto Text=[&](const FString& Value,float X,float Y,float Height,float MaxWidth,FLinearColor Tint,float Align=0.f){
         if(Value.IsEmpty()) return;
         float TW,TH;
-        auto* Font=GEngine->GetMediumFont();
+        auto* Font=FArenaUIStyle::CanvasFont();
         GetTextSize(Value,TW,TH,Font,1);
         const float Scale=S*FMath::Min(Height/FMath::Max(1.f,TH),MaxWidth/FMath::Max(1.f,TW));
         DrawText(Value,Tint,Screen.Ox+S*X-TW*Scale*Align,Screen.Oy+S*Y-TH*Scale*.5f,Font,Scale);

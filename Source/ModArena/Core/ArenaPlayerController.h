@@ -5,6 +5,7 @@
 #include "ArenaPlayerController.generated.h"
 
 class UArenaSettingsSubsystem;
+class SArenaFrontOverlay;
 struct FModBrowser;
 
 /**
@@ -32,8 +33,14 @@ protected:
     virtual void OnPossess(APawn* InPawn) override;
     virtual void OnUnPossess() override;
     virtual void AcknowledgePossession(APawn* P) override;
+    virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 
 private:
     void HydrateRunnerFromSubsystem(APawn* InPawn);
     void PersistRunnerToSubsystem(APawn* InPawn);
+    void EnsureSlateOverlay(APawn* InPawn);
+    void TeardownSlateOverlay();
+
+    TSharedPtr<SArenaFrontOverlay> SlateFrontOverlay;
+    TSharedPtr<class SWidget> SlateOverlayContainer;
 };

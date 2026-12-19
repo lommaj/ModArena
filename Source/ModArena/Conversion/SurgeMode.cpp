@@ -1,4 +1,5 @@
 #include "SurgeMode.h"
+#include "UI/ArenaUIStyle.h"
 
 #include "Components/PointLightComponent.h"
 #include "Components/StaticMeshComponent.h"
@@ -123,8 +124,8 @@ void ASurgeHUD::DrawHUD()
     const FLinearColor Accent=High?FLinearColor::Yellow:Charged?Surge::Lime:FLinearColor(.76f,.57f,1.f);
     auto Label=[&](const FString& Text,float X,float Y,float Scale,FLinearColor Color){
         float Width,Height;
-        GetTextSize(Text,Width,Height,GEngine->GetMediumFont(),Scale*S);
-        DrawText(Text,Color,X-Width*.5f,Y-Height*.5f,GEngine->GetMediumFont(),Scale*S);
+        GetTextSize(Text,Width,Height,FArenaUIStyle::CanvasFont(),Scale*S);
+        DrawText(Text,Color,X-Width*.5f,Y-Height*.5f,FArenaUIStyle::CanvasFont(),Scale*S);
     };
     const auto* Card=Player->Scorecard();
     const int32 Points=Card?Card->Frags:0;
