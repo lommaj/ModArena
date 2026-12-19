@@ -161,6 +161,7 @@ public:
     UFUNCTION(BlueprintCallable,Category="Arena") UStaticMeshComponent* Panel(FVector At,FVector Size,FLinearColor Color,float Glow=0,bool Solid=true);
     TArray<FVector> HostedStarts;
     UPROPERTY(BlueprintReadWrite,Category="Arena") TArray<FVector> Pads;
+    TArray<TWeakObjectPtr<class ANavLinkProxy>> JumpPadNavLinks;
     UPROPERTY(BlueprintReadWrite,Category="Arena") FVector Spawn=FVector(-1060,0,92);
     bool Automated=false;
 private:

@@ -1,4 +1,5 @@
 #include "ArenaTeamBots.h"
+#include "AI/ArenaNavSystem.h"
 #include "ArenaGear.h"
 #include "ArenaInstance.h"
 #include "ArenaMode.h"
@@ -312,7 +313,10 @@ static void Move(FMember& Bot,AArenaRunner* P,const FNetwork& Graph,const FVecto
     const FVector Foot=P->GetActorLocation()-FVector(0,0,88);
     Bot.PlanDelay-=Dt;
     if(!Bot.Planned || (Bot.PlanDelay<=0 && FVector::DistSquared(Goal,Bot.Destination)>260.*260.)){
-        Graph.Plan(Foot,Goal,Bot.Path);
+        if(Graph.Nodes.IsEmpty())
+            FArenaNavSystem::FindNavPath(P->GetWorld(),Foot,Goal,Bot.Path);
+        else
+            Graph.Plan(Foot,Goal,Bot.Path);
         Bot.Destination=Goal;
         Bot.Planned=true;
         Bot.PlanDelay=.45f;

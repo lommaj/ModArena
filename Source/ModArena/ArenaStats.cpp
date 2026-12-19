@@ -1,4 +1,5 @@
 #include "ArenaMode.h"
+#include "AI/ArenaNavSystem.h"
 #include "Misc/EngineVersion.h"
 #include "Dom/JsonObject.h"
 #include "Serialization/JsonSerializer.h"
@@ -84,6 +85,7 @@ void AArenaMode::EndPlay(const EEndPlayReason::Type Reason)
 {
     if(ListingPort) Heartbeat(0,true);
     Record(TEXT("round.close"));
+    FArenaNavSystem::DestroyNavLinks(JumpPadNavLinks);
     StatsWriter.Reset();
     Super::EndPlay(Reason);
 }

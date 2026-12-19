@@ -1,4 +1,5 @@
 #include "ArenaMode.h"
+#include "AI/ArenaNavSystem.h"
 #include "Mods/ArenaCustomMap.h"
 #include "ArenaLimits.h"
 #include "ArenaTeamBots.h"
@@ -277,6 +278,8 @@ void AArenaMode::BuildRoom_Implementation()
     Match->BuildGeometry();
     Spawn=Match->Spawn;
     Pads=Match->Pads;
+    FArenaNavSystem::DestroyNavLinks(JumpPadNavLinks);
+    JumpPadNavLinks=FArenaNavSystem::SpawnJumpPadLinks(GetWorld(),Pads);
     HealthItem=Match->HealthItem;
     if(Match->bRunnerDeathmatch){
         HostedStarts=MoveTemp(Match->Opponents);
