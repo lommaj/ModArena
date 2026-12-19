@@ -1,0 +1,62 @@
+{
+  "schemaVersion": 1,
+  "id": "DustBasin",
+  "name": "Dust Basin Defusal",
+  "author": "ModArena Tactical",
+  "version": "1.0.0",
+  "lightingPreset": "sunlock",
+  "bounds": [2600, 2000, 1100],
+  "surfaces": [
+    { "at": [0, 0, -25], "size": [5200, 4000, 50], "material": "soil", "tint": [0.76, 0.66, 0.48], "solid": true },
+    { "at": [1150, -1100, 2], "size": [780, 740, 6], "material": "concrete", "tint": [0.68, 0.62, 0.50], "solid": true },
+    { "at": [1150, 1100, 2], "size": [780, 740, 6], "material": "concrete", "tint": [0.68, 0.62, 0.50], "solid": true },
+    { "at": [0, 0, 2], "size": [1100, 900, 6], "material": "gravel", "tint": [0.66, 0.58, 0.44], "solid": true },
+    { "at": [-2600, 0, 420], "size": [80, 4000, 840], "material": "rock", "tint": [0.64, 0.52, 0.36], "solid": true },
+    { "at": [2600, 0, 420], "size": [80, 4000, 840], "material": "rock", "tint": [0.64, 0.52, 0.36], "solid": true },
+    { "at": [0, -2000, 420], "size": [5200, 80, 840], "material": "rock", "tint": [0.64, 0.52, 0.36], "solid": true },
+    { "at": [0, 2000, 420], "size": [5200, 80, 840], "material": "rock", "tint": [0.64, 0.52, 0.36], "solid": true },
+    { "at": [-1550, 0, 240], "size": [140, 1850, 480], "material": "concrete", "tint": [0.74, 0.64, 0.46], "solid": true },
+    { "at": [1550, 0, 240], "size": [140, 1280, 480], "material": "concrete", "tint": [0.74, 0.64, 0.46], "solid": true },
+    { "at": [0, -760, 220], "size": [1350, 120, 440], "material": "concrete", "tint": [0.72, 0.61, 0.44], "solid": true },
+    { "at": [0, 760, 220], "size": [1350, 120, 440], "material": "concrete", "tint": [0.72, 0.61, 0.44], "solid": true },
+    { "at": [-320, -1450, 180], "size": [420, 140, 360], "material": "rust", "tint": [0.56, 0.40, 0.28], "solid": true },
+    { "at": [-320, 1450, 180], "size": [420, 140, 360], "material": "rust", "tint": [0.56, 0.40, 0.28], "solid": true },
+    { "at": [280, 0, 140], "size": [240, 260, 280], "material": "corrugated", "tint": [0.46, 0.38, 0.30], "solid": true },
+    { "at": [1150, -920, 90], "size": [180, 180, 180], "material": "rust", "tint": [0.58, 0.38, 0.24], "solid": true },
+    { "at": [1150, 920, 90], "size": [180, 180, 180], "material": "rust", "tint": [0.58, 0.38, 0.24], "solid": true }
+  ],
+  "panels": [
+    { "at": [1150, -1100, 8], "size": [320, 320, 6], "tint": [0.98, 0.44, 0.14], "glow": 5.0, "solid": false },
+    { "at": [1150, 1100, 8], "size": [320, 320, 6], "tint": [0.16, 0.78, 0.98], "glow": 5.0, "solid": false },
+    { "at": [280, 0, 286], "size": [250, 270, 10], "tint": [0.96, 0.76, 0.24], "glow": 3.5, "solid": false }
+  ],
+  "boulders": [
+    { "at": [-2250, -1650, 90], "size": [260, 210, 180], "yaw": 18, "tint": [0.64, 0.52, 0.36] },
+    { "at": [-2250, 1650, 90], "size": [240, 220, 170], "yaw": 112, "tint": [0.64, 0.52, 0.36] },
+    { "at": [2280, -1650, 90], "size": [250, 200, 175], "yaw": 240, "tint": [0.64, 0.52, 0.36] },
+    { "at": [2280, 1650, 90], "size": [250, 200, 175], "yaw": 310, "tint": [0.64, 0.52, 0.36] }
+  ],
+  "lights": [
+    { "at": [1150, -1100, 560], "color": [1.0, 0.84, 0.62], "intensity": 44000, "radius": 2600, "castShadows": false },
+    { "at": [1150, 1100, 560], "color": [1.0, 0.84, 0.62], "intensity": 44000, "radius": 2600, "castShadows": false },
+    { "at": [0, 0, 680], "color": [1.0, 0.90, 0.72], "intensity": 52000, "radius": 3200, "castShadows": false },
+    { "at": [-2100, 0, 520], "color": [1.0, 0.78, 0.54], "intensity": 36000, "radius": 2200, "castShadows": false },
+    { "at": [2100, 0, 520], "color": [0.84, 0.92, 1.0], "intensity": 36000, "radius": 2200, "castShadows": false }
+  ],
+  "spawns": [
+    { "at": [-2200, -480, 0], "team": 0 },
+    { "at": [-2200, -240, 0], "team": 0 },
+    { "at": [-2200, 0, 0], "team": 0 },
+    { "at": [-2200, 240, 0], "team": 0 },
+    { "at": [-2200, 480, 0], "team": 0 },
+    { "at": [2100, -480, 0], "team": 1 },
+    { "at": [2100, -240, 0], "team": 1 },
+    { "at": [2100, 0, 0], "team": 1 },
+    { "at": [2100, 240, 0], "team": 1 },
+    { "at": [2100, 480, 0], "team": 1 }
+  ],
+  "flags": [
+    { "at": [1150, -1100, 0] },
+    { "at": [1150, 1100, 0] }
+  ]
+}

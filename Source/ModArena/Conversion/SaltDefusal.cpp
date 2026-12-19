@@ -268,4 +268,83 @@ bool FSaltDefusalLifecycleTest::RunTest(const FString&)
 
     return true;
 }
+
+#include "Core/ArenaGameState.h"
+#include "Mods/ArenaCustomMap.h"
+#include "Engine/World.h"
+#include "Misc/Paths.h"
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+    FSaltDustBasinTimingsTest,
+    "ModArena.Salt.DustBasinTimings",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter)
+
+bool FSaltDustBasinTimingsTest::RunTest(const FString&)
+{
+    const FString MapPath = FPaths::ProjectDir() / TEXT("Mods/Examples/DustBasin.custommap.json");
+    FArenaCustomMap Map;
+    FString Err;
+    TestTrue(TEXT("DustBasin.custommap.json loads and validates"), FArenaCustomMap::LoadFromFile(MapPath, Map, Err));
+    TestEqual(TEXT("DustBasin has 10 spawns (5v5)"), Map.Spawns.Num(), 10);
+    TestEqual(TEXT("DustBasin has 2 tactical sites (A and B)"), Map.Flags.Num(), 2);
+    TestEqual(TEXT("DustBasin peer digest is 64 hex chars"), Map.PeerDigest.Len(), 64);
+
+    // Measure approach and rotation timings at exact SaltRun movement speed (820 * 0.73 = 598.6 cm/s).
+    constexpr float SaltSpeed = 820.f * 0.73f;
+    const FVector SiteA = Map.Flags[0];
+    const FVector SiteB = Map.Flags[1];
+    const FVector AttackerCenter = Map.Spawns[2].At;
+    const FVector DefenderCenter = Map.Spawns[7].At;
+
+    const float AttackerToA = FVector::Dist2D(AttackerCenter, SiteA) / SaltSpeed;
+    const float AttackerToB = FVector::Dist2D(AttackerCenter, SiteB) / SaltSpeed;
+    const float DefenderToA = FVector::Dist2D(DefenderCenter, SiteA) / SaltSpeed;
+    const float DefenderToB = FVector::Dist2D(DefenderCenter, SiteB) / SaltSpeed;
+    const float RotateAB    = FVector::Dist2D(SiteA, SiteB) / SaltSpeed;
+
+    TestTrue(TEXT("Defenders reach Site A before Attackers"), DefenderToA < AttackerToA);
+    TestTrue(TEXT("Defenders reach Site B before Attackers"), DefenderToB < AttackerToB);
+    TestTrue(TEXT("Symmetric Site A and B approach timing"), FMath::IsNearlyEqual(AttackerToA, AttackerToB, 0.1f));
+    TestTrue(TEXT("A-to-B rotation fits well inside 40s retake window (3..9s)"), RotateAB >= 3.0f && RotateAB <= 9.0f);
+
+    // Build live geometry into a transient world and verify 100% spawn-to-spawn sight screening!
+    UWorld* World = UWorld::CreateWorld(EWorldType::Game, false, TEXT("ModArenaDustBasinTestWorld"));
+    TestNotNull(TEXT("Transient DustBasin world created"), World);
+    if (!World) return false;
+
+    FActorSpawnParameters SP;
+    SP.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+    AArenaState* ArenaState = World->SpawnActor<AArenaState>(AArenaState::StaticClass(), FVector::ZeroVector, FRotator::ZeroRotator, SP);
+    const int32 SolidCount = Map.BuildIntoState(*ArenaState);
+    TestTrue(TEXT("DustBasin built solid collision geometry"), SolidCount >= 15);
+
+    FCollisionQueryParams Q(SCENE_QUERY_STAT(DustBasinSpawnSafety), false);
+    for (int32 A = 0; A < 5; ++A)
+    {
+        for (int32 D = 5; D < 10; ++D)
+        {
+            const FVector From = Map.Spawns[A].At + FVector(0.f, 0.f, 150.f);
+            const FVector To   = Map.Spawns[D].At + FVector(0.f, 0.f, 150.f);
+            TestTrue(FString::Printf(TEXT("Spawn safety blocked between Attacker %d and Defender %d"), A, D - 5),
+                World->LineTraceTestByChannel(From, To, ECC_Visibility, Q));
+        }
+    }
+
+    // Play full Site A plant + retake + defuse, then Site B plant + detonation + clean rematch reset.
+    FSaltDefusalState MatchDefusal;
+    MatchDefusal.ResetForRound(0);
+    MatchDefusal.AssignCarrier(1, AttackerCenter);
+    TestTrue(TEXT("DustBasin Site A plant succeeds"), MatchDefusal.StepPlant(1, 0, true, true, SiteA, 3.2f));
+    TestEqual(TEXT("DustBasin Site A retake defusal succeeds"),
+        MatchDefusal.StepRound(5.0f, false, 0, 1, 6, true, SiteA, true), ESaltDefusalOutcome::DefendersDefused);
+
+    MatchDefusal.ResetForRound(1);
+    MatchDefusal.AssignCarrier(6, DefenderCenter);
+    TestTrue(TEXT("DustBasin Site B plant succeeds after side swap"), MatchDefusal.StepPlant(6, 1, true, true, SiteB, 3.2f));
+    TestEqual(TEXT("DustBasin Site B detonation wins for Attackers"),
+        MatchDefusal.StepRound(40.0f, false, 1, 1), ESaltDefusalOutcome::AttackersDetonated);
+
+    World->DestroyWorld(false);
+    return true;
+}
 #endif
