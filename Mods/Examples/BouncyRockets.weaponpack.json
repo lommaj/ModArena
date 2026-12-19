@@ -1,0 +1,51 @@
+{
+  "schemaVersion": 1,
+  "id": "bouncy_rockets",
+  "name": "Bouncy Rocket Arena",
+  "author": "ModArena Examples",
+  "version": "1.0.0",
+  "summary": "Low-gravity arena with 5-bounce ricochet rockets, supercharged rocket jumps, and tight cluster scatterguns.",
+  "mutators": {
+    "vampireRatio": 0.0,
+    "headshotOnly": false,
+    "gravityScale": 0.72,
+    "damageScale": 1.15,
+    "selfKnockbackScale": 1.5,
+    "allowRocketJump": true
+  },
+  "weapons": [
+    {
+      "slot": 4,
+      "name": "Ricochet Comet",
+      "fireMode": "projectile",
+      "damage": 95,
+      "headshotMultiplier": 1.25,
+      "pelletCount": 1,
+      "spreadDeg": 0.0,
+      "rangeCm": 6000.0,
+      "projectileSpeed": 2100.0,
+      "projectileGravity": 420.0,
+      "maxBounces": 5,
+      "splashRadius": 340.0,
+      "selfKnockback": 1150.0,
+      "cooldownMs": 720,
+      "chargeCost": 1,
+      "vfxPreset": "blast",
+      "sfxPreset": "rocket"
+    },
+    {
+      "slot": 1,
+      "name": "Flak Tide",
+      "fireMode": "pellets",
+      "damage": 16,
+      "headshotMultiplier": 1.5,
+      "pelletCount": 7,
+      "spreadDeg": 4.2,
+      "rangeCm": 2800.0,
+      "cooldownMs": 680,
+      "chargeCost": 1,
+      "vfxPreset": "spark",
+      "sfxPreset": "scatter"
+    }
+  ]
+}

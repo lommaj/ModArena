@@ -1,0 +1,46 @@
+{
+  "schemaVersion": 1,
+  "id": "vampire_rails",
+  "name": "Vampire Headshot Rails",
+  "author": "ModArena Examples",
+  "version": "1.0.0",
+  "summary": "Precision headshot-only railgun arena with 50% vampire lifesteal and high-cadence laser sidearms.",
+  "mutators": {
+    "vampireRatio": 0.5,
+    "headshotOnly": true,
+    "gravityScale": 1.0,
+    "damageScale": 1.25,
+    "selfKnockbackScale": 0.0,
+    "allowRocketJump": false
+  },
+  "weapons": [
+    {
+      "slot": 7,
+      "name": "Crimson Prism",
+      "fireMode": "beam",
+      "damage": 140,
+      "headshotMultiplier": 3.0,
+      "pelletCount": 1,
+      "spreadDeg": 0.0,
+      "rangeCm": 12000.0,
+      "cooldownMs": 1100,
+      "chargeCost": 1,
+      "vfxPreset": "rail",
+      "sfxPreset": "rail"
+    },
+    {
+      "slot": 2,
+      "name": "Fang Nova",
+      "fireMode": "hitscan",
+      "damage": 28,
+      "headshotMultiplier": 2.5,
+      "pelletCount": 1,
+      "spreadDeg": 0.5,
+      "rangeCm": 5000.0,
+      "cooldownMs": 220,
+      "chargeCost": 1,
+      "vfxPreset": "beam",
+      "sfxPreset": "pulse"
+    }
+  ]
+}

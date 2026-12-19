@@ -10,6 +10,7 @@
 #include "ArenaIntervals.h"
 #include "Core/ArenaGameState.h"
 #include "Core/ArenaRunner.h"
+#include "Mods/ArenaWeaponPack.h"
 #include "ArenaGameMode.generated.h"
 
 namespace ArenaHostToolsProof { struct FJourney; }
@@ -142,6 +143,9 @@ public:
     void AppendCoreOrbs() const;
     TSharedPtr<struct FArenaCoreSim> CoreSim;
     TSharedPtr<struct FArenaLagComp> LagComp;
+    FArenaWeaponPack ActiveWeaponPack;
+    bool LoadWeaponPack(const FString& FileOrJson, FString& OutError);
+    void UnloadWeaponPack() { ActiveWeaponPack.Reset(); }
     bool TraceArenaPulse(FVector Start,FVector End,ACharacter* Source,FHitResult& Hit);
     bool BoostFromContact(AArenaRunner* Who,const FHitResult& Hit);
     UFUNCTION(BlueprintNativeEvent, Category="Arena") void BuildRoom();

@@ -59,18 +59,24 @@ struct FMoving
     FVector Velocity=FVector::ZeroVector;
     int32 StepsLeft=0;
     int32 Bounces=0;
+    int32 CustomMaxBounces=-1;
+    float CustomGravity=-1.f;
+    float CustomSplash=-1.f;
+    int32 CustomDamage=0;
     uint8 Kind=Pulse;
     bool Heavy=false;
     bool Field=false;
 
     FVector Advance(float Gravity)
     {
-        if(Kind==Comet) Velocity.Z-=760.*Step*Gravity/2.05;
+        if(CustomGravity>=0.f) Velocity.Z-=CustomGravity*Step*Gravity/2.05;
+        else if(Kind==Comet) Velocity.Z-=760.*Step*Gravity/2.05;
         return At+Velocity*Step;
     }
     bool Bounce(FVector Normal)
     {
-        if(Kind!=Comet || Bounces>=3 || StepsLeft<=0) return false;
+        const int32 Limit=CustomMaxBounces>=0?CustomMaxBounces:(Kind==Comet?3:0);
+        if(Limit<=0 || Bounces>=Limit || StepsLeft<=0) return false;
         Velocity=Velocity.MirrorByVector(Normal)*.8;
         ++Bounces;
         return true;
@@ -180,6 +186,17 @@ struct FArenaCoreSim
     }
 };
 
+bool AArenaMode::LoadWeaponPack(const FString& FileOrJson, FString& OutError)
+{
+    FArenaWeaponPack Parsed;
+    const bool bOk = FileOrJson.TrimStart().StartsWith(TEXT("{"))
+        ? FArenaWeaponPack::ParseAndValidate(FileOrJson, Parsed, OutError)
+        : FArenaWeaponPack::LoadFromFile(FileOrJson, Parsed, OutError);
+    if (!bOk) return false;
+    ActiveWeaponPack = MoveTemp(Parsed);
+    return true;
+}
+
 bool AArenaMode::CircuitCapacity(uint8 Slot,bool Alternate) const
 {
     return Slot<CircuitPlay::Count && (!CoreSim || CoreSim->RoomFor(Slot,Alternate));
@@ -275,6 +292,62 @@ bool AArenaMode::PlayCore(ACharacter* Who,uint8 Core,bool Heavy,FVector Start,FV
         const FVector DrawAim=Contact.bBlockingHit?Direction:Direction*(Range/4000.);
         ResolveCore(Who,Heavy,Start,DrawAim,Contact,Value,Announce);
     };
+    // Data-driven community JSON weapon override (WORKSHOP-12). Unloading restores stock switch(Core).
+    if(ActiveWeaponPack.IsActive()){
+        if(const FArenaWeaponDef* Custom=ActiveWeaponPack.FindSlot(Core)){
+            const int32 ScaledDmg=FMath::Max(1,FMath::RoundToInt(Custom->Damage*ActiveWeaponPack.Mutators.DamageScale));
+            switch(Custom->FireMode){
+            case EArenaWeaponFireMode::Hitscan:
+            case EArenaWeaponFireMode::Beam:
+                CastLine(Aim,Custom->RangeCm,ScaledDmg,true);
+                return true;
+            case EArenaWeaponFireMode::Pellets:{
+                const int32 Count=FMath::Clamp(Custom->PelletCount,1,12);
+                const float Half=(Count-1)*0.5f;
+                for(int32 I=0;I<Count && Match->Winner<0;++I){
+                    const int32 Lane=FMath::RoundToInt(I-Half);
+                    CastLine(Fan(Aim,Lane),Custom->RangeCm,ScaledDmg,I==0);
+                }
+                return true;}
+            case EArenaWeaponFireMode::Melee:
+            case EArenaWeaponFireMode::AreaField:{
+                const FVector Center=Who->GetActorLocation();
+                const float Radius=Custom->SplashRadius>0.f?Custom->SplashRadius:240.f;
+                bool First=true;
+                const int32 Hits=Around(*this,Who,Center,Radius,ScaledDmg,nullptr,
+                    [&](FVector Dir,const FHitResult& Contact,int32 Value){
+                        ResolveCore(Who,Heavy,Center,Dir,Contact,Value,First,255,true);
+                        First=false;
+                    });
+                if(!Hits) ResolveCore(Who,Heavy,Start,Aim*.05,FHitResult(),1);
+                return true;}
+            case EArenaWeaponFireMode::Projectile:{
+                auto* Gear=Hero?Hero->FindComponentByClass<UArenaGear>():nullptr;
+                if(!CoreSim) CoreSim=MakeShared<FArenaCoreSim>();
+                FMoving& Orb=CoreSim->Moving.AddDefaulted_GetRef();
+                Orb.Owner=Who;
+                Orb.RunnerGear=Gear;
+                Orb.OwnerLife=Gear?Gear->InventoryLife():uint32(Stats[Bot].Life);
+                Orb.NetId=++NextOrbId;
+                Orb.Kind=Core;
+                Orb.Heavy=Heavy;
+                Orb.At=Start;
+                Orb.Velocity=Aim*Custom->ProjectileSpeed;
+                Orb.StepsLeft=FMath::Clamp(FMath::RoundToInt(Custom->RangeCm/FMath::Max(300.f,Custom->ProjectileSpeed)*120.f),48,480);
+                Orb.CustomMaxBounces=Custom->MaxBounces;
+                Orb.CustomGravity=Custom->ProjectileGravity;
+                Orb.CustomSplash=Custom->SplashRadius;
+                Orb.CustomDamage=ScaledDmg;
+                if(GetNetMode()!=NM_DedicatedServer){
+                    const FLinearColor Tint=ArenaCatalog::Base[FMath::Clamp<int32>(Core,0,Eclipse)].Tint;
+                    auto* Shape=Panel(Start,FVector(26.),Tint,11,false);
+                    if(Shape){Shape->SetStaticMesh(Match->Sphere); Orb.Visual=Shape;}
+                }
+                if(Hero) Hero->Feedback(Heavy?5:4);
+                return true;}
+            }
+        }
+    }
     switch(Core){
     case Tide:
         for(const int32 Lane:{0,-1,1,-2,2}){

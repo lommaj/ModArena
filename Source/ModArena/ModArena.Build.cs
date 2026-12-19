@@ -5,6 +5,7 @@ public class ModArena : ModuleRules {
   PublicIncludePaths.Add(ModuleDirectory);
   PublicIncludePaths.Add(Path.Combine(ModuleDirectory, "Core"));
   PublicIncludePaths.Add(Path.Combine(ModuleDirectory, "UI"));
+  PublicIncludePaths.Add(Path.Combine(ModuleDirectory, "Mods"));
   bool useReflex = target.Platform == UnrealTargetPlatform.Win64 && target.Type != TargetType.Server && target.Architecture == UnrealArch.X64;
   PrivateDefinitions.Add("MODARENA_REFLEX=" + (useReflex ? "1" : "0"));
   if (useReflex) PrivateDependencyModuleNames.Add("Reflex");
