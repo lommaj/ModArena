@@ -3,6 +3,7 @@
 #include "CoreMinimal.h"
 #include "Subsystems/GameInstanceSubsystem.h"
 #include "ArenaBindings.h"
+#include "Core/ArenaGraphics.h"
 #include "ArenaSettingsSubsystem.generated.h"
 
 struct FModBrowser;
@@ -48,6 +49,8 @@ public:
     FArenaViewSettings View;
     FArenaBindings Bindings;
     FArenaBindings BindDraft;
+    FArenaGraphicsSettings Graphics;
+    FArenaGraphicsSettings GraphicsDraft;
     bool bSettingsLoadedFromDisk = false;
 
     TSharedPtr<FModBrowser> ModBrowser;
@@ -64,6 +67,7 @@ public:
     void LoadFromDisk();
     void SaveToDisk() const;
     void SaveBindings(const FArenaBindings& NewBindings);
+    void SaveGraphics(const FArenaGraphicsSettings& NewGraphics, UWorld* World);
 
     TSharedPtr<FModBrowser> EnsureModBrowser();
     void SyncFromRunner(const AArenaRunner& Runner);

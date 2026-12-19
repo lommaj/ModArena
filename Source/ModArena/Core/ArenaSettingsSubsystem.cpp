@@ -29,6 +29,8 @@ void UArenaSettingsSubsystem::LoadFromDisk()
 {
     Bindings.Load();
     BindDraft = Bindings;
+    Graphics.LoadFromDisk();
+    GraphicsDraft = Graphics;
 
     GConfig->GetBool(SettingsIniSection, TEXT("Competitive"), View.bCompetitive, GGameUserSettingsIni);
     GConfig->GetBool(SettingsIniSection, TEXT("Contrast"), View.bContrast, GGameUserSettingsIni);
@@ -74,6 +76,15 @@ void UArenaSettingsSubsystem::SaveBindings(const FArenaBindings& NewBindings)
     Bindings.Save();
 }
 
+void UArenaSettingsSubsystem::SaveGraphics(const FArenaGraphicsSettings& NewGraphics, UWorld* World)
+{
+    Graphics = NewGraphics;
+    Graphics.Sanitize();
+    GraphicsDraft = Graphics;
+    Graphics.SaveToDisk();
+    Graphics.ApplyToEngine(World, true);
+}
+
 TSharedPtr<FModBrowser> UArenaSettingsSubsystem::EnsureModBrowser()
 {
     if (!ModBrowser)
@@ -100,6 +111,8 @@ void UArenaSettingsSubsystem::SyncFromRunner(const AArenaRunner& Runner)
     View.PlayerFov = Runner.PlayerFov;
     Bindings = Runner.Bindings;
     BindDraft = Runner.BindDraft;
+    Graphics = Runner.Graphics;
+    GraphicsDraft = Runner.GraphicsDraft;
     if (Runner.ModBrowser)
     {
         ModBrowser = Runner.ModBrowser;
@@ -117,6 +130,8 @@ void UArenaSettingsSubsystem::ApplyToRunner(AArenaRunner& Runner, bool bTestMode
         LoadFromDisk();
         Runner.Bindings = Bindings;
         Runner.BindDraft = BindDraft;
+        Runner.Graphics = Graphics;
+        Runner.GraphicsDraft = GraphicsDraft;
         Runner.bCompetitive = View.bCompetitive;
         Runner.bContrast = View.bContrast;
         Runner.bContrastReticle = View.bContrastReticle;

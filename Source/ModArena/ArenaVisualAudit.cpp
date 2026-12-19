@@ -48,6 +48,8 @@ static const FShot Shots[] = {
     { TEXT("Menu_02_Mods.png"),       TEXT("arena"), 0, false, true, 6, 0 },
     { TEXT("Menu_03_Pause.png"),      TEXT("arena"), 0, false, true, 3, 0 },
     { TEXT("Menu_04_Switches.png"),   TEXT("arena"), 0, false, true, 2, 0 },
+    { TEXT("Menu_05_Graphics.png"),   TEXT("arena"), 0, false, true, 11, 0 },
+    { TEXT("Menu_06_Settings.png"),   TEXT("arena"), 0, false, true, 1, 0 },
     // Offhand Grapple live 1st-person cable + HUD verification
     { TEXT("FP_Grapple_Active.png"),  TEXT("arena"), 5, false, false, 99, 0 },
     // Oriented 3D Rocket Warhead in flight + thruster glow + Niagara exhaust trail

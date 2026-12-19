@@ -414,6 +414,11 @@ void AArenaRunner::LoadViewSettings(bool Test)
             Settings->ApplyToRunner(*this,Test);
             if(!Test){
                 ApplyGraphics(bCompetitive);
+                int32 SavedGfx=0;
+                if(GConfig && GConfig->GetInt(TEXT("ModArena.Graphics"),TEXT("Saved"),SavedGfx,GGameUserSettingsIni) && SavedGfx!=0){
+                    Graphics.ApplyToEngine(GetWorld(),true);
+                    if(Graphics.FovDeg>=85 && Graphics.FovDeg<=120) PlayerFov=float(Graphics.FovDeg);
+                }
                 Field=bFieldCamera;
             }
         }

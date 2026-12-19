@@ -146,6 +146,7 @@ public:
     bool bRelayCrew=false;
     bool bSaltSeries=false;
     FArenaBindings Bindings,BindDraft;
+    FArenaGraphicsSettings Graphics,GraphicsDraft;
     FKey AwaitBinding;
     FString SlotHint(int32 Index) const;
     FString MovementHint() const;

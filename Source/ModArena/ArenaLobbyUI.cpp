@@ -6,6 +6,7 @@
 #include "ArenaRoomLayout.h"
 #include "ArenaReticle.h"
 #include "Engine/Texture.h"
+#include "Camera/CameraComponent.h"
 #include "ArenaModBrowser.h"
 #include "Engine/Canvas.h"
 #include "CanvasItem.h"
@@ -27,7 +28,8 @@ enum EAction { Start,Mode,Arena,Profile,Score,Clock,Switches,Mods,Host,Join,Free
     Ready,Port,Connect,Container,Address,Paste,Identity,Alias,Preference,Look,Pick,Enable,Disable,Import,Install,Remove,
     RoomMode,RoomMap,ApplyRoom,CancelRoom,RoomBots,EndMatch,Reopen,RoomProfile,VoteYes=44,VoteNo,Bit=40,Setting=50,
     TurnKit=70,KitView,KitTeam,ApplyKit,DefaultKit,RestoreMod,ReviewPage,RelayCrew,SaltSeries,
-    Controls,SaveBindings,ResetBindings,ShowInactive,RecoverMod,SoloBots,OpenFiles,PickFile,ReadFile,CheckGitHub,PlayPick,PlaySunlock,PlayCableworks,TypeAddress,BindAction=100 };
+    Controls,SaveBindings,ResetBindings,ShowInactive,RecoverMod,SoloBots,OpenFiles,PickFile,ReadFile,CheckGitHub,PlayPick,PlaySunlock,PlayCableworks,TypeAddress,
+    GraphicsPage,ApplyGraphicsPage,AutoGraphics,ResetGraphics,BindAction=100,GraphicsOpt=140 };
 constexpr float BrowseWidth=64.f;
 constexpr int BindingRows=11;
 constexpr int BindingCount=2*BindingRows;
@@ -212,7 +214,7 @@ static int32 ComputePlayModeWindowStart(const AArenaRunner* H,const UArenaInstan
 }
 // Kind: 0=TopTab(Arg=Page or -1 for Lab), 1=UnloadMod, 2=ModCardSelect(Arg=ModIndex), 3=ModCardPlay(Arg=ModIndex),
 //       4=PlayModeSelect(Arg=UnifiedIdx), 5=PlayModeLaunch(Arg=UnifiedIdx), 6=PlayModeScroll(Arg=-1/+1),
-//       7=QuickBotDifficulty, 8=QuickSoloBots(Arg=-1/+1)
+//       7=QuickBotDifficulty, 8=QuickSoloBots(Arg=-1/+1), 9=OpenGraphicsPage
 static bool ShowTopNav(const AArenaRunner* H,const AArenaState* S)
 {
     if(!H || !S || !S->bLobbyOpen || H->bMenu || H->bFrontTravel || H->GetNetMode()!=NM_Standalone) return false;
@@ -264,6 +266,10 @@ static TArray<FNavRegion> NavRegions(const AArenaRunner* H,const AArenaState* S)
         Regions.Add({784.f,672.f,298.f,30.f,7,1});
         Regions.Add({1090.f,672.f,149.f,30.f,8,-1});
         Regions.Add({1239.f,672.f,149.f,30.f,8,1});
+    }
+    // Right-side Display & Graphics launch card on Settings (FrontPage==1)
+    if(H->FrontPage==1 && (S->bLobbyOpen || H->bMenu) && !H->bFrontTravel){
+        Regions.Add({784.f,592.f,566.f,92.f,9,0});
     }
     // Right-side clickable Mod Catalog on FrontPage==6 when browsing normal mods
     if(H->FrontPage==6 && H->ModBrowser && CanManageMods(H) &&
@@ -376,6 +382,10 @@ static bool HandleNavClick(AArenaRunner* H,const AArenaState* S,float U,float V)
             }
             return true;
         }
+        if(R.Kind==9){
+            H->OpenFrontPage(11);
+            return true;
+        }
     }
     return false;
 }
@@ -472,8 +482,8 @@ TArray<FOption> Rows(const AArenaRunner* H)
     auto Add=[&](int Id,FString Name,FString Value=FString(),bool Adjust=false){
         const int I=Out.Num();
         // Leave space below the longest Settings list for status and navigation.
-        const float Pitch=H->FrontPage==1?37.5f:H->FrontPage==4?48.f:H->FrontPage==7?52.f:H->FrontPage==6?48.f:59.f;
-        const float Top=H->FrontPage==1?184.f:181.f;
+        const float Pitch=H->FrontPage==1?35.f:H->FrontPage==4?48.f:H->FrontPage==7?52.f:H->FrontPage==6?48.f:59.f;
+        const float Top=H->FrontPage==1?178.f:181.f;
         Out.Add({Id,Name,Value,88.f,Top+I*Pitch,620.f,Pitch-6,Adjust});
     };
     switch(H->FrontPage){
@@ -532,6 +542,7 @@ TArray<FOption> Rows(const AArenaRunner* H)
         Add(Setting+9,TEXT("Volume"),FString::Printf(TEXT("%d%%"),FMath::RoundToInt(H->Volume*100)),true);
         Add(Setting+10,TEXT("Graphics"),H->bCompetitive?TEXT("Competitive"):TEXT("Quality"),true);
         if(G) Add(Setting+14,TEXT("Render scale"),G->ScaleLabel(),true);
+        Add(GraphicsPage,TEXT("Display & Graphics"),TEXT("Resolution / RT / PT"));
         Add(Setting+17,TEXT("Reticle"),H->bContrastReticle?TEXT("High contrast"):TEXT("Standard"),true);
         Add(Setting+16,TEXT("Equipment motion"),H->bStableView?TEXT("Stable"):TEXT("Dynamic"),true);
         Add(Controls,TEXT("Controls"),TEXT("Keyboard + mouse"));
@@ -608,6 +619,20 @@ TArray<FOption> Rows(const AArenaRunner* H)
         Out.Add({SaveBindings,TEXT("Apply"),TEXT("Save changes"),88,650,406,47,false});
         Out.Add({ResetBindings,TEXT("Defaults"),TEXT("Reset draft"),515,650,406,47,false});
         Out.Add({Back,TEXT("Discard"),TEXT("ESC"),942,650,406,47,false});
+        break;}
+    case 11:{
+        constexpr int32 ColRows=FArenaGraphicsSettings::LeftColumnCount;
+        for(int32 I=0;I<FArenaGraphicsSettings::OptionCount;++I){
+            const int32 Col=I/ColRows;
+            const int32 Row=I%ColRows;
+            Out.Add({GraphicsOpt+I,FArenaGraphicsSettings::OptionName(I),H->GraphicsDraft.OptionValue(I),
+                88.f+640.f*Col,196.f+44.f*Row,620.f,38.f,true});
+        }
+        const bool Dirty=H->GraphicsDraft!=H->Graphics;
+        Out.Add({ApplyGraphicsPage,TEXT("APPLY"),Dirty?TEXT("Save & apply"):TEXT("Up to date"),88,652,300,45,false});
+        Out.Add({AutoGraphics,TEXT("Auto-detect"),TEXT("Hardware"),404,652,300,45,false});
+        Out.Add({ResetGraphics,TEXT("Defaults"),TEXT("High preset"),720,652,300,45,false});
+        Out.Add({Back,TEXT("Back"),TEXT("ESC"),1036,652,312,45,false});
         break;}
     case 7:{
         const TCHAR* Teams[]={TEXT("Auto balance"),TEXT("Red"),TEXT("Blue")};
@@ -762,6 +787,11 @@ void AArenaRunner::OpenFrontPage(int Page)
     bTypingFrontText=false;
     AwaitBinding=FKey();
     if(Page==10) BindDraft=Bindings;
+    if(Page==11){
+        Graphics.SyncFromGameUserSettings();
+        if(PlayerFov>=85.f && PlayerFov<=120.f && Graphics.FovDeg==0) Graphics.FovDeg=FMath::RoundToInt(PlayerFov);
+        GraphicsDraft=Graphics;
+    }
     if(Page==7) ProfileDraft.Load();
     auto EnsureBrowser=[this](){
         if(!ModBrowser){
@@ -953,6 +983,33 @@ void AArenaRunner::FrontAction(int Row,int Direction)
         break;
     case Settings: OpenFrontPage(1); break;
     case Controls: OpenFrontPage(10); break;
+    case GraphicsPage: OpenFrontPage(11); break;
+    case AutoGraphics:
+        GraphicsDraft.AutoDetect();
+        FrontNotice=TEXT("Auto-detected hardware defaults. Choose APPLY to activate.");
+        break;
+    case ResetGraphics:
+        GraphicsDraft.ResetDefaults();
+        FrontNotice=TEXT("Defaults restored in this draft. Choose APPLY to activate.");
+        break;
+    case ApplyGraphicsPage:
+        Graphics=GraphicsDraft;
+        if(Graphics.FovDeg>=85 && Graphics.FovDeg<=120){
+            PlayerFov=float(Graphics.FovDeg);
+            if(Eyes) Eyes->SetFieldOfView(PlayerFov);
+        }else{
+            PlayerFov=0.f;
+        }
+        if(auto* GI=GetGameInstance()){
+            if(auto* Settings=GI->GetSubsystem<UArenaSettingsSubsystem>()){
+                Settings->SaveGraphics(Graphics,GetWorld());
+            }else{ Graphics.SaveToDisk(); Graphics.ApplyToEngine(GetWorld(),true); }
+        }else{ Graphics.SaveToDisk(); Graphics.ApplyToEngine(GetWorld(),true); }
+        SaveSettings();
+        FrontNotice=Graphics.PathTracing>0
+            ? TEXT("Display & Graphics applied (Path Tracing active — high GPU load).")
+            : TEXT("Display & Graphics settings applied and saved.");
+        break;
     case ResetBindings:
         BindDraft=FArenaBindings();
         FrontNotice=TEXT("Defaults restored in this draft. Choose Apply to keep them.");
@@ -972,6 +1029,11 @@ void AArenaRunner::FrontAction(int Row,int Direction)
             OpenFrontPage(1);
             FrontRow=Rows(this).IndexOfByPredicate([](const FOption& O){return O.Id==Controls;});
             if(A==SaveBindings) FrontNotice=TEXT("Controls saved on this PC.");
+            break;
+        }
+        if(FrontPage==11){
+            OpenFrontPage(1);
+            FrontRow=Rows(this).IndexOfByPredicate([](const FOption& O){return O.Id==GraphicsPage;});
             break;
         }
         if(FrontPage==6 && ModBrowser){
@@ -1083,7 +1145,15 @@ void AArenaRunner::FrontAction(int Row,int Direction)
         if(Id==G->LobbyProfile && !ModBrowser->Installed.Contains(Id)) G->LobbyProfile.Reset();
         ModIndex=FrontRow=0; break;}
     default:
-        if(A>=BindAction && A<BindAction+BindingCount) AwaitBinding=FArenaBindings::Actions()[A-BindAction];
+        if(A>=GraphicsOpt && A<GraphicsOpt+FArenaGraphicsSettings::OptionCount){
+            GraphicsDraft.CycleOption(A-GraphicsOpt,Direction);
+            const int32 OptIdx=A-GraphicsOpt;
+            if(OptIdx==9 && !FArenaGraphicsSettings::SupportsHardwareRayTracing())
+                FrontNotice=TEXT("Hardware Ray Tracing requires a DX12 ray-tracing capable GPU.");
+            else if(OptIdx==10 && !FArenaGraphicsSettings::SupportsPathTracing())
+                FrontNotice=TEXT("Path Tracing requires DX12 Hardware Ray Tracing support.");
+        }
+        else if(A>=BindAction && A<BindAction+BindingCount) AwaitBinding=FArenaBindings::Actions()[A-BindAction];
         else if(A>=Setting) SelectMenu(A-Setting,Direction);
         else if(A>=Bit && A<Bit+5) ChoiceBits^=1<<(A-Bit);
         break;
@@ -1142,6 +1212,7 @@ bool AArenaRunner::FrontInput(APlayerController* PC,AArenaState* S)
         if(Key(EKeys::J)){Trigger(Join);return true;}
         if(Key(EKeys::F2)){Trigger(Lab);return true;}
     }
+    if(FrontPage==1 && Key(EKeys::V)){ OpenFrontPage(11); return true; }
     if((FrontPage==6 || FrontPage==5 || FrontPage==7) && (PC->IsInputKeyDown(EKeys::LeftControl)||PC->IsInputKeyDown(EKeys::RightControl)) && Key(EKeys::V)){
         Trigger(FrontPage==5?Paste:FrontPage==7?Alias:Import); return true;
     }
@@ -1166,6 +1237,18 @@ bool AArenaRunner::FrontInput(APlayerController* PC,AArenaState* S)
     if(FrontPage==10 && (Key(EKeys::Left) || Key(EKeys::Right))){
         if(FrontRow<BindingCount) FrontRow=FrontRow%BindingRows+(Key(EKeys::Right)?BindingRows:0);
         else FrontRow=BindingCount+(FrontRow-BindingCount+(Key(EKeys::Right)?1:2))%3;
+        return true;
+    }
+    if(FrontPage==11 && Key(EKeys::Tab)){
+        constexpr int32 Half=FArenaGraphicsSettings::LeftColumnCount;
+        constexpr int32 TotalOpts=FArenaGraphicsSettings::OptionCount;
+        if(FrontRow<TotalOpts) FrontRow=(FrontRow%Half)+(FrontRow<Half?Half:0);
+        else FrontRow=TotalOpts+((FrontRow-TotalOpts+1)%4);
+        return true;
+    }
+    if(FrontPage==11 && FrontRow>=FArenaGraphicsSettings::OptionCount && (Key(EKeys::Left) || Key(EKeys::Right))){
+        constexpr int32 TotalOpts=FArenaGraphicsSettings::OptionCount;
+        FrontRow=TotalOpts+(FrontRow-TotalOpts+(Key(EKeys::Right)?1:3))%4;
         return true;
     }
     if(Key(EKeys::Enter) || Key(EKeys::SpaceBar)) FrontAction(FrontRow,Options[FrontRow].Id==PlayPick?0:1);
@@ -1196,12 +1279,13 @@ void AArenaHUD::DrawLobby(AArenaRunner* H,const AArenaState* S)
         DrawText(T,Color,OX+(X-(Right?W*Size:0))*K,OY+(Y-V*Size*.5f)*K,Font,K*Size);
     };
     DrawRect(FLinearColor(.001f,.005f,.009f,.68f),0,0,Canvas->SizeX,Canvas->SizeY);
-    Box(48,32,H->FrontPage==10?1340:700,739,FLinearColor(.004f,.009f,.017f,.94f));
+    const bool WidePage=H->FrontPage==10 || H->FrontPage==11;
+    Box(48,32,WidePage?1340:700,739,FLinearColor(.004f,.009f,.017f,.94f));
     if(ShowTopNav(H,S)){
         Box(48,32,1340,46,FLinearColor(.007f,.015f,.024f,.98f));
         Box(48,76,1340,2,FLinearColor(.09f,.18f,.25f,.85f));
     }
-    if(High && H->FrontPage!=10) Box(748,677,610,85,Ink);
+    if(High && !WidePage) Box(748,677,610,85,Ink);
     for(int I=0;I<3;++I) Box(88+13*I,57-4*I,8,15+4*I,Mint);
     Text(TEXT("MODARENA"),143,55,25,210,White);
     if(ShowTopNav(H,S)){
@@ -1216,7 +1300,7 @@ void AArenaHUD::DrawLobby(AArenaRunner* H,const AArenaState* S)
             DrawText(Label,Color,OX+(LeftX+(Width-TW*Size)*.5f)*K,OY+(MidY-TV*Size*.5f)*K,Font,K*Size);
         };
         for(int32 I=0;I<5;++I){
-            const bool Current=(TabPages[I]==H->FrontPage) || (TabPages[I]==0 && H->FrontPage==2) || (TabPages[I]==1 && (H->FrontPage==7 || H->FrontPage==10));
+            const bool Current=(TabPages[I]==H->FrontPage) || (TabPages[I]==0 && H->FrontPage==2) || (TabPages[I]==1 && (H->FrontPage==7 || H->FrontPage==10 || H->FrontPage==11));
             Box(TabX[I],38.f,TabW[I],34.f,Current?Mint:FLinearColor(.018f,.035f,.049f,.95f));
             CenterText(TabNames[I],TabX[I],TabW[I],55.f,15.f,Current?Ink:White);
         }
@@ -1233,7 +1317,7 @@ void AArenaHUD::DrawLobby(AArenaRunner* H,const AArenaState* S)
         Text(TEXT("ARENA  /  01"),704,55,16,260,Muted,true);
     }
     const TCHAR* Titles[]={TEXT("Play"),TEXT("Settings"),TEXT("Gameplay switches"),TEXT("Match menu"),
-        TEXT("Waiting room"),TEXT("Multiplayer / Join"),TEXT("Manage mods"),TEXT("Player profile"),TEXT("Reopen the room?"),TEXT("Next match switches"),TEXT("Controls")};
+        TEXT("Waiting room"),TEXT("Multiplayer / Join"),TEXT("Manage mods"),TEXT("Player profile"),TEXT("Reopen the room?"),TEXT("Next match switches"),TEXT("Controls"),TEXT("Display & Graphics")};
     Text(H->bFrontTravel?TEXT("Loading..."):Titles[H->FrontPage],86,129,50,608,White);
     if(H->bFrontTravel) return;
     const auto Options=Rows(H);
@@ -1272,6 +1356,31 @@ void AArenaHUD::DrawLobby(AArenaRunner* H,const AArenaState* S)
         Text(H->FrontNotice.IsEmpty()?TEXT("Shared keys swap actions. Changes take effect when you apply."):H->FrontNotice,
             88,734,19,862,H->FrontNotice.IsEmpty()?Muted:Gold);
         Text(Waiting?TEXT("ESC    Cancel"):TEXT("Arrows    Navigate      Enter    Select"),1348,734,18,371,Mint,true);
+        return;
+    }
+    if(H->FrontPage==11){
+        // Sub-column headers and live GPU + RT/PT hardware readiness badge
+        const bool bPT=H->GraphicsDraft.PathTracing>0;
+        const bool bRT=H->GraphicsDraft.RayTracing>0;
+        const bool Dirty=H->GraphicsDraft!=H->Graphics;
+        Text(FArenaGraphicsSettings::HardwareStatusSummary(),1348,118,16,640,FArenaGraphicsSettings::SupportsHardwareRayTracing()?Mint:Gold,true);
+        Text(Dirty?TEXT("UNSAVED CHANGES   /   CLICK APPLY"):TEXT("ALL GRAPHICS SETTINGS ACTIVE"),1348,144,15,440,Dirty?Gold:Muted,true);
+        Text(TEXT("DISPLAY  &  CAMERA"),88,176,16,300,Mint);
+        Text(TEXT("RAY TRACING, PATH TRACING  &  QUALITY"),728,176,16,460,bPT?Gold:bRT?Mint:White);
+        // Live contextual description bar for the highlighted setting
+        FString Desc=TEXT("Adjust resolution, fullscreen mode, Lumen scalability, Hardware Ray Tracing, and Path Tracing.");
+        if(Options.IsValidIndex(H->FrontRow) && Options[H->FrontRow].Id>=GraphicsOpt &&
+           Options[H->FrontRow].Id<GraphicsOpt+FArenaGraphicsSettings::OptionCount){
+            Desc=FArenaGraphicsSettings::OptionDescription(Options[H->FrontRow].Id-GraphicsOpt);
+        }
+        Box(88,602,1260,36,Tile);
+        Box(88,602,4,36,bPT?Gold:Mint);
+        Text(Desc,104,620,16,1228,White);
+        Text(H->FrontNotice.IsEmpty()
+            ?(bPT?FString(TEXT("Path Tracing overrides Lumen lighting — best on high-end RT GPUs.")):FString(TEXT("LEFT / RIGHT  Adjust      TAB  Switch column      ENTER  Apply")))
+            :H->FrontNotice,
+            88,732,17,890,H->FrontNotice.IsEmpty()?(bPT?Gold:Muted):Gold);
+        Text(TEXT("ESC    Back to Settings"),1348,732,17,320,Mint,true);
         return;
     }
     if(H->FrontPage==7){
@@ -1441,6 +1550,19 @@ void AArenaHUD::DrawLobby(AArenaRunner* H,const AArenaState* S)
         }
         Text(TEXT("Dark background"),810,391,18,251,Muted);
         Text(TEXT("Light background"),1074,391,18,251,Muted);
+        // Display & Graphics summary & quick-open card below hints (Y=592..684)
+        Box(784,592,566,92,Tile);
+        Box(784,592,566,3,Mint);
+        Text(TEXT("DISPLAY  &  GRAPHICS"),806,614,16,280,Mint);
+        Text(TEXT("OPEN   (V)"),1330,614,15,150,Mint,true);
+        Text(FString::Printf(TEXT("%dx%d  /  %s  /  %s"),
+            H->Graphics.ResX,H->Graphics.ResY,*FArenaGraphicsSettings::WindowModeLabel(H->Graphics.WindowMode),
+            *FArenaGraphicsSettings::QualityLabel(H->Graphics.OverallQuality)),
+            806,642,18,522,White);
+        Text(FString::Printf(TEXT("Ray Tracing: %s    /    Path Tracing: %s"),
+            *FArenaGraphicsSettings::RayTracingLabel(H->Graphics.RayTracing),
+            *FArenaGraphicsSettings::PathTracingLabel(H->Graphics.PathTracing)),
+            806,668,15,522,Muted);
     }else if(H->FrontPage==0 && S->bLobbyOpen && H->GetNetMode()==NM_Standalone){
         // Unified Play right column: compact mode banner + clickable Game Modes & Loaded Mods list + quick actions below.
         const bool IsMod=ModeIndex>=FirstMod || HasRecipe;
