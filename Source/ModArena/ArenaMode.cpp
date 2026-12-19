@@ -228,6 +228,54 @@ bool AArenaMode::TraceArenaPulse(FVector Start,FVector End,ACharacter* Source,FH
     return true;
 }
 
+int32 AArenaMode::TraceRailBeam(FVector Start,FVector End,AArenaRunner* Source,TArray<FHitResult>& OutHits,bool& OutBrokeWindow)
+{
+    OutHits.Reset();
+    OutBrokeWindow=false;
+    if(!GetWorld() || !Source) return 0;
+
+    FCollisionQueryParams Q(SCENE_QUERY_STAT(RailBeam),false,Source);
+    constexpr int32 MaxPierces=6;
+    FVector Cursor=Start;
+    const FVector Dir=(End-Start).GetSafeNormal();
+
+    for(int32 Step=0;Step<MaxPierces;++Step){
+        FHitResult Hit;
+        GetWorld()->LineTraceSingleByChannel(Hit,Cursor,End,ECC_Visibility,Q);
+        if(!Hit.bBlockingHit) break;
+
+        AActor* HitActor=Hit.GetActor();
+        if(Match && Match->Window && HitActor==Match->Window){
+            if(CanCross(Source)){
+                OutBrokeWindow=true;
+                Q.AddIgnoredActor(HitActor);
+                Cursor=FVector(Hit.ImpactPoint)+Dir*2.f;
+                continue;
+            }
+            OutHits.Add(Hit);
+            break;
+        }
+
+        if(AArenaRunner* HitRunner=Cast<AArenaRunner>(HitActor)){
+            Q.AddIgnoredActor(HitRunner);
+            // Friendly frozen teammates never block or shatter from friendly rail beams.
+            const bool bFriendlyFrozen=Match && Match->TeamGame() && HitRunner->Frozen &&
+                Source->Scorecard() && HitRunner->Scorecard() &&
+                Source->Scorecard()->Team==HitRunner->Scorecard()->Team;
+            if(!bFriendlyFrozen){
+                OutHits.Add(Hit);
+            }
+            Cursor=FVector(Hit.ImpactPoint)+Dir*2.f;
+            continue;
+        }
+
+        // Solid world cover always terminates the rail beam.
+        OutHits.Add(Hit);
+        break;
+    }
+    return OutHits.Num();
+}
+
 bool AArenaMode::BoostFromContact(AArenaRunner* Who,const FHitResult& Hit)
 {
     if(!(Match->Rules.Switches&FArenaRules::RocketJump) || !Hit.bBlockingHit ||
@@ -259,7 +307,23 @@ void AArenaMode::Pulse(AArenaRunner* Who,bool Heavy)
         if((bCircuit || Core) && PlayCore(Who,Core,Heavy,Start,Aim)) return;
     }
     FHitResult Hit;
-    if(Match->BeamGame()) Heavy=true;
+    if(Match->BeamGame()){
+        Heavy=true;
+        if(auto* Pool=Match->FindComponentByClass<UArenaGearPool>(); Pool && Who->Scorecard())
+            Pool->PresentAction(Start,Who->Scorecard()->GetPlayerId(),ArenaCatalog::Kit(Who),true);
+        TArray<FHitResult> RailHits;
+        bool BrokeGlass=false;
+        TraceRailBeam(Start,Start+Aim*8000,Who,RailHits,BrokeGlass);
+        if(BrokeGlass) BreakWindow();
+        if(RailHits.IsEmpty()){
+            ResolveCore(Who,true,Start,Aim,FHitResult(),0,true);
+        }else{
+            for(int32 I=0;I<RailHits.Num() && Match->Winner<0;++I){
+                ResolveCore(Who,true,Start,Aim,RailHits[I],0,I==0);
+            }
+        }
+        return;
+    }
     if(PlayConversionAction(Who,Heavy,Start,Aim)) return;
     if(auto* Pool=Match->FindComponentByClass<UArenaGearPool>(); Pool && Who->Scorecard())
         Pool->PresentAction(Start,Who->Scorecard()->GetPlayerId(),ArenaCatalog::Kit(Who),Heavy);

@@ -152,3 +152,115 @@ void AArenaMode::TestIceRound(AArenaRunner* A,AArenaRunner* B,AArenaRunner* C)
     UpdateFrozen(1.1f);
     Require(Match->TeamScores==FIntPoint::ZeroValue && Match->Winner<0 && Match->Rules.Goal>=3,TEXT("early point"));
 }
+
+#if WITH_DEV_AUTOMATION_TESTS
+#include "ArenaCatalog.h"
+#include "ArenaGear.h"
+#include "Components/BoxComponent.h"
+#include "Misc/AutomationTest.h"
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+    FArenaFreezeRailRulesTest,
+    "ModArena.Freeze.RailAndArsenalRules",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter)
+
+bool FArenaFreezeRailRulesTest::RunTest(const FString&)
+{
+    UWorld* World = UWorld::CreateWorld(EWorldType::Game, false, TEXT("ModArenaFreeze7TestWorld"));
+    TestNotNull(TEXT("Transient Freeze world created"), World);
+    if (!World) return false;
+
+    FActorSpawnParameters SP;
+    SP.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+
+    auto MakeRunner = [&](int32 Id, int32 Team, const FVector& Loc) -> AArenaRunner*
+    {
+        AArenaRunner* R = World->SpawnActor<AArenaRunner>(AArenaRunner::StaticClass(), Loc, FRotator::ZeroRotator, SP);
+        AArenaPlayer* PS = World->SpawnActor<AArenaPlayer>(AArenaPlayer::StaticClass(), FVector::ZeroVector, FRotator::ZeroRotator, SP);
+        PS->SetPlayerId(Id);
+        PS->Team = Team;
+        R->SetPlayerState(PS);
+        R->Health = 100;
+        R->Grace = 0.f;
+        R->Shield = 0.f;
+        return R;
+    };
+
+    AArenaMode* Mode = World->SpawnActor<AArenaMode>(AArenaMode::StaticClass(), FVector::ZeroVector, FRotator::ZeroRotator, SP);
+    AArenaState* State = World->SpawnActor<AArenaState>(AArenaState::StaticClass(), FVector::ZeroVector, FRotator::ZeroRotator, SP);
+    Mode->Match = State;
+    State->Warmup = 0.f;
+    State->Winner = -1;
+    State->Rules.Goal = 5;
+
+    // 1. Compare all 3 modes (FREEZE vs INSTAFREEZE vs INSTAGIB) catalog cooldowns and properties.
+    State->Playlist = TEXT("FREEZE");
+    TestTrue(TEXT("FREEZE is FreezeGame and TeamGame"), State->FreezeGame() && State->TeamGame() && !State->BeamGame());
+    const float FreezeRifleDelay = ArenaCatalog::View(State, 0, 0).DelayMS * 0.001f;
+    TestTrue(TEXT("Regular Freeze rifle cadence < 0.25s"), FreezeRifleDelay > 0.f && FreezeRifleDelay < 0.25f);
+
+    State->Playlist = TEXT("INSTAFREEZE");
+    TestTrue(TEXT("INSTAFREEZE is FreezeGame + BeamGame + TeamGame"), State->FreezeGame() && State->BeamGame() && State->TeamGame());
+
+    State->Playlist = TEXT("INSTAGIB");
+    TestTrue(TEXT("INSTAGIB is BeamGame, non-Freeze, non-Team"), State->BeamGame() && !State->FreezeGame() && !State->TeamGame());
+    TestEqual(TEXT("Railgun cooldown is 670 ms"), int32(ArenaCatalog::View(State, 0, 0).DelayMS), 670);
+
+    // 2. Two aligned opponents in INSTAGIB -> single rail pierces both, awards exactly 2 frags (1 per eligible target).
+    AArenaRunner* Shooter = MakeRunner(1, 0, FVector(0.f, 0.f, 92.f));
+    AArenaRunner* Enemy1  = MakeRunner(2, 1, FVector(400.f, 0.f, 92.f));
+    AArenaRunner* Enemy2  = MakeRunner(3, 1, FVector(800.f, 0.f, 92.f));
+    Mode->Players = { Shooter, Enemy1, Enemy2 };
+
+    TArray<FHitResult> Hits;
+    bool BrokeGlass = false;
+    Mode->TraceRailBeam(FVector(0.f, 0.f, 92.f), FVector(2000.f, 0.f, 92.f), Shooter, Hits, BrokeGlass);
+    TestEqual(TEXT("Rail pierces both aligned opponents"), Hits.Num(), 2);
+    for (int32 I = 0; I < Hits.Num(); ++I)
+    {
+        Mode->ResolveCore(Shooter, true, FVector(0.f, 0.f, 92.f), FVector::ForwardVector, Hits[I], 0, I == 0);
+    }
+    TestEqual(TEXT("Enemy1 eliminated"), Enemy1->Health, 0);
+    TestEqual(TEXT("Enemy2 eliminated"), Enemy2->Health, 0);
+    TestEqual(TEXT("Shooter awarded exactly 2 frags (1 per eligible target)"), Shooter->Scorecard()->Frags, 2);
+
+    // 3. Friendly frozen teammate in front + protected opponent behind in INSTAFREEZE.
+    State->Playlist = TEXT("INSTAFREEZE");
+    Enemy1->Health = 100; Enemy1->Frozen = false; Enemy1->Shield = 1.f; // Protected!
+    Enemy2->Health = 100; Enemy2->Frozen = false; Enemy2->Shield = 0.f; // Vulnerable!
+    AArenaRunner* FrozenAlly = MakeRunner(4, 0, FVector(200.f, 0.f, 92.f));
+    FrozenAlly->Frozen = true;
+    FrozenAlly->IceBroken = false;
+    Mode->Players.Add(FrozenAlly);
+
+    Mode->TraceRailBeam(FVector(0.f, 0.f, 92.f), FVector(2000.f, 0.f, 92.f), Shooter, Hits, BrokeGlass);
+    TestEqual(TEXT("Rail skips friendly frozen teammate and hits both enemies"), Hits.Num(), 2);
+    for (int32 I = 0; I < Hits.Num(); ++I)
+    {
+        Mode->ResolveCore(Shooter, true, FVector(0.f, 0.f, 92.f), FVector::ForwardVector, Hits[I], 0, I == 0);
+    }
+    TestTrue(TEXT("Friendly frozen ally stays frozen without shatter"), FrozenAlly->Frozen && !FrozenAlly->IceBroken);
+    TestFalse(TEXT("Protected Enemy1 stays unfrozen"), Enemy1->Frozen);
+    TestTrue(TEXT("Vulnerable Enemy2 behind ally+protected enemy is frozen"), Enemy2->Frozen);
+
+    // 4. Solid cover wall blocks rail completely.
+    AActor* Wall = World->SpawnActor<AActor>(AActor::StaticClass(), FVector(600.f, 0.f, 92.f), FRotator::ZeroRotator, SP);
+    UBoxComponent* Box = NewObject<UBoxComponent>(Wall);
+    Box->InitBoxExtent(FVector(20.f, 200.f, 200.f));
+    Box->SetCollisionEnabled(ECollisionEnabled::QueryOnly);
+    Box->SetCollisionResponseToChannel(ECC_Visibility, ECR_Block);
+    Box->SetWorldLocation(FVector(600.f, 0.f, 92.f));
+    Box->RegisterComponent();
+    Wall->SetRootComponent(Box);
+
+    Enemy1->SetActorLocation(FVector(1200.f, 0.f, 92.f));
+    Enemy2->SetActorLocation(FVector(1400.f, 0.f, 92.f));
+    Enemy1->Frozen = false; Enemy1->Shield = 0.f; Enemy1->Health = 100;
+    Mode->TraceRailBeam(FVector(0.f, 0.f, 92.f), FVector(2000.f, 0.f, 92.f), Shooter, Hits, BrokeGlass);
+    TestEqual(TEXT("Solid wall stops rail (1 wall hit, 0 enemy hits)"), Hits.Num(), 1);
+    TestEqual(TEXT("Hit actor is the solid wall"), Hits[0].GetActor(), Wall);
+
+    World->DestroyWorld(false);
+    return true;
+}
+#endif

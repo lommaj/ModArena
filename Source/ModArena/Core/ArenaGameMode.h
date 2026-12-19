@@ -147,6 +147,7 @@ public:
     bool LoadWeaponPack(const FString& FileOrJson, FString& OutError);
     void UnloadWeaponPack() { ActiveWeaponPack.Reset(); }
     bool TraceArenaPulse(FVector Start,FVector End,ACharacter* Source,FHitResult& Hit);
+    int32 TraceRailBeam(FVector Start,FVector End,AArenaRunner* Source,TArray<FHitResult>& OutHits,bool& OutBrokeWindow);
     bool BoostFromContact(AArenaRunner* Who,const FHitResult& Hit);
     UFUNCTION(BlueprintNativeEvent, Category="Arena") void BuildRoom();
     UFUNCTION(BlueprintNativeEvent, Category="Arena") int32 ImpactDamage(FName Joint,bool Heavy);
