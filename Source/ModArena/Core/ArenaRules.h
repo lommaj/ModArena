@@ -1,0 +1,215 @@
+#pragma once
+
+#include "CoreMinimal.h"
+#include "ArenaCommunityPlan.h"
+#include "ArenaResources.h"
+#include "Net/Serialization/FastArraySerializer.h"
+#include "ArenaRules.generated.h"
+
+// Numeric identities keep a server event unambiguous when players share a name.
+USTRUCT(BlueprintType)
+struct MODARENA_API FArenaAnnouncement : public FFastArraySerializerItem
+{
+    GENERATED_BODY()
+    UPROPERTY(BlueprintReadOnly) int32 Serial=0;
+    UPROPERTY(BlueprintReadOnly) FName Kind;
+    UPROPERTY(BlueprintReadOnly) int32 PlayerId=-1;
+    UPROPERTY(BlueprintReadOnly) int32 Detail=-1;
+    UPROPERTY(BlueprintReadOnly) float At=0;
+    UPROPERTY(BlueprintReadOnly) FString Weapon;
+    int32 Priority() const;
+    float Opacity(float Now) const;
+};
+
+USTRUCT(BlueprintType)
+struct MODARENA_API FArenaAnnouncementList : public FFastArraySerializer
+{
+    GENERATED_BODY()
+    UPROPERTY(BlueprintReadOnly) TArray<FArenaAnnouncement> Items;
+    int32 Num() const { return Items.Num(); }
+    bool IsEmpty() const { return Items.IsEmpty(); }
+    bool IsValidIndex(int32 Index) const { return Items.IsValidIndex(Index); }
+    FArenaAnnouncement& operator[](int32 Index) { return Items[Index]; }
+    const FArenaAnnouncement& operator[](int32 Index) const { return Items[Index]; }
+    void Reset() { if(!Items.IsEmpty()){ Items.Reset(); MarkArrayDirty(); } }
+    auto begin() { return Items.begin(); }
+    auto end() { return Items.end(); }
+    auto begin() const { return Items.begin(); }
+    auto end() const { return Items.end(); }
+    bool NetDeltaSerialize(FNetDeltaSerializeInfo& DeltaParms)
+    {
+        return FFastArraySerializer::FastArrayDeltaSerialize<FArenaAnnouncement, FArenaAnnouncementList>(Items, DeltaParms, *this);
+    }
+};
+template<> struct TStructOpsTypeTraits<FArenaAnnouncementList> : public TStructOpsTypeTraitsBase2<FArenaAnnouncementList>
+{
+    enum { WithNetDeltaSerializer = true };
+};
+
+USTRUCT()
+struct FArenaOrbView : public FFastArraySerializerItem
+{
+    GENERATED_BODY()
+    UPROPERTY() uint32 Id=0;
+    UPROPERTY() FVector_NetQuantize10 Origin=FVector::ZeroVector;
+    UPROPERTY() FVector_NetQuantize10 Velocity=FVector::ZeroVector;
+    UPROPERTY() float Gravity=0.f;
+    UPROPERTY() float LaunchTime=0.f;
+    UPROPERTY() FVector_NetQuantize10 Location=FVector::ZeroVector;
+    UPROPERTY() uint8 Kind=0;
+    UPROPERTY() bool Field=false;
+
+    FVector PredictAt(double Now) const
+    {
+        if(Field) return FVector(Origin);
+        const double Age=FMath::Clamp(Now-double(LaunchTime),0.0,12.0);
+        return FVector(Origin)+FVector(Velocity)*Age+FVector(0.0,0.0,0.5*double(Gravity)*Age*Age);
+    }
+};
+
+USTRUCT()
+struct FArenaOrbList : public FFastArraySerializer
+{
+    GENERATED_BODY()
+    UPROPERTY() TArray<FArenaOrbView> Items;
+    UPROPERTY(NotReplicated) TWeakObjectPtr<class AArenaState> Owner;
+
+    int32 Num() const { return Items.Num(); }
+    bool IsEmpty() const { return Items.IsEmpty(); }
+    bool IsValidIndex(int32 Index) const { return Items.IsValidIndex(Index); }
+    FArenaOrbView& operator[](int32 Index) { return Items[Index]; }
+    const FArenaOrbView& operator[](int32 Index) const { return Items[Index]; }
+    void Reset() { if(!Items.IsEmpty()){ Items.Reset(); MarkArrayDirty(); } }
+    auto begin() { return Items.begin(); }
+    auto end() { return Items.end(); }
+    auto begin() const { return Items.begin(); }
+    auto end() const { return Items.end(); }
+    bool NetDeltaSerialize(FNetDeltaSerializeInfo& DeltaParms)
+    {
+        return FFastArraySerializer::FastArrayDeltaSerialize<FArenaOrbView, FArenaOrbList>(Items, DeltaParms, *this);
+    }
+    void PostReplicatedAdd(const TArrayView<int32> AddedIndices, int32 FinalSize);
+    void PostReplicatedChange(const TArrayView<int32> ChangedIndices, int32 FinalSize);
+    void PreReplicatedRemove(const TArrayView<int32> RemovedIndices, int32 FinalSize);
+};
+template<> struct TStructOpsTypeTraits<FArenaOrbList> : public TStructOpsTypeTraitsBase2<FArenaOrbList>
+{
+    enum { WithNetDeltaSerializer = true };
+};
+
+// Server-owned cosmetic markers. No bones, particles or physics bodies replicate.
+USTRUCT()
+struct FArenaWounds
+{
+    GENERATED_BODY()
+    UPROPERTY() uint16 Life=0;
+    UPROPERTY() uint16 Serial=0;
+    UPROPERTY() uint8 Missing=0;
+    UPROPERTY() uint8 Region=0;
+    UPROPERTY() uint8 Energy=0;
+    UPROPERTY() float At=0.f;
+    UPROPERTY() FVector_NetQuantizeNormal Direction=FVector::ZeroVector;
+    void Contact(const class AArenaRunner* Pawn,const FHitResult& Hit,int32 Amount,bool Heavy,bool Burst,
+        float Now,int32& Progress,bool Alive);
+    void PresentGuide(class AImpactRig* Rig,bool Down,float Now,float Spray,uint32 Seed) const;
+};
+
+USTRUCT()
+struct FArenaBotView : public FFastArraySerializerItem
+{
+    GENERATED_BODY()
+    UPROPERTY() FVector_NetQuantize10 Location;
+    UPROPERTY() float Yaw=0;
+    UPROPERTY() bool Down=false;
+    UPROPERTY() int32 Life=0;
+    UPROPERTY() uint8 Equipped=0;
+    UPROPERTY() bool bProtected=false;
+    UPROPERTY() FArenaWounds Wounds;
+};
+
+USTRUCT()
+struct FArenaBotList : public FFastArraySerializer
+{
+    GENERATED_BODY()
+    UPROPERTY() TArray<FArenaBotView> Items;
+    UPROPERTY(NotReplicated) TWeakObjectPtr<class AArenaState> Owner;
+
+    int32 Num() const { return Items.Num(); }
+    bool IsEmpty() const { return Items.IsEmpty(); }
+    bool IsValidIndex(int32 Index) const { return Items.IsValidIndex(Index); }
+    FArenaBotView& operator[](int32 Index) { return Items[Index]; }
+    const FArenaBotView& operator[](int32 Index) const { return Items[Index]; }
+    void Reset() { if(!Items.IsEmpty()){ Items.Reset(); MarkArrayDirty(); } }
+    void SetNum(int32 Count) { if(Items.Num()!=Count){ Items.SetNum(Count); MarkArrayDirty(); } }
+    auto begin() { return Items.begin(); }
+    auto end() { return Items.end(); }
+    auto begin() const { return Items.begin(); }
+    auto end() const { return Items.end(); }
+    bool NetDeltaSerialize(FNetDeltaSerializeInfo& DeltaParms)
+    {
+        return FFastArraySerializer::FastArrayDeltaSerialize<FArenaBotView, FArenaBotList>(Items, DeltaParms, *this);
+    }
+    void PostReplicatedAdd(const TArrayView<int32> AddedIndices, int32 FinalSize);
+    void PostReplicatedChange(const TArrayView<int32> ChangedIndices, int32 FinalSize);
+    void PreReplicatedRemove(const TArrayView<int32> RemovedIndices, int32 FinalSize);
+};
+template<> struct TStructOpsTypeTraits<FArenaBotList> : public TStructOpsTypeTraitsBase2<FArenaBotList>
+{
+    enum { WithNetDeltaSerializer = true };
+};
+
+USTRUCT()
+struct FArenaFlag
+{
+    GENERATED_BODY()
+    UPROPERTY() int32 Carrier=-1;
+    UPROPERTY() FVector Position=FVector::ZeroVector;
+    UPROPERTY() float ReturnAt=0;
+    UPROPERTY() FVector Capture=FVector::ZeroVector;
+    bool Home() const {return Carrier<0 && ReturnAt==0;}
+};
+
+USTRUCT(BlueprintType)
+struct MODARENA_API FArenaRules
+{
+    GENERATED_BODY()
+    UPROPERTY(BlueprintReadOnly) int32 Switches=0;
+    UPROPERTY(BlueprintReadOnly) FString Digest;
+    enum ESwitch : int32 { LowGravity=1, DoubleJump=2, RocketJump=4, Penetration=8 };
+    float EffectiveGravity() const {return (Switches&LowGravity)?Gravity*.55f:Gravity;}
+    UPROPERTY(BlueprintReadOnly) FString Title=TEXT("FOUNDRY");
+    UPROPERTY(BlueprintReadOnly) float Speed=820;
+    UPROPERTY(BlueprintReadOnly) float Gravity=2.05f;
+    UPROPERTY(BlueprintReadOnly) float JumpSpeed=690;
+    UPROPERTY(BlueprintReadOnly) float AirAccel=1.4f;
+    UPROPERTY(BlueprintReadOnly) float GroundAccel=11;
+    UPROPERTY(BlueprintReadOnly) float Friction=6;
+    UPROPERTY(BlueprintReadOnly) float Fov=106;
+    UPROPERTY(BlueprintReadOnly) float Spray=2;
+    UPROPERTY(BlueprintReadOnly) int32 Goal=12;
+    UPROPERTY(BlueprintReadOnly) float BotDelay=2.2f;
+    // Replicated with Rules on travel. A recipe filters the stock slots, never reindexes them.
+    static constexpr int32 FullCatalog=(1<<9)-1;
+    UPROPERTY(BlueprintReadOnly) int32 CatalogMask=FullCatalog;
+    UPROPERTY(BlueprintReadOnly) FString CatalogArt;
+    // Local prediction and authority read the same approved action intervals.
+    UPROPERTY(BlueprintReadOnly) TArray<int32> IntervalsMS;
+    // Server-local input to pickup grants and refill scheduling. Never replicated.
+    ArenaResources::FPolicy Resources;
+    bool AllowsSlot(int32 Slot) const {return Slot>=0 && Slot<9 && (CatalogMask&(1<<Slot))!=0;}
+    bool Load(const FString& Profile,FString* OutCommunityPin=nullptr,FArenaCommunityPlan* OutPlan=nullptr);
+};
+
+USTRUCT()
+struct FArenaReturnVote
+{
+    GENERATED_BODY()
+    UPROPERTY() int32 Serial=0;
+    UPROPERTY() TArray<int32> Yes;
+    UPROPERTY() int32 Required=0;
+    UPROPERTY() double Deadline=0;
+    UPROPERTY() FString Message;
+    bool Active() const { return Required>0; }
+    int32 Seconds(double Now) const { return FMath::Clamp(FMath::CeilToInt(Deadline-Now),0,15); }
+    FString Caption(double Now,int32 PlayerId) const;
+};

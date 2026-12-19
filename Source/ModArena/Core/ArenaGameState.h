@@ -1,0 +1,103 @@
+#pragma once
+
+#include "CoreMinimal.h"
+#include "GameFramework/GameStateBase.h"
+#include "ArenaLifecycle.h"
+#include "Core/ArenaRules.h"
+#include "ArenaGameState.generated.h"
+
+UCLASS()
+class MODARENA_API AArenaState : public AGameStateBase
+{
+    GENERATED_BODY()
+public:
+    UPROPERTY(ReplicatedUsing=OnRep_Flow,BlueprintReadOnly,Category="Lifecycle") FArenaFlowState Flow;
+    UPROPERTY(BlueprintAssignable,Category="Lifecycle") FArenaPhaseChanged PhaseChanged;
+    UFUNCTION(BlueprintPure,Category="Lifecycle") int32 PhaseSecondsLeft() const;
+    UFUNCTION() void OnRep_Flow();
+    UPROPERTY(Replicated,BlueprintReadOnly) FArenaRules Rules;
+    UPROPERTY(Replicated,BlueprintReadOnly) FString Layout=TEXT("Foundry");
+    UPROPERTY(Replicated,BlueprintReadOnly) bool FreeRun=false;
+    UPROPERTY(Replicated,BlueprintReadOnly) float Elapsed=0;
+    UPROPERTY(Replicated) bool bLobbyOpen=false;
+    UPROPERTY(Replicated) bool bFromLobby=false;
+    UPROPERTY(Replicated) bool bHumansOnly=false;
+    UPROPERTY(Replicated) bool bRunnerDeathmatch=false;
+    UPROPERTY(Replicated) FArenaReturnVote ReturnVote;
+    UPROPERTY(Replicated) int32 BotSlots=4;
+    UPROPERTY(Replicated) float Warmup=0;
+    UPROPERTY(Replicated) int32 Winner=-1;
+    // Keep bot entries separate from connected player slots. X = frags, Y = deaths.
+    UPROPERTY(Replicated) TArray<FIntPoint> BotCards;
+    static int32 BotId(int32 Index){return MAX_int32-Index;}
+    UPROPERTY(Replicated) int32 RoundNumber=1;
+    UPROPERTY(Replicated) int32 TimeLimit=0;
+    UFUNCTION(BlueprintPure,Category="Match") int32 SecondsLeft() const;
+    UPROPERTY(Replicated,BlueprintReadOnly,Category="Match") FArenaAnnouncementList Announcements;
+    int32 LastAnnouncement=0;
+    void Announce(FName Kind,int32 PlayerId=-1,int32 Detail=-1,const FString& Weapon=FString());
+    UPROPERTY(Replicated) bool Overtime=false;
+    UPROPERTY(Replicated) FString Playlist=TEXT("DM");
+    UPROPERTY(Replicated) FIntPoint TeamScores=FIntPoint::ZeroValue;
+    UPROPERTY(ReplicatedUsing=OnFlags) TArray<FArenaFlag> Flags;
+    UPROPERTY() TArray<TObjectPtr<UStaticMeshComponent>> Banners;
+    UFUNCTION() void OnFlags();
+    bool TeamGame() const {return Playlist=="SALTRUN" || Playlist=="CTF" || Playlist=="TDM" || FreezeGame();}
+    bool FreezeGame() const {return Playlist=="FREEZE" || Playlist=="INSTAFREEZE";}
+    bool BeamGame() const {return Playlist=="INSTAGIB" || Playlist=="INSTAFREEZE";}
+    UPROPERTY(ReplicatedUsing=OnSnapshots) bool PickupAvailable=true;
+    UPROPERTY(Replicated) FString Notice;
+    UPROPERTY() TObjectPtr<class AImpactRig> Window;
+    UPROPERTY(ReplicatedUsing=OnPane) bool PaneBroken=false;
+    UFUNCTION() void OnPane();
+    void InstallPane();
+    UPROPERTY(ReplicatedUsing=OnRoomReady) bool Ready=false;
+    UPROPERTY(Replicated) FArenaBotList Snapshot;
+    UPROPERTY(Replicated) FArenaOrbList OrbPositions;
+    UPROPERTY() TArray<TObjectPtr<class AImpactRig>> RemoteBots;
+    UPROPERTY() TArray<TObjectPtr<UStaticMeshComponent>> RemoteOrbs;
+    UPROPERTY(Transient) TArray<TObjectPtr<class USoundWaveProcedural>> CueWavePool;
+    int32 CueWaveCursor=0;
+    bool bOrbsDirty=false;
+    void SyncRemoteOrbs(int32 ExpectedCount=-1);
+    void TickRemoteOrbs();
+    TArray<int32> Lives;
+    // Local presentation only. Neither queue owns a live participant.
+    TArray<TWeakObjectPtr<AImpactRig>> Remains,LooseCuts;
+    static constexpr float RemainsSeconds=30.f;
+    static constexpr int32 RemainsLimit=8;
+    static void RetireDebris(AImpactRig* Rig);
+    static AImpactRig* NextBotRig(AImpactRig* Rig);
+    UFUNCTION() void OnRoomReady();
+    UFUNCTION() void OnSnapshots();
+    UFUNCTION(NetMulticast,Unreliable) void Impact(int32 Id,int32 Life,FName Bone,FVector_NetQuantize10 Point,FVector_NetQuantizeNormal Normal,uint32 Sequence);
+    AArenaState();
+    virtual void BuildGeometry();
+    bool BuildFortress();
+    void AddOpponent(FVector Start);
+    TArray<FVector> Opponents, Pads;
+    FVector Spawn=FVector(-1060,0,92);
+    UStaticMeshComponent* Panel(FVector At,FVector Size,FLinearColor Tint,float Glow=0,bool Solid=true);
+    UPROPERTY() TObjectPtr<UStaticMesh> Block;
+    UPROPERTY() TObjectPtr<UStaticMesh> Sphere;
+    UPROPERTY() TObjectPtr<UMaterialInterface> Alloy;
+    UPROPERTY() TObjectPtr<UStaticMeshComponent> HealthItem;
+    void DressArena();
+    void BuildHealthItem();
+    void BuildPumpHouse();
+    void BuildSpillway();
+    void BuildSaltworks();
+    void LoadEnvironment();
+    UStaticMeshComponent* Surface(FVector At,FVector Size,FLinearColor Tint,int32 Kind,bool Solid=true);
+    UStaticMeshComponent* Boulder(FVector At,FVector Size,FRotator Rotation,FLinearColor Tint);
+    UPROPERTY() TArray<TObjectPtr<UMaterialInterface>> Surfaces;
+    UPROPERTY() TArray<TObjectPtr<UStaticMesh>> Crags;
+    UPROPERTY(Transient) TMap<uint64,TObjectPtr<class UMaterialInstanceDynamic>> MapMaterials;
+    UPROPERTY(Transient) TMap<uint64,TObjectPtr<class UInstancedStaticMeshComponent>> MapBatches;
+    bool bBuildingMap=false;
+    class UMaterialInstanceDynamic* SharedMaterial(UMaterialInterface* Base,FLinearColor Tint,float Glow,float Rough,float Wetness=-1.f);
+    void BatchStatic(FVector At,FVector Size,FLinearColor Tint,float Glow=0,FRotator Rot=FRotator::ZeroRotator,UStaticMesh* CustomMesh=nullptr,int32 SurfaceKind=-1);
+    int32 RockID=0, SolidSurfaceID=0, SolidPanelID=0;
+
+    virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& Out) const override;
+};

@@ -1,5 +1,6 @@
 #include "ArenaVFX.h"
-#include "ArenaMode.h"
+#include "Core/ArenaLog.h"
+#include "Core/ArenaGameState.h"
 #include "NiagaraComponent.h"
 #include "NiagaraSystem.h"
 #include "Engine/World.h"

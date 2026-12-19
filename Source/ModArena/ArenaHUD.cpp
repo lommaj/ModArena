@@ -1,3 +1,4 @@
+#include "Core/ArenaHUD.h"
 #include "ArenaMode.h"
 #include "ArenaLiveLayout.h"
 #include "ArenaGear.h"

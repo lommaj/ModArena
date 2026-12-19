@@ -1,3 +1,4 @@
+#include "Core/ArenaRunner.h"
 #include "ArenaMode.h"
 #include "ArenaGear.h"
 #include "ArenaCatalog.h"

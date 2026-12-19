@@ -1,5 +1,6 @@
 #include "ArenaLagComp.h"
-#include "ArenaMode.h"
+#include "Core/ArenaLog.h"
+#include "Core/ArenaRunner.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "PhysicsEngine/PhysicsAsset.h"
 #include "Engine/World.h"

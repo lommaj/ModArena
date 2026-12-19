@@ -1,6 +1,9 @@
+using System.IO;
 using UnrealBuildTool;
 public class ModArena : ModuleRules {
  public ModArena(ReadOnlyTargetRules target) : base(target) {
+  PublicIncludePaths.Add(ModuleDirectory);
+  PublicIncludePaths.Add(Path.Combine(ModuleDirectory, "Core"));
   bool useReflex = target.Platform == UnrealTargetPlatform.Win64 && target.Type != TargetType.Server && target.Architecture == UnrealArch.X64;
   PrivateDefinitions.Add("MODARENA_REFLEX=" + (useReflex ? "1" : "0"));
   if (useReflex) PrivateDependencyModuleNames.Add("Reflex");
