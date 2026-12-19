@@ -89,7 +89,7 @@ For a two-player room, open **ModArena Server** and follow the prompts. Press En
 
 For a listen game on this PC, choose **Host local room**. Other windows use **Join server → Join local room**. The host can apply new settings, set bot slots in Deathmatch, Team Deathmatch, Capture the Flag or Instagib, and reopen the room during play or at results. Guests can request a return with Escape. All humans have 15 seconds to agree. Docker rooms reopen automatically after 15 seconds. Both players must choose **Ready up** again. See [room controls and tests](Docs/PartyFlow.md).
 
-[Windows package and second PC instructions](Docs/PlayerBuild.md) · [Docker verification](Docs/ShippingPair.md) · [Private issues](https://github.com/lommaj/ModArena/issues?q=label%3AModArena)
+[Windows package and second PC instructions](Docs/PlayerBuild.md) · [Internet & P2P hosting](Docs/NetworkingP2P.md) · [Docker verification](Docs/ShippingPair.md) · [Private issues](https://github.com/lommaj/ModArena/issues?q=label%3AModArena)
 
 [Match feedback](Docs/MatchFeed.md) · [Timing and overtime](Docs/MatchDeadline.md)
 

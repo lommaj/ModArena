@@ -160,6 +160,9 @@ FArenaLagComp::FScope::~FScope()
 
 #if WITH_DEV_AUTOMATION_TESTS
 #include "Misc/AutomationTest.h"
+#include "Components/BoxComponent.h"
+#include "Components/CapsuleComponent.h"
+#include "Misc/ScopeExit.h"
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FArenaLagCompTest, "ModArena.Net.LagComp",
     EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext | EAutomationTestFlags::EngineFilter)
 
@@ -201,6 +204,78 @@ bool FArenaLagCompTest::RunTest(const FString&)
     TestTrue(TEXT("ring buffer wraparound preserves recent history"),
         Track.Sample(30.0 + (FArenaLagComp::HistoryCapacity + 4.5) * 0.01, 4, Loc, Rot) &&
         Loc.Equals(FVector((FArenaLagComp::HistoryCapacity + 4.5) * 10.0, 0.0, 92.0), 0.05));
+
+    // Live-world 100 ms simulated RTT (50 ms half-RTT) moving-target trace at 820 cm/s + wall occlusion + 250 ms clamp.
+    UWorld* World = UWorld::CreateWorld(EWorldType::Game, false);
+    if (!TestNotNull(TEXT("LagComp test world"), World)) return false;
+    ON_SCOPE_EXIT { World->DestroyWorld(false); };
+    World->InitializeActorsForPlay(FURL());
+
+    FActorSpawnParameters Spawn;
+    Spawn.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+    AArenaRunner* Shooter = World->SpawnActor<AArenaRunner>(FVector(0.0, 0.0, 92.0), FRotator::ZeroRotator, Spawn);
+    AArenaRunner* Target = World->SpawnActor<AArenaRunner>(FVector(800.0, 0.0, 92.0), FRotator::ZeroRotator, Spawn);
+    if (!TestNotNull(TEXT("Shooter"), Shooter) || !TestNotNull(TEXT("Target"), Target)) return false;
+    Shooter->Health = 100;
+    Target->Health = 100;
+    Target->Wounds.Life = 1;
+    TArray<TObjectPtr<AArenaRunner>> Roster = { Shooter, Target };
+
+    FArenaLagComp Comp;
+    // Target strafes +Y at 820 cm/s from t=1.00..1.30 (246 cm total travel).
+    constexpr double Speed = 820.0;
+    for (int32 I = 0; I <= 15; ++I)
+    {
+        const double T = 1.0 + I * 0.02;
+        Target->SetActorLocationAndRotation(FVector(800.0, (T - 1.0) * Speed, 92.0), FRotator::ZeroRotator, false, nullptr, ETeleportType::TeleportPhysics);
+        Comp.Record(T, Roster);
+    }
+    const FVector LiveLoc = Target->GetActorLocation(); // Y = 246.0 cm at t = 1.30s
+    // At 100 ms RTT (0.05s half-RTT), shooter aims at where target was at t=1.25s -> Y = 205.0 cm.
+    const FVector AimAt100Ms(800.0, 0.25 * Speed, 92.0);
+    const FVector Start(0.0, AimAt100Ms.Y, 92.0);
+    const FVector End(1200.0, AimAt100Ms.Y, 92.0);
+    FCollisionQueryParams Query(SCENE_QUERY_STAT(LagCompTest), false, Shooter);
+
+    FHitResult NoRewindHit;
+    World->LineTraceSingleByChannel(NoRewindHit, Start, End, ECC_Visibility, Query);
+    TestTrue(TEXT("uncompensated 100ms RTT shot misses 820cm/s strafer"), !NoRewindHit.bBlockingHit || NoRewindHit.GetActor() != Target);
+
+    {
+        FArenaLagComp::FScope Rewind(&Comp, 1.30, Shooter, Roster, 0.05);
+        TestTrue(TEXT("100ms RTT rewind scope active"), Rewind.Active());
+        FHitResult RewoundHit;
+        World->LineTraceSingleByChannel(RewoundHit, Start, End, ECC_Visibility, Query);
+        TestTrue(TEXT("100ms RTT rewound hitscan connects on moving target"), RewoundHit.bBlockingHit && RewoundHit.GetActor() == Target);
+    }
+    TestTrue(TEXT("target pose restored cleanly after rewind scope"), Target->GetActorLocation().Equals(LiveLoc, 0.1));
+
+    // Excessive latency (800 ms RTT / 0.40s explicit rewind) clamps strictly to MaxRewindSeconds (0.25s -> t=1.05s, Y=41 cm).
+    {
+        FArenaLagComp::FScope Clamped(&Comp, 1.30, Shooter, Roster, 0.40);
+        const FVector ClampedPos(800.0, 0.05 * Speed, 92.0);
+        TestTrue(TEXT("400ms rewind clamps cleanly to 250ms max"), Target->GetActorLocation().Equals(ClampedPos, 0.5));
+        FHitResult ClampedHit;
+        World->LineTraceSingleByChannel(ClampedHit, FVector(0.0, ClampedPos.Y, 92.0), FVector(1200.0, ClampedPos.Y, 92.0), ECC_Visibility, Query);
+        TestTrue(TEXT("clamped 250ms pose receives valid hit"), ClampedHit.bBlockingHit && ClampedHit.GetActor() == Target);
+    }
+
+    // Solid world geometry between shooter and rewound target always blocks the shot.
+    AActor* Wall = World->SpawnActor<AActor>(FVector(400.0, AimAt100Ms.Y, 92.0), FRotator::ZeroRotator, Spawn);
+    auto* Box = NewObject<UBoxComponent>(Wall);
+    Box->InitBoxExtent(FVector(20.0, 200.0, 200.0));
+    Box->SetCollisionEnabled(ECollisionEnabled::QueryOnly);
+    Box->SetCollisionResponseToAllChannels(ECR_Block);
+    Wall->SetRootComponent(Box);
+    Box->RegisterComponent();
+    Wall->SetActorLocation(FVector(400.0, AimAt100Ms.Y, 92.0));
+    {
+        FArenaLagComp::FScope Occluded(&Comp, 1.30, Shooter, Roster, 0.05);
+        FHitResult WallHit;
+        World->LineTraceSingleByChannel(WallHit, Start, End, ECC_Visibility, Query);
+        TestTrue(TEXT("world wall always blocks rewound hitscan shot"), WallHit.bBlockingHit && WallHit.GetActor() == Wall);
+    }
+
     return !HasAnyErrors();
 }
 #endif
