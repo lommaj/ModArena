@@ -2,6 +2,19 @@
 
 ![ModArena — Live Unreal Engine 5.9 Arena Combat in Pump House](Docs/Art/Gallery/hero_pumphouse_combat.jpg)
 
+## Download & Play (Windows 64-bit)
+
+No Unreal Engine install required — download, unzip, and play immediately:
+
+- **Direct Download (Latest Win64 Shipping Build):** **[Download `ModArena-Windows.zip`](https://github.com/lommaj/ModArena/releases/latest/download/ModArena-Windows.zip)** (~898 MB)
+- **All Releases, Changelog & SHA-256 Checksums:** **[GitHub Releases](https://github.com/lommaj/ModArena/releases/latest)**
+
+**Quick Start**
+1. Download and extract **`ModArena-Windows.zip`**.
+2. Open the extracted **`Windows`** folder and double-click **`Play ModArena.cmd`** (or **`ModArena.exe`**).
+   *(If Windows SmartScreen warns about an unsigned indie executable on first launch, click **More info → Run anyway**.)*
+3. Pick any built-in mode or loaded mod directly from the **Play** screen (`Deathmatch`, `Team Deathmatch`, `Capture the Flag`, `Instagib`, `Freeze Tag`, `InstaFreeze`, `Modern Strike`, `Surge`, `Squad Fortress`, `Unreal Shooter`) — or press **`G`** for Gameplay Switches (`Low gravity`, `Double jump`, `Rocket jump`, `Bullet penetration`, `Offhand grapple` on `Q` / `Mouse4`).
+
 [Mode rules and map guide](Docs/Rules/README.md) · [Parallel work plan](Planning/ROADMAP.md) · [Development backlog](Planning/BACKLOG.md) · Run `.\Tools\Backlog.ps1` for ready tasks.
 
 ## Visual Showcase
