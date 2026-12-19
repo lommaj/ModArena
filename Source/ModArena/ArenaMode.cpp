@@ -21,26 +21,93 @@
 
 namespace {
 constexpr int ArenaCueSampleRate=24000;
-constexpr float CueHertz[]={0,720,82,980,460,155,690,1150,0,1560,1320};
-float CueLength(uint8 Kind){return Kind==5?.32f:Kind==10?.28f:.15f;}
+constexpr float CueHertz[]={0,720,82,980,460,155,690,1150,0,1560,1320,920};
+float CueLength(uint8 Kind){
+    switch(Kind){
+    case 1: return .065f; // Crisp percussive hitmarker tick
+    case 2: return .19f;  // Visceral damage body crunch
+    case 3: return .20f;  // Punchy frag confirm
+    case 5: return .32f;  // Heavy alt fire
+    case 6: return .24f;  // Jump-pad pneumatic turbine whoosh
+    case 7: return .22f;  // Crystalline pickup triad
+    case 9: return .20f;  // Metallic headshot dink
+    case 10: return .34f; // Medal callout power chord
+    case 11: return .22f; // Grapple launch + metallic latch + zip
+    default: return .14f;
+    }
+}
 TArray<int16> CueSamples(uint8 Kind)
 {
-    const float Hz=CueHertz[Kind],Length=CueLength(Kind),Noise=Kind==2?.45f:Kind==9?.06f:.15f;
+    const float Hz=CueHertz[Kind],Length=CueLength(Kind);
     TArray<int16> PCM;
     if(Hz<=0.f) return PCM;
-    FRandomStream Rand(314);
-    for(int i=0;i<int(ArenaCueSampleRate*Length);++i){
-        float T=float(i)/ArenaCueSampleRate, Life=T/Length;
-        float Tone=FMath::Sin(2*PI*Hz*T*(1-.39f*Life));
-        if(Kind==9){
-            // Crisp metallic headshot ding (fundamental + 1.5x fifth + 2.4x bell harmonic).
-            Tone=0.55f*FMath::Sin(2*PI*Hz*T)+0.30f*FMath::Sin(2*PI*(Hz*1.5f)*T)+0.15f*FMath::Sin(2*PI*(Hz*2.38f)*T);
+    FRandomStream Rand(314+Kind*97);
+    const int32 Total=int32(ArenaCueSampleRate*Length);
+    PCM.Reserve(Total);
+    float LP=0.f;
+    for(int32 i=0;i<Total;++i){
+        const float T=float(i)/ArenaCueSampleRate;
+        const float Life=T/Length;
+        const float N=Rand.FRandRange(-1.f,1.f);
+        float S=0.f;
+        if(Kind==1){
+            // Crisp tactile hitmarker tick: tight high-mid click + short crisp double transient.
+            const float Click=FMath::Sin(2*PI*1850.f*T)*FMath::Exp(-18.f*Life)+0.55f*N*FMath::Exp(-28.f*Life);
+            const float Pop=0.6f*FMath::Sin(2*PI*940.f*T*(1.f-0.25f*Life))*FMath::Exp(-10.f*Life);
+            S=(Click+Pop)*0.95f;
+        }else if(Kind==2){
+            // Visceral damage thud + low-passed impact crunch.
+            LP+=0.14f*(N-LP);
+            const float Thud=tanhf(2.2f*FMath::Sin(2*PI*95.f*T*(1.f-0.55f*Life)))*FMath::Exp(-5.5f*Life);
+            S=(Thud*0.72f+LP*1.35f*FMath::Exp(-7.5f*Life));
+        }else if(Kind==3){
+            // Punchy frag confirm: tight sub kick + bright fifth confirm ping.
+            const float Kick=tanhf(1.8f*FMath::Sin(2*PI*130.f*T*(1.f-0.6f*Life)))*FMath::Exp(-9.f*Life);
+            const float Ping=(0.55f*FMath::Sin(2*PI*880.f*T)+0.35f*FMath::Sin(2*PI*1320.f*T))*FMath::Exp(-5.f*Life);
+            S=Kick*0.65f+Ping*0.65f;
+        }else if(Kind==6){
+            // Jump-pad pneumatic turbine whoosh rising smoothly.
+            LP+=FMath::Lerp(0.06f,0.48f,Life)*(N-LP);
+            const float Whoosh=LP*1.45f*FMath::Sin(PI*Life);
+            const float Turbine=0.45f*FMath::Sin(2*PI*(260.f+540.f*Life)*T)*FMath::Exp(-2.8f*Life);
+            S=Whoosh+Turbine;
+        }else if(Kind==7){
+            // Bright shimmering pickup triad (A5 -> C#6 -> E6 arpeggiated chime).
+            const float F1=880.f, F2=1108.7f, F3=1318.5f;
+            float Chime=0.45f*FMath::Sin(2*PI*F1*T)*FMath::Exp(-5.5f*Life);
+            if(Life>0.18f) Chime+=0.42f*FMath::Sin(2*PI*F2*(T-0.18f*Length))*FMath::Exp(-5.0f*(Life-0.18f));
+            if(Life>0.36f) Chime+=0.48f*FMath::Sin(2*PI*F3*(T-0.36f*Length))*FMath::Exp(-4.2f*(Life-0.36f));
+            S=Chime;
+        }else if(Kind==9){
+            // Crisp metallic helmet headshot DINK (bell overtones + sharp metallic ping).
+            const float Ding=(0.50f*FMath::Sin(2*PI*1680.f*T)+0.32f*FMath::Sin(2*PI*2520.f*T)+0.22f*FMath::Sin(2*PI*3980.f*T))*FMath::Exp(-3.6f*Life);
+            const float Snap=0.45f*N*FMath::Exp(-32.f*Life);
+            S=tanhf((Ding+Snap)*1.25f);
         }else if(Kind==10){
-            // Triumphant Q3A/UT-style two-tone medal chime.
-            const float StepHz=Life<0.38f?Hz:(Hz*1.25f);
-            Tone=0.65f*FMath::Sin(2*PI*StepHz*T)+0.35f*FMath::Sin(2*PI*(StepHz*1.5f)*T);
+            // Heroic brassy two-step medal fanfare (D5+A5 -> F#5+D6 power chord).
+            const float Root=Life<0.36f?587.3f:740.0f;
+            const float Top=Life<0.36f?880.0f:1174.7f;
+            const float Raw=0.55f*FMath::Sin(2*PI*Root*T)+0.35f*FMath::Sin(2*PI*Top*T)+0.22f*FMath::Sin(2*PI*Root*2.f*T);
+            S=tanhf(Raw*1.6f)*FMath::Exp(-2.6f*Life);
+        }else if(Kind==11){
+            // Offhand Grapple: pneumatic launch snap -> metallic hook CLANK -> taut cable zip!
+            LP+=0.32f*(N-LP);
+            const float Launch=0.65f*LP*FMath::Exp(-14.f*Life)+0.55f*FMath::Sin(2*PI*210.f*T*(1.f-0.4f*Life))*FMath::Exp(-12.f*Life);
+            float Clank=0.f;
+            if(Life>0.16f){
+                const float CT=T-0.16f*Length;
+                const float CL=(Life-0.16f)/0.84f;
+                Clank=(0.55f*FMath::Sin(2*PI*1420.f*CT)+0.38f*FMath::Sin(2*PI*2310.f*CT)+0.30f*N*FMath::Exp(-22.f*CL))*FMath::Exp(-6.5f*CL);
+                // Taut cable zip whine rising cleanly
+                Clank+=0.26f*FMath::Sin(2*PI*(620.f+980.f*CL)*CT)*FMath::Exp(-3.5f*CL);
+            }
+            S=tanhf((Launch+Clank)*1.2f);
+        }else{
+            const float Tone=tanhf(1.6f*FMath::Sin(2*PI*Hz*T*(1-.39f*Life)));
+            S=(Tone*0.82f+0.18f*N)*FMath::Exp(-5.f*Life);
         }
-        PCM.Add(int16((Tone*(1-Noise)+Noise*Rand.FRandRange(-1.f,1.f))*FMath::Exp((Kind==9||Kind==10?-3.2f:-5.f)*Life)*14500));
+        const float Edge=FMath::Min(1.f,FMath::Min(i/12.f,(Total-1-i)/64.f));
+        PCM.Add(int16(FMath::Clamp(FMath::RoundToInt(S*Edge*18500.f),-31000,31000)));
     }
     return PCM;
 }

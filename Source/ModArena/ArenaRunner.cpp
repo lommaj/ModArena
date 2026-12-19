@@ -263,7 +263,7 @@ void AArenaRunner::ServerSetGrapple_Implementation(bool bAttach,FVector_NetQuant
        !Cast<APawn>(Hit.GetActor()) && !Cast<AImpactRig>(Hit.GetActor())){
         bGrappling=true;
         GrappleAnchor=FVector(Hit.ImpactPoint)+FVector(Hit.ImpactNormal)*4.;
-        Feedback(6);
+        Feedback(11);
     }else{
         bGrappling=false;
         Feedback(8);

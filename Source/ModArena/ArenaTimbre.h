@@ -21,4 +21,7 @@ TConstArrayView<int16> Samples(const FString& Action,bool Alternate);
 
 // Cached mono signed PCM footsteps keyed by physical surface type and stride variant (0..1).
 TConstArrayView<int16> FootstepSamples(EFootstepSurface Surface,uint8 Variant);
+
+// Cached mono signed PCM spatial explosion booms (2 subtle variants to avoid phase stacking).
+TConstArrayView<int16> ExplosionSamples(uint8 Variant);
 }

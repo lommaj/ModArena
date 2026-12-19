@@ -271,6 +271,55 @@ void UArenaGearPool::PlayFootstep(FVector At,bool Local,uint8 Surface,float Inte
 #endif
 }
 
+void UArenaGearPool::PlayExplosion(FVector At,float Scale)
+{
+#if !UE_SERVER
+    auto* World=GetWorld();
+    const auto* S=Cast<AArenaState>(GetOwner());
+    if(!World || !S || World->GetNetMode()==NM_DedicatedServer || !World->AllowAudioPlayback() ||
+       S->bLobbyOpen || S->Winner>=0) return;
+#if WITH_EDITOR
+    static const bool Dry=FParse::Param(FCommandLine::Get(),TEXT("ActionMixerProof"));
+    if(Dry) return;
+#endif
+    const auto* PC=World->GetFirstPlayerController();
+    const auto* Me=PC?Cast<AArenaRunner>(PC->GetPawn()):nullptr;
+    if(!Me || !FMath::IsFinite(Me->Volume) || Me->Volume<=0) return;
+    if(FVector::DistSquared(Me->GetActorLocation(),At)>FMath::Square(4600.)) return;
+    const auto Samples=ArenaTimbre::ExplosionSamples(uint8(ActionWaveCursor&1));
+    if(Samples.IsEmpty()) return;
+    if(!ActionFalloff){
+        ActionFalloff=NewObject<USoundAttenuation>(this);
+        auto& A=ActionFalloff->Attenuation;
+        A.bAttenuate=true;
+        A.bSpatialize=true;
+        A.AttenuationShape=EAttenuationShape::Sphere;
+        A.AttenuationShapeExtents=FVector(300,0,0);
+        A.DistanceAlgorithm=EAttenuationDistanceModel::Linear;
+        A.FalloffDistance=4200;
+        A.bEnableReverbSend=true;
+        A.ReverbSendMethod=EReverbSendMethod::Linear;
+        A.ReverbWetLevelMin=0.10f;
+        A.ReverbWetLevelMax=0.45f;
+        A.ReverbDistanceMin=300.f;
+        A.ReverbDistanceMax=3500.f;
+    }
+    if(!ActionVoices){
+        ActionVoices=NewObject<USoundConcurrency>(this);
+        ActionVoices->Concurrency.MaxCount=ArenaActionAudio::Voices;
+        ActionVoices->Concurrency.ResolutionRule=EMaxConcurrentResolutionRule::StopQuietest;
+    }
+    auto* Wave=AcquirePooledWave(ActionWavePool,ActionWaveCursor,ArenaActionAudio::Voices,ArenaTimbre::SampleRate);
+    if(!Wave) return;
+    Wave->ResetAudio();
+    Wave->Duration=float(Samples.Num())/ArenaTimbre::SampleRate;
+    Wave->QueueAudio(reinterpret_cast<const uint8*>(Samples.GetData()),Samples.Num()*sizeof(int16));
+    const float Gain=FMath::Min(Me->Volume,1.f)*FMath::Clamp(0.62f*Scale,0.35f,0.92f);
+    if(auto* Audio=UGameplayStatics::SpawnSoundAtLocation(World,Wave,At,FRotator::ZeroRotator,Gain,1.f,0.f,ActionFalloff,ActionVoices))
+        Audio->StopDelayed(Wave->Duration+.05f);
+#endif
+}
+
 #if WITH_DEV_AUTOMATION_TESTS
 #include "Misc/AutomationTest.h"
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FArenaActionBatchTest,"ModArena.Gear.ActionBatch",

@@ -110,6 +110,7 @@ public:
     void PresentAction(FVector From,int32 SourceId,uint8 Slot,bool Alternate);
     void PredictLocalAction(const AArenaRunner* Hero,bool Alternate);
     void PlayFootstep(FVector At,bool Local,uint8 Surface,float Intensity=1.f);
+    void PlayExplosion(FVector At,float Scale=1.f);
     void EmitProjectileTrail(FVector At,FVector BackwardDir,FLinearColor Tint,float Scale=1.f);
     void PresentPulse(ACharacter* Source,FVector From,FVector End,FVector Normal,bool Burst,uint8 Origin=255);
     virtual void TickComponent(float Dt,ELevelTick Type,FActorComponentTickFunction* Fn) override;

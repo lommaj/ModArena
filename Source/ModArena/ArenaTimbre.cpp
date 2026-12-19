@@ -167,22 +167,81 @@ static constexpr FVoice Voices[]={
 constexpr int32 FramesPerMS=SampleRate/1000;
 constexpr float RadiansPerHz=UE_TWO_PI/SampleRate;
 
-static void AddGesture(TArrayView<float> Mix,const FGesture& Part,float Pitch)
+enum class EWeaponArchetype : uint8 { Ballistic, Shotgun, Explosive, Rail, Energy };
+
+static EWeaponArchetype ClassifyAction(const TCHAR* Action)
+{
+    const FStringView A(Action);
+    if(A==TEXT("fan") || A==TEXT("fold") || A==TEXT("chorus")) return EWeaponArchetype::Shotgun;
+    if(A==TEXT("splash") || A==TEXT("bounce") || A==TEXT("wisp") || A==TEXT("vault") || A==TEXT("anchor")) return EWeaponArchetype::Explosive;
+    if(A==TEXT("focus") || A==TEXT("lance") || A==TEXT("rime") || A==TEXT("glacier") ||
+       A==TEXT("saltprism") || A==TEXT("reach") || A==TEXT("needle") || A==TEXT("channel") || A==TEXT("surge")) return EWeaponArchetype::Rail;
+    if(A==TEXT("pulse") || A==TEXT("burst") || A==TEXT("spark") || A==TEXT("wave") ||
+       A==TEXT("knot") || A==TEXT("swift") || A==TEXT("bastion") || A==TEXT("duet") || A==TEXT("bloom")) return EWeaponArchetype::Ballistic;
+    return EWeaponArchetype::Energy;
+}
+
+static void AddGesture(TArrayView<float> Mix,const FGesture& Part,float Pitch,float Drive=0.f,float Harm2=0.f,float Harm3=0.f)
 {
     float Phase=0,Step=RadiansPerHz*Pitch*Part.StartHz;
     const float Target=RadiansPerHz*Pitch*Part.EndHz;
     const float Bend=1.f-FMath::Exp(-1.f/(FramesPerMS*Part.Bend));
     const float Decay=FMath::Exp(-1.f/(FramesPerMS*Part.Decay));
     const int32 Start=Part.Onset*FramesPerMS;
-    const float Attack=Part.Onset>5?2.5f*FramesPerMS:.65f*FramesPerMS;
+    const float Attack=Part.Onset>5?2.5f*FramesPerMS:.45f*FramesPerMS;
     float Gain=Part.Gain;
     for(int32 I=Start;I<Mix.Num();++I){
-        Mix[I]+=Gain*FMath::Min(1.f,(I-Start)/Attack)*FMath::Sin(Phase);
+        float Raw=FMath::Sin(Phase);
+        if(Harm2>0.f) Raw+=Harm2*FMath::Sin(2.f*Phase);
+        if(Harm3>0.f) Raw+=Harm3*FMath::Sin(3.f*Phase);
+        if(Drive>0.f) Raw=tanhf(Raw*(1.f+Drive))/(1.f+0.35f*Drive);
+        Mix[I]+=Gain*FMath::Min(1.f,(I-Start)/Attack)*Raw;
         // Integrate instantaneous pitch, so even wide bends stay continuous.
         Phase+=Step;
         if(Phase>=UE_TWO_PI) Phase-=UE_TWO_PI;
         Step+=(Target-Step)*Bend;
         Gain*=Decay;
+    }
+}
+
+static void AddBlastNoise(TArrayView<float> Mix,uint32 Seed,float StartCutHz,float EndCutHz,float SweepMS,float DecayMS,float Gain,float AttackMS=0.6f,int32 OnsetMS=0)
+{
+    FRandomStream Stream(Seed);
+    const int32 Start=OnsetMS*FramesPerMS;
+    const float Attack=FMath::Max(1.f,AttackMS*FramesPerMS);
+    const float Decay=FMath::Exp(-1.f/(FramesPerMS*FMath::Max(1.f,DecayMS)));
+    const float Sweep=1.f-FMath::Exp(-1.f/(FramesPerMS*FMath::Max(1.f,SweepMS)));
+    float Cut=StartCutHz;
+    float Env=Gain;
+    float LP1=0.f, LP2=0.f;
+    for(int32 I=Start;I<Mix.Num();++I){
+        const float W=Stream.FRandRange(-1.f,1.f);
+        const float A=FMath::Clamp(RadiansPerHz*Cut,0.01f,0.92f);
+        LP1+=A*(W-LP1);
+        LP2+=A*(LP1-LP2);
+        Mix[I]+=LP2*Env*FMath::Min(1.f,(I-Start)/Attack);
+        Cut+=(EndCutHz-Cut)*Sweep;
+        Env*=Decay;
+    }
+}
+
+static void AddMechClick(TArrayView<float> Mix,uint32 Seed,int32 OnsetMS,float CenterHz,float DecayMS,float Gain)
+{
+    const int32 Start=OnsetMS*FramesPerMS;
+    if(Start>=Mix.Num()) return;
+    FRandomStream Stream(Seed);
+    const float Angle=RadiansPerHz*CenterHz;
+    const float Alpha=.28f*FMath::Sin(Angle);
+    const float Feed=Alpha/(1.f+Alpha), Pole=2.f*FMath::Cos(Angle)/(1.f+Alpha), Back=(1.f-Alpha)/(1.f+Alpha);
+    float X1=0,X2=0,Y1=0,Y2=0;
+    float Env=Gain;
+    const float Decay=FMath::Exp(-1.f/(FramesPerMS*FMath::Max(1.f,DecayMS)));
+    for(int32 I=Start;I<Mix.Num();++I){
+        const float X=Stream.FRandRange(-1.f,1.f);
+        const float Y=Feed*(X-X2)+Pole*Y1-Back*Y2;
+        Mix[I]+=Y*Env;
+        X2=X1; X1=X; Y2=Y1; Y1=Y;
+        Env*=Decay;
     }
 }
 
@@ -215,40 +274,77 @@ static TArray<int16> Render(const FVoice& Voice,bool Alternate)
     TArray<float> Mix;
     Mix.SetNumZeroed(Voice.LengthMS*FramesPerMS);
     const float Pitch=Alternate?Voice.AlternatePitch:1.f;
-    AddGesture(Mix,Voice.Body,Pitch);
-    AddGesture(Mix,Voice.Resonance,Pitch);
-    AddGesture(Mix,Alternate?Voice.AlternateReply:Voice.PrimaryReply,1.f);
+    const EWeaponArchetype Kind=ClassifyAction(Voice.Action);
+    const uint32 Seed=uint32(Voice.AirHz*97+Voice.LengthMS*31+(Alternate?7919:1013));
+
+    // Harmonic saturation profile per weapon class so guns punch like real ordnance
+    // instead of bare sine beeps while retaining each weapon's distinct voice.
+    const float Drive=Kind==EWeaponArchetype::Rail?2.2f:Kind==EWeaponArchetype::Shotgun?1.9f:
+        Kind==EWeaponArchetype::Ballistic?1.6f:Kind==EWeaponArchetype::Explosive?1.5f:1.1f;
+    const float Harm2=Kind==EWeaponArchetype::Rail?.48f:Kind==EWeaponArchetype::Energy?.42f:.30f;
+    const float Harm3=Kind==EWeaponArchetype::Rail?.36f:Kind==EWeaponArchetype::Ballistic?.24f:.18f;
+
+    AddGesture(Mix,Voice.Body,Pitch,Drive,Harm2,Harm3);
+    AddGesture(Mix,Voice.Resonance,Pitch,Drive*.65f,Harm2*.5f,0.f);
+    AddGesture(Mix,Alternate?Voice.AlternateReply:Voice.PrimaryReply,1.f,Drive*.5f,Harm2*.4f,0.f);
     AddAir(Mix,Voice,Alternate);
 
-    // Add sub-bass mechanical punch and brief striker snap for tactile weight
-    // without obscuring each weapon's distinct harmonic fingerprint.
-    const FGesture SubPunch={0,FMath::Clamp(Voice.Body.StartHz/4,72,145),
-        FMath::Clamp(Voice.Body.EndHz/3,42,68),9,FMath::Clamp(Voice.LengthMS/6,18,46),.44f};
-    AddGesture(Mix,SubPunch,1.f);
+    // Archetype-specific acoustic layers: muzzle crack, chest thud, propellant roar, or rail discharge.
+    if(Kind==EWeaponArchetype::Ballistic){
+        // Sharp gunpowder crack + tight low-end chamber punch + metallic bolt cycle click.
+        AddBlastNoise(Mix,Seed,6800.f*(Alternate?.85f:1.f),680.f,14.f,FMath::Clamp(Voice.LengthMS*.28f,18.f,48.f),1.75f,0.35f,0);
+        AddGesture(Mix,{0,148,46,6,24,.95f},Alternate?.92f:1.f,1.8f,.25f,0.f);
+        AddMechClick(Mix,Seed+19,FMath::Min(Voice.LengthMS/3,34),4200.f*(Alternate?1.12f:1.f),9.f,.72f);
+    }else if(Kind==EWeaponArchetype::Shotgun){
+        // Heavy 12-gauge chest boom + wide broadband blast roar + delayed pump-action rack clack.
+        AddBlastNoise(Mix,Seed,5400.f,360.f,32.f,FMath::Clamp(Voice.LengthMS*.42f,68.f,140.f),2.35f,0.4f,0);
+        AddBlastNoise(Mix,Seed+53,920.f,160.f,55.f,FMath::Clamp(Voice.LengthMS*.50f,85.f,165.f),1.45f,1.2f,2);
+        AddGesture(Mix,{0,115,36,11,56,1.25f},Alternate?.88f:1.f,2.2f,.35f,.15f);
+        if(Voice.LengthMS>=220){
+            AddMechClick(Mix,Seed+101,Voice.LengthMS/2,2650.f,14.f,.58f);
+            AddMechClick(Mix,Seed+131,Voice.LengthMS/2+28,3450.f,12.f,.52f);
+        }
+    }else if(Kind==EWeaponArchetype::Explosive){
+        // Resonant launch tube 'thoomp' + rising pressurized rocket/propellant whoosh.
+        AddGesture(Mix,{0,165,42,14,68,1.35f},Alternate?.90f:1.f,1.9f,.30f,0.f);
+        AddBlastNoise(Mix,Seed,2200.f,280.f,90.f,FMath::Clamp(Voice.LengthMS*.52f,110.f,210.f),1.85f,14.f,4);
+        AddMechClick(Mix,Seed+71,0,1850.f,10.f,.85f);
+    }else if(Kind==EWeaponArchetype::Rail){
+        // Supersonic electromagnetic crack + high-voltage capacitor discharge tail.
+        AddBlastNoise(Mix,Seed,8200.f,1100.f,18.f,FMath::Clamp(Voice.LengthMS*.30f,24.f,78.f),1.95f,0.25f,0);
+        AddGesture(Mix,{0,240,52,8,44,1.10f},Alternate?.93f:1.f,2.4f,.45f,.30f);
+        AddMechClick(Mix,Seed+37,6,5200.f*(Alternate?.86f:1.f),28.f,.75f);
+    }else{
+        // Plasma / sci-fi energy pulse with sub-weight and sizzling arc air.
+        AddBlastNoise(Mix,Seed,4600.f,950.f,42.f,FMath::Clamp(Voice.LengthMS*.38f,38.f,115.f),1.15f,2.0f,0);
+        AddGesture(Mix,{0,FMath::Clamp(Voice.Body.StartHz/4,72,145),
+            FMath::Clamp(Voice.Body.EndHz/3,42,68),9,FMath::Clamp(Voice.LengthMS/5,22,56),.72f},1.f,1.3f,.25f,0.f);
+    }
 
-    // Two quiet early reflections add depth without a long wash on fast
-    // repeats. Reading backwards keeps these taps free of feedback.
+    // Two quiet early reflections add industrial arena room depth without muddying rapid fire.
     const int32 Early=FramesPerMS*Voice.LengthMS/11;
     const int32 Late=FramesPerMS*Voice.LengthMS/6;
     for(int32 I=Mix.Num()-1;I>=Early;--I)
-        Mix[I]+=.14f*Mix[I-Early]-(I>=Late?.09f*Mix[I-Late]:0.f);
+        Mix[I]+=.16f*Mix[I-Early]-(I>=Late?.10f*Mix[I-Late]:0.f);
 
     float Peak=0,Energy=0,DC=0;
     for(int32 I=0;I<Mix.Num();++I){
         DC+=.008f*(Mix[I]-DC);
         const float X=Mix[I]-DC;
-        const float Fade=FMath::Min(1.f,FMath::Min(I/(.5f*FramesPerMS),(Mix.Num()-1-I)/(8.f*FramesPerMS)));
-        const float Y=Fade*X/FMath::Sqrt(1.f+X*X);
+        const float Fade=FMath::Min(1.f,FMath::Min(I/(.45f*FramesPerMS),(Mix.Num()-1-I)/(8.f*FramesPerMS)));
+        const float Y=Fade*tanhf(X*1.15f);
         Mix[I]=Y;
         Peak=FMath::Max(Peak,FMath::Abs(Y));
         Energy+=Y*Y;
     }
-    // Match average level while reserving peak headroom for overlaps and
-    // the separate score / hit feedback bus.
-    const float Gain=FMath::Clamp(4100.f/FMath::Sqrt(Energy/Mix.Num()),15500.f/Peak,22600.f/Peak);
+    // Guarantee exact silent endpoints for click-free playback and test compliance.
+    if(!Mix.IsEmpty()){ Mix[0]=0.f; Mix.Last()=0.f; }
+    // Match average level while reserving peak headroom for overlaps and the hit/medal bus.
+    const float Gain=FMath::Clamp(5400.f/FMath::Max(.0001f,FMath::Sqrt(Energy/Mix.Num())),17500.f/FMath::Max(.001f,Peak),26500.f/FMath::Max(.001f,Peak));
     TArray<int16> PCM;
     PCM.Reserve(Mix.Num());
-    for(const float Sample:Mix) PCM.Add(int16(FMath::RoundToInt(Sample*Gain)));
+    for(const float Sample:Mix) PCM.Add(int16(FMath::Clamp(FMath::RoundToInt(Sample*Gain),-31800,31800)));
+    if(!PCM.IsEmpty()){ PCM[0]=0; PCM.Last()=0; }
     return PCM;
 }
 }
@@ -340,6 +436,50 @@ TConstArrayView<int16> ArenaTimbre::FootstepSamples(EFootstepSurface Surface,uin
         const float Scale=14000.f/Peak;
         Clip.PCM.Reserve(Mix.Num());
         for(const float S:Mix) Clip.PCM.Add(int16(FMath::RoundToInt(S*Scale)));
+    });
+    return Clip.PCM;
+}
+
+TConstArrayView<int16> ArenaTimbre::ExplosionSamples(uint8 Variant)
+{
+    struct FBlastClip
+    {
+        std::once_flag Once;
+        TArray<int16> PCM;
+    };
+    static FBlastClip Cache[2];
+    const int32 V=Variant&1;
+    auto& Clip=Cache[V];
+    std::call_once(Clip.Once,[&]{
+        using namespace Private;
+        const int32 LenMS=440;
+        TArray<float> Mix;
+        Mix.SetNumZeroed(LenMS*FramesPerMS);
+        const uint32 Seed=V?54321u:12345u;
+        const float Pitch=V?.94f:1.05f;
+        // 1) Initial supersonic crack transient
+        AddBlastNoise(Mix,Seed,7600.f,420.f,22.f,58.f,2.6f,0.25f,0);
+        // 2) Deep chest-rattling shockwave punch (110 Hz -> 32 Hz)
+        AddGesture(Mix,{0,112,32,26,155,1.85f},Pitch,2.4f,.35f,.18f);
+        AddGesture(Mix,{4,68,26,48,220,1.25f},Pitch,1.8f,.20f,0.f);
+        // 3) Roaring fireball rumble sweeping downward
+        AddBlastNoise(Mix,Seed+37,1450.f,135.f,110.f,210.f,2.2f,6.f,4);
+        // 4) High-frequency shrapnel/debris crackle bursts
+        AddMechClick(Mix,Seed+101,18,3200.f*Pitch,24.f,.85f);
+        AddMechClick(Mix,Seed+149,64,2150.f*Pitch,36.f,.55f);
+        // Early industrial echo
+        const int32 Echo=FramesPerMS*42;
+        for(int32 I=Mix.Num()-1;I>=Echo;--I) Mix[I]+=.22f*Mix[I-Echo];
+        float Peak=0.001f;
+        for(int32 I=0;I<Mix.Num();++I){
+            const float Fade=FMath::Min(1.f,FMath::Min(I/(.4f*FramesPerMS),(Mix.Num()-1-I)/(28.f*FramesPerMS)));
+            Mix[I]=Fade*tanhf(Mix[I]*1.3f);
+            Peak=FMath::Max(Peak,FMath::Abs(Mix[I]));
+        }
+        const float Scale=26500.f/Peak;
+        Clip.PCM.Reserve(Mix.Num());
+        for(const float S:Mix) Clip.PCM.Add(int16(FMath::Clamp(FMath::RoundToInt(S*Scale),-31800,31800)));
+        if(!Clip.PCM.IsEmpty()){ Clip.PCM[0]=0; Clip.PCM.Last()=0; }
     });
     return Clip.PCM;
 }

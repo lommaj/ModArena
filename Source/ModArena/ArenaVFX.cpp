@@ -1,6 +1,7 @@
 #include "ArenaVFX.h"
 #include "Core/ArenaLog.h"
 #include "Core/ArenaGameState.h"
+#include "ArenaGear.h"
 #include "Components/PointLightComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Materials/MaterialInstanceDynamic.h"
@@ -109,6 +110,13 @@ void FArenaNiagaraPool::SpawnBlast(AArenaState* State, const FVector& At, const 
 {
     const float S = Scale * (Reduced ? 0.50f : 1.0f);
     Emit(State, EKind::Blast, At, FRotator::ZeroRotator, Tint, S * 1.02f, Reduced ? 0.22f : 0.42f);
+    if (IsValid(State))
+    {
+        if (auto* Pool = State->FindComponentByClass<UArenaGearPool>())
+        {
+            Pool->PlayExplosion(At, Scale);
+        }
+    }
     if (!Reduced)
     {
         EmitBlastLight(State, At, Tint, Scale);
