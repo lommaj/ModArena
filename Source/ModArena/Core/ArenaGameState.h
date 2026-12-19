@@ -76,6 +76,7 @@ public:
     AArenaState();
     virtual void BuildGeometry();
     bool BuildFortress();
+    bool BuildCustomMap(const FString& MapId);
     void AddOpponent(FVector Start);
     TArray<FVector> Opponents, Pads;
     FVector Spawn=FVector(-1060,0,92);

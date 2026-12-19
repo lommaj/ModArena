@@ -1,4 +1,5 @@
 #include "ArenaMode.h"
+#include "Mods/ArenaCustomMap.h"
 #include "ArenaLimits.h"
 #include "ArenaTeamBots.h"
 #include "ArenaGear.h"
@@ -291,6 +292,22 @@ void AArenaState::AddOpponent(FVector Start)
     if(!bHumansOnly && !FreeRun && !TeamGame() && Opponents.Num()<BotSlots) Opponents.Add(Start);
 }
 
+bool AArenaState::BuildCustomMap(const FString& MapId)
+{
+    if(MapId.IsEmpty()) return false;
+    const FString CandidateA=FPaths::ProjectDir()/TEXT("Mods/Examples")/(MapId+TEXT(".custommap.json"));
+    const FString CandidateB=FPaths::ProjectSavedDir()/TEXT("Mods/Maps")/(MapId+TEXT(".custommap.json"));
+    const FString Path=FPaths::FileExists(CandidateB)?CandidateB:CandidateA;
+    FArenaCustomMap Custom;
+    FString Err;
+    if(!FArenaCustomMap::LoadFromFile(Path,Custom,Err)){
+        UE_LOG(LogModArenaMods,Warning,TEXT("Custom map '%s' rejected: %s"),*MapId,*Err);
+        return false;
+    }
+    Custom.BuildIntoState(*this);
+    return true;
+}
+
 void AArenaState::BuildGeometry()
 {
     TGuardValue<bool> Building(bBuildingMap,true);
@@ -299,6 +316,7 @@ void AArenaState::BuildGeometry()
         for(const auto& Pair:MapBatches) if(IsValid(Pair.Value.Get())) Total+=Pair.Value->GetInstanceCount();
         UE_LOG(LogTemp,Display,TEXT("MAP_BATCH %s instances=%d batches=%d shared_mids=%d"),*Layout,Total,MapBatches.Num(),MapMaterials.Num());
     };
+    if(Layout.StartsWith(TEXT("Custom_")) && BuildCustomMap(Layout.Mid(7))){ LogBatches(); return; }
     if(Layout=="Saltworks"){ BuildSaltworks(); LogBatches(); return; }
     if((Layout=="Sunlock" || Layout=="Cableworks") && BuildFortress()){ LogBatches(); return; }
     if(Layout==TEXT("PumpHouse")){ BuildPumpHouse(); LogBatches(); return; }
