@@ -13,6 +13,12 @@ namespace ArenaCorePlay
 enum ESlot : uint8 { Pulse, Tide, Nova, Flux, Comet, Vortex, Arc, Prism, Eclipse };
 constexpr double Step=1./120.;
 constexpr int MaxOrbs=64;
+constexpr int32 VortexDirectDamage(bool Heavy){return Heavy?135:115;}
+constexpr int32 VortexSplashDamage(bool Heavy){return Heavy?125:105;}
+constexpr double VortexSplashRadius=380.;
+constexpr int32 CometDirectDamage(bool Heavy){return Heavy?108:88;}
+constexpr int32 CometSplashDamage(bool Heavy){return Heavy?95:74;}
+constexpr double CometSplashRadius=260.;
 static_assert(Eclipse+1==ArenaCatalog::Size);
 static_assert(CircuitPlay::Count==ArenaCatalog::Size && CircuitPlay::Step==Step);
 
@@ -452,14 +458,20 @@ void AArenaMode::TickCores(float Dt)
                Orb.Bounce(Contact.ImpactNormal)) continue;
             if(Contact.bBlockingHit){
                 if(Hero && Orb.Kind!=Eclipse) BoostFromContact(Hero,Contact);
+                const int32 DirectDamage=Orb.CustomDamage>0?Orb.CustomDamage:
+                    Orb.Kind==Eclipse?36:Orb.Kind==Vortex?VortexDirectDamage(Orb.Heavy):CometDirectDamage(Orb.Heavy);
                 ResolveCore(OwnerPlayer,Orb.Heavy,From,Orb.Velocity.GetSafeNormal(),Contact,
-                    Orb.Kind==Eclipse?36:Orb.Heavy?108:88,false,Orb.Kind,true);
+                    DirectDamage,false,Orb.Kind,true);
             }
             if(Orb.Kind==Eclipse){
                 Orb.OpenField();
                 if(auto* Shape=Orb.Visual.Get()) Shape->SetWorldScale3D(FVector(.75));
             }else{
-                Spread(Orb.Kind==Comet?260:345,Orb.Heavy?95:74,Other);
+                const double Radius=Orb.CustomSplash>0.f?double(Orb.CustomSplash):
+                    Orb.Kind==Comet?CometSplashRadius:VortexSplashRadius;
+                const int32 SplashDamage=Orb.CustomDamage>0?FMath::Max(1,FMath::RoundToInt(Orb.CustomDamage*.85f)):
+                    Orb.Kind==Vortex?VortexSplashDamage(Orb.Heavy):CometSplashDamage(Orb.Heavy);
+                Spread(Radius,SplashDamage,Other);
                 Done=true;
             }
         }
@@ -724,6 +736,8 @@ bool FArenaCorePlayTest::RunTest(const FString& Parameters)
     TestEqual(TEXT("Full field center"),Points(80,0,225),80);
     TestEqual(TEXT("Reduced edge"),Points(80,225,225),20);
     TestEqual(TEXT("Outside field"),Points(80,225.01,225),0);
+    TestTrue(TEXT("Rocket direct hit frags unarmored target"),VortexDirectDamage(false)>=100 && VortexDirectDamage(true)>VortexDirectDamage(false));
+    TestTrue(TEXT("Rocket close foot splash hits hard"),Points(VortexSplashDamage(false),90.,VortexSplashRadius)>=80);
     FMoving Ball;
     Ball.Kind=Comet;
     Ball.StepsLeft=288;

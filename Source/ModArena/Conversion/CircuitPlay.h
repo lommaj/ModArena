@@ -32,7 +32,7 @@ constexpr FRule Rule(uint8 Slot,bool Alt=false)
     case Needle: return Alt?FRule{10,2,920,64,2,4900,  0,  0,  0,   0}:FRule{10,1,710,91,1,8000,  0, 0,  0,   0};
     case Nexus:  return Alt?FRule{16,2,620,55,1,2400,220, 44,300, 960}:FRule{16,1,280,37,1,6200,420,110,  0,   0};
     case Bloom:  return Alt?FRule{10,2,780,46,1,1100,  0,  0, 52,2100}:FRule{10,1,490,39,1,1550,  0, 0, 80,2250};
-    case Wisp:   return Alt?FRule{12,2,740,86,1,3900,195, 53,270,1850}:FRule{12,1,455,58,1,4250,145,31,216,2450};
+    case Wisp:   return Alt?FRule{12,2,740,115,1,3900,280, 92,270,1850}:FRule{12,1,455,85,1,4250,220,68,216,2450};
     case Crown:  return Alt?FRule{ 1,1,1650,22,1,1500,540,36,120,1500}:FRule{ 1,1,1350,30,1,1800,365,25,144,1500};
     default:     return {};
     }

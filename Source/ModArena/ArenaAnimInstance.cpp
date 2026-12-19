@@ -56,6 +56,13 @@ void FArenaLocomotionAnimProxy::Initialize(UAnimInstance* InAnimInstance)
     AppearanceStyle = 0;
     bFacialEnabled = false;
     Facial.ResetForSpawn(17);
+    if (IsInGameThread())
+    {
+        for (int32 I = 0; I < int32(EArenaAnimClip::Count); ++I)
+        {
+            ResolveClip(EArenaAnimClip(I));
+        }
+    }
 }
 
 UAnimSequence* FArenaLocomotionAnimProxy::ResolveClip(EArenaAnimClip Slot) const
@@ -63,6 +70,10 @@ UAnimSequence* FArenaLocomotionAnimProxy::ResolveClip(EArenaAnimClip Slot) const
     const int32 Idx = int32(Slot);
     if (Idx < 0 || Idx >= int32(EArenaAnimClip::Count)) return nullptr;
     if (UAnimSequence* Cached = CachedClips[Idx].Get()) return Cached;
+    if (!IsInGameThread())
+    {
+        return CachedClips[int32(EArenaAnimClip::Idle)].Get();
+    }
     UAnimSequence* Loaded = LoadObject<UAnimSequence>(nullptr, ClipPaths[Idx]);
     if (!Loaded && Slot != EArenaAnimClip::Idle)
     {
