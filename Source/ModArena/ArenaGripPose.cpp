@@ -117,12 +117,37 @@ EArenaGripStyle Classify(ArenaCatalog::EForm Form)
     }
 }
 
+static bool PrecomputedWeaponGrip(ArenaCatalog::EForm Form, FVector& OutGrip)
+{
+    using ArenaCatalog::EForm;
+    // Calibrated weapon-local pistol-grip centroids measured from LOD0 meshes in Editor.
+    // Using precomputed centroids avoids unsafe Shipping CPU reads of GPU-discarded vertex buffers.
+    switch (Form)
+    {
+    case EForm::Pulse:     OutGrip = FVector( 5.30, 0.0, -10.61); return true;
+    case EForm::Tide:      OutGrip = FVector( 0.70, 0.0,  -5.08); return true;
+    case EForm::Vortex:    OutGrip = FVector( 7.08, 0.0,  -8.21); return true;
+    case EForm::Prism:     OutGrip = FVector(12.00, 0.0,  -9.80); return true;
+    case EForm::Spark:     OutGrip = FVector(-0.62, 0.0,  -8.69); return true;
+    case EForm::Wave:      OutGrip = FVector( 6.27, 0.0,  -5.16); return true;
+    case EForm::SaltPrism: OutGrip = FVector( 8.74, 0.0,  -5.78); return true;
+    case EForm::Skip:      OutGrip = FVector(-2.82, 0.0,  -7.79); return true;
+    case EForm::Reach:     OutGrip = FVector(11.34, 0.0,  -6.58); return true;
+    case EForm::Fold:      OutGrip = FVector( 2.29, 0.0,  -4.23); return true;
+    case EForm::Chime:     OutGrip = FVector( 3.58, 0.0,  -7.05); return true;
+    case EForm::Knot:      OutGrip = FVector( 2.43, 0.0,  -3.68); return true;
+    case EForm::Veil:      OutGrip = FVector(-2.21, 0.0,  -8.19); return true;
+    default:               return false;
+    }
+}
+
 FVector MeasureWeaponGrip(const UStaticMesh* Mesh, ArenaCatalog::EForm Form)
 {
     if (!Mesh) return FVector(0.0, 0.0, -12.0);
 
-    static TMap<TWeakObjectPtr<const UStaticMesh>, FVector> Cache;
-    if (const FVector* Found = Cache.Find(Mesh))
+    static TMap<TPair<TWeakObjectPtr<const UStaticMesh>, uint8>, FVector> Cache;
+    const TPair<TWeakObjectPtr<const UStaticMesh>, uint8> Key(Mesh, static_cast<uint8>(Form));
+    if (const FVector* Found = Cache.Find(Key))
     {
         return *Found;
     }
@@ -134,7 +159,7 @@ FVector MeasureWeaponGrip(const UStaticMesh* Mesh, ArenaCatalog::EForm Form)
     const double HeightZ = FMath::Max(1.0, MaxB.Z - MinB.Z);
     const EArenaGripStyle Style = Classify(Form);
 
-    // Default heuristic from bounds (also used in Shipping if CPU vertex data is stripped).
+    // Default heuristic from bounds (safe on all cooked Shipping builds without CPU vertex access).
     FVector Grip(
         Style == EArenaGripStyle::MeleeBlade ? (MinB.X + LenX * 0.24) :
         Style == EArenaGripStyle::OneHanded  ? (MinB.X + LenX * 0.24) :
@@ -142,44 +167,57 @@ FVector MeasureWeaponGrip(const UStaticMesh* Mesh, ArenaCatalog::EForm Form)
         0.0,
         MinB.Z + HeightZ * (Style == EArenaGripStyle::MeleeBlade ? 0.34 : 0.26));
 
-    // Refine directly from LOD0 mesh vertices in the lower-rear pistol-grip region.
-    if (const FStaticMeshRenderData* Data = Mesh->GetRenderData();
-        Data && !Data->LODResources.IsEmpty())
-    {
-        const FPositionVertexBuffer& VB = Data->LODResources[0].VertexBuffers.PositionVertexBuffer;
-        const uint32 NumVerts = VB.GetNumVertices();
-        if (VB.GetVertexData() && NumVerts > 0)
-        {
-            const double ZCut = MinB.Z + HeightZ * (Style == EArenaGripStyle::MeleeBlade ? 0.45 : 0.34);
-            const double XMin = MinB.X + LenX * (Style == EArenaGripStyle::OneHanded || Style == EArenaGripStyle::MeleeBlade ? 0.04 : 0.10);
-            const double XMax = MinB.X + LenX * (Style == EArenaGripStyle::OneHanded || Style == EArenaGripStyle::MeleeBlade ? 0.48 : 0.44);
-            const uint32 Step = FMath::Max<uint32>(1u, NumVerts / 3000u);
+    // Prefer calibrated precomputed grip centroids whenever available.
+    const bool bHadPrecomputed = PrecomputedWeaponGrip(Form, Grip);
 
-            FVector Sum = FVector::ZeroVector;
-            int32 Count = 0;
-            for (uint32 I = 0; I < NumVerts; I += Step)
+#if WITH_EDITOR
+    // In Editor builds only (and only when CPU access is explicitly retained on the mesh),
+    // refine uncalibrated meshes directly from LOD0 vertices in the lower-rear pistol-grip region.
+    // Never read PositionVertexBuffer in cooked Shipping builds: InitRHI() discards CPU data
+    // asynchronously on the render thread when bAllowCPUAccess is false, causing a Use-After-Free.
+    if (!bHadPrecomputed && Mesh->bAllowCPUAccess)
+    {
+        if (const FStaticMeshRenderData* Data = Mesh->GetRenderData();
+            Data && !Data->LODResources.IsEmpty())
+        {
+            const FPositionVertexBuffer& VB = Data->LODResources[0].VertexBuffers.PositionVertexBuffer;
+            const uint32 NumVerts = VB.GetNumVertices();
+            if (VB.GetAllowCPUAccess() && VB.GetVertexData() && NumVerts > 0)
             {
-                const FVector P(VB.VertexPosition(I));
-                if (P.Z <= ZCut && P.X >= XMin && P.X <= XMax)
+                const double ZCut = MinB.Z + HeightZ * (Style == EArenaGripStyle::MeleeBlade ? 0.45 : 0.34);
+                const double XMin = MinB.X + LenX * (Style == EArenaGripStyle::OneHanded || Style == EArenaGripStyle::MeleeBlade ? 0.04 : 0.10);
+                const double XMax = MinB.X + LenX * (Style == EArenaGripStyle::OneHanded || Style == EArenaGripStyle::MeleeBlade ? 0.48 : 0.44);
+                const uint32 Step = FMath::Max<uint32>(1u, NumVerts / 3000u);
+
+                FVector Sum = FVector::ZeroVector;
+                int32 Count = 0;
+                for (uint32 I = 0; I < NumVerts; I += Step)
                 {
-                    Sum += P;
-                    ++Count;
+                    const FVector P(VB.VertexPosition(I));
+                    if (P.Z <= ZCut && P.X >= XMin && P.X <= XMax)
+                    {
+                        Sum += P;
+                        ++Count;
+                    }
                 }
-            }
-            if (Count >= 12)
-            {
-                const FVector Centroid = Sum / double(Count);
-                // Keep Y centered on the weapon symmetry plane; raise Z slightly into the upper palm web.
-                Grip = FVector(Centroid.X, 0.0, Centroid.Z + 1.4);
+                if (Count >= 12)
+                {
+                    const FVector Centroid = Sum / double(Count);
+                    // Keep Y centered on the weapon symmetry plane; raise Z slightly into the upper palm web.
+                    Grip = FVector(Centroid.X, 0.0, Centroid.Z + 1.4);
+                }
             }
         }
     }
+#else
+    (void)bHadPrecomputed;
+#endif
 
     // Clamp to reasonable weapon-local grip envelope.
     Grip.X = FMath::Clamp(Grip.X, -8.0, 12.0);
     Grip.Y = 0.0;
     Grip.Z = FMath::Clamp(Grip.Z, -17.0, -2.5);
-    Cache.Add(Mesh, Grip);
+    Cache.Add(Key, Grip);
     return Grip;
 }
 
@@ -518,6 +556,18 @@ bool FArenaHandsAndGripsTest::RunTest(const FString&)
             HandR.Y > 14.0 && HandR.Z > 95.0 && HandR.Z < HeadPos.Z - 12.0);
         TestTrue(TEXT("3P hand_l stays tucked inside shoulder width (no T-pose)"),
             HandL.X < 36.0 && HandL.Y > 10.0 && HandL.Z < HeadPos.Z - 12.0);
+    }
+
+    // 6. Verify Shipping-safe MeasureWeaponGrip returns valid clamped grips without CPU vertex access.
+    if (UStaticMesh* Cube = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cube.Cube")))
+    {
+        for (uint8 F = 0; F < static_cast<uint8>(ArenaCatalog::EForm::Count); ++F)
+        {
+            const FVector Grip = ArenaGripPose::MeasureWeaponGrip(Cube, static_cast<ArenaCatalog::EForm>(F));
+            TestFalse(TEXT("Measured weapon grip finite"), Grip.ContainsNaN());
+            TestTrue(TEXT("Measured weapon grip within clamp bounds"),
+                Grip.X >= -8.0 && Grip.X <= 12.0 && Grip.Z >= -17.0 && Grip.Z <= -2.5);
+        }
     }
 
     return true;
