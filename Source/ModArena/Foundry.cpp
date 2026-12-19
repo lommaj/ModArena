@@ -7,6 +7,7 @@
 #include "GoreLab.h"
 #include "Animation/AnimSequence.h"
 #include "Components/PointLightComponent.h"
+#include "Components/InstancedStaticMeshComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
@@ -31,6 +32,8 @@ AArenaMode::AArenaMode()
 
 AArenaState::AArenaState()
 {
+    Snapshot.Owner=this;
+    OrbPositions.Owner=this;
     CreateDefaultSubobject<UArenaGearPool>(TEXT("GearPool"));
     SetNetUpdateFrequency(30.f);
     LoadEnvironment();
@@ -39,21 +42,73 @@ AArenaState::AArenaState()
     Sphere=ConstructorHelpers::FObjectFinder<UStaticMesh>(TEXT("/Engine/BasicShapes/Sphere")).Object;
 }
 
+UMaterialInstanceDynamic* AArenaState::SharedMaterial(UMaterialInterface* Base,FLinearColor Tint,float Glow,float Rough,float Wetness)
+{
+    if(!Base) return nullptr;
+    uint64 Key=PointerHash(Base);
+    auto Mix=[&](uint32 V){ Key=HashCombineFast(Key,V); };
+    Mix(uint32(FMath::RoundToInt(Tint.R*1000.f)));
+    Mix(uint32(FMath::RoundToInt(Tint.G*1000.f)));
+    Mix(uint32(FMath::RoundToInt(Tint.B*1000.f)));
+    Mix(uint32(FMath::RoundToInt(Glow*100.f)));
+    Mix(uint32(FMath::RoundToInt(Rough*100.f)));
+    Mix(uint32(FMath::RoundToInt(Wetness*100.f)));
+    if(auto* Existing=MapMaterials.Find(Key); Existing && IsValid(Existing->Get())) return Existing->Get();
+    auto* Mat=UMaterialInstanceDynamic::Create(Base,this);
+    Mat->SetVectorParameterValue(TEXT("Tint"),Tint);
+    if(Glow>=0.f && Base==Alloy) Mat->SetScalarParameterValue(TEXT("Glow"),Glow);
+    if(Rough>=0.f && Base==Alloy) Mat->SetScalarParameterValue(TEXT("Rough"),Rough);
+    if(Wetness>=0.f) Mat->SetScalarParameterValue(TEXT("Wetness"),Wetness);
+    MapMaterials.Add(Key,Mat);
+    return Mat;
+}
+
+void AArenaState::BatchStatic(FVector At,FVector Size,FLinearColor Tint,float Glow,FRotator Rot,UStaticMesh* CustomMesh,int32 SurfaceKind)
+{
+    UStaticMesh* MeshAsset=CustomMesh?CustomMesh:Block.Get();
+    if(!MeshAsset) return;
+    UMaterialInterface* Base=(SurfaceKind>=0 && Surfaces.IsValidIndex(SurfaceKind) && Surfaces[SurfaceKind])?Surfaces[SurfaceKind].Get():Alloy.Get();
+    const float Rough=(Base==Alloy)?(Size.Z<30?.32f:.57f):-1.f;
+    const float Wet=(SurfaceKind==4)?1.f:-1.f;
+    auto* Mat=SharedMaterial(Base,Tint,Base==Alloy?Glow:-1.f,Rough,Wet);
+    const uint64 BatchKey=HashCombineFast(PointerHash(MeshAsset),PointerHash(Mat));
+    UInstancedStaticMeshComponent* Batch=nullptr;
+    if(auto* Found=MapBatches.Find(BatchKey); Found && IsValid(Found->Get())){
+        Batch=Found->Get();
+    }else{
+        Batch=NewObject<UInstancedStaticMeshComponent>(this);
+        Batch->SetMobility(EComponentMobility::Static);
+        Batch->SetStaticMesh(MeshAsset);
+        if(Mat) Batch->SetMaterial(0,Mat);
+        Batch->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+        Batch->SetGenerateOverlapEvents(false);
+        Batch->SetCanEverAffectNavigation(false);
+        Batch->SetCastShadow(false);
+        Batch->RegisterComponent();
+        MapBatches.Add(BatchKey,Batch);
+    }
+    Batch->AddInstance(FTransform(Rot,At,Size/100.),true);
+}
+
 UStaticMeshComponent* AArenaState::Panel(FVector At,FVector Size,FLinearColor Tint,float Glow,bool Solid)
 {
     FName Key=Solid?FName(*FString::Printf(TEXT("Panel_%d"),SolidPanelID++)):NAME_None;
     auto* C=NewObject<UStaticMeshComponent>(this,Key);
-    C->SetMobility(EComponentMobility::Movable);
+    C->SetMobility(bBuildingMap?EComponentMobility::Static:EComponentMobility::Movable);
     C->SetStaticMesh(Block);
     C->SetWorldLocation(At);
     C->SetWorldScale3D(Size/100.);
     C->SetCollisionProfileName(Solid?TEXT("BlockAllDynamic"):TEXT("NoCollision"));
     C->SetCastShadow(Solid);
     if(Solid) C->SetNetAddressable();
-    auto* Mat=UMaterialInstanceDynamic::Create(Alloy,this);
-    Mat->SetVectorParameterValue(TEXT("Tint"),Tint);
-    Mat->SetScalarParameterValue(TEXT("Glow"),Glow);
-    Mat->SetScalarParameterValue(TEXT("Rough"),Size.Z<30?.32f:.57f);
+    UMaterialInstanceDynamic* Mat=bBuildingMap?
+        SharedMaterial(Alloy,Tint,Glow,Size.Z<30?.32f:.57f):
+        UMaterialInstanceDynamic::Create(Alloy,this);
+    if(!bBuildingMap){
+        Mat->SetVectorParameterValue(TEXT("Tint"),Tint);
+        Mat->SetScalarParameterValue(TEXT("Glow"),Glow);
+        Mat->SetScalarParameterValue(TEXT("Rough"),Size.Z<30?.32f:.57f);
+    }
     C->SetMaterial(0,Mat);
     C->RegisterComponent();
     return C;
@@ -237,10 +292,16 @@ void AArenaState::AddOpponent(FVector Start)
 
 void AArenaState::BuildGeometry()
 {
-    if(Layout=="Saltworks"){ BuildSaltworks(); return; }
-    if((Layout=="Sunlock" || Layout=="Cableworks") && BuildFortress()) return;
-    if(Layout==TEXT("PumpHouse")){ BuildPumpHouse(); return; }
-    if(Layout==TEXT("Spillway")){ BuildSpillway(); return; }
+    TGuardValue<bool> Building(bBuildingMap,true);
+    auto LogBatches=[&](){
+        int32 Total=0;
+        for(const auto& Pair:MapBatches) if(IsValid(Pair.Value.Get())) Total+=Pair.Value->GetInstanceCount();
+        UE_LOG(LogTemp,Display,TEXT("MAP_BATCH %s instances=%d batches=%d shared_mids=%d"),*Layout,Total,MapBatches.Num(),MapMaterials.Num());
+    };
+    if(Layout=="Saltworks"){ BuildSaltworks(); LogBatches(); return; }
+    if((Layout=="Sunlock" || Layout=="Cableworks") && BuildFortress()){ LogBatches(); return; }
+    if(Layout==TEXT("PumpHouse")){ BuildPumpHouse(); LogBatches(); return; }
+    if(Layout==TEXT("Spillway")){ BuildSpillway(); LogBatches(); return; }
     const FLinearColor Iron(.075f,.092f,.12f), Steel(.24f,.28f,.32f), Dark(.022f,.032f,.047f);
     const FLinearColor Cold(.12f,.76f,1), Hot(1,.155f,.027f), White(.84f,.94f,1);
     auto Lamp=[&](FVector Pos,FLinearColor Color,float Power,float Radius,bool Shadow){
@@ -253,7 +314,7 @@ void AArenaState::BuildGeometry()
     // Continuous collision under the individually beveled floor plates.
     Panel({0,0,-16},{3400,2600,32},Dark);
     for(int x=-5;x<=5;x++) for(int y=-4;y<=4;y++){
-        Panel({x*300.,y*280.,-3.7f},{298,278,8},(x+y)%2?FLinearColor(.15f,.19f,.23f):FLinearColor(.19f,.22f,.25f),0,false);
+        BatchStatic({x*300.,y*280.,-3.7f},{298,278,8},(x+y)%2?FLinearColor(.15f,.19f,.23f):FLinearColor(.19f,.22f,.25f));
     }
     Panel({0,0,910},{3500,2800,70},Dark);
     for(int s:{-1,1}){
@@ -264,42 +325,42 @@ void AArenaState::BuildGeometry()
             double y=j*345.;
             Panel({s*1580.,y,360},{50,332,700},j%2?Steel:Iron);
             Panel({s*1545.,y-152,410},{40,22,805},Dark);
-            Panel({s*1523.,y-152,426},{5,7,555},Accent,7,false);
-            for(int k=0;k<5;k++) Panel({s*1550.,y,500+k*26.},{26,225,12},Dark,0,false);
+            BatchStatic({s*1523.,y-152,426},{5,7,555},Accent,7);
+            for(int k=0;k<5;k++) BatchStatic({s*1550.,y,500+k*26.},{26,225,12},Dark);
         }
         for(int j=-3;j<=3;j++){
             double x=j*450.;
             Panel({x,s*1180.,430},{429,75,850},Iron);
             Panel({x,s*1130.,460},{373,36,260},Dark);
-            Panel({x,s*1108.,585},{354,8,13},White,6,false);
+            BatchStatic({x,s*1108.,585},{354,8,13},White,6);
             Panel({x+210,s*1110.,410},{56,150,820},Steel);
-            Panel({x+210,s*1029.,380},{16,14,510},Accent,4,false);
-            Panel({x,s*780.,830},{65,950,75},Iron,0,false)->SetWorldRotation(FRotator(0,0,s*13.));
+            BatchStatic({x+210,s*1029.,380},{16,14,510},Accent,4);
+            BatchStatic({x,s*780.,830},{65,950,75},Iron,0,FRotator(0,0,s*13.));
         }
         // Raised side routes. Pads launch inward and up onto the catwalk.
         Panel({0,s*988.,255},{1790,400,50},Steel);
-        Panel({0,s*783.,257},{1780,12,13},Accent,5,false);
+        BatchStatic({0,s*783.,257},{1780,12,13},Accent,5);
         for(int dir:{-1,1}){
             double x=dir*632.;
             Panel({x,s*870.,135},{90,165,265},Dark);
             Panel({x,s*555.,131},{180,195,262},Iron);
             Panel({x,s*555.,240},{191,206,19},Steel);
-            Panel({x,s*555.,206},{183,198,7},Accent,4,false);
-            for(int j=0;j<4;j++) Panel({x-63+j*42,s*454.,106},{14,8,146},Steel,0,false);
+            BatchStatic({x,s*555.,206},{183,198,7},Accent,4);
+            for(int j=0;j<4;j++) BatchStatic({x-63+j*42,s*454.,106},{14,8,146},Steel);
         }
         Pads.Add({0,s*635.,0});
-        Panel({0,s*635.,2},{231,211,4},Dark,0,false);
+        BatchStatic({0,s*635.,2},{231,211,4},Dark);
         for(int j=-1;j<=1;j++) for(int dir:{-1,1})
-            Panel({dir*39.,s*(635.+j*51.),5},{85,11,4},Accent,6,false)->SetWorldRotation(FRotator(0,-s*dir*22.,0));
+            BatchStatic({dir*39.,s*(635.+j*51.),5},{85,11,4},Accent,6,FRotator(0,-s*dir*22.,0));
         for(int j=-2;j<=2;j++){
-            Panel({j*600.,s*370.,812},{553,98,50},Iron,0,false);
-            Panel({j*600.,s*370.,784},{505,64,7},White,10,false);
+            BatchStatic({j*600.,s*370.,812},{553,98,50},Iron);
+            BatchStatic({j*600.,s*370.,784},{505,64,7},White,10);
             Lamp({j*600.,s*370.,674},j==0?White:FLinearColor(.73f,.84f,1),28500,1150,j==0);
         }
         Lamp({s*1310.,0,340},Accent,12800,890,false);
         Lamp({0,s*925.,392},Accent,9200,720,false);
         for(int d:{-1,1}){
-            Panel({d*860.,s*338.,1},{1250,5,1},Accent,1.7f,false);
+            BatchStatic({d*860.,s*338.,1},{1250,5,1},Accent,1.7f);
             Panel({d*1490.,s*480.,48},{62,495,95},Iron);
         }
     }
@@ -308,7 +369,7 @@ void AArenaState::BuildGeometry()
         double A=i*2*PI/32;
         FVector D(FMath::Cos(A),FMath::Sin(A),0);
         auto Place=[&](double Radius,double Height,FVector Scale,FLinearColor Color,float Glow){
-            Panel(D*Radius+FVector(0,0,Height),Scale,Color,Glow,false)->SetWorldRotation(FRotator(0,A*180/PI,0));
+            BatchStatic(D*Radius+FVector(0,0,Height),Scale,Color,Glow,FRotator(0,A*180/PI,0));
         };
         Place(320,1,{7,60,1},i%4?Steel:White,1.5f);
         Place(320,698,{79,65,110},Iron,0);
@@ -320,4 +381,5 @@ void AArenaState::BuildGeometry()
     AddOpponent({340,-330,0});
     AddOpponent({590,280,0});
     AddOpponent({1140,0,0});
+    LogBatches();
 }

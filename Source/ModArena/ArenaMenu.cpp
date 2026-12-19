@@ -70,6 +70,7 @@ void AArenaRunner::SaveSettings()
     GConfig->SetBool(ArenaMenuSettings,TEXT("ContrastReticle"),bContrastReticle,GGameUserSettingsIni);
     GConfig->SetBool(ArenaMenuSettings,TEXT("StableView"),bStableView,GGameUserSettingsIni);
     GConfig->SetInt(ArenaMenuSettings,TEXT("Effects"),EffectsPreset,GGameUserSettingsIni);
+    GConfig->SetInt(ArenaMenuSettings,TEXT("GorePreset"),GorePreset,GGameUserSettingsIni);
     GConfig->SetFloat(ArenaMenuSettings,TEXT("Volume"),Volume,GGameUserSettingsIni);
     GConfig->SetBool(ArenaMenuSettings,TEXT("Competitive"),bCompetitive,GGameUserSettingsIni);
     GConfig->Flush(false,GGameUserSettingsIni);
@@ -78,6 +79,9 @@ void AArenaRunner::SaveSettings()
 void AArenaRunner::ApplyGraphics(bool Competitive)
 {
     // Per-session overrides only. Retain the user's original rendering values.
+    // Competitive disables Lumen GI, Lumen Reflections, Hardware Ray Tracing,
+    // Virtual Shadow Maps and Volumetric Fog for a high-FPS raster path while
+    // keeping cheap SSR reflections so wet surfaces stay readable.
     auto Apply=[&](const TCHAR* Name,int Low,int& Original){
         if(auto* C=IConsoleManager::Get().FindConsoleVariable(Name)){
             if(Original<0) Original=C->GetInt();
@@ -85,9 +89,15 @@ void AArenaRunner::ApplyGraphics(bool Competitive)
         }
     };
     static int GI=-1,Reflection=-1,Shadows=-1;
+    static int GIMethod=-1,ReflMethod=-1,LumenHWRT=-1,VSM=-1,VolFog=-1;
     Apply(TEXT("r.Lumen.ScreenProbeGather.DownsampleFactor"),32,GI);
     Apply(TEXT("r.Lumen.Reflections.DownsampleFactor"),2,Reflection);
     Apply(TEXT("r.ShadowQuality"),2,Shadows);
+    Apply(TEXT("r.DynamicGlobalIlluminationMethod"),0,GIMethod);
+    Apply(TEXT("r.ReflectionMethod"),2,ReflMethod);
+    Apply(TEXT("r.Lumen.HardwareRayTracing"),0,LumenHWRT);
+    Apply(TEXT("r.Shadow.Virtual.Enable"),0,VSM);
+    Apply(TEXT("r.VolumetricFog"),0,VolFog);
 }
 
 FString AArenaMode::PracticeDifficultyLabel() const
@@ -139,6 +149,7 @@ void AArenaRunner::SelectMenu(int32 Row,int32 Step)
         return;
     case 16: bStableView=!bStableView; break;
     case 17: bContrastReticle=!bContrastReticle; break;
+    case 18: GorePreset=(GorePreset+Step+4)%4; break;
     case 15: if(GetWorld()->WorldType==EWorldType::Game) CastChecked<APlayerController>(GetController())->ConsoleCommand(TEXT("quit")); return;
     default:return;
     }

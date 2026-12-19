@@ -26,14 +26,19 @@ UStaticMeshComponent* AArenaState::Surface(FVector At,FVector Size,FLinearColor 
     // Lights, client-only dressing and dynamic effects can differ across peers.
     const FName Name=Solid?FName(*FString::Printf(TEXT("Surface_%d"),SolidSurfaceID++)):NAME_None;
     auto* Mesh=NewObject<UStaticMeshComponent>(this,Name);
+    Mesh->SetMobility(bBuildingMap?EComponentMobility::Static:EComponentMobility::Movable);
     if(Solid) Mesh->SetNetAddressable();
     Mesh->SetStaticMesh(Block);
     Mesh->SetWorldLocation(At);
     Mesh->SetWorldScale3D(Size/100.);
     Mesh->SetCollisionProfileName(Solid?TEXT("BlockAllDynamic"):TEXT("NoCollision"));
-    auto* Material=UMaterialInstanceDynamic::Create(Surfaces[Kind],this);
-    Material->SetVectorParameterValue(TEXT("Tint"),Tint);
-    if(Kind==4) Material->SetScalarParameterValue(TEXT("Wetness"),1);
+    auto* Material=bBuildingMap?
+        SharedMaterial(Surfaces[Kind],Tint,-1.f,-1.f,Kind==4?1.f:-1.f):
+        UMaterialInstanceDynamic::Create(Surfaces[Kind],this);
+    if(!bBuildingMap){
+        Material->SetVectorParameterValue(TEXT("Tint"),Tint);
+        if(Kind==4) Material->SetScalarParameterValue(TEXT("Wetness"),1);
+    }
     Mesh->SetMaterial(0,Material);
     Mesh->RegisterComponent();
     return Mesh;
@@ -41,8 +46,12 @@ UStaticMeshComponent* AArenaState::Surface(FVector At,FVector Size,FLinearColor 
 
 UStaticMeshComponent* AArenaState::Boulder(FVector At,FVector Size,FRotator Rotation,FLinearColor Tint)
 {
-    auto* Mesh=Surface(At,Size,Tint,2,false);
     auto* Rock=Crags.IsEmpty()?nullptr:Crags[RockID++%Crags.Num()].Get();
+    if(bBuildingMap && Rock){
+        BatchStatic(At,Size,Tint,0.f,Rotation,Rock,2);
+        return nullptr;
+    }
+    auto* Mesh=Surface(At,Size,Tint,2,false);
     if(Rock) Mesh->SetStaticMesh(Rock);
     else UE_LOG(LogTemp,Warning,TEXT("MAPFALLBACK crag at %s"),*At.ToString());
     Mesh->SetWorldRotation(Rotation);
@@ -54,6 +63,7 @@ UStaticMeshComponent* AArenaState::Boulder(FVector At,FVector Size,FRotator Rota
 // Only the root owns the pickup position and respawn timer.
 void AArenaState::BuildHealthItem()
 {
+    TGuardValue<bool> DynamicItem(bBuildingMap,false);
     const FVector Center(0,0,65);
     const FLinearColor Casing(.012f,.10f,.073f), Rubber(.016f,.022f,.023f), Light(.02f,1,.44f);
     HealthItem=Panel(Center,FVector(47,47,49),Casing,0,false);

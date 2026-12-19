@@ -183,7 +183,7 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FArenaFeedTest,"ModArena.Lobby.MatchFeed",
 bool FArenaFeedTest::RunTest(const FString& Parameters)
 {
     using namespace ArenaFeed;
-    TArray<FArenaAnnouncement> Events;
+    FArenaAnnouncementList Events;
     auto Post=[&](int N,FName Kind){
         FArenaAnnouncement E; E.Serial=N; E.Kind=Kind; E.At=1;
         return Insert(Events,E);

@@ -33,24 +33,34 @@ bool Earlier(const FArenaAnnouncement& A,const FArenaAnnouncement& B)
     return A.Serial>B.Serial;
 }
 
-bool Insert(TArray<FArenaAnnouncement>& List,const FArenaAnnouncement& Event)
+bool Insert(FArenaAnnouncementList& Feed,const FArenaAnnouncement& Event)
 {
+    auto& List=Feed.Items;
     if(List.ContainsByPredicate([&](const auto& E){return E.Serial==Event.Serial;})) return false;
-    List.RemoveAll([&](const auto& E){return E.Opacity(Event.At)<=0;});
+    const int32 Removed=List.RemoveAll([&](const auto& E){return E.Opacity(Event.At)<=0;});
     // Evict only the oldest item at the lowest priority. Stable indices for
     // ordinary appends keep replication deltas small when many players score.
     if(List.Num()>=MaxEvents){
         int Lowest=0;
         for(int I=1;I<List.Num();++I) if(Earlier(List[Lowest],List[I])) Lowest=I;
-        if(Earlier(List[Lowest],Event)) return false;
+        if(Earlier(List[Lowest],Event)){
+            if(Removed>0) Feed.MarkArrayDirty();
+            return false;
+        }
         List[Lowest]=Event;
-    }else List.Add(Event);
+        Feed.MarkItemDirty(List[Lowest]);
+    }else{
+        List.Add(Event);
+        Feed.MarkItemDirty(List.Last());
+    }
+    if(Removed>0) Feed.MarkArrayDirty();
     return true;
 }
 
 using FVisible=TArray<int32,TInlineAllocator<MaxEvents>>;
-FVisible Visible(const TArray<FArenaAnnouncement>& Items,float Now,int32 After)
+FVisible Visible(const FArenaAnnouncementList& Feed,float Now,int32 After)
 {
+    const auto& Items=Feed.Items;
     FVisible Out;
     for(int I=0;I<Items.Num();++I){
         const auto& E=Items[I];
@@ -82,8 +92,10 @@ FString Display(const AArenaState& S,const AArenaPlayer& Viewer,int32 Id,int32 L
 struct FLine {FString Tag,Text; FString Second{};};
 FLine Describe(const FArenaAnnouncement& E,const AArenaState& S,const AArenaPlayer& Me)
 {
-    if(E.Kind=="frag" && E.Detail>=0)
-        return {TEXT("FRAG"),Display(S,Me,E.PlayerId,20),Display(S,Me,E.Detail,20)};
+    if(E.Kind=="frag" && E.Detail>=0){
+        const FString Tag=E.Weapon.IsEmpty()?FString(TEXT("FRAG")):E.Weapon.ToUpper().Left(10);
+        return {Tag,Display(S,Me,E.PlayerId,20),Display(S,Me,E.Detail,20)};
+    }
     const FString Who=Display(S,Me,E.PlayerId);
     const FString Flag=E.Detail==0?TEXT("red flag"):TEXT("blue flag");
     if(E.Kind=="frag") return {TEXT("FRAG"),Who+TEXT(" scored")};
@@ -180,11 +192,11 @@ static FString NamePair(const FString& First,const FString& Second,TFunctionRef<
 }
 }
 
-void AArenaState::Announce(FName Kind,int32 PlayerId,int32 Detail)
+void AArenaState::Announce(FName Kind,int32 PlayerId,int32 Detail,const FString& Weapon)
 {
     if(!HasAuthority() || bLobbyOpen || FreeRun || Winner>=0) return;
     FArenaAnnouncement E;
-    E.Kind=Kind; E.At=Elapsed; E.Serial=++LastAnnouncement; E.PlayerId=PlayerId; E.Detail=Detail;
+    E.Kind=Kind; E.At=Elapsed; E.Serial=++LastAnnouncement; E.PlayerId=PlayerId; E.Detail=Detail; E.Weapon=Weapon;
     if(ArenaFeed::Insert(Announcements,E)) ForceNetUpdate();
 }
 

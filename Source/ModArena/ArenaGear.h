@@ -108,6 +108,8 @@ public:
     bool BotDetour(ACharacter* Pawn,FVector& Goal,float Dt,FArenaBotSupply& Trip,
                    const FArenaGearState* DuelBag=nullptr,const AActor* Rig=nullptr) const;
     void PresentAction(FVector From,int32 SourceId,uint8 Slot,bool Alternate);
+    void PredictLocalAction(const AArenaRunner* Hero,bool Alternate);
+    void PlayFootstep(FVector At,bool Local,uint8 Surface,float Intensity=1.f);
     void PresentPulse(ACharacter* Source,FVector From,FVector End,FVector Normal,bool Burst,uint8 Origin=255);
     virtual void TickComponent(float Dt,ELevelTick Type,FActorComponentTickFunction* Fn) override;
     virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& Out) const override;
@@ -122,8 +124,17 @@ private:
     void HearAction(FVector From,int32 SourceId,uint8 Slot,bool Alternate);
     void FlushActionAudio(bool Stop);
     TArray<FArenaActionCue> PendingActions;
+    int32 PredictedOwnerAudio=0;
+    double PredictedOwnerAudioUntil=0.;
     UPROPERTY(Transient) TObjectPtr<class USoundAttenuation> ActionFalloff;
     UPROPERTY(Transient) TObjectPtr<class USoundConcurrency> ActionVoices;
+    UPROPERTY(Transient) TArray<TObjectPtr<class USoundWaveProcedural>> ActionWavePool;
+    int32 ActionWaveCursor=0;
+    UPROPERTY(Transient) TObjectPtr<class USoundAttenuation> FootstepFalloff;
+    UPROPERTY(Transient) TObjectPtr<class USoundConcurrency> FootstepVoices;
+    UPROPERTY(Transient) TArray<TObjectPtr<class USoundWaveProcedural>> FootstepWavePool;
+    int32 FootstepWaveCursor=0;
+    class USoundWaveProcedural* AcquirePooledWave(TArray<TObjectPtr<class USoundWaveProcedural>>& Pool,int32& Cursor,int32 Capacity,int32 SampleRate);
     UFUNCTION(NetMulticast,Unreliable) void ShowPulses(const TArray<FArenaPulseEvent>& Events);
     void ShowPulse(FVector From,FVector End,FVector Normal,uint8 Style,bool Burst);
     TArray<FArenaPulseEvent> PendingPulses;

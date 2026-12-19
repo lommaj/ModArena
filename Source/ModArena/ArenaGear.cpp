@@ -522,7 +522,7 @@ void UArenaGearPool::TickComponent(float Dt,ELevelTick Type,FActorComponentTickF
     UpdateRoomSound(*S);
     FlushActionAudio(S->bLobbyOpen || S->Winner>=0);
     UpdatePulseArt(Dt,S->bLobbyOpen || S->Winner>=0);
-    if(S->GetNetMode()!=NM_DedicatedServer) UpdateBotGear(S);
+    if(S->GetNetMode()!=NM_DedicatedServer){ UpdateBotGear(S); S->TickRemoteOrbs(); }
     const bool Live=ArenaGear::Enabled(S) && S->Warmup<=0;
     if(!Live && !Active) return;
     if(S->HasAuthority()){

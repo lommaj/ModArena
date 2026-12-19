@@ -78,42 +78,42 @@ FPalette Palette(EForm Form)
 static FVector Muzzle(EForm Form)
 {
     switch(Form){
-    case EForm::Pulse: return {49.41,0,-1.54};
-    case EForm::Arc: return {55.59,0,-.10};
-    case EForm::Flux: return {23.82,0,-6.81};
-    case EForm::Eclipse: return {45.44,0,1.32};
-    case EForm::Nova: return {56.59,0,.14};
-    case EForm::Comet: return {42.775,0,-.18};
-    case EForm::Spark: return {21.565,0,-.44};
-    case EForm::Wave: return {55.49,0,-.86};
-    case EForm::SaltPrism: return {68.715,0,.21};
-    case EForm::Tide: return {46.93,0,.25};
-    case EForm::Vortex: return {39.945,0,1.25};
+    case EForm::Pulse: return {48.81,0,-1.86};
+    case EForm::Arc: return {54.50,0,-1.41};
+    case EForm::Flux: return {28.00,0,-3.84};
+    case EForm::Eclipse: return {46.00,0,-0.14};
+    case EForm::Nova: return {56.50,0,-1.04};
+    case EForm::Comet: return {43.50,0,-1.61};
+    case EForm::Spark: return {21.50,0,2.54};
+    case EForm::Wave: return {55.50,0,3.64};
+    case EForm::SaltPrism: return {68.50,0,-0.45};
+    case EForm::Tide: return {48.00,0,1.92};
+    case EForm::Vortex: return {41.76,0,-.81};
     case EForm::Courier: return {44.7,0,-1.18};
     case EForm::Warden: return {56.58,0,-1.18};
     case EForm::Mender: return {42.98,0,-1.18};
     case EForm::Anchor: return {45.36,0,-1.18};
     case EForm::Kite: return {35.09,0,-1.18};
     case EForm::Weaver: return {41.99,0,-1.18};
-    case EForm::Skip: return {33.13,0,-1.18};
-    case EForm::Reach: return {60.5,0,-1.18};
-    case EForm::Fold: return {41.09,0,-1.21};
-    case EForm::Chime: return {39.73,0,-1.18};
-    case EForm::Knot: return {26.31,0,8.02};
-    case EForm::Veil: return {28.455,0,-0.44};
+    case EForm::Skip: return {33.00,0,1.61};
+    case EForm::Reach: return {60.50,0,0.23};
+    case EForm::Fold: return {41.50,0,0.65};
+    case EForm::Chime: return {40.00,0,1.64};
+    case EForm::Knot: return {27.61,0,6.53};
+    case EForm::Veil: return {28.50,0,0.60};
     case EForm::Beam: return {65.12,0,-1.31};
     case EForm::Frost: return {46.39,0,-1.18};
     case EForm::Surge: return {47.19,0,-1.18};
-    case EForm::Duet: return {24.695,0,0.12};
-    case EForm::Loop: return {44.285,0,-0.34};
-    case EForm::Vault: return {39.885,0,-0.86};
-    case EForm::Chorus: return {46.535,0,-0.91};
-    case EForm::Needle: return {67.775,0,0.43};
-    case EForm::Nexus: return {50.79,0,-1.18};
-    case EForm::Bloom: return {42.865,0,-1.12};
-    case EForm::Wisp: return {36.385,0,1.02};
-    case EForm::Crown: return {48.49,0,1.63};
-    case EForm::Prism: return {62.95,0,-.12};
+    case EForm::Duet: return {23.50,0,1.61};
+    case EForm::Loop: return {44.50,0,-0.28};
+    case EForm::Vault: return {40.50,0,-1.62};
+    case EForm::Chorus: return {46.50,0,-2.22};
+    case EForm::Needle: return {62.50,0,-1.02};
+    case EForm::Nexus: return {50.50,0,-0.24};
+    case EForm::Bloom: return {43.00,0,0.07};
+    case EForm::Wisp: return {41.00,0,-0.59};
+    case EForm::Crown: return {48.00,0,0.16};
+    case EForm::Prism: return {62.35,0,-2.42};
     default: return FVector::ZeroVector;
     }
 }
@@ -548,15 +548,16 @@ static UProceduralMeshComponent* MakeHeldCore(AArenaState* State,USkeletalMeshCo
     Part->SetOwnerNoSee(true);
     Part->SetCastShadow(true);
     Part->SetAffectDynamicIndirectLighting(false);
-    // Use the rig's own hand axis. A short continuation past the palm keeps
-    // the receiver clear of the glove throughout the running cycle.
+    // Use the rig's own hand axis. Because the arm hangs downward from elbow to wrist,
+    // Axis points down along the forearm; flip it for weapon Up so 3P weapons stay upright.
     const FTransform SocketFrame=Rig->GetSocketTransform(Socket);
     const FVector Axis=SocketFrame.InverseTransformVectorNoScale(
         SocketFrame.GetLocation()-Rig->GetSocketLocation(Rig->GetParentBone(Socket))).GetSafeNormal();
-    const FVector Up=Axis.IsNearlyZero()?FVector::UpVector:Axis;
+    const FVector Down=Axis.IsNearlyZero()?-FVector::UpVector:Axis;
+    const FVector Up=-Down;
     const FVector Forward=SocketFrame.InverseTransformVectorNoScale(Rig->GetRightVector());
-    const double Reach=Mesh?Mesh->GetBounds().BoxExtent.Z*1.25+6.:14.;
-    Part->SetRelativeLocationAndRotation(Up*(Reach+(Socket==Hand?0.:22.)),
+    const double Reach=Mesh?FMath::Clamp(Mesh->GetBounds().BoxExtent.Z*0.65+4.,7.,15.):14.;
+    Part->SetRelativeLocationAndRotation(Down*(Reach+(Socket==Hand?0.:22.)),
         FRotationMatrix::MakeFromZX(Up,Forward).ToQuat());
     Part->SetRelativeScale3D(FVector(Mesh?1.25:1.65));
     FShape Piece;

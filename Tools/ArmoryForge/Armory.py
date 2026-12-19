@@ -120,85 +120,102 @@ def salt_prism():
     pin(32.24,3.89,-3.79,.62)
 
 def nova():
-    # Top bridge handle, side feed cassette, heavy finned jacket and trade dress stripes.
+    # Q3A Heavy 6-Barrel Rotary Chaingun: six spinning barrels, CNC barrel clamps,
+    # heavy cylindrical drive housing, top chainsaw arch handle & belt-fed ammo box.
     stem()
-    stock(-13.05,C,True)
-    box(9.31,0,-.84,27.96,8.09,9.26,O,.45,.92)
-    box(9.18,0,3.49,27.05,8.66,2.72,S,.36,.77)
-    box(9.25,0,4.93,24.78,7.71,.74,C,.14,.26)
-    side_port(5.89,4.1,.06,12.71)
-    box(15.31,0,-6.23,8.16,7.11,3.08,C,.24,.57)
-    box(17.27,-2.21,-11.47,13.87,11.86,13.82,S,.46,1.06,n=2)
-    box(17.24,-2.26,-17.75,14.29,12.46,1.69,O,.24,.45)
-    box(17.24,-2.26,-5.87,14.29,12.46,1.78,O,.23,.45)
-    box(17.16,-8.23,-11.58,11.42,.61,7.81,O,.19,.66)
-    for i in range(5):box(13.31+i*1.94,-8.58,-11.58,.97,.42,6.51,T,.12,.22)
+    stock(-12.8,C,True)
+    # Contoured armored receiver & cylindrical rotary motor drum
+    slab([(-4.6,.9),(-2.8,2.8),(18.5,2.8),(21.2,1.2),(21.2,-4.6),
+          (18.2,-6.5),(10.8,-6.5),(8.4,-5.4),(-4.6,-5.4)],-3.6,3.6,O,.28,2)
+    lathe([(14.0,3.2),(15.0,4.6),(21.5,4.8),(22.8,4.1)],O,0,0,.14,20,note='motor_drum')
+    lathe([(21.0,4.3),(22.6,4.6),(23.5,4.1)],T,0,0,.14,20,note='motor_collar')
+    pair(7.0,3.6,-1.6,20.5,.45,3.2,S,.12,.45)
+    side_port(6.2,3.72,.2,11.5)
+    # Side-mounted heavy ammunition box with visible brass cartridge belt
+    box(16.2,-2.2,-11.2,13.6,11.2,12.2,S,.42,.95,n=2)
+    box(16.2,-2.2,-17.0,14.0,11.8,1.5,O,.2,.4)
+    box(16.2,-2.2,-5.8,14.0,11.8,1.5,O,.2,.4)
+    box(16.2,-7.9,-11.2,10.8,.55,7.4,O,.16,.45)
     for i in range(5):
-        x=12.24+i*2.27
-        rod(x,-5.31,-2.72,6.79,.91,S,n=12,axis='Y')
-        rod(x,-8.61,-2.72,.53,.87,T,n=12,axis='Y')
-        rod(x,-8.92,-2.72,.19,.49,C,n=12,axis='Y')
-    rail(4.18,5.31,13)
-    sight(1.05,5.54)
-    box(20.42,0,6.07,2.76,2.56,4.58,O,.22,.52)
-    box(28.29,0,6.17,2.22,2.53,4.96,O,.2,.42,-.33)
-    box(24.47,0,8.53,10.47,2.84,1.94,C,.29,.68)
-    rod(36.41,0,.14,32.19,2.08,C)
-    rod(32.18,0,.14,19.96,4.07,O,n=16)
-    for i in range(8):
-        x=23.71+i*2.48
-        rod(x,0,.14,.89,4.72,C,3.81,16)
-        pair(x+1.12,4.04,.14,.74,.34,2.19,S,.09,.21)
-    box(32.41,0,-4.67,15.72,4.41,2.51,T,.22,.48)
-    for i in range(6):box(26.85+i*2.12,0,-5.59,1.51,5.71,2.15,C,.18,.4)
-    sight(40.12,4.56,True)
-    rod(43.09,0,.14,3.42,3.23,T)
-    rod(52.77,0,.14,7.06,3.01,O,1.43,20,.16)
-    rod(56.11,0,.14,.96,3.24,C,1.51,20)
-    for i in range(4):pair(50.33+i*1.47,2.96,.14,.81,.36,1.45,C,.09,.21)
+        box(12.4+i*1.9,-8.2,-11.2,.88,.35,6.2,T,.09,.18)
+    for i in range(5):
+        x=11.6+i*2.15
+        rod(x,-5.2,-2.9,6.6,.85,S,n=12,axis='Y')
+        rod(x,-8.4,-2.9,.55,.82,T,n=12,axis='Y')
+        rod(x,-8.62,-2.9,.35,.48,E,n=12,axis='Y')
+    # Top arched industrial carry handle & rear heat LEDs
+    slab([(1.5,2.6),(4.6,2.6),(7.2,7.2),(21.5,7.2),(24.2,2.6),(27.2,2.6),
+          (23.8,9.2),(5.2,9.2)],-1.45,1.45,O,.24,2,note='carry_arch')
+    box(14.5,0,8.2,13.2,3.4,1.65,C,.22,.42)
+    for i in range(4):
+        box(10.8+i*2.4,0,9.05,1.1,2.6,.35,I if i==0 else T,.04,.08)
+    # Six-barrel rotating Gatling cluster + central drive shaft
+    rod(38.2,0,.14,32.5,1.15,C,n=12)
+    for b in range(6):
+        ang=b*tau/6.0+pi/6.0
+        by,bz=2.32*cos(ang),.14+2.32*sin(ang)
+        rod(38.6,by,bz,34.4,.78,O,inner=.42,n=12,b=.05)
+        rod(55.4,by,bz,1.55,.88,T,inner=.44,n=12,b=.04)
+    # Three heavy machined circular rotary barrel clamp discs
+    for cx,col in ((27.5,T),(39.5,S),(51.6,T)):
+        rod(cx,0,.14,1.65,3.75,col,n=20,b=.12)
+        rod(cx,0,.14,.65,3.98,C,inner=3.45,n=20,b=.06)
+    # Underside heat rail + cooling ribs
+    box(30.5,0,-4.4,15.4,4.2,2.2,C,.18,.42)
+    for i in range(5):
+        box(25.2+i*2.4,0,-5.1,1.3,5.0,1.4,O,.12,.28)
+    sight(14.5,8.8,True)
 
 def comet():
+    # Q3A 40mm Revolving Grenade Launcher: wide fluted 6-chamber revolving drum
+    # with visible brass/crimson 40mm shells, flared 40mm muzzle bell & ladder sight.
     stem()
-    stock(-11.91,O)
-    box(9.18,0,-1.04,28.28,6.72,8.17,O,.39,.99)
-    box(11.64,0,3.16,29.23,4.62,2.27,T,.24,.59)
-    rail(9.77,4.42,18)
-    sight(2.84,4.66)
-    pair(1.31,3.35,-.48,9.11,.46,4.66,S,.15,.71)
-    pair(1.31,3.61,-.48,5.17,.16,1.49,C,.056,.27)
-    for i in range(3):stripe(.33+i*.91,3.71,-.48,.59,.85,E if i else I)
-    # Exposed fluted drum and bright index marks below the arched top bridge.
-    rod(17.59,0,-5.41,15.93,6.86,C,n=24)
-    for i in range(8):
-        y,z=5.57*cos(tau*i/8),-5.41+5.57*sin(tau*i/8)
-        rod(17.43,y,z,14.32,2.54,O,n=16)
-        rod(12.45,y,z,1.33,2.68,S,n=16)
-        rod(22.21,y,z,1.36,2.68,S,n=16)
-    for x in (10.32,24.71):
-        rod(x,0,-5.41,1.67,8.26,T,n=24)
-        rod(x,0,-5.41,.77,8.61,C,7.87,24)
-    for j in range(8):
-        y,z=5.63*cos(tau*j/8),-5.41+5.63*sin(tau*j/8)
-        rod(9.48,y,z,.49,1.57,C,n=12)
-        rod(9.17,y,z,.26,.66,S,n=10)
-    rod(32.54,0,-.18,17.98,4.81,O,3.66,24,.19)
-    rod(27.42,0,-.18,9.01,3.92,C,n=20)
-    for i in range(5):
-        rod(27.33+i*2.21,0,-.18,1.04,5.14,S if i in (0,4) else C,4.47,20,.09)
-    rod(41.31,0,-.18,2.17,5.28,T,3.84,24,.13)
-    rod(42.23,0,-.18,1.09,5.42,C,3.84,24,.12)
-    sight(36.13,4.69,True)
-    box(31.86,0,-5.93,10.11,5.63,3.45,C,.21,.55)
-    box(32.26,0,-10.42,5.51,4.88,9.41,S,.34,.82,.143)
-    for i in range(5):
-        box(32.72-i*.156,0,-8.42-i*1.28,5.86,5.49,.63,C,.11,.19,.143)
+    stock(-11.8,O)
+    # Arched heavy upper frame spanning over the exposed grenade drum
+    slab([(-4.6,.6),(-2.8,2.6),(10.5,2.6),(11.6,4.2),(24.6,4.2),(25.8,2.2),
+          (25.8,-4.5),(23.4,-4.5),(23.4,1.4),(11.2,1.4),(11.2,-5.6),(-4.6,-5.6)],
+         -3.2,3.2,O,.24,2,note='gl_frame')
+    box(12.0,0,3.5,26.0,4.2,1.6,T,.18,.38)
+    rail(11.0,4.35,16)
+    pair(2.0,3.25,-.8,9.4,.42,4.1,S,.12,.55)
+    for i in range(3):
+        stripe(.4+i*.95,3.52,-.8,.55,.82,E if i==2 else I)
+    # Exposed 6-chamber revolving 40mm grenade cylinder drum
+    rod(17.5,0,-4.6,13.6,6.4,C,n=24,b=.18)
+    for x in (11.1,23.9):
+        rod(x,0,-4.6,1.35,7.35,T,n=24,b=.14)
+        rod(x,0,-4.6,.62,7.62,O,inner=6.85,n=24,b=.08)
+    # Six outer flutes + seated 40mm grenades with brass rims & crimson warhead domes
+    for i in range(6):
+        ang=i*tau/6.0+pi/6.0
+        cy,cz=4.65*cos(ang),-4.6+4.65*sin(ang)
+        rod(17.5,cy,cz,12.2,2.28,O,inner=1.78,n=16,b=.09)
+        # Brass cartridge base + olive body + rounded crimson/gold grenade nose
+        rod(14.5,cy,cz,4.2,1.68,T,n=14,b=.08)
+        lathe([(16.4,1.65),(20.2,1.65),(22.1,1.32),(23.1,.72),(23.5,.18)],S,0,cy,cz,14,note='grenade')
+    # Wide-bore flared 40mm launcher barrel (lathe profile with stepped rings & bell muzzle)
+    lathe([(24.0,4.2),(25.4,4.8),(37.2,4.5),(38.6,5.2),(41.4,5.4),(42.6,4.9),
+           (42.6,3.7),(41.2,3.5),(24.6,3.5)],O,0,0,-.18,24,closed_loop=True,note='gl_barrel')
+    rod(26.2,0,-.18,5.5,3.6,C,n=18)
+    for x,col in ((27.6,T),(32.4,S),(36.8,T),(40.8,S)):
+        rod(x,0,-.18,1.15,5.65 if x>39 else 5.15,col,inner=4.3,n=20,b=.1)
+    # Chunky fold-up grenade ladder sight + angled tactical foregrip
+    box(36.2,0,5.2,2.4,2.8,2.2,O,.14,.28)
+    pair(36.2,1.1,6.5,.6,.35,2.2,C,.05,.09)
+    for h in range(3):
+        box(36.2,0,5.6+h*.72,.45,2.3,.24,I if h==1 else T,.03,.06)
+    sight(4.2,4.55)
+    box(31.4,0,-5.4,9.6,5.2,3.1,C,.18,.48)
+    box(31.8,0,-9.8,4.9,4.4,8.6,S,.3,.72,.16)
+    for i in range(4):
+        box(32.2-i*.18,0,-7.8-i*1.35,5.3,4.9,.58,C,.09,.16,.16)
 
 extra={
-    'Spark':(spark,[.347,.212,.117],[1,.27,.025],[21.565,0,-.44],[17.05,0,2.39]),
-    'Wave':(wave,[.442,.284,.139],[.015,.56,1],[55.49,0,-.86],[41.73,0,5.7]),
-    'SaltPrism':(salt_prism,[.096,.175,.14],[1,.07,.45],[68.715,0,.21],[6.82,0,7.02]),
-    'Nova':(nova,[.407,.205,.049],[1,.52,.088],[56.59,0,.14],[40.12,0,7.25]),
-    'Comet':(comet,[.563,.057,.042],[1,.06,.29],[42.775,0,-.18],[36.13,0,7.38]),
+    'Spark':(spark,[.16,.18,.20],[.18,.95,.42],[21.565,0,-.44],[17.05,0,2.39]),
+    'Wave':(wave,[.34,.28,.19],[1,.22,.12],[55.49,0,-.86],[41.73,0,5.7]),
+    'SaltPrism':(salt_prism,[.16,.24,.15],[1,.22,.14],[68.715,0,.21],[6.82,0,7.02]),
+    'Nova':(nova,[.46,.27,.09],[1,.48,.08],[56.59,0,.14],[14.5,0,10.6]),
+    'Comet':(comet,[.44,.11,.08],[1,.38,.08],[42.775,0,-.18],[36.2,0,7.0]),
 }
 assert bpy.app.background
 args=sys.argv[sys.argv.index('--')+1:]
@@ -279,6 +296,96 @@ def rod(x,y,z,l,r,color,inner=0,n=16,b=.08,axis='X'):
     if not inner:fs.extend([tuple(range(n)),tuple(range(len(pts)-n,len(pts)))])
     shape(pts,fs,color,note='rim' if inner else 'pin')
 
+def lathe(profile,color,x0=0,y0=0,z0=0,n=24,axis='X',closed_loop=False,note='lathe'):
+    """Revolve a 2D (axial, radius) profile into a smooth tapered/flared manifold solid."""
+    pts=[]
+    for d,w in profile:
+        w=max(w,.03)
+        for i in range(n):
+            t=(i+.5)*tau/n
+            q,p=w*cos(t),w*sin(t)
+            pts.append((x0+d,y0+q,z0+p) if axis=='X' else (x0+q,y0+d,z0+p) if axis=='Y' else (x0+q,y0+p,z0+d))
+    m=len(profile)
+    fs=[]
+    for k in range(m if closed_loop else m-1):
+        j=(k+1)%m
+        for i in range(n):
+            u=(i+1)%n
+            fs.append((k*n+i,k*n+u,j*n+u,j*n+i))
+    if not closed_loop:
+        fs.extend([tuple(range(n)),tuple(range(len(pts)-n,len(pts)))])
+    shape(pts,fs,color,note=note)
+
+def helix(x0,x1,y0,z0,r_coil,r_wire,turns,color,steps=48,n_seg=8,phase=0.0):
+    """True 3D helical induction/accelerator coil wrapped around the X axis."""
+    pts=[]
+    for s in range(steps+1):
+        u=s/steps
+        x=x0+(x1-x0)*u
+        ang=phase+turns*tau*u
+        ca,sa=cos(ang),sin(ang)
+        # Tangent along helix
+        tx=(x1-x0)
+        ty=-r_coil*turns*tau*sa
+        tz=r_coil*turns*tau*ca
+        tl=(tx*tx+ty*ty+tz*tz)**.5
+        tx,ty,tz=tx/tl,ty/tl,tz/tl
+        # Radial normal (0, ca, sa), binormal = T x N
+        nx,ny,nz=0.0,ca,sa
+        bx,by,bz=ty*nz-tz*ny,tz*nx-tx*nz,tx*ny-ty*nx
+        bl=(bx*bx+by*by+bz*bz)**.5
+        bx,by,bz=bx/bl,by/bl,bz/bl
+        cx,cy,cz=x,y0+r_coil*ca,z0+r_coil*sa
+        for k in range(n_seg):
+            th=k*tau/n_seg
+            ct,st=cos(th),sin(th)
+            pts.append((cx+r_wire*(ct*nx+st*bx),cy+r_wire*(ct*ny+st*by),cz+r_wire*(ct*nz+st*bz)))
+    fs=[]
+    for s in range(steps):
+        for k in range(n_seg):
+            kn=(k+1)%n_seg
+            fs.append((s*n_seg+k,s*n_seg+kn,(s+1)*n_seg+kn,(s+1)*n_seg+k))
+    fs.append(tuple(range(n_seg)))
+    fs.append(tuple(range(steps*n_seg,(steps+1)*n_seg)))
+    shape(pts,fs,color,note='helix')
+
+def sawblade(x,y,z,r_root,r_tip,teeth,thick,color):
+    """Serrated circular buzzsaw blade lying in the X-Z plane (spinning around Y)."""
+    path=[]
+    for i in range(teeth):
+        a0=i*tau/teeth
+        a1=(i+.32)*tau/teeth
+        a2=(i+.58)*tau/teeth
+        path.append((x+r_root*cos(a0),z+r_root*sin(a0)))
+        path.append((x+r_tip*cos(a1),z+r_tip*sin(a1)))
+        path.append((x+(r_root+.35*(r_tip-r_root))*cos(a2),z+(r_root+.35*(r_tip-r_root))*sin(a2)))
+    slab(path,y-thick*.5,y+thick*.5,color,b=.04,n=1,axis='Y',note='sawblade')
+
+def angled_rod(p0,p1,r0,r1,color,n=12):
+    """Tapered strut or prong between two arbitrary 3D points."""
+    dx,dy,dz=p1[0]-p0[0],p1[1]-p0[1],p1[2]-p0[2]
+    l=(dx*dx+dy*dy+dz*dz)**.5
+    ux,uy,uz=dx/l,dy/l,dz/l
+    # Pick perpendicular basis
+    if abs(uz)<.9:ax,ay,az=0.,0.,1.
+    else:ax,ay,az=1.,0.,0.
+    bx,by,bz=uy*az-uz*ay,uz*ax-ux*az,ux*ay-uy*ax
+    bl=(bx*bx+by*by+bz*bz)**.5
+    bx,by,bz=bx/bl,by/bl,bz/bl
+    cx,cy,cz=uy*bz-uz*by,uz*bx-ux*bz,ux*by-uy*bx
+    pts=[]
+    for p,r in ((p0,r0),(p1,r1)):
+        for i in range(n):
+            t=i*tau/n
+            ct,st=cos(t),sin(t)
+            pts.append((p[0]+r*(ct*bx+st*cx),p[1]+r*(ct*by+st*cy),p[2]+r*(ct*bz+st*cz)))
+    fs=[]
+    for i in range(n):
+        j=(i+1)%n
+        fs.append((i,j,n+j,n+i))
+    fs.extend([tuple(range(n)),tuple(range(n,2*n))])
+    shape(pts,fs,color,note='strut')
+
 def pin(x,y,z,r=.35):
     for s in (-1,1):
         rod(x,s*y,z,.17,r,T,n=10,b=.033,axis='Y')
@@ -326,14 +433,16 @@ def stock(end,paint,solid=False):
     box(end+3.4,0,.165,5.05,4.69,.37,paint,.095,.145)
 
 def sight(x,z,front=False):
-    box(x,0,z+.866,1.94,2.86,2.42,O,.11,.33)
-    rod(x,0,z+2.57,1.59,1.61,C,1.18,16,.10)
-    rod(x-.8,0,z+2.57,.19,1.54,T,1.26,16,.03)
+    # Sleek low-profile tactical winged iron sights (replaces oversized keyring hoop).
+    box(x,0,z+.42,2.1,2.2,.84,O,.08,.18)
+    for s in (-1,1):
+        slab([(x-.9,z+.7),(x+.9,z+.7),(x+.45,z+1.85),(x-.55,z+1.85)],s*1.05-.26,s*1.05+.26,C,.05)
     if front:
-        box(x,0,z+2.03,.68,.34,1.18,T,.055,.129)
-        box(x,0,z+2.69,.55,.31,.27,I,.04,.07)
+        box(x,0,z+1.25,.55,.32,1.15,T,.04,.08)
+        box(x,0,z+1.82,.48,.28,.26,I,.03,.06)
     else:
-        for s in (-1,1):rod(x-.90,1.36*s,z+2.57,.149,.144,I,n=8,b=.02)
+        for s in (-1,1):
+            box(x-.65,s*.72,z+1.35,.22,.28,.45,I,.03,.05)
 
 def side_port(x,y,z,l):
     pair(x,y,z,l,.48,2.25,O,.105,.33)
@@ -347,305 +456,308 @@ def side_port(x,y,z,l):
     for d in (-1,1):pin(x+d*l*.531,y-.08,z-1.91,.36)
 
 def pulse():
+    # Q3A Heavy Machinegun / Arena Carbine: sculpted angular gunmetal receiver,
+    # cylindrical perforated barrel cooling shroud with tapered muzzle compensator,
+    # curved dark magazine, and sleek low-profile tactical iron sights.
     stem()
-    stock(-12.4,S)
-    # Deep blue-black receiver, sand green shoulder and perforated guard.
-    slab([(-4.78,.37),(-3.43,1.32),(21.89,1.32),(23.19,.49),(23.19,-4.38),
-          (20.76,-6.73),(14.28,-6.73),(12.51,-5.44),(-3.68,-5.44),(-4.78,-4.19)],
-         -3.29,3.29,O,.25,2)
-    pair(7.41,3.24,-3.82,22.47,.51,2.89,S,.12,.54)
-    side_port(6.77,3.33,-.92,12.46)
-    pair(5.58,3.52,-4.53,10.11,.16,.55,C,.038,.10)
-    for j in range(4):stripe(2.21+j*.79,3.62,-4.53,.36,.36,I if j==0 else T)
-    # Broad raked ribbed magazine with extended base plate.
-    box(17.78,0,-6.25,8.91,6.1,3.44,O,.18,.64,-.045)
-    box(17.83,0,-7.68,9.38,6.34,.89,T,.14,.15,-.045)
-    slab([(14.14,-7.54),(21.58,-7.54),(22.97,-15.32),(25.26,-21.63),
-          (18.31,-23.57),(15.57,-16.21)],-2.56,2.56,C,.27,2)
+    stock(-12.4,O,False)
+    # Sculpted contoured upper/lower receiver (tapered nose, beveled cheeks)
+    slab([(-4.7,.2),(-3.1,1.65),(21.6,1.65),(23.6,.3),(23.6,-4.3),
+          (20.6,-6.5),(14.2,-6.5),(12.4,-5.3),(-3.7,-5.3),(-4.7,-4.0)],
+         -3.1,3.1,O,.28,2,note='mg_receiver')
+    # Chamfered upper spine cover
+    slab([(-3.5,1.4),(21.0,1.4),(20.2,2.45),(-2.2,2.45)],-2.1,2.1,T,.18,2,note='mg_spine')
+    pair(7.6,3.15,-3.6,22.0,.42,2.4,S,.11,.42)
+    side_port(6.8,3.22,-.75,12.2)
+    for j in range(4):
+        stripe(2.2+j*.82,3.34,-4.2,.38,.36,I if j==0 else E)
+    # Curved raked combat magazine with ribbed polymer grips
+    box(17.7,0,-6.1,8.6,5.8,3.2,O,.16,.55,-.05)
+    box(17.7,0,-7.5,9.0,6.1,.85,T,.12,.14,-.05)
+    slab([(14.2,-7.3),(21.2,-7.3),(22.7,-15.0),(24.9,-21.2),
+          (18.2,-23.0),(15.5,-15.8)],-2.4,2.4,C,.24,2,note='mg_mag')
     for j in range(3):
-        pair(16.48+1.93*j,2.58,-12.25,.89,.25,7.14,O,.07,.21,.20)
-        pair(18.26+1.93*j,2.58,-18.29,.93,.25,5.19,O,.075,.21,.34)
-    box(21.83,0,-22.54,8.21,5.71,1.19,S,.15,.29,.28)
-    box(21.28,0,-20.55,7.34,5.45,.36,T,.065,.09,.28)
-    rod(29.54,0,-1.54,28.7,1.82,C)
-    box(29.48,0,-1.74,17.68,5.68,5.8,S,.32,.86)
-    pair(29.92,2.87,-1.27,14.76,.26,2.72,C,.09,.35)
-    for j in range(8):
-        x=23.74+j*1.74
-        pair(x,3.036,-1.38,.91,.19,1.91,O,.055,.16,-.27)
-        pair(x,3.142,-1.38,.63,.095,1.42,C,.022,.12,-.27)
-        box(x,0,-4.65,.77,4.26,.47,O,.075,.11)
-    box(37.98,0,-1.58,2.28,6.11,6.18,O,.27,.57)
-    rail(9.8,1.52,24)
-    rail(30.11,1.43,15)
-    sight(1.01,2.06)
-    sight(37.81,1.52,True)
-    for x in (40.,41.,42.):rod(x,0,-1.54,.64,1.98,T if x==40 else O)
-    rod(45.95,0,-1.54,6.66,2.28,O,1.34,20,.15)
-    rod(48.92,0,-1.54,.98,2.49,T,1.54,20,.095)
-    for j in range(3):pair(44.37+j*1.4,2.185,-1.54,.88,.21,1.27,C,.045,.16)
+        pair(16.4+1.85*j,2.45,-12.0,.82,.22,6.8,O,.06,.18,.20)
+        pair(18.2+1.85*j,2.45,-18.0,.86,.22,4.8,O,.06,.18,.34)
+    box(21.6,0,-22.0,7.9,5.4,1.1,T,.14,.25,.28)
+    # Round cylindrical perforated Q3A barrel shroud + stepped lathe barrel + compensator
+    lathe([(22.5,2.95),(23.6,3.35),(37.2,3.15),(38.6,2.55)],S,0,0,-1.54,20,note='mg_shroud')
+    for j in range(6):
+        x=24.6+j*2.15
+        rod(x,0,-1.54,.92,3.42,O,inner=2.85,n=16,b=.08)
+    # Tapered gas tube above shroud + lower angled handguard grip
+    rod(30.4,0,1.25,15.8,.82,C,n=12)
+    box(30.2,0,-4.3,14.8,3.9,1.8,C,.2,.42)
+    # Stepped heavy steel barrel & sculpted ported muzzle brake (lathe)
+    lathe([(37.5,1.85),(39.2,2.1),(44.6,1.65),(45.2,2.25),(48.8,2.25),(49.4,1.95),
+           (49.4,1.15),(48.4,1.05),(38.0,1.05)],O,0,0,-1.54,20,closed_loop=True,note='mg_barrel')
+    rod(48.9,0,-1.54,.95,2.42,T,inner=1.32,n=20,b=.08)
+    for j in range(3):
+        pair(45.8+j*1.05,2.15,-1.54,.58,.24,1.25,C,.04,.12)
+    # Compact low-profile top rail & sleek winged tactical iron sights
+    rail(8.8,2.48,20,2.3)
+    sight(1.0,2.52,False)
+    sight(37.6,1.72,True)
 
 def optic(x,z,length,r,paint):
+    # Tapered lathe precision scope with flared objective & ocular bells
     for d in (-1,1):
-        box(x+d*length*.22,0,z-r-1.49,3.24,3.96,3.83,O,.18,.37)
-        rod(x+d*length*.22,0,z,1.59,r*.94,T,0,20)
-        pin(x+d*length*.22,2.03,z-r-1.84,.42)
-    rod(x,0,z,length,r*.74,O,n=24)
+        box(x+d*length*.22,0,z-r-1.15,3.1,3.5,3.2,O,.16,.34)
+        rod(x+d*length*.22,0,z,1.55,r*.88,T,0,20)
+        pin(x+d*length*.22,1.82,z-r-1.5,.38)
+    lathe([(-length*.56,r*1.02),(-length*.48,r*1.05),(-length*.34,r*.76),
+           (length*.30,r*.76),(length*.46,r*1.12),(length*.56,r*1.10),
+           (length*.56,r*.84),(length*.42,r*.66),(-length*.42,r*.66),(-length*.56,r*.80)],
+          O,x,0,z,24,closed_loop=True,note='scope_tube')
     for d in (-1,1):
-        rod(x+d*length*.424,0,z,length*.32,r,paint,r*.78,24,.13)
-        rod(x+d*length*.538,0,z,length*.14,r*1.097,C,r*.81,24)
-        rod(x+d*length*.547,0,z,.53,r*.94,O,n=24)
-        rod(x+d*length*.571,0,z,.529,r*.64,I,n=20,b=.017)
-        rod(x+d*length*.583,0,z,.36,r*.86,C,r*.084,20,.048)
-        rod(x+d*length*.353,0,z,.57,r*1.049,T,n=24)
-    rod(x,0,z+r*.88,1.71,r*.65,C,axis='Z')
-    rod(x,0,z+r*1.14,.44,r*.74,T,axis='Z')
-    rod(x,0,z+r*1.31,.51 if r<3 else .77,r*.68,O,axis='Z')
-    rod(x,0,z,r*2.48,r*.58,C,axis='Y')
-    pin(x,r*1.24,z,r*.37)
+        rod(x+d*length*.36,0,z,.65,r*1.02,paint,inner=r*.74,n=20,b=.07)
+        rod(x+d*length*.49,0,z,.52,r*.86,I,n=18,b=.02)
+    rod(x,0,z+r*.84,1.65,r*.62,C,axis='Z')
+    rod(x,0,z+r*1.10,.42,r*.71,T,axis='Z')
+    rod(x,0,z,r*2.32,r*.54,C,axis='Y')
+    pin(x,r*1.18,z,r*.34)
 
 def vortex():
+    # Q3A Heavy Shoulder Rocket Launcher: massive sculpted cylindrical tube with
+    # flared rear exhaust cone, stepped blast collar, 4 cooling fins, twin side reload pods,
+    # top rangefinder hood, and a red-tipped conical warhead peeking inside the bore!
     stem()
-    box(5.,0,-5.36,20.52,6.81,3.66,C,.36,.88)
-    pair(6.41,3.34,-5.52,14.,.47,2.35,T,.13,.39)
-    for i in range(5):stripe(4.66+i*.91,3.575,-5.4,.53,1.56,C)
-    # Concentric pressure shroud, deep dark visible opening, two side pods.
-    rod(13.52,0,1.25,47.25,6.34,O,4.89,28,.28)
-    rod(12.86,0,1.25,45.73,5.17,C,n=24)
-    rod(9.52,0,1.25,31.22,6.65,S,5.62,20,.19)
-    for x in (-8.51,-5.75,5.1,21.95,27.24,35.68):
-        rod(x,0,1.25,1.47,6.98,C,5.68,24,.14)
-    for x in (-7.18,6.54,23.52,29.58,32.18):
-        rod(x,0,1.25,1.38,6.87,E if x==-7.18 else S,5.52,24,.12)
-    rod(-10.24,0,1.25,2.4,7.41,O,5.38,24,.2)
-    rod(-11.38,0,1.25,.74,6.56,T,5.41,24)
-    rod(-10.17,0,1.25,.61,5.61,C,n=24)
-    for j in range(-3,4):
-        box(-10.55,0,1.25+1.25*j,.62,9.74-.81*abs(j),.55,O,.095,.11)
+    box(5.0,0,-5.3,20.4,6.4,3.5,C,.32,.8)
+    pair(6.2,3.2,-5.4,13.6,.44,2.1,T,.12,.35)
+    # Main lathe-sculpted rocket tube with flared exhaust bell & beveled wide muzzle
+    lathe([(-12.2,7.8),(-10.4,7.6),(-8.4,6.1),(24.5,6.1),(26.2,8.4),(27.6,8.4),
+           (28.8,6.5),(37.2,6.5),(39.6,7.3),(40.0,6.7),(40.0,5.0),(37.8,4.9),
+           (-9.0,4.9),(-12.2,6.3)],O,0,0,1.25,28,closed_loop=True,note='rl_tube')
+    # Armored crimson-steel main jacket & heavy reinforcement bands
+    rod(9.2,0,1.25,29.5,6.45,S,inner=5.8,n=24,b=.16)
+    for x,col in ((-9.2,T),(2.8,C),(15.5,T),(26.8,S),(36.2,T),(39.0,C)):
+        rod(x,0,1.25,1.45,6.88 if x!=26.8 else 9.0,col,inner=5.8 if x!=26.8 else 6.4,n=24,b=.12)
+    # Rear exhaust grille plug
+    rod(-9.2,0,1.25,.8,5.1,C,n=20)
+    for j in range(-2,3):
+        box(-9.8,0,1.25+j*1.6,.5,8.8,.55,T,.08,.12)
+    # Iconic conical rocket warhead nose peeking visibly inside the hollow muzzle!
+    rod(10.0,0,1.25,39.0,2.1,C,n=12)
+    lathe([(27.5,2.6),(31.8,3.6),(35.2,3.2),(37.8,1.9),(39.2,.65),(39.6,.18)],S,0,0,1.25,20,note='rl_warhead')
+    rod(33.2,0,1.25,1.2,3.72,E,n=20,b=.08)
+    rod(35.8,0,1.25,.75,3.05,I,n=20,b=.06)
+    # Twin side cylindrical rocket reload pods + angled cooling fins
     for s in (-1,1):
-        y=s*6.54
-        rod(17.81,y,.44,32.1,2.48,O,n=16)
-        for x in (4.12,18.76,31.06):
-            rod(x,y,.44,1.53,2.76,T if x==18.76 else S)
-        rod(34.74,y,.44,3.16,2.58,O,1.78)
-        rod(36.16,y,.44,.58,2.79,T,1.79)
-        for i in range(6):box(7.35+i*1.56,s*8.92,.36,.95,.31,1.47,C,.08,.18,-.3)
-    for i in range(8):
-        rod(-11.73,5.97*cos(i*pi/4),1.25+5.97*sin(i*pi/4),.22,.21,S,n=8)
-    # Stepped blast shield around the clustered tube junction.
-    rod(25.51,0,1.25,1.56,10.46,O,6.15,12,.16)
-    rod(25.95,0,1.25,1.33,10.82,S,9.54,12,.16)
-    rod(24.85,0,1.25,.39,9.13,T,8.47,12,.06)
-    rod(37.43,0,1.25,3.81,7.29,T,5.52,24,.18)
-    rod(39.21,0,1.25,1.47,7.52,C,5.62,24,.13)
-    for i in range(12):
-        a=i*tau/12
-        rod(24.55,7.88*cos(a),1.25+7.88*sin(a),.58,.36,C,n=8)
-    box(7.42,0,7.85,16.63,4.1,1.65,O,.21,.46)
-    sight(3.86,8.19)
-    sight(25.67,10.71,True)
-    box(-3.05,0,6.94,4.77,3.64,2.19,C,.18,.34)
-    for i in range(3):box(-5.48,.93*(i-1),7.17,.15,.46,.71,I if i<2 else O,.038,.11)
-    box(14.,0,-10.4,3.79,4.81,9.76,C,.37,.63,.11)
-    for i in range(4):box(13.53+.16*i,0,-13.61+1.38*i,4.27,5.19,.77,O,.09,.16)
+        y=s*6.85
+        lathe([(1.5,1.9),(3.0,2.55),(32.5,2.55),(35.4,1.95)],O,0,y,.35,16,note='rl_pod')
+        for x in (6.5,18.5,29.8):
+            rod(x,y,.35,1.35,2.82,T if x==18.5 else S,n=16,b=.09)
+        rod(35.6,y,.35,1.2,2.2,C,inner=1.4,n=16,b=.06)
+    # Four radial blast-shield struts
+    for ang in (pi/4,3*pi/4,5*pi/4,7*pi/4):
+        angled_rod((22.5,5.5*cos(ang),1.25+5.5*sin(ang)),(26.8,8.5*cos(ang),1.25+8.5*sin(ang)),.65,.85,T,10)
+    # Top rangefinder optic hood & vertical forward grip
+    box(7.8,0,7.7,15.8,3.6,1.45,O,.18,.4)
+    optic(7.4,9.8,11.8,1.75,S)
+    box(14.0,0,-10.2,3.8,4.6,9.4,C,.32,.58,.12)
+    for i in range(4):
+        box(13.6+.16*i,0,-13.2+1.35*i,4.3,5.0,.72,O,.08,.15)
 
 def prism():
+    # Q3A Iconic Twin-Rail Helical Railgun: long razor-sleek split electromagnetic rails
+    # framing an open glowing plasma channel, wrapped with a 3D helical accelerator coil
+    # and topped by a tapered precision rail-scope!
     stem()
-    stock(-12.46,T)
-    slab([(-5.6,1.67),(2.9,2.55),(15.83,2.55),(22.93,.39),(24.01,-3.52),
-          (19.31,-6.8),(12.58,-6.8),(10.94,-5.62),(-4.26,-5.62)],-3.69,3.69,O,.31,2)
-    pair(7.98,3.7,-1.45,22.43,.58,4.88,E,.16,.69,-.04)
-    pair(7.63,3.99,-1.45,20.14,.41,3.26,C,.086,.56,-.04)
-    for j in range(6):
-        pair(1.16+2.55*j,4.26,-1.23-.099*j,1.67,.49,2.54,S,.13,.31,-.31)
-    rail(7.22,2.61,15)
-    optic(6.08,6.75,18.7,2.49,S)
-    box(17.91,0,-8.12,6.22,6.65,5.51,C,.24,.72,-.21)
-    box(17.45,0,-10.3,6.81,6.94,1.31,S,.14,.29,-.21)
-    box(26.81,0,-4.48,15.61,5.71,2.93,O,.27,.67)
-    pair(26.62,2.89,-4.85,10.36,.33,1.13,T,.08,.19)
-    # Twin long channels bracket an open center gap below the optic.
+    stock(-12.4,T)
+    slab([(-5.4,1.5),(2.8,2.45),(16.2,2.45),(22.8,.4),(23.8,-3.4),
+          (19.2,-6.6),(12.5,-6.6),(10.8,-5.4),(-4.2,-5.4)],-3.5,3.5,O,.28,2,note='rail_rec')
+    pair(7.6,3.55,-1.4,21.4,.52,4.4,S,.15,.62,-.04)
+    pair(7.6,3.86,-1.4,18.2,.32,2.6,C,.08,.48,-.04)
+    for j in range(5):
+        pair(2.0+2.8*j,4.08,-1.3-.08*j,1.45,.38,2.1,E if j==0 else T,.1,.26,-.28)
+    rail(7.2,2.55,14)
+    optic(6.2,6.65,19.2,2.35,S)
+    # Angled plasma cell magazine beneath breech
+    box(17.8,0,-7.9,6.0,6.2,5.2,C,.22,.65,-.2)
+    box(17.3,0,-10.0,6.6,6.6,1.2,S,.14,.28,-.2)
+    box(25.2,0,-4.2,13.6,5.2,2.5,O,.24,.6)
+    # Glowing central plasma core cylinder running down the acceleration channel
+    rod(38.0,0,-.12,34.0,1.25,I,n=16,b=.08)
+    # True 3D helical induction coil wrapping the glowing core!
+    helix(23.5,52.0,0,-.12,2.15,.36,5.5,T,steps=64,n_seg=8)
+    # Split twin tapered electromagnetic rails framing the open glowing channel
     for d in (-1,1):
-        y=3.06*d
-        box(39.05,y,-.37,43.69,3.24,4.1,O,.24,.84)
-        box(39.65,y,1.61,40.61,3.19,.71,T,.12,.23)
-        box(39.6,y,2.,36.15,1.71,.31,S,.063,.095)
-        box(40.35,y-d*1.59,.03,36.57,.36,1.18,I,.065,.17)
-        box(40.14,y+d*1.61,.24,36.71,.39,1.51,C,.086,.28)
-        for j in range(8):
-            box(25.25+j*4.16,y+d*1.81,.24,3.54,.136,.48,I if j in (0,1) else S,.041,.11)
-        for x in (22.21,33.57,56.11):
-            box(x,y,-.25,1.95,4.22,5.61,S,.16,.36)
-        box(60.38,y,-.12,4.49,4.35,5.6,E,.18,.68)
-        box(62.57,y,-.12,.66,3.73,4.73,C,.13,.19)
-        box(62.88,y,-.12,.14,1.35,3.11,I,.031,.054)
-    for x in (22.21,33.57):
-        box(x,0,-2.46,1.69,9.36,1.96,T,.19,.34)
-        pin(x,5.21,-.78,.42)
+        y=3.25*d
+        slab([(20.5,1.8),(58.5,1.35),(62.9,.35),(62.9,-.65),(58.5,-1.65),(20.5,-2.1)],
+             y-1.25,y+1.25,O,.22,2,note='rail_arm')
+        box(41.0,y+d*1.28,-.12,35.5,.38,1.4,C,.08,.24)
+        box(41.2,y-d*1.24,-.12,36.2,.28,.72,I,.04,.12)
+        for j in range(7):
+            box(25.0+j*5.0,y+d*1.48,-.12,2.6,.22,.58,S if j%2 else T,.04,.09)
+        for cx in (22.5,35.5,54.5):
+            box(cx,y,-.12,1.8,3.6,4.8,S,.14,.32)
+        box(60.6,y,-.12,4.2,3.4,4.2,E,.16,.55)
+    # Lower structural cross-bridges tying both rails rigidly to the receiver
+    for cx in (22.5,35.5,54.5):
+        box(cx,0,-2.6,1.9,8.4,1.65,T,.16,.3)
 
 def tide():
+    # Q3A Double-Barrel Combat Shotgun: wide twin side-by-side tapered steel barrels,
+    # ventilated bridge rib, sculpted warm-walnut ribbed pump fore-end & side shell saddle!
     stem()
-    stock(-12.28,O,True)
-    box(5.48,0,-2.34,20.38,6.31,7.36,O,.35,.96)
-    side_port(5.36,3.19,-1.42,10.67)
-    box(5.59,0,1.49,21.12,6.06,1.69,S,.22,.58)
-    pair(4.27,3.14,-4.59,15.67,.29,.78,T,.071,.24)
-    # Wide paired bores with a ribbed bridge and sliding pump below.
-    for y in (-2.26,2.26):
-        rod(29.26,y,.25,33.42,2.27,O,1.69,20,.13)
-        rod(23.91,y,.25,26.39,1.79,C)
-        rod(45.54,y,.25,2.78,2.45,T,1.85,20,.16)
-        for x in (14.71,32.92,42.43):rod(x,y,.25,1.11,2.43,C,1.91,20)
-    box(29.13,0,2.24,33.71,2.81,.8,C,.12,.19)
-    rail(18.86,2.72,30,2.01)
-    rod(26.81,0,-3.77,28.35,1.91,C)
-    rod(41.11,0,-3.77,1.72,2.03,T)
-    box(24.59,0,-4.35,16.63,7.51,5.11,S,.37,.94)
-    for i in range(10):
-        x=17.99+i*1.48
-        box(x,0,-5.28,.89,7.99,4.43,O,.17,.32,.108)
-        pair(x,4.03,-5.32,.41,.19,2.14,C,.047,.15,.108)
-    box(42.32,0,-2.37,1.19,5.44,5.1,O,.14,.29)
-    sight(3.72,3.04)
-    box(44.,0,3.81,1.85,1.15,2.71,C,.23,.26)
-    rod(43.21,0,4.86,.86,.394,I,n=12)
+    stock(-12.2,S,True)
+    # Contoured shotgun breech receiver
+    slab([(-4.6,1.1),(-2.2,2.2),(15.4,2.2),(16.4,.6),(16.4,-5.4),
+          (13.8,-6.0),(-4.6,-5.8)],-3.25,3.25,O,.3,2,note='sg_rec')
+    side_port(5.4,3.3,-1.2,10.2)
+    pair(4.2,3.28,-4.3,15.0,.28,.74,T,.07,.22)
+    # Side 4-shell shotgun saddle (crimson casings + brass rims visible in 1P!)
     for j in range(4):
-        x=-3.48+1.69*j
-        rod(x,-3.62,-1.96,4.77,.88,S,n=12,axis='Z')
-        rod(x,-3.62,.21,.63,.93,T,n=12,axis='Z')
-        rod(x,-3.62,.57,.27,.61,C,n=12,axis='Z')
-    box(-1.1,-3.91,-2.63,7.62,1.66,1.37,C,.16,.23)
+        x=-3.2+1.65*j
+        rod(x,-3.65,-1.8,4.6,.82,S,n=14,axis='Z')
+        rod(x,-3.65,.3,.68,.88,T,n=14,axis='Z')
+        rod(x,-3.65,.68,.25,.56,E,n=12,axis='Z')
+    box(-0.75,-3.95,-2.45,7.4,1.55,1.3,C,.14,.2)
+    # Wide twin side-by-side heavy tapered shotgun barrels (lathe + twin hollow chokes)
+    for y in (-2.26,2.26):
+        lathe([(14.0,2.35),(20.0,2.28),(43.8,2.15),(44.6,2.42),(46.8,2.42),(46.9,2.15),
+               (46.9,1.62),(44.2,1.58),(14.2,1.58)],O,0,y,.25,20,closed_loop=True,note='sg_barrel')
+        rod(24.0,y,.25,22.0,1.62,C,n=16)
+        rod(45.7,y,.25,2.2,2.48,T,inner=1.78,n=20,b=.12)
+        for x in (16.5,33.2,42.5):
+            rod(x,y,.25,1.05,2.42,C,inner=1.95,n=20,b=.08)
+    # Ventilated top shotgun rib & crisp glowing bead front sight (no giant hoop!)
+    box(30.2,0,2.38,31.4,2.4,.68,C,.1,.16)
+    for j in range(11):
+        box(16.6+j*2.6,0,2.78,1.55,2.1,.34,O,.05,.09)
+    box(44.6,0,3.25,1.6,1.05,1.25,O,.12,.18)
+    rod(44.2,0,4.02,.85,.34,I,n=12)
+    sight(2.8,2.05,False)
+    # Lower tubular shell magazine + sculpted curved walnut/polymer ribbed pump fore-end
+    rod(27.0,0,-3.75,28.5,1.88,C,n=18)
+    rod(41.2,0,-3.75,1.65,2.04,T,n=18)
+    lathe([(16.2,3.4),(17.6,4.0),(31.8,4.0),(33.2,3.3)],S,0,0,-4.45,20,note='sg_pump')
+    for i in range(9):
+        rod(18.0+i*1.65,0,-4.45,.72,4.18,O,inner=3.65,n=20,b=.08)
+    box(42.2,0,-2.2,1.25,5.2,4.8,O,.14,.28)
 
 models={
-    'Pulse':(pulse,[.139,.234,.181],[.08,.95,.69],[49.41,0,-1.54],[37.81,0,4.21]),
-    'Tide':(tide,[.281,.088,.045],[.14,.63,1],[46.93,0,.25],[43.21,0,4.86]),
-    'Vortex':(vortex,[.892,.473,.042],[.52,.11,1],[39.945,0,1.25],[25.67,0,13.4]),
-    'Prism':(prism,[.239,.073,.441],[.82,.69,1],[62.95,0,-.12],[6.08,0,6.75]),
+    'Pulse':(pulse,[.24,.27,.24],[.12,.92,.68],[49.41,0,-1.54],[37.6,0,3.55]),
+    'Tide':(tide,[.38,.17,.07],[1,.55,.12],[46.93,0,.25],[44.2,0,4.02]),
+    'Vortex':(vortex,[.54,.11,.06],[1,.36,.06],[40.0,0,1.25],[7.4,0,9.8]),
+    'Prism':(prism,[.18,.26,.42],[.14,.98,.66],[62.95,0,-.12],[6.2,0,6.65]),
 }
 
 def flux():
-    # Impact gauntlet, inset hand well, forward knuckle teeth.
+    # Q3A Iconic Buzzsaw Gauntlet: contoured cyber-armored forearm/knuckle housing
+    # driving an exposed 18-tooth circular serrated buzzsaw blade with glowing hub!
     stem()
-    box(3.93,0,-3.03,17.75,6.71,5.78,C,.41,.88)
-    box(5.94,0,-1.31,23.25,8.32,5.29,O,.46,1.16)
-    box(1.97,0,.91,13.69,8.87,2.71,S,.3,.86)
-    rail(3.94,2.32,7)
-    pair(3.43,4.19,-1.75,15.96,.71,3.84,T,.19,.76)
-    for j in range(6):
-        pair(-2.19+j*2.11,4.61,-1.61,1.26,.27,2.46,C,.089,.31,-.46)
-    box(-3.31,0,1.85,2.73,6.01,1.19,C,.19,.36)
-    for j in range(4):box(-4.68,j-1.5,1.85,.17,.63,.57,I if j<3 else O,.047,.09)
-    # Outer armor rails flank the fingers without touching them.
-    for s in (-1,1):
-        y=s*7.94
-        box(6.06,y,-5.37,14.33,2.28,5.22,O,.33,1.02,-.28)
-        box(6.02,y+s*1.07,-5.32,11.38,.65,3.85,S,.17,.96,-.28)
-        box(6.02,y+s*1.42,-5.39,8.12,.27,1.77,C,.17,.48,-.28)
-        for j in range(4):
-            box(3.44+1.68*j,y+s*1.58,-4.69-.48*j,.78,.15,1.03,I if j==0 else T,.061,.16,.23)
-        rod(12.16,s*6.63,-6.39,4.91,2.38,C,axis='Y')
-        rod(12.16,s*9.13,-6.39,1.16,1.99,T,n=12,axis='Y')
-        rod(12.16,s*9.73,-6.39,.47,1.45,O,n=12,axis='Y')
-        rod(12.16,s*9.96,-6.39,.29,.94,I,.51,12,.053,'Y')
-        rod(12.16,s*7.74,-12.31,8.66,1.25,T,axis='Z')
-        rod(12.16,s*7.74,-14.54,6.45,1.74,O,axis='Z')
-    box(13.49,0,-10.,8.31,13.41,15.11,O,.43,1.72)
-    box(13.56,0,-16.81,7.36,17.27,3.17,S,.34,.91)
-    box(15.28,0,-6.77,6.41,15.49,14.22,S,.42,1.39)
-    box(18.23,0,-6.83,2.21,16.68,13.64,C,.28,1.26)
+    # Sleek tapered armored gauntlet forearm/hand cowling
+    slab([(-4.4,1.2),(14.5,1.8),(17.2,-1.2),(15.2,-5.8),(-4.4,-5.4)],-3.6,3.6,O,.34,2,note='gauntlet_shell')
+    box(3.8,0,1.45,14.2,6.4,1.75,S,.26,.68)
+    pair(3.6,3.8,-1.6,14.8,.65,3.2,T,.16,.55)
     for j in range(4):
-        z=-2.01-3.18*j
-        box(19.12,0,z,2.19,15.71,2.46,O,.26,.53)
-        for y in (-5.85,-1.95,1.95,5.85):
-            slab([(19.3,z+1.03),(21.16,z+1.03),(23.82,z-.68),(23.82,z-1.),(19.3,z-1.)],
-                 y-1.51,y+1.51,T,.13)
-        pair(19.34,7.86,z,1.23,.22,1.14,I,.093,.19)
-    box(14.86,0,.52,4.64,12.91,1.11,T,.17,.43)
-    for j in range(5):box(14.98,-4.44+2.22*j,1.11,2.33,1.28,.44,C,.09,.14,-.08)
+        box(-4.35,(j-1.5)*1.1,1.35,.42,.65,.55,I if j<3 else E,.04,.08)
+    # Armored outer knuckle cages flanking the glove cleanly (zero overlap!)
+    for s in (-1,1):
+        y=s*7.65
+        slab([(-1.0,-2.0),(12.5,-4.4),(13.5,-8.6),(2.2,-7.8),(-1.5,-5.2)],y-1.05,y+1.05,O,.24,2,note='gauntlet_cheek')
+        box(6.2,y+s*1.02,-5.4,10.2,.52,2.8,S,.14,.55,-.24)
+        # Forward twin titanium fork arms holding the circular saw axle
+        angled_rod((11.5,s*6.8,-5.8),(18.6,s*2.1,-5.2),1.55,1.15,T,12)
+        angled_rod((11.5,s*6.8,-8.8),(18.6,s*2.1,-5.2),1.25,.95,O,12)
+        rod(12.0,s*6.4,-6.3,4.2,2.1,C,axis='Y')
+        rod(12.0,s*8.6,-6.3,.9,1.65,T,n=12,axis='Y')
+        rod(12.0,s*9.1,-6.3,.32,1.0,I,inner=.52,n=12,axis='Y')
+    # Central motor drive housing & heavy axle hub
+    box(13.2,0,-5.4,5.4,12.2,6.8,C,.32,.95)
+    box(13.8,0,-2.2,6.2,9.2,2.6,S,.24,.6)
+    rod(18.6,0,-5.2,4.8,2.15,T,n=18,axis='Y')
+    rod(18.6,0,-5.2,5.3,1.35,I,inner=.65,n=16,axis='Y')
+    # Iconic 18-tooth serrated titanium buzzsaw blade extending forward!
+    sawblade(18.6,0,-5.2,6.4,8.65,18,.68,T)
+    rod(18.6,0,-5.2,.82,6.45,O,inner=4.4,n=24,axis='Y')
+    rod(18.6,0,-5.2,.92,4.35,I,inner=2.2,n=24,axis='Y')
+    # Upper splash guard curved smoothly behind the blade
+    slab([(11.8,1.9),(17.8,3.6),(22.6,2.1),(21.6,.8),(16.8,1.9),(12.4,.6)],-1.45,1.45,S,.18,2,note='saw_guard')
 
 def arc():
-    # Insulated rifle with opposing copper combs and an open discharge notch.
+    # Q3A Iconic 3-Prong Tesla Lightning Gun: glowing cyan plasma capacitor cylinder
+    # wrapped by a 3D copper helical coil, ceramic insulator discs & 3 converging Tesla prongs!
     stem()
-    stock(-12.17,S)
-    box(7.43,0,-1.26,23.78,7.17,8.19,O,.46,1.02)
-    box(8.81,0,2.54,23.6,6.73,1.56,T,.21,.49)
-    side_port(5.61,3.59,-.83,11.74)
-    rail(6.52,3.38,15)
-    sight(1.73,3.72)
-    box(16.34,0,-7.88,6.11,6.44,7.14,C,.24,.69)
-    for j in range(4):
-        box(16.34,0,-7.81-.96*j,6.56,6.97,.61,S,.09,.14)
-    rod(24.17,0,-.1,17.1,4.46,C,n=20)
-    for j in range(7):
-        rod(18.32+2.08*j,0,-.1,1.09,5.48,T if j in (0,6) else S,4.31,20,.14)
-        rod(19.43+2.08*j,0,-.1,.49,4.74,I,4.13,20)
-    box(26.61,0,-5.42,14.57,5.88,2.77,C,.28,.84)
-    box(26.14,0,-6.87,11.75,6.14,1.19,T,.13,.34)
-    rod(33.62,0,-.1,4.3,6.3,O,n=12)
-    rod(35.53,0,-.1,1.69,6.56,S,5.27,12,.14)
-    rod(35.85,0,-.1,1.3,3.61,T,2.28,20)
-    rod(36.29,0,-.1,.82,2.49,I,n=16)
-    for d in (-1,1):
-        y=d*4.87
-        box(40.88,y,-.11,16.98,2.91,4.15,O,.24,.82)
-        box(40.94,y+d*1.36,-.11,14.56,.55,3.29,T,.14,.64)
-        box(41.82,y+d*1.62,-.11,11.83,.28,1.81,C,.088,.31)
-        box(41.91,y+d*1.81,-.11,10.49,.21,.61,I,.052,.17)
-        for j in range(4):
-            box(36.52+j*2.5,y,1.96,1.39,3.14,1.16,S,.19,.28,-.23)
-        rod(50.72,y,-.11,5.74,1.33,T)
-        for j in range(3):rod(49.61+j*1.16,y,-.11,.57,1.64,C)
-        box(54.37,d*3.78,-.1,2.42,4.48,2.96,S,.26,.74)
-        rod(54.62,d*1.64,-.1,1.26,.91,I,n=16,axis='Y')
-    box(33.27,0,5.67,2.51,2.39,1.59,O,.17,.29)
-    box(33.07,0,6.39,1.97,.56,.72,I,.09,.17)
+    stock(-12.0,O)
+    slab([(-4.8,1.5),(17.6,2.2),(19.8,.2),(19.8,-4.8),(17.0,-5.6),(-4.8,-5.4)],
+         -3.4,3.4,O,.34,2,note='lg_rec')
+    box(8.0,0,2.35,21.5,5.6,1.3,T,.18,.4)
+    side_port(5.5,3.45,-.8,11.2)
+    rail(6.5,3.05,14)
+    sight(1.8,3.2,False)
+    # High-voltage underside battery pack
+    box(16.2,0,-7.6,5.9,6.0,6.6,C,.22,.6)
+    for j in range(3):
+        box(16.2,0,-7.4-j*1.2,6.4,6.5,.58,S,.08,.14)
+    # Glowing central plasma core cylinder + white ceramic insulator rings + copper helix!
+    rod(26.5,0,-.1,17.8,2.95,I,n=20,b=.12)
+    helix(19.2,34.2,0,-.1,3.75,.42,4.5,S,steps=56,n_seg=8)
+    for j in range(6):
+        rod(19.6+2.85*j,0,-.1,.85,4.85,E if j%2 else T,inner=3.05,n=20,b=.1)
+    # Heavy emitter collar housing
+    lathe([(33.8,4.6),(35.4,5.8),(37.6,5.8),(39.2,4.2)],O,0,0,-.1,18,note='lg_collar')
+    rod(36.5,0,-.1,1.4,6.1,S,inner=5.0,n=18,b=.1)
+    rod(39.4,0,-.1,1.6,2.6,I,n=16,b=.08)
+    # Three iconic converging Tesla emitter prongs (left, right, bottom) forming an open arc cage!
+    for py,pz in ((4.8,1.2),(-4.8,1.2),(0.0,-5.0)):
+        angled_rod((36.5,py,pz),(50.5,py*.68,pz*.68),1.35,.92,O,12)
+        angled_rod((50.5,py*.68,pz*.68),(55.2,py*.28,pz*.28),.92,.58,T,12)
+        rod(44.0,py*.82,pz*.82,1.1,1.45,S,n=12,b=.08)
+        rod(55.3,py*.26,pz*.26,.95,.62,I,n=12,b=.06)
+    # Lower structural under-barrel rail
+    box(27.5,0,-5.3,15.8,4.6,2.2,C,.22,.6)
+    sight(36.5,5.6,True)
 
 def eclipse():
-    # Large plasma shell with ceramic shoulder jacket and vented flux rings.
+    # Q3A Iconic BFG10K Plasma Cannon: massive sculpted dual-cheek heavy cannon,
+    # flared turbine energy muzzle (lathe), visible glowing green plasma core behind
+    # curved radiator ribs & twin pressurized side plasma conduits!
     stem()
-    box(5.97,0,-5.61,21.87,7.44,3.96,O,.33,.96)
-    rod(8.23,0,1.32,36.37,7.66,O,n=16)
-    rod(6.96,0,1.32,25.08,8.42,T,n=12)
-    rod(-9.69,0,1.32,3.27,8.33,C,6.47,20,.21)
-    rod(-10.63,0,1.32,2.42,7.12,S,5.84,20,.16)
-    rod(-10.11,0,1.32,1.14,5.91,C,n=20)
-    rod(-10.96,0,1.32,1.39,4.72,T,3.91,20)
-    rod(-10.88,0,1.32,.97,3.42,I,2.81,20)
-    rod(-10.85,0,1.32,1.21,2.6,O,n=8)
-    for j in range(3):box(-11.47,0,.42+j*.91,.26,3.54,.4,E if j==2 else S,.076,.137)
-    pair(7.35,7.75,1.42,24.02,3.34,10.28,S,.46,2.16,-.06)
-    pair(7.31,9.29,1.28,20.48,.91,7.38,C,.19,1.44,-.06)
-    for j in range(6):
-        pair(-.34+3.09*j,9.84,1.43-.17*j,1.74,.48,5.15,I if j==5 else T,.14,.39,-.43)
-    box(4.53,0,8.63,16.79,9.72,2.91,O,.39,.86)
-    box(4.58,0,10.14,13.56,7.34,.95,S,.18,.35)
-    rail(3.11,10.67,9)
-    box(1.4,0,11.87,4.19,3.98,1.57,C,.11,.46)
-    pair(-.7,1.11,11.86,.28,.38,.96,I,.056,.082)
-    rod(30.01,0,1.32,21.86,5.98,C,n=24)
-    for i in range(4):
-        x=21.34+i*4.58
-        rod(x,0,1.32,1.63,8.91,O,5.69,20,.16)
-        rod(x+.94,0,1.32,.67,7.98,T,5.72,20,.1)
-        rod(x+2.4,0,1.32,1.44,6.46,I,5.57,20,.17)
-    rod(40.46,0,1.32,7.24,8.57,O,6.91,20,.28)
-    rod(42.08,0,1.32,3.61,9.38,S,8.14,16,.26)
-    rod(44.04,0,1.32,1.89,8.89,T,6.87,20,.14)
-    rod(42.43,0,1.32,4.29,7.31,C,5.31,20,.19)
-    rod(41.24,0,1.32,1.09,5.91,I,4.36,20)
-    rod(43.08,0,1.32,4.72,4.62,O,3.09,20,.21)
+    box(5.8,0,-5.5,21.4,7.2,3.8,O,.3,.9)
+    # Main cylindrical containment chamber (lathe)
+    lathe([(-10.8,5.8),(-9.2,7.4),(16.0,7.8),(18.8,6.6)],O,0,0,1.32,24,note='bfg_body')
+    rod(-10.2,0,1.32,1.6,6.8,T,inner=5.2,n=20,b=.12)
+    rod(-10.5,0,1.32,1.1,4.2,I,inner=2.4,n=20,b=.08)
+    for j in range(3):
+        box(-10.65,0,.45+j*.88,.48,3.2,.38,E if j==2 else S,.06,.1)
+    # Twin sculpted armored side cheeks + glowing vents
     for d in (-1,1):
-        box(29.24,d*7.32,5.09,24.21,3.26,3.79,S,.31,.94)
-        box(29.74,d*7.47,6.96,19.44,2.07,.46,C,.095,.16)
-    box(22.39,0,-7.98,20.87,8.12,4.84,C,.26,.69)
-    for i in range(5):box(14.73+i*3.67,0,-9.47,2.17,8.88,3.14,T,.27,.46)
-    box(40.41,0,10.86,3.54,4.41,2.79,O,.24,.49)
-    box(40.61,0,12.22,2.18,.59,.85,I,.13,.21)
+        slab([(-4.5,-3.2),(18.5,-4.0),(21.0,2.5),(17.5,6.8),(-3.5,6.2)],
+             d*7.6-1.5,d*7.6+1.5,S,.36,2,note='bfg_cheek')
+        for j in range(5):
+            box(.5+j*3.4,d*9.15,1.4,1.65,.42,4.4,I if j==4 else T,.1,.26,-.35)
+    # Top armored cooling spine + emitter rail
+    box(5.0,0,8.2,17.2,8.6,2.6,O,.34,.75)
+    box(5.0,0,9.6,13.8,6.2,.9,T,.16,.3)
+    rail(3.8,10.1,9)
+    # Visible glowing plasma containment core caged inside curved accelerator rings!
+    rod(28.5,0,1.32,21.5,4.85,I,n=24,b=.2)
+    for i in range(4):
+        x=21.2+i*4.4
+        rod(x,0,1.32,1.45,7.9,O,inner=5.4,n=20,b=.14)
+        rod(x+.9,0,1.32,.65,7.1,T,inner=5.5,n=20,b=.09)
+    # Twin pressurized side plasma conduits bridging cheeks to turbine muzzle
+    for d in (-1,1):
+        rod(29.2,d*6.9,4.2,22.0,1.65,T,n=16,b=.1)
+        rod(29.2,d*6.9,-1.6,22.0,1.65,C,n=16,b=.1)
+    # Dramatic flared BFG10K turbine muzzle bell (lathe hollow bore!)
+    lathe([(36.8,6.2),(38.6,8.4),(43.2,9.2),(45.2,8.4),(45.4,7.4),
+           (45.4,5.6),(43.0,5.2),(37.2,5.0)],O,0,0,1.32,24,closed_loop=True,note='bfg_muzzle')
+    rod(42.2,0,1.32,2.8,9.45,S,inner=8.2,n=20,b=.18)
+    rod(44.2,0,1.32,1.3,8.6,T,inner=6.8,n=20,b=.12)
+    rod(41.2,0,1.32,1.2,5.8,I,inner=4.2,n=20,b=.1)
+    # Heavy underside capacitor chin
+    box(22.0,0,-7.6,19.8,7.6,4.4,C,.24,.6)
+    for i in range(5):
+        box(14.8+i*3.5,0,-9.0,1.9,8.2,2.6,T,.22,.4)
+    sight(39.8,9.4,True)
 
 last={
-    'Flux':(flux,[.276,.406,.053],[.54,1,.05],[23.82,0,-6.81],[14.86,0,1.11]),
-    'Arc':(arc,[.583,.227,.077],[.02,.90,1],[55.59,0,-.10],[33.07,0,6.39]),
-    'Eclipse':(eclipse,[.386,.065,.175],[1,.76,.08],[45.44,0,1.32],[40.61,0,12.22]),
+    'Flux':(flux,[.24,.28,.32],[.12,1.0,.52],[27.2,0,-5.2],[14.86,0,2.5]),
+    'Arc':(arc,[.58,.28,.10],[.05,.90,1.0],[55.59,0,-.10],[36.5,0,7.2]),
+    'Eclipse':(eclipse,[.18,.36,.16],[.24,1.0,.26],[45.44,0,1.32],[39.8,0,11.0]),
 }
 
 # The conversion armories reuse the common grip and small fittings. Each
@@ -730,8 +842,8 @@ def mender():
     chassis(-10.45,E)
     ribs(19.17,34.44,E)
     shroud(32.86,39.8,2.18,E)
-    sight(3.21,2.83)
-    sight(31.77,2.81,True)
+    sight(3.21,2.45)
+    sight(31.77,2.45,True)
     # Paired vertical medical reservoirs and large ceramic insignia.
     for y in (-2.15,2.15):
         rod(16.47,y,-10.13,12.48,2.07,T,n=16,axis='Z')
@@ -793,12 +905,12 @@ def weaver():
     sight(31.34,2.22,True)
 
 relay={
-    'Swift':(swift,[.071,.363,.251],[.02,.95,.66],[44.7,0,-1.18],[29.17,0,4.71]),
-    'Bastion':(bastion,[.571,.261,.061],[1,.68,.12],[56.58,0,-1.18],[6.84,0,6.02]),
-    'Mender':(mender,[.044,.47,.288],[.16,1,.66],[42.98,0,-1.18],[31.77,0,5.5]),
-    'Anchor':(anchor,[.731,.336,.063],[1,.54,.09],[45.36,0,-1.18],[6.55,0,4.63]),
-    'Kite':(kite,[.219,.441,.638],[.52,.83,1],[35.09,0,-1.18],[23.82,0,3.78]),
-    'Weaver':(weaver,[.351,.126,.552],[.72,.22,1],[41.99,0,-1.18],[31.34,0,4.91]),
+    'Swift':(swift,[.22,.30,.24],[.16,.92,.58],[44.7,0,-1.18],[29.17,0,4.71]),
+    'Bastion':(bastion,[.42,.26,.11],[1,.55,.12],[56.58,0,-1.18],[6.84,0,6.02]),
+    'Mender':(mender,[.58,.12,.10],[.14,1,.52],[42.98,0,-1.18],[31.77,0,5.5]),
+    'Anchor':(anchor,[.48,.22,.08],[1,.48,.10],[45.36,0,-1.18],[6.55,0,4.63]),
+    'Kite':(kite,[.24,.30,.36],[.24,.82,1],[35.09,0,-1.18],[23.82,0,3.78]),
+    'Weaver':(weaver,[.46,.28,.12],[.22,.85,1],[41.99,0,-1.18],[31.34,0,4.91]),
 }
 
 def skip():
@@ -895,32 +1007,32 @@ def veil():
     box(4.61,0,4.09,.48,.51,.44,I,.054,.13)
 
 salts={
-    'Skip':(skip,[.193,.125,.342],[.59,.13,1],[33.13,0,-1.18],[19.38,0,4.31]),
-    'Reach':(reach,[.143,.246,.341],[.4,.88,1],[60.5,0,-1.18],[6.42,0,6.68]),
-    'Fold':(fold,[.381,.113,.044],[1,.32,.085],[41.09,0,-1.21],[37.41,0,4.73]),
-    'Chime':(chime,[.043,.412,.207],[.1,1,.62],[39.73,0,-1.18],[4.72,0,4.72]),
-    'Knot':(knot,[.568,.041,.06],[1,.024,.086],[26.31,0,8.02],[15.93,0,7.66]),
-    'Veil':(veil,[.589,.318,.065],[1,.78,.095],[28.455,0,-.44],[4.61,0,4.09]),
+    'Skip':(skip,[.18,.20,.22],[.18,.95,.42],[33.13,0,-1.18],[19.38,0,4.31]),
+    'Reach':(reach,[.22,.24,.22],[1,.22,.12],[60.5,0,-1.18],[6.42,0,6.68]),
+    'Fold':(fold,[.30,.18,.10],[1,.48,.12],[41.09,0,-1.21],[37.41,0,4.73]),
+    'Chime':(chime,[.18,.24,.20],[.14,1,.52],[39.73,0,-1.18],[4.72,0,4.72]),
+    'Knot':(knot,[.24,.20,.16],[.88,.88,.92],[26.31,0,8.02],[15.93,0,7.66]),
+    'Veil':(veil,[.20,.22,.24],[1,.62,.14],[28.455,0,-.44],[4.61,0,4.09]),
 }
 
 def lance():
-    # Long single-barrel railgun with a vented carriage over two inset tracks.
+    # Iconic Instagib Railgun: razor-sleek split twin accelerator rails, glowing plasma core,
+    # 3D helical induction coil & tapered long-range sniper rail-scope.
     chassis(-11.85,T)
     mag(16.33,7.21,5.41,-.071)
-    optic(6.11,6.71,15.61,2.68,S)
-    rod(40.46,0,-1.31,46.42,2.19,C,n=20)
-    box(35.91,0,-1.04,34.86,6.46,5.39,S,.34,1.21)
-    for s in (-1,1):
-        y=s*3.13
-        box(38.42,y,-.73,39.62,1.57,4.21,T,.27,.69)
-        box(38.84,y+s*.76,-.62,37.77,.26,2.67,C,.066,.35)
-        box(39.53,y+s*.89,-.54,35.22,.13,.61,I,.031,.1)
-        for j in range(8):
-            box(22.34+4.89*j,y,-.73,1.01,2.21,5.27,O,.191,.35,.21)
-    box(38.71,0,2.06,32.57,3.08,1.81,C,.17,.37)
-    rod(60.91,0,-1.31,6.61,3.46,T,2.,12,.19)
-    rod(64.28,0,-1.31,1.26,3.68,S,2.09,12,.11)
-    rod(64.94,0,-1.31,.36,2.92,O,2.,16,.058)
+    optic(6.11,6.71,16.5,2.55,S)
+    rod(39.0,0,-1.15,38.0,1.25,I,n=16,b=.08)
+    helix(22.0,55.0,0,-1.15,2.2,.36,6.0,T,steps=64,n_seg=8)
+    for d in (-1,1):
+        y=3.15*d
+        slab([(19.5,1.6),(59.5,1.1),(65.0,.25),(65.0,-.85),(59.5,-1.8),(19.5,-2.4)],
+             y-1.2,y+1.2,O,.22,2,note='lance_rail')
+        box(41.5,y-d*1.15,-1.15,38.0,.28,.65,I,.04,.1)
+        for cx in (22.5,35.5,48.5,58.5):
+            box(cx,y,-1.15,1.6,3.4,4.6,S,.14,.28)
+    for cx in (22.5,35.5,48.5,58.5):
+        box(cx,0,-3.4,1.8,8.0,1.5,T,.14,.28)
+    box(61.5,0,-1.15,3.4,7.4,3.8,E,.16,.45)
 
 def rime():
     chassis(-11.91,E)
@@ -990,66 +1102,74 @@ def duet():
         rod(-4.81,y,-.59,.21,.72,S,n=10)
 
 def loop():
+    # UT99 Ripper Razor-Disc Launcher: wide horizontal firing jaws with a visible
+    # protruding serrated titanium razor disc ready to fire!
     chassis(-9.28,T)
     field_glass(6.58,4.61)
-    # A horizontal stack and a wide horizontal disc outlet.
-    rod(23.94,0,-5.69,11.76,6.81,C,n=20,axis='Z')
-    for j in range(5):rod(23.94,0,-10.42+1.88*j,1.24,7.33,S if j%2 else T,n=20,axis='Z')
-    box(26.91,0,-.36,19.96,14.72,4.76,O,.41,1.11)
+    # Vertical cylindrical razor-disc drum magazine underneath
+    rod(23.8,0,-5.7,11.4,6.6,C,n=20,axis='Z')
+    for j in range(5):
+        rod(23.8,0,-10.2+1.85*j,1.15,7.1,S if j%2 else T,n=20,axis='Z')
+    box(26.8,0,-.36,19.8,14.2,4.5,O,.36,1.0)
     for s in (-1,1):
-        y=s*7.36
-        box(28.89,y,-.41,19.11,2.16,5.68,S,.33,.86)
-        box(30.56,y+s*.97,-.41,15.87,.64,2.61,C,.13,.31)
-        for j in range(5):box(25.56+j*2.63,y+s*1.28,-.42,1.62,.17,1.06,T,.061,.147)
-        for z in (-2.1,1.38):
-            box(36.48,s*3.79,z,13.01,6.91,1.66,T,.23,.47)
-            box(38.55,s*3.87,z,11.47,4.68,2.12,O,.21,.49)
-    box(37.32,0,-.34,1.64,13.43,1.01,I,.11,.29)
-    rod(27.29,0,2.06,2.23,5.17,C,n=24,axis='Z')
-    rod(27.29,0,3.08,.87,4.63,S,3.35,24,.09,'Z')
-    rod(27.29,0,3.17,.44,2.86,I,2.01,24,.09,'Z')
+        y=s*7.1
+        box(28.8,y,-.41,19.0,2.1,5.4,S,.3,.8)
+        for z in (-2.05,1.35):
+            box(36.2,s*3.7,z,12.8,6.6,1.55,T,.22,.44)
+            box(38.2,s*3.75,z,11.2,4.4,1.95,O,.2,.46)
+    # Visible serrated horizontal titanium razor disc protruding from the firing slot!
+    path=[]
+    for i in range(16):
+        a0=i*tau/16; a1=(i+.35)*tau/16; a2=(i+.65)*tau/16
+        path.append((36.5+6.2*cos(a0),6.2*sin(a0)))
+        path.append((36.5+7.9*cos(a1),7.9*sin(a1)))
+        path.append((36.5+6.8*cos(a2),6.8*sin(a2)))
+    slab(path,-.58,-.12,T,b=.03,n=1,axis='Z',note='ripper_disc')
+    rod(36.5,0,-.35,.65,4.2,I,inner=2.1,n=20,axis='Z')
+    rod(27.2,0,2.05,2.2,5.0,C,n=24,axis='Z')
+    rod(27.2,0,3.05,.82,4.4,S,3.2,24,.09,'Z')
 
 def vault():
-    # Side-fed single launcher, high yoke and wraparound grip.
+    # UT99 Bio-Rifle: industrial hazard-steel launcher with twin glowing toxic-green
+    # sludge canisters and a wide flared lathe dispersal nozzle!
     chassis(-10.66,S)
-    rod(27.76,0,-.86,23.32,4.92,O,3.81,20)
-    rod(23.99,0,-.86,16.95,4.04,C)
-    for x in (20.89,27.68,34.85,38.16):
-        rod(x,0,-.86,1.57,5.64,S if x<38 else T,4.53,20,.18)
-    rod(39.28,0,-.86,1.21,5.18,C,3.85,20)
-    box(23.18,0,-6.61,13.62,7.51,4.74,C,.31,.66)
-    box(26.91,0,-10.96,6.37,5.07,9.13,S,.39,.69,-.29)
-    for j in range(4):box(26.42+.39*j,0,-9.37-j*1.46,6.79,5.61,.89,O,.11,.23,-.29)
+    lathe([(17.0,4.2),(20.0,5.2),(33.5,4.8),(37.0,5.8),(39.8,5.4),(39.8,3.9),
+           (36.5,3.8),(17.5,3.8)],O,0,0,-.86,20,closed_loop=True,note='bio_barrel')
+    rod(23.5,0,-.86,15.5,3.95,C,n=16)
+    for x in (20.8,27.8,34.8,38.4):
+        rod(x,0,-.86,1.45,5.85 if x>37 else 5.5,S if x<38 else T,inner=4.4,n=20,b=.14)
+    # Glowing bio-sludge canisters mounted visibly along the left flank!
     for j in range(3):
-        x=3.44+j*4.54
-        rod(x,-4.19,.77,6.43,2.12,S,n=16,axis='Z')
-        rod(x,-4.19,3.74,1.18,2.18,T,n=16,axis='Z')
-        rod(x,-4.19,4.39,.68,1.73,O,n=12,axis='Z')
-    box(8.11,-4.72,-.65,14.18,4.22,1.62,C,.19,.39)
-    box(1.4,0,5.41,1.46,3.26,6.61,O,.19,.33)
-    for j in range(4):box(.64,0,4.47+j*1.04,.16,2.77-.36*j,.27,I if j==1 else T,.047,.061)
-    sight(34.86,4.33,True)
+        x=4.2+j*4.4
+        rod(x,-4.2,.8,6.8,1.95,I,n=16,axis='Z')
+        rod(x,-4.2,4.0,1.2,2.15,T,n=16,axis='Z')
+        rod(x,-4.2,-2.2,1.2,2.15,O,n=16,axis='Z')
+    box(8.5,-4.6,-.6,13.8,3.9,1.5,C,.18,.36)
+    box(23.2,0,-6.5,13.4,7.2,4.5,C,.28,.6)
+    box(26.8,0,-10.8,6.2,4.9,8.8,S,.36,.65,-.28)
+    sight(34.8,4.4,True)
 
 def chorus():
+    # UT99 Pulse Gun / Tri-Barrel Plasma Minigun
     chassis(-12.03,S)
     mag(16.03,6.73,10.14,.18)
     ribs(19.1,32.84)
-    # Three apertures in a triangular cowl.
-    for y,z in ((0,1.19),(-1.99,-2.36),(1.99,-2.36)):
-        rod(38.42,y,z,15.17,1.64,O,1.12,16)
-        rod(36.57,y,z,8.62,1.19,C)
-        rod(45.59,y,z,1.89,1.97,T,1.26,16)
-    rod(38.91,0,-.91,3.01,4.81,S,3.47,12)
-    box(8.63,0,6.01,16.12,3.46,2.83,O,.31,.34)
-    for x in (2.48,14.79):box(x,0,4.,2.84,3.16,4.88,T,.23,.49)
-    pair(8.47,1.69,6.11,11.79,.41,1.74,C,.1,.19)
-    for j in range(3):stripe(4.81+j*3.68,1.91,6.11,2.09,.91,I)
-    sight(31.87,2.75,True)
+    for y,z in ((0,1.35),(-2.15,-2.25),(2.15,-2.25)):
+        rod(38.4,y,z,16.2,1.62,O,inner=1.08,n=16)
+        rod(36.5,y,z,8.5,1.15,C,n=12)
+        rod(45.8,y,z,1.9,1.92,T,inner=1.22,n=16)
+    rod(38.9,0,-.8,2.9,4.95,S,inner=3.4,n=16)
+    box(8.6,0,5.9,16.0,3.3,2.6,O,.28,.34)
+    for x in (2.5,14.8):box(x,0,3.9,2.8,3.1,4.6,T,.22,.46)
+    pair(8.5,1.65,6.0,11.6,.38,1.65,C,.09,.18)
+    for j in range(3):stripe(4.8+j*3.65,1.88,6.0,2.05,.88,I)
+    sight(31.8,2.7,True)
 
 def needle():
+    # UT99 Long-Range Sniper Rifle with flared optic & fluted match barrel
     chassis(-12.59,T,True)
     mag(15.97,7.07,6.09)
-    optic(8.12,7.31,24.77,3.29,S)
+    optic(8.12,7.31,24.77,3.15,S)
     rod(39.62,0,.43,47.09,1.38,T,n=20)
     box(27.03,0,-1.97,18.73,6.19,4.31,C,.27,.67)
     for k in range(7):
@@ -1062,108 +1182,110 @@ def needle():
     for x in (56.18,58.74,65.18,67.21):rod(x,0,.43,1.13,2.68,S,2.07,20,.14)
 
 def nexus():
+    # UT99 ASMD Shock Rifle: glowing violet-blue shock core with 3D helical energy coil,
+    # flared split energy cowls & low-profile optic!
     chassis(-10.73,T)
     field_glass(5.74,4.86)
-    shroud(18.76,47.61,2.41,T)
-    box(20.47,0,-4.88,13.82,7.17,6.44,O,.47,1.19)
-    # Split sleeve, lit side slot and heavy coil under the core chamber.
-    rod(24.29,0,-6.81,13.4,3.83,S)
-    for x in (18.47,23.51,29.09):rod(x,0,-6.81,1.97,4.44,T,3.09)
+    rod(33.5,0,-.7,30.0,1.75,I,n=18,b=.1)
+    helix(21.0,44.0,0,-.7,2.65,.38,5.0,T,steps=56,n_seg=8)
+    box(20.5,0,-4.8,13.6,7.0,6.2,O,.42,1.1)
+    rod(24.3,0,-6.8,13.2,3.6,S,n=16)
+    for x in (18.6,23.5,29.0):rod(x,0,-6.8,1.85,4.2,T,inner=2.95,n=16)
     for d in (-1,1):
-        y=d*4.07
-        box(30.17,y,-.61,27.65,4.07,7.17,O,.49,1.13)
-        box(29.94,y+d*1.97,-.56,23.96,.61,4.65,S,.173,.91)
-        box(30.03,y+d*2.31,-.59,20.43,.46,2.23,C,.086,.39)
-        box(30.19,y+d*2.58,-.61,17.47,.21,.58,I,.052,.125)
-        for j in range(5):box(21.04+j*4.49,y,2.71,2.96,4.73,1.43,T,.21,.46)
-    rod(44.23,0,-1.18,3.41,4.71,T,2.27,16)
-    rod(46.01,0,-1.18,.79,4.31,I,3.41,16)
+        y=d*4.1
+        slab([(16.5,2.6),(44.5,2.1),(49.8,.8),(49.8,-2.2),(44.5,-3.6),(16.5,-4.2)],
+             y-1.6,y+1.6,O,.32,2,note='asmd_cowl')
+        box(30.5,y+d*1.65,-.6,22.0,.45,2.8,S,.14,.55)
+        box(30.5,y+d*1.92,-.6,17.5,.24,.65,I,.04,.12)
+        for j in range(4):box(22.0+j*5.5,y,2.45,2.6,3.8,1.25,T,.18,.38)
+    lathe([(44.0,3.8),(46.2,4.8),(50.2,4.4),(50.6,3.6),(50.6,2.5),(44.2,2.4)],
+          T,0,0,-1.18,18,closed_loop=True,note='asmd_muzzle')
 
 def bloom():
+    # UT99 Iconic Industrial Yellow-and-Steel Flak Cannon: wide flared trapezoidal
+    # shrapnel mouth, glowing red-hot flak shell breech & heavy recoil pistons!
     chassis(-11.94,S)
-    # Fan muzzle enclosed by angled upper and lower shrouds.
-    box(25.52,0,-1.07,15.97,12.66,9.43,C,.52,1.23)
-    for y in (-4.56,0,4.56):
-        for z in (-3.43,1.19):
-            rod(35.94,y,z,12.41,2.11,O,1.29,12,.13)
-            rod(41.81,y,z,2.11,2.24,T,1.56,12)
-    for z in (-5.85,3.73):box(28.31,0,z,17.68,13.13,1.94,S,.19,.54)
-    pair(30.46,6.41,-1.03,20.39,1.27,8.64,O,.33,1.09)
-    for j in range(6):pair(24.48+2.43*j,7.11,-1.06,1.38,.37,4.76,S,.12,.41,-.31)
-    box(20.06,0,-10.08,13.24,9.36,10.57,O,.44,.88)
-    for j in range(4):pair(15.86+j*2.67,4.69,-10.63,1.39,.38,7.47,T,.16,.31)
-    box(20.06,0,-15.35,13.81,9.92,1.72,S,.26,.52)
-    sight(4.41,2.63)
-    sight(29.96,4.51,True)
+    box(25.2,0,-1.05,16.4,13.0,9.4,S,.48,1.2)
+    # Wide flared trapezoidal UT99 Flak dispersion shroud
+    for z in (-5.7,3.65):
+        box(29.8,0,z,21.5,13.8,1.95,S,.22,.54)
+    pair(30.6,6.65,-1.05,21.2,1.45,8.8,O,.32,1.0)
+    for j in range(5):
+        pair(24.0+j*2.9,7.4,-1.05,1.5,.42,5.2,T if j%2 else C,.12,.38,-.25)
+    # Glowing heated shrapnel chamber & wide multi-port bore
+    box(33.5,0,-1.05,12.0,9.6,5.8,C,.24,.6)
+    for y in (-3.6,0,3.6):
+        rod(39.5,y,-1.05,6.8,1.85,O,inner=1.25,n=14,b=.1)
+        rod(35.8,y,-1.05,2.4,1.35,I,n=12,b=.08)
+    # Heavy underside flak-shell drum magazine
+    box(20.0,0,-9.8,13.0,9.4,10.2,O,.4,.85)
+    for j in range(4):pair(15.8+j*2.65,4.75,-10.3,1.35,.38,7.2,S,.14,.28)
+    box(20.0,0,-15.0,13.6,9.8,1.7,T,.22,.48)
+    sight(4.4,2.55,False)
+    sight(30.2,4.45,True)
 
 def wisp():
+    # UT99 Iconic Six-Tube Eightball Multi-Rocket Launcher!
     stem()
-    # Bank of four guided launch tubes under a slim targeting periscope.
-    box(8.77,0,-5.61,26.46,6.98,3.08,C,.31,.84)
-    for d in (-1,1):
-        for h in (-1,1):
-            y,z=d*3.87,1.02+h*3.87
-            rod(14.29,y,z,44.14,3.87,O,2.96,20,.18)
-            rod(10.64,y,z,36.82,3.13,C,n=16)
-            for x in (-6.81,2.41,19.32,31.91,35.54):
-                rod(x,y,z,1.69,4.09,S if x<32 else T,3.32,16,.14)
-            rod(-7.79,y,z,.46,2.99,T,2.36,16)
-            rod(-7.94,y,z,.52,1.84,C,n=16)
-            rod(-8.17,y,z,.27,.74,I,n=12)
-    for x in (5.12,26.79):
-        box(x,0,8.66,3.16,13.56,1.82,S,.27,.57)
-        pair(x,7.53,1.29,3.14,1.41,14.53,T,.21,.74)
-        box(x,0,-6.61,3.16,13.41,1.49,S,.17,.38)
-    box(14.66,0,9.44,24.36,3.73,2.36,O,.29,.81)
-    rod(11.12,0,11.11,15.69,1.98,C,n=16)
-    rod(4.36,0,11.11,3.89,2.36,T,1.63,16)
-    rod(3.01,0,11.11,.63,1.91,I,.36,16)
-    box(18.37,0,-10.31,5.28,4.84,9.12,C,.26,.78,.17)
+    box(8.8,0,-5.5,26.0,6.8,3.0,C,.28,.75)
+    # Central rotary hub + 6 cylindrical rocket tubes arranged in a classic UT99 circle!
+    rod(14.5,0,1.6,41.0,2.8,C,n=16)
+    for b in range(6):
+        ang=b*tau/6.0+pi/6.0
+        by,bz=4.45*cos(ang),1.6+4.45*sin(ang)
+        rod(14.5,by,bz,43.0,2.45,O,inner=1.82,n=16,b=.14)
+        rod(12.5,by,bz,39.5,1.98,C,n=12)
+        lathe([(29.5,1.4),(32.5,1.65),(35.4,.4)],S,0,by,bz,12,note='eightball_rocket')
+        rod(-6.8,by,bz,.85,1.95,T,n=12)
+    # Heavy circular rotary collar clamps binding all 6 barrels
+    for x,col in ((-5.5,T),(4.5,S),(19.5,T),(32.2,S),(35.5,T)):
+        rod(x,0,1.6,1.8,7.3,col,inner=6.1,n=24,b=.14)
+    # Top UT target-lock scope + underside vertical grip
+    box(14.0,0,9.2,22.0,3.6,2.1,O,.24,.65)
+    optic(12.0,11.6,14.0,1.85,S)
+    box(18.2,0,-10.2,5.0,4.6,9.0,C,.26,.72,.16)
+    rod(14.0,0,1.6,2.2,7.5,E,inner=6.8,n=24,b=.1)
 
 def crown():
+    # UT99 Redeemer Nuclear Warhead Launcher: heavy shoulder cradle with a visible
+    # sculpted guided nuclear missile nosecone & swept stabilizing fins!
     stem()
-    # Stepped siege barrel beneath a forward armored cowl. Rear fins carry
-    # rectangular luminaires and three radial power ports.
-    box(6.21,0,-5.27,22.31,7.53,4.71,O,.42,.93)
-    rod(6.78,0,1.63,33.29,7.96,C,n=16)
-    rod(-9.33,0,1.63,2.14,8.43,T,6.62,16)
-    rod(-10.11,0,1.63,1.23,6.98,S,5.87,16)
-    for i in range(3):
-        y,z=3.73*cos(tau*i/3+pi/2),1.63+3.73*sin(tau*i/3+pi/2)
-        rod(-10.17,y,z,1.91,2.13,T,n=12)
-        rod(-11.16,y,z,.66,1.87,O,n=12)
-        rod(-11.54,y,z,.45,1.31,I,.61,12)
+    box(6.2,0,-5.2,22.2,7.4,4.6,O,.38,.9)
+    lathe([(-10.5,6.8),(-8.5,8.0),(19.0,8.2),(22.5,6.8)],O,0,0,1.63,24,note='redeemer_body')
+    rod(-9.8,0,1.63,1.8,7.4,T,inner=5.8,n=20)
+    rod(-10.4,0,1.63,1.2,4.4,I,inner=2.6,n=20)
     for d in (-1,1):
-        y=7.21*d
-        box(9.81,y,2.16,32.17,4.14,11.86,O,.42,1.72)
-        box(7.39,y+.77*d,3.81,24.81,3.66,8.34,S,.52,1.49)
+        y=7.2*d
+        box(10.0,y,2.1,31.5,3.9,11.4,O,.38,1.6)
+        box(7.5,y+.75*d,3.7,24.2,3.4,8.0,S,.46,1.4)
         for j in range(5):
-            box(.28+j*3.95,y+2.48*d,3.49,1.95,.61,5.59,C,.21,.38,-.32)
-        box(13.83,y,8.34,26.72,3.66,2.18,S,.19,.67)
-        box(11.57,y,9.48,10.24,1.41,.42,T,.071,.17)
-    box(12.73,0,8.71,24.17,10.83,3.83,O,.46,.89)
-    rail(9.71,10.77,14)
-    rod(33.89,0,1.63,25.28,6.36,O,4.68,24,.26)
-    rod(26.76,0,1.63,13.31,5.41,C,n=20)
-    for j in range(6):rod(24.22+j*3.16,0,1.63,1.48,8.02,T if j in (0,5) else S,5.91,16)
-    rod(43.11,0,1.63,5.42,7.44,C,5.84,16)
-    rod(46.11,0,1.63,3.73,7.86,S,5.67,16)
-    rod(47.91,0,1.63,1.16,7.16,T,5.08,16)
-    box(21.04,0,-8.45,15.12,10.67,7.56,O,.42,.88)
-    for j in range(4):pair(16.17+j*3.31,5.26,-8.61,2.04,.79,4.93,S,.17,.31)
-    box(24.02,0,10.83,2.41,4.92,2.53,T,.21,.46)
-    box(24.03,0,12.06,1.97,.71,.72,I,.08,.13)
+            box(.4+j*3.9,y+2.4*d,3.4,1.9,.58,5.4,C,.18,.36,-.3)
+    box(12.5,0,8.5,23.8,10.4,3.6,O,.42,.85)
+    rail(9.7,10.5,14)
+    # Open forward armored launch collar
+    rod(28.0,0,1.63,11.5,7.9,T,inner=6.3,n=20,b=.18)
+    rod(33.5,0,1.63,2.4,8.3,S,inner=6.4,n=20,b=.14)
+    # Iconic sculpted Redeemer nuclear warhead sitting visibly in the forward cradle!
+    lathe([(16.0,4.8),(25.0,5.2),(35.5,5.0),(41.0,3.8),(45.5,1.9),(48.2,.35)],
+          E,0,0,1.63,24,note='redeemer_nuke')
+    rod(35.8,0,1.63,2.2,5.3,S,n=24,b=.12)
+    rod(41.2,0,1.63,1.3,3.95,I,n=20,b=.08)
+    # Four swept tail/stabilizer fins on the Redeemer warhead
+    for ang in (pi/4,3*pi/4,5*pi/4,7*pi/4):
+        angled_rod((24.0,4.8*cos(ang),1.63+4.8*sin(ang)),(32.5,6.8*cos(ang),1.63+6.8*sin(ang)),.75,.55,C,8)
+    box(21.0,0,-8.3,15.0,10.4,7.2,O,.38,.85)
+    sight(22.5,10.15,True)
 
 circuit={
-    'Duet':(duet,[.102,.468,.363],[.025,1,.73],[24.695,0,.12],[19.18,0,3.33]),
-    'Loop':(loop,[.461,.031,.178],[1,.072,.31],[44.285,0,-.34],[6.58,0,4.61]),
-    'Vault':(vault,[.562,.332,.061],[1,.62,.065],[39.885,0,-.86],[34.86,0,7.02]),
-    'Chorus':(chorus,[.571,.136,.033],[1,.225,.026],[46.535,0,-.91],[31.87,0,5.44]),
-    'Needle':(needle,[.312,.133,.571],[.61,.18,1],[67.775,0,.43],[8.12,0,7.31]),
-    'Nexus':(nexus,[.037,.339,.489],[.028,.76,1],[50.79,0,-1.18],[5.74,0,4.86]),
-    'Bloom':(bloom,[.284,.482,.039],[.41,1,.042],[42.865,0,-1.12],[29.96,0,7.2]),
-    'Wisp':(wisp,[.279,.43,.627],[.45,.78,1],[36.385,0,1.02],[11.12,0,11.11]),
-    'Crown':(crown,[.718,.301,.034],[1,.43,.038],[48.49,0,1.63],[24.03,0,12.06]),
+    'Duet':(duet,[.26,.29,.32],[.12,.95,.68],[24.695,0,.12],[19.18,0,3.33]),
+    'Loop':(loop,[.46,.14,.12],[1,.22,.16],[44.285,0,-.34],[6.58,0,4.61]),
+    'Vault':(vault,[.54,.44,.08],[.32,1.0,.12],[39.885,0,-.86],[34.86,0,7.02]),
+    'Chorus':(chorus,[.18,.38,.22],[.16,1.0,.42],[46.535,0,-.91],[31.87,0,5.44]),
+    'Needle':(needle,[.24,.28,.34],[.28,.75,1],[67.775,0,.43],[8.12,0,7.31]),
+    'Nexus':(nexus,[.20,.26,.46],[.42,.24,1],[50.79,0,-1.18],[5.74,0,4.86]),
+    'Bloom':(bloom,[.72,.52,.06],[1,.44,.06],[42.865,0,-1.12],[29.96,0,7.2]),
+    'Wisp':(wisp,[.44,.16,.10],[1,.38,.08],[36.385,0,1.6],[12.0,0,11.6]),
+    'Crown':(crown,[.46,.18,.12],[1,.36,.08],[48.49,0,1.63],[24.0,0,12.2]),
 }
 groups=dict(First=models,Second=extra,Third=last,Relay=relay,Salt=salts,Fixed=fixed,Circuit=circuit)
 catalog={k:v for group in groups.values() for k,v in group.items()}

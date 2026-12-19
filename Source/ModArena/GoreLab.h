@@ -228,6 +228,11 @@ public:
     TSet<FName> Removed;
     FName SelectJoint(FName Bone) const;
     UStaticMeshComponent* Shape(FVector At, FVector Size, FLinearColor Color, bool Permanent=false);
+    UPROPERTY() TArray<TObjectPtr<UMaterialInterface>> GoreCoats;
+    void EnsureGoreCoats();
+    UProceduralMeshComponent* CreateStumpCap(FVector At, FVector Axis, float Diameter, bool DoubleBone, uint32 Seed, bool DetachedEnd);
+    UProceduralMeshComponent* CreateWoundMark(FVector At, FVector Normal, uint32 Seed);
+    UProceduralMeshComponent* CreateGibChunk(FVector At, double Diameter, int32 Variant, uint32 Seed);
     void Rebuild();
     void Strike(FName Bone, FVector At, bool Cut, FVector Direction=FVector::ZeroVector);
     bool PresentImpact(const FArenaImpact& Event);

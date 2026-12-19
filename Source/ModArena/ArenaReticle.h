@@ -48,4 +48,51 @@ inline void Draw(AArenaHUD& HUD,float X,float Y,float S,bool HighHUD,bool Bold,f
         [&HUD](FLinearColor C,float Left,float Top,float W,float H){HUD.DrawRect(C,Left,Top,W,H);},
         [&HUD](float X1,float Y1,float X2,float Y2,FLinearColor C,float Width){HUD.DrawLine(X1,Y1,X2,Y2,C,Width);});
 }
+
+inline float DamageArcYawDelta(const FVector& ViewerLocation,float ViewerYawDeg,const FVector& SourceLocation)
+{
+    const FVector Delta=SourceLocation-ViewerLocation;
+    if(Delta.SizeSquared2D()<1.) return 0.f;
+    const float AttackYaw=float(FMath::RadiansToDegrees(FMath::Atan2(Delta.Y,Delta.X)));
+    return FMath::FindDeltaAngleDegrees(ViewerYawDeg,AttackYaw);
+}
+
+inline void DrawDamageArcs(AArenaHUD& HUD,float X,float Y,float S,bool HighHUD,const AArenaRunner& Hero,float ViewYawDeg)
+{
+    if(Hero.DamageArcs.IsEmpty()) return;
+    const FVector Here=Hero.GetActorLocation();
+    const float Radius=78.f*S;
+    const float HalfSpan=FMath::DegreesToRadians(16.f);
+    constexpr int32 Segments=6;
+    for(const auto& Arc:Hero.DamageArcs){
+        if(Arc.Duration<=0.f || Arc.Age>=Arc.Duration) continue;
+        const float T=FMath::Clamp(Arc.Age/Arc.Duration,0.f,1.f);
+        const float Alpha=FMath::Pow(1.f-T,1.35f)*FMath::Clamp(.65f+.35f*Arc.Strength,0.f,1.f);
+        if(Alpha<=.02f) continue;
+        // 0 deg = straight ahead (top of screen, -Y); +90 deg = right (+X).
+        const float CenterRad=FMath::DegreesToRadians(DamageArcYawDelta(Here,ViewYawDeg,Arc.Origin));
+        auto PointAt=[&](float Rad,float R){
+            return FVector2D(X+FMath::Sin(Rad)*R,Y-FMath::Cos(Rad)*R);
+        };
+        const float Thickness=(3.6f+2.4f*Arc.Strength)*S;
+        const FLinearColor Fill=HighHUD?FLinearColor(1.f,.58f,.12f,Alpha):FLinearColor(1.f,.14f,.06f,Alpha);
+        const FLinearColor Outline(0.f,0.f,0.f,Alpha*(HighHUD?.95f:.55f));
+        for(int32 I=0;I<Segments;++I){
+            const float A0=CenterRad-HalfSpan+(2.f*HalfSpan*I)/Segments;
+            const float A1=CenterRad-HalfSpan+(2.f*HalfSpan*(I+1))/Segments;
+            const FVector2D P0=PointAt(A0,Radius);
+            const FVector2D P1=PointAt(A1,Radius);
+            HUD.DrawLine(P0.X,P0.Y,P1.X,P1.Y,Outline,Thickness+2.5f*S);
+            HUD.DrawLine(P0.X,P0.Y,P1.X,P1.Y,Fill,Thickness);
+        }
+        // Sharp outer chevron pointing directly toward the attacker.
+        const FVector2D Tip=PointAt(CenterRad,Radius+13.f*S);
+        const FVector2D L=PointAt(CenterRad-HalfSpan*.48f,Radius+1.f*S);
+        const FVector2D R=PointAt(CenterRad+HalfSpan*.48f,Radius+1.f*S);
+        HUD.DrawLine(L.X,L.Y,Tip.X,Tip.Y,Outline,Thickness+2.f*S);
+        HUD.DrawLine(R.X,R.Y,Tip.X,Tip.Y,Outline,Thickness+2.f*S);
+        HUD.DrawLine(L.X,L.Y,Tip.X,Tip.Y,Fill,Thickness);
+        HUD.DrawLine(R.X,R.Y,Tip.X,Tip.Y,Fill,Thickness);
+    }
+}
 }

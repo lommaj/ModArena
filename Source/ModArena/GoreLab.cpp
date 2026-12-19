@@ -279,11 +279,13 @@ bool AImpactRig::PresentImpact(const FArenaImpact& Event)
         Removed.Add(Joint);
         Body->HideBoneByName(Joint,PBO_Term);
         const float Size=Joint.ToString().StartsWith(TEXT("thigh"))?17.f:11.f;
+        const bool DoubleBone=Joint==TEXT("lowerarm_l") || Joint==TEXT("lowerarm_r") || Joint==TEXT("calf_l") || Joint==TEXT("calf_r");
+        const FVector CutAxis=!Axis.IsNearlyZero()?Axis.GetSafeNormal():FVector::UpVector;
         USceneComponent* Cap=Coupling;
         if(!Coupling){
-            Cap=Shape(At,FVector(Size),Clot);
+            Cap=CreateStumpCap(At,CutAxis,Size,DoubleBone,Event.Seed,false);
             Cap->AttachToComponent(Body,FAttachmentTransformRules::KeepWorldTransform,Body->GetParentBone(Joint));
-            auto* End=Shape(At,FVector(Size*.92f),Blood);
+            auto* End=CreateStumpCap(At,-CutAxis,Size*.92f,DoubleBone,Event.Seed^0x51u,true);
             End->AttachToComponent(Part,FAttachmentTransformRules::KeepWorldTransform);
         }
         Leaks.Add({Cap,nullptr,0,.1f,42.f*FMath::Sqrt(Amount)});
@@ -296,7 +298,7 @@ bool AImpactRig::PresentImpact(const FArenaImpact& Event)
         SimulatePart(Flying.Last());
         if(LabMode && !Blasted) Gibs(At,3);
     }else if(Effects.Num()<CosmeticLimit){
-        auto* Mark=Shape(At,{4,7,7},Clot);
+        auto* Mark=CreateWoundMark(At,Event.Direction.GetSafeNormal(),Event.Seed);
         Mark->AttachToComponent(Body,FAttachmentTransformRules::KeepWorldTransform,Bone);
     }
     Spray(TracedContact,Event.Direction.GetSafeNormal(),FMath::RoundToInt(Amount*(Sever?25:10)),Amount);
@@ -411,8 +413,7 @@ void AImpactRig::Gibs(FVector At,int32 Count,float Scale)
         const FVector Dir(R*FMath::Cos(i*2.399963),R*FMath::Sin(i*2.399963),Z);
         FVector Spawn=At+Dir*Spread;
         Spawn.Z=FMath::Max(Spawn.Z,D*.6);
-        auto* Piece=Shape(Spawn,{D,D*.76,D*1.6},i%3?Blood:Clot);
-        Piece->SetWorldRotation(Dir.Rotation());
+        auto* Piece=CreateGibChunk(Spawn,D,i%4,uint32(ImpactRandom.GetUnsignedInt()));
         const FVector Kick=Dir*ImpactRandom.FRandRange(120.f,250.f)*Scale+FVector(0,0,170*Scale);
         Flying.Add({Piece,Kick,FVector::ZeroVector,float(D*.6)});
         SimulatePart(Flying.Last());

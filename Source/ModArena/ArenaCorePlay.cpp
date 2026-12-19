@@ -24,6 +24,7 @@ struct FCircuitOrb
     TWeakObjectPtr<ACharacter> Owner;
     TWeakObjectPtr<UArenaGear> Gear;
     uint32 Life=0;
+    uint32 NetId=0;
     TWeakObjectPtr<UStaticMeshComponent> Visual;
 
     void Retire()
@@ -52,6 +53,7 @@ struct FMoving
     TWeakObjectPtr<ACharacter> Owner;
     TWeakObjectPtr<UArenaGear> RunnerGear;
     uint32 OwnerLife=0;
+    uint32 NetId=0;
     TWeakObjectPtr<UStaticMeshComponent> Visual;
     FVector At=FVector::ZeroVector;
     FVector Velocity=FVector::ZeroVector;
@@ -223,6 +225,7 @@ bool AArenaMode::PlayCore(ACharacter* Who,uint8 Core,bool Heavy,FVector Start,FV
                 Orb.Owner=Who;
                 Orb.Gear=CircuitGear;
                 Orb.Life=Life;
+                Orb.NetId=++NextOrbId;
                 CoreSim->Circuit.Add(MoveTemp(Orb));
             }
             if(Hero) Hero->Feedback(Heavy?5:4);
@@ -307,6 +310,7 @@ bool AArenaMode::PlayCore(ACharacter* Who,uint8 Core,bool Heavy,FVector Start,FV
         Orb.Owner=Who;
         Orb.RunnerGear=Gear;
         Orb.OwnerLife=Gear?Gear->InventoryLife():uint32(Stats[Bot].Life);
+        Orb.NetId=++NextOrbId;
         Orb.Kind=Core;
         Orb.Heavy=Heavy;
         Orb.At=Start;
@@ -481,6 +485,7 @@ void AArenaMode::TickCores(float Dt)
                                 Child.Owner=Orb.Owner;
                                 Child.Gear=Orb.Gear;
                                 Child.Life=Orb.Life;
+                                Child.NetId=++NextOrbId;
                             }
                         }
                     }
@@ -508,21 +513,79 @@ void AArenaMode::TickCores(float Dt)
     if(Sim.Moving.IsEmpty() && Sim.Circuit.IsEmpty()) CoreSim.Reset();
 }
 
+void AArenaMode::SyncOrbsToState() const
+{
+    if(!Match) return;
+    struct FDesc { uint32 Id; FVector At,Vel; float Gravity; uint8 Kind; bool Field; };
+    TArray<FDesc,TInlineAllocator<16>> Active;
+    const float GravityScale=Match->Rules.EffectiveGravity()/2.05f;
+    for(const auto& O:Orbs){
+        if(!O.Visual.IsValid()) continue;
+        Active.Add({O.NetId,O.Visual->GetComponentLocation(),O.Velocity,0.f,0,false});
+    }
+    if(CoreSim){
+        for(const auto& Orb:CoreSim->Moving){
+            const float Grav=(!Orb.Field && Orb.Kind==ArenaCorePlay::Comet)?-760.f*GravityScale:0.f;
+            Active.Add({Orb.NetId,Orb.At,Orb.Field?FVector::ZeroVector:Orb.Velocity,Grav,Orb.Kind,Orb.Field});
+        }
+        for(const auto& Orb:CoreSim->Circuit){
+            const float Grav=(!Orb.Path.Field && Orb.Path.Kind==CircuitPlay::Vault)?-1060.f*GravityScale:0.f;
+            Active.Add({Orb.NetId,Orb.Path.At,Orb.Path.Field?FVector::ZeroVector:Orb.Path.Velocity,Grav,Orb.Path.Kind,Orb.Path.Field});
+        }
+    }
+    auto& List=Match->OrbPositions;
+    const float Now=float(Match->GetServerWorldTimeSeconds());
+    bool NetChanged=false;
+
+    // Remove retired orbs
+    for(int32 I=List.Items.Num()-1;I>=0;--I){
+        const uint32 Id=List.Items[I].Id;
+        if(!Active.ContainsByPredicate([Id](const FDesc& D){return D.Id==Id;})){
+            List.Items.RemoveAtSwap(I);
+            List.MarkArrayDirty();
+            NetChanged=true;
+        }
+    }
+    // Insert new orbs or re-anchor only on state change / trajectory divergence (bounce, steer, field)
+    for(const FDesc& D:Active){
+        FArenaOrbView* Found=List.Items.FindByPredicate([Id=D.Id](const FArenaOrbView& V){return V.Id==Id;});
+        if(!Found){
+            auto& View=List.Items.AddDefaulted_GetRef();
+            View.Id=D.Id;
+            View.Origin=D.At;
+            View.Velocity=D.Vel;
+            View.Gravity=D.Gravity;
+            View.LaunchTime=Now;
+            View.Location=D.At;
+            View.Kind=D.Kind;
+            View.Field=D.Field;
+            List.MarkItemDirty(View);
+            NetChanged=true;
+        }else{
+            // Keep server-local Location fresh for host proofs without dirtying network state.
+            Found->Location=D.At;
+            const FVector Pred=Found->PredictAt(Now);
+            const bool Diverged=Found->Field!=D.Field || Found->Kind!=D.Kind ||
+                FMath::Abs(Found->Gravity-D.Gravity)>1.f ||
+                FVector::DistSquared(Pred,D.At)>36.0;
+            if(Diverged){
+                Found->Origin=D.At;
+                Found->Velocity=D.Vel;
+                Found->Gravity=D.Gravity;
+                Found->LaunchTime=Now;
+                Found->Kind=D.Kind;
+                Found->Field=D.Field;
+                List.MarkItemDirty(*Found);
+                NetChanged=true;
+            }
+        }
+    }
+    if(NetChanged && GetNetMode()!=NM_Standalone) Match->ForceNetUpdate();
+}
+
 void AArenaMode::AppendCoreOrbs() const
 {
-    if(!CoreSim || !Match) return;
-    for(const auto& Orb:CoreSim->Moving){
-        auto& View=Match->OrbPositions.AddDefaulted_GetRef();
-        View.Location=Orb.At;
-        View.Kind=Orb.Kind;
-        View.Field=Orb.Field;
-    }
-    for(const auto& Orb:CoreSim->Circuit){
-        auto& View=Match->OrbPositions.AddDefaulted_GetRef();
-        View.Location=Orb.Path.At;
-        View.Kind=Orb.Path.Kind;
-        View.Field=Orb.Path.Field;
-    }
+    SyncOrbsToState();
 }
 
 #if WITH_DEV_AUTOMATION_TESTS
@@ -618,6 +681,41 @@ bool FArenaCorePlayTest::RunTest(const FString& Parameters)
         TestTrue(TEXT("Low gravity affects Comet"),FMath::IsNearlyEqual(Light.At.Z,Normal.At.Z*.55,.001));
         TestEqual(TEXT("Six Eclipse pulses"),Pulses,6);
         TestEqual(TEXT("Field expired"),Field.StepsLeft,0);
+    }
+    // Verify spawn-once deterministic client projectile prediction (NET-7).
+    {
+        FArenaOrbView Rocket;
+        Rocket.Id=1;
+        Rocket.Origin=FVector(100,200,300);
+        Rocket.Velocity=FVector(1750,0,0);
+        Rocket.Gravity=0.f;
+        Rocket.LaunchTime=10.f;
+        Rocket.Kind=Vortex;
+        TestTrue(TEXT("Rocket linear prediction exact"),
+            Rocket.PredictAt(11.5).Equals(FVector(100+1750*1.5,200,300),.05));
+        TestTrue(TEXT("Rocket clamps pre-launch clock"),
+            Rocket.PredictAt(9.5).Equals(Rocket.Origin,.01));
+
+        FArenaOrbView Grenade;
+        Grenade.Id=2;
+        Grenade.Origin=FVector(0,0,400);
+        Grenade.Velocity=FVector(1400,0,0);
+        Grenade.Gravity=-760.f;
+        Grenade.LaunchTime=20.f;
+        Grenade.Kind=Comet;
+        FMoving SimBall;
+        SimBall.Kind=Comet;
+        SimBall.At=FVector(0,0,400);
+        SimBall.Velocity=FVector(1400,0,0);
+        for(int32 N=0;N<120;++N) SimBall.At=SimBall.Advance(2.05f);
+        // 1.0s parabolic arc matches 120 Hz server step within tight tolerance
+        TestTrue(TEXT("Comet parabolic prediction tracks 120 Hz sim"),
+            FVector::Dist(Grenade.PredictAt(21.0),SimBall.At)<4.0);
+
+        Grenade.Field=true;
+        Grenade.Origin=SimBall.At;
+        TestTrue(TEXT("Field mode holds stationary anchor"),
+            Grenade.PredictAt(25.0).Equals(SimBall.At,.01));
     }
     return true;
 }

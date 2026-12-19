@@ -16,13 +16,14 @@
 #include "ArenaAim.h"
 #include "ArenaResources.h"
 #include "ArenaIntervals.h"
+#include "Net/Serialization/FastArraySerializer.h"
 #include "ArenaMode.generated.h"
 
 namespace ArenaHostToolsProof { struct FJourney; }
 
 // Numeric identities keep a server event unambiguous when players share a name.
 USTRUCT(BlueprintType)
-struct MODARENA_API FArenaAnnouncement
+struct MODARENA_API FArenaAnnouncement : public FFastArraySerializerItem
 {
     GENERATED_BODY()
     UPROPERTY(BlueprintReadOnly) int32 Serial=0;
@@ -30,8 +31,34 @@ struct MODARENA_API FArenaAnnouncement
     UPROPERTY(BlueprintReadOnly) int32 PlayerId=-1;
     UPROPERTY(BlueprintReadOnly) int32 Detail=-1;
     UPROPERTY(BlueprintReadOnly) float At=0;
+    UPROPERTY(BlueprintReadOnly) FString Weapon;
     int32 Priority() const;
     float Opacity(float Now) const;
+};
+
+USTRUCT(BlueprintType)
+struct MODARENA_API FArenaAnnouncementList : public FFastArraySerializer
+{
+    GENERATED_BODY()
+    UPROPERTY(BlueprintReadOnly) TArray<FArenaAnnouncement> Items;
+    int32 Num() const { return Items.Num(); }
+    bool IsEmpty() const { return Items.IsEmpty(); }
+    bool IsValidIndex(int32 Index) const { return Items.IsValidIndex(Index); }
+    FArenaAnnouncement& operator[](int32 Index) { return Items[Index]; }
+    const FArenaAnnouncement& operator[](int32 Index) const { return Items[Index]; }
+    void Reset() { if(!Items.IsEmpty()){ Items.Reset(); MarkArrayDirty(); } }
+    auto begin() { return Items.begin(); }
+    auto end() { return Items.end(); }
+    auto begin() const { return Items.begin(); }
+    auto end() const { return Items.end(); }
+    bool NetDeltaSerialize(FNetDeltaSerializeInfo& DeltaParms)
+    {
+        return FFastArraySerializer::FastArrayDeltaSerialize<FArenaAnnouncement, FArenaAnnouncementList>(Items, DeltaParms, *this);
+    }
+};
+template<> struct TStructOpsTypeTraits<FArenaAnnouncementList> : public TStructOpsTypeTraitsBase2<FArenaAnnouncementList>
+{
+    enum { WithNetDeltaSerializer = true };
 };
 
 UCLASS()
@@ -51,12 +78,54 @@ public:
 };
 
 USTRUCT()
-struct FArenaOrbView
+struct FArenaOrbView : public FFastArraySerializerItem
 {
     GENERATED_BODY()
+    UPROPERTY() uint32 Id=0;
+    UPROPERTY() FVector_NetQuantize10 Origin=FVector::ZeroVector;
+    UPROPERTY() FVector_NetQuantize10 Velocity=FVector::ZeroVector;
+    UPROPERTY() float Gravity=0.f;
+    UPROPERTY() float LaunchTime=0.f;
     UPROPERTY() FVector_NetQuantize10 Location=FVector::ZeroVector;
     UPROPERTY() uint8 Kind=0;
     UPROPERTY() bool Field=false;
+
+    FVector PredictAt(double Now) const
+    {
+        if(Field) return FVector(Origin);
+        const double Age=FMath::Clamp(Now-double(LaunchTime),0.0,12.0);
+        return FVector(Origin)+FVector(Velocity)*Age+FVector(0.0,0.0,0.5*double(Gravity)*Age*Age);
+    }
+};
+
+USTRUCT()
+struct FArenaOrbList : public FFastArraySerializer
+{
+    GENERATED_BODY()
+    UPROPERTY() TArray<FArenaOrbView> Items;
+    UPROPERTY(NotReplicated) TWeakObjectPtr<class AArenaState> Owner;
+
+    int32 Num() const { return Items.Num(); }
+    bool IsEmpty() const { return Items.IsEmpty(); }
+    bool IsValidIndex(int32 Index) const { return Items.IsValidIndex(Index); }
+    FArenaOrbView& operator[](int32 Index) { return Items[Index]; }
+    const FArenaOrbView& operator[](int32 Index) const { return Items[Index]; }
+    void Reset() { if(!Items.IsEmpty()){ Items.Reset(); MarkArrayDirty(); } }
+    auto begin() { return Items.begin(); }
+    auto end() { return Items.end(); }
+    auto begin() const { return Items.begin(); }
+    auto end() const { return Items.end(); }
+    bool NetDeltaSerialize(FNetDeltaSerializeInfo& DeltaParms)
+    {
+        return FFastArraySerializer::FastArrayDeltaSerialize<FArenaOrbView, FArenaOrbList>(Items, DeltaParms, *this);
+    }
+    void PostReplicatedAdd(const TArrayView<int32> AddedIndices, int32 FinalSize);
+    void PostReplicatedChange(const TArrayView<int32> ChangedIndices, int32 FinalSize);
+    void PreReplicatedRemove(const TArrayView<int32> RemovedIndices, int32 FinalSize);
+};
+template<> struct TStructOpsTypeTraits<FArenaOrbList> : public TStructOpsTypeTraitsBase2<FArenaOrbList>
+{
+    enum { WithNetDeltaSerializer = true };
 };
 
 // Server-owned cosmetic markers. No bones, particles or physics bodies replicate.
@@ -77,7 +146,7 @@ struct FArenaWounds
 };
 
 USTRUCT()
-struct FArenaBotView
+struct FArenaBotView : public FFastArraySerializerItem
 {
     GENERATED_BODY()
     UPROPERTY() FVector_NetQuantize10 Location;
@@ -87,6 +156,37 @@ struct FArenaBotView
     UPROPERTY() uint8 Equipped=0;
     UPROPERTY() bool bProtected=false;
     UPROPERTY() FArenaWounds Wounds;
+};
+
+USTRUCT()
+struct FArenaBotList : public FFastArraySerializer
+{
+    GENERATED_BODY()
+    UPROPERTY() TArray<FArenaBotView> Items;
+    UPROPERTY(NotReplicated) TWeakObjectPtr<class AArenaState> Owner;
+
+    int32 Num() const { return Items.Num(); }
+    bool IsEmpty() const { return Items.IsEmpty(); }
+    bool IsValidIndex(int32 Index) const { return Items.IsValidIndex(Index); }
+    FArenaBotView& operator[](int32 Index) { return Items[Index]; }
+    const FArenaBotView& operator[](int32 Index) const { return Items[Index]; }
+    void Reset() { if(!Items.IsEmpty()){ Items.Reset(); MarkArrayDirty(); } }
+    void SetNum(int32 Count) { if(Items.Num()!=Count){ Items.SetNum(Count); MarkArrayDirty(); } }
+    auto begin() { return Items.begin(); }
+    auto end() { return Items.end(); }
+    auto begin() const { return Items.begin(); }
+    auto end() const { return Items.end(); }
+    bool NetDeltaSerialize(FNetDeltaSerializeInfo& DeltaParms)
+    {
+        return FFastArraySerializer::FastArrayDeltaSerialize<FArenaBotView, FArenaBotList>(Items, DeltaParms, *this);
+    }
+    void PostReplicatedAdd(const TArrayView<int32> AddedIndices, int32 FinalSize);
+    void PostReplicatedChange(const TArrayView<int32> ChangedIndices, int32 FinalSize);
+    void PreReplicatedRemove(const TArrayView<int32> RemovedIndices, int32 FinalSize);
+};
+template<> struct TStructOpsTypeTraits<FArenaBotList> : public TStructOpsTypeTraitsBase2<FArenaBotList>
+{
+    enum { WithNetDeltaSerializer = true };
 };
 
 USTRUCT()
@@ -172,9 +272,9 @@ public:
     UPROPERTY(Replicated) int32 RoundNumber=1;
     UPROPERTY(Replicated) int32 TimeLimit=0;
     UFUNCTION(BlueprintPure,Category="Match") int32 SecondsLeft() const;
-    UPROPERTY(Replicated,BlueprintReadOnly,Category="Match") TArray<FArenaAnnouncement> Announcements;
+    UPROPERTY(Replicated,BlueprintReadOnly,Category="Match") FArenaAnnouncementList Announcements;
     int32 LastAnnouncement=0;
-    void Announce(FName Kind,int32 PlayerId=-1,int32 Detail=-1);
+    void Announce(FName Kind,int32 PlayerId=-1,int32 Detail=-1,const FString& Weapon=FString());
     UPROPERTY(Replicated) bool Overtime=false;
     UPROPERTY(Replicated) FString Playlist=TEXT("DM");
     UPROPERTY(Replicated) FIntPoint TeamScores=FIntPoint::ZeroValue;
@@ -191,10 +291,15 @@ public:
     UFUNCTION() void OnPane();
     void InstallPane();
     UPROPERTY(ReplicatedUsing=OnRoomReady) bool Ready=false;
-    UPROPERTY(ReplicatedUsing=OnSnapshots) TArray<FArenaBotView> Snapshot;
-    UPROPERTY(ReplicatedUsing=OnSnapshots) TArray<FArenaOrbView> OrbPositions;
+    UPROPERTY(Replicated) FArenaBotList Snapshot;
+    UPROPERTY(Replicated) FArenaOrbList OrbPositions;
     UPROPERTY() TArray<TObjectPtr<class AImpactRig>> RemoteBots;
     UPROPERTY() TArray<TObjectPtr<UStaticMeshComponent>> RemoteOrbs;
+    UPROPERTY(Transient) TArray<TObjectPtr<class USoundWaveProcedural>> CueWavePool;
+    int32 CueWaveCursor=0;
+    bool bOrbsDirty=false;
+    void SyncRemoteOrbs(int32 ExpectedCount=-1);
+    void TickRemoteOrbs();
     TArray<int32> Lives;
     // Local presentation only. Neither queue owns a live participant.
     TArray<TWeakObjectPtr<AImpactRig>> Remains,LooseCuts;
@@ -226,6 +331,11 @@ public:
     UStaticMeshComponent* Boulder(FVector At,FVector Size,FRotator Rotation,FLinearColor Tint);
     UPROPERTY() TArray<TObjectPtr<UMaterialInterface>> Surfaces;
     UPROPERTY() TArray<TObjectPtr<UStaticMesh>> Crags;
+    UPROPERTY(Transient) TMap<uint64,TObjectPtr<class UMaterialInstanceDynamic>> MapMaterials;
+    UPROPERTY(Transient) TMap<uint64,TObjectPtr<class UInstancedStaticMeshComponent>> MapBatches;
+    bool bBuildingMap=false;
+    class UMaterialInstanceDynamic* SharedMaterial(UMaterialInterface* Base,FLinearColor Tint,float Glow,float Rough,float Wetness=-1.f);
+    void BatchStatic(FVector At,FVector Size,FLinearColor Tint,float Glow=0,FRotator Rot=FRotator::ZeroRotator,UStaticMesh* CustomMesh=nullptr,int32 SurfaceKind=-1);
     int32 RockID=0, SolidSurfaceID=0, SolidPanelID=0;
 
     virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& Out) const override;
@@ -300,9 +410,12 @@ public:
     UFUNCTION() void RefreshFrost();
     UPROPERTY() TArray<TObjectPtr<UStaticMeshComponent>> Frost;
     virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& Out) const override;
-    UFUNCTION(Server,Unreliable) void ServerPulse(bool Heavy);
+    UFUNCTION(Server,Reliable) void ServerPulse(bool Heavy);
     AArenaPlayer* Scorecard() const { return GetPlayerState<AArenaPlayer>(); }
     UFUNCTION(Client,Reliable) void Feedback(uint8 Kind);
+    struct FDamageArc { FVector Origin=FVector::ZeroVector; float Age=0.f; float Duration=.95f; float Strength=1.f; };
+    TArray<FDamageArc> DamageArcs;
+    UFUNCTION(Client,Unreliable) void ClientHitDirection(FVector_NetQuantize10 SourceLocation,uint8 Intensity);
     float PadDelay=0, Respawn=0, JumpQueue=0, CueTime=0;
     int32 Slot=0;
     float Grace=0;
@@ -393,6 +506,8 @@ public:
     bool bFrontFocus=false, bFrontTravel=false;
     int32 DressedTeam=-2,DressedStyle=-2;
     FString FrontNotice;
+    bool bTypingFrontText=false;
+    FString FrontTextDraft;
     ArenaIdentity::FProfile ProfileDraft;
     float TravelAge=0;
     bool bSwitchMenu=false;
@@ -402,6 +517,7 @@ public:
     static void ApplyGraphics(bool Competitive);
     bool bCompetitive=false;
     int32 EffectsPreset=1;
+    int32 GorePreset=2; // 0=Off, 1=Reduced, 2=Default, 3=Excessive
     FVector2D MenuMouse=FVector2D::ZeroVector;
     void SelectMenu(int32 Row,int32 Step=1);
     void SaveSettings();
@@ -412,6 +528,9 @@ public:
     float EffectScale(float Default) const;
     bool bPractice=false;
     bool bFieldCamera=false, bCleanView=false, bInvertPitch=false;
+    float FootstepStride=0.f;
+    uint8 FootstepCount=0;
+    bool bWasFalling=false;
     float LookScale=1.7f, PlayerFov=0, SettingsTimer=0;
     void SetFieldCamera(bool Enabled);
     void LoadViewSettings(bool Test);
@@ -557,6 +676,7 @@ public:
     void TickCores(float Dt);
     void AppendCoreOrbs() const;
     TSharedPtr<struct FArenaCoreSim> CoreSim;
+    TSharedPtr<struct FArenaLagComp> LagComp;
     bool TraceArenaPulse(FVector Start,FVector End,ACharacter* Source,FHitResult& Hit);
     bool BoostFromContact(AArenaRunner* Who,const FHitResult& Hit);
     UFUNCTION(BlueprintNativeEvent, Category="Arena") void BuildRoom();
@@ -634,7 +754,9 @@ private:
     void DriveGuide(ACharacter* Guide,FVector Goal,float Dt,FBot& S);
     TArray<FVector> Circuit() const;
     void QueueBotPulse(int32 Index,FVector Start,FVector Velocity);
-    struct FOrb {TWeakObjectPtr<UStaticMeshComponent> Visual; FVector Velocity; float TTL; int32 OwnerIndex,OwnerLife;};
+    struct FOrb {TWeakObjectPtr<UStaticMeshComponent> Visual; FVector Velocity; float TTL; int32 OwnerIndex,OwnerLife; uint32 NetId=0;};
+    mutable uint32 NextOrbId=0;
+    void SyncOrbsToState() const;
     TArray<FBot> Stats;
     TArray<FOrb> Orbs;
     UPROPERTY() TObjectPtr<class UAnimSequence> Strafe;

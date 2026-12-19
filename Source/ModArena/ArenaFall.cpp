@@ -167,26 +167,35 @@ namespace ArenaTrauma
 {
 void PresentBurst(AImpactRig* Rig,AArenaRunner* Local,const FArenaWounds& Wounds,FVector Push,uint32 Seed,float Spray)
 {
+    const int32 GoreLevel=Local?FMath::Clamp(Local->GorePreset,0,3):2;
+    if(GoreLevel==0){
+        Rig->bEliminationPresented=true;
+        return;
+    }
     auto* Body=Rig->Body.Get();
     const bool Strong=Wounds.Energy>=2;
     // Retain cuts from the living pose, without emitting a second copy
     // of a branch severed earlier in this life.
-    for(int I=0;I<4;++I) if(Wounds.Missing&(1<<I)){
-        const FName Bone=ArenaTrauma::Bones[I];
-        if(Body->GetBoneIndex(Bone)!=INDEX_NONE) Body->HideBoneByName(Bone,PBO_Term);
+    if(GoreLevel>=2){
+        for(int I=0;I<4;++I) if(Wounds.Missing&(1<<I)){
+            const FName Bone=ArenaTrauma::Bones[I];
+            if(Body->GetBoneIndex(Bone)!=INDEX_NONE) Body->HideBoneByName(Bone,PBO_Term);
+        }
     }
     const FVector Center=Body->GetBoneLocation(TEXT("spine_03"));
-    const float Intensity=FMath::Clamp(Spray,1.5f,3.f);
+    const float GoreScale=GoreLevel==1?.65f:GoreLevel==3?1.35f:1.f;
+    const float Intensity=FMath::Clamp(Spray*GoreScale,1.f,3.5f);
     const FName Branches[]={"upperarm_l","upperarm_r","thigh_l","thigh_r","head"};
     const int First=Wounds.Region<=ArenaTrauma::Head?int(Wounds.Region):int(Seed%4u);
-    const int Limit=Strong?5:3;
+    const int Limit=GoreLevel==1?1:(Strong?5:3);
     FRandomStream Scatter(int32(Seed^0x371dc2u));
     // Synthetic cuts are local to this burst. Keep issued hit IDs monotonic
     // across respawns, even if the original multicast was lost or delayed.
     // Reserve the first drops for an outward fan before the smaller
     // joint jets fill the capped per-body droplet pool.
-    if(Strong){
-        for(int I=0;I<36;++I){
+    if(Strong && GoreLevel>=2){
+        const int DropCount=GoreLevel==3?54:36;
+        for(int I=0;I<DropCount;++I){
             const double Angle=I*2.399963;
             const FVector Radial(FMath::Cos(Angle),FMath::Sin(Angle),Scatter.FRandRange(-.45f,.65f));
             const FVector Launch=Push*185.+Radial*Scatter.FRandRange(260.f,660.f)+FVector(0,0,130);
@@ -210,9 +219,13 @@ void PresentBurst(AImpactRig* Rig,AArenaRunner* Local,const FArenaWounds& Wounds
             FVector(0,0,Scatter.FRandRange(245.f,475.f));
         Rig->Flying.Last().Launch(Toss*(Strong?1.28:1.),Scatter.VRand()*9.);
     }
-    Rig->Gibs(Center,Strong?28:17,Strong?1.75f:1.5f);
-    Rig->PresentElimination(Seed,Strong?24:14);
-    if(Local) ArenaTrauma::Stain(Local,Center,Push,Seed,Strong?12:7);
+    const int GibCount=GoreLevel==1?6:GoreLevel==3?(Strong?40:24):(Strong?28:17);
+    const int SoftCount=GoreLevel==1?0:GoreLevel==3?(Strong?32:20):(Strong?24:14);
+    const int StainCount=GoreLevel==1?2:GoreLevel==3?(Strong?16:10):(Strong?12:7);
+    Rig->Gibs(Center,GibCount,Strong?1.75f:1.5f);
+    if(SoftCount>0) Rig->PresentElimination(Seed,SoftCount);
+    else Rig->bEliminationPresented=true;
+    if(Local) ArenaTrauma::Stain(Local,Center,Push,Seed,StainCount);
 }
 }
 
@@ -257,6 +270,7 @@ void FArenaWounds::PresentGuide(AImpactRig* Rig,bool Down,float Now,float Spray,
     auto* Body=Rig->Body.Get();
     auto* PC=Rig->GetWorld()->GetFirstPlayerController();
     auto* Local=PC && PC->IsLocalController()?Cast<AArenaRunner>(PC->GetPawn()):nullptr;
+    const int32 GoreLevel=Local?FMath::Clamp(Local->GorePreset,0,3):2;
     const FVector Push=Direction.IsNearlyZero()?FVector::ForwardVector:FVector(Direction);
     const bool Fresh=Now-At>=-.25f && Now-At<=.75f;
     if(Down){
@@ -265,10 +279,11 @@ void FArenaWounds::PresentGuide(AImpactRig* Rig,bool Down,float Now,float Spray,
             Rig->WoundedPose=nullptr;
             Body->SetHiddenInGame(false);
         }
-        if(Fresh) ArenaTrauma::PresentBurst(Rig,Local,*this,Push,Seed,Spray);
+        if(Fresh && GoreLevel>0) ArenaTrauma::PresentBurst(Rig,Local,*this,Push,Seed,Spray);
         else Rig->bEliminationPresented=true;
         return;
     }
+    if(GoreLevel<2) return;
     if(!Body->GetSkeletalMeshAsset() || Body->GetComponentSpaceTransforms().IsEmpty()) return;
     if(!Rig->WoundedPose){
         auto* Copy=NewObject<ULabFragment>(Rig);
@@ -301,11 +316,12 @@ void AArenaRunner::UpdateWounds(const AArenaState* State)
         SeenHit=0;
         SeenLife=Wounds.Life;
     }
-    const bool Show=State->bFromLobby && State->Ready && !State->bLobbyOpen &&
+    const int32 GoreLevel=FMath::Clamp(Local->GorePreset,0,3);
+    const bool Show=GoreLevel>0 && State->bFromLobby && State->Ready && !State->bLobbyOpen &&
         !Frozen && !State->FreezeGame();
     if(!Show){
         Restore(this);
-        if(!State->bFromLobby || State->bLobbyOpen){
+        if(!State->bFromLobby || State->bLobbyOpen || GoreLevel==0){
             if(auto* Marks=ArenaStains.Get()) Marks->Destroy();
             ArenaStains.Reset();
         }
@@ -313,7 +329,7 @@ void AArenaRunner::UpdateWounds(const AArenaState* State)
         return;
     }
     if(!Wounds.Serial || Health<=0) return;
-    const int DeltaMask=Wounds.Missing & ~VisibleWounds;
+    const int DeltaMask=GoreLevel>=2?(Wounds.Missing & ~VisibleWounds):0;
     if(SeenHit==Wounds.Serial && !DeltaMask) return;
     const double Age=State->GetServerWorldTimeSeconds()-Wounds.At;
     const bool NewHit=SeenHit!=Wounds.Serial && Age>=-.25 && Age<=.55;
@@ -335,9 +351,10 @@ void AArenaRunner::UpdateWounds(const AArenaState* State)
         FX->SetLifeSpan(DeltaMask || !FX->Flying.IsEmpty()?AArenaState::RemainsSeconds:3.f);
         FX->ImpactRandom.Initialize(int32(Seed));
         const FVector At=VictimMesh->GetBoneLocation(Bones[FMath::Min(Wounds.Region,Core)]);
-        const float Amount=FMath::Clamp(State->Rules.Spray,1.f,3.f);
+        const float GoreScale=GoreLevel==1?.5f:GoreLevel==3?1.35f:1.f;
+        const float Amount=FMath::Clamp(State->Rules.Spray*GoreScale,.6f,3.5f);
         FX->Spray(At,-Push,FMath::RoundToInt((DeltaMask?30:10)*Amount),Amount);
-        if(DeltaMask) Stain(Local,At,Push,Seed,Strong?4:2);
+        if(DeltaMask) Stain(Local,At,Push,Seed,GoreLevel==3?(Strong?6:3):(Strong?4:2));
     }
     for(uint8 I=0;I<4;++I) if(DeltaMask&(1<<I)){
         if(VictimMesh->GetBoneIndex(Bones[I])==INDEX_NONE) continue;

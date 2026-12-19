@@ -23,36 +23,107 @@ enum EAction { Start,Mode,Arena,Profile,Score,Clock,Switches,Mods,Host,Join,Free
     Ready,Port,Connect,Container,Address,Paste,Identity,Alias,Preference,Look,Pick,Enable,Disable,Import,Install,Remove,
     RoomMode,RoomMap,ApplyRoom,CancelRoom,RoomBots,EndMatch,Reopen,RoomProfile,VoteYes=44,VoteNo,Bit=40,Setting=50,
     TurnKit=70,KitView,KitTeam,ApplyKit,DefaultKit,RestoreMod,ReviewPage,RelayCrew,SaltSeries,
-    Controls,SaveBindings,ResetBindings,ShowInactive,RecoverMod,SoloBots,OpenFiles,PickFile,ReadFile,CheckGitHub,PlayPick,PlaySunlock,PlayCableworks,BindAction=100 };
+    Controls,SaveBindings,ResetBindings,ShowInactive,RecoverMod,SoloBots,OpenFiles,PickFile,ReadFile,CheckGitHub,PlayPick,PlaySunlock,PlayCableworks,TypeAddress,BindAction=100 };
 constexpr float BrowseWidth=64.f;
 constexpr int BindingRows=11;
 constexpr int BindingCount=2*BindingRows;
 // A local host is bound to loopback. PrivateClient starts a client-only session
 // with an OS-selected adapter so that another PC on the LAN is reachable.
 static FString PendingLAN;
+static bool bPendingExternal=false;
 static bool PrivateClient(){return FParse::Param(FCommandLine::Get(),TEXT("PrivateClient"));}
-bool ParseAddress(FString In,FString& Out)
+bool ParseAddress(FString In,FString& Out,bool* OutExternal=nullptr)
 {
     Out.Reset();
+    if(OutExternal) *OutExternal=false;
     In.TrimStartAndEndInline();
-    if(In.IsEmpty() || In.Len()>21) return false;
-    FString IP,PortText;
-    if(!In.Split(TEXT(":"),&IP,&PortText)){IP=In;PortText=TEXT("7777");}
+    if(In.IsEmpty() || In.Len()>260) return false;
+    for(const TCHAR C:In)
+        if(C<=32 || C>=127 || C=='/' || C=='\\' || C=='?' || C=='#' || C=='@' || C=='%' || C==';' || C=='"' || C=='\'')
+            return false;
     auto Decimal=[](const FString& Value,int MaxCharacters,int Max,int& Result){
         if(Value.IsEmpty() || Value.Len()>MaxCharacters || (Value.Len()>1 && Value[0]=='0')) return false;
         for(const TCHAR C:Value) if(C<'0' || C>'9') return false;
         return LexTryParseString(Result,*Value) && Result>=0 && Result<=Max;
     };
-    int PortNumber=0;
-    TArray<FString> Fields;
-    if(!Decimal(PortText,5,65535,PortNumber) || PortNumber<1024 || IP.ParseIntoArray(Fields,TEXT("."),false)!=4) return false;
-    int Octets[4];
-    for(int I=0;I<4;++I) if(!Decimal(Fields[I],3,255,Octets[I])) return false;
-    const bool Private=Octets[0]==10 || (Octets[0]==192 && Octets[1]==168) ||
-        (Octets[0]==172 && Octets[1]>=16 && Octets[1]<=31);
-    if(!Private && IP!="127.0.0.1") return false;
-    if(Octets[3]==255 || Octets[3]==0) return false;
-    Out=IP+TEXT(":")+FString::FromInt(PortNumber);
+    auto ValidPort=[&](const FString& PortText,int& PortNumber){
+        return Decimal(PortText,5,65535,PortNumber) && PortNumber>=1024;
+    };
+    int PortNumber=7777;
+    if(In[0]=='['){
+        int32 Close=INDEX_NONE;
+        if(!In.FindChar(']',Close) || Close<3 || Close>40) return false;
+        const FString V6=In.Mid(1,Close-1).ToLower();
+        const FString Tail=In.Mid(Close+1);
+        if(!Tail.IsEmpty()){
+            if(Tail[0]!=':' || !ValidPort(Tail.Mid(1),PortNumber)) return false;
+        }
+        int32 Colons=0, DoubleColons=0;
+        for(int32 I=0;I<V6.Len();++I){
+            const TCHAR C=V6[I];
+            const bool Hex=(C>='0' && C<='9') || (C>='a' && C<='f');
+            if(C==':'){
+                ++Colons;
+                if(I>=1 && V6[I-1]==':') ++DoubleColons;
+                if(I>=2 && V6[I-1]==':' && V6[I-2]==':') return false;
+            }else if(!Hex) return false;
+        }
+        if(Colons<2 || DoubleColons>1 || V6.Contains(TEXT(":::"))) return false;
+        const bool LocalV6=V6==TEXT("::1") || V6.StartsWith(TEXT("fe80:")) || V6.StartsWith(TEXT("fc")) || V6.StartsWith(TEXT("fd"));
+        if(OutExternal) *OutExternal=!LocalV6;
+        Out=FString::Printf(TEXT("[%s]:%d"),*V6,PortNumber);
+        return true;
+    }
+    FString Host=In, PortText;
+    int32 FirstColon=INDEX_NONE, LastColon=INDEX_NONE;
+    if(In.FindChar(':',FirstColon)){
+        In.FindLastChar(':',LastColon);
+        if(FirstColon!=LastColon) return false; // Unbracketed IPv6 is ambiguous with port.
+        Host=In.Left(FirstColon);
+        PortText=In.Mid(FirstColon+1);
+        if(!ValidPort(PortText,PortNumber)) return false;
+    }
+    if(Host.IsEmpty() || Host.Len()>253 || Host[0]=='.' || Host[Host.Len()-1]=='.') return false;
+    TArray<FString> Labels;
+    Host.ParseIntoArray(Labels,TEXT("."),false);
+    if(Labels.IsEmpty()) return false;
+    bool AllNumeric=true;
+    for(const FString& Label:Labels){
+        if(Label.IsEmpty()) return false;
+        for(const TCHAR C:Label) if(C<'0' || C>'9'){ AllNumeric=false; break; }
+    }
+    if(AllNumeric){
+        if(Labels.Num()!=4) return false;
+        int Octets[4];
+        for(int I=0;I<4;++I) if(!Decimal(Labels[I],3,255,Octets[I])) return false;
+        if(Octets[0]==0 || Octets[0]>=224) return false;
+        const bool Loopback=Octets[0]==127;
+        if(Loopback && Host!=TEXT("127.0.0.1")) return false;
+        const bool Private=Octets[0]==10 || (Octets[0]==192 && Octets[1]==168) ||
+            (Octets[0]==172 && Octets[1]>=16 && Octets[1]<=31);
+        const bool CGNAT=Octets[0]==100 && Octets[1]>=64 && Octets[1]<=127;
+        if((Private || Loopback) && (Octets[3]==0 || Octets[3]==255)) return false;
+        if(OutExternal) *OutExternal=!(Loopback || Private || CGNAT);
+        Out=Host+TEXT(":")+FString::FromInt(PortNumber);
+        return true;
+    }
+    bool LastHasLetter=false;
+    for(int32 L=0;L<Labels.Num();++L){
+        const FString& Label=Labels[L];
+        if(Label.IsEmpty() || Label.Len()>63 || Label[0]=='-' || Label[Label.Len()-1]=='-') return false;
+        for(const TCHAR C:Label){
+            const bool Alpha=(C>='a' && C<='z') || (C>='A' && C<='Z');
+            const bool Digit=(C>='0' && C<='9');
+            if(!Alpha && !Digit && C!='-') return false;
+            if(L==Labels.Num()-1 && Alpha) LastHasLetter=true;
+        }
+    }
+    if(!LastHasLetter) return false;
+    const FString Lower=Host.ToLower();
+    const bool LocalName=Lower==TEXT("localhost") || Lower.EndsWith(TEXT(".local")) ||
+        Lower.EndsWith(TEXT(".lan")) || Lower.EndsWith(TEXT(".ts.net"));
+    if(OutExternal) *OutExternal=!LocalName;
+    Out=Lower+TEXT(":")+FString::FromInt(PortNumber);
     return true;
 }
 struct FOption
@@ -81,6 +152,166 @@ constexpr const TCHAR* Info[]={
     TEXT("Class-based CTF. Pick a class and steal their flag."),
     TEXT("9 weapons with primary and alternate fire.")};
 static_assert(UE_ARRAY_COUNT(Info)==UE_ARRAY_COUNT(Names));
+constexpr const TCHAR* ModTags[]={
+    TEXT("RAILGUN  /  1-HIT FRAG"),
+    TEXT("TEAM FREEZE  /  THAW ALLIES"),
+    TEXT("RAILGUN FREEZE TAG"),
+    TEXT("TACTICAL BUY  /  CS STYLE"),
+    TEXT("HIGH-GROUND  /  DOUBLE JUMP"),
+    TEXT("CLASS CTF  /  FORTRESS STYLE"),
+    TEXT("9 DUAL-FIRE  /  UT STYLE")};
+static_assert(UE_ARRAY_COUNT(ModTags)==BundledCount);
+
+struct FNavRegion { float X,Y,W,H; int32 Kind; int32 Arg; };
+static bool CanManageMods(const AArenaRunner* H);
+static FString InactiveId(const AArenaRunner* H);
+static int MapForMode(int M,int Previous);
+// Kind: 0=TopTab(Arg=Page or -1 for Lab), 1=UnloadMod, 2=ModCardSelect(Arg=ModIndex), 3=ModCardPlay(Arg=ModIndex)
+static bool ShowTopNav(const AArenaRunner* H,const AArenaState* S)
+{
+    if(!H || !S || !S->bLobbyOpen || H->bMenu || H->bFrontTravel || H->GetNetMode()!=NM_Standalone) return false;
+    if(H->FrontPage==4 || H->FrontPage==8 || H->FrontPage==9) return false;
+    if(H->FrontPage==6 && H->ModBrowser && (H->ModBrowser->Busy || !H->ModBrowser->PendingId.IsEmpty())) return false;
+    return true;
+}
+static bool HasActiveMod(const AArenaRunner* H,const UArenaInstance* G)
+{
+    return H && (H->ChoiceMode>=FirstMod || (G && !G->LobbyProfile.IsEmpty()));
+}
+static FString ActiveModBadge(const AArenaRunner* H,const UArenaInstance* G)
+{
+    if(!H) return TEXT("BASE GAME");
+    if(G && !G->LobbyProfile.IsEmpty() && H->ChoiceMode<FirstMod) return TEXT("MOD: ")+G->LobbyProfile.ToUpper();
+    if(H->ChoiceMode>=FirstMod && H->ChoiceMode<UE_ARRAY_COUNT(Names)) return TEXT("MOD: ")+FString(Names[H->ChoiceMode]).ToUpper();
+    return TEXT("BASE  /  ")+FString(Names[FMath::Clamp(H->ChoiceMode,0,FirstMod-1)]).ToUpper();
+}
+static TArray<FNavRegion> NavRegions(const AArenaRunner* H,const AArenaState* S)
+{
+    TArray<FNavRegion> Regions;
+    if(!H || !S) return Regions;
+    const auto* G=H->GetGameInstance<UArenaInstance>();
+    if(ShowTopNav(H,S)){
+        // Top navigation bar in the header band (Y=36..72, X=340..1384)
+        const int32 TabPages[]={0,6,5,-1,1};
+        const float TabX[]={364.f,470.f,576.f,722.f,862.f};
+        const float TabW[]={98.f,98.f,138.f,132.f,112.f};
+        for(int32 I=0;I<5;++I) Regions.Add({TabX[I],38.f,TabW[I],34.f,0,TabPages[I]});
+        if(HasActiveMod(H,G)) Regions.Add({1278.f,38.f,108.f,34.f,1,0});
+    }
+    // Right-side clickable Mod Catalog on FrontPage==6 when browsing normal mods
+    if(H->FrontPage==6 && H->ModBrowser && CanManageMods(H) &&
+       !H->ModBrowser->Busy && H->ModBrowser->PendingId.IsEmpty() && !H->ModBrowser->BrowsingFiles &&
+       InactiveId(H).IsEmpty()){
+        const int32 Total=BundledCount+H->ModBrowser->Installed.Num();
+        const int32 VisibleMax=FMath::Min(Total,10);
+        const int32 StartIdx=FMath::Clamp(H->ModIndex-VisibleMax+1,0,FMath::Max(0,Total-VisibleMax));
+        const float CardTop=324.f, CardPitch=36.f;
+        for(int32 Row=0;Row<VisibleMax;++Row){
+            const int32 Idx=StartIdx+Row;
+            const float Y=CardTop+Row*CardPitch;
+            Regions.Add({784.f,Y,468.f,32.f,2,Idx});
+            Regions.Add({1256.f,Y,94.f,32.f,3,Idx});
+        }
+    }
+    // Unload-mod shortcut on FrontPage==0 right summary card when a mod is active
+    if(H->FrontPage==0 && HasActiveMod(H,G) && S->bLobbyOpen && H->GetNetMode()==NM_Standalone){
+        Regions.Add({1154.f,374.f,176.f,32.f,1,0});
+    }
+    return Regions;
+}
+static bool HandleNavClick(AArenaRunner* H,const AArenaState* S,float U,float V)
+{
+    for(const auto& R:NavRegions(H,S)){
+        if(U<R.X || U>=R.X+R.W || V<R.Y || V>=R.Y+R.H) continue;
+        H->bTypingFrontText=false;
+        if(R.Kind==0){
+            if(R.Arg==-1){
+                H->RememberLobbySettings(); H->bFrontTravel=true;
+                UGameplayStatics::OpenLevel(H,TEXT("/Engine/Maps/Entry"),true,TEXT("game=/Script/ModArena.GoreLab?Front=Match"));
+            }else if(R.Arg==6){
+                H->OpenFrontPage(6);
+            }else{
+                if(H->FrontPage==6 && H->ModBrowser) H->ModBrowser.Reset();
+                H->OpenFrontPage(R.Arg);
+            }
+            return true;
+        }
+        if(R.Kind==1){
+            H->ChoiceMode=0; H->ChoiceRules=0; H->ChoiceBits=0; H->GoalChoice=0;
+            H->ChoiceMap=MapForMode(0,H->ChoiceMap);
+            H->ChoiceCommunity.Reset();
+            if(auto* G=H->GetGameInstance<UArenaInstance>()) G->LobbyProfile.Reset();
+            if(H->FrontPage==6 && H->ModBrowser) H->ModBrowser.Reset();
+            H->OpenFrontPage(0);
+            H->FrontNotice=TEXT("Mod unloaded. Restored Base Game.");
+            H->RememberLobbySettings();
+            return true;
+        }
+        if(R.Kind==2){
+            H->ModIndex=R.Arg;
+            if(H->ModBrowser) H->ModBrowser->Message.Reset();
+            H->FrontRow=0;
+            return true;
+        }
+        if(R.Kind==3){
+            H->ModIndex=R.Arg;
+            H->FrontRow=0;
+            H->FrontAction(0,0);
+            return true;
+        }
+    }
+    return false;
+}
+static bool HandleTypingInput(AArenaRunner* H,APlayerController* PC)
+{
+    if(!H || !PC || !H->bTypingFrontText) return false;
+    auto Key=[PC](FKey K){return PC->WasInputKeyJustPressed(K);};
+    const bool Shift=PC->IsInputKeyDown(EKeys::LeftShift) || PC->IsInputKeyDown(EKeys::RightShift);
+    const bool Ctrl=PC->IsInputKeyDown(EKeys::LeftControl) || PC->IsInputKeyDown(EKeys::RightControl);
+    if(Key(EKeys::Escape)){
+        H->bTypingFrontText=false;
+        H->FrontNotice=TEXT("Typing cancelled.");
+        return true;
+    }
+    if(Ctrl && Key(EKeys::V)){
+        FString Clip; FPlatformApplicationMisc::ClipboardPaste(Clip);
+        Clip.TrimStartAndEndInline();
+        H->FrontTextDraft=Clip.Left(120);
+        return true;
+    }
+    if(Key(EKeys::BackSpace)){
+        if(!H->FrontTextDraft.IsEmpty()) H->FrontTextDraft.LeftChopInline(1);
+        return true;
+    }
+    if(Key(EKeys::Enter)){
+        H->bTypingFrontText=false;
+        if(H->FrontPage==5){
+            if(!ParseAddress(H->FrontTextDraft,PendingLAN,&bPendingExternal))
+                H->FrontNotice=TEXT("Invalid address. Try 192.168.1.20:7777, arena.example.com:7777 or [::1]:7777.");
+            else{
+                H->FrontNotice=bPendingExternal?
+                    FString::Printf(TEXT("External server ready: %s. Join only trusted hosts."),*PendingLAN):
+                    FString::Printf(TEXT("Server address ready: %s."),*PendingLAN);
+            }
+        }
+        return true;
+    }
+    auto Append=[&](TCHAR C){ if(H->FrontTextDraft.Len()<120) H->FrontTextDraft.AppendChar(C); };
+    const FKey Letters[]={EKeys::A,EKeys::B,EKeys::C,EKeys::D,EKeys::E,EKeys::F,EKeys::G,EKeys::H,EKeys::I,EKeys::J,
+        EKeys::K,EKeys::L,EKeys::M,EKeys::N,EKeys::O,EKeys::P,EKeys::Q,EKeys::R,EKeys::S,EKeys::T,
+        EKeys::U,EKeys::V,EKeys::W,EKeys::X,EKeys::Y,EKeys::Z};
+    for(int32 I=0;I<26;++I) if(Key(Letters[I])){ Append(TCHAR((Shift?'A':'a')+I)); return true; }
+    const FKey Digits[]={EKeys::Zero,EKeys::One,EKeys::Two,EKeys::Three,EKeys::Four,EKeys::Five,EKeys::Six,EKeys::Seven,EKeys::Eight,EKeys::Nine};
+    const FKey NumPad[]={EKeys::NumPadZero,EKeys::NumPadOne,EKeys::NumPadTwo,EKeys::NumPadThree,EKeys::NumPadFour,EKeys::NumPadFive,EKeys::NumPadSix,EKeys::NumPadSeven,EKeys::NumPadEight,EKeys::NumPadNine};
+    for(int32 I=0;I<10;++I) if(Key(Digits[I]) || Key(NumPad[I])){ Append(TCHAR('0'+I)); return true; }
+    if(Key(EKeys::Period) || Key(EKeys::Decimal)){ Append('.'); return true; }
+    if(Key(EKeys::Semicolon)){ Append(Shift?':':';'); return true; }
+    if(Key(EKeys::Hyphen) || Key(EKeys::Subtract)){ Append(Shift?'_':'-'); return true; }
+    if(Key(EKeys::LeftBracket)){ Append('['); return true; }
+    if(Key(EKeys::RightBracket)){ Append(']'); return true; }
+    return true;
+}
+
 static bool CanManageMods(const AArenaRunner* H)
 {
     const auto* S=H->GetWorld()?H->GetWorld()->GetGameState<AArenaState>():nullptr;
@@ -134,8 +365,8 @@ TArray<FOption> Rows(const AArenaRunner* H)
     auto Add=[&](int Id,FString Name,FString Value=FString(),bool Adjust=false){
         const int I=Out.Num();
         // Leave space below the longest Settings list for status and navigation.
-        const float Pitch=H->FrontPage==1?40.5f:H->FrontPage==4?48.f:H->FrontPage==7?52.f:H->FrontPage==6?48.f:59.f;
-        const float Top=H->FrontPage==1?201.f:181.f;
+        const float Pitch=H->FrontPage==1?37.5f:H->FrontPage==4?48.f:H->FrontPage==7?52.f:H->FrontPage==6?48.f:59.f;
+        const float Top=H->FrontPage==1?184.f:181.f;
         Out.Add({Id,Name,Value,88.f,Top+I*Pitch,620.f,Pitch-6,Adjust});
     };
     switch(H->FrontPage){
@@ -145,10 +376,10 @@ TArray<FOption> Rows(const AArenaRunner* H)
             Rivals==0?FString(TEXT("START SOLO")):Rivals==1?FString(TEXT("START DUEL")):
             FString::Printf(TEXT("START WITH %d BOTS"),Rivals);
         Add(Start,M>=FirstMod?FString(TEXT("PLAY  "))+FString(Names[M]).ToUpper():StartLabel,TEXT("ENTER"));
-        if(M>=FirstMod) Add(Mode,TEXT("Change mod"),Names[M]);
+        if(M>=FirstMod) Add(Mode,TEXT("Active mod (change)"),Names[M]);
         else Add(Mode,TEXT("Game mode"),Names[M],true);
         if(M!=6 && M!=7) Add(Arena,TEXT("Arena"),MapLabel(H->ChoiceMap),true);
-        if(M<3) Add(Profile,TEXT("Rules"),G && !G->LobbyProfile.IsEmpty()?G->LobbyProfile:H->ChoiceRules?FString(TEXT("Orbit")):FString(TEXT("Foundry")),true);
+        if(M<3) Add(Profile,TEXT("Rules"),G && !G->LobbyProfile.IsEmpty()?G->LobbyProfile:H->ChoiceRules?FString(TEXT("Low Gravity (Orbit)")):FString(TEXT("Standard (Foundry)")),true);
         if(M==4 || M==5) Add(Score,TEXT("Team points to win"),FString::FromInt(H->GoalChoice+3),true);
         else if(M!=6){
             Add(Score,M==2 || M==8?TEXT("Capture limit"):M==7?TEXT("Point limit"):TEXT("Frag limit"),Goals[H->GoalChoice],true);
@@ -172,6 +403,7 @@ TArray<FOption> Rows(const AArenaRunner* H)
         break;}
     case 1:{
         const TCHAR* Presets[]={TEXT("Minimal"),TEXT("Default"),TEXT("Maximum"),TEXT("Reduced")};
+        const TCHAR* GoreLabels[]={TEXT("Off"),TEXT("Reduced"),TEXT("Default"),TEXT("Excessive")};
         if(!H->bMenu) Add(Identity,TEXT("Player profile"),ArenaIdentity::Name());
         if(H->GetNetMode()==NM_Standalone){
             const auto* Mode=H->GetWorld()->GetAuthGameMode<AArenaMode>();
@@ -184,6 +416,7 @@ TArray<FOption> Rows(const AArenaRunner* H)
         Add(Setting+6,TEXT("Camera"),H->bFieldCamera?TEXT("Field"):TEXT("Classic"),true);
         Add(Setting+7,TEXT("HUD"),H->bContrast?TEXT("High contrast"):TEXT("Standard"),true);
         Add(Setting+8,TEXT("Flashes & impact detail"),Presets[FMath::Clamp(H->EffectsPreset,0,3)],true);
+        Add(Setting+18,TEXT("Gore"),GoreLabels[FMath::Clamp(H->GorePreset,0,3)],true);
         Add(Setting+9,TEXT("Volume"),FString::Printf(TEXT("%d%%"),FMath::RoundToInt(H->Volume*100)),true);
         Add(Setting+10,TEXT("Graphics"),H->bCompetitive?TEXT("Competitive"):TEXT("Quality"),true);
         if(G) Add(Setting+14,TEXT("Render scale"),G->ScaleLabel(),true);
@@ -246,10 +479,10 @@ TArray<FOption> Rows(const AArenaRunner* H)
             Add(Connect,TEXT("Join local room"),FString::FromInt(H->LocalPort));
             Add(Port,TEXT("Local UDP port"),FString::FromInt(H->LocalPort),true);
         }
-        if(PrivateClient()){
-            Add(Paste,TEXT("Paste LAN address"),TEXT("CTRL + V"));
-            if(!PendingLAN.IsEmpty()) Add(Address,TEXT("Join private server"),PendingLAN);
-        }
+        Add(TypeAddress,H->bTypingFrontText?TEXT("Typing address (ENTER ok)"):TEXT("Type server address"),
+            H->bTypingFrontText?(H->FrontTextDraft+TEXT("_")):(PendingLAN.IsEmpty()?FString(TEXT("IP or hostname")):PendingLAN));
+        Add(Paste,TEXT("Paste server address"),TEXT("CTRL + V"));
+        if(!PendingLAN.IsEmpty()) Add(Address,bPendingExternal?TEXT("Join external server"):TEXT("Join server address"),PendingLAN);
         Add(Back,TEXT("Back"),TEXT("ESC")); break;
     case 10:{
         const auto Actions=FArenaBindings::Actions();
@@ -414,6 +647,7 @@ void AArenaRunner::OpenFrontPage(int Page)
 {
     if(Page==6 && !ArenaFront::CanManageMods(this)) return;
     FrontPage=Page; FrontRow=0; FrontNotice.Reset();
+    bTypingFrontText=false;
     AwaitBinding=FKey();
     if(Page==10) BindDraft=Bindings;
     if(Page==7) ProfileDraft.Load();
@@ -597,14 +831,27 @@ void AArenaRunner::FrontAction(int Row,int Direction)
         else ServerLobbyAction();
         break;
     case Port: LocalAction(1,Direction); break;
+    case TypeAddress:
+        bTypingFrontText=!bTypingFrontText;
+        if(bTypingFrontText){
+            FrontTextDraft=PendingLAN;
+            FrontNotice=TEXT("Type IPv4, IPv6, Tailscale or hostname (e.g. 192.168.1.20:7777), then press ENTER.");
+        }
+        break;
     case Paste:{
         FString Content; FPlatformApplicationMisc::ClipboardPaste(Content);
-        if(!ParseAddress(Content,PendingLAN)) FrontNotice=TEXT("Enter a private IPv4 address and optional port, e.g. 192.168.1.20:7777.");
-        else FrontRow=Row+1;
+        if(!ParseAddress(Content,PendingLAN,&bPendingExternal))
+            FrontNotice=TEXT("Copy a host IP or DNS name and optional port, e.g. 192.168.1.20:7777 or arena.example.com:7777.");
+        else{
+            FrontNotice=bPendingExternal?
+                FString::Printf(TEXT("External server ready: %s. Join only trusted hosts."),*PendingLAN):
+                FString::Printf(TEXT("Server address ready: %s."),*PendingLAN);
+            FrontRow=Row+1;
+        }
         break;}
     case Container: case Address:{
         const FString Endpoint=A==Container?FString(TEXT("127.0.0.1:7777")):PendingLAN;
-        if(Endpoint.IsEmpty() || (A==Address && !PrivateClient())) break;
+        if(Endpoint.IsEmpty()) break;
         RememberLobbySettings();
         FrontNotice=TEXT("Connecting to ")+Endpoint+TEXT("...");
         if(auto* PC=Cast<APlayerController>(GetController())) PC->ClientTravel(Endpoint,TRAVEL_Absolute);
@@ -703,6 +950,8 @@ bool AArenaRunner::FrontInput(APlayerController* PC,AArenaState* S)
         if(Key(EKeys::AnyKey)) FrontNotice=TEXT("Reserved key. Try a letter, number or mouse button.");
         return true;
     }
+    if(bTypingFrontText && bFrontFocus && (S->bLobbyOpen || bMenu))
+        return HandleTypingInput(this,PC);
     if(S->ReturnVote.Active() && (Key(EKeys::Y) || Key(EKeys::N))){
         ServerReturnVote(S->ReturnVote.Serial,false,!Key(EKeys::N));
         return true;
@@ -745,6 +994,7 @@ bool AArenaRunner::FrontInput(APlayerController* PC,AArenaState* S)
         const bool Press=Key(EKeys::LeftMouseButton);
         if(Press || Here!=MenuMouse){
             const float U=(X-W*.5f)/Scale+720, V=(Y-H*.5f)/Scale+405;
+            if(Press && HandleNavClick(this,S,U,V)) return true;
             const int32 Hit=HitRow(Options,U,V,Dir);
             if(Hit!=INDEX_NONE){FrontRow=Hit; Click=Press;}
         }
@@ -786,13 +1036,38 @@ void AArenaHUD::DrawLobby(AArenaRunner* H,const AArenaState* S)
     };
     DrawRect(FLinearColor(.001f,.005f,.009f,.68f),0,0,Canvas->SizeX,Canvas->SizeY);
     Box(48,32,H->FrontPage==10?1340:700,739,FLinearColor(.004f,.009f,.017f,.94f));
+    if(ShowTopNav(H,S)){
+        Box(48,32,1340,46,FLinearColor(.007f,.015f,.024f,.98f));
+        Box(48,76,1340,2,FLinearColor(.09f,.18f,.25f,.85f));
+    }
     if(High && H->FrontPage!=10) Box(748,677,610,85,Ink);
-    for(int I=0;I<3;++I) Box(88+13*I,69-5*I,8,19+5*I,Mint);
-    Text(TEXT("MODARENA"),143,73,27,280,White);
-    Text(TEXT("ARENA  /  01"),704,73,16,260,Muted,true);
-    const TCHAR* Titles[]={TEXT("Match lobby"),TEXT("Settings"),TEXT("Gameplay switches"),TEXT("Match menu"),
-        TEXT("Waiting room"),TEXT("Join server"),TEXT("Mods"),TEXT("Player profile"),TEXT("Reopen the room?"),TEXT("Next match switches"),TEXT("Controls")};
-    Text(H->bFrontTravel?TEXT("Loading..."):Titles[H->FrontPage],86,129,53,608,White);
+    for(int I=0;I<3;++I) Box(88+13*I,57-4*I,8,15+4*I,Mint);
+    Text(TEXT("MODARENA"),143,55,25,210,White);
+    if(ShowTopNav(H,S)){
+        const TCHAR* TabNames[]={TEXT("PLAY"),TEXT("MODS"),TEXT("MULTIPLAYER"),TEXT("DAMAGE LAB"),TEXT("SETTINGS")};
+        const int32 TabPages[]={0,6,5,-1,1};
+        const float TabX[]={364.f,470.f,576.f,722.f,862.f};
+        const float TabW[]={98.f,98.f,138.f,132.f,112.f};
+        for(int32 I=0;I<5;++I){
+            const bool Current=(TabPages[I]==H->FrontPage) || (TabPages[I]==0 && H->FrontPage==2) || (TabPages[I]==1 && (H->FrontPage==7 || H->FrontPage==10));
+            Box(TabX[I],38.f,TabW[I],34.f,Current?Mint:FLinearColor(.018f,.035f,.049f,.95f));
+            Text(TabNames[I],TabX[I]+TabW[I]*.5f-TabW[I]*.4f,55.f,16.f,TabW[I]*.8f,Current?Ink:White);
+        }
+        const auto* GI=H->GetGameInstance<UArenaInstance>();
+        const bool ModOn=HasActiveMod(H,GI);
+        const FString Badge=ActiveModBadge(H,GI);
+        Box(992.f,38.f,ModOn?282.f:394.f,34.f,ModOn?FLinearColor(.16f,.09f,.02f,.95f):FLinearColor(.014f,.03f,.042f,.95f));
+        Text(Badge,1004.f,55.f,15.f,ModOn?258.f:370.f,ModOn?Gold:Mint);
+        if(ModOn){
+            Box(1278.f,38.f,108.f,34.f,FLinearColor(.42f,.10f,.07f,.98f));
+            Text(TEXT("RESET BASE"),1288.f,55.f,14.f,88.f,White);
+        }
+    }else{
+        Text(TEXT("ARENA  /  01"),704,55,16,260,Muted,true);
+    }
+    const TCHAR* Titles[]={TEXT("Play"),TEXT("Settings"),TEXT("Gameplay switches"),TEXT("Match menu"),
+        TEXT("Waiting room"),TEXT("Multiplayer / Join"),TEXT("Mods & conversions"),TEXT("Player profile"),TEXT("Reopen the room?"),TEXT("Next match switches"),TEXT("Controls")};
+    Text(H->bFrontTravel?TEXT("Loading..."):Titles[H->FrontPage],86,129,50,608,White);
     if(H->bFrontTravel) return;
     const auto Options=Rows(H);
     for(int I=0;I<Options.Num();++I){
@@ -953,7 +1228,7 @@ void AArenaHUD::DrawLobby(AArenaRunner* H,const AArenaState* S)
     const int Hover=Preview && Options.IsValidIndex(H->FrontRow)?Options[H->FrontRow].Id:INDEX_NONE;
     const int MapIndex=Hover==PlaySunlock?3:Hover==PlayCableworks?4:
         Preview && !SameSelection?MapForMode(ModeIndex,H->ChoiceMap):H->ChoiceMap;
-    Box(784,181,566,241,FLinearColor(.004f,.011f,.017f,.90f));
+    Box(784,181,566,H->FrontPage==6 && Preview?130.f:241.f,FLinearColor(.004f,.011f,.017f,.90f));
     Box(784,181,566,4,Mint);
     const bool Custom=Preview && H->ModIndex>=BundledCount;
     const FString ModeLabel=Custom?Community(H):Active && !Preview && ModeIndex<FirstMod?S->Playlist:FString(Names[ModeIndex]);
@@ -992,14 +1267,31 @@ void AArenaHUD::DrawLobby(AArenaRunner* H,const AArenaState* S)
         Text(TEXT("Dark background"),810,391,18,251,Muted);
         Text(TEXT("Light background"),1074,391,18,251,Muted);
     }else{
-        Text(Preview?(Custom?TEXT("INSTALLED RULES"):TEXT("BUNDLED MOD")):
-            Active?TEXT("CURRENT MATCH"):ModeIndex>=FirstMod || HasRecipe?TEXT("MOD ACTIVE"):TEXT("BASE GAME"),810,218,17,320,Mint);
-        if(Preview) Text(SameSelection?TEXT("ACTIVE"):TEXT("PREVIEW"),1323,218,17,169,SameSelection?Mint:Muted,true);
-        Text(ModeLabel,808,269,43,516,White);
-        Text(Detail,810,317,21,514,Muted);
-        Text(Location.ToUpper(),810,378,23,298,White);
-        Text(H->FrontPage==9?TEXT("PENDING"):Active?TEXT("LIVE"):
-            ModeIndex==0 && Session && !Session->SoloRivals?TEXT("SOLO"):TEXT("SOLO + BOTS"),1323,378,16,195,Mint,true);
+        const float CardHeight=H->FrontPage==6 && Preview?130.f:241.f;
+        Box(784,181,566,CardHeight,FLinearColor(.004f,.011f,.017f,.94f));
+        Box(784,181,566,4,ModeIndex>=FirstMod || HasRecipe?Gold:Mint);
+        if(H->FrontPage==6 && Preview){
+            Text(Custom?TEXT("COMMUNITY PROFILE"):TEXT("BUNDLED CONVERSION"),810,204,15,280,Mint);
+            Text(SameSelection?TEXT("ACTIVE IN LOBBY"):TEXT("CLICK TO SELECT / PLAY"),1323,204,14,220,SameSelection?Gold:Muted,true);
+            Text(ModeLabel,808,242,34,340,White);
+            Text(Location.ToUpper(),1323,242,18,170,Mint,true);
+            Text(Detail,810,283,18,514,Muted);
+        }else{
+            Text(Active?TEXT("CURRENT MATCH"):ModeIndex>=FirstMod || HasRecipe?TEXT("MOD ACTIVE"):TEXT("BASE GAME"),810,218,17,320,ModeIndex>=FirstMod || HasRecipe?Gold:Mint);
+            Text(ModeLabel,808,269,43,516,White);
+            Text(Detail,810,317,21,514,Muted);
+            Text(Location.ToUpper(),810,378,23,298,White);
+            if(H->FrontPage==0 && HasActiveMod(H,Session) && S->bLobbyOpen && H->GetNetMode()==NM_Standalone){
+                Box(1154.f,374.f,176.f,32.f,FLinearColor(.42f,.10f,.07f,.98f));
+                Text(TEXT("UNLOAD MOD"),1186.f,390.f,15.f,140.f,White);
+            }else{
+                Text(H->FrontPage==9?TEXT("PENDING"):Active?TEXT("LIVE"):
+                    ModeIndex==0 && Session && !Session->SoloRivals?TEXT("SOLO"):TEXT("SOLO + BOTS"),1323,378,16,195,Mint,true);
+            }
+            if(H->FrontPage==0){
+                Text(TEXT("MULTIPLAYER & TOOLS"),786,440,15,280,Muted);
+            }
+        }
     }
     auto Line=[&](FString T,int N,FLinearColor Color){
         Box(784,436+N*38,566,36,Tile); Text(T,805,454+N*38,19,521,Color);
@@ -1012,35 +1304,53 @@ void AArenaHUD::DrawLobby(AArenaRunner* H,const AArenaState* S)
         Line(TEXT("Current scores will be cleared."),1,Gold);
         Line(TEXT("Guests will need to ready up again."),2,Muted);
     }else if(H->FrontPage==6){
-        const FString Current=HasRecipe?Session->LobbyProfile:
-            H->ChoiceMode>=FirstMod?FString(Names[H->ChoiceMode]):FString(TEXT("Base game"));
-        Line(TEXT("Active in setup   /   ")+Current,0,Mint);
-        if(Preview && ModeIndex==8){
-            Line(TEXT("Choose a fort on the left to play with bots."),1,White);
-            Line(TEXT("Customize match to host or change teams."),2,Muted);
-        }else if(Preview && ModeIndex==6){
-            Line(TEXT("Saltworks   /   Desert yard with two sites"),1,White);
-            Line(TEXT("Hold A or B for 5s or eliminate the defenders."),2,Muted);
+        if(H->ModBrowser && Preview){
+            const int32 Total=BundledCount+H->ModBrowser->Installed.Num();
+            const int32 VisibleMax=FMath::Min(Total,10);
+            const int32 StartIdx=FMath::Clamp(H->ModIndex-VisibleMax+1,0,FMath::Max(0,Total-VisibleMax));
+            for(int32 Row=0;Row<VisibleMax;++Row){
+                const int32 Idx=StartIdx+Row;
+                const float CY=324.f+Row*36.f;
+                const bool IsSelected=Idx==H->ModIndex;
+                const bool IsBundled=Idx<BundledCount;
+                const FString ItemName=IsBundled?FString(Names[FirstMod+Idx]):H->ModBrowser->Installed[Idx-BundledCount];
+                const FString Tag=IsBundled?FString(ModTags[Idx]):FString(TEXT("COMMUNITY MOD"));
+                const bool IsLoaded=IsBundled?(H->ChoiceMode==FirstMod+Idx):(HasRecipe && Session->LobbyProfile==ItemName);
+                Box(784.f,CY,468.f,32.f,IsSelected?FLinearColor(.07f,.26f,.22f,.98f):Tile);
+                if(IsSelected) Box(784.f,CY,4.f,32.f,Mint);
+                else if(IsLoaded) Box(784.f,CY,4.f,32.f,Gold);
+                Text(ItemName,798.f,CY+16.f,18.f,180.f,IsSelected?Mint:White);
+                Text(IsLoaded?TEXT("LOADED"):Tag,1242.f,CY+16.f,14.f,245.f,IsLoaded?Gold:Muted,true);
+                Box(1256.f,CY,94.f,32.f,IsSelected?Mint:FLinearColor(.03f,.08f,.11f,.96f));
+                Text(TEXT("PLAY"),1282.f,CY+16.f,15.f,56.f,IsSelected?Ink:White);
+            }
+            if(!H->ModBrowser->Message.IsEmpty()){
+                Text(H->ModBrowser->Message.Left(64),786.f,690.f,17.f,560.f,Gold);
+            }
         }else{
-            Line(Preview?TEXT("Play now starts a solo match. Customize to host."):TEXT("Review the profile before installing it."),1,White);
-            Line(H->ModBrowser && H->ModBrowser->GitHubSources.Contains(Community(H))?
-                TEXT("GitHub updates require a separate review."):TEXT("Add mods from local files, public GitHub links or JSON."),2,Muted);
+            const FString Current=HasRecipe?Session->LobbyProfile:
+                H->ChoiceMode>=FirstMod?FString(Names[H->ChoiceMode]):FString(TEXT("Base game"));
+            Line(TEXT("Active in setup   /   ")+Current,0,Mint);
+            Line(TEXT("Review the profile before installing it."),1,White);
+            Line(TEXT("Add mods from local files, public GitHub links or JSON."),2,Muted);
+            if(H->ModBrowser){
+                FString T=H->ModBrowser->Message;
+                for(int I=0;I<3 && !T.IsEmpty();++I){Line(T.Left(53),3+I,Gold); T.RightChopInline(FMath::Min(53,T.Len()));}
+            }
         }
-        if(H->ModBrowser){
-            FString T=H->ModBrowser->Message;
-            for(int I=0;I<3 && !T.IsEmpty();++I){Line(T.Left(53),3+I,Gold); T.RightChopInline(FMath::Min(53,T.Len()));}
-        }
-
     }else if(H->FrontPage==5){
         Line(TEXT("Docker    /    Two players, ready up together."),0,White);
-        Line(PrivateClient()?TEXT("Copy the host's private IP and UDP port, then paste."):TEXT("Local room    /    Join another window on this PC."),1,Muted);
-        Line(PrivateClient()?TEXT("Confirm the address before joining."):TEXT("For another PC, use PlayPrivate.cmd."),2,Muted);
+        Line(TEXT("Type an IP/hostname directly, or press Ctrl+V to paste."),1,Muted);
+        Line(bPendingExternal?TEXT("External host staged. Verify the operator before joining."):TEXT("Confirm the address and UDP port before joining."),2,bPendingExternal?Gold:Muted);
     }else if(H->FrontPage==3 || H->FrontPage==1){
         Line(FString::Printf(TEXT("%s   Move     %s   Jump     %s   Standings"),*H->MovementHint(),
             *H->Bindings.Hint(EKeys::SpaceBar),*H->Bindings.Hint(EKeys::Tab)),0,White);
         if(H->FrontPage==1 && Options.IsValidIndex(H->FrontRow) && Options[H->FrontRow].Id==Setting+8){
-            Line(TEXT("Adjust flashes and impact detail."),1,Mint);
-            Line(TEXT("Gore stays on at every setting."),2,White);
+            Line(TEXT("Adjust muzzle flashes and impact spark detail."),1,Mint);
+            Line(TEXT("Use the Gore setting below to control limb cuts and gibs."),2,White);
+        }else if(H->FrontPage==1 && Options.IsValidIndex(H->FrontRow) && Options[H->FrontRow].Id==Setting+18){
+            Line(TEXT("Off hides limb cuts, blood decals and gibs locally."),1,Mint);
+            Line(TEXT("Hitboxes, damage and scoring stay identical across peers."),2,White);
         }else if(H->FrontPage==1 && Options.IsValidIndex(H->FrontRow) && Options[H->FrontRow].Id==Setting+17){
             Line(TEXT("The black outline keeps the yellow marks visible."),1,Mint);
             Line(TEXT("Preview at 2x size. Aim stays centered."),2,Muted);
@@ -1198,6 +1508,101 @@ bool FArenaInactiveProfiles::RunTest(const FString&)
     TestTrue(TEXT("ordinary install remains accessible"),RowFor(Install)==1 && RowFor(ReviewPage)==0);
     TGuardValue<bool> InMatch(Player->bMenu,true);
     TestTrue(TEXT("no management in match menu"),Rows(Player).Num()==1 && RowFor(Back)==0);
+    return !HasAnyErrors();
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FArenaJoinAddressTest,"ModArena.Lobby.JoinAddress",
+    EAutomationTestFlags::EditorContext|EAutomationTestFlags::ClientContext|EAutomationTestFlags::EngineFilter)
+
+bool FArenaJoinAddressTest::RunTest(const FString&)
+{
+    using namespace ArenaFront;
+    FString Out;
+    bool External=false;
+    TestTrue(TEXT("loopback default port"),ParseAddress(TEXT("127.0.0.1"),Out,&External) && Out==TEXT("127.0.0.1:7777") && !External);
+    TestTrue(TEXT("RFC1918 private LAN"),ParseAddress(TEXT("192.168.1.20:7780"),Out,&External) && Out==TEXT("192.168.1.20:7780") && !External);
+    TestTrue(TEXT("Tailscale CGNAT"),ParseAddress(TEXT("100.88.12.4:7777"),Out,&External) && Out==TEXT("100.88.12.4:7777") && !External);
+    TestTrue(TEXT("public IPv4"),ParseAddress(TEXT("203.0.113.42:8800"),Out,&External) && Out==TEXT("203.0.113.42:8800") && External);
+    TestTrue(TEXT("DNS hostname default port"),ParseAddress(TEXT("Arena.Example.COM"),Out,&External) && Out==TEXT("arena.example.com:7777") && External);
+    TestTrue(TEXT("Tailscale MagicDNS"),ParseAddress(TEXT("box-1.tailnet.ts.net:7779"),Out,&External) && Out==TEXT("box-1.tailnet.ts.net:7779") && !External);
+    TestTrue(TEXT("bracketed IPv6 loopback"),ParseAddress(TEXT("[::1]:7777"),Out,&External) && Out==TEXT("[::1]:7777") && !External);
+    TestTrue(TEXT("bracketed IPv6 public"),ParseAddress(TEXT("[2001:DB8::1]"),Out,&External) && Out==TEXT("[2001:db8::1]:7777") && External);
+    TestFalse(TEXT("reject low port"),ParseAddress(TEXT("192.168.1.20:80"),Out,&External));
+    TestFalse(TEXT("reject malformed IPv4 octet"),ParseAddress(TEXT("192.168.1.999:7777"),Out,&External));
+    TestFalse(TEXT("reject multicast IPv4"),ParseAddress(TEXT("224.0.0.1:7777"),Out,&External));
+    TestFalse(TEXT("reject URL scheme"),ParseAddress(TEXT("http://arena.example.com:7777"),Out,&External));
+    TestFalse(TEXT("reject query injection"),ParseAddress(TEXT("arena.example.com:7777?Mode=DM"),Out,&External));
+    TestFalse(TEXT("reject unbracketed IPv6"),ParseAddress(TEXT("2001:db8::1:7777"),Out,&External));
+    TestFalse(TEXT("reject double :: IPv6"),ParseAddress(TEXT("[2001::db8::1]:7777"),Out,&External));
+    return !HasAnyErrors();
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FArenaDamageArcsTest,"ModArena.HUD.DamageArcs",
+    EAutomationTestFlags::EditorContext|EAutomationTestFlags::ClientContext|EAutomationTestFlags::EngineFilter)
+
+bool FArenaDamageArcsTest::RunTest(const FString&)
+{
+    const FVector Center(0.,0.,100.);
+    // Facing +X (Yaw 0): front = 0, right (+Y) = +90, left (-Y) = -90, behind (-X) = +-180.
+    TestTrue(TEXT("front attacker"),FMath::IsNearlyZero(ArenaReticle::DamageArcYawDelta(Center,0.f,FVector(500.,0.,100.)),.1f));
+    TestTrue(TEXT("right attacker"),FMath::IsNearlyEqual(ArenaReticle::DamageArcYawDelta(Center,0.f,FVector(0.,500.,100.)),90.f,.1f));
+    TestTrue(TEXT("left attacker"),FMath::IsNearlyEqual(ArenaReticle::DamageArcYawDelta(Center,0.f,FVector(0.,-500.,100.)),-90.f,.1f));
+    TestTrue(TEXT("rear attacker"),FMath::IsNearlyEqual(FMath::Abs(ArenaReticle::DamageArcYawDelta(Center,0.f,FVector(-500.,0.,100.))),180.f,.1f));
+    // Facing +Y (Yaw 90): +Y is front (0), -X is right (+90), +X is left (-90).
+    TestTrue(TEXT("rotated front"),FMath::IsNearlyZero(ArenaReticle::DamageArcYawDelta(Center,90.f,FVector(0.,500.,100.)),.1f));
+    TestTrue(TEXT("rotated right"),FMath::IsNearlyEqual(ArenaReticle::DamageArcYawDelta(Center,90.f,FVector(-500.,0.,100.)),90.f,.1f));
+    TestTrue(TEXT("rotated left"),FMath::IsNearlyEqual(ArenaReticle::DamageArcYawDelta(Center,90.f,FVector(500.,0.,100.)),-90.f,.1f));
+    return !HasAnyErrors();
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FArenaTopNavAndGoreTest,"ModArena.Lobby.TopNavAndGore",
+    EAutomationTestFlags::ClientContext|EAutomationTestFlags::EngineFilter)
+
+bool FArenaTopNavAndGoreTest::RunTest(const FString&)
+{
+    using namespace ArenaFront;
+    AArenaRunner* Player=nullptr;
+    const AArenaState* State=nullptr;
+    for(const auto& Context:GEngine->GetWorldContexts()){
+        if(Context.WorldType!=EWorldType::Game || !Context.World()) continue;
+        auto* PC=Context.World()->GetFirstPlayerController();
+        if(auto* P=PC?Cast<AArenaRunner>(PC->GetPawn()):nullptr;P && CanManageMods(P)){
+            Player=P;
+            State=Context.World()->GetGameState<AArenaState>();
+        }
+    }
+    if(!TestNotNull(TEXT("standalone setup"),Player) || !TestNotNull(TEXT("arena state"),State)) return false;
+    TGuardValue<int32> Page(Player->FrontPage,0),Row(Player->FrontRow,0),Mode(Player->ChoiceMode,0),
+        Mod(Player->ModIndex,0),Gore(Player->GorePreset,2);
+    TGuardValue<TSharedPtr<FModBrowser>> Browser(Player->ModBrowser,MakeShared<FModBrowser>());
+    TGuardValue<FString> Notice(Player->FrontNotice,FString());
+    // 1. Settings page exposes Gore preset right below Flashes and preserves last 3 rows for ControlsProof.
+    Player->FrontPage=1;
+    const auto SetRows=Rows(Player);
+    const int32 GoreRow=SetRows.IndexOfByPredicate([](const FOption& O){return O.Id==Setting+18;});
+    const int32 StableRow=SetRows.IndexOfByPredicate([](const FOption& O){return O.Id==Setting+16;});
+    TestTrue(TEXT("Gore preset row present and above Equipment motion"),GoreRow>=0 && StableRow==SetRows.Num()-3);
+    Player->SelectMenu(18,-1); // 2 -> 1 (Reduced)
+    TestEqual(TEXT("Gore cycles down to Reduced"),Player->GorePreset,1);
+    Player->SelectMenu(18,-1); // 1 -> 0 (Off)
+    TestEqual(TEXT("Gore cycles down to Off"),Player->GorePreset,0);
+    Player->SelectMenu(18,-1); // 0 -> 3 (Excessive)
+    TestEqual(TEXT("Gore wraps to Excessive"),Player->GorePreset,3);
+    // 2. Top navigation tabs switch pages cleanly and clickable Mod Catalog lists all 7 bundled mods.
+    Player->FrontPage=0;
+    TestTrue(TEXT("Top nav visible on Play"),ShowTopNav(Player,State));
+    TestTrue(TEXT("Click Mods tab opens page 6"),HandleNavClick(Player,State,500.f,50.f) && Player->FrontPage==6);
+    const auto ModRegions=NavRegions(Player,State);
+    const int32 CardSelects=ModRegions.FilterByPredicate([](const FNavRegion& R){return R.Kind==2;}).Num();
+    TestTrue(TEXT("Clickable mod catalog exposes all 7 bundled conversions"),CardSelects>=BundledCount);
+    // Select Unreal Shooter (index 6) via catalog click.
+    const auto* UTCard=ModRegions.FindByPredicate([](const FNavRegion& R){return R.Kind==2 && R.Arg==6;});
+    if(TestNotNull(TEXT("Unreal Shooter card present"),UTCard)){
+        TestTrue(TEXT("Clicking UT card selects index 6"),HandleNavClick(Player,State,UTCard->X+20.f,UTCard->Y+10.f) && Player->ModIndex==6);
+    }
+    // Simulate active mod and click top-bar RESET BASE button.
+    Player->ChoiceMode=9;
+    TestTrue(TEXT("Top bar RESET BASE restores base game"),HandleNavClick(Player,State,1300.f,50.f) && Player->ChoiceMode==0 && Player->FrontPage==0);
     return !HasAnyErrors();
 }
 #endif

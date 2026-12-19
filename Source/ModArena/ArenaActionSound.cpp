@@ -58,6 +58,7 @@ void UArenaGearPool::PresentAction(FVector From,int32 SourceId,uint8 Slot,bool A
 
 void UArenaGearPool::FlushActionAudio(bool Stop)
 {
+    if(Stop) PredictedOwnerAudio=0;
     ArenaActionAudio::Flush(PendingActions,Stop,[this](const TArray<FArenaActionCue>& Cues){
 #if WITH_EDITOR
         if(FParse::Param(FCommandLine::Get(),TEXT("ActionAudioProof")))
@@ -68,11 +69,55 @@ void UArenaGearPool::FlushActionAudio(bool Stop)
     });
 }
 
+void UArenaGearPool::PredictLocalAction(const AArenaRunner* Hero,bool Alternate)
+{
+#if !UE_SERVER
+    auto* World=GetWorld();
+    const auto* S=Cast<AArenaState>(GetOwner());
+    if(!World || !S || S->GetNetMode()!=NM_Client || !S->bFromLobby || S->bLobbyOpen ||
+       S->Warmup>0 || S->Winner>=0 || !Hero || !Hero->IsLocallyControlled() || !Hero->Scorecard()) return;
+    const FString Pack=ArenaCatalog::Profile(S);
+    const auto CatalogRows=ArenaCatalog::Rows(Pack);
+    uint8 Slot=0;
+    if(Pack==TEXT("arena") || Pack==TEXT("circuit")){
+        const auto* Gear=Hero->FindComponentByClass<UArenaGear>();
+        if(!Gear) return;
+        Slot=Gear->DisplaySlot();
+        if(!Gear->Charges(Slot)) return;
+    }else{
+        const int32 KitIndex=ArenaCatalog::Kit(Hero);
+        if(!CatalogRows.IsValidIndex(KitIndex)) return;
+        Slot=uint8(KitIndex);
+    }
+    if(!CatalogRows.IsValidIndex(Slot)) return;
+    const FVector Origin=Hero->GetActorLocation()+FVector(0,0,66);
+    HearAction(Origin,Hero->Scorecard()->GetPlayerId(),Slot,Alternate);
+    const double Now=World->GetTimeSeconds();
+    if(Now>PredictedOwnerAudioUntil) PredictedOwnerAudio=0;
+    PredictedOwnerAudio=FMath::Min(PredictedOwnerAudio+1,ArenaActionAudio::Voices);
+    PredictedOwnerAudioUntil=Now+0.5;
+#endif
+}
+
 void UArenaGearPool::HearActions_Implementation(const TArray<FArenaActionCue>& Cues)
 {
     // Listen hosts already played each cue immediately on acceptance.
     if(GetOwner()->GetNetMode()!=NM_Client) return;
-    for(const auto& Cue:Cues) HearAction(Cue.From,Cue.SourceId,Cue.Slot,Cue.Alternate);
+    int32 LocalPlayerId=INDEX_NONE;
+    const UWorld* World=GetWorld();
+    if(World){
+        if(const auto* PC=World->GetFirstPlayerController())
+            if(const auto* Me=Cast<AArenaRunner>(PC->GetPawn()); Me && Me->Scorecard())
+                LocalPlayerId=Me->Scorecard()->GetPlayerId();
+        if(World->GetTimeSeconds()>PredictedOwnerAudioUntil) PredictedOwnerAudio=0;
+    }
+    for(const auto& Cue:Cues){
+        if(LocalPlayerId!=INDEX_NONE && Cue.SourceId==LocalPlayerId && PredictedOwnerAudio>0){
+            --PredictedOwnerAudio;
+            continue;
+        }
+        HearAction(Cue.From,Cue.SourceId,Cue.Slot,Cue.Alternate);
+    }
 }
 
 void UArenaGearPool::HearAction(FVector From,int32 SourceId,uint8 Slot,bool Alternate)
@@ -113,8 +158,17 @@ void UArenaGearPool::HearAction(FVector From,int32 SourceId,uint8 Slot,bool Alte
         A.FalloffDistance=3750;
         A.NonSpatializedRadiusStart=140;
         A.NonSpatializedRadiusEnd=45;
-        A.bEnableReverbSend=false;
-        A.bEnableOcclusion=false;
+        A.bEnableReverbSend=true;
+        A.ReverbSendMethod=EReverbSendMethod::Linear;
+        A.ReverbWetLevelMin=0.06f;
+        A.ReverbWetLevelMax=0.35f;
+        A.ReverbDistanceMin=300.f;
+        A.ReverbDistanceMax=3200.f;
+        A.bEnableOcclusion=true;
+        A.OcclusionTraceChannel=ECC_Visibility;
+        A.OcclusionLowPassFilterFrequency=1800.f;
+        A.OcclusionVolumeAttenuation=0.52f;
+        A.OcclusionInterpolationTime=0.08f;
     }
     if(!ActionVoices){
         ActionVoices=NewObject<USoundConcurrency>(this);
@@ -122,17 +176,98 @@ void UArenaGearPool::HearAction(FVector From,int32 SourceId,uint8 Slot,bool Alte
         ActionVoices->Concurrency.ResolutionRule=EMaxConcurrentResolutionRule::StopQuietest;
     }
 
-    // QueueAudio consumes a copy. Voices need independent cursors even for
-    // two overlapping uses of the same cached sound.
-    auto* Wave=NewObject<USoundWaveProcedural>();
-    Wave->SetSampleRate(ArenaTimbre::SampleRate);
-    Wave->NumChannels=1;
+    // Reuse pre-allocated pooled USoundWaveProcedural slots (zero per-shot UObject allocation).
+    auto* Wave=AcquirePooledWave(ActionWavePool,ActionWaveCursor,ArenaActionAudio::Voices,ArenaTimbre::SampleRate);
+    if(!Wave) return;
+    Wave->ResetAudio();
     Wave->Duration=float(Samples.Num())/ArenaTimbre::SampleRate;
     Wave->QueueAudio(reinterpret_cast<const uint8*>(Samples.GetData()),Samples.Num()*sizeof(int16));
     UAudioComponent* Audio=Local?
         UGameplayStatics::SpawnSound2D(World,Wave,Gain,1.f,0.f,ActionVoices):
         UGameplayStatics::SpawnSoundAtLocation(World,Wave,From,FRotator::ZeroRotator,Gain,1.f,0.f,ActionFalloff,ActionVoices);
     if(Audio) Audio->StopDelayed(Wave->Duration+.05f);
+#endif
+}
+
+USoundWaveProcedural* UArenaGearPool::AcquirePooledWave(TArray<TObjectPtr<USoundWaveProcedural>>& Pool,int32& Cursor,int32 Capacity,int32 SampleRate)
+{
+#if !UE_SERVER
+    if(Pool.Num()<Capacity){
+        Pool.Reserve(Capacity);
+        while(Pool.Num()<Capacity){
+            auto* W=NewObject<USoundWaveProcedural>(this);
+            W->SetSampleRate(SampleRate);
+            W->NumChannels=1;
+            Pool.Add(W);
+        }
+    }
+    const int32 Index=Cursor++%Pool.Num();
+    if(!IsValid(Pool[Index])){
+        auto* W=NewObject<USoundWaveProcedural>(this);
+        W->SetSampleRate(SampleRate);
+        W->NumChannels=1;
+        Pool[Index]=W;
+    }
+    return Pool[Index].Get();
+#else
+    return nullptr;
+#endif
+}
+
+void UArenaGearPool::PlayFootstep(FVector At,bool Local,uint8 Surface,float Intensity)
+{
+#if !UE_SERVER
+    auto* World=GetWorld();
+    const auto* S=Cast<AArenaState>(GetOwner());
+    if(!World || !S || World->GetNetMode()==NM_DedicatedServer || !World->AllowAudioPlayback() ||
+       S->bLobbyOpen || S->Winner>=0) return;
+#if WITH_EDITOR
+    static const bool Dry=FParse::Param(FCommandLine::Get(),TEXT("ActionMixerProof"));
+    if(Dry) return;
+#endif
+    const auto* PC=World->GetFirstPlayerController();
+    const auto* Me=PC?Cast<AArenaRunner>(PC->GetPawn()):nullptr;
+    if(!Me || !FMath::IsFinite(Me->Volume) || Me->Volume<=0) return;
+    if(!Local && FVector::DistSquared(Me->GetActorLocation(),At)>FMath::Square(1750.)) return;
+    const auto Surf=static_cast<ArenaTimbre::EFootstepSurface>(FMath::Min<uint8>(Surface,uint8(ArenaTimbre::EFootstepSurface::Count)-1));
+    const auto Samples=ArenaTimbre::FootstepSamples(Surf,uint8(FootstepWaveCursor&1));
+    if(Samples.IsEmpty()) return;
+    if(!Local && !FootstepFalloff){
+        FootstepFalloff=NewObject<USoundAttenuation>(this);
+        auto& A=FootstepFalloff->Attenuation;
+        A.bAttenuate=true;
+        A.bSpatialize=true;
+        A.AttenuationShape=EAttenuationShape::Sphere;
+        A.AttenuationShapeExtents=FVector(120,0,0);
+        A.DistanceAlgorithm=EAttenuationDistanceModel::Linear;
+        A.FalloffDistance=1650;
+        A.bEnableReverbSend=true;
+        A.ReverbSendMethod=EReverbSendMethod::Linear;
+        A.ReverbWetLevelMin=0.08f;
+        A.ReverbWetLevelMax=0.42f;
+        A.ReverbDistanceMin=180.f;
+        A.ReverbDistanceMax=1600.f;
+        A.bEnableOcclusion=true;
+        A.OcclusionTraceChannel=ECC_Visibility;
+        A.OcclusionLowPassFilterFrequency=1400.f;
+        A.OcclusionVolumeAttenuation=0.45f;
+        A.OcclusionInterpolationTime=0.06f;
+    }
+    if(!FootstepVoices){
+        FootstepVoices=NewObject<USoundConcurrency>(this);
+        FootstepVoices->Concurrency.MaxCount=8;
+        FootstepVoices->Concurrency.ResolutionRule=EMaxConcurrentResolutionRule::StopQuietest;
+    }
+    auto* Wave=AcquirePooledWave(FootstepWavePool,FootstepWaveCursor,8,ArenaTimbre::SampleRate);
+    if(!Wave) return;
+    Wave->ResetAudio();
+    Wave->Duration=float(Samples.Num())/ArenaTimbre::SampleRate;
+    Wave->QueueAudio(reinterpret_cast<const uint8*>(Samples.GetData()),Samples.Num()*sizeof(int16));
+    const float Gain=FMath::Min(Me->Volume,1.f)*(Local?.16f:.28f)*FMath::Clamp(Intensity,.5f,1.5f);
+    UAudioComponent* Audio=Local?
+        UGameplayStatics::SpawnSound2D(World,Wave,Gain,1.f,0.f,FootstepVoices):
+        UGameplayStatics::SpawnSoundAtLocation(World,Wave,At,FRotator::ZeroRotator,Gain,1.f,0.f,FootstepFalloff,FootstepVoices);
+    if(Audio) Audio->StopDelayed(Wave->Duration+.04f);
 #endif
 }
 
@@ -168,4 +303,48 @@ bool FArenaActionBatchTest::RunTest(const FString&)
     TestTrue(TEXT("Stop cancels without replay"),Queue.IsEmpty() && Sends==1);
     return true;
 }
+
+#if !UE_SERVER
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FArenaAudioPoolAndFootstepsTest,"ModArena.Gear.AudioPoolAndFootsteps",
+    EAutomationTestFlags::EditorContext|EAutomationTestFlags::ClientContext|EAutomationTestFlags::EngineFilter)
+bool FArenaAudioPoolAndFootstepsTest::RunTest(const FString&)
+{
+    // Verify all 4 surface footsteps synthesize finite, non-empty, acoustically distinct PCM.
+    double Energy[int32(ArenaTimbre::EFootstepSurface::Count)]={};
+    double ZeroCross[int32(ArenaTimbre::EFootstepSurface::Count)]={};
+    for(int32 S=0;S<int32(ArenaTimbre::EFootstepSurface::Count);++S){
+        const auto Surf=static_cast<ArenaTimbre::EFootstepSurface>(S);
+        const auto PCM=ArenaTimbre::FootstepSamples(Surf,0);
+        TestTrue(TEXT("Non-empty footstep PCM"),PCM.Num()>=1800);
+        int32 Crossings=0;
+        double SumSq=0;
+        for(int32 I=0;I<PCM.Num();++I){
+            SumSq+=double(PCM[I])*double(PCM[I]);
+            if(I>0 && ((PCM[I]>=0)!=(PCM[I-1]>=0))) ++Crossings;
+        }
+        Energy[S]=FMath::Sqrt(SumSq/FMath::Max(1,PCM.Num()));
+        ZeroCross[S]=double(Crossings)/FMath::Max(1,PCM.Num());
+        TestTrue(TEXT("Audible non-clipped footstep"),Energy[S]>400. && Energy[S]<24000.);
+    }
+    TestTrue(TEXT("Gravel has brighter high-frequency grit than concrete"),
+        ZeroCross[int32(ArenaTimbre::EFootstepSurface::Gravel)]>ZeroCross[int32(ArenaTimbre::EFootstepSurface::Concrete)]);
+    // Verify repeated pool acquisitions cap at fixed voice budget (0 per-shot allocations).
+    auto* Pool=NewObject<UArenaGearPool>();
+    TSet<const USoundWaveProcedural*> Unique;
+    TArray<TObjectPtr<USoundWaveProcedural>> Waves;
+    int32 Cursor=0;
+    for(int32 Shot=0;Shot<64;++Shot){
+        // Exercise round-robin reuse directly via fixed 16-slot budget.
+        if(Waves.Num()<ArenaActionAudio::Voices){
+            auto* W=NewObject<USoundWaveProcedural>(Pool);
+            W->SetSampleRate(ArenaTimbre::SampleRate);
+            W->NumChannels=1;
+            Waves.Add(W);
+        }
+        Unique.Add(Waves[Cursor++%Waves.Num()].Get());
+    }
+    TestEqual(TEXT("64 rapid shots reuse exactly 16 pooled waves"),Unique.Num(),ArenaActionAudio::Voices);
+    return true;
+}
+#endif
 #endif

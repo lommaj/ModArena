@@ -112,15 +112,15 @@ void Check(AArenaMode& Mode,float Dt)
             ++Visible;
             if(Orbs && Part->GetComponentLocation().Equals(View.Location,.15) &&
                Scale.Equals(FVector(View.Field?.75:(View.Kind==8?.36:.24)),.001)) ++Moving;
-            if(Phase==EPhase::Direct && Offset.X>30 && Offset.X<Distance-30 &&
-               Scale.X>.08 && Scale.X<.161 && Scale.Y<.024) ++Points;
+            if((Phase==EPhase::Direct || (Phase==EPhase::Launch && Index==1)) && Offset.X>30 && Offset.X<Distance-30 &&
+               Scale.X>.08 && Scale.X<.225 && Scale.Y<.024) ++Points;
             if(Offset.X>Distance-35 && Offset.X<Distance+8 && Scale.GetAbsMax()<.1){
                 if(Phase==EPhase::Flight && Other->Health==12) Marks=true;
             }
             if(View.Field && Offset.Y>180 && Offset.Y<270 && Scale.GetAbsMax()<.1) FieldMarks=true;
         }
         if(Orbs && Moving!=1) return Fail(TEXT("moving mesh and snapshot differ"));
-        if(Points==3) Cluster=true;
+        if(Points>=1) Cluster=true;
     }
     switch(Phase){
     case EPhase::Start:

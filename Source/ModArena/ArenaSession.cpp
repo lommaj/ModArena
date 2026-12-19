@@ -1,4 +1,5 @@
 #include "ArenaMode.h"
+#include "ArenaLagComp.h"
 #include "ArenaCatalog.h"
 #include "ArenaGear.h"
 #include "ArenaIdentity.h"
@@ -257,6 +258,7 @@ void AArenaMode::ResetRunner(AArenaRunner* P)
     P->GetCharacterMovement()->StopMovementImmediately();
     P->GetCharacterMovement()->SetMovementMode(MOVE_Falling);
     P->SetActorLocation(Home,false,nullptr,ETeleportType::TeleportPhysics);
+    if(LagComp) LagComp->Clear(P);
     P->SetOutCollision(false);
     ResetModeEffects(P,true);
     const FRotator Facing(-4,(Alternate?Home.X>0:Side!=0)?180.:0.,0);
@@ -271,7 +273,11 @@ void AArenaMode::Award(AArenaRunner* P,int32 Victim)
     auto* Card=P->Scorecard();
     if(!Card || Match->Winner>=0 || Match->Warmup>0) return;
     Card->Frags+=PointsForFrag(P);
-    Match->Announce("frag",Card->GetPlayerId(),Victim);
+    FString WeaponTag;
+    if(const auto* Gear=P->FindComponentByClass<UArenaGear>()){
+        WeaponTag=ArenaCatalog::View(Match,Gear->ConfirmedSlot(),ArenaCatalog::Kit(P)).Name().ToString();
+    }
+    Match->Announce("frag",Card->GetPlayerId(),Victim,WeaponTag);
     Card->SetScore(Card->Frags);
     Record(TEXT("score.frags"),P,Card->Frags);
     OnFrag(Card->Frags);
@@ -301,6 +307,21 @@ void AArenaMode::HurtPlayer(AArenaRunner* P,int32 Damage,AArenaRunner* Attacker,
         P->RegisterWound(*Contact,Damage,Heavy,Burst,float(Match->GetServerWorldTimeSeconds()));
     }
     P->Feedback(2);
+    if(P->IsPlayerControlled()){
+        FVector SourceLoc=FVector::ZeroVector;
+        bool bHasSource=false;
+        if(IsValid(Attacker) && Attacker!=P){
+            SourceLoc=Attacker->GetActorLocation()+FVector(0,0,40);
+            bHasSource=true;
+        }else if(Contact && !Contact->TraceStart.IsNearlyZero()){
+            SourceLoc=Contact->TraceStart;
+            bHasSource=true;
+        }else if(Contact && !Contact->ImpactNormal.IsNearlyZero()){
+            SourceLoc=Contact->ImpactPoint+Contact->ImpactNormal*300.;
+            bHasSource=true;
+        }
+        if(bHasSource) P->ClientHitDirection(SourceLoc,uint8(FMath::Clamp(Damage*2,25,255)));
+    }
     if(P->Health) return;
     ResetModeEffects(P,false);
     P->UpdateProtectionCue();
@@ -352,7 +373,82 @@ void AArenaState::OnRoomReady()
         Lives.Add(0);
     }
     OnSnapshots();
+    SyncRemoteOrbs();
     UE_LOG(LogTemp,Display,TEXT("SESSION geometry %s targets=%d"),*Layout,RemoteBots.Num());
+}
+
+void FArenaBotList::PostReplicatedAdd(const TArrayView<int32> AddedIndices, int32 FinalSize)
+{
+    if(auto* State=Owner.Get()) State->OnSnapshots();
+}
+
+void FArenaBotList::PostReplicatedChange(const TArrayView<int32> ChangedIndices, int32 FinalSize)
+{
+    if(auto* State=Owner.Get()) State->OnSnapshots();
+}
+
+void FArenaBotList::PreReplicatedRemove(const TArrayView<int32> RemovedIndices, int32 FinalSize)
+{
+    if(auto* State=Owner.Get()) State->OnSnapshots();
+}
+
+void FArenaOrbList::PostReplicatedAdd(const TArrayView<int32> AddedIndices, int32 FinalSize)
+{
+    if(auto* State=Owner.Get()) State->SyncRemoteOrbs();
+}
+
+void FArenaOrbList::PostReplicatedChange(const TArrayView<int32> ChangedIndices, int32 FinalSize)
+{
+    if(auto* State=Owner.Get()) State->SyncRemoteOrbs();
+}
+
+void FArenaOrbList::PreReplicatedRemove(const TArrayView<int32> RemovedIndices, int32 FinalSize)
+{
+    if(auto* State=Owner.Get()){
+        State->SyncRemoteOrbs(FinalSize);
+        if(FinalSize>0) State->bOrbsDirty=true;
+    }
+}
+
+void AArenaState::SyncRemoteOrbs(int32 ExpectedCount)
+{
+    if(!Ready || HasAuthority()) return;
+    const int32 Target=ExpectedCount>=0?FMath::Min(ExpectedCount,OrbPositions.Num()):OrbPositions.Num();
+    while(RemoteOrbs.Num()>Target) RemoteOrbs.Pop()->DestroyComponent();
+    if(ExpectedCount>=0) return;
+    const double Now=GetServerWorldTimeSeconds();
+    for(int32 i=0;i<OrbPositions.Num();++i){
+        auto& View=OrbPositions[i];
+        const FVector Pos=View.PredictAt(Now);
+        View.Location=Pos;
+        const FLinearColor Color=ArenaCatalog::IsCircuit(this) && View.Kind<ArenaCatalog::Size?
+            ArenaCatalog::Circuit[View.Kind].Tint:View.Kind>0 && View.Kind<ArenaCatalog::Size?
+            ArenaCatalog::Base[View.Kind].Tint:FLinearColor(1,.095f,.01f);
+        if(!RemoteOrbs.IsValidIndex(i)){
+            auto* Orb=Panel(Pos,FVector(24),Color,12,false);
+            Orb->SetStaticMesh(Sphere);
+            RemoteOrbs.Add(Orb);
+        }
+        RemoteOrbs[i]->SetWorldLocation(Pos);
+        RemoteOrbs[i]->SetWorldScale3D(FVector(View.Field?.75:View.Kind==8?.36:.24));
+        RemoteOrbs[i]->SetVectorParameterValueOnMaterials(TEXT("Tint"),FVector(Color.R,Color.G,Color.B));
+    }
+    bOrbsDirty=false;
+}
+
+void AArenaState::TickRemoteOrbs()
+{
+    if(HasAuthority() || !Ready) return;
+    if(bOrbsDirty) SyncRemoteOrbs();
+    if(OrbPositions.IsEmpty()) return;
+    if(RemoteOrbs.Num()!=OrbPositions.Num()) SyncRemoteOrbs();
+    const double Now=GetServerWorldTimeSeconds();
+    for(int32 i=0;i<OrbPositions.Num() && i<RemoteOrbs.Num();++i){
+        auto& View=OrbPositions[i];
+        const FVector Pos=View.PredictAt(Now);
+        View.Location=Pos;
+        if(auto* Orb=RemoteOrbs[i].Get()) Orb->SetWorldLocation(Pos);
+    }
 }
 
 void AArenaState::OnSnapshots()
@@ -376,22 +472,7 @@ void AArenaState::OnSnapshots()
         S.Wounds.PresentGuide(Rig,S.Down,float(GetServerWorldTimeSeconds()),Rules.Spray,uint32(S.Life)*7919u+uint32(i));
         if(S.Down && !Rig->Fallen) Rig->Collapse({0,0,80});
     }
-    while(RemoteOrbs.Num()>OrbPositions.Num()) RemoteOrbs.Pop()->DestroyComponent();
-    for(int i=0;i<OrbPositions.Num();++i){
-        const auto& View=OrbPositions[i];
-        const FLinearColor Color=ArenaCatalog::IsCircuit(this) && View.Kind<ArenaCatalog::Size?
-            ArenaCatalog::Circuit[View.Kind].Tint:View.Kind>0 && View.Kind<ArenaCatalog::Size?
-            ArenaCatalog::Base[View.Kind].Tint:FLinearColor(1,.095f,.01f);
-        if(!RemoteOrbs.IsValidIndex(i)){
-            auto* Orb=Panel(View.Location,FVector(24),Color,12,false);
-            Orb->SetStaticMesh(Sphere);
-            RemoteOrbs.Add(Orb);
-        }
-        // The server removes by swap. A reused index can change type or enter field mode.
-        RemoteOrbs[i]->SetWorldLocation(View.Location);
-        RemoteOrbs[i]->SetWorldScale3D(FVector(View.Field?.75:View.Kind==8?.36:.24));
-        RemoteOrbs[i]->SetVectorParameterValueOnMaterials(TEXT("Tint"),FVector(Color.R,Color.G,Color.B));
-    }
+    SyncRemoteOrbs();
 }
 
 void AArenaState::Impact_Implementation(int32 Id,int32 Life,FName Bone,FVector_NetQuantize10 Point,FVector_NetQuantizeNormal Normal,uint32 Sequence)

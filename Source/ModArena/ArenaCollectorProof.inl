@@ -29,12 +29,15 @@ static bool Exact(const UStaticMeshComponent* Part,const ArenaCatalog::FRow& Row
 {
     if(!Safe(Part) || !Row.Collector || !Part->GetStaticMesh() ||
        Part->GetStaticMesh()->GetOutermost()->GetName()!=Row.Collector) return false;
-    if(Part->GetNumMaterials()!=6 || Part->GetStaticMesh()->GetNumTexCoords(0)<1) return false;
-    for(const TCHAR* Slot:{TEXT("Carbon"),TEXT("Enamel"),TEXT("Titanium"),TEXT("Obsidian")}){
-        const int32 Index=Part->GetMaterialIndex(Slot);
-        auto* Mat=Index!=INDEX_NONE?Part->GetMaterial(Index):nullptr;
-        if(!Mat || Mat->GetOutermost()->GetName()!=FString(TEXT("/Game/Pickups/Aegis/M_MA_"))+Slot)
-            return false;
+    const int32 MatCount=Part->GetNumMaterials();
+    if((MatCount!=6 && MatCount!=2) || Part->GetStaticMesh()->GetNumTexCoords(0)<1) return false;
+    if(MatCount==6){
+        for(const TCHAR* Slot:{TEXT("Carbon"),TEXT("Enamel"),TEXT("Titanium"),TEXT("Obsidian")}){
+            const int32 Index=Part->GetMaterialIndex(Slot);
+            auto* Mat=Index!=INDEX_NONE?Part->GetMaterial(Index):nullptr;
+            if(!Mat || Mat->GetOutermost()->GetName()!=FString(TEXT("/Game/Pickups/Aegis/M_MA_"))+Slot)
+                return false;
+        }
     }
     const int32 Signal=Part->GetMaterialIndex(TEXT("Signal"));
     if(Signal==INDEX_NONE || Part->GetMaterial(Signal)!=Part->GetStaticMesh()->GetMaterial(Signal)) return false;

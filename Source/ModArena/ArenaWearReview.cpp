@@ -51,7 +51,7 @@ struct FTake
         Relay=Pack==TEXT("relay");
         const bool CorrectStage=Relay ? S.Layout=="Sunlock" && S.Playlist=="CTF" &&
             FParse::Param(FCommandLine::Get(),TEXT("NoTeamBots")) :
-            (Salt?S.Layout=="Saltworks":Pack=="arena" && S.Layout=="PumpHouse");
+            (Salt?S.Layout=="Saltworks":(Pack=="arena" || Pack=="circuit") && S.Layout=="PumpHouse");
         if(!S.bFromLobby || !S.Alloy || S.GetNetMode()!=NM_Standalone || !FApp::CanEverRender() ||
            !CorrectStage || ArenaCatalog::Rows(Pack).Num()!=(Relay?6:9)) return false;
 

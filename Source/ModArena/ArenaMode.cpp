@@ -1,4 +1,5 @@
 #include "ArenaMode.h"
+#include "ArenaLagComp.h"
 #include "ArenaGear.h"
 #include "ArenaCatalog.h"
 #include "ArenaOpponent.h"
@@ -39,29 +40,92 @@ template<class TGuideStats>
 void SnapshotGuides(AArenaMode& Mode,const TGuideStats& Stats)
 {
     auto& Views=Mode.Match->Snapshot;
-    Views.SetNum(Mode.Bots.Num());
-    for(int i=0;i<Mode.Bots.Num();++i){
+    const int32 Count=Mode.Bots.Num();
+    const bool Resized=Views.Num()!=Count;
+    Views.SetNum(Count);
+    for(int i=0;i<Count;++i){
         auto& Frame=Views[i];
-        Frame.Location=Mode.Bots[i]->Body->GetComponentLocation();
-        Frame.Yaw=Mode.Bots[i]->Body->GetComponentRotation().Yaw;
-        Frame.Down=Stats[i].HP<=0;
-        Frame.Life=Stats[i].Life;
-        Frame.Equipped=Stats[i].Bag.Selected;
-        Frame.bProtected=Mode.ProtectedGuide(i);
-        Frame.Wounds=Stats[i].Wounds;
+        const FVector Loc=Mode.Bots[i]->Body->GetComponentLocation();
+        const float Yaw=Mode.Bots[i]->Body->GetComponentRotation().Yaw;
+        const bool Down=Stats[i].HP<=0;
+        const int32 Life=Stats[i].Life;
+        const uint8 Equipped=Stats[i].Bag.Selected;
+        const bool Prot=Mode.ProtectedGuide(i);
+        const auto& Wounds=Stats[i].Wounds;
+        const bool Changed=Resized ||
+            FVector::DistSquared(FVector(Frame.Location),Loc)>0.25 ||
+            FMath::Abs(FMath::FindDeltaAngleDegrees(Frame.Yaw,Yaw))>0.5f ||
+            Frame.Down!=Down || Frame.Life!=Life || Frame.Equipped!=Equipped ||
+            Frame.bProtected!=Prot || Frame.Wounds.Serial!=Wounds.Serial ||
+            Frame.Wounds.Missing!=Wounds.Missing || Frame.Wounds.Life!=Wounds.Life;
+        if(!Changed) continue;
+        Frame.Location=Loc;
+        Frame.Yaw=Yaw;
+        Frame.Down=Down;
+        Frame.Life=Life;
+        Frame.Equipped=Equipped;
+        Frame.bProtected=Prot;
+        Frame.Wounds=Wounds;
+        Views.MarkItemDirty(Frame);
     }
 }
 
 void SoundCue(UWorld* World,uint8 Kind,float Volume)
 {
-    if(!World->AllowAudioPlayback() || !Kind || Kind>=UE_ARRAY_COUNT(CueHertz) || Volume<=0) return;
-    const auto PCM=CueSamples(Kind);
+    if(!World || !World->AllowAudioPlayback() || !Kind || Kind>=UE_ARRAY_COUNT(CueHertz) || Volume<=0) return;
+    static TArray<int16> Cached[UE_ARRAY_COUNT(CueHertz)];
+    if(Cached[Kind].IsEmpty()) Cached[Kind]=CueSamples(Kind);
+    const auto& PCM=Cached[Kind];
     const float Length=CueLength(Kind);
-    auto* Wave=NewObject<USoundWaveProcedural>();
-    Wave->SetSampleRate(ArenaCueSampleRate); Wave->NumChannels=1; Wave->Duration=Length;
+    USoundWaveProcedural* Wave=nullptr;
+    if(auto* State=World->GetGameState<AArenaState>()){
+        constexpr int32 PoolCap=8;
+        if(State->CueWavePool.Num()<PoolCap){
+            State->CueWavePool.Reserve(PoolCap);
+            while(State->CueWavePool.Num()<PoolCap){
+                auto* W=NewObject<USoundWaveProcedural>(State);
+                W->SetSampleRate(ArenaCueSampleRate);
+                W->NumChannels=1;
+                State->CueWavePool.Add(W);
+            }
+        }
+        const int32 Slot=State->CueWaveCursor++%State->CueWavePool.Num();
+        if(!IsValid(State->CueWavePool[Slot])){
+            auto* W=NewObject<USoundWaveProcedural>(State);
+            W->SetSampleRate(ArenaCueSampleRate);
+            W->NumChannels=1;
+            State->CueWavePool[Slot]=W;
+        }
+        Wave=State->CueWavePool[Slot].Get();
+        Wave->ResetAudio();
+    }else{
+        Wave=NewObject<USoundWaveProcedural>();
+        Wave->SetSampleRate(ArenaCueSampleRate);
+        Wave->NumChannels=1;
+    }
+    Wave->Duration=Length;
     Wave->QueueAudio(reinterpret_cast<const uint8*>(PCM.GetData()),PCM.Num()*2);
     if(auto* Audio=UGameplayStatics::SpawnSound2D(World,Wave,.5f*Volume)) Audio->StopDelayed(Length+.02f);
 }
+}
+
+void AArenaRunner::ClientHitDirection_Implementation(FVector_NetQuantize10 SourceLocation,uint8 Intensity)
+{
+    const FVector Origin(SourceLocation);
+    const float Strength=FMath::Clamp(float(Intensity)/255.f,.2f,1.f);
+    const FVector Here=GetActorLocation();
+    const float NewYaw=float(FMath::RadiansToDegrees(FMath::Atan2(Origin.Y-Here.Y,Origin.X-Here.X)));
+    for(auto& Existing:DamageArcs){
+        const float OldYaw=float(FMath::RadiansToDegrees(FMath::Atan2(Existing.Origin.Y-Here.Y,Existing.Origin.X-Here.X)));
+        if(FMath::Abs(FMath::FindDeltaAngleDegrees(OldYaw,NewYaw))<18.f){
+            Existing.Origin=Origin;
+            Existing.Age=0.f;
+            Existing.Strength=FMath::Max(Existing.Strength,Strength);
+            return;
+        }
+    }
+    if(DamageArcs.Num()>=6) DamageArcs.RemoveAt(0);
+    DamageArcs.Add({Origin,0.f,.95f,Strength});
 }
 
 void AArenaRunner::Feedback_Implementation(uint8 Kind)
@@ -153,10 +217,14 @@ bool AArenaMode::TraceArenaPulse(FVector Start,FVector End,ACharacter* Source,FH
     FCollisionQueryParams Q(SCENE_QUERY_STAT(Pulse),false,Source);
     if(!Who) for(AImpactRig* Rig:Bots) Q.AddIgnoredActor(Rig);
     GetWorld()->LineTraceSingleByChannel(Hit,Start,End,ECC_Visibility,Q);
-    if(!Match->Window || Hit.GetActor()!=Match->Window || !CanCross(Who)) return false;
+    if(!Match->Window || Hit.GetActor()!=Match->Window || !CanCross(Who)){
+        FArenaLagComp::RefineRunnerHit(Start,End,Source,Hit);
+        return false;
+    }
     // Only the scripted breakable window may be crossed. World geometry always stops the pulse.
     Q.AddIgnoredActor(Match->Window);
     GetWorld()->LineTraceSingleByChannel(Hit,Start,End,ECC_Visibility,Q);
+    FArenaLagComp::RefineRunnerHit(Start,End,Source,Hit);
     return true;
 }
 
@@ -173,6 +241,7 @@ bool AArenaMode::BoostFromContact(AArenaRunner* Who,const FHitResult& Hit)
 void AArenaMode::Pulse(AArenaRunner* Who,bool Heavy)
 {
     if(!Match || Match->bLobbyOpen || Match->Winner>=0 || Match->Warmup>0 || !AllowContact(Who) || !Players.Contains(Who) || Who->Health<=0) return;
+    FArenaLagComp::FScope RewindScope(LagComp.Get(),Match->GetServerWorldTimeSeconds(),Who,Players);
     FVector Start=Who->Eyes->GetComponentLocation();
     FVector Aim=Who->GetControlRotation().Vector();
     if(Match->bFromLobby && !Heavy && !Who->bReportedRoomAction && GetNetMode()==NM_DedicatedServer &&
@@ -195,8 +264,11 @@ void AArenaMode::Pulse(AArenaRunner* Who,bool Heavy)
     if(auto* Pool=Match->FindComponentByClass<UArenaGearPool>(); Pool && Who->Scorecard())
         Pool->PresentAction(Start,Who->Scorecard()->GetPlayerId(),ArenaCatalog::Kit(Who),Heavy);
     const bool Through=TraceArenaPulse(Start,Start+Aim*8000,Who,Hit);
-    if(FParse::Param(FCommandLine::Get(),TEXT("RuleProof")))
+#if !UE_BUILD_SHIPPING
+    static const bool bRuleProof=FParse::Param(FCommandLine::Get(),TEXT("RuleProof"));
+    if(bRuleProof)
         UE_LOG(LogTemp,Display,TEXT("SESSION rule trace start=%s end=%s through=%d actor=%s comp=%s"),*Start.ToString(),*Hit.ImpactPoint.ToString(),Through,*GetNameSafe(Hit.GetActor()),*GetNameSafe(Hit.GetComponent()));
+#endif
     if(Through) BreakWindow();
     if(Heavy && !Match->BeamGame()) BoostFromContact(Who,Hit);
     ResolveCore(Who,Heavy,Start,Aim,Hit);
@@ -238,7 +310,12 @@ void AArenaMode::ResolveCore(ACharacter* Source,bool Heavy,FVector Start,FVector
             Who->Feedback(1);
             if(Heavy && !Value && Who!=Target && Who->Scorecard() && Target->Scorecard() &&
                 Who->Scorecard()->Team!=Target->Scorecard()->Team) AlternateContact(Who,Target);
-            HurtPlayer(Target,Value>0?Value:PlayerContact(Who,Heavy),Who,&Hit,Heavy,Burst);
+            int32 AppliedDamage=Value>0?Value:PlayerContact(Who,Heavy);
+            if(Hit.BoneName==TEXT("head") && !Burst && !Match->BeamGame() && !Match->FreezeGame() &&
+               (ArenaCatalog::Profile(Match)==TEXT("arena") || ArenaCatalog::IsCircuit(Match))){
+                AppliedDamage=FMath::Min(150,FMath::RoundToInt(AppliedDamage*1.5f));
+            }
+            HurtPlayer(Target,AppliedDamage,Who,&Hit,Heavy,Burst);
         }else if(Announce) Who->Feedback(8);
         return;
     }
@@ -291,7 +368,7 @@ void AArenaMode::QueueBotPulse(int32 Index,FVector Start,FVector Velocity)
 {
     auto* Orb=Panel(Start,FVector(24),{1,.095f,.01f},12,false);
     Orb->SetStaticMesh(Match->Sphere);
-    Orbs.Add({Orb,Velocity,5,Index,Stats[Index].Life});
+    Orbs.Add({Orb,Velocity,5,Index,Stats[Index].Life,++NextOrbId});
 }
 
 void AArenaMode::SimulateBots(float Dt)
@@ -415,12 +492,18 @@ void AArenaMode::Tick(float Dt)
     if(!Match || !Match->Ready) return;
     if(CoreSim) TickCores(Dt);
 #if WITH_EDITOR
-    if(FParse::Param(FCommandLine::Get(),TEXT("EffectRateProof"))) ArenaEffectRateProof::Check(*this,Dt);
-    if(FParse::Param(FCommandLine::Get(),TEXT("LobbyProof"))) CheckLobby(Dt);
-    if(FParse::Param(FCommandLine::Get(),TEXT("MatchClockProof"))) CheckMatchClock(Dt);
-    if(FParse::Param(FCommandLine::Get(),TEXT("MatchFeedProof"))) CheckMatchFeed(Dt);
-    if(FParse::Param(FCommandLine::Get(),TEXT("BotSupplyProof"))) CheckBotSupply();
-    if(GetNetMode()==NM_Standalone && FParse::Param(FCommandLine::Get(),TEXT("RunnerMatchProof")) &&
+    static const bool bEffectRateProof=FParse::Param(FCommandLine::Get(),TEXT("EffectRateProof"));
+    static const bool bLobbyProof=FParse::Param(FCommandLine::Get(),TEXT("LobbyProof"));
+    static const bool bMatchClockProof=FParse::Param(FCommandLine::Get(),TEXT("MatchClockProof"));
+    static const bool bMatchFeedProof=FParse::Param(FCommandLine::Get(),TEXT("MatchFeedProof"));
+    static const bool bBotSupplyProof=FParse::Param(FCommandLine::Get(),TEXT("BotSupplyProof"));
+    static const bool bRunnerMatchProof=FParse::Param(FCommandLine::Get(),TEXT("RunnerMatchProof"));
+    if(bEffectRateProof) ArenaEffectRateProof::Check(*this,Dt);
+    if(bLobbyProof) CheckLobby(Dt);
+    if(bMatchClockProof) CheckMatchClock(Dt);
+    if(bMatchFeedProof) CheckMatchFeed(Dt);
+    if(bBotSupplyProof) CheckBotSupply();
+    if(GetNetMode()==NM_Standalone && bRunnerMatchProof &&
        Match->Elapsed>.1f && (Match->Winner>=0 || (!Match->BotSlots && Match->Elapsed>=6.f))){
         const bool Active=ArenaTeams::ActiveBenchmark(*this);
         auto* PC=GetWorld()->GetFirstPlayerController();
@@ -449,7 +532,8 @@ void AArenaMode::Tick(float Dt)
     }
     if(GetNetMode()==NM_DedicatedServer && Match->bFromLobby){
 #if WITH_EDITOR
-        if(FParse::Param(FCommandLine::Get(),TEXT("DedicatedReplayProof"))) CheckDedicatedReplay(Dt);
+        static const bool bDedicatedReplayProof=FParse::Param(FCommandLine::Get(),TEXT("DedicatedReplayProof"));
+        if(bDedicatedReplayProof) CheckDedicatedReplay(Dt);
 #endif
         // A Freeze intermission is not an initial ready vote.
         if(!Match->FreezeGame() || Match->RoundNumber==1 || Match->Warmup<=0) TickDedicatedLobby(Dt);
@@ -550,13 +634,18 @@ void AArenaMode::Tick(float Dt)
         if(HealthItem->IsVisible()!=Match->PickupAvailable) HealthItem->SetVisibility(Match->PickupAvailable,true);
         HealthItem->SetWorldRotation(FRotator(0,Match->Elapsed*49,0));
     }
+    if(GetNetMode()!=NM_Standalone){
+        if(!LagComp) LagComp=MakeShared<FArenaLagComp>();
+        LagComp->Record(Match->GetServerWorldTimeSeconds(),Players);
+    }
     SimulateBots(Dt);
-    if(GetNetMode()!=NM_Standalone && (NextSnapshot-=Dt)<=0){
-        NextSnapshot=.05f;
-        SnapshotGuides(*this,Stats);
-        Match->OrbPositions.Reset();
-        for(auto& O:Orbs) if(O.Visual.IsValid()) Match->OrbPositions.AddDefaulted_GetRef().Location=O.Visual->GetComponentLocation();
-        if(CoreSim) AppendCoreOrbs();
+    if(GetNetMode()!=NM_Standalone){
+        if((NextSnapshot-=Dt)<=0){
+            NextSnapshot=.05f;
+            SnapshotGuides(*this,Stats);
+        }
+        if(!Orbs.IsEmpty() || CoreSim || !Match->OrbPositions.IsEmpty())
+            SyncOrbsToState();
     }
 }
 

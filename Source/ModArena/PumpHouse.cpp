@@ -28,8 +28,7 @@ void AArenaState::BuildPumpHouse()
         return C;
     };
     auto Brace=[&](FVector A,FVector B,double Width,FLinearColor Color){
-        auto* C=Panel((A+B)*.5,{(A-B).Size(),Width,Width},Color,0,false);
-        C->SetWorldRotation((B-A).Rotation());
+        BatchStatic((A+B)*.5,{(A-B).Size(),Width,Width},Color,0,(B-A).Rotation());
     };
     auto Label=[&](FVector At,double Yaw,const FString& Words,float Height,FColor Color){
         auto* T=NewObject<UTextRenderComponent>(this);
@@ -62,29 +61,29 @@ void AArenaState::BuildPumpHouse()
     Surface({0,0,1130},{4630,3530,60},FLinearColor(.47f,.51f,.50f),5);
     // Worn longitudinal traffic lines and inset drainage slots.
     for(double Sign : {-1.,1.}){
-        Panel({0,Sign*307,.25},{4030,6,.4},Safety,0,false);
-        Panel({0,Sign*327,.25},{4040,19,.4},Coal,0,false);
+        BatchStatic({0,Sign*307,.25},{4030,6,.4},Safety);
+        BatchStatic({0,Sign*327,.25},{4040,19,.4},Coal);
         for(int i=-9;i<=9;i++){
             const double X=210.*i;
-            Panel({X,Sign*327,.6},{202,3,.5},Galv,0,false);
-            Panel({X,Sign*211,.31},{92,4,.35},FLinearColor(.62f,.59f,.47f),0,false);
+            BatchStatic({X,Sign*327,.6},{202,3,.5},Galv);
+            BatchStatic({X,Sign*211,.31},{92,4,.35},FLinearColor(.62f,.59f,.47f));
         }
     }
 
     // Skylight baffles, milky roof glass, steel roof chords and the service crane.
     for(double S : {-1.,1.}){
-        Panel({0,S*370,1089},{4070,516,13},Day,7.5f,false);
+        BatchStatic({0,S*370,1089},{4070,516,13},Day,7.5f);
         for(double Offset : {115.,370.,625.})
-            Panel({0,S*Offset,1064},{4170,12,40},Iron,0,false);
+            BatchStatic({0,S*Offset,1064},{4170,12,40},Iron);
         for(int i=-8;i<=8;i++)
-            Panel({i*243.,S*370,1061},{9,525,20},Iron,0,false);
+            BatchStatic({i*243.,S*370,1061},{9,525,20},Iron);
         Surface({0,S*975,842},{4480,46,72},Oxide,1,false);
-        Panel({0,S*975,805},{4490,77,13},Iron,0,false);
+        BatchStatic({0,S*975,805},{4490,77,13},Iron);
     }
     for(int i=-2;i<=2;i++){
         const double X=i*870.;
-        Panel({X,0,882},{20,3400,20},Iron,0,false);
-        Panel({X,0,1040},{25,3400,16},Iron,0,false);
+        BatchStatic({X,0,882},{20,3400,20},Iron);
+        BatchStatic({X,0,1040},{25,3400,16},Iron);
         for(int k=-5;k<5;k++){
             double Y=k*340.;
             Brace({X,Y,(k%2)?1035.:890.},{X,Y+340,(k%2)?890.:1035.},14,Iron);
@@ -114,10 +113,10 @@ void AArenaState::BuildPumpHouse()
         for(int i=-2;i<=2;i++){
             const double X=868.*i;
             Surface({X,S*1689,532},{848,16,415},Paint,5,false);
-            Panel({X,S*1675,843},{807,18,229},Day,3.6f,false);
+            BatchStatic({X,S*1675,843},{807,18,229},Day,3.6f);
             for(int j=-2;j<=2;j++)
-                Panel({X+j*158.,S*1655,844},{13,21,245},Iron,0,false);
-            Panel({X,S*1652,842},{824,22,8},Iron,0,false);
+                BatchStatic({X+j*158.,S*1655,844},{13,21,245},Iron);
+            BatchStatic({X,S*1652,842},{824,22,8},Iron);
             Panel({X,S*1652,716},{837,28,17},Galv,0,false);
             Surface({X+426,S*1666,641},{34,40,660},Damp,0);
         }

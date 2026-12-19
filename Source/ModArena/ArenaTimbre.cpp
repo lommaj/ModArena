@@ -220,6 +220,12 @@ static TArray<int16> Render(const FVoice& Voice,bool Alternate)
     AddGesture(Mix,Alternate?Voice.AlternateReply:Voice.PrimaryReply,1.f);
     AddAir(Mix,Voice,Alternate);
 
+    // Add sub-bass mechanical punch and brief striker snap for tactile weight
+    // without obscuring each weapon's distinct harmonic fingerprint.
+    const FGesture SubPunch={0,FMath::Clamp(Voice.Body.StartHz/4,72,145),
+        FMath::Clamp(Voice.Body.EndHz/3,42,68),9,FMath::Clamp(Voice.LengthMS/6,18,46),.44f};
+    AddGesture(Mix,SubPunch,1.f);
+
     // Two quiet early reflections add depth without a long wash on fast
     // repeats. Reading backwards keeps these taps free of feedback.
     const int32 Early=FramesPerMS*Voice.LengthMS/11;
@@ -263,5 +269,78 @@ TConstArrayView<int16> ArenaTimbre::Samples(const FString& Action,bool Alternate
         return Clip.PCM;
     }
     return {};
+}
+
+TConstArrayView<int16> ArenaTimbre::FootstepSamples(EFootstepSurface Surface,uint8 Variant)
+{
+    struct FFootClip
+    {
+        std::once_flag Once;
+        TArray<int16> PCM;
+    };
+    static FFootClip Cache[int32(EFootstepSurface::Count)][2];
+    const int32 SIdx=FMath::Clamp(int32(Surface),0,int32(EFootstepSurface::Count)-1);
+    const int32 VIdx=Variant&1;
+    auto& Clip=Cache[SIdx][VIdx];
+    std::call_once(Clip.Once,[&]{
+        using namespace Private;
+        const int32 LenMS=SIdx==int32(EFootstepSurface::Wet)?115:SIdx==int32(EFootstepSurface::Metal)?105:92;
+        TArray<float> Mix;
+        Mix.SetNumZeroed(LenMS*FramesPerMS);
+        const float Pitch=VIdx?1.07f:.94f;
+        FRandomStream Rand(911+SIdx*137+VIdx*29);
+
+        // Heel thump foundation
+        const FGesture Heel=SIdx==int32(EFootstepSurface::Metal)?FGesture{0,155,68,8,28,.85f}:
+            SIdx==int32(EFootstepSurface::Gravel)?FGesture{0,122,56,7,22,.65f}:
+            SIdx==int32(EFootstepSurface::Wet)?FGesture{0,96,48,10,24,.72f}:
+            FGesture{0,118,52,7,24,.95f};
+        AddGesture(Mix,Heel,Pitch);
+
+        // Surface signature layer
+        if(SIdx==int32(EFootstepSurface::Metal)){
+            AddGesture(Mix,{1,640,590,14,38,.42f},Pitch);
+            AddGesture(Mix,{2,1520,1410,12,26,.28f},Pitch);
+        }else if(SIdx==int32(EFootstepSurface::Concrete)){
+            AddGesture(Mix,{2,320,180,6,14,.32f},Pitch);
+        }else if(SIdx==int32(EFootstepSurface::Wet)){
+            AddGesture(Mix,{3,480,290,12,22,.34f},Pitch);
+        }
+
+        // Surface scuff / grit / splash noise
+        const float CenterHz=SIdx==int32(EFootstepSurface::Gravel)?3400.f:
+            SIdx==int32(EFootstepSurface::Wet)?3800.f:
+            SIdx==int32(EFootstepSurface::Metal)?2400.f:1550.f;
+        const float NoiseGain=SIdx==int32(EFootstepSurface::Gravel)?1.05f:
+            SIdx==int32(EFootstepSurface::Wet)?.95f:
+            SIdx==int32(EFootstepSurface::Metal)?.45f:.55f;
+        const float Angle=RadiansPerHz*CenterHz*Pitch;
+        const float Alpha=.38f*FMath::Sin(Angle);
+        const float Feed=Alpha/(1.f+Alpha), Pole=2.f*FMath::Cos(Angle)/(1.f+Alpha), Back=(1.f-Alpha)/(1.f+Alpha);
+        float X1=0,X2=0,Y1=0,Y2=0;
+        const float DecayMs=SIdx==int32(EFootstepSurface::Wet)?34.f:SIdx==int32(EFootstepSurface::Gravel)?26.f:14.f;
+        const float NDecay=FMath::Exp(-1.f/(FramesPerMS*DecayMs));
+        float Env=NoiseGain;
+        for(int32 I=0;I<Mix.Num();++I){
+            const float X=Rand.FRandRange(-1.f,1.f);
+            const float Y=Feed*(X-X2)+Pole*Y1-Back*Y2;
+            float Grain=1.f;
+            if(SIdx==int32(EFootstepSurface::Gravel) && (I%96)<18) Grain=1.55f;
+            Mix[I]+=Y*Env*Grain;
+            X2=X1; X1=X; Y2=Y1; Y1=Y;
+            Env*=NDecay;
+        }
+
+        float Peak=0.001f;
+        for(int32 I=0;I<Mix.Num();++I){
+            const float Fade=FMath::Min(1.f,FMath::Min(I/(.8f*FramesPerMS),(Mix.Num()-1-I)/(8.f*FramesPerMS)));
+            Mix[I]=Fade*Mix[I]/FMath::Sqrt(1.f+Mix[I]*Mix[I]);
+            Peak=FMath::Max(Peak,FMath::Abs(Mix[I]));
+        }
+        const float Scale=14000.f/Peak;
+        Clip.PCM.Reserve(Mix.Num());
+        for(const float S:Mix) Clip.PCM.Add(int16(FMath::RoundToInt(S*Scale)));
+    });
+    return Clip.PCM;
 }
 #endif

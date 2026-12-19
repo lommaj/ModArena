@@ -78,13 +78,10 @@ void AArenaHUD::DrawHUD()
         return;
     }
     if(Hero->bCleanView && !Hero->bMenu){DrawMatchInfo(Hero,State);return;}
-    if(FParse::Param(FCommandLine::Get(),TEXT("Survey"))){
 #if !UE_BUILD_SHIPPING && !UE_SERVER
-        if(!ArenaBenchmark::ObserveCanvas(Canvas->SizeX,Canvas->SizeY)) return;
-#else
-        return;
+    static const bool bSurvey=FParse::Param(FCommandLine::Get(),TEXT("Survey"));
+    if(bSurvey && !ArenaBenchmark::ObserveCanvas(Canvas->SizeX,Canvas->SizeY)) return;
 #endif
-    }
     if(Hero->bMenu){DrawMenu(Hero,State);return;}
     const float W=Canvas->SizeX,H=Canvas->SizeY,S=FMath::Min(W/1440.f,H/810.f);
     const bool High=Hero->bContrast;
@@ -260,6 +257,11 @@ void AArenaHUD::DrawHUD()
         CueLabel(Text,X,Y+48*S,Hero->Cue==8?White:Ice);
     }
     ArenaReticle::Draw(*this,X,Y,S,High,Hero->bContrastReticle,Hero->Flash,Hero->Confirm>0);
+    if(PlayerOwner && !Hero->DamageArcs.IsEmpty()){
+        FVector ViewLoc; FRotator ViewRot;
+        PlayerOwner->GetPlayerViewPoint(ViewLoc,ViewRot);
+        ArenaReticle::DrawDamageArcs(*this,X,Y,S,High,*Hero,float(ViewRot.Yaw));
+    }
     if(!State->BotCards.IsEmpty() && ArenaPointer::Standings(PlayerOwner,Hero->Bindings.Key(EKeys::Tab))){
         struct FStanding {FString Name; int32 Frags,Deaths; bool Local;};
         TArray<FStanding> Rows;

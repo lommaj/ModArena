@@ -8,6 +8,6 @@ public class ModArena : ModuleRules {
   if (target.Type == TargetType.Editor)
    PrivateDependencyModuleNames.AddRange(new [] {"UnrealEd","BlueprintGraph"});
   PCHUsage = PCHUsageMode.UseExplicitOrSharedPCHs;
-  PublicDependencyModuleNames.AddRange(new [] {"Core","CoreUObject","Engine","InputCore","RenderCore","RHI","Json","HTTP","ApplicationCore","PhysicsCore","ProceduralMeshComponent"});
+  PublicDependencyModuleNames.AddRange(new [] {"Core","CoreUObject","Engine","InputCore","RenderCore","RHI","Json","HTTP","ApplicationCore","PhysicsCore","ProceduralMeshComponent","NetCore"});
  }
 }
