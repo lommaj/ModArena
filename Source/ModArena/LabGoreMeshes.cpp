@@ -1,5 +1,7 @@
 #include "GoreLab.h"
 #include "ProceduralMeshComponent.h"
+#include "Components/StaticMeshComponent.h"
+#include "Engine/StaticMesh.h"
 #include "Materials/MaterialInstanceDynamic.h"
 
 namespace
@@ -272,8 +274,49 @@ UProceduralMeshComponent* AImpactRig::CreateWoundMark(FVector At, FVector Normal
     return Mesh;
 }
 
-UProceduralMeshComponent* AImpactRig::CreateGibChunk(FVector At, double Diameter, int32 Variant, uint32 Seed)
+void AImpactRig::EnsureGibMeshes()
 {
+    if (GibMeshes.Num() == 3) return;
+    static const TCHAR* const Paths[3] = {
+        TEXT("/Game/Effects/Gore/SM_GibFlesh.SM_GibFlesh"),
+        TEXT("/Game/Effects/Gore/SM_GibBone.SM_GibBone"),
+        TEXT("/Game/Effects/Gore/SM_GibArmor.SM_GibArmor")
+    };
+    GibMeshes.SetNum(3);
+    for (int32 I = 0; I < 3; ++I)
+    {
+        GibMeshes[I] = LoadObject<UStaticMesh>(nullptr, Paths[I]);
+    }
+}
+
+USceneComponent* AImpactRig::CreateGibChunk(FVector At, double Diameter, int32 Variant, uint32 Seed)
+{
+    FRandomStream Rand{int32(Seed)};
+    EnsureGibMeshes();
+    // Mix all three authored 2K PBR Meshy gib archetypes (torn muscle slab, fractured bone, sheared armor plate).
+    const int32 Slot = (Variant % 3 + 3) % 3;
+    if (UStaticMesh* Authored = GibMeshes.IsValidIndex(Slot) ? GibMeshes[Slot].Get() : nullptr)
+    {
+        auto* Part = NewObject<UStaticMeshComponent>(this);
+        Part->SetStaticMesh(Authored);
+        Part->SetMobility(EComponentMobility::Movable);
+        Part->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+        Part->SetGenerateOverlapEvents(false);
+        Part->SetCanEverAffectNavigation(false);
+        Part->SetCastShadow(true);
+        Part->SetAffectDynamicIndirectLighting(false);
+        const double BaseScale = FMath::Clamp(Diameter / 7.5, 0.55, 2.35);
+        const FVector Stretch(
+            BaseScale * Rand.FRandRange(0.86, 1.18),
+            BaseScale * Rand.FRandRange(0.86, 1.18),
+            BaseScale * Rand.FRandRange(0.86, 1.18));
+        Part->SetWorldLocationAndRotation(At, FRotator(Rand.FRandRange(0.f, 360.f), Rand.FRandRange(0.f, 360.f), Rand.FRandRange(0.f, 360.f)));
+        Part->SetWorldScale3D(Stretch);
+        Part->RegisterComponent();
+        Effects.Add(Part);
+        return Part;
+    }
+
     EnsureGoreCoats();
     auto* Mesh = NewObject<UProceduralMeshComponent>(this);
     Mesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
@@ -281,7 +324,6 @@ UProceduralMeshComponent* AImpactRig::CreateGibChunk(FVector At, double Diameter
     Mesh->SetCanEverAffectNavigation(false);
     Mesh->SetCastShadow(false);
 
-    FRandomStream Rand{int32(Seed)};
     const double R = FMath::Max(1.6, Diameter * 0.5);
     FGoreBuilder Primary, Secondary;
     int32 PrimaryCoat = CoatRawFlesh;

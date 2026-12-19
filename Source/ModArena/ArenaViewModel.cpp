@@ -89,12 +89,12 @@ static FVector Muzzle(EForm Form)
     case EForm::SaltPrism: return {68.50,0,-0.45};
     case EForm::Tide: return {48.00,0,1.92};
     case EForm::Vortex: return {41.76,0,-.81};
-    case EForm::Courier: return {44.7,0,-1.18};
-    case EForm::Warden: return {56.58,0,-1.18};
-    case EForm::Mender: return {42.98,0,-1.18};
-    case EForm::Anchor: return {45.36,0,-1.18};
-    case EForm::Kite: return {35.09,0,-1.18};
-    case EForm::Weaver: return {41.99,0,-1.18};
+    case EForm::Courier: return {45.00,0,0.87};
+    case EForm::Warden: return {56.50,0,-0.38};
+    case EForm::Mender: return {43.00,0,1.15};
+    case EForm::Anchor: return {45.50,0,0.14};
+    case EForm::Kite: return {35.00,0,3.76};
+    case EForm::Weaver: return {42.00,0,-0.59};
     case EForm::Skip: return {33.00,0,1.61};
     case EForm::Reach: return {60.50,0,0.23};
     case EForm::Fold: return {41.50,0,0.65};

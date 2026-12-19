@@ -10,7 +10,7 @@
 
 | Pump House (Indoor Turbine Hall) | Spillway (Outdoor Quarry) | Damage Lab (Physics & Dismemberment) |
 | :---: | :---: | :---: |
-| ![Pump House](Docs/Art/PumpHouse/Final0.png) | ![Spillway](Docs/Art/Spillway/Final0.png) | ![Damage Lab](Docs/Lab/Lab_Shockwave.png) |
+| ![Pump House](Docs/Art/PumpHouse/Final0.png) | ![Spillway](Docs/Art/Spillway/Final0.png) | ![Damage Lab — 2K PBR Gore Gibs](Docs/Art/Gallery/gore_lab_pbr_gibs.jpg) |
 
 ### Base Arena Arsenal — Quake III Arena Inspired (Live UE 5.9 · 2K PBR)
 
@@ -42,8 +42,16 @@
 | **8 · Medic Carbine (`Chime`)** | **9 · M9 Bayonet Knife (`Knot`)** | **0 · Silenced Recall Pistol (`Veil`)** |
 | ![Medic Carbine — Chime](Docs/Art/Gallery/cs_chime.jpg) | ![Knife — Knot](Docs/Art/Gallery/cs_knot.jpg) | ![Silenced Pistol — Veil](Docs/Art/Gallery/cs_veil.jpg) |
 
+### Squad Fortress (`Relay` Mod) Arsenal — Quake III Fortress Inspired (Live UE 5.9 · 2K PBR)
+
+| 1 · Courier Carbine (`Swift`) | 2 · Warden Autocannon (`Bastion`) | 3 · Medic Bio-Carbine (`Mender`) |
+| :---: | :---: | :---: |
+| ![Courier — Swift](Docs/Art/Gallery/q3f_swift.jpg) | ![Warden — Bastion](Docs/Art/Gallery/q3f_bastion.jpg) | ![Medic — Mender](Docs/Art/Gallery/q3f_mender.jpg) |
+| **4 · Keeper Siege Launcher (`Anchor`)** | **5 · Recon Flechette PDW (`Kite`)** | **6 · Engineer Plasma-Arc (`Weaver`)** |
+| ![Keeper — Anchor](Docs/Art/Gallery/q3f_anchor.jpg) | ![Recon — Kite](Docs/Art/Gallery/q3f_kite.jpg) | ![Engineer — Weaver](Docs/Art/Gallery/q3f_weaver.jpg) |
+
 <details>
-<summary><strong>Studio Weapon Concept Art Gallery (27 High-Res Renders — Click to Expand)</strong></summary>
+<summary><strong>Studio Concept Art Gallery (36 High-Res Renders — Click to Expand)</strong></summary>
 
 #### Base Arena Concepts (Quake III Arena Inspired)
 
@@ -74,6 +82,16 @@
 | ![Skip Concept](Docs/Art/Gallery/concept_cs_skip.jpg) | ![Reach Concept](Docs/Art/Gallery/concept_cs_reach.jpg) | ![Fold Concept](Docs/Art/Gallery/concept_cs_fold.jpg) |
 | **Medic Carbine (`Chime`)** | **M9 Bayonet Knife (`Knot`)** | **Silenced Pistol (`Veil`)** |
 | ![Chime Concept](Docs/Art/Gallery/concept_cs_chime.jpg) | ![Knot Concept](Docs/Art/Gallery/concept_cs_knot.jpg) | ![Veil Concept](Docs/Art/Gallery/concept_cs_veil.jpg) |
+
+#### Squad Fortress (`Relay` Mod) & Photoreal Gore Gib Concepts
+
+| Courier (`Swift`) | Warden (`Bastion`) | Medic (`Mender`) |
+| :---: | :---: | :---: |
+| ![Swift Concept](Docs/Art/Gallery/concept_q3f_swift.jpg) | ![Bastion Concept](Docs/Art/Gallery/concept_q3f_bastion.jpg) | ![Mender Concept](Docs/Art/Gallery/concept_q3f_mender.jpg) |
+| **Keeper (`Anchor`)** | **Recon (`Kite`)** | **Engineer (`Weaver`)** |
+| ![Anchor Concept](Docs/Art/Gallery/concept_q3f_anchor.jpg) | ![Kite Concept](Docs/Art/Gallery/concept_q3f_kite.jpg) | ![Weaver Concept](Docs/Art/Gallery/concept_q3f_weaver.jpg) |
+| **Torn Muscle Gib (`SM_GibFlesh`)** | **Fractured Bone Gib (`SM_GibBone`)** | **Sheared Armor Gib (`SM_GibArmor`)** |
+| ![Flesh Gib Concept](Docs/Art/Gallery/concept_gore_flesh.jpg) | ![Bone Gib Concept](Docs/Art/Gallery/concept_gore_bone.jpg) | ![Armor Gib Concept](Docs/Art/Gallery/concept_gore_armor.jpg) |
 
 </details>
 
