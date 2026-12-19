@@ -119,7 +119,9 @@ private:
     UPROPERTY(Replicated) uint16 Available=0;
     UPROPERTY(Replicated) bool bArmorAvailable=false;
     UPROPERTY(Transient) TArray<TObjectPtr<UProceduralMeshComponent>> Items;
+    UPROPERTY(Transient) TArray<TObjectPtr<UStaticMeshComponent>> PadRings;
     UPROPERTY(Transient) TObjectPtr<UStaticMeshComponent> ArmorItem;
+    UPROPERTY(Transient) TObjectPtr<UStaticMeshComponent> ArmorPadRing;
     float Refill[9]={};
     bool Active=false;
     UFUNCTION(NetMulticast,Unreliable) void HearActions(const TArray<FArenaActionCue>& Cues);

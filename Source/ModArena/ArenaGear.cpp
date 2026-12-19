@@ -11,6 +11,7 @@
 #include "Engine/World.h"
 #include "GameFramework/PlayerController.h"
 #include "InputKeyEventArgs.h"
+#include "Materials/MaterialInstanceDynamic.h"
 #include "Misc/PackageName.h"
 #include "Net/UnrealNetwork.h"
 #include "ProceduralMeshComponent.h"
@@ -605,9 +606,38 @@ void UArenaGearPool::TickComponent(float Dt,ELevelTick Type,FActorComponentTickF
 #endif
     if(S->GetNetMode()==NM_DedicatedServer || !S->Alloy) return;
     if(Live && Items.IsEmpty()){
-        for(int32 I=0;I<ArenaGear::ArmorIndex;++I)
-            Items.Add(S->Rules.AllowsSlot(I+1)?CreateArenaCore(S,I+1):nullptr);
+        UStaticMesh* CylMesh=LoadObject<UStaticMesh>(nullptr,TEXT("/Engine/BasicShapes/Cylinder.Cylinder"));
+        auto SpawnHoloPad=[&](const FVector& PickupPos,const FLinearColor& ReadyTint,float RadiusCm)->UStaticMeshComponent*{
+            if(!CylMesh) return nullptr;
+            FHitResult FloorHit;
+            FCollisionQueryParams FP(SCENE_QUERY_STAT(ArenaHoloPad),false);
+            double FloorZ=PickupPos.Z-58.;
+            if(GetWorld()->LineTraceSingleByChannel(FloorHit,PickupPos+FVector(0,0,10),PickupPos-FVector(0,0,160),ECC_Visibility,FP))
+                FloorZ=FloorHit.ImpactPoint.Z;
+            const FVector BaseAt(PickupPos.X,PickupPos.Y,FloorZ+1.6);
+            const double Sc=RadiusCm/50.;
+            if(auto* Base=S->Panel(BaseAt,{RadiusCm*2,RadiusCm*2,3},FLinearColor(.022f,.028f,.036f),0,false)){
+                Base->SetStaticMesh(CylMesh);
+                Base->SetWorldScale3D(FVector(Sc,Sc,.032));
+            }
+            auto* Ring=S->Panel(BaseAt+FVector(0,0,1.9),{RadiusCm*1.74,RadiusCm*1.74,1.6},ReadyTint,4.2f,false);
+            if(Ring){
+                Ring->SetStaticMesh(CylMesh);
+                Ring->SetWorldScale3D(FVector(Sc*.86,Sc*.86,.016));
+            }
+            if(auto* Core=S->Panel(BaseAt+FVector(0,0,2.3),{RadiusCm*1.44,RadiusCm*1.44,1.8},FLinearColor(.018f,.024f,.030f),0,false)){
+                Core->SetStaticMesh(CylMesh);
+                Core->SetWorldScale3D(FVector(Sc*.72,Sc*.72,.018));
+            }
+            return Ring;
+        };
+        for(int32 I=0;I<ArenaGear::ArmorIndex;++I){
+            const bool Allowed=S->Rules.AllowsSlot(I+1);
+            Items.Add(Allowed?CreateArenaCore(S,I+1):nullptr);
+            PadRings.Add(Allowed?SpawnHoloPad(ArenaGear::Point(S->Layout,I),FLinearColor(.08f,.88f,1.f),44.f):nullptr);
+        }
         ArmorItem=ArenaGear::CreateArmor(S);
+        ArmorPadRing=SpawnHoloPad(ArenaGear::Point(S->Layout,ArenaGear::ArmorIndex),FLinearColor(1.f,.74f,.18f),50.f);
     }
     if(ArmorItem){
         const bool Show=Live && bArmorAvailable;
@@ -615,6 +645,11 @@ void UArenaGearPool::TickComponent(float Dt,ELevelTick Type,FActorComponentTickF
         if(Show) ArmorItem->SetWorldLocationAndRotation(
             ArenaGear::Point(S->Layout,ArenaGear::ArmorIndex)+FVector(0,0,6*FMath::Sin(S->Elapsed*2)),
             FRotator(0,S->Elapsed*44,0));
+        if(ArmorPadRing) if(auto* MID=Cast<UMaterialInstanceDynamic>(ArmorPadRing->GetMaterial(0))){
+            const float Pulse=Show?(3.8f+1.6f*FMath::Sin(S->Elapsed*4.f)):.55f;
+            MID->SetVectorParameterValue(TEXT("Tint"),Show?FLinearColor(1.f,.74f,.18f):FLinearColor(.25f,.18f,.08f));
+            MID->SetScalarParameterValue(TEXT("Glow"),Pulse);
+        }
     }
 #if WITH_EDITOR
     if(Live && FParse::Param(FCommandLine::Get(),TEXT("ArmorProof"))) CheckArmor(S,Dt);
@@ -624,6 +659,13 @@ void UArenaGearPool::TickComponent(float Dt,ELevelTick Type,FActorComponentTickF
         if(!Part) continue;
         const bool Show=Live && S->Rules.AllowsSlot(I+1) && (Available&(2<<I));
         if(Show!=Part->IsVisible()) Part->SetVisibility(Show,true);
+        if(PadRings.IsValidIndex(I) && PadRings[I]){
+            if(auto* MID=Cast<UMaterialInstanceDynamic>(PadRings[I]->GetMaterial(0))){
+                const float Pulse=Show?(3.4f+1.4f*FMath::Sin(S->Elapsed*3.5f+I)):.45f;
+                MID->SetVectorParameterValue(TEXT("Tint"),Show?FLinearColor(.08f,.88f,1.f):FLinearColor(.75f,.42f,.08f));
+                MID->SetScalarParameterValue(TEXT("Glow"),Pulse);
+            }
+        }
         if(!Show) continue;
         const float T=S->Elapsed+I*1.75f;
         Part->SetWorldLocationAndRotation(ArenaGear::Point(S->Layout,I)+FVector(0,0,6*FMath::Sin(T*2)),

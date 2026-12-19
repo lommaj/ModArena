@@ -435,8 +435,10 @@ void AArenaState::BuildGeometry()
         }
         Pads.Add({0,s*635.,0});
         BatchStatic({0,s*635.,2},{231,211,4},Dark);
+        for(double Edge:{-1.,1.}) BatchStatic({0,s*635.+Edge*104.,4.5},{228,5,2.5},FLinearColor(.10f,.92f,1.f),5.f);
         for(int j=-1;j<=1;j++) for(int dir:{-1,1})
-            BatchStatic({dir*39.,s*(635.+j*51.),5},{85,11,4},Accent,6,FRotator(0,-s*dir*22.,0));
+            BatchStatic({dir*39.,s*(635.+j*51.),5},{85,11,4},Accent,7,FRotator(0,-s*dir*22.,0));
+        Lamp({0,s*635.,46},FLinearColor(.14f,.90f,1.f),2400.f,320.f,false);
         for(int j=-2;j<=2;j++){
             BatchStatic({j*600.,s*370.,812},{553,98,50},Iron);
             BatchStatic({j*600.,s*370.,784},{505,64,7},White,10);

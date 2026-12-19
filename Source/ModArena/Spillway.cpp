@@ -294,10 +294,22 @@ void AArenaState::BuildSpillway()
         Surface(Pad+FVector(0,0,3),{217,205,6},Rust,1,false);
         for(double D:{-1.,1.}){
             Panel(Pad+FVector(98*D,0,7),{8,195,3},Paint,0,false);
+            Panel(Pad+FVector(0,98*D,8),{198,5,2},FLinearColor(.10f,.92f,1.f),3.2f,false);
             for(int i=-1;i<=1;i++){
-                Panel(Pad+FVector(D*36,Side*i*53,8),{80,13,4},Ochre,2.4f,false)
+                Panel(Pad+FVector(D*36,Side*i*53,8),{80,13,4},Ochre,3.6f,false)
                     ->SetWorldRotation(FRotator(0,-Side*D*25,0));
             }
+        }
+        if(GetNetMode()!=NM_DedicatedServer){
+            auto* PadLight=NewObject<UPointLightComponent>(this);
+            PadLight->SetMobility(EComponentMobility::Movable);
+            PadLight->SetWorldLocation(Pad+FVector(0,0,46));
+            PadLight->SetLightColor(FLinearColor(.14f,.90f,1.f));
+            PadLight->SetIntensityUnits(ELightUnits::Candelas);
+            PadLight->SetIntensity(20.f);
+            PadLight->SetAttenuationRadius(320.f);
+            PadLight->SetCastShadows(false);
+            PadLight->RegisterComponent();
         }
     }
 
