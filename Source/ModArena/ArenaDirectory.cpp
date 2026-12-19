@@ -61,6 +61,11 @@ void AArenaRunner::RefreshListings()
         Listings.Add(MoveTemp(L));
     }
     if(!SelectedListing()) ChosenPort=Listings.IsEmpty()?0:Listings[0].Port;
+    if(auto* GI=GetGameInstance()){
+        if(auto* Settings=GI->GetSubsystem<UArenaSettingsSubsystem>()){
+            Settings->UpdateListings(Listings,ChosenPort);
+        }
+    }
     NextRefresh=GetWorld()->GetTimeSeconds()+1;
 }
 

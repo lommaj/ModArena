@@ -37,11 +37,16 @@ void AArenaRunner::ToggleMenu()
     bMenu=!bMenu;
     bSessionMenu=false;
     bSwitchMenu=false;
-    PC->bShowMouseCursor=bMenu;
-    if(!bMenu){ PC->SetInputMode(FInputModeGameOnly()); return; }
+    if(auto* ArenaPC=Cast<AArenaPlayerController>(PC)){
+        ArenaPC->ApplyUiInputMode(bMenu);
+    }else{
+        PC->bShowMouseCursor=bMenu;
+        if(!bMenu) PC->SetInputMode(FInputModeGameOnly());
+        else PC->SetInputMode(FInputModeGameAndUI().SetHideCursorDuringCapture(false));
+    }
+    if(!bMenu) return;
     StopJumping();
     JumpQueue=0;
-    PC->SetInputMode(FInputModeGameAndUI().SetHideCursorDuringCapture(false));
     MenuRow=0;
     if(auto* State=GetWorld()->GetGameState<AArenaState>()){
         ChoiceMap=State->Layout=="PumpHouse"?0:State->Layout=="Spillway"?1:State->Layout=="Sunlock"?3:State->Layout=="Cableworks"?4:2;
@@ -64,6 +69,13 @@ void AArenaRunner::Travel(FString Map,FString Profile,bool Practice,bool Lab)
 
 void AArenaRunner::SaveSettings()
 {
+    if(auto* GI=GetGameInstance()){
+        if(auto* Settings=GI->GetSubsystem<UArenaSettingsSubsystem>()){
+            Settings->SyncFromRunner(*this);
+            Settings->SaveToDisk();
+            return;
+        }
+    }
     if(FParse::Param(FCommandLine::Get(),TEXT("ArenaTest"))) return;
     GConfig->SetBool(ArenaMenuSettings,TEXT("Field"),bFieldCamera,GGameUserSettingsIni);
     GConfig->SetBool(ArenaMenuSettings,TEXT("Contrast"),bContrast,GGameUserSettingsIni);

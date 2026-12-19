@@ -7,6 +7,7 @@
 #include "ArenaAim.h"
 #include "Core/ArenaPlayerState.h"
 #include "Core/ArenaGameState.h"
+#include "Core/ArenaSettingsSubsystem.h"
 #include "ArenaRunner.generated.h"
 
 UCLASS()
@@ -87,11 +88,7 @@ public:
     bool SupportsLocalSession() const;
     bool bSessionMenu=false;
     int32 LocalPort=17866;
-    struct FListing {
-        int32 Port=0;
-        FString Map,Profile,Mode,Score,Population,Problem,Hash;
-        int32 Mask=0;
-    };
+    using FListing = FArenaServerListing;
     TArray<FListing> Listings;
     float NextRefresh=0;
     int32 ChosenPort=0;

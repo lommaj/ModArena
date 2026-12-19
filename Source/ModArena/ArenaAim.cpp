@@ -9,8 +9,9 @@ namespace ArenaAim
 EMode Mode(const AArenaState* State)
 {
     if(!State) return EMode::Zoom;
-    if(State->Playlist=="SALTRUN") return EMode::Sights;
-    if(State->BeamGame() || State->FreezeGame()) return EMode::Zoom;
+    const auto& Rules=State->PlaylistRules();
+    if(Rules.IsTacticalPlaylist()) return EMode::Sights;
+    if(Rules.IsBeamPlaylist() || Rules.IsFreezePlaylist()) return EMode::Zoom;
     // Relay roles define on-hit class abilities. Community timing profiles
     // explicitly supply both primary and alternate attack definitions.
     if(ArenaCatalog::IsCircuit(State) || State->GameModeClass==ARelayMode::StaticClass() ||

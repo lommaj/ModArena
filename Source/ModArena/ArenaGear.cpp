@@ -42,7 +42,7 @@ bool Enabled(const AArenaState* S)
 {
     return S && S->Ready && S->bFromLobby && !S->bLobbyOpen && S->Winner<0 &&
            (S->GameModeClass==AArenaMode::StaticClass() || ArenaCatalog::IsCircuit(S)) && S->Rules.Title!="SURGE" &&
-           (S->Playlist=="DM" || S->Playlist=="TDM" || S->Playlist=="CTF") &&
+           S->PlaylistRules().bStandardArena &&
            (S->Layout=="Foundry" || S->Layout=="PumpHouse" || S->Layout=="Spillway" ||
             S->Layout=="Sunlock" || S->Layout=="Cableworks");
 }
@@ -79,7 +79,7 @@ bool Eligible(const AArenaRunner* Hero,const AArenaState* S)
     if(!Card || Card->IsOnlyASpectator() || (S->bRunnerDeathmatch && Card->IsInactive())) return false;
     if(Hero->IsPlayerControlled()) return true;
     if(!Hero->GetController() || !Card->IsABot()) return false;
-    return S->TeamGame() || (S->Playlist=="DM" && S->GameModeClass==AArenaMode::StaticClass() &&
+    return S->TeamGame() || (S->PlaylistRules().Kind==EArenaPlaylistKind::Deathmatch && S->GameModeClass==AArenaMode::StaticClass() &&
         (S->GetNetMode()==NM_Standalone || (S->bRunnerDeathmatch && S->HasAuthority())));
 }
 

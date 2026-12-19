@@ -22,6 +22,7 @@ AArenaMode::AArenaMode()
     PrimaryActorTick.bCanEverTick=true;
     PrimaryActorTick.bStartWithTickEnabled=true;
     DefaultPawnClass=nullptr;
+    PlayerControllerClass=AArenaPlayerController::StaticClass();
     GameStateClass=AArenaState::StaticClass();
     HUDClass=AArenaHUD::StaticClass();
     PlayerStateClass=AArenaPlayer::StaticClass();

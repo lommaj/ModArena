@@ -257,18 +257,19 @@ void AArenaHUD::DrawMatchInfo(const AArenaRunner* Hero,const AArenaState* State)
         return;
     }
     const bool Surge=State->Rules.Title=="SURGE";
+    const auto& Playlist=State->PlaylistRules();
     if(!State->FreeRun){
         const bool Countdown=State->Warmup>0,OT=State->Overtime;
-        const bool Salt=State->Playlist=="SALTRUN";
+        const bool Salt=Playlist.IsTacticalPlaylist();
         const int Left=State->SecondsLeft();
         const FString Time=Countdown?FString::Printf(TEXT("READY   %d"),FMath::CeilToInt(State->Warmup)):
-            OT?FString(TEXT("OVERTIME")):State->FreezeGame()?FString::Printf(TEXT("ROUND %d"),State->RoundNumber):
+            OT?FString(TEXT("OVERTIME")):Playlist.IsFreezePlaylist()?FString::Printf(TEXT("ROUND %d"),State->RoundNumber):
             Salt?State->Flow.Phase.ToString().ToUpper():
             State->TimeLimit?FString::Printf(TEXT("%02d:%02d"),Left/60,Left%60):FString(TEXT("UNTIMED"));
-        const FString Limit=OT?(State->Playlist=="CTF"?TEXT("NEXT CAPTURE WINS"):State->Playlist=="TDM"?TEXT("NEXT TEAM FRAG WINS"):TEXT("TAKE THE LEAD")):
-            State->FreezeGame()?FString::Printf(TEXT("FIRST TO %d TEAM POINTS"),State->Rules.Goal):Salt?FString(TEXT("MODERN STRIKE")):
-            FString::Printf(TEXT("FIRST TO %d %s"),State->Rules.Goal,State->Playlist=="CTF"?(State->Rules.Goal==1?TEXT("CAPTURE"):TEXT("CAPTURES")):
-                Surge?(State->Rules.Goal==1?TEXT("POINT"):TEXT("POINTS")):(State->Rules.Goal==1?TEXT("FRAG"):TEXT("FRAGS")));
+        const FString Limit=OT?FString(Playlist.OvertimeBanner):
+            Playlist.IsFreezePlaylist()?FString::Printf(TEXT("FIRST TO %d TEAM POINTS"),State->Rules.Goal):Salt?FString(TEXT("MODERN STRIKE")):
+            FString::Printf(TEXT("FIRST TO %d %s"),State->Rules.Goal,
+                Surge?(State->Rules.Goal==1?TEXT("POINT"):TEXT("POINTS")):Playlist.ScoreUnit(State->Rules.Goal));
         const FLinearColor Accent=OT || (State->TimeLimit>0 && Left<11 && !Countdown)?Amber:Mint;
         Box(Center-240,24,480,49,Ink);
         Box(Center-240,24,480,3,Accent);
@@ -298,7 +299,7 @@ void AArenaHUD::DrawMatchInfo(const AArenaRunner* Hero,const AArenaState* State)
         }
     }
     auto Task=Objective(*State,*Hero,Me);
-    const bool Flags=State->Playlist=="CTF" && State->Flags.Num()==2;
+    const bool Flags=Playlist.IsCapturePlaylist() && State->Flags.Num()==2;
     if(Flags && (Hero->Health<=0 || Me.IsOnlyASpectator() || Task.Title.IsEmpty()))
         Task={TEXT("FLAG STATUS")};
     if(!Task.Title.IsEmpty() && (Flags || Hero->Health>0 || Hero->Frozen) && !State->FreeRun){

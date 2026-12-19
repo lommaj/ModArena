@@ -143,13 +143,13 @@ FString Profile(const AArenaState* S)
 {
     if(!S) return TEXT("none");
     if(IsCircuit(S)) return TEXT("circuit");
-    if(S->Playlist=="INSTAFREEZE") return TEXT("instafreeze");
-    if(S->Playlist=="INSTAGIB") return TEXT("beam");
-    if(S->Playlist=="FREEZE") return TEXT("freeze");
-    if(S->Playlist=="SALTRUN") return TEXT("salt");
+    const auto& Rules=S->PlaylistRules();
+    if(Rules.Kind==EArenaPlaylistKind::InstaFreeze || Rules.Kind==EArenaPlaylistKind::Instagib ||
+       Rules.Kind==EArenaPlaylistKind::FreezeTag || Rules.Kind==EArenaPlaylistKind::SaltRun)
+        return Rules.CatalogKey;
     if(S->Rules.Title=="SURGE") return TEXT("surge");
     if(S->GameModeClass && S->GameModeClass->GetName()=="RelayMode") return TEXT("relay");
-    if(S->Playlist=="DM" || S->Playlist=="TDM" || S->Playlist=="CTF") return TEXT("arena");
+    if(Rules.bStandardArena) return Rules.CatalogKey;
     return TEXT("none");
 }
 

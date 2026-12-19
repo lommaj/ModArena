@@ -268,10 +268,19 @@ FString AArenaRunner::MovementHint() const
 void AArenaRunner::LoadViewSettings(bool Test)
 {
     bSettingsLoaded=true;
-    if(!Test) Bindings.Load();
     if(auto* Game=GetGameInstance<UArenaInstance>()) Game->RefreshScale();
     bool Field=!Test || FParse::Param(FCommandLine::Get(),TEXT("FieldCamera"));
-    if(!Test){
+    if(auto* GI=GetGameInstance()){
+        if(auto* Settings=GI->GetSubsystem<UArenaSettingsSubsystem>()){
+            Settings->ApplyToRunner(*this,Test);
+            if(!Test){
+                ApplyGraphics(bCompetitive);
+                Field=bFieldCamera;
+            }
+        }
+    }
+    if(!Test && !GetGameInstance()){
+        Bindings.Load();
         GConfig->GetBool(ViewSection,TEXT("Competitive"),bCompetitive,GGameUserSettingsIni);
         GConfig->GetBool(ViewSection,TEXT("Contrast"),bContrast,GGameUserSettingsIni);
         GConfig->GetBool(ViewSection,TEXT("ContrastReticle"),bContrastReticle,GGameUserSettingsIni);
@@ -301,7 +310,7 @@ bool AArenaRunner::CanFollowFrag(const AArenaRunner* Target,const AArenaState* S
 {
     return Health<=0 && !Frozen && Target==RespawnFocus.Get() && IsValid(Target) && Target!=this &&
         Target->Health>0 && !Target->Frozen && IsValid(Target->Scorecard()) && !Target->Scorecard()->IsOnlyASpectator() &&
-        State && State->bFromLobby && State->Ready && State->Playlist=="DM" && !State->bLobbyOpen &&
+        State && State->bFromLobby && State->Ready && State->PlaylistRules().bAllowsFragCam && !State->bLobbyOpen &&
         State->Winner<0 && !bFrontTravel && !bMenu;
 }
 

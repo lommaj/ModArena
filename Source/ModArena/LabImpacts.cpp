@@ -70,8 +70,8 @@ UProceduralMeshComponent* AImpactRig::SurfaceMark(const FHitResult& Hit,FVector 
     TArray<FVector> Verts,Normals;
     TArray<int32> Indices;
     TArray<FVector2D> UV;
-    const int32 Capacity=Broad?152:11;
-    Verts.Reserve(Capacity); Normals.Reserve(Capacity); UV.Reserve(Capacity);
+    const int32 VertCapacity=Broad?152:11;
+    Verts.Reserve(VertCapacity); Normals.Reserve(VertCapacity); UV.Reserve(VertCapacity);
     Indices.Reserve(Broad?498:30);
     auto Vertex=[&](FVector P,FVector Facing){
         Verts.Add(P);

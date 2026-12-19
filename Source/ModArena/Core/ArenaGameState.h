@@ -3,6 +3,7 @@
 #include "CoreMinimal.h"
 #include "GameFramework/GameStateBase.h"
 #include "ArenaLifecycle.h"
+#include "Core/ArenaPlaylistRules.h"
 #include "Core/ArenaRules.h"
 #include "ArenaGameState.generated.h"
 
@@ -42,9 +43,10 @@ public:
     UPROPERTY(ReplicatedUsing=OnFlags) TArray<FArenaFlag> Flags;
     UPROPERTY() TArray<TObjectPtr<UStaticMeshComponent>> Banners;
     UFUNCTION() void OnFlags();
-    bool TeamGame() const {return Playlist=="SALTRUN" || Playlist=="CTF" || Playlist=="TDM" || FreezeGame();}
-    bool FreezeGame() const {return Playlist=="FREEZE" || Playlist=="INSTAFREEZE";}
-    bool BeamGame() const {return Playlist=="INSTAGIB" || Playlist=="INSTAFREEZE";}
+    const FArenaPlaylistDescriptor& PlaylistRules() const { return FArenaPlaylistDescriptor::FromName(Playlist); }
+    bool TeamGame() const { return PlaylistRules().IsTeamPlaylist(); }
+    bool FreezeGame() const { return PlaylistRules().IsFreezePlaylist(); }
+    bool BeamGame() const { return PlaylistRules().IsBeamPlaylist(); }
     UPROPERTY(ReplicatedUsing=OnSnapshots) bool PickupAvailable=true;
     UPROPERTY(Replicated) FString Notice;
     UPROPERTY() TObjectPtr<class AImpactRig> Window;

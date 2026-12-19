@@ -11,7 +11,7 @@ constexpr float HasteSeconds=3.f, BarrierSeconds=5.f;
 constexpr uint8 Capacity=25;
 constexpr uint8 RechargeBarrier=12;
 bool Live(const AArenaState* State){
-    return State && State->Ready && !State->bLobbyOpen && State->Warmup<=0 && State->Winner<0 && State->Playlist=="CTF";
+    return State && State->Ready && !State->bLobbyOpen && State->Warmup<=0 && State->Winner<0 && State->PlaylistRules().IsCapturePlaylist();
 }
 
 bool RelayTeammate(const ARelayRunner& Source,const ARelayRunner* Ally)

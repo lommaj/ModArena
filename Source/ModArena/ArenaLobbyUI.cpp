@@ -651,12 +651,22 @@ void AArenaRunner::OpenFrontPage(int Page)
     AwaitBinding=FKey();
     if(Page==10) BindDraft=Bindings;
     if(Page==7) ProfileDraft.Load();
+    auto EnsureBrowser=[this](){
+        if(!ModBrowser){
+            if(auto* GI=GetGameInstance()){
+                if(auto* Settings=GI->GetSubsystem<UArenaSettingsSubsystem>()){
+                    ModBrowser=Settings->EnsureModBrowser();
+                }
+            }
+            if(!ModBrowser) ModBrowser=MakeShared<FModBrowser>();
+        }
+    };
     if(Page==9 && GetNetMode()==NM_ListenServer){
-        if(!ModBrowser) ModBrowser=MakeShared<FModBrowser>();
+        EnsureBrowser();
         ModBrowser->Refresh();
     }
     if(Page==6){
-        if(!ModBrowser) ModBrowser=MakeShared<FModBrowser>();
+        EnsureBrowser();
         ModBrowser->Refresh();
         ModIndex=ChoiceMode>=ArenaFront::FirstMod?ChoiceMode-ArenaFront::FirstMod:0;
         if(auto* G=GetGameInstance<UArenaInstance>();G && !G->LobbyProfile.IsEmpty()){
@@ -677,12 +687,17 @@ void AArenaRunner::SetFrontFocus(bool Show)
     if(!PC) return;
     bFrontFocus=Show;
     StopJumping(); JumpQueue=0;
-    PC->bShowMouseCursor=Show;
+    if(auto* ArenaPC=Cast<AArenaPlayerController>(PC)){
+        ArenaPC->ApplyUiInputMode(Show);
+    }else{
+        PC->bShowMouseCursor=Show;
+        if(Show) PC->SetInputMode(FInputModeGameAndUI().SetHideCursorDuringCapture(false));
+        else PC->SetInputMode(FInputModeGameOnly());
+    }
     if(Show){
-        PC->SetInputMode(FInputModeGameAndUI().SetHideCursorDuringCapture(false));
         float X,Y;
         if(PC->GetMousePosition(X,Y)) MenuMouse=FVector2D(X,Y);
-    }else PC->SetInputMode(FInputModeGameOnly());
+    }
 }
 
 void AArenaRunner::FrontAction(int Row,int Direction)
@@ -804,7 +819,11 @@ void AArenaRunner::FrontAction(int Row,int Direction)
     case Quit: SelectMenu(15); break;
     case SaveBindings:
         Bindings=BindDraft;
-        Bindings.Save();
+        if(auto* GI=GetGameInstance()){
+            if(auto* Settings=GI->GetSubsystem<UArenaSettingsSubsystem>()){
+                Settings->SaveBindings(Bindings);
+            }else Bindings.Save();
+        }else Bindings.Save();
         [[fallthrough]];
     case Back:
         if(FrontPage==10){
