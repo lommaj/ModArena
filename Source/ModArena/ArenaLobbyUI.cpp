@@ -208,7 +208,8 @@ static int32 ComputePlayModeWindowStart(const AArenaRunner* H,const UArenaInstan
     return PlayModeScroll;
 }
 // Kind: 0=TopTab(Arg=Page or -1 for Lab), 1=UnloadMod, 2=ModCardSelect(Arg=ModIndex), 3=ModCardPlay(Arg=ModIndex),
-//       4=PlayModeSelect(Arg=UnifiedIdx), 5=PlayModeLaunch(Arg=UnifiedIdx), 6=PlayModeScroll(Arg=-1/+1)
+//       4=PlayModeSelect(Arg=UnifiedIdx), 5=PlayModeLaunch(Arg=UnifiedIdx), 6=PlayModeScroll(Arg=-1/+1),
+//       7=QuickBotDifficulty, 8=QuickSoloBots(Arg=-1/+1)
 static bool ShowTopNav(const AArenaRunner* H,const AArenaState* S)
 {
     if(!H || !S || !S->bLobbyOpen || H->bMenu || H->bFrontTravel || H->GetNetMode()!=NM_Standalone) return false;
@@ -256,6 +257,10 @@ static TArray<FNavRegion> NavRegions(const AArenaRunner* H,const AArenaState* S)
             Regions.Add({784.f,Y,508.f,30.f,4,Idx});
             Regions.Add({1296.f,Y,92.f,30.f,5,Idx});
         }
+        // Quick Bot Difficulty & Solo Bots controls below Multiplayer & Tools
+        Regions.Add({784.f,672.f,298.f,30.f,7,1});
+        Regions.Add({1090.f,672.f,149.f,30.f,8,-1});
+        Regions.Add({1239.f,672.f,149.f,30.f,8,1});
     }
     // Right-side clickable Mod Catalog on FrontPage==6 when browsing normal mods
     if(H->FrontPage==6 && H->ModBrowser && CanManageMods(H) &&
@@ -354,6 +359,18 @@ static bool HandleNavClick(AArenaRunner* H,const AArenaState* S,float U,float V)
         if(R.Kind==6){
             const int32 MaxStart=FMath::Max(0,UnifiedModeCount(H)-10);
             PlayModeScroll=FMath::Clamp(PlayModeScroll+R.Arg,0,MaxStart);
+            return true;
+        }
+        if(R.Kind==7){
+            H->SelectMenu(13,1);
+            H->RememberLobbySettings();
+            return true;
+        }
+        if(R.Kind==8){
+            if(auto* G=H->GetGameInstance<UArenaInstance>(); G && H->ChoiceMode==0){
+                G->SoloRivals=(G->SoloRivals+5+(R.Arg<0?-1:1))%5;
+                H->RememberLobbySettings();
+            }
             return true;
         }
     }
@@ -1462,7 +1479,7 @@ void AArenaHUD::DrawLobby(AArenaRunner* H,const AArenaState* S)
             Box(784.f,RY,508.f,30.f,IsSelected?SelectedBg:Tile);
             if(IsSelected) Box(784.f,RY,4.f,30.f,Accent);
             Text(ItemName,798.f,RY+15.f,18.f,210.f,IsSelected?Accent:White);
-            Text(Tag,1282.f,RY+15.f,13.f,255.f,IsSelected?White:Muted,true);
+            Text(Tag,1274.f,RY+15.f,13.f,242.f,IsSelected?White:Muted,true);
             Box(1296.f,RY,92.f,30.f,IsSelected?Accent:FLinearColor(.026f,.062f,.084f,.96f));
             {
                 auto* Font=FArenaUIStyle::CanvasFont(); float PW=0,PV=0;
@@ -1472,6 +1489,22 @@ void AArenaHUD::DrawLobby(AArenaRunner* H,const AArenaState* S)
             }
         }
         Text(TEXT("MULTIPLAYER  &  TOOLS"),786.f,571.f,14.f,260.f,Muted);
+        // Quick Bot Difficulty & Solo Opponents chips below the 6 tool buttons (Y=672..702)
+        const auto* HostMode=GetWorld()?GetWorld()->GetAuthGameMode<AArenaMode>():nullptr;
+        const bool bHardBots=(HostMode && HostMode->PracticeDifficultyLabel()==TEXT("Hard")) || (Session && Session->HardPractice);
+        const FString BotLevel=bHardBots?FString(TEXT("HARD")):FString(TEXT("NORMAL"));
+        Box(784.f,672.f,298.f,30.f,Tile);
+        Box(784.f,672.f,3.f,30.f,bHardBots?Gold:Mint);
+        Text(TEXT("BOT DIFFICULTY"),798.f,687.f,13.5f,148.f,Muted);
+        Text(FString::Printf(TEXT("<  %s  >"),*BotLevel),1070.f,687.f,14.5f,120.f,bHardBots?Gold:Mint,true);
+
+        Box(1090.f,672.f,298.f,30.f,Tile);
+        Box(1090.f,672.f,3.f,30.f,H->ChoiceMode==0?Mint:Muted);
+        Text(TEXT("BOTS"),1104.f,687.f,13.5f,84.f,Muted);
+        const FString BotsVal=(H->ChoiceMode==0 && Session)
+            ? (Session->SoloRivals==0?FString(TEXT("<  0  OFF  >")):Session->SoloRivals==1?FString(TEXT("<  1  DUEL  >")):FString::Printf(TEXT("<  %d  BOTS  >"),Session->SoloRivals))
+            : FString(TEXT("MODE AUTO"));
+        Text(BotsVal,1376.f,687.f,14.5f,176.f,H->ChoiceMode==0?White:Muted,true);
     }else{
         const float CardHeight=H->FrontPage==6 && Preview?130.f:241.f;
         Box(784,181,566,CardHeight,FLinearColor(.004f,.011f,.017f,.94f));
@@ -1518,7 +1551,7 @@ void AArenaHUD::DrawLobby(AArenaRunner* H,const AArenaState* S)
                 if(IsSelected) Box(784.f,CY,4.f,32.f,Mint);
                 else if(IsLoaded) Box(784.f,CY,4.f,32.f,Gold);
                 Text(ItemName,798.f,CY+16.f,18.f,180.f,IsSelected?Mint:White);
-                Text(IsLoaded?TEXT("LOADED"):Tag,1242.f,CY+16.f,14.f,245.f,IsLoaded?Gold:Muted,true);
+                Text(IsLoaded?TEXT("LOADED"):Tag,1236.f,CY+16.f,13.5f,236.f,IsLoaded?Gold:Muted,true);
                 Box(1256.f,CY,94.f,32.f,IsSelected?Mint:FLinearColor(.03f,.08f,.11f,.96f));
                 Text(TEXT("PLAY"),1282.f,CY+16.f,15.f,56.f,IsSelected?Ink:White);
             }

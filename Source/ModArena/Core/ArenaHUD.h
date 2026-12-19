@@ -13,6 +13,7 @@ class MODARENA_API AArenaHUD : public AHUD
     GENERATED_BODY()
 public:
     virtual void DrawHUD() override;
+    void DrawText(const FString& Text,FLinearColor TextColor,float ScreenX,float ScreenY,UFont* Font=nullptr,float Scale=1.f,bool bScalePosition=false);
     void DrawResults(AArenaRunner* Hero,const AArenaState* State,bool bLive=false);
     void DrawMatchInfo(const AArenaRunner* Hero,const AArenaState* State);
     void DrawReturnVote(const AArenaRunner* Hero,const AArenaState* State);

@@ -8,6 +8,8 @@
 #include "Components/SkeletalMeshComponent.h"
 #include "ArenaPortrait.h"
 #include "Engine/Canvas.h"
+#include "Engine/Font.h"
+#include "CanvasItem.h"
 #include "Engine/Engine.h"
 #include "Engine/World.h"
 #include "ArenaPointer.h"
@@ -20,6 +22,28 @@ namespace ArenaHUDProof {void Observe(AArenaRunner& H,const AArenaState& State,b
 #if !UE_BUILD_SHIPPING && !UE_SERVER
 namespace ArenaBenchmark {bool ObserveCanvas(int32 Width,int32 Height);}
 #endif
+
+void AArenaHUD::DrawText(const FString& Text,FLinearColor TextColor,float ScreenX,float ScreenY,UFont* Font,float Scale,bool bScalePosition)
+{
+    if(!IsCanvasValid_WarnIfNot() || Text.IsEmpty()) return;
+    if(bScalePosition){ ScreenX*=Scale; ScreenY*=Scale; }
+    UFont* UseFont=Font?Font:FArenaUIStyle::CanvasFont();
+    if(UseFont && UseFont->FontCacheType==EFontCacheType::Runtime && Scale>0.f){
+        const float BasePt=FMath::Max(6.f,static_cast<float>(UseFont->LegacyFontSize));
+        const float TargetPt=BasePt*Scale;
+        const float ClampedPt=FMath::Clamp(TargetPt,8.f,112.f);
+        const FSlateFontInfo FontInfo(UseFont,ClampedPt,NAME_None);
+        FCanvasTextItem TextItem(FVector2D(ScreenX,ScreenY),FText::FromString(Text),FontInfo,TextColor);
+        const float Residual=TargetPt/ClampedPt;
+        TextItem.Scale=FVector2D(Residual,Residual);
+        // Subtle drop shadow on light text for crisp contrast over bright geometry; skip on dark ink over bright mint tiles.
+        const float Luma=0.299f*TextColor.R+0.587f*TextColor.G+0.114f*TextColor.B;
+        if(Luma>0.30f) TextItem.EnableShadow(FLinearColor(0.f,0.f,0.f,0.52f*TextColor.A),FVector2D(1.f,1.f));
+        Canvas->DrawItem(TextItem);
+        return;
+    }
+    Super::DrawText(Text,TextColor,ScreenX,ScreenY,UseFont,Scale,false);
+}
 
 void AArenaHUD::DrawHUD()
 {
@@ -169,16 +193,34 @@ void AArenaHUD::DrawHUD()
     for(int i=0;i<10;i++) DrawRect(i*10<Hero->Health?(Hero->Health>30?Ice:Red):FLinearColor(.12f,.15f,.18f), (43+23*i)*S,H-47*S,20*S,8*S);
     DrawRect(Ink,X-70*S,H-80*S,140*S,40*S);
     Label(FString::Printf(TEXT("%.1f  m/s"),Hero->GetVelocity().Size2D()/100.),X,H-71*S,1.4f,White,true);
+    bool bGrappleInRange=false;
+    float GrappleRangeM=0.f;
     if((State->Rules.Switches&FArenaRules::OffhandGrapple)!=0 && Hero->Health>0 && !Hero->Frozen){
         bool bThumbFree=true;
         for(const FKey& Act:FArenaBindings::Actions())
             if(Hero->Bindings.Key(Act)==EKeys::ThumbMouseButton){ bThumbFree=false; break; }
+        if(Hero->bGrappling){
+            bGrappleInRange=true;
+            GrappleRangeM=float(FVector::Distance(Hero->GetActorLocation(),FVector(Hero->GrappleAnchor))/100.);
+        }else if(PlayerOwner){
+            FVector ViewLoc; FRotator ViewRot;
+            PlayerOwner->GetPlayerViewPoint(ViewLoc,ViewRot);
+            FHitResult GrappleHit;
+            FCollisionQueryParams GParams(SCENE_QUERY_STAT(ArenaGrappleRange),false,Hero);
+            if(GetWorld()->LineTraceSingleByChannel(GrappleHit,ViewLoc,ViewLoc+ViewRot.Vector()*2800.f,ECC_Visibility,GParams)){
+                bGrappleInRange=true;
+                GrappleRangeM=GrappleHit.Distance/100.f;
+            }
+        }
         const FString GrappleText=Hero->bGrappling
-            ? FString::Printf(TEXT("GRAPPLE   %.1f m"),FVector::Distance(Hero->GetActorLocation(),FVector(Hero->GrappleAnchor))/100.)
-            : (bThumbFree ? FString(TEXT("Q / M4   GRAPPLE")) : FString(TEXT("Q   GRAPPLE")));
-        const FLinearColor GrappleTint=Hero->bGrappling?FLinearColor(.12f,1.f,.76f):Ice;
-        DrawRect(Ink,X-94*S,H-114*S,188*S,28*S);
-        if(Hero->bGrappling) DrawRect(GrappleTint,X-94*S,H-114*S,4*S,28*S);
+            ? FString::Printf(TEXT("GRAPPLE   %.1f m"),GrappleRangeM)
+            : bGrappleInRange
+                ? (bThumbFree ? FString::Printf(TEXT("Q / M4  HOOK  %.0f m"),GrappleRangeM) : FString::Printf(TEXT("Q  HOOK  %.0f m"),GrappleRangeM))
+                : (bThumbFree ? FString(TEXT("Q / M4   GRAPPLE")) : FString(TEXT("Q   GRAPPLE")));
+        const FLinearColor MintHook(.12f,1.f,.76f);
+        const FLinearColor GrappleTint=Hero->bGrappling?MintHook:bGrappleInRange?MintHook:Ice;
+        DrawRect(Ink,X-98*S,H-114*S,196*S,28*S);
+        if(Hero->bGrappling || bGrappleInRange) DrawRect(GrappleTint,X-98*S,H-114*S,4*S,28*S);
         Label(GrappleText,X,H-107*S,1.02f,GrappleTint,true);
     }
     if(!UArenaGear::Draw(this,Hero,State)){
@@ -282,6 +324,18 @@ void AArenaHUD::DrawHUD()
         if(!Hero->MedalSub.IsEmpty()) Label(Hero->MedalSub,X,Top+36.f*S,.95f,FLinearColor(1,1,1,Alpha),true);
     }
     ArenaReticle::Draw(*this,X,Y,S,High,Hero->bContrastReticle,Hero->Flash,Hero->Confirm>0 || Hero->HitMarkerTime>0.f,Hero->HitMarkerTier);
+    if(bGrappleInRange){
+        const FLinearColor HookCol=Hero->bGrappling?FLinearColor(.14f,1.f,.78f,.95f):FLinearColor(.14f,1.f,.78f,.62f);
+        const float R=(Hero->bGrappling?24.f:28.f)*S;
+        const float Arm=6.f*S;
+        const float Thick=(Hero->bGrappling?2.4f:1.6f)*S;
+        for(float Side:{-1.f,1.f}){
+            const float BX=X+Side*R;
+            DrawLine(BX,Y-Arm,BX,Y+Arm,HookCol,Thick);
+            DrawLine(BX,Y-Arm,BX-Side*4.f*S,Y-Arm,HookCol,Thick);
+            DrawLine(BX,Y+Arm,BX-Side*4.f*S,Y+Arm,HookCol,Thick);
+        }
+    }
     if(PlayerOwner && !Hero->DamageArcs.IsEmpty()){
         FVector ViewLoc; FRotator ViewRot;
         PlayerOwner->GetPlayerViewPoint(ViewLoc,ViewRot);
