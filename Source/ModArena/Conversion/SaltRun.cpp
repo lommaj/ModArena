@@ -405,8 +405,14 @@ void ASaltRunMode::ResetModeEffects(AArenaRunner* Player,bool Spawning)
 bool ASaltRunMode::PlayConversionAction(AArenaRunner* Player,bool Alternate,FVector Start,FVector Aim)
 {
     auto* P=Cast<ASaltRunner>(Player);
-    if(!P || !P->Scorecard() || P->Kit<SaltShop::Skip) return false;
+    if(!P || !P->Scorecard()) return false;
     const int32 Kit=P->Kit;
+    // Modern Strike uses RMB exclusively for toggle ADS and V for Chime/Veil utilities.
+    // Reject any direct or forged Heavy/Alternate attack RPC on non-utility kits.
+    if(Alternate && Kit!=SaltShop::Chime && Kit!=SaltShop::Veil){
+        return true;
+    }
+    if(Kit<SaltShop::Skip) return false;
     const auto& Item=ArenaCatalog::View(Match,0,Kit);
     auto* Art=Match->FindComponentByClass<UArenaGearPool>();
     if(Alternate && (Kit==SaltShop::Chime || Kit==SaltShop::Veil)){
@@ -480,8 +486,9 @@ bool ASaltRunMode::PlayConversionAction(AArenaRunner* Player,bool Alternate,FVec
 
 int32 ASaltRunMode::PlayerContact(AArenaRunner* Player,bool Heavy) const
 {
+    if(Heavy) return 0;
     const auto& Item=ArenaCatalog::View(Match,0,ArenaCatalog::Kit(Player));
-    return Heavy?Item.Secondary:Item.Primary;
+    return Item.Primary;
 }
 
 bool ASaltRunMode::CanCross(AArenaRunner* Player) const
@@ -831,7 +838,7 @@ bool ASaltRunMode::CheckTeamRules(AArenaRunner* A,AArenaRunner* B)
     Buyer->ChooseKit(0);
     Rival->BuyArmor();
     if(Buyer->Kit!=2 || !AllowContact(A) || !Fresh(Rival)) return false;
-    if(!Match->Window || PlayerContact(A,false)!=30 || PlayerContact(B,false)!=28) return false;
+    if(!Match->Window || PlayerContact(A,false)!=100 || PlayerContact(A,true)!=0 || PlayerContact(B,false)!=28) return false;
     const auto Saved=Match->Rules.Switches;
     auto PaneCheck=[&](AArenaRunner* From,AArenaRunner* Target,int32 Mask,int32 Expected){
         const auto Center=Match->Window->PaneCenter;
@@ -844,7 +851,7 @@ bool ASaltRunMode::CheckTeamRules(AArenaRunner* A,AArenaRunner* B)
         Pulse(From,false);
         return Match->PaneBroken && Target->Health==Expected;
     };
-    if(!PaneCheck(B,A,8,100) || !PaneCheck(A,B,0,100) || !PaneCheck(A,B,8,70)) return false;
+    if(!PaneCheck(B,A,8,100) || !PaneCheck(A,B,0,100) || !PaneCheck(A,B,8,0)) return false;
     Match->Rules.Switches=Saved;
     UE_LOG(LogTemp,Display,TEXT("SESSION salt pane verified"));
     // Start a clean match after the pane check. Bring a partially consumed
@@ -971,3 +978,55 @@ void ASaltRunMode::RunHandoff()
         ProofPhase=5;
     }
 }
+
+#if WITH_DEV_AUTOMATION_TESTS
+#include "Misc/AutomationTest.h"
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+    FSaltPrecisionIdentityTest,
+    "ModArena.Salt.PrecisionIdentity",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter)
+
+bool FSaltPrecisionIdentityTest::RunTest(const FString&)
+{
+    // Verify SaltPrism precision rifle stats in the SaltRun catalog.
+    AArenaState* SaltState = NewObject<AArenaState>(GetTransientPackage());
+    SaltState->Playlist = TEXT("SALTRUN");
+
+    const auto& Spark = ArenaCatalog::View(SaltState, 0, 0);
+    const auto& Wave  = ArenaCatalog::View(SaltState, 0, 1);
+    const auto& Prism = ArenaCatalog::View(SaltState, 0, 2);
+    const auto& Chime = ArenaCatalog::View(SaltState, 0, SaltShop::Chime);
+    const auto& Veil  = ArenaCatalog::View(SaltState, 0, SaltShop::Veil);
+
+    TestEqual(TEXT("SaltPrism costs 4 credits"), int32(Prism.Cost), 4);
+    TestEqual(TEXT("SaltPrism primary damage is 100 (lethal vs bare)"), int32(Prism.Primary), 100);
+    TestEqual(TEXT("SaltPrism secondary damage is 0 (no hidden damage path)"), int32(Prism.Secondary), 0);
+    TestEqual(TEXT("SaltPrism bolt-action cooldown is 950 ms"), int32(Prism.DelayMS), 950);
+    TestTrue(TEXT("SaltPrism penetrates designated glass"), Prism.Cross);
+    TestTrue(TEXT("SaltPrism primary outdamages Wave assault (44) and Spark (28)"),
+        Prism.Primary > Wave.Primary && Wave.Primary > Spark.Primary);
+
+    // Verify bare vs 25-armor lethality math.
+    const int32 PrismDmg = int32(Prism.Primary);
+    const int32 BareRemaining = FMath::Max(0, 100 - PrismDmg);
+    const int32 ArmoredAbsorb = FMath::Min(PrismDmg, 25);
+    const int32 ArmoredRemaining = FMath::Max(0, 100 - (PrismDmg - ArmoredAbsorb));
+    TestEqual(TEXT("Bare target eliminated in 1 precision shot"), BareRemaining, 0);
+    TestEqual(TEXT("25-armor target survives with 25 HP and 0 armor"), ArmoredRemaining, 25);
+
+    // Verify ADS mode is Sights (RMB toggles sights, spends nothing) and only Chime/Veil have V utility.
+    TestEqual(TEXT("SaltRun aim mode is Sights"), ArenaAim::Mode(SaltState), ArenaAim::EMode::Sights);
+    TestEqual(TEXT("Chime secondary is utility-only (0 weapon damage)"), int32(Chime.Secondary), 0);
+    TestEqual(TEXT("Veil secondary is utility-only (0 weapon damage)"), int32(Veil.Secondary), 0);
+
+    // Verify PlayerContact rejects Heavy=true on SaltRun mode (zero hidden damage path).
+    ASaltRunMode* Mode = NewObject<ASaltRunMode>(GetTransientPackage());
+    Mode->Match = SaltState;
+    ASaltRunner* Runner = NewObject<ASaltRunner>(GetTransientPackage());
+    Runner->Kit = 2; // SaltPrism
+    TestEqual(TEXT("SaltRun PlayerContact primary == 100"), Mode->PlayerContact(Runner, false), 100);
+    TestEqual(TEXT("SaltRun PlayerContact heavy == 0 (hidden path rejected)"), Mode->PlayerContact(Runner, true), 0);
+    return true;
+}
+#endif

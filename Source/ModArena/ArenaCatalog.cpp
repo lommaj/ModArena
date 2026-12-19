@@ -57,7 +57,7 @@ bool IsCircuit(const AArenaState* State)
 const FRow Salt[]={
     {TEXT("SPARK"),TEXT("spark"),0,150,{1,.27f,.025f},EForm::Spark,TEXT("starter"),8000,0,0,28,60,false,TEXT("/Game/Pickups/Armory/SM_Spark")},
     {TEXT("WAVE"),TEXT("wave"),0,150,{.015f,.56f,1},EForm::Wave,TEXT("assault"),8000,0,2,44,65,false,TEXT("/Game/Pickups/Armory/SM_Wave")},
-    {TEXT("PRISM"),TEXT("saltprism"),0,150,{1,.07f,.45f},EForm::SaltPrism,TEXT("precision"),8000,0,4,30,100,true,TEXT("/Game/Pickups/Armory/SM_SaltPrism")},
+    {TEXT("PRISM"),TEXT("saltprism"),0,950,{1,.07f,.45f},EForm::SaltPrism,TEXT("precision"),8000,0,4,100,0,true,TEXT("/Game/Pickups/Armory/SM_SaltPrism")},
     {TEXT("SKIP"),TEXT("skip"),0,100,{.59f,.13f,1.f},EForm::Skip,TEXT("compact"),1230,0,1,19,43,false,TEXT("/Game/Pickups/Armory/SM_Skip")},
     {TEXT("REACH"),TEXT("reach"),0,280,{.40f,.88f,1.f},EForm::Reach,TEXT("distance"),9600,0,3,53,77,true,TEXT("/Game/Pickups/Armory/SM_Reach")},
     {TEXT("FOLD"),TEXT("fold"),0,400,{1.f,.32f,.085f},EForm::Fold,TEXT("spread"),1730,0,3,13,18,false,TEXT("/Game/Pickups/Armory/SM_Fold")},
