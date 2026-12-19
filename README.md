@@ -1,6 +1,83 @@
 # ModArena
 
+![ModArena — Live Unreal Engine 5.9 Arena Combat in Pump House](Docs/Art/Gallery/hero_pumphouse_combat.jpg)
+
 [Mode rules and map guide](Docs/Rules/README.md) · [Parallel work plan](Planning/ROADMAP.md) · [Development backlog](Planning/BACKLOG.md) · Run `.\Tools\Backlog.ps1` for ready tasks.
+
+## Visual Showcase
+
+### Arenas & Damage Lab
+
+| Pump House (Indoor Turbine Hall) | Spillway (Outdoor Quarry) | Damage Lab (Physics & Dismemberment) |
+| :---: | :---: | :---: |
+| ![Pump House](Docs/Art/PumpHouse/Final0.png) | ![Spillway](Docs/Art/Spillway/Final0.png) | ![Damage Lab](Docs/Lab/Lab_Shockwave.png) |
+
+### Base Arena Arsenal — Quake III Arena Inspired (Live UE 5.9 · 2K PBR)
+
+| 1 · Carbine (`Pulse`) | 2 · Combat Shotgun (`Tide`) | 3 · Rotary Chaingun (`Nova`) |
+| :---: | :---: | :---: |
+| ![Carbine — Pulse](Docs/Art/Gallery/q3_pulse.jpg) | ![Shotgun — Tide](Docs/Art/Gallery/q3_tide.jpg) | ![Chaingun — Nova](Docs/Art/Gallery/q3_nova.jpg) |
+| **4 · Buzzsaw Gauntlet (`Flux`)** | **5 · Revolving Grenade Launcher (`Comet`)** | **6 · Rocket Launcher (`Vortex`)** |
+| ![Gauntlet — Flux](Docs/Art/Gallery/q3_flux.jpg) | ![Grenade Launcher — Comet](Docs/Art/Gallery/q3_comet.jpg) | ![Rocket Launcher — Vortex](Docs/Art/Gallery/q3_vortex.jpg) |
+| **7 · Tesla Lightning Gun (`Arc`)** | **8 · Magnetic Railgun (`Prism`)** | **9 · Heavy Plasma Cannon (`Eclipse`)** |
+| ![Lightning Gun — Arc](Docs/Art/Gallery/q3_arc.jpg) | ![Railgun — Prism](Docs/Art/Gallery/q3_prism.jpg) | ![Plasma Cannon — Eclipse](Docs/Art/Gallery/q3_eclipse.jpg) |
+
+### Unreal Shooter (`Circuit` Mod) Arsenal — Unreal Tournament 99 Inspired (Live UE 5.9 · 2K PBR)
+
+| 1 · Enforcer (`Duet`) | 2 · Ripper Disc Launcher (`Loop`) | 3 · GES Bio-Rifle (`Vault`) |
+| :---: | :---: | :---: |
+| ![Enforcer — Duet](Docs/Art/Gallery/ut99_duet.jpg) | ![Ripper — Loop](Docs/Art/Gallery/ut99_loop.jpg) | ![Bio-Rifle — Vault](Docs/Art/Gallery/ut99_vault.jpg) |
+| **4 · Pulse Gun (`Chorus`)** | **5 · Anti-Materiel Sniper (`Needle`)** | **6 · ASMD Shock Rifle (`Nexus`)** |
+| ![Pulse Gun — Chorus](Docs/Art/Gallery/ut99_chorus.jpg) | ![Sniper Rifle — Needle](Docs/Art/Gallery/ut99_needle.jpg) | ![ASMD Shock Rifle — Nexus](Docs/Art/Gallery/ut99_nexus.jpg) |
+| **7 · Industrial Flak Cannon (`Bloom`)** | **8 · Eightball Multi-Rocket (`Wisp`)** | **9 · Redeemer Warhead Launcher (`Crown`)** |
+| ![Flak Cannon — Bloom](Docs/Art/Gallery/ut99_bloom.jpg) | ![Eightball — Wisp](Docs/Art/Gallery/ut99_wisp.jpg) | ![Redeemer — Crown](Docs/Art/Gallery/ut99_crown.jpg) |
+
+### Modern Strike (`SaltRun` Mod) Arsenal — Counter-Strike Inspired (Live UE 5.9 · 2K PBR)
+
+| 1 · Tactical Pistol (`Spark`) | 2 · Assault Rifle (`Wave`) | 3 · Heavy Sniper (`SaltPrism`) |
+| :---: | :---: | :---: |
+| ![Pistol — Spark](Docs/Art/Gallery/cs_spark.jpg) | ![Assault Rifle — Wave](Docs/Art/Gallery/cs_wave.jpg) | ![Sniper Rifle — SaltPrism](Docs/Art/Gallery/cs_saltprism.jpg) |
+| **5 · Submachine Gun (`Skip`)** | **6 · Marksman DMR (`Reach`)** | **7 · Tactical Shotgun (`Fold`)** |
+| ![SMG — Skip](Docs/Art/Gallery/cs_skip.jpg) | ![Marksman DMR — Reach](Docs/Art/Gallery/cs_reach.jpg) | ![Shotgun — Fold](Docs/Art/Gallery/cs_fold.jpg) |
+| **8 · Medic Carbine (`Chime`)** | **9 · M9 Bayonet Knife (`Knot`)** | **0 · Silenced Recall Pistol (`Veil`)** |
+| ![Medic Carbine — Chime](Docs/Art/Gallery/cs_chime.jpg) | ![Knife — Knot](Docs/Art/Gallery/cs_knot.jpg) | ![Silenced Pistol — Veil](Docs/Art/Gallery/cs_veil.jpg) |
+
+<details>
+<summary><strong>Studio Weapon Concept Art Gallery (27 High-Res Renders — Click to Expand)</strong></summary>
+
+#### Base Arena Concepts (Quake III Arena Inspired)
+
+| Carbine (`Pulse`) | Combat Shotgun (`Tide`) | Rotary Chaingun (`Nova`) |
+| :---: | :---: | :---: |
+| ![Pulse Concept](Docs/Art/Gallery/concept_q3_pulse.jpg) | ![Tide Concept](Docs/Art/Gallery/concept_q3_tide.jpg) | ![Nova Concept](Docs/Art/Gallery/concept_q3_nova.jpg) |
+| **Buzzsaw Gauntlet (`Flux`)** | **Grenade Launcher (`Comet`)** | **Rocket Launcher (`Vortex`)** |
+| ![Flux Concept](Docs/Art/Gallery/concept_q3_flux.jpg) | ![Comet Concept](Docs/Art/Gallery/concept_q3_comet.jpg) | ![Vortex Concept](Docs/Art/Gallery/concept_q3_vortex.jpg) |
+| **Lightning Gun (`Arc`)** | **Railgun (`Prism`)** | **Plasma Cannon (`Eclipse`)** |
+| ![Arc Concept](Docs/Art/Gallery/concept_q3_arc.jpg) | ![Prism Concept](Docs/Art/Gallery/concept_q3_prism.jpg) | ![Eclipse Concept](Docs/Art/Gallery/concept_q3_eclipse.jpg) |
+
+#### Unreal Shooter (`Circuit` Mod) Concepts (Unreal Tournament 99 Inspired)
+
+| Enforcer (`Duet`) | Ripper (`Loop`) | Bio-Rifle (`Vault`) |
+| :---: | :---: | :---: |
+| ![Duet Concept](Docs/Art/Gallery/concept_ut99_duet.jpg) | ![Loop Concept](Docs/Art/Gallery/concept_ut99_loop.jpg) | ![Vault Concept](Docs/Art/Gallery/concept_ut99_vault.jpg) |
+| **Pulse Gun (`Chorus`)** | **Sniper Rifle (`Needle`)** | **ASMD Shock Rifle (`Nexus`)** |
+| ![Chorus Concept](Docs/Art/Gallery/concept_ut99_chorus.jpg) | ![Needle Concept](Docs/Art/Gallery/concept_ut99_needle.jpg) | ![Nexus Concept](Docs/Art/Gallery/concept_ut99_nexus.jpg) |
+| **Flak Cannon (`Bloom`)** | **Eightball Launcher (`Wisp`)** | **Redeemer (`Crown`)** |
+| ![Bloom Concept](Docs/Art/Gallery/concept_ut99_bloom.jpg) | ![Wisp Concept](Docs/Art/Gallery/concept_ut99_wisp.jpg) | ![Crown Concept](Docs/Art/Gallery/concept_ut99_crown.jpg) |
+
+#### Modern Strike (`SaltRun` Mod) Concepts (Counter-Strike Inspired)
+
+| Tactical Pistol (`Spark`) | Assault Rifle (`Wave`) | Heavy Sniper (`SaltPrism`) |
+| :---: | :---: | :---: |
+| ![Spark Concept](Docs/Art/Gallery/concept_cs_spark.jpg) | ![Wave Concept](Docs/Art/Gallery/concept_cs_wave.jpg) | ![SaltPrism Concept](Docs/Art/Gallery/concept_cs_saltprism.jpg) |
+| **Submachine Gun (`Skip`)** | **Marksman DMR (`Reach`)** | **Tactical Shotgun (`Fold`)** |
+| ![Skip Concept](Docs/Art/Gallery/concept_cs_skip.jpg) | ![Reach Concept](Docs/Art/Gallery/concept_cs_reach.jpg) | ![Fold Concept](Docs/Art/Gallery/concept_cs_fold.jpg) |
+| **Medic Carbine (`Chime`)** | **M9 Bayonet Knife (`Knot`)** | **Silenced Pistol (`Veil`)** |
+| ![Chime Concept](Docs/Art/Gallery/concept_cs_chime.jpg) | ![Knot Concept](Docs/Art/Gallery/concept_cs_knot.jpg) | ![Veil Concept](Docs/Art/Gallery/concept_cs_veil.jpg) |
+
+</details>
+
+---
 
 On the build PC, open **ModArena Demo** for the latest editor playtest. Press **Enter** for a solo match. **G** opens gameplay switches and **J** opens Join server. Change your display name, team preference and Rook outfit in Settings → Player profile.
 
