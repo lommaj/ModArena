@@ -4,7 +4,13 @@
 #include "ArenaLimits.h"
 #include "ArenaTeamBots.h"
 #include "ArenaGear.h"
+#include "ArenaCatalog.h"
 #include "ArenaInstance.h"
+#include "NiagaraSystem.h"
+#include "Engine/SkeletalMesh.h"
+#include "Engine/Texture2D.h"
+#include "Misc/PackageName.h"
+#include "RHI.h"
 #include "RenderUtils.h"
 #include "GoreLab.h"
 #include "Animation/AnimSequence.h"
@@ -316,10 +322,65 @@ bool AArenaState::BuildCustomMap(const FString& MapId)
 void AArenaState::BuildGeometry()
 {
     TGuardValue<bool> Building(bBuildingMap,true);
+    auto WarmMatchAssets=[&](){
+        if(GetNetMode()==NM_DedicatedServer || GUsingNullRHI || IsRunningCommandlet()) return;
+        // Pre-load active catalog meshes, rigs, locomotion clips, VFX, and gibs once on map load
+        // to eliminate synchronous LoadObject hitches on first shot, weapon switch, or elimination.
+        const FString Pack=ArenaCatalog::Profile(this);
+        for(const auto& Row:ArenaCatalog::Rows(Pack)){
+            if(Row.Collector && FPackageName::DoesPackageExist(Row.Collector)){
+                LoadObject<UStaticMesh>(nullptr,Row.Collector);
+            }
+        }
+        static const TCHAR* const SharedMeshes[]={
+            TEXT("/Game/Effects/Gore/SM_GibFlesh.SM_GibFlesh"),
+            TEXT("/Game/Effects/Gore/SM_GibBone.SM_GibBone"),
+            TEXT("/Game/Effects/Gore/SM_GibArmor.SM_GibArmor")
+        };
+        for(const TCHAR* P:SharedMeshes) if(FPackageName::DoesPackageExist(P)) LoadObject<UStaticMesh>(nullptr,P);
+        static const TCHAR* const SharedRigs[]={
+            TEXT("/Game/Rigs/Grip/SK_Glove_R"),
+            TEXT("/Game/Rigs/Rook/SK_Rook"),
+            TEXT("/Game/Rigs/Rook/SK_RookSleeves")
+        };
+        for(const TCHAR* P:SharedRigs) if(FPackageName::DoesPackageExist(P)) LoadObject<USkeletalMesh>(nullptr,P);
+        if(FPackageName::DoesPackageExist(TEXT("/Game/Rigs/Rook/T_Rook_Alt")))
+            LoadObject<UTexture2D>(nullptr,TEXT("/Game/Rigs/Rook/T_Rook_Alt"));
+        static const TCHAR* const SharedFinishes[]={
+            TEXT("/Game/Pickups/Aegis/M_MA_Carbon"),
+            TEXT("/Game/Pickups/Aegis/M_MA_Enamel"),
+            TEXT("/Game/Pickups/Aegis/M_MA_Titanium"),
+            TEXT("/Game/Pickups/Aegis/M_MA_Obsidian")
+        };
+        for(const TCHAR* P:SharedFinishes) if(FPackageName::DoesPackageExist(P)) LoadObject<UMaterialInterface>(nullptr,P);
+        static const TCHAR* const SharedVFX[]={
+            TEXT("/Game/Effects/VFX/NS_WeaponMuzzle.NS_WeaponMuzzle"),
+            TEXT("/Game/Effects/VFX/NS_WeaponImpact.NS_WeaponImpact"),
+            TEXT("/Game/Effects/VFX/NS_WeaponBlast.NS_WeaponBlast"),
+            TEXT("/Game/Effects/VFX/NS_WeaponTracer.NS_WeaponTracer")
+        };
+        for(const TCHAR* P:SharedVFX) if(FPackageName::DoesPackageExist(P)) LoadObject<UNiagaraSystem>(nullptr,P);
+        static const TCHAR* const SharedClips[]={
+            TEXT("/Game/Characters/Mannequins/Anims/Unarmed/MM_Idle"),
+            TEXT("/Game/Characters/Mannequins/Anims/Unarmed/Jog/MF_Unarmed_Jog_Fwd"),
+            TEXT("/Game/Characters/Mannequins/Anims/Unarmed/Jog/MF_Unarmed_Jog_Fwd_Right"),
+            TEXT("/Game/Characters/Mannequins/Anims/Unarmed/Jog/MF_Unarmed_Jog_Right"),
+            TEXT("/Game/Characters/Mannequins/Anims/Unarmed/Jog/MF_Unarmed_Jog_Bwd_Right"),
+            TEXT("/Game/Characters/Mannequins/Anims/Unarmed/Jog/MF_Unarmed_Jog_Bwd"),
+            TEXT("/Game/Characters/Mannequins/Anims/Unarmed/Jog/MF_Unarmed_Jog_Bwd_Left"),
+            TEXT("/Game/Characters/Mannequins/Anims/Unarmed/Jog/MF_Unarmed_Jog_Left"),
+            TEXT("/Game/Characters/Mannequins/Anims/Unarmed/Jog/MF_Unarmed_Jog_Fwd_Left"),
+            TEXT("/Game/Characters/Mannequins/Anims/Unarmed/Jump/MM_Jump"),
+            TEXT("/Game/Characters/Mannequins/Anims/Unarmed/Jump/MM_Fall_Loop"),
+            TEXT("/Game/Characters/Mannequins/Anims/Unarmed/Jump/MM_Land")
+        };
+        for(const TCHAR* P:SharedClips) if(FPackageName::DoesPackageExist(P)) LoadObject<UAnimSequence>(nullptr,P);
+    };
     auto LogBatches=[&](){
         int32 Total=0;
         for(const auto& Pair:MapBatches) if(IsValid(Pair.Value.Get())) Total+=Pair.Value->GetInstanceCount();
         UE_LOG(LogTemp,Display,TEXT("MAP_BATCH %s instances=%d batches=%d shared_mids=%d"),*Layout,Total,MapBatches.Num(),MapMaterials.Num());
+        WarmMatchAssets();
     };
     if(Layout.StartsWith(TEXT("Custom_")) && BuildCustomMap(Layout.Mid(7))){ LogBatches(); return; }
     if(Layout=="Saltworks"){ BuildSaltworks(); LogBatches(); return; }

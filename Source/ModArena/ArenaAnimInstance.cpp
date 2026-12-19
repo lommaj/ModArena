@@ -278,14 +278,17 @@ void FArenaLocomotionAnimProxy::ApplyWeaponGripPose(FPoseContext& Output) const
     if (!Bones.IsValid() || !Bones.GetSkeletonAsset()) return;
 
     const FReferenceSkeleton& RefSkel = Bones.GetSkeletonAsset()->GetReferenceSkeleton();
+    auto FindIdx = [&](FName BoneName) -> FCompactPoseBoneIndex {
+        const int32 SkelIdx = RefSkel.FindBoneIndex(BoneName);
+        return SkelIdx != INDEX_NONE ? Bones.GetCompactPoseIndexFromSkeletonIndex(SkelIdx) : FCompactPoseBoneIndex(INDEX_NONE);
+    };
+
     FCSPose<FCompactPose> CSPose;
     CSPose.InitPose(Output.Pose);
 
     auto RotateBoneCS = [&](FName BoneName, const FVector& Axis, float Degrees) {
         if (FMath::IsNearlyZero(Degrees, 0.05f)) return;
-        const int32 SkelIdx = RefSkel.FindBoneIndex(BoneName);
-        if (SkelIdx == INDEX_NONE) return;
-        const FCompactPoseBoneIndex Idx = Bones.GetCompactPoseIndexFromSkeletonIndex(SkelIdx);
+        const FCompactPoseBoneIndex Idx = FindIdx(BoneName);
         if (!Idx.IsValid()) return;
         FTransform BoneCS = CSPose.GetComponentSpaceTransform(Idx);
         const FQuat Delta(Axis, FMath::DegreesToRadians(Degrees));
@@ -300,59 +303,188 @@ void FArenaLocomotionAnimProxy::ApplyWeaponGripPose(FPoseContext& Output) const
         RotateBoneCS(TEXT("spine_02"), FVector::UnitX(), -6.f * CrouchBlendAlpha);
     }
 
+    // Exact 2-bone analytical arm IK in component space: positions hand cleanly at
+    // TargetPos with elbow pointing down-and-out (PoleDir), preventing unarmed jog
+    // arm swings from pushing weapons behind the head or out into a T-pose.
+    auto SolveArmIK = [&](FName UpperName, FName LowerName, FName HandName,
+                          const FVector& TargetPos, const FVector& PoleDir,
+                          const FQuat* DesiredHandRotCS, float Blend) {
+        const FCompactPoseBoneIndex UpperIdx = FindIdx(UpperName);
+        const FCompactPoseBoneIndex LowerIdx = FindIdx(LowerName);
+        const FCompactPoseBoneIndex HandIdx  = FindIdx(HandName);
+        if (!UpperIdx.IsValid() || !LowerIdx.IsValid() || !HandIdx.IsValid()) return;
+
+        const FTransform Upper0 = CSPose.GetComponentSpaceTransform(UpperIdx);
+        const FTransform Lower0 = CSPose.GetComponentSpaceTransform(LowerIdx);
+        const FTransform Hand0  = CSPose.GetComponentSpaceTransform(HandIdx);
+
+        const FVector UpperPos = Upper0.GetLocation();
+        const FVector LowerPos = Lower0.GetLocation();
+        const FVector HandPos  = Hand0.GetLocation();
+
+        const double Len1 = FVector::Distance(UpperPos, LowerPos);
+        const double Len2 = FVector::Distance(LowerPos, HandPos);
+        if (Len1 < 1.0 || Len2 < 1.0) return;
+
+        FVector ToTarget = TargetPos - UpperPos;
+        const double RawDist = ToTarget.Size();
+        const double MinDist = FMath::Abs(Len1 - Len2) + 1.5;
+        const double MaxDist = (Len1 + Len2) * 0.992;
+        const double Dist = FMath::Clamp(RawDist, MinDist, MaxDist);
+        const FVector Dir = RawDist > 1e-3 ? (ToTarget / RawDist) : FVector::UnitY();
+
+        const double CosA = FMath::Clamp((Len1 * Len1 + Dist * Dist - Len2 * Len2) / (2.0 * Len1 * Dist), -1.0, 1.0);
+        const double SinA = FMath::Sqrt(FMath::Max(0.0, 1.0 - CosA * CosA));
+
+        FVector BendDir = PoleDir - Dir * (PoleDir | Dir);
+        if (!BendDir.Normalize()) BendDir = -FVector::UnitZ();
+
+        const FVector SolvedLowerPos = UpperPos + Dir * (Len1 * CosA) + BendDir * (Len1 * SinA);
+        const FVector ClampedTarget  = UpperPos + Dir * Dist;
+
+        // 1. Rotate upper arm toward solved elbow (blending location cleanly for Blend < 1).
+        const FVector OldUpperDir = (LowerPos - UpperPos).GetSafeNormal();
+        const FVector NewUpperDir = (SolvedLowerPos - UpperPos).GetSafeNormal();
+        const FQuat UpperSwing = FQuat::Slerp(FQuat::Identity, FQuat::FindBetweenNormals(OldUpperDir, NewUpperDir), Blend);
+        FTransform NewUpper = Upper0;
+        NewUpper.SetRotation((UpperSwing * Upper0.GetRotation()).GetNormalized());
+        CSPose.SetComponentSpaceTransform(UpperIdx, NewUpper);
+
+        // 2. Explicitly propagate lower arm position & rotation from UpperSwing, then swing forearm to TargetPos.
+        //    (FCSPose does not auto-propagate to already-cached ComponentSpace child joints.)
+        const FVector PropagatedLowerPos = UpperPos + UpperSwing.RotateVector(LowerPos - UpperPos);
+        const FQuat   PropagatedLowerRot = (UpperSwing * Lower0.GetRotation()).GetNormalized();
+        const FVector PropagatedHandPos  = UpperPos + UpperSwing.RotateVector(HandPos - UpperPos);
+
+        const FVector OldLowerDir = (PropagatedHandPos - PropagatedLowerPos).GetSafeNormal();
+        const FVector NewLowerDir = (ClampedTarget - PropagatedLowerPos).GetSafeNormal();
+        const FQuat LowerSwing = FQuat::Slerp(FQuat::Identity, FQuat::FindBetweenNormals(OldLowerDir, NewLowerDir), Blend);
+        FTransform NewLower = Lower0;
+        NewLower.SetLocation(PropagatedLowerPos);
+        NewLower.SetRotation((LowerSwing * PropagatedLowerRot).GetNormalized());
+        CSPose.SetComponentSpaceTransform(LowerIdx, NewLower);
+
+        // 3. Propagate hand position rigidly along forearm and orient wrist cleanly to aim weapon forward.
+        const FVector FinalHandPos = PropagatedLowerPos + LowerSwing.RotateVector(PropagatedHandPos - PropagatedLowerPos);
+        const FQuat   PropagatedHandRot = (LowerSwing * UpperSwing * Hand0.GetRotation()).GetNormalized();
+        FTransform NewHand = Hand0;
+        NewHand.SetLocation(FinalHandPos);
+        if (DesiredHandRotCS)
+        {
+            NewHand.SetRotation(FQuat::Slerp(PropagatedHandRot, *DesiredHandRotCS, Blend).GetNormalized());
+        }
+        else
+        {
+            NewHand.SetRotation(PropagatedHandRot);
+        }
+        CSPose.SetComponentSpaceTransform(HandIdx, NewHand);
+    };
+
     if (GripBlendAlpha > 0.01f && GripStyle != EArenaGripStyle::None)
     {
         const float W = GripBlendAlpha;
-        const float Kick = GripRecoilAlpha * 6.5f * W;
-
-        // UE Mannequin faces +Y, +X is lateral right, +Z is up.
-        // Rotating upperarm/lowerarm around +X raises the arm forward into firing posture.
-        switch (GripStyle)
+        const FCompactPoseBoneIndex SpineIdx = FindIdx(TEXT("spine_03"));
+        const FCompactPoseBoneIndex ShRIdx   = FindIdx(TEXT("upperarm_r"));
+        const FCompactPoseBoneIndex ShLIdx   = FindIdx(TEXT("upperarm_l"));
+        if (SpineIdx.IsValid() && ShRIdx.IsValid() && ShLIdx.IsValid())
         {
-        case EArenaGripStyle::OneHanded:
-            RotateBoneCS(TEXT("upperarm_r"), FVector::UnitX(), (42.f + Kick) * W);
-            RotateBoneCS(TEXT("lowerarm_r"), FVector::UnitX(), (18.f + Kick * 0.5f) * W);
-            RotateBoneCS(TEXT("upperarm_l"), FVector::UnitX(), 18.f * W);
-            RotateBoneCS(TEXT("lowerarm_l"), FVector::UnitZ(), -18.f * W);
-            break;
+            const FVector ShR = CSPose.GetComponentSpaceTransform(ShRIdx).GetLocation();
+            const FVector ShL = CSPose.GetComponentSpaceTransform(ShLIdx).GetLocation();
 
-        case EArenaGripStyle::PairedDual:
-            RotateBoneCS(TEXT("upperarm_r"), FVector::UnitX(), (38.f + Kick) * W);
-            RotateBoneCS(TEXT("lowerarm_r"), FVector::UnitX(), 16.f * W);
-            RotateBoneCS(TEXT("upperarm_l"), FVector::UnitX(), (36.f + Kick * 0.6f) * W);
-            RotateBoneCS(TEXT("lowerarm_l"), FVector::UnitX(), 16.f * W);
-            break;
+            // Character faces +Y, up is +Z, character's right is -X.
+            const float PitchRad = FMath::DegreesToRadians(FMath::Clamp(SmoothedPitchDeg + GripRecoilAlpha * 4.5f, -55.f, 55.f));
+            const FQuat PitchQ(FVector::UnitX(), PitchRad);
+            const FVector AimFwd   = PitchQ.RotateVector(FVector::UnitY());
+            const FVector AimUp    = PitchQ.RotateVector(FVector::UnitZ());
+            const FVector AimRight = FVector::CrossProduct(AimUp, AimFwd).GetSafeNormal();
 
-        case EArenaGripStyle::MeleeBlade:
-            RotateBoneCS(TEXT("upperarm_r"), FVector::UnitX(), (28.f + Kick * 1.4f) * W);
-            RotateBoneCS(TEXT("lowerarm_r"), FVector::UnitZ(), 24.f * W);
-            RotateBoneCS(TEXT("hand_r"),     FVector::UnitY(), -16.f * W);
-            RotateBoneCS(TEXT("upperarm_l"), FVector::UnitX(), 20.f * W);
-            break;
+            // Canonical upright forward weapon orientation in SK_Rook component space.
+            const FQuat WeaponAimCS = FMatrix(AimFwd, AimRight, AimUp, FVector::ZeroVector).ToQuat();
+            const FQuat DesiredHandR = (WeaponAimCS * ArenaGripPose::WeaponInHandRotation(GripStyle).Inverse()).GetNormalized();
 
-        case EArenaGripStyle::HeavyLauncher:
-            RotateBoneCS(TEXT("clavicle_r"), FVector::UnitZ(), -6.f * W);
-            RotateBoneCS(TEXT("upperarm_r"), FVector::UnitX(), (48.f + Kick * 1.2f) * W);
-            RotateBoneCS(TEXT("lowerarm_r"), FVector::UnitX(), 22.f * W);
-            // Left support hand sweeps across chest to cradle launcher forend.
-            RotateBoneCS(TEXT("upperarm_l"), FVector::UnitX(), (44.f + Kick * 0.6f) * W);
-            RotateBoneCS(TEXT("upperarm_l"), FVector::UnitZ(), -26.f * W);
-            RotateBoneCS(TEXT("lowerarm_l"), FVector::UnitZ(), -22.f * W);
-            break;
+            const double KickBack = GripRecoilAlpha * 3.5;
+            FVector TargetR = ShR + AimFwd * (24.0 - KickBack) - AimUp * 18.0 + AimRight * -5.0;
+            FVector TargetL = ShR + AimFwd * (40.0 - KickBack) - AimUp * 15.0 + AimRight * -14.0;
+            bool bUseLeftSupport = true;
 
-        case EArenaGripStyle::TwoHandedRifle:
-        default:
-            RotateBoneCS(TEXT("upperarm_r"), FVector::UnitX(), (44.f + Kick) * W);
-            RotateBoneCS(TEXT("lowerarm_r"), FVector::UnitX(), 20.f * W);
-            // Left support arm crosses forward to meet rifle handguard.
-            RotateBoneCS(TEXT("upperarm_l"), FVector::UnitX(), (42.f + Kick * 0.5f) * W);
-            RotateBoneCS(TEXT("upperarm_l"), FVector::UnitZ(), -28.f * W);
-            RotateBoneCS(TEXT("lowerarm_l"), FVector::UnitZ(), -24.f * W);
-            break;
+            switch (GripStyle)
+            {
+            case EArenaGripStyle::OneHanded:
+                // Tactical two-hand pistol hold centered in front of chest.
+                TargetR = ShR + AimFwd * (32.0 - KickBack) - AimUp * 14.0 + AimRight * -10.0;
+                TargetL = TargetR - AimRight * 4.5 - AimUp * 2.5 - AimFwd * 2.0;
+                break;
+
+            case EArenaGripStyle::PairedDual:
+                TargetR = ShR + AimFwd * (30.0 - KickBack) - AimUp * 16.0 + AimRight * 2.0;
+                TargetL = ShL + AimFwd * (30.0 - KickBack) - AimUp * 16.0 - AimRight * 2.0;
+                break;
+
+            case EArenaGripStyle::MeleeBlade:
+                TargetR = ShR + AimFwd * (24.0 + KickBack * 2.0) - AimUp * 20.0 + AimRight * -2.0;
+                TargetL = ShL + AimFwd * 16.0 - AimUp * 24.0 - AimRight * 4.0;
+                break;
+
+            case EArenaGripStyle::HeavyLauncher:
+                TargetR = ShR + AimFwd * (20.0 - KickBack) - AimUp * 12.0 + AimRight * -2.0;
+                TargetL = TargetR + AimFwd * 18.0 - AimRight * 8.0 + AimUp * 2.0;
+                break;
+
+            case EArenaGripStyle::TwoHandedRifle:
+            default:
+                TargetR = ShR + AimFwd * (22.0 - KickBack) - AimUp * 18.0 + AimRight * -6.0;
+                TargetL = TargetR + AimFwd * 19.0 - AimRight * 5.0 + AimUp * 1.5;
+                break;
+            }
+
+            const FVector PoleR = (AimRight * 0.55 - AimFwd * 0.25 - AimUp * 0.90).GetSafeNormal();
+            const FVector PoleL = (-AimRight * 0.55 - AimFwd * 0.25 - AimUp * 0.90).GetSafeNormal();
+
+            SolveArmIK(TEXT("upperarm_r"), TEXT("lowerarm_r"), TEXT("hand_r"), TargetR, PoleR, &DesiredHandR, W);
+            if (bUseLeftSupport)
+            {
+                SolveArmIK(TEXT("upperarm_l"), TEXT("lowerarm_l"), TEXT("hand_l"), TargetL, PoleL, nullptr, W);
+            }
         }
     }
 
     FCSPose<FCompactPose>::ConvertComponentPosesToLocalPoses(MoveTemp(CSPose), Output.Pose);
+
+    // Curl right-hand (and supporting left-hand) fingers in local bone space around the grip
+    // so third-person hands visibly close around every weapon instead of staying flat/splayed.
+    if (GripBlendAlpha > 0.01f && GripStyle != EArenaGripStyle::None)
+    {
+        const float W = GripBlendAlpha;
+        auto CurlLocal = [&](FName BoneName, const FVector& Axis, float Degrees) {
+            const FCompactPoseBoneIndex Idx = FindIdx(BoneName);
+            if (!Idx.IsValid()) return;
+            FTransform& Local = Output.Pose[Idx];
+            const FQuat Delta(Axis, FMath::DegreesToRadians(Degrees * W));
+            Local.SetRotation((Local.GetRotation() * Delta).GetNormalized());
+        };
+
+        const bool bFist = (GripStyle == EArenaGripStyle::MeleeBlade);
+        const float IdxCurl = bFist ? 48.f : 22.f;
+        CurlLocal(TEXT("index_01_r"),  FVector::UnitZ(), IdxCurl);
+        CurlLocal(TEXT("index_02_r"),  FVector::UnitZ(), bFist ? 58.f : 36.f);
+        CurlLocal(TEXT("index_03_r"),  FVector::UnitZ(), bFist ? 42.f : 26.f);
+
+        for (const TCHAR* Finger : { TEXT("middle"), TEXT("ring"), TEXT("pinky") })
+        {
+            CurlLocal(FName(*FString::Printf(TEXT("%s_01_r"), Finger)), FVector::UnitZ(), 52.f);
+            CurlLocal(FName(*FString::Printf(TEXT("%s_02_r"), Finger)), FVector::UnitZ(), 62.f);
+            CurlLocal(FName(*FString::Printf(TEXT("%s_03_r"), Finger)), FVector::UnitZ(), 42.f);
+        }
+        CurlLocal(TEXT("thumb_01_r"), FVector::UnitY(), -24.f);
+        CurlLocal(TEXT("thumb_02_r"), FVector::UnitZ(), 32.f);
+
+        // Gentle support cradle curl on left hand for rifles/launchers/pistols.
+        for (const TCHAR* Finger : { TEXT("index"), TEXT("middle"), TEXT("ring"), TEXT("pinky") })
+        {
+            CurlLocal(FName(*FString::Printf(TEXT("%s_01_l"), Finger)), FVector::UnitZ(), 34.f);
+            CurlLocal(FName(*FString::Printf(TEXT("%s_02_l"), Finger)), FVector::UnitZ(), 42.f);
+        }
+    }
 }
 
 void FArenaLocomotionAnimProxy::ApplyFacialHeadMotion(FPoseContext& Output) const
@@ -471,9 +603,19 @@ void UArenaLocomotionAnimInstance::NativeUpdateAnimation(float DeltaSeconds)
     Super::NativeUpdateAnimation(DeltaSeconds);
     if (Proxy.bFacialEnabled)
     {
-        if (USkeletalMeshComponent* SkelComp = GetSkelMeshComponent())
+        const bool bChanged =
+            LastAppliedStyle != Proxy.AppearanceStyle ||
+            !FMath::IsNearlyEqual(LastAppliedBlink, Proxy.Facial.BlinkAlpha, 0.004f) ||
+            !FMath::IsNearlyEqual(LastAppliedTension, Proxy.Facial.BrowTension, 0.01f);
+        if (bChanged)
         {
-            ArenaFacialMotion::ApplyMaterials(SkelComp, Proxy.Facial, Proxy.AppearanceStyle);
+            if (USkeletalMeshComponent* SkelComp = GetSkelMeshComponent())
+            {
+                ArenaFacialMotion::ApplyMaterials(SkelComp, Proxy.Facial, Proxy.AppearanceStyle);
+                LastAppliedBlink = Proxy.Facial.BlinkAlpha;
+                LastAppliedTension = Proxy.Facial.BrowTension;
+                LastAppliedStyle = Proxy.AppearanceStyle;
+            }
         }
     }
 }

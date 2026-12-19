@@ -4,6 +4,7 @@
 #include "ArenaCatalog.h"
 
 class UPoseableMeshComponent;
+class UStaticMesh;
 
 // Weapon handling posture classes spanning all 36 ModArena catalog forms.
 enum class EArenaGripStyle : uint8
@@ -30,6 +31,9 @@ struct FArenaHeldGripAnchor
 struct FArenaGripInputs
 {
     EArenaGripStyle Style = EArenaGripStyle::TwoHandedRifle;
+    // Weapon-specific root translation (in SK_Glove_R component space) that seats the
+    // glove's palm and trigger finger directly onto the equipped mesh's pistol grip.
+    FVector RootOffset = FVector::ZeroVector;
     float Flash = 0.f;
     float Reveal = 1.f;
     float Run = 0.f;
@@ -46,6 +50,7 @@ struct FArenaGripBoneCache
 
     TArray<FTransform> FullRefLocal;
     TArray<int32> FullParentIdx;
+    int32 RootBoneIdx = INDEX_NONE;
     int32 SkeletonIndices[BoneCount] = {};
     FTransform RefCS[BoneCount];
     bool bValid[BoneCount] = {};
@@ -59,14 +64,25 @@ namespace ArenaGripPose
     // Classify any of the 36 weapon forms into its authored grip family.
     EArenaGripStyle Classify(ArenaCatalog::EForm Form);
 
+    // Measure (and cache) the weapon-local pistol-grip / handle centroid in cm from LOD0 geometry.
+    FVector MeasureWeaponGrip(const UStaticMesh* Mesh, ArenaCatalog::EForm Form);
+
+    // Compute the SK_Glove_R root translation needed to place the glove's palm & trigger finger
+    // onto the equipped weapon's pistol grip while staying safely clear of the aiming reticle.
+    FVector FirstPersonGloveOffset(const UStaticMesh* Mesh, ArenaCatalog::EForm Form);
+
+    // Canonical weapon-in-hand_r local rotation and palm center shared between MakeHeldCore
+    // and UArenaLocomotionAnimInstance's 2-bone arm IK solver on SK_Mannequin / SK_Rook.
+    FQuat WeaponInHandRotation(EArenaGripStyle Style);
+    FVector HandPalmLocalOffset();
+
     // Return authored third-person hand_r grip anchor refinement for a weapon form.
     FArenaHeldGripAnchor HeldAnchor(ArenaCatalog::EForm Form);
 
     // Team-tinted cuff signal color for SK_Glove_R's Signal material slot.
     FLinearColor TeamSignalColor(int32 Team, const FLinearColor& WeaponLight);
 
-    // Compute and apply non-accumulating component-space poses to all 17 articulated
-    // bones (cuff, hand, index/middle/ring/pinky/thumb) on SK_Glove_R.
-    // Returns true if bone transforms were updated.
+    // Compute and apply non-accumulating component-space poses to WristRig_R and all 17
+    // articulated bones (cuff, hand, index/middle/ring/pinky/thumb) on SK_Glove_R.
     bool ApplyFirstPersonPose(UPoseableMeshComponent* Glove, const FArenaGripBoneCache& Cache, const FArenaGripInputs& Inputs);
 }

@@ -549,21 +549,29 @@ static UProceduralMeshComponent* MakeHeldCore(AArenaState* State,USkeletalMeshCo
     Part->SetOwnerNoSee(true);
     Part->SetCastShadow(true);
     Part->SetAffectDynamicIndirectLighting(false);
-    // Use the rig's own hand axis. Because the arm hangs downward from elbow to wrist,
-    // Axis points down along the forearm; flip it for weapon Up so 3P weapons stay upright.
-    const FTransform SocketFrame=Rig->GetSocketTransform(Socket);
-    const FVector Axis=SocketFrame.InverseTransformVectorNoScale(
-        SocketFrame.GetLocation()-Rig->GetSocketLocation(Rig->GetParentBone(Socket))).GetSafeNormal();
-    const FVector Down=Axis.IsNearlyZero()?-FVector::UpVector:Axis;
-    const FVector Up=-Down;
-    const FVector Forward=SocketFrame.InverseTransformVectorNoScale(Rig->GetRightVector());
-    const FArenaHeldGripAnchor Anchor=ArenaGripPose::HeldAnchor(Form);
-    const double Reach=Mesh?FMath::Clamp(Mesh->GetBounds().BoxExtent.Z*0.65+4.,7.,15.):14.;
-    const FQuat BaseRot=FRotationMatrix::MakeFromZX(Up,Forward).ToQuat();
-    const FQuat FinalRot=(BaseRot*Anchor.LocalRotation.Quaternion()).GetNormalized();
-    const FVector BaseLoc=Down*(Reach+(Socket==Hand?0.:22.));
-    Part->SetRelativeLocationAndRotation(BaseLoc+BaseRot.RotateVector(Anchor.LocalOffset),FinalRot);
-    Part->SetRelativeScale3D(FVector(Mesh?1.25:1.65));
+    // Place the weapon's measured pistol grip directly inside SK_Mannequin's closed hand_r palm
+    // using the canonical hand_r <-> weapon basis shared with UArenaLocomotionAnimInstance's 2-bone IK.
+    const double HeldScale=Mesh?1.25:1.65;
+    if(Socket==Hand && Mesh){
+        const EArenaGripStyle GripStyle=ArenaGripPose::Classify(Form);
+        const FArenaHeldGripAnchor Anchor=ArenaGripPose::HeldAnchor(Form);
+        const FQuat WeaponRot=(ArenaGripPose::WeaponInHandRotation(GripStyle)*Anchor.LocalRotation.Quaternion()).GetNormalized();
+        const FVector GripLocal=ArenaGripPose::MeasureWeaponGrip(Mesh,Form);
+        const FVector PalmInHand=ArenaGripPose::HandPalmLocalOffset();
+        const FVector FinalLoc=PalmInHand-WeaponRot.RotateVector((GripLocal-Anchor.LocalOffset)*HeldScale);
+        Part->SetRelativeLocationAndRotation(FinalLoc,WeaponRot);
+    }else{
+        const FTransform SocketFrame=Rig->GetSocketTransform(Socket);
+        const FVector Axis=SocketFrame.InverseTransformVectorNoScale(
+            SocketFrame.GetLocation()-Rig->GetSocketLocation(Rig->GetParentBone(Socket))).GetSafeNormal();
+        const FVector Down=Axis.IsNearlyZero()?-FVector::UpVector:Axis;
+        const FVector Up=-Down;
+        const FVector Forward=SocketFrame.InverseTransformVectorNoScale(Rig->GetRightVector());
+        const double Reach=Mesh?FMath::Clamp(Mesh->GetBounds().BoxExtent.Z*0.65+4.,7.,15.):14.;
+        Part->SetRelativeLocationAndRotation(Down*(Reach+(Socket==Hand?0.:22.)),
+            FRotationMatrix::MakeFromZX(Up,Forward).ToQuat());
+    }
+    Part->SetRelativeScale3D(FVector(HeldScale));
     FShape Piece;
     if(Mesh && !Muzzle(Form).IsZero()) Piece.Barrel(Form,Muzzle(Form));
     else{
@@ -586,6 +594,11 @@ static UProceduralMeshComponent* MakeHeldCore(AArenaState* State,USkeletalMeshCo
 UProceduralMeshComponent* AttachArenaCore(AArenaState* State,USkeletalMeshComponent* Rig,uint8 Slot,int32 Kit)
 {
     return MakeHeldCore(State,Rig,ArenaCatalog::View(State,Slot,Kit));
+}
+
+UProceduralMeshComponent* AttachArenaCoreRow(AArenaState* State,USkeletalMeshComponent* Rig,const ArenaCatalog::FRow& Entry)
+{
+    return MakeHeldCore(State,Rig,Entry);
 }
 
 void DestroyArenaCore(UProceduralMeshComponent* Part)
@@ -614,10 +627,10 @@ struct FArenaViewModel
 
     void UpdateGrip(float Flash,bool Stable,bool Reduced)
     {
-        UpdateGrip(Flash,1.f,0.f,0.f,0.f,Stable,Reduced,-1);
+        UpdateGrip(Flash,1.f,0.f,0.f,0.f,Stable,Reduced,-1,false);
     }
 
-    void UpdateGrip(float Flash,float Reveal,float Run,float Stride,float Air,bool Stable,bool Reduced,int32 Team)
+    void UpdateGrip(float Flash,float Reveal,float Run,float Stride,float Air,bool Stable,bool Reduced,int32 Team,bool bAlignToWeapon=true)
     {
         if(!Grip.IsValid() || !Grip->GetSkinnedAsset()) return;
         if(!GripBones.bInitialized) GripBones.InitializeFromMesh(Grip.Get());
@@ -630,6 +643,9 @@ struct FArenaViewModel
         }
         FArenaGripInputs Inputs;
         Inputs.Style=ArenaGripPose::Classify(Form);
+        Inputs.RootOffset=(bAlignToWeapon && Collector.IsValid() && Collector->GetStaticMesh())
+            ? ArenaGripPose::FirstPersonGloveOffset(Collector->GetStaticMesh(),Form)
+            : FVector::ZeroVector;
         Inputs.Flash=Flash;
         Inputs.Reveal=Reveal;
         Inputs.Run=Run;
@@ -637,8 +653,8 @@ struct FArenaViewModel
         Inputs.Air=Air;
         Inputs.bStable=Stable;
         Inputs.bReduced=Reduced;
-        const float Stamp=Stable?(float(Inputs.Style)*100.f)
-            :(float(Inputs.Style)*100.f+Flash*37.f+Reveal*13.f+Run*7.f+Stride*3.f+Air*5.f+(Reduced?0.5f:0.f));
+        const float Stamp=Stable?(float(Inputs.Style)*100.f+float(Inputs.RootOffset.Z)*19.f+float(Inputs.RootOffset.X)*11.f)
+            :(float(Inputs.Style)*100.f+float(Inputs.RootOffset.Z)*19.f+float(Inputs.RootOffset.X)*11.f+Flash*37.f+Reveal*13.f+Run*7.f+Stride*3.f+Air*5.f+(Reduced?0.5f:0.f));
         if(FMath::IsNearlyEqual(Stamp,LastGripStamp,1e-4f)) return;
         LastGripStamp=Stamp;
         ArenaGripPose::ApplyFirstPersonPose(Grip.Get(),GripBones,Inputs);

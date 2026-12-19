@@ -113,4 +113,7 @@ protected:
 
 private:
     FArenaLocomotionAnimProxy Proxy{this};
+    float LastAppliedBlink = -1.f;
+    float LastAppliedTension = -1.f;
+    uint32 LastAppliedStyle = 99u;
 };

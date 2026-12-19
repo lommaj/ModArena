@@ -28,38 +28,6 @@ void SArenaFrontOverlay::Construct(const FArguments& InArgs)
             SNew(SOverlay)
             .Visibility(this, &SArenaFrontOverlay::GetOverlayVisibility)
 
-            // Top quick-navigation ribbon (Slate buttons with Roboto typography & hover states)
-            + SOverlay::Slot()
-            .HAlign(HAlign_Center)
-            .VAlign(VAlign_Top)
-            .Padding(FMargin(0.f, 10.f, 0.f, 0.f))
-            [
-                SNew(SBorder)
-                .BorderImage(FCoreStyle::Get().GetBrush("WhiteBrush"))
-                .BorderBackgroundColor_Lambda([this]() { return FArenaUIPalette::Get(IsHighContrast()).Surface; })
-                .Padding(FMargin(10.f, 5.f))
-                [
-                    SNew(SHorizontalBox)
-                    + SHorizontalBox::Slot()
-                    .AutoWidth()
-                    .VAlign(VAlign_Center)
-                    .Padding(FMargin(4.f, 0.f, 14.f, 0.f))
-                    [
-                        SNew(STextBlock)
-                        .Text(FText::FromString(TEXT("MODARENA")))
-                        .Font(FArenaUIStyle::TitleFont(15.f))
-                        .ColorAndOpacity_Lambda([this]() { return FArenaUIPalette::Get(IsHighContrast()).Accent; })
-                    ]
-                    + SHorizontalBox::Slot().AutoWidth().Padding(2.f, 0.f)[ BuildNavTab(FText::FromString(TEXT("PLAY")), 0) ]
-                    + SHorizontalBox::Slot().AutoWidth().Padding(2.f, 0.f)[ BuildNavTab(FText::FromString(TEXT("MODS")), 6) ]
-                    + SHorizontalBox::Slot().AutoWidth().Padding(2.f, 0.f)[ BuildNavTab(FText::FromString(TEXT("HOST")), 4) ]
-                    + SHorizontalBox::Slot().AutoWidth().Padding(2.f, 0.f)[ BuildNavTab(FText::FromString(TEXT("JOIN")), 5) ]
-                    + SHorizontalBox::Slot().AutoWidth().Padding(2.f, 0.f)[ BuildNavTab(FText::FromString(TEXT("SETTINGS")), 1) ]
-                    + SHorizontalBox::Slot().AutoWidth().Padding(2.f, 0.f)[ BuildNavTab(FText::FromString(TEXT("CONTROLS")), 10) ]
-                    + SHorizontalBox::Slot().AutoWidth().Padding(2.f, 0.f)[ BuildNavTab(FText::FromString(TEXT("PROFILE")), 7) ]
-                ]
-            ]
-
             // Real Slate SEditableTextBox modal for Join Server addresses & Mod GitHub URLs
             + SOverlay::Slot()
             .HAlign(HAlign_Center)
@@ -178,7 +146,9 @@ bool SArenaFrontOverlay::IsHighContrast() const
 
 EVisibility SArenaFrontOverlay::GetOverlayVisibility() const
 {
-    return IsOverlayActive() ? EVisibility::SelfHitTestInvisible : EVisibility::Collapsed;
+    return (IsOverlayActive() && Runner.IsValid() && Runner->bTypingFrontText)
+        ? EVisibility::Visible
+        : EVisibility::Collapsed;
 }
 
 EVisibility SArenaFrontOverlay::GetTextModalVisibility() const
@@ -218,46 +188,6 @@ FText SArenaFrontOverlay::GetModalHint() const
         return FText::FromString(TEXT("Paste a GitHub repository URL or release manifest link. Press Enter to verify."));
     }
     return FText::FromString(TEXT("Supports IPv4:Port, hostname:Port, or [IPv6]:Port. Press Enter to apply or Esc to cancel."));
-}
-
-TSharedRef<SWidget> SArenaFrontOverlay::BuildNavTab(const FText& Label, int32 TargetPage)
-{
-    return SNew(SButton)
-        .ButtonStyle(&FCoreStyle::Get().GetWidgetStyle<FButtonStyle>("NoBorder"))
-        .ContentPadding(FMargin(10.f, 4.f))
-        .OnClicked(this, &SArenaFrontOverlay::OnTabClicked, TargetPage)
-        [
-            SNew(SBorder)
-            .BorderImage(FCoreStyle::Get().GetBrush("WhiteBrush"))
-            .BorderBackgroundColor_Lambda([this, TargetPage]()
-            {
-                const auto& Pal = FArenaUIPalette::Get(IsHighContrast());
-                const bool bActive = Runner.IsValid() && Runner->FrontPage == TargetPage;
-                return bActive ? Pal.SurfaceSelected : Pal.SurfaceHover;
-            })
-            .Padding(FMargin(8.f, 3.f))
-            [
-                SNew(STextBlock)
-                .Text(Label)
-                .Font(FArenaUIStyle::HeadingFont(13.f))
-                .ColorAndOpacity_Lambda([this, TargetPage]()
-                {
-                    const auto& Pal = FArenaUIPalette::Get(IsHighContrast());
-                    const bool bActive = Runner.IsValid() && Runner->FrontPage == TargetPage;
-                    return bActive ? Pal.Accent : Pal.TextPrimary;
-                })
-            ]
-        ];
-}
-
-FReply SArenaFrontOverlay::OnTabClicked(int32 TargetPage)
-{
-    if (Runner.IsValid())
-    {
-        Runner->OpenFrontPage(TargetPage);
-        return FReply::Handled();
-    }
-    return FReply::Unhandled();
 }
 
 void SArenaFrontOverlay::OnTextChanged(const FText& NewText)

@@ -464,11 +464,19 @@ void AArenaMode::SimulateBots(float Dt)
             double Dist=FVector::DistSquared(Pos,P->GetActorLocation());
             if(Dist<Best){Target=P; Best=Dist;}
         }
-        if(!Target){S.Aim.Lose(); continue;}
         // Steer samples visibility only on a think tick. An old sighting is
         // never a grant to track a newly selected opponent through a wall.
+        // Keep bots patrolling, collecting pickups, and animating even while
+        // the local player is dead/respawning or spawn-protected.
         const bool Scanned=S.Think<=Dt;
         const bool Visible=Steer(i,Target,Dt);
+        if(!Target){
+            S.Aim.Lose();
+            const FVector PatrolDir=Guides[i]?(S.Goal-Pos):FVector::ForwardVector;
+            const FRotator PatrolLook=PatrolDir.SizeSquared2D()>4.?PatrolDir.Rotation():FRotator(0,Rig->Body->GetComponentRotation().Yaw+90,0);
+            Rig->Body->SetWorldLocationAndRotation(Pos,FRotator(0,PatrolLook.Yaw-90,0));
+            continue;
+        }
         const FVector Player=Target->GetActorLocation();
         FVector Dir=Player-Pos;
         const FVector Hand=Pos+FVector(0,0,120);

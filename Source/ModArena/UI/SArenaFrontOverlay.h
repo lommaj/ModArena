@@ -7,10 +7,9 @@ class AArenaRunner;
 class SEditableTextBox;
 
 /**
- * Interactive Slate overlay mounted on UGameViewportClient during live gameplay.
- * Provides DPI-scaled top navigation chrome, real SEditableTextBox entry for
- * Join server addresses and Mod URLs, smooth hover/focus states, and Standard/
- * High-Contrast typography using Roboto & DroidSansMono.
+ * Interactive Slate modal overlay mounted on UGameViewportClient during live gameplay.
+ * Provides DPI-scaled real SEditableTextBox entry for Join server addresses and Mod URLs
+ * without duplicating the front-end navigation chrome rendered by AArenaHUD.
  */
 class MODARENA_API SArenaFrontOverlay : public SCompoundWidget
 {
@@ -37,8 +36,6 @@ private:
     FText GetModalTitle() const;
     FText GetModalHint() const;
 
-    TSharedRef<SWidget> BuildNavTab(const FText& Label, int32 TargetPage);
-    FReply OnTabClicked(int32 TargetPage);
     void OnTextChanged(const FText& NewText);
     void OnTextCommitted(const FText& NewText, ETextCommit::Type CommitType);
     FReply OnCommitClicked();

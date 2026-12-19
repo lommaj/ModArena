@@ -158,5 +158,7 @@ private:
 
 // Uses the same ring and crystal profiles as the player's camera model.
 UProceduralMeshComponent* CreateArenaCore(AArenaState* State,uint8 Slot);
+namespace ArenaCatalog { struct FRow; }
 UProceduralMeshComponent* AttachArenaCore(AArenaState* State,USkeletalMeshComponent* Rig,uint8 Slot,int32 Kit);
+UProceduralMeshComponent* AttachArenaCoreRow(AArenaState* State,USkeletalMeshComponent* Rig,const ArenaCatalog::FRow& Entry);
 void DestroyArenaCore(UProceduralMeshComponent* Part);

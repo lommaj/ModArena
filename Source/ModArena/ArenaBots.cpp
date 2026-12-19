@@ -112,16 +112,20 @@ bool AArenaMode::Steer(int32 Index,AArenaRunner* Target,float Dt)
     auto& S=Stats[Index];
     ACharacter* G=Guides[Index];
     const auto P=G?G->GetActorLocation():Bots[Index]->Origin+FVector(0,0,90);
-    const FVector Player=Target->GetActorLocation();
+    const FVector Player=Target?Target->GetActorLocation():P;
     S.Escape-=Dt;
     S.Retry-=Dt;
     if((S.Think-=Dt)<=0){
         S.Think=bHard?.08f:.12f;
-        FCollisionQueryParams Q;
-        for(auto& Rig:Bots) Q.AddIgnoredActor(Rig);
-        FHitResult H;
         const bool HadSight=S.Sees;
-        S.Sees=!GetWorld()->LineTraceSingleByChannel(H,P+FVector(0,0,30),Player,ECC_Visibility,Q) || H.GetActor()==Target;
+        if(Target){
+            FCollisionQueryParams Q;
+            for(auto& Rig:Bots) Q.AddIgnoredActor(Rig);
+            FHitResult H;
+            S.Sees=!GetWorld()->LineTraceSingleByChannel(H,P+FVector(0,0,30),Player,ECC_Visibility,Q) || H.GetActor()==Target;
+        }else{
+            S.Sees=false;
+        }
         if(!G) return S.Sees;
         const bool Duel=UseDuelAI();
         if(Duel){
@@ -139,7 +143,7 @@ bool AArenaMode::Steer(int32 Index,AArenaRunner* Target,float Dt)
                 S.Intent=EIntent::Recover;
                 S.Goal=HealthItem->GetComponentLocation();
                 if((S.Unreachable+=S.Think)>5.f){S.Unreachable=0;S.Retry=5;}
-            }else if(Duel && S.Sees){
+            }else if(Duel && S.Sees && Target){
                 // Vary spacing and briefly plant before reversing. Pursuit is
                 // based on the opponent's current velocity and visible pose.
                 S.Intent=EIntent::Pursue;
@@ -182,10 +186,10 @@ bool AArenaMode::Steer(int32 Index,AArenaRunner* Target,float Dt)
             }else if(Duel && S.Lost>0 && FVector::Dist2D(P,S.LastSeen)>115){
                 S.Intent=EIntent::Pursue;
                 S.Goal=S.LastSeen;
-            }else if(S.Sees && FVector::Dist2D(Player,P)>530 && S.HP>=60){
+            }else if(Target && S.Sees && FVector::Dist2D(Player,P)>530 && S.HP>=60){
                 S.Intent=EIntent::Pursue;
                 S.Goal=Player;
-            }else if(S.Sees && S.HP>=60){
+            }else if(Target && S.Sees && S.HP>=60){
                 // Stay in the encounter instead of abruptly switching to a
                 // distant patrol point whenever the player comes close.
                 S.Intent=EIntent::Pursue;
@@ -210,7 +214,7 @@ bool AArenaMode::Steer(int32 Index,AArenaRunner* Target,float Dt)
         ++S.Pickups; ++BotPickups;
     }
     if(UseDuelAI() && GetNetMode()!=NM_DedicatedServer){
-        const FVector Facing=(S.Sees?Player:S.Goal)-P;
+        const FVector Facing=((Target && S.Sees)?Player:S.Goal)-P;
         ArenaBotMotion::Update(Bots[Index]->Body,G->GetVelocity(),Facing);
     }
     FVector Steering=S.Goal;
