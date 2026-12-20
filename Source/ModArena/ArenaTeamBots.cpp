@@ -127,7 +127,8 @@ bool ActiveBenchmark(const AArenaMode& Mode)
 bool Hosted(const AArenaMode& Mode)
 {
     const auto* State=Mode.Match.Get();
-    return State && Mode.GetNetMode()==NM_ListenServer && Mode.GetClass()==AArenaMode::StaticClass() &&
+    return State && (Mode.GetNetMode()==NM_ListenServer || Mode.GetNetMode()==NM_DedicatedServer) &&
+        Mode.GetClass()==AArenaMode::StaticClass() &&
         State->bFromLobby && !State->FreeRun && !State->bHumansOnly &&
         (State->Playlist=="TDM" || State->CaptureGame());
 }
@@ -137,7 +138,8 @@ bool HostedDeathmatch(const AArenaMode& Mode)
     // Also true before ready-up. The host reserves seats and the client
     // chooses its presentation before a single rival has spawned.
     const auto* S=Mode.Match.Get();
-    return S && Mode.HasAuthority() && Mode.GetNetMode()==NM_ListenServer &&
+    return S && Mode.HasAuthority() &&
+        (Mode.GetNetMode()==NM_ListenServer || Mode.GetNetMode()==NM_DedicatedServer) &&
         Mode.GetClass()==AArenaMode::StaticClass() && S->bFromLobby && !S->FreeRun &&
         !S->bHumansOnly && S->Playlist=="DM" && S->Rules.Title!="SURGE";
 }

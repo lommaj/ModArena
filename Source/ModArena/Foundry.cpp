@@ -203,8 +203,8 @@ void AArenaMode::BeginPlay()
     const FString Front=UGameplayStatics::ParseOption(OptionsString,TEXT("Front"));
     Match->bHumansOnly=(GetNetMode()==NM_DedicatedServer || GetNetMode()==NM_ListenServer) &&
         FParse::Param(FCommandLine::Get(),TEXT("HumansOnly"));
-    if(GetNetMode()==NM_ListenServer && Front=="Room")
-        Match->BotSlots=FMath::Clamp(UGameplayStatics::GetIntOption(OptionsString,TEXT("BotSlots"),4),0,4);
+    if((GetNetMode()==NM_ListenServer || GetNetMode()==NM_DedicatedServer) && Front=="Room")
+        Match->BotSlots=FMath::Clamp(UGameplayStatics::GetIntOption(OptionsString,TEXT("BotSlots"),GetNetMode()==NM_ListenServer?4:0),0,4);
     if(Match->bHumansOnly) Match->BotSlots=0;
     const bool Setup=Front=="Setup" && GetNetMode()==NM_Standalone;
     Match->bLobbyOpen=Setup || (Front=="Room" && (GetNetMode()==NM_ListenServer || GetNetMode()==NM_DedicatedServer));

@@ -21,7 +21,7 @@ bool AArenaMode::ReloadDedicatedRoom()
 {
     if(GetNetMode()!=NM_DedicatedServer || !Match || !Match->bFromLobby) return false;
     FString Next=TEXT("/Engine/Maps/Entry?game=")+GetClass()->GetPathName()+TEXT("?Front=Room");
-    for(const TCHAR* Key:{TEXT("Arena"),TEXT("Mode"),TEXT("Profile"),TEXT("Target"),TEXT("TimeLimit"),TEXT("Switches")}){
+    for(const TCHAR* Key:{TEXT("Arena"),TEXT("Mode"),TEXT("Profile"),TEXT("Target"),TEXT("TimeLimit"),TEXT("Switches"),TEXT("BotSlots")}){
         const auto Value=UGameplayStatics::ParseOption(OptionsString,Key);
         if(!Value.IsEmpty()) Next+=FString::Printf(TEXT("?%s=%s"),Key,*Value);
     }
@@ -54,8 +54,10 @@ void AArenaMode::TickDedicatedLobby(float Dt)
         ++Present;
         if(Card->bLobbyReady) ++Ready;
     }
-    // A returning head count does not identify the previous voters.
-    const bool Enough=Present>=2 && Present==Players.Num() && Ready==Present;
+    // Allow 1 human to ready up immediately when bot backfill is enabled (BOT_SLOTS > 0).
+    // Pure PvP dedicated rooms (-HumansOnly) require at least 2 ready humans.
+    const int32 MinHumans=(!Match->bHumansOnly && Match->BotSlots>0)?1:2;
+    const bool Enough=Present>=MinHumans && Ready==Present;
     if(!Match->bLobbyOpen){
         if(Enough) return;
         // Losing a ready player or gaining a late voter cancels the countdown.
@@ -70,7 +72,9 @@ void AArenaMode::TickDedicatedLobby(float Dt)
         UE_LOG(LogTemp,Display,TEXT("ROOM dedicated countdown canceled players=%d ready=%d"),Present,Ready);
     }
     if(!Enough){
-        const FString Notice=FString::Printf(TEXT("Ready players %d / %d. At least two players required."),Ready,Present);
+        const FString Notice=MinHumans<=1
+            ? FString::Printf(TEXT("Ready players %d / %d. Press Ready Up to start with %d bots."),Ready,Present,Match->BotSlots)
+            : FString::Printf(TEXT("Ready players %d / %d. At least two players required."),Ready,Present);
         if(Match->Notice!=Notice){ Match->Notice=Notice; Match->ForceNetUpdate(); }
         return;
     }

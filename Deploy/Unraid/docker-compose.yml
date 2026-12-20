@@ -1,0 +1,43 @@
+services:
+  modarena-server:
+    # Load directly on Unraid from the latest GitHub Release first:
+    #   curl -fL https://github.com/lommaj/ModArena/releases/latest/download/modarena-server-linux-amd64.tar.gz | docker load
+    image: modarena-server:1.2.0
+    container_name: modarena-server
+    restart: unless-stopped
+    ports:
+      # Forward 7777/udp on your router to your Unraid IP for public internet play,
+      # OR expose via Tailscale with zero router port-forwarding.
+      - "7777:7777/udp"
+    environment:
+      PORT: "7777"
+      # Modes: DM, TDM, CTF, INSTAGIB, FREEZE, INSTAFREEZE, INSTAFREEZECTF,
+      #        SALTRUN, SURGE, RELAY, CIRCUIT
+      MODE: "DM"
+      # Maps: Orbital, PumpHouse, Spillway, Foundry (DM/TDM/Instagib/Freeze/Circuit)
+      #       Sunlock, Cableworks (CTF/Relay/InstaFreezeCTF)
+      ARENA: "Orbital"
+      PROFILE: "Foundry"
+      # Switches bitmask: 1=LowGrav, 2=DoubleJump, 4=RocketJump, 8=Penetration, 16=OffhandGrapple
+      SWITCHES: "16"
+      # 0 = pure humans-only PvP (2+ required); 1..4 = backfill bots (1 human can ready up right away)
+      BOT_SLOTS: "4"
+      SLOTS: "8"
+      GOAL: "15"
+      TIME_LIMIT: "600"
+      # Emits structured JSONL match telemetry to /opt/modarena/ModArena/Saved/Stats/*.jsonl
+      ENABLE_STATS: "1"
+      # Matches official ModArena v1.2.0 Windows Shipping client (UE 5.9 CL 61469031)
+      NETWORK_VERSION: "61469031"
+    volumes:
+      # Unraid appdata mount — persists Logs/ and Stats/*.jsonl for any future telemetry collector sidecar.
+      # Make sure UID 19001 owns this directory: mkdir -p /mnt/user/appdata/modarena-server && chown -R 19001:19001 /mnt/user/appdata/modarena-server
+      - /mnt/user/appdata/modarena-server:/opt/modarena/ModArena/Saved
+    stop_signal: SIGINT
+    stop_grace_period: 15s
+
+  # Future optional telemetry collector sidecar can mount the same appdata volume read-only:
+  # telemetry-shipper:
+  #   image: timberio/vector:latest-alpine
+  #   volumes:
+  #     - /mnt/user/appdata/modarena-server/Stats:/var/log/modarena:ro
