@@ -143,7 +143,7 @@ constexpr const TCHAR* Names[]={TEXT("Deathmatch"),TEXT("Team Deathmatch"),TEXT(
     TEXT("Freeze Tag"),TEXT("InstaFreeze"),TEXT("Modern Strike"),TEXT("Surge"),TEXT("Squad Fortress"),TEXT("Unreal Shooter"),TEXT("InstaFreeze CTF")};
 constexpr int32 FirstMod=3;
 constexpr int32 BundledCount=UE_ARRAY_COUNT(Names)-FirstMod;
-constexpr const TCHAR* Layouts[]={TEXT("Pump House"),TEXT("Spillway"),TEXT("Foundry"),TEXT("Sunlock"),TEXT("Cableworks")};
+constexpr const TCHAR* Layouts[]={TEXT("Pump House"),TEXT("Spillway"),TEXT("Foundry"),TEXT("Sunlock"),TEXT("Cableworks"),TEXT("Orbital (Space)")};
 constexpr const TCHAR* Goals[]={TEXT("Playlist default"),TEXT("1"),TEXT("3"),TEXT("5"),TEXT("10"),TEXT("20"),TEXT("30")};
 constexpr const TCHAR* Times[]={TEXT("1 min"),TEXT("5 min"),TEXT("10 min"),TEXT("15 min"),TEXT("20 min"),TEXT("No limit")};
 constexpr const TCHAR* Info[]={
@@ -459,7 +459,8 @@ FString Community(const AArenaRunner* H)
 // Preview and launch must agree. Browsing never edits the active setup.
 static int MapForMode(int M,int Previous)
 {
-    return M==2 || M==8 || M==10?3:FMath::Min(2,Previous);
+    if(M==2 || M==8 || M==10) return 3;
+    return Previous==5?5:FMath::Min(2,Previous);
 }
 static FString MapLabel(int Index)
 {
@@ -943,7 +944,12 @@ void AArenaRunner::FrontAction(int Row,int Direction)
         break;
     case Arena: case RoomMap:
         if(ChoiceMode==2 || ChoiceMode==8 || ChoiceMode==10) ChoiceMap=ChoiceMap==3?4:3;
-        else ChoiceMap=(ChoiceMap+Direction+3)%3;
+        else {
+            static constexpr int32 StandardMaps[]={0,1,2,5};
+            int32 Idx=0;
+            for(int32 K=0;K<4;++K) if(StandardMaps[K]==ChoiceMap){ Idx=K; break; }
+            ChoiceMap=StandardMaps[(Idx+4+(Direction<0?-1:1))%4];
+        }
         break;
     case Profile: ChoiceRules=G->LobbyProfile.IsEmpty()?1-ChoiceRules:0; G->LobbyProfile.Reset(); break;
     case Score:{
@@ -1529,7 +1535,7 @@ void AArenaHUD::DrawLobby(AArenaRunner* H,const AArenaState* S)
             FString::Printf(TEXT("%s    /    %d %s    /    %s"),*S->Rules.Title,S->Rules.Goal,*Unit,*Time);
     }
     const FString Location=Active?S->Layout:ModeIndex==6?FString(TEXT("Saltworks")):ModeIndex==7?FString(TEXT("Conduit")):
-        ModeIndex==8 && MapIndex<3?FString(TEXT("Sunlock")):FString(Layouts[ModeIndex==9?FMath::Min(2,MapIndex):MapIndex]);
+        ModeIndex==8 && MapIndex<3?FString(TEXT("Sunlock")):FString(Layouts[FMath::Clamp(MapIndex,0,int32(UE_ARRAY_COUNT(Layouts))-1)]);
     if(H->FrontPage==4){
         TArray<ArenaRoomLayout::FSeat,TInlineAllocator<8>> Seats;
         for(const auto& P:S->PlayerArray){

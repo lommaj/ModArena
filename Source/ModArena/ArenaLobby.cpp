@@ -21,7 +21,7 @@ static FString RuleDigest(const FString& Profile)
 
 constexpr int Scores[]={0,1,3,5,10,20,30};
 constexpr int Minutes[]={1,5,10,15,20,0};
-constexpr const TCHAR* Arenas[]={TEXT("PumpHouse"),TEXT("Spillway"),TEXT("Foundry"),TEXT("Sunlock"),TEXT("Cableworks")};
+constexpr const TCHAR* Arenas[]={TEXT("PumpHouse"),TEXT("Spillway"),TEXT("Foundry"),TEXT("Sunlock"),TEXT("Cableworks"),TEXT("Orbital")};
 constexpr const TCHAR* Modes[]={TEXT("DM"),TEXT("TDM"),TEXT("CTF"),TEXT("INSTAGIB"),TEXT("FREEZE"),TEXT("INSTAFREEZE"),TEXT("SALTRUN")};
 }
 
@@ -103,7 +103,7 @@ FString AArenaRunner::LobbyOptions(bool Host,bool Free) const
     const auto* G=GetGameInstance<UArenaInstance>();
     using namespace ArenaRoom;
     int Mode=Free && ChoiceMode!=9?0:ChoiceMode;
-    FString Map=Mode==6?TEXT("Saltworks"):Mode==7?TEXT("Conduit"):Arenas[FMath::Clamp(ChoiceMap,0,Mode==9?2:4)];
+    FString Map=Mode==6?TEXT("Saltworks"):Mode==7?TEXT("Conduit"):Arenas[FMath::Clamp(ChoiceMap,0,Mode==9?5:5)];
     FString Profile=ChoiceRules==1 && Mode!=9?TEXT("Orbit"):TEXT("Foundry");
     if(Mode==7) Profile=TEXT("Surge");
     else if(Mode<3 && G){

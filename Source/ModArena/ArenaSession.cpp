@@ -220,7 +220,8 @@ void AArenaMode::ResetRunner(AArenaRunner* P)
     const int32 StartSlot=SoloDM?ArenaTeams::PhysicalSlot(*P):P->Slot;
     const int32 Side=Match->TeamGame() && P->Scorecard()?FMath::Clamp(P->Scorecard()->Team,0,1):StartSlot%2;
     if(Side) Home=Match->Layout=="PumpHouse"?FVector(1970,0,92):
-        Match->Layout=="Spillway"?FVector(2040,0,92):FVector(1060,0,92);
+        Match->Layout=="Spillway"?FVector(2040,0,92):
+        Match->Layout=="Orbital"?FVector(500,520,92):FVector(1060,0,92);
     int32 StartIndex=StartSlot/2;
     if(ArenaTeams::Hosted(*this)){
         // Team preferences and reconnects can put consecutive slots on the

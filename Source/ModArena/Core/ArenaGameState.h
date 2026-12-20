@@ -91,6 +91,7 @@ public:
     void BuildPumpHouse();
     void BuildSpillway();
     void BuildSaltworks();
+    void BuildOrbital();
     void LoadEnvironment();
     UStaticMeshComponent* Surface(FVector At,FVector Size,FLinearColor Tint,int32 Kind,bool Solid=true);
     UStaticMeshComponent* Boulder(FVector At,FVector Size,FRotator Rotation,FLinearColor Tint);

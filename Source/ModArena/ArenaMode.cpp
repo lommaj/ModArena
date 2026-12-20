@@ -791,7 +791,12 @@ void AArenaMode::Tick(float Dt)
         P->PadDelay-=Dt;
         for(FVector Pad:Pads){
             if(P->PadDelay<=0 && Loc.Z<Pad.Z+120 && FVector::Dist2D(Loc,Pad)<115){
-                P->LaunchCharacter({P->GetVelocity().X*.4f,FMath::Sign(Pad.Y)*480,1270},true,true);
+                FVector Launch(P->GetVelocity().X*.4f,FMath::Sign(Pad.Y)*480,1270);
+                if(Match->Layout==TEXT("Orbital") && (FMath::Abs(Pad.Y)>1000. || FMath::Abs(Pad.X)>700.)){
+                    // Outer Orbital pads arc inward and skyward directly onto the elevated Quad Spire!
+                    Launch=(-Pad).GetSafeNormal2D()*640.+FVector(0,0,1280);
+                }
+                P->LaunchCharacter(Launch,true,true);
                 P->Feedback(6);
                 Record(TEXT("movement.pad"),P);
                 P->PadDelay=.7f;

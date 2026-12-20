@@ -46,12 +46,22 @@ bool Enabled(const AArenaState* S)
            (S->GameModeClass==AArenaMode::StaticClass() || ArenaCatalog::IsCircuit(S)) && S->Rules.Title!="SURGE" &&
            S->PlaylistRules().bStandardArena &&
            (S->Layout=="Foundry" || S->Layout=="PumpHouse" || S->Layout=="Spillway" ||
-            S->Layout=="Sunlock" || S->Layout=="Cableworks");
+            S->Layout=="Sunlock" || S->Layout=="Cableworks" || S->Layout=="Orbital");
 }
 
 FVector Point(const FString& Map,int32 Index)
 {
     // 76 cm above each upper route. The health case occupies the floor below.
+    if(Map=="Orbital"){
+        if(Index==ArmorIndex) return {0,1450,276};
+        static const FVector OrbitalSpots[]={
+            {0,-420,76}, {0,420,76},
+            {-520,-520,76}, {520,520,76},
+            {-520,520,76}, {520,-520,76},
+            {0,-1450,276}, {-1150,-220,276}
+        };
+        return OrbitalSpots[FMath::Clamp(Index,0,7)];
+    }
     if(Index==ArmorIndex){
         if(Map=="PumpHouse") return {0,1390,376};
         if(Map=="Spillway") return {0,-1190,388};

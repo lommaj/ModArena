@@ -150,7 +150,7 @@ void AArenaMode::BeginPlay()
         Match->Rules.Load(TEXT("Foundry"));
     }
     const FString Layout=UGameplayStatics::ParseOption(OptionsString,TEXT("Arena"));
-    if(Layout==TEXT("PumpHouse") || Layout==TEXT("Spillway") || Layout=="Sunlock" || Layout=="Cableworks" || (Layout=="Saltworks" && GetClass()->GetName()=="SaltRunMode")) Match->Layout=Layout;
+    if(Layout==TEXT("PumpHouse") || Layout==TEXT("Spillway") || Layout=="Sunlock" || Layout=="Cableworks" || Layout==TEXT("Orbital") || (Layout=="Saltworks" && GetClass()->GetName()=="SaltRunMode")) Match->Layout=Layout;
     else if(!Layout.IsEmpty() && Layout!=TEXT("Foundry") && !(Layout=="Conduit" && Match->Rules.Title=="SURGE")){
         UE_LOG(LogTemp,Warning,TEXT("Unknown arena %s. Using Foundry."),*Layout);
         Match->Notice=TEXT("Unknown arena. Loading Foundry.");
@@ -387,6 +387,7 @@ void AArenaState::BuildGeometry()
     if((Layout=="Sunlock" || Layout=="Cableworks") && BuildFortress()){ LogBatches(); return; }
     if(Layout==TEXT("PumpHouse")){ BuildPumpHouse(); LogBatches(); return; }
     if(Layout==TEXT("Spillway")){ BuildSpillway(); LogBatches(); return; }
+    if(Layout==TEXT("Orbital")){ BuildOrbital(); LogBatches(); return; }
     const FLinearColor Iron(.075f,.092f,.12f), Steel(.24f,.28f,.32f), Dark(.022f,.032f,.047f);
     const FLinearColor Cold(.12f,.76f,1), Hot(1,.155f,.027f), White(.84f,.94f,1);
     auto Lamp=[&](FVector Pos,FLinearColor Color,float Power,float Radius,bool Shadow){
