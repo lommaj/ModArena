@@ -1,4 +1,5 @@
 #include "ArenaMode.h"
+#include "ArenaLanDiscovery.h"
 #include "UI/ArenaUIStyle.h"
 #include "ArenaInstance.h"
 #include "ArenaIdentity.h"
@@ -37,6 +38,7 @@ constexpr int BindingCount=2*BindingRows;
 // with an OS-selected adapter so that another PC on the LAN is reachable.
 static FString PendingLAN;
 static bool bPendingExternal=false;
+static TArray<FArenaLanRoom> DiscoveredLanRooms;
 static bool PrivateClient(){return FParse::Param(FCommandLine::Get(),TEXT("PrivateClient"));}
 bool ParseAddress(FString In,FString& Out,bool* OutExternal=nullptr)
 {
@@ -271,6 +273,18 @@ static TArray<FNavRegion> NavRegions(const AArenaRunner* H,const AArenaState* S)
     if(H->FrontPage==1 && (S->bLobbyOpen || H->bMenu) && !H->bFrontTravel){
         Regions.Add({784.f,592.f,566.f,92.f,9,0});
     }
+    // Waiting room host Copy Invite Address card (FrontPage==4)
+    if(H->FrontPage==4 && H->GetNetMode()==NM_ListenServer && !H->bFrontTravel){
+        Regions.Add({784.f,112.f,566.f,56.f,10,0});
+    }
+    // Discovered LAN room join cards on Multiplayer / Join (FrontPage==5)
+    if(H->FrontPage==5 && S->bLobbyOpen && !H->bFrontTravel && H->GetWorld()){
+        ArenaLanDiscovery::PollRooms(H->GetWorld()->GetTimeSeconds(),DiscoveredLanRooms);
+        const int32 ShowLan=FMath::Min(DiscoveredLanRooms.Num(),3);
+        for(int32 I=0;I<ShowLan;++I){
+            Regions.Add({784.f,578.f+I*34.f,566.f,30.f,11,I});
+        }
+    }
     // Right-side clickable Mod Catalog on FrontPage==6 when browsing normal mods
     if(H->FrontPage==6 && H->ModBrowser && CanManageMods(H) &&
        !H->ModBrowser->Busy && H->ModBrowser->PendingId.IsEmpty() && !H->ModBrowser->BrowsingFiles &&
@@ -384,6 +398,19 @@ static bool HandleNavClick(AArenaRunner* H,const AArenaState* S,float U,float V)
         }
         if(R.Kind==9){
             H->OpenFrontPage(11);
+            return true;
+        }
+        if(R.Kind==10){
+            const FString Invite=ArenaLanDiscovery::LocalInviteAddress(H->LocalPort);
+            FPlatformApplicationMisc::ClipboardCopy(*Invite);
+            H->FrontNotice=FString::Printf(TEXT("Copied LAN invite address to clipboard: %s"),*Invite);
+            return true;
+        }
+        if(R.Kind==11 && DiscoveredLanRooms.IsValidIndex(R.Arg)){
+            const FString Endpoint=DiscoveredLanRooms[R.Arg].Address;
+            H->RememberLobbySettings();
+            H->FrontNotice=TEXT("Joining LAN room ")+Endpoint+TEXT("...");
+            if(auto* PC=Cast<APlayerController>(H->GetController())) PC->ClientTravel(Endpoint,TRAVEL_Absolute);
             return true;
         }
     }
@@ -627,7 +654,7 @@ TArray<FOption> Rows(const AArenaRunner* H)
             const int32 Col=I/ColRows;
             const int32 Row=I%ColRows;
             Out.Add({GraphicsOpt+I,FArenaGraphicsSettings::OptionName(I),H->GraphicsDraft.OptionValue(I),
-                88.f+640.f*Col,196.f+44.f*Row,620.f,38.f,true});
+                88.f+640.f*Col,196.f+40.f*Row,620.f,34.f,true});
         }
         const bool Dirty=H->GraphicsDraft!=H->Graphics;
         Out.Add({ApplyGraphicsPage,TEXT("APPLY"),Dirty?TEXT("Save & apply"):TEXT("Up to date"),88,652,300,45,false});
@@ -1154,9 +1181,9 @@ void AArenaRunner::FrontAction(int Row,int Direction)
         if(A>=GraphicsOpt && A<GraphicsOpt+FArenaGraphicsSettings::OptionCount){
             GraphicsDraft.CycleOption(A-GraphicsOpt,Direction);
             const int32 OptIdx=A-GraphicsOpt;
-            if(OptIdx==9 && !FArenaGraphicsSettings::SupportsHardwareRayTracing())
+            if(OptIdx==10 && !FArenaGraphicsSettings::SupportsHardwareRayTracing())
                 FrontNotice=TEXT("Hardware Ray Tracing requires a DX12 ray-tracing capable GPU.");
-            else if(OptIdx==10 && !FArenaGraphicsSettings::SupportsPathTracing())
+            else if(OptIdx==11 && !FArenaGraphicsSettings::SupportsPathTracing())
                 FrontNotice=TEXT("Path Tracing requires DX12 Hardware Ray Tracing support.");
         }
         else if(A>=BindAction && A<BindAction+BindingCount) AwaitBinding=FArenaBindings::Actions()[A-BindAction];
@@ -1537,6 +1564,15 @@ void AArenaHUD::DrawLobby(AArenaRunner* H,const AArenaState* S)
     const FString Location=Active?S->Layout:ModeIndex==6?FString(TEXT("Saltworks")):ModeIndex==7?FString(TEXT("Conduit")):
         ModeIndex==8 && MapIndex<3?FString(TEXT("Sunlock")):FString(Layouts[FMath::Clamp(MapIndex,0,int32(UE_ARRAY_COUNT(Layouts))-1)]);
     if(H->FrontPage==4){
+        if(H->GetNetMode()==NM_ListenServer){
+            const FString Invite=ArenaLanDiscovery::LocalInviteAddress(H->LocalPort);
+            Box(784,112,566,56,Tile);
+            Box(784,112,4,56,Mint);
+            Text(TEXT("LAN INVITE  /  CLICK TO COPY"),806,129,14,310,Mint);
+            Text(Invite,806,152,20,380,White);
+            Box(1214,122,120,34,Mint);
+            Text(TEXT("COPY IP"),1242,139,15,92,Ink);
+        }
         TArray<ArenaRoomLayout::FSeat,TInlineAllocator<8>> Seats;
         for(const auto& P:S->PlayerArray){
             const auto* C=Cast<AArenaPlayer>(P.Get());
@@ -1704,6 +1740,24 @@ void AArenaHUD::DrawLobby(AArenaRunner* H,const AArenaState* S)
         Line(TEXT("Docker    /    Two players, ready up together."),0,White);
         Line(TEXT("Type an IP/hostname directly, or press Ctrl+V to paste."),1,Muted);
         Line(bPendingExternal?TEXT("External host staged. Verify the operator before joining."):TEXT("Confirm the address and UDP port before joining."),2,bPendingExternal?Gold:Muted);
+        if(GetWorld()) ArenaLanDiscovery::PollRooms(GetWorld()->GetTimeSeconds(),DiscoveredLanRooms);
+        Text(TEXT("LAN AUTO-DISCOVERY  (UDP 17869)"),786,560,15,340,Mint);
+        if(DiscoveredLanRooms.IsEmpty()){
+            Box(784,578,566,34,Tile);
+            Text(TEXT("Scanning local network for hosted ModArena rooms..."),805,595,16,520,Muted);
+        }else{
+            const int32 ShowLan=FMath::Min(DiscoveredLanRooms.Num(),3);
+            for(int32 I=0;I<ShowLan;++I){
+                const auto& Rm=DiscoveredLanRooms[I];
+                const float RY=578.f+I*34.f;
+                Box(784.f,RY,472.f,30.f,Tile);
+                Box(784.f,RY,4.f,30.f,Mint);
+                Text(FString::Printf(TEXT("%s  /  %s  (%s)"),*Rm.HostName,*Rm.Map,*Rm.Mode),800.f,RY+15.f,15.5f,340.f,White);
+                Text(FString::Printf(TEXT("%d/%d"),Rm.Players,Rm.MaxPlayers),1244.f,RY+15.f,14.5f,72.f,Muted,true);
+                Box(1260.f,RY,90.f,30.f,Mint);
+                Text(TEXT("JOIN"),1286.f,RY+15.f,15.f,60.f,Ink);
+            }
+        }
     }else if(H->FrontPage==3 || H->FrontPage==1){
         Line(FString::Printf(TEXT("%s   Move     %s   Jump     %s   Standings"),*H->MovementHint(),
             *H->Bindings.Hint(EKeys::SpaceBar),*H->Bindings.Hint(EKeys::Tab)),0,White);

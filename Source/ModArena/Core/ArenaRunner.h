@@ -82,6 +82,10 @@ public:
     AArenaPlayer* Scorecard() const { return GetPlayerState<AArenaPlayer>(); }
     UFUNCTION(Client,Reliable) void Feedback(uint8 Kind);
     UFUNCTION(Client,Unreliable) void ClientMedal(const FString& Title,const FString& Subtitle,uint8 AccentKind);
+    UFUNCTION(Server,Reliable) void ServerSendChat(const FString& Message,bool bTeamOnly);
+    bool bTypingChat=false, bChatTeamOnly=false;
+    FString ChatDraft;
+    float SmoothedFrameMs=16.67f;
     void AddCameraShake(float Amount);
     FString MedalTitle, MedalSub;
     float MedalTime=0.f;

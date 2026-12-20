@@ -5,6 +5,7 @@
 #include "ArenaLifecycle.h"
 #include "Core/ArenaPlaylistRules.h"
 #include "Core/ArenaRules.h"
+#include "ArenaLanDiscovery.h"
 #include "ArenaGameState.generated.h"
 
 UCLASS()
@@ -74,6 +75,8 @@ public:
     UFUNCTION() void OnRoomReady();
     UFUNCTION() void OnSnapshots();
     UFUNCTION(NetMulticast,Unreliable) void Impact(int32 Id,int32 Life,FName Bone,FVector_NetQuantize10 Point,FVector_NetQuantizeNormal Normal,uint32 Sequence);
+    UFUNCTION(NetMulticast,Reliable) void MulticastChat(const FString& Sender,const FString& Message,int32 SenderTeam,bool bTeamOnly);
+    TArray<FArenaChatLine> ChatLog;
     AArenaState();
     virtual void BuildGeometry();
     bool BuildFortress();

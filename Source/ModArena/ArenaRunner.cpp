@@ -1,6 +1,7 @@
 #include "Core/ArenaRunner.h"
 #include "ArenaMode.h"
 #include "ArenaAnnouncer.h"
+#include "ArenaLanDiscovery.h"
 #include "ArenaGear.h"
 #include "ArenaFacialMotion.h"
 #include "ArenaGripPose.h"
@@ -591,12 +592,21 @@ void AArenaRunner::Tick(float Dt)
     Eyes->SetFieldOfView(PlayerFov>0?PlayerFov:R.Fov);
     auto* PC=Cast<APlayerController>(GetController());
     if(!PC || !PC->IsLocalController()) return;
+    if(Dt>0.f && Dt<0.5f) SmoothedFrameMs=FMath::Lerp(SmoothedFrameMs,Dt*1000.f,0.08f);
+    for(int32 I=State->ChatLog.Num()-1;I>=0;--I){
+        State->ChatLog[I].Age+=Dt;
+        if(State->ChatLog[I].Age>11.f) State->ChatLog.RemoveAt(I);
+    }
     static float LastWarmupSeen=0.f;
-    if(LastWarmupSeen>0.f && State->Warmup<=0.f && !State->bLobbyOpen && State->Winner<0){
+    if(LastWarmupSeen>0.f && State->Warmup<=0.f && !State->bLobbyOpen && State->Winner<0 && Graphics.AnnouncerEnabled()){
         ArenaAnnouncer::Speak(GetWorld(),TEXT("FIGHT"),Volume);
     }
     LastWarmupSeen=State->Warmup;
-    ArenaAnnouncer::UpdateMusic(GetWorld(),State,Volume,0.32f);
+    ArenaAnnouncer::UpdateMusic(GetWorld(),State,Volume,Graphics.MusicVolumeScale());
+    if(GetNetMode()==NM_ListenServer && Scorecard()){
+        ArenaLanDiscovery::BroadcastHost(Scorecard()->GetPlayerName(),State->Layout,State->Playlist,LocalPort,
+            State->PlayerArray.Num(),8,GetWorld()->GetTimeSeconds());
+    }
 #if !UE_BUILD_SHIPPING
     static const bool bSaltExitProof=FParse::Param(FCommandLine::Get(),TEXT("SaltExitProof"));
     if(GetNetMode()==NM_Standalone && bSaltExitProof &&
@@ -812,15 +822,79 @@ void AArenaRunner::Tick(float Dt)
         }
     }
     auto Key=[&](FKey K){return PC->WasInputKeyJustPressed(Bindings.Key(K));};
+    if(bTypingChat){
+        auto RawKey=[PC](FKey K){return PC->WasInputKeyJustPressed(K);};
+        const bool Shift=PC->IsInputKeyDown(EKeys::LeftShift) || PC->IsInputKeyDown(EKeys::RightShift);
+        if(RawKey(EKeys::Escape)){
+            bTypingChat=false;
+            ChatDraft.Reset();
+            return;
+        }
+        if(RawKey(EKeys::Enter)){
+            const FString Clean=ArenaLanDiscovery::SanitizeChat(ChatDraft);
+            if(!Clean.IsEmpty()) ServerSendChat(Clean,bChatTeamOnly);
+            bTypingChat=false;
+            ChatDraft.Reset();
+            return;
+        }
+        if(RawKey(EKeys::BackSpace)){
+            if(!ChatDraft.IsEmpty()) ChatDraft.LeftChopInline(1);
+            return;
+        }
+        auto AppendChar=[&](TCHAR C){ if(ChatDraft.Len()<120) ChatDraft.AppendChar(C); };
+        if(RawKey(EKeys::SpaceBar)){ AppendChar(' '); return; }
+        static const FKey Letters[]={EKeys::A,EKeys::B,EKeys::C,EKeys::D,EKeys::E,EKeys::F,EKeys::G,EKeys::H,EKeys::I,EKeys::J,
+            EKeys::K,EKeys::L,EKeys::M,EKeys::N,EKeys::O,EKeys::P,EKeys::Q,EKeys::R,EKeys::S,EKeys::T,
+            EKeys::U,EKeys::V,EKeys::W,EKeys::X,EKeys::Y,EKeys::Z};
+        for(int32 I=0;I<26;++I) if(RawKey(Letters[I])){ AppendChar(TCHAR((Shift?'A':'a')+I)); return; }
+        static const FKey Digits[]={EKeys::Zero,EKeys::One,EKeys::Two,EKeys::Three,EKeys::Four,EKeys::Five,EKeys::Six,EKeys::Seven,EKeys::Eight,EKeys::Nine};
+        static const FKey NumPad[]={EKeys::NumPadZero,EKeys::NumPadOne,EKeys::NumPadTwo,EKeys::NumPadThree,EKeys::NumPadFour,EKeys::NumPadFive,EKeys::NumPadSix,EKeys::NumPadSeven,EKeys::NumPadEight,EKeys::NumPadNine};
+        static const TCHAR ShiftDigits[]=TEXT(")!@#$%^&*(");
+        for(int32 I=0;I<10;++I){
+            if(RawKey(Digits[I])){ AppendChar(Shift?ShiftDigits[I]:TCHAR('0'+I)); return; }
+            if(RawKey(NumPad[I])){ AppendChar(TCHAR('0'+I)); return; }
+        }
+        if(RawKey(EKeys::Period) || RawKey(EKeys::Decimal)){ AppendChar(Shift?'>':'.'); return; }
+        if(RawKey(EKeys::Comma)){ AppendChar(Shift?'<':','); return; }
+        if(RawKey(EKeys::Slash) || RawKey(EKeys::Divide)){ AppendChar(Shift?'?':'/'); return; }
+        if(RawKey(EKeys::Semicolon)){ AppendChar(Shift?':':';'); return; }
+        if(RawKey(EKeys::Apostrophe)){ AppendChar(Shift?'"':'\''); return; }
+        if(RawKey(EKeys::Hyphen) || RawKey(EKeys::Subtract)){ AppendChar(Shift?'_':'-'); return; }
+        if(RawKey(EKeys::Equals)){ AppendChar(Shift?'+':'='); return; }
+        return;
+    }
     if(Key(EKeys::Escape) || Key(EKeys::F10)){ToggleMenu(); return;}
     if(bMenu){
         if(ArenaPC) ArenaPC->SetInputLayer(EArenaInputLayer::Pause);
         MenuInput(PC);
         return;
     }
+    if(!State->bLobbyOpen && !bFrontFocus && !bResultsFocus){
+        auto ChatKeyFree=[&](FKey K){
+            for(const FKey& Act:FArenaBindings::Actions())
+                if(Bindings.Key(Act)==K) return false;
+            return true;
+        };
+        if(ChatKeyFree(EKeys::T) && PC->WasInputKeyJustPressed(EKeys::T)){
+            bTypingChat=true; bChatTeamOnly=false; ChatDraft.Reset();
+            return;
+        }
+        if(!State->ReturnVote.Active() && ChatKeyFree(EKeys::Y) && PC->WasInputKeyJustPressed(EKeys::Y)){
+            bTypingChat=true; bChatTeamOnly=State->TeamGame(); ChatDraft.Reset();
+            return;
+        }
+    }
     SettingsTimer=FMath::Max(0.f,SettingsTimer-Dt);
     if(Key(EKeys::F7)) bCleanView=!bCleanView;
     if(Key(EKeys::F8)) SettingsTimer=SettingsTimer>0?0.f:12.f;
+    if(PC->WasInputKeyJustPressed(EKeys::F9)){
+        Graphics.bShowStatsHUD=!Graphics.bShowStatsHUD;
+        GraphicsDraft.bShowStatsHUD=Graphics.bShowStatsHUD;
+#if !UE_BUILD_SHIPPING
+        if(!FParse::Param(FCommandLine::Get(),TEXT("ArenaTest")))
+#endif
+            Graphics.SaveToDisk();
+    }
     const int ViewStep=int(Key(EKeys::RightBracket))-int(Key(EKeys::LeftBracket));
     const int LookStep=int(Key(EKeys::Equals))-int(Key(EKeys::Hyphen));
     if(Key(EKeys::F6) || ViewStep || LookStep || Key(EKeys::I) || Key(EKeys::BackSpace)){

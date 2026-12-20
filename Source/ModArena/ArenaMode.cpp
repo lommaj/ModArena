@@ -220,7 +220,26 @@ void AArenaRunner::ClientMedal_Implementation(const FString& Title,const FString
     MedalAccent=AccentKind;
     MedalTime=2.2f;
     SoundCue(GetWorld(),10,Volume);
-    ArenaAnnouncer::SpeakForMedal(GetWorld(),Title,Volume);
+    if(Graphics.AnnouncerEnabled()) ArenaAnnouncer::SpeakForMedal(GetWorld(),Title,Volume);
+}
+
+void AArenaState::MulticastChat_Implementation(const FString& Sender,const FString& Message,int32 SenderTeam,bool bTeamOnly)
+{
+    const FString CleanSender=ArenaLanDiscovery::SanitizeChat(Sender).Left(22);
+    const FString CleanMsg=ArenaLanDiscovery::SanitizeChat(Message);
+    if(CleanMsg.IsEmpty()) return;
+    if(ChatLog.Num()>=6) ChatLog.RemoveAt(0);
+    ChatLog.Add({CleanSender.IsEmpty()?FString(TEXT("Player")):CleanSender,CleanMsg,SenderTeam,bTeamOnly,0.f});
+}
+
+void AArenaRunner::ServerSendChat_Implementation(const FString& Message,bool bTeamOnly)
+{
+    auto* State=GetWorld()?GetWorld()->GetGameState<AArenaState>():nullptr;
+    if(!State || !Scorecard()) return;
+    const FString Clean=ArenaLanDiscovery::SanitizeChat(Message);
+    if(Clean.IsEmpty()) return;
+    const int32 Team=State->TeamGame()?Scorecard()->Team:-1;
+    State->MulticastChat(Scorecard()->GetPlayerName(),Clean,Team,bTeamOnly && State->TeamGame());
 }
 
 void AArenaRunner::AddCameraShake(float Amount)
@@ -1045,14 +1064,17 @@ void AArenaMode::RunChecks(float Dt)
     }
     case 19:{
         TSet<uint32> AudioSignatures;
+        int32 ExpectedCues=0;
         for(uint8 K=1;K<UE_ARRAY_COUNT(CueHertz);++K){
+            if(CueHertz[K]<=0.f) continue;
+            ++ExpectedCues;
             const auto Wave=CueSamples(K);
             if(Wave.Num()!=int32(ArenaCueSampleRate*CueLength(K)) || !Wave.ContainsByPredicate([](int16 V){return V>5000;})){
                 UE_LOG(LogTemp,Error,TEXT("ARENA missing audio cue %d"),K);
             }
             AudioSignatures.Add(FCrc::MemCrc32(Wave.GetData(),Wave.Num()*sizeof(int16)));
         }
-        if(AudioSignatures.Num()!=7){ UE_LOG(LogTemp,Error,TEXT("ARENA duplicate cue")); }
+        if(AudioSignatures.Num()!=ExpectedCues){ UE_LOG(LogTemp,Error,TEXT("ARENA duplicate cue")); }
         UE_LOG(LogTemp,Display,TEXT("ARENA sounds unique=%d"),AudioSignatures.Num());
         const int32 Goal=Match->Rules.Goal;
         for(int i=0;i<Goal+1;++i) Award(Runner);

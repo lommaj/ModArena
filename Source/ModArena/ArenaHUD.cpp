@@ -136,6 +136,19 @@ void AArenaHUD::DrawHUD()
     Label(Place,43*S,37*S,1.38f,White);
     Label(State->Rules.Title==TEXT("ORBIT")?TEXT("LOW GRAVITY"):State->Rules.Title==TEXT("FOUNDRY")?FString(TEXT("STANDARD")):State->Rules.Title.Left(12),229*S,41*S,1.02f,Ice);
     DrawMatchInfo(Hero,State);
+    if(Hero->Graphics.bShowStatsHUD){
+        const float FrameMs=FMath::Max(0.5f,Hero->SmoothedFrameMs);
+        const int32 Fps=FMath::Clamp(FMath::RoundToInt(1000.f/FrameMs),1,999);
+        const bool bIsClient=GetNetMode()==NM_Client && Hero->Scorecard()!=nullptr;
+        const FString StatsStr=bIsClient
+            ? FString::Printf(TEXT("%d FPS  /  %.1f ms  /  %d ping"),Fps,FrameMs,FMath::Max(0,FMath::RoundToInt(Hero->Scorecard()->GetPingInMilliseconds())))
+            : FString::Printf(TEXT("%d FPS  /  %.1f ms"),Fps,FrameMs);
+        const FLinearColor StatCol=Fps>=60?FLinearColor(.18f,.95f,.72f):FLinearColor(1.f,.76f,.18f);
+        const float PillW=(bIsClient?298.f:214.f)*S;
+        DrawRect(Ink,W-PillW-24*S,82*S,PillW,28*S);
+        DrawRect(StatCol,W-PillW-24*S,82*S,4*S,28*S);
+        Label(StatsStr,W-PillW-10*S,87*S,.96f,StatCol);
+    }
     const bool Settings=Hero->SettingsTimer>0;
     const bool Alert=Hero->bListingMissing || !State->Notice.IsEmpty();
     auto MarkerFree=[&](const FVector& At,float Margin){
@@ -215,6 +228,37 @@ void AArenaHUD::DrawHUD()
         DrawRect(Ink,24*S,PowY,228*S,30*S);
         DrawRect(GoldPow,24*S,PowY,4*S,30*S);
         Label(FString::Printf(TEXT("OVERDRIVE   %.1fs"),Hero->HasteTime),38*S,PowY+6*S,1.05f,GoldPow);
+    }
+    // Live in-game chat log + active typing box (T = All, Y = Team)
+    {
+        const int32 TotalChat=State->ChatLog.Num();
+        const int32 ShowCount=FMath::Min(TotalChat,6);
+        const float ChatBaseY=(Hero->bTypingChat?H-226*S:H-196*S);
+        for(int32 I=0;I<ShowCount;++I){
+            const auto& Line=State->ChatLog[TotalChat-1-I];
+            const float Alpha=FMath::Clamp((11.f-Line.Age)/2.f,0.f,1.f);
+            const float RowY=ChatBaseY-I*26*S;
+            const FString Prefix=(Line.bTeamOnly?FString(TEXT("[TEAM] ")):FString())+Line.Sender+TEXT(": ");
+            const FString Full=Prefix+Line.Text;
+            float TW=0.f,TH=0.f;
+            GetTextSize(Full,TW,TH,FArenaUIStyle::CanvasFont(),.96f*S);
+            const float BoxW=FMath::Min(540*S,TW+26*S);
+            DrawRect(FLinearColor(Ink.R,Ink.G,Ink.B,Ink.A*Alpha),24*S,RowY,BoxW,23*S);
+            const FLinearColor TagCol=Line.Team==0?Red:Line.Team==1?Ice:FLinearColor(.18f,.95f,.72f);
+            DrawRect(FLinearColor(TagCol.R,TagCol.G,TagCol.B,Alpha),24*S,RowY,3*S,23*S);
+            float PW=0.f,PH=0.f;
+            GetTextSize(Prefix,PW,PH,FArenaUIStyle::CanvasFont(),.96f*S);
+            Label(Prefix,34*S,RowY+3*S,.96f,FLinearColor(TagCol.R,TagCol.G,TagCol.B,Alpha));
+            Label(Line.Text,34*S+PW,RowY+3*S,.96f,FLinearColor(1.f,1.f,1.f,Alpha));
+        }
+        if(Hero->bTypingChat){
+            const float BarY=H-194*S;
+            const FLinearColor BarCol=Hero->bChatTeamOnly?FLinearColor(1.f,.76f,.18f):FLinearColor(.18f,.95f,.72f);
+            DrawRect(FLinearColor(.004f,.011f,.019f,.95f),24*S,BarY,520*S,30*S);
+            DrawRect(BarCol,24*S,BarY,4*S,30*S);
+            const FString Prompt=(Hero->bChatTeamOnly?FString(TEXT("TEAM: ")):FString(TEXT("SAY: ")))+Hero->ChatDraft+TEXT("_");
+            Label(Prompt,36*S,BarY+6*S,1.02f,White);
+        }
     }
     DrawRect(Ink,X-70*S,H-80*S,140*S,40*S);
     Label(FString::Printf(TEXT("%.1f  m/s"),Hero->GetVelocity().Size2D()/100.),X,H-71*S,1.4f,White,true);

@@ -37,6 +37,13 @@ struct MODARENA_API FArenaGraphicsSettings
     int32 PostProcessing = 2;
     int32 ViewDistance = 2;
 
+    // Telemetry & Combat Audio Mix
+    bool bShowStatsHUD = false; // Live FPS / Frametime / Ping corner overlay
+    int32 AudioMixPreset = 0;   // 0=Music+Voice, 1=Loud Music+Voice, 2=Voice only, 3=Music only, 4=SFX only
+
+    float MusicVolumeScale() const { return AudioMixPreset == 0 ? 0.35f : AudioMixPreset == 1 ? 0.65f : AudioMixPreset == 3 ? 0.45f : 0.f; }
+    bool AnnouncerEnabled() const { return AudioMixPreset == 0 || AudioMixPreset == 1 || AudioMixPreset == 2; }
+
     void ResetDefaults();
     void ApplyPreset(int32 PresetLevel);
     void RefreshOverallFromParts();
@@ -71,6 +78,6 @@ struct MODARENA_API FArenaGraphicsSettings
     FString OptionValue(int32 OptionIndex) const;
     static const TCHAR* OptionName(int32 OptionIndex);
     static const TCHAR* OptionDescription(int32 OptionIndex);
-    static constexpr int32 OptionCount = 18;
-    static constexpr int32 LeftColumnCount = 9;
+    static constexpr int32 OptionCount = 20;
+    static constexpr int32 LeftColumnCount = 10;
 };

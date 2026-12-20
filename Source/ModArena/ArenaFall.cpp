@@ -1,4 +1,6 @@
 #include "ArenaMode.h"
+#include "ArenaAnnouncer.h"
+#include "ArenaLanDiscovery.h"
 #include "ArenaAnimInstance.h"
 #include "ArenaOpponent.h"
 #include "GoreLab.h"
@@ -477,6 +479,10 @@ void AArenaRunner::ClearFall()
 
 void AArenaRunner::EndPlay(const EEndPlayReason::Type Reason)
 {
+    if(IsLocallyControlled()){
+        ArenaAnnouncer::StopMusic();
+        ArenaLanDiscovery::Shutdown();
+    }
     ArenaTrauma::Restore(this);
     if(auto* Marks=ArenaStains.Get()) Marks->Destroy();
     ClearFall();

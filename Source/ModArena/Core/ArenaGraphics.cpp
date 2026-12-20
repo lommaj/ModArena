@@ -77,6 +77,8 @@ void FArenaGraphicsSettings::ResetDefaults()
     FovDeg = 0;
     RayTracing = 0;
     PathTracing = 0;
+    bShowStatsHUD = false;
+    AudioMixPreset = 0;
     ApplyPreset(2); // High
 }
 
@@ -136,6 +138,7 @@ void FArenaGraphicsSettings::Sanitize()
     Effects = FMath::Clamp(Effects, 0, 4);
     PostProcessing = FMath::Clamp(PostProcessing, 0, 4);
     ViewDistance = FMath::Clamp(ViewDistance, 0, 4);
+    AudioMixPreset = FMath::Clamp(AudioMixPreset, 0, 4);
 }
 
 bool FArenaGraphicsSettings::operator==(const FArenaGraphicsSettings& O) const
@@ -147,7 +150,8 @@ bool FArenaGraphicsSettings::operator==(const FArenaGraphicsSettings& O) const
         OverallQuality == O.OverallQuality && RayTracing == O.RayTracing &&
         PathTracing == O.PathTracing && GlobalIllumination == O.GlobalIllumination &&
         Reflections == O.Reflections && Shadows == O.Shadows && Textures == O.Textures &&
-        Effects == O.Effects && PostProcessing == O.PostProcessing && ViewDistance == O.ViewDistance;
+        Effects == O.Effects && PostProcessing == O.PostProcessing && ViewDistance == O.ViewDistance &&
+        bShowStatsHUD == O.bShowStatsHUD && AudioMixPreset == O.AudioMixPreset;
 }
 
 void FArenaGraphicsSettings::SyncFromGameUserSettings()
@@ -199,6 +203,8 @@ void FArenaGraphicsSettings::LoadFromDisk()
     GConfig->GetInt(GraphicsSection, TEXT("Effects"), Effects, GGameUserSettingsIni);
     GConfig->GetInt(GraphicsSection, TEXT("PostProcessing"), PostProcessing, GGameUserSettingsIni);
     GConfig->GetInt(GraphicsSection, TEXT("ViewDistance"), ViewDistance, GGameUserSettingsIni);
+    GConfig->GetBool(GraphicsSection, TEXT("ShowStatsHUD"), bShowStatsHUD, GGameUserSettingsIni);
+    GConfig->GetInt(GraphicsSection, TEXT("AudioMixPreset"), AudioMixPreset, GGameUserSettingsIni);
     Sanitize();
 }
 
@@ -225,6 +231,8 @@ void FArenaGraphicsSettings::SaveToDisk() const
     GConfig->SetInt(GraphicsSection, TEXT("Effects"), Effects, GGameUserSettingsIni);
     GConfig->SetInt(GraphicsSection, TEXT("PostProcessing"), PostProcessing, GGameUserSettingsIni);
     GConfig->SetInt(GraphicsSection, TEXT("ViewDistance"), ViewDistance, GGameUserSettingsIni);
+    GConfig->SetBool(GraphicsSection, TEXT("ShowStatsHUD"), bShowStatsHUD, GGameUserSettingsIni);
+    GConfig->SetInt(GraphicsSection, TEXT("AudioMixPreset"), AudioMixPreset, GGameUserSettingsIni);
     GConfig->Flush(false, GGameUserSettingsIni);
 }
 
@@ -491,6 +499,7 @@ const TCHAR* FArenaGraphicsSettings::OptionName(int32 Index)
         TEXT("Field of view"),
         TEXT("Motion blur"),
         TEXT("Overall preset"),
+        TEXT("FPS & ping HUD"),
         TEXT("Ray tracing (HWRT)"),
         TEXT("Path tracing"),
         TEXT("Global illumination"),
@@ -499,7 +508,8 @@ const TCHAR* FArenaGraphicsSettings::OptionName(int32 Index)
         TEXT("Texture quality"),
         TEXT("Effects quality"),
         TEXT("Post-processing"),
-        TEXT("View distance")
+        TEXT("View distance"),
+        TEXT("Music & announcer")
     };
     return Names[FMath::Clamp(Index, 0, OptionCount - 1)];
 }
@@ -516,6 +526,7 @@ const TCHAR* FArenaGraphicsSettings::OptionDescription(int32 Index)
         TEXT("Horizontal camera field of view (Mode Default uses each ruleset's tuned FOV)."),
         TEXT("Camera motion blur during fast turns. Off is recommended for competitive arena clarity."),
         TEXT("Master scalability preset updating GI, Reflections, Shadows, Textures, Effects, and View Distance."),
+        TEXT("Show live FPS, frame time (ms), and network ping in the upper-right HUD corner."),
         TEXT("Hardware Ray Traced Lumen GI, RT Shadows, and Hit-Lighting Reflections (DX12 RT GPU required)."),
         TEXT("Reference Path Tracer with denoiser. Overrides Lumen lighting; heavy GPU load for cinematic visuals."),
         TEXT("Lumen dynamic global illumination bounce resolution and indirect lighting stability."),
@@ -524,7 +535,8 @@ const TCHAR* FArenaGraphicsSettings::OptionDescription(int32 Index)
         TEXT("Surface texture mip streaming budget and anisotropic sharpness."),
         TEXT("Particle density, explosion volumetric quality, and Niagara impact detail."),
         TEXT("Bloom, ambient occlusion, tone-mapping, and exposure fidelity."),
-        TEXT("Mesh LOD distance and environmental detail draw range across large arenas.")
+        TEXT("Mesh LOD distance and environmental detail draw range across large arenas."),
+        TEXT("Control the 136 BPM industrial combat music loop and PA-radio Arena Voice Announcer.")
     };
     return Desc[FMath::Clamp(Index, 0, OptionCount - 1)];
 }
@@ -542,15 +554,20 @@ FString FArenaGraphicsSettings::OptionValue(int32 Index) const
     case 6:  return FovDeg <= 0 ? FString(TEXT("Mode default")) : FString::Printf(TEXT("%d deg"), FovDeg);
     case 7:  return MotionBlurLabel(MotionBlur);
     case 8:  return QualityLabel(OverallQuality);
-    case 9:  return RayTracingLabel(RayTracing);
-    case 10: return PathTracingLabel(PathTracing);
-    case 11: return QualityLabel(GlobalIllumination);
-    case 12: return QualityLabel(Reflections);
-    case 13: return QualityLabel(Shadows);
-    case 14: return QualityLabel(Textures);
-    case 15: return QualityLabel(Effects);
-    case 16: return QualityLabel(PostProcessing);
-    case 17: return QualityLabel(ViewDistance);
+    case 9:  return bShowStatsHUD ? TEXT("On") : TEXT("Off");
+    case 10: return RayTracingLabel(RayTracing);
+    case 11: return PathTracingLabel(PathTracing);
+    case 12: return QualityLabel(GlobalIllumination);
+    case 13: return QualityLabel(Reflections);
+    case 14: return QualityLabel(Shadows);
+    case 15: return QualityLabel(Textures);
+    case 16: return QualityLabel(Effects);
+    case 17: return QualityLabel(PostProcessing);
+    case 18: return QualityLabel(ViewDistance);
+    case 19: {
+        static constexpr const TCHAR* MixLabels[] = { TEXT("Music + Voice"), TEXT("Loud Music"), TEXT("Voice only"), TEXT("Music only"), TEXT("SFX only") };
+        return MixLabels[FMath::Clamp(AudioMixPreset, 0, 4)];
+    }
     default: return FString();
     }
 }
@@ -593,19 +610,21 @@ void FArenaGraphicsSettings::CycleOption(int32 Index, int32 Direction)
         ApplyPreset(NextPreset);
         break;
     }
-    case 9:
+    case 9:  bShowStatsHUD = !bShowStatsHUD; break;
+    case 10:
         RayTracing = SupportsHardwareRayTracing() ? (RayTracing + 5 + Step) % 5 : 0;
         break;
-    case 10:
+    case 11:
         PathTracing = SupportsPathTracing() ? (PathTracing + 5 + Step) % 5 : 0;
         break;
-    case 11: GlobalIllumination = (GlobalIllumination + 5 + Step) % 5; RefreshOverallFromParts(); break;
-    case 12: Reflections = (Reflections + 5 + Step) % 5; RefreshOverallFromParts(); break;
-    case 13: Shadows = (Shadows + 5 + Step) % 5; RefreshOverallFromParts(); break;
-    case 14: Textures = (Textures + 5 + Step) % 5; RefreshOverallFromParts(); break;
-    case 15: Effects = (Effects + 5 + Step) % 5; RefreshOverallFromParts(); break;
-    case 16: PostProcessing = (PostProcessing + 5 + Step) % 5; RefreshOverallFromParts(); break;
-    case 17: ViewDistance = (ViewDistance + 5 + Step) % 5; RefreshOverallFromParts(); break;
+    case 12: GlobalIllumination = (GlobalIllumination + 5 + Step) % 5; RefreshOverallFromParts(); break;
+    case 13: Reflections = (Reflections + 5 + Step) % 5; RefreshOverallFromParts(); break;
+    case 14: Shadows = (Shadows + 5 + Step) % 5; RefreshOverallFromParts(); break;
+    case 15: Textures = (Textures + 5 + Step) % 5; RefreshOverallFromParts(); break;
+    case 16: Effects = (Effects + 5 + Step) % 5; RefreshOverallFromParts(); break;
+    case 17: PostProcessing = (PostProcessing + 5 + Step) % 5; RefreshOverallFromParts(); break;
+    case 18: ViewDistance = (ViewDistance + 5 + Step) % 5; RefreshOverallFromParts(); break;
+    case 19: AudioMixPreset = (AudioMixPreset + 5 + Step) % 5; break;
     default: break;
     }
     Sanitize();
@@ -636,7 +655,7 @@ bool FArenaGraphicsSettingsTest::RunTest(const FString&)
     TestEqual(TEXT("Cinematic preset updates Textures"), G.Textures, 4);
 
     // Individual override flips OverallQuality to Custom (5).
-    G.CycleOption(13, -1); // Shadows -> 3
+    G.CycleOption(14, -1); // Shadows -> 3
     TestEqual(TEXT("Shadows stepped down to Epic (3)"), G.Shadows, 3);
     TestEqual(TEXT("Overall preset switches to Custom (5)"), G.OverallQuality, 5);
     TestEqual(TEXT("Custom overall label"), G.OptionValue(8), FString(TEXT("Custom")));
