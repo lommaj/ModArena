@@ -68,6 +68,9 @@ public:
     float ThawSeconds=0, Shield=0;
     // Authority tests the actual timers. The compact replicated value is HUD-only.
     UPROPERTY(Replicated) uint8 ProtectionTenths=0;
+    UPROPERTY(Replicated) float QuadTime=0.f;
+    UPROPERTY(Replicated) float HasteTime=0.f;
+    float OverhealDecayAccum=0.f;
     bool ProtectedNow() const { return Grace>0 || Shield>0; }
     void UpdateProtectionCue(){
         ProtectionTenths=(Health<=0 || Frozen)?0:uint8(FMath::Clamp(FMath::CeilToInt(FMath::Max(Grace,Shield)*10.f),0,10));

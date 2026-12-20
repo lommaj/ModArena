@@ -21,7 +21,7 @@
 
 namespace {
 constexpr int ArenaCueSampleRate=24000;
-constexpr float CueHertz[]={0,720,82,980,460,155,690,1150,0,1560,1320,920};
+constexpr float CueHertz[]={0,720,82,980,460,155,690,1150,0,1560,1320,920,440};
 float CueLength(uint8 Kind){
     switch(Kind){
     case 1: return .065f; // Crisp percussive hitmarker tick
@@ -33,6 +33,7 @@ float CueLength(uint8 Kind){
     case 9: return .20f;  // Metallic headshot dink
     case 10: return .34f; // Medal callout power chord
     case 11: return .22f; // Grapple launch + metallic latch + zip
+    case 12: return .42f; // Arena powerup surge chord (Quad / Haste / Mega)
     default: return .14f;
     }
 }
@@ -102,6 +103,13 @@ TArray<int16> CueSamples(uint8 Kind)
                 Clank+=0.26f*FMath::Sin(2*PI*(620.f+980.f*CL)*CT)*FMath::Exp(-3.5f*CL);
             }
             S=tanhf((Launch+Clank)*1.2f);
+        }else if(Kind==12){
+            // Resonant sci-fi powerup surge: deep sub swell + ascending harmonic fifth shimmer.
+            const float Sub=tanhf(2.0f*FMath::Sin(2*PI*(88.f+44.f*Life)*T))*FMath::Exp(-2.2f*Life);
+            const float Chord=(0.45f*FMath::Sin(2*PI*(330.f+110.f*Life)*T)+
+                0.35f*FMath::Sin(2*PI*(495.f+165.f*Life)*T)+
+                0.25f*FMath::Sin(2*PI*(660.f+220.f*Life)*T))*FMath::Exp(-2.8f*Life);
+            S=tanhf((Sub*0.65f+Chord*0.80f)*1.3f);
         }else{
             const float Tone=tanhf(1.6f*FMath::Sin(2*PI*Hz*T*(1-.39f*Life)));
             S=(Tone*0.82f+0.18f*N)*FMath::Exp(-5.f*Life);
@@ -487,6 +495,7 @@ void AArenaMode::ResolveCore(ACharacter* Source,bool Heavy,FVector Start,FVector
     const FName Joint=Rig->SelectJoint(Hit.BoneName);
     bool Alive=S.HP>0;
     int Damage=FMath::Clamp(Value>0?Value:ImpactDamage(Joint,Heavy),0,500);
+    if(Who && Who->QuadTime>0.f) Damage=FMath::Min(500,Damage*3);
     if(Alive && S.Bag.Armor){
         const int32 HealthDamage=ArenaGear::DamageAfterArmor(S.Bag,Damage);
         Record(TEXT("impact.armor"),nullptr,Damage-HealthDamage,AArenaState::BotId(Id));

@@ -125,6 +125,11 @@ void AArenaHUD::DrawHUD()
     };
     float X=W*.5f,Y=H*.5f;
     if(Hero->Hurt>0) DrawRect({1,0,0,Hero->Hurt*.48f},0,0,W,H);
+    if(Hero->QuadTime>0.f && !Hero->bReduced){
+        const float Pulse=0.07f+0.04f*FMath::Sin(State->Elapsed*6.f);
+        DrawRect(FLinearColor(.58f,.08f,.95f,Pulse),0,0,W,12*S);
+        DrawRect(FLinearColor(.58f,.08f,.95f,Pulse),0,H-12*S,W,12*S);
+    }
     DrawRect(Ink,24*S,24*S,334*S,49*S);
     DrawRect(Ice,24*S,24*S,4*S,49*S);
     FString Place=State->Layout==TEXT("PumpHouse")?TEXT("PUMP HOUSE"):State->Layout.ToUpper();
@@ -188,9 +193,29 @@ void AArenaHUD::DrawHUD()
         }
     }
     DrawRect(Ink,24*S,H-108*S,268*S,84*S);
-    Label(FString::FromInt(Hero->Health),42*S,H-105*S,3.25f,White);
-    Label(TEXT("VITALS"),170*S,H-84*S,1.1f,Ice);
+    const bool bOverheal=Hero->Health>100;
+    const FLinearColor Cobalt(.18f,.84f,1.f);
+    Label(FString::FromInt(Hero->Health),42*S,H-105*S,3.25f,bOverheal?Cobalt:White);
+    Label(bOverheal?TEXT("OVERHEAL"):TEXT("VITALS"),170*S,H-84*S,1.1f,bOverheal?Cobalt:Ice);
     for(int i=0;i<10;i++) DrawRect(i*10<Hero->Health?(Hero->Health>30?Ice:Red):FLinearColor(.12f,.15f,.18f), (43+23*i)*S,H-47*S,20*S,8*S);
+    if(bOverheal){
+        const float Frac=FMath::Clamp((Hero->Health-100)/100.f,0.f,1.f);
+        DrawRect(Cobalt,43*S,H-54*S,227*S*Frac,4*S);
+    }
+    float PowY=H-146*S;
+    if(Hero->QuadTime>0.f){
+        const FLinearColor Violet(.74f,.24f,1.f);
+        DrawRect(Ink,24*S,PowY,228*S,30*S);
+        DrawRect(Violet,24*S,PowY,4*S,30*S);
+        Label(FString::Printf(TEXT("QUAD DAMAGE   %.1fs"),Hero->QuadTime),38*S,PowY+6*S,1.05f,Violet);
+        PowY-=36*S;
+    }
+    if(Hero->HasteTime>0.f){
+        const FLinearColor GoldPow(1.f,.82f,.16f);
+        DrawRect(Ink,24*S,PowY,228*S,30*S);
+        DrawRect(GoldPow,24*S,PowY,4*S,30*S);
+        Label(FString::Printf(TEXT("OVERDRIVE   %.1fs"),Hero->HasteTime),38*S,PowY+6*S,1.05f,GoldPow);
+    }
     DrawRect(Ink,X-70*S,H-80*S,140*S,40*S);
     Label(FString::Printf(TEXT("%.1f  m/s"),Hero->GetVelocity().Size2D()/100.),X,H-71*S,1.4f,White,true);
     bool bGrappleInRange=false;

@@ -223,6 +223,8 @@ void AArenaRunner::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLife
     DOREPLIFETIME(AArenaRunner,bGrappling);
     DOREPLIFETIME(AArenaRunner,GrappleAnchor);
     DOREPLIFETIME(AArenaRunner,ProtectionTenths);
+    DOREPLIFETIME(AArenaRunner,QuadTime);
+    DOREPLIFETIME(AArenaRunner,HasteTime);
 }
 
 FVector AArenaRunner::ComputeGrappleVelocity(const FVector& CurrentVel,const FVector& RunnerLoc,const FVector& AnchorLoc,float Dt,bool& OutReached)
@@ -568,7 +570,18 @@ void AArenaRunner::Tick(float Dt)
     }
 #endif
     auto* Move=GetCharacterMovement();
-    Move->MaxWalkSpeed=R.Speed*MovementScale();
+    if(QuadTime>0.f) QuadTime=FMath::Max(0.f,QuadTime-Dt);
+    if(HasteTime>0.f) HasteTime=FMath::Max(0.f,HasteTime-Dt);
+    if(HasAuthority() && Health>100 && State->Warmup<=0 && !State->bLobbyOpen && State->Winner<0){
+        OverhealDecayAccum+=Dt;
+        while(OverhealDecayAccum>=1.f && Health>100){
+            --Health;
+            OverhealDecayAccum-=1.f;
+        }
+    }else if(Health<=100){
+        OverhealDecayAccum=0.f;
+    }
+    Move->MaxWalkSpeed=R.Speed*MovementScale()*(HasteTime>0.f?1.35f:1.f);
     Move->GravityScale=R.EffectiveGravity();
     JumpMaxCount=(R.Switches&FArenaRules::DoubleJump)?2:1;
     Move->JumpZVelocity=R.JumpSpeed;

@@ -251,6 +251,9 @@ void AArenaMode::ResetRunner(AArenaRunner* P)
     P->FallExpires=0;
     P->ResetWounds();
     P->Health=100;
+    P->QuadTime=0.f;
+    P->HasteTime=0.f;
+    P->OverhealDecayAccum=0.f;
     UArenaGear::ResetFor(P);
     P->Grace=1.f;
     P->Shield=0;
@@ -317,6 +320,7 @@ void AArenaMode::HurtPlayer(AArenaRunner* P,int32 Damage,AArenaRunner* Attacker,
     if(!AllowContact(P) || P->Health<=0 || Damage<=0 || Match->Winner>=0 || Match->Warmup>0 || !P->Scorecard()) return;
     if(Attacker && Match->TeamGame() && Attacker->Scorecard() && Attacker->Scorecard()->Team==P->Scorecard()->Team) return;
     if(Match->FreezeGame() && P->Shield>0) return;
+    if(Attacker && Attacker!=P && Attacker->QuadTime>0.f) Damage=FMath::Min(500,Damage*3);
     Damage=FilterDamage(P,Damage);
     if(Damage>0) Damage=UArenaGear::Absorb(P,Damage);
     if(Damage<=0){P->Feedback(2);return;}
@@ -342,6 +346,9 @@ void AArenaMode::HurtPlayer(AArenaRunner* P,int32 Damage,AArenaRunner* Attacker,
         if(bHasSource) P->ClientHitDirection(SourceLoc,uint8(FMath::Clamp(Damage*2,25,255)));
     }
     if(P->Health) return;
+    P->QuadTime=0.f;
+    P->HasteTime=0.f;
+    P->OverhealDecayAccum=0.f;
     ResetModeEffects(P,false);
     P->UpdateProtectionCue();
     if(Match->FreezeGame()){FreezeRunner(P,Attacker); return;}

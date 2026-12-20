@@ -118,11 +118,15 @@ public:
 private:
     UPROPERTY(Replicated) uint16 Available=0;
     UPROPERTY(Replicated) bool bArmorAvailable=false;
+    UPROPERTY(Replicated) uint8 PowerupMask=0; // bit 0=Quad Damage, 1=Overdrive Haste, 2=Mega Health
     UPROPERTY(Transient) TArray<TObjectPtr<UProceduralMeshComponent>> Items;
     UPROPERTY(Transient) TArray<TObjectPtr<UStaticMeshComponent>> PadRings;
     UPROPERTY(Transient) TObjectPtr<UStaticMeshComponent> ArmorItem;
     UPROPERTY(Transient) TObjectPtr<UStaticMeshComponent> ArmorPadRing;
+    UPROPERTY(Transient) TArray<TObjectPtr<UStaticMeshComponent>> PowerupItems;
+    UPROPERTY(Transient) TArray<TObjectPtr<UStaticMeshComponent>> PowerupPads;
     float Refill[9]={};
+    float PowerupRefill[3]={};
     bool Active=false;
     UFUNCTION(NetMulticast,Unreliable) void HearActions(const TArray<FArenaActionCue>& Cues);
     void HearAction(FVector From,int32 SourceId,uint8 Slot,bool Alternate);

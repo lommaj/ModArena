@@ -247,11 +247,13 @@ float UArenaGear::Delay(const AArenaRunner* Hero,bool Heavy)
     const auto* Gear=Hero->FindComponentByClass<UArenaGear>();
     const uint8 Slot=Gear?(Hero->HasAuthority()?Gear->Equipped:Gear->Local.Selected):0;
     const auto* State=Hero->GetWorld()->GetGameState<AArenaState>();
-    if(ArenaCatalog::IsCircuit(State)) return CircuitPlay::Rule(Slot,Heavy).DelayMS*.001f;
+    const float HasteScale=(Hero && Hero->HasteTime>0.f)?0.74f:1.f;
+    if(ArenaCatalog::IsCircuit(State)) return CircuitPlay::Rule(Slot,Heavy).DelayMS*.001f*HasteScale;
     const auto& Active=ArenaCatalog::View(State,Slot,ArenaCatalog::Kit(Hero));
     const float Stock=Heavy && (!Slot || Active.Priority==0)?.67f:Active.DelayMS*.001f;
-    return State && !State->Rules.IntervalsMS.IsEmpty() && ArenaCatalog::Profile(State)==TEXT("arena")?
+    const float Base=State && !State->Rules.IntervalsMS.IsEmpty() && ArenaCatalog::Profile(State)==TEXT("arena")?
         ArenaIntervals::Period(State->Rules.IntervalsMS,Slot,Heavy,Stock):Stock;
+    return Base*HasteScale;
 }
 
 uint8 ArenaGear::PickForBot(const FArenaGearState& Bag,double Distance,bool Circuit)
@@ -515,6 +517,51 @@ void UArenaGearPool::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLi
     Super::GetLifetimeReplicatedProps(OutLifetimeProps);
     DOREPLIFETIME(UArenaGearPool,Available);
     DOREPLIFETIME(UArenaGearPool,bArmorAvailable);
+    DOREPLIFETIME(UArenaGearPool,PowerupMask);
+}
+
+namespace ArenaPowerups
+{
+constexpr int32 Count=3; // 0=Quad Damage, 1=Overdrive Haste, 2=Mega Health
+constexpr float RespawnTime[Count]={60.f,45.f,35.f};
+constexpr float InitialDelay[Count]={12.f,8.f,0.f};
+
+static FVector Point(const FString& Map,int32 Index)
+{
+    if(Index==0){ // Quad Damage (high-ground prestige pedestal)
+        if(Map=="PumpHouse") return {0,-1390,376};
+        if(Map=="Spillway") return {0,1190,388};
+        if(Map=="Sunlock") return {0,0,76};
+        if(Map=="Cableworks") return {0,0,76};
+        if(Map=="Orbital") return {0,0,580};
+        return {0,-941,356};
+    }
+    if(Index==1){ // Overdrive / Haste (west flank)
+        if(Map=="PumpHouse") return {-920,0,76};
+        if(Map=="Spillway") return {-880,0,76};
+        if(Map=="Sunlock") return {-1050,420,76};
+        if(Map=="Cableworks") return {-1050,420,76};
+        if(Map=="Orbital") return {-1150,0,260};
+        return {-640,0,76};
+    }
+    // Mega Health (east flank)
+    if(Map=="PumpHouse") return {920,0,76};
+    if(Map=="Spillway") return {880,0,76};
+    if(Map=="Sunlock") return {1050,-420,76};
+    if(Map=="Cableworks") return {1050,-420,76};
+    if(Map=="Orbital") return {1150,0,260};
+    return {640,0,76};
+}
+
+static FLinearColor Tint(int32 Index)
+{
+    return Index==0?FLinearColor(.68f,.14f,1.f):Index==1?FLinearColor(1.f,.78f,.12f):FLinearColor(.12f,.72f,1.f);
+}
+
+static bool ActiveFor(const AArenaState* S)
+{
+    return S && !S->FreezeGame() && !S->BeamGame() && S->Playlist!="SALTRUN";
+}
 }
 
 void UArenaGearPool::TickComponent(float Dt,ELevelTick Type,FActorComponentTickFunction* Fn)
@@ -532,10 +579,19 @@ void UArenaGearPool::TickComponent(float Dt,ELevelTick Type,FActorComponentTickF
         auto* Mode=GetWorld()->GetAuthGameMode<AArenaMode>();
         const uint16 Before=Available;
         const bool HadArmor=bArmorAvailable;
+        const uint8 BeforePow=PowerupMask;
         if(Live!=Active){
             Available=Live?(ArenaGear::Shared&S->Rules.CatalogMask):0;
             bArmorAvailable=Live;
             for(float& Time:Refill) Time=0;
+            PowerupMask=0;
+            for(int32 PIdx=0;PIdx<ArenaPowerups::Count;++PIdx){
+                if(Live && ArenaPowerups::ActiveFor(S)){
+                    const float OpenDelay=S->FreeRun?0.f:ArenaPowerups::InitialDelay[PIdx];
+                    if(OpenDelay<=0.f){ PowerupMask|=uint8(1<<PIdx); PowerupRefill[PIdx]=0.f; }
+                    else { PowerupRefill[PIdx]=OpenDelay; }
+                }else PowerupRefill[PIdx]=0.f;
+            }
             if(Live && Mode){
                 const float Open=ArenaGear::PrismOpening(ArenaTeams::SoloDeathmatch(*Mode),S->Layout,S->BotSlots,S->Rules);
                 if(Open>S->Elapsed){
@@ -598,7 +654,37 @@ void UArenaGearPool::TickComponent(float Dt,ELevelTick Type,FActorComponentTickF
                 break;
             }
         }
-        if(Before!=Available || HadArmor!=bArmorAvailable) S->ForceNetUpdate();
+        if(Mode && Live && ArenaPowerups::ActiveFor(S)) for(int32 PIdx=0;PIdx<ArenaPowerups::Count;++PIdx){
+            const uint8 Bit=uint8(1<<PIdx);
+            if(!(PowerupMask&Bit)){
+                PowerupRefill[PIdx]-=Dt;
+                if(PowerupRefill[PIdx]>0.f) continue;
+                PowerupMask|=Bit;
+            }
+            const FVector Center=ArenaPowerups::Point(S->Layout,PIdx);
+            for(AArenaRunner* P:Mode->Players){
+                if(!IsValid(P) || !ArenaGear::Eligible(P,S) ||
+                   FVector::DistSquared(P->GetActorLocation(),Center)>112.*112.) continue;
+                if(PIdx==0){
+                    P->QuadTime=30.f;
+                    P->ClientMedal(TEXT("QUAD DAMAGE"),TEXT("3X OUTGOING DAMAGE   /   30s"),2);
+                }else if(PIdx==1){
+                    P->HasteTime=30.f;
+                    P->ClientMedal(TEXT("OVERDRIVE"),TEXT("+35% SPEED & FIRE RATE   /   30s"),1);
+                }else{
+                    if(P->Health>=200) continue;
+                    P->Health=FMath::Min(200,P->Health+100);
+                    P->OverhealDecayAccum=0.f;
+                    P->ClientMedal(TEXT("MEGA HEALTH"),TEXT("+100 OVERHEAL"),0);
+                }
+                P->Feedback(12);
+                P->ForceNetUpdate();
+                PowerupMask&=~Bit;
+                PowerupRefill[PIdx]=ArenaPowerups::RespawnTime[PIdx];
+                break;
+            }
+        }
+        if(Before!=Available || HadArmor!=bArmorAvailable || BeforePow!=PowerupMask) S->ForceNetUpdate();
     }
     Active=Live;
 #if WITH_EDITOR
@@ -638,6 +724,40 @@ void UArenaGearPool::TickComponent(float Dt,ELevelTick Type,FActorComponentTickF
         }
         ArmorItem=ArenaGear::CreateArmor(S);
         ArmorPadRing=SpawnHoloPad(ArenaGear::Point(S->Layout,ArenaGear::ArmorIndex),FLinearColor(1.f,.74f,.18f),50.f);
+        if(ArenaPowerups::ActiveFor(S)){
+            for(int32 PIdx=0;PIdx<ArenaPowerups::Count;++PIdx){
+                const FVector At=ArenaPowerups::Point(S->Layout,PIdx);
+                const FLinearColor Col=ArenaPowerups::Tint(PIdx);
+                PowerupPads.Add(SpawnHoloPad(At,Col,54.f));
+                // Stylized 3D powerup core + orbiting halo ring (NoCollision)
+                auto* Root=S->Panel(At,PIdx==2?FVector(36,36,36):FVector(32,32,46),Col,5.5f,false);
+                if(Root){
+                    if(PIdx==2 && S->Sphere){
+                        Root->SetStaticMesh(S->Sphere);
+                        Root->SetWorldScale3D(FVector(.42,.42,.42));
+                    }
+                    if(auto* Halo=S->Panel(At+FVector(0,0,0),{54,54,5},FMath::Lerp(Col,FLinearColor::White,.35f),6.f,false)){
+                        if(CylMesh) Halo->SetStaticMesh(CylMesh);
+                        Halo->SetWorldScale3D(FVector(.56,.56,.045));
+                        Halo->AttachToComponent(Root,FAttachmentTransformRules::KeepWorldTransform);
+                    }
+                    if(PIdx==0){
+                        // Crossed Quad crystal fins
+                        if(auto* Fin=S->Panel(At,{46,12,48},Col,6.5f,false)){
+                            Fin->SetWorldRotation(FRotator(0,45,0));
+                            Fin->AttachToComponent(Root,FAttachmentTransformRules::KeepWorldTransform);
+                        }
+                    }else if(PIdx==2){
+                        // Cobalt Mega Health glowing cross arms
+                        if(auto* HBar=S->Panel(At,{48,14,14},FLinearColor::White,5.f,false))
+                            HBar->AttachToComponent(Root,FAttachmentTransformRules::KeepWorldTransform);
+                        if(auto* VBar=S->Panel(At,{14,14,48},FLinearColor::White,5.f,false))
+                            VBar->AttachToComponent(Root,FAttachmentTransformRules::KeepWorldTransform);
+                    }
+                }
+                PowerupItems.Add(Root);
+            }
+        }
     }
     if(ArmorItem){
         const bool Show=Live && bArmorAvailable;
@@ -670,6 +790,25 @@ void UArenaGearPool::TickComponent(float Dt,ELevelTick Type,FActorComponentTickF
         const float T=S->Elapsed+I*1.75f;
         Part->SetWorldLocationAndRotation(ArenaGear::Point(S->Layout,I)+FVector(0,0,6*FMath::Sin(T*2)),
                                           FRotator(12,T*44,17*FMath::Sin(T)));
+    }
+    for(int32 PIdx=0;PIdx<PowerupItems.Num();++PIdx){
+        auto* Item=PowerupItems[PIdx].Get();
+        if(!Item) continue;
+        const bool Show=Live && ArenaPowerups::ActiveFor(S) && (PowerupMask&(1<<PIdx))!=0;
+        if(Show!=Item->IsVisible()) Item->SetVisibility(Show,true);
+        if(PowerupPads.IsValidIndex(PIdx) && PowerupPads[PIdx]){
+            if(auto* MID=Cast<UMaterialInstanceDynamic>(PowerupPads[PIdx]->GetMaterial(0))){
+                const FLinearColor Base=ArenaPowerups::Tint(PIdx);
+                MID->SetVectorParameterValue(TEXT("Tint"),Show?Base:(Base*.28f));
+                MID->SetScalarParameterValue(TEXT("Glow"),Show?(4.5f+2.0f*FMath::Sin(S->Elapsed*4.5f+PIdx)):.5f);
+            }
+        }
+        if(Show){
+            const float T=S->Elapsed+PIdx*2.1f;
+            Item->SetWorldLocationAndRotation(
+                ArenaPowerups::Point(S->Layout,PIdx)+FVector(0,0,9.f*FMath::Sin(T*2.6f)),
+                FRotator(PIdx==0?24.f:12.f,T*72.f,18.f*FMath::Sin(T*1.7f)));
+        }
     }
 }
 
