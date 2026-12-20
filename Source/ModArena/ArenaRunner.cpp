@@ -1,5 +1,6 @@
 #include "Core/ArenaRunner.h"
 #include "ArenaMode.h"
+#include "ArenaAnnouncer.h"
 #include "ArenaGear.h"
 #include "ArenaFacialMotion.h"
 #include "ArenaGripPose.h"
@@ -590,6 +591,12 @@ void AArenaRunner::Tick(float Dt)
     Eyes->SetFieldOfView(PlayerFov>0?PlayerFov:R.Fov);
     auto* PC=Cast<APlayerController>(GetController());
     if(!PC || !PC->IsLocalController()) return;
+    static float LastWarmupSeen=0.f;
+    if(LastWarmupSeen>0.f && State->Warmup<=0.f && !State->bLobbyOpen && State->Winner<0){
+        ArenaAnnouncer::Speak(GetWorld(),TEXT("FIGHT"),Volume);
+    }
+    LastWarmupSeen=State->Warmup;
+    ArenaAnnouncer::UpdateMusic(GetWorld(),State,Volume,0.32f);
 #if !UE_BUILD_SHIPPING
     static const bool bSaltExitProof=FParse::Param(FCommandLine::Get(),TEXT("SaltExitProof"));
     if(GetNetMode()==NM_Standalone && bSaltExitProof &&

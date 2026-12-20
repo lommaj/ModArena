@@ -163,10 +163,12 @@ void AArenaMode::UpdateObjectives(float Dt)
                 Away.Carrier=Card->GetPlayerId();
                 Away.ReturnAt=0;
                 Away.Position=P->GetActorLocation();
+                P->ClientMedal(TEXT("FLAG TAKEN"),TEXT("RETURN TO YOUR BASE"),1);
                 Record(TEXT("objective.take"),P,Enemy);
             }
             if(Phase==2 && Away.Carrier==Card->GetPlayerId() && Own.Home() && Near(CaptureZones[Team],CaptureRange[Team])){
                 ReturnFlag(Enemy);
+                P->ClientMedal(TEXT("FLAG CAPTURED"),TEXT("TEAM POINT SCORED"),0);
                 Record(TEXT("objective.capture"),P,Enemy);
                 ScoreTeam(P);
             }

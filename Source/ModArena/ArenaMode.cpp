@@ -1,4 +1,5 @@
 #include "ArenaMode.h"
+#include "ArenaAnnouncer.h"
 #include "ArenaLagComp.h"
 #include "ArenaGear.h"
 #include "ArenaCatalog.h"
@@ -219,6 +220,7 @@ void AArenaRunner::ClientMedal_Implementation(const FString& Title,const FString
     MedalAccent=AccentKind;
     MedalTime=2.2f;
     SoundCue(GetWorld(),10,Volume);
+    ArenaAnnouncer::SpeakForMedal(GetWorld(),Title,Volume);
 }
 
 void AArenaRunner::AddCameraShake(float Amount)
