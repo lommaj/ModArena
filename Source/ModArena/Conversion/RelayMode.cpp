@@ -34,6 +34,22 @@ ARelayMode::ARelayMode()
     HUDClass=ARelayHUD::StaticClass();
 }
 
+bool ARelayMode::PlayConversionAction(AArenaRunner* Player,bool Alternate,FVector Start,FVector Aim)
+{
+    const auto* RelayPlayer=Cast<ARelayRunner>(Player);
+    if(!RelayPlayer) return false;
+    // Authentic Q3F / TFC class projectiles:
+    //  Courier (0) -> Scout Nailgun physical nails
+    //  Warden  (1) -> Demoman arcing bouncing pipebombs
+    //  Mender  (2) -> Medic Super-Nailgun glowing needles
+    //  Anchor  (3) -> Soldier straight-flying explosive rockets
+    //  Kite    (4) & Weaver (5) -> fall through to crisp laser sniper & rotary assault hitscan!
+    if(RelayPlayer->RelayRole<=Relay::Anchor){
+        return LaunchRelayProjectile(Player,RelayPlayer->RelayRole,Alternate,Start,Aim);
+    }
+    return false;
+}
+
 void ARelayMode::ConfigureMatch()
 {
     Super::ConfigureMatch();

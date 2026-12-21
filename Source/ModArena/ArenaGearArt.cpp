@@ -17,17 +17,20 @@ static EPath Path(ArenaCatalog::EForm Form,bool Alternate)
     using F=ArenaCatalog::EForm;
     switch(Form){
     case F::Beam: case F::Prism: return EPath::Beam;
+    case F::Nexus: return Alternate?EPath::Field:EPath::Beam;
     case F::Arc: return EPath::Arc;
+    case F::Chorus: return Alternate?EPath::Arc:EPath::Field;
     case F::Flux: case F::Knot: return EPath::Contact;
     case F::Comet: case F::Vortex: case F::Eclipse:
-    case F::Duet: case F::Chorus: case F::Loop: case F::Vault: case F::Bloom: case F::Wisp: case F::Crown:
+    case F::Loop: case F::Vault: case F::Bloom: case F::Wisp: case F::Crown:
+    case F::Courier: case F::Warden: case F::Mender: case F::Anchor:
         return EPath::Field; // Flight is drawn from authoritative snapshots.
     case F::Chime: case F::Veil:
         return Alternate?EPath::Utility:EPath::Trace;
     case F::Pulse: case F::Nova:
     case F::Tide: case F::Spark: case F::Wave: case F::SaltPrism: case F::Skip:
-    case F::Reach: case F::Fold: case F::Needle:
-    case F::Courier: case F::Warden: case F::Anchor: case F::Kite:
+    case F::Reach: case F::Fold: case F::Needle: case F::Duet:
+    case F::Kite: case F::Weaver:
         return EPath::Trace;
     default:return EPath::Pulse;
     }
@@ -84,7 +87,7 @@ struct FArenaPulseCloud
     TArray<FMark> Marks;
     int32 Cursor=0;
     int32 Active=0;
-    static constexpr int32 Limit=96;
+    static constexpr int32 Limit=256;
 
     void Add(AArenaState* State,FLinearColor Color,FVector Start,FVector Finish,FVector Curve,
              float Length,float Width,float Intensity,float Seconds,float Delay,bool Puff,bool Span=false)
@@ -255,17 +258,42 @@ void UArenaGearPool::EmitProjectileTrail(FVector At,FVector BackwardDir,FLinearC
     const bool Reduced=Viewer && (Viewer->bReduced || Viewer->EffectsPreset==0);
     if(Reduced) return;
     if(!NiagaraFX) NiagaraFX=MakeShared<FArenaNiagaraPool>();
-    NiagaraFX->SpawnTrail(State,At,BackwardDir,Tint,Scale,Reduced);
+    // Billowing expanding smoke/vapor puff + bright exhaust ember sparks.
+    NiagaraFX->SpawnSmokePuff(State,At,BackwardDir,Tint,Scale,Reduced);
+    if(Scale>=0.70f) NiagaraFX->SpawnTrail(State,At,BackwardDir,FLinearColor(1.f,.56f,.14f),Scale*0.85f,Reduced);
 }
 
-void UArenaGearPool::ShowPulse(FVector From,FVector End,FVector Normal,uint8 Style,bool Burst)
+void UArenaGearPool::EmitShockwave(FVector At,FLinearColor Tint,float MaxRadiusCm,float Duration,bool bDoubleRing)
+{
+    auto* State=Cast<AArenaState>(GetOwner());
+    if(!State || State->GetNetMode()==NM_DedicatedServer || !FApp::CanEverRender()) return;
+    const auto* PC=GetWorld()?GetWorld()->GetFirstPlayerController():nullptr;
+    const auto* Viewer=PC?Cast<AArenaRunner>(PC->GetPawn()):nullptr;
+    const bool Reduced=Viewer && (Viewer->bReduced || Viewer->EffectsPreset==0);
+    if(!NiagaraFX) NiagaraFX=MakeShared<FArenaNiagaraPool>();
+    NiagaraFX->SpawnShockwave(State,At,Tint,MaxRadiusCm,Duration,bDoubleRing,Reduced);
+}
+
+#if WITH_EDITOR
+void UArenaGearPool::PreviewPulse(FVector From,FVector End,FVector Normal,const TCHAR* PackName,uint8 Style,bool Burst)
+{
+    ShowPulse(From,End,Normal,Style,Burst,PackName);
+}
+
+void UArenaGearPool::ClearTransientFX()
+{
+    UpdatePulseArt(10.f,true);
+}
+#endif
+
+void UArenaGearPool::ShowPulse(FVector From,FVector End,FVector Normal,uint8 Style,bool Burst,const TCHAR* OverridePack)
 {
     auto* State=Cast<AArenaState>(GetOwner());
     if(!State || State->GetNetMode()==NM_DedicatedServer || !State->Sphere || !State->Alloy || State->bLobbyOpen || State->Winner>=0) return;
     const auto* PC=GetWorld()->GetFirstPlayerController();
     const auto* Viewer=PC?Cast<AArenaRunner>(PC->GetPawn()):nullptr;
     const bool Reduced=Viewer && (Viewer->bReduced || Viewer->EffectsPreset==0);
-    const auto* Item=ArenaPulseArt::Resolve(ArenaCatalog::Profile(State),Style);
+    const auto* Item=ArenaPulseArt::Resolve(OverridePack?OverridePack:ArenaCatalog::Profile(State),Style);
     if(!Item) return;
     using ArenaCatalog::EForm;
     using ArenaPulseArt::EPath;
@@ -282,8 +310,22 @@ void UArenaGearPool::ShowPulse(FVector From,FVector End,FVector Normal,uint8 Sty
     const bool Ordinary=Type==EPath::Trace;
     const bool Fan=Item->Form==EForm::Fold || Item->Form==EForm::Tide;
     const bool Star=Item->Form==EForm::Frost;
-    const FLinearColor Tint=Ordinary?FLinearColor(1,.63f,.24f):
-        (State->Playlist=="INSTAFREEZE" || State->Playlist=="INSTAFREEZECTF")?FLinearColor(.12f,.82f,1.f):Item->Tint;
+    const bool Sniper=Item->Form==EForm::SaltPrism || Item->Form==EForm::Needle || Item->Form==EForm::Kite || Item->Form==EForm::Reach;
+    const bool Suppressed=Item->Form==EForm::Veil && !Burst;
+    const bool InstaFreezeMode=(State->Playlist=="INSTAFREEZE" || State->Playlist=="INSTAFREEZECTF");
+    const FLinearColor Tint=
+        Item->Form==EForm::Nexus ? FLinearColor(.74f,.18f,1.f) :
+        Item->Form==EForm::Chorus ? FLinearColor(.08f,1.f,.36f) :
+        Item->Form==EForm::Arc ? FLinearColor(.26f,.76f,1.f) :
+        Item->Form==EForm::Prism ? FLinearColor(.10f,.84f,1.f) :
+        (Item->Form==EForm::Beam && InstaFreezeMode) ? FLinearColor(.18f,.88f,1.f) :
+        Item->Form==EForm::Beam ? FLinearColor(1.f,.24f,.16f) :
+        Item->Form==EForm::Frost ? FLinearColor(.24f,.90f,1.f) :
+        Item->Form==EForm::Surge ? FLinearColor(.42f,1.f,.10f) :
+        Suppressed ? FLinearColor(.58f,.62f,.68f) :
+        Sniper ? FLinearColor(.92f,.95f,1.f) :
+        Ordinary ? FLinearColor(1.f,.74f,.28f) :
+        Item->Tint;
     float Travel=0;
     const float Gain=Reduced?.35f:1.f;
 #if WITH_EDITOR
@@ -294,36 +336,92 @@ void UArenaGearPool::ShowPulse(FVector From,FVector End,FVector Normal,uint8 Sty
     auto Ribbon=[&](FVector X,FVector Y,FLinearColor Color,float Width,float Glow,float Seconds){
         Pulses->Add(State,Color,X,Y,FVector::ZeroVector,FVector::Distance(X,Y),Width,Glow*Gain,Seconds,0,false,true);
     };
+    const double LiveTime=GetWorld()?GetWorld()->GetTimeSeconds():0.0;
     if(Type==EPath::Beam){
-        // Each remote player gets a separate, transient core and sheath.
-        // Neither endpoint depends on the viewer's camera or current item.
-        Ribbon(From,End,FMath::Lerp(Tint,FLinearColor::White,.68f),1.8f,9,.102f);
-        if(!Reduced) Ribbon(From,End,Tint,3.4f,3.4f,.073f);
+        const bool bShock=Item->Form==EForm::Nexus;
+        const bool bShockCombo=bShock && Burst;
+        // Core blinding inner laser beam + iconic lingering railgun helical spiral OR ASMD shock rings!
+        Ribbon(From,End,FMath::Lerp(Tint,FLinearColor::White,.78f),bShockCombo?3.6f:1.9f,bShockCombo?16.f:12.f,bShock?.38f:.68f);
+        if(!Reduced){
+            Ribbon(From,End,Tint,bShockCombo?7.2f:3.8f,5.2f,bShock?.30f:.48f);
+            if(bShock){
+                // UT99 ASMD Shock Rifle: luminous violet shock rings spaced evenly along the beam!
+                const int32 Rings=FMath::Clamp(int32(Distance/260.f),2,6);
+                for(int32 R=1;R<=Rings;++R){
+                    const FVector At=From+Axis*(double(R)/(Rings+1));
+                    const FVector RingUp=A*16.0;
+                    const FVector RingRt=B*16.0;
+                    const float Dur=0.34f+0.04f*R;
+                    Ribbon(At-RingUp,At+RingUp,Tint,2.4f,8.f,Dur);
+                    Ribbon(At-RingRt,At+RingRt,Tint,2.4f,8.f,Dur);
+                }
+            }else{
+                // Quake III Railgun / Instagib / InstaFreeze: iconic lingering helical plasma coil wrapping the beam!
+                const int32 HelixSteps=FMath::Clamp(int32(Distance/95.f),10,28);
+                const double Turns=FMath::Clamp(Distance/380.0,2.5,6.0);
+                const double Radius=InstaFreezeMode?10.5:9.0;
+                FVector PrevPt=From;
+                for(int32 H=1;H<=HelixSteps;++H){
+                    const double T=double(H)/HelixSteps;
+                    const double Ang=T*Turns*UE_TWO_PI;
+                    const double Env=FMath::Sin(UE_DOUBLE_PI*FMath::Clamp(T*6.0,0.0,0.5));
+                    const FVector NextPt=From+Axis*T+(A*FMath::Cos(Ang)+B*FMath::Sin(Ang))*(Radius*Env);
+                    if(H>1) Ribbon(PrevPt,NextPt,Tint,2.2f,7.5f,0.95f);
+                    PrevPt=NextPt;
+                }
+            }
+        }
     }else if(Type==EPath::Arc){
-        const int32 Segments=Reduced?3:7;
+        const bool bPulseBeam=Item->Form==EForm::Chorus;
+        const int32 Segments=Reduced?4:(bPulseBeam?8:11);
+        const double JitterSeed=LiveTime*(bPulseBeam?26.0:58.0);
         FVector Previous=From;
         for(int32 I=1;I<=Segments;++I){
             const double T=double(I)/Segments;
-            const FVector Next=I==Segments?FVector(End):FVector(From)+Axis*T+
-                (A*FMath::Cos(2.6*I)+B*FMath::Sin(4.7*I))*FMath::Min(8.,Distance*.035)*FMath::Sin(UE_DOUBLE_PI*T);
-            Ribbon(Previous,Next,Tint,2.35f,6,.084f);
+            const double Envelope=FMath::Sin(UE_DOUBLE_PI*T);
+            const double Amp=bPulseBeam?FMath::Min(9.5,Distance*.028):FMath::Min(15.5,Distance*.052);
+            const FVector Offset=(A*FMath::Sin(JitterSeed+I*2.9)+B*FMath::Cos(JitterSeed*1.37+I*4.3))*Amp*Envelope;
+            const FVector Next=I==Segments?FVector(End):FVector(From)+Axis*T+Offset;
+            Ribbon(Previous,Next,FMath::Lerp(Tint,FLinearColor::White,.65f),bPulseBeam?3.2f:2.1f,11.f,.075f);
+            if(!Reduced){
+                Ribbon(Previous,Next,Tint,bPulseBeam?6.2f:4.4f,5.5f,.068f);
+                // Branching crackling lightning forks on Quake 3 Lightning Gun!
+                if(!bPulseBeam && (I==3 || I==7) && I<Segments){
+                    const FVector ForkEnd=Next+(A*FMath::Cos(JitterSeed+I*5.1)+B*FMath::Sin(JitterSeed+I*3.7))*34.0+Forward*45.0;
+                    Ribbon(Next,ForkEnd,Tint,1.5f,7.f,.055f);
+                }
+            }
             Previous=Next;
         }
     }else if(Ordinary){
-        // Each resolved lane draws one moving glint. The finish point
-        // and the number of lanes come from the match, even on a miss.
-        Travel=FMath::Clamp(.025f+Distance*.000018f,.038f,.085f);
-        const float Length=FMath::Min(.18f*Distance,Fan?12.f:Item->Form==EForm::Reach?32.f:22.f);
-        const FVector Inset=Forward*(Length*.5f);
-        Pulses->Add(State,Tint,From+Inset,End-Inset,FVector::ZeroVector,Length,Fan?.82f:1.25f,
-                    2.5f*Gain,Travel,0,false);
+        if(Sniper){
+            // Crisp lingering supersonic white-silver contrail for AWP / UT99 Sniper / Q3F Recon!
+            Ribbon(From,End,FLinearColor(.92f,.95f,1.f),1.15f,3.8f,0.38f);
+            if(!Reduced) Ribbon(From,End,FLinearColor(.68f,.78f,.90f),2.2f,1.2f,0.28f);
+        }else{
+            // Sleek, fast ballistic bullet tracer (never a fat cartoon orb).
+            Travel=FMath::Clamp(.018f+Distance*.000014f,.024f,.062f);
+            const float Length=FMath::Min(.22f*Distance,Fan?18.f:Suppressed?16.f:34.f);
+            const float Width=Fan?.62f:Suppressed?.48f:.78f;
+            const float Glow=Suppressed?1.1f:3.4f;
+            const FVector Inset=Forward*(Length*.5f);
+            Pulses->Add(State,Tint,From+Inset,End-Inset,FVector::ZeroVector,Length,Width,
+                        Glow*Gain,Travel,0,false);
+        }
     }else if(Type==EPath::Contact){
+        const bool bKnife=Item->Form==EForm::Knot;
         const float Reach=FMath::Min(Distance,135.f);
         const FVector Sweep=FVector(From)+Forward*Reach*.73;
-        const float Span=FMath::Min(32.f,Reach*.29f);
-        Travel=.072f;
-        Pulses->Add(State,Tint,Sweep-A*Span,Sweep+A*Span,Forward*Span*.8+B*Span*.22,
-                    Span*.82f,2.7f,3.1f*Gain,Travel,0,false);
+        const float Span=FMath::Min(38.f,Reach*.34f);
+        Travel=.078f;
+        const FLinearColor SlashCol=bKnife?FLinearColor(.88f,.94f,1.f):FLinearColor(.16f,.92f,1.f);
+        Pulses->Add(State,SlashCol,Sweep-A*Span,Sweep+A*Span,Forward*Span*.85+B*Span*.24,
+                    Span*.90f,bKnife?1.4f:3.0f,5.2f*Gain,Travel,0,false);
+        if(!bKnife && !Reduced){
+            // Quake 3 Gauntlet electric buzzsaw secondary spark arc.
+            Pulses->Add(State,FLinearColor::White,Sweep+A*Span*.7-B*10,Sweep-A*Span*.7+B*10,Forward*Span*.6,
+                        Span*.75f,1.8f,7.5f*Gain,.065f,0,false);
+        }
     }else if(Type==EPath::Utility){
         for(int I=-1;I<=1;++I){
             if(Reduced && I) continue;
@@ -332,32 +430,47 @@ void UArenaGearPool::ShowPulse(FVector From,FVector End,FVector Normal,uint8 Sty
         }
         return;
     }else if(Type!=EPath::Field){
-        Travel=FMath::Clamp(.048f+Distance*.00003f,.05f,.112f);
-        const int32 Count=Reduced?1:Burst?5:Star?3:1;
+        // Freeze Tag Cryo Rifle (Frost) & Surge Rifle: crisp multi-filament energy shards!
+        Travel=FMath::Clamp(.038f+Distance*.000024f,.042f,.095f);
+        const int32 Count=Reduced?1:Burst?5:Star?3:2;
         for(int32 I=0;I<Count;++I){
-            const double Angle=UE_TWO_PI*I/Count;
+            const double Angle=UE_TWO_PI*I/Count+LiveTime*8.0;
             const FVector Radial=A*FMath::Cos(Angle)+B*FMath::Sin(Angle);
-            const double Span=Count==1?0.:FMath::Min(double(Distance)*.045,Burst?32.:11.);
-            const float Length=FMath::Min(Distance*.24f,Star?16.f:37.f);
-            const auto Color=I%2?FMath::Lerp(Tint,FLinearColor::White,.45f):Tint;
-            Pulses->Add(State,Color,From,End,Radial*Span,Length,Burst?3.2f:2.2f,5.f*Gain,Travel,0,false);
+            const double Span=Count==1?0.:FMath::Min(double(Distance)*.032,Burst?24.:9.);
+            const float Length=FMath::Min(Distance*.22f,Star?22.f:32.f);
+            const auto Color=I%2?FMath::Lerp(Tint,FLinearColor::White,.55f):Tint;
+            Pulses->Add(State,Color,From,End,Radial*Span,Length,Star?1.8f:2.1f,6.5f*Gain,Travel,0,false);
         }
     }
-    if(bNiagaraLive && Type!=EPath::Utility && Type!=EPath::Contact){
-        const float MuzzleScale=Burst?1.25f:(Type==EPath::Beam || Type==EPath::Arc?1.15f:(Fan?1.1f:.85f));
+    if(bNiagaraLive && Type!=EPath::Utility && Type!=EPath::Contact && !Suppressed){
+        const float MuzzleScale=Burst?1.30f:(Sniper?1.35f:(Type==EPath::Beam || Type==EPath::Arc?1.15f:(Fan?1.25f:.80f)));
         NiagaraFX->SpawnMuzzle(State,From,Forward,Tint,MuzzleScale,Reduced);
-        if(Ordinary && !Fan) NiagaraFX->SpawnTracer(State,From,End,Tint,.85f,Reduced);
+        if(Ordinary && !Fan && !Sniper) NiagaraFX->SpawnTracer(State,From,End,Tint,.72f,Reduced);
     }
-    // A zero normal represents open air. Surface contact adds a colored cloud
-    // with a brighter, shorter-lived center and drifting fragments of light.
+    // Surface contact / detonation VFX + 3D Shockwave Domes!
     const FVector N=FVector(Normal).GetSafeNormal();
+    const bool bShockCombo=(Item->Form==EForm::Nexus && Burst);
+    const bool bRedeemer=(Item->Form==EForm::Crown);
+    if(bNiagaraLive && (bShockCombo || bRedeemer)){
+        const FLinearColor DomeTint=bRedeemer?FLinearColor(1.f,.82f,.32f):FLinearColor(.74f,.18f,1.f);
+        const float BlastScale=bRedeemer?2.85f:2.15f;
+        NiagaraFX->SpawnBlast(State,FVector(End)+N*6.,DomeTint,BlastScale,Reduced,N);
+        NiagaraFX->SpawnShockwave(State,FVector(End)+N*6.,DomeTint,bRedeemer?720.f:460.f,bRedeemer?0.68f:0.52f,true,Reduced);
+        return;
+    }
     if(N.IsNearlyZero()) return;
     if(bNiagaraLive){
         if(Burst || Type==EPath::Field){
-            NiagaraFX->SpawnBlast(State,FVector(End)+N*4.,Tint,Burst?1.35f:1.1f,Reduced,N);
+            const bool bPlasmaSplash=(Item->Form==EForm::Eclipse || Item->Form==EForm::Chorus);
+            const bool bBioSplat=(Item->Form==EForm::Vault);
+            const FLinearColor BlastTint=bPlasmaSplash?(Item->Form==EForm::Chorus?FLinearColor(.12f,1.f,.36f):FLinearColor(.10f,.78f,1.f))
+                :bBioSplat?FLinearColor(.32f,1.f,.06f)
+                :FLinearColor(1.f,.48f,.10f);
+            const float BlastScale=bPlasmaSplash?0.62f:bBioSplat?(Burst?1.35f:0.78f):(Burst?1.45f:1.15f);
+            NiagaraFX->SpawnBlast(State,FVector(End)+N*4.,BlastTint,BlastScale,Reduced,N);
         }else{
-            const FLinearColor SparkColor=Ordinary?FLinearColor(1.f,.76f,.32f):Tint;
-            NiagaraFX->SpawnImpact(State,FVector(End),N,SparkColor,Fan?.8f:1.f,Reduced);
+            const FLinearColor SparkColor=Ordinary?FLinearColor(1.f,.80f,.38f):Tint;
+            NiagaraFX->SpawnImpact(State,FVector(End),N,SparkColor,Fan?.75f:Sniper?1.35f:1.f,Reduced);
         }
         return;
     }
@@ -470,7 +583,7 @@ bool FArenaPulsePoolTest::RunTest(const FString&)
     Cloud.Update(.25f,false);
     TestEqual(TEXT("Hitch retires"),Cloud.Active,0);
     for(int32 I=0;I<400;++I) Spawn((I&1)!=0,I%3?.3f:0.f);
-    TestTrue(TEXT("Bounded mixed burst"),Cloud.Active==96 && Cloud.Marks.Num()==96);
+    TestTrue(TEXT("Bounded mixed burst"),Cloud.Active==FArenaPulseCloud::Limit && Cloud.Marks.Num()==FArenaPulseCloud::Limit);
     Cloud.Update(.016f,false);
     Cloud.Update(0,true);
     TestEqual(TEXT("Reset also cancels delayed marks"),Cloud.Active,0);

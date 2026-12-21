@@ -19,15 +19,15 @@ namespace ArenaCatalog
 // Wire order is local to each catalog. The action ID is the stable event key.
 // Priority is a relative preference. Zero means a fallback or a fixed kit.
 const FRow Base[Size]={
-    {TEXT("PULSE"),TEXT("pulse"),0,150,{.08f,.95f,.69f},EForm::Pulse,TEXT("starter"),8000,0,0,36,105,false,TEXT("/Game/Pickups/Armory/SM_Pulse")},
-    {TEXT("TIDE"),TEXT("fan"),12,680,{.14f,.63f,1},EForm::Tide,TEXT("spread"),2300,2,0,0,0,false,TEXT("/Game/Pickups/Armory/SM_Tide")},
-    {TEXT("NOVA"),TEXT("burst"),52,95,{1,.52f,.088f},EForm::Nova,TEXT("rapid"),3850,1,0,0,0,false,TEXT("/Game/Pickups/Armory/SM_Nova")},
-    {TEXT("FLUX"),TEXT("orbit"),0,330,{.54f,1,.05f},EForm::Flux,TEXT("contact"),215,8,0,0,0,false,TEXT("/Game/Pickups/Armory/SM_Flux")},
-    {TEXT("COMET"),TEXT("bounce"),8,710,{1,.06f,.29f},EForm::Comet,TEXT("arc"),2300,3,0,0,0,false,TEXT("/Game/Pickups/Armory/SM_Comet")},
-    {TEXT("VORTEX"),TEXT("splash"),10,790,{.52f,.11f,1},EForm::Vortex,TEXT("impact"),3500,4,0,0,0,false,TEXT("/Game/Pickups/Armory/SM_Vortex")},
-    {TEXT("ARC"),TEXT("channel"),80,80,{.02f,.90f,1},EForm::Arc,TEXT("sustained"),920,5,0,0,0,false,TEXT("/Game/Pickups/Armory/SM_Arc")},
-    {TEXT("PRISM"),TEXT("focus"),7,995,{.82f,.69f,1},EForm::Prism,TEXT("precision"),8000,6,0,0,0,false,TEXT("/Game/Pickups/Armory/SM_Prism")},
-    {TEXT("ECLIPSE"),TEXT("field"),2,1250,{1,.76f,.08f},EForm::Eclipse,TEXT("control"),1550,7,0,0,0,false,TEXT("/Game/Pickups/Armory/SM_Eclipse")}
+    {TEXT("PULSE"),TEXT("pulse"),0,105,{1.f,.74f,.28f},EForm::Pulse,TEXT("starter"),8000,0,0,12,24,false,TEXT("/Game/Pickups/Armory/SM_Pulse")},
+    {TEXT("TIDE"),TEXT("fan"),16,900,{1.f,.70f,.24f},EForm::Tide,TEXT("spread"),2400,2,0,0,0,false,TEXT("/Game/Pickups/Armory/SM_Tide")},
+    {TEXT("NOVA"),TEXT("burst"),80,75,{1.f,.56f,.14f},EForm::Nova,TEXT("rapid"),4200,1,0,0,0,false,TEXT("/Game/Pickups/Armory/SM_Nova")},
+    {TEXT("FLUX"),TEXT("orbit"),0,360,{.16f,.92f,1.f},EForm::Flux,TEXT("contact"),225,8,0,0,0,false,TEXT("/Game/Pickups/Armory/SM_Flux")},
+    {TEXT("COMET"),TEXT("bounce"),10,800,{1.f,.18f,.14f},EForm::Comet,TEXT("arc"),2300,3,0,0,0,false,TEXT("/Game/Pickups/Armory/SM_Comet")},
+    {TEXT("VORTEX"),TEXT("splash"),12,800,{1.f,.44f,.06f},EForm::Vortex,TEXT("impact"),3500,4,0,0,0,false,TEXT("/Game/Pickups/Armory/SM_Vortex")},
+    {TEXT("ARC"),TEXT("channel"),100,55,{.26f,.78f,1.f},EForm::Arc,TEXT("sustained"),1100,5,0,0,0,false,TEXT("/Game/Pickups/Armory/SM_Arc")},
+    {TEXT("PRISM"),TEXT("focus"),10,1400,{.12f,.86f,1.f},EForm::Prism,TEXT("precision"),8000,6,0,0,0,false,TEXT("/Game/Pickups/Armory/SM_Prism")},
+    {TEXT("ECLIPSE"),TEXT("field"),45,105,{.08f,.74f,1.f},EForm::Eclipse,TEXT("control"),2600,7,0,0,0,false,TEXT("/Game/Pickups/Armory/SM_Eclipse")}
 };
 static FRow CircuitRow(uint8 Slot,const TCHAR* Label,const TCHAR* Action,FLinearColor Tint,EForm Form,
                        const TCHAR* Category,uint8 Priority,const TCHAR* Mesh)
@@ -119,21 +119,21 @@ FText FRow::Name() const
     case EForm::Chime: Title=TEXT("MEDIC RIFLE"); break;
     case EForm::Knot: Title=TEXT("KNIFE"); break;
     case EForm::Veil: Title=TEXT("RECALL PISTOL"); break;
-    case EForm::Duet: Title=TEXT("TWIN PISTOLS"); break;
-    case EForm::Loop: Title=TEXT("DISC LAUNCHER"); break;
-    case EForm::Vault: Title=TEXT("GRENADE LAUNCHER"); break;
-    case EForm::Chorus: Title=TEXT("BURST RIFLE"); break;
+    case EForm::Duet: Title=TEXT("ENFORCER"); break;
+    case EForm::Loop: Title=TEXT("RIPPER"); break;
+    case EForm::Vault: Title=TEXT("GES BIO-RIFLE"); break;
+    case EForm::Chorus: Title=TEXT("PULSE GUN"); break;
     case EForm::Needle: Title=TEXT("SNIPER RIFLE"); break;
     case EForm::Nexus: Title=TEXT("SHOCK RIFLE"); break;
     case EForm::Bloom: Title=TEXT("FLAK CANNON"); break;
-    case EForm::Wisp: Title=TEXT("GUIDED ROCKETS"); break;
-    case EForm::Crown: Title=TEXT("SIEGE CANNON"); break;
-    case EForm::Courier: Title=TEXT("SCOUT CARBINE"); break;
-    case EForm::Warden: Title=TEXT("HEAVY RIFLE"); break;
-    case EForm::Mender: Title=TEXT("MEDIC RIFLE"); break;
-    case EForm::Anchor: Title=TEXT("GUARD RIFLE"); break;
-    case EForm::Kite: Title=TEXT("SCOUT SMG"); break;
-    case EForm::Weaver: Title=TEXT("ENGINEER RIFLE"); break;
+    case EForm::Wisp: Title=TEXT("EIGHTBALL ROCKETS"); break;
+    case EForm::Crown: Title=TEXT("REDEEMER"); break;
+    case EForm::Courier: Title=TEXT("SCOUT NAILGUN"); break;
+    case EForm::Warden: Title=TEXT("PIPEBOMB LAUNCHER"); break;
+    case EForm::Mender: Title=TEXT("MEDIC SUPER-NAIL"); break;
+    case EForm::Anchor: Title=TEXT("SOLDIER ROCKETS"); break;
+    case EForm::Kite: Title=TEXT("RECON LASER RIFLE"); break;
+    case EForm::Weaver: Title=TEXT("ASSAULT CANNON"); break;
     default: break;
     }
     return FText::AsLocalizable_Advanced(TEXT("ModArena.Weapons"),Action,Title);

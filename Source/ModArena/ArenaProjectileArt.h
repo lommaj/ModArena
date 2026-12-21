@@ -6,23 +6,29 @@ class AArenaState;
 class UStaticMeshComponent;
 
 // Upgrades authoritative and client-predicted projectile visuals from bare spheres
-// to oriented 3D weapon chassis (rockets with fins & exhaust light, tumbling
-// grenades, spinning ripper blades, and plasma containment rings) plus Niagara
-// exhaust contrails while keeping the root UStaticMeshComponent intact.
+// to weapon-exact oriented 3D silhouettes across Base (Q3A), Unreal Shooter (UT99),
+// Modern Strike (CS), and Squad Fortress (Q3F) with dynamic lighting and trails.
 namespace ArenaProjectileArt
 {
     enum class EArchetype : uint8
     {
         Rocket,
         Grenade,
-        Disc,
-        Plasma,
-        Bolt
+        PlasmaBolt,
+        BioGlob,
+        RipperBlade,
+        FlakShard,
+        FlakShell,
+        ShockCore,
+        RedeemerNuke,
+        Nail
     };
 
-    MODARENA_API EArchetype Classify(uint8 Kind, bool bCircuit);
-    MODARENA_API void Dress(UStaticMeshComponent* Core, AArenaState* State, uint8 Kind, bool bCircuit, bool bField);
+    MODARENA_API EArchetype Classify(uint8 Kind, bool bCircuit, bool bAlt = false, bool bShard = false, bool bRelay = false);
+    MODARENA_API void Dress(UStaticMeshComponent* Core, AArenaState* State, uint8 Kind, bool bCircuit, bool bField,
+                            bool bAlt = false, bool bShard = false, bool bRelay = false);
     MODARENA_API void Update(UStaticMeshComponent* Core, AArenaState* State, const FVector& At, const FVector& Velocity,
-                             uint8 Kind, bool bCircuit, bool bField, float& TrailTimer, float Dt);
+                             uint8 Kind, bool bCircuit, bool bField, float& TrailTimer, float Dt,
+                             bool bAlt = false, bool bShard = false, bool bRelay = false);
     MODARENA_API void Retire(UStaticMeshComponent* Core);
 }

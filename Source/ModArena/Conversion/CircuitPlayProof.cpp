@@ -17,7 +17,7 @@ bool FCircuitPlayTest::RunTest(const FString& Parameters)
         TestTrue(Label+TEXT("one primary left"),Slot==Duet?Main.Cost==0:Main.Cost==1);
         TestTrue(Label+TEXT("one pool for both actions"),Main.MaxCharge==Alt.MaxCharge &&
             (Slot==Duet?Alt.Cost==0 && Alt.MaxCharge==0:Alt.Cost>=1 && Alt.MaxCharge>=Alt.Cost));
-        TestTrue(Label+TEXT("distinct cadence"),Main.DelayMS>0 && Alt.DelayMS>Main.DelayMS);
+        TestTrue(Label+TEXT("distinct cadence"),Main.DelayMS>0 && Alt.DelayMS>0 && Alt.DelayMS!=Main.DelayMS);
         for(bool Alternate:{false,true}){
             const auto R=Rule(Slot,Alternate);
             const FString Case=Label+(Alternate?TEXT("alternate "):TEXT("primary "));
@@ -50,7 +50,6 @@ bool FCircuitPlayTest::RunTest(const FString& Parameters)
                     Flight.At=Flight.Advance(Origin,X);
                 TestTrue(Case+TEXT("bounded finite flight"),Flight.StepsLeft==0 && !Flight.At.ContainsNaN());
                 TestTrue(Case+TEXT("expiry is final"),!Flight.Contact(Z,false) && Flight.Advance(Origin,X)==Flight.At);
-                if(Slot==Loop) TestTrue(Case+TEXT("returns to owner"),Flight.Returning && Flight.At==Origin);
             }
         }
     }
@@ -59,96 +58,87 @@ bool FCircuitPlayTest::RunTest(const FString& Parameters)
     TestTrue(TEXT("Invalid slot is inert"),!Spend(255,false,Reserve,0,Deadline) && Reserve==5 && Deadline==0);
     TestTrue(TEXT("No deadline overflow"),!Spend(Loop,true,Reserve,MAX_int64,Deadline) && Reserve==5 && Deadline==0);
     FFlight A,B;
-    TestFalse(TEXT("No phantom lane"),A.Start(Duet,false,Origin,X,2));
-    TestFalse(TEXT("No stationary start"),A.Start(Duet,false,Origin,Origin));
+    TestFalse(TEXT("No phantom lane"),A.Start(Bloom,false,Origin,X,9));
+    TestFalse(TEXT("No stationary start"),A.Start(Loop,false,Origin,Origin));
     TestFalse(TEXT("No invalid flight"),A.Start(255,false,Origin,X));
     TestTrue(TEXT("Starter never depletes"),Spend(Duet,false,Reserve) && Spend(Duet,true,Reserve) && Reserve==5);
 
-    for(bool Alt:{false,true}){
-        A.Start(Duet,Alt,Origin,X,0);
-        B.Start(Duet,Alt,Origin,X,1);
-        for(int32 I=0;I<8;++I){
-            A.At=A.Advance(Origin,X);
-            B.At=B.Advance(Origin,X);
-        }
-        const FVector Center=X*(Rule(Duet,Alt).Speed*CircuitPlay::Step*8.);
-        TestTrue(TEXT("Pair stays centered"),((A.At+B.At)*.5).Equals(Center,.001));
-        TestTrue(TEXT("Orbit widens and reverses"),FMath::IsNearlyEqual((A.At-Center).Size(),Alt?42.:20.,.001) &&
-            (Alt?A.At.Z<0:A.At.Z>0));
+    // 1. Ripper (Loop): Primary ricochets up to 5x off walls; Alt explodes on first wall hit!
+    A.Start(Loop,false,Origin,X);
+    A.At=A.Advance(Origin,X);
+    TestTrue(TEXT("Ripper primary ricochets off wall 1"),A.Contact(-X,false) && A.Velocity.X<0);
+    for(int32 Bounce=0;Bounce<4;++Bounce) TestTrue(TEXT("Ripper ricochets up to 5x"),A.Contact(X,false));
+    TestFalse(TEXT("Ripper terminates after 5 ricochets"),A.Contact(-X,false));
+    B.Start(Loop,true,Origin,X);
+    B.At=B.Advance(Origin,X);
+    TestFalse(TEXT("Ripper alt explosive disc detonates on first wall"),B.Contact(-X,false));
 
-        A.Start(Loop,Alt,Origin,X);
-        A.At=A.Advance(Origin,X);
-        TestTrue(TEXT("First barrier sends ring home"),A.Contact(-X,false));
-        TestFalse(TEXT("Return blocked once"),A.Contact(X,false));
-        B.Start(Loop,Alt,Origin,X);
-        TestFalse(TEXT("Player contact resolves"),B.Contact(-X,true));
+    // 2. Bio-Rifle (Vault): Gravity arc + Primary sticks to wall as Field mine + Alt splits into 5 droplets!
+    A.Start(Vault,false,Origin,X);
+    B=A;
+    for(int32 I=0;I<100;++I){
+        A.At=A.Advance(Origin,X,2.05);
+        B.At=B.Advance(Origin,X,1.025);
+    }
+    TestTrue(TEXT("Lower gravity raises Bio-Rifle arc"),B.At.Z>A.At.Z && A.Velocity.Z<0);
+    TestTrue(TEXT("Primary bio-glob sticks to surface as pulsing mine"),A.Contact(Z,false) && A.Field && A.Velocity.IsZero());
+    const int32 BioSteps=A.StepsLeft;
+    int32 BioPulses=0;
+    for(int32 I=0;I<BioSteps;++I) if(A.Pulse()) ++BioPulses;
+    TestTrue(TEXT("Stuck bio-glob pulses and expires cleanly"),BioPulses>0 && A.StepsLeft==0);
+    B.Start(Vault,true,Origin,X);
+    B.At=B.Advance(Origin,X);
+    TestFalse(TEXT("Bio Mega-Glob detonates on contact"),B.Contact(Z,false));
+    TestEqual(TEXT("Bio Mega-Glob splits into 5 sticky globs"),B.Children(),5);
 
-        A.Start(Vault,Alt,Origin,X);
-        B=A;
-        for(int32 I=0;I<100;++I){
-            A.At=A.Advance(Origin,X,2.05);
-            B.At=B.Advance(Origin,X,1.025);
-        }
-        TestTrue(TEXT("Lower gravity raises the arc"),B.At.Z>A.At.Z && A.Velocity.Z<0);
-        TestTrue(TEXT("Only the second sun rebounds"),A.Contact(Z,false)==Alt);
-        if(Alt) TestTrue(TEXT("Single rebound"),A.Velocity.Z>0 && !A.Contact(Z,false));
-
-        const FVector Left=Direction(Chorus,Alt,X,0),Right=Direction(Chorus,Alt,X,2);
-        TestTrue(TEXT("Triad direction and spacing"),Direction(Chorus,Alt,X,1).Equals(X) &&
-            (Left+Right).GetSafeNormal().Equals(X) && (Alt?Right.Z>.08:Right.Y>.12));
-        TestTrue(TEXT("Separate lens paths"),Alt?Direction(Needle,true,X,0).Y<0 && Direction(Needle,true,X,1).Y>0:
-            Direction(Needle,false,X,0)==X && Direction(Needle,false,X,1)==Origin);
-
-        A.Start(Bloom,Alt,Origin,X);
-        A.At=A.Advance(Origin,X);
-        TestFalse(TEXT("Crystal releases at a wall"),A.Contact(-X,false));
-        TestEqual(TEXT("Shard count"),A.Children(),Alt?5:3);
-        FVector Sum=Origin;
-        for(int32 I=0;I<A.Children();++I){
-            B=A.Child(I);
-            TestTrue(TEXT("Shard leaves surface, no recursion"),B.At==A.At && B.Velocity.X<0 && !B.Children() &&
-                B.Value()>0 && B.Value()<A.Value() && !B.Child(0).StepsLeft);
-            Sum+=B.Velocity;
-            for(int32 N=0;N<48;++N) B.At=B.Advance(Origin,X);
-            TestTrue(TEXT("Shard expires"),!B.StepsLeft);
-        }
-        TestTrue(TEXT("Balanced split and bounded indices"),Sum.GetSafeNormal().Equals(-X,.001) &&
-            !A.Child(-1).StepsLeft && !A.Child(A.Children()).StepsLeft);
-
-        A.Start(Crown,Alt,X,Y);
-        TestFalse(TEXT("No early pulse"),A.Pulse());
-        A.OpenField();
-        const int32 Duration=A.StepsLeft;
-        int32 Events=0;
-        for(int32 I=0;I<Duration;++I){
-            if(A.Pulse()) ++Events;
-        }
-        A.OpenField();
-        TestTrue(TEXT("Stationary halo expires without restarting"),A.Field && A.At==X && A.Velocity.IsZero() &&
-            !A.Pulse() && A.StepsLeft==0 && Events==(Alt?4:6));
+    // 3. Flak Cannon (Bloom): Primary fires 9 immediate ricocheting shards; Alt fires arcing Flak Shell -> 6 shards!
+    TestEqual(TEXT("Flak Primary fires 9 immediate shards"),int32(Rule(Bloom,false).Count),9);
+    A.Start(Bloom,false,Origin,X,3);
+    A.At=A.Advance(Origin,X);
+    TestTrue(TEXT("Flak shard ricochets off wall"),A.Contact(-X,false));
+    B.Start(Bloom,true,Origin,X);
+    B.At=B.Advance(Origin,X);
+    TestFalse(TEXT("Flak Shell detonates on wall"),B.Contact(-X,false));
+    TestEqual(TEXT("Flak Shell splits into 6 shrapnel shards"),B.Children(),6);
+    for(int32 I=0;I<B.Children();++I){
+        FFlight Sh=B.Child(I);
+        TestTrue(TEXT("Flak shrapnel has no recursion"),Sh.At==B.At && !Sh.Children() && Sh.Value()>0);
     }
 
-    TestTrue(TEXT("Nexus tangency included"),Intersects(Origin,100.*X,50.*X+48.*Y));
-    TestFalse(TEXT("Nexus outside focus"),Intersects(Origin,100.*X,50.*X+48.01*Y));
+    // 4. Eightball (Wisp): Primary straight rocket; Alt 3 bouncing lobbed grenades!
+    A.Start(Wisp,false,Origin,X);
+    A.At=A.Advance(Origin,X);
+    TestFalse(TEXT("Eightball primary rocket explodes on first contact"),A.Contact(-X,false));
+    TestEqual(TEXT("Eightball alt launches 3 grenades"),int32(Rule(Wisp,true).Count),3);
+    B.Start(Wisp,true,Origin,X,1);
+    B.At=B.Advance(Origin,X);
+    B.Velocity.Z=-300.;
+    TestTrue(TEXT("Eightball alt grenade bounces"),B.Contact(Z,false) && B.Velocity.Z>0);
+
+    // 5. ASMD Shock Rifle (Nexus): generous 64 cm combo radius & huge combo blast!
+    TestTrue(TEXT("Nexus combo radius 64cm included"),Intersects(Origin,100.*X,50.*X+64.*Y));
+    TestFalse(TEXT("Nexus outside 64cm focus"),Intersects(Origin,100.*X,50.*X+64.1*Y));
     TestFalse(TEXT("Nexus behind barrier"),Intersects(Origin,100.*X,101.*X));
     TestFalse(TEXT("Nexus behind origin"),Intersects(Origin,100.*X,-X));
     TestFalse(TEXT("Nexus zero-length line"),Intersects(X,X,X));
-    TestTrue(TEXT("Nexus combo distinct from ordinary orb"),Rule(Nexus).Area>Rule(Nexus,true).Area &&
+    TestTrue(TEXT("Nexus Shock Combo dominates ordinary Shock Core"),Rule(Nexus).Area>Rule(Nexus,true).Area &&
         Rule(Nexus).Radius>Rule(Nexus,true).Radius);
-    A.Start(Wisp,false,Origin,X);
-    B.Start(Wisp,true,Origin,X);
+
+    // 6. Redeemer (Crown): Primary straight nuke, Alt guided steering nuke!
+    A.Start(Crown,false,Origin,X);
+    B.Start(Crown,true,Origin,X);
     for(int32 I=0;I<10;++I){
         A.At=A.Advance(Origin,Y);
         B.At=B.Advance(Origin,Y);
     }
-    TestTrue(TEXT("Alternate follows its guide more tightly"),A.Velocity.Y>0 &&
-        B.Velocity.GetSafeNormal().Y>A.Velocity.GetSafeNormal().Y);
-    const FVector Before=A.Velocity;
-    A.At=A.Advance(Origin,Origin);
-    TestTrue(TEXT("Coasts with no guide"),A.Velocity==Before);
-    A.At=A.Advance(Origin,-Before);
-    TestTrue(TEXT("Deterministic about-face without stalling"),!A.Velocity.Equals(Before) &&
-        FMath::IsNearlyEqual(A.Velocity.Size(),double(Rule(Wisp).Speed),.001));
+    TestTrue(TEXT("Redeemer Primary flies straight, Alt steers toward crosshair"),
+        FMath::IsNearlyZero(A.Velocity.Y,.01) && B.Velocity.Y>0);
+    const FVector Before=B.Velocity;
+    B.At=B.Advance(Origin,Origin);
+    TestTrue(TEXT("Guided Redeemer coasts with no guide"),B.Velocity==Before);
+    B.At=B.Advance(Origin,-Before);
+    TestTrue(TEXT("Guided Redeemer turns without stalling"),!B.Velocity.Equals(Before) &&
+        FMath::IsNearlyEqual(B.Velocity.Size(),double(Rule(Crown,true).Speed),.001));
     return !HasAnyErrors();
 }
 
@@ -219,11 +209,11 @@ bool FCircuitSecondaryTriggersTest::RunTest(const FString&)
 
     // 5. Alternate-only input + final-charge fallback + depleted ammo refusal.
     Trig.Reset(Vault);
-    uint8 VaultCharge = 3;
+    uint8 VaultCharge = 4;
     Out = Trig.Step(Vault, false, true, VaultCharge, 0, 0.016f);
-    TestEqual(TEXT("Alternate-only fires bouncing Vault grenade"), Out.Event, ETriggerEvent::SecondaryFire);
+    TestEqual(TEXT("Alternate-only fires Bio Mega-Glob"), Out.Event, ETriggerEvent::SecondaryFire);
     TestTrue(TEXT("Alternate flag set"), Out.bAlternate);
-    TestEqual(TEXT("Alternate spends 2 charges (3 -> 1)"), int32(VaultCharge), 1);
+    TestEqual(TEXT("Alternate spends 3 charges (4 -> 1)"), int32(VaultCharge), 1);
     // Final 1 charge with simultaneous buttons falls back to primary cleanly!
     Out = Trig.Step(Vault, true, true, VaultCharge, Trig.NextReadyMS, 0.016f);
     TestEqual(TEXT("Final 1 charge falls back to primary"), Out.Event, ETriggerEvent::PrimaryFire);

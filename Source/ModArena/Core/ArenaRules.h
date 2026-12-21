@@ -58,6 +58,7 @@ struct FArenaOrbView : public FFastArraySerializerItem
     UPROPERTY() FVector_NetQuantize10 Location=FVector::ZeroVector;
     UPROPERTY() uint8 Kind=0;
     UPROPERTY() bool Field=false;
+    UPROPERTY() uint8 StyleFlags=0; // bit0=Alt, bit1=Shard, bit2=Relay
 
     FVector PredictAt(double Now) const
     {

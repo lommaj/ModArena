@@ -112,7 +112,12 @@ public:
     void PlayFootstep(FVector At,bool Local,uint8 Surface,float Intensity=1.f);
     void PlayExplosion(FVector At,float Scale=1.f);
     void EmitProjectileTrail(FVector At,FVector BackwardDir,FLinearColor Tint,float Scale=1.f);
+    void EmitShockwave(FVector At,FLinearColor Tint,float MaxRadiusCm,float Duration=0.45f,bool bDoubleRing=true);
     void PresentPulse(ACharacter* Source,FVector From,FVector End,FVector Normal,bool Burst,uint8 Origin=255);
+#if WITH_EDITOR
+    void PreviewPulse(FVector From,FVector End,FVector Normal,const TCHAR* PackName,uint8 Style,bool Burst);
+    void ClearTransientFX();
+#endif
     virtual void TickComponent(float Dt,ELevelTick Type,FActorComponentTickFunction* Fn) override;
     virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& Out) const override;
 private:
@@ -144,7 +149,7 @@ private:
     int32 FootstepWaveCursor=0;
     class USoundWaveProcedural* AcquirePooledWave(TArray<TObjectPtr<class USoundWaveProcedural>>& Pool,int32& Cursor,int32 Capacity,int32 SampleRate);
     UFUNCTION(NetMulticast,Unreliable) void ShowPulses(const TArray<FArenaPulseEvent>& Events);
-    void ShowPulse(FVector From,FVector End,FVector Normal,uint8 Style,bool Burst);
+    void ShowPulse(FVector From,FVector End,FVector Normal,uint8 Style,bool Burst,const TCHAR* OverridePack=nullptr);
     TArray<FArenaPulseEvent> PendingPulses;
     virtual void EndPlay(const EEndPlayReason::Type Reason) override;
     void UpdateRoomSound(const AArenaState& State);

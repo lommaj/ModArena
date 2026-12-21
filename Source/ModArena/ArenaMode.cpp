@@ -349,12 +349,13 @@ bool AArenaMode::TraceArenaPulse(FVector Start,FVector End,ACharacter* Source,FH
     return true;
 }
 
-int32 AArenaMode::TraceRailBeam(FVector Start,FVector End,AArenaRunner* Source,TArray<FHitResult>& OutHits,bool& OutBrokeWindow)
+int32 AArenaMode::TraceRailBeam(FVector Start,FVector End,ACharacter* Source,TArray<FHitResult>& OutHits,bool& OutBrokeWindow)
 {
     OutHits.Reset();
     OutBrokeWindow=false;
     if(!GetWorld() || !Source) return 0;
 
+    auto* SourceRunner=Cast<AArenaRunner>(Source);
     FCollisionQueryParams Q(SCENE_QUERY_STAT(RailBeam),false,Source);
     constexpr int32 MaxPierces=6;
     FVector Cursor=Start;
@@ -367,7 +368,7 @@ int32 AArenaMode::TraceRailBeam(FVector Start,FVector End,AArenaRunner* Source,T
 
         AActor* HitActor=Hit.GetActor();
         if(Match && Match->Window && HitActor==Match->Window){
-            if(CanCross(Source)){
+            if(SourceRunner && CanCross(SourceRunner)){
                 OutBrokeWindow=true;
                 Q.AddIgnoredActor(HitActor);
                 Cursor=FVector(Hit.ImpactPoint)+Dir*2.f;
@@ -381,8 +382,8 @@ int32 AArenaMode::TraceRailBeam(FVector Start,FVector End,AArenaRunner* Source,T
             Q.AddIgnoredActor(HitRunner);
             // Friendly frozen teammates never block or shatter from friendly rail beams.
             const bool bFriendlyFrozen=Match && Match->TeamGame() && HitRunner->Frozen &&
-                Source->Scorecard() && HitRunner->Scorecard() &&
-                Source->Scorecard()->Team==HitRunner->Scorecard()->Team;
+                SourceRunner && SourceRunner->Scorecard() && HitRunner->Scorecard() &&
+                SourceRunner->Scorecard()->Team==HitRunner->Scorecard()->Team;
             if(!bFriendlyFrozen){
                 OutHits.Add(Hit);
             }

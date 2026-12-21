@@ -86,6 +86,7 @@ public:
     virtual void ResetModeEffects(AArenaRunner* Player,bool Spawning) override;
     virtual int32 FilterDamage(AArenaRunner* Player,int32 Damage) override;
     virtual void AlternateContact(AArenaRunner* Player,AArenaRunner* Target) override;
+    virtual bool PlayConversionAction(AArenaRunner* Player,bool Alternate,FVector Start,FVector Aim) override;
     virtual int32 PlayerContact(AArenaRunner* Player,bool Heavy) const override;
     void Support(ARelayRunner* Source);
     const ARelayRunner* BotSupportTarget(const ARelayRunner& Source,bool Contact,bool FlagRun) const;

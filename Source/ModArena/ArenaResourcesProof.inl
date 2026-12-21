@@ -61,12 +61,12 @@ bool FArenaResourcePolicyTest::RunTest(const FString&)
         RefillDelay(3,false,P)==11 && RefillDelay(8,false,P)==60);
     TestTrue(TEXT("Armor unaffected"),RefillDelay(9,false,P)==12 && Recharge(Player)==25 && !Recharge(Player));
     FArenaGearState Circuit;
-    TestTrue(TEXT("Circuit ignores policy"),Give(Circuit,1,true,P) && Circuit.Charge[1]==12 &&
+    TestTrue(TEXT("Circuit ignores policy"),Give(Circuit,1,true,P) && Circuit.Charge[1]==ArenaCatalog::Circuit[1].MaxCharge &&
         Give(Circuit,7,true,P) && RefillDelay(1,true,P)==12 && RefillDelay(8,true,P)==35);
     TestTrue(TEXT("Foundry reload clears all selection and resources"),Rules.Load(TEXT("Foundry")) &&
         Rules.CatalogMask==FArenaRules::FullCatalog && Rules.CatalogArt.IsEmpty() && !P.Mask && !P.Charges[8] && !P.Seconds[2]);
     FArenaGearState Stock;
-    TestTrue(TEXT("Restored stock caps and timers"),Give(Stock,1,false,P) && Stock.Charge[1]==12 &&
-        Give(Stock,2,false,P) && Stock.Charge[2]==52 && RefillDelay(1,false,P)==12 && RefillDelay(8,false,P)==35);
+    TestTrue(TEXT("Restored stock caps and timers"),Give(Stock,1,false,P) && Stock.Charge[1]==ArenaCatalog::Base[1].MaxCharge &&
+        Give(Stock,2,false,P) && Stock.Charge[2]==ArenaCatalog::Base[2].MaxCharge && RefillDelay(1,false,P)==12 && RefillDelay(8,false,P)==35);
     return !HasAnyErrors();
 }

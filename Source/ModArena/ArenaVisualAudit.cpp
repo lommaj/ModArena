@@ -7,6 +7,7 @@
 #include "ArenaGripPose.h"
 #include "ArenaOpponent.h"
 #include "ArenaProjectileArt.h"
+#include "ArenaVFX.h"
 #include "ArenaViewModel.h"
 #include "Camera/CameraActor.h"
 #include "Camera/CameraComponent.h"
@@ -54,6 +55,10 @@ static const FShot Shots[] = {
     { TEXT("FP_Grapple_Active.png"),  TEXT("arena"), 5, false, false, 99, 0 },
     // Oriented 3D Rocket Warhead in flight + thruster glow + Niagara exhaust trail
     { TEXT("FP_Rocket_Flight.png"),   TEXT("arena"), 5, false, false, 98, 0 },
+    // Live Projectile & Beam Showcases (Base Q3A, UT99 Circuit, Q3F + CS)
+    { TEXT("Proj_01_Q3_Arsenal.png"), TEXT("arena"), 7, false, false, 97, 0 },
+    { TEXT("Proj_02_UT99_Arsenal.png"), TEXT("circuit"), 5, false, false, 96, 0 },
+    { TEXT("Proj_03_Q3F_CS.png"),     TEXT("salt"),  2, false, false, 95, 0 },
     // All 9 Modern Strike (SaltRun) 1st-person weapon + glove holds
     { TEXT("FP_Salt_Spark.png"),      TEXT("salt"),  0, false, false, 0, 0 },
     { TEXT("FP_Salt_Wave.png"),       TEXT("salt"),  1, false, false, 0, 0 },
@@ -88,6 +93,7 @@ class FAuditRunner final : public IAutomationLatentCommand
     TWeakObjectPtr<UStaticMeshComponent> CustomFPWeapon;
     TWeakObjectPtr<UPoseableMeshComponent> CustomFPGlove;
     TWeakObjectPtr<UStaticMeshComponent> PreviewRocket;
+    TArray<TWeakObjectPtr<UStaticMeshComponent>> PreviewOrbs;
     FArenaGripBoneCache CustomGloveCache;
     FString OutDir;
     int32 Index = 0;
@@ -118,6 +124,8 @@ class FAuditRunner final : public IAutomationLatentCommand
         if (CustomFPWeapon.IsValid()) { CustomFPWeapon->DestroyComponent(); CustomFPWeapon.Reset(); }
         if (CustomFPGlove.IsValid())  { CustomFPGlove->DestroyComponent();  CustomFPGlove.Reset(); }
         if (PreviewRocket.IsValid())  { ArenaProjectileArt::Retire(PreviewRocket.Get()); PreviewRocket.Reset(); }
+        for (auto& Ref : PreviewOrbs) if (Ref.IsValid()) ArenaProjectileArt::Retire(Ref.Get());
+        PreviewOrbs.Reset();
     }
 
     void StageShot(const FShot& S)
@@ -137,6 +145,10 @@ class FAuditRunner final : public IAutomationLatentCommand
         P->PlayerFov = 100.f;
         P->Eyes->SetFieldOfView(100.f);
 
+        if (auto* Pool = GS->FindComponentByClass<UArenaGearPool>())
+        {
+            Pool->ClearTransientFX();
+        }
         if (S.bMenu)
         {
             P->bCleanView = true;
@@ -174,7 +186,67 @@ class FAuditRunner final : public IAutomationLatentCommand
             PC->SetViewTarget(P);
             const bool bGrappleShot = (S.MenuPage == 99);
             const bool bRocketShot = (S.MenuPage == 98);
+            const bool bProjShowcase = (S.MenuPage >= 95 && S.MenuPage <= 97);
             if (auto* HUD = PC->GetHUD()) HUD->bShowHUD = bGrappleShot || bRocketShot;
+            auto SpawnShowcaseOrb = [&](FVector At, FVector Vel, uint8 Kind, bool bCirc, bool bField, bool bAlt, bool bShard, bool bRelay)
+            {
+                if (auto* Orb = GS->Panel(At, FVector(24), FLinearColor::White, 11, false))
+                {
+                    Orb->SetStaticMesh(GS->Sphere);
+                    ArenaProjectileArt::Dress(Orb, GS, Kind, bCirc, bField, bAlt, bShard, bRelay);
+                    float DummyT = 0.f;
+                    ArenaProjectileArt::Update(Orb, GS, At, Vel, Kind, bCirc, bField, DummyT, 0.05f, bAlt, bShard, bRelay);
+                    PreviewOrbs.Add(Orb);
+                }
+            };
+            if (bProjShowcase)
+            {
+                auto* Pool = GS->FindComponentByClass<UArenaGearPool>();
+                if (S.MenuPage == 97) // Q3 Base Arsenal: Rocket, Grenade, Cyan Plasma Bolt, Helical Railgun Beam, Jagged Lightning Shaft!
+                {
+                    SpawnShowcaseOrb(FVector(-260, -145, 220), FVector(1500, 120, 30), 5, false, false, false, false, false); // Vortex Rocket
+                    SpawnShowcaseOrb(FVector(-310,  -55, 165), FVector(900, 100, 180), 4, false, false, false, false, false); // Comet Grenade
+                    SpawnShowcaseOrb(FVector(-260,   55, 200), FVector(2400, -40, 0),  8, false, false, false, false, false); // Eclipse Cyan Plasma
+                    SpawnShowcaseOrb(FVector(-180,   60, 200), FVector(2400, -40, 0),  8, false, false, false, false, false); // Second Eclipse bolt in stream
+                    if (Pool)
+                    {
+                        // Q3 Helical Railgun spiral beam (Style 7 = Prism)
+                        Pool->PreviewPulse(FVector(-460, -110, 115), FVector(320, -180, 270), FVector(-1, 0, 0), TEXT("arena"), 7, false);
+                        // Q3 Jagged multi-fork Lightning Gun shaft (Style 6 = Arc)
+                        Pool->PreviewPulse(FVector(-460,  110, 125), FVector(120,  175, 225), FVector(-1, 0, 0), TEXT("arena"), 6, false);
+                    }
+                }
+                else if (S.MenuPage == 96) // UT99 Circuit Arsenal: Shock Core, Ripper Blade, Bio-Glob, Flak Shards/Shell, Emerald Pulse, Redeemer Nuke!
+                {
+                    SpawnShowcaseOrb(FVector(-250, -165, 225), FVector(960, 40, 0),    5, true, false, true,  false, false); // ASMD Shock Core
+                    SpawnShowcaseOrb(FVector(-295,  -85, 160), FVector(2600, 200, 0),  1, true, false, false, false, false); // Ripper Sawblade
+                    SpawnShowcaseOrb(FVector(-295,   -5, 150), FVector(1200, 0, 150),  2, true, false, true,  false, false); // GES Bio Mega-Glob
+                    SpawnShowcaseOrb(FVector(-275,   80, 195), FVector(2400, -80, 20), 3, true, false, false, false, false); // Pulse Emerald Bolt
+                    SpawnShowcaseOrb(FVector(-290,  145, 165), FVector(1550, -60, 80), 6, true, false, true,  false, false); // Flak Shell Canister
+                    SpawnShowcaseOrb(FVector(-250,  160, 225), FVector(2500, 120, 40), 6, true, false, false, true,  false); // Molten Flak Shard
+                    SpawnShowcaseOrb(FVector(-190,  -15, 290), FVector(1050, 90, -20), 8, true, false, false, false, false); // Redeemer Nuclear Missile
+                    if (Pool)
+                    {
+                        // UT99 ASMD Shock Rifle violet beam with shock rings (circuit slot 5 = Nexus) + Emerald Pulse Alt beam (circuit slot 3 = Chorus)
+                        Pool->PreviewPulse(FVector(-460, -165, 115), FVector(160, -185, 220), FVector(-1, 0, 0), TEXT("circuit"), 5, false);
+                        Pool->PreviewPulse(FVector(-460,   95, 115), FVector(120,  140, 215), FVector(-1, 0, 0), TEXT("circuit"), 3, true);
+                        // Live Hollow Triple-Ring Violet ASMD Shock Combo Shockwave in background!
+                        Pool->EmitShockwave(FVector(160, -185, 220), FLinearColor(.74f, .18f, 1.f), 260.f, 0.52f, true);
+                    }
+                }
+                else if (S.MenuPage == 95) // Q3F Nails/Pipebomb/Soldier Rocket + CS AWP Supersonic Vapor Contrail!
+                {
+                    SpawnShowcaseOrb(FVector(-260, -140, 215), FVector(1750, 80, 20),  3, false, false, false, false, true);  // Q3F Soldier Rocket
+                    SpawnShowcaseOrb(FVector(-295,  -45, 165), FVector(1350, 40, 180), 1, false, false, false, false, true);  // Q3F Demoman Pipebomb
+                    SpawnShowcaseOrb(FVector(-295,   45, 195), FVector(2800, 0, 0),    0, false, false, false, false, true);  // Q3F Scout Nail
+                    SpawnShowcaseOrb(FVector(-295,  100, 195), FVector(2600, 0, 0),    2, false, false, false, false, true);  // Q3F Medic Emerald Syringe
+                    if (Pool)
+                    {
+                        // CS AWP lingering supersonic white vapor contrail (salt Offset=9 + slot 2 = Style 11)
+                        Pool->PreviewPulse(FVector(-460, -140, 125), FVector(340, 120, 255), FVector(-1, 0, 0), TEXT("salt"), 11, false);
+                    }
+                }
+            }
             if (bGrappleShot)
             {
                 GS->Rules.Switches |= FArenaRules::OffhandGrapple;
@@ -351,7 +423,28 @@ public:
             WaitFrames = 10;
             return false;
         }
-        if (--WaitFrames > 0) return false;
+        if (--WaitFrames > 0)
+        {
+            if (WaitFrames == 2 && Shots[Index].MenuPage >= 95 && Shots[Index].MenuPage <= 97)
+            {
+                if (auto* Pool = State->FindComponentByClass<UArenaGearPool>())
+                {
+                    if (Shots[Index].MenuPage == 97)
+                    {
+                        Pool->PreviewPulse(FVector(-460, 110, 125), FVector(120, 175, 225), FVector(-1, 0, 0), TEXT("arena"), 6, false);
+                    }
+                    else if (Shots[Index].MenuPage == 96)
+                    {
+                        Pool->PreviewPulse(FVector(-460, 95, 115), FVector(120, 140, 215), FVector(-1, 0, 0), TEXT("circuit"), 3, true);
+                    }
+                    else if (Shots[Index].MenuPage == 95)
+                    {
+                        Pool->PreviewPulse(FVector(-460, 115, 115), FVector(240, 165, 205), FVector(-1, 0, 0), TEXT("salt"), 9, false);
+                    }
+                }
+            }
+            return false;
+        }
         if (FScreenshotRequest::IsScreenshotRequested()) return false;
 
         const FString Path = OutDir / Shots[Index].FileName;

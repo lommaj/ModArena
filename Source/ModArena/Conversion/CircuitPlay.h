@@ -2,9 +2,18 @@
 
 #include "CoreMinimal.h"
 
-// Circuit is a fictional arena sport. All distances are in arena units, all
-// motion uses the same 120 Hz clock as ArenaCorePlay. The caller owns every
-// flight, charge counter, arena query, scoring decision and presentation cue.
+// Unreal Shooter (Circuit / UT99-inspired arena conversion). All distances are in
+// arena cm, all motion uses the deterministic 120 Hz clock shared with ArenaCorePlay.
+// Supports authentic UT99 Primary + Alt-Fire mechanics:
+//  0 Duet   (Enforcer):      Hitscan semi-auto / rapid sideways burst
+//  1 Loop   (Ripper):        Wall-ricocheting titanium sawblade / explosive disc
+//  2 Vault  (GES Bio-Rifle): Sticky arcing toxic bio-glob / mega-glob splitting into 5 globs
+//  3 Chorus (Pulse Gun):     Rapid emerald plasma bolts / continuous green plasma laser shaft
+//  4 Needle (Sniper Rifle):  High-lethality hitscan / precision zoomed power shot
+//  5 Nexus  (Shock Rifle):   Instant violet beam + SHOCK COMBO / slow Shock Core orb
+//  6 Bloom  (Flak Cannon):   9 ricocheting molten flak shards / arcing Flak Shell canister -> 6 shards
+//  7 Wisp   (Eightball):     Heavy straight rocket / 3-grenade bouncing lobbed salvo
+//  8 Crown  (Redeemer):      Massive tactical nuclear warhead / crosshair-guided nuclear missile
 namespace CircuitPlay
 {
 enum ESlot : uint8 { Duet,Loop,Vault,Chorus,Needle,Nexus,Bloom,Wisp,Crown,Count };
@@ -21,24 +30,24 @@ struct FRule
 };
 
 // Range is the suggested bot distance for flights, the actual limit for lines.
-// Nexus primary only awards area points if it energizes an existing Nexus orb.
+// Nexus primary awards massive Shock Combo area damage when hitting an active Nexus Shock Core.
 constexpr FRule Rule(uint8 Slot,bool Alt=false)
 {
     switch(Slot){
-    case Duet:   return Alt?FRule{ 0,0,420,34,2,3100,  0,  0,144,2600}:FRule{ 0,0,215,19,2,3500,  0, 0,132,3200};
-    case Loop:   return Alt?FRule{12,2,650,88,1,1300,  0,  0,180,2650}:FRule{12,1,390,61,1,1700,  0, 0,216,2400};
-    case Vault:  return Alt?FRule{ 8,2,850,78,1,2600,310, 76,240,1650}:FRule{ 8,1,590,68,1,2300,235,62,180,1700};
-    case Chorus: return Alt?FRule{24,2,510,30,3,2700,  0,  0,120,2700}:FRule{24,1,305,20,3,3000,  0, 0,120,3000};
-    case Needle: return Alt?FRule{10,2,920,64,2,4900,  0,  0,  0,   0}:FRule{10,1,710,91,1,8000,  0, 0,  0,   0};
-    case Nexus:  return Alt?FRule{16,2,620,55,1,2400,220, 44,300, 960}:FRule{16,1,280,37,1,6200,420,110,  0,   0};
-    case Bloom:  return Alt?FRule{10,2,780,46,1,1100,  0,  0, 52,2100}:FRule{10,1,490,39,1,1550,  0, 0, 80,2250};
-    case Wisp:   return Alt?FRule{12,2,740,115,1,3900,280, 92,270,1850}:FRule{12,1,455,85,1,4250,220,68,216,2450};
-    case Crown:  return Alt?FRule{ 1,1,1650,22,1,1500,540,36,120,1500}:FRule{ 1,1,1350,30,1,1800,365,25,144,1500};
+    case Duet:   return Alt?FRule{ 0,0,125,19,1,4200,  0,  0,  0,   0}:FRule{ 0,0,230,22,1,5500,  0,  0,  0,   0};
+    case Loop:   return Alt?FRule{24,2,600,65,1,2400,240, 60,220,2200}:FRule{24,1,350,45,1,2800,  0,  0,280,2600};
+    case Vault:  return Alt?FRule{24,3,850,88,1,2200,280, 78,240,1320}:FRule{24,1,310,36,1,2000,150, 32,220,1450};
+    case Chorus: return Alt?FRule{48,1, 65,14,1,1150,  0,  0,  0,   0}:FRule{48,1,110,22,1,2600,  0,  0,180,2400};
+    case Needle: return Alt?FRule{14,1,820,68,1,9500,  0,  0,  0,   0}:FRule{14,1,680,52,1,8000,  0,  0,  0,   0};
+    case Nexus:  return Alt?FRule{24,2,540,55,1,2800,210, 48,340, 960}:FRule{24,1,400,45,1,6500,480,150,  0,   0};
+    case Bloom:  return Alt?FRule{16,2,780,85,1,1900,260, 75,220,1550}:FRule{16,1,620,16,9,1500,  0,  0, 95,2500};
+    case Wisp:   return Alt?FRule{16,2,820,68,3,2400,240, 64,260,1350}:FRule{16,1,480,95,1,4200,310, 85,260,2100};
+    case Crown:  return Alt?FRule{ 2,1,1650,250,1,4500,720,200,360,1300}:FRule{ 2,1,1600,250,1,4500,720,200,360,1050};
     default:     return {};
     }
 }
 
-// Pay once per activation, never per lane, returning ring, shard or halo tick.
+// Pay once per activation, never per lane, ricochet, shard or bio-mine tick.
 inline bool Spend(uint8 Slot,bool Alt,uint8& Charge)
 {
     const auto R=Rule(Slot,Alt);
@@ -47,7 +56,6 @@ inline bool Spend(uint8 Slot,bool Alt,uint8& Charge)
     return true;
 }
 
-// Optional shared deadline for simulations without an existing action clock.
 inline bool Spend(uint8 Slot,bool Alt,uint8& Charge,int64 NowMS,int64& NextMS)
 {
     const auto R=Rule(Slot,Alt);
@@ -56,41 +64,49 @@ inline bool Spend(uint8 Slot,bool Alt,uint8& Charge,int64 NowMS,int64& NextMS)
     return true;
 }
 
-// Lanes are zero-based. Chorus changes the plane of its triad. The second
-// lens divides the central focus into two narrow, symmetric lines.
+// 2D conical spread for Flak Cannon 9-shard primary & 3-grenade Eightball Alt fan.
 inline FVector Direction(uint8 Slot,bool Alt,FVector Aim,int32 Lane)
 {
-    if(Lane<0 || Lane>=Rule(Slot,Alt).Count) return FVector::ZeroVector;
+    const int32 Total=Rule(Slot,Alt).Count;
+    if(Lane<0 || Lane>=Total) return FVector::ZeroVector;
     const FVector Forward=Aim.GetSafeNormal();
     if(Forward.IsZero()) return Forward;
     const FVector Side=Forward.Rotation().RotateVector(FVector::RightVector);
-    if(Slot==Chorus){
-        const FVector Axis=Alt?FVector::CrossProduct(Forward,Side):Side;
-        return (Forward+Axis*((Lane-1)*(Alt?.09:.13))).GetSafeNormal();
+    const FVector Up=FVector::CrossProduct(Side,Forward).GetSafeNormal();
+    if(Slot==Bloom && !Alt){
+        // 9 blazing UT99 Flak shards: 1 center + 8 around a tight 2D cone!
+        if(Lane==0) return Forward;
+        const double Angle=UE_TWO_PI*(Lane-1)/8.0;
+        const double Spread=(Lane%2==0)?0.068:0.105;
+        return (Forward+(Side*FMath::Cos(Angle)+Up*FMath::Sin(Angle))*Spread).GetSafeNormal();
     }
-    if(Slot==Needle && Alt) return (Forward+Side*(Lane==0?-.009:.009)).GetSafeNormal();
+    if(Slot==Wisp && Alt){
+        // 3 lobbed Eightball grenades fanned horizontally!
+        return (Forward+Side*((Lane-1)*0.115)).GetSafeNormal();
+    }
     return Forward;
 }
 
-// Supply the segment clipped to the first obstacle. An orb whose center lies
-// beyond that obstacle cannot be selected, even if its edge overlaps the end.
+// Generous Shock Combo ray-sphere intersection (64 cm core radius for crisp UT99 combos!).
 inline bool Intersects(FVector From,FVector To,FVector At)
 {
     const FVector Delta=To-From;
     const double LengthSq=Delta.SizeSquared();
     if(LengthSq<=UE_SMALL_NUMBER) return false;
     const double T=FVector::DotProduct(At-From,Delta)/LengthSq;
-    return T>=0. && T<=1. && FVector::DistSquared(From+Delta*T,At)<=48.*48.;
+    return T>=0. && T<=1. && FVector::DistSquared(From+Delta*T,At)<=64.*64.;
 }
 
-inline FVector SplitDirection(FVector Aim,int32 Lane,bool Alt=false)
+// Radial burst directions for Flak Shell (6 shrapnel) & Bio Mega-Glob (5 sticky droplets).
+inline FVector SplitDirection(FVector NormalOrVel,int32 Lane,int32 Total,bool bLobUp=false)
 {
-    const int32 Total=Alt?5:3;
-    if(Lane<0 || Lane>=Total || Aim.IsNearlyZero()) return FVector::ZeroVector;
-    const FVector Forward=Aim.GetSafeNormal();
+    if(Lane<0 || Lane>=Total || NormalOrVel.IsNearlyZero()) return FVector::ZeroVector;
+    const FVector Forward=NormalOrVel.GetSafeNormal();
     const FVector Side=Forward.Rotation().RotateVector(FVector::RightVector);
     const FVector Spoke=Side.RotateAngleAxis(360.*Lane/Total,Forward);
-    return (Forward+Spoke*(Alt?.56:.32)).GetSafeNormal();
+    FVector Out=(Forward*(bLobUp?0.65:0.55)+Spoke*0.72);
+    if(bLobUp) Out.Z+=0.35;
+    return Out.GetSafeNormal();
 }
 
 struct FFlight
@@ -98,6 +114,7 @@ struct FFlight
     uint8 Kind=Count;
     bool Alternate=false,Field=false,Shard=false,Returning=false;
     int32 StepsLeft=0;
+    int32 Bounces=0;
     FVector At=FVector::ZeroVector,Velocity=FVector::ZeroVector;
 
     bool Start(uint8 Slot,bool Alt,FVector Origin,FVector Aim,int32 Lane=0)
@@ -111,117 +128,126 @@ struct FFlight
         StepsLeft=R.Steps;
         Forward=Direction(Slot,Alt,Aim,Lane);
         Velocity=Forward*R.Speed;
-        if(Kind==Duet) Side=Forward.Rotation().RotateVector(FVector::RightVector)*(Lane==0?1.:-1.);
-        if(Kind==Vault) Velocity.Z+=Alt?675.:365.;
+        // Parabolic upward lob for Bio-Rifle globs, Flak Shell alt, and Eightball Alt grenades!
+        if(Kind==Vault) Velocity.Z+=Alt?340.:290.;
+        else if(Kind==Bloom && Alt) Velocity.Z+=310.;
+        else if(Kind==Wisp && Alt) Velocity.Z+=280.;
         return true;
     }
 
-    // Each call consumes one live step. Trace [At, result], then assign At
-    // the new location (or the contact point just outside the obstacle).
-    // On a miss with no steps left, resolve expiry without direct points.
     FVector Advance(FVector OwnerAt,FVector OwnerAim,double Gravity=2.05)
     {
         if(Field || StepsLeft<=0) return At;
-        const int32 Age=Rule(Kind,Alternate).Steps-StepsLeft;
         --StepsLeft;
+        const double GravScale=Gravity/2.05;
         switch(Kind){
-        case Duet:{
-            // Difference successive offsets so both cores start on the same
-            // checked origin and remain symmetric about the traveling center.
-            auto Offset=[&](int32 Tick){
-                const double Radius=(Alternate?42.:20.)*FMath::Min(1.,Tick/8.);
-                return Side.RotateAngleAxis(Tick*(Alternate?-10.:14.),Forward)*Radius;
-            };
-            Velocity=Forward*Rule(Kind,Alternate).Speed+(Offset(Age+1)-Offset(Age))/Step;
-            break;}
-        case Loop:
-            if(Age>=(Alternate?54:84)) Returning=true;
-            if(Returning){
-                const FVector Home=OwnerAt-At;
-                const double Speed=Alternate?4100.:3000.;
-                if(Home.SizeSquared()<=FMath::Square(Speed*Step)){
-                    StepsLeft=0;
-                    return OwnerAt;
-                }
-                Velocity=Home.GetSafeNormal()*Speed;
-            }
-            break;
         case Vault:
-            Velocity.Z-=1060.*Step*Gravity/2.05;
+            Velocity.Z-=980.*Step*GravScale;
+            break;
+        case Bloom:
+            if(Alternate && !Shard) Velocity.Z-=920.*Step*GravScale;
+            else if(Shard || !Alternate) Velocity.Z-=340.*Step*GravScale; // Slight hot shrapnel drop
             break;
         case Wisp:
-            if(!OwnerAim.IsNearlyZero()){
+            if(Alternate) Velocity.Z-=920.*Step*GravScale; // Lobbed bouncing Eightball grenades!
+            break;
+        case Crown:
+            // Redeemer Alt-Fire steers smoothly toward player crosshair!
+            if(Alternate && !OwnerAim.IsNearlyZero()){
                 const double Speed=Rule(Kind,Alternate).Speed;
                 const FVector Target=OwnerAim.GetSafeNormal();
-                // Limited turning, including a deterministic turn when looking
-                // directly back. A zero aim leaves the current course intact.
                 const FVector Heading=Velocity.GetSafeNormal();
                 FVector Axis=FVector::CrossProduct(Heading,Target);
-                const double Angle=FMath::RadiansToDegrees(FMath::Acos(FVector::DotProduct(Heading,Target)));
+                const double Angle=FMath::RadiansToDegrees(FMath::Acos(FMath::Clamp(FVector::DotProduct(Heading,Target),-1.,1.)));
                 if(!Axis.Normalize()) Axis=Heading.Rotation().RotateVector(FVector::UpVector);
-                Velocity=Heading.RotateAngleAxis(FMath::Min(Angle,Alternate?2.75:1.25),Axis)*Speed;
+                Velocity=Heading.RotateAngleAxis(FMath::Min(Angle,1.85),Axis)*Speed;
             }
             break;
-        default:break;
+        default: break;
         }
         return At+Velocity*Step;
     }
 
-    // Call only for blocking contacts. True means continue without scoring.
-    // False means terminal: award Value() for direct contact, then handle
-    // area, children or field exactly as on expiry. Never re-arm on timeout.
+    // Returns true if projectile continues (ricochet/bounce/stick); false if terminal detonation.
     bool Contact(FVector Normal,bool Player)
     {
         if(Field || Player || StepsLeft<=0) return false;
-        if(Kind==Loop && !Returning){ Returning=true; return true; }
         const FVector N=Normal.GetSafeNormal();
         if(N.IsZero()) return false;
-        if(Kind==Bloom && !Shard) Velocity=Velocity.MirrorByVector(N);
-        if(Kind!=Vault || !Alternate || Rebounded) return false;
-        Rebounded=true;
-        Velocity=Velocity.MirrorByVector(N)*.72;
-        return true;
+        // UT99 Ripper Primary: ricochets up to 5 times off walls/floors! (Alt explodes on first hit!)
+        if(Kind==Loop && !Alternate && Bounces<5){
+            ++Bounces;
+            Velocity=Velocity.MirrorByVector(N);
+            return true;
+        }
+        // UT99 Flak Cannon Primary shards & shrapnel: ricochet up to 2 times off walls!
+        if(Kind==Bloom && (!Alternate || Shard) && Bounces<2){
+            ++Bounces;
+            Velocity=Velocity.MirrorByVector(N)*0.82;
+            return true;
+        }
+        // UT99 Eightball Alt-Fire grenades: bounce up to 3 times!
+        if(Kind==Wisp && Alternate && Bounces<3){
+            ++Bounces;
+            Velocity=Velocity.MirrorByVector(N)*0.72;
+            return true;
+        }
+        // UT99 Bio-Rifle Primary globs (and split mini-globs) STICK to surfaces as pulsing area mines!
+        if(Kind==Vault && (!Alternate || Shard)){
+            OpenField();
+            return true;
+        }
+        // Flak Shell alt reflects once into split direction before bursting.
+        if(Kind==Bloom && Alternate && !Shard) Velocity=Velocity.MirrorByVector(N);
+        return false;
     }
 
-    int32 Value() const { return Shard?(Alternate?19:23):Rule(Kind,Alternate).Value; }
-    int32 Children() const { return Kind==Bloom && !Shard?(Alternate?5:3):0; }
+    int32 Value() const { return Shard?(Kind==Vault?28:18):Rule(Kind,Alternate).Value; }
+    int32 Children() const
+    {
+        if(Shard) return 0;
+        if(Kind==Bloom && Alternate) return 6; // Flak Shell bursts into 6 shrapnel shards!
+        if(Kind==Vault && Alternate) return 5; // Bio Mega-Glob bursts into 5 sticky mini-globs!
+        return 0;
+    }
 
-    // Call once at terminal contact or expiry, then retire the parent. Children
-    // move independently for 0.4 s and can never create another generation.
     FFlight Child(int32 Lane) const
     {
         FFlight Result;
-        if(Lane>=0 && Lane<Children()){
-            Result.Kind=Bloom;
+        const int32 Total=Children();
+        if(Lane>=0 && Lane<Total){
+            Result.Kind=Kind;
             Result.Alternate=Alternate;
             Result.Shard=true;
             Result.At=At;
-            Result.StepsLeft=48;
-            Result.Velocity=SplitDirection(Velocity,Lane,Alternate)*2700.;
+            if(Kind==Bloom){
+                Result.StepsLeft=56;
+                Result.Velocity=SplitDirection(Velocity,Lane,Total,false)*2400.;
+            }else if(Kind==Vault){
+                Result.StepsLeft=140;
+                Result.Velocity=SplitDirection(FVector::UpVector,Lane,Total,true)*520.;
+            }
         }
         return Result;
     }
 
-    // On Crown expiry/contact switch to the stationary phase. Call Pulse
-    // instead of Advance, using the result before retiring at zero steps.
+    // Bio-Rifle sticky mine phase: sticks on surface for 4.5s and checks proximity/expiry!
     void OpenField()
     {
-        if(Kind!=Crown || Field) return;
+        if(Kind!=Vault || Field) return;
         Field=true;
         Velocity=FVector::ZeroVector;
-        StepsLeft=Alternate?72:180;
+        StepsLeft=540; // 4.5 seconds at 120 Hz
     }
     bool Pulse()
     {
         if(!Field || StepsLeft<=0) return false;
-        const bool Active=StepsLeft%(Alternate?18:30)==0;
+        const bool Active=(StepsLeft%24==0) || (StepsLeft==1);
         --StepsLeft;
         return Active;
     }
-
 private:
-    bool Rebounded=false;
-    FVector Forward=FVector::ZeroVector,Side=FVector::ZeroVector;
+    FVector Forward=FVector::ForwardVector;
 };
 
 enum class ETriggerEvent : uint8
@@ -285,7 +311,6 @@ struct FTriggerState
             return Out;
         }
 
-        // Switching weapons mid-charge or mid-scope cleanly cancels without spending extra ammo.
         if (Slot != ActiveSlot)
         {
             const bool bHadState = (LoadedCount > 0 || bScoped || ChargeSec > 0.f);
@@ -296,10 +321,7 @@ struct FTriggerState
             bTightVolley = false;
             bPrimaryDown = bPrimary;
             bSecondaryDown = bSecondary;
-            if (bHadState)
-            {
-                Out.Event = ETriggerEvent::Cancelled;
-            }
+            if (bHadState) Out.Event = ETriggerEvent::Cancelled;
             return Out;
         }
 
@@ -307,7 +329,6 @@ struct FTriggerState
         const bool bPrimaryJustReleased  = !bPrimary && bPrimaryDown;
         const bool bSecondaryJustPressed = bSecondary && !bSecondaryDown;
 
-        // Sniper (Needle) zero-ammo toggle scope when bUseScopeAlt is enabled.
         if (Slot == Needle && bUseScopeAlt && bSecondaryJustPressed)
         {
             bScoped = !bScoped;
@@ -318,15 +339,10 @@ struct FTriggerState
             return Out;
         }
 
-        // Rocket Launcher (Wisp) multi-rocket charge load (1..6) on hold, release to fire salvo,
-        // and simultaneous Secondary toggles tight spiral volley.
         if (Slot == Wisp && (bPrimary || LoadedCount > 0))
         {
-            if (bPrimary && bSecondary)
-            {
-                bTightVolley = true;
-            }
-            if (bPrimaryJustPressed && LoadedCount == 0 && NowMS >= NextReadyMS && Charge >= 1)
+            if (bPrimary && bSecondary) bTightVolley = true;
+            if (bPrimary && LoadedCount == 0 && NowMS >= NextReadyMS && Charge >= 1)
             {
                 LoadedCount = 1;
                 ChargeSec = 0.f;
@@ -366,7 +382,6 @@ struct FTriggerState
             return Out;
         }
 
-        // Standard primary / alternate-only / simultaneous button resolution with server cadence & ammo bounds.
         if (bSecondary && !(Slot == Needle && bUseScopeAlt))
         {
             if (Spend(Slot, true, Charge, NowMS, NextReadyMS))
@@ -377,7 +392,6 @@ struct FTriggerState
             }
             else if (bPrimary && Spend(Slot, false, Charge, NowMS, NextReadyMS))
             {
-                // Final single charge falls back cleanly to primary when simultaneous buttons held.
                 Out.Event = ETriggerEvent::PrimaryFire;
                 Out.bAlternate = false;
                 Out.ProjectileCount = Rule(Slot, false).Count;

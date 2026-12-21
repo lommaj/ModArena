@@ -61,6 +61,7 @@ public:
     virtual void ResetModeEffects(AArenaRunner* Player,bool Spawning) {}
     virtual int32 FilterDamage(AArenaRunner* Player,int32 Damage) {return Damage;}
     virtual bool PlayConversionAction(AArenaRunner* Player,bool Alternate,FVector Start,FVector Aim){return false;}
+    bool LaunchRelayProjectile(AArenaRunner* Player,uint8 Role,bool Heavy,FVector Start,FVector Aim);
     virtual void AlternateContact(AArenaRunner* Player,AArenaRunner* Target) {}
     virtual bool AllowRespawn() const {return true;}
     virtual bool AllowContact(AArenaRunner* Player) const {return true;}
@@ -148,7 +149,7 @@ public:
     bool LoadWeaponPack(const FString& FileOrJson, FString& OutError);
     void UnloadWeaponPack() { ActiveWeaponPack.Reset(); }
     bool TraceArenaPulse(FVector Start,FVector End,ACharacter* Source,FHitResult& Hit);
-    int32 TraceRailBeam(FVector Start,FVector End,AArenaRunner* Source,TArray<FHitResult>& OutHits,bool& OutBrokeWindow);
+    int32 TraceRailBeam(FVector Start,FVector End,ACharacter* Source,TArray<FHitResult>& OutHits,bool& OutBrokeWindow);
     bool BoostFromContact(AArenaRunner* Who,const FHitResult& Hit);
     UFUNCTION(BlueprintNativeEvent, Category="Arena") void BuildRoom();
     UFUNCTION(BlueprintNativeEvent, Category="Arena") int32 ImpactDamage(FName Joint,bool Heavy);

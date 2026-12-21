@@ -460,15 +460,18 @@ void AArenaState::SyncRemoteOrbs(int32 ExpectedCount)
         const FLinearColor Color=bCircuit && View.Kind<ArenaCatalog::Size?
             ArenaCatalog::Circuit[View.Kind].Tint:View.Kind>0 && View.Kind<ArenaCatalog::Size?
             ArenaCatalog::Base[View.Kind].Tint:FLinearColor(1,.095f,.01f);
+        const bool bAlt=(View.StyleFlags&1)!=0;
+        const bool bShard=(View.StyleFlags&2)!=0;
+        const bool bRelay=(View.StyleFlags&4)!=0;
         if(!RemoteOrbs.IsValidIndex(i)){
             auto* Orb=Panel(Pos,FVector(24),Color,12,false);
             Orb->SetStaticMesh(Sphere);
-            if(View.Kind>0 || bCircuit) ArenaProjectileArt::Dress(Orb,this,View.Kind,bCircuit,View.Field);
+            if(View.Kind>0 || bCircuit || bRelay) ArenaProjectileArt::Dress(Orb,this,View.Kind,bCircuit,View.Field,bAlt,bShard,bRelay);
             RemoteOrbs.Add(Orb);
         }
-        if(View.Kind>0 || bCircuit){
+        if(View.Kind>0 || bCircuit || bRelay){
             float DummyTrail=1.f;
-            ArenaProjectileArt::Update(RemoteOrbs[i],this,Pos,FVector(View.Velocity),View.Kind,bCircuit,View.Field,DummyTrail,0.f);
+            ArenaProjectileArt::Update(RemoteOrbs[i],this,Pos,FVector(View.Velocity),View.Kind,bCircuit,View.Field,DummyTrail,0.f,bAlt,bShard,bRelay);
         }else{
             RemoteOrbs[i]->SetWorldLocation(Pos);
             RemoteOrbs[i]->SetWorldScale3D(FVector(View.Field?.75:.24));
@@ -493,9 +496,12 @@ void AArenaState::TickRemoteOrbs()
         const FVector Pos=View.PredictAt(Now);
         View.Location=Pos;
         if(auto* Orb=RemoteOrbs[i].Get()){
-            if(View.Kind>0 || bCircuit){
+            const bool bAlt=(View.StyleFlags&1)!=0;
+            const bool bShard=(View.StyleFlags&2)!=0;
+            const bool bRelay=(View.StyleFlags&4)!=0;
+            if(View.Kind>0 || bCircuit || bRelay){
                 float& Timer=RemoteTrailTimers.FindOrAdd(View.Id);
-                ArenaProjectileArt::Update(Orb,this,Pos,FVector(View.Velocity),View.Kind,bCircuit,View.Field,Timer,Dt);
+                ArenaProjectileArt::Update(Orb,this,Pos,FVector(View.Velocity),View.Kind,bCircuit,View.Field,Timer,Dt,bAlt,bShard,bRelay);
             }else{
                 Orb->SetWorldLocation(Pos);
             }

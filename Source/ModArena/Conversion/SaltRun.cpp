@@ -465,9 +465,16 @@ bool ASaltRunMode::PlayConversionAction(AArenaRunner* Player,bool Alternate,FVec
     const FVector From=Start+Facing.RotateVector({45,17,-16});
     P->Feedback(Alternate?5:4);
     bool Contact=false;
+    const FVector RightAxis=Facing.RotateVector(FVector::RightVector);
+    const FVector UpAxis=Facing.RotateVector(FVector::UpVector);
     for(int32 Index=0;Index<Count && Match->Winner<0;++Index){
-        const int32 Offset=(Index-Count/2)*SaltShop::FanStep;
-        const FVector Path=Facing.RotateVector(FRotator(Alternate?Offset:0,Alternate?0:Offset,0).Vector());
+        FVector Path=Aim.GetSafeNormal();
+        if(Count>1 && Index>0){
+            // Authentic 8-pellet 2D circular CS buckshot cone (1 center + 7 outer ring).
+            const double Angle=UE_TWO_PI*(Index-1)/double(Count-1);
+            const double Spread=(Index%2==0)?0.052:0.072;
+            Path=(Path+(RightAxis*FMath::Cos(Angle)+UpAxis*FMath::Sin(Angle))*Spread).GetSafeNormal();
+        }
         FHitResult Hit;
         const FVector End=Start+Path*Item.BotRange;
         if(TraceArenaPulse(Start,End,P,Hit)) BreakWindow();
