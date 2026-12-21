@@ -166,7 +166,7 @@ void FArenaNiagaraPool::SpawnBlast(AArenaState* State, const FVector& At, const 
         EmitBlastLight(State, At, Tint, Scale);
         SpawnShockwave(State, At, Tint, 145.f * FMath::Clamp(Scale, 0.7f, 3.5f),
             FMath::Clamp(0.24f + 0.08f * Scale, 0.24f, 0.58f), Scale >= 1.6f, false);
-        if (!SurfaceNormal.IsNearlyZero())
+        if (Scale >= 1.0f && !SurfaceNormal.IsNearlyZero())
         {
             EmitScorch(State, At, SurfaceNormal, Scale);
         }
@@ -346,8 +346,19 @@ void FArenaNiagaraPool::EmitBlastLight(AArenaState* State, const FVector& At, co
 void FArenaNiagaraPool::EmitScorch(AArenaState* State, const FVector& At, const FVector& Normal, float Scale)
 {
     if (!IsValid(State) || State->GetNetMode() == NM_DedicatedServer || !State->Sphere || !State->Alloy) return;
+    UWorld* World = State->GetWorld();
+    if (!World) return;
     const FVector N = Normal.GetSafeNormal();
     if (N.IsNearlyZero()) return;
+    // Only stamp scorch marks onto real static world geometry — NEVER spawn floating black orbs/discs on player hits or midair blasts!
+    FHitResult SurfaceHit;
+    FCollisionQueryParams Params(SCENE_QUERY_STAT(ArenaBlastScorch), false);
+    if (!World->LineTraceSingleByChannel(SurfaceHit, At + N * 12.0, At - N * 22.0, ECC_WorldStatic, Params) || !SurfaceHit.bBlockingHit)
+    {
+        return;
+    }
+    const FVector SurfN = SurfaceHit.ImpactNormal.GetSafeNormal();
+    if (SurfN.IsNearlyZero()) return;
     int32 Index = Scorches.IndexOfByPredicate([](const FScorch& Sc) { return Sc.Age >= Sc.Duration; });
     if (Index == INDEX_NONE)
     {
@@ -366,9 +377,9 @@ void FArenaNiagaraPool::EmitScorch(AArenaState* State, const FVector& At, const 
         Disc->SetCastShadow(false);
         if (auto* Mat = UMaterialInstanceDynamic::Create(State->Alloy, Disc))
         {
-            Mat->SetVectorParameterValue(TEXT("Tint"), FLinearColor(0.015f, 0.014f, 0.016f));
-            Mat->SetScalarParameterValue(TEXT("Metal"), 0.05f);
-            Mat->SetScalarParameterValue(TEXT("Rough"), 0.96f);
+            Mat->SetVectorParameterValue(TEXT("Tint"), FLinearColor(0.025f, 0.024f, 0.022f));
+            Mat->SetScalarParameterValue(TEXT("Metal"), 0.02f);
+            Mat->SetScalarParameterValue(TEXT("Rough"), 0.98f);
             Mat->SetScalarParameterValue(TEXT("Glow"), 0.0f);
             Disc->SetMaterial(0, Mat);
         }
@@ -376,13 +387,13 @@ void FArenaNiagaraPool::EmitScorch(AArenaState* State, const FVector& At, const 
         Slot.Disc = Disc;
     }
     UStaticMeshComponent* Disc = Slot.Disc.Get();
-    const float Radius = FMath::Clamp(Scale, 0.7f, 1.6f) * 1.15f;
-    // Align local +X along the surface normal and flatten X so it sits flush as a dark charred blast mark.
-    Disc->SetWorldLocationAndRotation(At - N * 1.5, N.Rotation());
-    Disc->SetWorldScale3D(FVector(0.015f, Radius, Radius));
+    const float Radius = FMath::Clamp(Scale, 0.6f, 1.5f) * 0.48f;
+    // Snap strictly flush to the traced static wall/floor surface so it never floats in midair.
+    Disc->SetWorldLocationAndRotation(FVector(SurfaceHit.ImpactPoint) + SurfN * 0.45, SurfN.Rotation());
+    Disc->SetWorldScale3D(FVector(0.008f, Radius, Radius));
     Disc->SetVisibility(true);
     Slot.Age = 0.f;
-    Slot.Duration = 18.f;
+    Slot.Duration = 14.f;
 }
 
 void FArenaNiagaraPool::Update(float Dt, bool Stop)
