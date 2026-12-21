@@ -1,28 +1,51 @@
 #include "ArenaOpponent.h"
+#include "ArenaCatalog.h"
 #include "ArenaCrest.h"
 #include "ArenaFacialMotion.h"
 #include "ArenaRookHair.h"
+#include "Core/ArenaGameState.h"
+#include "GoreLab.h"
 #include "LabRigProfile.h"
+#include "ProceduralMeshComponent.h"
 #include "Animation/AnimSequence.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Engine/SkeletalMesh.h"
 #include "Engine/Texture2D.h"
 #include "Engine/World.h"
 #include "Materials/MaterialInstanceDynamic.h"
+#include "Misc/CommandLine.h"
 #include "Misc/PackageName.h"
+#include "Misc/Parse.h"
 #if WITH_EDITOR && WITH_DEV_AUTOMATION_TESTS
 #include "ArenaRookFallbackProof.h"
 #endif
 
 namespace ArenaOpponent
 {
-void Dress(USkeletalMeshComponent* Mesh,int32 Style,int32 Team,bool bFallen)
+static const TCHAR* PickRosterPath(const AArenaState* State,int32 Style,int32 Team)
+{
+    if(!State) return nullptr;
+    const FString Pack=ArenaCatalog::Profile(State);
+    const uint32 Pick=uint32((Team==0 || Team==1)?Team:Style)&1u;
+    if(Pack==TEXT("circuit"))
+        return Pick?TEXT("/Game/Rigs/Roster/SK_UT_Xan"):TEXT("/Game/Rigs/Roster/SK_UT_Commando");
+    if(Pack==TEXT("salt"))
+        return (Team==1 || (Team<0 && Pick))?TEXT("/Game/Rigs/Roster/SK_CS_CT"):TEXT("/Game/Rigs/Roster/SK_CS_T");
+    if(Pack==TEXT("relay"))
+        return TEXT("/Game/Rigs/Roster/SK_Q3F_Trooper");
+    if(Pack==TEXT("surge") || Pack==TEXT("freeze") || State->Playlist==TEXT("INSTAGIB") || State->Playlist==TEXT("INSTAFREEZE") || State->Playlist==TEXT("INSTAFREEZECTF"))
+        return TEXT("/Game/Rigs/Roster/SK_Variant_Cryo");
+    return Pick?TEXT("/Game/Rigs/Roster/SK_Q3_Visor"):TEXT("/Game/Rigs/Roster/SK_Q3_Ranger");
+}
+
+void Dress(USkeletalMeshComponent* Mesh,int32 Style,int32 Team,bool bFallen,const TCHAR* OverrideAssetPath)
 {
     if(!IsValid(Mesh) || Mesh->IsSimulatingPhysics() || !Mesh->GetWorld() ||
        Mesh->GetWorld()->GetNetMode()==NM_DedicatedServer) return;
 
     auto* Original=Mesh->GetSkeletalMeshAsset();
     auto Compatible=[=](const TCHAR* Package,TWeakObjectPtr<USkeletalMesh>& Cached)->USkeletalMesh* {
+        if(!Package || !*Package) return nullptr;
         auto* Candidate=Cached.Get();
         if(!Candidate && FPackageName::DoesPackageExist(Package)){
             Candidate=LoadObject<USkeletalMesh>(nullptr,Package);
@@ -35,8 +58,29 @@ void Dress(USkeletalMeshComponent* Mesh,int32 Style,int32 Team,bool bFallen)
            !Candidate->GetPhysicsAsset() || Candidate->GetPhysicsAsset()!=Original->GetPhysicsAsset()) return nullptr;
         return Candidate;
     };
+
+    const auto* State=Mesh->GetWorld()->GetGameState<AArenaState>();
+    const bool bKeepStockRook=bFallen || !State || !Mesh->GetOwner() || Mesh->bVisibleInSceneCaptureOnly ||
+        FParse::Param(FCommandLine::Get(),TEXT("HostToolsProof")) ||
+        FParse::Param(FCommandLine::Get(),TEXT("RookProof"));
+
+    USkeletalMesh* Model=nullptr;
+    bool bIsRosterModel=false;
+    if(OverrideAssetPath && *OverrideAssetPath){
+        TWeakObjectPtr<USkeletalMesh> Dummy;
+        Model=Compatible(OverrideAssetPath,Dummy);
+        bIsRosterModel=(Model!=nullptr);
+    }else if(!bKeepStockRook){
+        static TMap<FName,TWeakObjectPtr<USkeletalMesh>> RosterCache;
+        if(const TCHAR* RosterPath=PickRosterPath(State,Style,Team)){
+            auto& Slot=RosterCache.FindOrAdd(FName(RosterPath));
+            Model=Compatible(RosterPath,Slot);
+            bIsRosterModel=(Model!=nullptr);
+        }
+    }
+
     static TWeakObjectPtr<USkeletalMesh> Base,Sleeves;
-    auto* Model=bFallen?Compatible(TEXT("/Game/Rigs/Rook/SK_RookSleeves"),Sleeves):nullptr;
+    if(!Model && bFallen) Model=Compatible(TEXT("/Game/Rigs/Rook/SK_RookSleeves"),Sleeves);
     if(!Model) Model=Compatible(TEXT("/Game/Rigs/Rook/SK_Rook"),Base);
     if(!Model){
         UE_LOG(LogTemp,Warning,TEXT("ROOK skipped unavailable or incompatible rig on %s"),*GetNameSafe(Original));
@@ -49,6 +93,30 @@ void Dress(USkeletalMeshComponent* Mesh,int32 Style,int32 Team,bool bFallen)
         Mesh->EmptyOverrideMaterials();
         Mesh->SetSkeletalMesh(Model);
         if(auto* Idle=LoadObject<UAnimSequence>(nullptr,RelayRig::Clips[0].Path)) Mesh->PlayAnimation(Idle,true);
+    }
+
+    if(bIsRosterModel){
+        // Strip robotic GoreLab forearm gauntlets & Rook crests that were sized for SK_Mannequin/SK_Rook sleeves.
+        if(auto* Rig=Cast<AImpactRig>(Mesh->GetOwner())){
+            for(auto& Pair:Rig->Sleeves)
+                if(auto* Sleeve=Pair.Value.Get()) Sleeve->DestroyComponent();
+            Rig->Sleeves.Reset();
+        }
+        ArenaCrest::Clear(Mesh);
+        // Preserve full authored 2K PBR character textures; apply subtle team tint on non-CS team modes.
+        const bool bSaltMode=State && ArenaCatalog::Profile(State)==TEXT("salt");
+        if(auto* Mat=Mesh->CreateDynamicMaterialInstance(0)){
+            if(!bSaltMode && (Team==0 || Team==1)){
+                const FLinearColor TCol=(Team==0)?FLinearColor(1.f,.36f,.26f):FLinearColor(.26f,.68f,1.f);
+                Mat->SetVectorParameterValue(TEXT("TeamTint"),TCol);
+                Mat->SetScalarParameterValue(TEXT("TeamMix"),0.22f);
+            }else{
+                Mat->SetScalarParameterValue(TEXT("TeamMix"),0.0f);
+            }
+        }
+        UE_LOG(LogTemp,Display,TEXT("ROSTER dressed %s style=%d team=%d bones=%d"),
+            *Model->GetName(),Style,Team,Mesh->GetNumBones());
+        return;
     }
 
     struct FKit { FLinearColor Cloth, Webbing; };

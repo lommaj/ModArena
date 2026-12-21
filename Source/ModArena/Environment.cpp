@@ -3,6 +3,7 @@
 #include "Components/StaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
 #include "Materials/MaterialInstanceDynamic.h"
+#include "Misc/PackageName.h"
 #include "UObject/ConstructorHelpers.h"
 
 void AArenaState::LoadEnvironment()
@@ -93,11 +94,25 @@ void AArenaState::BuildHealthItem()
         GlowLight->RegisterComponent();
     }
 
-    // Stylized sleek titanium-white tactical medkit floating and rotating at Center(0,0,65).
+    // Stylized PBR tactical medkit floating and rotating at Center(0,0,50).
     TGuardValue<bool> DynamicItem(bBuildingMap,false);
-    const FVector Center(0,0,65);
+    const FVector Center(0,0,50);
+    const TCHAR* MedkitPath=TEXT("/Game/Pickups/Roster/SM_Pickup_Medkit");
+    if(UStaticMesh* Authored=FPackageName::DoesPackageExist(MedkitPath)?LoadObject<UStaticMesh>(nullptr,MedkitPath):nullptr){
+        HealthItem=NewObject<UStaticMeshComponent>(this);
+        HealthItem->SetMobility(EComponentMobility::Movable);
+        HealthItem->SetStaticMesh(Authored);
+        HealthItem->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+        HealthItem->SetGenerateOverlapEvents(false);
+        HealthItem->SetCanEverAffectNavigation(false);
+        HealthItem->SetCastShadow(false);
+        HealthItem->SetWorldLocation(Center);
+        HealthItem->SetWorldScale3D(FVector(1.05f));
+        HealthItem->RegisterComponent();
+        return;
+    }
     const FLinearColor Shell(.74f,.80f,.84f), DarkFrame(.028f,.038f,.046f), MedGreen(.03f,.98f,.50f), Clasp(.36f,.42f,.48f);
-    HealthItem=Panel(Center,FVector(52,26,34),Shell,0,false);
+    HealthItem=Panel(Center+FVector(0,0,15),FVector(52,26,34),Shell,0,false);
     auto Trim=[&](FVector Offset,FVector Size,FLinearColor Color,float Glow=0,FRotator Rot=FRotator::ZeroRotator){
         auto* Child=Panel(Center+Offset,Size,Color,Glow,false);
         if(!Rot.IsZero()) Child->SetWorldRotation(Rot);

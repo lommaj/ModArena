@@ -2,7 +2,10 @@
 #include "ArenaLimits.h"
 #include "Fortress.h"
 #include "Components/StaticMeshComponent.h"
+#include "Engine/StaticMesh.h"
 #include "Kismet/GameplayStatics.h"
+#include "Materials/MaterialInstanceDynamic.h"
+#include "Misc/PackageName.h"
 
 void AArenaMode::ConfigureMatch()
 {
@@ -48,15 +51,41 @@ void AArenaMode::ConfigureMatch()
 void AArenaState::OnFlags()
 {
     if(!Ready && !HasAuthority()) return;
+    static const TCHAR* FlagPath=TEXT("/Game/Pickups/Roster/SM_Obj_Flag");
+    UStaticMesh* AuthoredFlag=FPackageName::DoesPackageExist(FlagPath)?LoadObject<UStaticMesh>(nullptr,FlagPath):nullptr;
     for(int32 T=0;T<Flags.Num();++T){
         const auto& Flag=Flags[T];
         if(!Banners.IsValidIndex(T*2)){
-            const FLinearColor Color=T?FLinearColor(.02f,.45f,1):FLinearColor(1,.035f,.008f);
-            Banners.Add(Panel(Flag.Position,{5,5,169},Color,1.2f,false));
-            Banners.Add(Panel(Flag.Position,{7,72,44},Color,2.8f,false));
+            const FLinearColor Color=T?FLinearColor(.08f,.50f,1.f):FLinearColor(1.f,.12f,.06f);
+            if(AuthoredFlag){
+                auto* FlagMesh=NewObject<UStaticMeshComponent>(this);
+                FlagMesh->SetMobility(EComponentMobility::Movable);
+                FlagMesh->SetStaticMesh(AuthoredFlag);
+                FlagMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+                FlagMesh->SetGenerateOverlapEvents(false);
+                FlagMesh->SetCanEverAffectNavigation(false);
+                FlagMesh->SetCastShadow(false);
+                FlagMesh->RegisterComponent();
+                if(auto* MID=FlagMesh->CreateDynamicMaterialInstance(0)){
+                    MID->SetVectorParameterValue(TEXT("TeamTint"),Color);
+                    MID->SetScalarParameterValue(TEXT("TeamMix"),0.65f);
+                }
+                Banners.Add(FlagMesh);
+                auto* Dummy=Panel(Flag.Position,{1,1,1},Color,0.f,false);
+                if(Dummy) Dummy->SetVisibility(false);
+                Banners.Add(Dummy);
+            }else{
+                Banners.Add(Panel(Flag.Position,{5,5,169},Color,1.2f,false));
+                Banners.Add(Panel(Flag.Position,{7,72,44},Color,2.8f,false));
+            }
         }
-        Banners[T*2]->SetWorldLocation(Flag.Position+FVector(0,0,85));
-        Banners[T*2+1]->SetWorldLocation(Flag.Position+FVector(0,36,144));
+        if(AuthoredFlag){
+            Banners[T*2]->SetWorldLocation(Flag.Position);
+            Banners[T*2+1]->SetWorldLocation(Flag.Position);
+        }else{
+            Banners[T*2]->SetWorldLocation(Flag.Position+FVector(0,0,85));
+            Banners[T*2+1]->SetWorldLocation(Flag.Position+FVector(0,36,144));
+        }
     }
 }
 

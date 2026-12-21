@@ -38,8 +38,9 @@ struct FShot
     int32 RowIndex;
     bool bThirdPerson;
     bool bMenu;
-    int32 MenuPage; // 0=Play, 6=Mods, 3=Pause
+    int32 MenuPage; // 0=Play, 6=Mods, 3=Pause, 94=PickupsGallery, 95..97=ProjShowcases
     int32 MenuMode; // ChoiceMode to display when bMenu && MenuPage==0
+    const TCHAR* OverrideChar = nullptr;
 };
 
 static const FShot Shots[] = {
@@ -53,12 +54,22 @@ static const FShot Shots[] = {
     { TEXT("Menu_06_Settings.png"),   TEXT("arena"), 0, false, true, 1, 0 },
     // Offhand Grapple live 1st-person cable + HUD verification
     { TEXT("FP_Grapple_Active.png"),  TEXT("arena"), 5, false, false, 99, 0 },
-    // Oriented 3D Rocket Warhead in flight + thruster glow + Niagara exhaust trail
+    // Oriented 3D PBR Rocket Warhead in flight + thruster glow + Niagara exhaust trail
     { TEXT("FP_Rocket_Flight.png"),   TEXT("arena"), 5, false, false, 98, 0 },
-    // Live Projectile & Beam Showcases (Base Q3A, UT99 Circuit, Q3F + CS)
+    // Live Projectile & Beam Showcases (Base Q3A, UT99 Circuit, Q3F + CS) + PBR Pickups/Objectives Gallery
     { TEXT("Proj_01_Q3_Arsenal.png"), TEXT("arena"), 7, false, false, 97, 0 },
     { TEXT("Proj_02_UT99_Arsenal.png"), TEXT("circuit"), 5, false, false, 96, 0 },
     { TEXT("Proj_03_Q3F_CS.png"),     TEXT("salt"),  2, false, false, 95, 0 },
+    { TEXT("Pickups_01_All.png"),     TEXT("arena"), 0, false, false, 94, 0 },
+    // All 8 All-New Rigged Meshy UE5-Mannequin Characters holding their mod's signature weapons!
+    { TEXT("Char_01_Q3_Ranger.png"),    TEXT("arena"),   5, true, false, 0, 0, TEXT("/Game/Rigs/Roster/SK_Q3_Ranger") },
+    { TEXT("Char_02_Q3_Visor.png"),     TEXT("arena"),   7, true, false, 0, 0, TEXT("/Game/Rigs/Roster/SK_Q3_Visor") },
+    { TEXT("Char_03_UT_Commando.png"),  TEXT("circuit"), 5, true, false, 0, 0, TEXT("/Game/Rigs/Roster/SK_UT_Commando") },
+    { TEXT("Char_04_UT_Xan.png"),       TEXT("circuit"), 6, true, false, 0, 0, TEXT("/Game/Rigs/Roster/SK_UT_Xan") },
+    { TEXT("Char_05_CS_CT.png"),        TEXT("salt"),    2, true, false, 0, 0, TEXT("/Game/Rigs/Roster/SK_CS_CT") },
+    { TEXT("Char_06_CS_T.png"),         TEXT("salt"),    1, true, false, 0, 0, TEXT("/Game/Rigs/Roster/SK_CS_T") },
+    { TEXT("Char_07_Q3F_Trooper.png"),  TEXT("relay"),   3, true, false, 0, 0, TEXT("/Game/Rigs/Roster/SK_Q3F_Trooper") },
+    { TEXT("Char_08_Variant_Cryo.png"), TEXT("arena"),   7, true, false, 0, 0, TEXT("/Game/Rigs/Roster/SK_Variant_Cryo") },
     // All 9 Modern Strike (SaltRun) 1st-person weapon + glove holds
     { TEXT("FP_Salt_Spark.png"),      TEXT("salt"),  0, false, false, 0, 0 },
     { TEXT("FP_Salt_Wave.png"),       TEXT("salt"),  1, false, false, 0, 0 },
@@ -74,7 +85,7 @@ static const FShot Shots[] = {
     { TEXT("FP_Base_Tide.png"),       TEXT("arena"), 1, false, false, 0, 0 },
     { TEXT("FP_Base_Vortex.png"),     TEXT("arena"), 5, false, false, 0, 0 },
     { TEXT("FP_Base_Prism.png"),      TEXT("arena"), 7, false, false, 0, 0 },
-    // Third-person SK_Rook with live 2-bone IK + finger curl holding weapons
+    // Third-person active character with live 2-bone IK + finger curl holding weapons
     { TEXT("TP_Base_Pulse.png"),      TEXT("arena"), 0, true,  false, 0, 0 },
     { TEXT("TP_Salt_Spark.png"),      TEXT("salt"),  0, true,  false, 0, 0 },
     { TEXT("TP_Salt_Fold.png"),       TEXT("salt"),  5, true,  false, 0, 0 },
@@ -186,7 +197,7 @@ class FAuditRunner final : public IAutomationLatentCommand
             PC->SetViewTarget(P);
             const bool bGrappleShot = (S.MenuPage == 99);
             const bool bRocketShot = (S.MenuPage == 98);
-            const bool bProjShowcase = (S.MenuPage >= 95 && S.MenuPage <= 97);
+            const bool bProjShowcase = (S.MenuPage >= 94 && S.MenuPage <= 97);
             if (auto* HUD = PC->GetHUD()) HUD->bShowHUD = bGrappleShot || bRocketShot;
             auto SpawnShowcaseOrb = [&](FVector At, FVector Vel, uint8 Kind, bool bCirc, bool bField, bool bAlt, bool bShard, bool bRelay)
             {
@@ -244,6 +255,32 @@ class FAuditRunner final : public IAutomationLatentCommand
                     {
                         // CS AWP lingering supersonic white vapor contrail (salt Offset=9 + slot 2 = Style 11)
                         Pool->PreviewPulse(FVector(-460, -140, 125), FVector(340, 120, 255), FVector(-1, 0, 0), TEXT("salt"), 11, false);
+                    }
+                }
+                else if (S.MenuPage == 94) // PBR Pickups & Objectives Gallery (Armor, Medkit, Quad Damage, Haste, CTF Flag, Beacon!)
+                {
+                    struct FPropSpot { const TCHAR* Path; FVector Pos; float Yaw; };
+                    static const FPropSpot Props[] = {
+                        { TEXT("/Game/Pickups/Roster/SM_Pickup_Armor"),      FVector(-250, -180, 130),  20.f },
+                        { TEXT("/Game/Pickups/Roster/SM_Pickup_Medkit"),     FVector(-250,  -95, 100), -15.f },
+                        { TEXT("/Game/Pickups/Roster/SM_Pickup_QuadDamage"), FVector(-250,  -10, 135),  85.f },
+                        { TEXT("/Game/Pickups/Roster/SM_Pickup_Haste"),      FVector(-250,   68, 135), -15.f },
+                        { TEXT("/Game/Pickups/Roster/SM_Obj_Beacon"),        FVector(-250,  135, 100), -25.f },
+                        { TEXT("/Game/Pickups/Roster/SM_Obj_Flag"),          FVector(-120,  225,   5), -30.f },
+                    };
+                    for (const auto& Pr : Props)
+                    {
+                        if (UStaticMesh* PM = LoadObject<UStaticMesh>(nullptr, Pr.Path))
+                        {
+                            auto* Comp = NewObject<UStaticMeshComponent>(GS);
+                            Comp->SetMobility(EComponentMobility::Movable);
+                            Comp->SetStaticMesh(PM);
+                            Comp->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+                            Comp->SetCastShadow(false);
+                            Comp->SetWorldLocationAndRotation(Pr.Pos, FRotator(0.f, Pr.Yaw, 0.f));
+                            Comp->RegisterComponent();
+                            PreviewOrbs.Add(Comp);
+                        }
                     }
                 }
             }
@@ -346,8 +383,8 @@ class FAuditRunner final : public IAutomationLatentCommand
             Rig->Model = 0;
             Rig->Rebuild();
             auto* Body = Rig->Body.Get();
-            ArenaOpponent::Dress(Body, 0, 1);
-            Body->SetForcedLOD(1);
+            ArenaOpponent::Dress(Body, 0, -1, false, S.OverrideChar);
+            Body->SetForcedLOD(0);
             Body->SetAnimationMode(EAnimationMode::AnimationBlueprint);
             Body->SetAnimInstanceClass(UArenaLocomotionAnimInstance::StaticClass());
             Body->InitAnim(true);
@@ -374,10 +411,14 @@ class FAuditRunner final : public IAutomationLatentCommand
             // Place camera in a crisp 3/4 upper-body framing right in front of the character's hands & weapon.
             const FVector HandPos = Body->GetBoneLocation(TEXT("hand_r"));
             const FVector HeadPos = Body->GetBoneLocation(TEXT("head"));
-            const FVector Aim = FMath::Lerp(HandPos, HeadPos, 0.35f);
+            const FVector PelvisPos = Body->GetBoneLocation(TEXT("pelvis"));
+            const bool bFullBody = (S.OverrideChar != nullptr);
+            const FVector Aim = bFullBody ? FMath::Lerp(PelvisPos, HeadPos, 0.25f) : FMath::Lerp(HandPos, HeadPos, 0.35f);
             const FVector Right = (Body->GetBoneLocation(TEXT("upperarm_r")) - Body->GetBoneLocation(TEXT("upperarm_l"))).GetSafeNormal2D();
             const FVector Forward = FVector::CrossProduct(Right, FVector::UpVector).GetSafeNormal();
-            const FVector Eye = Aim + Forward * 175.f + Right * 85.f + FVector(0, 0, 14.f);
+            const FVector Eye = bFullBody
+                ? (Aim + Forward * 270.f + Right * 115.f + FVector(0, 0, 18.f))
+                : (Aim + Forward * 175.f + Right * 85.f + FVector(0, 0, 14.f));
             auto* Lens = Cam->GetCameraComponent();
             Lens->SetFieldOfView(46.f);
             Lens->bConstrainAspectRatio = false;

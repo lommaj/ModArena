@@ -6,8 +6,10 @@
 #include "Core/ArenaGameState.h"
 #include "Components/PointLightComponent.h"
 #include "Components/StaticMeshComponent.h"
+#include "Engine/StaticMesh.h"
 #include "Engine/World.h"
 #include "Materials/MaterialInstanceDynamic.h"
+#include "Misc/PackageName.h"
 #include "ProceduralMeshComponent.h"
 
 namespace ArenaProjectileArt
@@ -193,58 +195,98 @@ void Dress(UStaticMeshComponent* Core, AArenaState* State, uint8 Kind, bool bCir
     float LightRadius = 450.f;
     FLinearColor LightColor = ThrusterAmber;
 
+    auto LoadAuthoredProj = [](const TCHAR* Path) -> UStaticMesh*
+    {
+        return FPackageName::DoesPackageExist(Path) ? LoadObject<UStaticMesh>(nullptr, Path) : nullptr;
+    };
+    bool bUsingAuthoredMesh = false;
+
     switch (Arch)
     {
     case EArchetype::Rocket:
-        // Prominent 3D finned warhead rocket (+X forward), red band, blazing dual-layer exhaust plume.
-        MetalPart.AddFrustumX(15.f, 36.f, 6.4f, 0.8f, 12, Gunmetal);
-        MetalPart.AddFrustumX(-18.f, 15.f, 6.0f, 6.4f, 12, DarkSteel);
-        MetalPart.AddFrustumX(-24.f, -18.f, 7.2f, 5.2f, 12, Gunmetal);
-        MetalPart.AddBox(FVector(-15.f, 0.f,  10.5f), FVector(8.5f, 0.9f, 5.8f), DarkSteel);
-        MetalPart.AddBox(FVector(-15.f, 0.f, -10.5f), FVector(8.5f, 0.9f, 5.8f), DarkSteel);
-        MetalPart.AddBox(FVector(-15.f,  10.5f, 0.f), FVector(8.5f, 5.8f, 0.9f), DarkSteel);
-        MetalPart.AddBox(FVector(-15.f, -10.5f, 0.f), FVector(8.5f, 5.8f, 0.9f), DarkSteel);
-        GlowPart.AddFrustumX(5.f, 11.f, 6.6f, 6.6f, 12, FLinearColor(1.f, .14f, .04f));
-        GlowPart.AddFrustumX(-48.f, -22.f, 1.0f, 5.8f, 10, ThrusterAmber);
-        InnerHotPart.AddFrustumX(-38.f, -22.f, 0.6f, 3.2f, 8, WhiteHot);
+        if (UStaticMesh* Authored = LoadAuthoredProj(TEXT("/Game/Projectiles/SM_Proj_Rocket")))
+        {
+            Core->EmptyOverrideMaterials();
+            Core->SetStaticMesh(Authored);
+            Core->SetWorldScale3D(FVector(1.0f));
+            bUsingAuthoredMesh = true;
+            // Blazing dual-layer jet thruster exhaust flame behind the PBR rocket nozzle!
+            GlowPart.AddFrustumX(-50.f, -26.f, 1.2f, 6.2f, 10, ThrusterAmber);
+            InnerHotPart.AddFrustumX(-40.f, -26.f, 0.7f, 3.4f, 8, WhiteHot);
+        }
+        else
+        {
+            MetalPart.AddFrustumX(15.f, 36.f, 6.4f, 0.8f, 12, Gunmetal);
+            MetalPart.AddFrustumX(-18.f, 15.f, 6.0f, 6.4f, 12, DarkSteel);
+            MetalPart.AddFrustumX(-24.f, -18.f, 7.2f, 5.2f, 12, Gunmetal);
+            MetalPart.AddBox(FVector(-15.f, 0.f,  10.5f), FVector(8.5f, 0.9f, 5.8f), DarkSteel);
+            MetalPart.AddBox(FVector(-15.f, 0.f, -10.5f), FVector(8.5f, 0.9f, 5.8f), DarkSteel);
+            MetalPart.AddBox(FVector(-15.f,  10.5f, 0.f), FVector(8.5f, 5.8f, 0.9f), DarkSteel);
+            MetalPart.AddBox(FVector(-15.f, -10.5f, 0.f), FVector(8.5f, 5.8f, 0.9f), DarkSteel);
+            GlowPart.AddFrustumX(5.f, 11.f, 6.6f, 6.6f, 12, FLinearColor(1.f, .14f, .04f));
+            GlowPart.AddFrustumX(-48.f, -22.f, 1.0f, 5.8f, 10, ThrusterAmber);
+            InnerHotPart.AddFrustumX(-38.f, -22.f, 0.6f, 3.2f, 8, WhiteHot);
+            Core->SetWorldScale3D(FVector(0.001f));
+        }
         GlowTint = ThrusterAmber;
         GlowPower = 7.5f;
         LightCandela = 26.f; LightRadius = 500.f; LightColor = ThrusterAmber;
-        Core->SetWorldScale3D(FVector(0.001f));
         break;
 
     case EArchetype::RedeemerNuke:
-        // Iconic oversized UT99 Redeemer tactical nuclear warhead cruise missile (2.1x scale!).
-        MetalPart.AddFrustumX(26.f, 66.f, 13.f, 1.4f, 14, SilverSteel);
-        MetalPart.AddFrustumX(-34.f, 26.f, 12.5f, 13.f, 14, Gunmetal);
-        MetalPart.AddFrustumX(-44.f, -34.f, 14.5f, 10.5f, 14, DarkSteel);
-        MetalPart.AddBox(FVector(-24.f, 0.f,  21.f), FVector(18.f, 1.5f, 12.f), DarkSteel);
-        MetalPart.AddBox(FVector(-24.f, 0.f, -21.f), FVector(18.f, 1.5f, 12.f), DarkSteel);
-        MetalPart.AddBox(FVector(-24.f,  21.f, 0.f), FVector(18.f, 12.f, 1.5f), DarkSteel);
-        MetalPart.AddBox(FVector(-24.f, -21.f, 0.f), FVector(18.f, 12.f, 1.5f), DarkSteel);
-        GlowPart.AddFrustumX(10.f, 19.f, 13.4f, 13.4f, 14, FLinearColor(1.f, .18f, .04f));
-        GlowPart.AddFrustumX(-84.f, -40.f, 1.5f, 11.5f, 12, FLinearColor(.20f, .76f, 1.f));
-        InnerHotPart.AddFrustumX(-66.f, -40.f, 1.0f, 6.2f, 10, WhiteHot);
+        if (UStaticMesh* Authored = LoadAuthoredProj(TEXT("/Game/Projectiles/SM_Proj_Redeemer")))
+        {
+            Core->EmptyOverrideMaterials();
+            Core->SetStaticMesh(Authored);
+            Core->SetWorldScale3D(FVector(1.0f));
+            bUsingAuthoredMesh = true;
+            GlowPart.AddFrustumX(-98.f, -54.f, 2.0f, 12.0f, 12, FLinearColor(.20f, .76f, 1.f));
+            InnerHotPart.AddFrustumX(-80.f, -54.f, 1.2f, 6.5f, 10, WhiteHot);
+        }
+        else
+        {
+            MetalPart.AddFrustumX(26.f, 66.f, 13.f, 1.4f, 14, SilverSteel);
+            MetalPart.AddFrustumX(-34.f, 26.f, 12.5f, 13.f, 14, Gunmetal);
+            MetalPart.AddFrustumX(-44.f, -34.f, 14.5f, 10.5f, 14, DarkSteel);
+            MetalPart.AddBox(FVector(-24.f, 0.f,  21.f), FVector(18.f, 1.5f, 12.f), DarkSteel);
+            MetalPart.AddBox(FVector(-24.f, 0.f, -21.f), FVector(18.f, 1.5f, 12.f), DarkSteel);
+            MetalPart.AddBox(FVector(-24.f,  21.f, 0.f), FVector(18.f, 12.f, 1.5f), DarkSteel);
+            MetalPart.AddBox(FVector(-24.f, -21.f, 0.f), FVector(18.f, 12.f, 1.5f), DarkSteel);
+            GlowPart.AddFrustumX(10.f, 19.f, 13.4f, 13.4f, 14, FLinearColor(1.f, .18f, .04f));
+            GlowPart.AddFrustumX(-84.f, -40.f, 1.5f, 11.5f, 12, FLinearColor(.20f, .76f, 1.f));
+            InnerHotPart.AddFrustumX(-66.f, -40.f, 1.0f, 6.2f, 10, WhiteHot);
+            Core->SetWorldScale3D(FVector(0.001f));
+        }
         GlowTint = FLinearColor(.22f, .78f, 1.f);
         GlowPower = 8.5f;
         LightCandela = 42.f; LightRadius = 720.f; LightColor = FLinearColor(1.f, .72f, .28f);
-        Core->SetWorldScale3D(FVector(0.001f));
         break;
 
     case EArchetype::Grenade:
-        // Q3 / UT / Q3F ribbed olive-gunmetal pineapple canister with crisp crimson/amber fuse LED!
-        MetalPart.AddFrustumX(-11.f, 11.f, 8.2f, 8.2f, 10, OliveMetal);
-        MetalPart.AddFrustumX(11.f, 16.f, 6.6f, 3.6f, 10, DarkSteel);
-        MetalPart.AddFrustumX(-16.f, -11.f, 3.6f, 6.6f, 10, DarkSteel);
-        MetalPart.AddFrustumX(-7.f, -4.5f, 9.0f, 9.0f, 10, DarkSteel);
-        MetalPart.AddFrustumX(4.5f, 7.f, 9.0f, 9.0f, 10, DarkSteel);
         GlowTint = bRelay ? FLinearColor(1.f, .64f, .04f) : FLinearColor(1.f, .10f, .06f);
         HotTint  = GlowTint;
-        GlowPart.AddFrustumX(-1.4f, 1.4f, 8.8f, 8.8f, 10, GlowTint);
-        InnerHotPart.AddBox(FVector(16.8f, 0.f, 0.f), FVector(2.0f, 2.0f, 2.0f), GlowTint);
+        if (UStaticMesh* Authored = LoadAuthoredProj(TEXT("/Game/Projectiles/SM_Proj_Grenade")))
+        {
+            Core->EmptyOverrideMaterials();
+            Core->SetStaticMesh(Authored);
+            Core->SetWorldScale3D(FVector(1.0f));
+            bUsingAuthoredMesh = true;
+            // Pulsing glowing fuse LED cap on top of the PBR pineapple canister!
+            InnerHotPart.AddBox(FVector(0.f, 0.f, 14.5f), FVector(2.2f, 2.2f, 1.6f), GlowTint);
+        }
+        else
+        {
+            MetalPart.AddFrustumX(-11.f, 11.f, 8.2f, 8.2f, 10, OliveMetal);
+            MetalPart.AddFrustumX(11.f, 16.f, 6.6f, 3.6f, 10, DarkSteel);
+            MetalPart.AddFrustumX(-16.f, -11.f, 3.6f, 6.6f, 10, DarkSteel);
+            MetalPart.AddFrustumX(-7.f, -4.5f, 9.0f, 9.0f, 10, DarkSteel);
+            MetalPart.AddFrustumX(4.5f, 7.f, 9.0f, 9.0f, 10, DarkSteel);
+            GlowPart.AddFrustumX(-1.4f, 1.4f, 8.8f, 8.8f, 10, GlowTint);
+            InnerHotPart.AddBox(FVector(16.8f, 0.f, 0.f), FVector(2.0f, 2.0f, 2.0f), GlowTint);
+            Core->SetWorldScale3D(FVector(0.001f));
+        }
         GlowPower = 4.5f;
         LightCandela = 10.f; LightRadius = 280.f; LightColor = GlowTint;
-        Core->SetWorldScale3D(FVector(0.001f));
         break;
 
     case EArchetype::PlasmaBolt:
@@ -279,20 +321,30 @@ void Dress(UStaticMeshComponent* Core, AArenaState* State, uint8 Kind, bool bCir
         break;
 
     case EArchetype::RipperBlade:
-        // UT99 Ripper flat circular titanium sawblade with 8 serrated teeth & hot glowing rim.
         GlowTint = bAlt ? FLinearColor(1.f, .36f, .04f) : FLinearColor(1.f, .08f, .20f);
-        MetalPart.AddRing(9.5f, 4.8f, 12, 2, SilverSteel);
-        GlowPart.AddRing(15.5f, 1.6f, 16, 2, GlowTint);
-        for (int32 TIdx = 0; TIdx < 8; ++TIdx)
+        if (UStaticMesh* Authored = LoadAuthoredProj(TEXT("/Game/Projectiles/SM_Proj_Ripper")))
         {
-            const float Ang = (2.f * PI * TIdx) / 8.f;
-            const FVector ToothPos(FMath::Cos(Ang) * 18.0f, FMath::Sin(Ang) * 18.0f, 0.f);
-            MetalPart.AddBox(ToothPos, FVector(3.4f, 2.4f, 1.0f), SilverSteel);
+            Core->EmptyOverrideMaterials();
+            Core->SetStaticMesh(Authored);
+            Core->SetWorldScale3D(FVector(1.0f));
+            bUsingAuthoredMesh = true;
+            GlowPart.AddRing(17.5f, 0.9f, 16, 2, GlowTint);
         }
-        InnerHotPart.AddRing(4.5f, 1.0f, 10, 2, GlowTint);
+        else
+        {
+            MetalPart.AddRing(9.5f, 4.8f, 12, 2, SilverSteel);
+            GlowPart.AddRing(15.5f, 1.6f, 16, 2, GlowTint);
+            for (int32 TIdx = 0; TIdx < 8; ++TIdx)
+            {
+                const float Ang = (2.f * PI * TIdx) / 8.f;
+                const FVector ToothPos(FMath::Cos(Ang) * 18.0f, FMath::Sin(Ang) * 18.0f, 0.f);
+                MetalPart.AddBox(ToothPos, FVector(3.4f, 2.4f, 1.0f), SilverSteel);
+            }
+            InnerHotPart.AddRing(4.5f, 1.0f, 10, 2, GlowTint);
+            Core->SetWorldScale3D(FVector(0.001f));
+        }
         GlowPower = 6.5f;
         LightCandela = 15.f; LightRadius = 320.f; LightColor = GlowTint;
-        Core->SetWorldScale3D(FVector(0.001f));
         break;
 
     case EArchetype::FlakShard:
@@ -308,15 +360,25 @@ void Dress(UStaticMeshComponent* Core, AArenaState* State, uint8 Kind, bool bCir
         break;
 
     case EArchetype::FlakShell:
-        // UT99 Flak Cannon Alt-Fire yellow-orange striped explosive canister shell.
         GlowTint = FLinearColor(1.f, .58f, .04f);
-        MetalPart.AddFrustumX(-12.f, 10.f, 8.2f, 8.2f, 10, Gunmetal);
-        MetalPart.AddFrustumX(10.f, 17.f, 8.0f, 3.2f, 10, DarkSteel);
-        GlowPart.AddFrustumX(-3.f, 3.f, 8.7f, 8.7f, 10, GlowTint);
-        InnerHotPart.AddFrustumX(-22.f, -11.f, 1.5f, 5.0f, 8, ThrusterAmber);
+        if (UStaticMesh* Authored = LoadAuthoredProj(TEXT("/Game/Projectiles/SM_Proj_FlakShell")))
+        {
+            Core->EmptyOverrideMaterials();
+            Core->SetStaticMesh(Authored);
+            Core->SetWorldScale3D(FVector(1.0f));
+            bUsingAuthoredMesh = true;
+            InnerHotPart.AddFrustumX(-26.f, -15.f, 1.4f, 4.8f, 8, ThrusterAmber);
+        }
+        else
+        {
+            MetalPart.AddFrustumX(-12.f, 10.f, 8.2f, 8.2f, 10, Gunmetal);
+            MetalPart.AddFrustumX(10.f, 17.f, 8.0f, 3.2f, 10, DarkSteel);
+            GlowPart.AddFrustumX(-3.f, 3.f, 8.7f, 8.7f, 10, GlowTint);
+            InnerHotPart.AddFrustumX(-22.f, -11.f, 1.5f, 5.0f, 8, ThrusterAmber);
+            Core->SetWorldScale3D(FVector(0.001f));
+        }
         GlowPower = 6.5f;
         LightCandela = 16.f; LightRadius = 340.f; LightColor = GlowTint;
-        Core->SetWorldScale3D(FVector(0.001f));
         break;
 
     case EArchetype::ShockCore:
@@ -367,11 +429,14 @@ void Dress(UStaticMeshComponent* Core, AArenaState* State, uint8 Kind, bool bCir
     }
     Chassis->RegisterComponent();
 
-    // Update the root sphere material tint so ShockCore/PlasmaBolt/BioGlob cores glow cleanly in the right hue.
-    if (auto* RootMat = Cast<UMaterialInstanceDynamic>(Core->GetMaterial(0)))
+    // Update the root sphere material tint ONLY when using the procedural sphere core (never overwrite authored PBR meshes!).
+    if (!bUsingAuthoredMesh)
     {
-        RootMat->SetVectorParameterValue(TEXT("Tint"), (Arch == EArchetype::ShockCore || Arch == EArchetype::PlasmaBolt) ? HotTint : GlowTint);
-        RootMat->SetScalarParameterValue(TEXT("Glow"), GlowPower * 1.3f);
+        if (auto* RootMat = Cast<UMaterialInstanceDynamic>(Core->GetMaterial(0)))
+        {
+            RootMat->SetVectorParameterValue(TEXT("Tint"), (Arch == EArchetype::ShockCore || Arch == EArchetype::PlasmaBolt) ? HotTint : GlowTint);
+            RootMat->SetScalarParameterValue(TEXT("Glow"), GlowPower * 1.3f);
+        }
     }
 
     if (LightCandela > 0.f)

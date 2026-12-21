@@ -114,7 +114,10 @@ int32 DamageAfterArmor(FArenaGearState& Bag,int32 Damage)
 
 UStaticMeshComponent* CreateArmor(AArenaState* State)
 {
-    const TCHAR* Path=TEXT("/Game/Pickups/Aegis/SM_Aegis");
+    const bool bArmorProof=FParse::Param(FCommandLine::Get(),TEXT("ArmorProof"));
+    const TCHAR* RosterPath=TEXT("/Game/Pickups/Roster/SM_Pickup_Armor");
+    const TCHAR* LegacyPath=TEXT("/Game/Pickups/Aegis/SM_Aegis");
+    const TCHAR* Path=(!bArmorProof && FPackageName::DoesPackageExist(RosterPath))?RosterPath:LegacyPath;
     UStaticMesh* Mesh=FPackageName::DoesPackageExist(Path)?LoadObject<UStaticMesh>(nullptr,Path):nullptr;
     if(!Mesh){
         UE_LOG(LogTemp,Warning,TEXT("AEGIS mesh unavailable, using a marker"));
@@ -735,34 +738,41 @@ void UArenaGearPool::TickComponent(float Dt,ELevelTick Type,FActorComponentTickF
         ArmorItem=ArenaGear::CreateArmor(S);
         ArmorPadRing=SpawnHoloPad(ArenaGear::Point(S->Layout,ArenaGear::ArmorIndex),FLinearColor(1.f,.74f,.18f),50.f);
         if(ArenaPowerups::ActiveFor(S)){
+            static const TCHAR* const PowerupMeshes[3]={
+                TEXT("/Game/Pickups/Roster/SM_Pickup_QuadDamage"),
+                TEXT("/Game/Pickups/Roster/SM_Pickup_Haste"),
+                TEXT("/Game/Pickups/Roster/SM_Pickup_Medkit")
+            };
             for(int32 PIdx=0;PIdx<ArenaPowerups::Count;++PIdx){
                 const FVector At=ArenaPowerups::Point(S->Layout,PIdx);
                 const FLinearColor Col=ArenaPowerups::Tint(PIdx);
                 PowerupPads.Add(SpawnHoloPad(At,Col,54.f));
-                // Stylized 3D powerup core + orbiting halo ring (NoCollision)
-                auto* Root=S->Panel(At,PIdx==2?FVector(36,36,36):FVector(32,32,46),Col,5.5f,false);
-                if(Root){
-                    if(PIdx==2 && S->Sphere){
-                        Root->SetStaticMesh(S->Sphere);
-                        Root->SetWorldScale3D(FVector(.42,.42,.42));
-                    }
-                    if(auto* Halo=S->Panel(At+FVector(0,0,0),{54,54,5},FMath::Lerp(Col,FLinearColor::White,.35f),6.f,false)){
-                        if(CylMesh) Halo->SetStaticMesh(CylMesh);
-                        Halo->SetWorldScale3D(FVector(.56,.56,.045));
-                        Halo->AttachToComponent(Root,FAttachmentTransformRules::KeepWorldTransform);
-                    }
-                    if(PIdx==0){
-                        // Crossed Quad crystal fins
-                        if(auto* Fin=S->Panel(At,{46,12,48},Col,6.5f,false)){
-                            Fin->SetWorldRotation(FRotator(0,45,0));
-                            Fin->AttachToComponent(Root,FAttachmentTransformRules::KeepWorldTransform);
+                UStaticMesh* AuthoredMesh=(PIdx<3 && FPackageName::DoesPackageExist(PowerupMeshes[PIdx]))
+                    ?LoadObject<UStaticMesh>(nullptr,PowerupMeshes[PIdx]):nullptr;
+                UStaticMeshComponent* Root=nullptr;
+                if(AuthoredMesh){
+                    Root=NewObject<UStaticMeshComponent>(S);
+                    Root->SetMobility(EComponentMobility::Movable);
+                    Root->SetStaticMesh(AuthoredMesh);
+                    Root->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+                    Root->SetGenerateOverlapEvents(false);
+                    Root->SetCanEverAffectNavigation(false);
+                    Root->SetCastShadow(false);
+                    Root->SetWorldLocation(At);
+                    Root->SetWorldScale3D(FVector(PIdx==2?1.15f:1.0f));
+                    Root->RegisterComponent();
+                }else{
+                    Root=S->Panel(At,PIdx==2?FVector(36,36,36):FVector(32,32,46),Col,5.5f,false);
+                    if(Root){
+                        if(PIdx==2 && S->Sphere){
+                            Root->SetStaticMesh(S->Sphere);
+                            Root->SetWorldScale3D(FVector(.42,.42,.42));
                         }
-                    }else if(PIdx==2){
-                        // Cobalt Mega Health glowing cross arms
-                        if(auto* HBar=S->Panel(At,{48,14,14},FLinearColor::White,5.f,false))
-                            HBar->AttachToComponent(Root,FAttachmentTransformRules::KeepWorldTransform);
-                        if(auto* VBar=S->Panel(At,{14,14,48},FLinearColor::White,5.f,false))
-                            VBar->AttachToComponent(Root,FAttachmentTransformRules::KeepWorldTransform);
+                        if(auto* Halo=S->Panel(At+FVector(0,0,0),{54,54,5},FMath::Lerp(Col,FLinearColor::White,.35f),6.f,false)){
+                            if(CylMesh) Halo->SetStaticMesh(CylMesh);
+                            Halo->SetWorldScale3D(FVector(.56,.56,.045));
+                            Halo->AttachToComponent(Root,FAttachmentTransformRules::KeepWorldTransform);
+                        }
                     }
                 }
                 PowerupItems.Add(Root);
