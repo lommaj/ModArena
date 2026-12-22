@@ -27,6 +27,19 @@ DM, TDM and CTF matches launched from the menu or a hosted room use the [same ca
 | Tide | 11 pellets at 10 each, including head contacts | 950 ms | 2,400 cm, two rings and a center pellet |
 | Nova | 12 body, 18 head | 75 ms | 4,200 cm, 0.4° half-angle |
 | Flux | 55 on contact, 80 if the profile enables alternate fire | 360 ms | 220 cm, 90° forward sweep with a clear path |
+| Comet | 100 direct, up to 95 splash | 800 ms | 1,350 cm/s lob, four bounces, 2.5 s fuse, 260 cm blast radius |
+| Vortex | 115 direct, up to 105 splash | 800 ms | 1,750 cm/s straight flight, 380 cm blast radius |
+| Arc | 8 per tick | 50 ms | 1,100 cm beam |
+| Prism | 100 per opponent | 1,450 ms | 8,000 cm piercing beam |
+| Eclipse | 22 direct, up to 16 splash | 105 ms | 2,400 cm/s straight flight, 110 cm blast radius, 40 charges |
+
+Only Pulse and Nova award a headshot multiplier. Direct hits exclude that target from splash damage. A target behind solid cover takes no blast damage.
+
+The December 22 editor automation run passed all 45 checks, including `ModArena.Gear.FlightCombat`. The test verified 100 and 115 direct damage for Comet and Vortex, 8, 100 and 22 on head contacts for Arc, Prism and Eclipse, and 100 damage each to two aligned Prism targets.
+
+On December 22, 2026, the two-client editor loopback verified all nine primary actions and their cooldowns. Each client received nine launch cues and 20 visual events, including the full 11-pellet Tide fan. The largest endpoint difference was 0.05 cm. Both clients cleared the held model on death and restored Pulse after respawn. See `Saved/Gear/592e951075624ec0a575af1cd4b25bfb/delivery.json`. This NullRHI check covers event delivery and component state. It does not measure rendered appearance.
+
+`ModArena.Gear.FlightCombat` fires slots 5–9 against player colliders and checks the 1,100 cm Arc limit, Prism penetration, fixed head damage and replicated projectile descriptions. `Tools/TestGear.ps1 -PulseProof` checks the dedicated server, owner and observer separately in editor processes.
 
 Stock Comet and Vortex detonations deal half the local splash damage to the shooter, rounded down before armor. Cover and spawn protection prevent self-damage. A self-elimination records a death and awards no frag. Friendly fire stays disabled in team games. With Rocket Jump enabled, a surviving shooter can launch from an unobstructed blast within 220 cm and more than 35 cm below the center of the character. A Comet can do this on fuse expiry. A bounce alone does nothing.
 

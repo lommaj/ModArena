@@ -74,7 +74,12 @@ foreach($send in $sends){
 }
 if($Circuit){
     if([regex]::Matches($server,'PULSE_SEND style=4 alt=0').Count -ne 1 -or
-       [regex]::Matches($server,'PULSE_SEND style=3 alt=1').Count -lt 3){throw 'Missing Needle or Chorus contacts'}
+       [regex]::Matches($server,'PULSE_SEND style=3 alt=1').Count -lt 1){throw 'Missing Needle or Chorus contacts'}
+    if(!$server.Contains('GEAR Circuit key=2 remaining=10')){
+        $types='trace','field','field','arc','trace','field','field','field','field'
+        if([regex]::Matches($server,'PULSE_SEND style=0 alt=0').Count -ne 1 -or
+           [regex]::Matches($server,'PULSE_SEND style=3 alt=1').Count -ne 1){throw 'Expected Duet and Chorus once each'}
+    }elseif([regex]::Matches($server,'PULSE_SEND style=3 alt=1').Count -lt 3){throw 'Missing legacy Chorus contacts'}
 }else{
     if([regex]::Matches($server,'PULSE_SEND style=1 alt=0').Count -ne 11 -or
         $server -notmatch 'PULSE_SEND style=3 alt=0 distance=[\d.]+ contact=0' -or
@@ -158,9 +163,12 @@ $clients=foreach($peer in 'first','second'){
     foreach($event in $events){
         switch($event.Groups[2].Value){
             'beam' {$rails++}
-            'arc' {$arcs++}
+            'arc' {if($event.Groups[1].Value -eq 'chorus'){$expectedSpans+=16}else{$arcs++}}
             'contact' {$expectedMoving+=2}
-            'trace' {$expectedMoving++;if($event.Groups[6].Value -eq '1'){$traces+=$event}}
+            'trace' {
+                if($event.Groups[1].Value -eq 'needle' -and $types[0] -eq 'trace'){$expectedSpans+=2}else{$expectedMoving++}
+                if($event.Groups[6].Value -eq '1'){$traces+=$event}
+            }
             'pulse' {$expectedMoving+=switch($event.Groups[1].Value){'burst'{3} 'nexus'{5} default{1}}}
         }
     }
@@ -171,7 +179,7 @@ $clients=foreach($peer in 'first','second'){
     $spans=@($marks|Where-Object {$_.Groups[1].Value -eq '1'}).Count
     if($marks.Count -ne [regex]::Matches($log,'PULSE_DRAW').Count -or $spans -ne $expectedSpans -or
         $marks.Count-$spans -ne $expectedMoving){throw "Wrong registered geometry count or style on $peer"}
-    $chips=[regex]::Matches($log,'PULSE_CONTACT action=(pulse|burst|fan|needle) chips=(\d) delay=(\d+\.\d+)')
+    $chips=[regex]::Matches($log,'PULSE_CONTACT action=(pulse|burst|fan|needle|duet) chips=(\d) delay=(\d+\.\d+)')
     if($chips.Count -ne $traces.Count -or $chips.Count -ne [regex]::Matches($log,'PULSE_CONTACT').Count){throw "Wrong contact count on $peer"}
     $matched=[Collections.Generic.HashSet[int]]::new()
     foreach($trace in $traces){
@@ -179,6 +187,11 @@ $clients=foreach($peer in 'first','second'){
         $fan=$trace.Groups[1].Value -eq 'fan'
         $limit=[math]::Min($distance*.22,$(if($fan){18.0}else{34.0}))
         $chip=$chips[$traces.IndexOf($trace)]
+        if($trace.Groups[1].Value -eq 'needle' -and $types[0] -eq 'trace'){
+            if($chip.Groups[1].Value -ne 'needle' -or [int]$chip.Groups[2].Value -ne 4 -or
+               [double]$chip.Groups[3].Value -ne 0){throw "Incorrect Needle impact on $peer"}
+            continue
+        }
         $glints=@($marks|Where-Object {$_.Groups[1].Value -eq '0' -and [double]$_.Groups[2].Value -le $limit -and
             !$matched.Contains($_.Index) -and [math]::Abs([double]$_.Groups[3].Value+$limit-$distance) -lt .06} | Select-Object -First 1)
         if($glints.Count){[void]$matched.Add($glints[0].Index)}

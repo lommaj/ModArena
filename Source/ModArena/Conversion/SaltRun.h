@@ -70,6 +70,8 @@ class ASaltRunner : public AArenaRunner
 public:
     FSaltRecoil Spray;
     uint64 LocalShotFrame=MAX_uint64; // Cosmetic prediction only, excludes utility use.
+    void StartBladeThrust();
+    double BladeStartedAt=-1.; // Local cosmetic clock, never used for damage.
     uint8 SelectedGrenade=0;
     uint8 AvailableGrenade(bool Cycle=false) const;
     UPROPERTY(Replicated) int32 Credits=4;
@@ -113,9 +115,15 @@ private:
     friend class ASaltHUD;
 #if !UE_BUILD_SHIPPING
     void ObserveReloadProof(ASaltRunState* State,float Dt);
+    double BladeReadyAt=-1.;
+    FVector BladeRest=FVector::ZeroVector;
+    double BladeTravel=0.;
+    bool bBladeVerified=false;
+    TOptional<EVisibilityBasedAnimTickOption> BladeTickOption;
     uint8 ReloadProofStep=0;
     uint8 ReloadProofAck=0;
     bool bReloadProofSent=false;
+    bool bReloadProofMoving=false;
 #endif
     bool CanHandleAmmo(const ASaltRunState& State);
     double LastReloadSoundStart=-1;
@@ -177,6 +185,7 @@ public:
 #if !UE_BUILD_SHIPPING
     bool RunThrowProof();
     bool RunReloadProof();
+    bool bInspectReloadFollow=false;
 #endif
 private:
 #if WITH_EDITOR

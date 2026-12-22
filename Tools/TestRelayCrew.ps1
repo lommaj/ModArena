@@ -87,9 +87,16 @@ function Confirm-RelayEvents([string]$Map,[string]$Text,$Events,$Report){
         if(!$Text.Contains($marker)){throw "Missing $marker"}
     }
     if([regex]::Matches($Text,'STATS session=').Count -ne 1 -or
-       $Text -notmatch "TEAMAI start map=$Map mode=CTF bots=11 nodes=[1-9]\d* defense=0" -or
-       [regex]::Matches($Text,'ROOK dressed SK_Rook style=\d+ team=[01] bones=\d+ slots=\d+').Count -lt 11){
-        throw 'Expected one ordinary fortress match with eleven clothed bots'
+       $Text -notmatch "TEAMAI start map=$Map mode=CTF bots=11 nodes=[1-9]\d* defense=0"){
+        throw 'Expected a single ordinary 6v6 fortress match'
+    }
+    # Require the live Trooper mesh for each bot. Repeated spawns and the
+    # local player must not mask a missing outfit or a fallback to Rook.
+    foreach($botId in 10001..10011){
+        if($Text -notmatch "ROSTER dressed SK_Q3F_Trooper style=$botId team=[01] bones=[1-9]\d*\b" -or
+           $Text -match "ROOK dressed \S+ style=$botId "){
+            throw "Expected the Fortress Trooper for bot $botId"
+        }
     }
     if($Events.Count -lt 4 -or $Events[0].event -ne 'round.open' -or $Events[0].ms -ne 0 -or
        $Events[1].event -ne 'mod.active' -or $Events[1].value -ne 1 -or $Events[2].event -ne 'rules.switches' -or
@@ -292,9 +299,21 @@ function Confirm-RelayEvents([string]$Map,[string]$Text,$Events,$Report){
         if(!$Text.Contains("RELAY dress id=$($p.actor) role=$role show=$visible alive=1")){
             throw "Missing role $role yoke verification for $($p.actor)"
         }
-        if($p.bot){$shown[$role]=$true}
+        if($p.bot){
+            $shown[$role]=$true
+            $alive="RELAY dress id=$($p.actor) role=$role show=1 alive=1"
+            $dead="RELAY dress id=$($p.actor) role=$role show=0 alive=0"
+            $pos=$Text.IndexOf($alive,[StringComparison]::Ordinal)
+            for($life=2;$life -le $p.lives;$life++){
+                $hidden=$Text.IndexOf($dead,$pos,[StringComparison]::Ordinal)
+                if($hidden -lt 0){throw "Class badge still visible before life $life for $($p.actor)"}
+                $pos=$Text.IndexOf($alive,$hidden,[StringComparison]::Ordinal)
+                if($pos -lt 0){throw "Class badge missing on life $life for $($p.actor)"}
+            }
+        }
     }
     if($shown.Count -ne 6){throw 'Expected all six yokes on live bots'}
+    if(!($roster.Values | Where-Object { $_.bot -and $_.lives -gt 1 })){throw 'No bot respawned in the full crew'}
 }
 
 $results=foreach($map in 'Sunlock','Cableworks'){

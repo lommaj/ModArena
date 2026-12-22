@@ -38,7 +38,7 @@ Start regressions with [series](../../Tools/TestSaltSeries.ps1), [shop](../../To
 
 Thirteen Unreal checks passed, including the Salt suite, catalog, audio and pulse effects. Two Saltworks sessions with one dedicated server and two clients each verified 143 ordered events, with initial switch masks 0 and 8. The screen fixture compared both states on the same lane. Reach dealt 0 with penetration off, 23 through the screen with it on and 53 in the open. The pane fixture checked a blocked pistol, a blocked sniper shot with the rule off and 115 through glass with it on. The shotgun recorded eight separate hits of 18 on a test target with extra health.
 
-The shop input check and four catalog login cases passed. The staged D3D12 review checks each weapon against a screen and backstop. It uses the game effects and synchronized samples. Packaged play and player feedback remain pending.
+The shop input check and four catalog login cases passed. The staged D3D12 review checks each weapon against a screen and backstop. It uses the game effects and synchronized samples. The player approved the weapon visuals on December 22 after the knife revision below.
 
 ## Salt 1.7.0 integration checks
 
@@ -63,15 +63,23 @@ Wave retains its approved flash and recoil. The other seven firearms have distin
 
 - The 26 selected Salt and Gear tests passed, including `Casings`, `BarrelSmoke`, `SurfaceImpacts` and `WeaponRecoil`. The 18-shot Wave check also passed.
 - In standalone Saltworks, run `ModArena.QA.StrikeDrill` with `-StrikeDrill -HandlingReview -UseFixedTimeStep -FPS=30`. The ten-second drill stages four kits and targets with penetration enabled. It fired 13 Wave rounds at concrete, 10 Skip rounds at corrugated metal, two Fold shells at a tagged wooden target and one SaltPrism round through the pane. Headless and D3D12 passes checked ejection, smoke, cleanup and pane breakage. The wood fixture exists only in the drill.
-- Two stock sessions with penetration off and on each passed 143 ordered events on a dedicated server and two clients. The delayed gear regression checked 20 paths on each client and nine accepted action cues per listener. Visual approval and a packaged Windows run remain open.
+- Two stock sessions with penetration off and on each passed 143 ordered events on a dedicated server and two clients. The delayed gear regression checked 20 paths on each client and nine accepted action cues per listener. See the Windows Development results below for packaged coverage.
+
+### Knife feedback, December 22, 2026
+
+The player flagged what looked like a bullet in the Modern Strike review. The old shot staged the panel beyond the blade tip, drew a detached white slash and used the firearm contact effect. Knot now drives a 220 ms hand thrust from local input and the accepted action cue for observers. The blade gets no tracer, firearm impact, recoil or camera kick. This replaces the free-floating arc requested in [#293](https://github.com/lommaj/ModArena/issues/293). The server still resolves contact at up to 195 cm and applies 55 front or 110 rear damage.
+
+The editor passed all 23 Salt tests plus PulseArt, HandsAndGrips, LocomotionAnim and ActionBatch. HitProfiles includes a distant miss and an 8 cm barrier with penetration enabled. SurfaceImpacts sends both hit and miss events to the blade renderer, checks for no allocated pulse or impact effects, and uses Wave as a positive control.
+
+For a focused check, run ModArena.QA.VisualAudit on PumpHouse in practice DM with `-VisualAudit -KnifeReview -UseFixedTimeStep -FPS=30 -StrafeFilm=<output directory>`. The two thrusts began 25.06 and 24.92 cm clear and reached 0.35 and 0.60 cm inside the panel face. The review checks the held model in a staged scene. The player approved the revised strike on December 22. The [packaged retest](https://github.com/lommaj/ModArena/issues/293#issuecomment-7954982012) passed on both clients in session `20261222-093330-384-10584-reload`. The first-person mount moved 17.32–17.34 cm and the opposing weapon moved 25.57–25.59 cm.
 
 ## Combat verification after v1.3.1
 
 The sections above record earlier versions. See the [current rules](../SaltRun.md) for the playable kit, defusal, controls and magazine behavior. The following results apply to the development build unless a release is named explicitly.
 
 - [#293](https://github.com/lommaj/ModArena/issues/293) uses Salt kit 1.8.0. The server can now classify a high capsule contact without an explicit hit bone. `ModArena.Salt.HitProfiles` measured all nine kits against an opposing runner, including Fold's full spread and Knot's facing rule. The test checked friendly fire and armor, then fired through a 100 cm hollow wall. Wave, Reach and SaltPrism dealt 59, 56 and 72 on the high shot. The unmodified starter and the disabled penetration setting both stopped at the wall. Two dedicated SaltStock runs, switches 0 and 8, passed 143 ordered events each.
-- [#297](https://github.com/lommaj/ModArena/issues/297) uses seven [Blender receiver and magazine pairs](../../Tools/ArmoryForge/README.md#detachable-magazines). The staged D3D12 check (`-HeldReloadReview`) covered all seven firearms and four individual Fold shells on the two Modern Strike characters. Across 656 frames it checked the trigger grip, support movement and visibility of the receiver, magazine and intact gun. Packaged interruption checks and player review remain open.
-- [#298](https://github.com/lommaj/ModArena/issues/298) now runs 18 throws in three Saltworks rounds. Each player uses HE, flash and smoke once per round. The scenarios use an open lane, a bounce and solid cover. The server repeats each request immediately to check duplicate consumption. Both clients record each burst against the replicated server clock, check smoke obscuration and report when the cloud clears.
+- [#297](https://github.com/lommaj/ModArena/issues/297) uses seven [Blender receiver and magazine pairs](../../Tools/ArmoryForge/README.md#detachable-magazines). The staged D3D12 check (`-HeldReloadReview`) covered all seven firearms and four individual Fold shells on the two Modern Strike characters. Across 656 frames it checked the trigger grip, support movement and visibility of the receiver, magazine and intact gun. Both packaged clients passed all 16 cycles, including a separate Fold interruption check. The player approved the hand placement and magazine seating on December 22.
+- [#298](https://github.com/lommaj/ModArena/issues/298) now runs 18 throws in three Saltworks rounds. Each player uses HE, flash and smoke once per round. The scenarios use an open lane, a bounce and solid cover. The server repeats each request immediately to check duplicate consumption. Both clients record each burst against the replicated server clock, check smoke obscuration and report when the cloud clears. The normal and impaired sessions passed all 36 throws. The player approved the timing review on December 22 and subsequently requested removal of conventional blast rings. The effects follow-up is part of the Arena review.
 - [#300](https://github.com/lommaj/ModArena/issues/300) has two successful runs of `Tools/TestShippingConversion.ps1 -PackageRoot <package-root> -ReleaseTag 1.3.1 -Python <python-executable>` against the locally installed Docker release. Both recorded a separate UDP discovery listener per client, distinct stable gameplay ports, two votes, two purchases, accepted actions, clean exits and zero matching firewall events. Reports 20261221-225901-40464 and 20261221-230130-22196 cover the published 1.3.1 binaries. Run `Tools/TestShippingConversionChecks.ps1` for negative controls. The snapshot-based QA path remains available with `-Snapshot` and `-ArchiveName`.
 
 ### Repeat the packaged multiplayer checks
@@ -80,9 +88,15 @@ Run `Tools/PackageWindows.ps1 -Configuration Development` and pass its dated job
 
 | Case | Evidence required |
 | --- | --- |
-| Reload | Both clients see their own and the opponent's Wave magazine come out and return. Ammunition goes from 29/90 to 30/89. Fold starts at 6/32, loads one shell and interrupts by firing, leaving 6/31 with the prop hidden. |
-| Throw | All 18 detonations must match payload and server timestamp on both clients. Maximum fuse error is 50 ms, absolute receipt offset 150 ms and position difference 2 cm. |
+| Reload | Compare all nine server kit specifications against independent expected values. Each client checks the camera and remote hand during partial and empty reloads on Spark, Wave, Prism, Skip, Reach, Fold, Chime and Veil. Partial reloads require movement. Check the follow camera, drop, death and reset. Knot uses no ammunition. |
+| Throw | Match all 18 detonations by payload and server timestamp on both clients. Check HE damage, server blindness, client flash strength and smoke cleanup. Maximum fuse error is 50 ms, absolute receipt offset 150 ms and position difference 2 cm. |
 | Delay | Repeat with 60 ms simulated lag, 15 ms variance and 2% loss. The receipt limit increases to 300 ms. Fuse and position limits stay unchanged. |
+
+The reload run also exercises Knot between the interrupted shell and the firearm matrix. Each client waits for both cooked blades, starts its local attack and sends the primary request to the dedicated server. The other player receives the accepted action cue. The check measures the first-person weapon mount and opposing blade relative to the player. Each must move over 8 cm and return within 5 cm of rest after 300 ms. Both clients check zero ammunition and no active reload or firing flash. The test refreshes the opposing rig even outside the camera view, then restores its tick setting.
+
+Use `-Case Reload`, `-Case Throw` or `-Case Delay` to isolate a run. Add `-Salt720p120` for a 1280×720 viewport with a 120 FPS cap. The default uses 960×540 and a 60 FPS cap. Run `ModArena.Salt.ReloadMatrix` in the automation suite for cancellation and reserve exhaustion at every magazine fill level.
+
+The server issues the same weapon to both players during the reload checks. This exercises both views of team-restricted weapons while leaving shop restrictions in place. Each partial trial spends one round and reloads through the owner request. An empty trial spends the full magazine and checks automatic refill. A separate Fold trial starts at 6/32, loads one shell and interrupts by firing, leaving 6/31 with the prop hidden. The final fixture drops a reloading Wave at 29/90, resets its owner's starter on simulated elimination, then temporarily assigns the viewer to the survivor's team. Both clients must see the survivor's Wave detach and return at 30/89 before the next buy phase restores 12/36.
 
 The receipt offset estimates when each client first saw the replicated burst using its synchronized server clock. It includes clock estimation error. It does not measure the time a frame reached a monitor.
 
@@ -99,4 +113,4 @@ For the reload check (`20261221-235738-483-35936-reload`), both packaged clients
 
 The v1.4.0 Windows Shipping build and Linux server also completed a Saltworks match on loopback. The first session recorded two Windows inbound block rules for this executable. With those rules unchanged, session `20261222-001125-36576` passed room discovery, two ready votes, two distinct kit purchases, live actions, connection shutdown and clean client exits with no new matching firewall events. External connectivity on a separate machine remains unverified.
 
-These observations cover replicated events, equipped meshes and ammunition. They do not establish visual approval, spectator animation quality, empty-magazine behavior or interruption on drop, death and respawn.
+Those earlier runs covered replicated events, equipped meshes and ammunition. The [1.4.1 Development retest](../Release141.md#windows-development-retest) records the expanded reload and grenade checks separately from player review.

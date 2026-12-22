@@ -74,6 +74,22 @@ foreach($row in $ledger){
     $expected.Add($row.Package,$row)
 }
 if(!$expected.Count){throw 'Empty art inventory'}
+# Revised skins, finishes and the shared scenery shader replace existing packages.
+# Keep the original release ledger available for historical comparisons.
+if(!$historical.Count){
+    $revised=[Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
+    foreach($edit in Import-Csv -LiteralPath "$PSScriptRoot\..\Docs\Art\Release141.csv"){
+        $row=$expected[$edit.Package]
+        $roster=$row.Source -ceq 'Roster' -and $edit.Package -cmatch '^Rigs/Roster/(M_)?SK_\w+\.uasset$'
+        $scan=$row.Source -ceq 'Scenery' -and $edit.Package -ceq 'Environment/Common/M_Scan.uasset'
+        if(!($roster -or $scan) -or
+           $row.SHA256 -cne $edit.PreviousSHA256 -or $edit.SHA256 -cnotmatch '^[A-F0-9]{64}$' -or
+           !$revised.Add($edit.Package)){
+            throw "Invalid 1.4.1 art revision $($edit.Package)"
+        }
+        $row.SHA256=$edit.SHA256
+    }
+}
 function Test-ArtHash([string]$File,[string]$Hash){
     (Test-Path -LiteralPath $File -PathType Leaf) -and (Get-FileHash -LiteralPath $File -Algorithm SHA256).Hash -ceq $Hash
 }

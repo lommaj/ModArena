@@ -3,6 +3,7 @@
 # temporary caps, settings, CSV files and logs isolated from normal play.
 param(
     [Parameter(Mandatory)][string]$PackageRoot,
+    [switch]$IncludeUncapped,
     [string]$CheckOnly
 )
 $ErrorActionPreference='Stop'
@@ -49,9 +50,10 @@ function Start-RouteRun($Arena,$Profile,$Cap,$Path){
         if($p.ExitCode){throw "Route exited with $($p.ExitCode). Check $Path.log"}
     }finally{$p.Dispose()}
 }
+$caps=if($IncludeUncapped){60,120,0}else{60,120}
 $cases=foreach($map in 'PumpHouse','Spillway'){
     foreach($rules in 'Foundry','Orbit'){
-        foreach($fps in 60,120){
+        foreach($fps in $caps){
             $path="$out\$map-$rules-$fps"
             if(!$CheckOnly){
                 Write-Host "Rendering $map $rules at $fps"
@@ -102,7 +104,8 @@ $results=foreach($case in $cases){
     }
     $hz=($count-1)/([double]$frames[-1].seconds-[double]$frames[0].seconds)
     $hopHz=[double]$hops.Groups[3].Value
-    if([math]::Abs($hopHz-$case.Cap) -gt $case.Cap*.05 -or [math]::Abs($hz-$case.Cap) -gt $case.Cap*.05){
+    if($hopHz -le 0 -or $hz -le 0){throw "Missing measured input rate for $path"}
+    if($case.Cap -and ([math]::Abs($hopHz-$case.Cap) -gt $case.Cap*.05 -or [math]::Abs($hz-$case.Cap) -gt $case.Cap*.05)){
         throw "Requested $($case.Cap) Hz, measured $hopHz during jumps and $hz overall. Check $path"
     }
     [pscustomobject]@{
@@ -116,11 +119,13 @@ $results=foreach($case in $cases){
     }
 }
 foreach($pair in ($results|Group-Object Arena,Profile)){
-    $a,$b=$pair.Group
-    if($a.RulesHash -ne $b.RulesHash -or [math]::Abs($a.Speed-$b.Speed) -gt .1 -or [math]::Abs($a.StopCm-$b.StopCm) -gt .5 -or
-       [math]::Abs($a.JumpCm-$b.JumpCm) -gt .5 -or
-       [math]::Abs($a.HopsSec-$b.HopsSec) -gt (4/[math]::Min($a.HopHz,$b.HopHz)+.005)){
-        throw "Movement differs at 60 and 120 Hz for $($pair.Name)"
+    $a=$pair.Group | Where-Object Cap -eq 60
+    foreach($b in $pair.Group | Where-Object Cap -ne 60){
+        if($a.RulesHash -ne $b.RulesHash -or [math]::Abs($a.Speed-$b.Speed) -gt .1 -or [math]::Abs($a.StopCm-$b.StopCm) -gt .5 -or
+           [math]::Abs($a.JumpCm-$b.JumpCm) -gt .5 -or
+           [math]::Abs($a.HopsSec-$b.HopsSec) -gt (4/[math]::Min($a.HopHz,$b.HopHz)+.005)){
+            throw "Movement differs at 60 Hz and $($b.ActualHz) Hz for $($pair.Name)"
+        }
     }
 }
 $results|Export-Csv -LiteralPath "$out\Routes.csv"

@@ -145,13 +145,8 @@ void FArenaNiagaraPool::SpawnAmmoBurst(AArenaState* State, FVector At, FVector N
     const FLinearColor Tint = Ion ? FLinearColor(.025f,.39f,1.f) : FLinearColor(1.f,.24f,.038f);
     EmitBlastLight(State,At+Normal*44.,Tint,Power,Ion);
     if (Ion) return;
-    if (Rocket) SpawnShockwave(State,At+Normal*10.,Tint,224.f,.38f,false,false,Normal);
-    else StampScorch(State,At,Normal);
-    for (int32 I=0; I<(Rocket ? 5 : 2); ++I)
-    {
-        const FVector Drift = Normal + FMath::VRand();
-        SpawnSmokePuff(State,At+Drift*34.,Drift,FLinearColor(.16f,.13f,.11f),Rocket ? 1.8f : 1.f,false);
-    }
+    StampScorch(State,At,Normal,Rocket ? 88.f : 62.f);
+    SpawnBlastDust(State,At,Normal,Rocket);
 }
 
 void FArenaNiagaraPool::UpdateBursts(float Dt, bool Stop)
@@ -194,7 +189,10 @@ bool FArenaAmmoBurstTest::RunTest(const FString&)
     if (!TestEqual(TEXT("Surface scorch"),FX.Scorches.Num(),1) ||
         !TestTrue(TEXT("Surface material"),FX.Scorches[0].Decal.IsValid())) return false;
     TestEqual(TEXT("Fragmentation layers"),FX.Bursts[0].Layers,3);
-    TestTrue(TEXT("No Comet ring"),FX.Shockwaves.IsEmpty());
+    TestTrue(TEXT("Grenade scatters dust without a ring"),FX.Shockwaves.IsEmpty() && FX.Smokes.Num()==6);
+    for(const auto& Puff:FX.Smokes)
+        TestTrue(TEXT("Dust outlasts the flame"),Puff.Duration>FX.Bursts[0].Duration &&
+            Puff.Puff.IsValid() && !Puff.Puff->IsCollisionEnabled());
     FX.Update(.5f,false);
     TestTrue(TEXT("Soot lasts beyond fire"),FX.Scorches[0].Decal->IsVisible());
     FX.SpawnAmmoBurst(State,Up*240.,Up,EBlast::Comet,false);
@@ -203,8 +201,7 @@ bool FArenaAmmoBurstTest::RunTest(const FString&)
     TestFalse(TEXT("Scorch cleared"),FX.Scorches[0].Decal->IsVisible());
     FX.SpawnAmmoBurst(State,At,FVector::ForwardVector,EBlast::Vortex,false);
     FX.Update(.24f,false);
-    if (!TestEqual(TEXT("One pressure wave"),FX.Shockwaves.Num(),1)) return false;
-    TestTrue(TEXT("Wall alignment"),FX.Shockwaves[0].RingA->GetUpVector().Equals(FVector::ForwardVector,.001));
+    TestTrue(TEXT("Rocket fire and dust without a ring"),FX.Shockwaves.IsEmpty() && FX.Smokes.Num()>=5);
     for (auto& Face : FX.Bursts[0].Faces)
     {
         if (!TestTrue(TEXT("Rolling fire"),Face.IsValid() && Face->IsVisible())) return false;

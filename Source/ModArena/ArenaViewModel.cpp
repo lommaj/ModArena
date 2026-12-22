@@ -378,6 +378,9 @@ namespace ArenaView
 static float GunFlashScale(EForm Form)
 {
     switch(Form){
+    case EForm::Pulse: return 1.4f;
+    case EForm::Tide: return 1.55f;
+    case EForm::Nova: return 1.2f;
     case EForm::Spark: return .69f;
     case EForm::Wave: return 1.f;
     case EForm::Skip: return .58f;
@@ -392,7 +395,7 @@ static float GunFlashScale(EForm Form)
 // Reuse the translucent flame shader. Two narrow planes follow the bore,
 // with a short end face for the view from behind the sights. No particles
 // or lights remain in world space when the weapon kicks back.
-static int32 AddGunFlash(UProceduralMeshComponent* Part,EForm Form,FVector Tip)
+int32 AddGunFlash(UProceduralMeshComponent* Part,EForm Form,FVector Tip)
 {
     const float Scale=GunFlashScale(Form);
     if(!Scale) return INDEX_NONE;
@@ -1254,7 +1257,13 @@ void AArenaRunner::UpdateViewModel(const AArenaState* State,float Dt)
         const FVector At=Blade?FVector(54,12,-10.5):FVector(54,0,-(Sight+2.9)*Fit);
         Ready.Blend(Pose.Body,FTransform(Rotation,At,FVector(Fit)),WeaponFocus.Sights());
     }
-    if(LocalKick){
+    if(Entry.Form==EForm::Knot){
+        if(const auto* Salt=Cast<ASaltRunner>(this); Salt && FullMotion){
+            const double Thrust=SaltShop::BladeThrust(GetWorld()->GetTimeSeconds()-Salt->BladeStartedAt);
+            Ready.AddToTranslation(FVector(16.,-6.,3.)*(Thrust*Fit));
+            Ready.SetRotation((FRotator(-12.*Thrust,-5.*Thrust,8.*Thrust).Quaternion()*Ready.GetRotation()).GetNormalized());
+        }
+    }else if(LocalKick){
         if(Model.CosmeticShotAt>=0.)
             KickProfile.Apply(Ready,GetWorld()->GetTimeSeconds()-Model.CosmeticShotAt,Fit,WeaponFocus.Sights());
     }else if(State->Playlist=="SALTRUN" && FullMotion){
@@ -1432,7 +1441,7 @@ bool FSaltWeaponRecoilTest::RunTest(const FString&)
     for(const auto& Row:ArenaCatalog::Rows(TEXT("salt"))){
         const auto Kick=ArenaView::FSaltKick::For(Row.Form);
         if(Row.Form==EForm::Wave || Row.Form==EForm::Knot){
-            TestTrue(TEXT("Existing Wave and knife motion"),Kick.Duration==0.);
+            TestTrue(TEXT("Wave and knife use separate motion"),Kick.Duration==0.);
             continue;
         }
         TestTrue(Row.Action,Kick.Duration>0 && Kick.Duration<=Row.DelayMS*.001);

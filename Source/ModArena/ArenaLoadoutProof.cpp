@@ -190,10 +190,13 @@ void Check(AArenaState& S,float Dt)
         }else Next(SoundFilm?EStep::SoundFilm:Film?EStep::Portrait:EStep::Ready);
         break;
     case EStep::SoundFilm:{
-        // Each slot has a 1.1-second turn, including the switch. Capture the
+        // The regular film gives each slot 1.1 seconds including its switch. Capture the
         // actual submix in the editor, with no hardware or microphone input.
         static int32 Frame=0;
-        constexpr int32 Hold=33,Frames=Hold*Count;
+        // -CircuitAlt with -ActionFilm captures the complementary triggers.
+        // Leave time to shoot a live Nexus orb after the launch cooldown.
+        const bool Complement=Circuit && Alternate;
+        const int32 Hold=Complement?45:33,Frames=Hold*Count;
         auto Device=S.GetWorld()->GetAudioDevice();
         if(!Device.IsValid() || !Device->IsNonRealtime() ||
            Device->GetRenderMode()!=Audio::EDeviceRenderMode::Deterministic ||
@@ -234,13 +237,20 @@ void Check(AArenaState& S,float Dt)
             Wait=0;
         }
         if(Beat>=6 && !HasModel(P,Gear,Slot)) return Fail(TEXT("film equipped item"));
-        const double T=Frame/double(Frames);
+        const bool Combo=Complement && Slot==CircuitPlay::Nexus;
+        const double T=(Combo?Slot*Hold:Frame)/double(Frames);
         PC->SetControlRotation(FRotator(-3.+3.*FMath::Sin(UE_TWO_PI*T),-18.*FMath::Cos(UE_TWO_PI*T),0));
         if(Circuit){
-            if(Beat==9){
-                Held=Slot==2 || Slot==5 || Slot==6 || Slot==7?EKeys::RightMouseButton:EKeys::LeftMouseButton;
+            const bool DefaultAlt=Slot==CircuitPlay::Vault || Slot==CircuitPlay::Nexus ||
+                Slot==CircuitPlay::Bloom || Slot==CircuitPlay::Wisp;
+            const bool Burst=Complement && (Slot==CircuitPlay::Duet || Slot==CircuitPlay::Chorus);
+            if(Beat==9 || (Burst && (Beat==14 || Beat==19)) || (Combo && Beat==27)){
+                const bool Alt=Combo?Beat==9:DefaultAlt!=Complement;
+                Held=Alt?EKeys::RightMouseButton:EKeys::LeftMouseButton;
                 Key(Held,true);
             }
+            if(Combo && Beat==25) Accepted=P->LastAccepted;
+            if(Combo && Beat==35 && P->LastAccepted<=Accepted) return Fail(TEXT("unconfirmed combo beam"));
         }else if(Beat==9 || (Slot==0 && Beat==17) || (Slot==2 && (Beat==13 || Beat==17)) ||
                  (Slot==6 && (Beat==12 || Beat==15 || Beat==18))){
             Key(EKeys::LeftMouseButton,true);

@@ -61,9 +61,16 @@ function Read-RelayMatch([string]$Map,[string]$Dir,$Report){
         "LOCATION $Map practice=0",'FRONT live CTF players=1 opponents=0','team=0 bones=','team=1 bones='){
         if(!$text.Contains($marker)){throw "Missing $marker"}
     }
-    if($text -notmatch "TEAMAI start map=$Map mode=CTF bots=3 nodes=[1-9]\d* defense=0" -or
-       [regex]::Matches($text,'ROOK dressed SK_Rook style=\d+ team=[01] bones=\d+ slots=\d+').Count -lt 3){
-        throw 'Expected three clothed bots on the normal fortress route graph'
+    if($text -notmatch "TEAMAI start map=$Map mode=CTF bots=3 nodes=[1-9]\d* defense=0"){
+        throw 'Expected three bots on the normal fortress route graph'
+    }
+    # Require the live Trooper mesh for each bot. Repeated spawns and the
+    # local player must not mask a missing outfit or a fallback to Rook.
+    foreach($botId in 10001..10003){
+        if($text -notmatch "ROSTER dressed SK_Q3F_Trooper style=$botId team=[01] bones=[1-9]\d*\b" -or
+           $text -match "ROOK dressed \S+ style=$botId "){
+            throw "Expected the Fortress Trooper for bot $botId"
+        }
     }
     $files=@(Get-ChildItem -LiteralPath $Dir -Recurse -File -Filter '*.jsonl')
     if($files.Count -ne 1 -or [regex]::Matches($text,'STATS session=').Count -ne 1){throw 'Expected one isolated match stream'}
@@ -230,11 +237,14 @@ function Read-RelayMatch([string]$Map,[string]$Dir,$Report){
         $visible="RELAY dress id=$($p.actor) role=$role show=$shown alive=1"
         $hidden="RELAY dress id=$($p.actor) role=$role show=0 alive=0"
         if(!$text.Contains($visible)){throw "Missing live class visibility for $($p.actor)"}
-        if($p.bot -and $p.lives -gt 1){
-            $gone=$text.IndexOf($hidden,[StringComparison]::Ordinal)
-            if($gone -lt 0 -or $text.IndexOf($visible,$gone,[StringComparison]::Ordinal) -lt 0){
-                throw "Missing class cleanup or restored appearance for $($p.actor)"
-            }
+        # On Cableworks the idle player may be the only casualty. Check the
+        # actual respawn, including the local player's hidden first-person badge.
+        $pos=$text.IndexOf($visible,[StringComparison]::Ordinal)
+        for($life=2;$life -le $p.lives;$life++){
+            $gone=$text.IndexOf($hidden,$pos,[StringComparison]::Ordinal)
+            if($gone -lt 0){throw "Missing class cleanup before life $life for $($p.actor)"}
+            $pos=$text.IndexOf($visible,$gone,[StringComparison]::Ordinal)
+            if($pos -lt 0){throw "Missing class appearance on life $life for $($p.actor)"}
         }
         if(!$p.bot){continue}
         $marker="id=$($p.actor) team=$($p.team) warden=$role"
@@ -251,7 +261,8 @@ function Read-RelayMatch([string]$Map,[string]$Dir,$Report){
         if(!$Report.assists[$role]){$Report.gaps+="No $label assist"}
         if(!$Report.counters[$role]){$Report.gaps+="No $label counter"}
     }
-    if(!$Report.damage -or !($bots.frags -gt 0) -or !($bots.lives -gt 1)){throw 'Missing regular combat and bot respawn'}
+    if(!$Report.damage -or !($bots.frags -gt 0) -or !($Report.roster.lives -gt 1)){throw 'Missing regular combat and respawn'}
+    if(!($bots.lives -gt 1)){$Report.gaps+='Only the local player respawned. TestRelayCrew checks bot respawns on both maps.'}
     if(!$Report.casts[0] -or !$Report.casts[1]){throw 'Both Courier and Warden must use their abilities'}
     if(!$win){throw "No victory at two captures, score $($score -join '-')"}
 }

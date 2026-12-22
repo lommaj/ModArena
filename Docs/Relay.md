@@ -95,6 +95,12 @@ The HUD keeps primary, secondary and support actions visible while a shield or m
 
 Two clients and the authority agreed through 14 checkpoints on each map in `Saved/RelayRoles/20261216-161736-40696`. The kit admission run in `Saved/CatalogAdmission/20261216-161319-42360` refused missing and stale active kits and admitted compatible clients. `Tools/TestRelayHUD.ps1` captured nine states per resolution on each map. All 72 checks passed at 1024 × 768, 1920 × 1080, 2560 × 1080 and 3840 × 2160. Results under `Saved/RelayHUD` are `20261216-161429-44396` for Sunlock and `20261216-161829-46040` for Cableworks. They cover all six roles, a full-health refusal, active shield and retaining the cooldown through a class change. The injured teammate out of reach still needs a multiplayer check.
 
+## Trooper checks for 1.4.1
+
+Run both match scripts below. Each verifies the Trooper model for every bot ID, then checks the class badge across each recorded death and respawn. A repeated spawn by one player cannot cover for a missing mesh on another.
+
+On Cableworks the two-capture match can end after only the idle local player dies. The small-match check requires damage, a bot frag and a respawn. It verifies the local badge stays hidden in first person and records a coverage gap if no bot respawns. The full-crew check requires a bot respawn on each map and verifies the badge returns with the correct role. Gameplay, team sizes, frame rate and capture goals are unchanged.
+
 ## Reproduce
 
 Use PowerShell 7.4 from the project directory with a rebuilt editor module.

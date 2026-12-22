@@ -57,14 +57,15 @@ static bool Models(ARelayRunner* P,uint8 Expected,bool Owner)
         const bool Tagged=Shell->ComponentHasTag(TEXT("ArenaCollector"));
         const FString Path=Mesh?Mesh->GetOutermost()->GetName():FString();
         if(!Tagged && !Path.StartsWith(TEXT("/Game/Pickups/"))) continue;
-        if(!Path.Equals(Item.Path,ESearchCase::CaseSensitive) || !Shell->IsVisible() ||
+        if(!Tagged || !Path.Equals(Item.Path,ESearchCase::CaseSensitive) || !Shell->IsVisible() ||
            Shell->GetCollisionEnabled()!=ECollisionEnabled::NoCollision ||
            Shell->GetMaterialIndex(TEXT("Ion"))==INDEX_NONE) return false;
-        if(Tagged){
+        // Both collectors are tagged. The attachment tree identifies the view.
+        if(!Shell->IsAttachedTo(P->Eyes)){
             if(Shell->GetAttachParent()!=Hand || !Shell->bOwnerNoSee || Shell->bOnlyOwnerSee) return false;
             ++Held;
         }else{
-            if(!Shell->IsAttachedTo(P->Eyes) || Shell->bOwnerNoSee || !Shell->bOnlyOwnerSee) return false;
+            if(!Owner || Shell->bOwnerNoSee || !Shell->bOnlyOwnerSee) return false;
             ++View;
         }
     }
@@ -77,7 +78,7 @@ struct FRun
     int32 Step=Start,RedId=-1,BlueId=-1;
     float Age=0,PriorDenial=0;
     int32 KiteInput=0;
-    double KiteTriggerTime=0.;
+    double KiteTriggerTime=0.,KiteShotTime=0.;
     bool Loaded=false,First=false,Voted=false,Active=false,Finished=false;
     FKey Held;
 
@@ -244,9 +245,16 @@ struct FRun
                     if(Me->NextPulse<=0) return;
                     const double Hold=Now-KiteTriggerTime;
                     if(!Me->LocalKiteCharge.Active() || Hold<.479 || Hold>1.) return Fail(TEXT("Kite windup timing"));
-                    Input(Trigger,false);
+                    KiteShotTime=Now;
                     UE_LOG(LogTemp,Display,TEXT("RELAY_ROLES Kite peer=%s tap=cancelled hold=%.3f"),Peer,Hold);
                     KiteInput=4;
+                }
+                if(KiteInput==4){
+                    // Hold through the deliberate packet variation. Releasing
+                    // before the authority finishes charging cancels the shot.
+                    if(FParse::Param(FCommandLine::Get(),TEXT("RelayRolesJitter")) && Now-KiteShotTime<.08) return;
+                    Input(Trigger,false);
+                    KiteInput=5;
                     return;
                 }
                 if(Me->LocalKiteCharge.Active()) return;

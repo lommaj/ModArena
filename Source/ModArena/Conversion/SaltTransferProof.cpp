@@ -57,14 +57,22 @@ static bool Models(ASaltRunner* Player,bool Owner)
         if(!Shell->IsRegistered() || !Shell->GetStaticMesh()) continue;
         const bool Tagged=Shell->ComponentHasTag(TEXT("ArenaCollector"));
         const FString Asset=Shell->GetStaticMesh()->GetOutermost()->GetName();
+        const bool Eye=Shell->IsAttachedTo(Player->Eyes);
+        if(Shell->ComponentHasTag(TEXT("ArenaReloadPart"))){
+            if(Tagged || Shell->IsVisible() || !Asset.StartsWith(TEXT("/Game/Pickups/Armory/Reloads/")) ||
+               Shell->GetCollisionEnabled()!=ECollisionEnabled::NoCollision || Shell->GetGenerateOverlapEvents() ||
+               Shell->bOnlyOwnerSee!=Eye || Shell->bOwnerNoSee==Eye ||
+               (Eye?!Owner:Shell->GetAttachParent()!=Hand)) return false;
+            continue;
+        }
         if(!Tagged && !Asset.StartsWith(TEXT("/Game/Pickups/"))) continue;
-        if(Asset!=Path(Player->Kit) || !Shell->IsVisible() ||
+        if(!Tagged || Asset!=Path(Player->Kit) || !Shell->IsVisible() ||
            Shell->GetCollisionEnabled()!=ECollisionEnabled::NoCollision) return false;
-        if(Tagged){
+        if(!Eye){
             if(Shell->GetAttachParent()!=Hand || !Shell->bOwnerNoSee || Shell->bOnlyOwnerSee) return false;
             ++Held;
         }else{
-            if(!Shell->IsAttachedTo(Player->Eyes) || Shell->bOwnerNoSee || !Shell->bOnlyOwnerSee) return false;
+            if(!Owner || Shell->bOwnerNoSee || !Shell->bOnlyOwnerSee) return false;
             ++View;
         }
     }

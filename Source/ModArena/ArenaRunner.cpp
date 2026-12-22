@@ -1099,14 +1099,18 @@ void AArenaRunner::Tick(float Dt)
     const auto& Handling=SaltBallistics::Profile(Tactical?ArenaCatalog::Kit(this):0);
     if(Tactical && !Secondary && Handling.SinglePress && SameHold) return;
     if(NextPulse<=0){
-        Flash=.085f;
-        if(Salt && !Heavy && Salt->Kit!=SaltShop::Knot) Salt->LocalShotFrame=GFrameCounter;
-        AddCameraShake(Heavy?0.24f:Tactical?.12f*Handling.Kick:.12f);
+        const bool Blade=Salt && Salt->Kit==SaltShop::Knot;
+        if(Blade) Salt->StartBladeThrust();
+        else{
+            Flash=.085f;
+            if(Salt && !Heavy) Salt->LocalShotFrame=GFrameCounter;
+            AddCameraShake(Heavy?0.24f:Tactical?.12f*Handling.Kick:.12f);
+        }
         LocalPulsePeriod=UArenaGear::Delay(this,Heavy);
         NextPulse=ArenaCadence::Restart(LocalPulsePeriod,NextPulse,Dt,SameHold);
         if(GetNetMode()==NM_Client)
             if(auto* Pool=State->FindComponentByClass<UArenaGearPool>()) Pool->PredictLocalAction(this,Heavy);
-        if(Salt && !Heavy && !HasAuthority())
+        if(Salt && !Blade && !Heavy && !HasAuthority())
             Salt->Spray.Fire(View.Vector(),GetWorld()->GetTimeSeconds(),Salt->Kit,State->Flow.Serial);
         ServerPulse(Heavy);
     }

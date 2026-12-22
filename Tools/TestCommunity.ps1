@@ -1,5 +1,5 @@
 #requires -Version 7.4
-# Isolated editor clients. Only -LiveGitHub reads two public URLs anonymously.
+# Isolated editor clients. Only -LiveGitHub reads the three public release URLs.
 [CmdletBinding()]
 param([switch]$LiveGitHub,[string]$EngineRoot="$HOME\Epic Games\UE_5.9",[ValidateRange(20,300)][int]$TimeoutSeconds=120)
 $ErrorActionPreference='Stop'
@@ -19,6 +19,11 @@ $fixture=Join-Path $root 'Mods\Fixtures\Drift.profile.json'
 $base=Join-Path $root 'Mods\Foundry.ini'
 $baseline=(Get-FileHash -LiteralPath $base).Hash
 $expected=(Get-FileHash -LiteralPath $fixture).Hash
+$installedHash=$expected
+if($LiveGitHub){
+    $lf=[IO.File]::ReadAllText($fixture).Replace("`r`n","`n")
+    $installedHash=[Convert]::ToHexString([Security.Cryptography.SHA256]::HashData([Text.Encoding]::UTF8.GetBytes($lf)))
+}
 if(Test-Path -LiteralPath $run){throw 'Refusing to reuse a user directory.'}
 foreach($folder in $saved,$proofRoot,$run,"$run\Saved","$run\Saved\CommunityMods"){
     if(!(Test-Path -LiteralPath $folder)){New-Item -ItemType Directory -Path $folder | Out-Null}
@@ -44,8 +49,8 @@ foreach($scenario in 'Import','Drift','Upgrade','Rollback','Remove','Clean'){
         '-nop4','-NoSteam','-DisablePlugins=ModelContextProtocol')){
         $s.ArgumentList.Add($arg)
     }
+    if($LiveGitHub){$s.ArgumentList.Add('-CheckPublicGitHub')}
     if($scenario -eq 'Import' -and $LiveGitHub){
-        $s.ArgumentList.Add('-CheckPublicGitHub')
         $s.ArgumentList.Add('-ExecCmds=t.MaxFPS 60')
     }
     $child=[Diagnostics.Process]::Start($s)
@@ -65,7 +70,8 @@ foreach($scenario in 'Import','Drift','Upgrade','Rollback','Remove','Clean'){
         throw "Failed $scenario. See $log"
     }
     if($scenario -eq 'Import'){
-        if($t -notmatch 'COMMUNITY replayed Drift response, independent approval required' -or
+        $method=if($LiveGitHub){'downloaded'}else{'replayed'}
+        if($t -notmatch "COMMUNITY $method Drift response, independent approval required" -or
            !(Test-Path -LiteralPath "$copy.pin")){throw 'Missing first installation evidence'}
         if($LiveGitHub -and ($t -notmatch 'COMMUNITY github status=404' -or $t -notmatch 'COMMUNITY github status=200')){
             throw 'Missing real public download or missing-file response'
@@ -84,7 +90,7 @@ foreach($scenario in 'Import','Drift','Upgrade','Rollback','Remove','Clean'){
     if([IO.File]::ReadAllText($sentinel) -cne $nonce -or (Get-FileHash -LiteralPath $base).Hash -ne $baseline -or
        (Get-FileHash -LiteralPath $fixture).Hash -ne $expected){throw 'Unexpected change to sentinel or built-in data'}
     if($scenario -in 'Import','Drift','Upgrade','Rollback'){
-        if((Get-FileHash -LiteralPath $copy).Hash -ne $expected){throw 'Fixture changed while active'}
+        if((Get-FileHash -LiteralPath $copy).Hash -ne $installedHash){throw 'Fixture changed while active'}
     }elseif(Test-Path -LiteralPath $copy){throw 'Removed fixture still present'}
     Select-String -LiteralPath $log -Pattern 'COMMUNITY github|COMMUNITY replayed|COMMUNITY live|COMMUNITY passed|COMMUNITY removed'|ForEach-Object Line
 }

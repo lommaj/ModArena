@@ -1753,10 +1753,11 @@ void AArenaHUD::DrawLobby(AArenaRunner* H,const AArenaState* S)
         Line(TEXT("Type an IP/hostname directly, or press Ctrl+V to paste."),1,Muted);
         Line(bPendingExternal?TEXT("External host staged. Verify the operator before joining."):TEXT("Confirm the address and UDP port before joining."),2,bPendingExternal?Gold:Muted);
         if(GetWorld()) ArenaLanDiscovery::PollRooms(GetWorld()->GetTimeSeconds(),DiscoveredLanRooms);
-        Text(TEXT("LAN AUTO-DISCOVERY  (UDP 17869)"),786,560,15,340,Mint);
+        Text(H->SupportsLocalSession()?TEXT("LOCAL SESSION"):TEXT("LAN AUTO-DISCOVERY  (UDP 17869)"),786,560,15,340,Mint);
         if(DiscoveredLanRooms.IsEmpty()){
             Box(784,578,566,34,Tile);
-            Text(TEXT("Scanning local network for hosted ModArena rooms..."),805,595,16,520,Muted);
+            Text(H->SupportsLocalSession()?TEXT("LAN discovery is off. Use Join local room on this PC."):
+                TEXT("Scanning local network for hosted ModArena rooms..."),805,595,16,520,Muted);
         }else{
             const int32 ShowLan=FMath::Min(DiscoveredLanRooms.Num(),3);
             for(int32 I=0;I<ShowLan;++I){

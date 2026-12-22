@@ -1,0 +1,162 @@
+#include "ArenaMode.h"
+
+#if WITH_DEV_AUTOMATION_TESTS
+#include "ArenaTeamBots.h"
+#include "Conversion/CircuitMode.h"
+#include "Conversion/CircuitPlay.h"
+#include "Components/BoxComponent.h"
+#include "Engine/World.h"
+#include "Misc/AutomationTest.h"
+#include "Misc/ScopeExit.h"
+
+// Exercise the actual traces, substeps, replicated flight descriptions and
+// damage dispatch. This fixture intentionally bypasses inventory and input,
+// which TestLoadout and the two-client TestGear exercise separately.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FArenaFlightCombatTest,"ModArena.Gear.FlightCombat",
+    EAutomationTestFlags::EditorContext|EAutomationTestFlags::ClientContext|EAutomationTestFlags::EngineFilter)
+
+bool FArenaFlightCombatTest::RunTest(const FString&)
+{
+    UWorld* World=UWorld::CreateWorld(EWorldType::Game,false);
+    if(!World) return false;
+    ON_SCOPE_EXIT { World->DestroyWorld(false); };
+    World->InitializeActorsForPlay(FURL());
+    auto* Mode=World->SpawnActor<AArenaMode>();
+    auto* State=World->SpawnActor<AArenaState>();
+    auto* Controller=World->SpawnActor<AArenaTeamController>();
+    if(!Mode || !State || !Controller) return false;
+    Mode->Match=State;
+    World->SetGameState(State);
+    State->bFromLobby=true;
+    State->bLobbyOpen=false;
+    State->Playlist=TEXT("DM");
+    State->Warmup=0;
+    State->Winner=-1;
+    State->GameModeClass=AArenaMode::StaticClass();
+    const FVector Start(0,0,250),Aim=FVector::ForwardVector;
+    auto Runner=[&](int32 Id,FVector At){
+        auto* P=World->SpawnActor<AArenaRunner>(At,FRotator::ZeroRotator);
+        auto* Card=World->SpawnActor<AArenaPlayer>();
+        if(!P || !Card) return static_cast<AArenaRunner*>(nullptr);
+        if(Id==1) Controller->Possess(P);
+        Card->SetPlayerId(Id);
+        Card->Team=Id==1?0:1;
+        P->SetPlayerState(Card);
+        P->Grace=P->Shield=0;
+        P->Health=1000;
+        Mode->Players.Add(P);
+        return P;
+    };
+    auto* Shooter=Runner(1,Start);
+    auto* Target=Runner(2,Start+Aim*160.);
+    auto* Other=Runner(3,Start+Aim*500.);
+    if(!Shooter || !Target || !Other) return false;
+    auto& Views=State->OrbPositions.Items;
+    auto Reset=[&](){
+        State->Warmup=1;
+        Mode->TickCores(0.f);
+        Mode->AppendCoreOrbs();
+        TestTrue(TEXT("No stale flights after reset"),Views.IsEmpty());
+        State->Warmup=0;
+        Shooter->Health=Target->Health=Other->Health=1000;
+        Other->SetActorLocation(Start+FVector(0,1800,0));
+    };
+    auto Fire=[&](uint8 Slot,bool Alt=false){
+        TestTrue(TEXT("Catalog attack dispatched"),Mode->PlayCore(Shooter,Slot,Alt,Start,Aim));
+        Mode->AppendCoreOrbs();
+    };
+    auto Check=[&](const TCHAR* Name,uint8 Slot,bool Alt,int32 Damage,int32 Count,bool Head=false){
+        Reset();
+        Target->SetActorLocation(Start+FVector(160,0,Head?-74:0));
+        Fire(Slot,Alt);
+        TestEqual(FString(Name)+TEXT(" replicated lanes"),Views.Num(),Count);
+        for(const auto& View:Views){
+            TestEqual(TEXT("Launch identity"),View.Kind,Slot);
+            TestEqual(TEXT("Launch alternate"),int32(View.StyleFlags&1),int32(Alt));
+        }
+        // Stop on the contact substep before secondary fragments can hit.
+        for(int32 I=0;I<24 && Mode->CoreSim && Target->Health==1000;++I)
+            Mode->TickCores(1.f/120.f);
+        TestEqual(FString(Name)+TEXT(" damage"),1000-Target->Health,Damage);
+        Mode->AppendCoreOrbs();
+        const int32 Children=Alt && Slot==CircuitPlay::Bloom?6:Alt && Slot==CircuitPlay::Vault?5:0;
+        TestEqual(FString(Name)+TEXT(" surviving fragments"),Views.Num(),Children);
+        for(const auto& View:Views)
+            TestTrue(TEXT("Children retain style and owner attack"),View.Kind==Slot && View.StyleFlags==3);
+    };
+    Check(TEXT("Comet"),4,false,100,1);
+    Check(TEXT("Vortex"),5,false,115,1);
+    Check(TEXT("Arc head"),6,false,8,0,true);
+    Check(TEXT("Prism head"),7,false,100,0,true);
+    Check(TEXT("Eclipse head"),8,false,22,1,true);
+    Reset();
+    Target->SetActorLocation(Start+Aim*1150.);
+    Fire(6);
+    TestEqual(TEXT("Arc hard cap"),Target->Health,1000);
+    Other->SetActorLocation(Start+Aim*2300.);
+    Fire(7);
+    TestTrue(TEXT("Prism pierces both runners"),Target->Health==900 && Other->Health==900);
+
+    State->GameModeClass=ACircuitMode::StaticClass();
+    using namespace CircuitPlay;
+    Check(TEXT("Duet"),Duet,false,22,0);
+    Check(TEXT("Duet head"),Duet,false,44,0,true);
+    Check(TEXT("Duet alt"),Duet,true,20,0);
+    Check(TEXT("Loop"),Loop,false,45,1);
+    Check(TEXT("Loop head"),Loop,false,90,1,true);
+    Check(TEXT("Loop alt"),Loop,true,65,1);
+    Check(TEXT("Vault"),Vault,false,32,1);
+    Check(TEXT("Vault alt"),Vault,true,85,1);
+    Check(TEXT("Chorus"),Chorus,false,22,1);
+    Check(TEXT("Chorus alt"),Chorus,true,14,0);
+    Check(TEXT("Needle"),Needle,false,50,0);
+    Check(TEXT("Needle head"),Needle,false,110,0,true);
+    Check(TEXT("Needle alt"),Needle,true,65,0);
+    Check(TEXT("Needle alt head"),Needle,true,130,0,true);
+    Check(TEXT("Nexus"),Nexus,false,45,0);
+    Check(TEXT("Nexus alt"),Nexus,true,55,1);
+    Check(TEXT("Bloom alt"),Bloom,true,85,1);
+    Check(TEXT("Wisp"),Wisp,false,95,1);
+    Check(TEXT("Crown"),Crown,false,250,1);
+    Check(TEXT("Crown guided"),Crown,true,250,1);
+    for(uint8 Slot:{uint8(Bloom),uint8(Wisp)}){
+        Reset();
+        Target->SetActorLocation(Start+Aim*160.);
+        Fire(Slot,Slot==Wisp);
+        TestEqual(TEXT("Fan lane count"),Views.Num(),Slot==Bloom?9:3);
+        Mode->TickCores(.2f);
+        TestEqual(TEXT("Every lane scored once"),1000-Target->Health,Slot==Bloom?144:195);
+    }
+
+    Reset();
+    Target->SetActorLocation(Start+FVector(237.5,128,0));
+    Other->SetActorLocation(Start+FVector(237.5,500,0));
+    Fire(Nexus,true);
+    Mode->TickCores(.25f);
+    Fire(Nexus);
+    TestTrue(TEXT("Combo removes replicated core"),Views.IsEmpty());
+    TestEqual(TEXT("Combo falloff at 128 cm"),1000-Target->Health,120);
+    TestEqual(TEXT("Combo stops at 480 cm"),Other->Health,1000);
+
+    Reset();
+    auto* Wall=World->SpawnActor<AActor>();
+    auto* Box=NewObject<UBoxComponent>(Wall);
+    Box->InitBoxExtent(FVector(5,160,160));
+    Box->SetCollisionEnabled(ECollisionEnabled::QueryOnly);
+    Box->SetCollisionResponseToAllChannels(ECR_Block);
+    Wall->SetRootComponent(Box);
+    Box->RegisterComponent();
+    Wall->SetActorLocation(Start+Aim*200.);
+    Target->SetActorLocation(Start+Aim*270.);
+    Fire(Vault);
+    for(int32 I=0;I<3;++I) Mode->TickCores(.2f);
+    Mode->AppendCoreOrbs();
+    TestTrue(TEXT("Covered enemy does not consume the mine"),Views.Num()==1 && Views[0].Field &&
+        Views[0].Velocity.IsNearlyZero() && Views[0].Gravity==0.f && Target->Health==1000);
+    Target->SetActorLocation(Start+Aim*115.);
+    Mode->TickCores(.25f);
+    Mode->AppendCoreOrbs();
+    TestTrue(TEXT("Exposed enemy triggers and retires mine"),Views.IsEmpty() && Target->Health<1000);
+    return true;
+}
+#endif

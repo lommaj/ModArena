@@ -60,10 +60,8 @@ bool FArenaNiagaraPool::EnsureAssets()
     if (bLoaded) return HasAssets();
     bLoaded = true;
     static const TCHAR* const Paths[int32(EKind::Count)] = {
-        TEXT("/Game/Effects/VFX/NS_WeaponMuzzle.NS_WeaponMuzzle"),
         TEXT("/Game/Effects/VFX/NS_WeaponImpact.NS_WeaponImpact"),
-        TEXT("/Game/Effects/VFX/NS_WeaponBlast.NS_WeaponBlast"),
-        TEXT("/Game/Effects/VFX/NS_WeaponTracer.NS_WeaponTracer")
+        TEXT("/Game/Effects/VFX/NS_WeaponBlast.NS_WeaponBlast")
     };
     for (int32 I = 0; I < int32(EKind::Count); ++I)
     {
@@ -74,8 +72,7 @@ bool FArenaNiagaraPool::EnsureAssets()
 
 bool FArenaNiagaraPool::HasAssets() const
 {
-    return Systems[int32(EKind::Muzzle)].IsValid() &&
-           Systems[int32(EKind::Impact)].IsValid() &&
+    return Systems[int32(EKind::Impact)].IsValid() &&
            Systems[int32(EKind::Blast)].IsValid();
 }
 
@@ -135,14 +132,6 @@ void FArenaNiagaraPool::Emit(AArenaState* State, EKind Kind, const FVector& At, 
     Slot.Duration = FMath::Max(0.05f, Duration);
 }
 
-void FArenaNiagaraPool::SpawnMuzzle(AArenaState* State, const FVector& At, const FVector& Forward,
-                                    const FLinearColor& Tint, float Scale, bool Reduced)
-{
-    const float S = Scale * (Reduced ? 0.45f : 1.0f);
-    const FRotator Rot = Forward.IsNearlyZero() ? FRotator::ZeroRotator : Forward.Rotation();
-    Emit(State, EKind::Muzzle, At, Rot, Tint, S * 0.24f, Reduced ? 0.09f : 0.14f);
-}
-
 void FArenaNiagaraPool::SpawnImpact(AArenaState* State, const FVector& At, const FVector& Normal,
                                     const FLinearColor& Tint, float Scale, bool Reduced)
 {
@@ -152,7 +141,7 @@ void FArenaNiagaraPool::SpawnImpact(AArenaState* State, const FVector& At, const
 }
 
 void FArenaNiagaraPool::SpawnBlast(AArenaState* State, const FVector& At, const FLinearColor& Tint,
-                                   float Scale, bool Reduced)
+                                   float Scale, bool Reduced, float SoundScale)
 {
     const float S = Scale * (Reduced ? 0.50f : 1.0f);
     Emit(State, EKind::Blast, At, FRotator::ZeroRotator, Tint, S * 1.02f, Reduced ? 0.22f : 0.42f);
@@ -160,15 +149,12 @@ void FArenaNiagaraPool::SpawnBlast(AArenaState* State, const FVector& At, const 
     {
         if (auto* Pool = State->FindComponentByClass<UArenaGearPool>())
         {
-            Pool->PlayExplosion(At, Scale);
+            Pool->PlayExplosion(At, Scale * SoundScale);
         }
     }
-    if (!Reduced)
-    {
-        EmitBlastLight(State, At, Tint, Scale);
-        SpawnShockwave(State, At, Tint, 145.f * FMath::Clamp(Scale, 0.7f, 3.5f),
-            FMath::Clamp(0.24f + 0.08f * Scale, 0.24f, 0.58f), Scale >= 1.6f, false);
-    }
+    // Conventional blasts use the particle system above. Only explicit
+    // energy abilities request a geometric wave.
+    if (!Reduced) EmitBlastLight(State, At, Tint, Scale);
 }
 
 void FArenaNiagaraPool::SpawnShockwave(AArenaState* State, const FVector& At, const FLinearColor& Tint,
@@ -237,8 +223,22 @@ void FArenaNiagaraPool::SpawnShockwave(AArenaState* State, const FVector& At, co
     if (auto* M = Slot.RingC.Get()) { M->SetWorldLocationAndRotation(At, FRotator(64.f, -45.f, -24.f)); M->SetWorldScale3D(FVector(0.12f)); M->SetVisibility(bDoubleRing); }
 }
 
+void FArenaNiagaraPool::SpawnBlastDust(AArenaState* State,FVector At,FVector Normal,bool Rocket)
+{
+    // Uneven jets of dust roll away from the surface and outlast the flame.
+    for(int32 I=0;I<(Rocket?8:6);++I){
+        FVector Side=FMath::VRand();
+        Side=FVector::VectorPlaneProject(Side,Normal).GetSafeNormal();
+        const FVector Dir=(Side+Normal*FMath::FRandRange(.12f,.78f)).GetSafeNormal();
+        const float Spread=Rocket?1.35f:1.f;
+        const FVector Origin=At+Normal*7.+Dir*FMath::FRandRange(16.f,44.f)*Spread;
+        SpawnSmokePuff(State,Origin,Dir,FLinearColor(.19f,.16f,.13f),
+            FMath::FRandRange(.92f,1.65f)*Spread,false,true);
+    }
+}
+
 void FArenaNiagaraPool::SpawnSmokePuff(AArenaState* State, const FVector& At, const FVector& DriftDir,
-                                       const FLinearColor& Tint, float Scale, bool Reduced)
+                                       const FLinearColor& Tint, float Scale, bool Reduced, bool BlastDust)
 {
     if (Reduced || !IsValid(State) || State->GetNetMode() == NM_DedicatedServer) return;
     int32 Index = Smokes.IndexOfByPredicate([](const FSmokePuff& S) { return S.Age >= S.Duration; });
@@ -279,24 +279,13 @@ void FArenaNiagaraPool::SpawnSmokePuff(AArenaState* State, const FVector& At, co
     Slot.EndScale = .95f * Scale;
     Slot.Opacity = .66f * FMath::Min(1.f, Scale);
     Slot.Duration = .48f;
+    if(BlastDust){
+        Slot.Duration=FMath::FRandRange(.55f,.84f);
+        Slot.Drift=DriftDir*FMath::FRandRange(98.f,168.f)+FVector::UpVector*44.;
+        Slot.EndScale=Scale*1.4f;
+        Slot.Opacity=.84f;
+    }
     Slot.Age = 0.f;
-}
-
-void FArenaNiagaraPool::SpawnTracer(AArenaState* State, const FVector& Start, const FVector& End,
-                                    const FLinearColor& Tint, float Scale, bool Reduced)
-{
-    const FVector Dir = (End - Start).GetSafeNormal();
-    const float S = Scale * (Reduced ? 0.45f : 1.0f);
-    Emit(State, EKind::Tracer, Start, Dir.Rotation(), Tint, S * 0.20f, Reduced ? 0.08f : 0.13f);
-}
-
-void FArenaNiagaraPool::SpawnTrail(AArenaState* State, const FVector& At, const FVector& BackwardDir,
-                                   const FLinearColor& Tint, float Scale, bool Reduced)
-{
-    if (Reduced) return;
-    // Directional exhaust streak via Tracer system (aligned along exhaust dir, never vertical impact pills).
-    const FRotator Rot = BackwardDir.IsNearlyZero() ? FRotator::ZeroRotator : BackwardDir.Rotation();
-    Emit(State, EKind::Tracer, At, Rot, Tint, Scale * 0.12f, 0.12f);
 }
 
 void FArenaNiagaraPool::EmitBlastLight(AArenaState* State, const FVector& At, const FLinearColor& Tint, float Scale, bool bIon)
@@ -455,19 +444,15 @@ bool FArenaNiagaraPoolTest::RunTest(const FString&)
     State->GetComponents(After);
     TestEqual(TEXT("No impact sphere geometry"), After.Num(), Before.Num());
     TestEqual(TEXT("Contact effects timed out"), Pool.Active, 0);
+    TestTrue(TEXT("Conventional blasts have no expanding rings"), Pool.Shockwaves.IsEmpty());
 
-    // Emit 120 mixed bursts (muzzle, impact, blast, tracer) and verify strict pool cap and zero collision.
+    // Emit 120 alternating impact and blast bursts and verify strict pool cap and zero collision.
     for (int32 I = 0; I < 120; ++I)
     {
         const FVector Pos(100.0 + I * 2.0, 0.0, 120.0);
         const bool Reduced = (I % 3) == 0;
-        switch (I & 3)
-        {
-        case 0: Pool.SpawnMuzzle(State, Pos, FVector::ForwardVector, FLinearColor(1.f, 0.7f, 0.2f), 1.f, Reduced); break;
-        case 1: Pool.SpawnImpact(State, Pos, FVector::UpVector, FLinearColor(0.2f, 0.9f, 1.f), 1.f, Reduced); break;
-        case 2: Pool.SpawnBlast(State, Pos, FLinearColor(1.f, 0.35f, 0.05f), 1.2f, Reduced); break;
-        default: Pool.SpawnTracer(State, Pos, Pos + FVector(600.0, 0.0, 0.0), FLinearColor(1.f, 0.8f, 0.3f), 1.f, Reduced); break;
-        }
+        if(I%2) Pool.SpawnImpact(State, Pos, FVector::UpVector, FLinearColor(.2f,.9f,1.f), 1.f, Reduced);
+        else Pool.SpawnBlast(State, Pos, FLinearColor(1.f,.35f,.05f), 1.2f, Reduced);
     }
     TestEqual(TEXT("Pool strictly bounded at Limit"), Pool.Entries.Num(), FArenaNiagaraPool::Limit);
     TestEqual(TEXT("Active count matches cap"), Pool.Active, FArenaNiagaraPool::Limit);

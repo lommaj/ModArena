@@ -73,21 +73,29 @@ struct FRun
         for(auto* Part:Components){
             if(!Part->IsRegistered() || Part->IsVisualizationComponent()) continue;
             const bool Eye=Part->IsAttachedTo(P.Eyes);
-            if(Remember && (Eye || Part==Hand || Part->ComponentHasTag(TEXT("ArenaCollector")))) Retire.AddUnique(Part);
+            if(Remember && (Eye || Part==Hand || Part->ComponentHasTag(TEXT("ArenaCollector")) ||
+                Part->ComponentHasTag(TEXT("ArenaReloadPart")))) Retire.AddUnique(Part);
             if(auto* Light=Cast<ULightComponent>(Part);Light && Eye && Light->IsVisible()) ++Lights;
             auto* Mesh=Cast<UStaticMeshComponent>(Part);
             if(!Mesh) continue;
             const bool Tagged=Mesh->ComponentHasTag(TEXT("ArenaCollector"));
             const FString Asset=Mesh->GetStaticMesh()?Mesh->GetStaticMesh()->GetOutermost()->GetName():FString();
+            if(Mesh->ComponentHasTag(TEXT("ArenaReloadPart"))){
+                if(Server || Tagged || Mesh->IsVisible() || !Asset.StartsWith(TEXT("/Game/Pickups/Armory/Reloads/")) ||
+                   Mesh->GetCollisionEnabled()!=ECollisionEnabled::NoCollision || Mesh->GetGenerateOverlapEvents() ||
+                   Mesh->bOnlyOwnerSee!=Eye || Mesh->bOwnerNoSee==Eye ||
+                   (!Eye && (!Worn || !Hand || Mesh->GetAttachParent()!=Hand))) return false;
+                continue;
+            }
             if(!Tagged && !Asset.StartsWith(TEXT("/Game/Pickups/"))) continue;
-            if(Server || Mesh->GetCollisionEnabled()!=ECollisionEnabled::NoCollision || Mesh->GetGenerateOverlapEvents()) return false;
-            if(Tagged){
+            if(Server || !Tagged || Mesh->GetCollisionEnabled()!=ECollisionEnabled::NoCollision || Mesh->GetGenerateOverlapEvents()) return false;
+            if(!Eye){
                 if(!Worn || !Hand || Mesh->GetAttachParent()!=Hand || !Mesh->bOwnerNoSee ||
                    Mesh->bOnlyOwnerSee || !Mesh->IsVisible() || Asset!=Assets[P.Kit]) return false;
                 ++HeldModels;
             }else{
                 // The previous camera may remain cached, but must be hidden.
-                if(!Eye || !Mesh->bOnlyOwnerSee || Mesh->bOwnerNoSee || Mesh->IsVisible()!=View) return false;
+                if(!Mesh->bOnlyOwnerSee || Mesh->bOwnerNoSee || Mesh->IsVisible()!=View) return false;
                 if(View){ if(Asset!=Assets[P.Kit]) return false; ++Cameras; }
             }
         }
@@ -99,7 +107,7 @@ struct FRun
             if(Dead && P.FallRig){
                 TInlineComponentArray<USceneComponent*> Body(P.FallRig.Get());
                 for(auto* Part:Body) if(Part->IsRegistered() && (Part->GetAttachSocketName()==TEXT("hand_r") ||
-                    Part->ComponentHasTag(TEXT("ArenaCollector")))) return false;
+                    Part->ComponentHasTag(TEXT("ArenaCollector")) || Part->ComponentHasTag(TEXT("ArenaReloadPart")))) return false;
             }
         }
         return true;

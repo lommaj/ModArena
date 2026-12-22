@@ -10,7 +10,9 @@
 #include "ArenaOpponent.h"
 #include "ArenaProjectileArt.h"
 #include "ArenaVFX.h"
+#include "Materials/MaterialInterface.h"
 #include "Conversion/SaltBallistics.h"
+#include "Conversion/SaltGrenades.h"
 #include "Conversion/SaltAmmo.h"
 #include "Misc/FileHelper.h"
 #include "ArenaViewModel.h"
@@ -119,11 +121,20 @@ class FAuditRunner final : public IAutomationLatentCommand
     bool bStaged = false;
     bool bStrafeFilm = false;
     bool bShoulderReview = false;
+    bool bRosterReview = false;
+    bool bSurfaceReview = false;
+    uint32 SeenDetail = 0;
+    bool bMeasureOnly = false;
+    FString RosterPose;
     bool bRangerReview = false;
     bool bReloadReview = false;
     bool bVariantReview = false;
     bool bBeamReview = false;
-    bool bSaltReview = false;
+    bool bBarrelReview = false;
+    int32 BarrelSection = INDEX_NONE;
+    bool bSaltReview = false, bKnifeReview = false;
+    bool bPayloadReview = false;
+    TWeakObjectPtr<ASaltGrenade> ReviewGrenade;
     bool bBlastReview = false;
     bool bFlightReview = false;
     bool bVortexReview = false;
@@ -132,11 +143,133 @@ class FAuditRunner final : public IAutomationLatentCommand
     int32 FilmStep = 0;
     FBox FootTravel{ForceInit};
 
+    // Hold the actual combat stance, then pull back through the mesh's
+    // automatic detail levels. Use the same lens path on every contestant.
+    bool RecordSurface(const FShot& Shot, USkeletalMeshComponent* Body, ACameraActor* Cam)
+    {
+        constexpr int32 Cut = 48;
+        const bool Close = FilmStep < Cut;
+        const double T = FMath::Clamp(Close ? FilmStep / 47. : (FilmStep-Cut) / 35., 0., 1.);
+        const double Ease = T*T*(3.-2.*T);
+        const double Angle = FMath::DegreesToRadians(Close ? 32.-54.*Ease : -17.+24.*Ease);
+        const double Distance = Close ? 156.+12.*Ease : 475.+765.*Ease;
+        const FVector Center = Body->GetComponentLocation() + (Close ?
+            FVector(-9.-11.*Ease,0,153.-16.*Ease) : FVector(0,0,96));
+        const FVector Eye = Center + FVector(-FMath::Cos(Angle)*Distance,
+            -FMath::Sin(Angle)*Distance,Close ? 9. : 28.+30.*Ease);
+        Cam->SetActorLocationAndRotation(Eye,(Center-Eye).Rotation());
+        Cam->GetCameraComponent()->SetFieldOfView(Close ? 47.f : 53.f + 32.f*Ease);
+        if (FilmStep == Cut)
+            if (auto* PC = Body->GetWorld()->GetFirstPlayerController())
+                if (PC->PlayerCameraManager) PC->PlayerCameraManager->SetGameCameraCutThisFrame();
+        if (FilmStep < 0)
+        {
+            SeenDetail = 0;
+            ++FilmStep;
+            return false;
+        }
+        const int32 Level = Body->GetPredictedLODLevel();
+        if (Level >= 0 && Level < 3) SeenDetail |= 1u << Level;
+        FHitResult Hit;
+        const FCollisionQueryParams Params(SCENE_QUERY_STAT(ArenaReviewSight),false,Body->GetOwner());
+        if (Body->GetWorld()->LineTraceSingleByObjectType(Hit,Eye,Center,
+            FCollisionObjectQueryParams(ECC_WorldStatic),Params))
+        {
+            Test.AddError(FString::Printf(TEXT("%s view blocked at %d by %s"),*Shot.FileName,FilmStep,*GetNameSafe(Hit.GetComponent())));
+            return true;
+        }
+        if (!bMeasureOnly)
+            FScreenshotRequest::RequestScreenshot(OutDir / FString::Printf(TEXT("Frame%04d.png"),FilmFrame++),false,false);
+        if (++FilmStep == 84)
+        {
+            if (SeenDetail != 7)
+                Test.AddError(FString::Printf(TEXT("%s detail mask %u, expected all three levels"),*Shot.FileName,SeenDetail));
+            bStaged = false;
+            ++Index;
+        }
+        return false;
+    }
+
+    bool bGroundReview = false;
+    TArray<TWeakObjectPtr<UStaticMeshComponent>> Treads;
+    int32 GroundFrames = 0;
+
+    void ClearTreads()
+    {
+        for (auto& Part : Treads)
+            if (Part.IsValid()) Part->DestroyComponent();
+        Treads.Reset();
+    }
+
+    // Replay the same lateral jog over a ten degree ramp and 12 cm treads.
+    // Only the body path is staged. The normal movement proxy samples the
+    // visible colliders and solves both legs without forced bone transforms.
+    bool RecordGround(const FShot& Shot, USkeletalMeshComponent* Body, ACameraActor* Cam)
+    {
+        constexpr int32 Duration = 72;
+        const bool Ramp = Shot.RowIndex == 5 || Shot.RowIndex == 2;
+        const double Grade = FMath::Tan(FMath::DegreesToRadians(10.));
+        auto* Rig = ThirdPersonRig.Get();
+        const FVector Base = Rig->Origin + FVector(0,0,84);
+        if (Treads.IsEmpty())
+        {
+            GroundFrames = 0;
+            if (Ramp)
+            {
+                const FQuat Rotation(FVector::ForwardVector,FMath::DegreesToRadians(10.));
+                auto* Slope = State->Surface(Base-Rotation.GetAxisZ()*12.,FVector(290,660,24),
+                    FLinearColor(.6f,.64f,.67f),0,true);
+                Slope->SetWorldRotation(Rotation);
+                Treads.Add(Slope);
+            }
+            else
+            {
+                for (int32 I=-5; I<=5; ++I)
+                {
+                    const double Top = 12.*I;
+                    Treads.Add(State->Surface(Base+FVector(0,60.*I,(Top-82.)*.5),FVector(290,60,Top+82.),
+                        I%2 ? FLinearColor(.52f,.55f,.6f) : FLinearColor(.72f,.75f,.79f),0,true));
+                }
+            }
+        }
+        const double Phase = UE_TWO_PI * FMath::Max(0,FilmStep) / Duration;
+        const double Y = -228.*FMath::Cos(Phase);
+        const double Speed = FilmStep < 0 ? 0. : 228.*UE_TWO_PI*30./Duration*FMath::Sin(Phase);
+        const double Z = Ramp ? Grade*Y : Y*.2;
+        Body->SetWorldLocation(Base+FVector(0,Y,Z));
+        ArenaBotMotion::Update(Body,FVector(0,Speed,0),FVector(-1,0,0),0,false,
+            ArenaCatalog::Rows(Shot.Pack)[Shot.RowIndex].Form);
+        const FVector Focus = Body->GetComponentLocation()+FVector(0,0,51);
+        const FVector Eye = Focus + FVector(-257.,-76.,7.);
+        Cam->SetActorLocationAndRotation(Eye,(Focus-Eye).Rotation());
+        Cam->GetCameraComponent()->SetFieldOfView(49.f);
+        if (FilmStep++ < 0) return false;
+        if (auto* Anim = Cast<UArenaLocomotionAnimInstance>(Body->GetAnimInstance()))
+            if (Anim->GetLocomotionProxy().Ground.bActive) ++GroundFrames;
+        if (!bMeasureOnly)
+            FScreenshotRequest::RequestScreenshot(OutDir / FString::Printf(TEXT("Frame%04d.png"),FilmFrame++),false,false);
+        if (FilmStep == Duration)
+        {
+            if (GroundFrames < 12) Test.AddError(Shot.FileName+TEXT(" insufficient live terrain samples"));
+            ClearTreads();
+            bStaged = false;
+            ++Index;
+        }
+        return false;
+    }
+
     // Fixed 30 Hz. One second of moving close-up, then two seconds
     // with the whole body against a stationary floor for foot contact.
     bool RecordStrafe()
     {
-        while (Index < int32(UE_ARRAY_COUNT(Shots)) && !Shots[Index].OverrideChar) ++Index;
+        while (Index < int32(UE_ARRAY_COUNT(Shots)))
+        {
+            const auto& Item = Shots[Index];
+            if (Item.OverrideChar && (!bGroundReview || Item.FileName.Contains(TEXT("Q3_Ranger")) ||
+                Item.FileName.Contains(TEXT("UT_Xan")) || Item.FileName.Contains(TEXT("CS_CT")) ||
+                Item.FileName.Contains(TEXT("Q3F_Trooper")))) break;
+            ++Index;
+        }
         if (Index == int32(UE_ARRAY_COUNT(Shots))) return true;
         const auto& Shot = Shots[Index];
         if (!bStaged)
@@ -155,11 +288,21 @@ class FAuditRunner final : public IAutomationLatentCommand
             return true;
         }
         auto* Body = Rig->Body.Get();
+        if (bGroundReview) return RecordGround(Shot, Body, Cam);
+        if (bSurfaceReview) return RecordSurface(Shot, Body, Cam);
         const FVector Facing(-1,0,0);
         const FVector Right(0,-1,0);
-        const bool Detail = bShoulderReview || FilmStep < 30;
-        const double Phase = UE_TWO_PI * (FilmStep - 30) / 60.;
-        Body->SetWorldLocation(Rig->Origin + Right * (121. * FMath::Sin(Phase)));
+        const int32 Cut = bRosterReview ? 42 : 30;
+        const bool Detail = bShoulderReview || FilmStep < Cut;
+        const double Period = bRosterReview ? 42. : 60.;
+        const double Phase = UE_TWO_PI * (FilmStep - Cut) / Period;
+        // Rounded triangle wave for the faster reversal. Drive locomotion with
+        // the derivative of the actual path, including the turn at each end.
+        const double Sin = FMath::Sin(Phase);
+        const double Swing = bRosterReview ? 425.*Period/(30.*UE_TWO_PI*.99)*FMath::Asin(.99*Sin) : 121.*Sin;
+        const double Speed = bRosterReview ? 425.*FMath::Cos(Phase)/FMath::Sqrt(1.-FMath::Square(.99*Sin)) :
+            121.*UE_PI*FMath::Cos(Phase);
+        Body->SetWorldLocation(Rig->Origin + Right * Swing);
         const FVector Center = Detail ? Body->GetComponentLocation() + FVector(0,0,139)
                                       : Rig->Origin + FVector(0,0,94);
         const FVector Eye = bShoulderReview ? Center + Facing * 203 + Right * (125. - FilmStep * 3.) + FVector(0,0,20)
@@ -167,14 +310,14 @@ class FAuditRunner final : public IAutomationLatentCommand
                                    : Center + Facing * 455 + FVector(0,0,26);
         Cam->SetActorLocationAndRotation(Eye, (Center-Eye).Rotation());
         Cam->GetCameraComponent()->SetFieldOfView(48.f);
-        if (!bShoulderReview && FilmStep == 30)
+        if (!bShoulderReview && FilmStep == Cut)
         {
             auto* PC = Rig->GetWorld()->GetFirstPlayerController();
             if (PC && PC->PlayerCameraManager) PC->PlayerCameraManager->SetGameCameraCutThisFrame();
         }
-        ArenaBotMotion::Update(Body, Right * (121. * UE_PI * FMath::Cos(Phase)), Facing, 0, false,
+        ArenaBotMotion::Update(Body, Right * Speed, Facing, 0, false,
             ArenaCatalog::Rows(Shot.Pack)[Shot.RowIndex].Form);
-        if (!bShoulderReview && (FilmStep == 39 || FilmStep == 68))
+        if (!bRosterReview && !bShoulderReview && (FilmStep == 39 || FilmStep == 68))
         {
             if (auto* Pool = State->FindComponentByClass<UArenaGearPool>())
                 Pool->PreviewPulse(Eye + Right*210, Rig->Origin + Right*(FilmStep==39 ? -100 : 100),
@@ -182,9 +325,53 @@ class FAuditRunner final : public IAutomationLatentCommand
         }
         if (FilmStep++ < 0) return false;
         if (bShoulderReview || !Detail) FootTravel += Body->GetBoneLocation(TEXT("foot_l"), EBoneSpaces::ComponentSpace);
-        FScreenshotRequest::RequestScreenshot(OutDir / FString::Printf(TEXT("Frame%04d.png"),FilmFrame++),false,false);
-        if (FilmStep == (bShoulderReview ? 60 : 90))
+        if (bRosterReview)
         {
+            const auto Form=ArenaCatalog::Rows(Shot.Pack)[Shot.RowIndex].Form;
+            const auto* Contact=ArenaGripPose::Contacts(Form);
+            const auto* Gun=HeldItem.Get();
+            const UStaticMesh* Model = nullptr;
+            if (Gun)
+                for (const USceneComponent* Part : Gun->GetAttachChildren())
+                    if (const auto* Shell = Cast<UStaticMeshComponent>(Part))
+                        if (Shell->ComponentHasTag(TEXT("ArenaCollector"))) Model = Shell->GetStaticMesh();
+            if (!Model || Gun->ComponentHasTag(TEXT("ArenaCollectorFallback")))
+            {
+                Test.AddError(Shot.FileName+TEXT(" missing measured grip"));
+                return true;
+            }
+            const FVector Rear = Contact ? Contact->Rear :
+                ArenaGripPose::MeasureWeaponGrip(Model,Form) - ArenaGripPose::HeldAnchor(Form).LocalOffset;
+            const FVector Palm=Body->GetSocketTransform(TEXT("hand_r")).TransformPosition(ArenaGripPose::HandPalmLocalOffset());
+            if(!Gun->GetComponentTransform().TransformPosition(Rear).Equals(Palm,1.)){
+                Test.AddError(Shot.FileName+TEXT(" lost trigger grip"));
+                return true;
+            }
+            // Component-space skin matrices, excluding camera and actor motion.
+            if(bMeasureOnly){
+                auto* Mesh=Body->GetSkeletalMeshAsset();
+                const auto& Inv=Mesh->GetRefBasesInvMatrix();
+                const auto& Bones=Body->GetComponentSpaceTransforms();
+                if(Inv.Num()!=Bones.Num()){Test.AddError(TEXT("Invalid skin matrix count")); return true;}
+                for(int32 Bone=0;Bone<Bones.Num();++Bone){
+                    const FMatrix Skin=FMatrix(Inv[Bone])*Bones[Bone].ToMatrixWithScale();
+                    RosterPose+=FString::Printf(TEXT("%d %s"),FilmStep-1,*Body->GetBoneName(Bone).ToString());
+                    for(int32 Axis=0;Axis<3;++Axis)
+                        RosterPose+=FString::Printf(TEXT(" %.8f %.8f %.8f %.8f"),Skin.M[0][Axis],Skin.M[1][Axis],Skin.M[2][Axis],Skin.M[3][Axis]);
+                    RosterPose+=TEXT("\n");
+                }
+            }
+        }
+        if(!bMeasureOnly)
+            FScreenshotRequest::RequestScreenshot(OutDir / FString::Printf(TEXT("Frame%04d.png"),FilmFrame++),false,false);
+        if (FilmStep == (bRosterReview ? 84 : bShoulderReview ? 60 : 90))
+        {
+            if(bMeasureOnly){
+                const FString Path=OutDir/(Body->GetSkeletalMeshAsset()->GetName()+TEXT(".pose"));
+                if(!FFileHelper::SaveStringToFile(RosterPose,*Path,FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM))
+                    Test.AddError(TEXT("Could not write pose file"));
+                RosterPose.Reset();
+            }
             if (FootTravel.GetSize().X < 10) Test.AddError(Shot.FileName + TEXT(" frozen foot"));
             bStaged = false;
             ++Index;
@@ -289,7 +476,7 @@ class FAuditRunner final : public IAutomationLatentCommand
     // Two seconds per base weapon, alternating trigger and support sides.
     bool RecordRanger()
     {
-        if (Index == (bBeamReview ? 4 : ArenaCatalog::Size)) return true;
+        if (Index == (bBeamReview ? 4 : bBarrelReview ? 3 : ArenaCatalog::Size)) return true;
         const int32 Slot = bBeamReview ? 6 + Index%2 : Index;
         const auto& Row = ArenaCatalog::Base[Slot];
         if (!bStaged)
@@ -311,6 +498,17 @@ class FAuditRunner final : public IAutomationLatentCommand
         auto* Body = Rig->Body.Get();
         const FVector Facing(-1,0,0), Right(0,-1,0);
         if (bBeamReview) return RecordBeam(*Body, *Cam, *Item, Slot);
+        if (FilmStep==-15){
+            BarrelSection=ArenaView::AddGunFlash(Item,Row.Form,ArenaView::Muzzle(Row.Form));
+            if(bBarrelReview && BarrelSection==INDEX_NONE) Test.AddError(TEXT("Missing mounted barrel flash"));
+        }
+        if(BarrelSection!=INDEX_NONE){
+            const bool Show=FilmStep==22 || FilmStep==23;
+            if(Item->IsMeshSectionVisible(BarrelSection)!=Show) Item->SetMeshSectionVisible(BarrelSection,Show);
+            if(Show && (!Item->IsMeshSectionVisible(BarrelSection) || !Item->GetMaterial(BarrelSection) ||
+                Item->GetMaterial(BarrelSection)->GetBlendMode()!=BLEND_Translucent))
+                Test.AddError(TEXT("Barrel flame must be a translucent section of the held weapon"));
+        }
         const double Phase = UE_TWO_PI * FilmStep / 60.;
         Body->SetWorldLocation(Rig->Origin + Right * (105. * FMath::Sin(Phase)));
         const FVector Center = Body->GetComponentLocation() + Facing * 31 + FVector(0,0,128);
@@ -422,6 +620,54 @@ class FAuditRunner final : public IAutomationLatentCommand
     // incoming paths are staged, while PreviewPulse uses the live impact path.
     TArray<int16> ImpactAudio;
     float ApproachTrail = 0;
+    bool RecordPayloads()
+    {
+        constexpr uint8 Kinds[] = {0,2,1}; // HE, flash, smoke
+        if (Index == UE_ARRAY_COUNT(Kinds)) return true;
+        auto* World = Hero->GetWorld();
+        if (!bStaged)
+        {
+            StageShot({TEXT("Payload"),TEXT("salt"),1,true,false,0,0,TEXT("/Game/Rigs/Roster/SK_CS_CT")});
+            Hero->SetActorLocation(FVector(-1750,900,92),false,nullptr,ETeleportType::TeleportPhysics);
+            FilmStep = -12;
+            bStaged = true;
+        }
+        auto* Cam = ThirdPersonCam.Get();
+        FHitResult Hit;
+        const FVector Aim(-1450,0,0);
+        if (!Cam || !State->FreeRun || !World->LineTraceSingleByChannel(Hit,Aim+FVector(0,0,130),Aim-FVector(0,0,120),ECC_Visibility)
+            || Hit.ImpactNormal.Z < .95 || Hit.GetActor()!=State.Get())
+        {
+            Test.AddError(TEXT("Missing grenade review stage"));
+            return true;
+        }
+        const FVector At = Hit.ImpactPoint;
+        const FVector Eye = At+FVector(180,-515,225);
+        Cam->SetActorLocationAndRotation(Eye,(At+FVector(0,0,94)-Eye).Rotation());
+        Cam->GetCameraComponent()->SetFieldOfView(57.f);
+        if (FilmStep < 0) { ++FilmStep; return false; }
+        if (!FilmStep)
+        {
+            ReviewGrenade = ASaltGrenade::Preview(World,At+FVector(182,0,167),FVector(-.32,0,-1),Kinds[Index]);
+            if (!ReviewGrenade.IsValid())
+            {
+                Test.AddError(TEXT("Grenade launch failed"));
+                return true;
+            }
+        }
+        if (FilmStep == 48 && (!ReviewGrenade.IsValid() || ReviewGrenade->GetDistanceTo(Cam) > 850.f ||
+            ReviewGrenade->GetLifeSpan() <= 0.f || FVector::Dist(ReviewGrenade->GetActorLocation(),At)>220.))
+            Test.AddError(TEXT("Grenade failed to burst in the review area"));
+        FScreenshotRequest::RequestScreenshot(OutDir / FString::Printf(TEXT("Frame%04d.png"),FilmFrame++),false,false);
+        if (++FilmStep == 72)
+        {
+            if (ReviewGrenade.IsValid()) ReviewGrenade->Destroy();
+            bStaged = false;
+            ++Index;
+        }
+        return false;
+    }
+
     bool RecordBlasts()
     {
         using ArenaTimbre::EBlast;
@@ -597,7 +843,7 @@ class FAuditRunner final : public IAutomationLatentCommand
     {
         constexpr int32 Frames=48, SamplesPerFrame=ArenaTimbre::SampleRate/30;
         const auto Rows=ArenaCatalog::Rows(TEXT("salt"));
-        if(Index==Rows.Num())
+        if(Index==(bKnifeReview?SaltShop::Knot+1:Rows.Num()))
         {
             TArrayView<const uint8> Bytes(reinterpret_cast<const uint8*>(ImpactAudio.GetData()),ImpactAudio.Num()*sizeof(int16));
             if(!FFileHelper::SaveArrayToFile(Bytes,*(OutDir / TEXT("salt.pcm")))) Test.AddError(TEXT("Salt audio export failed"));
@@ -615,10 +861,10 @@ class FAuditRunner final : public IAutomationLatentCommand
         if(!bStaged)
         {
             ClearRange();
-            StageShot({Row.Label,TEXT("salt"),Index,true,false,0,0,TEXT("/Game/Rigs/Roster/SK_Q3_Ranger")});
+            StageShot({Row.Label,TEXT("salt"),Index,true,false,0,0,TEXT("/Game/Rigs/Roster/SK_CS_CT")});
             Hero->SetActorLocation(FVector(-1750,900,92),false,nullptr,ETeleportType::TeleportPhysics);
-            if(!Index) ImpactAudio.SetNumZeroed(Frames*Rows.Num()*SamplesPerFrame);
-            TestScreen=State->Surface(FVector(Knife?-1220:-1300,0,92),FVector(32,105,184),FLinearColor(.23f,.54f,.54f),5,true);
+            if(!FilmFrame) ImpactAudio.SetNumZeroed(Frames*(bKnifeReview?1:Rows.Num())*SamplesPerFrame);
+            TestScreen=State->Surface(FVector(Knife?-1168:-1300,0,92),FVector(32,105,184),FLinearColor(.23f,.54f,.54f),5,true);
             TestScreen->ComponentTags.Add(SaltBallistics::CoverTag);
             Backstop=State->Surface(FVector(-1490,0,120),FVector(26,170,240),FLinearColor(.77f,.71f,.61f),0,true);
             FilmStep=-16;
@@ -633,22 +879,36 @@ class FAuditRunner final : public IAutomationLatentCommand
             return true;
         }
         const FVector Facing(-1,0,0);
-        const FVector Eye=Rig->Origin+FVector(Knife?-88:-192,-420,179);
-        const FVector Focus=Rig->Origin+FVector(Knife?-85:-204,0,112);
+        const FVector Eye=Rig->Origin+FVector(Knife?-24:-192,-420,179);
+        const FVector Focus=Rig->Origin+FVector(Knife?-55:-204,0,Knife?128:112);
         Cam->SetActorLocationAndRotation(Eye,(Focus-Eye).Rotation());
-        Cam->GetCameraComponent()->SetFieldOfView(Knife?39.f:68.f);
+        Cam->GetCameraComponent()->SetFieldOfView(Knife?32.f:68.f);
         const int32 Shot=FilmStep-9;
-        const int32 Rounds=Index==3?10:Index==1?7:Index==2?1:Index==5?2:3;
+        const int32 Rounds=Knife?2:Index==3?10:Index==1?7:Index==2?1:Index==5?2:3;
         int32 Since=-1;
         for(int32 I=0;I<Rounds;++I)
         {
-            const int32 Frame=FMath::RoundToInt(I*Row.DelayMS*.030f);
+            const int32 Frame=Knife?I*18:FMath::RoundToInt(I*Row.DelayMS*.030f);
             if(Shot>=Frame) Since=Shot-Frame;
         }
         const float Flash=Since<0 ? 0.f : FMath::Max(0.f,.085f-Since/30.f);
-        ArenaBotMotion::Update(Rig->Body.Get(),FVector::ZeroVector,Facing,0,false,Row.Form,false,Flash);
+        ArenaBotMotion::Update(Rig->Body.Get(),FVector::ZeroVector,Facing,0,false,Row.Form,false,Knife?0.f:Flash);
+        if(Knife)
+        {
+            auto* Anim=CastChecked<UArenaLocomotionAnimInstance>(Rig->Body->GetAnimInstance());
+            Anim->SetWeaponGrip(Row.Form,false,0.f,-1.f,SaltShop::BladeThrust(Since/30.));
+            if(Since==0 || Since==3)
+            {
+                const FVector Tip=Gun->GetComponentTransform().TransformPosition(ArenaView::Muzzle(Row.Form));
+                const double Gap=Tip.X-TestScreen->Bounds.GetBox().Max.X;
+                UE_LOG(LogTemp,Display,TEXT("KNIFE_REVIEW step=%d gap=%.2f tip=%s"),Since,Gap,*Tip.ToString());
+                // The rig evaluates the requested pose on the next tick.
+                if((Since==0 && Gap<18.) || (Since==3 && FMath::Abs(Gap)>1.5))
+                    Test.AddError(TEXT("Knife must start clear and reach the panel at full extension"));
+            }
+        }
         if(FilmStep<0) { ++FilmStep; return false; }
-        if(Since==0)
+        if(Since==0 && !Knife)
         {
             const FVector Tip=Gun->GetComponentTransform().TransformPosition(ArenaView::Muzzle(Row.Form));
             const FVector Axis=(FVector(TestScreen->GetComponentLocation())+FVector(0,0,37)-Tip).GetSafeNormal();
@@ -668,6 +928,9 @@ class FAuditRunner final : public IAutomationLatentCommand
                 }
                 Pool->PreviewPulse(Tip,Hit.ImpactPoint,Hit.ImpactNormal,TEXT("salt"),9+Index,false);
             }
+        }
+        if(Since==0)
+        {
             const auto Clip=ArenaTimbre::Samples(Row.Action,false);
             if(Clip.IsEmpty()) Test.AddError(TEXT("Missing Salt sound"));
             for(int32 I=0;I<Clip.Num() && FilmFrame*SamplesPerFrame+I<ImpactAudio.Num();++I)
@@ -1113,22 +1376,31 @@ public:
         : Test(InTest), Hero(&InHero), State(&InState)
     {
         OutDir = FPaths::ConvertRelativePathToFull(FPaths::ProjectSavedDir() / TEXT("VisualAudit"));
-        bSaltReview = FParse::Param(FCommandLine::Get(),TEXT("SaltReview"));
+        bPayloadReview = FParse::Param(FCommandLine::Get(),TEXT("PayloadReview"));
+        bKnifeReview = FParse::Param(FCommandLine::Get(),TEXT("KnifeReview"));
+        bSaltReview = bKnifeReview || FParse::Param(FCommandLine::Get(),TEXT("SaltReview"));
+        if(bKnifeReview) Index=SaltShop::Knot;
         bBlastReview = FParse::Param(FCommandLine::Get(),TEXT("BlastReview"));
         bVortexReview = FParse::Param(FCommandLine::Get(),TEXT("VortexReview"));
         bFlightReview = bVortexReview || FParse::Param(FCommandLine::Get(),TEXT("FlightReview"));
         OriginalRate = UGameplayStatics::GetGlobalTimeDilation(&InHero);
         bBeamReview = FParse::Param(FCommandLine::Get(), TEXT("BeamReview"));
-        bRangerReview = bBeamReview || FParse::Param(FCommandLine::Get(), TEXT("RangerReview"));
+        bBarrelReview = FParse::Param(FCommandLine::Get(), TEXT("BarrelReview"));
+        bRangerReview = bBeamReview || bBarrelReview || FParse::Param(FCommandLine::Get(), TEXT("RangerReview"));
         bReloadReview = FParse::Param(FCommandLine::Get(), TEXT("HeldReloadReview"));
         bVariantReview = FParse::Param(FCommandLine::Get(), TEXT("VariantReview"));
         bShoulderReview = FParse::Param(FCommandLine::Get(), TEXT("ShoulderReview"));
+        bRosterReview = FParse::Param(FCommandLine::Get(), TEXT("RosterReview"));
+        bSurfaceReview = FParse::Param(FCommandLine::Get(), TEXT("RosterSurfaces"));
+        bGroundReview = FParse::Param(FCommandLine::Get(), TEXT("GroundReview"));
+        bMeasureOnly = (bRosterReview || bSurfaceReview || bGroundReview) && FParse::Param(FCommandLine::Get(), TEXT("MeasureOnly"));
         bStrafeFilm = FParse::Value(FCommandLine::Get(), TEXT("StrafeFilm="), OutDir);
         IFileManager::Get().MakeDirectory(*OutDir, true);
     }
 
     ~FAuditRunner() override
     {
+        ClearTreads();
         ClearRange();
         if (bFlightReview && Hero.IsValid()) UGameplayStatics::SetGlobalTimeDilation(Hero.Get(),OriginalRate);
         ClearThirdPerson();
@@ -1144,6 +1416,7 @@ public:
         }
         if (bStrafeFilm && bReloadReview) return RecordReload();
         if (bStrafeFilm && bVariantReview) return RecordVariants();
+        if (bStrafeFilm && bPayloadReview) return RecordPayloads();
         if (bStrafeFilm && bSaltReview) return RecordSalt();
         if (bStrafeFilm && bBlastReview) return RecordBlasts();
         if (bStrafeFilm && bFlightReview) return RecordFlight();

@@ -3,7 +3,12 @@
 Run in UnrealEditor-Cmd with the project, -run=pythonscript,
 -script=<absolute path to this file>, -nullrhi -unattended -nop4 and
 -EnablePlugins=PythonScriptPlugin,SkeletalMeshModelingTools,GeometryScripting.
+Set MODARENA_SHOULDER_DIR to export inputs for TestRosterMotion.py.
 """
+import json
+import os
+from pathlib import Path
+
 import unreal as ue
 
 
@@ -22,10 +27,15 @@ def check_shoulders(path):
     # can blend across the joint, but the cap must not follow the forearm.
     checked = 0
     errors = []
+    directory = os.environ.get("MODARENA_SHOULDER_DIR")
+    vertices = []
     for index in range(skin.get_num_vertices()):
         point, valid = geometry.get_vertex_position(index)
         if not valid:
             raise RuntimeError(f"Missing vertex {index} on {path}")
+        if directory:
+            vertices.append([[point.x, point.y, point.z],
+                             {str(k): v for k, v in skin.get_vertex_weights(index).items()}])
         if point.z < 121:
             continue
         checked += 1
@@ -39,6 +49,16 @@ def check_shoulders(path):
     if not checked or errors:
         raise RuntimeError(f"{path} checked {checked} upper vertices, found "
                            f"{len(errors)} stray weights. First entries {errors[:5]}")
+    if directory:
+        faces = []
+        for index in range(geometry.get_triangle_count()):
+            tri, valid = geometry.get_triangle_indices(index)
+            if not valid:
+                raise RuntimeError(f"Missing triangle {index} on {path}")
+            faces.append([tri.x, tri.y, tri.z])
+        target = Path(directory) / (mesh.get_name().removeprefix("SK_") + ".json")
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(json.dumps([vertices, faces]), encoding="utf-8")
     ue.log(f"Shoulder check passed for {path} ({checked} upper vertices)")
 
 

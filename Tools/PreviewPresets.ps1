@@ -128,7 +128,8 @@ $graph+='[inside][outside]concat=n=2:v=1:a=0,format=yuv420p[video]'
 $encoders=(& $ff -hide_banner -encoders 2>&1|Out-String)
 if($encoders -match 'libx264 '){$codec=@('-c:v','libx264','-preset','fast','-b:v','3600k','-maxrate','4000k','-bufsize','4000k')}
 elseif($encoders -match 'libopenh264 '){$codec=@('-c:v','libopenh264','-b:v','3600k')}
-else {throw 'Expected an FFmpeg build with libx264 or libopenh264.'}
+elseif($encoders -match 'h264_nvenc '){$codec=@('-c:v','h264_nvenc','-preset','p5','-rc','vbr','-b:v','3600k','-maxrate','3900k','-bufsize','3900k')}
+else {throw 'Expected FFmpeg with libx264, libopenh264 or h264_nvenc.'}
 & $ff -n -hide_banner -loglevel error @inputArgs -filter_complex ($graph -join ';') -map '[video]' -an -r 30 -fps_mode cfr @codec -movflags +faststart $path
 if($LASTEXITCODE){throw "Encode failed. Retry with -EncodeOnly '$out'"}
 $info=(& $probe -v error -count_frames -select_streams v:0 -show_entries stream=width,height,nb_read_frames,codec_name,duration,pix_fmt,r_frame_rate -of json $path | ConvertFrom-Json).streams[0]

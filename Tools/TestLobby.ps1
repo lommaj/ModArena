@@ -171,7 +171,7 @@ switch($Case){
     }
     Pursuit {
         foreach($map in 'Foundry','PumpHouse','Spillway'){
-            Invoke-GameCheck $map (@("$base$($map)?Mode=DM?Profile=Foundry?Front=Match")+$game+$nullFlags+@('-BotMatch','-BotPatrol','-DuelBotTest')) @('DUEL movement complete','ROOK dressed')
+            Invoke-GameCheck $map (@("$base$($map)?Mode=DM?Profile=Foundry?Front=Match")+$game+$nullFlags+@('-BotMatch','-BotPatrol','-DuelBotTest')) @('DUEL movement complete','ROSTER dressed SK_Q3_(Ranger|Visor) ')
         }
     }
     default {
@@ -180,6 +180,6 @@ switch($Case){
             $render=@('-LobbyFilm','-RenderOffscreen','-windowed','-ResX=1440','-ResY=810')
             New-Item -ItemType Directory -Force -Path "$root\Saved\LobbyFilm"|Out-Null
         }
-        Invoke-GameCheck $Case (@("$($base)PumpHouse?Front=Setup")+$game+$render+@('-LobbyProof','-LocalSession','-MULTIHOME=127.0.0.1','-port=17866')) @('LOBBY journey passed','ROOK dressed','FRONT live DM')
+        Invoke-GameCheck $Case (@("$($base)PumpHouse?Front=Setup")+$game+$render+@('-LobbyProof','-LocalSession','-MULTIHOME=127.0.0.1','-port=17866')) @('LOBBY journey passed','ROSTER dressed SK_Q3_Ranger ','ROSTER dressed SK_Q3_Visor ','ROSTER dressed SK_Variant_Cryo ','FRONT live DM')
     }
 }

@@ -181,6 +181,17 @@ void OwnerBlast(AArenaMode& Mode,AArenaRunner* Hero,const FMoving& Orb,double Ra
     if(Hero->Health>0) Mode.BoostFromBlast(Hero,Orb.At);
 }
 
+// A player behind cover cannot consume a mine through the wall.
+bool VisibleMineTarget(const AArenaMode& Mode,ACharacter* Source,FVector From,AActor* Target,FVector At)
+{
+    if(FVector::DistSquared(From,At)>135.*135.) return false;
+    FHitResult Contact;
+    FCollisionQueryParams Params(SCENE_QUERY_STAT(CircuitMine),false,Source);
+    if(!Source->IsA<AArenaRunner>()) for(AImpactRig* Rig:Mode.Bots) Params.AddIgnoredActor(Rig);
+    return Mode.GetWorld()->LineTraceSingleByChannel(Contact,From,At,ECC_Visibility,Params) &&
+           Contact.GetActor()==Target;
+}
+
 // A direct contact already scored. Other players and rigs need an
 // unobstructed line from the center of the effect to their own collider.
 template<typename Apply>
@@ -349,10 +360,10 @@ bool AArenaMode::PlayCore(ACharacter* Who,uint8 Core,bool Heavy,FVector Start,FV
                         if(Crossed) BreakWindow();
                         if(Hero) Hero->Feedback(4);
                         if(auto* Pool=Match->FindComponentByClass<UArenaGearPool>())
-                            Pool->PresentPulse(Who,Start,Center,-Direction,true,Core);
+                            Pool->PresentPulse(Who,Start,Center,-Direction,true,Core,true);
                         Around(*this,Who,Center,R.Radius,R.Area,nullptr,
                             [&](FVector Dir,const FHitResult& Hit,int32 Value){
-                                ResolveCore(Who,true,Center,Dir,Hit,Value,false,Core,true);
+                                ResolveCore(Who,true,Center,Dir,Hit,Value,false,Core,true,false);
                             });
                         return true;
                     }
@@ -458,7 +469,7 @@ bool AArenaMode::PlayCore(ACharacter* Who,uint8 Core,bool Heavy,FVector Start,FV
         if(!Hits) ResolveCore(Who,Heavy,Start,Aim*(Item.BotRange/4000.),FHitResult(),1);
         break;}
     case Arc:
-        CastLine(Aim,1100,Heavy?11:8);
+        CastLine(Aim,1100,Heavy?11:8,true,false);
         break;
     case Prism:{
         // Quake III Railgun: instant piercing beam across multiple targets with iconic helical spiral!
@@ -476,7 +487,7 @@ bool AArenaMode::PlayCore(ACharacter* Who,uint8 Core,bool Heavy,FVector Start,FV
         }
         if(RailHits.IsEmpty()) ResolveCore(Who,Heavy,Start,Aim*2.,FHitResult(),Heavy?120:100,true,255,false,false);
         for(int32 I=0;I<RailHits.Num() && Match->Winner<0;++I)
-            ResolveCore(Who,Heavy,Start,Aim,RailHits[I],Heavy?120:100,I==0,255,false,false);
+            ResolveCore(Who,Heavy,Start,Aim,RailHits[I],Heavy?120:100,I==0,255,false,false,false);
         break;}
     case Comet:
     case Vortex:
@@ -640,7 +651,8 @@ void AArenaMode::TickCores(float Dt)
                 const bool RoleContact=Orb.bRelay && Orb.Heavy && Hero && Cast<AArenaRunner>(Other) &&
                     ArenaCatalog::Kit(Hero)==Orb.Kind;
                 ResolveCore(OwnerPlayer,Orb.Heavy,From,Orb.Velocity.GetSafeNormal(),Contact,
-                    RoleContact?0:DirectDamage,false,Orb.bRelay?255:Orb.Kind,bExplosive,!BaseProjectile);
+                    RoleContact?0:DirectDamage,false,Orb.bRelay?255:Orb.Kind,bExplosive,!BaseProjectile,
+                    !BaseProjectile || Orb.CustomDamage>0);
             }
             const double Radius=Orb.CustomSplash>=0.f?double(Orb.CustomSplash):
                 Orb.Kind==Eclipse?110.:Orb.Kind==Comet?CometSplashRadius:VortexSplashRadius;
@@ -707,7 +719,8 @@ void AArenaMode::TickCores(float Dt)
                     if(!R.Radius || !R.Area) return;
                     Around(*this,Source,P.At,R.Radius,R.Area,Direct,
                         [&](FVector Dir,const FHitResult& Hit,int32 Value){
-                            ResolveCore(Source,P.Alternate,P.At,Dir,Hit,Value,false,P.Kind,true);
+                            // Damage recipients do not spawn additional blasts.
+                            ResolveCore(Source,P.Alternate,P.At,Dir,Hit,Value,false,P.Kind,true,false);
                         });
                 };
                 if(P.Field){
@@ -717,12 +730,12 @@ void AArenaMode::TickCores(float Dt)
                         if(!bTriggered){
                             for(AArenaRunner* Cand:Players){
                                 if(!IsValid(Cand) || Cand==Source || Cand->Health<=0 || Cand->Frozen || Cand->ProtectedNow()) continue;
-                                if(FVector::DistSquared(P.At,Cand->GetActorLocation())<=135.*135.){ bTriggered=true; break; }
+                                if(VisibleMineTarget(*this,Source,P.At,Cand,Cand->GetActorLocation())){ bTriggered=true; break; }
                             }
                             if(!bTriggered && Source->IsA<AArenaRunner>()){
                                 for(AImpactRig* Rig:Bots){
                                     if(!IsValid(Rig) || Rig->Fallen || !IsValid(Rig->Body)) continue;
-                                    if(FVector::DistSquared(P.At,Rig->Body->GetComponentLocation()+FVector(0,0,80))<=135.*135.){ bTriggered=true; break; }
+                                    if(VisibleMineTarget(*this,Source,P.At,Rig,Rig->Body->GetComponentLocation()+FVector(0,0,95))){ bTriggered=true; break; }
                                 }
                             }
                         }
@@ -757,15 +770,18 @@ void AArenaMode::TickCores(float Dt)
                         if(P.Contact(Contact.ImpactNormal,Cast<AArenaRunner>(Other) || Cast<AImpactRig>(Other))){
                             Event(TEXT("rebound"),P);
                             if(auto* Pool=Match->FindComponentByClass<UArenaGearPool>())
-                                Pool->PresentPulse(Source,From,P.At,Contact.ImpactNormal,false,P.Kind);
+                                Pool->PresentPulse(Source,From,P.At,Contact.ImpactNormal,P.Alternate,P.Kind,true);
                             continue;
                         }
                         if(auto* Player=Cast<AArenaRunner>(Source); Player && (P.Kind==CircuitPlay::Wisp || P.Kind==CircuitPlay::Bloom))
                             BoostFromContact(Player,Contact);
-                        ResolveCore(Source,P.Alternate,From,Dir,Contact,R.Value,false,P.Kind,R.Radius>0);
+                        if(auto* Pool=Match->FindComponentByClass<UArenaGearPool>())
+                            Pool->PresentPulse(Source,From,Contact.ImpactPoint,Contact.ImpactNormal,
+                                P.Alternate && !P.Shard,P.Kind,false,&Contact);
+                        ResolveCore(Source,P.Alternate,From,Dir,Contact,R.Value,false,P.Kind,R.Radius>0,false);
                     }else if(P.Kind==CircuitPlay::Crown || P.Kind==CircuitPlay::Wisp || P.Kind==CircuitPlay::Nexus){
                         if(auto* Pool=Match->FindComponentByClass<UArenaGearPool>())
-                            Pool->PresentPulse(Source,From,P.At,FVector::UpVector,true,P.Kind);
+                            Pool->PresentPulse(Source,From,P.At,FVector::UpVector,P.Alternate,P.Kind);
                     }
                     if(Active(Orb)){
                         Area(Other);

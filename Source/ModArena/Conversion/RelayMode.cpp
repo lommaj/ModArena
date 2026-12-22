@@ -68,7 +68,10 @@ bool ARelayMode::PlayConversionAction(AArenaRunner* Player,bool Alternate,FVecto
     if(TraceArenaPulse(Start,Start+Aim*Row.BotRange,Player,Hit)) BreakWindow();
     const bool Head=RoleId==Relay::Kite && !Alternate && FArenaLagComp::IsHeadHit(Hit);
     // Alternate hits take the ordinary class counter path in ResolveCore.
-    ResolveCore(Player,Alternate,Start,Aim,Hit,Alternate?0:Head?Relay::KiteHeadDamage:Row.Primary);
+    // ResolveCore uses a 40 m fallback for open sky. Match the trace endpoint
+    // on a miss as well, including the rotary cannon's spread direction.
+    const FVector DisplayAim=Hit.bBlockingHit?Aim:Aim*(Row.BotRange/4000.);
+    ResolveCore(Player,Alternate,Start,DisplayAim,Hit,Alternate?0:Head?Relay::KiteHeadDamage:Row.Primary);
     return true;
 }
 

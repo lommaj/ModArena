@@ -64,20 +64,20 @@ struct FPresentation
         TInlineComponentArray<UStaticMeshComponent*> Models(&P);
         for(auto* Part:Models){
             if(!Part->IsRegistered()) continue;
-            const bool Worn=Part->ComponentHasTag(TEXT("ArenaCollector"));
+            const bool Tagged=Part->ComponentHasTag(TEXT("ArenaCollector"));
             const UStaticMesh* Mesh=Part->GetStaticMesh();
             const FString Asset=Mesh?Mesh->GetOutermost()->GetName():FString();
-            if(!Worn && !Asset.StartsWith(TEXT("/Game/Pickups/"))) continue;
-            if(Asset!=Path || Part->GetCollisionEnabled()!=ECollisionEnabled::NoCollision ||
+            if(!Tagged && !Asset.StartsWith(TEXT("/Game/Pickups/"))) continue;
+            if(!Tagged || Asset!=Path || Part->GetCollisionEnabled()!=ECollisionEnabled::NoCollision ||
                Part->GetGenerateOverlapEvents()) return TEXT("collector mesh or collision");
-            if(Worn){
+            if(!Part->IsAttachedTo(P.Eyes)){
                 if(!Hand || !Part->IsVisible() || !Part->bOwnerNoSee || Part->bOnlyOwnerSee ||
                    Part->GetAttachParent()!=Grip.Get() || (!Held.IsExplicitlyNull() && Held.Get()!=Part) ||
                    !Part->GetRelativeTransform().Equals(FTransform::Identity,.001)) return TEXT("public collector");
                 Held=Part;
                 ++Shells;
             }else{
-                if(!Local || !Part->IsAttachedTo(P.Eyes) || !Part->bOnlyOwnerSee || Part->IsVisible()!=View ||
+                if(!Local || Part->bOwnerNoSee || !Part->bOnlyOwnerSee || Part->IsVisible()!=View ||
                    (!Camera.IsExplicitlyNull() && Camera.Get()!=Part)) return TEXT("private collector");
                 Camera=Part;
                 ++Cameras;

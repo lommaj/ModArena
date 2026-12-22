@@ -24,7 +24,8 @@ void AArenaMode::FreezeRunner(AArenaRunner* Victim,AArenaRunner* Source)
     Victim->ForceNetUpdate();
     if(Match->CaptureGame() && Victim->Scorecard()) ReleaseFlags(Victim->Scorecard()->GetPlayerId(),false);
     Record(TEXT("objective.freeze"),Victim,Victim->Scorecard()->Team);
-    if(Source) Source->Feedback(1);
+    // ResolveCore already confirms each accepted contact. Freezing changes
+    // the victim's state without playing a second hit sound on the shooter.
 }
 
 void AArenaMode::UpdateFrozen(float Dt)

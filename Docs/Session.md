@@ -240,7 +240,9 @@ The rendered fixture uses 120 fixed steps per second to isolate screenshot write
 
 ## Rapid hit and miss review
 
-The original hit marker lasted 170 ms. Primary input can repeat after 150 ms, and the server accepts another primary action after 140 ms. A miss could replace the label while the previous hit marker remained visible. The immediate check reproduced a nonzero marker after a rapid sequence even though the earlier check 400 ms later passed. An explicit miss now clears just that marker. The frag, damage and health indicators keep their own timers. Both input cadences are unchanged.
+For [#68](https://github.com/lommaj/ModArena/issues/68), the reticle reflects the latest server-confirmed contact. With default colors, a body hit shows white for 220 ms, a headshot gold for 300 ms and a frag red for 340 ms. High-contrast HUD mode uses yellow for body hits and orange for frags. A miss clears both the marker and its color immediately. A shot into a teammate immune to friendly fire cannot confirm a hit. Healing and other support actions use separate rules.
+
+[ModArena.Combat.FeedbackOrder](../Source/ModArena/ArenaFeedbackTests.cpp) delivers a sequence of events without advancing a frame, with sound muted and effects reduced. A body hit after a headshot or frag must return to white. A headshot after a frag and a miss must be gold. Incoming damage, pickup and frag notifications keep independent timers of 550, 800 and 850 ms. A weapon launch by itself never confirms contact.
 
 Run these commands against a freshly built editor module from PowerShell 7.4.
 

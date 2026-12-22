@@ -57,8 +57,11 @@ if($SaltOvertime){
     $rules.stage=$rules.stage.Replace('goal=2 ','goal=3 ')
 }
 $communityArgs=@{}
+if($Replacement){$communityArgs.Slots=2}
 $clientFiles=$null
-$advanceMs=635
+# The east Foundry start is 420 cm from Mega Health (112 cm pickup radius).
+# Keep the base duel clear of it so the damage audit still requires exactly 100.
+$advanceMs=if($Mode -in 'DM','TDM' -and $rules.arena -eq 'Foundry'){230}else{635}
 if($CatalogPack -and !$ReviewedFixture){throw 'Use -CatalogPack with -ReviewedFixture from TestCatalogPack.ps1 -Export.'}
 if($ReviewedFixture){
     if($Mode -ne 'DM' -or !$InstallPair -or !$BackToBase -or $Replacement){
@@ -156,6 +159,9 @@ try{
         while(!($job.Output -match 'Windows UDP 127\.0\.0\.1:7777 to ModArenaDocker 127\.0\.0\.1:7777')){
             if($job.State -notin 'Running','NotStarted' -or (Get-Date) -gt $until){throw 'Loopback server did not start'}
             Start-Sleep -Milliseconds 400
+        }
+        if($Replacement -and (Read-ShippingServer) -notmatch 'ModArena Server starting: [^\r\n]*\bslots=2 bots=0\b'){
+            throw 'Expected two human seats for the capacity check'
         }
         Write-Host 'Loopback server ready'
         $one=Start-ShippingClient $proof First -ReviewedFiles $clientFiles

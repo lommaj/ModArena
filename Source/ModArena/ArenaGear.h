@@ -123,6 +123,7 @@ public:
     void PlayReload(ArenaTimbre::EReload Cue,float Volume);
     void PlayExplosion(FVector At,float Scale=1.f,ArenaTimbre::EBlast Kind=ArenaTimbre::EBlast::Standard);
     void EmitProjectileTrail(FVector At,FVector BackwardDir,FLinearColor Tint,float Scale=1.f);
+    void EmitGrenadeDebris(FVector At);
     void EmitShockwave(FVector At,FLinearColor Tint,float MaxRadiusCm,float Duration=0.45f,bool bDoubleRing=true);
     void PresentPulse(ACharacter* Source,FVector From,FVector End,FVector Normal,bool Burst,uint8 Origin=255,bool Bounce=false,const FHitResult* Contact=nullptr);
 #if WITH_EDITOR
@@ -132,6 +133,9 @@ public:
     virtual void TickComponent(float Dt,ELevelTick Type,FActorComponentTickFunction* Fn) override;
     virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& Out) const override;
 private:
+#if WITH_DEV_AUTOMATION_TESTS
+    friend class FArenaSaltSurfacesTest;
+#endif
     UPROPERTY(Replicated) uint16 Available=0;
     UPROPERTY(Replicated) bool bArmorAvailable=false;
     UPROPERTY(Replicated) uint8 PowerupMask=0; // bit 0=Quad Damage, 1=Overdrive Haste, 2=Mega Health

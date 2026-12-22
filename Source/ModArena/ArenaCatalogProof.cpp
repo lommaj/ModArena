@@ -107,14 +107,23 @@ void Tick(AArenaState& S,float Dt)
         int32 HeldCount=0,ViewCount=0;
         for(auto* Shell:Shells){
             if(!Shell->IsRegistered() || !Shell->GetStaticMesh()) continue;
-            const bool HeldItem=Shell->ComponentHasTag(TEXT("ArenaCollector"));
+            const bool Tagged=Shell->ComponentHasTag(TEXT("ArenaCollector"));
+            const bool Eye=Shell->IsAttachedTo(P->Eyes);
+            const FString Asset=Shell->GetStaticMesh()->GetOutermost()->GetName();
+            // Both views preload a receiver and magazine. The inventory
+            // checks run outside a reload, so neither piece may be visible.
+            if(Shell->ComponentHasTag(TEXT("ArenaReloadPart"))){
+                if(Tagged || Shell->IsVisible() || !Asset.StartsWith(TEXT("/Game/Pickups/Armory/Reloads/")) ||
+                   Shell->GetCollisionEnabled()!=ECollisionEnabled::NoCollision || Shell->GetGenerateOverlapEvents() ||
+                   Shell->bOnlyOwnerSee!=Eye || Shell->bOwnerNoSee==Eye || (!Eye && Shell->GetAttachParent()!=Hand)) return false;
+                continue;
+            }
             // Unreal also attaches a hidden editor camera mesh to Eyes.
-            if(!HeldItem && (!Shell->IsAttachedTo(P->Eyes) ||
-               !Shell->GetStaticMesh()->GetOutermost()->GetName().StartsWith(TEXT("/Game/Pickups/")))) continue;
-            if(!Entry.Collector || Shell->GetStaticMesh()->GetOutermost()->GetName()!=Entry.Collector ||
+            if(!Tagged && !Asset.StartsWith(TEXT("/Game/Pickups/"))) continue;
+            if(!Tagged || !Entry.Collector || Asset!=Entry.Collector ||
                !Shell->IsVisible() || Shell->GetCollisionEnabled()!=ECollisionEnabled::NoCollision ||
                Shell->GetMaterialIndex(TEXT("Ion"))==INDEX_NONE) return false;
-            if(HeldItem){
+            if(!Eye){
                 if(Shell->GetAttachParent()!=Hand || !Shell->bOwnerNoSee || Shell->bOnlyOwnerSee) return false;
                 ++HeldCount;
             }else{

@@ -26,6 +26,8 @@ The original [Quake III rail trace](https://github.com/id-Software/Quake-III-Are
 
 ## Reproduction
 
+The weapon contact sends one confirmation for each accepted hit. Freezing the victim previously repeated the confirmation and hit sound. The three freeze playlists now check that firing into ice clears the previous marker without breaking the ice, and that the freeze transition alone never confirms a weapon hit. `ModArena.Gear.VariantEffects` checks the full and reduced effects, including the different coil materials, traveling shards, Surge bolt lifetime and effect cleanup.
+
 For [#295](https://github.com/lommaj/ModArena/issues/295), run `ModArena.Freeze.VariantCombat` and `ModArena.Freeze.RailAndArsenalRules`. These tests cover fixed weapon intervals, direct damage, a line of seven opponents, solid cover, range, protection and flag drop. The Surge case exercises the rifle on the base mode with the Surge profile. Use [TestUnassistedMatches](../../Tools/TestUnassistedMatches.ps1) with `-Modes SURGE` for the complete conversion.
 
 Run [TestLocalSession](../../Tools/TestLocalSession.ps1) with `-PulseProof` and each of `-Mode INSTAGIB`, `-Mode FREEZE` and `-Mode INSTAFREEZE`. The Instagib scoring lane uses two humans without bots so the round has exactly one victim per successful shot. The freeze sessions use three clients to include a rescuer.

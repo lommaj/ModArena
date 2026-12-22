@@ -47,13 +47,30 @@ struct FSaltAmmo
     bool Reloading() const {return ReloadEnd>ReloadStart;}
     bool CanReload() const {return !Reloading() && Reserve>0 && Loaded<Capacity();}
     bool CanFire() const {return Kit==SaltShop::Knot || (Loaded>0 && (!Reloading() || Kit==SaltShop::Fold));}
+    // A received start is proof that the server reached this timestamp.
+    // After a long loading hitch, the smoothed client clock can still be
+    // behind it by more than a whole shell insert. Only presentation may
+    // use elapsed local game time since receipt as a lower bound.
+    void ObserveReload(double LocalNow,double EstimatedServerNow)
+    {
+        if(ObservedStart!=ReloadStart){
+            ObservedStart=ReloadStart;
+            LocalReceipt=EstimatedServerNow<ReloadStart-.05?LocalNow:-1.;
+        }
+        VisualElapsed=LocalReceipt>=0.?FMath::Max(0.,LocalNow-LocalReceipt):0.;
+    }
     float Progress(double Now) const
     {
-        return Reloading()?float(FMath::Clamp((Now-ReloadStart)/(ReloadEnd-ReloadStart),0.,1.)):0.f;
+        if(!Reloading()) return 0.f;
+        const double Floor=ObservedStart==ReloadStart?VisualElapsed:0.;
+        return float(FMath::Clamp(FMath::Max(Now-ReloadStart,Floor)/(ReloadEnd-ReloadStart),0.,1.));
     }
-    void Cancel(){ReloadStart=ReloadEnd=0;}
+    void Cancel(){ReloadStart=ReloadEnd=0; ObservedStart=-1.;}
     void Equip(int32 NewKit);
     bool StartReload(double Now);
     bool Advance(double Now);
     bool Spend(double Now);
+private:
+    // Local only, excluded from the replicated ammo fields.
+    double ObservedStart=-1.,LocalReceipt=-1.,VisualElapsed=0.;
 };

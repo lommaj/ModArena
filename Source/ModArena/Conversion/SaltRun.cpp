@@ -283,8 +283,18 @@ uint8 ASaltRunner::AvailableGrenade(bool Cycle) const
     return 3;
 }
 
+void ASaltRunner::StartBladeThrust()
+{
+    Flash=0.f;
+    BladeStartedAt=GetWorld()->GetTimeSeconds();
+}
+
 void ASaltRunner::Tick(float Dt)
 {
+    if(!HasAuthority() && Ammo.Reloading()){
+        if(const auto* Board=GetWorld()->GetGameState<ASaltRunState>())
+            Ammo.ObserveReload(GetWorld()->GetTimeSeconds(),Board->GetServerWorldTimeSeconds());
+    }
     if(HasAuthority() && (Ammo.Reloading() || (Ammo.Loaded==0 && Ammo.CanReload()))){
         const auto* Board=GetWorld()->GetGameState<ASaltRunState>();
         if(!Board || !CanHandleAmmo(*Board)){
@@ -516,11 +526,9 @@ bool ASaltRunMode::PlayConversionAction(AArenaRunner* Player,bool Alternate,FVec
         return true;
     }
     if(Art) Art->PresentAction(Start,P->Scorecard()->GetPlayerId(),Kit,Alternate);
-    Aim=P->Spray.Fire(Aim,GetWorld()->GetTimeSeconds(),Kit,Match->Flow.Serial);
+    const bool Blade=Kit==SaltShop::Knot;
+    if(!Blade) Aim=P->Spray.Fire(Aim,GetWorld()->GetTimeSeconds(),Kit,Match->Flow.Serial);
     const int32 Count=Kit==SaltShop::Fold?SaltShop::FanCount:1;
-    // Firearm flashes use the attached model. Downrange tracers follow
-    // the actual shot line, including during ADS and at close cover.
-    const FVector From=Kit==SaltShop::Knot?Start+Aim.Rotation().RotateVector({45,17,-16}):Start;
     P->Feedback(4);
     bool Contact=false;
     // Trace the entire shot before handling a break or elimination. The first
@@ -534,7 +542,7 @@ bool ASaltRunMode::PlayConversionAction(AArenaRunner* Player,bool Alternate,FVec
         if(TraceArenaPulse(Start,Shot.End,P,Shot.Hit)){
             BreakWindow();
             Contact=true;
-        }else if(Shot.Hit.bBlockingHit && CanCross(P)){
+        }else if(!Blade && Shot.Hit.bBlockingHit && CanCross(P)){
             const FHitResult Entry=Shot.Hit;
             Shot.Scale=SaltBallistics::PassCover(GetWorld(),P,Start,Shot.End,SaltBallistics::Profile(Kit).Depth,Shot.Hit);
             // Emit an entry chip even if the shot continues into open space.
@@ -547,7 +555,8 @@ bool ASaltRunMode::PlayConversionAction(AArenaRunner* Player,bool Alternate,FVec
     for(int32 Index=0;Index<Count && Match->Winner<0;++Index){
         const auto& Shot=Shots[Index];
         const auto& Hit=Shot.Hit;
-        if(Art) Art->PresentPulse(P,From,Hit.bBlockingHit?FVector(Hit.ImpactPoint):Shot.End,
+        // A melee trace only resolves contact. The action cue drives the hand.
+        if(Art && !Blade) Art->PresentPulse(P,Start,Hit.bBlockingHit?FVector(Hit.ImpactPoint):Shot.End,
             Hit.bBlockingHit?FVector(Hit.ImpactNormal):FVector::ZeroVector,false,255,false,&Hit);
         if(!Hit.bBlockingHit) continue;
         if(Match->Window && Hit.GetActor()==Match->Window){
@@ -696,6 +705,10 @@ void ASaltRunMode::AwardSide(int32 Winner)
 void ASaltRunMode::AdvanceMode(float Dt)
 {
     auto* State=Board();
+#if !UE_BUILD_SHIPPING
+    // The follow fixture temporarily puts both humans on the same team.
+    if(bInspectReloadFollow) return;
+#endif
     if(bNetProof && FParse::Param(FCommandLine::Get(),TEXT("TeamHandoff")) && Dt<1.f) return;
     if(State->bLobbyOpen || State->Flow.Phase!="Live") return;
     if(bDefusalRules){

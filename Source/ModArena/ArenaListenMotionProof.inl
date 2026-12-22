@@ -2,6 +2,11 @@
 #include "LabRigProfile.h"
 #include "Animation/AnimSequence.h"
 #include "ArenaAnimInstance.h"
+#include "ArenaGear.h"
+#include "ArenaGripPose.h"
+#include "Conversion/RelayMode.h"
+#include "Conversion/SaltRun.h"
+#include "ProceduralMeshComponent.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Engine/SkeletalMesh.h"
 #include "InputKeyEventArgs.h"
@@ -17,6 +22,8 @@ struct FTrace
     FVector Start=FVector::ZeroVector;
     float Since=-1, StartClock=0;
     bool Forward=false,Right=false;
+    bool Ordered=false;
+    float LiveSince=-1;
 };
 
 static bool Observe(AArenaRunner& Local,AArenaState& S,bool Host)
@@ -26,7 +33,24 @@ static bool Observe(AArenaRunner& Local,AArenaState& S,bool Host)
         Trace=FTrace{};
         Trace.World=&S;
     }
-    const float Time=S.Elapsed;
+    // Use the same class selection and shop RPCs as manual play. Neither
+    // player starts moving until live play and replicated equipment settle.
+    if(auto* Salt=Cast<ASaltRunner>(&Local)){
+        // The guest's normal exit returns Salt to Lobby immediately. Only
+        // accept this after all four live samples have already passed.
+        if(Host && Trace.Phase==4 && S.Flow.Phase=="Lobby") return true;
+        if(!Trace.Ordered && S.Flow.Phase=="Buy"){
+            Salt->ServerOrder(1,false,S.Flow.Serial);
+            Trace.Ordered=true;
+        }
+        if(S.Flow.Phase!="Live") return false;
+    }
+    if(auto* RelayPlayer=Cast<ARelayRunner>(&Local); RelayPlayer && !Trace.Ordered){
+        RelayPlayer->SelectRole(Relay::Anchor);
+        Trace.Ordered=true;
+    }
+    if(Trace.LiveSince<0) Trace.LiveSince=S.Elapsed;
+    const float Time=S.Elapsed-Trace.LiveSince;
     // Let the guest exit before the host. The host must have observed the
     // stopped guest while connected, never infer idle from disconnection.
     if(Trace.Phase==4) return Time>=(Host?5.f:4.f);
@@ -58,8 +82,17 @@ static bool Observe(AArenaRunner& Local,AArenaState& S,bool Host)
     }
     if(!Body || !Other->Scorecard() || S.PlayerArray.Num()!=2 || Other->IsLocallyControlled() ||
        Other->HasAuthority()!=Host || Other->Health<=0 || Other->Frozen || !Body->IsVisible() ||
-       !Model || (Model->GetFName()!=TEXT("SK_Q3_Ranger") && Model->GetFName()!=TEXT("SK_Q3_Visor")) ||
+       !Model ||
        (Trace.Phase>0 && Trace.Subject.Get()!=Other)) return false;
+
+    const auto* Gear=Other->FindComponentByClass<UArenaGear>();
+    const auto& Row=ArenaCatalog::View(&S,Gear?Gear->ConfirmedSlot():0,ArenaCatalog::Kit(Other));
+    const FName WeaponTag(*(FString(TEXT("ArenaForm."))+Row.Action));
+    TInlineComponentArray<UProceduralMeshComponent*> Parts(Other);
+    int32 Held=0;
+    for(auto* Part:Parts)
+        if(Part->IsRegistered() && Part->GetAttachParent()==Body && Part->GetAttachSocketName()==TEXT("hand_r")
+            && Part->ComponentHasTag(WeaponTag) && Part->IsVisible() && Part->GetNumSections()>0) ++Held;
 
     // Check the actual animation node and signed progress along the actor's
     // axis over multiple observations. A playing clip on a stationary pawn,
@@ -69,7 +102,8 @@ static bool Observe(AArenaRunner& Local,AArenaState& S,bool Host)
     const bool Moving=Index!=0;
     const bool RightSpeed=Moving?(Velocity|Axis)>125.:Velocity.Size2D()<2.;
     if(!Clip || Body->bPauseAnims || Anim->GetLocomotionProxy().PlayRate<=0 ||
-       Anim->GetLocomotionProxy().GripForm!=ArenaCatalog::EForm::Pulse ||
+       Held!=1 || Anim->GetLocomotionProxy().GripForm!=Row.Form ||
+       Anim->GetLocomotionProxy().GripStyle!=ArenaGripPose::Classify(Row.Form) ||
        Clip->GetOutermost()->GetName()!=RelayRig::Clips[Index].Path ||
        !RightSpeed || (Trace.Phase==3 && Time<2.65f)){
         Trace.Since=-1;
@@ -90,8 +124,8 @@ static bool Observe(AArenaRunner& Local,AArenaState& S,bool Host)
     if(Time-Trace.Since<(Moving?.06f:.12f) || (Moving && (Travel|Axis)<48.)) return false;
     // A selected sequence alone does not show the remote character animating.
     if(FMath::Abs(Clock-Trace.StartClock)<.01f) return false;
-    UE_LOG(LogTemp,Display,TEXT("ROOMPROOF motion host=%d peer=%d phase=%d clip=%s speed=%.1f distance=%.1f mesh=%s clock=%.3f->%.3f"),
-        int32(Host),Other->Scorecard()->GetPlayerId(),Trace.Phase,*Clip->GetName(),Velocity.Size2D(),Travel.Size2D(),*Model->GetName(),Trace.StartClock,Clock);
+    UE_LOG(LogTemp,Display,TEXT("ROOMPROOF motion host=%d peer=%d phase=%d clip=%s speed=%.1f distance=%.1f mesh=%s clock=%.3f->%.3f weapon=%s"),
+        int32(Host),Other->Scorecard()->GetPlayerId(),Trace.Phase,*Clip->GetName(),Velocity.Size2D(),Travel.Size2D(),*Model->GetName(),Trace.StartClock,Clock,Row.Action);
     ++Trace.Phase;
     Trace.Since=-1;
     return false;

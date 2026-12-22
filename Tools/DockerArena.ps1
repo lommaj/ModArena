@@ -15,6 +15,7 @@ param(
     [string]$HostReview,
     [Parameter(DontShow=$true)][string]$CommunityRoot,
     [ValidateRange(0,30)][int]$Goal=0,
+    [ValidateRange(2,16)][int]$Slots=8,
     [ValidateRange(0,86400)][int]$TimeLimit=600,
     [ValidateRange(0,15)][int]$Switches=0,
     [string]$LanAddress,
@@ -243,6 +244,7 @@ function Start-ArenaContainer {
         '--init','--stop-timeout','20','--log-opt','max-size=12m','--log-opt','max-file=3',
         '-p',"127.0.0.1:$($Port):7777/udp",'-e',"SCENARIO=$Scenario",'-e',"MODE=$Mode",'-e',"ARENA=$Arena",
         '-e',"GOAL=$Goal",'-e',"SWITCHES=$Switches",'-e',"PROFILE=$Profile",'-e',"TIME_LIMIT=$TimeLimit",'-e','NETWORK_VERSION=61469031')
+    $opts+=@('-e',"SLOTS=$Slots")
     if($isolated -or $player){$opts+='--pull=never'}
     if(!$isolated -and $Step -ne 'Proof'){
         $runtime=if($player){'/opt/shipping'}else{'/opt/modarena'}

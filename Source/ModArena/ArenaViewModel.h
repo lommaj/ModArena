@@ -9,6 +9,7 @@ class AArenaState;
 namespace ArenaView
 {
 FVector Muzzle(ArenaCatalog::EForm Form);
+int32 AddGunFlash(UProceduralMeshComponent* Part,ArenaCatalog::EForm Form,FVector Tip);
 
 // All poses are camera-relative. This calculation never changes the camera,
 // the controller's aim, movement, inventory or the authoritative action clock.

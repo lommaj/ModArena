@@ -30,12 +30,23 @@ The server steps effects at 120 Hz, independent of rendering. It reserves space 
 
 ## Local verification
 
+- `ModArena.Gear.FlightCombat` fires all 18 attacks against players in a test world. It checks direct damage, headshots, the two projectile fans, child counts, projectile retirement, the Nexus combo and Vault proximity through cover. The test reads the server's replication data before transmission.
+- `Tools/TestGear.ps1 -Circuit -PulseProof` starts a dedicated editor server and two clients. The owner fires primary on keys 1, 3, 5, 7 and 9 and alternate on the remaining keys. The check compares owner and observer events, attack sounds, charge consumption, model swaps and cleanup. It also checks that the Chorus shaft uses eight dual-layer segments and Needle draws two stationary ribbons.
+
+Vault mines require a clear path to an enemy within 135 cm. They still detonate on expiry. The Nexus beam forms five expanding rings. Only hitting your own active core with that beam triggers the 480 cm combo. A core hitting a surface produces the smaller 210 cm orb blast.
+
+### Additional checks
+
 - `Tools/TestLoadout.ps1 -Pack Circuit` and `-Pack CircuitAlt` exercise real selection and action inputs in practice on all three maps. Pickup placement uses a test-only reposition. Each run compares visible equipment, charge, cooldowns, empty attempts and the sound sequence with server events.
 - `Tools/TestUnassistedMatches.ps1 -Modes CIRCUIT -Replay` recorded a bot win and rematch on each map in `Saved/Unassisted/20261216-135255-35680`. The client remained idle. `Tools/TestMatchClock.ps1 -Modes CIRCUIT` checked regulation at 60 seconds and overtime after 600 seconds in `Saved/MatchClock/20261216-135321-14500`.
 - `Tools/TestCatalogAdmission.ps1 -Pack circuit` rejected the missing and stale required catalog, then accepted a stale unrelated kit and a matching installation. See `Saved/CatalogAdmission/20261216-135612-39260`.
 - `Tools/PreviewActions.ps1 -Circuit` records the nine models with the Unreal stereo mix in an offline render. This checks presentation separately from network play.
 
 ### Catalog 1.1.0 checks for [#292](https://github.com/lommaj/ModArena/issues/292)
+
+The December 22 editor automation run passed all 45 checks, including `ModArena.Gear.FlightCombat`. That test recorded 144 damage from nine close-range Bloom shards, 195 from three direct Wisp grenades, 120 from a Nexus combo at 128 cm and zero outside its radius. A Vault mine stayed armed behind cover and detonated when the target stepped into view.
+
+On December 22, 2026, the two-client editor loopback verified nine accepted actions, nine immediate cooldown refusals and nine sound cues per client. Both clients received all 18 visual events with a maximum coordinate difference of 0.05 cm. Both restored the starter after respawn and displayed the next Vault pickup. See `Saved/Gear/4189957784ae4fc280fb493dbf15e64f/delivery.json`. The check used NullRHI and verified component state and event delivery. Pixel-level appearance needs a rendered review.
 
 On December 21, 2026, standalone editor practice at a fixed 60 Hz passed both input sweeps in Pump House, Foundry and Spillway. Each map recorded 166 primary and 111 alternate-session uses, including the two required Nexus combos. All 831 accepted actions matched their launch cues. The six runs checked 54 cooldown refusals, 48 empty returns, Needle zoom, one Crown per pickup and the full set of 40 sticky droplets in each alternate session.
 

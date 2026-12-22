@@ -4,6 +4,7 @@
 #include "Engine/SkeletalMesh.h"
 #include "Engine/World.h"
 #include "GameFramework/PlayerController.h"
+#include "Materials/MaterialInstanceDynamic.h"
 #include "ProceduralMeshComponent.h"
 #include "ReferenceSkeleton.h"
 #if WITH_DEV_AUTOMATION_TESTS
@@ -253,7 +254,52 @@ static bool Watching(const ARelayRunner& Runner)
 static UMaterialInterface* Finish(const USkeletalMeshComponent& Mesh,int32 Layer)
 {
     const int32 Index=Mesh.GetMaterialIndex(Slots[Layer]);
-    return Index!=INDEX_NONE?Mesh.GetMaterial(Index):nullptr;
+    if(Index!=INDEX_NONE) return Mesh.GetMaterial(Index);
+    // Trooper has one UV-mapped body material. The procedural role panels
+    // need their own untextured finishes, independent of that body atlas.
+    if(!Mesh.GetSkeletalMeshAsset() || Mesh.GetSkeletalMeshAsset()->GetFName()!=TEXT("SK_Q3F_Trooper")) return nullptr;
+    static const TCHAR* const Paths[LayerCount]={
+        TEXT("/Game/Rigs/Rook/M_Rook_Harness"),TEXT("/Game/Rigs/Rook/M_Rook_Band"),TEXT("/Game/Rigs/Rook/M_Rook_Reflector")
+    };
+    static TWeakObjectPtr<UMaterialInterface> Shared[LayerCount];
+    if(!Shared[Layer].IsValid()) Shared[Layer]=LoadObject<UMaterialInterface>(nullptr,Paths[Layer]);
+    return Shared[Layer].Get();
+}
+
+static FLinearColor BandTint(int32 Side)
+{
+    // Same webbing colors and signal strength as ArenaOpponent::Dress.
+    return Side==0?FLinearColor(1.f,.034f,.012f):FLinearColor(.018f,.32f,1.f);
+}
+
+static bool MatchBand(const UProceduralMeshComponent& Part,const USkeletalMeshComponent& Mesh,
+                      UMaterialInterface* Color,int32 Side)
+{
+    if(!Color) return false;
+    if(Mesh.GetMaterialIndex(Slots[Team])!=INDEX_NONE) return Part.GetMaterial(Team)==Color;
+    auto* Band=Cast<UMaterialInstanceDynamic>(Part.GetMaterial(Team));
+    return Band && Band->GetOuter()==&Part && Band->Parent==Color &&
+        Band->K2_GetVectorParameterValue(TEXT("Tint")).Equals(BandTint(Side));
+}
+
+static void DressBand(UProceduralMeshComponent& Part,const USkeletalMeshComponent& Mesh,
+                      UMaterialInterface* Color,int32 Side)
+{
+    if(Mesh.GetMaterialIndex(Slots[Team])!=INDEX_NONE){
+        if(Part.GetMaterial(Team)!=Color) Part.SetMaterial(Team,Color);
+        return;
+    }
+    const FName SideTag=Side==0?TEXT("Arena.Relay.Red"):TEXT("Arena.Relay.Blue");
+    auto* Band=Cast<UMaterialInstanceDynamic>(Part.GetMaterial(Team));
+    if(!Band || Band->GetOuter()!=&Part || Band->Parent!=Color){
+        Band=UMaterialInstanceDynamic::Create(Color,&Part);
+        if(!Band) return;
+        Part.SetMaterial(Team,Band);
+    }else if(Part.ComponentHasTag(SideTag)) return;
+    Part.ComponentTags.Remove(Side==0?TEXT("Arena.Relay.Blue"):TEXT("Arena.Relay.Red"));
+    Part.ComponentTags.AddUnique(SideTag);
+    Band->SetVectorParameterValue(TEXT("Tint"),BandTint(Side));
+    Band->SetVectorParameterValue(TEXT("Signal"),BandTint(Side)*.29f);
 }
 }
 
@@ -277,7 +323,7 @@ void Update(ARelayRunner& Runner)
     if(!Color) return;
     if(Part){
         // Dressing can change the team material without changing the role.
-        if(Part->GetMaterial(Team)!=Color) Part->SetMaterial(Team,Color);
+        DressBand(*Part,*Mesh,Color,Runner.Scorecard()->Team);
         if(Part->IsVisible()!=Visible) Part->SetVisibility(Visible);
         return;
     }
@@ -304,7 +350,8 @@ void Update(ARelayRunner& Runner)
     for(int32 I=0;I<LayerCount;++I){
         const auto& Data=Yoke.Layers[I];
         Part->CreateMeshSection(I,Data.Points,Data.Indices,Data.Normals,{},{},{},false);
-        Part->SetMaterial(I,Materials[I]);
+        if(I==Team) DressBand(*Part,*Mesh,Color,Runner.Scorecard()->Team);
+        else Part->SetMaterial(I,Materials[I]);
     }
     Part->RegisterComponent();
 }
@@ -328,12 +375,43 @@ bool Verify(const ARelayRunner& Runner,bool bExpectVisible)
         const auto* Section=Part->GetProcMeshSection(I);
         if(!Section || Section->bEnableCollision ||
            Section->ProcIndexBuffer.Num()!=Patterns[Runner.RelayRole].Pairs[I]*IndicesPerPair ||
-           !Part->GetMaterial(I) || Part->GetMaterial(I)!=Finish(*Mesh,I)) return false;
+           !Part->GetMaterial(I)) return false;
+        auto* Expected=Finish(*Mesh,I);
+        if(I==Team?!MatchBand(*Part,*Mesh,Expected,Runner.Scorecard()->Team):Part->GetMaterial(I)!=Expected) return false;
     }
     return true;
 }
 
 #if WITH_DEV_AUTOMATION_TESTS
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRelayTrooperTest,"ModArena.Cast.RelayTrooper",
+    EAutomationTestFlags::EditorContext|EAutomationTestFlags::ClientContext|EAutomationTestFlags::EngineFilter)
+bool FRelayTrooperTest::RunTest(const FString&)
+{
+    auto* Asset=LoadObject<USkeletalMesh>(nullptr,TEXT("/Game/Rigs/Roster/SK_Q3F_Trooper"));
+    if(!TestNotNull(TEXT("Relay Trooper"),Asset)) return false;
+    FYoke Yoke;
+    if(!TestTrue(TEXT("Trooper mount and shoulders"),Yoke.Bind(*Asset))) return false;
+    auto* Mesh=NewObject<USkeletalMeshComponent>();
+    Mesh->SetSkeletalMesh(Asset);
+    auto* Body=Mesh->GetMaterial(0);
+    auto* Part=NewObject<UProceduralMeshComponent>();
+    for(int32 Layer=0;Layer<LayerCount;++Layer){
+        auto* Material=Finish(*Mesh,Layer);
+        if(!TestNotNull(Slots[Layer].ToString(),Material)) return false;
+        TestTrue(TEXT("Insignia independent of body atlas"),Material!=Body);
+    }
+    auto* Color=Finish(*Mesh,Team);
+    DressBand(*Part,*Mesh,Color,0);
+    TestTrue(TEXT("Red band"),MatchBand(*Part,*Mesh,Color,0));
+    auto* Band=Part->GetMaterial(Team);
+    DressBand(*Part,*Mesh,Color,1);
+    TestTrue(TEXT("Blue band"),MatchBand(*Part,*Mesh,Color,1));
+    TestFalse(TEXT("No stale red tint"),MatchBand(*Part,*Mesh,Color,0));
+    TestTrue(TEXT("Reuses band instance"),Part->GetMaterial(Team)==Band);
+    TestTrue(TEXT("Body material preserved"),Mesh->GetMaterial(0)==Body);
+    return true;
+}
+
 // A one-centimetre rear projection in the mount frame. The two halves are
 // mirrored, so one shoulder suffices for the color-independent comparison.
 static void ProjectTriangle(TSet<FIntPoint>& Mask,const FVector& A,const FVector& B,const FVector& C)

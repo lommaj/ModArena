@@ -119,7 +119,7 @@ try{
     $job=Start-ThreadJob -ArgumentList $PSScriptRoot,$PackageRoot,$Snapshot,$ArchiveName,$stop,$log,$ImageTag -ScriptBlock {
         param($tools,$package,$snapshot,$archive,$stop,$server,$tag)
         $ErrorActionPreference='Stop'
-        & "$tools\DockerArena.ps1" -Step Play -Port 7777 -Mode SALTRUN -Arena Saltworks -Goal 2 -Profile Foundry -Switches 0 -Snapshot $snapshot -ArchiveName $archive -PackageRoot $package -ImageTag $tag -StopFile $stop -ServerLog $server
+        & "$tools\DockerArena.ps1" -Step Play -Port 7777 -Mode SALTRUN -Arena Saltworks -Slots 2 -Goal 2 -Profile Foundry -Switches 0 -Snapshot $snapshot -ArchiveName $archive -PackageRoot $package -ImageTag $tag -StopFile $stop -ServerLog $server
     }
     try{
         $until=(Get-Date).AddSeconds(240)
@@ -127,6 +127,8 @@ try{
             if($job.State -notin 'Running','NotStarted' -or (Get-Date) -gt $until){throw 'Loopback server did not start'}
             Start-Sleep -Milliseconds 400
         }
+        # Only a two-seat dedicated room reserves a disconnected player's place.
+        if((Read-SeatServer) -notmatch 'ModArena Server starting: [^\r\n]*\bslots=2 bots=0\b'){throw 'Expected two human seats for rejoin'}
         $one=Start-ShippingClient $proof First
         $two=Start-ShippingClient $proof Second
         $ports=@()

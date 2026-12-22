@@ -4,6 +4,7 @@
 #include "Engine/World.h"
 #if !UE_SERVER
 #include "ArenaTimbre.h"
+#include "Conversion/SaltRun.h"
 #include "Components/AudioComponent.h"
 #include "GameFramework/PlayerController.h"
 #include "Kismet/GameplayStatics.h"
@@ -134,13 +135,21 @@ void UArenaGearPool::HearAction(FVector From,int32 SourceId,uint8 Slot,bool Alte
     const bool Local=SourceId==Me->Scorecard()->GetPlayerId();
     // Reuse the accepted shot's owner and kit. Muting audio must not mute
     // the remote gun, and the first-person shooter already predicted it.
-    if(!Local && !Alternate && S->Playlist=="SALTRUN" && !Me->bReduced && !Me->bStableView && Me->EffectsPreset!=0){
+    const bool Blade=CatalogRows[Slot].Form==ArenaCatalog::EForm::Knot;
+    const bool Mounted=S->Playlist=="SALTRUN" || ArenaCatalog::Profile(S)==TEXT("arena");
+    if(!Local && !Alternate && Mounted && (Blade || (!Me->bReduced && !Me->bStableView && Me->EffectsPreset!=0))){
         for(const auto& PS:S->PlayerArray){
             if(!PS || PS->GetPlayerId()!=SourceId) continue;
             auto* Shooter=Cast<AArenaRunner>(PS->GetPawn());
+            if(Blade){
+                auto* Salt=Cast<ASaltRunner>(Shooter);
+                if(Salt && Salt->Health>0 && Salt->Kit==SaltShop::Knot)
+                    Salt->StartBladeThrust();
+                break;
+            }
             auto* Gear=Shooter?Shooter->FindComponentByClass<UArenaGear>():nullptr;
             if(Gear && Gear->FlashSection!=INDEX_NONE && Gear->Worn==uint8(CatalogRows[Slot].Form))
-                Gear->FlashLeft=.025f;
+                Gear->FlashLeft=S->Playlist=="SALTRUN"?.025f:.038f;
             break;
         }
     }

@@ -51,7 +51,8 @@ $path=Join-Path $frames ("ModArena-Combat-"+(Get-Date -Format 'yyyyMMdd-HHmmss')
 $encoders=(& $ff -hide_banner -encoders 2>&1 | Out-String)
 if($encoders -match 'libx264 '){$codec=@('-c:v','libx264','-preset','fast','-b:v','3900k','-maxrate','4300k','-bufsize','4300k')}
 elseif($encoders -match 'libopenh264 '){$codec=@('-c:v','libopenh264','-b:v','3900k')}
-else {throw 'Expected FFmpeg with libx264 or libopenh264'}
+elseif($encoders -match 'h264_nvenc '){$codec=@('-c:v','h264_nvenc','-preset','p5','-rc','vbr','-b:v','3900k','-maxrate','4200k','-bufsize','4200k')}
+else {throw 'Expected FFmpeg with libx264, libopenh264 or h264_nvenc.'}
 & $ff -n -hide_banner -loglevel error -framerate 30 -i "$frames\Frame%04d.png" -f s16le -ar 24000 -ac 1 -i $pcm -vf ($filter -join ',') @codec -pix_fmt yuv420p -c:a aac -b:a 80k -movflags +faststart $path
 if($LASTEXITCODE){throw 'Encoding failed. Reuse -EncodeOnly with the same arena.'}
 $info=(& $probe -v error -count_frames -show_entries stream=width,height,nb_read_frames,codec_name,duration,pix_fmt,r_frame_rate,sample_rate -of json $path|ConvertFrom-Json).streams

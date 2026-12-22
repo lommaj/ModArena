@@ -61,7 +61,10 @@ void AArenaMode::ReviewCombat(float Dt)
     if(Frame==33 && (P->Cue!=1 || P->Confirm<=0)){
         UE_LOG(LogTemp,Error,TEXT("CUES expected the first hit to remain active before the 150 ms follow-up"));
     }
-    if(Frame==24 || Frame==33 || Frame==88 || Frame==205){
+    // Finish the tracked bot with normal legal inputs, even if a moving
+    // torso shot no longer receives the former bonus damage.
+    const bool FollowUp = (Frame==116 || Frame==144 || Frame==172) && !P->Scorecard()->Frags;
+    if(Frame==24 || Frame==33 || Frame==88 || FollowUp || Frame==205){
         P->Flash=.085f;
         P->ServerPulse(Frame==205);
     }

@@ -38,7 +38,7 @@ The clip uses staged fire cues. Full projectile readability and balance remain u
 - Comet bounces use sparks. A detonation now plays once at the contact or fuse position, independent of how many players take splash damage. Vortex and Comet use translucent exhaust. Eclipse has rotating vanes and a translucent shell around a separate core. Primary Comet damage is 100 direct and 95 peak splash. Eclipse carries 40 charges.
 - Client visuals and trail timers follow the replicated projectile ID. A regression test removed the first of three mixed shots and replaced another without changing the array size. It checked mesh identity and cleanup of the lights, geometry and exhaust.
 - All nine targeted Unreal tests passed. With 60 ms simulated latency and 15 ms variance, both clients received all 20 paths. The dedicated server, owner and observer passed the nine-weapon switch, death and respawn checks.
-- The packaging rules now include the projectile meshes. Packaged Windows verification, Comet self-damage and scorch marks remain open. The camera review uses scripted launches and does not establish exact remote barrel alignment.
+- The packaging rules now include the projectile meshes. The later review below covers scorch marks and Comet self-damage. Packaged Windows verification remains open. The camera review uses scripted launches and does not establish exact remote barrel alignment.
 
 ## Vortex tracking correction for #291
 
@@ -48,6 +48,6 @@ The clip uses staged fire cues. Full projectile readability and balance remain u
 
 ## Ranger weapon impact comparison for #291
 
-- Comet now bursts into orange fire and sparks, with a fading scorch on nearby arena geometry. Bounces retain their separate cue. Vortex produces a larger rolling fireball and a pressure wave aligned with the hit surface. Eclipse has a brief cyan splash and blue flash. Each round has two impact sound variations. Damage and flight rules are unchanged.
+- Comet throws tumbling fragments and embers through a short fireburst, with a fading scorch on nearby arena geometry. Bounces retain their separate cue. Vortex produces a larger rolling fireball, scattered debris and drifting dust. The December 22 player review replaced geometric pressure rings on conventional explosions. Eclipse has a brief cyan splash and blue flash. Each round has two impact sound variations. Damage and flight rules are unchanged.
 - Eleven Unreal tests passed, including surface and airburst checks, wall alignment, reduced effects, mixed material reuse and cleanup. Both clients passed all 20 gear delivery paths under simulated latency. That test checks event delivery and cleanup only.
-- The D3D12 comparison stages approaches to the same Pump House floor and uses the game impact effects. The audio uses synchronized game samples. Player review, packaged Windows verification and Comet self-damage remain open.
+- The D3D12 comparison stages approaches to the same Pump House floor and uses the game impact effects. The audio uses synchronized game samples. The player approved the revised effects on December 22, 2026. The OwnerBlast test passed on this build. In its DM, TDM and CTF fixtures a Comet fuse detonation cost the shooter 34 health and a Vortex floor impact cost 42. Packaged Windows verification remains open.

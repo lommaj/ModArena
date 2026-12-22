@@ -4,6 +4,7 @@
 #include "ArenaMode.h"
 #include "ArenaOpponent.h"
 #include "ArenaCatalog.h"
+#include "Conversion/CircuitPlay.h"
 #include "GoreLab.h"
 #include "Engine/SkeletalMesh.h"
 #include "Camera/CameraComponent.h"
@@ -50,10 +51,13 @@ static bool CheckHand(AArenaRunner* Pawn,UProceduralMeshComponent* Root,int32 Sl
         const bool Tagged=Model->ComponentHasTag(TEXT("ArenaCollector"));
         const FString Path=Mesh?Mesh->GetOutermost()->GetName():FString();
         if(!Tagged && !Path.StartsWith(TEXT("/Game/Pickups/"))) continue;
-        if(!Tagged && Model->IsAttachedTo(Pawn->Eyes)){
+        // Camera and hand collectors now share the tag for detachable
+        // magazines. Their attachment tree identifies the intended view.
+        if(Model->IsAttachedTo(Pawn->Eyes)){
             // The first-person body is cached while dead and must be hidden.
             if(!Model->IsVisible()) continue;
-            if(!Alive || !Model->bOnlyOwnerSee || Path!=Catalog[Slot].Collector) return false;
+            if(!Alive || !Tagged || !Model->bOnlyOwnerSee || Model->bOwnerNoSee ||
+               Model->GetCollisionEnabled()!=ECollisionEnabled::NoCollision || Path!=Catalog[Slot].Collector) return false;
             ++Cameras;
             continue;
         }
@@ -311,7 +315,7 @@ void UArenaGearPool::CheckGear(AArenaState* State,float Dt)
                 if(Accepted<=Before || A->LastAccepted!=Accepted) return Fail(TEXT("action approval or cooldown"));
                 if(Circuit){
                     // Chorus (slot 3) has a finite reserve, unlike base Flux.
-                    const int Cost=Slot==0?0:Alternate?2:1;
+                    const int Cost=CircuitPlay::Rule(Slot,Alternate).Cost;
                     if(First.Charge[Slot]!=Catalog[Slot].MaxCharge-Cost)
                         return Fail(TEXT("Circuit spent the wrong charge"));
                     UE_LOG(LogTemp,Display,TEXT("GEAR Circuit key=%d remaining=%d"),Slot+1,int32(First.Charge[Slot]));
@@ -452,8 +456,20 @@ void UArenaGearPool::CheckGear(AArenaState* State,float Dt)
         return Probe->SeenFall.Get()==Rig;
     };
     auto Restored=[&](AArenaRunner* Pawn){
-        return Pawn && Pawn->Health>0 && Pawn->GetCapsuleComponent()->IsCollisionEnabled() && !Pawn->bHiddenForFall && !Pawn->GetMesh()->bHiddenInGame &&
-            !Pawn->FallRig && Pawn->FallExpires==0 && !Probe->SeenFall.IsValid();
+        if(!Pawn || Pawn->Health<=0 || !Pawn->GetCapsuleComponent()->IsCollisionEnabled() || Pawn->bHiddenForFall ||
+           Pawn->GetMesh()->bHiddenInGame || Pawn->FallRig || Pawn->FallExpires!=0) return false;
+        // Respawn releases the old rig to the viewer's debris queue. Check
+        // both lives together instead of waiting for that queue to expire.
+        auto* Former=Probe->SeenFall.Get();
+        auto* Live=Pawn->GetMesh()->GetSkeletalMeshAsset();
+        if(!Former || !Former->Body || !State->Remains.Contains(Probe->SeenFall) || !Live ||
+           Live!=Probe->LiveMesh.Get() || Former->Body->GetSkeletalMeshAsset()!=Live ||
+           Former->Body->GetCollisionResponseToChannel(ECC_Pawn)!=ECR_Ignore ||
+           Former->Body->GetCollisionResponseToChannel(ECC_Visibility)!=ECR_Ignore){
+            Fail(TEXT("respawn roster or retired fall mismatch"));
+            return false;
+        }
+        return true;
     };
     auto* Mine=Hero->FindComponentByClass<UArenaGear>();
     if(!Mine || !Mine->Inventory.Life) return;

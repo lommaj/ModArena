@@ -4,6 +4,7 @@
 #include "RelayMode.h"
 #include "RelayInsignia.h"
 #include "RelayWard.h"
+#include "../ArenaAnimInstance.h"
 #include "../ArenaTeamBots.h"
 #include "Camera/CameraActor.h"
 #include "Camera/CameraComponent.h"
@@ -31,7 +32,9 @@ struct FTake
     TWeakObjectPtr<ARelayRunner> Partner;
     TWeakObjectPtr<ACameraActor> Camera;
     FString Folder,Role;
-    bool Warden=false;
+    bool Warden=false,Isolated=false;
+    float LastPoseTime=-1.f;
+    int32 HeldPoseSteps=0;
     FVector Rear=FVector::ZeroVector;
 
     void Stop(const TCHAR* Why)
@@ -46,8 +49,13 @@ struct FTake
         if(!FParse::Value(FCommandLine::Get(),TEXT("RelayTake="),Id) || Id.IsEmpty() || Id.Len()>32) return false;
         for(TCHAR C:Id) if(!FChar::IsDigit(C)) return false;
         if(!FParse::Value(FCommandLine::Get(),TEXT("RelayPass="),Role) ||
-           (Role!="Courier" && Role!="Warden")) return false;
-        Folder=FPaths::ConvertRelativePathToFull(FPaths::ProjectDir()/TEXT("Saved/RelayFilm")/Id);
+           (Role!="Courier" && Role!="Warden" && Role!="Classes")) return false;
+        // PreviewRelay uses one shared take folder. Isolated captures use the
+        // caller's -UserDir so frames and validation markers stay together.
+        Isolated=FParse::Param(FCommandLine::Get(),TEXT("RelayFilmUserDir"));
+        Folder=FPaths::ConvertRelativePathToFull(Isolated?FPaths::ProjectSavedDir():
+            FPaths::ProjectDir()/TEXT("Saved/RelayFilm")/Id);
+        if(Role=="Classes" && !Isolated) return false;
         Warden=Role=="Warden";
         if(!Mode.Fortress || Mode.Match->Layout!="Sunlock" || !Mode.Match->bFromLobby ||
            Mode.Match->Playlist!="CTF" || Mode.Players.Num()!=1 || Mode.Players[0]!=&Hero ||
@@ -88,6 +96,59 @@ struct FTake
         return true;
     }
 
+    // Review each support cast and its weapon against an opposing Trooper.
+    // Reset the pair between cuts, including the normally shared cooldown.
+    void RecordClasses(ARelayMode& Mode,APlayerController& PC,ARelayRunner& Hero,ARelayRunner& Target)
+    {
+        constexpr int32 Settle=24, Length=90, Period=Settle+Length;
+        if(Step<0){ ++Step; return; }
+        const int32 Choice=Step/Period, Beat=Step%Period-Settle;
+        if(Choice==Relay::Count){
+            if(Step%Period==4) FPlatformMisc::RequestExit(false);
+            ++Step;
+            return;
+        }
+        if(Beat==-Settle){
+            Target.Scorecard()->Team=1;
+            Mode.ResetRunner(&Hero);
+            Mode.ResetRunner(&Target);
+            Hero.SelectRole(Choice);
+            if(Hero.RelayRole!=Choice) return Stop(TEXT("role selection"));
+            Hero.ReadyAt=0;
+            Hero.Grace=Target.Grace=0;
+            if(Choice==Relay::Mender) Hero.Health=65;
+            Hero.SetActorLocation(FVector(-240,0,451),false,nullptr,ETeleportType::TeleportPhysics);
+            Target.SetActorLocationAndRotation(FVector(200,0,451),FRotator(0,180,0),false,nullptr,ETeleportType::TeleportPhysics);
+            Target.GetController()->SetControlRotation(FRotator(0,180,0));
+            PC.SetViewTarget(&Hero);
+            PC.GetHUD()->bShowHUD=true;
+        }
+        ArenaBotMotion::Update(Target.GetMesh(),Target.GetVelocity(),-FVector::ForwardVector);
+        PC.SetControlRotation(FRotator(-5,0,0));
+        if(Beat==8) Hero.ServerSupport();
+        if(Beat==20 && (Hero.SupportReady() || Hero.Health<100))
+            return Stop(TEXT("support cast"));
+        // Use the same server action as the crew test. This stages the shots
+        // independently of player input, including the charged Kite release.
+        const int32 Interval=Choice==Relay::Weaver?5:6;
+        const int32 Count=Choice==Relay::Weaver?5:Choice==Relay::Courier || Choice==Relay::Mender?3:1;
+        if(Beat>=34 && Beat<34+Interval*Count && (Beat-34)%Interval==0){
+            const FVector Start=Hero.GetPawnViewLocation();
+            const FVector Aim=(Target.GetActorLocation()-Start).GetSafeNormal();
+            if(!Mode.PlayConversionAction(&Hero,false,Start,Aim)) return Stop(TEXT("class fire"));
+        }
+        if(Beat==Length-1){
+            if(Target.Health>=100 || Target.Health<=0) return Stop(TEXT("expected nonlethal hostile hit"));
+            UE_LOG(LogTemp,Display,TEXT("RELAYFILM class=%d support=1 target_health=%d"),Choice,int32(Target.Health));
+        }
+        if(Beat>=0 && Beat%2==0){
+            if(FScreenshotRequest::IsScreenshotRequested()) return Stop(TEXT("missed class frame"));
+            const int32 Index=(Choice*Length+Beat)/2;
+            FScreenshotRequest::RequestScreenshot(Folder/FString::Printf(TEXT("Frame%04d.png"),Index),false,false);
+        }
+        ++Step;
+    }
+
     void Record(ARelayMode& Mode,float Dt)
     {
         auto* World=Mode.GetWorld();
@@ -101,6 +162,7 @@ struct FTake
         if(!Mate || !Mate->GetController() || !Cam || !Mode.Match || Mode.Match->Winner>=0)
             return Stop(TEXT("lost team or camera"));
 
+        if(Role=="Classes") return RecordClasses(Mode,*PC,*Hero,*Mate);
         auto Key=[&](FKey K,bool Down){
             PC->InputKey(FInputKeyEventArgs(nullptr,FInputDeviceId::CreateFromInternalId(0),K,
                 Down?IE_Pressed:IE_Released,Down?1.f:0.f,false,FPlatformTime::Cycles64()));
@@ -111,8 +173,8 @@ struct FTake
         const FRotator Facing(0,Warden?180.:0.,0);
         const FVector Start=FVector(0,Direction*84.,451);
         if(Step==-83){
-            if(!Body || !Body->GetSkeletalMeshAsset() || Body->GetSkeletalMeshAsset()->GetFName()!=TEXT("SK_Rook") ||
-               Hero->RelayRole!=uint8(Warden) || Mate->RelayRole!=uint8(Warden)) return Stop(TEXT("class or Rook"));
+            if(!Body || !Body->GetSkeletalMeshAsset() || Body->GetSkeletalMeshAsset()->GetFName()!=TEXT("SK_Q3F_Trooper") ||
+               Hero->RelayRole!=uint8(Warden) || Mate->RelayRole!=uint8(Warden)) return Stop(TEXT("class or Trooper"));
             Mate->GetController()->SetControlRotation(Facing);
             Mate->SetActorLocationAndRotation(Start,Facing,false,nullptr,ETeleportType::TeleportPhysics);
             Body->SetForcedLOD(1);
@@ -146,9 +208,20 @@ struct FTake
             const FVector Aim=Start+FVector(0,0,43.+6.*T);
             const FVector Eye=Aim+Rear.RotateAngleAxis(Angle,FVector::UpVector)*(246.-48.*T)+FVector(0,0,17.-14.*T);
             Cam->SetActorLocationAndRotation(Eye,(Aim-Eye).Rotation());
-            if(Step>=0 && (PC->GetViewTarget()!=Cam || !Body->IsPlaying() ||
+            // IsPlaying() only supports single-node assets. The roster uses
+            // the locomotion graph, so check that its pose clock advances.
+            if(Step>=0){
+                const auto* Anim=Cast<UArenaLocomotionAnimInstance>(Body->GetAnimInstance());
+                float PoseTime=0;
+                if(!Anim || !Anim->GetActiveClipAndTime(PoseTime) || !FMath::IsFinite(PoseTime))
+                    return Stop(TEXT("missing Trooper pose"));
+                HeldPoseSteps=PoseTime==LastPoseTime?HeldPoseSteps+1:0;
+                if(HeldPoseSteps>=6) return Stop(TEXT("frozen Trooper pose"));
+                LastPoseTime=PoseTime;
+            }
+            if(Step>=0 && (PC->GetViewTarget()!=Cam ||
                 World->LineTraceTestByChannel(Eye,Aim,ECC_Visibility,FCollisionQueryParams(NAME_None,false,Mate))))
-                return Stop(TEXT("obscured Rook"));
+                return Stop(TEXT("obscured Trooper"));
         }
         if(Step==Cut){
             Hero->SetActorLocation(FVector(-Direction*254.,-Direction*21.,451),false,nullptr,ETeleportType::TeleportPhysics);
@@ -183,7 +256,8 @@ struct FTake
         if(Step==End+3){
             if(Hero->GetActorLocation().X*Direction<0 || Mate->GetActorLocation().X*Direction<180)
                 return Stop(TEXT("no bridge movement"));
-            const FString Summary=Role+TEXT(" Rook E ally cooldown 150");
+            // The original PreviewRelay completion marker names the bot Rook.
+            const FString Summary=Role+(Isolated?TEXT(" SK_Q3F_Trooper E ally cooldown 150"):TEXT(" Rook E ally cooldown 150"));
             if(!FFileHelper::SaveStringToFile(Summary,*(Folder/(Role+TEXT(".txt"))),FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM))
                 return Stop(TEXT("write completion marker"));
             FPlatformMisc::RequestExit(false);

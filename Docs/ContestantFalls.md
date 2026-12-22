@@ -11,9 +11,17 @@ Deathmatch can follow the scoring player during the 1.2-second respawn. The view
 ## Presentation and limits
 
 - The authoritative state carries a six-second expiration and a direction for a live elimination. A local rig takes over the current mesh transform, animation and time. The shape is visual and ignores player and visibility queries. A dedicated server creates no such rigs. A fresh spectator has no expiry. A player who receives an old marker more than 750 ms after the event hides the defeated contestant without replaying the fall.
-- Each viewer creates at most one temporary fall rig per runner. Respawn, actor teardown, lobby return or expiry clears it. New impact events cannot score from a local rig. Live wound state comes from the server. The gore setting controls debris counts independently of motion and graphics detail.
+- Each viewer links one active fall rig to each defeated runner. On respawn the runner releases it. A local queue keeps up to eight bodies with debris for at most 30 more seconds, so the old body can still be visible next to the new life. New impact events cannot score from a local rig. Live wound state comes from the server. The gore setting controls debris counts independently of motion and graphics detail.
 - A fallen roster character uses the same skeletal mesh as the living player. The ragdoll and detached parts get independent copies of dynamic material overrides. Changing the live pawn’s skin on respawn leaves earlier remains unchanged. The [split sleeve mesh](Rook.md) is a legacy fallback.
 - The dedicated server restores the previous collision mode at spawn. An observer who arrived during a live round stays nonblocking without a second falling character. Cosmetic simulation runs locally, so exact resting positions can differ between clients.
+
+## Roster continuity
+
+The [#299](https://github.com/lommaj/ModArena/issues/299) extension to [FallReview](../Source/ModArena/ArenaFallReview.cpp) checks both Salt Run outfits, Ranger, Visor, Commando, Xan, Trooper and Cryo. The standalone test stages the eliminated state on each runner and calls the match's `ResetRunner` on that same pawn. It requires 100 health, original capsule collision, a visible original mesh, cleared death markers and the live tint. Editing the live tint again must leave the previous body and its three detached branches unchanged.
+
+The [multiplayer check](../Source/ModArena/ArenaGearProbe.cpp) uses a lethal server hit. The owner, observer and late joiner compare the new life and the retired body to the mesh each saw before the hit. The retired body must ignore player collision and visibility traces.
+
+On December 22 the headless standalone check passed for all eight skins, 24 detached branches and 136 authored gibs through eight respawns. The three-client loopback checks also passed for Ranger in Arena and Commando in Circuit. Each run used two full-effects clients and one late joiner with reduced effects. The other six skins were checked in standalone play only. Lighting and motion still need player review.
 
 ## Roster checks for v1.3.0
 
@@ -39,6 +47,14 @@ The final offscreen HUD check under `Saved/HUDContrast/20261216-144231-35660` pa
 ## Repeat
 
 Use a freshly built editor module. Run the commands sequentially in PowerShell 7 from the project folder. The editor tests use loopback and the graphics probes use a separate offscreen viewport.
+
+For a headless check of all eight skins, require the log to include `through 8 respawns`. The standalone fixture only runs with `-StrikeDrill`.
+
+```powershell
+$editor = "$HOME\Epic Games\UE_5.9\Engine\Binaries\Win64\UnrealEditor-Cmd.exe"
+$map = '/Engine/Maps/Entry?game=/Script/ModArena.SaltRunMode?Arena=Saltworks?Profile=Foundry?Mode=SALTRUN?Practice=0?Target=2?TimeLimit=600?Front=Match'
+& $editor "$PWD\ModArena.uproject" $map -game -StrikeDrill -UseFixedTimeStep -FPS=30 -unattended -nullrhi -nosound -NoShaderCompile -NoLiveCoding -NoSteam -NoMessaging -DisablePlugins=ModelContextProtocol '-ExecCmds=Automation RunTests ModArena.QA.FallReview' '-TestExit=Automation Test Queue Empty'
+```
 
 ```powershell
 .\Tools\TestGear.ps1 -Circuit -LateJoin -ActionAudio

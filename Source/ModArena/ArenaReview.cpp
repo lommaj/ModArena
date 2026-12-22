@@ -25,6 +25,51 @@ void AArenaMode::RunCourse(float Dt)
         UE_LOG(LogTemp,Error,TEXT("COURSE %s stage=%d leg=%d pos=%s"),Why,Stage,Leg,*Pos.ToString());
         FPlatformMisc::RequestExit(false);
     };
+#if WITH_EDITOR
+    // A separate first-person pass for the phone review. Preserve the measured
+    // course, saved settings and normal movement integration on both maps.
+    if(FParse::Param(FCommandLine::Get(),TEXT("MovementFilm"))){
+        if((!Indoor && !Outdoor) || !FMath::IsNearlyEqual(Dt,1.f/60.f,.00001f) ||
+           !Runner->GetController() || GetNetMode()!=NM_Standalone){
+            Fail(TEXT("film requires standalone arena at 60 Hz"));
+            return;
+        }
+        // Spillway's lower culvert is too low for a full jump. Start on the service deck.
+        if(Stage==0) Begin(Indoor?FVector(-920,1390,92):FVector(-570,1110,404));
+        const int32 Frame=CourseFrames++-60;
+        const double T=FMath::Clamp(Frame/300.,0.,1.);
+        Runner->GetController()->SetControlRotation(FRotator(-6.,-67.-15.*FMath::Sin(T*UE_TWO_PI),0.));
+        if(Frame<0) return;
+        if(Frame<275){
+            const float Sign=Frame>=84 && Frame<194?-1.f:1.f;
+            Runner->AddMovementInput(FVector::ForwardVector,Sign);
+        }
+        if(Frame==23 || Frame==120 || Frame==212){
+            if(!Move->IsMovingOnGround()){ Fail(TEXT("jump start")); return; }
+            CheckTime=Pos.Z;
+            MaxZ=0;
+            Runner->Jump();
+        }else Runner->StopJumping();
+        MaxZ=FMath::Max(MaxZ,float(Pos.Z-CheckTime));
+        if(Frame==82 || Frame==185 || Frame==274){
+            if(MaxZ<80 || !Move->IsMovingOnGround() || (Frame==185?-1:1)*Move->Velocity.X<400){
+                Fail(TEXT("missing jump, reversal or landing"));
+                return;
+            }
+            ++Leg;
+            UE_LOG(LogTemp,Display,TEXT("MOVEMENTFILM landing=%d height=%.1f speedX=%.1f"),Leg,MaxZ,Move->Velocity.X);
+        }
+        if(Frame<300 && Frame%2==0 && FApp::CanEverRender()){
+            if(FScreenshotRequest::IsScreenshotRequested()){ Fail(TEXT("missed frame")); return; }
+            FScreenshotRequest::RequestScreenshot(FPaths::ProjectSavedDir()/FString::Printf(TEXT("Route%04d.png"),Frame/2),false,false);
+        }
+        if(Frame==304){
+            UE_LOG(LogTemp,Display,TEXT("MOVEMENTFILM complete %s landings=%d"),*Match->Layout,Leg);
+            FPlatformMisc::RequestExit(false);
+        }
+        return;
+    }
+#endif
     Lap+=Dt;
     ++CourseFrames;
     if(Stage==0){

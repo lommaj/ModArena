@@ -13,7 +13,7 @@ function Confirm-HostedBuild([string]$Root){
     if((Get-Content -LiteralPath "$Root\configuration.txt" -Raw).Trim() -cne 'Shipping'){throw 'Expected Windows Shipping'}
     $snapshot=Get-Content -LiteralPath "$Root\arena-snapshot.txt"
     $features=@{
-        'ArenaMode.h'='UPROPERTY(Replicated) bool bRunnerDeathmatch=false;'
+        'Core\ArenaGameState.h'='UPROPERTY(Replicated) bool bRunnerDeathmatch=false;'
         'ArenaRunner.cpp'='DOREPLIFETIME(AArenaState,bRunnerDeathmatch)'
         'ArenaTeamBots.cpp'='Match->bRunnerDeathmatch && HostedDeathmatch(*this)'
         'Foundry.cpp'='Match->bRunnerDeathmatch=ArenaTeams::HostedDeathmatch(*this)'
@@ -172,7 +172,8 @@ function Confirm-HostedReport($Report){
 $snapshot=Confirm-HostedBuild $PackageRoot
 # Starting on row zero, choose Foundry and raise the limit to 30. This
 # leaves ample time to exercise both exits even during a fast match.
-$hostKeys='Down','Down','Left','Down','Down','Left','Down','Down','Down','Down','Enter'
+# Use the advertised host shortcut. The asset browser shares the last row.
+$hostKeys='Down','Down','Left','Left','Down','Down','Left','H'
 $joinKeys='J','Down','Enter'
 $leaveKeys='Escape','Down','Down','Down','Enter'
 $expectedKeys=@($hostKeys|ForEach-Object {"First $_"})+@($joinKeys|ForEach-Object {"Second $_"})+

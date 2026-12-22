@@ -260,7 +260,7 @@ function Confirm-GearEvidence {
         if($Circuit){
             $remaining=[regex]::Matches((Read-GearLog $owned.server.Path),'GEAR Circuit key=(\d+) remaining=(\d+)')
             $counts=@($remaining|ForEach-Object {"$($_.Groups[1].Value)=$($_.Groups[2].Value)"})
-            if(($counts -join ',') -cne '1=0,2=10,3=7,4=22,5=9,6=14,7=9,8=10,9=0'){throw 'Wrong Circuit charge after action and cooldown refusal'}
+            if(($counts -join ',') -cne '1=0,2=22,3=23,4=44,5=13,6=22,7=15,8=14,9=0'){throw 'Wrong Circuit charge after action and cooldown refusal'}
             if($LateJoin){Write-Host 'ACTION_AUDIO late observer received Wisp and Crown only'}
         }
         if(!$PulseLoss){Write-Host 'ACTION_AUDIO verified 9 accepted actions, 9 cooldown refusals, 9 owner cues and 9 observer cues'}

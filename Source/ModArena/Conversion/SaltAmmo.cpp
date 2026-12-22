@@ -137,6 +137,70 @@ bool FSaltAmmoTest::RunTest(const FString&)
     return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSaltReloadClockTest,"ModArena.Salt.ReloadClock",
+    EAutomationTestFlags::ClientContext|EAutomationTestFlags::EditorContext|EAutomationTestFlags::EngineFilter)
+
+bool FSaltReloadClockTest::RunTest(const FString&)
+{
+    FSaltAmmo Gun;
+    Gun.Equip(SaltShop::Fold);
+    Gun.Loaded=6;
+    if(!TestTrue(TEXT("Start first insert"),Gun.StartReload(50.))) return false;
+    const double Deadline=Gun.ReloadEnd;
+    Gun.ObserveReload(10.,48.5);
+    Gun.ObserveReload(10.29,48.79);
+    TestTrue(TEXT("Cold client reaches visible insert"),FMath::IsNearlyEqual(Gun.Progress(48.79),.5f,.001f));
+    TestTrue(TEXT("Newer server clock takes precedence"),Gun.Progress(50.45)>.75f);
+    Gun.ObserveReload(11.,49.5);
+    TestTrue(TEXT("Visual completion grants no rounds"),Gun.Progress(49.5)==1.f && !Gun.Advance(50.57) &&
+        Gun.ReloadEnd==Deadline && Gun.Loaded==6 && Gun.Reserve==32);
+    TestTrue(TEXT("Next shell starts at original deadline"),Gun.Advance(Deadline) &&
+        Gun.Loaded==7 && Gun.Reserve==31 && Gun.Progress(Deadline)==0.f);
+    Gun.ObserveReload(11.1,Deadline+.29);
+    TestTrue(TEXT("Late observer joins in progress"),FMath::IsNearlyEqual(Gun.Progress(Deadline+.29),.5f,.001f));
+    Gun.Cancel();
+    TestTrue(TEXT("Interrupt clears visual progress"),Gun.Progress(100.)==0.f);
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSaltReloadMatrixTest,"ModArena.Salt.ReloadMatrix",
+    EAutomationTestFlags::ClientContext|EAutomationTestFlags::EditorContext|EAutomationTestFlags::EngineFilter)
+
+bool FSaltReloadMatrixTest::RunTest(const FString&)
+{
+    constexpr int32 Capacities[]={12,30,5,30,20,8,24,0,12};
+    constexpr int32 Reserves[]={36,90,20,90,60,32,72,0,36};
+    constexpr int32 Times[]={1600,2350,3000,2000,2400,580,2100,0,1800};
+    static_assert(UE_ARRAY_COUNT(Capacities)==UE_ARRAY_COUNT(SaltAmmo::Rules));
+    for(int32 Index=0;Index<int32(UE_ARRAY_COUNT(Capacities));++Index){
+        FSaltAmmo Gun;
+        Gun.Equip(Index);
+        TestEqual(TEXT("Capacity"),Gun.Loaded,Capacities[Index]);
+        TestEqual(TEXT("Reserve"),Gun.Reserve,Reserves[Index]);
+        if(Index==SaltShop::Knot){
+            TestTrue(TEXT("Contact kit never reloads"),Gun.Spend(1.) && !Gun.StartReload(1.) && !Gun.Advance(10.));
+            continue;
+        }
+        for(int32 Missing=1;Missing<=Capacities[Index];++Missing){
+            Gun.Equip(Index);
+            Gun.Loaded-=Missing;
+            Gun.Reserve=FMath::Min(Gun.Reserve,3);
+            const int32 Before=Gun.Loaded;
+            const double Delay=Times[Index]*.001;
+            if(!TestTrue(TEXT("Start reload"),Gun.StartReload(10.))) return false;
+            TestTrue(TEXT("Deadline"),FMath::IsNearlyEqual(Gun.ReloadEnd,10.+Delay,1.e-6));
+            TestFalse(TEXT("No early rounds"),Gun.Advance(10.+Delay-.001));
+            Gun.Cancel();
+            TestTrue(TEXT("Cancel preserves ammo"),Gun.Loaded==Before && Gun.Reserve==3 && !Gun.Reloading());
+            TestTrue(TEXT("Fresh deadline after interrupt"),Gun.StartReload(20.) && !Gun.Advance(20.+Delay-.001));
+            TestTrue(TEXT("Delayed completion"),Gun.Advance(20.+Delay*Missing+.001));
+            TestTrue(TEXT("Partial reserve is conserved"),!Gun.Reloading() &&
+                Gun.Loaded==Before+FMath::Min(3,Missing) && Gun.Loaded+Gun.Reserve==Before+3);
+        }
+    }
+    return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSaltAmmoAuthorityTest,"ModArena.Salt.AmmoAuthority",
     EAutomationTestFlags::ClientContext|EAutomationTestFlags::EngineFilter)
 

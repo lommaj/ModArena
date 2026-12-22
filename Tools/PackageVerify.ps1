@@ -104,7 +104,10 @@ foreach($layout in 'PumpHouse','Spillway','Foundry'){
             if($layout -eq 'Spillway'){$checks+='MAPCHECK Spillway total=156 failed=0'}
         }
         if(Select-String 'ARENA sounds unique' "$job\Project\Source\ModArena\ArenaMode.cpp" -Quiet){
-            $checks+=@('ARENA overlapping feedback passed','ARENA sounds unique=7')
+            # Older packages explicitly checked seven cues. The expanded set includes four more.
+            $legacy=Select-String -SimpleMatch 'AudioSignatures.Num()!=7' "$job\Project\Source\ModArena\ArenaMode.cpp" -Quiet
+            $cueCount=if($legacy){7}else{11}
+            $checks+=@('ARENA overlapping feedback passed',"ARENA sounds unique=$cueCount")
         }
         if(Select-String 'ARENA immediate miss cleared marker' "$job\Project\Source\ModArena\ArenaMode.cpp" -Quiet){
             $checks+='ARENA immediate miss cleared marker'

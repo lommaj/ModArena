@@ -55,6 +55,12 @@ The Reviewed server ran as user 19001. Offline checks mounted nine verified file
 
 Both seats voted for each match. A different player won the rematch. The server validated the four packages in all three lobbies. All six logins carried the same final fingerprint and three ordered parent fingerprints. After leaving, one player reactivated Foundry and started a solo Pump House game. The original community files remained intact. See `Saved/ShippingRoom/20261216-162727-35704` and [packaged results](../ShippingMatrix.md#reviewed). These are isolated installer fixtures. Successful live GitHub installation of a public recipe remains open.
 
+## Published Drift check
+
+Run `./Tools/TestCommunity.ps1 -LiveGitHub` after building the editor. This opt-in check uses an isolated user directory and three public GitHub requests. It exercises a missing file, a successful response with invalid profile content, and [Drift from v1.4.0](https://github.com/lommaj/ModArena/blob/v1.4.0/Mods/Fixtures/Drift.profile.json). It checks the downloaded fixture against the local reference with line endings normalized. The game must still wait for separate approval before installing anything.
+
+The six launches verify import, restart, a simulated local upgrade, rollback, removal from Mods and a clean return to Foundry. Inspect the per-launch logs under `Saved/CommunityProof` if a check fails. The default command uses offline fixtures. Neither run modifies the player's installed profiles.
+
 ## Offline checks
 
 * `powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File .\Tools\TestCommunityHost.ps1` exercises the menu, cancellation, load order, upgrades, rollback, stale reviews and isolated staging using synthetic receipt fields. API 4 checks include strict numeric syntax, matching art and resource rows, sparse selections, old release refusal, the displayed values, and changes made between review and staging.

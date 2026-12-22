@@ -4,6 +4,7 @@ param(
     [string]$EngineRoot="$HOME\Epic Games\UE_5.9",
     [ValidateRange(0,65535)][int]$Port=0,
     [ValidateRange(45,420)][int]$TimeoutSeconds=115,
+    [switch]$Jitter,
     [ValidateSet('Sunlock','Cableworks')][string[]]$Maps=@('Sunlock','Cableworks')
 )
 $ErrorActionPreference='Stop'
@@ -29,6 +30,7 @@ function Start-RelayPeer([string]$Role){
     }else{
         $options=@("127.0.0.1:$Port",'-game')
     }
+    if($Jitter){$options+=@('-RelayRolesJitter','-PktLag=60','-PktLagVariance=15')}
     foreach($option in @($uproject)+$options+@(
         '-RelayRolesProof','-NoMessaging','-DisablePlugins=ModelContextProtocol',
         '-ini:EditorPerProjectUserSettings:[/Script/ModelContextProtocol.ModelContextProtocolSettings]:bAutoStartServer=False',
@@ -76,6 +78,10 @@ function Confirm-RelayRoles {
     $roles=@()
     $checks=foreach($name in $owned.Keys){
         $log=Read-RelayPeer $name
+        if($log.Contains('LogNet: PktLag set to 60') -ne [bool]$Jitter -or
+           $log.Contains('LogNet: PktLagVariance set to 15') -ne [bool]$Jitter){
+            throw "Unexpected Relay network settings on $name"
+        }
         $finish=[regex]::Matches($log,"RELAY_ROLES passed peer=(server|red|blue) map=$Map red=(\d+) blue=(\d+)")
         if($finish.Count -ne 1){throw "Missing or repeated final report for $name"}
         $fields=$finish[0].Groups
@@ -134,7 +140,7 @@ function Confirm-RelayRoles {
     }
     if((Get-FileHash -LiteralPath "$project\Binaries\Win64\UnrealEditor-ModArena.dll").Hash -ne $hash){throw 'Editor changed during proof'}
     [ordered]@{sha256=$hash;map=$Map;session=$streams[0].BaseName;port=$Port;red=$red;blue=$blue
-        peers=$checks;changes=$changes;flags=$flags} | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath "$run\Report.json"
+        jitter=[bool]$Jitter;peers=$checks;changes=$changes;flags=$flags} | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath "$run\Report.json"
     "PASS $Map. Both clients verified 14 stages, all six roles, private and public models, Kite tap and hold, four refusals and recovery."
 }
 

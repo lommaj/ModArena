@@ -15,6 +15,17 @@ static FSocket* RecvSocket = nullptr;
 static double LastBroadcastTime = -10.0;
 static TArray<FArenaLanRoom> Discovered;
 
+// A room bound to localhost cannot accept LAN guests. Do not send its
+// name or settings to the network, or open a LAN listener on LocalSession.
+static bool LocalOnly(const TCHAR* Command)
+{
+    FString Host;
+    return FParse::Param(Command,TEXT("LocalSession")) ||
+           FParse::Param(Command,TEXT("ArenaTest")) ||
+           (FParse::Value(Command,TEXT("MULTIHOME="),Host) &&
+            (Host.StartsWith(TEXT("127.")) || Host==TEXT("::1")));
+}
+
 FString SanitizeChat(const FString& Raw)
 {
     FString Out;
@@ -103,7 +114,7 @@ FString LocalInviteAddress(int32 GamePort)
 
 void BroadcastHost(const FString& HostName, const FString& Map, const FString& Mode, int32 GamePort, int32 Players, int32 MaxPlayers, double NowSeconds)
 {
-    if (FParse::Param(FCommandLine::Get(), TEXT("ArenaTest")) || NowSeconds - LastBroadcastTime < 1.5) return;
+    if (LocalOnly(FCommandLine::Get()) || NowSeconds - LastBroadcastTime < 1.5) return;
     LastBroadcastTime = NowSeconds;
 
     ISocketSubsystem* Sub = ISocketSubsystem::Get(PLATFORM_SOCKETSUBSYSTEM);
@@ -134,7 +145,7 @@ void BroadcastHost(const FString& HostName, const FString& Map, const FString& M
 
 void PollRooms(double NowSeconds, TArray<FArenaLanRoom>& OutRooms)
 {
-    if (!FParse::Param(FCommandLine::Get(), TEXT("ArenaTest")))
+    if (!LocalOnly(FCommandLine::Get()))
     {
         if (ISocketSubsystem* Sub = ISocketSubsystem::Get(PLATFORM_SOCKETSUBSYSTEM))
         {
@@ -202,6 +213,10 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FArenaChatAndLanTest, "ModArena.Net.ChatAndLanD
 
 bool FArenaChatAndLanTest::RunTest(const FString&)
 {
+    TestTrue(TEXT("Local session skips all LAN discovery"), ArenaLanDiscovery::LocalOnly(TEXT("-LocalSession")));
+    TestTrue(TEXT("Loopback host skips LAN discovery"), ArenaLanDiscovery::LocalOnly(TEXT("-MULTIHOME=127.0.0.1 -port=17866")));
+    TestTrue(TEXT("Offline tests skip LAN discovery"), ArenaLanDiscovery::LocalOnly(TEXT("-ArenaTest")));
+    TestFalse(TEXT("Separate LAN client still supports discovery"), ArenaLanDiscovery::LocalOnly(TEXT("-PrivateClient")));
     // 1. Chat sanitization strips control chars, converts newlines to spaces, trims, and caps at 120 chars.
     TestEqual(TEXT("Sanitize trims and strips newlines"),
         ArenaLanDiscovery::SanitizeChat(TEXT("  GG\n\twell\x07 played!  ")), FString(TEXT("GG  well played!")));

@@ -75,6 +75,9 @@ bool FSaltHitProfileTest::RunTest(const FString&)
     }
     Target->SetActorRotation(FRotator::ZeroRotator);
     TestEqual(TEXT("Knot rear strike"),Fire(SaltShop::Knot,0),110);
+    TestEqual(TEXT("Knot cannot hit at range"),Fire(SaltShop::Knot,0,0,300),0);
+    TestEqual(TEXT("Knot impact pose"),SaltShop::BladeThrust(.07),1.f);
+    TestEqual(TEXT("Knot recovered before repeat"),SaltShop::BladeThrust(.24),0.f);
     TestEqual(TEXT("Wave armor after critical"),Fire(Wave,74,25),83);
     TestEqual(TEXT("SaltPrism armor after critical"),Fire(SaltPrism,74,25),90);
     Target->Scorecard()->Team=0;
@@ -90,6 +93,12 @@ bool FSaltHitProfileTest::RunTest(const FString&)
     TestEqual(TEXT("Wave through 100 cm"),Fire(Wave,74,0,400),59);
     TestEqual(TEXT("Reach through 100 cm"),Fire(SaltShop::Reach,74,0,400),56);
     TestEqual(TEXT("SaltPrism through 100 cm"),Fire(SaltPrism,74,0,400),72);
+    // Same target as the successful rear strike, with a thin penetrable panel
+    // between the two players and penetration still enabled.
+    auto* Barrier=Board->Panel(Start+FVector(80,0,0),FVector(8,200,200),FLinearColor::Gray,0,true);
+    if(!TestNotNull(TEXT("Melee cover"),Barrier)) return false;
+    Barrier->ComponentTags.Add(SaltBallistics::CoverTag);
+    TestEqual(TEXT("Knot cannot hit through cover"),Fire(SaltShop::Knot,0),0);
     return true;
 }
 #endif

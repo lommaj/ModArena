@@ -90,6 +90,53 @@ Use `./Tools/TestPerformance.ps1 -PackageRoot <job> -MeasureRaster -BenchmarkQue
 
 The raster check measures the actual post-opaque viewport before upscaling and samples the HUD canvas during drawing. It requires stable scene and HUD dimensions, checks sample coverage against the trace length and rejects incomplete camera movement or an unexpected turn. The runner follows a timed continuous pan with scripted movement, a live HUD and no opponents. This test does not write screenshots during the run. Preserve the original survey mode for visual comparisons. The hardware report records CPU thread times, GPU times, the application working set, texture demand and warm and cold frame intervals.
 
+## Patch comparison
+
+Run the same Development build configuration on the same PC, with other games, captures and builds stopped. Record the package hash and the exact revision for both runs. Keep the renderer, driver, power settings and background load consistent. Use a separate output directory for each run.
+
+```powershell
+foreach ($job in $baselinePackage, $candidatePackage) {
+    ./Tools/TestPerformance.ps1 -PackageRoot $job -Scene PumpHouse,Spillway -Preset Quality,Competitive -Width 1440 -Height 810 -MeasureRaster -Repeats 3
+}
+$rows = ./Tools/ComparePatchPerformance.ps1 -Baseline $baselineRun -Candidate $candidateRun
+$rows | Export-Csv ./Saved/PatchComparison.csv
+$rows | Where-Object Investigate
+```
+
+Pass the two printed results directories as `$baselineRun` and `$candidateRun`. Keep cold and warm results separate. For each map and preset, compare the median of three runs for frame p95 and p99, game thread, render thread and GPU p95, resident memory and required streaming memory. A rise above 10% in any median requires investigation before release. Check the three raw values, shader and streaming warnings and the same route on a repeat run. Keep the first result in the report even when a repeat clears it. The route benchmark does not measure a crowded multiplayer fight.
+
+### 1.4.1 investigation on December 22
+
+Measured the 1.4.0-era Development build (`588B19EE04E4`) and 1.4.1 Development candidate (`7F02C1DF9D58`) at 1440 × 810, 100% scale on the same RTX 3090 with seed 7919. The reference predates the final launch and test-script changes. These are comparable Development executables. They are separate from the public Shipping binaries. The old Spillway run required a diagnostic exception for the known instanced-rock fallback. The candidate passed the normal material checks.
+
+| Warm p95 in ms | Reference | Candidate | Change |
+| --- | ---: | ---: | ---: |
+| Pump House Quality | 6.803 | 6.938 | +1.98% |
+| Pump House Competitive | 5.944 | 5.970 | +0.44% |
+| Spillway Quality | 6.928 | 7.010 | +1.18% |
+| Spillway Competitive | 5.430 | 5.534 | +1.92% |
+
+Two of 56 medians triggered investigation. Both were cold Pump House Quality readings. Frame p99 rose from 9.004 to 10.310 ms (+14.50%) and render-thread p95 rose from 7.237 to 8.145 ms (+12.55%). Of the 19 candidate frames over 9 ms in those first 1.5 seconds, 16 occurred in the first 0.2 seconds. The number of GPU samples over 8 ms stayed at eight across the three passes on each build.
+
+Repeated that route with three fresh launches per build in reverse order. The candidate measured 8.661 ms against 9.799 ms for frame p99 and 7.062 ms against 7.452 ms for render p95. All 14 repeat medians were within budget. The initial spikes were transient in this test. Recheck on the final build. The diagnostic does not identify a root cause or establish a performance gain.
+
+### Final 1.4.1 comparison
+
+Development client `921DEC3FAFF8` completed 12 fresh launches against the recorded `588B19EE04E4` reference on the same PC at 1440 × 810. The same camera course, seed 7919, 100% scale and 1.5-second cold phase were used. The reference has the Spillway material exception described above. Both runs used the RTX 3090. Each row reports the median of three launches. Timings are in milliseconds and memory in MiB.
+
+| Scene and preset | Phase | Frame p95 | Frame p99 | Game p95 | Render p95 | GPU p95 | Resident | Streaming required |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Pump House Quality | Cold | 7.159 | 9.066 | 1.904 | 7.253 | 6.093 | 2020 | 38 |
+| Pump House Quality | Warm | 6.872 | 7.163 | 1.659 | 6.872 | 6.330 | 1736 | 38 |
+| Pump House Competitive | Cold | 5.840 | 10.864 | 1.679 | 5.931 | 5.179 | 2057 | 38 |
+| Pump House Competitive | Warm | 5.952 | 6.224 | 1.651 | 5.950 | 5.509 | 1751 | 38 |
+| Spillway Quality | Cold | 7.665 | 12.383 | 1.843 | 8.210 | 7.253 | 2069 | 48 |
+| Spillway Quality | Warm | 6.837 | 7.421 | 1.758 | 6.839 | 6.417 | 1803 | 49 |
+| Spillway Competitive | Cold | 5.853 | 8.024 | 1.552 | 5.986 | 5.292 | 2054 | 48 |
+| Spillway Competitive | Warm | 5.505 | 5.956 | 1.318 | 5.503 | 5.081 | 1736 | 49 |
+
+None of 56 medians exceeded the agreed 10% investigation threshold. The largest increase was Pump House Competitive cold p99, from 10.074 to 10.864 ms (+7.84%). Warm frame p95 changed by +1.01%, +0.13%, −1.31% and +1.38% in the scene order above. The earlier cold Pump House Quality flags did not recur. The threshold applies to medians and does not exclude individual frame spikes.
+
 ## Optional performance budgets
 
 No frame-time or memory limits are agreed. The usual command only measures. To compare a report with agreed limits, use `./Tools/TestPerformanceBudget.ps1 -Report <folder> -Budget <file.json>` or pass `-Budget` to the benchmark. Keep separate budget files for each resolution and render scale. The comparator reads the active adapter from the Unreal log and checks that the test settings match the specified configuration. A limit applies to every repetition of its scene, preset and phase. A missing measurement, mismatched environment or value above the maximum fails the command. The benchmark data remains available.

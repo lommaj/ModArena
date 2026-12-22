@@ -12,6 +12,7 @@
 #include "EngineUtils.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Net/UnrealNetwork.h"
+#include "Misc/ScopeExit.h"
 
 namespace SaltThrows
 {
@@ -71,6 +72,10 @@ void ASaltRunner::ClientGrenadeFlash_Implementation(float Strength,int32 Phase)
     const bool Dim=bReduced || bStableView || EffectsPreset==0;
     PC->PlayerCameraManager->StartCameraFade(Strength*.95f,0.f,Strength*1.6f,
         Dim?FLinearColor(.12f,.12f,.12f):FLinearColor(.66f,.69f,.72f),false,false);
+#if !UE_BUILD_SHIPPING
+    if(FParse::Param(FCommandLine::Get(),TEXT("SaltThrowProof")))
+        UE_LOG(LogTemp,Display,TEXT("SALT flash received strength=%.6f"),Strength);
+#endif
 }
 
 ASaltGrenade::ASaltGrenade()
@@ -183,8 +188,17 @@ void ASaltGrenade::ApplyPayload()
         if(Range>1150.) continue;
         const bool Blocked=GetWorld()->LineTraceTestByChannel(At,Point,ECC_Visibility,Query);
 #if !UE_BUILD_SHIPPING
-        if(FParse::Param(FCommandLine::Get(),TEXT("SaltThrowProof")))
+        const bool Proving=FParse::Param(FCommandLine::Get(),TEXT("SaltThrowProof"));
+        const int32 Before=Target->Health+Target->Armor;
+        const double Blind=Target->BlindedUntil;
+        const double Facing=FVector::DotProduct(Target->GetControlRotation().Vector(),(At-Point).GetSafeNormal());
+        if(Proving)
             UE_LOG(LogTemp,Display,TEXT("SALT visibility kind=%d blocked=%d range=%.2f"),int32(Payload),int32(Blocked),Range);
+        ON_SCOPE_EXIT {
+            if(Proving) UE_LOG(LogTemp,Display,TEXT("SALT outcome kind=%d blocked=%d range=%.6f facing=%.6f damage=%d blind=%.6f"),
+                int32(Payload),int32(Blocked),Range,Facing,Before-Target->Health-Target->Armor,
+                Target->BlindedUntil>Blind?Target->BlindedUntil-GetWorld()->GetTimeSeconds():0.);
+        };
 #endif
         if(Blocked) continue;
         if(Payload==SaltThrows::HE)
@@ -333,12 +347,13 @@ void ASaltGrenade::Present(AArenaState* State,float Dt)
             if(Age<.4)
                 Gear->PlayExplosion(At,Smoke?.54f:Flash?.68f:1.f,Flash?ArenaTimbre::EBlast::Eclipse:
                     Smoke?ArenaTimbre::EBlast::Standard:ArenaTimbre::EBlast::Comet);
-            if(!Dim && !Smoke)
-                Gear->EmitShockwave(At,Flash?FLinearColor(.7f,.85f,1.f):FLinearColor(1.f,.41f,.07f),Flash?94.f:165.f,.24f,false);
+            if(!Dim && !Smoke && !Flash && Age<.12) Gear->EmitGrenadeDebris(At);
         }
         auto* Mesh=LoadObject<UStaticMesh>(nullptr,TEXT("/Engine/BasicShapes/Plane.Plane"));
-        auto* Base=LoadObject<UMaterialInterface>(nullptr,Smoke?TEXT("/Game/Effects/VFX/M_ProjectileVapor.M_ProjectileVapor"):
-            Flash?TEXT("/Game/Effects/VFX/M_IonBloom.M_IonBloom"):TEXT("/Game/Effects/VFX/M_FireBloom.M_FireBloom"));
+        // The ion shader contains a radial rim of its own. Use soft vapor
+        // for the short white flash, independent of the gameplay blind.
+        auto* Base=LoadObject<UMaterialInterface>(nullptr,(Smoke || Flash)?
+            TEXT("/Game/Effects/VFX/M_ProjectileVapor.M_ProjectileVapor"):TEXT("/Game/Effects/VFX/M_FireBloom.M_FireBloom"));
         if(!Mesh || !Base) return;
         const int32 Count=Smoke?12:Flash || Dim?1:4;
         for(int32 I=0;I<Count;++I)
@@ -350,6 +365,11 @@ void ASaltGrenade::Present(AArenaState* State,float Dt)
             {
                 Material->SetVectorParameterValue(TEXT("Tint"),FLinearColor(.32f,.34f,.36f));
                 Material->SetScalarParameterValue(TEXT("Glow"),.78f);
+            }
+            else if(Flash)
+            {
+                Material->SetVectorParameterValue(TEXT("Tint"),FLinearColor(.92f,.96f,1.f));
+                Material->SetScalarParameterValue(TEXT("Glow"),Dim?1.2f:9.f);
             }
             else Material->SetScalarParameterValue(TEXT("Gain"),Dim?.3f:1.f);
             Face->SetMaterial(0,Material);
@@ -385,6 +405,7 @@ void ASaltGrenade::Present(AArenaState* State,float Dt)
             Pos+=FVector(33.*FMath::Cos(Angle),33.*FMath::Sin(Angle),I*12.)*Scale;
             Size*=.7f;
         }
+        if(Flash) Material->SetScalarParameterValue(TEXT("OpacityScale"),(Dim?.55:2.4)*FMath::Square(1.-T));
         Material->SetScalarParameterValue(TEXT("Age"),Smoke?.08+.54*T:T);
         const FVector Axis=Smoke?(Eye-Pos).GetSafeNormal():Toward;
         Face->SetWorldTransform(FTransform(FRotationMatrix::MakeFromZ(Axis).ToQuat()*FQuat(FVector::UpVector,Angle),Pos,FVector(Size)));

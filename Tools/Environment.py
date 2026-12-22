@@ -73,6 +73,8 @@ def build_material():
     existing=asset.does_asset_exist(name)
     mat=asset.load_asset(name) if existing else tools.create_asset('M_Scan',path,u.Material,u.MaterialFactoryNew())
     mat.set_editor_property('used_with_nanite',True)
+    # Cook the instanced permutation for Spillway's rock material.
+    mat.set_editor_property('used_with_instanced_static_meshes',True)
     mat.set_editor_property('tangent_space_normal',False)
     def node(t,x,y,**props):
         n=lib.create_material_expression(mat,t,x,y)

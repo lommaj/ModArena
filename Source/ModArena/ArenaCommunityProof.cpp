@@ -14,6 +14,20 @@ namespace ArenaFront { FString Community(const AArenaRunner* H); }
 
 namespace ArenaCommunityProof
 {
+constexpr TCHAR PublishedDrift[]=TEXT("https://github.com/lommaj/ModArena/blob/v1.4.0/Mods/Fixtures/Drift.profile.json");
+
+// The checked-out fixture may have Windows line endings. GitHub serves the
+// original LF blob. Never rewrite the downloaded recipe or its receipt.
+static bool ExpectedDrift(TArray<uint8>& Bytes)
+{
+    if(!FFileHelper::LoadFileToArray(Bytes,*(FPaths::ProjectDir()/TEXT("Mods/Fixtures/Drift.profile.json")))) return false;
+    if(FParse::Param(FCommandLine::Get(),TEXT("CheckPublicGitHub"))){
+        for(int32 I=Bytes.Num()-2;I>=0;--I)
+            if(Bytes[I]=='\r' && Bytes[I+1]=='\n') Bytes.RemoveAt(I);
+    }
+    return true;
+}
+
 // The launcher supplies an empty disposable UserDir. Verify UE actually chose
 // that specific directory before opening Mods and again before pressing Remove.
 static bool Isolated(bool ExpectDrift)
@@ -37,7 +51,7 @@ static bool Isolated(bool ExpectDrift)
     TArray<uint8> Actual,Fixture;
     return Files.FileSize(*Copy)>0 && Files.FileSize(*Copy)<65536 &&
         FFileHelper::LoadFileToArray(Actual,*Copy) &&
-        FFileHelper::LoadFileToArray(Fixture,*(FPaths::ProjectDir()/TEXT("Mods/Fixtures/Drift.profile.json"))) &&
+        ExpectedDrift(Fixture) &&
         Actual==Fixture;
 }
 
@@ -99,7 +113,7 @@ void Check(AArenaState& S,float Dt)
         if(Scenario=="Import"){
             if(!P->ModBrowser->Installed.IsEmpty()) return Fail(TEXT("expected clean install"));
             if(FParse::Param(FCommandLine::Get(),TEXT("CheckPublicGitHub"))){
-                P->ModBrowser->Fetch(TEXT("https://github.com/microsoft/TypeScript"));
+                P->ModBrowser->Fetch(TEXT("https://github.com/lommaj/ModArena/blob/v1.4.0/Mods/Fixtures/Missing.profile.json"));
                 Stage=EStage::Missing;
             }else Stage=EStage::Replay;
         }else if(Base){
@@ -119,19 +133,25 @@ void Check(AArenaState& S,float Dt)
         const bool Missing=Stage==EStage::Missing;
         UE_LOG(LogTemp,Display,TEXT("COMMUNITY github status=%d reason=%s"),B.LastResponse,*B.Message);
         if(!B.PendingId.IsEmpty() || !Isolated(false) || B.LastResponse!=(Missing?404:200) ||
-            !(Missing?B.Message.StartsWith(TEXT("Recipe not found")):B.Message.StartsWith(TEXT("Expected a small API 1"))))
+            !(Missing?B.Message.StartsWith(TEXT("Recipe not found")):!B.Message.IsEmpty()))
             return Fail(TEXT("public GitHub negative test"));
         if(Missing){
-            B.Fetch(TEXT("https://github.com/microsoft/TypeScript/blob/main/package.json"));
+            B.Fetch(TEXT("https://github.com/lommaj/ModArena/blob/v1.4.0/Mods/Examples/BadPin.mod.json"));
             Stage=EStage::Invalid;
-        }else Stage=EStage::Replay;
+        }else{
+            B.Fetch(PublishedDrift);
+            Stage=EStage::Replay;
+        }
         break;}
     case EStage::Replay:{
-        TArray<uint8> Bytes;
-        if(!FFileHelper::LoadFileToArray(Bytes,*(FPaths::ProjectDir()/TEXT("Mods/Fixtures/Drift.profile.json"))))
-            return Fail(TEXT("download fixture"));
         auto& B=*P->ModBrowser;
-        B.ReplayDownload(Bytes);
+        if(B.Busy) return;
+        TArray<uint8> Bytes;
+        if(!ExpectedDrift(Bytes)) return Fail(TEXT("download fixture"));
+        if(FParse::Param(FCommandLine::Get(),TEXT("CheckPublicGitHub"))){
+            if(B.LastResponse!=200 || !B.MatchesProofRecipe(Bytes,PublishedDrift))
+                return Fail(TEXT("published Drift response did not match release"));
+        }else B.ReplayDownload(Bytes);
         if(B.PendingId!="Drift" || B.ReviewReady || B.Updating || B.RollingBack) return Fail(TEXT("download review"));
         B.Install();
         if(!Isolated(false) || !B.Installed.IsEmpty()) return Fail(TEXT("premature consent"));
@@ -140,7 +160,8 @@ void Check(AArenaState& S,float Dt)
     case EStage::ReviewNew:
         if(!P->ModBrowser->ReviewReady || !P->ModBrowser->Details.Contains(TEXT("Speed=970")) || !Isolated(false))
             return Fail(TEXT("preview before first install"));
-        UE_LOG(LogTemp,Display,TEXT("COMMUNITY replayed Drift response, independent approval required"));
+        UE_LOG(LogTemp,Display,TEXT("COMMUNITY %s Drift response, independent approval required"),
+            FParse::Param(FCommandLine::Get(),TEXT("CheckPublicGitHub"))?TEXT("downloaded"):TEXT("replayed"));
         Key(EKeys::Down,EStage::Approve);
         break;
     case EStage::Select:

@@ -80,6 +80,19 @@ bool FArenaVariantCombatTest::RunTest(const FString&)
                 State->Flags[0].Carrier==-1 && State->Flags[0].ReturnAt==State->Elapsed+15);
             TestEqual(TEXT("Freezing cannot score a capture"),State->TeamScores,FIntPoint::ZeroValue);
         }
+        if(Freeze){
+            TestTrue(Name+TEXT(" weapon contact confirms"),Shooter->Cue==1 && Shooter->Confirm>0);
+            // All in-range opponents are frozen. Shooting again should not
+            // refresh a hit, award a frag or break an ice block.
+            Mode->Pulse(Shooter,false);
+            TestTrue(Name+TEXT(" no confirmation on ice"),Shooter->Cue==8 && Shooter->Confirm==0 &&
+                Shooter->HitMarkerTime==0 && Victim->Frozen && !Victim->IceBroken);
+            // Exercise only the state transition to catch duplicate cues.
+            // A new confirmation belongs to the weapon contact above.
+            Mode->HurtPlayer(Far,100,Shooter);
+            TestTrue(Name+TEXT(" freeze transition adds no second hit"),Far->Frozen &&
+                Shooter->Cue==8 && Shooter->Confirm==0 && Shooter->Scorecard()->Frags==0);
+        }
     }
     return true;
 }

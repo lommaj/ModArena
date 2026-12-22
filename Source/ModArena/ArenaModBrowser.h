@@ -53,6 +53,12 @@ struct MODARENA_API FModBrowser : public TSharedFromThis<FModBrowser>
     void StageTestRecipe(const FString& Text){ Stage(Text,TEXT("https://github.com/example/rules")); }
     bool ReplayCatalogUpdate();
     void ReplayDownload(const TArray<uint8>& Bytes);
+    bool MatchesProofRecipe(const TArray<uint8>& Bytes,const FString& Origin) const
+    {
+        const FTCHARToUTF8 Encoded(*PendingRecipe);
+        return Source.Equals(Origin,ESearchCase::CaseSensitive) && Encoded.Length()==Bytes.Num() &&
+            Bytes.Num()>0 && FMemory::Memcmp(Encoded.Get(),Bytes.GetData(),Bytes.Num())==0;
+    }
     int32 LastResponse=0;
 #endif
     // Use the unprefixed community ID. Resolve returns the optional peer pin

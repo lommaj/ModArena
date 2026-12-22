@@ -8,9 +8,21 @@ param(
     [switch]$DropCountdown,
     [ValidateRange(1024,65535)][int]$Port=17866,
     [ValidateRange(30,180)][int]$TimeoutSeconds=85,
-    [switch]$Motion
+    [switch]$Motion,
+    [ValidateSet('default','arena','circuit','salt','relay','freeze')][string]$MotionPack='default'
 )
 $ErrorActionPreference='Stop'
+if($MotionPack -ne 'default'){$Motion=$true}
+if($Motion){
+    $game,$arena,$mode,$weapon,$models=switch($MotionPack){
+        'arena'   {'ArenaMode','Foundry','TDM','pulse',@('SK_Q3_Ranger','SK_Q3_Visor')}
+        'circuit' {'CircuitMode','Foundry','TDM','duet',@('SK_UT_Commando','SK_UT_Xan')}
+        'salt'    {'SaltRunMode','Saltworks','SALTRUN','wave',@('SK_CS_T','SK_CS_CT')}
+        'relay'   {'RelayMode','Sunlock','CTF','anchor',@('SK_Q3F_Trooper')}
+        'freeze'  {'ArenaMode','Foundry','FREEZE','rime',@('SK_Variant_Cryo')}
+        default   {'ArenaMode','Foundry','DM','pulse',@('SK_Q3_Ranger','SK_Q3_Visor')}
+    }
+}
 if($Identity -or $DropCountdown){$ReplaceGuest=$true}
 if($Motion -and ($ReplaceGuest -or $PackageRoot)){throw 'Use -Motion with an ordinary editor pair only'}
 $root=Split-Path -Parent $PSScriptRoot
@@ -32,7 +44,7 @@ try{
         $dir=(New-Item -ItemType Directory -Path "$report\$role").FullName
         $log=Join-Path $dir 'Game.log'
         $url=if($role -eq 'Listen'){
-            if($Motion){'/Engine/Maps/Entry?game=/Script/ModArena.ArenaMode?Arena=Foundry?Mode=DM?Profile=Foundry?BotSlots=0?Front=Room?listen'}
+            if($Motion){"/Engine/Maps/Entry?game=/Script/ModArena.$($game)?Arena=$($arena)?Mode=$($mode)?Profile=Foundry?BotSlots=0?Front=Room?listen"}
             else{'/Engine/Maps/Entry?game=/Script/ModArena.ArenaMode?Arena=PumpHouse?Mode=DM?Profile=Foundry?Front=Room?listen'}
         }else{"127.0.0.1:$Port"}
         if($Identity){
@@ -131,22 +143,29 @@ try{
     if($ids[0] -eq $ids[1]){throw 'Expected two distinct player IDs'}
     if($Motion){
         $clips='MM_Idle','MF_Unarmed_Jog_Fwd','MF_Unarmed_Jog_Right','MM_Idle'
+        $observed=@()
         foreach($i in 0,1){
             $role=('Listen','Guest')[$i]
             $text=Get-Content -LiteralPath "$report\$role\Game.log" -Raw
-            $events=[regex]::Matches($text,'ROOMPROOF motion host=(\d) peer=(\d+) phase=(\d) clip=(\w+)')
+            $events=[regex]::Matches($text,'ROOMPROOF motion host=(\d) peer=(\d+) phase=(\d) clip=(\w+).*?mesh=(\w+).*?weapon=(\w+)')
             if($events.Count -ne 4 -or $text -match 'ROOK skipped|LogTemp: Error:|ROOMPROOF motion failed'){
                 throw "Expected four clean remote animation observations in $report\$role\Game.log"
             }
+            $peerMesh=$events[0].Groups[5].Value
+            $observed+=$peerMesh
             foreach($phase in 0..3){
                 $g=$events[$phase].Groups
                 if($g[1].Value -ne (1-$i) -or $g[2].Value -ne $ids[1-$i] -or
+                   $g[5].Value -cne $peerMesh -or $peerMesh -cnotin $models -or $g[6].Value -cne $weapon -or
                    $g[3].Value -ne $phase -or $g[4].Value -cne $clips[$phase]){
                     throw "Unexpected motion in $role at step $phase. $($events[$phase].Value)"
                 }
             }
         }
-        Write-Output 'PASS host and guest each saw remote roster animation advance through idle, jog forward, strafe right and stop'
+        if($MotionPack -ne 'default' -and (Compare-Object $models ($observed | Sort-Object -Unique))){
+            throw "Incomplete roster coverage for $MotionPack. Observed $observed"
+        }
+        Write-Output "PASS host and guest each saw remote roster animation advance through idle, jog forward, strafe right and stop ($observed with $weapon)"
     }
     if($ReplaceGuest){
         $events=Get-Content -LiteralPath $stream.FullName|ForEach-Object {ConvertFrom-Json -InputObject $_}

@@ -256,10 +256,12 @@ void AArenaRunner::Feedback_Implementation(uint8 Kind)
     if(Kind==2){ DamageCue=.55f; AddCameraShake(.42f); }
     else if(Kind==7) SupplyCue=.8f;
     else if(Kind==3){ FragCue=.85f; CueTime=0; HitMarkerTier=2; HitMarkerTime=.34f; }
-    else if(Kind==9){ HitMarkerTier=FMath::Max<uint8>(HitMarkerTier,1); HitMarkerTime=.30f; Cue=1; CueTime=.55f; }
-    else { Cue=Kind; CueTime=.55f; if(Kind==1){ if(HitMarkerTime<=0.f) HitMarkerTier=0; HitMarkerTime=.22f; } }
+    // The reticle describes this contact. An earlier kill stays visible in
+    // the score panel without coloring the next hit as another elimination.
+    else if(Kind==9){ HitMarkerTier=1; HitMarkerTime=.30f; Cue=1; CueTime=.55f; }
+    else { Cue=Kind; CueTime=.55f; if(Kind==1){ HitMarkerTier=0; HitMarkerTime=.22f; } }
     if(Kind==1 || Kind==3 || Kind==9) Confirm=.22f;
-    else if(Kind==8){ Confirm=0; HitMarkerTime=0.f; } // A new miss supersedes the previous hit before the marker fades.
+    else if(Kind==8){ Confirm=0; HitMarkerTime=0.f; HitMarkerTier=0; }
     if(Kind==2) Hurt=.32f;
     // Keep the original visual signals. Lobby games play the accepted action
     // once at launch, independently of hit, miss and elimination feedback.
@@ -532,7 +534,9 @@ void AArenaMode::ResolveCore(ACharacter* Source,bool Heavy,FVector Start,FVector
         // modes can also grant protection on thaw. Firing never extends it.
         const auto* RelayShooter=Cast<ARelayRunner>(Who);
         const bool Protected=(Origin!=255 || Match->bFromLobby || RelayShooter) && Target->ProtectedNow();
-        if(Target->Health>0 && !Protected){
+        const bool Friendly=Match->TeamGame() && Who->Scorecard() && Target->Scorecard() &&
+            Who->Scorecard()->Team==Target->Scorecard()->Team;
+        if(Target->Health>0 && !Protected && !Friendly){
             // Kite resolves its charged damage in the conversion.
             const bool bKite=RelayShooter && RelayShooter->RelayRole==Relay::Kite;
             const bool bKiteHead=Precision && !Heavy && Value==Relay::KiteHeadDamage && bKite;

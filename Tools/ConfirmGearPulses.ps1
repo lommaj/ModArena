@@ -6,6 +6,10 @@ $ErrorActionPreference='Stop'
 $actions=if($Circuit){'duet','loop','vault','chorus','needle','nexus','bloom','wisp','crown'}else{'pulse','fan','burst','orbit','bounce','splash','channel','focus','field'}
 $types=if($Circuit){'field','field','field','field','trace','pulse','field','field','field'}else{'trace','trace','trace','contact','field','field','arc','beam','field'}
 $server=Get-Content -Raw -LiteralPath "$Directory\server.log"
+# The editor route exercises alternate fire on odd internal slots.
+# Keep archived 1.0.0 logs readable with their original path expectations.
+$currentCircuit=$Circuit -and !$server.Contains('GEAR Circuit key=2 remaining=10')
+if($currentCircuit){$types='trace','field','field','arc','trace','field','field','field','field'}
 if($server.Contains('LogNet: PktLag set to 60') -ne [bool]$Delay -or
    $server.Contains('LogNet: PktLagVariance set to 15') -ne [bool]$Delay){throw "Unexpected host packet settings in $Directory"}
 $sends=[regex]::Matches($server,'PULSE_SEND style=(\d+) alt=(\d) distance=([\d.]+) contact=(\d) dedicated=1 cloud=0 xyz=([-\d.,]+)')
@@ -27,7 +31,9 @@ if($Burst){
 }elseif($drops){throw "Unexpected host overflow"}
 if($Circuit){
     if([regex]::Matches($server,'PULSE_SEND style=4 alt=0').Count -ne 1 -or
-        [regex]::Matches($server,'PULSE_SEND style=3 alt=1').Count -lt 3){throw 'Missing Needle or Chorus contacts'}
+        [regex]::Matches($server,'PULSE_SEND style=3 alt=1').Count -lt $(if($currentCircuit){1}else{3})){throw 'Missing Needle or Chorus contacts'}
+    if($currentCircuit -and ([regex]::Matches($server,'PULSE_SEND style=0 alt=0').Count -ne 1 -or
+        [regex]::Matches($server,'PULSE_SEND style=3 alt=1').Count -ne 1)){throw 'Expected one Duet trace and one Chorus shaft'}
 }else{
     if([regex]::Matches($server,'PULSE_SEND style=1 alt=0').Count -ne 11 -or
         $server -notmatch 'PULSE_SEND style=3 alt=0 distance=[\d.]+ contact=0' -or
@@ -63,7 +69,7 @@ $results=foreach($peer in 'first','second'){
     if(!$last.Count -or $last[-1].Index -lt $events[-1].Index){throw "Missing cleanup on $peer"}
     $maxPool=($last|ForEach-Object {[int]$_.Groups[1].Value}|Measure-Object -Maximum).Maximum
     if($maxPool -gt 96){throw "Pool grew too large on $peer"}
-    $chips=[regex]::Matches($log,'PULSE_CONTACT action=(pulse|burst|fan|needle) chips=(\d) delay=([\d.]+)')
+    $chips=[regex]::Matches($log,'PULSE_CONTACT action=(pulse|burst|fan|needle|duet) chips=(\d) delay=([\d.]+)')
     $traces=@($events|Where-Object {$_.Groups[2].Value -eq 'trace'})
     $contacts=@($traces|Where-Object {$_.Groups[6].Value -eq '1'})
     if($chips.Count -ne $contacts.Count -or ($chips|ForEach-Object {$_.Groups[1].Value}) -join ',' -cne
@@ -71,7 +77,7 @@ $results=foreach($peer in 'first','second'){
     $spans=[regex]::Matches($log,'PULSE_DRAW span=1').Count
     $glints=[regex]::Matches($log,'PULSE_DRAW span=0 length=([\d.]+) path=([\d.]+) valid=1')
     # Match each long trace to its own inset path. The mark shrinks in flight.
-    $long=@($traces|Where-Object {[double]$_.Groups[5].Value -gt 534})
+    $long=@($traces|Where-Object {[double]$_.Groups[5].Value -gt 534 -and !($currentCircuit -and $_.Groups[1].Value -eq 'needle')})
     $moving=@($glints|Where-Object {[double]$_.Groups[2].Value -gt 500})
     $expected=$long.Count
     if($moving.Count -ne $expected){throw "Wrong moving trace count on $peer"}
@@ -86,11 +92,13 @@ $results=foreach($peer in 'first','second'){
     }
     foreach($kind in 0,1){
         $type=if($kind){'beam'}else{'arc'}
-        $expectedBeams=@($events | Where-Object {$_.Groups[2].Value -eq $type}).Count
+        $expectedBeams=@($events | Where-Object {$_.Groups[2].Value -eq $type -and $_.Groups[1].Value -ne 'chorus'}).Count
         $drawn=[regex]::Matches($log,"BEAM_DRAW rail=$kind length=[\d.]+ valid=1").Count
         if($drawn -ne $expectedBeams){throw "Expected $expectedBeams $type paths, drew $drawn on $peer"}
     }
-    if($spans -ne 0){throw "Wrong trace count or style on $peer"}
+    # Eight dual-layer Chorus links plus two stationary Needle ribbons.
+    $expectedSpans=if($currentCircuit){18}else{0}
+    if($spans -ne $expectedSpans){throw "Wrong trace count or style on $peer ($spans/$expectedSpans)"}
     [ordered]@{peer=$peer;paths=$events.Count;maxCoordinateErrorCm=[math]::Round($worst,4);glints=$moving.Count;spans=$spans;pool=$maxPool}
 }
 $results | ConvertTo-Json -Depth 5 | Set-Content -LiteralPath "$Directory\delivery.json"

@@ -62,11 +62,13 @@ void FArenaLocomotionAnimProxy::Initialize(UAnimInstance* InAnimInstance)
     JumpTimer = 0.f;
     bAirborne = false;
     bWasAirborne = false;
+    Ground = {};
     GripForm = ArenaCatalog::EForm::Count;
     GripStyle = EArenaGripStyle::None;
     GripBlendAlpha = 0.f;
     CrouchBlendAlpha = 0.f;
     GripRecoilAlpha = 0.f;
+    BladeAlpha = 0.f;
     ReloadProgress = 0.f;
     bCrouching = false;
     DesiredFaceLife = EArenaFaceLifeState::Alive;
@@ -157,7 +159,8 @@ void FArenaLocomotionAnimProxy::SetWeaponGripInput(ArenaCatalog::EForm InForm, b
     GripForm = InForm;
     GripStyle = ArenaGripPose::Classify(InForm);
     bCrouching = bInCrouching;
-    GripRecoilAlpha = FMath::Clamp(InFireFlash / 0.085f, 0.f, 1.f);
+    BladeAlpha = 0.f;
+    GripRecoilAlpha = GripStyle == EArenaGripStyle::MeleeBlade ? 0.f : FMath::Clamp(InFireFlash / 0.085f, 0.f, 1.f);
 }
 
 void FArenaLocomotionAnimProxy::SetFacialInput(EArenaFaceLifeState InLife, float InGazeYawDeg, float InGazePitchDeg, float InHurtAlpha, uint32 InAppearanceStyle)
@@ -464,7 +467,10 @@ void FArenaLocomotionAnimProxy::ApplyWeaponGripPose(FPoseContext& Output) const
                 break;
 
             case EArenaGripStyle::MeleeBlade:
-                TargetR = ShR + AimFwd * (24.0 + KickBack * 2.0) - AimUp * 20.0 + AimRight * -2.0;
+                // Extend toward the target and level the angled blade at contact.
+                TargetR = ShR + AimFwd * (24.0 + 24.0 * BladeAlpha) - AimUp * (20.0 - 6.0 * BladeAlpha)
+                    - AimRight * (2.0 + 5.0 * BladeAlpha);
+                DesiredHandR = FQuat(AimRight, FMath::DegreesToRadians(19.0 * BladeAlpha)) * DesiredHandR;
                 TargetL = ShL + AimFwd * 16.0 - AimUp * 24.0 - AimRight * 4.0;
                 break;
 
@@ -709,6 +715,7 @@ bool FArenaLocomotionAnimProxy::Evaluate(FPoseContext& Output)
     ApplyUpperBodyPitch(Output, SmoothedPitchDeg);
     ApplyWeaponGripPose(Output);
     ApplyFacialHeadMotion(Output);
+    Ground.Apply(Output.Pose, IsJog(ActiveClip));
     return true;
 }
 
@@ -723,18 +730,21 @@ void UArenaLocomotionAnimInstance::SetMotionState(const FVector& Velocity, const
     Proxy.SetMotionInput(Velocity, Facing, AimPitchDeg, bAirborne);
 }
 
-void UArenaLocomotionAnimInstance::SetWeaponGrip(ArenaCatalog::EForm InForm, bool bInCrouching, float InFireFlash, float PreviewReload)
+void UArenaLocomotionAnimInstance::SetWeaponGrip(ArenaCatalog::EForm InForm, bool bInCrouching, float InFireFlash, float PreviewReload, float PreviewBlade)
 {
     Proxy.SetWeaponGripInput(InForm, bInCrouching, InFireFlash);
     // Snapshot the replicated interval here. Pose evaluation can run on a worker.
     Proxy.ReloadProgress=0.f;
     if(const auto* Salt=Cast<ASaltRunner>(GetOwningActor())){
+        if(InForm==ArenaCatalog::EForm::Knot && Salt->Kit==SaltShop::Knot && Salt->Health>0)
+            Proxy.BladeAlpha=SaltShop::BladeThrust(Salt->GetWorld()->GetTimeSeconds()-Salt->BladeStartedAt);
         const auto* State=Salt->GetWorld()->GetGameState<ASaltRunState>();
         if(State && Salt->Health>0 && Salt->Ammo.Kit==Salt->Kit && Salt->Ammo.Reloading())
             Proxy.ReloadProgress=Salt->Ammo.Progress(State->GetServerWorldTimeSeconds());
     }
 #if WITH_EDITOR
     if(PreviewReload>=0.f) Proxy.ReloadProgress=PreviewReload;
+    if(PreviewBlade>0.f && InForm==ArenaCatalog::EForm::Knot) Proxy.BladeAlpha=PreviewBlade;
 #endif
 }
 
@@ -754,6 +764,8 @@ void UArenaLocomotionAnimInstance::NativeUpdateAnimation(float DeltaSeconds)
     // Advance once per animation tick, including fixed-step subframes. The
     // engine coalesces proxy Update calls within a single render frame.
     Proxy.AdvanceMotion(DeltaSeconds);
+    Proxy.Ground.Sample(GetSkelMeshComponent(), DeltaSeconds,
+        !Proxy.bAirborne && Proxy.AirState == EArenaAirState::Grounded);
     if (Proxy.bFacialEnabled)
     {
         const bool bChanged =

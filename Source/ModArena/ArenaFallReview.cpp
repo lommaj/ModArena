@@ -7,6 +7,7 @@
 #include "Camera/CameraActor.h"
 #include "Camera/PlayerCameraManager.h"
 #include "Camera/CameraComponent.h"
+#include "Components/CapsuleComponent.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Engine/Engine.h"
 #include "Engine/SkeletalMesh.h"
@@ -35,6 +36,7 @@ struct FSubject
     TWeakObjectPtr<AArenaPlayer> Card;
     TWeakObjectPtr<USkeletalMesh> Original;
     TWeakObjectPtr<AImpactRig> Fall;
+    ECollisionEnabled::Type LiveCollision=ECollisionEnabled::NoCollision;
 
     void Clear()
     {
@@ -61,6 +63,8 @@ struct FSubject
         C->RookStyle=P->DressedStyle=Side;
         C->SetPlayerId(1500+Index);
         P->SetPlayerState(C);
+        LiveCollision=P->GetCapsuleComponent()->GetCollisionEnabled();
+        if(LiveCollision==ECollisionEnabled::NoCollision) return false;
         P->GetCharacterMovement()->DisableMovement();
         P->SetActorTickEnabled(false);
         const FString Path=FString(TEXT("/Game/Rigs/Roster/"))+Skins[Index];
@@ -75,7 +79,7 @@ struct FSubject
         return true;
     }
 
-    bool Check(AArenaState* State,int32 Age,int32 Side)
+    bool Check(AArenaState* State,int32 Age,int32 Side,bool bRespawn)
     {
         auto* P=Pawn.Get();
         if(!P || P->GetMesh()->GetSkeletalMeshAsset()!=Original.Get()) return false;
@@ -85,6 +89,7 @@ struct FSubject
         }
         if(Age==0){
             P->Health=0;
+            P->SetOutCollision(true);
             P->Wounds.Energy=1;
             P->FallExpires=State->GetServerWorldTimeSeconds()+6.;
             P->FallDirection=FVector(1.,Side?.26:-.26,.1).GetSafeNormal();
@@ -98,7 +103,23 @@ struct FSubject
         P->UpdateFall(State);
         auto* Rig=Fall.Get();
         if(!Rig || !Rig->Fallen || P->FallRig!=Rig || !P->GetMesh()->bHiddenInGame ||
+           P->GetCapsuleComponent()->GetCollisionEnabled()!=ECollisionEnabled::NoCollision ||
            !Rig->Body || !Rig->Body->IsSimulatingPhysics() || Rig->Body->GetSkeletalMeshAsset()!=Original.Get()) return false;
+        // Exercise the same pawn reset as a live match. Keep checking the old
+        // body and its detached pieces after the new life changes the tint.
+        if(bRespawn){
+            auto* Mode=State->GetWorld()->GetAuthGameMode<AArenaMode>();
+            if(!Mode) return false;
+            Mode->ResetRunner(P);
+            P->UpdateFall(State);
+            auto* Mesh=P->GetMesh();
+            auto* Live=Cast<UMaterialInstanceDynamic>(Mesh->GetMaterial(0));
+            if(P->Health!=100 || P->FallRig || P->FallExpires || P->PresentedFall || P->bHiddenForFall ||
+               P->GetCapsuleComponent()->GetCollisionEnabled()!=LiveCollision || Mesh->bHiddenInGame ||
+               Mesh->GetSkeletalMeshAsset()!=Original.Get() || !Live || !Fall.IsValid() ||
+               !FMath::IsNearlyEqual(Live->K2_GetScalarParameterValue(TEXT("TeamMix")),.73f)) return false;
+            Live->SetScalarParameterValue(TEXT("TeamMix"),.32f);
+        }
         auto Matches=[&](const USkinnedMeshComponent* Part){
             auto* Mat=Cast<UMaterialInstanceDynamic>(Part->GetMaterial(0));
             return Part->IsRegistered() && Part->GetSkinnedAsset()==Original.Get() && Mat && Mat->GetOuter()==Part &&
@@ -152,7 +173,7 @@ public:
         auto* Viewer=PC?Cast<AArenaRunner>(PC->GetPawn()):nullptr;
         auto Finish=[&](const FString& Error){
             if(Error.Len()) Test.AddError(FString::Printf(TEXT("Fall review frame %d %s"),Frame,*Error));
-            else Test.AddInfo(TEXT("Fall review verified 8 bodies and 24 detached branches with independent materials and 136 authored gibs"));
+            else Test.AddInfo(TEXT("Fall review verified 8 bodies and 24 detached branches with independent materials and 136 authored gibs through 8 respawns"));
             for(auto& Actor:Pair) Actor.Clear();
             if(PC && Viewer && Camera.IsValid()){
                 PC->SetViewTarget(Viewer);
@@ -198,8 +219,9 @@ public:
                 Subject.Clear();
                 if(!Subject.Spawn(World,PairStart+I)) return Finish(FString(TEXT("spawn "))+Skins[PairStart+I]);
             }
-            if(!Subject.Check(State,Frame%Segment-(I?44:23),I))
-                return Finish(FString(TEXT("mesh, material or physics "))+Skins[PairStart+I]);
+            const bool bRespawn=Frame%Segment==Segment-1;
+            if(!Subject.Check(State,Frame%Segment-(I?44:23),I,bRespawn))
+                return Finish(FString(bRespawn?TEXT("respawn continuity "):TEXT("mesh, material or physics "))+Skins[PairStart+I]);
         }
         if(Frame>=0 && !Folder.IsEmpty())
             FScreenshotRequest::RequestScreenshot(Folder/FString::Printf(TEXT("Frame%04d.png"),Frame),false,false);

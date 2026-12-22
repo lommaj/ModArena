@@ -9,14 +9,13 @@ class UPointLightComponent;
 class UProceduralMeshComponent;
 class UStaticMeshComponent;
 
-// Bounded per-match pool of Niagara weapon VFX components (muzzle flash,
-// tracer streak, surface-typed impact sparks, explosive shockwave bursts,
-// transient blast flash lights, and shockwaves).
+// Bounded per-match pool of surface impacts, blast particles, lights and
+// ability effects. Weapon-mounted flashes stay on the moving mesh.
 // Never allocates per shot once warmed, never collides, and never runs on
 // dedicated servers.
 struct MODARENA_API FArenaNiagaraPool
 {
-    enum class EKind : uint8 { Muzzle = 0, Impact = 1, Blast = 2, Tracer = 3, Count = 4 };
+    enum class EKind : uint8 { Impact, Blast, Count };
 
     static constexpr int32 Limit = 32;
     static constexpr int32 LightLimit = 8;
@@ -82,7 +81,7 @@ struct MODARENA_API FArenaNiagaraPool
     struct FEntry
     {
         TWeakObjectPtr<UNiagaraComponent> Comp;
-        EKind Kind = EKind::Muzzle;
+        EKind Kind = EKind::Impact;
         float Age = 1.f;
         float Duration = 0.f;
     };
@@ -108,15 +107,13 @@ struct MODARENA_API FArenaNiagaraPool
     bool EnsureAssets();
     bool HasAssets() const;
 
-    void SpawnMuzzle(AArenaState* State, const FVector& At, const FVector& Forward, const FLinearColor& Tint, float Scale, bool Reduced);
     void SpawnImpact(AArenaState* State, const FVector& At, const FVector& Normal, const FLinearColor& Tint, float Scale, bool Reduced);
     void StampScorch(AArenaState* State, FVector At, FVector Normal, float Radius=62.f);
     void SpawnAmmoBurst(AArenaState* State, FVector At, FVector Normal, ArenaTimbre::EBlast Kind, bool Reduced);
-    void SpawnBlast(AArenaState* State, const FVector& At, const FLinearColor& Tint, float Scale, bool Reduced);
+    void SpawnBlast(AArenaState* State, const FVector& At, const FLinearColor& Tint, float Scale, bool Reduced, float SoundScale=1.f);
     void SpawnShockwave(AArenaState* State, const FVector& At, const FLinearColor& Tint, float MaxRadiusCm, float Duration, bool bDoubleRing, bool Reduced, FVector SurfaceNormal = FVector::ZeroVector);
-    void SpawnSmokePuff(AArenaState* State, const FVector& At, const FVector& DriftDir, const FLinearColor& Tint, float Scale, bool Reduced);
-    void SpawnTracer(AArenaState* State, const FVector& Start, const FVector& End, const FLinearColor& Tint, float Scale, bool Reduced);
-    void SpawnTrail(AArenaState* State, const FVector& At, const FVector& BackwardDir, const FLinearColor& Tint, float Scale, bool Reduced);
+    void SpawnBlastDust(AArenaState* State,FVector At,FVector Normal,bool Rocket);
+    void SpawnSmokePuff(AArenaState* State, const FVector& At, const FVector& DriftDir, const FLinearColor& Tint, float Scale, bool Reduced, bool BlastDust=false);
     void Update(float Dt, bool Stop);
 
 private:

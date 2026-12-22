@@ -2,6 +2,7 @@
 
 #include "CoreMinimal.h"
 #include "ArenaFacialMotion.h"
+#include "ArenaGroundPose.h"
 #include "ArenaGripPose.h"
 #include "Animation/AnimInstance.h"
 #include "Animation/AnimInstanceProxy.h"
@@ -66,11 +67,13 @@ struct FArenaLocomotionAnimProxy : public FAnimInstanceProxy
     FVector Facing = FVector::ForwardVector;
     bool bAirborne = false;
     bool bWasAirborne = false;
+    FArenaGroundPose Ground;
     ArenaCatalog::EForm GripForm = ArenaCatalog::EForm::Count;
     EArenaGripStyle GripStyle = EArenaGripStyle::None;
     float GripBlendAlpha = 0.f;
     float CrouchBlendAlpha = 0.f;
     float GripRecoilAlpha = 0.f;
+    float BladeAlpha = 0.f;
     float ReloadProgress = 0.f;
     bool bCrouching = false;
     FArenaFacialState Facial;
@@ -104,7 +107,7 @@ class MODARENA_API UArenaLocomotionAnimInstance : public UAnimInstance
     GENERATED_BODY()
 public:
     void SetMotionState(const FVector& Velocity, const FVector& Facing, float AimPitchDeg, bool bAirborne);
-    void SetWeaponGrip(ArenaCatalog::EForm InForm, bool bInCrouching = false, float InFireFlash = 0.f, float PreviewReload = -1.f);
+    void SetWeaponGrip(ArenaCatalog::EForm InForm, bool bInCrouching = false, float InFireFlash = 0.f, float PreviewReload = -1.f, float PreviewBlade = 0.f);
     void SetFacialState(EArenaFaceLifeState InLife, float InGazeYawDeg, float InGazePitchDeg, float InHurtAlpha, uint32 InAppearanceStyle);
     void ResetFacialForSpawn(int32 Seed);
     UAnimSequence* GetActiveClipAndTime(float& OutTime) const;
