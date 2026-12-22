@@ -78,7 +78,7 @@ public sealed class ArenaWindowSession : IDisposable {
     }
     public void Key(uint key,bool down){
         if(key!=13 && key!=27 && key!=32 && key!=37 && key!=38 && key!=39 && key!=40 && (key<48 || key>57) &&
-           key!=65 && key!=68 && key!=69 && key!=74 && key!=77 && key!=83 && key!=87) throw new ArgumentException("Unexpected key");
+           key!=65 && key!=68 && key!=69 && key!=74 && key!=77 && key!=83 && key!=87 && key!=119) throw new ArgumentException("Unexpected key");
         if(!IsGame(Window)) throw new InvalidOperationException("Game window is missing or changed");
         int flags=1|((int)MapVirtualKey(key,0)<<16);
         if(key==37 || key==38 || key==39 || key==40) flags|=1<<24;
@@ -206,7 +206,7 @@ function Send-ShippingBinding($Proof,$Client,[ValidateSet(1,2)][int]$Slot){
 }
 
 function Send-ShippingKeys($Proof,$Client,[string[]]$Keys){
-    $codes=@{Enter=13;Escape=27;Up=38;Down=40;Left=37;Right=39;J=74;M=77}
+    $codes=@{Enter=13;Escape=27;Up=38;Down=40;Left=37;Right=39;J=74;M=77;F8=119}
     foreach($key in $Keys){
         if(!$codes.ContainsKey($key)){throw "Unsupported key $key"}
         $Client.UI.Key($codes[$key],$true)
