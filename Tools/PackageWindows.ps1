@@ -185,6 +185,20 @@ if($shipping){
             throw "Missing Shipping $ext content"
         }
     }
+    # Runtime lookups by path can silently fall back to placeholders if cooking
+    # missed an entire folder. Check the staged manifest against the snapshot.
+    $cooked=[Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
+    foreach($line in Get-Content -LiteralPath "$windows\Manifest_UFSFiles_Win64.txt"){
+        [void]$cooked.Add($line.Split("`t",2)[0].Replace('\','/'))
+    }
+    foreach($folder in 'Pickups/Roster','Rigs/Roster','Effects/Gore','Effects/VFX','Projectiles'){
+        $assets=@(Get-ChildItem -LiteralPath "$job\Project\Content\$folder" -Filter '*.uasset' -File -Recurse)
+        if(!$assets.Count){throw "Missing Shipping source assets under $folder"}
+        foreach($asset in $assets){
+            $path=[IO.Path]::GetRelativePath("$job\Project",$asset.FullName).Replace('\','/')
+            if(!$cooked.Contains("ModArena/$path")){throw "Missing cooked Shipping asset $path"}
+        }
+    }
     if(Test-Path -LiteralPath "$gameRoot\Binaries\Win64\ModArena.exe"){throw 'Found a Development executable in the Shipping job'}
     $receipt=Get-Content -LiteralPath "$job\Project\Binaries\Win64\ModArena-Win64-Shipping.target" -Raw|ConvertFrom-Json
     if($receipt.Configuration -ne 'Shipping' -or $receipt.Platform -ne 'Win64'){throw 'Shipping receipt mismatch'}
