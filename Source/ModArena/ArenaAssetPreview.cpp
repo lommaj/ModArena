@@ -1,0 +1,629 @@
+#include "ArenaAssetPreview.h"
+#include "ArenaAssetInventory.h"
+#include "ArenaAnnouncer.h"
+#include "LabRigProfile.h"
+#include "Animation/AnimationAsset.h"
+#include "Animation/AnimMontage.h"
+#include "Animation/AnimSequence.h"
+#include "Animation/AnimationPoseData.h"
+#include "AnimationRuntime.h"
+#include "BonePose.h"
+#include "Components/DecalComponent.h"
+#include "Components/PoseableMeshComponent.h"
+#include "Animation/AnimSingleNodeInstance.h"
+#include "Animation/BlendSpace.h"
+#include "Animation/Skeleton.h"
+#include "CanvasTypes.h"
+#include "Components/AudioComponent.h"
+#include "Components/PointLightComponent.h"
+#include "Components/SceneCaptureComponent2D.h"
+#include "Components/SkeletalMeshComponent.h"
+#include "Components/StaticMeshComponent.h"
+#include "Engine/SkeletalMesh.h"
+#include "Engine/StaticMesh.h"
+#include "Engine/Texture2D.h"
+#include "Engine/TextureRenderTarget2D.h"
+#include "Engine/World.h"
+#include "Kismet/GameplayStatics.h"
+#include "Materials/Material.h"
+#include "Misc/App.h"
+#include "NiagaraComponent.h"
+#include "NiagaraSystem.h"
+#include "PhysicsEngine/PhysicsAsset.h"
+#include "PreviewScene.h"
+#include "RHI.h"
+#include "Sound/SoundWaveProcedural.h"
+#include "Styling/SlateBrush.h"
+#include "TextureResource.h"
+#include "UObject/StrongObjectPtr.h"
+
+namespace ArenaPreview
+{
+template<class T> T* Temporary()
+{
+    return NewObject<T>(GetTransientPackage(),NAME_None,RF_Transient);
+}
+
+// Cooked skeletons do not retain the editor's preview mesh.
+USkeletalMesh* FindRig(USkeleton* Skeleton,UPhysicsAsset* Bodies)
+{
+    if (!Skeleton && !Bodies) return nullptr;
+    const TCHAR* Paths[]={RelayRig::Primary,RelayRig::Alternate,TEXT("/Game/Rigs/Grip/SK_Glove_R"),RelayRig::CourierPackage};
+    for (const TCHAR* Path:Paths)
+    {
+        auto* Mesh=LoadObject<USkeletalMesh>(nullptr,Path);
+        if (!Mesh) continue;
+        if (Bodies && Mesh->GetPhysicsAsset()==Bodies) return Mesh;
+        if (Skeleton && Mesh->GetSkeleton()==Skeleton) return Mesh;
+    }
+    return nullptr;
+}
+
+// BC5 stores only X/Y. Decode the sampled channels once into a bounded
+// display copy, without reading platform-specific bulk data or editing the asset.
+UTexture2D* NormalPreview(UTexture2D* Source,UWorld* World)
+{
+    if (!Source->GetResource()) return Source;
+    const float Scale=FMath::Min(1.f,1024.f/FMath::Max(Source->GetSizeX(),Source->GetSizeY()));
+    const int32 W=FMath::Max(1,FMath::RoundToInt(Source->GetSizeX()*Scale));
+    const int32 H=FMath::Max(1,FMath::RoundToInt(Source->GetSizeY()*Scale));
+    auto* Scratch=Temporary<UTextureRenderTarget2D>();
+    Scratch->InitCustomFormat(W,H,PF_B8G8R8A8,true);
+    Scratch->UpdateResourceImmediate();
+    auto* Surface=Scratch->GameThread_GetRenderTargetResource();
+    FCanvas Canvas(Surface,nullptr,World,World->GetFeatureLevel());
+    Canvas.DrawTile(0,0,W,H,0,0,1,1,FLinearColor::White,Source->GetResource(),false);
+    Canvas.Flush_GameThread();
+    TArray<FColor> Data;
+    FReadSurfaceDataFlags Read(RCM_UNorm);
+    Read.SetLinearToGamma(false);
+    if (!Surface->ReadPixels(Data,Read) || Data.Num()!=W*H) return Source;
+    for (FColor& P:Data)
+    {
+        const float X=P.R/127.5f-1.f,Y=P.G/127.5f-1.f;
+        P.B=uint8(127.5f*(1.f+FMath::Sqrt(FMath::Max(0.f,1.f-X*X-Y*Y))));
+        P.A=255;
+    }
+    auto* Copy=UTexture2D::CreateTransient(W,H,PF_B8G8R8A8,NAME_None,
+        TConstArrayView64<uint8>(reinterpret_cast<const uint8*>(Data.GetData()),Data.Num()*sizeof(FColor)));
+    if (!Copy) return Source;
+    Copy->SRGB=true;
+    Copy->UpdateResource();
+    return Copy;
+}
+}
+
+struct FArenaAssetPreview::FState
+{
+    explicit FState(UWorld* World):Host(World) {}
+    ~FState() { StopAudio(); }
+
+    TWeakObjectPtr<UWorld> Host;
+    TWeakObjectPtr<UAudioComponent> Audio;
+    TStrongObjectPtr<UObject> Selected;
+    TStrongObjectPtr<UTexture> Display;
+    TStrongObjectPtr<UAnimSequence> BaseClip;
+    UDecalComponent* Decal=nullptr;
+    FSlateBrush Visual;
+    FString Note,Path;
+    TArray<int16> Samples;
+    int32 SampleRate=0;
+
+    // FPreviewScene tracks its registered components through FGCObject. Reuse
+    // the lights and capture between rows, releasing the subject each time.
+    TUniquePtr<FPreviewScene> Stage;
+    USceneCaptureComponent2D* Capture=nullptr;
+    UPrimitiveComponent* Subject=nullptr;
+    float Yaw=90,Pitch=7,Magnification=1,Distance=360;
+    float Elapsed=0;
+    bool bRunning=false;
+    int32 FramesDue=0;
+
+    void StopAudio()
+    {
+        if (auto* Player=Audio.Get()) Player->Stop();
+        Audio.Reset();
+    }
+
+    void Clear()
+    {
+        StopAudio();
+        Samples.Empty();
+        SampleRate=0;
+        Visual=FSlateBrush();
+        Display.Reset();
+        BaseClip.Reset();
+        if (Decal)
+        {
+            Stage->RemoveComponent(Decal);
+            Decal->DestroyComponent();
+            Decal=nullptr;
+        }
+        if (Subject)
+        {
+            if (auto* FX=Cast<UNiagaraComponent>(Subject)) FX->DeactivateImmediate();
+            Capture->ClearShowOnlyComponents();
+            Stage->RemoveComponent(Subject);
+            Subject->DestroyComponent();
+            Subject=nullptr;
+        }
+        Selected.Reset();
+        Path.Reset();
+        Note.Reset();
+        Elapsed=0;
+        bRunning=false;
+        FramesDue=0;
+    }
+
+    void Show(UTexture* Texture,int32 Width,int32 Height)
+    {
+        Display.Reset(Texture);
+        Visual.DrawAs=ESlateBrushDrawType::Image;
+        Visual.SetResourceObject(Texture);
+        Visual.SetImageSize(FVector2f(Width,Height));
+    }
+
+    void AddLight(FVector Position,FLinearColor Color,float Strength)
+    {
+        auto* Lamp=ArenaPreview::Temporary<UPointLightComponent>();
+        Lamp->SetMobility(EComponentMobility::Movable);
+        Lamp->SetCastShadows(false);
+        Lamp->SetUseInverseSquaredFalloff(false);
+        Lamp->SetAttenuationRadius(520);
+        Lamp->SetLightFalloffExponent(2);
+        Lamp->SetSourceRadius(38);
+        Lamp->SetLightColor(Color);
+        Lamp->SetIntensity(Strength);
+        Stage->AddComponent(Lamp,FTransform(Position));
+        Lamp->SetComponentTickEnabled(false);
+    }
+
+    void PrepareStage()
+    {
+        if (Stage) return;
+        Stage=MakeUnique<FPreviewScene>(FPreviewScene::ConstructionValues()
+            .SetEditor(false).SetTransactional(false).SetCreateDefaultLighting(false).SetForceMipsResident(false));
+        AddLight({-144,187,190},{1.f,.88f,.74f},5.6f);
+        AddLight({173,138,20},{.58f,.79f,1.f},2.8f);
+        AddLight({90,-190,150},{.38f,.74f,1.f},7.4f);
+        AddLight({-142,-100,-160},{.7f,.79f,1.f},1.6f);
+
+        auto* Target=ArenaPreview::Temporary<UTextureRenderTarget2D>();
+        Target->ClearColor=FLinearColor(.005f,.009f,.015f,1.f);
+        Target->InitCustomFormat(1200,900,PF_B8G8R8A8,false);
+        Target->UpdateResourceImmediate();
+        Capture=ArenaPreview::Temporary<USceneCaptureComponent2D>();
+        Capture->TextureTarget=Target;
+        Capture->CaptureSource=SCS_FinalColorLDR;
+        Capture->PrimitiveRenderMode=ESceneCapturePrimitiveRenderMode::PRM_UseShowOnlyList;
+        Capture->bCaptureEveryFrame=false;
+        Capture->bCaptureOnMovement=false;
+        Capture->bAlwaysPersistRenderingState=false;
+        Capture->bExcludeFromSceneTextureExtents=true;
+        Capture->FOVAngle=35;
+        auto& Flags=Capture->ShowFlags;
+        Flags.SetFog(false);
+        Flags.SetAtmosphere(false);
+        Flags.SetSkyLighting(false);
+        Flags.SetGlobalIllumination(false);
+        Flags.SetReflectionEnvironment(false);
+        Flags.SetScreenSpaceReflections(false);
+        Flags.SetMotionBlur(false);
+        Flags.SetTemporalAA(false);
+        Flags.SetDepthOfField(false);
+        Flags.SetBloom(false);
+        Flags.SetLocalExposure(false);
+        Capture->PostProcessBlendWeight=1;
+        auto& PP=Capture->PostProcessSettings;
+        PP.bOverride_AutoExposureMethod=true;
+        PP.AutoExposureMethod=AEM_Manual;
+        PP.bOverride_AutoExposureApplyPhysicalCameraExposure=true;
+        PP.AutoExposureApplyPhysicalCameraExposure=false;
+        PP.bOverride_AutoExposureBias=true;
+        PP.AutoExposureBias=0;
+        PP.bOverride_ColorOffset=true;
+        PP.ColorOffset=FVector4(.008,.014,.025,0);
+        PP.bOverride_VignetteIntensity=true;
+        PP.VignetteIntensity=.48f;
+        Stage->AddComponent(Capture,FTransform::Identity);
+        Capture->SetComponentTickEnabled(false);
+    }
+
+    void Frame(UPrimitiveComponent* Part,FBoxSphereBounds Bounds)
+    {
+        PrepareStage();
+        Subject=Part;
+        Part->SetMobility(EComponentMobility::Movable);
+        Part->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+        Part->SetCastShadow(false);
+        Part->SetGenerateOverlapEvents(false);
+        Part->SetCanEverAffectNavigation(false);
+        const double Scale=80.0/FMath::Max(0.01,Bounds.SphereRadius);
+        const FTransform Transform(FQuat::Identity,-Bounds.Origin*Scale,FVector(Scale));
+        Stage->AddComponent(Part,Transform);
+        Part->SetComponentTickEnabled(false);
+        Capture->ShowOnlyComponent(Part);
+        // Fit the longest horizontal dimension, leaving room to orbit.
+        const FVector Extent=Bounds.BoxExtent*Scale;
+        const double Span=FMath::Max(FMath::Max(Extent.X,Extent.Y),Extent.Z/.75);
+        Distance=float(FMath::Clamp(Span*3.65+Extent.Y*.42,245.,395.));
+        Show(Capture->TextureTarget,1200,900);
+        FramesDue=2;
+    }
+
+    void Render()
+    {
+        const FVector Eye=FRotator(Pitch,Yaw,0).Vector()*(Distance/Magnification);
+        Capture->SetWorldLocationAndRotation(Eye,(-Eye).Rotation());
+        Capture->CaptureScene();
+        --FramesDue;
+    }
+
+    void PreviewMesh(UStaticMesh* Mesh,UMaterialInterface* Surface=nullptr)
+    {
+        auto* Model=ArenaPreview::Temporary<UStaticMeshComponent>();
+        Model->SetStaticMesh(Mesh);
+        if (Surface) Model->SetMaterial(0,Surface);
+        Frame(Model,Mesh->GetBounds());
+        Note=Surface ? TEXT("Material on sphere") : TEXT("Static mesh");
+    }
+
+    void PreviewDecal(UMaterialInterface* Material)
+    {
+        auto* Cube=LoadObject<UStaticMesh>(nullptr,TEXT("/Engine/BasicShapes/Cube.Cube"));
+        if (!Cube) { Note=TEXT("Decal surface unavailable"); return; }
+        PreviewMesh(Cube);
+        Subject->SetWorldScale3D(FVector(1.67,.05,1.22));
+        Distance=310;
+        Decal=ArenaPreview::Temporary<UDecalComponent>();
+        Decal->DecalSize=FVector(10,55,55);
+        Decal->SetDecalMaterial(Material);
+        Stage->AddComponent(Decal,FTransform(FRotator(0,-90,0),FVector(0,3,0)));
+        Decal->SetComponentTickEnabled(false);
+        Note=TEXT("Decal projected on card");
+    }
+
+    // Cooked aim offsets omit the editor preview pose. Sample their authored
+    // ADS base and apply the mesh-space offsets on a local poseable mesh.
+    void PoseAdditive(UPoseableMeshComponent* Model)
+    {
+        FMemMark Mark(FMemStack::Get());
+        FCompactPose Base,Offset;
+        Base.SetBoneContainer(&Model->RequiredBones);
+        Offset.SetBoneContainer(&Model->RequiredBones);
+        FBlendedCurve BaseCurve,OffsetCurve;
+        BaseCurve.InitFrom(Model->RequiredBones);
+        OffsetCurve.InitFrom(Model->RequiredBones);
+        UE::Anim::FStackAttributeContainer BaseAttributes,OffsetAttributes;
+        FAnimationPoseData BaseData(Base,BaseCurve,BaseAttributes);
+        FAnimationPoseData OffsetData(Offset,OffsetCurve,OffsetAttributes);
+        BaseClip->GetAnimationPose(BaseData,FAnimExtractContext(0.0));
+        EAdditiveAnimationType Mode=AAT_RotationOffsetMeshSpace;
+        if (auto* Space=Cast<UBlendSpace>(Selected.Get()))
+        {
+            FVector Low(0),High(0);
+            for (const FBlendSample& Sample:Space->GetBlendSamples())
+            {
+                Low=Low.ComponentMin(Sample.SampleValue);
+                High=High.ComponentMax(Sample.SampleValue);
+            }
+            const FVector Input=FMath::Lerp(Low,High,.5f+.48f*FMath::Sin(Elapsed*UE_HALF_PI));
+            TArray<FBlendSampleData> Weights;
+            int32 Cell=INDEX_NONE;
+            Space->GetSamplesFromBlendInput(Input,Weights,Cell,true);
+            if (Weights.IsEmpty()) return;
+            Space->GetAnimationPose(Weights,FAnimExtractContext(0.0),OffsetData);
+        }
+        else if (auto* Montage=Cast<UAnimMontage>(Selected.Get()))
+        {
+            if (Montage->SlotAnimTracks.IsEmpty()) return;
+            const auto& Track=Montage->SlotAnimTracks[0].AnimTrack;
+            const FAnimSegment* Segment=Track.GetSegmentAtTime(Elapsed);
+            if (!Segment || !Segment->GetAnimReference()) return;
+            Mode=Segment->GetAnimReference()->GetAdditiveAnimType();
+            Track.GetAnimationPose(OffsetData,FAnimExtractContext(double(Elapsed)));
+        }
+        else
+        {
+            auto* Seq=CastChecked<UAnimSequenceBase>(Selected.Get());
+            Mode=Seq->GetAdditiveAnimType();
+            Seq->GetAnimationPose(OffsetData,FAnimExtractContext(double(Elapsed)));
+        }
+
+        FAnimationRuntime::AccumulateAdditivePose(BaseData,OffsetData,1.f,Mode);
+        for (FCompactPoseBoneIndex Bone:Base.ForEachBoneIndex())
+            Model->BoneSpaceTransforms[Bone.GetInt()]=Base[Bone];
+        Model->RefreshBoneTransforms();
+    }
+
+    bool PreviewAdditive(USkeletalMesh* Mesh,UAnimationAsset* Clip)
+    {
+        if (!Clip || !Clip->IsValidAdditive()) return false;
+        const FString ClipPath=Clip->GetPathName();
+        const TCHAR* BasePath=ClipPath.Contains(TEXT("Pistol")) ?
+            TEXT("/Game/Characters/Mannequins/Anims/Pistol/MF_Pistol_Idle_ADS") :
+            ClipPath.Contains(TEXT("Rifle")) ? TEXT("/Game/Characters/Mannequins/Anims/Rifle/MF_Rifle_Idle_ADS") :
+            TEXT("/Game/Characters/Mannequins/Anims/Unarmed/MM_Idle");
+        BaseClip.Reset(LoadObject<UAnimSequence>(nullptr,BasePath));
+        if (!BaseClip.IsValid()) return false;
+        auto* Model=ArenaPreview::Temporary<UPoseableMeshComponent>();
+        Model->SetSkinnedAssetAndUpdate(Mesh);
+        Frame(Model,Mesh->GetBounds());
+        PoseAdditive(Model);
+        bRunning=Clip->IsA<UBlendSpace>() || !ClipPath.Contains(TEXT("/Aim/"));
+        Note=FString::Printf(TEXT("Additive on %s"),*BaseClip->GetName());
+        return true;
+    }
+
+    void Pose()
+    {
+        if (auto* Additive=Cast<UPoseableMeshComponent>(Subject)) return PoseAdditive(Additive);
+        auto* Model=CastChecked<USkeletalMeshComponent>(Subject);
+        // Scrub the single node explicitly. Never play gameplay notifies,
+        // advance the host world, or instantiate an animation blueprint.
+        Model->SetPosition(Elapsed,false);
+        Model->TickAnimation(0.f,false);
+        Model->RefreshBoneTransforms();
+        Model->MarkRenderDynamicDataDirty();
+    }
+
+    void PreviewRig(USkeletalMesh* Mesh,UAnimationAsset* Clip)
+    {
+        if (PreviewAdditive(Mesh,Clip)) return;
+        auto* Model=ArenaPreview::Temporary<USkeletalMeshComponent>();
+        Model->SetSkeletalMesh(Mesh);
+        Model->SetAnimationMode(EAnimationMode::AnimationSingleNode);
+        Model->SetDisablePostProcessBlueprint(true);
+        Model->SetForcedLOD(1);
+        Frame(Model,Mesh->GetBounds());
+        if (!Clip)
+        {
+            Note=FString::Printf(TEXT("%s  /  Reference pose"),*Mesh->GetName());
+            return;
+        }
+        Model->SetAnimation(Clip);
+        if (auto* Blend=Cast<UBlendSpace>(Clip))
+        {
+            if (auto* Node=Model->GetSingleNodeInstance())
+            {
+                const FBlendParameter& Axis=Blend->GetBlendParameter(0);
+                const FVector Input((Axis.Max+Axis.Min)*.5f,0,0);
+                Node->SetBlendSpacePosition(Input);
+                Node->UpdateBlendspaceSamples(Input);
+            }
+        }
+        Model->SetPlayRate(0);
+        Pose();
+        bRunning=true;
+        Note=FString::Printf(TEXT("Animation on %s"),*Mesh->GetName());
+    }
+
+    void StartBurst(UNiagaraComponent* FX)
+    {
+        FX->Activate(true);
+        FX->SetComponentTickEnabled(false);
+        FX->AdvanceSimulation(3,1.f/60.f);
+        Elapsed=.05f;
+    }
+
+    void PreviewEffect(UNiagaraSystem* Effect)
+    {
+        auto* FX=ArenaPreview::Temporary<UNiagaraComponent>();
+        FX->SetAutoActivate(false);
+        FX->SetAutoDestroy(false);
+        FX->SetForceSolo(true);
+        FX->SetAsset(Effect);
+        FX->SetVariableLinearColor(TEXT("User.Color"),{1.f,.58f,.22f,1.f});
+        FX->SetVariableFloat(TEXT("Scale"),1.f);
+        Frame(FX,FBoxSphereBounds(FVector::ZeroVector,FVector(80),80));
+        StartBurst(FX);
+        Note=TEXT("Particle system");
+        bRunning=true;
+    }
+
+    void Animate(float Delta)
+    {
+        Elapsed+=Delta;
+        if (auto* Clip=Cast<UAnimationAsset>(Selected.Get()))
+        {
+            const float Period=BaseClip.IsValid() && Clip->IsA<UBlendSpace>() ? 4.f : Clip->GetPlayLength();
+            Elapsed=FMath::Fmod(Elapsed,FMath::Max(.01f,Period));
+            Pose();
+        }
+        else if (auto* FX=Cast<UNiagaraComponent>(Subject))
+        {
+            if (Elapsed>=1.35f)
+            {
+                FX->DeactivateImmediate();
+                StartBurst(FX);
+            }
+            else if (!FX->IsComplete()) FX->AdvanceSimulation(1,Delta);
+        }
+        FramesDue=FMath::Max(FramesDue,1);
+    }
+
+    bool HasAudio() const
+    {
+        return !Samples.IsEmpty() || Cast<USoundBase>(Selected.Get())!=nullptr;
+    }
+
+    void PlayAudio()
+    {
+        if (!Host.IsValid() || Host->bIsTearingDown) return;
+        USoundBase* Sound=Cast<USoundBase>(Selected.Get());
+        if (!Samples.IsEmpty())
+        {
+            auto* Wave=ArenaPreview::Temporary<USoundWaveProcedural>();
+            Wave->SetSampleRate(SampleRate);
+            Wave->NumChannels=1;
+            Wave->Duration=float(Samples.Num())/SampleRate;
+            Wave->QueueAudio(reinterpret_cast<const uint8*>(Samples.GetData()),Samples.Num()*sizeof(int16));
+            Sound=Wave;
+        }
+        if (!Sound) return;
+        Audio=UGameplayStatics::SpawnSound2D(Host.Get(),Sound,.7f);
+        if (!Audio.IsValid()) Note=TEXT("Audio output unavailable");
+        else if (!Samples.IsEmpty()) Audio->StopDelayed(Sound->Duration+.08f);
+    }
+
+    void Open(const FArenaAssetEntry& Item)
+    {
+        if (!Host.IsValid() || Host->bIsTearingDown) { Note=TEXT("World unavailable"); return; }
+        const FString& Type=Item.Type;
+        if (Type==TEXT("WAV"))
+        {
+            if (Item.Folder==TEXT("Audio/Announcer") &&
+                ArenaAnnouncer::LoadClipPCM(FPaths::GetBaseFilename(Item.Path),Samples,SampleRate) && SampleRate>0)
+            {
+                Path=Item.Path;
+                Note=FString::Printf(TEXT("Mono  /  %d Hz  /  %.2f s"),SampleRate,float(Samples.Num())/SampleRate);
+            }
+            else
+            {
+                Samples.Empty();
+                Note=TEXT("Unsupported audio format or missing clip");
+            }
+            return;
+        }
+
+        // The bundled mannequin blueprints use Manny, except Procedural
+        // which specifies Quinn. Display their rig without executing the graph.
+        if (Item.Folder.StartsWith(TEXT("Characters/Mannequins/")) &&
+            (Type==TEXT("AnimBlueprint") || Type==TEXT("ControlRigBlueprint") ||
+             Type==TEXT("AnimBlueprintGeneratedClass") || Type==TEXT("ControlRigBlueprintGeneratedClass")))
+        {
+            if (!FApp::CanEverRender() || GUsingNullRHI) { Note=TEXT("Rendering unavailable"); return; }
+            const TCHAR* Rig=Item.Name.StartsWith(TEXT("CR_Mannequin_Procedural")) ? RelayRig::Alternate : RelayRig::Primary;
+            if (auto* Mesh=LoadObject<USkeletalMesh>(nullptr,Rig))
+            {
+                PreviewRig(Mesh,nullptr);
+                Note=FString::Printf(TEXT("%s  /  %s reference only"),*Type,*Mesh->GetName());
+                Path=Item.Path;
+            }
+            else Note=TEXT("Reference rig unavailable");
+            return;
+        }
+        static const TSet<FString> Supported={
+            TEXT("AimOffsetBlendSpace"),TEXT("AimOffsetBlendSpace1D"),
+            TEXT("Texture2D"),TEXT("StaticMesh"),TEXT("SkeletalMesh"),TEXT("Skeleton"),TEXT("PhysicsAsset"),
+            TEXT("AnimSequence"),TEXT("AnimMontage"),TEXT("AnimComposite"),TEXT("BlendSpace"),TEXT("BlendSpace1D"),
+            TEXT("NiagaraSystem"),TEXT("Material"),TEXT("MaterialInstanceConstant"),TEXT("SoundWave"),TEXT("SoundCue")
+        };
+        if (!Supported.Contains(Type))
+        {
+            Note=FString::Printf(TEXT("No runtime preview for %s"),*Type);
+            return;
+        }
+        if (!FApp::CanEverRender() || GUsingNullRHI) { Note=TEXT("Rendering unavailable"); return; }
+        UObject* Object=LoadObject<UObject>(nullptr,*Item.Path);
+        if (!Object) { Note=TEXT("Asset could not be loaded"); return; }
+        Selected.Reset(Object);
+        if (auto* Texture=Cast<UTexture2D>(Object))
+        {
+            const bool bNormal=Texture->CompressionSettings==TC_Normalmap;
+            const int32 W=Texture->GetSizeX(),H=Texture->GetSizeY();
+            Note=FString::Printf(TEXT("%s  /  %d x %d"),bNormal ? TEXT("Normal map") : TEXT("Texture"),W,H);
+            Show(bNormal ? ArenaPreview::NormalPreview(Texture,Host.Get()) : Texture,W,H);
+        }
+        else if (auto* Static=Cast<UStaticMesh>(Object)) PreviewMesh(Static);
+        else if (auto* Rig=Cast<USkeletalMesh>(Object)) PreviewRig(Rig,nullptr);
+        else if (auto* Material=Cast<UMaterialInterface>(Object))
+        {
+            Note=TEXT("Sphere preview requires a surface material");
+            if (Material->GetMaterial() && Material->GetMaterial()->MaterialDomain==MD_DeferredDecal)
+                PreviewDecal(Material);
+            else if (Material->GetMaterial() && Material->GetMaterial()->MaterialDomain==MD_Surface)
+            {
+                if (auto* Sphere=LoadObject<UStaticMesh>(nullptr,TEXT("/Engine/BasicShapes/Sphere.Sphere")))
+                    PreviewMesh(Sphere,Material);
+                else Note=TEXT("Preview sphere unavailable");
+            }
+        }
+        else if (auto* Effect=Cast<UNiagaraSystem>(Object)) PreviewEffect(Effect);
+        else if (auto* Sound=Cast<USoundBase>(Object))
+            Note=FString::Printf(TEXT("Audio  /  %.2f s"),Sound->GetDuration());
+        else
+        {
+            auto* Clip=Cast<UAnimationAsset>(Object);
+            auto* Skeleton=Clip ? Clip->GetSkeleton() : Cast<USkeleton>(Object);
+            auto* Bodies=Cast<UPhysicsAsset>(Object);
+            if (auto* Mesh=ArenaPreview::FindRig(Skeleton,Bodies)) PreviewRig(Mesh,Clip);
+            else Note=TEXT("No compatible preview mesh installed");
+        }
+        if (Display.IsValid() || HasAudio()) Path=Object->GetPathName();
+        else Selected.Reset();
+    }
+};
+
+FArenaAssetPreview::FArenaAssetPreview(UWorld* World):State(MakeUnique<FState>(World)) {}
+FArenaAssetPreview::~FArenaAssetPreview()=default;
+
+void FArenaAssetPreview::Select(const FArenaAssetEntry& Entry)
+{
+    State->Clear();
+    State->Open(Entry);
+    Reset();
+    if (State->Subject) State->Render();
+}
+
+const FSlateBrush* FArenaAssetPreview::Brush() const { return State->Display.IsValid() ? &State->Visual : nullptr; }
+TConstArrayView<int16> FArenaAssetPreview::AudioSamples() const { return State->Samples; }
+FString FArenaAssetPreview::Status() const { return State->Note; }
+FString FArenaAssetPreview::LoadedPath() const { return State->Path; }
+bool FArenaAssetPreview::CanOrbit() const { return State->Subject!=nullptr; }
+bool FArenaAssetPreview::CanPlay() const
+{
+    if (const auto* Clip=Cast<UAnimationAsset>(State->Selected.Get()))
+        return Clip->IsA<UBlendSpace>() || !State->Path.Contains(TEXT("/Aim/"));
+    return State->HasAudio() || Cast<UNiagaraComponent>(State->Subject);
+}
+bool FArenaAssetPreview::Playing() const
+{
+    return State->bRunning || (State->Audio.IsValid() && State->Audio->IsPlaying());
+}
+
+void FArenaAssetPreview::TogglePlay()
+{
+    if (!CanPlay()) return;
+    if (!State->HasAudio()) State->bRunning=!State->bRunning;
+    else if (Playing()) State->StopAudio();
+    else State->PlayAudio();
+}
+
+void FArenaAssetPreview::Orbit(float YawDeltaDegrees,float PitchDeltaDegrees)
+{
+    if (!CanOrbit()) return;
+    State->Yaw=FRotator::NormalizeAxis(State->Yaw+YawDeltaDegrees);
+    State->Pitch=FMath::Clamp(State->Pitch+PitchDeltaDegrees,-85.f,85.f);
+    State->FramesDue=1;
+}
+
+void FArenaAssetPreview::Zoom(float Multiplier)
+{
+    if (CanOrbit())
+    {
+        State->Magnification=FMath::Clamp(State->Magnification*Multiplier,.5f,3.f);
+        State->FramesDue=FMath::Max(1,State->FramesDue);
+    }
+    else if (Brush())
+    {
+        State->Magnification=FMath::Clamp(State->Magnification*Multiplier,1.f,12.f);
+        const float Border=.5f-.5f/State->Magnification;
+        State->Visual.SetUVRegion(FBox2f(FVector2f(Border,Border),FVector2f(1-Border,1-Border)));
+    }
+}
+
+void FArenaAssetPreview::Reset()
+{
+    State->Yaw=90;
+    State->Pitch=7;
+    State->Magnification=1;
+    Zoom(1);
+}
+
+void FArenaAssetPreview::Tick(float DeltaSeconds)
+{
+    if (!CanOrbit() || !State->Host.IsValid() || State->Host->bIsTearingDown) return;
+    if (State->bRunning && DeltaSeconds>0) State->Animate(FMath::Min(DeltaSeconds,.1f));
+    if (State->FramesDue>0) State->Render();
+}

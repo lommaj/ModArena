@@ -10,7 +10,7 @@ public class ModArena : ModuleRules {
   bool useReflex = target.Platform == UnrealTargetPlatform.Win64 && target.Type != TargetType.Server && target.Architecture == UnrealArch.X64;
   PrivateDefinitions.Add("MODARENA_REFLEX=" + (useReflex ? "1" : "0"));
   if (useReflex) PrivateDependencyModuleNames.Add("Reflex");
-  PrivateDependencyModuleNames.Add("OpenSSL");
+  PrivateDependencyModuleNames.AddRange(new [] {"OpenSSL","AssetRegistry"});
   if (target.Type == TargetType.Editor)
    PrivateDependencyModuleNames.AddRange(new [] {"UnrealEd","BlueprintGraph"});
   PCHUsage = PCHUsageMode.UseExplicitOrSharedPCHs;

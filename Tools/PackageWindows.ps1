@@ -82,7 +82,7 @@ if(!$Resume){
 
 [/Script/UnrealEd.ProjectPackagingSettings]
 +DirectoriesToAlwaysCook=(Path="/Game/Environment/Common")
-+DirectoriesToAlwaysCook=(Path="/Game/Characters/Mannequins/Anims/Unarmed")
++DirectoriesToAlwaysCook=(Path="/Game/Characters/Mannequins")
 +DirectoriesToAlwaysCook=(Path="/Engine/BasicShapes")
 +DirectoriesToAlwaysCook=(Path="/Engine/EngineSky/VolumetricClouds")
 +DirectoriesToAlwaysCook=(Path="/Engine/EngineDebugMaterials")

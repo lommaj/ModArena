@@ -29,6 +29,12 @@ public:
     TObjectPtr<UArenaInputRouter> InputRouter;
 
     void ApplyUiInputMode(bool bShowUi, bool bFlushPressedKeys = false);
+    bool OpenAssetBrowser(const FString& InitialPath = FString());
+    void CloseAssetBrowser();
+    bool IsAssetBrowserOpen() const { return AssetBrowserWidget.IsValid(); }
+#if WITH_EDITOR
+    TSharedPtr<class SWidget> GetAssetBrowserForReview() const { return AssetBrowserWidget; }
+#endif
     void SetInputLayer(EArenaInputLayer Layer);
     void SyncEnhancedBindings(const FArenaBindings& Bindings);
     FArenaGameplayInputSample SampleGameplayInput(const FArenaBindings& Bindings);
@@ -49,6 +55,8 @@ private:
     void EnsureSlateOverlay(APawn* InPawn);
     void TeardownSlateOverlay();
 
+    void RemoveAssetBrowser();
+    TSharedPtr<class SWidget> AssetBrowserWidget;
     TSharedPtr<SArenaFrontOverlay> SlateFrontOverlay;
     TSharedPtr<class SWidget> SlateOverlayContainer;
 };

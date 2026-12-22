@@ -15,6 +15,8 @@ Open **ModArena Demo**, press **M** and browse with the arrows. **Enter** launch
 
 The reference versions are working assumptions for comparison. The source links in each report support individual mechanics. User choices such as first to three in freeze modes, Modern Strike toggle aim and uncapped gameplay take precedence. Proposed checks describe unfinished work unless a result is specifically recorded.
 
+The [v1.3.0 weapon audit](WeaponAudit-v1.3.0.md) compares all 37 built-in weapon and class entries with the projectile issues and lists the remaining balance checks.
+
 ## Finding the maps
 
 | Button in Mods | Current UE map | What to look for |

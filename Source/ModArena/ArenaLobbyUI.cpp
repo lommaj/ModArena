@@ -30,7 +30,7 @@ enum EAction { Start,Mode,Arena,Profile,Score,Clock,Switches,Mods,Host,Join,Free
     RoomMode,RoomMap,ApplyRoom,CancelRoom,RoomBots,EndMatch,Reopen,RoomProfile,VoteYes=44,VoteNo,Bit=40,Setting=50,
     TurnKit=70,KitView,KitTeam,ApplyKit,DefaultKit,RestoreMod,ReviewPage,RelayCrew,SaltSeries,
     Controls,SaveBindings,ResetBindings,ShowInactive,RecoverMod,SoloBots,OpenFiles,PickFile,ReadFile,CheckGitHub,PlayPick,PlaySunlock,PlayCableworks,TypeAddress,
-    GraphicsPage,ApplyGraphicsPage,AutoGraphics,ResetGraphics,BindAction=100,GraphicsOpt=140 };
+    GraphicsPage,ApplyGraphicsPage,AutoGraphics,ResetGraphics,BrowseAssets,BindAction=100,GraphicsOpt=140 };
 constexpr float BrowseWidth=64.f;
 constexpr int BindingRows=11;
 constexpr int BindingCount=2*BindingRows;
@@ -535,6 +535,11 @@ TArray<FOption> Rows(const AArenaRunner* H)
         if(M==8) Add(RelayCrew,TEXT("Solo teams"),H->bRelayCrew?TEXT("6 vs 6   /   All roles"):TEXT("2 vs 2"),true);
         Add(Switches,M==0?TEXT("Switches and solo bots"):TEXT("Gameplay switches"),TEXT("G"));
         Add(Mods,TEXT("Manage mods"),TEXT("M"));
+        if(H->GetNetMode()==NM_Standalone){
+            Out.Last().W=306.f;
+            const float ModsY=Out.Last().Y;
+            Out.Add({BrowseAssets,TEXT("Asset browser"),TEXT("F8"),402.f,ModsY,306.f,53.f,false});
+        }
         const int Left=Out.Num();
         if(H->SupportsLocalSession()) Add(Host,TEXT("Host room"),TEXT("H"));
         if(H->SupportsLocalSession() || PrivateClient()) Add(Join,TEXT("Join server"),TEXT("J"));
@@ -987,6 +992,11 @@ void AArenaRunner::FrontAction(int Row,int Direction)
     case Clock: TimeChoice=(TimeChoice+Direction+6)%6; break;
     case Switches: OpenFrontPage(FrontPage==4?9:2); break;
     case Mods: OpenFrontPage(6); break;
+    case BrowseAssets:{
+        auto* OwnerPC=Cast<AArenaPlayerController>(GetController());
+        if(!OwnerPC || !OwnerPC->OpenAssetBrowser())
+            FrontNotice=TEXT("Asset browser requires the local Play menu and a rendered viewport.");
+        return;}
     case Host: LaunchMatch(true); break;
     case Join: OpenFrontPage(5); break;
     case Free: LaunchMatch(false,true); break;
@@ -1197,6 +1207,7 @@ void AArenaRunner::FrontAction(int Row,int Direction)
 bool AArenaRunner::FrontInput(APlayerController* PC,AArenaState* S)
 {
     using namespace ArenaFront;
+    if(const auto* OwnerPC=Cast<AArenaPlayerController>(PC); OwnerPC && OwnerPC->IsAssetBrowserOpen()) return true;
     if(ConversionInput(PC,S)) return true;
     if(bFrontTravel) return true;
     if(S->Winner>=0 && !S->bLobbyOpen){
@@ -1244,6 +1255,7 @@ bool AArenaRunner::FrontInput(APlayerController* PC,AArenaState* S)
         if(Key(EKeys::H)){Trigger(Host);return true;}
         if(Key(EKeys::J)){Trigger(Join);return true;}
         if(Key(EKeys::F2)){Trigger(Lab);return true;}
+        if(Key(EKeys::F8)){Trigger(BrowseAssets);return true;}
     }
     if(FrontPage==1 && Key(EKeys::V)){ OpenFrontPage(11); return true; }
     if((FrontPage==6 || FrontPage==5 || FrontPage==7) && (PC->IsInputKeyDown(EKeys::LeftControl)||PC->IsInputKeyDown(EKeys::RightControl)) && Key(EKeys::V)){
@@ -1992,6 +2004,16 @@ bool FArenaTopNavAndGoreTest::RunTest(const FString&)
         Mod(Player->ModIndex,0),Gore(Player->GorePreset,2);
     TGuardValue<TSharedPtr<FModBrowser>> Browser(Player->ModBrowser,MakeShared<FModBrowser>());
     TGuardValue<FString> Notice(Player->FrontNotice,FString());
+    // The asset browser shares the final left-hand row with Manage mods.
+    const auto Setup=Rows(Player);
+    const int32 AssetsRow=Setup.IndexOfByPredicate([](const FOption& O){return O.Id==BrowseAssets;});
+    if(TestTrue(TEXT("Asset browser next to Manage mods"),AssetsRow>0 && Setup[AssetsRow-1].Id==Mods)){
+        int32 Dir=0;
+        for(int32 I=AssetsRow-1;I<=AssetsRow;++I){
+            const auto& Option=Setup[I];
+            TestEqual(TEXT("Independent lobby click target"),HitRow(Setup,Option.X+Option.W*.5f,Option.Y+Option.H*.5f,Dir),I);
+        }
+    }
     // 1. Settings page exposes Gore preset right below Flashes and preserves last 3 rows for ControlsProof.
     Player->FrontPage=1;
     const auto SetRows=Rows(Player);

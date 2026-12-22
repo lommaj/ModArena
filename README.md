@@ -113,6 +113,8 @@ Download and extract the Windows build to play without installing Unreal Engine.
 
 On the build PC, open **ModArena Demo** for the latest editor playtest. Press **Enter** for a solo match. **G** opens gameplay switches and **J** opens Join server. Change your display name, team preference and Rook outfit in Settings → Player profile.
 
+On the local **Play** screen, click **Asset browser** or press **F8**. Press **Ctrl+F** to search names and paths, filter by folder and type, then step through results with the arrow keys. Drag a model to orbit it, scroll to zoom, or select **Spin**. Use **Play** for audio and **Copy path** to identify an asset when reporting a problem. Press **Esc** to return. The browser lists the installed game's Unreal assets and loose announcer WAVs. Blueprint entries use labeled reference rigs. Packaged games can only list content included in that build.
+
 **To play a mod**, press **M**, browse with **Left** and **Right**, then press **Enter** or click **Play now**. Try **Instagib** for one-hit railgun matches, [Modern Strike](Docs/SaltRun.md) for round-based combat, [Squad Fortress](Docs/Relay.md) for class-based CTF or [Unreal Shooter](Docs/Circuit.md) for nine weapons with alternate fire. To pick a map or host, choose **Customize match** instead. **Mods → Restore base game** clears the active mod.
 
 **ModArena** and the December 16 Windows ZIP run the older 1.0.6 release. On that menu, browse to the mod, press **Down → Enter** for **Use selected mod**, then press **Enter** again from setup to start. Use matching packaged clients for the Docker room.
@@ -164,7 +166,7 @@ Use **1–9** to select a weapon, scroll to cycle or press **Q** for the previou
 | F5 | Toggle free run |
 | F6 | Switch between Field and Clear camera treatments |
 | F7 | Hide or restore the full HUD for clean views |
-| F8 | Show view controls and current values |
+| F8 | Open the asset browser on the local Play screen. During a match, show view controls and current values. |
 | [ and ] | Change horizontal field of view |
 | - and = | Change mouse sensitivity |
 | I | Invert vertical mouse input |

@@ -1,5 +1,7 @@
 #include "Core/ArenaPlayerController.h"
 #include "Core/ArenaLog.h"
+#include "Core/ArenaGameState.h"
+#include "ArenaAssetBrowser.h"
 #include "Core/ArenaRunner.h"
 #include "Core/ArenaSettingsSubsystem.h"
 #include "UI/SArenaFrontOverlay.h"
@@ -17,6 +19,44 @@
 AArenaPlayerController::AArenaPlayerController()
 {
     bAutoManageActiveCameraTarget = true;
+}
+
+bool AArenaPlayerController::OpenAssetBrowser(const FString& InitialPath)
+{
+    if (IsAssetBrowserOpen() || !IsLocalController() || GetNetMode() != NM_Standalone ||
+        GUsingNullRHI || !FApp::CanEverRender() || !FSlateApplication::IsInitialized()) return false;
+    UWorld* World = GetWorld();
+    UGameViewportClient* Viewport = World ? World->GetGameViewport() : nullptr;
+    const auto* State = World ? World->GetGameState<AArenaState>() : nullptr;
+    const auto* Hero = Cast<AArenaRunner>(GetPawn());
+    if (!Viewport || !State || !State->bLobbyOpen || !Hero || Hero->FrontPage != 0 ||
+        Hero->bFrontTravel || Hero->bTypingFrontText) return false;
+
+    AssetBrowserWidget = ArenaAssetBrowser::Create(World, ArenaAssetInventory::Collect(),
+        FSimpleDelegate::CreateUObject(this, &AArenaPlayerController::CloseAssetBrowser), InitialPath);
+    Viewport->AddViewportWidgetContent(AssetBrowserWidget.ToSharedRef(), 100);
+    FlushPressedKeys();
+    bShowMouseCursor = true;
+    SetInputMode(FInputModeUIOnly().SetWidgetToFocus(AssetBrowserWidget)
+        .SetLockMouseToViewportBehavior(EMouseLockMode::DoNotLock));
+    return true;
+}
+
+void AArenaPlayerController::RemoveAssetBrowser()
+{
+    if (!AssetBrowserWidget) return;
+    if (UGameViewportClient* Viewport = GetWorld() ? GetWorld()->GetGameViewport() : nullptr)
+        Viewport->RemoveViewportWidgetContent(AssetBrowserWidget.ToSharedRef());
+    AssetBrowserWidget.Reset();
+}
+
+void AArenaPlayerController::CloseAssetBrowser()
+{
+    if (!AssetBrowserWidget) return;
+    RemoveAssetBrowser();
+    ApplyUiInputMode(true, true);
+    if (FSlateApplication::IsInitialized())
+        FSlateApplication::Get().SetAllUserFocusToGameViewport();
 }
 
 void AArenaPlayerController::SetupInputComponent()
@@ -116,6 +156,7 @@ void AArenaPlayerController::OnUnPossess()
 {
     if (IsLocalController())
     {
+        RemoveAssetBrowser();
         PersistRunnerToSubsystem(GetPawn());
         if (SlateFrontOverlay.IsValid())
         {
@@ -137,6 +178,7 @@ void AArenaPlayerController::AcknowledgePossession(APawn* P)
 
 void AArenaPlayerController::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
+    RemoveAssetBrowser();
     TeardownSlateOverlay();
     Super::EndPlay(EndPlayReason);
 }
