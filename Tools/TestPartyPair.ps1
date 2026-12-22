@@ -63,10 +63,17 @@ function Assert-PairAppend([string]$path,[string[]]$lines,[string]$extra=''){
     }
     throw "Incompatible package and server inputs. Unexpected Windows directives or changed original bytes in $path"
 }
+# Current Windows packages include the whole mannequin folder for roster
+# animation. Older packages included only the unarmed clips. Validate every
+# byte of the suffix against one of these two exact packaging recipes.
+$mannequins='+DirectoriesToAlwaysCook=(Path="/Game/Characters/Mannequins")'
+if($mannequins -cnotin (Get-Content -LiteralPath "$project\$game")){
+    $mannequins='+DirectoriesToAlwaysCook=(Path="/Game/Characters/Mannequins/Anims/Unarmed")'
+}
 $cook=@(
     '[/Script/UnrealEd.ProjectPackagingSettings]',
     '+DirectoriesToAlwaysCook=(Path="/Game/Environment/Common")',
-    '+DirectoriesToAlwaysCook=(Path="/Game/Characters/Mannequins/Anims/Unarmed")',
+    $mannequins,
     '+DirectoriesToAlwaysCook=(Path="/Engine/BasicShapes")',
     '+DirectoriesToAlwaysCook=(Path="/Engine/EngineSky/VolumetricClouds")',
     '+DirectoriesToAlwaysCook=(Path="/Engine/EngineDebugMaterials")'

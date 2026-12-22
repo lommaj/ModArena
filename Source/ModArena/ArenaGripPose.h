@@ -65,6 +65,7 @@ namespace ArenaGripPose
     EArenaGripStyle Classify(ArenaCatalog::EForm Form);
 
     // Measure (and cache) the weapon-local pistol-grip / handle centroid in cm from LOD0 geometry.
+    bool PrecomputedWeaponGrip(ArenaCatalog::EForm Form, FVector& OutGrip);
     FVector MeasureWeaponGrip(const UStaticMesh* Mesh, ArenaCatalog::EForm Form);
 
     // Compute the SK_Glove_R root translation needed to place the glove's palm & trigger finger

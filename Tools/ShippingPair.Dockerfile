@@ -36,13 +36,10 @@ LABEL io.modarena.conversions="${MODARENA_CONVERSIONS}"
 LABEL io.modarena.community="${MODARENA_COMMUNITY}"
 ENV MODARENA_CONVERSIONS=${MODARENA_CONVERSIONS}
 ENV MODARENA_COMMUNITY=${MODARENA_COMMUNITY}
-USER root
-RUN set -eu; file=/usr/local/bin/modarena; \
-    test "$(grep -c '^args=(-server ' "$file")" = 1; \
-    sed -i 's/^args=(-server /args=(-server "-ini:Engine:[ConsoleVariables]:GameplayDebugger.AutoCreateGameplayDebuggerManager=0" /' "$file"; \
-    chmod 0555 "$file"; bash -n "$file"
-USER 19001:19001
-RUN /usr/local/bin/modarena --check | grep -Fxq -- '-ini:Engine:[ConsoleVariables]:GameplayDebugger.AutoCreateGameplayDebuggerManager=0'
+# The shared entry script already disables the debugger. Reject duplicates
+# here as well as in the post-build check in DockerArena.ps1.
+RUN bash -n /usr/local/bin/modarena && \
+    test "$(/usr/local/bin/modarena --check | grep -Fxc -- '-ini:Engine:[ConsoleVariables]:GameplayDebugger.AutoCreateGameplayDebuggerManager=0')" = 1
 RUN if [ "$MODARENA_SERIES" = overtime-v1 ]; then \
         MODE=SALTRUN GOAL=3 /usr/local/bin/modarena --check | grep -Fq '?Target=3?TimeLimit=0'; \
     else test "$MODARENA_SERIES" = none; fi

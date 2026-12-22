@@ -20,7 +20,7 @@ void Check(AArenaState& S,float Dt)
     static int32 Hz=0,Frames=0,Index=0,Actor=-1;
     static float Age=0;
     static FVector Home;
-    const int32 Slots[]={0,6,2},Delay[]={150,80,95},Stock[]={-1,80,52};
+    const int32 Slots[]={0,6,2},Delay[]={100,50,75},Stock[]={-1,100,80};
     const FKey Keys[]={EKeys::One,EKeys::Seven,EKeys::Three};
     const int32 Slot=Slots[Index];
     auto* PC=S.GetWorld()->GetFirstPlayerController();
@@ -68,11 +68,11 @@ void Check(AArenaState& S,float Dt)
         Visit(ArenaGear::Point(S.Layout,1)+FVector(0,0,20));
         Next(EPhase::Nova); break;
     case EPhase::Nova:
-        if(Gear->Charges(2)!=52) return;
+        if(Gear->Charges(2)!=Stock[2]) return;
         Visit(ArenaGear::Point(S.Layout,5)+FVector(0,0,20));
         Next(EPhase::Arc); break;
     case EPhase::Arc:
-        if(Gear->Charges(6)!=80) return;
+        if(Gear->Charges(6)!=Stock[1]) return;
         Visit(Home);
         Next(EPhase::Select); break;
     case EPhase::Select:
@@ -86,8 +86,8 @@ void Check(AArenaState& S,float Dt)
         Mark(TEXT("down"));
         Key(EKeys::LeftMouseButton,true); Next(EPhase::Hold); break;
     case EPhase::Hold:
-        // Nova's 52 charges cover 4 seconds plus the restart at rated pace.
-        if(Frames<(Slot==2 ? Hz*4 : Hz*11/2)) return;
+        // Four seconds plus the restart stays below both finite reserves.
+        if(Frames<(Slot ? Hz*4 : Hz*11/2)) return;
         Mark(TEXT("up"));
         Key(EKeys::LeftMouseButton,false); Next(EPhase::Pause); break;
     case EPhase::Pause:

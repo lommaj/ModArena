@@ -1,4 +1,6 @@
 #include "ArenaGear.h"
+#include "ArenaViewModel.h"
+#include "Conversion/SaltRun.h"
 #include "ArenaMode.h"
 #include "ArenaCatalog.h"
 #include "GoreLab.h"
@@ -43,6 +45,11 @@ void UArenaGear::UpdatePresentation(AArenaRunner* Hero,AArenaState* State,float 
         Attachment=AttachArenaCore(State,Rig,Equipped,Kit);
         Worn=Visual;
         BuildHeldFlash();
+    }
+    if(auto* Salt=Cast<ASaltRunner>(Hero); Salt && Attachment.IsValid()){
+        const float Progress=!Viewed && Salt->Ammo.Kit==Kit ?
+            Salt->Ammo.Progress(State->GetServerWorldTimeSeconds()):0.f;
+        ArenaView::DrawHeldReload(Attachment.Get(),State,ArenaCatalog::EForm(Visual),Progress);
     }
     if(Attachment.IsValid() && FlashSection!=INDEX_NONE){
         const bool Show=FlashLeft>0.f && !Viewed;

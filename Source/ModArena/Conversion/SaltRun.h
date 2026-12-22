@@ -103,6 +103,7 @@ public:
     bool CanFollowSalt(const AArenaRunner* Target,const AArenaState* State) const;
 #if WITH_EDITOR
     bool VerifyWaveFlash(bool Fired) const;
+    bool VerifyWaveReload(bool Detached) const;
     bool VerifySpectatorGear(const AArenaRunner* Focus,const AArenaState* State) const;
 #endif
     virtual void Tick(float Dt) override;
@@ -110,6 +111,12 @@ public:
     virtual bool ConsumePlayInput(APlayerController* PC,AArenaState* State) override;
 private:
     friend class ASaltHUD;
+#if !UE_BUILD_SHIPPING
+    void ObserveReloadProof(ASaltRunState* State,float Dt);
+    uint8 ReloadProofStep=0;
+    uint8 ReloadProofAck=0;
+    bool bReloadProofSent=false;
+#endif
     bool CanHandleAmmo(const ASaltRunState& State);
     double LastReloadSoundStart=-1;
     uint8 ReloadBeat=0;
@@ -167,6 +174,10 @@ public:
     virtual int32 PlayerContact(AArenaRunner* Player,bool Heavy) const override;
     virtual bool CanCross(AArenaRunner* Player) const override;
     virtual bool CheckTeamRules(AArenaRunner* A,AArenaRunner* B) override;
+#if !UE_BUILD_SHIPPING
+    bool RunThrowProof();
+    bool RunReloadProof();
+#endif
 private:
 #if WITH_EDITOR
     bool VerifyStock(ASaltRunner* Buyer,ASaltRunner* Rival);

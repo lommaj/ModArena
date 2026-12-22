@@ -479,6 +479,70 @@ static void FinishShell(UStaticMeshComponent* Shell)
     }
 }
 
+// Preload both halves on equip. The intact mesh remains the authoritative
+// grip/muzzle reference and the fallback if either cooked part is absent.
+static void PrepareMagazine(UProceduralMeshComponent* Root,UStaticMeshComponent* Stock,EForm Form,bool Camera)
+{
+    Root->ComponentTags.Remove(TEXT("ArenaSplitReady"));
+    TArray<USceneComponent*> Previous;
+    Root->GetChildrenComponents(false,Previous);
+    for(auto* Part:Previous)
+        if(IsValid(Part) && Part->ComponentHasTag(TEXT("ArenaReloadPart"))) Part->DestroyComponent();
+    Stock->SetVisibility(true);
+    if(!Stock->GetStaticMesh() || !HasDetachableMagazine(Form)) return;
+    const FString Prefix=TEXT("/Game/Pickups/Armory/Reloads/")+Stock->GetStaticMesh()->GetName();
+    auto Load=[&](const FString& Suffix){
+        const FString Path=Prefix+Suffix;
+        return FPackageName::DoesPackageExist(Path)?LoadObject<UStaticMesh>(nullptr,*Path):nullptr;
+    };
+    auto* Receiver=Load(TEXT("_Open"));
+    auto* Magazine=Load(TEXT("_Mag"));
+    if(!Receiver || !Magazine) return;
+    for(auto* Mesh:{Receiver,Magazine}){
+        auto* Part=NewObject<UStaticMeshComponent>(Root->GetOwner());
+        Part->ComponentTags.Add(TEXT("ArenaReloadPart"));
+        if(Mesh==Magazine) Part->ComponentTags.Add(TEXT("ArenaReloadMag"));
+        Part->SetupAttachment(Root);
+        Part->SetStaticMesh(Mesh);
+        FinishShell(Part);
+        // Blender exports named materials, the parent uses short slot names.
+        for(const auto& Slot:Part->GetMaterialSlotNames()){
+            if(Slot.ToString().EndsWith(TEXT("_Ion"))){
+                const int32 Ion=Stock->GetMaterialIndex(TEXT("Ion"));
+                if(Ion!=INDEX_NONE) Part->SetMaterialByName(Slot,Stock->GetMaterial(Ion));
+            }
+        }
+        Part->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+        Part->SetGenerateOverlapEvents(false);
+        Part->SetCanEverAffectNavigation(false);
+        Part->SetCastShadow(true);
+        Part->SetAffectDynamicIndirectLighting(false);
+        Part->SetOwnerNoSee(!Camera);
+        if(Camera){
+            Part->SetOnlyOwnerSee(true);
+            Part->SetFirstPersonPrimitiveType(EFirstPersonPrimitiveType::FirstPerson);
+            Part->SetVisibleInRayTracing(false);
+            Part->SetLightingChannels(true,false,true);
+        }
+        Part->SetVisibility(false);
+        Part->RegisterComponent();
+    }
+    Root->ComponentTags.Add(TEXT("ArenaSplitReady"));
+}
+
+static void PoseMagazine(UProceduralMeshComponent* Root,const FReloadPose& Pose)
+{
+    if(!Root->ComponentHasTag(TEXT("ArenaSplitReady"))) return;
+    for(const auto& Child:Root->GetAttachChildren()){
+        if(!Child) continue;
+        if(Child->ComponentHasTag(TEXT("ArenaCollector"))) Child->SetVisibility(!Pose.bSplit);
+        if(!Child->ComponentHasTag(TEXT("ArenaReloadPart"))) continue;
+        const bool Magazine=Child->ComponentHasTag(TEXT("ArenaReloadMag"));
+        if(Magazine && Pose.bSplit) Child->SetRelativeTransform(Pose.Insert);
+        Child->SetVisibility(Pose.bSplit && (!Magazine || Pose.bInsert));
+    }
+}
+
 UStaticMeshComponent* CreateDrop(AArenaState* State,const ArenaCatalog::FRow& Entry,FVector Location)
 {
     auto* Mesh=CollectorMesh(Entry,TEXT("drop"));
@@ -509,7 +573,7 @@ UStaticMeshComponent* CreateDrop(AArenaState* State,const ArenaCatalog::FRow& En
     return Model;
 }
 
-void MountCollector(UProceduralMeshComponent* Root,UStaticMesh* Mesh,bool Carried)
+UStaticMeshComponent* MountCollector(UProceduralMeshComponent* Root,UStaticMesh* Mesh,bool Carried)
 {
     auto* Shell=NewObject<UStaticMeshComponent>(Root->GetOwner());
     Shell->ComponentTags.Add(TEXT("ArenaCollector"));
@@ -523,6 +587,7 @@ void MountCollector(UProceduralMeshComponent* Root,UStaticMesh* Mesh,bool Carrie
     Shell->SetOwnerNoSee(Carried);
     Shell->SetAffectDynamicIndirectLighting(false);
     Shell->RegisterComponent();
+    return Shell;
 }
 
 void PaintCore(UObject* Owner,UMaterialInterface* Alloy,const FPalette& Style,UMaterialInstanceDynamic** Paint)
@@ -639,7 +704,7 @@ static UProceduralMeshComponent* MakeHeldCore(AArenaState* State,USkeletalMeshCo
     }
     Piece.Submit(Part,Paint);
     Part->RegisterComponent();
-    if(Mesh) MountCollector(Part,Mesh,true);
+    if(Mesh) PrepareMagazine(Part,MountCollector(Part,Mesh,true),Form,false);
     return Part;
 }
 
@@ -660,7 +725,9 @@ void DestroyArenaCore(UProceduralMeshComponent* Part)
     TArray<USceneComponent*> Children;
     Part->GetChildrenComponents(false,Children);
     for(auto* Child:Children)
-        if(IsValid(Child) && Child->ComponentHasTag(TEXT("ArenaCollector"))) Child->DestroyComponent();
+        if(IsValid(Child) && (Child->ComponentHasTag(TEXT("ArenaCollector")) ||
+            Child->ComponentHasTag(TEXT("ArenaReloadPart")) ||
+            Child->ComponentHasTag(TEXT("ArenaHeldInsert")))) Child->DestroyComponent();
     Part->DestroyComponent();
 }
 
@@ -714,6 +781,61 @@ struct FSaltKick
         Body.SetRotation(Arc.Quaternion()*Body.GetRotation());
     }
 };
+}
+
+static void BuildReloadInsert(UProceduralMeshComponent* Insert,const AArenaState* State,ArenaCatalog::EForm Form)
+{
+    using namespace ArenaView;
+    FShape Shape;
+    UMaterialInstanceDynamic* Paint[Count];
+    PaintCore(Insert,State->Alloy,Palette(Form),Paint);
+    Paint[Porcelain]->SetVectorParameterValue(TEXT("Tint"),FLinearColor(.68f,.39f,.107f));
+    Paint[Porcelain]->SetScalarParameterValue(TEXT("Metal"),.84f);
+    if(Form==EForm::Fold){
+        // Red ribbed smoothbore shell with a stepped brass rim and primer.
+        Paint[Signal]->SetVectorParameterValue(TEXT("Tint"),FLinearColor(.42f,.023f,.015f));
+        Shape.Band(Signal,0,5.4,.03,1.12);
+        for(int32 I=0;I<7;++I) Shape.Band(Signal,-1.9+I*.61,.14,1.1,1.16);
+        Shape.Band(Porcelain,-3.12,1.15,.05,1.14);
+        Shape.Band(Porcelain,-3.71,.19,.05,1.23);
+        Shape.Band(Titanium,-3.82,.1,.01,.42);
+        Shape.Band(Graphite,2.69,.09,.04,.9);
+    }
+    Shape.Submit(Insert,Paint);
+}
+
+void ArenaView::DrawHeldReload(UProceduralMeshComponent* Gun,const AArenaState* State,EForm Form,float Progress)
+{
+    if(!Gun || !State || !State->Alloy) return;
+    const auto Pose=HeldReloadPose(Form,Progress);
+    if(Form!=EForm::Fold){
+        PoseMagazine(Gun,Pose);
+        return;
+    }
+    UProceduralMeshComponent* Insert=nullptr;
+    for(const auto& Child:Gun->GetAttachChildren()){
+        if(Child && Child->ComponentHasTag(TEXT("ArenaHeldInsert"))){
+            Insert=Cast<UProceduralMeshComponent>(Child);
+            break;
+        }
+    }
+    if(!Pose.bInsert){
+        if(Insert && Insert->IsVisible()) Insert->SetVisibility(false);
+        return;
+    }
+    if(!Insert){
+        Insert=NewObject<UProceduralMeshComponent>(Gun->GetOwner());
+        Insert->ComponentTags.Add(TEXT("ArenaHeldInsert"));
+        Insert->SetupAttachment(Gun);
+        Insert->SetOwnerNoSee(true);
+        Insert->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+        Insert->SetGenerateOverlapEvents(false);
+        Insert->SetCanEverAffectNavigation(false);
+        BuildReloadInsert(Insert,State,Form);
+        Insert->RegisterComponent();
+    }
+    Insert->SetRelativeTransform(Pose.Insert);
+    Insert->SetVisibility(true);
 }
 
 struct FArenaViewModel
@@ -791,7 +913,8 @@ struct FArenaViewModel
     {
         using namespace ArenaView;
         const bool Show=Pose.bSupport && Grip.IsValid() && !Grip->bHiddenInGame && Grip->GetSkinnedAsset();
-        if(Insert.IsValid() && !(Show && Pose.bInsert)) Insert->SetVisibility(false);
+        PoseMagazine(Body.Get(),Show?Pose:FReloadPose{});
+        if(Insert.IsValid() && !(Show && Pose.bInsert && Form==EForm::Fold)) Insert->SetVisibility(false);
         if(!Show){
             if(Support.IsValid()) Support->SetVisibility(false);
             return;
@@ -829,60 +952,16 @@ struct FArenaViewModel
         const int32 SignalIndex=Support->GetMaterialIndex(TEXT("Signal"));
         if(SignalIndex!=INDEX_NONE && GripSignal.IsValid()) Support->SetMaterial(SignalIndex,GripSignal.Get());
         Support->SetVisibility(true);
-        if(!Pose.bInsert) return;
+        if(!Pose.bInsert || Form!=EForm::Fold) return;
 
         if(!Insert.IsValid()){
             Insert=NewObject<UProceduralMeshComponent>(Hero);
+            Insert->ComponentTags.Add(TEXT("ArenaViewInsert"));
             Mount(Insert.Get());
             InsertForm=EForm::Count;
         }
         if(InsertForm!=Form){
-            FShape Shape;
-            UMaterialInstanceDynamic* Paint[Count];
-            PaintCore(Hero,State->Alloy,Palette(Form),Paint);
-            Paint[Porcelain]->SetVectorParameterValue(TEXT("Tint"),FLinearColor(.68f,.39f,.107f));
-            Paint[Porcelain]->SetScalarParameterValue(TEXT("Metal"),.84f);
-            if(Form==EForm::Fold){
-                // Red ribbed smoothbore shell with a stepped brass rim and primer.
-                Paint[Signal]->SetVectorParameterValue(TEXT("Tint"),FLinearColor(.42f,.023f,.015f));
-                Shape.Band(Signal,0,5.4,.03,1.12);
-                for(int32 I=0;I<7;++I) Shape.Band(Signal,-1.9+I*.61,.14,1.1,1.16);
-                Shape.Band(Porcelain,-3.12,1.15,.05,1.14);
-                Shape.Band(Porcelain,-3.71,.19,.05,1.23);
-                Shape.Band(Titanium,-3.82,.1,.01,.42);
-                Shape.Band(Graphite,2.69,.09,.04,.9);
-            }else{
-                // Chamfered double-stack insert with pressed ribs and a top round.
-                const bool Slim=Form==EForm::Spark || Form==EForm::Veil || Form==EForm::Skip;
-                const double W=Slim?2.18:3.22, H=Slim?1.52:2.06, D=Slim?10.5:7.6;
-                auto Plate=[&](ECoat Coat,double X,double Y,double Z,double A,double B,double C){
-                    const double Cut=FMath::Min3(A,B,.32)*.55;
-                    const FVector2D Edge[]={{-A,-B+Cut},{-A+Cut,-B},{A-Cut,-B},{A,-B+Cut},
-                        {A,B-Cut},{A-Cut,B},{-A+Cut,B},{-A,B-Cut}};
-                    for(int32 I=0;I<8;++I){
-                        const auto L=Edge[I],R=Edge[(I+1)%8];
-                        const FVector P(X+L.X,Y+L.Y,Z-C), Q(X+R.X,Y+R.Y,Z-C);
-                        const FVector Lift(0,0,2*C);
-                        Shape.Batch[Coat].Face(P,Q,Q+Lift,P+Lift);
-                    }
-                    for(int32 I=1;I<=5;I+=2){
-                        auto Point=[&](int32 J,double Sign){return FVector(X+Edge[J].X,Y+Edge[J].Y,Z+Sign*C);};
-                        Shape.Batch[Coat].Face(Point(0,1),Point(I,1),Point(I+1,1),Point(I+2,1));
-                        Shape.Batch[Coat].Face(Point(0,-1),Point(I+2,-1),Point(I+1,-1),Point(I,-1));
-                    }
-                };
-                Plate(Graphite,0,0,-D*.5,W,H,D*.5);
-                Plate(Rubber,0,0,-D,W+.22,H+.22,.38);
-                Plate(Titanium,0,0,-D+.54,W+.08,H+.08,.1);
-                for(int32 Side:{-1,1}){
-                    for(int32 J=-1;J<=1;++J) Plate(Rubber,J*W*.49,Side*H,-D*.49,.21,.09,D*.34);
-                    Plate(Titanium,0,Side*(H-.06),-.07,W-.07,.14,.25);
-                }
-                Shape.Band(Porcelain,-.4,W*1.36,.01,.62);
-                Shape.Band(Titanium,-W+.26,.24,.01,.66);
-                Shape.Band(Porcelain,W*.68,W*.49,.01,.47);
-            }
-            Shape.Submit(Insert.Get(),Paint);
+            BuildReloadInsert(Insert.Get(),State,Form);
             InsertForm=Form;
         }
         Insert->SetRelativeTransform(Pose.Insert);
@@ -931,6 +1010,7 @@ struct FArenaViewModel
                 ArenaView::ReportFallback(Entry,TEXT("camera"),TEXT("trim"));
             }
         }
+        ArenaView::PrepareMagazine(Body.Get(),Collector.Get(),Form,true);
         const uint64 Bit=uint64(1)<<uint32(Form);
         if(Trim.IsValid() && !(LoggedForms&Bit)){
             LoggedForms|=Bit;
@@ -967,6 +1047,7 @@ struct FArenaViewModel
             Ring=Make(NewObject<UProceduralMeshComponent>(Hero),Body.Get());
             Core=Make(NewObject<UProceduralMeshComponent>(Hero),Body.Get());
             Collector=Make(NewObject<UStaticMeshComponent>(Hero),Body.Get());
+            Collector->ComponentTags.Add(TEXT("ArenaCollector"));
             constexpr const TCHAR* GripPath=TEXT("/Game/Rigs/Grip/SK_Glove_R");
             auto* Mesh=FPackageName::DoesPackageExist(GripPath)?LoadObject<USkeletalMesh>(nullptr,GripPath):nullptr;
             if(Mesh && Mesh->GetRefSkeleton().FindBoneIndex(TEXT("index_02"))!=INDEX_NONE){
@@ -1248,6 +1329,26 @@ void AArenaRunner::UpdateViewModel(const AArenaState* State,float Dt)
 }
 
 #if WITH_EDITOR
+bool ASaltRunner::VerifyWaveReload(bool Detached) const
+{
+    const auto* Model=ViewModel.Get();
+    if(!Model || Model->Form!=ArenaCatalog::EForm::Wave || !Model->Body.IsValid() ||
+       !Model->Collector.IsValid() || Model->Collector->IsVisible()==Detached) return false;
+    int32 Parts=0,Magazines=0;
+    for(const auto& Child:Model->Body->GetAttachChildren()){
+        if(!Child || !Child->ComponentHasTag(TEXT("ArenaReloadPart"))) continue;
+        auto* Part=Cast<UStaticMeshComponent>(Child);
+        if(!Part || !Part->GetStaticMesh() || !Part->IsRegistered() || !Part->bOnlyOwnerSee ||
+           Part->IsVisible()!=Detached) return false;
+        ++Parts;
+        if(Part->ComponentHasTag(TEXT("ArenaReloadMag"))){
+            ++Magazines;
+            if(Detached && Part->GetRelativeLocation().Size()<5.) return false;
+        }
+    }
+    return Parts==2 && Magazines==1 && (!Detached || (Model->Support.IsValid() && Model->Support->IsVisible()));
+}
+
 bool ASaltRunner::VerifyWaveFlash(bool Fired) const
 {
     const auto* Model=ViewModel.Get();

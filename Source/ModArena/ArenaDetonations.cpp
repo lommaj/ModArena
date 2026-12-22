@@ -56,8 +56,9 @@ void FArenaNiagaraPool::FAmmoBurst::Draw()
     }
 }
 
-void FArenaNiagaraPool::StampScorch(AArenaState* State, FVector At, FVector Normal)
+void FArenaNiagaraPool::StampScorch(AArenaState* State, FVector At, FVector Normal, float Radius)
 {
+    if(!IsValid(State) || State->GetNetMode()==NM_DedicatedServer || Normal.IsNearlyZero()) return;
     // Fuse events can be in open air. Project only onto nearby arena geometry.
     FHitResult Hit;
     if (!State->GetWorld()->LineTraceSingleByChannel(Hit,At+Normal*8.,At-Normal*32.,ECC_Visibility)
@@ -70,10 +71,10 @@ void FArenaNiagaraPool::StampScorch(AArenaState* State, FVector At, FVector Norm
         auto* Decal = NewObject<UDecalComponent>(State);
         Slot.Mat = UMaterialInstanceDynamic::Create(Base,Decal);
         Decal->SetDecalMaterial(Slot.Mat.Get());
-        Decal->DecalSize = FVector(5.,62.,62.);
         Decal->RegisterComponent();
         Slot.Decal = Decal;
     }
+    Slot.Decal->DecalSize = FVector(5.,Radius,Radius);
     Slot.Mat->SetScalarParameterValue(TEXT("Age"),0);
     Slot.Mat->SetScalarParameterValue(TEXT("Seed"),FMath::FRandRange(0.f,32.f));
     Slot.Decal->SetWorldLocationAndRotation(Hit.ImpactPoint,(-Hit.ImpactNormal).Rotation());

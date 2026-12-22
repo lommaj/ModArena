@@ -115,7 +115,7 @@ public:
     FString PracticeDifficultyLabel() const;
     float GuidePace() const {return bHard?490.f:365.f;}
     void ResetRunner(AArenaRunner* Player);
-    void HurtPlayer(AArenaRunner* Player,int32 Amount,AArenaRunner* Attacker=nullptr,const FHitResult* Contact=nullptr,bool Heavy=false,bool Burst=false);
+    void HurtPlayer(AArenaRunner* Player,int32 Amount,AArenaRunner* Attacker=nullptr,const FHitResult* Contact=nullptr,bool Heavy=false,bool Burst=false,bool PierceArmor=false);
     void Award(AArenaRunner* Player,int32 Victim=-1);
     void ResolveDeadline(int32 Scorer=-1);
     virtual int32 PointsForFrag(AArenaRunner* Player) const { return 1; }
@@ -138,7 +138,7 @@ public:
     void BreakWindow();
     bool ClaimSupply(AArenaRunner* P,FVector Position);
     void Pulse(AArenaRunner* Who,bool Heavy);
-    void ResolveCore(ACharacter* Source,bool Heavy,FVector Start,FVector Aim,const FHitResult& Hit,int32 Value=0,bool Announce=true,uint8 Origin=255,bool Burst=false,bool Draw=true);
+    void ResolveCore(ACharacter* Source,bool Heavy,FVector Start,FVector Aim,const FHitResult& Hit,int32 Value=0,bool Announce=true,uint8 Origin=255,bool Burst=false,bool Draw=true,bool AllowHeadshot=true);
     bool CircuitCapacity(uint8 Slot,bool Alternate) const;
     bool PlayCore(ACharacter* Source,uint8 Core,bool Heavy,FVector Start,FVector Aim);
     void TickCores(float Dt);
@@ -151,6 +151,7 @@ public:
     bool TraceArenaPulse(FVector Start,FVector End,ACharacter* Source,FHitResult& Hit);
     int32 TraceRailBeam(FVector Start,FVector End,ACharacter* Source,TArray<FHitResult>& OutHits,bool& OutBrokeWindow);
     bool BoostFromContact(AArenaRunner* Who,const FHitResult& Hit);
+    bool BoostFromBlast(AArenaRunner* Who,FVector Center);
     UFUNCTION(BlueprintNativeEvent, Category="Arena") void BuildRoom();
     UFUNCTION(BlueprintNativeEvent, Category="Arena") int32 ImpactDamage(FName Joint,bool Heavy);
     UFUNCTION(BlueprintImplementableEvent, Category="Arena") void OnFrag(int32 NewScore);

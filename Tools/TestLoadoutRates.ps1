@@ -19,7 +19,7 @@ if($ReviewRun){
 "Rate evidence $out"
 $rates=30,60,144,480
 $packs='Base','Circuit','CircuitAlt'
-$delays=@{Base=@(150,680,95,330,710,790,80,995,1250);Circuit=@(215,390,590,305,710,280,490,455,1350);CircuitAlt=@(420,650,850,510,920,620,780,740,1650)}
+$delays=@{Base=@(100,950,75,360,800,800,50,1450,105);Circuit=@(240,360,320,110,680,420,620,480,1600);CircuitAlt=@(125,620,880,65,820,560,780,820,1600)}
 $summary=@()
 $binary=''
 $seen=@{}
@@ -54,7 +54,7 @@ foreach($pack in $packs){
         $events=@(Get-Content $files[0].FullName|ConvertFrom-Json)
         $uses=@($events|Where-Object event -eq 'gear.use')
         $cues=[regex]::Matches($log,'ACTION_SOUND source=(\d+) local=1 action=(\w+) alt=([01]) samples=(\d+)')
-        $expected=switch($pack){Base{175} Circuit{95} CircuitAlt{50}}
+        $expected=switch($pack){Base{272} Circuit{166} CircuitAlt{111}}
         if($uses.Count -ne $expected -or $uses.Count -ne $result[0].uses -or $cues.Count -ne $uses.Count -or
            $cues.Count -ne $result[0].cues){throw "Count mismatch $id, $($uses.Count) uses and $($cues.Count) cues"}
         $signature=for($i=0;$i -lt $uses.Count;++$i){

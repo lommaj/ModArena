@@ -6,7 +6,7 @@ In **ModArena Demo**, press **M**, browse to **Modern Strike** and press **Enter
 
 Click **right mouse** to raise your weapon and aim. Click again to lower it. **Left mouse** fires. Press **V** for the medic or recall action. The older 1.0.6 package lists this mod as **Salt Run** and uses right mouse for secondary actions. Server commands still accept `SALTRUN`.
 
-**Salt 1.7.0** is the current source version. The full shop first shipped in Salt 1.3.0. The older Windows 1.0.6 client uses the names in parentheses. On that client choose **Use selected mod** and press **Enter** from setup to start. FallRooms and CircuitFix have Salt 1.1.0 and use the first four keys.
+**Salt 1.8.0** is the current source version. The full shop first shipped in Salt 1.3.0. The older Windows 1.0.6 client uses the names in parentheses. On that client choose **Use selected mod** and press **Enter** from setup to start. FallRooms and CircuitFix have Salt 1.1.0 and use the first four keys.
 
 | Key | Choice | Credits | Purpose |
 | --- | --- | ---: | --- |
@@ -21,7 +21,7 @@ Click **right mouse** to raise your weapon and aim. Click again to lower it. **L
 | 9 | Knife (Knot) | 1 | Close contact |
 | 0 | Recall pistol (Veil) | 2 | Attacker purchase. V returns the player to their start without refilling health |
 
-## Weapon handling in Salt 1.7.0
+## Weapon handling in Salt 1.8.0
 
 The server resolves firearm hits immediately. Tracers show where those hits went. Damage below is before armor. Tap for each shot with Spark, Reach and Veil. The other weapons repeat while held, subject to the server cooldown. Right-click toggles sights. The sniper uses a 24 degree field of view and the marksman rifle uses 42 degrees.
 
@@ -41,7 +41,7 @@ With **Bullet penetration** enabled, Wave, Reach and SaltPrism can shoot through
 
 ## Ammunition and recoil
 
-The current [Modern Strike weapon pass](https://github.com/lommaj/ModArena/issues/293) uses Salt 1.7.0. Both host and client need matching catalog data.
+The current [Modern Strike weapon pass](https://github.com/lommaj/ModArena/issues/293) uses Salt 1.8.0. Both host and client need matching catalog data.
 
 | Weapon | Loaded | Reserve | Reload |
 | --- | ---: | ---: | ---: |
@@ -63,6 +63,12 @@ Sustained fire from Wave, Skip or Chime climbs and drifts laterally. The reticle
 The first-person gun kicks and settles differently for each firearm. Spent brass spins out of the receiver. Fold ejects a red hull after the pump delay and SaltPrism releases its case after the bolt delay. A short wisp of smoke rises after sustained fire. Stable View and reduced effects hide these local effects.
 
 The surface hit determines the debris. Concrete throws dust and chips, metal produces a few brief sparks, and wooden props tagged `Wood` shed splinters. A broken window sheds glass without an explosion. The server sends the surface with each shot, so use matching client and server builds.
+
+### Third-person reloads and hit locations
+
+Wave, Skip, Reach, Chime, Prism, Spark and Veil each have a separate receiver and magazine. From 16% to 64% of the replicated reload interval, the support hand slides the magazine clear, moves to the belt and seats the replacement. First-person and observer views share the same contact point on the magazine. A single intact mesh returns when the reload finishes or is cancelled. Stable and reduced first-person views keep that mesh throughout. Fold feeds one shell per interval. Packaged multiplayer interruption checks and player review remain under [#297](https://github.com/lommaj/ModArena/issues/297).
+
+If a shot has an explicit hit bone it takes precedence. On a direct capsule hit without bone information, the top quarter of the capsule's half-height counts as the head. The server uses each firearm's own damage table, applies any loss through cover and then resolves armor. Fold keeps its pellet damage, Chime has no head bonus, and Knot uses the target's facing.
 
 ## Tactical grenades
 

@@ -1,6 +1,60 @@
 #include "ArenaViewModel.h"
 #include "ArenaCatalog.h"
 
+namespace
+{
+// Local centimetres, measured against each split's seated geometry. The
+// source origin stays fixed for both meshes, including the slanted wells.
+struct FMagazinePath { FVector Grip; double Slope, Clearance; };
+FMagazinePath MagazinePath(ArenaCatalog::EForm Form)
+{
+    using ArenaCatalog::EForm;
+    switch(Form){
+        case EForm::Wave: return {{22,-1,-8.5},.48,6};
+        case EForm::Skip: return {{13,-1,-11},.36,6};
+        case EForm::Reach: return {{18.4,-1,-10.5},0,6};
+        case EForm::Chime: return {{11.4,-1,-9.3},0,6};
+        case EForm::SaltPrism: return {{16.4,-1,-8.6},0,5};
+        case EForm::Spark: return {{-1.8,-1,-13.6},-.24,10};
+        case EForm::Veil: return {{-4.1,-1,-12.2},-.27,9.5};
+        default: return {};
+    }
+}
+
+void DriveMagazine(ArenaView::FReloadPose& Pose,ArenaCatalog::EForm Form,float T,bool Held)
+{
+    using ArenaCatalog::EForm;
+    const auto Path=MagazinePath(Form);
+    const FVector Seat=Path.Grip;
+    auto Ramp=[T](float A,float B){return FMath::SmoothStep(A,B,T);};
+    // Slide clear before rotating. Hold briefly at the belt for the exchange.
+    const double Slide=Ramp(.16f,.255f)-Ramp(.535f,.64f);
+    const double Away=Ramp(.255f,.345f)-Ramp(.38f,.535f);
+    const FVector Rest=Held?FVector(2,-17,-27):Pose.Weapon.InverseTransformVectorNoScale(FVector(0,-17,-43));
+    const FVector Clear=FVector(Path.Slope,0,-1)*Path.Clearance;
+    const FVector Grip=FMath::Lerp(Seat+Clear*Slide,Rest,Away);
+    const FQuat Tilt=FRotator(-12*Away,8*Away,15*Away).Quaternion();
+    Pose.Insert=FTransform(Tilt,Grip-Tilt.RotateVector(Seat));
+    Pose.bSplit=T>.16f && T<.64f;
+    Pose.bInsert=Pose.bSplit;
+
+    const double Rack=Ramp(.725f,.785f)-Ramp(.785f,.86f);
+    const bool Pistol=Form==EForm::Spark || Form==EForm::Veil;
+    const FVector RackPoint=Form==EForm::SaltPrism?FVector(.4-5.*Rack,-7.,-2.6+2.1*Rack):
+        Pistol?FVector(2.-3.4*Rack,-4.,-.3):FVector(8.-4.5*Rack,-4.5,-1.);
+    const FVector Start=Held?Seat:Rest;
+    Pose.Palm=FMath::Lerp(Start,Grip,Ramp(.025f,.16f));
+    Pose.Palm=FMath::Lerp(Pose.Palm,RackPoint,Ramp(.65f,.745f));
+    Pose.Palm=FMath::Lerp(Pose.Palm,Start,Ramp(.81f,.955f));
+    Pose.bSupport=T>.025f && T<.955f;
+}
+}
+
+bool ArenaView::HasDetachableMagazine(ArenaCatalog::EForm Form)
+{
+    return MagazinePath(Form).Clearance>0;
+}
+
 ArenaView::FReloadPose ArenaView::ReloadPose(ArenaCatalog::EForm Form,float Progress,double Fit,bool Stable,bool Reduced)
 {
     using ArenaCatalog::EForm;
@@ -9,8 +63,7 @@ ArenaView::FReloadPose ArenaView::ReloadPose(ArenaCatalog::EForm Form,float Prog
     const bool Bolt=Form==EForm::SaltPrism;
     const bool Shell=Form==EForm::Fold;
     if(Stable || !FMath::IsFinite(Progress) || Progress<=0 || Progress>=1 ||
-       !(Pistol || Bolt || Shell || Form==EForm::Wave || Form==EForm::Skip ||
-         Form==EForm::Reach || Form==EForm::Chime)) return Out;
+       !(Shell || HasDetachableMagazine(Form))) return Out;
 
     // Use the server interval directly, with no accumulating phase or local
     // completion event. The Fold interval covers a single shell.
@@ -30,47 +83,45 @@ ArenaView::FReloadPose ArenaView::ReloadPose(ArenaCatalog::EForm Form,float Prog
     Out.Weight=Raise*(Reduced?.14f:1.f);
     if(Reduced) return Out;
 
-    const float Approach=Ramp(.31f,.615f);
-    const float Release=Ramp(.67f,.86f);
-    const float Distance=1.f-Approach;
-    // The forged receivers include their fixed housings. Insert tops travel
-    // into the base of each housing, never detaching the sight or firing grip.
-    FVector Mouth;
-    switch(Form){
-        case EForm::Wave: Mouth={24.4,0,-22.1}; break;
-        case EForm::Skip: Mouth={18.,0,-21.4}; break;
-        case EForm::Reach:Mouth={16.7,0,-13.9}; break;
-        case EForm::Chime:Mouth={14.6,0,-14.1}; break;
-        case EForm::SaltPrism:Mouth={16.2,0,-10.5}; break;
-        case EForm::Fold:Mouth={14.,0,-6.6}; break;
-        default:Mouth={0.,0,-18.}; break;
+    if(!Shell){
+        DriveMagazine(Out,Form,T,false);
+        return Out;
     }
-    const double Lean=Form==EForm::Wave?31.:Form==EForm::Skip?11.:0.;
-    const FRotator Tilt(Shell?8.+Distance*17.:Lean-Distance*8.,Distance*12.,Distance*16.);
-    const FVector Down=Out.Weapon.InverseTransformVectorNoScale(FVector(0,-17,-43));
-    const FVector Travel=Down*FMath::Square(Distance)+
-        (Shell?FVector(-7,-5,-4):FVector(Form==EForm::Wave?8.:3.,-6,-8))*Distance;
-    const FVector Slide=Shell?FVector(6.,0,1.5):Tilt.RotateVector(FVector(0,0,Pistol?11.:8.));
-    const FVector Feed=Mouth+Travel+Slide*Ramp(.565f,.68f);
+    const float Distance=1.f-Ramp(.31f,.615f);
+    const FRotator Tilt(8.+Distance*17.,Distance*12.,Distance*16.);
+    const FVector Rest=Out.Weapon.InverseTransformVectorNoScale(FVector(0,-17,-43));
+    const FVector Mouth(14.,0,-6.6);
+    const FVector Travel=Rest*FMath::Square(Distance)+FVector(-7,-5,-4)*Distance;
+    const FVector Feed=Mouth+Travel+FVector(6.,0,1.5)*Ramp(.565f,.68f);
     Out.Insert=FTransform(Tilt,Feed);
     Out.bInsert=T>.30f && T<.68f;
-
-    // Reach to the floorplate, lower the hand, bring up the insert and
-    // follow the seating impulse. The scoped rifle then gets a bolt stroke.
-    const FVector SeatPoint=Mouth+FVector(0,-1.3,-1.8);
-    const FVector Rest=Down;
-    const FVector Extract=FMath::Lerp(Rest,SeatPoint,Beat(.025f,.18f,.33f));
-    const FVector Grasp=Shell?FVector(-1.8,-2,-1.6):Tilt.RotateVector(FVector(0,-1.2,-6.));
-    const FVector Hold=FMath::Lerp(Feed+Grasp,SeatPoint,Ramp(.56f,.66f));
-    const FVector Deliver=FMath::Lerp(Extract,Hold,Ramp(.3f,.39f));
-    const FVector RackPoint=Bolt?FVector(.4-5.*Rack,-7.,-2.6+2.1*Rack):
-        Pistol?FVector(2.-3.4*Rack,-4.,-.3):FVector(8.-4.5*Rack,-4.5,-1.);
-    const FVector Withdraw=Shell?Rest:FMath::Lerp(SeatPoint,RackPoint,Ramp(.66f,.745f))+
-        FVector(0,-6.,-1.)*Beat(.66f,.70f,.745f);
-    Out.Palm=Shell?FMath::Lerp(Hold,Rest,Release):
-        FMath::Lerp(FMath::Lerp(Deliver,Withdraw,Ramp(.645f,.68f)),Rest,Ramp(.81f,.955f));
-    Out.bSupport=T>(Shell?.30f:.025f) && T<(Shell?.86f:.955f);
+    const FVector Hold=FMath::Lerp(Feed+FVector(-1.8,-2,-1.6),Mouth+FVector(0,-1.3,-1.8),Ramp(.56f,.66f));
+    Out.Palm=FMath::Lerp(Hold,Rest,Ramp(.67f,.86f));
+    Out.bSupport=T>.30f && T<.86f;
     return Out;
+}
+
+ArenaView::FReloadPose ArenaView::HeldReloadPose(ArenaCatalog::EForm Form,float Progress)
+{
+    using ArenaCatalog::EForm;
+    auto Pose=ReloadPose(Form,Progress,1.,false,false);
+    if(Pose.Weight<=0) return Pose;
+    if(Form!=EForm::Fold){
+        DriveMagazine(Pose,Form,Progress,true);
+    }else{
+        const float Fetch=1.f-FMath::SmoothStep(.34f,.59f,Progress);
+        const float Stow=FMath::SmoothStep(.05f,.32f,Progress)*Fetch;
+        const float Return=FMath::SmoothStep(.68f,.85f,Progress);
+        const FVector AtSeat=ReloadPose(Form,.62f,1.,false,false).Palm;
+        Pose.Palm=FMath::Lerp(AtSeat,FVector(2.,-17.,-27.),double(FMath::Max(Stow,Return)));
+        Pose.bInsert=Progress>.32f && Progress<.64f;
+        if(Pose.bInsert)
+            Pose.Insert.SetTranslation(Pose.Palm+Pose.Insert.GetRotation().RotateVector(FVector(2.,1.5,1.)));
+    }
+    const auto Angle=Pose.Weapon.Rotator();
+    Pose.Weapon=FTransform(FRotator(Angle.Pitch*.65,Angle.Yaw*.64,Angle.Roll*.74),
+        FVector(-4.,-3.,3.));
+    return Pose;
 }
 
 #if WITH_DEV_AUTOMATION_TESTS
@@ -88,8 +139,18 @@ bool FArenaSaltReloadMotionTest::RunTest(const FString&)
             TestFalse(TEXT("No knife reload"),Center.Weight>0 || Center.bSupport || Center.bInsert);
             continue;
         }
+        const bool Shell=Form==EForm::Fold;
+        const FVector Seat=MagazinePath(Form).Grip;
         TestTrue(TEXT("Support and insert travel together"),Center.bSupport && Center.bInsert &&
-            FVector::Distance(Center.Palm,Center.Insert.GetTranslation())<9.);
+            (Shell?FVector::Dist(Center.Palm,Center.Insert.GetTranslation())<9.:
+            Center.Insert.TransformPosition(Seat).Equals(Center.Palm,.01)));
+        if(!Shell){
+            TestTrue(TEXT("Magazine clears well"),HeldReloadPose(Form,.35f).Palm.Z<Seat.Z-10.);
+            for(float T:{.16f,.64f}){
+                const auto End=ReloadPose(Form,T,1.,false,false);
+                TestTrue(TEXT("Stock swap at seated transform"),!End.bSplit && End.Insert.Equals(FTransform::Identity));
+            }
+        }
         const auto Stable=ReloadPose(Form,.55f,1.,true,false);
         const auto Reduced=ReloadPose(Form,.55f,1.,false,true);
         TestTrue(TEXT("Stable and reduced settings"),Stable.Weight==0 && Reduced.Weight<.2f &&
@@ -99,7 +160,16 @@ bool FArenaSaltReloadMotionTest::RunTest(const FString&)
             TestTrue(TEXT("No stale insert"),Edge.Weight==0 && !Edge.bInsert && !Edge.bSupport);
         }
         for(int32 I=1;I<120;++I){
+            const auto Held=HeldReloadPose(Form,I/120.f);
+            TestTrue(TEXT("World reload follows the grip with bounded hand travel"),
+                Held.Weapon.IsValid() && Held.Insert.IsValid() && Held.Palm.Size()<46. &&
+                (!Held.bInsert || (Shell?FVector::Dist(Held.Insert.GetLocation(),Held.Palm)<6.:
+                    Held.Insert.TransformPosition(Seat).Equals(Held.Palm,.01))));
+            TestTrue(TEXT("World insert clears on interrupted reload"),!HeldReloadPose(Form,0.f).bInsert);
             const auto Pose=ReloadPose(Form,I/120.f,.88,false,false);
+            if(!Shell && Pose.bInsert)
+                TestTrue(TEXT("Contact in both views"),Pose.bSplit && Held.bSplit &&
+                    Pose.Insert.TransformPosition(Seat).Equals(Pose.Palm,.01));
             TestTrue(TEXT("Finite, bounded reload"),Pose.Weapon.IsValid() && Pose.Insert.IsValid() &&
                 !Pose.Palm.ContainsNaN() && Pose.Weight>=0 && Pose.Weight<=1);
         }

@@ -9,6 +9,22 @@ enum ERole : uint8 { Courier, Warden, Mender, Anchor, Kite, Weaver, Count };
 enum ERefusal : uint8 { NoRefusal, InvalidRole, ReturnToSpawn, NeedFullHealth, CarryingFlag, TeamFull, OutOfReach };
 constexpr float Pace[]={1.10f,.90f,1.f,.82f,1.17f,.97f};
 constexpr float Cooldown=14.f;
+constexpr int32 KiteHeadDamage=115;
+constexpr int32 SplashDamage(uint8 Role){return Role==Anchor?85:Role==Warden?80:0;}
+
+// The opening shot requires a continuous hold. Follow-up shots use the
+// ordinary weapon deadline, so each elapsed interval recharges the rifle.
+struct FKiteCharge
+{
+    double Started=-1.;
+    bool Active() const {return Started>=0.;}
+    void Set(bool Held,double Now)
+    {
+        if(!Held) Started=-1.;
+        else if(!Active()) Started=Now;
+    }
+    bool Ready(double Now,float Period) const {return Active() && Now-Started+.00001>=Period;}
+};
 }
 
 UCLASS()
@@ -31,6 +47,14 @@ public:
     UPROPERTY(Replicated) uint8 RelayRole=Relay::Courier;
     UFUNCTION(Server,Reliable) void SelectRole(uint8 Choice);
     UFUNCTION(Server,Reliable) void ServerSupport();
+    UFUNCTION(Server,Reliable) void ServerSetKiteCharge(bool Held);
+    Relay::FKiteCharge LocalKiteCharge,ServerKiteCharge;
+    bool bSawKiteInput=false;
+    bool bKitePending=false;
+    uint8 RotaryStep=0;
+    bool SampleKiteCharge(bool Held);
+    bool CanFireKite(float Now) const;
+    bool AcceptKiteShot(float Now,bool Alternate);
     UFUNCTION(Client,Reliable) void RoleDenied(uint8 Reason);
     UPROPERTY(Replicated) float HasteUntil=0;
     UPROPERTY(Replicated) float BarrierUntil=0;

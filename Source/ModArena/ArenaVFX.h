@@ -110,6 +110,7 @@ struct MODARENA_API FArenaNiagaraPool
 
     void SpawnMuzzle(AArenaState* State, const FVector& At, const FVector& Forward, const FLinearColor& Tint, float Scale, bool Reduced);
     void SpawnImpact(AArenaState* State, const FVector& At, const FVector& Normal, const FLinearColor& Tint, float Scale, bool Reduced);
+    void StampScorch(AArenaState* State, FVector At, FVector Normal, float Radius=62.f);
     void SpawnAmmoBurst(AArenaState* State, FVector At, FVector Normal, ArenaTimbre::EBlast Kind, bool Reduced);
     void SpawnBlast(AArenaState* State, const FVector& At, const FLinearColor& Tint, float Scale, bool Reduced);
     void SpawnShockwave(AArenaState* State, const FVector& At, const FLinearColor& Tint, float MaxRadiusCm, float Duration, bool bDoubleRing, bool Reduced, FVector SurfaceNormal = FVector::ZeroVector);
@@ -125,6 +126,5 @@ private:
     void Emit(AArenaState* State, EKind Kind, const FVector& At, const FRotator& Rot,
               const FLinearColor& Tint, float Scale, float Duration);
     void UpdateBursts(float Dt, bool Stop);
-    void StampScorch(AArenaState* State, FVector At, FVector Normal);
     void EmitBlastLight(AArenaState* State, const FVector& At, const FLinearColor& Tint, float Scale, bool bIon = false);
 };

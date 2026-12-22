@@ -17,13 +17,13 @@ if(Get-NetUDPEndpoint -LocalPort $Port -ErrorAction SilentlyContinue){throw "UDP
 $Pack=$Pack.ToLowerInvariant()
 $required=if($Pack -eq 'arena'){'ArenaEquipment'}else{"ArenaKit_$Pack"}
 if($Pack -eq 'arena'){
-    $version='1.1.0';$class='ArenaMode';$playlist='DM';$arena='Foundry';$other='salt'
+    $version='1.2.0';$class='ArenaMode';$playlist='DM';$arena='Foundry';$other='salt'
 }elseif($Pack -eq 'circuit'){
-    $version='1.0.0';$class='CircuitMode';$playlist='DM';$arena='Foundry';$other='salt'
+    $version='1.1.0';$class='CircuitMode';$playlist='DM';$arena='Foundry';$other='salt'
 }elseif($Pack -eq 'relay'){
-    $version='1.3.0';$class='RelayMode';$playlist='CTF';$arena='Sunlock';$other='salt'
+    $version='1.4.0';$class='RelayMode';$playlist='CTF';$arena='Sunlock';$other='salt'
 }else{
-    $version='1.7.0';$class='SaltRunMode';$playlist='SALTRUN';$arena='Saltworks';$other='relay'
+    $version='1.8.0';$class='SaltRunMode';$playlist='SALTRUN';$arena='Saltworks';$other='relay'
 }
 $report=[ordered]@{result='incomplete';sha256=(Get-FileHash -LiteralPath $binary).Hash
     host="127.0.0.1:$Port";mode=$playlist;arena=$arena;pack=$Pack;cases=@()}

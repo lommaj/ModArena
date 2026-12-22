@@ -4,6 +4,8 @@
 
 namespace ArenaCatalog { enum class EForm : uint8; }
 
+class UProceduralMeshComponent;
+class AArenaState;
 namespace ArenaView
 {
 FVector Muzzle(ArenaCatalog::EForm Form);
@@ -20,8 +22,13 @@ struct FReloadPose
     float Weight=0;
     bool bSupport=false;
     bool bInsert=false;
+    bool bSplit=false;
 };
+bool HasDetachableMagazine(ArenaCatalog::EForm Form);
 FReloadPose ReloadPose(ArenaCatalog::EForm Form,float Progress,double Fit,bool Stable,bool Reduced);
+// Remote hand and insert share a single bounded path in weapon space.
+FReloadPose HeldReloadPose(ArenaCatalog::EForm Form,float Progress);
+void DrawHeldReload(UProceduralMeshComponent* Gun,const AArenaState* State,ArenaCatalog::EForm Form,float Progress);
 
 struct FViewPose
 {

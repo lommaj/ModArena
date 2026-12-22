@@ -19,10 +19,10 @@ namespace ArenaCatalog
 // Wire order is local to each catalog. The action ID is the stable event key.
 // Priority is a relative preference. Zero means a fallback or a fixed kit.
 const FRow Base[Size]={
-    {TEXT("PULSE"),TEXT("pulse"),0,105,{1.f,.74f,.28f},EForm::Pulse,TEXT("starter"),8000,0,0,12,24,false,TEXT("/Game/Pickups/Armory/SM_Pulse")},
-    {TEXT("TIDE"),TEXT("fan"),16,900,{1.f,.70f,.24f},EForm::Tide,TEXT("spread"),2400,2,0,0,0,false,TEXT("/Game/Pickups/Armory/SM_Tide")},
-    {TEXT("NOVA"),TEXT("burst"),80,75,{1.f,.56f,.14f},EForm::Nova,TEXT("rapid"),4200,1,0,0,0,false,TEXT("/Game/Pickups/Armory/SM_Nova")},
-    {TEXT("FLUX"),TEXT("orbit"),0,360,{.16f,.92f,1.f},EForm::Flux,TEXT("contact"),225,8,0,0,0,false,TEXT("/Game/Pickups/Armory/SM_Flux")},
+    {TEXT("PULSE"),TEXT("pulse"),0,100,{1.f,.74f,.28f},EForm::Pulse,TEXT("starter"),8000,0,0,10,105,false,TEXT("/Game/Pickups/Armory/SM_Pulse")},
+    {TEXT("TIDE"),TEXT("fan"),16,950,{1.f,.70f,.24f},EForm::Tide,TEXT("spread"),2400,2,0,10,12,false,TEXT("/Game/Pickups/Armory/SM_Tide")},
+    {TEXT("NOVA"),TEXT("burst"),80,75,{1.f,.56f,.14f},EForm::Nova,TEXT("rapid"),4200,1,0,12,18,false,TEXT("/Game/Pickups/Armory/SM_Nova")},
+    {TEXT("FLUX"),TEXT("orbit"),0,360,{.16f,.92f,1.f},EForm::Flux,TEXT("contact"),220,8,0,55,80,false,TEXT("/Game/Pickups/Armory/SM_Flux")},
     {TEXT("COMET"),TEXT("bounce"),10,800,{1.f,.18f,.14f},EForm::Comet,TEXT("arc"),2300,3,0,0,0,false,TEXT("/Game/Pickups/Armory/SM_Comet")},
     {TEXT("VORTEX"),TEXT("splash"),12,800,{1.f,.44f,.06f},EForm::Vortex,TEXT("impact"),3500,4,0,0,0,false,TEXT("/Game/Pickups/Armory/SM_Vortex")},
     {TEXT("ARC"),TEXT("channel"),100,50,{.26f,.78f,1.f},EForm::Arc,TEXT("sustained"),1100,5,0,0,0,false,TEXT("/Game/Pickups/Armory/SM_Arc")},
@@ -66,12 +66,12 @@ const FRow Salt[]={
     {TEXT("VEIL"),TEXT("veil"),0,165,{1.f,.78f,.095f},EForm::Veil,TEXT("utility"),3500,0,2,34,0,false,TEXT("/Game/Pickups/Armory/SM_Veil")}
 };
 const FRow Relay[]={
-    {TEXT("SWIFT"),TEXT("swift"),0,120,{.02f,.95f,.66f},EForm::Courier,TEXT("courier"),8000,0,0,23,52,false,TEXT("/Game/Pickups/Armory/SM_Swift")},
-    {TEXT("BASTION"),TEXT("bastion"),0,235,{1,.68f,.12f},EForm::Warden,TEXT("warden"),8000,0,0,43,67,false,TEXT("/Game/Pickups/Armory/SM_Bastion")},
-    {TEXT("MENDER"),TEXT("mender"),0,165,{.16f,1.f,.66f},EForm::Mender,TEXT("medic"),8000,0,0,26,38,false,TEXT("/Game/Pickups/Armory/SM_Mender")},
-    {TEXT("ANCHOR"),TEXT("anchor"),0,300,{1.f,.54f,.09f},EForm::Anchor,TEXT("keeper"),8000,0,0,52,75,false,TEXT("/Game/Pickups/Armory/SM_Anchor")},
-    {TEXT("KITE"),TEXT("kite"),0,105,{.52f,.83f,1.f},EForm::Kite,TEXT("scout"),8000,0,0,17,39,false,TEXT("/Game/Pickups/Armory/SM_Kite")},
-    {TEXT("WEAVER"),TEXT("weaver"),0,180,{.72f,.22f,1.f},EForm::Weaver,TEXT("engineer"),8000,0,0,32,43,false,TEXT("/Game/Pickups/Armory/SM_Weaver")}
+    {TEXT("SWIFT"),TEXT("swift"),0,95,{.02f,.95f,.66f},EForm::Courier,TEXT("courier"),8000,0,0,18,30,false,TEXT("/Game/Pickups/Armory/SM_Swift")},
+    {TEXT("BASTION"),TEXT("bastion"),0,680,{1,.68f,.12f},EForm::Warden,TEXT("warden"),8000,0,0,85,95,false,TEXT("/Game/Pickups/Armory/SM_Bastion")},
+    {TEXT("MENDER"),TEXT("mender"),0,115,{.16f,1.f,.66f},EForm::Mender,TEXT("medic"),8000,0,0,22,36,false,TEXT("/Game/Pickups/Armory/SM_Mender")},
+    {TEXT("ANCHOR"),TEXT("anchor"),0,780,{1.f,.54f,.09f},EForm::Anchor,TEXT("keeper"),8000,0,0,95,105,false,TEXT("/Game/Pickups/Armory/SM_Anchor")},
+    {TEXT("KITE"),TEXT("kite"),0,480,{.52f,.83f,1.f},EForm::Kite,TEXT("scout"),8000,0,0,62,75,false,TEXT("/Game/Pickups/Armory/SM_Kite")},
+    {TEXT("WEAVER"),TEXT("weaver"),0,75,{.72f,.22f,1.f},EForm::Weaver,TEXT("engineer"),4500,0,0,16,43,false,TEXT("/Game/Pickups/Armory/SM_Weaver")}
 };
 const FRow Beam[]={{TEXT("LANCE"),TEXT("lance"),0,670,{.29f,.38f,1},EForm::Beam,TEXT("instant"),8000,0,0,36,105,false,TEXT("/Game/Pickups/Armory/SM_Lance")}};
 const FRow Freeze[]={{TEXT("RIME"),TEXT("rime"),0,150,{.1f,.84f,1},EForm::Frost,TEXT("freeze"),8000,0,0,36,105,false,TEXT("/Game/Pickups/Armory/SM_Rime")}};
@@ -195,8 +195,10 @@ static const TCHAR* Version(const FString& Pack)
 {
     // Every mode replicates FArenaRules. Reject peers from before CatalogMask
     // in the mandatory base handshake, before either side receives a game state.
-    if(Pack=="arena") return TEXT("1.1.0");
-    return Pack=="salt"?TEXT("1.7.0"):Pack=="relay"?TEXT("1.3.0"):TEXT("1.0.0");
+    if(Pack=="arena") return TEXT("1.2.0");
+    if(Pack=="relay") return TEXT("1.4.0");
+    if(Pack=="circuit") return TEXT("1.1.0");
+    return Pack=="salt"?TEXT("1.8.0"):TEXT("1.0.0");
 }
 
 static FString Fingerprint(const FString& Pack,TConstArrayView<FRow> Items)
@@ -227,6 +229,7 @@ static FString Fingerprint(const FString& Pack,TConstArrayView<FRow> Items)
             const auto R=CircuitPlay::Rule(I,Alt);
             Canonical+=FString::Printf(TEXT("|%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d"),
                 R.MaxCharge,R.Cost,R.DelayMS,R.Value,R.Count,R.Range,R.Radius,R.Area,R.Steps,R.Speed,int32(Alt));
+            Canonical+=FString::Printf(TEXT(",%d"),CircuitPlay::HeadDamage(I,Alt));
         }
     }
     FTCHARToUTF8 Bytes(*Canonical);
@@ -294,6 +297,9 @@ FString Mismatch(const FString& Pack)
 bool IsMismatch(const FString& Message)
 {
     // A previously installed host can still require one of the original kits.
+    if(Message.Equals(TEXT("Requires circuit kit 1.0.0. Install the host's version and rejoin."),ESearchCase::CaseSensitive)) return true;
+    if(Message.Equals(TEXT("Requires relay kit 1.3.0. Install the host's version and rejoin."),ESearchCase::CaseSensitive)) return true;
+    if(Message.Equals(TEXT("Requires salt kit 1.7.0. Install the host's version and rejoin."),ESearchCase::CaseSensitive)) return true;
     if(Message.Equals(TEXT("Requires salt kit 1.6.0. Install the host's version and rejoin."),ESearchCase::CaseSensitive)) return true;
     if(Message.Equals(TEXT("Requires salt kit 1.5.0. Install the host's version and rejoin."),ESearchCase::CaseSensitive)) return true;
     if(Message.Equals(TEXT("Requires salt kit 1.4.0. Install the host's version and rejoin."),ESearchCase::CaseSensitive)) return true;
@@ -359,11 +365,15 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCoreCatalogTest,"ModArena.Gear.Catalog",
 bool FCoreCatalogTest::RunTest(const FString&)
 {
     using namespace ArenaCatalog;
-    TestTrue(TEXT("Base includes replicated catalog selection"),FString(Version(TEXT("arena")))==TEXT("1.1.0"));
-    TestTrue(TEXT("Salt series version"),Mismatch(TEXT("salt")).Contains(TEXT("salt kit 1.7.0.")));
+    TestTrue(TEXT("Base includes corrected starter damage and timing"),FString(Version(TEXT("arena")))==TEXT("1.2.0"));
+    TestTrue(TEXT("Salt series version"),Mismatch(TEXT("salt")).Contains(TEXT("salt kit 1.8.0.")));
+    TestTrue(TEXT("Recognize previous Salt host"),IsMismatch(TEXT("Requires salt kit 1.7.0. Install the host's version and rejoin.")));
     TestTrue(TEXT("Accept Reviewed notice"),IsMismatch(TEXT("Requires salt kit 1.4.0. Install the host's version and rejoin.")));
     TestTrue(TEXT("Accept old Salt host"),IsMismatch(TEXT("Requires salt kit 1.0.0. Install the host's version and rejoin.")));
-    TestTrue(TEXT("Show requested version"),Mismatch(TEXT("relay")).Contains(TEXT("relay kit 1.3.0.")));
+    TestTrue(TEXT("Show requested version"),Mismatch(TEXT("relay")).Contains(TEXT("relay kit 1.4.0.")));
+    TestTrue(TEXT("Show current Circuit kit"),Mismatch(TEXT("circuit")).Contains(TEXT("circuit kit 1.1.0.")));
+    TestTrue(TEXT("Recognize previous Relay host"),IsMismatch(TEXT("Requires relay kit 1.3.0. Install the host's version and rejoin.")));
+    TestTrue(TEXT("Recognize previous Circuit host"),IsMismatch(TEXT("Requires circuit kit 1.0.0. Install the host's version and rejoin.")));
     TestTrue(TEXT("Accept SaltSix notice"),IsMismatch(TEXT("Requires salt kit 1.3.0. Install the host's version and rejoin.")));
     TestTrue(TEXT("Accept old host notice"),IsMismatch(TEXT("Requires relay kit 1.0.0. Install the host's version and rejoin.")));
     TestFalse(TEXT("Reject injected suffix"),IsMismatch(Mismatch(TEXT("relay"))+TEXT(" Download.")));

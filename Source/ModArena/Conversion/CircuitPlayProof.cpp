@@ -10,6 +10,24 @@ bool FCircuitPlayTest::RunTest(const FString& Parameters)
 {
     using namespace CircuitPlay;
     static_assert(CircuitPlay::Count==9 && Duet==0 && Crown==8);
+    // Independent #292 expectations. Both modes share charges, including
+    // a single Crown missile regardless of which trigger spends it.
+    struct FExpected
+    {
+        int32 Capacity,MainMS,AltMS,MainHit,AltHit,MainHead,AltHead;
+    };
+    constexpr FExpected Expected[]={
+        { 0, 240, 125, 22, 20, 44,  0},
+        {24, 360, 620, 45, 65, 90,  0},
+        {24, 320, 880, 32, 85,  0,  0},
+        {45, 110,  65, 22, 14,  0,  0},
+        {14, 680, 820, 50, 65,110,130},
+        {24, 420, 560, 45, 55,  0,  0},
+        {16, 620, 780, 16, 85,  0,  0},
+        {16, 480, 820, 95, 65,  0,  0},
+        { 1,1600,1600,250,250,  0,  0}
+    };
+    static_assert(UE_ARRAY_COUNT(Expected)==CircuitPlay::Count);
     const FVector Origin=FVector::ZeroVector,X=FVector::ForwardVector,Y=FVector::RightVector,Z=FVector::UpVector;
     for(uint8 Slot=0;Slot<CircuitPlay::Count;++Slot){
         const FString Label=FString::Printf(TEXT("Circuit slot %d "),int32(Slot)+1);
@@ -17,10 +35,14 @@ bool FCircuitPlayTest::RunTest(const FString& Parameters)
         TestTrue(Label+TEXT("one primary left"),Slot==Duet?Main.Cost==0:Main.Cost==1);
         TestTrue(Label+TEXT("one pool for both actions"),Main.MaxCharge==Alt.MaxCharge &&
             (Slot==Duet?Alt.Cost==0 && Alt.MaxCharge==0:Alt.Cost>=1 && Alt.MaxCharge>=Alt.Cost));
-        TestTrue(Label+TEXT("distinct cadence"),Main.DelayMS>0 && Alt.DelayMS>0 && Alt.DelayMS!=Main.DelayMS);
+        const auto& Spec=Expected[Slot];
+        TestEqual(Label+TEXT("pickup capacity"),int32(Main.MaxCharge),Spec.Capacity);
         for(bool Alternate:{false,true}){
             const auto R=Rule(Slot,Alternate);
             const FString Case=Label+(Alternate?TEXT("alternate "):TEXT("primary "));
+            TestEqual(Case+TEXT("recovery in ms"),int32(R.DelayMS),Alternate?Spec.AltMS:Spec.MainMS);
+            TestEqual(Case+TEXT("direct damage"),int32(R.Value),Alternate?Spec.AltHit:Spec.MainHit);
+            TestEqual(Case+TEXT("headshot override"),HeadDamage(Slot,Alternate),Alternate?Spec.AltHead:Spec.MainHead);
             TestTrue(Case+TEXT("valid scoring lanes"),R.Value && R.Count && R.Range &&
                 (R.Steps!=0)==(R.Speed!=0) && (R.Area!=0)==(R.Radius!=0));
             uint8 Charge=R.MaxCharge;
@@ -62,6 +84,12 @@ bool FCircuitPlayTest::RunTest(const FString& Parameters)
     TestFalse(TEXT("No stationary start"),A.Start(Loop,false,Origin,Origin));
     TestFalse(TEXT("No invalid flight"),A.Start(255,false,Origin,X));
     TestTrue(TEXT("Starter never depletes"),Spend(Duet,false,Reserve) && Spend(Duet,true,Reserve) && Reserve==5);
+    TestTrue(TEXT("Duet ranges"),Rule(Duet).Range==5000 && Rule(Duet,true).Range==5000);
+    const FVector Rapid=Direction(Duet,true,X,0,43);
+    TestTrue(TEXT("Only rapid Duet has a small spread"),Direction(Duet,false,X,0,43)==X &&
+        !Rapid.Equals(Direction(Duet,true,X,0,44)) && Rapid.X>=FMath::Cos(FMath::DegreesToRadians(1.26)));
+    TestTrue(TEXT("Needle remains precise at the same range on both triggers"),
+        Rule(Needle).Range==8000 && Rule(Needle,true).Range==8000 && Direction(Needle,true,X,0,44)==X);
 
     // 1. Ripper (Loop): Primary ricochets up to 5x off walls; Alt explodes on first wall hit!
     A.Start(Loop,false,Origin,X);
@@ -90,6 +118,16 @@ bool FCircuitPlayTest::RunTest(const FString& Parameters)
     B.At=B.Advance(Origin,X);
     TestFalse(TEXT("Bio Mega-Glob detonates on contact"),B.Contact(Z,false));
     TestEqual(TEXT("Bio Mega-Glob splits into 5 sticky globs"),B.Children(),5);
+    TestTrue(TEXT("Mega-glob splash is 75 in 280 cm"),B.ImpactRule().Area==75 && B.ImpactRule().Radius==280);
+    auto Blob=B.Child(0);
+    TestTrue(TEXT("Droplet sticks with a smaller blast"),Blob.Contact(Z,false) && Blob.Field &&
+        Blob.ImpactRule().Radius==140 && Blob.ImpactRule().Area==28 && !Blob.Children());
+    B.At=Z*300.;
+    for(int32 I=0;I<B.Children();++I){
+        auto Drop=B.Child(I);
+        while(Drop.StepsLeft>0 && Drop.At.Z>0.) Drop.At=Drop.Advance(Origin,X);
+        TestTrue(TEXT("A wall burst at 3 m produces five live ground contacts"),Drop.Contact(Z,false) && Drop.Field);
+    }
 
     // 3. Flak Cannon (Bloom): Primary fires 9 immediate ricocheting shards; Alt fires arcing Flak Shell -> 6 shards!
     TestEqual(TEXT("Flak Primary fires 9 immediate shards"),int32(Rule(Bloom,false).Count),9);
@@ -102,7 +140,8 @@ bool FCircuitPlayTest::RunTest(const FString& Parameters)
     TestEqual(TEXT("Flak Shell splits into 6 shrapnel shards"),B.Children(),6);
     for(int32 I=0;I<B.Children();++I){
         FFlight Sh=B.Child(I);
-        TestTrue(TEXT("Flak shrapnel has no recursion"),Sh.At==B.At && !Sh.Children() && Sh.Value()>0);
+        TestTrue(TEXT("Flak shrapnel cannot repeat shell blast"),Sh.At==B.At && !Sh.Children() &&
+            Sh.Value()==18 && !Sh.ImpactRule().Radius && !Sh.ImpactRule().Area);
     }
 
     // 4. Eightball (Wisp): Primary straight rocket; Alt 3 bouncing lobbed grenades!
@@ -121,12 +160,18 @@ bool FCircuitPlayTest::RunTest(const FString& Parameters)
     TestFalse(TEXT("Nexus behind barrier"),Intersects(Origin,100.*X,101.*X));
     TestFalse(TEXT("Nexus behind origin"),Intersects(Origin,100.*X,-X));
     TestFalse(TEXT("Nexus zero-length line"),Intersects(X,X,X));
-    TestTrue(TEXT("Nexus Shock Combo dominates ordinary Shock Core"),Rule(Nexus).Area>Rule(Nexus,true).Area &&
-        Rule(Nexus).Radius>Rule(Nexus,true).Radius);
+    TestTrue(TEXT("Nexus combo and core damage stay distinct"),Rule(Nexus).Area==150 &&
+        Rule(Nexus).Radius==480 && Rule(Nexus,true).Area==50 && Rule(Nexus,true).Speed==950);
 
     // 6. Redeemer (Crown): Primary straight nuke, Alt guided steering nuke!
     A.Start(Crown,false,Origin,X);
     B.Start(Crown,true,Origin,X);
+    TestTrue(TEXT("Crown launch speeds"),A.Velocity.X==1050. && B.Velocity.X==1350.);
+    TestTrue(TEXT("Crown splash"),B.ImpactRule().Radius==720 && B.ImpactRule().Area==200);
+    for(bool Alt:{false,true}){
+        uint8 Missile=Rule(Crown).MaxCharge;
+        TestTrue(TEXT("Only one Crown missile per pickup"),Spend(Crown,Alt,Missile) && !Missile && !Spend(Crown,!Alt,Missile));
+    }
     for(int32 I=0;I<10;++I){
         A.At=A.Advance(Origin,Y);
         B.At=B.Advance(Origin,Y);
@@ -151,6 +196,15 @@ bool FCircuitSecondaryTriggersTest::RunTest(const FString&)
 {
     using namespace CircuitPlay;
     FTriggerState Trig;
+
+    uint8 Free=0;
+    TestTrue(TEXT("Duet primary fires on press"),
+        Trig.Step(Duet,true,false,Free,0,0.f).Event==ETriggerEvent::PrimaryFire);
+    TestTrue(TEXT("Holding primary does not repeat after cooldown"),
+        Trig.Step(Duet,true,false,Free,240,0.f).Event==ETriggerEvent::None);
+    TestTrue(TEXT("Duet alternate repeats while held"),
+        Trig.Step(Duet,false,true,Free,250,0.f).Event==ETriggerEvent::SecondaryFire &&
+        Trig.Step(Duet,false,true,Free,375,0.f).Event==ETriggerEvent::SecondaryFire);
 
     // 1. Wisp Rocket Launcher: tap fires 1, hold loads 3, release fires 3, simultaneous secondary produces tight volley!
     Trig.Reset(Wisp);

@@ -13,8 +13,8 @@
 #include "Misc/FileHelper.h"
 
 // Standalone only. The fixture positions ordinary possessed pawns outside the AI
-// roster. Pulse does the trace, contact, scoring and damage. The regular runner
-// and game ticks handle presentation, collision, cleanup and respawn.
+// roster. Use fixed injury amounts for the wound thresholds. Production
+// weapon damage is exercised separately by ModArena.Gear.BaseCombat.
 namespace ArenaWoundsProof
 {
 static AArenaRunner* AddRunner(AArenaMode& Mode,int32 Slot,int32 Team)
@@ -50,7 +50,8 @@ static bool Aim(AArenaMode& Mode,AArenaRunner* From,AArenaRunner* To,double Late
     FHitResult Contact;
     Mode.TraceArenaPulse(Start,Start+From->GetControlRotation().Vector()*8000,From,Contact);
     if(Contact.GetActor()!=To) return false;
-    Mode.Pulse(From,Heavy);
+    if(Mode.Match->FreezeGame()) Mode.Pulse(From,Heavy);
+    else Mode.ResolveCore(From,Heavy,Start,From->GetControlRotation().Vector(),Contact,Heavy?105:36,true,255,false,true,false);
     return true;
 }
 

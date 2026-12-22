@@ -27,12 +27,14 @@ Use **left mouse** for the primary action, **right mouse** for the secondary act
 
 | Key, class and weapon | Shoulder marking and pace | E support | Right mouse effect |
 | --- | --- | --- | --- |
-| **1 Courier** · Scout carbine | Swept vanes, +10% | Haste gives the group 20% more speed for 3 seconds. | Recover up to 2 seconds of your support cooldown. |
-| **2 Warden** · Heavy rifle | Squared plates, −10% | Barrier gives the group up to 25 shield points for 5 seconds. | Cancel enemy haste. |
-| **3 Mender** · Medic rifle | Split tuning forks, normal pace | Restore heals each injured group member by up to 35 HP. If everyone is healthy, the charge stays ready. | Recover up to 8 HP yourself. |
-| **4 Anchor** · Guard rifle | Segmented drums, −18% | Brace gives you 40 shield points for 6 seconds. | Remove up to 10 points of enemy barrier. |
-| **5 Kite** · Scout SMG | Tall folded sails, +17% | Sprint gives you 20% more speed for 5 seconds. | Shorten an enemy barrier by 2 seconds. |
-| **6 Weaver** · Engineer rifle | Open loom with crossed threads, −3% | Recharge gives the group up to 12 shield points for 4 seconds and cuts up to 4 seconds from teammates' active cooldowns, excluding Weavers. | Add 2 seconds to the opponent's remaining support cooldown, capped at 14 seconds. |
+| **1 Courier** · Swift nailgun | Swept vanes, +10% | Haste gives the group 20% more speed for 3 seconds. | Recover up to 2 seconds of your support cooldown. |
+| **2 Warden** · Bastion pipebomb launcher | Squared plates, −10% | Barrier gives the group up to 25 shield points for 5 seconds. | Cancel enemy haste. |
+| **3 Mender** · Super-nail gun | Split tuning forks, normal pace | Restore heals each injured group member by up to 35 HP. If everyone is healthy, the charge stays ready. | Recover up to 8 HP yourself. |
+| **4 Anchor** · Rocket launcher | Segmented drums, −18% | Brace gives you 40 shield points for 6 seconds. | Remove up to 10 points of enemy barrier. |
+| **5 Kite** · Charged rifle | Tall folded sails, +17% | Sprint gives you 20% more speed for 5 seconds. | Pierce enemy armor and shorten an active barrier by 2 seconds. |
+| **6 Weaver** · Assault cannon | Open loom with crossed threads, −3% | Recharge gives the group up to 12 shield points for 4 seconds and cuts up to 4 seconds from teammates' active cooldowns, excluding Weavers. | Add 2 seconds to the opponent's remaining support cooldown, capped at 14 seconds. |
+
+With **Relay kit 1.4.0**, lead moving targets when using Courier or Mender. Warden's pipebombs arc and bounce up to three times. Anchor's rockets fly straight. Splash can hurt nearby enemies, but only direct hits trigger the right mouse effect. Hold primary for 480 ms to fire Kite's first shot, then keep holding for follow-up shots. Release early to cancel. Weaver trades range for fast sustained fire. See [damage, range and timing](Rules/SquadFortress.md#current-ue-implementation-with-relay-kit-140).
 
 Group support includes you and living teammates within 6 meters with a clear path. Anchor and Kite affect only themselves. Each player has a **14-second support cooldown** shared across all six roles. Changing role or dying clears active buffs and preserves that cooldown. Speed boosts do not stack. Barriers share one pool, so a weaker pulse cannot replace a stronger active barrier. A Warden within 6 meters of the home flag also restores 5 HP each second to teammates in that same area. Extra Wardens do not multiply this pulse.
 
@@ -78,6 +80,14 @@ The larger teams scored first sooner in these two examples. The different captur
 - **Server mechanics** passed on both maps with `TestLocalSession.ps1 -Relay -RelayCrew`. This two-client fixture positions allies and opponents and sets up health, barriers and cooldowns. It checks the original Haste and Barrier interactions plus Restore, Brace, Sprint, Recharge, their four secondary effects and cooldown retention. Here `-RelayCrew` enables server checks. The solo match test uses the game option `?RelayCrew=1` to create a 12-player roster.
 
 These checks cover different builds and scenarios. Earlier packaged Windows clients joined a Linux Docker server over loopback and exercised Courier and Warden on both maps in `Saved/ShippingConversion/20261216-120848-39756` and `20261216-121030-3356`. Both sessions ended before a capture. The [RelaySix Shipping runs](ShippingMatrix.md#relaysix) then verified all six classes on each of two fresh Windows installs on both maps. Each player made six changes before each capture. The independent audit matched all 48 controls to the server timeline and checked default roles after travel. The clients alternated wins and returned to the base game. The opponent stayed at home during each capture. Human opposition, balance and readability still need review.
+
+## Relay kit 1.4.0 checks
+
+On December 21 the [role test](../Tools/TestRelayRoles.ps1) passed all 14 checkpoints on both Sunlock and Cableworks. Two editor clients and the dedicated server agreed on all six roles, equipment visibility, four refused switches and recovery. Each client tapped Kite's bound primary key, canceled without firing, then held to fire. The test observed the first shot 517 ms after injecting input at 60 FPS. The server accepted each shot and cleared the charge on release.
+
+The separate [weapon and support test](../Tools/TestRelaySupport.ps1) checked the server's 149 events on each map. All six class counters occurred exactly once. Mender recovered 8 HP on direct alternate contact. Anchor stripped 10 shield before the barrier absorbed 15 of the rocket's 105 damage. Kite's alternate dealt 75 through 25 shield without consuming shield points.
+
+These loopback sessions used scripted positions. They do not measure how a charged shot feels with latency or confirm long-range projectile readability.
 
 ## Role feedback in Relay 1.3.0
 

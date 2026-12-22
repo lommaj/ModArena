@@ -13,9 +13,9 @@ $module="$root\Binaries\Win64\UnrealEditor-ModArena.dll"
 $rates=30,60,144,480
 # Predeclare independent expectations instead of consuming catalog values or proof totals.
 $items=@(
-    @{name='Pulse';slot=0;action='pulse';delay=150;stock=-1;hold=5500}
-    @{name='Arc';slot=6;action='channel';delay=80;stock=80;hold=5500}
-    @{name='Nova';slot=2;action='burst';delay=95;stock=52;hold=4000}
+    @{name='Pulse';slot=0;action='pulse';delay=100;stock=-1;hold=5500}
+    @{name='Arc';slot=6;action='channel';delay=50;stock=100;hold=4000}
+    @{name='Nova';slot=2;action='burst';delay=75;stock=80;hold=4000}
 )
 
 function Invoke-HeldRun([int]$Hz,[string]$Dir){

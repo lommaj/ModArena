@@ -1,4 +1,7 @@
 #include "ArenaMode.h"
+#if !UE_BUILD_SHIPPING
+#include "Conversion/SaltRun.h"
+#endif
 #include "ArenaProjectileArt.h"
 #include "ArenaLagComp.h"
 #include "ArenaCatalog.h"
@@ -314,7 +317,7 @@ void AArenaMode::Award(AArenaRunner* P,int32 Victim)
     }else if(!Match->TeamGame() && Match->Overtime) ResolveDeadline(Card->GetPlayerId());
 }
 
-void AArenaMode::HurtPlayer(AArenaRunner* P,int32 Damage,AArenaRunner* Attacker,const FHitResult* Contact,bool Heavy,bool Burst)
+void AArenaMode::HurtPlayer(AArenaRunner* P,int32 Damage,AArenaRunner* Attacker,const FHitResult* Contact,bool Heavy,bool Burst,bool PierceArmor)
 {
     if(Match->bRunnerDeathmatch && (!ArenaTeams::Contestant(*this,P) ||
         (Attacker && !ArenaTeams::Contestant(*this,Attacker)))) return;
@@ -322,8 +325,10 @@ void AArenaMode::HurtPlayer(AArenaRunner* P,int32 Damage,AArenaRunner* Attacker,
     if(Attacker && Match->TeamGame() && Attacker->Scorecard() && Attacker->Scorecard()->Team==P->Scorecard()->Team) return;
     if(Match->FreezeGame() && P->Shield>0) return;
     if(Attacker && Attacker!=P && Attacker->QuadTime>0.f) Damage=FMath::Min(500,Damage*3);
-    Damage=FilterDamage(P,Damage);
-    if(Damage>0) Damage=UArenaGear::Absorb(P,Damage);
+    if(!PierceArmor){
+        Damage=FilterDamage(P,Damage);
+        if(Damage>0) Damage=UArenaGear::Absorb(P,Damage);
+    }
     if(Damage<=0){P->Feedback(2);return;}
     Record(TEXT("impact.damage"),P,FMath::Min(P->Health,Damage));
     P->Health=FMath::Max(0,P->Health-Damage);
@@ -551,6 +556,9 @@ void AArenaState::Impact_Implementation(int32 Id,int32 Life,FName Bone,FVector_N
     RemoteBots[Id]->PresentImpact({Bone,Point,Normal,FMath::Clamp(Rules.Spray,1.f,3.f),Sequence*7919u,Sequence,false});
 }
 
+#if WITH_EDITOR
+namespace ArenaIceCaptureProof { void Run(AArenaMode& Mode); }
+#endif
 void AArenaMode::NetProof(float Dt)
 {
     ProofTime+=Dt;
@@ -577,9 +585,18 @@ void AArenaMode::NetProof(float Dt)
         UE_LOG(LogTemp,Display,TEXT("SESSION server complete"));
         FPlatformMisc::RequestExit(false); return;
     }
+#if WITH_EDITOR
+    if(Match->Playlist==TEXT("INSTAFREEZECTF")){
+        ArenaIceCaptureProof::Run(*this);
+        return;
+    }
+#endif
     if(Match->FreezeGame()){
         if(Players.Num()!=3) return;
         for(auto& P:Players) if(!P->Scorecard()) return;
+        // A rapid join can finish the readiness handshake during spawn
+        // protection. Test the real rail only after the target is eligible.
+        if((ProofPhase==0 || ProofPhase==12) && Match->BeamGame() && Players[0]->ProtectedNow()) return;
         // Keep the observed action in live play instead of simulating the
         // entire thaw and victory in its replication frame.
 #if WITH_EDITOR
@@ -645,6 +662,14 @@ void AArenaMode::NetProof(float Dt)
     auto* B=Players[1].Get();
     if(!A->Scorecard() || !B->Scorecard()) return;
     if(FParse::Param(FCommandLine::Get(),TEXT("DmProof"))){CheckDeathmatch(A,B);return;}
+#if !UE_BUILD_SHIPPING
+    if(ProofPhase<=0 && FParse::Param(FCommandLine::Get(),TEXT("SaltReloadProof"))){
+        if(auto* Salt=Cast<ASaltRunMode>(this); Salt && !Salt->RunReloadProof()) return;
+    }
+    if(ProofPhase<=0 && FParse::Param(FCommandLine::Get(),TEXT("SaltThrowProof"))){
+        if(auto* Salt=Cast<ASaltRunMode>(this); Salt && !Salt->RunThrowProof()) return;
+    }
+#endif
     if(Match->TeamGame()){
         if(ProofPhase==0){
             if(FParse::Param(FCommandLine::Get(),TEXT("JumpProof"))){
@@ -673,6 +698,7 @@ void AArenaMode::NetProof(float Dt)
         if(A->Scorecard()==B->Scorecard() || FMath::Abs(A->GetActorLocation().X-Spawn.X)<40 ||
            FMath::Abs(B->GetActorLocation().X-1060)<40) return;
         if(Match->BeamGame()){
+            if(B->ProtectedNow()) return;
             A->SetActorLocation({-950,0,92});
             B->SetActorLocation({-450,0,92});
             A->GetController()->SetControlRotation(FRotator(0,180,0));
@@ -682,7 +708,8 @@ void AArenaMode::NetProof(float Dt)
             if(B->Health!=100) UE_LOG(LogTemp,Error,TEXT("SESSION beam cooldown failed"));
             A->LastAccepted=-1;
             A->ServerPulse(false);
-            if(B->Health>0 || A->Scorecard()->Frags!=1) UE_LOG(LogTemp,Error,TEXT("SESSION insta hit failed"));
+            if(B->Health>0 || A->Scorecard()->Frags!=1)
+                UE_LOG(LogTemp,Error,TEXT("SESSION insta hit failed health=%d frags=%d"),B->Health,A->Scorecard()->Frags);
             ProofPhase=2;return;
         }
         HurtPlayer(A,25); HurtPlayer(B,30);

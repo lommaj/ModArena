@@ -1,6 +1,7 @@
 #include "ArenaMode.h"
 #if WITH_EDITOR
 #include "ArenaCatalog.h"
+#include "ArenaCadence.h"
 #include "Conversion/CircuitPlay.h"
 #include "Audio.h"
 #include "AudioDevice.h"
@@ -92,7 +93,7 @@ bool CheckPoints(AArenaState& S,AArenaRunner* P,FVector* Positions)
     return Clear;
 }
 
-enum class EStep { Start, Locked, Collect, LastKey, Select, Ready, Use, Retry, Cooldown, LastCharge, Dry, Done, Portrait, AdvanceFilm, SoundFilm, FinishFilm };
+enum class EStep { Start, Locked, Collect, LastKey, Select, Ready, Use, Retry, Cooldown, LastCharge, Dry, Done, Portrait, AdvanceFilm, SoundFilm, FinishFilm, Scoped };
 
 void Check(AArenaState& S,float Dt)
 {
@@ -117,7 +118,7 @@ void Check(AArenaState& S,float Dt)
         Step=EStep::Done;
         FPlatformMisc::RequestExit(false);
     };
-    if((Age+=Dt)>180 || (Wait+=Dt)>5) return Fail(TEXT("timeout"));
+    if((Age+=Dt)>215 || (Wait+=Dt)>5) return Fail(TEXT("timeout"));
     if(!Gear || !P->Scorecard() || Age<.5f) return;
     if(!S.FreeRun || !S.bFromLobby || S.bLobbyOpen || S.Winner>=0 || S.GetNetMode()!=NM_Standalone ||
        P->Health<=0 || P->bPractice || P->bMenu || PC->GetViewTarget()!=P) return Fail(TEXT("expected local free practice"));
@@ -125,7 +126,10 @@ void Check(AArenaState& S,float Dt)
         PC->InputKey(FInputKeyEventArgs(nullptr,FInputDeviceId::CreateFromInternalId(0),K,
             Down?IE_Pressed:IE_Released,Down?1.f:0.f,false,FPlatformTime::Cycles64()));
     };
-    if(Held.IsValid()){Key(Held,false); Held=FKey();}
+    // Hold the second Needle alternate long enough for the local lens to
+    // settle. Its normal cooldown prevents any additional accepted shot.
+    const bool CheckScope=Step==EStep::Use && Secondary && Slot==CircuitPlay::Needle && Uses==1;
+    if(Held.IsValid() && !CheckScope && Step!=EStep::Scoped){Key(Held,false); Held=FKey();}
     auto Next=[](EStep To){Step=To; Wait=0;};
     auto Tap=[&](FKey K,EStep To){Key(K,true); Held=K; Next(To);};
     auto Visit=[&](int32 Index){
@@ -273,6 +277,13 @@ void Check(AArenaState& S,float Dt)
         }
         break;
     case EStep::Ready:
+        // Collecting the west pickup can also grant Overdrive. Let it expire
+        // naturally before comparing the ordinary recovery times.
+        if(!Slot && !Uses && P->HasteTime>0.f){
+            if(Age>35.f) return Fail(TEXT("Overdrive did not expire"));
+            Wait=0;
+            return;
+        }
         if(P->NextPulse>0 || P->LastAccepted>S.GetWorld()->GetTimeSeconds()) return;
         if(!HasModel(P,Gear,Slot)) return Fail(TEXT("selection changed"));
         Before=Gear->Charges(Slot);
@@ -307,11 +318,20 @@ void Check(AArenaState& S,float Dt)
         UE_LOG(LogTemp,Display,TEXT("CIRCUIT final primary slot=%d"),Slot);
         Tap(EKeys::LeftMouseButton,EStep::Use);
         break;
-    case EStep::Use:
+    case EStep::Use:{
         if(P->LastAccepted<=Accepted) return;
-        if(P->NextPulse<=0 || P->LastAccepted<=S.GetWorld()->GetTimeSeconds() ||
-           !FMath::IsNearlyEqual(P->NextPulse,(Secondary?Rule.DelayMS:Entry.DelayMS)*.001f,Dt*1.1f))
+        // The shot was processed on the previous frame. After an early
+        // retry a rapid weapon can already have reached its server deadline.
+        const float Period=(Secondary?Rule.DelayMS:Entry.DelayMS)*.001f;
+        const float Now=S.GetWorld()->GetTimeSeconds();
+        const float Deadline=ArenaCadence::Deadline(Now-Dt,Accepted,Period);
+        if(P->NextPulse<=0 || !FMath::IsNearlyEqual(P->LastAccepted,Deadline,.0001f) ||
+           !FMath::IsNearlyEqual(P->LocalPulsePeriod,Period,.0001f)){
+            UE_LOG(LogTemp,Error,TEXT("LOADOUT timing key=%d alt=%d period=%.4f next=%.4f server=%.4f expected=%d haste=%.2f"),
+                Slot+1,int32(Secondary),P->LocalPulsePeriod,P->NextPulse,P->LastAccepted-S.GetWorld()->GetTimeSeconds(),
+                int32(Secondary?Rule.DelayMS:Entry.DelayMS),P->HasteTime);
             return Fail(TEXT("cooldown duration"));
+        }
         if(Gear->Charges(Slot)!=(Infinite?-1:Before-Cost)) return Fail(TEXT("incorrect charge use"));
         ++Uses;
         Accepted=P->LastAccepted;
@@ -319,14 +339,26 @@ void Check(AArenaState& S,float Dt)
             // The second action must still be on cooldown when the next
             // input frame consumes it. At 30 Hz some short delays cannot fit
             // an extra blank frame between release and the second press.
-            const double Now=S.GetWorld()->GetTimeSeconds();
-            if(P->NextPulse<=Dt || P->LastAccepted<=Now+Dt) return Fail(TEXT("no retry frame"));
-            if(P->NextPulse<=2*Dt || P->LastAccepted<=Now+2*Dt){
+            if(P->NextPulse<=Dt || P->LastAccepted<=Now+Dt){
+                // At 30 Hz, Arc and the Chorus beam permit another shot by
+                // the next input frame. Challenge the server immediately.
+                if(P->LastAccepted<=Now) return Fail(TEXT("no retry frame"));
+                P->ServerPulse(false);
+                Next(EStep::Cooldown);
+            }else if(P->NextPulse<=2*Dt || P->LastAccepted<=Now+2*Dt){
                 Tap(EKeys::LeftMouseButton,EStep::Cooldown);
             }else Next(EStep::Retry);
         }
+        else if(CheckScope) Next(EStep::Scoped);
         else if(Infinite) Complete();
         else Next(EStep::Ready);
+        break;}
+    case EStep::Scoped:
+        if(Wait<.18f) return;
+        if(!FMath::IsNearlyEqual(P->Eyes->FieldOfView,35.f) || P->LastAccepted!=Accepted ||
+           Gear->Charges(Slot)!=Before-Cost) return Fail(TEXT("Needle alternate zoom or charge"));
+        Key(Held,false); Held=FKey();
+        Next(EStep::Ready);
         break;
     case EStep::Retry:
         // Leave a released frame, then try again during both local and server cooldowns.

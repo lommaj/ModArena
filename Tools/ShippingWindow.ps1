@@ -187,6 +187,10 @@ function Wait-ShippingStep($Proof,[int]$Milliseconds){
                 if($item -notin $r.sockets){$r.sockets+=$item}
             }}
             foreach($socket in $udp){if($socket.OwningProcess -eq $id){
+                if($Proof.Report.kind -eq 'Conversion' -and $socket.LocalAddress -eq '0.0.0.0' -and $socket.LocalPort -eq 17869){
+                    $r.discoveryListener='UDP 0.0.0.0 17869'
+                    continue
+                }
                 $item="UDP $($socket.LocalAddress) $($socket.LocalPort)"
                 if($item -notin $r.sockets){$r.sockets+=$item}
             }}
@@ -245,6 +249,7 @@ function Close-ShippingProof($Proof){
         if($r.samples -lt 5 -or !$r.normalExit){$valid=$false}
         if($Proof.Report.kind -eq 'Journey' -and $r.sockets.Count){$valid=$false}
         if($r.sockets|Where-Object {$_ -notmatch '^UDP 127\.0\.0\.1 \d+$'}){$valid=$false}
+        if($Proof.Report.kind -eq 'Conversion' -and ($r.sockets.Count -ne 1 -or $r.sockets[0] -ne "UDP 127.0.0.1 $($r.playPort)")){$valid=$false}
         if($Proof.Report.kind -eq 'Room' -and !$r.sockets.Count){$valid=$false}
     }
     if(!$valid -and $Proof.Report.result -eq 'passed'){$Proof.Report.result='review required'}

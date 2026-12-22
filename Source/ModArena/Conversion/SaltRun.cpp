@@ -297,6 +297,10 @@ void ASaltRunner::Tick(float Dt)
     Super::Tick(Dt);
     auto* PC=Cast<APlayerController>(GetController());
     auto* State=GetWorld()->GetGameState<ASaltRunState>();
+#if !UE_BUILD_SHIPPING
+    if(State && State->Ready && PC && PC->IsLocalController() && GetNetMode()==NM_Client && FParse::Param(FCommandLine::Get(),TEXT("NetProof")) &&
+       FParse::Param(FCommandLine::Get(),TEXT("SaltReloadProof"))) ObserveReloadProof(State,Dt);
+#endif
     if(!PC || !PC->IsLocalController()) return;
     UpdateReloadSound(State);
     if(!State || State->bLobbyOpen || bMenu || bFrontTravel || State->Winner>=0 || !SaltShop::Active(*this))
@@ -553,11 +557,14 @@ bool ASaltRunMode::PlayConversionAction(AArenaRunner* Player,bool Alternate,FVec
         auto* Target=Cast<AArenaRunner>(Hit.GetActor());
         if(Target && Target->Scorecard() && Target->Scorecard()->Team==P->Scorecard()->Team) continue;
         if(Target && !Target->ProtectedNow() && Target->Health>0) Contact=true;
-        const bool Critical=Kit==SaltShop::Knot ?
-            Target && SaltBallistics::RearStrike(Shot.Path,Target->GetActorForwardVector()) :
-            Hit.BoneName==TEXT("head");
+        // A dedicated server can return a capsule contact without a bone.
+        // Classify it the same way as Arena, then use the kit's own damage.
+        const bool Head=Kit!=SaltShop::Knot && SaltBallistics::Profile(Kit).Critical>0 &&
+            FArenaLagComp::IsHeadHit(Hit);
+        const bool Critical=Head || (Kit==SaltShop::Knot && Target &&
+            SaltBallistics::RearStrike(Shot.Path,Target->GetActorForwardVector()));
         const int32 Value=SaltBallistics::Damage(Kit,Item.Primary,Critical,Shot.Scale);
-        ResolveCore(P,false,Start,Shot.Path,Hit,Value,false,255,false,false);
+        ResolveCore(P,false,Start,Shot.Path,Hit,Value,false,255,false,false,Head);
     }
     if(!Contact) P->Feedback(8);
     return true;
@@ -980,6 +987,11 @@ bool ASaltRunMode::CheckTeamRules(AArenaRunner* A,AArenaRunner* B)
         // Keep the pane fixture separate from the later elimination payout.
         // A 125 HP target also exposes the entire 115 damage through glass.
         Target->Health=125;
+#if !UE_BUILD_SHIPPING
+        // The scripted pane shot runs on the same tick as the Live spawn.
+        // Model expired spawn protection on this synthetic target only.
+        if(bNetProof && Match->bFromLobby) Target->Grace=0.f;
+#endif
         From->SetActorLocation(Center+FVector(0,-145,-14));
         Target->SetActorLocation(Center+FVector(0,145,-14));
         From->GetController()->SetControlRotation(FRotator(-14,90,0));

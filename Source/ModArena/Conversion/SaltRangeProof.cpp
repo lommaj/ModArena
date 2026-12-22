@@ -225,6 +225,10 @@ public:
             if(Frame==60 || Frame==61) Key(EKeys::R,Frame==60);
             if(Frame==85 || Frame==86) Key(P->Bindings.Key(EKeys::LeftMouseButton),Frame==85);
             if(Frame==92 || Frame==93) Key(EKeys::C,Frame==92);
+            if(Frame==55 || Frame==145){
+                if(!P->VerifyWaveReload(false)) return Fail(TEXT("Wave did not seat the magazine"));
+            }
+            if(Frame==85 && !P->VerifyWaveReload(true)) return Fail(TEXT("Wave did not detach the magazine"));
             if(Frame==145 && (Shots<10 || Shots>15 || P->Ammo.Loaded!=30 || P->Ammo.Reserve!=90-Shots || !ReloadSeen ||
                 P->GrenadeMask!=7)) return Fail(TEXT("magazine or reload lock"));
             if(Frame>=134 && Frame<158){

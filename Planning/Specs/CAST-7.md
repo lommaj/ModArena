@@ -8,7 +8,11 @@ Ranger should keep the firing hand on the grip and the support hand on two-hande
 - [x] Exercise sideways reversals with a rifle and launcher. Check shoulder deformation, foot movement and grip stability.
 - [x] Check the same weapon pose selection on live bots and replicated opponents. Keep hit detection and movement rules unchanged.
 - [x] Verify material detail and capture a local in-engine review of the model and weapons. Record test results and any outstanding limitations.
-- [ ] Obtain player approval before using Ranger as the art reference for the rest of the roster.
+- [x] Obtain player approval before using Ranger as the art reference for the rest of the roster.
+
+## Player decision
+
+The player approved Ranger as the reference for movement, shoulder deformation and weapon handling on December 22, 2026. All five character acceptance checks are complete. The seven remaining contestants are tracked in #299. This approval covers Ranger and leaves the separate weapon and impact feedback under #291 and #68.
 
 Related work includes #171, #275, #291 and #68. This character pass does not sign off the full weapon balance or combat feedback matrix.
 

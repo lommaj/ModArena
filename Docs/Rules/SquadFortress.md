@@ -11,7 +11,7 @@ Use [Q3F 2.2](https://www.moddb.com/mods/q3f/downloads/quake-3-fortress-22-full)
 - [Shawn Holmes, *Focus on Mod Programming in Quake III Arena*, chapter 1, pp. 8–9](https://theswissbay.ch/pdf/Gentoomen%20Library/Game%20Development/Programming/Focus%20on%20Mod%20Programming%20In%20Quake%20III%20Arena.pdf#page=29) describes reconnaissance scanning, distance kills, Soldier versatility, Minigunner cluster explosives and Engineer maintenance. This contemporary overview predates the chosen reference. A [2002 community server configuration](https://www.hardmob.com.br/threads/1988-Alguem-ae-tem-uma-server-cfg-de-q3f-para-a-InterNet-Q3-Fortress) shows class limits, friendly fire, warmup, map votes and time limits. Its settings are an operator example.
 - **Unverified** for 2.2 are exact damage, speed and armor tables, complete inventories, explosive jump impulses, flag return and scoring exceptions by map, Civilian eligibility and restart rules. Do not import numbers from earlier betas, Team Fortress or later derivatives. All values below describe ModArena.
 
-## Current UE implementation at `075ca88`
+## Current UE implementation with Relay kit 1.4.0
 
 **Play.** Mods → Squad Fortress → Play now. Customize match selects a map, capture target, clock and solo team size. Solo starts 2v2 or 6v6 with one starting seat per role on each full team. The host can run a [listen or dedicated room](../PartyFlow.md). The normal Docker game requires humans. Guests ready up and the listen host starts play. Two ready clients start the default dedicated room. After results the dedicated server returns both players to the room after 15 seconds and requires fresh votes.
 
@@ -22,20 +22,26 @@ Use [Q3F 2.2](https://www.moddb.com/mods/q3f/downloads/quake-3-fortress-22-full)
 | [Sunlock](../../Mods/Fortress/Sunlock.map.json) · `ctf_2fort` | Return to your ground-level stand. Cross the raised walk or use the covered routes below it. Crossing midfield earns nothing. |
 | [Cableworks](../../Mods/Fortress/Cableworks.map.json) · `ctf_twinforts` | Take the flag from the low stand and use a ramp or lift to the home gallery 4.2 m up. Neither the home flag nor the passage under the circle scores. |
 
-**Loadouts.** Open the [chooser](../RelayMenu.md) with C or middle mouse. Switch at full health within 1.8 m of a friendly start without the enemy flag. The [six roles](../../Source/ModArena/Conversion/RelayMode.h) use 100 HP and [one unlimited weapon each](../../Source/ModArena/ArenaCatalog.cpp). Both buttons use the same [80 m instantaneous trace](../../Source/ModArena/ArenaMode.cpp). The table gives raw primary / secondary damage and primary recovery. [Secondary recovery is 670 ms](../../Source/ModArena/ArenaGear.cpp). [Friendly damage is blocked](../../Source/ModArena/ArenaSession.cpp). An eligible secondary hit applies its counter before [shield absorption](../../Source/ModArena/Conversion/RelaySupport.cpp).
+**Loadouts.** Open the [chooser](../RelayMenu.md) with C or middle mouse. Switch at full health within 1.8 m of a friendly start without the enemy flag. The [six roles](../../Source/ModArena/Conversion/RelayMode.h) use 100 HP and [one unlimited weapon each](../../Source/ModArena/ArenaCatalog.cpp). The table gives direct damage before protection and the interval between primary shots. [Secondary recovery](../../Source/ModArena/ArenaGear.cpp) is 670 ms for Courier, Mender, Kite and Weaver, 680 ms for Warden and 780 ms for Anchor. [Friendly damage is blocked](../../Source/ModArena/ArenaSession.cpp). A direct secondary hit on an unprotected enemy applies its counter once before [shield absorption](../../Source/ModArena/Conversion/RelaySupport.cpp).
 
 | Role | Weapon | Pace | Damage | Primary | Secondary hit | E support |
 | --- | --- | ---: | ---: | ---: | --- | --- |
-| Courier | Scout carbine | 110% | 23 / 52 | 120 ms | Recover 2 s of cooldown | Group speed +20% for 3 s |
-| Warden | Heavy rifle | 90% | 43 / 67 | 235 ms | End haste | Group shield 25 for 5 s |
-| Mender | Medic rifle | 100% | 26 / 38 | 165 ms | Heal self up to 8 | Group heal up to 35 |
-| Anchor | Guard rifle | 82% | 52 / 75 | 300 ms | Strip up to 10 shield | Personal shield 40 for 6 s |
-| Kite | Scout SMG | 117% | 17 / 39 | 105 ms | Shorten shield by 2 s | Personal speed +20% for 5 s |
-| Weaver | Engineer rifle | 97% | 32 / 43 | 180 ms | Delay support by 2 s | Group shield 12 for 4 s and reduce eligible ally cooldowns by up to 4 s |
+| Courier | Swift nailgun | 110% | 18 / 30 | 95 ms | Recover 2 s of cooldown | Group speed +20% for 3 s |
+| Warden | Bastion pipebomb launcher | 90% | 85 / 95 | 680 ms | End haste | Group shield 25 for 5 s |
+| Mender | Super-nail gun | 100% | 22 / 36 | 115 ms | Heal self up to 8 | Group heal up to 35 |
+| Anchor | Rocket launcher | 82% | 95 / 105 | 780 ms | Strip up to 10 shield | Personal shield 40 for 6 s |
+| Kite | Charged rifle | 117% | 62 body or 115 head / 75 | 480 ms | Pierce armor and shorten shield by 2 s | Personal speed +20% for 5 s |
+| Weaver | Assault cannon | 97% | 16 / 43 | 75 ms | Delay support by 2 s | Group shield 12 for 4 s and reduce eligible ally cooldowns by up to 4 s |
+
+[Physical shots](../../Source/ModArena/ArenaCorePlay.cpp) include Courier nails at 28 m/s, Mender needles at 26 m/s, Warden pipebombs with up to three bounces and Anchor rockets at 17.5 m/s. Pipebombs have up to 80 splash damage within 2.6 m and rockets up to 85 within 2.8 m. Splash excludes the direct target and never triggers a class counter.
+
+[Kite and Weaver](../../Source/ModArena/Conversion/RelayMode.cpp) use instant traces. Hold primary for 480 ms to charge the first Kite shot. Release early to cancel. Holding continues to fire at the normal interval. The server can queue one early shot if the charge and trigger arrive with different network delays. Release, switching roles or firing secondary cancels that request. Kite reaches 80 m. Its secondary bypasses armor and shortens an active barrier by 2 s without spending shield points. It respects spawn protection, friendly immunity and solid cover. Weaver reaches 45 m and has slight rotary spread on sustained primary fire.
+
+**Verification for [#294](https://github.com/lommaj/ModArena/issues/294).** The dedicated editor server and two clients passed the RelayCrew scenario on both maps. Each run recorded 149 ordered CTF events, nine support casts, five effective assists and 57 restored HP. The server staged short-range shots into a second player and checked all six primary damage values and configured delays. It also verified friendly immunity, an 8 HP siphon, stripping 10 shield before a rocket hit, Kite cancellation and 75 damage through a 25-point barrier. A floor rocket produced no launch with the switch off and 990 cm/s of upward velocity with it on. Long-range accuracy, visual feedback and timing with network jitter still need live player review.
 
 Group support needs a clear path within 6 m. Haste does not stack. Death and role changes clear temporary effects but preserve the 14 s support cooldown. Warden also heals nearby allies at the home flag. [Role and support details](../Relay.md).
 
-**Hosting and movement.** [Docker entry settings](../../Deploy/Docker/entry.sh) use `MODE=RELAY` with `ARENA=Sunlock` or `Cableworks`, internally CTF. Default to two seats, Foundry profile, 600 s and no switches. Set `SLOTS` from 2–16, `PROFILE` to Foundry or Orbit, `GOAL` to a capture target or 0 for the default, and `TIME_LIMIT` in seconds or 0 for untimed. Add [switch values](../../Source/ModArena/ArenaMode.h) for 55% gravity (1), double jump (2), rocket jump (4) and penetration (8). **Current quirk** — with bit 4, a secondary shot from any class can [launch the shooter from a nearby floor hit](../../Source/ModArena/ArenaMode.cpp). No rocket has to travel or explode.
+**Hosting and movement.** [Docker entry settings](../../Deploy/Docker/entry.sh) use `MODE=RELAY` with `ARENA=Sunlock` or `Cableworks`, internally CTF. Default to two seats, Foundry profile, 600 s and no switches. Set `SLOTS` from 2–16, `PROFILE` to Foundry or Orbit, `GOAL` to a capture target or 0 for the default, and `TIME_LIMIT` in seconds or 0 for untimed. Add [switch values](../../Source/ModArena/ArenaMode.h) for 55% gravity (1), double jump (2), rocket jump (4) and penetration (8). With rocket jump enabled, a nearby floor impact from Anchor or Warden can [launch the shooter](../../Source/ModArena/ArenaMode.cpp).
 
 ## Priorities and acceptance checks
 

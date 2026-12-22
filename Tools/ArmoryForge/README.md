@@ -2,6 +2,15 @@
 
 The models in `Content/Pickups/Armory` are original Blender geometry. Each weapon uses the same grip coordinates in the first-person camera, on a pickup and in a remote player's hand. Two accent materials distinguish each model, with shared Obsidian, Titanium, Enamel and Carbon finishes. The stable action names in the mod API map to player-facing weapon names in [ArenaCatalog.cpp](../../Source/ModArena/ArenaCatalog.cpp). The two instant modes share Lance.
 
+## Detachable magazines
+
+The reload parts derive from the seven intact Modern Strike firearms in the checked-in Armory. Pickups and dropped weapons continue to use the originals. Keep the same origin and units on both pieces. The magazine rotates around its measured grip in [ArenaReloadMotion.cpp](../../Source/ModArena/ArenaReloadMotion.cpp).
+
+1. Use a scratch copy of the project with the original Armory and Aegis materials and an empty `Content/Pickups/Armory/Reloads` folder. Set `MODARENA_RELOAD_DIR` to a new absolute staging directory.
+2. Run [ExportReloads.py](ExportReloads.py) with the Unreal Python commandlet. From the staging directory run [SplitReloads.py](SplitReloads.py) in a separate Python process with Blender 4.5.3 bpy. The script resets its scene, caps the cuts and writes the paired FBX files and `Reloads.blend`.
+3. Run [ImportReloads.py](ImportReloads.py) with the same commandlet and environment variable. It refuses to overwrite existing pairs, assigns the original surface materials and checks each combined bounding box against the source within 0.12 cm before saving.
+4. Review the pairs before updating [Armory.csv](../../Docs/Art/Armory.csv). Run `ModArena.Salt.ReloadMotion`, the Saltworks `-StrikeDrill` and the PumpHouse `-VisualAudit -HeldReloadReview` at 30 Hz. The observer review produces 656 frames and mono 24 kHz signed 16-bit `reloads.pcm`.
+
 ## Rebuild
 
 Generate the [glove exports](../HandForge/README.md) first. Use PowerShell 7.4 and Blender 5.3. The Blender wrapper runs offline and writes to `D:\MA\ArmoryLab`. It checks the meshes, material assignments, exported positions and grip fit. Run `-Batch Audit` to check the existing 36 exports and 432 hand poses without replacing the FBX files. Each JSON file records its model's geometry digest and the coordinates used in [ArenaViewModel.cpp](../../Source/ModArena/ArenaViewModel.cpp).

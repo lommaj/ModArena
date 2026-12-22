@@ -97,11 +97,11 @@ foreach($requested in ($Arenas|Sort-Object -Unique)){
             $key=$slot+1
             $granted=if(!$slot){-1}else{[int]$items[$slot-1].Groups[2].Value}
             $unlimited=!$slot -or (!$circuit -and $slot -eq 3)
-            $cost=if($alternate -and $slot -in 1..7){2}else{1}
+            $cost=if($alternate){@(1,2,3,1,1,2,2,2,1)[$slot]}else{1}
             $count=if($unlimited){2}else{$granted/$cost}
             if($alternate -and $slot -eq 5){++$count}
             $remaining=if($unlimited){-1}else{0}
-            if($circuit -and ($granted -ne @(-1,12,8,24,10,16,10,12,1)[$slot] -or
+            if($circuit -and ($granted -ne @(-1,24,24,45,14,24,16,16,1)[$slot] -or
                 $v[2].Value -ine "SM_$($ids[$slot])")){throw "Wrong Circuit grant or model at key $key"}
             if([int]$v[1].Value -ne $key -or ($slot -and [int]$items[$slot-1].Groups[1].Value -ne $key) -or
                 $count -lt 1 -or $count -ne [int]$v[3].Value -or $remaining -ne [int]$v[4].Value){
@@ -112,8 +112,13 @@ foreach($requested in ($Arenas|Sort-Object -Unique)){
                 $cue=$sounds[$next].Groups
                 if([int]$cue[1].Value -ne $roster[0].actor -or $cue[2].Value -ne '1' -or $cue[3].Value -cne $ids[$slot] -or
                    [int]$cue[4].Value -ne [int]$secondary -or [int]$cue[5].Value -lt 1800){throw "Wrong launch cue at $next for key $key"}
-                if($circuit -and ([int]$casts[$next].Groups[1].Value -ne $slot -or
-                    [int]$casts[$next].Groups[2].Value -ne [int]$secondary)){throw "Wrong Circuit action at $next"}
+                if($circuit){
+                    $lanes=if(!$secondary -and $slot -eq 6){9}elseif($secondary -and $slot -eq 7){3}else{1}
+                    $steps=if($secondary){@(0,220,240,0,0,340,220,260,360)[$slot]}else{@(0,280,220,180,0,0,95,260,360)[$slot]}
+                    $cast=$casts[$next].Groups
+                    if([int]$cast[1].Value -ne $slot -or [int]$cast[2].Value -ne [int]$secondary -or
+                       [int]$cast[3].Value -ne $lanes -or [int]$cast[4].Value -ne $steps){throw "Wrong Circuit action at $next"}
+                }
                 $event=$uses[$next]
                 if(!$event -or $event.value -ne $slot -or $event.actor -ne $roster[0].actor -or
                     ($next -and $event.ms -le $uses[$next-1].ms)){throw "Wrong gear.use event at $next for key $key"}
@@ -122,16 +127,25 @@ foreach($requested in ($Arenas|Sort-Object -Unique)){
         }
         if($next -ne $uses.Count){throw "Expected $next gear.use events, got $($uses.Count)"}
         if($circuit){
-            $expected=@{split=10;return=12;pulse=6}
+            # Ricochet counts vary with geometry. Splits and combos happen once per activation.
+            $expected=@{split=0;child=0;pulse=24;combo=0}
             # The first secondary/primary pair and the last single charge
             # both intersect live Nexus orbs along the same clear lane.
-            if($alternate){$expected=@{split=5;return=6;pulse=4;combo=2;rebound=4}}
+            if($alternate){$expected=@{split=16;child=88;pulse=40;combo=2}}
             foreach($kind in $expected.Keys){
                 $actual=[regex]::Matches($text,"CIRCUIT event=$kind ").Count
                 if($actual -ne $expected[$kind]){throw "Expected $($expected[$kind]) $kind events, saw $actual"}
             }
+            $expected.rebound=[regex]::Matches($text,'CIRCUIT event=rebound ').Count
+            $loopRicochets=[regex]::Matches($text,'CIRCUIT event=rebound slot=1 ').Count
+            $grenadeBounces=[regex]::Matches($text,'CIRCUIT event=rebound slot=7 ').Count
+            if($alternate){
+                if($loopRicochets -or !$grenadeBounces -or $grenadeBounces -gt 72){throw 'Explosive disc or grenade bounce mismatch'}
+            }elseif(!$loopRicochets -or $loopRicochets -gt 120 -or $grenadeBounces){
+                throw 'Disc ricochet or straight rocket mismatch'
+            }
             $final=[regex]::Matches($text,'CIRCUIT final primary slot=(\d)')|ForEach-Object {$_.Groups[1].Value}
-            if(($final -join ',') -ne $(if($alternate){'5'}else{'1,2,3,4,5,6,7'})){throw 'Single-charge alternate checks missing'}
+            if(($final -join ',') -ne $(if($alternate){'5'}else{'1,2,5,6,7'})){throw 'Single-charge alternate checks missing'}
             $row.interactions=$expected
         }
         $row.cues=$sounds.Count

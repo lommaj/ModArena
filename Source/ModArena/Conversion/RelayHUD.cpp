@@ -19,7 +19,7 @@ constexpr FRoleHint Hints[]={
     {TEXT("Warden"), TEXT("Team shield 25   5s"), TEXT("Hit to stop haste")},
     {TEXT("Mender"), TEXT("Heal team +35 HP"),    TEXT("Hit to heal 8 HP")},
     {TEXT("Anchor"), TEXT("Shield 40   6s"),      TEXT("Hit to strip 10 shield")},
-    {TEXT("Kite"),   TEXT("Haste +20%   5s"),     TEXT("Hit to cut shield 2s")},
+    {TEXT("Kite"),   TEXT("Haste +20%   5s"),     TEXT("Pierce / cut shield 2s")},
     {TEXT("Weaver"), TEXT("Shield 12 / Ally CD -4s"),TEXT("Delay enemy ability 2s")}
 };
 static_assert(UE_ARRAY_COUNT(Hints)==Relay::Count);
@@ -48,6 +48,13 @@ FString Detail(const ARelayRunner& P,float Now)
     if(!Buffs.IsEmpty()) return Buffs;
     if(P.RelayRole==Relay::Warden) return TEXT("Heal allies at home / +5 HP/s");
     if(P.RelayRole==Relay::Mender) return TEXT("Heal in sight within 6 m");
+    if(P.RelayRole==Relay::Kite){
+        if(!P.LocalKiteCharge.Active()) return TEXT("Hold primary to charge rifle");
+        const float Duration=ArenaCatalog::Rows(TEXT("relay"))[Relay::Kite].DelayMS*.001f;
+        const double Elapsed=P.GetWorld()->GetTimeSeconds()-P.LocalKiteCharge.Started;
+        const float Fraction=P.NextPulse>0?1.f-P.NextPulse/Duration:float(Elapsed/Duration);
+        return FString::Printf(TEXT("Rifle charge  %d%%"),FMath::Clamp(FMath::FloorToInt(100.f*Fraction),0,100));
+    }
     return TEXT("Switch at spawn with 100 HP");
 }
 

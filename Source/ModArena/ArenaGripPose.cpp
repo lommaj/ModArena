@@ -118,7 +118,7 @@ EArenaGripStyle Classify(ArenaCatalog::EForm Form)
     }
 }
 
-static bool PrecomputedWeaponGrip(ArenaCatalog::EForm Form, FVector& OutGrip)
+bool PrecomputedWeaponGrip(ArenaCatalog::EForm Form, FVector& OutGrip)
 {
     using ArenaCatalog::EForm;
     // Calibrated weapon-local pistol-grip centroids measured from LOD0 meshes in Editor.

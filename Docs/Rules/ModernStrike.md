@@ -47,7 +47,7 @@ The follow-up to [#293](https://github.com/lommaj/ModArena/issues/293) adds maga
 - The editor build passed 21 Salt and Gear tests. These include server-side ammo, throw validation, armor and cover, reload motion and audio, recoil recovery, reduced motion and the existing catalog and shot tests.
 - In a separate standalone Saltworks run, `ModArena.QA.StrikeDrill` bought Wave, held fire for 13 rounds, reloaded and threw HE, flash and smoke using keyboard and mouse events. The drill checks that attempts to fire and throw during the reload fail, then checks the remaining ammunition, spent inventory and smoke sight line. It runs at a fixed 30 Hz with `-StrikeDrill`, skips the buy countdown and pauses bot movement. A D3D12 pass used the same input sequence.
 - Both initial penetration settings passed the two-client stock and economy checks. The transfer test passed all 16 checkpoints on both clients. Reconnect restored the reserved player with the spent Veil utility, 72 health, 18 armor and zero credits. The catalog test accepted a matching client and rejected missing and stale Salt kits.
-- Packaged Windows verification, player review of the first-person motions and a visual comparison of grenade timing across network clients remain open. The one-piece collector meshes still include their magazine housings. A separate animated prop represents the insert.
+- This first pass used separate inserts over fixed housings. See the later geometry and multiplayer checks below.
 
 ## Muzzle effects and verification for [#293](https://github.com/lommaj/ModArena/issues/293)
 
@@ -64,3 +64,39 @@ Wave retains its approved flash and recoil. The other seven firearms have distin
 - The 26 selected Salt and Gear tests passed, including `Casings`, `BarrelSmoke`, `SurfaceImpacts` and `WeaponRecoil`. The 18-shot Wave check also passed.
 - In standalone Saltworks, run `ModArena.QA.StrikeDrill` with `-StrikeDrill -HandlingReview -UseFixedTimeStep -FPS=30`. The ten-second drill stages four kits and targets with penetration enabled. It fired 13 Wave rounds at concrete, 10 Skip rounds at corrugated metal, two Fold shells at a tagged wooden target and one SaltPrism round through the pane. Headless and D3D12 passes checked ejection, smoke, cleanup and pane breakage. The wood fixture exists only in the drill.
 - Two stock sessions with penetration off and on each passed 143 ordered events on a dedicated server and two clients. The delayed gear regression checked 20 paths on each client and nine accepted action cues per listener. Visual approval and a packaged Windows run remain open.
+
+## Combat verification after v1.3.1
+
+The sections above record earlier versions. See the [current rules](../SaltRun.md) for the playable kit, defusal, controls and magazine behavior. The following results apply to the development build unless a release is named explicitly.
+
+- [#293](https://github.com/lommaj/ModArena/issues/293) uses Salt kit 1.8.0. The server can now classify a high capsule contact without an explicit hit bone. `ModArena.Salt.HitProfiles` measured all nine kits against an opposing runner, including Fold's full spread and Knot's facing rule. The test checked friendly fire and armor, then fired through a 100 cm hollow wall. Wave, Reach and SaltPrism dealt 59, 56 and 72 on the high shot. The unmodified starter and the disabled penetration setting both stopped at the wall. Two dedicated SaltStock runs, switches 0 and 8, passed 143 ordered events each.
+- [#297](https://github.com/lommaj/ModArena/issues/297) uses seven [Blender receiver and magazine pairs](../../Tools/ArmoryForge/README.md#detachable-magazines). The staged D3D12 check (`-HeldReloadReview`) covered all seven firearms and four individual Fold shells on the two Modern Strike characters. Across 656 frames it checked the trigger grip, support movement and visibility of the receiver, magazine and intact gun. Packaged interruption checks and player review remain open.
+- [#298](https://github.com/lommaj/ModArena/issues/298) now runs 18 throws in three Saltworks rounds. Each player uses HE, flash and smoke once per round. The scenarios use an open lane, a bounce and solid cover. The server repeats each request immediately to check duplicate consumption. Both clients record each burst against the replicated server clock, check smoke obscuration and report when the cloud clears.
+- [#300](https://github.com/lommaj/ModArena/issues/300) has two successful runs of `Tools/TestShippingConversion.ps1 -PackageRoot <package-root> -ReleaseTag 1.3.1 -Python <python-executable>` against the locally installed Docker release. Both recorded a separate UDP discovery listener per client, distinct stable gameplay ports, two votes, two purchases, accepted actions, clean exits and zero matching firewall events. Reports 20261221-225901-40464 and 20261221-230130-22196 cover the published 1.3.1 binaries. Run `Tools/TestShippingConversionChecks.ps1` for negative controls. The snapshot-based QA path remains available with `-Snapshot` and `-ArchiveName`.
+
+### Repeat the packaged multiplayer checks
+
+Run `Tools/PackageWindows.ps1 -Configuration Development` and pass its dated job directory to `Tools/TestPackagedStrike.ps1 -PackageRoot <job>`. The runner checks the manifest, executable, content containers and all seven magazine pairs before starting a dedicated Unreal server and two offscreen D3D12 clients. Each session writes separate logs under `Saved/SaltDelivery`. These test sequences are excluded from Shipping.
+
+| Case | Evidence required |
+| --- | --- |
+| Reload | Both clients see their own and the opponent's Wave magazine come out and return. Ammunition goes from 29/90 to 30/89. Fold starts at 6/32, loads one shell and interrupts by firing, leaving 6/31 with the prop hidden. |
+| Throw | All 18 detonations must match payload and server timestamp on both clients. Maximum fuse error is 50 ms, absolute receipt offset 150 ms and position difference 2 cm. |
+| Delay | Repeat with 60 ms simulated lag, 15 ms variance and 2% loss. The receipt limit increases to 300 ms. Fuse and position limits stay unchanged. |
+
+The receipt offset estimates when each client first saw the replicated burst using its synchronized server clock. It includes clock estimation error. It does not measure the time a frame reached a monitor.
+
+### Windows Development results, December 21–22
+
+Package `20261221-234553` contained all 14 reload meshes. Two D3D12 clients ran on the same machine as a dedicated editor server. Both players alternated throwing each type behind cover, in the open and with a bounce. The server rejected all repeat requests without consuming more inventory. Clients saw one burst for each launch and six obscuring smoke clouds per run. All six clouds cleared on each client.
+
+| Session under Saved/SaltDelivery | Throws | Maximum fuse error | Maximum absolute receipt offset | Maximum position difference |
+| --- | ---: | ---: | ---: | ---: |
+| `20261221-235810-306-38268-throw` | 18 | 9.0 ms | 16.7 ms | 0.60 cm |
+| `20261221-235954-433-40640-delay` | 18 | 8.0 ms | 235.8 ms | 0.60 cm |
+
+For the reload check (`20261221-235738-483-35936-reload`), both packaged clients saw the Wave and Fold transitions above from both views. The dedicated server used two later test adjustments. It waited for the buy phase and simulated the end of spawn protection on the synthetic glass target. The clients were unchanged. This pass used a 960×540 offscreen view at a 60 FPS cap. The earlier 1280×720 attempt encountered a D3D12 allocation failure during concurrent builds. A repeat with `-Salt720p120` at 1280×720 and a 120 FPS cap passed all ten client observations per player and the server checks after compilation finished (`20261222-000426-808-36728-reload`).
+
+The v1.4.0 Windows Shipping build and Linux server also completed a Saltworks match on loopback. The first session recorded two Windows inbound block rules for this executable. With those rules unchanged, session `20261222-001125-36576` passed room discovery, two ready votes, two distinct kit purchases, live actions, connection shutdown and clean client exits with no new matching firewall events. External connectivity on a separate machine remains unverified.
+
+These observations cover replicated events, equipped meshes and ammunition. They do not establish visual approval, spectator animation quality, empty-magazine behavior or interruption on drop, death and respawn.

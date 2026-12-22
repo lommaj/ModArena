@@ -76,6 +76,8 @@ struct FRun
     FFortressMap Map;
     int32 Step=Start,RedId=-1,BlueId=-1;
     float Age=0,PriorDenial=0;
+    int32 KiteInput=0;
+    double KiteTriggerTime=0.;
     bool Loaded=false,First=false,Voted=false,Active=false,Finished=false;
     FKey Held;
 
@@ -205,6 +207,50 @@ struct FRun
         if(Red->RelayRole!=Expected.Red || Blue->RelayRole!=Expected.Blue){
             if(Mode || Reject) return Fail(TEXT("wrong accepted role"));
             return;
+        }
+        // Each peer has one turn on Kite. Exercise the bound gameplay input
+        // through the ordinary controller and wait for release before ack.
+        if(Step==Switch2 || Step==Switch4){
+            auto* Shooter=Step==Switch2?Blue:Red;
+            if(Mode){
+                if(Shooter->LastAccepted<0 || Shooter->ServerKiteCharge.Active() || Shooter->bKitePending)
+                    return Fail(TEXT("Kite server shot or release"));
+                UE_LOG(LogTemp,Display,TEXT("RELAY_ROLES Kite server accepted side=%d released=1"),int32(Shooter==Blue));
+            }else if(Me==Shooter){
+                const FKey Trigger=Me->Bindings.Key(EKeys::LeftMouseButton);
+                const double Now=S.GetWorld()->GetTimeSeconds();
+                if(KiteInput==0){
+                    // Fire into the floor to leave the other spawn untouched.
+                    PC->SetControlRotation(FRotator(-65.,0.,0.));
+                    Input(Trigger,true);
+                    KiteInput=1;
+                    return;
+                }
+                if(KiteInput==1){
+                    if(!Me->LocalKiteCharge.Active() || Now-Me->LocalKiteCharge.Started<.08) return;
+                    Input(Trigger,false);
+                    KiteInput=2;
+                    return;
+                }
+                if(KiteInput==2){
+                    if(Me->LocalKiteCharge.Active()) return;
+                    if(Me->NextPulse>0) return Fail(TEXT("Kite tap fired"));
+                    Input(Trigger,true);
+                    KiteTriggerTime=Now;
+                    KiteInput=3;
+                    return;
+                }
+                if(KiteInput==3){
+                    if(Me->NextPulse<=0) return;
+                    const double Hold=Now-KiteTriggerTime;
+                    if(!Me->LocalKiteCharge.Active() || Hold<.479 || Hold>1.) return Fail(TEXT("Kite windup timing"));
+                    Input(Trigger,false);
+                    UE_LOG(LogTemp,Display,TEXT("RELAY_ROLES Kite peer=%s tap=cancelled hold=%.3f"),Peer,Hold);
+                    KiteInput=4;
+                    return;
+                }
+                if(Me->LocalKiteCharge.Active()) return;
+            }
         }
         if(Me){
             if(!Models(Red,Expected.Red,Me==Red) || !Models(Blue,Expected.Blue,Me==Blue)) return;

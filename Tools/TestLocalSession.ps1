@@ -1,10 +1,19 @@
 param([string]$EngineRoot="$HOME\Epic Games\UE_5.9",[ValidateRange(1024,65535)][int]$Port=17864,[switch]$Stress,[switch]$Stats,
+    [switch]$SaltThrows,[switch]$ThrowDelay,[switch]$SaltReloads,[switch]$RenderSalt,[string]$SaltServerProject,
+    [switch]$Salt720p120,
     [switch]$PulseProof,[switch]$PulseDelay,[switch]$RenderPulse,
     [string]$ServerBinary,[string]$ClientProject,[string]$ClientBinary,[switch]$SourceRelease59,
     [switch]$Directory,[switch]$RuleProof,[switch]$JumpProof,[switch]$DmProof,[switch]$Handoff,[switch]$SpectatorGear,[switch]$SaltExitProof,[switch]$SaltStock,[switch]$RelayCrew,[switch]$Relay,[ValidateRange(0,15)][int]$Switches=0,
-    [ValidateSet('DM','TDM','CTF','INSTAGIB','FREEZE','INSTAFREEZE','SALTRUN')][string]$Mode='DM',
+    [ValidateSet('DM','TDM','CTF','INSTAGIB','FREEZE','INSTAFREEZE','INSTAFREEZECTF','SALTRUN')][string]$Mode='DM',
     [ValidateSet('Foundry','PumpHouse','Spillway','Sunlock','Cableworks','Saltworks')][string]$Arena='Foundry')
 $ErrorActionPreference='Stop'
+if($ThrowDelay -and !$SaltThrows){throw 'ThrowDelay requires SaltThrows'}
+$saltProof=$SaltThrows -or $SaltReloads
+if($Salt720p120){$RenderSalt=$true}
+if($RenderSalt -and !$saltProof){throw 'RenderSalt requires SaltThrows or SaltReloads'}
+if($saltProof -and ($Mode -ne 'SALTRUN' -or $Arena -ne 'Saltworks' -or $Handoff -or $Stats -or ($SaltThrows -and $SaltReloads))){
+    throw 'Select one Saltworks SALTRUN two-client check without the fixed stats fixture'
+}
 $root=Split-Path $PSScriptRoot -Parent
 $exe="$EngineRoot\Engine\Binaries\Win64\UnrealEditor-Cmd.exe"
 $env:TMP="$root\Intermediate"
@@ -23,10 +32,14 @@ if(($Mode -eq 'SALTRUN') -ne ($Arena -eq 'Saltworks')){throw 'Use Saltworks and 
 $prefix=if($DmProof){"Deathmatch-$Arena"}elseif($Handoff){"Handoff-$Arena-$Mode"}elseif($teams){"Team-$Arena-$Mode"}else{'Loopback'}
 $project="$root\ModArena.uproject"
 $serverSaved="$root\Saved"
+if($Mode -eq 'INSTAFREEZECTF'){
+    if($Arena -ne 'Foundry' -or $Stats){throw 'Use the editor Foundry route for InstaFreeze CTF without the fixed Stats fixture'}
+    $PulseProof=$true
+}
 if($PulseDelay -or $RenderPulse){$PulseProof=$true}
 if($PulseProof){
     if($ClientBinary -or $ClientProject -or $ServerBinary -or $Stress -or $Handoff -or $SpectatorGear -or $Directory -or
-       $Mode -notin 'INSTAGIB','INSTAFREEZE','FREEZE'){throw 'Use an isolated editor session for the instant and freeze checks'}
+       $Mode -notin 'INSTAGIB','INSTAFREEZE','INSTAFREEZECTF','FREEZE'){throw 'Use an isolated editor session for the instant and freeze checks'}
     $pulseDir=New-Item -ItemType Directory -Path "$root\Saved\PulseDelivery\$(Get-Date -Format yyyyMMdd-HHmmss)-$PID-$Mode"
     $serverSaved="$pulseDir\server\Saved"
     $prefix="PulseDelivery\$($pulseDir.Name)\Game"
@@ -44,11 +57,21 @@ if($ClientBinary){
 }
 if($SourceRelease59 -and !$ServerBinary){throw 'Use this release setting only for the matching 5.9.0 source server'}
 if($ClientProject){$project=(Resolve-Path -LiteralPath $ClientProject).Path}
+if($SaltServerProject){
+    if(!$saltProof -or !$ClientBinary -or $ServerBinary){throw 'A snapshot server requires packaged Saltworks clients'}
+    $project=(Resolve-Path -LiteralPath $SaltServerProject).Path
+}
+if($saltProof){
+    $case=if($SaltReloads){'reload'}elseif($ThrowDelay){'delay'}else{'throw'}
+    $saltDir=New-Item -ItemType Directory -Path "$root\Saved\SaltDelivery\$(Get-Date -Format yyyyMMdd-HHmmss-fff)-$PID-$case"
+    $prefix="SaltDelivery\$($saltDir.Name)\Game"
+    Write-Output "Salt delivery $($saltDir.FullName)"
+}
 $jobs=@()
 $logs=@()
 try {
     $roles=@('server','client1','client2')
-    if($Handoff -or $Mode -in @('FREEZE','INSTAFREEZE')){$roles+='client3'}
+    if($Handoff -or $Mode -in @('FREEZE','INSTAFREEZE','INSTAFREEZECTF')){$roles+='client3'}
     if($Stress -or $Handoff){$roles+='return'}
     foreach($role in $roles){
         if($role -eq 'return'){
@@ -101,11 +124,27 @@ try {
         if($SaltExitProof -and $role -ne 'server'){$argsList+=' -SaltExitProof'}
         if($role -eq 'server'){
             $argsList+=" -ArenaSwitches=$Switches"
+            # The score fixture expects exactly one victim. A Foundry bot
+            # stands behind client two and a piercing Lance can hit both.
+            if($Mode -eq 'INSTAGIB'){$argsList+=' -HumansOnly'}
             if($RuleProof){$argsList+=' -RuleProof'}
             if($Directory){$argsList+=' -ArenaDirectory -ArenaMaxPlayers=8'}
         }
         $argsList+=" -ExpectSwitches=$Switches"
         if($RelayCrew -and $role -eq 'server'){$argsList+=' -RelayCrew'}
+        if($saltProof){
+            if($SaltReloads -and $role -eq 'server'){
+                $argsList=$argsList.Replace('?Practice=0','?Practice=0?Front=Match')
+            }
+            $argsList+=' -FORCELOGFLUSH -UserDir="'+$saltDir.FullName+'\'+$role+'"'
+            $argsList+=if($SaltThrows){' -SaltThrowProof'}else{' -SaltReloadProof'}
+            if($RenderSalt -and $role -ne 'server'){
+                $size=if($Salt720p120){'-ResX=1280 -ResY=720'}else{'-ResX=960 -ResY=540'}
+                $argsList=$argsList.Replace(' -nullrhi '," -RenderOffscreen -d3d12 -windowed -ForceRes $size ").Replace('-NoShaderCompile','')
+                if(!$Salt720p120){$argsList=$argsList.Replace('t.MaxFPS 120','t.MaxFPS 60')}
+            }
+            if($ThrowDelay){$argsList+=' -PktLag=60 -PktLagVariance=15 -PktLoss=2'}
+        }
         if($SaltStock -and $role -eq 'server'){$argsList+=' -SaltStock'}
         if($Stats -and $role -eq 'server'){$argsList+=' -ArenaStats'}
         if($Stress){
@@ -116,7 +155,23 @@ try {
         }
         $jobs+=Start-Process -FilePath $program -ArgumentList $argsList -WindowStyle Hidden -PassThru -WorkingDirectory $root
         if($role -eq 'server'){
-            Start-Sleep -Seconds 7
+            if($saltProof){
+                # Cold snapshot startup can exceed seven seconds. Wait for the
+                # game socket and the first level check. Asset discovery can
+                # still stall the engine after the game driver binds its port.
+                $limit=(Get-Date).AddSeconds(150)
+                $listening=$false
+                while(!$jobs[0].HasExited -and (Get-Date) -lt $limit){
+                    if((Test-Path -LiteralPath $log) -and
+                       (Select-String -LiteralPath $log -Pattern "LogNet: .*GameNetDriver .*listening on port $Port\b" -Quiet) -and
+                       (Select-String -LiteralPath $log -Pattern 'SALTWORKS check .*failed=0' -Quiet)){
+                        $listening=$true
+                        break
+                    }
+                    Start-Sleep -Milliseconds 250
+                }
+                if(!$listening){throw "Saltworks did not finish startup on $Port. Inspect $log"}
+            }else{Start-Sleep -Seconds 7}
             if($jobs[0].HasExited){throw "Host exited prematurely. Inspect $log"}
             if($Directory){
                 $until=(Get-Date).AddSeconds(40)
@@ -135,6 +190,14 @@ try {
     }
     $end=(Get-Date).AddSeconds(105)
     while((Get-Date) -lt $end -and ($jobs|Where-Object {!$_.HasExited})){
+        if($saltProof){
+            foreach($i in 1..2){
+                if($jobs[$i].HasExited -and ($jobs[$i].ExitCode -ne 0 -or
+                   !(Select-String -LiteralPath $logs[$i] -SimpleMatch 'SESSION client complete' -Quiet))){
+                    throw "Client exited early. Check $($logs[$i])"
+                }
+            }
+        }
         if($jobs[0].HasExited -and !(Select-String 'SESSION server complete' $logs[0] -Quiet)){break}
         Start-Sleep -Milliseconds 750
     }
@@ -148,10 +211,36 @@ try {
     if($PulseProof){
         & "$PSScriptRoot\ConfirmPulseDelivery.ps1" -Directory $pulseDir.FullName -Mode $Mode -Delay:$PulseDelay -Render:$RenderPulse
     }
+    if($SaltThrows){
+        & "$PSScriptRoot\ConfirmSaltThrows.ps1" -Logs $logs -Delayed:$ThrowDelay
+    }
+    if($SaltReloads){
+        if(!(Select-String -LiteralPath $logs[0] -SimpleMatch 'SESSION reload verified wave=30/89 fold=6/31' -Quiet)){
+            throw 'Server did not verify reload inventory'
+        }
+        foreach($log in $logs[1..2]){
+            foreach($view in 'owner','remote'){
+                foreach($event in 'wave=ready','wave=detached ammo=29/90','wave=seated ammo=30/89',
+                                  'fold=inserting ammo=6/32','fold=interrupted ammo=6/31'){
+                    $lines=@(Select-String -LiteralPath $log -SimpleMatch "SESSION reload view=$view $event")
+                    if($lines.Count -ne 1){throw "Expected one $view $event event in $log, saw $($lines.Count)"}
+                }
+            }
+        }
+        Write-Output 'PASS both players saw Wave detach and seat, then Fold interrupted, with matching ammunition.'
+    }
     if($Stress -and !(Select-String 'SESSION reconnect verified' $logs[0] -Quiet)){throw 'Reconnect check failed.'}
     if($DmProof){
         if(!(Select-String "SESSION DM impact reduced=1 soft=24 regions=5 glass=80" $logs[1] -Quiet) -or !(Select-String "SESSION DM impact reduced=0 soft=24 regions=5 glass=80" $logs[2] -Quiet)){throw 'Missing full death effects on either client'}
         foreach($log in $logs){if(!(Select-String "SESSION DM rematch" $log -Quiet)){throw "Missing rematch confirmation in $log"}}
+    }
+    if($Mode -eq 'INSTAFREEZECTF'){
+        if(!(Select-String -SimpleMatch -Path $logs[0] -Pattern 'SESSION team verified Foundry INSTAFREEZECTF pickup=1 drop=1 thaw=1 capture=1 red=1 blue=0' -Quiet)){throw 'Missing InstaFreeze CTF server result'}
+        foreach($log in $logs[1..3]){
+            $seen=@(Select-String -Path $log -Pattern 'SESSION ice flag observed phase=(\d+) frozen=(\d+) red=(\d+)' | ForEach-Object {$_.Matches[0].Groups[1].Value + '/' + $_.Matches[0].Groups[2].Value + '/' + $_.Matches[0].Groups[3].Value})
+            if(($seen -join ',') -cne '1/0/0,2/1/0,3/1/0,4/0/0,5/0/1'){throw "Unexpected carrier, thaw or capture sequence in $log"}
+        }
+        Write-Output 'PASS InstaFreeze CTF three clients observed flag pickup, freeze, drop, rescue and capture.'
     }
     if($Mode -in 'FREEZE','INSTAFREEZE' -and !$Handoff){
         $server=Get-Content -LiteralPath $logs[0] -Raw

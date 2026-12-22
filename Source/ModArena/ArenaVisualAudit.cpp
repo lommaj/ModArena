@@ -11,6 +11,7 @@
 #include "ArenaProjectileArt.h"
 #include "ArenaVFX.h"
 #include "Conversion/SaltBallistics.h"
+#include "Conversion/SaltAmmo.h"
 #include "Misc/FileHelper.h"
 #include "ArenaViewModel.h"
 #include "Camera/CameraActor.h"
@@ -119,6 +120,8 @@ class FAuditRunner final : public IAutomationLatentCommand
     bool bStrafeFilm = false;
     bool bShoulderReview = false;
     bool bRangerReview = false;
+    bool bReloadReview = false;
+    bool bVariantReview = false;
     bool bBeamReview = false;
     bool bSaltReview = false;
     bool bBlastReview = false;
@@ -184,6 +187,100 @@ class FAuditRunner final : public IAutomationLatentCommand
         {
             if (FootTravel.GetSize().X < 10) Test.AddError(Shot.FileName + TEXT(" frozen foot"));
             bStaged = false;
+            ++Index;
+        }
+        return false;
+    }
+
+    bool RecordReload()
+    {
+        constexpr int32 Kits[]={1,2,3,4,6,0,8,5};
+        constexpr int32 SamplesPerFrame=ArenaTimbre::SampleRate/30;
+        if(Index==UE_ARRAY_COUNT(Kits)){
+            TArrayView<const uint8> Bytes(reinterpret_cast<const uint8*>(ImpactAudio.GetData()),ImpactAudio.Num()*sizeof(int16));
+            if(!FFileHelper::SaveArrayToFile(Bytes,*(OutDir/TEXT("reloads.pcm")))) Test.AddError(TEXT("Reload audio export failed"));
+            return true;
+        }
+        const int32 Kit=Kits[Index];
+        const auto& Row=ArenaCatalog::Rows(TEXT("salt"))[Kit];
+        const bool Shell=Kit==SaltShop::Fold;
+        const float Frames=SaltAmmo::Rule(Kit).ReloadMS*.03f;
+        const int32 End=FMath::CeilToInt(Frames*(Shell?4:1));
+        if(!bStaged){
+            using ArenaTimbre::EReload;
+            ImpactAudio.AddZeroed((End+16)*SamplesPerFrame);
+            auto Mix=[&](EReload Cue,float Phase){
+                const auto Clip=ArenaTimbre::ReloadSamples(Cue);
+                const int32 Offset=(FilmFrame+6+FMath::RoundToInt(Frames*Phase))*SamplesPerFrame;
+                for(int32 I=0;I<Clip.Num() && Offset+I<ImpactAudio.Num();++I){
+                    auto& Out=ImpactAudio[Offset+I];
+                    Out=int16(FMath::Clamp<int32>(int32(Out)+Clip[I],-32768,32767));
+                }
+            };
+            if(Shell){
+                for(int32 I=0;I<4;++I) Mix(EReload::Shell,I+.64f);
+            }else{
+                Mix(EReload::Eject,.18f);
+                Mix(EReload::Insert,.64f);
+                Mix(EReload::Bolt,.785f);
+            }
+            StageShot({Row.Label,TEXT("salt"),Kit,true,false,0,0,
+                Index%2?TEXT("/Game/Rigs/Roster/SK_CS_CT"):TEXT("/Game/Rigs/Roster/SK_CS_T")});
+            FilmStep=-18;
+            FootTravel.Init();
+            bStaged=true;
+        }
+        auto* Rig=ThirdPersonRig.Get();
+        auto* Cam=ThirdPersonCam.Get();
+        auto* Gun=HeldItem.Get();
+        if(!Rig || !Rig->Body || !Cam || !Gun || Gun->ComponentHasTag(TEXT("ArenaCollectorFallback"))){
+            Test.AddError(TEXT("Missing reload rig or collector"));
+            return true;
+        }
+        auto* Body=Rig->Body.Get();
+        auto* Anim=Cast<UArenaLocomotionAnimInstance>(Body->GetAnimInstance());
+        if(!Anim){ Test.AddError(TEXT("Missing reload animation")); return true; }
+        const FVector Facing(-1,0,0), Right(0,-1,0);
+        const FVector Center=Body->GetComponentLocation()+Facing*26+FVector(0,0,135);
+        const double Angle=FMath::DegreesToRadians((Index%2?68.:53.)+FilmStep*.24);
+        const FVector Eye=Center+Facing*(167.*FMath::Cos(Angle))-Right*(167.*FMath::Sin(Angle))+FVector(0,0,6);
+        Cam->SetActorLocationAndRotation(Eye,(Center-Eye).Rotation());
+        Cam->GetCameraComponent()->SetFieldOfView(51.f);
+        const float T=FilmStep>0 && FilmStep<End?FMath::Frac(FilmStep/Frames):0.f;
+        Anim->SetMotionState(FVector::ZeroVector,Facing,0.f,false);
+        Anim->SetWeaponGrip(Row.Form,false,0.f,T);
+        ArenaView::DrawHeldReload(Gun,State.Get(),Row.Form,T);
+        if(!Shell){
+            int32 Stock=0,Open=0,Mag=0;
+            for(const auto& Part:Gun->GetAttachChildren()){
+                if(!Part || !Part->IsVisible()) continue;
+                if(Part->ComponentHasTag(TEXT("ArenaCollector"))) ++Stock;
+                if(Part->ComponentHasTag(TEXT("ArenaReloadPart"))){
+                    if(Part->ComponentHasTag(TEXT("ArenaReloadMag"))) ++Mag;
+                    else ++Open;
+                }
+            }
+            const bool Split=T>.16f && T<.64f;
+            if(Stock!=int32(!Split) || Open!=int32(Split) || Mag!=int32(Split)){
+                Test.AddError(FString::Printf(TEXT("%s incorrect reload parts at frame %d"),Row.Label,FilmStep));
+                return true;
+            }
+        }
+        if(FilmStep>=-6){
+            const auto Transform=Gun->GetComponentTransform();
+            FVector Rear;
+            const auto Grip=Body->GetSocketTransform(TEXT("hand_r")).TransformPosition(ArenaGripPose::HandPalmLocalOffset());
+            if(!ArenaGripPose::PrecomputedWeaponGrip(Row.Form,Rear) ||
+               !Transform.TransformPosition(Rear-ArenaGripPose::HeldAnchor(Row.Form).LocalOffset).Equals(Grip,1.)){
+                Test.AddError(FString::Printf(TEXT("%s lost grip at frame %d"),Row.Label,FilmStep));
+                return true;
+            }
+            FootTravel+=Body->GetSocketLocation(TEXT("hand_l"));
+            FScreenshotRequest::RequestScreenshot(OutDir/FString::Printf(TEXT("Frame%04d.png"),FilmFrame++),false,false);
+        }
+        if(++FilmStep>=End+10){
+            if(FootTravel.GetSize().Size()<14.) Test.AddError(FString::Printf(TEXT("%s support hand did not move"),Row.Label));
+            bStaged=false;
             ++Index;
         }
         return false;
@@ -413,6 +510,86 @@ class FAuditRunner final : public IAutomationLatentCommand
         if(Backstop.IsValid()) Backstop->DestroyComponent();
         TestScreen.Reset();
         Backstop.Reset();
+    }
+
+    // Matching 2 s side views of the four visual paths. Both InstaFreeze
+    // playlists use Glacier. This fixture stages inputs, never match damage.
+    bool RecordVariants()
+    {
+        constexpr int32 Frames=60, SamplesPerFrame=ArenaTimbre::SampleRate/30;
+        static const TCHAR* const Packs[]={TEXT("beam"),TEXT("freeze"),TEXT("instafreeze"),TEXT("surge")};
+        if(Index==UE_ARRAY_COUNT(Packs)){
+            TArrayView<const uint8> Bytes(reinterpret_cast<const uint8*>(ImpactAudio.GetData()),ImpactAudio.Num()*sizeof(int16));
+            if(!FFileHelper::SaveArrayToFile(Bytes,*(OutDir/TEXT("variants.pcm")))) Test.AddError(TEXT("Variant audio export failed"));
+            return true;
+        }
+        auto* World=Hero->GetWorld();
+        auto* Pool=State->FindComponentByClass<UArenaGearPool>();
+        const auto Rows=ArenaCatalog::Rows(Packs[Index]);
+        if(!Pool || Rows.Num()!=1 || World->GetNetMode()!=NM_Standalone || !State->FreeRun){
+            Test.AddError(TEXT("Variant review requires standalone practice and the variant catalog"));
+            return true;
+        }
+        const auto& Row=Rows[0];
+        const bool Rail=Row.Form==ArenaCatalog::EForm::Beam;
+        if(!bStaged){
+            StageShot({Row.Label,Packs[Index],0,true,false,0,0,TEXT("/Game/Rigs/Roster/SK_Variant_Cryo")});
+            Hero->SetActorLocation(FVector(-1750,900,92),false,nullptr,ETeleportType::TeleportPhysics);
+            if(!Index) ImpactAudio.SetNumZeroed(Frames*UE_ARRAY_COUNT(Packs)*SamplesPerFrame);
+            FilmStep=-16;
+            bStaged=true;
+        }
+        auto* Rig=ThirdPersonRig.Get();
+        auto* Cam=ThirdPersonCam.Get();
+        auto* Gun=HeldItem.Get();
+        if(!Rig || !Cam || !Gun || !Rig->Body || Gun->ComponentHasTag(TEXT("ArenaCollectorFallback"))){
+            Test.AddError(FString::Printf(TEXT("Missing variant model %s"),Row.Label));
+            return true;
+        }
+        const FVector Facing(-1,0,0);
+        const double T=FMath::Clamp(FilmStep/double(Frames-1),0.,1.);
+        const FVector Eye=Rig->Origin+FVector(-160.-118.*T,-452.,163.+20.*T);
+        const FVector Focus=Rig->Origin+FVector(-245.,0,114.);
+        Cam->SetActorLocationAndRotation(Eye,(Focus-Eye).Rotation());
+        Cam->GetCameraComponent()->SetFieldOfView(69.f);
+        int32 Since=-1;
+        for(int32 I=0;I<(Rail?2:9);++I){
+            const int32 Frame=8+FMath::RoundToInt(I*Row.DelayMS*.030f);
+            if(FilmStep>=Frame) Since=FilmStep-Frame;
+        }
+        const float Flash=Since<0?0.f:FMath::Max(0.f,.085f-Since/30.f);
+        ArenaBotMotion::Update(Rig->Body.Get(),FVector::ZeroVector,Facing,0,false,Row.Form,false,Flash);
+        if(FilmStep<0){ ++FilmStep; return false; }
+        if(Since==0){
+            const auto Transform=Gun->GetComponentTransform();
+            const FVector Tip=Transform.TransformPosition(ArenaView::Muzzle(Row.Form));
+            const FVector Axis=Transform.GetUnitAxis(EAxis::X);
+            FHitResult Hit;
+            FCollisionQueryParams Query(SCENE_QUERY_STAT(VariantReview),false,Rig);
+            Query.AddIgnoredActor(Hero.Get());
+            if(FVector::DotProduct(Axis,Facing)<.99 ||
+               !World->LineTraceSingleByChannel(Hit,Tip,Tip+Axis*Row.BotRange,ECC_Visibility,Query)){
+                Test.AddError(FString::Printf(TEXT("No valid wall contact for %s"),Row.Label));
+                return true;
+            }
+            const bool SavedReduced=Hero->bReduced;
+            const auto SavedPreset=Hero->EffectsPreset;
+            Hero->bReduced=false;
+            Hero->EffectsPreset=2;
+            Pool->PreviewPulse(Tip,Hit.ImpactPoint,Hit.ImpactNormal,Packs[Index],
+                Row.Form==ArenaCatalog::EForm::Surge?12:0,Rail,&Hit);
+            Hero->bReduced=SavedReduced;
+            Hero->EffectsPreset=SavedPreset;
+            const auto Clip=ArenaTimbre::Samples(Row.Action,Rail);
+            if(Clip.IsEmpty()) Test.AddError(FString::Printf(TEXT("Missing variant cue %s"),Row.Label));
+            for(int32 I=0;I<Clip.Num() && FilmFrame*SamplesPerFrame+I<ImpactAudio.Num();++I){
+                auto& Out=ImpactAudio[FilmFrame*SamplesPerFrame+I];
+                Out=int16(FMath::Clamp(Out+.46f*Clip[I],-32767.f,32767.f));
+            }
+        }
+        FScreenshotRequest::RequestScreenshot(OutDir/FString::Printf(TEXT("Frame%04d.png"),FilmFrame++),false,false);
+        if(++FilmStep==Frames){ bStaged=false; ++Index; }
+        return false;
     }
 
     // Controlled comparison using the live shot direction, cover test and client FX.
@@ -943,6 +1120,8 @@ public:
         OriginalRate = UGameplayStatics::GetGlobalTimeDilation(&InHero);
         bBeamReview = FParse::Param(FCommandLine::Get(), TEXT("BeamReview"));
         bRangerReview = bBeamReview || FParse::Param(FCommandLine::Get(), TEXT("RangerReview"));
+        bReloadReview = FParse::Param(FCommandLine::Get(), TEXT("HeldReloadReview"));
+        bVariantReview = FParse::Param(FCommandLine::Get(), TEXT("VariantReview"));
         bShoulderReview = FParse::Param(FCommandLine::Get(), TEXT("ShoulderReview"));
         bStrafeFilm = FParse::Value(FCommandLine::Get(), TEXT("StrafeFilm="), OutDir);
         IFileManager::Get().MakeDirectory(*OutDir, true);
@@ -963,6 +1142,8 @@ public:
             Test.AddError(TEXT("VisualAudit lost hero or state"));
             return true;
         }
+        if (bStrafeFilm && bReloadReview) return RecordReload();
+        if (bStrafeFilm && bVariantReview) return RecordVariants();
         if (bStrafeFilm && bSaltReview) return RecordSalt();
         if (bStrafeFilm && bBlastReview) return RecordBlasts();
         if (bStrafeFilm && bFlightReview) return RecordFlight();

@@ -9,6 +9,7 @@ class UMaterialInstanceDynamic;
 // Local cosmetic trails. Endpoints are the resolved shot, never a fresh trace.
 struct FArenaBeamTrails
 {
+    enum class EStyle : uint8 { Arc, Prism, Lance, Glacier, Surge };
     struct FTrail
     {
         TWeakObjectPtr<UProceduralMeshComponent> Mesh;
@@ -16,13 +17,15 @@ struct FArenaBeamTrails
         double Length=0, Phase=0;
         FVector Normal=FVector::ZeroVector;
         float Age=0, Life=0;
-        bool Rail=false, Shown=false;
+        EStyle Style=EStyle::Arc;
+        bool Shown=false;
+        bool IsRail() const {return Style!=EStyle::Arc && Style!=EStyle::Surge;}
     };
 
     static constexpr int32 Limit=32;
     TArray<FTrail> Trails;
     int32 Cursor=0;
 
-    void Fire(AArenaState* State, FVector From, FVector End, FVector Normal, bool Rail);
+    void Fire(AArenaState* State, FVector From, FVector End, FVector Normal, EStyle Style);
     void Update(float Dt, bool Stop);
 };

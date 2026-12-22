@@ -202,6 +202,62 @@ struct FArenaPulseCloud
         }
     }
 
+    void Variant(AArenaState* State,FArenaNiagaraPool* FX,const ArenaCatalog::FRow& Item,
+                 FVector From,FVector End,FVector Normal,EArenaImpactSurface Surface,bool Reduced)
+    {
+        using F=ArenaCatalog::EForm;
+        using E=FArenaBeamTrails::EStyle;
+        const bool Frost=Item.Form==F::Frost, Surge=Item.Form==F::Surge;
+        // Both rails share a mesh form. The resolved catalog action also
+        // works in previews and when the viewer is in a different playlist.
+        const bool Glacier=Item.Form==F::Beam && FCString::Strcmp(Item.Action,TEXT("glacier"))==0;
+        const bool Ice=Frost || Glacier;
+        const auto Tint=Ice?FLinearColor(.18f,.83f,1.f):Surge?FLinearColor(.34f,1.f,.07f):FLinearColor(1.f,.10f,.04f);
+        const FVector Axis=End-From,Forward=Axis.GetSafeNormal(),N=Normal.GetSafeNormal();
+        const float Distance=Axis.Size();
+        const bool Wall=Surface!=EArenaImpactSurface::None && Surface!=EArenaImpactSurface::Glass && !N.IsNearlyZero();
+        FVector A,B;
+        Forward.FindBestAxisVectors(A,B);
+        float Travel=0.f;
+        if(Frost){
+            Travel=FMath::Clamp(.038f+Distance*.000024f,.042f,.095f);
+            for(int32 I=0;I<(Reduced?1:3);++I){
+                const FVector Bend=Reduced?FVector::ZeroVector:A.RotateAngleAxis(120.*I,Forward)*FMath::Min(8.f,Distance*.03f);
+                Add(State,I==1?FLinearColor(.8f,.96f,1.f):Tint,From,End,Bend,
+                    FMath::Min(Distance*.22f,22.f),I?2.f:3.f,Reduced?1.3f:5.f,Travel,0,false,false,true);
+            }
+            if(FX && !Reduced && Distance>160.f){
+                const int32 Puffs=FMath::Clamp(FMath::CeilToInt(Distance/300.f),1,5);
+                for(int32 I=1;I<=Puffs;++I)
+                    FX->SpawnSmokePuff(State,From+Axis*(double(I)/(Puffs+1)),-Forward,Tint,.53f,false);
+            }
+        }else if(Reduced){
+            Add(State,Tint,From,End,FVector::ZeroVector,Distance,1.4f,2.f,Surge?.08f:.22f,0,false,true);
+        }else{
+            Beams.Fire(State,From,End,Wall?N:FVector::ZeroVector,Surge?E::Surge:Glacier?E::Glacier:E::Lance);
+        }
+        if(FX) FX->SpawnMuzzle(State,From,Forward,Tint,Frost || Surge?.65f:1.f,Reduced);
+        if(N.IsNearlyZero()) return;
+        if(FX){
+            FX->SpawnImpact(State,End,N,Tint,Glacier?1.35f:.8f,Reduced);
+            if(!Reduced && Wall && !Ice && !Surge) FX->StampScorch(State,End,N,22.f);
+        }
+        if(Reduced) return;
+        N.FindBestAxisVectors(A,B);
+        const int32 Count=Glacier?14:Surge?12:Frost?7:6;
+        const FVector Start=End+N*2.;
+        for(int32 I=0;I<Count;++I){
+            const double Angle=I*2.4;
+            const FVector Side=A*FMath::Cos(Angle)+B*FMath::Sin(Angle);
+            const float Life=(Ice?.24f:.14f)*(.72f+.11f*(I%5));
+            const FVector Drop=FVector::UpVector*(490.*Life*Life);
+            const FVector Reach=(Side+N*(.25+.21*(I%4))).GetSafeNormal()*
+                ((Glacier?72.:Surge?55.:34.)*(.68+.10*(I%6)));
+            Add(State,I%3?Tint:FMath::Lerp(Tint,FLinearColor::White,.65f),Start,Start+Reach-Drop,Drop*.25,
+                Ice?8.f:10.f,Ice?2.4f:.7f,Ice?4.f:6.f,Life,Travel,true,false,Ice);
+        }
+    }
+
     void Update(float Dt,bool Stop)
     {
         Beams.Update(Dt,Stop);
@@ -303,7 +359,8 @@ void UArenaGearPool::PresentPulse(ACharacter* Source,FVector From,FVector End,FV
     // matches this shot. Dedicated servers and first person retain the
     // resolved fallback. Never move the hit or re-run the trace.
     const auto* Row=ArenaPulseArt::Resolve(ArenaCatalog::Profile(S),Style);
-    if(Row && (Row->Form==ArenaCatalog::EForm::Arc || Row->Form==ArenaCatalog::EForm::Prism) &&
+    if(Row && (Row->Form==ArenaCatalog::EForm::Arc || Row->Form==ArenaCatalog::EForm::Prism ||
+       Row->Form==ArenaCatalog::EForm::Beam || Row->Form==ArenaCatalog::EForm::Frost || Row->Form==ArenaCatalog::EForm::Surge) &&
        Gear && Gear->Attachment.IsValid() && Gear->Worn==uint8(Row->Form) &&
        !Source->IsLocallyControlled() && !Gear->Attachment->ComponentHasTag(TEXT("ArenaCollectorFallback"))){
         const FVector Tip=Gear->Attachment->GetComponentTransform().TransformPosition(ArenaView::Muzzle(Row->Form));
@@ -405,19 +462,13 @@ void UArenaGearPool::ShowPulse(FVector From,FVector End,FVector Normal,uint8 Sty
         Item->Form==EForm::Skip || Item->Form==EForm::Reach || Item->Form==EForm::Fold ||
         Item->Form==EForm::Chime || Item->Form==EForm::Knot || Item->Form==EForm::Veil;
     const bool Fan=Item->Form==EForm::Fold || Item->Form==EForm::Tide;
-    const bool Star=Item->Form==EForm::Frost;
     const bool Sniper=Item->Form==EForm::SaltPrism || Item->Form==EForm::Needle || Item->Form==EForm::Kite || Item->Form==EForm::Reach;
     const bool Suppressed=Item->Form==EForm::Veil && !Burst;
-    const bool InstaFreezeMode=(State->Playlist=="INSTAFREEZE" || State->Playlist=="INSTAFREEZECTF");
     const FLinearColor Tint=
         Item->Form==EForm::Nexus ? FLinearColor(.74f,.18f,1.f) :
         Item->Form==EForm::Chorus ? FLinearColor(.08f,1.f,.36f) :
         Item->Form==EForm::Arc ? FLinearColor(.26f,.76f,1.f) :
         Item->Form==EForm::Prism ? FLinearColor(.10f,.84f,1.f) :
-        (Item->Form==EForm::Beam && InstaFreezeMode) ? FLinearColor(.18f,.88f,1.f) :
-        Item->Form==EForm::Beam ? FLinearColor(1.f,.24f,.16f) :
-        Item->Form==EForm::Frost ? FLinearColor(.24f,.90f,1.f) :
-        Item->Form==EForm::Surge ? FLinearColor(.42f,1.f,.10f) :
         Suppressed ? FLinearColor(.46f,.49f,.52f) :
         Item->Form==EForm::Wave ? FLinearColor(1.f,.52f,.12f) :
         Item->Form==EForm::Skip ? FLinearColor(1.f,.88f,.53f) :
@@ -432,12 +483,17 @@ void UArenaGearPool::ShowPulse(FVector From,FVector End,FVector Normal,uint8 Sty
         Item->Action,ArenaPulseArt::Label(Type),Style,Burst,Distance,!Normal.IsNearlyZero(),Reduced,
         From.X,From.Y,From.Z,End.X,End.Y,End.Z);
 #endif
+    if(Item->Form==EForm::Beam || Item->Form==EForm::Frost || Item->Form==EForm::Surge){
+        Pulses->Variant(State,bNiagaraLive?NiagaraFX.Get():nullptr,*Item,From,End,Normal,Surface,Reduced);
+        return;
+    }
     auto Ribbon=[&](FVector X,FVector Y,FLinearColor Color,float Width,float Glow,float Seconds){
         Pulses->Add(State,Color,X,Y,FVector::ZeroVector,FVector::Distance(X,Y),Width,Glow*Gain,Seconds,0,false,true);
     };
     const double LiveTime=GetWorld()?GetWorld()->GetTimeSeconds():0.0;
     if(!Reduced && (Item->Form==EForm::Arc || Item->Form==EForm::Prism)){
-        Pulses->Beams.Fire(State,From,End,Normal,Item->Form==EForm::Prism);
+        using E=FArenaBeamTrails::EStyle;
+        Pulses->Beams.Fire(State,From,End,Normal,Item->Form==EForm::Prism?E::Prism:E::Arc);
     }else if(Type==EPath::Beam){
         const bool bShock=Item->Form==EForm::Nexus;
         const bool bShockCombo=bShock && Burst;
@@ -455,20 +511,6 @@ void UArenaGearPool::ShowPulse(FVector From,FVector End,FVector Normal,uint8 Sty
                     const float Dur=0.34f+0.04f*R;
                     Ribbon(At-RingUp,At+RingUp,Tint,2.4f,8.f,Dur);
                     Ribbon(At-RingRt,At+RingRt,Tint,2.4f,8.f,Dur);
-                }
-            }else{
-                // Quake III Railgun / Instagib / InstaFreeze: iconic lingering helical plasma coil wrapping the beam!
-                const int32 HelixSteps=FMath::Clamp(int32(Distance/95.f),10,28);
-                const double Turns=FMath::Clamp(Distance/380.0,2.5,6.0);
-                const double Radius=InstaFreezeMode?10.5:9.0;
-                FVector PrevPt=From;
-                for(int32 H=1;H<=HelixSteps;++H){
-                    const double T=double(H)/HelixSteps;
-                    const double Ang=T*Turns*UE_TWO_PI;
-                    const double Env=FMath::Sin(UE_DOUBLE_PI*FMath::Clamp(T*6.0,0.0,0.5));
-                    const FVector NextPt=From+Axis*T+(A*FMath::Cos(Ang)+B*FMath::Sin(Ang))*(Radius*Env);
-                    if(H>1) Ribbon(PrevPt,NextPt,Tint,2.2f,7.5f,0.95f);
-                    PrevPt=NextPt;
                 }
             }
         }
@@ -541,16 +583,15 @@ void UArenaGearPool::ShowPulse(FVector From,FVector End,FVector Normal,uint8 Sty
         }
         return;
     }else if(Type!=EPath::Field){
-        // Freeze Tag Cryo Rifle (Frost) & Surge Rifle: crisp multi-filament energy shards!
         Travel=FMath::Clamp(.038f+Distance*.000024f,.042f,.095f);
-        const int32 Count=Reduced?1:Burst?5:Star?3:2;
+        const int32 Count=Reduced?1:Burst?5:2;
         for(int32 I=0;I<Count;++I){
             const double Angle=UE_TWO_PI*I/Count+LiveTime*8.0;
             const FVector Radial=A*FMath::Cos(Angle)+B*FMath::Sin(Angle);
             const double Span=Count==1?0.:FMath::Min(double(Distance)*.032,Burst?24.:9.);
-            const float Length=FMath::Min(Distance*.22f,Star?22.f:32.f);
+            const float Length=FMath::Min(Distance*.22f,32.f);
             const auto Color=I%2?FMath::Lerp(Tint,FLinearColor::White,.55f):Tint;
-            Pulses->Add(State,Color,From,End,Radial*Span,Length,Star?1.8f:2.1f,6.5f*Gain,Travel,0,false);
+            Pulses->Add(State,Color,From,End,Radial*Span,Length,2.1f,6.5f*Gain,Travel,0,false);
         }
     }
     if(Tactical && FApp::CanEverRender() && !GUsingNullRHI){
@@ -651,13 +692,13 @@ void UArenaGearPool::ShowPulse(FVector From,FVector End,FVector Normal,uint8 Sty
         }
         return;
     }
-    const int32 Flakes=Reduced || Fan?2:Burst?9:Star?6:4;
+    const int32 Flakes=Reduced || Fan?2:Burst?9:4;
     for(int32 I=0;I<Flakes;++I){
         const double Angle=UE_TWO_PI*I/Flakes+.42;
         const FVector Radial=A*FMath::Cos(Angle)+B*FMath::Sin(Angle);
         const FVector Drift=Radial*((Burst?23.:14.)*(1-.13*(I%3)))+N*(6+I%3*5)+FVector(0,0,7);
         const float Size=(Burst?9.f:6.f)-I%3;
-        Pulses->Add(State,I%2?Tint:Tint*.37f,Center,Center+Drift,N*2.,Size*(Star?1.5f:1.f),Size,
+        Pulses->Add(State,I%2?Tint:Tint*.37f,Center,Center+Drift,N*2.,Size,Size,
                     Gain*(I%2?2.2f:.72f),.13f+.031f*(I%4),Travel*.72f,true);
     }
     const float Diameter=Burst?15.f:9.f;
@@ -728,7 +769,7 @@ bool FArenaPulseArtTest::RunTest(const FString&)
         TestTrue(TEXT("confirmed slot"),Resolve(TEXT("arena"),Encode(TEXT("arena"),255,I,0))==&ArenaCatalog::Base[I]);
         TestTrue(TEXT("launch slot survives a switch"),Resolve(TEXT("arena"),Encode(TEXT("arena"),I,(I+1)%ArenaCatalog::Size,0))==&ArenaCatalog::Base[I]);
     }
-    for(const TCHAR* Pack:{TEXT("salt"),TEXT("surge"),TEXT("freeze"),TEXT("relay")}){
+    for(const TCHAR* Pack:{TEXT("salt"),TEXT("surge"),TEXT("freeze"),TEXT("beam"),TEXT("instafreeze"),TEXT("relay")}){
         const auto Items=ArenaCatalog::Rows(Pack);
         TestFalse(TEXT("known conversion"),Items.IsEmpty());
         for(int32 I=0;I<Items.Num();++I){
@@ -761,6 +802,58 @@ bool FArenaPulseArtTest::RunTest(const FString&)
 
 #if WITH_EDITOR
 #include "Engine/Engine.h"
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FArenaVariantFXTest,"ModArena.Gear.VariantEffects",
+    EAutomationTestFlags::ClientContext|EAutomationTestFlags::EngineFilter)
+bool FArenaVariantFXTest::RunTest(const FString&)
+{
+    AArenaState* S=nullptr;
+    for(const auto& Context:GEngine->GetWorldContexts())
+        if(auto* W=Context.World(); Context.WorldType==EWorldType::Game && W && W->GetNetMode()==NM_Standalone)
+            S=W->GetGameState<AArenaState>();
+    if(!S || !S->Sphere || !S->Block || !S->Alloy){AddError(TEXT("Needs isolated game world"));return false;}
+    using E=FArenaBeamTrails::EStyle;
+    FArenaPulseCloud Cloud;
+    const FVector Start(5,12,23),End(8005,12,23),Wall(-1,0,0);
+    // Reuse the same trail for both materials and then for a forked bolt.
+    for(const TCHAR* Pack:{TEXT("beam"),TEXT("instafreeze"),TEXT("surge"),TEXT("freeze")}){
+        const auto* Row=ArenaPulseArt::Resolve(Pack,ArenaPulseArt::Encode(Pack,255,8,0));
+        if(!TestNotNull(TEXT("Variant catalog entry"),Row)) return false;
+        const bool Ice=FCString::Strcmp(Pack,TEXT("instafreeze"))==0;
+        const bool Surge=FCString::Strcmp(Pack,TEXT("surge"))==0;
+        const bool Frost=FCString::Strcmp(Pack,TEXT("freeze"))==0;
+        Cloud.Variant(S,nullptr,*Row,Start,End,Wall,EArenaImpactSurface::Concrete,false);
+        Cloud.Update(.01f,false);
+        TestEqual(TEXT("Distinct contact patterns"),Cloud.Active,Frost?10:Ice?14:Surge?12:6);
+        if(Frost){
+            for(int32 I=0;I<3;++I){
+                const auto& Mark=Cloud.Marks[I];
+                TestTrue(TEXT("Traveling frost shards use flat geometry"),Mark.Shown && Mark.Debris &&
+                    !Mark.Span && Mark.Shape->GetStaticMesh()==S->Block && Mark.End.Equals(End));
+            }
+        }else{
+            if(!TestEqual(TEXT("Pooled beam reused"),Cloud.Beams.Trails.Num(),1)) return false;
+            const auto& Trail=Cloud.Beams.Trails[0];
+            TestTrue(TEXT("Signature and geometry"),Trail.Style==(Surge?E::Surge:Ice?E::Glacier:E::Lance) &&
+                Trail.Shown && Trail.Mesh->GetNumSections()==3 && Trail.Length==8000.);
+            TestTrue(TEXT("Only Glacier has translucent coils"),
+                (Trail.Mesh->GetMaterial(1)->GetBlendMode()==BLEND_Translucent)==Ice);
+            TestEqual(TEXT("Signature lifetime"),Trail.Life,Surge?.088f:.9f);
+            Cloud.Update(Surge?.079f:.891f,false);
+            TestFalse(TEXT("Trail retires"),Trail.Mesh->IsVisible());
+        }
+        Cloud.Update(0,true);
+        Cloud.Variant(S,nullptr,*Row,Start,End,FVector::ZeroVector,EArenaImpactSurface::None,true);
+        Cloud.Update(.01f,false);
+        TestTrue(TEXT("Reduced miss leaves one path and no impact"),Cloud.Active==1 &&
+            Cloud.Marks[0].Span==!Frost && !Cloud.Beams.Trails[0].Mesh->IsVisible());
+        Cloud.Update(0,true);
+        TestEqual(TEXT("Reset clears all particles"),Cloud.Active,0);
+    }
+    for(auto& Mark:Cloud.Marks) if(Mark.Shape.IsValid()) Mark.Shape->DestroyComponent();
+    for(auto& Trail:Cloud.Beams.Trails) if(Trail.Mesh.IsValid()) Trail.Mesh->DestroyComponent();
+    return !HasAnyErrors();
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FArenaPulsePoolTest,"ModArena.Gear.PulsePool",
     EAutomationTestFlags::ClientContext|EAutomationTestFlags::EngineFilter)
 bool FArenaPulsePoolTest::RunTest(const FString&)

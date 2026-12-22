@@ -5,6 +5,7 @@ param(
     [string]$OutputRoot='D:\MA\ArenaPackages',
     [string]$Resume,
     [string]$Refresh,
+    [ValidateRange(1,24)][int]$Parallel=6,
     [switch]$SkipTests, # Retained for existing build commands.
     [switch]$RunDevelopmentProbes,
     [ValidateSet('Development','Shipping')][string]$Configuration='Development'
@@ -114,11 +115,11 @@ Write-Output "Client configuration $Configuration"
 Push-Location "$job\Project"
 try {
     $build=Join-Path $EngineRoot 'Engine\Build\BatchFiles\Build.bat'
-    & $build ModArenaEditor Win64 Development "-Project=$project" -WaitMutex -NoHotReloadFromIDE -UBADisableRemote "-UbaRootDir=$job\UBA" -MaxParallelActions=6 *> "$job\EditorBuild.log"
+    & $build ModArenaEditor Win64 Development "-Project=$project" -WaitMutex -NoHotReloadFromIDE -UBADisableRemote "-UbaRootDir=$job\UBA" "-MaxParallelActions=$Parallel" *> "$job\EditorBuild.log"
     if($LASTEXITCODE -ne 0){ Get-Content "$job\EditorBuild.log" -Tail 15; throw "Snapshot editor build failed. See $job\EditorBuild.log" }
     $packagingFlags=@()
     if($shipping){$packagingFlags+='-nodebuginfo'}
-    & $uat BuildCookRun -skipbuildeditor "-project=$project" -installed -platform=Win64 "-clientconfig=$Configuration" @packagingFlags -build -cook -stage -pak -iostore -package -archive "-archivedirectory=$job\Archive" "-map=/Engine/Maps/Entry" -unattended -noP4 -utf8output -NoCompileUAT "-ubtargs=-UbaRootDir=$job\UBA -MaxParallelActions=6 -NoHotReloadFromIDE -UBADisableRemote -WaitMutex" *> $log
+    & $uat BuildCookRun -skipbuildeditor "-project=$project" -installed -platform=Win64 "-clientconfig=$Configuration" @packagingFlags -build -cook -stage -pak -iostore -package -archive "-archivedirectory=$job\Archive" "-map=/Engine/Maps/Entry" -unattended -noP4 -utf8output -NoCompileUAT "-ubtargs=-UbaRootDir=$job\UBA -MaxParallelActions=$Parallel -NoHotReloadFromIDE -UBADisableRemote -WaitMutex" *> $log
     if($LASTEXITCODE -ne 0){Get-Content $log -Tail 18; throw "UAT failed ($LASTEXITCODE). See $log"}
 } finally {
     Pop-Location
@@ -191,7 +192,7 @@ if($shipping){
     foreach($line in Get-Content -LiteralPath "$windows\Manifest_UFSFiles_Win64.txt"){
         [void]$cooked.Add($line.Split("`t",2)[0].Replace('\','/'))
     }
-    foreach($folder in 'Pickups/Roster','Rigs/Roster','Effects/Gore','Effects/VFX','Projectiles'){
+    foreach($folder in 'Pickups/Roster','Rigs/Roster','Effects/Gore','Effects/VFX','Projectiles','Pickups/Armory/Reloads'){
         $assets=@(Get-ChildItem -LiteralPath "$job\Project\Content\$folder" -Filter '*.uasset' -File -Recurse)
         if(!$assets.Count){throw "Missing Shipping source assets under $folder"}
         foreach($asset in $assets){

@@ -6,25 +6,25 @@ Unreal Shooter is an optional Deathmatch conversion with nine original weapons. 
 
 In **ModArena Demo**, press **M**, select **Unreal Shooter**, then press **Enter** to play now. Choose **Customize match** to set the map, frag limit and clock. Free practice keeps the Unreal Shooter weapons. Use **F4** to cycle Pump House, Spillway and Foundry. Return to setup and select **Mods → Restore base game** to switch back.
 
-Start with twin pistols. Walk over a colored pickup to claim it. Use the number row to select an owned weapon or **Q** for the previous one. Left mouse fires a primary shot and right mouse uses alternate fire. On keys 2–8, primary fire costs one ammo and alternate fire costs two. Trying to fire an empty weapon returns you to the pistols. Pickups respawn after 12 seconds, or 35 seconds for the siege cannon.
+Start with Duet. Walk over a colored pickup to claim it. Use the number row to select an owned weapon. Left mouse fires a primary shot and right mouse uses alternate fire. **Q** selects the previous weapon when the offhand grapple is disabled. Primary fire costs one charge except for Duet. Trying to fire an empty weapon returns you to Duet. Pickups respawn after 12 seconds, or 35 seconds for Crown.
 
-Use `CIRCUIT` for existing server commands. The older 1.0.6 package lists this mod as **Circuit** and calls **Customize match** **Use selected mod**. Its weapon names are in parentheses below.
+Use `CIRCUIT` for existing server commands. The table lists normal damage before armor or powerups. The last column gives the charge cost per alternate activation, including every projectile it produces.
 
-| Key | Weapon | Ammo | Primary | Alternate |
-| --- | --- | ---: | --- | --- |
-| 1 | Twin pistols (Duet) | Unlimited | Two close orbiting cores | A wider, reversed pair |
-| 2 | Disc launcher (Loop) | 12 | A ring returns on contact with scenery or after 0.7 seconds | Earlier turn and faster return |
-| 3 | Grenade launcher (Vault) | 8 | An arcing sun | A higher arc with one rebound |
-| 4 | Burst rifle (Chorus) | 24 | Three horizontal notes | Three vertical notes |
-| 5 | Sniper rifle (Needle) | 10 | A single focus point | A pair of offset points |
-| 6 | Shock rifle (Nexus) | 16 | A line that activates your own live orb on contact | Launch an orb, then use primary for the combo |
-| 7 | Flak cannon (Bloom) | 10 | A crystal splits into three fragments | Five fragments in a wider pattern |
-| 8 | Guided rockets (Wisp) | 12 | A light that follows your gaze | Slower flight with a tighter turn |
-| 9 | Siege cannon (Crown) | 1 | A six-pulse halo | Four wider pulses, also costs one |
+| Key | Weapon | Ammo | Primary | Alternate | Cost |
+| --- | --- | ---: | --- | --- | ---: |
+| 1 | Duet | Unlimited | One shot per press, 22 body or 44 head | Hold for rapid fire with slight spread, 20 per hit | 0 |
+| 2 | Loop | 24 | Disc ricochets up to five times, 45 body or 90 head | Explodes on contact, 65 direct | 2 |
+| 3 | Vault | 24 | Sticky glob, 32 direct, arms a mine for 4.5 seconds on surfaces | 85 direct and five smaller sticky globs | 3 |
+| 4 | Chorus | 45 | Plasma bolts, 22 each | Close-range beam, 14 every 65 ms | 1 |
+| 5 | Needle | 14 | 50 body or 110 head | Hold to zoom and fire, 65 body or 130 head | 1 |
+| 6 | Nexus | 24 | 45 beam damage or detonate your own orb for up to 150 within 4.8 m | Launch a slow orb, 55 direct | 2 |
+| 7 | Bloom | 16 | Nine ricocheting shards, 16 each | Arcing shell, 85 direct and six shards | 2 |
+| 8 | Wisp | 16 | Straight rocket, 95 direct | Three bouncing grenades, 65 direct each | 2 |
+| 9 | Crown | 1 | Straight missile, 250 direct and up to 200 splash within 7.2 m | Steer a faster missile with your crosshair | 1 |
 
 ## How the conversion fits into the game
 
-The replicated `CircuitMode` selects catalog `circuit` version 1.0.0. Server login checks the base catalog and selected kit. The fingerprint includes the tuning of both actions. The ordinary Deathmatch lifecycle handles warmup, bot play, results and rematches. The pack reuses map locations, armor and inventory controls. It has its own charge limits, artwork, action sounds and event keys. Art is included in the cooked game. Choosing Circuit does not download code.
+The replicated `CircuitMode` selects catalog `circuit` version 1.1.0. Server login checks the base catalog and selected kit. The fingerprint includes the timing, damage and headshot rules for both actions. The ordinary Deathmatch lifecycle handles warmup, bot play, results and rematches. The pack reuses map locations, armor and inventory controls. It has its own charge limits, artwork, action sounds and event keys. Art is included in the cooked game. Choosing Circuit does not download code.
 
 The server steps effects at 120 Hz, independent of rendering. It reserves space before consuming charge, including for child fragments. Shared flight capacity is 64. Delayed effects expire with the owner's current life or at match end. A Nexus interaction requires an unobstructed path to that player's own orb.
 
@@ -35,7 +35,15 @@ The server steps effects at 120 Hz, independent of rendering. It reserves space 
 - `Tools/TestCatalogAdmission.ps1 -Pack circuit` rejected the missing and stale required catalog, then accepted a stale unrelated kit and a matching installation. See `Saved/CatalogAdmission/20261216-135612-39260`.
 - `Tools/PreviewActions.ps1 -Circuit` records the nine models with the Unreal stereo mix in an offline render. This checks presentation separately from network play.
 
-### Recorded results
+### Catalog 1.1.0 checks for [#292](https://github.com/lommaj/ModArena/issues/292)
+
+On December 21, 2026, standalone editor practice at a fixed 60 Hz passed both input sweeps in Pump House, Foundry and Spillway. Each map recorded 166 primary and 111 alternate-session uses, including the two required Nexus combos. All 831 accepted actions matched their launch cues. The six runs checked 54 cooldown refusals, 48 empty returns, Needle zoom, one Crown per pickup and the full set of 40 sticky droplets in each alternate session.
+
+A separate Sunlock alternate run reproduced an early expiry on airborne Vault droplets. With the longer flight budget, all 40 droplets stuck and detonated. The practice test lets any Overdrive pickup expire before measuring normal cadence. These tests use real inputs and simulated game time. Player damage, multiplayer presentation and visual approval still require separate checks.
+
+Local evidence is in `Saved/Loadout` under `20261221-230458-29508`, `20261221-230512-37552`, `20261221-230519-24580` and `20261221-230544-36752`.
+
+### Earlier results for catalog 1.0.0
 
 - Foundry, Pump House and Spillway each produced 95 primary uses and 50 in the alternate-action test, including two Nexus combinations and a final single-charge primary. Across the six sessions all 435 activations matched the sound and event sequence. Checks covered 48 pickups, 54 cooldown refusals, 48 empty returns, 54 returning rings, 12 rebounds, 45 fragment splits and 30 halo pulses. See `Saved/Loadout/20261216-135810-41996` and `20261216-135744-42044`.
 - `Tools/TestGear.ps1 -Circuit -LateJoin -ActionAudio` checked all nine on the owner and observer. A third client joined while Wisp was active and saw Crown, the reset to Duet and Vault after the player collected a fresh pickup. The second run used 60 ms simulated lag, 20 ms variation and 2% packet loss with the same visual checks. The exact audio counts apply to the clean run. See `Saved/Gear/02b902ae75fa4f94b8a56faa547bedff` and `bcd5090beee34fe88dd8e94766549730`.

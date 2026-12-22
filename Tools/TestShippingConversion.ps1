@@ -1,13 +1,15 @@
 #requires -Version 7.4
 # Exercise an ordinary two-player Shipping session on private inactive desktops.
-# The only server is the paired QA image bridged to 127.0.0.1:7777.
-[CmdletBinding()]
+# Use either a paired QA snapshot or an installed release tag on loopback.
+[CmdletBinding(DefaultParameterSetName='Snapshot')]
 param(
     [Parameter(Mandatory)][string]$PackageRoot,
     [switch]$InstallPair,
-    [Parameter(Mandatory)][ValidatePattern('^[A-Za-z0-9_-]{1,22}\z')][string]$Snapshot,
-    [Parameter(Mandatory)][ValidatePattern('^Archive[A-Za-z0-9_-]*\z')][string]$ArchiveName,
-    [ValidatePattern('^(?-i:qa-[a-z0-9][a-z0-9-]{0,40})\z')][string]$ImageTag='qa-shipping',
+    [Parameter(Mandatory,ParameterSetName='Snapshot')][ValidatePattern('^[A-Za-z0-9_-]{1,22}\z')][string]$Snapshot,
+    [Parameter(Mandatory,ParameterSetName='Snapshot')][ValidatePattern('^Archive[A-Za-z0-9_-]*\z')][string]$ArchiveName,
+    [Parameter(Mandatory,ParameterSetName='Release')][ValidatePattern('^\d+\.\d+\.\d+$')][string]$ReleaseTag,
+    [Parameter(ParameterSetName='Release')][string]$Python='python',
+    [Parameter(ParameterSetName='Snapshot')][ValidatePattern('^(?-i:qa-[a-z0-9][a-z0-9-]{0,40})\z')][string]$ImageTag='qa-shipping',
     [ValidateSet('SALTRUN','RELAY','SURGE')][string]$Mode='SALTRUN',
     [ValidateSet('Saltworks','Sunlock','Cableworks','Conduit')][string]$Arena,
     [ValidateSet('Foundry','Surge')][string]$Profile,
@@ -16,6 +18,8 @@ param(
     [switch]$RelaySupport
 )
 $ErrorActionPreference='Stop'
+$release=$PSCmdlet.ParameterSetName -eq 'Release'
+$serverTag=if($release){$ReleaseTag}else{$ImageTag}
 $Mode=$Mode.ToUpperInvariant()
 if($RelaySupport -and $Mode -ne 'RELAY'){throw 'Support checks require RELAY'}
 $spec=switch($Mode){
@@ -32,6 +36,7 @@ if($Arena -notin $spec.maps -or $Profile -ne $spec.profile -or $Switches -ne $sp
 $Arena=$spec.maps|Where-Object {$_ -eq $Arena}
 $Profile=$spec.profile
 . "$PSScriptRoot\ShippingWindow.ps1"
+. "$PSScriptRoot\ShippingConversionChecks.ps1"
 
 function Send-ConversionKey($Client,[ValidateSet('1','2','3','E')][string]$Button){
     $ui=$Client.UI
@@ -47,15 +52,8 @@ function Send-ConversionKey($Client,[ValidateSet('1','2','3','E')][string]$Butto
 function Assert-ConversionLink($Client,[bool]$Online){
     if(!$Client.UI.Find()){throw "$($Client.Name) lost the game window"}
     $sockets=@(Get-NetUDPEndpoint|Where-Object OwningProcess -eq $Client.UI.Game.Id)
-    if(!$Online){
-        if($sockets.Count){throw "$($Client.Name) unexpected network socket outside play"}
-        return
-    }
-    if($sockets.Count -ne 1 -or $sockets[0].LocalAddress -ne '127.0.0.1' -or
-       ($Client.Report.playPort -and $Client.Report.playPort -ne $sockets[0].LocalPort)){
-        throw "$($Client.Name) expected a stable loopback game socket"
-    }
-    $Client.Report.playPort=$sockets[0].LocalPort
+    $port=Get-ConversionPort $sockets $Online $Client.Report.playPort $Client.Name
+    if($Online){$Client.Report.playPort=$port}
 }
 
 function Assert-ConversionLog([string]$Text){
@@ -63,7 +61,7 @@ function Assert-ConversionLog([string]$Text){
         throw "Server rejected the session or failed during play. $($Matches[0])"
     }
     $failures=@([regex]::Matches($Text,'(?i)Actor channel failed[^\r\n]*'))
-    if($failures.Count -and ($ImageTag -cne 'qa-shipping' -or ($failures|Where-Object Value -notmatch 'GameplayDebuggerCategoryReplicator'))){
+    if($failures.Count -and ($serverTag -cne 'qa-shipping' -or ($failures|Where-Object Value -notmatch 'GameplayDebuggerCategoryReplicator'))){
         throw 'Unexpected actor channel failure'
     }
     $proof.Report.debuggerChannelFailures=$failures.Count
@@ -182,13 +180,13 @@ function Confirm-ConversionHistory {
 
 $PackageRoot=(Resolve-Path -LiteralPath $PackageRoot).Path
 if(Get-NetUDPEndpoint -LocalPort 7777 -ErrorAction SilentlyContinue){throw 'Loopback UDP 7777 is occupied'}
-if(& "$PSScriptRoot\DockerArena.ps1" -Step Status -ImageTag $ImageTag -Port 7777){throw 'A QA container is already present'}
+if(!$release -and (& "$PSScriptRoot\DockerArena.ps1" -Step Status -ImageTag $ImageTag -Port 7777)){throw 'A QA container is already present'}
 $proof=New-ShippingProof $PackageRoot Conversion -InstallPair:$InstallPair
 $proof.Report.snapshot=$Snapshot
 $proof.Report.archive=$ArchiveName
-$proof.Report.image="modarena-server:$ImageTag"
+$proof.Report.image="modarena-server:$serverTag"
 $proof.Report.options=[ordered]@{mode=$Mode;arena=$Arena;profile=$Profile;goal=$Goal;switches=$Switches}
-$container="modarena-local-7777-$ImageTag"
+$container=if($release){"modarena-proof-"+[guid]::NewGuid().ToString('N')}else{"modarena-local-7777-$ImageTag"}
 $stopFile="$($proof.Dir)\stop.txt"
 $serverLog="$($proof.Dir)\Server.log"
 $job=$null
@@ -200,22 +198,27 @@ $live="FRONT live $($spec.playlist) players=2 opponents=0\b"
 $buy='(?i)FLOW server phase=Buy cause=StartGame serial=2 seconds=20\b'
 $playable='(?i)FLOW server phase=Live cause=Timeout serial=3 seconds=80\b'
 try{
-    $job=Start-ThreadJob -ArgumentList $PSScriptRoot,$PackageRoot,$Snapshot,$ArchiveName,$stopFile,$serverLog,$ImageTag,$Mode,$Arena,$Profile,$Goal,$Switches -ScriptBlock {
-        param($tools,$package,$snapshot,$archive,$stop,$server,$tag,$mode,$arena,$profile,$goal,$bits)
-        $ErrorActionPreference='Stop'
-        & "$tools\DockerArena.ps1" -Step Play -Port 7777 -Mode $mode -Arena $arena -Profile $profile -Goal $goal -Switches $bits `
-            -Snapshot $snapshot -ArchiveName $archive -PackageRoot $package -ImageTag $tag -StopFile $stop -ServerLog $server
+    if($release){
+        $bridgePort=17973
+        $job=Start-ThreadJob -ArgumentList $PSScriptRoot,$Python,$serverTag,$container,$Mode,$Arena,$Profile,$Goal,$Switches,$stopFile,$serverLog -ScriptBlock {
+            & "$($args[0])/ShippingReleaseServer.ps1" @args
+        }
+    }else{
+        $bridgePort=7777
+        $job=Start-ThreadJob -ArgumentList $PSScriptRoot,$PackageRoot,$Snapshot,$ArchiveName,$stopFile,$serverLog,$ImageTag,$Mode,$Arena,$Profile,$Goal,$Switches -ScriptBlock {
+            param($tools,$package,$snapshot,$archive,$stop,$server,$tag,$mode,$arena,$profile,$goal,$bits)
+            $ErrorActionPreference='Stop'
+            & "$tools\DockerArena.ps1" -Step Play -Port 7777 -Mode $mode -Arena $arena -Profile $profile -Goal $goal -Switches $bits `
+                -Snapshot $snapshot -ArchiveName $archive -PackageRoot $package -ImageTag $tag -StopFile $stop -ServerLog $server
+        }
     }
     try{
         $until=(Get-Date).AddSeconds(240)
-        while(!($job.Output -match 'Windows UDP 127\.0\.0\.1:7777 to ModArenaDocker 127\.0\.0\.1:7777')){
+        while(!($job.Output -match "Windows UDP 127\.0\.0\.1:7777 to ModArenaDocker 127\.0\.0\.1:$bridgePort\b")){
             if($job.State -notin 'Running','NotStarted' -or (Get-Date) -gt $until){throw 'Loopback server did not start'}
             Start-Sleep -Milliseconds 400
         }
-        $room=Wait-ConversionMarker $stage
-        if($room -notmatch "Game class is '$($spec.class)'" -or $room -notmatch "LOCATION $Arena practice=0\b" -or
-           $room -notmatch 'STATS session=([0-9a-fA-F]{32})\b'){throw 'Unexpected class, arena or missing server stream'}
-        $session=$Matches[1]
+        $session=Wait-ConversionSession $stage $spec.class $Arena
         $first=Start-ShippingClient $proof First
         $second=Start-ShippingClient $proof Second
         $players=@($first,$second)
@@ -306,7 +309,7 @@ try{
         try{Receive-ShippingBridge -Job $job|Set-Content -LiteralPath "$($proof.Dir)\Bridge.log"}
         finally{Remove-Job -Job $job}
     }
-    if(& "$PSScriptRoot\DockerArena.ps1" -Step Status -ImageTag $ImageTag -Port 7777){throw 'QA container is still present'}
+    if(!$release -and (& "$PSScriptRoot\DockerArena.ps1" -Step Status -ImageTag $ImageTag -Port 7777)){throw 'QA container is still present'}
     if(Get-NetUDPEndpoint -LocalPort 7777 -ErrorAction SilentlyContinue){throw 'UDP bridge did not exit'}
     Confirm-ConversionHistory
     $proof.Report.result='passed'

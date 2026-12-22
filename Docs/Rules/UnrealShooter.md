@@ -1,6 +1,6 @@
 # Unreal Shooter · weapon and rules review
 
-**The largest gap is how the weapons behave.** ModArena has nine working slots. Only the shock rifle already offers the defining primary, secondary and combination sequence of its reference. A player choosing the sniper rifle and pressing right mouse currently spends ammunition on two traces.
+**Historical comparison.** The tables below describe an earlier build. See the [current Circuit controls, damage and verification](../Circuit.md) for the nine weapons in catalog 1.1.0. Needle now fires one precision shot per alternate activation and zooms while held.
 
 **Scope.** The requested mod name is **Unreal Shooter**, with the full weapon range and secondary actions on most guns. This review uses the original PC *Unreal Tournament* (1999) as a working baseline. The user did not specify a release. The [2000 Game of the Year manual](https://www.mogelpower.de/manuals/Unreal_Tournament_Game_of_the_Year_Edition_Manual_Englisch.pdf#page=2) covers that generation. The [Pulse Gun and later Link Gun](https://unrealarchive.org/wikis/the-liandri-archives/Link_Gun.html) illustrate why later titles need a separate decision. Historical names below identify mechanics only. Retain original ModArena art, sounds, maps and code. The player requested Quake-style movement in the base game and uncapped rendering. Dodge, self-damage rules and historical tuning in this mod remain proposals.
 

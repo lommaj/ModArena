@@ -37,6 +37,7 @@ struct MODARENA_API FArenaLagComp
 
     static double RewindSeconds(const AArenaRunner* Shooter);
     static void RefineRunnerHit(const FVector& Start, const FVector& End, const ACharacter* Source, FHitResult& Hit);
+    static bool IsHeadHit(const FHitResult& Hit);
 
     struct FScope
     {

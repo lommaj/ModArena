@@ -1,7 +1,7 @@
 <?xml version="1.0"?>
 <Container version="2">
   <Name>modarena-server</Name>
-  <Repository>modarena-server:1.3.1</Repository>
+  <Repository>modarena-server:1.4.0</Repository>
   <Registry>https://github.com/lommaj/ModArena/releases</Registry>
   <Network>bridge</Network>
   <MyIP/>
@@ -32,5 +32,5 @@
   <Config Name="Frag / Capture Goal (0-30)" Target="GOAL" Default="15" Mode="" Description="Score limit to win the round (0 uses mode default)." Type="Variable" Display="always" Required="false" Mask="false">15</Config>
   <Config Name="Time Limit Seconds (0-86400)" Target="TIME_LIMIT" Default="600" Mode="" Description="Match clock in seconds (0 = untimed)." Type="Variable" Display="always" Required="false" Mask="false">600</Config>
   <Config Name="Enable JSONL Match Telemetry" Target="ENABLE_STATS" Default="1" Mode="" Description="1 = emit authoritative match telemetry events to Saved/Stats/*.jsonl; 0 = disable." Type="Variable" Display="advanced" Required="false" Mask="false">1</Config>
-  <Config Name="Client Network Changelist" Target="NETWORK_VERSION" Default="61469031" Mode="" Description="Engine network version override matching the official ModArena v1.3.1 Windows Shipping client (UE 5.9 CL 61469031)." Type="Variable" Display="advanced" Required="false" Mask="false">61469031</Config>
+  <Config Name="Client Network Changelist" Target="NETWORK_VERSION" Default="61469031" Mode="" Description="Engine network version override matching the official ModArena v1.4.0 Windows Shipping client (UE 5.9 CL 61469031)." Type="Variable" Display="advanced" Required="false" Mask="false">61469031</Config>
 </Container>

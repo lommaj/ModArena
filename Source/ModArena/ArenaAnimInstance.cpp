@@ -1,4 +1,7 @@
 #include "ArenaAnimInstance.h"
+#include "ArenaViewModel.h"
+#include "Conversion/SaltRun.h"
+#include "Engine/World.h"
 #include "Animation/AnimSequence.h"
 #include "Animation/AnimationPoseData.h"
 #include "AnimationRuntime.h"
@@ -64,6 +67,7 @@ void FArenaLocomotionAnimProxy::Initialize(UAnimInstance* InAnimInstance)
     GripBlendAlpha = 0.f;
     CrouchBlendAlpha = 0.f;
     GripRecoilAlpha = 0.f;
+    ReloadProgress = 0.f;
     bCrouching = false;
     DesiredFaceLife = EArenaFaceLifeState::Alive;
     DesiredGazeYawDeg = 0.f;
@@ -347,7 +351,7 @@ void FArenaLocomotionAnimProxy::ApplyWeaponGripPose(FPoseContext& Output) const
     // arm swings from pushing weapons behind the head or out into a T-pose.
     auto SolveArmIK = [&](FName UpperName, FName LowerName, FName HandName,
                           const FVector& TargetPos, const FVector& PoleDir,
-                          const FQuat* DesiredHandRotCS, float Blend) {
+                          const FQuat* DesiredHandRotCS, float Blend, float WristWeight=1.f) {
         const FCompactPoseBoneIndex UpperIdx = FindIdx(UpperName);
         const FCompactPoseBoneIndex LowerIdx = FindIdx(LowerName);
         const FCompactPoseBoneIndex HandIdx  = FindIdx(HandName);
@@ -410,7 +414,7 @@ void FArenaLocomotionAnimProxy::ApplyWeaponGripPose(FPoseContext& Output) const
         NewHand.SetLocation(FinalHandPos);
         if (DesiredHandRotCS)
         {
-            NewHand.SetRotation(FQuat::Slerp(PropagatedHandRot, *DesiredHandRotCS, Blend).GetNormalized());
+            NewHand.SetRotation(FQuat::Slerp(PropagatedHandRot, *DesiredHandRotCS, Blend*WristWeight).GetNormalized());
         }
         else
         {
@@ -439,7 +443,7 @@ void FArenaLocomotionAnimProxy::ApplyWeaponGripPose(FPoseContext& Output) const
 
             // Canonical upright forward weapon orientation in SK_Rook component space.
             const FQuat WeaponAimCS = FMatrix(AimFwd, AimRight, AimUp, FVector::ZeroVector).ToQuat();
-            const FQuat DesiredHandR = (WeaponAimCS * ArenaGripPose::WeaponInHandRotation(GripStyle).Inverse()).GetNormalized();
+            FQuat DesiredHandR = (WeaponAimCS * ArenaGripPose::WeaponInHandRotation(GripStyle).Inverse()).GetNormalized();
 
             const double KickBack = GripRecoilAlpha * 3.5;
             FVector TargetR = ShR + AimFwd * (24.0 - KickBack) - AimUp * 18.0 + AimRight * -5.0;
@@ -495,13 +499,31 @@ void FArenaLocomotionAnimProxy::ApplyWeaponGripPose(FPoseContext& Output) const
                 bUseLeftSupport = false;
             }
 
+            float WristWeight=Contact?1.f:0.f;
+            if(ReloadProgress>0.f && ReloadProgress<1.f){
+                const auto Pose=ArenaView::HeldReloadPose(GripForm,ReloadProgress);
+                FVector Rear;
+                if(Pose.Weight>0 && ArenaGripPose::PrecomputedWeaponGrip(GripForm,Rear)){
+                    const FQuat Cant=FQuat::Slerp(FQuat::Identity,Pose.Weapon.GetRotation(),Pose.Weight);
+                    const FQuat Weapon=(WeaponAimCS*Cant).GetNormalized();
+                    DesiredHandR=(Weapon*ArenaGripPose::WeaponInHandRotation(GripStyle).Inverse()).GetNormalized();
+                    TargetR+=WeaponAimCS.RotateVector(Pose.Weapon.GetTranslation())*Pose.Weight;
+                    const auto Anchor=ArenaGripPose::HeldAnchor(GripForm);
+                    const FVector Grip=TargetR+DesiredHandR.RotateVector(ArenaGripPose::HandPalmLocalOffset());
+                    const FVector Palm=Grip+Weapon.RotateVector((Pose.Palm-Rear+Anchor.LocalOffset)*ArenaGripPose::HeldScale);
+                    SupportRotation=FRotationMatrix::MakeFromXY(Weapon.GetAxisX()*.62+Weapon.GetAxisY()*.74+
+                        Weapon.GetAxisZ()*.26,-Weapon.GetAxisZ()).ToQuat();
+                    WristWeight=Pose.Weight;
+                    TargetL=FMath::Lerp(TargetL,Palm-SupportRotation.RotateVector(ArenaGripPose::SupportPalmLocalOffset()),double(WristWeight));
+                }
+            }
             const FVector PoleR = (AimRight * 0.55 - AimFwd * 0.25 - AimUp * 0.90).GetSafeNormal();
             const FVector PoleL = (-AimRight * 0.55 - AimFwd * 0.25 - AimUp * 0.90).GetSafeNormal();
 
             SolveArmIK(TEXT("upperarm_r"), TEXT("lowerarm_r"), TEXT("hand_r"), TargetR, PoleR, &DesiredHandR, W);
             if (bUseLeftSupport)
             {
-                SolveArmIK(TEXT("upperarm_l"), TEXT("lowerarm_l"), TEXT("hand_l"), TargetL, PoleL, Contact ? &SupportRotation : nullptr, W);
+                SolveArmIK(TEXT("upperarm_l"), TEXT("lowerarm_l"), TEXT("hand_l"), TargetL, PoleL, &SupportRotation, W, WristWeight);
             }
         }
     }
@@ -701,9 +723,19 @@ void UArenaLocomotionAnimInstance::SetMotionState(const FVector& Velocity, const
     Proxy.SetMotionInput(Velocity, Facing, AimPitchDeg, bAirborne);
 }
 
-void UArenaLocomotionAnimInstance::SetWeaponGrip(ArenaCatalog::EForm InForm, bool bInCrouching, float InFireFlash)
+void UArenaLocomotionAnimInstance::SetWeaponGrip(ArenaCatalog::EForm InForm, bool bInCrouching, float InFireFlash, float PreviewReload)
 {
     Proxy.SetWeaponGripInput(InForm, bInCrouching, InFireFlash);
+    // Snapshot the replicated interval here. Pose evaluation can run on a worker.
+    Proxy.ReloadProgress=0.f;
+    if(const auto* Salt=Cast<ASaltRunner>(GetOwningActor())){
+        const auto* State=Salt->GetWorld()->GetGameState<ASaltRunState>();
+        if(State && Salt->Health>0 && Salt->Ammo.Kit==Salt->Kit && Salt->Ammo.Reloading())
+            Proxy.ReloadProgress=Salt->Ammo.Progress(State->GetServerWorldTimeSeconds());
+    }
+#if WITH_EDITOR
+    if(PreviewReload>=0.f) Proxy.ReloadProgress=PreviewReload;
+#endif
 }
 
 void UArenaLocomotionAnimInstance::SetFacialState(EArenaFaceLifeState InLife, float InGazeYawDeg, float InGazePitchDeg, float InHurtAlpha, uint32 InAppearanceStyle)

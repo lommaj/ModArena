@@ -17,6 +17,23 @@ The original [movement implementation](https://github.com/id-Software/Quake-III-
 
 Compare the original [weapon timing by slot](https://github.com/id-Software/Quake-III-Arena/blob/master/code/game/bg_pmove.c#L1555-L1598) to the [UE catalog](../../Source/ModArena/ArenaCatalog.cpp). The two weapon sets differ even though both have nine slots. ModArena adds a starter carbine and lacks a separate high-cost rapid energy launcher. Verify the gauntlet’s reach, pellet spread, sustained bullet accuracy, arcing grenade bounces, rocket splash and self-boost, lightning range, rail continuation and plasma travel separately. A pickup name is insufficient evidence of behavior.
 
+### Stock arena kit 1.2.0 · [#291](https://github.com/lommaj/ModArena/issues/291)
+
+DM, TDM and CTF matches launched from the menu or a hosted room use the [same catalog](../../Source/ModArena/ArenaCatalog.cpp) for player and bot shots. The following numbers are before armor, haste or damage bonuses. The starter occupies slot zero internally.
+
+| Weapon | Primary damage | Interval | Range and spread |
+| --- | --- | --- | --- |
+| Pulse | 10 body, 15 head | 100 ms | 8,000 cm, 0.15° half-angle |
+| Tide | 11 pellets at 10 each, including head contacts | 950 ms | 2,400 cm, two rings and a center pellet |
+| Nova | 12 body, 18 head | 75 ms | 4,200 cm, 0.4° half-angle |
+| Flux | 55 on contact, 80 if the profile enables alternate fire | 360 ms | 220 cm, 90° forward sweep with a clear path |
+
+Stock Comet and Vortex detonations deal half the local splash damage to the shooter, rounded down before armor. Cover and spawn protection prevent self-damage. A self-elimination records a death and awards no frag. Friendly fire stays disabled in team games. With Rocket Jump enabled, a surviving shooter can launch from an unobstructed blast within 220 cm and more than 35 cm below the center of the character. A Comet can do this on fuse expiry. A bounce alone does nothing.
+
+Run `ModArena.Gear.BaseCombat`, `ModArena.Gear.CorePlay` and `ModArena.Gear.OwnerBlast` for server-side regressions. [TestHeldCadence.ps1](../../Tools/TestHeldCadence.ps1) checks real input, accepted shot counts, ammunition and audio cues at 30, 60, 144 and 480 Hz. [TestWounds.ps1](../../Tools/TestWounds.ps1) uses calibrated injury amounts in CTF to exercise the cut and fall thresholds independently of weapon balance.
+
+The December 21 editor checks passed for BaseCombat and OwnerBlast. In a separate input run, Pulse fired 55 times over 5.5 seconds at all four rates. Arc fired 80 times over four seconds. Nova fired 53 times at 30 Hz and 54 times at the other rates over four seconds. A half-second restart produced five Pulse, ten Arc and seven Nova shots at every rate. The wound checks passed 30 CTF and five Freeze assertions. Client and spectator presentation still needs a packaged playtest.
+
 ## Acceptance checks
 
 1. Enter from setup and from a hosted lobby. Confirm no points during warmup. Test score limit, tied clock, first decisive action, scoreboard, rematch and restored controls in every mode.

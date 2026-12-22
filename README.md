@@ -4,7 +4,7 @@
 
 ## Download & Play (Windows 64-bit)
 
-Download and extract the Windows build to play without installing Unreal Engine. For multiplayer, update the client and server together. Version 1.3.1 adds the in-game asset browser. Press **F8** on the local **Play** screen to open it.
+Download and extract the Windows build to play without installing Unreal Engine. For multiplayer, update the client and server together. Version 1.4.0 adds detachable magazines in Modern Strike, updates projectile effects, and refines weapon handling across modes. Press **F8** on the local **Play** screen to open the asset browser.
 
 - **Direct Download (Latest Win64 Shipping Build):** **[Download `ModArena-Windows.zip`](https://github.com/lommaj/ModArena/releases/latest/download/ModArena-Windows.zip)**
 - **Self-Hosted Linux / Unraid Docker Server (Remote Play):** **[Download `modarena-server-linux-amd64.tar.gz`](https://github.com/lommaj/ModArena/releases/latest/download/modarena-server-linux-amd64.tar.gz)** · **[Unraid & Docker Setup Guide](Docs/UnraidServer.md)** (`7777/udp`, port-forward or Tailscale)

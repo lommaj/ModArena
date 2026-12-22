@@ -6,6 +6,22 @@
 
 namespace ArenaBeam
 {
+using EStyle=FArenaBeamTrails::EStyle;
+struct FPalette
+{
+    FLinearColor Core,Edge,Accent;
+    float Life;
+};
+static FPalette Palette(EStyle Style)
+{
+    switch(Style){
+    case EStyle::Lance:   return {{1.f,.96f,.91f},{1.f,.028f,.055f},{.038f,.16f,1.f},.90f};
+    case EStyle::Glacier: return {{.85f,.98f,1.f},{.12f,.82f,1.f},{.15f,.35f,1.f},.90f};
+    case EStyle::Surge:   return {{.72f,1.f,.23f},{.22f,1.f,.025f},{.02f,.88f,.29f},.088f};
+    case EStyle::Prism:   return {{.78f,.96f,1.f},{.04f,.70f,1.f},{.49f,.13f,1.f},1.10f};
+    default:              return {{.78f,.96f,1.f},{.04f,.70f,1.f},{.10f,.36f,1.f},.061f};
+    }
+}
 // Tubes remain visible from either side of the firing line. Retain topology
 // on subsequent frames and only move vertices as the discharge evolves.
 struct FTube
@@ -49,24 +65,25 @@ static void Paths(FArenaBeamTrails::FTrail& Trail, float T)
     auto& Mesh=*Trail.Mesh.Get();
     const bool Build=!Trail.Shown;
     const double D=Trail.Length;
-    const double Phase=Trail.Phase+Trail.Age*(Trail.Rail?7.:74.);
+    const double Phase=Trail.Phase+Trail.Age*(Trail.IsRail()?7.:74.);
     FTube Core, Edge, Accent;
-    if(Trail.Rail){
+    if(Trail.IsRail()){
         const FVector Line[]={FVector::ZeroVector,FVector(D,0,0)};
         Core.Add(Line,1.05*(1.-T),Build);
-        const double Turns=FMath::Clamp(D/144.,1.,22.);
+        const bool Frost=Trail.Style==EStyle::Glacier;
+        const double Turns=FMath::Clamp(D/(Frost?195.:144.),1.,22.);
         const int32 Steps=FMath::CeilToInt(Turns*16.);
         TArray<FVector> Spiral;
         Spiral.Reserve(Steps+1);
         for(int32 I=0;I<=Steps;++I){
             const double F=double(I)/Steps;
             const double Angle=Phase+F*Turns*UE_TWO_PI;
-            const double R=FMath::Min(9.,D*.05)*(1.+T*.55)*FMath::Min(1.,FMath::Min(F,1.-F)*14.);
+            const double R=FMath::Min(Frost?12.:9.,D*.05)*(1.+T*.55)*FMath::Min(1.,FMath::Min(F,1.-F)*14.);
             Spiral.Emplace(D*F,R*FMath::Cos(Angle),R*FMath::Sin(Angle));
         }
-        Edge.Add(Spiral,1.1*(1.-T),Build);
+        Edge.Add(Spiral,(Frost?1.7:1.1)*(1.-T),Build);
         for(auto& Point:Spiral){Point.Y*=-1.;Point.Z*=-1.;}
-        Accent.Add(Spiral,.62*(1.-T),Build);
+        Accent.Add(Spiral,(Trail.Style==EStyle::Prism?.62:1.05)*(1.-T),Build);
         if(!Trail.Normal.IsNearlyZero()){
             FVector A,B;
             Trail.Normal.FindBestAxisVectors(A,B);
@@ -101,7 +118,7 @@ static void Paths(FArenaBeamTrails::FTrail& Trail, float T)
 }
 }
 
-void FArenaBeamTrails::Fire(AArenaState* State,FVector From,FVector End,FVector Normal,bool Rail)
+void FArenaBeamTrails::Fire(AArenaState* State,FVector From,FVector End,FVector Normal,EStyle Style)
 {
     const FVector Axis=End-From;
     if(!State || !State->Alloy || Axis.SizeSquared()<1 || Axis.ContainsNaN()) return;
@@ -120,29 +137,34 @@ void FArenaBeamTrails::Fire(AArenaState* State,FVector From,FVector End,FVector 
         Mesh->SetCastShadow(false);
         Mesh->SetVisibleInRayTracing(false);
         Mesh->SetAffectDynamicIndirectLighting(false);
-        for(int32 I=0;I<3;++I){
-            auto* Mat=UMaterialInstanceDynamic::Create(State->Alloy,Mesh);
-            Mat->SetScalarParameterValue(TEXT("Metal"),0);
-            Mat->SetScalarParameterValue(TEXT("Rough"),1);
-            Mesh->SetMaterial(I,Mat);
-            E.Paint[I]=Mat;
-        }
         Mesh->RegisterComponent();
         E.Mesh=Mesh;
+    }
+    const bool Frost=Style==EStyle::Glacier;
+    if(!E.Paint[0].IsValid() || Frost!=(E.Style==EStyle::Glacier)){
+        auto* Shell=Frost?LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/Effects/VFX/M_PlasmaShell.M_PlasmaShell")):nullptr;
+        for(int32 I=0;I<3;++I){
+            auto* Mat=UMaterialInstanceDynamic::Create(I && Shell?Shell:State->Alloy.Get(),E.Mesh.Get());
+            Mat->SetScalarParameterValue(TEXT("Metal"),0);
+            Mat->SetScalarParameterValue(TEXT("Rough"),1);
+            E.Mesh->SetMaterial(I,Mat);
+            E.Paint[I]=Mat;
+        }
     }
     const FQuat Rot=Axis.Rotation().Quaternion();
     E.Mesh->SetVisibility(false);
     E.Mesh->SetWorldLocationAndRotation(From,Rot);
     E.Normal=Rot.UnrotateVector(Normal.GetSafeNormal());
     E.Length=Axis.Size();
-    E.Rail=Rail;
+    E.Style=Style;
+    const auto Palette=ArenaBeam::Palette(Style);
     E.Age=0;
-    E.Life=Rail?1.1f:.061f;
+    E.Life=Palette.Life;
     E.Phase=FMath::Fmod(double(State->GetWorld()->GetTimeSeconds())*33.,UE_TWO_PI);
     E.Shown=false;
-    E.Paint[0]->SetVectorParameterValue(TEXT("Tint"),FLinearColor(.78f,.96f,1.f));
-    E.Paint[1]->SetVectorParameterValue(TEXT("Tint"),FLinearColor(.04f,.70f,1.f));
-    E.Paint[2]->SetVectorParameterValue(TEXT("Tint"),Rail?FLinearColor(.49f,.13f,1.f):FLinearColor(.10f,.36f,1.f));
+    E.Paint[0]->SetVectorParameterValue(TEXT("Tint"),Palette.Core);
+    E.Paint[1]->SetVectorParameterValue(TEXT("Tint"),Palette.Edge);
+    E.Paint[2]->SetVectorParameterValue(TEXT("Tint"),Palette.Accent);
 }
 
 void FArenaBeamTrails::Update(float Dt,bool Stop)
@@ -153,6 +175,10 @@ void FArenaBeamTrails::Update(float Dt,bool Stop)
         if(!Stop && !E.Shown && E.Age>=E.Life) E.Age=E.Life*.5f;
         if(!E.Mesh.IsValid() || E.Age>=E.Life){
             if(E.Mesh.IsValid()) E.Mesh->SetVisibility(false);
+#if WITH_EDITOR
+            if(E.Shown && E.IsRail() && FParse::Param(FCommandLine::Get(),TEXT("PulseProof")))
+                UE_LOG(LogTemp,Display,TEXT("BEAM_CLEAR visible=%d"),int(E.Mesh.IsValid() && E.Mesh->IsVisible()));
+#endif
             E.Age=E.Life;
             continue;
         }
@@ -162,16 +188,23 @@ void FArenaBeamTrails::Update(float Dt,bool Stop)
         E.Paint[0]->SetScalarParameterValue(TEXT("Glow"),12.f*Light);
         E.Paint[1]->SetScalarParameterValue(TEXT("Glow"),6.f*Light);
         E.Paint[2]->SetScalarParameterValue(TEXT("Glow"),4.f*Light);
+        if(E.Style==EStyle::Glacier){
+            E.Paint[1]->SetScalarParameterValue(TEXT("OpacityScale"),.88f*Light);
+            E.Paint[2]->SetScalarParameterValue(TEXT("OpacityScale"),.72f*Light);
+        }
         if(!E.Shown){
             E.Mesh->SetVisibility(true);
 #if WITH_EDITOR
             static const bool Audit=FParse::Param(FCommandLine::Get(),TEXT("PulseProof"));
             if(Audit){
                 const auto* Core=E.Mesh->GetProcMeshSection(0);
-                const bool Valid=Core && E.Mesh->IsRegistered() && E.Mesh->IsVisible() &&
+                const auto* Edge=E.Mesh->GetProcMeshSection(1);
+                const auto* Accent=E.Mesh->GetProcMeshSection(2);
+                const bool Valid=Core && Edge && Accent && !Edge->ProcIndexBuffer.IsEmpty() &&
+                    !Accent->ProcIndexBuffer.IsEmpty() && E.Mesh->IsRegistered() && E.Mesh->IsVisible() &&
                     E.Mesh->GetCollisionEnabled()==ECollisionEnabled::NoCollision &&
-                    Core->ProcVertexBuffer.Num()==(E.Rail?2:11)*ArenaBeam::FTube::Sides;
-                UE_LOG(LogTemp,Display,TEXT("BEAM_DRAW rail=%d length=%.2f valid=%d"),int(E.Rail),E.Length,int(Valid));
+                    Core->ProcVertexBuffer.Num()==(E.IsRail()?2:11)*ArenaBeam::FTube::Sides;
+                UE_LOG(LogTemp,Display,TEXT("BEAM_DRAW rail=%d length=%.2f valid=%d"),int(E.IsRail()),E.Length,int(Valid));
             }
 #endif
         }
@@ -194,10 +227,11 @@ bool FArenaBeamTrailTest::RunTest(const FString&)
             State=World->GetGameState<AArenaState>();
     if(!State || !State->Alloy) {AddError(TEXT("Needs isolated game world"));return false;}
     FArenaBeamTrails Pool;
+    using EStyle=FArenaBeamTrails::EStyle;
     const FVector Start(22,10,135);
     for(bool Rail:{false,true}){
         const FVector End=Start+(Rail?FVector(8000,0,0):FVector(0,0,1100));
-        Pool.Fire(State,Start,End,FVector(-1,0,0),Rail);
+        Pool.Fire(State,Start,End,FVector(-1,0,0),Rail?EStyle::Prism:EStyle::Arc);
         Pool.Update(.01f,false);
         auto* Mesh=Pool.Trails[0].Mesh.Get();
         if(!TestNotNull(TEXT("Pooled beam"),Mesh)) return false;
@@ -220,7 +254,7 @@ bool FArenaBeamTrailTest::RunTest(const FString&)
         Pool.Update(.012f,false);
         TestFalse(TEXT("Expired"),Mesh->IsVisible());
     }
-    for(int32 I=0;I<40;++I) Pool.Fire(State,Start,Start+FVector(440,0,0),FVector::ZeroVector,false);
+    for(int32 I=0;I<40;++I) Pool.Fire(State,Start,Start+FVector(440,0,0),FVector::ZeroVector,EStyle::Arc);
     TestEqual(TEXT("Bounded event storm"),Pool.Trails.Num(),FArenaBeamTrails::Limit);
     Pool.Update(.15f,false);
     TestTrue(TEXT("Hitch retains first display"),Pool.Trails[0].Mesh->IsVisible());

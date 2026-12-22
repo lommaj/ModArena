@@ -1,6 +1,8 @@
 #include "ArenaMode.h"
 #include "ArenaAnnouncer.h"
 #include "ArenaLagComp.h"
+#include "Conversion/CircuitPlay.h"
+#include "Conversion/RelayMode.h"
 #include "ArenaGear.h"
 #include "ArenaCatalog.h"
 #include "ArenaOpponent.h"
@@ -357,13 +359,14 @@ int32 AArenaMode::TraceRailBeam(FVector Start,FVector End,ACharacter* Source,TAr
 
     auto* SourceRunner=Cast<AArenaRunner>(Source);
     FCollisionQueryParams Q(SCENE_QUERY_STAT(RailBeam),false,Source);
-    constexpr int32 MaxPierces=6;
-    FVector Cursor=Start;
-    const FVector Dir=(End-Start).GetSafeNormal();
+    // A full room can put seven targets before the final wall. Each pass
+    // ignores another actor. Restarting at the muzzle avoids skipping thin
+    // cover immediately behind a player's collider.
+    const int32 MaxPierces=FMath::Max(6,Players.Num()+2);
 
     for(int32 Step=0;Step<MaxPierces;++Step){
         FHitResult Hit;
-        GetWorld()->LineTraceSingleByChannel(Hit,Cursor,End,ECC_Visibility,Q);
+        GetWorld()->LineTraceSingleByChannel(Hit,Start,End,ECC_Visibility,Q);
         if(!Hit.bBlockingHit) break;
 
         AActor* HitActor=Hit.GetActor();
@@ -371,7 +374,6 @@ int32 AArenaMode::TraceRailBeam(FVector Start,FVector End,ACharacter* Source,TAr
             if(SourceRunner && CanCross(SourceRunner)){
                 OutBrokeWindow=true;
                 Q.AddIgnoredActor(HitActor);
-                Cursor=FVector(Hit.ImpactPoint)+Dir*2.f;
                 continue;
             }
             OutHits.Add(Hit);
@@ -387,7 +389,6 @@ int32 AArenaMode::TraceRailBeam(FVector Start,FVector End,ACharacter* Source,TAr
             if(!bFriendlyFrozen){
                 OutHits.Add(Hit);
             }
-            Cursor=FVector(Hit.ImpactPoint)+Dir*2.f;
             continue;
         }
 
@@ -400,10 +401,16 @@ int32 AArenaMode::TraceRailBeam(FVector Start,FVector End,ACharacter* Source,TAr
 
 bool AArenaMode::BoostFromContact(AArenaRunner* Who,const FHitResult& Hit)
 {
-    if(!(Match->Rules.Switches&FArenaRules::RocketJump) || !Hit.bBlockingHit ||
-       Hit.ImpactNormal.Z<.55 || FVector::DistSquared(Who->GetActorLocation(),Hit.ImpactPoint)>220.*220. ||
-       Hit.ImpactPoint.Z>=Who->GetActorLocation().Z-35 || Cast<APawn>(Hit.GetActor())) return false;
-    const FVector Away=(Who->GetActorLocation()-Hit.ImpactPoint).GetSafeNormal2D();
+    if(!Hit.bBlockingHit || Hit.ImpactNormal.Z<.55 || Cast<APawn>(Hit.GetActor())) return false;
+    return BoostFromBlast(Who,Hit.ImpactPoint);
+}
+
+bool AArenaMode::BoostFromBlast(AArenaRunner* Who,FVector Center)
+{
+    if(!(Match->Rules.Switches&FArenaRules::RocketJump) ||
+       FVector::DistSquared(Who->GetActorLocation(),Center)>220.*220. ||
+       Center.Z>=Who->GetActorLocation().Z-35) return false;
+    const FVector Away=(Who->GetActorLocation()-Center).GetSafeNormal2D();
     Who->LaunchCharacter(Away*410.+FVector(0,0,990),false,true);
     return true;
 }
@@ -426,24 +433,41 @@ void AArenaMode::Pulse(AArenaRunner* Who,bool Heavy)
         const auto* Gear=Who->FindComponentByClass<UArenaGear>();
         const uint8 Core=Gear?Gear->ConfirmedSlot():0;
         Record(TEXT("gear.use"),Who,Core);
-        if((bCircuit || Core) && PlayCore(Who,Core,Heavy,Start,Aim)) return;
+        // Slot zero is an actual catalog weapon in both packs.
+        if(PlayCore(Who,Core,Heavy,Start,Aim)) return;
     }
     FHitResult Hit;
     if(Match->BeamGame()){
-        Heavy=true;
-        if(auto* Pool=Match->FindComponentByClass<UArenaGearPool>(); Pool && Who->Scorecard())
+        const auto& Rail=ArenaCatalog::View(Match,0,0);
+        const FVector End=Start+Aim*Rail.BotRange;
+        auto* Pool=Match->FindComponentByClass<UArenaGearPool>();
+        if(Pool && Who->Scorecard())
             Pool->PresentAction(Start,Who->Scorecard()->GetPlayerId(),ArenaCatalog::Kit(Who),true);
         TArray<FHitResult> RailHits;
         bool BrokeGlass=false;
-        TraceRailBeam(Start,Start+Aim*8000,Who,RailHits,BrokeGlass);
+        TraceRailBeam(Start,End,Who,RailHits,BrokeGlass);
         if(BrokeGlass) BreakWindow();
-        if(RailHits.IsEmpty()){
-            ResolveCore(Who,true,Start,Aim,FHitResult(),0,true);
-        }else{
-            for(int32 I=0;I<RailHits.Num() && Match->Winner<0;++I){
-                ResolveCore(Who,true,Start,Aim,RailHits[I],0,I==0);
-            }
+        // Deliver a single complete shot even when one trigger reaches
+        // multiple players. Preserve the hit list for authoritative damage.
+        if(Pool){
+            const FHitResult* Stop=RailHits.IsEmpty() || Cast<AArenaRunner>(RailHits.Last().GetActor())?
+                nullptr:&RailHits.Last();
+            const FVector Muzzle=Start+Who->GetControlRotation().RotateVector({45,17,-16});
+            Pool->PresentPulse(Who,Muzzle,Stop?FVector(Stop->ImpactPoint):End,
+                Stop?FVector(Stop->ImpactNormal):FVector::ZeroVector,true,255,false,Stop);
         }
+        bool Announce=true;
+        for(const FHitResult& RailHit:RailHits){
+            if(Match->Winner>=0) break;
+            if(const auto* Target=Cast<AArenaRunner>(RailHit.GetActor())){
+                if(Target->Health<=0 || Target->Frozen || Target->ProtectedNow() ||
+                   (Match->TeamGame() && Who->Scorecard() && Target->Scorecard() &&
+                    Who->Scorecard()->Team==Target->Scorecard()->Team)) continue;
+            }
+            ResolveCore(Who,true,Start,Aim,RailHit,Rail.Secondary,Announce,255,false,false);
+            Announce=false;
+        }
+        if(Announce) ResolveCore(Who,true,Start,Aim,FHitResult(),0,true,255,false,false);
         return;
     }
     if(PlayConversionAction(Who,Heavy,Start,Aim)) return;
@@ -457,12 +481,27 @@ void AArenaMode::Pulse(AArenaRunner* Who,bool Heavy)
 #endif
     if(Through) BreakWindow();
     if(Heavy && !Match->BeamGame()) BoostFromContact(Who,Hit);
-    ResolveCore(Who,Heavy,Start,Aim,Hit);
+    const bool FixedRifle=Match->FreezeGame() || Match->Rules.Title==TEXT("SURGE");
+    if(FixedRifle){
+        const auto& Rifle=ArenaCatalog::View(Match,0,0);
+        ResolveCore(Who,Heavy,Start,Hit.bBlockingHit?Aim:Aim*(Rifle.BotRange/4000.),Hit,
+            Heavy?Rifle.Secondary:Rifle.Primary);
+    }else ResolveCore(Who,Heavy,Start,Aim,Hit);
 }
 
-void AArenaMode::ResolveCore(ACharacter* Source,bool Heavy,FVector Start,FVector Aim,const FHitResult& Hit,int32 Value,bool Announce,uint8 Origin,bool Burst,bool Draw)
+void AArenaMode::ResolveCore(ACharacter* Source,bool Heavy,FVector Start,FVector Aim,const FHitResult& Hit,int32 Value,bool Announce,uint8 Origin,bool Burst,bool Draw,bool AllowHeadshot)
 {
     if(!IsValid(Source) || !Match || Match->Winner>=0 || Match->bLobbyOpen || Match->Warmup>0) return;
+    // Use the weapon that produced the hit. The shooter may have switched
+    // slots while a disc was bouncing. Guides and players share this rule.
+    const bool Precision=AllowHeadshot && !Burst && !Match->BeamGame() && !Match->FreezeGame() &&
+        FArenaLagComp::IsHeadHit(Hit);
+    const int32 CircuitHead=Precision && Value>0 && ArenaCatalog::IsCircuit(Match)?
+        CircuitPlay::HeadDamage(Origin,Heavy):0;
+    const bool bArenaHead=Precision && ArenaCatalog::Profile(Match)==TEXT("arena");
+    auto ArenaCritical=[](int32 Body){return FMath::Min(150,FMath::RoundToInt(Body*1.5f));};
+    if(CircuitHead) Value=CircuitHead;
+    else if(bArenaHead && Value>0) Value=ArenaCritical(Value);
     auto* Who=Cast<AArenaRunner>(Source);
     if(!Who){
         const int32 Index=Guides.IndexOfByKey(Source);
@@ -479,7 +518,7 @@ void AArenaMode::ResolveCore(ACharacter* Source,bool Heavy,FVector Start,FVector
     const FVector From=Origin!=255?Start:Start+Who->GetControlRotation().RotateVector({45,17,-16});
     const FVector End=Hit.bBlockingHit?FVector(Hit.ImpactPoint):Start+Aim*4000;
     if(auto* Art=Draw?Match->FindComponentByClass<UArenaGearPool>():nullptr){
-        Art->PresentPulse(Who,From,End,Hit.bBlockingHit?FVector(Hit.ImpactNormal):FVector::ZeroVector,Heavy,Origin);
+        Art->PresentPulse(Who,From,End,Hit.bBlockingHit?FVector(Hit.ImpactNormal):FVector::ZeroVector,Heavy,Origin,false,&Hit);
     }
     if(Announce) Who->Feedback(Heavy?5:4);
     if(Match->Window && Hit.GetActor()==Match->Window){
@@ -491,18 +530,28 @@ void AArenaMode::ResolveCore(ACharacter* Source,bool Heavy,FVector Start,FVector
         // Resolve at contact, since the runner may have respawned since launch.
         // The same one-second timer covers every lobby playlist. Freeze
         // modes can also grant protection on thaw. Firing never extends it.
-        const bool Protected=(Origin!=255 || Match->bFromLobby) && Target->ProtectedNow();
+        const auto* RelayShooter=Cast<ARelayRunner>(Who);
+        const bool Protected=(Origin!=255 || Match->bFromLobby || RelayShooter) && Target->ProtectedNow();
         if(Target->Health>0 && !Protected){
-            const bool bHeadshot=Hit.BoneName==TEXT("head") && !Burst && !Match->BeamGame() && !Match->FreezeGame() &&
-                (ArenaCatalog::Profile(Match)==TEXT("arena") || ArenaCatalog::IsCircuit(Match));
+            // Kite resolves its charged damage in the conversion.
+            const bool bKite=RelayShooter && RelayShooter->RelayRole==Relay::Kite;
+            const bool bKiteHead=Precision && !Heavy && Value==Relay::KiteHeadDamage && bKite;
+            // Only a direct alternate rifle trace uses the class-contact path.
+            // Explicit projectile and splash damage cannot inherit penetration.
+            const bool bPierceArmor=bKite && Heavy && !Burst && !Value;
+            // Salt supplies the final damage after any penetration loss.
+            const bool bSaltHead=Precision && Value>0 && ArenaCatalog::Profile(Match)==TEXT("salt");
+            const bool bHeadshot=bArenaHead || CircuitHead>0 || bKiteHead || bSaltHead;
             Who->Feedback(bHeadshot?9:1);
             if(Heavy && !Value && Who!=Target && Who->Scorecard() && Target->Scorecard() &&
                 Who->Scorecard()->Team!=Target->Scorecard()->Team) AlternateContact(Who,Target);
             int32 AppliedDamage=Value>0?Value:PlayerContact(Who,Heavy);
-            if(bHeadshot){
-                AppliedDamage=FMath::Min(150,FMath::RoundToInt(AppliedDamage*1.5f));
-            }
-            HurtPlayer(Target,AppliedDamage,Who,&Hit,Heavy,Burst);
+            if(!Value && bArenaHead) AppliedDamage=ArenaCritical(AppliedDamage);
+            if(bHeadshot && Hit.BoneName.IsNone()){
+                FHitResult HeadContact=Hit;
+                HeadContact.BoneName=TEXT("head");
+                HurtPlayer(Target,AppliedDamage,Who,&HeadContact,Heavy,Burst);
+            }else HurtPlayer(Target,AppliedDamage,Who,&Hit,Heavy,Burst,bPierceArmor);
         }else if(Announce) Who->Feedback(8);
         return;
     }
@@ -531,7 +580,7 @@ void AArenaMode::ResolveCore(ACharacter* Source,bool Heavy,FVector Start,FVector
     const float Amount=FMath::Clamp(Match->Rules.Spray,1.f,3.f);
     if(GetNetMode()!=NM_DedicatedServer)
         Rig->PresentImpact(FArenaImpact{Hit.BoneName,Hit.ImpactPoint,Hit.ImpactNormal,Amount,Sequence*7919u,Sequence,false});
-    Who->Feedback(1);
+    Who->Feedback(bArenaHead || CircuitHead>0?9:1);
     if(Alive && Damage>0){
         S.Wounds.Life=uint16(S.Life);
         S.Wounds.Contact(nullptr,Hit,Damage,Heavy,Burst,float(Match->GetServerWorldTimeSeconds()),S.WoundProgress,S.HP>0);
@@ -633,7 +682,7 @@ void AArenaMode::SimulateBots(float Dt)
             Record(TEXT("gear.use"),nullptr,Core,AArenaState::BotId(i));
             const float Stock=ArenaCatalog::View(Match,Core,0).DelayMS*.001f;
             S.Next=FMath::Max(S.Next,bCircuit?Stock:ArenaIntervals::Period(Match->Rules.IntervalsMS,Core,false,Stock));
-            if((bCircuit || Core) && PlayCore(Guides[i],Core,false,Hand,V)){
+            if(PlayCore(Guides[i],Core,false,Hand,V)){
                 if(Match->Winner>=0) return;
                 continue;
             }

@@ -34,7 +34,8 @@ $versions=[ordered]@{
     Grip='Grip.csv'
     Armory='Armory.csv'
     Gore='Gore.csv'
-    Current='VFX.csv'
+    VFX='VFX.csv'
+    Current='Release131.csv'
 }
 $historical=@(foreach($version in $versions.Keys){if($PSBoundParameters[$version]){$version}})
 if($historical.Count -gt 1){throw 'Choose one historical art inventory'}
@@ -48,6 +49,8 @@ $families=[ordered]@{
     Armory='^Pickups/Armory/'
     Gore='^Effects/Gore/'
     VFX='^Effects/VFX/'
+    Roster='^(Rigs|Pickups)/Roster/'
+    Projectiles='^Projectiles/'
     Relay='^Pickups/Relay/'
     Circuit='^Pickups/Circuit/'
     EpicTemplate='^Characters/Mannequins/'

@@ -263,7 +263,13 @@ float UArenaGear::Delay(const AArenaRunner* Hero,bool Heavy)
     const float HasteScale=(Hero && Hero->HasteTime>0.f)?0.74f:1.f;
     if(ArenaCatalog::IsCircuit(State)) return CircuitPlay::Rule(Slot,Heavy).DelayMS*.001f*HasteScale;
     const auto& Active=ArenaCatalog::View(State,Slot,ArenaCatalog::Kit(Hero));
-    const float Stock=Heavy && (!Slot || Active.Priority==0)?.67f:Active.DelayMS*.001f;
+    const float Primary=Active.DelayMS*.001f;
+    // The fixed rail variants use their primary interval even though the
+    // server routes the shot through its heavy damage channel.
+    if(State && State->BeamGame()) return Primary*HasteScale;
+    // Do not let the shared alternate delay speed up slow Relay launchers.
+    const float Alternate=Heavy && ArenaCatalog::Profile(State)==TEXT("relay")?FMath::Max(.67f,Primary):.67f;
+    const float Stock=Heavy && (!Slot || Active.Priority==0)?Alternate:Primary;
     const float Base=State && !State->Rules.IntervalsMS.IsEmpty() && ArenaCatalog::Profile(State)==TEXT("arena")?
         ArenaIntervals::Period(State->Rules.IntervalsMS,Slot,Heavy,Stock):Stock;
     return Base*HasteScale;

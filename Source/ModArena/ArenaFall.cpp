@@ -412,6 +412,9 @@ void Settle(AImpactRig* Rig)
     }
     if(auto* Body=Rig->Body.Get()){
         Body->SetComponentTickEnabled(false);
+        // Clearing individual bodies leaves the component's simulation flag
+        // set. Disable both before removing collision from a settled ragdoll.
+        Body->SetSimulatePhysics(false);
         Body->SetAllBodiesSimulatePhysics(false);
         Body->SetCollisionEnabled(ECollisionEnabled::NoCollision);
     }

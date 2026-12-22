@@ -34,6 +34,11 @@ private:
     int32 PhaseId=0,TeamId=INDEX_NONE,Bounces=0;
     float Fuse=0,Leftover=0;
     bool bPreview=false,bShown=false;
+#if !UE_BUILD_SHIPPING
+    bool bReportedBurst=false;
+    bool bReportedSmoke=false;
+    virtual void EndPlay(const EEndPlayReason::Type Reason) override;
+#endif
     static ASaltGrenade* Launch(UWorld* World,FVector Start,FVector Direction,uint8 Kind,ASaltRunner* Source);
     void AdvanceFlight(float Dt);
     void ApplyPayload();

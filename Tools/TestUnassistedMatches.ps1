@@ -38,7 +38,15 @@ Write-Output "Unassisted matches $folder"
 Write-Output "Module SHA-256 $sha"
 # Both the direct URL and the keyboard journey use the same per-game checks.
 function Read-MatchResult([string]$text,[System.IO.FileInfo]$stream){
-    $dressed=if($team){
+    # These fixed-weapon variants now use the Cryo roster rig. The legacy
+    # Rook fallback must not count as a successful variant model check.
+    $dressed=if($mode -in 'SURGE','INSTAGIB','FREEZE','INSTAFREEZE'){
+        $rig='ROSTER dressed SK_Variant_Cryo style=\d+ team='
+        if($team){
+            [regex]::Matches($text,$rig+'[01] bones=[1-9]\d*').Count -ge 3 -and
+            $text -cmatch ($rig+'0 bones=[1-9]\d*') -and $text -cmatch ($rig+'1 bones=[1-9]\d*')
+        }else{$text -cmatch ($rig+'-1 bones=[1-9]\d*')}
+    }elseif($team){
         [regex]::Matches($text,'ROOK dressed SK_Rook style=\d+ team=[01] bones=\d+ slots=\d+').Count -ge 3 -and
         $text.Contains('team=0 bones=') -and $text.Contains('team=1 bones=')
     }else{$text.Contains('ROOK dressed SK_Rook')}
@@ -149,6 +157,7 @@ foreach($mode in ($Modes.ToUpperInvariant()|Select-Object -Unique)){
             $text=Get-Content -LiteralPath $log -Raw
             if($text -match 'PLAYLIST failed [^\r\n]+'){throw $Matches[0]}
             if($text -match 'LogTemp: Error:|Fatal error|Ensure condition failed|MOD rejected'){throw 'Runtime error'}
+            if($text -match 'Invalid Simulate Options: Body \(ImpactRig_'){throw 'Ragdoll still simulating with collision disabled'}
             if($PulseProof){
                 $shots=[regex]::Matches($text,'PULSE_SEND style=0 alt=1 distance=[\d.]+ contact=\d dedicated=0')
                 $arrivals=[regex]::Matches($text,'PULSE_RECV action=lance type=beam style=0 alt=1')

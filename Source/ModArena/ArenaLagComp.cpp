@@ -1,6 +1,7 @@
 #include "ArenaLagComp.h"
 #include "Core/ArenaLog.h"
 #include "Core/ArenaRunner.h"
+#include "Components/CapsuleComponent.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "PhysicsEngine/PhysicsAsset.h"
 #include "Engine/World.h"
@@ -102,6 +103,19 @@ double FArenaLagComp::RewindSeconds(const AArenaRunner* Shooter)
     return FMath::Clamp(0.5 * PingMs * 0.001, 0.0, MaxRewindSeconds);
 }
 
+bool FArenaLagComp::IsHeadHit(const FHitResult& Hit)
+{
+    if (!Hit.BoneName.IsNone()) return Hit.BoneName == TEXT("head");
+    const AArenaRunner* Target = Cast<AArenaRunner>(Hit.GetActor());
+    if (!Target || !Hit.bBlockingHit || Hit.bStartPenetrating) return false;
+    const UCapsuleComponent* Capsule = Target->GetCapsuleComponent();
+    if (!Capsule || Hit.GetComponent() != Capsule) return false;
+    // Runner eyes are 66 cm above center on an 88 cm half-height capsule.
+    // Fall back only on unresolved capsule contacts at or above eye level.
+    const double Height = FVector::DotProduct(FVector(Hit.ImpactPoint) - Capsule->GetComponentLocation(), Capsule->GetUpVector());
+    return Height >= Capsule->GetScaledCapsuleHalfHeight() * (66.0 / 88.0);
+}
+
 void FArenaLagComp::RefineRunnerHit(const FVector& Start, const FVector& End, const ACharacter* Source, FHitResult& Hit)
 {
     if (!Hit.bBlockingHit) return;
@@ -162,7 +176,6 @@ FArenaLagComp::FScope::~FScope()
 #if WITH_DEV_AUTOMATION_TESTS
 #include "Misc/AutomationTest.h"
 #include "Components/BoxComponent.h"
-#include "Components/CapsuleComponent.h"
 #include "Misc/ScopeExit.h"
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FArenaLagCompTest, "ModArena.Net.LagComp",
     EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext | EAutomationTestFlags::EngineFilter)
@@ -248,6 +261,15 @@ bool FArenaLagCompTest::RunTest(const FString&)
         FHitResult RewoundHit;
         World->LineTraceSingleByChannel(RewoundHit, Start, End, ECC_Visibility, Query);
         TestTrue(TEXT("100ms RTT rewound hitscan connects on moving target"), RewoundHit.bBlockingHit && RewoundHit.GetActor() == Target);
+        TestFalse(TEXT("Center capsule contact stays a body hit"), FArenaLagComp::IsHeadHit(RewoundHit));
+        FHitResult HighHit;
+        const FVector Above(0., 0., 70.);
+        World->LineTraceSingleByChannel(HighHit, Start + Above, End + Above, ECC_Visibility, Query);
+        TestTrue(TEXT("Upper capsule fallback uses rewound pose"), HighHit.GetActor() == Target && FArenaLagComp::IsHeadHit(HighHit));
+        HighHit.BoneName = TEXT("upperarm_l");
+        TestFalse(TEXT("Actual limb bone overrides capsule fallback"), FArenaLagComp::IsHeadHit(HighHit));
+        RewoundHit.BoneName = TEXT("head");
+        TestTrue(TEXT("Actual head bone overrides capsule fallback"), FArenaLagComp::IsHeadHit(RewoundHit));
     }
     TestTrue(TEXT("target pose restored cleanly after rewind scope"), Target->GetActorLocation().Equals(LiveLoc, 0.1));
 
@@ -275,6 +297,7 @@ bool FArenaLagCompTest::RunTest(const FString&)
         FHitResult WallHit;
         World->LineTraceSingleByChannel(WallHit, Start, End, ECC_Visibility, Query);
         TestTrue(TEXT("world wall always blocks rewound hitscan shot"), WallHit.bBlockingHit && WallHit.GetActor() == Wall);
+        TestFalse(TEXT("Wall cannot be a capsule head contact"), FArenaLagComp::IsHeadHit(WallHit));
     }
 
     return !HasAnyErrors();

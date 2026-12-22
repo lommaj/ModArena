@@ -91,6 +91,12 @@ function Confirm-RelayRoles {
         }elseif($role -eq 'server' -or $red -ne [int]$fields[2].Value -or $blue -ne [int]$fields[3].Value){
             throw "Participant IDs differ on $name"
         }
+        if($role -eq 'server'){
+            $sides=@([regex]::Matches($log,'RELAY_ROLES Kite server accepted side=([01]) released=1') | ForEach-Object { $_.Groups[1].Value })
+            if(($sides -join ',') -ne '1,0'){throw 'Both Kite shots must be accepted and released on the server'}
+        }elseif([regex]::Matches($log,"RELAY_ROLES Kite peer=$role tap=cancelled hold=\d+\.\d+").Count -ne 1){
+            throw "Missing or repeated Kite charge check on $name"
+        }
         $observed=@(foreach($m in [regex]::Matches($log,"RELAY_ROLES step=(\w+) peer=$role red=(\w+) blue=(\w+) denied=(\d+)")){
             $m.Result('$1/$2/$3/$4')
         })
@@ -129,7 +135,7 @@ function Confirm-RelayRoles {
     if((Get-FileHash -LiteralPath "$project\Binaries\Win64\UnrealEditor-ModArena.dll").Hash -ne $hash){throw 'Editor changed during proof'}
     [ordered]@{sha256=$hash;map=$Map;session=$streams[0].BaseName;port=$Port;red=$red;blue=$blue
         peers=$checks;changes=$changes;flags=$flags} | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath "$run\Report.json"
-    "PASS $Map. Both clients verified 14 stages, all six roles, private and public models, four refusals and recovery."
+    "PASS $Map. Both clients verified 14 stages, all six roles, private and public models, Kite tap and hold, four refusals and recovery."
 }
 
 function Invoke-RelayRoles([string]$Map,[int]$Port){

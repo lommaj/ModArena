@@ -5,6 +5,9 @@
 #include "RelayMenu.h"
 #include "../Fortress.h"
 #include "../ArenaCatalog.h"
+#include "../ArenaGear.h"
+#include "../ArenaLagComp.h"
+#include "../ArenaCadence.h"
 #include "Engine/World.h"
 #include "GameFramework/PlayerController.h"
 #include "Net/UnrealNetwork.h"
@@ -34,20 +37,81 @@ ARelayMode::ARelayMode()
     HUDClass=ARelayHUD::StaticClass();
 }
 
+namespace Relay
+{
+FVector RotaryAim(FVector Aim,uint8 Step)
+{
+    // A centered first round followed by a small deterministic rotary pattern.
+    if(!Step) return Aim;
+    const double Phase=(Step-1)*UE_TWO_PI/8.;
+    const FVector Side=Aim.Rotation().RotateVector(FVector::RightVector);
+    const FVector Up=FVector::CrossProduct(Aim,Side);
+    return (Aim+.008*(Side*FMath::Cos(Phase)+Up*FMath::Sin(Phase))).GetSafeNormal();
+}
+}
+
 bool ARelayMode::PlayConversionAction(AArenaRunner* Player,bool Alternate,FVector Start,FVector Aim)
 {
-    const auto* RelayPlayer=Cast<ARelayRunner>(Player);
+    auto* RelayPlayer=Cast<ARelayRunner>(Player);
     if(!RelayPlayer) return false;
-    // Authentic Q3F / TFC class projectiles:
-    //  Courier (0) -> Scout Nailgun physical nails
-    //  Warden  (1) -> Demoman arcing bouncing pipebombs
-    //  Mender  (2) -> Medic Super-Nailgun glowing needles
-    //  Anchor  (3) -> Soldier straight-flying explosive rockets
-    //  Kite    (4) & Weaver (5) -> fall through to crisp laser sniper & rotary assault hitscan!
-    if(RelayPlayer->RelayRole<=Relay::Anchor){
-        return LaunchRelayProjectile(Player,RelayPlayer->RelayRole,Alternate,Start,Aim);
+    const uint8 RoleId=RelayPlayer->RelayRole;
+    if(RoleId<=Relay::Anchor) return LaunchRelayProjectile(Player,RoleId,Alternate,Start,Aim);
+    if(RoleId!=Relay::Kite && RoleId!=Relay::Weaver) return false;
+    if(auto* Pool=Match->FindComponentByClass<UArenaGearPool>(); Pool && Player->Scorecard())
+        Pool->PresentAction(Start,Player->Scorecard()->GetPlayerId(),RoleId,Alternate);
+    if(RoleId==Relay::Weaver && !Alternate){
+        Aim=Relay::RotaryAim(Aim,RelayPlayer->RotaryStep);
+        RelayPlayer->RotaryStep=RelayPlayer->RotaryStep%8+1;
     }
+    const auto& Row=ArenaCatalog::View(Match,0,RoleId);
+    FHitResult Hit;
+    if(TraceArenaPulse(Start,Start+Aim*Row.BotRange,Player,Hit)) BreakWindow();
+    const bool Head=RoleId==Relay::Kite && !Alternate && FArenaLagComp::IsHeadHit(Hit);
+    // Alternate hits take the ordinary class counter path in ResolveCore.
+    ResolveCore(Player,Alternate,Start,Aim,Hit,Alternate?0:Head?Relay::KiteHeadDamage:Row.Primary);
+    return true;
+}
+
+bool ARelayRunner::SampleKiteCharge(bool Held)
+{
+    bSawKiteInput=true;
+    const double Now=GetWorld()->GetTimeSeconds();
+    if(Held!=LocalKiteCharge.Active()){
+        LocalKiteCharge.Set(Held,Now);
+        ServerSetKiteCharge(Held);
+    }
+    return !Held || LocalKiteCharge.Ready(Now,UArenaGear::Delay(this,false));
+}
+
+void ARelayRunner::ServerSetKiteCharge_Implementation(bool Held)
+{
+    const auto* State=GetWorld()->GetGameState<AArenaState>();
+    const bool Valid=Held && RelayRole==Relay::Kite && Health>0 && !Frozen && State &&
+        !State->bLobbyOpen && State->Winner<0 && State->Warmup<=0;
+    ServerKiteCharge.Set(Valid,GetWorld()->GetTimeSeconds());
+    if(!Valid) bKitePending=false;
+}
+
+bool ARelayRunner::AcceptKiteShot(float Now,bool Alternate)
+{
+    bKitePending=false;
+    if(Alternate){
+        ServerKiteCharge.Set(false,Now);
+        return true;
+    }
+    if(CanFireKite(Now)) return true;
+    // The charge RPC and the first shot can experience different delays.
+    // Buffer at most one early request, never fire on a charge RPC alone.
+    bKitePending=ServerKiteCharge.Active();
     return false;
+}
+
+bool ARelayRunner::CanFireKite(float Now) const
+{
+    // Bots submit individual firing decisions, never a held input stream.
+    // Their rate is still limited by ServerPulse's normal deadline.
+    if(Scorecard() && Scorecard()->IsABot()) return true;
+    return ServerKiteCharge.Ready(Now+ArenaCadence::ServerTolerance,UArenaGear::Delay(this,false));
 }
 
 void ARelayMode::ConfigureMatch()
@@ -111,7 +175,14 @@ void ARelayRunner::SelectRole_Implementation(uint8 Choice)
 void ARelayRunner::Tick(float Dt)
 {
     const bool WasChoosing=bRoleMenu;
+    bSawKiteInput=false;
     Super::Tick(Dt);
+    // Menus, death and travel can bypass the normal input sampling path.
+    if(!bSawKiteInput && LocalKiteCharge.Active()) SampleKiteCharge(false);
+    if(HasAuthority() && bKitePending && CanFireKite(GetWorld()->GetTimeSeconds())){
+        bKitePending=false;
+        if(RelayRole==Relay::Kite && !Frozen && GetController()) ServerPulse(false);
+    }
     RelayInsignia::Update(*this);
     auto* PC=Cast<APlayerController>(GetController());
     const auto* State=GetWorld()->GetGameState<AArenaState>();
@@ -217,8 +288,8 @@ bool ARelayMode::CheckTeamRules(AArenaRunner* A,AArenaRunner* B)
     const float Original=C->ReadyAt;
     AlternateContact(W,C);
     AlternateContact(C,W);
-    if(C->HasteUntil!=0 || C->ReadyAt!=Original-2.f || PlayerContact(W,true)!=67 ||
-       PlayerContact(C,true)!=52 || PlayerContact(W,false)!=43 || PlayerContact(C,false)!=23) return false;
+    if(C->HasteUntil!=0 || C->ReadyAt!=Original-2.f || PlayerContact(W,true)!=95 ||
+       PlayerContact(C,true)!=30 || PlayerContact(W,false)!=85 || PlayerContact(C,false)!=18) return false;
     // Recast with an enemy inside the radius. The first barrier has expired.
     W->BarrierUntil=Match->Elapsed;
     W->ReadyAt=0;
@@ -259,6 +330,48 @@ bool ARelayMode::CheckTeamRules(AArenaRunner* A,AArenaRunner* B)
 #include "Fortress.h"
 #include "ArenaCatalog.h"
 #include "Misc/AutomationTest.h"
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+    FRelayWeaponsTest,
+    "ModArena.Fortress.Weapons",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter)
+
+bool FRelayWeaponsTest::RunTest(const FString&)
+{
+    const auto Items=ArenaCatalog::Rows(TEXT("relay"));
+    if(!TestEqual(TEXT("class count"),Items.Num(),int32(Relay::Count))) return false;
+    constexpr int32 Primary[]={18,85,22,95,62,16};
+    constexpr int32 Delay[]={95,680,115,780,480,75};
+    constexpr int32 Splash[]={0,80,0,85,0,0};
+    for(uint8 Role=0;Role<Relay::Count;++Role){
+        const auto& Item=Items[Role];
+        TestEqual(FString::Printf(TEXT("%s primary"),Item.Label),int32(Item.Primary),Primary[Role]);
+        TestEqual(FString::Printf(TEXT("%s cadence"),Item.Label),int32(Item.DelayMS),Delay[Role]);
+        TestEqual(FString::Printf(TEXT("%s splash"),Item.Label),Relay::SplashDamage(Role),Splash[Role]);
+    }
+    TestEqual(TEXT("Kite range"),int32(Items[Relay::Kite].BotRange),8000);
+    TestEqual(TEXT("Weaver range"),int32(Items[Relay::Weaver].BotRange),4500);
+    Relay::FKiteCharge Charge;
+    Charge.Set(true,0.);
+    Charge.Set(true,.3);
+    TestFalse(TEXT("tap never fires early"),Charge.Ready(.479,.48f));
+    TestTrue(TEXT("holding reaches the charged shot"),Charge.Ready(.48,.48f));
+    Charge.Set(false,.5);
+    TestFalse(TEXT("release cancels charge"),Charge.Ready(4.,.48f));
+    Charge.Set(true,4.);
+    TestFalse(TEXT("fresh press has no banked charge"),Charge.Ready(4.1,.48f));
+    for(const FVector Aim:{FVector::ForwardVector,FVector::UpVector}){
+        FVector Total=FVector::ZeroVector;
+        for(uint8 Step=1;Step<=8;++Step){
+            const FVector Round=Relay::RotaryAim(Aim,Step);
+            const double Offset=(Round-Aim).Size();
+            TestTrue(TEXT("slight rotary spread"),Offset>.0079 && Offset<.0081);
+            Total+=Round;
+        }
+        TestTrue(TEXT("rotary cycle centered"),Total.GetSafeNormal().Equals(Aim,1.e-6));
+    }
+    return true;
+}
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(
     FArenaFortressRoutesAndClassesTest,

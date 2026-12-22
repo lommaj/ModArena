@@ -198,6 +198,10 @@ void ARelayMode::ResetModeEffects(AArenaRunner* Player,bool Spawning)
     if(auto* P=Cast<ARelayRunner>(Player)){
         P->HasteUntil=P->BarrierUntil=0;
         P->Barrier=0;
+        P->ServerKiteCharge.Set(false,0.);
+        P->LocalKiteCharge.Set(false,0.);
+        P->bKitePending=false;
+        P->RotaryStep=0;
         // Respawning or changing class must not bypass the shared cooldown.
         if(Spawning && P->Scorecard()) Record(TEXT("relay.role"),P,P->RelayRole);
         P->ForceNetUpdate();

@@ -100,6 +100,11 @@ ASaltGrenade* ASaltGrenade::Launch(UWorld* World,FVector Start,FVector Direction
     Obj->Fuse=Kind==SaltThrows::Flash ? 1.15f : 1.45f;
     Obj->Thrower=Source;
     Obj->bPreview=!Source;
+#if !UE_BUILD_SHIPPING
+    if(Source && FParse::Param(FCommandLine::Get(),TEXT("SaltThrowProof"))){
+        UE_LOG(LogTemp,Display,TEXT("SALT throw kind=%d time=%.5f"),int32(Kind),World->GetGameState<AArenaState>()->GetServerWorldTimeSeconds());
+    }
+#endif
     if(Source)
     {
         Obj->TeamId=Source->Scorecard()->Team;
@@ -175,7 +180,13 @@ void ASaltGrenade::ApplyPayload()
            Target->Scorecard()->Team==TeamId || !Target->bPlayedRound) continue;
         const FVector Point=Payload==SaltThrows::Flash ? Target->Eyes->GetComponentLocation() : Target->GetActorLocation();
         const double Range=FVector::Distance(At,Point);
-        if(Range>1150. || GetWorld()->LineTraceTestByChannel(At,Point,ECC_Visibility,Query)) continue;
+        if(Range>1150.) continue;
+        const bool Blocked=GetWorld()->LineTraceTestByChannel(At,Point,ECC_Visibility,Query);
+#if !UE_BUILD_SHIPPING
+        if(FParse::Param(FCommandLine::Get(),TEXT("SaltThrowProof")))
+            UE_LOG(LogTemp,Display,TEXT("SALT visibility kind=%d blocked=%d range=%.2f"),int32(Payload),int32(Blocked),Range);
+#endif
+        if(Blocked) continue;
         if(Payload==SaltThrows::HE)
         {
             if(int32 Amount=SaltThrows::Damage(Range))
@@ -218,8 +229,34 @@ void ASaltGrenade::Tick(float Dt)
             }
         }
     }
+#if !UE_BUILD_SHIPPING
+    if(BurstAt>=0 && !bReportedBurst && FParse::Param(FCommandLine::Get(),TEXT("SaltThrowProof"))){
+        bReportedBurst=true;
+        const FVector Point=GetActorLocation();
+        UE_LOG(LogTemp,Display,TEXT("SALT burst kind=%d time=%.5f age=%.5f point=%.2f,%.2f,%.2f"),
+            int32(Payload),BurstAt,State->GetServerWorldTimeSeconds()-BurstAt,Point.X,Point.Y,Point.Z);
+        if(HasAuthority()) UE_LOG(LogTemp,Display,TEXT("SALT contacts kind=%d bounces=%d"),int32(Payload),Bounces);
+    }
+    if(bReportedBurst && Payload==SaltThrows::Smoke && !bReportedSmoke && State->GetServerWorldTimeSeconds()-BurstAt>=.6){
+        const FVector At=GetActorLocation()+FVector(0,0,90);
+        bReportedSmoke=true;
+        UE_LOG(LogTemp,Display,TEXT("SALT haze time=%.5f obscures=%d"),BurstAt,
+            int32(Obscures(GetWorld(),At-FVector(300,0,0),At+FVector(300,0,0))));
+    }
+#endif
     if(GetNetMode()!=NM_DedicatedServer && FApp::CanEverRender() && !GUsingNullRHI) Present(State,Dt);
 }
+
+#if !UE_BUILD_SHIPPING
+void ASaltGrenade::EndPlay(const EEndPlayReason::Type Reason)
+{
+    if(bReportedBurst && Payload==SaltThrows::Smoke){
+        if(const auto* State=GetWorld()->GetGameState<AArenaState>())
+            UE_LOG(LogTemp,Display,TEXT("SALT smoke clear time=%.5f age=%.5f"),BurstAt,State->GetServerWorldTimeSeconds()-BurstAt);
+    }
+    Super::EndPlay(Reason);
+}
+#endif
 
 void ASaltGrenade::Present(AArenaState* State,float Dt)
 {

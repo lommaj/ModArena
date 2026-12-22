@@ -1,5 +1,8 @@
 #include "Core/ArenaRunner.h"
 #include "ArenaMode.h"
+#if WITH_EDITOR
+namespace ArenaIceCaptureProof { void Observe(AArenaRunner& Local,AArenaState& S); }
+#endif
 #include "ArenaAnnouncer.h"
 #include "ArenaLanDiscovery.h"
 #include "ArenaGear.h"
@@ -8,6 +11,7 @@
 #include "ArenaCatalog.h"
 #include "ArenaSlotArt.h"
 #include "Conversion/CircuitPlay.h"
+#include "Conversion/RelayMode.h"
 #include "Conversion/SaltBallistics.h"
 #include "Conversion/SaltRun.h"
 #include "ArenaOpponent.h"
@@ -376,6 +380,8 @@ void AArenaRunner::ServerPulse_Implementation(bool Heavy)
         const auto Use=ArenaAim::Mode(MatchState);
         if(Use!=ArenaAim::EMode::Alternate && !(Use==ArenaAim::EMode::Sights && ArenaAim::HasUtility(this))) return;
     }
+    if(auto* RelayPawn=Cast<ARelayRunner>(this); RelayPawn && RelayPawn->RelayRole==Relay::Kite &&
+       !RelayPawn->AcceptKiteShot(Now,Heavy)) return;
     if(auto* Salt=Cast<ASaltRunner>(this)){
         if(Salt->ThrowingGrenade() || (Heavy && Salt->Ammo.Reloading())) return;
         if(!Heavy && !Salt->TrySpendAmmo()) return;
@@ -727,6 +733,10 @@ void AArenaRunner::Tick(float Dt)
             return;
         }
 #if WITH_EDITOR
+        if(State->Playlist==TEXT("INSTAFREEZECTF") && State->Notice!=TEXT("test-complete")){
+            ArenaIceCaptureProof::Observe(*this,*State);
+            return;
+        }
         if(State->Notice=="pulse-ready" && FParse::Param(FCommandLine::Get(),TEXT("PulseProof"))){
             if(!bProofAck && State->PlayerArray.Num()==3 && State->Winner<0){bProofAck=true; ServerProofAck();}
             return;
@@ -988,9 +998,13 @@ void AArenaRunner::Tick(float Dt)
     const bool Tactical=Use==ArenaAim::EMode::Sights;
     const bool Live=!Tactical || State->Flow.Phase=="Live";
     const bool Right=Input.bSecondaryHeld;
+    // Needle still sends the alternate firing command. Only its local lens
+    // uses the same hold-to-zoom camera as the base arena.
+    const auto* CircuitGear=bCircuit?FindComponentByClass<UArenaGear>():nullptr;
+    const bool NeedleZoom=CircuitGear && CircuitGear->DisplaySlot()==CircuitPlay::Needle;
     const float NormalFov=PlayerFov>0?PlayerFov:R.Fov;
     AcceptedLook=Live && PC->GetViewTarget()==this && !PC->bShowMouseCursor;
-    const float CurrentFov=AcceptedLook?WeaponFocus.Step(Use,Tactical?ArenaCatalog::Kit(this):0,
+    const float CurrentFov=AcceptedLook?WeaponFocus.Step(NeedleZoom?ArenaAim::EMode::Zoom:Use,Tactical?ArenaCatalog::Kit(this):0,
         Right,Input.bSecondaryPressed,Dt,NormalFov,bStableView):NormalFov;
     Eyes->SetFieldOfView(CurrentFov);
     const float AimScale=LookScale*ArenaAim::FFocus::MouseRatio(CurrentFov,NormalFov);
@@ -1066,6 +1080,10 @@ void AArenaRunner::Tick(float Dt)
     if(Salt && (Salt->Ammo.Kit!=Salt->Kit || (Utility ? Salt->Ammo.Reloading() : !Salt->Ammo.CanFire()))) return;
     const bool Secondary=(Use==ArenaAim::EMode::Alternate && Right) || Utility;
     bool Heavy=Secondary || State->BeamGame();
+    if(auto* RelayPawn=Cast<ARelayRunner>(this); RelayPawn && RelayPawn->RelayRole==Relay::Kite){
+        const bool Charged=RelayPawn->SampleKiteCharge(Input.bPrimaryHeld && !Heavy && State->Warmup<=0);
+        if(!Charged || State->Warmup>0) return;
+    }
     if(!Secondary && !Input.bPrimaryHeld) return;
     auto* Gear=FindComponentByClass<UArenaGear>();
     if(bCircuit && Secondary && Gear){
@@ -1077,6 +1095,7 @@ void AArenaRunner::Tick(float Dt)
         }
     }
     const bool SameHold=Gear && Gear->SampleHold(Heavy);
+    if(CircuitGear && CircuitGear->DisplaySlot()==CircuitPlay::Duet && !Heavy && SameHold) return;
     const auto& Handling=SaltBallistics::Profile(Tactical?ArenaCatalog::Kit(this):0);
     if(Tactical && !Secondary && Handling.SinglePress && SameHold) return;
     if(NextPulse<=0){
