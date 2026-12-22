@@ -2,6 +2,7 @@
 
 #if WITH_EDITOR
 #include "ArenaMode.h"
+#include "ArenaOpponent.h"
 #include "ArenaCatalog.h"
 #include "GoreLab.h"
 #include "Engine/SkeletalMesh.h"
@@ -84,6 +85,8 @@ struct FArenaGearProbe
     uint32 Life=0;
     FKey Held;
     TWeakObjectPtr<AImpactRig> SeenFall;
+    TWeakObjectPtr<USkeletalMesh> LiveMesh;
+    FString LiveRoster;
     bool Staged=false;
     int32 FilmFrames[3]={};
     FString PendingFrame;
@@ -359,7 +362,11 @@ void UArenaGearPool::CheckGear(AArenaState* State,float Dt)
                 A->LastAccepted=State->GetWorld()->GetTimeSeconds()+5;
             }
             State->Notice.Reset();
-            Mode->HurtPlayer(A,100,Circuit?B:nullptr);
+            // The pickup route may grant armor or overheal. Exercise an
+            // actual lethal hit without bypassing absorption or death handling.
+            UE_LOG(LogTemp,Display,TEXT("GEAR lethal fixture health=%d armor=%d"),A->Health,int(First.Armor));
+            Mode->HurtPlayer(A,A->Health+First.Armor,Circuit?B:nullptr);
+            if(A->Health>0) return Fail(TEXT("lethal fixture survived"));
             if(A->GetCapsuleComponent()->IsCollisionEnabled()) return Fail(TEXT("dedicated body blocks after death"));
             if(A->FallRig || A->FallExpires<=0) return Fail(TEXT("dedicated fall marker"));
             if(A->Health || First.Owned!=1 || First.Selected || First.Life==Probe->Life){
@@ -412,15 +419,35 @@ void UArenaGearPool::CheckGear(AArenaState* State,float Dt)
            !IsValid(Pawn->FallRig) || !Pawn->FallRig->Fallen) return false;
         auto* Rig=Pawn->FallRig.Get();
         auto* Body=Rig->Body.Get();
-        if(!Body || !Body->GetSkeletalMeshAsset() || Body->GetSkeletalMeshAsset()->GetFName()!=TEXT("SK_RookSleeves") ||
-           !Body->IsSimulatingPhysics() || Body->GetCollisionResponseToChannel(ECC_Pawn)!=ECR_Ignore ||
+        auto* Fallen=Body?Body->GetSkeletalMeshAsset():nullptr;
+        if(!Fallen || Probe->LiveRoster!=Fallen->GetOutermost()->GetName() ||
+           Fallen!=Probe->LiveMesh.Get()){
+            Fail(TEXT("fallen body differs from live roster"));
+            return false;
+        }
+        if(!Body->IsSimulatingPhysics() || Body->GetCollisionResponseToChannel(ECC_Pawn)!=ECR_Ignore ||
            Body->GetCollisionResponseToChannel(ECC_Visibility)!=ECR_Ignore ||
            Rig->SoftPieces.Num()!=14 || Rig->Removed.Num()!=3 || Rig->Flying.Num()!=20) return false;
+        int32 Branches=0;
+        for(const auto& Motion:Rig->Flying){
+            if(const auto* Part=Cast<ULabFragment>(Motion.Part.Get())){
+                if(!Part->IsRegistered() || Part->GetSkinnedAsset()!=Fallen){
+                    Fail(TEXT("detached branch differs from fallen roster"));
+                    return false;
+                }
+                ++Branches;
+            }
+        }
+        if(Branches!=Rig->Removed.Num()){
+            Fail(TEXT("missing detached roster branches"));
+            return false;
+        }
         Pawn->UpdateFall(State);
         if(Pawn->FallRig!=Rig) return false;
         if(!Probe->SeenFall.IsValid()){
             Probe->SeenFall=Rig;
-            UE_LOG(LogTemp,Display,TEXT("GEAR fall rig=SK_RookSleeves reduced=%d soft=%d detached=%d"),int32(Reduced),Rig->SoftPieces.Num(),Rig->Removed.Num());
+            UE_LOG(LogTemp,Display,TEXT("GEAR fall rig=%s reduced=%d soft=%d detached=%d branches=%d"),
+                *Fallen->GetOutermost()->GetName(),int32(Reduced),Rig->SoftPieces.Num(),Rig->Removed.Num(),Branches);
         }
         return Probe->SeenFall.Get()==Rig;
     };
@@ -441,9 +468,28 @@ void UArenaGearPool::CheckGear(AArenaState* State,float Dt)
     }
     auto* Peer=Probe->Peer.Get();
     if(!Peer) return;
-    auto Wears=[Catalog](UArenaGear* Gear,int32 Index){
-        return Gear->Equipped==Index && Gear->Worn==uint8(Catalog[Index].Form) &&
-            ArenaGearProbe::CheckHand(Cast<AArenaRunner>(Gear->GetOwner()),Gear->Attachment.Get(),Index,Catalog);
+    auto Wears=[&](UArenaGear* Gear,int32 Index){
+        auto* Pawn=Cast<AArenaRunner>(Gear->GetOwner());
+        if(Gear->Equipped!=Index || Gear->Worn!=uint8(Catalog[Index].Form) ||
+           !ArenaGearProbe::CheckHand(Pawn,Gear->Attachment.Get(),Index,Catalog)) return false;
+        // Capture each client's actual mesh while the owner is still alive,
+        // before acknowledging the final weapon and allowing the lethal hit.
+        if(Index==ArenaGearProbe::Count-1 && Probe->LiveRoster.IsEmpty()){
+            const auto* Card=Pawn->Scorecard();
+            if(!Card || Pawn->Health<=0) return false;
+            const int32 Style=Card->RookStyle>=0?Card->RookStyle:Card->GetPlayerId();
+            const auto* Expected=ArenaOpponent::RosterPath(State,Style,Card->Team);
+            if(!Expected) return false;
+            auto* Live=Pawn->GetMesh()->GetSkeletalMeshAsset();
+            if(!Live || Live->GetOutermost()->GetName()!=Expected){
+                Fail(TEXT("live pawn missing expected roster"));
+                return false;
+            }
+            Probe->LiveMesh=Live;
+            Probe->LiveRoster=Live->GetOutermost()->GetName();
+            UE_LOG(LogTemp,Display,TEXT("GEAR live rig=%s source=mesh"),*Probe->LiveRoster);
+        }
+        return true;
     };
     if(Peer->Inventory.Owned!=1 || Peer->Inventory.Life || Peer->Inventory.Ack ||
        Peer->Inventory.Selected || Peer->Inventory.Previous || Peer->Inventory.Armor){

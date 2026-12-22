@@ -460,7 +460,7 @@ void AArenaMode::Pulse(AArenaRunner* Who,bool Heavy)
     ResolveCore(Who,Heavy,Start,Aim,Hit);
 }
 
-void AArenaMode::ResolveCore(ACharacter* Source,bool Heavy,FVector Start,FVector Aim,const FHitResult& Hit,int32 Value,bool Announce,uint8 Origin,bool Burst)
+void AArenaMode::ResolveCore(ACharacter* Source,bool Heavy,FVector Start,FVector Aim,const FHitResult& Hit,int32 Value,bool Announce,uint8 Origin,bool Burst,bool Draw)
 {
     if(!IsValid(Source) || !Match || Match->Winner>=0 || Match->bLobbyOpen || Match->Warmup>0) return;
     auto* Who=Cast<AArenaRunner>(Source);
@@ -468,7 +468,7 @@ void AArenaMode::ResolveCore(ACharacter* Source,bool Heavy,FVector Start,FVector
         const int32 Index=Guides.IndexOfByKey(Source);
         if(!Stats.IsValidIndex(Index) || Stats[Index].HP<=0) return;
         const FVector Finish=Hit.bBlockingHit?FVector(Hit.ImpactPoint):Start+Aim*4000;
-        if(auto* Art=Match->FindComponentByClass<UArenaGearPool>())
+        if(auto* Art=Draw?Match->FindComponentByClass<UArenaGearPool>():nullptr)
             Art->PresentPulse(Source,Start,Finish,Hit.bBlockingHit?FVector(Hit.ImpactNormal):FVector::ZeroVector,
                 Heavy,Origin==255?Stats[Index].Bag.Selected:Origin);
         if(Match->Window && Hit.GetActor()==Match->Window) BreakWindow();
@@ -478,7 +478,7 @@ void AArenaMode::ResolveCore(ACharacter* Source,bool Heavy,FVector Start,FVector
     }
     const FVector From=Origin!=255?Start:Start+Who->GetControlRotation().RotateVector({45,17,-16});
     const FVector End=Hit.bBlockingHit?FVector(Hit.ImpactPoint):Start+Aim*4000;
-    if(auto* Art=Match->FindComponentByClass<UArenaGearPool>()){
+    if(auto* Art=Draw?Match->FindComponentByClass<UArenaGearPool>():nullptr){
         Art->PresentPulse(Who,From,End,Hit.bBlockingHit?FVector(Hit.ImpactNormal):FVector::ZeroVector,Heavy,Origin);
     }
     if(Announce) Who->Feedback(Heavy?5:4);

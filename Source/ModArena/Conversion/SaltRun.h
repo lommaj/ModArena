@@ -2,6 +2,8 @@
 #include "CoreMinimal.h"
 #include "../ArenaMode.h"
 #include "SaltDefusal.h"
+#include "SaltRecoil.h"
+#include "SaltAmmo.h"
 #include "GameFramework/PlayerController.h"
 #include "SaltRun.generated.h"
 
@@ -29,6 +31,7 @@ struct FSaltDrop
     GENERATED_BODY()
     UPROPERTY() int32 Id=0;
     UPROPERTY() int32 Kit=0;
+    UPROPERTY() FSaltAmmo Ammo;
     UPROPERTY() FVector_NetQuantize10 Location=FVector::ZeroVector;
 };
 
@@ -65,8 +68,17 @@ class ASaltRunner : public AArenaRunner
 {
     GENERATED_BODY()
 public:
+    FSaltRecoil Spray;
+    uint64 LocalShotFrame=MAX_uint64; // Cosmetic prediction only, excludes utility use.
+    uint8 SelectedGrenade=0;
+    uint8 AvailableGrenade(bool Cycle=false) const;
     UPROPERTY(Replicated) int32 Credits=4;
     UPROPERTY(Replicated) int32 Kit=0;
+    UPROPERTY(Replicated) FSaltAmmo Ammo;
+    // Server-only backup. Dropping a retrieved kit restores the same sidearm.
+    FSaltAmmo StowedStarter;
+    UFUNCTION(Server,Reliable) void ServerReload(int32 Phase,int32 ExpectedKit);
+    bool TrySpendAmmo();
     UPROPERTY(Replicated) int32 Armor=0;
     UPROPERTY(Replicated) bool bCarriedKit=false;
     // Server-only. A late spectator did not participate in this round.
@@ -75,6 +87,14 @@ public:
     void BuyArmor();
     UFUNCTION(Server,Reliable) void ServerOrder(int32 Index,bool bArmor,int32 Phase);
     UFUNCTION(Server,Reliable) void ServerTransfer(int32 DropId,int32 Phase);
+    // One HE, smoke and flash per participant per round.
+    UPROPERTY(Replicated) uint8 GrenadeMask=7;
+    UPROPERTY(Replicated) double GrenadeReadyAt=0;
+    double BlindedUntil=0;
+    bool ThrowingGrenade() const;
+    bool FlashBlinded() const;
+    UFUNCTION(Server,Reliable) void ServerThrowGrenade(uint8 Kind,int32 Phase);
+    UFUNCTION(Client,Reliable) void ClientGrenadeFlash(float Strength,int32 Phase);
     UPROPERTY(Replicated) bool bUtilitySpent=false;
     UFUNCTION(Client,Reliable) void ShopReply(const FString& Message);
     FString ShopNotice;
@@ -82,6 +102,7 @@ public:
     int32 AbsorbArmor(int32 Damage);
     bool CanFollowSalt(const AArenaRunner* Target,const AArenaState* State) const;
 #if WITH_EDITOR
+    bool VerifyWaveFlash(bool Fired) const;
     bool VerifySpectatorGear(const AArenaRunner* Focus,const AArenaState* State) const;
 #endif
     virtual void Tick(float Dt) override;
@@ -89,6 +110,10 @@ public:
     virtual bool ConsumePlayInput(APlayerController* PC,AArenaState* State) override;
 private:
     friend class ASaltHUD;
+    bool CanHandleAmmo(const ASaltRunState& State);
+    double LastReloadSoundStart=-1;
+    uint8 ReloadBeat=0;
+    void UpdateReloadSound(ASaltRunState* State);
     int32 HoveredCard=INDEX_NONE;
     bool bShopCursor=false,bWaitForShopRelease=false;
     void CloseShopCursor(APlayerController& PC);
@@ -120,6 +145,7 @@ class ASaltRunMode : public AArenaMode
 #if WITH_DEV_AUTOMATION_TESTS
     friend class FSaltSeatAdmissionTest;
     friend class FSaltSeriesTest;
+    friend class FSaltRangeSession;
 #endif
 public:
     ASaltRunMode();

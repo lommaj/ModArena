@@ -1,7 +1,7 @@
 // Editor-only addition to -RoomProof, one local player per loopback process.
 #include "LabRigProfile.h"
 #include "Animation/AnimSequence.h"
-#include "Animation/AnimSingleNodeInstance.h"
+#include "ArenaAnimInstance.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Engine/SkeletalMesh.h"
 #include "InputKeyEventArgs.h"
@@ -15,7 +15,7 @@ struct FTrace
     TWeakObjectPtr<AArenaRunner> Subject;
     int32 Phase=0;
     FVector Start=FVector::ZeroVector;
-    float Since=-1;
+    float Since=-1, StartClock=0;
     bool Forward=false,Right=false;
 };
 
@@ -45,18 +45,20 @@ static bool Observe(AArenaRunner& Local,AArenaState& S,bool Host)
     for(const auto& Card:S.PlayerArray)
         if(Card && Card.Get()!=Local.Scorecard() && !Card->IsABot()) Other=Cast<AArenaRunner>(Card->GetPawn());
     auto* Body=IsValid(Other)?Other->GetMesh():nullptr;
-    auto* Node=Body?Body->GetSingleNodeInstance():nullptr;
-    auto* Clip=Node?Node->GetCurrentAsset():nullptr;
+    const auto* Anim=Body?Cast<UArenaLocomotionAnimInstance>(Body->GetAnimInstance()):nullptr;
+    float Clock=0;
+    const auto* Clip=Anim?Anim->GetActiveClipAndTime(Clock):nullptr;
+    const auto* Model=Body?Body->GetSkeletalMeshAsset():nullptr;
     const FVector Velocity=Body?Other->GetVelocity():FVector::ZeroVector;
     if(Time>=3.85f){
-        UE_LOG(LogTemp,Error,TEXT("ROOMPROOF motion failed host=%d phase=%d clip=%s velocity=%s"),
-            int32(Host),Trace.Phase,*GetNameSafe(Clip),*Velocity.ToCompactString());
+        UE_LOG(LogTemp,Error,TEXT("ROOMPROOF motion failed host=%d phase=%d clip=%s mesh=%s velocity=%s"),
+            int32(Host),Trace.Phase,*GetNameSafe(Clip),*GetNameSafe(Model),*Velocity.ToCompactString());
         FPlatformMisc::RequestExit(false);
         return false;
     }
     if(!Body || !Other->Scorecard() || S.PlayerArray.Num()!=2 || Other->IsLocallyControlled() ||
        Other->HasAuthority()!=Host || Other->Health<=0 || Other->Frozen || !Body->IsVisible() ||
-       !Body->GetSkeletalMeshAsset() || Body->GetSkeletalMeshAsset()->GetFName()!=TEXT("SK_Rook") ||
+       !Model || (Model->GetFName()!=TEXT("SK_Q3_Ranger") && Model->GetFName()!=TEXT("SK_Q3_Visor")) ||
        (Trace.Phase>0 && Trace.Subject.Get()!=Other)) return false;
 
     // Check the actual animation node and signed progress along the actor's
@@ -66,7 +68,8 @@ static bool Observe(AArenaRunner& Local,AArenaState& S,bool Host)
     const FVector Axis=Index==1?Other->GetActorForwardVector():Other->GetActorRightVector();
     const bool Moving=Index!=0;
     const bool RightSpeed=Moving?(Velocity|Axis)>125.:Velocity.Size2D()<2.;
-    if(!Clip || !Body->IsPlaying() || Body->GetPlayRate()<=0 ||
+    if(!Clip || Body->bPauseAnims || Anim->GetLocomotionProxy().PlayRate<=0 ||
+       Anim->GetLocomotionProxy().GripForm!=ArenaCatalog::EForm::Pulse ||
        Clip->GetOutermost()->GetName()!=RelayRig::Clips[Index].Path ||
        !RightSpeed || (Trace.Phase==3 && Time<2.65f)){
         Trace.Since=-1;
@@ -74,6 +77,7 @@ static bool Observe(AArenaRunner& Local,AArenaState& S,bool Host)
     }
     if(Trace.Since<0){
         Trace.Subject=Other;
+        Trace.StartClock=Clock;
         Trace.Start=Other->GetActorLocation();
         Trace.Since=Time;
         return false;
@@ -84,8 +88,10 @@ static bool Observe(AArenaRunner& Local,AArenaState& S,bool Host)
         return false;
     }
     if(Time-Trace.Since<(Moving?.06f:.12f) || (Moving && (Travel|Axis)<48.)) return false;
-    UE_LOG(LogTemp,Display,TEXT("ROOMPROOF motion host=%d peer=%d phase=%d clip=%s speed=%.1f distance=%.1f"),
-        int32(Host),Other->Scorecard()->GetPlayerId(),Trace.Phase,*Clip->GetName(),Velocity.Size2D(),Travel.Size2D());
+    // A selected sequence alone does not show the remote character animating.
+    if(FMath::Abs(Clock-Trace.StartClock)<.01f) return false;
+    UE_LOG(LogTemp,Display,TEXT("ROOMPROOF motion host=%d peer=%d phase=%d clip=%s speed=%.1f distance=%.1f mesh=%s clock=%.3f->%.3f"),
+        int32(Host),Other->Scorecard()->GetPlayerId(),Trace.Phase,*Clip->GetName(),Velocity.Size2D(),Travel.Size2D(),*Model->GetName(),Trace.StartClock,Clock);
     ++Trace.Phase;
     Trace.Since=-1;
     return false;

@@ -153,6 +153,9 @@ function Confirm-GearEvidence {
     }
     $roles=[ordered]@{server='server';first='owner';second='observer'}
     if($LateJoin){$roles.late='late'}
+    $family=if($Circuit){'SK_UT_(?:Commando|Xan)'}else{'SK_Q3_(?:Ranger|Visor)'}
+    $roster=$null
+    $falls=[ordered]@{}
     foreach($peer in $roles.Keys){
         $role=$roles[$peer]
         $text=Read-GearLog $owned[$peer].Path
@@ -176,13 +179,26 @@ function Confirm-GearEvidence {
         }
         $respawn=$checks[$checks.Count-1].Index
         if($role -eq 'server'){
-            if($text -match 'ROOK dressed|GEAR fall rig='){throw 'Dedicated host performed cosmetic work'}
+            if($text -match 'ROOK dressed|ROSTER dressed|GEAR (?:live|fall) rig='){throw 'Dedicated host performed cosmetic work'}
         }else{
-        $fall=if($role -eq 'late'){'reduced=1 soft=14 detached=3'}else{'reduced=0 soft=14 detached=3'}
-            if([regex]::Matches($text,'GEAR fall rig=').Count -ne 1 -or !$text.Contains("GEAR fall rig=SK_RookSleeves $fall")){
-                throw "Expected one matching local Rook fall on $role"
+            $source='mesh'
+            $reduced=[int]($role -eq 'late')
+            $live=[regex]::Matches($text,'GEAR live rig=([^\s]+) source=(\w+)')
+            if($live.Count -ne 1 -or $live[0].Groups[2].Value -cne $source -or
+               $live[0].Groups[1].Value -cnotmatch "^/Game/Rigs/Roster/$family$" -or $live[0].Index -ge $respawn){
+                throw "Missing live $catalog roster from $source before key 9 on $role"
             }
+            $model=$live[0].Groups[1].Value
+            if(!$roster){$roster=$model}
+            if($model -cne $roster){throw "Owner roster $roster differs from $role mesh $model"}
+            $fall=[regex]::Matches($text,'GEAR fall rig=[^\r\n]+')
+            $expectedFall="GEAR fall rig=$model reduced=$reduced soft=14 detached=3 branches=3"
             $death=$text.IndexOf("GEAR $role death hand=0 collectors=0")
+            if($fall.Count -ne 1 -or $fall[0].Value.TrimEnd() -cne $expectedFall -or
+               $fall[0].Index -le $respawn -or $fall[0].Index -ge $death){
+                throw "Expected one matching $catalog fall on $role with three detached $model branches"
+            }
+            $falls[$role]=[ordered]@{roster=$model;source=$source;branches=3;reduced=[bool]$reduced}
             $respawn=$text.IndexOf("GEAR $role respawn hand=1 collectors=1 slot=0")
             if($death -le $checks[$checks.Count-1].Index -or $respawn -le $death){throw "Missing $role attachment teardown or clean respawn"}
         }
@@ -271,7 +287,7 @@ function Confirm-GearEvidence {
     if($Circuit -and $grants[9].seq -le $spawn[0].seq){throw 'Vault must be reacquired after respawn'}
     if((Get-FileHash -LiteralPath $module).Hash -ne $hash){throw 'Editor module changed during test'}
     $report=[ordered]@{sha256=$hash;catalog=$catalog;actionAudio=[bool]$ActionAudio;port=$Port;delayed=[bool]$Delayed;session=$streams[0].BaseName;owner=$joins[0].actor;observer=$joins[1].actor
-        pickups=$grants;switches=$records;deathSeq=$deaths[0].seq;respawnSeq=$spawn[0].seq
+        pickups=$grants;switches=$records;falls=$falls;deathSeq=$deaths[0].seq;respawnSeq=$spawn[0].seq
         seconds=[Math]::Round($clock.Elapsed.TotalSeconds,2)}
     if($Circuit){
         $report.reacquired=$records[2]

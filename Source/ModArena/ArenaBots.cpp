@@ -1,6 +1,7 @@
 #include "ArenaMode.h"
 #include "GoreLab.h"
 #include "ArenaTeamBots.h"
+#include "ArenaCatalog.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Components/CapsuleComponent.h"
 #include "Components/StaticMeshComponent.h"
@@ -238,7 +239,8 @@ bool AArenaMode::Steer(int32 Index,AArenaRunner* Target,float Dt)
     }
     if(UseDuelAI() && GetNetMode()!=NM_DedicatedServer){
         const FVector Facing=((Target && S.Sees)?Player:S.Goal)-P;
-        ArenaBotMotion::Update(Bots[Index]->Body,G->GetVelocity(),Facing);
+        ArenaBotMotion::Update(Bots[Index]->Body,G->GetVelocity(),Facing,0,false,
+            ArenaCatalog::View(Match,S.Bag.Selected,0).Form);
     }
     FVector Steering=S.Goal;
     if(UseDuelAI() && Match->bFromLobby && Match->Playlist=="DM" &&

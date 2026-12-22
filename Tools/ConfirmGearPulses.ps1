@@ -29,7 +29,7 @@ if($Circuit){
     if([regex]::Matches($server,'PULSE_SEND style=4 alt=0').Count -ne 1 -or
         [regex]::Matches($server,'PULSE_SEND style=3 alt=1').Count -lt 3){throw 'Missing Needle or Chorus contacts'}
 }else{
-    if([regex]::Matches($server,'PULSE_SEND style=1 alt=0').Count -ne 5 -or
+    if([regex]::Matches($server,'PULSE_SEND style=1 alt=0').Count -ne 11 -or
         $server -notmatch 'PULSE_SEND style=3 alt=0 distance=[\d.]+ contact=0' -or
         $server -notmatch 'PULSE_SEND style=7 alt=0'){throw 'Missing Tide fan, open sweep or Prism'}
 }
@@ -70,9 +70,27 @@ $results=foreach($peer in 'first','second'){
         (($contacts|ForEach-Object {$_.Groups[1].Value}) -join ',')){throw "Wrong contact count or type on $peer"}
     $spans=[regex]::Matches($log,'PULSE_DRAW span=1').Count
     $glints=[regex]::Matches($log,'PULSE_DRAW span=0 length=([\d.]+) path=([\d.]+) valid=1')
-    $expected=@($traces|Where-Object {[double]$_.Groups[5].Value -gt 522}).Count
-    $moving=@($glints|Where-Object {[double]$_.Groups[2].Value -gt 500 -and [double]$_.Groups[1].Value -le 22})
-    if($moving.Count -ne $expected -or $spans -ne $(if($Circuit){0}else{9})){throw "Wrong trace count or style on $peer"}
+    # Match each long trace to its own inset path. The mark shrinks in flight.
+    $long=@($traces|Where-Object {[double]$_.Groups[5].Value -gt 534})
+    $moving=@($glints|Where-Object {[double]$_.Groups[2].Value -gt 500})
+    $expected=$long.Count
+    if($moving.Count -ne $expected){throw "Wrong moving trace count on $peer"}
+    for($k=0;$k -lt $expected;$k++){
+        $distance=[double]$long[$k].Groups[5].Value
+        $length=if($long[$k].Groups[1].Value -eq 'fan'){18.0}else{34.0}
+        $extent=[double]$moving[$k].Groups[1].Value
+        if($extent -le 0 -or $extent -gt $length -or
+           [math]::Abs([double]$moving[$k].Groups[2].Value+$length-$distance) -gt .06){
+            throw "Incorrect moving trace length or endpoint on $peer at $k"
+        }
+    }
+    foreach($kind in 0,1){
+        $type=if($kind){'beam'}else{'arc'}
+        $expectedBeams=@($events | Where-Object {$_.Groups[2].Value -eq $type}).Count
+        $drawn=[regex]::Matches($log,"BEAM_DRAW rail=$kind length=[\d.]+ valid=1").Count
+        if($drawn -ne $expectedBeams){throw "Expected $expectedBeams $type paths, drew $drawn on $peer"}
+    }
+    if($spans -ne 0){throw "Wrong trace count or style on $peer"}
     [ordered]@{peer=$peer;paths=$events.Count;maxCoordinateErrorCm=[math]::Round($worst,4);glints=$moving.Count;spans=$spans;pool=$maxPool}
 }
 $results | ConvertTo-Json -Depth 5 | Set-Content -LiteralPath "$Directory\delivery.json"

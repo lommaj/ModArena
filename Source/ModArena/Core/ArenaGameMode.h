@@ -138,7 +138,7 @@ public:
     void BreakWindow();
     bool ClaimSupply(AArenaRunner* P,FVector Position);
     void Pulse(AArenaRunner* Who,bool Heavy);
-    void ResolveCore(ACharacter* Source,bool Heavy,FVector Start,FVector Aim,const FHitResult& Hit,int32 Value=0,bool Announce=true,uint8 Origin=255,bool Burst=false);
+    void ResolveCore(ACharacter* Source,bool Heavy,FVector Start,FVector Aim,const FHitResult& Hit,int32 Value=0,bool Announce=true,uint8 Origin=255,bool Burst=false,bool Draw=true);
     bool CircuitCapacity(uint8 Slot,bool Alternate) const;
     bool PlayCore(ACharacter* Source,uint8 Core,bool Heavy,FVector Start,FVector Aim);
     void TickCores(float Dt);

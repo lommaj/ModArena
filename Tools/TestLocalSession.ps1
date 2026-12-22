@@ -241,7 +241,8 @@ try {
             $carry=@($receipts|Where-Object event -eq salt.retained)
             $a,$b=$joins.actor
             if($SaltStock){
-                if(!(Select-String 'SESSION salt stock verified sides=2 expiry=denied contact=bounded fan=5 heal=28 return=1' $logs[0] -Quiet)){throw 'Missing Salt inventory proof'}
+                if(!(Select-String 'SESSION salt screen verified disabled=0 enabled=23' $logs[0] -Quiet)){throw 'Missing Salt penetration proof'}
+                if(!(Select-String 'SESSION salt stock verified sides=2 expiry=denied contact=bounded fan=8 heal=28 return=1' $logs[0] -Quiet)){throw 'Missing Salt inventory proof'}
                 $series=@($receipts|Where-Object event -in 'salt.kit','salt.return','salt.restore'|Select-Object -First 8|ForEach-Object {"$($_.actor) $($_.event) $($_.value)"})
                 $wanted="$a salt.kit 3","$a salt.kit 4","$a salt.kit 5","$a salt.kit 7","$a salt.kit 8","$b salt.kit 6","$a salt.return 1","$b salt.restore 28"
                 if(($series -join ',') -cne ($wanted -join ',') -or @($receipts|Where-Object event -in 'salt.return','salt.restore').Count -ne 2){throw "Unexpected Salt inventory sequence $series"}

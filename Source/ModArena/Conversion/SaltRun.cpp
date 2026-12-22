@@ -1,6 +1,8 @@
 #include "SaltRun.h"
 #include "UI/ArenaUIStyle.h"
-#include "SaltShop.h"
+#include "SaltBallistics.h"
+#include "../ArenaLagComp.h"
+#include "Components/StaticMeshComponent.h"
 #include "SaltShopLayout.h"
 #include "../ArenaGear.h"
 #include "../ArenaCatalog.h"
@@ -40,6 +42,9 @@ void ASaltRunner::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifet
     DOREPLIFETIME_CONDITION(ASaltRunner,Armor,COND_OwnerOnly);
     DOREPLIFETIME_CONDITION(ASaltRunner,bCarriedKit,COND_OwnerOnly);
     DOREPLIFETIME(ASaltRunner,Kit);
+    DOREPLIFETIME(ASaltRunner,Ammo);
+    DOREPLIFETIME_CONDITION(ASaltRunner,GrenadeMask,COND_OwnerOnly);
+    DOREPLIFETIME_CONDITION(ASaltRunner,GrenadeReadyAt,COND_OwnerOnly);
     DOREPLIFETIME_CONDITION(ASaltRunner,bUtilitySpent,COND_OwnerOnly);
 }
 
@@ -143,6 +148,7 @@ void ASaltRunner::ServerOrder_Implementation(int32 Index,bool bArmor,int32 Phase
     }
     if(const TCHAR* Denied=SaltShop::KitQuote(*this,Index,Balance)) return SaltShop::Reply(*this,Denied);
     Kit=Index;
+    Ammo.Equip(Kit);
     Credits=Balance;
     bCarriedKit=false;
     Mode->Record(TEXT("salt.kit"),this,Kit);
@@ -265,12 +271,34 @@ bool ASaltRunner::CanFollowSalt(const AArenaRunner* Target,const AArenaState* St
         State->PlayerArray.Contains(Viewer) && State->PlayerArray.Contains(Mate);
 }
 
+uint8 ASaltRunner::AvailableGrenade(bool Cycle) const
+{
+    // After a throw the HUD already selects the next available type.
+    // Cycle from that visible type even before the old selection is refreshed.
+    const uint8 Start=Cycle?AvailableGrenade(false):SelectedGrenade;
+    for(int32 I=0;I<3;++I){
+        const uint8 Kind=(Start+int32(Cycle)+I)%3;
+        if(GrenadeMask & (1<<Kind)) return Kind;
+    }
+    return 3;
+}
+
 void ASaltRunner::Tick(float Dt)
 {
+    if(HasAuthority() && (Ammo.Reloading() || (Ammo.Loaded==0 && Ammo.CanReload()))){
+        const auto* Board=GetWorld()->GetGameState<ASaltRunState>();
+        if(!Board || !CanHandleAmmo(*Board)){
+            if(Ammo.Reloading()){
+                Ammo.Cancel();
+                ForceNetUpdate();
+            }
+        }else if(Ammo.Advance(Board->GetServerWorldTimeSeconds())) ForceNetUpdate();
+    }
     Super::Tick(Dt);
     auto* PC=Cast<APlayerController>(GetController());
     auto* State=GetWorld()->GetGameState<ASaltRunState>();
     if(!PC || !PC->IsLocalController()) return;
+    UpdateReloadSound(State);
     if(!State || State->bLobbyOpen || bMenu || bFrontTravel || State->Winner>=0 || !SaltShop::Active(*this))
         CloseShopCursor(*PC);
 #if WITH_EDITOR
@@ -399,11 +427,35 @@ void ASaltRunMode::ResetModeEffects(AArenaRunner* Player,bool Spawning)
         }
         if(Salt->Kit && Salt->Health<=0 && Salt->bPlayedRound && AllowContact(Salt)) Board()->Publish(*Salt);
         Salt->Kit=0;
+        Salt->Ammo.Equip(0);
+        Salt->StowedStarter.Equip(0);
         Salt->bUtilitySpent=false;
         Salt->Armor=0;
         Salt->bCarriedKit=false;
         Salt->ForceNetUpdate();
     }
+}
+
+// Only designated single-box scenery can be crossed. Reverse trace the same
+// component for the exit, then repeat the original ray ignoring just that box.
+// This keeps the range limit and all other blocking components of the map.
+float SaltBallistics::PassCover(UWorld* World,ACharacter* Shooter,FVector Start,FVector End,
+                           int32 Depth,FHitResult& Hit)
+{
+    auto* Cover=Hit.GetComponent();
+    if(!Depth || !Cover || Hit.bStartPenetrating || !Cover->ComponentHasTag(SaltBallistics::CoverTag)) return 1.f;
+    FCollisionQueryParams Query(SCENE_QUERY_STAT(SaltCover),false,Shooter);
+    FHitResult Exit;
+    if(!Cover->LineTraceComponent(Exit,End,Start,Query) || Exit.bStartPenetrating) return 1.f;
+    const FVector Ray=(End-Start).GetSafeNormal();
+    const double Distance=FVector::DotProduct(Exit.ImpactPoint-Hit.ImpactPoint,Ray);
+    if(Distance<=.1 || Distance>Depth || FVector::DotProduct(Ray,Exit.ImpactNormal)<=0) return 1.f;
+    Query.AddIgnoredComponent(Cover);
+    FHitResult Next;
+    World->LineTraceSingleByChannel(Next,Start,End,ECC_Visibility,Query);
+    FArenaLagComp::RefineRunnerHit(Start,End,Shooter,Next);
+    Hit=Next;
+    return .85f-.5f*float(Distance/Depth);
 }
 
 bool ASaltRunMode::PlayConversionAction(AArenaRunner* Player,bool Alternate,FVector Start,FVector Aim)
@@ -416,7 +468,7 @@ bool ASaltRunMode::PlayConversionAction(AArenaRunner* Player,bool Alternate,FVec
     if(Alternate && Kit!=SaltShop::Chime && Kit!=SaltShop::Veil){
         return true;
     }
-    if(Kit<SaltShop::Skip) return false;
+    if(Kit<0 || Kit>=ArenaCatalog::Size) return true;
     const auto& Item=ArenaCatalog::View(Match,0,Kit);
     auto* Art=Match->FindComponentByClass<UArenaGearPool>();
     if(Alternate && (Kit==SaltShop::Chime || Kit==SaltShop::Veil)){
@@ -460,36 +512,52 @@ bool ASaltRunMode::PlayConversionAction(AArenaRunner* Player,bool Alternate,FVec
         return true;
     }
     if(Art) Art->PresentAction(Start,P->Scorecard()->GetPlayerId(),Kit,Alternate);
+    Aim=P->Spray.Fire(Aim,GetWorld()->GetTimeSeconds(),Kit,Match->Flow.Serial);
     const int32 Count=Kit==SaltShop::Fold?SaltShop::FanCount:1;
-    const FRotator Facing=Aim.Rotation();
-    const FVector From=Start+Facing.RotateVector({45,17,-16});
-    P->Feedback(Alternate?5:4);
+    // Firearm flashes use the attached model. Downrange tracers follow
+    // the actual shot line, including during ADS and at close cover.
+    const FVector From=Kit==SaltShop::Knot?Start+Aim.Rotation().RotateVector({45,17,-16}):Start;
+    P->Feedback(4);
     bool Contact=false;
-    const FVector RightAxis=Facing.RotateVector(FVector::RightVector);
-    const FVector UpAxis=Facing.RotateVector(FVector::UpVector);
-    for(int32 Index=0;Index<Count && Match->Winner<0;++Index){
-        FVector Path=Aim.GetSafeNormal();
-        if(Count>1 && Index>0){
-            // Authentic 8-pellet 2D circular CS buckshot cone (1 center + 7 outer ring).
-            const double Angle=UE_TWO_PI*(Index-1)/double(Count-1);
-            const double Spread=(Index%2==0)?0.052:0.072;
-            Path=(Path+(RightAxis*FMath::Cos(Angle)+UpAxis*FMath::Sin(Angle))*Spread).GetSafeNormal();
+    // Trace the entire shot before handling a break or elimination. The first
+    // pellet must not open a new lane for the rest of the same trigger pull.
+    struct FShot { FVector Path,End; FHitResult Hit; float Scale=1.f; };
+    FShot Shots[SaltShop::FanCount];
+    for(int32 Index=0;Index<Count;++Index){
+        auto& Shot=Shots[Index];
+        Shot.Path=SaltBallistics::Pellet(Aim.GetSafeNormal(),Index);
+        Shot.End=Start+Shot.Path*Item.BotRange;
+        if(TraceArenaPulse(Start,Shot.End,P,Shot.Hit)){
+            BreakWindow();
+            Contact=true;
+        }else if(Shot.Hit.bBlockingHit && CanCross(P)){
+            const FHitResult Entry=Shot.Hit;
+            Shot.Scale=SaltBallistics::PassCover(GetWorld(),P,Start,Shot.End,SaltBallistics::Profile(Kit).Depth,Shot.Hit);
+            // Emit an entry chip even if the shot continues into open space.
+            // Zero travel is contact-only. The final hit owns the one tracer.
+            if(Art && Shot.Scale<1.f)
+                Art->PresentPulse(P,Entry.ImpactPoint,Entry.ImpactPoint,Entry.ImpactNormal,false,255,false,&Entry);
         }
-        FHitResult Hit;
-        const FVector End=Start+Path*Item.BotRange;
-        if(TraceArenaPulse(Start,End,P,Hit)) BreakWindow();
-        if(!Hit.bBlockingHit){
-            if(Art) Art->PresentPulse(P,From,End,FVector::ZeroVector,Alternate);
-            continue;
+    }
+    bool PaneHit=false;
+    for(int32 Index=0;Index<Count && Match->Winner<0;++Index){
+        const auto& Shot=Shots[Index];
+        const auto& Hit=Shot.Hit;
+        if(Art) Art->PresentPulse(P,From,Hit.bBlockingHit?FVector(Hit.ImpactPoint):Shot.End,
+            Hit.bBlockingHit?FVector(Hit.ImpactNormal):FVector::ZeroVector,false,255,false,&Hit);
+        if(!Hit.bBlockingHit) continue;
+        if(Match->Window && Hit.GetActor()==Match->Window){
+            if(PaneHit) continue;
+            Contact=PaneHit=true;
         }
         auto* Target=Cast<AArenaRunner>(Hit.GetActor());
-        const bool Friendly=Target && Target->Scorecard() && Target->Scorecard()->Team==P->Scorecard()->Team;
-        if(Friendly){
-            if(Art) Art->PresentPulse(P,From,Hit.ImpactPoint,Hit.ImpactNormal,Alternate);
-            continue;
-        }
-        Contact|=(Target && !Target->ProtectedNow() && Target->Health>0) || Hit.GetActor()==Match->Window;
-        ResolveCore(P,Alternate,Start,Path,Hit,Alternate?Item.Secondary:Item.Primary,false);
+        if(Target && Target->Scorecard() && Target->Scorecard()->Team==P->Scorecard()->Team) continue;
+        if(Target && !Target->ProtectedNow() && Target->Health>0) Contact=true;
+        const bool Critical=Kit==SaltShop::Knot ?
+            Target && SaltBallistics::RearStrike(Shot.Path,Target->GetActorForwardVector()) :
+            Hit.BoneName==TEXT("head");
+        const int32 Value=SaltBallistics::Damage(Kit,Item.Primary,Critical,Shot.Scale);
+        ResolveCore(P,false,Start,Shot.Path,Hit,Value,false,255,false,false);
     }
     if(!Contact) P->Feedback(8);
     return true;
@@ -521,6 +589,9 @@ void ASaltRunMode::PhaseEntered(const FArenaFlowState& Flow)
 {
     auto* State=Board();
     State->ClearDrops();
+    if(Flow.Phase!="Live"){
+        for(auto& P:Players) if(auto* Salt=Cast<ASaltRunner>(P.Get())) Salt->Ammo.Cancel();
+    }
     State->Site=-1;
     State->Progress=0;
     Hold=0;
@@ -554,8 +625,13 @@ void ASaltRunMode::PhaseEntered(const FArenaFlowState& Flow)
             auto* Salt=CastChecked<ASaltRunner>(P.Get());
             Salt->bPlayedRound=false;
             if(Flow.Previous!="RoundEnd" || Salt->Health<=0) ResetModeEffects(Salt,false);
+            Salt->GrenadeMask=7;
+            Salt->GrenadeReadyAt=Salt->BlindedUntil=0;
             Salt->bUtilitySpent=false;
             Salt->bCarriedKit=Salt->Kit!=0;
+            // Survivor guns carry over, while each new buy phase issues ammunition.
+            Salt->Ammo.Equip(Salt->Kit);
+            Salt->StowedStarter.Equip(0);
             if(Salt->bCarriedKit) Record(TEXT("salt.retained"),Salt,Salt->Kit);
             Record(TEXT("salt.credits"),Salt,Salt->Credits);
             ResetRunner(P);
@@ -894,20 +970,23 @@ bool ASaltRunMode::CheckTeamRules(AArenaRunner* A,AArenaRunner* B)
     Buyer->ChooseKit(0);
     Rival->BuyArmor();
     if(Buyer->Kit!=2 || !AllowContact(A) || !Fresh(Rival)) return false;
-    if(!Match->Window || PlayerContact(A,false)!=100 || PlayerContact(A,true)!=0 || PlayerContact(B,false)!=28) return false;
+    if(!Match->Window || PlayerContact(A,false)!=115 || PlayerContact(A,true)!=0 || PlayerContact(B,false)!=28) return false;
     const auto Saved=Match->Rules.Switches;
     auto PaneCheck=[&](AArenaRunner* From,AArenaRunner* Target,int32 Mask,int32 Expected){
         const auto Center=Match->Window->PaneCenter;
         Match->Rules.Switches=Mask;
         Match->PaneBroken=false;
         Match->OnPane();
+        // Keep the pane fixture separate from the later elimination payout.
+        // A 125 HP target also exposes the entire 115 damage through glass.
+        Target->Health=125;
         From->SetActorLocation(Center+FVector(0,-145,-14));
         Target->SetActorLocation(Center+FVector(0,145,-14));
         From->GetController()->SetControlRotation(FRotator(-14,90,0));
         Pulse(From,false);
         return Match->PaneBroken && Target->Health==Expected;
     };
-    if(!PaneCheck(B,A,8,100) || !PaneCheck(A,B,0,100) || !PaneCheck(A,B,8,0)) return false;
+    if(!PaneCheck(B,A,8,125) || !PaneCheck(A,B,0,125) || !PaneCheck(A,B,8,10)) return false;
     Match->Rules.Switches=Saved;
     UE_LOG(LogTemp,Display,TEXT("SESSION salt pane verified"));
     // Start a clean match after the pane check. Bring a partially consumed
@@ -991,7 +1070,7 @@ void ASaltRunMode::RunHandoff()
         if(FParse::Param(FCommandLine::Get(),TEXT("SpectatorGear")))
             CastChecked<ASaltRunner>(Players[2].Get())->ChooseKit(2);
 #endif
-        if(Out->Credits!=2 || PlayerContact(Out,false)!=44) UE_LOG(LogTemp,Error,TEXT("SESSION salt wave kit"));
+        if(Out->Credits!=2 || PlayerContact(Out,false)!=36) UE_LOG(LogTemp,Error,TEXT("SESSION salt wave kit"));
         AdvanceLifecycle(Board()->Flow.Deadline);
         HurtPlayer(Out,100,Players[1]);
         Match->Notice=TEXT("salt-watch");
@@ -1037,16 +1116,20 @@ void ASaltRunMode::RunHandoff()
 
 #if WITH_DEV_AUTOMATION_TESTS
 #include "Misc/AutomationTest.h"
+#include "Misc/ScopeExit.h"
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(
     FSaltPrecisionIdentityTest,
     "ModArena.Salt.PrecisionIdentity",
-    EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter)
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext | EAutomationTestFlags::EngineFilter)
 
 bool FSaltPrecisionIdentityTest::RunTest(const FString&)
 {
     // Verify SaltPrism precision rifle stats in the SaltRun catalog.
-    AArenaState* SaltState = NewObject<AArenaState>(GetTransientPackage());
+    auto* World=UWorld::CreateWorld(EWorldType::Game,false);
+    ON_SCOPE_EXIT { World->DestroyWorld(false); };
+    World->InitializeActorsForPlay(FURL());
+    auto* SaltState=World->SpawnActor<ASaltRunState>();
     SaltState->Playlist = TEXT("SALTRUN");
 
     const auto& Spark = ArenaCatalog::View(SaltState, 0, 0);
@@ -1056,11 +1139,11 @@ bool FSaltPrecisionIdentityTest::RunTest(const FString&)
     const auto& Veil  = ArenaCatalog::View(SaltState, 0, SaltShop::Veil);
 
     TestEqual(TEXT("SaltPrism costs 4 credits"), int32(Prism.Cost), 4);
-    TestEqual(TEXT("SaltPrism primary damage is 100 (lethal vs bare)"), int32(Prism.Primary), 100);
+    TestEqual(TEXT("SaltPrism primary damage is 115"), int32(Prism.Primary), 115);
     TestEqual(TEXT("SaltPrism secondary damage is 0 (no hidden damage path)"), int32(Prism.Secondary), 0);
-    TestEqual(TEXT("SaltPrism bolt-action cooldown is 950 ms"), int32(Prism.DelayMS), 950);
+    TestEqual(TEXT("SaltPrism bolt-action cooldown is 1150 ms"), int32(Prism.DelayMS), 1150);
     TestTrue(TEXT("SaltPrism penetrates designated glass"), Prism.Cross);
-    TestTrue(TEXT("SaltPrism primary outdamages Wave assault (44) and Spark (28)"),
+    TestTrue(TEXT("SaltPrism primary outdamages Wave assault (36) and Spark (28)"),
         Prism.Primary > Wave.Primary && Wave.Primary > Spark.Primary);
 
     // Verify bare vs 25-armor lethality math.
@@ -1069,7 +1152,7 @@ bool FSaltPrecisionIdentityTest::RunTest(const FString&)
     const int32 ArmoredAbsorb = FMath::Min(PrismDmg, 25);
     const int32 ArmoredRemaining = FMath::Max(0, 100 - (PrismDmg - ArmoredAbsorb));
     TestEqual(TEXT("Bare target eliminated in 1 precision shot"), BareRemaining, 0);
-    TestEqual(TEXT("25-armor target survives with 25 HP and 0 armor"), ArmoredRemaining, 25);
+    TestEqual(TEXT("25-armor target survives with 10 HP and 0 armor"), ArmoredRemaining, 10);
 
     // Verify ADS mode is Sights (RMB toggles sights, spends nothing) and only Chime/Veil have V utility.
     TestEqual(TEXT("SaltRun aim mode is Sights"), ArenaAim::Mode(SaltState), ArenaAim::EMode::Sights);
@@ -1077,11 +1160,43 @@ bool FSaltPrecisionIdentityTest::RunTest(const FString&)
     TestEqual(TEXT("Veil secondary is utility-only (0 weapon damage)"), int32(Veil.Secondary), 0);
 
     // Verify PlayerContact rejects Heavy=true on SaltRun mode (zero hidden damage path).
-    ASaltRunMode* Mode = NewObject<ASaltRunMode>(GetTransientPackage());
+    ASaltRunMode* Mode = World->SpawnActor<ASaltRunMode>();
     Mode->Match = SaltState;
-    ASaltRunner* Runner = NewObject<ASaltRunner>(GetTransientPackage());
+    ASaltRunner* Runner = World->SpawnActor<ASaltRunner>();
     Runner->Kit = 2; // SaltPrism
-    TestEqual(TEXT("SaltRun PlayerContact primary == 100"), Mode->PlayerContact(Runner, false), 100);
+    using namespace SaltBallistics;
+    TestEqual(TEXT("Spark head hit"),Damage(0,28,true,1),60);
+    TestEqual(TEXT("Wave head hit"),Damage(1,36,true,1),108);
+    TestEqual(TEXT("Veil head hit"),Damage(8,34,true,1),85);
+    TestTrue(TEXT("Rear strike"),RearStrike(FVector::ForwardVector,FVector::ForwardVector));
+    TestFalse(TEXT("Side strike"),RearStrike(FVector::ForwardVector,FVector::RightVector));
+    TestEqual(TEXT("Knife bonus"),Damage(7,55,true,1),110);
+    ArenaAim::FFocus Focus;
+    TestEqual(TEXT("Sniper scope"),Focus.Step(ArenaAim::EMode::Sights,2,true,true,.2f,90,true),24.f);
+    TestEqual(TEXT("Marksman scope"),Focus.Step(ArenaAim::EMode::Sights,4,true,true,.2f,90,true),42.f);
+    FBox Cone(ForceInit);
+    for(int32 I=0;I<SaltShop::FanCount;++I) Cone+=Pellet(FVector::ForwardVector,I);
+    TestTrue(TEXT("Buckshot spans both axes"),Cone.GetSize().Y>.1 && Cone.GetSize().Z>.1);
+    TestEqual(TEXT("Eight pellets"),SaltShop::FanCount,8);
+    const FVector Start(0,0,400), End(900,0,400);
+    auto* Screen=SaltState->Panel(FVector(200,0,400),FVector(160,400,400),FLinearColor::White,0,true);
+    auto* Solid=SaltState->Panel(FVector(450,0,400),FVector(20,400,400),FLinearColor::White,0,true);
+    auto CheckPath=[&](FVector To,int32 Depth,bool Through){
+        FHitResult Hit;
+        World->LineTraceSingleByChannel(Hit,Start,To,ECC_Visibility);
+        if(!TestTrue(TEXT("First contact"),Hit.GetComponent()==Screen)) return;
+        const float Scale=SaltBallistics::PassCover(World,Runner,Start,To,Depth,Hit);
+        TestTrue(TEXT("Only cross one tagged screen"),Hit.GetComponent()==(Through?Solid:Screen));
+        TestTrue(TEXT("Scale only after exit"),Through ? Scale>0 && Scale<1 : Scale==1);
+    };
+    CheckPath(End,225,false);
+    Screen->ComponentTags.Add(CoverTag);
+    CheckPath(End,0,false);
+    CheckPath(End,150,false);
+    CheckPath(End,165,true);
+    CheckPath(FVector(900,400,400),165,false);
+    CheckPath(FVector(200,0,400),225,false);
+    TestEqual(TEXT("SaltRun PlayerContact primary == 115"), Mode->PlayerContact(Runner, false), 115);
     TestEqual(TEXT("SaltRun PlayerContact heavy == 0 (hidden path rejected)"), Mode->PlayerContact(Runner, true), 0);
     return true;
 }

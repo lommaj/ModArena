@@ -1,4 +1,5 @@
 #include "Saltworks.h"
+#include "Conversion/SaltBallistics.h"
 #include "ArenaMode.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
@@ -208,7 +209,10 @@ void AArenaState::BuildSaltworks()
         const FVector At((Box.X0+Box.X1)*.5,(Box.Y0+Box.Y1)*.5,(Box.Bottom+Box.Top)*.5);
         const FVector Size(Box.X1-Box.X0,Box.Y1-Box.Y0,Box.Top-Box.Bottom);
         const auto Color=Box.Kind==5?Green:Box.Kind==1?Rust:Lime;
-        Surface(At,Size,Color,Box.Kind);
+        auto* Wall=Surface(At,Size,Color,Box.Kind);
+        // Only upright, hollow corrugated screens. Roofs and structural walls stay solid.
+        if(Wall && Box.Kind==5 && Box.Bottom==0 && FMath::Min(Size.X,Size.Y)<=190.)
+            Wall->ComponentTags.AddUnique(SaltBallistics::CoverTag);
     }
     for(const auto& R:Saltworks::Rises){
         const FVector A(R.From,R.Y,0),D(R.To-R.From,0,R.Height);

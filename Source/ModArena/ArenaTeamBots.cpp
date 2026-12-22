@@ -7,6 +7,7 @@
 #include "Conversion/RelayMode.h"
 #include "Conversion/SaltRun.h"
 #include "Conversion/SaltShop.h"
+#include "Conversion/SaltGrenades.h"
 #include "Saltworks.h"
 #include "TimerManager.h"
 #include "LabRigProfile.h"
@@ -20,7 +21,7 @@
 #include "Misc/Parse.h"
 
 void ArenaBotMotion::Update(USkeletalMeshComponent* Mesh,FVector Velocity,FVector Facing,float AimPitchDeg,bool bAirborne,
-    EArenaGripStyle GripStyle,bool bCrouching,float FireFlash)
+    ArenaCatalog::EForm Form,bool bCrouching,float FireFlash)
 {
     if(!Mesh || !Mesh->GetSkeletalMeshAsset() || Mesh->IsSimulatingPhysics()) return;
     auto* Anim=Cast<UArenaLocomotionAnimInstance>(Mesh->GetAnimInstance());
@@ -32,7 +33,7 @@ void ArenaBotMotion::Update(USkeletalMeshComponent* Mesh,FVector Velocity,FVecto
     }
     if(Anim){
         Anim->SetMotionState(Velocity,Facing,AimPitchDeg,bAirborne);
-        Anim->SetWeaponGrip(GripStyle,bCrouching,FireFlash);
+        Anim->SetWeaponGrip(Form,bCrouching,FireFlash);
         return;
     }
     // Fallback to single-node playback only if AnimInstance creation is unavailable.
@@ -50,7 +51,7 @@ void ArenaBotMotion::Update(USkeletalMeshComponent* Mesh,FVector Velocity,FVecto
     }
     auto* Node=Mesh->GetSingleNodeInstance();
     if(!Node || Node->GetCurrentAsset()!=Clip) Mesh->PlayAnimation(Clip,true);
-    const float Pace=Index?FMath::Clamp(float(Speed/425.),.55f,1.65f):1.f;
+    const float Pace=Index?FArenaLocomotionAnimProxy::JogRate(Speed):1.f;
     Mesh->SetPlayRate(Index==1 && Along<0?-Pace:Pace);
 }
 
@@ -415,6 +416,7 @@ static bool Rival(const AArenaMode& Mode,const AArenaRunner* P,const AArenaRunne
 
 static AArenaRunner* VisibleEnemy(AArenaMode& Mode,AArenaRunner* P,int32 Thief)
 {
+    if(auto* Salt=Cast<ASaltRunner>(P); Salt && Salt->FlashBlinded()) return nullptr;
     AArenaRunner* Best=nullptr;
     double Distance=DBL_MAX;
     const FVector Eye=P->Eyes->GetComponentLocation();
@@ -434,6 +436,7 @@ static AArenaRunner* VisibleEnemy(AArenaMode& Mode,AArenaRunner* P,int32 Thief)
         const double Priority=Card->GetPlayerId()==Thief?0.:Range;
         if(Priority>=Distance) continue;
         FHitResult Hit;
+        if(Mode.Match->Playlist=="SALTRUN" && ASaltGrenade::Obscures(Mode.GetWorld(),Eye,At)) continue;
         Mode.GetWorld()->LineTraceSingleByChannel(Hit,Eye,At,ECC_Visibility,Query);
         if(Hit.GetActor()!=Other) continue;
         Best=Other;
@@ -749,6 +752,9 @@ void AArenaMode::UpdateTeamBots(float Dt)
     }
     if(ListenTeam) BalanceHostedBots(*this,S,Capture);
     if(Salt && !ReadyForSalt(S,*Salt,Seed)) return;
+#if WITH_EDITOR && WITH_DEV_AUTOMATION_TESTS
+    if(Salt && GetNetMode()==NM_Standalone && FParse::Param(FCommandLine::Get(),TEXT("StrikeDrill"))) return;
+#endif
     S.Time+=Dt;
     if(S.Routes){
         auto* P=S.Members[0].Pawn.Get();
@@ -959,21 +965,6 @@ void AArenaMode::UpdateTeamBots(float Dt)
         const FRotator Look=Target?Member.Aim.Track(Dt,P->Eyes->GetComponentLocation(),bHard,Match->BeamGame()):(Goal-At).Rotation();
         P->GetController()->SetControlRotation(Look);
         P->FaceRotation(Look,Dt);
-        if(GetNetMode()!=NM_DedicatedServer && !S.Test){
-            const auto* BotGear=P->FindComponentByClass<UArenaGear>();
-            const uint8 BotSlot=BotGear?BotGear->ConfirmedSlot():0;
-            const auto& BotRow=ArenaCatalog::View(Match,BotSlot,ArenaCatalog::Kit(P));
-            ArenaBotMotion::Update(P->GetMesh(),P->GetVelocity(),Look.Vector(),
-                FRotator::NormalizeAxis(Look.Pitch),P->GetCharacterMovement() && P->GetCharacterMovement()->IsFalling(),
-                ArenaGripPose::Classify(BotRow.Form),P->bIsCrouched,P->Flash);
-            const uint32 BotFaceStyle=uint32(P->DressedStyle>=0?P->DressedStyle:(P->Scorecard()?P->Scorecard()->GetPlayerId():0));
-            const float BotGazeYaw=FMath::FindDeltaAngleDegrees(P->GetActorRotation().Yaw,Look.Yaw);
-            const EArenaFaceLifeState BotFaceLife=P->Health<=0?EArenaFaceLifeState::Eliminated:(P->Frozen?EArenaFaceLifeState::Frozen:EArenaFaceLifeState::Alive);
-            const bool bBotReset=P->bFaceWasInactive && BotFaceLife==EArenaFaceLifeState::Alive;
-            P->bFaceWasInactive=(BotFaceLife!=EArenaFaceLifeState::Alive);
-            ArenaBotMotion::UpdateFace(P->GetMesh(),BotFaceLife,BotGazeYaw,FRotator::NormalizeAxis(Look.Pitch)*0.35f,
-                P->Hurt,BotFaceStyle,bBotReset,P->Scorecard()?P->Scorecard()->GetPlayerId():1);
-        }
         if(Target && Member.NextShot<=0 && P->Grace<=0 && Member.Aim.Ready()){
             // Only the standard player action resolves the trace, obstruction,
             // cooldown, team checks, damage and score.
@@ -1010,6 +1001,22 @@ void AArenaMode::UpdateTeamBots(float Dt)
             if(P->LastAccepted!=Previous)
                 Member.NextShot=FMath::Max(Member.NextShot,Member.Aim.Fired(bHard,Match->BeamGame()));
             if(Deathmatch && Match->Winner>=0) return;
+        }
+        // SelectForBot and ServerPulse can change the equipped slot this tick.
+        if(GetNetMode()!=NM_DedicatedServer && !S.Test){
+            const auto* BotGear=P->FindComponentByClass<UArenaGear>();
+            const uint8 BotSlot=BotGear?BotGear->ConfirmedSlot():0;
+            const auto& BotRow=ArenaCatalog::View(Match,BotSlot,ArenaCatalog::Kit(P));
+            ArenaBotMotion::Update(P->GetMesh(),P->GetVelocity(),Look.Vector(),
+                FRotator::NormalizeAxis(Look.Pitch),P->GetCharacterMovement() && P->GetCharacterMovement()->IsFalling(),
+                BotRow.Form,P->bIsCrouched,P->Flash);
+            const uint32 BotFaceStyle=uint32(P->DressedStyle>=0?P->DressedStyle:(P->Scorecard()?P->Scorecard()->GetPlayerId():0));
+            const float BotGazeYaw=FMath::FindDeltaAngleDegrees(P->GetActorRotation().Yaw,Look.Yaw);
+            const EArenaFaceLifeState BotFaceLife=P->Health<=0?EArenaFaceLifeState::Eliminated:(P->Frozen?EArenaFaceLifeState::Frozen:EArenaFaceLifeState::Alive);
+            const bool bBotReset=P->bFaceWasInactive && BotFaceLife==EArenaFaceLifeState::Alive;
+            P->bFaceWasInactive=(BotFaceLife!=EArenaFaceLifeState::Alive);
+            ArenaBotMotion::UpdateFace(P->GetMesh(),BotFaceLife,BotGazeYaw,FRotator::NormalizeAxis(Look.Pitch)*0.35f,
+                P->Hurt,BotFaceStyle,bBotReset,P->Scorecard()?P->Scorecard()->GetPlayerId():1);
         }
         if(S.Test && S.Time>=S.NextLog){
             UE_LOG(LogTemp,Display,TEXT("TEAMAI slot=%d at=%s goal=%s remaining=%d recoveries=%d hp=%d"),

@@ -195,7 +195,7 @@ int32 FSaltDefusalState::ProgressPercent() const
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(
     FSaltDefusalLifecycleTest,
     "ModArena.Salt.DefusalLifecycle",
-    EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter)
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext | EAutomationTestFlags::ProductFilter)
 
 bool FSaltDefusalLifecycleTest::RunTest(const FString&)
 {
@@ -277,7 +277,7 @@ bool FSaltDefusalLifecycleTest::RunTest(const FString&)
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(
     FSaltDustBasinTimingsTest,
     "ModArena.Salt.DustBasinTimings",
-    EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter)
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext | EAutomationTestFlags::ProductFilter)
 
 bool FSaltDustBasinTimingsTest::RunTest(const FString&)
 {

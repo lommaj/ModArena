@@ -4,6 +4,7 @@
 #include "ArenaLiveLayout.h"
 #include "ArenaGear.h"
 #include "ArenaCatalog.h"
+#include "Conversion/SaltRun.h"
 #include "GoreLab.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "ArenaPortrait.h"
@@ -292,7 +293,41 @@ void AArenaHUD::DrawHUD()
         if(Hero->bGrappling || bGrappleInRange) DrawRect(GrappleTint,X-98*S,H-114*S,4*S,28*S);
         Label(GrappleText,X,H-107*S,1.02f,GrappleTint,true);
     }
-    if(!UArenaGear::Draw(this,Hero,State)){
+    const auto* Salt=Cast<ASaltRunner>(Hero);
+    if(Salt && Hero->Health>0 && State->Flow.Phase=="Live"){
+        const auto& Ammo=Salt->Ammo;
+        const float Left=W-324*S, Top=H-150*S;
+        const bool Knife=Salt->Kit==SaltShop::Knot;
+        const bool Low=!Knife && Ammo.Loaded*4<=Ammo.Capacity();
+        const FLinearColor Mint=High?Ice:FLinearColor(.15f,1.f,.72f);
+        const FLinearColor Color=Low?FLinearColor(1.f,.58f,.13f):Mint;
+        DrawRect(Ink,Left,Top,300*S,126*S);
+        Label(ArenaCatalog::View(State,0,Salt->Kit).Name().ToString(),Left+14*S,Top+9*S,1.10f,White);
+        if(Knife){
+            Label(TEXT("MELEE"),Left+14*S,Top+36*S,1.48f,Mint);
+        }else{
+            Label(FString::Printf(TEXT("%02d  /  %02d"),Ammo.Loaded,Ammo.Reserve),Left+14*S,Top+31*S,1.74f,Color);
+            const bool Busy=Ammo.Reloading();
+            const float Ratio=Busy?Ammo.Progress(State->GetServerWorldTimeSeconds()):
+                float(Ammo.Loaded)/FMath::Max(1,Ammo.Capacity());
+            DrawRect(FLinearColor(.09f,.13f,.17f),Left+14*S,Top+64*S,272*S,4*S);
+            DrawRect(Color,Left+14*S,Top+64*S,272*S*Ratio,4*S);
+            const TCHAR* Hint=Busy?TEXT("RELOADING"):Ammo.Reserve==0?TEXT("NO RESERVE"):TEXT("R   RELOAD");
+            Label(Hint,Left+173*S,Top+38*S,.92f,Busy?Mint:White);
+        }
+        const uint8 Pick=Salt->AvailableGrenade();
+        const TCHAR* Names[]={TEXT("HE"),TEXT("SMOKE"),TEXT("FLASH")};
+        for(int32 I=0;I<3;++I){
+            const bool Ready=(Salt->GrenadeMask & (1<<I))!=0;
+            const float At=Left+(14+I*92)*S;
+            const FLinearColor Text=Pick==I?Mint:Ready?White:FLinearColor(.34f,.38f,.43f);
+            if(Pick==I) DrawRect(Mint,At,Top+76*S,3*S,17*S);
+            Label(Names[I],At+9*S,Top+76*S,1.02f,Text);
+        }
+        const TCHAR* Prompt=Salt->ThrowingGrenade()?TEXT("THROWING"):Pick>=3?
+            TEXT("NO GRENADES"):TEXT("C   THROW       H   CYCLE");
+        Label(Prompt,Left+14*S,Top+101*S,.97f,White);
+    }else if(!Salt && !UArenaGear::Draw(this,Hero,State)){
         DrawRect(Ink,W-304*S,H-108*S,280*S,84*S);
         if(State->bFromLobby){
             const auto& Weapon=ArenaCatalog::View(State,0,ArenaCatalog::Kit(Hero));
@@ -392,7 +427,18 @@ void AArenaHUD::DrawHUD()
         Label(Hero->MedalTitle,X,Top+9.f*S,1.55f,Bar,true);
         if(!Hero->MedalSub.IsEmpty()) Label(Hero->MedalSub,X,Top+36.f*S,.95f,FLinearColor(1,1,1,Alpha),true);
     }
-    ArenaReticle::Draw(*this,X,Y,S,High,Hero->bContrastReticle,Hero->Flash,Hero->Confirm>0 || Hero->HitMarkerTime>0.f,Hero->HitMarkerTier);
+    FVector2D Reticle(X,Y);
+    if(Salt && PlayerOwner && PlayerOwner->GetViewTarget()==Hero && State->Flow.Phase=="Live"){
+        const auto Offset=Salt->Spray.Offset(GetWorld()->GetTimeSeconds(),Salt->Kit,State->Flow.Serial);
+        if(!Offset.IsNearlyZero()){
+            FVector Eye; FRotator Facing;
+            PlayerOwner->GetPlayerViewPoint(Eye,Facing);
+            FVector2D Screen;
+            if(PlayerOwner->ProjectWorldLocationToScreen(Eye+FSaltRecoil::Apply(Facing.Vector(),Offset)*2000.,Screen,true))
+                Reticle=Screen;
+        }
+    }
+    ArenaReticle::Draw(*this,Reticle.X,Reticle.Y,S,High,Hero->bContrastReticle,Hero->Flash,Hero->Confirm>0 || Hero->HitMarkerTime>0.f,Hero->HitMarkerTier);
     if(bGrappleInRange){
         const FLinearColor HookCol=Hero->bGrappling?FLinearColor(.14f,1.f,.78f,.95f):FLinearColor(.14f,1.f,.78f,.62f);
         const float R=(Hero->bGrappling?24.f:28.f)*S;

@@ -2,6 +2,8 @@
 #include "Core/ArenaGameState.h"
 #include "Core/ArenaLog.h"
 #include "Components/PointLightComponent.h"
+#include "Components/StaticMeshComponent.h"
+#include "Conversion/SaltBallistics.h"
 #include "Dom/JsonObject.h"
 #include "Dom/JsonValue.h"
 #include "Misc/FileHelper.h"
@@ -135,7 +137,11 @@ int32 FArenaCustomMap::BuildIntoState(AArenaState& State) const
     int32 SolidCount = 0;
     for (const FArenaCustomSurface& S : Surfaces)
     {
-        State.Surface(S.At, S.Size, S.Tint, S.MaterialKind, S.bSolid);
+        auto* Wall=State.Surface(S.At, S.Size, S.Tint, S.MaterialKind, S.bSolid);
+        // Dust Basin's rusted screens and stack boxes share the Saltworks cover rule.
+        if (Wall && Id==TEXT("DustBasin") && S.bSolid && S.MaterialKind==1 &&
+            S.Size.Z>=150 && FMath::Min(S.Size.X,S.Size.Y)<=190)
+            Wall->ComponentTags.AddUnique(SaltBallistics::CoverTag);
         if (S.bSolid) ++SolidCount;
     }
     for (const FArenaCustomPanel& P : Panels)

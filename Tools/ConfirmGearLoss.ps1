@@ -76,7 +76,7 @@ if($Circuit){
     if([regex]::Matches($server,'PULSE_SEND style=4 alt=0').Count -ne 1 -or
        [regex]::Matches($server,'PULSE_SEND style=3 alt=1').Count -lt 3){throw 'Missing Needle or Chorus contacts'}
 }else{
-    if([regex]::Matches($server,'PULSE_SEND style=1 alt=0').Count -ne 5 -or
+    if([regex]::Matches($server,'PULSE_SEND style=1 alt=0').Count -ne 11 -or
         $server -notmatch 'PULSE_SEND style=3 alt=0 distance=[\d.]+ contact=0' -or
         $server -notmatch 'PULSE_SEND style=7 alt=0'){throw 'Missing Tide fan, open sweep or Prism'}
 }
@@ -152,34 +152,40 @@ $clients=foreach($peer in 'first','second'){
     }
     if($burstCount -notin 0,$extraSounds -or $played.Count -lt 5){throw "Partial simultaneous audio or insufficient ordinary sound coverage on $peer"}
     # Each delivered cue must produce all of its geometry. Short trace marks
-    # travel between inset endpoints; spanning arc and beam marks stay fixed.
-    $expectedSpans=$expectedMoving=0
+    # travel between inset endpoints. Arc and Prism each use a procedural mesh.
+    $rails=$arcs=$expectedSpans=$expectedMoving=0
     $traces=@()
     foreach($event in $events){
         switch($event.Groups[2].Value){
-            'beam' {$expectedSpans+=2}
-            'arc' {$expectedSpans+=7}
-            'contact' {$expectedMoving++}
+            'beam' {$rails++}
+            'arc' {$arcs++}
+            'contact' {$expectedMoving+=2}
             'trace' {$expectedMoving++;if($event.Groups[6].Value -eq '1'){$traces+=$event}}
             'pulse' {$expectedMoving+=switch($event.Groups[1].Value){'burst'{3} 'nexus'{5} default{1}}}
         }
     }
+    if([regex]::Matches($log,'BEAM_DRAW rail=1 length=[\d.]+ valid=1').Count -ne $rails -or
+       [regex]::Matches($log,'BEAM_DRAW rail=0 length=[\d.]+ valid=1').Count -ne $arcs -or
+       [regex]::Matches($log,'BEAM_DRAW').Count -ne ($rails+$arcs)){throw "Wrong animated beam count on $peer"}
     $marks=[regex]::Matches($log,'PULSE_DRAW span=([01]) length=(\d+\.\d+) path=(\d+\.\d+) valid=1\b')
     $spans=@($marks|Where-Object {$_.Groups[1].Value -eq '1'}).Count
     if($marks.Count -ne [regex]::Matches($log,'PULSE_DRAW').Count -or $spans -ne $expectedSpans -or
         $marks.Count-$spans -ne $expectedMoving){throw "Wrong registered geometry count or style on $peer"}
     $chips=[regex]::Matches($log,'PULSE_CONTACT action=(pulse|burst|fan|needle) chips=(\d) delay=(\d+\.\d+)')
     if($chips.Count -ne $traces.Count -or $chips.Count -ne [regex]::Matches($log,'PULSE_CONTACT').Count){throw "Wrong contact count on $peer"}
+    $matched=[Collections.Generic.HashSet[int]]::new()
     foreach($trace in $traces){
         $distance=[double]$trace.Groups[5].Value
         $fan=$trace.Groups[1].Value -eq 'fan'
-        $limit=[math]::Min($distance*.18,$(if($fan){12.0}else{22.0}))
+        $limit=[math]::Min($distance*.22,$(if($fan){18.0}else{34.0}))
         $chip=$chips[$traces.IndexOf($trace)]
         $glints=@($marks|Where-Object {$_.Groups[1].Value -eq '0' -and [double]$_.Groups[2].Value -le $limit -and
-            [math]::Abs([double]$_.Groups[3].Value+$limit-$distance) -lt .07})
+            !$matched.Contains($_.Index) -and [math]::Abs([double]$_.Groups[3].Value+$limit-$distance) -lt .06} | Select-Object -First 1)
+        if($glints.Count){[void]$matched.Add($glints[0].Index)}
+        $travel=[math]::Clamp((.018+$distance*.000014),.024,.062)
         if($distance -le 500 -or $glints.Count -ne 1 -or $chip.Groups[1].Value -cne $trace.Groups[1].Value -or
             [int]$chip.Groups[2].Value -ne $(if($fan){2}else{4}) -or
-            [math]::Abs([double]$chip.Groups[3].Value-(.025+$distance*.000018)) -gt .00006){throw "Incorrect short trace or contact styling on $peer"}
+            [math]::Abs([double]$chip.Groups[3].Value-$travel) -gt .00006){throw "Incorrect short trace or contact styling on $peer"}
     }
     $clear=[regex]::Matches($log,'PULSE_CLEAR visible=0 pool=(\d+) stop=[01]')
     if(!$clear.Count -or $clear.Count -ne [regex]::Matches($log,'PULSE_CLEAR').Count -or

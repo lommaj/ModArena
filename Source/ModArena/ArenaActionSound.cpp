@@ -128,11 +128,25 @@ void UArenaGearPool::HearAction(FVector From,int32 SourceId,uint8 Slot,bool Alte
     if(!World || !S || World->GetNetMode()==NM_DedicatedServer || S->bLobbyOpen || S->Winner>=0) return;
     const auto* PC=World->GetFirstPlayerController();
     const auto* Me=PC?Cast<AArenaRunner>(PC->GetPawn()):nullptr;
-    if(!Me || !Me->Scorecard() || !FMath::IsFinite(Me->Volume) || Me->Volume<=0) return;
+    if(!Me || !Me->Scorecard()) return;
     const auto CatalogRows=ArenaCatalog::Rows(ArenaCatalog::Profile(S));
     if(!CatalogRows.IsValidIndex(Slot)) return;
     const bool Local=SourceId==Me->Scorecard()->GetPlayerId();
-    const float Gain=FMath::Min(Me->Volume,1.f)*(Local?.46f:.32f);
+    // Reuse the accepted shot's owner and kit. Muting audio must not mute
+    // the remote gun, and the first-person shooter already predicted it.
+    if(!Local && !Alternate && S->Playlist=="SALTRUN" && !Me->bReduced && !Me->bStableView && Me->EffectsPreset!=0){
+        for(const auto& PS:S->PlayerArray){
+            if(!PS || PS->GetPlayerId()!=SourceId) continue;
+            auto* Shooter=Cast<AArenaRunner>(PS->GetPawn());
+            auto* Gear=Shooter?Shooter->FindComponentByClass<UArenaGear>():nullptr;
+            if(Gear && Gear->FlashSection!=INDEX_NONE && Gear->Worn==uint8(CatalogRows[Slot].Form))
+                Gear->FlashLeft=.025f;
+            break;
+        }
+    }
+    if(!FMath::IsFinite(Me->Volume) || Me->Volume<=0) return;
+    const bool Suppressed=CatalogRows[Slot].Form==ArenaCatalog::EForm::Veil && !Alternate;
+    const float Gain=FMath::Min(Me->Volume,1.f)*(Local?.46f:.32f)*(Suppressed?.36f:1.f);
     const auto Samples=ArenaTimbre::Samples(CatalogRows[Slot].Action,Alternate);
     if(Samples.IsEmpty()) return;
 #if WITH_EDITOR
@@ -271,7 +285,25 @@ void UArenaGearPool::PlayFootstep(FVector At,bool Local,uint8 Surface,float Inte
 #endif
 }
 
-void UArenaGearPool::PlayExplosion(FVector At,float Scale)
+void UArenaGearPool::PlayReload(ArenaTimbre::EReload Cue,float Volume)
+{
+#if !UE_SERVER
+    auto* World=GetWorld();
+    if(!World || World->GetNetMode()==NM_DedicatedServer || !World->AllowAudioPlayback() ||
+        !FMath::IsFinite(Volume) || Volume<=0) return;
+    const auto Samples=ArenaTimbre::ReloadSamples(Cue);
+    if(Samples.IsEmpty()) return;
+    auto* Wave=AcquirePooledWave(ActionWavePool,ActionWaveCursor,ArenaActionAudio::Voices,ArenaTimbre::SampleRate);
+    if(!Wave) return;
+    Wave->ResetAudio();
+    Wave->Duration=float(Samples.Num())/ArenaTimbre::SampleRate;
+    Wave->QueueAudio(reinterpret_cast<const uint8*>(Samples.GetData()),Samples.Num()*sizeof(int16));
+    if(auto* Audio=UGameplayStatics::SpawnSound2D(World,Wave,.32f*FMath::Min(Volume,1.f),1.f,0.f,ActionVoices))
+        Audio->StopDelayed(Wave->Duration+.025f);
+#endif
+}
+
+void UArenaGearPool::PlayExplosion(FVector At,float Scale,ArenaTimbre::EBlast Kind)
 {
 #if !UE_SERVER
     auto* World=GetWorld();
@@ -286,7 +318,7 @@ void UArenaGearPool::PlayExplosion(FVector At,float Scale)
     const auto* Me=PC?Cast<AArenaRunner>(PC->GetPawn()):nullptr;
     if(!Me || !FMath::IsFinite(Me->Volume) || Me->Volume<=0) return;
     if(FVector::DistSquared(Me->GetActorLocation(),At)>FMath::Square(4600.)) return;
-    const auto Samples=ArenaTimbre::ExplosionSamples(uint8(ActionWaveCursor&1));
+    const auto Samples=ArenaTimbre::ExplosionSamples(uint8(ActionWaveCursor&1),Kind);
     if(Samples.IsEmpty()) return;
     if(!ActionFalloff){
         ActionFalloff=NewObject<USoundAttenuation>(this);

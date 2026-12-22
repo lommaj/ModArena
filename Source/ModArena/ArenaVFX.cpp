@@ -9,6 +9,8 @@
 #include "NiagaraSystem.h"
 #include "ProceduralMeshComponent.h"
 #include "Engine/World.h"
+#include "GameFramework/PlayerController.h"
+#include "Camera/PlayerCameraManager.h"
 
 namespace
 {
@@ -150,7 +152,7 @@ void FArenaNiagaraPool::SpawnImpact(AArenaState* State, const FVector& At, const
 }
 
 void FArenaNiagaraPool::SpawnBlast(AArenaState* State, const FVector& At, const FLinearColor& Tint,
-                                   float Scale, bool Reduced, const FVector& SurfaceNormal)
+                                   float Scale, bool Reduced)
 {
     const float S = Scale * (Reduced ? 0.50f : 1.0f);
     Emit(State, EKind::Blast, At, FRotator::ZeroRotator, Tint, S * 1.02f, Reduced ? 0.22f : 0.42f);
@@ -166,15 +168,11 @@ void FArenaNiagaraPool::SpawnBlast(AArenaState* State, const FVector& At, const 
         EmitBlastLight(State, At, Tint, Scale);
         SpawnShockwave(State, At, Tint, 145.f * FMath::Clamp(Scale, 0.7f, 3.5f),
             FMath::Clamp(0.24f + 0.08f * Scale, 0.24f, 0.58f), Scale >= 1.6f, false);
-        if (Scale >= 1.0f && !SurfaceNormal.IsNearlyZero())
-        {
-            EmitScorch(State, At, SurfaceNormal, Scale);
-        }
     }
 }
 
 void FArenaNiagaraPool::SpawnShockwave(AArenaState* State, const FVector& At, const FLinearColor& Tint,
-                                       float MaxRadiusCm, float Duration, bool bDoubleRing, bool Reduced)
+                                       float MaxRadiusCm, float Duration, bool bDoubleRing, bool Reduced, FVector SurfaceNormal)
 {
     if (Reduced || !IsValid(State) || State->GetNetMode() == NM_DedicatedServer || !State->Alloy) return;
     int32 Index = Shockwaves.IndexOfByPredicate([](const FShockwave& S) { return S.Age >= S.Duration; });
@@ -231,8 +229,10 @@ void FArenaNiagaraPool::SpawnShockwave(AArenaState* State, const FVector& At, co
     Slot.Duration = FMath::Clamp(Duration, 0.14f, 0.75f);
     Slot.PeakGlow = bDoubleRing ? 11.f : 8.f;
     Slot.bDoubleRing = bDoubleRing;
+    Slot.bSurfaceAligned = !SurfaceNormal.IsNearlyZero();
+    const FRotator Plane = Slot.bSurfaceAligned ? FRotationMatrix::MakeFromZ(SurfaceNormal).Rotator() : FRotator(14.f, 0.f, 8.f);
     Slot.Age = 0.f;
-    if (auto* M = Slot.RingA.Get()) { M->SetWorldLocationAndRotation(At, FRotator(14.f, 0.f, 8.f)); M->SetWorldScale3D(FVector(0.18f)); M->SetVisibility(true); }
+    if (auto* M = Slot.RingA.Get()) { M->SetWorldLocationAndRotation(At, Plane); M->SetWorldScale3D(FVector(0.18f)); M->SetVisibility(true); }
     if (auto* M = Slot.RingB.Get()) { M->SetWorldLocationAndRotation(At, FRotator(-58.f, 35.f, 42.f)); M->SetWorldScale3D(FVector(0.15f)); M->SetVisibility(bDoubleRing); }
     if (auto* M = Slot.RingC.Get()) { M->SetWorldLocationAndRotation(At, FRotator(64.f, -45.f, -24.f)); M->SetWorldScale3D(FVector(0.12f)); M->SetVisibility(bDoubleRing); }
 }
@@ -240,7 +240,7 @@ void FArenaNiagaraPool::SpawnShockwave(AArenaState* State, const FVector& At, co
 void FArenaNiagaraPool::SpawnSmokePuff(AArenaState* State, const FVector& At, const FVector& DriftDir,
                                        const FLinearColor& Tint, float Scale, bool Reduced)
 {
-    if (Reduced || !IsValid(State) || State->GetNetMode() == NM_DedicatedServer || !State->Sphere || !State->Alloy) return;
+    if (Reduced || !IsValid(State) || State->GetNetMode() == NM_DedicatedServer) return;
     int32 Index = Smokes.IndexOfByPredicate([](const FSmokePuff& S) { return S.Age >= S.Duration; });
     if (Index == INDEX_NONE)
     {
@@ -250,49 +250,36 @@ void FArenaNiagaraPool::SpawnSmokePuff(AArenaState* State, const FVector& At, co
     FSmokePuff& Slot = Smokes[Index];
     if (!Slot.Puff.IsValid())
     {
+        auto* Plane = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Plane.Plane"));
+        auto* Vapor = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Effects/VFX/M_ProjectileVapor.M_ProjectileVapor"));
+        if (!Plane || !Vapor) return;
         auto* M = NewObject<UStaticMeshComponent>(State);
-        M->SetStaticMesh(State->Sphere);
+        M->SetStaticMesh(Plane);
         M->SetMobility(EComponentMobility::Movable);
         M->SetCollisionEnabled(ECollisionEnabled::NoCollision);
         M->SetGenerateOverlapEvents(false);
         M->SetCanEverAffectNavigation(false);
         M->SetCastShadow(false);
         M->SetVisibleInRayTracing(false);
-        auto* Mat = UMaterialInstanceDynamic::Create(State->Alloy, M);
-        if (Mat)
-        {
-            Mat->SetScalarParameterValue(TEXT("Metal"), 0.0f);
-            Mat->SetScalarParameterValue(TEXT("Rough"), 0.25f);
-            M->SetMaterial(0, Mat);
-        }
+        M->SetVisibility(false);
+        auto* Mat = UMaterialInstanceDynamic::Create(Vapor, M);
+        M->SetMaterial(0, Mat);
         M->RegisterComponent();
         Slot.Puff = M;
         Slot.Mat = Mat;
     }
-    // Sleek glowing exhaust ember streak (elongated along travel dir, shrinking cleanly — never a gray ping-pong ball).
-    const bool bIsEnergy = (Tint.G > 0.7f || Tint.B > 0.7f);
-    const FLinearColor EmberTint = bIsEnergy ? Tint : FLinearColor(1.f, 0.52f, 0.10f);
-    Slot.PeakGlow = bIsEnergy ? 5.5f : 7.5f;
-    if (Slot.Mat.IsValid())
-    {
-        Slot.Mat->SetVectorParameterValue(TEXT("Tint"), EmberTint);
-        Slot.Mat->SetScalarParameterValue(TEXT("Glow"), Slot.PeakGlow);
-    }
-    const FVector BackDir = DriftDir.IsNearlyZero() ? FVector(-1, 0, 0) : DriftDir.GetSafeNormal();
-    const FVector Jitter(FMath::FRandRange(-4.f, 4.f), FMath::FRandRange(-4.f, 4.f), FMath::FRandRange(-3.f, 5.f));
-    Slot.Origin = At + Jitter;
-    Slot.Drift = BackDir * 75.0 + FVector(0.0, 0.0, 18.0);
-    Slot.AlignRot = BackDir.Rotation();
-    Slot.StartScale = 0.024f * FMath::Clamp(Scale, 0.4f, 1.8f);
-    Slot.EndScale = 0.003f;
-    Slot.Duration = 0.20f;
+    Slot.Puff->SetVisibility(false);
+    Slot.Spin = FMath::FRandRange(-PI, PI);
+    Slot.Mat->SetScalarParameterValue(TEXT("Seed"), FMath::FRandRange(0.f, 32.f));
+    Slot.Mat->SetVectorParameterValue(TEXT("Tint"), Tint);
+    Slot.Mat->SetScalarParameterValue(TEXT("Glow"), .84f);
+    Slot.Origin = At;
+    Slot.Drift = DriftDir.GetSafeNormal() * 26. + FVector(0.,0.,38.) + FMath::VRand() * 12.;
+    Slot.StartScale = .36f * Scale;
+    Slot.EndScale = .95f * Scale;
+    Slot.Opacity = .66f * FMath::Min(1.f, Scale);
+    Slot.Duration = .48f;
     Slot.Age = 0.f;
-    if (auto* M = Slot.Puff.Get())
-    {
-        M->SetWorldLocationAndRotation(Slot.Origin, Slot.AlignRot);
-        M->SetWorldScale3D(FVector(Slot.StartScale * 4.2f, Slot.StartScale * 0.75f, Slot.StartScale * 0.75f));
-        M->SetVisibility(true);
-    }
 }
 
 void FArenaNiagaraPool::SpawnTracer(AArenaState* State, const FVector& Start, const FVector& End,
@@ -312,7 +299,7 @@ void FArenaNiagaraPool::SpawnTrail(AArenaState* State, const FVector& At, const 
     Emit(State, EKind::Tracer, At, Rot, Tint, Scale * 0.12f, 0.12f);
 }
 
-void FArenaNiagaraPool::EmitBlastLight(AArenaState* State, const FVector& At, const FLinearColor& Tint, float Scale)
+void FArenaNiagaraPool::EmitBlastLight(AArenaState* State, const FVector& At, const FLinearColor& Tint, float Scale, bool bIon)
 {
     if (!IsValid(State) || State->GetNetMode() == NM_DedicatedServer) return;
     int32 Index = Lights.IndexOfByPredicate([](const FBlastLight& L) { return L.Age >= L.Duration; });
@@ -332,72 +319,20 @@ void FArenaNiagaraPool::EmitBlastLight(AArenaState* State, const FVector& At, co
         Slot.Light = Light;
     }
     UPointLightComponent* Light = Slot.Light.Get();
-    const FLinearColor FlashColor = FMath::Lerp(Tint, FLinearColor(1.f, 0.62f, 0.22f), 0.55f);
+    const FLinearColor FlashColor = bIon ? Tint : FMath::Lerp(Tint, FLinearColor(1.f, 0.62f, 0.22f), 0.55f);
     Slot.PeakIntensity = 75.f * FMath::Clamp(Scale, 0.6f, 2.0f);
-    Slot.Duration = 0.28f;
+    Slot.Duration = bIon ? .105f : .28f;
     Slot.Age = 0.f;
     Light->SetWorldLocation(At);
-    Light->SetLightColor(FlashColor.ToFColor(true));
+    Light->SetLightColor(FlashColor);
     Light->SetAttenuationRadius(950.f * FMath::Clamp(Scale, 0.7f, 1.8f));
     Light->SetIntensity(Slot.PeakIntensity);
     Light->SetVisibility(true);
 }
 
-void FArenaNiagaraPool::EmitScorch(AArenaState* State, const FVector& At, const FVector& Normal, float Scale)
-{
-    if (!IsValid(State) || State->GetNetMode() == NM_DedicatedServer || !State->Sphere || !State->Alloy) return;
-    UWorld* World = State->GetWorld();
-    if (!World) return;
-    const FVector N = Normal.GetSafeNormal();
-    if (N.IsNearlyZero()) return;
-    // Only stamp scorch marks onto real static world geometry — NEVER spawn floating black orbs/discs on player hits or midair blasts!
-    FHitResult SurfaceHit;
-    FCollisionQueryParams Params(SCENE_QUERY_STAT(ArenaBlastScorch), false);
-    if (!World->LineTraceSingleByChannel(SurfaceHit, At + N * 12.0, At - N * 22.0, ECC_WorldStatic, Params) || !SurfaceHit.bBlockingHit)
-    {
-        return;
-    }
-    const FVector SurfN = SurfaceHit.ImpactNormal.GetSafeNormal();
-    if (SurfN.IsNearlyZero()) return;
-    int32 Index = Scorches.IndexOfByPredicate([](const FScorch& Sc) { return Sc.Age >= Sc.Duration; });
-    if (Index == INDEX_NONE)
-    {
-        if (Scorches.Num() < ScorchLimit) Index = Scorches.AddDefaulted();
-        else { Index = ScorchCursor; ScorchCursor = (ScorchCursor + 1) % ScorchLimit; }
-    }
-    FScorch& Slot = Scorches[Index];
-    if (!Slot.Disc.IsValid())
-    {
-        auto* Disc = NewObject<UStaticMeshComponent>(State);
-        Disc->SetStaticMesh(State->Sphere);
-        Disc->SetMobility(EComponentMobility::Movable);
-        Disc->SetCollisionEnabled(ECollisionEnabled::NoCollision);
-        Disc->SetGenerateOverlapEvents(false);
-        Disc->SetCanEverAffectNavigation(false);
-        Disc->SetCastShadow(false);
-        if (auto* Mat = UMaterialInstanceDynamic::Create(State->Alloy, Disc))
-        {
-            Mat->SetVectorParameterValue(TEXT("Tint"), FLinearColor(0.025f, 0.024f, 0.022f));
-            Mat->SetScalarParameterValue(TEXT("Metal"), 0.02f);
-            Mat->SetScalarParameterValue(TEXT("Rough"), 0.98f);
-            Mat->SetScalarParameterValue(TEXT("Glow"), 0.0f);
-            Disc->SetMaterial(0, Mat);
-        }
-        Disc->RegisterComponent();
-        Slot.Disc = Disc;
-    }
-    UStaticMeshComponent* Disc = Slot.Disc.Get();
-    const float Radius = FMath::Clamp(Scale, 0.6f, 1.5f) * 0.48f;
-    // Snap strictly flush to the traced static wall/floor surface so it never floats in midair.
-    Disc->SetWorldLocationAndRotation(FVector(SurfaceHit.ImpactPoint) + SurfN * 0.45, SurfN.Rotation());
-    Disc->SetWorldScale3D(FVector(0.008f, Radius, Radius));
-    Disc->SetVisibility(true);
-    Slot.Age = 0.f;
-    Slot.Duration = 14.f;
-}
-
 void FArenaNiagaraPool::Update(float Dt, bool Stop)
 {
+    UpdateBursts(Dt, Stop);
     if (Active)
     {
         for (FEntry& Slot : Entries)
@@ -431,16 +366,6 @@ void FArenaNiagaraPool::Update(float Dt, bool Stop)
             Slot.Light->SetIntensity(Slot.PeakIntensity * Remain * Remain);
         }
     }
-    for (FScorch& Slot : Scorches)
-    {
-        if (Slot.Age >= Slot.Duration) continue;
-        Slot.Age = Stop ? Slot.Duration : Slot.Age + Dt;
-        if (Slot.Age >= Slot.Duration || !Slot.Disc.IsValid())
-        {
-            if (UStaticMeshComponent* Disc = Slot.Disc.Get()) Disc->SetVisibility(false);
-            Slot.Age = Slot.Duration;
-        }
-    }
     for (FShockwave& Slot : Shockwaves)
     {
         if (Slot.Age >= Slot.Duration) continue;
@@ -462,7 +387,7 @@ void FArenaNiagaraPool::Update(float Dt, bool Stop)
         if (auto* M = Slot.RingA.Get())
         {
             M->SetWorldScale3D(FVector(RingScale, RingScale, RingScale * TubeThin));
-            M->AddWorldRotation(FRotator(0.f, Dt * 160.f, 0.f));
+            if (!Slot.bSurfaceAligned) M->AddWorldRotation(FRotator(0.f, Dt * 160.f, 0.f));
         }
         if (Slot.bDoubleRing && Slot.RingB.IsValid())
         {
@@ -489,9 +414,15 @@ void FArenaNiagaraPool::Update(float Dt, bool Stop)
         }
         const float T = FMath::Clamp(Slot.Age / FMath::Max(0.01f, Slot.Duration), 0.f, 1.f);
         const float S = FMath::Lerp(Slot.StartScale, Slot.EndScale, T);
-        Slot.Puff->SetWorldLocation(Slot.Origin + Slot.Drift * T);
-        Slot.Puff->SetWorldScale3D(FVector(FMath::Max(0.004f, S * 4.2f), FMath::Max(0.002f, S * 0.75f), FMath::Max(0.002f, S * 0.75f)));
-        if (Slot.Mat.IsValid()) Slot.Mat->SetScalarParameterValue(TEXT("Glow"), Slot.PeakGlow * (1.f - T) * (1.f - T));
+        const auto* PC = Slot.Puff->GetWorld()->GetFirstPlayerController();
+        const auto* Camera = PC ? PC->PlayerCameraManager.Get() : nullptr;
+        const FVector At = Slot.Origin + Slot.Drift * T;
+        const FVector Facing = Camera ? (Camera->GetCameraLocation()-At).GetSafeNormal() : FVector::UnitX();
+        const FQuat Spin(FVector::UnitZ(), Slot.Spin + T * .7f);
+        Slot.Puff->SetWorldTransform(FTransform(FRotationMatrix::MakeFromZ(Facing).ToQuat() * Spin, At, FVector(S)));
+        Slot.Mat->SetScalarParameterValue(TEXT("Age"), T);
+        Slot.Mat->SetScalarParameterValue(TEXT("OpacityScale"), Slot.Opacity * FMath::Square(1.f - T));
+        Slot.Puff->SetVisibility(true);
     }
 }
 
@@ -513,6 +444,17 @@ bool FArenaNiagaraPoolTest::RunTest(const FString&)
 
     FArenaNiagaraPool Pool;
     TestTrue(TEXT("Authored Niagara weapon systems load"), Pool.EnsureAssets() && Pool.HasAssets());
+
+    // Test the full contact path before the pool stress test. Neither cue
+    // should leave a solid mesh at the hit point, even after a frame hitch.
+    TArray<UStaticMeshComponent*> Before, After;
+    State->GetComponents(Before);
+    Pool.SpawnImpact(State, FVector::ZeroVector, FVector::UpVector, FLinearColor::Yellow, 1.f, false);
+    Pool.SpawnBlast(State, FVector::ZeroVector, FLinearColor::Red, 1.5f, false);
+    Pool.Update(1.f, false);
+    State->GetComponents(After);
+    TestEqual(TEXT("No impact sphere geometry"), After.Num(), Before.Num());
+    TestEqual(TEXT("Contact effects timed out"), Pool.Active, 0);
 
     // Emit 120 mixed bursts (muzzle, impact, blast, tracer) and verify strict pool cap and zero collision.
     for (int32 I = 0; I < 120; ++I)

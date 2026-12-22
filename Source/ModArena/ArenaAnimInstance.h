@@ -40,11 +40,11 @@ struct FArenaLocomotionAnimProxy : public FAnimInstanceProxy
     explicit FArenaLocomotionAnimProxy(UAnimInstance* InInstance) : FAnimInstanceProxy(InInstance) {}
 
     virtual void Initialize(UAnimInstance* InAnimInstance) override;
-    virtual void Update(float DeltaSeconds) override;
+    void AdvanceMotion(float DeltaSeconds);
     virtual bool Evaluate(FPoseContext& Output) override;
 
     void SetMotionInput(const FVector& InVelocity, const FVector& InFacing, float InAimPitchDeg, bool bInAirborne);
-    void SetWeaponGripInput(EArenaGripStyle InStyle, bool bInCrouching, float InFireFlash);
+    void SetWeaponGripInput(ArenaCatalog::EForm InForm, bool bInCrouching, float InFireFlash);
     void SetFacialInput(EArenaFaceLifeState InLife, float InGazeYawDeg, float InGazePitchDeg, float InHurtAlpha, uint32 InAppearanceStyle);
     void ResetFacialForSpawn(int32 Seed);
     UAnimSequence* GetPrimaryClip(float& OutTime) const;
@@ -59,12 +59,14 @@ struct FArenaLocomotionAnimProxy : public FAnimInstanceProxy
     float PlayRate = 1.f;
     float SmoothedPitchDeg = 0.f;
     float TargetPitchDeg = 0.f;
+    float StopTime = 0.f;
     float LandTimer = 0.f;
     float JumpTimer = 0.f;
     FVector Velocity = FVector::ZeroVector;
     FVector Facing = FVector::ForwardVector;
     bool bAirborne = false;
     bool bWasAirborne = false;
+    ArenaCatalog::EForm GripForm = ArenaCatalog::EForm::Count;
     EArenaGripStyle GripStyle = EArenaGripStyle::None;
     float GripBlendAlpha = 0.f;
     float CrouchBlendAlpha = 0.f;
@@ -78,6 +80,8 @@ struct FArenaLocomotionAnimProxy : public FAnimInstanceProxy
     uint32 AppearanceStyle = 0;
     bool bFacialEnabled = false;
 
+    // All eight mannequin jogs travel 600 cm/s before root locking.
+    static float JogRate(double Speed) { return FMath::Clamp(float(Speed / 600.), .15f, 2.1f); }
     static EArenaAnimClip SelectGroundedClip(const FVector& Vel, const FVector& Face);
 
 private:
@@ -87,7 +91,7 @@ private:
     void ApplyWeaponGripPose(FPoseContext& Output) const;
     void ApplyFacialHeadMotion(FPoseContext& Output) const;
 
-    mutable TWeakObjectPtr<UAnimSequence> CachedClips[int32(EArenaAnimClip::Count)];
+    UAnimSequence* CachedClips[int32(EArenaAnimClip::Count)]{};
 };
 
 // Lightweight C++ UAnimInstance providing smooth 8-directional locomotion cross-fading,
@@ -99,7 +103,7 @@ class MODARENA_API UArenaLocomotionAnimInstance : public UAnimInstance
     GENERATED_BODY()
 public:
     void SetMotionState(const FVector& Velocity, const FVector& Facing, float AimPitchDeg, bool bAirborne);
-    void SetWeaponGrip(EArenaGripStyle InStyle, bool bInCrouching = false, float InFireFlash = 0.f);
+    void SetWeaponGrip(ArenaCatalog::EForm InForm, bool bInCrouching = false, float InFireFlash = 0.f);
     void SetFacialState(EArenaFaceLifeState InLife, float InGazeYawDeg, float InGazePitchDeg, float InHurtAlpha, uint32 InAppearanceStyle);
     void ResetFacialForSpawn(int32 Seed);
     UAnimSequence* GetActiveClipAndTime(float& OutTime) const;
@@ -112,6 +116,11 @@ protected:
     virtual void DestroyAnimInstanceProxy(FAnimInstanceProxy* InProxy) override {}
 
 private:
+    friend struct FArenaLocomotionAnimProxy;
+    // Keep all directions alive while the worker thread samples the proxy.
+    UPROPERTY(Transient)
+    TArray<TObjectPtr<UAnimSequence>> MotionClips;
+
     FArenaLocomotionAnimProxy Proxy{this};
     float LastAppliedBlink = -1.f;
     float LastAppliedTension = -1.f;

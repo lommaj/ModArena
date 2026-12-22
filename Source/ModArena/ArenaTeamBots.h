@@ -2,6 +2,7 @@
 
 #include "CoreMinimal.h"
 #include "GameFramework/Controller.h"
+#include "ArenaCatalog.h"
 #include "ArenaTeamBots.generated.h"
 
 class AArenaMode;
@@ -41,12 +42,11 @@ public:
 // Pass the world velocity and the facing direction of the pawn, before any
 // local rotation needed to align its mesh.
 class USkeletalMeshComponent;
-enum class EArenaGripStyle : uint8;
 enum class EArenaFaceLifeState : uint8;
 namespace ArenaBotMotion
 {
     void Update(USkeletalMeshComponent* Mesh,FVector Velocity,FVector Facing,float AimPitchDeg=0.f,bool bAirborne=false,
-        EArenaGripStyle GripStyle=static_cast<EArenaGripStyle>(0),bool bCrouching=false,float FireFlash=0.f);
+        ArenaCatalog::EForm Form=ArenaCatalog::EForm::Count,bool bCrouching=false,float FireFlash=0.f);
     void UpdateFace(USkeletalMeshComponent* Mesh,EArenaFaceLifeState LifeState,float GazeYawDeg,float GazePitchDeg,
         float HurtAlpha,uint32 AppearanceStyle,bool bResetForSpawn=false,int32 Seed=0);
 }

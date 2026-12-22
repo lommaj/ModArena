@@ -1,5 +1,6 @@
 #pragma once
 #include "CoreMinimal.h"
+#include "ArenaTimbre.h"
 
 class AArenaState;
 class UNiagaraComponent;
@@ -10,7 +11,7 @@ class UStaticMeshComponent;
 
 // Bounded per-match pool of Niagara weapon VFX components (muzzle flash,
 // tracer streak, surface-typed impact sparks, explosive shockwave bursts,
-// transient blast flash lights, and charred surface scorch marks).
+// transient blast flash lights, and shockwaves).
 // Never allocates per shot once warmed, never collides, and never runs on
 // dedicated servers.
 struct MODARENA_API FArenaNiagaraPool
@@ -19,7 +20,6 @@ struct MODARENA_API FArenaNiagaraPool
 
     static constexpr int32 Limit = 32;
     static constexpr int32 LightLimit = 8;
-    static constexpr int32 ScorchLimit = 28;
     static constexpr int32 ShockwaveLimit = 16;
     static constexpr int32 SmokeLimit = 40;
 
@@ -36,7 +36,34 @@ struct MODARENA_API FArenaNiagaraPool
         float MaxRadius = 180.f;
         float PeakGlow = 8.f;
         bool bDoubleRing = false;
+        bool bSurfaceAligned = false;
     };
+
+    static constexpr int32 BurstLimit = 16;
+    struct FAmmoBurst
+    {
+        static constexpr int32 MaxLayers = 6;
+        TWeakObjectPtr<UStaticMeshComponent> Faces[MaxLayers];
+        TWeakObjectPtr<UMaterialInstanceDynamic> Materials[MaxLayers];
+        // The alternate core keeps its own material alive when the slot changes ammo.
+        TWeakObjectPtr<UStaticMeshComponent> SpareCore;
+        TWeakObjectPtr<UMaterialInstanceDynamic> SpareMaterial;
+        FVector Center, Normal;
+        ArenaTimbre::EBlast Kind = ArenaTimbre::EBlast::Standard;
+        float Age = 0, Duration = 0, Seed = 0;
+        int32 Layers = 0;
+        bool bReduced = false;
+        bool bIonMaterial = false;
+        void Draw();
+    };
+    struct FScorch
+    {
+        TWeakObjectPtr<class UDecalComponent> Decal;
+        TWeakObjectPtr<UMaterialInstanceDynamic> Mat;
+        float Remaining = 0;
+    };
+    TArray<FAmmoBurst> Bursts;
+    TArray<FScorch> Scorches;
 
     struct FSmokePuff
     {
@@ -44,12 +71,12 @@ struct MODARENA_API FArenaNiagaraPool
         TWeakObjectPtr<class UMaterialInstanceDynamic> Mat;
         FVector Origin = FVector::ZeroVector;
         FVector Drift = FVector::ZeroVector;
-        FRotator AlignRot = FRotator::ZeroRotator;
+        float Spin = 0.f;
         float Age = 1.f;
         float Duration = 0.f;
         float StartScale = 0.04f;
         float EndScale = 0.005f;
-        float PeakGlow = 3.5f;
+        float Opacity = .52f;
     };
 
     struct FEntry
@@ -68,21 +95,12 @@ struct MODARENA_API FArenaNiagaraPool
         float PeakIntensity = 0.f;
     };
 
-    struct FScorch
-    {
-        TWeakObjectPtr<UStaticMeshComponent> Disc;
-        float Age = 1.f;
-        float Duration = 0.f;
-    };
-
     TArray<FEntry> Entries;
     TArray<FBlastLight> Lights;
-    TArray<FScorch> Scorches;
     TArray<FShockwave> Shockwaves;
     TArray<FSmokePuff> Smokes;
     int32 Cursor = 0;
     int32 LightCursor = 0;
-    int32 ScorchCursor = 0;
     int32 ShockCursor = 0;
     int32 SmokeCursor = 0;
     int32 Active = 0;
@@ -92,8 +110,9 @@ struct MODARENA_API FArenaNiagaraPool
 
     void SpawnMuzzle(AArenaState* State, const FVector& At, const FVector& Forward, const FLinearColor& Tint, float Scale, bool Reduced);
     void SpawnImpact(AArenaState* State, const FVector& At, const FVector& Normal, const FLinearColor& Tint, float Scale, bool Reduced);
-    void SpawnBlast(AArenaState* State, const FVector& At, const FLinearColor& Tint, float Scale, bool Reduced, const FVector& SurfaceNormal = FVector::ZeroVector);
-    void SpawnShockwave(AArenaState* State, const FVector& At, const FLinearColor& Tint, float MaxRadiusCm, float Duration, bool bDoubleRing, bool Reduced);
+    void SpawnAmmoBurst(AArenaState* State, FVector At, FVector Normal, ArenaTimbre::EBlast Kind, bool Reduced);
+    void SpawnBlast(AArenaState* State, const FVector& At, const FLinearColor& Tint, float Scale, bool Reduced);
+    void SpawnShockwave(AArenaState* State, const FVector& At, const FLinearColor& Tint, float MaxRadiusCm, float Duration, bool bDoubleRing, bool Reduced, FVector SurfaceNormal = FVector::ZeroVector);
     void SpawnSmokePuff(AArenaState* State, const FVector& At, const FVector& DriftDir, const FLinearColor& Tint, float Scale, bool Reduced);
     void SpawnTracer(AArenaState* State, const FVector& Start, const FVector& End, const FLinearColor& Tint, float Scale, bool Reduced);
     void SpawnTrail(AArenaState* State, const FVector& At, const FVector& BackwardDir, const FLinearColor& Tint, float Scale, bool Reduced);
@@ -105,6 +124,7 @@ private:
 
     void Emit(AArenaState* State, EKind Kind, const FVector& At, const FRotator& Rot,
               const FLinearColor& Tint, float Scale, float Duration);
-    void EmitBlastLight(AArenaState* State, const FVector& At, const FLinearColor& Tint, float Scale);
-    void EmitScorch(AArenaState* State, const FVector& At, const FVector& Normal, float Scale);
+    void UpdateBursts(float Dt, bool Stop);
+    void StampScorch(AArenaState* State, FVector At, FVector Normal);
+    void EmitBlastLight(AArenaState* State, const FVector& At, const FLinearColor& Tint, float Scale, bool bIon = false);
 };

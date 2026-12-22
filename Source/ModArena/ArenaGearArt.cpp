@@ -1,4 +1,8 @@
 #include "ArenaGear.h"
+#include "GoreLab.h"
+#include "ArenaBeamTrails.h"
+#include "ArenaViewModel.h"
+#include "ProceduralMeshComponent.h"
 #include "ArenaMode.h"
 #include "ArenaCatalog.h"
 #include "ArenaVFX.h"
@@ -35,6 +39,11 @@ static EPath Path(ArenaCatalog::EForm Form,bool Alternate)
     default:return EPath::Pulse;
     }
 }
+// The wire flag also represents a heavy trigger or alternate bullet.
+static bool IsBlast(EPath Type, bool Burst)
+{
+    return Type==EPath::Field || (Burst && Type!=EPath::Trace);
+}
 #if WITH_EDITOR
 static bool Audit()
 {
@@ -47,6 +56,33 @@ static const TCHAR* Label(EPath Type)
     return Names[int32(Type)];
 }
 #endif
+
+// Resolve against the authoritative hit. A client may have no pane left
+// by the time it receives the event, or be looking at a different prop.
+static EArenaImpactSurface SurfaceOf(const AArenaState& State,const FHitResult* Hit)
+{
+    using E=EArenaImpactSurface;
+    if(!Hit) return E::Unknown;
+    if(!Hit->bBlockingHit || Cast<APawn>(Hit->GetActor())) return E::None;
+    if(State.Window && Hit->GetActor()==State.Window) return E::Glass;
+    const auto* Part=Hit->GetComponent();
+    if(!Part) return E::Unknown;
+    if(Part->ComponentHasTag(TEXT("Wood"))) return E::Wood;
+    if(Part->ComponentHasTag(TEXT("Glass"))) return E::Glass;
+    if(Part->ComponentHasTag(TEXT("Metal"))) return E::Metal;
+    if(Part->ComponentHasTag(TEXT("Concrete"))) return E::Concrete;
+    // Environment::Surface builds MIDs from the same parents for both
+    // Saltworks and imported maps. Rust (1) and corrugated sheet (5) are metal.
+    auto* Mat=Part->GetMaterial(0);
+    if(Mat){
+        for(int32 I=0;I<State.Surfaces.Num();++I){
+            auto* Parent=State.Surfaces[I].Get();
+            if(Parent && Mat->IsDependent(Parent))
+                return (I==1 || I==5)?E::Metal:E::Concrete;
+        }
+    }
+    return E::Unknown;
+}
 
 // Preserve the multicast's original Salt and Surge style numbers. The
 // other catalogs use their local indices. Only the active pack interprets
@@ -82,15 +118,18 @@ struct FArenaPulseCloud
         TWeakObjectPtr<UMaterialInstanceDynamic> Paint;
         FVector Begin,End,Bend;
         float Age=1,Duration=0,Length=0,Width=0,Glow=0;
-        bool Puff=false,Span=false,Shown=false;
+        bool Puff=false,Span=false,Shown=false,Debris=false;
     };
+    FArenaBeamTrails Beams;
+    FVector LastFoldOrigin=FVector::ZeroVector;
+    uint64 LastFoldFrame=MAX_uint64;
     TArray<FMark> Marks;
     int32 Cursor=0;
     int32 Active=0;
     static constexpr int32 Limit=256;
 
     void Add(AArenaState* State,FLinearColor Color,FVector Start,FVector Finish,FVector Curve,
-             float Length,float Width,float Intensity,float Seconds,float Delay,bool Puff,bool Span=false)
+             float Length,float Width,float Intensity,float Seconds,float Delay,bool Puff,bool Span=false,bool Debris=false)
     {
         int32 Index=Marks.IndexOfByPredicate([](const FMark& M){return M.Age>=M.Duration;});
         if(Index==INDEX_NONE){
@@ -100,7 +139,7 @@ struct FArenaPulseCloud
         auto& M=Marks[Index];
         if(!M.Shape.IsValid()){
             auto* Shape=NewObject<UStaticMeshComponent>(State);
-            Shape->SetStaticMesh(State->Sphere);
+            Shape->SetStaticMesh(Debris?State->Block:State->Sphere);
             Shape->SetMobility(EComponentMobility::Movable);
             Shape->SetCollisionEnabled(ECollisionEnabled::NoCollision);
             Shape->SetGenerateOverlapEvents(false);
@@ -118,6 +157,8 @@ struct FArenaPulseCloud
             M.Paint=Paint;
         }
         M.Shape->SetVisibility(false);
+        if(M.Debris!=Debris) M.Shape->SetStaticMesh(Debris?State->Block:State->Sphere);
+        M.Debris=Debris;
         M.Paint->SetVectorParameterValue(TEXT("Tint"),Color);
         M.Begin=Start; M.End=Finish; M.Bend=Curve;
         M.Length=Length; M.Width=Width; M.Glow=Intensity; M.Puff=Puff; M.Span=Span; M.Shown=false;
@@ -126,8 +167,44 @@ struct FArenaPulseCloud
         M.Age=-Delay;
     }
 
+    // Dry debris uses narrow, tumbling box fragments. Even a heavy rifle
+    // emits only a few short hot streaks, and only against confirmed metal.
+    void SaltImpact(AArenaState* State,FArenaNiagaraPool& FX,EArenaImpactSurface Surface,
+                    FVector At,FVector N,float Power,bool Fan,bool First,bool Reduced)
+    {
+        using E=EArenaImpactSurface;
+        if(Surface==E::None || N.IsNearlyZero()) return;
+        const bool Metal=Surface==E::Metal, Wood=Surface==E::Wood, Glass=Surface==E::Glass;
+        if(First && !Glass){
+            const auto Dust=Wood?FLinearColor(.54f,.31f,.13f):
+                Metal?FLinearColor(.30f,.32f,.34f):FLinearColor(.51f,.46f,.39f);
+            FX.SpawnSmokePuff(State,At+N*6.,N,Dust,Power*(Metal?.52f:1.f),Reduced);
+        }
+        if(!State->Block || Surface==E::Unknown || (Reduced && (!First || Metal)) || (Metal && !First)) return;
+        FVector U,V;
+        N.FindBestAxisVectors(U,V);
+        const int32 Count=Reduced?1:Metal?(Power>1.f?3:2):Fan?1:Glass?6:Power>1.f?5:3;
+        const float Scale=FMath::Clamp(Power,.54f,1.2f);
+        for(int32 I=0;I<Count;++I){
+            const double Angle=2.4*I+FMath::FRandRange(-.8f,.8f);
+            const FVector Side=U*FMath::Cos(Angle)+V*FMath::Sin(Angle);
+            const float Life=FMath::FRandRange(.74f,1.f)*(Metal?.104f:Glass?.255f:Wood?.225f:.18f);
+            const FVector Flight=(N*FMath::FRandRange(.4f,1.15f)+Side).GetSafeNormal()
+                *Scale*FMath::FRandRange(18.f,Metal?39.f:49.f);
+            const FVector Drop=FVector::UpVector*(490.*Life*Life);
+            const FVector Start=At+N*2.;
+            const auto Tint=Metal?FLinearColor(1.f,.56f,.15f):Glass?FLinearColor(.6f,.86f,.96f):
+                Wood?FLinearColor(.62f,.32f,.095f):FLinearColor(.61f,.55f,.47f);
+            const float Width=Metal?.27f:Wood?.58f:Glass?1.22f:.93f;
+            const float Length=Metal?5.2f:Wood?6.f:Glass?3.95f:2.1f;
+            Add(State,Tint,Start,Start+Flight-Drop,Drop*.25,Scale*Length,Scale*Width,
+                Metal?3.25f:Glass?.34f:.10f,Life,0.f,true,false,true);
+        }
+    }
+
     void Update(float Dt,bool Stop)
     {
+        Beams.Update(Dt,Stop);
         if(!Active) return;
         for(auto& M:Marks){
             if(M.Age>=M.Duration) continue;
@@ -149,8 +226,10 @@ struct FArenaPulseCloud
             const float Size=M.Puff?FMath::Sin(PI*(.12f+.88f*T)):(1-.42f*T);
             const float Fade=1-T;
             M.Paint->SetScalarParameterValue(TEXT("Glow"),M.Glow*Fade);
-            M.Shape->SetWorldTransform(FTransform(Tangent.Rotation(),Pos,
-                FVector(M.Span?M.Length:M.Length*Size,M.Width*Size,M.Width*Size)*.01f));
+            FRotator Rotation=Tangent.Rotation();
+            if(M.Debris && M.Glow<1.f) Rotation+=FRotator(185.*T,0.,520.*T);
+            M.Shape->SetWorldTransform(FTransform(Rotation,Pos,
+                FVector(M.Span?M.Length:M.Length*Size,M.Width*Size,M.Width*Size*(M.Debris?.44:1.))*.01f));
             if(!M.Shape->IsVisible()) M.Shape->SetVisibility(true);
 #if WITH_EDITOR
             if(!M.Shown && ArenaPulseArt::Audit() && !M.Puff){
@@ -209,21 +288,32 @@ void UArenaGearPool::UpdatePulseArt(float Dt,bool Stop)
 #endif
 }
 
-void UArenaGearPool::PresentPulse(ACharacter* Source,FVector From,FVector End,FVector Normal,bool Burst,uint8 Origin)
+void UArenaGearPool::PresentPulse(ACharacter* Source,FVector From,FVector End,FVector Normal,bool Burst,uint8 Origin,bool Bounce,const FHitResult* Contact)
 {
     if(!Source || !Source->HasAuthority()) return;
     const auto* S=Cast<AArenaState>(GetOwner());
     if(!S || S->bLobbyOpen || S->Winner>=0) return;
+    const auto Surface=ArenaPulseArt::SurfaceOf(*S,Contact);
     const auto* Gear=Source->FindComponentByClass<UArenaGear>();
     // Capture the source's role at contact. The viewer can be another
     // player, and a delayed base effect may predate an equipment switch.
     const uint8 Style=ArenaPulseArt::Encode(ArenaCatalog::Profile(S),Origin,
         Gear?Gear->ConfirmedSlot():0,ArenaCatalog::Kit(Cast<AArenaRunner>(Source)));
+    // Use the visible third-person barrel when the current attachment
+    // matches this shot. Dedicated servers and first person retain the
+    // resolved fallback. Never move the hit or re-run the trace.
+    const auto* Row=ArenaPulseArt::Resolve(ArenaCatalog::Profile(S),Style);
+    if(Row && (Row->Form==ArenaCatalog::EForm::Arc || Row->Form==ArenaCatalog::EForm::Prism) &&
+       Gear && Gear->Attachment.IsValid() && Gear->Worn==uint8(Row->Form) &&
+       !Source->IsLocallyControlled() && !Gear->Attachment->ComponentHasTag(TEXT("ArenaCollectorFallback"))){
+        const FVector Tip=Gear->Attachment->GetComponentTransform().TransformPosition(ArenaView::Muzzle(Row->Form));
+        if(FVector::DistSquared(Tip,From)<150.*150. && FVector::DotProduct(End-Tip,End-From)>0) From=Tip;
+    }
     if(PendingPulses.Num()>=48){
 #if WITH_EDITOR
         if(ArenaPulseArt::Audit()) UE_LOG(LogTemp,Display,TEXT("PULSE_DROP full=48"));
 #endif
-        if(S->GetNetMode()==NM_ListenServer) ShowPulse(From,End,Normal,Style,Burst);
+        if(S->GetNetMode()==NM_ListenServer) ShowPulse(From,End,Normal,Style,Burst,nullptr,Bounce,Surface);
         return;
     }
 #if WITH_EDITOR
@@ -232,7 +322,7 @@ void UArenaGearPool::PresentPulse(ACharacter* Source,FVector From,FVector End,FV
         From.X,From.Y,From.Z,End.X,End.Y,End.Z);
 #endif
     // Solo and listen-host feedback is immediate and is never replayed locally.
-    if(S->GetNetMode()!=NM_DedicatedServer) ShowPulse(From,End,Normal,Style,Burst);
+    if(S->GetNetMode()!=NM_DedicatedServer) ShowPulse(From,End,Normal,Style,Burst,nullptr,Bounce,Surface);
     if(S->HasAuthority() && S->GetNetMode()!=NM_Standalone){
         auto& Event=PendingPulses.AddDefaulted_GetRef();
         Event.From=From;
@@ -240,13 +330,15 @@ void UArenaGearPool::PresentPulse(ACharacter* Source,FVector From,FVector End,FV
         Event.Normal=Normal;
         Event.Style=Style;
         Event.Burst=Burst;
+        Event.Bounce=Bounce;
+        Event.Surface=Surface;
     }
 }
 
 void UArenaGearPool::ShowPulses_Implementation(const TArray<FArenaPulseEvent>& Events)
 {
     if(GetOwner()->GetNetMode()!=NM_Client) return;
-    for(const auto& E:Events) ShowPulse(E.From,E.End,E.Normal,E.Style,E.Burst);
+    for(const auto& E:Events) ShowPulse(E.From,E.End,E.Normal,E.Style,E.Burst,nullptr,E.Bounce,E.Surface);
 }
 
 void UArenaGearPool::EmitProjectileTrail(FVector At,FVector BackwardDir,FLinearColor Tint,float Scale)
@@ -275,9 +367,10 @@ void UArenaGearPool::EmitShockwave(FVector At,FLinearColor Tint,float MaxRadiusC
 }
 
 #if WITH_EDITOR
-void UArenaGearPool::PreviewPulse(FVector From,FVector End,FVector Normal,const TCHAR* PackName,uint8 Style,bool Burst)
+void UArenaGearPool::PreviewPulse(FVector From,FVector End,FVector Normal,const TCHAR* PackName,uint8 Style,bool Burst,const FHitResult* Contact)
 {
-    ShowPulse(From,End,Normal,Style,Burst,PackName);
+    if(const auto* State=Cast<AArenaState>(GetOwner()))
+        ShowPulse(From,End,Normal,Style,Burst,PackName,false,ArenaPulseArt::SurfaceOf(*State,Contact));
 }
 
 void UArenaGearPool::ClearTransientFX()
@@ -286,7 +379,7 @@ void UArenaGearPool::ClearTransientFX()
 }
 #endif
 
-void UArenaGearPool::ShowPulse(FVector From,FVector End,FVector Normal,uint8 Style,bool Burst,const TCHAR* OverridePack)
+void UArenaGearPool::ShowPulse(FVector From,FVector End,FVector Normal,uint8 Style,bool Burst,const TCHAR* OverridePack,bool Bounce,EArenaImpactSurface Surface)
 {
     auto* State=Cast<AArenaState>(GetOwner());
     if(!State || State->GetNetMode()==NM_DedicatedServer || !State->Sphere || !State->Alloy || State->bLobbyOpen || State->Winner>=0) return;
@@ -300,7 +393,7 @@ void UArenaGearPool::ShowPulse(FVector From,FVector End,FVector Normal,uint8 Sty
     const auto Type=ArenaPulseArt::Path(Item->Form,Burst);
     const FVector Axis=FVector(End)-FVector(From);
     const float Distance=Axis.Size();
-    if(Distance<1 || !FMath::IsFinite(Distance)) return;
+    if(!FMath::IsFinite(Distance) || (Distance<1 && Type!=EPath::Field && Surface==EArenaImpactSurface::Unknown)) return;
     if(!Pulses) Pulses=MakeShared<FArenaPulseCloud>();
     if(!NiagaraFX) NiagaraFX=MakeShared<FArenaNiagaraPool>();
     const bool bNiagaraLive=FApp::CanEverRender() && !GUsingNullRHI && NiagaraFX->EnsureAssets();
@@ -308,6 +401,9 @@ void UArenaGearPool::ShowPulse(FVector From,FVector End,FVector Normal,uint8 Sty
     const FVector Forward=Axis.GetSafeNormal();
     Forward.FindBestAxisVectors(A,B);
     const bool Ordinary=Type==EPath::Trace;
+    const bool Tactical=Item->Form==EForm::Spark || Item->Form==EForm::Wave || Item->Form==EForm::SaltPrism ||
+        Item->Form==EForm::Skip || Item->Form==EForm::Reach || Item->Form==EForm::Fold ||
+        Item->Form==EForm::Chime || Item->Form==EForm::Knot || Item->Form==EForm::Veil;
     const bool Fan=Item->Form==EForm::Fold || Item->Form==EForm::Tide;
     const bool Star=Item->Form==EForm::Frost;
     const bool Sniper=Item->Form==EForm::SaltPrism || Item->Form==EForm::Needle || Item->Form==EForm::Kite || Item->Form==EForm::Reach;
@@ -322,7 +418,10 @@ void UArenaGearPool::ShowPulse(FVector From,FVector End,FVector Normal,uint8 Sty
         Item->Form==EForm::Beam ? FLinearColor(1.f,.24f,.16f) :
         Item->Form==EForm::Frost ? FLinearColor(.24f,.90f,1.f) :
         Item->Form==EForm::Surge ? FLinearColor(.42f,1.f,.10f) :
-        Suppressed ? FLinearColor(.58f,.62f,.68f) :
+        Suppressed ? FLinearColor(.46f,.49f,.52f) :
+        Item->Form==EForm::Wave ? FLinearColor(1.f,.52f,.12f) :
+        Item->Form==EForm::Skip ? FLinearColor(1.f,.88f,.53f) :
+        Item->Form==EForm::Reach ? FLinearColor(1.f,.91f,.68f) :
         Sniper ? FLinearColor(.92f,.95f,1.f) :
         Ordinary ? FLinearColor(1.f,.74f,.28f) :
         Item->Tint;
@@ -337,7 +436,9 @@ void UArenaGearPool::ShowPulse(FVector From,FVector End,FVector Normal,uint8 Sty
         Pulses->Add(State,Color,X,Y,FVector::ZeroVector,FVector::Distance(X,Y),Width,Glow*Gain,Seconds,0,false,true);
     };
     const double LiveTime=GetWorld()?GetWorld()->GetTimeSeconds():0.0;
-    if(Type==EPath::Beam){
+    if(!Reduced && (Item->Form==EForm::Arc || Item->Form==EForm::Prism)){
+        Pulses->Beams.Fire(State,From,End,Normal,Item->Form==EForm::Prism);
+    }else if(Type==EPath::Beam){
         const bool bShock=Item->Form==EForm::Nexus;
         const bool bShockCombo=bShock && Burst;
         // Core blinding inner laser beam + iconic lingering railgun helical spiral OR ASMD shock rings!
@@ -394,18 +495,23 @@ void UArenaGearPool::ShowPulse(FVector From,FVector End,FVector Normal,uint8 Sty
             Previous=Next;
         }
     }else if(Ordinary){
-        if(Sniper){
-            // Crisp lingering supersonic white-silver contrail for AWP / UT99 Sniper / Q3F Recon!
-            Ribbon(From,End,FLinearColor(.92f,.95f,1.f),1.15f,3.8f,0.38f);
-            if(!Reduced) Ribbon(From,End,FLinearColor(.68f,.78f,.90f),2.2f,1.2f,0.28f);
-        }else{
-            // Sleek, fast ballistic bullet tracer (never a fat cartoon orb).
+        // The first-person mesh and the world use different projections.
+        // Leave the first two metres to the attached flash.
+        const float Clear=Tactical?200.f:0.f;
+        const FVector Start=From+Forward*Clear;
+        if(Distance>Clear && Sniper){
+            const float Life=Item->Form==EForm::SaltPrism?.45f:Item->Form==EForm::Reach?.19f:.38f;
+            Ribbon(Start,End,Tint,Item->Form==EForm::Reach?.69f:1.15f,3.8f,Life);
+            if(!Reduced) Ribbon(Start,End,FLinearColor(.68f,.78f,.90f),2.2f,1.2f,Life*.7f);
+        }else if(Distance>Clear){
             Travel=FMath::Clamp(.018f+Distance*.000014f,.024f,.062f);
-            const float Length=FMath::Min(.22f*Distance,Fan?18.f:Suppressed?16.f:34.f);
-            const float Width=Fan?.62f:Suppressed?.48f:.78f;
-            const float Glow=Suppressed?1.1f:3.4f;
+            const bool Rifle=Item->Form==EForm::Wave;
+            const float Length=FMath::Min(.22f*(Distance-Clear),Fan?18.f:Suppressed?16.f:Rifle?22.f:34.f);
+            const float Width=Item->Form==EForm::Skip?.39f:Item->Form==EForm::Fold?.41f:
+                Fan?.62f:Suppressed?.32f:Item->Form==EForm::Spark?.55f:Rifle?.34f:.78f;
+            const float Glow=Suppressed?1.1f:Rifle?1.55f:3.4f;
             const FVector Inset=Forward*(Length*.5f);
-            Pulses->Add(State,Tint,From+Inset,End-Inset,FVector::ZeroVector,Length,Width,
+            Pulses->Add(State,Tint,Start+Inset,End-Inset,FVector::ZeroVector,Length,Width,
                         Glow*Gain,Travel,0,false);
         }
     }else if(Type==EPath::Contact){
@@ -423,6 +529,11 @@ void UArenaGearPool::ShowPulse(FVector From,FVector End,FVector Normal,uint8 Sty
                         Span*.75f,1.8f,7.5f*Gain,.065f,0,false);
         }
     }else if(Type==EPath::Utility){
+        if(Item->Form==EForm::Chime && bNiagaraLive && !Reduced){
+            for(int32 I=0;I<2;++I)
+                NiagaraFX->SpawnShockwave(State,End+FVector(0,0,26*I-25),FLinearColor(.06f,1.f,.46f),
+                    58.f+I*14.f,.33f+I*.13f,false,false,FVector::UpVector);
+        }
         for(int I=-1;I<=1;++I){
             if(Reduced && I) continue;
             Pulses->Add(State,Tint,End+FVector(11*I,0,-16),End+FVector(11*I,0,33),B*I*4,
@@ -442,32 +553,83 @@ void UArenaGearPool::ShowPulse(FVector From,FVector End,FVector Normal,uint8 Sty
             Pulses->Add(State,Color,From,End,Radial*Span,Length,Star?1.8f:2.1f,6.5f*Gain,Travel,0,false);
         }
     }
-    if(bNiagaraLive && Type!=EPath::Utility && Type!=EPath::Contact && !Suppressed){
+    if(Tactical && FApp::CanEverRender() && !GUsingNullRHI){
+        // Only surface contact belongs here. The camera and held weapon
+        // each draw their own flash from the mounted barrel.
+        const bool First=!Fan || Pulses->LastFoldFrame!=GFrameCounter || !Pulses->LastFoldOrigin.Equals(From,2.);
+        if(Fan){Pulses->LastFoldFrame=GFrameCounter; Pulses->LastFoldOrigin=From;}
+        if(!Normal.IsNearlyZero()){
+            const FVector Face=Normal.GetSafeNormal();
+            const bool Heavy=Item->Form==EForm::SaltPrism;
+            const float Size=Heavy?1.38f:Fan?.31f:Suppressed?.36f:Item->Form==EForm::Knot?.48f:.72f;
+            Pulses->SaltImpact(State,*NiagaraFX,Surface,End,Face,Size,Fan,First,Reduced);
+        }
+        return;
+    }
+    if(bNiagaraLive && Type!=EPath::Field && Type!=EPath::Utility && Type!=EPath::Contact && !Suppressed){
         const float MuzzleScale=Burst?1.30f:(Sniper?1.35f:(Type==EPath::Beam || Type==EPath::Arc?1.15f:(Fan?1.25f:.80f)));
         NiagaraFX->SpawnMuzzle(State,From,Forward,Tint,MuzzleScale,Reduced);
         if(Ordinary && !Fan && !Sniper) NiagaraFX->SpawnTracer(State,From,End,Tint,.72f,Reduced);
     }
     // Surface contact / detonation VFX + 3D Shockwave Domes!
     const FVector N=FVector(Normal).GetSafeNormal();
+    if(Bounce && Item->Form==EForm::Comet){
+        // A ricochet has no blast, shockwave, muzzle flash or explosion audio.
+        if(bNiagaraLive) NiagaraFX->SpawnImpact(State,End,N,FLinearColor(1.f,.65f,.26f),.65f,Reduced);
+        else {
+            N.FindBestAxisVectors(A,B);
+            for(int32 I=0;I<(Reduced?1:4);++I){
+                const FVector D=N*8.+(A*FMath::Cos(2.4*I)+B*FMath::Sin(2.4*I))*15.;
+                Pulses->Add(State,FLinearColor(1.f,.62f,.24f),End,End+D,N*3.,5,.8f,4*Gain,.11f,0,true);
+            }
+        }
+        return;
+    }
     const bool bShockCombo=(Item->Form==EForm::Nexus && Burst);
     const bool bRedeemer=(Item->Form==EForm::Crown);
     if(bNiagaraLive && (bShockCombo || bRedeemer)){
         const FLinearColor DomeTint=bRedeemer?FLinearColor(1.f,.82f,.32f):FLinearColor(.74f,.18f,1.f);
         const float BlastScale=bRedeemer?2.85f:2.15f;
-        NiagaraFX->SpawnBlast(State,FVector(End)+N*6.,DomeTint,BlastScale,Reduced,N);
+        NiagaraFX->SpawnBlast(State,FVector(End)+N*6.,DomeTint,BlastScale,Reduced);
         NiagaraFX->SpawnShockwave(State,FVector(End)+N*6.,DomeTint,bRedeemer?720.f:460.f,bRedeemer?0.68f:0.52f,true,Reduced);
         return;
     }
     if(N.IsNearlyZero()) return;
+    using ArenaTimbre::EBlast;
+    const EBlast Kind=Item->Form==EForm::Comet ? EBlast::Comet :
+                      Item->Form==EForm::Vortex ? EBlast::Vortex :
+                      Item->Form==EForm::Eclipse ? EBlast::Eclipse : EBlast::Standard;
+    if(Kind!=EBlast::Standard && FApp::CanEverRender() && !GUsingNullRHI){
+        NiagaraFX->SpawnAmmoBurst(State,End,N,Kind,Reduced);
+        if(Reduced) return;
+
+        // Fan out thin hot splinters on ballistic arcs. Plasma discharges along the surface.
+        const bool Ion=Kind==EBlast::Eclipse, Frag=Kind==EBlast::Comet;
+        const int32 Count=Ion?9:Frag?26:14;
+        N.FindBestAxisVectors(A,B);
+        const FVector Center=End+N*5.;
+        for(int32 I=0;I<Count;++I){
+            const double Angle=UE_TWO_PI*(I+FMath::FRand())/Count;
+            const FVector Radial=A*FMath::Cos(Angle)+B*FMath::Sin(Angle);
+            const float Life=FMath::FRandRange(.58f,1.f)*(Ion?.12f:Frag?.42f:.54f);
+            const FVector Drop=FVector::UpVector*(Ion?0.:490.*Life*Life);
+            const FVector Dir=(Radial+N*(Ion?.12:FMath::FRandRange(.23f,1.22f))).GetSafeNormal();
+            const FVector Reach=Dir*FMath::FRandRange(.48f,1.f)*(Ion?86.:Frag?204.:224.);
+            const FLinearColor Color=Ion?FLinearColor(.09f,.68f,1.f):FLinearColor(1.f,FMath::FRandRange(.18f,.72f),.04f);
+            Pulses->Add(State,Color,Center,Center+Reach-Drop,Drop*.25,
+                        Ion?12.f:Frag?19.f:9.f,Ion?.8f:1.3f,6.f*Gain,Life,0,true);
+        }
+        return;
+    }
     if(bNiagaraLive){
-        if(Burst || Type==EPath::Field){
-            const bool bPlasmaSplash=(Item->Form==EForm::Eclipse || Item->Form==EForm::Chorus);
+        if(ArenaPulseArt::IsBlast(Type,Burst)){
+            const bool bPlasmaSplash=Item->Form==EForm::Chorus;
             const bool bBioSplat=(Item->Form==EForm::Vault);
-            const FLinearColor BlastTint=bPlasmaSplash?(Item->Form==EForm::Chorus?FLinearColor(.12f,1.f,.36f):FLinearColor(.10f,.78f,1.f))
+            const FLinearColor BlastTint=bPlasmaSplash?FLinearColor(.12f,1.f,.36f)
                 :bBioSplat?FLinearColor(.32f,1.f,.06f)
                 :FLinearColor(1.f,.48f,.10f);
             const float BlastScale=bPlasmaSplash?0.62f:bBioSplat?(Burst?1.35f:0.78f):(Burst?1.45f:1.15f);
-            NiagaraFX->SpawnBlast(State,FVector(End)+N*4.,BlastTint,BlastScale,Reduced,N);
+            NiagaraFX->SpawnBlast(State,FVector(End)+N*4.,BlastTint,BlastScale,Reduced);
         }else{
             const FLinearColor SparkColor=Ordinary?FLinearColor(1.f,.80f,.38f):Tint;
             NiagaraFX->SpawnImpact(State,FVector(End),N,SparkColor,Fan?.75f:Sniper?1.35f:1.f,Reduced);
@@ -505,6 +667,57 @@ void UArenaGearPool::ShowPulse(FVector From,FVector End,FVector Normal,uint8 Sty
 
 #if WITH_DEV_AUTOMATION_TESTS
 #include "Misc/AutomationTest.h"
+#include "Misc/ScopeExit.h"
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FArenaSaltSurfacesTest,"ModArena.Salt.SurfaceImpacts",
+    EAutomationTestFlags::ClientContext|EAutomationTestFlags::EditorContext|EAutomationTestFlags::EngineFilter)
+bool FArenaSaltSurfacesTest::RunTest(const FString&)
+{
+    using E=EArenaImpactSurface;
+    auto* World=UWorld::CreateWorld(EWorldType::Game,false);
+    ON_SCOPE_EXIT { World->DestroyWorld(false); };
+    World->InitializeActorsForPlay(FURL());
+    auto* State=World->SpawnActor<AArenaState>();
+    if(!TestNotNull(TEXT("Impact fixture"),State)) return false;
+    FArenaPulseCloud Cloud;
+    FArenaNiagaraPool FX;
+    const FVector Start(0,0,100), End(400,0,100);
+    for(int32 Kind:{0,1,5}){
+        auto* Wall=State->Surface(FVector(200,0,100),FVector(20,160,160),FLinearColor::White,Kind,true);
+        FHitResult Hit;
+        if(!TestTrue(TEXT("Actual cover trace"),World->LineTraceSingleByChannel(Hit,Start,End,ECC_Visibility)
+            && Hit.GetComponent()==Wall)) return false;
+        TestTrue(TEXT("Concrete, rust and corrugated parents"),
+            ArenaPulseArt::SurfaceOf(*State,&Hit)==(Kind==0?E::Concrete:E::Metal));
+        Wall->ComponentTags.Add(TEXT("Wood"));
+        TestTrue(TEXT("Timber override"),ArenaPulseArt::SurfaceOf(*State,&Hit)==E::Wood);
+        Wall->ComponentTags.Reset();
+        Wall->ComponentTags.Add(TEXT("Glass"));
+        TestTrue(TEXT("Glass override"),ArenaPulseArt::SurfaceOf(*State,&Hit)==E::Glass);
+        Wall->DestroyComponent();
+    }
+    FHitResult Miss;
+    TestTrue(TEXT("Miss"),ArenaPulseArt::SurfaceOf(*State,&Miss)==E::None);
+    for(E Surface:{E::Concrete,E::Wood,E::Glass,E::Metal}){
+        Cloud.SaltImpact(State,FX,Surface,End,FVector::UpVector,.72f,false,true,false);
+        Cloud.Update(.03f,false);
+        TestTrue(TEXT("Bounded debris"),Cloud.Active>0 && Cloud.Active<=(Surface==E::Metal?3:6));
+        for(const auto& Part:Cloud.Marks){
+            if(!Part.Shape.IsValid() || !Part.Shape->IsVisible()) continue;
+            TestTrue(TEXT("No round debris"),Part.Shape->GetStaticMesh()==State->Block && !Part.Shape->IsCollisionEnabled());
+            TestTrue(TEXT("Only metal sparks"),(Part.Glow>1.f)==(Surface==E::Metal));
+        }
+        Cloud.Update(.45f,false);
+        FX.Update(.7f,false);
+        TestEqual(TEXT("No persistent contact geometry"),Cloud.Active,0);
+    }
+    Cloud.SaltImpact(State,FX,E::Metal,End,FVector::UpVector,1.f,false,true,true);
+    TestEqual(TEXT("Reduced sparks off"),Cloud.Active,0);
+    Cloud.Add(State,FLinearColor::White,Start,End,FVector::ZeroVector,25,1,1,.08f,0,false);
+    TestTrue(TEXT("Tracer restores original shape"),Cloud.Marks[0].Shape->GetStaticMesh()==State->Sphere);
+    Cloud.Update(0,true);
+    return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FArenaPulseArtTest,"ModArena.Gear.PulseArt",
     EAutomationTestFlags::EditorContext|EAutomationTestFlags::ClientContext|EAutomationTestFlags::EngineFilter)
 bool FArenaPulseArtTest::RunTest(const FString&)
@@ -531,6 +744,11 @@ bool FArenaPulseArtTest::RunTest(const FString&)
         }
     }
     TestTrue(TEXT("Carbine, shotgun and machine gun use bullets"),Path(F::Pulse,false)==EPath::Trace && Path(F::Nova,false)==EPath::Trace && Path(F::Tide,true)==EPath::Trace);
+    for (F Form : {F::Pulse, F::Tide, F::Nova, F::SaltPrism, F::Needle, F::Fold}){
+        for(bool Heavy : {false,true})
+            TestFalse(TEXT("Ballistic hits never detonate"),IsBlast(Path(Form,Heavy),Heavy));
+    }
+    TestTrue(TEXT("Projectile contacts still detonate"),IsBlast(EPath::Field,false));
     TestTrue(TEXT("Contact stays local"),Path(F::Knot,false)==EPath::Contact && Path(F::Flux,true)==EPath::Contact);
     TestTrue(TEXT("Utility and primary differ"),Path(F::Chime,true)==EPath::Utility && Path(F::Chime,false)==EPath::Trace);
     TestTrue(TEXT("Explicit energy only"),Path(F::Arc,false)==EPath::Arc &&

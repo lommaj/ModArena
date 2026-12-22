@@ -83,7 +83,7 @@ The first import logged 36,586 triangles across ten sections. The importer check
 
 ## Split sleeves for fallen contestants
 
-Call `ArenaOpponent::Dress(Mesh, Style, Team, true)` before physics starts to prefer `SK_RookSleeves`. The original three-argument call still selects `SK_Rook`. If the extra mesh is missing or its skeleton or physics asset differs from the current rig, the helper tries the original. The log identifies the mesh actually selected.
+For a legacy Rook rig, `ArenaOpponent::Dress(Mesh, Style, Team, true)` prefers `SK_RookSleeves` and falls back to `SK_Rook` if the sleeve mesh is missing or incompatible. Normal gameplay resolves the roster for the current playlist. [Fallen runners](ContestantFalls.md) pass their living mesh to retain the actual outfit and its materials.
 
 [StageSleeves.py](../Tools/HumanForge/StageSleeves.py) derives the sibling from the same Rook intermediate. It splits the jacket at both elbows, closes each joint with overlapping padded surfaces and removes stray torso influences at the wrists. It adds 5,408 triangles for a total of 41,994. Both meshes share the ten material assignments, skeleton and physics asset. The change covers the elbows only.
 

@@ -295,9 +295,17 @@ void Dress(UStaticMeshComponent* Core, AArenaState* State, uint8 Kind, bool bCir
         HotTint  = bCircuit ? FLinearColor(.72f, 1.f, .80f) : FLinearColor(.74f, .94f, 1.f);
         GlowPart.AddFrustumX(-22.f, 20.f, 2.2f, 6.8f, 10, GlowTint);
         GlowPart.AddFrustumX(20.f, 28.f, 6.8f, 1.2f, 10, GlowTint);
-        GlowPart.AddBox(FVector(0.f, 0.f, 0.f), FVector(15.f, 10.5f, 1.0f), GlowTint);
-        GlowPart.AddBox(FVector(0.f, 0.f, 0.f), FVector(15.f, 1.0f, 10.5f), GlowTint);
-        InnerHotPart.AddFrustumX(-14.f, 22.f, 1.4f, 3.8f, 8, HotTint);
+        // Swept vanes rotate around the bore without changing the trajectory.
+        for (int32 I = 0; I < 4; ++I)
+        {
+            const double Angle = I * UE_HALF_PI;
+            const FVector Out(0, FMath::Cos(Angle), FMath::Sin(Angle));
+            const FVector Side = FVector::UnitX() ^ Out;
+            GlowPart.AddQuad(FVector(-20,0,0) + Out * 2., FVector(-15,0,0) + Out * 11. - Side * 2.,
+                             FVector(6,0,0) + Out * 8., FVector(17,0,0) + Out * 5., GlowTint);
+        }
+        InnerHotPart.AddFrustumX(-18.f, 16.f, .5f, 3.8f, 12, HotTint);
+        InnerHotPart.AddFrustumX(16.f, 26.f, 3.8f, .1f, 12, HotTint);
         GlowPower = 7.5f;
         LightCandela = 22.f; LightRadius = 420.f; LightColor = GlowTint;
         Core->SetWorldScale3D(FVector(0.001f));
@@ -419,7 +427,19 @@ void Dress(UStaticMeshComponent* Core, AArenaState* State, uint8 Kind, bool bCir
     if (!GlowPart.V.IsEmpty())
     {
         GlowPart.ApplyTo(Chassis, Sec);
-        if (auto* Mat = MakeMat(State, Chassis, GlowTint, 0.08f, 0.16f, GlowPower)) Chassis->SetMaterial(Sec, Mat);
+        UMaterialInstanceDynamic* Surface = nullptr;
+        if (Arch == EArchetype::PlasmaBolt)
+        {
+            if (auto* Shell = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Effects/VFX/M_PlasmaShell.M_PlasmaShell")))
+            {
+                Surface = UMaterialInstanceDynamic::Create(Shell, Chassis);
+                Surface->SetVectorParameterValue(TEXT("Tint"), GlowTint);
+                Surface->SetScalarParameterValue(TEXT("Glow"), 3.8f);
+                Surface->SetScalarParameterValue(TEXT("OpacityScale"), .74f);
+            }
+        }
+        if (!Surface) Surface = MakeMat(State, Chassis, GlowTint, 0.08f, 0.16f, GlowPower);
+        if (Surface) Chassis->SetMaterial(Sec, Surface);
         ++Sec;
     }
     if (!InnerHotPart.V.IsEmpty())
@@ -499,16 +519,30 @@ void Update(UStaticMeshComponent* Core, AArenaState* State, const FVector& At, c
     else if (!Velocity.IsNearlyZero())
     {
         Rot = Velocity.Rotation();
+        if (Arch == EArchetype::PlasmaBolt) Rot.Roll = FMath::Fmod(Now * 570., 360.);
+    }
+    if (Arch == EArchetype::Grenade)
+    {
+        if (auto* Chassis = FindChassis(Core))
+        {
+            if (auto* Fuse = Cast<UMaterialInstanceDynamic>(Chassis->GetMaterial(Chassis->GetNumSections()-1)))
+            {
+                const float T = FMath::Square(.5f + .5f * FMath::Sin(float(Now) * 18.f));
+                Fuse->SetScalarParameterValue(TEXT("Glow"), 2.f + 10.f * T);
+                Fuse->SetVectorParameterValue(TEXT("Tint"), FLinearColor(1.f,.045f + .39f * T,.015f));
+            }
+        }
     }
     Core->SetWorldLocationAndRotation(At, Rot);
 
     // Emit tailored trails (billowing smoke + embers for rockets/grenades/flak shells, sparks for flak shards, green drips for bio-globs).
-    if (!bField && Arch != EArchetype::ShockCore && Arch != EArchetype::Nail)
+    if (Dt > 0 && !bField && Arch != EArchetype::ShockCore && Arch != EArchetype::Nail && Arch != EArchetype::PlasmaBolt)
     {
         TrailTimer -= Dt;
-        if (TrailTimer <= 0.f)
+        for (int32 Sample = 0; TrailTimer <= 0.f && Sample < 4; ++Sample)
         {
-            TrailTimer = (Arch == EArchetype::Rocket || Arch == EArchetype::RedeemerNuke) ? 0.022f
+            const FVector SampleAt = At + Velocity * FMath::Max(TrailTimer, -Dt);
+            TrailTimer += (Arch == EArchetype::Rocket || Arch == EArchetype::RedeemerNuke) ? 0.022f
                 : (Arch == EArchetype::FlakShard) ? 0.032f
                 : (Arch == EArchetype::Grenade || Arch == EArchetype::FlakShell) ? 0.042f
                 : 0.048f;
@@ -516,7 +550,7 @@ void Update(UStaticMeshComponent* Core, AArenaState* State, const FVector& At, c
             {
                 const FVector Dir = Velocity.IsNearlyZero() ? FVector::ForwardVector : Velocity.GetSafeNormal();
                 const double BackOff = (Arch == EArchetype::RedeemerNuke) ? 54.0 : (Arch == EArchetype::Rocket) ? 30.0 : 10.0;
-                const FVector ExhaustAt = At - Dir * BackOff;
+                const FVector ExhaustAt = SampleAt - Dir * BackOff;
                 if (Arch == EArchetype::Rocket || Arch == EArchetype::RedeemerNuke || Arch == EArchetype::Grenade || Arch == EArchetype::FlakShell)
                 {
                     const FLinearColor SmokeCol = (Arch == EArchetype::RedeemerNuke)

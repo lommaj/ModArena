@@ -1,6 +1,6 @@
 # Connected player eliminations
 
-The [current editor playtest](PlaytestCombat.md) adds live wounds and always-on gibs. The historical results below describe the earlier fall system.
+The [combat playtest](PlaytestCombat.md) adds live wounds and dismemberment. Each viewer’s gore setting controls the fragments they see.
 
 ## What players see
 
@@ -11,9 +11,17 @@ Deathmatch can follow the scoring player during the 1.2-second respawn. The view
 ## Presentation and limits
 
 - The authoritative state carries a six-second expiration and a direction for a live elimination. A local rig takes over the current mesh transform, animation and time. The shape is visual and ignores player and visibility queries. A dedicated server creates no such rigs. A fresh spectator has no expiry. A player who receives an old marker more than 750 ms after the event hides the defeated contestant without replaying the fall.
-- Each viewer creates at most one temporary fall rig per runner. Respawn, actor teardown, lobby return or expiry clears it. New impact events cannot score from a local rig. Live wound state comes from the server. Every preset now shows the same debris counts.
-- The [split sleeve mesh](Rook.md) shares the live skeleton and materials. A missing or incompatible sleeve asset falls back to Rook. Dynamic clothing, trim and skin parameters are copied into the detached piece so a later change of avatar or team cannot recolor it.
+- Each viewer creates at most one temporary fall rig per runner. Respawn, actor teardown, lobby return or expiry clears it. New impact events cannot score from a local rig. Live wound state comes from the server. The gore setting controls debris counts independently of motion and graphics detail.
+- A fallen roster character uses the same skeletal mesh as the living player. The ragdoll and detached parts get independent copies of dynamic material overrides. Changing the live pawn’s skin on respawn leaves earlier remains unchanged. The [split sleeve mesh](Rook.md) is a legacy fallback.
 - The dedicated server restores the previous collision mode at spawn. An observer who arrived during a live round stays nonblocking without a second falling character. Cosmetic simulation runs locally, so exact resting positions can differ between clients.
+
+## Roster checks for v1.3.0
+
+The regression check for [#22](https://github.com/lommaj/ModArena/issues/22) runs in standalone Saltworks. Use `-StrikeDrill -UseFixedTimeStep -FPS=30` with `ModArena.QA.FallReview`. It stages four pairs on the same two teams. Each player falls using the normal runner path. The test changes the original material immediately after impact and checks that the fallen body and detached branches retain their own material values.
+
+All eight roster bodies, 24 detached branches and 136 small chunks passed. Each default-strength fall spawned 17 chunks drawn from the three authored meshes in the [gore asset manifest](Art/Gore.csv). The test rejects procedural substitutes for those meshes. Wound caps and flexible pieces are generated separately.
+
+The Arena and Circuit late-join tests verified the actual mesh on the owner, observer and joining client before death, during the fall and on all three detached branches. Both also checked that the hand and collision returned on respawn. The dedicated server skipped cosmetic simulation.
 
 ## Historical editor tests before live wounds
 

@@ -103,6 +103,9 @@ bool ASaltRunState::Publish(ASaltRunner& P,const FSaltDrop* Taken)
     if(!Mode || !HasAuthority() || (!Taken && !P.Kit)) return false;
     const int32 Old=P.Kit;
     const int32 Next=Taken?Taken->Kit:0;
+    // Taken points inside Drops and may be overwritten by this swap.
+    const FSaltAmmo Incoming=Taken?Taken->Ammo:P.StowedStarter;
+    if(Incoming.Kit!=Next || P.Ammo.Kit!=Old) return false;
     FSaltDrop Replacement;
     if(Old){
         if(LastDrop==MAX_int32) return false;
@@ -116,6 +119,8 @@ bool ASaltRunState::Publish(ASaltRunner& P,const FSaltDrop* Taken)
             Replacement.Location=Floor.ImpactPoint+FVector(0,0,SaltShop::Hover);
         }
         Replacement.Kit=Old;
+        Replacement.Ammo=P.Ammo;
+        Replacement.Ammo.Cancel();
         Replacement.Id=++LastDrop;
     }
     if(Taken){
@@ -123,7 +128,13 @@ bool ASaltRunState::Publish(ASaltRunner& P,const FSaltDrop* Taken)
         if(Old) Drops[Slot]=Replacement;
         else Drops.RemoveAt(Slot);
     }else Drops.Add(Replacement);
+    if(!Old){
+        P.StowedStarter=P.Ammo;
+        P.StowedStarter.Cancel();
+    }
     P.Kit=Next;
+    P.Ammo=Incoming;
+    if(P.Health>0 && !P.ThrowingGrenade()) P.Ammo.Advance(GetServerWorldTimeSeconds());
     P.bCarriedKit=Next!=0;
     if(Old) Mode->Record(TEXT("salt.drop"),&P,Old);
     if(Next) Mode->Record(TEXT("salt.take"),&P,Next);

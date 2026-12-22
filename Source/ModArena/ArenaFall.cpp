@@ -501,7 +501,7 @@ static void CopyArenaPose(AArenaRunner& Pawn,AImpactRig& RigRef,const AArenaPlay
     Rig->bRelay=false;
     Rig->Rebuild();
     auto* Body=Rig->Body.Get();
-    ArenaOpponent::Dress(Body,Card->RookStyle>=0?Card->RookStyle:Card->GetPlayerId(),Card->Team,true);
+    ArenaOpponent::Dress(Body,Card->RookStyle>=0?Card->RookStyle:Card->GetPlayerId(),Card->Team,true,nullptr,Mesh);
     Body->SetWorldTransform(Pose,false,nullptr,ETeleportType::TeleportPhysics);
     Body->SetCanEverAffectNavigation(false);
     Body->SetGenerateOverlapEvents(false);

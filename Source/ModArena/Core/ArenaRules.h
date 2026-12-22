@@ -89,9 +89,7 @@ struct FArenaOrbList : public FFastArraySerializer
     {
         return FFastArraySerializer::FastArrayDeltaSerialize<FArenaOrbView, FArenaOrbList>(Items, DeltaParms, *this);
     }
-    void PostReplicatedAdd(const TArrayView<int32> AddedIndices, int32 FinalSize);
-    void PostReplicatedChange(const TArrayView<int32> ChangedIndices, int32 FinalSize);
-    void PreReplicatedRemove(const TArrayView<int32> RemovedIndices, int32 FinalSize);
+    void PostReplicatedReceive(const FFastArraySerializer::FPostReplicatedReceiveParameters& Parameters);
 };
 template<> struct TStructOpsTypeTraits<FArenaOrbList> : public TStructOpsTypeTraitsBase2<FArenaOrbList>
 {

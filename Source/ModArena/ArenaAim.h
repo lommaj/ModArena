@@ -32,7 +32,7 @@ struct FFocus
         const bool Active=Kind==EMode::Zoom?Held:Toggled;
         const float Duration=Kind==EMode::Zoom?.12f:.165f;
         Blend=Stable?float(Active):FMath::Clamp(Blend+(Active?Dt:-Dt)/Duration,0.f,1.f);
-        const float Target=Kind==EMode::Zoom?35.f:FMath::Clamp(NormalFov*.74f,52.f,76.f);
+        const float Target=Kind==EMode::Zoom?35.f:Kit==2?24.f:Kit==4?42.f:Kit==7?NormalFov:FMath::Clamp(NormalFov*.74f,52.f,76.f);
         return FMath::Lerp(NormalFov,Target,Fraction());
     }
     float Fraction() const {return Blend*Blend*(3.f-2.f*Blend);}

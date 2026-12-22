@@ -17,8 +17,8 @@ constexpr int MaxOrbs=64;
 constexpr int32 VortexDirectDamage(bool Heavy){return Heavy?135:115;}
 constexpr int32 VortexSplashDamage(bool Heavy){return Heavy?125:105;}
 constexpr double VortexSplashRadius=380.;
-constexpr int32 CometDirectDamage(bool Heavy){return Heavy?108:88;}
-constexpr int32 CometSplashDamage(bool Heavy){return Heavy?95:74;}
+constexpr int32 CometDirectDamage(bool Heavy){return Heavy?108:100;}
+constexpr int32 CometSplashDamage(bool){return 95;}
 constexpr double CometSplashRadius=260.;
 static_assert(Eclipse+1==ArenaCatalog::Size);
 static_assert(CircuitPlay::Count==ArenaCatalog::Size && CircuitPlay::Step==Step);
@@ -76,6 +76,15 @@ struct FMoving
     bool Heavy=false;
     bool Field=false;
     bool bRelay=false;
+
+    // A high refresh rate or time dilation can leave a partial step
+    // between shots of the same straight-line flight. Sample that fraction
+    // for the model, trail and snapshot only. Traces always start at At.
+    FVector PresentationAt(double Remainder) const
+    {
+        if(Kind!=Vortex || bRelay || Field || CustomGravity>=0.f) return At;
+        return At+Velocity*Remainder;
+    }
 
     FVector Advance(float Gravity)
     {
@@ -416,13 +425,17 @@ bool AArenaMode::PlayCore(ACharacter* Who,uint8 Core,bool Heavy,FVector Start,FV
         bool BrokeGlass=false;
         TraceRailBeam(Start,Start+Aim*8000,Who,RailHits,BrokeGlass);
         if(BrokeGlass) BreakWindow();
-        if(RailHits.IsEmpty()){
-            ResolveCore(Who,Heavy,Start,Aim*2.0,FHitResult(),Heavy?120:100,true);
-        }else{
-            for(int32 I=0;I<RailHits.Num() && Match->Winner<0;++I){
-                ResolveCore(Who,Heavy,Start,Aim,RailHits[I],Heavy?120:100,I==0);
-            }
+        // A piercing shot has one visual path, regardless of damage recipients.
+        // Draw it before a lethal hit can end the match.
+        if(auto* Pool=Match->FindComponentByClass<UArenaGearPool>()){
+            const auto* Stop=RailHits.IsEmpty() || Cast<AArenaRunner>(RailHits.Last().GetActor()) ? nullptr : &RailHits.Last();
+            const FVector From=Hero?Start+Hero->GetControlRotation().RotateVector({45,17,-16}):Start;
+            Pool->PresentPulse(Who,From,Stop?FVector(Stop->ImpactPoint):Start+Aim*8000,
+                Stop?FVector(Stop->ImpactNormal):FVector::ZeroVector,Heavy,Core);
         }
+        if(RailHits.IsEmpty()) ResolveCore(Who,Heavy,Start,Aim*2.,FHitResult(),Heavy?120:100,true,255,false,false);
+        for(int32 I=0;I<RailHits.Num() && Match->Winner<0;++I)
+            ResolveCore(Who,Heavy,Start,Aim,RailHits[I],Heavy?120:100,I==0,255,false,false);
         break;}
     case Comet:
     case Vortex:
@@ -448,6 +461,7 @@ bool AArenaMode::PlayCore(ACharacter* Who,uint8 Core,bool Heavy,FVector Start,FV
             if(Shape){
                 Shape->SetStaticMesh(Match->Sphere);
                 ArenaProjectileArt::Dress(Shape,Match,Core,false,false);
+                if(Core==Vortex) Shape->SetWorldRotation(Orb.Velocity.Rotation());
                 Orb.Visual=Shape;
             }
         }
@@ -537,10 +551,11 @@ void AArenaMode::TickCores(float Dt)
             Done=!Stats.IsValidIndex(Bot) || Stats[Bot].HP<=0 || uint32(Stats[Bot].Life)!=Orb.OwnerLife ||
                 OwnerPlayer->GetActorLocation().Z<-500;
         }
+        const bool BaseProjectile=!Orb.bRelay && (Orb.Kind==Comet || Orb.Kind==Vortex || Orb.Kind==Eclipse);
         auto Spread=[&](double Radius,int32 MaxValue,const AActor* Direct){
             Around(*this,OwnerPlayer,Orb.At,Radius,MaxValue,Direct,
                 [&](FVector Dir,const FHitResult& Contact,int32 Value){
-                    ResolveCore(OwnerPlayer,Orb.Heavy,Orb.At,Dir,Contact,Value,false,Orb.Kind,true);
+                    ResolveCore(OwnerPlayer,Orb.Heavy,Orb.At,Dir,Contact,Value,false,Orb.Kind,true,!BaseProjectile);
                 });
         };
         for(int32 N=0;N<Steps && !Done && Match->Winner<0;++N){
@@ -560,8 +575,16 @@ void AArenaMode::TickCores(float Dt)
             if(Contact.bBlockingHit && !Cast<AArenaRunner>(Other) && !Cast<AImpactRig>(Other) &&
                Orb.Bounce(Contact.ImpactNormal)){
                 if(auto* Pool=Match->FindComponentByClass<UArenaGearPool>())
-                    Pool->PresentPulse(OwnerPlayer,From,Orb.At,Contact.ImpactNormal,false,Orb.bRelay?255:Orb.Kind);
+                    Pool->PresentPulse(OwnerPlayer,From,Orb.At,Contact.ImpactNormal,false,Orb.bRelay?255:Orb.Kind,BaseProjectile && Orb.Kind==Comet);
                 continue;
+            }
+            // One detonation at the impact or fuse position, even if the
+            // blast touches several players or the grenade expires mid-air.
+            if(BaseProjectile){
+                if(auto* Pool=Match->FindComponentByClass<UArenaGearPool>()){
+                    const FVector Normal=Contact.bBlockingHit?FVector(Contact.ImpactNormal):FVector::UpVector;
+                    Pool->PresentPulse(OwnerPlayer,From,Contact.bBlockingHit?FVector(Contact.ImpactPoint):Orb.At,Normal,Orb.Heavy,Orb.Kind);
+                }
             }
             if(Contact.bBlockingHit){
                 const bool bRocketJump=Hero && (Orb.bRelay?(Orb.Kind==3 || Orb.Kind==1):(Orb.Kind==Vortex || Orb.Kind==Comet));
@@ -570,7 +593,7 @@ void AArenaMode::TickCores(float Dt)
                     Orb.Kind==Eclipse?(Orb.Heavy?28:22):Orb.Kind==Vortex?VortexDirectDamage(Orb.Heavy):CometDirectDamage(Orb.Heavy);
                 const bool bExplosive=Orb.bRelay?(Orb.CustomSplash>0.f):(Orb.Kind!=Eclipse);
                 ResolveCore(OwnerPlayer,Orb.Heavy,From,Orb.Velocity.GetSafeNormal(),Contact,
-                    DirectDamage,false,Orb.bRelay?255:Orb.Kind,bExplosive);
+                    DirectDamage,false,Orb.bRelay?255:Orb.Kind,bExplosive,!BaseProjectile);
             }
             const double Radius=Orb.CustomSplash>=0.f?double(Orb.CustomSplash):
                 Orb.Kind==Eclipse?110.:Orb.Kind==Comet?CometSplashRadius:VortexSplashRadius;
@@ -585,7 +608,7 @@ void AArenaMode::TickCores(float Dt)
             if(auto* Shape=Orb.Visual.Get()) ArenaProjectileArt::Retire(Shape);
             Sim.Moving.RemoveAtSwap(I);
         }else if(auto* Shape=Orb.Visual.Get()){
-            ArenaProjectileArt::Update(Shape,Match,Orb.At,Orb.Velocity,Orb.Kind,false,Orb.Field,Orb.TrailTimer,Dt,Orb.Heavy,false,Orb.bRelay);
+            ArenaProjectileArt::Update(Shape,Match,Orb.PresentationAt(Sim.Carry),Orb.Velocity,Orb.Kind,false,Orb.Field,Orb.TrailTimer,Dt,Orb.Heavy,false,Orb.bRelay);
         }
     }
     // A Nexus line may have consumed the last orb between fixed ticks.
@@ -740,7 +763,7 @@ void AArenaMode::SyncOrbsToState() const
         for(const auto& Orb:CoreSim->Moving){
             const float Grav=(!Orb.Field && ((Orb.bRelay && Orb.Kind==1) || (!Orb.bRelay && Orb.Kind==ArenaCorePlay::Comet)))?-860.f*GravityScale:0.f;
             const uint8 Flags=uint8((Orb.Heavy?1:0)|(Orb.bRelay?4:0));
-            Active.Add({Orb.NetId,Orb.At,Orb.Field?FVector::ZeroVector:Orb.Velocity,Grav,Orb.Kind,Orb.Field,Flags});
+            Active.Add({Orb.NetId,Orb.PresentationAt(CoreSim->Carry),Orb.Field?FVector::ZeroVector:Orb.Velocity,Grav,Orb.Kind,Orb.Field,Flags});
         }
         for(const auto& Orb:CoreSim->Circuit){
             float Grav=0.f;
@@ -863,9 +886,12 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FArenaCorePlayTest,"ModArena.Gear.CorePlay",
 bool FArenaCorePlayTest::RunTest(const FString& Parameters)
 {
     using namespace ArenaCorePlay;
+    TestEqual(TEXT("Comet direct damage"),CometDirectDamage(false),100);
+    TestEqual(TEXT("Comet splash peak"),CometSplashDamage(false),95);
     TestEqual(TEXT("Arc charge"),int32(ArenaCatalog::Base[Arc].MaxCharge),100);
-    TestEqual(TEXT("Arc interval"),int32(ArenaCatalog::Base[Arc].DelayMS),55);
-    TestEqual(TEXT("Eclipse rapid plasma charge"),int32(ArenaCatalog::Base[Eclipse].MaxCharge),45);
+    TestEqual(TEXT("Arc interval"),int32(ArenaCatalog::Base[Arc].DelayMS),50);
+    TestEqual(TEXT("Prism interval"),int32(ArenaCatalog::Base[Prism].DelayMS),1450);
+    TestEqual(TEXT("Eclipse rapid plasma charge"),int32(ArenaCatalog::Base[Eclipse].MaxCharge),40);
     TestEqual(TEXT("Eclipse rapid plasma interval"),int32(ArenaCatalog::Base[Eclipse].DelayMS),105);
     TestTrue(TEXT("Tide center"),Fan(FVector::ForwardVector,0).Equals(FVector::ForwardVector));
     TestTrue(TEXT("Tide 2D circular spread normalized"),ShotgunCone(FVector::ForwardVector,5,11,0.068).IsNormalized());
@@ -901,6 +927,31 @@ bool FArenaCorePlayTest::RunTest(const FString& Parameters)
         TestEqual(TEXT("Two seconds of simulation"),Steps,240);
         TestTrue(TEXT("Fixed path across rates"),FMath::IsNearlyEqual(Normal.At.X,2000.,.001));
         TestTrue(TEXT("Low gravity affects Comet"),FMath::IsNearlyEqual(Light.At.Z,Normal.At.Z*.55,.001));
+    }
+    // Include the original 30 fps, 18% speed camera pass. At this rate
+    // a render interval is 6 ms while the simulation advances every 8.33 ms.
+    for(int32 Rate:{30,60,144,240,480}){
+        for(float Speed:{.18f,1.f}){
+            FArenaCoreSim Sim;
+            FMoving Flight;
+            Flight.Kind=Vortex;
+            Flight.Velocity=FVector(-1750,0,0);
+            FVector Previous=Flight.At;
+            const float Dt=Speed/Rate;
+            double PeakError=0.;
+            for(int32 I=0;I<Rate;++I){
+                const int32 Steps=Sim.TakeSteps(Dt);
+                for(int32 J=0;J<Steps;++J) Flight.At=Flight.Advance(2.05f);
+                const FVector Draw=Flight.PresentationAt(Sim.Carry);
+                PeakError=FMath::Max(PeakError,(Draw-Previous-Flight.Velocity*Dt).Size());
+                Previous=Draw;
+            }
+            TestTrue(FString::Printf(TEXT("Steady rocket at %d fps and %.2fx"),Rate,Speed),PeakError<.001);
+            TestTrue(TEXT("Flight sampling leaves the fixed-step trace position intact"),
+                Flight.At.Equals(Flight.Velocity*(Dt*Rate-Sim.Carry),.001));
+            Flight.Kind=Comet;
+            TestTrue(TEXT("Do not project a bounce past cover"),Flight.PresentationAt(.006)==Flight.At);
+        }
     }
     // Verify spawn-once deterministic client projectile prediction (NET-7).
     {

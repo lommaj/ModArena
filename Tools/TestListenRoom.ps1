@@ -146,7 +146,7 @@ try{
                 }
             }
         }
-        Write-Output 'PASS host and guest each saw remote Rook idle, jog forward, strafe right and stop'
+        Write-Output 'PASS host and guest each saw remote roster animation advance through idle, jog forward, strafe right and stop'
     }
     if($ReplaceGuest){
         $events=Get-Content -LiteralPath $stream.FullName|ForEach-Object {ConvertFrom-Json -InputObject $_}

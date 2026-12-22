@@ -2,7 +2,7 @@ services:
   modarena-server:
     # Load directly on Unraid from the latest GitHub Release first:
     #   curl -fL https://github.com/lommaj/ModArena/releases/latest/download/modarena-server-linux-amd64.tar.gz | docker load
-    image: modarena-server:1.2.0
+    image: modarena-server:1.3.0
     container_name: modarena-server
     restart: unless-stopped
     ports:
@@ -27,7 +27,7 @@ services:
       TIME_LIMIT: "600"
       # Emits structured JSONL match telemetry to /opt/modarena/ModArena/Saved/Stats/*.jsonl
       ENABLE_STATS: "1"
-      # Matches official ModArena v1.2.0 Windows Shipping client (UE 5.9 CL 61469031)
+      # Matches official ModArena v1.3.0 Windows Shipping client (UE 5.9 CL 61469031)
       NETWORK_VERSION: "61469031"
     volumes:
       # Unraid appdata mount — persists Logs/ and Stats/*.jsonl for any future telemetry collector sidecar.

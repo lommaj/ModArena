@@ -18,7 +18,9 @@ struct FSaltReservation
     TArray<uint8> Key;
     double Start=0;
     int32 OriginalId=INDEX_NONE,Team=0,Frags=0,Deaths=0,Health=0,Credits=0,Armor=0,Kit=0;
+    uint8 GrenadeMask=0;
     bool Carried=false,Spent=false,Played=false;
+    FSaltAmmo Ammo,StowedStarter;
     float Grace=0,Cooldown=-1;
     FVector Location,Velocity,OtherVelocity;
     FRotator Facing;
@@ -153,6 +155,9 @@ int32 ASaltRunMode::RestoreSeat(AArenaRunner* Base)
     P->Armor=R.Armor;
     P->Credits=R.Credits;
     P->Kit=R.Kit;
+    P->Ammo=R.Ammo;
+    P->StowedStarter=R.StowedStarter;
+    P->GrenadeMask=R.GrenadeMask;
     P->bUtilitySpent=R.Spent;
     P->bCarriedKit=R.Carried;
     P->bPlayedRound=R.Played;
@@ -206,6 +211,10 @@ void ASaltRunMode::Reserve(ASaltSeatController* PC)
     R.Armor=P->Armor;
     R.Credits=P->Credits;
     R.Kit=P->Kit;
+    R.Ammo=P->Ammo;
+    R.Ammo.Cancel();
+    R.StowedStarter=P->StowedStarter;
+    R.GrenadeMask=P->GrenadeMask;
     R.Spent=P->bUtilitySpent;
     R.Carried=P->bCarriedKit;
     R.Played=P->bPlayedRound;

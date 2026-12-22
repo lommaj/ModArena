@@ -2,6 +2,8 @@
 #if WITH_EDITOR
 #include "ArenaMode.h"
 #include "ArenaGear.h"
+#include "ArenaAnimInstance.h"
+#include "Components/SkeletalMeshComponent.h"
 #include "Engine/World.h"
 #include "GameFramework/PlayerController.h"
 #include "InputKeyEventArgs.h"
@@ -115,6 +117,39 @@ void ArenaTeams::CheckRivalRotation(AArenaMode& Mode,int32 Seed,int32 Round,bool
     }
     UE_LOG(LogTemp,Display,TEXT("RIVAL_ROTATION checked map=%s round=%d seed=%d rivals=%d human=%d"),
         *State->Layout,Round,Seed,Count,int32(Local!=nullptr));
+    if(FParse::Param(FCommandLine::Get(),TEXT("RivalGripProof"))){
+        // Sample actual competitors after normal steering and inventory ticks.
+        FTimerHandle Sample;
+        Mode.GetWorldTimerManager().SetTimer(Sample,FTimerDelegate::CreateWeakLambda(&Mode,[&Mode,Count]{
+            int32 Verified=0;
+            for(AArenaRunner* Pawn : Mode.Players){
+                if(!Pawn || !Pawn->Scorecard() || !Pawn->Scorecard()->IsABot()) continue;
+                const auto* Gear=Pawn->FindComponentByClass<UArenaGear>();
+                const auto* Anim=Cast<UArenaLocomotionAnimInstance>(Pawn->GetMesh()->GetAnimInstance());
+                if(!Gear || !Anim || Pawn->Health<=0){
+                    UE_LOG(LogTemp,Warning,TEXT("RIVAL_GRIP unavailable id=%d hp=%d gear=%d anim=%d"),
+                        Pawn->Scorecard()->GetPlayerId(),Pawn->Health,int(Gear!=nullptr),int(Anim!=nullptr));
+                    continue;
+                }
+                const auto& Row=ArenaCatalog::View(Mode.Match.Get(),Gear->ConfirmedSlot(),ArenaCatalog::Kit(Pawn));
+                const auto& Pose=Anim->GetLocomotionProxy();
+                if(Pose.GripForm==Row.Form && Pose.GripStyle==ArenaGripPose::Classify(Row.Form)){
+                    UE_LOG(LogTemp,Display,TEXT("RIVAL_GRIP id=%d weapon=%s"),Pawn->Scorecard()->GetPlayerId(),Row.Label);
+                    ++Verified;
+                }else{
+                    UE_LOG(LogTemp,Error,TEXT("RIVAL_GRIP mismatch id=%d weapon=%s expected=%d pose=%d"),
+                        Pawn->Scorecard()->GetPlayerId(),Row.Label,int(Row.Form),int(Pose.GripForm));
+                }
+            }
+            if(Verified!=Count || !Count){
+                UE_LOG(LogTemp,Error,TEXT("RIVAL_GRIP failed %d/%d"),Verified,Count);
+            }else{
+                UE_LOG(LogTemp,Display,TEXT("RIVAL_GRIP passed %d/%d"),Verified,Count);
+            }
+            FPlatformMisc::RequestExit(false);
+        }),1.5f,false);
+        return;
+    }
     if(Cycle && FParse::Param(FCommandLine::Get(),TEXT("RotationScoring"))){
         if(Count!=4 || State->Rules.Goal!=10 || !Mode.StatsWriter || Mode.GetNetMode()!=NM_Standalone){
             UE_LOG(LogTemp,Error,TEXT("RIVAL_CONTEST expected four solo rivals, stats and ten points"));

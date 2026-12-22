@@ -68,6 +68,7 @@ EArenaGripStyle Classify(ArenaCatalog::EForm Form)
     using ArenaCatalog::EForm;
     switch (Form)
     {
+    case EForm::Count: return EArenaGripStyle::None;
     case EForm::Spark:
     case EForm::Veil:
     case EForm::Kite:
@@ -275,6 +276,31 @@ FVector HandPalmLocalOffset()
 {
     // Center of SK_Rook right palm in hand_r bone-local space (between wrist and middle knuckle).
     return FVector(-7.8, 2.2, 0.8);
+}
+
+FVector SupportPalmLocalOffset()
+{
+    return FVector(7.8, -2.2, -0.8);
+}
+
+// Contact centers in unscaled collector mesh space (cm). Keep first-person
+// glove framing independent of the two-hand reach on the character rig.
+const FContact* Contacts(ArenaCatalog::EForm Form)
+{
+    using ArenaCatalog::EForm;
+    switch (Form)
+    {
+    case EForm::Pulse:   { static const FContact C{{4,0,-10.6}, {23,0,-5}}; return &C; }
+    case EForm::Tide:    { static const FContact C{{.7,0,-5.08}, {18,0,-3}}; return &C; }
+    case EForm::Nova:    { static const FContact C{{-1,0,-8.5}, {14,0,-10}}; return &C; }
+    case EForm::Flux:    { static const FContact C{{-2,0,-6}, {}, false}; return &C; }
+    case EForm::Comet:   { static const FContact C{{2,0,-9.5}, {17,0,-10}}; return &C; }
+    case EForm::Vortex:  { static const FContact C{{6,0,-9.5}, {21,0,-9.5}}; return &C; }
+    case EForm::Arc:     { static const FContact C{{0,0,-9.5}, {14,0,-10}}; return &C; }
+    case EForm::Prism:   { static const FContact C{{4,0,-10.5}, {18,0,-10.5}}; return &C; }
+    case EForm::Eclipse: { static const FContact C{{-3,0,-8.5}, {12,0,-8}}; return &C; }
+    default: return nullptr;
+    }
 }
 
 FArenaHeldGripAnchor HeldAnchor(ArenaCatalog::EForm Form)
@@ -537,11 +563,11 @@ bool FArenaHandsAndGripsTest::RunTest(const FString&)
     auto* Anim = Cast<UArenaLocomotionAnimInstance>(Body->GetAnimInstance());
     if (!TestNotNull(TEXT("AnimInstance active on SK_Rook"), Anim)) return false;
 
-    for (EArenaGripStyle Style : { EArenaGripStyle::OneHanded, EArenaGripStyle::TwoHandedRifle,
-        EArenaGripStyle::HeavyLauncher, EArenaGripStyle::PairedDual, EArenaGripStyle::MeleeBlade })
+    for (auto Form : { ArenaCatalog::EForm::Spark, ArenaCatalog::EForm::Pulse,
+        ArenaCatalog::EForm::Vortex, ArenaCatalog::EForm::Duet, ArenaCatalog::EForm::Knot })
     {
         Anim->SetMotionState(FVector(320.f, 0.f, 0.f), FVector::ForwardVector, 0.f, false);
-        Anim->SetWeaponGrip(Style, false, 0.f);
+        Anim->SetWeaponGrip(Form, false, 0.f);
         for (int32 Step = 0; Step < 12; ++Step)
         {
             Body->TickAnimation(0.05f, false);

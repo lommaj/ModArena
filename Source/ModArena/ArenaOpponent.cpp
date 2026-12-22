@@ -22,7 +22,7 @@
 
 namespace ArenaOpponent
 {
-static const TCHAR* PickRosterPath(const AArenaState* State,int32 Style,int32 Team)
+const TCHAR* RosterPath(const AArenaState* State,int32 Style,int32 Team)
 {
     if(!State) return nullptr;
     const FString Pack=ArenaCatalog::Profile(State);
@@ -38,7 +38,25 @@ static const TCHAR* PickRosterPath(const AArenaState* State,int32 Style,int32 Te
     return Pick?TEXT("/Game/Rigs/Roster/SK_Q3_Visor"):TEXT("/Game/Rigs/Roster/SK_Q3_Ranger");
 }
 
-void Dress(USkeletalMeshComponent* Mesh,int32 Style,int32 Team,bool bFallen,const TCHAR* OverrideAssetPath)
+void SnapshotMaterials(USkinnedMeshComponent* Target,const USkeletalMeshComponent* Source)
+{
+    // Freeze the outfit at impact. Respawn and team changes can recolor the
+    // source's dynamic materials while pieces from the old life are still visible.
+    Target->EmptyOverrideMaterials();
+    for(int32 I=0;I<Source->GetNumMaterials();++I){
+        auto* Material=Source->GetMaterial(I);
+        if(auto* Dynamic=Cast<UMaterialInstanceDynamic>(Material)){
+            if(auto* Snapshot=UMaterialInstanceDynamic::Create(Dynamic->Parent,Target)){
+                Snapshot->CopyParameterOverrides(Dynamic);
+                Material=Snapshot;
+            }
+        }
+        if(Material!=Target->GetMaterial(I)) Target->SetMaterial(I,Material);
+    }
+}
+
+void Dress(USkeletalMeshComponent* Mesh,int32 Style,int32 Team,bool bFallen,const TCHAR* OverrideAssetPath,
+           const USkeletalMeshComponent* Live)
 {
     if(!IsValid(Mesh) || Mesh->IsSimulatingPhysics() || !Mesh->GetWorld() ||
        Mesh->GetWorld()->GetNetMode()==NM_DedicatedServer) return;
@@ -60,7 +78,22 @@ void Dress(USkeletalMeshComponent* Mesh,int32 Style,int32 Team,bool bFallen,cons
     };
 
     const auto* State=Mesh->GetWorld()->GetGameState<AArenaState>();
-    const bool bKeepStockRook=bFallen || !State || !Mesh->GetOwner() || Mesh->bVisibleInSceneCaptureOnly ||
+    // A rendered pawn may have an explicit skin that differs from its
+    // playlist default. Copy it before creating any dismembered pieces.
+    // The first-person owner can have an undressed mannequin instead. In
+    // that case resolve the same outfit that observers see on the network.
+    static const FName RosterTag(TEXT("ArenaRoster"));
+    if(bFallen && Live && Live->ComponentHasTag(RosterTag)){
+        auto* Skin=Live->GetSkeletalMeshAsset();
+        if(Skin && Original && Skin->GetSkeleton()==Original->GetSkeleton() &&
+           Skin->GetPhysicsAsset() && Skin->GetPhysicsAsset()==Original->GetPhysicsAsset()){
+            Mesh->SetSkeletalMesh(Skin);
+            SnapshotMaterials(Mesh,Live);
+            Mesh->ComponentTags.AddUnique(RosterTag);
+            return;
+        }
+    }
+    const bool bKeepStockRook=(bFallen && !Live) || !State || !Mesh->GetOwner() || Mesh->bVisibleInSceneCaptureOnly ||
         FParse::Param(FCommandLine::Get(),TEXT("HostToolsProof")) ||
         FParse::Param(FCommandLine::Get(),TEXT("RookProof"));
 
@@ -72,9 +105,9 @@ void Dress(USkeletalMeshComponent* Mesh,int32 Style,int32 Team,bool bFallen,cons
         bIsRosterModel=(Model!=nullptr);
     }else if(!bKeepStockRook){
         static TMap<FName,TWeakObjectPtr<USkeletalMesh>> RosterCache;
-        if(const TCHAR* RosterPath=PickRosterPath(State,Style,Team)){
-            auto& Slot=RosterCache.FindOrAdd(FName(RosterPath));
-            Model=Compatible(RosterPath,Slot);
+        if(const TCHAR* Path=RosterPath(State,Style,Team)){
+            auto& Slot=RosterCache.FindOrAdd(FName(Path));
+            Model=Compatible(Path,Slot);
             bIsRosterModel=(Model!=nullptr);
         }
     }
@@ -96,6 +129,7 @@ void Dress(USkeletalMeshComponent* Mesh,int32 Style,int32 Team,bool bFallen,cons
     }
 
     if(bIsRosterModel){
+        Mesh->ComponentTags.AddUnique(RosterTag);
         // Strip robotic GoreLab forearm gauntlets & Rook crests that were sized for SK_Mannequin/SK_Rook sleeves.
         if(auto* Rig=Cast<AImpactRig>(Mesh->GetOwner())){
             for(auto& Pair:Rig->Sleeves)
@@ -119,6 +153,7 @@ void Dress(USkeletalMeshComponent* Mesh,int32 Style,int32 Team,bool bFallen,cons
         return;
     }
 
+    Mesh->ComponentTags.Remove(RosterTag);
     struct FKit { FLinearColor Cloth, Webbing; };
     static const FKit Kits[]={
         {{5.8f,.39f,.19f},{1.f,.034f,.012f}}, {{.22f,1.75f,6.7f},{.018f,.32f,1.f}},

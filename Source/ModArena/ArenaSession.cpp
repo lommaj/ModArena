@@ -427,70 +427,79 @@ void FArenaBotList::PreReplicatedRemove(const TArrayView<int32> RemovedIndices, 
     if(auto* State=Owner.Get()) State->OnSnapshots();
 }
 
-void FArenaOrbList::PostReplicatedAdd(const TArrayView<int32> AddedIndices, int32 FinalSize)
+void FArenaOrbList::PostReplicatedReceive(const FFastArraySerializer::FPostReplicatedReceiveParameters&)
 {
+    // Fast array removals swap the last entry into a vacant slot. Reconcile
+    // once after all additions, removals and corrections have settled.
     if(auto* State=Owner.Get()) State->SyncRemoteOrbs();
 }
 
-void FArenaOrbList::PostReplicatedChange(const TArrayView<int32> ChangedIndices, int32 FinalSize)
+struct FArenaRemoteFlights
 {
-    if(auto* State=Owner.Get()) State->SyncRemoteOrbs();
-}
+    struct FFlight
+    {
+        TWeakObjectPtr<UStaticMeshComponent> Shape;
+        uint8 Kind=0, Flags=0;
+        bool Circuit=false;
+        float TrailTimer=0;
+    };
+    TMap<uint32,FFlight> Active;
 
-void FArenaOrbList::PreReplicatedRemove(const TArrayView<int32> RemovedIndices, int32 FinalSize)
-{
-    if(auto* State=Owner.Get()){
-        State->SyncRemoteOrbs(FinalSize);
-        if(FinalSize>0) State->bOrbsDirty=true;
+    void Sync(AArenaState& State, TArray<FArenaOrbView>& Views,
+              TArray<TObjectPtr<UStaticMeshComponent>>& Ordered, bool Circuit)
+    {
+        Ordered.Reset(Views.Num());
+        TSet<uint32,DefaultKeyFuncs<uint32>,TInlineSetAllocator<16>> Seen;
+        const double Now=State.GetServerWorldTimeSeconds();
+        for(auto& View:Views){
+            Seen.Add(View.Id);
+            auto& Flight=Active.FindOrAdd(View.Id);
+            const FVector Pos=View.PredictAt(Now);
+            View.Location=Pos;
+            const bool Alt=(View.StyleFlags&1)!=0, Shard=(View.StyleFlags&2)!=0, Relay=(View.StyleFlags&4)!=0;
+            const bool Dressed=View.Kind>0 || Circuit || Relay;
+            auto* Orb=Flight.Shape.Get();
+            if(!Orb || Flight.Kind!=View.Kind || Flight.Flags!=View.StyleFlags || Flight.Circuit!=Circuit){
+                if(Orb) ArenaProjectileArt::Retire(Orb);
+                const auto Color=Circuit && View.Kind<ArenaCatalog::Size ? ArenaCatalog::Circuit[View.Kind].Tint :
+                    View.Kind>0 && View.Kind<ArenaCatalog::Size ? ArenaCatalog::Base[View.Kind].Tint : FLinearColor(1,.095f,.01f);
+                Orb=State.Panel(Pos,FVector(24),Color,12,false);
+                Orb->SetStaticMesh(State.Sphere);
+                if(Dressed) ArenaProjectileArt::Dress(Orb,&State,View.Kind,Circuit,View.Field,Alt,Shard,Relay);
+                Flight={Orb,View.Kind,View.StyleFlags,Circuit,0.f};
+            }
+            Ordered.Add(Orb);
+            if(Dressed){
+                float NoEmit=1.f;
+                ArenaProjectileArt::Update(Orb,&State,Pos,FVector(View.Velocity),View.Kind,Circuit,View.Field,NoEmit,0.f,Alt,Shard,Relay);
+            }else{
+                Orb->SetWorldLocation(Pos);
+                Orb->SetWorldScale3D(FVector(View.Field?.75:.24));
+            }
+        }
+        for(auto It=Active.CreateIterator();It;++It){
+            if(Seen.Contains(It.Key())) continue;
+            if(auto* Orb=It.Value().Shape.Get()) ArenaProjectileArt::Retire(Orb);
+            It.RemoveCurrent();
+        }
     }
-}
+};
 
-void AArenaState::SyncRemoteOrbs(int32 ExpectedCount)
+void AArenaState::SyncRemoteOrbs()
 {
     if(!Ready || HasAuthority()) return;
-    const int32 Target=ExpectedCount>=0?FMath::Min(ExpectedCount,OrbPositions.Num()):OrbPositions.Num();
-    while(RemoteOrbs.Num()>Target) ArenaProjectileArt::Retire(RemoteOrbs.Pop());
-    if(ExpectedCount>=0) return;
-    const double Now=GetServerWorldTimeSeconds();
-    const bool bCircuit=ArenaCatalog::IsCircuit(this);
-    for(int32 i=0;i<OrbPositions.Num();++i){
-        auto& View=OrbPositions[i];
-        const FVector Pos=View.PredictAt(Now);
-        View.Location=Pos;
-        const FLinearColor Color=bCircuit && View.Kind<ArenaCatalog::Size?
-            ArenaCatalog::Circuit[View.Kind].Tint:View.Kind>0 && View.Kind<ArenaCatalog::Size?
-            ArenaCatalog::Base[View.Kind].Tint:FLinearColor(1,.095f,.01f);
-        const bool bAlt=(View.StyleFlags&1)!=0;
-        const bool bShard=(View.StyleFlags&2)!=0;
-        const bool bRelay=(View.StyleFlags&4)!=0;
-        if(!RemoteOrbs.IsValidIndex(i)){
-            auto* Orb=Panel(Pos,FVector(24),Color,12,false);
-            Orb->SetStaticMesh(Sphere);
-            if(View.Kind>0 || bCircuit || bRelay) ArenaProjectileArt::Dress(Orb,this,View.Kind,bCircuit,View.Field,bAlt,bShard,bRelay);
-            RemoteOrbs.Add(Orb);
-        }
-        if(View.Kind>0 || bCircuit || bRelay){
-            float DummyTrail=1.f;
-            ArenaProjectileArt::Update(RemoteOrbs[i],this,Pos,FVector(View.Velocity),View.Kind,bCircuit,View.Field,DummyTrail,0.f,bAlt,bShard,bRelay);
-        }else{
-            RemoteOrbs[i]->SetWorldLocation(Pos);
-            RemoteOrbs[i]->SetWorldScale3D(FVector(View.Field?.75:.24));
-        }
-        RemoteOrbs[i]->SetVectorParameterValueOnMaterials(TEXT("Tint"),FVector(Color.R,Color.G,Color.B));
-    }
-    bOrbsDirty=false;
+    if(!RemoteFlights) RemoteFlights=MakeShared<FArenaRemoteFlights>();
+    RemoteFlights->Sync(*this,OrbPositions.Items,RemoteOrbs,ArenaCatalog::IsCircuit(this));
 }
 
 void AArenaState::TickRemoteOrbs()
 {
     if(HasAuthority() || !Ready) return;
-    if(bOrbsDirty) SyncRemoteOrbs();
     if(OrbPositions.IsEmpty()) return;
     if(RemoteOrbs.Num()!=OrbPositions.Num()) SyncRemoteOrbs();
     const double Now=GetServerWorldTimeSeconds();
     const bool bCircuit=ArenaCatalog::IsCircuit(this);
     const float Dt=GetWorld()?GetWorld()->GetDeltaSeconds():0.016f;
-    static TMap<uint32,float> RemoteTrailTimers;
     for(int32 i=0;i<OrbPositions.Num() && i<RemoteOrbs.Num();++i){
         auto& View=OrbPositions[i];
         const FVector Pos=View.PredictAt(Now);
@@ -500,7 +509,7 @@ void AArenaState::TickRemoteOrbs()
             const bool bShard=(View.StyleFlags&2)!=0;
             const bool bRelay=(View.StyleFlags&4)!=0;
             if(View.Kind>0 || bCircuit || bRelay){
-                float& Timer=RemoteTrailTimers.FindOrAdd(View.Id);
+                float& Timer=RemoteFlights->Active.FindChecked(View.Id).TrailTimer;
                 ArenaProjectileArt::Update(Orb,this,Pos,FVector(View.Velocity),View.Kind,bCircuit,View.Field,Timer,Dt,bAlt,bShard,bRelay);
             }else{
                 Orb->SetWorldLocation(Pos);
@@ -525,7 +534,8 @@ void AArenaState::OnSnapshots()
             Rig->Body->SetCollisionResponseToChannel(ECC_Pawn,ECR_Ignore);
         }
         if(bFromLobby && !S.Down && !Rig->Fallen)
-            ArenaBotMotion::Update(Rig->Body,(FVector(S.Location)-Rig->Body->GetComponentLocation())*20,FRotator(0,S.Yaw+90,0).Vector());
+            ArenaBotMotion::Update(Rig->Body,(FVector(S.Location)-Rig->Body->GetComponentLocation())*20,FRotator(0,S.Yaw+90,0).Vector(),
+                0,false,ArenaCatalog::View(this,S.Equipped,0).Form);
         if(!Rig->Fallen) Rig->Body->SetWorldLocationAndRotation(S.Location,FRotator(0,S.Yaw,0));
         S.Wounds.PresentGuide(Rig,S.Down,float(GetServerWorldTimeSeconds()),Rules.Spray,uint32(S.Life)*7919u+uint32(i));
         if(S.Down && !Rig->Fallen) Rig->Collapse({0,0,80});
@@ -777,6 +787,11 @@ void AArenaState::OnPane()
 {
     if(!Window) return;
     if(!PaneBroken){ InstallPane(); return; }
+    if(Playlist=="SALTRUN"){
+        // A penetrating round fractures the pane without a lab explosion.
+        Window->BreakPane(Window->PaneCenter,true);
+        return;
+    }
     Window->BlastAt(Window->PaneCenter+Window->PaneNormal*36.);
     Window->BreakPane(Window->PaneCenter,true,true);
 }
@@ -806,3 +821,83 @@ void AArenaMode::UpdateHost(float Dt)
     UE_LOG(LogTemp,Display,TEXT("HOST graceful exit map=%s reason=%s"),*Match->Layout,Stop?TEXT("operator"):TEXT("rotation"));
     FPlatformMisc::RequestExit(false);
 }
+
+#if WITH_EDITOR && WITH_DEV_AUTOMATION_TESTS
+#include "ArenaVFX.h"
+#include "Engine/Engine.h"
+#include "Materials/MaterialInstanceDynamic.h"
+#include "Misc/AutomationTest.h"
+#include "ProceduralMeshComponent.h"
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FArenaFlightVisualTest,"ModArena.Gear.FlightVisuals",
+    EAutomationTestFlags::ClientContext|EAutomationTestFlags::EngineFilter)
+
+bool FArenaFlightVisualTest::RunTest(const FString&)
+{
+    AArenaState* State=nullptr;
+    for(const auto& Context:GEngine->GetWorldContexts())
+        if(auto* World=Context.World(); Context.WorldType==EWorldType::Game && World && World->GetNetMode()==NM_Standalone)
+            State=World->GetGameState<AArenaState>();
+    if(!State || !State->Alloy || !State->Sphere){AddError(TEXT("Needs isolated game world"));return false;}
+    FArenaRemoteFlights Flights;
+    TArray<FArenaOrbView> Views;
+    TArray<TObjectPtr<UStaticMeshComponent>> Ordered;
+    auto Sync=[&](){Flights.Sync(*State,Views,Ordered,false);};
+    for(uint8 Kind:{4,5,8}){
+        auto& V=Views.AddDefaulted_GetRef();
+        V.Id=100+Kind;
+        V.Kind=Kind;
+        V.Origin=FVector(0,0,160);
+        V.Velocity=FVector(1200,0,0);
+        V.LaunchTime=State->GetServerWorldTimeSeconds();
+    }
+    Sync();
+    auto* Grenade=Ordered[0].Get();
+    auto* Rocket=Ordered[1].Get();
+    auto* Plasma=Ordered[2].Get();
+    TestEqual(TEXT("Comet canister"),GetNameSafe(Grenade->GetStaticMesh()),FString("SM_Proj_Grenade"));
+    TestEqual(TEXT("Vortex warhead"),GetNameSafe(Rocket->GetStaticMesh()),FString("SM_Proj_Rocket"));
+    TestTrue(TEXT("Plasma hides placeholder"),Plasma->GetComponentScale().GetMax()<=.0011);
+    TArray<USceneComponent*> Parts;
+    Plasma->GetChildrenComponents(false,Parts);
+    bool Shell=false;
+    for(auto* Part:Parts){
+        if(auto* Mesh=Cast<UProceduralMeshComponent>(Part))
+            Shell=Mesh->GetNumSections()==2 && Mesh->GetMaterial(0) &&
+                Mesh->GetMaterial(0)->GetBlendMode()==BLEND_Translucent;
+    }
+    TestTrue(TEXT("Translucent shell and separate hot core"),Shell);
+    Flights.Active.FindChecked(108).TrailTimer=.021f;
+    Views.RemoveAtSwap(0);
+    Sync();
+    TestTrue(TEXT("Removing first item preserves both surviving models"),Ordered.Num()==2 &&
+        Ordered[0]==Plasma && Ordered[1]==Rocket && !IsValid(Grenade));
+    TestTrue(TEXT("Trail follows network id"),Flights.Active.Num()==2 &&
+        Flights.Active.FindChecked(108).TrailTimer==.021f);
+    Views[0].Id=122;
+    Views[0].Kind=4;
+    Sync();
+    TestTrue(TEXT("Same count replacement retires old children"),!IsValid(Plasma) &&
+        GetNameSafe(Ordered[0]->GetStaticMesh())==TEXT("SM_Proj_Grenade") && Flights.Active.FindChecked(122).TrailTimer==0);
+    for(auto* Part:Parts) TestFalse(TEXT("Light and chassis retired"),IsValid(Part));
+    Views.Reset();
+    Sync();
+    TestTrue(TEXT("Empty replication clears flight state"),Ordered.IsEmpty() && Flights.Active.IsEmpty() && !IsValid(Rocket));
+
+    FArenaNiagaraPool FX;
+    for(bool Reduced:{true,false}){
+        FX.SpawnSmokePuff(State,FVector::ZeroVector,-FVector::UnitX(),FLinearColor::White,1,Reduced);
+        TestEqual(TEXT("Reduced effects suppress smoke"),FX.Smokes.Num(),Reduced?0:1);
+    }
+    FX.Update(.05f,false);
+    if(!FX.Smokes.Num() || !FX.Smokes[0].Puff.IsValid()) return false;
+    auto* Smoke=FX.Smokes[0].Puff.Get();
+    TestTrue(TEXT("Translucent exhaust never uses the opaque sphere"),Smoke->IsVisible() &&
+        Smoke->GetStaticMesh()!=State->Sphere && Smoke->GetMaterial(0)->GetBlendMode()==BLEND_Translucent &&
+        Smoke->GetCollisionEnabled()==ECollisionEnabled::NoCollision);
+    FX.Update(.6f,false);
+    TestFalse(TEXT("Exhaust expires"),Smoke->IsVisible());
+    Smoke->DestroyComponent();
+    return !HasAnyErrors();
+}
+#endif

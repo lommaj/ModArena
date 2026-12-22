@@ -75,6 +75,15 @@ namespace ArenaGripPose
     // and UArenaLocomotionAnimInstance's 2-bone arm IK solver on SK_Mannequin / SK_Rook.
     FQuat WeaponInHandRotation(EArenaGripStyle Style);
     FVector HandPalmLocalOffset();
+    FVector SupportPalmLocalOffset();
+    constexpr double HeldScale = 1.25;
+    struct FContact
+    {
+        FVector Rear;
+        FVector Front;
+        bool bSupported = true;
+    };
+    const FContact* Contacts(ArenaCatalog::EForm Form);
 
     // Return authored third-person hand_r grip anchor refinement for a weapon form.
     FArenaHeldGripAnchor HeldAnchor(ArenaCatalog::EForm Form);

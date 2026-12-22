@@ -3,6 +3,7 @@
 #include "Components/ActorComponent.h"
 #include "Engine/NetSerialization.h"
 #include "ArenaCadence.h"
+#include "ArenaTimbre.h"
 #include "ArenaGear.generated.h"
 
 namespace ArenaGear { FVector Point(const FString& Map,int32 Index); }
@@ -51,6 +52,7 @@ public:
     static float Delay(const AArenaRunner* Hero,bool Heavy);
     uint8 DisplaySlot() const {return Local.Selected;}
     bool SampleHold(bool Secondary){return Hold.Sample(GFrameCounter,Local.Life,Local.Selected,Secondary);}
+    float RemoteFlashTime() const { return FlashLeft; }
     uint8 ConfirmedSlot() const {return Equipped;}
     uint32 InventoryLife() const {return Inventory.Life;}
     virtual void TickComponent(float Dt,ELevelTick Type,FActorComponentTickFunction* Fn) override;
@@ -60,6 +62,9 @@ private:
     UPROPERTY(Replicated) uint8 Equipped=0;
     TWeakObjectPtr<UProceduralMeshComponent> Attachment;
     uint8 Worn=255;
+    int32 FlashSection=INDEX_NONE;
+    float FlashLeft=0.f;
+    void BuildHeldFlash();
     bool Watching=false;
     void UpdatePresentation(AArenaRunner* Hero,AArenaState* State,float Dt);
     bool Grant(uint8 Slot);
@@ -85,6 +90,9 @@ struct FArenaActionCue
     UPROPERTY() bool Alternate=false;
 };
 
+UENUM()
+enum class EArenaImpactSurface : uint8 { Unknown, None, Concrete, Metal, Wood, Glass };
+
 USTRUCT()
 struct FArenaPulseEvent
 {
@@ -94,6 +102,8 @@ struct FArenaPulseEvent
     UPROPERTY() FVector_NetQuantizeNormal Normal=FVector::ZeroVector;
     UPROPERTY() uint8 Style=0;
     UPROPERTY() bool Burst=false;
+    UPROPERTY() bool Bounce=false;
+    UPROPERTY() EArenaImpactSurface Surface=EArenaImpactSurface::Unknown;
 };
 
 UCLASS()
@@ -110,12 +120,13 @@ public:
     void PresentAction(FVector From,int32 SourceId,uint8 Slot,bool Alternate);
     void PredictLocalAction(const AArenaRunner* Hero,bool Alternate);
     void PlayFootstep(FVector At,bool Local,uint8 Surface,float Intensity=1.f);
-    void PlayExplosion(FVector At,float Scale=1.f);
+    void PlayReload(ArenaTimbre::EReload Cue,float Volume);
+    void PlayExplosion(FVector At,float Scale=1.f,ArenaTimbre::EBlast Kind=ArenaTimbre::EBlast::Standard);
     void EmitProjectileTrail(FVector At,FVector BackwardDir,FLinearColor Tint,float Scale=1.f);
     void EmitShockwave(FVector At,FLinearColor Tint,float MaxRadiusCm,float Duration=0.45f,bool bDoubleRing=true);
-    void PresentPulse(ACharacter* Source,FVector From,FVector End,FVector Normal,bool Burst,uint8 Origin=255);
+    void PresentPulse(ACharacter* Source,FVector From,FVector End,FVector Normal,bool Burst,uint8 Origin=255,bool Bounce=false,const FHitResult* Contact=nullptr);
 #if WITH_EDITOR
-    void PreviewPulse(FVector From,FVector End,FVector Normal,const TCHAR* PackName,uint8 Style,bool Burst);
+    void PreviewPulse(FVector From,FVector End,FVector Normal,const TCHAR* PackName,uint8 Style,bool Burst,const FHitResult* Contact=nullptr);
     void ClearTransientFX();
 #endif
     virtual void TickComponent(float Dt,ELevelTick Type,FActorComponentTickFunction* Fn) override;
@@ -149,7 +160,7 @@ private:
     int32 FootstepWaveCursor=0;
     class USoundWaveProcedural* AcquirePooledWave(TArray<TObjectPtr<class USoundWaveProcedural>>& Pool,int32& Cursor,int32 Capacity,int32 SampleRate);
     UFUNCTION(NetMulticast,Unreliable) void ShowPulses(const TArray<FArenaPulseEvent>& Events);
-    void ShowPulse(FVector From,FVector End,FVector Normal,uint8 Style,bool Burst,const TCHAR* OverridePack=nullptr);
+    void ShowPulse(FVector From,FVector End,FVector Normal,uint8 Style,bool Burst,const TCHAR* OverridePack=nullptr,bool Bounce=false,EArenaImpactSurface Surface=EArenaImpactSurface::Unknown);
     TArray<FArenaPulseEvent> PendingPulses;
     virtual void EndPlay(const EEndPlayReason::Type Reason) override;
     void UpdateRoomSound(const AArenaState& State);

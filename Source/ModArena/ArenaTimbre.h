@@ -22,6 +22,10 @@ TConstArrayView<int16> Samples(const FString& Action,bool Alternate);
 // Cached mono signed PCM footsteps keyed by physical surface type and stride variant (0..1).
 TConstArrayView<int16> FootstepSamples(EFootstepSurface Surface,uint8 Variant);
 
-// Cached mono signed PCM spatial explosion booms (2 subtle variants to avoid phase stacking).
-TConstArrayView<int16> ExplosionSamples(uint8 Variant);
+enum class EReload : uint8 { Eject, Insert, Bolt, Shell, Count };
+TConstArrayView<int16> ReloadSamples(EReload Cue);
+
+// Keep other catalogs on their existing sound. Each impact has two takes.
+enum class EBlast : uint8 { Standard, Comet, Vortex, Eclipse, Count };
+TConstArrayView<int16> ExplosionSamples(uint8 Variant,EBlast Kind=EBlast::Standard);
 }

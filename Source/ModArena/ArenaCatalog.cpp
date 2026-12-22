@@ -6,7 +6,7 @@
 #include "Engine/Engine.h"
 #include "Engine/PendingNetGame.h"
 #include "Conversion/SaltRun.h"
-#include "Conversion/SaltShop.h"
+#include "Conversion/SaltBallistics.h"
 #include "Conversion/RelayMode.h"
 #include "Conversion/CircuitMode.h"
 #include "Conversion/CircuitPlay.h"
@@ -25,9 +25,9 @@ const FRow Base[Size]={
     {TEXT("FLUX"),TEXT("orbit"),0,360,{.16f,.92f,1.f},EForm::Flux,TEXT("contact"),225,8,0,0,0,false,TEXT("/Game/Pickups/Armory/SM_Flux")},
     {TEXT("COMET"),TEXT("bounce"),10,800,{1.f,.18f,.14f},EForm::Comet,TEXT("arc"),2300,3,0,0,0,false,TEXT("/Game/Pickups/Armory/SM_Comet")},
     {TEXT("VORTEX"),TEXT("splash"),12,800,{1.f,.44f,.06f},EForm::Vortex,TEXT("impact"),3500,4,0,0,0,false,TEXT("/Game/Pickups/Armory/SM_Vortex")},
-    {TEXT("ARC"),TEXT("channel"),100,55,{.26f,.78f,1.f},EForm::Arc,TEXT("sustained"),1100,5,0,0,0,false,TEXT("/Game/Pickups/Armory/SM_Arc")},
-    {TEXT("PRISM"),TEXT("focus"),10,1400,{.12f,.86f,1.f},EForm::Prism,TEXT("precision"),8000,6,0,0,0,false,TEXT("/Game/Pickups/Armory/SM_Prism")},
-    {TEXT("ECLIPSE"),TEXT("field"),45,105,{.08f,.74f,1.f},EForm::Eclipse,TEXT("control"),2600,7,0,0,0,false,TEXT("/Game/Pickups/Armory/SM_Eclipse")}
+    {TEXT("ARC"),TEXT("channel"),100,50,{.26f,.78f,1.f},EForm::Arc,TEXT("sustained"),1100,5,0,0,0,false,TEXT("/Game/Pickups/Armory/SM_Arc")},
+    {TEXT("PRISM"),TEXT("focus"),10,1450,{.12f,.86f,1.f},EForm::Prism,TEXT("precision"),8000,6,0,0,0,false,TEXT("/Game/Pickups/Armory/SM_Prism")},
+    {TEXT("ECLIPSE"),TEXT("field"),40,105,{.08f,.74f,1.f},EForm::Eclipse,TEXT("control"),2600,7,0,0,0,false,TEXT("/Game/Pickups/Armory/SM_Eclipse")}
 };
 static FRow CircuitRow(uint8 Slot,const TCHAR* Label,const TCHAR* Action,FLinearColor Tint,EForm Form,
                        const TCHAR* Category,uint8 Priority,const TCHAR* Mesh)
@@ -55,15 +55,15 @@ bool IsCircuit(const AArenaState* State)
 }
 
 const FRow Salt[]={
-    {TEXT("SPARK"),TEXT("spark"),0,150,{1,.27f,.025f},EForm::Spark,TEXT("starter"),8000,0,0,28,60,false,TEXT("/Game/Pickups/Armory/SM_Spark")},
-    {TEXT("WAVE"),TEXT("wave"),0,150,{.015f,.56f,1},EForm::Wave,TEXT("assault"),8000,0,2,44,65,false,TEXT("/Game/Pickups/Armory/SM_Wave")},
-    {TEXT("PRISM"),TEXT("saltprism"),0,950,{1,.07f,.45f},EForm::SaltPrism,TEXT("precision"),8000,0,4,100,0,true,TEXT("/Game/Pickups/Armory/SM_SaltPrism")},
-    {TEXT("SKIP"),TEXT("skip"),0,100,{.59f,.13f,1.f},EForm::Skip,TEXT("compact"),1230,0,1,19,43,false,TEXT("/Game/Pickups/Armory/SM_Skip")},
-    {TEXT("REACH"),TEXT("reach"),0,280,{.40f,.88f,1.f},EForm::Reach,TEXT("distance"),9600,0,3,53,77,true,TEXT("/Game/Pickups/Armory/SM_Reach")},
-    {TEXT("FOLD"),TEXT("fold"),0,400,{1.f,.32f,.085f},EForm::Fold,TEXT("spread"),1730,0,3,13,18,false,TEXT("/Game/Pickups/Armory/SM_Fold")},
-    {TEXT("CHIME"),TEXT("chime"),0,220,{.10f,1.f,.62f},EForm::Chime,TEXT("support"),2700,0,3,32,0,false,TEXT("/Game/Pickups/Armory/SM_Chime")},
-    {TEXT("KNOT"),TEXT("knot"),0,210,{1.f,.024f,.086f},EForm::Knot,TEXT("contact"),195,0,1,65,92,false,TEXT("/Game/Pickups/Armory/SM_Knot")},
-    {TEXT("VEIL"),TEXT("veil"),0,170,{1.f,.78f,.095f},EForm::Veil,TEXT("utility"),2050,0,2,28,0,false,TEXT("/Game/Pickups/Armory/SM_Veil")}
+    {TEXT("SPARK"),TEXT("spark"),0,150,{1,.27f,.025f},EForm::Spark,TEXT("starter"),8000,0,0,28,0,false,TEXT("/Game/Pickups/Armory/SM_Spark")},
+    {TEXT("WAVE"),TEXT("wave"),0,110,{.015f,.56f,1},EForm::Wave,TEXT("assault"),8000,0,2,36,0,true,TEXT("/Game/Pickups/Armory/SM_Wave")},
+    {TEXT("PRISM"),TEXT("saltprism"),0,1150,{1,.07f,.45f},EForm::SaltPrism,TEXT("precision"),8000,0,4,115,0,true,TEXT("/Game/Pickups/Armory/SM_SaltPrism")},
+    {TEXT("SKIP"),TEXT("skip"),0,85,{.59f,.13f,1.f},EForm::Skip,TEXT("compact"),2400,0,1,22,0,false,TEXT("/Game/Pickups/Armory/SM_Skip")},
+    {TEXT("REACH"),TEXT("reach"),0,260,{.40f,.88f,1.f},EForm::Reach,TEXT("distance"),9600,0,3,53,0,true,TEXT("/Game/Pickups/Armory/SM_Reach")},
+    {TEXT("FOLD"),TEXT("fold"),0,580,{1.f,.32f,.085f},EForm::Fold,TEXT("spread"),1850,0,3,18,0,false,TEXT("/Game/Pickups/Armory/SM_Fold")},
+    {TEXT("CHIME"),TEXT("chime"),0,185,{.10f,1.f,.62f},EForm::Chime,TEXT("support"),3200,0,3,32,0,false,TEXT("/Game/Pickups/Armory/SM_Chime")},
+    {TEXT("KNOT"),TEXT("knot"),0,240,{1.f,.024f,.086f},EForm::Knot,TEXT("contact"),195,0,1,55,0,false,TEXT("/Game/Pickups/Armory/SM_Knot")},
+    {TEXT("VEIL"),TEXT("veil"),0,165,{1.f,.78f,.095f},EForm::Veil,TEXT("utility"),3500,0,2,34,0,false,TEXT("/Game/Pickups/Armory/SM_Veil")}
 };
 const FRow Relay[]={
     {TEXT("SWIFT"),TEXT("swift"),0,120,{.02f,.95f,.66f},EForm::Courier,TEXT("courier"),8000,0,0,23,52,false,TEXT("/Game/Pickups/Armory/SM_Swift")},
@@ -196,7 +196,7 @@ static const TCHAR* Version(const FString& Pack)
     // Every mode replicates FArenaRules. Reject peers from before CatalogMask
     // in the mandatory base handshake, before either side receives a game state.
     if(Pack=="arena") return TEXT("1.1.0");
-    return Pack=="salt"?TEXT("1.5.0"):Pack=="relay"?TEXT("1.3.0"):TEXT("1.0.0");
+    return Pack=="salt"?TEXT("1.7.0"):Pack=="relay"?TEXT("1.3.0"):TEXT("1.0.0");
 }
 
 static FString Fingerprint(const FString& Pack,TConstArrayView<FRow> Items)
@@ -212,6 +212,11 @@ static FString Fingerprint(const FString& Pack,TConstArrayView<FRow> Items)
     if(Pack=="salt"){
         Canonical+=FString::Printf(TEXT("|armor=%d,%d|heal=%d,%d|fan=%d,%d|once=1"),
             SaltShop::ArmorCost,SaltShop::ArmorCapacity,SaltShop::Restore,SaltShop::Radius,SaltShop::FanCount,SaltShop::FanStep);
+        static_assert(UE_ARRAY_COUNT(SaltAmmo::Rules)==Size);
+        for(const auto& Rule:SaltAmmo::Rules)
+            Canonical+=FString::Printf(TEXT("|ammo=%d,%d,%d"),Rule.Capacity,Rule.Reserve,Rule.ReloadMS);
+        for(const auto& Kit:SaltBallistics::Kits)
+            Canonical+=FString::Printf(TEXT("|hit=%d,%d,%d"),Kit.Critical,Kit.Depth,int32(Kit.SinglePress));
         Canonical+=FString::Printf(TEXT("|transfer=%d,%d,%d"),SaltShop::PickupRadius,SaltShop::MaxDrops,SaltShop::Hover);
         for(int32 I=0;I<Items.Num();++I) for(bool Attack:{false,true})
             Canonical+=SaltShop::Restriction(I,Attack)?TEXT("0"):TEXT("1");
@@ -289,6 +294,8 @@ FString Mismatch(const FString& Pack)
 bool IsMismatch(const FString& Message)
 {
     // A previously installed host can still require one of the original kits.
+    if(Message.Equals(TEXT("Requires salt kit 1.6.0. Install the host's version and rejoin."),ESearchCase::CaseSensitive)) return true;
+    if(Message.Equals(TEXT("Requires salt kit 1.5.0. Install the host's version and rejoin."),ESearchCase::CaseSensitive)) return true;
     if(Message.Equals(TEXT("Requires salt kit 1.4.0. Install the host's version and rejoin."),ESearchCase::CaseSensitive)) return true;
     if(Message.Equals(TEXT("Requires salt kit 1.3.0. Install the host's version and rejoin."),ESearchCase::CaseSensitive)) return true;
     if(Message.Equals(TEXT("Requires salt kit 1.2.0. Install the host's version and rejoin."),ESearchCase::CaseSensitive)) return true;
@@ -353,7 +360,7 @@ bool FCoreCatalogTest::RunTest(const FString&)
 {
     using namespace ArenaCatalog;
     TestTrue(TEXT("Base includes replicated catalog selection"),FString(Version(TEXT("arena")))==TEXT("1.1.0"));
-    TestTrue(TEXT("Salt series version"),Mismatch(TEXT("salt")).Contains(TEXT("salt kit 1.5.0.")));
+    TestTrue(TEXT("Salt series version"),Mismatch(TEXT("salt")).Contains(TEXT("salt kit 1.7.0.")));
     TestTrue(TEXT("Accept Reviewed notice"),IsMismatch(TEXT("Requires salt kit 1.4.0. Install the host's version and rejoin.")));
     TestTrue(TEXT("Accept old Salt host"),IsMismatch(TEXT("Requires salt kit 1.0.0. Install the host's version and rejoin.")));
     TestTrue(TEXT("Show requested version"),Mismatch(TEXT("relay")).Contains(TEXT("relay kit 1.3.0.")));

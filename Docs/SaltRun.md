@@ -6,7 +6,7 @@ In **ModArena Demo**, press **M**, browse to **Modern Strike** and press **Enter
 
 Click **right mouse** to raise your weapon and aim. Click again to lower it. **Left mouse** fires. Press **V** for the medic or recall action. The older 1.0.6 package lists this mod as **Salt Run** and uses right mouse for secondary actions. Server commands still accept `SALTRUN`.
 
-**Salt 1.3.0** includes the complete table below. The older Windows 1.0.6 client uses the names in parentheses. On that client choose **Use selected mod** and press **Enter** from setup to start. FallRooms and CircuitFix have Salt 1.1.0 and use the first four keys.
+**Salt 1.7.0** is the current source version. The full shop first shipped in Salt 1.3.0. The older Windows 1.0.6 client uses the names in parentheses. On that client choose **Use selected mod** and press **Enter** from setup to start. FallRooms and CircuitFix have Salt 1.1.0 and use the first four keys.
 
 | Key | Choice | Credits | Purpose |
 | --- | --- | ---: | --- |
@@ -16,10 +16,63 @@ Click **right mouse** to raise your weapon and aim. Click again to lower it. **L
 | 4 | Armor | 2 | Absorb 25 points before health |
 | 5 | SMG (Skip) | 1 | Fast compact option |
 | 6 | Marksman rifle (Reach) | 3 | Long sight lines |
-| 7 | Shotgun (Fold) | 3 | Five-way horizontal fan |
+| 7 | Shotgun (Fold) | 3 | Eight pellets in a circular spread |
 | 8 | Medic rifle (Chime) | 3 | Defender purchase. V restores up to 28 health to the user and each teammate within 5.5 m |
 | 9 | Knife (Knot) | 1 | Close contact |
 | 0 | Recall pistol (Veil) | 2 | Attacker purchase. V returns the player to their start without refilling health |
+
+## Weapon handling in Salt 1.7.0
+
+The server resolves firearm hits immediately. Tracers show where those hits went. Damage below is before armor. Tap for each shot with Spark, Reach and Veil. The other weapons repeat while held, subject to the server cooldown. Right-click toggles sights. The sniper uses a 24 degree field of view and the marksman rifle uses 42 degrees.
+
+| Kit | Body | Special hit | Interval (ms) | Range (m) |
+| --- | ---: | --- | ---: | ---: |
+| Spark | 28 | 60 head | 150 | 80 |
+| Wave | 36 | 108 head | 110 | 80 |
+| SaltPrism | 115 | 115 head | 1150 | 80 |
+| Skip | 22 | 48 head | 85 | 24 |
+| Reach | 53 | 95 head | 260 | 96 |
+| Fold | 18 per pellet | 144 for all eight | 580 | 18.5 |
+| Chime | 32 | Same | 185 | 32 |
+| Knot | 55 | 110 from behind | 240 | 1.95 |
+| Veil | 34 | 85 head | 165 | 35 |
+
+With **Bullet penetration** enabled, Wave, Reach and SaltPrism can shoot through the designated pane at full damage or through one tagged piece of hollow cover at reduced damage. The server measures the actual distance inside the cover. Wave allows 165 cm, Reach 190 cm and SaltPrism 225 cm. Shots at an angle can run out of penetration depth. Corrugated screens on Saltworks and selected rusted screens and boxes on Dust Basin qualify. Structural walls block every weapon. With the switch off, a shot that breaks the pane stops at the glass.
+
+## Ammunition and recoil
+
+The current [Modern Strike weapon pass](https://github.com/lommaj/ModArena/issues/293) uses Salt 1.7.0. Both host and client need matching catalog data.
+
+| Weapon | Loaded | Reserve | Reload |
+| --- | ---: | ---: | ---: |
+| Spark | 12 | 36 | 1.6 s |
+| Wave | 30 | 90 | 2.35 s |
+| SaltPrism | 5 | 20 | 3 s |
+| Skip | 30 | 90 | 2 s |
+| Reach | 20 | 60 | 2.4 s |
+| Fold | 8 | 32 | 0.58 s per shell |
+| Chime | 24 | 72 | 2.1 s |
+| Veil | 12 | 36 | 1.8 s |
+
+Press **R** to reload. When a magazine runs dry, reloading starts automatically if reserve ammunition remains. Fold loads one shell at a time. Once a shell is available, firing interrupts the reload. Knot needs no ammunition. The bottom-right display shows loaded rounds, reserve rounds and reload progress.
+
+A dropped weapon keeps its remaining rounds. Returning to the starter pistol restores its previous ammunition. A new buy phase replenishes supplies, including for retained weapons. An interrupted reload grants no free rounds.
+
+Sustained fire from Wave, Skip or Chime climbs and drifts laterally. The reticle follows the predicted next shot. Pause briefly between bursts to recover. The server calculates the actual trajectory.
+
+The first-person gun kicks and settles differently for each firearm. Spent brass spins out of the receiver. Fold ejects a red hull after the pump delay and SaltPrism releases its case after the bolt delay. A short wisp of smoke rises after sustained fire. Stable View and reduced effects hide these local effects.
+
+The surface hit determines the debris. Concrete throws dust and chips, metal produces a few brief sparks, and wooden props tagged `Wood` shed splinters. A broken window sheds glass without an explosion. The server sends the surface with each shot, so use matching client and server builds.
+
+## Tactical grenades
+
+Every player starts the round with one HE, one smoke and one flash. Press **H** to cycle available types and **C** to throw the highlighted grenade. On a gamepad use D-pad right to cycle, up to throw and down to reload. The next available type is selected after a throw. You cannot throw during a reload or fire during the 0.55 second throw animation. Dropping a weapon keeps grenades with the player.
+
+- **HE** detonates after 1.45 seconds. It deals up to 95 damage before armor, falling to zero at 4.25 m. Cover protects opponents and teammates are immune.
+- **Smoke** blooms after 1.45 seconds and obscures vision for six seconds. Smoke blocks bot sight lines and shields against flashes. Shots still pass through.
+- **Flash** detonates after 1.15 seconds. Distance, facing, cover and smoke affect exposure. Reduced effects and stable view use a dim overlay.
+
+## Utilities and economy
 
 The medic rifle and recall pistol share one successful utility action per player per round. A heal at full squad health or an obstructed return leaves that action available. Side restrictions apply when buying. You can keep an item across a side change. Surviving preserves the current kit and remaining armor. A win earns four credits and a loss earns two, up to ten. Exchanging a purchase in the same shop returns its price. Carried gear has no resale value. Armor cannot be topped up. Joining as a spectator earns no award for a round already in progress.
 

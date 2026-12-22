@@ -1,0 +1,396 @@
+#include "SaltGrenades.h"
+#include "SaltRun.h"
+#include "../ArenaGear.h"
+#include "../ArenaProjectileArt.h"
+#include "Camera/CameraComponent.h"
+#include "Camera/PlayerCameraManager.h"
+#include "Components/StaticMeshComponent.h"
+#include "Components/PointLightComponent.h"
+#include "ProceduralMeshComponent.h"
+#include "Engine/StaticMesh.h"
+#include "Engine/World.h"
+#include "EngineUtils.h"
+#include "Materials/MaterialInstanceDynamic.h"
+#include "Net/UnrealNetwork.h"
+
+namespace SaltThrows
+{
+constexpr uint8 HE=0, Smoke=1, Flash=2;
+constexpr float Step=1.f/120.f;
+constexpr double Radius=5., Haze=185., SmokeTime=6.;
+static bool Available(uint8 Mask,uint8 Kind)
+{
+    return Kind<=Flash && (Mask & (1u<<Kind))!=0;
+}
+static float Strength(double Range,double Facing)
+{
+    return float(FMath::Clamp(1.-Range/1150.,0.,1.)*FMath::Clamp(.5+.55*Facing,.08,1.));
+}
+static double SmokeScale(double Age)
+{
+    return FMath::Clamp(FMath::Min(Age/.45,(SmokeTime-Age)/.85),0.,1.);
+}
+static int32 Damage(double Range)
+{
+    return FMath::RoundToInt(95.*FMath::Clamp(1.-Range/425.,0.,1.));
+}
+}
+
+bool ASaltRunner::ThrowingGrenade() const
+{
+    const auto* State=GetWorld()->GetGameState<ASaltRunState>();
+    return State && GrenadeReadyAt>State->GetServerWorldTimeSeconds();
+}
+
+bool ASaltRunner::FlashBlinded() const
+{
+    return GetWorld()->GetTimeSeconds()<BlindedUntil;
+}
+
+void ASaltRunner::ServerThrowGrenade_Implementation(uint8 Kind,int32 Phase)
+{
+    auto* Mode=GetWorld()->GetAuthGameMode<ASaltRunMode>();
+    auto* State=GetWorld()->GetGameState<ASaltRunState>();
+    if(!HasAuthority() || !State || !Mode || !Mode->Players.Contains(this) || !Scorecard() ||
+       !bPlayedRound || Health<=0 || Scorecard()->IsOnlyASpectator() || !Eyes ||
+       State->Winner>=0 || State->Warmup>0 || State->Flow.Serial!=Phase || !Mode->AllowContact(this) ||
+       !SaltThrows::Available(GrenadeMask,Kind) || ThrowingGrenade() || Ammo.Reloading()) return;
+    auto* Grenade=ASaltGrenade::Launch(GetWorld(),Eyes->GetComponentLocation(),GetControlRotation().Vector(),Kind,this);
+    if(!Grenade) return;
+    GrenadeMask&=~(1u<<Kind);
+    GrenadeReadyAt=State->GetServerWorldTimeSeconds()+.55;
+    ForceNetUpdate();
+}
+
+void ASaltRunner::ClientGrenadeFlash_Implementation(float Strength,int32 Phase)
+{
+    auto* PC=Cast<APlayerController>(GetController());
+    auto* State=GetWorld()->GetGameState<ASaltRunState>();
+    if(!State || State->Flow.Serial!=Phase || !PC || PC->GetViewTarget()!=this || !PC->PlayerCameraManager || bMenu) return;
+    // Reduced and stable view use a neutral dim veil with no brightness spike.
+    const bool Dim=bReduced || bStableView || EffectsPreset==0;
+    PC->PlayerCameraManager->StartCameraFade(Strength*.95f,0.f,Strength*1.6f,
+        Dim?FLinearColor(.12f,.12f,.12f):FLinearColor(.66f,.69f,.72f),false,false);
+}
+
+ASaltGrenade::ASaltGrenade()
+{
+    PrimaryActorTick.bCanEverTick=true;
+    SetRootComponent(CreateDefaultSubobject<USceneComponent>(TEXT("GrenadeOrigin")));
+    bReplicates=true;
+    bAlwaysRelevant=true;
+    SetReplicateMovement(true);
+    SetNetUpdateFrequency(45.f);
+}
+
+void ASaltGrenade::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
+{
+    Super::GetLifetimeReplicatedProps(OutLifetimeProps);
+    DOREPLIFETIME(ASaltGrenade,Payload);
+    DOREPLIFETIME(ASaltGrenade,BurstAt);
+}
+
+ASaltGrenade* ASaltGrenade::Launch(UWorld* World,FVector Start,FVector Direction,uint8 Kind,ASaltRunner* Source)
+{
+    if(!World || World->GetNetMode()==NM_Client || Kind>SaltThrows::Flash || !Direction.Normalize()) return nullptr;
+    auto* Obj=World->SpawnActor<ASaltGrenade>(Start,Direction.Rotation());
+    if(!Obj) return nullptr;
+    Obj->Payload=Kind;
+    Obj->Flight=Direction*1080.+FVector(0,0,185);
+    Obj->Fuse=Kind==SaltThrows::Flash ? 1.15f : 1.45f;
+    Obj->Thrower=Source;
+    Obj->bPreview=!Source;
+    if(Source)
+    {
+        Obj->TeamId=Source->Scorecard()->Team;
+        Obj->PhaseId=World->GetGameState<ASaltRunState>()->Flow.Serial;
+    }
+    return Obj;
+}
+
+#if WITH_EDITOR
+ASaltGrenade* ASaltGrenade::Preview(UWorld* World,FVector Start,FVector Direction,uint8 Kind)
+{
+    return World && World->GetNetMode()==NM_Standalone ? Launch(World,Start,Direction,Kind,nullptr) : nullptr;
+}
+#endif
+
+void ASaltGrenade::AdvanceFlight(float Dt)
+{
+    using namespace SaltThrows;
+    Leftover+=FMath::Min(Dt,Fuse);
+    Fuse-=Dt;
+    FCollisionQueryParams Query(SCENE_QUERY_STAT(SaltThrow),false,Thrower.Get());
+    while(Leftover>=Step && !Flight.IsNearlyZero())
+    {
+        Leftover-=Step;
+        const FVector At=GetActorLocation();
+        Flight.Z-=980.*Step;
+        const FVector Next=At+Flight*Step;
+        FHitResult Hit;
+        if(!GetWorld()->SweepSingleByChannel(Hit,At,Next,FQuat::Identity,ECC_Visibility,FCollisionShape::MakeSphere(Radius),Query))
+        {
+            SetActorLocation(Next);
+            continue;
+        }
+        if(Hit.bStartPenetrating)
+        {
+            Flight=FVector::ZeroVector;
+            break;
+        }
+        SetActorLocation(Hit.Location+Hit.ImpactNormal*.35);
+        Flight=Flight.MirrorByVector(Hit.ImpactNormal)*.54;
+        if(++Bounces>=6 || (Hit.ImpactNormal.Z>.65 && Flight.SizeSquared()<100.*100.)) Flight=FVector::ZeroVector;
+        ForceNetUpdate();
+    }
+}
+
+bool ASaltGrenade::Obscures(UWorld* World,FVector Start,FVector End)
+{
+    if(!World) return false;
+    const auto* State=World->GetGameState<AArenaState>();
+    if(!State) return false;
+    for(TActorIterator<ASaltGrenade> It(World);It;++It)
+    {
+        if(It->Payload!=SaltThrows::Smoke || It->BurstAt<0) continue;
+        const double Size=SaltThrows::SmokeScale(State->GetServerWorldTimeSeconds()-It->BurstAt);
+        const FVector Center=It->GetActorLocation()+FVector(0,0,90)*Size;
+        if(FMath::PointDistToSegment(Center,Start,End)<SaltThrows::Haze*Size) return true;
+    }
+    return false;
+}
+
+void ASaltGrenade::ApplyPayload()
+{
+    auto* Mode=GetWorld()->GetAuthGameMode<ASaltRunMode>();
+    auto* Source=Thrower.Get();
+    if(!Mode || !Source || Payload==SaltThrows::Smoke || !Mode->AllowContact(Source)) return;
+    const FVector At=GetActorLocation();
+    FCollisionQueryParams Query(SCENE_QUERY_STAT(SaltGrenadeVisibility),false,this);
+    for(auto& Player:Mode->Players) Query.AddIgnoredActor(Player.Get());
+    for(auto& Player:Mode->Players)
+    {
+        auto* Target=Cast<ASaltRunner>(Player.Get());
+        if(!Target || Target->Health<=0 || Target->ProtectedNow() || !Target->Scorecard() ||
+           Target->Scorecard()->Team==TeamId || !Target->bPlayedRound) continue;
+        const FVector Point=Payload==SaltThrows::Flash ? Target->Eyes->GetComponentLocation() : Target->GetActorLocation();
+        const double Range=FVector::Distance(At,Point);
+        if(Range>1150. || GetWorld()->LineTraceTestByChannel(At,Point,ECC_Visibility,Query)) continue;
+        if(Payload==SaltThrows::HE)
+        {
+            if(int32 Amount=SaltThrows::Damage(Range))
+                Mode->HurtPlayer(Target,Amount,Source,nullptr,false,true);
+        }
+        else
+        {
+            if(Obscures(GetWorld(),At,Point)) continue;
+            const float Exposure=SaltThrows::Strength(Range,
+                FVector::DotProduct(Target->GetControlRotation().Vector(),(At-Point).GetSafeNormal()));
+            if(Exposure<.06f) continue;
+            Target->BlindedUntil=FMath::Max(Target->BlindedUntil,GetWorld()->GetTimeSeconds()+Exposure*1.1);
+            if(!Target->Scorecard()->IsABot()) Target->ClientGrenadeFlash(Exposure,PhaseId);
+        }
+    }
+}
+
+void ASaltGrenade::Tick(float Dt)
+{
+    Super::Tick(Dt);
+    auto* State=GetWorld()->GetGameState<AArenaState>();
+    if(!State) return;
+    if(HasAuthority())
+    {
+        if(!bPreview && (State->Flow.Serial!=PhaseId || State->Flow.Phase!="Live" || State->Winner>=0 || State->bLobbyOpen))
+        {
+            Destroy();
+            return;
+        }
+        if(BurstAt<0)
+        {
+            if(const auto* Board=Cast<ASaltRunState>(State); Board && Board->ReconnectUntil>0) return;
+            AdvanceFlight(Dt);
+            if(Fuse<=0)
+            {
+                BurstAt=State->GetServerWorldTimeSeconds();
+                if(!bPreview) ApplyPayload();
+                SetLifeSpan(Payload==SaltThrows::Smoke ? SaltThrows::SmokeTime : 1.);
+                ForceNetUpdate();
+            }
+        }
+    }
+    if(GetNetMode()!=NM_DedicatedServer && FApp::CanEverRender() && !GUsingNullRHI) Present(State,Dt);
+}
+
+void ASaltGrenade::Present(AArenaState* State,float Dt)
+{
+    const auto* PC=GetWorld()->GetFirstPlayerController();
+    const auto* Camera=PC?PC->PlayerCameraManager.Get():nullptr;
+    if(!Camera) return;
+    const FVector At=GetActorLocation();
+    auto Plane=[this](UStaticMesh* Mesh){
+        auto* Face=NewObject<UStaticMeshComponent>(this);
+        Face->SetMobility(EComponentMobility::Movable);
+        Face->SetStaticMesh(Mesh);
+        Face->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+        Face->SetGenerateOverlapEvents(false);
+        Face->SetCanEverAffectNavigation(false);
+        Face->SetCastShadow(false);
+        Face->SetVisibleInRayTracing(false);
+        Face->RegisterComponent();
+        return Face;
+    };
+    const auto* Viewer=Cast<AArenaRunner>(PC->GetPawn());
+    const bool Dim=Viewer && (Viewer->bReduced || Viewer->EffectsPreset==0 || Viewer->bStableView);
+    const bool Smoke=Payload==SaltThrows::Smoke;
+    const bool Flash=Payload==SaltThrows::Flash;
+    if(BurstAt<0)
+    {
+        const bool New=!Shell;
+        if(New)
+        {
+            Shell=Plane(State->Sphere);
+            ArenaProjectileArt::Dress(Shell,State,4,false,true);
+            const FLinearColor Signal=Smoke?FLinearColor(.10f,.94f,.62f):
+                Flash?FLinearColor(.62f,.84f,1.f):FLinearColor(1.f,.13f,.026f);
+            for(const auto& Part:Shell->GetAttachChildren())
+            {
+                if(auto* Light=Cast<UPointLightComponent>(Part))
+                {
+                    Light->SetVisibility(!Dim);
+                    Light->SetLightColor(Signal);
+                }
+                if(auto* Shape=Cast<UProceduralMeshComponent>(Part); Shape && Shape->GetNumSections())
+                {
+                    if(auto* Mat=Cast<UMaterialInstanceDynamic>(Shape->GetMaterial(Shape->GetNumSections()-1)))
+                    {
+                        Mat->SetVectorParameterValue(TEXT("Tint"),Signal);
+                        Mat->SetScalarParameterValue(TEXT("Glow"),Dim?1.f:6.f);
+                    }
+                }
+            }
+        }
+        // Interpolate only the visible body, keeping collision authoritative.
+        const FVector DrawAt=New?At:FMath::VInterpTo(Shell->GetComponentLocation(),At,Dt,35.f);
+        if(New || !DrawAt.Equals(Shell->GetComponentLocation(),.01))
+            Shell->AddLocalRotation(FRotator(360.*Dt,130.*Dt,205.*Dt));
+        Shell->SetWorldLocation(DrawAt);
+        return;
+    }
+    if(Shell)
+    {
+        ArenaProjectileArt::Retire(Shell);
+        Shell=nullptr;
+    }
+    const double Age=FMath::Max(0.,State->GetServerWorldTimeSeconds()-BurstAt);
+    const double Life=Smoke?SaltThrows::SmokeTime:Flash?.19:.43;
+    if(Age>=Life)
+    {
+        for(auto& Face:Plumes) Face->SetVisibility(false);
+        return;
+    }
+    if(!bShown)
+    {
+        bShown=true;
+        if(auto* Gear=State->FindComponentByClass<UArenaGearPool>())
+        {
+            if(Age<.4)
+                Gear->PlayExplosion(At,Smoke?.54f:Flash?.68f:1.f,Flash?ArenaTimbre::EBlast::Eclipse:
+                    Smoke?ArenaTimbre::EBlast::Standard:ArenaTimbre::EBlast::Comet);
+            if(!Dim && !Smoke)
+                Gear->EmitShockwave(At,Flash?FLinearColor(.7f,.85f,1.f):FLinearColor(1.f,.41f,.07f),Flash?94.f:165.f,.24f,false);
+        }
+        auto* Mesh=LoadObject<UStaticMesh>(nullptr,TEXT("/Engine/BasicShapes/Plane.Plane"));
+        auto* Base=LoadObject<UMaterialInterface>(nullptr,Smoke?TEXT("/Game/Effects/VFX/M_ProjectileVapor.M_ProjectileVapor"):
+            Flash?TEXT("/Game/Effects/VFX/M_IonBloom.M_IonBloom"):TEXT("/Game/Effects/VFX/M_FireBloom.M_FireBloom"));
+        if(!Mesh || !Base) return;
+        const int32 Count=Smoke?12:Flash || Dim?1:4;
+        for(int32 I=0;I<Count;++I)
+        {
+            auto* Face=Plane(Mesh);
+            auto* Material=UMaterialInstanceDynamic::Create(Base,Face);
+            Material->SetScalarParameterValue(TEXT("Seed"),I*5.67f+1.3f);
+            if(Smoke)
+            {
+                Material->SetVectorParameterValue(TEXT("Tint"),FLinearColor(.32f,.34f,.36f));
+                Material->SetScalarParameterValue(TEXT("Glow"),.78f);
+            }
+            else Material->SetScalarParameterValue(TEXT("Gain"),Dim?.3f:1.f);
+            Face->SetMaterial(0,Material);
+            Plumes.Add(Face);
+        }
+    }
+    const double T=Age/Life;
+    const double Scale=Smoke?SaltThrows::SmokeScale(Age):.45+1.1*FMath::Sqrt(T);
+    const FVector Eye=Camera->GetCameraLocation();
+    const FVector Center=At+FVector(0,0,Smoke?90.*Scale:12.+46.*T);
+    const FVector Toward=(Eye-Center).GetSafeNormal();
+    for(int32 I=0;I<Plumes.Num();++I)
+    {
+        auto* Face=Plumes[I].Get();
+        auto* Material=CastChecked<UMaterialInstanceDynamic>(Face->GetMaterial(0));
+        const double Angle=2.4*I+T*.6;
+        FVector Pos=Center;
+        float Size=(Flash?1.6f:1.88f)*Scale;
+        if(Smoke)
+        {
+            // Ensure a player standing inside the cloud cannot see through
+            // the near clip plane. The same density applies on low effects.
+            const double Dist=FVector::Distance(Eye,Center);
+            if(!I && Dist<SaltThrows::Haze*Scale)
+                Pos=Eye+Camera->GetCameraRotation().Vector()*28.;
+            else
+                Pos+=FVector(95.*FMath::Cos(Angle),95.*FMath::Sin(Angle),44.*((I%3)-1))*Scale;
+            Size=(I?3.6f:5.2f)*Scale;
+            Material->SetScalarParameterValue(TEXT("OpacityScale"),(I?1.55f:2.7f)*Scale);
+        }
+        else if(I)
+        {
+            Pos+=FVector(33.*FMath::Cos(Angle),33.*FMath::Sin(Angle),I*12.)*Scale;
+            Size*=.7f;
+        }
+        Material->SetScalarParameterValue(TEXT("Age"),Smoke?.08+.54*T:T);
+        const FVector Axis=Smoke?(Eye-Pos).GetSafeNormal():Toward;
+        Face->SetWorldTransform(FTransform(FRotationMatrix::MakeFromZ(Axis).ToQuat()*FQuat(FVector::UpVector,Angle),Pos,FVector(Size)));
+    }
+}
+
+#if WITH_EDITOR && WITH_DEV_AUTOMATION_TESTS
+#include "Misc/AutomationTest.h"
+#include "Misc/ScopeExit.h"
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSaltGrenadeTest,"ModArena.Salt.Grenades",
+    EAutomationTestFlags::EditorContext|EAutomationTestFlags::ClientContext|EAutomationTestFlags::EngineFilter)
+bool FSaltGrenadeTest::RunTest(const FString&)
+{
+    using namespace SaltThrows;
+    TestFalse(TEXT("No invalid inventory shift"),Available(7,255));
+    TestFalse(TEXT("No second HE"),Available(6,HE));
+    TestTrue(TEXT("Other slots preserved"),Available(6,Smoke) && Available(6,Flash));
+    TestTrue(TEXT("HE falloff"),Damage(0)==95 && Damage(200)<95 && Damage(425)==0);
+    TestTrue(TEXT("Flash view direction and range"),Strength(200,1)>Strength(200,-1) && Strength(1200,1)==0);
+    TestTrue(TEXT("Smoke blooms and fades"),SmokeScale(0)==0 && SmokeScale(1)==1 && SmokeScale(6)==0);
+
+    auto* World=UWorld::CreateWorld(EWorldType::Game,false);
+    ON_SCOPE_EXIT { World->DestroyWorld(false); };
+    World->InitializeActorsForPlay(FURL());
+    auto* State=World->SpawnActor<ASaltRunState>();
+    World->SetGameState(State);
+    State->Panel(FVector(0,0,-10),FVector(6000,6000,20),FLinearColor::Gray,0,true);
+    auto* A=ASaltGrenade::Preview(World,FVector(0,0,120),FVector::ForwardVector,Smoke);
+    auto* B=ASaltGrenade::Preview(World,FVector(0,0,120),FVector::ForwardVector,HE);
+    if(!TestNotNull(TEXT("Smoke"),A) || !TestNotNull(TEXT("HE"),B)) return false;
+    for(int32 I=0;I<42;++I) A->AdvanceFlight(1.f/30);
+    for(int32 I=0;I<168;++I) B->AdvanceFlight(1.f/120);
+    TestTrue(TEXT("Flight frame invariance"),A->GetActorLocation().Equals(B->GetActorLocation(),10.));
+    TestTrue(TEXT("Bounce on floor"),A->Bounces>0 && A->Bounces<=6 && A->GetActorLocation().Z>0 && A->Fuse>0);
+    A->Tick(.1f);
+    TestTrue(TEXT("Fuse expires"),A->BurstAt>=0);
+    World->TimeSeconds+=1.;
+    const FVector At=A->GetActorLocation()+FVector(0,0,90);
+    TestTrue(TEXT("Smoke stops vision"),ASaltGrenade::Obscures(World,At-FVector(410,0,0),At+FVector(410,0,0)));
+    TestFalse(TEXT("Clear lane"),ASaltGrenade::Obscures(World,At+FVector(0,410,0),At+FVector(100,410,0)));
+    World->TimeSeconds+=6.;
+    TestFalse(TEXT("Expired smoke"),ASaltGrenade::Obscures(World,At-FVector(410,0,0),At+FVector(410,0,0)));
+    return true;
+}
+#endif

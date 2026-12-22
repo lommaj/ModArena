@@ -1,0 +1,41 @@
+#pragma once
+
+#include "CoreMinimal.h"
+#include "GameFramework/Actor.h"
+#include "SaltGrenades.generated.h"
+
+class ASaltRunner;
+class AArenaState;
+class UStaticMeshComponent;
+
+// Only authority advances collision and applies a payload. Movement and the
+// detonation timestamp let every viewer draw the same active grenade.
+UCLASS()
+class ASaltGrenade : public AActor
+{
+    GENERATED_BODY()
+public:
+    ASaltGrenade();
+    virtual void Tick(float Dt) override;
+    virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& Out) const override;
+    static bool Obscures(UWorld* World,FVector Start,FVector End);
+#if WITH_EDITOR
+    static ASaltGrenade* Preview(UWorld* World,FVector Start,FVector Direction,uint8 Kind);
+#endif
+private:
+    friend class ASaltRunner;
+    friend class FSaltGrenadeTest;
+    UPROPERTY(Replicated) uint8 Payload=0;
+    UPROPERTY(Replicated) double BurstAt=-1;
+    UPROPERTY(Transient) TObjectPtr<UStaticMeshComponent> Shell;
+    UPROPERTY(Transient) TArray<TObjectPtr<UStaticMeshComponent>> Plumes;
+    TWeakObjectPtr<ASaltRunner> Thrower;
+    FVector Flight=FVector::ZeroVector;
+    int32 PhaseId=0,TeamId=INDEX_NONE,Bounces=0;
+    float Fuse=0,Leftover=0;
+    bool bPreview=false,bShown=false;
+    static ASaltGrenade* Launch(UWorld* World,FVector Start,FVector Direction,uint8 Kind,ASaltRunner* Source);
+    void AdvanceFlight(float Dt);
+    void ApplyPayload();
+    void Present(AArenaState* State,float Dt);
+};

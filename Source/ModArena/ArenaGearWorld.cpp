@@ -32,6 +32,7 @@ void UArenaGear::UpdatePresentation(AArenaRunner* Hero,AArenaState* State,float 
     if(!ArenaWear::Visible(State) || !Hero->Scorecard() || (!Hero->Frozen && Hero->Health<=0) ||
        !Rig || !Rig->GetSkeletalMeshAsset() || Rig->IsSimulatingPhysics()){
         ArenaWear::Remove(Attachment);
+        FlashLeft=0.f;
         return;
     }
     const int32 Kit=ArenaCatalog::Kit(Hero);
@@ -41,6 +42,13 @@ void UArenaGear::UpdatePresentation(AArenaRunner* Hero,AArenaState* State,float 
     if(!Attachment.IsValid()){
         Attachment=AttachArenaCore(State,Rig,Equipped,Kit);
         Worn=Visual;
+        BuildHeldFlash();
+    }
+    if(Attachment.IsValid() && FlashSection!=INDEX_NONE){
+        const bool Show=FlashLeft>0.f && !Viewed;
+        if(Attachment->IsMeshSectionVisible(FlashSection)!=Show)
+            Attachment->SetMeshSectionVisible(FlashSection,Show);
+        FlashLeft=FMath::Max(0.f,FlashLeft-Dt);
     }
 }
 

@@ -62,8 +62,8 @@ public:
     UPROPERTY() TArray<TObjectPtr<UStaticMeshComponent>> RemoteOrbs;
     UPROPERTY(Transient) TArray<TObjectPtr<class USoundWaveProcedural>> CueWavePool;
     int32 CueWaveCursor=0;
-    bool bOrbsDirty=false;
-    void SyncRemoteOrbs(int32 ExpectedCount=-1);
+    TSharedPtr<struct FArenaRemoteFlights> RemoteFlights;
+    void SyncRemoteOrbs();
     void TickRemoteOrbs();
     TArray<int32> Lives;
     // Local presentation only. Neither queue owns a live participant.

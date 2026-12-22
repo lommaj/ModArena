@@ -290,7 +290,28 @@ static TArray<int16> Render(const FVoice& Voice,bool Alternate)
     AddAir(Mix,Voice,Alternate);
 
     // Archetype-specific acoustic layers: muzzle crack, chest thud, propellant roar, or rail discharge.
-    if(Kind==EWeaponArchetype::Ballistic){
+    const FStringView Action(Voice.Action);
+    if(!Alternate && Action==TEXT("veil")){
+        Mix.Reset();
+        Mix.SetNumZeroed(134*FramesPerMS);
+        AddBlastNoise(Mix,Seed,1800.f,330.f,10.f,20.f,.78f);
+        AddGesture(Mix,{0,280,95,7,18,.74f},1.f);
+        AddMechClick(Mix,Seed+19,29,2680.f,8.f,.49f);
+    }else if(Action==TEXT("knot")){
+        Mix.Reset();
+        Mix.SetNumZeroed(Voice.LengthMS*FramesPerMS);
+        AddBlastNoise(Mix,Seed,4100.f,900.f,45.f,38.f,1.08f,16.f,0);
+        AddMechClick(Mix,Seed+29,46,5200.f,14.f,.36f);
+    }else if(Action==TEXT("saltprism") || Action==TEXT("reach")){
+        const bool Bolt=Action==TEXT("saltprism");
+        Mix.Reset();
+        Mix.SetNumZeroed((Bolt?470:245)*FramesPerMS);
+        AddBlastNoise(Mix,Seed,8600.f,600.f,17.f,42.f,2.3f);
+        AddBlastNoise(Mix,Seed+51,1900.f,145.f,55.f,Bolt?126.f:72.f,1.85f,2.f,3);
+        AddGesture(Mix,{0,145,38,14,74,1.32f},Bolt?1.f:1.38f,2.f,.25f);
+        AddMechClick(Mix,Seed+38,Bolt?260:44,3200.f,18.f,.75f);
+        if(Bolt) AddMechClick(Mix,Seed+23,344,2200.f,19.f,.68f);
+    }else if(Kind==EWeaponArchetype::Ballistic || (!Alternate && (Action==TEXT("skip") || Action==TEXT("chime")))){
         // Sharp gunpowder crack + tight low-end chamber punch + metallic bolt cycle click.
         AddBlastNoise(Mix,Seed,6800.f*(Alternate?.85f:1.f),680.f,14.f,FMath::Clamp(Voice.LengthMS*.28f,18.f,48.f),1.75f,0.35f,0);
         AddGesture(Mix,{0,148,46,6,24,.95f},Alternate?.92f:1.f,1.8f,.25f,0.f);
@@ -367,6 +388,50 @@ TConstArrayView<int16> ArenaTimbre::Samples(const FString& Action,bool Alternate
     return {};
 }
 
+TConstArrayView<int16> ArenaTimbre::ReloadSamples(EReload Cue)
+{
+    if(Cue>=EReload::Count) return {};
+    struct FClip {std::once_flag Once; TArray<int16> PCM;};
+    static FClip Cache[int32(EReload::Count)];
+    auto& Clip=Cache[int32(Cue)];
+    std::call_once(Clip.Once,[&]{
+        using namespace Private;
+        TArray<float> Mix;
+        Mix.SetNumZeroed((Cue==EReload::Bolt?168:Cue==EReload::Eject?128:106)*FramesPerMS);
+        // A latch, the magazine floorplate, the bolt stroke and the shell gate.
+        switch(Cue){
+        case EReload::Eject:
+            AddMechClick(Mix,731,0,4650.f,7.f,1.7f);
+            AddBlastNoise(Mix,733,3050.f,740.f,28.f,34.f,.72f,6.f,8);
+            AddMechClick(Mix,739,34,2190.f,14.f,.98f);
+            break;
+        case EReload::Insert:
+            AddGesture(Mix,{0,360,99,4,16,.77f},1.f,1.f,.24f);
+            AddBlastNoise(Mix,741,2500.f,540.f,9.f,19.f,1.5f);
+            AddMechClick(Mix,743,12,3300.f,12.f,1.64f);
+            break;
+        case EReload::Bolt:
+            AddBlastNoise(Mix,751,1800.f,5100.f,37.f,43.f,.74f,4.f);
+            AddMechClick(Mix,753,2,2750.f,14.f,1.22f);
+            AddMechClick(Mix,757,77,3840.f,15.f,1.8f);
+            AddGesture(Mix,{77,450,152,6,17,.42f},1.f,.74f);
+            break;
+        case EReload::Shell:
+            AddMechClick(Mix,773,1,1600.f,10.f,1.26f);
+            AddBlastNoise(Mix,775,1400.f,300.f,12.f,17.f,.88f);
+            AddMechClick(Mix,779,25,5100.f,10.f,1.4f);
+            break;
+        default:break;
+        }
+        Clip.PCM.Reserve(Mix.Num());
+        for(int32 I=0;I<Mix.Num();++I){
+            const float Fade=FMath::Min(1.f,FMath::Min(I/(.35f*FramesPerMS),(Mix.Num()-1-I)/(9.f*FramesPerMS)));
+            Clip.PCM.Add(int16(FMath::RoundToInt(24600.f*Fade*tanhf(1.6f*Mix[I]))));
+        }
+    });
+    return Clip.PCM;
+}
+
 TConstArrayView<int16> ArenaTimbre::FootstepSamples(EFootstepSurface Surface,uint8 Variant)
 {
     struct FFootClip
@@ -440,33 +505,53 @@ TConstArrayView<int16> ArenaTimbre::FootstepSamples(EFootstepSurface Surface,uin
     return Clip.PCM;
 }
 
-TConstArrayView<int16> ArenaTimbre::ExplosionSamples(uint8 Variant)
+TConstArrayView<int16> ArenaTimbre::ExplosionSamples(uint8 Variant,EBlast Kind)
 {
     struct FBlastClip
     {
         std::once_flag Once;
         TArray<int16> PCM;
     };
-    static FBlastClip Cache[2];
+    if(Kind>=EBlast::Count) return {};
+    static FBlastClip Cache[int32(EBlast::Count)][2];
     const int32 V=Variant&1;
-    auto& Clip=Cache[V];
+    auto& Clip=Cache[int32(Kind)][V];
     std::call_once(Clip.Once,[&]{
         using namespace Private;
-        const int32 LenMS=440;
+        const int32 LenMS=Kind==EBlast::Eclipse?146:Kind==EBlast::Comet?372:Kind==EBlast::Vortex?680:440;
         TArray<float> Mix;
         Mix.SetNumZeroed(LenMS*FramesPerMS);
         const uint32 Seed=V?54321u:12345u;
         const float Pitch=V?.94f:1.05f;
-        // 1) Initial supersonic crack transient
-        AddBlastNoise(Mix,Seed,7600.f,420.f,22.f,58.f,2.6f,0.25f,0);
-        // 2) Deep chest-rattling shockwave punch (110 Hz -> 32 Hz)
-        AddGesture(Mix,{0,112,32,26,155,1.85f},Pitch,2.4f,.35f,.18f);
-        AddGesture(Mix,{4,68,26,48,220,1.25f},Pitch,1.8f,.20f,0.f);
-        // 3) Roaring fireball rumble sweeping downward
-        AddBlastNoise(Mix,Seed+37,1450.f,135.f,110.f,210.f,2.2f,6.f,4);
-        // 4) High-frequency shrapnel/debris crackle bursts
-        AddMechClick(Mix,Seed+101,18,3200.f*Pitch,24.f,.85f);
-        AddMechClick(Mix,Seed+149,64,2150.f*Pitch,36.f,.55f);
+        if(Kind==EBlast::Eclipse){
+            // A short falling ion squeal leaves space between rapid shots.
+            AddBlastNoise(Mix,Seed,8200.f,1800.f,11.f,21.f,.82f);
+            AddGesture(Mix,{0,2050,405,14,32,.86f},Pitch,1.1f,.16f);
+            AddGesture(Mix,{2,640,128,22,38,.52f},Pitch);
+            AddMechClick(Mix,Seed+41,26,3400.f,8.f,.24f);
+        }else if(Kind==EBlast::Comet){
+            // Sharp crack followed by separated fragment strikes.
+            AddBlastNoise(Mix,Seed,8800.f,810.f,15.f,51.f,2.3f);
+            AddGesture(Mix,{1,190,58,18,91,1.65f},Pitch,2.1f,.22f);
+            AddBlastNoise(Mix,Seed+23,2150.f,230.f,48.f,96.f,1.4f,2.f,4);
+            for(int32 I=0;I<5;++I)
+                AddMechClick(Mix,Seed+I*17,18+I*I*10,(4550.f-I*485.f)*Pitch,18.f,.87f-.12f*I);
+        }else{
+            // 1) Initial supersonic crack transient
+            AddBlastNoise(Mix,Seed,7600.f,420.f,22.f,58.f,2.6f,0.25f,0);
+            // 2) Deep chest-rattling shockwave punch (110 Hz -> 32 Hz)
+            AddGesture(Mix,{0,112,32,26,155,1.85f},Pitch,2.4f,.35f,.18f);
+            AddGesture(Mix,{4,68,26,48,220,1.25f},Pitch,1.8f,.20f,0.f);
+            // 3) Roaring fireball rumble sweeping downward
+            AddBlastNoise(Mix,Seed+37,1450.f,135.f,110.f,210.f,2.2f,6.f,4);
+            // 4) High-frequency shrapnel/debris crackle bursts
+            AddMechClick(Mix,Seed+101,18,3200.f*Pitch,24.f,.85f);
+            AddMechClick(Mix,Seed+149,64,2150.f*Pitch,36.f,.55f);
+            if(Kind==EBlast::Vortex){
+                AddGesture(Mix,{27,96,29,57,212,1.5f},Pitch,1.6f,.25f);
+                AddBlastNoise(Mix,Seed+51,980.f,95.f,120.f,270.f,1.9f,16.f,48);
+            }
+        }
         // Early industrial echo
         const int32 Echo=FramesPerMS*42;
         for(int32 I=Mix.Num()-1;I>=Echo;--I) Mix[I]+=.22f*Mix[I-Echo];

@@ -1224,7 +1224,7 @@ bool AArenaRunner::FrontInput(APlayerController* PC,AArenaState* S)
         if(bFrontFocus || bResultsFocus){bResultsFocus=false; SetFrontFocus(false);}
         if(Esc){bMenu=true; OpenFrontPage(3); SetFrontFocus(true); return true;}
         if(S->Warmup>0) return true;
-        if(Key(EKeys::R) && GetNetMode()==NM_Standalone && !S->FreeRun){Rematch(); return true;}
+        if(Key(EKeys::R) && S->Playlist!="SALTRUN" && GetNetMode()==NM_Standalone && !S->FreeRun){Rematch(); return true;}
         return false;
     }
     if(!bFrontFocus){

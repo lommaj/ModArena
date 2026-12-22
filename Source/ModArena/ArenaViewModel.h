@@ -2,10 +2,27 @@
 
 #include "CoreMinimal.h"
 
+namespace ArenaCatalog { enum class EForm : uint8; }
+
 namespace ArenaView
 {
+FVector Muzzle(ArenaCatalog::EForm Form);
+
 // All poses are camera-relative. This calculation never changes the camera,
 // the controller's aim, movement, inventory or the authoritative action clock.
+// Weapon is camera-relative. Palm and insert are weapon-relative, so moving
+// the camera or switching to a teammate never changes their contact point.
+struct FReloadPose
+{
+    FTransform Weapon=FTransform::Identity;
+    FTransform Insert=FTransform::Identity;
+    FVector Palm=FVector::ZeroVector;
+    float Weight=0;
+    bool bSupport=false;
+    bool bInsert=false;
+};
+FReloadPose ReloadPose(ArenaCatalog::EForm Form,float Progress,double Fit,bool Stable,bool Reduced);
+
 struct FViewPose
 {
     FTransform Body;

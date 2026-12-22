@@ -31,6 +31,24 @@ bool ASaltRunMode::VerifyStock(ASaltRunner* Buyer,ASaltRunner* Rival)
         Buyer->ChooseKit(Id);
         if(Buyer->Kit!=Id || Buyer->Credits!=4-Items[Id].Cost) return Fail(TEXT("purchase"));
         AdvanceLifecycle(Board()->Flow.Deadline);
+        if(Id==SaltShop::Reach){
+            // Actual corrugated screen at X 1830..1990. One trigger, one reduced hit.
+            const int32 Saved=Match->Rules.Switches;
+            Buyer->SetActorLocation(FVector(1630,1220,92));
+            Rival->SetActorLocation(FVector(2160,1220,92));
+            Buyer->GetController()->SetControlRotation(FRotator(-6,0,0));
+            Rival->Grace=0;
+            Match->Rules.Switches&=~FArenaRules::Penetration;
+            Pulse(Buyer,false);
+            if(Rival->Health!=100) return Fail(TEXT("screen switch off"));
+            Match->Rules.Switches|=FArenaRules::Penetration;
+            Pulse(Buyer,false);
+            const int32 Reduced=100-Rival->Health;
+            Match->Rules.Switches=Saved;
+            if(Reduced!=23) return Fail(TEXT("screen single reduced hit"));
+            UE_LOG(LogTemp,Display,TEXT("SESSION salt screen verified disabled=0 enabled=23"));
+            Rival->Health=100;
+        }
         // A clear lane on one side of the pane. Also check that the short
         // contact role cannot reach an opponent beyond its advertised range.
         const FVector Origin=Match->Window->PaneCenter+FVector(0,-110,-14);
@@ -43,8 +61,13 @@ bool ASaltRunMode::VerifyStock(ASaltRunner* Buyer,ASaltRunner* Rival)
             if(Rival->Health!=100) return Fail(TEXT("contact range"));
         }
         Rival->SetActorLocation(Origin+FVector(0,-100,0));
+        Rival->SetActorRotation(FRotator(0,90,0));
+        // Give the shotgun fixture enough health to measure all eight hits
+        // without adding an elimination to the subsequent payout scenario.
+        const int32 Initial=Id==SaltShop::Fold?200:100;
+        Rival->Health=Initial;
         Pulse(Buyer,false);
-        const int32 Expected=100-Items[Id].Primary*(Id==SaltShop::Fold?SaltShop::FanCount:1);
+        const int32 Expected=Initial-Items[Id].Primary*(Id==SaltShop::Fold?SaltShop::FanCount:1);
         if(Rival->Health!=Expected){
             UE_LOG(LogTemp,Error,TEXT("SESSION salt stock kit=%d expected=%d actual=%d"),Id,Expected,Rival->Health);
             return false;
@@ -72,6 +95,6 @@ bool ASaltRunMode::VerifyStock(ASaltRunner* Buyer,ASaltRunner* Rival)
     Pulse(Rival,true);
     if(Rival->Health!=88) return Fail(TEXT("second heal"));
     if(!Fresh() || Buyer->bUtilitySpent || Rival->bUtilitySpent) return Fail(TEXT("utility reset"));
-    UE_LOG(LogTemp,Display,TEXT("SESSION salt stock verified sides=2 expiry=denied contact=bounded fan=5 heal=28 return=1"));
+    UE_LOG(LogTemp,Display,TEXT("SESSION salt stock verified sides=2 expiry=denied contact=bounded fan=8 heal=28 return=1"));
     return true;
 }

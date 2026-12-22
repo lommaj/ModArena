@@ -1,4 +1,7 @@
 #include "ArenaViewModel.h"
+#include "ArenaBarrelSmoke.h"
+#include "ArenaCasings.h"
+#include "Conversion/SaltBallistics.h"
 #include "ArenaGripPose.h"
 #include "ArenaMode.h"
 #include "ArenaGear.h"
@@ -75,8 +78,8 @@ FPalette Palette(EForm Form)
     }
 }
 
-// Weapon-local muzzle positions from the original ArmoryForge exports.
-static FVector Muzzle(EForm Form)
+// Weapon-local muzzle positions, measured on the imported collector meshes.
+FVector Muzzle(EForm Form)
 {
     switch(Form){
     case EForm::Pulse: return {48.81,0,-1.86};
@@ -85,8 +88,8 @@ static FVector Muzzle(EForm Form)
     case EForm::Eclipse: return {46.00,0,-0.14};
     case EForm::Nova: return {56.50,0,-1.04};
     case EForm::Comet: return {43.50,0,-1.61};
-    case EForm::Spark: return {21.50,0,2.54};
-    case EForm::Wave: return {55.50,0,3.64};
+    case EForm::Spark: return {21.50,.24,3.55};
+    case EForm::Wave: return {55.50,.08,3.625};
     case EForm::SaltPrism: return {68.50,0,-0.45};
     case EForm::Tide: return {48.00,0,1.92};
     case EForm::Vortex: return {41.76,0,-.81};
@@ -96,10 +99,10 @@ static FVector Muzzle(EForm Form)
     case EForm::Anchor: return {45.50,0,0.14};
     case EForm::Kite: return {35.00,0,3.76};
     case EForm::Weaver: return {42.00,0,-0.59};
-    case EForm::Skip: return {33.00,0,1.61};
+    case EForm::Skip: return {33.00,.72,1.645};
     case EForm::Reach: return {60.50,0,0.23};
-    case EForm::Fold: return {41.50,0,0.65};
-    case EForm::Chime: return {40.00,0,1.64};
+    case EForm::Fold: return {41.50,.49,.66};
+    case EForm::Chime: return {40.00,.24,1.63};
     case EForm::Knot: return {27.61,0,6.53};
     case EForm::Veil: return {28.50,0,0.60};
     case EForm::Beam: return {65.12,0,-1.31};
@@ -125,7 +128,7 @@ static FVector BarrelOffset(EForm Form)
     switch(Form){
     case EForm::Duet: return {0,3.48,0};
     case EForm::Tide: return {0,2.26,0};
-    case EForm::Fold: return {0,0,2.10};
+    case EForm::Fold: return {0,0,.91};
     default: return FVector::ZeroVector;
     }
 }
@@ -372,6 +375,54 @@ struct FShape
 
 namespace ArenaView
 {
+static float GunFlashScale(EForm Form)
+{
+    switch(Form){
+    case EForm::Spark: return .69f;
+    case EForm::Wave: return 1.f;
+    case EForm::Skip: return .58f;
+    case EForm::Chime: return .78f;
+    case EForm::Reach: return 1.08f;
+    case EForm::SaltPrism: return 1.32f;
+    case EForm::Fold: return .9f;
+    default: return 0.f;
+    }
+}
+
+// Reuse the translucent flame shader. Two narrow planes follow the bore,
+// with a short end face for the view from behind the sights. No particles
+// or lights remain in world space when the weapon kicks back.
+static int32 AddGunFlash(UProceduralMeshComponent* Part,EForm Form,FVector Tip)
+{
+    const float Scale=GunFlashScale(Form);
+    if(!Scale) return INDEX_NONE;
+    auto* Fire=LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/Effects/VFX/M_FireBloom.M_FireBloom"));
+    if(!Fire) return INDEX_NONE;
+    auto* Mat=UMaterialInstanceDynamic::Create(Fire,Part);
+    Mat->SetScalarParameterValue(TEXT("Age"),.16f);
+    Mat->SetScalarParameterValue(TEXT("Gain"),.68f);
+    FBatch Faces;
+    TArray<FVector2D> UV;
+    const FVector Pair=BarrelOffset(Form);
+    for(int32 I=0;I<(Pair.IsZero()?1:2);++I){
+        const FVector Root=Tip+(I?Pair:-Pair)+FVector(.22,0,0);
+        auto Card=[&](FVector Center,FVector U,FVector V){
+            const FVector P=Root+Center*Scale;
+            U*=Scale;
+            V*=Scale;
+            Faces.Face(P-U-V,P+U-V,P+U+V,P-U+V);
+            UV.Append({{0,0},{1,0},{1,1},{0,1}});
+        };
+        Card({2.45,0,0},{3.15,0,0},{0,1.55,0});
+        Card({2.45,0,0},{3.15,0,0},{0,0,1.55});
+        Card({.65,0,0},{0,2.15,0},{0,0,2.15});
+    }
+    const int32 Section=Part->GetNumSections();
+    Part->CreateMeshSection(Section,Faces.V,Faces.Tri,Faces.N,UV,{},{},false);
+    Part->SetMaterial(Section,Mat);
+    return Section;
+}
+
 static void ReportFallback(const ArenaCatalog::FRow& Entry,const TCHAR* Context,const TCHAR* Reason)
 {
     // Factory calls run on the game thread. Bound repeat warnings by the
@@ -551,12 +602,13 @@ static UProceduralMeshComponent* MakeHeldCore(AArenaState* State,USkeletalMeshCo
     Part->SetAffectDynamicIndirectLighting(false);
     // Place the weapon's measured pistol grip directly inside SK_Mannequin's closed hand_r palm
     // using the canonical hand_r <-> weapon basis shared with UArenaLocomotionAnimInstance's 2-bone IK.
-    const double HeldScale=Mesh?1.25:1.65;
+    const double HeldScale=Mesh?ArenaGripPose::HeldScale:1.65;
     if(Socket==Hand && Mesh){
         const EArenaGripStyle GripStyle=ArenaGripPose::Classify(Form);
-        const FArenaHeldGripAnchor Anchor=ArenaGripPose::HeldAnchor(Form);
+        const auto* Contact=ArenaGripPose::Contacts(Form);
+        const FArenaHeldGripAnchor Anchor=Contact?FArenaHeldGripAnchor{}:ArenaGripPose::HeldAnchor(Form);
         const FQuat WeaponRot=(ArenaGripPose::WeaponInHandRotation(GripStyle)*Anchor.LocalRotation.Quaternion()).GetNormalized();
-        const FVector GripLocal=ArenaGripPose::MeasureWeaponGrip(Mesh,Form);
+        const FVector GripLocal=Contact?Contact->Rear:ArenaGripPose::MeasureWeaponGrip(Mesh,Form);
         const FVector PalmInHand=ArenaGripPose::HandPalmLocalOffset();
         const FVector FinalLoc=PalmInHand-WeaponRot.RotateVector((GripLocal-Anchor.LocalOffset)*HeldScale);
         Part->SetRelativeLocationAndRotation(FinalLoc,WeaponRot);
@@ -612,8 +664,69 @@ void DestroyArenaCore(UProceduralMeshComponent* Part)
     Part->DestroyComponent();
 }
 
+void UArenaGear::BuildHeldFlash()
+{
+    FlashLeft=0.f;
+    FlashSection=INDEX_NONE;
+    auto* Part=Attachment.Get();
+    if(!Part || Part->ComponentHasTag(TEXT("ArenaCollectorFallback"))) return;
+    const auto Form=ArenaCatalog::EForm(Worn);
+    FlashSection=ArenaView::AddGunFlash(Part,Form,ArenaView::Muzzle(Form));
+    if(FlashSection!=INDEX_NONE) Part->SetMeshSectionVisible(FlashSection,false);
+}
+
+namespace ArenaView
+{
+// Camera-local motion only. The barrel, flash and firing hand are children of
+// this same transform. These curves never alter aim, shot timing or spread.
+struct FSaltKick
+{
+    double Travel, Lift, Pitch, Roll, Duration;
+
+    static FSaltKick For(EForm Form)
+    {
+        // Centimeters back and up, degrees of rise and wrist roll, seconds.
+        switch(Form){
+        case EForm::Spark:     return {2.45,.78,4.25,-1.35,.126};
+        case EForm::Veil:      return {1.36,.33,1.86, -.54,.094};
+        case EForm::Skip:      return {1.63,.29,1.24,  .68,.078};
+        case EForm::Chime:     return {2.28,.48,1.93,  .84,.133};
+        case EForm::Reach:     return {3.16,.58,2.30,  .42,.165};
+        case EForm::SaltPrism: return {4.74,.66,2.90, -.63,.242};
+        case EForm::Fold:      return {4.29,.91,4.48, 1.14,.212};
+        // Wave retains the existing shared kick plus its sight impulse.
+        default: return {};
+        }
+    }
+
+    void Apply(FTransform& Body,double Age,double Fit,double Sights) const
+    {
+        if(Age<0 || Age>=Duration) return;
+        const double T=Age/Duration;
+        // The stock returns first. Rotation trails it by a few milliseconds,
+        // followed by a small settling motion. No accumulation in a burst.
+        const double Back=1.-FMath::SmoothStep(0.,.84,T);
+        const double Rise=1.-FMath::SmoothStep(.08,.92,T);
+        const double Settle=FMath::Square(FMath::Sin(UE_DOUBLE_PI*FMath::Clamp((T-.56)/.44,0.,1.)));
+        const double Free=1.-Sights;
+        Body.AddToTranslation(FVector(-Travel*Back*(1.-.40*Sights),0,Lift*Rise*Free)*Fit);
+        const FRotator Arc(Pitch*(Rise-.045*Settle)*Free,0,Roll*(Back-.09*Settle)*Free);
+        Body.SetRotation(Arc.Quaternion()*Body.GetRotation());
+    }
+};
+}
+
 struct FArenaViewModel
 {
+    FArenaCasings Casings;
+    FArenaBarrelSmoke Smoke;
+    uint64 ShotFrame=MAX_uint64;
+    void ClearShotEffects()
+    {
+        Casings.Clear();
+        Smoke.Clear();
+    }
+    double CosmeticShotAt=-1.;
     TWeakObjectPtr<UProceduralMeshComponent> Body,Ring,Core;
     TWeakObjectPtr<UStaticMeshComponent> Collector;
     TWeakObjectPtr<UPoseableMeshComponent> Grip;
@@ -665,6 +778,116 @@ struct FArenaViewModel
     uint64 LoggedForms=0;
     ArenaView::EForm Form=ArenaView::EForm::Pulse;
     ArenaView::FViewMotion Motion;
+
+    // Only the viewed pawn needs a feed prop and support glove. These are
+    // allocated lazily and reused across shots, shells and changed kits.
+    TWeakObjectPtr<UProceduralMeshComponent> Insert;
+    TWeakObjectPtr<UPoseableMeshComponent> Support;
+    ArenaView::EForm InsertForm=ArenaView::EForm::Count;
+    double ShellDeadline=-1.;
+    bool bChainingShells=false;
+
+    void DrawReload(AArenaRunner* Hero,const AArenaState* State,const ArenaView::FReloadPose& Pose,const FTransform& Parent)
+    {
+        using namespace ArenaView;
+        const bool Show=Pose.bSupport && Grip.IsValid() && !Grip->bHiddenInGame && Grip->GetSkinnedAsset();
+        if(Insert.IsValid() && !(Show && Pose.bInsert)) Insert->SetVisibility(false);
+        if(!Show){
+            if(Support.IsValid()) Support->SetVisibility(false);
+            return;
+        }
+        auto Mount=[this](UPrimitiveComponent* Part){
+            Part->SetupAttachment(Body.Get());
+            Part->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+            Part->SetGenerateOverlapEvents(false);
+            Part->SetCanEverAffectNavigation(false);
+            Part->SetOnlyOwnerSee(true);
+            Part->SetFirstPersonPrimitiveType(EFirstPersonPrimitiveType::FirstPerson);
+            Part->SetCastShadow(false);
+            Part->SetVisibleInRayTracing(false);
+            Part->SetAffectDynamicIndirectLighting(false);
+            Part->SetLightingChannels(true,false,true);
+            Part->SetVisibility(false);
+            Part->RegisterComponent();
+        };
+        if(!Support.IsValid()){
+            auto* Hand=NewObject<UPoseableMeshComponent>(Hero);
+            Hand->SetSkinnedAssetAndUpdate(Grip->GetSkinnedAsset());
+            Mount(Hand);
+            FArenaGripInputs Closed;
+            Closed.Style=EArenaGripStyle::OneHanded;
+            Closed.bStable=true;
+            ArenaGripPose::ApplyFirstPersonPose(Hand,GripBones,Closed);
+            Support=Hand;
+        }
+        // Mirror the right glove's authored palm center across Y. Counter-rotate
+        // the wrist as the receiver rolls, keeping the forearm below the frame.
+        const FVector PalmRef(-1,0,-14.8);
+        const FQuat Wrist=Parent.GetRotation().Inverse()*FRotator(25,18,-10).Quaternion();
+        const FVector Mirror(1,-1,1);
+        Support->SetRelativeTransform(FTransform(Wrist,Pose.Palm-Wrist.RotateVector(PalmRef*Mirror),Mirror));
+        const int32 SignalIndex=Support->GetMaterialIndex(TEXT("Signal"));
+        if(SignalIndex!=INDEX_NONE && GripSignal.IsValid()) Support->SetMaterial(SignalIndex,GripSignal.Get());
+        Support->SetVisibility(true);
+        if(!Pose.bInsert) return;
+
+        if(!Insert.IsValid()){
+            Insert=NewObject<UProceduralMeshComponent>(Hero);
+            Mount(Insert.Get());
+            InsertForm=EForm::Count;
+        }
+        if(InsertForm!=Form){
+            FShape Shape;
+            UMaterialInstanceDynamic* Paint[Count];
+            PaintCore(Hero,State->Alloy,Palette(Form),Paint);
+            Paint[Porcelain]->SetVectorParameterValue(TEXT("Tint"),FLinearColor(.68f,.39f,.107f));
+            Paint[Porcelain]->SetScalarParameterValue(TEXT("Metal"),.84f);
+            if(Form==EForm::Fold){
+                // Red ribbed smoothbore shell with a stepped brass rim and primer.
+                Paint[Signal]->SetVectorParameterValue(TEXT("Tint"),FLinearColor(.42f,.023f,.015f));
+                Shape.Band(Signal,0,5.4,.03,1.12);
+                for(int32 I=0;I<7;++I) Shape.Band(Signal,-1.9+I*.61,.14,1.1,1.16);
+                Shape.Band(Porcelain,-3.12,1.15,.05,1.14);
+                Shape.Band(Porcelain,-3.71,.19,.05,1.23);
+                Shape.Band(Titanium,-3.82,.1,.01,.42);
+                Shape.Band(Graphite,2.69,.09,.04,.9);
+            }else{
+                // Chamfered double-stack insert with pressed ribs and a top round.
+                const bool Slim=Form==EForm::Spark || Form==EForm::Veil || Form==EForm::Skip;
+                const double W=Slim?2.18:3.22, H=Slim?1.52:2.06, D=Slim?10.5:7.6;
+                auto Plate=[&](ECoat Coat,double X,double Y,double Z,double A,double B,double C){
+                    const double Cut=FMath::Min3(A,B,.32)*.55;
+                    const FVector2D Edge[]={{-A,-B+Cut},{-A+Cut,-B},{A-Cut,-B},{A,-B+Cut},
+                        {A,B-Cut},{A-Cut,B},{-A+Cut,B},{-A,B-Cut}};
+                    for(int32 I=0;I<8;++I){
+                        const auto L=Edge[I],R=Edge[(I+1)%8];
+                        const FVector P(X+L.X,Y+L.Y,Z-C), Q(X+R.X,Y+R.Y,Z-C);
+                        const FVector Lift(0,0,2*C);
+                        Shape.Batch[Coat].Face(P,Q,Q+Lift,P+Lift);
+                    }
+                    for(int32 I=1;I<=5;I+=2){
+                        auto Point=[&](int32 J,double Sign){return FVector(X+Edge[J].X,Y+Edge[J].Y,Z+Sign*C);};
+                        Shape.Batch[Coat].Face(Point(0,1),Point(I,1),Point(I+1,1),Point(I+2,1));
+                        Shape.Batch[Coat].Face(Point(0,-1),Point(I+2,-1),Point(I+1,-1),Point(I,-1));
+                    }
+                };
+                Plate(Graphite,0,0,-D*.5,W,H,D*.5);
+                Plate(Rubber,0,0,-D,W+.22,H+.22,.38);
+                Plate(Titanium,0,0,-D+.54,W+.08,H+.08,.1);
+                for(int32 Side:{-1,1}){
+                    for(int32 J=-1;J<=1;++J) Plate(Rubber,J*W*.49,Side*H,-D*.49,.21,.09,D*.34);
+                    Plate(Titanium,0,Side*(H-.06),-.07,W-.07,.14,.25);
+                }
+                Shape.Band(Porcelain,-.4,W*1.36,.01,.62);
+                Shape.Band(Titanium,-W+.26,.24,.01,.66);
+                Shape.Band(Porcelain,W*.68,W*.49,.01,.47);
+            }
+            Shape.Submit(Insert.Get(),Paint);
+            InsertForm=Form;
+        }
+        Insert->SetRelativeTransform(Pose.Insert);
+        Insert->SetVisibility(true);
+    }
 
     TWeakObjectPtr<UPointLightComponent> PrivateFill;
     void SyncLight(AArenaRunner* Hero,bool Owner)
@@ -784,8 +1007,10 @@ struct FArenaViewModel
         if(!BarrelTip.IsZero()){
             Orbit.Barrel(Form,BarrelTip);
             const FVector Offset=BarrelOffset(Form);
-            Gem.FlashCone(-Offset);
-            if(!Offset.IsZero()) Gem.FlashCone(Offset);
+            if(!GunFlashScale(Form) && Form!=EForm::Veil && Form!=EForm::Knot){
+                Gem.FlashCone(-Offset);
+                if(!Offset.IsZero()) Gem.FlashCone(Offset);
+            }
             Charge->SetVectorParameterValue(TEXT("Tint"),Form==EForm::Prism || Form==EForm::Beam?
                 Style.Light:FLinearColor(1.f,.36f,.046f));
             Ring->SetRelativeRotation(FRotator::ZeroRotator);
@@ -796,6 +1021,13 @@ struct FArenaViewModel
         }
         Orbit.Submit(Ring.Get(),Paint);
         Gem.Submit(Core.Get(),Paint);
+        const bool Gun=GunFlashScale(Form)>0 && !BarrelTip.IsZero();
+        Core->SetCastShadow(!Gun);
+        if(Gun){
+            AddGunFlash(Core.Get(),Form,FVector::ZeroVector);
+            Charge.Reset();
+        }
+        CosmeticShotAt=-1.;
         Motion.Reveal=0;
         Motion.LastYaw=Hero->GetControlRotation().Yaw;
     }
@@ -852,6 +1084,20 @@ ArenaView::FViewPose ArenaView::FViewMotion::Advance(float Dt,double Fit,float Y
     };
 }
 
+namespace ArenaView
+{
+// Grenade release is a single server-timed action. Ease down quickly, leave
+// the center clear through release, then restore the current pose, even in ADS.
+static float ThrowWeight(double Remaining,bool Stable,bool Reduced)
+{
+    if(Stable || Remaining<=0. || Remaining>=.55) return 0.f;
+    const float T=float(.55-Remaining);
+    const float Lower=FMath::SmoothStep(0.f,.135f,T);
+    const float Recover=FMath::SmoothStep(.275f,.55f,T);
+    return (Lower-Recover)*(Reduced?.16f:1.f);
+}
+}
+
 void AArenaRunner::UpdateViewModel(const AArenaState* State,float Dt)
 {
     auto* PC=Cast<APlayerController>(GetController());
@@ -865,7 +1111,9 @@ void AArenaRunner::UpdateViewModel(const AArenaState* State,float Dt)
         State->Alloy && Eyes && PC->GetViewTarget()==this;
     if(!Visible){
         if(ViewModel && ViewModel->Body.IsValid() && ViewModel->Body->IsVisible()){
+            ViewModel->ClearShotEffects();
             ViewModel->Body->SetVisibility(false,true);
+            ViewModel->CosmeticShotAt=-1.;
             ViewModel->Motion.Reveal=0;
         }
         return;
@@ -893,9 +1141,14 @@ void AArenaRunner::UpdateViewModel(const AArenaState* State,float Dt)
     const float Speed=FMath::Clamp(float(V.Size2D())/FMath::Max(State->Rules.Speed,1.f),0.f,1.3f);
     // The viewed pawn supplies the item and feedback. Only the local viewer
     // decides whether it moves, including during a teammate or frag follow.
+    const bool FullMotion=!Viewer->bStableView && !Viewer->bReduced && Viewer->EffectsPreset!=0;
+    const auto KickProfile=ArenaView::FSaltKick::For(Entry.Form);
+    const bool LocalKick=FullMotion && Viewer==this && SaltViewer && KickProfile.Duration>0.;
+    if(!LocalKick) Model.CosmeticShotAt=-1.;
+    else if(SaltViewer->LocalShotFrame==GFrameCounter) Model.CosmeticShotAt=GetWorld()->GetTimeSeconds();
     const auto Pose=Model.Motion.Advance(Dt,Fit,GetControlRotation().Yaw,Speed,float(V.Z),
         GetCharacterMovement()->IsMovingOnGround(),Viewer->bStableView,Viewer->bReduced || Viewer->EffectsPreset==0,
-        Flash,Confirm,Hurt,State->Rules.IntervalsMS.IsEmpty()?NextPulse:NextPulse*.67f/LocalPulsePeriod);
+        LocalKick?0.f:Flash,Confirm,Hurt,State->Rules.IntervalsMS.IsEmpty()?NextPulse:NextPulse*.67f/LocalPulsePeriod);
     const int32 GripTeam=Scorecard()?Scorecard()->Team:-1;
     Model.UpdateGrip(Flash,Model.Motion.Reveal,Model.Motion.Run,Model.Motion.Stride,Model.Motion.Air,
         Viewer->bStableView,Viewer->bReduced || Viewer->EffectsPreset==0,GripTeam);
@@ -920,21 +1173,95 @@ void AArenaRunner::UpdateViewModel(const AArenaState* State,float Dt)
         const FVector At=Blade?FVector(54,12,-10.5):FVector(54,0,-(Sight+2.9)*Fit);
         Ready.Blend(Pose.Body,FTransform(Rotation,At,FVector(Fit)),WeaponFocus.Sights());
     }
+    if(LocalKick){
+        if(Model.CosmeticShotAt>=0.)
+            KickProfile.Apply(Ready,GetWorld()->GetTimeSeconds()-Model.CosmeticShotAt,Fit,WeaponFocus.Sights());
+    }else if(State->Playlist=="SALTRUN" && FullMotion){
+        const float Kick=SaltBallistics::Profile(ArenaCatalog::Kit(this)).Kick;
+        const float Impulse=FMath::Clamp(Flash/.085f,0.f,1.f)*(Kick-1.f+WeaponFocus.Sights());
+        Ready.AddToTranslation(FVector(-2.5*Impulse,0,.45*Impulse));
+    }
+    ArenaView::FReloadPose Reload;
+    if(const auto* Salt=Cast<ASaltRunner>(this)){
+        const double Now=State->GetServerWorldTimeSeconds();
+        const bool Reduced=Viewer->bReduced || Viewer->EffectsPreset==0;
+        const float Dip=ArenaView::ThrowWeight(Salt->GrenadeReadyAt-Now,Viewer->bStableView,Reduced);
+        if(Entry.Form!=EForm::Fold || !Salt->Ammo.Reloading()) Model.ShellDeadline=-1.;
+        if(Dip>0){
+            const FTransform Base=Ready;
+            const FTransform Stowed(FRotator(-25.,6.,-27.),FVector(52.,16.2+Fit*6.,-Fit*32.),FVector(Fit));
+            Ready.Blend(Base,Stowed,Dip);
+        }else if(Salt->Ammo.Reloading() && Salt->Ammo.Kit==Salt->Kit){
+            const float Progress=Salt->Ammo.Progress(Now);
+            Reload=ArenaView::ReloadPose(Entry.Form,Progress,Fit,Viewer->bStableView,Reduced);
+            if(Entry.Form==EForm::Fold){
+                // Keep the receiver canted between consecutive inserts. Only
+                // the first and last shell should swing the whole gun.
+                const auto& Ammo=Salt->Ammo;
+                if(Model.ShellDeadline!=Ammo.ReloadEnd){
+                    Model.bChainingShells=Model.ShellDeadline==Ammo.ReloadStart;
+                    Model.ShellDeadline=Ammo.ReloadEnd;
+                }
+                const bool More=Ammo.Loaded+1<Ammo.Capacity() && Ammo.Reserve>1;
+                if((Model.bChainingShells && Progress<.26f) || (More && Progress>.81f)){
+                    const auto Held=ArenaView::ReloadPose(Entry.Form,.5f,Fit,Viewer->bStableView,Reduced);
+                    Reload.Weight=Held.Weight;
+                    Reload.Weapon=Held.Weapon;
+                }
+            }
+            if(Reload.Weight>0){
+                const FTransform Base=Ready;
+                Ready.Blend(Base,Reload.Weapon,Reload.Weight);
+            }
+        }
+    }
+    Model.DrawReload(this,State,Reload,Ready);
     Model.Body->SetRelativeTransform(Ready);
+    if(SaltViewer && Viewer==this && FullMotion && Model.Trim.IsValid()){
+        const bool Fired=SaltViewer->LocalShotFrame==GFrameCounter && Model.ShotFrame!=GFrameCounter;
+        if(Fired) Model.ShotFrame=GFrameCounter;
+        Model.Casings.Update(this,State,Model.Collector.Get(),Entry.Form,Dt,Fired);
+        Model.Smoke.Update(this,Model.Collector.Get(),Entry.Form,Dt,Fired);
+    }else if(Model.ShotFrame!=MAX_uint64){
+        Model.ClearShotEffects();
+        Model.ShotFrame=MAX_uint64;
+    }
     if(Model.BarrelTip.IsZero()){
         Model.Ring->SetRelativeRotation(Pose.Ring);
         Model.Core->SetRelativeTransform(Pose.Core);
+    }else if(ArenaView::GunFlashScale(Model.Form)){
+        const float Remaining=Watched && Gear?Gear->RemoteFlashTime():Flash-.060f;
+        const float Strength=Viewer->bStableView || Viewer->bReduced || Viewer->EffectsPreset==0
+            ?0.f:FMath::Clamp(Remaining/.025f,0.f,1.f);
+        Model.Core->SetRelativeTransform(FTransform(FQuat::Identity,Model.BarrelTip,FVector(FMath::Sqrt(Strength))));
     }else{
-        const float Burst=Model.Form==EForm::Flux || Model.Form==EForm::Knot || Viewer->bStableView || Viewer->bReduced || Viewer->EffectsPreset==0?0.f:FMath::Clamp((Flash-.035f)*20.f,0.f,1.f);
+        const float Burst=Model.Form==EForm::Flux || Model.Form==EForm::Knot || Model.Form==EForm::Veil || Viewer->bStableView || Viewer->bReduced || Viewer->EffectsPreset==0?0.f:FMath::Clamp((Flash-.035f)*20.f,0.f,1.f);
         // Collapse the flare along the bore so paired muzzles stay aligned.
         const double Width=Burst>0?1.:0.;
         Model.Core->SetRelativeTransform(FTransform(FQuat::Identity,Model.BarrelTip,FVector(Burst,Width,Width)));
     }
     if(Model.Charge.IsValid()) Model.Charge->SetScalarParameterValue(TEXT("Glow"),Pose.Glow);
-    if(Model.Trim.IsValid()) Model.Trim->SetVectorParameterValue(TEXT("Signal"),Model.LightColor*Pose.Glow);
+    if(Model.Trim.IsValid()){
+        const float Glow=State->Playlist=="SALTRUN"?1.f:Pose.Glow;
+        Model.Trim->SetVectorParameterValue(TEXT("Signal"),Model.LightColor*Glow);
+    }
 }
 
 #if WITH_EDITOR
+bool ASaltRunner::VerifyWaveFlash(bool Fired) const
+{
+    const auto* Model=ViewModel.Get();
+    if(!Model || Model->Form!=ArenaCatalog::EForm::Wave || !Model->Collector.IsValid() ||
+       !Model->Collector->GetStaticMesh() || !Model->Core.IsValid()) return false;
+    const auto* Core=Model->Core.Get();
+    const FVector Tip=Model->Collector->GetComponentTransform().TransformPosition(ArenaView::Muzzle(Model->Form));
+    return Core->IsRegistered() && Core->IsVisible() && Core->GetNumSections()==1 && Core->GetMaterial(0) &&
+        Core->GetMaterial(0)->GetBlendMode()==BLEND_Translucent &&
+        Core->GetAttachParent()==Model->Collector->GetAttachParent() &&
+        Core->GetComponentLocation().Equals(Tip,.01) &&
+        Core->GetRelativeScale3D().IsNearlyZero()!=Fired;
+}
+
 bool ASaltRunner::VerifySpectatorGear(const AArenaRunner* Focus,const AArenaState* State) const
 {
     if(!State || !State->bFromLobby || !Focus || !Focus->Scorecard() || !Scorecard() ||
@@ -975,4 +1302,86 @@ bool ASaltRunner::VerifySpectatorGear(const AArenaRunner* Focus,const AArenaStat
 
 #if WITH_EDITOR && WITH_DEV_AUTOMATION_TESTS
 #include "ArenaCollectorProof.inl"
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FArenaThrowMotionTest,"ModArena.Salt.GrenadeMotion",
+    EAutomationTestFlags::EditorContext|EAutomationTestFlags::ClientContext|EAutomationTestFlags::EngineFilter)
+bool FArenaThrowMotionTest::RunTest(const FString&)
+{
+    using ArenaView::ThrowWeight;
+    TestEqual(TEXT("Ready before release"),ThrowWeight(.55,false,false),0.f);
+    TestEqual(TEXT("Clears the sight line"),ThrowWeight(.35,false,false),1.f);
+    TestEqual(TEXT("Recovers on deadline"),ThrowWeight(0.,false,false),0.f);
+    TestEqual(TEXT("Stable weapon"),ThrowWeight(.35,true,false),0.f);
+    TestTrue(TEXT("Small dip in reduced mode"),ThrowWeight(.35,false,true)<=.16f);
+    return true;
+}
+#endif
+
+#if WITH_EDITOR && WITH_DEV_AUTOMATION_TESTS
+#include "Misc/AutomationTest.h"
+#include "StaticMeshCompiler.h"
+#include "StaticMeshResources.h"
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSaltWeaponRecoilTest,"ModArena.Salt.WeaponRecoil",
+    EAutomationTestFlags::EditorContext|EAutomationTestFlags::ClientContext|EAutomationTestFlags::EngineFilter)
+bool FSaltWeaponRecoilTest::RunTest(const FString&)
+{
+    using ArenaCatalog::EForm;
+    TSet<int32> Travel;
+    for(const auto& Row:ArenaCatalog::Rows(TEXT("salt"))){
+        const auto Kick=ArenaView::FSaltKick::For(Row.Form);
+        if(Row.Form==EForm::Wave || Row.Form==EForm::Knot){
+            TestTrue(TEXT("Existing Wave and knife motion"),Kick.Duration==0.);
+            continue;
+        }
+        TestTrue(Row.Action,Kick.Duration>0 && Kick.Duration<=Row.DelayMS*.001);
+        FTransform Hip=FTransform::Identity;
+        Kick.Apply(Hip,0.,1.,0.);
+        Travel.Add(FMath::RoundToInt(-100.*Hip.GetLocation().X));
+        TestTrue(TEXT("Bounded backward impulse"),Hip.GetLocation().X<0 && Hip.GetLocation().X>=-5.);
+        for(double T:{0.,.2,.5,.8,1.}){
+            FTransform ADS=FTransform::Identity;
+            Kick.Apply(ADS,Kick.Duration*T,.88,1.);
+            TestTrue(TEXT("ADS keeps the sight line"),ADS.GetRotation().IsIdentity() &&
+                ADS.GetLocation().Y==0. && ADS.GetLocation().Z==0.);
+        }
+        FTransform Recovered=FTransform::Identity;
+        Kick.Apply(Recovered,Kick.Duration,1.,0.);
+        TestTrue(TEXT("Settled before next shot"),Recovered.Equals(FTransform::Identity));
+    }
+    TestEqual(TEXT("Seven independent profiles alongside Wave"),Travel.Num(),7);
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSaltMuzzleTest,"ModArena.Salt.Muzzle",
+    EAutomationTestFlags::ClientContext|EAutomationTestFlags::EngineFilter)
+bool FSaltMuzzleTest::RunTest(const FString&)
+{
+    for(const auto& Row:ArenaCatalog::Rows(TEXT("salt"))){
+        if(Row.Form==ArenaCatalog::EForm::Knot) continue;
+        auto* Mesh=ArenaView::CollectorMesh(Row,TEXT("camera"));
+        if(!TestNotNull(Row.Action,Mesh)) continue;
+        TArray<UStaticMesh*> Pending{Mesh};
+        FStaticMeshCompilingManager::Get().FinishCompilation(Pending);
+        const auto* Data=Mesh->GetRenderData();
+        if(!Data || Data->LODResources.IsEmpty()){ AddError(Mesh->GetName()+TEXT(" missing LOD0")); continue; }
+        const auto& VB=Data->LODResources[0].VertexBuffers.PositionVertexBuffer;
+        if(!VB.GetVertexData()){ AddError(Mesh->GetName()+TEXT(" missing CPU vertices")); continue; }
+        FBox Rim(ForceInit);
+        const double Tip=Mesh->GetBoundingBox().Max.X;
+        // Include the full circumference behind a slanted brake. The pistol
+        // slide starts immediately behind the lip, so sample only its rim.
+        const double Depth=Row.Form==ArenaCatalog::EForm::Spark?.12:1.5;
+        for(uint32 I=0;I<VB.GetNumVertices();++I){
+            const FVector V(VB.VertexPosition(I));
+            if(V.X>=Tip-Depth) Rim+=V;
+        }
+        Rim.Min.X=Rim.Max.X;
+        const FVector Anchor=ArenaView::Muzzle(Row.Form);
+        if(!Rim.IsValid || !Anchor.Equals(Rim.GetCenter(),.12))
+            AddError(FString::Printf(TEXT("%s anchor %s rim %s extent %s"),Row.Action,*Anchor.ToString(),
+                *Rim.GetCenter().ToString(),*Rim.GetExtent().ToString()));
+    }
+    return true;
+}
 #endif

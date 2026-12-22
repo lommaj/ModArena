@@ -8,6 +8,8 @@
 #include "ArenaCatalog.h"
 #include "ArenaSlotArt.h"
 #include "Conversion/CircuitPlay.h"
+#include "Conversion/SaltBallistics.h"
+#include "Conversion/SaltRun.h"
 #include "ArenaOpponent.h"
 #include "ArenaTeamBots.h"
 #include "ArenaInstance.h"
@@ -374,7 +376,10 @@ void AArenaRunner::ServerPulse_Implementation(bool Heavy)
         const auto Use=ArenaAim::Mode(MatchState);
         if(Use!=ArenaAim::EMode::Alternate && !(Use==ArenaAim::EMode::Sights && ArenaAim::HasUtility(this))) return;
     }
-    if(!UArenaGear::Commit(this,Heavy)) return;
+    if(auto* Salt=Cast<ASaltRunner>(this)){
+        if(Salt->ThrowingGrenade() || (Heavy && Salt->Ammo.Reloading())) return;
+        if(!Heavy && !Salt->TrySpendAmmo()) return;
+    }else if(!UArenaGear::Commit(this,Heavy)) return;
     LastAccepted=ArenaCadence::Deadline(Now,LastAccepted,UArenaGear::Delay(this,Heavy));
     Mode->Pulse(this,Heavy);
 }
@@ -496,7 +501,9 @@ void AArenaRunner::Tick(float Dt)
     Super::Tick(Dt);
     auto* State=GetWorld()->GetGameState<AArenaState>();
     if(!State) return;
-    if(State->bFromLobby && Scorecard() && (Scorecard()->IsABot() || !IsLocallyControlled()) && GetNetMode()!=NM_DedicatedServer &&
+    // The owner's body is hidden in first person, but a severed branch
+    // becomes independently visible. It needs the same outfit as a peer.
+    if(State->bFromLobby && Scorecard() && GetNetMode()!=NM_DedicatedServer &&
         (!State->TeamGame() || Scorecard()->Team>=0) && (DressedTeam!=Scorecard()->Team || DressedStyle!=Scorecard()->RookStyle)){
         DressedTeam=Scorecard()->Team;
         DressedStyle=Scorecard()->RookStyle;
@@ -545,7 +552,7 @@ void AArenaRunner::Tick(float Dt)
         const auto& RunRow=ArenaCatalog::View(State,RunSlot,ArenaCatalog::Kit(this));
         ArenaBotMotion::Update(GetMesh(),GetVelocity(),GetActorForwardVector(),
             FRotator::NormalizeAxis(GetBaseAimRotation().Pitch),GetCharacterMovement() && GetCharacterMovement()->IsFalling(),
-            ArenaGripPose::Classify(RunRow.Form),bIsCrouched,Flash);
+            RunRow.Form,bIsCrouched,Flash);
     }
     if(State->bFromLobby && !IsLocallyControlled() && GetNetMode()!=NM_DedicatedServer){
         const EArenaFaceLifeState FaceLife=Health<=0?EArenaFaceLifeState::Eliminated:(Frozen?EArenaFaceLifeState::Frozen:EArenaFaceLifeState::Alive);
@@ -924,7 +931,7 @@ void AArenaRunner::Tick(float Dt)
     const bool bCircuit=ArenaCatalog::IsCircuit(State);
     const bool NextMap=Key(EKeys::F4), SwitchRules=!bCircuit && Key(EKeys::F3), ChangePractice=Key(EKeys::F5);
     const bool StartLab=Key(EKeys::F2);
-    if(Key(EKeys::R) || NextMap || SwitchRules || ChangePractice || StartLab){
+    if((Key(EKeys::R) && State->Playlist!="SALTRUN") || NextMap || SwitchRules || ChangePractice || StartLab){
         const auto* Mode=GetWorld()->GetAuthGameMode<AArenaMode>();
         if(!Mode || GetNetMode()!=NM_Standalone) return;
         FString Map=State->Layout, Profile=R.Title;
@@ -1036,7 +1043,27 @@ void AArenaRunner::Tick(float Dt)
     ApplyJumpInput(Dt,Input.bJumpPressed,Input.bJumpHeld);
     NextPulse-=Dt;
     if(!AcceptedLook) return;
+    auto* Salt=Tactical?Cast<ASaltRunner>(this):nullptr;
+    if(Salt){
+        if(PC->IsInputKeyDown(Bindings.Key(EKeys::Tab))) return;
+        // These actions are live-play only. Keep G/E reserved for drop and pickup.
+        if(Key(EKeys::H) || Key(EKeys::Gamepad_DPad_Right)){
+            const uint8 Next=Salt->AvailableGrenade(true);
+            if(Next<3) Salt->SelectedGrenade=Next;
+        }
+        if(Salt->ThrowingGrenade()) return;
+        if(Key(EKeys::C) || Key(EKeys::Gamepad_DPad_Up)){
+            const uint8 Kind=Salt->AvailableGrenade();
+            if(Kind<3 && !Salt->Ammo.Reloading()) Salt->ServerThrowGrenade(Kind,State->Flow.Serial);
+            return;
+        }
+        if(Key(EKeys::R) || Key(EKeys::Gamepad_DPad_Down)){
+            if(Salt->Ammo.CanReload()) Salt->ServerReload(State->Flow.Serial,Salt->Kit);
+            return;
+        }
+    }
     const bool Utility=Tactical && ArenaAim::HasUtility(this) && Input.bUtilityPressed;
+    if(Salt && (Salt->Ammo.Kit!=Salt->Kit || (Utility ? Salt->Ammo.Reloading() : !Salt->Ammo.CanFire()))) return;
     const bool Secondary=(Use==ArenaAim::EMode::Alternate && Right) || Utility;
     bool Heavy=Secondary || State->BeamGame();
     if(!Secondary && !Input.bPrimaryHeld) return;
@@ -1050,13 +1077,18 @@ void AArenaRunner::Tick(float Dt)
         }
     }
     const bool SameHold=Gear && Gear->SampleHold(Heavy);
+    const auto& Handling=SaltBallistics::Profile(Tactical?ArenaCatalog::Kit(this):0);
+    if(Tactical && !Secondary && Handling.SinglePress && SameHold) return;
     if(NextPulse<=0){
         Flash=.085f;
-        AddCameraShake(Heavy?0.24f:0.12f);
+        if(Salt && !Heavy && Salt->Kit!=SaltShop::Knot) Salt->LocalShotFrame=GFrameCounter;
+        AddCameraShake(Heavy?0.24f:Tactical?.12f*Handling.Kick:.12f);
         LocalPulsePeriod=UArenaGear::Delay(this,Heavy);
         NextPulse=ArenaCadence::Restart(LocalPulsePeriod,NextPulse,Dt,SameHold);
         if(GetNetMode()==NM_Client)
             if(auto* Pool=State->FindComponentByClass<UArenaGearPool>()) Pool->PredictLocalAction(this,Heavy);
+        if(Salt && !Heavy && !HasAuthority())
+            Salt->Spray.Fire(View.Vector(),GetWorld()->GetTimeSeconds(),Salt->Kit,State->Flow.Serial);
         ServerPulse(Heavy);
     }
 }
