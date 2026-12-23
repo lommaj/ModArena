@@ -627,3 +627,261 @@ void FArenaAssetPreview::Tick(float DeltaSeconds)
     if (State->bRunning && DeltaSeconds>0) State->Animate(FMath::Min(DeltaSeconds,.1f));
     if (State->FramesDue>0) State->Render();
 }
+
+#if WITH_EDITOR && WITH_DEV_AUTOMATION_TESTS
+#include "AssetCompilingManager.h"
+#include "Components/SkyLightComponent.h"
+#include "ContentStreaming.h"
+#include "HAL/FileManager.h"
+#include "Materials/MaterialInterface.h"
+#include "Misc/AutomationTest.h"
+#include "Misc/Paths.h"
+#include "RenderingThread.h"
+#include "ShaderCompiler.h"
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FArenaRenderWeaponGallery,"ModArena.Art.RenderWeaponGallery",
+    EAutomationTestFlags::ClientContext|EAutomationTestFlags::EditorContext|EAutomationTestFlags::EngineFilter)
+
+bool FArenaRenderWeaponGallery::RunTest(const FString&)
+{
+    FString OutDir;
+    if (!FParse::Value(FCommandLine::Get(),TEXT("WeaponGalleryOut="),OutDir) || OutDir.IsEmpty())
+    {
+        AddInfo(TEXT("Pass -WeaponGalleryOut=<dir> to export studio renders of all 44 live weapons."));
+        return true;
+    }
+    IFileManager::Get().MakeDirectory(*OutDir,true);
+
+    struct FWeaponShot { const TCHAR* Mesh; const TCHAR* OutName; };
+    static const FWeaponShot Shots[]={
+        // Base Arena (Q3A inspired + mode variants)
+        {TEXT("SM_Pulse"),        TEXT("q3_pulse")},
+        {TEXT("SM_Tide"),         TEXT("q3_tide")},
+        {TEXT("SM_Nova"),         TEXT("q3_nova")},
+        {TEXT("SM_Flux"),         TEXT("q3_flux")},
+        {TEXT("SM_Comet"),        TEXT("q3_comet")},
+        {TEXT("SM_Vortex"),       TEXT("q3_vortex")},
+        {TEXT("SM_Arc"),          TEXT("q3_arc")},
+        {TEXT("SM_Prism"),        TEXT("q3_prism")},
+        {TEXT("SM_Eclipse"),      TEXT("q3_eclipse")},
+        {TEXT("SM_Lance"),        TEXT("q3_lance")},
+        {TEXT("SM_Rime"),         TEXT("q3_rime")},
+        {TEXT("SM_Surge"),        TEXT("q3_surge")},
+        // Unreal Shooter / Circuit (UT99 inspired)
+        {TEXT("SM_Duet"),         TEXT("ut99_duet")},
+        {TEXT("SM_Loop"),         TEXT("ut99_loop")},
+        {TEXT("SM_Vault"),        TEXT("ut99_vault")},
+        {TEXT("SM_Chorus"),       TEXT("ut99_chorus")},
+        {TEXT("SM_Needle"),       TEXT("ut99_needle")},
+        {TEXT("SM_Nexus"),        TEXT("ut99_nexus")},
+        {TEXT("SM_Bloom"),        TEXT("ut99_bloom")},
+        {TEXT("SM_Wisp"),         TEXT("ut99_wisp")},
+        {TEXT("SM_Crown"),        TEXT("ut99_crown")},
+        {TEXT("SM_ImpactHammer"), TEXT("ut99_impacthammer")},
+        {TEXT("SM_Minigun"),      TEXT("ut99_minigun")},
+        {TEXT("SM_Translocator"), TEXT("ut99_translocator")},
+        // Modern Strike / SaltRun (CS 1.6 inspired)
+        {TEXT("SM_Spark"),        TEXT("cs_spark")},
+        {TEXT("SM_Wave"),         TEXT("cs_wave")},
+        {TEXT("SM_SaltPrism"),    TEXT("cs_saltprism")},
+        {TEXT("SM_Skip"),         TEXT("cs_skip")},
+        {TEXT("SM_Reach"),        TEXT("cs_reach")},
+        {TEXT("SM_Fold"),         TEXT("cs_fold")},
+        {TEXT("SM_Chime"),        TEXT("cs_chime")},
+        {TEXT("SM_Knot"),         TEXT("cs_knot")},
+        {TEXT("SM_Veil"),         TEXT("cs_veil")},
+        // Squad Fortress / Relay (Q3F / TFC inspired)
+        {TEXT("SM_Swift"),        TEXT("q3f_swift")},
+        {TEXT("SM_Bastion"),      TEXT("q3f_bastion")},
+        {TEXT("SM_Mender"),       TEXT("q3f_mender")},
+        {TEXT("SM_Anchor"),       TEXT("q3f_anchor")},
+        {TEXT("SM_Kite"),         TEXT("q3f_kite")},
+        {TEXT("SM_Weaver"),       TEXT("q3f_weaver")},
+        {TEXT("SM_Flamethrower"), TEXT("q3f_flamethrower")},
+        {TEXT("SM_Incendiary"),   TEXT("q3f_incendiary")},
+        {TEXT("SM_Tranquilizer"), TEXT("q3f_tranquilizer")},
+        {TEXT("SM_Wrench"),       TEXT("q3f_wrench")},
+        {TEXT("SM_RailPistol"),   TEXT("q3f_railpistol")},
+    };
+
+    // Preload all 44 static meshes, force texture mips resident, and flush shader/asset compilation
+    // so PBR materials never fall back to the grey WorldGridMaterial checkerboard.
+    TArray<UStaticMesh*> LoadedMeshes;
+    LoadedMeshes.Reserve(UE_ARRAY_COUNT(Shots));
+    for (const FWeaponShot& Shot : Shots)
+    {
+        const FString AssetPath=FString::Printf(TEXT("/Game/Pickups/Armory/%s.%s"),Shot.Mesh,Shot.Mesh);
+        UStaticMesh* Mesh=LoadObject<UStaticMesh>(nullptr,*AssetPath);
+        LoadedMeshes.Add(Mesh);
+        if (!Mesh) continue;
+        Mesh->WaitForPendingInitOrStreaming();
+        for (const FStaticMaterial& Slot : Mesh->GetStaticMaterials())
+        {
+            if (!Slot.MaterialInterface) continue;
+            Slot.MaterialInterface->EnsureIsComplete();
+            TArray<UTexture*> Textures;
+            Slot.MaterialInterface->GetUsedTextures(Textures,EMaterialQualityLevel::High,true,GMaxRHIFeatureLevel,true);
+            for (UTexture* Tex : Textures)
+            {
+                if (auto* Tex2D=Cast<UTexture2D>(Tex))
+                {
+                    Tex2D->SetForceMipLevelsToBeResident(120.f);
+                    Tex2D->WaitForStreaming();
+                }
+            }
+        }
+    }
+    FAssetCompilingManager::Get().FinishAllCompilation();
+    if (GShaderCompilingManager) GShaderCompilingManager->FinishAllCompilation();
+    IStreamingManager::Get().StreamAllResources(15.0f);
+    FlushRenderingCommands();
+
+    constexpr int32 Width=1280, Height=720;
+    FPreviewScene Stage(FPreviewScene::ConstructionValues()
+        .SetEditor(true).SetTransactional(false).SetCreateDefaultLighting(true).SetForceMipsResident(true));
+    Stage.SetLightDirection(FRotator(-28.f,132.f,0.f));
+    Stage.SetLightBrightness(2.6f);
+    Stage.SetLightColor(FColor(255,246,232));
+    Stage.SetSkyBrightness(1.35f);
+    if (Stage.SkyLight)
+    {
+        Stage.SkyLight->SetLightColor(FLinearColor(0.84f,0.90f,1.0f));
+        Stage.SkyLight->RecaptureSky();
+    }
+
+    auto AddSoftbox=[&](FVector Pos,FLinearColor Color,float Intensity,float Radius){
+        auto* Lamp=ArenaPreview::Temporary<UPointLightComponent>();
+        Lamp->SetMobility(EComponentMobility::Movable);
+        Lamp->SetCastShadows(false);
+        Lamp->SetUseInverseSquaredFalloff(false);
+        Lamp->SetAttenuationRadius(650.f);
+        Lamp->SetLightFalloffExponent(1.6f);
+        Lamp->SetSourceRadius(Radius);
+        Lamp->SetLightColor(Color);
+        Lamp->SetIntensity(Intensity);
+        Stage.AddComponent(Lamp,FTransform(Pos));
+        Lamp->SetComponentTickEnabled(false);
+    };
+    AddSoftbox({-120,210,175},{1.f,.94f,.86f},5.5f,110.f);
+    AddSoftbox({185,160,55},{.76f,.88f,1.f},3.8f,110.f);
+    AddSoftbox({80,-210,165},{.58f,.84f,1.f},6.5f,100.f);
+    AddSoftbox({-110,110,-170},{.78f,.84f,.95f},2.2f,95.f);
+
+    auto* Target=ArenaPreview::Temporary<UTextureRenderTarget2D>();
+    Target->RenderTargetFormat=RTF_RGBA8_SRGB;
+    Target->ClearColor=FLinearColor(.012f,.018f,.028f,1.f);
+    Target->InitAutoFormat(Width,Height);
+    Target->UpdateResourceImmediate(true);
+
+    auto* Capture=ArenaPreview::Temporary<USceneCaptureComponent2D>();
+    Capture->TextureTarget=Target;
+    Capture->CaptureSource=SCS_FinalColorLDR;
+    Capture->PrimitiveRenderMode=ESceneCapturePrimitiveRenderMode::PRM_UseShowOnlyList;
+    Capture->bCaptureEveryFrame=false;
+    Capture->bCaptureOnMovement=false;
+    Capture->bAlwaysPersistRenderingState=true;
+    Capture->bExcludeFromSceneTextureExtents=true;
+    Capture->FOVAngle=32.f;
+    auto& Flags=Capture->ShowFlags;
+    Flags.SetFog(false);
+    Flags.SetAtmosphere(false);
+    Flags.SetSkyLighting(true);
+    Flags.SetGlobalIllumination(false);
+    Flags.SetReflectionEnvironment(true);
+    Flags.SetScreenSpaceReflections(false);
+    Flags.SetMotionBlur(false);
+    Flags.SetTemporalAA(false);
+    Flags.SetDepthOfField(false);
+    Flags.SetBloom(true);
+    Flags.SetLocalExposure(false);
+    Capture->PostProcessBlendWeight=1.f;
+    auto& PP=Capture->PostProcessSettings;
+    PP.bOverride_AutoExposureMethod=true;
+    PP.AutoExposureMethod=AEM_Manual;
+    PP.bOverride_AutoExposureApplyPhysicalCameraExposure=true;
+    PP.AutoExposureApplyPhysicalCameraExposure=false;
+    PP.bOverride_AutoExposureBias=true;
+    PP.AutoExposureBias=.15f;
+    PP.bOverride_BloomIntensity=true;
+    PP.BloomIntensity=.45f;
+    PP.bOverride_ColorOffset=true;
+    PP.ColorOffset=FVector4(.014,.022,.036,0);
+    PP.bOverride_VignetteIntensity=true;
+    PP.VignetteIntensity=.38f;
+    Stage.AddComponent(Capture,FTransform::Identity);
+    Capture->SetComponentTickEnabled(false);
+
+    const double TanHalfX=FMath::Tan(FMath::DegreesToRadians(16.0));
+    const double TanHalfY=TanHalfX*(double(Height)/double(Width));
+    const double YawDeg=74.0, PitchDeg=10.0;
+    const FVector CamDir=FRotator(PitchDeg,YawDeg,0.).Vector().GetSafeNormal();
+    const FVector CamRight=(FVector::UpVector^CamDir).GetSafeNormal();
+    const FVector CamUp=(CamDir^CamRight).GetSafeNormal();
+
+    int32 Rendered=0;
+    for (int32 Index=0; Index<UE_ARRAY_COUNT(Shots); ++Index)
+    {
+        const FWeaponShot& Shot=Shots[Index];
+        UStaticMesh* Mesh=LoadedMeshes[Index];
+        if (!TestNotNull(FString::Printf(TEXT("Load %s"),Shot.Mesh),Mesh)) continue;
+
+        auto* Model=ArenaPreview::Temporary<UStaticMeshComponent>();
+        Model->SetStaticMesh(Mesh);
+        Model->SetMobility(EComponentMobility::Movable);
+        Model->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+        Model->SetCastShadow(false);
+        const FBoxSphereBounds Bounds=Mesh->GetBounds();
+        const double Scale=80.0/FMath::Max(0.01,Bounds.SphereRadius);
+        const FTransform Xform(FQuat::Identity,-Bounds.Origin*Scale,FVector(Scale));
+        Stage.AddComponent(Model,Xform);
+        Model->SetComponentTickEnabled(false);
+
+        // Compute exact projected half-width, half-height, and depth for tight 16:9 studio framing.
+        const FVector E=Bounds.BoxExtent*Scale;
+        const double HalfW=FMath::Abs(CamRight.X)*E.X+FMath::Abs(CamRight.Y)*E.Y+FMath::Abs(CamRight.Z)*E.Z;
+        const double HalfH=FMath::Abs(CamUp.X)*E.X+FMath::Abs(CamUp.Y)*E.Y+FMath::Abs(CamUp.Z)*E.Z;
+        const double HalfD=FMath::Abs(CamDir.X)*E.X+FMath::Abs(CamDir.Y)*E.Y+FMath::Abs(CamDir.Z)*E.Z;
+        const double Dist=FMath::Max((HalfW/0.78)/TanHalfX,(HalfH/0.78)/TanHalfY)+HalfD;
+        const FVector Eye=CamDir*Dist;
+
+        Capture->ClearShowOnlyComponents();
+        Capture->ShowOnlyComponent(Model);
+        Capture->SetWorldLocationAndRotation(Eye,(-Eye).Rotation());
+        // First capture triggers any lazy scene-proxy shader requests; flush all compilation before final shot.
+        Capture->CaptureScene();
+        if (GShaderCompilingManager && GShaderCompilingManager->IsCompiling())
+        {
+            GShaderCompilingManager->FinishAllCompilation();
+            FAssetCompilingManager::Get().FinishAllCompilation();
+        }
+        IStreamingManager::Get().StreamAllResources(3.0f);
+        FlushRenderingCommands();
+        Model->MarkRenderStateDirty();
+        Stage.GetWorld()->SendAllEndOfFrameUpdates();
+        Capture->CaptureScene();
+        FlushRenderingCommands();
+
+        TArray<FColor> Pixels;
+        auto* Resource=Target->GameThread_GetRenderTargetResource();
+        if (Resource && Resource->ReadPixels(Pixels) && Pixels.Num()==Width*Height)
+        {
+            const FString FilePath=OutDir/FString::Printf(TEXT("%s.bgra"),Shot.OutName);
+            if (TUniquePtr<FArchive> Writer{IFileManager::Get().CreateFileWriter(*FilePath)})
+            {
+                Writer->Serialize(Pixels.GetData(),Pixels.Num()*sizeof(FColor));
+                ++Rendered;
+            }
+        }
+        else
+        {
+            AddError(FString::Printf(TEXT("ReadPixels failed for %s"),Shot.Mesh));
+        }
+
+        Capture->ClearShowOnlyComponents();
+        Stage.RemoveComponent(Model);
+        Model->DestroyComponent();
+    }
+    UE_LOG(LogTemp,Display,TEXT("WEAPON_GALLERY_RENDERED count=%d"),Rendered);
+    return TestEqual(TEXT("Rendered all 44 live weapons"),Rendered,int32(UE_ARRAY_COUNT(Shots)));
+}
+#endif

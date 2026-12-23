@@ -94,9 +94,9 @@ Every weapon across all four arsenals is 100% project-owned and redistributable 
 | ![Pump House](Docs/Art/PumpHouse/Final0.png) | ![Spillway](Docs/Art/Spillway/Final0.png) | ![Damage Lab — PBR Gore Gibs](Docs/Art/Gallery/gore_lab_pbr_gibs.jpg) |
 
 <details>
-<summary><strong>Weapon Arsenal Gallery — Base Arena, Unreal Shooter, Modern Strike &amp; Squad Fortress (Click to Expand)</strong></summary>
+<summary><strong>Live Weapon Arsenal Gallery — All 44 Current UE 5.9 Multi-Material PBR Weapons (Click to Expand)</strong></summary>
 
-#### Base Arena — Quake III Arena Inspired
+#### Base Arena — Quake III Arena Inspired (12 Weapons)
 | 1 · Carbine (`Pulse`) | 2 · Combat Shotgun (`Tide`) | 3 · Rotary Chaingun (`Nova`) |
 | :---: | :---: | :---: |
 | ![Carbine — Pulse](Docs/Art/Gallery/q3_pulse.jpg) | ![Shotgun — Tide](Docs/Art/Gallery/q3_tide.jpg) | ![Chaingun — Nova](Docs/Art/Gallery/q3_nova.jpg) |
@@ -104,8 +104,10 @@ Every weapon across all four arsenals is 100% project-owned and redistributable 
 | ![Gauntlet — Flux](Docs/Art/Gallery/q3_flux.jpg) | ![Grenade Launcher — Comet](Docs/Art/Gallery/q3_comet.jpg) | ![Rocket Launcher — Vortex](Docs/Art/Gallery/q3_vortex.jpg) |
 | **7 · Lightning Gun (`Arc`)** | **8 · Magnetic Railgun (`Prism`)** | **9 · Heavy Plasma Cannon (`Eclipse`)** |
 | ![Lightning Gun — Arc](Docs/Art/Gallery/q3_arc.jpg) | ![Railgun — Prism](Docs/Art/Gallery/q3_prism.jpg) | ![Plasma Cannon — Eclipse](Docs/Art/Gallery/q3_eclipse.jpg) |
+| **Instagib Railgun (`Lance`)** | **Freeze Rifle (`Rime`)** | **Surge Rifle (`Surge`)** |
+| ![Instagib Railgun — Lance](Docs/Art/Gallery/q3_lance.jpg) | ![Freeze Rifle — Rime](Docs/Art/Gallery/q3_rime.jpg) | ![Surge Rifle — Surge](Docs/Art/Gallery/q3_surge.jpg) |
 
-#### Unreal Shooter (`Circuit`) — Unreal Tournament '99 Inspired *(+ Impact Hammer, Minigun & Translocator)*
+#### Unreal Shooter (`Circuit`) — Unreal Tournament '99 Inspired (12 Weapons)
 | 1 · Enforcer (`Duet`) | 2 · Ripper Disc (`Loop`) | 3 · GES Bio-Rifle (`Vault`) |
 | :---: | :---: | :---: |
 | ![Enforcer — Duet](Docs/Art/Gallery/ut99_duet.jpg) | ![Ripper — Loop](Docs/Art/Gallery/ut99_loop.jpg) | ![Bio-Rifle — Vault](Docs/Art/Gallery/ut99_vault.jpg) |
@@ -113,22 +115,28 @@ Every weapon across all four arsenals is 100% project-owned and redistributable 
 | ![Pulse Gun — Chorus](Docs/Art/Gallery/ut99_chorus.jpg) | ![Sniper Rifle — Needle](Docs/Art/Gallery/ut99_needle.jpg) | ![ASMD Shock Rifle — Nexus](Docs/Art/Gallery/ut99_nexus.jpg) |
 | **7 · Flak Cannon (`Bloom`)** | **8 · Eightball Launcher (`Wisp`)** | **9 · Redeemer (`Crown`)** |
 | ![Flak Cannon — Bloom](Docs/Art/Gallery/ut99_bloom.jpg) | ![Eightball — Wisp](Docs/Art/Gallery/ut99_wisp.jpg) | ![Redeemer — Crown](Docs/Art/Gallery/ut99_crown.jpg) |
+| **0 · Impact Hammer (`ImpactHammer`)** | **- · Minigun (`Minigun`)** | **= · Translocator (`Translocator`)** |
+| ![Impact Hammer](Docs/Art/Gallery/ut99_impacthammer.jpg) | ![Minigun](Docs/Art/Gallery/ut99_minigun.jpg) | ![Translocator](Docs/Art/Gallery/ut99_translocator.jpg) |
 
-#### Modern Strike (`SaltRun`) — Counter-Strike Inspired
+#### Modern Strike (`SaltRun`) — Counter-Strike 1.6 Inspired (9 Weapons)
 | 1 · Tactical Pistol (`Spark`) | 2 · Assault Rifle (`Wave`) | 3 · Heavy Sniper (`SaltPrism`) |
 | :---: | :---: | :---: |
 | ![Pistol — Spark](Docs/Art/Gallery/cs_spark.jpg) | ![Assault Rifle — Wave](Docs/Art/Gallery/cs_wave.jpg) | ![Sniper Rifle — SaltPrism](Docs/Art/Gallery/cs_saltprism.jpg) |
-| **5 · Submachine Gun (`Skip`)** | **6 · Marksman DMR (`Reach`)** | **7 · Tactical Shotgun (`Fold`)** |
+| **4 · Submachine Gun (`Skip`)** | **5 · Marksman DMR (`Reach`)** | **6 · Tactical Shotgun (`Fold`)** |
 | ![SMG — Skip](Docs/Art/Gallery/cs_skip.jpg) | ![Marksman DMR — Reach](Docs/Art/Gallery/cs_reach.jpg) | ![Shotgun — Fold](Docs/Art/Gallery/cs_fold.jpg) |
-| **8 · Medic Carbine (`Chime`)** | **9 · M9 Bayonet (`Knot`)** | **0 · Silenced Pistol (`Veil`)** |
+| **7 · Medic Carbine (`Chime`)** | **9 · M9 Bayonet (`Knot`)** | **8 · Silenced Pistol (`Veil`)** |
 | ![Medic Carbine — Chime](Docs/Art/Gallery/cs_chime.jpg) | ![Knife — Knot](Docs/Art/Gallery/cs_knot.jpg) | ![Silenced Pistol — Veil](Docs/Art/Gallery/cs_veil.jpg) |
 
-#### Squad Fortress (`Relay`) — Q3F / TFC Inspired *(+ Pyro, Spy & Engineer)*
-| 1 · Courier (`Swift`) | 2 · Warden (`Bastion`) | 3 · Medic (`Mender`) |
+#### Squad Fortress (`Relay`) — Q3F / TFC Inspired (11 Class Weapons)
+| 1 · Courier Nailgun (`Swift`) | 2 · Warden Pipebomb (`Bastion`) | 3 · Medic Super-Nail (`Mender`) |
 | :---: | :---: | :---: |
 | ![Courier — Swift](Docs/Art/Gallery/q3f_swift.jpg) | ![Warden — Bastion](Docs/Art/Gallery/q3f_bastion.jpg) | ![Medic — Mender](Docs/Art/Gallery/q3f_mender.jpg) |
-| **4 · Keeper (`Anchor`)** | **5 · Recon (`Kite`)** | **6 · Engineer (`Weaver`)** |
-| ![Keeper — Anchor](Docs/Art/Gallery/q3f_anchor.jpg) | ![Recon — Kite](Docs/Art/Gallery/q3f_kite.jpg) | ![Engineer — Weaver](Docs/Art/Gallery/q3f_weaver.jpg) |
+| **4 · Keeper Rockets (`Anchor`)** | **5 · Recon Laser Rifle (`Kite`)** | **6 · Heavy Assault Cannon (`Weaver`)** |
+| ![Keeper — Anchor](Docs/Art/Gallery/q3f_anchor.jpg) | ![Recon — Kite](Docs/Art/Gallery/q3f_kite.jpg) | ![Heavy — Weaver](Docs/Art/Gallery/q3f_weaver.jpg) |
+| **7 · Pyro Flamethrower (`Flamethrower`)** | **7 · Pyro Incendiary (`Incendiary`)** | **8 · Spy Tranquilizer (`Tranquilizer`)** |
+| ![Flamethrower](Docs/Art/Gallery/q3f_flamethrower.jpg) | ![Incendiary Cannon](Docs/Art/Gallery/q3f_incendiary.jpg) | ![Tranquilizer Gun](Docs/Art/Gallery/q3f_tranquilizer.jpg) |
+| **9 · Engineer Rail Pistol (`RailPistol`)** | **9 · Engineer Wrench (`Wrench`)** | **8 · Spy Backstab Knife (`Knot`)** |
+| ![Rail Pistol](Docs/Art/Gallery/q3f_railpistol.jpg) | ![Engineer Wrench](Docs/Art/Gallery/q3f_wrench.jpg) | ![Backstab Knife](Docs/Art/Gallery/cs_knot.jpg) |
 
 </details>
 
