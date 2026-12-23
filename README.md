@@ -46,13 +46,44 @@ Instead of hardcoding one shooter and bolting modes on top, the ModArena core ow
 
 ### Four Full Total Conversions + Classic Arena Modes Out of the Box
 
-Press **`M`** in-game to switch conversions on the fly, or browse/install/upgrade/rollback community recipes directly from GitHub in the in-game **Mods Browser** ([Modding & Creator Guide](Docs/Mods/CreatorGuide.md) · [Mode Rules](Docs/Rules/README.md)):
+Press **`M`** in-game to switch conversions on the fly, or browse/install/upgrade/rollback community recipes directly from GitHub in the in-game **Mods Browser** ([Modding & Creator Guide](Docs/Mods/CreatorGuide.md) · [Mode Rules](Docs/Rules/README.md)). Click any mod below for its **full weapon table, clickable render gallery, recreated vs. missing classic maps, and feature roadmap**:
 
-- **Base Arena (Quake III Arena inspired):** `Deathmatch`, `Team Deathmatch`, `Capture the Flag`, `Instagib`, `Freeze Tag`, `InstaFreeze`, `InstaFreeze CTF` — 9 iconic weapons (`Pulse` Carbine through `Prism` Railgun & `Eclipse` Plasma Cannon), Quake III knockback, powerups, and 6 runtime arenas including **Orbital (Space)**, **Pump House**, **Spillway**, **Foundry**, **Sunlock**, and **Cableworks**.
-- **Unreal Shooter (`Circuit` · Unreal Tournament '99 inspired):** **12 weapons** with full alternate fire — Enforcer, Ripper Disc Launcher, GES Bio-Rifle, Pulse Gun, Sniper Rifle, ASMD Shock Rifle, molten-shrapnel **Flak Cannon**, multi-rocket Eightball Launcher, Redeemer, **Impact Hammer**, **Minigun**, and capsule-safe **Translocator**. ([Circuit Docs](Docs/Circuit.md))
-- **Modern Strike (`SaltRun` · Counter-Strike 1.6 inspired):** Round-based **Defusal** with full Counter-Strike dollar economy & round ledger, **`B` buy menu** (auto-closes on buy, left/right nav, kevlar/helmet/defuse kit/HE/smoke/flash), true multi-slot loadouts + floor weapon drops/transfers, **CS hit tagging**, and 9 multi-material firearms with detachable magazines. ([Modern Strike Docs](Docs/SaltRun.md))
-- **Squad Fortress (`Relay` · Q3F / Team Fortress Classic inspired):** **9 distinct classes** (`Courier`, `Warden`, `Medic`, `Keeper`, `Recon`, `Engineer`, `Pyro`, `Spy`, `Demolition`-style siege) with class-specific primaries, sidearms, speed scaling, `Pyro` Flamethrower/Incendiary, `Spy` Tranquilizer/backstab Knife, and `Engineer` Rail Pistol/Wrench on dedicated fortress CTF maps. ([Squad Fortress Docs](Docs/Relay.md))
-- **Surge & Custom Data Mods:** High-flying scoring-ring combat on **Conduit**, plus schema-validated JSON profiles ([`Mods/profile.schema.json`](Mods/profile.schema.json)), weapon packs ([`Mods/weaponpack.schema.json`](Mods/weaponpack.schema.json)), and custom maps ([`Mods/custommap.schema.json`](Mods/custommap.schema.json)) — **zero C++ required** to build and share new gameplay rules.
+<table>
+  <tr>
+    <td width="50%" valign="top">
+      <a href="Docs/Mods/BaseArena.md"><img src="Docs/Art/Gallery/banner_base_arena.jpg" alt="Base Arena — Live Combat in Foundry" /></a>
+      <h4><a href="Docs/Mods/BaseArena.md">Base Arena — Quake III Arena Inspired</a></h4>
+      <p>Pure high-speed arena combat: strafe-jumping, rocket-jumping, offhand grapple, Quad/Haste powerups, Quake III knockback, and 9 iconic weapons across <strong>DM, TDM, CTF, Instagib, Freeze Tag, InstaFreeze &amp; InstaFreeze CTF</strong>.</p>
+      <p><strong>9+3 weapons · 7 arenas</strong><br/>
+      <a href="Docs/Mods/BaseArena.md"><strong>Inspect Full Weapon Table, Renders, Maps &amp; Roadmap &rarr;</strong></a></p>
+    </td>
+    <td width="50%" valign="top">
+      <a href="Docs/Mods/UnrealShooter.md"><img src="Docs/Art/Gallery/hero_pumphouse_combat.jpg" alt="Unreal Shooter — Live Pump House Flak &amp; Shock Combat" /></a>
+      <h4><a href="Docs/Mods/UnrealShooter.md">Unreal Shooter (<code>Circuit</code>) — UT '99 Inspired</a></h4>
+      <p>All <strong>12 alternate-fire classics</strong>: incandescent bouncing Flak Cannon shrapnel, ASMD Shock combos, Ripper discs, Bio-Rifle globs, Eightball multi-rockets, Redeemer, Impact Hammer, Minigun &amp; safe Translocator.</p>
+      <p><strong>12 weapons w/ alt-fire · 3 arenas</strong><br/>
+      <a href="Docs/Mods/UnrealShooter.md"><strong>Inspect Full Weapon Table, Renders, Maps &amp; Roadmap &rarr;</strong></a></p>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <a href="Docs/Mods/ModernStrike.md"><img src="Docs/Art/Gallery/banner_modern_strike.jpg" alt="Modern Strike — Live Combat in Saltworks" /></a>
+      <h4><a href="Docs/Mods/ModernStrike.md">Modern Strike (<code>SaltRun</code>) — Counter-Strike 1.6 Inspired</a></h4>
+      <p>Round-based <strong>A/B Defusal</strong> with a real Counter-Strike dollar economy, <code>B</code> buy menu (auto-close, kevlar/helmet/defuse kit/HE/smoke/flash), CS multi-slot loadouts &amp; weapon drops, <strong>hit tagging</strong>, and 9 realistic firearms.</p>
+      <p><strong>9 firearms + gear/nades · Saltworks A/B</strong><br/>
+      <a href="Docs/Mods/ModernStrike.md"><strong>Inspect Full Weapon Table, Renders, Maps &amp; Roadmap &rarr;</strong></a></p>
+    </td>
+    <td width="50%" valign="top">
+      <a href="Docs/Mods/SquadFortress.md"><img src="Docs/Art/Gallery/banner_squad_fortress.jpg" alt="Squad Fortress — Live CTF on Sunlock" /></a>
+      <h4><a href="Docs/Mods/SquadFortress.md">Squad Fortress (<code>Relay</code>) — Q3F &amp; TFC Inspired</a></h4>
+      <p><strong>9 distinct CTF classes</strong> (Courier, Warden, Medic, Keeper, Recon, Heavy, Pyro, Spy, Engineer) with class speeds, Flamethrower + Incendiary Cannon, Tranquilizer + backstab Knife, and Rail Pistol + Wrench.</p>
+      <p><strong>9 classes · 11 class weapons · 2 fortress maps</strong><br/>
+      <a href="Docs/Mods/SquadFortress.md"><strong>Inspect Full Weapon Table, Renders, Maps &amp; Roadmap &rarr;</strong></a></p>
+    </td>
+  </tr>
+</table>
+
+> **Plus `Surge` & Zero-C++ Custom Data Mods:** High-flying scoring-ring combat on **Conduit**, plus schema-validated JSON profiles ([`Mods/profile.schema.json`](Mods/profile.schema.json)), weapon packs ([`Mods/weaponpack.schema.json`](Mods/weaponpack.schema.json)), and custom maps ([`Mods/custommap.schema.json`](Mods/custommap.schema.json)) — **zero C++ required** to build and share new gameplay rules.
 
 ### 44 Open-Source Multi-Material PBR Weapons
 
