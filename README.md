@@ -1,75 +1,108 @@
 # ModArena
 
+**Late-90s LAN-party DNA, rebuilt from scratch in Unreal Engine 5.9 — 100% open-source, mod-first, and brutally fast.**
+
+[![Latest Release](https://img.shields.io/github/v/release/lommaj/ModArena?style=for-the-badge&color=00d4aa)](https://github.com/lommaj/ModArena/releases/latest)
+[![Engine](https://img.shields.io/badge/Unreal%20Engine-5.9-0e1128?style=for-the-badge&logo=unrealengine)](https://github.com/lommaj/ModArena/releases/latest)
+[![License](https://img.shields.io/badge/License-MIT-blue?style=for-the-badge)](LICENSE)
+[![Dedicated Server](https://img.shields.io/badge/Docker%20Server-linux%2Famd64-2496ed?style=for-the-badge&logo=docker)](Docs/UnraidServer.md)
+
 ![ModArena — Live Unreal Engine 5.9 Arena Combat in Pump House](Docs/Art/Gallery/hero_pumphouse_combat.jpg)
 
-## Download & Play (Windows 64-bit)
+---
 
-Download and extract the Windows build to play without installing Unreal Engine. For multiplayer, update the client and server together. [Version 1.4.1](Docs/Release141.md) updates seven character models, fixes knife and reload presentation in Modern Strike, and replaces conventional explosion rings with debris and dust. Press **F8** on the local **Play** screen to open the asset browser.
+## Remember When Shooters Were Fast, Loud, and Yours?
 
-- **Direct Download (Latest Win64 Shipping Build):** **[Download `ModArena-Windows.zip`](https://github.com/lommaj/ModArena/releases/latest/download/ModArena-Windows.zip)**
-- **Self-Hosted Linux / Unraid Docker Server (Remote Play):** **[Download `modarena-server-linux-amd64.tar.gz`](https://github.com/lommaj/ModArena/releases/latest/download/modarena-server-linux-amd64.tar.gz)** · **[Unraid & Docker Setup Guide](Docs/UnraidServer.md)** (`7777/udp`, port-forward or Tailscale)
-- **All Releases, Changelog & SHA-256 Checksums:** **[GitHub Releases](https://github.com/lommaj/ModArena/releases/latest)**
+Before battle passes, 180 GB launchers, and locked-down servers, PC shooters peaked in a single golden window: **Quake III Arena**, **Unreal Tournament '99**, **Counter-Strike 1.6**, and **Team Fortress Classic**. You launched in two seconds, strafe-jumped across a map at 800 units/sec, blew someone into gibs with a Flak Cannon, swapped into a totally different game via a mod menu, and hosted a server on a box in your closet.
 
-The [1.5.0 review notes](Docs/Release150.md) cover physical hit reactions, Damage Lab controls, first-person weapon views and the multiplayer performance comparison.
+**ModArena brings that entire era back on modern iron** — DirectX 12, Lumen, Virtual Shadow Maps, Chaos physics, and uncapped frame rates — with **zero DRM, zero marketplace lock-in, zero microtransactions, and every line of C++, every mod schema, and every 44-weapon PBR pipeline open-source under MIT.**
 
-**Quick Start**
-1. Download and extract **`ModArena-Windows.zip`**.
-2. Open the extracted **`Windows`** folder and double-click **`Play ModArena.cmd`** (or **`ModArena.exe`**).
-   *(If Windows SmartScreen warns about an unsigned indie executable on first launch, click **More info → Run anyway**.)*
-3. Pick any built-in mode or loaded mod directly from the **Play** screen (`Deathmatch`, `Team Deathmatch`, `Capture the Flag`, `Instagib`, `Freeze Tag`, `InstaFreeze`, `InstaFreeze CTF`, `Modern Strike`, `Surge`, `Squad Fortress`, `Unreal Shooter`) across 6 arenas including **Orbital (Space)** — or press **`G`** for Gameplay Switches (`Low gravity`, `Double jump`, `Rocket jump`, `Bullet penetration`, `Offhand grapple` on `Q` / `Mouse4`).
+### Download & Play in 60 Seconds (Windows 64-bit)
 
-[Mode rules and map guide](Docs/Rules/README.md) · [Parallel work plan](Planning/ROADMAP.md) · [Development backlog](Planning/BACKLOG.md) · Run `.\Tools\Backlog.ps1` for ready tasks.
+No Unreal Engine install required. Update the Windows client and Linux server together for multiplayer ([v1.5.2 Release Notes](Docs/Release152.md) · [v1.5.1 Release Notes](Docs/Release151.md)).
 
-## Visual Showcase
+- **Windows 64-bit Client:** **[Download `ModArena-Windows.zip`](https://github.com/lommaj/ModArena/releases/latest/download/ModArena-Windows.zip)**
+- **Linux / Unraid Dedicated Server:** **[Download `modarena-server-linux-amd64.tar.gz`](https://github.com/lommaj/ModArena/releases/latest/download/modarena-server-linux-amd64.tar.gz)** · **[Unraid & Docker Guide](Docs/UnraidServer.md)**
+- **All Releases & SHA-256 Checksums:** **[GitHub Releases](https://github.com/lommaj/ModArena/releases/latest)**
 
-### Arenas & Damage Lab
+> **Quick Start:** Extract `ModArena-Windows.zip` → open `Windows` → double-click **`Play ModArena.cmd`** *(on SmartScreen, click **More info → Run anyway**)*. Press **`Enter`** to jump straight into a match, **`M`** to swap mods, **`G`** for gameplay switches (`Low gravity`, `Double jump`, `Rocket jump`, `Penetration`, `Offhand grapple`), **`F2`** for the **Damage Lab**, or **`F8`** for the in-game **Asset Browser**.
+
+---
+
+## Everything Is a Mod — The Base Game Is the Rails
+
+ModArena is architected around one core principle: **all gameplay should live in mods and total conversions, while the base game provides the rock-solid rails underneath them.**
+
+Instead of hardcoding one shooter and bolting modes on top, the ModArena core owns the heavy engine infrastructure every FPS needs:
+
+| Core Engine Rails (Shared by Every Mod) | What Mods & Total Conversions Own |
+| :--- | :--- |
+| Authoritative UE 5.9 networking, lag-comp hitscan rewind & server clock | Game modes, win conditions, round timers, overtime & class roles |
+| Quake-style air acceleration, strafe-jumping, rocket-jumping & offhand grapple | Movement speed, gravity, friction, double-jump & physics profiles |
+| Base hit physics, procedural living reactions, Chaos dismemberment & gore | Weapon rosters, alt-fire mechanics, damage, ammo & economy/buy menus |
+| Unified 1P/3P weapon rig, left support hand (`SK_Glove_L`) & recoil solver | Custom weapon packs, material finishes, HUD overlays & announcer cues |
+| Schema-validated mod loader (`Mods/*.schema.json`), exact version pins & digest checks | Data-only JSON rule profiles, custom maps & GitHub-installable packs |
+| Runtime arena geometry, nav/bot AI, lobby, rematch votes & JSONL stats stream | Mode-specific arenas, objectives, flags, bomb sites & bot loadouts |
+
+### Four Full Total Conversions + Classic Arena Modes Out of the Box
+
+Press **`M`** in-game to switch conversions on the fly, or browse/install/upgrade/rollback community recipes directly from GitHub in the in-game **Mods Browser** ([Modding & Creator Guide](Docs/Mods/CreatorGuide.md) · [Mode Rules](Docs/Rules/README.md)):
+
+- **Base Arena (Quake III Arena inspired):** `Deathmatch`, `Team Deathmatch`, `Capture the Flag`, `Instagib`, `Freeze Tag`, `InstaFreeze`, `InstaFreeze CTF` — 9 iconic weapons (`Pulse` Carbine through `Prism` Railgun & `Eclipse` Plasma Cannon), Quake III knockback, powerups, and 6 runtime arenas including **Orbital (Space)**, **Pump House**, **Spillway**, **Foundry**, **Sunlock**, and **Cableworks**.
+- **Unreal Shooter (`Circuit` · Unreal Tournament '99 inspired):** **12 weapons** with full alternate fire — Enforcer, Ripper Disc Launcher, GES Bio-Rifle, Pulse Gun, Sniper Rifle, ASMD Shock Rifle, molten-shrapnel **Flak Cannon**, multi-rocket Eightball Launcher, Redeemer, **Impact Hammer**, **Minigun**, and capsule-safe **Translocator**. ([Circuit Docs](Docs/Circuit.md))
+- **Modern Strike (`SaltRun` · Counter-Strike 1.6 inspired):** Round-based **Defusal** with full Counter-Strike dollar economy & round ledger, **`B` buy menu** (auto-closes on buy, left/right nav, kevlar/helmet/defuse kit/HE/smoke/flash), true multi-slot loadouts + floor weapon drops/transfers, **CS hit tagging**, and 9 multi-material firearms with detachable magazines. ([Modern Strike Docs](Docs/SaltRun.md))
+- **Squad Fortress (`Relay` · Q3F / Team Fortress Classic inspired):** **9 distinct classes** (`Courier`, `Warden`, `Medic`, `Keeper`, `Recon`, `Engineer`, `Pyro`, `Spy`, `Demolition`-style siege) with class-specific primaries, sidearms, speed scaling, `Pyro` Flamethrower/Incendiary, `Spy` Tranquilizer/backstab Knife, and `Engineer` Rail Pistol/Wrench on dedicated fortress CTF maps. ([Squad Fortress Docs](Docs/Relay.md))
+- **Surge & Custom Data Mods:** High-flying scoring-ring combat on **Conduit**, plus schema-validated JSON profiles ([`Mods/profile.schema.json`](Mods/profile.schema.json)), weapon packs ([`Mods/weaponpack.schema.json`](Mods/weaponpack.schema.json)), and custom maps ([`Mods/custommap.schema.json`](Mods/custommap.schema.json)) — **zero C++ required** to build and share new gameplay rules.
+
+### 44 Open-Source Multi-Material PBR Weapons
+
+Every weapon across all four arsenals is 100% project-owned and redistributable (Meshy 7.5 + Blender 5.3.1 PBR pipeline documented in [WeaponForge151.md](Docs/Art/WeaponForge151.md)) — zero Fab or closed marketplace assets.
 
 | Pump House (Indoor Turbine Hall) | Spillway (Outdoor Quarry) | Damage Lab (Physics & Dismemberment) |
 | :---: | :---: | :---: |
-| ![Pump House](Docs/Art/PumpHouse/Final0.png) | ![Spillway](Docs/Art/Spillway/Final0.png) | ![Damage Lab — 2K PBR Gore Gibs](Docs/Art/Gallery/gore_lab_pbr_gibs.jpg) |
+| ![Pump House](Docs/Art/PumpHouse/Final0.png) | ![Spillway](Docs/Art/Spillway/Final0.png) | ![Damage Lab — PBR Gore Gibs](Docs/Art/Gallery/gore_lab_pbr_gibs.jpg) |
 
-### Base Arena Arsenal — Quake III Arena Inspired (Live UE 5.9 · 2K PBR)
+<details>
+<summary><strong>Weapon Arsenal Gallery — Base Arena, Unreal Shooter, Modern Strike &amp; Squad Fortress (Click to Expand)</strong></summary>
 
+#### Base Arena — Quake III Arena Inspired
 | 1 · Carbine (`Pulse`) | 2 · Combat Shotgun (`Tide`) | 3 · Rotary Chaingun (`Nova`) |
 | :---: | :---: | :---: |
 | ![Carbine — Pulse](Docs/Art/Gallery/q3_pulse.jpg) | ![Shotgun — Tide](Docs/Art/Gallery/q3_tide.jpg) | ![Chaingun — Nova](Docs/Art/Gallery/q3_nova.jpg) |
-| **4 · Buzzsaw Gauntlet (`Flux`)** | **5 · Revolving Grenade Launcher (`Comet`)** | **6 · Rocket Launcher (`Vortex`)** |
+| **4 · Buzzsaw Gauntlet (`Flux`)** | **5 · Grenade Launcher (`Comet`)** | **6 · Rocket Launcher (`Vortex`)** |
 | ![Gauntlet — Flux](Docs/Art/Gallery/q3_flux.jpg) | ![Grenade Launcher — Comet](Docs/Art/Gallery/q3_comet.jpg) | ![Rocket Launcher — Vortex](Docs/Art/Gallery/q3_vortex.jpg) |
-| **7 · Tesla Lightning Gun (`Arc`)** | **8 · Magnetic Railgun (`Prism`)** | **9 · Heavy Plasma Cannon (`Eclipse`)** |
+| **7 · Lightning Gun (`Arc`)** | **8 · Magnetic Railgun (`Prism`)** | **9 · Heavy Plasma Cannon (`Eclipse`)** |
 | ![Lightning Gun — Arc](Docs/Art/Gallery/q3_arc.jpg) | ![Railgun — Prism](Docs/Art/Gallery/q3_prism.jpg) | ![Plasma Cannon — Eclipse](Docs/Art/Gallery/q3_eclipse.jpg) |
 
-### Unreal Shooter (`Circuit` Mod) Arsenal — Unreal Tournament 99 Inspired (Live UE 5.9 · 2K PBR)
-
-| 1 · Enforcer (`Duet`) | 2 · Ripper Disc Launcher (`Loop`) | 3 · GES Bio-Rifle (`Vault`) |
+#### Unreal Shooter (`Circuit`) — Unreal Tournament '99 Inspired *(+ Impact Hammer, Minigun & Translocator)*
+| 1 · Enforcer (`Duet`) | 2 · Ripper Disc (`Loop`) | 3 · GES Bio-Rifle (`Vault`) |
 | :---: | :---: | :---: |
 | ![Enforcer — Duet](Docs/Art/Gallery/ut99_duet.jpg) | ![Ripper — Loop](Docs/Art/Gallery/ut99_loop.jpg) | ![Bio-Rifle — Vault](Docs/Art/Gallery/ut99_vault.jpg) |
-| **4 · Pulse Gun (`Chorus`)** | **5 · Anti-Materiel Sniper (`Needle`)** | **6 · ASMD Shock Rifle (`Nexus`)** |
+| **4 · Pulse Gun (`Chorus`)** | **5 · Sniper Rifle (`Needle`)** | **6 · ASMD Shock Rifle (`Nexus`)** |
 | ![Pulse Gun — Chorus](Docs/Art/Gallery/ut99_chorus.jpg) | ![Sniper Rifle — Needle](Docs/Art/Gallery/ut99_needle.jpg) | ![ASMD Shock Rifle — Nexus](Docs/Art/Gallery/ut99_nexus.jpg) |
-| **7 · Industrial Flak Cannon (`Bloom`)** | **8 · Eightball Multi-Rocket (`Wisp`)** | **9 · Redeemer Warhead Launcher (`Crown`)** |
+| **7 · Flak Cannon (`Bloom`)** | **8 · Eightball Launcher (`Wisp`)** | **9 · Redeemer (`Crown`)** |
 | ![Flak Cannon — Bloom](Docs/Art/Gallery/ut99_bloom.jpg) | ![Eightball — Wisp](Docs/Art/Gallery/ut99_wisp.jpg) | ![Redeemer — Crown](Docs/Art/Gallery/ut99_crown.jpg) |
 
-### Modern Strike (`SaltRun` Mod) Arsenal — Counter-Strike Inspired (Live UE 5.9 · 2K PBR)
-
+#### Modern Strike (`SaltRun`) — Counter-Strike Inspired
 | 1 · Tactical Pistol (`Spark`) | 2 · Assault Rifle (`Wave`) | 3 · Heavy Sniper (`SaltPrism`) |
 | :---: | :---: | :---: |
 | ![Pistol — Spark](Docs/Art/Gallery/cs_spark.jpg) | ![Assault Rifle — Wave](Docs/Art/Gallery/cs_wave.jpg) | ![Sniper Rifle — SaltPrism](Docs/Art/Gallery/cs_saltprism.jpg) |
 | **5 · Submachine Gun (`Skip`)** | **6 · Marksman DMR (`Reach`)** | **7 · Tactical Shotgun (`Fold`)** |
 | ![SMG — Skip](Docs/Art/Gallery/cs_skip.jpg) | ![Marksman DMR — Reach](Docs/Art/Gallery/cs_reach.jpg) | ![Shotgun — Fold](Docs/Art/Gallery/cs_fold.jpg) |
-| **8 · Medic Carbine (`Chime`)** | **9 · M9 Bayonet Knife (`Knot`)** | **0 · Silenced Recall Pistol (`Veil`)** |
+| **8 · Medic Carbine (`Chime`)** | **9 · M9 Bayonet (`Knot`)** | **0 · Silenced Pistol (`Veil`)** |
 | ![Medic Carbine — Chime](Docs/Art/Gallery/cs_chime.jpg) | ![Knife — Knot](Docs/Art/Gallery/cs_knot.jpg) | ![Silenced Pistol — Veil](Docs/Art/Gallery/cs_veil.jpg) |
 
-### Squad Fortress (`Relay` Mod) Arsenal — Quake III Fortress Inspired (Live UE 5.9 · 2K PBR)
-
-| 1 · Courier Carbine (`Swift`) | 2 · Warden Autocannon (`Bastion`) | 3 · Medic Bio-Carbine (`Mender`) |
+#### Squad Fortress (`Relay`) — Q3F / TFC Inspired *(+ Pyro, Spy & Engineer)*
+| 1 · Courier (`Swift`) | 2 · Warden (`Bastion`) | 3 · Medic (`Mender`) |
 | :---: | :---: | :---: |
 | ![Courier — Swift](Docs/Art/Gallery/q3f_swift.jpg) | ![Warden — Bastion](Docs/Art/Gallery/q3f_bastion.jpg) | ![Medic — Mender](Docs/Art/Gallery/q3f_mender.jpg) |
-| **4 · Keeper Siege Launcher (`Anchor`)** | **5 · Recon Flechette PDW (`Kite`)** | **6 · Engineer Plasma-Arc (`Weaver`)** |
+| **4 · Keeper (`Anchor`)** | **5 · Recon (`Kite`)** | **6 · Engineer (`Weaver`)** |
 | ![Keeper — Anchor](Docs/Art/Gallery/q3f_anchor.jpg) | ![Recon — Kite](Docs/Art/Gallery/q3f_kite.jpg) | ![Engineer — Weaver](Docs/Art/Gallery/q3f_weaver.jpg) |
+
+</details>
 
 <details>
 <summary><strong>Studio Concept Art Gallery (36 High-Res Renders — Click to Expand)</strong></summary>
-
-#### Base Arena Concepts (Quake III Arena Inspired)
 
 | Carbine (`Pulse`) | Combat Shotgun (`Tide`) | Rotary Chaingun (`Nova`) |
 | :---: | :---: | :---: |
@@ -78,60 +111,96 @@ The [1.5.0 review notes](Docs/Release150.md) cover physical hit reactions, Damag
 | ![Flux Concept](Docs/Art/Gallery/concept_q3_flux.jpg) | ![Comet Concept](Docs/Art/Gallery/concept_q3_comet.jpg) | ![Vortex Concept](Docs/Art/Gallery/concept_q3_vortex.jpg) |
 | **Lightning Gun (`Arc`)** | **Railgun (`Prism`)** | **Plasma Cannon (`Eclipse`)** |
 | ![Arc Concept](Docs/Art/Gallery/concept_q3_arc.jpg) | ![Prism Concept](Docs/Art/Gallery/concept_q3_prism.jpg) | ![Eclipse Concept](Docs/Art/Gallery/concept_q3_eclipse.jpg) |
-
-#### Unreal Shooter (`Circuit` Mod) Concepts (Unreal Tournament 99 Inspired)
-
-| Enforcer (`Duet`) | Ripper (`Loop`) | Bio-Rifle (`Vault`) |
-| :---: | :---: | :---: |
+| **Enforcer (`Duet`)** | **Ripper (`Loop`)** | **Bio-Rifle (`Vault`)** |
 | ![Duet Concept](Docs/Art/Gallery/concept_ut99_duet.jpg) | ![Loop Concept](Docs/Art/Gallery/concept_ut99_loop.jpg) | ![Vault Concept](Docs/Art/Gallery/concept_ut99_vault.jpg) |
 | **Pulse Gun (`Chorus`)** | **Sniper Rifle (`Needle`)** | **ASMD Shock Rifle (`Nexus`)** |
 | ![Chorus Concept](Docs/Art/Gallery/concept_ut99_chorus.jpg) | ![Needle Concept](Docs/Art/Gallery/concept_ut99_needle.jpg) | ![Nexus Concept](Docs/Art/Gallery/concept_ut99_nexus.jpg) |
-| **Flak Cannon (`Bloom`)** | **Eightball Launcher (`Wisp`)** | **Redeemer (`Crown`)** |
+| **Flak Cannon (`Bloom`)** | **Eightball (`Wisp`)** | **Redeemer (`Crown`)** |
 | ![Bloom Concept](Docs/Art/Gallery/concept_ut99_bloom.jpg) | ![Wisp Concept](Docs/Art/Gallery/concept_ut99_wisp.jpg) | ![Crown Concept](Docs/Art/Gallery/concept_ut99_crown.jpg) |
-
-#### Modern Strike (`SaltRun` Mod) Concepts (Counter-Strike Inspired)
-
-| Tactical Pistol (`Spark`) | Assault Rifle (`Wave`) | Heavy Sniper (`SaltPrism`) |
-| :---: | :---: | :---: |
+| **Tactical Pistol (`Spark`)** | **Assault Rifle (`Wave`)** | **Heavy Sniper (`SaltPrism`)** |
 | ![Spark Concept](Docs/Art/Gallery/concept_cs_spark.jpg) | ![Wave Concept](Docs/Art/Gallery/concept_cs_wave.jpg) | ![SaltPrism Concept](Docs/Art/Gallery/concept_cs_saltprism.jpg) |
-| **Submachine Gun (`Skip`)** | **Marksman DMR (`Reach`)** | **Tactical Shotgun (`Fold`)** |
+| **SMG (`Skip`)** | **Marksman DMR (`Reach`)** | **Shotgun (`Fold`)** |
 | ![Skip Concept](Docs/Art/Gallery/concept_cs_skip.jpg) | ![Reach Concept](Docs/Art/Gallery/concept_cs_reach.jpg) | ![Fold Concept](Docs/Art/Gallery/concept_cs_fold.jpg) |
-| **Medic Carbine (`Chime`)** | **M9 Bayonet Knife (`Knot`)** | **Silenced Pistol (`Veil`)** |
+| **Medic Carbine (`Chime`)** | **Bayonet (`Knot`)** | **Silenced Pistol (`Veil`)** |
 | ![Chime Concept](Docs/Art/Gallery/concept_cs_chime.jpg) | ![Knot Concept](Docs/Art/Gallery/concept_cs_knot.jpg) | ![Veil Concept](Docs/Art/Gallery/concept_cs_veil.jpg) |
-
-#### Squad Fortress (`Relay` Mod) & Photoreal Gore Gib Concepts
-
-| Courier (`Swift`) | Warden (`Bastion`) | Medic (`Mender`) |
-| :---: | :---: | :---: |
+| **Courier (`Swift`)** | **Warden (`Bastion`)** | **Medic (`Mender`)** |
 | ![Swift Concept](Docs/Art/Gallery/concept_q3f_swift.jpg) | ![Bastion Concept](Docs/Art/Gallery/concept_q3f_bastion.jpg) | ![Mender Concept](Docs/Art/Gallery/concept_q3f_mender.jpg) |
 | **Keeper (`Anchor`)** | **Recon (`Kite`)** | **Engineer (`Weaver`)** |
 | ![Anchor Concept](Docs/Art/Gallery/concept_q3f_anchor.jpg) | ![Kite Concept](Docs/Art/Gallery/concept_q3f_kite.jpg) | ![Weaver Concept](Docs/Art/Gallery/concept_q3f_weaver.jpg) |
-| **Torn Muscle Gib (`SM_GibFlesh`)** | **Fractured Bone Gib (`SM_GibBone`)** | **Sheared Armor Gib (`SM_GibArmor`)** |
-| ![Flesh Gib Concept](Docs/Art/Gallery/concept_gore_flesh.jpg) | ![Bone Gib Concept](Docs/Art/Gallery/concept_gore_bone.jpg) | ![Armor Gib Concept](Docs/Art/Gallery/concept_gore_armor.jpg) |
 
 </details>
 
 ---
 
-On the build PC, open **ModArena Demo** for the latest editor playtest. Press **Enter** for a solo match. **G** opens gameplay switches and **J** opens Join server. Change your display name, team preference and Rook outfit in Settings → Player profile.
+## Gore, Dismemberment & The Damage Lab
 
-On the local **Play** screen, click **Asset browser** or press **F8**. Press **Ctrl+F** to search names and paths, filter by folder and type, then step through results with the arrow keys. Drag a model to orbit it, scroll to zoom, or select **Spin**. Use **Play** for audio and **Copy path** to identify an asset when reporting a problem. Press **Esc** to return. The browser lists the installed game's Unreal assets and loose announcer WAVs. Blueprint entries use labeled reference rigs. Packaged games can only list content included in that build.
+Remember *Soldier of Fortune* and *Quake III* gib showers? ModArena treats impact feedback and physical trauma as first-class base-game systems — available in every arena and inspectable frame-by-frame in the built-in **Damage Lab** (press **`F2`** anytime, **`T`** for 1/5th slow-mo, **`Z`** to zoom).
 
-**To play a mod**, press **M**, browse with **Left** and **Right**, then press **Enter** or click **Play now**. Try **Instagib** for one-hit railgun matches, [Modern Strike](Docs/SaltRun.md) for round-based combat, [Squad Fortress](Docs/Relay.md) for class-based CTF or [Unreal Shooter](Docs/Circuit.md) for nine weapons with alternate fire. To pick a map or host, choose **Customize match** instead. **Mods → Restore base game** clears the active mod.
+| Torn Muscle (`SM_GibFlesh`) | Fractured Bone (`SM_GibBone`) | Sheared Armor (`SM_GibArmor`) |
+| :---: | :---: | :---: |
+| ![Flesh Gib](Docs/Art/Gallery/concept_gore_flesh.jpg) | ![Bone Gib](Docs/Art/Gallery/concept_gore_bone.jpg) | ![Armor Gib](Docs/Art/Gallery/concept_gore_armor.jpg) |
 
-**ModArena** and the December 16 Windows ZIP run the older 1.0.6 release. On that menu, browse to the mod, press **Down → Enter** for **Use selected mod**, then press **Enter** again from setup to start. Use matching packaged clients for the Docker room.
+| Chaos Limb Dismemberment | Shockwave & Blast Physics | Destructible Glass & Timber Cover |
+| :---: | :---: | :---: |
+| ![Fragments](Docs/Lab/Lab_Fragments.png) | ![Shockwave](Docs/Lab/Lab_Shockwave.png) | ![Glass](Docs/Lab/Lab_Glass.png) |
 
-For a two-player room, open **ModArena Server** and follow the prompts. Press Enter at Connection to stay on this PC. For another PC on your private network choose LAN and supply the host and invited guest addresses. Choose Y at Customize for the clock, profile and gameplay switches. Keep the host window open. On the host, select **Join server → Join Docker server**. On the other PC extract the matching ZIP, start **Play Private.cmd**, then paste the host address and port in Join server. Both players choose **Ready up**. Close the server with Ctrl+C. Only loopback has been tested. This setup does not configure firewall rules.
+- **13 Severable Skeletal Branches:** Heads, upper/lower arms, hands, thighs, calves, and feet can be cleanly detached into live **Chaos rigid bodies** that tumble across the floor, bounce off walls, and can be shot again to kick them or shatter them into smaller PBR gib chunks.
+- **Weapon-Aware Fatality Rules (`EArenaFatalSource`):** Ordinary gunfire triggers physical ragdoll falls — while rockets, grenades, railguns, and **point-blank unbounced Flak Cannon blasts** (`>= 64` multi-shard trauma within `160 ms`) detonate opponents into muscle, bone, and sheared armor gibs with radial blood sprays and persistent floor/wall stains.
+- **4-Second Post-Death Interactive Aftermath:** For 4 seconds after a kill (even after the victim respawns), follow-up bullets and projectiles intersect the falling body's individual Chaos bones — jolting torsos, spinning limbs, and severing appendages on the fly without blocking live shots or granting duplicate frags.
+- **Sensible Living-Trauma Rules & 4 Presets:** Living hits can sever arms under heavy trauma without creating floating legless runners; legs detach on lethal blows and post-death impacts. Tune gore anytime from **`Off`** → **`Reduced`** → **`Default`** → **`Excessive`**. ([Gore Lab Guide](Docs/GoreLab.md) · [Impact Blood](Docs/ImpactBlood.md))
 
-For a listen game on this PC, choose **Host local room**. Other windows use **Join server → Join local room**. The host can apply new settings, set bot slots in Deathmatch, Team Deathmatch, Capture the Flag or Instagib, and reopen the room during play or at results. Guests can request a return with Escape. All humans have 15 seconds to agree. Docker rooms reopen automatically after 15 seconds. Both players must choose **Ready up** again. See [room controls and tests](Docs/PartyFlow.md).
+---
 
-[Windows package and second PC instructions](Docs/PlayerBuild.md) · [Internet & P2P hosting](Docs/NetworkingP2P.md) · [Docker verification](Docs/ShippingPair.md) · [Private issues](https://github.com/lommaj/ModArena/issues?q=label%3AModArena)
+## Procedural Hit Reactions, Ballistic Physics & Player Animation
 
-[Match feedback](Docs/MatchFeed.md) · [Timing and overtime](Docs/MatchDeadline.md)
+Every bullet you land in **any** mode is backed by a shared, deterministic procedural animation and Chaos physics stack — built to feel visceral at full match speed while keeping server hitboxes authoritative and lag-free ([Physical Reactions Spec](Docs/PhysicalReactions.md) · [v1.5.2 Physics Overhaul](Docs/Release152.md)):
 
-## Fresh Unreal checkout
+- **Snappy Living Hit Reactions (All 6 Modes):** Underdamped component-space joint springs (`1.95 Hz`, `Damping 0.56`) snap to peak in ~90 ms and recover visibly over ~360 ms across torso (`30°`), shoulders (`28°`), elbows (`32°`), hips (`20°`), shins (`30°`), and a dedicated **neck whip (`32°`)** on headshots. Running and airborne targets take full pelvis recoil travel (`15–22 cm`), and leg hits while sprinting trigger an unmistakable **stride stumble hitch** instead of robotic gliding.
+- **Quake III Knockback & Counter-Strike Tagging:**
+  - **Arena / Circuit / Relay:** Authoritative `g_combat.c`-style ballistic knockback on every contact (`Δv = dir × 5 u/s × min(dmg, 200)` scaled to `820 cm/s`) with a replicated `50–200 ms` friction pause (`PMF_TIME_KNOCKBACK`) so pushes carry cleanly across the floor and straight into fatal ragdolls.
+  - **Modern Strike:** Zero pushback — hits apply replicated **Counter-Strike tagging** (`30–65%` immediate speed cut recovering over `0.45 s`) so catching a runner out of cover actually stops them.
+- **Active Ragdoll Bracing (`ArenaFallControl`):** Dying bodies never just crumple into a crouch. Chaos ragdolls inherit exact last-frame bone velocities + lethal shot momentum, orient their spine along the impact heading, and use **Unreal Physics Control** parent-space drives so dying characters naturally **reach their hands toward nearby floors and walls to catch their fall** — while severing one limb releases only that branch's drives, keeping unaffected limbs bracing.
+- **Persistent Wounds & Locomotion Polish:** Surviving hits leave behind a 5–8 second limp (reading real boot height per stride), eased arm guard, and visible chest breathing, layered over 8-directional locomotion cross-fades, slope/stair ground IK, and directional acceleration lean.
+- **Two-Handed 1P & 3P Weapon Handling:** Dedicated unmirrored first-person left support hand (`SK_Glove_L`) across all 29 two-handed heavy weapons, calibrated 3P `Contacts()` for all 44 active weapon forms, mechanical barrel/bolt/breech recoil animations, and independent first-person camera stability.
 
-The default branch, `main`, contains the Unreal project. On Windows with Unreal Engine 5.9, the High Characters template, C++ build tools and PowerShell 7.4 or later installed, start in a short local path with room for build output.
+---
+
+## Self-Hosted Docker Server & Multiplayer
+
+Spin up a dedicated Linux server on **Unraid, a home lab, or any VPS** in under a minute — single UDP port, non-root container, zero external master-server dependency.
+
+```bash
+mkdir -p /mnt/user/appdata/modarena-server
+chown -R 19001:19001 /mnt/user/appdata/modarena-server
+curl -fL https://github.com/lommaj/ModArena/releases/latest/download/modarena-server-linux-amd64.tar.gz | docker load
+
+docker run -d \
+  --name modarena-server \
+  --restart unless-stopped \
+  -p 7777:7777/udp \
+  -v /mnt/user/appdata/modarena-server:/opt/modarena/ModArena/Saved \
+  -e MODE=DM \
+  -e ARENA=Orbital \
+  -e SWITCHES=16 \
+  -e BOT_SLOTS=4 \
+  -e GOAL=15 \
+  modarena-server:1.5.2
+```
+
+- **One Port, Zero Headaches:** Single `7777/udp` port, non-root `UID 19001`, built-in UDP socket `HEALTHCHECK`, and automatic `NETWORK_VERSION=61469031` matching the official Windows Shipping client.
+- **Play With Friends Anywhere:** Forward `7777/udp` on your router **or expose via Tailscale with zero port-forwarding** — friends simply open **Multiplayer → Type server address** (`host:7777`) and click **Join external server**.
+- **Unraid Ready Out of the Box:** Drop in [`Deploy/Unraid/docker-compose.yml`](Deploy/Unraid/docker-compose.yml) or [`Deploy/Unraid/modarena-server.xml`](Deploy/Unraid/modarena-server.xml) — see the full **[Unraid & Docker Hosting Guide](Docs/UnraidServer.md)**.
+- **Every Mode & Bot Backfill Configurable via Env Vars:** Switch `MODE` between `DM`, `TDM`, `CTF`, `INSTAGIB`, `FREEZE`, `INSTAFREEZE`, `INSTAFREEZECTF`, `SALTRUN`, `SURGE`, `RELAY`, or `CIRCUIT`. Set `BOT_SLOTS=1..4` so a single human can jump in and start shooting while friends connect, or `BOT_SLOTS=0` for pure humans-only PvP.
+- **Listen-Server & LAN Rooms Too:** Host directly from the Windows client (**Host local room**) with automatic LAN discovery, live host setting changes, and 15-second ready-up/rematch voting ([Party Flow](Docs/PartyFlow.md) · [P2P & Internet Hosting](Docs/NetworkingP2P.md)).
+- **Built-In Match Telemetry (`ENABLE_STATS=1`):** Streams structured JSONL events (`round.open`, `participant.spawn`, `participant.fall`, `objective.*`, `round.close`) to `/opt/modarena/ModArena/Saved/Stats/*.jsonl` — ready to mount read-only into Vector, Promtail, or a custom leaderboard dashboard.
+
+---
+
+## Contributing With AI Agents
+
+ModArena is built from the ground up to be **AI-agent-friendly**: clean modular C++, strict JSON mod schemas, documented specs, and headless/visual verification scripts so your agent (Claude Code, Codex, Antigravity/Gemini, Cursor, etc.) can **build, film, measure, and prove** every change instead of guessing.
+
+### 1. Fresh Checkout & Baseline Check (Windows + UE 5.9 + PowerShell 7.4+)
 
 ```powershell
 git clone https://github.com/lommaj/ModArena.git
@@ -140,99 +209,94 @@ Set-Location ModArena
 .\BuildLab.ps1 -Test
 ```
 
-If Unreal is installed elsewhere, pass `-EngineRoot` to both scripts. Git contains the original assets including Courier. The first check restores the Epic dependencies from the local engine install and verifies the [art inventory](Docs/Art/Inventory.md). Keep packaged games, derived data, local credentials, intermediates and review captures outside Git. See [Windows packaging](Docs/Packaging.md) for build output locations.
+*(Pass `-EngineRoot` if UE 5.9 isn't in `$HOME\Epic Games\UE_5.9`. Epic's mannequin template files stay gitignored and are restored locally from your engine install.)*
 
-## Choose an arena
+### 2. Pick a Track for Your AI Session
 
-Start Deathmatch or Team Deathmatch on **Pump House**, **Spillway** or **Foundry**. Capture the Flag uses **Sunlock** and **Cableworks**. Select Free practice to learn a route without bots. All layouts are built at runtime on Entry.
+| Track | Start Here | What Your Agent Can Build & Verify |
+| :--- | :--- | :--- |
+| **Data Mods (Zero C++)** | [`Mods/README.md`](Mods/README.md), [`Mods/*.schema.json`](Mods/manifest.schema.json), [`Docs/Mods/CreatorGuide.md`](Docs/Mods/CreatorGuide.md) | Draft JSON rule profiles, custom weapon packs, or custom maps; validate with `.\Tools\New-ModProfile.ps1` and `.\Tools\TestMods.ps1 -Runtime`. |
+| **Core Engine / Total Conversions** | [`Planning/BACKLOG.md`](Planning/BACKLOG.md), `.\Tools\Backlog.ps1`, [`Docs/Mods/Conversions.md`](Docs/Mods/Conversions.md) | New gameplay mechanics, weapons, HUD features, netcode, or full conversions under `Source/ModArena/Conversion/`. |
+| **3D Weapons & Art Pipeline** | [`Docs/Art/WeaponForge151.md`](Docs/Art/WeaponForge151.md), `Tools/ArmoryForge/` | 100% open-source Meshy + Blender multi-material PBR weapons, verified across 6,480 framing checks by `.\Tools\TestGearProjection.ps1` and `.\Tools\TestArtInventory.ps1`. |
 
-- [Pump House](Docs/Maps/PumpHouse.md) has a turbine aisle, covered service lanes, stairs and an upper loop.
-- [Spillway](Docs/Maps/Spillway.md) has a quarry ridge, channel, covered culvert and overhead crossing.
-- Foundry remains the original movement and combat reference.
+### 3. Make Your Agent Prove It With Real Captures & Automated Tests
 
-[First arena review and route times](Docs/ArenaReview.md) · [Environment sources and licenses](Docs/Art/SurfaceSources.md)
+Read [`AGENTS.md`](AGENTS.md) before starting a session. Don't accept "it compiles" — ModArena ships repeatable headless and rendered proofs for almost every subsystem:
 
-Use **1–9** to select a weapon, scroll to cycle or press **Q** for the previous weapon. The editor HUD labels the nine base slots **Carbine, Shotgun, Machine Gun, Gauntlet, Grenade Launcher, Rocket Launcher, Lightning Gun, Railgun** and **Plasma Cannon**. The older ZIP labels them Pulse, Tide, Nova, Flux, Comet, Vortex, Arc, Prism and Eclipse, in that order. The carbine is always available. Collect the others at shared pickups. Watch the HUD for ammo, armor and objectives. Hold **Tab** for standings.
+```powershell
+# Core combat, reactions, fall physics & network sync
+.\Tools\TestFirefight.ps1 -FallStudy -CheckOnly -PhoneDirectory D:\MA\Phone
+.\Tools\TestFirefight.ps1 -Aftermath -CheckOnly -PhoneDirectory D:\MA\Phone
+.\Tools\TestReactionNet.ps1
+.\Tools\TestWounds.ps1
 
+# Real-match dual-camera video reels (First-Person + Side Camera) across all 6 modes
+.\Tools\FilmReactions.ps1 -Seconds 30 -Tag my-branch -Modes ArenaDM,Circuit,Relay,Salt
+
+# Conversion, economy, weapon framing & inventory verification
+.\Tools\TestSaltShop.ps1
+.\Tools\TestSaltTransfers.ps1
+.\Tools\TestGear.ps1 -Circuit
+.\Tools\TestGearProjection.ps1
+.\Tools\TestLobby.ps1 -Case Units
+```
+
+### 4. Contribution Rules
+- **100% Redistributable Only:** MIT code, CC0 textures, and project-owned 3D assets only — never commit Fab/Unreal Marketplace assets, engine binaries, `Saved/`, `Intermediate/`, or bulky review captures to Git.
+- **Test Across Modes:** Base-game physics, animation, and networking changes apply to **every** conversion — verify against Arena, Circuit, Relay, and Modern Strike before opening a PR.
+- **Visual Proof for Visual Changes:** For weapons, animations, gore, or HUD work, attach compact MP4 evidence (use `.\Tools\ExportPhonePreview.ps1` or `.\Tools\FilmReactions.ps1`) and confirm clean shader compiles.
+
+---
+
+## Controls, Arenas & Reference
+
+### Arenas
+All arenas are built deterministically at runtime on `Entry`: **Orbital** (space arena), **Pump House** ([guide](Docs/Maps/PumpHouse.md)), **Spillway** ([guide](Docs/Maps/Spillway.md)), **Foundry** (movement & combat reference), **Sunlock** & **Cableworks** (Fortress/CTF), **Saltworks** (Modern Strike Defusal), and **Conduit** (Surge).
+
+<details>
+<summary><strong>Full Controls &amp; Damage Lab Keybindings (Click to Expand)</strong></summary>
+
+#### Combat & Menu Controls
 | Control | Action |
-| --- | --- |
-| Esc or F10 | Open or close the menu. Choose Play, Free run, Damage lab, settings or Quit. |
-| WASD and mouse | Move and look |
-| Hold Space | Chain jumps. Turn into a strafe to accelerate in the air |
-| Left mouse | Primary fire |
-| Right mouse | Hold to zoom in stock modes. Toggle aim in Modern Strike. Use alternate fire in Unreal Shooter or a class action in Squad Fortress. |
-| V | Heal or recall with the corresponding Modern Strike kit. |
+| :--- | :--- |
+| `Esc` or `F10` | Open/close menu (`Play`, `Mods`, `Damage Lab`, `Settings`, `Quit`) |
+| `WASD` + Mouse | Move & look |
+| Hold `Space` | Chain jumps; turn into strafe to air-accelerate |
+| `Left Click` | Primary fire |
+| `Right Click` | Zoom (Base Arena), Toggle ADS (Modern Strike), Alt-fire (Unreal Shooter), Class action (Squad Fortress) |
+| `1–9`, `0`, `-`, `=` / Wheel / `Q` | Select weapon slots / cycle / previous weapon (or offhand grapple when switch `16` is active) |
+| `B` / `V` | Open Buy Menu / Heal or Recall kit (Modern Strike) |
+| `Tab` | Scoreboard & standings |
+| `M` / `G` / `J` | Mods menu / Gameplay switches / Join server |
+| `F2` / `F1` | Open Damage Lab / return to match |
+| `F3` / `F4` / `F5` | Swap Standard & Orbit rules / cycle maps / toggle Free Run |
+| `F6` / `F7` / `F8` | Field vs. Clear camera / hide HUD / Asset Browser (Play screen) or View Debug (in-match) |
+| `[` `]` / `-` `=` / `I` / `Backspace` | Horizontal FOV / mouse sensitivity / invert Y / reset view |
+| `R` | Restart round |
 
-| F3 | Swap Standard and Orbit rules on the current map |
-| F4 | Cycle maps |
-| F5 | Toggle free run |
-| F6 | Switch between Field and Clear camera treatments |
-| F7 | Hide or restore the full HUD for clean views |
-| F8 | Open the asset browser on the local Play screen. During a match, show view controls and current values. |
-| [ and ] | Change horizontal field of view |
-| - and = | Change mouse sensitivity |
-| I | Invert vertical mouse input |
-| Backspace | Reset look settings and use the active profile's FOV |
-| R | Restart the round |
-| F2 | Open the damage lab |
-| F1 in the lab | Return to your previous map and rules |
-| Enter at solo results | Play again |
-
-[Controls, bot tracking and Freeze Tag team scoring](Docs/AimingAndFreeze.md)
-
-Field adds fine grain, a vignette, subtle color fringing and a cooler grade. Clear uses the original treatment. Both keep the same aiming axis and disable motion blur. Camera preferences persist locally. Hiding the HUD lasts until you toggle it again or restart the map.
-
-### Practice and display options
-
-Open **Escape → Practice bots** to change between Normal and Hard during a solo round. The choice lasts through map changes and lab visits. F5 starts Free Run without bots. Select **Reticle → Contrast** for a yellow center on bright backgrounds. A miss appears near the reticle, a frag near the score and health changes above your vitals.
-
-**Settings → Render scale** cycles between Auto, TSR 50% and Native 100% on supported Windows clients. Auto leaves the decision to Unreal. At 3840 × 2160, TSR 50% renders the scene at 1920 × 1080 and keeps the HUD at 3840 × 2160. Native 100% renders both at the output resolution. The choice persists across sessions and leaves frame timing uncapped. [View the measured performance](Docs/Performance.md).
-
-On a compatible Windows client, select **Escape → NVIDIA Reflex → On**. The preference is saved and normal rendering stays uncapped. [NVIDIA settings and measurements](Docs/NVIDIA.md) cover supported hardware, fallback behavior and the planned 1080p to 4K DLSS test. This build does not include DLSS.
-
-## Build and verify
-
-From PowerShell at the project root, run `.\BuildLab.ps1 -Test` to compile the editor target and check the damage lab. Then run `.\Tools\TestArena.ps1` for both rule sets across all three maps. Run `.\Tools\TestRoutes.ps1` for fixed-step course tests or add `-Photos` to capture the new environments. For [movement measurements](Docs/ArenaReview.md), use `-Map Foundry -Render -Rates 60,120` to test actual offscreen frame caps or `-Map Foundry -Rates 60,120,240,360,600,1000` to simulate fast updates without rendering. Only the test processes use those limits. Run `.\Tools\InstallLobbyShortcut.ps1` to recreate the Windows desktop shortcut. Add `-Render` to `TestArena.ps1` to request screenshots and check Nanite data. Build with the editor closed. See [modding and hosting](Mods/README.md) for architecture and limitations.
-
-Tools/Foundry.py and Tools/Environment.py build the shared assets. The latter imports the CC0 maps in Tools/SurfaceSources into Content/Environment/Common. The generated panel and alloy material are tracked under Content/Foundry. The project targets DirectX 12 and shader model 6 with Lumen and virtual shadow maps. Nanite is enabled on the architectural panel mesh. Characters use ordinary skeletal animation.
-
-## Damage lab
-
-Press **F2** in the demo and **F1** to return. See the [lab controls and rendered previews](Docs/GoreLab.md). You can also run PlayLab.cmd on this machine, or open ModArena.uproject and press Play. The room appears at runtime in the engine Entry map. The editor viewport before Play is empty. First launch can take several minutes to compile shaders.
-
+#### Damage Lab (`F2`) Controls
 | Input | Result |
-| --- | --- |
-| Left click | Local hit mark and spray on the model |
-| Right click | Remove a head or limb branch, or mark the torso |
-| Left / right click a loose part | Kick it or break it down into gibs |
-| Left / right click glass | Left click to crack, click again for a hole, right click for full release |
-| C | Reset with or without three movable cargo cases. Click a case to push it. |
-| H | Toggle the timber cover. Click a board to chip it and right-click to break it. |
-| J / M | Toggle the Relay armor and cycle motion clips. |
-| G | Break the pane and watch glass contacts and HP |
-| V | Reset and move the pane to compare hits and misses |
-| T / Z | Toggle one-fifth speed or toggle zoom at the cursor |
-| 1 / 2 / 3 | Select small, medium or large waves |
-| B | Trigger the selected wave. Left Shift + B places the center at the cursor |
-| R | Reset the mannequin, health, glass and effects |
-| Tab | Swap Manny and Quinn and reset |
+| :--- | :--- |
+| `Left Click` / `Right Click` | Local hit mark & spray / sever head or limb branch |
+| Click loose limb | Kick it (`Left`) or shatter into gibs (`Right`) |
+| Click glass | Crack (`Left`), punch hole (`Left` again), full shatter (`Right`) |
+| `C` / `H` / `G` / `V` | Toggle movable cargo cases / destructible timber cover / break glass / move glass |
+| `J` / `M` / `Tab` | Toggle Relay armor / cycle animation clips / swap Manny & Quinn |
+| `T` / `Z` | Toggle 1/5th slow-motion / toggle cursor zoom |
+| `1` `2` `3` + `B` (`Shift+B`) | Select shockwave size + trigger blast (at cursor with `Shift`) |
+| `R` | Reset mannequin, health, glass, and effects |
 
-The lab accepts up to 32 ordinary mannequin hits per reset. Another blast is available after the pulse fades, within the lab effect budget. A lost head, thigh or calf initiates ragdoll. The torso stays intact. Joint selection walks up the skeleton from the collision bone. There are thirteen supported branches, including hands and feet. Individual clickable areas depend on the physics asset.
+#### Display & Performance Options
+- **Render Scale (`Settings → Render scale`):** `Auto`, `TSR 50%` (1080p scene + native 4K HUD), or `Native 100%` with uncapped frame pacing ([Performance Data](Docs/Performance.md)).
+- **NVIDIA Reflex (`Esc → NVIDIA Reflex → On`):** Low-latency mode on supported Windows GPUs ([NVIDIA Notes](Docs/NVIDIA.md)).
 
-### Engine location and lab checks
+</details>
 
-Use PowerShell from the project folder with the editor closed. Run `.\BuildLab.ps1 -Test`. Pass -EngineRoot for another UE 5.9 installation. Set UE_ROOT for PlayLab.cmd if the engine lives outside the default location. The script restores the ignored Content/Characters directory from the installed UE 5.9 High Characters template on a fresh checkout. Keep third-party or custom characters in separate folders. The engine template assets remain subject to Epic's terms.
-
-The -LabTest game option tests impacts, branch removal, loose parts, shard damage, blasts and cleanup on both mannequins. Run `.\Tools\TestLabPhotos.ps1` for a rendered single-model pass. -LabShots additionally requests screenshots during a rendered test. The headless test cannot assess materials or deformation.
-
-## Prototype boundaries
-
-The damage lab remains local. The two armored template characters use the UE mannequin skeleton. Detached pieces use a frozen pose with unrelated bones collapsed to the joint. Chaos simulates loose pieces in the lab and arenas. Relay adds mechanical sleeves and coupling faces to the template skeleton. Triangles can stretch near cuts, and the collision capsules only approximate the visible pose. The character uses Chaos ragdoll physics. Wound caps, droplets and stains use tinted geometry. There are no authored anatomical interiors or texture masks. The lab demonstrates impacts separately from arena scoring. Loopback testing covers independent clients, scoring, respawns and reconnects. The installed editor distribution cannot produce the dedicated server binary. Glass in the lab uses Chaos rigid bodies with generated convex hulls.
+---
 
 ## License
 
-ModArena's source code, tooling, mod definitions, documentation, and original project assets are released under the [MIT License](LICENSE).
+ModArena's source code, tooling, mod definitions, documentation, and original project assets are released under the **[MIT License](LICENSE)**.
 
-- Environment surface textures sourced from Poly Haven ([Docs/Art/SurfaceSources.md](Docs/Art/SurfaceSources.md)) are dedicated under [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/).
-- Unreal Engine runtime components and template assets (such as the gitignored `Content/Characters` mannequin templates restored from a local UE 5.9 installation) remain subject to the Epic Games Unreal Engine EULA.
-
+- Environment surface textures sourced from Poly Haven ([`Docs/Art/SurfaceSources.md`](Docs/Art/SurfaceSources.md)) are dedicated under [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/).
+- Unreal Engine runtime components and gitignored engine template assets (`Content/Characters` restored from a local UE 5.9 install) remain subject to the Epic Games Unreal Engine EULA.
