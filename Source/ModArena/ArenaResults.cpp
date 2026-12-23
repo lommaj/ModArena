@@ -1,5 +1,6 @@
 #include "ArenaMode.h"
 #include "UI/ArenaUIStyle.h"
+#include "UI/ArenaBuildLabel.h"
 #include "ArenaLiveLayout.h"
 #include "Engine/Canvas.h"
 #include "Engine/Engine.h"
@@ -173,10 +174,15 @@ bool AArenaRunner::ResultsInput(APlayerController* PC,const AArenaState* State)
     const bool Opening=!bResultsFocus;
     if(Opening){
         bResultsFocus=true;
+        bFrontFocus=false;
         StopJumping();
         JumpQueue=0;
-        PC->bShowMouseCursor=true;
-        PC->SetInputMode(FInputModeGameAndUI().SetHideCursorDuringCapture(false));
+        if(auto* ArenaPC=Cast<AArenaPlayerController>(PC)){
+            ArenaPC->ApplyUiInputMode(true);
+        }else{
+            PC->bShowMouseCursor=true;
+            PC->SetInputMode(FInputModeGameAndUI().SetHideCursorDuringCapture(false));
+        }
     }
     int32 W,H;
     PC->GetViewportSize(W,H);
@@ -243,7 +249,8 @@ void AArenaHUD::DrawResults(AArenaRunner* Hero,const AArenaState* State,bool bLi
     Box(130,55,1180,4,Accent);
     for(int32 I=0;I<3;++I) Box(Left+I*9,89-I*4,5,10+I*4,Mint);
     Text(TEXT("MODARENA"),204,90,21,155,White);
-    Text(ModeName(State)+TEXT("     /     ")+Place,1110,90,19,685,Grey,1);
+    if(bShowHUD && !Hero->bCleanView) Text(ArenaBuildLabel::Full(),370,90,23,272,Mint);
+    Text(ModeName(State)+TEXT("     /     ")+Place,1110,90,19,450,Grey,1);
     Box(1134,79,1,22,Rule);
     Text(FString::Printf(TEXT("%02d:%02d"),Time/60,Time%60),1272,90,24,115,White,1);
     Box(Left,120,Width,1,Rule);

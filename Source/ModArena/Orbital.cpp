@@ -1,4 +1,5 @@
 #include "ArenaMode.h"
+#include "ArenaLighting.h"
 #include "Components/DirectionalLightComponent.h"
 #include "Components/PointLightComponent.h"
 #include "Components/SkyLightComponent.h"
@@ -38,6 +39,7 @@ void AArenaState::BuildOrbital()
         Sun->SetWorldRotation(FRotator(-38.f, 42.f, 0.f));
         Sun->SetLightColor(FLinearColor(.78f, .88f, 1.f));
         Sun->SetIntensity(3.6f);
+        ArenaLighting::GroundContacts(*Sun);
         Sun->RegisterComponent();
 
         auto* Sky = NewObject<USkyLightComponent>(this);

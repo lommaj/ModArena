@@ -51,6 +51,7 @@ struct FArenaGripBoneCache
     TArray<FTransform> FullRefLocal;
     TArray<int32> FullParentIdx;
     int32 RootBoneIdx = INDEX_NONE;
+    FName RootBoneName = TEXT("WristRig_R");
     int32 SkeletonIndices[BoneCount] = {};
     FTransform RefCS[BoneCount];
     bool bValid[BoneCount] = {};
@@ -95,4 +96,9 @@ namespace ArenaGripPose
     // Compute and apply non-accumulating component-space poses to WristRig_R and all 17
     // articulated bones (cuff, hand, index/middle/ring/pinky/thumb) on SK_Glove_R.
     bool ApplyFirstPersonPose(UPoseableMeshComponent* Glove, const FArenaGripBoneCache& Cache, const FArenaGripInputs& Inputs);
+
+    // Dedicated anatomical support-hand forend cradle / palm-cup pose (no extended trigger finger)
+    // used on the left/off-hand glove when holding rifles, SMGs, shotguns, and launchers.
+    bool ApplyFirstPersonSupportPose(UPoseableMeshComponent* Glove, const FArenaGripBoneCache& Cache,
+        ArenaCatalog::EForm Form, float Pressure = 0.f, bool bLeftHand = false);
 }

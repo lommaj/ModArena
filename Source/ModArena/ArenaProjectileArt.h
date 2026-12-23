@@ -21,7 +21,8 @@ namespace ArenaProjectileArt
         FlakShell,
         ShockCore,
         RedeemerNuke,
-        Nail
+        Nail,
+        TranslocatorDisc
     };
 
     MODARENA_API EArchetype Classify(uint8 Kind, bool bCircuit, bool bAlt = false, bool bShard = false, bool bRelay = false);

@@ -48,15 +48,15 @@ if($ReviewRun){
 $text=Get-Content -LiteralPath $log -Raw
 if($text -match 'LogTemp: Error:|LogAutomationController: Error:|Fatal error:|Ensure condition failed|Result=\{Fail|MAPFALLBACK|AEGIS mesh unavailable' -or
    $text -notmatch 'Result=\{Success\}.*ModArena\.Gear\.CollectorRecovery' -or
-   !$text.Contains('COLLECTOR_CHECK passed views=37 hands=37 pickups=16 drops=8 faults=2 recovery=2')){
+   !$text.Contains('COLLECTOR_CHECK passed views=43 hands=43 pickups=19 drops=8 faults=2 recovery=2')){
     throw "Missing or failed collector recovery test in $log"
 }
 # The two instant modes intentionally share one railgun.
 $expected=foreach($group in @(
     'arena pulse=Pulse fan=Tide burst=Nova orbit=Flux bounce=Comet splash=Vortex channel=Arc focus=Prism field=Eclipse',
-    'circuit duet=Duet loop=Loop vault=Vault chorus=Chorus needle=Needle nexus=Nexus bloom=Bloom wisp=Wisp crown=Crown',
+    'circuit duet=Duet loop=Loop vault=Vault chorus=Chorus needle=Needle nexus=Nexus bloom=Bloom wisp=Wisp crown=Crown impacthammer=ImpactHammer minigun=Minigun translocator=Translocator',
     'beam lance=Lance','freeze rime=Rime','instafreeze glacier=Lance','surge surge=Surge',
-    'relay swift=Swift bastion=Bastion mender=Mender anchor=Anchor kite=Kite weaver=Weaver',
+    'relay swift=Swift bastion=Bastion mender=Mender anchor=Anchor kite=Kite weaver=Weaver flamethrower=Flamethrower tranquilizer=Tranquilizer railpistol=RailPistol',
     'salt spark=Spark wave=Wave saltprism=SaltPrism skip=Skip reach=Reach fold=Fold chime=Chime knot=Knot veil=Veil'
 )){
     $pack,$items=$group.Split(' ')
@@ -66,7 +66,7 @@ $expected=foreach($group in @(
     }
 }
 $rows=[regex]::Matches($text,'LogTemp: Display: COLLECTOR_CHECK row ([^\r\n]+)')
-if($rows.Count -ne 37 -or (($rows|ForEach-Object {$_.Groups[1].Value.TrimEnd()}) -join '|') -cne ($expected -join '|')){
+if($rows.Count -ne 43 -or (($rows|ForEach-Object {$_.Groups[1].Value.TrimEnd()}) -join '|') -cne ($expected -join '|')){
     throw "Wrong model or incomplete healthy roster in $log"
 }
 # Expected automation warnings may be demoted to Verbose. Only the deliberately
@@ -81,7 +81,7 @@ foreach($context in 'camera','hand','pickup','drop'){
     }
 }
 if(!$ReviewRun){
-    [ordered]@{sha256=$hash;verifiedRows=$expected;warnings=$messages;views=37;hands=37;pickups=16;drops=8;recoveries=2}|
+    [ordered]@{sha256=$hash;verifiedRows=$expected;warnings=$messages;views=43;hands=43;pickups=19;drops=8;recoveries=2}|
         ConvertTo-Json -Depth 4|Set-Content -LiteralPath "$out\report.json"
 }
-"PASS 37 camera and hand models, 16 pickups, 8 Salt drops. Both faults recovered, with one warning per affected context. $log"
+"PASS 43 camera and hand models, 19 pickups, 8 Salt drops. Both faults recovered, with one warning per affected context. $log"

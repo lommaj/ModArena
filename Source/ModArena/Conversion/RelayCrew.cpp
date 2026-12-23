@@ -150,12 +150,24 @@ bool ARelayMode::CheckCrew(ARelayRunner* A,ARelayRunner* B)
     if(Plan(true)!=B) return Fail(TEXT("partial shield"));
     A->ServerSupport();
     if(B->Barrier!=25 || B->BarrierUntil!=Now+5 || A->SupportReady()) return Fail(TEXT("top up"));
-    constexpr int32 Damage[]={18,85,22,95,62,16};
-    constexpr int32 Milliseconds[]={95,680,115,780,480,75};
+    constexpr int32 Damage[]={18,85,22,95,62,16,14,26,32};
+    constexpr int32 Milliseconds[]={95,680,115,780,480,75,85,340,290};
     for(uint8 RoleId=0;RoleId<Relay::Count;++RoleId){
         if(!Equip(RoleId) || !FMath::IsNearlyEqual(UArenaGear::Delay(A,false),Milliseconds[RoleId]*.001f) ||
            !Fire(false) || B->Health!=100-Damage[RoleId]) return Fail(TEXT("class primary impact or cadence"));
     }
+    // Verify secondary weapon slot switching on Pyro, Spy, Engineer.
+    if(!Equip(Relay::Pyro)) return Fail(TEXT("pyro equip"));
+    A->ServerSelectWeaponSlot(1);
+    if(A->RelayWeaponSlot!=1 || ArenaCatalog::Kit(A)!=Relay::Count+0) return Fail(TEXT("pyro incendiary slot"));
+    if(!Equip(Relay::Spy)) return Fail(TEXT("spy equip"));
+    A->ServerSelectWeaponSlot(1);
+    if(A->RelayWeaponSlot!=1 || ArenaCatalog::Kit(A)!=Relay::Count+2) return Fail(TEXT("spy knife slot"));
+    if(!Equip(Relay::Engineer)) return Fail(TEXT("engineer equip"));
+    A->ServerSelectWeaponSlot(1);
+    if(A->RelayWeaponSlot!=1 || ArenaCatalog::Kit(A)!=Relay::Count+1) return Fail(TEXT("engineer wrench slot"));
+    A->ServerSelectWeaponSlot(0);
+    if(A->RelayWeaponSlot!=0) return Fail(TEXT("engineer primary restore"));
     B->Scorecard()->Team=1-Side;
     ResetRunner(A); ResetRunner(B);
     UE_LOG(LogTemp,Display,TEXT("RELAY weapons verified primary=18,85,22,95,62,16 siphon=8 strip=10 friendly=0 charge=480"));

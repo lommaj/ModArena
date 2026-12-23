@@ -1,4 +1,5 @@
 #include "ArenaMode.h"
+#include "ArenaLighting.h"
 #include "Components/DirectionalLightComponent.h"
 #include "Components/ExponentialHeightFogComponent.h"
 #include "Components/InstancedStaticMeshComponent.h"
@@ -45,6 +46,7 @@ void AArenaState::BuildSpillway()
         Sun->SetLightSourceAngle(1.2f);
         Sun->SetLightColor({1.f,.91f,.78f});
         Sun->SetIntensity(6.65f);
+        ArenaLighting::GroundContacts(*Sun);
         Sun->RegisterComponent();
 
         auto* Ambient=NewObject<USkyLightComponent>(this);

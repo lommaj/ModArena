@@ -55,23 +55,55 @@ bool ARelayMode::PlayConversionAction(AArenaRunner* Player,bool Alternate,FVecto
     auto* RelayPlayer=Cast<ARelayRunner>(Player);
     if(!RelayPlayer) return false;
     const uint8 RoleId=RelayPlayer->RelayRole;
+    const uint8 SubSlot=RelayPlayer->HasSecondaryWeapon()?(RelayPlayer->RelayWeaponSlot&1):0;
     if(RoleId<=Relay::Anchor) return LaunchRelayProjectile(Player,RoleId,Alternate,Start,Aim);
-    if(RoleId!=Relay::Kite && RoleId!=Relay::Weaver) return false;
+    if(RoleId==Relay::Pyro && SubSlot==1) return LaunchRelayProjectile(Player,Relay::Pyro,Alternate,Start,Aim);
+    if(RoleId!=Relay::Kite && RoleId!=Relay::Weaver && RoleId!=Relay::Pyro && RoleId!=Relay::Spy && RoleId!=Relay::Engineer) return false;
+    const int32 ActiveKit=ArenaCatalog::Kit(Player);
     if(auto* Pool=Match->FindComponentByClass<UArenaGearPool>(); Pool && Player->Scorecard())
-        Pool->PresentAction(Start,Player->Scorecard()->GetPlayerId(),RoleId,Alternate);
+        Pool->PresentAction(Start,Player->Scorecard()->GetPlayerId(),uint8(ActiveKit),Alternate);
     if(RoleId==Relay::Weaver && !Alternate){
         Aim=Relay::RotaryAim(Aim,RelayPlayer->RotaryStep);
         RelayPlayer->RotaryStep=RelayPlayer->RotaryStep%8+1;
     }
-    const auto& Row=ArenaCatalog::View(Match,0,RoleId);
+    const auto& Row=ArenaCatalog::View(Match,0,ArenaCatalog::Kit(Player));
     FHitResult Hit;
-    if(TraceArenaPulse(Start,Start+Aim*Row.BotRange,Player,Hit)) BreakWindow();
+    bool bBrokeGlass=false;
+    {
+        FArenaLagComp::FScope RewindScope(LagComp.Get(),Match->GetServerWorldTimeSeconds(),Player,Players);
+        bBrokeGlass=TraceArenaPulse(Start,Start+Aim*Row.BotRange,Player,Hit);
+    }
+    if(bBrokeGlass) BreakWindow();
+    if(RoleId==Relay::Engineer && SubSlot==1){
+        // Wrench: repairs friendly Barrier (+15 up to 25) or hits enemy for melee damage.
+        if(auto* Ally=Cast<ARelayRunner>(Hit.GetActor()); Ally && Ally!=RelayPlayer && Ally->Scorecard() &&
+           RelayPlayer->Scorecard() && Ally->Scorecard()->Team==RelayPlayer->Scorecard()->Team && Ally->Health>0){
+            Ally->Barrier=uint8(FMath::Min(25,int32(Ally->Barrier)+15));
+            Ally->BarrierUntil=FMath::Max(Ally->BarrierUntil,Match->Elapsed+6.f);
+            Ally->ForceNetUpdate();
+            return true;
+        }
+    }
+    if(RoleId==Relay::Pyro && SubSlot==0 && Alternate){
+        // Airblast pushback on nearby enemies.
+        if(auto* Enemy=Cast<ARelayRunner>(Hit.GetActor()); Enemy && Enemy!=RelayPlayer && Enemy->Scorecard() &&
+           RelayPlayer->Scorecard() && Enemy->Scorecard()->Team!=RelayPlayer->Scorecard()->Team && Enemy->Health>0){
+            Enemy->LaunchCharacter(Aim*620.+FVector(0,0,220.),false,true);
+        }
+    }
+    bool bBackstab=false;
+    if(RoleId==Relay::Spy && SubSlot==1){
+        if(auto* Enemy=Cast<ARelayRunner>(Hit.GetActor()); Enemy && Enemy!=RelayPlayer){
+            bBackstab=FVector::DotProduct(Aim.GetSafeNormal2D(),Enemy->GetActorForwardVector().GetSafeNormal2D())>0.35;
+        }
+    }
     const bool Head=RoleId==Relay::Kite && !Alternate && FArenaLagComp::IsHeadHit(Hit);
-    // Alternate hits take the ordinary class counter path in ResolveCore.
-    // ResolveCore uses a 40 m fallback for open sky. Match the trace endpoint
-    // on a miss as well, including the rotary cannon's spread direction.
+    const int32 BaseDmg=(RoleId==Relay::Spy && SubSlot==1 && bBackstab)?115:(Alternate?Row.Secondary:Head?Relay::KiteHeadDamage:Row.Primary);
+    // Alternate hits take the ordinary class counter path in ResolveCore for base 6 roles.
+    const bool UseCounter=Alternate && RoleId<=Relay::Weaver;
     const FVector DisplayAim=Hit.bBlockingHit?Aim:Aim*(Row.BotRange/4000.);
-    ResolveCore(Player,Alternate,Start,DisplayAim,Hit,Alternate?0:Head?Relay::KiteHeadDamage:Row.Primary);
+    ResolveCore(Player,Alternate,Start,DisplayAim,Hit,UseCounter?0:BaseDmg,
+        true,uint8(ActiveKit),false,true,true,(RoleId==Relay::Kite || (RoleId==Relay::Engineer && SubSlot==0))?EArenaFatalSource::Precision:EArenaFatalSource::Ordinary);
     return true;
 }
 
@@ -142,6 +174,7 @@ void ARelayRunner::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLife
 {
     Super::GetLifetimeReplicatedProps(OutLifetimeProps);
     DOREPLIFETIME(ARelayRunner,RelayRole);
+    DOREPLIFETIME(ARelayRunner,RelayWeaponSlot);
     DOREPLIFETIME(ARelayRunner,HasteUntil);
     DOREPLIFETIME(ARelayRunner,BarrierUntil);
     DOREPLIFETIME(ARelayRunner,Barrier);
@@ -164,6 +197,7 @@ void ARelayRunner::SelectRole_Implementation(uint8 Choice)
             if(FVector::DistSquared(GetActorLocation(),Start)>180.*180.) continue;
             Mode->ResetModeEffects(this,false);
             RelayRole=Choice;
+            RelayWeaponSlot=0;
             Mode->Record(TEXT("relay.role"),this,RelayRole);
             ForceNetUpdate();
             return;
@@ -173,6 +207,14 @@ void ARelayRunner::SelectRole_Implementation(uint8 Choice)
         const bool Carrying=Mode->Match->Flags[1-Side].Carrier==Scorecard()->GetPlayerId();
         RoleDenied(Carrying?Relay::CarryingFlag:Health!=100?Relay::NeedFullHealth:Relay::ReturnToSpawn);
     }
+}
+
+void ARelayRunner::ServerSelectWeaponSlot_Implementation(uint8 WeaponSlot)
+{
+    const uint8 Next=HasSecondaryWeapon()?(WeaponSlot&1):0;
+    if(RelayWeaponSlot==Next) return;
+    RelayWeaponSlot=Next;
+    ForceNetUpdate();
 }
 
 void ARelayRunner::Tick(float Dt)
@@ -216,6 +258,10 @@ void ARelayRunner::Tick(float Dt)
     if(!PC || !PC->IsLocalController() || bMenu || !State || State->bLobbyOpen || State->Winner>=0 ||
        bFrontTravel || Health<=0 || PC->IsInputKeyDown(Bindings.Key(EKeys::Tab))) return;
     if(PC->WasInputKeyJustPressed(Bindings.Key(EKeys::E)) && SupportReady()) ServerSupport();
+    if(HasSecondaryWeapon() && (PC->WasInputKeyJustPressed(Bindings.Key(EKeys::Q)) ||
+       PC->WasInputKeyJustPressed(EKeys::MouseScrollUp) || PC->WasInputKeyJustPressed(EKeys::MouseScrollDown))){
+        ServerSelectWeaponSlot(1-RelayWeaponSlot);
+    }
     for(uint8 I=0;I<Relay::Count;++I)
         if(PC->WasInputKeyJustPressed(Bindings.Key(RelayMenu::Key(I)))){SelectRole(I);break;}
 }
@@ -343,9 +389,12 @@ bool FRelayWeaponsTest::RunTest(const FString&)
 {
     const auto Items=ArenaCatalog::Rows(TEXT("relay"));
     if(!TestEqual(TEXT("class count"),Items.Num(),int32(Relay::Count))) return false;
-    constexpr int32 Primary[]={18,85,22,95,62,16};
-    constexpr int32 Delay[]={95,680,115,780,480,75};
-    constexpr int32 Splash[]={0,80,0,85,0,0};
+    constexpr int32 Primary[]={18,85,22,95,62,16,14,26,32};
+    constexpr int32 Delay[]={95,680,115,780,480,75,85,340,290};
+    constexpr int32 Splash[]={0,80,0,85,0,0,65,0,0};
+    static_assert(UE_ARRAY_COUNT(Primary)==Relay::Count);
+    static_assert(UE_ARRAY_COUNT(Delay)==Relay::Count);
+    static_assert(UE_ARRAY_COUNT(Splash)==Relay::Count);
     for(uint8 Role=0;Role<Relay::Count;++Role){
         const auto& Item=Items[Role];
         TestEqual(FString::Printf(TEXT("%s primary"),Item.Label),int32(Item.Primary),Primary[Role]);
@@ -408,9 +457,9 @@ bool FArenaFortressRoutesAndClassesTest::RunTest(const FString&)
     TestTrue(TEXT("Cableworks Blue capture gallery elevated above ground flag"),
         Cableworks.Captures[1].Z - Cableworks.Flags[1].Z >= 200.f);
 
-    // 3. FORT-8: Verify all 6 Relay fortress classes have distinct combat damage, cadence, and pace.
+    // 3. FORT-8: Verify all 9 Relay fortress classes have distinct combat damage, cadence, and pace.
     const auto RelayItems = ArenaCatalog::Rows(TEXT("relay"));
-    TestEqual(TEXT("Relay catalog has all 6 distinct fortress classes"), RelayItems.Num(), 6);
+    TestEqual(TEXT("Relay catalog has all 9 distinct fortress classes"), RelayItems.Num(), int32(Relay::Count));
     TSet<int32> SeenPrimaries, SeenIntervals;
     for (int32 Role = 0; Role < RelayItems.Num(); ++Role)
     {
@@ -420,8 +469,8 @@ bool FArenaFortressRoutesAndClassesTest::RunTest(const FString&)
         SeenPrimaries.Add(Item.Primary);
         SeenIntervals.Add(Item.DelayMS);
     }
-    TestEqual(TEXT("All 6 Relay classes have distinct primary damage values"), SeenPrimaries.Num(), 6);
-    TestEqual(TEXT("All 6 Relay classes have distinct firing intervals"), SeenIntervals.Num(), 6);
+    TestEqual(TEXT("All 9 Relay classes have distinct primary damage values"), SeenPrimaries.Num(), int32(Relay::Count));
+    TestEqual(TEXT("All 9 Relay classes have distinct firing intervals"), SeenIntervals.Num(), int32(Relay::Count));
 
     // Distinct class movement scales (Kite fastest, Anchor heaviest).
     ARelayRunner* Runner = NewObject<ARelayRunner>(GetTransientPackage());

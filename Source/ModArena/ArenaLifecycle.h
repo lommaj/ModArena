@@ -3,6 +3,17 @@
 #include "CoreMinimal.h"
 #include "ArenaLifecycle.generated.h"
 
+// Authoritative match phase unified across legacy flags (bLobbyOpen, Warmup, Winner, Overtime).
+UENUM(BlueprintType)
+enum class EArenaMatchPhase : uint8
+{
+    Lobby = 0,
+    Warmup,
+    Live,
+    Overtime,
+    Results
+};
+
 // The first entry is the initial phase. A positive duration requires a Timeout route.
 USTRUCT(BlueprintType)
 struct MODARENA_API FArenaPhase

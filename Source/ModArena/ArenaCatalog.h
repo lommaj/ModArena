@@ -9,7 +9,9 @@ class AArenaRunner;
 namespace ArenaCatalog
 {
 constexpr int32 Size=9;
-enum class EForm : uint8 { Pulse, Beam, Spark, Wave, SaltPrism, Surge, Tide, Nova, Flux, Comet, Vortex, Arc, Prism, Eclipse, Frost, Courier, Warden, Duet, Loop, Vault, Chorus, Needle, Nexus, Bloom, Wisp, Crown, Skip, Reach, Fold, Chime, Knot, Veil, Mender, Anchor, Kite, Weaver, Count };
+constexpr int32 CircuitSize=12;
+constexpr int32 MaxSlots=12;
+enum class EForm : uint8 { Pulse, Beam, Spark, Wave, SaltPrism, Surge, Tide, Nova, Flux, Comet, Vortex, Arc, Prism, Eclipse, Frost, Courier, Warden, Duet, Loop, Vault, Chorus, Needle, Nexus, Bloom, Wisp, Crown, Skip, Reach, Fold, Chime, Knot, Veil, Mender, Anchor, Kite, Weaver, ImpactHammer, Minigun, Translocator, Flamethrower, Incendiary, Tranquilizer, Wrench, RailPistol, Count };
 struct FRow
 {
     const TCHAR* Label;
@@ -29,7 +31,8 @@ struct FRow
     FText Name() const;
 };
 extern const FRow Base[Size];
-extern const FRow Circuit[Size];
+extern const FRow Circuit[CircuitSize];
+TConstArrayView<FRow> RelaySidearms();
 bool IsCircuit(const AArenaState* State);
 TConstArrayView<FRow> Rows(const FString& Pack);
 int32 Kit(const AArenaRunner* Player);

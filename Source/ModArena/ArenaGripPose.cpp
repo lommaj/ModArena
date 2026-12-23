@@ -34,8 +34,17 @@ void FArenaGripBoneCache::InitializeFromMesh(const UPoseableMeshComponent* Glove
     const int32 TotalBones = Ref.GetNum();
     if (TotalBones <= 0) return;
 
-    RootBoneIdx = Ref.FindBoneIndex(TEXT("WristRig_R"));
-    if (RootBoneIdx == INDEX_NONE) RootBoneIdx = 0;
+    RootBoneIdx = Ref.FindBoneIndex(TEXT("WristRig_L"));
+    if (RootBoneIdx != INDEX_NONE)
+    {
+        RootBoneName = TEXT("WristRig_L");
+    }
+    else
+    {
+        RootBoneIdx = Ref.FindBoneIndex(TEXT("WristRig_R"));
+        RootBoneName = (RootBoneIdx != INDEX_NONE) ? FName(TEXT("WristRig_R")) : Ref.GetBoneName(0);
+        if (RootBoneIdx == INDEX_NONE) RootBoneIdx = 0;
+    }
 
     FullRefLocal = Ref.GetRefBonePose();
     FullParentIdx.SetNumUninitialized(TotalBones);
@@ -72,6 +81,9 @@ EArenaGripStyle Classify(ArenaCatalog::EForm Form)
     case EForm::Spark:
     case EForm::Veil:
     case EForm::Kite:
+    case EForm::Translocator:
+    case EForm::Tranquilizer:
+    case EForm::RailPistol:
         return EArenaGripStyle::OneHanded;
 
     case EForm::Duet:
@@ -79,6 +91,7 @@ EArenaGripStyle Classify(ArenaCatalog::EForm Form)
         return EArenaGripStyle::PairedDual;
 
     case EForm::Knot:
+    case EForm::Wrench:
         return EArenaGripStyle::MeleeBlade;
 
     case EForm::Comet:
@@ -87,6 +100,10 @@ EArenaGripStyle Classify(ArenaCatalog::EForm Form)
     case EForm::Eclipse:
     case EForm::Crown:
     case EForm::Warden:
+    case EForm::ImpactHammer:
+    case EForm::Minigun:
+    case EForm::Flamethrower:
+    case EForm::Incendiary:
         return EArenaGripStyle::HeavyLauncher;
 
     case EForm::Pulse:
@@ -290,15 +307,56 @@ const FContact* Contacts(ArenaCatalog::EForm Form)
     using ArenaCatalog::EForm;
     switch (Form)
     {
-    case EForm::Pulse:   { static const FContact C{{4,0,-10.6}, {23,0,-5}}; return &C; }
-    case EForm::Tide:    { static const FContact C{{.7,0,-5.08}, {18,0,-3}}; return &C; }
-    case EForm::Nova:    { static const FContact C{{-1,0,-8.5}, {14,0,-10}}; return &C; }
-    case EForm::Flux:    { static const FContact C{{-2,0,-6}, {}, false}; return &C; }
-    case EForm::Comet:   { static const FContact C{{2,0,-9.5}, {17,0,-10}}; return &C; }
-    case EForm::Vortex:  { static const FContact C{{6,0,-9.5}, {21,0,-9.5}}; return &C; }
-    case EForm::Arc:     { static const FContact C{{0,0,-9.5}, {14,0,-10}}; return &C; }
-    case EForm::Prism:   { static const FContact C{{4,0,-10.5}, {18,0,-10.5}}; return &C; }
-    case EForm::Eclipse: { static const FContact C{{-3,0,-8.5}, {12,0,-8}}; return &C; }
+    // Base Arena (Q3A-inspired)
+    case EForm::Pulse:     { static const FContact C{{4,0,-10.6}, {23,0,-5}}; return &C; }
+    case EForm::Tide:      { static const FContact C{{.7,0,-5.08}, {18,0,-3}}; return &C; }
+    case EForm::Nova:      { static const FContact C{{-1,0,-8.5}, {14,0,-10}}; return &C; }
+    case EForm::Flux:      { static const FContact C{{-2,0,-6}, {}, false}; return &C; }
+    case EForm::Comet:     { static const FContact C{{2,0,-9.5}, {17,0,-10}}; return &C; }
+    case EForm::Vortex:    { static const FContact C{{6,0,-9.5}, {21,0,-9.5}}; return &C; }
+    case EForm::Arc:       { static const FContact C{{0,0,-9.5}, {14,0,-10}}; return &C; }
+    case EForm::Prism:     { static const FContact C{{4,0,-10.5}, {18,0,-10.5}}; return &C; }
+    case EForm::Eclipse:   { static const FContact C{{-3,0,-8.5}, {12,0,-8}}; return &C; }
+    // Modern Strike (CS-inspired)
+    case EForm::Spark:     { static const FContact C{{0,0,-6.5}, {4,-1.5,-7.5}}; return &C; }
+    case EForm::Wave:      { static const FContact C{{2,0,-8.5}, {22,0,-4.5}}; return &C; }
+    case EForm::SaltPrism: { static const FContact C{{1,0,-8.5}, {24,0,-5.5}}; return &C; }
+    case EForm::Skip:      { static const FContact C{{1,0,-7.5}, {14,0,-4.5}}; return &C; }
+    case EForm::Reach:     { static const FContact C{{2,0,-8.5}, {23,0,-5.0}}; return &C; }
+    case EForm::Fold:      { static const FContact C{{0,0,-7.5}, {19,0,-4.5}}; return &C; }
+    case EForm::Chime:     { static const FContact C{{1,0,-8.0}, {19,0,-4.5}}; return &C; }
+    case EForm::Knot:      { static const FContact C{{0,0,-5.0}, {}, false}; return &C; }
+    case EForm::Veil:      { static const FContact C{{0,0,-6.5}, {4,-1.5,-7.5}}; return &C; }
+    // Unreal Shooter (UT-inspired)
+    case EForm::Duet:      { static const FContact C{{0,0,-6.5}, {4,-1.5,-7.5}}; return &C; }
+    case EForm::Loop:      { static const FContact C{{1,0,-8.5}, {18,0,-6.0}}; return &C; }
+    case EForm::Vault:     { static const FContact C{{2,0,-9.0}, {17,0,-7.0}}; return &C; }
+    case EForm::Chorus:    { static const FContact C{{2,0,-9.0}, {19,0,-6.5}}; return &C; }
+    case EForm::Needle:    { static const FContact C{{2,0,-8.5}, {24,0,-5.5}}; return &C; }
+    case EForm::Nexus:     { static const FContact C{{2,0,-9.0}, {21,0,-6.0}}; return &C; }
+    case EForm::Bloom:     { static const FContact C{{1,0,-9.0}, {18,0,-6.5}}; return &C; }
+    case EForm::Wisp:      { static const FContact C{{3,0,-9.5}, {19,0,-7.5}}; return &C; }
+    case EForm::Crown:     { static const FContact C{{4,0,-10.0}, {20,0,-8.5}}; return &C; }
+    // Squad Fortress (TFC / Q3F-inspired)
+    case EForm::Courier:   { static const FContact C{{1,0,-8.0}, {18,0,-5.0}}; return &C; }
+    case EForm::Warden:    { static const FContact C{{2,0,-9.5}, {18,0,-7.0}}; return &C; }
+    case EForm::Mender:    { static const FContact C{{1,0,-8.0}, {18,0,-5.0}}; return &C; }
+    case EForm::Anchor:    { static const FContact C{{4,0,-9.5}, {20,0,-8.0}}; return &C; }
+    case EForm::Kite:      { static const FContact C{{1,0,-8.0}, {18,0,-4.5}}; return &C; }
+    case EForm::Weaver:    { static const FContact C{{2,0,-9.5}, {18,0,-7.5}}; return &C; }
+    // Standalone special modes
+    case EForm::Beam:      { static const FContact C{{3,0,-9.5}, {22,0,-6.5}}; return &C; }
+    case EForm::Frost:     { static const FContact C{{2,0,-8.5}, {19,0,-5.5}}; return &C; }
+    case EForm::Surge:     { static const FContact C{{2,0,-8.5}, {19,0,-5.5}}; return &C; }
+    // 1.5.1 Expansion weapons (UT99 Circuit & TFC Relay)
+    case EForm::ImpactHammer: { static const FContact C{{2,0,-9.0}, {18,0,-6.5}}; return &C; }
+    case EForm::Minigun:      { static const FContact C{{2,0,-9.5}, {21,0,-7.0}}; return &C; }
+    case EForm::Translocator: { static const FContact C{{0,0,-6.5}, {4,-1.5,-7.5}}; return &C; }
+    case EForm::Flamethrower: { static const FContact C{{2,0,-9.5}, {19,0,-7.0}}; return &C; }
+    case EForm::Incendiary:   { static const FContact C{{3,0,-9.5}, {20,0,-7.5}}; return &C; }
+    case EForm::Tranquilizer: { static const FContact C{{0,0,-6.5}, {4,-1.5,-7.5}}; return &C; }
+    case EForm::Wrench:       { static const FContact C{{0,0,-5.0}, {}, false}; return &C; }
+    case EForm::RailPistol:   { static const FContact C{{0,0,-6.5}, {4,-1.5,-7.5}}; return &C; }
     default: return nullptr;
     }
 }
@@ -346,35 +404,38 @@ bool ApplyFirstPersonPose(UPoseableMeshComponent* Glove, const FArenaGripBoneCac
     switch (Inputs.Style)
     {
     case EArenaGripStyle::OneHanded:
-        IndexBaseDeg = -1.2f;
-        GripTightenDeg = 1.6f;
-        ThumbBraceDeg = 2.0f;
+        IndexBaseDeg = -2.2f;
+        GripTightenDeg = 6.5f;
+        ThumbBraceDeg = 4.2f;
         WristPitchDeg = -1.0f;
         WristRollDeg = 0.8f;
         break;
     case EArenaGripStyle::PairedDual:
-        IndexBaseDeg = -0.6f;
-        GripTightenDeg = 1.2f;
-        ThumbBraceDeg = 1.4f;
+        IndexBaseDeg = -1.6f;
+        GripTightenDeg = 5.4f;
+        ThumbBraceDeg = 3.2f;
         WristPitchDeg = -0.5f;
         WristRollDeg = -1.4f;
         break;
     case EArenaGripStyle::MeleeBlade:
-        IndexBaseDeg = -3.2f;
-        GripTightenDeg = 3.4f;
-        ThumbBraceDeg = 3.0f;
+        IndexBaseDeg = -6.8f;
+        GripTightenDeg = 9.5f;
+        ThumbBraceDeg = 6.0f;
         WristPitchDeg = -1.8f;
         WristRollDeg = -2.2f;
         break;
     case EArenaGripStyle::HeavyLauncher:
-        IndexBaseDeg = 0.8f;
-        GripTightenDeg = -0.8f;
-        ThumbBraceDeg = -1.0f;
+        IndexBaseDeg = 1.2f;
+        GripTightenDeg = 3.8f;
+        ThumbBraceDeg = 2.0f;
         WristPitchDeg = 1.2f;
         WristRollDeg = 0.5f;
         break;
     case EArenaGripStyle::TwoHandedRifle:
     default:
+        IndexBaseDeg = -1.5f;
+        GripTightenDeg = 5.8f;
+        ThumbBraceDeg = 3.4f;
         break;
     }
 
@@ -452,6 +513,93 @@ bool ApplyFirstPersonPose(UPoseableMeshComponent* Glove, const FArenaGripBoneCac
         Glove->SetBoneTransformByName(FArenaGripBoneCache::BoneNames[I], PosedCS[Cache.SkeletonIndices[I]], EBoneSpaces::ComponentSpace);
     }
 
+    return true;
+}
+
+bool ApplyFirstPersonSupportPose(UPoseableMeshComponent* Glove, const FArenaGripBoneCache& Cache,
+    ArenaCatalog::EForm Form, float Pressure, bool bLeftHand)
+{
+    if (!Glove || !Glove->GetSkinnedAsset() || !Cache.bInitialized) return false;
+    const int32 TotalBones = Cache.FullRefLocal.Num();
+    if (TotalBones <= 0) return false;
+
+    TArray<FQuat> BoneDeltaCS;
+    BoneDeltaCS.Init(FQuat::Identity, TotalBones);
+
+    auto SetDelta = [&](int32 Slot, const FVector& Axis, float Degrees) {
+        if (!Cache.bValid[Slot] || FMath::IsNearlyZero(Degrees, 1e-4f)) return;
+        const int32 SkelIdx = Cache.SkeletonIndices[Slot];
+        if (BoneDeltaCS.IsValidIndex(SkelIdx))
+        {
+            BoneDeltaCS[SkelIdx] = (FQuat(Axis, FMath::DegreesToRadians(Degrees)) * BoneDeltaCS[SkelIdx]).GetNormalized();
+        }
+    };
+
+    // Tune palm-cup openness to the forend width (shotgun pump / heavy launcher slightly wider than SMG/rifle rail).
+    using ArenaCatalog::EForm;
+    const bool bWideForend = (Form == EForm::Fold || Form == EForm::Bloom || Form == EForm::Wisp ||
+        Form == EForm::Crown || Form == EForm::Anchor || Form == EForm::Warden || Form == EForm::Weaver);
+    const bool bNarrowForend = (Form == EForm::Skip || Form == EForm::Spark || Form == EForm::Veil || Form == EForm::Duet);
+    const float Cup = (bWideForend ? 10.5f : bNarrowForend ? 16.0f : 13.5f) + FMath::Clamp(Pressure, 0.f, 1.f) * 3.0f;
+    // Unmirrored SK_Glove_L has opposite handedness along ForwardVector (roll) and UpVector (finger curl).
+    const float CurlSign = bLeftHand ? 1.f : -1.f;
+    const float RollSign = bLeftHand ? -1.f : 1.f;
+
+    // Anatomical palm cradle: curl ALL four fingers snugly around the underside of each forend
+    // with slight natural cascading angle from index to pinky.
+    SetDelta(0, FVector::RightVector, -3.5f);
+    SetDelta(1, FVector::ForwardVector, 4.0f * RollSign);
+
+    // Index finger.
+    SetDelta(2, FVector::UpVector, CurlSign * Cup * 0.52f);
+    SetDelta(3, FVector::UpVector, CurlSign * Cup * 0.85f);
+    SetDelta(4, FVector::UpVector, CurlSign * Cup * 0.62f);
+
+    // Middle finger.
+    SetDelta(5, FVector::UpVector, CurlSign * Cup * 0.62f);
+    SetDelta(6, FVector::UpVector, CurlSign * Cup * 0.94f);
+    SetDelta(7, FVector::UpVector, CurlSign * Cup * 0.70f);
+
+    // Ring finger.
+    SetDelta(8, FVector::UpVector, CurlSign * Cup * 0.68f);
+    SetDelta(9, FVector::UpVector, CurlSign * Cup * 0.96f);
+    SetDelta(10, FVector::UpVector, CurlSign * Cup * 0.68f);
+
+    // Pinky finger.
+    SetDelta(11, FVector::UpVector, CurlSign * Cup * 0.66f);
+    SetDelta(12, FVector::UpVector, CurlSign * Cup * 0.90f);
+    SetDelta(13, FVector::UpVector, CurlSign * Cup * 0.62f);
+
+    // SK_Glove_L thumb rest axis runs along +Y (Glove.py:213); rotating negative around UpVector
+    // swings +Y directly forward along +X so the thumb lies sleekly along the handguard rail!
+    const float ThumbSwingSign = bLeftHand ? -1.f : 1.f;
+    const float ThumbBaseSwing = bWideForend ? 42.f : bNarrowForend ? 56.f : 50.f;
+    SetDelta(14, FVector::UpVector, ThumbSwingSign * ThumbBaseSwing);
+    SetDelta(14, FVector::ForwardVector, bLeftHand ? 14.f : -14.f);
+    SetDelta(15, FVector::UpVector, ThumbSwingSign * 18.f);
+    SetDelta(16, FVector::UpVector, ThumbSwingSign * 14.f);
+
+    TArray<FTransform> PosedCS;
+    PosedCS.SetNumUninitialized(TotalBones);
+    for (int32 B = 0; B < TotalBones; ++B)
+    {
+        const int32 Parent = Cache.FullParentIdx[B];
+        PosedCS[B] = (Parent != INDEX_NONE) ? (Cache.FullRefLocal[B] * PosedCS[Parent]) : Cache.FullRefLocal[B];
+        if (!BoneDeltaCS[B].IsIdentity())
+        {
+            PosedCS[B].SetRotation((BoneDeltaCS[B] * PosedCS[B].GetRotation()).GetNormalized());
+        }
+    }
+
+    if (Cache.RootBoneIdx != INDEX_NONE && PosedCS.IsValidIndex(Cache.RootBoneIdx))
+    {
+        Glove->SetBoneTransformByName(Cache.RootBoneName, PosedCS[Cache.RootBoneIdx], EBoneSpaces::ComponentSpace);
+    }
+    for (int32 I = 0; I < FArenaGripBoneCache::BoneCount; ++I)
+    {
+        if (!Cache.bValid[I]) continue;
+        Glove->SetBoneTransformByName(FArenaGripBoneCache::BoneNames[I], PosedCS[Cache.SkeletonIndices[I]], EBoneSpaces::ComponentSpace);
+    }
     return true;
 }
 } // namespace ArenaGripPose
@@ -594,6 +742,33 @@ bool FArenaHandsAndGripsTest::RunTest(const FString&)
             TestTrue(TEXT("Measured weapon grip within clamp bounds"),
                 Grip.X >= -8.0 && Grip.X <= 12.0 && Grip.Z >= -17.0 && Grip.Z <= -2.5);
         }
+    }
+
+    // 7. Verify 3P Contacts() covers ALL 36 weapon forms and support-hand pose curls index cleanly.
+    for (uint8 F = 0; F < static_cast<uint8>(ArenaCatalog::EForm::Count); ++F)
+    {
+        const auto Form = static_cast<ArenaCatalog::EForm>(F);
+        TestNotNull(TEXT("Every catalog form has calibrated 3P Contacts"), ArenaGripPose::Contacts(Form));
+    }
+    TestTrue(TEXT("Apply support cradle pose"),
+        ArenaGripPose::ApplyFirstPersonSupportPose(Glove, Cache, ArenaCatalog::EForm::Wave, 0.f, false));
+    const FTransform SupIndex = Glove->GetBoneTransformByName(TEXT("index_02"), EBoneSpaces::ComponentSpace);
+    TestFalse(TEXT("Support index differs from right trigger hand pose"),
+        SupIndex.GetRotation().Equals(StableIndex0.GetRotation(), 1e-3));
+
+    if (USkeletalMesh* LeftMesh = LoadObject<USkeletalMesh>(nullptr, TEXT("/Game/Rigs/Grip/SK_Glove_L")))
+    {
+        auto* LeftGlove = NewObject<UPoseableMeshComponent>(Host);
+        LeftGlove->SetSkinnedAssetAndUpdate(LeftMesh);
+        LeftGlove->RegisterComponentWithWorld(World);
+        FArenaGripBoneCache LeftCache;
+        LeftCache.InitializeFromMesh(LeftGlove);
+        TestTrue(TEXT("SK_Glove_L bone cache initialized"), LeftCache.bInitialized);
+        TestTrue(TEXT("SK_Glove_L root detected"), LeftCache.RootBoneName == TEXT("WristRig_L"));
+        TestTrue(TEXT("Apply unmirrored left-hand support pose"),
+            ArenaGripPose::ApplyFirstPersonSupportPose(LeftGlove, LeftCache, ArenaCatalog::EForm::Wave, 0.f, true));
+        const FTransform LIdx = LeftGlove->GetBoneTransformByName(TEXT("index_02"), EBoneSpaces::ComponentSpace);
+        TestFalse(TEXT("SK_Glove_L index_02 finite"), LIdx.GetLocation().ContainsNaN());
     }
 
     return true;

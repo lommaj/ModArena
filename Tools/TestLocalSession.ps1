@@ -22,6 +22,9 @@ $teams=$Mode -notin @('DM','INSTAGIB')
 if($SaltStock -and (!$Stats -or $Handoff -or $Mode -ne 'SALTRUN' -or $Arena -ne 'Saltworks' -or $ServerBinary)){throw 'SaltStock requires Saltworks SALTRUN editor with Stats'}
 if($Handoff -and $Mode -notin @('CTF','FREEZE','INSTAFREEZE','SALTRUN')){throw 'Select CTF, Salt Run or Freeze Tag for handoff'}
 if($SpectatorGear -and (!$Handoff -or $Mode -ne 'SALTRUN' -or $ClientProject -or $ClientBinary -or $ServerBinary)){throw 'SpectatorGear needs an editor Saltworks SALTRUN handoff'}
+# The two-round deathmatch proof checks a destructible pane on both clients.
+if($DmProof -and !$PSBoundParameters.ContainsKey('Arena')){$Arena='PumpHouse'}
+if($DmProof -and $Arena -notin @('PumpHouse','Spillway','Saltworks')){throw 'Choose a map with breakable glass for -DmProof (PumpHouse or Spillway).'}
 if($DmProof -and ($Mode -ne 'DM' -or $Stress -or $Stats)){throw 'Use a plain DM session for the two-round check'}
 if($JumpProof -and ($Mode -ne 'TDM' -or $Arena -ne 'Foundry')){throw 'Use the Foundry TDM jump lane'}
 if($teams -and $Stress){throw 'Stress scenario requires the Deathmatch profile'}

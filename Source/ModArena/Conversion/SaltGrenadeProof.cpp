@@ -95,6 +95,7 @@ bool FSaltGrenadeAuthorityTest::RunTest(const FString&)
     if(!TestTrue(TEXT("Salt match"),Mode && Board)) return false;
     Mode->Match=Board;
     Mode->ConfigureMatch();
+    Board->bFromLobby=true;
     Board->bLobbyOpen=false;
     Board->Flow.Phase=TEXT("Buy");
     Board->Flow.Serial=12;
@@ -114,22 +115,32 @@ bool FSaltGrenadeAuthorityTest::RunTest(const FString&)
         Team[I]=Player;
     }
     auto* Shooter=Team[0];
+    TestEqual(TEXT("Fresh spawn starts with 0 grenades"),int32(Shooter->GrenadeMask),0);
     Shooter->ServerThrowGrenade(0,12);
+    TestEqual(TEXT("Empty grenade throw rejected during buy"),int32(Shooter->GrenadeMask),0);
+    Board->Flow.Phase=TEXT("Live");
+    ++Board->Flow.Serial;
+    Shooter->ServerThrowGrenade(0,13);
+    TestEqual(TEXT("Empty grenade throw rejected while live"),int32(Shooter->GrenadeMask),0);
+    // Grant full utility pack (HE, Smoke, Flash) to exercise buy-lock, stale-serial, reload-lock, and consumption.
+    Board->Flow.Phase=TEXT("Buy");
+    Shooter->GrenadeMask=7;
+    Shooter->ServerThrowGrenade(0,13);
     TestEqual(TEXT("No throw during buy"),int32(Shooter->GrenadeMask),7);
     Board->Flow.Phase=TEXT("Live");
     ++Board->Flow.Serial;
-    Shooter->ServerThrowGrenade(0,12);
-    Shooter->ServerThrowGrenade(255,13);
+    Shooter->ServerThrowGrenade(0,13);
+    Shooter->ServerThrowGrenade(255,14);
     TestEqual(TEXT("Stale and invalid throws rejected"),int32(Shooter->GrenadeMask),7);
     Shooter->Ammo.ReloadEnd=2.;
-    Shooter->ServerThrowGrenade(0,13);
+    Shooter->ServerThrowGrenade(0,14);
     TestEqual(TEXT("Reload blocks throw"),int32(Shooter->GrenadeMask),7);
     Shooter->Ammo.Cancel();
-    Shooter->ServerThrowGrenade(0,13);
-    Shooter->ServerThrowGrenade(1,13);
+    Shooter->ServerThrowGrenade(0,14);
+    Shooter->ServerThrowGrenade(1,14);
     TestEqual(TEXT("One HE and lockout"),int32(Shooter->GrenadeMask),6);
     World->TimeSeconds+=.6;
-    Shooter->ServerThrowGrenade(0,13);
+    Shooter->ServerThrowGrenade(0,14);
     ASaltGrenade* Projectile=nullptr;
     int32 Active=0;
     for(TActorIterator<ASaltGrenade> It(World);It;++It){Projectile=*It;++Active;}
@@ -145,13 +156,19 @@ bool FSaltGrenadeAuthorityTest::RunTest(const FString&)
     TestEqual(TEXT("Friendly protected"),Team[1]->Health,100);
     TestTrue(TEXT("Visible opponent loses armor then health"),Team[2]->Health<100 && Team[2]->Armor==0);
     TestEqual(TEXT("Solid wall protects opponent"),Team[3]->Health,100);
+    const auto& Hit=Team[2]->Wounds;
+    const FVector Away=(Team[2]->GetActorLocation()-Projectile->GetActorLocation()).GetSafeNormal();
+    TestTrue(TEXT("One outward HE reaction on the exposed opponent"),
+        Hit.Serial==1 && Hit.Energy==3 && FVector::DotProduct(Hit.Direction,Away)>.99);
+    TestTrue(TEXT("Protected or occluded players receive no HE reaction"),
+        !Team[0]->Wounds.Serial && !Team[1]->Wounds.Serial && !Team[3]->Wounds.Serial);
     const int32 Remaining=Team[2]->Health;
     Projectile->Tick(.2f);
     TestEqual(TEXT("Payload once"),Team[2]->Health,Remaining);
 
     // Keep the flash well away from the first blast and its test wall.
     Shooter->SetActorLocation(FVector(0,0,5000));
-    Shooter->ServerThrowGrenade(2,13);
+    Shooter->ServerThrowGrenade(2,14);
     ASaltGrenade* Flash=nullptr;
     for(TActorIterator<ASaltGrenade> It(World);It;++It) if(*It!=Projectile) Flash=*It;
     if(!TestNotNull(TEXT("Flash launched"),Flash)) return false;
@@ -184,6 +201,7 @@ bool FSaltGrenadeAuthorityTest::RunTest(const FString&)
     SecondFlash->Tick(1.17f);
     TestTrue(TEXT("Flash landed in the same lane"),SecondFlash->GetActorLocation().Equals(Site,40.));
     TestFalse(TEXT("Smoke shields the exposed player"),Team[2]->FlashBlinded());
+    TestTrue(TEXT("No repeat HE, flash or smoke damage reactions"),Hit.Serial==1 && !Team[3]->Wounds.Serial);
     return true;
 }
 #endif

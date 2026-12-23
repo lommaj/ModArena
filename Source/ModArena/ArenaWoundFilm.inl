@@ -52,12 +52,13 @@ static void Film(AArenaMode& Mode)
     if(Tick==126 || Tick==293){
         auto* Rig=Target->FallRig.Get();
         if(Tick==126) First=Rig;
-        if(!Rig || Rig->Flying.Num()<(Tick==126?19:31) || Rig->SoftPieces.Num()<(Tick==126?14:24) ||
+        if(!Rig || Rig->bIntactFall!=(Tick==126) || Rig->Flying.Num()!=(Tick==126?2:33) ||
+           Rig->SoftPieces.Num()!=(Tick==126?0:24) ||
            Hero->Scorecard()->Frags!=(Tick==126?1:2) || State.TeamScores!=FIntPoint::ZeroValue)
             return Fail(TEXT("burst"));
     }
     if(Tick==464 && (!First.IsValid() || First->IsActorTickEnabled() || First->Flying.IsEmpty() ||
-        First->SoftMeshes.IsEmpty() || !First->SoftMeshes[0]->IsVisible() || State.Remains.Num()!=2))
+        !First->bIntactFall || !First->Body->IsVisible() || !First->SoftMeshes.IsEmpty() || State.Remains.Num()!=2))
         return Fail(TEXT("two settled and recent piles"));
     if(Tick>=0 && Tick<480 && Tick%2==0){
         FScreenshotRequest::RequestScreenshot(Folder/FString::Printf(TEXT("Frame%04d.png"),Frame++),false,false);

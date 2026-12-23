@@ -89,6 +89,18 @@ if(!$historical.Count){
         }
         $row.SHA256=$edit.SHA256
     }
+    $revised151=[Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
+    $r151Path="$PSScriptRoot\..\Docs\Art\Release151.csv"
+    if(Test-Path -LiteralPath $r151Path){
+        foreach($edit in Import-Csv -LiteralPath $r151Path){
+            $row=$expected[$edit.Package]
+            $roster=$row.Source -ceq 'Roster' -and $edit.Package -cmatch '^Rigs/Roster/M_SK_\w+\.uasset$'
+            if(!$roster -or $row.SHA256 -cne $edit.PreviousSHA256 -or $edit.SHA256 -cnotmatch '^[A-F0-9]{64}$' -or !$revised151.Add($edit.Package)){
+                throw "Invalid 1.5.1 art revision $($edit.Package)"
+            }
+            $row.SHA256=$edit.SHA256
+        }
+    }
 }
 function Test-ArtHash([string]$File,[string]$Hash){
     (Test-Path -LiteralPath $File -PathType Leaf) -and (Get-FileHash -LiteralPath $File -Algorithm SHA256).Hash -ceq $Hash

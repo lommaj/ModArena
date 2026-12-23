@@ -1,4 +1,5 @@
 #include "Fortress.h"
+#include "ArenaLighting.h"
 #include "FortressArt.h"
 #include "ArenaMode.h"
 #include "Components/DirectionalLightComponent.h"
@@ -219,6 +220,7 @@ static void Daylight(AArenaState* Arena,bool High)
     Sun->SetLightSourceAngle(1.35f);
     Sun->SetLightColor(High?FLinearColor(.91f,.95f,1.f):FLinearColor(1.f,.87f,.71f));
     Sun->SetIntensity(High?5.65f:6.4f);
+    ArenaLighting::GroundContacts(*Sun);
     Sun->RegisterComponent();
     auto* Fill=NewObject<USkyLightComponent>(Arena);
     Fill->SetMobility(EComponentMobility::Movable);

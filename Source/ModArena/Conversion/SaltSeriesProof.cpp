@@ -109,7 +109,7 @@ bool FSaltSeriesTest::RunTest(const FString&)
             Menu.FrontAction(1,-1);
             if(!Check(TEXT("unified mode returns to Salt with series intact"),Menu.FrontPage==0 && Menu.ChoiceMode==6 &&
                 Menu.bSaltSeries && Menu.LobbyOptions(false,false).Contains(TEXT("?Target=3?")))) return false;
-            Menu.FrontAction(4,1);
+            Menu.FrontAction(5,1);
             if(!Check(TEXT("manage mods retains Salt setup"),Menu.FrontPage==6 && Menu.ChoiceMode==6 &&
                 Menu.ModIndex==3 && Menu.LobbyOptions(false,false).Contains(TEXT("?Target=3?")))) return false;
             Menu.FrontAction(2,1);
@@ -120,8 +120,9 @@ bool FSaltSeriesTest::RunTest(const FString&)
         // only score once, yet both members must receive the full payout.
         auto* Extra=!*Option?Join(0):nullptr;
         if(!Check(TEXT("additional active seat"),*Option || Extra)) return false;
-        int32 ExtraCredits=4;
-        int32 Credits[]={4,4},Armor[]={0,0};
+        int32 ExtraCredits=SaltShop::StartingCash;
+        int32 Credits[]={SaltShop::StartingCash,SaltShop::StartingCash},Armor[]={0,0};
+        int32 Streak[]={0,0};
         FIntPoint Score(0,0);
         int32 Goal=Regulation;
         for(int32 I=0;I<Wins.Len();++I){
@@ -145,16 +146,18 @@ bool FSaltSeriesTest::RunTest(const FString&)
                     Buyer->Kit==(I?Side+1:0) && Buyer->bCarriedKit==(I!=0) && !Buyer->bUtilitySpent &&
                     Buyer->Credits==Credits[Side] && Buyer->Armor==Armor[Side])) return false;
                 if(!I){
+                    Buyer->Credits=6000;
+                    Credits[Side]=6000;
                     Buyer->ServerOrder(Side+1,false,Serial);
-                    Credits[Side]-=Side?4:2;
+                    Credits[Side]-=SaltShop::DollarCost(Side+1);
                 }else{
                     Buyer->ServerOrder(0,false,Serial); // Carried gear has no refund.
                     Buyer->ServerOrder(3,false,Serial-3); // Previous Buy cannot spend a new balance.
                 }
                 if(I==Side){
                     Buyer->ServerOrder(INDEX_NONE,true,Serial);
-                    Credits[Side]-=2;
-                    Armor[Side]=25;
+                    Credits[Side]-=SaltShop::ArmorCost;
+                    Armor[Side]=SaltShop::ArmorCapacity;
                 }
             }
             if(!Check(TEXT("Buy deadline"),BeforeDeadline() && AtDeadline())) return false;
@@ -168,15 +171,16 @@ bool FSaltSeriesTest::RunTest(const FString&)
                     P[Side]->Kit==Side+1 && P[Side]->Credits==Credits[Side] && P[Side]->Armor==Armor[Side])) return false;
             if(I==0){
                 Mode->HurtPlayer(P[0],10,P[1]);
-                Armor[0]=15;
-                if(!Check(TEXT("partial armor pool"),P[0]->Health==100 && P[0]->Armor==15)) return false;
+                Armor[0]=95;
+                if(!Check(TEXT("partial armor pool"),P[0]->Health==95 && P[0]->Armor==95)) return false;
             }
             auto* Late=Final && Extra?Join(1):nullptr;
             if(Final && Extra && !Check(TEXT("late guest watches"),Late && !Late->Health &&
-                !Late->bPlayedRound && Late->Credits==4)) return false;
+                !Late->bPlayedRound && Late->Credits==SaltShop::StartingCash)) return false;
             const bool Elimination=Final && Extra;
             if(Elimination){
-                Mode->HurtPlayer(P[1],150,P[0]);
+                Mode->HurtPlayer(P[1],200,P[0]);
+                Credits[0]=FMath::Min(SaltShop::MaxCash,Credits[0]+SaltShop::KillReward(P[0]->Kit));
                 if(!Check(TEXT("eliminated participant retains payout eligibility"),!P[1]->Health &&
                     !P[1]->Kit && !P[1]->Armor && !P[1]->bCarriedKit && P[1]->bPlayedRound)) return false;
                 Mode->AdvanceMode(.01f);
@@ -206,13 +210,18 @@ bool FSaltSeriesTest::RunTest(const FString&)
             Mode->FinishSide(Winner);
             Mode->AdvanceLifecycle(Now());
             Mode->AdvanceMode(.25f);
-            for(int32 Side=0;Side<2;++Side) Credits[Side]=FMath::Min(10,Credits[Side]+(Winner==Side?4:2));
-            ExtraCredits=FMath::Min(10,ExtraCredits+(Winner==0?4:2));
+            const int32 Loser=1-Winner;
+            const int32 WinPay=SaltShop::RoundWinBonus;
+            const int32 LossPay=SaltShop::LossBonus(Streak[Loser]);
+            Streak[Winner]=0;
+            Streak[Loser]=FMath::Min(SaltShop::MaxLossStreak,Streak[Loser]+1);
+            for(int32 Side=0;Side<2;++Side) Credits[Side]=FMath::Min(SaltShop::MaxCash,Credits[Side]+(Winner==Side?WinPay:LossPay));
+            ExtraCredits=FMath::Min(SaltShop::MaxCash,ExtraCredits+(Winner==0?WinPay:LossPay));
             auto PaidOnce=[&]{
                 return Board->TeamScores==Score && !P[0]->bPlayedRound && !P[1]->bPlayedRound &&
                     P[0]->Credits==Credits[0] && P[1]->Credits==Credits[1] &&
                     (!Extra || (!Extra->bPlayedRound && Extra->Credits==ExtraCredits)) &&
-                    (!Late || (!Late->bPlayedRound && Late->Credits==4));
+                    (!Late || (!Late->bPlayedRound && Late->Credits==SaltShop::StartingCash));
             };
             if(!Check(TEXT("exactly one payout per participant"),PaidOnce())) return false;
             if(Final){
@@ -230,15 +239,15 @@ bool FSaltSeriesTest::RunTest(const FString&)
         }
         if(LoseRoster){
             if(!Check(TEXT("extended Buy before roster loss"),Score==FIntPoint(2,2) && Board->Rules.Goal==4 &&
-                P[0]->Armor==15 && P[0]->bCarriedKit)) return false;
+                P[0]->Armor==95 && P[0]->bCarriedKit)) return false;
             const int32 Serial=Flow.Serial;
             Mode->Logout(P[1]->GetController());
             if(!Check(TEXT("roster loss clears extended series"),Phase("Lobby","RosterLost",0,Serial+1) &&
                 Mode->Players.Num()==1 && Board->Round==1 && Board->Attacking==0 && Board->Rules.Goal==3 &&
-                !Board->Overtime && Board->Winner<0 && Board->TeamScores==FIntPoint::ZeroValue && P[0]->Credits==4 &&
+                !Board->Overtime && Board->Winner<0 && Board->TeamScores==FIntPoint::ZeroValue && P[0]->Credits==SaltShop::StartingCash &&
                 P[0]->Health==100 && !P[0]->Kit && !P[0]->Armor && !P[0]->bPlayedRound && !P[0]->bCarriedKit)) return false;
             auto* Replacement=Join(1);
-            if(!Check(TEXT("new opponent starts fresh regulation"),Replacement && Replacement->Credits==4 &&
+            if(!Check(TEXT("new opponent starts fresh regulation"),Replacement && Replacement->Credits==SaltShop::StartingCash &&
                 !Replacement->Kit && !Replacement->Armor && Phase("Buy","StartGame",20,Serial+2) &&
                 Board->Round==1 && Board->Rules.Goal==3 && Board->TeamScores==FIntPoint::ZeroValue)) return false;
         }

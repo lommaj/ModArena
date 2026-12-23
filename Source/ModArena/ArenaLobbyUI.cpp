@@ -1,6 +1,7 @@
 #include "ArenaMode.h"
 #include "ArenaLanDiscovery.h"
 #include "UI/ArenaUIStyle.h"
+#include "UI/ArenaBuildLabel.h"
 #include "ArenaInstance.h"
 #include "ArenaIdentity.h"
 #include "ArenaPortrait.h"
@@ -28,7 +29,7 @@ namespace ArenaFront
 enum EAction { Start,Mode,Arena,Profile,Score,Clock,Switches,Mods,Host,Join,Free,Lab,Settings,Quit,Back,Leave,
     Ready,Port,Connect,Container,Address,Paste,Identity,Alias,Preference,Look,Pick,Enable,Disable,Import,Install,Remove,
     RoomMode,RoomMap,ApplyRoom,CancelRoom,RoomBots,EndMatch,Reopen,RoomProfile,VoteYes=44,VoteNo,Bit=40,Setting=50,
-    TurnKit=70,KitView,KitTeam,ApplyKit,DefaultKit,RestoreMod,ReviewPage,RelayCrew,SaltSeries,
+    TurnKit=70,KitView,KitTeam,ApplyKit,DefaultKit,RestoreMod,ReviewPage,RelayCrew,SaltSeries,SaltDefusal,
     Controls,SaveBindings,ResetBindings,ShowInactive,RecoverMod,SoloBots,OpenFiles,PickFile,ReadFile,CheckGitHub,PlayPick,PlaySunlock,PlayCableworks,TypeAddress,
     GraphicsPage,ApplyGraphicsPage,AutoGraphics,ResetGraphics,BrowseAssets,BindAction=100,GraphicsOpt=140 };
 constexpr float BrowseWidth=64.f;
@@ -36,9 +37,19 @@ constexpr int BindingRows=11;
 constexpr int BindingCount=2*BindingRows;
 // A local host is bound to loopback. PrivateClient starts a client-only session
 // with an OS-selected adapter so that another PC on the LAN is reachable.
-static FString PendingLAN;
-static bool bPendingExternal=false;
 static TArray<FArenaLanRoom> DiscoveredLanRooms;
+static FString& PendingLANRef(const AArenaRunner* H)
+{
+    static FString Fallback;
+    if(auto* G=H?H->GetGameInstance<UArenaInstance>():nullptr) return G->PendingLAN;
+    return Fallback;
+}
+static bool& PendingExternalRef(const AArenaRunner* H)
+{
+    static bool Fallback=false;
+    if(auto* G=H?H->GetGameInstance<UArenaInstance>():nullptr) return G->bPendingExternal;
+    return Fallback;
+}
 static bool PrivateClient(){return FParse::Param(FCommandLine::Get(),TEXT("PrivateClient"));}
 bool ParseAddress(FString In,FString& Out,bool* OutExternal=nullptr)
 {
@@ -189,7 +200,6 @@ struct FNavRegion { float X,Y,W,H; int32 Kind; int32 Arg; };
 static bool CanManageMods(const AArenaRunner* H);
 static FString InactiveId(const AArenaRunner* H);
 static int MapForMode(int M,int Previous);
-static int32 PlayModeScroll=0;
 static int32 UnifiedModeCount(const AArenaRunner* H)
 {
     const int32 BaseAndBundled=UE_ARRAY_COUNT(Names);
@@ -207,12 +217,17 @@ static int32 ActiveUnifiedModeIndex(const AArenaRunner* H,const UArenaInstance* 
 }
 static int32 ComputePlayModeWindowStart(const AArenaRunner* H,const UArenaInstance* G,int32 Total,int32 VisibleMax)
 {
+    if(!G) return 0;
+    auto* MutableG=const_cast<UArenaInstance*>(G);
     const int32 MaxStart=FMath::Max(0,Total-VisibleMax);
-    PlayModeScroll=FMath::Clamp(PlayModeScroll,0,MaxStart);
+    MutableG->PlayModeScroll=FMath::Clamp(MutableG->PlayModeScroll,0,MaxStart);
     const int32 Active=ActiveUnifiedModeIndex(H,G);
-    if(Active<PlayModeScroll) PlayModeScroll=Active;
-    else if(Active>=PlayModeScroll+VisibleMax) PlayModeScroll=FMath::Clamp(Active-VisibleMax+1,0,MaxStart);
-    return PlayModeScroll;
+    if(Active!=MutableG->LastTrackedActiveMode){
+        MutableG->LastTrackedActiveMode=Active;
+        if(Active<MutableG->PlayModeScroll) MutableG->PlayModeScroll=Active;
+        else if(Active>=MutableG->PlayModeScroll+VisibleMax) MutableG->PlayModeScroll=FMath::Clamp(Active-VisibleMax+1,0,MaxStart);
+    }
+    return MutableG->PlayModeScroll;
 }
 // Kind: 0=TopTab(Arg=Page or -1 for Lab), 1=UnloadMod, 2=ModCardSelect(Arg=ModIndex), 3=ModCardPlay(Arg=ModIndex),
 //       4=PlayModeSelect(Arg=UnifiedIdx), 5=PlayModeLaunch(Arg=UnifiedIdx), 6=PlayModeScroll(Arg=-1/+1),
@@ -266,8 +281,8 @@ static TArray<FNavRegion> NavRegions(const AArenaRunner* H,const AArenaState* S)
         }
         // Quick Bot Difficulty & Solo Bots controls below Multiplayer & Tools
         Regions.Add({784.f,672.f,298.f,30.f,7,1});
-        Regions.Add({1090.f,672.f,149.f,30.f,8,-1});
-        Regions.Add({1239.f,672.f,149.f,30.f,8,1});
+        Regions.Add({1200.f,672.f,94.f,30.f,8,-1});
+        Regions.Add({1294.f,672.f,94.f,30.f,8,1});
     }
     // Right-side Display & Graphics launch card on Settings (FrontPage==1)
     if(H->FrontPage==1 && (S->bLobbyOpen || H->bMenu) && !H->bFrontTravel){
@@ -380,8 +395,10 @@ static bool HandleNavClick(AArenaRunner* H,const AArenaState* S,float U,float V)
             return true;
         }
         if(R.Kind==6){
-            const int32 MaxStart=FMath::Max(0,UnifiedModeCount(H)-11);
-            PlayModeScroll=FMath::Clamp(PlayModeScroll+R.Arg,0,MaxStart);
+            if(auto* G=H->GetGameInstance<UArenaInstance>()){
+                const int32 MaxStart=FMath::Max(0,UnifiedModeCount(H)-11);
+                G->PlayModeScroll=FMath::Clamp(G->PlayModeScroll+R.Arg,0,MaxStart);
+            }
             return true;
         }
         if(R.Kind==7){
@@ -531,7 +548,10 @@ TArray<FOption> Rows(const AArenaRunner* H)
             Add(Score,M==2 || M==8 || M==10?TEXT("Capture limit"):M==7?TEXT("Point limit"):TEXT("Frag limit"),Goals[H->GoalChoice],true);
             Add(Clock,TEXT("Time limit"),Times[H->TimeChoice],true);
         }
-        if(M==6) Add(SaltSeries,TEXT("Series"),H->bSaltSeries?TEXT("First to 3 + OT"):TEXT("First to 2"),true);
+        if(M==6){
+            Add(SaltSeries,TEXT("Series"),H->bSaltSeries?TEXT("First to 3 + OT"):TEXT("First to 2"),true);
+            Add(SaltDefusal,TEXT("Objective"),H->bSaltDefusal?TEXT("Bomb Defusal"):TEXT("Site Hold"),true);
+        }
         if(M==8) Add(RelayCrew,TEXT("Solo teams"),H->bRelayCrew?TEXT("6 vs 6   /   All roles"):TEXT("2 vs 2"),true);
         Add(Switches,M==0?TEXT("Switches and solo bots"):TEXT("Gameplay switches"),TEXT("G"));
         Add(Mods,TEXT("Manage mods"),TEXT("M"));
@@ -636,9 +656,9 @@ TArray<FOption> Rows(const AArenaRunner* H)
             Add(Port,TEXT("Local UDP port"),FString::FromInt(H->LocalPort),true);
         }
         Add(TypeAddress,H->bTypingFrontText?TEXT("Typing address (ENTER ok)"):TEXT("Type server address"),
-            H->bTypingFrontText?(H->FrontTextDraft+TEXT("_")):(PendingLAN.IsEmpty()?FString(TEXT("IP or hostname")):PendingLAN));
+            H->bTypingFrontText?(H->FrontTextDraft+TEXT("_")):(PendingLANRef(H).IsEmpty()?FString(TEXT("IP or hostname")):PendingLANRef(H)));
         Add(Paste,TEXT("Paste server address"),TEXT("CTRL + V"));
-        if(!PendingLAN.IsEmpty()) Add(Address,bPendingExternal?TEXT("Join external server"):TEXT("Join server address"),PendingLAN);
+        if(!PendingLANRef(H).IsEmpty()) Add(Address,PendingExternalRef(H)?TEXT("Join external server"):TEXT("Join server address"),PendingLANRef(H));
         Add(Back,TEXT("Back"),TEXT("ESC")); break;
     case 10:{
         const auto Actions=FArenaBindings::Actions();
@@ -747,7 +767,16 @@ static int32 HitRow(const TArray<FOption>& Options,float U,float V,int32& Dir)
         const auto& R=Options[I];
         if(U>=R.X && U<R.X+R.W && V>=R.Y && V<R.Y+R.H){
             if(R.Id==PlayPick) Dir=U<R.X+BrowseWidth?-1:U>=R.X+R.W-BrowseWidth?1:0;
-            else Dir=R.Adjust && U<R.X+R.W*.55f?-1:1;
+            else if(R.Adjust){
+                const bool Compact=R.W<240.f;
+                const bool Small=R.W<300.f;
+                const float Pad=Compact?12.f:19.f;
+                const float ValW=Compact?R.W*.20f:R.W*(Small?.16f:.44f);
+                const float ValRight=R.X+R.W-Pad;
+                const float ValLeft=ValRight-ValW;
+                const float ValMid=(ValLeft+ValRight)*.5f;
+                Dir=U<ValMid?-1:1;
+            }else Dir=1;
             return I;
         }
     }
@@ -866,12 +895,14 @@ void AArenaRunner::CommitFrontTextDraft(const FString& InText)
     FrontTextDraft=InText.TrimStartAndEnd().Left(160);
     bTypingFrontText=false;
     if(FrontPage==5){
-        if(!ArenaFront::ParseAddress(FrontTextDraft,ArenaFront::PendingLAN,&ArenaFront::bPendingExternal))
+        FString& Lan=ArenaFront::PendingLANRef(this);
+        bool& Ext=ArenaFront::PendingExternalRef(this);
+        if(!ArenaFront::ParseAddress(FrontTextDraft,Lan,&Ext))
             FrontNotice=TEXT("Invalid address. Try 192.168.1.20:7777, arena.example.com:7777 or [::1]:7777.");
         else{
-            FrontNotice=ArenaFront::bPendingExternal?
-                FString::Printf(TEXT("External server ready: %s. Join only trusted hosts."),*ArenaFront::PendingLAN):
-                FString::Printf(TEXT("Server address ready: %s."),*ArenaFront::PendingLAN);
+            FrontNotice=Ext?
+                FString::Printf(TEXT("External server ready: %s. Join only trusted hosts."),*Lan):
+                FString::Printf(TEXT("Server address ready: %s."),*Lan);
         }
     }else if(FrontPage==6 && ModBrowser && !FrontTextDraft.IsEmpty()){
         ModBrowser->Fetch(FrontTextDraft);
@@ -896,7 +927,7 @@ void AArenaRunner::SetFrontFocus(bool Show)
     }else{
         PC->bShowMouseCursor=Show;
         if(Show) PC->SetInputMode(FInputModeGameAndUI().SetHideCursorDuringCapture(false));
-        else PC->SetInputMode(FInputModeGameOnly());
+        else PC->SetInputMode(FInputModeGameOnly().SetConsumeCaptureMouseDown(false));
     }
     if(Show){
         float X,Y;
@@ -954,6 +985,7 @@ void AArenaRunner::FrontAction(int Row,int Direction)
         break;
     }
     case SaltSeries: bSaltSeries=!bSaltSeries; break;
+    case SaltDefusal: bSaltDefusal=!bSaltDefusal; break;
     case RelayCrew: bRelayCrew=!bRelayCrew; break;
     case SoloBots: G->SoloRivals=(G->SoloRivals+5+Direction)%5; break;
     case RoomBots: ChoiceBots=(ChoiceBots+5+Direction)%5; break;
@@ -1100,23 +1132,25 @@ void AArenaRunner::FrontAction(int Row,int Direction)
     case TypeAddress:
         bTypingFrontText=!bTypingFrontText;
         if(bTypingFrontText){
-            FrontTextDraft=PendingLAN;
+            FrontTextDraft=PendingLANRef(this);
             FrontNotice=TEXT("Type IPv4, IPv6, Tailscale or hostname (e.g. 192.168.1.20:7777), then press ENTER.");
         }
         break;
     case Paste:{
         FString Content; FPlatformApplicationMisc::ClipboardPaste(Content);
-        if(!ParseAddress(Content,PendingLAN,&bPendingExternal))
+        FString& Lan=PendingLANRef(this);
+        bool& Ext=PendingExternalRef(this);
+        if(!ParseAddress(Content,Lan,&Ext))
             FrontNotice=TEXT("Copy a host IP or DNS name and optional port, e.g. 192.168.1.20:7777 or arena.example.com:7777.");
         else{
-            FrontNotice=bPendingExternal?
-                FString::Printf(TEXT("External server ready: %s. Join only trusted hosts."),*PendingLAN):
-                FString::Printf(TEXT("Server address ready: %s."),*PendingLAN);
+            FrontNotice=Ext?
+                FString::Printf(TEXT("External server ready: %s. Join only trusted hosts."),*Lan):
+                FString::Printf(TEXT("Server address ready: %s."),*Lan);
             FrontRow=Row+1;
         }
         break;}
     case Container: case Address:{
-        const FString Endpoint=A==Container?FString(TEXT("127.0.0.1:7777")):PendingLAN;
+        const FString Endpoint=A==Container?FString(TEXT("127.0.0.1:7777")):PendingLANRef(this);
         if(Endpoint.IsEmpty()) break;
         RememberLobbySettings();
         FrontNotice=TEXT("Connecting to ")+Endpoint+TEXT("...");
@@ -1225,15 +1259,21 @@ bool AArenaRunner::FrontInput(APlayerController* PC,AArenaState* S)
         if(Key(EKeys::AnyKey)) FrontNotice=TEXT("Reserved key. Try a letter, number or mouse button.");
         return true;
     }
-    if(bTypingFrontText && bFrontFocus && (S->bLobbyOpen || bMenu))
+    if(bTypingFrontText && bFrontFocus && (S->bLobbyOpen || bMenu)){
+        if(Cast<AArenaPlayerController>(PC) && !GUsingNullRHI && FSlateApplication::IsInitialized())
+            return true;
         return HandleTypingInput(this,PC);
+    }
     if(S->ReturnVote.Active() && (Key(EKeys::Y) || Key(EKeys::N))){
         ServerReturnVote(S->ReturnVote.Serial,false,!Key(EKeys::N));
         return true;
     }
     if(!S->bLobbyOpen && !bMenu){
         if(bFrontFocus || bResultsFocus){bResultsFocus=false; SetFrontFocus(false);}
-        if(Esc){bMenu=true; OpenFrontPage(3); SetFrontFocus(true); return true;}
+        if(Esc){
+            if(DismissConversionOverlay(PC)) return true;
+            bMenu=true; OpenFrontPage(3); SetFrontFocus(true); return true;
+        }
         if(S->Warmup>0) return true;
         if(Key(EKeys::R) && S->Playlist!="SALTRUN" && GetNetMode()==NM_Standalone && !S->FreeRun){Rematch(); return true;}
         return false;
@@ -1268,20 +1308,30 @@ bool AArenaRunner::FrontInput(APlayerController* PC,AArenaState* S)
     bool Click=false; int Dir=1;
     if(Scale>0 && PC->GetMousePosition(X,Y)){
         const FVector2D Here(X,Y);
-        const bool Press=Key(EKeys::LeftMouseButton);
+        const bool PressL=Key(EKeys::LeftMouseButton);
+        const bool PressR=Key(EKeys::RightMouseButton);
+        const bool Press=PressL || PressR;
         if(Press || Here!=MenuMouse){
             const float U=(X-W*.5f)/Scale+720, V=(Y-H*.5f)/Scale+405;
-            if(Press && HandleNavClick(this,S,U,V)) return true;
+            if(PressL && HandleNavClick(this,S,U,V)) return true;
             const int32 Hit=HitRow(Options,U,V,Dir);
-            if(Hit!=INDEX_NONE){FrontRow=Hit; Click=Press;}
+            if(Hit!=INDEX_NONE){
+                FrontRow=Hit;
+                if(PressL) Click=true;
+                else if(PressR && Options[Hit].Adjust){ Dir=-1; Click=true; }
+            }
         }
         MenuMouse=Here;
     }
     if(Click){ FrontAction(FrontRow,Dir); return true; }
-    FrontRow=(FrontRow+N+int(Key(EKeys::Down)||Key(EKeys::MouseScrollDown))-int(Key(EKeys::Up)||Key(EKeys::MouseScrollUp)))%N;
-    if(FrontPage==10 && (Key(EKeys::Left) || Key(EKeys::Right))){
-        if(FrontRow<BindingCount) FrontRow=FrontRow%BindingRows+(Key(EKeys::Right)?BindingRows:0);
-        else FrontRow=BindingCount+(FrontRow-BindingCount+(Key(EKeys::Right)?1:2))%3;
+    const bool MoveDown=Key(EKeys::Down) || Key(EKeys::S) || Key(EKeys::Gamepad_DPad_Down) || Key(EKeys::MouseScrollDown);
+    const bool MoveUp=Key(EKeys::Up) || Key(EKeys::W) || Key(EKeys::Gamepad_DPad_Up) || Key(EKeys::MouseScrollUp);
+    const bool MoveLeft=Key(EKeys::Left) || Key(EKeys::A) || Key(EKeys::Gamepad_DPad_Left);
+    const bool MoveRight=Key(EKeys::Right) || Key(EKeys::D) || Key(EKeys::Gamepad_DPad_Right);
+    FrontRow=(FrontRow+N+int(MoveDown)-int(MoveUp))%N;
+    if(FrontPage==10 && (MoveLeft || MoveRight)){
+        if(FrontRow<BindingCount) FrontRow=FrontRow%BindingRows+(MoveRight?BindingRows:0);
+        else FrontRow=BindingCount+(FrontRow-BindingCount+(MoveRight?1:2))%3;
         return true;
     }
     if(FrontPage==11 && Key(EKeys::Tab)){
@@ -1291,13 +1341,42 @@ bool AArenaRunner::FrontInput(APlayerController* PC,AArenaState* S)
         else FrontRow=TotalOpts+((FrontRow-TotalOpts+1)%4);
         return true;
     }
-    if(FrontPage==11 && FrontRow>=FArenaGraphicsSettings::OptionCount && (Key(EKeys::Left) || Key(EKeys::Right))){
+    if(FrontPage==11 && FrontRow>=FArenaGraphicsSettings::OptionCount && (MoveLeft || MoveRight)){
         constexpr int32 TotalOpts=FArenaGraphicsSettings::OptionCount;
-        FrontRow=TotalOpts+(FrontRow-TotalOpts+(Key(EKeys::Right)?1:3))%4;
+        FrontRow=TotalOpts+(FrontRow-TotalOpts+(MoveRight?1:3))%4;
         return true;
     }
     if(Key(EKeys::Enter) || Key(EKeys::SpaceBar)) FrontAction(FrontRow,Options[FrontRow].Id==PlayPick?0:1);
-    else if(Options[FrontRow].Adjust && (Key(EKeys::Left)||Key(EKeys::Right))) FrontAction(FrontRow,Key(EKeys::Left)?-1:1);
+    else if((Options[FrontRow].Adjust || Options[FrontRow].Id==PlayPick) && (MoveLeft || MoveRight))
+        FrontAction(FrontRow,MoveLeft?-1:1);
+    else if(MoveLeft || MoveRight){
+        const int32 Step=MoveRight?1:-1;
+        const auto& Cur=Options[FrontRow];
+        const float CurMidX=Cur.X+Cur.W*.5f, CurMidY=Cur.Y+Cur.H*.5f;
+        int32 Best=INDEX_NONE; float BestScore=FLT_MAX;
+        for(int32 I=0;I<N;++I){
+            if(I==FrontRow) continue;
+            const auto& Cand=Options[I];
+            const float CandMidX=Cand.X+Cand.W*.5f, CandMidY=Cand.Y+Cand.H*.5f;
+            const float DX=(CandMidX-CurMidX)*Step;
+            const float DY=FMath::Abs(CandMidY-CurMidY);
+            if(DX<=2.f || DY>FMath::Max(Cur.H,Cand.H)*1.25f) continue;
+            const float Score=DY*4.f+DX;
+            if(Score<BestScore){ BestScore=Score; Best=I; }
+        }
+        if(Best==INDEX_NONE){
+            // Wrap horizontally across items in the same visual row band.
+            float ExtremeX=CurMidX;
+            for(int32 I=0;I<N;++I){
+                if(I==FrontRow) continue;
+                const auto& Cand=Options[I];
+                const float CandMidX=Cand.X+Cand.W*.5f, CandMidY=Cand.Y+Cand.H*.5f;
+                if(FMath::Abs(CandMidY-CurMidY)>FMath::Max(Cur.H,Cand.H)*1.25f) continue;
+                if(MoveRight?CandMidX<ExtremeX:CandMidX>ExtremeX){ ExtremeX=CandMidX; Best=I; }
+            }
+        }
+        if(Best!=INDEX_NONE) FrontRow=Best;
+    }
     return true;
 }
 
@@ -1359,11 +1438,13 @@ void AArenaHUD::DrawLobby(AArenaRunner* H,const AArenaState* S)
             CenterText(TEXT("RESET BASE"),1278.f,110.f,55.f,14.f,White);
         }
     }else{
-        Text(TEXT("ARENA  /  01"),704,55,16,260,Muted,true);
+        if(bShowHUD) Text(ArenaBuildLabel::Full(),704,55,23,314,Mint,true);
     }
     const TCHAR* Titles[]={TEXT("Play"),TEXT("Settings"),TEXT("Gameplay switches"),TEXT("Match menu"),
         TEXT("Waiting room"),TEXT("Multiplayer / Join"),TEXT("Manage mods"),TEXT("Player profile"),TEXT("Reopen the room?"),TEXT("Next match switches"),TEXT("Controls"),TEXT("Display & Graphics")};
-    Text(H->bFrontTravel?TEXT("Loading..."):Titles[H->FrontPage],86,129,50,608,White);
+    const bool ShowVersion=bShowHUD && ShowTopNav(H,S);
+    Text(H->bFrontTravel?TEXT("Loading..."):Titles[H->FrontPage],86,129,50,ShowVersion?352:608,White);
+    if(ShowVersion) Text(ArenaBuildLabel::Full(),700,129,24,246,Mint,true);
     if(H->bFrontTravel) return;
     const auto Options=Rows(H);
     for(int I=0;I<Options.Num();++I){
@@ -1392,7 +1473,20 @@ void AArenaHUD::DrawLobby(AArenaRunner* H,const AArenaState* S)
         const float NameW=Compact?(R.Value.IsEmpty()?R.W*.86f:R.W*.68f):R.W*(Small?.73f:.48f);
         const float ValW=Compact?R.W*.20f:R.W*(Small?.16f:.44f);
         Text(R.Name,R.X+Pad,Mid,NameH,NameW,Selected?Ink:White);
-        Text(R.Adjust?TEXT("<   ")+R.Value+TEXT("   >"):R.Value,R.X+R.W-Pad,Mid,ValH,ValW,Selected?Ink:Muted,true);
+        if(R.Adjust){
+            const float ValRight=R.X+R.W-Pad;
+            const float ValLeft=ValRight-ValW;
+            const float ArrowW=FMath::Min(24.f,ValW*.18f);
+            Text(TEXT("<"),ValLeft,Mid,ValH,ArrowW,Selected?Ink:Mint);
+            Text(TEXT(">"),ValRight,Mid,ValH,ArrowW,Selected?Ink:Mint,true);
+            const float InnerW=FMath::Max(16.f,ValW-2.f*ArrowW-8.f);
+            auto* Font=FArenaUIStyle::CanvasFont(); float VW=0,VH=0;
+            GetTextSize(R.Value,VW,VH,Font,1);
+            const float VSize=FMath::Min(ValH/FMath::Max(1.f,VH),InnerW/FMath::Max(1.f,VW));
+            DrawText(R.Value,Selected?Ink:Muted,OX+(ValLeft+ArrowW+4.f+(InnerW-VW*VSize)*.5f)*K,OY+(Mid-VH*VSize*.5f)*K,Font,K*VSize);
+        }else{
+            Text(R.Value,R.X+R.W-Pad,Mid,ValH,ValW,Selected?Ink:Muted,true);
+        }
     }
     if(H->FrontPage==10){
         const bool Waiting=H->AwaitBinding.IsValid();
@@ -1564,6 +1658,7 @@ void AArenaHUD::DrawLobby(AArenaRunner* H,const AArenaState* S)
     FString Detail=Custom?FString(TEXT("Select this profile to use it in the base game.")):FString(Info[ModeIndex]);
     if(Preview && ModeIndex==8) Detail=MapIndex==4?TEXT("Twin Forts   /   Capture on the upper deck."):TEXT("Two Forts   /   Capture at your flag stand.");
     if(!Custom && ModeIndex==6 && H->bSaltSeries) Detail=TEXT("First to 3. At 2-2, play to 4.");
+    if(!Custom && ModeIndex==6 && H->bSaltDefusal) Detail+=TEXT("   /   Bomb Defusal.");
     if(Custom && H->ModBrowser) Detail=TEXT("Version ")+H->ModBrowser->Versions.FindRef(Community(H))+TEXT("   /   ")+Names[ModeIndex];
     if(H->FrontPage==0 && HasRecipe) Detail=TEXT("Rules   /   ")+Session->LobbyProfile;
     if(H->FrontPage==4){
@@ -1680,10 +1775,17 @@ void AArenaHUD::DrawLobby(AArenaRunner* H,const AArenaState* S)
         Box(1090.f,672.f,298.f,30.f,Tile);
         Box(1090.f,672.f,3.f,30.f,H->ChoiceMode==0?Mint:Muted);
         Text(TEXT("BOTS"),1104.f,687.f,13.5f,84.f,Muted);
-        const FString BotsVal=(H->ChoiceMode==0 && Session)
-            ? (Session->SoloRivals==0?FString(TEXT("<  0  OFF  >")):Session->SoloRivals==1?FString(TEXT("<  1  DUEL  >")):FString::Printf(TEXT("<  %d  BOTS  >"),Session->SoloRivals))
-            : FString(TEXT("MODE AUTO"));
-        Text(BotsVal,1376.f,687.f,14.5f,176.f,H->ChoiceMode==0?White:Muted,true);
+        if(H->ChoiceMode==0 && Session){
+            const FString BotsNum=Session->SoloRivals==0?FString(TEXT("0  OFF")):Session->SoloRivals==1?FString(TEXT("1  DUEL")):FString::Printf(TEXT("%d  BOTS"),Session->SoloRivals);
+            Text(TEXT("<"),1206.f,687.f,15.f,18.f,Mint);
+            Text(TEXT(">"),1376.f,687.f,15.f,18.f,Mint,true);
+            auto* Font=FArenaUIStyle::CanvasFont(); float BW=0,BH=0;
+            GetTextSize(BotsNum,BW,BH,Font,1);
+            const float BSize=FMath::Min(14.5f/FMath::Max(1.f,BH),132.f/FMath::Max(1.f,BW));
+            DrawText(BotsNum,White,OX+(1224.f+(134.f-BW*BSize)*.5f)*K,OY+(687.f-BH*BSize*.5f)*K,Font,K*BSize);
+        }else{
+            Text(TEXT("MODE AUTO"),1376.f,687.f,14.5f,176.f,Muted,true);
+        }
     }else{
         const float CardHeight=H->FrontPage==6 && Preview?130.f:241.f;
         Box(784,181,566,CardHeight,FLinearColor(.004f,.011f,.017f,.94f));
@@ -1751,7 +1853,7 @@ void AArenaHUD::DrawLobby(AArenaRunner* H,const AArenaState* S)
     }else if(H->FrontPage==5){
         Line(TEXT("Docker    /    Two players, ready up together."),0,White);
         Line(TEXT("Type an IP/hostname directly, or press Ctrl+V to paste."),1,Muted);
-        Line(bPendingExternal?TEXT("External host staged. Verify the operator before joining."):TEXT("Confirm the address and UDP port before joining."),2,bPendingExternal?Gold:Muted);
+        Line(PendingExternalRef(H)?TEXT("External host staged. Verify the operator before joining."):TEXT("Confirm the address and UDP port before joining."),2,PendingExternalRef(H)?Gold:Muted);
         if(GetWorld()) ArenaLanDiscovery::PollRooms(GetWorld()->GetTimeSeconds(),DiscoveredLanRooms);
         Text(H->SupportsLocalSession()?TEXT("LOCAL SESSION"):TEXT("LAN AUTO-DISCOVERY  (UDP 17869)"),786,560,15,340,Mint);
         if(DiscoveredLanRooms.IsEmpty()){

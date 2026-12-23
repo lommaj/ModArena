@@ -117,7 +117,7 @@ void AArenaPlayerController::ApplyUiInputMode(bool bShowUi, bool bFlushPressedKe
     }
     else
     {
-        SetInputMode(FInputModeGameOnly());
+        SetInputMode(FInputModeGameOnly().SetConsumeCaptureMouseDown(false));
     }
 }
 
@@ -308,7 +308,8 @@ bool FArenaControllerAndSubsystemsTest::RunTest(const FString&)
     TestEqual(TEXT("SaltRun catalog key"), FString(Salt.CatalogKey), FString(TEXT("salt")));
 
     // 3. UArenaSettingsSubsystem preserves ModBrowser, listings, and bindings independent of pawn lifetime.
-    UArenaSettingsSubsystem* Sub = NewObject<UArenaSettingsSubsystem>(GetTransientPackage());
+    UGameInstance* TempGI = NewObject<UGameInstance>(GetTransientPackage());
+    UArenaSettingsSubsystem* Sub = TempGI ? NewObject<UArenaSettingsSubsystem>(TempGI) : nullptr;
     TestNotNull(TEXT("Settings subsystem constructed"), Sub);
     if (Sub)
     {

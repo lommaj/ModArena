@@ -231,36 +231,7 @@ void AArenaHUD::DrawHUD()
         Label(FString::Printf(TEXT("OVERDRIVE   %.1fs"),Hero->HasteTime),38*S,PowY+6*S,1.05f,GoldPow);
     }
     // Live in-game chat log + active typing box (T = All, Y = Team)
-    {
-        const int32 TotalChat=State->ChatLog.Num();
-        const int32 ShowCount=FMath::Min(TotalChat,6);
-        const float ChatBaseY=(Hero->bTypingChat?H-226*S:H-196*S);
-        for(int32 I=0;I<ShowCount;++I){
-            const auto& Line=State->ChatLog[TotalChat-1-I];
-            const float Alpha=FMath::Clamp((11.f-Line.Age)/2.f,0.f,1.f);
-            const float RowY=ChatBaseY-I*26*S;
-            const FString Prefix=(Line.bTeamOnly?FString(TEXT("[TEAM] ")):FString())+Line.Sender+TEXT(": ");
-            const FString Full=Prefix+Line.Text;
-            float TW=0.f,TH=0.f;
-            GetTextSize(Full,TW,TH,FArenaUIStyle::CanvasFont(),.96f*S);
-            const float BoxW=FMath::Min(540*S,TW+26*S);
-            DrawRect(FLinearColor(Ink.R,Ink.G,Ink.B,Ink.A*Alpha),24*S,RowY,BoxW,23*S);
-            const FLinearColor TagCol=Line.Team==0?Red:Line.Team==1?Ice:FLinearColor(.18f,.95f,.72f);
-            DrawRect(FLinearColor(TagCol.R,TagCol.G,TagCol.B,Alpha),24*S,RowY,3*S,23*S);
-            float PW=0.f,PH=0.f;
-            GetTextSize(Prefix,PW,PH,FArenaUIStyle::CanvasFont(),.96f*S);
-            Label(Prefix,34*S,RowY+3*S,.96f,FLinearColor(TagCol.R,TagCol.G,TagCol.B,Alpha));
-            Label(Line.Text,34*S+PW,RowY+3*S,.96f,FLinearColor(1.f,1.f,1.f,Alpha));
-        }
-        if(Hero->bTypingChat){
-            const float BarY=H-194*S;
-            const FLinearColor BarCol=Hero->bChatTeamOnly?FLinearColor(1.f,.76f,.18f):FLinearColor(.18f,.95f,.72f);
-            DrawRect(FLinearColor(.004f,.011f,.019f,.95f),24*S,BarY,520*S,30*S);
-            DrawRect(BarCol,24*S,BarY,4*S,30*S);
-            const FString Prompt=(Hero->bChatTeamOnly?FString(TEXT("TEAM: ")):FString(TEXT("SAY: ")))+Hero->ChatDraft+TEXT("_");
-            Label(Prompt,36*S,BarY+6*S,1.02f,White);
-        }
-    }
+    DrawSharedCombatOverlays(Hero,State);
     DrawRect(Ink,X-70*S,H-80*S,140*S,40*S);
     Label(FString::Printf(TEXT("%.1f  m/s"),Hero->GetVelocity().Size2D()/100.),X,H-71*S,1.4f,White,true);
     bool bGrappleInRange=false;
@@ -294,39 +265,51 @@ void AArenaHUD::DrawHUD()
         Label(GrappleText,X,H-107*S,1.02f,GrappleTint,true);
     }
     const auto* Salt=Cast<ASaltRunner>(Hero);
-    if(Salt && Hero->Health>0 && State->Flow.Phase=="Live"){
+    if(Salt && Hero->Health>0 && (State->Flow.Phase=="Live" || (State->Flow.Phase=="Buy" && !Salt->bBuyMenuOpen))){
         const auto& Ammo=Salt->Ammo;
-        const float Left=W-324*S, Top=H-150*S;
+        const float Left=W-344*S, Top=H-176*S;
         const bool Knife=Salt->Kit==SaltShop::Knot;
         const bool Low=!Knife && Ammo.Loaded*4<=Ammo.Capacity();
         const FLinearColor Mint=High?Ice:FLinearColor(.15f,1.f,.72f);
+        const FLinearColor Gold=FLinearColor(1.f,.84f,.24f);
         const FLinearColor Color=Low?FLinearColor(1.f,.58f,.13f):Mint;
-        DrawRect(Ink,Left,Top,300*S,126*S);
-        Label(ArenaCatalog::View(State,0,Salt->Kit).Name().ToString(),Left+14*S,Top+9*S,1.10f,White);
+        DrawRect(Ink,Left,Top,320*S,152*S);
+        // Loadout slots strip: [1] Primary | [2] Sidearm | [3] Knife
+        const bool HasPri=Salt->PrimaryKit!=INDEX_NONE;
+        const FString S1=HasPri?FString(TEXT("[1] PRI")):FString(TEXT("[1] ---"));
+        const FString S2=TEXT("[2] PISTOL");
+        const FString S3=TEXT("[3] KNIFE");
+        Label(S1,Left+14*S,Top+7*S,.90f,Salt->ActiveSlot==0?Mint:(HasPri?White:FLinearColor(.34f,.38f,.43f)));
+        Label(S2,Left+104*S,Top+7*S,.90f,Salt->ActiveSlot==1?Mint:White);
+        Label(S3,Left+214*S,Top+7*S,.90f,Salt->ActiveSlot==2?Mint:White);
+        Label(ArenaCatalog::View(State,0,Salt->Kit).Name().ToString(),Left+14*S,Top+27*S,1.08f,White);
+        Label(FString::Printf(TEXT("$%d"),Salt->Credits),Left+232*S,Top+27*S,1.08f,Gold);
         if(Knife){
-            Label(TEXT("MELEE"),Left+14*S,Top+36*S,1.48f,Mint);
+            Label(TEXT("MELEE"),Left+14*S,Top+56*S,1.48f,Mint);
         }else{
-            Label(FString::Printf(TEXT("%02d  /  %02d"),Ammo.Loaded,Ammo.Reserve),Left+14*S,Top+31*S,1.74f,Color);
+            Label(FString::Printf(TEXT("%02d  /  %02d"),Ammo.Loaded,Ammo.Reserve),Left+14*S,Top+51*S,1.70f,Color);
             const bool Busy=Ammo.Reloading();
             const float Ratio=Busy?Ammo.Progress(State->GetServerWorldTimeSeconds()):
                 float(Ammo.Loaded)/FMath::Max(1,Ammo.Capacity());
-            DrawRect(FLinearColor(.09f,.13f,.17f),Left+14*S,Top+64*S,272*S,4*S);
-            DrawRect(Color,Left+14*S,Top+64*S,272*S*Ratio,4*S);
+            DrawRect(FLinearColor(.09f,.13f,.17f),Left+14*S,Top+84*S,292*S,4*S);
+            DrawRect(Color,Left+14*S,Top+84*S,292*S*Ratio,4*S);
             const TCHAR* Hint=Busy?TEXT("RELOADING"):Ammo.Reserve==0?TEXT("NO RESERVE"):TEXT("R   RELOAD");
-            Label(Hint,Left+173*S,Top+38*S,.92f,Busy?Mint:White);
+            Label(Hint,Left+193*S,Top+58*S,.92f,Busy?Mint:White);
         }
         const uint8 Pick=Salt->AvailableGrenade();
         const TCHAR* Names[]={TEXT("HE"),TEXT("SMOKE"),TEXT("FLASH")};
         for(int32 I=0;I<3;++I){
             const bool Ready=(Salt->GrenadeMask & (1<<I))!=0;
-            const float At=Left+(14+I*92)*S;
+            const float At=Left+(14+I*98)*S;
             const FLinearColor Text=Pick==I?Mint:Ready?White:FLinearColor(.34f,.38f,.43f);
-            if(Pick==I) DrawRect(Mint,At,Top+76*S,3*S,17*S);
-            Label(Names[I],At+9*S,Top+76*S,1.02f,Text);
+            if(Pick==I) DrawRect(Mint,At,Top+96*S,3*S,17*S);
+            Label(Names[I],At+9*S,Top+96*S,1.02f,Text);
         }
+        const FString GearFlags=(Salt->bHasHelmet?TEXT("HELM  "):TEXT(""))+FString(Salt->bHasDefuseKit?TEXT("KIT"):TEXT(""));
         const TCHAR* Prompt=Salt->ThrowingGrenade()?TEXT("THROWING"):Pick>=3?
-            TEXT("NO GRENADES"):TEXT("C   THROW       H   CYCLE");
-        Label(Prompt,Left+14*S,Top+101*S,.97f,White);
+            TEXT("NO GRENADES"):TEXT("C THROW    H CYCLE");
+        Label(Prompt,Left+14*S,Top+121*S,.92f,White);
+        if(!GearFlags.IsEmpty()) Label(GearFlags,Left+214*S,Top+121*S,.92f,Mint);
     }else if(!Salt && !UArenaGear::Draw(this,Hero,State)){
         DrawRect(Ink,W-304*S,H-108*S,280*S,84*S);
         if(State->bFromLobby){
@@ -416,17 +399,6 @@ void AArenaHUD::DrawHUD()
         if(Hero->Cue==5 && State->Playlist=="SALTRUN") Text=TEXT("UTILITY");
         CueLabel(Text,X,Y+48*S,Hero->Cue==8?White:Ice);
     }
-    if(Hero->MedalTime>0.f && !Hero->MedalTitle.IsEmpty() && State->Winner<0 && State->Warmup<=0){
-        const float Alpha=FMath::Clamp(Hero->MedalTime/.35f,0.f,1.f);
-        const FLinearColor Accent=Hero->MedalAccent==2?Red:Hero->MedalAccent==1?FLinearColor(1.f,.78f,.16f):FLinearColor(.14f,.96f,.76f);
-        const FLinearColor Bg(Ink.R,Ink.G,Ink.B,Ink.A*Alpha);
-        const FLinearColor Bar(Accent.R,Accent.G,Accent.B,Alpha);
-        const float Top=136.f*S;
-        DrawRect(Bg,X-148.f*S,Top,296.f*S,58.f*S);
-        DrawRect(Bar,X-148.f*S,Top,296.f*S,3.f*S);
-        Label(Hero->MedalTitle,X,Top+9.f*S,1.55f,Bar,true);
-        if(!Hero->MedalSub.IsEmpty()) Label(Hero->MedalSub,X,Top+36.f*S,.95f,FLinearColor(1,1,1,Alpha),true);
-    }
     FVector2D Reticle(X,Y);
     if(Salt && PlayerOwner && PlayerOwner->GetViewTarget()==Hero && State->Flow.Phase=="Live"){
         const auto Offset=Salt->Spray.Offset(GetWorld()->GetTimeSeconds(),Salt->Kit,State->Flow.Serial);
@@ -450,11 +422,6 @@ void AArenaHUD::DrawHUD()
             DrawLine(BX,Y-Arm,BX-Side*4.f*S,Y-Arm,HookCol,Thick);
             DrawLine(BX,Y+Arm,BX-Side*4.f*S,Y+Arm,HookCol,Thick);
         }
-    }
-    if(PlayerOwner && !Hero->DamageArcs.IsEmpty()){
-        FVector ViewLoc; FRotator ViewRot;
-        PlayerOwner->GetPlayerViewPoint(ViewLoc,ViewRot);
-        ArenaReticle::DrawDamageArcs(*this,X,Y,S,High,*Hero,float(ViewRot.Yaw));
     }
     if(!State->BotCards.IsEmpty() && ArenaPointer::Standings(PlayerOwner,Hero->Bindings.Key(EKeys::Tab))){
         struct FStanding {FString Name; int32 Frags,Deaths; bool Local;};
@@ -489,5 +456,84 @@ void AArenaHUD::DrawHUD()
         const bool Network=GetNetMode()!=NM_Standalone;
         const FString Hint=Network?(!State->BotCards.IsEmpty()?Hero->Bindings.Hint(EKeys::Tab)+TEXT("   STANDINGS"):TEXT("WAITING FOR HOST")):TEXT("R   PLAY AGAIN");
         Label(FString::Printf(TEXT("%.1f SECONDS      /      %s"),State->Elapsed,*Hint),X,Y+22*S,1.4f,White,true);
+    }
+}
+
+void AArenaHUD::DrawSharedCombatOverlays(AArenaRunner* Hero,const AArenaState* State)
+{
+    if(!Canvas || !Hero || !State) return;
+    const float W=Canvas->SizeX,H=Canvas->SizeY,S=FMath::Min(W/1440.f,H/810.f);
+    const bool High=Hero->bContrast;
+    const FLinearColor Ice=High?FLinearColor::Yellow:FLinearColor(.08f,.85f,1);
+    const FLinearColor Red=High?FLinearColor(1,.47f,.23f):FLinearColor(1,.12f,.035f);
+    const FLinearColor White(1,1,1), Ink=High?FLinearColor::Black:FLinearColor(.004f,.009f,.018f,.8f);
+    auto Label=[&](FString T,float X,float Y,float Size,FLinearColor Color,bool Center=false){
+        float Width,Height;
+        GetTextSize(T,Width,Height,FArenaUIStyle::CanvasFont(),Size*S);
+        const float Left=X-(Center?Width*.5f:0);
+        if(High && Center && !T.IsEmpty()) DrawRect(Ink,Left-4*S,Y-1*S,Width+8*S,Height+2*S);
+        DrawText(T,Color,Left,Y,FArenaUIStyle::CanvasFont(),Size*S);
+    };
+    const int32 TotalChat=State->ChatLog.Num();
+    const float ChatBaseY=(Hero->bTypingChat?H-226*S:H-196*S);
+    int32 Shown=0;
+    for(int32 I=TotalChat-1;I>=0 && Shown<6;--I){
+        const auto& Line=State->ChatLog[I];
+        if(Line.bTeamOnly && (!Hero->Scorecard() || Line.Team!=Hero->Scorecard()->Team)) continue;
+        const float Alpha=FMath::Clamp((11.f-Line.Age)/2.f,0.f,1.f);
+        const float RowY=ChatBaseY-Shown*26*S;
+        ++Shown;
+        const FString Prefix=(Line.bTeamOnly?FString(TEXT("[TEAM] ")):FString())+Line.Sender+TEXT(": ");
+        const FString Full=Prefix+Line.Text;
+        float TW=0.f,TH=0.f;
+        GetTextSize(Full,TW,TH,FArenaUIStyle::CanvasFont(),.96f*S);
+        const float BoxW=FMath::Min(540*S,TW+26*S);
+        DrawRect(FLinearColor(Ink.R,Ink.G,Ink.B,Ink.A*Alpha),24*S,RowY,BoxW,23*S);
+        const FLinearColor TagCol=Line.Team==0?Red:Line.Team==1?Ice:FLinearColor(.18f,.95f,.72f);
+        DrawRect(FLinearColor(TagCol.R,TagCol.G,TagCol.B,Alpha),24*S,RowY,3*S,23*S);
+        float PW=0.f,PH=0.f;
+        GetTextSize(Prefix,PW,PH,FArenaUIStyle::CanvasFont(),.96f*S);
+        Label(Prefix,34*S,RowY+3*S,.96f,FLinearColor(TagCol.R,TagCol.G,TagCol.B,Alpha));
+        Label(Line.Text,34*S+PW,RowY+3*S,.96f,FLinearColor(1.f,1.f,1.f,Alpha));
+    }
+    if(Hero->bTypingChat){
+        const float BarY=H-194*S;
+        const FLinearColor BarCol=Hero->bChatTeamOnly?FLinearColor(1.f,.76f,.18f):FLinearColor(.18f,.95f,.72f);
+        DrawRect(FLinearColor(.004f,.011f,.019f,.95f),24*S,BarY,520*S,30*S);
+        DrawRect(BarCol,24*S,BarY,4*S,30*S);
+        const FString Prompt=(Hero->bChatTeamOnly?FString(TEXT("TEAM: ")):FString(TEXT("SAY: ")))+Hero->ChatDraft+TEXT("_");
+        Label(Prompt,36*S,BarY+6*S,1.02f,White);
+    }
+    if(ArenaCatalog::IsCircuit(State) && Hero->CircuitTrigger.LoadedCount>0 && Hero->Health>0 && State->Winner<0){
+        const FString VolleyText=Hero->CircuitTrigger.bTightVolley
+            ? FString::Printf(TEXT("ROCKETS  %d / 6  [TIGHT]"),Hero->CircuitTrigger.LoadedCount)
+            : FString::Printf(TEXT("ROCKETS  %d / 6"),Hero->CircuitTrigger.LoadedCount);
+        const FLinearColor RocketCol=Hero->CircuitTrigger.bTightVolley?FLinearColor(1.f,.56f,.14f):Ice;
+        DrawRect(Ink,W*.5f-124*S,H*.5f+78*S,248*S,28*S);
+        DrawRect(RocketCol,W*.5f-124*S,H*.5f+78*S,4*S,28*S);
+        Label(VolleyText,W*.5f,H*.5f+84*S,1.08f,RocketCol,true);
+    }else if(ArenaCatalog::IsCircuit(State) && Hero->CircuitTrigger.BioChargeCount>0 && Hero->Health>0 && State->Winner<0){
+        const FString BioText=FString::Printf(TEXT("BIO CHARGE  %d / 5"),Hero->CircuitTrigger.BioChargeCount);
+        const FLinearColor BioCol=FLinearColor(.24f,.96f,.34f);
+        DrawRect(Ink,W*.5f-124*S,H*.5f+78*S,248*S,28*S);
+        DrawRect(BioCol,W*.5f-124*S,H*.5f+78*S,4*S,28*S);
+        Label(BioText,W*.5f,H*.5f+84*S,1.08f,BioCol,true);
+    }
+    const float X=W*.5f,Y=H*.5f;
+    if(Hero->MedalTime>0.f && !Hero->MedalTitle.IsEmpty() && State->Winner<0 && State->Warmup<=0){
+        const float Alpha=FMath::Clamp(Hero->MedalTime/.35f,0.f,1.f);
+        const FLinearColor Accent=Hero->MedalAccent==2?Red:Hero->MedalAccent==1?FLinearColor(1.f,.78f,.16f):FLinearColor(.14f,.96f,.76f);
+        const FLinearColor Bg(Ink.R,Ink.G,Ink.B,Ink.A*Alpha);
+        const FLinearColor Bar(Accent.R,Accent.G,Accent.B,Alpha);
+        const float Top=136.f*S;
+        DrawRect(Bg,X-148.f*S,Top,296.f*S,58.f*S);
+        DrawRect(Bar,X-148.f*S,Top,296.f*S,3.f*S);
+        Label(Hero->MedalTitle,X,Top+9.f*S,1.55f,Bar,true);
+        if(!Hero->MedalSub.IsEmpty()) Label(Hero->MedalSub,X,Top+36.f*S,.95f,FLinearColor(1,1,1,Alpha),true);
+    }
+    if(PlayerOwner && !Hero->DamageArcs.IsEmpty()){
+        FVector ViewLoc; FRotator ViewRot;
+        PlayerOwner->GetPlayerViewPoint(ViewLoc,ViewRot);
+        ArenaReticle::DrawDamageArcs(*this,X,Y,S,High,*Hero,float(ViewRot.Yaw));
     }
 }

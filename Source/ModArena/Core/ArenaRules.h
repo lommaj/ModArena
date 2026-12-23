@@ -96,7 +96,74 @@ template<> struct TStructOpsTypeTraits<FArenaOrbList> : public TStructOpsTypeTra
     enum { WithNetDeltaSerializer = true };
 };
 
-// Server-owned cosmetic markers. No bones, particles or physics bodies replicate.
+// The server chooses the struck region, transmitted impulse and support state.
+// The recent contacts let clients reconstruct interrupted recovery even when
+// automatic fire produces more than one hit between replication updates.
+USTRUCT()
+struct FArenaRecoilSample
+{
+    GENERATED_BODY()
+    UPROPERTY() float At=0.f;
+    UPROPERTY() FVector_NetQuantizeNormal LocalDirection=FVector::ZeroVector;
+    UPROPERTY() FVector_NetQuantize LocalOffset=FVector::ZeroVector;
+    UPROPERTY() uint8 Region=0;
+    UPROPERTY() uint8 Strength=0;
+    UPROPERTY() uint8 Support=0; // airborne, swinging, planted or loaded in stride
+    UPROPERTY() uint8 Style=0; // Fixed at impact. Stance + 3 * upper-body response.
+};
+
+// Local to authority. Only the chosen style travels with each contact.
+struct FArenaResponseCycle
+{
+    struct FDeck
+    {
+        uint8 Last=3, Step=1, Remaining=0;
+        void Draw(uint8 Initial,bool Reverse,uint32 Seed);
+    };
+    FDeck Lower, Upper;
+    float LockedUntil=-1.f;
+    uint8 Choose(const FArenaRecoilSample& Hit,uint32 ActorSlot,uint16 Life);
+};
+
+// The server updates these markers only on injury or a lifecycle transition.
+// Animation samples the recovery locally from synchronized server time.
+USTRUCT()
+struct FArenaInjury
+{
+    GENERATED_BODY()
+    UPROPERTY() float LegAt=0.f;
+    UPROPERTY() float ArmAt=0.f;
+    UPROPERTY() float DistressAt=0.f;
+    UPROPERTY() uint8 LegSeverity=0;
+    UPROPERTY() uint8 ArmSeverity=0;
+    UPROPERTY() uint8 DistressSeverity=0;
+    UPROPERTY() uint8 LegSide=0; // 0 left, 1 right
+    UPROPERTY() uint8 ArmSide=0;
+    void Record(uint8 Region,int32 Damage,int32 Health,float Now,bool Heavy,uint8 Missing);
+};
+
+// Selected by the authoritative firing or projectile action, never inferred
+// from a damage number, a weapon currently held, or the heavy-fire flag.
+enum class EArenaFatalSource : uint8 { Ordinary, Explosion, Rail, Precision };
+constexpr bool ArenaShatters(EArenaFatalSource Source,int32 RemainingHealth,bool Frozen)
+{
+    return RemainingHealth<=0 && !Frozen && Source!=EArenaFatalSource::Ordinary;
+}
+
+// Only on death. Map a bone-relative contact into the pose shown by each viewer.
+USTRUCT()
+struct FArenaFatalContact
+{
+    GENERATED_BODY()
+    UPROPERTY() FName Bone;
+    UPROPERTY() FVector_NetQuantize10 Offset=FVector::ZeroVector;
+    UPROPERTY() FVector_NetQuantize10 Velocity=FVector::ZeroVector;
+    UPROPERTY() uint8 Severity=0;
+    UPROPERTY() uint8 Weakened=0;
+    UPROPERTY() bool Airborne=false;
+};
+
+// No joint transforms, particles or physics bodies replicate.
 USTRUCT()
 struct FArenaWounds
 {
@@ -106,10 +173,15 @@ struct FArenaWounds
     UPROPERTY() uint8 Missing=0;
     UPROPERTY() uint8 Region=0;
     UPROPERTY() uint8 Energy=0;
+    UPROPERTY() bool bShatter=false;
     UPROPERTY() float At=0.f;
     UPROPERTY() FVector_NetQuantizeNormal Direction=FVector::ZeroVector;
+    UPROPERTY() TArray<FArenaRecoilSample> Recent;
+    UPROPERTY() FArenaInjury Injury;
+    UPROPERTY() FArenaFatalContact Fatal;
+    FArenaResponseCycle ResponseCycle;
     void Contact(const class AArenaRunner* Pawn,const FHitResult& Hit,int32 Amount,bool Heavy,bool Burst,
-        float Now,int32& Progress,bool Alive);
+        float Now,int32& Progress,bool Alive, class USkeletalMeshComponent* Guide=nullptr,int32 GuideHealth=100);
     void PresentGuide(class AImpactRig* Rig,bool Down,float Now,float Spray,uint32 Seed) const;
 };
 

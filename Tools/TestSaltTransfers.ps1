@@ -67,8 +67,8 @@ function Wait-SaltPeer([string]$Role,[string]$Marker){
 
 function Confirm-SaltTransfers {
     $steps='buy:830','armor:830','early:830','live:830','spent:830',
-        'drop:031','far:031','wall:031','oldphase:031','swap:081','stale:081',
-        'pair:002','closer:002','nearest:801','exhausted:801','reclaim:830'
+        'drop:031','far:031','wall:031','oldphase:031','swap:080','stale:080',
+        'equipskip:030','dropskip:081','pair:002','closer:002','nearest:801','exhausted:801','reclaim:830'
     $roles=@()
     $summary=''
     foreach($name in $owned.Keys){
@@ -99,12 +99,12 @@ function Confirm-SaltTransfers {
     $events=Get-Content -LiteralPath $streams[0].FullName | ForEach-Object {ConvertFrom-Json -InputObject $_}
     $moves=@($events | Where-Object {$_.event -in 'salt.drop','salt.take','salt.return'})
     $sequence=($moves|ForEach-Object {"$($_.event)/$($_.actor)/$($_.value)"}) -join ','
-    $expected="salt.return/$attacker/1,salt.drop/$attacker/8,salt.drop/$defender/3,salt.take/$defender/8,salt.drop/$defender/8,salt.take/$attacker/8,salt.take/$defender/3"
+    $expected="salt.return/$attacker/1,salt.drop/$attacker/8,salt.take/$defender/8,salt.drop/$defender/3,salt.drop/$defender/8,salt.take/$attacker/8,salt.take/$defender/3"
     if($sequence -cne $expected){throw "Unexpected authoritative transactions $sequence"}
     $report=[ordered]@{sha256=$hash;session=$streams[0].BaseName;attacker=$attacker;defender=$defender;dropIds=$ids
         checks=$steps;transactions=$moves;port=$Port}
     $report | ConvertTo-Json -Depth 5 | Set-Content -LiteralPath "$run\Report.json"
-    "PASS $summary. Both clients confirmed all 16 checkpoints, owner inventory, public models and cleared floor."
+    "PASS $summary. Both clients confirmed all 18 checkpoints, owner inventory, public models and cleared floor."
 }
 
 $reservation=[Net.Sockets.UdpClient]::new()

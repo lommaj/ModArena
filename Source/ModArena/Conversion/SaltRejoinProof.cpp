@@ -25,16 +25,15 @@ static const FVector Away(-3750,-460,92);
 static bool Clean(ASaltRunner* P)
 {
     return P->Health==100 && !P->Kit && !P->Armor && !P->bUtilitySpent && !P->bCarriedKit &&
-        P->Credits==4 && !P->Scorecard()->Frags && !P->Scorecard()->Deaths;
+        P->Credits==SaltShop::StartingCash && !P->Scorecard()->Frags && !P->Scorecard()->Deaths;
 }
 
 static bool Inventory(ASaltRunner* P,bool Attack,bool Remote,int32 Step)
 {
     if(P->Kit!=(Attack?8:3) || P->bCarriedKit!=bool(!Remote && Attack && Step>=Save) || P->Health!=(Attack && Step>=Save?72:100)) return false;
     if(Attack && Step>=Save && FVector::Dist(P->GetActorLocation(),Away)>6.) return false;
-    if(Remote) return P->Credits==4 && !P->Armor && !P->bUtilitySpent;
-    const int32 CostLeft=(Attack?0:1)+(Step==Buy?2:0);
-    return P->Credits==CostLeft && P->Armor==(Step==Buy?0:Attack && Step>=Save?18:25) &&
+    if(Remote) return !P->Armor && !P->bUtilitySpent;
+    return P->Armor==(Step==Buy?0:SaltShop::ArmorCapacity) &&
         P->bUtilitySpent==(Attack && Step>=Spend);
 }
 

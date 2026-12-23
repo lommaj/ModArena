@@ -117,3 +117,65 @@ void AArenaMode::AdvanceLifecycle(double Now)
 {
     if(!bPublishingPhase && FlowMachine.Advance(Now)) PublishPhase();
 }
+
+EArenaMatchPhase AArenaState::ComputeMatchPhase() const
+{
+    if(bLobbyOpen) return EArenaMatchPhase::Lobby;
+    if(Winner>=0) return EArenaMatchPhase::Results;
+    if(Warmup>0.f) return EArenaMatchPhase::Warmup;
+    if(Overtime) return EArenaMatchPhase::Overtime;
+    return EArenaMatchPhase::Live;
+}
+
+void AArenaState::SyncMatchPhase()
+{
+    if(!HasAuthority()) return;
+    const EArenaMatchPhase Next=ComputeMatchPhase();
+    if(MatchPhase!=Next){
+        const EArenaMatchPhase Prev=MatchPhase;
+        MatchPhase=Next;
+        if(Next==EArenaMatchPhase::Live && Prev!=EArenaMatchPhase::Overtime){
+            MatchClockStart=GetServerWorldTimeSeconds();
+        }
+        ForceNetUpdate();
+    }
+}
+
+#if WITH_DEV_AUTOMATION_TESTS
+#include "ArenaInstance.h"
+#include "Misc/AutomationTest.h"
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FArenaUnifiedPhaseAndClockTest,"ModArena.State.UnifiedPhaseAndClock",
+    EAutomationTestFlags::EditorContext|EAutomationTestFlags::ClientContext|EAutomationTestFlags::EngineFilter)
+
+bool FArenaUnifiedPhaseAndClockTest::RunTest(const FString&)
+{
+    auto* S=NewObject<AArenaState>();
+    S->bLobbyOpen=true; S->Winner=-1; S->Warmup=0.f; S->Overtime=false;
+    TestEqual(TEXT("Lobby phase"),S->ComputeMatchPhase(),EArenaMatchPhase::Lobby);
+    S->bLobbyOpen=false; S->Warmup=3.f;
+    TestEqual(TEXT("Warmup phase"),S->ComputeMatchPhase(),EArenaMatchPhase::Warmup);
+    S->Warmup=0.f;
+    TestEqual(TEXT("Live phase"),S->ComputeMatchPhase(),EArenaMatchPhase::Live);
+    S->Overtime=true;
+    TestEqual(TEXT("Overtime phase"),S->ComputeMatchPhase(),EArenaMatchPhase::Overtime);
+    S->Winner=1;
+    TestEqual(TEXT("Results phase overrides overtime"),S->ComputeMatchPhase(),EArenaMatchPhase::Results);
+
+    // Server-clock phase countdown never underflows or exceeds duration.
+    S->Flow.Seconds=20;
+    S->Flow.Deadline=S->GetServerWorldTimeSeconds()+12.4;
+    TestTrue(TEXT("Server-clock countdown bounded"),S->PhaseSecondsLeft()>=0 && S->PhaseSecondsLeft()<=20);
+
+    // Per-instance UI state isolation (no process-global static bleed across PIE instances).
+    auto* A=NewObject<UArenaInstance>();
+    auto* B=NewObject<UArenaInstance>();
+    A->PendingLAN=TEXT("10.0.0.5:7777");
+    A->bPendingExternal=true;
+    A->PlayModeScroll=4;
+    A->LastTrackedActiveMode=7;
+    TestTrue(TEXT("Instance B LAN state isolated"),B->PendingLAN.IsEmpty() && !B->bPendingExternal);
+    TestTrue(TEXT("Instance B scroll state isolated"),B->PlayModeScroll==0 && B->LastTrackedActiveMode==INDEX_NONE);
+    return !HasAnyErrors();
+}
+#endif

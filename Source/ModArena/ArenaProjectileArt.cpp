@@ -136,6 +136,7 @@ EArchetype Classify(uint8 Kind, bool bCircuit, bool bAlt, bool bShard, bool bRel
         switch (Kind)
         {
         case 3:  return EArchetype::Rocket;  // Q3F Anchor (Soldier Rocket)
+        case 6:  return EArchetype::Rocket;  // Q3F Pyro Incendiary Rocket
         case 1:  return EArchetype::Grenade; // Q3F Bastion (Demoman Pipebomb)
         default: return EArchetype::Nail;    // Q3F Swift (Scout Nail) / Mender (Medic Syringe)
         }
@@ -144,14 +145,15 @@ EArchetype Classify(uint8 Kind, bool bCircuit, bool bAlt, bool bShard, bool bRel
     {
         switch (Kind)
         {
-        case CircuitPlay::Wisp:   return bAlt ? EArchetype::Grenade : EArchetype::Rocket;
-        case CircuitPlay::Vault:  return EArchetype::BioGlob;
-        case CircuitPlay::Loop:   return EArchetype::RipperBlade;
-        case CircuitPlay::Chorus: return EArchetype::PlasmaBolt;
-        case CircuitPlay::Nexus:  return EArchetype::ShockCore;
-        case CircuitPlay::Bloom:  return (bAlt && !bShard) ? EArchetype::FlakShell : EArchetype::FlakShard;
-        case CircuitPlay::Crown:  return EArchetype::RedeemerNuke;
-        default:                  return EArchetype::PlasmaBolt;
+        case CircuitPlay::Wisp:         return bAlt ? EArchetype::Grenade : EArchetype::Rocket;
+        case CircuitPlay::Vault:        return EArchetype::BioGlob;
+        case CircuitPlay::Loop:         return EArchetype::RipperBlade;
+        case CircuitPlay::Chorus:       return EArchetype::PlasmaBolt;
+        case CircuitPlay::Nexus:        return EArchetype::ShockCore;
+        case CircuitPlay::Bloom:        return (bAlt && !bShard) ? EArchetype::FlakShell : EArchetype::FlakShard;
+        case CircuitPlay::Crown:        return EArchetype::RedeemerNuke;
+        case CircuitPlay::Translocator: return EArchetype::TranslocatorDisc;
+        default:                        return EArchetype::PlasmaBolt;
         }
     }
     switch (Kind)
@@ -356,37 +358,56 @@ void Dress(UStaticMeshComponent* Core, AArenaState* State, uint8 Kind, bool bCir
         break;
 
     case EArchetype::FlakShard:
-        // UT99 Flak Cannon red-hot molten jagged metal chunk!
-        GlowTint = FLinearColor(1.f, .34f, .03f);
-        HotTint  = FLinearColor(1.f, .86f, .38f);
-        MetalPart.AddBox(FVector(0.f, 0.f, 0.f), FVector(6.5f, 4.2f, 2.8f), DarkSteel);
-        GlowPart.AddFrustumX(-9.f, 8.f, 1.8f, 5.0f, 5, GlowTint);
-        InnerHotPart.AddBox(FVector(2.f, 0.f, 0.f), FVector(4.2f, 2.6f, 2.0f), HotTint);
-        GlowPower = 8.5f;
-        LightCandela = 10.f; LightRadius = 240.f; LightColor = GlowTint;
+        // Blazing UT99 incandescent molten shrapnel: exposed white-gold core + jagged fiery amber fins + velocity tail!
+        GlowTint = FLinearColor(1.f, .46f, .05f);
+        HotTint  = FLinearColor(1.f, .96f, .72f);
+        InnerHotPart.AddBox(FVector(1.5f, 0.f, 0.f), FVector(6.2f, 3.6f, 2.8f), HotTint);
+        InnerHotPart.AddFrustumX(-5.f, 9.5f, 3.4f, 1.2f, 6, HotTint);
+        GlowPart.AddFrustumX(-22.f, 7.f, 0.9f, 5.2f, 6, GlowTint);
+        GlowPart.AddBox(FVector(-1.5f, 0.f, 2.8f), FVector(4.6f, 1.4f, 2.0f), GlowTint);
+        GlowPart.AddBox(FVector(-1.5f, 0.f, -2.8f), FVector(4.6f, 1.4f, 2.0f), GlowTint);
+        GlowPower = 20.f;
+        LightCandela = 30.f; LightRadius = 380.f; LightColor = FLinearColor(1.f, .58f, .14f);
         Core->SetWorldScale3D(FVector(0.001f));
         break;
 
     case EArchetype::FlakShell:
-        GlowTint = FLinearColor(1.f, .58f, .04f);
+        GlowTint = FLinearColor(1.f, .56f, .05f);
+        HotTint  = FLinearColor(1.f, .94f, .64f);
         if (UStaticMesh* Authored = LoadAuthoredProj(TEXT("/Game/Projectiles/SM_Proj_FlakShell")))
         {
             Core->EmptyOverrideMaterials();
             Core->SetStaticMesh(Authored);
             Core->SetWorldScale3D(FVector(1.0f));
             bUsingAuthoredMesh = true;
-            InnerHotPart.AddFrustumX(-26.f, -15.f, 1.4f, 4.8f, 8, ThrusterAmber);
+            GlowPart.AddFrustumX(-5.f, 5.f, 9.1f, 9.1f, 10, GlowTint);
+            GlowPart.AddFrustumX(-34.f, -15.f, 1.6f, 6.2f, 8, GlowTint);
+            InnerHotPart.AddFrustumX(-26.f, -15.f, 1.0f, 3.8f, 8, HotTint);
         }
         else
         {
             MetalPart.AddFrustumX(-12.f, 10.f, 8.2f, 8.2f, 10, Gunmetal);
             MetalPart.AddFrustumX(10.f, 17.f, 8.0f, 3.2f, 10, DarkSteel);
-            GlowPart.AddFrustumX(-3.f, 3.f, 8.7f, 8.7f, 10, GlowTint);
-            InnerHotPart.AddFrustumX(-22.f, -11.f, 1.5f, 5.0f, 8, ThrusterAmber);
+            GlowPart.AddFrustumX(-4.f, 4.f, 9.0f, 9.0f, 10, GlowTint);
+            GlowPart.AddFrustumX(-32.f, -11.f, 1.6f, 6.0f, 8, GlowTint);
+            InnerHotPart.AddFrustumX(-24.f, -11.f, 1.0f, 3.6f, 8, HotTint);
             Core->SetWorldScale3D(FVector(0.001f));
         }
-        GlowPower = 6.5f;
-        LightCandela = 16.f; LightRadius = 340.f; LightColor = GlowTint;
+        GlowPower = 18.f;
+        LightCandela = 34.f; LightRadius = 460.f; LightColor = FLinearColor(1.f, .56f, .12f);
+        break;
+
+    case EArchetype::TranslocatorDisc:
+        // Sleek UT99 Translocator beacon disc with pulsing cyan ring & metallic body.
+        GlowTint = FLinearColor(.12f, .86f, 1.f);
+        HotTint  = FLinearColor(.78f, .96f, 1.f);
+        MetalPart.AddFrustumX(-1.5f, 1.5f, 11.5f, 11.5f, 16, SilverSteel);
+        MetalPart.AddBox(FVector(0.f, 0.f, 2.2f), FVector(5.5f, 5.5f, 1.6f), DarkSteel);
+        GlowPart.AddRing(11.8f, 1.5f, 18, 2, GlowTint);
+        InnerHotPart.AddRing(4.2f, 1.4f, 12, 2, HotTint);
+        GlowPower = 12.f;
+        LightCandela = 14.f; LightRadius = 240.f; LightColor = GlowTint;
+        Core->SetWorldScale3D(FVector(0.001f));
         break;
 
     case EArchetype::ShockCore:
@@ -506,10 +527,20 @@ void Update(UStaticMeshComponent* Core, AArenaState* State, const FVector& At, c
             Rot = FRotator(float(FMath::Fmod(Now * 240.0, 360.0)), float(FMath::Fmod(Now * 190.0, 360.0)), 0.f);
         }
     }
-    else if (Arch == EArchetype::Grenade || Arch == EArchetype::FlakShard)
+    else if (Arch == EArchetype::Grenade)
     {
-        const double Spin = (Arch == EArchetype::FlakShard) ? 780.0 : 440.0;
-        Rot = FRotator(float(FMath::Fmod(Now * Spin, 360.0)), float(FMath::Fmod(Now * Spin * 0.65, 360.0)), float(FMath::Fmod(Now * Spin * 0.8, 360.0)));
+        Rot = FRotator(float(FMath::Fmod(Now * 440.0, 360.0)), float(FMath::Fmod(Now * 286.0, 360.0)), float(FMath::Fmod(Now * 352.0, 360.0)));
+    }
+    else if (Arch == EArchetype::FlakShard)
+    {
+        // Keep the blazing incandescent tail locked behind the flight vector with fast axial roll!
+        const FRotator DirRot = Velocity.IsNearlyZero() ? Rot : Velocity.Rotation();
+        Rot = FRotator(DirRot.Pitch, DirRot.Yaw, float(FMath::Fmod(Now * 720.0, 360.0)));
+    }
+    else if (Arch == EArchetype::TranslocatorDisc)
+    {
+        Rot = bField ? FRotator(0.f, float(FMath::Fmod(Now * 120.0, 360.0)), 0.f)
+                     : FRotator(0.f, float(FMath::Fmod(Now * 540.0, 360.0)), 0.f);
     }
     else if (Arch == EArchetype::RipperBlade)
     {
@@ -533,6 +564,13 @@ void Update(UStaticMeshComponent* Core, AArenaState* State, const FVector& At, c
             }
         }
     }
+    // Only remote proxies need presentation-space contact. Local simulation
+    // already checks each collision-clamped fixed step, including ricochets.
+    if(Dt>0.f && !bField && !State->ActiveFalls.IsEmpty() && State->GetNetMode()==NM_Client && !Velocity.IsNearlyZero()){
+        const FVector Previous=Core->GetComponentLocation();
+        if((At-Previous).SizeSquared()<=FMath::Square(1.5*Velocity.Size()*Dt+4.))
+            State->TraceRemains(Previous,At,Core,bCircuit && Kind==CircuitPlay::Bloom?1.6f:1.35f);
+    }
     Core->SetWorldLocationAndRotation(At, Rot);
 
     // Emit tailored trails (billowing smoke + embers for rockets/grenades/flak shells, sparks for flak shards, green drips for bio-globs).
@@ -543,8 +581,8 @@ void Update(UStaticMeshComponent* Core, AArenaState* State, const FVector& At, c
         {
             const FVector SampleAt = At + Velocity * FMath::Max(TrailTimer, -Dt);
             TrailTimer += (Arch == EArchetype::Rocket || Arch == EArchetype::RedeemerNuke) ? 0.022f
-                : (Arch == EArchetype::FlakShard) ? 0.032f
-                : (Arch == EArchetype::Grenade || Arch == EArchetype::FlakShell) ? 0.042f
+                : (Arch == EArchetype::FlakShard) ? 0.016f
+                : (Arch == EArchetype::Grenade || Arch == EArchetype::FlakShell) ? 0.036f
                 : 0.048f;
             if (auto* Pool = State->FindComponentByClass<UArenaGearPool>())
             {
@@ -561,7 +599,7 @@ void Update(UStaticMeshComponent* Core, AArenaState* State, const FVector& At, c
                 }
                 else if (Arch == EArchetype::FlakShard)
                 {
-                    Pool->EmitProjectileTrail(ExhaustAt, -Dir, FLinearColor(1.f, .52f, .08f), 0.52f);
+                    Pool->EmitProjectileTrail(ExhaustAt, -Dir, FLinearColor(1.f, .72f, .22f), 0.95f);
                 }
                 else if (Arch == EArchetype::BioGlob)
                 {

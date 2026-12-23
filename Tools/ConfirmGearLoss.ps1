@@ -10,6 +10,7 @@ param(
 )
 Set-StrictMode -Version Latest
 $ErrorActionPreference='Stop'
+. "$PSScriptRoot/AssertBallisticContacts.ps1"
 if($Circuit -and $Burst){throw 'Only the base catalog has synthetic bursts'}
 $actions=if($Circuit){'duet','loop','vault','chorus','needle','nexus','bloom','wisp','crown'}else{'pulse','fan','burst','orbit','bounce','splash','channel','focus','field'}
 $types=if($Circuit){'field','field','field','field','trace','pulse','field','field','field'}else{'trace','trace','trace','contact','field','field','arc','beam','field'}
@@ -180,24 +181,27 @@ $clients=foreach($peer in 'first','second'){
     if($marks.Count -ne [regex]::Matches($log,'PULSE_DRAW').Count -or $spans -ne $expectedSpans -or
         $marks.Count-$spans -ne $expectedMoving){throw "Wrong registered geometry count or style on $peer"}
     $chips=[regex]::Matches($log,'PULSE_CONTACT action=(pulse|burst|fan|needle|duet) chips=(\d) delay=(\d+\.\d+)')
+    $compact=Test-BallisticContactFormat $log
+    $inset=if($compact){72.0}else{0.0}
     if($chips.Count -ne $traces.Count -or $chips.Count -ne [regex]::Matches($log,'PULSE_CONTACT').Count){throw "Wrong contact count on $peer"}
     $matched=[Collections.Generic.HashSet[int]]::new()
     foreach($trace in $traces){
         $distance=[double]$trace.Groups[5].Value
         $fan=$trace.Groups[1].Value -eq 'fan'
-        $limit=[math]::Min($distance*.22,$(if($fan){18.0}else{34.0}))
+        $length=if($compact){if($fan){4.0}else{9.0}}elseif($fan){18.0}else{34.0}
+        $limit=[math]::Min(($distance-$inset)*.22,$length)
         $chip=$chips[$traces.IndexOf($trace)]
         if($trace.Groups[1].Value -eq 'needle' -and $types[0] -eq 'trace'){
-            if($chip.Groups[1].Value -ne 'needle' -or [int]$chip.Groups[2].Value -ne 4 -or
+            if($chip.Groups[1].Value -ne 'needle' -or (!$compact -and [int]$chip.Groups[2].Value -ne 4) -or
                [double]$chip.Groups[3].Value -ne 0){throw "Incorrect Needle impact on $peer"}
             continue
         }
         $glints=@($marks|Where-Object {$_.Groups[1].Value -eq '0' -and [double]$_.Groups[2].Value -le $limit -and
-            !$matched.Contains($_.Index) -and [math]::Abs([double]$_.Groups[3].Value+$limit-$distance) -lt .06} | Select-Object -First 1)
+            !$matched.Contains($_.Index) -and [math]::Abs([double]$_.Groups[3].Value+$inset+$limit-$distance) -lt .06} | Select-Object -First 1)
         if($glints.Count){[void]$matched.Add($glints[0].Index)}
         $travel=[math]::Clamp((.018+$distance*.000014),.024,.062)
         if($distance -le 500 -or $glints.Count -ne 1 -or $chip.Groups[1].Value -cne $trace.Groups[1].Value -or
-            [int]$chip.Groups[2].Value -ne $(if($fan){2}else{4}) -or
+            (!$compact -and [int]$chip.Groups[2].Value -ne $(if($fan){2}else{4})) -or
             [math]::Abs([double]$chip.Groups[3].Value-$travel) -gt .00006){throw "Incorrect short trace or contact styling on $peer"}
     }
     $clear=[regex]::Matches($log,'PULSE_CLEAR visible=0 pool=(\d+) stop=[01]')

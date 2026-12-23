@@ -1,5 +1,6 @@
 #include "LabRigProfile.h"
 #include "GoreLab.h"
+#include "ArenaAnimInstance.h"
 #include "Animation/AnimSequence.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Engine/SkeletalMesh.h"
@@ -10,8 +11,18 @@
 void AImpactRig::SetMotion(int32 Index)
 {
     MotionIndex=Clips.IsValidIndex(Index) && Clips[Index]?Index:0;
+    LabVelocity=FVector::ZeroVector;
     if(!Body || !Clips.IsValidIndex(MotionIndex) || !Clips[MotionIndex]) return;
-    Body->PlayAnimation(Clips[MotionIndex],true);
+    if(bLocomotionLab && MotionIndex<=3){
+        Body->SetAnimInstanceClass(UArenaLocomotionAnimInstance::StaticClass());
+        if(auto* Pose=Cast<UArenaLocomotionAnimInstance>(Body->GetAnimInstance())){
+            const FVector Forward(-1,0,0);
+            const FVector Heading=MotionIndex==1?Forward:MotionIndex==2?FVector(0,-1,0):
+                MotionIndex==3?FVector(0,1,0):FVector::ZeroVector;
+            LabVelocity=Heading*480.;
+            Pose->SetMotionState(LabVelocity,Forward,0.f,false);
+        }
+    }else Body->PlayAnimation(Clips[MotionIndex],true);
     Status=FString::Printf(TEXT("%s   /   %s"),bRelay?TEXT("RELAY-01"):TEXT("BASE"),RelayRig::Clips[MotionIndex].Label);
 }
 

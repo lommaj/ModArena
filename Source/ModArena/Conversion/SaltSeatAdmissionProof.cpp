@@ -104,10 +104,11 @@ bool FSaltSeatAdmissionTest::RunTest(const FString&)
     Mode->StartLifecycle();
     if(!TestTrue(TEXT("Reach Buy"),Mode->SignalPhase("StartGame") && State->Flow.Phase=="Buy")) return false;
     const int32 Serial=State->Flow.Serial;
-    P->ServerOrder(1,false,Serial);  // Wave
-    P->ServerOrder(3,false,Serial);  // exchange for Skip
-    P->ServerOrder(INDEX_NONE,true,Serial);
-    if(!TestTrue(TEXT("Normal exchange then armor"),P->Kit==3 && P->Credits==1 && P->Armor==25 && !P->bCarriedKit))
+    P->Credits=6000;
+    P->ServerOrder(1,false,Serial);  // Wave ($2700)
+    P->ServerOrder(3,false,Serial);  // exchange for Skip ($1250)
+    P->ServerOrder(INDEX_NONE,true,Serial); // Kevlar ($650)
+    if(!TestTrue(TEXT("Normal exchange then armor"),P->Kit==3 && P->Credits==4100 && P->Armor==100 && P->bCarriedKit))
         return false;
     P->Scorecard()->Frags=3;
     P->Scorecard()->Deaths=2;
@@ -143,10 +144,12 @@ bool FSaltSeatAdmissionTest::RunTest(const FString&)
     if(!TestTrue(TEXT("No phase restart, lost time, duplicated kit or extra award"),
         State->Flow.Phase=="Buy" && State->Flow.Serial==Serial &&
         State->Flow.Deadline-State->GetServerWorldTimeSeconds()==Left && State->Drops.IsEmpty() &&
-        Restored->Kit==3 && Restored->Credits==1 && Restored->Armor==25 && !Restored->bCarriedKit)) return false;
+        Restored->Kit==3 && Restored->Armor==100 && Restored->bCarriedKit)) return false;
+    Restored->Credits=6000;
+    Restored->PrimaryPaidThisRound=SaltShop::DollarCost(3);
     Restored->ServerOrder(1,false,Serial);
     if(!TestTrue(TEXT("The exchanged item retains its same-Buy trade value"),
-        Restored->Kit==1 && Restored->Credits==0 && Restored->Armor==25)) return false;
+        Restored->Kit==1 && Restored->Credits==6000-(SaltShop::DollarCost(1)-SaltShop::DollarCost(3)) && Restored->Armor==100)) return false;
     if(!Depart(Returning.PC)) return false;
     World->TimeSeconds+=25.;
     FAttempt Late;

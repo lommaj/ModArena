@@ -52,7 +52,13 @@ void AArenaState::OnFlags()
 {
     if(!Ready && !HasAuthority()) return;
     static const TCHAR* FlagPath=TEXT("/Game/Pickups/Roster/SM_Obj_Flag");
-    UStaticMesh* AuthoredFlag=FPackageName::DoesPackageExist(FlagPath)?LoadObject<UStaticMesh>(nullptr,FlagPath):nullptr;
+    static TWeakObjectPtr<UStaticMesh> CachedFlagMesh;
+    static bool bFlagProbed=false;
+    if(!bFlagProbed){
+        bFlagProbed=true;
+        CachedFlagMesh=FPackageName::DoesPackageExist(FlagPath)?LoadObject<UStaticMesh>(nullptr,FlagPath):nullptr;
+    }
+    UStaticMesh* AuthoredFlag=CachedFlagMesh.Get();
     for(int32 T=0;T<Flags.Num();++T){
         const auto& Flag=Flags[T];
         if(!Banners.IsValidIndex(T*2)){
@@ -107,10 +113,24 @@ void AArenaMode::ReleaseFlags(int32 PlayerId,bool bReturn)
             ReturnFlag(T);
             Record(TEXT("objective.return"),nullptr,T,PlayerId);
         }else{
-            Flag.Carrier=-1;
-            Flag.ReturnAt=Match->Elapsed+15;
-            Flag.Position.Z-=88;
-            Record(TEXT("objective.drop"),nullptr,T,PlayerId);
+            FHitResult FloorHit;
+            FCollisionQueryParams Query(SCENE_QUERY_STAT(FlagDrop),false);
+            for(const auto& P:Players) if(IsValid(P.Get())) Query.AddIgnoredActor(P.Get());
+            const FVector TraceStart=Flag.Position;
+            const FVector TraceEnd=TraceStart-FVector(0,0,2000.);
+            if(GetWorld()->LineTraceSingleByChannel(FloorHit,TraceStart,TraceEnd,ECC_WorldStatic,Query) && FloorHit.bBlockingHit){
+                Flag.Position=FloorHit.ImpactPoint;
+            }else{
+                Flag.Position.Z-=88.;
+            }
+            if(Flag.Position.Z<-100.){
+                ReturnFlag(T);
+                Record(TEXT("objective.return"),nullptr,T,PlayerId);
+            }else{
+                Flag.Carrier=-1;
+                Flag.ReturnAt=Match->Elapsed+15;
+                Record(TEXT("objective.drop"),nullptr,T,PlayerId);
+            }
         }
         Match->OnFlags();
         Match->ForceNetUpdate();

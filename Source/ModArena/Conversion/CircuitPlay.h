@@ -13,10 +13,13 @@
 //  5 Nexus  (Shock Rifle):   Instant violet beam + SHOCK COMBO / slow Shock Core orb
 //  6 Bloom  (Flak Cannon):   9 ricocheting molten flak shards / arcing Flak Shell canister -> 6 shards
 //  7 Wisp   (Eightball):     Heavy straight rocket / 3-grenade bouncing lobbed salvo
-//  8 Crown  (Redeemer):      Massive tactical nuclear warhead / crosshair-guided nuclear missile
+//  8 Crown        (Redeemer):      Massive tactical nuclear warhead / crosshair-guided nuclear missile
+//  9 ImpactHammer (Impact Hammer): Starter melee piston / hammer-jump / projectile deflect
+// 10 Minigun      (Minigun):       Rapid 6-barrel hitscan / high-ROF overdrive cone
+// 11 Translocator (Translocator):  Starter arcing beacon disc / teleport + telefrag
 namespace CircuitPlay
 {
-enum ESlot : uint8 { Duet,Loop,Vault,Chorus,Needle,Nexus,Bloom,Wisp,Crown,Count };
+enum ESlot : uint8 { Duet,Loop,Vault,Chorus,Needle,Nexus,Bloom,Wisp,Crown,ImpactHammer,Minigun,Translocator,Count };
 constexpr double Step=1./120.;
 
 struct FRule
@@ -42,8 +45,11 @@ constexpr FRule Rule(uint8 Slot,bool Alt=false)
     case Nexus:  return Alt?FRule{24,2,560,55,1,2800,210, 50,340, 950}:FRule{24,1,420,45,1,6500,480,150,  0,   0};
     case Bloom:  return Alt?FRule{16,2,780,85,1,1900,260, 75,220,1550}:FRule{16,1,620,16,9,1500,  0,  0, 95,2500};
     case Wisp:   return Alt?FRule{16,2,820,65,3,2400,240, 64,260,1350}:FRule{16,1,480,95,1,4200,310, 85,260,2100};
-    case Crown:  return Alt?FRule{ 1,1,1600,250,1,4500,720,200,360,1350}:FRule{ 1,1,1600,250,1,4500,720,200,360,1050};
-    default:     return {};
+    case Crown:        return Alt?FRule{ 1,1,1600,250,1,4500,720,200,360,1350}:FRule{ 1,1,1600,250,1,4500,720,200,360,1050};
+    case ImpactHammer: return Alt?FRule{ 0,0, 380, 35,1, 260,  0,  0,  0,   0}:FRule{ 0,0, 480,110,1, 220,  0,  0,  0,   0};
+    case Minigun:      return Alt?FRule{60,1,  55, 14,1,4500,  0,  0,  0,   0}:FRule{60,1,  85, 14,1,5500,  0,  0,  0,   0};
+    case Translocator: return Alt?FRule{ 0,0, 420,250,1,6000,  0,  0,  0,   0}:FRule{ 0,0, 420,  1,1,3200,  0,  0,220,1650};
+    default:           return {};
     }
 }
 
@@ -84,6 +90,10 @@ inline FVector Direction(uint8 Slot,bool Alt,FVector Aim,int32 Lane,int32 Spread
         // Only rapid fire has spread. Keep the authoritative trace and
         // the replicated tracer on the same ray.
         return FRandomStream(SpreadSeed).VRandCone(Forward,FMath::DegreesToRadians(1.25f));
+    }
+    if(Slot==Minigun){
+        const float Deg=Alt?2.8f:1.1f;
+        return FRandomStream(SpreadSeed).VRandCone(Forward,FMath::DegreesToRadians(Deg));
     }
     const FVector Side=Forward.Rotation().RotateVector(FVector::RightVector);
     const FVector Up=FVector::CrossProduct(Side,Forward).GetSafeNormal();
@@ -127,9 +137,11 @@ struct FFlight
 {
     uint8 Kind=Count;
     bool Alternate=false,Field=false,Shard=false,Returning=false;
+    uint8 ChargeCount=5;
     int32 StepsLeft=0;
     int32 Bounces=0;
     FVector At=FVector::ZeroVector,Velocity=FVector::ZeroVector;
+    FVector SurfaceNormal=FVector::UpVector;
 
     bool Start(uint8 Slot,bool Alt,FVector Origin,FVector Aim,int32 Lane=0)
     {
@@ -146,6 +158,7 @@ struct FFlight
         if(Kind==Vault) Velocity.Z+=Alt?340.:290.;
         else if(Kind==Bloom && Alt) Velocity.Z+=310.;
         else if(Kind==Wisp && Alt) Velocity.Z+=280.;
+        else if(Kind==Translocator) Velocity.Z+=260.;
         return true;
     }
 
@@ -164,6 +177,9 @@ struct FFlight
             break;
         case Wisp:
             if(Alternate) Velocity.Z-=920.*Step*GravScale; // Lobbed bouncing Eightball grenades!
+            break;
+        case Translocator:
+            Velocity.Z-=960.*Step*GravScale;
             break;
         case Crown:
             // Redeemer Alt-Fire steers smoothly toward player crosshair!
@@ -206,8 +222,9 @@ struct FFlight
             Velocity=Velocity.MirrorByVector(N)*0.72;
             return true;
         }
-        // UT99 Bio-Rifle Primary globs (and split mini-globs) STICK to surfaces as pulsing area mines!
-        if(Kind==Vault && (!Alternate || Shard)){
+        // UT99 Bio-Rifle Primary globs (and split mini-globs) & Translocator beacons stick/settle on surfaces!
+        if((Kind==Vault && (!Alternate || Shard)) || (Kind==Translocator && !Alternate)){
+            SurfaceNormal=N;
             OpenField();
             return true;
         }
@@ -218,7 +235,15 @@ struct FFlight
 
     FRule ImpactRule() const
     {
-        if(!Shard) return Rule(Kind,Alternate);
+        if(!Shard){
+            auto R=Rule(Kind,Alternate);
+            if(Kind==Vault && Alternate && ChargeCount!=5){
+                const int32 C=FMath::Clamp<int32>(ChargeCount,1,5);
+                R.Value=uint8(C==1?32:(30+C*11));
+                R.Area=uint8(C==1?32:(25+C*10));
+            }
+            return R;
+        }
         // Shrapnel is a direct hit, not another shell explosion. Droplets
         // leave small mines instead of repeating the parent blast five times.
         auto R=Rule(Kind,false);
@@ -231,7 +256,7 @@ struct FFlight
     {
         if(Shard) return 0;
         if(Kind==Bloom && Alternate) return 6; // Flak Shell bursts into 6 shrapnel shards!
-        if(Kind==Vault && Alternate) return 5; // Bio Mega-Glob bursts into 5 sticky mini-globs!
+        if(Kind==Vault && Alternate) return FMath::Clamp<int32>(ChargeCount,1,5); // Bio Mega-Glob bursts into 1..5 sticky mini-globs!
         return 0;
     }
 
@@ -257,13 +282,13 @@ struct FFlight
         return Result;
     }
 
-    // Bio-Rifle sticky mine phase: sticks on surface for 4.5s and checks proximity/expiry!
+    // Bio-Rifle sticky mine (4.5s) or Translocator settled beacon (25s).
     void OpenField()
     {
-        if(Kind!=Vault || Field) return;
+        if((Kind!=Vault && Kind!=Translocator) || Field) return;
         Field=true;
         Velocity=FVector::ZeroVector;
-        StepsLeft=540; // 4.5 seconds at 120 Hz
+        StepsLeft=(Kind==Translocator)?3000:540;
     }
     bool Pulse()
     {
@@ -305,6 +330,8 @@ struct FTriggerState
 {
     static constexpr int32 MaxRocketLoad = 6;
     static constexpr float RocketLoadIntervalSec = 0.45f;
+    static constexpr int32 MaxBioCharge = 5;
+    static constexpr float BioChargeIntervalSec = 0.35f;
 
     uint8 ActiveSlot = Duet;
     bool bPrimaryDown = false;
@@ -313,6 +340,8 @@ struct FTriggerState
     bool bTightVolley = false;
     int32 LoadedCount = 0;
     float ChargeSec = 0.f;
+    int32 BioChargeCount = 0;
+    float BioChargeSec = 0.f;
     int64 NextReadyMS = 0;
 
     void Reset(uint8 NewSlot = Duet)
@@ -324,6 +353,8 @@ struct FTriggerState
         bTightVolley = false;
         LoadedCount = 0;
         ChargeSec = 0.f;
+        BioChargeCount = 0;
+        BioChargeSec = 0.f;
         NextReadyMS = 0;
     }
 
@@ -339,10 +370,12 @@ struct FTriggerState
 
         if (Slot != ActiveSlot)
         {
-            const bool bHadState = (LoadedCount > 0 || bScoped || ChargeSec > 0.f);
+            const bool bHadState = (LoadedCount > 0 || BioChargeCount > 0 || bScoped || ChargeSec > 0.f || BioChargeSec > 0.f);
             ActiveSlot = Slot;
             LoadedCount = 0;
             ChargeSec = 0.f;
+            BioChargeCount = 0;
+            BioChargeSec = 0.f;
             bScoped = false;
             bTightVolley = false;
             bPrimaryDown = bPrimary;

@@ -60,6 +60,8 @@ public:
     virtual void AdvanceMode(float Dt) {}
     virtual void ResetModeEffects(AArenaRunner* Player,bool Spawning) {}
     virtual int32 FilterDamage(AArenaRunner* Player,int32 Damage) {return Damage;}
+    virtual int32 FilterDamageHit(AArenaRunner* Player,int32 Damage,bool bHeadshot) {return FilterDamage(Player,Damage);}
+    virtual void OnElimination(AArenaRunner* Killer,AArenaRunner* Victim) {}
     virtual bool PlayConversionAction(AArenaRunner* Player,bool Alternate,FVector Start,FVector Aim){return false;}
     bool LaunchRelayProjectile(AArenaRunner* Player,uint8 Role,bool Heavy,FVector Start,FVector Aim);
     virtual void AlternateContact(AArenaRunner* Player,AArenaRunner* Target) {}
@@ -115,7 +117,8 @@ public:
     FString PracticeDifficultyLabel() const;
     float GuidePace() const {return bHard?490.f:365.f;}
     void ResetRunner(AArenaRunner* Player);
-    void HurtPlayer(AArenaRunner* Player,int32 Amount,AArenaRunner* Attacker=nullptr,const FHitResult* Contact=nullptr,bool Heavy=false,bool Burst=false,bool PierceArmor=false);
+    void HurtPlayer(AArenaRunner* Player,int32 Amount,AArenaRunner* Attacker=nullptr,const FHitResult* Contact=nullptr,bool Heavy=false,bool Burst=false,bool PierceArmor=false,
+        EArenaFatalSource FatalSource=EArenaFatalSource::Ordinary);
     void Award(AArenaRunner* Player,int32 Victim=-1);
     void ResolveDeadline(int32 Scorer=-1);
     virtual int32 PointsForFrag(AArenaRunner* Player) const { return 1; }
@@ -125,7 +128,8 @@ public:
     int32 ProofPhase=0;
     void NetProof(float Dt);
     bool ProtectedGuide(int32 Index) const;
-    void BotContact(int32 Index,AArenaRunner* P,int32 Amount,const FHitResult* Contact=nullptr,bool Heavy=false,bool Burst=false);
+    void BotContact(int32 Index,AArenaRunner* P,int32 Amount,const FHitResult* Contact=nullptr,bool Heavy=false,bool Burst=false,
+        EArenaFatalSource FatalSource=EArenaFatalSource::Ordinary);
     void RestartDeathmatch();
     void CheckDeathmatch(AArenaRunner* A,AArenaRunner* B);
     float ResultsDelay=0;
@@ -138,9 +142,11 @@ public:
     void BreakWindow();
     bool ClaimSupply(AArenaRunner* P,FVector Position);
     void Pulse(AArenaRunner* Who,bool Heavy);
-    void ResolveCore(ACharacter* Source,bool Heavy,FVector Start,FVector Aim,const FHitResult& Hit,int32 Value=0,bool Announce=true,uint8 Origin=255,bool Burst=false,bool Draw=true,bool AllowHeadshot=true);
+    void ResolveCore(ACharacter* Source,bool Heavy,FVector Start,FVector Aim,const FHitResult& Hit,int32 Value=0,bool Announce=true,uint8 Origin=255,bool Burst=false,bool Draw=true,bool AllowHeadshot=true,
+        EArenaFatalSource FatalSource=EArenaFatalSource::Ordinary);
     bool CircuitCapacity(uint8 Slot,bool Alternate) const;
     bool PlayCore(ACharacter* Source,uint8 Core,bool Heavy,FVector Start,FVector Aim);
+    bool PlayCircuitVolley(AArenaRunner* Who,uint8 Slot,bool bTight,uint8 Count,FVector Start,FVector Aim);
     void TickCores(float Dt);
     void AppendCoreOrbs() const;
     TSharedPtr<struct FArenaCoreSim> CoreSim;

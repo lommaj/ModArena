@@ -5,6 +5,15 @@
 #include "Materials/MaterialInstanceDynamic.h"
 #include "ProceduralMeshComponent.h"
 
+namespace ArenaBlood
+{
+// Linear scene colors. Thick pools absorb more light than thin edges.
+static const FLinearColor Tones[]={
+    {.045f,.0030f,.0036f}, {.069f,.0040f,.0048f}, {.095f,.0044f,.0055f},
+    {.123f,.0060f,.0054f}, {.157f,.0085f,.0065f}
+};
+}
+
 void AImpactRig::ResetSurfaces()
 {
     for(auto& C:DropMeshes) if(IsValid(C)) C->DestroyComponent();
@@ -17,15 +26,20 @@ void AImpactRig::SpawnDrop(FVector Point,FVector Velocity,float Diameter,float W
     if(Drops.Num()>=DropLimit) return;
     const int32 Slot=Drops.Add({Velocity,0,Width});
     if(!DropMeshes.IsValidIndex(Slot)){
-        auto* Mesh=Shape(Point,FVector(1),{.34f,.002f,.006f});
+        auto* Mesh=Shape(Point,FVector(1),ArenaBlood::Tones[2]);
         Effects.Pop(EAllowShrinking::No); // Pool owns this component until reset.
         Mesh->SetCastShadow(false);
         DropMeshes.Add(Mesh);
     }
     auto* Mesh=DropMeshes[Slot].Get();
+    // Appearance must not consume the replicated event's random stream.
+    FRandomStream Look{int32(GetTypeHash(Velocity))};
+    auto* PaintDrop=Cast<UMaterialInstanceDynamic>(Mesh->GetMaterial(0));
+    if(PaintDrop) PaintDrop->SetVectorParameterValue(TEXT("Color"),ArenaBlood::Tones[Look.RandRange(1,4)]);
+    const float Stretch=FMath::Clamp(float(Velocity.Size())/205.f,.75f,2.f)*Look.FRandRange(1.1f,1.65f);
     Mesh->SetWorldLocation(Point);
     Mesh->SetWorldRotation(Velocity.Rotation());
-    Mesh->SetWorldScale3D(FVector(1.7,1,1)*Diameter*.01);
+    Mesh->SetWorldScale3D(FVector(Stretch,.72,.62)*Diameter*.01);
     Mesh->SetVisibility(true);
 }
 
@@ -33,10 +47,12 @@ void AImpactRig::Spray(FVector Point,FVector Normal,int32 Count,float Amount)
 {
     const float Scale=FMath::Sqrt(Amount);
     for(int i=0;i<Count && Drops.Num()<DropLimit;++i){
-        const float D=ImpactRandom.FRandRange(.65f,2.4f);
+        const float Mass=FMath::Square(ImpactRandom.FRand());
+        const float D=.32f+Mass*1.42f;
         const FVector Dir=ImpactRandom.VRand();
-        const FVector V=Dir*ImpactRandom.FRandRange(60.f,205.f)*Scale+Normal*85+FVector(0,0,65);
-        SpawnDrop(Point,V,D,ImpactRandom.FRandRange(2.f,9.f)*Scale);
+        const float Speed=ImpactRandom.FRandRange(75.f,220.f)*Scale;
+        const FVector V=Dir*Speed*(.62+.36*Mass)+Normal*Speed*(1.08-.66*Mass)+FVector(0,0,52);
+        SpawnDrop(Point,V,D,(1.1f+Mass*ImpactRandom.FRandRange(4.5f,9.f))*Scale);
     }
 }
 
@@ -65,6 +81,9 @@ UProceduralMeshComponent* AImpactRig::SurfaceMark(const FHitResult& Hit,FVector 
         FMath::RoundToInt(Hit.ImpactPoint.Z*4.));
     FRandomStream PatternStream(static_cast<int32>(GetTypeHash(Cell)));
     const bool Broad=Pool || Width>=12.f;
+    if(!Pool && Width>38.f) Width*=PatternStream.FRandRange(.54f,.82f);
+    const double Aspect=PatternStream.FRandRange(Pool?.84f:.53f,1.f);
+    const int32 Spur=PatternStream.RandRange(0,3);
     const int32 Sides=Broad?26:10;
     const double Lip=PatternStream.FRandRange(.01f,.05f);
     TArray<FVector> Verts,Normals;
@@ -93,8 +112,8 @@ UProceduralMeshComponent* AImpactRig::SurfaceMark(const FHitResult& Hit,FVector 
         const double C=FMath::Cos(Angle),S=FMath::Sin(Angle);
         const double Lobe=.13*FMath::Sin(3*Angle+Phase)+.08*FMath::Sin(5*Angle-Phase);
         const double Ripple=PatternStream.FRandRange(-.10f,.09f);
-        const double Spike=!Pool && i%4==0?PatternStream.FRandRange(.08f,.37f):0.;
-        FVector Ray=FVector(C*(1.+Skid*(.36+.29*C)),S*(.85-.35*Skid),0)*
+        const double Spike=!Pool && i%4==Spur?PatternStream.FRandRange(.08f,.37f):0.;
+        FVector Ray=FVector(C*(1.+Skid*(.36+.29*C)),S*Aspect*(.94-.39*Skid),0)*
             (Width*.5*(.88+Lobe+Ripple+Spike));
         for(int Attempt=0;!Supported(Ray);++Attempt){
             if(Attempt==3){ Ray=FVector::ZeroVector; break; }
@@ -148,15 +167,18 @@ UProceduralMeshComponent* AImpactRig::SurfaceMark(const FHitResult& Hit,FVector 
             }
         }
     }
-    if(!StainPaint){
+    if(StainPalette.IsEmpty()){
         auto* Wet=LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/Foundry/M_Alloy.M_Alloy"));
-        auto* Mat=UMaterialInstanceDynamic::Create(Wet?Wet:Paint.Get(),this);
-        Mat->SetVectorParameterValue(Wet?TEXT("Tint"):TEXT("Color"),FLinearColor(.245f,.0015f,.007f));
-        if(Wet){
-            Mat->SetScalarParameterValue(TEXT("Metal"),0.f);
-            Mat->SetScalarParameterValue(TEXT("Rough"),.205f);
+        for(const auto& Tone:ArenaBlood::Tones){
+            auto* Mat=UMaterialInstanceDynamic::Create(Wet?Wet:Paint.Get(),this);
+            Mat->SetVectorParameterValue(Wet?TEXT("Tint"):TEXT("Color"),Tone);
+            if(Wet){
+                Mat->SetScalarParameterValue(TEXT("Metal"),0.f);
+                Mat->SetScalarParameterValue(TEXT("Rough"),.31f+Tone.R);
+                Mat->SetScalarParameterValue(TEXT("Glow"),0.f);
+            }
+            StainPalette.Add(Mat);
         }
-        StainPaint=Mat;
     }
     UProceduralMeshComponent* Mark;
     if(!Pool && Stains.Num()>=StainLimit){
@@ -169,11 +191,12 @@ UProceduralMeshComponent* AImpactRig::SurfaceMark(const FHitResult& Hit,FVector 
         Mark->SetGenerateOverlapEvents(false);
         Mark->SetCanEverAffectNavigation(false);
         Mark->SetCastShadow(false);
-        Mark->SetMaterial(0,StainPaint);
         Mark->RegisterComponent();
         if(Pool) Effects.Add(Mark);
         else Stains.Add(Mark);
     }
+    const int32 Tone=PatternStream.RandRange(Pool?0:1,Broad?2:4);
+    Mark->SetMaterial(0,StainPalette[Tone]);
     Mark->SetVisibility(true);
     // Foundry and Spillway's nonblocking floor plates top out 3 mm
     // above the arena's collision slab. Clear that dressing on upward
@@ -298,3 +321,47 @@ void AImpactRig::TestImpacts()
     if(!Stains.IsEmpty() || !DropMeshes.IsEmpty() || !Leaks.IsEmpty())
         UE_LOG(LogTemp,Error,TEXT("LAB surface reset failed"));
 }
+
+#if WITH_DEV_AUTOMATION_TESTS
+#include "Misc/AutomationTest.h"
+#include "Misc/ScopeExit.h"
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FArenaSplatterTest,"ModArena.Reactions.Splatter",
+    EAutomationTestFlags::ClientContext|EAutomationTestFlags::EditorContext|EAutomationTestFlags::EngineFilter)
+bool FArenaSplatterTest::RunTest(const FString&)
+{
+    auto* World=UWorld::CreateWorld(EWorldType::Game,false);
+    if(!TestNotNull(TEXT("Splatter world"),World)) return false;
+    ON_SCOPE_EXIT {World->DestroyWorld(false);};
+    World->InitializeActorsForPlay(FURL());
+    auto* Rig=World->SpawnActor<AImpactRig>();
+    if(!TestNotNull(TEXT("Spray fixture"),Rig)) return false;
+    Rig->ImpactRandom.Initialize(728);
+    Rig->Spray({0,0,90},FVector::ForwardVector,32);
+    if(!TestEqual(TEXT("Requested drops"),Rig->Drops.Num(),32)) return false;
+    int32 Fine=0,Large=0;
+    for(const auto& Drop:Rig->Drops){
+        if(Drop.Diameter<3.f) ++Fine;
+        if(Drop.Diameter>5.f) ++Large;
+    }
+    TestTrue(TEXT("Fine specks outnumber broad marks"),Fine>Large && Large>0);
+    const auto Launch=Rig->Drops[0].Velocity;
+    const int32 Seed=Rig->ImpactRandom.GetCurrentSeed();
+    auto* Floor=Rig->Shape({0,0,-6},{800,800,12},FLinearColor::White,true);
+    TSet<UMaterialInterface*> Used;
+    for(int32 I=0;I<18;++I){
+        const FVector Point(I*11.,100,0);
+        FHitResult Hit(Rig,Floor,Point,FVector::UpVector);
+        auto* Mark=Rig->SurfaceMark(Hit,FVector(70,0,-185),6.f,false);
+        if(!TestNotNull(TEXT("Contact mark"),Mark)) return false;
+        Used.Add(Mark->GetMaterial(0));
+    }
+    TestTrue(TEXT("Bounded palette with varied tones"),Used.Num()>=3 && Rig->StainPalette.Num()==5);
+    TestEqual(TEXT("Pigment selection preserves replay sequence"),Rig->ImpactRandom.GetCurrentSeed(),Seed);
+    Rig->ResetSurfaces();
+    Rig->ImpactRandom.Initialize(728);
+    Rig->Spray({0,0,90},FVector::ForwardVector,32);
+    TestTrue(TEXT("Seeded spray repeats after pool cleanup"),Rig->Drops.Num()==32 &&
+        Rig->Drops[0].Velocity.Equals(Launch,.001) && Rig->Stains.IsEmpty());
+    return !HasAnyErrors();
+}
+#endif

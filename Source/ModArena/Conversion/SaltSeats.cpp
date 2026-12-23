@@ -18,9 +18,14 @@ struct FSaltReservation
     TArray<uint8> Key;
     double Start=0;
     int32 OriginalId=INDEX_NONE,Team=0,Frags=0,Deaths=0,Health=0,Credits=0,Armor=0,Kit=0;
+    int32 PrimaryKit=INDEX_NONE,SidearmKit=0,PrimaryPaidThisRound=0,SidearmPaidThisRound=0;
+    uint8 ActiveSlot=1,PreviousSlot=1;
+    bool bHasHelmet=false,bHasDefuseKit=false;
+    FString RoundLedger;
+    TArray<FString> LedgerEntries;
     uint8 GrenadeMask=0;
     bool Carried=false,Spent=false,Played=false;
-    FSaltAmmo Ammo,StowedStarter;
+    FSaltAmmo Ammo,StowedStarter,PrimaryAmmo,SidearmAmmo;
     float Grace=0,Cooldown=-1;
     FVector Location,Velocity,OtherVelocity;
     FRotator Facing;
@@ -153,9 +158,21 @@ int32 ASaltRunMode::RestoreSeat(AArenaRunner* Base)
     Card->FeedAfter=Match->LastAnnouncement;
     P->Health=R.Health;
     P->Armor=R.Armor;
+    P->bHasHelmet=R.bHasHelmet;
+    P->bHasDefuseKit=R.bHasDefuseKit;
     P->Credits=R.Credits;
     P->Kit=R.Kit;
+    P->PrimaryKit=R.PrimaryKit;
+    P->SidearmKit=R.SidearmKit;
+    P->ActiveSlot=R.ActiveSlot;
+    P->PreviousSlot=R.PreviousSlot;
+    P->PrimaryPaidThisRound=R.PrimaryPaidThisRound;
+    P->SidearmPaidThisRound=R.SidearmPaidThisRound;
+    P->RoundLedger=R.RoundLedger;
+    P->LedgerEntries=R.LedgerEntries;
     P->Ammo=R.Ammo;
+    P->PrimaryAmmo=R.PrimaryAmmo;
+    P->SidearmAmmo=R.SidearmAmmo;
     P->StowedStarter=R.StowedStarter;
     P->GrenadeMask=R.GrenadeMask;
     P->bUtilitySpent=R.Spent;
@@ -209,10 +226,24 @@ void ASaltRunMode::Reserve(ASaltSeatController* PC)
     R.Deaths=P->Scorecard()->Deaths;
     R.Health=P->Health;
     R.Armor=P->Armor;
+    R.bHasHelmet=P->bHasHelmet;
+    R.bHasDefuseKit=P->bHasDefuseKit;
     R.Credits=P->Credits;
     R.Kit=P->Kit;
+    R.PrimaryKit=P->PrimaryKit;
+    R.SidearmKit=P->SidearmKit;
+    R.ActiveSlot=P->ActiveSlot;
+    R.PreviousSlot=P->PreviousSlot;
+    R.PrimaryPaidThisRound=P->PrimaryPaidThisRound;
+    R.SidearmPaidThisRound=P->SidearmPaidThisRound;
+    R.RoundLedger=P->RoundLedger;
+    R.LedgerEntries=P->LedgerEntries;
     R.Ammo=P->Ammo;
     R.Ammo.Cancel();
+    R.PrimaryAmmo=P->PrimaryAmmo;
+    R.PrimaryAmmo.Cancel();
+    R.SidearmAmmo=P->SidearmAmmo;
+    R.SidearmAmmo.Cancel();
     R.StowedStarter=P->StowedStarter;
     R.GrenadeMask=P->GrenadeMask;
     R.Spent=P->bUtilitySpent;
@@ -236,6 +267,13 @@ void ASaltRunMode::Reserve(ASaltSeatController* PC)
 
 void ASaltRunMode::Logout(AController* Exiting)
 {
+    if(bDefusalRules && Exiting && Exiting->GetPawn()){
+        if(auto* P=Cast<ASaltRunner>(Exiting->GetPawn()); P && P->Scorecard()){
+            if(Defusal.DropCore(P->Scorecard()->GetPlayerId(),P->GetActorLocation())){
+                SyncDefusalNet();
+            }
+        }
+    }
     if(auto* PC=Cast<ASaltSeatController>(Exiting)){
         // A rejected connection never joined the match. It has no scored
         // participant to remove and must not leave an unmatched stats row.
@@ -253,6 +291,13 @@ bool ASaltRunMode::SuspendRound()
 
 void ASaltRunMode::Tick(float Dt)
 {
+    if(Match && bDefusalRules && Board()->Flow.Phase=="Live" &&
+       (Defusal.Phase==ESaltCorePhase::Planted || Defusal.Phase==ESaltCorePhase::Defusing)){
+        const double MinDeadline=Match->GetServerWorldTimeSeconds()+double(Defusal.FuseRemaining)+2.0;
+        if(Board()->Flow.Deadline<MinDeadline){
+            ResumePhaseClock(MinDeadline-Board()->Flow.Deadline);
+        }
+    }
     if(Match && RoomId.IsValid() && !bRoomReloading){
         const double Now=Match->GetServerWorldTimeSeconds();
         TArray<ASaltSeatController*> Expired;

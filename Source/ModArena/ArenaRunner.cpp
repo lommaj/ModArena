@@ -90,6 +90,8 @@ void AArenaState::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifet
 {
     Super::GetLifetimeReplicatedProps(OutLifetimeProps);
     DOREPLIFETIME(AArenaState,Flow);
+    DOREPLIFETIME(AArenaState,MatchPhase);
+    DOREPLIFETIME(AArenaState,MatchClockStart);
     DOREPLIFETIME(AArenaState,Rules);
     DOREPLIFETIME(AArenaState,Layout);
     DOREPLIFETIME(AArenaState,Playlist);
@@ -173,7 +175,7 @@ void UArenaMovement::CalcVelocity(float Dt,float Friction,bool Fluid,float Brake
         return;
     }
     const auto* Pawn=Cast<AArenaRunner>(CharacterOwner);
-    const float Pace=Pawn?Pawn->MovementScale():1.f;
+    const float Pace=(Pawn?Pawn->MovementScale():1.f)*(Pawn && Pawn->HasteTime>0.f?1.35f:1.f);
     bGroundStep=IsMovingOnGround();
     if(bGroundStep){
         PlannedEnd=Accelerate(Velocity,Acceleration,true,Dt,State->Rules,&PlannedMean,Pace);
@@ -192,6 +194,8 @@ AArenaRunner::AArenaRunner(const FObjectInitializer& Init)
     GetMesh()->SetSkeletalMesh(ConstructorHelpers::FObjectFinder<USkeletalMesh>(TEXT("/Game/Characters/Mannequins/Meshes/SKM_Manny_Simple")).Object);
     GetMesh()->SetRelativeLocationAndRotation({0,0,-88},FRotator(0,-90,0));
     GetMesh()->SetOwnerNoSee(true);
+    // The hidden owner and headless server need current hit geometry too.
+    GetMesh()->VisibilityBasedAnimTickOption=EVisibilityBasedAnimTickOption::AlwaysTickPoseAndRefreshBones;
     // QueryOnly with all channels ignored lets authoritative hitscan traces
     // query skeletal PhysicsAsset bones directly without affecting movement.
     GetMesh()->SetCollisionEnabled(ECollisionEnabled::QueryOnly);
@@ -250,12 +254,16 @@ FVector AArenaRunner::ComputeGrappleVelocity(const FVector& CurrentVel,const FVe
     return FMath::VInterpTo(CurrentVel,TargetVel,FMath::Clamp(Dt,0.f,0.1f),12.f);
 }
 
-void AArenaRunner::ServerSetGrapple_Implementation(bool bAttach,FVector_NetQuantize10 AimOrigin,FVector_NetQuantizeNormal AimDir)
+void AArenaRunner::ServerSetGrapple_Implementation(bool bAttach,FVector_NetQuantize10 AimOrigin,FVector_NetQuantizeNormal AimDir,bool bVault)
 {
     const auto* State=GetWorld()?GetWorld()->GetGameState<AArenaState>():nullptr;
     if(!bAttach || !State || !(State->Rules.Switches&FArenaRules::OffhandGrapple) ||
        State->bLobbyOpen || State->Warmup>0 || State->Winner>=0 || Health<=0 || Frozen){
+        const bool bWasGrappling=bGrappling;
         bGrappling=false;
+        if(bVault && bWasGrappling && State && !State->bLobbyOpen && State->Warmup<=0 && State->Winner<0 && Health>0 && !Frozen){
+            LaunchCharacter(FVector(0,0,420),false,false);
+        }
         return;
     }
     const FVector EyeLoc=Eyes?Eyes->GetComponentLocation():(GetActorLocation()+FVector(0,0,66));
@@ -410,8 +418,8 @@ namespace { const TCHAR* ViewSection=TEXT("ModArena.View"); }
 
 FString AArenaRunner::SlotHint(int32 Index) const
 {
-    static const FKey Slots[]={EKeys::One,EKeys::Two,EKeys::Three,EKeys::Four,EKeys::Five,EKeys::Six,EKeys::Seven,EKeys::Eight,EKeys::Nine,EKeys::Zero};
-    return Index>=0 && Index<10?Bindings.Hint(Slots[Index]):FString();
+    static const FKey Slots[]={EKeys::One,EKeys::Two,EKeys::Three,EKeys::Four,EKeys::Five,EKeys::Six,EKeys::Seven,EKeys::Eight,EKeys::Nine,EKeys::Zero,EKeys::Hyphen,EKeys::Equals};
+    return Index>=0 && Index<UE_ARRAY_COUNT(Slots)?Bindings.Hint(Slots[Index]):FString();
 }
 
 FString AArenaRunner::MovementHint() const
@@ -491,7 +499,12 @@ void AArenaRunner::CalcCamera(float DeltaTime,FMinimalViewInfo& OutResult)
     Super::CalcCamera(DeltaTime,OutResult);
     const auto* PC=GetWorld()->GetFirstPlayerController();
     const auto* Viewer=PC && PC->IsLocalController()?Cast<AArenaRunner>(PC->GetPawn()):nullptr;
-    if(!Viewer || Viewer==this || !Viewer->Eyes || !Eyes || PC->GetViewTarget()!=this) return;
+    if(!Viewer || Viewer==this || !Viewer->Eyes || !Eyes || PC->GetViewTarget()!=this){
+        if(Viewer==this && FMath::Abs(RecoilPitch)>0.001f){
+            OutResult.Rotation.Pitch=FMath::Clamp(OutResult.Rotation.Pitch+RecoilPitch,-89.,89.);
+        }
+        return;
+    }
     // A simulated proxy has no local controller to pitch its camera component.
     // Align its attached model with the replicated view and retain the viewer's optics.
     const FRotator Facing=GetController()?GetControlRotation():GetBaseAimRotation();
@@ -549,10 +562,9 @@ void AArenaRunner::Tick(float Dt)
             }
         }
     }
-    // A guest on a listen server is authoritative here, not a simulated proxy.
-    // Server bots already advance their clips in UpdateTeamBots.
-    if(State->bFromLobby && !IsLocallyControlled() && Health>0 && !Frozen &&
-       (GetNetMode()==NM_Client || (GetNetMode()==NM_ListenServer && Scorecard() && !Scorecard()->IsABot()))){
+    // Tick the same locomotion and grip pose on headless authority and on
+    // the hidden owner. First-person camera and controls remain independent.
+    if(State->bFromLobby && Health>0 && !Frozen){
         const auto* RunGear=FindComponentByClass<UArenaGear>();
         const uint8 RunSlot=RunGear?RunGear->ConfirmedSlot():0;
         const auto& RunRow=ArenaCatalog::View(State,RunSlot,ArenaCatalog::Kit(this));
@@ -569,6 +581,10 @@ void AArenaRunner::Tick(float Dt)
         const float GazeYaw=FMath::FindDeltaAngleDegrees(GetActorRotation().Yaw,AimRot.Yaw);
         ArenaBotMotion::UpdateFace(GetMesh(),FaceLife,GazeYaw,FRotator::NormalizeAxis(AimRot.Pitch)*0.35f,
             Hurt,FaceStyle,bResetFace,Scorecard()?Scorecard()->GetPlayerId():1);
+    }
+    if(Wounds.Serial || ReactionCursor.Serial || !ReactionCursor.bSeen || ReactionCursor.Life!=Wounds.Life){
+        ArenaReactionNet::Runner(*this,State->GetServerWorldTimeSeconds(),
+            Health>0 && !Frozen && !State->bLobbyOpen && State->bFromLobby && State->Winner<0);
     }
     const auto& R=State->Rules;
 #if WITH_EDITOR
@@ -610,7 +626,6 @@ void AArenaRunner::Tick(float Dt)
         State->ChatLog[I].Age+=Dt;
         if(State->ChatLog[I].Age>11.f) State->ChatLog.RemoveAt(I);
     }
-    static float LastWarmupSeen=0.f;
     if(LastWarmupSeen>0.f && State->Warmup<=0.f && !State->bLobbyOpen && State->Winner<0 && Graphics.AnnouncerEnabled()){
         ArenaAnnouncer::Speak(GetWorld(),TEXT("FIGHT"),Volume);
     }
@@ -642,11 +657,13 @@ void AArenaRunner::Tick(float Dt)
     if(HitMarkerTime<=0.f) HitMarkerTier=0;
     MedalTime=FMath::Max(MedalTime-Dt,0.f);
     ShakeTrauma=FMath::Max(ShakeTrauma-Dt*3.2f,0.f);
+    FMath::SpringDamper(RecoilPitch,RecoilPitchVel,0.f,0.f,FMath::Clamp(Dt,0.f,0.05f),5.2f,0.88f);
+    if(FMath::Abs(RecoilPitch)<0.005f && FMath::Abs(RecoilPitchVel)<0.05f){ RecoilPitch=0.f; RecoilPitchVel=0.f; }
     if(Eyes){
         if(ShakeTrauma>0.01f && !bStableView && !bReduced && EffectsPreset!=0){
             ShakePhase+=Dt*54.f;
             const float Amp=ShakeTrauma*ShakeTrauma;
-            const FVector ShakeOffset(0.f,FMath::Sin(ShakePhase*1.3f)*Amp*2.8f,FMath::Cos(ShakePhase*1.7f)*Amp*2.4f);
+            const FVector ShakeOffset(0.f,FMath::Sin(ShakePhase*1.3f)*Amp*4.2f,FMath::Cos(ShakePhase*1.7f)*Amp*3.6f);
             Eyes->SetRelativeLocation(FVector(0,0,66)+ShakeOffset);
         }else{
             Eyes->SetRelativeLocation(FVector(0,0,66));
@@ -880,13 +897,19 @@ void AArenaRunner::Tick(float Dt)
         if(RawKey(EKeys::Equals)){ AppendChar(Shift?'+':'='); return; }
         return;
     }
+    if(auto* Salt=Cast<ASaltRunner>(this); Salt && Salt->bBuyMenuOpen && Key(EKeys::Escape)){
+        Salt->DismissBuyMenu(*PC);
+        if(ArenaPC) ArenaPC->SetInputLayer(EArenaInputLayer::Gameplay);
+        return;
+    }
     if(Key(EKeys::Escape) || Key(EKeys::F10)){ToggleMenu(); return;}
     if(bMenu){
         if(ArenaPC) ArenaPC->SetInputLayer(EArenaInputLayer::Pause);
         MenuInput(PC);
         return;
     }
-    if(!State->bLobbyOpen && !bFrontFocus && !bResultsFocus){
+    const bool bSaltShopUp=Cast<ASaltRunner>(this) && Cast<ASaltRunner>(this)->bBuyMenuOpen;
+    if(!State->bLobbyOpen && !bFrontFocus && !bResultsFocus && !bSaltShopUp){
         auto ChatKeyFree=[&](FKey K){
             for(const FKey& Act:FArenaBindings::Actions())
                 if(Bindings.Key(Act)==K) return false;
@@ -961,6 +984,7 @@ void AArenaRunner::Tick(float Dt)
         return;
     }
     if(State->Winner>=0 || Health<=0 || Frozen){
+        CircuitTrigger.Reset();
         if(bLocalGrappleWanted || bGrappling){
             bLocalGrappleWanted=false;
             bGrappling=false;
@@ -970,7 +994,13 @@ void AArenaRunner::Tick(float Dt)
         return;
     }
     if(ConsumePlayInput(PC,State)){
-        if(ArenaPC) ArenaPC->SetInputLayer(State->PlaylistRules().IsTacticalPlaylist()?EArenaInputLayer::Shop:EArenaInputLayer::ClassMenu);
+        if(ArenaPC){
+            const auto* SaltPawn=Cast<ASaltRunner>(this);
+            const bool bModal=SaltPawn ? SaltPawn->bBuyMenuOpen : true;
+            ArenaPC->SetInputLayer(bModal
+                ? (State->PlaylistRules().IsTacticalPlaylist() ? EArenaInputLayer::Shop : EArenaInputLayer::ClassMenu)
+                : EArenaInputLayer::Gameplay);
+        }
         return;
     }
     if(Key(EKeys::B) && State->FreeRun && GetNetMode()==NM_Standalone)
@@ -1045,7 +1075,7 @@ void AArenaRunner::Tick(float Dt)
             // Classic Quake grapple-jump: pressing Space while hooked releases with an upward vault boost!
             bLocalGrappleWanted=false;
             bGrappling=false;
-            ServerSetGrapple(false,FVector::ZeroVector,FVector::ForwardVector);
+            ServerSetGrapple(false,FVector::ZeroVector,FVector::ForwardVector,true);
             LaunchCharacter(FVector(0,0,420),false,false);
             Input.bJumpPressed=false;
         }
@@ -1060,7 +1090,30 @@ void AArenaRunner::Tick(float Dt)
     auto* Salt=Tactical?Cast<ASaltRunner>(this):nullptr;
     if(Salt){
         if(PC->IsInputKeyDown(Bindings.Key(EKeys::Tab))) return;
-        // These actions are live-play only. Keep G/E reserved for drop and pickup.
+        // CS-style multi-slot weapon switching: 1=Primary, 2=Sidearm, 3=Knife, Q=Quick-switch, Wheel=Cycle.
+        if(!Salt->bBuyMenuOpen){
+            if(Key(EKeys::One) && Salt->PrimaryKit!=INDEX_NONE && Salt->ActiveSlot!=0){ Salt->ServerSelectSlot(0); return; }
+            if(Key(EKeys::Two) && Salt->ActiveSlot!=1){ Salt->ServerSelectSlot(1); return; }
+            if(Key(EKeys::Three) && Salt->ActiveSlot!=2){ Salt->ServerSelectSlot(2); return; }
+            if(Key(EKeys::Q)){
+                uint8 Target=Salt->PreviousSlot;
+                if(Target==0 && Salt->PrimaryKit==INDEX_NONE) Target=Salt->ActiveSlot==1?2:1;
+                if(Target!=Salt->ActiveSlot){ Salt->ServerSelectSlot(Target); return; }
+            }
+            const int32 WheelDir=Key(EKeys::MouseScrollUp)?-1:Key(EKeys::MouseScrollDown)?1:0;
+            if(WheelDir!=0){
+                uint8 Slots[3];
+                int32 NumSlots=0;
+                if(Salt->PrimaryKit!=INDEX_NONE) Slots[NumSlots++]=0;
+                Slots[NumSlots++]=1;
+                Slots[NumSlots++]=2;
+                int32 Cur=0;
+                for(int32 I=0;I<NumSlots;++I) if(Slots[I]==Salt->ActiveSlot) Cur=I;
+                const uint8 Next=Slots[(Cur+WheelDir+NumSlots)%NumSlots];
+                if(Next!=Salt->ActiveSlot){ Salt->ServerSelectSlot(Next); return; }
+            }
+        }
+        // These actions are live-play only. Keep G/E reserved for drop, pickup, and defusal interact.
         if(Key(EKeys::H) || Key(EKeys::Gamepad_DPad_Right)){
             const uint8 Next=Salt->AvailableGrenade(true);
             if(Next<3) Salt->SelectedGrenade=Next;
@@ -1078,8 +1131,77 @@ void AArenaRunner::Tick(float Dt)
     }
     const bool Utility=Tactical && ArenaAim::HasUtility(this) && Input.bUtilityPressed;
     if(Salt && (Salt->Ammo.Kit!=Salt->Kit || (Utility ? Salt->Ammo.Reloading() : !Salt->Ammo.CanFire()))) return;
-    const bool Secondary=(Use==ArenaAim::EMode::Alternate && Right) || Utility;
-    bool Heavy=Secondary || State->BeamGame();
+    // UT99 Eightball (Wisp) 1-6 multi-rocket charge-load (LMB hold loads 1..6; RMB while loading selects tight cluster).
+    if(bCircuit && CircuitGear){
+        const uint8 ActiveSlot=CircuitGear->DisplaySlot();
+        if(ActiveSlot==CircuitPlay::Wisp && (Input.bPrimaryHeld || CircuitTrigger.LoadedCount>0)){
+            if(Input.bSecondaryPressed || Input.bSecondaryHeld) CircuitTrigger.bTightVolley=true;
+            const int32 MaxAmmo=FMath::Min(CircuitPlay::FTriggerState::MaxRocketLoad,FMath::Max(0,CircuitGear->Charges(CircuitPlay::Wisp)));
+            if(Input.bPrimaryHeld){
+                if(CircuitTrigger.LoadedCount==0 && NextPulse<=0.f && MaxAmmo>=1){
+                    CircuitTrigger.ActiveSlot=ActiveSlot;
+                    CircuitTrigger.LoadedCount=1;
+                    CircuitTrigger.ChargeSec=0.f;
+                }else if(CircuitTrigger.LoadedCount>0 && CircuitTrigger.LoadedCount<MaxAmmo){
+                    CircuitTrigger.ChargeSec+=Dt;
+                    while(CircuitTrigger.ChargeSec>=CircuitPlay::FTriggerState::RocketLoadIntervalSec && CircuitTrigger.LoadedCount<MaxAmmo){
+                        CircuitTrigger.ChargeSec-=CircuitPlay::FTriggerState::RocketLoadIntervalSec;
+                        ++CircuitTrigger.LoadedCount;
+                    }
+                }
+            }
+            if(CircuitTrigger.LoadedCount>0 && (!Input.bPrimaryHeld || CircuitTrigger.LoadedCount>=MaxAmmo)){
+                const uint8 FireCount=uint8(CircuitTrigger.LoadedCount);
+                const bool bTight=CircuitTrigger.bTightVolley;
+                CircuitTrigger.LoadedCount=0;
+                CircuitTrigger.ChargeSec=0.f;
+                CircuitTrigger.bTightVolley=false;
+                Flash=.085f;
+                AddCameraShake(FMath::Clamp(0.42f+0.06f*FireCount,0.42f,0.78f));
+                if(!bStableView && !bReduced && EffectsPreset!=0) RecoilPitchVel+=FMath::Min(28.f,16.f+FireCount*2.8f);
+                LocalPulsePeriod=UArenaGear::Delay(this,bTight);
+                NextPulse=LocalPulsePeriod;
+                ServerCircuitVolley(CircuitPlay::Wisp,bTight,FireCount);
+            }
+            return;
+        }else if(CircuitTrigger.LoadedCount>0 && ActiveSlot!=CircuitPlay::Wisp){
+            CircuitTrigger.Reset(ActiveSlot);
+        }
+        // UT99 GES Bio-Rifle (Vault) progressive RMB charge 1..5 -> Mega-Glob splitting into 1..5 sticky droplets!
+        if(ActiveSlot==CircuitPlay::Vault && (Input.bSecondaryHeld || CircuitTrigger.BioChargeCount>0)){
+            const int32 MaxBio=FMath::Min(CircuitPlay::FTriggerState::MaxBioCharge,
+                FMath::Max(0,CircuitGear->Charges(CircuitPlay::Vault))*2);
+            if(Input.bSecondaryHeld){
+                if(CircuitTrigger.BioChargeCount==0 && NextPulse<=0.f && CircuitGear->Charges(CircuitPlay::Vault)>=1){
+                    CircuitTrigger.ActiveSlot=ActiveSlot;
+                    CircuitTrigger.BioChargeCount=1;
+                    CircuitTrigger.BioChargeSec=0.f;
+                }else if(CircuitTrigger.BioChargeCount>0 && CircuitTrigger.BioChargeCount<MaxBio){
+                    CircuitTrigger.BioChargeSec+=Dt;
+                    while(CircuitTrigger.BioChargeSec>=CircuitPlay::FTriggerState::BioChargeIntervalSec && CircuitTrigger.BioChargeCount<MaxBio){
+                        CircuitTrigger.BioChargeSec-=CircuitPlay::FTriggerState::BioChargeIntervalSec;
+                        ++CircuitTrigger.BioChargeCount;
+                    }
+                }
+            }
+            if(CircuitTrigger.BioChargeCount>0 && (!Input.bSecondaryHeld || CircuitTrigger.BioChargeCount>=MaxBio)){
+                const uint8 FireBio=uint8(FMath::Clamp(CircuitTrigger.BioChargeCount,1,CircuitPlay::FTriggerState::MaxBioCharge));
+                CircuitTrigger.BioChargeCount=0;
+                CircuitTrigger.BioChargeSec=0.f;
+                Flash=.085f;
+                AddCameraShake(FMath::Clamp(0.26f+0.05f*FireBio,0.26f,0.52f));
+                if(!bStableView && !bReduced && EffectsPreset!=0) RecoilPitchVel+=FMath::Min(18.f,9.f+FireBio*1.8f);
+                LocalPulsePeriod=UArenaGear::Delay(this,true);
+                NextPulse=LocalPulsePeriod;
+                ServerCircuitVolley(CircuitPlay::Vault,true,FireBio);
+            }
+            return;
+        }else if(CircuitTrigger.BioChargeCount>0 && ActiveSlot!=CircuitPlay::Vault){
+            CircuitTrigger.Reset(ActiveSlot);
+        }
+    }
+    const bool Secondary=!NeedleZoom && ((Use==ArenaAim::EMode::Alternate && Right) || Utility);
+    bool Heavy=Secondary || State->BeamGame() || (NeedleZoom && Right);
     if(auto* RelayPawn=Cast<ARelayRunner>(this); RelayPawn && RelayPawn->RelayRole==Relay::Kite){
         const bool Charged=RelayPawn->SampleKiteCharge(Input.bPrimaryHeld && !Heavy && State->Warmup<=0);
         if(!Charged || State->Warmup>0) return;
@@ -1104,7 +1226,27 @@ void AArenaRunner::Tick(float Dt)
         else{
             Flash=.085f;
             if(Salt && !Heavy) Salt->LocalShotFrame=GFrameCounter;
-            AddCameraShake(Heavy?0.24f:Tactical?.12f*Handling.Kick:.12f);
+            float KickTrauma=Heavy?0.24f:Tactical?.18f*Handling.Kick:.18f;
+            float KickDeg=Tactical?0.75f*Handling.Kick:0.65f;
+            if(bCircuit && CircuitGear){
+                switch(CircuitGear->DisplaySlot()){
+                case CircuitPlay::Bloom: KickTrauma=Heavy?0.60f:0.55f; KickDeg=Heavy?3.1f:2.8f; break;
+                case CircuitPlay::Crown: KickTrauma=0.68f; KickDeg=3.4f; break;
+                case CircuitPlay::Wisp:  KickTrauma=0.48f; KickDeg=2.2f; break;
+                case CircuitPlay::Needle: KickTrauma=0.42f; KickDeg=2.0f; break;
+                case CircuitPlay::Nexus: KickTrauma=0.34f; KickDeg=1.4f; break;
+                case CircuitPlay::Vault: KickTrauma=0.32f; KickDeg=1.3f; break;
+                default: KickTrauma=0.22f; KickDeg=0.8f; break;
+                }
+            }else if(!Tactical && Gear){
+                const auto Form=ArenaCatalog::View(State,Gear->DisplaySlot(),ArenaCatalog::Kit(this)).Form;
+                if(Form==ArenaCatalog::EForm::Tide || Form==ArenaCatalog::EForm::Fold){ KickTrauma=0.44f; KickDeg=2.1f; }
+                else if(Form==ArenaCatalog::EForm::Vortex){ KickTrauma=0.48f; KickDeg=2.2f; }
+                else if(Form==ArenaCatalog::EForm::Prism || Form==ArenaCatalog::EForm::SaltPrism){ KickTrauma=0.42f; KickDeg=2.0f; }
+                else if(Form==ArenaCatalog::EForm::Comet){ KickTrauma=0.34f; KickDeg=1.4f; }
+            }
+            AddCameraShake(KickTrauma);
+            if(!bStableView && !bReduced && EffectsPreset!=0) RecoilPitchVel+=KickDeg*9.f;
         }
         LocalPulsePeriod=UArenaGear::Delay(this,Heavy);
         NextPulse=ArenaCadence::Restart(LocalPulsePeriod,NextPulse,Dt,SameHold);

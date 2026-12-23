@@ -17,6 +17,7 @@ public:
     void DrawResults(AArenaRunner* Hero,const AArenaState* State,bool bLive=false);
     void DrawMatchInfo(const AArenaRunner* Hero,const AArenaState* State);
     void DrawReturnVote(const AArenaRunner* Hero,const AArenaState* State);
+    void DrawSharedCombatOverlays(AArenaRunner* Hero,const AArenaState* State);
     void DrawLobby(AArenaRunner* Hero,const AArenaState* State);
     void DrawMenu(AArenaRunner* Hero,AArenaState const* State);
 };

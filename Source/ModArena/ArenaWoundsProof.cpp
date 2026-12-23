@@ -12,6 +12,8 @@
 #include "UnrealClient.h"
 #include "Misc/FileHelper.h"
 
+namespace ArenaTrauma { uint8 Region(const AArenaRunner* Target,const FHitResult& Hit); }
+
 // Standalone only. The fixture positions ordinary possessed pawns outside the AI
 // roster. Use fixed injury amounts for the wound thresholds. Production
 // weapon damage is exercised separately by ModArena.Gear.BaseCombat.
@@ -46,12 +48,37 @@ static bool Aim(AArenaMode& Mode,AArenaRunner* From,AArenaRunner* To,double Late
 {
     const FVector Start=From->Eyes->GetComponentLocation();
     const FVector Target=To->GetActorLocation()+To->GetActorRightVector()*Lateral+FVector(0,0,16);
-    From->GetController()->SetControlRotation((Target-Start).Rotation());
     FHitResult Contact;
-    Mode.TraceArenaPulse(Start,Start+From->GetControlRotation().Vector()*8000,From,Contact);
-    if(Contact.GetActor()!=To) return false;
+    auto Sight=[&](FVector Point){
+        From->GetController()->SetControlRotation((Point-Start).Rotation());
+        Mode.TraceArenaPulse(Start,Start+From->GetControlRotation().Vector()*8000,From,Contact);
+        const bool Friendly=From->Scorecard() && To->Scorecard() && From->Scorecard()->Team==To->Scorecard()->Team;
+        // The teammate fires from an oblique angle. Any real contact must
+        // be denied regardless of the side it intersects.
+        return Contact.GetActor()==To && (Friendly || Heavy || Mode.Match->FreezeGame() ||
+            ArenaTrauma::Region(To,Contact)==(Lateral==0.?5:0));
+    };
+    // A guarding arm may now intersect the original center line. Find a
+    // visible point on the posed torso without substituting a synthetic hit.
+    if(!Sight(Target)){
+        const auto* Mesh=To->GetMesh();
+        if(!Mesh) return false;
+        if(Lateral!=0.){
+            if(!Sight(Mesh->GetBoneLocation(TEXT("upperarm_l"))) &&
+               !Sight(Mesh->GetBoneLocation(TEXT("lowerarm_l")))) return false;
+        }else if(!Sight(Mesh->GetBoneLocation(TEXT("spine_02"))) &&
+                 !Sight(Mesh->GetBoneLocation(TEXT("spine_03"))) &&
+                 !Sight(Mesh->GetBoneLocation(TEXT("spine_01")))) return false;
+    }
     if(Mode.Match->FreezeGame()) Mode.Pulse(From,Heavy);
-    else Mode.ResolveCore(From,Heavy,Start,From->GetControlRotation().Vector(),Contact,Heavy?105:36,true,255,false,true,false);
+    else{
+        // The 36-point limb fixture is a high-energy strike. Torso hits
+        // retain ordinary energy, including both cumulative-cut contacts.
+        const bool HighEnergyLimb=Lateral!=0. && !Heavy;
+        Mode.ResolveCore(From,Heavy || HighEnergyLimb,Start,From->GetControlRotation().Vector(),
+            Contact,Heavy?105:36,true,255,false,true,false,
+            Heavy?EArenaFatalSource::Rail:EArenaFatalSource::Ordinary);
+    }
     return true;
 }
 
@@ -166,7 +193,10 @@ void Check(AArenaMode& Mode,float Dt)
     case EStep::Inspect:{
         if(Age<.17f) return;
         const bool Dead=Heavy || Hits==3;
-        if(Victim->Health!=(Dead?0:100-36*Hits) || W.Life!=Life || W.Serial!=(Ice?0:Hits) ||
+        // Freeze suppresses visible wounds. Only its two nonlethal hits
+        // advance the physical reaction, with no new event on freezing.
+        const int ExpectedSerial=Ice && Dead?Hits-1:Hits;
+        if(Victim->Health!=(Dead?0:100-36*Hits) || W.Life!=Life || W.Serial!=ExpectedSerial ||
             Scorer->Frags!=Frags+int(Dead && !Ice) || Card->Deaths!=Deaths+int(Dead && !Ice))
             return Fail(TEXT("health, serial or attribution"));
         if(Ice && (!MatchesMesh(Victim,0) || Victim->WoundRig.IsValid())) return Fail(TEXT("effects suppression"));
@@ -189,14 +219,16 @@ void Check(AArenaMode& Mode,float Dt)
         if(Ice){
             if(!Victim->Frozen || Victim->Frost.IsEmpty() || Victim->FallRig || Victim->bHiddenForFall || W.Missing)
                 return Fail(TEXT("freeze replacement"));
-            UE_LOG(LogTemp,Display,TEXT("WOUNDS frozen serial=0 visible=0 fall=0"));
+            UE_LOG(LogTemp,Display,TEXT("WOUNDS frozen serial=%d visible=0 fall=0"),int(W.Serial));
             return Finish();
         }
         auto* Rig=Victim->FallRig.Get();
         if(!Rig || !Victim->bHiddenForFall || Victim->GetCapsuleComponent()->GetCollisionEnabled()!=ECollisionEnabled::NoCollision)
             return Fail(TEXT("missing fall or solid capsule"));
         const int Detached=Rig->Removed.Num(),Flying=Rig->Flying.Num(),Soft=Rig->SoftPieces.Num();
-        if(Detached<2 || Flying<(Heavy?13:10) || Soft<(Heavy?9:8))
+        if(W.bShatter!=Heavy || Rig->bIntactFall==Heavy ||
+            (Heavy?(Detached!=5 || Flying!=33 || Soft!=24):
+            (Detached!=1 || Flying!=2 || Soft!=0 || !Rig->Body->IsSimulatingPhysics())))
             return Fail(TEXT("fall budget"));
         UE_LOG(LogTemp,Display,TEXT("WOUNDS fall pass=%d preset=%d hits=%d detached=%d flying=%d soft=%d"),
             Pass,Preset,Hits,Detached,Flying,Soft);
@@ -217,7 +249,8 @@ void Check(AArenaMode& Mode,float Dt)
            FirstFall.IsValid()!=(Pass<AArenaState::RemainsLimit)) return Fail(TEXT("oldest pile eviction"));
         if(Pass==AArenaState::RemainsLimit-1){
             if(FirstFall->IsActorTickEnabled() || FirstFall->Flying.IsEmpty() ||
-               FirstFall->SoftMeshes.IsEmpty() || !FirstFall->SoftMeshes[0]->IsVisible())
+               !FirstFall->bIntactFall || !FirstFall->SoftMeshes.IsEmpty() ||
+               FirstFall->Body->IsSimulatingPhysics() || !FirstFall->Body->IsVisible())
                 return Fail(TEXT("settled pieces"));
             for(const auto& Part:FirstFall->Flying)
                 if(Part.Rigid.IsValid() && Part.Rigid->IsSimulatingPhysics()) return Fail(TEXT("physics still active"));

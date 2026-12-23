@@ -90,6 +90,8 @@ struct FSubject
         if(Age==0){
             P->Health=0;
             P->SetOutCollision(true);
+            // This fixture specifically reviews detached branch assets.
+            P->Wounds.bShatter=true;
             P->Wounds.Energy=1;
             P->FallExpires=State->GetServerWorldTimeSeconds()+6.;
             P->FallDirection=FVector(1.,Side?.26:-.26,.1).GetSafeNormal();

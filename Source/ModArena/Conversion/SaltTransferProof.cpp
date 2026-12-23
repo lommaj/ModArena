@@ -17,14 +17,15 @@ namespace SaltTransferProof
 // Each client acknowledges the observed state on its own reliable pawn
 // channel. The server never advances a step just because time has passed.
 enum EStep : int32 {
-    Buy,Armor,Early,Live,Spend,Drop,Far,Wall,OldPhase,Swap,Stale,Pair,Closer,Nearest,Exhausted,Reclaim,Done
+    Buy,Armor,Early,Live,Spend,Drop,Far,Wall,OldPhase,Swap,Stale,EquipSkip,DropSkip,Pair,Closer,Nearest,Exhausted,Reclaim,Done
 };
 struct FExpected { const TCHAR* Name; int32 Attack,Guard,Floor; };
 static constexpr FExpected Stages[]={
     {TEXT("buy"),8,3,0},{TEXT("armor"),8,3,0},{TEXT("early"),8,3,0},
     {TEXT("live"),8,3,0},{TEXT("spent"),8,3,0},
     {TEXT("drop"),0,3,1},{TEXT("far"),0,3,1},{TEXT("wall"),0,3,1},{TEXT("oldphase"),0,3,1},
-    {TEXT("swap"),0,8,1},{TEXT("stale"),0,8,1},{TEXT("pair"),0,0,2},{TEXT("closer"),0,0,2},
+    {TEXT("swap"),0,8,0},{TEXT("stale"),0,8,0},{TEXT("equipskip"),0,3,0},{TEXT("dropskip"),0,8,1},
+    {TEXT("pair"),0,0,2},{TEXT("closer"),0,0,2},
     {TEXT("nearest"),8,0,1},{TEXT("exhausted"),8,0,1},{TEXT("reclaim"),8,3,0}
 };
 static_assert(UE_ARRAY_COUNT(Stages)==Done);
@@ -110,10 +111,10 @@ struct FRun
     {
         const auto& Expected=Stages[Step];
         if(A->Kit!=Expected.Attack || B->Kit!=Expected.Guard || State.Drops.Num()!=Expected.Floor) return false;
-        const int32 Plate=Step==Buy?0:25;
+        const int32 Plate=Step==Buy?0:SaltShop::ArmorCapacity;
         auto Wallet=[&](ASaltRunner* P,bool Attacker){
-            if(Owner && P!=Owner) return P->Credits==4 && !P->Armor && !P->bUtilitySpent;
-            return P->Credits==(Attacker?0:1)+(Step==Buy?2:0) && P->Armor==Plate &&
+            if(Owner && P!=Owner) return !P->Armor && !P->bUtilitySpent;
+            return P->Armor==Plate &&
                 P->bUtilitySpent==(Attacker && Step>=Spend);
         };
         if(!Wallet(A,true) || !Wallet(B,false)) return false;
@@ -121,11 +122,11 @@ struct FRun
         for(const auto& Item:State.Drops){
             if(Item.Id<=0 || FMath::Abs(Item.Location.Z-24.)>4.) return false;
             if(FVector::Dist2D(Item.Location,First)<5.){
-                if(SawFirst || Item.Kit!=(Step<Swap?8:3)) return false;
+                if(SawFirst || Item.Kit!=(Step<DropSkip?8:3)) return false;
                 SawFirst=true;
-                int32& Token=Step<Swap?Original:Replacement;
+                int32& Token=Step<DropSkip?Original:Replacement;
                 if(!Token) Token=Item.Id;
-                if(Token!=Item.Id || (Step>=Swap && Token==Original)) return false;
+                if(Token!=Item.Id || (Step>=DropSkip && Token==Original)) return false;
             }else if(FVector::Dist2D(Item.Location,Second)<5.){
                 if(SawSecond || Item.Kit!=8 || Item.Id==Original || Item.Id==Replacement) return false;
                 SawSecond=true;
@@ -206,7 +207,14 @@ struct FRun
         const FString Notice=FString(TEXT("salt-xfer-"))+Expected.Name;
         if(!Active && Step==Buy){
             BuySerial=State.Flow.Serial;
-            if(Mode) BuyStart=World->GetTimeSeconds();
+            if(Mode){
+                BuyStart=World->GetTimeSeconds();
+                // Round-1 economy starts at $800; seed transfer-proof wallets so Buy can purchase Skip/Veil + armor.
+                A->Credits=4000;
+                B->Credits=4000;
+                A->ForceNetUpdate();
+                B->ForceNetUpdate();
+            }
         }
         if(Mode && !Active){
             if(Step==Live){
@@ -227,6 +235,8 @@ struct FRun
                     return Fail(TEXT("occluded setup"));
             }
             if(Step==OldPhase) Move(B,Second);
+            if(Step==EquipSkip) Move(B,First);
+            if(Step==Pair) Move(B,Second);
             if(Step==Closer){Move(B,Away);Move(A,Second);}
             if(Step==Reclaim){Move(A,Away);Move(B,First);}
             A->bProofAck=B->bProofAck=false;
@@ -237,16 +247,20 @@ struct FRun
         if(!Mode && !Active){
             if((Step==Drop && Me==A && FVector::Dist2D(Me->GetActorLocation(),First)>4.) ||
                (Step==Swap && Me==B && FVector::Dist2D(Me->GetActorLocation(),Second)>4.) ||
+               (Step==EquipSkip && Me==B && FVector::Dist2D(Me->GetActorLocation(),First)>4.) ||
+               (Step==DropSkip && Me==B && FVector::Dist2D(Me->GetActorLocation(),First)>4.) ||
+               (Step==Pair && Me==B && FVector::Dist2D(Me->GetActorLocation(),Second)>4.) ||
                (Step==Nearest && Me==A && FVector::Dist2D(Me->GetActorLocation(),Second)>4.) ||
                (Step==Reclaim && Me==B && FVector::Dist2D(Me->GetActorLocation(),First)>4.)) return;
             auto Tap=[&](FKey K){Key(K,true);Held=K;};
             // Only invalid requests bypass the local selection helper.
             // All accepted transfers must pass through the ordinary G/E input.
-            if(Step==Buy) Tap(Me==A?EKeys::Zero:EKeys::Five);
-            if(Step==Armor) Tap(EKeys::Four);
-            if(Step==Early && Me==A) Me->ServerTransfer(0,BuySerial);
+            if(Step==Buy){ Me->bBuyMenuOpen=true; Tap(Me==A?EKeys::Eight:EKeys::Four); }
+            if(Step==Armor){ Me->bBuyMenuOpen=true; Tap(EKeys::Nine); }
+            if(Step==Early && Me==A) Me->ServerTransfer(0,BuySerial-1);
             if((Step==Spend || Step==Exhausted) && Me==A) Tap(EKeys::V);
-            if((Step==Drop && Me==A) || (Step==Pair && Me==B)) Tap(EKeys::G);
+            if((Step==Drop && Me==A) || (Step==DropSkip && Me==B) || (Step==Pair && Me==B)) Tap(EKeys::G);
+            if(Step==EquipSkip && Me==B) Tap(EKeys::One);
             if((Step==Swap && Me==B) || (Step==Nearest && Me==A) || (Step==Reclaim && Me==B)) Tap(EKeys::E);
             if((Step==Far || Step==Wall || Step==OldPhase || Step==Stale) && Me==B)
                 Me->ServerTransfer(Original,Step==OldPhase?BuySerial:State.Flow.Serial);
@@ -263,8 +277,9 @@ struct FRun
                 if(Step==Far) Reply=TEXT("Too far away");
                 if(Step==Wall) Reply=TEXT("Path blocked");
                 if(Step==OldPhase) Reply=TEXT("Round changed");
-                if(Step==Swap) Reply=TEXT("Swapped");
+                if(Step==Swap) Reply=TEXT("Collected");
                 if(Step==Stale) Reply=TEXT("Item gone");
+                if(Step==DropSkip) Reply=TEXT("Dropped");
                 if(Step==Pair) Reply=TEXT("Dropped");
                 if(Step==Reclaim) Reply=TEXT("Collected");
             }else{

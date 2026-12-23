@@ -14,6 +14,7 @@ public class ModArena : ModuleRules {
   if (target.Type == TargetType.Editor)
    PrivateDependencyModuleNames.AddRange(new [] {"UnrealEd","BlueprintGraph"});
   PCHUsage = PCHUsageMode.UseExplicitOrSharedPCHs;
+  PrivateDependencyModuleNames.Add("PhysicsControl");
   PublicDependencyModuleNames.AddRange(new [] {"Core","CoreUObject","Engine","InputCore","EnhancedInput","NavigationSystem","AIModule","RenderCore","RHI","Json","HTTP","Sockets","ApplicationCore","PhysicsCore","ProceduralMeshComponent","NetCore","Niagara","Slate","SlateCore","UMG"});
  }
 }

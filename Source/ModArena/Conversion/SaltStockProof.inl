@@ -8,7 +8,7 @@ bool ASaltRunMode::VerifyStock(ASaltRunner* Buyer,ASaltRunner* Rival)
     auto Fresh=[&](){
         return SignalPhase("RosterLost") && SignalPhase("StartGame") &&
             Board()->Flow.Phase=="Buy" && !Buyer->Kit && !Rival->Kit &&
-            Buyer->Credits==4 && Rival->Credits==4;
+            Buyer->Credits==SaltShop::StartingCash && Rival->Credits==SaltShop::StartingCash;
     };
     if(!Buyer->Scorecard() || Buyer->Scorecard()->Team!=Board()->Attacking ||
        Rival->Scorecard()->Team==Board()->Attacking) return Fail(TEXT("teams"));
@@ -21,15 +21,19 @@ bool ASaltRunMode::VerifyStock(ASaltRunner* Buyer,ASaltRunner* Rival)
     Buyer->ChooseKit(SaltShop::Reach);
     Rival->BuyArmor();
     Board()->Flow.Deadline=Deadline;
-    if(Buyer->Kit || Buyer->Credits!=4 || Buyer->Armor || Rival->Kit || Rival->Credits!=4 || Rival->Armor)
+    if(Buyer->Kit || Buyer->Credits!=SaltShop::StartingCash || Buyer->Armor || Rival->Kit || Rival->Credits!=SaltShop::StartingCash || Rival->Armor)
         return Fail(TEXT("restricted side, stale order or exact deadline accepted"));
 
     const auto Items=ArenaCatalog::Rows(TEXT("salt"));
     if(Items.Num()!=9 || !Match->Window) return Fail(TEXT("catalog"));
     for(int32 Id:{SaltShop::Skip,SaltShop::Reach,SaltShop::Fold,SaltShop::Knot}){
-        Buyer->ChooseKit(Id);
-        Buyer->ChooseKit(Id);
-        if(Buyer->Kit!=Id || Buyer->Credits!=4-Items[Id].Cost) return Fail(TEXT("purchase"));
+        if(Id==SaltShop::Knot){ Buyer->EquipSlot(2); }
+        else{
+            Buyer->Credits=6000;
+            Buyer->ChooseKit(Id);
+            Buyer->ChooseKit(Id);
+            if(Buyer->Kit!=Id || Buyer->Credits!=6000-SaltShop::DollarCost(Id)) return Fail(TEXT("purchase"));
+        }
         AdvanceLifecycle(Board()->Flow.Deadline);
         if(Id==SaltShop::Reach){
             // Actual corrugated screen at X 1830..1990. One trigger, one reduced hit.
@@ -74,9 +78,11 @@ bool ASaltRunMode::VerifyStock(ASaltRunner* Buyer,ASaltRunner* Rival)
         }
         if(!Fresh()) return Fail(TEXT("fresh room"));
     }
+    Buyer->Credits=6000; Rival->Credits=6000;
     Buyer->ChooseKit(SaltShop::Veil);
     Rival->ChooseKit(SaltShop::Chime);
-    if(Buyer->Credits!=2 || Rival->Credits!=1 || Buyer->Kit!=SaltShop::Veil || Rival->Kit!=SaltShop::Chime)
+    if(Buyer->Credits!=6000-SaltShop::DollarCost(SaltShop::Veil) || Rival->Credits!=6000-SaltShop::DollarCost(SaltShop::Chime) ||
+       Buyer->Kit!=SaltShop::Veil || Rival->Kit!=SaltShop::Chime)
         return Fail(TEXT("utility purchase"));
     AdvanceLifecycle(Board()->Flow.Deadline);
     const FVector Home=Buyer->GetActorLocation();

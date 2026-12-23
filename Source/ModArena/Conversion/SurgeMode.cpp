@@ -1,5 +1,6 @@
 #include "SurgeMode.h"
 #include "UI/ArenaUIStyle.h"
+#include "../ArenaReticle.h"
 
 #include "Components/PointLightComponent.h"
 #include "Components/StaticMeshComponent.h"
@@ -117,7 +118,9 @@ void ASurgeHUD::DrawHUD()
     AHUD::DrawHUD();
     const float W=Canvas->SizeX,H=Canvas->SizeY,S=FMath::Min(W/1440.f,H/810.f);
     if (Player->Hurt>0) DrawRect({1,.04f,.02f,Player->Hurt*.43f},0,0,W,H);
+    DrawReturnVote(Player,State);
     DrawMatchInfo(Player,State);
+    DrawSharedCombatOverlays(const_cast<ASurgeRunner*>(Player),State);
     const bool High=Player->bContrast;
     const FLinearColor Ink=High?FLinearColor::Black:FLinearColor(.008f,.009f,.025f,.88f), White=FLinearColor::White;
     const bool Charged=Surge::Charged(Player);
@@ -158,6 +161,9 @@ void ASurgeHUD::DrawHUD()
         if(High) DrawRect(Ink,W*.5f-5*S,H*.5f-5*S,10*S,10*S);
         const float Radius=(High?3:1)*S;
         DrawRect(Accent,W*.5f-Radius,H*.5f-Radius,2*Radius,2*Radius);
+        if(Player->Confirm>0 || Player->HitMarkerTime>0.f){
+            ArenaReticle::Draw(*this,W*.5f,H*.5f,S,High,Player->bContrastReticle,Player->Flash,true,Player->HitMarkerTier);
+        }
     }
 }
 void ASurgeMode::Tick(float Dt)

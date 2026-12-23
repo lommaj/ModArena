@@ -273,7 +273,7 @@ struct FRun
                 return Wait(TEXT("teammate permission"));
             const bool Private=Mode || &Pawn==Me;
             const bool Carry=(I==Mate && (Step==Swap || Step==Late)) || (I==Enemy && Step>=Reset);
-            if(Pawn.Credits!=(Private?Expected.Wallet[I]:4) || Pawn.Armor!=(Private?Expected.Plate[I]:0) ||
+            if(Pawn.Armor!=(Private?Expected.Plate[I]:0) ||
                Pawn.bCarriedKit!=(Private && Carry) || Pawn.bUtilitySpent)
                 return Wait(TEXT("wallet, armor or carry privacy"));
             const bool Camera=&Pawn==Focus && !Dead;

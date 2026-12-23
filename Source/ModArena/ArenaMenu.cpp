@@ -1,5 +1,6 @@
 #include "ArenaMode.h"
 #include "UI/ArenaUIStyle.h"
+#include "UI/ArenaBuildLabel.h"
 #include "ArenaReflex.h"
 #include "ArenaInstance.h"
 #include "Engine/Engine.h"
@@ -12,7 +13,7 @@
 #include "HAL/IConsoleManager.h"
 
 namespace {
-const TCHAR* Maps[]={TEXT("PumpHouse"),TEXT("Spillway"),TEXT("Foundry"),TEXT("Sunlock"),TEXT("Cableworks")};
+const TCHAR* Maps[]={TEXT("PumpHouse"),TEXT("Spillway"),TEXT("Foundry"),TEXT("Sunlock"),TEXT("Cableworks"),TEXT("Orbital")};
 const TCHAR* Profiles[]={TEXT("Foundry"),TEXT("Orbit"),TEXT("Surge")};
 const TCHAR* ArenaMenuSettings=TEXT("ModArena.View");
 const TCHAR* ArenaMenuLabels[]={TEXT("Resume"),TEXT("Arena"),TEXT("Rules"),TEXT("Play"),TEXT("Free run"),TEXT("Damage lab"),
@@ -43,7 +44,7 @@ void AArenaRunner::ToggleMenu()
         ArenaPC->ApplyUiInputMode(bMenu);
     }else{
         PC->bShowMouseCursor=bMenu;
-        if(!bMenu) PC->SetInputMode(FInputModeGameOnly());
+        if(!bMenu) PC->SetInputMode(FInputModeGameOnly().SetConsumeCaptureMouseDown(false));
         else PC->SetInputMode(FInputModeGameAndUI().SetHideCursorDuringCapture(false));
     }
     if(!bMenu) return;
@@ -51,7 +52,7 @@ void AArenaRunner::ToggleMenu()
     JumpQueue=0;
     MenuRow=0;
     if(auto* State=GetWorld()->GetGameState<AArenaState>()){
-        ChoiceMap=State->Layout=="PumpHouse"?0:State->Layout=="Spillway"?1:State->Layout=="Sunlock"?3:State->Layout=="Cableworks"?4:2;
+        ChoiceMap=State->Layout=="PumpHouse"?0:State->Layout=="Spillway"?1:State->Layout=="Sunlock"?3:State->Layout=="Cableworks"?4:State->Layout=="Orbital"?5:2;
         ChoiceBits=State->Rules.Switches;
         ChoiceMode=0;
         while(ChoiceMode<6 && MenuPlaylist()!=State->Playlist) ++ChoiceMode;
@@ -142,7 +143,7 @@ void AArenaRunner::SelectMenu(int32 Row,int32 Step)
     if(bSessionMenu){ LocalAction(Row,Step); return; }
     switch(Row){
     case 0: ToggleMenu(); return;
-    case 1: ChoiceMap=(ChoiceMap+Step+5)%5; if(ChoiceMap>=3) ChoiceMode=2; return;
+    case 1: ChoiceMap=(ChoiceMap+Step+6)%6; if(ChoiceMap==3 || ChoiceMap==4) ChoiceMode=2; return;
     case 2:
         ChoiceRules=(ChoiceRules+Step+3)%3;
         if(ChoiceRules==2) ChoiceBits|=FArenaRules::DoubleJump;
@@ -204,8 +205,10 @@ void AArenaRunner::MenuInput(APlayerController* PC)
     }
     if(Key(EKeys::Up)) MenuRow=(MenuRow+RowCount-1)%RowCount;
     if(Key(EKeys::Down)) MenuRow=(MenuRow+1)%RowCount;
-    if(Key(EKeys::Enter) || (MenuRow>=6 && MenuRow<=UArenaInstance::ScaleRow && (Key(EKeys::Left)||Key(EKeys::Right))) ||
-        ((bSwitchMenu || (bSessionMenu && MenuRow==5) || MenuRow==1 || MenuRow==2) && (Key(EKeys::Left)||Key(EKeys::Right))))
+    const bool bLR=Key(EKeys::Left)||Key(EKeys::Right);
+    if(Key(EKeys::Enter) ||
+       (!bSessionMenu && !bSwitchMenu && (MenuRow>=6 && MenuRow<=UArenaInstance::ScaleRow) && bLR) ||
+       ((bSwitchMenu || (bSessionMenu && MenuRow==5) || (!bSessionMenu && !bSwitchMenu && (MenuRow==1 || MenuRow==2))) && bLR))
         SelectMenu(MenuRow,Key(EKeys::Left)?-1:1);
 }
 
@@ -225,7 +228,12 @@ void AArenaHUD::DrawMenu(AArenaRunner* Hero,const AArenaState* State)
         DrawText(V,Color,X+S*L,Y+S*T,FArenaUIStyle::CanvasFont(),Scale*S);
     };
     Text(TEXT("MODARENA"),-272,-325,Light,2.15f);
-    Text(TEXT("PLAYTEST  02"),130,-316,Mint,1.12f);
+    if(bShowHUD){
+        float TW,TH;
+        GetTextSize(ArenaBuildLabel::Full(),TW,TH,FArenaUIStyle::CanvasFont(),1);
+        const float Fit=FMath::Min(24.f/FMath::Max(TH,1.f),282.f/FMath::Max(TW,1.f));
+        Text(ArenaBuildLabel::Full(),272-TW*Fit,-306-TH*Fit*.5f,Mint,Fit);
+    }
     Text(State->Layout.ToUpper()+TEXT("   /   ")+State->Rules.Title,-272,-281,Grey,1.1f);
     if(Hero->bSwitchMenu){
         const TCHAR* Actions[]={TEXT("Back"),TEXT("Low gravity"),TEXT("Double jump"),TEXT("Rocket jump"),TEXT("Bullet penetration"),TEXT("Offhand grapple")};

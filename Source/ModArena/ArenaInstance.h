@@ -30,6 +30,7 @@ public:
     inline static constexpr const TCHAR* CommunityUnavailable=TEXT("Community rules unavailable on this host.");
     bool bRelayCrew=false;
     bool bSaltSeries=false;
+    bool bSaltDefusal=false;
     // Standalone only. Hosted rooms have an independent slot reservation.
     int32 SoloRivals=4;
     int32 SoloStartRound=0;
@@ -39,6 +40,11 @@ public:
     void ChangeScale(int32 Step);
     void RefreshScale();
     int32 JoinedListedPort=0;
+    // Per-instance lobby/join UI state (avoids static process-global bleed across PIE instances).
+    FString PendingLAN;
+    bool bPendingExternal=false;
+    int32 PlayModeScroll=0;
+    int32 LastTrackedActiveMode=INDEX_NONE;
 private:
     int32 ScaleMode=0;
     float PriorScale=0;

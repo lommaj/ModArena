@@ -69,7 +69,7 @@ struct FObserver
         auto Clean=[&]{
             for(auto* Player:P){
                 const auto* C=Player->Scorecard();
-                if(C->Frags || C->Deaths || Player->Health!=100 || Player->Kit || Player->Credits!=4 ||
+                if(C->Frags || C->Deaths || Player->Health!=100 || Player->Kit || Player->Credits!=SaltShop::StartingCash ||
                    Player->Armor || Player->bCarriedKit || Player->bUtilitySpent) return false;
             }
             return S.Rules.Goal==3 && S.TeamScores==FIntPoint::ZeroValue && S.Round==1 && S.Attacking==0 &&
@@ -138,8 +138,7 @@ struct FObserver
             const int32 Losses=Score[1-Side];
             if(C->Frags!=Score[Side] || C->Deaths!=Losses || P[Side]->Health!=(End && Winners[Round-1]!=Side?0:100)) return;
             const bool Owner=Mode || P[Side]==Me;
-            if(P[Side]->Credits!=(Owner?FMath::Min(10,2+2*(Played+Score[Side])):4) ||
-               P[Side]->Armor!=(Owner && !Losses?25:0)) return;
+            if(P[Side]->Armor!=(Owner && !Losses?SaltShop::ArmorCapacity:0)) return;
         }
         Seen=Serial;
         Age=0;

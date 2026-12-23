@@ -10,6 +10,8 @@ Download and extract the Windows build to play without installing Unreal Engine.
 - **Self-Hosted Linux / Unraid Docker Server (Remote Play):** **[Download `modarena-server-linux-amd64.tar.gz`](https://github.com/lommaj/ModArena/releases/latest/download/modarena-server-linux-amd64.tar.gz)** · **[Unraid & Docker Setup Guide](Docs/UnraidServer.md)** (`7777/udp`, port-forward or Tailscale)
 - **All Releases, Changelog & SHA-256 Checksums:** **[GitHub Releases](https://github.com/lommaj/ModArena/releases/latest)**
 
+The [1.5.0 review notes](Docs/Release150.md) cover physical hit reactions, Damage Lab controls, first-person weapon views and the multiplayer performance comparison.
+
 **Quick Start**
 1. Download and extract **`ModArena-Windows.zip`**.
 2. Open the extracted **`Windows`** folder and double-click **`Play ModArena.cmd`** (or **`ModArena.exe`**).

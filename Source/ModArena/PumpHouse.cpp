@@ -1,4 +1,5 @@
 #include "ArenaMode.h"
+#include "ArenaLighting.h"
 #include "Components/ExponentialHeightFogComponent.h"
 #include "Components/PointLightComponent.h"
 #include "Components/SpotLightComponent.h"
@@ -271,6 +272,7 @@ void AArenaState::BuildPumpHouse()
         Key->SetCastShadows(true);
         Key->SetCastVolumetricShadow(true);
         Key->SetVolumetricScatteringIntensity(1.2f);
+        ArenaLighting::GroundContacts(*Key);
         Key->RegisterComponent();
     }
     auto* Fog=NewObject<UExponentialHeightFogComponent>(this);

@@ -1,4 +1,5 @@
 #include "Saltworks.h"
+#include "ArenaLighting.h"
 #include "Conversion/SaltBallistics.h"
 #include "ArenaMode.h"
 #include "Engine/World.h"
@@ -181,6 +182,7 @@ static void Atmosphere(AArenaState* Arena)
     Sun->SetDynamicShadowDistanceMovableLight(17400);
     Sun->SetLightColor({1.f,.882f,.719f});
     Sun->SetIntensity(6.8f);
+    ArenaLighting::GroundContacts(*Sun);
     Sun->RegisterComponent();
     auto* Fill=NewObject<USkyLightComponent>(Arena);
     Fill->SetMobility(EComponentMobility::Movable);

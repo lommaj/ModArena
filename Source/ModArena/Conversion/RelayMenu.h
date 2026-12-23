@@ -6,7 +6,7 @@ namespace RelayMenu
 constexpr int32 Support=Relay::Count, Close=Support+1;
 inline FKey Key(int32 Index)
 {
-    static const FKey Keys[]={EKeys::One,EKeys::Two,EKeys::Three,EKeys::Four,EKeys::Five,EKeys::Six};
+    static const FKey Keys[]={EKeys::One,EKeys::Two,EKeys::Three,EKeys::Four,EKeys::Five,EKeys::Six,EKeys::Seven,EKeys::Eight,EKeys::Nine};
     static_assert(UE_ARRAY_COUNT(Keys)==Relay::Count);
     return Keys[Index];
 }
@@ -20,9 +20,9 @@ struct FRect
 };
 inline FRect Target(int32 Action)
 {
-    if(Action==Support) return {418,579,604,52};
+    if(Action==Support) return {418,594,604,48};
     if(Action==Close) return {889,181,133,41};
-    return {418,262+48.f*Action,604,44};
+    return {418,250+36.f*Action,604,33};
 }
 inline int32 Hit(int32 Width,int32 Height,float X,float Y)
 {

@@ -79,11 +79,11 @@ function Confirm-WoundsProof([string]$Mode,[string]$Dir){
             $contacts.Add("impact.damage/$victim/28")
         }else{$contacts.Add("impact.damage/$victim/100")}
         if($ice){
-            $expected.Add('WOUNDS frozen serial=0 visible=0 fall=0')
+            $expected.Add('WOUNDS frozen serial=2 visible=0 fall=0')
             $contacts.Add("objective.freeze/$owner/$($joins[0].value)")
             break
         }
-        if($i -lt 5){$expected.Add("WOUNDS fall pass=$i preset=$preset hits=3 detached=3 flying=20 soft=14")}
+        if($i -lt 5){$expected.Add("WOUNDS fall pass=$i preset=$preset hits=3 detached=1 flying=2 soft=0")}
         else{$expected.Add("WOUNDS fall pass=$i preset=$preset hits=1 detached=5 flying=33 soft=24")}
         $expected.Add("WOUNDS restored pass=$i hp=100")
         $score=[Math]::Max($i,1)

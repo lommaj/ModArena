@@ -1,12 +1,14 @@
 # December 17 combat playtest
 
+This is a historical record of 1.0.8. See the [1.5.0 combat notes](Release150.md#firefights) for current hit reactions, severance thresholds, pose rewind and package checks.
+
 Open **ModArena Demo** for the current Windows editor game. The December 16 **ModArena** package and its paired Docker host still run 1.0.6. The new development version is 1.0.8 because the network now carries wound state. Keep client and server builds matched.
 
 ## In a match
 
-Pick Capture the Flag in setup and start with bots. Hit an opponent on the outside of an arm or below the hip with the starter carbine. A hit worth at least 24 health after armor can detach the struck limb. Repeated weaker hits can also cause a live cut after 45 cumulative damage. A strong blast can remove two limbs at once. A living runner can lose up to two limbs and still move, fire and carry the flag. Missing regions persist through death and clear on respawn.
+Pick Capture the Flag in setup and start with bots. Hit an opponent on the outside of an arm or below the hip with the starter carbine. A sufficiently hard hit can detach a limb. Repeated hits can also cause a live cut once damage reaches 72 and the latest hit deals at least 24. A strong blast can remove two limbs at once. A living runner can lose up to two limbs and still move, fire and carry the flag. Missing regions persist through death and clear on respawn.
 
-The server uses a hit bone if available. With a player capsule, it estimates the region from the contact height and side. Missing regions are visual and do not resize the hitbox. Live wounds and gibs are always on. **Flashes & impact detail** controls other effects. Freeze Tag and InstaFreeze keep their ice and rescue rules.
+The server uses a hit bone if available. With a player capsule, it estimates the region from the contact height and side. Missing regions are visual and do not resize the hitbox. The gore setting controls visible wounds and fragments. **Flashes & impact detail** controls other effects. Freeze Tag and InstaFreeze keep their ice and rescue rules.
 
 **M** opens Mods. Browse with **Left** or **Right** and press **Enter** or click **Play now**. Choose **Customize match** for setup. **Restore base game** clears the selection and preserves installed files. See [Playing on Windows](PlayerBuild.md).
 
@@ -19,7 +21,8 @@ The [original weapon models](../Tools/ArmoryForge/README.md) use a rigged right 
 | Check | Result |
 | --- | --- |
 | `-LabTest` at 60 Hz | Two large waves per character, with a reset between them, each produced five separations, 25 loose parts and 24 soft pieces across all three rigs. The lab has no gore key binding or preset. |
-| `TestWounds.ps1` | 30 CTF checks and five Freeze checks. A direct hit left 64 health. Tested normal deaths had three detached regions, 20 flying pieces including those regions and 14 soft pieces. The heavy cases had five regions, 33 flying pieces and 24 soft pieces. The four presets agreed. Friendly fire, protection, score, restoration and freezing were checked. |
+| `TestFirefight.ps1 -Aftermath -CheckOnly` | A Pulse kill in Foundry leaves an interactive body. Follow-up shots move it and can detach parts. The test checks the four-second timeout, one frag and a healthy respawn. |
+| `TestWounds.ps1` | 30 CTF checks and five Freeze checks. A direct hit left 64 health. Ordinary deaths kept the prior cut and emitted two small fragments. The explicit rail cases had five detached regions, 33 flying pieces and 24 soft pieces. The four presets agreed. Friendly fire, protection, score, restoration and freezing were checked. |
 | `TestLocalSession.ps1 -DmProof -Arena PumpHouse` | Two local clients with different visual settings both observed five regions, 24 soft pieces and 80 released glass fragments. The rematch completed. |
 | `TestLobby.ps1 -Case ModLaunch` | The seven bundled mods reached live play via keyboard or pointer. The test reviewed and installed CadenceDuel in an isolated folder, customized Team Deathmatch, launched with the profile and restored stock Deathmatch. Journey and Units also passed. |
 | `TestGear.ps1 -PulseProof` and `-LateJoin` | Both clients received 11 base shot paths and nine Circuit paths. All nine Circuit models and reacquisition after respawn passed. All nine base switches, death and respawn passed. A third client joined during railgun use and observed the plasma cannon and return to the starter. |

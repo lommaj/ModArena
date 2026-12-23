@@ -167,7 +167,8 @@ function Confirm-GearEvidence {
         }
         $checks=[regex]::Matches($text,"GEAR $role key=[^\r\n]+")
         $start=if($role -eq 'late'){7}else{0}
-        if($checks.Count -ne (9-$start)){throw "Expected $(9-$start) switches on $role, got $($checks.Count)"}
+        $expectedCount=if($Circuit -and $role -eq 'owner'){11}else{9-$start}
+        if($checks.Count -ne $expectedCount){throw "Expected $expectedCount switches on $role, got $($checks.Count)"}
         foreach($i in $start..8){
             $row=$records[$i]
             $expected="GEAR $role key=$($row.key) action=$($row.action)"
@@ -192,13 +193,13 @@ function Confirm-GearEvidence {
             if(!$roster){$roster=$model}
             if($model -cne $roster){throw "Owner roster $roster differs from $role mesh $model"}
             $fall=[regex]::Matches($text,'GEAR fall rig=[^\r\n]+')
-            $expectedFall="GEAR fall rig=$model reduced=$reduced soft=14 detached=3 branches=3"
+            $expectedFall="GEAR fall rig=$model reduced=$reduced soft=0 detached=0 branches=0"
             $death=$text.IndexOf("GEAR $role death hand=0 collectors=0")
             if($fall.Count -ne 1 -or $fall[0].Value.TrimEnd() -cne $expectedFall -or
                $fall[0].Index -le $respawn -or $fall[0].Index -ge $death){
-                throw "Expected one matching $catalog fall on $role with three detached $model branches"
+                throw "Expected one matching $catalog fall on $role with an intact $model ragdoll"
             }
-            $falls[$role]=[ordered]@{roster=$model;source=$source;branches=3;reduced=[bool]$reduced}
+            $falls[$role]=[ordered]@{roster=$model;source=$source;branches=0;reduced=[bool]$reduced}
             $respawn=$text.IndexOf("GEAR $role respawn hand=1 collectors=1 slot=0")
             if($death -le $checks[$checks.Count-1].Index -or $respawn -le $death){throw "Missing $role attachment teardown or clean respawn"}
         }

@@ -6,10 +6,10 @@
 #include "Camera/CameraComponent.h"
 #include "GameFramework/Controller.h"
 
-void AArenaMode::BotContact(int32 Index,AArenaRunner* P,int32 Amount,const FHitResult* Contact,bool Heavy,bool Burst)
+void AArenaMode::BotContact(int32 Index,AArenaRunner* P,int32 Amount,const FHitResult* Contact,bool Heavy,bool Burst,EArenaFatalSource FatalSource)
 {
     if(!P || P->Health<=0 || Match->Winner>=0 || !Stats.IsValidIndex(Index)) return;
-    HurtPlayer(P,Amount,nullptr,Contact,Heavy,Burst);
+    HurtPlayer(P,Amount,nullptr,Contact,Heavy,Burst,false,FatalSource);
     if(P->Health>0 || !Match->BotCards.IsValidIndex(Index)) return;
     const int32 Frags=++Match->BotCards[Index].X;
     const int32 Id=AArenaState::BotId(Index);
@@ -35,6 +35,7 @@ void AArenaMode::RestartDeathmatch()
     Match->Warmup=bNetProof?0.f:2.f;
     Match->PickupAvailable=true;
     Match->Notice.Reset();
+    bFirstBloodAwarded=false;
     ++Match->RoundNumber;
     BeginStats();
     if(HealthItem) HealthItem->SetVisibility(true,true);
@@ -46,12 +47,16 @@ void AArenaMode::RestartDeathmatch()
     for(auto& Card:Match->BotCards) Card=FIntPoint::ZeroValue;
     for(int32 I=0;I<Bots.Num();++I) RespawnBot(I);
     for(auto& P:Players){
+        if(!IsValid(P.Get())) continue;
         auto* Card=P->Scorecard();
+        if(!Card) continue;
         Card->Frags=Card->Deaths=0;
         Card->SetScore(0);
         Card->ForceNetUpdate();
         P->LastAccepted=-1;
         P->PadDelay=P->JumpQueue=0;
+        P->MultiKillStreak=0;
+        P->LastFragServerTime=-100.0;
         Record(TEXT("participant.join"),P,Card->Team);
         ResetRunner(P);
     }
@@ -70,13 +75,15 @@ void AArenaMode::CheckDeathmatch(AArenaRunner* A,AArenaRunner* B)
     if(!A->bProofAck || !B->bProofAck) return;
     A->bProofAck=B->bProofAck=false;
     switch(ProofPhase++){
-    case 0:
+    case 0:{
         Match->Rules.Goal=2;
         B->SetActorLocation(Bots[0]->Origin+FVector(-175,0,92));
         B->GetController()->SetControlRotation((Bots[0]->Body->GetBoneLocation("spine_03")-B->Eyes->GetComponentLocation()).Rotation());
-        Pulse(B,true);
-        Pulse(B,true);
-        if(B->Scorecard()->Frags!=1 || Match->BotCards[0].Y!=1){
+        // Exercise a genuine piercing rail for the full-fragment network proof.
+        constexpr uint8 PrismSlot=7;
+        for(int32 Attempt=0;Attempt<2;++Attempt)
+            PlayCore(B,PrismSlot,false,B->Eyes->GetComponentLocation(),B->GetControlRotation().Vector());
+        if(B->Scorecard()->Frags!=1 || Match->BotCards[0].Y!=1 || !Stats[0].Wounds.bShatter){
             UE_LOG(LogTemp,Error,TEXT("SESSION DM bot elimination failed"));
             FPlatformMisc::RequestExit(false);
             return;
@@ -88,7 +95,7 @@ void AArenaMode::CheckDeathmatch(AArenaRunner* A,AArenaRunner* B)
         BotContact(0,A,100);
         BotContact(0,A,100);
         Match->Notice=TEXT("bot-tie");
-        break;
+        break;}
     case 1:
         ResetRunner(A);
         BotContact(0,A,100);
@@ -146,7 +153,7 @@ void AArenaMode::ReviewDeathmatch()
             P->GetController()->SetControlRotation((Target->Body->GetBoneLocation("spine_03")-P->Eyes->GetComponentLocation()).Rotation());
             Pulse(P,true);
             if(P->Scorecard()->Frags!=Preset+1 || Match->BotCards[0].Y!=Preset+1 ||
-               Target->SoftPieces.Num()!=24 || Target->Removed.Num()!=5)
+               Stats[0].Wounds.bShatter || !Target->Fallen || !Target->Removed.IsEmpty())
                 UE_LOG(LogTemp,Error,TEXT("PREVIEW outcome mismatch at preset %d"),Preset);
         }
         const FString Name=FString::Printf(TEXT("DmPreviewFrames/Frame%04d.png"),Frame);

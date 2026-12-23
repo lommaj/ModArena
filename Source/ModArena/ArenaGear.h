@@ -23,7 +23,7 @@ struct FArenaGearState
     UPROPERTY() uint32 Life=0;
     UPROPERTY() uint32 Ack=0;
     UPROPERTY() uint16 Owned=1;
-    UPROPERTY() uint8 Charge[9]={};
+    UPROPERTY() uint8 Charge[12]={};
     UPROPERTY() uint8 Selected=0;
     UPROPERTY() uint8 Previous=0;
     UPROPERTY() uint8 Armor=0;
@@ -48,6 +48,7 @@ public:
     static bool Draw(AArenaHUD* HUD,AArenaRunner* Hero,const AArenaState* State);
     int32 Charges(uint8 Slot) const;
     static bool Commit(AArenaRunner* Hero,bool Alternate=false);
+    bool SpendCharges(uint8 Slot,uint8 Count);
     void SelectForBot(double Distance);
     static float Delay(const AArenaRunner* Hero,bool Heavy);
     uint8 DisplaySlot() const {return Local.Selected;}
@@ -122,6 +123,7 @@ public:
     void PlayFootstep(FVector At,bool Local,uint8 Surface,float Intensity=1.f);
     void PlayReload(ArenaTimbre::EReload Cue,float Volume);
     void PlayExplosion(FVector At,float Scale=1.f,ArenaTimbre::EBlast Kind=ArenaTimbre::EBlast::Standard);
+    void PlayRicochet(FVector At,float Scale=0.65f);
     void EmitProjectileTrail(FVector At,FVector BackwardDir,FLinearColor Tint,float Scale=1.f);
     void EmitGrenadeDebris(FVector At);
     void EmitShockwave(FVector At,FLinearColor Tint,float MaxRadiusCm,float Duration=0.45f,bool bDoubleRing=true);
@@ -145,7 +147,7 @@ private:
     UPROPERTY(Transient) TObjectPtr<UStaticMeshComponent> ArmorPadRing;
     UPROPERTY(Transient) TArray<TObjectPtr<UStaticMeshComponent>> PowerupItems;
     UPROPERTY(Transient) TArray<TObjectPtr<UStaticMeshComponent>> PowerupPads;
-    float Refill[9]={};
+    float Refill[12]={};
     float PowerupRefill[3]={};
     bool Active=false;
     UFUNCTION(NetMulticast,Unreliable) void HearActions(const TArray<FArenaActionCue>& Cues);

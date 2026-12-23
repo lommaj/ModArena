@@ -16,6 +16,7 @@ struct FArenaGroundPose
     FSupport Feet[2];
     bool bActive = false;
 
-    void Sample(USkeletalMeshComponent* Mesh, float Dt, bool bGrounded);
-    void Apply(FCompactPose& Pose, bool bJogging) const;
+    void Sample(USkeletalMeshComponent* Mesh, float Dt, bool bGrounded, bool bReacting);
+    // Signed pelvis translation already applied for uneven terrain.
+    double Apply(FCompactPose& Pose, bool bJogging) const;
 };

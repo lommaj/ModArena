@@ -5,9 +5,11 @@
 #include "ArenaIdentity.h"
 #include "ArenaBindings.h"
 #include "ArenaAim.h"
+#include "Conversion/CircuitPlay.h"
 #include "Core/ArenaPlayerState.h"
 #include "Core/ArenaGameState.h"
 #include "Core/ArenaSettingsSubsystem.h"
+#include "ArenaReactionNet.h"
 #include "ArenaRunner.generated.h"
 
 UCLASS()
@@ -30,6 +32,7 @@ public:
     TWeakObjectPtr<class AImpactRig> WoundRig;
     TWeakObjectPtr<class AImpactRig> ArenaStains;
     uint16 SeenLife=0,SeenHit=0;
+    FArenaReactionCursor ReactionCursor;
     uint8 VisibleWounds=0;
     int32 WoundProgress=0;
     void ResetWounds();
@@ -60,7 +63,7 @@ public:
     UPROPERTY(Transient) TObjectPtr<UStaticMeshComponent> GrappleBeam;
     UPROPERTY(Transient) TObjectPtr<UStaticMeshComponent> GrappleAnchorNode;
     bool bLocalGrappleWanted=false;
-    UFUNCTION(Server,Reliable) void ServerSetGrapple(bool bAttach,FVector_NetQuantize10 AimOrigin,FVector_NetQuantizeNormal AimDir);
+    UFUNCTION(Server,Reliable) void ServerSetGrapple(bool bAttach,FVector_NetQuantize10 AimOrigin,FVector_NetQuantizeNormal AimDir,bool bVault=false);
     void UpdateGrapple(const AArenaState* State,float Dt);
     void UpdateGrappleVisual(const AArenaState* State);
     void ClearGrappleVisual();
@@ -79,10 +82,13 @@ public:
     UPROPERTY() TArray<TObjectPtr<UStaticMeshComponent>> Frost;
     virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& Out) const override;
     UFUNCTION(Server,Reliable) void ServerPulse(bool Heavy);
+    UFUNCTION(Server,Reliable) void ServerCircuitVolley(uint8 WeaponSlot,bool bTight,uint8 Count);
+    CircuitPlay::FTriggerState CircuitTrigger;
     AArenaPlayer* Scorecard() const { return GetPlayerState<AArenaPlayer>(); }
     UFUNCTION(Client,Reliable) void Feedback(uint8 Kind);
     UFUNCTION(Client,Unreliable) void ClientMedal(const FString& Title,const FString& Subtitle,uint8 AccentKind);
     UFUNCTION(Server,Reliable) void ServerSendChat(const FString& Message,bool bTeamOnly);
+    UFUNCTION(Client,Reliable) void ClientReceiveChat(const FString& Sender,const FString& Message,int32 SenderTeam,bool bTeamOnly);
     bool bTypingChat=false, bChatTeamOnly=false;
     FString ChatDraft;
     float SmoothedFrameMs=16.67f;
@@ -93,6 +99,7 @@ public:
     uint8 HitMarkerTier=0; // 0=normal white, 1=headshot gold, 2=frag crimson
     float HitMarkerTime=0.f;
     float ShakeTrauma=0.f, ShakePhase=0.f;
+    float RecoilPitch=0.f, RecoilPitchVel=0.f;
     double LastFragServerTime=-100.;
     int32 MultiKillStreak=0;
     struct FDamageArc { FVector Origin=FVector::ZeroVector; float Age=0.f; float Duration=.95f; float Strength=1.f; };
@@ -152,6 +159,7 @@ public:
     int32 ChoiceBots=4;
     bool bRelayCrew=false;
     bool bSaltSeries=false;
+    bool bSaltDefusal=false;
     FArenaBindings Bindings,BindDraft;
     FArenaGraphicsSettings Graphics,GraphicsDraft;
     FKey AwaitBinding;
@@ -167,6 +175,7 @@ public:
     // Conversions can own a modal surface before shortcuts, or suppress only gameplay after them.
     virtual bool ConversionInput(APlayerController* PC,AArenaState* State){return false;}
     virtual bool ConsumePlayInput(APlayerController* PC,AArenaState* State){return false;}
+    virtual bool DismissConversionOverlay(APlayerController* PC){return false;}
     bool FrontInput(APlayerController* PC,AArenaState* State);
     void FrontAction(int Row,int Direction);
     void SetFrontFocus(bool Show);
@@ -206,6 +215,7 @@ public:
     void Travel(FString Map,FString Profile,bool Practice,bool Lab=false);
     float Flash=0, Confirm=0, Hurt=0, NextPulse=0, LastAccepted=-1;
     float LocalPulsePeriod=.67f;
+    float LastWarmupSeen=0.f;
     bool bSettingsLoaded=false;
     float EffectScale(float Default) const;
     bool bPractice=false;

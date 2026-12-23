@@ -28,4 +28,8 @@ TConstArrayView<int16> ReloadSamples(EReload Cue);
 // Keep other catalogs on their existing sound. Each impact has two takes.
 enum class EBlast : uint8 { Standard, Comet, Vortex, Eclipse, Count };
 TConstArrayView<int16> ExplosionSamples(uint8 Variant,EBlast Kind=EBlast::Standard);
+// Metallic hot-shrapnel / sawblade ricochet ping-clang (mono 24 kHz PCM).
+TConstArrayView<int16> RicochetSamples(uint8 Variant=0);
+// Quake III-inspired railgun capacitor recharge hum + ready chime (~1.25s mono 24 kHz PCM).
+TConstArrayView<int16> RailRechargeSamples(uint8 Variant=0);
 }

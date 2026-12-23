@@ -556,25 +556,40 @@ static bool ReadyForSalt(FArenaTeamBotSession& S,ASaltRunState& State,int32 Seed
             auto* Player=Cast<ASaltRunner>(Member.Pawn.Get());
             if(!Player || !Player->Scorecard()) continue;
             if(Buy){
-                // Save a surviving kit. Spend the remaining balance through
-                // the same shop RPCs as human players, including armor.
-                if(Player->bCarriedKit && Player->Kit>0) ++S.Retained;
+                // Save a surviving primary. Spend cash using the CS dollar economy
+                // through the same shop RPCs as human players, including armor, helmet, kit, and utility.
+                if(Player->bCarriedKit && Player->PrimaryKit!=INDEX_NONE) ++S.Retained;
                 else{
                     const bool Defending=Player->Scorecard()->Team!=State.Attacking;
                     const int32 Role=(Player->Slot+State.Round)%4;
-                    int32 Kit=Player->Credits<2?SaltShop::Skip:1;
-                    if(Player->Credits>=3){
-                        if(Role==2) Kit=Defending?SaltShop::Chime:SaltShop::Fold;
-                        if(Role==3) Kit=SaltShop::Reach;
-                        if(Role==1 && Player->Credits>=4) Kit=2;
+                    int32 Kit=INDEX_NONE;
+                    if(Player->Credits>=SaltShop::DollarCost(SaltShop::Skip)){
+                        Kit=SaltShop::Skip;
+                        if(Player->Credits>=SaltShop::DollarCost(SaltShop::Fold) && Role==2 && !Defending) Kit=SaltShop::Fold;
+                        if(Player->Credits>=SaltShop::DollarCost(1)) Kit=1; // Wave
+                        if(Player->Credits>=SaltShop::DollarCost(SaltShop::Chime) && Role==2 && Defending) Kit=SaltShop::Chime;
+                        if(Player->Credits>=SaltShop::DollarCost(SaltShop::Reach) && Role==3) Kit=SaltShop::Reach;
+                        if(Player->Credits>=SaltShop::DollarCost(2) && Role==1) Kit=2; // SaltPrism
                     }
-                    Player->ChooseKit(Kit);
-                    if(Player->Kit==Kit) ++S.Purchases;
+                    if(Kit!=INDEX_NONE){
+                        Player->ChooseKit(Kit);
+                        if(Player->PrimaryKit==Kit) ++S.Purchases;
+                    }
                 }
-                if(!Player->Armor && Player->Credits>=2){
+                if(!Player->bHasHelmet && Player->Credits>=SaltShop::HelmetCost){
+                    Player->BuyVestHelmet();
+                    if(Player->Armor==SaltShop::ArmorCapacity) ++S.ArmorBuys;
+                }else if(Player->Armor<SaltShop::ArmorCapacity && Player->Credits>=SaltShop::ArmorCost){
                     Player->BuyArmor();
-                    if(Player->Armor==25) ++S.ArmorBuys;
+                    if(Player->Armor==SaltShop::ArmorCapacity) ++S.ArmorBuys;
                 }
+                const bool Defending=Player->Scorecard()->Team!=State.Attacking;
+                if(Defending && State.DefusalNet.bEnabled && !Player->bHasDefuseKit && Player->Credits>=SaltShop::DefuseKitCost){
+                    Player->BuyDefuseKit();
+                }
+                if(!(Player->GrenadeMask&1) && Player->Credits>=SaltShop::HECost) Player->BuyGrenade(0);
+                if(!(Player->GrenadeMask&4) && Player->Credits>=SaltShop::FlashCost) Player->BuyGrenade(2);
+                if(!(Player->GrenadeMask&2) && Player->Credits>=SaltShop::SmokeCost) Player->BuyGrenade(1);
             }
             if(!Live) continue;
             Member=ArenaTeams::FMember();
@@ -1001,22 +1016,6 @@ void AArenaMode::UpdateTeamBots(float Dt)
             if(P->LastAccepted!=Previous)
                 Member.NextShot=FMath::Max(Member.NextShot,Member.Aim.Fired(bHard,Match->BeamGame()));
             if(Deathmatch && Match->Winner>=0) return;
-        }
-        // SelectForBot and ServerPulse can change the equipped slot this tick.
-        if(GetNetMode()!=NM_DedicatedServer && !S.Test){
-            const auto* BotGear=P->FindComponentByClass<UArenaGear>();
-            const uint8 BotSlot=BotGear?BotGear->ConfirmedSlot():0;
-            const auto& BotRow=ArenaCatalog::View(Match,BotSlot,ArenaCatalog::Kit(P));
-            ArenaBotMotion::Update(P->GetMesh(),P->GetVelocity(),Look.Vector(),
-                FRotator::NormalizeAxis(Look.Pitch),P->GetCharacterMovement() && P->GetCharacterMovement()->IsFalling(),
-                BotRow.Form,P->bIsCrouched,P->Flash);
-            const uint32 BotFaceStyle=uint32(P->DressedStyle>=0?P->DressedStyle:(P->Scorecard()?P->Scorecard()->GetPlayerId():0));
-            const float BotGazeYaw=FMath::FindDeltaAngleDegrees(P->GetActorRotation().Yaw,Look.Yaw);
-            const EArenaFaceLifeState BotFaceLife=P->Health<=0?EArenaFaceLifeState::Eliminated:(P->Frozen?EArenaFaceLifeState::Frozen:EArenaFaceLifeState::Alive);
-            const bool bBotReset=P->bFaceWasInactive && BotFaceLife==EArenaFaceLifeState::Alive;
-            P->bFaceWasInactive=(BotFaceLife!=EArenaFaceLifeState::Alive);
-            ArenaBotMotion::UpdateFace(P->GetMesh(),BotFaceLife,BotGazeYaw,FRotator::NormalizeAxis(Look.Pitch)*0.35f,
-                P->Hurt,BotFaceStyle,bBotReset,P->Scorecard()?P->Scorecard()->GetPlayerId():1);
         }
         if(S.Test && S.Time>=S.NextLog){
             UE_LOG(LogTemp,Display,TEXT("TEAMAI slot=%d at=%s goal=%s remaining=%d recoveries=%d hp=%d"),

@@ -262,6 +262,24 @@ bool FSaltAmmoAuthorityTest::RunTest(const FString&)
     Player->ServerTransfer(State->Drops[0].Id,3);
     TestTrue(TEXT("Empty pickup starts reload from existing reserve"),Player->Kit==1 &&
         Player->Ammo.Reloading() && Player->Ammo.Loaded==0 && Player->Ammo.Reserve==4);
+    // Secondary swap round-trip while holding primary preserves both slots' exact ammo.
+    Player->Ammo.Cancel();
+    Player->Ammo.Loaded=6;
+    Player->Ammo.Reserve=3;
+    auto& SideDrop=State->Drops.AddDefaulted_GetRef();
+    SideDrop.Id=29;
+    SideDrop.Kit=SaltShop::Veil;
+    SideDrop.Location=FVector(25,0,24);
+    SideDrop.Ammo.Equip(SaltShop::Veil);
+    SideDrop.Ammo.Loaded=10;
+    SideDrop.Ammo.Reserve=20;
+    Player->ServerTransfer(29,3);
+    TestTrue(TEXT("Sidearm pickup preserves primary ammo"),Player->Kit==SaltShop::Veil &&
+        Player->Ammo.Loaded==10 && Player->Ammo.Reserve==20 &&
+        Player->PrimaryKit==1 && Player->PrimaryAmmo.Loaded==6 && Player->PrimaryAmmo.Reserve==3);
+    TestTrue(TEXT("Equip primary retains exact primary rounds"),Player->EquipSlot(0) &&
+        Player->Kit==1 && Player->Ammo.Loaded==6 && Player->Ammo.Reserve==3 &&
+        Player->SidearmKit==SaltShop::Veil && Player->SidearmAmmo.Loaded==10);
     Player->Health=0;
     TestFalse(TEXT("Eliminated player cannot shoot"),Player->TrySpendAmmo());
     return true;

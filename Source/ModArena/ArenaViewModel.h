@@ -2,13 +2,38 @@
 
 #include "CoreMinimal.h"
 
-namespace ArenaCatalog { enum class EForm : uint8; }
+namespace ArenaCatalog { enum class EForm : uint8; struct FRow; }
 
+class AActor;
 class UProceduralMeshComponent;
 class AArenaState;
 namespace ArenaView
 {
 FVector Muzzle(ArenaCatalog::EForm Form);
+
+// A fresh profile is resolved from the displayed catalog item, including
+// spectator changes. No state is carried from the last weapon or mode.
+struct FFraming
+{
+    float Lens=76.f,Depth=.309f;
+    double Size=1.;
+    FVector Offset=FVector::ZeroVector;
+    FRotator Tilt=FRotator::ZeroRotator;
+    FVector Support=FVector::ZeroVector;
+    FTransform Apply(const FTransform& Animated,double Fit) const;
+    FTransform RaisedScope(ArenaCatalog::EForm Form,double Fit) const;
+};
+FFraming Framing(ArenaCatalog::EForm Form,double Aspect);
+
+#if WITH_EDITOR && WITH_DEV_AUTOMATION_TESTS
+struct FReviewMount
+{
+    TWeakObjectPtr<AActor> Subject;
+    const ArenaCatalog::FRow* Item=nullptr;
+    bool Legacy=false;
+};
+extern FReviewMount Review;
+#endif
 int32 AddGunFlash(UProceduralMeshComponent* Part,ArenaCatalog::EForm Form,FVector Tip);
 
 // All poses are camera-relative. This calculation never changes the camera,
@@ -44,6 +69,6 @@ struct FViewMotion
     float Phase=0,Stride=0,Run=0,Air=0,Turn=0,LastYaw=0,Reveal=0,Spin=0;
 
     FViewPose Advance(float Dt,double Fit,float Yaw,float Speed,float VerticalSpeed,bool Grounded,
-        bool Stable,bool Reduced,float Flash,float Confirm,float Hurt,float NextPulse);
+        bool Stable,bool Reduced,float Flash,float Confirm,float Hurt,float NextPulse,bool Driven=false);
 };
 }

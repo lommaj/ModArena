@@ -116,51 +116,7 @@ switch($Case){
             'INVENTORY denied key=8 reason=Defenders only credits=4 kit=0',
             'INVENTORY armor key=4 kit=1 credits=0 armor=25',
             'INVENTORY restored action=pulse','INVENTORY passed kits=9 live=18 base=1')
-        $text=Get-Content -LiteralPath "$out\SaltInventory.log" -Raw
-        $kits='spark','wave','saltprism','skip','reach','fold','chime','knot','veil'
-        $keys='One','Two','Three','Five','Six','Seven','Eight','Nine','Zero'
-        $balances=4,2,0,3,1,1,1,3,2
-        $expected=foreach($i in 0..8){
-            $name=$kits[$i]
-            $spent=[int]($name -in 'chime','veil')
-            if($text -notmatch "INVENTORY buy key=$($keys[$i]) kit=$i action=$name credits=$($balances[$i]) hands=1 view=1" -or
-               !$text.Contains("INVENTORY live kit=$i action=$name primary=1 toggle=1 spent=$spent")){
-                throw "Missing inventory or live proof for $name in $out\SaltInventory.log"
-            }
-            foreach($alt in 0..$spent){
-                $kind=if($name -eq 'knot'){'contact'}elseif($alt -and $spent){'utility'}else{'trace'}
-                $contact=[int]($kind -ne 'contact')
-                $pattern="PULSE_RECV action=$name type=$kind style=$($i+9) alt=$alt distance=([\d.]+) contact=$contact reduced=0"
-                $lanes=[regex]::Matches($text,$pattern)
-                $count=if($name -eq 'fold'){5}elseif($name -eq 'chime' -and $alt){2}else{1}
-                if(!$spent){$count*=2}
-                if($lanes.Count -ne $count){throw "Missing $kind or unexpected lane count for $name.$alt"}
-                if($name -eq 'fold' -and @($lanes|ForEach-Object {$_.Groups[1].Value}|Sort-Object -Unique).Count -lt 2){
-                    throw "Fold resolved to identical distances"
-                }
-            }
-            "$name.0"
-            "$name.$spent"
-        }
-        $contacts=[regex]::Matches($text,'PULSE_CONTACT action=(\w+) chips=(\d) delay=([\d.]+)')
-        $marks=[regex]::Matches($text,'PULSE_DRAW span=0 length=([\d.]+) path=([\d.]+) valid=1')
-        if($contacts.Count -ne 23 -or $marks.Count -ne 25 -or $text -match 'PULSE_DRAW span=1|PULSE_DRAW .*valid=0|PULSE_CLEAR visible=[1-9]'){
-            throw 'Unexpected contact or path geometry in Salt inventory'
-        }
-        foreach($effect in $contacts){
-            $g=$effect.Groups
-            $chips=if($g[1].Value -eq 'fold'){2}else{4}
-            if([int]$g[2].Value -ne $chips -or ([double]$g[3].Value -lt .038 -or [double]$g[3].Value -gt .085)){throw "Invalid contact $effect"}
-        }
-        foreach($mark in $marks){
-            $length=[double]$mark.Groups[1].Value
-            if($length -le 0 -or $length -gt 32 -or $length -ge .5*[double]$mark.Groups[2].Value){throw "Invalid glint or sweep $mark"}
-        }
-        $expected+='pulse.0'
-        $heard=[regex]::Matches($text,'ACTION_SOUND source=\d+ local=1 action=(\w+) alt=(\d+) samples=([1-9]\d*)')
-        $order=($heard|ForEach-Object {$_.Groups[1].Value+'.'+$_.Groups[2].Value}) -join ','
-        if($order -cne ($expected -join ',')){throw "Wrong Salt inventory sound sequence $order"}
-        Write-Output "PASS 9 Salt kits, 2 side locks, armor, 18 live actions and base return. $order"
+        & "$PSScriptRoot\ConfirmSaltInventory.ps1" -Log "$out\SaltInventory.log"
     }
     Units {
         $tests=@('ModArena.Audio.IcePop','ModArena.Lobby.Bindings','ModArena.Lobby.Reticle','ModArena.Lobby.InactiveProfiles','ModArena.Lobby.JoinAddress','ModArena.HUD.DamageArcs','ModArena.Lobby.TopNavAndGore','ModArena.Net.LagComp','ModArena.Audio.Ambience','ModArena.Gear.SlotArt','ModArena.Gear.Cadence','ModArena.Gear.RelayWard','ModArena.Gear.StableView','ModArena.Gear.ResourceGrammar','ModArena.Gear.ResourcePolicy','ModArena.Salt.ShopLayout','ModArena.Lobby.RoomReadability','ModArena.Lobby.FlagReadout','ModArena.AI.RivalRotation','ModArena.AI.PrismOpening','ModArena.AI.BotAim','ModArena.AI.TeamTiming','ModArena.Cast.RookHair','ModArena.Cast.RelayInsignia','ModArena.Salt.Continuity','ModArena.Salt.SeatAdmission','ModArena.Salt.Series','ModArena.Gear.CircuitBudget','ModArena.Gear.CircuitPlay','ModArena.Gear.ActionAudio','ModArena.Gear.ActionBatch','ModArena.Workshop.CommunityProfiles','ModArena.Gear.Selection','ModArena.Lobby.Identity','ModArena.Gear.Armor','ModArena.Gear.Catalog','ModArena.Gear.PulseArt','ModArena.Gear.PulsePool','ModArena.Gear.CorePlay','ModArena.Lobby.Results','ModArena.Lobby.MatchFeed','ModArena.Lobby.FeedNames','ModArena.Lobby.Limits','ModArena.AI.SupplyRoutes','ModArena.Lobby.HostedTeams','ModArena.Cast.TeamCrests','ModArena.Cast.FragmentOutfit','ModArena.AI.FortressPath')

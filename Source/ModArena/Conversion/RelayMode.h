@@ -5,12 +5,12 @@
 
 namespace Relay
 {
-enum ERole : uint8 { Courier, Warden, Mender, Anchor, Kite, Weaver, Count };
+enum ERole : uint8 { Courier, Warden, Mender, Anchor, Kite, Weaver, Pyro, Spy, Engineer, Count };
 enum ERefusal : uint8 { NoRefusal, InvalidRole, ReturnToSpawn, NeedFullHealth, CarryingFlag, TeamFull, OutOfReach };
-constexpr float Pace[]={1.10f,.90f,1.f,.82f,1.17f,.97f};
+constexpr float Pace[]={1.10f,.90f,1.f,.82f,1.17f,.97f,1.00f,1.08f,.96f};
 constexpr float Cooldown=14.f;
 constexpr int32 KiteHeadDamage=115;
-constexpr int32 SplashDamage(uint8 Role){return Role==Anchor?85:Role==Warden?80:0;}
+constexpr int32 SplashDamage(uint8 Role){return Role==Anchor?85:Role==Warden?80:Role==Pyro?65:0;}
 
 // The opening shot requires a continuous hold. Follow-up shots use the
 // ordinary weapon deadline, so each elapsed interval recharges the rifle.
@@ -45,7 +45,10 @@ class ARelayRunner : public AArenaRunner
 public:
     ARelayRunner(const FObjectInitializer& Init):Super(Init){}
     UPROPERTY(Replicated) uint8 RelayRole=Relay::Courier;
+    UPROPERTY(Replicated) uint8 RelayWeaponSlot=0;
     UFUNCTION(Server,Reliable) void SelectRole(uint8 Choice);
+    UFUNCTION(Server,Reliable) void ServerSelectWeaponSlot(uint8 WeaponSlot);
+    bool HasSecondaryWeapon() const { return RelayRole==Relay::Pyro || RelayRole==Relay::Spy || RelayRole==Relay::Engineer; }
     UFUNCTION(Server,Reliable) void ServerSupport();
     UFUNCTION(Server,Reliable) void ServerSetKiteCharge(bool Held);
     Relay::FKiteCharge LocalKiteCharge,ServerKiteCharge;
@@ -67,7 +70,7 @@ public:
     uint8 DeniedRole=Relay::Courier;
     // Local UI state. Role, support and denials still come from the normal RPCs.
     bool bRoleMenu=false, bRoleRelease=false;
-    int32 RoleHover=INDEX_NONE, RoleRequest=INDEX_NONE;
+    int32 RoleHover=INDEX_NONE, RoleSelected=0, RoleRequest=INDEX_NONE;
     float RolePendingUntil=0;
     bool MiddleOpensRoles() const;
     bool WaitingForRole() const;

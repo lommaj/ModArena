@@ -3,6 +3,7 @@
 param([Parameter(Mandatory)][string]$Directory,[switch]$Circuit,[switch]$Delay,[switch]$Burst)
 Set-StrictMode -Version Latest
 $ErrorActionPreference='Stop'
+. "$PSScriptRoot/AssertBallisticContacts.ps1"
 $actions=if($Circuit){'duet','loop','vault','chorus','needle','nexus','bloom','wisp','crown'}else{'pulse','fan','burst','orbit','bounce','splash','channel','focus','field'}
 $types=if($Circuit){'field','field','field','field','trace','pulse','field','field','field'}else{'trace','trace','trace','contact','field','field','arc','beam','field'}
 $server=Get-Content -Raw -LiteralPath "$Directory\server.log"
@@ -70,6 +71,7 @@ $results=foreach($peer in 'first','second'){
     $maxPool=($last|ForEach-Object {[int]$_.Groups[1].Value}|Measure-Object -Maximum).Maximum
     if($maxPool -gt 96){throw "Pool grew too large on $peer"}
     $chips=[regex]::Matches($log,'PULSE_CONTACT action=(pulse|burst|fan|needle|duet) chips=(\d) delay=([\d.]+)')
+    $compact=Test-BallisticContactFormat $log
     $traces=@($events|Where-Object {$_.Groups[2].Value -eq 'trace'})
     $contacts=@($traces|Where-Object {$_.Groups[6].Value -eq '1'})
     if($chips.Count -ne $contacts.Count -or ($chips|ForEach-Object {$_.Groups[1].Value}) -join ',' -cne
@@ -77,16 +79,22 @@ $results=foreach($peer in 'first','second'){
     $spans=[regex]::Matches($log,'PULSE_DRAW span=1').Count
     $glints=[regex]::Matches($log,'PULSE_DRAW span=0 length=([\d.]+) path=([\d.]+) valid=1')
     # Match each long trace to its own inset path. The mark shrinks in flight.
-    $long=@($traces|Where-Object {[double]$_.Groups[5].Value -gt 534 -and !($currentCircuit -and $_.Groups[1].Value -eq 'needle')})
+    $inset=if($compact){72.0}else{0.0}
+    $long=@($traces|Where-Object {
+        $fan=$_.Groups[1].Value -eq 'fan'
+        $minimum=if($compact){if($fan){576.0}else{581.0}}elseif($fan){518.0}else{534.0}
+        [double]$_.Groups[5].Value -gt $minimum -and !($currentCircuit -and $_.Groups[1].Value -eq 'needle')
+    })
     $moving=@($glints|Where-Object {[double]$_.Groups[2].Value -gt 500})
     $expected=$long.Count
     if($moving.Count -ne $expected){throw "Wrong moving trace count on $peer"}
     for($k=0;$k -lt $expected;$k++){
         $distance=[double]$long[$k].Groups[5].Value
-        $length=if($long[$k].Groups[1].Value -eq 'fan'){18.0}else{34.0}
+        $fan=$long[$k].Groups[1].Value -eq 'fan'
+        $length=if($compact){if($fan){4.0}else{9.0}}elseif($fan){18.0}else{34.0}
         $extent=[double]$moving[$k].Groups[1].Value
         if($extent -le 0 -or $extent -gt $length -or
-           [math]::Abs([double]$moving[$k].Groups[2].Value+$length-$distance) -gt .06){
+           [math]::Abs([double]$moving[$k].Groups[2].Value+$inset+$length-$distance) -gt .06){
             throw "Incorrect moving trace length or endpoint on $peer at $k"
         }
     }

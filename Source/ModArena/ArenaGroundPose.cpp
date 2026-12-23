@@ -12,13 +12,15 @@ static const FName KneeNames[] = {TEXT("calf_l"), TEXT("calf_r")};
 static const FName HipNames[] = {TEXT("thigh_l"), TEXT("thigh_r")};
 }
 
-void FArenaGroundPose::Sample(USkeletalMeshComponent* Mesh, float Dt, bool bGrounded)
+void FArenaGroundPose::Sample(USkeletalMeshComponent* Mesh, float Dt, bool bGrounded, bool bReacting)
 {
     check(IsInGameThread());
     UWorld* World = Mesh ? Mesh->GetWorld() : nullptr;
-    if (!bGrounded || !World || World->GetNetMode() == NM_DedicatedServer ||
-        !Mesh->ComponentHasTag(TEXT("ArenaRoster")) || Mesh->IsSimulatingPhysics() ||
-        Mesh->bHiddenInGame || Mesh->bVisibleInSceneCaptureOnly)
+    // During hit recovery server hitboxes follow the same slope and tread
+    // adjustment even when the authority uses an undressed owner mesh.
+    if (!bGrounded || !World || Mesh->IsSimulatingPhysics() || Mesh->bVisibleInSceneCaptureOnly ||
+        (!bReacting && (World->GetNetMode()==NM_DedicatedServer || Mesh->bHiddenInGame ||
+            !Mesh->ComponentHasTag(TEXT("ArenaRoster")))))
     {
         *this = {};
         return;
@@ -83,18 +85,18 @@ void FArenaGroundPose::Sample(USkeletalMeshComponent* Mesh, float Dt, bool bGrou
     if (!bActive) *this = {};
 }
 
-void FArenaGroundPose::Apply(FCompactPose& Pose, bool bJogging) const
+double FArenaGroundPose::Apply(FCompactPose& Pose, bool bJogging) const
 {
-    if (!bActive) return;
+    if (!bActive) return 0.;
     const FBoneContainer& Bones = Pose.GetBoneContainer();
-    if (!Bones.IsValid() || !Bones.GetSkeletonAsset()) return;
+    if (!Bones.IsValid() || !Bones.GetSkeletonAsset()) return 0.;
     auto Index = [&](FName Name)
     {
         const int32 Id = Bones.GetSkeletonAsset()->GetReferenceSkeleton().FindBoneIndex(Name);
         return Id == INDEX_NONE ? FCompactPoseBoneIndex(INDEX_NONE) : Bones.GetCompactPoseIndexFromSkeletonIndex(Id);
     };
     const auto Pelvis = Index(TEXT("pelvis"));
-    if (!Pelvis.IsValid()) return;
+    if (!Pelvis.IsValid()) return 0.;
     FCSPose<FCompactPose> CS;
     CS.InitPose(Pose);
     struct FLeg
@@ -113,7 +115,7 @@ void FArenaGroundPose::Apply(FCompactPose& Pose, bool bJogging) const
         Leg.Calf = Index(ArenaGround::KneeNames[I]);
         Leg.Ankle = Index(ArenaGround::FootNames[I]);
         const auto Toe = Index(ArenaGround::ToeNames[I]);
-        if (!Leg.Thigh.IsValid() || !Leg.Calf.IsValid() || !Leg.Ankle.IsValid() || !Toe.IsValid()) return;
+        if (!Leg.Thigh.IsValid() || !Leg.Calf.IsValid() || !Leg.Ankle.IsValid() || !Toe.IsValid()) return 0.;
         Leg.A = CS.GetComponentSpaceTransform(Leg.Thigh);
         Leg.B = CS.GetComponentSpaceTransform(Leg.Calf);
         Leg.C = CS.GetComponentSpaceTransform(Leg.Ankle);
@@ -143,7 +145,7 @@ void FArenaGroundPose::Apply(FCompactPose& Pose, bool bJogging) const
         const FVector B = Leg.B.GetLocation();
         const FVector C = Leg.C.GetLocation();
         const double Upper = (B - A).Size(), LowerLen = (C - B).Size();
-        if (Upper < 1. || LowerLen < 1.) return;
+        if (Upper < 1. || LowerLen < 1.) return 0.;
         const FVector Target = C + FVector(0,0,Leg.Lift) - A - Shift;
         const FVector Dir = Target.GetSafeNormal();
         const double Reach = FMath::Clamp(Target.Size(), FMath::Abs(Upper - LowerLen) + .01, Upper + LowerLen);
@@ -152,7 +154,7 @@ void FArenaGroundPose::Apply(FCompactPose& Pose, bool bJogging) const
         // Preserve the authored knee plane even when the target rises.
         const FVector Pole = FVector::VectorPlaneProject(B - A, (C - A).GetSafeNormal());
         FVector Across = FVector::VectorPlaneProject(Pole.SizeSquared() < .01 ? FVector::UnitY() : Pole, Dir);
-        if (!Across.Normalize()) return;
+        if (!Across.Normalize()) return 0.;
         const FVector Knee = A + Shift + Dir*Along + Across*Bend;
         const FVector Foot = A + Shift + Dir*Reach;
         Leg.A.AddToTranslation(Shift);
@@ -166,4 +168,5 @@ void FArenaGroundPose::Apply(FCompactPose& Pose, bool bJogging) const
         CS.SetComponentSpaceTransform(Leg.Ankle, Leg.C);
     }
     FCSPose<FCompactPose>::ConvertComponentPosesToLocalPoses(MoveTemp(CS), Pose);
+    return Lower;
 }

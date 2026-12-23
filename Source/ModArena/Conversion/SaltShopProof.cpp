@@ -48,9 +48,9 @@ void ASaltRunner::CheckShopPointer(ASaltRunState& State,APlayerController& PC,fl
     auto Tap=[&](FKey K){Key(K,true);Tapped=K;};
     auto Click=[&](int32 Card){Hover(Card);Tap(EKeys::LeftMouseButton);};
     const bool Attack=Scorecard()->Team==State.Attacking;
-    if(Step<16 && State.Flow.Phase!="Buy") return Fail(TEXT("early close"));
-    if(Step && Step<16 && !PC.GetControlRotation().Equals(Start,.01)) return Fail(TEXT("shop moved aim"));
-    if(Step<19 && (LastAccepted>=0 || Flash>0)) return Fail(TEXT("shop click became a live action"));
+    if(Step<15 && State.Flow.Phase!="Buy") return Fail(TEXT("early close"));
+    if(Step && Step<15 && !PC.GetControlRotation().Equals(Start,.01)) return Fail(TEXT("shop moved aim"));
+    if(Step<18 && (LastAccepted>=0 || Flash>0)) return Fail(TEXT("shop click became a live action"));
     auto Shot=[](const TCHAR* Name){
         if(Capture) FScreenshotRequest::RequestScreenshot(
             FPaths::ConvertRelativePathToFull(FPaths::ProjectSavedDir()/Name),false,false);
@@ -58,7 +58,7 @@ void ASaltRunner::CheckShopPointer(ASaltRunState& State,APlayerController& PC,fl
     if(Capture && FScreenshotRequest::IsScreenshotRequested()) return;
     switch(Step){
     case 0:{
-        if(!bShopCursor || !PC.bShowMouseCursor || Credits!=4 || Kit || Armor) return Fail(TEXT("fresh Buy focus"));
+        if(!bBuyMenuOpen || !bShopCursor || !PC.bShowMouseCursor || Credits!=SaltShop::StartingCash || Kit || Armor) return Fail(TEXT("fresh Buy focus"));
         if(Capture && !TestShopPointer.IsSet()){
             Hover(1); Wait=.1f; return;
         }
@@ -70,85 +70,87 @@ void ASaltRunner::CheckShopPointer(ASaltRunState& State,APlayerController& PC,fl
         Start=PC.GetControlRotation();
         FString Message;
         if(!Bindings.Assign(EKeys::Five,EKeys::F,Message) || SlotHint(4)!=TEXT("F")) return Fail(TEXT("rebind"));
+        // Give test cash to exercise weapon trades + armor + helmet in one buy phase.
+        Credits=5000;
         PC.InputKey(FInputKeyEventArgs(nullptr,Device,EKeys::MouseX,24.f,Dt,1,FPlatformTime::Cycles64()));
         Tap(EKeys::Five); break;}
     case 1:
-        if(Kit || Credits!=4) return Fail(TEXT("retired key"));
+        if(Kit || Credits!=5000) return Fail(TEXT("retired key"));
         Tap(EKeys::F); break;
     case 2:
-        if(Kit!=3 || Credits!=3) return Fail(TEXT("bound key"));
+        if(Kit!=SaltShop::Reach || Credits!=5000-SaltShop::DollarCost(SaltShop::Reach)) return Fail(TEXT("bound key"));
+        // Valid purchase auto-closes the shop! Re-open with [B] to continue testing.
+        if(bBuyMenuOpen) return Fail(TEXT("buy did not auto-close"));
+        Tap(EKeys::B); break;
+    case 3:
+        if(!bBuyMenuOpen || !bShopCursor) return Fail(TEXT("B failed to reopen shop"));
         Bindings=FArenaBindings();
         TestShopPointer=Layout.Corner(0)+FVector2D(204,44)*Layout.Scale;
         Tap(EKeys::LeftMouseButton); break;
-    case 3:
-        if(HoveredCard!=INDEX_NONE || Kit!=3 || Credits!=3) return Fail(TEXT("gutter purchase"));
-        Key(EKeys::Tab,true); break;
     case 4:
+        if(HoveredCard!=INDEX_NONE || Kit!=SaltShop::Reach || Credits!=5000-SaltShop::DollarCost(SaltShop::Reach)) return Fail(TEXT("gutter purchase"));
+        Key(EKeys::Tab,true); break;
+    case 5:
         if(!PC.IsInputKeyDown(EKeys::Tab)) return Fail(TEXT("standings"));
         Click(1); break;
-    case 5:
-        if(Kit!=3 || Credits!=3 || HoveredCard!=INDEX_NONE) return Fail(TEXT("standings click"));
+    case 6:
+        if(Kit!=SaltShop::Reach || HoveredCard!=INDEX_NONE) return Fail(TEXT("standings click"));
         Key(EKeys::Tab,false);
         Tap(EKeys::Escape); break;
-    case 6:
-        if(!bMenu || bShopCursor || !PC.bShowMouseCursor) return Fail(TEXT("menu ownership"));
-        Tap(EKeys::Escape); break;
     case 7:
-        if(bMenu || !bShopCursor || !PC.bShowMouseCursor) return Fail(TEXT("resume focus"));
-        UE_LOG(LogTemp,Display,TEXT("SHOP_INPUT rebind=F gap=clean standings=clean pause=restored"));
-        Click(Attack?7:9); break;
+        // ESC dismisses the buy menu cleanly without opening the pause menu.
+        if(bBuyMenuOpen || bShopCursor || bMenu) return Fail(TEXT("ESC buy dismiss"));
+        Tap(EKeys::B); break;
     case 8:
-        if(Kit!=3 || Credits!=3 || ShopNotice!=(Attack?TEXT("Defenders only"):TEXT("Attackers only")))
+        if(!bBuyMenuOpen || !bShopCursor || !PC.bShowMouseCursor) return Fail(TEXT("reopen focus"));
+        UE_LOG(LogTemp,Display,TEXT("SHOP_INPUT rebind=F autoclose=1 toggleB=1 gap=clean standings=clean esc=dismiss"));
+        // Restricted item: Chime (card 6) on Attack, Veil (card 7) on Defend.
+        Click(Attack?6:7); break;
+    case 9:
+        if(Kit!=SaltShop::Reach || ShopNotice!=(Attack?TEXT("Defenders only"):TEXT("Attackers only")))
             return Fail(TEXT("role lock"));
         UE_LOG(LogTemp,Display,TEXT("SHOP_INPUT denied=%s"),*ShopNotice);
-        Hover(1); Key(EKeys::LeftMouseButton,true); Tap(EKeys::Three); break;
-    case 9:
-        if(Kit!=1 || Credits!=2 || !ShopNotice.IsEmpty()) return Fail(TEXT("simultaneous input"));
-        Hover(2); break;
+        // Shift-hold multi-buy keeps shop open across multiple purchases.
+        Key(EKeys::LeftShift,true);
+        Click(1); break; // Wave ($2700; refund $3300 -> $5000-2700 = $2300)
     case 10:
-        if(HoveredCard!=2 || Kit!=1 || Credits!=2 || !PC.IsInputKeyDown(EKeys::LeftMouseButton))
-            return Fail(TEXT("drag purchase"));
-        Key(EKeys::LeftMouseButton,false); break;
-    case 11:{
-        FString Error;
-        if(!Bindings.Assign(EKeys::Tab,EKeys::LeftMouseButton,Error)) return Fail(TEXT("scoreboard binding"));
-        Click(3); break;
-    }
-    case 12:
-        if(Kit!=1 || Credits || Armor!=25) return Fail(TEXT("armor"));
-        Bindings=FArenaBindings();
+        if(Kit!=1 || Credits!=2300 || !bBuyMenuOpen) return Fail(TEXT("shift multi-buy"));
+        Click(SaltShop::CardKevlar); break; // Kevlar $650 -> $1650
+    case 11:
+        Key(EKeys::LeftShift,false);
+        if(Kit!=1 || Credits!=1650 || Armor!=100) return Fail(TEXT("armor"));
         Shot(TEXT("Confirmed.png"));
-        Click(3); break;
-    case 13:
-        if(ShopNotice!=TEXT("Armor already equipped") || Credits || Armor!=25) return Fail(TEXT("duplicate"));
+        Click(SaltShop::CardKevlar); break;
+    case 12:
+        if(ShopNotice!=TEXT("Armor already full") || Credits!=1650 || Armor!=100) return Fail(TEXT("duplicate"));
         UE_LOG(LogTemp,Display,TEXT("SHOP_INPUT denied=%s"),*ShopNotice);
         Tap(EKeys::F8); break;
-    case 14:
+    case 13:
         if(SettingsTimer<=0) return Fail(TEXT("settings"));
-        Click(2); break;
-    case 15:
-        if(Kit!=1 || Credits || Armor!=25 || ShopNotice!=TEXT("Not enough credits") || HoveredCard!=2)
-            return Fail(TEXT("insufficient credits"));
+        Click(2); break; // SaltPrism $4750 net $2050 > $1650
+    case 14:
+        if(Kit!=1 || Credits!=1650 || Armor!=100 || ShopNotice!=TEXT("Not enough cash") || HoveredCard!=2)
+            return Fail(TEXT("insufficient cash"));
         UE_LOG(LogTemp,Display,TEXT("SHOP_INPUT denied=%s width=%d height=%d columns=%d"),*ShopNotice,W,H,Layout.Columns);
         Shot(TEXT("Buy.png"));
         break;
-    case 16:
+    case 15:
         if(State.Flow.Phase!="Buy") return Fail(TEXT("missed countdown"));
         if(State.PhaseSecondsLeft()>1 || (Capture && FScreenshotRequest::IsScreenshotRequested())) return;
         Hover(1); Key(EKeys::LeftMouseButton,true); break;
-    case 17:
+    case 16:
         if(State.Flow.Phase=="Buy") return;
-        if(State.Flow.Phase!="Live" || ShopNotice!=TEXT("Already equipped")) return Fail(TEXT("held final click"));
+        if(State.Flow.Phase!="Live") return Fail(TEXT("held final click"));
         break;
-    case 18:
+    case 17:
         if(!PC.IsInputKeyDown(EKeys::LeftMouseButton) || !bWaitForShopRelease || PC.bShowMouseCursor || bShopCursor ||
-           Kit!=1 || Armor!=25 || Credits) return Fail(TEXT("live click guard"));
-        UE_LOG(LogTemp,Display,TEXT("SHOP_INPUT held=blocked cursor=hidden kit=1 credits=0 armor=25"));
+           Kit!=1 || Armor!=100 || Credits!=1650) return Fail(TEXT("live click guard"));
+        UE_LOG(LogTemp,Display,TEXT("SHOP_INPUT held=blocked cursor=hidden kit=1 credits=1650 armor=100"));
         Key(EKeys::LeftMouseButton,false); break;
-    case 19:
+    case 18:
         if(LastAccepted>=0 || bWaitForShopRelease) return Fail(TEXT("release"));
         Tap(EKeys::LeftMouseButton); break;
-    case 20:
+    case 19:
         if(LastAccepted<0 || State.Flow.Phase!="Live" || PC.bShowMouseCursor) return Fail(TEXT("new primary"));
         UE_LOG(LogTemp,Display,TEXT("SHOP_INPUT passed owner=%d fresh=wave time=%.3f"),Scorecard()->GetPlayerId(),State.Elapsed);
         Step=-1; FPlatformMisc::RequestExit(false); return;
@@ -171,8 +173,8 @@ bool FSaltShopLayoutTest::RunTest(const FString&)
             const float Bottom=L.Top+(L.Below()+32)*L.Scale;
             TestTrue(TEXT("Shop and feedback between header and return vote"),L.Origin>0 &&
                 L.Top>=(Flags&2?ArenaLiveLayout::NoticeTop(Flags&1)+ArenaLiveLayout::NoticeHeight:Flags&1?154.f:80.f)*Base &&
-                Bottom<Size.Y-216*Base);
-            for(int32 I=0;I<10;++I){
+                Bottom<Size.Y-150*Base);
+            for(int32 I=0;I<SaltShop::FLayout::TotalCells;++I){
                 const auto A=L.Corner(I);
                 TestTrue(TEXT("Inside corners and key label map to one card"),L.Hit(A+FVector2D(1,1))==I &&
                     L.Hit(A+FVector2D(198,86)*L.Scale)==I && L.Hit(A+FVector2D(18,21)*L.Scale)==I);

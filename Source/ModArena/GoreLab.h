@@ -35,6 +35,32 @@ public:
     FVector Origin=FVector::ZeroVector;
     float Intensity=1;
     void Collapse(FVector Impulse);
+    // The visual fall owns no player state or gameplay collision.
+    void FallIntact(FVector Push,uint8 Region,uint8 MissingMask,int32 GoreLevel,double DeathAge=0.,
+        const struct FArenaFatalContact* Fatal=nullptr);
+    void AdvanceFallControl();
+    void BeginFallControl(FVector Push,FVector Carry,uint8 Region,const FArenaFatalContact* Fatal);
+    void ReleaseFallControl();
+    void ReleaseFallControlForBranch(FName Joint);
+    TSharedPtr<struct FArenaFallControl> FallControl;
+#if WITH_EDITOR
+    int32 BraceDrives=0;
+    bool bReachSurface=false;
+    double InitialAngularSpeed=0.,InitialLimbSpeed=0.,ContactLever=0.;
+#endif
+    // Render-local only. The time is measured from the lethal contact,
+    // independent of when this viewer was able to create the ragdoll.
+    static constexpr double RemainsDelay=.025;
+    static constexpr double RemainsDuration=4.;
+    static bool AcceptsContact(double Age){return Age>=RemainsDelay && Age<RemainsDuration;}
+    void HitRemains(FName Bone,FVector Point,FVector Direction,float Force=1.f,int32 LooseIndex=INDEX_NONE);
+    TWeakObjectPtr<USkeletalMeshComponent> FallSource;
+    bool bIntactFall=false;
+    double FallStartedAt=0.;
+    int32 RemainsHits=0;
+    int32 RemainsGore=0;
+    double FirstRemainsHit=-1.;
+    float PeakRemainsImpulse=0.f;
     virtual void Tick(float Delta) override;
     UFUNCTION(BlueprintImplementableEvent, Category="Impact")
     void OnImpact(FName Bone, FVector Point, bool Detached);
@@ -50,6 +76,7 @@ public:
     UPROPERTY(Transient) TObjectPtr<ULabFragment> WoundedPose;
     uint8 VisibleCuts=0;
     int32 MotionIndex=0;
+    FVector LabVelocity=FVector::ZeroVector;
     void SetMotion(int32 Index);
     void TestRigProfile();
     struct FMotion {
@@ -183,7 +210,10 @@ public:
     bool WaveBody=false, WavePane=false;
     void EndReaction();
     void AnimateLab(float Dt);
-    void ImpactAt(const FHitResult& Hit,bool Cut);
+    // Travel is the incoming shot, independent of the surface normal used by decals.
+    bool bLocomotionLab=false, bLegacyImpulse=false;
+    void ImpactAt(const FHitResult& Hit,bool Cut,FVector Travel=FVector::ZeroVector,
+        float Strength=.65f,bool Planted=true,bool Finish=false);
     bool HitLoose(FVector Start,FVector End,bool Break);
     void Spray(FVector Point,FVector Normal,int32 Count,float Amount=1.f);
     void Gibs(FVector At,int32 Count,float Scale=1.f);
@@ -250,7 +280,7 @@ public:
     TArray<FDrop> Drops;
     UPROPERTY() TArray<TObjectPtr<UStaticMeshComponent>> DropMeshes;
     UPROPERTY() TArray<TObjectPtr<UProceduralMeshComponent>> Stains;
-    UPROPERTY() TObjectPtr<UMaterialInterface> StainPaint;
+    UPROPERTY() TArray<TObjectPtr<UMaterialInterface>> StainPalette;
     int32 NextStain=0;
     void SpawnDrop(FVector Point,FVector Velocity,float Diameter,float Width);
     void AdvanceDrops(float Delta);
@@ -287,6 +317,9 @@ private:
     TArray<double> DistanceTimes;
     int32 DistanceFailures=0;
     TSharedPtr<struct FLabStress> Stress;
+    TSharedPtr<struct FLabReactionReplay> ReactionReplay;
+    void StartReactionReplay();
+    void TickReactionReplay(float Delta);
     void StartLabStress();
     void TickLabStress();
     int32 Step = 0;

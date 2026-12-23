@@ -2,6 +2,7 @@
 #include "SaltRun.h"
 #include "../ArenaGear.h"
 #include "../ArenaProjectileArt.h"
+#include "../ArenaBlastContact.h"
 #include "Camera/CameraComponent.h"
 #include "Camera/PlayerCameraManager.h"
 #include "Components/StaticMeshComponent.h"
@@ -130,6 +131,7 @@ void ASaltGrenade::AdvanceFlight(float Dt)
     using namespace SaltThrows;
     Leftover+=FMath::Min(Dt,Fuse);
     Fuse-=Dt;
+    auto* State=Shell && !bPreview?GetWorld()->GetGameState<AArenaState>():nullptr;
     FCollisionQueryParams Query(SCENE_QUERY_STAT(SaltThrow),false,Thrower.Get());
     while(Leftover>=Step && !Flight.IsNearlyZero())
     {
@@ -138,7 +140,10 @@ void ASaltGrenade::AdvanceFlight(float Dt)
         Flight.Z-=980.*Step;
         const FVector Next=At+Flight*Step;
         FHitResult Hit;
-        if(!GetWorld()->SweepSingleByChannel(Hit,At,Next,FQuat::Identity,ECC_Visibility,FCollisionShape::MakeSphere(Radius),Query))
+        const bool Blocked=GetWorld()->SweepSingleByChannel(Hit,At,Next,FQuat::Identity,ECC_Visibility,FCollisionShape::MakeSphere(Radius),Query);
+        if(State && !State->ActiveFalls.IsEmpty() && !Hit.bStartPenetrating)
+            State->TraceRemains(At,Blocked?FVector(Hit.Location):Next,Shell.Get(),1.35f);
+        if(!Blocked)
         {
             SetActorLocation(Next);
             continue;
@@ -203,8 +208,10 @@ void ASaltGrenade::ApplyPayload()
         if(Blocked) continue;
         if(Payload==SaltThrows::HE)
         {
-            if(int32 Amount=SaltThrows::Damage(Range))
-                Mode->HurtPlayer(Target,Amount,Source,nullptr,false,true);
+            if(int32 Amount=SaltThrows::Damage(Range)){
+                const FHitResult Hit=ArenaBlast::Contact(*Target,At);
+                Mode->HurtPlayer(Target,Amount,Source,&Hit,false,true,false,EArenaFatalSource::Explosion);
+            }
         }
         else
         {
@@ -233,6 +240,8 @@ void ASaltGrenade::Tick(float Dt)
         if(BurstAt<0)
         {
             if(const auto* Board=Cast<ASaltRunState>(State); Board && Board->ReconnectUntil>0) return;
+            if(!Shell && !State->ActiveFalls.IsEmpty() && !bPreview && GetNetMode()!=NM_DedicatedServer &&
+                FApp::CanEverRender() && !GUsingNullRHI) Present(State,0.f);
             AdvanceFlight(Dt);
             if(Fuse<=0)
             {
@@ -322,6 +331,9 @@ void ASaltGrenade::Present(AArenaState* State,float Dt)
         }
         // Interpolate only the visible body, keeping collision authoritative.
         const FVector DrawAt=New?At:FMath::VInterpTo(Shell->GetComponentLocation(),At,Dt,35.f);
+        if(!New && !HasAuthority() && !State->ActiveFalls.IsEmpty() && Dt>0.f &&
+            FVector::DistSquared(DrawAt,Shell->GetComponentLocation())<=FMath::Square(1550.*Dt+4.))
+            State->TraceRemains(Shell->GetComponentLocation(),DrawAt,Shell.Get(),1.35f);
         if(New || !DrawAt.Equals(Shell->GetComponentLocation(),.01))
             Shell->AddLocalRotation(FRotator(360.*Dt,130.*Dt,205.*Dt));
         Shell->SetWorldLocation(DrawAt);
@@ -449,6 +461,21 @@ bool FSaltGrenadeTest::RunTest(const FString&)
     TestFalse(TEXT("Clear lane"),ASaltGrenade::Obscures(World,At+FVector(0,410,0),At+FVector(100,410,0)));
     World->TimeSeconds+=6.;
     TestFalse(TEXT("Expired smoke"),ASaltGrenade::Obscures(World,At-FVector(410,0,0),At+FVector(410,0,0)));
+
+    auto* Victim=World->SpawnActor<ASaltRunner>(FVector(400,0,150),FRotator::ZeroRotator);
+    if(!TestNotNull(TEXT("HE target"),Victim)) return false;
+    const FVector Center=Victim->GetActorLocation();
+    const FVector Origin=Center+FVector(0,180,0);
+    const auto Side=ArenaBlast::Contact(*Victim,Origin);
+    TestTrue(TEXT("HE reaches exposed capsule surface"),Side.GetActor()==Victim &&
+        Side.ImpactPoint.Y>Center.Y && Side.TraceStart.Equals(Origin));
+    Victim->RegisterWound(Side,Damage(180),false,true,3.f);
+    TestTrue(TEXT("HE wound records side and outward impulse"),Victim->Wounds.Serial==1 &&
+        Victim->Wounds.Region==1 && Victim->Wounds.Energy==3 && Victim->Wounds.Direction.Y<-.99);
+    const auto Inside=ArenaBlast::Contact(*Victim,Center);
+    Victim->RegisterWound(Inside,Damage(0),false,true,4.f);
+    TestTrue(TEXT("Centered detonation has a finite vertical impulse"),Victim->Wounds.Serial==2 &&
+        Victim->Wounds.Direction.Z>.99 && !Victim->Wounds.Direction.ContainsNaN());
     return true;
 }
 #endif

@@ -110,8 +110,8 @@ void ARelayRunner::CheckRelayMenu(APlayerController* PC,const AArenaState& State
     // Use independently specified target centers and an inter-row gap.
     float U=720,V=308;
     if(Phase.Click==RelayMenu::Close){U=956; V=201;}
-    else if(Phase.Click==RelayMenu::Support) V=605;
-    else if(Phase.Click>=0 && Phase.Click<Relay::Count) V=284+48*Phase.Click;
+    else if(Phase.Click==RelayMenu::Support) V=618;
+    else if(Phase.Click>=0 && Phase.Click<Relay::Count) V=266.5f+36.f*Phase.Click;
     const float Scale=FMath::Min(ProofViewport.X/1440.f,ProofViewport.Y/810.f);
     ProofPointer=FVector2D(ProofViewport.X*.5f+(U-720)*Scale,ProofViewport.Y*.5f+(V-405)*Scale);
     Held=Phase.Next;

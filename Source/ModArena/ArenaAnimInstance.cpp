@@ -1,5 +1,7 @@
 #include "ArenaAnimInstance.h"
+#include "Core/ArenaRules.h"
 #include "ArenaViewModel.h"
+#include "HAL/IConsoleManager.h"
 #include "Conversion/SaltRun.h"
 #include "Engine/World.h"
 #include "Animation/AnimSequence.h"
@@ -10,6 +12,13 @@
 
 namespace
 {
+#if !UE_BUILD_SHIPPING
+static TAutoConsoleVariable<float> LabReactionResistance(TEXT("ma.Lab.ReactionResistance"),1.f,
+    TEXT("Gore Lab joint frequency multiplier, range 0.7 to 1.6."));
+static TAutoConsoleVariable<float> LabReactionDamping(TEXT("ma.Lab.ReactionDamping"),1.f,
+    TEXT("Gore Lab joint damping ratio, range 0.75 to 1.4."));
+#endif
+
 static const TCHAR* const ClipPaths[int32(EArenaAnimClip::Count)] = {
     TEXT("/Game/Characters/Mannequins/Anims/Unarmed/MM_Idle"),
     TEXT("/Game/Characters/Mannequins/Anims/Unarmed/Jog/MF_Unarmed_Jog_Fwd"),
@@ -63,6 +72,9 @@ void FArenaLocomotionAnimProxy::Initialize(UAnimInstance* InAnimInstance)
     bAirborne = false;
     bWasAirborne = false;
     Ground = {};
+    Reaction = {};
+    ResetCombatMotion();
+    Momentum.SetProfile(InAnimInstance->GetSkelMeshComponent());
     GripForm = ArenaCatalog::EForm::Count;
     GripStyle = EArenaGripStyle::None;
     GripBlendAlpha = 0.f;
@@ -183,9 +195,55 @@ void FArenaLocomotionAnimProxy::ResetFacialForSpawn(int32 Seed)
     bFacialEnabled = true;
 }
 
+void FArenaLocomotionAnimProxy::FStock::Kick(ArenaCatalog::EForm Weapon)
+{
+    const auto Style=ArenaGripPose::Classify(Weapon);
+    if (Style==EArenaGripStyle::None || Style==EArenaGripStyle::MeleeBlade ||
+        Weapon==ArenaCatalog::EForm::Flux) return;
+    if (Form!=Weapon) *this={};
+    Form=Weapon;
+    // Committed shots drive a short stock impulse and slower muzzle climb.
+    // Sustained fire adds to the existing spring instead of restarting it.
+    const bool Heavy=Style==EArenaGripStyle::HeavyLauncher || Weapon==ArenaCatalog::EForm::Tide;
+    const bool Stream=Weapon==ArenaCatalog::EForm::Arc || Weapon==ArenaCatalog::EForm::Nova;
+    const float Scale=Heavy?1.24f:Stream?.6f:1.f;
+    BackSpeed=FMath::Min(215.f,BackSpeed+180.f*Scale);
+    PitchSpeed=FMath::Min(178.f,PitchSpeed+138.f*Scale);
+    Settle=.42f;
+}
+
+void FArenaLocomotionAnimProxy::FStock::Advance(float Dt)
+{
+    if (Settle<=0.f || Dt<=0.f) return;
+    Settle=FMath::Max(0.f,Settle-Dt);
+    if (!Settle){ *this={}; return; }
+    FMath::SpringDamper(Compression,BackSpeed,0.f,0.f,Dt,4.3f,.84f);
+    FMath::SpringDamper(Rise,PitchSpeed,0.f,0.f,Dt,2.75f,.72f);
+    Compression=FMath::Clamp(Compression,-.3f,3.8f);
+    Rise=FMath::Clamp(Rise,-.55f,5.5f);
+}
+
+void FArenaLocomotionAnimProxy::ResetCombatMotion()
+{
+    Injury={};
+    Stock={};
+    Momentum={};
+    GripRecoilAlpha=0.f;
+}
+
+void UArenaLocomotionAnimInstance::ResetCombatMotion()
+{
+    Proxy.ResetCombatMotion();
+    Proxy.Momentum.SetProfile(GetSkelMeshComponent());
+}
+
 void FArenaLocomotionAnimProxy::AdvanceMotion(float DeltaSeconds)
 {
     const float Dt = FMath::Clamp(DeltaSeconds, 0.f, 0.1f);
+
+    Injury.Advance(Dt);
+    if (Stock.Form!=GripForm || ReloadProgress>0.f) Stock={};
+    Stock.Advance(Dt);
 
     // Smooth upper-body aim pitch toward replicated control/look pitch.
     SmoothedPitchDeg = FMath::FInterpTo(SmoothedPitchDeg, TargetPitchDeg, Dt, 14.f);
@@ -251,6 +309,8 @@ void FArenaLocomotionAnimProxy::AdvanceMotion(float DeltaSeconds)
     }
     else StopTime = 0.f;
     TransitionTo(Desired);
+    const float Load=FMath::Max3(Reaction.Knee,Reaction.Brace,Reaction.Step);
+    Momentum.Advance(Dt,Velocity,Facing,AirState==EArenaAirState::Grounded,Load);
 
     const double Speed2D = Velocity.Size2D();
     PlayRate = IsJog(ActiveClip) ? JogRate(Speed2D) : 1.f;
@@ -349,6 +409,12 @@ void FArenaLocomotionAnimProxy::ApplyWeaponGripPose(FPoseContext& Output) const
         RotateBoneCS(TEXT("spine_02"), FVector::UnitX(), -6.f * CrouchBlendAlpha);
     }
 
+    if (Stock.Settle>0.f)
+    {
+        RotateBoneCS(TEXT("spine_03"),FVector::UnitX(),Stock.Compression*.45f);
+        RotateBoneCS(TEXT("clavicle_r"),FVector::UnitZ(),Stock.Compression*1.1f);
+    }
+
     // Exact 2-bone analytical arm IK in component space: positions hand cleanly at
     // TargetPos with elbow pointing down-and-out (PoleDir), preventing unarmed jog
     // arm swings from pushing weapons behind the head or out into a T-pose.
@@ -438,7 +504,8 @@ void FArenaLocomotionAnimProxy::ApplyWeaponGripPose(FPoseContext& Output) const
             const FVector ShL = CSPose.GetComponentSpaceTransform(ShLIdx).GetLocation();
 
             // Character faces +Y, up is +Z, character's right is -X.
-            const float PitchRad = FMath::DegreesToRadians(FMath::Clamp(SmoothedPitchDeg + GripRecoilAlpha * 4.5f, -55.f, 55.f));
+            const float KickPitch=Stock.Settle>0.f ? Stock.Rise : GripRecoilAlpha*4.5f;
+            const float PitchRad = FMath::DegreesToRadians(FMath::Clamp(SmoothedPitchDeg + KickPitch, -55.f, 55.f));
             const FQuat PitchQ(FVector::UnitX(), PitchRad);
             const FVector AimFwd   = PitchQ.RotateVector(FVector::UnitY());
             const FVector AimUp    = PitchQ.RotateVector(FVector::UnitZ());
@@ -448,7 +515,7 @@ void FArenaLocomotionAnimProxy::ApplyWeaponGripPose(FPoseContext& Output) const
             const FQuat WeaponAimCS = FMatrix(AimFwd, AimRight, AimUp, FVector::ZeroVector).ToQuat();
             FQuat DesiredHandR = (WeaponAimCS * ArenaGripPose::WeaponInHandRotation(GripStyle).Inverse()).GetNormalized();
 
-            const double KickBack = GripRecoilAlpha * 3.5;
+            const double KickBack = Stock.Settle>0.f ? Stock.Compression : GripRecoilAlpha*3.5;
             FVector TargetR = ShR + AimFwd * (24.0 - KickBack) - AimUp * 18.0 + AimRight * -5.0;
             FVector TargetL = ShR + AimFwd * (40.0 - KickBack) - AimUp * 15.0 + AimRight * -14.0;
             bool bUseLeftSupport = true;
@@ -486,6 +553,13 @@ void FArenaLocomotionAnimProxy::ApplyWeaponGripPose(FPoseContext& Output) const
                 break;
             }
 
+            // Draw the stock in toward the uninjured side and lower the
+            // elbow under load. Derive both palms from the adjusted rear grip.
+            const float Sore=ReloadProgress>0.f || GripStyle==EArenaGripStyle::MeleeBlade ?
+                0.f : Injury.Arm*(1.f-Reaction.Knee);
+            const FVector Unload=(-AimFwd*2.1-AimUp*2.85-AimRight*(2.45*Injury.ArmBias))*Sore;
+            TargetR+=Unload;
+            TargetL+=Unload;
             const auto* Contact = ArenaGripPose::Contacts(GripForm);
             FQuat SupportRotation = FQuat::Identity;
             if (Contact && Contact->bSupported)
@@ -501,8 +575,10 @@ void FArenaLocomotionAnimProxy::ApplyWeaponGripPose(FPoseContext& Output) const
             }
             else if (Contact)
             {
-                // A single Flux leaves the off hand free.
-                bUseLeftSupport = false;
+                // Keep one-handed weapons' off hand in a compact torso guard (never T-pose).
+                bUseLeftSupport = true;
+                TargetL = ShL + AimFwd * 18.0 - AimUp * 20.0 + AimRight * 4.0;
+                SupportRotation = FRotationMatrix::MakeFromXY(AimFwd * .8 + AimRight * .5, -AimUp).ToQuat();
             }
 
             float WristWeight=Contact?1.f:0.f;
@@ -523,8 +599,10 @@ void FArenaLocomotionAnimProxy::ApplyWeaponGripPose(FPoseContext& Output) const
                     TargetL=FMath::Lerp(TargetL,Palm-SupportRotation.RotateVector(ArenaGripPose::SupportPalmLocalOffset()),double(WristWeight));
                 }
             }
-            const FVector PoleR = (AimRight * 0.55 - AimFwd * 0.25 - AimUp * 0.90).GetSafeNormal();
-            const FVector PoleL = (-AimRight * 0.55 - AimFwd * 0.25 - AimUp * 0.90).GetSafeNormal();
+            const double ElbowR=.55-.32*Sore*FMath::Max(0.f,Injury.ArmBias);
+            const double ElbowL=.55-.32*Sore*FMath::Max(0.f,-Injury.ArmBias);
+            const FVector PoleR = (AimRight * ElbowR - AimFwd * 0.25 - AimUp * 0.90).GetSafeNormal();
+            const FVector PoleL = (-AimRight * ElbowL - AimFwd * 0.25 - AimUp * 0.90).GetSafeNormal();
 
             SolveArmIK(TEXT("upperarm_r"), TEXT("lowerarm_r"), TEXT("hand_r"), TargetR, PoleR, &DesiredHandR, W);
             if (bUseLeftSupport)
@@ -552,28 +630,40 @@ void FArenaLocomotionAnimProxy::ApplyWeaponGripPose(FPoseContext& Output) const
             Local.SetRotation(FQuat::Slerp(Local.GetRotation(), Closed, W).GetNormalized());
         };
 
-        const bool bFist = (GripStyle == EArenaGripStyle::MeleeBlade);
-        const float IdxCurl = bFist ? 32.f : 6.f + GripRecoilAlpha * 12.f;
+        const bool bFist = (GripStyle == EArenaGripStyle::MeleeBlade || GripForm == ArenaCatalog::EForm::Flux);
+        const bool bHeavy = (GripStyle == EArenaGripStyle::HeavyLauncher);
+        const float IdxCurl = bFist ? 34.f : (bHeavy ? 10.f : 7.f) + GripRecoilAlpha * 14.f;
         CurlLocal(TEXT("index_01_r"),  -FVector::UnitZ(), IdxCurl);
-        CurlLocal(TEXT("index_02_r"),  -FVector::UnitZ(), bFist ? 46.f : 23.f);
-        CurlLocal(TEXT("index_03_r"),  -FVector::UnitZ(), bFist ? 42.f : 26.f);
+        CurlLocal(TEXT("index_02_r"),  -FVector::UnitZ(), bFist ? 50.f : 26.f + GripRecoilAlpha * 10.f);
+        CurlLocal(TEXT("index_03_r"),  -FVector::UnitZ(), bFist ? 44.f : 28.f);
 
+        const float R1 = bFist ? 38.f : (bHeavy ? 28.f : 34.f);
+        const float R2 = bFist ? 56.f : (bHeavy ? 46.f : 52.f);
+        const float R3 = bFist ? 36.f : (bHeavy ? 26.f : 30.f);
         for (const TCHAR* Finger : { TEXT("middle"), TEXT("ring"), TEXT("pinky") })
         {
-            CurlLocal(FName(*FString::Printf(TEXT("%s_01_r"), Finger)), -FVector::UnitZ(), 24.f);
-            CurlLocal(FName(*FString::Printf(TEXT("%s_02_r"), Finger)), -FVector::UnitZ(), 43.f);
-            CurlLocal(FName(*FString::Printf(TEXT("%s_03_r"), Finger)), -FVector::UnitZ(), 24.f);
+            CurlLocal(FName(*FString::Printf(TEXT("%s_01_r"), Finger)), -FVector::UnitZ(), R1);
+            CurlLocal(FName(*FString::Printf(TEXT("%s_02_r"), Finger)), -FVector::UnitZ(), R2);
+            CurlLocal(FName(*FString::Printf(TEXT("%s_03_r"), Finger)), -FVector::UnitZ(), R3);
         }
-        CurlLocal(TEXT("thumb_01_r"), FVector::UnitY(), -24.f);
-        CurlLocal(TEXT("thumb_02_r"), -FVector::UnitZ(), 32.f);
+        CurlLocal(TEXT("thumb_01_r"), FVector::UnitY(), -26.f);
+        CurlLocal(TEXT("thumb_02_r"), -FVector::UnitZ(), 34.f);
+        CurlLocal(TEXT("thumb_03_r"), -FVector::UnitZ(), 20.f);
 
-        if (GripForm == ArenaCatalog::EForm::Flux) return;
-        // Gentle support cradle curl on left hand for rifles/launchers/pistols.
+        if (bFist) return;
+        // Articulated left-hand forend cradle / support wrap across all 3 phalanges + thumb.
+        const float L1 = bHeavy ? 16.f : (GripStyle == EArenaGripStyle::OneHanded ? 26.f : 22.f);
+        const float L2 = bHeavy ? 28.f : (GripStyle == EArenaGripStyle::OneHanded ? 40.f : 34.f);
+        const float L3 = bHeavy ? 14.f : (GripStyle == EArenaGripStyle::OneHanded ? 24.f : 18.f);
         for (const TCHAR* Finger : { TEXT("index"), TEXT("middle"), TEXT("ring"), TEXT("pinky") })
         {
-            CurlLocal(FName(*FString::Printf(TEXT("%s_01_l"), Finger)), -FVector::UnitZ(), 12.f);
-            CurlLocal(FName(*FString::Printf(TEXT("%s_02_l"), Finger)), -FVector::UnitZ(), 24.f);
+            CurlLocal(FName(*FString::Printf(TEXT("%s_01_l"), Finger)), -FVector::UnitZ(), L1);
+            CurlLocal(FName(*FString::Printf(TEXT("%s_02_l"), Finger)), -FVector::UnitZ(), L2);
+            CurlLocal(FName(*FString::Printf(TEXT("%s_03_l"), Finger)), -FVector::UnitZ(), L3);
         }
+        CurlLocal(TEXT("thumb_01_l"), FVector::UnitY(), 20.f);
+        CurlLocal(TEXT("thumb_02_l"), -FVector::UnitZ(), 22.f);
+        CurlLocal(TEXT("thumb_03_l"), -FVector::UnitZ(), 14.f);
     }
 }
 
@@ -715,7 +805,12 @@ bool FArenaLocomotionAnimProxy::Evaluate(FPoseContext& Output)
     ApplyUpperBodyPitch(Output, SmoothedPitchDeg);
     ApplyWeaponGripPose(Output);
     ApplyFacialHeadMotion(Output);
-    Ground.Apply(Output.Pose, IsJog(ActiveClip));
+    Momentum.Apply(Output.Pose);
+    const double GroundShift=Ground.Apply(Output.Pose, IsJog(ActiveClip));
+    Injury.Apply(Output.Pose,Velocity.Size2D(),AirState==EArenaAirState::Grounded,
+        FMath::Max3(Reaction.Knee,Reaction.Brace,Reaction.Step));
+    // Apply after grip IK so a weapon target cannot erase a reaction.
+    if (Reaction.Active()) Reaction.Apply(Output.Pose, GripStyle != EArenaGripStyle::None, GroundShift);
     return true;
 }
 
@@ -755,7 +850,72 @@ void UArenaLocomotionAnimInstance::SetFacialState(EArenaFaceLifeState InLife, fl
 
 void UArenaLocomotionAnimInstance::ResetFacialForSpawn(int32 Seed)
 {
+    ClearReactions();
     Proxy.ResetFacialForSpawn(Seed);
+}
+
+void UArenaLocomotionAnimInstance::ReactToHit(FName Bone, FVector WorldPoint, FVector WorldDirection,
+    float Strength, bool bLab, bool bPlanted, float Age)
+{
+    check(IsInGameThread());
+    USkeletalMeshComponent* Mesh = GetSkelMeshComponent();
+    if (!Mesh || !Mesh->GetSkeletalMeshAsset() || Mesh->IsSimulatingPhysics()) return;
+    const int32 Id = Mesh->GetBoneIndex(Bone);
+    if (Id == INDEX_NONE || Mesh->IsBoneHidden(Id)) return;
+    const auto& Base = Mesh->GetComponentTransform();
+    const auto Anchor = Mesh->GetBoneTransform(Id).GetLocation();
+#if !UE_BUILD_SHIPPING
+    if (bLab)
+    {
+        ReactionState.Resistance = LabReactionResistance.GetValueOnGameThread();
+        ReactionState.Damping = LabReactionDamping.GetValueOnGameThread();
+    }
+#endif
+    ReactionState.Strike(Bone, Base.InverseTransformVector(WorldPoint - Anchor),
+        Base.InverseTransformVectorNoScale(WorldDirection), Strength, bLab, bPlanted, !Proxy.bAirborne, Age);
+}
+
+void UArenaLocomotionAnimInstance::PlayCombatImpact(const FArenaWounds& Event, double Now)
+{
+    // Recreate overlapping hits on the authoritative timeline. Late packets
+    // resume at the matching phase rather than starting another full drop.
+    static const FName Joints[]={"lowerarm_l","lowerarm_r","calf_l","calf_r","head","spine_03"};
+    FArenaReaction Response;
+    double Clock=0.;
+    // A valid contact can predate creation of the sender's skeletal mesh.
+    // Preserve that single visible hit without inventing planted support.
+    if(Event.Recent.IsEmpty() && Event.Serial && Event.Energy && Event.Region<6 &&
+       Now>=Event.At-.25 && Now-Event.At<=.45)
+    {
+        const auto* Mesh=GetSkelMeshComponent();
+        FVector Direction=Event.Direction;
+        if(Mesh) Direction=Mesh->GetComponentTransform().InverseTransformVectorNoScale(Direction);
+        if(Direction.IsNearlyZero()) Direction=FVector(0,-1,0);
+        const bool Missing=Event.Region<4 && (Event.Missing&(1<<Event.Region));
+        Response.Strike(Joints[Missing?5:Event.Region],FVector::ZeroVector,Direction,
+            Event.Energy==1?.62f:.92f,true,false,!Proxy.bAirborne,0.f,0.f,0,true);
+        Clock=Event.At;
+    }
+    for(const auto& H : Event.Recent)
+    {
+        if(H.Region>5 || H.Strength==0 || !FMath::IsFinite(H.At) || Now-H.At>2.15 || H.At>Now+.25) continue;
+        if(Response.Active()) Response.Advance(float(FMath::Max(0.,H.At-Clock)),H.Support!=0,H.Support==1 || H.Support==3);
+        Clock=H.At;
+        // A severed branch cannot support a new guard or a kneeling pose.
+        const bool Lost=H.Region<4 && (Event.Missing & (1<<H.Region));
+        const bool Unsupported=(H.Region==2 || H.Region==3) && (Event.Missing&12);
+        // Use immutable replicated fields. The event serial and index can both
+        // change when a later burst replays this very same contact.
+        const uint32 Seed=HashCombineFast(GetTypeHash(H.At),uint32(Event.Life));
+        const float Variation=FRandomStream(int32(Seed)).GetFraction()*2.f-1.f;
+        const FVector Travel=H.LocalDirection.IsNearlyZero()?FVector(0,-1,0):FVector(H.LocalDirection);
+        Response.Strike(Joints[Lost || Unsupported?5:H.Region],H.LocalOffset,Travel,
+            H.Strength*.01f,true,H.Support==2,H.Support!=0,0.f,Variation,H.Style,true);
+        if(!Lost && !Unsupported && H.Support==3) Response.LoadStride(H.Region==3,H.Strength*.01f);
+    }
+    if(Response.Active()) Response.Advance(float(FMath::Max(0.,Now-Clock)),!Proxy.bAirborne,
+        Proxy.Velocity.SizeSquared2D()>175.*175.);
+    ReactionState=Response;
 }
 
 void UArenaLocomotionAnimInstance::NativeUpdateAnimation(float DeltaSeconds)
@@ -763,9 +923,18 @@ void UArenaLocomotionAnimInstance::NativeUpdateAnimation(float DeltaSeconds)
     Super::NativeUpdateAnimation(DeltaSeconds);
     // Advance once per animation tick, including fixed-step subframes. The
     // engine coalesces proxy Update calls within a single render frame.
+    Proxy.Momentum.SetProfile(GetSkelMeshComponent());
     Proxy.AdvanceMotion(DeltaSeconds);
+    if (ReactionState.Active())
+    {
+        ReactionState.Advance(DeltaSeconds, !Proxy.bAirborne, Proxy.Velocity.SizeSquared2D()>175.*175.);
+        if (ReactionState.bFullBody) ReactionState.SampleGround(GetSkelMeshComponent());
+        Proxy.Reaction = ReactionState;
+    }
+    else if (Proxy.Reaction.Active()) Proxy.Reaction = {};
     Proxy.Ground.Sample(GetSkelMeshComponent(), DeltaSeconds,
-        !Proxy.bAirborne && Proxy.AirState == EArenaAirState::Grounded);
+        !Proxy.bAirborne && Proxy.AirState == EArenaAirState::Grounded,
+        ReactionState.Active() && ReactionState.bFullBody);
     if (Proxy.bFacialEnabled)
     {
         const bool bChanged =

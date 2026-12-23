@@ -22,12 +22,24 @@
 namespace ArenaGear
 {
 constexpr int32 Slots=ArenaCatalog::Size;
+constexpr int32 CircuitSlots=ArenaCatalog::CircuitSize;
 static_assert(Slots==ArenaResources::Slots);
 static_assert(FArenaRules::FullCatalog==(1u<<Slots)-1);
 constexpr uint16 Shared=(1u<<Slots)-2; // Slot 0 is the permanent starter.
+constexpr uint16 CircuitShared=(1u<<CircuitPlay::Minigun)|Shared; // Slots 1..8 + Minigun (10)
+constexpr uint16 CircuitStarters=(1u<<CircuitPlay::Duet)|(1u<<CircuitPlay::ImpactHammer)|(1u<<CircuitPlay::Translocator);
 constexpr uint8 ArmorMax=25;
 constexpr int32 ArmorIndex=Slots-1;
+constexpr int32 MinigunPadIndex=Slots; // Index 9 -> Minigun (slot 10) in Circuit mode
 constexpr float RespawnSeconds=12.f;
+
+static int32 SlotCount(bool Circuit){ return Circuit?CircuitSlots:Slots; }
+static bool SlotAllowed(const AArenaState* S,uint8 Slot)
+{
+    if(!S) return false;
+    if(ArenaCatalog::IsCircuit(S)) return Slot<CircuitSlots && (Slot>=Slots || S->Rules.AllowsSlot(Slot));
+    return Slot<Slots && S->Rules.AllowsSlot(Slot);
+}
 
 // On stock Foundry start 3 reaches Prism in 0.33s. A straight run from
 // the player's start takes about two seconds. Open it for everyone together.
@@ -46,7 +58,7 @@ bool Enabled(const AArenaState* S)
            (S->GameModeClass==AArenaMode::StaticClass() || ArenaCatalog::IsCircuit(S)) && S->Rules.Title!="SURGE" &&
            S->PlaylistRules().bStandardArena &&
            (S->Layout=="Foundry" || S->Layout=="PumpHouse" || S->Layout=="Spillway" ||
-            S->Layout=="Sunlock" || S->Layout=="Cableworks" || S->Layout=="Orbital");
+            S->Layout=="Sunlock" || S->Layout=="Cableworks" || S->Layout=="Orbital" || S->Layout.StartsWith(TEXT("Custom_")));
 }
 
 FVector Point(const FString& Map,int32 Index)
@@ -61,6 +73,11 @@ FVector Point(const FString& Map,int32 Index)
             {0,-1450,276}, {-1150,-220,276}
         };
         return OrbitalSpots[FMath::Clamp(Index,0,7)];
+    }
+    if(Index==MinigunPadIndex){
+        if(Map=="Sunlock") return {0,420,76};
+        if(Map=="Cableworks") return {0,-420,76};
+        return {0,0,76};
     }
     if(Index==ArmorIndex){
         if(Map=="PumpHouse") return {0,1390,376};
@@ -145,7 +162,8 @@ static float RefillDelay(uint8 Slot,bool Circuit,const ArenaResources::FPolicy& 
 
 bool Give(FArenaGearState& Bag,uint8 Slot,bool Circuit=false,const ArenaResources::FPolicy& Policy={})
 {
-    if(!Slot || Slot>=Slots) return false;
+    const int32 MaxSlots=SlotCount(Circuit);
+    if(!Slot || Slot>=MaxSlots) return false;
     const bool Custom=!Circuit && Policy.Mask!=0;
     if(Custom && !(Policy.Mask&(1<<Slot))) return false;
     const uint8 Max=Custom?uint8(Policy.Charges[Slot]):(Circuit?ArenaCatalog::Circuit:ArenaCatalog::Base)[Slot].MaxCharge;
@@ -157,7 +175,7 @@ bool Give(FArenaGearState& Bag,uint8 Slot,bool Circuit=false,const ArenaResource
 
 bool Choose(FArenaGearState& Bag,uint8 Slot)
 {
-    if(Slot>=Slots || Slot==Bag.Selected || !(Bag.Owned&(1<<Slot))) return false;
+    if(Slot>=CircuitSlots || Slot==Bag.Selected || !(Bag.Owned&(1<<Slot))) return false;
     Bag.Previous=Bag.Selected;
     Bag.Selected=Slot;
     return true;
@@ -165,8 +183,9 @@ bool Choose(FArenaGearState& Bag,uint8 Slot)
 
 uint8 Cycle(const FArenaGearState& Bag,int32 Direction)
 {
-    for(int32 I=1;I<Slots;++I){
-        const int32 Next=(Bag.Selected+Direction*I+Slots)%Slots;
+    const int32 MaxSlots=CircuitSlots;
+    for(int32 I=1;I<MaxSlots;++I){
+        const int32 Next=(Bag.Selected+Direction*I+MaxSlots)%MaxSlots;
         if(Bag.Owned&(1<<Next)) return uint8(Next);
     }
     return Bag.Selected;
@@ -195,6 +214,8 @@ void UArenaGear::ResetFor(AArenaRunner* Hero)
     Hero->LastAccepted=-1;
     Gear->Inventory=FArenaGearState();
     Gear->Inventory.Life=Life;
+    if(ArenaCatalog::IsCircuit(Hero->GetWorld()->GetGameState<AArenaState>()))
+        Gear->Inventory.Owned=ArenaGear::CircuitStarters;
     Gear->Equipped=0;
     Gear->ReceiveInventory();
     Hero->ForceNetUpdate();
@@ -221,7 +242,7 @@ void UArenaGear::ReceiveInventory()
     FMemory::Memcpy(Local.Charge,Inventory.Charge,sizeof(Local.Charge));
     const uint16 Added=Inventory.Owned & ~Local.Owned;
     if(Added){
-        for(int32 Index=1;Index<ArenaGear::Slots;++Index) if(Added&(1<<Index)) Recent=uint8(Index);
+        for(int32 Index=1;Index<ArenaGear::CircuitSlots;++Index) if(Added&(1<<Index)) Recent=uint8(Index);
         CueLeft=2.1f;
     }
     // An older acknowledgement may grant new ownership without undoing a newer
@@ -245,7 +266,7 @@ int32 UArenaGear::Absorb(AArenaRunner* Hero,int32 Damage)
 
 static int32 Remaining(const FArenaGearState& Bag,uint8 Slot,bool Circuit=false)
 {
-    if(Slot>=ArenaGear::Slots) return 0;
+    if(Slot>=ArenaGear::SlotCount(Circuit)) return 0;
     if(!(Bag.Owned&(1<<Slot))) return 0;
     return (Circuit?ArenaCatalog::Circuit:ArenaCatalog::Base)[Slot].MaxCharge?int32(Bag.Charge[Slot]):-1;
 }
@@ -280,7 +301,8 @@ uint8 ArenaGear::PickForBot(const FArenaGearState& Bag,double Distance,bool Circ
     const auto* Items=Circuit?ArenaCatalog::Circuit:ArenaCatalog::Base;
     // Pulse remains a usable fallback even if every carried upgrade is out of range.
     uint8 Best=0;
-    for(uint8 Slot=1;Slot<ArenaCatalog::Size;++Slot){
+    const int32 Limit=ArenaGear::SlotCount(Circuit);
+    for(uint8 Slot=1;Slot<Limit;++Slot){
         const auto& Item=Items[Slot];
         if(Item.Priority>Items[Best].Priority && Distance<=Item.BotRange && Remaining(Bag,Slot,Circuit)!=0)
             Best=Slot;
@@ -365,9 +387,10 @@ bool UArenaGear::Commit(AArenaRunner* Hero,bool Alternate)
     auto& Bag=Gear->Inventory;
     const uint8 Slot=Gear->Equipped;
     const auto* Session=Hero->GetWorld()->GetGameState<AArenaState>();
-    if(!Hero->HasAuthority() || !Session || !Session->Rules.AllowsSlot(Slot) || Bag.Selected!=Slot ||
+    if(!Hero->HasAuthority() || !Session || !ArenaGear::SlotAllowed(Session,Slot) || Bag.Selected!=Slot ||
         !(Bag.Owned&(1<<Slot)) || !ArenaGear::Eligible(Hero,Session)) return false;
     if(!Circuit && !ArenaCatalog::Base[Slot].MaxCharge) return true;
+    if(Circuit && !ArenaCatalog::Circuit[Slot].MaxCharge) return true;
     const bool Charged=ArenaGear::Spend(Bag,Circuit,Alternate);
     Gear->Equipped=Bag.Selected;
     Gear->ReceiveInventory();
@@ -375,10 +398,23 @@ bool UArenaGear::Commit(AArenaRunner* Hero,bool Alternate)
     return Charged;
 }
 
+bool UArenaGear::SpendCharges(uint8 Slot,uint8 Count)
+{
+    auto* Hero=Cast<AArenaRunner>(GetOwner());
+    const auto* S=GetWorld()?GetWorld()->GetGameState<AArenaState>():nullptr;
+    if(!Hero || !Hero->HasAuthority() || Slot>=ArenaGear::SlotCount(ArenaCatalog::IsCircuit(S)) || Count==0) return false;
+    if(Inventory.Selected!=Slot || !(Inventory.Owned&(1<<Slot)) || Inventory.Charge[Slot]<Count) return false;
+    Inventory.Charge[Slot]-=Count;
+    Equipped=Inventory.Selected;
+    ReceiveInventory();
+    Hero->ForceNetUpdate();
+    return true;
+}
+
 bool UArenaGear::Grant(uint8 Slot)
 {
     const auto* S=GetWorld()->GetGameState<AArenaState>();
-    if(!GetOwner()->HasAuthority() || !S || !S->Rules.AllowsSlot(Slot) ||
+    if(!GetOwner()->HasAuthority() || !S || !ArenaGear::SlotAllowed(S,Slot) ||
        !ArenaGear::Give(Inventory,Slot,ArenaCatalog::IsCircuit(S),S->Rules.Resources)) return false;
     ReceiveInventory();
     GetOwner()->ForceNetUpdate();
@@ -390,7 +426,7 @@ void UArenaGear::ServerSelect_Implementation(uint8 Slot,uint32 Life,uint32 Reque
     if(Life!=Inventory.Life || Request<=Inventory.Ack) return;
     const auto* Hero=Cast<AArenaRunner>(GetOwner());
     const auto* S=GetWorld()->GetGameState<AArenaState>();
-    if(S && S->Rules.AllowsSlot(Slot) && ArenaGear::Eligible(Hero,S))
+    if(S && ArenaGear::SlotAllowed(S,Slot) && ArenaGear::Eligible(Hero,S))
         ArenaGear::Choose(Inventory,Slot);
     Inventory.Ack=Request;
     Equipped=Inventory.Selected;
@@ -424,10 +460,13 @@ void UArenaGear::TickComponent(float Dt,ELevelTick Type,FActorComponentTickFunct
     else if(Key(EKeys::Seven)) Slot=6;
     else if(Key(EKeys::Eight)) Slot=7;
     else if(Key(EKeys::Nine)) Slot=8;
+    else if(S && ArenaCatalog::IsCircuit(S) && Key(EKeys::Zero)) Slot=9;
+    else if(S && ArenaCatalog::IsCircuit(S) && Key(EKeys::Hyphen)) Slot=10;
+    else if(S && ArenaCatalog::IsCircuit(S) && Key(EKeys::Equals)) Slot=11;
     else if(!bOffhandGrapple && Key(EKeys::Q)) Slot=Local.Previous;
     else if(Key(EKeys::MouseScrollUp)) Slot=ArenaGear::Cycle(Local,1);
     else if(Key(EKeys::MouseScrollDown)) Slot=ArenaGear::Cycle(Local,-1);
-    if(S && S->Rules.AllowsSlot(Slot) && ArenaGear::Choose(Local,Slot)) ServerSelect(Slot,Local.Life,++RequestId);
+    if(S && ArenaGear::SlotAllowed(S,Slot) && ArenaGear::Choose(Local,Slot)) ServerSelect(Slot,Local.Life,++RequestId);
 }
 
 bool UArenaGear::Draw(AArenaHUD* HUD,AArenaRunner* Hero,const AArenaState* State)
@@ -455,25 +494,30 @@ bool UArenaGear::Draw(AArenaHUD* HUD,AArenaRunner* Hero,const AArenaState* State
         HUD->DrawRect(Ink,304*S,Y-39*S,158*S,32*S);
         HUD->DrawText(FString::Printf(TEXT("AEGIS   +%d"),Gear->ArmorGained),Mint,320*S,Y-33*S,FArenaUIStyle::CanvasFont(),1.2f*S);
     }
-    const auto* Items=ArenaCatalog::IsCircuit(State)?ArenaCatalog::Circuit:ArenaCatalog::Base;
+    const bool bCircuit=ArenaCatalog::IsCircuit(State);
+    const auto* Items=bCircuit?ArenaCatalog::Circuit:ArenaCatalog::Base;
+    const int32 TotalSlots=ArenaGear::SlotCount(bCircuit);
     const auto& Art=ArenaSlotArt::Resolve(*State);
     HUD->DrawRect(Ink,X,Y,280*S,84*S);
-    const int32 Visible=FMath::CountBits64(uint64(State->Rules.CatalogMask));
+    int32 Visible=0;
+    for(int32 I=0;I<TotalSlots;++I) if(ArenaGear::SlotAllowed(State,uint8(I))) ++Visible;
+    const float CapW=bCircuit?21.f:26.f;
+    const float CapPitch=bCircuit?22.5f:30.f;
     int32 Drawn=0;
-    for(int32 I=0;I<ArenaGear::Slots;++I){
-        if(!State->Rules.AllowsSlot(I)) continue;
+    for(int32 I=0;I<TotalSlots;++I){
+        if(!ArenaGear::SlotAllowed(State,uint8(I))) continue;
         const bool Selected=Gear->Local.Selected==I,Owned=(Gear->Local.Owned&(1<<I))!=0;
-        const float At=X+(7+15*(ArenaGear::Slots-Visible)+30*Drawn++)*S;
+        const float At=X+(7+(CapPitch*.5f)*(TotalSlots-Visible)+CapPitch*Drawn++)*S;
         const auto* Row=Art.Find(I);
         const auto Color=High?Mint:Row?Row->Tint:Items[I].Tint;
-        HUD->DrawRect(Selected?Color:FLinearColor(.022f,.036f,.06f),At,Y+8*S,26*S,32*S);
-        if(Owned) HUD->DrawRect(Color,At,Y+40*S,26*S,(High?4:2)*S);
+        HUD->DrawRect(Selected?Color:FLinearColor(.022f,.036f,.06f),At,Y+8*S,CapW*S,32*S);
+        if(Owned) HUD->DrawRect(Color,At,Y+40*S,CapW*S,(High?4:2)*S);
         const FString KeyName=Hero->SlotHint(I);
         float KeyWidth,KeyHeight;
         HUD->GetTextSize(KeyName,KeyWidth,KeyHeight,FArenaUIStyle::CanvasFont(),1);
-        const float KeyScale=FMath::Min(1.1f,24.f/FMath::Max(1.f,KeyWidth));
+        const float KeyScale=FMath::Min(1.1f,(CapW-2.f)/FMath::Max(1.f,KeyWidth));
         const auto SelectedInk=Row && !High && Color.GetLuminance()<.18f?FLinearColor::White:Ink;
-        HUD->DrawText(KeyName,Selected?SelectedInk:Owned?Pale:Dim,At+(13-KeyWidth*KeyScale*.5f)*S,Y+(24-KeyHeight*KeyScale*.5f)*S,FArenaUIStyle::CanvasFont(),KeyScale*S);
+        HUD->DrawText(KeyName,Selected?SelectedInk:Owned?Pale:Dim,At+(CapW*.5f-KeyWidth*KeyScale*.5f)*S,Y+(24-KeyHeight*KeyScale*.5f)*S,FArenaUIStyle::CanvasFont(),KeyScale*S);
     }
     const bool Added=Gear->CueLeft>0;
     const int Current=Gear->Local.Selected;
@@ -600,7 +644,8 @@ void UArenaGearPool::TickComponent(float Dt,ELevelTick Type,FActorComponentTickF
         const bool HadArmor=bArmorAvailable;
         const uint8 BeforePow=PowerupMask;
         if(Live!=Active){
-            Available=Live?(ArenaGear::Shared&S->Rules.CatalogMask):0;
+            const bool bCircuit=ArenaCatalog::IsCircuit(S);
+            Available=Live?((bCircuit?ArenaGear::CircuitShared:ArenaGear::Shared)&(S->Rules.CatalogMask|(bCircuit?(1u<<CircuitPlay::Minigun):0u))):0;
             bArmorAvailable=Live;
             for(float& Time:Refill) Time=0;
             PowerupMask=0;
@@ -620,12 +665,14 @@ void UArenaGearPool::TickComponent(float Dt,ELevelTick Type,FActorComponentTickF
                 }
             }
         }
-        if(Mode && Live) for(int32 I=0;I<=ArenaGear::ArmorIndex;++I){
-            const uint8 Slot=I+1;
-            const uint16 Bit=1<<Slot;
+        const int32 MaxPadIdx=ArenaCatalog::IsCircuit(S)?ArenaGear::MinigunPadIndex:ArenaGear::ArmorIndex;
+        if(Mode && Live) for(int32 I=0;I<=MaxPadIdx;++I){
             const bool Armor=I==ArenaGear::ArmorIndex;
+            const bool MinigunPad=I==ArenaGear::MinigunPadIndex;
+            const uint8 Slot=MinigunPad?uint8(CircuitPlay::Minigun):uint8(I+1);
+            const uint16 Bit=1<<Slot;
             // A disabled pickup is absent, not waiting to respawn. Armor has no catalog slot.
-            if(!Armor && !S->Rules.AllowsSlot(Slot)) continue;
+            if(!Armor && !ArenaGear::SlotAllowed(S,Slot)) continue;
             if(Armor?!bArmorAvailable:!(Available&Bit)){
                 Refill[I]-=Dt;
                 if(Refill[I]>0) continue;
@@ -741,6 +788,10 @@ void UArenaGearPool::TickComponent(float Dt,ELevelTick Type,FActorComponentTickF
             Items.Add(Allowed?CreateArenaCore(S,I+1):nullptr);
             PadRings.Add(Allowed?SpawnHoloPad(ArenaGear::Point(S->Layout,I),FLinearColor(.08f,.88f,1.f),44.f):nullptr);
         }
+        if(ArenaCatalog::IsCircuit(S)){
+            Items.Add(CreateArenaCore(S,CircuitPlay::Minigun));
+            PadRings.Add(SpawnHoloPad(ArenaGear::Point(S->Layout,ArenaGear::MinigunPadIndex),FLinearColor(1.f,.56f,.14f),46.f));
+        }
         ArmorItem=ArenaGear::CreateArmor(S);
         ArmorPadRing=SpawnHoloPad(ArenaGear::Point(S->Layout,ArenaGear::ArmorIndex),FLinearColor(1.f,.74f,.18f),50.f);
         if(ArenaPowerups::ActiveFor(S)){
@@ -803,18 +854,21 @@ void UArenaGearPool::TickComponent(float Dt,ELevelTick Type,FActorComponentTickF
     for(int32 I=0;I<Items.Num();++I){
         auto* Part=Items[I].Get();
         if(!Part) continue;
-        const bool Show=Live && S->Rules.AllowsSlot(I+1) && (Available&(2<<I));
+        const bool IsMinigun=(I==ArenaGear::ArmorIndex);
+        const uint8 Slot=IsMinigun?uint8(CircuitPlay::Minigun):uint8(I+1);
+        const int32 PointIdx=IsMinigun?ArenaGear::MinigunPadIndex:I;
+        const bool Show=Live && ArenaGear::SlotAllowed(S,Slot) && (Available&(1u<<Slot));
         if(Show!=Part->IsVisible()) Part->SetVisibility(Show,true);
         if(PadRings.IsValidIndex(I) && PadRings[I]){
             if(auto* MID=Cast<UMaterialInstanceDynamic>(PadRings[I]->GetMaterial(0))){
                 const float Pulse=Show?(3.4f+1.4f*FMath::Sin(S->Elapsed*3.5f+I)):.45f;
-                MID->SetVectorParameterValue(TEXT("Tint"),Show?FLinearColor(.08f,.88f,1.f):FLinearColor(.75f,.42f,.08f));
+                MID->SetVectorParameterValue(TEXT("Tint"),Show?(IsMinigun?FLinearColor(1.f,.56f,.14f):FLinearColor(.08f,.88f,1.f)):FLinearColor(.75f,.42f,.08f));
                 MID->SetScalarParameterValue(TEXT("Glow"),Pulse);
             }
         }
         if(!Show) continue;
         const float T=S->Elapsed+I*1.75f;
-        Part->SetWorldLocationAndRotation(ArenaGear::Point(S->Layout,I)+FVector(0,0,6*FMath::Sin(T*2)),
+        Part->SetWorldLocationAndRotation(ArenaGear::Point(S->Layout,PointIdx)+FVector(0,0,6*FMath::Sin(T*2)),
                                           FRotator(12,T*44,17*FMath::Sin(T)));
     }
     for(int32 PIdx=0;PIdx<PowerupItems.Num();++PIdx){

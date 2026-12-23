@@ -51,7 +51,7 @@ void Tick(AArenaState& S,float Dt)
     static FString ExpectedMap;
     static const bool SoundRun=FParse::Param(FCommandLine::Get(),TEXT("ActionJourney"));
     static const bool Inventory=FParse::Param(FCommandLine::Get(),TEXT("SaltInventory"));
-    static float PriorAction=-1;
+    static float PriorAction=-1,HipFov=0;
     static FVector Home;
     static TWeakObjectPtr<AArenaRunner> Patient;
     static float Age=0,Delay=0;
@@ -172,8 +172,9 @@ void Tick(AArenaState& S,float Dt)
                 Go(EStep::Primary);break;
             }
             if(!Salt || !Board || S.Flow.Phase!="Buy" || Board->Round!=1 || Salt->Kit || Salt->Armor ||
-               Salt->Credits!=4 || Salt->bUtilitySpent || Salt->bCarriedKit || ActivateSound())
+               Salt->Credits!=SaltShop::StartingCash || Salt->bUtilitySpent || Salt->bCarriedKit || ActivateSound())
                 return Fail(TEXT("fresh shop or premature action"));
+            Salt->Credits=6000;
             // Editor fixture: choose the role of this team in round one.
             // Both players and bots are repositioned normally at Live.
             if(ShopIndex==6 || ShopIndex==8){
@@ -210,7 +211,7 @@ void Tick(AArenaState& S,float Dt)
         if(Age<.22f) return;
         if(ArenaCatalog::Kit(P)!=1 || !CheckItem(Item.Second)) return Fail(TEXT("replacement form"));
         if(Salt){
-            if(Salt->Credits!=2) return Fail(TEXT("trade balance"));
+            if(Salt->Credits!=6000-SaltShop::DollarCost(1)) return Fail(TEXT("trade balance"));
             if(SoundRun && ShopIndex==1){Go(EStep::LiveSalt);break;}
             Press(EKeys::Three);Go(EStep::Upgrade);break;
         }
@@ -227,25 +228,25 @@ void Tick(AArenaState& S,float Dt)
     }
     case EStep::Upgrade:
         if(Age<.22f) return;
-        if(ArenaCatalog::Kit(P)!=2 || CastChecked<ASaltRunner>(P)->Credits || !CheckItem(TEXT("saltprism")))
+        if(ArenaCatalog::Kit(P)!=2 || CastChecked<ASaltRunner>(P)->Credits!=6000-SaltShop::DollarCost(2) || !CheckItem(TEXT("saltprism")))
             return Fail(TEXT("final trade"));
         if(SoundRun){Go(EStep::LiveSalt);break;}
         Press(EKeys::Escape);Go(EStep::Pause);break;
     case EStep::PrepOrder:
         if(!Salt || S.Flow.Phase!="Buy") return Fail(TEXT("pre-order phase"));
         if(!ShopIndex){
-            if(Salt->Kit!=1 || Salt->Credits!=2 || Salt->Armor || !CheckItem(TEXT("wave")))
+            if(Salt->Kit!=1 || Salt->Credits!=6000-SaltShop::DollarCost(1) || Salt->Armor || !CheckItem(TEXT("wave")))
                 return Fail(TEXT("pre-order Wave"));
         }else{
             const TCHAR* Reason=ShopIndex==6?TEXT("Attackers only"):TEXT("Defenders only");
-            if(Salt->Kit || Salt->Credits!=4 || Salt->Armor || Salt->ShopNotice!=Reason || !CheckItem(TEXT("spark"),false))
+            if(Salt->Kit || Salt->Credits!=6000 || Salt->Armor || Salt->ShopNotice!=Reason || !CheckItem(TEXT("spark"),false))
                 return Fail(TEXT("opposing role restriction"));
-            UE_LOG(LogTemp,Display,TEXT("INVENTORY denied key=%d reason=%s credits=4 kit=0"),ShopIndex==6?0:8,Reason);
+            UE_LOG(LogTemp,Display,TEXT("INVENTORY denied key=%d reason=%s credits=6000 kit=0"),ShopIndex==6?0:8,Reason);
         }
         Press(Orders[ShopIndex].Key);Go(EStep::CheckOrder);break;
     case EStep::CheckOrder:{
         const auto& Order=Orders[ShopIndex];
-        if(!Salt || S.Flow.Phase!="Buy" || Salt->Kit!=ShopIndex || Salt->Credits!=4-Order.Cost ||
+        if(!Salt || S.Flow.Phase!="Buy" || Salt->Kit!=ShopIndex || Salt->Credits!=6000-SaltShop::DollarCost(ShopIndex) ||
            Salt->Armor || !Salt->ShopNotice.IsEmpty() || !CheckItem(Order.Action)) return Fail(TEXT("purchase or model"));
         UE_LOG(LogTemp,Display,TEXT("INVENTORY buy key=%s kit=%d action=%s credits=%d hands=1 view=1"),
             *Order.Key.GetFName().ToString(),ShopIndex,Order.Action,Salt->Credits);
@@ -253,7 +254,7 @@ void Tick(AArenaState& S,float Dt)
         else Go(EStep::LiveSalt);
         break;}
     case EStep::CheckArmor:
-        if(!Salt || S.Flow.Phase!="Buy" || Salt->Kit!=1 || Salt->Credits!=0 || Salt->Armor!=25 ||
+        if(!Salt || S.Flow.Phase!="Buy" || Salt->Kit!=1 || Salt->Armor!=SaltShop::ArmorCapacity ||
            !CheckItem(TEXT("wave"),false)) return Fail(TEXT("armor card displaced Wave"));
         UE_LOG(LogTemp,Display,TEXT("INVENTORY armor key=4 kit=1 credits=0 armor=25"));
         Go(EStep::LiveSalt);break;
@@ -307,16 +308,22 @@ void Tick(AArenaState& S,float Dt)
                FVector::Dist2D(Home,P->GetActorLocation())<100.) return Fail(TEXT("Veil fixture"));
         }
         PriorAction=P->LastAccepted;
+        HipFov=P->Eyes->FieldOfView;
+        if(HipFov<80 || HipFov>125 || P->WeaponFocus.Sights()!=0) return Fail(TEXT("initial hip lens"));
         Press(EKeys::RightMouseButton);Go(EStep::Raised);break;}
-    case EStep::Raised:
+    case EStep::Raised:{
         if(Age<.23f) return;
+        // Knot raises the blade without zoom. The two optics use fixed
+        // magnification and the remaining firearms scale the player's FOV.
+        const float RaisedFov=ShopIndex==7?HipFov:ShopIndex==2?24.f:ShopIndex==4?42.f:
+            FMath::Clamp(.74f*HipFov,52.f,76.f);
         if(!Salt || P->LastAccepted!=PriorAction || Salt->bUtilitySpent || P->WeaponFocus.Sights()<.999f ||
-           P->Eyes->FieldOfView>=80) return Fail(TEXT("raising sights fired or failed"));
-        Press(EKeys::RightMouseButton);Go(EStep::Lowered);break;
+           !FMath::IsNearlyEqual(P->Eyes->FieldOfView,RaisedFov,.01f)) return Fail(TEXT("raising sights fired or failed"));
+        Press(EKeys::RightMouseButton);Go(EStep::Lowered);break;}
     case EStep::Lowered:
         if(Age<.23f) return;
         if(!Salt || P->LastAccepted!=PriorAction || Salt->bUtilitySpent || P->WeaponFocus.Sights()!=0 ||
-           P->Eyes->FieldOfView<80) return Fail(TEXT("lowering sights fired or failed"));
+           !FMath::IsNearlyEqual(P->Eyes->FieldOfView,HipFov,.01f)) return Fail(TEXT("lowering sights fired or failed"));
         Press(ArenaAim::HasUtility(P)?EKeys::V:EKeys::LeftMouseButton);
         Go(EStep::ConfirmAlternate);break;
     case EStep::ConfirmAlternate:

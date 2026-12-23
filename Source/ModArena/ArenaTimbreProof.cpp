@@ -104,38 +104,40 @@ bool FArenaActionAudioTest::RunTest(const FString& Parameters)
         TestTrue(FString::Printf(TEXT("Salt slot %d plays %s"),I,SaltActions[I]),
             Salt[I].Action && FString(Salt[I].Action).Equals(SaltActions[I],ESearchCase::CaseSensitive));
     }
+    auto CheckRow=[&](const FString& PackLabel,const ArenaCatalog::FRow& Row){
+        if(!Row.Action || !*Row.Action){ AddError(PackLabel+TEXT(" has no action ID")); return; }
+        const FString Action=Row.Action;
+        Actions.Add(Action);
+        for(bool Alternate:{false,true}){
+            const FString Label=FString::Printf(TEXT("%s/%s.%s"),*PackLabel,*Action,Alternate?TEXT("alternate"):TEXT("primary"));
+            const auto Samples=ArenaTimbre::Samples(Action,Alternate);
+            if(!TestTrue(FString::Printf(TEXT("%s duration 75-500 ms (%d samples)"),*Label,Samples.Num()),
+                Samples.Num()>=75*PerMS && Samples.Num()<=500*PerMS)) continue;
+            auto& Clip=Clips.AddDefaulted_GetRef();
+            Clip.Action=Action;
+            Clip.Label=Label;
+            Clip.Alternate=Alternate;
+            Clip.Capture(Samples);
+            TestTrue(FString::Printf(TEXT("%s peak with headroom (%d)"),*Label,Clip.Peak),Clip.Peak>=3277 && Clip.Peak<=32112);
+            TestTrue(FString::Printf(TEXT("%s usable RMS (%.5f)"),*Label,Clip.RMS),Clip.RMS>=.012 && Clip.RMS<=.55);
+            TestTrue(Label+TEXT(" silent endpoints"),Clip.PCM[0]==0 && Clip.PCM.Last()==0);
+            TestTrue(FString::Printf(TEXT("%s silence below -54 dBFS (%.2f ms)"),*Label,double(Clip.LongestQuiet)/PerMS),
+                Clip.LongestQuiet<=60*PerMS);
+            const auto Hash=FBlake3::HashBuffer(Samples.GetData(),Samples.Num()*sizeof(int16));
+            TestFalse(Label+TEXT(" PCM duplicates an earlier clip"),Hashes.Contains(Hash));
+            Hashes.Add(Hash);
+        }
+    };
     const TCHAR* Packs[]={TEXT("arena"),TEXT("beam"),TEXT("freeze"),TEXT("instafreeze"),TEXT("salt"),TEXT("surge"),TEXT("relay"),TEXT("circuit")};
     for(const TCHAR* Pack:Packs){
         const auto Rows=ArenaCatalog::Rows(Pack);
         TestTrue(FString(Pack)+TEXT(" has a catalog"),!Rows.IsEmpty());
-        for(const auto& Row:Rows){
-            if(!Row.Action || !*Row.Action){ AddError(FString(Pack)+TEXT(" has no action ID")); continue; }
-            const FString Action=Row.Action;
-            Actions.Add(Action);
-            for(bool Alternate:{false,true}){
-                const FString Label=FString::Printf(TEXT("%s/%s.%s"),Pack,*Action,Alternate?TEXT("alternate"):TEXT("primary"));
-                const auto Samples=ArenaTimbre::Samples(Action,Alternate);
-                if(!TestTrue(FString::Printf(TEXT("%s duration 75-500 ms (%d samples)"),*Label,Samples.Num()),
-                    Samples.Num()>=75*PerMS && Samples.Num()<=500*PerMS)) continue;
-                auto& Clip=Clips.AddDefaulted_GetRef();
-                Clip.Action=Action;
-                Clip.Label=Label;
-                Clip.Alternate=Alternate;
-                Clip.Capture(Samples);
-                TestTrue(FString::Printf(TEXT("%s peak with headroom (%d)"),*Label,Clip.Peak),Clip.Peak>=3277 && Clip.Peak<=32112);
-                TestTrue(FString::Printf(TEXT("%s usable RMS (%.5f)"),*Label,Clip.RMS),Clip.RMS>=.012 && Clip.RMS<=.55);
-                TestTrue(Label+TEXT(" silent endpoints"),Clip.PCM[0]==0 && Clip.PCM.Last()==0);
-                TestTrue(FString::Printf(TEXT("%s silence below -54 dBFS (%.2f ms)"),*Label,double(Clip.LongestQuiet)/PerMS),
-                    Clip.LongestQuiet<=60*PerMS);
-                const auto Hash=FBlake3::HashBuffer(Samples.GetData(),Samples.Num()*sizeof(int16));
-                TestFalse(Label+TEXT(" PCM duplicates an earlier clip"),Hashes.Contains(Hash));
-                Hashes.Add(Hash);
-            }
-        }
+        for(const auto& Row:Rows) CheckRow(Pack,Row);
     }
-    TestEqual(TEXT("Distinct action IDs"),Actions.Num(),37);
-    TestEqual(TEXT("All primary and alternate clips"),Clips.Num(),74);
-    TestEqual(TEXT("Distinct PCM hashes"),Hashes.Num(),74);
+    for(const auto& Row:ArenaCatalog::RelaySidearms()) CheckRow(TEXT("relay_sidearm"),Row);
+    TestEqual(TEXT("Distinct action IDs"),Actions.Num(),45);
+    TestEqual(TEXT("All primary and alternate clips"),Clips.Num(),90);
+    TestEqual(TEXT("Distinct PCM hashes"),Hashes.Num(),90);
     for(bool Alternate:{false,true}){
         for(const TCHAR* Invalid:{TEXT(""),TEXT("unregistered"),TEXT("PULSE"),TEXT("pulse ")}){
             TestTrue(FString::Printf(TEXT("Reject '%s' alternate=%d"),Invalid,int32(Alternate)),

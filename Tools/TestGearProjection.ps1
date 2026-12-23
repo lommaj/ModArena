@@ -29,18 +29,21 @@ try{
     $exitCode=$proc.ExitCode
 }finally{ $proc.Dispose() }
 $text=Get-Content -Raw -LiteralPath $log
-Select-String -LiteralPath $log -Pattern 'GEAR_PROJECTION |LogAutomationController: Error:' | ForEach-Object { $_.Line }
+Select-String -LiteralPath $log -Pattern 'SCOPE_PROJECTION |VIEW_FRAMING |GRIP_PROJECTION |GEAR_PROJECTION |LogAutomationController: Error:' | ForEach-Object { $_.Line }
 if($exitCode -or $text -match 'LogTemp: Error:|Fatal error|Ensure condition failed|COLLECTOR procedural fallback|Result=\{Fail' -or
     $text -notmatch 'Result=\{Success\}.*ModArena\.Gear\.Projection'){
     throw "Projection automation failed. See $log"
 }
 $poses=if($AllRates){48}else{12}
-$cases=$poses*37*3
+$cases=$poses*45*3
 $total=$cases*4
 foreach($size in '1440x1080','1920x1080','3440x1440','5120x1440'){
+    foreach($zoom in 24,42){
+        if($text -notmatch "SCOPE_PROJECTION viewport=$size fov=$zoom "){throw "Missing scope check at $size FOV $zoom"}
+    }
     if($text -notmatch "GEAR_PROJECTION viewport=$size .*coreFailures=0 shellFailures=0 cases=$cases\b"){
         throw "Missing complete projection sweep at $size"
     }
 }
-if($text -notmatch "GEAR_PROJECTION rows=37 forms=36 poses=$poses cases=$total\b"){throw 'Unexpected catalog or pose coverage'}
-Write-Output "Passed $total first-person geometry checks across 37 catalog entries."
+if($text -notmatch "GEAR_PROJECTION rows=45 forms=44 poses=$poses cases=$total\b"){throw 'Unexpected catalog or pose coverage'}
+Write-Output "Passed $total first-person geometry checks across 45 catalog entries."

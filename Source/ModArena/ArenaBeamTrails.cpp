@@ -140,9 +140,10 @@ void FArenaBeamTrails::Fire(AArenaState* State,FVector From,FVector End,FVector 
         Mesh->RegisterComponent();
         E.Mesh=Mesh;
     }
-    const bool Frost=Style==EStyle::Glacier;
-    if(!E.Paint[0].IsValid() || Frost!=(E.Style==EStyle::Glacier)){
-        auto* Shell=Frost?LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/Effects/VFX/M_PlasmaShell.M_PlasmaShell")):nullptr;
+    const bool bRailShell=(Style==EStyle::Prism || Style==EStyle::Lance || Style==EStyle::Glacier);
+    const bool bPrevRail=(E.Style==EStyle::Prism || E.Style==EStyle::Lance || E.Style==EStyle::Glacier);
+    if(!E.Paint[0].IsValid() || bRailShell!=bPrevRail){
+        auto* Shell=bRailShell?LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/Effects/VFX/M_PlasmaShell.M_PlasmaShell")):nullptr;
         for(int32 I=0;I<3;++I){
             auto* Mat=UMaterialInstanceDynamic::Create(I && Shell?Shell:State->Alloy.Get(),E.Mesh.Get());
             Mat->SetScalarParameterValue(TEXT("Metal"),0);
@@ -185,12 +186,13 @@ void FArenaBeamTrails::Update(float Dt,bool Stop)
         const float T=E.Age/E.Life;
         ArenaBeam::Paths(E,T);
         const float Light=1.f-T*T;
-        E.Paint[0]->SetScalarParameterValue(TEXT("Glow"),12.f*Light);
-        E.Paint[1]->SetScalarParameterValue(TEXT("Glow"),6.f*Light);
-        E.Paint[2]->SetScalarParameterValue(TEXT("Glow"),4.f*Light);
-        if(E.Style==EStyle::Glacier){
-            E.Paint[1]->SetScalarParameterValue(TEXT("OpacityScale"),.88f*Light);
-            E.Paint[2]->SetScalarParameterValue(TEXT("OpacityScale"),.72f*Light);
+        const bool bRail=E.IsRail();
+        E.Paint[0]->SetScalarParameterValue(TEXT("Glow"),(bRail?16.f:12.f)*Light);
+        E.Paint[1]->SetScalarParameterValue(TEXT("Glow"),(bRail?8.f:6.f)*Light);
+        E.Paint[2]->SetScalarParameterValue(TEXT("Glow"),(bRail?5.5f:4.f)*Light);
+        if(bRail){
+            E.Paint[1]->SetScalarParameterValue(TEXT("OpacityScale"),(E.Style==EStyle::Glacier?.88f:.92f)*Light);
+            E.Paint[2]->SetScalarParameterValue(TEXT("OpacityScale"),(E.Style==EStyle::Glacier?.72f:.78f)*Light);
         }
         if(!E.Shown){
             E.Mesh->SetVisibility(true);

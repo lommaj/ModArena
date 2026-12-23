@@ -15,6 +15,8 @@
 #include "GoreLab.h"
 #include "Animation/AnimSequence.h"
 #include "Components/PointLightComponent.h"
+#include "Components/SpotLightComponent.h"
+#include "ArenaLighting.h"
 #include "Components/InstancedStaticMeshComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
@@ -150,7 +152,7 @@ void AArenaMode::BeginPlay()
         Match->Rules.Load(TEXT("Foundry"));
     }
     const FString Layout=UGameplayStatics::ParseOption(OptionsString,TEXT("Arena"));
-    if(Layout==TEXT("PumpHouse") || Layout==TEXT("Spillway") || Layout=="Sunlock" || Layout=="Cableworks" || Layout==TEXT("Orbital") || (Layout=="Saltworks" && GetClass()->GetName()=="SaltRunMode")) Match->Layout=Layout;
+    if(Layout==TEXT("PumpHouse") || Layout==TEXT("Spillway") || Layout=="Sunlock" || Layout=="Cableworks" || Layout==TEXT("Orbital") || Layout.StartsWith(TEXT("Custom_")) || (Layout=="Saltworks" && GetClass()->GetName()=="SaltRunMode")) Match->Layout=Layout;
     else if(!Layout.IsEmpty() && Layout!=TEXT("Foundry") && !(Layout=="Conduit" && Match->Rules.Title=="SURGE")){
         UE_LOG(LogTemp,Warning,TEXT("Unknown arena %s. Using Foundry."),*Layout);
         Match->Notice=TEXT("Unknown arena. Loading Foundry.");
@@ -241,7 +243,7 @@ void AArenaMode::BeginPlay()
     }
     if(Match->bFromLobby){
         if(auto* Instance=GetGameInstance<UArenaInstance>()) Instance->bDesktopLobby=true;
-        if(!Match->FreeRun && !Match->FreezeGame() && Match->Playlist!="SALTRUN"){
+        if(!Match->FreeRun && (!Match->FreezeGame() || Match->CaptureGame()) && Match->Playlist!="SALTRUN"){
             bool Invalid=false;
             const int32 Goal=ArenaLimits::Read(OptionsString,TEXT("Target"),0,30,Invalid);
             if(Goal>0) Match->Rules.Goal=Goal;
@@ -390,12 +392,12 @@ void AArenaState::BuildGeometry()
     if(Layout==TEXT("Orbital")){ BuildOrbital(); LogBatches(); return; }
     const FLinearColor Iron(.075f,.092f,.12f), Steel(.24f,.28f,.32f), Dark(.022f,.032f,.047f);
     const FLinearColor Cold(.12f,.76f,1), Hot(1,.155f,.027f), White(.84f,.94f,1);
-    auto Lamp=[&](FVector Pos,FLinearColor Color,float Power,float Radius,bool Shadow){
+    auto Lamp=[&](FVector Pos,FLinearColor Color,float Power,float Radius){
         auto* L=NewObject<UPointLightComponent>(this);
         L->SetMobility(EComponentMobility::Movable);
         L->SetWorldLocation(Pos); L->SetLightColor(Color); L->SetIntensity(Power);
         L->SetAttenuationRadius(Radius); L->SetSourceRadius(42);
-        L->SetCastShadows(Shadow); L->RegisterComponent();
+        L->SetCastShadows(false); L->RegisterComponent();
     };
     // Continuous collision under the individually beveled floor plates.
     Panel({0,0,-16},{3400,2600,32},Dark);
@@ -419,6 +421,12 @@ void AArenaState::BuildGeometry()
             Panel({x,s*1180.,430},{429,75,850},Iron);
             Panel({x,s*1130.,460},{373,36,260},Dark);
             BatchStatic({x,s*1108.,585},{354,8,13},White,6);
+            // Recessed sidewall louvers and protective trim share existing
+            // instance batches and leave the playable collision untouched.
+            for(int Slat=0;Slat<5;++Slat)
+                BatchStatic({x,s*1102.,369.+Slat*42.},{345,18,9},Iron,0,FRotator(0,0,s*18.));
+            for(double Edge:{-1.,1.})
+                BatchStatic({x+Edge*175.,s*1100.,460},{9,23,244},Steel);
             Panel({x+210,s*1110.,410},{56,150,820},Steel);
             BatchStatic({x+210,s*1029.,380},{16,14,510},Accent,4);
             BatchStatic({x,s*780.,830},{65,950,75},Iron,0,FRotator(0,0,s*13.));
@@ -439,14 +447,35 @@ void AArenaState::BuildGeometry()
         for(double Edge:{-1.,1.}) BatchStatic({0,s*635.+Edge*104.,4.5},{228,5,2.5},FLinearColor(.10f,.92f,1.f),5.f);
         for(int j=-1;j<=1;j++) for(int dir:{-1,1})
             BatchStatic({dir*39.,s*(635.+j*51.),5},{85,11,4},Accent,7,FRotator(0,-s*dir*22.,0));
-        Lamp({0,s*635.,46},FLinearColor(.14f,.90f,1.f),2400.f,320.f,false);
+        Lamp({0,s*635.,46},FLinearColor(.14f,.90f,1.f),2400.f,320.f);
         for(int j=-2;j<=2;j++){
             BatchStatic({j*600.,s*370.,812},{553,98,50},Iron);
-            BatchStatic({j*600.,s*370.,784},{505,64,7},White,10);
-            Lamp({j*600.,s*370.,674},j==0?White:FLinearColor(.73f,.84f,1),28500,1150,j==0);
+            // Four downlights replace the two shadowed omnidirectional
+            // fixtures. Each aisle gets a key and a softer opposing fill.
+            const bool Key=FMath::Abs(j)==1;
+            const bool Warm=s*j>0;
+            const FLinearColor Hue=Key && Warm?FLinearColor(1.f,.91f,.79f):White;
+            for(double Edge:{-1.,1.})
+                BatchStatic({j*600.,s*370.+Edge*18.,784},{505,25,7},Hue,8);
+            if(!Key){
+                Lamp({j*600.,s*370.,674},FLinearColor(.73f,.84f,1),j?19500:20600,1150);
+                continue;
+            }
+            auto* Beam=NewObject<USpotLightComponent>(this);
+            Beam->SetMobility(EComponentMobility::Movable);
+            Beam->SetWorldLocationAndRotation({j*600.,s*370.,674},FVector(0,-s*.14,-1).Rotation());
+            Beam->SetLightColor(Hue);
+            Beam->SetIntensity(Warm?43500.f:32900.f);
+            Beam->SetSourceRadius(Warm?22.f:38.f);
+            Beam->SetAttenuationRadius(1280.f);
+            Beam->SetInnerConeAngle(34.f);
+            Beam->SetOuterConeAngle(61.f);
+            Beam->SetCastShadows(true);
+            ArenaLighting::GroundContacts(*Beam);
+            Beam->RegisterComponent();
         }
-        Lamp({s*1310.,0,340},Accent,12800,890,false);
-        Lamp({0,s*925.,392},Accent,9200,720,false);
+        Lamp({s*1310.,0,340},Accent,11400,890);
+        Lamp({0,s*925.,392},Accent,8200,720);
         for(int d:{-1,1}){
             BatchStatic({d*860.,s*338.,1},{1250,5,1},Accent,1.7f);
             Panel({d*1490.,s*480.,48},{62,495,95},Iron);

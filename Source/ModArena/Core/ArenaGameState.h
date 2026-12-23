@@ -14,6 +14,10 @@ class MODARENA_API AArenaState : public AGameStateBase
     GENERATED_BODY()
 public:
     UPROPERTY(ReplicatedUsing=OnRep_Flow,BlueprintReadOnly,Category="Lifecycle") FArenaFlowState Flow;
+    UPROPERTY(Replicated,BlueprintReadOnly,Category="Lifecycle") EArenaMatchPhase MatchPhase=EArenaMatchPhase::Lobby;
+    UPROPERTY(Replicated,BlueprintReadOnly,Category="Lifecycle") double MatchClockStart=0.;
+    UFUNCTION(BlueprintPure,Category="Lifecycle") EArenaMatchPhase ComputeMatchPhase() const;
+    void SyncMatchPhase();
     UPROPERTY(BlueprintAssignable,Category="Lifecycle") FArenaPhaseChanged PhaseChanged;
     UFUNCTION(BlueprintPure,Category="Lifecycle") int32 PhaseSecondsLeft() const;
     UFUNCTION() void OnRep_Flow();
@@ -68,6 +72,13 @@ public:
     TArray<int32> Lives;
     // Local presentation only. Neither queue owns a live participant.
     TArray<TWeakObjectPtr<AImpactRig>> Remains,LooseCuts;
+    // A fall is interactive locally even before its owner respawns.
+    struct FLocalFall {
+        TWeakObjectPtr<AImpactRig> Rig;
+        TArray<TWeakObjectPtr<UStaticMeshComponent>> Flights;
+    };
+    TArray<FLocalFall> ActiveFalls;
+    void TraceRemains(const FVector& Start,const FVector& End,UStaticMeshComponent* Flight=nullptr,float Force=1.f);
     static constexpr float RemainsSeconds=30.f;
     static constexpr int32 RemainsLimit=8;
     static void RetireDebris(AImpactRig* Rig);
@@ -78,6 +89,11 @@ public:
     UFUNCTION(NetMulticast,Reliable) void MulticastChat(const FString& Sender,const FString& Message,int32 SenderTeam,bool bTeamOnly);
     TArray<FArenaChatLine> ChatLog;
     AArenaState();
+#if !UE_BUILD_SHIPPING
+    virtual void BeginPlay() override;
+    virtual void EndPlay(const EEndPlayReason::Type Reason) override;
+    TSharedPtr<struct FArenaReactionMetrics> ReactionMetrics;
+#endif
     virtual void BuildGeometry();
     bool BuildFortress();
     bool BuildCustomMap(const FString& MapId);

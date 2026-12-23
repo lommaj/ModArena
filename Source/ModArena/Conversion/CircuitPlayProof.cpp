@@ -9,7 +9,7 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCircuitPlayTest,"ModArena.Gear.CircuitPlay",
 bool FCircuitPlayTest::RunTest(const FString& Parameters)
 {
     using namespace CircuitPlay;
-    static_assert(CircuitPlay::Count==9 && Duet==0 && Crown==8);
+    static_assert(CircuitPlay::Count==12 && Duet==0 && Crown==8 && ImpactHammer==9 && Minigun==10 && Translocator==11);
     // Independent #292 expectations. Both modes share charges, including
     // a single Crown missile regardless of which trigger spends it.
     struct FExpected
@@ -25,16 +25,20 @@ bool FCircuitPlayTest::RunTest(const FString& Parameters)
         {24, 420, 560, 45, 55,  0,  0},
         {16, 620, 780, 16, 85,  0,  0},
         {16, 480, 820, 95, 65,  0,  0},
-        { 1,1600,1600,250,250,  0,  0}
+        { 1,1600,1600,250,250,  0,  0},
+        { 0, 480, 380,110, 35,  0,  0},
+        {60,  85,  55, 14, 14,  0,  0},
+        { 0, 420, 420,  1,250,  0,  0}
     };
     static_assert(UE_ARRAY_COUNT(Expected)==CircuitPlay::Count);
     const FVector Origin=FVector::ZeroVector,X=FVector::ForwardVector,Y=FVector::RightVector,Z=FVector::UpVector;
     for(uint8 Slot=0;Slot<CircuitPlay::Count;++Slot){
         const FString Label=FString::Printf(TEXT("Circuit slot %d "),int32(Slot)+1);
         const auto Main=Rule(Slot),Alt=Rule(Slot,true);
-        TestTrue(Label+TEXT("one primary left"),Slot==Duet?Main.Cost==0:Main.Cost==1);
+        const bool bStarter=(Slot==Duet || Slot==ImpactHammer || Slot==Translocator);
+        TestTrue(Label+TEXT("one primary left"),bStarter?Main.Cost==0:Main.Cost==1);
         TestTrue(Label+TEXT("one pool for both actions"),Main.MaxCharge==Alt.MaxCharge &&
-            (Slot==Duet?Alt.Cost==0 && Alt.MaxCharge==0:Alt.Cost>=1 && Alt.MaxCharge>=Alt.Cost));
+            (bStarter?Alt.Cost==0 && Alt.MaxCharge==0:Alt.Cost>=1 && Alt.MaxCharge>=Alt.Cost));
         const auto& Spec=Expected[Slot];
         TestEqual(Label+TEXT("pickup capacity"),int32(Main.MaxCharge),Spec.Capacity);
         for(bool Alternate:{false,true}){
@@ -52,7 +56,7 @@ bool FCircuitPlayTest::RunTest(const FString& Parameters)
             TestTrue(Case+TEXT("exact boundary works"),Spend(Slot,Alternate,Charge,100,Next));
             TestTrue(Case+TEXT("pay once"),Charge==R.MaxCharge-R.Cost && Next==100+R.DelayMS);
             TestFalse(Case+TEXT("switching action cannot bypass interval"),Spend(Slot,!Alternate,Charge,101,Next));
-            if(Slot!=Duet){
+            if(!bStarter){
                 Charge=R.Cost-1;
                 const int64 Ready=Next;
                 TestFalse(Case+TEXT("no overdraft"),Spend(Slot,Alternate,Charge,Ready,Next));
@@ -90,6 +94,9 @@ bool FCircuitPlayTest::RunTest(const FString& Parameters)
         !Rapid.Equals(Direction(Duet,true,X,0,44)) && Rapid.X>=FMath::Cos(FMath::DegreesToRadians(1.26)));
     TestTrue(TEXT("Needle remains precise at the same range on both triggers"),
         Rule(Needle).Range==8000 && Rule(Needle,true).Range==8000 && Direction(Needle,true,X,0,44)==X);
+    TestTrue(TEXT("Minigun cone spread"),Direction(Minigun,false,X,0,43)!=Direction(Minigun,false,X,0,44));
+    TestTrue(TEXT("Translocator settles beacon on contact"),
+        A.Start(Translocator,false,Origin,X) && A.Contact(Z,false) && A.Field && A.StepsLeft==3000);
 
     // 1. Ripper (Loop): Primary ricochets up to 5x off walls; Alt explodes on first wall hit!
     A.Start(Loop,false,Origin,X);

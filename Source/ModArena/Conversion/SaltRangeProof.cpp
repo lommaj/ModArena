@@ -109,6 +109,8 @@ public:
         if(!Bought){
             if(++Wait>360) return Fail(TEXT("buy timeout"));
             if(State->Warmup>0 || !State->Ready) return false;
+            if(!State->bFromLobby || State->bLobbyOpen)
+                return Fail(TEXT("missing first-person match context, launch Saltworks with ?Front=Match"));
             // Test discovery can finish after the first buy phase on fast GPUs.
             if(State->Flow.Phase=="Live" || State->Flow.Phase=="RoundEnd"){
                 if(!Mode->SignalPhase("RosterLost") || !Mode->SignalPhase("StartGame")) return Fail(TEXT("round reset"));
@@ -273,7 +275,7 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSaltRangeTest,"ModArena.QA.StrikeDrill",
 bool FSaltRangeTest::RunTest(const FString&)
 {
     if(!FParse::Param(FCommandLine::Get(),TEXT("StrikeDrill"))){
-        AddInfo(TEXT("Use -StrikeDrill in standalone Saltworks with a fixed 30 Hz step"));
+        AddInfo(TEXT("Use -StrikeDrill in standalone Saltworks with ?Front=Match and a fixed 30 Hz step"));
         return true;
     }
     for(const auto& C:GEngine->GetWorldContexts()){

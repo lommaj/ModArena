@@ -62,6 +62,7 @@ bool ARelayRunner::ConversionInput(APlayerController* PC,AArenaState* State)
         if(!Toggle || Cancel || bFrontFocus) return false;
         bRoleMenu=true;
         RoleHover=INDEX_NONE;
+        RoleSelected=RelayRole;
         SetFrontFocus(true);
         return true;
     }
@@ -83,7 +84,22 @@ bool ARelayRunner::ConversionInput(APlayerController* PC,AArenaState* State)
     }
 #endif
     RoleHover=Pointer?RelayMenu::Hit(Width,Height,X,Y):INDEX_NONE;
-    if(Press(EKeys::LeftMouseButton)){
+    if(RoleHover!=INDEX_NONE) RoleSelected=RoleHover;
+    const bool NavUp=Press(EKeys::Up) || Press(EKeys::W) || Press(EKeys::Gamepad_DPad_Up);
+    const bool NavDown=Press(EKeys::Down) || Press(EKeys::S) || Press(EKeys::Gamepad_DPad_Down);
+    const bool NavLeft=Press(EKeys::Left) || Press(EKeys::A) || Press(EKeys::Gamepad_DPad_Left);
+    const bool NavRight=Press(EKeys::Right) || Press(EKeys::D) || Press(EKeys::Gamepad_DPad_Right);
+    const bool bConfirm=Press(EKeys::Enter) || Press(EKeys::SpaceBar) || Press(EKeys::Gamepad_FaceButton_Bottom);
+    const int32 Total=RelayMenu::Close+1;
+    if(NavUp || NavLeft){
+        RoleSelected=(RoleSelected+Total-1)%Total;
+    }else if(NavDown || NavRight){
+        RoleSelected=(RoleSelected+1)%Total;
+    }
+    if(bConfirm){
+        if(RoleSelected==RelayMenu::Close) Close();
+        else RoleAction(RoleSelected);
+    }else if(Press(EKeys::LeftMouseButton)){
         if(RoleHover==RelayMenu::Close) Close();
         else RoleAction(RoleHover);
     }else if(Press(Bindings.Key(EKeys::E))) RoleAction(RelayMenu::Support);

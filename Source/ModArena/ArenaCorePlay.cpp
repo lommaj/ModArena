@@ -1,11 +1,15 @@
 #include "ArenaMode.h"
+#include "ArenaLagComp.h"
 #include "ArenaGear.h"
 #include "ArenaCatalog.h"
 #include "ArenaProjectileArt.h"
+#include "ArenaBlastContact.h"
 #include "Conversion/CircuitPlay.h"
 #include "Conversion/RelayMode.h"
 #include "GoreLab.h"
+#include "Components/CapsuleComponent.h"
 #include "Components/SkeletalMeshComponent.h"
+#include "Camera/CameraComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/World.h"
 #include "Engine/StaticMesh.h"
@@ -13,6 +17,15 @@
 namespace ArenaCorePlay
 {
 enum ESlot : uint8 { Pulse, Tide, Nova, Flux, Comet, Vortex, Arc, Prism, Eclipse };
+static EArenaFatalSource CircuitSource(uint8 Kind,bool Alternate,bool Shard=false)
+{
+    using namespace CircuitPlay;
+    if(Shard) return EArenaFatalSource::Ordinary;
+    if(Kind==Needle || (Kind==Loop && !Alternate)) return EArenaFatalSource::Precision;
+    if(Kind==Wisp || Kind==Crown || Kind==Translocator || (Alternate && (Kind==Loop || Kind==Bloom || Kind==Nexus)))
+        return EArenaFatalSource::Explosion;
+    return EArenaFatalSource::Ordinary;
+}
 constexpr double Step=1./120.;
 constexpr int MaxOrbs=64;
 constexpr int32 VortexDirectDamage(bool Heavy){return Heavy?135:115;}
@@ -22,7 +35,17 @@ constexpr int32 CometDirectDamage(bool Heavy){return Heavy?108:100;}
 constexpr int32 CometSplashDamage(bool){return 95;}
 constexpr double CometSplashRadius=260.;
 static_assert(Eclipse+1==ArenaCatalog::Size);
-static_assert(CircuitPlay::Count==ArenaCatalog::Size && CircuitPlay::Step==Step);
+static_assert(CircuitPlay::Count==ArenaCatalog::CircuitSize && CircuitPlay::Step==Step);
+
+// Test only the actual swept path, before bounce offsets, rendering or
+// retirement. A flight can cross a body and end within one rendered frame.
+static void TraceFlight(AArenaState& State,UStaticMeshComponent* Flight,
+    const FVector& Start,const FVector& End,const FHitResult& Hit,const CircuitPlay::FFlight* Path=nullptr)
+{
+    if(!State.ActiveFalls.IsEmpty() && Flight && !Hit.bStartPenetrating)
+        State.TraceRemains(Start,Hit.bBlockingHit?FVector(Hit.ImpactPoint):End,Flight,
+            Path && Path->Kind==CircuitPlay::Bloom?1.6f:1.35f);
+}
 
 // Circuit flights stay separate from the base catalog even when the slot
 // number is shared. Children inherit ownership and life, never a visual.
@@ -77,6 +100,15 @@ struct FMoving
     bool Heavy=false;
     bool Field=false;
     bool bRelay=false;
+
+    EArenaFatalSource FatalSource() const
+    {
+        // Shared slot numbers have different meanings across packs. Resolve
+        // from the stored flight, including custom weapons and role switches.
+        const bool Explodes=bRelay ? (Kind==Relay::Anchor || Kind==Relay::Warden || Kind==Relay::Pyro) :
+            CustomDamage>0 ? CustomSplash>0.f : (Kind==Comet || Kind==Vortex);
+        return Explodes?EArenaFatalSource::Explosion:EArenaFatalSource::Ordinary;
+    }
 
     // A high refresh rate or time dilation can leave a partial step
     // between shots of the same straight-line flight. Sample that fraction
@@ -171,13 +203,10 @@ void OwnerBlast(AArenaMode& Mode,AArenaRunner* Hero,const FMoving& Orb,double Ra
     // testing cover, then use the explosion's actual origin for wound direction.
     FCollisionQueryParams Query(SCENE_QUERY_STAT(ArenaOwnerBlast),false,Hero);
     if(Mode.GetWorld()->LineTraceTestByChannel(Orb.At,Center,ECC_Visibility,Query)) return;
-    FHitResult Hit;
-    Hit.TraceStart=Orb.At;
-    Hit.ImpactPoint=Center;
-    Hit.ImpactNormal=(Orb.At-Center).GetSafeNormal();
+    const FHitResult Hit=ArenaBlast::Contact(*Hero,Orb.At);
     // Half splash before armor, routed as environmental damage so team
     // immunity stays intact and a self-elimination never grants a frag.
-    Mode.HurtPlayer(Hero,FMath::Max(1,Splash/2),nullptr,&Hit,Orb.Heavy,true);
+    Mode.HurtPlayer(Hero,FMath::Max(1,Splash/2),nullptr,&Hit,Orb.Heavy,true,false,Orb.FatalSource());
     if(Hero->Health>0) Mode.BoostFromBlast(Hero,Orb.At);
 }
 
@@ -231,7 +260,64 @@ struct FArenaCoreSim
 {
     TArray<ArenaCorePlay::FMoving> Moving;
     TArray<ArenaCorePlay::FCircuitOrb> Circuit;
+    // Tracks unbounced point-blank Flak shard trauma per victim within 160 ms
+    // so multi-shard blasts tear limbs and gib while single ricochets stay ordinary.
+    TMap<TWeakObjectPtr<AActor>, TPair<double, int32>> RecentFlakHits;
     bool UpdatingCircuit=false;
+
+    static void EvaluateFlakTrauma(int32 Bounces,int32 ShardDmg,double Now,TPair<double,int32>& Entry,bool& OutTearLimb,EArenaFatalSource& OutFatal)
+    {
+        if(Bounces>0){
+            OutTearLimb=false;
+            OutFatal=EArenaFatalSource::Ordinary;
+            return;
+        }
+        if(Entry.Value<=0 || (Now-Entry.Key)>0.16){
+            Entry.Key=Now;
+            Entry.Value=ShardDmg;
+        }else{
+            Entry.Key=Now;
+            Entry.Value+=ShardDmg;
+        }
+        OutTearLimb=(Entry.Value>=48);
+        OutFatal=(Entry.Value>=64)?EArenaFatalSource::Explosion:EArenaFatalSource::Ordinary;
+    }
+
+    static bool FindSafeTranslocatorSpot(UWorld* World,ACharacter* Who,const FVector& BeaconAt,const FVector& SurfaceNormal,FVector& OutDest)
+    {
+        if(!World || !Who) return false;
+        const UCapsuleComponent* Cap=Who->GetCapsuleComponent();
+        const float Radius=Cap?Cap->GetScaledCapsuleRadius():34.f;
+        const float HalfH=Cap?Cap->GetScaledCapsuleHalfHeight():88.f;
+        const FVector N=SurfaceNormal.IsNearlyZero()?FVector::UpVector:SurfaceNormal.GetSafeNormal();
+        const FVector Candidates[]={
+            BeaconAt+N*(Radius+4.f)+FVector(0,0,FMath::Max(0.0,HalfH-N.Z*Radius)),
+            BeaconAt+FVector(0,0,HalfH+4.f),
+            BeaconAt+N*(Radius+16.f)+FVector(0,0,HalfH*0.5),
+            BeaconAt+N*(Radius+24.f)-FVector(0,0,HalfH+4.f)
+        };
+        const int32 CandidateCount=(N.Z<-0.5f)?4:(FMath::Abs(N.Z)<0.5f?3:2);
+        FCollisionObjectQueryParams StaticOnly;
+        StaticOnly.AddObjectTypesToQuery(ECC_WorldStatic);
+        StaticOnly.AddObjectTypesToQuery(ECC_WorldDynamic);
+        FCollisionQueryParams Query(SCENE_QUERY_STAT(TranslocatorFit),false,Who);
+        const FCollisionShape Fit=FCollisionShape::MakeCapsule(FMath::Max(4.f,Radius-1.f),FMath::Max(8.f,HalfH-1.f));
+        for(int32 CIdx=0;CIdx<CandidateCount;++CIdx){
+            const FVector& Cand=Candidates[CIdx];
+            if(!World->OverlapAnyTestByObjectType(Cand,FQuat::Identity,StaticOnly,Fit,Query)){
+                FVector Refined=Cand;
+                if(World->FindTeleportSpot(Who,Refined,Who->GetActorRotation()) &&
+                   FVector::DistSquared(Refined,BeaconAt)<=FMath::Square(160.f) &&
+                   !World->OverlapAnyTestByObjectType(Refined,FQuat::Identity,StaticOnly,Fit,Query)){
+                    OutDest=Refined;
+                    return true;
+                }
+                OutDest=Cand;
+                return true;
+            }
+        }
+        return false;
+    }
 
     bool RoomFor(uint8 Slot,bool Alternate) const
     {
@@ -322,6 +408,77 @@ bool AArenaMode::PlayCore(ACharacter* Who,uint8 Core,bool Heavy,FVector Start,FV
             UE_LOG(LogTemp,Display,TEXT("CIRCUIT cast slot=%d alt=%d lanes=%d steps=%d"),
                 int32(Core),int32(Heavy),int32(R.Count),int32(R.Steps));
 #endif
+        if(Core==CircuitPlay::ImpactHammer){
+            const FVector Center=Who->GetActorLocation();
+            bool First=true;
+            Around(*this,Who,Center,R.Range,R.Value,nullptr,
+                [&](FVector Dir,const FHitResult& Hit,int32 Value){
+                    ResolveCore(Who,Heavy,Center,Dir,Hit,Value,First,Core,false,false,true,EArenaFatalSource::Ordinary);
+                    First=false;
+                },&Aim);
+            if(!Heavy){
+                FHitResult Surface;
+                FCollisionQueryParams Q(SCENE_QUERY_STAT(ImpactHammerJump),false,Who);
+                if(Hero && GetWorld()->LineTraceSingleByChannel(Surface,Start,Start+Aim*160.,ECC_Visibility,Q))
+                    Hero->LaunchCharacter(-Aim*760.+FVector(0,0,260.),false,true);
+            }else if(CoreSim){
+                for(auto& Orb:CoreSim->Circuit){
+                    if(Orb.Owner.Get()==Who || Orb.Path.Field || Orb.Path.Kind==CircuitPlay::Translocator) continue;
+                    const FVector Delta=Orb.Path.At-Start;
+                    if(Delta.SizeSquared()<=260.*260. && FVector::DotProduct(Delta.GetSafeNormal(),Aim)>0.5){
+                        const double Speed=FMath::Max(800.,Orb.Path.Velocity.Size());
+                        Orb.Path.Velocity=Aim.GetSafeNormal()*Speed;
+                        Orb.Owner=Who;
+                        Orb.Gear=CircuitGear;
+                        Orb.Life=Life;
+                    }
+                }
+            }
+            if(First) ResolveCore(Who,Heavy,Start,Aim*(R.Range/4000.),FHitResult(),1,true,Core);
+            if(Hero) Hero->Feedback(Heavy?4:5);
+            return true;
+        }
+        if(Core==CircuitPlay::Translocator){
+            if(!Heavy){
+                if(!CoreSim) CoreSim=MakeShared<FArenaCoreSim>();
+                for(int32 I=CoreSim->Circuit.Num()-1;I>=0;--I){
+                    const auto& Existing=CoreSim->Circuit[I];
+                    if(Existing.Owner.Get()==Who && Existing.Path.Kind==CircuitPlay::Translocator){
+                        CoreSim->Circuit[I].Retire();
+                        CoreSim->Circuit.RemoveAtSwap(I);
+                    }
+                }
+            }else{
+                if(!CoreSim) return true;
+                int32 FoundIdx=INDEX_NONE;
+                for(int32 I=0;I<CoreSim->Circuit.Num();++I){
+                    const auto& Existing=CoreSim->Circuit[I];
+                    if(Existing.Owner.Get()==Who && Existing.Life==Life && Existing.Path.Kind==CircuitPlay::Translocator){
+                        FoundIdx=I;
+                        break;
+                    }
+                }
+                if(FoundIdx==INDEX_NONE) return true;
+                const FVector BeaconAt=CoreSim->Circuit[FoundIdx].Path.At;
+                const FVector Normal=CoreSim->Circuit[FoundIdx].Path.SurfaceNormal;
+                FVector Dest=BeaconAt;
+                if(!FArenaCoreSim::FindSafeTranslocatorSpot(GetWorld(),Who,BeaconAt,Normal,Dest)){
+                    if(Hero) Hero->Feedback(2);
+                    return true;
+                }
+                CoreSim->Circuit[FoundIdx].Retire();
+                CoreSim->Circuit.RemoveAtSwap(FoundIdx);
+                Who->SetActorLocation(Dest,false,nullptr,ETeleportType::TeleportPhysics);
+                if(auto* Pool=Match->FindComponentByClass<UArenaGearPool>())
+                    Pool->PresentPulse(Who,Start,Dest,FVector::UpVector,true,Core,true);
+                Around(*this,Who,Dest,95.,R.Value,nullptr,
+                    [&](FVector Dir,const FHitResult& Hit,int32 Value){
+                        ResolveCore(Who,true,Dest,Dir,Hit,Value,false,Core,true,false,true,EArenaFatalSource::Explosion);
+                    });
+                if(Hero) Hero->Feedback(5);
+                return true;
+            }
+        }
         if(R.Steps){
             if(!CoreSim) CoreSim=MakeShared<FArenaCoreSim>();
             for(int32 Lane=0;Lane<R.Count;++Lane){
@@ -340,7 +497,11 @@ bool AArenaMode::PlayCore(ACharacter* Who,uint8 Core,bool Heavy,FVector Start,FV
             const FVector Direction=CircuitPlay::Direction(Core,Heavy,Aim,Lane,FMath::RoundToInt(Match->Elapsed*1000.f));
             const FVector End=Start+Direction*R.Range;
             FHitResult Contact;
-            const bool Through=TraceArenaPulse(Start,End,Who,Contact);
+            bool Through=false;
+            {
+                FArenaLagComp::FScope RewindScope(LagComp.Get(),Match->GetServerWorldTimeSeconds(),Hero,Players);
+                Through=TraceArenaPulse(Start,End,Who,Contact);
+            }
             if(Core==CircuitPlay::Nexus && CoreSim){
                 const FVector Limit=Contact.bBlockingHit?FVector(Contact.ImpactPoint):End;
                 const int32 Index=CoreSim->NexusOnLine(Who,Life,Start,Limit);
@@ -349,7 +510,11 @@ bool AArenaMode::PlayCore(ACharacter* Who,uint8 Core,bool Heavy,FVector Start,FV
                     // The radius tolerance cannot reach around a corner. Only
                     // break a crossed pane on the route actually resolved.
                     FHitResult Block;
-                    const bool Crossed=TraceArenaPulse(Start,Center,Who,Block);
+                    bool Crossed=false;
+                    {
+                        FArenaLagComp::FScope RewindScope(LagComp.Get(),Match->GetServerWorldTimeSeconds(),Hero,Players);
+                        Crossed=TraceArenaPulse(Start,Center,Who,Block);
+                    }
                     if(!Block.bBlockingHit){
                         CoreSim->Circuit[Index].Retire();
                         CoreSim->Circuit.RemoveAtSwap(Index);
@@ -363,20 +528,26 @@ bool AArenaMode::PlayCore(ACharacter* Who,uint8 Core,bool Heavy,FVector Start,FV
                             Pool->PresentPulse(Who,Start,Center,-Direction,true,Core,true);
                         Around(*this,Who,Center,R.Radius,R.Area,nullptr,
                             [&](FVector Dir,const FHitResult& Hit,int32 Value){
-                                ResolveCore(Who,true,Center,Dir,Hit,Value,false,Core,true,false);
+                                ResolveCore(Who,true,Center,Dir,Hit,Value,false,Core,true,false,true,EArenaFatalSource::Explosion);
                             });
                         return true;
                     }
                 }
             }
             if(Through) BreakWindow();
-            ResolveCore(Who,Heavy,Start,Direction*(R.Range/4000.),Contact,R.Value,Lane==0,Core);
+            ResolveCore(Who,Heavy,Start,Direction*(R.Range/4000.),Contact,R.Value,Lane==0,Core,
+                false,true,true,CircuitSource(Core,Heavy));
         }
         return true;
     }
     auto CastLine=[&](const FVector& Direction,double Range,int32 Value,bool Announce=true,bool AllowHeadshot=true){
         FHitResult Contact;
-        if(TraceArenaPulse(Start,Start+Direction*Range,Who,Contact)) BreakWindow();
+        bool bWindowHit=false;
+        {
+            FArenaLagComp::FScope RewindScope(LagComp.Get(),Match->GetServerWorldTimeSeconds(),Hero,Players);
+            bWindowHit=TraceArenaPulse(Start,Start+Direction*Range,Who,Contact);
+        }
+        if(bWindowHit) BreakWindow();
         if(Hero && Heavy && Core==ArenaCorePlay::Pulse) BoostFromContact(Hero,Contact);
         const FVector DrawAim=Contact.bBlockingHit?Direction:Direction*(Range/4000.);
         ResolveCore(Who,Heavy,Start,DrawAim,Contact,Value,Announce,255,false,true,AllowHeadshot);
@@ -412,6 +583,7 @@ bool AArenaMode::PlayCore(ACharacter* Who,uint8 Core,bool Heavy,FVector Start,FV
                 return true;}
             case EArenaWeaponFireMode::Projectile:{
                 auto* Gear=Hero?Hero->FindComponentByClass<UArenaGear>():nullptr;
+                if((Hero && !Gear) || (!Hero && !Stats.IsValidIndex(Bot)) || (CoreSim && CoreSim->Moving.Num()>=MaxOrbs)) return true;
                 if(!CoreSim) CoreSim=MakeShared<FArenaCoreSim>();
                 FMoving& Orb=CoreSim->Moving.AddDefaulted_GetRef();
                 Orb.Owner=Who;
@@ -475,19 +647,32 @@ bool AArenaMode::PlayCore(ACharacter* Who,uint8 Core,bool Heavy,FVector Start,FV
         // Quake III Railgun: instant piercing beam across multiple targets with iconic helical spiral!
         TArray<FHitResult> RailHits;
         bool BrokeGlass=false;
-        TraceRailBeam(Start,Start+Aim*8000,Who,RailHits,BrokeGlass);
+        {
+            FArenaLagComp::FScope RewindScope(LagComp.Get(),Match->GetServerWorldTimeSeconds(),Hero,Players);
+            TraceRailBeam(Start,Start+Aim*8000,Who,RailHits,BrokeGlass);
+        }
         if(BrokeGlass) BreakWindow();
         // A piercing shot has one visual path, regardless of damage recipients.
         // Draw it before a lethal hit can end the match.
         if(auto* Pool=Match->FindComponentByClass<UArenaGearPool>()){
             const auto* Stop=RailHits.IsEmpty() || Cast<AArenaRunner>(RailHits.Last().GetActor()) ? nullptr : &RailHits.Last();
-            const FVector From=Hero?Start+Hero->GetControlRotation().RotateVector({45,17,-16}):Start;
-            Pool->PresentPulse(Who,From,Stop?FVector(Stop->ImpactPoint):Start+Aim*8000,
+            Pool->PresentPulse(Who,Start,Stop?FVector(Stop->ImpactPoint):Start+Aim*8000,
                 Stop?FVector(Stop->ImpactNormal):FVector::ZeroVector,Heavy,Core);
         }
         if(RailHits.IsEmpty()) ResolveCore(Who,Heavy,Start,Aim*2.,FHitResult(),Heavy?120:100,true,255,false,false);
-        for(int32 I=0;I<RailHits.Num() && Match->Winner<0;++I)
-            ResolveCore(Who,Heavy,Start,Aim,RailHits[I],Heavy?120:100,I==0,255,false,false,false);
+        bool bAnnouncedAction=false;
+        for(int32 I=0;I<RailHits.Num() && Match->Winner<0;++I){
+            bool bFriendly=false;
+            if(const auto* Target=Cast<AArenaRunner>(RailHits[I].GetActor())){
+                bFriendly=Match->TeamGame() && Hero && Hero->Scorecard() && Target->Scorecard() &&
+                    Hero->Scorecard()->Team==Target->Scorecard()->Team;
+            }
+            const bool bAnnounce=!bAnnouncedAction && !bFriendly;
+            if(bAnnounce) bAnnouncedAction=true;
+            ResolveCore(Who,Heavy,Start,Aim,RailHits[I],Heavy?120:100,bAnnounce,255,false,false,false,EArenaFatalSource::Rail);
+        }
+        if(!RailHits.IsEmpty() && !bAnnouncedAction)
+            ResolveCore(Who,Heavy,Start,Aim,FHitResult(),0,true,255,false,false);
         break;}
     case Comet:
     case Vortex:
@@ -528,11 +713,13 @@ bool AArenaMode::LaunchRelayProjectile(AArenaRunner* Who,uint8 RoleIndex,bool He
 {
     using namespace ArenaCorePlay;
     if(!HasAuthority() || !Match || Match->bLobbyOpen || Match->Winner>=0 || Match->Warmup>0 || !IsValid(Who)) return false;
-    // Roles 0 (Swift Nailgun), 1 (Bastion Demoman Pipebomb), 2 (Mender Super-Nail), 3 (Anchor Soldier Rocket)
-    if(RoleIndex>3) return false;
+    // Roles 0 (Swift Nailgun), 1 (Bastion Demoman Pipebomb), 2 (Mender Super-Nail), 3 (Anchor Soldier Rocket), 6 (Pyro Incendiary)
+    if(RoleIndex>3 && RoleIndex!=Relay::Pyro) return false;
     if(CoreSim && CoreSim->Moving.Num()>=MaxOrbs) return true;
-    if(auto* Pool=Match->FindComponentByClass<UArenaGearPool>(); Pool && Who->Scorecard())
-        Pool->PresentAction(Start,Who->Scorecard()->GetPlayerId(),RoleIndex,Heavy);
+    if(auto* Pool=Match->FindComponentByClass<UArenaGearPool>(); Pool && Who->Scorecard()){
+        const uint8 SoundSlot=(RoleIndex==Relay::Pyro)?uint8(Relay::Count+0):RoleIndex;
+        Pool->PresentAction(Start,Who->Scorecard()->GetPlayerId(),SoundSlot,Heavy);
+    }
     auto* Gear=Who->FindComponentByClass<UArenaGear>();
     if(!CoreSim) CoreSim=MakeShared<FArenaCoreSim>();
     FMoving& Orb=CoreSim->Moving.AddDefaulted_GetRef();
@@ -543,15 +730,15 @@ bool AArenaMode::LaunchRelayProjectile(AArenaRunner* Who,uint8 RoleIndex,bool He
     Orb.Kind=RoleIndex;
     Orb.Heavy=Heavy;
     Orb.bRelay=true;
-    const auto& Weapon=ArenaCatalog::Rows(TEXT("relay"))[RoleIndex];
+    const auto& Weapon=(RoleIndex==Relay::Pyro)?ArenaCatalog::RelaySidearms()[0]:ArenaCatalog::Rows(TEXT("relay"))[RoleIndex];
     Orb.CustomDamage=Heavy?Weapon.Secondary:Weapon.Primary;
     const FVector Right=Aim.Rotation().RotateVector(FVector::RightVector);
     const double BarrelSide=(RoleIndex==0 || RoleIndex==2)?((NextOrbId&1)?6.0:-6.0):0.0;
     Orb.At=Start+Aim*28.0+Right*BarrelSide;
-    if(RoleIndex==3){ // Soldier Rocket
-        Orb.Velocity=Aim*1750.;
+    if(RoleIndex==3 || RoleIndex==Relay::Pyro){ // Soldier / Pyro Incendiary Rocket
+        Orb.Velocity=Aim*(RoleIndex==Relay::Pyro?1550.:1750.);
         Orb.StepsLeft=360;
-        Orb.CustomSplash=280.f;
+        Orb.CustomSplash=RoleIndex==Relay::Pyro?260.f:280.f;
     }else if(RoleIndex==1){ // Demoman Pipebomb / Bouncing Grenade
         Orb.Velocity=Aim*1350.+FVector(0,0,250.);
         Orb.StepsLeft=300;
@@ -573,6 +760,82 @@ bool AArenaMode::LaunchRelayProjectile(AArenaRunner* Who,uint8 RoleIndex,bool He
     }
     Who->Feedback(Heavy?5:4);
     return true;
+}
+
+bool AArenaMode::PlayCircuitVolley(AArenaRunner* Who,uint8 Slot,bool bTight,uint8 Count,FVector Start,FVector Aim)
+{
+    using namespace ArenaCorePlay;
+    if(!HasAuthority() || !Match || Match->bLobbyOpen || Match->Winner>=0 || Match->Warmup>0 || !IsValid(Who)) return false;
+    if(!ArenaCatalog::IsCircuit(Match) || (Slot!=CircuitPlay::Wisp && Slot!=CircuitPlay::Vault) || !Players.Contains(Who) || Who->Health<=0 || Who->Frozen || !AllowContact(Who)) return false;
+    if(Start.ContainsNaN() || Aim.ContainsNaN() || Aim.IsNearlyZero()) return false;
+    auto* Gear=Who->FindComponentByClass<UArenaGear>();
+    if(!Gear || Gear->ConfirmedSlot()!=Slot) return false;
+    if(Slot==CircuitPlay::Vault){
+        const uint8 BioCount=FMath::Clamp<uint8>(Count,1,CircuitPlay::FTriggerState::MaxBioCharge);
+        const uint8 Cost=uint8(FMath::Clamp<int32>((BioCount+1)/2,1,3));
+        if(!CircuitCapacity(Slot,true) || !Gear->SpendCharges(Slot,Cost)) return false;
+        if(!CoreSim) CoreSim=MakeShared<FArenaCoreSim>();
+        if(auto* Pool=Match->FindComponentByClass<UArenaGearPool>(); Pool && Who->Scorecard())
+            Pool->PresentAction(Start,Who->Scorecard()->GetPlayerId(),Slot,true);
+        FCircuitOrb Orb;
+        if(!Orb.Path.Start(Slot,true,Start,Aim.GetSafeNormal(),0)) return false;
+        Orb.Path.ChargeCount=BioCount;
+        Orb.Owner=Who;
+        Orb.Gear=Gear;
+        Orb.Life=Gear->InventoryLife();
+        Orb.NetId=++NextOrbId;
+        CoreSim->Circuit.Add(MoveTemp(Orb));
+        Who->Feedback(BioCount>=4?5:4);
+        return true;
+    }
+    const uint8 SafeCount=FMath::Clamp<uint8>(Count,1,CircuitPlay::FTriggerState::MaxRocketLoad);
+    if(!CircuitCapacity(Slot,false) || !Gear->SpendCharges(Slot,SafeCount)) return false;
+    if(!CoreSim) CoreSim=MakeShared<FArenaCoreSim>();
+    if(auto* Pool=Match->FindComponentByClass<UArenaGearPool>(); Pool && Who->Scorecard())
+        Pool->PresentAction(Start,Who->Scorecard()->GetPlayerId(),Slot,bTight);
+    const FVector Forward=Aim.GetSafeNormal();
+    const FVector Side=Forward.Rotation().RotateVector(FVector::RightVector);
+    const FVector Up=FVector::CrossProduct(Side,Forward).GetSafeNormal();
+    const uint32 Life=Gear->InventoryLife();
+    for(int32 I=0;I<SafeCount;++I){
+        FVector Dir=Forward;
+        FVector SpawnAt=Start;
+        if(SafeCount>1){
+            if(bTight){
+                // Tight hexagonal cluster spiral!
+                const double Ang=UE_TWO_PI*I/SafeCount;
+                const FVector Ring=Side*FMath::Cos(Ang)+Up*FMath::Sin(Ang);
+                SpawnAt+=Ring*9.0+Forward*(I*4.0);
+                Dir=(Forward+Ring*0.018).GetSafeNormal();
+            }else{
+                // Horizontal UT99 fan spread!
+                const double Offset=double(I)-0.5*double(SafeCount-1);
+                SpawnAt+=Side*(Offset*8.5);
+                Dir=(Forward+Side*(Offset*0.068)).GetSafeNormal();
+            }
+        }
+        FCircuitOrb Orb;
+        if(!Orb.Path.Start(Slot,false,SpawnAt,Dir,0)) continue;
+        Orb.Owner=Who;
+        Orb.Gear=Gear;
+        Orb.Life=Life;
+        Orb.NetId=++NextOrbId;
+        CoreSim->Circuit.Add(MoveTemp(Orb));
+    }
+    Who->Feedback(bTight?5:4);
+    return true;
+}
+
+void AArenaRunner::ServerCircuitVolley_Implementation(uint8 WeaponSlot,bool bTight,uint8 Count)
+{
+    auto* Mode=GetWorld()?GetWorld()->GetAuthGameMode<AArenaMode>():nullptr;
+    if(!Mode || !Mode->Match || Mode->Match->bLobbyOpen || Mode->Match->Winner>=0 || Mode->Match->Warmup>0) return;
+    if(Health<=0 || Frozen || !Eyes) return;
+    const float Now=GetWorld()->GetTimeSeconds();
+    if(Now-LastAccepted<0.32f) return;
+    if(Mode->PlayCircuitVolley(this,WeaponSlot,bTight,Count,Eyes->GetComponentLocation(),GetControlRotation().Vector())){
+        LastAccepted=Now;
+    }
 }
 
 void AArenaMode::TickCores(float Dt)
@@ -602,11 +865,15 @@ void AArenaMode::TickCores(float Dt)
             Done=!Stats.IsValidIndex(Bot) || Stats[Bot].HP<=0 || uint32(Stats[Bot].Life)!=Orb.OwnerLife ||
                 OwnerPlayer->GetActorLocation().Z<-500;
         }
-        const bool BaseProjectile=!Orb.bRelay && (Orb.Kind==Comet || Orb.Kind==Vortex || Orb.Kind==Eclipse);
+        // A workshop override can launch from a normally hitscan slot.
+        // Its terminal effect is never another bullet or a fan of splash rays.
+        const uint8 FlightStyle=(Orb.bRelay || Orb.Kind==Comet || Orb.Kind==Vortex || Orb.Kind==Eclipse)?
+            Orb.Kind:uint8(Orb.CustomSplash>0.f?Vortex:Eclipse);
         auto Spread=[&](double Radius,int32 MaxValue,const AActor* Direct){
             Around(*this,OwnerPlayer,Orb.At,Radius,MaxValue,Direct,
                 [&](FVector Dir,const FHitResult& Contact,int32 Value){
-                    ResolveCore(OwnerPlayer,Orb.Heavy,Orb.At,Dir,Contact,Value,false,Orb.Kind,true,!BaseProjectile);
+                    ResolveCore(OwnerPlayer,Orb.Heavy,Orb.At,Dir,Contact,Value,false,Orb.Kind,true,false,
+                        true,Orb.FatalSource());
                 });
         };
         for(int32 N=0;N<Steps && !Done && Match->Winner<0;++N){
@@ -619,6 +886,7 @@ void AArenaMode::TickCores(float Dt)
             const FVector To=Orb.Advance(Match->Rules.EffectiveGravity());
             FHitResult Contact;
             if(TraceArenaPulse(From,To,OwnerPlayer,Contact)) BreakWindow();
+            TraceFlight(*Match,Orb.Visual.Get(),From,To,Contact);
             Orb.At=Contact.bBlockingHit?FVector(Contact.ImpactPoint)+FVector(Contact.ImpactNormal)*2.:To;
             --Orb.StepsLeft;
             if(!Contact.bBlockingHit && Orb.StepsLeft>0) continue;
@@ -626,16 +894,14 @@ void AArenaMode::TickCores(float Dt)
             if(Contact.bBlockingHit && !Cast<AArenaRunner>(Other) && !Cast<AImpactRig>(Other) &&
                Orb.Bounce(Contact.ImpactNormal)){
                 if(auto* Pool=Match->FindComponentByClass<UArenaGearPool>())
-                    Pool->PresentPulse(OwnerPlayer,From,Orb.At,Contact.ImpactNormal,false,Orb.bRelay?255:Orb.Kind,BaseProjectile && Orb.Kind==Comet);
+                    Pool->PresentPulse(OwnerPlayer,From,Orb.At,Contact.ImpactNormal,false,FlightStyle,!Orb.bRelay && Orb.Kind==Comet);
                 continue;
             }
             // One detonation at the impact or fuse position, even if the
             // blast touches several players or the grenade expires mid-air.
-            if(BaseProjectile){
-                if(auto* Pool=Match->FindComponentByClass<UArenaGearPool>()){
-                    const FVector Normal=Contact.bBlockingHit?FVector(Contact.ImpactNormal):FVector::UpVector;
-                    Pool->PresentPulse(OwnerPlayer,From,Contact.bBlockingHit?FVector(Contact.ImpactPoint):Orb.At,Normal,Orb.Heavy,Orb.Kind);
-                }
+            if(auto* Pool=Match->FindComponentByClass<UArenaGearPool>()){
+                const FVector Normal=Contact.bBlockingHit?FVector(Contact.ImpactNormal):FVector::UpVector;
+                Pool->PresentPulse(OwnerPlayer,From,Contact.bBlockingHit?FVector(Contact.ImpactPoint):Orb.At,Normal,Orb.Heavy,FlightStyle);
             }
             if(Contact.bBlockingHit){
                 const bool bRocketJump=Hero && (Orb.bRelay?(Orb.Kind==Relay::Anchor || Orb.Kind==Relay::Warden):
@@ -651,8 +917,8 @@ void AArenaMode::TickCores(float Dt)
                 const bool RoleContact=Orb.bRelay && Orb.Heavy && Hero && Cast<AArenaRunner>(Other) &&
                     ArenaCatalog::Kit(Hero)==Orb.Kind;
                 ResolveCore(OwnerPlayer,Orb.Heavy,From,Orb.Velocity.GetSafeNormal(),Contact,
-                    RoleContact?0:DirectDamage,false,Orb.bRelay?255:Orb.Kind,bExplosive,!BaseProjectile,
-                    !BaseProjectile || Orb.CustomDamage>0);
+                    RoleContact?0:DirectDamage,false,Orb.bRelay?255:Orb.Kind,bExplosive,false,
+                    Orb.bRelay || Orb.CustomDamage>0,Orb.FatalSource());
             }
             const double Radius=Orb.CustomSplash>=0.f?double(Orb.CustomSplash):
                 Orb.Kind==Eclipse?110.:Orb.Kind==Comet?CometSplashRadius:VortexSplashRadius;
@@ -720,12 +986,17 @@ void AArenaMode::TickCores(float Dt)
                     Around(*this,Source,P.At,R.Radius,R.Area,Direct,
                         [&](FVector Dir,const FHitResult& Hit,int32 Value){
                             // Damage recipients do not spawn additional blasts.
-                            ResolveCore(Source,P.Alternate,P.At,Dir,Hit,Value,false,P.Kind,true,false);
+                            ResolveCore(Source,P.Alternate,P.At,Dir,Hit,Value,false,P.Kind,true,false,true,
+                                CircuitSource(P.Kind,P.Alternate,P.Shard));
                         });
                 };
                 if(P.Field){
-                    // UT99 Bio-Rifle sticky mine: detonates when an enemy enters 135 cm proximity OR fuse expires!
-                    if(P.Pulse()){
+                    // Translocator beacons simply wait on surface until RMB recall or expiry.
+                    if(P.Kind==CircuitPlay::Translocator){
+                        --P.StepsLeft;
+                        if(P.StepsLeft>0) continue;
+                    }else if(P.Pulse()){
+                        // UT99 Bio-Rifle sticky mine: detonates when an enemy enters 135 cm proximity OR fuse expires!
                         bool bTriggered=(P.StepsLeft<=0);
                         if(!bTriggered){
                             for(AArenaRunner* Cand:Players){
@@ -749,6 +1020,9 @@ void AArenaMode::TickCores(float Dt)
                     }
                     if(P.StepsLeft>0) continue;
                 }else{
+                    // A new shard may already be gone by the presentation pass.
+                    // Acquire its identity before the first step, including splits.
+                    if(!Match->ActiveFalls.IsEmpty() && !Orb.Visual.IsValid()) Orb.Present(*this,0.f);
                     const FVector From=P.At;
                     FVector Guide=FVector::ZeroVector;
                     if(P.Kind==CircuitPlay::Crown && P.Alternate){
@@ -762,6 +1036,7 @@ void AArenaMode::TickCores(float Dt)
                     const FVector To=P.Advance(Source->GetActorLocation(),Guide,Match->Rules.EffectiveGravity());
                     FHitResult Contact;
                     if(TraceArenaPulse(From,To,Source,Contact)) BreakWindow();
+                    TraceFlight(*Match,Orb.Visual.Get(),From,To,Contact,&P);
                     P.At=Contact.bBlockingHit?FVector(Contact.ImpactPoint)+FVector(Contact.ImpactNormal)*2.:To;
                     if(!Contact.bBlockingHit && P.StepsLeft>0) continue;
                     auto* Other=Contact.GetActor();
@@ -778,7 +1053,19 @@ void AArenaMode::TickCores(float Dt)
                         if(auto* Pool=Match->FindComponentByClass<UArenaGearPool>())
                             Pool->PresentPulse(Source,From,Contact.ImpactPoint,Contact.ImpactNormal,
                                 P.Alternate && !P.Shard,P.Kind,false,&Contact);
-                        ResolveCore(Source,P.Alternate,From,Dir,Contact,R.Value,false,P.Kind,R.Radius>0,false);
+                        bool bTearLimb=false;
+                        EArenaFatalSource DirectSource=CircuitSource(P.Kind,P.Alternate,P.Shard);
+                        if(P.Kind==CircuitPlay::Bloom && (!P.Alternate || P.Shard) &&
+                           (Cast<AArenaRunner>(Other) || Cast<AImpactRig>(Other))){
+                            const double Now=Match->GetServerWorldTimeSeconds();
+                            for(auto It=Sim.RecentFlakHits.CreateIterator();It;++It){
+                                if(!It.Key().IsValid() || (Now-It.Value().Key)>0.25) It.RemoveCurrent();
+                            }
+                            auto& Entry=Sim.RecentFlakHits.FindOrAdd(Other,{Now,0});
+                            FArenaCoreSim::EvaluateFlakTrauma(P.Bounces,R.Value,Now,Entry,bTearLimb,DirectSource);
+                        }
+                        ResolveCore(Source,P.Alternate,From,Dir,Contact,R.Value,false,P.Kind,R.Radius>0 || bTearLimb,false,true,
+                            DirectSource);
                     }else if(P.Kind==CircuitPlay::Crown || P.Kind==CircuitPlay::Wisp || P.Kind==CircuitPlay::Nexus){
                         if(auto* Pool=Match->FindComponentByClass<UArenaGearPool>())
                             Pool->PresentPulse(Source,From,P.At,FVector::UpVector,P.Alternate,P.Kind);
@@ -835,7 +1122,9 @@ void AArenaMode::SyncOrbsToState() const
     }
     if(CoreSim){
         for(const auto& Orb:CoreSim->Moving){
-            const float Grav=(!Orb.Field && ((Orb.bRelay && Orb.Kind==1) || (!Orb.bRelay && Orb.Kind==ArenaCorePlay::Comet)))?-860.f*GravityScale:0.f;
+            const float Grav=Orb.Field?0.f:
+                Orb.CustomGravity>=0.f?-Orb.CustomGravity*GravityScale:
+                (((Orb.bRelay && Orb.Kind==1) || (!Orb.bRelay && Orb.Kind==ArenaCorePlay::Comet))?-860.f*GravityScale:0.f);
             const uint8 Flags=uint8((Orb.Heavy?1:0)|(Orb.bRelay?4:0));
             Active.Add({Orb.NetId,Orb.PresentationAt(CoreSim->Carry),Orb.Field?FVector::ZeroVector:Orb.Velocity,Grav,Orb.Kind,Orb.Field,Flags});
         }
@@ -843,6 +1132,7 @@ void AArenaMode::SyncOrbsToState() const
             float Grav=0.f;
             if(!Orb.Path.Field){
                 if(Orb.Path.Kind==CircuitPlay::Vault) Grav=-980.f*GravityScale;
+                else if(Orb.Path.Kind==CircuitPlay::Translocator) Grav=-960.f*GravityScale;
                 else if(Orb.Path.Kind==CircuitPlay::Wisp && Orb.Path.Alternate) Grav=-920.f*GravityScale;
                 else if(Orb.Path.Kind==CircuitPlay::Bloom) Grav=(Orb.Path.Alternate && !Orb.Path.Shard?-920.f:-340.f)*GravityScale;
             }
@@ -913,6 +1203,99 @@ void AArenaMode::AppendCoreOrbs() const
 #include "ArenaTeamBots.h"
 #include "Components/BoxComponent.h"
 #include "GameFramework/CharacterMovementComponent.h"
+#include "PhysicsEngine/BodyInstance.h"
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FArenaFlightRemainsTest,"ModArena.Gear.FlightRemains",
+    EAutomationTestFlags::EditorContext|EAutomationTestFlags::ClientContext|EAutomationTestFlags::EngineFilter)
+
+bool FArenaFlightRemainsTest::RunTest(const FString&)
+{
+    UWorld* World=UWorld::CreateWorld(EWorldType::Game,false);
+    if(!World) return false;
+    ON_SCOPE_EXIT { World->DestroyWorld(false); };
+    World->InitializeActorsForPlay(FURL());
+    auto* State=World->SpawnActor<AArenaState>();
+    auto* Rig=World->SpawnActor<AImpactRig>();
+    if(!State || !Rig || Rig->Models.IsEmpty()) return false;
+    State->bLobbyOpen=false;
+    State->Winner=-1;
+    Rig->bRelay=false;
+    Rig->Origin=FVector(0,0,1200);
+    Rig->Rebuild();
+    Rig->Body->RefreshBoneTransforms();
+    Rig->FallIntact(FVector::ForwardVector,0,0,0);
+    Rig->FallStartedAt=World->GetTimeSeconds()-.2;
+    State->ActiveFalls.AddDefaulted_GetRef().Rig=Rig;
+    const auto* Root=Rig->Body->GetBodyInstance(TEXT("pelvis"));
+    if(!TestNotNull(TEXT("Simulated pelvis"),Root)) return false;
+    const FVector Center=Root->GetCOMPosition();
+    const FVector Start=Center-FVector(100,0,0),End=Center+FVector(100,0,0);
+    FHitResult Wall;
+    Wall.bBlockingHit=true;
+    Wall.ImpactPoint=Start+FVector(8,0,0);
+    CircuitPlay::FFlight Primary,Shell;
+    if(!Primary.Start(CircuitPlay::Bloom,false,Start,FVector::ForwardVector) ||
+       !Shell.Start(CircuitPlay::Bloom,true,Start,FVector::ForwardVector)) return false;
+    int32 Count=0;
+    for(const auto& Path:{Primary,Shell,Shell.Child(0)}){
+        auto* Shape=NewObject<UStaticMeshComponent>(State);
+        ArenaCorePlay::TraceFlight(*State,Shape,Start,End,Wall,&Path);
+        TestEqual(TEXT("Cover clips flak before the body"),Rig->RemainsHits,Count);
+        ArenaCorePlay::TraceFlight(*State,Shape,Start,End,FHitResult(),&Path);
+        ++Count;
+        TestEqual(TEXT("Primary, shell and split shard each register"),Rig->RemainsHits,Count);
+        ArenaCorePlay::TraceFlight(*State,Shape,End,Start,FHitResult(),&Path);
+        TestEqual(TEXT("A returning shard cannot repeat on the same body"),Rig->RemainsHits,Count);
+    }
+    return !HasAnyErrors();
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FArenaDeathSourceTest,"ModArena.Gear.DeathSource",
+    EAutomationTestFlags::EditorContext|EAutomationTestFlags::ClientContext|EAutomationTestFlags::EngineFilter)
+bool FArenaDeathSourceTest::RunTest(const FString&)
+{
+    using namespace ArenaCorePlay;
+    using E=EArenaFatalSource;
+    TestFalse(TEXT("Unclassified lethal damage stays intact"),ArenaShatters(E::Ordinary,0,false));
+    for(const E Cause:{E::Rail,E::Precision,E::Explosion}){
+        TestTrue(TEXT("Eligible lethal action"),ArenaShatters(Cause,0,false));
+        TestFalse(TEXT("Armor or health prevented the kill"),ArenaShatters(Cause,1,false));
+        TestFalse(TEXT("Freeze takes priority"),ArenaShatters(Cause,0,true));
+    }
+    FMoving Shot;
+    Shot.Heavy=true;
+    Shot.Kind=Eclipse;
+    TestTrue(TEXT("Heavy plasma is not explosive"),Shot.FatalSource()==E::Ordinary);
+    for(uint8 Slot:{Comet,Vortex}){
+        Shot.Kind=Slot;
+        TestTrue(TEXT("Stored explosive flight"),Shot.FatalSource()==E::Explosion);
+    }
+    Shot.CustomDamage=250;
+    Shot.CustomSplash=0;
+    TestTrue(TEXT("Non-explosive override of a rocket slot"),Shot.FatalSource()==E::Ordinary);
+    Shot.CustomSplash=180;
+    TestTrue(TEXT("Custom explosive projectile"),Shot.FatalSource()==E::Explosion);
+    Shot.bRelay=true;
+    for(uint8 Role:{Relay::Courier,Relay::Warden,Relay::Mender,Relay::Anchor}){
+        Shot.Kind=Role;
+        TestTrue(TEXT("Relay pipes and rockets, not nails"),
+            Shot.FatalSource()==(Role==Relay::Warden || Role==Relay::Anchor?E::Explosion:E::Ordinary));
+    }
+    using namespace CircuitPlay;
+    TestTrue(TEXT("Sniper and both rocket triggers"),CircuitSource(Needle,false)==E::Precision &&
+        CircuitSource(Needle,true)==E::Precision && CircuitSource(Wisp,false)==E::Explosion &&
+        CircuitSource(Wisp,true)==E::Explosion && CircuitSource(Crown,true)==E::Explosion);
+    TestTrue(TEXT("Loop sawblade headshot precision vs alt explosive"),
+        CircuitSource(Loop,false)==E::Precision && CircuitSource(Loop,true)==E::Explosion);
+    for(uint8 Slot:{Bloom,Nexus}){
+        TestTrue(TEXT("Only the detonation trigger"),CircuitSource(Slot,false)==E::Ordinary &&
+            CircuitSource(Slot,true)==E::Explosion);
+    }
+    TestTrue(TEXT("Bio, flak shards, machine pistol and plasma remain intact"),
+        CircuitSource(Vault,true)==E::Ordinary && CircuitSource(Bloom,true,true)==E::Ordinary &&
+        CircuitSource(Duet,true)==E::Ordinary && CircuitSource(Chorus,true)==E::Ordinary);
+    return !HasAnyErrors();
+}
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FArenaOwnerBlastTest,"ModArena.Gear.OwnerBlast",
     EAutomationTestFlags::EditorContext|EAutomationTestFlags::ClientContext|EAutomationTestFlags::EngineFilter)
@@ -976,7 +1359,11 @@ bool FArenaOwnerBlastTest::RunTest(const FString&)
     for(const TCHAR* Playlist:{TEXT("DM"),TEXT("TDM"),TEXT("CTF")}){
         State->Playlist=Playlist;
         State->Rules.Switches=0;
+        const auto Before=Hero->Wounds.Serial;
         TestEqual(TEXT("Vortex half splash before armor"),Detonate(Vortex),42);
+        TestTrue(TEXT("Floor blast reaches the legs once, with upward force"),
+            Hero->Wounds.Serial==Before+1 && Hero->Wounds.Energy==3 &&
+            (Hero->Wounds.Region==2 || Hero->Wounds.Region==3) && Hero->Wounds.Direction.Z>.99);
         TestTrue(TEXT("Disabled jump switch"),Move->PendingLaunchVelocity.IsZero());
         State->Rules.Switches=FArenaRules::RocketJump;
         TestEqual(TEXT("Comet fuse self-damage"),Detonate(Comet),34);
@@ -986,6 +1373,7 @@ bool FArenaOwnerBlastTest::RunTest(const FString&)
         TestEqual(TEXT("Eclipse stays exempt"),Detonate(Eclipse),0);
         TestTrue(TEXT("Eclipse does not boost"),Move->PendingLaunchVelocity.IsZero());
     }
+    const auto Prior=Hero->Wounds.Serial;
     Hero->Grace=1.f;
     TestEqual(TEXT("Spawn grace protects the shooter"),Detonate(Vortex),0);
     Hero->Grace=0.f;
@@ -994,6 +1382,7 @@ bool FArenaOwnerBlastTest::RunTest(const FString&)
     Hidden.At=Center-FVector(0,0,150);
     OwnerBlast(*Mode,Hero,Hidden,380.,105);
     TestEqual(TEXT("Solid cover blocks self-damage"),Hero->Health,100);
+    TestEqual(TEXT("Grace and cover block wound cues"),Hero->Wounds.Serial,Prior);
     TestTrue(TEXT("Solid cover blocks jumps"),Move->PendingLaunchVelocity.IsZero());
     Hidden.At=Center-FVector(0,0,95);
     Hidden.CustomDamage=75;
@@ -1001,6 +1390,7 @@ bool FArenaOwnerBlastTest::RunTest(const FString&)
     TestEqual(TEXT("Custom launcher retains its own policy"),Hero->Health,100);
     State->Playlist=TEXT("DM");
     TestEqual(TEXT("Self-elimination"),Detonate(Vortex,20),20);
+    TestTrue(TEXT("Lethal owner rocket carries explosion classification"),Hero->Wounds.bShatter);
     TestTrue(TEXT("No jump after a lethal hit"),Move->PendingLaunchVelocity.IsZero());
     TestTrue(TEXT("One death and no frag"),Card->Deaths==1 && Card->Frags==0);
     return true;
@@ -1158,6 +1548,53 @@ bool FArenaCorePlayTest::RunTest(const FString& Parameters)
         for(int32 N=0;N<120;++N) SimBall.At=SimBall.Advance(2.05f);
         TestTrue(TEXT("Comet parabolic prediction tracks 120 Hz sim"),
             FVector::Dist(Grenade.PredictAt(21.0),SimBall.At)<4.0);
+    }
+    // Verify point-blank unbounced Flak multi-shard gibbing vs ordinary ricochet falls.
+    {
+        TPair<double,int32> Entry{10.0,0};
+        bool bTear=false;
+        EArenaFatalSource Src=EArenaFatalSource::Ordinary;
+        // Single unbounced shard stays ordinary.
+        FArenaCoreSim::EvaluateFlakTrauma(0,16,10.00,Entry,bTear,Src);
+        TestTrue(TEXT("Single Flak shard stays ordinary"),!bTear && Src==EArenaFatalSource::Ordinary);
+        // 3rd shard (48 dmg) tears limbs; 4th shard (64 dmg) shatters/gibs!
+        FArenaCoreSim::EvaluateFlakTrauma(0,16,10.02,Entry,bTear,Src);
+        FArenaCoreSim::EvaluateFlakTrauma(0,16,10.03,Entry,bTear,Src);
+        TestTrue(TEXT("3 unbounced Flak shards trigger limb tear"),bTear && Src==EArenaFatalSource::Ordinary);
+        FArenaCoreSim::EvaluateFlakTrauma(0,16,10.04,Entry,bTear,Src);
+        TestTrue(TEXT("4 unbounced Flak shards trigger explosive gib"),bTear && Src==EArenaFatalSource::Explosion);
+        // Bounced ricochet shards NEVER escalate or gib.
+        FArenaCoreSim::EvaluateFlakTrauma(1,16,10.05,Entry,bTear,Src);
+        TestTrue(TEXT("Ricochet Flak shard stays ordinary"),!bTear && Src==EArenaFatalSource::Ordinary);
+        // Stale window resets trauma counter.
+        FArenaCoreSim::EvaluateFlakTrauma(0,16,10.50,Entry,bTear,Src);
+        TestTrue(TEXT("Stale Flak burst resets cleanly"),!bTear && Src==EArenaFatalSource::Ordinary && Entry.Value==16);
+    }
+    // Verify Translocator capsule safety on open floor, beside wall, and under low ceiling.
+    {
+        auto* W=UWorld::CreateWorld(EWorldType::Game,false);
+        if(TestNotNull(TEXT("Translocator safety world"),W)){
+            ON_SCOPE_EXIT { W->DestroyWorld(false); };
+            W->InitializeActorsForPlay(FURL());
+            auto* TestPawn=W->SpawnActor<AArenaRunner>(FVector(0,0,500),FRotator::ZeroRotator);
+            auto* State=W->SpawnActor<AArenaState>();
+            if(TestNotNull(TEXT("Translocator test pawn"),TestPawn) && TestNotNull(TEXT("Translocator state"),State)){
+                FVector Dest=FVector::ZeroVector;
+                // Floor at Z=0 -> open space above should succeed.
+                State->Panel(FVector(0,0,-10),FVector(600,600,20),FLinearColor::Gray,0,true);
+                TestTrue(TEXT("Open floor Translocator spot valid"),
+                    FArenaCoreSim::FindSafeTranslocatorSpot(W,TestPawn,FVector(0,0,2),FVector::UpVector,Dest) && Dest.Z>=85.f);
+                // Wall at X=10 with normal -X -> pushes player outward to negative X.
+                State->Panel(FVector(1000,0,90),FVector(20,400,400),FLinearColor::Gray,0,true);
+                TestTrue(TEXT("Wall-mounted Translocator pushes outward"),
+                    FArenaCoreSim::FindSafeTranslocatorSpot(W,TestPawn,FVector(988,0,90),FVector(-1,0,0),Dest) && Dest.X<=960.f);
+                // Tight pocket under a 110 cm low ceiling -> capsule (176 cm tall) cannot fit, must reject!
+                State->Panel(FVector(-1000,0,-10),FVector(400,400,20),FLinearColor::Gray,0,true);
+                State->Panel(FVector(-1000,0,110),FVector(400,400,20),FLinearColor::Gray,0,true);
+                TestFalse(TEXT("Low-ceiling pocket rejects unsafe Translocator teleport"),
+                    FArenaCoreSim::FindSafeTranslocatorSpot(W,TestPawn,FVector(-1000,0,2),FVector::UpVector,Dest));
+            }
+        }
     }
     return true;
 }

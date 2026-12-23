@@ -43,6 +43,7 @@ void AArenaMode::ReadHostedSettings()
     if(GetClass()->GetName()=="CircuitMode") G->LobbyMode=9;
     G->LobbyBits=Match->Rules.Switches;
     G->LobbyRules=Match->Rules.Title=="ORBIT"?1:0;
+    G->bRelayCrew=UGameplayStatics::ParseOption(OptionsString,TEXT("RelayCrew"))==TEXT("1");
     const FString Profile=UGameplayStatics::ParseOption(OptionsString,TEXT("Profile"));
     G->LobbyProfile=Profile.StartsWith(TEXT("Community_"))?Profile.Mid(10):FString();
     bool Invalid=false;
@@ -56,6 +57,7 @@ void AArenaMode::ReadHostedSettings()
     // A Salt series target is separate from the ordinary score limit.
     if(G->LobbyMode==6){
         G->bSaltSeries=UGameplayStatics::ParseOption(OptionsString,TEXT("Target"))==TEXT("3");
+        G->bSaltDefusal=UGameplayStatics::ParseOption(OptionsString,TEXT("Defusal"))==TEXT("1");
         return;
     }
     G->LobbyGoal=0; G->LobbyTime=2;
@@ -72,6 +74,7 @@ void AArenaRunner::RememberLobbySettings()
         G->LobbyMap=ChoiceMap; G->LobbyRules=ChoiceRules; G->LobbyMode=ChoiceMode;
         G->bRelayCrew=bRelayCrew;
         G->bSaltSeries=bSaltSeries;
+        G->bSaltDefusal=bSaltDefusal;
         G->LobbyBits=ChoiceBits; G->LobbyGoal=GoalChoice; G->LobbyTime=TimeChoice;
     }
 }
@@ -84,6 +87,7 @@ void AArenaRunner::RestoreLobbySettings()
         ChoiceCommunity=G->LobbyProfile;
         bRelayCrew=G->bRelayCrew;
         bSaltSeries=G->bSaltSeries;
+        bSaltDefusal=G->bSaltDefusal;
         ChoiceBits=G->LobbyBits; GoalChoice=G->LobbyGoal; TimeChoice=G->LobbyTime;
         if(GetNetMode()==NM_ListenServer)
             if(const auto* S=GetWorld()->GetGameState<AArenaState>()) ChoiceBots=S->BotSlots;
@@ -120,7 +124,8 @@ FString AArenaRunner::LobbyOptions(bool Host,bool Free) const
         Ice?0:Minutes[FMath::Clamp(TimeChoice,0,5)]*60,Host?TEXT("Room?listen"):TEXT("Match"))+
         (Host?FString::Printf(TEXT("?BotSlots=%d"),FMath::Clamp(ChoiceBots,0,4)):
             Mode==0 && !Free && G?FString::Printf(TEXT("?BotSlots=%d"),FMath::Clamp(G->SoloRivals,0,ArenaTeams::MaxBots)):
-            Mode==8 && !Free && bRelayCrew?FString(TEXT("?RelayCrew=1")):FString());
+            Mode==8 && !Free && bRelayCrew?FString(TEXT("?RelayCrew=1")):FString())+
+        (Mode==6 && !Free && bSaltDefusal?FString(TEXT("?Defusal=1")):FString());
 }
 
 void AArenaRunner::LaunchMatch(bool Host,bool Free)
@@ -336,9 +341,8 @@ void AArenaMode::CheckHostedCountdown()
 
 void AArenaMode::BeginLobbyGame()
 {
-    // The initial ready vote is settled. Later Freeze countdowns reset
-    // the active roster between points without reopening the room.
-    if(Match->FreezeGame()) HostedCountdownCount=0;
+    // The initial ready vote is settled. Clear the countdown guard once live.
+    HostedCountdownCount=0;
     if(Lifecycle.IsEmpty()) Match->Announce("Live");
     if(!Lifecycle.IsEmpty() && Match->Flow.Serial==0){
         StartLifecycle();

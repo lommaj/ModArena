@@ -126,6 +126,14 @@ void AArenaMode::AddRunner(APlayerController* PC)
 {
     if(!PC || Cast<AArenaRunner>(PC->GetPawn())) return;
 #if WITH_EDITOR
+    if(Players.Num()==2 && FParse::Param(FCommandLine::Get(),TEXT("ReactionProof"))){
+        if(auto* Observer=PC->GetPlayerState<AArenaPlayer>()){
+            Observer->SetIsOnlyASpectator(true);
+            PC->SetViewTarget(Players[0]);
+            UE_LOG(LogTemp,Display,TEXT("REACTION spectator unpossessed=%d"),!PC->GetPawn());
+        }
+        return;
+    }
     if(ArenaTeams::ActiveBenchmark(*this)){
         // No pawn, roster slot, collision, supply claims or gameplay events.
         auto* Card=PC->GetPlayerState<AArenaPlayer>();
@@ -168,7 +176,7 @@ void AArenaMode::AddRunner(APlayerController* PC)
         P->bSessionTest=P->SupportsLocalSession() && FParse::Param(FCommandLine::Get(),TEXT("LocalUITest"));
         PC->SetViewTarget(P);
         PC->bShowMouseCursor=false;
-        PC->SetInputMode(FInputModeGameOnly());
+        PC->SetInputMode(FInputModeGameOnly().SetConsumeCaptureMouseDown(false));
         P->LoadViewSettings(P->bPractice);
         if(auto* Instance=GetGameInstance<UArenaInstance>(); Instance && Instance->ReturnMenu){
             Instance->ReturnMenu=false;
@@ -188,7 +196,18 @@ void AArenaMode::Logout(AController* Exiting)
         ReleaseFlags(Card->GetPlayerId(),true);
         Record(TEXT("participant.leave"),nullptr,0,Card->GetPlayerId());
     }
-    if(auto* P=Cast<AArenaRunner>(Exiting->GetPawn())){
+    AArenaRunner* P=Cast<AArenaRunner>(Exiting->GetPawn());
+    if(!P){
+        const int32 ExitId=Exiting->GetPlayerState<AArenaPlayer>()?Exiting->GetPlayerState<AArenaPlayer>()->GetPlayerId():INDEX_NONE;
+        for(const auto& Candidate:Players){
+            if(!IsValid(Candidate.Get())) continue;
+            if(Candidate->GetController()==Exiting || (ExitId!=INDEX_NONE && Candidate->Scorecard() && Candidate->Scorecard()->GetPlayerId()==ExitId)){
+                P=Candidate.Get();
+                break;
+            }
+        }
+    }
+    if(P){
         if(Players.Remove(P)){
             // Several guests may leave the same side before launch. Repair
             // the waiting roster without changing the host's preferred side.
@@ -206,7 +225,7 @@ void AArenaMode::Logout(AController* Exiting)
                     Card->ForceNetUpdate();
                     Record(TEXT("participant.team"),Other,Card->Team);
                     ResetRunner(Other);
-                    Other->GetCharacterMovement()->DisableMovement();
+                    if(Match->bLobbyOpen) Other->GetCharacterMovement()->DisableMovement();
                     Match->Notice=TEXT("Teams rebalanced. Check your team and ready up.");
                 }
             }
@@ -258,6 +277,9 @@ void AArenaMode::ResetRunner(AArenaRunner* P)
     P->QuadTime=0.f;
     P->HasteTime=0.f;
     P->OverhealDecayAccum=0.f;
+    P->bGrappling=false;
+    P->bLocalGrappleWanted=false;
+    P->GrappleAnchor=FVector::ZeroVector;
     UArenaGear::ResetFor(P);
     P->Grace=1.f;
     P->Shield=0;
@@ -317,7 +339,7 @@ void AArenaMode::Award(AArenaRunner* P,int32 Victim)
     }else if(!Match->TeamGame() && Match->Overtime) ResolveDeadline(Card->GetPlayerId());
 }
 
-void AArenaMode::HurtPlayer(AArenaRunner* P,int32 Damage,AArenaRunner* Attacker,const FHitResult* Contact,bool Heavy,bool Burst,bool PierceArmor)
+void AArenaMode::HurtPlayer(AArenaRunner* P,int32 Damage,AArenaRunner* Attacker,const FHitResult* Contact,bool Heavy,bool Burst,bool PierceArmor,EArenaFatalSource FatalSource)
 {
     if(Match->bRunnerDeathmatch && (!ArenaTeams::Contestant(*this,P) ||
         (Attacker && !ArenaTeams::Contestant(*this,Attacker)))) return;
@@ -325,15 +347,32 @@ void AArenaMode::HurtPlayer(AArenaRunner* P,int32 Damage,AArenaRunner* Attacker,
     if(Attacker && Match->TeamGame() && Attacker->Scorecard() && Attacker->Scorecard()->Team==P->Scorecard()->Team) return;
     if(Match->FreezeGame() && P->Shield>0) return;
     if(Attacker && Attacker!=P && Attacker->QuadTime>0.f) Damage=FMath::Min(500,Damage*3);
+    const bool bHeadHit=Contact && Contact->BoneName==TEXT("head") && !Burst;
     if(!PierceArmor){
-        Damage=FilterDamage(P,Damage);
+        Damage=FilterDamageHit(P,Damage,bHeadHit);
         if(Damage>0) Damage=UArenaGear::Absorb(P,Damage);
     }
     if(Damage<=0){P->Feedback(2);return;}
     Record(TEXT("impact.damage"),P,FMath::Min(P->Health,Damage));
     P->Health=FMath::Max(0,P->Health-Damage);
-    if(Contact && Match->bFromLobby && !Match->FreezeGame()){
+    P->Wounds.bShatter=ArenaShatters(FatalSource,P->Health,Match->FreezeGame());
+    if(Contact && Match->bFromLobby && (!Match->FreezeGame() || P->Health>0)){
         P->RegisterWound(*Contact,Damage,Heavy,Burst,float(Match->GetServerWorldTimeSeconds()));
+    }
+    // Living-target knockback shove for enemy UT99 / Q3A high-impact hits (never self-splash OwnerBlast).
+    if(Attacker && Attacker!=P && P->Health>0 && !P->Frozen && Contact && Match->bFromLobby && P->GetCharacterMovement()){
+        const bool bHighImpact=Burst || FatalSource==EArenaFatalSource::Explosion || FatalSource==EArenaFatalSource::Rail || Damage>=35;
+        if(bHighImpact){
+            FVector PushDir=(FVector(Contact->ImpactPoint)-Contact->TraceStart).GetSafeNormal();
+            if(PushDir.IsNearlyZero()) PushDir=-FVector(Contact->ImpactNormal);
+            if(!PushDir.IsNearlyZero()){
+                const bool bAirborne=P->GetCharacterMovement()->IsFalling();
+                const double Mag=FMath::Clamp(180.+Damage*4.2+(Burst?110.:0.),180.,520.);
+                FVector Shove=PushDir.GetSafeNormal2D()*Mag;
+                Shove.Z=Burst || bAirborne?FMath::Clamp(140.+Damage*2.4,140.,360.):FMath::Clamp(PushDir.Z*Mag*0.4+85.,0.,210.);
+                P->LaunchCharacter(Shove,false,false);
+            }
+        }
     }
     P->Feedback(2);
     if(P->IsPlayerControlled()){
@@ -355,6 +394,9 @@ void AArenaMode::HurtPlayer(AArenaRunner* P,int32 Damage,AArenaRunner* Attacker,
     P->QuadTime=0.f;
     P->HasteTime=0.f;
     P->OverhealDecayAccum=0.f;
+    P->bGrappling=false;
+    P->bLocalGrappleWanted=false;
+    P->GrappleAnchor=FVector::ZeroVector;
     ResetModeEffects(P,false);
     P->UpdateProtectionCue();
     if(Match->FreezeGame()){FreezeRunner(P,Attacker); return;}
@@ -372,12 +414,15 @@ void AArenaMode::HurtPlayer(AArenaRunner* P,int32 Damage,AArenaRunner* Attacker,
         if(!Contact){
             P->Wounds.Energy=0;
             P->Wounds.Region=5;
+            P->Wounds.Fatal={};
+            ++P->Wounds.Serial;
         }
     }
     if(Attacker && Attacker!=P){
         const bool bVictimAirborne=P->GetCharacterMovement() && P->GetCharacterMovement()->IsFalling();
         const bool bHeadFrag=Contact && Contact->BoneName==TEXT("head") && !Burst;
         Award(Attacker,P->Scorecard()->GetPlayerId());
+        OnElimination(Attacker,P);
         if(Attacker->IsPlayerControlled() && Attacker->MultiKillStreak<2 && Match->Winner<0){
             if(bHeadFrag) Attacker->ClientMedal(TEXT("HEADSHOT"),TEXT("PRECISION FRAG"),1);
             else if(bVictimAirborne && Burst) Attacker->ClientMedal(TEXT("MID-AIR"),TEXT("AIRSHOT DIRECT"),0);
@@ -466,7 +511,7 @@ struct FArenaRemoteFlights
             auto* Orb=Flight.Shape.Get();
             if(!Orb || Flight.Kind!=View.Kind || Flight.Flags!=View.StyleFlags || Flight.Circuit!=Circuit){
                 if(Orb) ArenaProjectileArt::Retire(Orb);
-                const auto Color=Circuit && View.Kind<ArenaCatalog::Size ? ArenaCatalog::Circuit[View.Kind].Tint :
+                const auto Color=Circuit && View.Kind<ArenaCatalog::CircuitSize ? ArenaCatalog::Circuit[View.Kind].Tint :
                     View.Kind>0 && View.Kind<ArenaCatalog::Size ? ArenaCatalog::Base[View.Kind].Tint : FLinearColor(1,.095f,.01f);
                 Orb=State.Panel(Pos,FVector(24),Color,12,false);
                 Orb->SetStaticMesh(State.Sphere);
@@ -517,6 +562,9 @@ void AArenaState::TickRemoteOrbs()
                 float& Timer=RemoteFlights->Active.FindChecked(View.Id).TrailTimer;
                 ArenaProjectileArt::Update(Orb,this,Pos,FVector(View.Velocity),View.Kind,bCircuit,View.Field,Timer,Dt,bAlt,bShard,bRelay);
             }else{
+                if(!ActiveFalls.IsEmpty() && !View.Field && Dt>0.f &&
+                    FVector::DistSquared(Orb->GetComponentLocation(),Pos)<=FMath::Square(FVector(View.Velocity).Size()*Dt*1.5+4.))
+                    TraceRemains(Orb->GetComponentLocation(),Pos,Orb,1.35f);
                 Orb->SetWorldLocation(Pos);
             }
         }
@@ -525,8 +573,8 @@ void AArenaState::TickRemoteOrbs()
 
 void AArenaState::OnSnapshots()
 {
-    if(!Ready || HasAuthority() || !HealthItem) return;
-    HealthItem->SetVisibility(PickupAvailable,true);
+    if(!Ready || HasAuthority()) return;
+    if(HealthItem) HealthItem->SetVisibility(PickupAvailable,true);
     for(int i=0;i<FMath::Min(Snapshot.Num(),RemoteBots.Num());++i){
         auto* Rig=RemoteBots[i].Get();
         const auto& S=Snapshot[i];
@@ -760,6 +808,10 @@ void AArenaRunner::ServerProofAck_Implementation()
 void AArenaMode::PreLogin(const FString& Options,const FString& Address,const FUniqueNetIdRepl& ID,FString& ErrorMessage)
 {
     Super::PreLogin(Options,Address,ID,ErrorMessage);
+    if(!Match && ErrorMessage.IsEmpty()){
+        ErrorMessage=TEXT("Server starting up. Please retry in a moment.");
+        return;
+    }
     const bool ListenDM=ArenaTeams::HostedDeathmatch(*this);
     if((ListenDM || ArenaTeams::Hosted(*this)) && (ErrorMessage.IsEmpty() || ErrorMessage==TEXT("Server full."))){
         if(GetNumPlayers()>=ArenaTeams::HumanSlots(Match->BotSlots))

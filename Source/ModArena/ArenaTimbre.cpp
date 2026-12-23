@@ -153,15 +153,40 @@ static constexpr FVoice Voices[]={
     {TEXT("nexus"),335,1350,.58f,.62f,
         {0,153,620,40,98,.86f},{0,251,930,35,72,.42f},
         {48,1260,469,18,72,.42f},{61,289,114,44,90,.66f}},
-    {TEXT("bloom"),271,5800,.93f,1.37f,
-        {0,1241,362,8,66,.79f},{17,798,1597,14,55,.52f},
-        {41,1674,1173,12,61,.4f},{66,2480,1930,6,51,.6f}},
+    {TEXT("bloom"),390,4600,.95f,1.22f,
+        {0,118,34,14,96,1.15f},{8,290,74,18,72,.82f},
+        {32,1260,540,16,74,.56f},{150,2480,1420,10,48,.58f}},
     {TEXT("wisp"),372,4160,.47f,.68f,
         {0,255,1061,94,110,.79f},{12,511,2200,62,88,.36f},
         {125,1940,1289,53,53,.4f},{96,1114,1897,76,81,.55f}},
     {TEXT("crown"),496,1320,.45f,1.32f,
         {0,328,164,32,143,.89f},{18,865,494,45,142,.57f},
-        {146,1287,987,14,99,.6f},{79,644,316,27,116,.68f}}
+        {146,1287,987,14,99,.6f},{79,644,316,27,116,.68f}},
+    // 1.5.1 Circuit & Relay expansion weapons.
+    {TEXT("impacthammer"),245,1800,.95f,1.18f,
+        {0,185,48,14,82,1.12f},{6,420,98,18,64,.62f},
+        {28,96,36,24,78,.72f},{44,540,1280,16,52,.54f}},
+    {TEXT("minigun"),102,4250,.82f,1.22f,
+        {0,340,118,5,24,.96f},{2,1480,580,6,14,.52f},
+        {12,480,210,7,18,.44f},{24,760,310,6,16,.58f}},
+    {TEXT("translocator"),192,3800,.42f,1.36f,
+        {0,520,1180,16,54,.84f},{14,1240,2240,22,48,.48f},
+        {48,1680,840,18,46,.56f},{32,240,1860,26,64,.74f}},
+    {TEXT("flamethrower"),140,1120,1.25f,.92f,
+        {0,192,94,24,62,.86f},{8,410,196,32,54,.44f},
+        {16,320,148,28,58,.48f},{24,148,620,18,44,.62f}},
+    {TEXT("incendiary"),344,1040,1.18f,.84f,
+        {0,352,78,24,96,1.08f},{4,760,142,42,78,.48f},
+        {38,440,92,68,88,.60f},{52,138,420,64,92,.66f}},
+    {TEXT("tranquilizer"),156,5200,.48f,1.18f,
+        {0,880,210,7,32,.84f},{4,2180,920,8,24,.38f},
+        {18,560,1120,12,28,.40f},{34,1140,420,14,32,.46f}},
+    {TEXT("wrench"),118,1640,.62f,1.24f,
+        {0,440,136,5,28,.96f},{2,1860,720,6,22,.56f},
+        {22,280,118,8,26,.64f},{18,620,240,6,24,.58f}},
+    {TEXT("railpistol"),218,4650,.56f,.88f,
+        {0,1420,285,10,48,.88f},{2,2480,1120,9,58,.42f},
+        {20,880,960,14,72,.44f},{44,1960,1040,12,68,.48f}}
 };
 
 constexpr int32 FramesPerMS=SampleRate/1000;
@@ -172,12 +197,12 @@ enum class EWeaponArchetype : uint8 { Ballistic, Shotgun, Explosive, Rail, Energ
 static EWeaponArchetype ClassifyAction(const TCHAR* Action)
 {
     const FStringView A(Action);
-    if(A==TEXT("fan") || A==TEXT("fold") || A==TEXT("chorus")) return EWeaponArchetype::Shotgun;
-    if(A==TEXT("splash") || A==TEXT("bounce") || A==TEXT("wisp") || A==TEXT("vault") || A==TEXT("anchor")) return EWeaponArchetype::Explosive;
+    if(A==TEXT("fan") || A==TEXT("fold")) return EWeaponArchetype::Shotgun;
+    if(A==TEXT("splash") || A==TEXT("bounce") || A==TEXT("wisp") || A==TEXT("vault") || A==TEXT("anchor") || A==TEXT("crown") || A==TEXT("incendiary") || A==TEXT("impacthammer")) return EWeaponArchetype::Explosive;
     if(A==TEXT("focus") || A==TEXT("lance") || A==TEXT("rime") || A==TEXT("glacier") ||
-       A==TEXT("saltprism") || A==TEXT("reach") || A==TEXT("needle") || A==TEXT("channel") || A==TEXT("surge")) return EWeaponArchetype::Rail;
+       A==TEXT("saltprism") || A==TEXT("reach") || A==TEXT("needle") || A==TEXT("channel") || A==TEXT("surge") || A==TEXT("railpistol")) return EWeaponArchetype::Rail;
     if(A==TEXT("pulse") || A==TEXT("burst") || A==TEXT("spark") || A==TEXT("wave") ||
-       A==TEXT("knot") || A==TEXT("swift") || A==TEXT("bastion") || A==TEXT("duet") || A==TEXT("bloom")) return EWeaponArchetype::Ballistic;
+       A==TEXT("knot") || A==TEXT("swift") || A==TEXT("bastion") || A==TEXT("duet") || A==TEXT("minigun") || A==TEXT("wrench") || A==TEXT("tranquilizer")) return EWeaponArchetype::Ballistic;
     return EWeaponArchetype::Energy;
 }
 
@@ -302,6 +327,40 @@ static TArray<int16> Render(const FVoice& Voice,bool Alternate)
         Mix.SetNumZeroed(Voice.LengthMS*FramesPerMS);
         AddBlastNoise(Mix,Seed,4100.f,900.f,45.f,38.f,1.08f,16.f,0);
         AddMechClick(Mix,Seed+29,46,5200.f,14.f,.36f);
+    }else if(Action==TEXT("bloom")){
+        // Heavy UT99 industrial Flak Cannon: hydraulic chest THUNK + pneumatic blast + molten shrapnel hiss + breech clack!
+        Mix.Reset();
+        Mix.SetNumZeroed((Alternate?410:390)*FramesPerMS);
+        if(!Alternate){
+            AddGesture(Mix,{0,98,28,16,110,1.95f},1.f,2.5f,.36f,.18f);
+            AddGesture(Mix,{2,240,62,14,68,1.55f},1.f,2.1f,.28f,0.f);
+            AddBlastNoise(Mix,Seed,6200.f,340.f,38.f,115.f,2.65f,0.4f,0);
+            AddBlastNoise(Mix,Seed+43,3800.f,1450.f,65.f,90.f,1.25f,2.0f,10);
+            AddMechClick(Mix,Seed+71,150,2400.f,14.f,.82f);
+            AddMechClick(Mix,Seed+97,205,3450.f,12.f,.74f);
+        }else{
+            // Deep mortar canister CHUNK + pressurized launch whoosh + latch clack.
+            AddGesture(Mix,{0,84,26,20,125,2.05f},1.f,2.4f,.34f,.15f);
+            AddBlastNoise(Mix,Seed,2600.f,210.f,82.f,155.f,2.15f,6.f,2);
+            AddMechClick(Mix,Seed+107,0,1650.f,11.f,.92f);
+            AddMechClick(Mix,Seed+131,185,2950.f,13.f,.72f);
+        }
+    }else if(Action==TEXT("loop")){
+        // Mechanical rotary disc-launcher snap + titanium sawblade high-speed whir!
+        Mix.Reset();
+        Mix.SetNumZeroed((Alternate?360:330)*FramesPerMS);
+        AddMechClick(Mix,Seed,0,2850.f,12.f,1.35f);
+        AddBlastNoise(Mix,Seed+29,4800.f,1900.f,45.f,75.f,1.15f,1.5f,0);
+        AddGesture(Mix,{4,1650,2600,32,92,.85f},Alternate?.84f:1.f,1.4f,.35f,.22f);
+        AddGesture(Mix,{0,132,48,10,40,1.15f},1.f,1.9f,.22f,0.f);
+        if(Alternate) AddBlastNoise(Mix,Seed+67,2200.f,320.f,70.f,140.f,1.55f,8.f,6);
+    }else if(Action==TEXT("crown")){
+        // Massive Redeemer tactical nuclear warhead ignition + deep thruster roar.
+        Mix.Reset();
+        Mix.SetNumZeroed(496*FramesPerMS);
+        AddGesture(Mix,{0,76,24,28,220,2.15f},Alternate?.92f:1.f,2.6f,.42f,.22f);
+        AddBlastNoise(Mix,Seed,3200.f,160.f,120.f,260.f,2.45f,18.f,0);
+        AddMechClick(Mix,Seed+59,0,1450.f,14.f,.95f);
     }else if(Action==TEXT("saltprism") || Action==TEXT("reach")){
         const bool Bolt=Action==TEXT("saltprism");
         Mix.Reset();
@@ -330,6 +389,17 @@ static TArray<int16> Render(const FVoice& Voice,bool Alternate)
         AddGesture(Mix,{0,165,42,14,68,1.35f},Alternate?.90f:1.f,1.9f,.30f,0.f);
         AddBlastNoise(Mix,Seed,2200.f,280.f,90.f,FMath::Clamp(Voice.LengthMS*.52f,110.f,210.f),1.85f,14.f,4);
         AddMechClick(Mix,Seed+71,0,1850.f,10.f,.85f);
+    }else if(Action==TEXT("focus") || Action==TEXT("lance") || Action==TEXT("glacier")){
+        // Iconic Q3A-inspired Railgun: punchy sub-bass electromagnetic thump (68 -> 34 Hz),
+        // sharp supersonic crack (1.2-6 kHz), and resonant magnetic discharge ring (75-500 ms safe).
+        const bool bIce=Action==TEXT("glacier");
+        const float P=Action==TEXT("lance")?1.08f:bIce?.94f:1.f;
+        AddGesture(Mix,{0,68,34,18,128,1.95f},P,2.5f,.42f,.24f);
+        AddGesture(Mix,{0,320,86,10,58,1.35f},P,2.1f,.35f,.18f);
+        AddBlastNoise(Mix,Seed,6000.f,1200.f,22.f,82.f,2.35f,0.22f,0);
+        AddMechClick(Mix,Seed+37,2,bIce?5600.f:4400.f*P,14.f,1.15f);
+        AddGesture(Mix,{8,bIce?1860:1420,bIce?920:640,42,165,.78f},P,1.5f,.30f,.16f);
+        AddMechClick(Mix,Seed+79,28,2850.f*P,38.f,.58f);
     }else if(Kind==EWeaponArchetype::Rail){
         // Supersonic electromagnetic crack + high-voltage capacitor discharge tail.
         AddBlastNoise(Mix,Seed,8200.f,1100.f,18.f,FMath::Clamp(Voice.LengthMS*.30f,24.f,78.f),1.95f,0.25f,0);
@@ -562,6 +632,80 @@ TConstArrayView<int16> ArenaTimbre::ExplosionSamples(uint8 Variant,EBlast Kind)
             Peak=FMath::Max(Peak,FMath::Abs(Mix[I]));
         }
         const float Scale=26500.f/Peak;
+        Clip.PCM.Reserve(Mix.Num());
+        for(const float S:Mix) Clip.PCM.Add(int16(FMath::Clamp(FMath::RoundToInt(S*Scale),-31800,31800)));
+        if(!Clip.PCM.IsEmpty()){ Clip.PCM[0]=0; Clip.PCM.Last()=0; }
+    });
+    return Clip.PCM;
+}
+
+TConstArrayView<int16> ArenaTimbre::RicochetSamples(uint8 Variant)
+{
+    struct FRicoClip { std::once_flag Once; TArray<int16> PCM; };
+    static FRicoClip Cache[3];
+    const int32 V=int32(Variant%3);
+    auto& Clip=Cache[V];
+    std::call_once(Clip.Once,[&]{
+        using namespace Private;
+        const int32 LenMS=160;
+        TArray<float> Mix;
+        Mix.SetNumZeroed(LenMS*FramesPerMS);
+        const uint32 Seed=9103u+uint32(V)*1337u;
+        const float Pitch=V==0?1.0f:V==1?1.14f:0.89f;
+        AddMechClick(Mix,Seed,0,4600.f*Pitch,9.f,1.45f);
+        AddGesture(Mix,{0,2650,1840,18,58,.92f},Pitch,1.2f,.32f,.20f);
+        AddGesture(Mix,{2,4380,3120,22,42,.56f},Pitch,1.0f,.18f,0.f);
+        AddBlastNoise(Mix,Seed+19,6400.f,2200.f,24.f,28.f,.58f,.25f,0);
+        float Peak=0.001f;
+        for(int32 I=0;I<Mix.Num();++I){
+            const float Fade=FMath::Min(1.f,FMath::Min(I/(.35f*FramesPerMS),(Mix.Num()-1-I)/(10.f*FramesPerMS)));
+            Mix[I]=Fade*tanhf(Mix[I]*1.2f);
+            Peak=FMath::Max(Peak,FMath::Abs(Mix[I]));
+        }
+        const float Scale=21000.f/Peak;
+        Clip.PCM.Reserve(Mix.Num());
+        for(const float S:Mix) Clip.PCM.Add(int16(FMath::Clamp(FMath::RoundToInt(S*Scale),-31800,31800)));
+        if(!Clip.PCM.IsEmpty()){ Clip.PCM[0]=0; Clip.PCM.Last()=0; }
+    });
+    return Clip.PCM;
+}
+
+TConstArrayView<int16> ArenaTimbre::RailRechargeSamples(uint8 Variant)
+{
+    struct FChargeClip { std::once_flag Once; TArray<int16> PCM; };
+    static FChargeClip Cache[2];
+    const int32 V=int32(Variant&1);
+    auto& Clip=Cache[V];
+    std::call_once(Clip.Once,[&]{
+        using namespace Private;
+        const int32 LenMS=1250;
+        TArray<float> Mix;
+        Mix.SetNumZeroed(LenMS*FramesPerMS);
+        const float P=V?1.04f:1.f;
+        // Rising magnetic capacitor hum from 190 Hz -> 680 Hz across 1.12s.
+        const int32 HumEnd=1120*FramesPerMS;
+        float Phase=0.f, SubPhase=0.f;
+        for(int32 I=0;I<HumEnd;++I){
+            const float T=float(I)/float(HumEnd);
+            const float Hz=(190.f+490.f*T*T)*P;
+            const float Env=FMath::Min(1.f,I/(40.f*FramesPerMS))*(0.18f+0.68f*T)*(T>0.94f?(1.f-T)/0.06f:1.f);
+            Mix[I]+=Env*(0.65f*FMath::Sin(Phase)+0.28f*FMath::Sin(2.f*Phase)+0.35f*FMath::Sin(SubPhase));
+            Phase+=RadiansPerHz*Hz;
+            SubPhase+=RadiansPerHz*Hz*0.5f;
+            if(Phase>=UE_TWO_PI) Phase-=UE_TWO_PI;
+            if(SubPhase>=UE_TWO_PI) SubPhase-=UE_TWO_PI;
+        }
+        // Crisp dual-tone capacitor-ready chime at 1080 ms (1320 Hz + 1760 Hz).
+        AddGesture(Mix,{1080,1320,1310,60,72,.58f},P,0.f,.12f,0.f);
+        AddGesture(Mix,{1105,1760,1748,60,68,.44f},P,0.f,.08f,0.f);
+        AddMechClick(Mix,4401u+uint32(V)*97u,1080,3600.f*P,8.f,.36f);
+        float Peak=0.001f;
+        for(int32 I=0;I<Mix.Num();++I){
+            const float Fade=FMath::Min(1.f,FMath::Min(I/(4.f*FramesPerMS),(Mix.Num()-1-I)/(20.f*FramesPerMS)));
+            Mix[I]=Fade*tanhf(Mix[I]*1.1f);
+            Peak=FMath::Max(Peak,FMath::Abs(Mix[I]));
+        }
+        const float Scale=16000.f/Peak;
         Clip.PCM.Reserve(Mix.Num());
         for(const float S:Mix) Clip.PCM.Add(int16(FMath::Clamp(FMath::RoundToInt(S*Scale),-31800,31800)));
         if(!Clip.PCM.IsEmpty()){ Clip.PCM[0]=0; Clip.PCM.Last()=0; }

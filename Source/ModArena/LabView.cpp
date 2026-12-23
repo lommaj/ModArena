@@ -1,5 +1,6 @@
 #include "GoreLab.h"
 #include "UI/ArenaUIStyle.h"
+#include "UI/ArenaBuildLabel.h"
 #include "Camera/CameraActor.h"
 #include "Camera/CameraComponent.h"
 #include "Engine/Canvas.h"
@@ -43,14 +44,28 @@ void ALabHUD::DrawHUD()
         DrawRect(Rig->Health>40?Accent:Hot,W-198*S,133*S,1.56f*Rig->Health*S,6*S);
         DrawText(FString::Printf(TEXT("LOOSE      %02d"),Rig->LooseCount()),Accent,W-198*S,151*S,FArenaUIStyle::CanvasFont(),1.06f*S);
         DrawText(FString::Printf(TEXT("SHARDS    %02d"),Rig->Embedded),Accent,W-198*S,177*S,FArenaUIStyle::CanvasFont(),1.06f*S);
-        DrawRect(Dark,W-215*S,285*S,192*S,147*S);
+        DrawRect(Dark,W-215*S,285*S,192*S,174*S);
         DrawText(Lab->Slow?TEXT("T    0.2x SPEED"):TEXT("T    1.0x SPEED"),Lab->Slow?Hot:Accent,W-198*S,295*S,FArenaUIStyle::CanvasFont(),1.04f*S);
         DrawText(Lab->Zoom?TEXT("Z    RESET VIEW"):TEXT("Z    ZOOM HERE"),Accent,W-198*S,322*S,FArenaUIStyle::CanvasFont(),1.04f*S);
         DrawText(Rig->bRelay?TEXT("J    RELAY-01"):TEXT("J    BASE RIG"),Accent,W-198*S,349*S,FArenaUIStyle::CanvasFont(),1.04f*S);
         DrawText(TEXT("M   NEXT MOTION"),Accent,W-198*S,376*S,FArenaUIStyle::CanvasFont(),1.04f*S);
         DrawText(TEXT("GORE   ALWAYS ON"),Hot,W-198*S,403*S,FArenaUIStyle::CanvasFont(),1.04f*S);
+        DrawText(TEXT("CTRL+LMB  FALL"),Accent,W-198*S,430*S,FArenaUIStyle::CanvasFont(),1.04f*S);
         DrawRect(Dark,0,H-54*S,W,54*S);
-        DrawText(TEXT("LMB  Hit    RMB  Break    G  Glass    V  Pane    C  Cases    H  Timber    1-3  Size    B  Wave    SHIFT+B  At cursor    TAB  Swap    R  Reset    F1  Arena"),FLinearColor::White,28*S,H-38*S,FArenaUIStyle::CanvasFont(),1.18f*S);
+        DrawText(TEXT("LMB Hit   SHIFT+LMB Light hit   RMB Break   G Glass   V Pane   C Cases   H Timber   1-3 Size   B Wave   SHIFT+B At cursor   TAB Swap   R Reset   F1 Arena"),FLinearColor::White,28*S,H-38*S,FArenaUIStyle::CanvasFont(),1.18f*S);
+    }
+    if(bShowHUD){
+        // Normal play uses the space between the title and status. During a
+        // review the rest of the header is hidden, so keep just a corner tag.
+        const bool Review=Lab->IsCapturingPreview();
+        const FString& Label=ArenaBuildLabel::Full();
+        auto* Font=FArenaUIStyle::CanvasFont();
+        float TW,TH;
+        GetTextSize(Label,TW,TH,Font,1);
+        const float Fit=S*FMath::Min(26.f/FMath::Max(TH,1.f),306.f/FMath::Max(TW,1.f));
+        const float X=Review?32*S:(W-TW*Fit)*.5f;
+        if(Review) DrawRect(Dark,20*S,10*S,TW*Fit+24*S,40*S);
+        DrawText(Label,Accent,X,30*S-TH*Fit*.5f,Font,Fit);
     }
     FVector2D Center;
     auto* Controller=GetOwningPlayerController();

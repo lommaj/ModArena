@@ -1,5 +1,6 @@
 #include "ArenaMode.h"
 #include "UI/ArenaUIStyle.h"
+#include "UI/ArenaBuildLabel.h"
 #include "ArenaLiveLayout.h"
 #include "Engine/Canvas.h"
 #include "Engine/Engine.h"
@@ -258,17 +259,28 @@ void AArenaHUD::DrawMatchInfo(const AArenaRunner* Hero,const AArenaState* State)
         return;
     }
     const bool Surge=State->Rules.Title=="SURGE";
+    // The map ends at 358 and the clock starts at 480 on the narrowest
+    // layout. Keep this inside that gutter, above the flag and class panels.
+    if(bShowHUD){
+        const float Left=Surge?350.f:364.f;
+        const float Width=Surge?124.f:110.f;
+        const bool Review=!ArenaBuildLabel::Iteration().IsEmpty();
+        Box(Left,24,Width,49,Ink);
+        Text(ArenaBuildLabel::Version(),Left+Width*.5f,Review?38.f:48.5f,Review?25.f:27.f,Width-8,Mint,.5f);
+        if(Review) Text(ArenaBuildLabel::Iteration(),Left+Width*.5f,60,18,Width-8,White,.5f);
+    }
     const auto& Playlist=State->PlaylistRules();
     if(!State->FreeRun){
         const bool Countdown=State->Warmup>0,OT=State->Overtime;
         const bool Salt=Playlist.IsTacticalPlaylist();
         const int Left=State->SecondsLeft();
+        const bool bRoundFreeze=Playlist.IsFreezePlaylist() && !State->CaptureGame();
         const FString Time=Countdown?FString::Printf(TEXT("READY   %d"),FMath::CeilToInt(State->Warmup)):
-            OT?FString(TEXT("OVERTIME")):Playlist.IsFreezePlaylist()?FString::Printf(TEXT("ROUND %d"),State->RoundNumber):
+            OT?FString(TEXT("OVERTIME")):bRoundFreeze?FString::Printf(TEXT("ROUND %d"),State->RoundNumber):
             Salt?State->Flow.Phase.ToString().ToUpper():
             State->TimeLimit?FString::Printf(TEXT("%02d:%02d"),Left/60,Left%60):FString(TEXT("UNTIMED"));
         const FString Limit=OT?FString(Playlist.OvertimeBanner):
-            Playlist.IsFreezePlaylist()?FString::Printf(TEXT("FIRST TO %d TEAM POINTS"),State->Rules.Goal):Salt?FString(TEXT("MODERN STRIKE")):
+            bRoundFreeze?FString::Printf(TEXT("FIRST TO %d TEAM POINTS"),State->Rules.Goal):Salt?FString(TEXT("MODERN STRIKE")):
             FString::Printf(TEXT("FIRST TO %d %s"),State->Rules.Goal,
                 Surge?(State->Rules.Goal==1?TEXT("POINT"):TEXT("POINTS")):Playlist.ScoreUnit(State->Rules.Goal));
         const FLinearColor Accent=OT || (State->TimeLimit>0 && Left<11 && !Countdown)?Amber:Mint;

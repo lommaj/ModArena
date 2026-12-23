@@ -1,5 +1,6 @@
 // Included only by the editor GearProof. Each isolated process owns one world.
 #include "Components/LightComponent.h"
+#include "ArenaViewModel.h"
 
 namespace ArenaGearFollow
 {
@@ -51,7 +52,14 @@ struct FJourney
                     const auto& Pose=Mesh->GetRelativeTransform();
                     if(Stable==0){ FirstPose=Pose; MotionSeen=false; }
                     else MotionSeen|=!FirstPose.Equals(Pose,.00001);
-                    if(Role==1 && (MotionSeen || !Pose.Rotator().Equals(FRotator(3,-7,-15),.01f))) return false;
+                    if(Role==1){
+                        const auto* Gear=P.FindComponentByClass<UArenaGear>();
+                        if(!Gear || Gear->ConfirmedSlot()>=ArenaCatalog::Size) return false;
+                        const auto& Item=ArenaCatalog::Base[Gear->ConfirmedSlot()];
+                        const auto Profile=ArenaView::Framing(Item.Form,16./9.);
+                        const auto Rest=ArenaView::FViewMotion{}.Advance(0,1.,0,0,0,true,true,false,0,0,0,0);
+                        if(MotionSeen || !Pose.Rotator().Equals(Profile.Apply(Rest.Body,1.).Rotator(),.01f)) return false;
+                    }
                 }
                 if(Mesh->ComponentHasTag(TEXT("ArenaGrip")) && !Mesh->bHiddenInGame) ++Gloves;
                 ++Parts;

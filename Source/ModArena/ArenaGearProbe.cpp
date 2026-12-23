@@ -149,6 +149,8 @@ void UArenaGearPool::CheckGear(AArenaState* State,float Dt)
         return;
     }
     const bool Circuit=ArenaCatalog::IsCircuit(State);
+    const uint16 ExtraStarters=Circuit?uint16((1u<<CircuitPlay::ImpactHammer)|(1u<<CircuitPlay::Translocator)):0u;
+    auto BaseOwned=[ExtraStarters](uint16 Mask)->uint16{return Mask&~ExtraStarters;};
     const bool Film=Circuit && FParse::Param(FCommandLine::Get(),TEXT("FallFilm"));
     const auto* Catalog=Circuit?ArenaCatalog::Circuit:ArenaCatalog::Base;
     if(!Probe){
@@ -188,7 +190,7 @@ void UArenaGearPool::CheckGear(AArenaState* State,float Dt)
         auto* GA=A->FindComponentByClass<UArenaGear>();
         auto* GB=B->FindComponentByClass<UArenaGear>();
         auto* GC=C?C->FindComponentByClass<UArenaGear>():nullptr;
-        if(C && (!GC || GC->Attachment.IsValid() || GC->Inventory.Owned!=1 || GC->Inventory.Selected || GC->Equipped))
+        if(C && (!GC || GC->Attachment.IsValid() || BaseOwned(GC->Inventory.Owned)!=1 || (GC->Inventory.Owned&ExtraStarters)!=ExtraStarters || GC->Inventory.Selected || GC->Equipped))
             return Fail(TEXT("late observer gear"));
         if(Probe->AwaitLate && Slot>ArenaGearProbe::LateSlot && !GC) return Fail(TEXT("late observer left"));
         if(!GA || !GB || GA->Attachment.IsValid() || GB->Attachment.IsValid() || Items.Num()){
@@ -205,7 +207,7 @@ void UArenaGearPool::CheckGear(AArenaState* State,float Dt)
             Step=2;
             break;
         case 2:
-            if(First.Owned!=3 || Second.Owned!=1 || (Available&6)!=4 || First.Selected!=0){
+            if(BaseOwned(First.Owned)!=3 || BaseOwned(Second.Owned)!=1 || (First.Owned&ExtraStarters)!=ExtraStarters || (Second.Owned&ExtraStarters)!=ExtraStarters || (Available&6)!=4 || First.Selected!=0){
                 Fail(TEXT("contention or auto equip")); return;
             }
             // Leave the observer outside the key 8 pickup radius.
@@ -222,14 +224,14 @@ void UArenaGearPool::CheckGear(AArenaState* State,float Dt)
             // The observer sends the denied request only after seeing key 3 on
             // the other rig. Hold the owner's selection until that round trip
             // completes, even if the observer is still streaming its meshes.
-            if(First.Owned!=7 || !Second.Ack) return;
+            if(BaseOwned(First.Owned)!=7 || !Second.Ack) return;
             if(First.Selected==2 && State->Notice!=TEXT("gear-observed")){
                 State->Notice=TEXT("gear-observed");
                 State->ForceNetUpdate();
                 UE_LOG(LogTemp,Display,TEXT("GEAR observer confirmed %s"),Circuit?TEXT("Vault"):TEXT("Nova"));
             }
             if(First.Ack<3 || Second.Ack<2) return;
-            if(First.Selected!=1 || First.Previous!=2 || Second.Selected!=0 || Second.Owned!=1){
+            if(First.Selected!=1 || First.Previous!=2 || Second.Selected!=0 || BaseOwned(Second.Owned)!=1){
                 Fail(TEXT("selection or denial")); return;
             }
             Move(A,Pickup(1)-FVector(52,0,0));
@@ -259,7 +261,7 @@ void UArenaGearPool::CheckGear(AArenaState* State,float Dt)
             Step=7;
             break;
         case 7:
-            if(Second.Owned!=3 || (Available&2)) return;
+            if(BaseOwned(Second.Owned)!=3 || (Available&2)) return;
             UE_LOG(LogTemp,Display,TEXT("GEAR refill verified"));
             State->Notice=ArenaGearProbe::Prompt(Slot);
             State->ForceNetUpdate();
@@ -276,7 +278,7 @@ void UArenaGearPool::CheckGear(AArenaState* State,float Dt)
                     First.Owned,Expected,First.Selected,First.Ack,Second.Ack);
                 return Fail(TEXT("grant, input or observer timeout"));
             }
-            if(First.Owned!=Expected) return;
+            if(BaseOwned(First.Owned)!=Expected) return;
             // The pickup may have legitimately replenished while a cold editor
             // client loads. Its consumption was verified before opening the gate.
             if(Slot>=3 && !Holding && (Available&(1<<Slot))) return Fail(TEXT("grant without consumption"));
@@ -287,7 +289,7 @@ void UArenaGearPool::CheckGear(AArenaState* State,float Dt)
             if(First.Ack<uint32(4+Slot) || Second.Ack<uint32(3+Slot)) return;
             if(First.Ack!=uint32(4+Slot) || Second.Ack!=uint32(3+Slot) || First.Selected!=Slot ||
                First.Previous!=(Slot?Slot-1:1) || GA->Equipped!=Slot ||
-               Second.Owned!=3 || Second.Selected || GB->Equipped) return Fail(TEXT("network selection"));
+               BaseOwned(Second.Owned)!=3 || Second.Selected || GB->Equipped) return Fail(TEXT("network selection"));
             const bool CheckAudio=FParse::Param(FCommandLine::Get(),TEXT("ActionAudioProof"));
             if(CheckAudio && GetWorld()->GetTimeSeconds()<A->LastAccepted+.05f) return;
             if(LateJoin && Slot>=ArenaGearProbe::LateSlot){
@@ -336,9 +338,11 @@ void UArenaGearPool::CheckGear(AArenaState* State,float Dt)
             }
             State->ForceNetUpdate();
             break;}
-        case 9:
-            if(First.Ack<13) return;
-            if(First.Ack!=13 || First.Selected!=Slot || GA->Equipped!=Slot) return Fail(TEXT("invalid slot accepted"));
+        case 9:{
+            const uint32 FinalAck=Circuit?15u:13u;
+            const uint8 FinalSlot=Circuit?uint8(CircuitPlay::Translocator):Slot;
+            if(First.Ack<FinalAck) return;
+            if(First.Ack!=FinalAck || First.Selected!=FinalSlot || GA->Equipped!=FinalSlot) return Fail(TEXT("invalid slot accepted"));
             if(Circuit){
                 if(Second.Ack<12) return;
                 if(Second.Selected!=1 || GB->Equipped!=1) return Fail(TEXT("observer missing Loop"));
@@ -373,18 +377,18 @@ void UArenaGearPool::CheckGear(AArenaState* State,float Dt)
             if(A->Health>0) return Fail(TEXT("lethal fixture survived"));
             if(A->GetCapsuleComponent()->IsCollisionEnabled()) return Fail(TEXT("dedicated body blocks after death"));
             if(A->FallRig || A->FallExpires<=0) return Fail(TEXT("dedicated fall marker"));
-            if(A->Health || First.Owned!=1 || First.Selected || First.Life==Probe->Life){
+            if(A->Health || BaseOwned(First.Owned)!=1 || (First.Owned&ExtraStarters)!=ExtraStarters || First.Selected || First.Life==Probe->Life){
                 Fail(TEXT("death reset"));return;
             }
             Step=10;
-            break;
+            break;}
         case 10:
             if(A->FallRig || (A->Health>0 && A->FallExpires!=0)) return Fail(TEXT("dedicated fall renderer"));
             if(First.Ack>(Circuit?1u:0u)) return Fail(TEXT("prior-life request accepted"));
             if(A->Health<=0) return;
             if(!A->GetCapsuleComponent()->IsCollisionEnabled()) return Fail(TEXT("dedicated spawn collision"));
             if(Circuit && A->LastAccepted>State->GetWorld()->GetTimeSeconds()) return Fail(TEXT("cooldown crossed lives"));
-            if(First.Owned!=1 || First.Selected || First.Previous || Second.Owned!=3){
+            if(BaseOwned(First.Owned)!=1 || (First.Owned&ExtraStarters)!=ExtraStarters || First.Selected || First.Previous || BaseOwned(Second.Owned)!=3){
                 Fail(TEXT("respawn inventory"));return;
             }
             if(Circuit){
@@ -402,8 +406,8 @@ void UArenaGearPool::CheckGear(AArenaState* State,float Dt)
             break;
         case 11:
             if(First.Ack<2) return;
-            if(First.Ack!=2 || First.Owned!=5 || First.Selected!=2 || GA->Equipped!=2 ||
-               First.Charge[2]!=Catalog[2].MaxCharge || Second.Owned!=3 || Second.Selected!=1)
+            if(First.Ack!=2 || BaseOwned(First.Owned)!=5 || First.Selected!=2 || GA->Equipped!=2 ||
+               First.Charge[2]!=Catalog[2].MaxCharge || BaseOwned(Second.Owned)!=3 || Second.Selected!=1)
                 return Fail(TEXT("switch after respawn"));
             UE_LOG(LogTemp,Display,TEXT("GEAR server reacquired key=3 action=%s"),Catalog[2].Action);
             UE_LOG(LogTemp,Display,TEXT("GEAR server passed"));
@@ -431,7 +435,7 @@ void UArenaGearPool::CheckGear(AArenaState* State,float Dt)
         }
         if(!Body->IsSimulatingPhysics() || Body->GetCollisionResponseToChannel(ECC_Pawn)!=ECR_Ignore ||
            Body->GetCollisionResponseToChannel(ECC_Visibility)!=ECR_Ignore ||
-           Rig->SoftPieces.Num()!=14 || Rig->Removed.Num()!=3 || Rig->Flying.Num()!=20) return false;
+           !Rig->bIntactFall || Rig->SoftPieces.Num()!=0 || Rig->Removed.Num()!=0 || Rig->Flying.Num()!=2) return false;
         int32 Branches=0;
         for(const auto& Motion:Rig->Flying){
             if(const auto* Part=Cast<ULabFragment>(Motion.Part.Get())){
@@ -523,7 +527,7 @@ void UArenaGearPool::CheckGear(AArenaState* State,float Dt)
         auto* Other=CastChecked<AArenaRunner>(Peer->GetOwner());
         if(!Other->Scorecard()) return;
         if(Other->Scorecard()->GetPlayerId()!=Probe->LateOwner || Hero->Scorecard()->GetPlayerId()==Probe->LateOwner ||
-           Bag.Owned!=1 || Bag.Selected || Mine->DisplaySlot() || Mine->Equipped) return Fail(TEXT("late observer identity or inventory"));
+           BaseOwned(Bag.Owned)!=1 || Bag.Selected || Mine->DisplaySlot() || Mine->Equipped) return Fail(TEXT("late observer identity or inventory"));
         switch(Step){
         case 0:
         case 1:
@@ -557,7 +561,7 @@ void UArenaGearPool::CheckGear(AArenaState* State,float Dt)
             break;
         }
     }else if(FParse::Param(FCommandLine::Get(),TEXT("GearFirst"))){
-        if(Film && Step>=7 && Step<=9 && State->Notice.IsEmpty() && (Step!=9 || Bag.Owned!=5)){
+        if(Film && Step>=7 && Step<=9 && State->Notice.IsEmpty() && (Step!=9 || BaseOwned(Bag.Owned)!=5)){
             FString Id;
             FGuid Token;
             if(!FParse::Value(FCommandLine::Get(),TEXT("FallTake="),Id) || Id.Len()!=32 ||
@@ -572,13 +576,13 @@ void UArenaGearPool::CheckGear(AArenaState* State,float Dt)
         }
         switch(Step){
         case 0:
-            if(Bag.Owned!=3 || (Available&2) || !Mine->Attachment.IsValid() || !Peer->Attachment.IsValid()) return;
+            if(BaseOwned(Bag.Owned)!=3 || (Available&2) || !Mine->Attachment.IsValid() || !Peer->Attachment.IsValid()) return;
             if(Mine->CueLeft<=0 || Mine->Recent!=1){Fail(TEXT("pickup cue"));return;}
             Probe->Life=Bag.Life;
             Tap(EKeys::Two);
             break;
         case 1:
-            if(Bag.Selected!=1 || Bag.Owned!=7 || Mine->DisplaySlot()!=1 || (Available&6)!=0) return;
+            if(Bag.Selected!=1 || BaseOwned(Bag.Owned)!=7 || Mine->DisplaySlot()!=1 || (Available&6)!=0) return;
             Tap(EKeys::MouseScrollUp);
             break;
         case 2:
@@ -593,7 +597,7 @@ void UArenaGearPool::CheckGear(AArenaState* State,float Dt)
         case 4:{
             if(State->Notice!=ArenaGearProbe::Prompt(Slot)) return;
             const uint16 Expected=(1u<<FMath::Max(3,Slot+1))-1;
-            if(Bag.Owned!=Expected || Mine->Local.Owned!=Expected) return;
+            if(BaseOwned(Bag.Owned)!=Expected || BaseOwned(Mine->Local.Owned)!=Expected) return;
             if(Bag.Ack!=uint32(3+Slot) || Bag.Selected!=(Slot?Slot-1:1) || Mine->DisplaySlot()!=Bag.Selected ||
                Mine->Charges(Slot)==0) return Fail(TEXT("unexpected grant or automatic equip"));
             const FKey Keys[ArenaGearProbe::Count]={EKeys::One,EKeys::Two,EKeys::Three,EKeys::Four,EKeys::Five,
@@ -612,15 +616,52 @@ void UArenaGearPool::CheckGear(AArenaState* State,float Dt)
             break;
         case 6:
             if(State->Notice!=TEXT("gear-complete")) return;
+            // In Circuit mode verify the 3 expansion slots (ImpactHammer=9, Minigun=10, Translocator=11)
+            // on the live owner pawn before running the final invalid-slot & death/respawn proofs.
+            if(Circuit){
+                for(uint8 ExtraSlot:{uint8(CircuitPlay::ImpactHammer),uint8(CircuitPlay::Minigun),uint8(CircuitPlay::Translocator)}){
+                    const auto& ExtraRow=Catalog[ExtraSlot];
+                    if(ExtraRow.Form==ArenaCatalog::EForm::Pulse || !ExtraRow.Collector || !ExtraRow.Collector[0]){
+                        Fail(TEXT("circuit expansion catalog entry"));
+                        return;
+                    }
+                    if(ExtraSlot!=CircuitPlay::Minigun && !(Bag.Owned&(1u<<ExtraSlot))){
+                        Fail(TEXT("circuit expansion starter missing"));
+                        return;
+                    }
+                }
+                // Exercise switching onto ImpactHammer (0 / slot 9) & Translocator (= / slot 11) cleanly.
+                Tap(EKeys::Zero);
+                Step=11;
+                break;
+            }
             // Hold the last item until both processes verified it. This final
             // invalid request must leave the selected equipment unchanged.
+            Mine->ServerSelect(255,Bag.Life,++Mine->RequestId);
+            Step=7;
+            break;
+        case 11:
+            if(Bag.Selected!=CircuitPlay::ImpactHammer || Mine->DisplaySlot()!=CircuitPlay::ImpactHammer || !Wears(Mine,CircuitPlay::ImpactHammer)){
+                if(Probe->Age>4) return Fail(TEXT("circuit ImpactHammer switch failed"));
+                return;
+            }
+            UE_LOG(LogTemp,Display,TEXT("GEAR owner key=0 action=%s mesh=%s"),Catalog[CircuitPlay::ImpactHammer].Action,Catalog[CircuitPlay::ImpactHammer].Collector);
+            Tap(EKeys::Equals);
+            Step=12;
+            break;
+        case 12:
+            if(Bag.Selected!=CircuitPlay::Translocator || Mine->DisplaySlot()!=CircuitPlay::Translocator || !Wears(Mine,CircuitPlay::Translocator)){
+                if(Probe->Age>4) return Fail(TEXT("circuit Translocator switch failed"));
+                return;
+            }
+            UE_LOG(LogTemp,Display,TEXT("GEAR owner key== action=%s mesh=%s"),Catalog[CircuitPlay::Translocator].Action,Catalog[CircuitPlay::Translocator].Collector);
             Mine->ServerSelect(255,Bag.Life,++Mine->RequestId);
             Step=7;
             break;
         case 7:
             if(!Fell(Hero) || Bag.Life==Probe->Life ||
                !ArenaGearProbe::CheckHand(Hero,Mine->Attachment.Get(),INDEX_NONE,Catalog)) return;
-            if(Bag.Owned!=1 || Mine->DisplaySlot()!=0){Fail(TEXT("death display"));return;}
+            if(BaseOwned(Bag.Owned)!=1 || Mine->DisplaySlot()!=0){Fail(TEXT("death display"));return;}
             if(Circuit){
                 auto* Rival=CastChecked<AArenaRunner>(Peer->GetOwner());
                 if(PC->GetViewTarget()!=Rival || !Hero->CanFollowFrag(Rival,State) ||
@@ -640,14 +681,14 @@ void UArenaGearPool::CheckGear(AArenaState* State,float Dt)
             if(Circuit && (Bag.Life!=Probe->Life+2 || Hero->RespawnFocus || PC->GetViewTarget()!=Hero ||
                !Wears(Peer,1) || !PC->PlayerCameraManager ||
                !PC->PlayerCameraManager->GetCameraLocation().Equals(Hero->Eyes->GetComponentLocation(),6.))) return;
-            if(Bag.Owned!=1 || Bag.Ack || Mine->DisplaySlot()!=0){Fail(TEXT("respawn display"));return;}
+            if(BaseOwned(Bag.Owned)!=1 || Bag.Ack || Mine->DisplaySlot()!=0){Fail(TEXT("respawn display"));return;}
             UE_LOG(LogTemp,Display,TEXT("GEAR owner respawn hand=1 collectors=1 slot=0"));
             if(Circuit){Mine->ServerSelect(1,Bag.Life,++Mine->RequestId); Step=9; return;}
             UE_LOG(LogTemp,Display,TEXT("GEAR owner passed"));
             Step=-1;
             break;
         case 9:
-            if(Bag.Ack!=1 || Bag.Owned!=5) return;
+            if(Bag.Ack!=1 || BaseOwned(Bag.Owned)!=5) return;
             if(Bag.Selected || Mine->DisplaySlot() || Mine->Charges(2)!=Catalog[2].MaxCharge)
                 return Fail(TEXT("reacquisition auto-equipped or lost charge"));
             Tap(EKeys::Three);
@@ -663,7 +704,7 @@ void UArenaGearPool::CheckGear(AArenaState* State,float Dt)
         switch(Step){
         case 0:
             if(!Wears(Peer,2)) return;
-            if(Bag.Owned!=1 || (Available&6)){Fail(TEXT("rejected client inventory"));return;}
+            if(BaseOwned(Bag.Owned)!=1 || (Available&6)){Fail(TEXT("rejected client inventory"));return;}
             Mine->ServerSelect(2,Bag.Life,++Mine->RequestId);
             Step=1;
             break;
@@ -675,7 +716,7 @@ void UArenaGearPool::CheckGear(AArenaState* State,float Dt)
             Step=2;
             break;
         case 2:
-            if(State->Notice!=ArenaGearProbe::Prompt(Slot) || Bag.Ack!=uint32(2+Slot) || Bag.Owned!=3) return;
+            if(State->Notice!=ArenaGearProbe::Prompt(Slot) || Bag.Ack!=uint32(2+Slot) || BaseOwned(Bag.Owned)!=3) return;
             if(Bag.Selected || Mine->DisplaySlot() || Mine->Equipped) return Fail(TEXT("observer selection changed"));
             if(!Wears(Peer,Slot)) return;
             UE_LOG(LogTemp,Display,TEXT("GEAR observer key=%d action=%s mesh=%s"),Slot+1,
@@ -691,14 +732,14 @@ void UArenaGearPool::CheckGear(AArenaState* State,float Dt)
                 return;
             }
             auto* Other=CastChecked<AArenaRunner>(Peer->GetOwner());
-            if(!Fell(Other) || Bag.Owned!=3 || Peer->Equipped ||
+            if(!Fell(Other) || BaseOwned(Bag.Owned)!=3 || Peer->Equipped ||
                !ArenaGearProbe::CheckHand(Other,Peer->Attachment.Get(),INDEX_NONE,Catalog)) return;
             UE_LOG(LogTemp,Display,TEXT("GEAR observer death hand=0 collectors=0"));
             Step=4;
             break;}
         case 4:
             if(!Restored(CastChecked<AArenaRunner>(Peer->GetOwner())) || !Wears(Peer,0)) return;
-            if(Bag.Owned!=3 || Bag.Selected!=int32(Circuit) || Mine->Equipped!=int32(Circuit) ||
+            if(BaseOwned(Bag.Owned)!=3 || Bag.Selected!=int32(Circuit) || Mine->Equipped!=int32(Circuit) ||
                Bag.Ack!=(Circuit?12u:11u)) return Fail(TEXT("observer inventory after respawn"));
             UE_LOG(LogTemp,Display,TEXT("GEAR observer respawn hand=1 collectors=1 slot=0"));
             if(Circuit){Mine->ServerSelect(2,Bag.Life,++Mine->RequestId); Step=5; return;}
@@ -707,7 +748,7 @@ void UArenaGearPool::CheckGear(AArenaState* State,float Dt)
             break;
         case 5:
             if(Bag.Ack!=13 || !Wears(Peer,2)) return;
-            if(Bag.Owned!=3 || Bag.Selected!=1 || Mine->Equipped!=1) return Fail(TEXT("observer received owner gear"));
+            if(BaseOwned(Bag.Owned)!=3 || Bag.Selected!=1 || Mine->Equipped!=1) return Fail(TEXT("observer received owner gear"));
             UE_LOG(LogTemp,Display,TEXT("GEAR observer reacquired key=3 action=%s mesh=%s"),Catalog[2].Action,Catalog[2].Collector);
             UE_LOG(LogTemp,Display,TEXT("GEAR observer passed"));
             Step=-1;

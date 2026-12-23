@@ -78,8 +78,14 @@ bool FSaltHitProfileTest::RunTest(const FString&)
     TestEqual(TEXT("Knot cannot hit at range"),Fire(SaltShop::Knot,0,0,300),0);
     TestEqual(TEXT("Knot impact pose"),SaltShop::BladeThrust(.07),1.f);
     TestEqual(TEXT("Knot recovered before repeat"),SaltShop::BladeThrust(.24),0.f);
-    TestEqual(TEXT("Wave armor after critical"),Fire(Wave,74,25),83);
-    TestEqual(TEXT("SaltPrism armor after critical"),Fire(SaltPrism,74,25),90);
+    Target->bHasHelmet=false;
+    TestEqual(TEXT("Wave unhelmeted armor bypassed on headshot"),Fire(Wave,74,25),108);
+    TestEqual(TEXT("SaltPrism unhelmeted armor bypassed on headshot"),Fire(SaltPrism,74,25),115);
+    TestEqual(TEXT("Wave vest absorbs body shot"),Fire(Wave,0,25),18);
+    Target->bHasHelmet=true;
+    TestEqual(TEXT("Wave armor+helmet absorbs critical"),Fire(Wave,74,25),83);
+    TestEqual(TEXT("SaltPrism armor+helmet absorbs critical"),Fire(SaltPrism,74,25),90);
+    Target->bHasHelmet=false;
     Target->Scorecard()->Team=0;
     TestEqual(TEXT("No damage to teammate"),Fire(Wave,74),0);
     Target->Scorecard()->Team=1;

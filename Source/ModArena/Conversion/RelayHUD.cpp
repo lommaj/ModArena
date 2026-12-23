@@ -20,14 +20,17 @@ constexpr FRoleHint Hints[]={
     {TEXT("Mender"), TEXT("Heal team +35 HP"),    TEXT("Hit to heal 8 HP")},
     {TEXT("Anchor"), TEXT("Shield 40   6s"),      TEXT("Hit to strip 10 shield")},
     {TEXT("Kite"),   TEXT("Haste +20%   5s"),     TEXT("Pierce / cut shield 2s")},
-    {TEXT("Weaver"), TEXT("Shield 12 / Ally CD -4s"),TEXT("Delay enemy ability 2s")}
+    {TEXT("Weaver"), TEXT("Shield 12 / Ally CD -4s"),TEXT("Delay enemy ability 2s")},
+    {TEXT("Pyro"),   TEXT("Thermal shield 20   4s"),TEXT("Airblast / Incendiary [Q]")},
+    {TEXT("Spy"),    TEXT("Sprint surge +20%   5s"),TEXT("Slow dart / Backstab [Q]")},
+    {TEXT("Engineer"),TEXT("Shield 25 / Ally CD -3s"),TEXT("Rail Pistol / Wrench [Q]")}
 };
 static_assert(UE_ARRAY_COUNT(Hints)==Relay::Count);
 
 const TCHAR* Refusal(uint8 Reason)
 {
     switch(Reason){
-    case Relay::InvalidRole:    return TEXT("Choose a role with keys 1 to 6");
+    case Relay::InvalidRole:    return TEXT("Choose a role with keys 1 to 9");
     case Relay::ReturnToSpawn:  return TEXT("Return to your spawn to switch");
     case Relay::NeedFullHealth: return TEXT("Restore 100 HP before switching");
     case Relay::CarryingFlag:   return TEXT("Deliver the flag before switching");
@@ -118,9 +121,13 @@ void ARelayHUD::DrawHUD()
     Label(P->Bindings.Hint(EKeys::RightMouseButton)+TEXT("   ")+Hint.Alternate,15,119,290,FLinearColor::White);
     Label(Context,318,119,309,Denied?FLinearColor::Yellow:FLinearColor::White);
     for(uint8 Slot=0;Slot<Relay::Count;++Slot){
-        const float Left=10+104*Slot;
-        Label(P->SlotHint(Slot)+TEXT(" ")+RelayHUD::Hints[Slot].Key,Left,143,100,Slot==I?Accent:FLinearColor::White,true);
-        if(Slot==I) DrawRect(Accent,X+(Left+4)*S,155*S,92*S,4*S);
+        const float Left=8+70*Slot;
+        Label(P->SlotHint(Slot)+TEXT(" ")+RelayHUD::Hints[Slot].Key,Left,143,66,Slot==I?Accent:FLinearColor::White,true);
+        if(Slot==I) DrawRect(Accent,X+(Left+3)*S,155*S,60*S,4*S);
+    }
+    if(P->HasSecondaryWeapon()){
+        const auto& Active=ArenaCatalog::View(State,0,ArenaCatalog::Kit(P));
+        Label(FString::Printf(TEXT("[Q] %s (%d/2)"),Active.Label,int32(P->RelayWeaponSlot)+1),445,68,185,Accent,true);
     }
     if(!P->bRoleMenu && State->bFromLobby && State->Ready && State->Warmup<=0 && !State->FreeRun &&
        !State->ReturnVote.Active() && (State->Layout=="Sunlock" || State->Layout=="Cableworks")){
@@ -153,17 +160,18 @@ void ARelayHUD::DrawRoles(const ARelayRunner& P,const AArenaState& State)
         const float K=S*FMath::Min(Size/FMath::Max(1.f,H),Width/FMath::Max(1.f,W));
         DrawText(Value,Color,X+Left*S,Y+Center*S-K*H*.5f,Font,K);
     };
-    Box({400,170,640,476},Ink);
+    Box({400,170,640,486},Ink);
     Box({400,170,640,3},Accent);
     Text(TEXT("SQUAD FORTRESS   /   CHOOSE A ROLE"),420,201,455,25,White);
+    const int32 Focus=P.RoleHover!=INDEX_NONE?P.RoleHover:P.RoleSelected;
     const auto Back=RelayMenu::Target(RelayMenu::Close);
-    Box(Back,P.RoleHover==RelayMenu::Close?Hover:Tile);
+    Box(Back,Focus==RelayMenu::Close?Hover:Tile);
     Text(TEXT("ESC   CLOSE"),Back.X+15,201,106,18,White);
     Text(TEXT("Switch at your spawn with 100 HP and no flag. Play continues."),421,240,600,18,Dim);
     for(int32 I=0;I<Relay::Count;++I){
         const auto R=RelayMenu::Target(I);
         const float Mid=R.Y+R.H*.5f;
-        const bool Selected=P.RelayRole==I,Over=P.RoleHover==I;
+        const bool Selected=P.RelayRole==I,Over=Focus==I;
         const FLinearColor Tint=P.bContrast?FLinearColor::Yellow:Crew[I].Tint;
         Box(R,Over?Hover:Selected?FLinearColor(.033f,.072f,.097f):Tile);
         if(Selected) Box({R.X,R.Y,6,R.H},Tint);
@@ -181,17 +189,17 @@ void ARelayHUD::DrawRoles(const ARelayRunner& P,const AArenaState& State)
     FString Status=Denied?FString(RelayHUD::Refusal(P.DeniedReason)):RelayHUD::Detail(P,State.Elapsed);
     if(Pending) Status=TEXT("Waiting for server");
     else if(!Denied && P.HasteUntil<=State.Elapsed && !(P.Barrier && P.BarrierUntil>State.Elapsed)){
-        if(P.RelayRole==Relay::Kite || P.RelayRole==Relay::Anchor) Status=TEXT("Support affects only you");
+        if(P.RelayRole==Relay::Kite || P.RelayRole==Relay::Anchor || P.RelayRole==Relay::Spy) Status=TEXT("Support affects only you");
         else if(P.RelayRole!=Relay::Warden) Status=TEXT("Nearby allies need clear sight within 6 m");
     }
-    Text(Status,421,560,600,19,Denied?FLinearColor::Yellow:Dim);
+    Text(Status,421,582,600,17,Denied?FLinearColor::Yellow:Dim);
     auto Action=RelayMenu::Target(RelayMenu::Support);
-    Box(Action,Ready?(P.RoleHover==RelayMenu::Support?FLinearColor::White:Accent):Tile);
+    Box(Action,Ready?(Focus==RelayMenu::Support?FLinearColor::White:Accent):Tile);
     const FLinearColor Button=Ready?FLinearColor::Black:White;
     Text(P.Bindings.Hint(EKeys::E)+TEXT("   USE SUPPORT    /    ")+RelayHUD::Hints[P.RelayRole].Key,
-        Action.X+16,605,411,21,Button);
+        Action.X+16,618,411,20,Button);
     const FString Charge=Ready?FString(TEXT("READY")):Wait?FString::Printf(TEXT("IN %ds"),Wait):FString(TEXT("WAIT"));
-    Text(Charge,913,605,98,20,Button);
+    Text(Charge,913,618,98,19,Button);
     if(Wait) Box({Action.X,Action.Y+Action.H-5,Action.W*P.SupportFraction(State.Elapsed),5},Accent);
 }
 

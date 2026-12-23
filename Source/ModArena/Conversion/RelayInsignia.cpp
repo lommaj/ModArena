@@ -27,12 +27,15 @@ struct FPattern
     int32 Pairs[LayerCount];
 };
 const FPattern Patterns[]={
-    {TEXT("Arena.Relay.Courier"),{4,4,3}},
-    {TEXT("Arena.Relay.Warden"), {3,3,3}},
-    {TEXT("Arena.Relay.Mender"), {6,4,5}},
-    {TEXT("Arena.Relay.Anchor"), {15,14,5}},
-    {TEXT("Arena.Relay.Kite"),   {3,4,4}},
-    {TEXT("Arena.Relay.Weaver"), {6,5,5}}
+    {TEXT("Arena.Relay.Courier"), {4,4,3}},
+    {TEXT("Arena.Relay.Warden"),  {3,3,3}},
+    {TEXT("Arena.Relay.Mender"),  {6,4,5}},
+    {TEXT("Arena.Relay.Anchor"),  {15,14,5}},
+    {TEXT("Arena.Relay.Kite"),    {3,4,4}},
+    {TEXT("Arena.Relay.Weaver"),  {6,5,5}},
+    {TEXT("Arena.Relay.Pyro"),    {3,3,2}},
+    {TEXT("Arena.Relay.Spy"),     {2,3,2}},
+    {TEXT("Arena.Relay.Engineer"),{4,3,3}}
 };
 constexpr int32 IndicesPerPair=2*14*6; // Two caps and twelve side quads per side.
 
@@ -186,6 +189,39 @@ struct FYoke
         }
     }
 
+    void Pyro()
+    {
+        // Twin angled fuel-tank cylinders flanking the spine with glowing pilot tips.
+        for(double X:{16.0,24.5}){
+            Panel(Base,7.5,18.2,1.1,{X-2.8,-9.0},{X+2.8,-9.0},{X+2.8,14.5},{X-2.8,14.5});
+            Panel(Team,7.1,18.6,0.38,{X-2.0,-7.0},{X+2.0,-7.0},{X+2.0,12.5},{X-2.0,12.5});
+            Panel(Inlay,6.8,19.0,0.28,{X-1.2,11.0},{X+1.2,11.0},{X+1.2,15.2},{X-1.2,15.2});
+        }
+    }
+
+    void Spy()
+    {
+        // Sleek swept cloak-collar chevron fin — compact stealth silhouette.
+        Panel(Base,7.4,16.6,0.9,{13.5,-6.0},{31.0,2.0},{27.5,11.5},{13.5,3.5});
+        Rail(Team,7.0,17.0,3.2,{15.0,-3.5},{28.5,4.2});
+        Rail(Team,7.0,17.0,2.4,{15.0,1.5},{26.0,9.0});
+        Rail(Inlay,6.6,17.4,1.2,{16.5,-1.0},{27.5,6.8});
+        Rail(Inlay,6.6,17.4,1.2,{16.5,3.5},{24.5,9.5});
+    }
+
+    void Engineer()
+    {
+        // Open U-shaped jaw yoke like a spanner/wrench head with crossbar struts.
+        Rail(Base,7.6,18.0,4.2,{15.0,-8.0},{15.0,13.5});
+        Rail(Base,7.6,18.0,4.2,{27.5,-8.0},{27.5,13.5});
+        Rail(Base,7.2,18.4,4.0,{14.0,-6.5},{28.5,-6.5});
+        Rail(Team,7.2,18.4,2.4,{15.0,-4.0},{15.0,12.0});
+        Rail(Team,7.2,18.4,2.4,{27.5,-4.0},{27.5,12.0});
+        Rail(Inlay,6.8,18.8,1.5,{15.0,4.5},{27.5,4.5});
+        Panel(Inlay,6.6,19.1,0.3,{17.5,11.0},{25.0,11.0},{25.0,16.0},{17.5,16.0});
+        Panel(Inlay,6.6,19.1,0.3,{19.0,-10.5},{23.5,-10.5},{23.5,-6.5},{19.0,-6.5});
+    }
+
     void Build(uint8 Role)
     {
         // Leave the back crest (±9.9 cm) and both upper-arm patches exposed.
@@ -196,6 +232,9 @@ struct FYoke
         case 3: Anchor(); return;
         case 4: Kite(); return;
         case 5: Weaver(); return;
+        case 6: Pyro(); return;
+        case 7: Spy(); return;
+        case 8: Engineer(); return;
         default: break;
         }
         if(Role==1){

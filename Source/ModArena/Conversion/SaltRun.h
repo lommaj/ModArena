@@ -4,11 +4,11 @@
 #include "SaltDefusal.h"
 #include "SaltRecoil.h"
 #include "SaltAmmo.h"
-#include "GameFramework/PlayerController.h"
+#include "Core/ArenaPlayerController.h"
 #include "SaltRun.generated.h"
 
 UCLASS()
-class ASaltSeatController : public APlayerController
+class ASaltSeatController : public AArenaPlayerController
 {
     GENERATED_BODY()
 #if WITH_DEV_AUTOMATION_TESTS
@@ -33,6 +33,21 @@ struct FSaltDrop
     UPROPERTY() int32 Kit=0;
     UPROPERTY() FSaltAmmo Ammo;
     UPROPERTY() FVector_NetQuantize10 Location=FVector::ZeroVector;
+};
+
+USTRUCT()
+struct FSaltDefusalNetState
+{
+    GENERATED_BODY()
+    UPROPERTY() bool bEnabled=false;
+    UPROPERTY() uint8 Phase=0;
+    UPROPERTY() uint8 Outcome=0;
+    UPROPERTY() int32 CarrierId=INDEX_NONE;
+    UPROPERTY() int32 DefuserId=INDEX_NONE;
+    UPROPERTY() int32 PlantedSite=INDEX_NONE;
+    UPROPERTY() int32 ProgressPct=0;
+    UPROPERTY() float FuseRemaining=0.f;
+    UPROPERTY() FVector_NetQuantize10 CoreLocation=FVector::ZeroVector;
 };
 
 UCLASS()
@@ -60,6 +75,8 @@ public:
     UPROPERTY(Replicated) int32 Attacking=0;
     UPROPERTY(Replicated) int32 Progress=0;
     UPROPERTY(Replicated) int32 Site=-1;
+    UPROPERTY(Replicated) FSaltDefusalNetState DefusalNet;
+    UPROPERTY(Replicated) double LiveStartedAt=0;
     virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& Out) const override;
 };
 
@@ -74,34 +91,64 @@ public:
     double BladeStartedAt=-1.; // Local cosmetic clock, never used for damage.
     uint8 SelectedGrenade=0;
     uint8 AvailableGrenade(bool Cycle=false) const;
-    UPROPERTY(Replicated) int32 Credits=4;
+    UPROPERTY(Replicated) int32 Credits=800;
     UPROPERTY(Replicated) int32 Kit=0;
+    UPROPERTY(Replicated) int32 PrimaryKit=INDEX_NONE;
+    UPROPERTY(Replicated) int32 SidearmKit=0;
+    UPROPERTY(Replicated) uint8 ActiveSlot=1; // 0=Primary, 1=Sidearm, 2=Knife
+    UPROPERTY(Replicated) uint8 PreviousSlot=1;
     UPROPERTY(Replicated) FSaltAmmo Ammo;
-    // Server-only backup. Dropping a retrieved kit restores the same sidearm.
+    // Server-only per-slot ammo backups. Switching slots preserves magazine/reserve state.
     FSaltAmmo StowedStarter;
+    FSaltAmmo PrimaryAmmo;
+    FSaltAmmo SidearmAmmo;
+    void SaveActiveSlotAmmo();
+    int32 PrimaryPaidThisRound=0;
+    int32 SidearmPaidThisRound=0;
+    TArray<FString> LedgerEntries;
+    UPROPERTY(Replicated) FString RoundLedger;
+    void AddLedgerEntry(const FString& Entry);
+    void PublishLedger();
     UFUNCTION(Server,Reliable) void ServerReload(int32 Phase,int32 ExpectedKit);
+    UFUNCTION(Server,Reliable) void ServerSelectSlot(uint8 NewSlot);
+    UFUNCTION(Server,Reliable) void ServerSetInteract(bool bHeld);
+    bool EquipSlot(uint8 NewSlot);
+    bool bHoldingInteract=false;
+    bool bLastSentInteract=false;
     bool TrySpendAmmo();
     UPROPERTY(Replicated) int32 Armor=0;
+    UPROPERTY(Replicated) bool bHasHelmet=false;
+    UPROPERTY(Replicated) bool bHasDefuseKit=false;
     UPROPERTY(Replicated) bool bCarriedKit=false;
     // Server-only. A late spectator did not participate in this round.
     bool bPlayedRound=false;
     void ChooseKit(int32 Index);
     void BuyArmor();
+    void BuyVestHelmet();
+    void BuyDefuseKit();
+    void BuyGrenade(uint8 Kind);
+    void SubmitPurchase(uint8 Kind,int32 Index);
     UFUNCTION(Server,Reliable) void ServerOrder(int32 Index,bool bArmor,int32 Phase);
+    UFUNCTION(Server,Reliable) void ServerPurchase(uint8 Kind,int32 Index,int32 Phase);
     UFUNCTION(Server,Reliable) void ServerTransfer(int32 DropId,int32 Phase);
-    // One HE, smoke and flash per participant per round.
-    UPROPERTY(Replicated) uint8 GrenadeMask=7;
+    // Buyable HE, smoke and flash grenades (starts empty; unthrown grenades survive rounds).
+    UPROPERTY(Replicated) uint8 GrenadeMask=0;
     UPROPERTY(Replicated) double GrenadeReadyAt=0;
     double BlindedUntil=0;
     bool ThrowingGrenade() const;
     bool FlashBlinded() const;
+    bool CanBuyNow(const ASaltRunState& State) const;
+    void DismissBuyMenu(APlayerController& PC){bBuyMenuOpen=false; CloseShopCursor(PC);}
+    bool bBuyMenuOpen=false;
+    int32 SelectedCard=0;
+    int32 LastBuySerial=-1;
     UFUNCTION(Server,Reliable) void ServerThrowGrenade(uint8 Kind,int32 Phase);
     UFUNCTION(Client,Reliable) void ClientGrenadeFlash(float Strength,int32 Phase);
     UPROPERTY(Replicated) bool bUtilitySpent=false;
     UFUNCTION(Client,Reliable) void ShopReply(const FString& Message);
     FString ShopNotice;
     double ShopNoticeUntil=0;
-    int32 AbsorbArmor(int32 Damage);
+    int32 AbsorbArmor(int32 Damage,bool bHeadshot=false);
     bool CanFollowSalt(const AArenaRunner* Target,const AArenaState* State) const;
 #if WITH_EDITOR
     bool VerifyWaveFlash(bool Fired) const;
@@ -111,6 +158,7 @@ public:
     virtual void Tick(float Dt) override;
     virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& Out) const override;
     virtual bool ConsumePlayInput(APlayerController* PC,AArenaState* State) override;
+    virtual bool DismissConversionOverlay(APlayerController* PC) override { if(!bBuyMenuOpen || !PC) return false; DismissBuyMenu(*PC); return true; }
 private:
     friend class ASaltHUD;
 #if !UE_BUILD_SHIPPING
@@ -176,6 +224,8 @@ public:
     virtual bool AllowRespawn() const override {return false;}
     virtual void ResetModeEffects(AArenaRunner* Player,bool Spawning) override;
     virtual int32 FilterDamage(AArenaRunner* Player,int32 Damage) override;
+    virtual int32 FilterDamageHit(AArenaRunner* Player,int32 Damage,bool bHeadshot) override;
+    virtual void OnElimination(AArenaRunner* Killer,AArenaRunner* Victim) override;
     virtual bool AllowContact(AArenaRunner* Player) const override;
     virtual bool UseAlternateStart(AArenaRunner* Player,FVector& Location) const override;
     virtual bool PlayConversionAction(AArenaRunner* Player,bool Alternate,FVector Start,FVector Aim) override;
@@ -197,6 +247,7 @@ private:
     void Decline(ASaltSeatController* PC,bool Reserved);
     void Reserve(ASaltSeatController* PC);
     void JoinNormally(APlayerController* PC);
+    void SyncDefusalNet();
     FGuid RoomId;
     TSharedPtr<struct FSaltReservation> ReservedSeat;
     bool bRoomReloading=false;
@@ -204,6 +255,9 @@ private:
     virtual void PhaseEntered(const FArenaFlowState& State) override;
     virtual void RosterChanged() override;
     float Hold=0;
+    int32 LossStreak[2]={0,0};
+    bool bPlantedThisRound=false;
+    ESaltDefusalOutcome LastDefusalOutcome=ESaltDefusalOutcome::None;
     bool bDefusalRules=false;
     FSaltDefusalState Defusal;
     void AwardSide(int32 Winner);

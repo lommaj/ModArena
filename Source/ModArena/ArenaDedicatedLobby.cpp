@@ -1,4 +1,5 @@
 #include "ArenaMode.h"
+#include "ArenaTeamBots.h"
 #include "Engine/World.h"
 #include "GameFramework/PlayerController.h"
 #include "Kismet/GameplayStatics.h"
@@ -21,7 +22,7 @@ bool AArenaMode::ReloadDedicatedRoom()
 {
     if(GetNetMode()!=NM_DedicatedServer || !Match || !Match->bFromLobby) return false;
     FString Next=TEXT("/Engine/Maps/Entry?game=")+GetClass()->GetPathName()+TEXT("?Front=Room");
-    for(const TCHAR* Key:{TEXT("Arena"),TEXT("Mode"),TEXT("Profile"),TEXT("Target"),TEXT("TimeLimit"),TEXT("Switches"),TEXT("BotSlots")}){
+    for(const TCHAR* Key:{TEXT("Arena"),TEXT("Mode"),TEXT("Profile"),TEXT("Target"),TEXT("TimeLimit"),TEXT("Switches"),TEXT("BotSlots"),TEXT("Defusal"),TEXT("RelayCrew")}){
         const auto Value=UGameplayStatics::ParseOption(OptionsString,Key);
         if(!Value.IsEmpty()) Next+=FString::Printf(TEXT("?%s=%s"),Key,*Value);
     }
@@ -56,7 +57,8 @@ void AArenaMode::TickDedicatedLobby(float Dt)
     }
     // Allow 1 human to ready up immediately when bot backfill is enabled (BOT_SLOTS > 0).
     // Pure PvP dedicated rooms (-HumansOnly) require at least 2 ready humans.
-    const int32 MinHumans=(!Match->bHumansOnly && Match->BotSlots>0)?1:2;
+    const bool bModeSupportsBots=!Match->bHumansOnly && Match->BotSlots>0 && (ArenaTeams::Hosted(*this) || ArenaTeams::HostedDeathmatch(*this));
+    const int32 MinHumans=bModeSupportsBots?1:2;
     const bool Enough=Present>=MinHumans && Ready==Present;
     if(!Match->bLobbyOpen){
         if(Enough) return;

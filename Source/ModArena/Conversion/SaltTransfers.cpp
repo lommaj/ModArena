@@ -100,12 +100,34 @@ const FSaltDrop* ASaltRunState::Nearest(const ASaltRunner& Player) const
 bool ASaltRunState::Publish(ASaltRunner& P,const FSaltDrop* Taken)
 {
     auto* Mode=GetWorld()->GetAuthGameMode<ASaltRunMode>();
-    if(!Mode || !HasAuthority() || (!Taken && !P.Kit)) return false;
-    const int32 Old=P.Kit;
-    const int32 Next=Taken?Taken->Kit:0;
+    if(!Mode || !HasAuthority()) return false;
+    if(!Taken && (!P.Kit || SaltShop::IsKnifeKit(P.Kit))) return false;
+    P.SaveActiveSlotAmmo();
+    const int32 IncomingKit=Taken?Taken->Kit:INDEX_NONE;
+    const bool bIncomingPrimary=Taken && SaltShop::IsPrimaryKit(IncomingKit);
+    const bool bIncomingSidearm=Taken && SaltShop::IsSidearmKit(IncomingKit);
+    int32 Old=0;
+    FSaltAmmo OldAmmo;
+    if(Taken){
+        if(bIncomingPrimary){
+            Old=P.PrimaryKit!=INDEX_NONE?P.PrimaryKit:0;
+            OldAmmo=P.PrimaryAmmo;
+        }else if(bIncomingSidearm){
+            Old=P.SidearmKit!=0?P.SidearmKit:0;
+            OldAmmo=P.SidearmAmmo;
+        }else{
+            Old=P.Kit;
+            OldAmmo=P.Ammo;
+        }
+    }else{
+        Old=P.Kit;
+        OldAmmo=P.Ammo;
+    }
+    const int32 Next=Taken?IncomingKit:0;
     // Taken points inside Drops and may be overwritten by this swap.
     const FSaltAmmo Incoming=Taken?Taken->Ammo:P.StowedStarter;
-    if(Incoming.Kit!=Next || P.Ammo.Kit!=Old) return false;
+    if(Taken && Incoming.Kit!=Next) return false;
+    if(!Taken && OldAmmo.Kit!=Old) return false;
     FSaltDrop Replacement;
     if(Old){
         if(LastDrop==MAX_int32) return false;
@@ -119,7 +141,7 @@ bool ASaltRunState::Publish(ASaltRunner& P,const FSaltDrop* Taken)
             Replacement.Location=Floor.ImpactPoint+FVector(0,0,SaltShop::Hover);
         }
         Replacement.Kit=Old;
-        Replacement.Ammo=P.Ammo;
+        Replacement.Ammo=OldAmmo;
         Replacement.Ammo.Cancel();
         Replacement.Id=++LastDrop;
     }
@@ -128,14 +150,52 @@ bool ASaltRunState::Publish(ASaltRunner& P,const FSaltDrop* Taken)
         if(Old) Drops[Slot]=Replacement;
         else Drops.RemoveAt(Slot);
     }else Drops.Add(Replacement);
-    if(!Old){
-        P.StowedStarter=P.Ammo;
-        P.StowedStarter.Cancel();
+    if(Taken){
+        if(bIncomingPrimary){
+            if(P.ActiveSlot!=0) P.PreviousSlot=P.ActiveSlot;
+            P.PrimaryKit=Next;
+            P.PrimaryAmmo=Incoming;
+            P.PrimaryPaidThisRound=0;
+            P.ActiveSlot=0;
+            P.Kit=Next;
+            P.Ammo=Incoming;
+        }else if(bIncomingSidearm){
+            if(P.ActiveSlot!=1) P.PreviousSlot=P.ActiveSlot;
+            P.SidearmKit=Next;
+            P.SidearmAmmo=Incoming;
+            if(P.SidearmKit==0) P.StowedStarter=Incoming;
+            P.SidearmPaidThisRound=0;
+            P.ActiveSlot=1;
+            P.Kit=Next;
+            P.Ammo=Incoming;
+        }else{
+            P.Kit=Next;
+            P.Ammo=Incoming;
+        }
+    }else{
+        if(SaltShop::IsPrimaryKit(Old)){
+            P.PreviousSlot=1;
+            P.PrimaryKit=INDEX_NONE;
+            P.PrimaryPaidThisRound=0;
+            P.ActiveSlot=1;
+            P.Kit=P.SidearmKit;
+            P.Ammo=P.SidearmAmmo.Kit==P.SidearmKit?P.SidearmAmmo:P.StowedStarter;
+            if(P.Ammo.Kit!=P.Kit) P.Ammo.Equip(P.Kit);
+            P.SidearmAmmo=P.Ammo;
+            if(P.SidearmKit==0) P.StowedStarter=P.SidearmAmmo;
+        }else{
+            P.SidearmKit=0;
+            P.SidearmPaidThisRound=0;
+            P.ActiveSlot=1;
+            P.Kit=0;
+            P.Ammo=P.StowedStarter;
+            if(P.Ammo.Kit!=0) P.Ammo.Equip(0);
+            P.SidearmAmmo=P.Ammo;
+            P.StowedStarter=P.SidearmAmmo;
+        }
     }
-    P.Kit=Next;
-    P.Ammo=Incoming;
     if(P.Health>0 && !P.ThrowingGrenade()) P.Ammo.Advance(GetServerWorldTimeSeconds());
-    P.bCarriedKit=Next!=0;
+    P.bCarriedKit=(P.PrimaryKit!=INDEX_NONE) || (P.SidearmKit!=0);
     if(Old) Mode->Record(TEXT("salt.drop"),&P,Old);
     if(Next) Mode->Record(TEXT("salt.take"),&P,Next);
     P.ForceNetUpdate();
@@ -149,12 +209,13 @@ void ASaltRunner::ServerTransfer_Implementation(int32 DropId,int32 Phase)
     auto* Mode=GetWorld()->GetAuthGameMode<ASaltRunMode>();
     auto* State=GetWorld()->GetGameState<ASaltRunState>();
     if(!Mode || !State || !Mode->Players.Contains(this) || !Scorecard()) return;
-    if(Phase!=State->Flow.Serial || State->Winner>=0 || !Mode->AllowContact(this))
+    const bool bAllowPhase=State->Flow.Phase=="Buy" || Mode->AllowContact(this);
+    if(Phase!=State->Flow.Serial || State->Winner>=0 || !bAllowPhase)
         return ShopReply(TEXT("Round changed"));
-    if(Health<=0 || !bPlayedRound || Scorecard()->IsOnlyASpectator() || !FMath::IsWithinInclusive(Scorecard()->Team,0,1))
+    if(Health<=0 || (State->Flow.Phase=="Live" && !bPlayedRound) || Scorecard()->IsOnlyASpectator() || !FMath::IsWithinInclusive(Scorecard()->Team,0,1))
         return ShopReply(TEXT("Active players only"));
     if(!DropId){
-        if(!Kit) return ShopReply(TEXT("Keep your starter"));
+        if(!Kit || SaltShop::IsKnifeKit(Kit)) return ShopReply(TEXT("Keep your starter"));
         return ShopReply(State->Publish(*this)?TEXT("Dropped"):TEXT("Cannot drop here"));
     }
     const auto* Item=State->Drops.FindByPredicate([DropId](const FSaltDrop& D){return D.Id==DropId;});
@@ -162,7 +223,8 @@ void ASaltRunner::ServerTransfer_Implementation(int32 DropId,int32 Phase)
     if(SaltDistanceSquared(*this,*Item)>FMath::Square(double(SaltShop::PickupRadius))) return ShopReply(TEXT("Too far away"));
     if(!SaltVisible(*State,*this,*Item)) return ShopReply(TEXT("Path blocked"));
     if(State->Nearest(*this)!=Item) return ShopReply(TEXT("Closer item first"));
-    const bool Swap=Kit!=0;
+    const bool Swap=(SaltShop::IsPrimaryKit(Item->Kit) && PrimaryKit!=INDEX_NONE) ||
+        (SaltShop::IsSidearmKit(Item->Kit) && SidearmKit!=0);
     if(!State->Publish(*this,Item)) return ShopReply(TEXT("Cannot swap here"));
     ShopReply(Swap?TEXT("Swapped"):TEXT("Collected"));
 }

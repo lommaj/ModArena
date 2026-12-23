@@ -1,6 +1,9 @@
 #include "ArenaGear.h"
 #include "ArenaMode.h"
 #include "ArenaCatalog.h"
+#include "ArenaAnimInstance.h"
+#include "GoreLab.h"
+#include "Components/SkeletalMeshComponent.h"
 #include "Engine/World.h"
 #if !UE_SERVER
 #include "ArenaTimbre.h"
@@ -15,6 +18,33 @@
 
 namespace ArenaActionAudio
 {
+// Apply the existing accepted action cue to the world model, including
+// spectator views and headless authority. The owner's camera stays separate.
+static void StockImpulse(const AArenaState* State,int32 SourceId,uint8 Slot)
+{
+    if(!State || SourceId<0) return;
+    const auto Rows=ArenaCatalog::Rows(ArenaCatalog::Profile(State));
+    if(!Rows.IsValidIndex(Slot)) return;
+    USkeletalMeshComponent* Mesh=nullptr;
+    const int32 Index=MAX_int32-SourceId;
+    const auto* Mode=State->GetWorld()->GetAuthGameMode<AArenaMode>();
+    const auto& Guides=Mode?Mode->Bots:State->RemoteBots;
+    if(Guides.IsValidIndex(Index)){
+        auto* Rig=Guides[Index].Get();
+        if(IsValid(Rig) && !Rig->Fallen) Mesh=Rig->Body;
+    }else{
+        for(const auto& PS:State->PlayerArray){
+            if(!PS || PS->GetPlayerId()!=SourceId) continue;
+            const auto* Runner=Cast<AArenaRunner>(PS->GetPawn());
+            if(Runner && Runner->Health>0 && !Runner->Frozen) Mesh=Runner->GetMesh();
+            break;
+        }
+    }
+    if(Mesh && !Mesh->IsSimulatingPhysics())
+        if(auto* Anim=Cast<UArenaLocomotionAnimInstance>(Mesh->GetAnimInstance()))
+            Anim->OnWeaponShot(Rows[Slot].Form);
+}
+
 // One multicast per pool tick. Match the mixer voice budget and never
 // carry old sounds into a later tick to make room for a large visual fan.
 constexpr int32 Voices=16;
@@ -47,6 +77,7 @@ void UArenaGearPool::PresentAction(FVector From,int32 SourceId,uint8 Slot,bool A
     // Each event identifies the committed slot. The observer may hear it
     // after a switch or respawn and should never look up current equipment.
     const ENetMode Net=S->GetNetMode();
+    ArenaActionAudio::StockImpulse(S,SourceId,Slot);
     if(Net!=NM_DedicatedServer) HearAction(From,SourceId,Slot,Alternate);
     if(Net==NM_Standalone) return;
     if(!ArenaActionAudio::Append(PendingActions,From,SourceId,Slot,Alternate)){
@@ -70,6 +101,20 @@ void UArenaGearPool::FlushActionAudio(bool Stop)
     });
 }
 
+static const ArenaCatalog::FRow* ResolveActionRow(const FString& Pack,uint8 Slot)
+{
+    const auto Rows=ArenaCatalog::Rows(Pack);
+    if(Pack==TEXT("relay") && Slot>=Rows.Num()){
+        const int32 Sub=int32(Slot)-Rows.Num();
+        const auto Sidearms=ArenaCatalog::RelaySidearms();
+        if(Sub==0 && Sidearms.Num()>0) return &Sidearms[0];
+        if(Sub==1 && Sidearms.Num()>1) return &Sidearms[1];
+        if(Sub==2) return &ArenaCatalog::Rows(TEXT("salt"))[SaltShop::Knot];
+        return nullptr;
+    }
+    return Rows.IsValidIndex(Slot)?&Rows[Slot]:nullptr;
+}
+
 void UArenaGearPool::PredictLocalAction(const AArenaRunner* Hero,bool Alternate)
 {
 #if !UE_SERVER
@@ -78,7 +123,6 @@ void UArenaGearPool::PredictLocalAction(const AArenaRunner* Hero,bool Alternate)
     if(!World || !S || S->GetNetMode()!=NM_Client || !S->bFromLobby || S->bLobbyOpen ||
        S->Warmup>0 || S->Winner>=0 || !Hero || !Hero->IsLocallyControlled() || !Hero->Scorecard()) return;
     const FString Pack=ArenaCatalog::Profile(S);
-    const auto CatalogRows=ArenaCatalog::Rows(Pack);
     uint8 Slot=0;
     if(Pack==TEXT("arena") || Pack==TEXT("circuit")){
         const auto* Gear=Hero->FindComponentByClass<UArenaGear>();
@@ -87,10 +131,10 @@ void UArenaGearPool::PredictLocalAction(const AArenaRunner* Hero,bool Alternate)
         if(!Gear->Charges(Slot)) return;
     }else{
         const int32 KitIndex=ArenaCatalog::Kit(Hero);
-        if(!CatalogRows.IsValidIndex(KitIndex)) return;
+        if(KitIndex<0 || !ResolveActionRow(Pack,uint8(KitIndex))) return;
         Slot=uint8(KitIndex);
     }
-    if(!CatalogRows.IsValidIndex(Slot)) return;
+    if(!ResolveActionRow(Pack,Slot)) return;
     const FVector Origin=Hero->GetActorLocation()+FVector(0,0,66);
     HearAction(Origin,Hero->Scorecard()->GetPlayerId(),Slot,Alternate);
     const double Now=World->GetTimeSeconds();
@@ -113,6 +157,7 @@ void UArenaGearPool::HearActions_Implementation(const TArray<FArenaActionCue>& C
         if(World->GetTimeSeconds()>PredictedOwnerAudioUntil) PredictedOwnerAudio=0;
     }
     for(const auto& Cue:Cues){
+        ArenaActionAudio::StockImpulse(Cast<AArenaState>(GetOwner()),Cue.SourceId,Cue.Slot);
         if(LocalPlayerId!=INDEX_NONE && Cue.SourceId==LocalPlayerId && PredictedOwnerAudio>0){
             --PredictedOwnerAudio;
             continue;
@@ -130,14 +175,18 @@ void UArenaGearPool::HearAction(FVector From,int32 SourceId,uint8 Slot,bool Alte
     const auto* PC=World->GetFirstPlayerController();
     const auto* Me=PC?Cast<AArenaRunner>(PC->GetPawn()):nullptr;
     if(!Me || !Me->Scorecard()) return;
-    const auto CatalogRows=ArenaCatalog::Rows(ArenaCatalog::Profile(S));
-    if(!CatalogRows.IsValidIndex(Slot)) return;
+    const FString Pack=ArenaCatalog::Profile(S);
+    const auto* Row=ResolveActionRow(Pack,Slot);
+    if(!Row) return;
     const bool Local=SourceId==Me->Scorecard()->GetPlayerId();
     // Reuse the accepted shot's owner and kit. Muting audio must not mute
     // the remote gun, and the first-person shooter already predicted it.
-    const bool Blade=CatalogRows[Slot].Form==ArenaCatalog::EForm::Knot;
-    const bool Mounted=S->Playlist=="SALTRUN" || ArenaCatalog::Profile(S)==TEXT("arena");
-    if(!Local && !Alternate && Mounted && (Blade || (!Me->bReduced && !Me->bStableView && Me->EffectsPreset!=0))){
+    const bool Blade=Row->Form==ArenaCatalog::EForm::Knot;
+    const bool Melee=(Blade || Row->Form==ArenaCatalog::EForm::Wrench ||
+                      Row->Form==ArenaCatalog::EForm::ImpactHammer ||
+                      Row->Form==ArenaCatalog::EForm::Flux);
+    const bool Mounted=S->Playlist=="SALTRUN" || Pack==TEXT("arena") || ArenaCatalog::IsCircuit(S);
+    if(!Local && !Alternate && Mounted && (Blade || (!Melee && !Me->bReduced && !Me->bStableView && Me->EffectsPreset!=0))){
         for(const auto& PS:S->PlayerArray){
             if(!PS || PS->GetPlayerId()!=SourceId) continue;
             auto* Shooter=Cast<AArenaRunner>(PS->GetPawn());
@@ -148,20 +197,20 @@ void UArenaGearPool::HearAction(FVector From,int32 SourceId,uint8 Slot,bool Alte
                 break;
             }
             auto* Gear=Shooter?Shooter->FindComponentByClass<UArenaGear>():nullptr;
-            if(Gear && Gear->FlashSection!=INDEX_NONE && Gear->Worn==uint8(CatalogRows[Slot].Form))
+            if(Gear && Gear->FlashSection!=INDEX_NONE && Gear->Worn==uint8(Row->Form))
                 Gear->FlashLeft=S->Playlist=="SALTRUN"?.025f:.038f;
             break;
         }
     }
     if(!FMath::IsFinite(Me->Volume) || Me->Volume<=0) return;
-    const bool Suppressed=CatalogRows[Slot].Form==ArenaCatalog::EForm::Veil && !Alternate;
+    const bool Suppressed=Row->Form==ArenaCatalog::EForm::Veil && !Alternate;
     const float Gain=FMath::Min(Me->Volume,1.f)*(Local?.46f:.32f)*(Suppressed?.36f:1.f);
-    const auto Samples=ArenaTimbre::Samples(CatalogRows[Slot].Action,Alternate);
+    const auto Samples=ArenaTimbre::Samples(Row->Action,Alternate);
     if(Samples.IsEmpty()) return;
 #if WITH_EDITOR
     if(FParse::Param(FCommandLine::Get(),TEXT("ActionAudioProof"))){
         UE_LOG(LogTemp,Display,TEXT("ACTION_SOUND source=%d local=%d action=%s alt=%d samples=%d"),
-            SourceId,int32(Local),CatalogRows[Slot].Action,int32(Alternate),Samples.Num());
+            SourceId,int32(Local),Row->Action,int32(Alternate),Samples.Num());
     }
     if(auto* Mode=World->GetAuthGameMode<AArenaMode>(); Mode && FParse::Param(FCommandLine::Get(),TEXT("CueReview"))){
         const float Distance=FVector::Distance(Me->GetActorLocation(),From);
@@ -209,6 +258,22 @@ void UArenaGearPool::HearAction(FVector From,int32 SourceId,uint8 Slot,bool Alte
         UGameplayStatics::SpawnSound2D(World,Wave,Gain,1.f,0.f,ActionVoices):
         UGameplayStatics::SpawnSoundAtLocation(World,Wave,From,FRotator::ZeroRotator,Gain,1.f,0.f,ActionFalloff,ActionVoices);
     if(Audio) Audio->StopDelayed(Wave->Duration+.05f);
+    if(Local){
+        const FStringView ActView(Row->Action);
+        if(ActView==TEXT("focus") || ActView==TEXT("lance") || ActView==TEXT("glacier")){
+            const auto Hum=ArenaTimbre::RailRechargeSamples(ActView==TEXT("glacier")?1:0);
+            if(!Hum.IsEmpty()){
+                auto* HumWave=AcquirePooledWave(ActionWavePool,ActionWaveCursor,ArenaActionAudio::Voices,ArenaTimbre::SampleRate);
+                if(HumWave){
+                    HumWave->ResetAudio();
+                    HumWave->Duration=float(Hum.Num())/ArenaTimbre::SampleRate;
+                    HumWave->QueueAudio(reinterpret_cast<const uint8*>(Hum.GetData()),Hum.Num()*sizeof(int16));
+                    if(auto* HumAudio=UGameplayStatics::SpawnSound2D(World,HumWave,FMath::Min(Me->Volume,1.f)*.22f,1.f,0.f,ActionVoices))
+                        HumAudio->StopDelayed(HumWave->Duration+.05f);
+                }
+            }
+        }
+    }
 #endif
 }
 
@@ -357,6 +422,45 @@ void UArenaGearPool::PlayExplosion(FVector At,float Scale,ArenaTimbre::EBlast Ki
     Wave->QueueAudio(reinterpret_cast<const uint8*>(Samples.GetData()),Samples.Num()*sizeof(int16));
     const float Gain=FMath::Min(Me->Volume,1.f)*FMath::Clamp(0.62f*Scale,0.35f,0.92f);
     if(auto* Audio=UGameplayStatics::SpawnSoundAtLocation(World,Wave,At,FRotator::ZeroRotator,Gain,1.f,0.f,ActionFalloff,ActionVoices))
+        Audio->StopDelayed(Wave->Duration+.05f);
+#endif
+}
+
+void UArenaGearPool::PlayRicochet(FVector At,float Scale)
+{
+#if !UE_SERVER
+    auto* World=GetWorld();
+    if(!World || World->GetNetMode()==NM_DedicatedServer || !World->AllowAudioPlayback()) return;
+    static double LastRicoAt=-10.;
+    const double Now=World->GetTimeSeconds();
+    if(Now-LastRicoAt<0.045) return; // Rate-limit so 9 Flak shards don't clip!
+    LastRicoAt=Now;
+    const auto* PC=World->GetFirstPlayerController();
+    const auto* Me=PC?Cast<AArenaRunner>(PC->GetPawn()):nullptr;
+    if(!Me || !FMath::IsFinite(Me->Volume) || Me->Volume<=0.f) return;
+    const auto Samples=ArenaTimbre::RicochetSamples(uint8(GFrameCounter%3));
+    if(Samples.IsEmpty()) return;
+    if(!ActionFalloff){
+        ActionFalloff=NewObject<USoundAttenuation>(this);
+        auto& A=ActionFalloff->Attenuation;
+        A.bAttenuate=true; A.bSpatialize=true;
+        A.AttenuationShape=EAttenuationShape::Sphere;
+        A.AttenuationShapeExtents=FVector(220,0,0);
+        A.DistanceAlgorithm=EAttenuationDistanceModel::Linear;
+        A.FalloffDistance=3200;
+    }
+    if(!ActionVoices){
+        ActionVoices=NewObject<USoundConcurrency>(this);
+        ActionVoices->Concurrency.MaxCount=ArenaActionAudio::Voices;
+        ActionVoices->Concurrency.ResolutionRule=EMaxConcurrentResolutionRule::StopQuietest;
+    }
+    auto* Wave=AcquirePooledWave(ActionWavePool,ActionWaveCursor,ArenaActionAudio::Voices,ArenaTimbre::SampleRate);
+    if(!Wave) return;
+    Wave->ResetAudio();
+    Wave->Duration=float(Samples.Num())/ArenaTimbre::SampleRate;
+    Wave->QueueAudio(reinterpret_cast<const uint8*>(Samples.GetData()),Samples.Num()*sizeof(int16));
+    const float Gain=FMath::Min(Me->Volume,1.f)*FMath::Clamp(0.45f*Scale,0.18f,0.72f);
+    if(auto* Audio=UGameplayStatics::SpawnSoundAtLocation(World,Wave,At,FRotator::ZeroRotator,Gain,FMath::FRandRange(.92f,1.08f),0.f,ActionFalloff,ActionVoices))
         Audio->StopDelayed(Wave->Duration+.05f);
 #endif
 }

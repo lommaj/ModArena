@@ -51,10 +51,11 @@ function Confirm-ShopPixels([string]$Dir,[string]$Size){
     $w,$h=[int[]]($Size -split 'x')
     $columns=if($w -lt 1.08*$h){3}else{5}
     $width=208*$columns-8
-    $scale=[math]::Min($w/($width+40),$h/680)
+    $yDenom=if($columns -eq 3){860}else{700}
+    $scale=[math]::Min($w/($width+40),$h/$yDenom)
     $base=[math]::Min($w/1440,$h/810)
     $origin=($w-$width*$scale)/2
-    $first=if($columns -eq 3){72}else{46}
+    $first=if($columns -eq 3){72}else{48}
     foreach($shot in 'Shop','Confirmed','Buy'){
         $file="$Dir\Saved\$shot.png"
         $image=[Drawing.Bitmap]::new($file)
@@ -70,11 +71,11 @@ function Confirm-ShopPixels([string]$Dir,[string]$Size){
                 if($color.G -gt 211 -and $color.R -lt 174 -and $color.B -gt 123){$top=$header*$base;break}
             }
             if($null -eq $top){throw "No active kit highlight in $file"}
-            for($card=0;$card -lt 10;$card++){
-                $col=if($card -eq 9 -and $columns -eq 3){1}else{$card%$columns}
+            for($card=0;$card -lt 15;$card++){
+                $col=$card%$columns
                 $x=$origin+$col*208*$scale
                 $y=$top+($first+94*[math]::Floor($card/$columns))*$scale
-                if($card -eq 3 -and $shot -ne 'Shop'){
+                if($card -eq 8 -and $shot -ne 'Shop'){
                     $bar=$image.GetPixel([math]::Floor($x+75*$scale),[math]::Floor($y+2*$scale))
                     if($bar.G -le 211 -or $bar.R -ge 174 -or $bar.B -le 123){throw "Armor confirmation missing in $file"}
                 }
@@ -101,8 +102,8 @@ function Read-ShopRun([string]$Dir,[string]$Size){
     }
     $pass=[regex]::Matches($log,'SHOP_INPUT passed owner=(\d+) fresh=wave time=([\d.]+)')
     if($pass.Count -ne 1 -or [double]$pass[0].Groups[2].Value -lt 20 -or
-       !$log.Contains('SHOP_INPUT rebind=F gap=clean standings=clean pause=restored') -or
-       !$log.Contains('SHOP_INPUT held=blocked cursor=hidden kit=1 credits=0 armor=25') -or
+       !$log.Contains('SHOP_INPUT rebind=F autoclose=1 toggleB=1 gap=clean standings=clean esc=dismiss') -or
+       !$log.Contains('SHOP_INPUT held=blocked cursor=hidden kit=1 credits=1650 armor=100') -or
        !$log.Contains('FLOW server phase=Live cause=Timeout')){throw "Incomplete focus or lifecycle in $Dir"}
     $actor=[int]$pass[0].Groups[1].Value
     $cues=[regex]::Matches($log,'ACTION_SOUND source=(\d+) local=1 action=(\w+) alt=(\d+) samples=(\d+)')
@@ -124,11 +125,11 @@ function Read-ShopRun([string]$Dir,[string]$Size){
     $ledger=@($own|Where-Object event -like 'salt.*')
     $sequence=@($ledger|ForEach-Object {"$($_.event)/$($_.value)"}) -join ','
     if($own[0].event -ne 'participant.join' -or $own[0].value -notin 0,1 -or
-       $sequence -cne 'salt.credits/4,salt.kit/3,salt.credits/3,salt.kit/1,salt.credits/2,salt.armor/25,salt.credits/0' -or
+       $sequence -cne 'salt.credits/800,salt.kit/4,salt.credits/1700,salt.kit/1,salt.credits/2300,salt.armor/100,salt.credits/1650' -or
        $ledger[-1].ms -ge 20000){throw "Unexpected purchase ledger in $Dir. $sequence"}
     $locked=if($own[0].value -eq 0){'Defenders only'}else{'Attackers only'}
     $denials=@([regex]::Matches($log,'SHOP_INPUT denied=([A-Za-z ]+?)(?= width=|\r?$)','Multiline')|ForEach-Object {$_.Groups[1].Value})
-    if(($denials -join ',') -cne "$locked,Armor already equipped,Not enough credits"){throw "Missing decline feedback in $Dir"}
+    if(($denials -join ',') -cne "$locked,Armor already full,Not enough cash"){throw "Missing decline feedback in $Dir"}
     $captures=@()
     if($Size -ne 'headless'){
         $w,$h=[int[]]($Size -split 'x')

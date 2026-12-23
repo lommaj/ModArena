@@ -1,5 +1,7 @@
 #include "GoreLab.h"
 #include "ArenaOpponent.h"
+#include "ArenaAnimInstance.h"
+#include "Core/ArenaRules.h"
 #include "LabSound.h"
 #include "LabRigProfile.h"
 #include "ProceduralMeshComponent.h"
@@ -146,13 +148,20 @@ void AGoreLab::BeginPlay()
         UE_LOG(LogTemp,Error,TEXT("PREVIEW courier unavailable"));
     }
     Rig->LabMode=true;
+    const bool StressRun=FParse::Param(FCommandLine::Get(),TEXT("LabStress"));
+    Rig->bLocomotionLab=!Preview && !Testing && !StressRun;
+    Rig->bLegacyImpulse=FParse::Param(FCommandLine::Get(),TEXT("NoArenaReactions"));
     Rig->Intensity=3.f;
     Rig->Rebuild();
-    if(FParse::Param(FCommandLine::Get(),TEXT("LabStress"))) StartLabStress();
+    if(StressRun) StartLabStress();
+#if !UE_BUILD_SHIPPING
+    if(Rig->bLocomotionLab && FParse::Param(FCommandLine::Get(),TEXT("ReactionReplay"))) StartReactionReplay();
+#endif
 }
 
 void AImpactRig::Rebuild()
 {
+    ReleaseFallControl();
     Shards.Reset(); Glass.Reset(); WaveBody=WavePane=false; WaveRadius=0; Sparks.Reset(); Flare.Reset();
     ReactionBone=NAME_None;
     ReactionTime=MarkerTime=RingTime=0;
@@ -164,6 +173,10 @@ void AImpactRig::Rebuild()
     ResetSurfaces();
     ResetSoftPieces();
     bEliminationPresented=false;
+    bIntactFall=false;
+    FallStartedAt=0.;
+    RemainsHits=0;
+    FallSource.Reset();
     if(WoundedPose) WoundedPose->DestroyComponent();
     WoundedPose=nullptr;
     VisibleCuts=0;
@@ -227,6 +240,7 @@ bool AImpactRig::PresentImpact(const FArenaImpact& Event)
     ++Hits;
     Status=FString::Printf(TEXT("%s   /   %s"),Sever?TEXT("SEVER"):TEXT("IMPACT"),*Bone.ToString().ToUpper());
     if(Sever){
+        if(auto* Pose=Cast<UArenaLocomotionAnimInstance>(Body->GetAnimInstance())) Pose->ClearReactions();
         At=Body->GetBoneLocation(Joint);
         auto* Part=NewObject<ULabFragment>(this);
         Part->RegisterComponent();
@@ -298,6 +312,7 @@ bool AImpactRig::PresentImpact(const FArenaImpact& Event)
 
 void AImpactRig::Advance(float Delta)
 {
+    if(FallControl) AdvanceFallControl();
     if(WoundedPose && Body) WoundedPose->Follow(Body,VisibleCuts);
     // A live arena wound owns detached cosmetics only. It must never use a
     // contestant's actual skeletal mesh as a laboratory physics body.
@@ -331,6 +346,7 @@ void AImpactRig::Advance(float Delta)
 
 void AImpactRig::Collapse(FVector Impulse)
 {
+    if(auto* Pose=Cast<UArenaLocomotionAnimInstance>(Body->GetAnimInstance())) Pose->ClearReactions();
     if(!Fallen) Body->SetSimulatePhysics(true);
     Fallen=true;
     Body->AddImpulse(Impulse,TEXT("pelvis"),true);
@@ -429,6 +445,7 @@ void AImpactRig::BlastAt(FVector Center)
     if(Effects.Num()>MaxEffects-44){ Status=TEXT("PRESS R TO RESET"); return; }
     PlayLabSound(GetWorld(),ELabSound::Blast);
     Blasted=true;
+    if(Body) if(auto* Pose=Cast<UArenaLocomotionAnimInstance>(Body->GetAnimInstance())) Pose->ClearReactions();
     EndReaction();
     BlastCenter=Center;
     CaptureCover();
@@ -504,14 +521,34 @@ bool AImpactRig::HitLoose(FVector Start,FVector End,bool Break)
     return true;
 }
 
-void AImpactRig::ImpactAt(const FHitResult& Hit,bool Cut)
+void AImpactRig::ImpactAt(const FHitResult& Hit,bool Cut,FVector Travel,float Strength,bool Planted,bool Finish)
 {
+    if(!Body || Hit.ImpactPoint.ContainsNaN() || Hit.ImpactNormal.ContainsNaN() ||
+       Travel.ContainsNaN() || !FMath::IsFinite(Strength)) return;
+    Strength=FMath::Clamp(Strength,0.f,1.f);
+    if(!Travel.Normalize()) Travel=-Hit.ImpactNormal.GetSafeNormal();
     const int32 Previous=Hits;
     EndReaction();
+    if(Fallen) ReleaseFallControl();
     Strike(Hit.BoneName,Hit.ImpactPoint,Cut,Hit.ImpactNormal);
     if(Hits==Previous) return;
     PlayLabSound(GetWorld(),ELabSound::Impact);
     Contact=Hit.ImpactPoint; MarkerTime=.29f;
+    if(!Fallen && LabMode && bLocomotionLab && !bLegacyImpulse && !Cut && Removed.IsEmpty() &&
+        (Health<=9 || Finish)){
+        FArenaWounds Final;
+        int32 Progress=0;
+        Final.Contact(nullptr,Hit,FMath::RoundToInt(Strength*80),false,false,
+            float(GetWorld()->GetTimeSeconds()),Progress,false,Body,0);
+        Final.Fatal.Velocity=LabVelocity;
+        Final.Fatal.Airborne=MotionIndex>=4;
+        FallIntact(Travel,Final.Region,0,0,0.,&Final.Fatal);
+        if(Fallen){
+            Health=0;
+            Status=TEXT("PHYSICAL FALL   /   R RESET");
+            return;
+        }
+    }
     Hurt(Cut?25:9);
     if(Fallen){
         if(Body->IsSimulatingPhysics(Hit.BoneName))
@@ -519,6 +556,13 @@ void AImpactRig::ImpactAt(const FHitResult& Hit,bool Cut)
         return;
     }
     if(Cut) return;
+    if(!bLegacyImpulse){
+        if(auto* Pose=Cast<UArenaLocomotionAnimInstance>(Body->GetAnimInstance())){
+            if(Removed.IsEmpty() && RingTime<=0.f)
+                Pose->ReactToHit(Hit.BoneName,Contact,Travel,Strength,true,Planted);
+            return;
+        }
+    }
     const FName Joint=SelectJoint(Hit.BoneName);
     ReactionBone=Joint.IsNone()?FName("spine_03"):Joint;
     Body->SetAllBodiesBelowSimulatePhysics(ReactionBone,true);
@@ -532,6 +576,9 @@ void AGoreLab::Tick(float Delta)
     Super::Tick(Delta);
     if(!PC || !Rig || !Rig->Body) return;
     if(Stress){ TickLabStress(); return; }
+#if !UE_BUILD_SHIPPING
+    if(ReactionReplay){ TickReactionReplay(Delta); return; }
+#endif
     if(Preview){ CapturePreview(); return; }
     const bool ReturnProbe=FParse::Param(FCommandLine::Get(),TEXT("MenuTest")) && GetWorld()->GetTimeSeconds()>.5f;
     const bool Desktop=!UGameplayStatics::ParseOption(OptionsString,TEXT("Front")).IsEmpty();
@@ -766,6 +813,13 @@ void AGoreLab::Tick(float Delta)
         if(Hit && Rig->PushCase(H,Ray)) return;
         if(Hit && Rig->HitTimber(H,Cut,Ray)) return;
         if(Hit && Rig->IsPane(H.GetComponent())) Rig->BreakPane(H.ImpactPoint,Cut,false,!Cut && Rig->Glass.IsValid());
-        else if(Hit && H.GetComponent()==Rig->Body) Rig->ImpactAt(H,Cut);
+        else if(Hit && H.GetComponent()==Rig->Body){
+            const FName Foot=H.BoneName.ToString().EndsWith(TEXT("_l"))?FName("foot_l"):FName("foot_r");
+            const bool Planted=!Rig->MotionIndex ||
+                (Rig->MotionIndex<4 && Rig->Body->GetBoneLocation(Foot).Z-Rig->Origin.Z<14.);
+            const bool Light=PC->IsInputKeyDown(EKeys::LeftShift) || PC->IsInputKeyDown(EKeys::RightShift);
+            const bool Finish=PC->IsInputKeyDown(EKeys::LeftControl) || PC->IsInputKeyDown(EKeys::RightControl);
+            Rig->ImpactAt(H,Cut,Ray,Planted?(Light?.6f:.9f):.55f,Planted,Finish);
+        }
     }
 }

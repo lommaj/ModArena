@@ -1,4 +1,6 @@
 #include "ArenaLagComp.h"
+#include "ArenaAnimInstance.h"
+#include "PhysicsEngine/BodyInstance.h"
 #include "Core/ArenaLog.h"
 #include "Core/ArenaRunner.h"
 #include "Components/CapsuleComponent.h"
@@ -6,8 +8,42 @@
 #include "PhysicsEngine/PhysicsAsset.h"
 #include "Engine/World.h"
 
-void FArenaLagComp::FTrack::Push(double Time, const FVector& Location, const FRotator& Rotation, uint16 Life)
+static bool HasArenaReaction(const AArenaRunner& Runner)
 {
+    if (!Runner.Wounds.Serial || !Runner.GetMesh()) return false;
+    const auto* Anim = Cast<UArenaLocomotionAnimInstance>(Runner.GetMesh()->GetAnimInstance());
+    return Anim && Anim->GetReaction().Active();
+}
+
+void FArenaLagComp::FBodyPose::Capture(const AArenaRunner& Runner)
+{
+    Reacting = false;
+    Bodies.Reset();
+    const auto* Mesh = Runner.GetMesh();
+    if (!Mesh || !Mesh->GetPhysicsAsset() || Mesh->IsSimulatingPhysics() ||
+        Mesh->GetCollisionEnabled() == ECollisionEnabled::NoCollision) return;
+    const auto& Bones = Mesh->GetComponentSpaceTransforms();
+    const auto& Base = Mesh->GetComponentTransform();
+    Bodies.Reserve(Mesh->Bodies.Num());
+    bool Valid = false;
+    for (const FBodyInstance* Body : Mesh->Bodies)
+    {
+        if (!Body || !Bones.IsValidIndex(Body->InstanceBoneIndex) || !Body->IsValidBodyInstance())
+        {
+            Bodies.Add(FTransform(FQuat::Identity,FVector::ZeroVector,FVector::ZeroVector));
+            continue;
+        }
+        Valid = true;
+        Bodies.Add(Bones[Body->InstanceBoneIndex] * Base);
+    }
+    if (!Valid) Bodies.Reset();
+    Reacting = Valid && HasArenaReaction(Runner);
+}
+
+void FArenaLagComp::FTrack::Push(double Time, const FVector& Location, const FRotator& Rotation, uint16 Life,
+                                const AArenaRunner* Runner)
+{
+    bool Replace = false;
     if (Count > 0)
     {
         const FSample& Latest = Samples[(Head + HistoryCapacity - 1) % HistoryCapacity];
@@ -17,16 +53,23 @@ void FArenaLagComp::FTrack::Push(double Time, const FVector& Location, const FRo
         }
         else if (Time <= Latest.Time + 1e-4)
         {
-            Samples[(Head + HistoryCapacity - 1) % HistoryCapacity] = { Time, Location, Rotation, Life };
-            return;
+            Replace = true;
         }
     }
-    Samples[Head] = { Time, Location, Rotation, Life };
+    FSample& Dest = Samples[Replace ? (Head + HistoryCapacity - 1) % HistoryCapacity : Head];
+    Dest.Time = Time;
+    Dest.Location = Location;
+    Dest.Rotation = Rotation;
+    Dest.Life = Life;
+    if (Runner) Dest.Pose.Capture(*Runner);
+    else Dest.Pose = {};
+    if (Replace) return;
     Head = (Head + 1) % HistoryCapacity;
     if (Count < HistoryCapacity) ++Count;
 }
 
-bool FArenaLagComp::FTrack::Sample(double TargetTime, uint16 RequiredLife, FVector& OutLocation, FRotator& OutRotation) const
+bool FArenaLagComp::FTrack::Sample(double TargetTime, uint16 RequiredLife, FVector& OutLocation, FRotator& OutRotation,
+                                  FBodyPose* OutPose) const
 {
     if (Count <= 0) return false;
     const int32 OldestIndex = (Head + HistoryCapacity - Count) % HistoryCapacity;
@@ -50,12 +93,23 @@ bool FArenaLagComp::FTrack::Sample(double TargetTime, uint16 RequiredLife, FVect
             {
                 OutLocation = Newer.Location;
                 OutRotation = Newer.Rotation;
+                if (OutPose) *OutPose = Newer.Pose;
                 return true;
             }
             const double Span = Newer.Time - Older.Time;
             const double Alpha = Span > 1e-6 ? FMath::Clamp((TargetTime - Older.Time) / Span, 0.0, 1.0) : 1.0;
             OutLocation = FMath::Lerp(Older.Location, Newer.Location, Alpha);
             OutRotation = FQuat::Slerp(Older.Rotation.Quaternion(), Newer.Rotation.Quaternion(), Alpha).Rotator();
+            if (OutPose)
+            {
+                *OutPose = Older.Pose;
+                OutPose->Reacting = Older.Pose.Reacting || (Alpha > 0. && Newer.Pose.Reacting);
+                if (Older.Pose.Bodies.Num() == Newer.Pose.Bodies.Num() && Alpha > 0.)
+                {
+                    for (int32 I = 0; I < OutPose->Bodies.Num(); ++I)
+                        OutPose->Bodies[I].Blend(Older.Pose.Bodies[I],Newer.Pose.Bodies[I],Alpha);
+                }
+            }
             return true;
         }
         PrevIdx = CurrIdx;
@@ -66,6 +120,7 @@ bool FArenaLagComp::FTrack::Sample(double TargetTime, uint16 RequiredLife, FVect
     if (Oldest.Life != RequiredLife || (Oldest.Time - TargetTime) > 0.02) return false;
     OutLocation = Oldest.Location;
     OutRotation = Oldest.Rotation;
+    if (OutPose) *OutPose = Oldest.Pose;
     return true;
 }
 
@@ -84,7 +139,8 @@ void FArenaLagComp::Record(double ServerTime, const TArray<TObjectPtr<AArenaRunn
             Tracks.Remove(Runner);
             continue;
         }
-        Tracks.FindOrAdd(Runner).Push(ServerTime, Runner->GetActorLocation(), Runner->GetActorRotation(), Runner->Wounds.Life);
+        Tracks.FindOrAdd(Runner).Push(ServerTime, Runner->GetActorLocation(), Runner->GetActorRotation(),
+                                     Runner->Wounds.Life, Runner);
     }
 }
 
@@ -116,6 +172,93 @@ bool FArenaLagComp::IsHeadHit(const FHitResult& Hit)
     return Height >= Capsule->GetScaledCapsuleHalfHeight() * (66.0 / 88.0);
 }
 
+// Keep the real physics shapes. Map the ray from the evaluated (possibly
+// historical) bone frame into each current Chaos body's local reference.
+// This also handles deferred kinematics without moving a body during a query.
+static bool TraceArenaBodyPose(USkeletalMeshComponent& Mesh, const FArenaLagComp::FBodyPose& Pose, FHitResult& Out,
+                               const FVector& Start, const FVector& End, const FCollisionQueryParams& Query)
+{
+    float First = UE_MAX_FLT;
+    for (int32 I = 0; I < Mesh.Bodies.Num(); ++I)
+    {
+        const FBodyInstance* Body = Mesh.Bodies[I];
+        if (!Body || !Body->IsValidBodyInstance() || !Pose.Bodies.IsValidIndex(I)) continue;
+        const FTransform& Base = Pose.Bodies[I];
+        if (Base.GetScale3D().IsNearlyZero()) continue;
+        const FTransform Current = Body->GetUnrealWorldTransform();
+        const FQuat Rotation = Current.GetRotation() * Base.GetRotation().Inverse();
+        const FVector Shift = Current.GetLocation() - Rotation.RotateVector(Base.GetLocation());
+        FHitResult Bone;
+        if (!Body->LineTrace(Bone, Rotation.RotateVector(Start)+Shift, Rotation.RotateVector(End)+Shift,
+                            Query.bTraceComplex, Query.bReturnPhysicalMaterial) || Bone.Time >= First) continue;
+        First = Bone.Time;
+        Out = Bone;
+        Out.TraceStart = Start;
+        Out.TraceEnd = End;
+        Out.ImpactPoint = Rotation.UnrotateVector(FVector(Bone.ImpactPoint)-Shift);
+        Out.Location = Rotation.UnrotateVector(FVector(Bone.Location)-Shift);
+        Out.Normal = Rotation.UnrotateVector(Bone.Normal);
+        Out.ImpactNormal = Rotation.UnrotateVector(Bone.ImpactNormal);
+    }
+    return First < UE_MAX_FLT;
+}
+
+bool FArenaLagComp::Trace(UWorld* World, const TArray<TObjectPtr<AArenaRunner>>& Players, const FArenaLagComp* History,
+                          const FVector& Start, const FVector& End, const ACharacter* Source, FHitResult& Hit,
+                          const FCollisionQueryParams& Query, bool bRefineStanding)
+{
+    FCollisionQueryParams WorldQuery = Query;
+    FHitResult Closest;
+    const auto* Scope = History ? History->Current : nullptr;
+    for (AArenaRunner* Target : Players)
+    {
+        if (!IsValid(Target) || Target == Source || Target->Health <= 0 || Target->Frozen || Target->IsHidden() ||
+            !Target->GetActorEnableCollision() || Query.GetIgnoredSourceObjects().Contains(Target->GetUniqueID())) continue;
+        const FBodyPose* Pose = Scope ? Scope->Poses.Find(Target) : nullptr;
+        FBodyPose Live;
+        if (!Pose)
+        {
+            if (!HasArenaReaction(*Target)) continue;
+            Live.Capture(*Target);
+            Pose = &Live;
+        }
+        if (!Pose->Reacting) continue;
+        // A crouched target can expose a hand beyond its movement capsule,
+        // or reveal another player or world geometry behind that capsule.
+        WorldQuery.AddIgnoredActor(Target);
+        FHitResult Body;
+        if (!TraceArenaBodyPose(*Target->GetMesh(), *Pose, Body, Start, End, Query) ||
+            (Closest.bBlockingHit && Body.Time >= Closest.Time)) continue;
+        // Runner meshes ignore movement channels. A direct shape query still
+        // returns a valid geometric contact even with bBlockingHit unset.
+        Body.bBlockingHit = true;
+        Body.Component = Target->GetMesh();
+        Closest = Body;
+    }
+    World->LineTraceSingleByChannel(Hit, Start, End, ECC_Visibility, WorldQuery);
+    if (Closest.bBlockingHit && (!Hit.bBlockingHit || Closest.Time < Hit.Time))
+    {
+        Hit = Closest;
+        return true;
+    }
+    if (bRefineStanding && Hit.bBlockingHit)
+    {
+        auto* Standing = Cast<AArenaRunner>(Hit.GetActor());
+        const FBodyPose* Old = Scope && Standing ? Scope->Poses.Find(Standing) : nullptr;
+        if (Old && !Old->Bodies.IsEmpty())
+        {
+            FHitResult Bone;
+            if (TraceArenaBodyPose(*Standing->GetMesh(),*Old,Bone,Start,End,Query) && !Bone.BoneName.IsNone()){
+                Bone.bBlockingHit = true;
+                Bone.Component = Standing->GetMesh();
+                Hit = Bone;
+            }
+        }
+        else RefineRunnerHit(Start,End,Source,Hit);
+    }
+    return Hit.bBlockingHit;
+}
+
 void FArenaLagComp::RefineRunnerHit(const FVector& Start, const FVector& End, const ACharacter* Source, FHitResult& Hit)
 {
     if (!Hit.bBlockingHit) return;
@@ -144,6 +287,9 @@ FArenaLagComp::FScope::FScope(FArenaLagComp* Comp, double ServerTime, const AAre
     if (!Comp || !IsValid(Shooter)) return;
     const double Rewind = ExplicitRewind >= 0.0 ? FMath::Clamp(ExplicitRewind, 0.0, MaxRewindSeconds) : RewindSeconds(Shooter);
     if (Rewind <= 0.004) return;
+    Owner = Comp;
+    Previous = Comp->Current;
+    Comp->Current = this;
     const double TargetTime = ServerTime - Rewind;
     for (const TObjectPtr<AArenaRunner>& Entry : Players)
     {
@@ -153,7 +299,10 @@ FArenaLagComp::FScope::FScope(FArenaLagComp* Comp, double ServerTime, const AAre
         if (!Track) continue;
         FVector RewoundLoc;
         FRotator RewoundRot;
-        if (!Track->Sample(TargetTime, Target->Wounds.Life, RewoundLoc, RewoundRot)) continue;
+        FBodyPose Sampled;
+        if (!Track->Sample(TargetTime, Target->Wounds.Life, RewoundLoc, RewoundRot, &Sampled)) continue;
+        // A stationary runner can drop a knee without translating the root.
+        if (Sampled.Reacting || HasArenaReaction(*Target)) Poses.Add(Target,MoveTemp(Sampled));
         const FVector OriginalLoc = Target->GetActorLocation();
         const FRotator OriginalRot = Target->GetActorRotation();
         if (OriginalLoc.Equals(RewoundLoc, 0.1) && OriginalRot.Equals(RewoundRot, 0.1)) continue;
@@ -164,6 +313,7 @@ FArenaLagComp::FScope::FScope(FArenaLagComp* Comp, double ServerTime, const AAre
 
 FArenaLagComp::FScope::~FScope()
 {
+    if (Owner) Owner->Current = Previous;
     for (const FBackup& Entry : Saved)
     {
         if (AArenaRunner* Target = Entry.Runner.Get())

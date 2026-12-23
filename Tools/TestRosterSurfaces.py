@@ -34,24 +34,48 @@ def textures(name):
     return result
 
 
-def linked_maps(material):
-    def trace(node, visited):
-        if not node or node in visited:
-            return set()
-        visited.add(node)
-        if isinstance(node, ue.MaterialExpressionTextureSample):
-            texture = node.get_editor_property("texture")
-            return {texture.get_name()} if texture else set()
-        links = set()
-        for child in MAT.get_inputs_for_material_expression(material, node):
-            links.update(trace(child, visited))
-        return links
+def linked_maps(material, name):
+    def upstream(node, seen):
+        if node and node not in seen:
+            seen.add(node)
+            for child in MAT.get_inputs_for_material_expression(material, node):
+                upstream(child, seen)
+        return seen
 
-    result = {}
+    def texture_nodes(nodes):
+        return {node for node in nodes if isinstance(node, ue.MaterialExpressionTextureSample)}
+
+    result, graphs, pins = {}, {}, {}
     for key in ("BASE_COLOR", "NORMAL", "METALLIC", "ROUGHNESS", "AMBIENT_OCCLUSION"):
         prop = getattr(ue.MaterialProperty, "MP_" + key)
-        node = MAT.get_material_property_input_node(material, prop)
-        result[key] = sorted(trace(node, set()))
+        pins[key] = MAT.get_material_property_input_node(material, prop)
+        graphs[key] = upstream(pins[key], set())
+        result[key] = sorted(node.get_editor_property("texture").get_name()
+                             for node in texture_nodes(graphs[key]))
+
+    # The shared wear mask must read existing maps. Checking the number of
+    # texture nodes as well as their names catches duplicate samples.
+    prefix = f"T_SK_{name}_"
+    all_maps = sorted(prefix + key for key in ("BaseColor", "Normal", "Roughness", "Metallic", "Cavity"))
+    expected = dict(BASE_COLOR=all_maps, ROUGHNESS=all_maps, NORMAL=[prefix + "Normal"],
+                    METALLIC=[prefix + "Metallic"], AMBIENT_OCCLUSION=[prefix + "Cavity"])
+    nodes = set.union(*graphs.values())
+    if result != expected or len(texture_nodes(nodes)) != 5:
+        raise RuntimeError(f"{name} unexpected surface inputs {result}")
+    effects = {node for node in nodes if isinstance(node, ue.MaterialExpressionCustom)}
+    if len(effects) != 1 or next(iter(effects)).get_editor_property("description") != "Roster edge wear":
+        raise RuntimeError(f"{name} missing or stacked wear stage")
+    for key, mask in (("BASE_COLOR", (True, True, True, False)),
+                      ("ROUGHNESS", (False, False, False, True))):
+        pin = pins[key]
+        if (not effects.issubset(graphs[key]) or not isinstance(pin, ue.MaterialExpressionComponentMask)
+                or tuple(pin.get_editor_property(channel) for channel in "rgba") != mask):
+            raise RuntimeError(f"{name} incorrect wear output for {key}")
+    for cls, parameter in ((ue.MaterialExpressionVectorParameter, "TeamTint"),
+                           (ue.MaterialExpressionScalarParameter, "TeamMix")):
+        if not any(isinstance(node, cls) and str(node.get_editor_property("parameter_name")) == parameter
+                   for node in graphs["BASE_COLOR"]):
+            raise RuntimeError(f"{name} missing {parameter} in color path")
     return result
 
 
@@ -126,7 +150,9 @@ def inspect(name):
     mesh = ue.load_asset(ROOT + "SK_" + name)
     maps = textures(name)
     slots = mesh.get_editor_property("materials")
-    materials = {slot.material_interface.get_name(): linked_maps(slot.material_interface)
+    if len(slots) != 1 or slots[0].material_interface.get_name() != "M_SK_" + name:
+        raise RuntimeError(f"Unexpected live material binding on {name}")
+    materials = {slot.material_interface.get_name(): linked_maps(slot.material_interface, name)
                  for slot in slots}
     lods = [geometry(mesh, level, maps["BaseColor"]["size"][0])
             for level in range(EDITOR.get_lod_count(mesh))]

@@ -3,6 +3,7 @@
 #if WITH_EDITOR && WITH_DEV_AUTOMATION_TESTS
 #include "ArenaCatalog.h"
 #include "ArenaViewFit.h"
+#include "ArenaViewModel.h"
 #include "Camera/CameraComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Components/PoseableMeshComponent.h"
@@ -30,6 +31,9 @@ struct FPose
 // intentional offscreen equip transition finish before measuring visibility.
 static TArray<FPose> Sample(AArenaRunner& Hero,APlayerController& PC,const AArenaState& State,USceneComponent& Mount)
 {
+    // Sample the underlying 1.4.1 animation once. Apply each catalog's own
+    // first-person transform below, rather than baking the Pulse offset twice.
+    TGuardValue<ArenaView::FReviewMount> Override(ArenaView::Review,{&Hero,&ArenaCatalog::Base[0],true});
     TArray<FPose> Poses;
     auto* Move=Hero.GetCharacterMovement();
     TGuardValue<FVector> Velocity(Move->Velocity,FVector::ZeroVector);
@@ -210,6 +214,7 @@ bool FArenaGearProjection::RunTest(const FString&)
     }
     const double Near=Camera.GetFinalPerspectiveNearClipPlane();
     TArray<UStaticMesh*> Meshes;
+    TArray<const ArenaCatalog::FRow*> Items;
     TSet<ArenaCatalog::EForm> Forms;
     for(const TCHAR* Pack:{TEXT("arena"),TEXT("circuit"),TEXT("beam"),TEXT("freeze"),
                             TEXT("instafreeze"),TEXT("surge"),TEXT("salt"),TEXT("relay")}){
@@ -220,7 +225,17 @@ bool FArenaGearProjection::RunTest(const FString&)
             }
             Forms.Add(Row.Form);
             Meshes.Add(Mesh);
+            Items.Add(&Row);
         }
+    }
+    for(const auto& Row:ArenaCatalog::RelaySidearms()){
+        auto* Mesh=Row.Collector?LoadObject<UStaticMesh>(nullptr,Row.Collector):nullptr;
+        if(!Mesh || Mesh->GetMaterialIndex(TEXT("Ion"))==INDEX_NONE){
+            AddError(FString::Printf(TEXT("Missing collector or Ion trim relay_sidearm/%s"),Row.Action));return false;
+        }
+        Forms.Add(Row.Form);
+        Meshes.Add(Mesh);
+        Items.Add(&Row);
     }
     if(!TestEqual(TEXT("Catalog form coverage"),Forms.Num(),int32(ArenaCatalog::EForm::Count))) return false;
     FStaticMeshCompilingManager::Get().FinishCompilation(Meshes);
@@ -233,36 +248,166 @@ bool FArenaGearProjection::RunTest(const FString&)
             AddError(Mesh->GetName()+TEXT(" missing CPU triangle data"));return false;
         }
     }
+    // Exercise equip and unequip through the live local view. No lens change
+    // may move the controller ray or expose the gun when clean view is enabled.
+    const FVector Eye=Hero->Eyes->GetComponentLocation();
+    const FRotator Aim=PC->GetControlRotation();
+    const float WorldFOV=Hero->Eyes->FieldOfView;
+    int32 Width=0,Height=0;
+    PC->GetViewportSize(Width,Height);
+    const double Aspect=Width>0 && Height>0?double(Width)/Height:16./9.;
+    const double MountedFit=ArenaView::ViewFit(Aspect,MaintainX);
+    for(const auto* Entry:Items){
+        TGuardValue<ArenaView::FReviewMount> Override(ArenaView::Review,{Hero,Entry,false});
+        TGuardValue<bool> Stable(Hero->bStableView,true);
+        TGuardValue<bool> Hidden(Hero->bCleanView,false);
+        Hero->UpdateViewModel(State,0);
+        const auto Frame=ArenaView::Framing(Entry->Form,Aspect);
+        const auto* Mount=Shell->GetAttachParent();
+        const auto Ref=ArenaView::FViewMotion{}.Advance(0,MountedFit,0,0,0,true,true,false,0,0,0,0);
+        if(!Mount || !Mount->IsVisible() || !Shell->IsVisible() ||
+           !Mount->GetRelativeTransform().Equals(Frame.Apply(Ref.Body,MountedFit),.001) ||
+           Hero->Eyes->FirstPersonFieldOfView!=Frame.Lens || Hero->Eyes->FirstPersonScale!=Frame.Depth ||
+           Hero->Eyes->FieldOfView!=WorldFOV || !Eye.Equals(Hero->Eyes->GetComponentLocation(),.001) ||
+           !PC->GetControlRotation().Equals(Aim,.001)){
+            AddError(FString::Printf(TEXT("Mount or world aim changed for %s"),Entry->Label));return false;
+        }
+        if(!Frame.Support.IsZero()){
+            bool Contact=false;
+            for(const USceneComponent* Child:Mount->GetAttachChildren()){
+                if(Child!=Glove && Child->IsA<UPoseableMeshComponent>() && Child->IsVisible()){
+                    // FORGE-6 uses per-weapon palm-cup offsets within ~3.0 cm of (-1,0,-14.8).
+                    const FVector LegacyAnchor=Child->GetRelativeTransform().TransformPosition(FVector(-1,0,-14.8));
+                    Contact=LegacyAnchor.Equals(Frame.Support,3.2);
+                }
+            }
+            if(!Contact){AddError(FString::Printf(TEXT("Missing support contact %s"),Entry->Label));return false;}
+        }
+        const bool Sniper=Entry->Form==ArenaCatalog::EForm::SaltPrism;
+        if(Sniper || Entry->Form==ArenaCatalog::EForm::Reach){
+            TGuardValue<ArenaAim::FFocus> Focus(Hero->WeaponFocus,ArenaAim::FFocus{});
+            const float Zoom=Hero->WeaponFocus.Step(ArenaAim::EMode::Sights,Sniper?2:4,true,true,.2f,WorldFOV,true);
+            Hero->Eyes->SetFieldOfView(Zoom);
+            Hero->UpdateViewModel(State,0);
+            const bool Aligned=Hero->Eyes->FieldOfView==(Sniper?24.f:42.f) &&
+                Mount->GetRelativeTransform().Equals(Frame.RaisedScope(Entry->Form,MountedFit),.001) &&
+                Eye.Equals(Hero->Eyes->GetComponentLocation(),.001) && PC->GetControlRotation().Equals(Aim,.001);
+            Hero->Eyes->SetFieldOfView(WorldFOV);
+            if(!Aligned){AddError(FString::Printf(TEXT("Scope or aim changed for %s"),Entry->Label));return false;}
+        }
+        Hero->bCleanView=true;
+        Hero->UpdateViewModel(State,0);
+        if(Mount->IsVisible() || Shell->IsVisible() || Glove->IsVisible()){
+            AddError(TEXT("Clean view left an equipped part visible"));return false;
+        }
+    }
     int32 Total=0;
     for(const auto Size:{FIntPoint(1440,1080),FIntPoint(1920,1080),FIntPoint(3440,1440),FIntPoint(5120,1440)}){
         const double Ratio=double(Size.X)/Size.Y,Fit=ArenaView::ViewFit(Ratio,MaintainX);
+        // Both zoom lenses, with the actual shell and glove reference
+        // vertices. Check the complete raise against the same 36 cm wall as
+        // the rendered Pump House fixture and preserve the old sight ray.
+        for(int32 K=0;K<Items.Num();++K){
+            const auto Form=Items[K]->Form;
+            const bool Sniper=Form==ArenaCatalog::EForm::SaltPrism;
+            if(!Sniper && Form!=ArenaCatalog::EForm::Reach) continue;
+            const auto Profile=ArenaView::Framing(Form,Ratio);
+            auto ScopeCamera=Camera;
+            ScopeCamera.FirstPersonFOV=Profile.Lens;
+            ScopeCamera.FirstPersonScale=Profile.Depth;
+            const float Zoom=Sniper?24.f:42.f;
+            const FMatrix Projection=Lens(ScopeCamera,Axis,Size,Zoom);
+            const auto Raised=Profile.RaisedScope(Form,Fit);
+            const FVector Sight=Sniper?FVector(6.82,0,7.02):FVector(6.42,0,6.68);
+            auto Pixel=[&](FVector Point){
+                const auto V=Projection.TransformFVector4(FVector4(Point,1.));
+                return FVector2D(V.X*Size.X,V.Y*Size.Y)*(.5/V.W);
+            };
+            const double ErrorPx=(Pixel(Raised.TransformPosition(Sight))-Pixel({54.+Sight.X*Fit,0,-2.9*Fit})).Size();
+            const auto Ref=ArenaView::FViewMotion{}.Advance(0,Fit,0,0,0,true,true,false,0,0,0,0);
+            const auto Hip=Profile.Apply(Ref.Body,Fit);
+            const auto& Vertices=Meshes[K]->GetRenderData()->LODResources[0].VertexBuffers.PositionVertexBuffer;
+            double Closest=DBL_MAX,Farthest=0;
+            for(int32 I=0;I<=8;++I){
+                FTransform Rig;
+                Rig.Blend(Hip,Raised,float(I)/8.f);
+                const FMatrix Clip=Rig.ToMatrixWithScale()*Projection;
+                auto Depth=[&](FVector Point){
+                    const auto V=Clip.TransformFVector4(FVector4(Point,1.));
+                    Closest=FMath::Min(Closest,V.W);
+                    Farthest=FMath::Max(Farthest,V.W);
+                };
+                for(uint32 J=0;J<Vertices.GetNumVertices();++J) Depth(FVector(Vertices.VertexPosition(J)));
+                for(uint32 J=0;J<Points.GetNumVertices();++J) Depth(FVector(Points.VertexPosition(J)));
+                Depth(ArenaView::Muzzle(Form));
+            }
+            UE_LOG(LogTemp,Display,TEXT("SCOPE_PROJECTION viewport=%dx%d fov=%.0f nearGap=%.3f wallGap=%.3f errorPx=%.4f"),
+                Size.X,Size.Y,Zoom,Closest-Near,36.-Farthest,ErrorPx);
+            if(!(Closest>Near && Farthest<36. && ErrorPx<.01))
+                AddError(FString::Printf(TEXT("Scope clearance or sight projection %s %dx%d"),Items[K]->Label,Size.X,Size.Y));
+        }
         FMargins Stats;
         int32 CoreFailures=0,ShellFailures=0;
         int32 MinGlove=MAX_int32;
         double GripDepth=DBL_MAX;
+        FString MinHand,NearestHand;
         for(float Fov:{80.f,106.f,125.f}){
-            const FMatrix Projection=Lens(Camera,Axis,Size,Fov);
+            TArray<FMatrix> Lenses;
+            for(const auto* Entry:Items){
+                const auto Profile=ArenaView::Framing(Entry->Form,Ratio);
+                auto LensView=Camera;
+                LensView.FirstPersonFOV=Profile.Lens;
+                LensView.FirstPersonScale=Profile.Depth;
+                Lenses.Add(Lens(LensView,Axis,Size,Fov));
+                // At 16:9 record the original and proposed composition in
+                // percentages of the active image. Bounds include the handle
+                // below frame. A sight is separate from the effect socket.
+                using ArenaCatalog::EForm;
+                const auto Form=Entry->Form;
+                if(Size.X==1920 && Fov==106.f && (Form==EForm::Wave || Form==EForm::Vortex || Form==EForm::Vault)){
+                    const auto Ref=ArenaView::FViewMotion{}.Advance(0,Fit,0,0,0,true,true,false,0,0,0,0);
+                    const auto& Vertices=Meshes[Lenses.Num()-1]->GetRenderData()->LODResources[0].VertexBuffers.PositionVertexBuffer;
+                    for(bool Old:{true,false}){
+                        const FMatrix Clip=Old?Ref.Body.ToMatrixWithScale()*Lens(Camera,Axis,Size,Fov):
+                            Profile.Apply(Ref.Body,Fit).ToMatrixWithScale()*Lenses.Last();
+                        auto Screen=[&](const FVector& V){
+                            const auto P=Clip.TransformFVector4(FVector4(V,1.));
+                            return FVector2D(50.+50.*P.X/P.W,50.-50.*P.Y/P.W);
+                        };
+                        const auto Tip=Screen(ArenaView::Muzzle(Form));
+                        const auto Anchor=Form==EForm::Wave?Screen({41.73,0,5.7}):Tip;
+                        FBox2D Bounds(ForceInit);
+                        for(uint32 I=0;I<Vertices.GetNumVertices();++I) Bounds+=Screen(FVector(Vertices.VertexPosition(I)));
+                        UE_LOG(LogTemp,Display,TEXT("VIEW_FRAMING item=%s old=%d anchor=%.2f,%.2f muzzle=%.2f,%.2f bounds=%.2f,%.2f,%.2f,%.2f"),
+                            Entry->Label,int32(Old),Anchor.X,Anchor.Y,Tip.X,Tip.Y,Bounds.Min.X,Bounds.Min.Y,Bounds.Max.X,Bounds.Max.Y);
+                    }
+                }
+            }
             for(const FPose& Pose:Poses){
                 // Undo only the original viewport fit, preserving the sampled
                 // turn, bob, vertical movement, pulse and feedback offsets.
                 const FVector& Pivot=ArenaView::MountPivot;
                 const double Scale=Fit/Pose.Body.GetScale3D().X;
                 const FVector Offset=Pivot+(Pose.Body.GetLocation()-Pivot)*Scale;
-                const FMatrix Clip=FTransform(Pose.Body.GetRotation(),Offset,FVector(Fit)).ToMatrixWithScale()*Projection;
-                int32 Inside=0;
-                for(uint32 J=0;J<Points.GetNumVertices();++J){
-                    const auto V=Clip.TransformFVector4(FVector4(FVector(Points.VertexPosition(J)),1.));
-                    GripDepth=FMath::Min(GripDepth,V.W);
-                    if(V.ContainsNaN() || V.W<=0 || V.Y>-.12*V.W){
-                        AddError(TEXT("Glove crosses aiming area"));return false;
+                const FTransform Animated(Pose.Body.GetRotation(),Offset,FVector(Fit));
+                for(int32 K=0;K<Items.Num();++K){
+                    const auto* Mesh=Meshes[K];
+                    const auto Profile=ArenaView::Framing(Items[K]->Form,Ratio);
+                    const auto Rig=Profile.Apply(Animated,Fit);
+                    const FMatrix Clip=Rig.ToMatrixWithScale()*Lenses[K];
+                    int32 Inside=0;
+                    for(uint32 J=0;J<Points.GetNumVertices();++J){
+                        const auto V=Clip.TransformFVector4(FVector4(FVector(Points.VertexPosition(J)),1.));
+                        if(V.W<GripDepth){GripDepth=V.W;NearestHand=Items[K]->Label;}
+                        if(V.ContainsNaN() || V.W<=0 || V.Y>-.12*V.W){
+                            AddError(TEXT("Glove crosses aiming area"));return false;
+                        }
+                        if(V.Y>=-V.W && FMath::Abs(V.X)<=V.W) ++Inside;
                     }
-                    if(V.Y>=-V.W && FMath::Abs(V.X)<=V.W) ++Inside;
-                }
-                MinGlove=FMath::Min(MinGlove,Inside);
-                if(!CoreFits(Clip,Ratio,Near) && ++CoreFailures==1)
-                    AddError(FString::Printf(TEXT("Core outside usable area %dx%d %.0f %s"),Size.X,Size.Y,Fov,*Pose.Name));
-                for(const auto* Mesh:Meshes){
-                    if(!CheckShell(Mesh->GetRenderData()->LODResources[0],Clip,Ratio,Near,Stats) && ++ShellFailures<=3)
+                    if(Inside<MinGlove){MinGlove=Inside;MinHand=Items[K]->Label;}
+                    if(!CoreFits(Clip,Ratio,Near) && ++CoreFailures<=3)
+                        AddError(FString::Printf(TEXT("Core outside usable area %s %dx%d %.0f %s"),Items[K]->Label,Size.X,Size.Y,Fov,*Pose.Name));
+                    if(!CheckShell(Mesh->GetRenderData()->LODResources[0],Clip,Ratio,Near,Stats) && ++ShellFailures<=6)
                         AddError(FString::Printf(TEXT("Shell framing or reticle %s %dx%d %.0f %s"),*Mesh->GetName(),Size.X,Size.Y,Fov,*Pose.Name));
                 }
             }
@@ -270,7 +415,7 @@ bool FArenaGearProjection::RunTest(const FString&)
         Total+=Stats.Cases;
         UE_LOG(LogTemp,Display,TEXT("GRIP_PROJECTION viewport=%dx%d depth=%.2f near=%.2f inFrame=%d/%u"),
             Size.X,Size.Y,GripDepth,Near,MinGlove,Points.GetNumVertices());
-        if(GripDepth<=Near || MinGlove<100) AddError(TEXT("Grip clipped or offscreen"));
+        if(GripDepth<=Near || MinGlove<100) AddError(FString::Printf(TEXT("Grip clipped or offscreen depth %s visibility %s"),*NearestHand,*MinHand));
         UE_LOG(LogTemp,Display,TEXT("GEAR_PROJECTION viewport=%dx%d fit=%.3f depth=%.2f visible=%.3f right=%.3f coreFailures=%d shellFailures=%d cases=%d"),
             Size.X,Size.Y,Fit,Stats.Nearest,Stats.Visible,Stats.Right,CoreFailures,ShellFailures,Stats.Cases);
     }

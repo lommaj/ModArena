@@ -41,7 +41,10 @@ bool RelayBenefit(uint8 Choice,const ARelayRunner& Runner,float Now)
     case Relay::Weaver: return Shield<RechargeBarrier || RelayRechargeDue(Runner,Now);
     case Relay::Courier: return Runner.HasteUntil<Now+HasteSeconds;
     case Relay::Kite: return Runner.HasteUntil<Now+5.f;
+    case Relay::Spy: return Runner.HasteUntil<Now+5.f;
     case Relay::Anchor: return Shield<40 || (Shield==40 && Runner.BarrierUntil<Now+6.f);
+    case Relay::Pyro: return Shield<20 || (Shield==20 && Runner.BarrierUntil<Now+4.f);
+    case Relay::Engineer: return Shield<Capacity || RelayRechargeDue(Runner,Now);
     default: return false;
     }
 }
@@ -51,7 +54,7 @@ bool RelayBenefit(uint8 Choice,const ARelayRunner& Runner,float Now)
 bool RelayReaches(const ARelayMode& Mode,const ARelayRunner& Source,const ARelayRunner& Ally)
 {
     if(&Source==&Ally) return true;
-    if(Source.RelayRole==Relay::Kite || Source.RelayRole==Relay::Anchor) return false;
+    if(Source.RelayRole==Relay::Kite || Source.RelayRole==Relay::Anchor || Source.RelayRole==Relay::Spy) return false;
     const FVector A=Source.GetActorLocation(), B=Ally.GetActorLocation();
     if(FVector::DistSquared(A,B)>RelaySupportRange*RelaySupportRange) return false;
     FCollisionQueryParams Query(SCENE_QUERY_STAT(RelayAid),false);
@@ -111,13 +114,18 @@ const ARelayRunner* ARelayMode::BotSupportTarget(const ARelayRunner& Source,bool
         case Relay::Warden:
             return Urgent && Shield<Capacity;
         case Relay::Kite:
+        case Relay::Spy:
         case Relay::Courier:
             return Urgent && Recipient.HasteUntil<=Now;
+        case Relay::Pyro:
+            return Urgent && Shield<20;
+        case Relay::Engineer:
+            return RelayRechargeDue(Recipient,Now) || (Urgent && Shield<Capacity);
         default:
             return false;
         }
     };
-    if(Choice!=Relay::Anchor && Choice!=Relay::Kite){
+    if(Choice!=Relay::Anchor && Choice!=Relay::Kite && Choice!=Relay::Spy){
         for(const auto& Other:Players){
             const auto* Ally=Cast<ARelayRunner>(Other.Get());
             if(Ally==&Source || !RelayTeammate(Source,Ally)) continue;
@@ -183,7 +191,20 @@ void ARelayMode::Support(ARelayRunner* Source)
             }
             break;
         case Relay::Kite:
+        case Relay::Spy:
             Ally->HasteUntil=Now+5.f;
+            break;
+        case Relay::Pyro:
+            Ally->Barrier=FMath::Max<uint8>(Ally->Barrier,20);
+            Ally->BarrierUntil=FMath::Max(Ally->BarrierUntil,Now+4.f);
+            break;
+        case Relay::Engineer:
+            if(RelayRechargeDue(*Ally,Now))
+                Ally->ReadyAt=FMath::Max(Now,Ally->ReadyAt-3.f);
+            if(RelayShield(*Ally,Now)<Capacity){
+                Ally->Barrier=Capacity;
+                Ally->BarrierUntil=Now+BarrierSeconds;
+            }
             break;
         default:
             Ally->HasteUntil=FMath::Max(Ally->HasteUntil,Now+HasteSeconds);
@@ -202,6 +223,7 @@ void ARelayMode::ResetModeEffects(AArenaRunner* Player,bool Spawning)
         P->LocalKiteCharge.Set(false,0.);
         P->bKitePending=false;
         P->RotaryStep=0;
+        if(Spawning) P->RelayWeaponSlot=0;
         // Respawning or changing class must not bypass the shared cooldown.
         if(Spawning && P->Scorecard()) Record(TEXT("relay.role"),P,P->RelayRole);
         P->ForceNetUpdate();
@@ -246,6 +268,9 @@ void ARelayMode::AlternateContact(AArenaRunner* Player,AArenaRunner* Target)
         Enemy->ForceNetUpdate();
     }else if(P->RelayRole==Relay::Weaver){
         Enemy->ReadyAt=FMath::Min(Match->Elapsed+SupportCooldown,FMath::Max(Match->Elapsed,Enemy->ReadyAt)+2.f);
+        Enemy->ForceNetUpdate();
+    }else if(P->RelayRole==Relay::Spy && Enemy->HasteUntil>Match->Elapsed){
+        Enemy->HasteUntil=Match->Elapsed;
         Enemy->ForceNetUpdate();
     }else if(P->RelayRole==Relay::Warden){
         if(Enemy->HasteUntil<=Match->Elapsed) return;

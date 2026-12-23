@@ -91,7 +91,7 @@ struct FJourney
             const auto* Salt=Cast<ASaltRunState>(&S);
             const auto* Hero=Cast<ASaltRunner>(&P);
             if(!Salt || !Hero || Salt->Round!=1 || Salt->Attacking!=0 || Salt->Progress || Salt->Site!=-1 ||
-               Hero->Kit!=0 || Hero->Credits!=4) return false;
+               Hero->Kit!=0 || Hero->Credits!=SaltShop::StartingCash) return false;
         }
         return true;
     }

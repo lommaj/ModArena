@@ -3,9 +3,12 @@
 #include "CoreMinimal.h"
 #include "ArenaFacialMotion.h"
 #include "ArenaGroundPose.h"
+#include "ArenaMomentum.h"
+#include "ArenaReaction.h"
 #include "ArenaGripPose.h"
 #include "Animation/AnimInstance.h"
 #include "Animation/AnimInstanceProxy.h"
+#include "ArenaReactionNet.h"
 #include "ArenaAnimInstance.generated.h"
 
 class UAnimSequence;
@@ -68,6 +71,17 @@ struct FArenaLocomotionAnimProxy : public FAnimInstanceProxy
     bool bAirborne = false;
     bool bWasAirborne = false;
     FArenaGroundPose Ground;
+    FArenaReaction Reaction;
+    FArenaInjuryPose Injury;
+    FArenaMomentum Momentum;
+    struct FStock
+    {
+        float Compression=0, BackSpeed=0, Rise=0, PitchSpeed=0, Settle=0;
+        ArenaCatalog::EForm Form=ArenaCatalog::EForm::Count;
+        void Kick(ArenaCatalog::EForm Weapon);
+        void Advance(float Dt);
+    } Stock;
+    void ResetCombatMotion();
     ArenaCatalog::EForm GripForm = ArenaCatalog::EForm::Count;
     EArenaGripStyle GripStyle = EArenaGripStyle::None;
     float GripBlendAlpha = 0.f;
@@ -111,6 +125,16 @@ public:
     void SetFacialState(EArenaFaceLifeState InLife, float InGazeYawDeg, float InGazePitchDeg, float InHurtAlpha, uint32 InAppearanceStyle);
     void ResetFacialForSpawn(int32 Seed);
     UAnimSequence* GetActiveClipAndTime(float& OutTime) const;
+    void ReactToHit(FName Bone, FVector WorldPoint, FVector WorldDirection, float Strength,
+        bool bLab = false, bool bPlanted = true, float Age = 0.f);
+    FArenaReactionCursor GuideReactionCursor;
+    void PlayCombatImpact(const FArenaWounds& Event, double Now);
+    void ClearReactions() { ReactionState = {}; }
+    void UpdateInjury(const FArenaInjury& Marker, double Now) {Proxy.Injury.Sync(Marker,Now);}
+    void ClearInjury() {Proxy.Injury={};}
+    void ResetCombatMotion();
+    void OnWeaponShot(ArenaCatalog::EForm Form) {Proxy.Stock.Kick(Form);}
+    const FArenaReaction& GetReaction() const { return ReactionState; }
 
     const FArenaLocomotionAnimProxy& GetLocomotionProxy() const { return Proxy; }
 
@@ -125,6 +149,7 @@ private:
     UPROPERTY(Transient)
     TArray<TObjectPtr<UAnimSequence>> MotionClips;
 
+    FArenaReaction ReactionState;
     FArenaLocomotionAnimProxy Proxy{this};
     float LastAppliedBlink = -1.f;
     float LastAppliedTension = -1.f;
