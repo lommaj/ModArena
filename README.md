@@ -141,7 +141,7 @@ Every weapon across all four arsenals is 100% project-owned and redistributable 
 </details>
 
 <details>
-<summary><strong>Studio Concept Art Gallery (36 High-Res Renders — Click to Expand)</strong></summary>
+<summary><strong>Studio Concept Art Gallery (41 Weapon Concepts — Click to Expand)</strong></summary>
 
 | Carbine (`Pulse`) | Combat Shotgun (`Tide`) | Rotary Chaingun (`Nova`) |
 | :---: | :---: | :---: |
@@ -156,16 +156,22 @@ Every weapon across all four arsenals is 100% project-owned and redistributable 
 | ![Chorus Concept](Docs/Art/Gallery/concept_ut99_chorus.jpg) | ![Needle Concept](Docs/Art/Gallery/concept_ut99_needle.jpg) | ![Nexus Concept](Docs/Art/Gallery/concept_ut99_nexus.jpg) |
 | **Flak Cannon (`Bloom`)** | **Eightball (`Wisp`)** | **Redeemer (`Crown`)** |
 | ![Bloom Concept](Docs/Art/Gallery/concept_ut99_bloom.jpg) | ![Wisp Concept](Docs/Art/Gallery/concept_ut99_wisp.jpg) | ![Crown Concept](Docs/Art/Gallery/concept_ut99_crown.jpg) |
+| **Impact Hammer (`ImpactHammer`)** | **Minigun (`Minigun`)** | **Translocator (`Translocator`)** |
+| ![Impact Hammer Concept](Docs/Art/Gallery/concept_ut99_impacthammer.jpg) | ![Minigun Concept](Docs/Art/Gallery/concept_ut99_minigun.jpg) | ![Translocator Concept](Docs/Art/Gallery/concept_ut99_translocator.jpg) |
 | **Tactical Pistol (`Spark`)** | **Assault Rifle (`Wave`)** | **Heavy Sniper (`SaltPrism`)** |
 | ![Spark Concept](Docs/Art/Gallery/concept_cs_spark.jpg) | ![Wave Concept](Docs/Art/Gallery/concept_cs_wave.jpg) | ![SaltPrism Concept](Docs/Art/Gallery/concept_cs_saltprism.jpg) |
 | **SMG (`Skip`)** | **Marksman DMR (`Reach`)** | **Shotgun (`Fold`)** |
 | ![Skip Concept](Docs/Art/Gallery/concept_cs_skip.jpg) | ![Reach Concept](Docs/Art/Gallery/concept_cs_reach.jpg) | ![Fold Concept](Docs/Art/Gallery/concept_cs_fold.jpg) |
 | **Medic Carbine (`Chime`)** | **Bayonet (`Knot`)** | **Silenced Pistol (`Veil`)** |
 | ![Chime Concept](Docs/Art/Gallery/concept_cs_chime.jpg) | ![Knot Concept](Docs/Art/Gallery/concept_cs_knot.jpg) | ![Veil Concept](Docs/Art/Gallery/concept_cs_veil.jpg) |
-| **Courier (`Swift`)** | **Warden (`Bastion`)** | **Medic (`Mender`)** |
+| **Scout Nailgun (`Swift`)** | **Pipebomb Launcher (`Bastion`)** | **Medic Super-Nail (`Mender`)** |
 | ![Swift Concept](Docs/Art/Gallery/concept_q3f_swift.jpg) | ![Bastion Concept](Docs/Art/Gallery/concept_q3f_bastion.jpg) | ![Mender Concept](Docs/Art/Gallery/concept_q3f_mender.jpg) |
-| **Keeper (`Anchor`)** | **Recon (`Kite`)** | **Engineer (`Weaver`)** |
+| **Soldier Rockets (`Anchor`)** | **Recon Laser Rifle (`Kite`)** | **Heavy Assault Cannon (`Weaver`)** |
 | ![Anchor Concept](Docs/Art/Gallery/concept_q3f_anchor.jpg) | ![Kite Concept](Docs/Art/Gallery/concept_q3f_kite.jpg) | ![Weaver Concept](Docs/Art/Gallery/concept_q3f_weaver.jpg) |
+| **Pyro Flamethrower (`Flamethrower`)** | **Pyro Incendiary (`Incendiary`)** | **Spy Tranquilizer (`Tranquilizer`)** |
+| ![Flamethrower Concept](Docs/Art/Gallery/concept_q3f_flamethrower.jpg) | ![Incendiary Concept](Docs/Art/Gallery/concept_q3f_incendiary.jpg) | ![Tranquilizer Concept](Docs/Art/Gallery/concept_q3f_tranquilizer.jpg) |
+| **Engineer Rail Pistol (`RailPistol`)** | **Engineer Wrench (`Wrench`)** | **Spy Backstab Knife (`Knot`)** |
+| ![Rail Pistol Concept](Docs/Art/Gallery/concept_q3f_railpistol.jpg) | ![Wrench Concept](Docs/Art/Gallery/concept_q3f_wrench.jpg) | ![Knot Concept](Docs/Art/Gallery/concept_cs_knot.jpg) |
 
 </details>
 
