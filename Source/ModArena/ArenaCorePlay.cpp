@@ -1,4 +1,5 @@
 #include "ArenaMode.h"
+#include "ArenaFinisher.h"
 #include "ArenaLagComp.h"
 #include "ArenaGear.h"
 #include "ArenaCatalog.h"
@@ -52,6 +53,7 @@ static void TraceFlight(AArenaState& State,UStaticMeshComponent* Flight,
 struct FCircuitOrb
 {
     CircuitPlay::FFlight Path;
+    FVector LaunchPoint=FVector::ZeroVector;
     TWeakObjectPtr<ACharacter> Owner;
     TWeakObjectPtr<UArenaGear> Gear;
     uint32 Life=0;
@@ -484,6 +486,7 @@ bool AArenaMode::PlayCore(ACharacter* Who,uint8 Core,bool Heavy,FVector Start,FV
             for(int32 Lane=0;Lane<R.Count;++Lane){
                 FCircuitOrb Orb;
                 if(!Orb.Path.Start(Core,Heavy,Start,Aim,Lane)) continue;
+                Orb.LaunchPoint=Start;
                 Orb.Owner=Who;
                 Orb.Gear=CircuitGear;
                 Orb.Life=Life;
@@ -540,7 +543,7 @@ bool AArenaMode::PlayCore(ACharacter* Who,uint8 Core,bool Heavy,FVector Start,FV
         }
         return true;
     }
-    auto CastLine=[&](const FVector& Direction,double Range,int32 Value,bool Announce=true,bool AllowHeadshot=true){
+    auto CastLine=[&](const FVector& Direction,double Range,int32 Value,bool Announce=true,bool AllowHeadshot=true,int32 Pellets=1){
         FHitResult Contact;
         bool bWindowHit=false;
         {
@@ -550,7 +553,8 @@ bool AArenaMode::PlayCore(ACharacter* Who,uint8 Core,bool Heavy,FVector Start,FV
         if(bWindowHit) BreakWindow();
         if(Hero && Heavy && Core==ArenaCorePlay::Pulse) BoostFromContact(Hero,Contact);
         const FVector DrawAim=Contact.bBlockingHit?Direction:Direction*(Range/4000.);
-        ResolveCore(Who,Heavy,Start,DrawAim,Contact,Value,Announce,255,false,true,AllowHeadshot);
+        ResolveCore(Who,Heavy,Start,DrawAim,Contact,Value,Announce,255,false,true,AllowHeadshot,
+            ArenaFinisher::Volley(Start,Contact,Pellets));
     };
     // Data-driven community JSON weapon override (WORKSHOP-12). Unloading restores stock switch(Core).
     if(ActiveWeaponPack.IsActive()){
@@ -566,7 +570,7 @@ bool AArenaMode::PlayCore(ACharacter* Who,uint8 Core,bool Heavy,FVector Start,FV
                 const float Half=(Count-1)*0.5f;
                 for(int32 I=0;I<Count && Match->Winner<0;++I){
                     const int32 Lane=FMath::RoundToInt(I-Half);
-                    CastLine(Fan(Aim,Lane),Custom->RangeCm,ScaledDmg,I==0);
+                    CastLine(Fan(Aim,Lane),Custom->RangeCm,ScaledDmg,I==0,true,Count);
                 }
                 return true;}
             case EArenaWeaponFireMode::Melee:
@@ -624,7 +628,7 @@ bool AArenaMode::PlayCore(ACharacter* Who,uint8 Core,bool Heavy,FVector Start,FV
         // Each pellet deals a flat amount, including on a head contact.
         for(int32 I=0;I<11;++I){
             if(Match->Winner>=0) break;
-            CastLine(ShotgunCone(Aim,I,11,0.068),Item.BotRange,Damage,I==0,false);
+            CastLine(ShotgunCone(Aim,I,11,0.068),Item.BotRange,Damage,I==0,false,11);
         }
         break;
     case Nova:
@@ -1064,6 +1068,9 @@ void AArenaMode::TickCores(float Dt)
                             auto& Entry=Sim.RecentFlakHits.FindOrAdd(Other,{Now,0});
                             FArenaCoreSim::EvaluateFlakTrauma(P.Bounces,R.Value,Now,Entry,bTearLimb,DirectSource);
                         }
+                        // From is only the last substep. Measure the entire flight from the original muzzle.
+                        if(DirectSource==EArenaFatalSource::Ordinary && !P.Shard && !P.Bounces && R.Count>1)
+                            DirectSource=ArenaFinisher::Volley(Orb.LaunchPoint,Contact,R.Count);
                         ResolveCore(Source,P.Alternate,From,Dir,Contact,R.Value,false,P.Kind,R.Radius>0 || bTearLimb,false,true,
                             DirectSource);
                     }else if(P.Kind==CircuitPlay::Crown || P.Kind==CircuitPlay::Wisp || P.Kind==CircuitPlay::Nexus){

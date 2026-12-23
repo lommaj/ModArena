@@ -1,8 +1,20 @@
 #include "GoreLab.h"
+#include "ArenaFinisher.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Engine/World.h"
 #include "PhysicsEngine/BodyInstance.h"
 #include "Core/ArenaRules.h"
+
+float ArenaFinisher::BranchMass(const USkeletalMeshComponent& Mesh,FName Joint)
+{
+    float Kg=0.f;
+    for(const FBodyInstance* Part:Mesh.Bodies){
+        if(!Part || !Part->IsValidBodyInstance()) continue;
+        const FName Bone=Mesh.GetBoneName(Part->InstanceBoneIndex);
+        if(Bone==Joint || Mesh.BoneIsChildOf(Bone,Joint)) Kg+=Part->GetBodyMass();
+    }
+    return Kg;
+}
 
 namespace ArenaRemains
 {
@@ -42,6 +54,28 @@ static FBodyInstance* Segment(AImpactRig& Rig,FName Bone)
     return nullptr;
 }
 
+static bool DetachPart(AImpactRig& Rig,FName Bone,FVector Point,FVector Direction,FVector Launch,float MassKg=0.f)
+{
+    const int32 Before=Rig.Flying.Num();
+    const uint32 Sequence=Rig.LastSequence+1;
+    if(!Rig.PresentImpact({Bone,Point,-Direction,.8f,Sequence*7919u,Sequence,true}) ||
+       Rig.Flying.Num()<=Before) return false;
+    auto& Limb=Rig.Flying[Before];
+    if(auto* Rigid=Limb.Rigid.Get()){
+        Cosmetic(Rigid);
+        if(MassKg>0.f){
+            Rigid->SetMassOverrideInKg(NAME_None,MassKg);
+            Rigid->SetLinearDamping(.85f);
+        }
+    }
+    if(auto* Skin=Cast<UPrimitiveComponent>(Limb.Part.Get())){
+        Skin->SetCanEverAffectNavigation(false);
+        Skin->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+    }
+    Limb.Launch(Launch,Rig.ImpactRandom.VRand()*7.);
+    return true;
+}
+
 static void Fragments(AImpactRig& Rig,FVector Point,FVector Push,int32 Count)
 {
     for(int32 I=0;I<Count && Rig.Flying.Num()<16 && Rig.Effects.Num()+2<AImpactRig::CosmeticLimit;++I){
@@ -59,7 +93,7 @@ static void Fragments(AImpactRig& Rig,FVector Point,FVector Push,int32 Count)
 }
 
 void AImpactRig::FallIntact(FVector Push,uint8 Region,uint8 MissingMask,int32 GoreLevel,double DeathAge,
-    const FArenaFatalContact* Fatal)
+    const FArenaFatalContact* Fatal,uint32 DeathSeed)
 {
     using namespace ArenaRemains;
     if(!Body || !Body->GetPhysicsAsset() || !GetWorld() || GetNetMode()==NM_DedicatedServer ||
@@ -126,12 +160,16 @@ void AImpactRig::FallIntact(FVector Push,uint8 Region,uint8 MissingMask,int32 Go
 
     // Initialize each body from its last animated motion, without injecting
     // capsule translation twice. Ignore stale samples and cap pose discontinuities.
-    // The lethal round also carries the whole body, scaled with its severity,
-    // so a kill reads as a hit rather than a faint. Low angular damping lets
-    // the limbs swing loose instead of settling as if underwater.
     const float Power=FMath::Clamp((Fatal && Fatal->Severity?Fatal->Severity:36)/100.f,.08f,1.f);
-    FVector Whole=Push*(120.+220.*Power);
-    Whole.Z=FMath::Min(Whole.Z,15.);
+    const bool Finishing=Fatal && Fatal->Severity && !LabMode;
+    const bool Precise=Fatal && !Fatal->Bone.IsNone() && Mesh->GetBoneIndex(Fatal->Bone)!=INDEX_NONE;
+    const FName Joint=Precise?Fatal->Bone:RegionBones[FMath::Min(int32(Region),5)];
+    const FName Branch=SelectJoint(Joint);
+    const bool Limb=Region<4 || (!Branch.IsNone() && Branch!="head");
+    // A limb hit has no whole-body impulse, even if cuts are disabled.
+    // A torso hit can tip the body over without lifting it off the floor.
+    FVector Whole=Push*(Finishing?(Limb?0.:55.+65.*Power):120.+220.*Power);
+    Whole.Z=FMath::Min(Whole.Z,Finishing?0.:15.);
     Collapse(FVector::ZeroVector);
     Mesh->WakeAllRigidBodies();
     Damping(Mesh,.1f,.32f);
@@ -162,8 +200,6 @@ void AImpactRig::FallIntact(FVector Push,uint8 Region,uint8 MissingMask,int32 Go
 #endif
     }
 
-    const bool Precise=Fatal && !Fatal->Bone.IsNone() && Mesh->GetBoneIndex(Fatal->Bone)!=INDEX_NONE;
-    const FName Joint=Precise?Fatal->Bone:RegionBones[FMath::Min(int32(Region),5)];
     auto* Hit=Segment(*this,Joint);
     if(!Hit) Hit=Segment(*this,"spine_03");
     FVector Point=Mesh->GetBoneLocation("pelvis");
@@ -172,13 +208,27 @@ void AImpactRig::FallIntact(FVector Push,uint8 Region,uint8 MissingMask,int32 Go
         const int32 Id=Mesh->GetBoneIndex(Joint);
         Point=Precise && Final.IsValidIndex(Id)?
             Mesh->GetComponentTransform().TransformPosition(Final[Id].TransformPosition(Fatal->Offset)):Center;
-        const double Mass=FMath::Max(.25f,Hit->GetBodyMass());
-        // The struck segment snaps away from the shot on top of the body push.
-        const double Momentum=Mass*(320.+520.*Power);
+
 #if WITH_EDITOR
         ContactLever=(Push^(Point-Center).GetClampedToMaxSize(22.)).Size();
 #endif
-        Hit->AddImpulseAtPosition(Push*Momentum,Center+(Point-Center).GetClampedToMaxSize(22.));
+        // Route the impulse to exactly one recipient. Severing terminates
+        // the original body, so never touch Hit again after a successful cut.
+        bool Detached=false;
+        if(Finishing && Precise && RemainsGore>=2 && Flying.Num()<16 &&
+           FRandomStream(int32(DeathSeed)).GetFraction()<ArenaFinisher::CutChance(Branch,Fatal->Severity)){
+            bool Complete=true;
+            for(FName Gone:Removed) if(Mesh->BoneIsChildOf(Gone,Branch)) Complete=false;
+            if(Complete){
+                const float Kg=ArenaFinisher::BranchMass(*Mesh,Branch);
+                const FVector Toss=(Push*(620.+280.*Power)+FVector(0,0,150))*ArenaFinisher::LaunchScale(Kg);
+                Detached=DetachPart(*this,Joint,Point,Push,Carry+Toss,Kg);
+            }
+        }
+        if(!Detached){
+            const double Speed=Finishing?(Limb?310.+230.*Power:230.+130.*Power):320.+520.*Power;
+            Hit->AddImpulseAtPosition(Push*Hit->GetBodyMass()*Speed,Center+(Point-Center).GetClampedToMaxSize(22.));
+        }
     }
     BeginFallControl(Push,Carry,Region,Fatal);
     if(RemainsGore>0) Spray(Point,-Push,RemainsGore==1?4:12,.85f);
@@ -238,15 +288,6 @@ void AImpactRig::HitRemains(FName Bone,FVector Point,FVector Direction,float For
     }
     // Release only bracing drives connected to the branch being severed.
     ReleaseFallControlForBranch(Joint);
-    const int32 Before=Flying.Num();
-    const uint32 Sequence=LastSequence+1;
-    if(!PresentImpact({Bone,Point,-Direction,.8f,Sequence*7919u,Sequence,true}) || Flying.Num()<=Before) return;
-    auto& Limb=Flying[Before];
-    if(auto* Rigid=Limb.Rigid.Get()) Cosmetic(Rigid);
-    if(auto* Skin=Cast<UPrimitiveComponent>(Limb.Part.Get())){
-        Skin->SetCanEverAffectNavigation(false);
-        Skin->SetCollisionEnabled(ECollisionEnabled::NoCollision);
-    }
-    Limb.Launch(Direction*(310.*Force)+FVector(0,0,130),ImpactRandom.VRand()*7.);
+    if(!DetachPart(*this,Bone,Point,Direction,Direction*(310.*Force)+FVector(0,0,130))) return;
     Fragments(*this,Point,Direction,RemainsGore==3?3:1);
 }

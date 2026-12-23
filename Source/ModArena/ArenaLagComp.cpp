@@ -203,6 +203,22 @@ static bool TraceArenaBodyPose(USkeletalMeshComponent& Mesh, const FArenaLagComp
     return First < UE_MAX_FLT;
 }
 
+// After damage has been resolved, a capsule contact can still lack a bone.
+// Trace only the victim's pose, including the part of a short projectile step
+// inside the capsule. This result never goes back into hit registration.
+bool FArenaLagComp::RefineFatalHit(const AArenaRunner& Victim, const FHitResult& Hit, FHitResult& Out)
+{
+    if (!Hit.bBlockingHit || Hit.GetActor()!=&Victim || !Hit.BoneName.IsNone()) return false;
+    const FVector Dir=(FVector(Hit.TraceEnd)-Hit.TraceStart).GetSafeNormal();
+    if (Dir.IsNearlyZero()) return false;
+    FBodyPose Pose;
+    Pose.Capture(Victim);
+    if (Pose.Bodies.IsEmpty()) return false;
+    const FCollisionQueryParams Query(SCENE_QUERY_STAT(ArenaFatalBone),false);
+    return TraceArenaBodyPose(*Victim.GetMesh(),Pose,Out,Hit.TraceStart,FVector(Hit.ImpactPoint)+Dir*80.,Query)
+        && !Out.BoneName.IsNone();
+}
+
 bool FArenaLagComp::Trace(UWorld* World, const TArray<TObjectPtr<AArenaRunner>>& Players, const FArenaLagComp* History,
                           const FVector& Start, const FVector& End, const ACharacter* Source, FHitResult& Hit,
                           const FCollisionQueryParams& Query, bool bRefineStanding)

@@ -53,6 +53,7 @@ struct MODARENA_API FArenaLagComp
                       const FVector& Start, const FVector& End, const ACharacter* Source, FHitResult& Hit,
                       const FCollisionQueryParams& Query, bool bRefineStanding = true);
     static void RefineRunnerHit(const FVector& Start, const FVector& End, const ACharacter* Source, FHitResult& Hit);
+    static bool RefineFatalHit(const AArenaRunner& Victim, const FHitResult& Hit, FHitResult& Out);
     static bool IsHeadHit(const FHitResult& Hit);
 
     struct FScope

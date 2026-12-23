@@ -1,4 +1,5 @@
 #include "ArenaMode.h"
+#include "ArenaFinisher.h"
 #include "ArenaAnnouncer.h"
 #include "ArenaLanDiscovery.h"
 #include "ArenaAnimInstance.h"
@@ -337,6 +338,7 @@ bool FArenaAftermathTiming::RunTest(const FString&)
 void FArenaWounds::Contact(const AArenaRunner* Pawn,const FHitResult& Hit,int32 Amount,bool Heavy,bool Burst,
     float Now,int32& Progress,bool Alive,USkeletalMeshComponent* Guide,int32 GuideHealth,FVector GuideVelocity)
 {
+    if(Pawn) RememberMotion(Now,Pawn->GetVelocity());
     Region=ArenaTrauma::Region(Pawn,Hit);
     const bool Strong=Heavy || Amount>=60 || Burst;
     if(!++Serial) ++Serial;
@@ -349,7 +351,7 @@ void FArenaWounds::Contact(const AArenaRunner* Pawn,const FHitResult& Hit,int32 
     if(!Alive){
         // Sample before DisableMovement zeros the runner velocity. Keep the
         // active injury context even when the last two hits share a net update.
-        Fatal.Velocity=Pawn?Pawn->GetVelocity():Mesh?Mesh->GetComponentVelocity():FVector::ZeroVector;
+        Fatal.Velocity=Pawn?BeforeHits:Mesh?Mesh->GetComponentVelocity():FVector::ZeroVector;
         Fatal.Airborne=Pawn && Pawn->GetCharacterMovement() && Pawn->GetCharacterMovement()->IsFalling();
         Fatal.Severity=uint8(FMath::Clamp(Amount+(Strong?24:0),1,150));
         Fatal.Weakened=Missing;
@@ -475,6 +477,11 @@ void PresentBurst(AImpactRig* Rig,AArenaRunner* Local,const FArenaWounds& Wounds
     const FName Branches[]={"upperarm_l","upperarm_r","thigh_l","thigh_r","head"};
     const int First=Wounds.Region<=ArenaTrauma::Head?int(Wounds.Region):int(Seed%4u);
     const int Limit=GoreLevel==1?1:(Strong?5:3);
+    // A direct chest breakup puts the main impulse into the trunk. The
+    // shoulders and hips receive only the weaker outward part of the blast.
+    const bool ChestBurst=Limit==5 && Wounds.bShatter && Wounds.Region==Core && Wounds.Fatal.Severity;
+    const FVector Carry=Wounds.Fatal.Velocity;
+    const double Power=FMath::Min(1.,Wounds.Fatal.Severity/100.);
     FRandomStream Scatter(int32(Seed^0x371dc2u));
     // Synthetic cuts are local to this burst. Keep issued hit IDs monotonic
     // across respawns, even if the original multicast was lost or delayed.
@@ -497,14 +504,37 @@ void PresentBurst(AImpactRig* Rig,AArenaRunner* Local,const FArenaWounds& Wounds
         const FName Joint=Branches[Index];
         if((Wounds.Missing&(1<<Index)) || Body->GetBoneIndex(Joint)==INDEX_NONE) continue;
         const FVector Point=Body->GetBoneLocation(Joint);
+        const float Kg=ArenaFinisher::BranchMass(*Body,Joint);
         ++Sequence;
         if(!Rig->PresentImpact({Joint,Point,Push,Intensity,Seed+Sequence*7919u,Sequence,true}) ||
            Rig->Flying.IsEmpty()) continue;
+        auto& Piece=Rig->Flying.Last();
+        if(auto* Shape=Piece.Rigid.Get();Shape && Kg>0.f) Shape->SetMassOverrideInKg(NAME_None,Kg);
         const FVector Side=FVector::CrossProduct(FVector::UpVector,Push).GetSafeNormal();
-        const FVector Toss=Push*Scatter.FRandRange(115.f,395.f)+
-            Side*((Index&1)?1.:-1.)*Scatter.FRandRange(210.f,465.f)+
-            FVector(0,0,Scatter.FRandRange(245.f,475.f));
-        Rig->Flying.Last().Launch(Toss*(Strong?1.28:1.),Scatter.VRand()*9.);
+        FVector Toss;
+        if(ChestBurst){
+            const FVector Out=Side*FMath::Sign((Point-Center)|Side);
+            Toss=(Push*(210.+110.*Power)+Out*185.+FVector(0,0,155))*ArenaFinisher::LaunchScale(Kg);
+            Toss+=Carry;
+        }else{
+            Toss=Push*Scatter.FRandRange(115.f,395.f)+
+                Side*((Index&1)?1.:-1.)*Scatter.FRandRange(210.f,465.f)+
+                FVector(0,0,Scatter.FRandRange(245.f,475.f));
+            Toss*=(Strong?1.8:1.4)*ArenaFinisher::LaunchScale(Kg);
+        }
+        Piece.Launch(Toss,Scatter.VRand()*9.);
+    }
+    if(ChestBurst && Rig->Removed.Contains("upperarm_l") && Rig->Removed.Contains("upperarm_r") &&
+       Rig->Removed.Contains("thigh_l") && Rig->Removed.Contains("thigh_r")){
+        // Only a separated torso can take this much momentum. Apply the
+        // extra rotation at the original chest contact, above its centre.
+        const FVector Travel=Carry+Push*(535.+240.*Power)+FVector(0,0,70);
+        Body->SetAllPhysicsLinearVelocity(Travel);
+        const FName Bone=Wounds.Fatal.Bone.IsNone()?FName("spine_03"):Wounds.Fatal.Bone;
+        if(auto* ChestBody=Body->GetBodyInstance(Bone);ChestBody && ChestBody->IsInstanceSimulatingPhysics()){
+            const FVector Hit=Body->GetSocketTransform(Bone).TransformPosition(Wounds.Fatal.Offset);
+            ChestBody->AddImpulseAtPosition(Push*ChestBody->GetBodyMass()*145.,Hit);
+        }
     }
     const int GibCount=GoreLevel==1?6:GoreLevel==3?(Strong?40:24):(Strong?28:17);
     const int SoftCount=GoreLevel==1?0:GoreLevel==3?(Strong?32:20):(Strong?24:14);
@@ -587,7 +617,9 @@ void PresentFall(AImpactRig* Rig,AArenaRunner* Local,const FArenaWounds& Wounds,
         return;
     }
     const int32 Level=Local?FMath::Clamp(Local->GorePreset,0,3):2;
-    Rig->FallIntact(Push,Wounds.Region,Wounds.Missing,Level,DeathAge,&Wounds.Fatal);
+    // One reproducible roll per replicated killing contact, independent of observer and frame rate.
+    const uint32 DeathSeed=HashCombineFast(GetTypeHash(Wounds.At),(uint32(Wounds.Life)<<16)|Wounds.Serial);
+    Rig->FallIntact(Push,Wounds.Region,Wounds.Missing,Level,DeathAge,&Wounds.Fatal,DeathSeed);
     if(auto* State=Rig->GetWorld()->GetGameState<AArenaState>()){
         auto& Falls=State->ActiveFalls;
         if(Falls.Num()>=AArenaState::RemainsLimit) Falls.RemoveAt(0);

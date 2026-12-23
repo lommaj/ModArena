@@ -144,10 +144,11 @@ struct FArenaInjury
 
 // Selected by the authoritative firing or projectile action, never inferred
 // from a damage number, a weapon currently held, or the heavy-fire flag.
-enum class EArenaFatalSource : uint8 { Ordinary, Explosion, Rail, Precision };
-constexpr bool ArenaShatters(EArenaFatalSource Source,int32 RemainingHealth,bool Frozen)
+enum class EArenaFatalSource : uint8 { Ordinary, Explosion, Rail, Precision, CloseVolley };
+constexpr bool ArenaShatters(EArenaFatalSource Source,int32 RemainingHealth,bool Frozen,bool Chest=false)
 {
-    return RemainingHealth<=0 && !Frozen && Source!=EArenaFatalSource::Ordinary;
+    return RemainingHealth<=0 && !Frozen && Source!=EArenaFatalSource::Ordinary &&
+        (Source!=EArenaFatalSource::CloseVolley || Chest);
 }
 
 // Only on death. Map a bone-relative contact into the pose shown by each viewer.
@@ -180,6 +181,13 @@ struct FArenaWounds
     UPROPERTY() FArenaInjury Injury;
     UPROPERTY() FArenaFatalContact Fatal;
     FArenaResponseCycle ResponseCycle;
+    // Server-only. Pellets resolved before the next movement step may add
+    // living knockback, but none of that velocity has moved the pawn yet.
+    FVector BeforeHits=FVector::ZeroVector;
+    void RememberMotion(float Now,FVector Velocity)
+    {
+        if(!Serial || At!=Now) BeforeHits=Velocity;
+    }
     void Contact(const class AArenaRunner* Pawn,const FHitResult& Hit,int32 Amount,bool Heavy,bool Burst,
         float Now,int32& Progress,bool Alive, class USkeletalMeshComponent* Guide=nullptr,int32 GuideHealth=100,
         FVector GuideVelocity=FVector::ZeroVector);

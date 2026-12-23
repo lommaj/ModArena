@@ -1,4 +1,5 @@
 #include "ArenaMode.h"
+#include "ArenaFinisher.h"
 #include "ArenaAnnouncer.h"
 #include "ArenaLagComp.h"
 #include "Conversion/CircuitPlay.h"
@@ -611,31 +612,27 @@ void AArenaMode::ResolveCore(ACharacter* Source,bool Heavy,FVector Start,FVector
     S.HP-=Damage;
     ++Sequence;
     // The same Quake III momentum, or Modern Strike tagging, for snapshot bots.
-    FVector GuideKick=FVector::ZeroVector;
     const double BotNow=Match->GetServerWorldTimeSeconds();
-    if(Damage>0 && Guides.IsValidIndex(Id) && Guides[Id] && !Match->FreezeGame()){
+    if(Damage>0 && Guides.IsValidIndex(Id) && Guides[Id])
+        S.Wounds.RememberMotion(float(BotNow),Guides[Id]->GetVelocity());
+    if(S.HP>0 && Damage>0 && Guides.IsValidIndex(Id) && Guides[Id] && !Match->FreezeGame()){
         if(auto* Move=Guides[Id]->GetCharacterMovement()){
             FVector Dir=(FVector(Hit.ImpactPoint)-Hit.TraceStart).GetSafeNormal();
             if(Dir.IsNearlyZero()) Dir=-FVector(Hit.ImpactNormal);
             if(ArenaCatalog::Profile(Match)==TEXT("salt")){
-                if(S.HP>0){
-                    const double Keep=1.-FMath::Clamp(30+Damage*3/4,30,65)*.01;
-                    Move->Velocity.X*=Keep;
-                    Move->Velocity.Y*=Keep;
-                }
+                const double Keep=1.-FMath::Clamp(30+Damage*3/4,30,65)*.01;
+                Move->Velocity.X*=Keep;
+                Move->Velocity.Y*=Keep;
             }else if(!Dir.IsNearlyZero()){
                 const int32 Knock=FMath::Min(Damage,200);
                 FVector Kick=Dir*(Knock*5.*2.5625);
                 const bool Lift=Kick.Z>90.;
                 if(!Lift) Kick.Z=0.;
-                GuideKick=Kick;
-                if(S.HP>0){
-                    if(Lift) Guides[Id]->LaunchCharacter(Kick,false,false);
-                    else Move->Velocity+=Kick;
-                    Move->GroundFriction=0.f;
-                    Move->BrakingDecelerationWalking=0.f;
-                    S.KnockUntil=FMath::Max(S.KnockUntil,float(BotNow+FMath::Clamp(Knock*2,50,200)*.001));
-                }
+                if(Lift) Guides[Id]->LaunchCharacter(Kick,false,false);
+                else Move->Velocity+=Kick;
+                Move->GroundFriction=0.f;
+                Move->BrakingDecelerationWalking=0.f;
+                S.KnockUntil=FMath::Max(S.KnockUntil,float(BotNow+FMath::Clamp(Knock*2,50,200)*.001));
             }
         }
     }
@@ -649,10 +646,11 @@ void AArenaMode::ResolveCore(ACharacter* Source,bool Heavy,FVector Start,FVector
     if(Damage>0){
         const FVector GuideVel=Guides.IsValidIndex(Id) && Guides[Id]?Guides[Id]->GetVelocity():FVector::ZeroVector;
         S.Wounds.Life=uint16(S.Life);
-        S.Wounds.bShatter=ArenaShatters(FatalSource,S.HP,Match->FreezeGame());
-        S.Wounds.Contact(nullptr,Hit,Damage,Heavy,Burst,float(BotNow),S.WoundProgress,S.HP>0,Rig->Body,S.HP,GuideVel);
+        const bool Chest=FatalSource==EArenaFatalSource::CloseVolley && ArenaFinisher::Chest(Hit);
+        S.Wounds.bShatter=ArenaShatters(FatalSource,S.HP,Match->FreezeGame(),Chest);
+        S.Wounds.Contact(nullptr,Hit,Damage,Heavy,Burst || (S.Wounds.bShatter && Chest),float(BotNow),S.WoundProgress,S.HP>0,Rig->Body,S.HP,GuideVel);
         if(S.HP<=0 && Guides.IsValidIndex(Id) && Guides[Id]){
-            S.Wounds.Fatal.Velocity=GuideVel+GuideKick;
+            S.Wounds.Fatal.Velocity=S.Wounds.BeforeHits;
             S.Wounds.Fatal.Airborne=Guides[Id]->GetCharacterMovement()->IsFalling();
         }
         S.Wounds.PresentGuide(Rig,S.HP<=0,S.Wounds.At,Amount,uint32(S.Life)*7919u+uint32(Id));

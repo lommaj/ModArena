@@ -37,7 +37,7 @@ public:
     void Collapse(FVector Impulse);
     // The visual fall owns no player state or gameplay collision.
     void FallIntact(FVector Push,uint8 Region,uint8 MissingMask,int32 GoreLevel,double DeathAge=0.,
-        const struct FArenaFatalContact* Fatal=nullptr);
+        const struct FArenaFatalContact* Fatal=nullptr,uint32 DeathSeed=0);
     void AdvanceFallControl();
     void BeginFallControl(FVector Push,FVector Carry,uint8 Region,const FArenaFatalContact* Fatal);
     void ReleaseFallControl();

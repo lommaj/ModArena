@@ -1,4 +1,5 @@
 #include "ArenaMode.h"
+#include "ArenaFinisher.h"
 #if !UE_BUILD_SHIPPING
 #include "Conversion/SaltRun.h"
 #endif
@@ -393,17 +394,20 @@ void AArenaMode::HurtPlayer(AArenaRunner* P,int32 Damage,AArenaRunner* Attacker,
     if(Damage<=0){P->Feedback(2);return;}
     Record(TEXT("impact.damage"),P,FMath::Min(P->Health,Damage));
     P->Health=FMath::Max(0,P->Health-Damage);
-    P->Wounds.bShatter=ArenaShatters(FatalSource,P->Health,Match->FreezeGame());
-    if(Contact && Match->bFromLobby && (!Match->FreezeGame() || P->Health>0)){
-        P->RegisterWound(*Contact,Damage,Heavy,Burst,float(Match->GetServerWorldTimeSeconds()));
+    // Leave the original contact intact for momentum and headshot credit.
+    const FHitResult* Wound=Contact;
+    FHitResult Refined;
+    if(!P->Health && Match->bFromLobby && !Match->FreezeGame() && Contact &&
+       (FatalSource==EArenaFatalSource::Ordinary || FatalSource==EArenaFatalSource::CloseVolley) &&
+       FArenaLagComp::RefineFatalHit(*P,*Contact,Refined)) Wound=&Refined;
+    const bool Chest=FatalSource==EArenaFatalSource::CloseVolley && Wound && ArenaFinisher::Chest(*Wound);
+    P->Wounds.bShatter=ArenaShatters(FatalSource,P->Health,Match->FreezeGame(),Chest);
+    if(Wound && Match->bFromLobby && (!Match->FreezeGame() || P->Health>0)){
+        P->RegisterWound(*Wound,Damage,Heavy,Burst || (P->Wounds.bShatter && Chest),float(Match->GetServerWorldTimeSeconds()));
     }
-    // Every contact moves the body, not only rockets. Self splash keeps its
-    // own blast jump. A lethal push carries into the fall.
-    if(Attacker!=P && !bSelfBlast && !P->Frozen && Contact && Match->bFromLobby && P->GetCharacterMovement()){
-        const FVector Push=HitMomentum(P,*Contact,Damage,Burst);
-        if(P->Health<=0 && !Push.IsNearlyZero())
-            P->Wounds.Fatal.Velocity=FVector(P->Wounds.Fatal.Velocity)+Push;
-    }
+    // The fall already inherits movement. Keep gameplay knockback on living pawns.
+    if(P->Health>0 && Attacker!=P && !bSelfBlast && !P->Frozen && Contact && Match->bFromLobby)
+        HitMomentum(P,*Contact,Damage,Burst);
     P->Feedback(2);
     if(P->IsPlayerControlled()){
         FVector SourceLoc=FVector::ZeroVector;

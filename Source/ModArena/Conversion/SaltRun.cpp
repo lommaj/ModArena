@@ -1,4 +1,5 @@
 #include "SaltRun.h"
+#include "../ArenaFinisher.h"
 #include "UI/ArenaUIStyle.h"
 #include "SaltBallistics.h"
 #include "../ArenaLagComp.h"
@@ -914,7 +915,7 @@ bool ASaltRunMode::PlayConversionAction(AArenaRunner* Player,bool Alternate,FVec
             SaltBallistics::RearStrike(Shot.Path,Target->GetActorForwardVector()));
         const int32 Value=SaltBallistics::Damage(Kit,Item.Primary,Critical,Shot.Scale);
         ResolveCore(P,false,Start,Shot.Path,Hit,Value,false,255,false,false,Head,
-            Item.Form==ArenaCatalog::EForm::SaltPrism?EArenaFatalSource::Precision:EArenaFatalSource::Ordinary);
+            Item.Form==ArenaCatalog::EForm::SaltPrism?EArenaFatalSource::Precision:ArenaFinisher::Volley(Start,Hit,Count));
     }
     if(!Contact) P->Feedback(8);
     return true;

@@ -103,7 +103,7 @@ bool ARelayMode::PlayConversionAction(AArenaRunner* Player,bool Alternate,FVecto
     const bool UseCounter=Alternate && RoleId<=Relay::Weaver;
     const FVector DisplayAim=Hit.bBlockingHit?Aim:Aim*(Row.BotRange/4000.);
     ResolveCore(Player,Alternate,Start,DisplayAim,Hit,UseCounter?0:BaseDmg,
-        true,uint8(ActiveKit),false,true,true,(RoleId==Relay::Kite || (RoleId==Relay::Engineer && SubSlot==0))?EArenaFatalSource::Precision:EArenaFatalSource::Ordinary);
+        true,uint8(ActiveKit),false,true,true,RoleId==Relay::Kite?EArenaFatalSource::Precision:EArenaFatalSource::Ordinary);
     return true;
 }
 
