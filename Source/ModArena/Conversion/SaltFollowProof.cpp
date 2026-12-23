@@ -1,4 +1,5 @@
 #include "SaltRun.h"
+#include "../ArenaMechanismProof.h"
 #if WITH_EDITOR
 #include "../GoreLab.h"
 #include "Camera/CameraComponent.h"
@@ -88,6 +89,8 @@ struct FRun
                 continue;
             }
             if(!Tagged && !Asset.StartsWith(TEXT("/Game/Pickups/"))) continue;
+            if(!ArenaMechanismProof::Complete(Mesh->GetAttachParent())) return false;
+            if(Mesh->ComponentHasTag(TEXT("ArenaMechanism"))) continue;
             if(Server || !Tagged || Mesh->GetCollisionEnabled()!=ECollisionEnabled::NoCollision || Mesh->GetGenerateOverlapEvents()) return false;
             if(!Eye){
                 if(!Worn || !Hand || Mesh->GetAttachParent()!=Hand || !Mesh->bOwnerNoSee ||

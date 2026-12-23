@@ -1,0 +1,131 @@
+#include "ArenaMechanism.h"
+#include "ArenaCatalog.h"
+#include "Components/StaticMeshComponent.h"
+#include "Engine/StaticMesh.h"
+#include "Materials/MaterialInstanceDynamic.h"
+#include "Misc/PackageName.h"
+
+namespace ArenaView
+{
+using ArenaCatalog::EForm;
+
+FMechanism::FProfile FMechanism::Profile(EForm Form)
+{
+    switch(Form){
+        #include "ArmoryProfiles.inl"
+        default: return {};
+    }
+}
+
+void FMechanism::Remove(USceneComponent* Parent)
+{
+    if(!Parent) return;
+    for(USceneComponent* Child:Parent->GetAttachChildren()){
+        if(!IsValid(Child) || !Child->ComponentHasTag(TEXT("ArenaMechanism"))) continue;
+        Child->DestroyComponent();
+        return;
+    }
+}
+
+UStaticMeshComponent* FMechanism::Mount(USceneComponent* Parent,UStaticMeshComponent* Stock,bool Camera,bool Held)
+{
+    Remove(Parent);
+    if(!Stock || !Stock->GetStaticMesh()) return nullptr;
+    const FString Path=TEXT("/Game/Pickups/Armory/Actions/")+Stock->GetStaticMesh()->GetName()+TEXT("_Action");
+    if(!FPackageName::DoesPackageExist(Path)) return nullptr;
+    auto* Mesh=LoadObject<UStaticMesh>(nullptr,*Path);
+    if(!Mesh) return nullptr;
+    auto* Action=NewObject<UStaticMeshComponent>(Parent->GetOwner());
+    Action->ComponentTags.Add(TEXT("ArenaMechanism"));
+    Action->SetupAttachment(Parent);
+    Action->SetStaticMesh(Mesh);
+    Action->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+    Action->SetGenerateOverlapEvents(false);
+    Action->SetCanEverAffectNavigation(false);
+    Action->SetOwnerNoSee(Held);
+    Action->SetCastShadow(Stock->CastShadow);
+    Action->SetAffectDynamicIndirectLighting(false);
+    if(Camera){
+        Action->SetOnlyOwnerSee(true);
+        Action->SetFirstPersonPrimitiveType(EFirstPersonPrimitiveType::FirstPerson);
+        Action->SetVisibleInRayTracing(false);
+        Action->SetLightingChannels(true,false,true);
+    }
+    const int32 Slot=Stock->GetMaterialIndex(TEXT("Ion"));
+    if(Slot!=INDEX_NONE){
+        if(Held) Stock->CreateDynamicMaterialInstance(Slot);
+        if(Action->GetMaterialIndex(TEXT("Ion"))!=INDEX_NONE)
+            Action->SetMaterialByName(TEXT("Ion"),Stock->GetMaterial(Slot));
+    }
+    Action->RegisterComponent();
+    return Action;
+}
+
+void FMechanism::Bind(USceneComponent* Parent,EForm Form)
+{
+    *this={};
+    Tune=Profile(Form);
+    if(Tune.Axis>=1 && Tune.Axis<=3) Age=0;
+    if(!Parent) return;
+    for(USceneComponent* Child:Parent->GetAttachChildren()){
+        auto* Mesh=Cast<UStaticMeshComponent>(Child);
+        if(!Mesh) continue;
+        if(Mesh->ComponentHasTag(TEXT("ArenaMechanism"))) Part=Mesh;
+        if(Mesh->ComponentHasTag(TEXT("ArenaCollector"))){
+            const int32 Slot=Mesh->GetMaterialIndex(TEXT("Ion"));
+            if(Slot!=INDEX_NONE) Emitter=Cast<UMaterialInstanceDynamic>(Mesh->GetMaterial(Slot));
+        }
+    }
+}
+
+void FMechanism::Fire()
+{
+    if(!Part.IsValid()) return;
+    // Continue spinning from the actual angle on overlapping fire.
+    if(Tune.Axis>=1 && Tune.Axis<=3)
+        Start=FMath::Fmod(Start+Tune.Stroke*Age*(2.-Age),360.);
+    Active=true;
+    Age=0;
+}
+
+FTransform FMechanism::Pose(double Reload) const
+{
+    if(Tune.Axis>=1 && Tune.Axis<=3){
+        const FVector Axis=Tune.Axis==1?FVector::ForwardVector:Tune.Axis==2?FVector::RightVector:FVector::UpVector;
+        // Scene components store a rotator. Compute the offset from that
+        // same rotation so the cutting wheel stays centered near +/-90 pitch.
+        const FQuat Requested(Axis,FMath::DegreesToRadians(Start+Tune.Stroke*Age*(2.-Age)));
+        const FQuat Rotation=Requested.Rotator().Quaternion();
+        return FTransform(Rotation,Tune.Pivot-Rotation.RotateVector(Tune.Pivot));
+    }
+    // Manual actions pause for recoil. Spring slides return as soon as the breech opens.
+    const double Out=FMath::SmoothStep(Tune.Manual?.14:0.,Tune.Manual?.57:.27,Age);
+    const double Back=FMath::SmoothStep(Tune.Manual?.66:.34,1.,Age);
+    const double Rack=FMath::SmoothStep(.725,.795,Reload)-FMath::SmoothStep(.81,.895,Reload);
+    const double Travel=Tune.Stroke*FMath::Max(Out-Back,Rack);
+    return FTransform(Tune.Axis==4?FVector(0,0,-Travel):FVector(-Travel,0,0));
+}
+
+float FMechanism::Advance(float Dt,double Reload,bool Enabled)
+{
+    if(!Part.IsValid()) return 0.f;
+    const bool Rack=Enabled && Reload>.725 && Reload<.895;
+    if(!Active && !Rack && !Racking) return 0.f;
+    Racking=Rack;
+    if(!Enabled){
+        Active=false;
+        Age=(Tune.Axis>=1 && Tune.Axis<=3)?0.:1.;
+        Start=0;
+        Part->SetRelativeTransform(FTransform::Identity);
+    }else{
+        if(Active){
+            Age=FMath::Min(1.,Age+FMath::Max(0.f,Dt)/Tune.Period);
+            Active=Age<1.;
+        }
+        Part->SetRelativeTransform(Pose(Reload));
+    }
+    const float Pulse=Active?float(FMath::Square(1.-Age)):0.f;
+    if(auto* Led=Emitter.Get()) Led->SetVectorParameterValue(TEXT("Signal"),Tune.Light*(2.6f+5.4f*Pulse));
+    return Pulse;
+}
+}

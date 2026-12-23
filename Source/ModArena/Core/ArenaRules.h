@@ -200,6 +200,7 @@ struct FArenaBotView : public FFastArraySerializerItem
     GENERATED_BODY()
     UPROPERTY() FVector_NetQuantize10 Location;
     UPROPERTY() float Yaw=0;
+    UPROPERTY() uint8 AimPitch=0; // Compressed axis. The root remains upright.
     UPROPERTY() bool Down=false;
     UPROPERTY() int32 Life=0;
     UPROPERTY() uint8 Equipped=0;

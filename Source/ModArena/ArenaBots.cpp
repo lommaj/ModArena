@@ -238,11 +238,6 @@ bool AArenaMode::Steer(int32 Index,AArenaRunner* Target,float Dt)
         PickupTime=9;
         ++S.Pickups; ++BotPickups;
     }
-    if(UseDuelAI()){
-        const FVector Facing=((Target && S.Sees)?Player:S.Goal)-P;
-        ArenaBotMotion::Update(Bots[Index]->Body,G->GetVelocity(),Facing,0,false,
-            ArenaCatalog::View(Match,S.Bag.Selected,0).Form);
-    }
     FVector Steering=S.Goal;
     if(UseDuelAI() && Match->bFromLobby && Match->Playlist=="DM" &&
        S.Intent!=EIntent::Recover && S.Intent!=EIntent::Escape && S.Escape<=0){

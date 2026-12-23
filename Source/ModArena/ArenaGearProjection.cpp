@@ -2,6 +2,7 @@
 
 #if WITH_EDITOR && WITH_DEV_AUTOMATION_TESTS
 #include "ArenaCatalog.h"
+#include "ArenaMechanismProof.h"
 #include "ArenaViewFit.h"
 #include "ArenaViewModel.h"
 #include "Camera/CameraComponent.h"
@@ -119,31 +120,43 @@ struct FMargins
     int32 Cases=0;
 };
 
-static bool CheckShell(const FStaticMeshLODResources& LOD,const FMatrix& Clip,double Ratio,double Near,FMargins& Stats)
+static bool CheckShell(const FStaticMeshLODResources& Receiver,const FStaticMeshLODResources& Action,
+                       const FMatrix& Clip,double Ratio,double Near,FMargins& Stats)
 {
-    const auto& Points=LOD.VertexBuffers.PositionVertexBuffer;
-    const int32 Count=int32(Points.GetNumVertices());
-    const FIndexArrayView Faces=LOD.IndexBuffer.GetArrayView();
-    TArray<uint8> Outside;
-    Outside.SetNumUninitialized(Count);
-    int32 Inside=0;
+    int32 Inside=0,Total=0;
     double MinDepth=DBL_MAX,Right=1;
     FBox2D Bounds(ForceInit);
-    // All coordinates below are fractions of viewport height, relative to center.
-    constexpr double Clear=.025;
-    for(int32 I=0;I<Count;++I){
-        const FVector4 P=Clip.TransformFVector4(FVector4(FVector(Points.VertexPosition(I)),1.));
-        if(!(P.W>0) || P.ContainsNaN()) return false;
-        MinDepth=FMath::Min(MinDepth,P.W);
-        const double X=.5*Ratio*P.X/P.W,Y=-.5*P.Y/P.W;
-        Outside[I]=(X>Clear?1:0)|(X<-Clear?2:0)|(Y>Clear?4:0)|(Y<-Clear?8:0);
-        if(Y<.5) Right=FMath::Min(Right,Ratio*.5-X);
-        if(FMath::Abs(X)<=.5*Ratio && FMath::Abs(Y)<=.5){
-            ++Inside;
-            Bounds+=FVector2D(X,Y);
+    bool ClearAim=true;
+    // Count each equipped weapon once, including the separate working end.
+    for(const auto* Piece:{&Receiver,&Action}){
+        const auto& LOD=*Piece;
+        const auto& Points=LOD.VertexBuffers.PositionVertexBuffer;
+        const int32 Count=int32(Points.GetNumVertices());
+        const FIndexArrayView Faces=LOD.IndexBuffer.GetArrayView();
+        TArray<uint8> Outside;
+        Outside.SetNumUninitialized(Count);
+        // All coordinates below are fractions of viewport height, relative to center.
+        constexpr double Clear=.025;
+        for(int32 I=0;I<Count;++I){
+            const FVector4 P=Clip.TransformFVector4(FVector4(FVector(Points.VertexPosition(I)),1.));
+            if(!(P.W>0) || P.ContainsNaN()) return false;
+            MinDepth=FMath::Min(MinDepth,P.W);
+            const double X=.5*Ratio*P.X/P.W,Y=-.5*P.Y/P.W;
+            Outside[I]=(X>Clear?1:0)|(X<-Clear?2:0)|(Y>Clear?4:0)|(Y<-Clear?8:0);
+            if(Y<.5) Right=FMath::Min(Right,Ratio*.5-X);
+            if(FMath::Abs(X)<=.5*Ratio && FMath::Abs(Y)<=.5){
+                ++Inside;
+                Bounds+=FVector2D(X,Y);
+            }
         }
+        // A triangle is clear only if a single side of the reticle box separates
+        // all three vertices. This is conservative even for long diagonal facets.
+        for(int32 I=0;I<Faces.Num();I+=3){
+            if(!(Outside[Faces[I]] & Outside[Faces[I+1]] & Outside[Faces[I+2]])){ ClearAim=false; break; }
+        }
+        Total+=Count;
     }
-    const double Visible=double(Inside)/Count;
+    const double Visible=double(Inside)/Total;
     Stats.Nearest=FMath::Min(Stats.Nearest,MinDepth);
     Stats.Visible=FMath::Min(Stats.Visible,Visible);
     Stats.Right=FMath::Min(Stats.Right,Right);
@@ -151,12 +164,7 @@ static bool CheckShell(const FStaticMeshLODResources& LOD,const FMatrix& Clip,do
     // The handle can continue below the screen. Keep at least half the LOD0
     // vertices, a readable span, and the outer silhouette clear of the right edge.
     if(MinDepth<=Near || Visible<.5 || Right<0 || Bounds.GetSize().X<.20 || Bounds.GetSize().Y<.13) return false;
-    // A triangle is clear only if a single side of the reticle box separates
-    // all three vertices. This is conservative even for long diagonal facets.
-    for(int32 I=0;I<Faces.Num();I+=3){
-        if(!(Outside[Faces[I]] & Outside[Faces[I+1]] & Outside[Faces[I+2]])) return false;
-    }
-    return true;
+    return ClearAim;
 }
 }
 
@@ -186,13 +194,16 @@ bool FArenaGearProjection::RunTest(const FString&)
     TInlineComponentArray<UStaticMeshComponent*> Parts(Hero);
     for(auto* Part:Parts) if(Part->GetAttachParent() && Part->GetAttachParent()->GetAttachParent()==Hero->Eyes &&
         Part->FirstPersonPrimitiveType==EFirstPersonPrimitiveType::FirstPerson && Part->IsVisible()){
+        if(Part->ComponentHasTag(TEXT("ArenaMechanism"))) continue;
         if(Shell){ AddError(TEXT("Multiple first-person shells"));return false; }
         Shell=Part;
     }
     if(!Shell || !Shell->GetStaticMesh() || !Shell->GetRelativeTransform().Equals(FTransform::Identity)){
         AddError(TEXT("Missing or displaced mounted collector"));return false;
     }
-    auto* Glove=Hero->FindComponentByClass<UPoseableMeshComponent>();
+    UPoseableMeshComponent* Glove=nullptr;
+    TInlineComponentArray<UPoseableMeshComponent*> Hands(Hero);
+    for(auto* Hand:Hands) if(Hand->ComponentHasTag(TEXT("ArenaGrip"))) Glove=Hand;
     if(!Glove || Glove->GetAttachParent()!=Shell->GetAttachParent() || !Glove->IsVisible() ||
        !Glove->GetRelativeTransform().Equals(FTransform::Identity) || !Glove->GetSkeletalMeshRenderData() ||
        Glove->GetSkeletalMeshRenderData()->LODRenderData.IsEmpty()){
@@ -238,8 +249,17 @@ bool FArenaGearProjection::RunTest(const FString&)
         Items.Add(&Row);
     }
     if(!TestEqual(TEXT("Catalog form coverage"),Forms.Num(),int32(ArenaCatalog::EForm::Count))) return false;
-    FStaticMeshCompilingManager::Get().FinishCompilation(Meshes);
+    TArray<UStaticMesh*> Actions;
     for(const auto* Mesh:Meshes){
+        const FString Path=TEXT("/Game/Pickups/Armory/Actions/")+Mesh->GetName()+TEXT("_Action");
+        auto* Action=LoadObject<UStaticMesh>(nullptr,*Path);
+        if(!TestNotNull(*Path,Action)) return false;
+        Actions.Add(Action);
+    }
+    TArray<UStaticMesh*> Assembly=Meshes;
+    Assembly.Append(Actions);
+    FStaticMeshCompilingManager::Get().FinishCompilation(Assembly);
+    for(const auto* Mesh:Assembly){
         const auto* Data=Mesh->GetRenderData();
         if(!Data || Data->LODResources.IsEmpty()){ AddError(Mesh->GetName()+TEXT(" missing LOD0"));return false; }
         const auto& LOD=Data->LODResources[0];
@@ -265,7 +285,7 @@ bool FArenaGearProjection::RunTest(const FString&)
         const auto Frame=ArenaView::Framing(Entry->Form,Aspect);
         const auto* Mount=Shell->GetAttachParent();
         const auto Ref=ArenaView::FViewMotion{}.Advance(0,MountedFit,0,0,0,true,true,false,0,0,0,0);
-        if(!Mount || !Mount->IsVisible() || !Shell->IsVisible() ||
+        if(!Mount || !Mount->IsVisible() || !Shell->IsVisible() || !ArenaMechanismProof::Complete(Mount) ||
            !Mount->GetRelativeTransform().Equals(Frame.Apply(Ref.Body,MountedFit),.001) ||
            Hero->Eyes->FirstPersonFieldOfView!=Frame.Lens || Hero->Eyes->FirstPersonScale!=Frame.Depth ||
            Hero->Eyes->FieldOfView!=WorldFOV || !Eye.Equals(Hero->Eyes->GetComponentLocation(),.001) ||
@@ -297,7 +317,7 @@ bool FArenaGearProjection::RunTest(const FString&)
         }
         Hero->bCleanView=true;
         Hero->UpdateViewModel(State,0);
-        if(Mount->IsVisible() || Shell->IsVisible() || Glove->IsVisible()){
+        if(Mount->IsVisible() || Shell->IsVisible() || Glove->IsVisible() || !ArenaMechanismProof::Complete(Mount)){
             AddError(TEXT("Clean view left an equipped part visible"));return false;
         }
     }
@@ -407,7 +427,8 @@ bool FArenaGearProjection::RunTest(const FString&)
                     if(Inside<MinGlove){MinGlove=Inside;MinHand=Items[K]->Label;}
                     if(!CoreFits(Clip,Ratio,Near) && ++CoreFailures<=3)
                         AddError(FString::Printf(TEXT("Core outside usable area %s %dx%d %.0f %s"),Items[K]->Label,Size.X,Size.Y,Fov,*Pose.Name));
-                    if(!CheckShell(Mesh->GetRenderData()->LODResources[0],Clip,Ratio,Near,Stats) && ++ShellFailures<=6)
+                    if(!CheckShell(Mesh->GetRenderData()->LODResources[0],Actions[K]->GetRenderData()->LODResources[0],
+                                   Clip,Ratio,Near,Stats) && ++ShellFailures<=6)
                         AddError(FString::Printf(TEXT("Shell framing or reticle %s %dx%d %.0f %s"),*Mesh->GetName(),Size.X,Size.Y,Fov,*Pose.Name));
                 }
             }

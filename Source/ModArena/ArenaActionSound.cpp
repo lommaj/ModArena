@@ -20,7 +20,7 @@ namespace ArenaActionAudio
 {
 // Apply the existing accepted action cue to the world model, including
 // spectator views and headless authority. The owner's camera stays separate.
-static void StockImpulse(const AArenaState* State,int32 SourceId,uint8 Slot)
+static void StockImpulse(const AArenaState* State,int32 SourceId,uint8 Slot,bool Alternate)
 {
     if(!State || SourceId<0) return;
     const auto Rows=ArenaCatalog::Rows(ArenaCatalog::Profile(State));
@@ -42,7 +42,7 @@ static void StockImpulse(const AArenaState* State,int32 SourceId,uint8 Slot)
     }
     if(Mesh && !Mesh->IsSimulatingPhysics())
         if(auto* Anim=Cast<UArenaLocomotionAnimInstance>(Mesh->GetAnimInstance()))
-            Anim->OnWeaponShot(Rows[Slot].Form);
+            Anim->OnWeaponShot(Rows[Slot].Form,Alternate);
 }
 
 // One multicast per pool tick. Match the mixer voice budget and never
@@ -77,7 +77,7 @@ void UArenaGearPool::PresentAction(FVector From,int32 SourceId,uint8 Slot,bool A
     // Each event identifies the committed slot. The observer may hear it
     // after a switch or respawn and should never look up current equipment.
     const ENetMode Net=S->GetNetMode();
-    ArenaActionAudio::StockImpulse(S,SourceId,Slot);
+    ArenaActionAudio::StockImpulse(S,SourceId,Slot,Alternate);
     if(Net!=NM_DedicatedServer) HearAction(From,SourceId,Slot,Alternate);
     if(Net==NM_Standalone) return;
     if(!ArenaActionAudio::Append(PendingActions,From,SourceId,Slot,Alternate)){
@@ -157,7 +157,7 @@ void UArenaGearPool::HearActions_Implementation(const TArray<FArenaActionCue>& C
         if(World->GetTimeSeconds()>PredictedOwnerAudioUntil) PredictedOwnerAudio=0;
     }
     for(const auto& Cue:Cues){
-        ArenaActionAudio::StockImpulse(Cast<AArenaState>(GetOwner()),Cue.SourceId,Cue.Slot);
+        ArenaActionAudio::StockImpulse(Cast<AArenaState>(GetOwner()),Cue.SourceId,Cue.Slot,Cue.Alternate);
         if(LocalPlayerId!=INDEX_NONE && Cue.SourceId==LocalPlayerId && PredictedOwnerAudio>0){
             --PredictedOwnerAudio;
             continue;
@@ -181,6 +181,25 @@ void UArenaGearPool::HearAction(FVector From,int32 SourceId,uint8 Slot,bool Alte
     const bool Local=SourceId==Me->Scorecard()->GetPlayerId();
     // Reuse the accepted shot's owner and kit. Muting audio must not mute
     // the remote gun, and the first-person shooter already predicted it.
+    // A confirmed cue is also the remote mechanical cycle. Never depend
+    // on muzzle flash availability (suppressed fire, melee, alternate actions).
+    if(!Local && !Me->bReduced && !Me->bStableView && Me->EffectsPreset!=0){
+        const int32 Bot=SourceId<0?INDEX_NONE:AArenaState::BotId(0)-SourceId;
+        if(BotActions.IsValidIndex(Bot)){
+            if(BotStyles[Bot]==Slot) BotActions[Bot].Fire();
+        }else{
+            for(const auto& PS:S->PlayerArray){
+                if(!PS || PS->GetPlayerId()!=SourceId) continue;
+                auto* Shooter=Cast<AArenaRunner>(PS->GetPawn());
+                auto* Gear=Shooter?Shooter->FindComponentByClass<UArenaGear>():nullptr;
+                if(Gear && Gear->Worn==uint8(Row->Form)){
+                    Gear->HeldAction.Fire();
+                    ++Gear->PresentedShots;
+                }
+                break;
+            }
+        }
+    }
     const bool Blade=Row->Form==ArenaCatalog::EForm::Knot;
     const bool Melee=(Blade || Row->Form==ArenaCatalog::EForm::Wrench ||
                       Row->Form==ArenaCatalog::EForm::ImpactHammer ||

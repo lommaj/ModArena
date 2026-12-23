@@ -1,4 +1,5 @@
 #include "ArenaMode.h"
+#include "ArenaMechanismProof.h"
 #if WITH_EDITOR
 #include "ArenaCatalog.h"
 #include "ArenaGear.h"
@@ -91,7 +92,7 @@ void Tick(AArenaState& S,float Dt)
         UProceduralMeshComponent* Hand=nullptr;
         for(auto* Part:Parts){
             if(Part->GetAttachSocketName()!=TEXT("hand_r")) continue;
-            if(Hand || !Part->IsRegistered() || Part->GetNumSections()==0 || !Part->bOwnerNoSee ||
+            if(Hand || !Part->IsRegistered() || !ArenaMechanismProof::Complete(Part) || !Part->bOwnerNoSee ||
                 Part->GetCollisionEnabled()!=ECollisionEnabled::NoCollision) return false;
             Hand=Part;
         }
@@ -120,6 +121,8 @@ void Tick(AArenaState& S,float Dt)
             }
             // Unreal also attaches a hidden editor camera mesh to Eyes.
             if(!Tagged && !Asset.StartsWith(TEXT("/Game/Pickups/"))) continue;
+            if(!ArenaMechanismProof::Complete(Shell->GetAttachParent())) return false;
+            if(Shell->ComponentHasTag(TEXT("ArenaMechanism"))) continue;
             if(!Tagged || !Entry.Collector || Asset!=Entry.Collector ||
                !Shell->IsVisible() || Shell->GetCollisionEnabled()!=ECollisionEnabled::NoCollision ||
                Shell->GetMaterialIndex(TEXT("Ion"))==INDEX_NONE) return false;

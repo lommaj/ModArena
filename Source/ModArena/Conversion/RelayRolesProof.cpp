@@ -1,4 +1,5 @@
 #include "RelayMode.h"
+#include "../ArenaMechanismProof.h"
 
 #if WITH_EDITOR
 #include "../Fortress.h"
@@ -44,7 +45,7 @@ static bool Models(ARelayRunner* P,uint8 Expected,bool Owner)
     for(const auto* Part:Parts){
         if(!Part->IsRegistered() || Part->GetAttachSocketName()!="hand_r") continue;
         if(Hand || Part->GetAttachParent()!=P->GetMesh() || !Part->ComponentHasTag(Form) ||
-           !Part->IsVisible() || !Part->bOwnerNoSee || !Part->GetNumSections() ||
+           !Part->IsVisible() || !Part->bOwnerNoSee || !ArenaMechanismProof::Complete(Part) ||
            Part->GetCollisionEnabled()!=ECollisionEnabled::NoCollision) return false;
         Hand=Part;
     }
@@ -57,6 +58,8 @@ static bool Models(ARelayRunner* P,uint8 Expected,bool Owner)
         const bool Tagged=Shell->ComponentHasTag(TEXT("ArenaCollector"));
         const FString Path=Mesh?Mesh->GetOutermost()->GetName():FString();
         if(!Tagged && !Path.StartsWith(TEXT("/Game/Pickups/"))) continue;
+        if(!ArenaMechanismProof::Complete(Shell->GetAttachParent())) return false;
+        if(Shell->ComponentHasTag(TEXT("ArenaMechanism"))) continue;
         if(!Tagged || !Path.Equals(Item.Path,ESearchCase::CaseSensitive) || !Shell->IsVisible() ||
            Shell->GetCollisionEnabled()!=ECollisionEnabled::NoCollision ||
            Shell->GetMaterialIndex(TEXT("Ion"))==INDEX_NONE) return false;

@@ -119,7 +119,18 @@ void ARelayHUD::DrawHUD()
     DrawRect(FLinearColor(.06f,.12f,.17f),X+530*S,91*S,96*S,6*S);
     DrawRect(Accent,X+530*S,91*S,96*S*(Wait || Ready?P->SupportFraction(Now):0.f),6*S);
     Label(P->Bindings.Hint(EKeys::RightMouseButton)+TEXT("   ")+Hint.Alternate,15,119,290,FLinearColor::White);
-    Label(Context,318,119,309,Denied?FLinearColor::Yellow:FLinearColor::White);
+    const float Burn=P->BurningUntil-State->GetServerWorldTimeSeconds();
+    if(Burn>0 && !Denied){
+        Label(FString::Printf(TEXT("BURNING   %.1fs"),Burn),318,119,309,
+              P->bContrast?FLinearColor::Yellow:FLinearColor(1.f,.34f,.09f));
+        if(!P->bReduced && !P->bStableView && P->EffectsPreset!=0){
+            for(int32 J=0;J<12;++J){
+                const FLinearColor Ember(1.f,.11f,.006f,.22f*(1-J/12.f)*FMath::Min(Burn*3.f,1.f));
+                DrawRect(Ember,J*3*S,0,3*S,Canvas->SizeY);
+                DrawRect(Ember,Canvas->SizeX-(J+1)*3*S,0,3*S,Canvas->SizeY);
+            }
+        }
+    }else Label(Context,318,119,309,Denied?FLinearColor::Yellow:FLinearColor::White);
     for(uint8 Slot=0;Slot<Relay::Count;++Slot){
         const float Left=8+70*Slot;
         Label(P->SlotHint(Slot)+TEXT(" ")+RelayHUD::Hints[Slot].Key,Left,143,66,Slot==I?Accent:FLinearColor::White,true);

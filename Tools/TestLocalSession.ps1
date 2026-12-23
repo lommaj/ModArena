@@ -271,6 +271,7 @@ try {
     if($RuleProof -and !(Select-String 'SESSION switch proof complete' $logs[0] -Quiet)){throw 'Missing switch proof'}
     if($Directory -and (Get-Content -LiteralPath $path -Raw | ConvertFrom-Json).listed){throw 'Server did not unlist'}
     if($RelayCrew -and !(Select-String 'RELAY crew verified heal=35 brace=40 sprint=5 recharge=4 counters=4' $logs[0] -Quiet)){throw 'Missing class mechanic checks'}
+    if($RelayCrew -and !(Select-String 'RELAY flame verified direct=14 refresh=1 afterburn=4x3 friendly=0 grace=0 reset=1 airblast=0' $logs[0] -Quiet)){throw 'Missing Pyro contact or afterburn checks'}
     if($RelayCrew -and !(Select-String 'RELAY intent verified stationary=1 shielded=1 outside=0 enemy=0 frozen=0 brace=contact sprint=flag' $logs[0] -Quiet)){throw 'Missing Relay bot support checks'}
     if($RelayCrew -and !(Select-String 'RELAY benefit verified restore=35,14,8 shield=9->25 stronger=40 noops=0' $logs[0] -Quiet)){throw 'Missing Relay partial aid checks'}
     if($Relay -and !(Select-String 'RELAY roles verified' $logs[0] -Quiet)){throw 'Missing role check'}

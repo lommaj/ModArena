@@ -1,4 +1,5 @@
 #include "ArenaMode.h"
+#include "ArenaMechanismProof.h"
 #if WITH_EDITOR
 #include "ArenaCatalog.h"
 #include "ArenaGear.h"
@@ -162,7 +163,7 @@ struct FJourney
             int32 Hands=0;
             for(auto* Part:Parts){
                 if(Part->GetAttachParent()!=Mesh || Part->GetAttachSocketName()!="hand_r") continue;
-                if(!Part->IsRegistered() || !Part->IsVisible() || Part->GetNumSections()<=0 ||
+                if(!Part->IsRegistered() || !Part->IsVisible() || !ArenaMechanismProof::Complete(Part) ||
                    !Part->ComponentHasTag(FName(*(FString(TEXT("ArenaForm."))+Item.Action))))
                     return Blocked(TEXT("held item"));
                 int32 Shells=0;

@@ -135,6 +135,7 @@ void SnapshotGuides(AArenaMode& Mode,const TGuideStats& Stats)
         auto& Frame=Views[i];
         const FVector Loc=Mode.Bots[i]->Body->GetComponentLocation();
         const float Yaw=Mode.Bots[i]->Body->GetComponentRotation().Yaw;
+        const uint8 AimPitch=FRotator::CompressAxisToByte(Stats[i].Aim.PosePitch());
         const bool Down=Stats[i].HP<=0;
         const int32 Life=Stats[i].Life;
         const uint8 Equipped=Stats[i].Bag.Selected;
@@ -143,12 +144,13 @@ void SnapshotGuides(AArenaMode& Mode,const TGuideStats& Stats)
         const bool Changed=Resized ||
             FVector::DistSquared(FVector(Frame.Location),Loc)>0.25 ||
             FMath::Abs(FMath::FindDeltaAngleDegrees(Frame.Yaw,Yaw))>0.5f ||
-            Frame.Down!=Down || Frame.Life!=Life || Frame.Equipped!=Equipped ||
+            Frame.AimPitch!=AimPitch || Frame.Down!=Down || Frame.Life!=Life || Frame.Equipped!=Equipped ||
             Frame.bProtected!=Prot || Frame.Wounds.Serial!=Wounds.Serial ||
             Frame.Wounds.Missing!=Wounds.Missing || Frame.Wounds.Life!=Wounds.Life;
         if(!Changed) continue;
         Frame.Location=Loc;
         Frame.Yaw=Yaw;
+        Frame.AimPitch=AimPitch;
         Frame.Down=Down;
         Frame.Life=Life;
         Frame.Equipped=Equipped;
@@ -725,11 +727,19 @@ void AArenaMode::SimulateBots(float Dt)
         // the local player is dead/respawning or spawn-protected.
         const bool Scanned=S.Think<=Dt;
         const bool Visible=Steer(i,Target,Dt);
+        // Animate from the same tracked direction that fires the shot.
+        // Patrol goals are navigation points on the floor, not aim targets.
+        auto PoseGuide=[&](double Yaw){
+            Rig->Body->SetWorldLocationAndRotation(Pos,FRotator(0,Yaw-90,0));
+            if(Match->bFromLobby)
+                ArenaBotMotion::Update(Rig->Body,Guides[i]?Guides[i]->GetVelocity():FVector::ZeroVector,
+                    FRotator(0,Yaw,0).Vector(),S.Aim.PosePitch(),false,ArenaCatalog::View(Match,S.Bag.Selected,0).Form);
+        };
         if(!Target){
             S.Aim.Lose();
             const FVector PatrolDir=Guides[i]?(S.Goal-Pos):FVector::ForwardVector;
             const FRotator PatrolLook=PatrolDir.SizeSquared2D()>4.?PatrolDir.Rotation():FRotator(0,Rig->Body->GetComponentRotation().Yaw+90,0);
-            Rig->Body->SetWorldLocationAndRotation(Pos,FRotator(0,PatrolLook.Yaw-90,0));
+            PoseGuide(PatrolLook.Yaw);
             continue;
         }
         const FVector Player=Target->GetActorLocation();
@@ -744,7 +754,7 @@ void AArenaMode::SimulateBots(float Dt)
         const double Lead=bHard && !Beam?FMath::Clamp(Dir.Size2D()/1200.,.12,.42):0.;
         const FRotator Look=Tracking?S.Aim.Track(Dt,Hand,bHard,Beam,Lead):
             (Guides[i]?S.Goal-Pos:Dir).Rotation();
-        Rig->Body->SetWorldLocationAndRotation(Pos,FRotator(0,Look.Yaw-90,0));
+        PoseGuide(Look.Yaw);
         S.Next-=Dt;
         if(S.Next>0 || S.Grace>0 || !Tracking || !S.Aim.Ready()) continue;
         // Seed Hard timing too, so repeated rounds don't follow one fixed rhythm.

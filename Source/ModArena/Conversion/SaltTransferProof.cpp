@@ -1,4 +1,5 @@
 #include "SaltRun.h"
+#include "../ArenaMechanismProof.h"
 
 #if WITH_EDITOR
 #include "Camera/CameraComponent.h"
@@ -67,6 +68,8 @@ static bool Models(ASaltRunner* Player,bool Owner)
             continue;
         }
         if(!Tagged && !Asset.StartsWith(TEXT("/Game/Pickups/"))) continue;
+        if(!ArenaMechanismProof::Complete(Shell->GetAttachParent())) return false;
+        if(Shell->ComponentHasTag(TEXT("ArenaMechanism"))) continue;
         if(!Tagged || Asset!=Path(Player->Kit) || !Shell->IsVisible() ||
            Shell->GetCollisionEnabled()!=ECollisionEnabled::NoCollision) return false;
         if(!Eye){

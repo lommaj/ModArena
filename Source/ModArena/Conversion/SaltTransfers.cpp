@@ -2,6 +2,7 @@
 #include "SaltShop.h"
 #include "../ArenaCatalog.h"
 #include "../ArenaCollector.h"
+#include "../ArenaMechanism.h"
 #include "Components/CapsuleComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
@@ -42,7 +43,10 @@ void ASaltRunState::OnRep_Drops()
     if(GetNetMode()==NM_DedicatedServer) return;
     for(auto It=FloorModels.CreateIterator();It;++It){
         if(Drops.ContainsByPredicate([&](const FSaltDrop& D){return D.Id==It.Key();})) continue;
-        if(IsValid(It.Value())) It.Value()->DestroyComponent();
+        if(IsValid(It.Value())){
+            ArenaView::FMechanism::Remove(It.Value());
+            It.Value()->DestroyComponent();
+        }
         It.RemoveCurrent();
     }
     const auto Kits=ArenaCatalog::Rows(TEXT("salt"));

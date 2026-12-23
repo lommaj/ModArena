@@ -49,14 +49,21 @@ static bool Exact(const UStaticMeshComponent* Part,const ArenaCatalog::FRow& Row
 static bool WorldPart(UProceduralMeshComponent* Root,USkeletalMeshComponent* Rig,const ArenaCatalog::FRow& Row,bool Missing)
 {
     const bool Held=Rig!=nullptr;
-    if(!Geometry(Root) || Root->ComponentHasTag(TEXT("ArenaCollectorFallback"))!=Missing ||
+    if(!(Missing?Geometry(Root):Safe(Root)) || Root->ComponentHasTag(TEXT("ArenaCollectorFallback"))!=Missing ||
        Root->bOnlyOwnerSee || bool(Root->bOwnerNoSee)!=Held ||
        !Root->GetRelativeScale3D().Equals(FVector(Held?(Missing?1.65:1.25):(Missing?6.4:2.15)),.001)) return false;
     if(Held && (Root->GetAttachParent()!=Rig || Root->GetAttachSocketName()!=TEXT("hand_r") ||
        !Root->ComponentHasTag(FName(*(FString(TEXT("ArenaForm."))+Row.Action))))) return false;
-    int32 CollectorChildren=0;
-    for(USceneComponent* Child:Root->GetAttachChildren())
-        if(Child && !Child->ComponentHasTag(TEXT("ArenaReloadPart"))) ++CollectorChildren;
+    int32 CollectorChildren=0,Actions=0;
+    for(USceneComponent* Child:Root->GetAttachChildren()){
+        if(!Child || Child->ComponentHasTag(TEXT("ArenaReloadPart"))) continue;
+        if(Child->ComponentHasTag(TEXT("ArenaMechanism"))){
+            auto* Action=Cast<UStaticMeshComponent>(Child);
+            if(!Safe(Action) || !Action->GetStaticMesh() || Action->bOnlyOwnerSee || bool(Action->bOwnerNoSee)!=Held) return false;
+            ++Actions;
+        }else ++CollectorChildren;
+    }
+    if(Actions!=int32(!Missing)) return false;
     if(CollectorChildren!=(Missing?0:1)) return false;
     if(Missing) return true;
     auto* Shell=Cast<UStaticMeshComponent>(Root->GetChildComponent(0));
@@ -68,10 +75,10 @@ static bool Camera(const FArenaViewModel& Model,AArenaRunner* Hero,const ArenaCa
 {
     auto* Body=Model.Body.Get();
     auto* Shell=Model.Collector.Get();
-    const bool bNoFlash = Row.Form==ArenaCatalog::EForm::Veil || Row.Form==ArenaCatalog::EForm::Knot;
+    const bool bNoFlash = Row.Form==ArenaCatalog::EForm::Flamethrower || Row.Form==ArenaCatalog::EForm::Veil || Row.Form==ArenaCatalog::EForm::Knot;
     if(!Safe(Body) || !Safe(Shell) || Body->GetAttachParent()!=Hero->Eyes || Shell->GetAttachParent()!=Body ||
         !Body->bOnlyOwnerSee || !Shell->bOnlyOwnerSee || Body->ComponentHasTag(TEXT("ArenaCollectorFallback"))!=Missing ||
-        !Geometry(Model.Ring.Get()) || (!bNoFlash && !Geometry(Model.Core.Get())) || Model.Form!=Row.Form) return false;
+        !(Missing?Geometry(Model.Ring.Get()):Safe(Model.Ring.Get())) || (!bNoFlash && !Geometry(Model.Core.Get())) || Model.Form!=Row.Form) return false;
     auto* Glove=Model.Grip.Get();
     if(!IsValid(Glove) || !Glove->IsRegistered() || Glove->IsVisible()==Missing ||
        Glove->GetCollisionEnabled()!=ECollisionEnabled::NoCollision || Glove->GetGenerateOverlapEvents() ||
@@ -80,7 +87,10 @@ static bool Camera(const FArenaViewModel& Model,AArenaRunner* Hero,const ArenaCa
        !Glove->GetSkinnedAsset() || Glove->GetSkinnedAsset()->GetName()!=TEXT("SK_Glove_R") ||
        Glove->GetNumMaterials()!=7 || Glove->GetBoneIndex(TEXT("index_03"))==INDEX_NONE ||
        !Model.ClosedIndex.GetLocation().Equals(FVector(5.,4.87,-12.54),.05)) return false;
-    if(Missing) return !Shell->GetStaticMesh() && !Model.Trim.IsValid() && Geometry(Body);
+    if(!Missing && (!Safe(Model.Mechanism.Part.Get()) || !Model.Mechanism.Part->bOnlyOwnerSee ||
+       Model.Mechanism.Part->GetAttachParent()!=Body || Model.Mechanism.Part->GetStaticMesh()->GetName()!=
+       Shell->GetStaticMesh()->GetName()+TEXT("_Action"))) return false;
+    if(Missing) return !Model.Mechanism.Part.IsValid() && !Shell->GetStaticMesh() && !Model.Trim.IsValid() && Geometry(Body);
     return Model.Trim.IsValid() && !Body->GetNumSections() && Exact(Shell,Row);
 }
 }
@@ -131,6 +141,7 @@ bool FArenaCollectorProof::RunTest(const FString&)
                     Part->GetStaticMesh()==State->Sphere && Cast<UMaterialInstanceDynamic>(Part->GetMaterial(0)) &&
                     Part->GetComponentScale().Equals(FVector(.28,.28,.38),.001)):
                     (Exact(Part,Row) && Part->GetComponentScale().Equals(FVector(1.75),.001)));
+            ArenaView::FMechanism::Remove(Part);
             if(Part) Part->DestroyComponent();
         }
         const bool Clean=Hero->GetComponents().Num()==HeroMounted && State->GetComponents().Num()==StateBefore;
@@ -183,6 +194,7 @@ bool FArenaCollectorProof::RunTest(const FString&)
             Tip(0,false,false).Equals(Relaxed,.001) && Tip(.085f,false,false).Equals(Closed,.001));
         Glove->DestroyComponent();
     }
+    ArenaView::FMechanism::Remove(Sample.Body.Get());
     if(Sample.Collector.IsValid()) Sample.Collector->DestroyComponent();
     if(Sample.Core.IsValid()) Sample.Core->DestroyComponent();
     if(Sample.Ring.IsValid()) Sample.Ring->DestroyComponent();

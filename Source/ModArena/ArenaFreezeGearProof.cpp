@@ -1,4 +1,5 @@
 #include "ArenaMode.h"
+#include "ArenaMechanismProof.h"
 
 #if WITH_EDITOR
 #include "GoreLab.h"
@@ -51,7 +52,7 @@ struct FPresentation
                !Part->ComponentTags.ContainsByPredicate([](const FName& T){return T.ToString().StartsWith(TEXT("ArenaForm."));})) continue;
             if(!Hand || !Part->ComponentHasTag(Tag) || !Part->IsVisible() || !Part->bOwnerNoSee ||
                Part->bOnlyOwnerSee || Part->GetAttachParent()!=P.GetMesh() || Part->GetAttachSocketName()!=TEXT("hand_r") ||
-               Part->GetNumSections()==0 || Part->GetCollisionEnabled()!=ECollisionEnabled::NoCollision ||
+               !ArenaMechanismProof::Complete(Part) || Part->GetCollisionEnabled()!=ECollisionEnabled::NoCollision ||
                Part->GetGenerateOverlapEvents()) return TEXT("public grip");
             if(!Grip.IsExplicitlyNull() && Grip.Get()!=Part) return TEXT("grip replaced");
             const FTransform Expected=Part->GetRelativeTransform()*P.GetMesh()->GetSocketTransform(TEXT("hand_r"));
@@ -68,6 +69,8 @@ struct FPresentation
             const UStaticMesh* Mesh=Part->GetStaticMesh();
             const FString Asset=Mesh?Mesh->GetOutermost()->GetName():FString();
             if(!Tagged && !Asset.StartsWith(TEXT("/Game/Pickups/"))) continue;
+            if(!ArenaMechanismProof::Complete(Part->GetAttachParent())) return TEXT("mechanical assembly");
+            if(Part->ComponentHasTag(TEXT("ArenaMechanism"))) continue;
             if(!Tagged || Asset!=Path || Part->GetCollisionEnabled()!=ECollisionEnabled::NoCollision ||
                Part->GetGenerateOverlapEvents()) return TEXT("collector mesh or collision");
             if(!Part->IsAttachedTo(P.Eyes)){

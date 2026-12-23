@@ -622,7 +622,7 @@ void AArenaState::OnSnapshots()
         }
         if(bFromLobby && !S.Down && !Rig->Fallen)
             ArenaBotMotion::Update(Rig->Body,(FVector(S.Location)-Rig->Body->GetComponentLocation())*20,FRotator(0,S.Yaw+90,0).Vector(),
-                0,false,ArenaCatalog::View(this,S.Equipped,0).Form);
+                FRotator::NormalizeAxis(FRotator::DecompressAxisFromByte(S.AimPitch)),false,ArenaCatalog::View(this,S.Equipped,0).Form);
         if(!Rig->Fallen) Rig->Body->SetWorldLocationAndRotation(S.Location,FRotator(0,S.Yaw,0));
         S.Wounds.PresentGuide(Rig,S.Down,float(GetServerWorldTimeSeconds()),Rules.Spray,uint32(S.Life)*7919u+uint32(i));
         if(S.Down && !Rig->Fallen) Rig->Collapse({0,0,80});

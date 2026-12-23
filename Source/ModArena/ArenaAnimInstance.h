@@ -63,6 +63,8 @@ struct FArenaLocomotionAnimProxy : public FAnimInstanceProxy
     float PlayRate = 1.f;
     float SmoothedPitchDeg = 0.f;
     float TargetPitchDeg = 0.f;
+    float AimTargetDeg = 0.f;
+    float WeaponPitchDeg = 0.f;
     float StopTime = 0.f;
     float LandTimer = 0.f;
     float JumpTimer = 0.f;
@@ -78,7 +80,7 @@ struct FArenaLocomotionAnimProxy : public FAnimInstanceProxy
     {
         float Compression=0, BackSpeed=0, Rise=0, PitchSpeed=0, Settle=0;
         ArenaCatalog::EForm Form=ArenaCatalog::EForm::Count;
-        void Kick(ArenaCatalog::EForm Weapon);
+        void Kick(ArenaCatalog::EForm Weapon,bool Alternate=false);
         void Advance(float Dt);
     } Stock;
     void ResetCombatMotion();
@@ -133,7 +135,7 @@ public:
     void UpdateInjury(const FArenaInjury& Marker, double Now) {Proxy.Injury.Sync(Marker,Now);}
     void ClearInjury() {Proxy.Injury={};}
     void ResetCombatMotion();
-    void OnWeaponShot(ArenaCatalog::EForm Form) {Proxy.Stock.Kick(Form);}
+    void OnWeaponShot(ArenaCatalog::EForm Form,bool Alternate) {Proxy.Stock.Kick(Form,Alternate);}
     const FArenaReaction& GetReaction() const { return ReactionState; }
 
     const FArenaLocomotionAnimProxy& GetLocomotionProxy() const { return Proxy; }

@@ -156,6 +156,28 @@ bool ARelayMode::CheckCrew(ARelayRunner* A,ARelayRunner* B)
         if(!Equip(RoleId) || !FMath::IsNearlyEqual(UArenaGear::Delay(A,false),Milliseconds[RoleId]*.001f) ||
            !Fire(false) || B->Health!=100-Damage[RoleId]) return Fail(TEXT("class primary impact or cadence"));
     }
+    // Multiple flame lanes can touch the same capsule. Burn is a single
+    // refreshable schedule, including when a frame straddles a deadline.
+    if(!Equip(Relay::Pyro) || !Fire(false) || B->Health!=86 || B->Igniter!=A || !B->BurningUntil)
+        return Fail(TEXT("flame direct and ignition"));
+    if(!Fire(false) || B->Health!=72) return Fail(TEXT("flame refresh"));
+    const double FirstTick=B->NextScorch;
+    TickBurn(*B,FirstTick-.05);
+    if(B->Health!=72) return Fail(TEXT("flame early tick"));
+    TickBurn(*B,FirstTick);
+    if(B->Health!=69) return Fail(TEXT("flame first tick"));
+    TickBurn(*B,FirstTick+2.);
+    if(B->Health!=60 || B->Igniter.IsValid() || B->BurningUntil) return Fail(TEXT("flame expiry"));
+    if(!Fire(false) || !B->BurningUntil) return Fail(TEXT("reignite"));
+    ResetRunner(B);
+    if(B->BurningUntil || B->NextScorch || B->Igniter.IsValid()) return Fail(TEXT("burn on respawn"));
+    B->Grace=1;
+    if(!Fire(false) || B->Health!=100 || B->BurningUntil) return Fail(TEXT("flame grace"));
+    B->Grace=0;
+    Join();
+    if(!Fire(false) || B->Health!=100 || B->BurningUntil) return Fail(TEXT("flame friendly"));
+    if(!Equip(Relay::Pyro) || !Fire(true) || B->BurningUntil) return Fail(TEXT("airblast ignited"));
+    UE_LOG(LogTemp,Display,TEXT("RELAY flame verified direct=14 refresh=1 afterburn=4x3 friendly=0 grace=0 reset=1 airblast=0"));
     // Verify secondary weapon slot switching on Pyro, Spy, Engineer.
     if(!Equip(Relay::Pyro)) return Fail(TEXT("pyro equip"));
     A->ServerSelectWeaponSlot(1);

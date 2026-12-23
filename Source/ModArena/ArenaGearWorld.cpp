@@ -44,13 +44,16 @@ void UArenaGear::UpdatePresentation(AArenaRunner* Hero,AArenaState* State,float 
     if(!Attachment.IsValid()){
         Attachment=AttachArenaCore(State,Rig,Equipped,Kit);
         Worn=Visual;
+        HeldAction.Bind(Attachment.Get(),ArenaCatalog::EForm(Visual));
         BuildHeldFlash();
     }
+    float Progress=0;
     if(auto* Salt=Cast<ASaltRunner>(Hero); Salt && Attachment.IsValid()){
-        const float Progress=!Viewed && Salt->Ammo.Kit==Kit ?
+        Progress=!Viewed && Salt->Ammo.Kit==Kit ?
             Salt->Ammo.Progress(State->GetServerWorldTimeSeconds()):0.f;
         ArenaView::DrawHeldReload(Attachment.Get(),State,ArenaCatalog::EForm(Visual),Progress);
     }
+    HeldAction.Advance(Dt,Progress);
     if(Attachment.IsValid() && FlashSection!=INDEX_NONE){
         const bool Show=FlashLeft>0.f && !Viewed;
         if(Attachment->IsMeshSectionVisible(FlashSection)!=Show)
@@ -59,7 +62,7 @@ void UArenaGear::UpdatePresentation(AArenaRunner* Hero,AArenaState* State,float 
     }
 }
 
-void UArenaGearPool::UpdateBotGear(AArenaState* State)
+void UArenaGearPool::UpdateBotGear(AArenaState* State,float Dt)
 {
     // Snapshot-based arena opponents own impact rigs instead of runner pawns.
     const auto* Mode=GetWorld()->GetAuthGameMode<AArenaMode>();
@@ -67,6 +70,7 @@ void UArenaGearPool::UpdateBotGear(AArenaState* State)
     const int32 Num=ArenaWear::Visible(State)?Rigs.Num():0;
     for(int32 I=Num;I<BotItems.Num();++I) ArenaWear::Remove(BotItems[I]);
     BotItems.SetNum(Num);
+    BotActions.SetNum(Num);
     BotStyles.SetNumZeroed(Num);
     for(int32 I=0;I<Num;++I){
         auto* Bot=Rigs[I].Get();
@@ -83,6 +87,8 @@ void UArenaGearPool::UpdateBotGear(AArenaState* State)
         if(!Part.IsValid()){
             Part=AttachArenaCore(State,Rig,Style,0);
             BotStyles[I]=Style;
+            BotActions[I].Bind(Part.Get(),ArenaCatalog::View(State,Style,0).Form);
         }
+        BotActions[I].Advance(Dt);
     }
 }

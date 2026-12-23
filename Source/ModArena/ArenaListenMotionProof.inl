@@ -1,3 +1,4 @@
+#include "ArenaMechanismProof.h"
 // Editor-only addition to -RoomProof, one local player per loopback process.
 #include "LabRigProfile.h"
 #include "Animation/AnimSequence.h"
@@ -92,7 +93,7 @@ static bool Observe(AArenaRunner& Local,AArenaState& S,bool Host)
     int32 Held=0;
     for(auto* Part:Parts)
         if(Part->IsRegistered() && Part->GetAttachParent()==Body && Part->GetAttachSocketName()==TEXT("hand_r")
-            && Part->ComponentHasTag(WeaponTag) && Part->IsVisible() && Part->GetNumSections()>0) ++Held;
+            && Part->ComponentHasTag(WeaponTag) && Part->IsVisible() && ArenaMechanismProof::Complete(Part)) ++Held;
 
     // Check the actual animation node and signed progress along the actor's
     // axis over multiple observations. A playing clip on a stationary pawn,

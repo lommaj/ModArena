@@ -66,6 +66,7 @@ void FArenaLocomotionAnimProxy::Initialize(UAnimInstance* InAnimInstance)
     PlayRate = 1.f;
     SmoothedPitchDeg = 0.f;
     TargetPitchDeg = 0.f;
+    AimTargetDeg = WeaponPitchDeg = 0.f;
     StopTime = 0.f;
     LandTimer = 0.f;
     JumpTimer = 0.f;
@@ -162,7 +163,9 @@ void FArenaLocomotionAnimProxy::SetMotionInput(const FVector& InVelocity, const 
 {
     Velocity = InVelocity;
     Facing = InFacing.IsNearlyZero() ? FVector::ForwardVector : InFacing;
-    TargetPitchDeg = FMath::Clamp(FRotator::NormalizeAxis(InAimPitchDeg), -65.f, 65.f);
+    // The eyes and weapon have more travel than the spine.
+    AimTargetDeg = FMath::Clamp(float(FRotator::NormalizeAxis(InAimPitchDeg)), -87.f, 87.f);
+    TargetPitchDeg = FMath::Clamp(AimTargetDeg, -65.f, 65.f);
     bAirborne = bInAirborne || FMath::Abs(InVelocity.Z) > 110.0;
 }
 
@@ -195,13 +198,20 @@ void FArenaLocomotionAnimProxy::ResetFacialForSpawn(int32 Seed)
     bFacialEnabled = true;
 }
 
-void FArenaLocomotionAnimProxy::FStock::Kick(ArenaCatalog::EForm Weapon)
+void FArenaLocomotionAnimProxy::FStock::Kick(ArenaCatalog::EForm Weapon,bool Alternate)
 {
     const auto Style=ArenaGripPose::Classify(Weapon);
     if (Style==EArenaGripStyle::None || Style==EArenaGripStyle::MeleeBlade ||
         Weapon==ArenaCatalog::EForm::Flux) return;
     if (Form!=Weapon) *this={};
     Form=Weapon;
+    // Fuel pressure pushes into the shoulder without ratcheting the
+    // barrel upward every 85 ms. Airblast retains its discrete kick.
+    if(Weapon==ArenaCatalog::EForm::Flamethrower && !Alternate){
+        BackSpeed=FMath::Min(36.f,BackSpeed+30.f);
+        Settle=.25f;
+        return;
+    }
     // Committed shots drive a short stock impulse and slower muzzle climb.
     // Sustained fire adds to the existing spring instead of restarting it.
     const bool Heavy=Style==EArenaGripStyle::HeavyLauncher || Weapon==ArenaCatalog::EForm::Tide;
@@ -246,7 +256,8 @@ void FArenaLocomotionAnimProxy::AdvanceMotion(float DeltaSeconds)
     Stock.Advance(Dt);
 
     // Smooth upper-body aim pitch toward replicated control/look pitch.
-    SmoothedPitchDeg = FMath::FInterpTo(SmoothedPitchDeg, TargetPitchDeg, Dt, 14.f);
+    SmoothedPitchDeg = FMath::Lerp(SmoothedPitchDeg, TargetPitchDeg, 1.f - FMath::Exp(-16.f*Dt));
+    WeaponPitchDeg = FMath::Lerp(WeaponPitchDeg, AimTargetDeg, 1.f - FMath::Exp(-38.f*Dt));
     GripBlendAlpha = FMath::FInterpTo(GripBlendAlpha, GripStyle != EArenaGripStyle::None ? 1.f : 0.f, Dt, 12.f);
     CrouchBlendAlpha = FMath::FInterpTo(CrouchBlendAlpha, bCrouching ? 1.f : 0.f, Dt, 10.f);
     if (bFacialEnabled)
@@ -352,12 +363,15 @@ void FArenaLocomotionAnimProxy::ApplyUpperBodyPitch(FPoseContext& Output, float 
     const FBoneContainer& Bones = Output.Pose.GetBoneContainer();
     if (!Bones.IsValid()) return;
 
-    struct FSpineWeight { FName Name; float Weight; };
-    static const FSpineWeight Chain[4] = {
-        { TEXT("spine_02"), 0.22f },
-        { TEXT("spine_03"), 0.33f },
-        { TEXT("neck_01"),  0.20f },
-        { TEXT("head"),     0.25f }
+    // Parent-first increments move the shoulders with the chest. Begin
+    // flexion at the waist and take less extension when looking overhead.
+    struct FSpineWeight { FName Name; float Down, Up; };
+    static const FSpineWeight Chain[] = {
+        { TEXT("spine_01"), .26f, .10f },
+        { TEXT("spine_02"), .24f, .15f },
+        { TEXT("spine_03"), .20f, .18f },
+        { TEXT("neck_01"),  .13f, .24f },
+        { TEXT("head"),     .12f, .24f }
     };
 
     FCSPose<FCompactPose> CSPose;
@@ -370,7 +384,7 @@ void FArenaLocomotionAnimProxy::ApplyUpperBodyPitch(FPoseContext& Output, float 
             Bones.GetSkeletonAsset() ? Bones.GetSkeletonAsset()->GetReferenceSkeleton().FindBoneIndex(Entry.Name) : INDEX_NONE);
         if (!Idx.IsValid()) continue;
         FTransform BoneCS = CSPose.GetComponentSpaceTransform(Idx);
-        const FQuat Delta(FVector::UnitX(), FMath::DegreesToRadians(PitchDeg * Entry.Weight));
+        const FQuat Delta(FVector::UnitX(), FMath::DegreesToRadians(PitchDeg * (PitchDeg<0.f?Entry.Down:Entry.Up)));
         BoneCS.SetRotation((Delta * BoneCS.GetRotation()).GetNormalized());
         CSPose.SetComponentSpaceTransform(Idx, BoneCS);
     }
@@ -504,8 +518,9 @@ void FArenaLocomotionAnimProxy::ApplyWeaponGripPose(FPoseContext& Output) const
             const FVector ShL = CSPose.GetComponentSpaceTransform(ShLIdx).GetLocation();
 
             // Character faces +Y, up is +Z, character's right is -X.
-            const float KickPitch=Stock.Settle>0.f ? Stock.Rise : GripRecoilAlpha*4.5f;
-            const float PitchRad = FMath::DegreesToRadians(FMath::Clamp(SmoothedPitchDeg + KickPitch, -55.f, 55.f));
+            const float KickPitch=Stock.Settle>0.f ? Stock.Rise :
+                GripForm==ArenaCatalog::EForm::Flamethrower ? 0.f : GripRecoilAlpha*4.5f;
+            const float PitchRad = FMath::DegreesToRadians(FMath::Clamp(WeaponPitchDeg + KickPitch, -87.f, 89.f));
             const FQuat PitchQ(FVector::UnitX(), PitchRad);
             const FVector AimFwd   = PitchQ.RotateVector(FVector::UnitY());
             const FVector AimUp    = PitchQ.RotateVector(FVector::UnitZ());
@@ -552,6 +567,12 @@ void FArenaLocomotionAnimProxy::ApplyWeaponGripPose(FPoseContext& Output) const
                 TargetL = TargetR + AimFwd * 19.0 - AimRight * 5.0 + AimUp * 1.5;
                 break;
             }
+
+            // Clear the abdomen when pointing at the floor. Translate the
+            // hands together before solving the support palm from the stock.
+            const double Clearance=10.*FMath::SmoothStep(35.f,85.f,-WeaponPitchDeg);
+            TargetR+=FVector::UnitY()*Clearance;
+            TargetL+=FVector::UnitY()*Clearance;
 
             // Draw the stock in toward the uninjured side and lower the
             // elbow under load. Derive both palms from the adjusted rear grip.
@@ -1089,6 +1110,48 @@ bool FArenaLocomotionAnimTest::RunTest(const FString&)
             TestTrue(TEXT("Hip stays near capsule"), Hip.GetSize().X < 55.);
             TestTrue(FString::Printf(TEXT("%s strafe %d both feet move laterally (%.1f, %.1f cm)"),
                 Name, Side, Left.GetSize().X, Right.GetSize().X), Left.GetSize().X > 10 && Right.GetSize().X > 10);
+        }
+
+        // Read the posed joints rather than the requested angles. The rig
+        // faces +Y. Aiming must not move the feet or separate the two grips.
+        using FormType=ArenaCatalog::EForm;
+        for(const auto Form:{FormType::Flamethrower,FormType::Pulse,FormType::Bloom,FormType::Spark}){
+            const auto* Contact=ArenaGripPose::Contacts(Form);
+            if(!TestNotNull(TEXT("Pitch grip"),Contact)) continue;
+            FQuat Level;
+            FVector FootL,FootR;
+            double WorstAim=0,WorstGap=0,WorstFoot=0,Down=0,Up=0;
+            for(const float Pitch:{0.f,-45.f,-82.f,45.f,82.f}){
+                ArenaBotMotion::Update(Mesh,FVector::ZeroVector,Fwd,Pitch,false,Form);
+                for(int32 Frame=0;Frame<30;++Frame) Mesh->TickAnimation(1.f/60.f,false);
+                Mesh->RefreshBoneTransforms();
+                const auto Joint=[&](FName Bone){return Mesh->GetBoneTransform(Mesh->GetBoneIndex(Bone),FTransform::Identity);};
+                const FQuat Chest=Joint(TEXT("spine_03")).GetRotation();
+                if(Pitch==0){
+                    Level=Chest;
+                    FootL=Joint(TEXT("foot_l")).GetLocation();
+                    FootR=Joint(TEXT("foot_r")).GetLocation();
+                }
+                const FVector Forward=(Chest*Level.Inverse()).RotateVector(FVector::UnitY());
+                if(Pitch==-45) Down=Forward.Rotation().Pitch;
+                if(Pitch==45) Up=Forward.Rotation().Pitch;
+                WorstFoot=FMath::Max3(WorstFoot,FVector::Distance(FootL,Joint(TEXT("foot_l")).GetLocation()),
+                    FVector::Distance(FootR,Joint(TEXT("foot_r")).GetLocation()));
+                const auto Hand=Joint(TEXT("hand_r"));
+                const FQuat Gun=Hand.GetRotation()*ArenaGripPose::WeaponInHandRotation(ArenaGripPose::Classify(Form));
+                const FVector Expected=FQuat(FVector::UnitX(),FMath::DegreesToRadians(Pitch)).RotateVector(FVector::UnitY());
+                WorstAim=FMath::Max(WorstAim,FMath::RadiansToDegrees(FMath::Acos(Gun.GetAxisX().Dot(Expected))));
+                if(Contact->bSupported){
+                    const FVector Front=Hand.TransformPosition(ArenaGripPose::HandPalmLocalOffset())+
+                        Gun.RotateVector((Contact->Front-Contact->Rear)*ArenaGripPose::HeldScale);
+                    const FVector Palm=Joint(TEXT("hand_l")).TransformPosition(ArenaGripPose::SupportPalmLocalOffset());
+                    WorstGap=FMath::Max(WorstGap,FVector::Distance(Front,Palm));
+                }
+            }
+            const FString Angles=FString::Printf(TEXT("AIM_POSE %s form=%d barrel=%.2f grip=%.2f feet=%.2f chest=%.1f/%.1f"),
+                Name,int32(Form),WorstAim,WorstGap,WorstFoot,Down,Up);
+            AddInfo(Angles);
+            TestTrue(Angles,WorstAim<.75 && WorstGap<1. && WorstFoot<2. && Down<-24 && Up>13);
         }
 
         // Run through repeated zero-speed crossings with the weapon raised.

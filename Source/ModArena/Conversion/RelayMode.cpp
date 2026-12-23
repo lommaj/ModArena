@@ -67,6 +67,10 @@ bool ARelayMode::PlayConversionAction(AArenaRunner* Player,bool Alternate,FVecto
         RelayPlayer->RotaryStep=RelayPlayer->RotaryStep%8+1;
     }
     const auto& Row=ArenaCatalog::View(Match,0,ArenaCatalog::Kit(Player));
+    if(RoleId==Relay::Pyro && !Alternate){
+        EmitFlame(*RelayPlayer,Start,Aim,Row.Primary,Row.BotRange);
+        return true;
+    }
     FHitResult Hit;
     bool bBrokeGlass=false;
     {
@@ -103,7 +107,7 @@ bool ARelayMode::PlayConversionAction(AArenaRunner* Player,bool Alternate,FVecto
     const bool UseCounter=Alternate && RoleId<=Relay::Weaver;
     const FVector DisplayAim=Hit.bBlockingHit?Aim:Aim*(Row.BotRange/4000.);
     ResolveCore(Player,Alternate,Start,DisplayAim,Hit,UseCounter?0:BaseDmg,
-        true,uint8(ActiveKit),false,true,true,RoleId==Relay::Kite?EArenaFatalSource::Precision:EArenaFatalSource::Ordinary);
+        true,uint8(ActiveKit),false,RoleId!=Relay::Pyro,true,RoleId==Relay::Kite?EArenaFatalSource::Precision:EArenaFatalSource::Ordinary);
     return true;
 }
 
@@ -178,6 +182,7 @@ void ARelayRunner::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLife
     DOREPLIFETIME(ARelayRunner,HasteUntil);
     DOREPLIFETIME(ARelayRunner,BarrierUntil);
     DOREPLIFETIME(ARelayRunner,Barrier);
+    DOREPLIFETIME(ARelayRunner,BurningUntil);
     DOREPLIFETIME_CONDITION(ARelayRunner,ReadyAt,COND_OwnerOnly);
 }
 
@@ -232,6 +237,7 @@ void ARelayRunner::Tick(float Dt)
     auto* PC=Cast<APlayerController>(GetController());
     const auto* State=GetWorld()->GetGameState<AArenaState>();
     RelayWard::Update(*this,State,Dt);
+    UpdateFlame(State,Dt);
 #if WITH_EDITOR
     if(State && Scorecard() && State->bFromLobby && State->Elapsed>.3f && State->Winner<0 &&
        GetNetMode()==NM_Standalone && FParse::Param(FCommandLine::Get(),TEXT("RelayObserve"))){
@@ -273,6 +279,8 @@ void ARelayMode::AdvanceMode(float Dt)
 #endif
     if(!Fortress || Match->Flags.Num()!=2 || Match->Winner>=0) return;
     for(auto& P:Players){
+        if(auto* R=Cast<ARelayRunner>(P.Get()); R && R->BurningUntil>0)
+            TickBurn(*R,Match->GetServerWorldTimeSeconds());
         if(auto* R=Cast<ARelayRunner>(P.Get()); R && R->Barrier && R->BarrierUntil<=Match->Elapsed){
             R->Barrier=0;
             R->BarrierUntil=0;

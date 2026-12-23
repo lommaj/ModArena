@@ -5,6 +5,8 @@
 #include "RelayInsignia.h"
 #include "RelayWard.h"
 #include "../ArenaAnimInstance.h"
+#include "../ArenaCatalog.h"
+#include "../ArenaGear.h"
 #include "../ArenaTeamBots.h"
 #include "Camera/CameraActor.h"
 #include "Camera/CameraComponent.h"
@@ -18,6 +20,8 @@
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
 #include "UnrealClient.h"
+#include "ProceduralMeshComponent.h"
+#include "Materials/MaterialInterface.h"
 
 namespace RelayFilm
 {
@@ -36,6 +40,8 @@ struct FTake
     float LastPoseTime=-1.f;
     int32 HeldPoseSteps=0;
     FVector Rear=FVector::ZeroVector;
+    FQuat LevelChest=FQuat::Identity;
+    double DownPitch=0,DownAngle=0,DownBore=0;
 
     void Stop(const TCHAR* Why)
     {
@@ -49,13 +55,13 @@ struct FTake
         if(!FParse::Value(FCommandLine::Get(),TEXT("RelayTake="),Id) || Id.IsEmpty() || Id.Len()>32) return false;
         for(TCHAR C:Id) if(!FChar::IsDigit(C)) return false;
         if(!FParse::Value(FCommandLine::Get(),TEXT("RelayPass="),Role) ||
-           (Role!="Courier" && Role!="Warden" && Role!="Classes")) return false;
+           (Role!="Courier" && Role!="Warden" && Role!="Classes" && Role!="Pyro")) return false;
         // PreviewRelay uses one shared take folder. Isolated captures use the
         // caller's -UserDir so frames and validation markers stay together.
         Isolated=FParse::Param(FCommandLine::Get(),TEXT("RelayFilmUserDir"));
         Folder=FPaths::ConvertRelativePathToFull(Isolated?FPaths::ProjectSavedDir():
             FPaths::ProjectDir()/TEXT("Saved/RelayFilm")/Id);
-        if(Role=="Classes" && !Isolated) return false;
+        if((Role=="Classes" || Role=="Pyro") && !Isolated) return false;
         Warden=Role=="Warden";
         if(!Mode.Fortress || Mode.Match->Layout!="Sunlock" || !Mode.Match->bFromLobby ||
            Mode.Match->Playlist!="CTF" || Mode.Players.Num()!=1 || Mode.Players[0]!=&Hero ||
@@ -149,6 +155,89 @@ struct FTake
         ++Step;
     }
 
+    // Live stream, surface splash and a short burst against a moving rig.
+    // Each cut uses the real class, contact, burn, material and camera paths.
+    void RecordFire(ARelayMode& Mode,APlayerController& PC,ARelayRunner& Hero,ARelayRunner& Target)
+    {
+        constexpr int32 Length=300,Settle=45,Period=Length+Settle;
+        if(Step<0){ ++Step; return; }
+        const int32 Shot=Step/Period, Beat=Step%Period-Settle;
+        if(Shot==2){
+            if(Step%Period==4){
+                if(!FFileHelper::SaveStringToFile(FString::Printf(TEXT("jet splash ignition cooldown aim=%.2f barrel=%.2f chest=%.2f"),
+                    DownPitch,DownBore,DownAngle),*(Folder/TEXT("Pyro.txt"))))
+                    return Stop(TEXT("marker"));
+                FPlatformMisc::RequestExit(false);
+            }
+            ++Step;
+            return;
+        }
+        if(Beat==-Settle){
+            Target.Scorecard()->Team=1;
+            Mode.ResetRunner(&Hero);
+            Mode.ResetRunner(&Target);
+            Hero.SelectRole(Relay::Pyro);
+            if(Hero.RelayRole!=Relay::Pyro) return Stop(TEXT("pyro role"));
+            Hero.Grace=Target.Grace=0;
+            Hero.SetActorLocationAndRotation(FVector(-273,0,451),FRotator::ZeroRotator,false,nullptr,ETeleportType::TeleportPhysics);
+            Target.SetActorLocationAndRotation(FVector(207,0,451),FRotator(0,180,0),false,nullptr,ETeleportType::TeleportPhysics);
+            Target.GetController()->SetControlRotation(FRotator(0,180,0));
+            PC.SetViewTarget(Shot?static_cast<AActor*>(&Hero):static_cast<AActor*>(Camera.Get()));
+            PC.GetHUD()->bShowHUD=false;
+        }
+        const FVector Victim=Target.GetActorLocation();
+        const FVector Start=Hero.GetPawnViewLocation();
+        const double Dip=FMath::SmoothStep(0.,1.,(Beat-8.)/36.);
+        const double Lift=FMath::SmoothStep(0.,1.,(Beat-80.)/34.);
+        const double Pitch=FMath::Lerp(-45.*Dip,(Victim+FVector(0,0,19)-Start).Rotation().Pitch,Lift);
+        const FVector Aim=FRotator(Pitch,0,0).Vector();
+        PC.SetControlRotation(Aim.Rotation());
+        ArenaBotMotion::Update(Target.GetMesh(),Target.GetVelocity(),-FVector::ForwardVector);
+        if(!Shot){
+            const double Push=FMath::SmoothStep(0.,1.,(Beat-142.)/60.);
+            const FVector Close=FVector(-199,0,452);
+            const FVector Focus=FMath::Lerp(FMath::Lerp(Close,FVector(-12,0,455),Lift),Victim+FVector(0,0,19),Push);
+            const FVector Eye=Focus+FMath::Lerp(FMath::Lerp(FVector(46,-379,21),FVector(-54,-773,78),Lift),FVector(-165,-228,44),Push);
+            Camera->SetActorLocationAndRotation(Eye,(Focus-Eye).Rotation());
+            if(Beat==0 || Beat==74 || Beat==170){
+                const auto* Gear=Hero.FindComponentByClass<UArenaGear>();
+                const auto* Gun=Gear?Gear->HeldFor(uint8(ArenaCatalog::EForm::Flamethrower)):nullptr;
+                if(!Gun || !Gun->IsVisible()) return Stop(TEXT("missing world weapon"));
+                const auto Chest=Hero.GetMesh()->GetSocketQuaternion(TEXT("spine_03"));
+                if(!Beat) LevelChest=Chest;
+                const double Flex=(Chest*LevelChest.Inverse()).RotateVector(FVector::ForwardVector).Rotation().Pitch;
+                const double Bore=Gun->GetForwardVector().Rotation().Pitch;
+                if(Beat==74){
+                    DownPitch=Pitch; DownAngle=Flex; DownBore=Bore;
+                }
+                if(FMath::Abs(Bore-Pitch)>1. || (Beat==74 && Flex>-22.) || (Beat==170 && Flex<-17.))
+                    return Stop(*FString::Printf(TEXT("aim %.2f barrel %.2f chest %.2f"),Pitch,Bore,Flex));
+            }
+        }
+        // Limit the burst after the sweep so the target survives the burn.
+        if(Beat>=60 && Beat<=126 && Beat%6==0)
+            if(!Mode.PlayConversionAction(&Hero,false,Start,Aim)) return Stop(TEXT("flame release"));
+        auto Visible=[](const ARelayRunner& R){
+            TInlineComponentArray<UProceduralMeshComponent*> Parts(&R);
+            for(auto* Part:Parts){
+                if(!Part->ComponentHasTag(TEXT("RelayFlame")) || !Part->IsVisible() || !Part->GetMaterial(0)) continue;
+                const auto* Section=Part->GetProcMeshSection(0);
+                if(Section && Section->ProcVertexBuffer.Num()>=48 && Part->GetMaterial(0)->GetBlendMode()==BLEND_Translucent) return true;
+            }
+            return false;
+        };
+        if(Beat==80 && (!Visible(Hero) || !Hero.FlameContactVisible() || Target.BurningUntil>0)) return Stop(TEXT("stream"));
+        if(Beat==193 && (!Visible(Target) || Target.Health<=0 || !Target.BurningUntil || Visible(Hero)))
+            return Stop(*FString::Printf(TEXT("independent afterburn health=%d expiry=%.2f target=%d shooter=%d"),
+                int32(Target.Health),Target.BurningUntil,Visible(Target),Visible(Hero)));
+        if(Beat==297 && (Target.BurningUntil>0 || Visible(Target))) return Stop(TEXT("burn expiry"));
+        if(Beat>=0 && Beat%2==0){
+            if(FScreenshotRequest::IsScreenshotRequested()) return Stop(TEXT("missed flame frame"));
+            FScreenshotRequest::RequestScreenshot(Folder/FString::Printf(TEXT("Frame%04d.png"),(Shot*Length+Beat)/2),false,false);
+        }
+        ++Step;
+    }
+
     void Record(ARelayMode& Mode,float Dt)
     {
         auto* World=Mode.GetWorld();
@@ -162,6 +251,7 @@ struct FTake
         if(!Mate || !Mate->GetController() || !Cam || !Mode.Match || Mode.Match->Winner>=0)
             return Stop(TEXT("lost team or camera"));
 
+        if(Role=="Pyro") return RecordFire(Mode,*PC,*Hero,*Mate);
         if(Role=="Classes") return RecordClasses(Mode,*PC,*Hero,*Mate);
         auto Key=[&](FKey K,bool Down){
             PC->InputKey(FInputKeyEventArgs(nullptr,FInputDeviceId::CreateFromInternalId(0),K,

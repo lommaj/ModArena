@@ -72,6 +72,8 @@ struct FArenaBotAim
         return View;
     }
 
+    float PosePitch() const {return Subject.IsSet()?float(View.Pitch):0.f;}
+
     bool Ready() const {return Aligned && SeenTwice && Age>=Warmup && SampleAge<=.25f;}
 
     // This is a lower bound on the next attempt. Inventory and weapon cooldown

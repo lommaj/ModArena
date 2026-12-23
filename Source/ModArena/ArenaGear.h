@@ -3,6 +3,7 @@
 #include "Components/ActorComponent.h"
 #include "Engine/NetSerialization.h"
 #include "ArenaCadence.h"
+#include "ArenaMechanism.h"
 #include "ArenaTimbre.h"
 #include "ArenaGear.generated.h"
 
@@ -54,6 +55,8 @@ public:
     static float Delay(const AArenaRunner* Hero,bool Heavy);
     uint8 DisplaySlot() const {return Local.Selected;}
     bool SampleHold(bool Secondary){return Hold.Sample(GFrameCounter,Local.Life,Local.Selected,Secondary);}
+    uint32 ShotSequence() const { return PresentedShots; }
+    const UProceduralMeshComponent* HeldFor(uint8 Form) const { return Worn==Form?Attachment.Get():nullptr; }
     float RemoteFlashTime() const { return FlashLeft; }
     uint8 ConfirmedSlot() const {return Equipped;}
     uint32 InventoryLife() const {return Inventory.Life;}
@@ -69,6 +72,8 @@ private:
     uint8 Worn=255;
     int32 FlashSection=INDEX_NONE;
     float FlashLeft=0.f;
+    uint32 PresentedShots=0;
+    ArenaView::FMechanism HeldAction;
     void BuildHeldFlash();
     bool Watching=false;
     void UpdatePresentation(AArenaRunner* Hero,AArenaState* State,float Dt);
@@ -178,7 +183,8 @@ private:
     void UpdatePulseArt(float Dt,bool Stop);
     TSharedPtr<struct FArenaPulseCloud> Pulses;
     TSharedPtr<struct FArenaNiagaraPool> NiagaraFX;
-    void UpdateBotGear(AArenaState* State);
+    void UpdateBotGear(AArenaState* State,float Dt);
+    TArray<ArenaView::FMechanism> BotActions;
     TArray<TWeakObjectPtr<UProceduralMeshComponent>> BotItems;
     TArray<uint8> BotStyles;
 #if WITH_EDITOR

@@ -63,6 +63,13 @@ public:
     UPROPERTY(Replicated) float BarrierUntil=0;
     UPROPERTY(Replicated) float ReadyAt=0;
     UPROPERTY(Replicated) uint8 Barrier=0;
+    UPROPERTY(Replicated) float BurningUntil=0;
+    TWeakObjectPtr<ARelayRunner> Igniter;
+    double NextScorch=0;
+    UFUNCTION(NetMulticast,Unreliable) void ShowFlame(FVector_NetQuantize Origin,FVector_NetQuantize End,FVector_NetQuantizeNormal Normal);
+    TSharedPtr<struct FRelayFlameView> FlameView;
+    void UpdateFlame(const AArenaState* State,float Dt);
+    void Extinguish();
     // Local presentation only. Server timers above remain the single source of truth.
     TSharedPtr<struct FRelayWard> WardView;
     float DeniedUntil=0;
@@ -78,6 +85,7 @@ public:
     virtual bool ConversionInput(APlayerController* PC,AArenaState* State) override;
     virtual bool ConsumePlayInput(APlayerController*,AArenaState*) override {return bRoleRelease;}
 #if WITH_EDITOR
+    bool FlameContactVisible() const;
     int32 ReviewState=INDEX_NONE;
     void CheckRelayMenu(APlayerController* PC,const AArenaState& State);
     TOptional<FVector2D> ProofPointer;
@@ -118,6 +126,8 @@ public:
     void Support(ARelayRunner* Source);
     const ARelayRunner* BotSupportTarget(const ARelayRunner& Source,bool Contact,bool FlagRun) const;
     float Recovery=0;
+    void TickBurn(ARelayRunner& Target,double Now);
+    void EmitFlame(ARelayRunner& Shooter,FVector Start,FVector Aim,int32 Damage,double Range);
 #if WITH_EDITOR
     bool CheckCrew(ARelayRunner* First,ARelayRunner* Second);
 #endif

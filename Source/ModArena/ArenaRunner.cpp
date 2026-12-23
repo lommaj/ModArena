@@ -577,6 +577,9 @@ void AArenaRunner::Tick(float Dt)
             }
         }
     }
+    // Match Pulse's firing rotation, even when a spectator or review
+    // camera is looking at the shooter. Proxies receive remote view pitch.
+    const FRotator BodyAim=GetController()?GetControlRotation():GetBaseAimRotation();
     // Tick the same locomotion and grip pose on headless authority and on
     // the hidden owner. First-person camera and controls remain independent.
     if(State->bFromLobby && Health>0 && !Frozen){
@@ -584,7 +587,7 @@ void AArenaRunner::Tick(float Dt)
         const uint8 RunSlot=RunGear?RunGear->ConfirmedSlot():0;
         const auto& RunRow=ArenaCatalog::View(State,RunSlot,ArenaCatalog::Kit(this));
         ArenaBotMotion::Update(GetMesh(),GetVelocity(),GetActorForwardVector(),
-            FRotator::NormalizeAxis(GetBaseAimRotation().Pitch),GetCharacterMovement() && GetCharacterMovement()->IsFalling(),
+            FRotator::NormalizeAxis(BodyAim.Pitch),GetCharacterMovement() && GetCharacterMovement()->IsFalling(),
             RunRow.Form,bIsCrouched,Flash);
     }
     if(State->bFromLobby && !IsLocallyControlled() && GetNetMode()!=NM_DedicatedServer){
@@ -592,9 +595,9 @@ void AArenaRunner::Tick(float Dt)
         const bool bResetFace=bFaceWasInactive && FaceLife==EArenaFaceLifeState::Alive;
         bFaceWasInactive=(FaceLife!=EArenaFaceLifeState::Alive);
         const uint32 FaceStyle=uint32(DressedStyle>=0?DressedStyle:(Scorecard()?Scorecard()->GetPlayerId():0));
-        const FRotator AimRot=GetBaseAimRotation();
-        const float GazeYaw=FMath::FindDeltaAngleDegrees(GetActorRotation().Yaw,AimRot.Yaw);
-        ArenaBotMotion::UpdateFace(GetMesh(),FaceLife,GazeYaw,FRotator::NormalizeAxis(AimRot.Pitch)*0.35f,
+        const float GazeYaw=FMath::FindDeltaAngleDegrees(GetActorRotation().Yaw,BodyAim.Yaw);
+        // The spine and neck already follow the aim. Leave a small eye lead.
+        ArenaBotMotion::UpdateFace(GetMesh(),FaceLife,GazeYaw,FRotator::NormalizeAxis(BodyAim.Pitch)*0.08f,
             Hurt,FaceStyle,bResetFace,Scorecard()?Scorecard()->GetPlayerId():1);
     }
     if(Wounds.Serial || ReactionCursor.Serial || !ReactionCursor.bSeen || ReactionCursor.Life!=Wounds.Life){

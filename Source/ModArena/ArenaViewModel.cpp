@@ -176,14 +176,23 @@ FFraming Framing(EForm Form,double Aspect)
         default: break;
         }
         break;
+    case EForm::Prism: case EForm::Beam:
+        // A low two-handed cannon. Keep the circular rear dial in view,
+        // the long sleeve above the palm, and the bore below the reticle.
+        Out.Lens=76.f;
+        Out.Offset={3.75,-1.2,-1.25};
+        Out.Size=Form==EForm::Prism?.925:.88;
+        Out.Tilt={-3.2,.25,5.5};
+        Out.Support=Form==EForm::Prism?FVector(22.,-2.6,-13.37):FVector(26.,-2.6,-12.26);
+        break;
     case EForm::Pulse: case EForm::Tide: case EForm::Nova: case EForm::Flux:
-    case EForm::Comet: case EForm::Vortex: case EForm::Arc: case EForm::Prism: case EForm::Eclipse:
+    case EForm::Comet: case EForm::Vortex: case EForm::Arc: case EForm::Eclipse:
         Out.Lens=76.f;
         Out.Offset={4.75,-1.8,-.75};
-        Out.Size=Form==EForm::Prism?.93:.98;
+        Out.Size=.98;
         Out.Tilt={-6.5,1.5,4.};
         if(Form==EForm::Tide || Form==EForm::Eclipse) Out.Tilt.Pitch-=2.;
-        if(Form==EForm::Prism || Form==EForm::Nova) Out.Tilt.Yaw+=1.5;
+        if(Form==EForm::Nova) Out.Tilt.Yaw+=1.5;
         if(Form==EForm::Flux) Out.Tilt.Pitch+=3.;
         // Dedicated 1P two-handed SK_Glove_L forend support for all Arena rifles/heavies (Flux gauntlet stays 1H).
         switch(Form){
@@ -193,21 +202,24 @@ FFraming Framing(EForm Form,double Aspect)
         case EForm::Comet:   Out.Support={22.,-2.8,-5.2}; break;
         case EForm::Vortex:  Out.Support={25.,-3.2,-5.4}; Out.Offset.Z-=0.6; Out.Offset.X+=0.8; break;
         case EForm::Arc:     Out.Support={21.,-2.8,-5.2}; break;
-        case EForm::Prism:   Out.Support={25.,-2.6,-5.6}; break;
         case EForm::Eclipse: Out.Support={20.,-3.0,-4.6}; break;
         default: break;
         }
         break;
-    case EForm::Beam: case EForm::Frost: case EForm::Surge:
+    case EForm::Frost: case EForm::Surge:
     case EForm::Courier: case EForm::Warden: case EForm::Mender:
     case EForm::Anchor: case EForm::Kite: case EForm::Weaver:
     case EForm::Flamethrower: case EForm::Incendiary:
         switch(Form){
-        case EForm::Beam:         Out.Support={26.,-2.6,-4.2}; break;
         case EForm::Frost:        Out.Support={23.,-2.2,-3.6}; break;
         case EForm::Surge:        Out.Support={23.,-2.2,-3.6}; break;
         case EForm::Courier:      Out.Support={22.,-2.2,-3.4}; break;
-        case EForm::Warden:       Out.Support={22.,-3.2,-4.6}; break;
+        case EForm::Warden:
+            // Keep the long rear pad ahead of the near plane during recoil.
+            Out.Depth=.317f;
+            Out.Offset.Y=-1.35*(1.-Wide);
+            Out.Support={22.,-3.2,-4.6};
+            break;
         case EForm::Mender:       Out.Support={22.,-2.2,-3.4}; break;
         case EForm::Anchor:       Out.Support={24.,-3.2,-5.0}; break;
         case EForm::Kite:         Out.Support={22.,-1.8,-3.0}; break;
@@ -470,25 +482,6 @@ struct FShape
         }
     }
 
-    void Barrel(EForm Form,const FVector& Tip)
-    {
-        if(Form==EForm::Flux || Form==EForm::Knot){
-            // Melee tools get a recessed pommel fastener instead of a bore.
-            Frame=FTransform(FQuat::FindBetweenNormals(FVector::ForwardVector,-FVector::UpVector),
-                FVector(0,0,Form==EForm::Flux?-18.55:-18.9));
-            Band(Titanium,0,.33,.63,1.22);
-            Band(Graphite,.04,.1,.01,.64);
-            return;
-        }
-        // A dark recessed bore and beveled crown, along the actual barrel axis.
-        const auto Offset=BarrelOffset(Form);
-        for(int I=0;I<(Offset.IsZero()?1:2);++I){
-            Frame=FTransform(Tip+(I?Offset:-Offset));
-            Band(Graphite,-.14,.36,.38,.76);
-            Band(Rubber,.02,.08,.01,.39);
-        }
-    }
-
     // The original spinning crystal is hidden inside a collector receiver.
     // Move its charge cue onto a recessed, three-segment battery gauge on
     // the rear face. Reuse the barrel component and existing material set.
@@ -697,7 +690,7 @@ static void PrepareMagazine(UProceduralMeshComponent* Root,UStaticMeshComponent*
         FinishShell(Part);
         // Blender exports named materials, the parent uses short slot names.
         for(const auto& Slot:Part->GetMaterialSlotNames()){
-            if(Slot.ToString().EndsWith(TEXT("_Ion"))){
+            if(Slot==TEXT("Ion") || Slot.ToString().EndsWith(TEXT("_Ion"))){
                 const int32 Ion=Stock->GetMaterialIndex(TEXT("Ion"));
                 if(Ion!=INDEX_NONE) Part->SetMaterialByName(Slot,Stock->GetMaterial(Ion));
             }
@@ -760,6 +753,7 @@ UStaticMeshComponent* CreateDrop(AArenaState* State,const ArenaCatalog::FRow& En
         }
     }
     Model->RegisterComponent();
+    if(Mesh) FMechanism::Mount(Model,Model,false,false);
     return Model;
 }
 
@@ -777,6 +771,7 @@ UStaticMeshComponent* MountCollector(UProceduralMeshComponent* Root,UStaticMesh*
     Shell->SetOwnerNoSee(Carried);
     Shell->SetAffectDynamicIndirectLighting(false);
     Shell->RegisterComponent();
+    FMechanism::Mount(Root,Shell,false,Carried);
     return Shell;
 }
 
@@ -816,8 +811,7 @@ static UProceduralMeshComponent* MakePickupCore(AArenaState* State,const ArenaCa
     Part->SetCastShadow(false);
     Part->SetWorldScale3D(FVector(Mesh?2.15:6.4));
     FShape Pickup;
-    if(Mesh && !Muzzle(Form).IsZero()) Pickup.Barrel(Form,Muzzle(Form));
-    else{
+    if(!Mesh){
         Pickup.Orbit(Form,Style.Petals);
         Pickup.Crystal(Style);
     }
@@ -880,8 +874,7 @@ static UProceduralMeshComponent* MakeHeldCore(AArenaState* State,USkeletalMeshCo
     }
     Part->SetRelativeScale3D(FVector(HeldScale));
     FShape Piece;
-    if(Mesh && !Muzzle(Form).IsZero()) Piece.Barrel(Form,Muzzle(Form));
-    else{
+    if(!Mesh){
         Piece.Orbit(Form,Style.Petals);
         Piece.Crystal(Style);
     }
@@ -917,6 +910,7 @@ void DestroyArenaCore(UProceduralMeshComponent* Part)
     for(auto* Child:Children)
         if(IsValid(Child) && (Child->ComponentHasTag(TEXT("ArenaCollector")) ||
             Child->ComponentHasTag(TEXT("ArenaReloadPart")) ||
+            Child->ComponentHasTag(TEXT("ArenaMechanism")) ||
             Child->ComponentHasTag(TEXT("ArenaHeldInsert")))) Child->DestroyComponent();
     Part->DestroyComponent();
 }
@@ -1124,6 +1118,11 @@ void ArenaView::DrawHeldReload(UProceduralMeshComponent* Gun,const AArenaState* 
 
 struct FArenaViewModel
 {
+    ArenaView::FMechanism Mechanism;
+    uint32 SeenShot=0;
+    uint64 CycleFrame=MAX_uint64;
+    float PreviousFlash=0;
+    double SeenBlade=-1.;
     FArenaCasings Casings;
     FArenaBarrelSmoke Smoke;
     uint64 ShotFrame=MAX_uint64;
@@ -1252,6 +1251,7 @@ struct FArenaViewModel
         };
         if(!Support.IsValid()){
             auto* Hand=NewObject<UPoseableMeshComponent>(Hero);
+            Hand->ComponentTags.Add(TEXT("ArenaSupportGrip"));
             constexpr const TCHAR* LeftGripPath=TEXT("/Game/Rigs/Grip/SK_Glove_L");
             USkeletalMesh* LeftMesh=FPackageName::DoesPackageExist(LeftGripPath)
                 ? LoadObject<USkeletalMesh>(nullptr,LeftGripPath) : nullptr;
@@ -1316,13 +1316,14 @@ struct FArenaViewModel
             PalmRef={-0.7,0.5,-12.4};
             BaseWrist={32.-1.4*Handling.Pressure,30.,-88.+2.4*Handling.Pressure};
             break;
+        case EForm::Prism: case EForm::Beam:
         case EForm::Vault: case EForm::Vortex: case EForm::Bloom: case EForm::Wisp:
         case EForm::Crown: case EForm::Comet: case EForm::Warden: case EForm::Anchor: case EForm::Weaver:
         case EForm::ImpactHammer: case EForm::Minigun: case EForm::Flamethrower: case EForm::Incendiary:
             PalmRef={-0.8,0.8,-13.0};
             BaseWrist={34.-1.2*Handling.Pressure,22.,-96.+2.4*Handling.Pressure};
             break;
-        case EForm::Prism: case EForm::Beam: case EForm::Needle: case EForm::Nexus:
+        case EForm::Needle: case EForm::Nexus:
         case EForm::Chorus: case EForm::Pulse: case EForm::Tide: case EForm::Arc:
         case EForm::Eclipse: case EForm::Nova: case EForm::Loop: case EForm::Frost:
         case EForm::Surge: case EForm::Courier: case EForm::Mender: case EForm::Kite:
@@ -1397,6 +1398,9 @@ struct FArenaViewModel
                 ArenaView::ReportFallback(Entry,TEXT("camera"),TEXT("trim"));
             }
         }
+        ArenaView::FMechanism::Mount(Body.Get(),Collector.Get(),true,false);
+        Mechanism.Bind(Body.Get(),Form);
+        PreviousFlash=0;
         ArenaView::PrepareMagazine(Body.Get(),Collector.Get(),Form,true);
         const uint64 Bit=uint64(1)<<uint32(Form);
         if(Trim.IsValid() && !(LoggedForms&Bit)){
@@ -1473,9 +1477,8 @@ struct FArenaViewModel
         FShape Orbit,Gem;
         BarrelTip=Trim.IsValid()?Muzzle(Form):FVector::ZeroVector;
         if(!BarrelTip.IsZero()){
-            Orbit.Barrel(Form,BarrelTip);
             const FVector Offset=BarrelOffset(Form);
-            if(!GunFlashScale(Form) && Form!=EForm::Veil && Form!=EForm::Knot){
+            if(!GunFlashScale(Form) && Form!=EForm::Flamethrower && Form!=EForm::Veil && Form!=EForm::Knot){
                 Gem.FlashCone(-Offset);
                 if(!Offset.IsZero()) Gem.FlashCone(Offset);
             }
@@ -1601,7 +1604,10 @@ void AArenaRunner::UpdateViewModel(const AArenaState* State,float Dt)
     const auto& Entry=*Displayed;
     if(!ViewModel) ViewModel=MakeShared<FArenaViewModel>();
     auto& Model=*ViewModel;
-    if(!Model.Body.IsValid() || Model.Form!=Entry.Form) Model.Build(this,State->Alloy,Entry);
+    if(!Model.Body.IsValid() || Model.Form!=Entry.Form){
+        Model.Build(this,State->Alloy,Entry);
+        Model.SeenShot=Gear?Gear->ShotSequence():0;
+    }
     Model.SyncLight(this,Viewer==this);
     if(!Model.Body->IsVisible()) Model.Body->SetVisibility(true,true);
 
@@ -1695,6 +1701,7 @@ void AArenaRunner::UpdateViewModel(const AArenaState* State,float Dt)
     }
     ArenaView::FReloadPose Reload;
     float SupportRelease=0.f;
+    double ReloadPhase=0.;
     if(const auto* Salt=Cast<ASaltRunner>(this)){
         const double Now=State->GetServerWorldTimeSeconds();
         const bool Reduced=Viewer->bReduced || Viewer->EffectsPreset==0;
@@ -1706,6 +1713,7 @@ void AArenaRunner::UpdateViewModel(const AArenaState* State,float Dt)
             Ready.Blend(Base,Stowed,Dip);
         }else if(Salt->Ammo.Reloading() && Salt->Ammo.Kit==Salt->Kit){
             const float Progress=Salt->Ammo.Progress(Now);
+            ReloadPhase=Progress;
             const bool Pump=Entry.Form==EForm::Fold;
             if(!Viewer->bStableView && !Reduced) SupportRelease=FMath::SmoothStep(Pump?.27f:0.f,Pump?.39f:.15f,Progress)
                 -FMath::SmoothStep(Pump?.76f:.81f,Pump?.89f:.965f,Progress);
@@ -1731,10 +1739,26 @@ void AArenaRunner::UpdateViewModel(const AArenaState* State,float Dt)
             }
         }
     }
+    const bool RemoteShot=Watched && Gear && Model.SeenShot!=Gear->ShotSequence();
+    if(Gear) Model.SeenShot=Gear->ShotSequence();
+    const bool BladeShot=SaltViewer && Entry.Form==EForm::Knot &&
+        SaltViewer->BladeStartedAt>Model.SeenBlade && GetWorld()->GetTimeSeconds()-SaltViewer->BladeStartedAt<.1;
+    if(SaltViewer) Model.SeenBlade=SaltViewer->BladeStartedAt;
+    const bool LocalShot=!Watched && (SaltViewer?(Trigger || BladeShot):Flash>Model.PreviousFlash+.0001f);
+    Model.PreviousFlash=Flash;
+    if(FullMotion && (LocalShot || RemoteShot) && Model.CycleFrame!=GFrameCounter){
+        Model.Mechanism.Fire();
+        Model.CycleFrame=GFrameCounter;
+    }
+    const float ChamberPulse=Model.Mechanism.Advance(Dt,ReloadPhase,FullMotion);
     // Keep the same mirrored glove attached to the fore-end and ease its
     // palm onto the moving magazine or pump. ADS, bob and recoil move both.
     if(!Frame.Support.IsZero()){
-        Reload.Palm=FMath::Lerp(Frame.Support,Reload.Palm,double(SupportRelease));
+        FVector ForeEnd=Frame.Support;
+        if((Entry.Form==EForm::Tide || Entry.Form==EForm::Fold || Entry.Form==EForm::Warden) &&
+           Model.Mechanism.Part.IsValid())
+            ForeEnd+=Model.Mechanism.Part->GetRelativeLocation();
+        Reload.Palm=FMath::Lerp(ForeEnd,Reload.Palm,double(SupportRelease));
         Reload.bSupport=true;
     }
     Model.DrawReload(this,State,Reload,Ready);
@@ -1775,7 +1799,7 @@ void AArenaRunner::UpdateViewModel(const AArenaState* State,float Dt)
         }
     }else{
         if(auto* Light=Model.MuzzleLight.Get()) Light->SetIntensity(0.f);
-        const float Burst=Model.Form==EForm::Flux || Model.Form==EForm::Knot || Model.Form==EForm::Veil || Viewer->bStableView || Viewer->bReduced || Viewer->EffectsPreset==0?0.f:FMath::Clamp((Flash-.035f)*20.f,0.f,1.f);
+        const float Burst=Model.Form==EForm::Flamethrower || Model.Form==EForm::Flux || Model.Form==EForm::Knot || Model.Form==EForm::Veil || Viewer->bStableView || Viewer->bReduced || Viewer->EffectsPreset==0?0.f:FMath::Clamp((Flash-.035f)*20.f,0.f,1.f);
         // Collapse the flare along the bore so paired muzzles stay aligned.
         const double Width=Burst>0?1.:0.;
         Model.Core->SetRelativeTransform(FTransform(FQuat::Identity,Model.BarrelTip,FVector(Burst,Width,Width)));
@@ -1798,7 +1822,24 @@ void AArenaRunner::UpdateViewModel(const AArenaState* State,float Dt)
                 Glow=FMath::Lerp(0.18f,2.25f,Recharged*Recharged);
             }
         }
-        Model.Trim->SetVectorParameterValue(TEXT("Signal"),Model.LightColor*Glow);
+        const auto& Accent=Model.Mechanism.Tune.Light;
+        const float Level=(State->Playlist=="SALTRUN"?1.65f:1.24f)*Glow+5.4f*ChamberPulse;
+        Model.Trim->SetVectorParameterValue(TEXT("Signal"),Accent*Level);
+        // Channel two only lights the local weapon and hands. Reuse the fill
+        // instead of spawning a world light for every discharge.
+        if(auto* Fill=Model.PrivateFill.Get()){
+            // Spill from the status light should read on the surrounding metal,
+            // even when the stock hides individual LEDs in first person.
+            const bool ArenaGun=Model.Form==EForm::Pulse || (Model.Form>=EForm::Tide && Model.Form<=EForm::Eclipse);
+            const float ReadyLevel=1.f-FMath::Clamp(NextPulse/PulseNormPeriod,0.f,1.f);
+            const float Energy=ArenaGun?ReadyLevel:0.f;
+            const FLinearColor Cool(.73f,.89f,1.f);
+            Fill->SetLightColor(FMath::Lerp(Cool,Accent,.39f*Energy+.56f*ChamberPulse));
+            // Tide's broad rubber cheek rest masks the breech at steep angles.
+            // Bounce more of its amber charge light onto the matte shoulder.
+            const float Spill=Model.Form==EForm::Tide?10.f:5.75f;
+            Fill->SetIntensity((ArenaGun?1.35f+Spill*Energy:3.3f)+5.4f*ChamberPulse);
+        }
     }
 }
 
@@ -2064,7 +2105,13 @@ bool FAllMuzzlesTest::RunTest(const FString&)
         if(!TestNotNull(Row.Action,Mesh)) return;
         TArray<UStaticMesh*> Pending{Mesh};
         FStaticMeshCompilingManager::Get().FinishCompilation(Pending);
-        const double Tip=Mesh->GetBoundingBox().Max.X;
+        // Rotating barrel packs are completely separate from their stocks.
+        const FString MovingPath=TEXT("/Game/Pickups/Armory/Actions/")+Mesh->GetName()+TEXT("_Action");
+        auto* Moving=LoadObject<UStaticMesh>(nullptr,*MovingPath);
+        if(!TestNotNull(*MovingPath,Moving)) return;
+        Pending={Moving};
+        FStaticMeshCompilingManager::Get().FinishCompilation(Pending);
+        const double Tip=FMath::Max(Mesh->GetBoundingBox().Max.X,Moving->GetBoundingBox().Max.X);
         const FVector Anchor=ArenaView::Muzzle(Row.Form);
         if(FMath::Abs(Anchor.X-Tip)>3.5){
             AddError(FString::Printf(TEXT("%s muzzle X %.2f vs mesh Max.X %.2f (diff %.2f cm)"),

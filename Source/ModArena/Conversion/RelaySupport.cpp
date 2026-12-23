@@ -217,6 +217,7 @@ void ARelayMode::Support(ARelayRunner* Source)
 void ARelayMode::ResetModeEffects(AArenaRunner* Player,bool Spawning)
 {
     if(auto* P=Cast<ARelayRunner>(Player)){
+        P->Extinguish();
         P->HasteUntil=P->BarrierUntil=0;
         P->Barrier=0;
         P->ServerKiteCharge.Set(false,0.);

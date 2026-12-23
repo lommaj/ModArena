@@ -1,0 +1,36 @@
+#pragma once
+#include "CoreMinimal.h"
+
+class UStaticMeshComponent;
+class USceneComponent;
+class UMaterialInstanceDynamic;
+namespace ArenaCatalog { enum class EForm : uint8; }
+
+namespace ArenaView
+{
+// Local-only rigid assemblies. No collision, replication or free-running tick.
+struct FMechanism
+{
+    struct FProfile
+    {
+        int32 Axis=0; // 0 slide, 1/2/3 rotate around X/Y/Z, 4 jaw
+        double Stroke=0, Period=1;
+        FVector Pivot=FVector::ZeroVector;
+        FLinearColor Light=FLinearColor::White;
+        bool Manual=false;
+    };
+    static FProfile Profile(ArenaCatalog::EForm Form);
+    static UStaticMeshComponent* Mount(USceneComponent* Parent,UStaticMeshComponent* Stock,bool Camera,bool Held);
+    static void Remove(USceneComponent* Parent);
+    void Bind(USceneComponent* Parent,ArenaCatalog::EForm Form);
+    void Fire();
+    // Return normalized light pulse. Magazine motion is driven by the existing reload clock.
+    float Advance(float Dt,double Reload=0,bool Enabled=true);
+    FTransform Pose(double Reload) const;
+    FProfile Tune;
+    TWeakObjectPtr<UStaticMeshComponent> Part;
+    TWeakObjectPtr<UMaterialInstanceDynamic> Emitter;
+    double Age=1, Start=0;
+    bool Active=false, Racking=false;
+};
+}

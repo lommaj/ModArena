@@ -1,4 +1,5 @@
 #include "ArenaGear.h"
+#include "Misc/PackageName.h"
 
 #if WITH_EDITOR
 #include "ArenaMode.h"
@@ -35,7 +36,7 @@ static bool CheckHand(AArenaRunner* Pawn,UProceduralMeshComponent* Root,int32 Sl
 {
     const bool Alive=Slot!=INDEX_NONE;
     if(!Pawn || Alive!=(Root!=nullptr)) return false;
-    int32 Hands=0,Collectors=0,Cameras=0;
+    int32 Hands=0,Collectors=0,Cameras=0,Actions=0,ViewActions=0;
     TInlineComponentArray<UProceduralMeshComponent*> Parts(Pawn);
     for(const auto* Part:Parts){
         if(!Part->IsRegistered()) continue;
@@ -51,6 +52,15 @@ static bool CheckHand(AArenaRunner* Pawn,UProceduralMeshComponent* Root,int32 Sl
         const bool Tagged=Model->ComponentHasTag(TEXT("ArenaCollector"));
         const FString Path=Mesh?Mesh->GetOutermost()->GetName():FString();
         if(!Tagged && !Path.StartsWith(TEXT("/Game/Pickups/"))) continue;
+        if(Model->ComponentHasTag(TEXT("ArenaMechanism"))){
+            const bool Camera=Model->IsAttachedTo(Pawn->Eyes);
+            if(Camera && !Model->IsVisible()) continue;
+            if(!Alive || !Model->IsVisible() || bool(Model->bOnlyOwnerSee)!=Camera || bool(Model->bOwnerNoSee)==Camera ||
+               (!Camera && Model->GetAttachParent()!=Root) || Model->GetCollisionEnabled()!=ECollisionEnabled::NoCollision ||
+               Path!=FString(TEXT("/Game/Pickups/Armory/Actions/"))+FPackageName::GetShortName(Catalog[Slot].Collector)+TEXT("_Action")) return false;
+            if(Camera) ++ViewActions; else ++Actions;
+            continue;
+        }
         // Camera and hand collectors now share the tag for detachable
         // magazines. Their attachment tree identifies the intended view.
         if(Model->IsAttachedTo(Pawn->Eyes)){
@@ -66,11 +76,12 @@ static bool CheckHand(AArenaRunner* Pawn,UProceduralMeshComponent* Root,int32 Sl
            Path!=Catalog[Slot].Collector) return false;
         ++Collectors;
     }
+    if(Actions!=Collectors || ViewActions!=Cameras) return false;
     if(Hands!=int32(Alive) || Collectors!=int32(Alive) || Cameras!=int32(Alive && (Watching || Pawn->IsLocallyControlled()))) return false;
     if(!Alive) return true;
     const FName Tag(*(FString(TEXT("ArenaForm."))+Catalog[Slot].Action));
     return Root->GetAttachParent()==Pawn->GetMesh() && Root->GetAttachSocketName()==TEXT("hand_r") &&
-        Root->GetNumSections()>0 && Root->ComponentHasTag(Tag) && Root->IsVisible() && Root->bOwnerNoSee &&
+        Root->ComponentHasTag(Tag) && Root->IsVisible() && Root->bOwnerNoSee &&
         Root->GetCollisionEnabled()==ECollisionEnabled::NoCollision;
 }
 }

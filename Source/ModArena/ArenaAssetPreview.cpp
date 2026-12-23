@@ -706,13 +706,18 @@ bool FArenaRenderWeaponGallery::RunTest(const FString&)
 
     // Preload all 44 static meshes, force texture mips resident, and flush shader/asset compilation
     // so PBR materials never fall back to the grey WorldGridMaterial checkerboard.
-    TArray<UStaticMesh*> LoadedMeshes;
+    TArray<UStaticMesh*> LoadedMeshes,LoadedActions;
     LoadedMeshes.Reserve(UE_ARRAY_COUNT(Shots));
     for (const FWeaponShot& Shot : Shots)
     {
         const FString AssetPath=FString::Printf(TEXT("/Game/Pickups/Armory/%s.%s"),Shot.Mesh,Shot.Mesh);
         UStaticMesh* Mesh=LoadObject<UStaticMesh>(nullptr,*AssetPath);
         LoadedMeshes.Add(Mesh);
+        const FString ActionPath=FString::Printf(TEXT("/Game/Pickups/Armory/Actions/%s_Action"),Shot.Mesh);
+        auto* Action=LoadObject<UStaticMesh>(nullptr,*ActionPath);
+        LoadedActions.Add(Action);
+        if (!TestNotNull(*ActionPath,Action)) return false;
+        Action->WaitForPendingInitOrStreaming();
         if (!Mesh) continue;
         Mesh->WaitForPendingInitOrStreaming();
         for (const FStaticMaterial& Slot : Mesh->GetStaticMaterials())
@@ -830,10 +835,16 @@ bool FArenaRenderWeaponGallery::RunTest(const FString&)
         Model->SetMobility(EComponentMobility::Movable);
         Model->SetCollisionEnabled(ECollisionEnabled::NoCollision);
         Model->SetCastShadow(false);
-        const FBoxSphereBounds Bounds=Mesh->GetBounds();
+        auto* Action=ArenaPreview::Temporary<UStaticMeshComponent>();
+        Action->SetStaticMesh(LoadedActions[Index]);
+        Action->SetMobility(EComponentMobility::Movable);
+        Action->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+        Action->SetCastShadow(false);
+        const FBoxSphereBounds Bounds=Mesh->GetBounds()+LoadedActions[Index]->GetBounds();
         const double Scale=80.0/FMath::Max(0.01,Bounds.SphereRadius);
         const FTransform Xform(FQuat::Identity,-Bounds.Origin*Scale,FVector(Scale));
         Stage.AddComponent(Model,Xform);
+        Stage.AddComponent(Action,Xform);
         Model->SetComponentTickEnabled(false);
 
         // Compute exact projected half-width, half-height, and depth for tight 16:9 studio framing.
@@ -846,6 +857,7 @@ bool FArenaRenderWeaponGallery::RunTest(const FString&)
 
         Capture->ClearShowOnlyComponents();
         Capture->ShowOnlyComponent(Model);
+        Capture->ShowOnlyComponent(Action);
         Capture->SetWorldLocationAndRotation(Eye,(-Eye).Rotation());
         // First capture triggers any lazy scene-proxy shader requests; flush all compilation before final shot.
         Capture->CaptureScene();
@@ -878,6 +890,8 @@ bool FArenaRenderWeaponGallery::RunTest(const FString&)
         }
 
         Capture->ClearShowOnlyComponents();
+        Stage.RemoveComponent(Action);
+        Action->DestroyComponent();
         Stage.RemoveComponent(Model);
         Model->DestroyComponent();
     }

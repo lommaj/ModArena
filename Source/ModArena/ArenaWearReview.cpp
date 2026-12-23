@@ -1,4 +1,5 @@
 #include "ArenaMode.h"
+#include "ArenaMechanismProof.h"
 
 #if WITH_EDITOR
 #include "ArenaCatalog.h"
@@ -99,7 +100,7 @@ struct FTake
     {
         auto* Core=Item.Get();
         auto* Rig=Subject.Get();
-        if(!Core || !Rig || !Core->IsRegistered() || !Core->IsVisible() || !Core->GetNumSections() ||
+        if(!Core || !Rig || !Core->IsRegistered() || !Core->IsVisible() || !ArenaMechanismProof::Complete(Core) ||
            Core->GetAttachParent()!=Rig->Body.Get() || Core->GetAttachSocketName()!=TEXT("hand_r") ||
            !Core->ComponentHasTag(FName(*(FString(TEXT("ArenaForm."))+Row.Action))) ||
            Core->GetCollisionEnabled()!=ECollisionEnabled::NoCollision || !Row.Collector) return nullptr;

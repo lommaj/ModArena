@@ -194,7 +194,7 @@ if($shipping){
     foreach($line in Get-Content -LiteralPath "$windows\Manifest_UFSFiles_Win64.txt"){
         [void]$cooked.Add($line.Split("`t",2)[0].Replace('\','/'))
     }
-    foreach($folder in 'Pickups/Roster','Rigs/Roster','Effects/Gore','Effects/VFX','Projectiles','Pickups/Armory/Reloads'){
+    foreach($folder in 'Pickups/Roster','Rigs/Roster','Effects/Gore','Effects/VFX','Effects/Pyro','Projectiles','Pickups/Armory/Reloads','Pickups/Armory/Actions','Pickups/Armory/Atelier'){
         $assets=@(Get-ChildItem -LiteralPath "$job\Project\Content\$folder" -Filter '*.uasset' -File -Recurse)
         if(!$assets.Count){throw "Missing Shipping source assets under $folder"}
         foreach($asset in $assets){

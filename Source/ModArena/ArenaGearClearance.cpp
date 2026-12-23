@@ -1,4 +1,5 @@
 #include "ArenaMode.h"
+#include "ArenaMechanismProof.h"
 
 #if WITH_EDITOR && WITH_DEV_AUTOMATION_TESTS
 #include "ArenaCatalog.h"
@@ -266,7 +267,8 @@ class FRun final : public IAutomationLatentCommand
         const bool CheckEdges=Motion && Shown;
         if(Motion && !View.Rotation.Equals(FRotator(0,Site().Yaw,0),.01)) return TEXT("aim changed");
         if(CheckEdges && !Edge.Open(PC)) return TEXT("viewport projection");
-        int32 Shells=0,Surfaces=0,Fill=0,Parts=0,Gloves=0;
+        const bool TwoHands=ArenaCatalog::Base[Slot()].Form!=ArenaCatalog::EForm::Flux;
+        int32 Shells=0,Actions=0,Surfaces=0,Fill=0,Parts=0,Gloves=0,Supports=0;
         auto Vertex=[&](const FTransform& Transform,const FVector& V){
             const FVector Q=View.TransformWorldToFirstPerson(Transform.TransformPosition(V),false)-Origin;
             const double Depth=Q.Dot(Front);
@@ -287,14 +289,16 @@ class FRun final : public IAutomationLatentCommand
             }
             auto* Part=Cast<UPrimitiveComponent>(C);
             if(!Part) continue;
+            const bool Support=Part->ComponentHasTag(TEXT("ArenaSupportGrip"));
+            const bool Expected=Shown && (!Support || TwoHands);
             ++Parts;
-            if(!Part->IsRegistered() || Part->IsVisible()!=Shown || !Part->bOnlyOwnerSee ||
+            if(!Part->IsRegistered() || Part->IsVisible()!=Expected || !Part->bOnlyOwnerSee ||
                Part->FirstPersonPrimitiveType!=EFirstPersonPrimitiveType::FirstPerson ||
                Part->GetCollisionEnabled()!=ECollisionEnabled::NoCollision || Part->GetGenerateOverlapEvents() ||
                Part->CanEverAffectNavigation() || Part->bVisibleInRayTracing ||
                Part->bAffectDynamicIndirectLighting){
                 UE_LOG(LogTemp,Error,TEXT("GEAR_CLEAR part=%s registered=%d visible=%d expected=%d own=%d fp=%d collision=%d overlap=%d nav=%d ray=%d indirect=%d"),
-                    *Part->GetName(),int(Part->IsRegistered()),int(Part->IsVisible()),int(Shown),int(Part->bOnlyOwnerSee),
+                    *Part->GetName(),int(Part->IsRegistered()),int(Part->IsVisible()),int(Expected),int(Part->bOnlyOwnerSee),
                     int(Part->FirstPersonPrimitiveType),int(Part->GetCollisionEnabled()),int(Part->GetGenerateOverlapEvents()),
                     int(Part->CanEverAffectNavigation()),int(Part->bVisibleInRayTracing),int(Part->bAffectDynamicIndirectLighting));
                 return TEXT("unsafe or stale first-person part");
@@ -302,15 +306,18 @@ class FRun final : public IAutomationLatentCommand
             const auto& Transform=Part->GetComponentTransform();
             if(auto* Shell=Cast<UStaticMeshComponent>(Part)){
                 UStaticMesh* Mesh=Shell->GetStaticMesh();
-                if(!Mesh || Mesh->GetOutermost()->GetName()!=ArenaCatalog::Base[Slot()].Collector ||
-                   Shell->GetMaterialIndex(TEXT("Ion"))==INDEX_NONE || !Mesh->GetRenderData() ||
-                   Mesh->GetRenderData()->LODResources.IsEmpty()) return TEXT("missing or incorrect collector shell");
-                ++Shells;
+                const bool Action=Shell->ComponentHasTag(TEXT("ArenaMechanism"));
+                if(!Mesh || !ArenaMechanismProof::Complete(Shell->GetAttachParent()) ||
+                   (!Action && (Mesh->GetOutermost()->GetName()!=ArenaCatalog::Base[Slot()].Collector ||
+                                Shell->GetMaterialIndex(TEXT("Ion"))==INDEX_NONE)) || !Mesh->GetRenderData() ||
+                   Mesh->GetRenderData()->LODResources.IsEmpty()) return TEXT("missing or incorrect collector assembly");
+                if(Action) ++Actions; else ++Shells;
                 const auto& LOD=Mesh->GetRenderData()->LODResources[0];
                 const auto& Positions=LOD.VertexBuffers.PositionVertexBuffer;
                 if(!Positions.GetVertexData() || !Positions.GetNumVertices()) return TEXT("missing shell vertices");
                 for(uint32 I=0;I<Positions.GetNumVertices();++I) Vertex(Transform,FVector(Positions.VertexPosition(I)));
                 if(CheckEdges && !Edge.Measure(LOD.IndexBuffer.GetArrayView(),Pixels.Right)) return TEXT("bad shell indices");
+                if(Action) continue;
                 const auto Pivot=View.TransformWorldToFirstPerson(Transform.GetLocation(),false);
                 FVector2D At;
                 if(!PC.ProjectWorldLocationToScreen(Pivot,At)) return TEXT("unprojectable core");
@@ -322,9 +329,12 @@ class FRun final : public IAutomationLatentCommand
                 if(Motion && Shot()==FReadback::Recovery && !At.Equals(Pixels.Center,.01)) return TEXT("recovery changed pose");
             }else if(auto* Glove=Cast<UPoseableMeshComponent>(Part)){
                 const auto* Data=Glove->GetSkeletalMeshRenderData();
-                if(!Glove->ComponentHasTag(TEXT("ArenaGrip")) || Glove->bHiddenInGame ||
+                if((!Support && !Glove->ComponentHasTag(TEXT("ArenaGrip"))) || Glove->bHiddenInGame ||
                    !Data || Data->LODRenderData.IsEmpty()) return TEXT("missing grip");
-                ++Gloves;
+                if(Support){
+                    ++Supports;
+                    if(!TwoHands) continue;
+                }else ++Gloves;
                 const auto& LOD=Data->LODRenderData[0];
                 const auto& Points=LOD.StaticVertexBuffers.PositionVertexBuffer;
                 if(!Points.GetVertexData() || !Points.GetNumVertices()) return TEXT("missing glove vertices");
@@ -346,7 +356,8 @@ class FRun final : public IAutomationLatentCommand
                 if(Populated) ++Surfaces;
             }
         }
-        if(Parts!=5 || Gloves!=1 || Shells!=1 || Surfaces!=2 || Fill!=1) return TEXT("incomplete model");
+        if(Parts!=6+Supports || Gloves!=1 || Supports>1 || (TwoHands && Supports!=1) ||
+           Shells!=1 || Actions!=1 || Surfaces!=1 || Fill!=1) return TEXT("incomplete model");
         if(Pixels.Near<=0 || Pixels.Gap<=0) return TEXT("plane intersection");
         return nullptr;
     }

@@ -137,26 +137,13 @@ EArenaGripStyle Classify(ArenaCatalog::EForm Form)
 
 bool PrecomputedWeaponGrip(ArenaCatalog::EForm Form, FVector& OutGrip)
 {
-    using ArenaCatalog::EForm;
-    // Calibrated weapon-local pistol-grip centroids measured from LOD0 meshes in Editor.
-    // Using precomputed centroids avoids unsafe Shipping CPU reads of GPU-discarded vertex buffers.
-    switch (Form)
+    // The Blender builder uses this same rear contact as the grip origin.
+    if (const auto* Contact = Contacts(Form))
     {
-    case EForm::Pulse:     OutGrip = FVector( 5.30, 0.0, -10.61); return true;
-    case EForm::Tide:      OutGrip = FVector( 0.70, 0.0,  -5.08); return true;
-    case EForm::Vortex:    OutGrip = FVector( 7.08, 0.0,  -8.21); return true;
-    case EForm::Prism:     OutGrip = FVector(12.00, 0.0,  -9.80); return true;
-    case EForm::Spark:     OutGrip = FVector(-0.62, 0.0,  -8.69); return true;
-    case EForm::Wave:      OutGrip = FVector( 6.27, 0.0,  -5.16); return true;
-    case EForm::SaltPrism: OutGrip = FVector( 8.74, 0.0,  -5.78); return true;
-    case EForm::Skip:      OutGrip = FVector(-2.82, 0.0,  -7.79); return true;
-    case EForm::Reach:     OutGrip = FVector(11.34, 0.0,  -6.58); return true;
-    case EForm::Fold:      OutGrip = FVector( 2.29, 0.0,  -4.23); return true;
-    case EForm::Chime:     OutGrip = FVector( 3.58, 0.0,  -7.05); return true;
-    case EForm::Knot:      OutGrip = FVector( 2.43, 0.0,  -3.68); return true;
-    case EForm::Veil:      OutGrip = FVector(-2.21, 0.0,  -8.19); return true;
-    default:               return false;
+        OutGrip = Contact->Rear;
+        return true;
     }
+    return false;
 }
 
 FVector MeasureWeaponGrip(const UStaticMesh* Mesh, ArenaCatalog::EForm Form)
@@ -315,7 +302,7 @@ const FContact* Contacts(ArenaCatalog::EForm Form)
     case EForm::Comet:     { static const FContact C{{2,0,-9.5}, {17,0,-10}}; return &C; }
     case EForm::Vortex:    { static const FContact C{{6,0,-9.5}, {21,0,-9.5}}; return &C; }
     case EForm::Arc:       { static const FContact C{{0,0,-9.5}, {14,0,-10}}; return &C; }
-    case EForm::Prism:     { static const FContact C{{4,0,-10.5}, {18,0,-10.5}}; return &C; }
+    case EForm::Prism:     { static const FContact C{{4,0,-14.84}, {18,0,-13.37}}; return &C; }
     case EForm::Eclipse:   { static const FContact C{{-3,0,-8.5}, {12,0,-8}}; return &C; }
     // Modern Strike (CS-inspired)
     case EForm::Spark:     { static const FContact C{{0,0,-6.5}, {4,-1.5,-7.5}}; return &C; }
@@ -345,7 +332,7 @@ const FContact* Contacts(ArenaCatalog::EForm Form)
     case EForm::Kite:      { static const FContact C{{1,0,-8.0}, {18,0,-4.5}}; return &C; }
     case EForm::Weaver:    { static const FContact C{{2,0,-9.5}, {18,0,-7.5}}; return &C; }
     // Standalone special modes
-    case EForm::Beam:      { static const FContact C{{3,0,-9.5}, {22,0,-6.5}}; return &C; }
+    case EForm::Beam:      { static const FContact C{{3,0,-13.73}, {22,0,-12.26}}; return &C; }
     case EForm::Frost:     { static const FContact C{{2,0,-8.5}, {19,0,-5.5}}; return &C; }
     case EForm::Surge:     { static const FContact C{{2,0,-8.5}, {19,0,-5.5}}; return &C; }
     // 1.5.1 Expansion weapons (UT99 Circuit & TFC Relay)
