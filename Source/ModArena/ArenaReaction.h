@@ -41,13 +41,15 @@ struct FArenaReaction
         double Height = 0.;
         FVector Normal = FVector::UpVector;
     };
-    FJoint Shoulder[2], Elbow[2], Hip[2], Shin[2], Torso;
+    FJoint Shoulder[2], Elbow[2], Hip[2], Shin[2], Torso, Neck;
     float Guard[2]{};
     float Knee = 0.f, Brace = 0.f, Step = 0.f, Collapse = 0.f;
     int32 KneeSide = 0; // -1 left, +1 right
     // Knee is the load envelope. Only stance zero actually touches a knee down.
     uint8 Stance = 0, UpperStyle = 0;
-    float Resistance = 1.f, Damping = 1.f;
+    // Underdamped for ~90 ms snap and ~360 ms recovery so individual rounds
+    // read clearly at match distance instead of vanishing in 12 frames.
+    float Resistance = 1.f, Damping = .56f;
     bool bFullBody = false;
     bool Active() const { return Remaining > 0.f; }
     double TravelCm() const { return Travel.Size(); }

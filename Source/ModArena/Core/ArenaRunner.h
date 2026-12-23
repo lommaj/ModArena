@@ -29,6 +29,14 @@ public:
     UPROPERTY(Replicated) FVector_NetQuantizeNormal FallDirection=FVector::ZeroVector;
     UPROPERTY(Transient) TObjectPtr<class AImpactRig> FallRig;
     UPROPERTY(Replicated) FArenaWounds Wounds;
+    // Hit momentum, after Quake III g_combat.c. Ground friction pauses until
+    // KnockUntil so the push is not cancelled at once. Modern Strike instead
+    // tags the runner: a short loss of pace that recovers by TagUntil.
+    UPROPERTY(Replicated) float KnockUntil=0.f;
+    UPROPERTY(Replicated) float TagUntil=0.f;
+    UPROPERTY(Replicated) uint8 TagDepth=0;
+    bool Knocked(double Now) const {return Now<KnockUntil;}
+    float HitPace(double Now) const;
     TWeakObjectPtr<class AImpactRig> WoundRig;
     TWeakObjectPtr<class AImpactRig> ArenaStains;
     uint16 SeenLife=0,SeenHit=0;

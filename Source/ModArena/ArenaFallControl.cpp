@@ -23,6 +23,7 @@ struct FArenaFallControl
     FName Spine;
     FVector Heading=FVector::ForwardVector;
     double Release=.65;
+    double SpineScale=1.;
     double Floor=-1.e5;
     double ContactTime=-1.;
 };
@@ -107,8 +108,8 @@ void AImpactRig::BeginFallControl(FVector Push,FVector Carry,uint8 Region,const 
     const uint8 Weak=Fatal?Fatal->Weakened:0;
     const FVector Hip=Hips->GetCOMPosition();
     const double Speed=Carry.Size2D();
-    const double Duration=FMath::Clamp(.91-.31*Severity-(Region==4?.29:0.)-
-        (Air?.18:0.)-(Weak?.08:0.)-.12*FMath::Min(1.,Speed/850.),.21,.9);
+    const double Duration=FMath::Clamp(.68-.24*Severity-(Region==4?.22:0.)-
+        (Air?.15:0.)-(Weak?.06:0.)-.10*FMath::Min(1.,Speed/850.),.18,.65);
     if(GetWorld()->GetTimeSeconds()-FallStartedAt>=Duration) return;
 
     auto* Driver=NewObject<UPhysicsControlComponent>(this);
@@ -118,6 +119,8 @@ void AImpactRig::BeginFallControl(FVector Push,FVector Carry,uint8 Region,const 
     auto& S=*FallControl;
     S.Driver=Driver;
     S.Release=Duration;
+    // A heavy kill should fold. The torso drive resists less as severity rises.
+    S.SpineScale=1.-.55*Severity;
     const FVector Across=-Mesh->GetForwardVector().GetSafeNormal2D();
     const FVector Facing=Mesh->GetRightVector().GetSafeNormal2D();
     const FVector Drift=Carry.GetSafeNormal2D()*FMath::Min(1.,Speed/350.);
@@ -125,9 +128,11 @@ void AImpactRig::BeginFallControl(FVector Push,FVector Carry,uint8 Region,const 
     if(S.Heading.IsNearlyZero()) S.Heading=Facing;
     const FTransform Root=Hips->GetUnrealWorldTransform();
     FPhysicsControlTarget SpineTarget;
-    const FQuat Tuck(FVector::UpVector^Facing,.24);
+    // Lean along the fall/shot direction instead of always bowing forward.
+    const FVector FallAxis=(FVector::UpVector^S.Heading).GetSafeNormal();
+    const FQuat Tuck=FallAxis.IsNearlyZero()?FQuat::Identity:FQuat(FallAxis,.14);
     SpineTarget.TargetOrientation=(Root.GetRotation().Inverse()*Tuck*Chest->GetUnrealWorldTransform().GetRotation()).Rotator();
-    S.Spine=Driver->CreateControl(Mesh,"pelvis",Mesh,ChestBone,Drive(.85,true),SpineTarget,"Brace");
+    S.Spine=Driver->CreateControl(Mesh,"pelvis",Mesh,ChestBone,Drive(.38*S.SpineScale,true),SpineTarget,"Brace");
 
     auto Limb=[&](FName Parent,FName Child,FVector Goal,bool Foot,double Power){
         auto* P=Part(Mesh,Parent);
@@ -204,7 +209,7 @@ void AImpactRig::AdvanceFallControl()
     const double Fade=1.-FMath::SmoothStep(.23,1.,Age/S.Release);
     const double Load=Fade*(S.ContactTime<0.?1.:1.-FMath::SmoothStep(0.,.15,Age-S.ContactTime));
     if(Load<=.02){ReleaseFallControl();return;}
-    if(!S.Spine.IsNone()) Driver->SetControlData(S.Spine,Drive(Load*.85,true));
+    if(!S.Spine.IsNone()) Driver->SetControlData(S.Spine,Drive(Load*.38*S.SpineScale,true));
     for(int32 I=S.Limbs.Num()-1;I>=0;--I){
         auto& Limb=S.Limbs[I];
         auto* Parent=Part(Body,Limb.Parent);

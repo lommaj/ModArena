@@ -69,7 +69,8 @@ void AArenaMode::DriveGuide(ACharacter* Guide,FVector Goal,float Dt,FBot& S)
             S.Pad=1.4f;
         }
     }
-    if(FVector::Dist2D(P,Goal)>50) Guide->AddMovementInput((Goal-P).GetSafeNormal2D(),1,true);
+    if(FVector::Dist2D(P,Goal)>50 && (!Match || Match->GetServerWorldTimeSeconds()>=S.KnockUntil))
+        Guide->AddMovementInput((Goal-P).GetSafeNormal2D(),1,true);
     if(!S.Watch) S.WatchGoal=Goal;
     S.Excursion=FMath::Max(S.Excursion,float(FVector::Dist2D(P,S.Last)));
     if((S.Watch+=Dt)<.65f) return;

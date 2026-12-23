@@ -121,7 +121,9 @@ void AArenaState::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifet
 }
 
 // Limit acceleration along the input direction. Preserve orthogonal momentum.
-FVector UArenaMovement::Accelerate(FVector V,FVector Wish,bool Ground,float Dt,const FArenaRules& R,FVector* Mean,float Pace)
+// While knocked back, skip ground friction as Quake III does under
+// PMF_TIME_KNOCKBACK. Input still accelerates only along its own direction.
+FVector UArenaMovement::Accelerate(FVector V,FVector Wish,bool Ground,float Dt,const FArenaRules& R,FVector* Mean,float Pace,bool Knocked)
 {
     const FVector Dir=Wish.GetSafeNormal2D();
     // Only subdivide the math. Unreal still handles the sweep, steps and floor once
@@ -135,7 +137,7 @@ FVector UArenaMovement::Accelerate(FVector V,FVector Wish,bool Ground,float Dt,c
     for(int32 I=0;I<Steps;++I){
         const FVector Before=V;
         const double Speed=V.Size2D();
-        if(Ground && Speed>0){
+        if(Ground && Speed>0 && !Knocked){
             // Above the control speed drag is proportional. Below it, brake at
             // constant acceleration until rest, without reversing direction.
             const double Retain=Speed>Threshold?Decay:FMath::Max(0.,1.-Threshold*R.Friction*H/Speed);
@@ -144,7 +146,7 @@ FVector UArenaMovement::Accelerate(FVector V,FVector Wish,bool Ground,float Dt,c
         }
         const double Room=Limit-FVector::DotProduct(V,Dir);
         if(Room>0) V+=Dir*FMath::Min(Room,Limit*(Ground?R.GroundAccel:R.AirAccel)*H);
-        if(Ground){
+        if(Ground && !Knocked){
             // Turning on the floor cannot manufacture speed. Preserve the
             // remaining momentum from a faster airborne entry as it decays.
             const double Cap=FMath::Max(double(Limit),Speed*Decay);
@@ -175,14 +177,24 @@ void UArenaMovement::CalcVelocity(float Dt,float Friction,bool Fluid,float Brake
         return;
     }
     const auto* Pawn=Cast<AArenaRunner>(CharacterOwner);
-    const float Pace=(Pawn?Pawn->MovementScale():1.f)*(Pawn && Pawn->HasteTime>0.f?1.35f:1.f);
+    const double Now=State->GetServerWorldTimeSeconds();
+    const float Pace=(Pawn?Pawn->MovementScale()*Pawn->HitPace(Now):1.f)*(Pawn && Pawn->HasteTime>0.f?1.35f:1.f);
+    const bool Knocked=Pawn && Pawn->Knocked(Now);
     bGroundStep=IsMovingOnGround();
     if(bGroundStep){
-        PlannedEnd=Accelerate(Velocity,Acceleration,true,Dt,State->Rules,&PlannedMean,Pace);
+        PlannedEnd=Accelerate(Velocity,Acceleration,true,Dt,State->Rules,&PlannedMean,Pace,Knocked);
         Velocity=PlannedMean;
     }else{
-        Velocity=Accelerate(Velocity,Acceleration,false,Dt,State->Rules,nullptr,Pace);
+        Velocity=Accelerate(Velocity,Acceleration,false,Dt,State->Rules,nullptr,Pace,Knocked);
     }
+}
+
+float AArenaRunner::HitPace(double Now) const
+{
+    // Modern Strike tagging recovers smoothly over the window.
+    if(!TagDepth || Now>=TagUntil) return 1.f;
+    const double Left=FMath::Clamp((TagUntil-Now)/.45,0.,1.);
+    return 1.f-float(TagDepth)*.01f*float(FMath::SmoothStep(0.,1.,Left));
 }
 
 AArenaRunner::AArenaRunner(const FObjectInitializer& Init)
@@ -228,6 +240,9 @@ void AArenaRunner::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLife
     DOREPLIFETIME(AArenaRunner,FallExpires);
     DOREPLIFETIME(AArenaRunner,FallDirection);
     DOREPLIFETIME(AArenaRunner,Wounds);
+    DOREPLIFETIME(AArenaRunner,KnockUntil);
+    DOREPLIFETIME(AArenaRunner,TagUntil);
+    DOREPLIFETIME(AArenaRunner,TagDepth);
     DOREPLIFETIME_CONDITION(AArenaRunner,RespawnFocus,COND_OwnerOnly);
     DOREPLIFETIME(AArenaRunner,Frozen);
     DOREPLIFETIME(AArenaRunner,IceBroken);

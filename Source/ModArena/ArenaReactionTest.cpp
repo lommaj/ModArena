@@ -128,7 +128,7 @@ bool FArenaReactionDynamicsTest::RunTest(const FString&)
     {
         Loaded.Strike("lowerarm_r",Contact,Travel,500.f,true);
         Loaded.Advance(1.f/120.f);
-        if (Loaded.Elbow[1].Angle.Size()>24.001 || Loaded.Torso.Angle.Size()>16.001 || Loaded.Guard[1]>1.f)
+        if (Loaded.Elbow[1].Angle.Size()>32.001 || Loaded.Torso.Angle.Size()>30.001 || Loaded.Guard[1]>1.f)
             return TestTrue(TEXT("Repeated impulses stay inside limits"),false);
     }
     Loaded.Advance(2.2f);
@@ -548,7 +548,7 @@ bool FArenaReactionPoseTest::RunTest(const FString&)
             Tick(3,EForm::Pulse);
             const FVector Shift=Bone(Body,"pelvis").GetLocation()-Bone(Rest,"pelvis").GetLocation();
             TestTrue(TEXT("Simultaneous pellets follow travel and share one displacement limit"),
-                Side*Shift.X>5. && Shift.Size()<16.01);
+                Side*Shift.X>5. && Shift.Size()<22.01);
             Anim->ClearReactions();
         }
         FArenaWounds Single;

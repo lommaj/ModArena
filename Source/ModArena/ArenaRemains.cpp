@@ -126,9 +126,15 @@ void AImpactRig::FallIntact(FVector Push,uint8 Region,uint8 MissingMask,int32 Go
 
     // Initialize each body from its last animated motion, without injecting
     // capsule translation twice. Ignore stale samples and cap pose discontinuities.
+    // The lethal round also carries the whole body, scaled with its severity,
+    // so a kill reads as a hit rather than a faint. Low angular damping lets
+    // the limbs swing loose instead of settling as if underwater.
+    const float Power=FMath::Clamp((Fatal && Fatal->Severity?Fatal->Severity:36)/100.f,.08f,1.f);
+    FVector Whole=Push*(120.+220.*Power);
+    Whole.Z=FMath::Min(Whole.Z,15.);
     Collapse(FVector::ZeroVector);
     Mesh->WakeAllRigidBodies();
-    Damping(Mesh,.17f,.85f);
+    Damping(Mesh,.1f,.32f);
     for(auto* Part:Mesh->Bodies){
         if(!Part || !Part->IsInstanceSimulatingPhysics()) continue;
         const int32 I=Part->InstanceBoneIndex;
@@ -148,7 +154,7 @@ void AImpactRig::FallIntact(FVector Push,uint8 Region,uint8 MissingMask,int32 Go
             W=Facing.RotateVector(Turn.ToRotationVector()/Dt);
             if(V.SizeSquared()>FMath::Square(2400.) || W.SizeSquared()>FMath::Square(65.)) V=W=FVector::ZeroVector;
         }
-        Part->SetLinearVelocity(Carry+V.GetClampedToMaxSize(850.),false);
+        Part->SetLinearVelocity(Carry+Whole+V.GetClampedToMaxSize(850.),false);
         Part->SetAngularVelocityInRadians(W.GetClampedToMaxSize(22.),false);
 #if WITH_EDITOR
         InitialLimbSpeed=FMath::Max(InitialLimbSpeed,(Part->GetUnrealWorldVelocity()-Carry).Size());
@@ -166,9 +172,9 @@ void AImpactRig::FallIntact(FVector Push,uint8 Region,uint8 MissingMask,int32 Go
         const int32 Id=Mesh->GetBoneIndex(Joint);
         Point=Precise && Final.IsValidIndex(Id)?
             Mesh->GetComponentTransform().TransformPosition(Final[Id].TransformPosition(Fatal->Offset)):Center;
-        const float Power=FMath::Clamp((Fatal && Fatal->Severity?Fatal->Severity:36)/100.f,.08f,1.f);
         const double Mass=FMath::Max(.25f,Hit->GetBodyMass());
-        const double Momentum=FMath::Min(550.+1650.*Power,Mass*(200.+235.*Power));
+        // The struck segment snaps away from the shot on top of the body push.
+        const double Momentum=Mass*(320.+520.*Power);
 #if WITH_EDITOR
         ContactLever=(Push^(Point-Center).GetClampedToMaxSize(22.)).Size();
 #endif

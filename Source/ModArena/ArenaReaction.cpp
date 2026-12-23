@@ -11,9 +11,10 @@ namespace ArenaRecoil
 // Angular limits in degrees, separate from client interpolation and weapon kick.
 constexpr float LocalLifetime = 2.15f;
 constexpr float MinorLifetime = .72f;
-constexpr float ShoulderLimit = 18.f, ElbowLimit = 24.f, HipLimit = 14.f, ShinLimit = 25.f;
-constexpr float SpringHz = 2.65f;
-constexpr float KickRate = 42.f; // impulse giving approximately one degree peak per unit
+constexpr float ShoulderLimit = 28.f, ElbowLimit = 32.f, HipLimit = 20.f, ShinLimit = 30.f;
+constexpr float TorsoLimit = 30.f, FlinchLimit = 24.f, NeckLimit = 32.f;
+constexpr float SpringHz = 1.95f;
+constexpr float KickRate = 26.f; // impulse per unit, sized for underdamped ~90 ms snap / ~360 ms recovery
 
 static void Add(FArenaReaction::FJoint& J, FVector Drive, float Limit, float Age)
 {
@@ -82,26 +83,32 @@ void FArenaReaction::Strike(FName Bone, FVector Offset, FVector Direction, float
     // Even a small hit interrupts the stance. Keep the original severity for
     // choosing a brace vs. drop, independently of the visible recoil floor.
     const bool Combat = bFullBody && bCombat;
-    const float Drive = Combat ? .56f+.44f*Strength : Strength;
+    const float Drive = Combat ? .68f+.32f*Strength : Strength;
     const FVector Force = Direction * (Drive*(1.f+.065f*Variation));
-    if (Combat && bGrounded)
+    if (Combat)
     {
         // A short, fast displacement makes separate rounds readable during
         // the slower guard or stumble. Add velocity rather than restarting
         // the pose. Simultaneous pellets saturate the same impulse budget.
+        // Airborne and sprinting players are the common case in arena
+        // modes. They still jolt, without the planted sink.
         const double Away = IsArm || IsLeg ? Side :
             FMath::Abs(Offset.X)>2. ? -FMath::Sign(Offset.X) : (Variation>=0.f ? 1. : -1.);
-        const FVector Kick(Direction.X+Away*(IsLeg?.72:.39),Direction.Y,-(IsLeg?.85:.58)+Direction.Z*.23);
-        TravelRate=(TravelRate+Kick.GetSafeNormal()*(740.*Drive)).GetClampedToMaxSize(810.);
+        const FVector Kick(Direction.X+Away*(IsLeg?.72:.39),Direction.Y,
+            bGrounded ? -(IsLeg?.85:.58)+Direction.Z*.23 : Direction.Z*.3);
+        TravelRate=(TravelRate+Kick.GetSafeNormal()*((bGrounded?660.:540.)*Drive)).GetClampedToMaxSize(780.);
     }
     // Contact torque plus the transmitted force at each parent joint. Short
     // moment arms still push the chain when a ray hits a joint head-on.
     const FVector Torque = (Offset.GetClampedToMaxSize(32.) ^ Force) / 32.;
     const FVector Swing = (FVector(0,0,-1) ^ Force) + Torque*.55;
     const FVector Twist = (FVector(IsArm || IsLeg ? -Side*.75f : 0.f, 0, IsLeg ? -.6f : .85f) ^ Force) + Torque*.4;
-    if (bFullBody) Add(Torso, Twist*(Combat ? (IsLeg?.69:1.32) : (IsLeg?.35:.9)), 16.f, Age);
+    if (bFullBody) Add(Torso, Twist*(Combat ? (IsLeg?.95:1.32) : (IsLeg?.45:.9)), TorsoLimit, Age);
+    if (bFullBody && Bone == TEXT("head"))
+        Add(Neck, Swing*1.65 + Torque*.55, NeckLimit, Age);
     if (IsLeg)
     {
+        if (Combat) Add(Flinch, FVector(-.55, Side*.5, -Side*.45)*Drive, FlinchLimit, Age);
         const FVector2D HorizDir(Direction.X, Direction.Y);
         ImpactDir2D = !HorizDir.IsNearlyZero(1e-3) ? HorizDir.GetSafeNormal() : FVector2D(0., -1.);
         const float Load = bPlanted && bGrounded ? .45f : 1.f;
@@ -150,7 +157,7 @@ void FArenaReaction::Strike(FName Bone, FVector Offset, FVector Direction, float
                 Follow-=Axis*(.8*FMath::Min(0.,Follow|Axis));
                 Follow.Z+=Near*(Upper==1?.12:-.22);
             }
-            Add(Flinch,Follow*Drive,12.f,Age);
+            Add(Flinch,Follow*Drive,FlinchLimit,Age);
         }
         if (IsArm)
         {
@@ -219,8 +226,6 @@ void FArenaReaction::Advance(float Dt, bool bGrounded, bool bRunning)
         Collapse = FMath::Max(0.f, Collapse - AirDecay);
         Push = FMath::Max(0.f, Push - AirDecay);
         KneeRate = BraceRate = StepRate = CollapseRate = PushRate = 0.f;
-        Travel = Travel * FMath::Max(0.f, 1.f - AirDecay);
-        TravelRate = FVector::ZeroVector;
         Stumble = 0.f;
         StumbleRate = 0.f;
         if (Knee <= 0.f && Brace <= 0.f && Step <= 0.f && Collapse <= 0.f)
@@ -231,17 +236,18 @@ void FArenaReaction::Advance(float Dt, bool bGrounded, bool bRunning)
         }
     }
     const float Freq = SpringHz * FMath::Clamp(Resistance, .7f, 1.6f);
-    const float Ratio = FMath::Clamp(Damping, .75f, 1.4f);
+    const float Ratio = FMath::Clamp(Damping, .45f, 1.4f);
     while (Dt > 0.f)
     {
         const float H = FMath::Min(1.f/60.f, Dt);
         Dt -= H;
-        FMath::SpringDamper(Stumble,StumbleRate,0.f,0.f,H,1.58f,.94f);
+        FMath::SpringDamper(Stumble,StumbleRate,0.f,0.f,H,1.45f,.82f);
         Stumble=FMath::Clamp(Stumble,-1.f,1.f);
-        FMath::SpringDamper(Travel,TravelRate,FVector::ZeroVector,FVector::ZeroVector,H,3.85f,.84f);
-        Travel=Travel.GetClampedToMaxSize(16.);
-        Settle(Torso, 16.f, H, Freq, Ratio);
-        Settle(Flinch, 12.f, H, Freq*.63f, Ratio);
+        FMath::SpringDamper(Travel,TravelRate,FVector::ZeroVector,FVector::ZeroVector,H,2.25f,.68f);
+        Travel=Travel.GetClampedToMaxSize(22.);
+        Settle(Torso, TorsoLimit, H, Freq, Ratio);
+        Settle(Neck, NeckLimit, H, Freq*1.15f, Ratio);
+        Settle(Flinch, FlinchLimit, H, Freq*.63f, Ratio);
         for (int32 I=0; I<2; ++I)
         {
             Settle(Shoulder[I], ShoulderLimit, H, Freq, Ratio);
@@ -570,7 +576,7 @@ void FArenaReaction::Apply(FCompactPose& Pose, bool bArmed, double GroundShift) 
         // pelvis horizontally off KneePoint on a kneeling plant drives Chaos depenetration bounce.
         const FVector DirShift = Standing ? FVector(ImpactDir2D.X * 6., ImpactDir2D.Y * 6., 0.) : FVector::ZeroVector;
         const FVector Shift = (DropShift + DirShift)*Drop + ForwardLoad*Transfer + Travel*(1.-Drop) +
-            FVector(5.*Stumble,3.*FMath::Abs(Stumble),-8.*FMath::Abs(Stumble))*(1.-Drop) +
+            FVector(9.*Stumble,4.*FMath::Abs(Stumble),-13.*FMath::Abs(Stumble))*(1.-Drop) +
             FVector(KneeSide*4.,-4.,-15.)*Catch + FVector(KneeSide*4.,4.,-4.)*Move;
         Hips.AddToTranslation(Shift);
         CS.SetComponentSpaceTransform(Pelvis,Hips);
@@ -667,13 +673,14 @@ void FArenaReaction::Apply(FCompactPose& Pose, bool bArmed, double GroundShift) 
     const double Roll = (Tuck ? -7. : Reach ? 15. : 4.)*Loaded + Catch*6. + 4.*Transfer;
     const double Yaw = (Tuck ? 23. : Reach ? -14. : 0.)*Loaded + (5.+RecoveryBias)*Transfer;
     const FVector Trunk = Torso.Angle + FVector(-Lean,KneeSide*Roll,KneeSide*Yaw) +
-        FVector(-9.*FMath::Abs(Stumble),11.*Stumble,-8.*Stumble)*(1.-Drop);
+        FVector(-14.*FMath::Abs(Stumble),16.*Stumble,-11.*Stumble)*(1.-Drop);
     Rotate(TEXT("spine_01"), Trunk*.56 + Flinch.Angle*.25);
     Rotate(TEXT("spine_03"), Trunk*.44 + Flinch.Angle*.75);
     // A partial head counter-turn keeps the eyes toward the fight. Apply
     // only to the character skeleton, never the player's aim or camera.
     Rotate(TEXT("neck_01"),FVector(Lean*.19,-KneeSide*Roll*.32,-KneeSide*Yaw*.48) -
-        Flinch.Angle*.27);
+        Flinch.Angle*.27 + Neck.Angle*.45);
+    Rotate(TEXT("head"),Neck.Angle*.55);
     for (int32 I=0; I<2; ++I)
     {
         const double Side = I ? 1. : -1.;

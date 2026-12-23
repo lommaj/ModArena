@@ -1,0 +1,429 @@
+#include "ArenaMode.h"
+
+#if WITH_EDITOR
+#include "ArenaAnimInstance.h"
+#include "ArenaCatalog.h"
+#include "ArenaGear.h"
+#include "GoreLab.h"
+#include "Camera/CameraComponent.h"
+#include "Components/CapsuleComponent.h"
+#include "Components/SceneCaptureComponent2D.h"
+#include "Components/SkeletalMeshComponent.h"
+#include "Engine/SceneCapture2D.h"
+#include "Engine/TextureRenderTarget2D.h"
+#include "Engine/World.h"
+#include "GameFramework/CharacterMovementComponent.h"
+#include "GameFramework/PlayerController.h"
+#include "HAL/FileManager.h"
+#include "InputKeyEventArgs.h"
+#include "Misc/CoreDelegates.h"
+#include "Misc/DelayedAutoRegister.h"
+#include "Misc/Paths.h"
+#include "UnrealClient.h"
+
+// Review fixture for ordinary matches in every mode. The director only aims,
+// pulls the trigger, cycles weapon keys and keeps the reviewing player alive.
+// Bots, damage, wounds, reactions, deaths and remains all run unmodified.
+// Two synchronized streams: the player's first-person view and a side camera
+// that follows whichever opponent is currently being shot.
+namespace ArenaReactionReel
+{
+struct FReel
+{
+    static constexpr int32 Width=1280,Height=720;
+    FDelegateHandle Tick;
+    FString Folder;
+    int32 Frame=0,MaxFrames=2700,Warm=0;
+    FArchive* Side=nullptr;
+    TWeakObjectPtr<ASceneCapture2D> Camera;
+    TWeakObjectPtr<UTextureRenderTarget2D> Target;
+    // Current subject: a pawn opponent or a snapshot rig opponent.
+    TWeakObjectPtr<AArenaRunner> Runner;
+    int32 RigIndex=INDEX_NONE;
+    TWeakObjectPtr<USkeletalMeshComponent> Watch;
+    TWeakObjectPtr<AImpactRig> SubjectRig;
+    int32 SubjectLife=-1;
+    uint16 SeenSerial=0;
+    int32 SeenHealth=100;
+    double DeadAt=-1.,LostSince=-1.,ChoseAt=0.,NextKey=6.,NextZone=0.,LastFire=0.;
+    int32 Zone=0,Key=0,Hits=0,Deaths=0,Subjects=0,Teleports=0;
+    uint32 ArmedLife=MAX_uint32;
+    bool Held=false,Done=false,Snap=true;
+    FVector CamAt=FVector::ZeroVector;
+    double StandingHips=0.;
+
+    static FName ZoneBone(int32 Zone,int32 Subjects)
+    {
+        static const FName Bones[]={"calf_r","spine_03","upperarm_l","thigh_l","spine_02","lowerarm_r","calf_l","head"};
+        return Bones[(Zone+Subjects)%UE_ARRAY_COUNT(Bones)];
+    }
+
+    void Stop(const TCHAR* Why)
+    {
+        if(Done) return;
+        Done=true;
+        UE_LOG(LogTemp,Display,TEXT("REEL finish frames=%d hits=%d deaths=%d subjects=%d teleports=%d reason=%s"),
+            Frame,Hits,Deaths,Subjects,Teleports,Why);
+        if(Side){Side->Close();delete Side;Side=nullptr;}
+        FPlatformMisc::RequestExit(false);
+    }
+
+    bool Prepare(UWorld& World)
+    {
+        if(!FParse::Value(FCommandLine::Get(),TEXT("ReactionReel="),Folder) || FPaths::IsRelative(Folder)) return false;
+        int32 Seconds=45;
+        FParse::Value(FCommandLine::Get(),TEXT("ReelSeconds="),Seconds);
+        MaxFrames=FMath::Clamp(Seconds,5,240)*60;
+        IFileManager::Get().MakeDirectory(*(Folder/TEXT("fp")),true);
+        Side=IFileManager::Get().CreateFileWriter(*(Folder/TEXT("side.bgra")));
+        if(!Side) return false;
+        FActorSpawnParameters Params;
+        Params.SpawnCollisionHandlingOverride=ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+        auto* Cam=World.SpawnActor<ASceneCapture2D>(FVector::ZeroVector,FRotator::ZeroRotator,Params);
+        if(!Cam) return false;
+        auto* Lens=Cam->GetCaptureComponent2D();
+        auto* RT=NewObject<UTextureRenderTarget2D>(Cam);
+        RT->RenderTargetFormat=RTF_RGBA8_SRGB;
+        RT->ClearColor=FLinearColor::Black;
+        RT->InitAutoFormat(Width,Height);
+        RT->UpdateResourceImmediate(true);
+        Lens->TextureTarget=RT;
+        Lens->bCaptureEveryFrame=false;
+        Lens->bCaptureOnMovement=false;
+        Lens->bAlwaysPersistRenderingState=true;
+        Lens->CaptureSource=ESceneCaptureSource::SCS_FinalColorLDR;
+        Lens->FOVAngle=58.f;
+        // Scene captures have no eye adaptation history. Fix the exposure.
+        float Bias=1.6f;
+        FParse::Value(FCommandLine::Get(),TEXT("ReelExposure="),Bias);
+        auto& PP=Lens->PostProcessSettings;
+        PP.bOverride_AutoExposureMethod=true;
+        PP.AutoExposureMethod=EAutoExposureMethod::AEM_Manual;
+        PP.bOverride_AutoExposureApplyPhysicalCameraExposure=true;
+        PP.AutoExposureApplyPhysicalCameraExposure=false;
+        PP.bOverride_AutoExposureBias=true;
+        PP.AutoExposureBias=Bias;
+        Lens->PostProcessBlendWeight=1.f;
+        Camera=Cam;
+        Target=RT;
+        return true;
+    }
+
+    // Snapshot rigs keep their own life counters. Read the authoritative row
+    // for health and the replicated wound marker of the same opponent.
+    static const AArenaMode::FBot* RigStats(const AArenaMode& Mode,int32 Index)
+    {
+        return Mode.Stats.IsValidIndex(Index)?&Mode.Stats[Index]:nullptr;
+    }
+
+    USkeletalMeshComponent* LiveMesh(const AArenaMode& Mode) const
+    {
+        if(auto* P=Runner.Get()) return P->Health>0 && int32(P->Wounds.Life)==SubjectLife?P->GetMesh():nullptr;
+        if(Mode.Bots.IsValidIndex(RigIndex)){
+            auto* Rig=Mode.Bots[RigIndex].Get();
+            const auto* S=RigStats(Mode,RigIndex);
+            if(Rig && Rig==SubjectRig.Get() && S && S->HP>0 && S->Life==SubjectLife && !Rig->Fallen) return Rig->Body.Get();
+        }
+        return nullptr;
+    }
+
+    bool Visible(UWorld& World,AArenaRunner& Hero,USkeletalMeshComponent& Mesh) const
+    {
+        FCollisionQueryParams Query(SCENE_QUERY_STAT(ReelSight),false,&Hero);
+        FHitResult Hit;
+        const FVector From=Hero.Eyes->GetComponentLocation();
+        const FVector To=Mesh.GetBoneLocation("spine_02");
+        if(!World.LineTraceSingleByChannel(Hit,From,To,ECC_Visibility,Query)) return true;
+        return Hit.GetActor()==Mesh.GetOwner() || Hit.GetComponent()==&Mesh;
+    }
+
+    bool Enemy(const AArenaState& State,const AArenaRunner& Hero,const AArenaRunner& Other) const
+    {
+        if(&Other==&Hero || Other.Health<=0 || Other.Frozen || !Other.Scorecard() || !Hero.Scorecard()) return false;
+        return !State.TeamGame() || Other.Scorecard()->Team!=Hero.Scorecard()->Team;
+    }
+
+    // Choose the nearest opponent in sight. Snapshot rigs and pawns are both
+    // eligible, so standalone, team and conversion modes all get covered.
+    bool Choose(UWorld& World,AArenaMode& Mode,AArenaState& State,AArenaRunner& Hero,bool RequireSight)
+    {
+        const FVector Eye=Hero.Eyes->GetComponentLocation();
+        double Best=TNumericLimits<double>::Max();
+        AArenaRunner* BestRunner=nullptr;
+        int32 BestRig=INDEX_NONE;
+        for(AArenaRunner* P:Mode.Players){
+            if(!P || !Enemy(State,Hero,*P) || !P->GetMesh()) continue;
+            const double D=FVector::DistSquared(Eye,P->GetActorLocation());
+            if(D<Best && (!RequireSight || Visible(World,Hero,*P->GetMesh()))){Best=D;BestRunner=P;BestRig=INDEX_NONE;}
+        }
+        for(int32 I=0;I<Mode.Bots.Num();++I){
+            AImpactRig* Rig=Mode.Bots[I].Get();
+            const auto* S=RigStats(Mode,I);
+            if(!Rig || !Rig->Body || Rig->Fallen || !S || S->HP<=0 || !Rig->Body->IsVisible()) continue;
+            const double D=FVector::DistSquared(Eye,Rig->Body->GetComponentLocation());
+            if(D<Best && (!RequireSight || Visible(World,Hero,*Rig->Body))){Best=D;BestRunner=nullptr;BestRig=I;}
+        }
+        if(!BestRunner && BestRig==INDEX_NONE) return false;
+        Runner=BestRunner;
+        RigIndex=BestRig;
+        Watch=BestRunner?BestRunner->GetMesh():Mode.Bots[BestRig]->Body.Get();
+        SubjectRig=BestRunner?nullptr:Mode.Bots[BestRig].Get();
+        SeenSerial=BestRunner?BestRunner->Wounds.Serial:RigStats(Mode,BestRig)->Wounds.Serial;
+        SeenHealth=BestRunner?BestRunner->Health:RigStats(Mode,BestRig)->HP;
+        SubjectLife=BestRunner?int32(BestRunner->Wounds.Life):RigStats(Mode,BestRig)->Life;
+        DeadAt=-1.;
+        LostSince=-1.;
+        ChoseAt=World.GetTimeSeconds();
+        Snap=true;
+        ++Subjects;
+        if(auto* M=Watch.Get()) StandingHips=M->GetBoneLocation("pelvis").Z-M->GetComponentLocation().Z;
+        UE_LOG(LogTemp,Display,TEXT("REEL subject f=%d kind=%s name=%s dist=%.0f"),Frame,BestRunner?TEXT("pawn"):TEXT("rig"),
+            BestRunner?*BestRunner->GetName():*FString::Printf(TEXT("Rig%d"),BestRig),FMath::Sqrt(Best));
+        return true;
+    }
+
+    // Put the reviewing player within ordinary engagement range of some
+    // opponent when nobody has been in sight for a while. Only the observer
+    // moves. Opponents keep their own navigation and combat state.
+    void Approach(UWorld& World,AArenaMode& Mode,AArenaState& State,AArenaRunner& Hero)
+    {
+        if(!LiveMesh(Mode) && !Choose(World,Mode,State,Hero,false)) return;
+        auto* Mesh=Watch.Get();
+        if(!Mesh) return;
+        const FVector Center=Mesh->GetComponentLocation()+FVector(0,0,90);
+        for(double Range:{900.,1300.,650.,1700.}){
+            for(int32 A=0;A<12;++A){
+                const double Yaw=A*30.+Frame%30;
+                const FVector Spot=Center+FRotator(0,Yaw,0).Vector()*Range;
+                FHitResult Floor;
+                FCollisionQueryParams Query(SCENE_QUERY_STAT(ReelFloor),false,&Hero);
+                if(!World.LineTraceSingleByChannel(Floor,Spot+FVector(0,0,150),Spot-FVector(0,0,600),ECC_Visibility,Query)) continue;
+                FVector Stand=Floor.ImpactPoint+FVector(0,0,Hero.GetCapsuleComponent()->GetScaledCapsuleHalfHeight()+4.);
+                FRotator Face=(Center-Stand).Rotation();
+                Face.Pitch=0;
+                if(!World.FindTeleportSpot(&Hero,Stand,Face) || FVector::Dist2D(Stand,Floor.ImpactPoint)>40.) continue;
+                FHitResult Sight;
+                if(World.LineTraceSingleByChannel(Sight,Stand+FVector(0,0,60),Mesh->GetBoneLocation("spine_02"),ECC_Visibility,Query) &&
+                   Sight.GetActor()!=Mesh->GetOwner()) continue;
+                Hero.SetActorLocation(Stand,false,nullptr,ETeleportType::TeleportPhysics);
+                Hero.GetCharacterMovement()->StopMovementImmediately();
+                Hero.GetController()->SetControlRotation((Mesh->GetBoneLocation("spine_02")-Stand-FVector(0,0,60)).Rotation());
+                ++Teleports;
+                UE_LOG(LogTemp,Display,TEXT("REEL approach f=%d range=%.0f"),Frame,Range);
+                Snap=true;
+                return;
+            }
+        }
+    }
+
+    void Press(APlayerController& PC,FKey K,bool Down)
+    {
+        PC.InputKey(FInputKeyEventArgs(nullptr,FInputDeviceId::CreateFromInternalId(0),K,
+            Down?IE_Pressed:IE_Released,Down?1.f:0.f,false,FPlatformTime::Cycles64()));
+    }
+
+    void Sample(const AArenaMode& Mode,const AArenaState& State,AArenaRunner& Hero,double Now)
+    {
+        if(!Runner.IsValid() && !RigStats(Mode,RigIndex)) return;
+        auto* Mesh=Watch.Get();
+        const auto* Gear=Hero.FindComponentByClass<UArenaGear>();
+        const int32 Slot=Gear?Gear->ConfirmedSlot():0;
+        const auto& Row=ArenaCatalog::View(&State,Slot,ArenaCatalog::Kit(&Hero));
+        const int32 HP=Runner.IsValid()?Runner->Health:RigStats(Mode,RigIndex)?RigStats(Mode,RigIndex)->HP:0;
+        const FArenaWounds* W=Runner.IsValid()?&Runner->Wounds:RigStats(Mode,RigIndex)?&RigStats(Mode,RigIndex)->Wounds:nullptr;
+        if(W && W->Serial!=SeenSerial){
+            SeenSerial=W->Serial;
+            ++Hits;
+            const FArenaRecoilSample* Last=W->Recent.IsEmpty()?nullptr:&W->Recent.Last();
+            UE_LOG(LogTemp,Display,TEXT("REEL hit f=%d weapon=%s dmg=%d hp=%d region=%d energy=%d shatter=%d strength=%d support=%d style=%d missing=%d"),
+                Frame,Row.Label,SeenHealth-HP,HP,int32(W->Region),int32(W->Energy),int32(W->bShatter),
+                Last?int32(Last->Strength):-1,Last?int32(Last->Support):-1,Last?int32(Last->Style):-1,int32(W->Missing));
+        }
+        if(HP<=0 && SeenHealth>0){
+            UE_LOG(LogTemp,Display,TEXT("REEL kill f=%d weapon=%s"),Frame,Row.Label);
+            SeenHealth=0;
+        }
+        SeenHealth=HP;
+        if(!Mesh) return;
+        const auto* Anim=Cast<UArenaLocomotionAnimInstance>(Mesh->GetAnimInstance());
+        const double Hips=Mesh->GetBoneLocation("pelvis").Z-Mesh->GetComponentLocation().Z;
+        const double Speed=Runner.IsValid()?Runner->GetVelocity().Size2D():
+            (Mode.Guides.IsValidIndex(RigIndex) && Mode.Guides[RigIndex]?Mode.Guides[RigIndex]->GetVelocity().Size2D():Mesh->GetComponentVelocity().Size2D());
+        const double Range=FVector::Dist(Hero.Eyes->GetComponentLocation(),Mesh->GetComponentLocation());
+        if(Anim && !Mesh->IsSimulatingPhysics()){
+            const auto& R=Anim->GetReaction();
+            const auto& I=Anim->GetLocomotionProxy().Injury;
+            UE_LOG(LogTemp,Display,TEXT("REEL pose f=%d hp=%d range=%.0f speed=%.0f weapon=%s fire=%d active=%d full=%d torso=%.1f shoulder=%.1f/%.1f hip=%.1f/%.1f knee=%.2f brace=%.2f step=%.2f collapse=%.2f stumble=%.2f travel=%.1f guard=%.2f/%.2f limp=%.2f arm=%.2f hipsDz=%.1f"),
+                Frame,HP,Range,Speed,Row.Label,int32(Held),int32(R.Active()),int32(R.bFullBody),R.Torso.Angle.Size(),
+                R.Shoulder[0].Angle.Size(),R.Shoulder[1].Angle.Size(),R.Hip[0].Angle.Size(),R.Hip[1].Angle.Size(),
+                R.Knee,R.Brace,R.Step,R.Collapse,R.Stumble,R.TravelCm(),R.Guard[0],R.Guard[1],I.Leg,I.Arm,Hips-StandingHips);
+        }else{
+            UE_LOG(LogTemp,Display,TEXT("REEL body f=%d range=%.0f weapon=%s fire=%d sim=%d pelvisZ=%.1f speed=%.0f deadFor=%.3f"),
+                Frame,Range,Row.Label,int32(Held),int32(Mesh->IsSimulatingPhysics()),Hips,
+                Mesh->GetPhysicsLinearVelocity("pelvis").Size(),DeadAt>=0.?Now-DeadAt:-1.);
+        }
+    }
+
+    void Frame3rd(UWorld& World,AArenaRunner& Hero,float Dt)
+    {
+        auto* Cam=Camera.Get();
+        auto* Mesh=Watch.Get();
+        if(!Cam) return;
+        if(Mesh){
+            const FVector Pelvis=Mesh->GetBoneLocation("pelvis");
+            FVector Shot=(Pelvis-Hero.Eyes->GetComponentLocation()).GetSafeNormal2D();
+            if(Shot.IsNearlyZero()) Shot=FVector::ForwardVector;
+            const FVector Across=FVector::CrossProduct(FVector::UpVector,Shot);
+            FVector Goal=FVector::ZeroVector;
+            FCollisionQueryParams Query(SCENE_QUERY_STAT(ReelCamera),false,Mesh->GetOwner());
+            Query.AddIgnoredActor(&Hero);
+            for(double Sign:{1.,-1.}){
+                for(double Range:{380.,280.,200.}){
+                    const FVector Try=Pelvis+Across*(Sign*Range)-Shot*(Range*.35)+FVector(0,0,55);
+                    if(!World.LineTraceTestByChannel(Pelvis+FVector(0,0,40),Try,ECC_Visibility,Query)){Goal=Try;break;}
+                }
+                if(!Goal.IsZero()) break;
+            }
+            if(Goal.IsZero()) Goal=Pelvis-Shot*260.+FVector(0,0,90);
+            CamAt=Snap?Goal:FMath::Lerp(CamAt,Goal,1.f-FMath::Exp(-5.f*Dt));
+            Snap=false;
+            Cam->SetActorLocationAndRotation(CamAt,(Pelvis+FVector(0,0,15)-CamAt).Rotation());
+        }
+        auto* Lens=Cam->GetCaptureComponent2D();
+        auto* RT=Target.Get();
+        if(!Lens || !RT || !Side) return;
+        Lens->CaptureScene();
+        TArray<FColor> Pixels;
+        auto* Resource=RT->GameThread_GetRenderTargetResource();
+        if(!Resource || !Resource->ReadPixels(Pixels) || Pixels.Num()!=Width*Height) return Stop(TEXT("side readback"));
+        Side->Serialize(Pixels.GetData(),Pixels.Num()*sizeof(FColor));
+    }
+
+    void Direct(UWorld* World,ELevelTick,float Dt)
+    {
+        if(Done || !World || World->WorldType!=EWorldType::Game) return;
+        auto* Mode=World->GetAuthGameMode<AArenaMode>();
+        auto* State=World->GetGameState<AArenaState>();
+        auto* PC=World->GetFirstPlayerController();
+        auto* Hero=PC?Cast<AArenaRunner>(PC->GetPawn()):nullptr;
+        if(!Mode || !State || !State->Ready || !PC) return;
+        if(!Camera.IsValid() && !Prepare(*World)) return Stop(TEXT("setup"));
+        if(State->Warmup>0 || !Hero || Hero->Health<=0 || !Hero->Eyes){
+            if(++Warm>60*90) Stop(TEXT("no live player"));
+            return;
+        }
+        const double Now=World->GetTimeSeconds();
+        if(Hero->Health<400) Hero->Health=500;
+        if(Hero->bMenu) Press(*PC,EKeys::Escape,true),Press(*PC,EKeys::Escape,false);
+
+        USkeletalMeshComponent* Live=LiveMesh(*Mode);
+        // An elimination by anyone, including other bots, starts the review
+        // of the fall. Count it once even when another shooter landed it.
+        if(!Live && DeadAt<0. && (Runner.IsValid() || SubjectRig.IsValid())){
+            DeadAt=Now;
+            ++Deaths;
+            const FArenaWounds* W=Runner.IsValid()?&Runner->Wounds:RigStats(*Mode,RigIndex)?&RigStats(*Mode,RigIndex)->Wounds:nullptr;
+            UE_LOG(LogTemp,Display,TEXT("REEL death f=%d mine=%d shatter=%d energy=%d region=%d fatalSeverity=%d weakened=%d"),
+                Frame,int32(SeenHealth<=0),W?int32(W->bShatter):-1,W?int32(W->Energy):-1,W?int32(W->Region):-1,
+                W?int32(W->Fatal.Severity):-1,W?int32(W->Fatal.Weakened):-1);
+            SeenHealth=0;
+        }
+        // Keep filming a fresh fall. Continue shooting the remains briefly.
+        if(!Live && DeadAt>=0.){
+            if(auto* P=Runner.Get()){
+                if(P->FallRig && P->FallRig->Body) Watch=P->FallRig->Body.Get();
+            }else if(auto* Rig=SubjectRig.Get()){
+                Watch=Rig->Body.Get();
+            }
+        }
+        const bool Mourning=DeadAt>=0. && Now-DeadAt<3.;
+        if(!Live && !Mourning){
+            Runner.Reset();
+            SubjectRig.Reset();
+            RigIndex=INDEX_NONE;
+            if(!Choose(*World,*Mode,*State,*Hero,true)){
+                if(LostSince<0.) LostSince=Now;
+                if(Now-LostSince>1.5) Approach(*World,*Mode,*State,*Hero);
+            }
+            Live=LiveMesh(*Mode);
+        }else if(Live && !Visible(*World,*Hero,*Live)){
+            if(LostSince<0.) LostSince=Now;
+            // Stay with this opponent until the elimination. Reposition the
+            // reviewing player instead of picking someone else.
+            if(Now-LostSince>2.){
+                Approach(*World,*Mode,*State,*Hero);
+                LostSince=Now;
+                Live=LiveMesh(*Mode);
+            }
+        }else LostSince=-1.;
+
+        // Every weapon in the mode's catalog, granted each life.
+        if(auto* Gear=Hero->FindComponentByClass<UArenaGear>()){
+            if(Gear->InventoryLife()!=ArmedLife){
+                ArmedLife=Gear->InventoryLife();
+                int32 Granted=0;
+                for(uint8 Slot=0;Slot<ArenaCatalog::MaxSlots;++Slot) Granted+=Gear->Grant(Slot)?1:0;
+                UE_LOG(LogTemp,Display,TEXT("REEL armed f=%d life=%u granted=%d"),Frame,ArmedLife,Granted);
+            }
+        };
+
+        // Real input. Alternate body regions so legs, torso, arms and head
+        // all take ordinary rounds. Tap continuously for semi-automatic guns.
+        bool Fire=false;
+        if(auto* Mesh=Watch.Get()){
+            if(Now>=NextZone){++Zone;NextZone=Now+1.1;}
+            const bool Remains=!Live;
+            const FName Bone=Remains?FName("spine_03"):ZoneBone(Zone,Subjects);
+            FVector Aim=Mesh->GetBoneLocation(Mesh->GetBoneIndex(Bone)!=INDEX_NONE?Bone:FName("pelvis"));
+            // Lead slower projectiles. Splash weapons aim low, as players do.
+            if(const auto* Gear=Hero->FindComponentByClass<UArenaGear>()){
+                const auto& R=ArenaCatalog::View(State,Gear->ConfirmedSlot(),ArenaCatalog::Kit(Hero));
+                static const TCHAR* Slow[]={TEXT("arc"),TEXT("impact"),TEXT("control"),TEXT("split"),TEXT("vault"),
+                    TEXT("triad"),TEXT("resonance"),TEXT("guide"),TEXT("return")};
+                for(const TCHAR* C:Slow) if(!FCString::Strcmp(R.Category,C) && !Remains){
+                    const FVector V=Runner.IsValid()?Runner->GetVelocity():Mesh->GetComponentVelocity();
+                    const double Time=FVector::Dist(Aim,Hero->Eyes->GetComponentLocation())/1900.;
+                    Aim+=FVector(V.X,V.Y,0.)*Time;
+                    if(!FCString::Strcmp(C,TEXT("arc")) || !FCString::Strcmp(C,TEXT("impact")))
+                        Aim.Z=Mesh->GetComponentLocation().Z+12.;
+                }
+            }
+            const FRotator Want=(Aim-Hero->Eyes->GetComponentLocation()).Rotation();
+            const FRotator Turned=FMath::RInterpTo(PC->GetControlRotation(),Want,Dt,14.f);
+            PC->SetControlRotation(Turned);
+            const double Error=FMath::RadiansToDegrees(FMath::Acos(FMath::Clamp(Turned.Vector()|Want.Vector(),-1.,1.)));
+            const bool Sighted=LostSince<0.;
+            Fire=Sighted && Error<2.5 && (!Remains || Now-DeadAt<1.6) && Now-ChoseAt>.15;
+        }
+        const bool Tap=Fire && (Frame%8)<4;
+        if(Tap!=Held){Held=Tap;Press(*PC,EKeys::LeftMouseButton,Held);}
+        if(Now>=NextKey){
+            static const FKey Keys[]={EKeys::One,EKeys::Two,EKeys::Three,EKeys::Four,EKeys::Five,EKeys::Six,
+                EKeys::Seven,EKeys::Eight,EKeys::Nine,EKeys::Zero,EKeys::Hyphen,EKeys::Equals};
+            const int32 Count=ArenaCatalog::IsCircuit(State)?12:9;
+            for(int32 Tries=0;Tries<Count;++Tries){
+                Key=(Key+1)%Count;
+                const auto& R=ArenaCatalog::View(State,Key,ArenaCatalog::Kit(Hero));
+                if(FCString::Strcmp(R.Category,TEXT("melee")) && FCString::Strcmp(R.Category,TEXT("beacon"))) break;
+            }
+            Press(*PC,Keys[Key],true);
+            Press(*PC,Keys[Key],false);
+            NextKey=Now+3.5;
+        }
+        Sample(*Mode,*State,*Hero,Now);
+        Frame3rd(*World,*Hero,Dt);
+        if(FScreenshotRequest::IsScreenshotRequested()) return Stop(TEXT("outstanding screenshot"));
+        FScreenshotRequest::RequestScreenshot(Folder/FString::Printf(TEXT("fp/F%05d.png"),Frame),false,false);
+        if(++Frame>=MaxFrames) Stop(TEXT("complete"));
+    }
+};
+
+static FDelayedAutoRegisterHelper Register(EDelayedRegisterRunPhase::EndOfEngineInit,[]{
+    const TCHAR* Args=FCommandLine::Get();
+    if(!FCString::Strifind(Args,TEXT("-ReactionReel=")) || !FParse::Param(Args,TEXT("game"))) return;
+    static FReel Reel;
+    Reel.Tick=FWorldDelegates::OnWorldPreActorTick.AddRaw(&Reel,&FReel::Direct);
+    FCoreDelegates::OnEnginePreExit.AddLambda([]{FWorldDelegates::OnWorldPreActorTick.Remove(Reel.Tick);});
+});
+}
+#endif

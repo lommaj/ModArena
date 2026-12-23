@@ -7,6 +7,7 @@
 #include "ArenaGear.generated.h"
 
 namespace ArenaGear { FVector Point(const FString& Map,int32 Index); }
+namespace ArenaReactionReel { struct FReel; }
 class AArenaRunner;
 class ACharacter;
 struct FArenaBotSupply;
@@ -60,6 +61,9 @@ public:
     virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& Out) const override;
 private:
     friend class UArenaGearPool;
+#if WITH_EDITOR
+    friend struct ArenaReactionReel::FReel;
+#endif
     UPROPERTY(Replicated) uint8 Equipped=0;
     TWeakObjectPtr<UProceduralMeshComponent> Attachment;
     uint8 Worn=255;

@@ -206,7 +206,7 @@ void OwnerBlast(AArenaMode& Mode,AArenaRunner* Hero,const FMoving& Orb,double Ra
     const FHitResult Hit=ArenaBlast::Contact(*Hero,Orb.At);
     // Half splash before armor, routed as environmental damage so team
     // immunity stays intact and a self-elimination never grants a frag.
-    Mode.HurtPlayer(Hero,FMath::Max(1,Splash/2),nullptr,&Hit,Orb.Heavy,true,false,Orb.FatalSource());
+    Mode.HurtPlayer(Hero,FMath::Max(1,Splash/2),nullptr,&Hit,Orb.Heavy,true,false,Orb.FatalSource(),true);
     if(Hero->Health>0) Mode.BoostFromBlast(Hero,Orb.At);
 }
 

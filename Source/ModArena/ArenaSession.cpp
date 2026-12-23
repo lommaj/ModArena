@@ -339,7 +339,45 @@ void AArenaMode::Award(AArenaRunner* P,int32 Victim)
     }else if(!Match->TeamGame() && Match->Overtime) ResolveDeadline(Card->GetPlayerId());
 }
 
-void AArenaMode::HurtPlayer(AArenaRunner* P,int32 Damage,AArenaRunner* Attacker,const FHitResult* Contact,bool Heavy,bool Burst,bool PierceArmor,EArenaFatalSource FatalSource)
+FVector AArenaMode::HitMomentum(AArenaRunner* P,const FHitResult& Contact,int32 Damage,bool Burst)
+{
+    auto* Move=P?P->GetCharacterMovement():nullptr;
+    if(!Move || !Match || Damage<=0) return FVector::ZeroVector;
+    FVector Dir=(FVector(Contact.ImpactPoint)-Contact.TraceStart).GetSafeNormal();
+    if(Dir.IsNearlyZero()) Dir=-FVector(Contact.ImpactNormal);
+    if(Dir.IsNearlyZero()) return FVector::ZeroVector;
+    const double Now=Match->GetServerWorldTimeSeconds();
+    if(ArenaCatalog::Profile(Match)==TEXT("salt")){
+        // Counter-Strike tagging. No push, a short loss of pace that the
+        // movement code recovers over 0.45 seconds.
+        if(P->Health<=0) return FVector::ZeroVector;
+        int32 Depth=FMath::Clamp(30+Damage*3/4,30,65);
+        if(Now<P->TagUntil) Depth=FMath::Max(Depth,int32(P->TagDepth));
+        Move->Velocity.X*=1.-Depth*.01;
+        Move->Velocity.Y*=1.-Depth*.01;
+        P->TagDepth=uint8(Depth);
+        P->TagUntil=float(Now+.45);
+        P->ForceNetUpdate();
+        return FVector::ZeroVector;
+    }
+    // Quake III g_combat.c: kvel = dir * g_knockback(1000) * min(damage,200) / mass(200)
+    // in Quake units. Their 320 u/s run equals our 820 cm/s, so 2.5625 cm per unit.
+    const int32 Knock=FMath::Min(Damage,200);
+    FVector Kick=Dir*(Knock*5.*2.5625);
+    // Keep small hits on the floor. Blasts from below still lift the body.
+    const bool Lift=Kick.Z>90.;
+    if(!Lift) Kick.Z=0.;
+    if(P->Health>0){
+        if(Lift) P->LaunchCharacter(Kick,false,false);
+        else Move->Velocity+=Kick;
+        // pm_time = clamp(2 * knockback, 50, 200) ms with ground friction paused.
+        if(!P->Knocked(Now)) P->KnockUntil=float(Now+FMath::Clamp(Knock*2,50,200)*.001);
+        P->ForceNetUpdate();
+    }
+    return Kick;
+}
+
+void AArenaMode::HurtPlayer(AArenaRunner* P,int32 Damage,AArenaRunner* Attacker,const FHitResult* Contact,bool Heavy,bool Burst,bool PierceArmor,EArenaFatalSource FatalSource,bool bSelfBlast)
 {
     if(Match->bRunnerDeathmatch && (!ArenaTeams::Contestant(*this,P) ||
         (Attacker && !ArenaTeams::Contestant(*this,Attacker)))) return;
@@ -359,20 +397,12 @@ void AArenaMode::HurtPlayer(AArenaRunner* P,int32 Damage,AArenaRunner* Attacker,
     if(Contact && Match->bFromLobby && (!Match->FreezeGame() || P->Health>0)){
         P->RegisterWound(*Contact,Damage,Heavy,Burst,float(Match->GetServerWorldTimeSeconds()));
     }
-    // Living-target knockback shove for enemy UT99 / Q3A high-impact hits (never self-splash OwnerBlast).
-    if(Attacker && Attacker!=P && P->Health>0 && !P->Frozen && Contact && Match->bFromLobby && P->GetCharacterMovement()){
-        const bool bHighImpact=Burst || FatalSource==EArenaFatalSource::Explosion || FatalSource==EArenaFatalSource::Rail || Damage>=35;
-        if(bHighImpact){
-            FVector PushDir=(FVector(Contact->ImpactPoint)-Contact->TraceStart).GetSafeNormal();
-            if(PushDir.IsNearlyZero()) PushDir=-FVector(Contact->ImpactNormal);
-            if(!PushDir.IsNearlyZero()){
-                const bool bAirborne=P->GetCharacterMovement()->IsFalling();
-                const double Mag=FMath::Clamp(180.+Damage*4.2+(Burst?110.:0.),180.,520.);
-                FVector Shove=PushDir.GetSafeNormal2D()*Mag;
-                Shove.Z=Burst || bAirborne?FMath::Clamp(140.+Damage*2.4,140.,360.):FMath::Clamp(PushDir.Z*Mag*0.4+85.,0.,210.);
-                P->LaunchCharacter(Shove,false,false);
-            }
-        }
+    // Every contact moves the body, not only rockets. Self splash keeps its
+    // own blast jump. A lethal push carries into the fall.
+    if(Attacker!=P && !bSelfBlast && !P->Frozen && Contact && Match->bFromLobby && P->GetCharacterMovement()){
+        const FVector Push=HitMomentum(P,*Contact,Damage,Burst);
+        if(P->Health<=0 && !Push.IsNearlyZero())
+            P->Wounds.Fatal.Velocity=FVector(P->Wounds.Fatal.Velocity)+Push;
     }
     P->Feedback(2);
     if(P->IsPlayerControlled()){

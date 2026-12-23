@@ -14,6 +14,7 @@
 #include "ArenaGameMode.generated.h"
 
 namespace ArenaHostToolsProof { struct FJourney; }
+namespace ArenaReactionReel { struct FReel; }
 
 UCLASS(Blueprintable)
 class MODARENA_API AArenaMode : public AGameModeBase
@@ -118,7 +119,9 @@ public:
     float GuidePace() const {return bHard?490.f:365.f;}
     void ResetRunner(AArenaRunner* Player);
     void HurtPlayer(AArenaRunner* Player,int32 Amount,AArenaRunner* Attacker=nullptr,const FHitResult* Contact=nullptr,bool Heavy=false,bool Burst=false,bool PierceArmor=false,
-        EArenaFatalSource FatalSource=EArenaFatalSource::Ordinary);
+        EArenaFatalSource FatalSource=EArenaFatalSource::Ordinary,bool bSelfBlast=false);
+    // Quake III momentum for every contact, or Modern Strike tagging.
+    FVector HitMomentum(AArenaRunner* Player,const FHitResult& Contact,int32 Damage,bool Burst);
     void Award(AArenaRunner* Player,int32 Victim=-1);
     void ResolveDeadline(int32 Scorer=-1);
     virtual int32 PointsForFrag(AArenaRunner* Player) const { return 1; }
@@ -179,6 +182,9 @@ private:
 #if WITH_DEV_AUTOMATION_TESTS
     friend struct ArenaHostToolsProof::FJourney;
 #endif
+#if WITH_EDITOR
+    friend struct ArenaReactionReel::FReel;
+#endif
     enum class EIntent : uint8 { Patrol, Pursue, Cover, Recover, Escape };
     struct FBot {
         int HP=100;
@@ -197,6 +203,7 @@ private:
         FArenaGearState Bag;
         FArenaBotSupply Supply;
         float Grace=0;
+        float KnockUntil=0.f;
         FArenaWounds Wounds;
         int32 WoundProgress=0;
         FArenaBotAim Aim;

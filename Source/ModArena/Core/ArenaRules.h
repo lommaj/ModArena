@@ -181,7 +181,8 @@ struct FArenaWounds
     UPROPERTY() FArenaFatalContact Fatal;
     FArenaResponseCycle ResponseCycle;
     void Contact(const class AArenaRunner* Pawn,const FHitResult& Hit,int32 Amount,bool Heavy,bool Burst,
-        float Now,int32& Progress,bool Alive, class USkeletalMeshComponent* Guide=nullptr,int32 GuideHealth=100);
+        float Now,int32& Progress,bool Alive, class USkeletalMeshComponent* Guide=nullptr,int32 GuideHealth=100,
+        FVector GuideVelocity=FVector::ZeroVector);
     void PresentGuide(class AImpactRig* Rig,bool Down,float Now,float Spray,uint32 Seed) const;
 };
 

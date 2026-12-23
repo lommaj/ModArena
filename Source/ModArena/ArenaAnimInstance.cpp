@@ -911,7 +911,8 @@ void UArenaLocomotionAnimInstance::PlayCombatImpact(const FArenaWounds& Event, d
         const FVector Travel=H.LocalDirection.IsNearlyZero()?FVector(0,-1,0):FVector(H.LocalDirection);
         Response.Strike(Joints[Lost || Unsupported?5:H.Region],H.LocalOffset,Travel,
             H.Strength*.01f,true,H.Support==2,H.Support!=0,0.f,Variation,H.Style,true);
-        if(!Lost && !Unsupported && H.Support==3) Response.LoadStride(H.Region==3,H.Strength*.01f);
+        if(!Lost && !Unsupported && (H.Region==2 || H.Region==3) && (H.Support==1 || H.Support==3))
+            Response.LoadStride(H.Region==3, FMath::Max(.55f, H.Strength*.01f)*(H.Support==3?1.15f:.85f));
     }
     if(Response.Active()) Response.Advance(float(FMath::Max(0.,Now-Clock)),!Proxy.bAirborne,
         Proxy.Velocity.SizeSquared2D()>175.*175.);

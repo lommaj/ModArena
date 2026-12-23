@@ -610,6 +610,35 @@ void AArenaMode::ResolveCore(ACharacter* Source,bool Heavy,FVector Start,FVector
     }
     S.HP-=Damage;
     ++Sequence;
+    // The same Quake III momentum, or Modern Strike tagging, for snapshot bots.
+    FVector GuideKick=FVector::ZeroVector;
+    const double BotNow=Match->GetServerWorldTimeSeconds();
+    if(Damage>0 && Guides.IsValidIndex(Id) && Guides[Id] && !Match->FreezeGame()){
+        if(auto* Move=Guides[Id]->GetCharacterMovement()){
+            FVector Dir=(FVector(Hit.ImpactPoint)-Hit.TraceStart).GetSafeNormal();
+            if(Dir.IsNearlyZero()) Dir=-FVector(Hit.ImpactNormal);
+            if(ArenaCatalog::Profile(Match)==TEXT("salt")){
+                if(S.HP>0){
+                    const double Keep=1.-FMath::Clamp(30+Damage*3/4,30,65)*.01;
+                    Move->Velocity.X*=Keep;
+                    Move->Velocity.Y*=Keep;
+                }
+            }else if(!Dir.IsNearlyZero()){
+                const int32 Knock=FMath::Min(Damage,200);
+                FVector Kick=Dir*(Knock*5.*2.5625);
+                const bool Lift=Kick.Z>90.;
+                if(!Lift) Kick.Z=0.;
+                GuideKick=Kick;
+                if(S.HP>0){
+                    if(Lift) Guides[Id]->LaunchCharacter(Kick,false,false);
+                    else Move->Velocity+=Kick;
+                    Move->GroundFriction=0.f;
+                    Move->BrakingDecelerationWalking=0.f;
+                    S.KnockUntil=FMath::Max(S.KnockUntil,float(BotNow+FMath::Clamp(Knock*2,50,200)*.001));
+                }
+            }
+        }
+    }
     // Live snapshot rigs still own their hit geometry. Show missing parts on
     // an independent animated pose until the actual elimination.
     Match->Impact(Id,S.Life,Hit.BoneName,Hit.ImpactPoint,Hit.ImpactNormal,Sequence);
@@ -618,11 +647,12 @@ void AArenaMode::ResolveCore(ACharacter* Source,bool Heavy,FVector Start,FVector
         Rig->PresentImpact(FArenaImpact{Hit.BoneName,Hit.ImpactPoint,Hit.ImpactNormal,Amount,Sequence*7919u,Sequence,false});
     Who->Feedback(bArenaHead || CircuitHead>0?9:1);
     if(Damage>0){
+        const FVector GuideVel=Guides.IsValidIndex(Id) && Guides[Id]?Guides[Id]->GetVelocity():FVector::ZeroVector;
         S.Wounds.Life=uint16(S.Life);
         S.Wounds.bShatter=ArenaShatters(FatalSource,S.HP,Match->FreezeGame());
-        S.Wounds.Contact(nullptr,Hit,Damage,Heavy,Burst,float(Match->GetServerWorldTimeSeconds()),S.WoundProgress,S.HP>0,Rig->Body,S.HP);
+        S.Wounds.Contact(nullptr,Hit,Damage,Heavy,Burst,float(BotNow),S.WoundProgress,S.HP>0,Rig->Body,S.HP,GuideVel);
         if(S.HP<=0 && Guides.IsValidIndex(Id) && Guides[Id]){
-            S.Wounds.Fatal.Velocity=Guides[Id]->GetVelocity();
+            S.Wounds.Fatal.Velocity=GuideVel+GuideKick;
             S.Wounds.Fatal.Airborne=Guides[Id]->GetCharacterMovement()->IsFalling();
         }
         S.Wounds.PresentGuide(Rig,S.HP<=0,S.Wounds.At,Amount,uint32(S.Life)*7919u+uint32(Id));
@@ -676,6 +706,13 @@ void AArenaMode::SimulateBots(float Dt)
             continue;
         }
         S.Grace=FMath::Max(0.f,S.Grace-Dt);
+        if(Guides[i]){
+            if(auto* Move=Guides[i]->GetCharacterMovement()){
+                const bool Knocked=Match->GetServerWorldTimeSeconds()<S.KnockUntil;
+                Move->GroundFriction=Knocked?0.f:8.f;
+                Move->BrakingDecelerationWalking=Knocked?0.f:2048.f;
+            }
+        }
         const FVector Pos=Guides[i]?Guides[i]->GetActorLocation()-FVector(0,0,90.15):Rig->Origin;
         AArenaRunner* Target=nullptr;
         double Best=DBL_MAX;

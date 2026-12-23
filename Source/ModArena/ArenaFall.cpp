@@ -285,14 +285,21 @@ bool FArenaInjuryMarkerTest::RunTest(const FString&)
     FArenaWounds W;
     W.Injury=I;
     FHitResult Hit;
-    Hit.BoneName="calf_l";
+    Hit.BoneName="lowerarm_l";
     int32 Progress=0;
     W.Contact(nullptr,Hit,65,true,false,32.f,Progress,true);
-    TestTrue(TEXT("Severance clears all injury layers"),(W.Missing&4) && !W.Injury.LegSeverity &&
+    TestTrue(TEXT("Severance clears all injury layers"),(W.Missing&1) && !W.Injury.LegSeverity &&
         !W.Injury.ArmSeverity && !W.Injury.DistressSeverity);
-    W.Injury.Record(2,10,15,33.f,false,W.Missing);
-    TestTrue(TEXT("Absent support leg cannot restart limp"),!W.Injury.LegSeverity);
+    W.Injury.Record(0,10,15,33.f,false,W.Missing);
+    TestTrue(TEXT("Absent arm cannot restart its guard"),!W.Injury.ArmSeverity);
+    FArenaWounds Legs;
+    FHitResult Shin;
+    Shin.BoneName="calf_l";
+    int32 LegProgress=0;
+    Legs.Contact(nullptr,Shin,90,true,true,35.f,LegProgress,true);
+    TestTrue(TEXT("A living runner keeps both legs"),!(Legs.Missing&12));
     W.Injury=I;
+    Hit.BoneName="calf_l";
     W.Contact(nullptr,Hit,15,false,false,34.f,Progress,false);
     TestTrue(TEXT("Death clears injury clocks"),!W.Injury.LegAt && !W.Injury.ArmAt && !W.Injury.DistressAt);
     return !HasAnyErrors();
@@ -328,7 +335,7 @@ bool FArenaAftermathTiming::RunTest(const FString&)
 #endif
 
 void FArenaWounds::Contact(const AArenaRunner* Pawn,const FHitResult& Hit,int32 Amount,bool Heavy,bool Burst,
-    float Now,int32& Progress,bool Alive,USkeletalMeshComponent* Guide,int32 GuideHealth)
+    float Now,int32& Progress,bool Alive,USkeletalMeshComponent* Guide,int32 GuideHealth,FVector GuideVelocity)
 {
     Region=ArenaTrauma::Region(Pawn,Hit);
     const bool Strong=Heavy || Amount>=60 || Burst;
@@ -381,7 +388,7 @@ void FArenaWounds::Contact(const AArenaRunner* Pawn,const FHitResult& Hit,int32 
         auto& H=Recent.AddDefaulted_GetRef();
         H.At=Now;
         H.Region=Region;
-        const FVector V=Pawn?Pawn->GetVelocity():Mesh->GetComponentVelocity();
+        const FVector V=Pawn?Pawn->GetVelocity():(!GuideVelocity.IsNearlyZero()?GuideVelocity:Mesh->GetComponentVelocity());
         const bool Air=Pawn && Pawn->GetCharacterMovement() && Pawn->GetCharacterMovement()->IsFalling();
         const FTransform Base=Mesh->GetComponentTransform();
         const bool Leg=Region==2 || Region==3;
@@ -419,10 +426,13 @@ void FArenaWounds::Contact(const AArenaRunner* Pawn,const FHitResult& Hit,int32 
     if(Amount<60 && !(Burst && Amount>=45) && !(Heavy && Direct && Amount>=36) &&
         !(Amount>=24 && Progress>=72)) return;
     const int MaxCuts=Burst && Amount>=45?2:1;
-    const int Start=Direct?Region:(Serial+Life)%4;
+    // A living runner cannot keep moving without legs. Living cuts take an
+    // arm only. A leg can detach on the killing contact and on the remains.
+    const bool ArmHit=Direct && Region<2;
+    const int Start=ArmHit?Region:(Serial+Life)%2;
     int Cuts=0;
-    for(int Offset=0;Offset<4 && Cuts<MaxCuts && FMath::CountBits64(uint64(Missing))<2;++Offset){
-        const uint8 Bit=1<<((Start+Offset)%4);
+    for(int Offset=0;Offset<2 && Cuts<MaxCuts && FMath::CountBits64(uint64(Missing))<2;++Offset){
+        const uint8 Bit=1<<((Start+Offset)%2);
         if(Missing&Bit) continue;
         Missing|=Bit;
         ++Cuts;
