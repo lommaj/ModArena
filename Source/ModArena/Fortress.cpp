@@ -2,6 +2,7 @@
 #include "ArenaLighting.h"
 #include "FortressArt.h"
 #include "ArenaMode.h"
+#include "Skyline.h"
 #include "Components/DirectionalLightComponent.h"
 #include "Components/ExponentialHeightFogComponent.h"
 #include "Components/PointLightComponent.h"
@@ -321,11 +322,7 @@ static void Markers(AArenaState* Arena,const FFortressMap& Map)
             Detail(Map.Captures[I]+FVector(D*153,E*153,2),{34,34,2},White,1.4f);
     }
     for(const auto& Pad:Map.Pads){
-        Detail(Pad.Start+FVector(0,0,1),{154,154,2},Steel);
-        Ring(Pad.Start,Pad.Radius,Gold);
-        const double S=FMath::Sign(Pad.Start.X);
-        for(double X:{-30.,30.}) for(double Y:{-1.,1.})
-            Detail(Pad.Start+FVector(X,26*Y,4),{11,62,2},Gold,2)->SetWorldRotation(FRotator(0,34*S*Y,0));
+        Skyline::LaunchPad(*Arena,Pad.Start,Pad.End,Pad.Radius,Gold);
     }
     for(const auto& R:Map.Ramps){
         const FVector Span=R.End-R.Start;

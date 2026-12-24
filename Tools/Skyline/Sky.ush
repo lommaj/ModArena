@@ -1,0 +1,28 @@
+// Camera rays keep the background at infinity. The dome is only a raster surface.
+float3 D = normalize(-ToEye);
+float3 F = normalize(ResolvedView.ViewForward);
+float2 east = normalize(Azimuth.xy);
+float2 north = float2(-east.y, east.x);
+D.xy = float2(dot(east, D.xy), dot(north, D.xy));
+F.xy = float2(dot(east, F.xy), dot(north, F.xy));
+
+// Rotate the screen plane into the ring's tangent plane. Correct only the
+// compact lens and nearby disk, fading back to true sky angles in the dust.
+const float3 center = float3(0.976976394, 0, 0.213347428);
+float alignment = dot(F, center);
+float weight = smoothstep(.34, .68, alignment) * smoothstep(.856, .958, dot(D,center));
+float3 plane = D / max(.15, dot(F,D)) - center / max(.25, alignment);
+float3 tangent = plane - (F + center) * (dot(plane,center) / max(.25,1.0 + alignment));
+float3 corrected = normalize(center + tangent);
+D = normalize(lerp(D, corrected, weight));
+
+// Longitude wraps. Unwrap the derivatives so the meridian doesn't sample
+// the smallest mip and draw a vertical smear.
+float2 uv = float2(atan2(D.y, D.x) * 0.159154943 + 0.5,
+                   0.5 - asin(clamp(D.z,-1.0,1.0)) * 0.318309886);
+float2 dx = ddx(uv), dy = ddy(uv);
+dx.x -= round(dx.x);
+dy.x -= round(dy.x);
+float3 field = Texture2DSampleGrad(Panorama, PanoramaSampler, uv, dx, dy).rgb;
+// Lift the nebula's midtones while keeping deep space and the shadow black.
+return field + 0.32 * max(0.0, sqrt(saturate(field)) - field);

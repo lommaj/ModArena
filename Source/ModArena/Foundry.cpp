@@ -1,5 +1,6 @@
 #include "Fortress.h"
 #include "ArenaMode.h"
+#include "Skyline.h"
 #include "AI/ArenaNavSystem.h"
 #include "Mods/ArenaCustomMap.h"
 #include "ArenaLimits.h"
@@ -385,6 +386,7 @@ void AArenaState::BuildGeometry()
         for(const TCHAR* P:SharedClips) if(FPackageName::DoesPackageExist(P)) LoadObject<UAnimSequence>(nullptr,P);
     };
     auto LogBatches=[&](){
+        Skyline::Dress(*this);
         int32 Total=0;
         for(const auto& Pair:MapBatches) if(IsValid(Pair.Value.Get())) Total+=Pair.Value->GetInstanceCount();
         UE_LOG(LogTemp,Display,TEXT("MAP_BATCH %s instances=%d batches=%d shared_mids=%d"),*Layout,Total,MapBatches.Num(),MapMaterials.Num());
@@ -459,10 +461,7 @@ void AArenaState::BuildGeometry()
             for(int j=0;j<4;j++) BatchStatic({x-63+j*42,s*454.,106},{14,8,146},Steel);
         }
         Pads.Add({0,s*635.,0});
-        BatchStatic({0,s*635.,2},{231,211,4},Dark);
-        for(double Edge:{-1.,1.}) BatchStatic({0,s*635.+Edge*104.,4.5},{228,5,2.5},FLinearColor(.10f,.92f,1.f),5.f);
-        for(int j=-1;j<=1;j++) for(int dir:{-1,1})
-            BatchStatic({dir*39.,s*(635.+j*51.),5},{85,11,4},Accent,7,FRotator(0,-s*dir*22.,0));
+        Skyline::LaunchPad(*this,Pads.Last(),{0,s*1200.,0},115.f,Accent);
         Lamp({0,s*635.,46},FLinearColor(.14f,.90f,1.f),2400.f,320.f);
         for(int j=-2;j<=2;j++){
             BatchStatic({j*600.,s*370.,812},{553,98,50},Iron);

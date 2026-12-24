@@ -1,4 +1,5 @@
 #include "ArenaMode.h"
+#include "Skyline.h"
 #include "ArenaLighting.h"
 #include "Components/DirectionalLightComponent.h"
 #include "Components/ExponentialHeightFogComponent.h"
@@ -293,15 +294,7 @@ void AArenaState::BuildSpillway()
     for(double Side:{-1.,1.}){
         const FVector Pad(Side*450,Side*490,0);
         Pads.Add(Pad);
-        Surface(Pad+FVector(0,0,3),{217,205,6},Rust,1,false);
-        for(double D:{-1.,1.}){
-            Panel(Pad+FVector(98*D,0,7),{8,195,3},Paint,0,false);
-            Panel(Pad+FVector(0,98*D,8),{198,5,2},FLinearColor(.10f,.92f,1.f),3.2f,false);
-            for(int i=-1;i<=1;i++){
-                Panel(Pad+FVector(D*36,Side*i*53,8),{80,13,4},Ochre,3.6f,false)
-                    ->SetWorldRotation(FRotator(0,-Side*D*25,0));
-            }
-        }
+        Skyline::LaunchPad(*this,Pad,Pad+FVector(0,Side*500.,0),115.f,FLinearColor(.10f,.92f,1.f));
         if(GetNetMode()!=NM_DedicatedServer){
             auto* PadLight=NewObject<UPointLightComponent>(this);
             PadLight->SetMobility(EComponentMobility::Movable);

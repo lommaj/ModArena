@@ -1,11 +1,11 @@
 #include "ArenaMode.h"
+#include "Skyline.h"
 #include "ArenaLighting.h"
 #include "Components/DirectionalLightComponent.h"
 #include "Components/PointLightComponent.h"
 #include "Components/SkyLightComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
-#include "Math/RandomStream.h"
 
 namespace ArenaClassicHelpers
 {
@@ -23,7 +23,7 @@ static void AddLamp(AArenaState& S, const FVector& At, const FLinearColor& Col, 
     L->RegisterComponent();
 }
 
-static void AddSpaceSky(AArenaState& S, int32 Seed, const FLinearColor& PlanetCol, const FLinearColor& AccentA, const FLinearColor& AccentB)
+static void AddSpaceSky(AArenaState& S)
 {
     if (S.GetNetMode() == NM_DedicatedServer) return;
     auto* Sun = NewObject<UDirectionalLightComponent>(&S);
@@ -40,28 +40,6 @@ static void AddSpaceSky(AArenaState& S, int32 Seed, const FLinearColor& PlanetCo
     Sky->SetIntensity(0.95f);
     Sky->SetRealTimeCapture(false);
     Sky->RegisterComponent();
-
-    if (S.Sphere)
-    {
-        auto* Planet = S.Panel({5400, 6100, 1900}, {2600, 2600, 2600}, PlanetCol, 1.8f, false);
-        Planet->SetStaticMesh(S.Sphere);
-        Planet->SetWorldScale3D(FVector(26., 26., 26.));
-        auto* Moon = S.Panel({-5100, 5300, 2900}, {760, 760, 760}, AccentB, 2.2f, false);
-        Moon->SetStaticMesh(S.Sphere);
-        Moon->SetWorldScale3D(FVector(7.6, 7.6, 7.6));
-    }
-
-    FRandomStream Rand(Seed);
-    for (int32 I = 0; I < 280; ++I)
-    {
-        const float Az = Rand.FRandRange(0.f, UE_TWO_PI);
-        const float El = Rand.FRandRange(-0.4f, 1.35f);
-        const double Dist = Rand.FRandRange(7600.f, 13000.f);
-        const FVector Pos(FMath::Cos(El) * FMath::Cos(Az) * Dist, FMath::Cos(El) * FMath::Sin(Az) * Dist, FMath::Sin(El) * Dist + 500.0);
-        const float Sz = Rand.FRandRange(22.f, 64.f);
-        const FLinearColor Col = (I % 5 == 0) ? AccentA : (I % 7 == 0) ? AccentB : FLinearColor(.90f, .94f, 1.f);
-        S.BatchStatic(Pos, {Sz, Sz, Sz}, Col, Rand.FRandRange(5.f, 12.f));
-    }
 }
 
 static void AddDeck(AArenaState& S, const FVector& Center, const FVector& Size, const FLinearColor& DeckCol, const FLinearColor& TrimCol, const FLinearColor& Accent, int32 SurfKind = 0)
@@ -81,19 +59,8 @@ static void AddDeck(AArenaState& S, const FVector& Center, const FVector& Size, 
 static void AddPad(AArenaState& S, const FVector& Pos, const FVector& Target, float FlightSec, const FLinearColor& Accent)
 {
     S.Pads.Add(Pos);
-    const double G = 980.0 * 2.05; // Foundry default gravity
-    FVector Launch = (Target + FVector(0, 0, 110.) - (Pos + FVector(0, 0, 88.))) / FMath::Max(0.45f, FlightSec);
-    Launch.Z += 0.5 * G * FlightSec;
-    S.PadLaunches.Add({Pos, Launch, 132.f});
-
-    const FLinearColor BaseIron(.025f, .032f, .042f);
-    S.BatchStatic(Pos + FVector(0, 0, 2.), {200, 200, 4}, BaseIron);
-    for (double D : {-1., 1.})
-    {
-        S.BatchStatic(Pos + FVector(D * 96., 0, 4.5), {6, 196, 3}, Accent, 5.f);
-        S.BatchStatic(Pos + FVector(0, D * 96., 4.5), {196, 6, 3}, Accent, 5.f);
-        S.BatchStatic(Pos + FVector(D * 34., 0, 5.5), {64, 12, 3}, Accent, 6.5f, FRotator(0, -D * 22., 0));
-    }
+    S.PadLaunches.Add({Pos,Target,FlightSec,100.f});
+    Skyline::LaunchPad(S,Pos,Target,100.f,Accent);
     AddLamp(S, Pos + FVector(0, 0, 50.), Accent, 26.f, 340.f);
 }
 
@@ -119,7 +86,7 @@ static void AddRamp(AArenaState& S, const FVector& Start, const FVector& End, fl
     const FVector Delta = End - Start;
     const double Length = Delta.Size();
     if (Length < 10.) return;
-    const FVector Mid = (Start + End) * 0.5 - FVector(0, 0, 12.);
+    const FVector Mid = (Start + End) * 0.5 - Delta.Rotation().RotateVector(FVector(0, 0, 12.));
     auto* Slab = S.Surface(Mid, {Length, Width, 24.}, Col, SurfKind, true);
     if (Slab) Slab->SetWorldRotation(Delta.Rotation());
 }
@@ -140,7 +107,7 @@ void AArenaState::BuildLongestYard()
     const FLinearColor Deck(.085f, .095f, .112f), Trim(.032f, .040f, .052f);
     const FLinearColor Amber(1.f, .62f, .12f), Cyan(.10f, .88f, 1.f), Violet(.74f, .24f, 1.f);
 
-    AddSpaceSky(*this, 17171, FLinearColor(.42f, .18f, .14f), Amber, Cyan);
+    AddSpaceSky(*this);
 
     // Lower main arena deck (Z = 0)
     AddDeck(*this, {0, -180, 0}, {1320, 1640, 0}, Deck, Trim, Amber, 0);
@@ -155,11 +122,11 @@ void AArenaState::BuildLongestYard()
     // Mid Railgun terrace (Y = +1280, Z = 240)
     AddDeck(*this, {0, 1280, 240}, {960, 760, 0}, Deck, Trim, Cyan, 0);
     AddLamp(*this, {0, 1280, 500}, Cyan, 40.f, 1100.f);
-    // Upper Rail overlook balcony (Y = +1960, Z = 440)
-    AddDeck(*this, {0, 1960, 440}, {680, 460, 0}, Deck, Trim, Cyan, 0);
-    Surface({0, 2170, 520}, {520, 28, 160}, Trim, 1, true);
-    AddRamp(*this, {-260, 1640, 240}, {-260, 1740, 440}, 180, Deck, 0);
-    AddRamp(*this, {260, 1640, 240}, {260, 1740, 440}, 180, Deck, 0);
+    // Upper Rail overlook balcony (Y = +2140, Z = 440)
+    AddDeck(*this, {0, 2140, 440}, {680, 460, 0}, Deck, Trim, Cyan, 0);
+    Surface({0, 2350, 520}, {520, 28, 160}, Trim, 1, true);
+    AddRamp(*this, {-260, 1640, 240}, {-260, 1910, 440}, 180, Deck, 0);
+    AddRamp(*this, {260, 1640, 240}, {260, 1910, 440}, 180, Deck, 0);
 
     // High floating Quad / BFG bounce-pad island (Y = -1420, Z = 520)
     AddDeck(*this, {0, -1420, 520}, {660, 580, 0}, Deck, Trim, Violet, 0);
@@ -173,12 +140,12 @@ void AArenaState::BuildLongestYard()
         // Walkable sky-bridge from main deck up to flank
         AddRamp(*this, {SX * 660., -140., 0.}, {SX * 900., -140., 180.}, 240, Deck, 0);
         // Main-deck launch pads -> Mid Rail terrace
-        AddPad(*this, {SX * 460., 520., 0.}, {SX * 280., 1160., 240.}, 0.95f, Cyan);
+        AddPad(*this, {SX * 460., 512., 0.}, {SX * 280., 1160., 240.}, 0.95f, Cyan);
         // Flank launch pads -> High Quad/BFG island
         AddPad(*this, {SX * 1120., -460., 180.}, {SX * 160., -1360., 520.}, 1.15f, Violet);
     }
     // Central south launch pad -> High Quad/BFG island & Mid Rail return pad
-    AddPad(*this, {0, -860, 0}, {0, -1340, 520}, 1.05f, Violet);
+    AddPad(*this, {0, -775, 0}, {0, -1340, 520}, 1.16f, Violet);
     AddPad(*this, {0, 1020, 240}, {0, 100, 0}, 0.95f, Amber);
 
     HealthItemPos = FVector(0, -180, 0);
@@ -231,16 +198,16 @@ void AArenaState::BuildCampingGrounds()
     AddLamp(*this, {560, 0, 360}, Cyan, 34.f, 520.f);
 
     // Upper Red Armor balcony on South wall (Y = -1020, Z = 460) & North Mega overlook (Y = +1020, Z = 460)
-    AddDeck(*this, {0, -1020, 460}, {1760, 480, 0}, Steel, Dark, Crimson, 1);
-    AddDeck(*this, {0, 1020, 460}, {1760, 480, 0}, Steel, Dark, Torch, 1);
+    AddDeck(*this, {0, -1020, 460}, {2040, 480, 0}, Steel, Dark, Crimson, 1);
+    AddDeck(*this, {0, 1020, 460}, {2040, 480, 0}, Steel, Dark, Torch, 1);
     AddLamp(*this, {0, -1020, 620}, Crimson, 42.f, 900.f);
     AddLamp(*this, {0, 1020, 620}, Torch, 42.f, 900.f);
 
     // Walkable ramps: Ground -> Mid (North/South ends), Mid -> Upper (West/East stairs)
-    AddRamp(*this, {-620, -680, 0}, {-840, -680, 240}, 220, Stone, 0);
-    AddRamp(*this, {620, 680, 0}, {840, 680, 240}, 220, Stone, 0);
-    AddRamp(*this, {-1120, -480, 240}, {-1120, -780, 460}, 220, Steel, 1);
-    AddRamp(*this, {1120, 480, 240}, {1120, 780, 460}, 220, Steel, 1);
+    AddRamp(*this, {-420, -748, 0}, {-760, -748, 240}, 220, Stone, 0);
+    AddRamp(*this, {420, 748, 0}, {760, 748, 240}, 220, Stone, 0);
+    AddRamp(*this, {-900, -480, 240}, {-900, -780, 460}, 220, Steel, 1);
+    AddRamp(*this, {900, 480, 240}, {900, 780, 460}, 220, Steel, 1);
 
     // Structural atrium pillars for duel audio-play & sightline breaks
     for (double SX : {-1., 1.}) for (double SY : {-1., 1.})
@@ -254,8 +221,8 @@ void AArenaState::BuildCampingGrounds()
     AddTeleporter(*this, {1240, -1040, 0}, {-620, 1020, 460}, 0.f, Torch);
 
     // Jump pads in lower atrium flanking the bridge
-    AddPad(*this, {0, -560, 0}, {0, -960, 460}, 0.90f, Crimson);
-    AddPad(*this, {0, 560, 0}, {0, 960, 460}, 0.90f, Torch);
+    AddPad(*this, {0, -430, 0}, {0, -935, 460}, 1.06f, Crimson);
+    AddPad(*this, {0, 430, 0}, {0, 935, 460}, 1.06f, Torch);
 
     AddLamp(*this, {0, 0, 680}, FLinearColor(1.f, .90f, .78f), 70.f, 2200.f);
     AddLamp(*this, {-1120, 0, 520}, Torch, 38.f, 1200.f);
@@ -280,7 +247,7 @@ void AArenaState::BuildSpaceCTF()
     const FLinearColor Deck(.072f, .088f, .112f), Trim(.028f, .036f, .048f);
     const FLinearColor RedCol(1.f, .18f, .10f), BlueCol(.10f, .54f, 1.f), Gold(1.f, .78f, .18f);
 
-    AddSpaceSky(*this, 34343, FLinearColor(.10f, .22f, .54f), BlueCol, RedCol);
+    AddSpaceSky(*this);
 
     // Symmetrical Red (-X) and Blue (+X) space fortresses
     for (int32 Team = 0; Team < 2; ++Team)
@@ -295,10 +262,10 @@ void AArenaState::BuildSpaceCTF()
         BatchStatic({Dir * 2870., 0., 480.}, {8, 560, 14}, Accent, 6.f);
         // Dual ramps up to Flag Sanctuary
         for (double SY : {-1., 1.})
-            AddRamp(*this, {Dir * 2240., SY * 220., 80.}, {Dir * 2380., SY * 220., 280.}, 180, Deck, 0);
+            AddRamp(*this, {Dir * 2040., SY * 220., 80.}, {Dir * 2340., SY * 220., 280.}, 180, Deck, 0);
         // Forward defensive cover walls
         for (double SY : {-1., 1.})
-            Surface({Dir * 1540., SY * 380., 160.}, {32, 340, 160}, Trim, 1, true);
+            Surface({Dir * 1540., SY * 333., 160.}, {32, 268, 160}, Trim, 1, true);
         // Twin void-crossing jump pads -> Central Quad Island & Flank Bridges
         AddPad(*this, {Dir * 1520., 0., 80.}, {Dir * 220., 0., 360.}, 1.15f, Gold);
         for (double SY : {-1., 1.})
@@ -370,7 +337,7 @@ void AArenaState::BuildDeck16()
     AddDeck(*this, {0, 0, 0}, {1240, 220, 0}, Rust, Dark, Amber, 1);
 
     // Mid-tier Flak / Shock catwalks (Z = 260)
-    AddDeck(*this, {-1240, 0, 260}, {840, 2400, 0}, Iron, Dark, Amber, 1);
+    AddDeck(*this, {-1240, 80, 260}, {840, 2560, 0}, Iron, Dark, Amber, 1);
     AddDeck(*this, {1240, 0, 260}, {840, 2400, 0}, Iron, Dark, Cyan, 1);
     AddDeck(*this, {0, 1120, 260}, {1680, 620, 0}, Iron, Dark, Amber, 1);
 
@@ -380,11 +347,11 @@ void AArenaState::BuildDeck16()
     AddLamp(*this, {0, -1240, 620}, Amber, 36.f, 700.f);
 
     // Walkable ramps & lifts
-    AddRamp(*this, {-780, 680, 0}, {-960, 680, 260}, 220, Iron, 1);
-    AddRamp(*this, {780, -680, 0}, {960, -680, 260}, 220, Iron, 1);
-    AddRamp(*this, {-1240, 420, 260}, {-1240, 820, 520}, 220, Rust, 1);
-    AddPad(*this, {960, 820, 0}, {960, 1120, 260}, 0.78f, Cyan);
-    AddPad(*this, {-780, -1060, 0}, {-280, -1240, 440}, 0.95f, Amber);
+    AddRamp(*this, {-460, 693, 0}, {-820, 693, 260}, 200, Iron, 1);
+    AddRamp(*this, {460, -693, 0}, {820, -693, 260}, 200, Iron, 1);
+    AddRamp(*this, {-1240, 1240, 260}, {-1240, 900, 520}, 220, Rust, 1);
+    AddPad(*this, {705, 450, 0}, {520, 1040, 260}, 0.92f, Cyan);
+    AddPad(*this, {-692, -1060, 0}, {-245, -1240, 440}, 1.08f, Amber);
 
     // Acid-pit escape teleporter + flank teleporter
     AddTeleporter(*this, {0, 440, -140}, {1240, 0, 260}, 180.f, AcidGreen);
@@ -410,7 +377,7 @@ void AArenaState::BuildFacingWorlds()
     const FLinearColor Rock(.125f, .120f, .135f), Tower(.068f, .076f, .095f), Trim(.024f, .030f, .042f);
     const FLinearColor RedCol(1.f, .16f, .10f), BlueCol(.10f, .52f, 1.f), Cyan(.14f, .88f, 1.f);
 
-    AddSpaceSky(*this, 99199, FLinearColor(.14f, .34f, .72f), Cyan, BlueCol);
+    AddSpaceSky(*this);
 
     // Central arched asteroid land-bridge spanning Red (-2400) <-> Blue (+2400)
     AddDeck(*this, {0, 0, 60}, {1100, 440, 0}, Rock, Trim, Cyan, 0);
@@ -460,16 +427,16 @@ void AArenaState::BuildFacingWorlds()
 void AArenaState::BuildMorpheus()
 {
     using namespace ArenaClassicHelpers;
-    Spawn = FVector(-1460, -340, 212);
+    Spawn = FVector(-1460, -214, 212);
     for (const FVector& Start : {
-        FVector(1460, 340, 212), FVector(0, 0, 412),
-        FVector(-1460, 340, 212), FVector(1460, -340, 212)
+        FVector(1460, 214, 212), FVector(0, 0, 412),
+        FVector(-1460, 214, 212), FVector(1460, -214, 212)
     }) AddOpponent(Start);
 
     const FLinearColor Roof(.082f, .090f, .106f), Glass(.045f, .062f, .092f), Trim(.022f, .028f, .038f);
     const FLinearColor Cyan(.12f, .86f, 1.f), Gold(1.f, .72f, .16f), Violet(.68f, .24f, 1.f);
 
-    AddSpaceSky(*this, 64264, FLinearColor(.16f, .18f, .32f), Cyan, Gold);
+    AddSpaceSky(*this);
 
     // Three towering skyscraper rooftops (West Z=120, Center Z=320, East Z=120)
     const double TowerX[3] = {-1460., 0., 1460.};
@@ -490,13 +457,13 @@ void AArenaState::BuildMorpheus()
     }
 
     // Targeted rooftop-to-rooftop jump pads arcing cleanly across the skyscraper gaps
-    AddPad(*this, {-1080, 0, 120}, {-280, 0, 320}, 1.05f, Cyan);
-    AddPad(*this, {1080, 0, 120}, {280, 0, 320}, 1.05f, Violet);
+    AddPad(*this, {-1130, 0, 120}, {-280, 0, 320}, 1.05f, Cyan);
+    AddPad(*this, {1130, 0, 120}, {280, 0, 320}, 1.05f, Violet);
     AddPad(*this, {-340, 360, 320}, {-1240, 280, 120}, 0.95f, Gold);
     AddPad(*this, {340, -360, 320}, {1240, -280, 120}, 0.95f, Gold);
     // Outer high-speed cross-rooftop flank pads
-    AddPad(*this, {-1460, -520, 120}, {0, -520, 320}, 1.15f, Cyan);
-    AddPad(*this, {1460, 520, 120}, {0, 520, 320}, 1.15f, Violet);
+    AddPad(*this, {-1190, -512, 120}, {-278, -510, 320}, 1.15f, Cyan);
+    AddPad(*this, {1190, 512, 120}, {278, 510, 320}, 1.15f, Violet);
 
     HealthItemPos = FVector(0, 0, 320);
     HazardZones.Add({FBox(FVector(-9500, -9500, -2500), FVector(9500, 9500, -340)), TEXT("Void"), 999, 0.2f, true, true});

@@ -1,4 +1,5 @@
 #include "ArenaMode.h"
+#include "Skyline.h"
 #include "ArenaLighting.h"
 #include "Components/ExponentialHeightFogComponent.h"
 #include "Components/PointLightComponent.h"
@@ -235,14 +236,7 @@ void AArenaState::BuildPumpHouse()
     for(double S : {-1.,1.}){
         const double Y=S*840;
         Pads.Add({0,Y,0});
-        Surface({0,Y,1},{216,205,2},Damp,1,false);
-        Panel({0,Y,2.5},{189,181,1.5},Coal,0,false);
-        for(double D : {-1.,1.}){
-            Panel({D*97,Y,3},{5,188,2},Safety,1.8f,false);
-            Panel({0,Y+D*94,3},{198,5,2},FLinearColor(.08f,.92f,1.f),3.2f,false);
-            for(int j=-1;j<=1;j++)
-                Panel({D*37,Y+j*50,4},{81,13,2},Lamp,4.2f,false)->SetWorldRotation(FRotator(0,-D*S*24.,0));
-        }
+        Skyline::LaunchPad(*this,Pads.Last(),{0,Y*2,0},115.f,FLinearColor(.08f,.92f,1.f));
         // Subtle upward glow aura marking the pneumatic jump pad
         Light({0,Y,42},FLinearColor(.12f,.90f,1.f),2400.f,320.f);
         // Wash the upper concourse, avoiding direct glare on players in the pit.

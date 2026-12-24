@@ -1,14 +1,14 @@
 #include "ArenaMode.h"
+#include "Skyline.h"
 #include "ArenaLighting.h"
 #include "Components/DirectionalLightComponent.h"
 #include "Components/PointLightComponent.h"
 #include "Components/SkyLightComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
-#include "Math/RandomStream.h"
 
 // Orbital — Q3DM17 "The Longest Yard"-inspired space-void jump-pad arena.
-// Multi-tier floating steel decks over a deep starfield & ringed planet void,
+// Multi-tier floating steel decks over a deep starfield and accretion disk,
 // sweeping sky-bridges, high-altitude grapple anchor beacons, and a central Quad Spire.
 void AArenaState::BuildOrbital()
 {
@@ -31,7 +31,7 @@ void AArenaState::BuildOrbital()
     const FLinearColor GoldNeon(1.00f, .74f, .16f);
     const FLinearColor VoidBlack(.003f, .005f, .012f);
 
-    // 1. Deep Cosmic Void Skybox Enclosure + Starfield + Distant Ringed Planet (NoCollision)
+    // 1. Key and sky light. Skyline supplies the backdrop and rim lighting.
     if (GetNetMode() != NM_DedicatedServer)
     {
         auto* Sun = NewObject<UDirectionalLightComponent>(this);
@@ -48,40 +48,6 @@ void AArenaState::BuildOrbital()
         Sky->SetIntensity(0.95f);
         Sky->SetRealTimeCapture(false);
         Sky->RegisterComponent();
-
-        // Distant glowing ringed gas giant & warm cosmic companion moon in the seamless open void
-        if (Sphere)
-        {
-            auto* Planet = Panel({5200, 6200, 2200}, {2400, 2400, 2400}, FLinearColor(.12f, .24f, .58f), 1.8f, false);
-            Planet->SetStaticMesh(Sphere);
-            Planet->SetWorldScale3D(FVector(24., 24., 24.));
-            auto* Moon = Panel({-4800, 5600, 3100}, {720, 720, 720}, FLinearColor(.62f, .28f, .88f), 2.4f, false);
-            Moon->SetStaticMesh(Sphere);
-            Moon->SetWorldScale3D(FVector(7.2, 7.2, 7.2));
-        }
-        if (UStaticMesh* Cyl = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cylinder.Cylinder")))
-        {
-            auto* Ring = Panel({5200, 6200, 2200}, {4800, 4800, 40}, FLinearColor(.42f, .22f, .85f), 3.2f, false);
-            Ring->SetStaticMesh(Cyl);
-            Ring->SetWorldRotation(FRotator(18.f, -24.f, 22.f));
-            Ring->SetWorldScale3D(FVector(48., 48., 0.16));
-        }
-
-        // Procedural starfield (320 glowing stars across the seamless infinite space void)
-        FRandomStream StarRand(31717);
-        for (int32 I = 0; I < 320; ++I)
-        {
-            const float Az = StarRand.FRandRange(0.f, UE_TWO_PI);
-            const float El = StarRand.FRandRange(-0.45f, 1.35f);
-            const double Dist = StarRand.FRandRange(7200.f, 12500.f);
-            const FVector StarPos(
-                FMath::Cos(El) * FMath::Cos(Az) * Dist,
-                FMath::Cos(El) * FMath::Sin(Az) * Dist,
-                FMath::Sin(El) * Dist + 600.0);
-            const float Sz = StarRand.FRandRange(24.f, 68.f);
-            const FLinearColor StarCol = (I % 5 == 0) ? CyanNeon : (I % 7 == 0) ? VioletNeon : (I % 9 == 0) ? GoldNeon : FLinearColor(.88f, .93f, 1.f);
-            BatchStatic(StarPos, {Sz, Sz, Sz}, StarCol, StarRand.FRandRange(5.f, 14.f));
-        }
     }
 
     auto AddDeckLight = [&](const FVector& At, const FLinearColor& Col, float Candela, float Radius)
@@ -118,16 +84,9 @@ void AArenaState::BuildOrbital()
     auto AddJumpPad = [&](const FVector& PadPos, const FLinearColor& Accent)
     {
         Pads.Add(PadPos);
-        BatchStatic(PadPos + FVector(0, 0, 2.), {210, 210, 4}, TrussIron);
-        for (double D : {-1., 1.})
-        {
-            BatchStatic(PadPos + FVector(D * 102., 0, 4.5), {6, 206, 3}, Accent, 5.f);
-            BatchStatic(PadPos + FVector(0, D * 102., 4.5), {206, 6, 3}, Accent, 5.f);
-            for (int j = -1; j <= 1; ++j)
-            {
-                BatchStatic(PadPos + FVector(D * 38., j * 50., 5.), {82, 12, 3}, Accent, 6.5f, FRotator(0, -D * 24., 0));
-            }
-        }
+        const FVector Landing=PadPos.Z>100.?FVector(0,0,520):FVector(0,FMath::Sign(PadPos.Y)*1510.,200);
+        PadLaunches.Add({PadPos,Landing,1.16f,100.f});
+        Skyline::LaunchPad(*this,PadPos,Landing,100.f,Accent);
         AddDeckLight(PadPos + FVector(0, 0, 48), Accent, 28.f, 360.f);
     };
 

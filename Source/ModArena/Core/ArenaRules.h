@@ -266,8 +266,24 @@ struct FArenaControlPoint
 struct FArenaPadLaunch
 {
     FVector Position=FVector::ZeroVector;
-    FVector Launch=FVector(0,0,1270);
-    float Radius=130.f;
+    FVector Target=FVector::ZeroVector;
+    float FlightSeconds=1.f;
+    float Radius=100.f;
+
+    // Preserve the authored arc across gravity mutators. Target and Position are floor points.
+    float Duration(float GravityZ) const
+    {
+        return FlightSeconds*FMath::Sqrt((980.f*2.05f)/FMath::Max(1.f,-GravityZ));
+    }
+    FVector Velocity(FVector Feet,float GravityZ) const
+    {
+        const double Time=Duration(GravityZ);
+        return (Target-Feet)/Time-FVector(0,0,.5*GravityZ*Time);
+    }
+    bool Touches(FVector Feet) const
+    {
+        return FMath::Abs(Feet.Z-Position.Z)<24. && FVector::Dist2D(Feet,Position)<=Radius;
+    }
 };
 
 struct FArenaTeleporter

@@ -973,21 +973,18 @@ void AArenaMode::Tick(float Dt)
         P->PadDelay-=Dt;
         if(!Match->PadLaunches.IsEmpty()){
             for(const auto& PL:Match->PadLaunches){
-                if(P->PadDelay<=0 && FMath::Abs(Loc.Z-PL.Position.Z-88.)<110. && FVector::Dist2D(Loc,PL.Position)<PL.Radius){
-                    P->LaunchCharacter(PL.Launch,true,true);
+                auto* Move=P->GetCharacterMovement();
+                if(P->PadDelay<=0 && PL.Touches(Move->GetActorFeetLocation())){
+                    P->LaunchCharacter(PL.Velocity(Move->GetActorFeetLocation(),Move->GetGravityZ()),true,true);
                     P->Feedback(6);
                     Record(TEXT("movement.pad"),P);
-                    P->PadDelay=.65f;
+                    P->PadDelay=PL.Duration(Move->GetGravityZ())+.2f;
                     break;
                 }
             }
         }else for(FVector Pad:Pads){
             if(P->PadDelay<=0 && Loc.Z<Pad.Z+120 && FVector::Dist2D(Loc,Pad)<115){
                 FVector Launch(P->GetVelocity().X*.4f,FMath::Sign(Pad.Y)*480,1270);
-                if(Match->Layout==TEXT("Orbital") && (FMath::Abs(Pad.Y)>1000. || FMath::Abs(Pad.X)>700.)){
-                    // Outer Orbital pads arc inward and skyward directly onto the elevated Quad Spire!
-                    Launch=(-Pad).GetSafeNormal2D()*640.+FVector(0,0,1280);
-                }
                 P->LaunchCharacter(Launch,true,true);
                 P->Feedback(6);
                 Record(TEXT("movement.pad"),P);

@@ -1,4 +1,5 @@
 #include "Mods/ArenaCustomMap.h"
+#include "../Skyline.h"
 #include "Core/ArenaGameState.h"
 #include "Core/ArenaLog.h"
 #include "Components/PointLightComponent.h"
@@ -172,8 +173,7 @@ int32 FArenaCustomMap::BuildIntoState(AArenaState& State) const
     for (const FVector& PadPos : JumpPads)
     {
         State.Pads.Add(PadPos);
-        // Visual glowing launch pad rim
-        State.Panel(PadPos + FVector(0.f, 0.f, -8.f), FVector(150.f, 150.f, 12.f), FLinearColor(0.12f, 0.92f, 0.78f, 1.f), 8.f, false);
+        Skyline::LaunchPad(State,PadPos,PadPos+FVector(0,FMath::Sign(PadPos.Y)*480.,0),115.f,FLinearColor(.12f,.92f,.78f));
     }
 
     State.Opponents.Reset();

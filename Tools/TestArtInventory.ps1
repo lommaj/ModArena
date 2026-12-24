@@ -35,6 +35,7 @@ $versions=[ordered]@{
     Armory='Armory.csv'
     Gore='Gore.csv'
     VFX='VFX.csv'
+    Skyline='Skyline.csv'
     Current='Release131.csv'
 }
 $historical=@(foreach($version in $versions.Keys){if($PSBoundParameters[$version]){$version}})
@@ -61,6 +62,7 @@ $families=[ordered]@{
     Collectors='^Pickups/Aegis/'
     Salt='^Pickups/Salt/'
     Fixed='^Pickups/Fixed/'
+    Skyline='^Foundry/Skyline/'
     Foundry='^Foundry/'
 }
 $expected=[Collections.Generic.Dictionary[string,object]]::new([StringComparer]::Ordinal)

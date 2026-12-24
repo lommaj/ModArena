@@ -69,15 +69,18 @@ void AArenaMode::DriveGuide(ACharacter* Guide,FVector Goal,float Dt,FBot& S)
 {
     FVector P=Guide->GetActorLocation();
     S.Pad-=Dt;
-    for(FVector Pad:Pads){
+    if(Match && !Match->PadLaunches.IsEmpty()){
+        auto* Move=Guide->GetCharacterMovement();
+        for(const auto& PL:Match->PadLaunches){
+            if(S.Pad<=0 && PL.Touches(Move->GetActorFeetLocation())){
+                Guide->LaunchCharacter(PL.Velocity(Move->GetActorFeetLocation(),Move->GetGravityZ()),true,true);
+                S.Pad=PL.Duration(Move->GetGravityZ())+.2f;
+                break;
+            }
+        }
+    }else for(FVector Pad:Pads){
         if(S.Pad<=0 && P.Z<Pad.Z+120 && FVector::Dist2D(Pad,P)<105){
             Guide->LaunchCharacter({0,FMath::Sign(Pad.Y)*480,1270},true,true);
-            S.Pad=1.4f;
-        }
-    }
-    if(Match) for(const auto& PL:Match->PadLaunches){
-        if(S.Pad<=0 && FMath::Abs(P.Z-PL.Position.Z)<120 && FVector::Dist2D(PL.Position,P)<PL.Radius){
-            Guide->LaunchCharacter(PL.Launch,true,true);
             S.Pad=1.4f;
         }
     }

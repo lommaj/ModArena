@@ -1,0 +1,538 @@
+"""ModArena 1.5.5. Import the live geometry exchange in centimetres.
+Only the new non-blocking architecture is exported to Unreal."""
+import bpy, bmesh, csv, json, os, random
+from math import *
+from mathutils import Vector as V, Quaternion as Q, Matrix
+from pathlib import Path
+bpy.ops.wm.read_factory_settings(use_empty=True)
+out=Path(os.environ['MA_ATELIER'])
+(out/'FBX').mkdir(exist_ok=True)
+palette={}
+def color(name,rgb,metal=.12,rough=.52,emit=0):
+    palette[name]=[*rgb,metal,rough,emit]
+    mat=bpy.data.materials.new(name)
+    mat.diffuse_color=(*rgb,1)
+    mat.use_nodes=True
+    p=mat.node_tree.nodes.get('Principled BSDF').inputs
+    for k,v in [('Base Color',(*rgb,1)),('Roughness',rough),('Metallic',metal),('Emission Color',(*rgb,1)),('Emission Strength',emit)]:
+        p[k].default_value=v
+color('Basalt',(.047,.06,.089),.54,.38)
+color('Titanium',(.26,.324,.40),.66,.32)
+color('Bone',(.75,.735,.62),.26,.33)
+color('Brass',(.68,.325,.094),.69,.34)
+color('Oxide',(.36,.096,.045),.26,.49)
+color('Stone',(.32,.27,.223),.06,.8)
+color('Lime',(.78,.57,.34),.04,.83)
+color('Slate',(.075,.154,.18),.14,.61)
+color('Glass',(.038,.099,.16),.37,.19,.25)
+color('Pine',(.042,.124,.056),0,.84)
+for k,c,e in [('Signal',(.055,.83,1),5),('BlueArc',(.05,.52,1),3),('Rose', (1,.073,.036),3),('Sunset',(1,.385,.075),3),('Halo',(1,.87,.6),4),('Ice',(.43,.8,1),3),('Orchid',(.48,.18,1),3),('Windows',(.98,.62,.32),1.35),('Vault',(.26,.62,.91),1.65)]:
+    color(k,c,.04,.29,e)
+manifest={'palette':palette,'meshes':{}}
+def scene(name):
+    s=bpy.data.scenes.new(name)
+    bpy.context.window.scene=s
+    s.unit_settings.system='METRIC'
+    s.unit_settings.scale_length=.01
+    s.render.resolution_x,s.render.resolution_y=1280,720
+    s.world=bpy.data.worlds.new(name)
+    s.world.color=(.21,.28,.37)
+    return s
+def link(name,data):
+    o=bpy.data.objects.new(name,data)
+    bpy.context.scene.collection.objects.link(o)
+    return o
+def mirror(p):return V((p[0],-p[1],p[2]))
+def mesh(name,bev=0,fbx=True,sky=False):
+    m=bpy.data.meshes.new(name)
+    m.from_pydata(verts,[],faces)
+    keys=list(dict.fromkeys(cols))
+    for k in keys:m.materials.append(bpy.data.materials[k])
+    m.polygons.foreach_set('material_index',[keys.index(k) for k in cols])
+    o=link(name,m)
+    if not sky:
+        bm=bmesh.new()
+        bm.from_mesh(m)
+        bmesh.ops.recalc_face_normals(bm,faces=list(bm.faces))
+        if bev:
+            edges=[e for e in bm.edges if e.is_manifold and e.calc_face_angle()>.68 and e.calc_length()>bev*2]
+            bmesh.ops.bevel(bm,geom=edges,offset=bev,segments=3 if name.endswith('Launch') else 2,clamp_overlap=False,profile=.5,affect='EDGES')
+        if name=='SM_SC_DustII':
+            # Tiny bevel slivers at the tips of the dome finials upset tangent generation.
+            bmesh.ops.remove_doubles(bm,verts=list(bm.verts),dist=.125)
+            bmesh.ops.triangulate(bm,faces=list(bm.faces))
+            bmesh.ops.dissolve_degenerate(bm,edges=list(bm.edges),dist=.035)
+            bmesh.ops.recalc_face_normals(bm,faces=list(bm.faces))
+        bm.to_mesh(m)
+        bm.free()
+        m.update()
+    if fbx:
+        uv=m.uv_layers.new()
+        values=[]
+        for f in m.polygons:
+            axis=max(range(3),key=lambda i:abs(f.normal[i]))
+            for idx in f.vertices:
+                v=m.vertices[idx].co
+                if sky:
+                    u=.5+atan2(-v.y,v.x)/tau
+                    if abs(v.x)+abs(v.y)<.01:u=.5+atan2(-f.center.y,f.center.x)/tau
+                    if f.center.x<0 and abs(v.y)<.01:u=1 if f.center.y<0 else 0
+                    values.extend([u,.5+asin(max(-1,min(1,v.normalized().z)))/pi])
+                else:values.extend([v[(axis+1)%3]/170,v[(axis+2)%3]/170])
+        uv.data.foreach_set('uv',values)
+        bpy.ops.object.select_all(action='DESELECT')
+        o.select_set(True)
+        bpy.context.view_layer.objects.active=o
+        bpy.ops.export_scene.fbx(filepath=str(out/'FBX'/(name+'.fbx')),use_selection=True,apply_unit_scale=True,
+              mesh_smooth_type='FACE',axis_forward='-Y',axis_up='Z',add_leaf_bones=False,bake_anim=False,use_triangles=True)
+        manifest['meshes'][name]=[keys,len(m.loop_triangles)]
+    clear()
+    return o
+def clear():
+    global verts,faces,cols
+    verts,faces,cols=[],[],[]
+clear()
+def poly(points,fs,mat):
+    n=len(verts)
+    verts.extend(mirror(v) for v in points)
+    faces.extend(tuple(i+n for i in f) for f in fs)
+    cols.extend([mat]*len(fs))
+def prism(bottom,top,m):
+    n=len(bottom)
+    poly(bottom+top,[tuple(reversed(range(n))),tuple(range(n,2*n))]+[(i,(i+1)%n,(i+1)%n+n,i+n) for i in range(n)],m)
+def box(at,d,m='Basalt',yaw=0,q=None):
+    p=V(at)
+    a,b,c=[x*.5 for x in d]
+    rot=q if q is not None else Q((0,0,1),yaw)
+    prism(*[[p+rot@V((x,y,z)) for x,y in ((-a,-b),(a,-b),(a,b),(-a,b))] for z in (-c,c)],m)
+def beam(a,b,w,h,m):
+    v=V(b)-V(a)
+    box(V(a)+.5*v,(v.length,w,h),m,q=v.to_track_quat('X','Z'))
+def tube(a,b,r,m,n=18,r2=None):
+    v=V(b)-V(a)
+    rot=v.to_track_quat('Z','Y')
+    ring=[rot@V((cos(tau*i/n),sin(tau*i/n),0)) for i in range(n)]
+    prism([V(a)+r*u for u in ring],[V(b)+(r if r2 is None else r2)*u for u in ring],m)
+def arc(at,r,w,h,m,start=0,end=tau,n=64,axis='Z'):
+    # Hollow bent extrusion with a constant rectangular cross section.
+    def pt(a,t,d):
+        x,y=t*cos(a),t*sin(a)
+        return V(at)+V((x,y,d) if axis=='Z' else (x,d,y) if axis=='Y' else (d,x,y))
+    f=[]
+    closed=abs(end-start-tau)<1e-4
+    pts=[pt(start+(end-start)*i/n,r+s*w*.5,h*d*.5) for i in range(n+int(not closed)) for s,d in [(-1,-1),(1,-1),(1,1),(-1,1)]]
+    for i in range(n):
+        a,b=i*4,((i+1)*4)%len(pts)
+        for j in range(4):
+            k=(j+1)%4
+            f.append((a+j,a+k,b+k,b+j))
+    if not closed:f.extend([(3,2,1,0),tuple(range(n*4,n*4+4))])
+    poly(pts,f,m)
+def polar(t,r,z):return (r*cos(t),r*sin(t),z)
+s=scene('00 • Launch assembly')
+tube((0,0,-5),(0,0,1.7),100,'Basalt',96,97)
+tube((0,0,1),(0,0,2.8),63,'Titanium',96)
+tube((0,0,2.7),(0,0,3.4),58,'Basalt',96)
+for r,w,z,m in [(98,2,1.4,'Titanium'),(88,2,2.3,'Brass'),(66,5,2.3,'Signal'),(58,1.6,3.4,'Signal'),(54,1,3.44,'Titanium')]:
+    arc((0,0,z),r,w,1.4,m,n=96)
+for i in range(12):
+    t=i*tau/12
+    arc((0,0,2.8),82,25,3.6,'Titanium',t-.234,t+.234,12)
+    arc((0,0,4.8),90,4,1.1,'Signal',t-.179,t+.179,10)
+    arc((0,0,4.71),78,9,1,'Basalt',t-.166,t+.166,10)
+    for j in range(-3,4):
+        a=t+.044*j
+        box(polar(a,78,5.35),(7,1.65,.86),'Brass' if j==0 else 'Titanium',a+.24)
+    for a in (t-.204,t+.204):
+        tube(polar(a,84,4.3),polar(a,84,5.5),2.42,'Basalt',6)
+        tube(polar(a,84,5.4),polar(a,84,5.7),1.28,'Bone',6)
+for x,w in [(-18,27),(5,35),(29,26)]:
+    for sign in [-1,1]:
+        beam((x-16,w*sign,4.56),(x+4,0,4.56),11,2,'Signal')
+for sign in [-1,1]:
+    for x in range(-16,17,8):
+        box((x,sign*43,3.72),(4,7,1),'Bone')
+launch=mesh('SM_SC_Launch',.32)
+# Sky uses a continuous UV sphere, with a duplicated meridian in UV space.
+N=192
+for j in range(97):
+    a=pi*(j/96-.5)
+    for i in range(N):verts.append(mirror(polar(tau*i/N,80000*cos(a),80000*sin(a))))
+for j in range(96):
+    for i in range(N):
+        u=j*N+i
+        v=j*N+(i+1)%N
+        faces.append((u,v,v+N,u+N) if 0<j<95 else ((u,v+N,u+N) if j==0 else (u,v,v+N)))
+        cols.append('Glass')
+sky=mesh('SM_SC_Horizon',sky=True)
+sky.hide_set(True)
+sky.hide_render=True
+
+def platform(x,y,z,l,d,c):
+    for a,b,angle in [(l,d,0),(d,l,pi/2)]:
+        for sign in [-1,1]:
+            def place(u,v,h,size,m):
+                v*=sign
+                box((x+cos(angle)*u-sin(angle)*v,y+sin(angle)*u+cos(angle)*v,z+h),size,m,angle)
+            count=max(2,round(a/205))
+            w=a/count
+            for i in range(count):
+                t=(i+.5)*w-a*.5
+                place(t,b/2-10,-53,(w-5,34,70),'Titanium')
+                place(t,b/2+8,-46,(w-19,6,41),'Basalt')
+                place(t,b/2+12,-47,(w*.56,4,6),c)
+                place(t,b/2-30,.6,(w-6,47,1.6),'Basalt')
+                place(t,b/2-31,1.4,(w-13,39,1.2),'Titanium')
+                place(t,b/2-60,.51,(w-12,3,1.1),'Bone')
+                for j in range(-2,3):
+                    place(t+j*11,b/2-30,2,(6,19,1.35),c if j==0 else 'Basalt')
+            place(0,b/2-24,-91,(a-43,35,13),'Brass')
+    if name=='Morpheus':return
+    r=min(l,d)*.35
+    tube((x,y,z-155),(x,y,z-52),r*.84,'Basalt',32,r*1.28)
+    for j in range(12):
+        t=j*pi/6
+        arc((x,y,z-143),r*.88,23,48,'Titanium',t-.236,t+.236,6)
+    for k in range(3):arc((x,y,z-171-k*7),r*(.9-.22*k),13,9,c)
+
+def spire(x,y,z,w,h,c):
+    for i in range(3):
+        base=z+h*i*.22
+        a=w*(1-.18*i)
+        b=base+h*(1-.31*i)
+        box((x,y,(base+b)/2),(a,a,b-base),'Glass')
+        for s in (-1,1):
+            for t in (-1,1):
+                box((x+a*.47*s,y+a*.47*t,(base+b)/2),(a*.11,a*.11,b-base+50),'Titanium')
+        for j in range(1,6):
+            box((x,y,base+j*(b-base)/6),(a+4,a+4,12),c if j==5 else 'Vault')
+    tube((x,y,z+h),(x,y,z+h*1.32),w*.066,'Titanium',8,4)
+    tube((x,y,z+h*1.28),(x,y,z+h*1.33),7,c,8)
+def orbital():
+    for k,solid,x,y,z,w,d,h,*_ in rows:
+        if solid and h==36:
+            c=('Rose' if x<0 else 'BlueArc') if abs(x)>1300 else ('Sunset' if y>0 else 'Orchid')
+            platform(x,y,z+18,w,d,c)
+    if name=='Morpheus':
+        for x in [-1460,0,1460]:
+            for side in (-1,1):
+                for j in range(-2,3):
+                    box((x+side*446,230*j,-1000),(24,24,2030),'Titanium')
+                for j in range(-1,2):
+                    box((x+326*j,side*629,-1000),(25,19,2030),'Titanium')
+                for j in range(8):
+                    for k in range(-4,5):
+                        box((x+side*441,123*k,-1830+j*210),(8,90,117),rng.choice(['Glass','Glass','Vault','Windows']))
+        for i in range(42):
+            t=i*2.4
+            x,y,z=polar(t,rng.uniform(3100,9900),-4300)
+            spire(x,y,z,rng.uniform(295,880),rng.uniform(2450,5030),rng.choice(['Rose','Orchid','BlueArc']))
+    if name=='FacingWorlds':
+        for s,c in [(-1,'Rose'),(1,'BlueArc')]:
+            for t in [-1,1]:
+                for j in range(4):
+                    x,y=s*(2170+168*j),t*469
+                    tube((x,y,-30),(x,y,935+j*110),64,'Bone',8,34)
+                    tube((x,y,930+j*110),(x,y,1120+j*110),34,'Brass',8,3)
+                    box((x-s*49,y,462),(8,22,846),c)
+                for z in [320,655,910]:
+                    box((s*2430,t*470,z),(608,68,26),'Brass')
+            for r,m in [(381,'Brass'),(354,c),(310,'Bone')]:
+                arc((s*2710,0,1000),r,16,27,m,axis='X',n=96)
+            for i in range(16):
+                a=tau*i/16
+                tube((s*2200+530*cos(a),438*sin(a),-30),(s*2250+410*cos(a),300*sin(a),-rng.uniform(350,870)),198,'Stone' if i%3 else 'Slate',6,21)
+    if name in ('SpaceCTF','LongestYard'):
+        for s in [-1,1]:
+            for radius,m in [(1040,'Basalt'),(964,'Titanium'),(938,('Rose' if s<0 else 'BlueArc') if name=='SpaceCTF' else 'Sunset')]:
+                arc((s*4300,0,56),radius,34 if m!='Basalt' else 110,98,m,axis='X',n=96)
+            for i in range(18):
+                a=tau*i/18
+                arc((s*4300,0,56),1070,98,176,'Titanium',a-.134,a+.134,9,'X')
+                arc((s*4300,0,56),1140,32,58,'Ice',a-.045,a+.045,6,'X')
+        for i in range(80):
+            x,y,z=polar(i*2.4,rng.uniform(3950,14600),rng.uniform(-4800,970))
+            r=rng.uniform(54,510)
+            tube((x,y,z),(x+.29*r,y+.24*r,z-r*1.42),r,'Stone' if i%3 else 'Slate',6,r*.31)
+
+def chamber():
+    gothic=name=='CampingGrounds'
+    w,d,h=(1476,1276,916) if gothic else (1676,1476,1036)
+    m='Brass' if gothic else 'Oxide'
+    for s in (-1,1):
+        for j in range(-2,3):
+            y=j*(d*.39)
+            x=s*(w-9)
+            if gothic:
+                for t in (-1,1):
+                    box((x,y+t*157,426),(30,36,844),'Stone')
+                    box((x-s*17,y+t*157,476),(12,8,718),m)
+                for i in range(-4,5):
+                    ht=310+sqrt(136**2-(i*30)**2)
+                    box((x,y+i*30,408+ht/2),(15,25,ht),'Vault' if i%2 else 'Windows')
+                for radius,mat in [(143,'Brass'),(162,'Stone'),(182,'Brass')]:
+                    arc((x,y,718),radius,14,37,mat,0,pi,44,'X')
+                for radius,mat in [(77,'Brass'),(54,'Halo')]:
+                    arc((x-20*s,y,701),radius,9,6,mat,axis='X')
+            else:
+                # Stator with a recessed bank of swept blades.
+                tube((x,y,715),(x-s*12,y,715),185,'Basalt',48)
+                for i in range(11):
+                    a=i*tau/11
+                    beam((x-s*26,y+42*cos(a),715+42*sin(a)),(x-s*26,y+169*cos(a+.31),715+169*sin(a+.31)),21,45,'Titanium')
+                tube((x-s*20,y,715),(x-s*58,y,715),46,'Oxide',24,31)
+                for r,mat in [(186,'Oxide'),(171,'Sunset'),(73,'Titanium')]:
+                    arc((x-48*s,y,715),r,10,24,mat,axis='X')
+                for k in range(-4,5):
+                    span=sqrt(170**2-(k*35)**2)
+                    box((x-s*65,y+k*35,715),(8,6,span*2),'Basalt')
+            if s==1:
+                box((0,y,h-19),(2*w,38,43),'Stone' if gothic else 'Titanium')
+                box((0,y,h-43),(2*w,11,6),m)
+        for i in range(-4,5):
+            x=i*w*.218
+            box((x,s*(d-7),h*.5),(38,26,h),'Stone' if gothic else 'Titanium')
+            box((x,s*(d-20),h*.51),(12,6,h*.97),m)
+            if not gothic:
+                box((x,s*(d-24),800),(30,9,190),'Ice')
+        if not gothic:
+            for i in range(3):
+                x=s*(890+i*118)
+                tube((x,-d,939),(x,d,939),47,m if i==1 else 'Titanium',24)
+                for j in range(-5,6):
+                    tube((x,j*260,939),(x,j*260+23,939),55,'Basalt',24)
+            for j in range(-11,12):
+                box((s*612,48*j,1.2),(24,31,3),'Brass' if j%2 else 'Basalt')
+        else:
+            for t in [-1,1]:
+                x,y=520*s,540*t
+                for z,r in [(46,91),(91,83),(726,88),(780,96),(828,116)]:
+                    tube((x,y,z),(x,y,z+35),r,'Stone',8,r+8)
+                    arc((x,y,z),r,6,9,'Brass',n=8)
+                for v in [-1,1]:
+                    box((x+v*63,y,425),(9,24,573),'Brass')
+                    box((x,y+v*63,425),(24,9,573),'Brass')
+                beam((x,y,703),(0,0,901),42,53,'Stone')
+    for r,mat in [(388,m),(364,'Halo'),(316,'Titanium'),(242,'Vault'),(145,m),(95,'Halo')]:
+        arc((0,0,h-87),r,16,24,mat,n=96)
+    for i in range(24):
+        a=i*tau/24
+        beam(polar(a,103,h-88),polar(a,382,h-89),12,18,m)
+        if i%3==0:
+            tube(polar(a,377,h-100),polar(a,377,h),7,'Titanium')
+            tube(polar(a,377,h-160),polar(a,377,h-105),14,'Halo',8,24)
+def dome(x,y,z,r,mat):
+    for j in range(10):
+        a,b=j*pi/20,(j+1)*pi/20
+        tube((x,y,z+r*sin(a)),(x,y,z+r*sin(b)),r*cos(a),mat,40,max(1,r*cos(b)))
+    tube((x,y,z+r),(x,y,z+r+117),11,'Brass',10,2)
+    arc((x,y,z),r,13,24,'Brass')
+def district():
+    w,d,h={'DustII':(2680,1980,560),'Inferno':(2580,1880,540),'Nuke':(2480,1780,720),'Office':(2380,1680,520)}[name]
+    old=name in ['Inferno','DustII']
+    dust=name=='DustII'
+    plant=name=='Nuke'
+    for side in (-1,1):
+        for axis,length,off in [(0,w,d),(1,d,w)]:
+            def coord(u,v,z):return (u,(off+v)*side,z) if not axis else ((off+v)*side,u,z)
+            def panel(u,v,z,a,b,c,m):box(coord(u,v,z),(a,b,c),m,axis*pi/2)
+            for i in range(-3,4):
+                u=i*length*.3
+                a=length*.3
+                c=rng.choice(['Stone','Bone','Lime','Oxide']) if old else 'Titanium' if plant else 'Glass'
+                height=h+rng.choice([340,740,1030])
+                panel(u,510,height*.5,a-12,690,height,c)
+                panel(u,495,height+12,a+15,748,28,'Stone' if old else 'Basalt')
+                panel(u,495,height+32,a+10,746,12,'Oxide' if old else 'Bone')
+                if old:
+                    for j in [-1,0,1]:
+                        for z in range(h+132,height-74,326):
+                            t=u+j*a*.276
+                            panel(t,146,z,114,31,181,'Basalt')
+                            panel(t,126,z,93,12,160,rng.choice(['Glass','Glass','Windows']))
+                            for e in [-1,1]:
+                                panel(t+e*81,123,z,44,14,178,'Slate' if dust else 'Pine')
+                            panel(t,121,z-97,232,63,15,'Bone')
+                            panel(t,114,z,8,8,171,'Bone')
+                    if dust and (i+axis)%3==1:dome(*coord(u,480,height+46),a*.39,'Slate' if i%2 else 'Lime')
+                    if not dust:
+                        for e in [-1,1]:
+                            for j in range(25):
+                                v=u+(j-12)*a/25
+                                tube(coord(v,495,height+195),coord(v,495+e*402,height+39),a/48,'Oxide',8)
+                        if i%2:
+                            x,y,_=coord(u+305,130,0)
+                            tube((x,y,h-10),(x,y,height+287),89,'Pine',14,9)
+                else:
+                    for z in range(h+80,height-30,185):
+                        panel(u,152,z,a-29,16,128,'Glass')
+                        for j in range(-3,4):
+                            panel(u+j*a/8,137,z,a/8-13,8,106,rng.choice(['Glass','Glass','Vault','Windows']))
+                        panel(u,128,z-71,a,48,15,'Bone')
+                # Continue the facades down onto the playable boundary.
+                panel(u,-5,h-22,a-5,23,38,'Brass' if dust else 'Oxide' if old else 'Bone')
+                for j in [-1,1]:
+                    t=u+j*a*.234
+                    panel(t,-3,h-186,207,16,224,'Stone' if old else 'Titanium')
+                    panel(t,-12,h-184,181,9,199,'Glass')
+                    for n in range(-2,3):
+                        panel(t+n*35,-18,h-184,5,9,204,'Brass' if old else 'Bone')
+                    panel(t,-23,h-295,229,45,23,'Lime' if old else 'Basalt')
+                    if old:
+                        for n in range(-5,6):
+                            beam(coord(t+n*21,-12,h-66),coord(t+n*21,-78,h-105),20,9,'Bone' if n%2 else 'Slate' if dust else 'Oxide')
+                    else:panel(t,-21,h-74,169,15,9,'Ice')
+            if old:
+                for j in range(-2,3):
+                    for n in range(12):
+                        def line(i):return coord((j+i/12)*length*.4,-85,h+47-125*sin(i*pi/12))
+                        tube(line(n),line(n+1),3,'Basalt',6)
+                        if n%2:tube(line(n),V(line(n))-V((0,0,17)),7,'Halo',8)
+        if plant:
+            x,y=side*3900,side*1890
+            for j in range(16):
+                def rad(i):return 575+.0052*(i-11)**2*920
+                tube((x,y,j*187),(x,y,(j+1)*187),rad(j),'Oxide' if j in [12,14] else 'Stone',48,rad(j+1))
+            for t in range(3):
+                x=side*(1190+t*280)
+                tube((x,y*2,0),(x,y*2,2050),119,'Titanium',24,65)
+                for z in range(1650,2030,125):tube((x,y*2,z),(x,y*2,z+66),77,'Oxide',24)
+        if not old and not plant:
+            for i in range(11):spire(rng.uniform(-5000,5000),side*rng.uniform(3200,5700),-250,595,rng.uniform(1500,4100),'Ice')
+    # Architectural joints on the existing large concrete or plaster walls.
+    for k,solid,x,y,z,l,b,t,*_ in rows:
+        if not solid or t<270 or max(l,b)>3400 or min(l,b)>300:continue
+        for dz,height in [(-t/2+18,36),(t/2-12,24)]:
+            box((x,y,z+dz),(l+8,b+8,height),'Stone' if old else 'Slate')
+        for sign in [-1,1]:
+            box((x+sign*(l*.5-20) if l>b else x,y+sign*(b*.5-20) if b>l else y,z),
+                (27 if l>b else l+9,27 if b>l else b+9,t),'Lime' if old else 'Titanium')
+def frontier():
+    w,d=rows[1][5]/2,rows[1][6]/2
+    for i in range(42):
+        a=tau*i/42
+        x,y=cos(a)*(w+2500),sin(a)*(d+2500)
+        h=rng.uniform(670,2050)
+        r=rng.uniform(700,1280)
+        if name in ['Badlands','Dustbowl']:
+            for j in range(6):
+                tube((x,y,h*j/6),(x+63,y,h*(j+1)/6),r*(1-j*.105),['Stone','Oxide','Lime'][j%3],8,r*(.86-j*.1))
+                x+=63
+        else:
+            tube((x,y,-460),(x,y,h),r,'Slate',7,17)
+            tube((x,y,h*.72),(x,y,h+5),r*.25,'Bone',7,10)
+    for s in [-1,1]:
+        x,y=(w+649)*s,860*s
+        if name=='Well':
+            for i in range(4):
+                y=s*(-2200+1480*i)
+                h=1000+i*343
+                tube((x,y,0),(x,y,h),430,'Titanium',40)
+                dome(x,y,h,431,'Slate')
+                for z in range(150,h,270):arc((x,y,z),432,15,30,'Oxide')
+                tube((x-476*s,y,0),(x-476*s,y,h+155),48,'Brass')
+        elif name=='Badlands':
+            for i in range(5):
+                a=tau*i/5
+                tube((x+320*cos(a),y+320*sin(a),0),(x+160*cos(a),y+160*sin(a),1870),26,'Basalt')
+            arc((x,y,1460),257,172,80,'Oxide')
+            tube((x,y,1800),(x,y,2130),172,'Bone',12,24)
+            for j in range(3):
+                a=tau*j/3+.32
+                tube((x-s*193,y,1820),(x-s*172,y+955*cos(a),1820+955*sin(a)),64,'Bone',10,19)
+        else:
+            for t in [-1,1]:
+                for e in [-1,1]:
+                    beam((x+415*t,y+415*e,0),(x+258*t,y+258*e,1340),51,51,'Basalt')
+                    beam((x+391*t,y+391*e,250),(x+258*t,y-258*e,1230),36,36,'Brass')
+            tube((x,y,1280),(x,y,1940),450,'Oxide' if s>0 else 'Slate',32)
+            for z in range(1300,1940,157):arc((x,y,z),448,32,24,'Titanium')
+            tube((x,y,1940),(x,y,2110),486,'Basalt',32,28)
+        for j in range(-3,4):
+            x=j*1320
+            y=s*(d+562)
+            h=rng.uniform(545,1110)
+            box((x,y,h/2),(1256,859,h),'Slate' if j%2 else 'Oxide')
+            for t in (-1,1):
+                beam((x,y,h+225),(x+680*t,y,h),960,34,'Titanium')
+            for t in range(-3,4):box((x+t*142,y-s*432,h-132),(117,19,165),'Windows' if rng.random()<.38 else 'Glass')
+def camera(s,p,t):
+    a=link('Review camera',bpy.data.cameras.new('Lens'))
+    a.location=mirror(p)
+    a.rotation_euler=(mirror(t)-a.location).to_track_quat('-Z','Y').to_euler()
+    a.data.lens=23
+    a.data.clip_end=100000
+    s.camera=a
+    light=link('Key',bpy.data.lights.new('Key','SUN'))
+    light.rotation_euler=(.51,.47,.7)
+    light.data.energy=3.4
+bpy.context.window.scene=s
+camera(s,(-140,-89,134),(0,0,0))
+exchange=Path(os.getenv('MA_EXCHANGE',str(out/'After')))
+paths=sorted(p for p in exchange.glob('*.csv') if p.stem!='Orbital')
+assert len(paths)==14
+(out/'palette.json').write_text(json.dumps(palette))
+for index,path in enumerate(paths):
+    name=path.stem
+    print('ARCHITECTURE',name,flush=True)
+    rng=random.Random(name)
+    rows=[[r[0],*map(float,r[1:])] for r in csv.reader(path.open())]
+    s=scene('%02d • '%(index+1)+name)
+    space=name in ('FacingWorlds','SpaceCTF','LongestYard','Morpheus')
+    indoor=name in ('CampingGrounds','Deck16')
+    if space:orbital()
+    elif indoor:chamber()
+    elif name in ('DustII','Inferno','Nuke','Office'):district()
+    else:frontier()
+    mesh('SM_SC_'+name,.82 if indoor else .66)
+    if space:
+        s.world.use_nodes=True
+        nt=s.world.node_tree
+        bg=nt.nodes.get('Background')
+        tex=nt.nodes.new('ShaderNodeTexEnvironment')
+        tex.image=bpy.data.images.load(str(out/'T_Skyline_DeepField.tga'),check_existing=True)
+        nt.links.new(tex.outputs[0],bg.inputs[0])
+        coord=nt.nodes.new('ShaderNodeTexCoord')
+        transform=nt.nodes.new('ShaderNodeMapping')
+        transform.inputs['Rotation'].default_value[2]=radians(dict(LongestYard=81,Morpheus=116,FacingWorlds=24,SpaceCTF=-110)[name])
+        nt.links.new(coord.outputs['Generated'],transform.inputs['Vector'])
+        nt.links.new(transform.outputs['Vector'],tex.inputs['Vector'])
+    for k,solid,x,y,z,l,b,h,i,j,t,r,red,green,blue,e in rows:
+        if k=='Lamp':
+            fixture=link('Practical',bpy.data.lights.new('Practical','POINT'))
+            fixture.location=mirror((x,y,z))
+            fixture.data.color=(red,green,blue)
+            fixture.data.energy=330.*min(e,620)
+            fixture.data.shadow_soft_size=32
+            continue
+        if k=='Spawn' or (space and not solid and max(abs(x),abs(y))>5000) or max(abs(x),abs(y),abs(z))>18000 or k=='Sphere':continue
+        q=Q((r,i,j,t))
+        if k=='Lift':
+            o=link('Launch • +X',launch.data)
+            o.location=mirror((x,y,z))
+            o.rotation_mode='QUATERNION'
+            o.rotation_quaternion=Q((r,-i,j,-t))
+            o.scale=(l/100,)*3
+            continue
+        col=tuple(round(min(1,v),2) for v in (red,green,blue))
+        m='Survey '+str(col+(round(e,1),))
+        if m not in bpy.data.materials:color(m,col,.14,.57,e)
+        if k=='Cylinder':tube((x,y,z-h*.5),(x,y,z+h*.5),l*.5,m)
+        else:box((x,y,z),(l,b,h),m,q=q)
+    mesh('Live map • mesh proxies',fbx=False)
+    x,y,z=rows[0][2:5]
+    tube((x,y,z-92),(x,y,z+47),27,'Bone',12)
+    tube((x,y,z+50),(x,y,z+88),16,'Bone',12)
+    scale=mesh('180 cm • spawn',fbx=False)
+    scale.hide_render=True
+    camera(s,(x,y,z+72),(0,0,220))
+    for screen in bpy.data.screens:
+        for area in screen.areas:
+            if area.type=='VIEW_3D':
+                area.spaces.active.clip_end=125000
+                area.spaces.active.region_3d.view_distance=5500
+                area.spaces.active.shading.color_type='MATERIAL'
+(out/'scene.json').write_text(json.dumps(manifest['meshes'],indent=2))
+bpy.context.window.scene=bpy.data.scenes['00 • Launch assembly']
+bpy.ops.file.pack_all()
+bpy.ops.wm.save_as_mainfile(filepath=str(out/'ModArena-155.blend'),compress=True)

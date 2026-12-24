@@ -1,4 +1,5 @@
 #include "SurgeMode.h"
+#include "../Skyline.h"
 #include "UI/ArenaUIStyle.h"
 #include "../ArenaReticle.h"
 
@@ -79,10 +80,7 @@ void ASurgeState::BuildGeometry()
             Light->RegisterComponent();
         }
         Pads.Add({0,S*755,0});
-        Panel({0,S*755,1},{231,227,2},Surge::Violet,2,false);
-        for (double D : {-1.,1.})
-            for (int J=-1;J<=1;J++)
-                Panel({D*37,S*(755+J*48),3},{77,12,2},Ice,5,false)->SetWorldRotation(FRotator(0,-D*S*23,0));
+        Skyline::LaunchPad(*this,Pads.Last(),{0,S*1500.,0},115.f,Ice);
     }
     for (int I=0;I<48;++I)
     {
