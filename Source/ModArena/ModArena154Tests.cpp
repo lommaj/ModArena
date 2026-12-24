@@ -17,6 +17,15 @@
 #include "Conversion/SaltBallistics.h"
 #include "Conversion/SaltGrenades.h"
 #include "Components/StaticMeshComponent.h"
+#include "Components/SceneCaptureComponent2D.h"
+#include "Engine/TextureRenderTarget2D.h"
+#include "HAL/FileManager.h"
+#include "Misc/FileHelper.h"
+#include "RenderingThread.h"
+#include "ShaderCompiler.h"
+#include "AssetCompilingManager.h"
+#include "PreviewScene.h"
+#include "Components/SkyLightComponent.h"
 
 namespace
 {
@@ -274,6 +283,97 @@ bool FModArena154SquadFortressTest::RunTest(const FString&)
     Sentry->ApplyDamage(250, nullptr);
     TestTrue(TEXT("Sentry destroyed when health reaches 0"), Sentry->Health <= 0);
 
+    return true;
+}
+
+// ============================================================================
+// Visual Evidence Capture for v1.5.4 Release Page (4 New Classic Maps)
+// ============================================================================
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+    FModArena154CaptureShowcaseTest,
+    "ModArena.154.CaptureShowcase",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FModArena154CaptureShowcaseTest::RunTest(const FString&)
+{
+    FString OutDir;
+    if (!FParse::Value(FCommandLine::Get(), TEXT("ShowcaseOut="), OutDir) || OutDir.IsEmpty())
+    {
+        AddInfo(TEXT("Pass -ShowcaseOut=<dir> to render 1.5.4 map showcase shots."));
+        return true;
+    }
+    IFileManager::Get().MakeDirectory(*OutDir, true);
+
+    struct FMapShot { const TCHAR* Layout; bool bSalt; FVector CamPos; FVector LookAt; const TCHAR* File; };
+    static const FMapShot Shots[] = {
+        {TEXT("LongestYard"),  false, FVector(-2050, -1850, 920),  FVector(150, 0, 220),    TEXT("map_154_longestyard")},
+        {TEXT("FacingWorlds"), false, FVector(0, -4400, 1620),     FVector(0, 0, 480),      TEXT("map_154_facingworlds")},
+        {TEXT("DustII"),       true,  FVector(-620, -1580, 560),   FVector(1050, -340, 110),TEXT("map_154_dustii")},
+        {TEXT("Dustbowl"),     false, FVector(-2850, -1750, 960),  FVector(400, 0, 220),    TEXT("map_154_dustbowl")}
+    };
+
+    constexpr int32 W = 1280, H = 720;
+    for (const FMapShot& S : Shots)
+    {
+        FPreviewScene Stage(FPreviewScene::ConstructionValues()
+            .SetEditor(true).SetTransactional(false).SetCreateDefaultLighting(true).SetForceMipsResident(true));
+        Stage.SetLightDirection(FRotator(-38.f, 54.f, 0.f));
+        Stage.SetLightBrightness(4.2f);
+        Stage.SetLightColor(FColor(255, 244, 224));
+        Stage.SetSkyBrightness(1.45f);
+        if (Stage.SkyLight) Stage.SkyLight->RecaptureSky();
+
+        AArenaState* State = S.bSalt
+            ? static_cast<AArenaState*>(Stage.GetWorld()->SpawnActor<ASaltRunState>())
+            : Stage.GetWorld()->SpawnActor<AArenaState>();
+        State->Layout = S.Layout;
+        State->SetActorHiddenInGame(false);
+        State->BuildGeometry();
+
+        FAssetCompilingManager::Get().FinishAllCompilation();
+        if (GShaderCompilingManager) GShaderCompilingManager->FinishAllCompilation();
+        FlushRenderingCommands();
+
+        auto* Target = NewObject<UTextureRenderTarget2D>(GetTransientPackage(), NAME_None, RF_Transient);
+        Target->RenderTargetFormat = RTF_RGBA8_SRGB;
+        Target->ClearColor = FLinearColor(0.03f, 0.05f, 0.09f, 1.f);
+        Target->InitAutoFormat(W, H);
+        Target->UpdateResourceImmediate(true);
+
+        auto* Cap = NewObject<USceneCaptureComponent2D>(GetTransientPackage(), NAME_None, RF_Transient);
+        Cap->TextureTarget = Target;
+        Cap->CaptureSource = SCS_FinalColorLDR;
+        Cap->bCaptureEveryFrame = false;
+        Cap->bCaptureOnMovement = false;
+        Cap->FOVAngle = 72.f;
+        Cap->PostProcessBlendWeight = 1.f;
+        Cap->PostProcessSettings.bOverride_AutoExposureMethod = true;
+        Cap->PostProcessSettings.AutoExposureMethod = AEM_Manual;
+        Cap->PostProcessSettings.bOverride_AutoExposureApplyPhysicalCameraExposure = true;
+        Cap->PostProcessSettings.AutoExposureApplyPhysicalCameraExposure = false;
+        Cap->PostProcessSettings.bOverride_AutoExposureBias = true;
+        Cap->PostProcessSettings.AutoExposureBias = 0.25f;
+        Stage.AddComponent(Cap, FTransform((S.LookAt - S.CamPos).Rotation(), S.CamPos));
+
+        Stage.GetWorld()->SendAllEndOfFrameUpdates();
+        Cap->CaptureScene();
+        FlushRenderingCommands();
+        Cap->CaptureScene();
+        FlushRenderingCommands();
+
+        TArray<FColor> Pixels;
+        if (FTextureRenderTargetResource* Res = Target->GameThread_GetRenderTargetResource())
+        {
+            Res->ReadPixels(Pixels);
+            if (Pixels.Num() == W * H)
+            {
+                const FString Dest = OutDir / (FString(S.File) + TEXT(".bgra"));
+                FFileHelper::SaveArrayToFile(TArrayView<const uint8>(reinterpret_cast<const uint8*>(Pixels.GetData()), Pixels.Num() * 4), *Dest);
+                UE_LOG(LogTemp, Display, TEXT("SHOWCASE_CAPTURED %s"), *Dest);
+            }
+        }
+        State->Destroy();
+    }
     return true;
 }
 
