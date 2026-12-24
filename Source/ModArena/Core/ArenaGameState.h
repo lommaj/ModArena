@@ -48,11 +48,18 @@ public:
     UPROPERTY(ReplicatedUsing=OnFlags) TArray<FArenaFlag> Flags;
     UPROPERTY() TArray<TObjectPtr<UStaticMeshComponent>> Banners;
     UFUNCTION() void OnFlags();
+    UPROPERTY(ReplicatedUsing=OnControlPoints) TArray<FArenaControlPoint> ControlPoints;
+    UPROPERTY() TArray<TObjectPtr<UStaticMeshComponent>> ControlBeacons;
+    UFUNCTION() void OnControlPoints();
     const FArenaPlaylistDescriptor& PlaylistRules() const { return FArenaPlaylistDescriptor::FromName(Playlist); }
     bool TeamGame() const { return PlaylistRules().IsTeamPlaylist(); }
     bool CaptureGame() const { return PlaylistRules().IsCapturePlaylist(); }
     bool FreezeGame() const { return PlaylistRules().IsFreezePlaylist(); }
     bool BeamGame() const { return PlaylistRules().IsBeamPlaylist(); }
+    bool DuelGame() const { return PlaylistRules().IsDuelPlaylist(); }
+    bool ClanArenaGame() const { return PlaylistRules().IsClanArenaPlaylist(); }
+    bool DominationGame() const { return PlaylistRules().IsDominationPlaylist(); }
+    bool AttackDefendGame() const { return PlaylistRules().IsAttackDefendPlaylist(); }
     UPROPERTY(ReplicatedUsing=OnSnapshots) bool PickupAvailable=true;
     UPROPERTY(Replicated) FString Notice;
     UPROPERTY() TObjectPtr<class AImpactRig> Window;
@@ -62,6 +69,7 @@ public:
     UPROPERTY(ReplicatedUsing=OnRoomReady) bool Ready=false;
     UPROPERTY(Replicated) FArenaBotList Snapshot;
     UPROPERTY(Replicated) FArenaOrbList OrbPositions;
+    UPROPERTY(Replicated) TArray<FVector_NetQuantize10> DroppedEnforcers;
     UPROPERTY() TArray<TObjectPtr<class AImpactRig>> RemoteBots;
     UPROPERTY() TArray<TObjectPtr<UStaticMeshComponent>> RemoteOrbs;
     UPROPERTY(Transient) TArray<TObjectPtr<class USoundWaveProcedural>> CueWavePool;
@@ -99,6 +107,11 @@ public:
     bool BuildCustomMap(const FString& MapId);
     void AddOpponent(FVector Start);
     TArray<FVector> Opponents, Pads;
+    TArray<FArenaPadLaunch> PadLaunches;
+    TArray<FArenaTeleporter> Teleporters;
+    TArray<FArenaHazardZone> HazardZones;
+    FVector HealthItemPos=FVector::ZeroVector;
+    bool bHasHealthItem=true;
     FVector Spawn=FVector(-1060,0,92);
     UStaticMeshComponent* Panel(FVector At,FVector Size,FLinearColor Tint,float Glow=0,bool Solid=true);
     UPROPERTY() TObjectPtr<UStaticMesh> Block;
@@ -111,6 +124,16 @@ public:
     void BuildSpillway();
     void BuildSaltworks();
     void BuildOrbital();
+    void BuildLongestYard();
+    void BuildCampingGrounds();
+    void BuildSpaceCTF();
+    void BuildDeck16();
+    void BuildFacingWorlds();
+    void BuildMorpheus();
+    void BuildDustII();
+    void BuildInferno();
+    void BuildNuke();
+    void BuildOffice();
     void LoadEnvironment();
     UStaticMeshComponent* Surface(FVector At,FVector Size,FLinearColor Tint,int32 Kind,bool Solid=true);
     UStaticMeshComponent* Boulder(FVector At,FVector Size,FRotator Rotation,FLinearColor Tint);

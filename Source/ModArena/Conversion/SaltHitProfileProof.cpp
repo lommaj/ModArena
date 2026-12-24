@@ -64,10 +64,10 @@ bool FSaltHitProfileTest::RunTest(const FString&)
         return 200-Target->Health;
     };
     constexpr int32 Spark=0, Wave=1, SaltPrism=2;
-    const int32 Body[]={28,36,115,22,53,144,32,55,34};
-    const int32 Head[]={60,108,115,48,95,0,32,55,85};
+    const int32 Body[]={28,36,115,22,53,144,32,55,34,33,53};
+    const int32 Head[]={60,108,115,48,95,0,32,55,85,98,140};
     Target->SetActorRotation(FRotator(0,180,0));
-    for(int32 Kit=0;Kit<ArenaCatalog::Size;++Kit){
+    for(int32 Kit=0;Kit<ArenaCatalog::SaltSize;++Kit){
         TestEqual(FString::Printf(TEXT("Kit %d body"),Kit),Fire(Kit,0),Body[Kit]);
         // Spread makes an edge-of-capsule shotgun shot a partial hit.
         if(Kit!=SaltShop::Fold)

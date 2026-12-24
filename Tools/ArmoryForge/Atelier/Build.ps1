@@ -29,12 +29,12 @@ if(!$UseVerified){
     }
 }
 $results=Get-Content "$Work/verified.json" -Raw|ConvertFrom-Json
-if($results.Count -ne 102 -or (Get-FileHash "$Work/imported.json").Hash -ne (Get-FileHash "$Work/verified.json").Hash){
+if($results.Count -ne 112 -or (Get-FileHash "$Work/imported.json").Hash -ne (Get-FileHash "$Work/verified.json").Hash){
     throw 'The fresh-load audit does not match the import.'
 }
 $src=Get-Item "$Work/Ready/Content/Pickups/Armory"
 $assets=Get-ChildItem $src.FullName -Recurse -Filter '*.uasset' -File
-if($assets.Count -ne 213){throw "Unexpected package count $($assets.Count)"}
+if($assets.Count -ne 229){throw "Unexpected package count $($assets.Count)"}
 if(!$Install){Write-Host "Verified $($assets.Count) packages in $Work";return}
 $csv="$root/Docs/Art/Armory.csv"
 $rows=@{}

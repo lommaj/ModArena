@@ -15,11 +15,11 @@
 
 Before battle passes, 180 GB launchers, and locked-down servers, PC shooters peaked in a single golden window: **Quake III Arena**, **Unreal Tournament '99**, **Counter-Strike 1.6**, and **Team Fortress Classic**. You launched in two seconds, strafe-jumped across a map at 800 units/sec, blew someone into gibs with a Flak Cannon, swapped into a totally different game via a mod menu, and hosted a server on a box in your closet.
 
-**ModArena brings that entire era back on modern iron** — DirectX 12, Lumen, Virtual Shadow Maps, Chaos physics, and uncapped frame rates — with **zero DRM, zero marketplace lock-in, zero microtransactions, and every line of C++, every mod schema, and every 44-weapon PBR pipeline open-source under MIT.**
+**ModArena brings that entire era back on modern iron** — DirectX 12, Lumen, Virtual Shadow Maps, Chaos physics, and uncapped frame rates — with **zero DRM, zero marketplace lock-in, zero microtransactions, and every line of C++, every mod schema, and every 47-weapon PBR pipeline open-source under MIT.**
 
 ### Download & Play in 60 Seconds (Windows 64-bit)
 
-No Unreal Engine install required. Update the Windows client and Linux server together for multiplayer ([v1.5.3 Release Notes](Docs/Release153.md) · [v1.5.2 Release Notes](Docs/Release152.md) · [v1.5.1 Release Notes](Docs/Release151.md)).
+No Unreal Engine install required. Update the Windows client and Linux server together for multiplayer ([v1.5.4 Release Notes](Docs/Release154.md) · [v1.5.3 Release Notes](Docs/Release153.md) · [v1.5.2 Release Notes](Docs/Release152.md) · [v1.5.1 Release Notes](Docs/Release151.md)).
 
 - **Windows 64-bit Client:** **[Download `ModArena-Windows.zip`](https://github.com/lommaj/ModArena/releases/latest/download/ModArena-Windows.zip)**
 - **Linux / Unraid Dedicated Server:** **[Download `modarena-server-linux-amd64.tar.gz`](https://github.com/lommaj/ModArena/releases/latest/download/modarena-server-linux-amd64.tar.gz)** · **[Unraid & Docker Guide](Docs/UnraidServer.md)**
@@ -229,13 +229,13 @@ docker run -d \
   -e SWITCHES=16 \
   -e BOT_SLOTS=4 \
   -e GOAL=15 \
-  modarena-server:1.5.3
+  modarena-server:1.5.4
 ```
 
 - **One Port, Zero Headaches:** Single `7777/udp` port, non-root `UID 19001`, built-in UDP socket `HEALTHCHECK`, and automatic `NETWORK_VERSION=61469031` matching the official Windows Shipping client.
 - **Play With Friends Anywhere:** Forward `7777/udp` on your router **or expose via Tailscale with zero port-forwarding** — friends simply open **Multiplayer → Type server address** (`host:7777`) and click **Join external server**.
 - **Unraid Ready Out of the Box:** Drop in [`Deploy/Unraid/docker-compose.yml`](Deploy/Unraid/docker-compose.yml) or [`Deploy/Unraid/modarena-server.xml`](Deploy/Unraid/modarena-server.xml) — see the full **[Unraid & Docker Hosting Guide](Docs/UnraidServer.md)**.
-- **Every Mode & Bot Backfill Configurable via Env Vars:** Switch `MODE` between `DM`, `TDM`, `CTF`, `INSTAGIB`, `FREEZE`, `INSTAFREEZE`, `INSTAFREEZECTF`, `SALTRUN`, `SURGE`, `RELAY`, or `CIRCUIT`. Set `BOT_SLOTS=1..4` so a single human can jump in and start shooting while friends connect, or `BOT_SLOTS=0` for pure humans-only PvP.
+- **Every Mode & Bot Backfill Configurable via Env Vars:** Switch `MODE` between `DM`, `TDM`, `CTF`, `DUEL`, `CLANARENA`, `DOM`, `INSTAGIB`, `FREEZE`, `INSTAFREEZE`, `INSTAFREEZECTF`, `SALTRUN`, `SURGE`, `RELAY`, `RELAY_AD`, `CIRCUIT`, `CIRCUIT_CTF`, or `CIRCUIT_DOM`. Set `BOT_SLOTS=1..4` so a single human can jump in and start shooting while friends connect, or `BOT_SLOTS=0` for pure humans-only PvP.
 - **Listen-Server & LAN Rooms Too:** Host directly from the Windows client (**Host local room**) with automatic LAN discovery, live host setting changes, and 15-second ready-up/rematch voting ([Party Flow](Docs/PartyFlow.md) · [P2P & Internet Hosting](Docs/NetworkingP2P.md)).
 - **Built-In Match Telemetry (`ENABLE_STATS=1`):** Streams structured JSONL events (`round.open`, `participant.spawn`, `participant.fall`, `objective.*`, `round.close`) to `/opt/modarena/ModArena/Saved/Stats/*.jsonl` — ready to mount read-only into Vector, Promtail, or a custom leaderboard dashboard.
 

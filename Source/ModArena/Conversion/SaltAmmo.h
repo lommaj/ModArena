@@ -15,14 +15,16 @@ struct FRule
 
 inline constexpr FRule Rules[]={
     {12,36,1600}, // Spark
-    {30,90,2350}, // Wave
-    {5,20,3000},  // SaltPrism
+    {30,90,2350}, // Wave (AK-47)
+    {5,20,3000},  // SaltPrism (AWP)
     {30,90,2000}, // Skip
     {20,60,2400}, // Reach
     {8,32,580},   // Fold, per shell
     {24,72,2100}, // Chime
     {0,0,0},      // Knot
-    {12,36,1800}  // Veil
+    {12,36,1800}, // Veil
+    {25,75,2150}, // M4A1S
+    {7,35,2200}   // Deagle
 };
 inline const FRule& Rule(int32 Kit)
 {

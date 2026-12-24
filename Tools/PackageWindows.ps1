@@ -139,7 +139,7 @@ foreach($name in 'Foundry','Orbit','Surge'){
     }
 }
 $fort=New-Item -ItemType Directory -Force (Join-Path $mods.FullName 'Fortress')
-foreach($map in 'Sunlock','Cableworks'){
+foreach($map in 'Sunlock','Cableworks','2Fort','Well','Badlands','Dustbowl'){
     Copy-Item -LiteralPath "$job\Project\Mods\Fortress\$map.map.json" -Destination $fort.FullName
 }
 $windows=Split-Path -Parent $gameRoot

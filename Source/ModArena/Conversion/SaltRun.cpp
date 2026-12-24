@@ -5,9 +5,11 @@
 #include "../ArenaLagComp.h"
 #include "Components/StaticMeshComponent.h"
 #include "SaltShopLayout.h"
+#include "SaltGrenades.h"
 #include "../ArenaGear.h"
 #include "../ArenaCatalog.h"
 #include "../Saltworks.h"
+#include "../SaltClassicMaps.h"
 #include "../GoreLab.h"
 #include "Engine/Canvas.h"
 #include "Engine/Engine.h"
@@ -54,6 +56,9 @@ void ASaltRunner::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifet
     DOREPLIFETIME_CONDITION(ASaltRunner,GrenadeMask,COND_OwnerOnly);
     DOREPLIFETIME_CONDITION(ASaltRunner,GrenadeReadyAt,COND_OwnerOnly);
     DOREPLIFETIME_CONDITION(ASaltRunner,bUtilitySpent,COND_OwnerOnly);
+    DOREPLIFETIME(ASaltRunner,bSilentWalk);
+    DOREPLIFETIME(ASaltRunner,bSaltCrouched);
+    DOREPLIFETIME(ASaltRunner,bSuppressed);
 }
 
 void ASaltRunState::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
@@ -66,6 +71,8 @@ void ASaltRunState::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLif
     DOREPLIFETIME(ASaltRunState,Site);
     DOREPLIFETIME(ASaltRunState,Drops);
     DOREPLIFETIME(ASaltRunState,DefusalNet);
+    DOREPLIFETIME(ASaltRunState,HostageNet);
+    DOREPLIFETIME(ASaltRunState,RadarBlips);
     DOREPLIFETIME(ASaltRunState,LiveStartedAt);
 }
 
@@ -99,7 +106,7 @@ bool ASaltRunner::EquipSlot(uint8 NewSlot)
     if(NewSlot>2) return false;
     if(NewSlot==0 && PrimaryKit==INDEX_NONE) return false;
     const int32 TargetKit=NewSlot==0?PrimaryKit:NewSlot==1?SidearmKit:SaltShop::Knot;
-    if(TargetKit<0 || TargetKit>=ArenaCatalog::Size) return false;
+    if(TargetKit<0 || TargetKit>=ArenaCatalog::SaltSize) return false;
     if(ActiveSlot==NewSlot && Kit==TargetKit) return true;
     SaveActiveSlotAmmo();
     PreviousSlot=ActiveSlot;
@@ -130,6 +137,43 @@ void ASaltRunner::ServerSetInteract_Implementation(bool bHeld)
     bHoldingInteract=bHeld && Health>0;
 }
 
+void ASaltRunner::ServerSetStance_Implementation(bool bWalk,bool bCrouch)
+{
+    if(!HasAuthority()) return;
+    bSilentWalk=bWalk && Health>0;
+    bSaltCrouched=bCrouch && Health>0;
+}
+
+void ASaltRunner::ServerToggleSuppressor_Implementation()
+{
+    if(!HasAuthority() || Health<=0 || Kit!=SaltShop::M4A1S) return;
+    bSuppressed=!bSuppressed;
+    ForceNetUpdate();
+}
+
+float ASaltRunner::MovementScale() const
+{
+    float Scale=bSaltCrouched?0.42f:bSilentWalk?0.56f:1.f;
+    if(const auto* State=GetWorld()?GetWorld()->GetGameState<ASaltRunState>():nullptr;
+       State && State->HostageNet.bEnabled && Scorecard()){
+        const int32 Id=Scorecard()->GetPlayerId();
+        if(State->HostageNet.Carrier0==Id || State->HostageNet.Carrier1==Id) Scale*=0.80f;
+    }
+    return Scale;
+}
+
+float ASaltRunner::CurrentMoveSpreadRad() const
+{
+    if(Kit==SaltShop::Knot) return 0.f;
+    const auto* Move=GetCharacterMovement();
+    if(Move && Move->IsFalling()) return 0.068f;
+    const float Speed2D=float(GetVelocity().Size2D());
+    if(Speed2D<=25.f) return 0.f;
+    if(bSilentWalk && Speed2D<260.f) return 0.004f;
+    const float GunFactor=(Kit==SaltShop::Skip || Kit==SaltShop::Fold)?0.45f:1.f;
+    return FMath::Clamp((Speed2D-25.f)/580.f,0.f,1.f)*0.032f*GunFactor;
+}
+
 bool ASaltRunner::CanBuyNow(const ASaltRunState& State) const
 {
     const auto* Card=Scorecard();
@@ -139,7 +183,7 @@ bool ASaltRunner::CanBuyNow(const ASaltRunState& State) const
     if(State.Flow.Phase=="Live" && State.LiveStartedAt>0 &&
        (State.GetServerWorldTimeSeconds()-State.LiveStartedAt)<=double(SaltShop::BuyWindowLiveSec)){
         const int32 Side=Card->Team==State.Attacking?0:1;
-        return FVector::Dist2D(GetActorLocation(),Saltworks::Start(Side,0))<=SaltShop::BuyZoneRadiusCm;
+        return FVector::Dist2D(GetActorLocation(),SaltMap::Start(State.Layout,Side,0))<=SaltShop::BuyZoneRadiusCm;
     }
     return false;
 }
@@ -201,6 +245,10 @@ static const TCHAR* GearQuote(const ASaltRunner& P,EOrderKind Kind,int32& Balanc
     case EOrderKind::GrenadeFlash:
         if(P.GrenadeMask&4) return TEXT("Flash already carried");
         CostOut=FlashCost;
+        break;
+    case EOrderKind::GrenadeMolotov:
+        if(P.GrenadeMask&8) return TEXT("Molotov already carried");
+        CostOut=MolotovCost;
         break;
     default: return TEXT("Unavailable");
     }
@@ -271,8 +319,13 @@ void ASaltRunner::BuyDefuseKit()
 void ASaltRunner::BuyGrenade(uint8 Kind)
 {
     const SaltShop::EOrderKind Order=Kind==0?SaltShop::EOrderKind::GrenadeHE:
-        Kind==1?SaltShop::EOrderKind::GrenadeSmoke:SaltShop::EOrderKind::GrenadeFlash;
+        Kind==1?SaltShop::EOrderKind::GrenadeSmoke:Kind==2?SaltShop::EOrderKind::GrenadeFlash:SaltShop::EOrderKind::GrenadeMolotov;
     SubmitPurchase(uint8(Order),INDEX_NONE);
+}
+
+void ASaltRunner::BuyMolotov()
+{
+    SubmitPurchase(uint8(SaltShop::EOrderKind::GrenadeMolotov),INDEX_NONE);
 }
 
 void ASaltRunner::SubmitPurchase(uint8 Kind,int32 Index)
@@ -321,6 +374,10 @@ void ASaltRunner::ServerPurchase_Implementation(uint8 RawKind,int32 Index,int32 
         case EOrderKind::GrenadeFlash:
             GrenadeMask|=4u;
             Mode->Record(TEXT("salt.grenade"),this,2);
+            break;
+        case EOrderKind::GrenadeMolotov:
+            GrenadeMask|=8u;
+            Mode->Record(TEXT("salt.grenade"),this,3);
             break;
         default: break;
         }
@@ -510,6 +567,31 @@ bool ASaltRunner::ConsumePlayInput(APlayerController* PC,AArenaState* Base)
         CloseShopCursor(*PC);
         return true;
     }
+    // Pro Arsenal quick-buy shortcuts while buy menu is open: M=M4A1-S, X=Deagle, V=Molotov.
+    if(Order==INDEX_NONE){
+        const bool bKeepOpen=PC->IsInputKeyDown(EKeys::LeftShift) || PC->IsInputKeyDown(EKeys::RightShift);
+        if(PC->WasInputKeyJustPressed(EKeys::M)){
+            int32 Bal=0,Paid=0;
+            const bool bOk=SaltShop::KitQuote(*this,SaltShop::M4A1S,Bal,Paid)==nullptr;
+            ChooseKit(SaltShop::M4A1S);
+            if(bOk && !bKeepOpen){ bBuyMenuOpen=false; CloseShopCursor(*PC); }
+            return true;
+        }
+        if(PC->WasInputKeyJustPressed(EKeys::X)){
+            int32 Bal=0,Paid=0;
+            const bool bOk=SaltShop::KitQuote(*this,SaltShop::Deagle,Bal,Paid)==nullptr;
+            ChooseKit(SaltShop::Deagle);
+            if(bOk && !bKeepOpen){ bBuyMenuOpen=false; CloseShopCursor(*PC); }
+            return true;
+        }
+        if(PC->WasInputKeyJustPressed(EKeys::V)){
+            int32 Bal=0,Cost=0;
+            const bool bOk=SaltShop::GearQuote(*this,SaltShop::EOrderKind::GrenadeMolotov,Bal,Cost)==nullptr;
+            BuyMolotov();
+            if(bOk && !bKeepOpen){ bBuyMenuOpen=false; CloseShopCursor(*PC); }
+            return true;
+        }
+    }
     if(Order>=0 && Order<SaltShop::FLayout::Count){
         const bool bKeepOpen=PC->IsInputKeyDown(EKeys::LeftShift) || PC->IsInputKeyDown(EKeys::RightShift);
         int32 Bal=0,Extra=0;
@@ -548,11 +630,11 @@ uint8 ASaltRunner::AvailableGrenade(bool Cycle) const
     // After a throw the HUD already selects the next available type.
     // Cycle from that visible type even before the old selection is refreshed.
     const uint8 Start=Cycle?AvailableGrenade(false):SelectedGrenade;
-    for(int32 I=0;I<3;++I){
-        const uint8 Kind=(Start+int32(Cycle)+I)%3;
+    for(int32 I=0;I<4;++I){
+        const uint8 Kind=(Start+int32(Cycle)+I)%4;
         if(GrenadeMask & (1<<Kind)) return Kind;
     }
-    return 3;
+    return 4;
 }
 
 void ASaltRunner::StartBladeThrust()
@@ -596,12 +678,22 @@ void ASaltRunner::Tick(float Dt)
         if(Prior && Prior!=this && !CanFollowSalt(Prior,State)) PC->SetViewTarget(this);
         return;
     }
-    // Edge-replicate held Interact key (E) for Defusal plant/defuse.
-    const bool bWantInteract=State->DefusalNet.bEnabled && State->Flow.Phase=="Live" && Health>0 &&
+    // Edge-replicate held Interact key (E) for Defusal / Hostage Rescue.
+    const bool bWantInteract=(State->DefusalNet.bEnabled || State->HostageNet.bEnabled) && State->Flow.Phase=="Live" && Health>0 &&
         !bBuyMenuOpen && PC->IsInputKeyDown(Bindings.Key(EKeys::E));
     if(bWantInteract!=bLastSentInteract){
         bLastSentInteract=bWantInteract;
         ServerSetInteract(bWantInteract);
+    }
+    // Edge-replicate CS silent walk (Shift) and crouch (Ctrl).
+    const bool bWantWalk=Health>0 && !bBuyMenuOpen && State->Flow.Phase=="Live" && PC->IsInputKeyDown(EKeys::LeftShift);
+    const bool bWantCrouch=Health>0 && !bBuyMenuOpen && State->Flow.Phase=="Live" && PC->IsInputKeyDown(EKeys::LeftControl);
+    if(bWantWalk!=bLastSentWalk || bWantCrouch!=bLastSentCrouch){
+        bLastSentWalk=bWantWalk;
+        bLastSentCrouch=bWantCrouch;
+        bSilentWalk=bWantWalk;
+        bSaltCrouched=bWantCrouch;
+        ServerSetStance(bWantWalk,bWantCrouch);
     }
     if(!bBuyMenuOpen && State->ReconnectUntil<=0 && State->Winner<0 && !bFrontTravel &&
        !bWaitForShopRelease && !PC->IsInputKeyDown(Bindings.Key(EKeys::Tab))){
@@ -622,14 +714,21 @@ void ASaltRunner::Tick(float Dt)
     }
     AArenaRunner* Focus=this;
     if(Health<=0 && Scorecard()){
+        TArray<AArenaRunner*,TInlineAllocator<8>> Mates;
         for(auto& Base:State->PlayerArray){
             auto* Card=Cast<AArenaPlayer>(Base.Get());
             auto* Mate=Card?Cast<AArenaRunner>(Card->GetPawn()):nullptr;
-            if(CanFollowSalt(Mate,State)){
-                Focus=Mate;
-                break;
-            }
+            if(CanFollowSalt(Mate,State)) Mates.Add(Mate);
         }
+        if(!Mates.IsEmpty()){
+            if(PC->WasInputKeyJustPressed(EKeys::LeftMouseButton)) ++SpectateIndex;
+            else if(PC->WasInputKeyJustPressed(EKeys::RightMouseButton)) SpectateIndex+=Mates.Num()-1;
+            if(PC->WasInputKeyJustPressed(EKeys::SpaceBar)) bSpectateThirdPerson=!bSpectateThirdPerson;
+            SpectateIndex=SpectateIndex%Mates.Num();
+            Focus=Mates[SpectateIndex];
+        }
+    }else{
+        bSpectateThirdPerson=false;
     }
     if(PC->GetViewTarget()!=Focus) PC->SetViewTarget(Focus);
     if(GetNetMode()==NM_Client && FParse::Param(FCommandLine::Get(),TEXT("TeamHandoff")) && Scorecard()){
@@ -681,14 +780,16 @@ void ASaltRunMode::ConfigureMatch()
         // Login checks this again after simultaneous PreLogin requests.
         if(GameSession->MaxPlayers<=0 || GameSession->MaxPlayers>2) GameSession->MaxPlayers=2;
     }
-    Match->Layout=TEXT("Saltworks");
+    const FString ReqArena=UGameplayStatics::ParseOption(OptionsString,TEXT("Arena"));
+    Match->Layout=SaltMap::IsSaltLayout(ReqArena)?ReqArena:TEXT("Saltworks");
     Match->Playlist=TEXT("SALTRUN");
     Match->FreeRun=false;
-    bDefusalRules=UGameplayStatics::GetIntOption(OptionsString,TEXT("Defusal"),0)!=0;
+    bHostageRules=SaltMap::IsHostageMap(Match->Layout) || UGameplayStatics::ParseOption(OptionsString,TEXT("Objective")).Equals(TEXT("Hostage"),ESearchCase::IgnoreCase);
+    bDefusalRules=!bHostageRules && (UGameplayStatics::GetIntOption(OptionsString,TEXT("Defusal"),0)!=0 || Match->Layout!=TEXT("Saltworks"));
     Match->Rules.Speed*=.73f;
-    // Long series starts with four regulation rounds. Leave the short
-    // default unchanged for old hosts, missing values and invalid targets.
-    Match->Rules.Goal=UGameplayStatics::ParseOption(OptionsString,TEXT("Target"))==TEXT("3")?3:2;
+    // Support short (2), overtime (3), MR6 (7), and MR12 (13) series targets.
+    const FString TargetOpt=UGameplayStatics::ParseOption(OptionsString,TEXT("Target"));
+    Match->Rules.Goal=TargetOpt==TEXT("13")?13:TargetOpt==TEXT("7")?7:TargetOpt==TEXT("3")?3:2;
     Match->Warmup=0; // The lobby and buy phases replace the stock countdown.
 }
 
@@ -696,7 +797,7 @@ bool ASaltRunMode::UseAlternateStart(AArenaRunner* Player,FVector& Location) con
 {
     if(!Player->Scorecard()) return false;
     const int32 Side=Player->Scorecard()->Team==Board()->Attacking?0:1;
-    Location=Saltworks::Start(Side,Player->Slot/2);
+    Location=SaltMap::Start(Match->Layout,Side,Player->Slot/2);
     return true;
 }
 
@@ -744,6 +845,59 @@ void ASaltRunMode::SyncDefusalNet()
     State->ForceNetUpdate();
 }
 
+void ASaltRunMode::SyncHostageNet()
+{
+    auto* State=Board();
+    if(!State) return;
+    auto& H=State->HostageNet;
+    H.bEnabled=bHostageRules;
+    H.Pos0=HostagePos[0];
+    H.Pos1=HostagePos[1];
+    H.Carrier0=HostageCarrier[0];
+    H.Carrier1=HostageCarrier[1];
+    H.bRescued0=HostageRescued[0];
+    H.bRescued1=HostageRescued[1];
+    H.RescueZone=SaltMap::RescueZone(Match->Layout);
+    State->ForceNetUpdate();
+}
+
+void ASaltRunMode::UpdateRadar(float Dt)
+{
+    RadarTickAccum+=Dt;
+    if(RadarTickAccum<0.12f) return;
+    RadarTickAccum=0.f;
+    auto* State=Board();
+    if(!State) return;
+    const double Now=GetWorld()->GetTimeSeconds();
+    TArray<FSaltRadarBlip> Blips;
+    for(const auto& P:Players){
+        auto* Salt=Cast<ASaltRunner>(P.Get());
+        if(!Salt || Salt->Health<=0 || !Salt->Scorecard()) continue;
+        const int32 Team=Salt->Scorecard()->Team;
+        if(Team!=0 && Team!=1) continue;
+        const bool bFiring=(Now-Salt->LastUnsuppressedShotAt)<=1.4;
+        // Include every alive player as a blip; client HUD filters enemy visibility by bFiring or LOS-spotted.
+        bool bSpotted=bFiring;
+        if(!bSpotted){
+            const FVector TargetEye=Salt->GetActorLocation()+FVector(0,0,50);
+            for(const auto& Other:Players){
+                if(!Other || Other==P || Other->Health<=0 || !Other->Scorecard() || Other->Scorecard()->Team==Team) continue;
+                const FVector Eye=Other->GetActorLocation()+FVector(0,0,60);
+                if(ASaltGrenade::Obscures(GetWorld(),Eye,TargetEye)) continue;
+                FHitResult Hit;
+                FCollisionQueryParams Q(SCENE_QUERY_STAT(SaltRadarLOS),false,Other.Get());
+                if(!GetWorld()->LineTraceSingleByChannel(Hit,Eye,TargetEye,ECC_Visibility,Q) || Hit.GetActor()==P.Get()){
+                    bSpotted=true;
+                    break;
+                }
+            }
+        }
+        // Always include allies (bFiring=false) and spotted/firing enemies.
+        Blips.Add({Salt->GetActorLocation(),uint8(Team),bSpotted});
+    }
+    State->RadarBlips=MoveTemp(Blips);
+}
+
 void ASaltRunMode::ResetModeEffects(AArenaRunner* Player,bool Spawning)
 {
     // Buy and Live both reposition living pawns. Only elimination discards
@@ -784,20 +938,29 @@ void ASaltRunMode::ResetModeEffects(AArenaRunner* Player,bool Spawning)
     }
 }
 
-// Only designated single-box scenery can be crossed. Reverse trace the same
-// component for the exit, then repeat the original ray ignoring just that box.
-// This keeps the range limit and all other blocking components of the map.
+// Material-aware wallbang penetration for Modern Strike maps.
+// Solid brick / masonry (SaltMat_Brick) is always impenetrable. Penetrable
+// materials (wood, drywall, sheet metal, thin sandstone, or legacy CoverTag)
+// reverse-trace the struck volume and scale effective penetration depth by
+// surface density before continuing the ray.
 float SaltBallistics::PassCover(UWorld* World,ACharacter* Shooter,FVector Start,FVector End,
                            int32 Depth,FHitResult& Hit)
 {
     auto* Cover=Hit.GetComponent();
-    if(!Depth || !Cover || Hit.bStartPenetrating || !Cover->ComponentHasTag(SaltBallistics::CoverTag)) return 1.f;
+    if(!Depth || !Cover || Hit.bStartPenetrating || Cover->ComponentHasTag(SaltBallistics::MatBrick)) return 1.f;
+    float Density=1.f;
+    if(Cover->ComponentHasTag(SaltBallistics::MatWood)) Density=0.45f;
+    else if(Cover->ComponentHasTag(SaltBallistics::MatDrywall)) Density=0.55f;
+    else if(Cover->ComponentHasTag(SaltBallistics::MatMetal)) Density=0.85f;
+    else if(Cover->ComponentHasTag(SaltBallistics::MatSandstone)) Density=1.10f;
+    else if(!Cover->ComponentHasTag(SaltBallistics::CoverTag)) return 1.f;
     FCollisionQueryParams Query(SCENE_QUERY_STAT(SaltCover),false,Shooter);
     FHitResult Exit;
     if(!Cover->LineTraceComponent(Exit,End,Start,Query) || Exit.bStartPenetrating) return 1.f;
     const FVector Ray=(End-Start).GetSafeNormal();
     const double Distance=FVector::DotProduct(Exit.ImpactPoint-Hit.ImpactPoint,Ray);
-    if(Distance<=.1 || Distance>Depth || FVector::DotProduct(Ray,Exit.ImpactNormal)<=0) return 1.f;
+    const double EffectiveDist=Distance*double(Density);
+    if(Distance<=.1 || EffectiveDist>double(Depth) || FVector::DotProduct(Ray,Exit.ImpactNormal)<=0) return 1.f;
     Query.AddIgnoredComponent(Cover);
     FHitResult Next;
     if(auto* Mode=World->GetAuthGameMode<AArenaMode>())
@@ -807,7 +970,7 @@ float SaltBallistics::PassCover(UWorld* World,ACharacter* Shooter,FVector Start,
         FArenaLagComp::RefineRunnerHit(Start,End,Shooter,Next);
     }
     Hit=Next;
-    return .85f-.5f*float(Distance/Depth);
+    return .85f-.5f*float(EffectiveDist/double(Depth));
 }
 
 bool ASaltRunMode::PlayConversionAction(AArenaRunner* Player,bool Alternate,FVector Start,FVector Aim)
@@ -820,7 +983,7 @@ bool ASaltRunMode::PlayConversionAction(AArenaRunner* Player,bool Alternate,FVec
     if(Alternate && Kit!=SaltShop::Chime && Kit!=SaltShop::Veil){
         return true;
     }
-    if(Kit<0 || Kit>=ArenaCatalog::Size) return true;
+    if(Kit<0 || Kit>=ArenaCatalog::SaltSize) return true;
     const auto& Item=ArenaCatalog::View(Match,0,Kit);
     auto* Art=Match->FindComponentByClass<UArenaGearPool>();
     if(Alternate && (Kit==SaltShop::Chime || Kit==SaltShop::Veil)){
@@ -865,7 +1028,21 @@ bool ASaltRunMode::PlayConversionAction(AArenaRunner* Player,bool Alternate,FVec
     }
     if(Art) Art->PresentAction(Start,P->Scorecard()->GetPlayerId(),Kit,Alternate);
     const bool Blade=Kit==SaltShop::Knot;
-    if(!Blade) Aim=P->Spray.Fire(Aim,GetWorld()->GetTimeSeconds(),Kit,Match->Flow.Serial);
+    if(!Blade){
+        const bool bSuppressedShot=(Kit==SaltShop::M4A1S && P->bSuppressed);
+        if(!bSuppressedShot) P->LastUnsuppressedShotAt=GetWorld()->GetTimeSeconds();
+        const float CrouchScale=(P->bSaltCrouched && P->GetVelocity().Size2D()<=25.)?0.72f:1.f;
+        const FVector BaseAim=Aim.GetSafeNormal();
+        Aim=P->Spray.Fire(Aim,GetWorld()->GetTimeSeconds(),Kit,Match->Flow.Serial);
+        if(CrouchScale<1.f) Aim=FMath::Lerp(BaseAim,Aim.GetSafeNormal(),CrouchScale).GetSafeNormal();
+        const float MoveSpread=P->CurrentMoveSpreadRad();
+        if(MoveSpread>0.001f){
+            const double JitterSeed=double(FMath::RoundToInt(Match->Elapsed*1000.f))+double(P->Scorecard()->GetPlayerId())*13.7;
+            const double Angle=FMath::Fmod(JitterSeed*2.399963,UE_TWO_PI);
+            const FRotationMatrix Basis(Aim.Rotation());
+            Aim=(Aim+(Basis.GetUnitAxis(EAxis::Y)*FMath::Cos(Angle)+Basis.GetUnitAxis(EAxis::Z)*FMath::Sin(Angle))*MoveSpread).GetSafeNormal();
+        }
+    }
     const int32 Count=Kit==SaltShop::Fold?SaltShop::FanCount:1;
     P->Feedback(4);
     bool Contact=false;
@@ -981,20 +1158,42 @@ void ASaltRunMode::PhaseEntered(const FArenaFlowState& Flow)
             ResetRunner(P);
         }
     }else if(Flow.Phase=="Buy"){
+        bool bHalftimeSwap=false;
         if(Flow.Previous=="RoundEnd"){
             ++State->Round;
-            State->Attacking=1-State->Attacking;
+            if(Match->Rules.Goal>=6){
+                // True CS MR6/MR12 halftime: hold sides for first half, swap & reset economy at halftime!
+                if(State->Round==Match->Rules.Goal){
+                    State->Attacking=1-State->Attacking;
+                    bHalftimeSwap=true;
+                    LossStreak[0]=LossStreak[1]=0;
+                    Match->Notice=TEXT("HALFTIME — SIDES SWAPPED & ECONOMY RESET");
+                }
+            }else{
+                State->Attacking=1-State->Attacking;
+            }
         }
         State->LiveStartedAt=0;
         bPlantedThisRound=false;
         LastDefusalOutcome=ESaltDefusalOutcome::None;
+        if(bHostageRules){
+            for(int32 H=0;H<2;++H){
+                HostagePos[H]=SaltMap::HostageStart(Match->Layout,H);
+                HostageCarrier[H]=INDEX_NONE;
+                HostageRescued[H]=false;
+            }
+            SyncHostageNet();
+        }
         if(Match->PaneBroken){Match->PaneBroken=false; Match->OnPane(); PaneReset=0;}
         for(auto& P:Players){
             auto* Salt=CastChecked<ASaltRunner>(P.Get());
             Salt->bPlayedRound=false;
             Salt->PrimaryPaidThisRound=0;
             Salt->SidearmPaidThisRound=0;
-            if(Flow.Previous!="RoundEnd" || Salt->Health<=0) ResetModeEffects(Salt,false);
+            if(bHalftimeSwap){
+                Salt->Credits=SaltShop::StartingCash;
+                ResetModeEffects(Salt,false);
+            }else if(Flow.Previous!="RoundEnd" || Salt->Health<=0) ResetModeEffects(Salt,false);
             // Survivors keep unthrown grenades, armor, helmet, defuse kit, and carried weapons.
             Salt->GrenadeReadyAt=Salt->BlindedUntil=0;
             Salt->bUtilitySpent=false;
@@ -1097,6 +1296,56 @@ void ASaltRunMode::AdvanceMode(float Dt)
 #endif
     if(bNetProof && FParse::Param(FCommandLine::Get(),TEXT("TeamHandoff")) && Dt<1.f) return;
     if(State->bLobbyOpen || State->Flow.Phase!="Live") return;
+    UpdateRadar(Dt);
+    if(bHostageRules){
+        int32 AliveAtk=0, AliveDef=0;
+        const FVector RescueAt=SaltMap::RescueZone(Match->Layout);
+        for(const auto& P:Players){
+            if(!P || !P->Scorecard()) continue;
+            auto* Salt=Cast<ASaltRunner>(P.Get());
+            const int32 Team=P->Scorecard()->Team;
+            if(Team!=0 && Team!=1) continue;
+            const int32 Id=P->Scorecard()->GetPlayerId();
+            if(P->Health<=0){
+                for(int32 H=0;H<2;++H) if(HostageCarrier[H]==Id) HostageCarrier[H]=INDEX_NONE;
+                continue;
+            }
+            if(Team==State->Attacking) ++AliveAtk; else ++AliveDef;
+            if(Team==State->Attacking){
+                const FVector Loc=P->GetActorLocation();
+                const bool bInteract=Salt && (Salt->bHoldingInteract || P->Scorecard()->IsABot());
+                for(int32 H=0;H<2;++H){
+                    if(HostageRescued[H]) continue;
+                    if(HostageCarrier[H]==Id){
+                        HostagePos[H]=Loc;
+                        if(FVector::Dist2D(Loc,RescueAt)<=260.){
+                            HostageRescued[H]=true;
+                            HostageCarrier[H]=INDEX_NONE;
+                            if(Salt){
+                                Salt->Credits=FMath::Min(SaltShop::MaxCash,Salt->Credits+1000);
+                                Salt->AddLedgerEntry(TEXT("+$1000 Hostage Rescued"));
+                            }
+                            Match->Notice=TEXT("HOSTAGE RESCUED");
+                            SyncHostageNet();
+                            FinishSide(State->Attacking);
+                            return;
+                        }
+                    }else if(HostageCarrier[H]==INDEX_NONE && bInteract && FVector::Dist2D(Loc,HostagePos[H])<=135.){
+                        HostageCarrier[H]=Id;
+                        if(Salt){
+                            Salt->Credits=FMath::Min(SaltShop::MaxCash,Salt->Credits+300);
+                            Salt->AddLedgerEntry(TEXT("+$300 Hostage Pickup"));
+                        }
+                        Match->Notice=TEXT("HOSTAGE PICKED UP — ESCORT TO RESCUE ZONE");
+                    }
+                }
+            }
+        }
+        SyncHostageNet();
+        if(AliveAtk==0) FinishSide(1-State->Attacking);
+        else if(AliveDef==0) FinishSide(State->Attacking);
+        return;
+    }
     if(bDefusalRules){
         int32 AliveAttackers=0, AliveDefenders=0;
         int32 DefuserCandidate=INDEX_NONE;
@@ -1119,7 +1368,7 @@ void ASaltRunMode::AdvanceMode(float Dt)
                 if(Defusal.CarrierId==Id){
                     int32 InSite=INDEX_NONE;
                     for(int32 S=0;S<2;++S){
-                        if(FVector::Dist2D(Loc,Saltworks::Site(S))<=Saltworks::SiteRadius){ InSite=S; break; }
+                        if(FVector::Dist2D(Loc,SaltMap::Site(Match->Layout,S))<=SaltMap::SiteRadius(Match->Layout)){ InSite=S; break; }
                     }
                     if(Defusal.StepPlant(Id,InSite,bHolding && InSite!=INDEX_NONE,InSite!=INDEX_NONE,Loc,Dt)){
                         bPlantedThisRound=true;
@@ -1171,7 +1420,7 @@ void ASaltRunMode::AdvanceMode(float Dt)
         Alive[Team]=true;
         const FVector Feet=P->GetActorLocation()-FVector(0,0,88);
         for(int32 I=0;I<2;++I)
-            if(FVector::Dist2D(Feet,Saltworks::Site(I))<=Saltworks::SiteRadius && FMath::Abs(Feet.Z)<80)
+            if(FVector::Dist2D(Feet,SaltMap::Site(Match->Layout,I))<=SaltMap::SiteRadius(Match->Layout) && FMath::Abs(Feet.Z)<180)
                 Inside[Team][I]=true;
     }
     const int32 Attack=State->Attacking, Guard=1-Attack;
@@ -1438,6 +1687,82 @@ void ASaltHUD::DrawHUD()
         const float Below=Buying?Layout.Below()+68.f:Controls?97.f:68.f;
         DrawRect(Ink,Origin,Top+Below*Scale,Width*Scale,32*Scale);
         Label(Player->ShopNotice,14,Below+16,Width-28,1.06f,Alert);
+    }
+    // Pro Arsenal hint line in Buy menu (never disturbs cards 0..14 layout).
+    if(Buying){
+        const float ProY=Layout.Below()+70.f;
+        DrawRect(Ink,Origin,Top+ProY*Scale,Width*Scale,28*Scale);
+        Label(TEXT("PRO ARSENAL HOTKEYS:   [M] M4A1-S ($2900 CT)    [X] DESERT EAGLE ($700)    [V] MOLOTOV ($400)"),
+            14,ProY+14,Width-28,0.98f,Gold);
+    }
+    // Tactical Minimap Radar (top-left, below arena banner) during Live play.
+    if(!Buying && !Lobby && State->Flow.Phase=="Live" && Player->Health>0){
+        const float RS=FMath::Min(Canvas->SizeX/1440.f,Canvas->SizeY/810.f);
+        const float MapSize=156.f*RS, RX=24.f*RS, RY=86.f*RS;
+        const FVector2D Bounds=SaltMap::RadarBounds(State->Layout);
+        const float Half=MapSize*0.5f;
+        const FVector2D Center(RX+Half,RY+Half);
+        DrawRect(FLinearColor(.006f,.014f,.022f,.86f),RX,RY,MapSize,MapSize);
+        DrawRect(Accent,RX,RY,MapSize,2.f*RS);
+        auto ToRadar=[&](const FVector& WorldPos)->FVector2D{
+            const float NX=FMath::Clamp(float(WorldPos.X/FMath::Max(100.,Bounds.X)),-0.92f,0.92f);
+            const float NY=FMath::Clamp(float(WorldPos.Y/FMath::Max(100.,Bounds.Y)),-0.92f,0.92f);
+            return FVector2D(Center.X+NX*Half,Center.Y+NY*Half);
+        };
+        // Draw Bomb Sites A/B or Hostage/Rescue markers
+        if(State->HostageNet.bEnabled){
+            const FVector2D RZ=ToRadar(FVector(State->HostageNet.RescueZone));
+            DrawRect(FLinearColor(.14f,1.f,.44f,.45f),RZ.X-10*RS,RZ.Y-10*RS,20*RS,20*RS);
+            DrawText(TEXT("R"),FLinearColor(.14f,1.f,.44f),RZ.X-4*RS,RZ.Y-6*RS,FArenaUIStyle::CanvasFont(),0.8f*RS);
+            if(!State->HostageNet.bRescued0){
+                const FVector2D H0=ToRadar(FVector(State->HostageNet.Pos0));
+                DrawRect(Gold,H0.X-4*RS,H0.Y-4*RS,8*RS,8*RS);
+            }
+            if(!State->HostageNet.bRescued1){
+                const FVector2D H1=ToRadar(FVector(State->HostageNet.Pos1));
+                DrawRect(Gold,H1.X-4*RS,H1.Y-4*RS,8*RS,8*RS);
+            }
+        }else{
+            for(int32 SIdx=0;SIdx<2;++SIdx){
+                const FVector2D SP=ToRadar(SaltMap::Site(State->Layout,SIdx));
+                DrawRect(FLinearColor(1.f,.48f,.12f,.28f),SP.X-9*RS,SP.Y-9*RS,18*RS,18*RS);
+                DrawText(SIdx==0?TEXT("A"):TEXT("B"),Gold,SP.X-4*RS,SP.Y-6*RS,FArenaUIStyle::CanvasFont(),0.82f*RS);
+            }
+            if(State->DefusalNet.bEnabled && State->DefusalNet.Phase>=uint8(ESaltCorePhase::Dropped)){
+                const FVector2D BP=ToRadar(FVector(State->DefusalNet.CoreLocation));
+                DrawRect(Alert,BP.X-4*RS,BP.Y-4*RS,8*RS,8*RS);
+            }
+        }
+        // Teammates + spotted/firing enemy radar blips
+        const int32 MyTeam=Player->Scorecard()->Team;
+        for(const auto& Blip:State->RadarBlips){
+            const bool bAlly=(int32(Blip.Team)==MyTeam);
+            if(!bAlly && !Blip.bFiring) continue;
+            const FVector2D Pt=ToRadar(FVector(Blip.Location));
+            const FLinearColor Col=bAlly?FLinearColor(.16f,.92f,1.f):Alert;
+            const float Dot=bAlly?3.2f*RS:4.0f*RS;
+            DrawRect(Col,Pt.X-Dot,Pt.Y-Dot,Dot*2.f,Dot*2.f);
+        }
+        // Self marker + view direction tick
+        const FVector2D Self=ToRadar(Player->GetActorLocation());
+        const FVector Fwd=Player->GetControlRotation().Vector().GetSafeNormal2D();
+        DrawLine(Self.X,Self.Y,Self.X+float(Fwd.X)*13.f*RS,Self.Y+float(Fwd.Y)*13.f*RS,FLinearColor::White,1.8f*RS);
+        DrawRect(FLinearColor(.16f,1.f,.48f),Self.X-3.5f*RS,Self.Y-3.5f*RS,7.f*RS,7.f*RS);
+    }
+    // Teammate Spectator HUD overlay (public fields only — respects COND_OwnerOnly privacy).
+    if(!Buying && !Lobby && Player->Health<=0 && PlayerOwner){
+        if(const auto* Focus=Cast<ASaltRunner>(PlayerOwner->GetViewTarget()); Focus && Focus!=Player && Focus->Scorecard()){
+            const float SS=FMath::Min(Canvas->SizeX/1440.f,Canvas->SizeY/810.f);
+            const float BW=520.f*SS, BH=52.f*SS, BX=(Canvas->SizeX-BW)*0.5f, BY=Canvas->SizeY-92.f*SS;
+            DrawRect(Ink,BX,BY,BW,BH);
+            DrawRect(Accent,BX,BY,BW,3.f*SS);
+            const FString Wep=Kits.IsValidIndex(Focus->Kit)?Kits[Focus->Kit].Name().ToString():TEXT("WEAPON");
+            const FString SpecLine=FString::Printf(TEXT("SPECTATING  %s    |    HP %d    |    %s"),
+                *Focus->Scorecard()->GetPlayerName().Left(18),Focus->Health,*Wep);
+            DrawText(SpecLine,FLinearColor::White,BX+16.f*SS,BY+10.f*SS,FArenaUIStyle::CanvasFont(),1.06f*SS);
+            DrawText(Player->bSpectateThirdPerson?TEXT("LMB/RMB CYCLE TEAMMATE   |   SPACE: 1ST PERSON"):TEXT("LMB/RMB CYCLE TEAMMATE   |   SPACE: 3RD PERSON"),
+                Muted,BX+16.f*SS,BY+31.f*SS,FArenaUIStyle::CanvasFont(),0.88f*SS);
+        }
     }
 #if WITH_EDITOR
     SampleShop(*Player,*State);

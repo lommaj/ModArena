@@ -1,3 +1,4 @@
+#include "Fortress.h"
 #include "ArenaMode.h"
 #include "AI/ArenaNavSystem.h"
 #include "Mods/ArenaCustomMap.h"
@@ -152,7 +153,12 @@ void AArenaMode::BeginPlay()
         Match->Rules.Load(TEXT("Foundry"));
     }
     const FString Layout=UGameplayStatics::ParseOption(OptionsString,TEXT("Arena"));
-    if(Layout==TEXT("PumpHouse") || Layout==TEXT("Spillway") || Layout=="Sunlock" || Layout=="Cableworks" || Layout==TEXT("Orbital") || Layout.StartsWith(TEXT("Custom_")) || (Layout=="Saltworks" && GetClass()->GetName()=="SaltRunMode")) Match->Layout=Layout;
+    const bool bClassicArena=Layout==TEXT("LongestYard") || Layout==TEXT("CampingGrounds") || Layout==TEXT("SpaceCTF") ||
+        Layout==TEXT("Deck16") || Layout==TEXT("FacingWorlds") || Layout==TEXT("Morpheus");
+    const bool bSaltMap=GetClass()->GetName()=="SaltRunMode" &&
+        (Layout=="Saltworks" || Layout==TEXT("DustII") || Layout==TEXT("Inferno") || Layout==TEXT("Nuke") || Layout==TEXT("Office"));
+    if(Layout==TEXT("PumpHouse") || Layout==TEXT("Spillway") || FFortressMap::IsFortressLayout(Layout) || Layout==TEXT("Orbital") ||
+       bClassicArena || Layout.StartsWith(TEXT("Custom_")) || bSaltMap) Match->Layout=Layout;
     else if(!Layout.IsEmpty() && Layout!=TEXT("Foundry") && !(Layout=="Conduit" && Match->Rules.Title=="SURGE")){
         UE_LOG(LogTemp,Warning,TEXT("Unknown arena %s. Using Foundry."),*Layout);
         Match->Notice=TEXT("Unknown arena. Loading Foundry.");
@@ -386,10 +392,20 @@ void AArenaState::BuildGeometry()
     };
     if(Layout.StartsWith(TEXT("Custom_")) && BuildCustomMap(Layout.Mid(7))){ LogBatches(); return; }
     if(Layout=="Saltworks"){ BuildSaltworks(); LogBatches(); return; }
-    if((Layout=="Sunlock" || Layout=="Cableworks") && BuildFortress()){ LogBatches(); return; }
+    if(Layout==TEXT("DustII")){ BuildDustII(); LogBatches(); return; }
+    if(Layout==TEXT("Inferno")){ BuildInferno(); LogBatches(); return; }
+    if(Layout==TEXT("Nuke")){ BuildNuke(); LogBatches(); return; }
+    if(Layout==TEXT("Office")){ BuildOffice(); LogBatches(); return; }
+    if(FFortressMap::IsFortressLayout(Layout) && BuildFortress()){ LogBatches(); return; }
     if(Layout==TEXT("PumpHouse")){ BuildPumpHouse(); LogBatches(); return; }
     if(Layout==TEXT("Spillway")){ BuildSpillway(); LogBatches(); return; }
     if(Layout==TEXT("Orbital")){ BuildOrbital(); LogBatches(); return; }
+    if(Layout==TEXT("LongestYard")){ BuildLongestYard(); LogBatches(); return; }
+    if(Layout==TEXT("CampingGrounds")){ BuildCampingGrounds(); LogBatches(); return; }
+    if(Layout==TEXT("SpaceCTF")){ BuildSpaceCTF(); LogBatches(); return; }
+    if(Layout==TEXT("Deck16")){ BuildDeck16(); LogBatches(); return; }
+    if(Layout==TEXT("FacingWorlds")){ BuildFacingWorlds(); LogBatches(); return; }
+    if(Layout==TEXT("Morpheus")){ BuildMorpheus(); LogBatches(); return; }
     const FLinearColor Iron(.075f,.092f,.12f), Steel(.24f,.28f,.32f), Dark(.022f,.032f,.047f);
     const FLinearColor Cold(.12f,.76f,1), Hot(1,.155f,.027f), White(.84f,.94f,1);
     auto Lamp=[&](FVector Pos,FLinearColor Color,float Power,float Radius){

@@ -66,8 +66,9 @@ UStaticMeshComponent* AArenaState::Boulder(FVector At,FVector Size,FRotator Rota
 // Only the HealthItem root owns the pickup position and respawn visibility.
 void AArenaState::BuildHealthItem()
 {
+    if(!bHasHealthItem) return;
     // Permanent grounded holographic health station pad (stays visible during respawn cooldown).
-    const FVector PadPos(0,0,2);
+    const FVector PadPos=HealthItemPos+FVector(0,0,2);
     const FLinearColor PadBase(.022f,.028f,.034f), PadRim(.04f,.95f,.52f);
     UStaticMesh* CylMesh=LoadObject<UStaticMesh>(nullptr,TEXT("/Engine/BasicShapes/Cylinder.Cylinder"));
     if(auto* Disc=Panel(PadPos,{96,96,3},PadBase,0,false)){
@@ -85,7 +86,7 @@ void AArenaState::BuildHealthItem()
     if(GetNetMode()!=NM_DedicatedServer){
         auto* GlowLight=NewObject<UPointLightComponent>(this);
         GlowLight->SetMobility(EComponentMobility::Movable);
-        GlowLight->SetWorldLocation({0,0,46});
+        GlowLight->SetWorldLocation(HealthItemPos+FVector(0,0,46));
         GlowLight->SetLightColor(FLinearColor(.08f,1.f,.56f));
         GlowLight->SetIntensityUnits(ELightUnits::Candelas);
         GlowLight->SetIntensity(18.f);
@@ -94,9 +95,9 @@ void AArenaState::BuildHealthItem()
         GlowLight->RegisterComponent();
     }
 
-    // Stylized PBR tactical medkit floating and rotating at Center(0,0,50).
+    // Stylized PBR tactical medkit floating and rotating at Center(HealthItemPos + Z50).
     TGuardValue<bool> DynamicItem(bBuildingMap,false);
-    const FVector Center(0,0,50);
+    const FVector Center=HealthItemPos+FVector(0,0,50);
     const TCHAR* MedkitPath=TEXT("/Game/Pickups/Roster/SM_Pickup_Medkit");
     if(UStaticMesh* Authored=FPackageName::DoesPackageExist(MedkitPath)?LoadObject<UStaticMesh>(nullptr,MedkitPath):nullptr){
         HealthItem=NewObject<UStaticMeshComponent>(this);

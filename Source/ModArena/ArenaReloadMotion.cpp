@@ -17,6 +17,8 @@ FMagazinePath MagazinePath(ArenaCatalog::EForm Form)
         case EForm::SaltPrism: return {{16.4,-1,-8.6},0,5};
         case EForm::Spark: return {{-1.8,-1,-13.6},-.24,10};
         case EForm::Veil: return {{-4.1,-1,-12.2},-.27,9.5};
+        case EForm::M4A1S: return {{18.0,-1,-9.0},.14,6};
+        case EForm::Deagle: return {{-2.0,-1,-13.0},-.22,10};
         default: return {};
     }
 }
@@ -39,7 +41,7 @@ void DriveMagazine(ArenaView::FReloadPose& Pose,ArenaCatalog::EForm Form,float T
     Pose.bInsert=Pose.bSplit;
 
     const double Rack=Ramp(.725f,.785f)-Ramp(.785f,.86f);
-    const bool Pistol=Form==EForm::Spark || Form==EForm::Veil;
+    const bool Pistol=Form==EForm::Spark || Form==EForm::Veil || Form==EForm::Deagle;
     const FVector RackPoint=Form==EForm::SaltPrism?FVector(.4-5.*Rack,-7.,-2.6+2.1*Rack):
         Pistol?FVector(2.-3.4*Rack,-4.,-.3):FVector(8.-4.5*Rack,-4.5,-1.);
     const FVector Start=Held?Seat:Rest;
@@ -59,7 +61,7 @@ ArenaView::FReloadPose ArenaView::ReloadPose(ArenaCatalog::EForm Form,float Prog
 {
     using ArenaCatalog::EForm;
     FReloadPose Out;
-    const bool Pistol=Form==EForm::Spark || Form==EForm::Veil;
+    const bool Pistol=Form==EForm::Spark || Form==EForm::Veil || Form==EForm::Deagle;
     const bool Bolt=Form==EForm::SaltPrism;
     const bool Shell=Form==EForm::Fold;
     if(Stable || !FMath::IsFinite(Progress) || Progress<=0 || Progress>=1 ||

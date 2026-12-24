@@ -13,7 +13,8 @@
 #include "HAL/IConsoleManager.h"
 
 namespace {
-const TCHAR* Maps[]={TEXT("PumpHouse"),TEXT("Spillway"),TEXT("Foundry"),TEXT("Sunlock"),TEXT("Cableworks"),TEXT("Orbital")};
+const TCHAR* Maps[]={TEXT("PumpHouse"),TEXT("Spillway"),TEXT("Foundry"),TEXT("Sunlock"),TEXT("Cableworks"),TEXT("Orbital"),
+    TEXT("LongestYard"),TEXT("CampingGrounds"),TEXT("SpaceCTF"),TEXT("Deck16"),TEXT("FacingWorlds"),TEXT("Morpheus")};
 const TCHAR* Profiles[]={TEXT("Foundry"),TEXT("Orbit"),TEXT("Surge")};
 const TCHAR* ArenaMenuSettings=TEXT("ModArena.View");
 const TCHAR* ArenaMenuLabels[]={TEXT("Resume"),TEXT("Arena"),TEXT("Rules"),TEXT("Play"),TEXT("Free run"),TEXT("Damage lab"),
@@ -27,8 +28,11 @@ FString AArenaRunner::MenuPlaylist() const
 {
     // Bundled conversions share existing playlists but travel to distinct game classes.
     if(ChoiceMode==7 || ChoiceMode==9) return TEXT("DM");
-    if(ChoiceMode==8) return TEXT("CTF");
+    if(ChoiceMode==8 || ChoiceMode==13) return TEXT("CTF");
     if(ChoiceMode==10) return TEXT("INSTAFREEZECTF");
+    if(ChoiceMode==11) return TEXT("DUEL");
+    if(ChoiceMode==12) return TEXT("CLANARENA");
+    if(ChoiceMode==14) return TEXT("DOM");
     static const TCHAR* Modes[]={TEXT("DM"),TEXT("TDM"),TEXT("CTF"),TEXT("INSTAGIB"),TEXT("FREEZE"),TEXT("INSTAFREEZE"),TEXT("SALTRUN")};
     return Modes[FMath::Clamp(ChoiceMode,0,6)];
 }
@@ -143,7 +147,7 @@ void AArenaRunner::SelectMenu(int32 Row,int32 Step)
     if(bSessionMenu){ LocalAction(Row,Step); return; }
     switch(Row){
     case 0: ToggleMenu(); return;
-    case 1: ChoiceMap=(ChoiceMap+Step+6)%6; if(ChoiceMap==3 || ChoiceMap==4) ChoiceMode=2; return;
+    case 1: ChoiceMap=(ChoiceMap+Step+int32(UE_ARRAY_COUNT(Maps)))%int32(UE_ARRAY_COUNT(Maps)); if(ChoiceMap==3 || ChoiceMap==4 || ChoiceMap==8 || ChoiceMap==10) ChoiceMode=2; return;
     case 2:
         ChoiceRules=(ChoiceRules+Step+3)%3;
         if(ChoiceRules==2) ChoiceBits|=FArenaRules::DoubleJump;
@@ -165,6 +169,9 @@ void AArenaRunner::SelectMenu(int32 Row,int32 Step)
     case 16: bStableView=!bStableView; break;
     case 17: bContrastReticle=!bContrastReticle; break;
     case 18: GorePreset=(GorePreset+Step+4)%4; break;
+    case 19: ReticleStyle=(ReticleStyle+Step+5)%5; break;
+    case 20: ReticleColor=(ReticleColor+Step+5)%5; break;
+    case 21: bShowCGaz=!bShowCGaz; break;
     case 15: if(GetWorld()->WorldType==EWorldType::Game) CastChecked<APlayerController>(GetController())->ConsoleCommand(TEXT("quit")); return;
     default:return;
     }

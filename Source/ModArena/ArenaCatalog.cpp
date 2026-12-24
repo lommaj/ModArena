@@ -18,7 +18,7 @@ namespace ArenaCatalog
 {
 // Wire order is local to each catalog. The action ID is the stable event key.
 // Priority is a relative preference. Zero means a fallback or a fixed kit.
-const FRow Base[Size]={
+const FRow Base[BaseSize]={
     {TEXT("PULSE"),TEXT("pulse"),0,100,{1.f,.74f,.28f},EForm::Pulse,TEXT("starter"),8000,0,0,10,105,false,TEXT("/Game/Pickups/Armory/SM_Pulse")},
     {TEXT("TIDE"),TEXT("fan"),16,950,{1.f,.70f,.24f},EForm::Tide,TEXT("spread"),2400,2,0,10,12,false,TEXT("/Game/Pickups/Armory/SM_Tide")},
     {TEXT("NOVA"),TEXT("burst"),80,75,{1.f,.56f,.14f},EForm::Nova,TEXT("rapid"),4200,1,0,12,18,false,TEXT("/Game/Pickups/Armory/SM_Nova")},
@@ -27,7 +27,8 @@ const FRow Base[Size]={
     {TEXT("VORTEX"),TEXT("splash"),12,800,{1.f,.44f,.06f},EForm::Vortex,TEXT("impact"),3500,4,0,0,0,false,TEXT("/Game/Pickups/Armory/SM_Vortex")},
     {TEXT("ARC"),TEXT("channel"),100,50,{.26f,.78f,1.f},EForm::Arc,TEXT("sustained"),1100,5,0,0,0,false,TEXT("/Game/Pickups/Armory/SM_Arc")},
     {TEXT("PRISM"),TEXT("focus"),10,1450,{.12f,.86f,1.f},EForm::Prism,TEXT("precision"),8000,6,0,0,0,false,TEXT("/Game/Pickups/Armory/SM_Prism")},
-    {TEXT("ECLIPSE"),TEXT("field"),40,105,{.08f,.74f,1.f},EForm::Eclipse,TEXT("control"),2600,7,0,0,0,false,TEXT("/Game/Pickups/Armory/SM_Eclipse")}
+    {TEXT("ECLIPSE"),TEXT("field"),40,105,{.08f,.74f,1.f},EForm::Eclipse,TEXT("control"),2600,7,0,0,0,false,TEXT("/Game/Pickups/Armory/SM_Eclipse")},
+    {TEXT("BFG10K"),TEXT("bfg10k"),15,200,{.12f,1.f,.36f},EForm::BFG10K,TEXT("super"),4200,9,0,100,100,false,TEXT("/Game/Pickups/Armory/SM_BFG10K")}
 };
 static FRow CircuitRow(uint8 Slot,const TCHAR* Label,const TCHAR* Action,FLinearColor Tint,EForm Form,
                        const TCHAR* Category,uint8 Priority,const TCHAR* Mesh)
@@ -66,7 +67,9 @@ const FRow Salt[]={
     {TEXT("FOLD"),TEXT("fold"),0,580,{1.f,.32f,.085f},EForm::Fold,TEXT("spread"),1850,0,3,18,0,false,TEXT("/Game/Pickups/Armory/SM_Fold")},
     {TEXT("CHIME"),TEXT("chime"),0,185,{.10f,1.f,.62f},EForm::Chime,TEXT("support"),3200,0,3,32,0,false,TEXT("/Game/Pickups/Armory/SM_Chime")},
     {TEXT("KNOT"),TEXT("knot"),0,240,{1.f,.024f,.086f},EForm::Knot,TEXT("contact"),195,0,1,55,0,false,TEXT("/Game/Pickups/Armory/SM_Knot")},
-    {TEXT("VEIL"),TEXT("veil"),0,165,{1.f,.78f,.095f},EForm::Veil,TEXT("utility"),3500,0,2,34,0,false,TEXT("/Game/Pickups/Armory/SM_Veil")}
+    {TEXT("VEIL"),TEXT("veil"),0,165,{1.f,.78f,.095f},EForm::Veil,TEXT("utility"),3500,0,2,34,0,false,TEXT("/Game/Pickups/Armory/SM_Veil")},
+    {TEXT("M4A1S"),TEXT("m4a1s"),0,95,{.18f,.62f,1.f},EForm::M4A1S,TEXT("assault"),8000,0,2,33,0,true,TEXT("/Game/Pickups/Armory/SM_M4A1S")},
+    {TEXT("DEAGLE"),TEXT("deagle"),0,260,{.92f,.82f,.52f},EForm::Deagle,TEXT("sidearm"),6200,0,1,53,0,true,TEXT("/Game/Pickups/Armory/SM_Deagle")}
 };
 const FRow Relay[]={
     {TEXT("SWIFT"),TEXT("swift"),0,95,{.02f,.95f,.66f},EForm::Courier,TEXT("courier"),8000,0,0,18,30,false,TEXT("/Game/Pickups/Armory/SM_Swift")},
@@ -156,6 +159,9 @@ FText FRow::Name() const
     case EForm::Tranquilizer: Title=TEXT("TRANQUILIZER GUN"); break;
     case EForm::Wrench: Title=TEXT("ENGINEER WRENCH"); break;
     case EForm::RailPistol: Title=TEXT("RAIL PISTOL"); break;
+    case EForm::BFG10K: Title=TEXT("BFG10K"); break;
+    case EForm::M4A1S: Title=TEXT("M4A1-S CARBINE"); break;
+    case EForm::Deagle: Title=TEXT("DESERT EAGLE"); break;
     default: break;
     }
     return FText::AsLocalizable_Advanced(TEXT("ModArena.Weapons"),Action,Title);
@@ -184,6 +190,7 @@ int32 Kit(const AArenaRunner* Player)
             if(P->RelayRole==Relay::Pyro) return Relay::Count+0;
             if(P->RelayRole==Relay::Engineer) return Relay::Count+1;
             if(P->RelayRole==Relay::Spy) return Relay::Count+2;
+            if(P->HasSecondaryWeapon()) return Relay::Count+3; // Shared backup Shotgun (SM_Tide)
         }
         return P->RelayRole;
     }
@@ -200,6 +207,7 @@ const FRow& View(const AArenaState* State,int32 Slot,int32 KitIndex)
         if(Sub==0) return RelaySidearmsArr[0];
         if(Sub==1) return RelaySidearmsArr[1];
         if(Sub==2) return Salt[7]; // Spy knife (Knot)
+        if(Sub==3) return Base[1]; // Shared backup Shotgun (Tide)
     }
     if(Items.IsEmpty()) return Base[0];
     return Items[Items.IsValidIndex(Index)?Index:0];
@@ -257,7 +265,7 @@ static FString Fingerprint(const FString& Pack,TConstArrayView<FRow> Items)
             SaltShop::ArmorCost,SaltShop::ArmorCapacity,SaltShop::Restore,SaltShop::Radius,SaltShop::FanCount,SaltShop::FanStep);
         for(int32 I=0;I<Items.Num();++I)
             Canonical+=FString::Printf(TEXT("|price=%d,%d"),SaltShop::DollarCost(I),SaltShop::KillReward(I));
-        static_assert(UE_ARRAY_COUNT(SaltAmmo::Rules)==Size);
+        static_assert(UE_ARRAY_COUNT(SaltAmmo::Rules)==SaltSize);
         for(const auto& Rule:SaltAmmo::Rules)
             Canonical+=FString::Printf(TEXT("|ammo=%d,%d,%d"),Rule.Capacity,Rule.Reserve,Rule.ReloadMS);
         for(const auto& Kit:SaltBallistics::Kits)
@@ -450,7 +458,7 @@ bool FCoreCatalogTest::RunTest(const FString&)
             TestTrue(TEXT("Unselected kit cannot block base"),Error.IsEmpty());
         }
     }
-    TArray<FRow> Copy(Base,Size);
+    TArray<FRow> Copy(Base,BaseSize);
     Copy[2].Label=Copy[1].Label;
     TestFalse(TEXT("Duplicate label"),Validate(TEXT("arena"),Copy,true));
     Copy[2]=Base[2]; Copy[3].Action=TEXT("unknown");
@@ -464,7 +472,7 @@ bool FCoreCatalogTest::RunTest(const FString&)
         Trade(TEXT("salt"),1,2,Left,Left) && Left==250 && Trade(TEXT("salt"),2,0,Left,Left) && Left==5000);
     TestTrue(TEXT("No duplicate debit"),!Trade(TEXT("salt"),1,1,2,Left) && Left==2);
     TestTrue(TEXT("Reject unavailable"),!Trade(TEXT("salt"),0,2,2,Left) && Left==2 &&
-        !Trade(TEXT("salt"),-1,0,1,Left) && !Trade(TEXT("salt"),0,9,4,Left));
+        !Trade(TEXT("salt"),-1,0,1,Left) && !Trade(TEXT("salt"),0,SaltSize,4,Left));
     TestFalse(TEXT("No shop in Relay"),Trade(TEXT("relay"),0,1,4,Left));
     TArray<FRow> Changed(Salt,UE_ARRAY_COUNT(Salt));
     Changed[2].Cost++;

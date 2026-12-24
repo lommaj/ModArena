@@ -21,7 +21,9 @@ static FString RuleDigest(const FString& Profile)
 
 constexpr int Scores[]={0,1,3,5,10,20,30};
 constexpr int Minutes[]={1,5,10,15,20,0};
-constexpr const TCHAR* Arenas[]={TEXT("PumpHouse"),TEXT("Spillway"),TEXT("Foundry"),TEXT("Sunlock"),TEXT("Cableworks"),TEXT("Orbital")};
+constexpr const TCHAR* Arenas[]={TEXT("PumpHouse"),TEXT("Spillway"),TEXT("Foundry"),TEXT("Sunlock"),TEXT("Cableworks"),TEXT("Orbital"),
+    TEXT("LongestYard"),TEXT("CampingGrounds"),TEXT("SpaceCTF"),TEXT("Deck16"),TEXT("FacingWorlds"),TEXT("Morpheus"),
+    TEXT("2Fort"),TEXT("Well"),TEXT("Badlands"),TEXT("Dustbowl")};
 constexpr const TCHAR* Modes[]={TEXT("DM"),TEXT("TDM"),TEXT("CTF"),TEXT("INSTAGIB"),TEXT("FREEZE"),TEXT("INSTAFREEZE"),TEXT("SALTRUN")};
 }
 
@@ -38,9 +40,11 @@ void AArenaMode::ReadHostedSettings()
     for(int I=0;I<UE_ARRAY_COUNT(ArenaRoom::Modes);++I)
         if(Match->Playlist==ArenaRoom::Modes[I]) G->LobbyMode=I;
     if(Match->Playlist=="INSTAFREEZECTF") G->LobbyMode=10;
+    if(Match->Playlist=="DUEL") G->LobbyMode=11;
+    if(Match->Playlist=="CLANARENA") G->LobbyMode=12;
     if(GetClass()->GetName()=="RelayMode") G->LobbyMode=8;
     if(GetClass()->GetName()=="SurgeMode") G->LobbyMode=7;
-    if(GetClass()->GetName()=="CircuitMode") G->LobbyMode=9;
+    if(GetClass()->GetName()=="CircuitMode") G->LobbyMode=Match->CaptureGame()?13:Match->DominationGame()?14:9;
     G->LobbyBits=Match->Rules.Switches;
     G->LobbyRules=Match->Rules.Title=="ORBIT"?1:0;
     G->bRelayCrew=UGameplayStatics::ParseOption(OptionsString,TEXT("RelayCrew"))==TEXT("1");
@@ -106,26 +110,30 @@ FString AArenaRunner::LobbyOptions(bool Host,bool Free) const
 {
     const auto* G=GetGameInstance<UArenaInstance>();
     using namespace ArenaRoom;
-    int Mode=Free && ChoiceMode!=9?0:ChoiceMode;
-    FString Map=Mode==6?TEXT("Saltworks"):Mode==7?TEXT("Conduit"):Arenas[FMath::Clamp(ChoiceMap,0,Mode==9?5:5)];
-    FString Profile=ChoiceRules==1 && Mode!=9?TEXT("Orbit"):TEXT("Foundry");
+    const bool bCircuitMode=(ChoiceMode==9 || ChoiceMode==13 || ChoiceMode==14);
+    int Mode=Free && !bCircuitMode?0:ChoiceMode;
+    static const TCHAR* SaltMaps[]={TEXT("Saltworks"),TEXT("Saltworks"),TEXT("DustII"),TEXT("Inferno"),TEXT("Nuke"),TEXT("Office")};
+    const int32 SaltPick=FMath::Clamp(SaltMapChoice,0,5);
+    FString Map=Mode==6?FString(SaltMaps[SaltPick]):Mode==7?TEXT("Conduit"):Arenas[FMath::Clamp(ChoiceMap,0,int32(UE_ARRAY_COUNT(Arenas))-1)];
+    FString Profile=ChoiceRules==1 && !bCircuitMode?TEXT("Orbit"):TEXT("Foundry");
     if(Mode==7) Profile=TEXT("Surge");
     else if(Mode<3 && G){
         const FString& Local=GetNetMode()==NM_ListenServer?ChoiceCommunity:G->LobbyProfile;
         if(!Local.IsEmpty()) Profile=TEXT("Community_")+Local;
     }
     const TCHAR* Type=Mode==6?TEXT("SaltRunMode"):Mode==7?TEXT("SurgeMode"):
-        Mode==8?TEXT("RelayMode"):Mode==9?TEXT("CircuitMode"):TEXT("ArenaMode");
+        Mode==8?TEXT("RelayMode"):(Mode==9 || Mode==13 || Mode==14)?TEXT("CircuitMode"):TEXT("ArenaMode");
     const FString Playlist=Free?FString(TEXT("DM")):MenuPlaylist();
     const bool Ice=Mode==4 || Mode==5;
     const int Target=Ice?FMath::Clamp(GoalChoice+3,3,30):Mode==6?(bSaltSeries?3:2):Scores[FMath::Clamp(GoalChoice,0,6)];
     return FString::Printf(TEXT("game=/Script/ModArena.%s?Arena=%s?Profile=%s?Mode=%s?Practice=%d?Switches=%d?Target=%d?TimeLimit=%d?Front=%s"),
         Type,*Map,*Profile,*Playlist,int(Free),ChoiceBits|(Mode==7?2:0),Target,
         Ice?0:Minutes[FMath::Clamp(TimeChoice,0,5)]*60,Host?TEXT("Room?listen"):TEXT("Match"))+
-        (Host?FString::Printf(TEXT("?BotSlots=%d"),FMath::Clamp(ChoiceBots,0,4)):
-            Mode==0 && !Free && G?FString::Printf(TEXT("?BotSlots=%d"),FMath::Clamp(G->SoloRivals,0,ArenaTeams::MaxBots)):
+        (Host?FString::Printf(TEXT("?BotSlots=%d"),Mode==11?FMath::Clamp(ChoiceBots,0,1):FMath::Clamp(ChoiceBots,0,4)):
+            (Mode==0 || Mode==11) && !Free && G?FString::Printf(TEXT("?BotSlots=%d"),Mode==11?1:FMath::Clamp(G->SoloRivals,0,ArenaTeams::MaxBots)):
             Mode==8 && !Free && bRelayCrew?FString(TEXT("?RelayCrew=1")):FString())+
-        (Mode==6 && !Free && bSaltDefusal?FString(TEXT("?Defusal=1")):FString());
+        (Mode==6 && !Free && (bSaltDefusal || (SaltPick>=1 && SaltPick<=4))?FString(TEXT("?Defusal=1")):
+         Mode==6 && !Free && SaltPick==5?FString(TEXT("?Objective=Hostage")):FString());
 }
 
 void AArenaRunner::LaunchMatch(bool Host,bool Free)

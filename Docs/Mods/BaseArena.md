@@ -27,7 +27,7 @@ Click any weapon render to inspect the full-resolution image (or press **`F8`** 
 | `—` | **Instagib Railgun** | `Lance` (`SM_Lance`) | Instagib Railgun | **Implemented** | `670 ms` one-hit shatter rail for `Instagib` & `InstaFreeze` | [![Lance](../Art/Gallery/q3_lance.jpg)](../Art/Gallery/q3_lance.jpg) | *Railgun family* |
 | `—` | **Freeze Rifle** | `Rime` (`SM_Rime`) | Freeze Tag Rifle | **Implemented** | Cryo rifle for `Freeze Tag` (encases opponents in shatterable ice) | [![Rime](../Art/Gallery/q3_rime.jpg)](../Art/Gallery/q3_rime.jpg) | *Railgun family* |
 | `—` | **Surge Rifle** | `Surge` (`SM_Surge`) | Mobility Rifle (`Surge`) | **Implemented** | High-mobility scoring-ring rifle on `Conduit` | [![Surge](../Art/Gallery/q3_surge.jpg)](../Art/Gallery/q3_surge.jpg) | *Railgun family* |
-| `10` | **BFG10K** | *Planned* | BFG10K | **Missing** | Rapid plasma-ray super-weapon (`200 ms` splash plasma bolts) — planned as dedicated slot 10 / map pickup | — | — |
+| `10` | **BFG10K** | `BFG10K` (`SM_BFG10K`) | BFG10K | **Implemented** | Rapid `200 ms` emerald plasma bolts + `320 cm` LOS plasma tendrils, dedicated slot 10 / super-weapon pickup | [![BFG10K](../Art/Gallery/q3_bfg10k.jpg)](../Art/Gallery/q3_bfg10k.jpg) | *Atelier PBR* |
 | `—` | **Nailgun / Prox Launcher** | *Planned* | Team Arena Expansion | **Missing** | Q3: Team Arena expansion weapons (Nailgun, Proximity Mine Launcher, Chaingun belt) | — | — |
 
 ---
@@ -43,10 +43,10 @@ Click any weapon render to inspect the full-resolution image (or press **`F8`** 
 | **Sunlock** | Symmetrical dual-base CTF fortress | **Implemented** | CTF, InstaFreeze CTF | Two opposing flag yards, central mid bridge, flank corridors |
 | **Cableworks** | Industrial dual-base CTF arena | **Implemented** | CTF, InstaFreeze CTF | Multi-route flag capture layout |
 | **Conduit** | Ring-control mobility arena (`Surge` mod) | **Implemented** | Surge | Enclosed circuit with violet launch pads and central 3x lime scoring ring |
-| **The Longest Yard (`Q3DM17`)** | Iconic 1:1 open space void bounce-pad duel | **Missing** | DM / Instagib | Dedicated faithful floating-platform + central Rail island + BFG bounce-pad recreation |
-| **The Camping Grounds (`Q3DM6`)** | Iconic 1v1 / TDM tournament layout (Mega/Red/Rail pillars) | **Missing** | DM / TDM / Duel | Classic 3-tier competitive duel map with bridge-to-rail jump |
+| **The Longest Yard (`Q3DM17`)** | Iconic 1:1 open space void bounce-pad duel | **Implemented** | DM, TDM, Duel, Clan Arena, Instagib | Dedicated floating-platform arena + central Rail island + void hazard + BFG bounce-pad (`LongestYard`) |
+| **The Camping Grounds (`Q3DM6`)** | Iconic 1v1 / TDM tournament layout (Mega/Red/Rail pillars) | **Implemented** | DM, TDM, Duel, Clan Arena, Instagib | 3-tier competitive duel map with bridge-to-rail jump, teleporter & powerup loop (`CampingGrounds`) |
 | **Pro-Q3Tourney4 (`Vertical Vengeance`)** | Tight vertical 1v1 duel shaft | **Missing** | 1v1 Duel | Fast vertical teleporter + rail/RL control arena |
-| **Q3CTF4 (`Space CTF`)** | Floating twin-island space CTF | **Missing** | CTF / InstaFreeze CTF | Void bounce-pad CTF with mid Quad platform |
+| **Q3CTF4 (`Space CTF`)** | Floating twin-island space CTF | **Implemented** | CTF, InstaFreeze CTF, Circuit CTF | Twin space islands + mid Quad/BFG island + bounce pads & void hazard (`SpaceCTF`) |
 | **Blood Run (`ZTN3Tourney1`)** | Competitive tournament duel classic | **Missing** | 1v1 Duel | Tight audio-cue corridors and Mega/RA timing loop |
 
 ---
@@ -62,9 +62,9 @@ Click any weapon render to inspect the full-resolution image (or press **`F8`** 
 | **Modes** | DM, TDM, CTF, Instagib, Freeze Tag, InstaFreeze, InstaFreeze CTF | **Implemented** | Full round timers, overtime, announcer medals (`FIRST BLOOD`, `DOUBLE KILL`, `UNSTOPPABLE`) |
 | **Powerups** | Quad Damage, Haste, Overheal decay, Armor pickups | **Implemented** | Replicated timers + visual/audio cues |
 | **Multiplayer** | Authoritative server, lag-comp hitscan rewind, listen & Docker hosting | **Implemented** | Single `7777/udp` Docker container + LAN discovery + rematch voting |
-| **Modes** | **1v1 Tournament Duel (Queue + Spectator + Match Timer)** | **Missing** | Dedicated 2-player duel queue with warm-up ready-up and spectator rotation |
-| **Modes** | **Clan Arena (Round-based All-Weapons, No Self-Damage)** | **Missing** | Full loadout spawns, no pickups, elimination rounds |
-| **Powerups** | **Regeneration, Flight, Invisibility & Battle Suit** | **Missing** | Classic Q3A timed holdables and additional powerups |
-| **Items** | **Item Pickup Timers / Respawn Sound Cues & Teleporters** | **Missing** | Dedicated teleporter portals with telefragging + synchronized Mega/Red Armor timers |
-| **Weapons** | **Dedicated BFG10K Weapon & Projectile Logic** | **Missing** | Slot 10 super-weapon pickup with beam-to-target plasma tendrils |
-| **HUD / Polish** | **CGaz / Strafe-Jump Speedometer HUD Helper & Custom Crosshairs** | **Missing** | Optional strafe-angle alignment indicator and selectable crosshair shapes |
+| **Modes** | **1v1 Tournament Duel (Queue + Spectator + Match Timer)** | **Implemented** | `DUEL` playlist with 2-player active cap, spectator queue & 10-minute match timer |
+| **Modes** | **Clan Arena (Round-based All-Weapons, No Self-Damage)** | **Implemented** | `CLANARENA` playlist: full arsenal, 200 HP / 100 armor spawn, zero self-damage, no world pickups |
+| **Powerups** | **Regeneration, Invisibility & Battle Suit** | **Implemented** | Timed Regen (+15 HP/s), Invisibility stealth, and Battle Suit (50% splash/hazard immunity) alongside Quad, Haste & Megahealth |
+| **Items** | **Teleporters & Telefragging + Hazard Zones** | **Implemented** | Dedicated teleporter portals with exit-velocity momentum & telefrag kills + void/acid hazards |
+| **Weapons** | **Dedicated BFG10K Weapon & Projectile Logic** | **Implemented** | Slot 10 super-weapon (`SM_BFG10K`) with splash plasma orb + `320 cm` LOS plasma tendrils |
+| **HUD / Polish** | **CGaz / Strafe-Jump Speedometer HUD Helper & Custom Crosshairs** | **Implemented** | Defrag CGaz strafe-angle alignment bar (`u/s` readout) + 5 crosshair styles & 5 colors in Settings |

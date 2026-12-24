@@ -81,8 +81,10 @@ static bool Read(const FString& Layout,FFortressMap& Map)
     float Version=0;
     if(!FJsonSerializer::Deserialize(Reader,Root) || !Root ||
         !Number(Root,TEXT("version"),1,1,Version) || !Same(Root,TEXT("id"),Layout) ||
-        !Same(Root,TEXT("units"),TEXT("cm")) || !Same(Root,TEXT("mode"),TEXT("CTF")) ||
+        !Same(Root,TEXT("units"),TEXT("cm")) ||
+        (!Same(Root,TEXT("mode"),TEXT("CTF")) && !Same(Root,TEXT("mode"),TEXT("AD"))) ||
         !Point(Root,TEXT("bounds"),Map.Bounds)) return false;
+    Map.bAttackDefend=Same(Root,TEXT("mode"),TEXT("AD"));
     const FVector B=Map.Bounds;
     if(B.X<1500 || B.X>10000 || B.Y<1000 || B.Y>10000 || B.Z<800 || B.Z>4000) return false;
     auto Inside=[&](FVector P){
@@ -146,14 +148,29 @@ static bool Read(const FString& Layout,FFortressMap& Map)
                Inside(R.Start) && Inside(R.End) && Number(Row,TEXT("width"),100,900,R.Width) &&
                R.Start.Z==0 && R.Start.Y==R.End.Y && R.End.Z>0 && R.End.Z<=.75*FMath::Abs(R.End.X-R.Start.X);
     })) return false;
-    return Each(Root,TEXT("pads"),High?4:0,High?4:0,[&](const FObject& Row){
+    if(!Each(Root,TEXT("pads"),High?4:0,High?4:0,[&](const FObject& Row){
         auto& Lift=Map.Pads.AddDefaulted_GetRef();
         return Point(Row,TEXT("start"),Lift.Start) && Point(Row,TEXT("end"),Lift.End) &&
                Inside(Lift.Start) && Inside(Lift.End) && Lift.End.Z>Lift.Start.Z &&
                Number(Row,TEXT("radius"),34,120,Lift.Radius) &&
                Number(Row,TEXT("flightSeconds"),.5f,2,Lift.FlightSeconds) &&
                Same(Row,TEXT("action"),TEXT("interact"));
-    });
+    })) return false;
+    const FList* CPs=nullptr;
+    if(Root->TryGetArrayField(TEXT("controlPoints"),CPs) && CPs){
+        for(const auto& Row:*CPs){
+            const FObject* Item=nullptr;
+            if(!Row || !Row->TryGetObject(Item) || !Item || !Item->IsValid()) return false;
+            FFortressMap::FControlPoint CP;
+            FString LabelStr;
+            if(!(*Item)->TryGetStringField(TEXT("label"),LabelStr) || LabelStr.IsEmpty() ||
+               !Point(*Item,TEXT("position"),CP.Position) || !Inside(CP.Position)) return false;
+            Number(*Item,TEXT("radius"),120,420,CP.Radius);
+            CP.Label=FName(*LabelStr);
+            Map.ControlPoints.Add(CP);
+        }
+    }
+    return !Map.bAttackDefend || !Map.ControlPoints.IsEmpty();
 }
 
 static void Probe(AArenaState* Arena,const FFortressMap& Map)
@@ -340,9 +357,16 @@ static void Markers(AArenaState* Arena,const FFortressMap& Map)
 }
 } // namespace Fortress
 
+bool FFortressMap::IsFortressLayout(const FString& Layout)
+{
+    return Layout==TEXT("Sunlock") || Layout==TEXT("Cableworks") ||
+           Layout==TEXT("2Fort") || Layout==TEXT("Well") ||
+           Layout==TEXT("Badlands") || Layout==TEXT("Dustbowl");
+}
+
 bool FFortressMap::Load(const FString& Layout,FFortressMap& Out)
 {
-    if(Layout!=TEXT("Sunlock") && Layout!=TEXT("Cableworks")) return false;
+    if(!IsFortressLayout(Layout)) return false;
     FFortressMap Data;
     if(!Fortress::Read(Layout,Data)){
         UE_LOG(LogTemp,Error,TEXT("FORTRESS rejected %s map data"),*Layout);

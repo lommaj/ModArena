@@ -16,24 +16,41 @@ case $mode in
     SALTRUN)
         game=SaltRunMode
         map=${ARENA:-Saltworks}
-        [[ $map == Saltworks ]] || fail "SALTRUN requires Saltworks"
+        [[ $map == Saltworks || $map == DustII || $map == Inferno || $map == Nuke || $map == Office ]] || fail "SALTRUN requires a Modern Strike arena"
         case "$goal" in
             0|2) goal=2 ;;
             3) [[ ${MODARENA_SERIES:-} == overtime-v1 ]] || fail "this image does not support overtime" ;;
-            *) fail "SALTRUN needs a win target of two or three" ;;
+            7|13) ;;
+            *) fail "SALTRUN needs a win target of 2, 3, 7, or 13" ;;
         esac
         clock=0 ;;
-    RELAY)
+    RELAY|RELAY_AD)
         game=RelayMode
-        mode=CTF
-        map=${ARENA:-Sunlock}
-        [[ $map == Sunlock || $map == Cableworks ]] || fail "RELAY requires a fortress" ;;
-    CIRCUIT)
+        if [[ $mode == RELAY_AD ]]; then
+            mode=AD
+            map=${ARENA:-Dustbowl}
+            [[ $map == Dustbowl ]] || fail "RELAY_AD requires Dustbowl"
+        else
+            mode=CTF
+            map=${ARENA:-Sunlock}
+            [[ $map == Sunlock || $map == Cableworks || $map == 2Fort || $map == Well || $map == Badlands || $map == Dustbowl ]] || fail "RELAY requires a fortress"
+        fi ;;
+    CIRCUIT|CIRCUIT_CTF|CIRCUIT_DOM)
         [[ ${MODARENA_CONVERSIONS:-} == SALTRUN,RELAY,SURGE,CIRCUIT ]] || fail "this image does not support CIRCUIT"
         [[ $profile == Foundry ]] || fail "CIRCUIT requires the Foundry profile"
-        [[ $map == PumpHouse || $map == Foundry || $map == Spillway || $map == Orbital ]] || fail "unsupported CIRCUIT arena"
         game=CircuitMode
-        mode=DM ;;
+        if [[ $mode == CIRCUIT_CTF ]]; then
+            mode=CTF
+            map=${ARENA:-FacingWorlds}
+            [[ $map == Sunlock || $map == Cableworks || $map == SpaceCTF || $map == FacingWorlds ]] || fail "unsupported CIRCUIT_CTF arena"
+        elif [[ $mode == CIRCUIT_DOM ]]; then
+            mode=DOM
+            map=${ARENA:-Deck16}
+            [[ $map == PumpHouse || $map == Foundry || $map == Spillway || $map == Orbital || $map == LongestYard || $map == CampingGrounds || $map == Deck16 || $map == Morpheus ]] || fail "unsupported CIRCUIT_DOM arena"
+        else
+            mode=DM
+            [[ $map == PumpHouse || $map == Foundry || $map == Spillway || $map == Orbital || $map == LongestYard || $map == CampingGrounds || $map == Deck16 || $map == Morpheus ]] || fail "unsupported CIRCUIT arena"
+        fi ;;
     SURGE)
         game=SurgeMode
         mode=DM
@@ -42,12 +59,12 @@ case $mode in
         [[ $map == Conduit && $profile == Surge ]] || fail "SURGE requires Conduit and the Surge profile" ;;
     INSTAFREEZECTF)
         map=${ARENA:-Sunlock}
-        [[ $map == Sunlock || $map == Cableworks ]] || fail "INSTAFREEZECTF requires Sunlock or Cableworks" ;;
-    DM|TDM|CTF|INSTAGIB|FREEZE|INSTAFREEZE)
+        [[ $map == Sunlock || $map == Cableworks || $map == SpaceCTF || $map == FacingWorlds ]] || fail "INSTAFREEZECTF requires a CTF arena" ;;
+    DM|TDM|CTF|INSTAGIB|FREEZE|INSTAFREEZE|DUEL|CLANARENA|DOM)
         case $map in
-            PumpHouse|Foundry|Spillway|Orbital)
-                [[ $mode != CTF ]] || fail "CTF requires Sunlock or Cableworks" ;;
-            Cableworks|Sunlock)
+            PumpHouse|Foundry|Spillway|Orbital|LongestYard|CampingGrounds|Deck16|Morpheus)
+                [[ $mode != CTF ]] || fail "CTF requires Sunlock, Cableworks, SpaceCTF, or FacingWorlds" ;;
+            Cableworks|Sunlock|SpaceCTF|FacingWorlds|2Fort|Well|Badlands)
                 [[ $mode == CTF ]] || fail "fortresses require CTF" ;;
             *) fail "unsupported ARENA" ;;
         esac ;;

@@ -2,6 +2,7 @@
 #include "UI/ArenaUIStyle.h"
 #include "RelayMenu.h"
 #include "../ArenaCatalog.h"
+#include "../Fortress.h"
 #include "Engine/Canvas.h"
 #include "Engine/Engine.h"
 #include "Engine/World.h"
@@ -141,10 +142,45 @@ void ARelayHUD::DrawHUD()
         Label(FString::Printf(TEXT("[Q] %s (%d/2)"),Active.Label,int32(P->RelayWeaponSlot)+1),445,68,185,Accent,true);
     }
     if(!P->bRoleMenu && State->bFromLobby && State->Ready && State->Warmup<=0 && !State->FreeRun &&
-       !State->ReturnVote.Active() && (State->Layout=="Sunlock" || State->Layout=="Cableworks")){
+       !State->ReturnVote.Active() && FFortressMap::IsFortressLayout(State->Layout)){
         DrawRect(Ink,X+412*S,Canvas->SizeY-80*S,210*S,40*S);
         Label(P->MiddleOpensRoles()?TEXT("MMB  /  C    ROLES"):TEXT("C    ROLES"),
             419,Canvas->SizeY/S-60,196,Accent,true);
+    }
+    // Compact bottom-left class gadgets / Engineer metal / Spy disguise / Grenade fuse readout.
+    const float ServerNow=float(State->GetServerWorldTimeSeconds());
+    float PanelY=Canvas->SizeY-154.f*S;
+    if(P->PrimeStartedAt>=0.f){
+        const float Left=FMath::Max(0.f,4.0f-(ServerNow-P->PrimeStartedAt));
+        DrawRect(Ink,24*S,PanelY,268*S,30*S);
+        DrawRect(FLinearColor(1.f,.56f,.08f),24*S,PanelY,4*S,30*S);
+        DrawText(FString::Printf(TEXT("GRENADE FUSE   %.1fs"),Left),FLinearColor(1.f,.76f,.16f),38*S,PanelY+6*S,FArenaUIStyle::CanvasFont(),1.05f*S);
+        PanelY-=34*S;
+    }else if(P->GrenadeStock>0){
+        DrawRect(Ink,24*S,PanelY,268*S,26*S);
+        DrawText(FString::Printf(TEXT("[G] CLASS GRENADE (%d)"),int32(P->GrenadeStock)),FLinearColor::White,34*S,PanelY+5*S,FArenaUIStyle::CanvasFont(),0.92f*S);
+        PanelY-=30*S;
+    }
+    if(P->RelayRole==Relay::Engineer){
+        DrawRect(Ink,24*S,PanelY,320*S,28*S);
+        DrawText(FString::Printf(TEXT("METAL %d   [Z] SENTRY  [X] DISP  [V/N] TELE"),P->Metal),Accent,34*S,PanelY+6*S,FArenaUIStyle::CanvasFont(),0.88f*S);
+        PanelY-=32*S;
+    }else if(P->RelayRole==Relay::Spy){
+        const FString StateTxt=P->bFeigning?TEXT("FEIGNING DEATH"):P->DisguiseTeam>=0?TEXT("DISGUISED AS ENEMY"):TEXT("[Z] DISGUISE   [X] FEIGN");
+        DrawRect(Ink,24*S,PanelY,280*S,28*S);
+        DrawText(StateTxt,Accent,34*S,PanelY+6*S,FArenaUIStyle::CanvasFont(),0.92f*S);
+        PanelY-=32*S;
+    }else if(P->RelayRole==Relay::Warden){
+        DrawRect(Ink,24*S,PanelY,280*S,28*S);
+        DrawText(TEXT("[RMB] STICKY PIPE   [Z] DETONATE"),Accent,34*S,PanelY+6*S,FArenaUIStyle::CanvasFont(),0.90f*S);
+        PanelY-=32*S;
+    }
+    if(P->InfectedUntil>ServerNow){
+        DrawRect(Ink,24*S,PanelY,240*S,28*S);
+        DrawText(FString::Printf(TEXT("BIO-INFECTED  %.1fs"),P->InfectedUntil-ServerNow),FLinearColor(.36f,1.f,.24f),34*S,PanelY+6*S,FArenaUIStyle::CanvasFont(),0.95f*S);
+    }else if(P->SlowUntil>ServerNow){
+        DrawRect(Ink,24*S,PanelY,240*S,28*S);
+        DrawText(FString::Printf(TEXT("TRANQUILIZED  %.1fs"),P->SlowUntil-ServerNow),FLinearColor(.18f,.92f,.64f),34*S,PanelY+6*S,FArenaUIStyle::CanvasFont(),0.95f*S);
     }
 #if WITH_EDITOR
     if(FParse::Param(FCommandLine::Get(),TEXT("RelayHUDProof")))

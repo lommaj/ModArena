@@ -27,14 +27,14 @@ static EPath Path(ArenaCatalog::EForm Form,bool Alternate,bool Bounce=false)
     case F::Arc: return EPath::Arc;
     case F::Chorus: return Alternate?EPath::Arc:EPath::Field;
     case F::Flux: case F::Knot: return EPath::Contact;
-    case F::Comet: case F::Vortex: case F::Eclipse:
+    case F::Comet: case F::Vortex: case F::Eclipse: case F::BFG10K:
     case F::Loop: case F::Vault: case F::Bloom: case F::Wisp: case F::Crown:
     case F::Courier: case F::Warden: case F::Mender: case F::Anchor:
         return EPath::Field; // Flight is drawn from authoritative snapshots.
     case F::Chime: case F::Veil:
         return Alternate?EPath::Utility:EPath::Trace;
     case F::Pulse: case F::Nova:
-    case F::Tide: case F::Spark: case F::Wave: case F::SaltPrism: case F::Skip:
+    case F::Tide: case F::Spark: case F::Wave: case F::M4A1S: case F::Deagle: case F::SaltPrism: case F::Skip:
     case F::Reach: case F::Fold: case F::Needle: case F::Duet:
     case F::Kite: case F::Weaver:
         return EPath::Trace;
@@ -109,7 +109,7 @@ static uint8 Encode(const FString& Pack,uint8 Origin,uint8 Equipped,int32 Kit)
     if(Pack=="arena" || Pack=="circuit" || Pack=="none") return Origin!=255?Origin:Equipped;
     const auto Items=ArenaCatalog::Rows(Pack);
     if(Pack=="relay"){
-        const int32 RelayMax=Items.Num()+3; // +Incendiary, +Wrench, +Knot
+        const int32 RelayMax=Items.Num()+4; // +Incendiary, +Wrench, +Knot, +Backup Shotgun
         if(Origin<RelayMax) return Origin;
         return uint8(Kit>=0 && Kit<RelayMax?Kit:0);
     }
@@ -127,6 +127,7 @@ static const ArenaCatalog::FRow* Resolve(const FString& Pack,uint8 Style)
         if(Sub==0 && Sidearms.Num()>0) return &Sidearms[0];
         if(Sub==1 && Sidearms.Num()>1) return &Sidearms[1];
         if(Sub==2) return &ArenaCatalog::Rows(TEXT("salt"))[7]; // Spy knife (Knot)
+        if(Sub==3) return &ArenaCatalog::Base[1]; // Shared backup Shotgun (Tide)
         return nullptr;
     }
     return Items.IsValidIndex(Index)?&Items[Index]:nullptr;

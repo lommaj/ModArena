@@ -1,0 +1,86 @@
+{
+  "version": 1,
+  "id": "2Fort",
+  "sourceId": "q3f_2fort",
+  "mode": "CTF",
+  "units": "cm",
+  "bounds": [4800, 2400, 1450],
+  "ground": {"id": "canyon_floor", "center": [0, 0, -45], "size": [9600, 4800, 90], "material": "concrete"},
+  "teams": [
+    {
+      "id": "red",
+      "flag": [-3900, 0, 0],
+      "capture": [-3900, 0, 0],
+      "captureRadius": 130,
+      "spawnYaw": 0,
+      "spawns": [[-4300, -1250, 0], [-4300, -1650, 0], [-4300, 1250, 0], [-4300, 1650, 0]],
+      "spawnExits": [
+        {"id": "red_n_in", "clearWidth": 180, "points": [[-4300, -1250, 0], [-4300, 0, 0], [-3900, 0, 0]]},
+        {"id": "red_n_out", "clearWidth": 180, "points": [[-4300, -1650, 0], [-4300, -2150, 0], [-2500, -2150, 0], [-2500, -700, 0], [-3900, -700, 0], [-3900, 0, 0]]},
+        {"id": "red_s_in", "clearWidth": 180, "points": [[-4300, 1250, 0], [-4300, 0, 0], [-3900, 0, 0]]},
+        {"id": "red_s_out", "clearWidth": 180, "points": [[-4300, 1650, 0], [-4300, 2150, 0], [-2500, 2150, 0], [-2500, 700, 0], [-3900, 700, 0], [-3900, 0, 0]]}
+      ],
+      "returns": []
+    },
+    {
+      "id": "blue",
+      "flag": [3900, 0, 0],
+      "capture": [3900, 0, 0],
+      "captureRadius": 130,
+      "spawnYaw": 180,
+      "spawns": [[4300, -1250, 0], [4300, -1650, 0], [4300, 1250, 0], [4300, 1650, 0]],
+      "spawnExits": [
+        {"id": "blue_n_in", "clearWidth": 180, "points": [[4300, -1250, 0], [4300, 0, 0], [3900, 0, 0]]},
+        {"id": "blue_n_out", "clearWidth": 180, "points": [[4300, -1650, 0], [4300, -2150, 0], [2500, -2150, 0], [2500, -700, 0], [3900, -700, 0], [3900, 0, 0]]},
+        {"id": "blue_s_in", "clearWidth": 180, "points": [[4300, 1250, 0], [4300, 0, 0], [3900, 0, 0]]},
+        {"id": "blue_s_out", "clearWidth": 180, "points": [[4300, 1650, 0], [4300, 2150, 0], [2500, 2150, 0], [2500, 700, 0], [3900, 700, 0], [3900, 0, 0]]}
+      ],
+      "returns": []
+    }
+  ],
+  "decks": [
+    {"id": "bridge_deck", "center": [0, 0, 316], "size": [1400, 520, 48], "material": "rust"},
+    {"id": "red_battlement", "center": [-1400, -980, 316], "size": [520, 620, 48], "material": "concrete"},
+    {"id": "blue_battlement", "center": [1400, 980, 316], "size": [520, 620, 48], "material": "concrete"}
+  ],
+  "ramps": [
+    {"id": "red_bridge_ramp", "start": [-1500, 0, 0], "end": [-700, 0, 340], "width": 520, "material": "concrete"},
+    {"id": "blue_bridge_ramp", "start": [1500, 0, 0], "end": [700, 0, 340], "width": 520, "material": "concrete"}
+  ],
+  "cover": [
+    {"id": "red_vault", "center": [-3200, 0, 180], "size": [200, 580, 360], "material": "corrugated"},
+    {"id": "red_n_screen", "center": [-3860, -1450, 165], "size": [200, 960, 330], "material": "concrete"},
+    {"id": "red_s_screen", "center": [-3860, 1450, 165], "size": [200, 960, 330], "material": "concrete"},
+    {"id": "red_n_pillar", "center": [-2000, -1100, 190], "size": [240, 340, 380], "material": "rust"},
+    {"id": "red_s_pillar", "center": [-2000, 1100, 190], "size": [240, 340, 380], "material": "rust"},
+    {"id": "blue_vault", "center": [3200, 0, 180], "size": [200, 580, 360], "material": "corrugated"},
+    {"id": "blue_n_screen", "center": [3860, -1450, 165], "size": [200, 960, 330], "material": "concrete"},
+    {"id": "blue_s_screen", "center": [3860, 1450, 165], "size": [200, 960, 330], "material": "concrete"},
+    {"id": "blue_n_pillar", "center": [2000, -1100, 190], "size": [240, 340, 380], "material": "rust"},
+    {"id": "blue_s_pillar", "center": [2000, 1100, 190], "size": [240, 340, 380], "material": "rust"},
+    {"id": "moat_north_wall", "center": [0, -1520, 160], "size": [900, 320, 320], "material": "concrete"},
+    {"id": "moat_south_wall", "center": [0, 1520, 160], "size": [900, 320, 320], "material": "concrete"}
+  ],
+  "pads": [],
+  "routes": [
+    {
+      "id": "CenterBridge",
+      "clearWidth": 180,
+      "points": [[-3900, 0, 0], [-3900, 700, 0], [-2500, 700, 0], [-2500, 0, 0], [-1500, 0, 0], [-700, 0, 340], [700, 0, 340], [1500, 0, 0], [2500, 0, 0], [2500, 700, 0], [3900, 700, 0], [3900, 0, 0]]
+    },
+    {
+      "id": "NorthSewer",
+      "clearWidth": 180,
+      "points": [[-3900, 0, 0], [-3900, -700, 0], [-2500, -700, 0], [-2500, -1950, 0], [2500, -1950, 0], [2500, -700, 0], [3900, -700, 0], [3900, 0, 0]]
+    },
+    {
+      "id": "SouthSewer",
+      "clearWidth": 180,
+      "points": [[-3900, 0, 0], [-3900, 700, 0], [-2500, 700, 0], [-2500, 1950, 0], [2500, 1950, 0], [2500, 700, 0], [3900, 700, 0], [3900, 0, 0]]
+    }
+  ],
+  "links": [
+    {"id": "west_moat", "clearWidth": 180, "points": [[-900, -1950, 0], [-900, -900, 0], [-900, 900, 0], [-900, 1950, 0]]},
+    {"id": "east_moat", "clearWidth": 180, "points": [[900, -1950, 0], [900, -900, 0], [900, 900, 0], [900, 1950, 0]]}
+  ]
+}

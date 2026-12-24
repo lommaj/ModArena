@@ -28,6 +28,9 @@ struct MODARENA_API FArenaViewSettings
     bool bCompetitive = false;
     int32 EffectsPreset = 1;
     int32 GorePreset = 2;
+    int32 ReticleStyle = 0;
+    int32 ReticleColor = 0;
+    bool bShowCGaz = false;
     float Volume = 0.8f;
     float LookScale = 1.7f;
     float PlayerFov = 0.f;

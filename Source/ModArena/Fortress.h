@@ -15,6 +15,7 @@ struct MODARENA_API FFortressMap
     using FPath = TArray<FVector>;
     struct FBlock { FVector Center, Size; int32 Kind=0; };
     struct FRamp { FVector Start, End; float Width=0; };
+    struct FControlPoint { FName Label=NAME_None; FVector Position=FVector::ZeroVector; float Radius=220.f; };
 
     FVector Bounds=FVector::ZeroVector;
     FVector Flags[2], Captures[2];
@@ -24,6 +25,9 @@ struct MODARENA_API FFortressMap
     TArray<FFortressLift> Pads;
     TArray<FBlock> Blocks;
     TArray<FRamp> Ramps;
+    TArray<FControlPoint> ControlPoints;
+    bool bAttackDefend=false;
 
+    static bool IsFortressLayout(const FString& Layout);
     static bool Load(const FString& Layout, FFortressMap& Out);
 };

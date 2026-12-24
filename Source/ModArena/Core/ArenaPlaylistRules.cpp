@@ -49,7 +49,36 @@ const FArenaPlaylistDescriptor& FArenaPlaylistDescriptor::FromKind(EArenaPlaylis
         {
             EArenaPlaylistKind::InstaFreezeCTF, TEXT("INSTAFREEZECTF"), TEXT("instafreeze"),
             TEXT("CAPTURE"), TEXT("CAPTURES"), TEXT("NEXT CAPTURE WINS"),
-            true, true, true, true, false, false, false
+            true, true, true, true, false, false, false,
+            false, false, false, false
+        },
+        // Duel (1v1 Tournament Duel)
+        {
+            EArenaPlaylistKind::Duel, TEXT("DUEL"), TEXT("arena"),
+            TEXT("FRAG"), TEXT("FRAGS"), TEXT("SUDDEN DEATH"),
+            false, false, false, false, false, true, true,
+            true, false, false, false
+        },
+        // ClanArena (Round-based all weapons, no self-damage, no pickups)
+        {
+            EArenaPlaylistKind::ClanArena, TEXT("CLANARENA"), TEXT("arena"),
+            TEXT("ROUND"), TEXT("ROUNDS"), TEXT("NEXT ROUND WINS"),
+            true, false, false, false, false, true, false,
+            false, true, false, false
+        },
+        // Domination (UT99 3-point control)
+        {
+            EArenaPlaylistKind::Domination, TEXT("DOM"), TEXT("arena"),
+            TEXT("POINT"), TEXT("POINTS"), TEXT("NEXT POINT WINS"),
+            true, false, false, false, false, true, false,
+            false, false, true, false
+        },
+        // AttackDefend (TFC/Q3F multi-stage control points)
+        {
+            EArenaPlaylistKind::AttackDefend, TEXT("AD"), TEXT("relay"),
+            TEXT("STAGE"), TEXT("STAGES"), TEXT("OVERTIME"),
+            true, false, false, false, false, false, false,
+            false, false, true, true
         }
     };
     const int32 Index = FMath::Clamp(static_cast<int32>(Kind), 0, static_cast<int32>(UE_ARRAY_COUNT(Table)) - 1);
@@ -65,5 +94,9 @@ const FArenaPlaylistDescriptor& FArenaPlaylistDescriptor::FromName(const FString
     if (PlaylistName.Equals(TEXT("INSTAFREEZE"), ESearchCase::IgnoreCase)) return FromKind(EArenaPlaylistKind::InstaFreeze);
     if (PlaylistName.Equals(TEXT("INSTAFREEZECTF"), ESearchCase::IgnoreCase)) return FromKind(EArenaPlaylistKind::InstaFreezeCTF);
     if (PlaylistName.Equals(TEXT("SALTRUN"), ESearchCase::IgnoreCase)) return FromKind(EArenaPlaylistKind::SaltRun);
+    if (PlaylistName.Equals(TEXT("DUEL"), ESearchCase::IgnoreCase)) return FromKind(EArenaPlaylistKind::Duel);
+    if (PlaylistName.Equals(TEXT("CLANARENA"), ESearchCase::IgnoreCase) || PlaylistName.Equals(TEXT("CA"), ESearchCase::IgnoreCase)) return FromKind(EArenaPlaylistKind::ClanArena);
+    if (PlaylistName.Equals(TEXT("DOM"), ESearchCase::IgnoreCase) || PlaylistName.Equals(TEXT("DOMINATION"), ESearchCase::IgnoreCase)) return FromKind(EArenaPlaylistKind::Domination);
+    if (PlaylistName.Equals(TEXT("AD"), ESearchCase::IgnoreCase) || PlaylistName.Equals(TEXT("ATTACKDEFEND"), ESearchCase::IgnoreCase)) return FromKind(EArenaPlaylistKind::AttackDefend);
     return FromKind(EArenaPlaylistKind::Deathmatch);
 }

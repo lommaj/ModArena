@@ -17,12 +17,12 @@
 
 namespace SaltThrows
 {
-constexpr uint8 HE=0, Smoke=1, Flash=2;
+constexpr uint8 HE=0, Smoke=1, Flash=2, Molotov=3;
 constexpr float Step=1.f/120.f;
-constexpr double Radius=5., Haze=185., SmokeTime=6.;
+constexpr double Radius=5., Haze=185., SmokeTime=6., FireRadius=210., FireTime=7.;
 static bool Available(uint8 Mask,uint8 Kind)
 {
-    return Kind<=Flash && (Mask & (1u<<Kind))!=0;
+    return Kind<=Molotov && (Mask & (1u<<Kind))!=0;
 }
 static float Strength(double Range,double Facing)
 {
@@ -98,12 +98,12 @@ void ASaltGrenade::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLife
 
 ASaltGrenade* ASaltGrenade::Launch(UWorld* World,FVector Start,FVector Direction,uint8 Kind,ASaltRunner* Source)
 {
-    if(!World || World->GetNetMode()==NM_Client || Kind>SaltThrows::Flash || !Direction.Normalize()) return nullptr;
+    if(!World || World->GetNetMode()==NM_Client || Kind>SaltThrows::Molotov || !Direction.Normalize()) return nullptr;
     auto* Obj=World->SpawnActor<ASaltGrenade>(Start,Direction.Rotation());
     if(!Obj) return nullptr;
     Obj->Payload=Kind;
     Obj->Flight=Direction*1080.+FVector(0,0,185);
-    Obj->Fuse=Kind==SaltThrows::Flash ? 1.15f : 1.45f;
+    Obj->Fuse=Kind==SaltThrows::Flash ? 1.15f : Kind==SaltThrows::Molotov ? 1.80f : 1.45f;
     Obj->Thrower=Source;
     Obj->bPreview=!Source;
 #if !UE_BUILD_SHIPPING
@@ -154,6 +154,13 @@ void ASaltGrenade::AdvanceFlight(float Dt)
             break;
         }
         SetActorLocation(Hit.Location+Hit.ImpactNormal*.35);
+        if(Payload==SaltThrows::Molotov && Hit.ImpactNormal.Z>.55f){
+            // Molotov shatters immediately on floor impact!
+            Flight=FVector::ZeroVector;
+            Fuse=0.f;
+            ForceNetUpdate();
+            break;
+        }
         Flight=Flight.MirrorByVector(Hit.ImpactNormal)*.54;
         if(++Bounces>=6 || (Hit.ImpactNormal.Z>.65 && Flight.SizeSquared()<100.*100.)) Flight=FVector::ZeroVector;
         ForceNetUpdate();
@@ -175,11 +182,26 @@ bool ASaltGrenade::Obscures(UWorld* World,FVector Start,FVector End)
     return false;
 }
 
+void ASaltGrenade::ExtinguishFiresNear(UWorld* World,const FVector& Center,double RadiusCm)
+{
+    if(!World || World->GetNetMode()==NM_Client) return;
+    TArray<ASaltGrenade*> ToExtinguish;
+    for(TActorIterator<ASaltGrenade> It(World);It;++It)
+    {
+        if(It->Payload==SaltThrows::Molotov && It->BurstAt>=0 &&
+           FVector::DistSquared2D(It->GetActorLocation(),Center)<=RadiusCm*RadiusCm)
+        {
+            ToExtinguish.Add(*It);
+        }
+    }
+    for(ASaltGrenade* Fire:ToExtinguish) Fire->Destroy();
+}
+
 void ASaltGrenade::ApplyPayload()
 {
     auto* Mode=GetWorld()->GetAuthGameMode<ASaltRunMode>();
     auto* Source=Thrower.Get();
-    if(!Mode || !Source || Payload==SaltThrows::Smoke || !Mode->AllowContact(Source)) return;
+    if(!Mode || !Source || Payload==SaltThrows::Smoke || Payload==SaltThrows::Molotov || !Mode->AllowContact(Source)) return;
     const FVector At=GetActorLocation();
     FCollisionQueryParams Query(SCENE_QUERY_STAT(SaltGrenadeVisibility),false,this);
     for(auto& Player:Mode->Players) Query.AddIgnoredActor(Player.Get());
@@ -246,9 +268,36 @@ void ASaltGrenade::Tick(float Dt)
             if(Fuse<=0)
             {
                 BurstAt=State->GetServerWorldTimeSeconds();
+                if(Payload==SaltThrows::Smoke){
+                    ExtinguishFiresNear(GetWorld(),GetActorLocation(),260.);
+                }else if(Payload==SaltThrows::Molotov){
+                    // If a smoke cloud already covers this spot, extinguish immediately!
+                    if(Obscures(GetWorld(),GetActorLocation()-FVector(0,0,20),GetActorLocation()+FVector(0,0,120))){
+                        Destroy();
+                        return;
+                    }
+                }
                 if(!bPreview) ApplyPayload();
-                SetLifeSpan(Payload==SaltThrows::Smoke ? SaltThrows::SmokeTime : 1.);
+                SetLifeSpan(Payload==SaltThrows::Smoke ? SaltThrows::SmokeTime : Payload==SaltThrows::Molotov ? SaltThrows::FireTime : 1.);
                 ForceNetUpdate();
+            }
+        }else if(Payload==SaltThrows::Molotov && !bPreview){
+            // Periodic Molotov fire damage (12 dmg / 0.35s) to anyone in the flames!
+            FireTickAccum+=Dt;
+            if(FireTickAccum>=0.35f){
+                FireTickAccum-=0.35f;
+                if(auto* Mode=GetWorld()->GetAuthGameMode<ASaltRunMode>()){
+                    const FVector At=GetActorLocation();
+                    for(auto& Player:Mode->Players){
+                        auto* Target=Cast<ASaltRunner>(Player.Get());
+                        if(!Target || Target->Health<=0 || Target->ProtectedNow()) continue;
+                        if(FVector::DistSquared2D(Target->GetActorLocation(),At)<=SaltThrows::FireRadius*SaltThrows::FireRadius &&
+                           FMath::Abs(Target->GetActorLocation().Z-At.Z)<=135.){
+                            const FHitResult Hit=ArenaBlast::Contact(*Target,At);
+                            Mode->HurtPlayer(Target,12,Thrower.Get(),&Hit,false,false,true);
+                        }
+                    }
+                }
             }
         }
     }
@@ -303,6 +352,7 @@ void ASaltGrenade::Present(AArenaState* State,float Dt)
     const bool Dim=Viewer && (Viewer->bReduced || Viewer->EffectsPreset==0 || Viewer->bStableView);
     const bool Smoke=Payload==SaltThrows::Smoke;
     const bool Flash=Payload==SaltThrows::Flash;
+    const bool Fire=Payload==SaltThrows::Molotov;
     if(BurstAt<0)
     {
         const bool New=!Shell;
@@ -311,7 +361,7 @@ void ASaltGrenade::Present(AArenaState* State,float Dt)
             Shell=Plane(State->Sphere);
             ArenaProjectileArt::Dress(Shell,State,4,false,true);
             const FLinearColor Signal=Smoke?FLinearColor(.10f,.94f,.62f):
-                Flash?FLinearColor(.62f,.84f,1.f):FLinearColor(1.f,.13f,.026f);
+                Flash?FLinearColor(.62f,.84f,1.f):Fire?FLinearColor(1.f,.44f,.04f):FLinearColor(1.f,.13f,.026f);
             for(const auto& Part:Shell->GetAttachChildren())
             {
                 if(auto* Light=Cast<UPointLightComponent>(Part))
@@ -345,7 +395,7 @@ void ASaltGrenade::Present(AArenaState* State,float Dt)
         Shell=nullptr;
     }
     const double Age=FMath::Max(0.,State->GetServerWorldTimeSeconds()-BurstAt);
-    const double Life=Smoke?SaltThrows::SmokeTime:Flash?.19:.43;
+    const double Life=Smoke?SaltThrows::SmokeTime:Fire?SaltThrows::FireTime:Flash?.19:.43;
     if(Age>=Life)
     {
         for(auto& Face:Plumes) Face->SetVisibility(false);
@@ -367,7 +417,7 @@ void ASaltGrenade::Present(AArenaState* State,float Dt)
         auto* Base=LoadObject<UMaterialInterface>(nullptr,(Smoke || Flash)?
             TEXT("/Game/Effects/VFX/M_ProjectileVapor.M_ProjectileVapor"):TEXT("/Game/Effects/VFX/M_FireBloom.M_FireBloom"));
         if(!Mesh || !Base) return;
-        const int32 Count=Smoke?12:Flash || Dim?1:4;
+        const int32 Count=Smoke?12:Fire?8:Flash || Dim?1:4;
         for(int32 I=0;I<Count;++I)
         {
             auto* Face=Plane(Mesh);
@@ -389,17 +439,17 @@ void ASaltGrenade::Present(AArenaState* State,float Dt)
         }
     }
     const double T=Age/Life;
-    const double Scale=Smoke?SaltThrows::SmokeScale(Age):.45+1.1*FMath::Sqrt(T);
+    const double Scale=Smoke?SaltThrows::SmokeScale(Age):Fire?FMath::Clamp(FMath::Min(Age/.35,(Life-Age)/.75),0.,1.):.45+1.1*FMath::Sqrt(T);
     const FVector Eye=Camera->GetCameraLocation();
-    const FVector Center=At+FVector(0,0,Smoke?90.*Scale:12.+46.*T);
+    const FVector Center=At+FVector(0,0,Smoke?90.*Scale:Fire?22.*Scale:12.+46.*T);
     const FVector Toward=(Eye-Center).GetSafeNormal();
     for(int32 I=0;I<Plumes.Num();++I)
     {
         auto* Face=Plumes[I].Get();
         auto* Material=CastChecked<UMaterialInstanceDynamic>(Face->GetMaterial(0));
-        const double Angle=2.4*I+T*.6;
-        FVector Pos=Center;
-        float Size=(Flash?1.6f:1.88f)*Scale;
+        const double Angle=2.4*I+T*(Fire?4.2:.6);
+        FVector Pos=Fire?(Center+FVector(FMath::Cos(Angle),FMath::Sin(Angle),0.)*(I==0?0.:115.*Scale)):Center;
+        float Size=(Fire?1.65f:Flash?1.6f:1.88f)*Scale;
         if(Smoke)
         {
             // Ensure a player standing inside the cloud cannot see through

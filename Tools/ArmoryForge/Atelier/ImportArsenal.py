@@ -121,6 +121,6 @@ for entry in data['models']:
         mesh=lib.load_asset(folder+'/'+label) if check else static(label,folder,materials)
         records.append(audit(mesh,label,keys,tris))
     u.log('ATELIER '+name+' ready')
-assert len(records)==102
+assert len(records)==112
 (root/('verified.json' if check else 'imported.json')).write_text(json.dumps(records,indent=2))
 

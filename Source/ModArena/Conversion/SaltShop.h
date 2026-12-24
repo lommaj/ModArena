@@ -7,14 +7,14 @@ namespace SaltShop
 constexpr int32 StartingCash=800, MaxCash=16000;
 constexpr int32 ArmorCost=650, HelmetCost=1000, HelmetUpgradeCost=350, ArmorCapacity=100;
 constexpr int32 DefuseKitCost=400;
-constexpr int32 HECost=300, SmokeCost=300, FlashCost=200;
+constexpr int32 HECost=300, SmokeCost=300, FlashCost=200, MolotovCost=400;
 constexpr int32 RoundWinBonus=3250, ObjectiveWinBonus=3500;
 constexpr int32 LossBonusBase=1400, LossBonusStep=500, MaxLossStreak=4;
 constexpr int32 PlantBonus=300, PlantLossTeamBonus=800, DefuseBonus=300;
 constexpr int32 BuyWindowLiveSec=15;
 constexpr float BuyZoneRadiusCm=550.f;
 
-constexpr int32 Skip=3,Reach=4,Fold=5,Chime=6,Knot=7,Veil=8;
+constexpr int32 Skip=3,Reach=4,Fold=5,Chime=6,Knot=7,Veil=8,M4A1S=9,Deagle=10;
 constexpr int32 Restore=28, Radius=550, FanCount=8;
 constexpr int32 FanStep=4;
 
@@ -33,16 +33,17 @@ enum class EOrderKind : uint8
     DefuseKit=3,
     GrenadeHE=4,
     GrenadeSmoke=5,
-    GrenadeFlash=6
+    GrenadeFlash=6,
+    GrenadeMolotov=7
 };
 
 inline bool IsPrimaryKit(int32 Kit)
 {
-    return Kit==1 || Kit==2 || Kit==3 || Kit==4 || Kit==5 || Kit==6;
+    return Kit==1 || Kit==2 || Kit==3 || Kit==4 || Kit==5 || Kit==6 || Kit==M4A1S;
 }
 inline bool IsSidearmKit(int32 Kit)
 {
-    return Kit==0 || Kit==8;
+    return Kit==0 || Kit==8 || Kit==Deagle;
 }
 inline bool IsKnifeKit(int32 Kit)
 {
@@ -53,14 +54,16 @@ inline int32 DollarCost(int32 Kit)
 {
     static constexpr int32 Prices[]={
         0,    // 0 Spark (Starter Pistol)
-        2700, // 1 Wave (Assault Rifle)
+        2700, // 1 Wave (AK-47 Assault Rifle)
         4750, // 2 SaltPrism (Sniper / AWP)
         1250, // 3 Skip (SMG)
         3300, // 4 Reach (Marksman)
         1800, // 5 Fold (Shotgun)
         3100, // 6 Chime (Medic Rifle - Defenders)
         0,    // 7 Knot (Knife - always owned in slot 2)
-        700   // 8 Veil (Recall Pistol - Attackers)
+        700,  // 8 Veil (Recall Pistol - Attackers)
+        2900, // 9 M4A1-S (Suppressed Carbine - Defenders)
+        700   // 10 Desert Eagle (Heavy Hand Cannon)
     };
     return Kit>=0 && Kit<UE_ARRAY_COUNT(Prices)?Prices[Kit]:0;
 }
@@ -83,7 +86,7 @@ inline int32 LossBonus(int32 Streak)
 
 inline int32 GrenadeCost(uint8 Kind)
 {
-    return Kind==0?HECost:Kind==1?SmokeCost:Kind==2?FlashCost:0;
+    return Kind==0?HECost:Kind==1?SmokeCost:Kind==2?FlashCost:Kind==3?MolotovCost:0;
 }
 
 // Single forward strike and recovery inside Knot's 240 ms repeat interval.
@@ -128,15 +131,16 @@ inline EOrderKind KindForCard(int32 Card)
 // after a side swap and cannot be sold back in a later round.
 inline const TCHAR* Restriction(int32 Kit,bool Attacking)
 {
-    if(Kit==Chime && Attacking) return TEXT("Defenders only");
+    if((Kit==Chime || Kit==M4A1S) && Attacking) return TEXT("Defenders only");
     if(Kit==Veil && !Attacking) return TEXT("Attackers only");
     return nullptr;
 }
 inline const TCHAR* Hint(int32 Kit)
 {
     static constexpr const TCHAR* Labels[]={
-        TEXT("Starter sidearm"),TEXT("Assault rifle"),TEXT("Bolt sniper"),TEXT("Compact SMG"),TEXT("Marksman rifle"),
-        TEXT("8-pellet buckshot"),TEXT("Heal allies"),TEXT("Close contact"),TEXT("Return home")
+        TEXT("Starter sidearm"),TEXT("AK-47 assault rifle"),TEXT("Bolt sniper"),TEXT("Compact SMG"),TEXT("Marksman rifle"),
+        TEXT("8-pellet buckshot"),TEXT("Heal allies"),TEXT("Close contact"),TEXT("Return home"),
+        TEXT("Suppressed carbine"),TEXT("Heavy hand cannon")
     };
     return Kit>=0 && Kit<UE_ARRAY_COUNT(Labels)?Labels[Kit]:TEXT("");
 }

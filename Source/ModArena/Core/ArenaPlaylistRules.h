@@ -11,7 +11,11 @@ enum class EArenaPlaylistKind : uint8
     FreezeTag,
     InstaFreeze,
     SaltRun,
-    InstaFreezeCTF
+    InstaFreezeCTF,
+    Duel,
+    ClanArena,
+    Domination,
+    AttackDefend
 };
 
 /**
@@ -34,6 +38,10 @@ struct MODARENA_API FArenaPlaylistDescriptor
     bool bTacticalEconomy = false;
     bool bStandardArena = true;
     bool bAllowsFragCam = true;
+    bool bDuel = false;
+    bool bClanArena = false;
+    bool bHasControlPoints = false;
+    bool bAttackDefend = false;
 
     bool IsBeamPlaylist() const { return bInstagib; }
     bool IsFreezePlaylist() const { return bFreeze; }
@@ -41,6 +49,11 @@ struct MODARENA_API FArenaPlaylistDescriptor
     bool IsCapturePlaylist() const { return bHasFlags; }
     bool IsTacticalPlaylist() const { return bTacticalEconomy; }
     bool IsFreeForAll() const { return !bTeamBased; }
+    bool IsDuelPlaylist() const { return bDuel; }
+    bool IsClanArenaPlaylist() const { return bClanArena; }
+    bool IsDominationPlaylist() const { return bHasControlPoints && !bAttackDefend; }
+    bool IsAttackDefendPlaylist() const { return bAttackDefend; }
+    bool HasWorldPickups() const { return bStandardArena && !bClanArena; }
     const TCHAR* ScoreUnit(int32 Count) const { return Count == 1 ? ScoreUnitSingular : ScoreUnitPlural; }
 
     static const FArenaPlaylistDescriptor& FromKind(EArenaPlaylistKind Kind);

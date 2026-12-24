@@ -19,6 +19,7 @@ public:
     virtual void Tick(float Dt) override;
     virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& Out) const override;
     static bool Obscures(UWorld* World,FVector Start,FVector End);
+    static void ExtinguishFiresNear(UWorld* World,const FVector& Center,double RadiusCm=260.);
 #if WITH_EDITOR
     static ASaltGrenade* Preview(UWorld* World,FVector Start,FVector Direction,uint8 Kind);
 #endif
@@ -32,7 +33,7 @@ private:
     TWeakObjectPtr<ASaltRunner> Thrower;
     FVector Flight=FVector::ZeroVector;
     int32 PhaseId=0,TeamId=INDEX_NONE,Bounces=0;
-    float Fuse=0,Leftover=0;
+    float Fuse=0,Leftover=0,FireTickAccum=0;
     bool bPreview=false,bShown=false;
 #if !UE_BUILD_SHIPPING
     bool bReportedBurst=false;

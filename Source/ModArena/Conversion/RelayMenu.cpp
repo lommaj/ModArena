@@ -1,4 +1,5 @@
 #include "RelayMenu.h"
+#include "../Fortress.h"
 #include "Engine/World.h"
 #include "GameFramework/PlayerController.h"
 
@@ -45,7 +46,7 @@ bool ARelayRunner::ConversionInput(APlayerController* PC,AArenaState* State)
         State->Warmup<=0 && State->Winner<0 && !State->ReturnVote.Active() && State->Notice.IsEmpty() &&
         !bMenu && !bFrontTravel && !bResultsFocus && !bListingMissing && SettingsTimer<=0 &&
         Health>0 && !Frozen && Scorecard() && (Scorecard()->Team==0 || Scorecard()->Team==1) &&
-        (State->Layout=="Sunlock" || State->Layout=="Cableworks");
+        FFortressMap::IsFortressLayout(State->Layout);
     const FKey Board=Bindings.Key(EKeys::Tab);
     const bool Standings=PC->IsInputKeyDown(Board) &&
         !(bRoleMenu && (Board==EKeys::LeftMouseButton || Board==EKeys::RightMouseButton));

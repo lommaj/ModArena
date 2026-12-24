@@ -1,0 +1,67 @@
+#pragma once
+#include "CoreMinimal.h"
+#include "GameFramework/Actor.h"
+#include "RelayGrenades.generated.h"
+
+class ARelayRunner;
+class UStaticMeshComponent;
+
+UENUM()
+enum class ERelayGrenadeKind : uint8
+{
+    Frag = 0,
+    Conc = 1,
+    MIRV = 2,
+    EMP = 3,
+    Napalm = 4
+};
+
+// Primeable 4-second TFC/Q3F class grenades (including handheld Conc-jumps & MIRV split!).
+UCLASS()
+class ARelayGrenade : public AActor
+{
+    GENERATED_BODY()
+public:
+    ARelayGrenade();
+    virtual void Tick(float Dt) override;
+    virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& Out) const override;
+
+    UPROPERTY(Replicated) ERelayGrenadeKind Kind = ERelayGrenadeKind::Frag;
+    UPROPERTY(Replicated) bool bSubmunition = false;
+    TWeakObjectPtr<ARelayRunner> Thrower;
+    int32 Team = 0;
+    FVector Velocity = FVector::ZeroVector;
+    float FuseRemaining = 4.0f;
+
+    static ERelayGrenadeKind KindForRole(uint8 RelayRole);
+    static ARelayGrenade* Launch(UWorld* World, ARelayRunner* Source, ERelayGrenadeKind InKind, const FVector& At, const FVector& Dir, float FuseSec, bool bIsChild = false);
+    static void DetonateEffect(UWorld* World, ARelayRunner* Source, int32 Team, ERelayGrenadeKind InKind, const FVector& At, bool bIsChild);
+
+private:
+    UPROPERTY(Transient) TObjectPtr<UStaticMeshComponent> Shell;
+    void Explode();
+};
+
+// Demoman (Warden) remote-detonated sticky Detpipe!
+UCLASS()
+class ARelayDetpipe : public AActor
+{
+    GENERATED_BODY()
+public:
+    ARelayDetpipe();
+    virtual void Tick(float Dt) override;
+    virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& Out) const override;
+
+    UPROPERTY(Replicated) int32 Team = 0;
+    UPROPERTY(Replicated) int32 OwnerPlayerId = INDEX_NONE;
+    TWeakObjectPtr<ARelayRunner> Thrower;
+    FVector Velocity = FVector::ZeroVector;
+    bool bStuck = false;
+
+    static ARelayDetpipe* Launch(UWorld* World, ARelayRunner* Source, const FVector& At, const FVector& Dir);
+    static int32 DetonateAllFor(UWorld* World, ARelayRunner* Owner);
+    void Detonate();
+
+private:
+    UPROPERTY(Transient) TObjectPtr<UStaticMeshComponent> Shell;
+};

@@ -48,7 +48,26 @@ public:
     UPROPERTY(Replicated) uint8 RelayWeaponSlot=0;
     UFUNCTION(Server,Reliable) void SelectRole(uint8 Choice);
     UFUNCTION(Server,Reliable) void ServerSelectWeaponSlot(uint8 WeaponSlot);
-    bool HasSecondaryWeapon() const { return RelayRole==Relay::Pyro || RelayRole==Relay::Spy || RelayRole==Relay::Engineer; }
+    UFUNCTION(Server,Reliable) void ServerBuild(uint8 BuildKind);
+    UFUNCTION(Server,Reliable) void ServerDetonatePipes();
+    UFUNCTION(Server,Reliable) void ServerToggleDisguise();
+    UFUNCTION(Server,Reliable) void ServerToggleFeign();
+    UFUNCTION(Server,Reliable) void ServerPrimeGrenade(bool bStart);
+    bool HasSecondaryWeapon() const { return RelayRole!=Relay::Kite; }
+    UPROPERTY(Replicated) int32 Metal=200;
+    UPROPERTY(Replicated) int32 DisguiseTeam=-1;
+    UPROPERTY(Replicated) uint8 DisguiseRole=255;
+    UPROPERTY(Replicated) bool bFeigning=false;
+    UPROPERTY(Replicated) float SlowUntil=0.f;
+    UPROPERTY(Replicated) float InfectedUntil=0.f;
+    UPROPERTY(Replicated) float ConcussedUntil=0.f;
+    UPROPERTY(Replicated) float PrimeStartedAt=-1.f;
+    UPROPERTY(Replicated) uint8 GrenadeStock=4;
+    TWeakObjectPtr<ARelayRunner> Infector;
+    double NextInfectTick=0.;
+    bool bLocalPriming=false;
+    int32 VisualDisguiseTeam=-2;
+    bool bVisualFeigning=false;
     UFUNCTION(Server,Reliable) void ServerSupport();
     UFUNCTION(Server,Reliable) void ServerSetKiteCharge(bool Held);
     Relay::FKiteCharge LocalKiteCharge,ServerKiteCharge;
@@ -122,11 +141,14 @@ public:
     virtual int32 FilterDamage(AArenaRunner* Player,int32 Damage) override;
     virtual void AlternateContact(AArenaRunner* Player,AArenaRunner* Target) override;
     virtual bool PlayConversionAction(AArenaRunner* Player,bool Alternate,FVector Start,FVector Aim) override;
+    virtual bool DamageModeActor(AArenaRunner* Attacker,AActor* Target,int32 Damage,const FHitResult& Hit,bool bBurst) override;
+    virtual void DamageModeActorsInRadius(FVector Center,double Radius,int32 MaxDmg,ACharacter* InstigatorChar) override;
     virtual int32 PlayerContact(AArenaRunner* Player,bool Heavy) const override;
     void Support(ARelayRunner* Source);
     const ARelayRunner* BotSupportTarget(const ARelayRunner& Source,bool Contact,bool FlagRun) const;
     float Recovery=0;
     void TickBurn(ARelayRunner& Target,double Now);
+    void TickInfection(ARelayRunner& Target,double Now);
     void EmitFlame(ARelayRunner& Shooter,FVector Start,FVector Aim,int32 Damage,double Range);
 #if WITH_EDITOR
     bool CheckCrew(ARelayRunner* First,ARelayRunner* Second);

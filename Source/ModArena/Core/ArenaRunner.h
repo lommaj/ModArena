@@ -81,7 +81,21 @@ public:
     UPROPERTY(Replicated) uint8 ProtectionTenths=0;
     UPROPERTY(Replicated) float QuadTime=0.f;
     UPROPERTY(Replicated) float HasteTime=0.f;
+    UPROPERTY(Replicated) float RegenTime=0.f;
+    UPROPERTY(Replicated) float InvisTime=0.f;
+    UPROPERTY(Replicated) float BattleSuitTime=0.f;
+    UPROPERTY(Replicated) uint32 GuidedMissileId=0;
     float OverhealDecayAccum=0.f;
+    float RegenAccum=0.f;
+    float TeleportCooldown=0.f;
+    float HazardTickAccum=0.f;
+    float DodgeCooldownUntil=0.f;
+    bool bWallDodgedSinceGround=false;
+    int8 LastTapDir=-1;
+    double LastTapTime=-10.0;
+    int32 KillingSpreeCount=0;
+    UFUNCTION(Server,Reliable) void ServerDodge(FVector_NetQuantizeNormal WorldDir);
+    UFUNCTION(Server,Reliable) void ServerDetonateGuided();
     bool ProtectedNow() const { return Grace>0 || Shield>0; }
     void UpdateProtectionCue(){
         ProtectionTenths=(Health<=0 || Frozen)?0:uint8(FMath::Clamp(FMath::CeilToInt(FMath::Max(Grace,Shield)*10.f),0,10));
@@ -144,6 +158,9 @@ public:
     bool bMenu=false, bContrast=false, bReduced=false, bStableView=false;
     ArenaAim::FFocus WeaponFocus;
     bool bContrastReticle=false;
+    int32 ReticleStyle=0; // 0=Cross, 1=Dot, 2=Circle+Dot, 3=T-Cross, 4=Chevron
+    int32 ReticleColor=0; // 0=Cyan, 1=Green, 2=Yellow, 3=Magenta, 4=White
+    bool bShowCGaz=false;
     float Volume=.8f;
     int32 MenuRow=0, ChoiceMap=0, ChoiceRules=0, ChoiceMode=0;
     FString MenuPlaylist() const;
@@ -168,6 +185,7 @@ public:
     bool bRelayCrew=false;
     bool bSaltSeries=false;
     bool bSaltDefusal=false;
+    int32 SaltMapChoice=0; // 0=Saltworks Hold, 1=Saltworks Defusal, 2=DustII, 3=Inferno, 4=Nuke, 5=Office Hostage
     FArenaBindings Bindings,BindDraft;
     FArenaGraphicsSettings Graphics,GraphicsDraft;
     FKey AwaitBinding;

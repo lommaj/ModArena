@@ -144,6 +144,14 @@ void AArenaMode::AddRunner(APlayerController* PC)
         return;
     }
 #endif
+    // Duel 1v1 Tournament Queue: when two duelists are already active, extra joiners spectate the match.
+    if(Match && Match->DuelGame() && !Match->bLobbyOpen && Players.Num()>=2){
+        if(auto* Observer=PC->GetPlayerState<AArenaPlayer>()){
+            Observer->SetIsOnlyASpectator(true);
+            if(IsValid(Players[0])) PC->SetViewTarget(Players[0]);
+        }
+        return;
+    }
     // A disconnect can unpossess the pawn before Logout. Reclaim its low
     // slot now, even if the replacement arrives before the next world tick.
     if(Match->bRunnerDeathmatch) Players.RemoveAll([](const auto& P){
@@ -244,7 +252,13 @@ void AArenaMode::ResetRunner(AArenaRunner* P)
     const int32 Side=Match->TeamGame() && P->Scorecard()?FMath::Clamp(P->Scorecard()->Team,0,1):StartSlot%2;
     if(Side) Home=Match->Layout=="PumpHouse"?FVector(1970,0,92):
         Match->Layout=="Spillway"?FVector(2040,0,92):
-        Match->Layout=="Orbital"?FVector(500,520,92):FVector(1060,0,92);
+        Match->Layout=="Orbital"?FVector(500,520,92):
+        Match->Layout=="LongestYard"?FVector(480,-680,92):
+        Match->Layout=="CampingGrounds"?FVector(1180,920,92):
+        Match->Layout=="SpaceCTF"?FVector(1950,340,172):
+        Match->Layout=="Deck16"?FVector(1280,960,92):
+        Match->Layout=="FacingWorlds"?FVector(2260,240,92):
+        Match->Layout=="Morpheus"?FVector(1460,340,212):FVector(1060,0,92);
     int32 StartIndex=StartSlot/2;
     if(ArenaTeams::Hosted(*this)){
         // Team preferences and reconnects can put consecutive slots on the
@@ -274,9 +288,17 @@ void AArenaMode::ResetRunner(AArenaRunner* P)
     P->RespawnFocus=nullptr;
     P->FallExpires=0;
     P->ResetWounds();
-    P->Health=100;
+    P->Health=Match->ClanArenaGame()?200:100;
     P->QuadTime=0.f;
     P->HasteTime=0.f;
+    P->RegenTime=0.f;
+    P->InvisTime=0.f;
+    P->BattleSuitTime=0.f;
+    P->GuidedMissileId=0;
+    P->KillingSpreeCount=0;
+    P->TeleportCooldown=0.f;
+    P->HazardTickAccum=0.f;
+    P->bWallDodgedSinceGround=false;
     P->OverhealDecayAccum=0.f;
     P->bGrappling=false;
     P->bLocalGrappleWanted=false;
@@ -318,17 +340,31 @@ void AArenaMode::Award(AArenaRunner* P,int32 Victim)
         if(Now-P->LastFragServerTime<=4.5) ++P->MultiKillStreak;
         else P->MultiKillStreak=1;
         P->LastFragServerTime=Now;
+        ++P->KillingSpreeCount;
+        const bool bCircuit=ArenaCatalog::IsCircuit(Match);
         if(!bFirstBloodAwarded){
             bFirstBloodAwarded=true;
             P->ClientMedal(TEXT("FIRST BLOOD"),WeaponTag.IsEmpty()?TEXT("OPENING FRAG"):WeaponTag,2);
         }else if(P->MultiKillStreak==2){
             P->ClientMedal(TEXT("DOUBLE KILL"),TEXT("2 RAPID FRAGS"),1);
         }else if(P->MultiKillStreak==3){
-            P->ClientMedal(TEXT("TRIPLE KILL"),TEXT("3 RAPID FRAGS"),2);
+            P->ClientMedal(bCircuit?TEXT("MULTI KILL"):TEXT("TRIPLE KILL"),TEXT("3 RAPID FRAGS"),2);
         }else if(P->MultiKillStreak==4){
-            P->ClientMedal(TEXT("MEGA KILL"),TEXT("4 RAPID FRAGS"),2);
-        }else if(P->MultiKillStreak>=5){
-            P->ClientMedal(TEXT("UNSTOPPABLE"),FString::Printf(TEXT("%d MULTI-KILL"),P->MultiKillStreak),2);
+            P->ClientMedal(bCircuit?TEXT("ULTRA KILL"):TEXT("MEGA KILL"),TEXT("4 RAPID FRAGS"),2);
+        }else if(P->MultiKillStreak==5){
+            P->ClientMedal(bCircuit?TEXT("MONSTER KILL"):TEXT("UNSTOPPABLE"),TEXT("5 RAPID FRAGS"),2);
+        }else if(P->MultiKillStreak>=6){
+            P->ClientMedal(bCircuit?TEXT("GODLIKE"):TEXT("UNSTOPPABLE"),FString::Printf(TEXT("%d MULTI-KILL"),P->MultiKillStreak),2);
+        }else if(P->KillingSpreeCount==5){
+            P->ClientMedal(TEXT("KILLING SPREE"),TEXT("5 FRAGS WITHOUT DYING"),1);
+        }else if(P->KillingSpreeCount==10){
+            P->ClientMedal(TEXT("RAMPAGE"),TEXT("10 FRAGS WITHOUT DYING"),2);
+        }else if(P->KillingSpreeCount==15){
+            P->ClientMedal(TEXT("DOMINATING"),TEXT("15 FRAGS WITHOUT DYING"),2);
+        }else if(P->KillingSpreeCount==20){
+            P->ClientMedal(TEXT("UNSTOPPABLE"),TEXT("20 FRAGS WITHOUT DYING"),2);
+        }else if(P->KillingSpreeCount>=25 && P->KillingSpreeCount%5==0){
+            P->ClientMedal(TEXT("GODLIKE"),FString::Printf(TEXT("%d FRAG SPREE"),P->KillingSpreeCount),2);
         }
     }
     if(Match->Playlist=="TDM") ScoreTeam(P);
@@ -384,8 +420,13 @@ void AArenaMode::HurtPlayer(AArenaRunner* P,int32 Damage,AArenaRunner* Attacker,
         (Attacker && !ArenaTeams::Contestant(*this,Attacker)))) return;
     if(!AllowContact(P) || P->Health<=0 || Damage<=0 || Match->Winner>=0 || Match->Warmup>0 || !P->Scorecard()) return;
     if(Attacker && Match->TeamGame() && Attacker->Scorecard() && Attacker->Scorecard()->Team==P->Scorecard()->Team) return;
+    if(Match->ClanArenaGame() && (Attacker==P || bSelfBlast)) return;
     if(Match->FreezeGame() && P->Shield>0) return;
     if(Attacker && Attacker!=P && Attacker->QuadTime>0.f) Damage=FMath::Min(500,Damage*3);
+    if(P->BattleSuitTime>0.f){
+        if(Attacker==P || bSelfBlast) return;
+        Damage=FMath::Max(1,Damage/2);
+    }
     const bool bHeadHit=Contact && Contact->BoneName==TEXT("head") && !Burst;
     if(!PierceArmor){
         Damage=FilterDamageHit(P,Damage,bHeadHit);
@@ -427,6 +468,11 @@ void AArenaMode::HurtPlayer(AArenaRunner* P,int32 Damage,AArenaRunner* Attacker,
     if(P->Health) return;
     P->QuadTime=0.f;
     P->HasteTime=0.f;
+    P->RegenTime=0.f;
+    P->InvisTime=0.f;
+    P->BattleSuitTime=0.f;
+    P->GuidedMissileId=0;
+    P->KillingSpreeCount=0;
     P->OverhealDecayAccum=0.f;
     P->bGrappling=false;
     P->bLocalGrappleWanted=false;
@@ -435,6 +481,11 @@ void AArenaMode::HurtPlayer(AArenaRunner* P,int32 Damage,AArenaRunner* Attacker,
     P->UpdateProtectionCue();
     if(Match->FreezeGame()){FreezeRunner(P,Attacker); return;}
     UArenaGear::ResetFor(P);
+    if(ArenaCatalog::IsCircuit(Match)){
+        if(Match->DroppedEnforcers.Num()>=6) Match->DroppedEnforcers.RemoveAt(0);
+        Match->DroppedEnforcers.Add(P->GetActorLocation()-FVector(0,0,70));
+        Match->ForceNetUpdate();
+    }
     ReleaseFlags(P->Scorecard()->GetPlayerId(),false);
     ++P->Scorecard()->Deaths;
     Record(TEXT("score.deaths"),P,P->Scorecard()->Deaths);
@@ -480,6 +531,7 @@ void AArenaState::OnRoomReady()
     if(bRunnerDeathmatch) Opponents.Reset();
     InstallPane();
     OnFlags();
+    OnControlPoints();
     for(FVector Start:Opponents){
         auto* Rig=GetWorld()->SpawnActor<AImpactRig>();
         Rig->Origin=Start;
@@ -546,7 +598,7 @@ struct FArenaRemoteFlights
             if(!Orb || Flight.Kind!=View.Kind || Flight.Flags!=View.StyleFlags || Flight.Circuit!=Circuit){
                 if(Orb) ArenaProjectileArt::Retire(Orb);
                 const auto Color=Circuit && View.Kind<ArenaCatalog::CircuitSize ? ArenaCatalog::Circuit[View.Kind].Tint :
-                    View.Kind>0 && View.Kind<ArenaCatalog::Size ? ArenaCatalog::Base[View.Kind].Tint : FLinearColor(1,.095f,.01f);
+                    View.Kind>0 && View.Kind<ArenaCatalog::BaseSize ? ArenaCatalog::Base[View.Kind].Tint : FLinearColor(1,.095f,.01f);
                 Orb=State.Panel(Pos,FVector(24),Color,12,false);
                 Orb->SetStaticMesh(State.Sphere);
                 if(Dressed) ArenaProjectileArt::Dress(Orb,&State,View.Kind,Circuit,View.Field,Alt,Shard,Relay);

@@ -11,7 +11,8 @@ constexpr float HasteSeconds=3.f, BarrierSeconds=5.f;
 constexpr uint8 Capacity=25;
 constexpr uint8 RechargeBarrier=12;
 bool Live(const AArenaState* State){
-    return State && State->Ready && !State->bLobbyOpen && State->Warmup<=0 && State->Winner<0 && State->PlaylistRules().IsCapturePlaylist();
+    return State && State->Ready && !State->bLobbyOpen && State->Warmup<=0 && State->Winner<0 &&
+        (State->PlaylistRules().IsCapturePlaylist() || State->PlaylistRules().IsAttackDefendPlaylist());
 }
 
 bool RelayTeammate(const ARelayRunner& Source,const ARelayRunner* Ally)
@@ -72,9 +73,11 @@ void ARelayRunner::RoleDenied_Implementation(uint8 Reason)
 
 float ARelayRunner::MovementScale() const
 {
+    if(bFeigning) return 0.f;
     const auto* S=GetWorld()?GetWorld()->GetGameState<AArenaState>():nullptr;
     const bool Boosted=Health>0 && Live(S) && HasteUntil>S->Elapsed;
-    return (RelayRole<Relay::Count?Relay::Pace[RelayRole]:1.f)*(Boosted?1.2f:1.f);
+    const bool Slowed=S && SlowUntil>float(S->GetServerWorldTimeSeconds());
+    return (RelayRole<Relay::Count?Relay::Pace[RelayRole]:1.f)*(Boosted?1.2f:1.f)*(Slowed?0.58f:1.f);
 }
 
 float ARelayRunner::SupportFraction(float Now) const
@@ -169,6 +172,9 @@ void ARelayMode::Support(ARelayRunner* Source)
         case Relay::Mender:{
             const int32 Restored=FMath::Min(35,100-Ally->Health);
             Ally->Health+=Restored;
+            // Medic pulse cures enemy bio-infection and fire!
+            Ally->InfectedUntil=0.f;
+            Ally->Extinguish();
             Record(TEXT("relay.restore"),Ally,Restored);
             break;
         }
@@ -220,11 +226,23 @@ void ARelayMode::ResetModeEffects(AArenaRunner* Player,bool Spawning)
         P->Extinguish();
         P->HasteUntil=P->BarrierUntil=0;
         P->Barrier=0;
+        P->DisguiseTeam=-1;
+        P->DisguiseRole=255;
+        P->bFeigning=false;
+        P->SlowUntil=0.f;
+        P->InfectedUntil=0.f;
+        P->ConcussedUntil=0.f;
+        P->PrimeStartedAt=-1.f;
+        P->bLocalPriming=false;
+        if(Spawning){
+            P->Metal=200;
+            P->GrenadeStock=4;
+            P->RelayWeaponSlot=0;
+        }
         P->ServerKiteCharge.Set(false,0.);
         P->LocalKiteCharge.Set(false,0.);
         P->bKitePending=false;
         P->RotaryStep=0;
-        if(Spawning) P->RelayWeaponSlot=0;
         // Respawning or changing class must not bypass the shared cooldown.
         if(Spawning && P->Scorecard()) Record(TEXT("relay.role"),P,P->RelayRole);
         P->ForceNetUpdate();
@@ -256,11 +274,18 @@ void ARelayMode::AlternateContact(AArenaRunner* Player,AArenaRunner* Target)
     if(!P || !Enemy || !Live(Match) || !P->Scorecard() || !Enemy->Scorecard() ||
        P->Scorecard()->Team==Enemy->Scorecard()->Team || Enemy->ProtectedNow() || Enemy->Health<=0) return;
     if(P->RelayRole==Relay::Mender){
-        if(P->Health<=0 || P->Health>=100) return;
-        const int32 Restored=FMath::Min(8,100-P->Health);
-        P->Health+=Restored;
-        Record(TEXT("relay.restore"),P,Restored);
-        P->ForceNetUpdate();
+        // Medic bio-infection contagion on enemy contact (spreads to enemy teammates within 140 cm).
+        const double Now=Match->GetServerWorldTimeSeconds();
+        Enemy->InfectedUntil=float(Now)+10.f;
+        Enemy->Infector=P;
+        Enemy->NextInfectTick=Now+1.0;
+        Enemy->ForceNetUpdate();
+        if(P->Health>0 && P->Health<100){
+            const int32 Restored=FMath::Min(8,100-P->Health);
+            P->Health+=Restored;
+            Record(TEXT("relay.restore"),P,Restored);
+            P->ForceNetUpdate();
+        }
     }else if(P->RelayRole==Relay::Anchor || P->RelayRole==Relay::Kite){
         if(!Enemy->Barrier || Enemy->BarrierUntil<=Match->Elapsed) return;
         if(P->RelayRole==Relay::Anchor) Enemy->Barrier=FMath::Max(0,int32(Enemy->Barrier)-10);

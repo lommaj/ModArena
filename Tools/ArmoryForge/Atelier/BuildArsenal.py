@@ -38,6 +38,7 @@ Vortex        launcher  a9491b ff7924  3.7 .53  11 hex    4.32
 Arc           coil      066483 46dcff 60.0 .17   8 fork   3.17
 Prism         cannon    286580 43f9ff  5.0 .72  11 azure  8.31
 Eclipse       field     086044 35ffa9 45.0 .28  11 crown  4.40
+BFG10K        cannon    1b593a 28ff6a  5.5 .20  12 azure  6.40
 Lance         cannon    463969 9e91ff  6.0 .64  10 violet 8.05
 Rime          rail      88aaaa 72e6ff  3.8 .55   9 frost  3.10
 Surge         coil      66284a ff448a 45.0 .29   8 corona 3.14
@@ -76,9 +77,11 @@ Fold          pump      454145 ffb679  4.5 .44  11 over   1.91
 Chime         carbine   4f574f ffc062  2.9 .165 10 belt   2.49
 Knot          blade     444a48 ff693a  2.0 .24   5 blade  1.14
 Veil          slide     323a38 76ddc9  2.6 .161  4 quiet  1.64
+M4A1S         carbine   2d343d 42b4ff  2.6 .095 13 quiet  2.08
+Deagle        slide     6e747c ffd270  3.6 .245  5 carry  1.88
 """
 rows=[s.split() for s in specs.splitlines() if s]
-assert len(rows)==44
+assert len(rows)==47
 forms=dict(Swift='Courier',Bastion='Warden',Lance='Beam',Rime='Frost')
 def vec(s):
     return tuple(float(x) for x in s.split(','))
@@ -87,7 +90,7 @@ grips=(SRC/'ArenaGripPose.cpp').read_text()
 mu={n:vec(v) for n,v in re.findall(r'case EForm::(\w+): return \{([0-9.,-]+)\}',view.split('FVector Muzzle(')[1].split('default:')[0])}
 hand={n:(vec(r),vec(f) if f else None) for n,r,f in re.findall(r'case EForm::(\w+):\s+\{ static const FContact C\{\{([^}]+)\}, \{([^}]*)\}',grips)}
 mag={n:(vec(g),float(a)) for n,g,a in re.findall(r'case EForm::(\w+): return \{\{([^}]+)\},([^,]+),',(SRC/'ArenaReloadMotion.cpp').read_text())}
-assert len(mu)==44 and len(hand)==44 and len(mag)==7,(len(mu),len(hand),len(mag))
+assert len(mu)==47 and len(hand)==47 and len(mag)==9,(len(mu),len(hand),len(mag))
 def linear(h):
     return tuple(((int(h[i:i+2],16)/255+.055)/1.055)**2.4 for i in (0,2,4))
 
@@ -367,7 +370,7 @@ def rear_gauge(a,z,w):
         tube(a-.26,s*w*.618,z,.16,.097,N,0,8,e=.01)
 def magazine(name):
     (x,y,z),slope=mag[name]
-    if name in ('Veil','Spark'):
+    if name in ('Veil','Spark','Deagle'):
         with group(insert):
             box(rx-.81,0,rz-2.74,3.75,2.28,7.23,S,.17,13)
             box(rx-1.19,0,rz-6.19,4.67,3.65,1.14,G,.17,3)
@@ -474,6 +477,7 @@ def rifle():
     tip=mx-4.6
     b=max(a+5,tip-(10.5 if bolt else 5.4))
     if style=='ak':b-=2.75
+    if style=='quiet':b=min(b,mx-22.5)
     rail(x+4,z+h+.17,13 if mx>45 else 8)
     if bolt or style=='dmr':optic(x+4.8,z+h+.48,True)
     elif style not in ('ak','scout'):optic(x+3.76,z+h+.54)
@@ -522,11 +526,21 @@ def rifle():
         if style=='pdw':
             tube(mx-4,my,z,7.94,1.71,O,.84,28)
             for i in range(5):tube(mx-2.11-i*.85,my,z,.27,1.79,S,1.5)
-    if style not in ('pdw','long','marks','dmr'):
+        if style=='quiet':
+            # Iconic M4A1-S long matte-black cylindrical tactical suppressor with QD collar
+            tube(mx-9.6,my,z,18.6,1.76,O,.92,32)
+            tube(mx-18.8,my,z,1.35,1.94,S,1.45,32)
+            for i in range(4):tube(mx-17.6+i*.68,my,z,.24,1.84,G,1.55,28)
+            for i in range(3):tube(mx-2.8-i*1.15,my,z,.22,1.81,S,1.55,28)
+    if style not in ('pdw','long','marks','dmr','quiet'):
         box(tip-2.,0,z+1.95,.77,1.57,3.82,O,.14)
         tube(tip-2.,0,z+3.86,1.23,.91,O,.68,16)
         box(tip-2.,0,z+3.64,.65,.2,.95,N)
-    crown(mx,my,z,1.26 if bolt else 1.13,O)
+    elif style=='quiet':
+        box(b+1.8,0,z+1.95,.82,1.52,3.68,O,.14)
+        tube(b+1.8,0,z+3.78,1.18,.88,O,.64,16)
+        box(b+1.8,0,z+3.56,.62,.2,.92,N)
+    crown(mx,my,z,1.76 if style=='quiet' else 1.26 if bolt else 1.13,O,.52 if style=='quiet' else .62)
     if name in mag:magazine(name)
     else:
         box(x+11,0,z-5.29,6.28,3.63,9.48,O,.28,-8)
@@ -582,6 +596,12 @@ def sidearm():
         if paired:rail(x+6,z+1.84,8.)
         if style=='carry':
             box(x+3,0,z+1.71,6.11,1.26,.32,O,.081)
+        if name=='Deagle':
+            # Iconic Desert Eagle .50 AE heavy triangular flat-sided barrel shroud & full-length Weaver rib
+            box(x+9.2,0,z-.10,13.6,2.86,2.82,S,.22)
+            box(x+9.5,0,z+1.42,13.2,1.92,.58,O,.09)
+            for j in range(6):box(x+4.2+j*1.75,0,z+1.74,.92,2.04,.24,S,.04)
+            for s in (-1,1):inset(x+4.0,end-1.2,s*1.46,z-.08,.18,.68,O,.04)
         if style=='diode':box(end-5.7,0,z+1.76,5.1,.44,.14,I)
     if name in mag:magazine(name)
 
@@ -700,8 +720,8 @@ def capacitor_cannon():
           (12.,z-7.58,2.68,1.38),(13.95,z-7.26,2.73,1.71)],O,.22)
     hull([(12.18,z-8.82,2.49,1.35),(15.,z-9.38,3.06,1.51),
           (sx+9,z-9.18,2.79,1.43),(sx+12,z-8.29,1.64,.53)],S,.16)
-    box(rx-.97,0,z-17.68,5.89,4.14,1.49,A,.29,6)
-    box(rx-.97,0,z-18.32,5.94,4.22,.56,G,.17,6)
+    box(rx-.97,0,rz-5.52,5.89,4.14,1.49,A,.29,6)
+    box(rx-.97,0,rz-6.16,5.94,4.22,.56,G,.17,6)
     line((rx+1.25,z-11.24),(rx+6.94,z-11.24),0,1.9,.68,S)
     line((rx+6.91,z-11.24),(rx+8.37,z-8.26),0,1.9,.69,S)
     for s in (-1,1):
@@ -1243,7 +1263,7 @@ def build():
         mx,my,mz=mu[form]
         my=-my  # FBX converts the Blender lateral axis to Unreal handedness.
         (rx,_,rz),aux=hand[form]
-        sci=index<24
+        sci=index<25
         frame,motion,insert=Geometry(),Geometry(),Geometry()
         dest=frame
         {'carbine':rifle,'bolt':rifle,'slide':sidearm,'pump':pump,
@@ -1254,7 +1274,7 @@ def build():
         cases.append('case EForm::%s: return {%d, %s, %s, FVector(%s), FLinearColor(%s), %s};'%(
             form,rec['axis'],travel,duration,', '.join(map(str,rec['pivot'])),
             ', '.join('%.5ff'%n for n in rec['ion'][0]),'true' if kind in ('pump','bolt') else 'false'))
-    if len(data['models'])==44:
+    if len(data['models'])==47:
         (OUT/'manifest.json').write_text(json.dumps(data,indent=2))
         (OUT/'ArmoryProfiles.inl').write_text('\n'.join(cases)+'\n')
 if __name__=='__main__':build()

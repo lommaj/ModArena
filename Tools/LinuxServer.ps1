@@ -100,7 +100,7 @@ function Assert-LinuxStage {
     Write-Output "Executable $binary"
     Get-FileHash $binary
 }
-$files=@('Foundry.ini','Foundry.mod.json','Orbit.ini','Orbit.mod.json','Surge.ini','Surge.mod.json','Fortress\Cableworks.map.json','Fortress\Sunlock.map.json')
+$files=@('Foundry.ini','Foundry.mod.json','Orbit.ini','Orbit.mod.json','Surge.ini','Surge.mod.json','Fortress\Cableworks.map.json','Fortress\Sunlock.map.json','Fortress\2Fort.map.json','Fortress\Well.map.json','Fortress\Badlands.map.json','Fortress\Dustbowl.map.json')
 if($Step -eq 'Install'){
     if(Test-Path $compiler){Test-ModArenaSDK;Write-Output "Verified installed SDK at $sdk";return}
     New-Item -ItemType Directory -Path "$Job\Tools" -Force | Out-Null

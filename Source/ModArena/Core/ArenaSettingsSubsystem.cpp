@@ -38,6 +38,9 @@ void UArenaSettingsSubsystem::LoadFromDisk()
     GConfig->GetBool(SettingsIniSection, TEXT("StableView"), View.bStableView, GGameUserSettingsIni);
     GConfig->GetInt(SettingsIniSection, TEXT("Effects"), View.EffectsPreset, GGameUserSettingsIni);
     GConfig->GetInt(SettingsIniSection, TEXT("GorePreset"), View.GorePreset, GGameUserSettingsIni);
+    GConfig->GetInt(SettingsIniSection, TEXT("ReticleStyle"), View.ReticleStyle, GGameUserSettingsIni);
+    GConfig->GetInt(SettingsIniSection, TEXT("ReticleColor"), View.ReticleColor, GGameUserSettingsIni);
+    GConfig->GetBool(SettingsIniSection, TEXT("ShowCGaz"), View.bShowCGaz, GGameUserSettingsIni);
     GConfig->GetFloat(SettingsIniSection, TEXT("Volume"), View.Volume, GGameUserSettingsIni);
     GConfig->GetBool(SettingsIniSection, TEXT("Field"), View.bFieldCamera, GGameUserSettingsIni);
     GConfig->GetBool(SettingsIniSection, TEXT("InvertPitch"), View.bInvertPitch, GGameUserSettingsIni);
@@ -46,6 +49,8 @@ void UArenaSettingsSubsystem::LoadFromDisk()
 
     View.EffectsPreset = FMath::Clamp(View.EffectsPreset, 0, 3);
     View.GorePreset = FMath::Clamp(View.GorePreset, 0, 3);
+    View.ReticleStyle = FMath::Clamp(View.ReticleStyle, 0, 4);
+    View.ReticleColor = FMath::Clamp(View.ReticleColor, 0, 4);
     View.bReduced = (View.EffectsPreset == 0);
     View.Volume = FMath::IsFinite(View.Volume) ? FMath::Clamp(View.Volume, 0.f, 1.f) : 0.8f;
     if (!FMath::IsFinite(View.LookScale)) View.LookScale = 1.7f;
@@ -64,6 +69,9 @@ void UArenaSettingsSubsystem::SaveToDisk() const
     GConfig->SetBool(SettingsIniSection, TEXT("StableView"), View.bStableView, GGameUserSettingsIni);
     GConfig->SetInt(SettingsIniSection, TEXT("Effects"), View.EffectsPreset, GGameUserSettingsIni);
     GConfig->SetInt(SettingsIniSection, TEXT("GorePreset"), View.GorePreset, GGameUserSettingsIni);
+    GConfig->SetInt(SettingsIniSection, TEXT("ReticleStyle"), View.ReticleStyle, GGameUserSettingsIni);
+    GConfig->SetInt(SettingsIniSection, TEXT("ReticleColor"), View.ReticleColor, GGameUserSettingsIni);
+    GConfig->SetBool(SettingsIniSection, TEXT("ShowCGaz"), View.bShowCGaz, GGameUserSettingsIni);
     GConfig->SetFloat(SettingsIniSection, TEXT("Volume"), View.Volume, GGameUserSettingsIni);
     GConfig->SetBool(SettingsIniSection, TEXT("Competitive"), View.bCompetitive, GGameUserSettingsIni);
     GConfig->Flush(false, GGameUserSettingsIni);
@@ -106,6 +114,9 @@ void UArenaSettingsSubsystem::SyncFromRunner(const AArenaRunner& Runner)
     View.bCompetitive = Runner.bCompetitive;
     View.EffectsPreset = Runner.EffectsPreset;
     View.GorePreset = Runner.GorePreset;
+    View.ReticleStyle = Runner.ReticleStyle;
+    View.ReticleColor = Runner.ReticleColor;
+    View.bShowCGaz = Runner.bShowCGaz;
     View.Volume = Runner.Volume;
     View.LookScale = Runner.LookScale;
     View.PlayerFov = Runner.PlayerFov;
@@ -138,6 +149,9 @@ void UArenaSettingsSubsystem::ApplyToRunner(AArenaRunner& Runner, bool bTestMode
         Runner.bStableView = View.bStableView;
         Runner.EffectsPreset = View.EffectsPreset;
         Runner.GorePreset = View.GorePreset;
+        Runner.ReticleStyle = View.ReticleStyle;
+        Runner.ReticleColor = View.ReticleColor;
+        Runner.bShowCGaz = View.bShowCGaz;
         Runner.bReduced = View.bReduced;
         Runner.Volume = View.Volume;
         Runner.bInvertPitch = View.bInvertPitch;

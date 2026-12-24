@@ -168,9 +168,9 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSaltReloadMatrixTest,"ModArena.Salt.ReloadMatr
 
 bool FSaltReloadMatrixTest::RunTest(const FString&)
 {
-    constexpr int32 Capacities[]={12,30,5,30,20,8,24,0,12};
-    constexpr int32 Reserves[]={36,90,20,90,60,32,72,0,36};
-    constexpr int32 Times[]={1600,2350,3000,2000,2400,580,2100,0,1800};
+    constexpr int32 Capacities[]={12,30,5,30,20,8,24,0,12,25,7};
+    constexpr int32 Reserves[]={36,90,20,90,60,32,72,0,36,75,35};
+    constexpr int32 Times[]={1600,2350,3000,2000,2400,580,2100,0,1800,2150,2200};
     static_assert(UE_ARRAY_COUNT(Capacities)==UE_ARRAY_COUNT(SaltAmmo::Rules));
     for(int32 Index=0;Index<int32(UE_ARRAY_COUNT(Capacities));++Index){
         FSaltAmmo Gun;

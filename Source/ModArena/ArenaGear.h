@@ -29,6 +29,7 @@ struct FArenaGearState
     UPROPERTY() uint8 Selected=0;
     UPROPERTY() uint8 Previous=0;
     UPROPERTY() uint8 Armor=0;
+    UPROPERTY() bool bDualDuet=false;
 };
 
 namespace ArenaGear
@@ -59,6 +60,8 @@ public:
     const UProceduralMeshComponent* HeldFor(uint8 Form) const { return Worn==Form?Attachment.Get():nullptr; }
     float RemoteFlashTime() const { return FlashLeft; }
     uint8 ConfirmedSlot() const {return Equipped;}
+    bool IsDualWielding() const {return bDualWield || Local.bDualDuet;}
+    bool GrantDualDuet();
     uint32 InventoryLife() const {return Inventory.Life;}
     virtual void TickComponent(float Dt,ELevelTick Type,FActorComponentTickFunction* Fn) override;
     virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& Out) const override;
@@ -68,6 +71,7 @@ private:
     friend struct ArenaReactionReel::FReel;
 #endif
     UPROPERTY(Replicated) uint8 Equipped=0;
+    UPROPERTY(Replicated) bool bDualWield=false;
     TWeakObjectPtr<UProceduralMeshComponent> Attachment;
     uint8 Worn=255;
     int32 FlashSection=INDEX_NONE;
@@ -149,15 +153,16 @@ private:
 #endif
     UPROPERTY(Replicated) uint16 Available=0;
     UPROPERTY(Replicated) bool bArmorAvailable=false;
-    UPROPERTY(Replicated) uint8 PowerupMask=0; // bit 0=Quad Damage, 1=Overdrive Haste, 2=Mega Health
+    UPROPERTY(Replicated) uint8 PowerupMask=0; // bit 0=Quad, 1=Haste, 2=MegaHealth, 3=Regen, 4=Invis, 5=BattleSuit
     UPROPERTY(Transient) TArray<TObjectPtr<UProceduralMeshComponent>> Items;
     UPROPERTY(Transient) TArray<TObjectPtr<UStaticMeshComponent>> PadRings;
     UPROPERTY(Transient) TObjectPtr<UStaticMeshComponent> ArmorItem;
     UPROPERTY(Transient) TObjectPtr<UStaticMeshComponent> ArmorPadRing;
     UPROPERTY(Transient) TArray<TObjectPtr<UStaticMeshComponent>> PowerupItems;
     UPROPERTY(Transient) TArray<TObjectPtr<UStaticMeshComponent>> PowerupPads;
+    UPROPERTY(Transient) TArray<TObjectPtr<UStaticMeshComponent>> DroppedEnforcerMeshes;
     float Refill[12]={};
-    float PowerupRefill[3]={};
+    float PowerupRefill[6]={};
     bool Active=false;
     UFUNCTION(NetMulticast,Unreliable) void HearActions(const TArray<FArenaActionCue>& Cues);
     void HearAction(FVector From,int32 SourceId,uint8 Slot,bool Alternate);

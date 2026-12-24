@@ -250,6 +250,44 @@ struct FArenaFlag
     bool Home() const {return Carrier<0 && ReturnAt==0;}
 };
 
+USTRUCT()
+struct FArenaControlPoint
+{
+    GENERATED_BODY()
+    UPROPERTY() FName Label=NAME_None;
+    UPROPERTY() FVector Position=FVector::ZeroVector;
+    UPROPERTY() int32 OwnerTeam=-1;
+    UPROPERTY() int32 CapturingTeam=-1;
+    UPROPERTY() float CaptureProgress=0.f;
+    UPROPERTY() float Radius=160.f;
+    UPROPERTY() uint8 Stage=0;
+};
+
+struct FArenaPadLaunch
+{
+    FVector Position=FVector::ZeroVector;
+    FVector Launch=FVector(0,0,1270);
+    float Radius=130.f;
+};
+
+struct FArenaTeleporter
+{
+    FVector Entry=FVector::ZeroVector;
+    FVector Exit=FVector::ZeroVector;
+    float ExitYaw=0.f;
+    float Radius=95.f;
+};
+
+struct FArenaHazardZone
+{
+    FBox Bounds=FBox(ForceInit);
+    FName Kind=TEXT("Void");
+    int32 DamagePerTick=25;
+    float TickInterval=0.5f;
+    bool bInstantKill=true;
+    bool bReturnFlags=true;
+};
+
 USTRUCT(BlueprintType)
 struct MODARENA_API FArenaRules
 {

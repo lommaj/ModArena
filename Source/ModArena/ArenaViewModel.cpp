@@ -82,6 +82,9 @@ FPalette Palette(EForm Form)
     case EForm::Arc:   return {{.02f,.90f,1.f},{.044f,.34f,.66f},4,3,1.68,2.65};
     case EForm::Prism: return {{.82f,.69f,1.f},{.32f,.21f,.76f},4,4,1.64,2.75};
     case EForm::Eclipse:return {{1.f,.76f,.08f},{.91f,.38f,.028f},9,12,2.42,2.34};
+    case EForm::BFG10K: return {{.12f,1.f,.36f},{.08f,.54f,.18f},9,12,2.6,2.4};
+    case EForm::M4A1S:  return {{.18f,.62f,1.f},{.08f,.24f,.44f},4,8,2.2,2.1};
+    case EForm::Deagle: return {{.92f,.82f,.52f},{.48f,.44f,.38f},5,6,2.2,2.3};
     default:           return {ArenaCatalog::Base[0].Tint,{1.f,.255f,.043f},3,6,2.34,2.82};
     }
 }
@@ -121,14 +124,14 @@ FFraming Framing(EForm Form,double Aspect)
     const double Wide=FMath::Clamp((Aspect-4./3.)/(16./9.-4./3.),0.,1.);
     FFraming Out;
     switch(Form){
-    case EForm::Wave: case EForm::Reach: case EForm::SaltPrism:
+    case EForm::Wave: case EForm::M4A1S: case EForm::Reach: case EForm::SaltPrism:
     case EForm::Chime: case EForm::Fold: case EForm::Skip:
         Out.Lens=73.f;
         Out.Offset={4.,.6+2.8*Wide,-.9};
         Out.Size=.95;
         Out.Tilt={.15,1.5,8.};
         Out.Support={29.,-2.6,-3.7};
-        if(Form==EForm::Wave) Out.Support={34.5,-0.5,-1.2};
+        if(Form==EForm::Wave || Form==EForm::M4A1S) Out.Support={34.5,-0.5,-1.2};
         if(Form==EForm::SaltPrism || Form==EForm::Reach){
             Out.Depth=.311f;
             Out.Size=Form==EForm::Reach?.94:.86;
@@ -140,7 +143,7 @@ FFraming Framing(EForm Form,double Aspect)
             Out.Support=Form==EForm::Skip?FVector(22.5,-0.6,-2.4):FVector(25.5,-1.0,-2.3);
         }
         break;
-    case EForm::Spark: case EForm::Veil: case EForm::Knot:
+    case EForm::Spark: case EForm::Deagle: case EForm::Veil: case EForm::Knot:
         Out.Lens=74.f;
         Out.Tilt={0.,-1.,5.};
         Out.Offset={3.,-.8+1.3*Wide,-.3};
@@ -186,7 +189,7 @@ FFraming Framing(EForm Form,double Aspect)
         Out.Support=Form==EForm::Prism?FVector(22.,-2.6,-13.37):FVector(26.,-2.6,-12.26);
         break;
     case EForm::Pulse: case EForm::Tide: case EForm::Nova: case EForm::Flux:
-    case EForm::Comet: case EForm::Vortex: case EForm::Arc: case EForm::Eclipse:
+    case EForm::Comet: case EForm::Vortex: case EForm::Arc: case EForm::Eclipse: case EForm::BFG10K:
         Out.Lens=76.f;
         Out.Offset={4.75,-1.8,-.75};
         Out.Size=.98;
@@ -203,6 +206,7 @@ FFraming Framing(EForm Form,double Aspect)
         case EForm::Vortex:  Out.Support={25.,-3.2,-5.4}; Out.Offset.Z-=0.6; Out.Offset.X+=0.8; break;
         case EForm::Arc:     Out.Support={21.,-2.8,-5.2}; break;
         case EForm::Eclipse: Out.Support={20.,-3.0,-4.6}; break;
+        case EForm::BFG10K:  Out.Support={23.,-3.4,-5.4}; break;
         default: break;
         }
         break;
@@ -285,6 +289,9 @@ FVector Muzzle(EForm Form)
     case EForm::Tranquilizer: return {25.00,0,1.40};
     case EForm::Wrench: return {32.00,0,0.00};
     case EForm::RailPistol: return {27.00,0,1.20};
+    case EForm::BFG10K: return {52.00,0,-0.40};
+    case EForm::M4A1S: return {61.00,0,2.80};
+    case EForm::Deagle: return {24.50,0,2.80};
     case EForm::Prism: return {62.35,0,-2.42};
     default: return FVector::ZeroVector;
     }
@@ -945,6 +952,8 @@ struct FSaltKick
         case EForm::Reach:     return {3.16,.58,2.30,  .42,.165};
         case EForm::SaltPrism: return {4.74,.66,2.90, -.63,.242};
         case EForm::Fold:      return {4.29,.91,4.48, 1.14,.212};
+        case EForm::M4A1S:     return {1.92,.38,1.56,  .52,.086};
+        case EForm::Deagle:    return {3.86,1.04,5.45,-1.62,.185};
         // Wave uses the shared handling profile. The knife keeps its own thrust.
         default: return {};
         }
@@ -980,6 +989,9 @@ struct FHandlingProfile
         case EForm::Spark: case EForm::Veil: return {.56,FSaltKick::For(Form)};
         case EForm::Skip: case EForm::Chime: return {.74,FSaltKick::For(Form)};
         case EForm::Reach: case EForm::SaltPrism: case EForm::Fold: return {1.14,FSaltKick::For(Form)};
+        case EForm::M4A1S: return {.84,FSaltKick::For(Form)};
+        case EForm::Deagle: return {.72,FSaltKick::For(Form)};
+        case EForm::BFG10K: return {1.30,{3.90,.72,3.20,-1.10,.260}};
         case EForm::Wave: return {.94,{3.25,.61,2.64,.96,.108}};
         case EForm::Knot: return {};
         case EForm::Flux: return {.61,{0.,0.,0.,0.,.19},true};
@@ -2054,7 +2066,7 @@ bool FSaltWeaponRecoilTest::RunTest(const FString&)
         Kick.Apply(Recovered,Kick.Duration,1.,0.);
         TestTrue(TEXT("Settled before next shot"),Recovered.Equals(FTransform::Identity));
     }
-    TestEqual(TEXT("Seven independent profiles alongside Wave"),Travel.Num(),7);
+    TestEqual(TEXT("Nine independent profiles alongside Wave"),Travel.Num(),9);
     return true;
 }
 

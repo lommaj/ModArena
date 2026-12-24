@@ -50,6 +50,29 @@ struct FSaltDefusalNetState
     UPROPERTY() FVector_NetQuantize10 CoreLocation=FVector::ZeroVector;
 };
 
+USTRUCT()
+struct FSaltRadarBlip
+{
+    GENERATED_BODY()
+    UPROPERTY() FVector_NetQuantize10 Location=FVector::ZeroVector;
+    UPROPERTY() uint8 Team=0;
+    UPROPERTY() bool bFiring=false;
+};
+
+USTRUCT()
+struct FSaltHostageNetState
+{
+    GENERATED_BODY()
+    UPROPERTY() bool bEnabled=false;
+    UPROPERTY() FVector_NetQuantize10 Pos0=FVector::ZeroVector;
+    UPROPERTY() FVector_NetQuantize10 Pos1=FVector::ZeroVector;
+    UPROPERTY() int32 Carrier0=INDEX_NONE;
+    UPROPERTY() int32 Carrier1=INDEX_NONE;
+    UPROPERTY() bool bRescued0=false;
+    UPROPERTY() bool bRescued1=false;
+    UPROPERTY() FVector_NetQuantize10 RescueZone=FVector::ZeroVector;
+};
+
 UCLASS()
 class ASaltRunState : public AArenaState
 {
@@ -76,6 +99,8 @@ public:
     UPROPERTY(Replicated) int32 Progress=0;
     UPROPERTY(Replicated) int32 Site=-1;
     UPROPERTY(Replicated) FSaltDefusalNetState DefusalNet;
+    UPROPERTY(Replicated) FSaltHostageNetState HostageNet;
+    UPROPERTY(Replicated) TArray<FSaltRadarBlip> RadarBlips;
     UPROPERTY(Replicated) double LiveStartedAt=0;
     virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& Out) const override;
 };
@@ -112,6 +137,18 @@ public:
     UFUNCTION(Server,Reliable) void ServerReload(int32 Phase,int32 ExpectedKit);
     UFUNCTION(Server,Reliable) void ServerSelectSlot(uint8 NewSlot);
     UFUNCTION(Server,Reliable) void ServerSetInteract(bool bHeld);
+    UFUNCTION(Server,Reliable) void ServerSetStance(bool bWalk,bool bCrouch);
+    UFUNCTION(Server,Reliable) void ServerToggleSuppressor();
+    UPROPERTY(Replicated) bool bSilentWalk=false;
+    UPROPERTY(Replicated) bool bSaltCrouched=false;
+    UPROPERTY(Replicated) bool bSuppressed=true;
+    bool bLastSentWalk=false;
+    bool bLastSentCrouch=false;
+    double LastUnsuppressedShotAt=-10.;
+    int32 SpectateIndex=0;
+    bool bSpectateThirdPerson=false;
+    virtual float MovementScale() const override;
+    float CurrentMoveSpreadRad() const;
     bool EquipSlot(uint8 NewSlot);
     bool bHoldingInteract=false;
     bool bLastSentInteract=false;
@@ -127,6 +164,7 @@ public:
     void BuyVestHelmet();
     void BuyDefuseKit();
     void BuyGrenade(uint8 Kind);
+    void BuyMolotov();
     void SubmitPurchase(uint8 Kind,int32 Index);
     UFUNCTION(Server,Reliable) void ServerOrder(int32 Index,bool bArmor,int32 Phase);
     UFUNCTION(Server,Reliable) void ServerPurchase(uint8 Kind,int32 Index,int32 Phase);
@@ -248,6 +286,13 @@ private:
     void Reserve(ASaltSeatController* PC);
     void JoinNormally(APlayerController* PC);
     void SyncDefusalNet();
+    void SyncHostageNet();
+    void UpdateRadar(float Dt);
+    float RadarTickAccum=0.f;
+    bool bHostageRules=false;
+    FVector HostagePos[2]={FVector::ZeroVector,FVector::ZeroVector};
+    int32 HostageCarrier[2]={INDEX_NONE,INDEX_NONE};
+    bool HostageRescued[2]={false,false};
     FGuid RoomId;
     TSharedPtr<struct FSaltReservation> ReservedSeat;
     bool bRoomReloading=false;

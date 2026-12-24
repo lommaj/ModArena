@@ -664,6 +664,7 @@ bool FArenaRenderWeaponGallery::RunTest(const FString&)
         {TEXT("SM_Arc"),          TEXT("q3_arc")},
         {TEXT("SM_Prism"),        TEXT("q3_prism")},
         {TEXT("SM_Eclipse"),      TEXT("q3_eclipse")},
+        {TEXT("SM_BFG10K"),       TEXT("q3_bfg10k")},
         {TEXT("SM_Lance"),        TEXT("q3_lance")},
         {TEXT("SM_Rime"),         TEXT("q3_rime")},
         {TEXT("SM_Surge"),        TEXT("q3_surge")},
@@ -690,6 +691,8 @@ bool FArenaRenderWeaponGallery::RunTest(const FString&)
         {TEXT("SM_Chime"),        TEXT("cs_chime")},
         {TEXT("SM_Knot"),         TEXT("cs_knot")},
         {TEXT("SM_Veil"),         TEXT("cs_veil")},
+        {TEXT("SM_M4A1S"),        TEXT("cs_m4a1s")},
+        {TEXT("SM_Deagle"),       TEXT("cs_deagle")},
         // Squad Fortress / Relay (Q3F / TFC inspired)
         {TEXT("SM_Swift"),        TEXT("q3f_swift")},
         {TEXT("SM_Bastion"),      TEXT("q3f_bastion")},

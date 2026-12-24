@@ -97,6 +97,7 @@ void AArenaState::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifet
     DOREPLIFETIME(AArenaState,Playlist);
     DOREPLIFETIME(AArenaState,TeamScores);
     DOREPLIFETIME(AArenaState,Flags);
+    DOREPLIFETIME(AArenaState,ControlPoints);
     DOREPLIFETIME(AArenaState,FreeRun);
     DOREPLIFETIME(AArenaState,Ready);
     DOREPLIFETIME(AArenaState,bFromLobby);
@@ -117,6 +118,7 @@ void AArenaState::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifet
     DOREPLIFETIME(AArenaState,PickupAvailable);
     DOREPLIFETIME(AArenaState,Snapshot);
     DOREPLIFETIME(AArenaState,OrbPositions);
+    DOREPLIFETIME(AArenaState,DroppedEnforcers);
     DOREPLIFETIME(AArenaState,Elapsed);
 }
 
@@ -252,6 +254,10 @@ void AArenaRunner::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLife
     DOREPLIFETIME(AArenaRunner,ProtectionTenths);
     DOREPLIFETIME(AArenaRunner,QuadTime);
     DOREPLIFETIME(AArenaRunner,HasteTime);
+    DOREPLIFETIME(AArenaRunner,RegenTime);
+    DOREPLIFETIME(AArenaRunner,InvisTime);
+    DOREPLIFETIME(AArenaRunner,BattleSuitTime);
+    DOREPLIFETIME(AArenaRunner,GuidedMissileId);
 }
 
 FVector AArenaRunner::ComputeGrappleVelocity(const FVector& CurrentVel,const FVector& RunnerLoc,const FVector& AnchorLoc,float Dt,bool& OutReached)
@@ -391,6 +397,51 @@ void AArenaRunner::UpdateGrappleVisual(const AArenaState* State)
     GrappleAnchorNode->SetWorldScale3D(FVector(0.14));
 }
 
+void AArenaRunner::ServerDodge_Implementation(FVector_NetQuantizeNormal WorldDir)
+{
+    const auto* State=GetWorld()?GetWorld()->GetGameState<AArenaState>():nullptr;
+    if(!State || !ArenaCatalog::IsCircuit(State) || State->bLobbyOpen || State->Warmup>0 || State->Winner>=0 ||
+       Health<=0 || Frozen || GuidedMissileId!=0) return;
+    const double Now=GetWorld()->GetTimeSeconds();
+    if(Now<DodgeCooldownUntil) return;
+    FVector Dir=FVector(WorldDir);
+    Dir.Z=0.;
+    if(!Dir.Normalize()) return;
+    auto* Move=GetCharacterMovement();
+    if(!Move) return;
+    if(Move->IsMovingOnGround()){
+        // Classic UT99 ground dodge: crisp horizontal burst + low hop arc.
+        LaunchCharacter(Dir*1020.+FVector(0,0,340.),true,true);
+        DodgeCooldownUntil=Now+0.68;
+        Feedback(11);
+        return;
+    }
+    if(Move->IsFalling() && !bWallDodgedSinceGround){
+        // Classic UT99 wall dodge: trace opposite to desired dodge direction for a nearby wall.
+        FHitResult Wall;
+        FCollisionQueryParams Q(SCENE_QUERY_STAT(CircuitWallDodge),false,this);
+        const FVector Here=GetActorLocation();
+        if(GetWorld()->SweepSingleByChannel(Wall,Here,Here-Dir*68.,FQuat::Identity,ECC_Visibility,
+               FCollisionShape::MakeCapsule(28.f,60.f),Q) && Wall.bBlockingHit && FMath::Abs(Wall.ImpactNormal.Z)<0.45f){
+            FVector Push=(FVector(Wall.ImpactNormal)*0.65+Dir*0.55);
+            Push.Z=0.;
+            if(Push.Normalize()){
+                bWallDodgedSinceGround=true;
+                LaunchCharacter(Push*1060.+FVector(0,0,410.),true,true);
+                DodgeCooldownUntil=Now+0.52;
+                Feedback(11);
+            }
+        }
+    }
+}
+
+void AArenaRunner::ServerDetonateGuided_Implementation()
+{
+    if(GuidedMissileId==0) return;
+    if(auto* Mode=GetWorld()?GetWorld()->GetAuthGameMode<AArenaMode>():nullptr)
+        Mode->DetonateGuidedMissile(this);
+}
+
 void AArenaRunner::ServerPulse_Implementation(bool Heavy)
 {
     auto* Mode=GetWorld()->GetAuthGameMode<AArenaMode>();
@@ -514,6 +565,21 @@ void AArenaRunner::CalcCamera(float DeltaTime,FMinimalViewInfo& OutResult)
     Super::CalcCamera(DeltaTime,OutResult);
     const auto* PC=GetWorld()->GetFirstPlayerController();
     const auto* Viewer=PC && PC->IsLocalController()?Cast<AArenaRunner>(PC->GetPawn()):nullptr;
+    if(Viewer==this && GuidedMissileId!=0){
+        if(const auto* State=GetWorld()->GetGameState<AArenaState>()){
+            for(const auto& Orb:State->OrbPositions.Items){
+                if(Orb.Id==GuidedMissileId){
+                    const float Now=float(State->GetServerWorldTimeSeconds());
+                    const FVector Pos=Orb.PredictAt(Now);
+                    const FVector Dir=Orb.Velocity.IsNearlyZero()?GetControlRotation().Vector():Orb.Velocity.GetSafeNormal();
+                    OutResult.Location=Pos-Dir*24.+FVector(0,0,8.);
+                    OutResult.Rotation=Dir.Rotation();
+                    OutResult.FOV=98.f;
+                    return;
+                }
+            }
+        }
+    }
     if(!Viewer || Viewer==this || !Viewer->Eyes || !Eyes || PC->GetViewTarget()!=this){
         if(Viewer==this && FMath::Abs(RecoilPitch)>0.001f){
             OutResult.Rotation.Pitch=FMath::Clamp(OutResult.Rotation.Pitch+RecoilPitch,-89.,89.);
@@ -525,6 +591,15 @@ void AArenaRunner::CalcCamera(float DeltaTime,FMinimalViewInfo& OutResult)
     const FRotator Facing=GetController()?GetControlRotation():GetBaseAimRotation();
     Eyes->SetWorldRotation(Facing);
     OutResult.Rotation=Facing;
+    if(const auto* SaltViewer=Cast<ASaltRunner>(Viewer); SaltViewer && SaltViewer->bSpectateThirdPerson){
+        const FVector Pivot=GetActorLocation()+FVector(0,0,76);
+        FVector CamAt=Pivot-Facing.Vector()*185.+FVector(0,0,22);
+        FHitResult CamHit;
+        FCollisionQueryParams Q(SCENE_QUERY_STAT(SaltSpec3P),false,this);
+        if(GetWorld()->LineTraceSingleByChannel(CamHit,Pivot,CamAt,ECC_Visibility,Q))
+            CamAt=FVector(CamHit.ImpactPoint)+FVector(CamHit.ImpactNormal)*12.;
+        OutResult.Location=CamAt;
+    }
     OutResult.FOV=Viewer->Eyes->FieldOfView;
     OutResult.PostProcessSettings=Viewer->Eyes->PostProcessSettings;
     OutResult.PostProcessBlendWeight=Viewer->Eyes->PostProcessBlendWeight;
@@ -551,10 +626,12 @@ void AArenaRunner::Tick(float Dt)
             const bool Falling=MoveComp && MoveComp->IsFalling();
             const bool Landed=bWasFalling && !Falling;
             bWasFalling=Falling;
+            const auto* SaltMove=Cast<ASaltRunner>(this);
+            const bool bQuiet=SaltMove && (SaltMove->bSilentWalk || SaltMove->bSaltCrouched);
             const float Speed2D=float(GetVelocity().Size2D());
-            if(!Falling && Speed2D>120.f) FootstepStride+=Speed2D*Dt;
+            if(!Falling && Speed2D>120.f && !bQuiet) FootstepStride+=Speed2D*Dt;
             else if(Falling) FootstepStride=0.f;
-            if(Landed || FootstepStride>=215.f){
+            if((Landed && !bQuiet) || FootstepStride>=215.f){
                 FootstepStride=0.f;
                 ++FootstepCount;
                 if(auto* Pool=State->FindComponentByClass<UArenaGearPool>()){
@@ -619,9 +696,27 @@ void AArenaRunner::Tick(float Dt)
     }
 #endif
     auto* Move=GetCharacterMovement();
+    if(Move && Move->IsMovingOnGround()) bWallDodgedSinceGround=false;
     if(QuadTime>0.f) QuadTime=FMath::Max(0.f,QuadTime-Dt);
     if(HasteTime>0.f) HasteTime=FMath::Max(0.f,HasteTime-Dt);
-    if(HasAuthority() && Health>100 && State->Warmup<=0 && !State->bLobbyOpen && State->Winner<0){
+    if(RegenTime>0.f){
+        RegenTime=FMath::Max(0.f,RegenTime-Dt);
+        if(HasAuthority() && Health>0 && Health<200 && State->Warmup<=0 && !State->bLobbyOpen && State->Winner<0){
+            RegenAccum+=Dt;
+            while(RegenAccum>=0.25f && Health<200){
+                Health=FMath::Min(200,Health+4);
+                RegenAccum-=0.25f;
+            }
+        }
+    }else RegenAccum=0.f;
+    if(InvisTime>0.f){
+        InvisTime=FMath::Max(0.f,InvisTime-Dt);
+        if(GetMesh() && !IsLocallyControlled()) GetMesh()->SetVisibility(false,true);
+    }else if(GetMesh() && !IsLocallyControlled() && !bHiddenForFall && !GetMesh()->IsVisible()){
+        GetMesh()->SetVisibility(true,true);
+    }
+    if(BattleSuitTime>0.f) BattleSuitTime=FMath::Max(0.f,BattleSuitTime-Dt);
+    if(HasAuthority() && Health>100 && !State->ClanArenaGame() && RegenTime<=0.f && State->Warmup<=0 && !State->bLobbyOpen && State->Winner<0){
         OverhealDecayAccum+=Dt;
         while(OverhealDecayAccum>=1.f && Health>100){
             --Health;
@@ -1066,8 +1161,58 @@ void AArenaRunner::Tick(float Dt)
     View.Pitch=FMath::Clamp(View.Pitch+Y*AimScale*(bInvertPitch?-1.f:1.f),-87.,87.);
     PC->SetControlRotation(View);
     FRotator Facing(0,View.Yaw,0);
+    if(GuidedMissileId!=0){
+        if(PC->WasInputKeyJustPressed(Bindings.Key(EKeys::LeftMouseButton)) || Input.bSecondaryPressed){
+            ServerDetonateGuided();
+        }
+        return;
+    }
     AddMovementInput(Facing.Vector(),Input.MoveForward);
     AddMovementInput(Facing.RotateVector(FVector::RightVector),Input.MoveRight);
+    // UT99 Circuit double-tap directional ground & wall dodging (W/A/S/D within 240 ms).
+    if(bCircuit && AcceptedLook && State->Warmup<=0){
+        static const FKey MoveKeys[4]={EKeys::W,EKeys::S,EKeys::A,EKeys::D};
+        const double TapNow=GetWorld()->GetTimeSeconds();
+        for(int32 DirIdx=0;DirIdx<4;++DirIdx){
+            if(Key(MoveKeys[DirIdx])){
+                if(LastTapDir==DirIdx && (TapNow-LastTapTime)<=0.24 && TapNow>=DodgeCooldownUntil){
+                    FVector DodgeVec=DirIdx==0?Facing.Vector():DirIdx==1?-Facing.Vector():
+                        DirIdx==2?-Facing.RotateVector(FVector::RightVector):Facing.RotateVector(FVector::RightVector);
+                    DodgeVec.Z=0.;
+                    if(DodgeVec.Normalize()){
+                        LastTapDir=-1;
+                        LastTapTime=0.;
+                        if(!HasAuthority()){
+                            // Crisp client-side dodge prediction matching authoritative impulse.
+                            if(Move->IsMovingOnGround()){
+                                LaunchCharacter(DodgeVec*1020.+FVector(0,0,340.),true,true);
+                                DodgeCooldownUntil=TapNow+0.68;
+                            }else if(Move->IsFalling() && !bWallDodgedSinceGround){
+                                FHitResult Wall;
+                                FCollisionQueryParams Q(SCENE_QUERY_STAT(CircuitWallDodgePred),false,this);
+                                const FVector Here=GetActorLocation();
+                                if(GetWorld()->SweepSingleByChannel(Wall,Here,Here-DodgeVec*68.,FQuat::Identity,ECC_Visibility,
+                                       FCollisionShape::MakeCapsule(28.f,60.f),Q) && Wall.bBlockingHit && FMath::Abs(Wall.ImpactNormal.Z)<0.45f){
+                                    FVector Push=(FVector(Wall.ImpactNormal)*0.65+DodgeVec*0.55);
+                                    Push.Z=0.;
+                                    if(Push.Normalize()){
+                                        bWallDodgedSinceGround=true;
+                                        LaunchCharacter(Push*1060.+FVector(0,0,410.),true,true);
+                                        DodgeCooldownUntil=TapNow+0.52;
+                                    }
+                                }
+                            }
+                        }
+                        ServerDodge(DodgeVec);
+                    }
+                }else{
+                    LastTapDir=DirIdx;
+                    LastTapTime=TapNow;
+                }
+                break;
+            }
+        }
+    }
     const bool bGrappleSwitch=(R.Switches&FArenaRules::OffhandGrapple)!=0 && AcceptedLook && State->Warmup<=0;
     if(bGrappleSwitch){
         if(Input.bGrapplePressed && !bLocalGrappleWanted){
@@ -1134,12 +1279,16 @@ void AArenaRunner::Tick(float Dt)
         // These actions are live-play only. Keep G/E reserved for drop, pickup, and defusal interact.
         if(Key(EKeys::H) || Key(EKeys::Gamepad_DPad_Right)){
             const uint8 Next=Salt->AvailableGrenade(true);
-            if(Next<3) Salt->SelectedGrenade=Next;
+            if(Next<4) Salt->SelectedGrenade=Next;
         }
         if(Salt->ThrowingGrenade()) return;
         if(Key(EKeys::C) || Key(EKeys::Gamepad_DPad_Up)){
             const uint8 Kind=Salt->AvailableGrenade();
-            if(Kind<3 && !Salt->Ammo.Reloading()) Salt->ServerThrowGrenade(Kind,State->Flow.Serial);
+            if(Kind<4 && !Salt->Ammo.Reloading()) Salt->ServerThrowGrenade(Kind,State->Flow.Serial);
+            return;
+        }
+        if(Salt->Kit==SaltShop::M4A1S && Input.bSecondaryPressed){
+            Salt->ServerToggleSuppressor();
             return;
         }
         if(Key(EKeys::R) || Key(EKeys::Gamepad_DPad_Down)){

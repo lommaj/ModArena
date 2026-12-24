@@ -185,7 +185,7 @@ bool FSaltGrenadeAuthorityTest::RunTest(const FString&)
     TestEqual(TEXT("Flash deals no health damage"),Team[2]->Health,Remaining);
     World->TimeSeconds+=2.;
     TestFalse(TEXT("Blindness clears"),Team[2]->FlashBlinded());
-    Shooter->ServerThrowGrenade(1,13);
+    Shooter->ServerThrowGrenade(1,14);
     ASaltGrenade* Cloud=nullptr;
     for(TActorIterator<ASaltGrenade> It(World);It;++It) if(*It!=Projectile && *It!=Flash) Cloud=*It;
     if(!TestNotNull(TEXT("Smoke launched"),Cloud)) return false;
@@ -193,7 +193,7 @@ bool FSaltGrenadeAuthorityTest::RunTest(const FString&)
     World->TimeSeconds+=1.;
     Cloud->SetActorLocation(Site+FVector(0,100,-55));
     Shooter->GrenadeMask=4;
-    Shooter->ServerThrowGrenade(2,13);
+    Shooter->ServerThrowGrenade(2,14);
     ASaltGrenade* SecondFlash=nullptr;
     for(TActorIterator<ASaltGrenade> It(World);It;++It)
         if(*It!=Projectile && *It!=Flash && *It!=Cloud) SecondFlash=*It;

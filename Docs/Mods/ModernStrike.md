@@ -26,9 +26,9 @@ Click any weapon render to inspect the full-resolution image (or press **`F8`** 
 | Sidearm (`8`) | **Recall Pistol** *(Attackers)* | `Veil` (`SM_Veil`) | Silenced Tactical Pistol | `$700` | `$300` | **Implemented** | Attackers-only suppressed sidearm + **`V`** recall utility | [![Veil](../Art/Gallery/cs_veil.jpg)](../Art/Gallery/cs_veil.jpg) | [Concept](../Art/Gallery/concept_cs_veil.jpg) |
 | Utility | **HE / Smoke / Flashbang** | `SaltGrenades` | HE / Smoke / Flash | `$300` / `$300` / `$200` | — | **Implemented** | Replicated physics throws, explosive fragmentation, vision-blocking smoke, flash blind | *In-game grenade rigs* | — |
 | Gear | **Kevlar / Vest+Helmet / Defuse Kit** | `SaltShop` | CS Tactical Gear | `$650` / `$1,000` / `$400` | — | **Implemented** | Armor absorption, helmet headshot protection (`$350` upgrade), faster bomb defusal | *Buy Menu cards* | — |
-| Sidearm | **Desert Eagle (Heavy Hand Cannon)** | *Planned* | Desert Eagle (.50 AE) | `$700` | `$300` | **Missing** | High-recoil one-tap eco pistol | — | — |
-| Primary | **Split AK-47 (T) vs. M4A1-S (CT)** | *Planned* | Faction Main Rifles | `$2,700` / `$3,100` | `$300` | **Missing** | Separate Attackers vs. Defenders signature assault rifles with toggleable suppressor | — | — |
-| Utility | **Molotov / Incendiary Grenade** | *Planned* | Area-Denial Fire | `$400` / `$600` | — | **Missing** | Lingering floor fire zone to flush bomb-site anchors | — | — |
+| Sidearm (`[X]`) | **Desert Eagle (.50 AE)** | `Deagle` (`SM_Deagle`) | Desert Eagle (.50 AE) | `$700` | `$300` | **Implemented** | Heavy hand cannon (`140` headshot, high penetration, detachable mag) | [![Deagle](../Art/Gallery/cs_deagle.jpg)](../Art/Gallery/cs_deagle.jpg) | *Atelier PBR* |
+| Primary (`[M]`) | **M4A1-S Carbine** *(Defenders)* | `M4A1S` (`SM_M4A1S`) | M4A1-S Silenced Rifle | `$2,900` | `$300` | **Implemented** | Defenders-only rifle with **toggleable suppressor (`RMB`)**, stealth radar suppression, detachable mag | [![M4A1-S](../Art/Gallery/cs_m4a1s.jpg)](../Art/Gallery/cs_m4a1s.jpg) | *Atelier PBR* |
+| Utility (`[V]`) | **Molotov / Incendiary Grenade** | `SaltGrenades` | Area-Denial Fire | `$400` | — | **Implemented** | Shatters into 7s floor fire zone (`12` dmg/0.35s); **extinguished on contact by Smoke grenades** | *In-game fire rig* | — |
 
 ---
 
@@ -37,11 +37,11 @@ Click any weapon render to inspect the full-resolution image (or press **`F8`** 
 | Map Name | Inspiration / Style | Status | Sites / Layout | Notes |
 | :--- | :--- | :---: | :--- | :--- |
 | **Saltworks** | Classic desert industrial 3-lane defusal (`de_dust2` spirit) | **Implemented** | **A & B Bomb Sites** | Sunlit concrete/shipping-container lanes, mid control, A/B plant zones ([Map Guide](../Maps/Saltworks.md)) |
-| **Dust II (`de_dust2`)** | Iconic Long A / Catwalk / Mid Doors / B Tunnels | **Missing** | A & B Sites | Full dedicated 1:1 competitive defusal sightline layout |
-| **Inferno (`de_inferno`)** | Banana choke, Apartments, Arch & tight Courtyard | **Missing** | A & B Sites | Close-quarters utility & smoke/flash execution map |
-| **Nuke (`de_nuke`)** | Stacked upper/lower industrial reactor sites | **Missing** | Stacked A / B | Vertical sound play, vents, Outside yard |
+| **Dust II (`de_dust2`)** | Iconic Long A / Catwalk / Mid Doors / B Tunnels | **Implemented** | A & B Sites | Elevated T-Spawn, Suicide, wallbangable Wood Mid/Long/B Doors, Xbox, Catwalk, elevated A Site & Goose (`DustII`) |
+| **Inferno (`de_inferno`)** | Banana choke, Apartments, Arch & tight Courtyard | **Implemented** | A & B Sites | Banana Half-Wall & Car, stone Fountain B Site, wallbangable Drywall Apartments balcony & Boiler (`Inferno`) |
+| **Nuke (`de_nuke`)** | Stacked upper/lower industrial reactor sites | **Implemented** | Stacked A / B | Vertical stacked Upper A over Lower B, wallbangable Hut/Squeaky/grate Sheet Metal, Heaven & Yard (`Nuke`) |
 | **Mirage (`de_mirage`)** | Mid Window, Connector, Palace & B Apartments | **Missing** | A & B Sites | High-skill smoke execute and mid-split layout |
-| **Office (`cs_office`)** | Classic indoor hostage rescue | **Missing** | Hostage Rescue | Needs Hostage Rescue mode + tight shotgun/SMG corridors |
+| **Office (`cs_office`)** | Classic indoor hostage rescue | **Implemented** | Hostage Rescue | Snow courtyard CT Rescue Zone, impenetrable Brick facade, wallbangable Drywall cubicles/Paper/Projector (`Office`) |
 | **Aztec (`de_aztec`)** | Rain-soaked stone bridge & double doors | **Missing** | A & B Sites | Nostalgic CS 1.6 visual showcase |
 
 ---
@@ -56,9 +56,9 @@ Click any weapon render to inspect the full-resolution image (or press **`F8`** 
 | **Objective** | Replicated Bomb Plant, Countdown, Defusal & Overtime Series | **Implemented** | Full A/B site defusal loop exposed in lobby & Docker (`MODE=SALTRUN`) |
 | **Combat Physics** | **Counter-Strike Hit Tagging** (`30–65%` slowdown, `0.45 s` recovery, zero knockback) | **Implemented** | Shipped in v1.5.2 — plus readable running leg-hit stride hitch & backward death falls |
 | **Presentation** | Dedicated 1P Left Hand (`SK_Glove_L`), Matte Tactical Cuffs & Detachable Mag Reloads | **Implemented** | Clean two-handed rifle/pistol holds across all 9 firearms |
-| **Gunplay** | **Recoil Spray Patterns & Movement Inaccuracy Spread** | **Missing** | Deterministic per-weapon CS recoil curves + standing/crouching/running accuracy penalty |
-| **Movement** | **Silent Walk (`Shift`) & Footstep Audio Radius** | **Missing** | Tactical slow-walk to mute footsteps during clutches |
-| **Objective** | **Hostage Rescue (`cs_`) Game Mode** | **Missing** | Classic alternate CS objective alongside Defusal |
-| **HUD / UI** | **Tactical Minimap Radar (Spotted Enemies, Bomb Carrier, Smoke Cover)** | **Missing** | Top-left round radar with callouts and dropped-bomb icon |
-| **Economy** | **Half-Time Side Swap (MR12 / MR15) & Teammate Weapon Drop Request** | **Missing** | Automatic Attacker/Defender swap at halftime with pistol-round reset |
-| **Spectator** | **Free-Cam / First-Person Teammate Spectating + Kill Feed Icons** | **Missing** | Follow live teammates seamlessly after round elimination |
+| **Gunplay** | **Recoil Spray Patterns, Movement Inaccuracy & Material Wallbangs** | **Implemented** | Deterministic per-weapon recoil + velocity/jump/crouch spread + **material-calibrated wallbangs** (Wood/Drywall/Metal/Sandstone penetrable; solid Brick impenetrable) |
+| **Movement** | **Silent Walk (`Shift`) & Crouch (`Ctrl`)** | **Implemented** | Silent walk mutes footsteps (`0.56x` speed); crouch tightens spray & accuracy (`0.48x` speed) |
+| **Objective** | **Hostage Rescue (`cs_office`) Game Mode** | **Implemented** | 2 hostages with `[E]` carry (`0.80x` speed, `+$300`), CT Courtyard Rescue Zone (`+$1000` + round win) & bot AI |
+| **HUD / UI** | **Tactical Minimap Radar (Spotted Enemies, Bomb/Hostages, Smoke Cover)** | **Implemented** | Top-left radar showing teammates, spotted/unsilenced enemies (occluded by Smoke), bomb/hostages & sites |
+| **Economy** | **Half-Time Side Swap (MR6 / MR12) & Pistol-Round Economy Reset** | **Implemented** | Automatic Attacker/Defender swap & `$800` reset at halftime (`Target=7` or `13`) |
+| **Spectator** | **1P / 3P Teammate Spectating (`LMB`/`RMB` Cycle, `Space` Toggle)** | **Implemented** | Seamless dead-teammate camera cycling with public-only HUD card |

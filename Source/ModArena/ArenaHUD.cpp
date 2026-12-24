@@ -229,6 +229,61 @@ void AArenaHUD::DrawHUD()
         DrawRect(Ink,24*S,PowY,228*S,30*S);
         DrawRect(GoldPow,24*S,PowY,4*S,30*S);
         Label(FString::Printf(TEXT("OVERDRIVE   %.1fs"),Hero->HasteTime),38*S,PowY+6*S,1.05f,GoldPow);
+        PowY-=36*S;
+    }
+    if(Hero->RegenTime>0.f){
+        const FLinearColor Emerald(.14f,1.f,.44f);
+        DrawRect(Ink,24*S,PowY,228*S,30*S);
+        DrawRect(Emerald,24*S,PowY,4*S,30*S);
+        Label(FString::Printf(TEXT("REGENERATION   %.1fs"),Hero->RegenTime),38*S,PowY+6*S,1.05f,Emerald);
+        PowY-=36*S;
+    }
+    if(Hero->InvisTime>0.f){
+        const FLinearColor Ghost(.62f,.86f,1.f);
+        DrawRect(Ink,24*S,PowY,228*S,30*S);
+        DrawRect(Ghost,24*S,PowY,4*S,30*S);
+        Label(FString::Printf(TEXT("INVISIBILITY   %.1fs"),Hero->InvisTime),38*S,PowY+6*S,1.05f,Ghost);
+        PowY-=36*S;
+    }
+    if(Hero->BattleSuitTime>0.f){
+        const FLinearColor Amber(1.f,.58f,.10f);
+        DrawRect(Ink,24*S,PowY,228*S,30*S);
+        DrawRect(Amber,24*S,PowY,4*S,30*S);
+        Label(FString::Printf(TEXT("BATTLE SUIT   %.1fs"),Hero->BattleSuitTime),38*S,PowY+6*S,1.05f,Amber);
+    }
+    // Domination / Attack-Defend Control Points strip + world markers
+    if((State->DominationGame() || State->AttackDefendGame()) && !State->ControlPoints.IsEmpty()){
+        const int32 NumCP=State->ControlPoints.Num();
+        const float PillW=84.f*S, Gap=10.f*S, TotalW=NumCP*PillW+(NumCP-1)*Gap;
+        const float StartX=X-TotalW*0.5f, TopY=82.f*S;
+        for(int32 I=0;I<NumCP;++I){
+            const auto& CP=State->ControlPoints[I];
+            const FLinearColor Col=CP.OwnerTeam==0?Red:CP.OwnerTeam==1?Ice:FLinearColor(.62f,.68f,.74f);
+            const float PX=StartX+I*(PillW+Gap);
+            DrawRect(Ink,PX,TopY,PillW,32.f*S);
+            DrawRect(Col,PX,TopY,PillW,4.f*S);
+            const FString Tag=CP.Label.IsNone()?FString::Printf(TEXT("CP %d"),I+1):CP.Label.ToString();
+            Label(Tag,PX+PillW*0.5f,TopY+8.f*S,1.08f,Col,true);
+            if(PlayerOwner){
+                const FVector Proj=Project(CP.Position+FVector(0,0,120));
+                if(Proj.Z>0.f && Proj.X>20 && Proj.X<W-20 && Proj.Y>20 && Proj.Y<H-20){
+                    DrawRect(Ink,Proj.X-24*S,Proj.Y-14*S,48*S,26*S);
+                    Label(Tag,Proj.X,Proj.Y-10*S,1.0f,Col,true);
+                }
+            }
+        }
+    }
+    // Guided Redeemer Fly-by-Wire camera overlay
+    if(Hero->GuidedMissileId!=0){
+        const FLinearColor Warn(1.f,.56f,.08f);
+        DrawRect(Ink,X-240*S,36*S,480*S,38*S);
+        DrawRect(Warn,X-240*S,36*S,4*S,38*S);
+        Label(TEXT("REDEEMER GUIDANCE   /   STEER WITH MOUSE   /   LMB DETONATE"),X,45*S,1.04f,Warn,true);
+        const float BoxR=110.f*S, Arm=22.f*S;
+        for(float DX:{-1.f,1.f}) for(float DY:{-1.f,1.f}){
+            DrawLine(X+DX*BoxR,Y+DY*BoxR,X+DX*(BoxR-Arm),Y+DY*BoxR,Warn,2.4f*S);
+            DrawLine(X+DX*BoxR,Y+DY*BoxR,X+DX*BoxR,Y+DY*(BoxR-Arm),Warn,2.4f*S);
+        }
     }
     // Live in-game chat log + active typing box (T = All, Y = Team)
     DrawSharedCombatOverlays(Hero,State);
@@ -297,16 +352,17 @@ void AArenaHUD::DrawHUD()
             Label(Hint,Left+193*S,Top+58*S,.92f,Busy?Mint:White);
         }
         const uint8 Pick=Salt->AvailableGrenade();
-        const TCHAR* Names[]={TEXT("HE"),TEXT("SMOKE"),TEXT("FLASH")};
-        for(int32 I=0;I<3;++I){
+        const TCHAR* Names[]={TEXT("HE"),TEXT("SMOKE"),TEXT("FLASH"),TEXT("MOLO")};
+        for(int32 I=0;I<4;++I){
             const bool Ready=(Salt->GrenadeMask & (1<<I))!=0;
-            const float At=Left+(14+I*98)*S;
+            const float At=Left+(14+I*74)*S;
             const FLinearColor Text=Pick==I?Mint:Ready?White:FLinearColor(.34f,.38f,.43f);
             if(Pick==I) DrawRect(Mint,At,Top+96*S,3*S,17*S);
-            Label(Names[I],At+9*S,Top+96*S,1.02f,Text);
+            Label(Names[I],At+8*S,Top+96*S,.96f,Text);
         }
-        const FString GearFlags=(Salt->bHasHelmet?TEXT("HELM  "):TEXT(""))+FString(Salt->bHasDefuseKit?TEXT("KIT"):TEXT(""));
-        const TCHAR* Prompt=Salt->ThrowingGrenade()?TEXT("THROWING"):Pick>=3?
+        const FString GearFlags=(Salt->bHasHelmet?TEXT("HELM  "):TEXT(""))+FString(Salt->bHasDefuseKit?TEXT("KIT  "):TEXT(""))+
+            FString(Salt->Kit==SaltShop::M4A1S && Salt->bSuppressed?TEXT("SILENCED"):TEXT(""));
+        const TCHAR* Prompt=Salt->ThrowingGrenade()?TEXT("THROWING"):Pick>=4?
             TEXT("NO GRENADES"):TEXT("C THROW    H CYCLE");
         Label(Prompt,Left+14*S,Top+121*S,.92f,White);
         if(!GearFlags.IsEmpty()) Label(GearFlags,Left+214*S,Top+121*S,.92f,Mint);
@@ -375,7 +431,7 @@ void AArenaHUD::DrawHUD()
         Label(Help,X,H-126*S,FMath::Min(1.16f,640.f/FMath::Max(1.f,HelpW)),White,true);
     }
     if(State->Warmup>0) Label(FString::Printf(TEXT("READY    %d"),FMath::CeilToInt(State->Warmup)),X,Y-112*S,2,Ice,true);
-    if(State->Playlist=="SALTRUN" && Hero->Health<=0) Label(TEXT("OUT THIS ROUND"),X,Y-72*S,1.45f,Red,true);
+    if((State->Playlist=="SALTRUN" || State->ClanArenaGame()) && Hero->Health<=0) Label(TEXT("OUT THIS ROUND"),X,Y-72*S,1.45f,Red,true);
     else if(Hero->Frozen) Label(FString::Printf(TEXT("FROZEN   /   THAW  %d%%"),int32(Hero->Thaw)),X,Y-72*S,1.4f,Ice,true);
     else if(Hero->Health<=0) Label(TEXT("RESPAWNING"),X,Y-72*S,1.45f,Red,true);
     else if(State->bFromLobby && State->Warmup<=0 && Hero->ProtectionTenths){
@@ -410,7 +466,11 @@ void AArenaHUD::DrawHUD()
                 Reticle=Screen;
         }
     }
-    ArenaReticle::Draw(*this,Reticle.X,Reticle.Y,S,High,Hero->bContrastReticle,Hero->Flash,Hero->Confirm>0 || Hero->HitMarkerTime>0.f,Hero->HitMarkerTier);
+    const float SaltExtraSpread=(Salt && State->Flow.Phase=="Live")?(Salt->CurrentMoveSpreadRad()*280.f):0.f;
+    ArenaReticle::Draw(*this,Reticle.X,Reticle.Y,S,High,Hero->bContrastReticle,Hero->Flash,
+        Hero->Confirm>0 || Hero->HitMarkerTime>0.f,Hero->HitMarkerTier,Hero->ReticleStyle,Hero->ReticleColor,SaltExtraSpread);
+    if(Hero->bShowCGaz && Hero->Health>0 && !Hero->Frozen && Hero->GuidedMissileId==0)
+        ArenaReticle::DrawCGaz(*this,X,Y,S,High,*Hero,*State);
     if(bGrappleInRange){
         const FLinearColor HookCol=Hero->bGrappling?FLinearColor(.14f,1.f,.78f,.95f):FLinearColor(.14f,1.f,.78f,.62f);
         const float R=(Hero->bGrappling?24.f:28.f)*S;

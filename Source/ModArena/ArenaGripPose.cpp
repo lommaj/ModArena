@@ -84,6 +84,7 @@ EArenaGripStyle Classify(ArenaCatalog::EForm Form)
     case EForm::Translocator:
     case EForm::Tranquilizer:
     case EForm::RailPistol:
+    case EForm::Deagle:
         return EArenaGripStyle::OneHanded;
 
     case EForm::Duet:
@@ -104,6 +105,7 @@ EArenaGripStyle Classify(ArenaCatalog::EForm Form)
     case EForm::Minigun:
     case EForm::Flamethrower:
     case EForm::Incendiary:
+    case EForm::BFG10K:
         return EArenaGripStyle::HeavyLauncher;
 
     case EForm::Pulse:
@@ -344,6 +346,10 @@ const FContact* Contacts(ArenaCatalog::EForm Form)
     case EForm::Tranquilizer: { static const FContact C{{0,0,-6.5}, {4,-1.5,-7.5}}; return &C; }
     case EForm::Wrench:       { static const FContact C{{0,0,-5.0}, {}, false}; return &C; }
     case EForm::RailPistol:   { static const FContact C{{0,0,-6.5}, {4,-1.5,-7.5}}; return &C; }
+    // 1.5.4 Roadmap weapons (BFG10K, M4A1-S, Desert Eagle)
+    case EForm::BFG10K:       { static const FContact C{{3,0,-10.0}, {21,0,-8.5}}; return &C; }
+    case EForm::M4A1S:        { static const FContact C{{2,0,-8.5}, {22,0,-4.5}}; return &C; }
+    case EForm::Deagle:       { static const FContact C{{0,0,-6.5}, {4,-1.5,-7.5}}; return &C; }
     default: return nullptr;
     }
 }

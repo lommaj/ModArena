@@ -357,7 +357,7 @@ struct FSite
                     Pipe(Turn,Turn-Z*388,56,Cable?Iron:Copper);
                 }
             }
-            if(I==0) Sign(Rack+Inside*68+Z*(Top-127),Inside,Cable?TEXT("CABLEWORKS"):TEXT("SUNLOCK"),94);
+            if(I==0) Sign(Rack+Inside*68+Z*(Top-127),Inside,*Owner.Layout.ToUpper(),94);
         }
         // Linear grate and painted margins at the edge of the service lane.
         const FVector Drain=Wall+Inside*119+Z*1;

@@ -97,7 +97,8 @@ bool FArenaActionAudioTest::RunTest(const FString& Parameters)
     // Audio events replicate the committed slot. A catalog reorder must not
     // silently swap the sound heard by a remote listener.
     const TCHAR* SaltActions[]={TEXT("spark"),TEXT("wave"),TEXT("saltprism"),
-        TEXT("skip"),TEXT("reach"),TEXT("fold"),TEXT("chime"),TEXT("knot"),TEXT("veil")};
+        TEXT("skip"),TEXT("reach"),TEXT("fold"),TEXT("chime"),TEXT("knot"),TEXT("veil"),
+        TEXT("m4a1s"),TEXT("deagle")};
     const auto Salt=ArenaCatalog::Rows(TEXT("salt"));
     TestEqual(TEXT("Salt audio slots"),Salt.Num(),int32(UE_ARRAY_COUNT(SaltActions)));
     for(int32 I=0;I<Salt.Num() && I<UE_ARRAY_COUNT(SaltActions);++I){
@@ -135,9 +136,9 @@ bool FArenaActionAudioTest::RunTest(const FString& Parameters)
         for(const auto& Row:Rows) CheckRow(Pack,Row);
     }
     for(const auto& Row:ArenaCatalog::RelaySidearms()) CheckRow(TEXT("relay_sidearm"),Row);
-    TestEqual(TEXT("Distinct action IDs"),Actions.Num(),45);
-    TestEqual(TEXT("All primary and alternate clips"),Clips.Num(),90);
-    TestEqual(TEXT("Distinct PCM hashes"),Hashes.Num(),90);
+    TestEqual(TEXT("Distinct action IDs"),Actions.Num(),48);
+    TestEqual(TEXT("All primary and alternate clips"),Clips.Num(),96);
+    TestEqual(TEXT("Distinct PCM hashes"),Hashes.Num(),96);
     for(bool Alternate:{false,true}){
         for(const TCHAR* Invalid:{TEXT(""),TEXT("unregistered"),TEXT("PULSE"),TEXT("pulse ")}){
             TestTrue(FString::Printf(TEXT("Reject '%s' alternate=%d"),Invalid,int32(Alternate)),

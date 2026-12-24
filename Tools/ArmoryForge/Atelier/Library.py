@@ -73,8 +73,8 @@ bpy.ops.object.select_all(action='DESELECT')
 path=out/'ModArena-Arsenal.blend'
 bpy.ops.wm.save_as_mainfile(filepath=str(path),compress=True)
 bpy.ops.wm.open_mainfile(filepath=str(path))
-assert len(bpy.context.scene.collection.children)==44
-assert len([o for o in bpy.data.objects if o.type=='MESH' and o.animation_data])==51
+assert len(bpy.context.scene.collection.children)==47
+assert len([o for o in bpy.data.objects if o.type=='MESH' and o.animation_data])==56
 assert all(image.packed_file for image in bpy.data.images if image.source=='FILE')
-print('44 collections, 51 animated meshes, all texture maps packed')
+print('47 collections, 56 animated meshes, all texture maps packed')
 

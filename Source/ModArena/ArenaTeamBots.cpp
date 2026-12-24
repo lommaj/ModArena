@@ -9,6 +9,7 @@
 #include "Conversion/SaltShop.h"
 #include "Conversion/SaltGrenades.h"
 #include "Saltworks.h"
+#include "SaltClassicMaps.h"
 #include "TimerManager.h"
 #include "LabRigProfile.h"
 #include "ArenaAnimInstance.h"
@@ -99,9 +100,10 @@ int32 PhysicalSlot(const AArenaRunner& Pawn)
 bool SoloDeathmatch(const AArenaMode& Mode)
 {
     const auto* S=Mode.Match.Get();
-    if(!S || Mode.GetNetMode()!=NM_Standalone || Mode.GetClass()!=AArenaMode::StaticClass() ||
-       !S->bFromLobby || S->bLobbyOpen || S->FreeRun || S->bHumansOnly || S->Playlist!="DM" ||
-       S->Rules.Title=="SURGE") return false;
+    const bool bBaseOrCircuit=(Mode.GetClass()==AArenaMode::StaticClass() || ArenaCatalog::IsCircuit(S));
+    if(!S || Mode.GetNetMode()!=NM_Standalone || !bBaseOrCircuit ||
+       !S->bFromLobby || S->bLobbyOpen || S->FreeRun || S->bHumansOnly ||
+       (S->Playlist!="DM" && !S->DuelGame()) || S->Rules.Title=="SURGE") return false;
 #if WITH_EDITOR
     // These specific fixtures inspect guide collision or inject old scorecards.
     static const bool LegacyFixture=FParse::Param(FCommandLine::Get(),TEXT("BotMatch")) ||
@@ -128,10 +130,10 @@ bool ActiveBenchmark(const AArenaMode& Mode)
 bool Hosted(const AArenaMode& Mode)
 {
     const auto* State=Mode.Match.Get();
+    const bool bBaseOrCircuit=(Mode.GetClass()==AArenaMode::StaticClass() || ArenaCatalog::IsCircuit(State));
     return State && (Mode.GetNetMode()==NM_ListenServer || Mode.GetNetMode()==NM_DedicatedServer) &&
-        Mode.GetClass()==AArenaMode::StaticClass() &&
-        State->bFromLobby && !State->FreeRun && !State->bHumansOnly &&
-        (State->Playlist=="TDM" || State->CaptureGame());
+        bBaseOrCircuit && State->bFromLobby && !State->FreeRun && !State->bHumansOnly &&
+        (State->Playlist=="TDM" || State->CaptureGame() || State->ClanArenaGame() || State->DominationGame());
 }
 
 bool HostedDeathmatch(const AArenaMode& Mode)
@@ -139,10 +141,11 @@ bool HostedDeathmatch(const AArenaMode& Mode)
     // Also true before ready-up. The host reserves seats and the client
     // chooses its presentation before a single rival has spawned.
     const auto* S=Mode.Match.Get();
+    const bool bBaseOrCircuit=(Mode.GetClass()==AArenaMode::StaticClass() || ArenaCatalog::IsCircuit(S));
     return S && Mode.HasAuthority() &&
         (Mode.GetNetMode()==NM_ListenServer || Mode.GetNetMode()==NM_DedicatedServer) &&
-        Mode.GetClass()==AArenaMode::StaticClass() && S->bFromLobby && !S->FreeRun &&
-        !S->bHumansOnly && S->Playlist=="DM" && S->Rules.Title!="SURGE";
+        bBaseOrCircuit && S->bFromLobby && !S->FreeRun &&
+        !S->bHumansOnly && (S->Playlist=="DM" || S->DuelGame()) && S->Rules.Title!="SURGE";
 }
 
 // In a tie, give the host an opponent before adding a teammate.
@@ -898,15 +901,37 @@ void AArenaMode::UpdateTeamBots(float Dt)
         FVector Goal;
         bool Hold=false;
         if(Salt){
-            const bool Defend=Side!=Salt->Attacking;
-            // Split between the sites. A defender rotates to a contested
-            // objective when the other lane is breached.
-            int32 Site=(P->Slot/2+Salt->Round-1)%2;
-            if(Defend && Salt->Site>=0) Site=Salt->Site;
-            Goal=Saltworks::Site(Site);
-            if(FVector::Dist2D(At,Goal)<Saltworks::SiteRadius && FMath::Abs(At.Z-88)<80) S.ReachedSite=true;
+            if(Salt->HostageNet.bEnabled){
+                const bool bAtk=(Side==Salt->Attacking);
+                const int32 MyId=P->Scorecard()->GetPlayerId();
+                if(bAtk && (Salt->HostageNet.Carrier0==MyId || Salt->HostageNet.Carrier1==MyId)){
+                    Goal=FVector(Salt->HostageNet.RescueZone);
+                }else{
+                    const int32 HIdx=(!Salt->HostageNet.bRescued0 && Salt->HostageNet.Carrier0==INDEX_NONE)?0:1;
+                    Goal=HIdx==0?FVector(Salt->HostageNet.Pos0):FVector(Salt->HostageNet.Pos1);
+                }
+            }else{
+                const bool Defend=Side!=Salt->Attacking;
+                // Split between the sites. A defender rotates to a contested
+                // objective when the other lane is breached.
+                int32 Site=(P->Slot/2+Salt->Round-1)%2;
+                if(Defend && Salt->Site>=0) Site=Salt->Site;
+                Goal=SaltMap::Site(Match->Layout,Site);
+                if(FVector::Dist2D(At,Goal)<SaltMap::SiteRadius(Match->Layout) && FMath::Abs(At.Z-88)<180) S.ReachedSite=true;
+            }
         }else if(Ice){
             Goal=IceGoal(*this,P,Target,Hold);
+        }else if((Match->DominationGame() || Match->AttackDefendGame()) && !Match->ControlPoints.IsEmpty()){
+            // Seek the nearest unowned/enemy control point (or hold an owned point if all are controlled).
+            double BestDist=DBL_MAX;
+            int32 PickIdx=P->Slot%Match->ControlPoints.Num();
+            for(int32 CPIdx=0;CPIdx<Match->ControlPoints.Num();++CPIdx){
+                const auto& CP=Match->ControlPoints[CPIdx];
+                if(CP.OwnerTeam==Side) continue;
+                const double D=FVector::DistSquared(At,CP.Position);
+                if(D<BestDist){ BestDist=D; PickIdx=CPIdx; }
+            }
+            Goal=Match->ControlPoints[PickIdx].Position;
         }else if(Capture){
             if(Carrying) Goal=CaptureZones[Side];
             else if(Recover){

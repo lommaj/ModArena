@@ -27,7 +27,7 @@ Click any weapon render to inspect the full-resolution image (or press **`F8`** 
 | `0` | **Impact Hammer** | `ImpactHammer` (`SM_ImpactHammer`) | Impact Hammer | **Implemented** | Charged piston melee blast + hammer-jump / projectile-deflecting EMP alt | [![ImpactHammer](../Art/Gallery/ut99_impacthammer.jpg)](../Art/Gallery/ut99_impacthammer.jpg) | [Concept](../Art/Gallery/concept_ut99_impacthammer.jpg) |
 | `-` | **Minigun** | `Minigun` (`SM_Minigun`) | Minigun | **Implemented** | Steady rotary hitscan barrel / high-RPM wide-spread bullet hose alt-fire | [![Minigun](../Art/Gallery/ut99_minigun.jpg)](../Art/Gallery/ut99_minigun.jpg) | [Concept](../Art/Gallery/concept_ut99_minigun.jpg) |
 | `=` | **Translocator** | `Translocator` (`SM_Translocator`) | Translocator | **Implemented** | Throws cyan beacon disc / capsule-validated safe teleport (`FindSafeTranslocatorSpot`) | [![Translocator](../Art/Gallery/ut99_translocator.jpg)](../Art/Gallery/ut99_translocator.jpg) | [Concept](../Art/Gallery/concept_ut99_translocator.jpg) |
-| `—` | **Dual Enforcers (Akimbo)** | *Planned* | Akimbo Enforcers | **Missing** | Picking up a second Enforcer to dual-wield left + right pistols | — | — |
+| `1` (x2) | **Dual Enforcers (Akimbo)** | `Duet` (`bDualDuet`) | Akimbo Enforcers | **Implemented** | Dropped on elimination in Circuit; picking up a second Enforcer enables `0.55x` rapid akimbo cadence | [![Duet](../Art/Gallery/ut99_duet.jpg)](../Art/Gallery/ut99_duet.jpg) | *Akimbo Enforcers* |
 | `—` | **Chainsaw** | *Planned* | UT99 Chainsaw Mutator | **Missing** | Optional melee mutator weapon replacing Impact Hammer | — | — |
 
 ---
@@ -39,9 +39,9 @@ Click any weapon render to inspect the full-resolution image (or press **`F8`** 
 | **Pump House** | Industrial multi-level turbine hall (`DM-Deck16` / `DM-Turbine` feel) | **Implemented** | Circuit DM | Primary Unreal Shooter showcase arena with tight Flak halls & upper balconies |
 | **Spillway** | Outdoor quarry, ledges & water channel | **Implemented** | Circuit DM | Long Sniper/Shock sightlines plus enclosed culvert Flak brawls |
 | **Foundry** | Compact fast-paced arena pit | **Implemented** | Circuit DM | High-tempo weapon control & close-quarters combat |
-| **Deck 16 (`DM-Deck16][`)** | Iconic multi-tier acid-pit deathmatch temple | **Missing** | DM / TDM | Vertical catwalks, slime pit, Redeemer alcove, Flak/Shock elevators |
-| **Facing Worlds (`CTF-Face`)** | Iconic twin-tower asteroid CTF sniper/Translocator classic | **Missing** | CTF | Twin spires in space, central land bridge, Translocator tower hops |
-| **Morpheus (`DM-Morpheus`)** | Three low-gravity skyscraper rooftops | **Missing** | DM | Low-grav rooftop leaps with central jump pads |
+| **Deck 16 (`DM-Deck16][`)** | Iconic multi-tier acid-pit deathmatch temple | **Implemented** | Circuit DM, DOM, Arena DM/TDM | Vertical catwalks, acid slime pit hazard, Redeemer alcove & teleporters (`Deck16`) |
+| **Facing Worlds (`CTF-Face`)** | Iconic twin-tower asteroid CTF sniper/Translocator classic | **Implemented** | Circuit CTF, Arena CTF | Twin space spires, central bridge, sniper-tower teleporters & void hazard (`FacingWorlds`) |
+| **Morpheus (`DM-Morpheus`)** | Three low-gravity skyscraper rooftops | **Implemented** | Circuit DM, DOM, Arena DM/TDM | Three skyscraper roofs connected by launch pads over void drop (`Morpheus`) |
 | **Phobos Moon (`DM-Phobos`)** | Orbital space station with narrow outer catwalks | **Missing** | DM | Circular space station with central skylight drop |
 | **Lava Giant (`CTF-LavaGiant`)** | Massive canyon bridge CTF | **Missing** | CTF | Wide outdoor flag runs & ridge sniping |
 | **Curse (`DM-Curse][`)** | Medieval gothic stone corridors | **Missing** | DM / TDM | Tight Flak/Bio corners and classic UT99 duel rhythm |
@@ -57,8 +57,8 @@ Click any weapon render to inspect the full-resolution image (or press **`F8`** 
 | **Translocator** | Cyan disc projectile + capsule-validated teleport safety | **Implemented** | Rejects unsafe pockets without consuming beacon; saves surface normal |
 | **Combat Physics** | Quake/UT knockback + snapshot-bot friction pause & living reactions | **Implemented** | Shipped in v1.5.2 — snapshot bots get real knockback & hit reactions |
 | **Presentation** | Mechanical recoil (Minigun spin, ImpactHammer lunge, Flak breech kick) | **Implemented** | Plus 2H `SK_Glove_L` support hand across heavy UT weapons |
-| **Movement** | **Double-Tap Directional Dodging & Wall Dodge** | **Missing** | Iconic UT99 double-tap `A/D/W/S` burst dodge impulse |
-| **Modes** | **Circuit CTF, Domination (`DOM`) & Assault (`AS`)** | **Missing** | Currently `Circuit` runs DM; needs CTF (with Translocator flag-drop rule) & Domination |
-| **Weapons** | **True First-Person Guided Redeemer Camera & Telefragging** | **Missing** | Pilotable fly-by-wire Redeemer warhead camera + Translocator telefrag kill |
-| **Weapons** | **Dual Enforcers (Akimbo Pickup)** | **Missing** | Dual-wielding two Enforcers with alternating left/right fire |
-| **Audio** | **UT99-Style Multi-Kill Escalation (`ULTRA KILL`, `M-M-MONSTER KILL`)** | **Missing** | Expand announcer voice lines for UT-style kill streaks and sprees |
+| **Movement** | **Double-Tap Directional Dodging & Wall Dodge** | **Implemented** | Authentic UT99 double-tap `W/A/S/D` ground dodge + mid-air wall dodge with client prediction & server authority |
+| **Modes** | **Circuit CTF & Domination (`DOM`)** | **Implemented** | Full `Unreal CTF` (Translocator automatically drops carried flag!) & 3-point `Unreal Domination` (`A`/`B`/`C`) with bot AI |
+| **Weapons** | **True First-Person Guided Redeemer Camera & Shoot-Down Intercept** | **Implemented** | Pilotable fly-by-wire Redeemer warhead (`CalcCamera` + `LMB` early detonation) that enemies can shoot out of the air (`REDEEMER INTERCEPT`) |
+| **Weapons** | **Dual Enforcers (Akimbo Pickup)** | **Implemented** | Spinning Enforcer drop on death; picking up a second Enforcer grants `0.55x` fire interval & `DUAL ENFORCERS` HUD readout |
+| **Audio** | **UT99-Style Multi-Kill Escalation (`ULTRA KILL`, `M-M-MONSTER KILL`)** | **Implemented** | Full UT99 multi-kill (`DOUBLE` → `MULTI` → `MEGA` → `ULTRA` → `MONSTER`) & spree (`KILLING SPREE` → `RAMPAGE` → `DOMINATING` → `UNSTOPPABLE` → `GODLIKE`) escalation |

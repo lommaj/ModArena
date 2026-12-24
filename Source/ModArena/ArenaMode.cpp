@@ -564,6 +564,13 @@ void AArenaMode::ResolveCore(ACharacter* Source,bool Heavy,FVector Start,FVector
         Who->Feedback(1);
         return;
     }
+    if(Hit.bBlockingHit && Hit.GetActor() && !Cast<AArenaRunner>(Hit.GetActor()) && !Cast<AImpactRig>(Hit.GetActor())){
+        const int32 BuildDmg=Value>0?Value:PlayerContact(Who,Heavy);
+        if(DamageModeActor(Who,Hit.GetActor(),BuildDmg,Hit,Heavy)){
+            Who->Feedback(1);
+            return;
+        }
+    }
     if(auto* Target=Cast<AArenaRunner>(Hit.GetActor())){
         // Resolve at contact, since the runner may have respawned since launch.
         // The same one-second timer covers every lobby playlist. Freeze
@@ -937,7 +944,16 @@ void AArenaMode::Tick(float Dt)
         UpdateFrozen(Dt);
         if(Match->Warmup>0 || Match->Winner>=0) return;
     }
+    if(Match->ClanArenaGame()){
+        UpdateClanArena(Dt);
+        if(Match->Warmup>0 || Match->Winner>=0) return;
+    }
+    if(Match->DominationGame()){
+        UpdateDomination(Dt);
+        if(Match->Winner>=0) return;
+    }
     UpdateObjectives(Dt);
+    UpdateHazardsAndTeleporters(Dt);
     if(Match->PaneBroken && (PaneReset-=Dt)<=0){
         Match->PaneBroken=false;
         Match->OnPane();
@@ -955,7 +971,17 @@ void AArenaMode::Tick(float Dt)
         P->UpdateProtectionCue();
         const FVector Loc=P->GetActorLocation();
         P->PadDelay-=Dt;
-        for(FVector Pad:Pads){
+        if(!Match->PadLaunches.IsEmpty()){
+            for(const auto& PL:Match->PadLaunches){
+                if(P->PadDelay<=0 && FMath::Abs(Loc.Z-PL.Position.Z-88.)<110. && FVector::Dist2D(Loc,PL.Position)<PL.Radius){
+                    P->LaunchCharacter(PL.Launch,true,true);
+                    P->Feedback(6);
+                    Record(TEXT("movement.pad"),P);
+                    P->PadDelay=.65f;
+                    break;
+                }
+            }
+        }else for(FVector Pad:Pads){
             if(P->PadDelay<=0 && Loc.Z<Pad.Z+120 && FVector::Dist2D(Loc,Pad)<115){
                 FVector Launch(P->GetVelocity().X*.4f,FMath::Sign(Pad.Y)*480,1270);
                 if(Match->Layout==TEXT("Orbital") && (FMath::Abs(Pad.Y)>1000. || FMath::Abs(Pad.X)>700.)){
@@ -968,14 +994,14 @@ void AArenaMode::Tick(float Dt)
                 P->PadDelay=.7f;
             }
         }
-        ClaimSupply(P,Loc);
+        if(!Match->ClanArenaGame()) ClaimSupply(P,Loc);
         if(Loc.Z<-600){
             Record(TEXT("participant.fall"),P);
             ResetRunner(P);
         }
     }
     if(HealthItem){
-        Match->PickupAvailable=PickupTime<=0;
+        Match->PickupAvailable=!Match->ClanArenaGame() && PickupTime<=0;
         if(HealthItem->IsVisible()!=Match->PickupAvailable) HealthItem->SetVisibility(Match->PickupAvailable,true);
         HealthItem->SetWorldRotation(FRotator(0,Match->Elapsed*49,0));
     }

@@ -25,6 +25,12 @@ TArray<FVector> AArenaMode::Circuit() const
     if(Match->Layout=="PumpHouse") return {{-1970,-1390,92},{1400,-1390,92},{1400,1390,92},{-1970,1390,92}};
     if(Match->Layout=="Spillway") return {{-2040,-1110,92},{2040,-1110,92},{2040,1110,92},{-2040,1110,92}};
     if(Match->Layout=="Orbital") return {{-500,-520,92},{500,-520,92},{500,520,92},{-500,520,92}};
+    if(Match->Layout=="LongestYard") return {{-720,-340,92},{720,-340,92},{720,340,92},{-720,340,92}};
+    if(Match->Layout=="CampingGrounds") return {{-860,-540,92},{860,-540,92},{860,540,92},{-860,540,92}};
+    if(Match->Layout=="SpaceCTF") return {{-1520,-380,92},{1520,-380,92},{1520,380,92},{-1520,380,92}};
+    if(Match->Layout=="Deck16") return {{-920,-440,92},{920,-440,92},{920,440,92},{-920,440,92}};
+    if(Match->Layout=="FacingWorlds") return {{-1800,-240,92},{1800,-240,92},{1800,240,92},{-1800,240,92}};
+    if(Match->Layout=="Morpheus") return {{-1380,-380,92},{1380,-380,92},{1380,380,92},{-1380,380,92}};
     return {{-965,-285,92},{965,-285,92},{965,285,92},{-965,285,92}};
 }
 
@@ -66,6 +72,12 @@ void AArenaMode::DriveGuide(ACharacter* Guide,FVector Goal,float Dt,FBot& S)
     for(FVector Pad:Pads){
         if(S.Pad<=0 && P.Z<Pad.Z+120 && FVector::Dist2D(Pad,P)<105){
             Guide->LaunchCharacter({0,FMath::Sign(Pad.Y)*480,1270},true,true);
+            S.Pad=1.4f;
+        }
+    }
+    if(Match) for(const auto& PL:Match->PadLaunches){
+        if(S.Pad<=0 && FMath::Abs(P.Z-PL.Position.Z)<120 && FVector::Dist2D(PL.Position,P)<PL.Radius){
+            Guide->LaunchCharacter(PL.Launch,true,true);
             S.Pad=1.4f;
         }
     }

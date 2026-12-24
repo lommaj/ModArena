@@ -1,4 +1,5 @@
 #include "ArenaMode.h"
+#include "ArenaLagComp.h"
 #include "ArenaLimits.h"
 #include "Fortress.h"
 #include "Components/StaticMeshComponent.h"
@@ -9,7 +10,7 @@
 
 void AArenaMode::ConfigureMatch()
 {
-    if(Match->Layout=="Sunlock" || Match->Layout=="Cableworks"){
+    if(FFortressMap::IsFortressLayout(Match->Layout)){
         Fortress=MakeShared<FFortressMap>();
         if(!FFortressMap::Load(Match->Layout,*Fortress)){
             Fortress.Reset();
@@ -18,12 +19,92 @@ void AArenaMode::ConfigureMatch()
         }
     }
     FString Mode=UGameplayStatics::ParseOption(OptionsString,TEXT("Mode")).ToUpper();
-    if(Mode.IsEmpty()) Mode=Fortress?TEXT("CTF"):TEXT("DM");
-    if(Mode!="CTF" && Mode!="TDM" && Mode!="DM" && Mode!="INSTAGIB" && Mode!="FREEZE" && Mode!="INSTAFREEZE" && Mode!="INSTAFREEZECTF"){
+    if(Mode==TEXT("CA")) Mode=TEXT("CLANARENA");
+    if(Mode==TEXT("DOMINATION")) Mode=TEXT("DOM");
+    if(Mode==TEXT("ATTACKDEFEND")) Mode=TEXT("AD");
+    if(Fortress && Fortress->bAttackDefend && (Mode.IsEmpty() || Mode==TEXT("CTF"))) Mode=TEXT("AD");
+    if(Mode.IsEmpty()) Mode=(Fortress || Match->Layout==TEXT("SpaceCTF") || Match->Layout==TEXT("FacingWorlds"))?TEXT("CTF"):TEXT("DM");
+    if(Mode!="CTF" && Mode!="TDM" && Mode!="DM" && Mode!="INSTAGIB" && Mode!="FREEZE" && Mode!="INSTAFREEZE" && Mode!="INSTAFREEZECTF" &&
+       Mode!="DUEL" && Mode!="CLANARENA" && Mode!="DOM" && Mode!="AD"){
         Match->Notice=TEXT("Unknown match mode. Loading Deathmatch.");
         Mode=TEXT("DM");
     }
     Match->Playlist=(Match->FreeRun || Match->Rules.Title=="SURGE")?TEXT("DM"):Mode;
+    if(Match->DuelGame()){
+        bool Invalid=false;
+        const int32 ReqGoal=ArenaLimits::Read(OptionsString,TEXT("Target"),0,30,Invalid);
+        Match->Rules.Goal=ReqGoal>0?ReqGoal:10;
+        const FString Seconds=UGameplayStatics::ParseOption(OptionsString,TEXT("TimeLimit"));
+        int32 Limit=0;
+        Match->TimeLimit=(!Seconds.IsEmpty() && LexTryParseString(Limit,*Seconds) && Limit>=0 && Limit<=86400)?Limit:600;
+        if(Match->BotSlots>1) Match->BotSlots=1;
+        return;
+    }
+    if(Match->ClanArenaGame()){
+        bool Invalid=false;
+        const int32 ReqGoal=ArenaLimits::Read(OptionsString,TEXT("Target"),1,30,Invalid);
+        Match->Rules.Goal=(!UGameplayStatics::ParseOption(OptionsString,TEXT("Target")).IsEmpty() && !Invalid && ReqGoal>0)?ReqGoal:10;
+        Match->TimeLimit=0;
+        return;
+    }
+    if(Match->AttackDefendGame() && Fortress && !Fortress->ControlPoints.IsEmpty()){
+        Match->ControlPoints.Reset();
+        for(int32 I=0;I<Fortress->ControlPoints.Num();++I){
+            FArenaControlPoint CP;
+            CP.Label=Fortress->ControlPoints[I].Label;
+            CP.Position=Fortress->ControlPoints[I].Position;
+            CP.OwnerTeam=1; // Blue defends, Red attacks
+            CP.Radius=Fortress->ControlPoints[I].Radius;
+            CP.Stage=uint8(I);
+            Match->ControlPoints.Add(CP);
+        }
+        Match->Rules.Goal=Match->ControlPoints.Num();
+        Match->TimeLimit=600;
+        Match->OnControlPoints();
+        Match->ForceNetUpdate();
+        return;
+    }
+    if(Match->DominationGame()){
+        bool Invalid=false;
+        const int32 ReqGoal=ArenaLimits::Read(OptionsString,TEXT("Target"),1,300,Invalid);
+        Match->Rules.Goal=(!UGameplayStatics::ParseOption(OptionsString,TEXT("Target")).IsEmpty() && !Invalid && ReqGoal>0)?ReqGoal:100;
+        const FString Seconds=UGameplayStatics::ParseOption(OptionsString,TEXT("TimeLimit"));
+        int32 Limit=0;
+        Match->TimeLimit=(!Seconds.IsEmpty() && LexTryParseString(Limit,*Seconds) && Limit>=0 && Limit<=86400)?Limit:600;
+        Match->ControlPoints.Reset();
+        auto AddCP=[&](FName Name,FVector Pos){
+            FArenaControlPoint CP;
+            CP.Label=Name; CP.Position=Pos; CP.OwnerTeam=-1; CP.Radius=160.f;
+            Match->ControlPoints.Add(CP);
+        };
+        if(Match->Layout==TEXT("Deck16")){
+            AddCP(TEXT("ALPHA"),{-1240,0,260});
+            AddCP(TEXT("BRAVO"),{0,1120,260});
+            AddCP(TEXT("CHARLIE"),{1240,0,260});
+        }else if(Match->Layout==TEXT("Morpheus")){
+            AddCP(TEXT("ALPHA"),{-1460,0,120});
+            AddCP(TEXT("BRAVO"),{0,0,320});
+            AddCP(TEXT("CHARLIE"),{1460,0,120});
+        }else if(Match->Layout==TEXT("PumpHouse")){
+            AddCP(TEXT("ALPHA"),{-1200,0,0});
+            AddCP(TEXT("BRAVO"),{0,1200,300});
+            AddCP(TEXT("CHARLIE"),{1200,0,0});
+        }else if(Match->Layout==TEXT("Spillway")){
+            AddCP(TEXT("ALPHA"),{-1250,0,0});
+            AddCP(TEXT("BRAVO"),{0,-1100,312});
+            AddCP(TEXT("CHARLIE"),{1250,0,0});
+        }else if(Match->Layout==TEXT("Orbital") || Match->Layout==TEXT("LongestYard")){
+            AddCP(TEXT("ALPHA"),{-1150,0,200});
+            AddCP(TEXT("BRAVO"),{0,0,520});
+            AddCP(TEXT("CHARLIE"),{1150,0,200});
+        }else{
+            AddCP(TEXT("ALPHA"),{-900,0,0});
+            AddCP(TEXT("BRAVO"),{0,900,280});
+            AddCP(TEXT("CHARLIE"),{900,0,0});
+        }
+        Match->OnControlPoints();
+        return;
+    }
     if(Match->FreezeGame() && !Match->CaptureGame()){
         bool Invalid=false;
         Match->Rules.Goal=FMath::Max(3,ArenaLimits::Read(OptionsString,TEXT("Target"),3,30,Invalid));
@@ -40,10 +121,21 @@ void AArenaMode::ConfigureMatch()
     const double Base=Match->Layout=="PumpHouse"?1800.:Match->Layout=="Spillway"?1750.:960.;
     Match->Flags.SetNum(2);
     for(int32 T=0;T<2;++T){
-        HomeFlags[T]=Fortress?Fortress->Flags[T]:FVector(T?Base:-Base,0,0);
-        CaptureZones[T]=Fortress?Fortress->Captures[T]:HomeFlags[T];
+        if(Fortress){
+            HomeFlags[T]=Fortress->Flags[T];
+            CaptureZones[T]=Fortress->Captures[T];
+        }else if(Match->Layout==TEXT("SpaceCTF")){
+            HomeFlags[T]=FVector(T?2620.:-2620.,0.,280.);
+            CaptureZones[T]=HomeFlags[T];
+        }else if(Match->Layout==TEXT("FacingWorlds")){
+            HomeFlags[T]=FVector(T?2350.:-2350.,0.,0.);
+            CaptureZones[T]=HomeFlags[T];
+        }else{
+            HomeFlags[T]=FVector(T?Base:-Base,0,0);
+            CaptureZones[T]=HomeFlags[T];
+        }
         Match->Flags[T].Capture=CaptureZones[T];
-        CaptureRange[T]=Fortress?Fortress->CaptureRadii[T]:130;
+        CaptureRange[T]=Fortress?Fortress->CaptureRadii[T]:140;
         ReturnFlag(T);
     }
 }
@@ -123,7 +215,10 @@ void AArenaMode::ReleaseFlags(int32 PlayerId,bool bReturn)
             }else{
                 Flag.Position.Z-=88.;
             }
-            if(Flag.Position.Z<-100.){
+            bool bInHazard=Flag.Position.Z<-100.;
+            for(const auto& Z:Match->HazardZones)
+                if(Z.bReturnFlags && Z.Bounds.IsInside(Flag.Position)){ bInHazard=true; break; }
+            if(bInHazard){
                 ReturnFlag(T);
                 Record(TEXT("objective.return"),nullptr,T,PlayerId);
             }else{
@@ -224,6 +319,174 @@ void AArenaMode::UpdateObjectives(float Dt)
         }
     }
     Match->OnFlags();
+}
+
+void AArenaState::OnControlPoints()
+{
+    if(!Ready && !HasAuthority()) return;
+    for(int32 I=0;I<ControlPoints.Num();++I){
+        const auto& CP=ControlPoints[I];
+        const FLinearColor Col=CP.OwnerTeam==0?FLinearColor(1.f,.16f,.08f):
+            CP.OwnerTeam==1?FLinearColor(.10f,.54f,1.f):FLinearColor(1.f,.82f,.22f);
+        if(!ControlBeacons.IsValidIndex(I*2)){
+            ControlBeacons.Add(Panel(CP.Position+FVector(0,0,4.),{220,220,8},Col,3.5f,false));
+            ControlBeacons.Add(Panel(CP.Position+FVector(0,0,120.),{22,22,220},Col,6.f,false));
+        }
+        for(int32 K=0;K<2;++K){
+            if(UStaticMeshComponent* Comp=ControlBeacons[I*2+K].Get()){
+                if(auto* MID=Cast<UMaterialInstanceDynamic>(Comp->GetMaterial(0)))
+                    MID->SetVectorParameterValue(TEXT("Tint"),Col);
+            }
+        }
+    }
+}
+
+void AArenaMode::UpdateDomination(float Dt)
+{
+    if(!Match || !Match->DominationGame() || Match->Winner>=0 || Match->ControlPoints.IsEmpty()) return;
+    bool bChanged=false;
+    for(int32 I=0;I<Match->ControlPoints.Num();++I){
+        auto& CP=Match->ControlPoints[I];
+        int32 TouchingTeam=-1;
+        bool bContested=false;
+        AArenaRunner* Capturer=nullptr;
+        for(auto& P:Players){
+            if(!IsValid(P) || P->Health<=0 || !P->Scorecard()) continue;
+            const FVector Feet=P->GetActorLocation()-FVector(0,0,88);
+            if(FMath::Abs(Feet.Z-CP.Position.Z)<115. && FVector::Dist2D(Feet,CP.Position)<CP.Radius){
+                const int32 Team=P->Scorecard()->Team;
+                if(Team!=0 && Team!=1) continue;
+                if(TouchingTeam<0){ TouchingTeam=Team; Capturer=P; }
+                else if(TouchingTeam!=Team){ bContested=true; break; }
+            }
+        }
+        if(!bContested && TouchingTeam>=0 && TouchingTeam!=CP.OwnerTeam){
+            CP.OwnerTeam=TouchingTeam;
+            CP.CaptureProgress=1.f;
+            bChanged=true;
+            if(Capturer){
+                Capturer->Feedback(7);
+                Capturer->ClientMedal(FString::Printf(TEXT("%s CAPTURED"),*CP.Label.ToString()),TEXT("CONTROL POINT SECURED"),TouchingTeam==0?2:0);
+                Match->Announce(TEXT("objective.control"),Capturer->Scorecard()->GetPlayerId(),I);
+                Record(TEXT("objective.control"),Capturer,I);
+            }
+        }
+    }
+    if(bChanged){
+        Match->OnControlPoints();
+        Match->ForceNetUpdate();
+    }
+    DominationTickAccum+=Dt;
+    if(DominationTickAccum>=2.0f){
+        DominationTickAccum-=2.0f;
+        int32 Owned[2]={0,0};
+        for(const auto& CP:Match->ControlPoints)
+            if(CP.OwnerTeam==0 || CP.OwnerTeam==1) ++Owned[CP.OwnerTeam];
+        for(int32 T=0;T<2;++T){
+            if(Owned[T]<=0) continue;
+            Match->TeamScores[T]+=Owned[T];
+            if(Match->TeamScores[T]>=Match->Rules.Goal || Match->Overtime){
+                Match->Winner=T;
+                Record(TEXT("round.win"),nullptr,Match->TeamScores[T]);
+                OnRoundComplete();
+                break;
+            }
+        }
+        Match->ForceNetUpdate();
+    }
+}
+
+void AArenaMode::UpdateClanArena(float Dt)
+{
+    if(!Match || !Match->ClanArenaGame() || Match->Winner>=0 || Match->Warmup>0) return;
+    int32 Present[2]={0,0}, Alive[2]={0,0};
+    AArenaRunner* Survivor[2]={nullptr,nullptr};
+    for(auto& P:Players){
+        if(!IsValid(P) || !P->Scorecard() || P->Scorecard()->IsOnlyASpectator()) continue;
+        const int32 T=P->Scorecard()->Team;
+        if(T!=0 && T!=1) continue;
+        ++Present[T];
+        if(P->Health>0){ ++Alive[T]; Survivor[T]=P; }
+    }
+    if(Present[0]==0 || Present[1]==0) return;
+    int32 RoundWin=-1;
+    if(Alive[0]==0 && Alive[1]>0) RoundWin=1;
+    else if(Alive[1]==0 && Alive[0]>0) RoundWin=0;
+    else if(Alive[0]==0 && Alive[1]==0) RoundWin=0; // simultaneous draw defaults round reset
+    else return;
+
+    if(Survivor[RoundWin]) ScoreTeam(Survivor[RoundWin]);
+    else{
+        ++Match->TeamScores[RoundWin];
+        if(Match->TeamScores[RoundWin]>=Match->Rules.Goal || Match->Overtime){
+            Match->Winner=RoundWin;
+            OnRoundComplete();
+        }
+    }
+    if(Match->Winner>=0) return;
+    ++Match->RoundNumber;
+    Match->Warmup=3.f;
+    Match->Notice=RoundWin==0?TEXT("RED TEAM WINS THE ROUND"):TEXT("BLUE TEAM WINS THE ROUND");
+    for(auto& P:Players) if(IsValid(P)) ResetRunner(P);
+    Match->ForceNetUpdate();
+}
+
+void AArenaMode::UpdateHazardsAndTeleporters(float Dt)
+{
+    if(!Match || Match->Winner>=0) return;
+    for(auto& P:Players){
+        if(!IsValid(P) || P->Health<=0 || P->Frozen) continue;
+        P->TeleportCooldown=FMath::Max(0.f,P->TeleportCooldown-Dt);
+        const FVector Loc=P->GetActorLocation();
+        // 1. World Portal Teleporters (with exit telefragging!)
+        if(P->TeleportCooldown<=0.f && !Match->Teleporters.IsEmpty()){
+            for(const auto& Tel:Match->Teleporters){
+                if(FVector::Dist2D(Loc,Tel.Entry)<Tel.Radius && FMath::Abs(Loc.Z-Tel.Entry.Z-88.)<115.){
+                    const FVector Dest=Tel.Exit+FVector(0,0,92.);
+                    // Telefrag any enemy standing on the exit pad!
+                    for(auto& Other:Players){
+                        if(!IsValid(Other) || Other==P || Other->Health<=0) continue;
+                        if(FVector::DistSquared(Other->GetActorLocation(),Dest)<92.*92.)
+                            HurtPlayer(Other,500,P,nullptr,true,true,true,EArenaFatalSource::Explosion);
+                    }
+                    const double Speed2D=FMath::Max(460.,P->GetVelocity().Size2D());
+                    const FVector ExitDir=FRotator(0.f,Tel.ExitYaw,0.f).Vector();
+                    P->SetActorLocation(Dest,false,nullptr,ETeleportType::TeleportPhysics);
+                    P->LaunchCharacter(ExitDir*Speed2D+FVector(0,0,120.),true,true);
+                    if(LagComp) LagComp->Clear(P);
+                    if(auto* PC=Cast<APlayerController>(P->GetController())){
+                        const FRotator Rot(0.f,Tel.ExitYaw,0.f);
+                        PC->SetControlRotation(Rot);
+                        PC->ClientSetRotation(Rot,true);
+                    }
+                    P->TeleportCooldown=0.55f;
+                    P->Feedback(6);
+                    Record(TEXT("movement.teleport"),P);
+                    break;
+                }
+            }
+        }
+        // 2. Hazard Volumes (Void / Acid / Lava)
+        if(!Match->HazardZones.IsEmpty() && !Automated){
+            const FVector CurLoc=P->GetActorLocation();
+            for(const auto& Zone:Match->HazardZones){
+                if(!Zone.Bounds.IsInside(CurLoc)) continue;
+                if(Zone.bInstantKill){
+                    if(P->Scorecard() && Zone.bReturnFlags) ReleaseFlags(P->Scorecard()->GetPlayerId(),true);
+                    HurtPlayer(P,999,nullptr,nullptr,false,false,true,EArenaFatalSource::Ordinary);
+                    break;
+                }
+                // Non-instant hazards (Acid/Lava) are absorbed by Q3A Battle Suit!
+                if(P->BattleSuitTime>0.f) break;
+                P->HazardTickAccum+=Dt;
+                if(P->HazardTickAccum>=FMath::Max(0.1f,Zone.TickInterval)){
+                    P->HazardTickAccum=0.f;
+                    HurtPlayer(P,Zone.DamagePerTick,nullptr,nullptr,false,false,true,EArenaFatalSource::Ordinary);
+                }
+                break;
+            }
+        }
+    }
 }
 
 bool AArenaMode::CheckTeamRules(AArenaRunner* A,AArenaRunner* B)

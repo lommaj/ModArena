@@ -1,0 +1,84 @@
+{
+  "version": 1,
+  "id": "Well",
+  "sourceId": "q3f_well",
+  "mode": "CTF",
+  "units": "cm",
+  "bounds": [5200, 2600, 1600],
+  "ground": {"id": "railyard", "center": [0, 0, -45], "size": [10400, 5200, 90], "material": "concrete"},
+  "teams": [
+    {
+      "id": "red",
+      "flag": [-4300, 0, 0],
+      "capture": [-4300, 0, 0],
+      "captureRadius": 140,
+      "spawnYaw": 0,
+      "spawns": [[-4700, -1350, 0], [-4700, -1800, 0], [-4700, 1350, 0], [-4700, 1800, 0]],
+      "spawnExits": [
+        {"id": "red_n_in", "clearWidth": 180, "points": [[-4700, -1350, 0], [-4700, 0, 0], [-4300, 0, 0]]},
+        {"id": "red_n_out", "clearWidth": 180, "points": [[-4700, -1800, 0], [-4700, -2300, 0], [-2800, -2300, 0], [-2800, -760, 0], [-4300, -760, 0], [-4300, 0, 0]]},
+        {"id": "red_s_in", "clearWidth": 180, "points": [[-4700, 1350, 0], [-4700, 0, 0], [-4300, 0, 0]]},
+        {"id": "red_s_out", "clearWidth": 180, "points": [[-4700, 1800, 0], [-4700, 2300, 0], [-2800, 2300, 0], [-2800, 760, 0], [-4300, 760, 0], [-4300, 0, 0]]}
+      ],
+      "returns": []
+    },
+    {
+      "id": "blue",
+      "flag": [4300, 0, 0],
+      "capture": [4300, 0, 0],
+      "captureRadius": 140,
+      "spawnYaw": 180,
+      "spawns": [[4700, -1350, 0], [4700, -1800, 0], [4700, 1350, 0], [4700, 1800, 0]],
+      "spawnExits": [
+        {"id": "blue_n_in", "clearWidth": 180, "points": [[4700, -1350, 0], [4700, 0, 0], [4300, 0, 0]]},
+        {"id": "blue_n_out", "clearWidth": 180, "points": [[4700, -1800, 0], [4700, -2300, 0], [2800, -2300, 0], [2800, -760, 0], [4300, -760, 0], [4300, 0, 0]]},
+        {"id": "blue_s_in", "clearWidth": 180, "points": [[4700, 1350, 0], [4700, 0, 0], [4300, 0, 0]]},
+        {"id": "blue_s_out", "clearWidth": 180, "points": [[4700, 1800, 0], [4700, 2300, 0], [2800, 2300, 0], [2800, 760, 0], [4300, 760, 0], [4300, 0, 0]]}
+      ],
+      "returns": []
+    }
+  ],
+  "decks": [
+    {"id": "rail_overpass", "center": [0, 0, 356], "size": [1900, 560, 48], "material": "rust"}
+  ],
+  "ramps": [
+    {"id": "red_yard_ramp", "start": [-1950, 0, 0], "end": [-950, 0, 380], "width": 560, "material": "concrete"},
+    {"id": "blue_yard_ramp", "start": [1950, 0, 0], "end": [950, 0, 380], "width": 560, "material": "concrete"}
+  ],
+  "cover": [
+    {"id": "red_warehouse", "center": [-3550, 0, 200], "size": [220, 620, 400], "material": "corrugated"},
+    {"id": "red_n_wall", "center": [-4250, -1560, 175], "size": [220, 1020, 350], "material": "concrete"},
+    {"id": "red_s_wall", "center": [-4250, 1560, 175], "size": [220, 1020, 350], "material": "concrete"},
+    {"id": "red_freight_n", "center": [-1400, -1350, 170], "size": [720, 300, 340], "material": "corrugated"},
+    {"id": "red_freight_s", "center": [-1400, 1350, 170], "size": [720, 300, 340], "material": "corrugated"},
+    {"id": "blue_warehouse", "center": [3550, 0, 200], "size": [220, 620, 400], "material": "corrugated"},
+    {"id": "blue_n_wall", "center": [4250, -1560, 175], "size": [220, 1020, 350], "material": "concrete"},
+    {"id": "blue_s_wall", "center": [4250, 1560, 175], "size": [220, 1020, 350], "material": "concrete"},
+    {"id": "blue_freight_n", "center": [1400, -1350, 170], "size": [720, 300, 340], "material": "corrugated"},
+    {"id": "blue_freight_s", "center": [1400, 1350, 170], "size": [720, 300, 340], "material": "corrugated"},
+    {"id": "well_north_tower", "center": [0, -1450, 220], "size": [440, 440, 440], "material": "rust"},
+    {"id": "well_south_tower", "center": [0, 1450, 220], "size": [440, 440, 440], "material": "rust"}
+  ],
+  "pads": [],
+  "routes": [
+    {
+      "id": "Overpass",
+      "clearWidth": 180,
+      "points": [[-4300, 0, 0], [-4300, 760, 0], [-2800, 760, 0], [-2800, 0, 0], [-1950, 0, 0], [-950, 0, 380], [950, 0, 380], [1950, 0, 0], [2800, 0, 0], [2800, 760, 0], [4300, 760, 0], [4300, 0, 0]]
+    },
+    {
+      "id": "NorthRail",
+      "clearWidth": 180,
+      "points": [[-4300, 0, 0], [-4300, -760, 0], [-2800, -760, 0], [-2800, -2100, 0], [2800, -2100, 0], [2800, -760, 0], [4300, -760, 0], [4300, 0, 0]]
+    },
+    {
+      "id": "SouthRail",
+      "clearWidth": 180,
+      "points": [[-4300, 0, 0], [-4300, 760, 0], [-2800, 760, 0], [-2800, 2100, 0], [2800, 2100, 0], [2800, 760, 0], [4300, 760, 0], [4300, 0, 0]]
+    }
+  ],
+  "links": [
+    {"id": "west_track_cross", "clearWidth": 180, "points": [[-620, -2100, 0], [-620, 2100, 0]]},
+    {"id": "east_track_cross", "clearWidth": 180, "points": [[620, -2100, 0], [620, 2100, 0]]}
+  ]
+}

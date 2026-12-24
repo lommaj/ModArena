@@ -118,17 +118,35 @@ void Speak(UWorld* World, const FString& ClipId, float Volume)
 void SpeakForMedal(UWorld* World, const FString& MedalTitle, float Volume)
 {
     const FString Upper = MedalTitle.ToUpper();
-    if (Upper == TEXT("FIRST BLOOD"))       Speak(World, TEXT("FIRST_BLOOD"), Volume);
-    else if (Upper == TEXT("HEADSHOT"))     Speak(World, TEXT("HEADSHOT"), Volume);
-    else if (Upper == TEXT("DOUBLE KILL"))  Speak(World, TEXT("DOUBLE_KILL"), Volume);
-    else if (Upper == TEXT("TRIPLE KILL"))  Speak(World, TEXT("TRIPLE_KILL"), Volume);
-    else if (Upper == TEXT("MEGA KILL"))    Speak(World, TEXT("MEGA_KILL"), Volume);
-    else if (Upper == TEXT("UNSTOPPABLE"))  Speak(World, TEXT("UNSTOPPABLE"), Volume);
-    else if (Upper == TEXT("QUAD DAMAGE"))  Speak(World, TEXT("QUAD_DAMAGE"), Volume);
-    else if (Upper == TEXT("OVERDRIVE"))    Speak(World, TEXT("OVERDRIVE"), Volume);
-    else if (Upper == TEXT("MEGA HEALTH"))  Speak(World, TEXT("MEGA_HEALTH"), Volume);
-    else if (Upper == TEXT("FLAG TAKEN"))   Speak(World, TEXT("FLAG_TAKEN"), Volume);
-    else if (Upper == TEXT("FLAG CAPTURED")) Speak(World, TEXT("CAPTURE"), Volume);
+    auto SpeakOrFallback = [&](const TCHAR* Primary, const TCHAR* Fallback)
+    {
+        TArray<int16> Check;
+        int32 Rate = 16000;
+        Speak(World, LoadClipPCM(Primary, Check, Rate) ? Primary : Fallback, Volume);
+    };
+    if (Upper == TEXT("FIRST BLOOD"))            Speak(World, TEXT("FIRST_BLOOD"), Volume);
+    else if (Upper == TEXT("HEADSHOT"))          Speak(World, TEXT("HEADSHOT"), Volume);
+    else if (Upper == TEXT("DOUBLE KILL"))       Speak(World, TEXT("DOUBLE_KILL"), Volume);
+    else if (Upper == TEXT("TRIPLE KILL"))       Speak(World, TEXT("TRIPLE_KILL"), Volume);
+    else if (Upper == TEXT("MULTI KILL"))        SpeakOrFallback(TEXT("MULTI_KILL"), TEXT("TRIPLE_KILL"));
+    else if (Upper == TEXT("MEGA KILL"))         Speak(World, TEXT("MEGA_KILL"), Volume);
+    else if (Upper == TEXT("ULTRA KILL"))        SpeakOrFallback(TEXT("ULTRA_KILL"), TEXT("MEGA_KILL"));
+    else if (Upper == TEXT("MONSTER KILL"))      SpeakOrFallback(TEXT("MONSTER_KILL"), TEXT("UNSTOPPABLE"));
+    else if (Upper == TEXT("KILLING SPREE"))     SpeakOrFallback(TEXT("KILLING_SPREE"), TEXT("DOUBLE_KILL"));
+    else if (Upper == TEXT("RAMPAGE"))           SpeakOrFallback(TEXT("RAMPAGE"), TEXT("TRIPLE_KILL"));
+    else if (Upper == TEXT("DOMINATING"))        SpeakOrFallback(TEXT("DOMINATING"), TEXT("MEGA_KILL"));
+    else if (Upper == TEXT("UNSTOPPABLE"))       Speak(World, TEXT("UNSTOPPABLE"), Volume);
+    else if (Upper == TEXT("GODLIKE"))           SpeakOrFallback(TEXT("GODLIKE"), TEXT("UNSTOPPABLE"));
+    else if (Upper == TEXT("QUAD DAMAGE"))       Speak(World, TEXT("QUAD_DAMAGE"), Volume);
+    else if (Upper == TEXT("OVERDRIVE"))         Speak(World, TEXT("OVERDRIVE"), Volume);
+    else if (Upper == TEXT("MEGA HEALTH"))       Speak(World, TEXT("MEGA_HEALTH"), Volume);
+    else if (Upper == TEXT("REGENERATION"))      SpeakOrFallback(TEXT("REGENERATION"), TEXT("MEGA_HEALTH"));
+    else if (Upper == TEXT("INVISIBILITY"))      SpeakOrFallback(TEXT("INVISIBILITY"), TEXT("OVERDRIVE"));
+    else if (Upper == TEXT("BATTLE SUIT"))       SpeakOrFallback(TEXT("BATTLE_SUIT"), TEXT("QUAD_DAMAGE"));
+    else if (Upper == TEXT("REDEEMER INTERCEPT")) SpeakOrFallback(TEXT("REDEEMER_INTERCEPT"), TEXT("HEADSHOT"));
+    else if (Upper == TEXT("DUAL ENFORCERS"))    SpeakOrFallback(TEXT("DUAL_ENFORCERS"), TEXT("OVERDRIVE"));
+    else if (Upper == TEXT("FLAG TAKEN"))        Speak(World, TEXT("FLAG_TAKEN"), Volume);
+    else if (Upper == TEXT("FLAG CAPTURED"))     Speak(World, TEXT("CAPTURE"), Volume);
 }
 
 const TArray<int16>& SynthwaveLoopPCM()

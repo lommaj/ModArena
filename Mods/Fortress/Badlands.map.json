@@ -1,0 +1,84 @@
+{
+  "version": 1,
+  "id": "Badlands",
+  "sourceId": "q3f_badlands",
+  "mode": "CTF",
+  "units": "cm",
+  "bounds": [5000, 2500, 1550],
+  "ground": {"id": "mesa_floor", "center": [0, 0, -45], "size": [10000, 5000, 90], "material": "concrete"},
+  "teams": [
+    {
+      "id": "red",
+      "flag": [-4100, 0, 0],
+      "capture": [-4100, 0, 0],
+      "captureRadius": 135,
+      "spawnYaw": 0,
+      "spawns": [[-4500, -1300, 0], [-4500, -1720, 0], [-4500, 1300, 0], [-4500, 1720, 0]],
+      "spawnExits": [
+        {"id": "red_n_in", "clearWidth": 180, "points": [[-4500, -1300, 0], [-4500, 0, 0], [-4100, 0, 0]]},
+        {"id": "red_n_out", "clearWidth": 180, "points": [[-4500, -1720, 0], [-4500, -2200, 0], [-2700, -2200, 0], [-2700, -720, 0], [-4100, -720, 0], [-4100, 0, 0]]},
+        {"id": "red_s_in", "clearWidth": 180, "points": [[-4500, 1300, 0], [-4500, 0, 0], [-4100, 0, 0]]},
+        {"id": "red_s_out", "clearWidth": 180, "points": [[-4500, 1720, 0], [-4500, 2200, 0], [-2700, 2200, 0], [-2700, 720, 0], [-4100, 720, 0], [-4100, 0, 0]]}
+      ],
+      "returns": []
+    },
+    {
+      "id": "blue",
+      "flag": [4100, 0, 0],
+      "capture": [4100, 0, 0],
+      "captureRadius": 135,
+      "spawnYaw": 180,
+      "spawns": [[4500, -1300, 0], [4500, -1720, 0], [4500, 1300, 0], [4500, 1720, 0]],
+      "spawnExits": [
+        {"id": "blue_n_in", "clearWidth": 180, "points": [[4500, -1300, 0], [4500, 0, 0], [4100, 0, 0]]},
+        {"id": "blue_n_out", "clearWidth": 180, "points": [[4500, -1720, 0], [4500, -2200, 0], [2700, -2200, 0], [2700, -720, 0], [4100, -720, 0], [4100, 0, 0]]},
+        {"id": "blue_s_in", "clearWidth": 180, "points": [[4500, 1300, 0], [4500, 0, 0], [4100, 0, 0]]},
+        {"id": "blue_s_out", "clearWidth": 180, "points": [[4500, 1720, 0], [4500, 2200, 0], [2700, 2200, 0], [2700, 720, 0], [4100, 720, 0], [4100, 0, 0]]}
+      ],
+      "returns": []
+    }
+  ],
+  "decks": [
+    {"id": "spire_ridge", "center": [0, 0, 336], "size": [1700, 560, 48], "material": "rust"}
+  ],
+  "ramps": [
+    {"id": "red_spire_ramp", "start": [-1750, 0, 0], "end": [-850, 0, 360], "width": 560, "material": "concrete"},
+    {"id": "blue_spire_ramp", "start": [1750, 0, 0], "end": [850, 0, 360], "width": 560, "material": "concrete"}
+  ],
+  "cover": [
+    {"id": "red_bunker", "center": [-3350, 0, 185], "size": [220, 580, 370], "material": "corrugated"},
+    {"id": "red_n_cliff", "center": [-4060, -1500, 175], "size": [220, 980, 350], "material": "concrete"},
+    {"id": "red_s_cliff", "center": [-4060, 1500, 175], "size": [220, 980, 350], "material": "concrete"},
+    {"id": "red_mesa_n", "center": [-1850, -1250, 210], "size": [520, 400, 420], "material": "rust"},
+    {"id": "red_mesa_s", "center": [-1850, 1250, 210], "size": [520, 400, 420], "material": "rust"},
+    {"id": "blue_bunker", "center": [3350, 0, 185], "size": [220, 580, 370], "material": "corrugated"},
+    {"id": "blue_n_cliff", "center": [4060, -1500, 175], "size": [220, 980, 350], "material": "concrete"},
+    {"id": "blue_s_cliff", "center": [4060, 1500, 175], "size": [220, 980, 350], "material": "concrete"},
+    {"id": "blue_mesa_n", "center": [1850, -1250, 210], "size": [520, 400, 420], "material": "rust"},
+    {"id": "blue_mesa_s", "center": [1850, 1250, 210], "size": [520, 400, 420], "material": "rust"},
+    {"id": "canyon_rock_n", "center": [0, -1480, 190], "size": [680, 340, 380], "material": "concrete"},
+    {"id": "canyon_rock_s", "center": [0, 1480, 190], "size": [680, 340, 380], "material": "concrete"}
+  ],
+  "pads": [],
+  "routes": [
+    {
+      "id": "SpireBridge",
+      "clearWidth": 180,
+      "points": [[-4100, 0, 0], [-4100, 720, 0], [-2700, 720, 0], [-2700, 0, 0], [-1750, 0, 0], [-850, 0, 360], [850, 0, 360], [1750, 0, 0], [2700, 0, 0], [2700, 720, 0], [4100, 720, 0], [4100, 0, 0]]
+    },
+    {
+      "id": "NorthValley",
+      "clearWidth": 180,
+      "points": [[-4100, 0, 0], [-4100, -720, 0], [-2700, -720, 0], [-2700, -2050, 0], [2700, -2050, 0], [2700, -720, 0], [4100, -720, 0], [4100, 0, 0]]
+    },
+    {
+      "id": "SouthValley",
+      "clearWidth": 180,
+      "points": [[-4100, 0, 0], [-4100, 720, 0], [-2700, 720, 0], [-2700, 2050, 0], [2700, 2050, 0], [2700, 720, 0], [4100, 720, 0], [4100, 0, 0]]
+    }
+  ],
+  "links": [
+    {"id": "west_gully", "clearWidth": 180, "points": [[-660, -2050, 0], [-660, 2050, 0]]},
+    {"id": "east_gully", "clearWidth": 180, "points": [[660, -2050, 0], [660, 2050, 0]]}
+  ]
+}

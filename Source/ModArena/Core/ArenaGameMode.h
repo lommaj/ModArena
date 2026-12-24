@@ -63,10 +63,12 @@ public:
     virtual int32 FilterDamage(AArenaRunner* Player,int32 Damage) {return Damage;}
     virtual int32 FilterDamageHit(AArenaRunner* Player,int32 Damage,bool bHeadshot) {return FilterDamage(Player,Damage);}
     virtual void OnElimination(AArenaRunner* Killer,AArenaRunner* Victim) {}
+    virtual bool DamageModeActor(AArenaRunner* Attacker,AActor* Target,int32 Damage,const FHitResult& Hit,bool bBurst) { return false; }
+    virtual void DamageModeActorsInRadius(FVector Center,double Radius,int32 MaxDmg,ACharacter* InstigatorChar) {}
     virtual bool PlayConversionAction(AArenaRunner* Player,bool Alternate,FVector Start,FVector Aim){return false;}
     bool LaunchRelayProjectile(AArenaRunner* Player,uint8 Role,bool Heavy,FVector Start,FVector Aim);
     virtual void AlternateContact(AArenaRunner* Player,AArenaRunner* Target) {}
-    virtual bool AllowRespawn() const {return true;}
+    virtual bool AllowRespawn() const {return !(Match && Match->ClanArenaGame());}
     virtual bool AllowContact(AArenaRunner* Player) const {return true;}
     virtual bool UseAlternateStart(AArenaRunner* Player,FVector& Location) const {return false;}
     virtual int32 PlayerContact(AArenaRunner* Player,bool Heavy) const {return Heavy?105:36;}
@@ -76,6 +78,10 @@ public:
     void FreezeRunner(AArenaRunner* Victim,AArenaRunner* Source);
     void BreakIce(AArenaRunner* Victim);
     void UpdateFrozen(float Dt);
+    void UpdateClanArena(float Dt);
+    void UpdateDomination(float Dt);
+    void UpdateHazardsAndTeleporters(float Dt);
+    float DominationTickAccum=0.f;
     void TestIceRound(AArenaRunner* A,AArenaRunner* B,AArenaRunner* C);
     void UpdateObjectives(float Dt);
     void ReleaseFlags(int32 PlayerId,bool bReturn);
@@ -149,6 +155,8 @@ public:
         EArenaFatalSource FatalSource=EArenaFatalSource::Ordinary);
     bool CircuitCapacity(uint8 Slot,bool Alternate) const;
     bool PlayCore(ACharacter* Source,uint8 Core,bool Heavy,FVector Start,FVector Aim);
+    bool DetonateGuidedMissile(AArenaRunner* Hero);
+    bool InterceptGuidedMissile(ACharacter* Who,FVector From,FVector To);
     bool PlayCircuitVolley(AArenaRunner* Who,uint8 Slot,bool bTight,uint8 Count,FVector Start,FVector Aim);
     void TickCores(float Dt);
     void AppendCoreOrbs() const;

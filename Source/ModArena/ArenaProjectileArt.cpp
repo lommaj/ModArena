@@ -161,6 +161,7 @@ EArchetype Classify(uint8 Kind, bool bCircuit, bool bAlt, bool bShard, bool bRel
     case 5:  return EArchetype::Rocket;     // Q3 Vortex (Rocket Launcher)
     case 4:  return EArchetype::Grenade;    // Q3 Comet (Grenade Launcher)
     case 8:  return EArchetype::PlasmaBolt; // Q3 Eclipse (Plasma Gun)
+    case 9:  return EArchetype::PlasmaBolt; // Q3 BFG10K (Emerald Plasma Super-Weapon)
     default: return EArchetype::PlasmaBolt;
     }
 }

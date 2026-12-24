@@ -186,7 +186,17 @@ static constexpr FVoice Voices[]={
         {22,280,118,8,26,.64f},{18,620,240,6,24,.58f}},
     {TEXT("railpistol"),218,4650,.56f,.88f,
         {0,1420,285,10,48,.88f},{2,2480,1120,9,58,.42f},
-        {20,880,960,14,72,.44f},{44,1960,1040,12,68,.48f}}
+        {20,880,960,14,72,.44f},{44,1960,1040,12,68,.48f}},
+    // 1.5.4 Roadmap weapons: BFG10K, M4A1-S, Desert Eagle.
+    {TEXT("bfg10k"),340,2600,.82f,1.28f,
+        {0,420,92,18,118,1.12f},{6,960,240,22,86,.62f},
+        {32,1480,620,28,94,.54f},{48,220,1480,36,88,.68f}},
+    {TEXT("m4a1s"),138,4400,.42f,.82f,
+        {0,640,170,6,28,.72f},{2,1820,640,7,20,.34f},
+        {14,520,210,8,24,.36f},{24,920,380,6,22,.38f}},
+    {TEXT("deagle"),265,3800,.98f,1.15f,
+        {0,220,62,10,74,1.18f},{3,1180,290,12,56,.68f},
+        {18,540,180,14,62,.54f},{32,1640,720,10,48,.48f}}
 };
 
 constexpr int32 FramesPerMS=SampleRate/1000;
@@ -198,10 +208,10 @@ static EWeaponArchetype ClassifyAction(const TCHAR* Action)
 {
     const FStringView A(Action);
     if(A==TEXT("fan") || A==TEXT("fold")) return EWeaponArchetype::Shotgun;
-    if(A==TEXT("splash") || A==TEXT("bounce") || A==TEXT("wisp") || A==TEXT("vault") || A==TEXT("anchor") || A==TEXT("crown") || A==TEXT("incendiary") || A==TEXT("impacthammer")) return EWeaponArchetype::Explosive;
+    if(A==TEXT("splash") || A==TEXT("bounce") || A==TEXT("wisp") || A==TEXT("vault") || A==TEXT("anchor") || A==TEXT("crown") || A==TEXT("incendiary") || A==TEXT("impacthammer") || A==TEXT("bfg10k")) return EWeaponArchetype::Explosive;
     if(A==TEXT("focus") || A==TEXT("lance") || A==TEXT("rime") || A==TEXT("glacier") ||
        A==TEXT("saltprism") || A==TEXT("reach") || A==TEXT("needle") || A==TEXT("channel") || A==TEXT("surge") || A==TEXT("railpistol")) return EWeaponArchetype::Rail;
-    if(A==TEXT("pulse") || A==TEXT("burst") || A==TEXT("spark") || A==TEXT("wave") ||
+    if(A==TEXT("pulse") || A==TEXT("burst") || A==TEXT("spark") || A==TEXT("wave") || A==TEXT("m4a1s") || A==TEXT("deagle") ||
        A==TEXT("knot") || A==TEXT("swift") || A==TEXT("bastion") || A==TEXT("duet") || A==TEXT("minigun") || A==TEXT("wrench") || A==TEXT("tranquilizer")) return EWeaponArchetype::Ballistic;
     return EWeaponArchetype::Energy;
 }
