@@ -1,0 +1,10 @@
+{
+  "Ashlar": ["sandstone_blocks_05", 301, [1.16, 1.05, 0.91]],
+  "Cobbles": ["cobblestone_floor_09", 292, [1.46, 1.19, 0.85]],
+  "Rosewash": ["red_plaster_weathered", 401, [1.17, 0.97, 0.79]],
+  "Indigo": ["blue_plaster_weathered", 360, [0.82, 1.08, 1.02]],
+  "Calcine": ["worn_cracked_plaster", 320, [1.34, 1.15, 0.92]],
+  "Planks": ["wood_planks", 210, [0.81, 0.57, 0.36]],
+  "Pavers": ["red_sandstone_pavement", 340, [1.14, 1.01, 0.82]],
+  "Terra": ["clay_plaster", 312, [1.35, 1.04, 0.75]]
+}

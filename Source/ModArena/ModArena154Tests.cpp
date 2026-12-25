@@ -53,6 +53,108 @@ struct FScopedTestWorld
 }
 
 // ============================================================================
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCisternTraversal,"ModArena.Maps.Cistern",
+    EAutomationTestFlags::EditorContext|EAutomationTestFlags::ClientContext|EAutomationTestFlags::EngineFilter)
+bool FCisternTraversal::RunTest(const FString&)
+{
+    FScopedTestWorld Env;
+    auto* World=Env.World;
+    auto* State=World->SpawnActor<ASaltRunState>();
+    State->Layout=TEXT("DustII");
+    State->BuildGeometry();
+    const auto Hull=FCollisionShape::MakeCapsule(34,88);
+    auto CheckStanding=[&](const FVector& Feet){
+        const FVector D(0,0,10);
+        return World->SweepTestByChannel(Feet+D,Feet-D,FQuat::Identity,ECC_Pawn,FCollisionShape::MakeSphere(2)) &&
+            !World->OverlapBlockingTestByChannel(Feet+FVector(0,0,92),FQuat::Identity,ECC_Pawn,Hull);
+    };
+    for(int I=0;I<2;++I){
+        const FVector P=SaltMap::Site(State->Layout,I);
+        TestTrue(TEXT("Objective clear"),CheckStanding(P));
+        for(int J=0;J<24;++J)
+            TestTrue(TEXT("Plant perimeter clear"),CheckStanding(P+FVector(SaltMap::SiteRadius(State->Layout),0,0).RotateAngleAxis(J*15.,FVector::UpVector)));
+        for(int J=0;J<6;++J){
+            auto Start=SaltMap::Start(State->Layout,I,J);
+            TestTrue(TEXT("Spawn supported"),CheckStanding(Start-FVector(0,0,92)));
+            const FVector Eye(0,0,68);
+            for(int K=0;K<6;++K)
+                TestTrue(TEXT("Spawn screened"),World->LineTraceTestByChannel(Start+Eye,SaltMap::Start(State->Layout,1-I,K)+Eye,ECC_Visibility));
+        }
+    }
+    for(const auto& Lane:SaltMap::CisternRoutes()){
+        for(int I=1;I<Lane.Num();++I){
+            const FVector A=Lane[I-1],B=Lane[I],Offset(0,0,96);
+            FHitResult Hit;
+            if(World->SweepSingleByChannel(Hit,A+Offset,B+Offset,FQuat::Identity,ECC_Pawn,Hull))
+                AddError(TEXT("Blocked lane ")+A.ToString()+TEXT(" to ")+B.ToString()+TEXT(" at ")+Hit.ImpactPoint.ToString());
+            const int N=FMath::CeilToInt(FVector::Distance(A,B)/35.);
+            for(int J=0;J<=N;++J){
+                auto P=FMath::Lerp(A,B,double(J)/N);
+                if(!CheckStanding(P)){
+                    AddError(TEXT("No standing space ")+P.ToString());
+                    break;
+                }
+            }
+        }
+    }
+    // Exercise actual visibility traces, including touching panels and stone backing.
+    auto Fire=[&](FVector A,FVector B,int Depth,bool Blocked,double ExpectedDepth){
+        FHitResult Hit;
+        World->LineTraceSingleByChannel(Hit,A,B,ECC_Visibility);
+        float Scale=1;
+        if(Hit.bBlockingHit) Scale=SaltBallistics::PassCover(World,nullptr,A,B,Depth,Hit);
+        TestEqual(TEXT("Obstruction from ")+A.ToString(),bool(Hit.bBlockingHit),Blocked);
+        const double Expected=(ExpectedDepth>0)?.85-.5*ExpectedDepth/Depth:1.;
+        TestTrue(TEXT("Damage scale from ")+A.ToString(),FMath::IsNearlyEqual(double(Scale),Expected,.001));
+        if(ExpectedDepth>0 && Blocked && Depth==35)
+            TestTrue(TEXT("Masonry still blocks"),Hit.GetComponent() && Hit.GetComponent()->ComponentHasTag(SaltBallistics::MatBrick));
+    };
+    auto P=[](double X,double Y,double Z){return FVector((512-Y)*13.5,(X-512)*13.5,Z);};
+    Fire(P(461,380,100),P(461,420,100),35,false,0);
+    Fire(P(442,380,100),P(442,420,100),0,true,0);
+    Fire(P(442,380,100),P(442,420,100),35,false,9);
+    Fire(P(431,380,100),P(451,420,100),35,false,9*FMath::Sqrt(1.25));
+    Fire(P(426,380,100),P(426,420,100),225,true,0);
+    Fire(P(744,544,365),P(744,491,365),35,false,6.3);
+    Fire(P(744,544,365),P(744,484,365),35,true,6.3);
+    Fire(P(687,207,563),P(736,207,563),35,false,12.6);
+    Fire(P(687,207,563),P(736,207,563),10,true,6.3);
+    // The open space under a cart and above a scooter must stay clear.
+    Fire(P(894,434,301),P(914,434,301),0,true,0);
+    Fire(P(894,434,301),P(914,434,301),35,false,6.3);
+    Fire(P(894,434,254),P(914,434,254),0,false,0);
+    Fire(P(861,78,581),P(861,60,581),35,false,6.3);
+    Fire(P(706,155,648),P(706,137,648),0,false,0);
+    FHitResult Body;
+    World->LineTraceSingleByChannel(Body,P(706,155,542),P(706,137,542),ECC_Visibility);
+    TestTrue(TEXT("Scooter engine casing is metal"),Body.GetComponent() &&
+        Body.GetComponent()->ComponentHasTag(SaltBallistics::MatMetal));
+    FHitResult Front;
+    World->LineTraceSingleByChannel(Front,P(744,550,365),P(744,486,365),ECC_Visibility);
+    TestTrue(TEXT("Slatted cover face"),Front.GetComponent() && Front.GetComponent()->ComponentHasTag(TEXT("FortKeyCrate")) &&
+        Front.ImpactPoint.Equals(P(744,519,365),.5));
+    if(auto* Crate=Front.GetComponent()){
+        // Calibration using the supplied 1280x721 single-crate view. The
+        // original lens is unknown, so use the game's 83 degree review lens.
+        const FVector Eye=P(731.6,548.8,375);
+        const FRotator Aim=(P(762.1,509.2,375)-Eye).Rotation();
+        const auto Bounds=Crate->Bounds.GetBox();
+        const double Lens=640./FMath::Tan(FMath::DegreesToRadians(41.5));
+        auto Project=[&](double Y,double Z){
+            const FVector Local=Aim.UnrotateVector(FVector(Bounds.Min.X,Y,Z)-Eye);
+            return FVector2D(640.+Lens*Local.Y/Local.X,360.5-Lens*Local.Z/Local.X);
+        };
+        TestTrue(TEXT("Near stile top"),Project(Bounds.Min.Y,Bounds.Max.Z).Equals({182,195},14));
+        TestTrue(TEXT("Near stile foot"),Project(Bounds.Min.Y,Bounds.Min.Z).Equals({185,704},14));
+        TestTrue(TEXT("Far stile top"),Project(Bounds.Max.Y,Bounds.Max.Z).Equals({626,247},14));
+        TestTrue(TEXT("Far stile foot"),Project(Bounds.Max.Y,Bounds.Min.Z).Equals({626,594},14));
+    }
+    TestFalse(TEXT("Narrow light gap"),World->LineTraceTestByChannel(P(719,491,360),P(784,491,360),ECC_Visibility));
+    TestFalse(TEXT("Inside Long Doors sightline"),World->LineTraceTestByChannel(P(718,538,375),P(826,526,375),ECC_Visibility));
+    TestTrue(TEXT("Upper and lower crossings both walkable"),CheckStanding(P(641,260,495)) && CheckStanding(P(641,260,-50)));
+    return !HasAnyErrors();
+}
+
 // Phase 1 (#363, #364, #365): Base Arena Classic Maps, Duel, Clan Arena, BFG10K, Powerups
 // ============================================================================
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(
@@ -307,8 +409,8 @@ bool FModArena154CaptureShowcaseTest::RunTest(const FString&)
     struct FMapShot { const TCHAR* Layout; bool bSalt; FVector CamPos; FVector LookAt; const TCHAR* File; };
     static const FMapShot Shots[] = {
         {TEXT("LongestYard"),  false, FVector(-2050, -1850, 920),  FVector(150, 0, 220),    TEXT("map_154_longestyard")},
-        {TEXT("FacingWorlds"), false, FVector(0, -4400, 1620),     FVector(0, 0, 480),      TEXT("map_154_facingworlds")},
-        {TEXT("DustII"),       true,  FVector(-620, -1580, 560),   FVector(1050, -340, 110),TEXT("map_154_dustii")},
+        {TEXT("FacingWorlds"), false, FVector(0, -8750, 5230),     FVector(0, 0, 1100),      TEXT("map_154_facingworlds")},
+        {TEXT("DustII"),       true,  FVector(3400, 5220, 760),    FVector(4185, 2850, 485),TEXT("map_154_dustii")},
         {TEXT("Dustbowl"),     false, FVector(-2850, -1750, 960),  FVector(400, 0, 220),    TEXT("map_154_dustbowl")}
     };
 

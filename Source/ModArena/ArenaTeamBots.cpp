@@ -3,6 +3,7 @@
 #include "ArenaGear.h"
 #include "ArenaInstance.h"
 #include "ArenaMode.h"
+#include "FacingWorlds.h"
 #include "Fortress.h"
 #include "Conversion/RelayMode.h"
 #include "Conversion/SaltRun.h"
@@ -281,6 +282,7 @@ struct FMember
     TArray<FVector> Path;
     FVector Destination=FVector::ZeroVector, Last=FVector::ZeroVector;
     bool Planned=false, Guard=false, Down=false;
+    bool LeavingSpire=false;
     FArenaBotAim Aim;
     int32 Sortie=0;
     uint8 Duty=Relay::Courier;
@@ -330,6 +332,11 @@ static void Move(FMember& Bot,AArenaRunner* P,const FNetwork& Graph,const FVecto
 {
     const FVector Foot=P->GetActorLocation()-FVector(0,0,88);
     Bot.PlanDelay-=Dt;
+    // A knockoff can put the runner directly below the target on another deck.
+    // Even with an unchanged flag goal, reacquire the route from the new floor.
+    if(Bot.Planned && Bot.PlanDelay<=0 && !Bot.Path.IsEmpty() &&
+       FVector::Dist2D(Bot.Path.Last(),Foot)<94 && FMath::Abs(Bot.Path.Last().Z-Foot.Z)>145 &&
+       P->GetCharacterMovement()->IsMovingOnGround()) Bot.Planned=false;
     if(!Bot.Planned || (Bot.PlanDelay<=0 && FVector::DistSquared(Goal,Bot.Destination)>260.*260.)){
         if(Graph.Nodes.IsEmpty())
             FArenaNavSystem::FindNavPath(P->GetWorld(),Foot,Goal,Bot.Path);
@@ -463,7 +470,7 @@ struct FArenaTeamBotSession
     bool ObserveRoutes=false;
     bool ObserveOpening=false;
 #endif
-    int32 IceRound=1, SaltPhase=0, Purchases=0, Retained=0, ArmorBuys=0, LiveRounds=0, Contacts=0;
+    int32 IceRound=1, SaltPhase=0, PistolStarts=0, Purchases=0, Retained=0, ArmorBuys=0, LiveRounds=0, Contacts=0;
     bool ReachedSite=false;
     FTimerHandle Proof;
 };
@@ -528,7 +535,7 @@ static void WatchSoloResult(AArenaMode& Mode)
             Mode.Players.Num()==4 && S.Members.Num()==3 && S.Contacts>0;
         if(Salt){
             Passed=Passed && S.ReachedSite && S.LiveRounds==Salt->Round && S.LiveRounds>=2 &&
-                S.Purchases+S.Retained==S.LiveRounds*3 && S.Purchases>=3 && S.ArmorBuys>0 &&
+                S.PistolStarts==3 && S.Purchases+S.Retained==(S.LiveRounds-1)*3 && S.Purchases>=3 && S.ArmorBuys>0 &&
                 Salt->Attacking==(Salt->Round-1)%2;
         }else{
             for(AArenaRunner* Player:Mode.Players){
@@ -536,7 +543,7 @@ static void WatchSoloResult(AArenaMode& Mode)
                 if(!Card || Card->Frags || (Card->Team!=State->Winner && !Player->Frozen)) Passed=false;
             }
         }
-        if(Salt) UE_LOG(LogTemp,Display,TEXT("TEAMAI economy purchases=%d retained=%d armor=%d"),S.Purchases,S.Retained,S.ArmorBuys);
+        if(Salt) UE_LOG(LogTemp,Display,TEXT("TEAMAI economy purchases=%d retained=%d armor=%d pistols=%d"),S.Purchases,S.Retained,S.ArmorBuys,S.PistolStarts);
         UE_LOG(LogTemp,Display,TEXT("TEAMAI result map=%s mode=%s score=%d-%d winner=%d rounds=%d buys=%d site=%d contacts=%d seconds=%.2f"),
             *State->Layout,*State->Playlist,State->TeamScores.X,State->TeamScores.Y,State->Winner,
             S.LiveRounds,S.Purchases,S.ReachedSite,S.Contacts,Seconds);
@@ -595,6 +602,10 @@ static bool ReadyForSalt(FArenaTeamBotSession& S,ASaltRunState& State,int32 Seed
                 if(!(Player->GrenadeMask&2) && Player->Credits>=SaltShop::SmokeCost) Player->BuyGrenade(1);
             }
             if(!Live) continue;
+            // The $800 opening round cannot fund any primary. Verify the
+            // actual loadout at unfreeze, separately from later purchases.
+            if(State.Round==1 && Player->PrimaryKit==INDEX_NONE && Player->SidearmKit==0 && Player->Kit==0)
+                ++S.PistolStarts;
             Member=ArenaTeams::FMember();
             Member.Pawn=Player;
             Member.Aim.Start(Seed,Player->Slot,State.Round);
@@ -641,14 +652,34 @@ void AArenaMode::UpdateTeamBots(float Dt)
         S.Routes=Fortress && Capture && S.Test && !S.Defense && FParse::Param(FCommandLine::Get(),TEXT("FortressRoutes"));
         if(S.Routes){
             if(Players.IsEmpty()) {FPlatformMisc::RequestExit(false);return;}
+            if(Match->Layout==TEXT("2Fort")){
+                ArenaTeams::FNetwork Full;
+                Full.Build(*Fortress);
+                for(int X=-1200;X<=1200;X+=100) for(int Y:{-350,0,350}){
+                    const FVector Bed(X,Y,0);
+                    TArray<FVector> Steps;
+                    Full.Plan(Bed,FVector(0,0,360),Steps);
+                    const FVector Deck(X,FMath::Clamp(Y,-210,210),360);
+                    if(Steps.IsEmpty() || Steps.Last().Z!=0 || Steps[0].Z!=360 ||
+                       Full.Nodes[Full.Nearest(Deck)].Point.Z!=360){
+                        UE_LOG(LogTemp,Error,TEXT("TEAMAI stranded beneath bridge at %s"),*Bed.ToString());
+                        FPlatformMisc::RequestExit(false);
+                        return;
+                    }
+                }
+            }
             Match->Rules.Goal=5;
             // Leave the local observer out of spawn and objective collisions.
             Players[0]->SetActorEnableCollision(false);
             Players[0]->GetCharacterMovement()->DisableMovement();
             Players[0]->SetActorLocation(FVector(0,0,1600));
         }else if(Salt){
-            Saltworks::VisitRoutes([&](const TArray<FVector>& Lane){S.Graph.Connect(Lane);});
+            if(Match->Layout==TEXT("DustII")){
+                for(const auto& Lane:SaltMap::CisternRoutes()) S.Graph.Connect(Lane);
+            }else Saltworks::VisitRoutes([&](const TArray<FVector>& Lane){S.Graph.Connect(Lane);});
         }else if(Fortress) S.Graph.Build(*Fortress);
+        else if(Match->Layout=="FacingWorlds")
+            FacingWorlds::Paths([&](const TArray<FVector>& Points){ S.Graph.Connect(Points); });
 
         // Capture practice isolates one courier. Defense adds one counterplayer
         // who engages only once the courier picks up the flag.
@@ -792,7 +823,7 @@ void AArenaMode::UpdateTeamBots(float Dt)
             UE_LOG(LogTemp,Display,TEXT("TEAMAI crossing team=%d start=%d route=%d seconds=%.2f"),
                 Team,S.Crossing/2,(S.Crossing/2)%Fortress->Routes.Num(),S.Time-S.Depart);
             if(++S.Crossing==8){
-                if(Salt) UE_LOG(LogTemp,Display,TEXT("TEAMAI economy purchases=%d retained=%d armor=%d"),S.Purchases,S.Retained,S.ArmorBuys);
+                if(Salt) UE_LOG(LogTemp,Display,TEXT("TEAMAI economy purchases=%d retained=%d armor=%d pistols=%d"),S.Purchases,S.Retained,S.ArmorBuys,S.PistolStarts);
         UE_LOG(LogTemp,Display,TEXT("TEAMAI result map=%s mode=CTF crossings=8 falls=%d score=%d-%d"),
                     *Match->Layout,S.Fall,Match->TeamScores.X,Match->TeamScores.Y);
                 if(S.Fall==2 && Match->TeamScores==FIntPoint(4,4)) UE_LOG(LogTemp,Display,TEXT("TEAMAI test complete"));
@@ -917,7 +948,7 @@ void AArenaMode::UpdateTeamBots(float Dt)
                 int32 Site=(P->Slot/2+Salt->Round-1)%2;
                 if(Defend && Salt->Site>=0) Site=Salt->Site;
                 Goal=SaltMap::Site(Match->Layout,Site);
-                if(FVector::Dist2D(At,Goal)<SaltMap::SiteRadius(Match->Layout) && FMath::Abs(At.Z-88)<180) S.ReachedSite=true;
+                if(FVector::Dist2D(At,Goal)<SaltMap::SiteRadius(Match->Layout) && FMath::Abs(At.Z-88-Goal.Z)<180) S.ReachedSite=true;
             }
         }else if(Ice){
             Goal=IceGoal(*this,P,Target,Hold);
@@ -955,7 +986,8 @@ void AArenaMode::UpdateTeamBots(float Dt)
             // Use the same cross-map lanes as the capture mode. With a visible
             // opponent, break formation and alternate direction to evade.
             const double Base=Match->Layout=="PumpHouse"?1800.:Match->Layout=="Spillway"?1750.:960.;
-            Goal=Fortress?Fortress->Flags[Enemy]:FVector(Enemy?Base:-Base,0,0);
+            Goal=Fortress?Fortress->Flags[Enemy]:Match->Layout=="FacingWorlds"?
+                FacingWorlds::Flag(Enemy?1.:-1.):FVector(Enemy?Base:-Base,0,0);
             if(Member.OpeningLane!=INDEX_NONE){
                 const FVector Corner=ArenaGear::Point(Match->Layout,Member.OpeningLane)-FVector(0,0,76);
                 if(Target || FVector::Dist2D(At,Corner)<=106. || S.Time>=3.f) Member.OpeningLane=INDEX_NONE;
@@ -971,6 +1003,25 @@ void AArenaMode::UpdateTeamBots(float Dt)
                 if(FVector::Dist2D(At,Target->GetActorLocation())<900){
                     Goal=At-FVector(0,0,88)+FVector(-Forward.Y,Forward.X,0)*FMath::Sin(S.Time*2.3+P->Slot)*165.;
                 }else if(FreeForAll) Goal=Target->GetActorLocation()-FVector(0,0,88);
+            }
+        }
+        if(Match->Layout=="FacingWorlds" && !Hold && (Member.LeavingSpire ||
+            (FMath::Abs(At.X)>3300 && At.Z>1180 && P->GetCharacterMovement()->IsMovingOnGround()))){
+            // A portal can interrupt any plan. Clear the parapet near the
+            // middle, then steer diagonally so the landing misses the fissure.
+            if(At.Z<1170 && P->GetCharacterMovement()->IsMovingOnGround()){
+                Member.LeavingSpire=false;
+                Member.Planned=false;
+                P->StopJumping();
+            }else{
+                Member.LeavingSpire=true;
+                const double X=FMath::Abs(At.X);
+                const double K=(P->Slot%2)?1.:-1.;
+                const bool OnLedge=X>3420 && At.Z>1180;
+                const FVector Landing(FMath::Sign(At.X)*(OnLedge?3060.:2490.),K*(OnLedge?215.:850.),0);
+                P->AddMovementInput((Landing-At).GetSafeNormal2D(),1,true);
+                if(OnLedge && X<3810 && P->GetCharacterMovement()->IsMovingOnGround()) P->Jump();
+                Hold=true;
             }
         }
         if(!Hold){
@@ -1060,7 +1111,7 @@ void AArenaMode::UpdateTeamBots(float Dt)
         Passed=Match->TeamScores.X+Match->TeamScores.Y>0 && S.Revivals>0;
     }
     if(Passed || S.Time>70.f){
-        if(Salt) UE_LOG(LogTemp,Display,TEXT("TEAMAI economy purchases=%d retained=%d armor=%d"),S.Purchases,S.Retained,S.ArmorBuys);
+        if(Salt) UE_LOG(LogTemp,Display,TEXT("TEAMAI economy purchases=%d retained=%d armor=%d pistols=%d"),S.Purchases,S.Retained,S.ArmorBuys,S.PistolStarts);
         UE_LOG(LogTemp,Display,TEXT("TEAMAI result map=%s mode=%s defense=%d take=%d drop=%d return=%d score=%d-%d respawns=%d travel=%.0f seconds=%.2f"),
             *Match->Layout,*Match->Playlist,S.Defense,S.Took,S.Dropped,S.Returned,
             Match->TeamScores.X,Match->TeamScores.Y,S.Revivals,S.Distance,S.Time);

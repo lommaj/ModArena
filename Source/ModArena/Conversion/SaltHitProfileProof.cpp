@@ -99,6 +99,12 @@ bool FSaltHitProfileTest::RunTest(const FString&)
     TestEqual(TEXT("Wave through 100 cm"),Fire(Wave,74,0,400),59);
     TestEqual(TEXT("Reach through 100 cm"),Fire(SaltShop::Reach,74,0,400),56);
     TestEqual(TEXT("SaltPrism through 100 cm"),Fire(SaltPrism,74,0,400),72);
+    Screen->ComponentTags.Add(SaltBallistics::MatWood);
+    Screen->ComponentTags.Add(SaltBallistics::CrateShell);
+    TestEqual(TEXT("Starter through a hollow crate"),Fire(Spark,74,0,400),48);
+    Board->Rules.Switches=0;
+    TestEqual(TEXT("Host can disable timber penetration"),Fire(Spark,74,0,400),0);
+    Board->Rules.Switches=FArenaRules::Penetration;
     // Same target as the successful rear strike, with a thin penetrable panel
     // between the two players and penetration still enabled.
     auto* Barrier=Board->Panel(Start+FVector(80,0,0),FVector(8,200,200),FLinearColor::Gray,0,true);

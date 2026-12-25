@@ -57,12 +57,35 @@ def mesh(name,bev=0,fbx=True,sky=False):
         if bev:
             edges=[e for e in bm.edges if e.is_manifold and e.calc_face_angle()>.68 and e.calc_length()>bev*2]
             bmesh.ops.bevel(bm,geom=edges,offset=bev,segments=3 if name.endswith('Launch') else 2,clamp_overlap=False,profile=.5,affect='EDGES')
+        if name in ('SM_SC_Riad','SM_SC_FacingWorlds','SM_SC_2Fort') or name.startswith('SM_SC_Loose') or name in ('Step-through scooter','Citrus handcart','Tea tray and poufs'):
+            # Smooth rolled and turned surfaces, keeping hard breaks at rims.
+            bm.normal_update()
+            for f in bm.faces:f.smooth=True
+            for edge in bm.edges:
+                edge.smooth=edge.is_manifold and edge.calc_face_angle()<.88
         if name=='SM_SC_DustII':
             # Tiny bevel slivers at the tips of the dome finials upset tangent generation.
             bmesh.ops.remove_doubles(bm,verts=list(bm.verts),dist=.125)
             bmesh.ops.triangulate(bm,faces=list(bm.faces))
             bmesh.ops.dissolve_degenerate(bm,edges=list(bm.edges),dist=.035)
             bmesh.ops.recalc_face_normals(bm,faces=list(bm.faces))
+        bm.to_mesh(m)
+        bm.free()
+        m.update()
+    if name in ('SM_SC_Riad','SM_SC_DustII','SM_SC_FacingWorlds','SM_SC_2Fort'):
+        import runpy
+        seams=runpy.run_path(str(Path(__file__).with_name('WallSeams.py')))
+        seams['resolve'](m,bpy.data.meshes['SM_SC_Riad'] if name=='SM_SC_DustII' else None,
+                         cloth_uv=wool_coords)
+    if name in ('SM_SC_2Fort','SM_SC_FacingWorlds'):
+        # Triangulate curved sign caps before assigning planar UVs and discard
+        # submillimetre slivers that collapse in the Unreal tangent calculation.
+        bm=bmesh.new()
+        bm.from_mesh(m)
+        bmesh.ops.triangulate(bm,faces=[f for f in bm.faces if len(f.verts)>3])
+        tiny=[f for f in bm.faces if 2*f.calc_area()<.036*max(e.calc_length() for e in f.edges)]
+        print(name,'thin fragments',len(tiny),flush=True)
+        bmesh.ops.delete(bm,geom=tiny,context='FACES')
         bm.to_mesh(m)
         bm.free()
         m.update()
@@ -78,13 +101,30 @@ def mesh(name,bev=0,fbx=True,sky=False):
                     if abs(v.x)+abs(v.y)<.01:u=.5+atan2(-f.center.y,f.center.x)/tau
                     if f.center.x<0 and abs(v.y)<.01:u=1 if f.center.y<0 else 0
                     values.extend([u,.5+asin(max(-1,min(1,v.normalized().z)))/pi])
+                elif name in ('SM_SC_2Fort','SM_SC_FacingWorlds'):
+                    repeat=night_scale.get(keys[f.material_index],170)
+                    a,b=((1,2),(0,2),(0,1))[axis]
+                    values.extend([v[a]/repeat,v[b]/repeat])
+                elif keys[f.material_index]=='Wool':
+                    values.extend(wool_coords[tuple(v)])
+                elif keys[f.material_index] in ('Faience','Peel'):
+                    values.extend(ceramic_uv(name,v,f.center,axis))
+                elif name in ('SM_SC_DustII','SM_SC_Riad') or name.startswith('SM_SC_Loose'):
+                    key=keys[f.material_index]
+                    size=weaves.get(key,scan_info.get(key,('',170))[1])
+                    a,b=((1,2),(0,2),(0,1))[axis]
+                    values.extend([v[a]/size,v[b]/size])
                 else:values.extend([v[(axis+1)%3]/170,v[(axis+2)%3]/170])
         uv.data.foreach_set('uv',values)
         bpy.ops.object.select_all(action='DESELECT')
         o.select_set(True)
         bpy.context.view_layer.objects.active=o
-        bpy.ops.export_scene.fbx(filepath=str(out/'FBX'/(name+'.fbx')),use_selection=True,apply_unit_scale=True,
-              mesh_smooth_type='FACE',axis_forward='-Y',axis_up='Z',add_leaf_bones=False,bake_anim=False,use_triangles=True)
+        def write():
+            bpy.ops.export_scene.fbx(filepath=str(out/'FBX'/(name+'.fbx')),use_selection=True,apply_unit_scale=True,
+                mesh_smooth_type='FACE',axis_forward='-Y',axis_up='Z',add_leaf_bones=False,bake_anim=False,
+                use_triangles=True,use_tspace=name in ('SM_SC_DustII','SM_SC_Riad','SM_SC_2Fort','SM_SC_FacingWorlds'))
+        if name in ('SM_SC_Riad','SM_SC_2Fort','SM_SC_FacingWorlds'):seams['export_street'](write)
+        else:write()
         manifest['meshes'][name]=[keys,len(m.loop_triangles)]
     clear()
     return o
@@ -227,21 +267,6 @@ def orbital():
             t=i*2.4
             x,y,z=polar(t,rng.uniform(3100,9900),-4300)
             spire(x,y,z,rng.uniform(295,880),rng.uniform(2450,5030),rng.choice(['Rose','Orchid','BlueArc']))
-    if name=='FacingWorlds':
-        for s,c in [(-1,'Rose'),(1,'BlueArc')]:
-            for t in [-1,1]:
-                for j in range(4):
-                    x,y=s*(2170+168*j),t*469
-                    tube((x,y,-30),(x,y,935+j*110),64,'Bone',8,34)
-                    tube((x,y,930+j*110),(x,y,1120+j*110),34,'Brass',8,3)
-                    box((x-s*49,y,462),(8,22,846),c)
-                for z in [320,655,910]:
-                    box((s*2430,t*470,z),(608,68,26),'Brass')
-            for r,m in [(381,'Brass'),(354,c),(310,'Bone')]:
-                arc((s*2710,0,1000),r,16,27,m,axis='X',n=96)
-            for i in range(16):
-                a=tau*i/16
-                tube((s*2200+530*cos(a),438*sin(a),-30),(s*2250+410*cos(a),300*sin(a),-rng.uniform(350,870)),198,'Stone' if i%3 else 'Slate',6,21)
     if name in ('SpaceCTF','LongestYard'):
         for s in [-1,1]:
             for radius,m in [(1040,'Basalt'),(964,'Titanium'),(938,('Rose' if s<0 else 'BlueArc') if name=='SpaceCTF' else 'Sunset')]:
@@ -327,8 +352,11 @@ def dome(x,y,z,r,mat):
         tube((x,y,z+r*sin(a)),(x,y,z+r*sin(b)),r*cos(a),mat,40,max(1,r*cos(b)))
     tube((x,y,z+r),(x,y,z+r+117),11,'Brass',10,2)
     arc((x,y,z),r,13,24,'Brass')
+scan_info=json.loads(Path(__file__).with_name('Riad.json').read_text())
+exec(Path(__file__).with_name('Riad.py').read_text(encoding='utf-8'),globals())
+
 def district():
-    w,d,h={'DustII':(2680,1980,560),'Inferno':(2580,1880,540),'Nuke':(2480,1780,720),'Office':(2380,1680,520)}[name]
+    w,d,h={'DustII':(4700,3500,700),'Inferno':(2580,1880,540),'Nuke':(2480,1780,720),'Office':(2380,1680,520)}[name]
     old=name in ['Inferno','DustII']
     dust=name=='DustII'
     plant=name=='Nuke'
@@ -402,11 +430,14 @@ def district():
     # Architectural joints on the existing large concrete or plaster walls.
     for k,solid,x,y,z,l,b,t,*_ in rows:
         if not solid or t<270 or max(l,b)>3400 or min(l,b)>300:continue
+        if dust and (k in ("Crate","Gate") or z-t/2>200):continue
         for dz,height in [(-t/2+18,36),(t/2-12,24)]:
             box((x,y,z+dz),(l+8,b+8,height),'Stone' if old else 'Slate')
         for sign in [-1,1]:
             box((x+sign*(l*.5-20) if l>b else x,y+sign*(b*.5-20) if b>l else y,z),
                 (27 if l>b else l+9,27 if b>l else b+9,t),'Lime' if old else 'Titanium')
+
+
 def frontier():
     w,d=rows[1][5]/2,rows[1][6]/2
     for i in range(42):
@@ -470,7 +501,17 @@ bpy.context.window.scene=s
 camera(s,(-140,-89,134),(0,0,0))
 exchange=Path(os.getenv('MA_EXCHANGE',str(out/'After')))
 paths=sorted(p for p in exchange.glob('*.csv') if p.stem!='Orbital')
-assert len(paths)==14
+only=os.getenv('MA_LAYOUT')
+if only:
+    requested=set(only.split(','))
+    paths=[p for p in paths if p.stem in requested]
+    assert {p.stem for p in paths}==requested,only
+else:assert len(paths)==14
+if any(p.stem=='DustII' for p in paths):prepare_stone()
+neon={'FacingWorlds','2Fort'}
+if any(p.stem in neon for p in paths):
+    exec(Path(__file__).with_name('Nightshift.py').read_text(encoding='utf-8'),globals())
+    night_materials()
 (out/'palette.json').write_text(json.dumps(palette))
 for index,path in enumerate(paths):
     name=path.stem
@@ -480,17 +521,22 @@ for index,path in enumerate(paths):
     s=scene('%02d • '%(index+1)+name)
     space=name in ('FacingWorlds','SpaceCTF','LongestYard','Morpheus')
     indoor=name in ('CampingGrounds','Deck16')
-    if space:orbital()
+    if name in neon:night_build(name,rows)
+    elif space:orbital()
     elif indoor:chamber()
-    elif name in ('DustII','Inferno','Nuke','Office'):district()
+    elif name=='DustII':
+        street()
+        mesh('SM_SC_Riad',0)
+        skyline()
+    elif name in ('Inferno','Nuke','Office'):district()
     else:frontier()
-    mesh('SM_SC_'+name,.82 if indoor else .66)
+    mesh('SM_SC_'+name,0 if name in neon else .82 if indoor else .0 if name=='DustII' else .66)
     if space:
         s.world.use_nodes=True
         nt=s.world.node_tree
         bg=nt.nodes.get('Background')
         tex=nt.nodes.new('ShaderNodeTexEnvironment')
-        tex.image=bpy.data.images.load(str(out/'T_Skyline_DeepField.tga'),check_existing=True)
+        tex.image=bpy.data.images.load(str(out/('T_SC_OrbitalSky.tga' if name=='FacingWorlds' else 'T_Skyline_DeepField.tga')),check_existing=True)
         nt.links.new(tex.outputs[0],bg.inputs[0])
         coord=nt.nodes.new('ShaderNodeTexCoord')
         transform=nt.nodes.new('ShaderNodeMapping')
@@ -502,9 +548,11 @@ for index,path in enumerate(paths):
             fixture=link('Practical',bpy.data.lights.new('Practical','POINT'))
             fixture.location=mirror((x,y,z))
             fixture.data.color=(red,green,blue)
-            fixture.data.energy=330.*min(e,620)
+            fixture.data.energy=(10000. if name=='DustII' else 330.)*min(e,620)
             fixture.data.shadow_soft_size=32
             continue
+        if name in neon and k!='SM_Pickup_Medkit':continue
+        if name=='DustII' and (solid or k.startswith('SM_SC_Loose')):continue
         if k=='Spawn' or (space and not solid and max(abs(x),abs(y))>5000) or max(abs(x),abs(y),abs(z))>18000 or k=='Sphere':continue
         q=Q((r,i,j,t))
         if k=='Lift':
@@ -519,13 +567,76 @@ for index,path in enumerate(paths):
         if m not in bpy.data.materials:color(m,col,.14,.57,e)
         if k=='Cylinder':tube((x,y,z-h*.5),(x,y,z+h*.5),l*.5,m)
         else:box((x,y,z),(l,b,h),m,q=q)
-    mesh('Live map • mesh proxies',fbx=False)
+    proxies=mesh('Live map • mesh proxies',fbx=False)
+    if name in neon and proxies:proxies.hide_render=True
     x,y,z=rows[0][2:5]
     tube((x,y,z-92),(x,y,z+47),27,'Bone',12)
     tube((x,y,z+50),(x,y,z+88),16,'Bone',12)
     scale=mesh('180 cm • spawn',fbx=False)
     scale.hide_render=True
-    camera(s,(x,y,z+72),(0,0,220))
+    if name=='DustII':
+        market_assets()
+        # Blender-only volume preview. Unreal creates a non-colliding MD_Volume
+        # with a feathered density field in this same part of the hall.
+        dust=bpy.data.materials.new('Long Doors • dust')
+        dust.use_nodes=True
+        tree=dust.node_tree
+        tree.nodes.clear()
+        scatter=tree.nodes.new('ShaderNodeVolumeScatter')
+        scatter.inputs['Color'].default_value=(.96,.85,.68,1)
+        scatter.inputs['Density'].default_value=.00012
+        scatter.inputs['Anisotropy'].default_value=.19
+        output=tree.nodes.new('ShaderNodeOutputMaterial')
+        output.location=(300,0)
+        tree.links.new(scatter.outputs[0],output.inputs['Volume'])
+        box(site(773,524,488),(911,1637,540),dust.name)
+        mesh('Vault atmosphere',fbx=False).display_type='WIRE'
+        camera(s,site(729,539,375),site(815,519,473))
+        # Match the Dust II key direction in Unreal, reflecting the east axis.
+        sun=next(o for o in s.objects if o.type=='LIGHT' and o.data.type=='SUN')
+        sun.rotation_euler=V((.466,.134,-.875)).to_track_quat('-Z','Y').to_euler()
+        sun.data.angle=radians(1.4)
+        sun.data.color=(1,.91,.79)
+        sun.data.energy=5.5
+        s.camera.data.lens=20.35
+        # Separate the camera sky from the diffuse environment. Cycles would
+        # otherwise show its uniform grey fill behind the sunlit rooftops.
+        s.world.use_nodes=True
+        nt=s.world.node_tree
+        nt.nodes.clear()
+        def sky_node(k,x,y):
+            n=nt.nodes.new('ShaderNode'+k)
+            n.location=(x,y)
+            return n
+        back=sky_node('Background',-120,0)
+        back.inputs['Color'].default_value=(.60,.723,.87,1)
+        back.inputs['Strength'].default_value=.52
+        sky=sky_node('Background',-120,320)
+        sky.inputs['Strength'].default_value=1.05
+        coords=sky_node('TexCoord',-1160,336)
+        split=sky_node('SeparateXYZ',-955,340)
+        nt.links.new(coords.outputs['Generated'],split.inputs[0])
+        ramp=sky_node('ValToRGB',-612,388)
+        ramp.color_ramp.elements[0].color=(.93,.871,.724,1)
+        ramp.color_ramp.elements[1].position=.68
+        ramp.color_ramp.elements[1].color=(.245,.55,.87,1)
+        ramp.color_ramp.elements.new(.25).color=(.59,.767,.90,1)
+        nt.links.new(split.outputs[2],ramp.inputs[0])
+        nt.links.new(ramp.outputs[0],sky.inputs[0])
+        mix=sky_node('MixShader',190,175)
+        nt.links.new(sky_node('LightPath',-271,740).outputs['Is Camera Ray'],mix.inputs[0])
+        nt.links.new(back.outputs[0],mix.inputs[1])
+        nt.links.new(sky.outputs[0],mix.inputs[2])
+        nt.links.new(mix.outputs[0],sky_node('OutputWorld',490,170).inputs[0])
+        s.view_settings.exposure=1.04
+        s.render.engine='CYCLES'
+        s.cycles.samples=64
+        if only:
+            prop_studio()
+            bpy.context.window.scene=s
+    elif name in neon:
+        night_scene(s,name)
+    else:camera(s,(x,y,z+72),(0,0,220))
     for screen in bpy.data.screens:
         for area in screen.areas:
             if area.type=='VIEW_3D':
@@ -533,6 +644,6 @@ for index,path in enumerate(paths):
                 area.spaces.active.region_3d.view_distance=5500
                 area.spaces.active.shading.color_type='MATERIAL'
 (out/'scene.json').write_text(json.dumps(manifest['meshes'],indent=2))
-bpy.context.window.scene=bpy.data.scenes['00 • Launch assembly']
+bpy.context.window.scene=s if only else bpy.data.scenes['00 • Launch assembly']
 bpy.ops.file.pack_all()
 bpy.ops.wm.save_as_mainfile(filepath=str(out/'ModArena-155.blend'),compress=True)

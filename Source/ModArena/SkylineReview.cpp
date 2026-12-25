@@ -1,11 +1,16 @@
 #if WITH_DEV_AUTOMATION_TESTS
 #include "ArenaMode.h"
+#include "FacingWorlds.h"
+#include "StreetMarket.h"
 #include "Conversion/SaltRun.h"
+#include "Conversion/SaltBallistics.h"
 #include "Components/InstancedStaticMeshComponent.h"
 #include "Components/PointLightComponent.h"
+#include "Components/TextRenderComponent.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Materials/Material.h"
 #include "Engine/StaticMesh.h"
+#include "StaticMeshResources.h"
 #include "Engine/World.h"
 #include "Misc/AutomationTest.h"
 #include "Misc/FileHelper.h"
@@ -35,12 +40,23 @@ static FString Export(const AArenaState& S)
             *Name,Solid,P.X,P.Y,P.Z,D.X,D.Y,D.Z,Q.X,Q.Y,Q.Z,Q.W,Color.R,Color.G,Color.B,Glow);
     };
     Row(TEXT("Spawn"),0,FTransform(S.Spawn),FLinearColor::White,0);
+    if(S.Layout==TEXT("FacingWorlds")){
+        int32 RingId=0;
+        FacingWorlds::Ribbons([&](const TArray<FVector>& Ring){
+            for(const auto& V:Ring) Row(FString::Printf(TEXT("Shelf%d"),RingId),1,FTransform(V),FLinearColor::White,0);
+            ++RingId;
+        });
+    }
     for(const auto& P:S.PadLaunches)
         Row(TEXT("Lift"),0,FTransform(FRotator(0,(P.Target-P.Position).Rotation().Yaw,0),P.Position,FVector(P.Radius/100.)),FLinearColor::White,0);
     TInlineComponentArray<UStaticMeshComponent*> Parts(&S);
     for(auto* C:Parts){
-        if(!C->GetStaticMesh() || !C->IsVisible() || C->ComponentHasTag(TEXT("SkylineArt"))) continue;
-        const FString Name=C->GetStaticMesh()->GetName();
+        if(!C->GetStaticMesh() || C->ComponentHasTag(TEXT("SkylineArt"))) continue;
+        if(!C->IsVisible() && C->GetCollisionEnabled()==ECollisionEnabled::NoCollision) continue;
+        FString Name=C->GetStaticMesh()->GetName();
+        if(Name.StartsWith(TEXT("SM_SC_Loose"))) continue;
+        for(const auto& Tag:C->ComponentTags)
+            if(Tag.ToString().StartsWith(TEXT("Fort"))) Name=Tag.ToString();
         auto* Mat=Cast<UMaterialInstanceDynamic>(C->GetMaterial(0));
         const FLinearColor Color=Mat?Mat->K2_GetVectorParameterValue(TEXT("Tint")):FLinearColor::White;
         const float Glow=Mat?Mat->K2_GetScalarParameterValue(TEXT("Glow")):0;
@@ -71,6 +87,54 @@ bool FSkylineExchange::RunTest(const FString&)
         World->InitializeActorsForPlay(FURL());
         World->BeginPlay();
         const auto* S=SkylineReview::Spawn(World,I);
+        TestFalse(TEXT("Survey routes clear"),S->ActorHasTag(TEXT("CanalPathFailed")));
+        if(S->Layout==TEXT("FacingWorlds")){
+            const auto Body=FCollisionShape::MakeCapsule(34,88);
+            auto Clear=[&](FVector A,FVector B){
+                FHitResult Hit;
+                const FVector Lift(0,0,96);
+                TestFalse(FString::Printf(TEXT("Facing Worlds clearance %s to %s"),*A.ToString(),*B.ToString()),
+                    World->SweepSingleByChannel(Hit,A+Lift,B+Lift,FQuat::Identity,ECC_Pawn,Body));
+            };
+            FacingWorlds::Paths([&](const TArray<FVector>& Lane){
+                for(int32 J=1;J<Lane.Num();++J){
+                    const auto A=Lane[J-1], B=Lane[J];
+                    Clear(A,B);
+                    const int32 Steps=FMath::CeilToInt((A-B).Size()/80.);
+                    for(int32 K=0;K<=Steps;++K){
+                        const auto At=FMath::Lerp(A,B,double(K)/Steps);
+                        TestTrue(TEXT("Supported route"),World->LineTraceTestByChannel(
+                            At+FVector(0,0,4),At-FVector(0,0,4),ECC_Pawn));
+                    }
+                }
+            });
+            TestEqual(TEXT("Two portals per base"),S->Teleporters.Num(),4);
+            for(const auto& Portal:S->Teleporters){
+                const auto Forward=FRotator(0,Portal.ExitYaw,0).Vector();
+                Clear(Portal.Entry+Forward*220,Portal.Entry);
+                Clear(Portal.Exit,Portal.Exit+Forward*665);
+                TestTrue(TEXT("Portal lands on stone"),World->LineTraceTestByChannel(
+                    Portal.Exit+FVector(0,0,6),Portal.Exit-FVector(0,0,6),ECC_Pawn));
+            }
+            FVector Unsupported(1530,0,460),Apron(3070,650,3170),Ramp(1530,760,570);
+            FCollisionQueryParams DropQuery;
+            TestFalse(TEXT("Drop over a fissure returns home"),FacingWorlds::FindDrop(*World,DropQuery,Unsupported));
+            TestTrue(TEXT("Long fall lands on the apron"),FacingWorlds::FindDrop(*World,DropQuery,Apron) && FMath::Abs(Apron.Z)<1.);
+            TestTrue(TEXT("Ramp catches flag"),FacingWorlds::FindDrop(*World,DropQuery,Ramp) && FMath::Abs(Ramp.Z-340)<1.);
+            for(auto Channel:{ECC_Pawn,ECC_Visibility}){
+                for(double Z:{FacingWorlds::Mid,FacingWorlds::Roof})
+                    TestFalse(TEXT("Sniper window sightline"),World->LineTraceTestByChannel(
+                        {-3810,0,Z+156},{3810,0,Z+156},Channel));
+                for(double D:{-1.,1.}){
+                    for(double Y:{-400.,400.}) TestTrue(TEXT("Window cheeks block fire"),World->LineTraceTestByChannel(
+                        {D*3810,Y,1396},{D*3100,Y,1396},Channel));
+                    TestFalse(TEXT("Open fissure"),World->LineTraceTestByChannel(
+                        {D*1510,0,1200},{D*1510,0,-300},Channel));
+                    TestTrue(TEXT("Crest hides opposite entrance"),World->LineTraceTestByChannel(
+                        {-D*3160,760,160},{D*3400,0,230},Channel));
+                }
+            }
+        }
         int32 Art=0,Launches=0;
         TInlineComponentArray<UStaticMeshComponent*> Components(S);
         for(const auto* Part:Components){
@@ -105,8 +169,84 @@ bool FSkylineExchange::RunTest(const FString&)
             }
             TestTrue(S->Layout+TEXT(" landing support ")+Pad.Target.ToString(),World->LineTraceTestByChannel(Pad.Target+FVector(0,0,5),Pad.Target-FVector(0,0,5),ECC_Pawn));
         }
+        if(S->Layout==TEXT("2Fort") || S->Layout==TEXT("FacingWorlds")){
+            int32 Shells=0;
+            for(const auto* Part:Components){
+                if(!Part->GetStaticMesh()) continue;
+                if(Part->ComponentHasTag(TEXT("Nightshift"))){
+                    ++Shells;
+                    TestTrue(TEXT("Replacement is visible"),!Part->bHiddenInGame);
+                }
+                const FString Name=Part->GetStaticMesh()->GetName();
+                if(Name==TEXT("SM_Panel") || Name.StartsWith(TEXT("SM_Crag"))){
+                    TestTrue(TEXT("Blockout hidden without changing collision"),Part->bHiddenInGame && !Part->CastShadow);
+                }
+            }
+            TInlineComponentArray<UTextRenderComponent*> Labels(S);
+            for(const auto* Label:Labels) TestTrue(TEXT("Legacy labels hidden"),Label->bHiddenInGame);
+            TestEqual(S->Layout+TEXT(" has exactly one replacement"),Shells,1);
+        }
         if(!bExport) continue;
         const FString Data=SkylineReview::Export(*S);
+#if WITH_EDITOR
+        if(FParse::Param(FCommandLine::Get(),TEXT("WallAudit"))){
+            for(const auto* Part:Components){
+                if(!Part->ComponentHasTag(TEXT("Nightshift")) &&
+                   !(S->Layout==TEXT("DustII") && Part->ComponentHasTag(TEXT("SkylineArt")) &&
+                     !Part->ComponentHasTag(TEXT("VaultDust")))) continue;
+                // Read the actual Unreal render buffers, including the Nanite fallback.
+                const UStaticMesh* Mesh=Part->GetStaticMesh();
+                const auto* RenderData=Mesh->GetRenderData();
+                if(!RenderData || !RenderData->LODResources.Num()) return false;
+                const auto& LOD=RenderData->LODResources[0];
+                const auto& Positions=LOD.VertexBuffers.PositionVertexBuffer;
+                const auto Indices=LOD.IndexBuffer.GetArrayView();
+                if(Part->ComponentHasTag(TEXT("Nightshift"))){
+                    const auto& Basis=LOD.VertexBuffers.StaticMeshVertexBuffer;
+                    int32 Invalid=0;
+                    for(uint32 IVertex=0;IVertex<Basis.GetNumVertices();++IVertex){
+                        const auto X=Basis.VertexTangentX(IVertex);
+                        const auto Y=Basis.VertexTangentY(IVertex);
+                        if(X.X*X.X+X.Y*X.Y+X.Z*X.Z<.25f || Y.SizeSquared()<.25f) ++Invalid;
+                    }
+                    TestEqual(S->Layout+TEXT(" invalid render tangents"),Invalid,0);
+                }
+                if(!TestTrue(TEXT("Wall audit requires CPU indices"),Indices.Num()>0)) return false;
+                TArray<FVector3f> Vertices;
+                Vertices.Reserve(Indices.Num());
+                for(int32 K=0;K<Indices.Num();++K) Vertices.Add(Positions.VertexPosition(Indices[K]));
+                const auto File=Folder/(Mesh->GetName()+TEXT(".xyz"));
+                TestTrue(TEXT("Export imported triangles"),FFileHelper::SaveArrayToFile(
+                    MakeArrayView(reinterpret_cast<const uint8*>(Vertices.GetData()),Vertices.Num()*int32(sizeof(FVector3f))),*File));
+            }
+        }
+#endif
+        if(S->Layout==TEXT("DustII")){
+            TestTrue(TEXT("Long Doors cover in artist exchange"),Data.Contains(TEXT("FortKeyCrate,1,")));
+            int32 Streets=0,Districts=0,Volumes=0;
+            for(const auto* Part:Components){
+                for(const auto& Tag:Part->ComponentTags){
+                    if(Tag.ToString().StartsWith(TEXT("Fort"))){
+                        TestTrue(TEXT("Gameplay shell is hidden and casts no shadow"),Part->bHiddenInGame && !Part->CastShadow);
+                        break;
+                    }
+                }
+                if(!Part->ComponentHasTag(TEXT("SkylineArt"))) continue;
+
+                Streets+=Part->GetStaticMesh()->GetName()==TEXT("SM_SC_Riad");
+                Districts+=Part->GetStaticMesh()->GetName()==TEXT("SM_SC_DustII");
+                if(Part->ComponentHasTag(TEXT("VaultDust"))){
+                    ++Volumes;
+                    const auto* Medium=Part->GetMaterial(0);
+                    TestTrue(TEXT("Dust uses a volume, never an opaque box"),Medium && Medium->GetMaterial()->MaterialDomain==MD_Volume);
+                }
+            }
+            TestEqual(TEXT("Street mesh"),Streets,1);
+            TestEqual(TEXT("District mesh"),Districts,1);
+            TestEqual(TEXT("Vault volume"),Volumes,1);
+            TestEqual(TEXT("No duplicate street decorations"),Art,3);
+            TestFalse(TEXT("No duplicate proxy cubes for market props"),Data.Contains(TEXT("SM_SC_Loose")));
+        }
         TestTrue(S->Layout,Data.Len()>512 && FFileHelper::SaveStringToFile(Data,*(Folder/(S->Layout+TEXT(".csv"))),FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM));
     }
     TestEqual(TEXT("Aimed launch routes"),Count,30);
@@ -116,10 +256,15 @@ bool FSkylineExchange::RunTest(const FString&)
 
 #if WITH_EDITOR && WITH_DEV_AUTOMATION_TESTS
 #include "Components/SceneCaptureComponent2D.h"
+#include "Components/DirectionalLightComponent.h"
 #include "Components/SkyLightComponent.h"
 #include "Engine/TextureRenderTarget2D.h"
+#include "Engine/Texture.h"
+#include "Engine/Texture2D.h"
+#include "ContentStreaming.h"
 #include "RenderingThread.h"
 #include "ShaderCompiler.h"
+#include "MaterialShared.h"
 #include "AssetCompilingManager.h"
 #include "PreviewScene.h"
 
@@ -140,7 +285,7 @@ bool FSkylineCamera::RunTest(const FString&)
         {3,{742,1112,709},{204,1160,619},{-633,-329,236}},
         {4,{-476,-1580,762},{-211,-972,586},{2070,0,432}},
         {5,{-1965,-1700,877},{-1480,-1740,578},{565,25,180}},
-        {6,{-781,-1551,686},{-480,-1590,620},{1090,-101,312}},
+        {6,{3199,5240,788},{3700,5100,752},{4185,2850,485}},
         {7,{-1650,1150,819},{-1250,1380,728},{640,-260,380}},
         {8,{-1750,-1320,1000},{-1260,-1160,949},{993,400,313}},
         {9,{-1630,-1160,702},{-1330,-1220,590},{851,332,295}},
@@ -159,19 +304,207 @@ bool FSkylineCamera::RunTest(const FString&)
         {2,{522,-628,692},{775,-421,619},{}},
         {14,{-1041,284,573},{-811,113,438},{}}
     };
+    auto Fort=[](FVector P){return FVector((512-P.Y)*13.5,(P.X-512)*13.5,P.Z);};
+    auto Street=[&](FVector A,FVector B,FVector At){return FView{6,Fort(A),Fort(B),Fort(At)};};
+    const FView CisternViews[]={
+        Street({512,531,19300},{512,528,17800},{512,510,0}),
+        Street({731.6,548.8,375},{731.6,548.8,375},{762.1,509.2,375}),
+        Street({814,529,375},{781,537,375},{738,526,371}),
+        Street({903,407,375},{895,305,375},{863,169,605}),
+        Street({913,227,662},{893,209,691},{745,219,441}),
+        Street({643,326,655},{640,234,655},{742,189,570}),
+        Street({529,574,505},{529,469,505},{474,388,186}),
+        Street({532,257,110},{623,257,110},{839,258,300}),
+        Street({226,509,380},{147,508,380},{113,479,395}),
+        Street({221,342,380},{198,241,380},{171,134,375})
+    };
+    const FView GardenViews[]={
+        Street({721,169,609},{726,159,578},{710,141,554}),
+        Street({715,156,575},{703,156,576},{710,141,553}),
+        Street({822,115,666},{840,100,641},{861,67,629}),
+        Street({878,87,621},{859,88,613},{861,67,595}),
+        Street({153,297,585},{125,256,465},{56,240,465}),
+        Street({98,252,391},{86,231,367},{48,238,361}),
+        Street({80,327,339},{71,307,305},{54,307,280}),
+        Street({864,405,377},{872,430,372},{906,434,346}),
+        Street({890,420,345},{891,442,324},{906,434,308}),
+        Street({751,157,594},{734,155,586},{740,141,540})
+    };
+    const FView MarketViews[]={
+        Street({852,84,638},{858,83,628},{861,67,613}),
+        Street({854,76,659},{858,75,650},{858,68,623}),
+        Street({865,90,640},{859,89,635},{861,67,654}),
+        Street({694,161,592},{697,159,589},{695,139,566}),
+        Street({687,159,605},{691,158,594},{681,139,567}),
+        Street({733,543,375},{765,535,375},{814,517,420}),
+        Street({770,522,357},{781,520,350},{777,490,329}),
+        Street({877,448,367},{880,415,366},{852,402,445}),
+        Street({747,161,586},{737,159,581},{740,141,584}),
+        Street({895,422,371},{892,436,365},{906,434,370})
+    };
+    // Continuous eye height above each surveyed route, no extra capture lights.
+    const FView MedinaViews[]={
+        Street({886,466,375},{883,442,375},{882,340,455}),
+        Street({879,409,375},{880,378,375},{891,250,482}),
+        Street({882,222,404},{880,193,489},{873,70,687}),
+        Street({837,99,655},{854,95,655},{885,57,792}),
+        Street({165,263,380},{138,264,380},{48,249,432}),
+        Street({691,550,375},{683,549,375},{661,525,490}),
+        Street({731,539,375},{756,537,375},{820,525,455}),
+        Street({799,525,375},{779,527,375},{719,534,469}),
+        Street({902,523,375},{889,523,375},{845,526,552}),
+        Street({878,385,375},{878,420,375},{894,558,482})
+    };
+    const FView KilnViews[]={
+        Street({674,151,577},{683,150,569},{681,138,540}),
+        Street({682,154,569},{684,154,571},{679,138,566}),
+        Street({747,154,577},{752,152,571},{750,137,551}),
+        Street({754,158,589},{760,157,575},{755,138,569}),
+        Street({687,152,565},{691,152,569},{694,139,533}),
+        Street({854,77,669},{857,76,661},{860,68,618}),
+        Street({780,518,332},{789,513,320},{784,491,288}),
+        Street({737,157,583},{745,156,579},{740,141,548}),
+        Street({871,452,381},{867,421,367},{846,413,389}),
+        Street({680,160,579},{682,159,577},{683,138,569})
+    };
+    const FView ReliefViews[]={
+        Street({729,539,375},{747,537,375},{815,519,473}),
+        Street({796,531,375},{777,533,375},{725,513,409}),
+        Street({758,528,375},{763,519,375},{786,498,307}),
+        Street({887,458,375},{883,429,375},{872,352,403}),
+        Street({876,201,465},{878,179,530},{881,155,438}),
+        Street({867,252,375},{856,241,375},{844,213,391}),
+        Street({809,111,655},{827,115,655},{851,72,568}),
+        Street({685,548,375},{678,543,375},{661,529,454}),
+        Street({883,522,375},{872,522,375},{845,521,538}),
+        Street({807,527,375},{793,519,375},{734,529,550})
+    };
+    const FView CaravanViews[]={
+        Street({729,539,375},{747,537,375},{815,519,473}),
+        Street({731,529,375},{745,529,375},{819,526,396}),
+        Street({885,468,375},{883,440,375},{878,351,439}),
+        Street({878,379,375},{881,411,375},{889,557,450}),
+        Street({882,264,375},{885,237,375},{886,112,604}),
+        Street({882,194,486},{883,167,565},{888,130,665}),
+        Street({807,168,655},{782,175,655},{696,191,701}),
+        Street({172,284,380},{159,276,380},{90,191,475}),
+        Street({824,679,375},{801,668,375},{731,586,442}),
+        Street({896,522,375},{883,522,375},{845,526,558})
+    };
+    // The first five views track a fixed surface point while strafing.
+    const FView WallViews[]={
+        Street({469,504,198},{469,560,332},{437,535,451}),
+        Street({479,446,110},{454,455,110},{425,466,190}),
+        Street({164,498,380},{212,504,380},{203,530,478}),
+        Street({465,817,595},{473,867,595},{420,845,650}),
+        Street({807,164,655},{776,175,655},{775,135,747}),
+        Street({731,529,375},{764,529,375},{819,526,396}),
+        Street({888,434,375},{888,365,375},{846,389,520}),
+        Street({878,379,375},{881,416,375},{889,557,450}),
+        Street({127,264,380},{117,218,380},{48,246,572}),
+        Street({882,194,486},{883,157,598},{888,130,665})
+    };
+    const FView ArcadeViews[]={
+        Street({729,539,375},{747,537,375},{815,519,473}),
+        Street({773,520,375},{783,524,375},{792,543,486}),
+        Street({775,527,375},{762,522,375},{770,552,389}),
+        Street({885,468,375},{883,440,375},{878,351,439}),
+        Street({870,436,345},{873,423,345},{862,416,234}),
+        Street({878,379,375},{881,411,375},{889,557,450}),
+        Street({825,679,375},{802,674,375},{727,558,445}),
+        Street({812,651,375},{789,650,375},{790,600,528}),
+        Street({807,168,655},{782,175,655},{696,191,701}),
+        Street({882,194,486},{883,158,595},{888,130,665})
+    };
+    const FView TextileViews[]={
+        Street({872,404,375},{872,415,375},{852,412,380}),
+        Street({864,420,357},{862,416,357},{852,412,351}),
+        Street({766,526,375},{775,527,375},{769,552,382}),
+        Street({771,521,375},{780,522,375},{777,496,385}),
+        Street({908,84,655},{917,83,655},{915,63,662}),
+        Street({885,468,375},{881,438,375},{864,391,404})
+    };
+    const FView NightViews[]={
+        {10,{-2410,-236,1012},{-2228,62,1010},{1000,0,508}},
+        {10,{-1450,-49,517},{-680,31,518},{2100,0,655}},
+        {10,{90,1084,160},{610,901,164},{1840,870,173}},
+        {10,{1650,-850,525},{2142,-862,612},{3040,-922,614}},
+        {4,{-1820,-7420,5620},{-360,-8400,5190},{0,0,845}},
+        {4,{-2640,-876,208},{-920,-962,744},{4100,0,1760}},
+        {4,{1220,942,677},{3060,272,180},{4060,0,817}},
+        {4,{3910,-176,1398},{3840,132,1398},{-3600,0,1665}}
+    };
+    const FView OrbitViews[]={
+        {4,{-1820,-7420,5620},{-360,-8400,5190},{0,0,845}},
+        {4,{-3040,-1000,162},{-3040,-1000,162},{4200,630,1750}},
+        {4,{-2640,-876,208},{-920,-962,744},{4100,0,1760}},
+        {4,{-490,-952,852},{179,-700,849},{4060,0,1550}},
+        {4,{1220,942,677},{3060,272,180},{4060,0,817}},
+        {4,{3580,136,189},{4040,244,196},{4890,482,359}},
+        {4,{3910,-176,1398},{3840,132,1398},{-3600,0,1665}},
+        {4,{-3660,100,3154},{-3660,100,3154},{3400,2670,1830}}
+    };
+    const FView CanalViews[]={
+        {10,{-2410,-236,1012},{-2228,62,1010},{1000,0,508}},
+        {10,{-1450,-49,517},{-680,31,518},{2100,0,655}},
+        {10,{720,-570,874},{960,-711,772},{2135,0,736}},
+        {10,{90,1084,160},{610,901,164},{1840,870,173}},
+        {10,{1650,-850,525},{2142,-862,612},{3040,-922,614}},
+        {10,{2760,-642,611},{3100,-754,608},{4290,-879,305}},
+        {10,{4412,694,165},{4740,565,158},{5130,0,122}},
+        {10,{2940,642,1008},{2640,358,1009},{2250,0,969}}
+    };
+    const FView NightProbeViews[]={
+        {10,{-820,-105,530},{-820,105,530},{-2120,368,573}},
+        {10,{966,914,179},{1180,850,179},{1540,360,193}},
+        {4,{2500,-280,256},{2500,-120,256},{3308,696,443}},
+        // Aim at the actual relief surface, clear of the wheel rim and raised letters.
+        {4,{-3900,132,185},{-3900,-132,185},{-4502,0,420}},
+        {4,{-5100,390,168},{-5100,-390,168},{-5640,43,328}}
+    };
+    const bool NightProbes=FParse::Param(FCommandLine::Get(),TEXT("NightProbes"));
+    const bool Canal=FParse::Param(FCommandLine::Get(),TEXT("CanalTour"));
+    const bool Orbit=FParse::Param(FCommandLine::Get(),TEXT("OrbitTour"));
+    const bool Night=Orbit || Canal || NightProbes || FParse::Param(FCommandLine::Get(),TEXT("NightTour"));
+    const bool Textiles=FParse::Param(FCommandLine::Get(),TEXT("TextileTour"));
+    const bool Arcade=FParse::Param(FCommandLine::Get(),TEXT("ArcadeTour"));
+    const bool Walls=FParse::Param(FCommandLine::Get(),TEXT("WallTour"));
+    const bool ProbesOnly=Walls && FParse::Param(FCommandLine::Get(),TEXT("WallProbesOnly"));
+    const bool Caravan=FParse::Param(FCommandLine::Get(),TEXT("CaravanTour"));
+    const bool Relief=Arcade || Caravan || FParse::Param(FCommandLine::Get(),TEXT("ReliefTour"));
+    const bool Medina=Textiles || Walls || Relief || FParse::Param(FCommandLine::Get(),TEXT("MedinaTour"));
+    const bool Kiln=FParse::Param(FCommandLine::Get(),TEXT("KilnTour"));
+    const bool MarketTour=Kiln || FParse::Param(FCommandLine::Get(),TEXT("MarketTour"));
+    const bool Gardens=MarketTour || FParse::Param(FCommandLine::Get(),TEXT("GardenTour"));
+    const bool Cistern=Medina || Gardens || FParse::Param(FCommandLine::Get(),TEXT("CisternTour"));
     const bool SkyOnly=FParse::Param(FCommandLine::Get(),TEXT("SkylineSky"));
-    const int32 W=SkyOnly?1920:960,H=SkyOnly?1080:540;
+    const int32 W=SkyOnly?1920:(Cistern || Night)?1280:960,H=SkyOnly?1080:(Cistern || Night)?720:540;
     int32 Count=48;
     FParse::Value(FCommandLine::Get(),TEXT("SkylineFrames="),Count);
     Count=FMath::Clamp(Count,1,120);
     FString Report=TEXT("shot,map,mean,black_percent,white_percent\n");
+    FString Detail=TEXT("shot,color_px,normal_px,mean_gradient,edge_percent\n");
+    UTexture2D* Dye=nullptr;
+    UTexture2D* Yarn=nullptr;
+    if(Textiles){
+        Dye=LoadObject<UTexture2D>(nullptr,TEXT("/Game/Foundry/Skyline/T_SC_Wool"));
+        Yarn=LoadObject<UTexture2D>(nullptr,TEXT("/Game/Foundry/Skyline/T_SC_Wool_N"));
+        if(!TestNotNull(TEXT("Dye map"),Dye) || !TestNotNull(TEXT("Yarn map"),Yarn)) return false;
+    }
+    auto Loaded=[](const UTexture2D* Tex){
+        return Tex->GetSizeX() >> FMath::Max(0,Tex->GetNumMips()-Tex->GetNumResidentMips());
+    };
+    auto CheckTextiles=[&](){
+        return TestEqual(TEXT("Dye fully resident"),Loaded(Dye),4096)
+            && TestEqual(TEXT("Yarn fully resident"),Loaded(Yarn),4096);
+    };
     int32 Shot=0;
     FString Optics=TEXT("angle,width,height,peak,edge_pixels\n");
-    auto Shots=SkyOnly?MakeArrayView(SkyViews):MakeArrayView(Views);
+    auto Shots=Orbit?MakeArrayView(OrbitViews):Canal?MakeArrayView(CanalViews):NightProbes?MakeArrayView(NightProbeViews):Night?MakeArrayView(NightViews):Textiles?MakeArrayView(TextileViews):Arcade?MakeArrayView(ArcadeViews):Walls?MakeArrayView(WallViews):Caravan?MakeArrayView(CaravanViews):Relief?MakeArrayView(ReliefViews):Medina?MakeArrayView(MedinaViews):Kiln?MakeArrayView(KilnViews):MarketTour?MakeArrayView(MarketViews):Gardens?MakeArrayView(GardenViews):Cistern?MakeArrayView(CisternViews):SkyOnly?MakeArrayView(SkyViews):MakeArrayView(Views);
     // Render one discarded scene first. Within this synchronous automation
     // call the first scene can still show a placeholder during PSO setup.
-    for(int Pass=SkyOnly?-1:0;Pass<Shots.Num();++Pass){
-        const bool Warmup=Pass<0;
+    bool Warmup=Cistern || SkyOnly || Night;
+    while(Shot<(ProbesOnly?5:Shots.Num())){
         const auto& View=Shots[Shot];
         FPreviewScene Stage(FPreviewScene::ConstructionValues()
             .SetEditor(false).SetTransactional(false).SetCreateDefaultLighting(false).SetForceMipsResident(true));
@@ -179,6 +512,76 @@ bool FSkylineCamera::RunTest(const FString&)
         auto* S=SkylineReview::Spawn(World,View.I);
         FAssetCompilingManager::Get().FinishAllCompilation();
         if(GShaderCompilingManager) GShaderCompilingManager->FinishAllCompilation();
+        // This synchronous camera loop never runs the normal per-frame streamer.
+        // Spawned actors are outside FPreviewScene's AddComponent residency path.
+        UMaterialInstanceDynamic* OrbitSky=nullptr;
+        if(Night || (Warmup && S->Layout==TEXT("DustII"))){
+            TSet<UTexture2D*> Surfaces;
+            TSet<UMaterialInterface*> Materials;
+            TInlineComponentArray<UStaticMeshComponent*> Meshes(S);
+            for(auto* Mesh:Meshes){
+                if(Mesh->ComponentHasTag(TEXT("OrbitalSky"))) OrbitSky=Cast<UMaterialInstanceDynamic>(Mesh->GetMaterial(0));
+                for(int32 Slot=0;Slot<Mesh->GetNumMaterials();++Slot){
+                    if(auto* Material=Mesh->GetMaterial(Slot)) Materials.Add(Material);
+                }
+            }
+            for(auto* Material:Materials){
+                TArray<UTexture*> Used;
+                Material->GetUsedTextures(Used);
+                for(auto* Texture:Used){
+                    auto* Map=Cast<UTexture2D>(Texture);
+                    if(Map && Map->GetPathName().StartsWith(TEXT("/Game/Foundry/Skyline/"))) Surfaces.Add(Map);
+                }
+            }
+            if(Textiles && !TestTrue(TEXT("Both textile maps are bound to the scene"),
+                                    Surfaces.Contains(Dye) && Surfaces.Contains(Yarn))) return false;
+            if(Warmup){
+                for(auto* Texture:Surfaces) Texture->SetForceMipLevelsToBeResident(120.f);
+                IStreamingManager::Get().StreamAllResources(15.f);
+                for(auto* Texture:Surfaces) Texture->WaitForStreaming();
+            }
+            if(Night){
+                if(View.I==4){
+                    auto* Atlas=LoadObject<UTexture2D>(nullptr,TEXT("/Game/Foundry/Skyline/T_SC_OrbitalSky"));
+                    if(!TestTrue(TEXT("Facing Worlds orbital sky resident"),OrbitSky && Atlas && Surfaces.Contains(Atlas) && Loaded(Atlas)==8192)) return false;
+                }
+                for(const TCHAR* Key:{TEXT("T_SC_Ceramica"),TEXT("T_SC_Keel"),TEXT("T_SC_Rainstone"),TEXT("T_SC_Brine"),TEXT("T_SC_Regolith"),TEXT("T_SC_Talus")}){
+                    if(View.I==4 && FStringView(Key)==TEXT("T_SC_Brine")) continue;
+                    if(View.I!=4 && (FStringView(Key)==TEXT("T_SC_Regolith") || FStringView(Key)==TEXT("T_SC_Talus"))) continue;
+                    for(const TCHAR* Suffix:{TEXT(""),TEXT("_N")}){
+                        const FString Id=FString(Key)+Suffix;
+                        auto* T=LoadObject<UTexture2D>(nullptr,*(FString(TEXT("/Game/Foundry/Skyline/"))+Id));
+                        if(!TestTrue(Id+TEXT(" bound and resident"),T && Surfaces.Contains(T) && Loaded(T)==2048)) return false;
+                    }
+                }
+            }
+        }
+        if(Textiles && !Warmup && !CheckTextiles()) return false;
+        if(Medina && !Warmup && Shot==0){
+            for(const TCHAR* Name:{TEXT("M_Riad"),TEXT("M_Riad_Dust"),TEXT("M_SC_Wool")}){
+                auto* Parent=LoadObject<UMaterial>(nullptr,*(FString(TEXT("/Game/Foundry/Skyline/"))+Name));
+                auto* Resource=Parent?Parent->GetMaterialResource(GMaxRHIShaderPlatform):nullptr;
+                if(!TestNotNull(TEXT("Riad material resource"),Resource)) return false;
+                if(FStringView(Name)==TEXT("M_SC_Wool")){
+                    TestTrue(TEXT("Wool is visible on the folded return"),Parent->IsTwoSided());
+                }
+                // UE may defer unused permutations. Check the active shader map after the first draw.
+                Resource->FinishCompilation();
+                for(const auto& Error:Resource->GetCompileErrors()) AddError(Error);
+                auto* Shaders=Resource->GetGameThreadShaderMap();
+                if(!TestTrue(FString(Name)+TEXT(" shader map is renderable"),Shaders && Shaders->IsValidForRendering())) return false;
+            }
+            for(const TCHAR* Tile:{TEXT("Ashlar"),TEXT("Pavers"),TEXT("Cobbles"),TEXT("Calcine"),
+                                   TEXT("Indigo"),TEXT("Rosewash"),TEXT("Terra"),TEXT("Planks")}){
+                auto* MI=LoadObject<UMaterialInterface>(nullptr,*(FString(TEXT("/Game/Foundry/Skyline/MI_Riad_"))+Tile));
+                if(!TestNotNull(TEXT("Street surface"),MI)) return false;
+                for(const TCHAR* Pin:{TEXT("Height"),TEXT("Normal"),TEXT("Albedo"),TEXT("ARM")}){
+                    UTexture* Tex=nullptr;
+                    const bool Bound=MI->GetTextureParameterValue(FMaterialParameterInfo(FName(Pin)),Tex);
+                    TestTrue(FString(Tile)+TEXT(" ")+Pin,Bound && Tex && Tex->GetName().StartsWith(FString(TEXT("T_Riad_"))+Tile+TEXT("_")));
+                }
+            }
+        }
         World->SendAllEndOfFrameUpdates();
         USkyLightComponent::UpdateSkyCaptureContents(World);
         FlushRenderingCommands();
@@ -195,7 +598,7 @@ bool FSkylineCamera::RunTest(const FString&)
                 if(!C->GetStaticMesh() || C->GetStaticMesh()->GetName()!=TEXT("SM_SC_Horizon")) continue;
                 bFound=true;
                 auto* Material=C->GetMaterial(0);
-                TestTrue(TEXT("Camera-facing sky material"),Material && Material->GetMaterial()->GetName()==TEXT("M_SC_Celestial"));
+                TestTrue(TEXT("Camera-facing sky material"),Material && Material->GetMaterial()->GetName()==(View.I==4?TEXT("M_SC_Precession"):TEXT("M_SC_Celestial")));
             }
             TestTrue(TEXT("Sky present"),bFound);
         }
@@ -205,7 +608,7 @@ bool FSkylineCamera::RunTest(const FString&)
         Cap->bAlwaysPersistRenderingState=false;
         Cap->ShowFlags.SetTemporalAA(false);
         Cap->ShowFlags.SetMotionBlur(false);
-        Cap->FOVAngle=SkyOnly?83:(Shot==0?68:83);
+        Cap->FOVAngle=SkyOnly || Night?83:(Shot==0?68:83);
         Cap->PostProcessBlendWeight=1;
         auto& PP=Cap->PostProcessSettings;
         PP.bOverride_AutoExposureMethod=true;
@@ -217,13 +620,41 @@ bool FSkylineCamera::RunTest(const FString&)
         Stage.AddComponent(Cap,FTransform((View.At-View.A).Rotation(),View.A));
         const FString Path=Folder/FString::Printf(TEXT("Shot%02d.bgra"),Shot);
         TUniquePtr<FArchive> Stream;
-        if(!Warmup && Count>1){
+        if(!Warmup && Count>1 && !ProbesOnly && !NightProbes){
             Stream.Reset(IFileManager::Get().CreateFileWriter(*Path));
             if(!Stream) return false;
         }
+        UStaticMeshComponent* Dust=nullptr;
+        UDirectionalLightComponent* Key=nullptr;
+        float Strength=0.f;
+        TArray<FColor> ClearAir,NoSunScatter;
+        if(Relief && !Warmup && Shot==0){
+            TInlineComponentArray<UStaticMeshComponent*> Parts(S);
+            for(auto* Part:Parts) if(Part->ComponentHasTag(TEXT("VaultDust"))) Dust=Part;
+            if(!TestNotNull(TEXT("Local dust in Long Doors"),Dust)) return false;
+            TInlineComponentArray<UDirectionalLightComponent*> Lights(S);
+            for(auto* Light:Lights) if(Light->IsUsedAsAtmosphereSunLight()){
+                TestNull(TEXT("Only the sun drives the sky"),Key);
+                Key=Light;
+            }
+            if(!TestNotNull(TEXT("Atmospheric sun"),Key)) return false;
+            Strength=Key->VolumetricScatteringIntensity;
+            TestTrue(TEXT("Sun casts volumetric shadows"),Strength>0.f && Key->bCastVolumetricShadow);
+            Dust->SetVisibility(false);
+        }
+        TArray<FColor> SkyStart;
         double Sum=0,Dark=0,Bright=0;
-        for(int Frame=-4;Frame<(Warmup?0:Count);++Frame){
+        double Previous=0,MaxChange=0,MinLight=255,MaxLight=0;
+        double StrongEdges=0,Gradient=0,SampleCount=0;
+        for(int Frame=Dust?-9:-4;Frame<(Warmup?0:Count);++Frame){
             const float U=Count>1?FMath::Max(Frame,0)/float(Count-1):.5f;
+            if(OrbitSky){
+                // Preview worlds don't advance game time. Scrub the actual material
+                // clock at 24 fps and show a different orbital phase at each cut.
+                constexpr float Phases[]={0,11,20,36,49,67,91,113};
+                OrbitSky->SetScalarParameterValue(TEXT("PreviewSeconds"),
+                    (Orbit?Phases[Shot]:0.f)+FMath::Max(Frame,0)/24.f);
+            }
             FVector Eye=FMath::Lerp(View.A,View.B,U);
             FRotator Angle=(View.At-Eye).Rotation();
             if(SkyOnly){
@@ -232,14 +663,145 @@ bool FSkylineCamera::RunTest(const FString&)
                 const double Pitch=Shot==0?FMath::RadiansToDegrees(FMath::Atan(FMath::Tan(.215)/FMath::Cos(FMath::DegreesToRadians(Offset)))):6.;
                 Angle=FRotator(Pitch,Bearings[Shot]-Offset,0);
             }
+            if(!Medina && MarketTour && Frame>=0){
+                auto* Market=S->FindComponentByClass<UStreetMarket>();
+                if(!Market) return false;
+                // Script the same hit segments used by ShowPulse. Each scene
+                // starts stocked, with no projectile crossing a solid wall.
+                auto ShotAt=[&](int When,FVector At){
+                    if(Frame!=When) return;
+                    const FVector End=At+(At-Eye).GetSafeNormal()*40;
+                    FHitResult Block;
+                    World->LineTraceSingleByChannel(Block,Eye,End,ECC_Visibility);
+                    TestTrue(TEXT("Market target reachable ")+At.ToString(),
+                        Market->Strike(Eye,Block.bBlockingHit?FVector(Block.ImpactPoint):End));
+                };
+                if(Kiln){
+                    switch(Shot){
+                        case 1:ShotAt(10,{5047.5,2254.5,530});break;
+                        case 2:ShotAt(12,{5054.5,3213,524});break;
+                        case 3:ShotAt(8,{5045.5,3325,517});ShotAt(24,{5054.5,3213,524});break;
+                        case 4:ShotAt(8,{5030.8,2426.6,534.8});ShotAt(21,{5041.5,2508,506});break;
+                        case 5:ShotAt(9,{5986.5,4647,623});ShotAt(17,{5986.5,4690,596});break;
+                        case 6:ShotAt(13,{248,3688.5,244});break;
+                        case 7:ShotAt(12,{5008.5,3078,521});break;
+                        case 9:
+                            ShotAt(7,{5038.5,2372,524});
+                            ShotAt(16,{5045.5,2312.5,517});
+                            ShotAt(24,{5047.5,2254.5,530});break;
+                    }
+                }else switch(Shot){
+                    case 1:
+                        ShotAt(9,{5986.5,4647,623}); ShotAt(18,{5986.5,4690,623});
+                        ShotAt(26,{5986.5,4733,623});break;
+                    case 2:
+                        ShotAt(9,{5986.5,4690,596}); ShotAt(20,{5986.5,4776,596});break;
+                    case 3:
+                        ShotAt(9,{5036.5,2432,506});ShotAt(18,{5041.5,2508,506});break;
+                    case 4:
+                        ShotAt(9,{5047.5,2254.5,530});ShotAt(20,{5045.5,2312.5,517});break;
+                    case 6:
+                        ShotAt(9,{240,3455.5,242});ShotAt(17,{240,3561.5,246});
+                        ShotAt(23,{248,3688.5,244});break;
+                    case 8:ShotAt(10,{5008.5,3078,521});break;
+                    case 9:
+                        ShotAt(9,{1117.5,5298,343}); ShotAt(14,{1074.5,5298,316});
+                        ShotAt(20,{1031.5,5298,316});ShotAt(26,{988.5,5298,316});break;
+                }
+                const float Rate=Kiln?(Shot==1?.31f:Shot==2?.55f:1.f):(Shot==1?.38f:.82f);
+                Market->Simulate(Rate/24.f);
+            }
             Cap->SetWorldLocationAndRotation(Eye,Angle);
             World->SendAllEndOfFrameUpdates();
             Cap->CaptureScene();
             FlushRenderingCommands();
+            // Only the discarded warm-up changes lighting. Compare the same
+            // stationary view with no dust, no sun scattering and both on.
+            if(Dust && (Frame==-6 || Frame==-3)){
+                auto* Buffer=Target->GameThread_GetRenderTargetResource();
+                auto& Sample=Frame==-6?ClearAir:NoSunScatter;
+                if(!Buffer || !Buffer->ReadPixels(Sample) || Sample.Num()!=W*H) return false;
+                Dust->SetVisibility(true);
+                Key->SetVolumetricScatteringIntensity(Frame==-6?0.f:Strength);
+            }
             if(Frame<0) continue;
             TArray<FColor> Pixels;
             auto* Res=Target->GameThread_GetRenderTargetResource();
             if(!Res || !Res->ReadPixels(Pixels) || Pixels.Num()!=W*H) return false;
+            if(Orbit && Shot==1 && Count>=36){
+                // Fixed view of the approach. Sample the exposed sky beside the tower.
+                if(Frame==0) SkyStart=Pixels;
+                if(Frame==Count-1){
+                    double Difference=0;
+                    for(int Y=15;Y<175;++Y) for(int X=W-260;X<W-20;++X){
+                        const int I=Y*W+X;
+                        Difference+=FMath::Abs(int(Pixels[I].B)-int(SkyStart[I].B));
+                    }
+                    Difference/=160.*240.;
+                    Report+=FString::Printf(TEXT("# fixed camera sky delta %.3f\n"),Difference);
+                    TestTrue(TEXT("Sky rotates behind a stationary tower"),Difference>1.);
+                }
+            }
+            if(Textiles && Shot<5){
+                // Compare the same two fabric patches in the 720p views.
+                // Skip the gap between the rugs, fringe and supporting rail.
+                auto Luma=[](FColor C){return (54*C.R+183*C.G+19*C.B)/256.;};
+                for(int32 Y=H/2-65;Y<H/2+65;++Y){
+                    for(int32 Center:{W/2-112,W/2+112}){
+                        for(int32 X=Center-45;X<Center+45;++X){
+                            const int32 K=Y*W+X;
+                            const double L=Luma(Pixels[K]);
+                            const double G=FMath::Max(FMath::Abs(L-Luma(Pixels[K+1])),FMath::Abs(L-Luma(Pixels[K+W])));
+                            StrongEdges+=G>15;
+                            Gradient+=G;
+                            SampleCount++;
+                        }
+                    }
+                }
+            }
+            if(NightProbes || (Walls && Shot<5)){
+                // Average a small patch at the aim point to suppress texel noise.
+                double Light=0;
+                for(int32 Y=H/2-6;Y<H/2+6;++Y){
+                    for(int32 X=W/2-6;X<W/2+6;++X){
+                        const auto C=Pixels[Y*W+X];
+                        Light+=(54*C.R+183*C.G+19*C.B)/(256.*144.);
+                    }
+                }
+                if(Frame>0) MaxChange=FMath::Max(MaxChange,FMath::Abs(Previous-Light));
+                MinLight=FMath::Min(MinLight,Light);
+                MaxLight=FMath::Max(MaxLight,Light);
+                Previous=Light;
+            }
+            if(Dust && Frame==0){
+                int32 Lifted=0,Deep=0,Peak=0,Sunlit=0,Shade=0;
+                double Total=0.;
+                for(int32 K=0;K<W*H;++K){
+                    const int32 Delta=int32(Pixels[K].G)-int32(ClearAir[K].G);
+                    Lifted+=Delta>8;
+                    Deep+=Delta>22;
+                    Peak=FMath::Max(Peak,Delta);
+                    Total+=Delta;
+                    const int32 Ray=int32(Pixels[K].G)-int32(NoSunScatter[K].G);
+                    Sunlit+=Ray>18;
+                    Shade+=Ray<4;
+                }
+                const FString Stats=FString::Printf(TEXT("pixels_above_8,pixels_above_22,peak,mean,sunlit,shade\n%d,%d,%d,%.3f,%d,%d\n"),Lifted,Deep,Peak,Total/(W*H),Sunlit,Shade);
+                FFileHelper::SaveStringToFile(Stats,*(Folder/TEXT("Vault.csv")),FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM);
+                TestTrue(TEXT("Sunlight has bright shafts and shaded gaps"),Sunlit>W*H/100 && Shade>W*H/10);
+                TestTrue(TEXT("Vault dust lights part of the view"),Lifted>W*H/100 && Deep>100 && Lifted<W*H*.85);
+            }
+            if(Kiln && !Warmup && Shot==0 && Frame==0){
+                // Cold pigment cannot be confused with sand or a grey fallback.
+                int32 Blue=0,Turquoise=0;
+                for(const auto& Pixel:Pixels){
+                    Blue+=Pixel.B>Pixel.R+28 && Pixel.B>Pixel.G+12;
+                    Turquoise+=Pixel.G>Pixel.R+20 && Pixel.B>Pixel.R+14;
+                }
+                TestTrue(TEXT("Cobalt glaze in scene color"),Blue>500);
+                TestTrue(TEXT("Turquoise glaze in scene color"),Turquoise>250);
+                Optics=FString::Printf(TEXT("blue_pixels,turquoise_pixels\n%d,%d\n"),Blue,Turquoise);
+            }
             if(Stream) Stream->Serialize(Pixels.GetData(),W*H*4);
             if(SkyOnly && Shot==0 && (Frame==0 || Frame==Count-1)){
                 const double Focal=W*.5/FMath::Tan(FMath::DegreesToRadians(Cap->FOVAngle*.5));
@@ -294,15 +856,33 @@ bool FSkylineCamera::RunTest(const FString&)
         }
         if(Warmup){
             S->Destroy();
+            Warmup=false;
             continue;
         }
         if(Stream && !Stream->Close()) return false;
+        if(Textiles && SampleCount>0){
+            if(!CheckTextiles()) return false;
+            // The unloaded 64px fallback measured below 9% on every pose.
+            // This is a blur regression check, not an artistic quality score.
+            TestTrue(FString::Printf(TEXT("Textile view %d retains edge contrast"),Shot),
+                     StrongEdges/SampleCount>.15);
+            Detail+=FString::Printf(TEXT("%d,%d,%d,%.3f,%.3f\n"),Shot,Loaded(Dye),Loaded(Yarn),Gradient/SampleCount,100.*StrongEdges/SampleCount);
+        }
+        if((NightProbes || (Walls && Shot<5)) && Count>=24){
+            const FString Stats=FString::Printf(TEXT("wall %d, max step %.2f, range %.2f"),Shot,MaxChange,MaxLight-MinLight);
+            TestTrue(Stats, MaxChange<12. && MaxLight-MinLight<28.);
+            Report+=TEXT("# ")+Stats+TEXT("\n");
+        }
         const double N=double(W)*H*Count;
+        if(Night) TestTrue(TEXT("Night exposure retains midtones"),Dark/N<.55 && Bright/N<.06);
         Report+=FString::Printf(TEXT("%d,%s,%.2f,%.2f,%.2f\n"),Shot,*S->Layout,Sum/N,100.*Dark/N,100.*Bright/N);
         TestTrue(S->Layout+TEXT(" exposes visible geometry"),Dark/N<.98 && Bright/N<.90);
         S->Destroy();
         ++Shot;
+        Warmup=Night && Shot<Shots.Num() && View.I!=Shots[Shot].I;
     }
+    if(Textiles && !FFileHelper::SaveStringToFile(Detail,*(Folder/TEXT("Detail.csv")),FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM)) return false;
+    if(Kiln) FFileHelper::SaveStringToFile(Optics,*(Folder/TEXT("Colour.csv")),FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM);
     if(SkyOnly) FFileHelper::SaveStringToFile(Optics,*(Folder/TEXT("Optics.csv")),FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM);
     return FFileHelper::SaveStringToFile(Report,*(Folder/TEXT("Meter.csv")),FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM);
 }

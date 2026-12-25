@@ -35,15 +35,35 @@ def static(label,folder,materials):
     for k,v in dict(import_as_skeletal=False,import_mesh=True,import_materials=False,import_textures=False,
                     import_animations=False,automated_import_should_detect_type=False,
                     mesh_type_to_import=u.FBXImportType.FBXIT_STATIC_MESH).items():ui.set_editor_property(k,v)
-    for k,v in dict(normal_import_method=u.FBXNormalImportMethod.FBXNIM_IMPORT_NORMALS,combine_meshes=True,
-                    build_nanite=not label.endswith("Horizon"),auto_generate_collision=False,generate_lightmap_u_vs=False,transform_vertex_to_absolute=True).items():
+    night=label in ('SM_SC_2Fort','SM_SC_FacingWorlds')
+    normals=u.FBXNormalImportMethod.FBXNIM_IMPORT_NORMALS
+    if label in ('SM_SC_DustII','SM_SC_Riad','SM_SC_2Fort','SM_SC_FacingWorlds'):
+        normals=u.FBXNormalImportMethod.FBXNIM_IMPORT_NORMALS_AND_TANGENTS
+    for k,v in dict(normal_import_method=normals,combine_meshes=True,
+                    build_nanite=not night and not label.endswith(("Horizon","_Riad")) and not label.startswith('SM_SC_Loose'),auto_generate_collision=False,generate_lightmap_u_vs=False,transform_vertex_to_absolute=True).items():
         ui.static_mesh_import_data.set_editor_property(k,v)
     mesh=ingest(root/'FBX'/(label+'.fbx'),folder,ui)
     assert isinstance(mesh,u.StaticMesh),label
     for i,slot in enumerate(mesh.get_editor_property('static_materials')):
         key=str(slot.get_editor_property('material_slot_name'))
         mesh.set_material(i,materials[key])
-    assert bool(mesh.get_editor_property('nanite_settings').enabled)==(not label.endswith('Horizon'))
+    if night:
+        # Configure the dense fallback before the first Nanite build. The default
+        # simplifier collapses letter outlines and leaves missing tangent bases.
+        settings=mesh.get_editor_property('nanite_settings')
+        settings.set_editor_property('enabled',True)
+        settings.set_editor_property('target_minimum_residency_in_kb',32768)
+        settings.set_editor_property('fallback_relative_error',0.)
+        settings.set_editor_property('fallback_target',u.NaniteFallbackTarget.RELATIVE_ERROR)
+        mesh.set_editor_property('nanite_settings',settings)
+    assert bool(mesh.get_editor_property('nanite_settings').enabled)==(not label.endswith(('Horizon','_Riad')) and not label.startswith('SM_SC_Loose'))
+    if label=='SM_SC_DustII':
+        # The automatic fallback reduction collapses small leaf faces and
+        # destroys their tangent bases. Leave the primary Nanite LODs intact.
+        settings=mesh.get_editor_property('nanite_settings')
+        settings.set_editor_property('fallback_relative_error',0.)
+        settings.set_editor_property('fallback_target',u.NaniteFallbackTarget.RELATIVE_ERROR)
+        mesh.set_editor_property('nanite_settings',settings)
     return save(mesh)
 
 def texture(name,kind=None):
@@ -75,6 +95,9 @@ def finish():
 palette=json.loads((root/'palette.json').read_text())
 if not check:
     lib.make_directory(art)
+    if 'SM_SC_Riad' in data and not lib.does_asset_exist(art+'/M_Riad'):
+        exec(Path(__file__).with_name('RiadMaterials.py').read_text(),globals())
+        riad_materials()
     field=ingest(root/'T_Skyline_DeepField.tga',art)
     field.set_editor_property('lod_group',u.TextureGroup.TEXTUREGROUP_SKYBOX)
     field.set_editor_property('compression_settings',u.TextureCompressionSettings.TC_BC7)
@@ -104,7 +127,37 @@ if not check:
     prop(mul(sky,node(u.MaterialExpressionConstant,-475,360,r=2.55),100),u.MaterialProperty.MP_EMISSIVE_COLOR)
     finish()
     skyMat=mat
+    if 'SM_SC_FacingWorlds' in data:
+        orbit=ingest(root/'T_SC_OrbitalSky.tga',art)
+        for setting in ('lod_group','compression_settings','srgb','never_stream',
+                        'virtual_texture_streaming','max_texture_size','address_y'):
+            orbit.set_editor_property(setting,field.get_editor_property(setting))
+        save(orbit)
+        mat=start('M_SC_Precession')
+        mat.set_editor_property('two_sided',True)
+        mat.set_editor_property('shading_model',u.MaterialShadingModel.MSM_UNLIT)
+        mat.set_editor_property('is_sky',True)
+        args={'Panorama':node(u.MaterialExpressionTextureObject,-910,0,texture=orbit),
+              'ToEye':node(u.MaterialExpressionCameraVectorWS,-910,270),
+              'Azimuth':node(u.MaterialExpressionVectorParameter,-910,410,parameter_name='Azimuth',default_value=u.LinearColor(1,0,0,1)),
+              'GameSeconds':node(u.MaterialExpressionTime,-910,610),
+              'PreviewSeconds':node(u.MaterialExpressionScalarParameter,-910,760,parameter_name='PreviewSeconds',default_value=-1.)}
+        pins=[]
+        for key in args:
+            pin=u.CustomInput()
+            pin.set_editor_property('input_name',key)
+            pins.append(pin)
+        source=Path(__file__).with_name('Sky.ush').read_text()
+        spin=Path(__file__).with_name('Orbit.ush').read_text()
+        assert source.count('float2 east =')==1
+        code=source.replace('float2 east =',spin+'\nfloat2 east =')
+        shader=node(u.MaterialExpressionCustom,-630,0,inputs=pins,code=code,
+                    output_type=u.CustomMaterialOutputType.CMOT_FLOAT3)
+        for key,source in args.items():assert ed.connect_material_expressions(source,'',shader,key)
+        prop(mul(shader,node(u.MaterialExpressionConstant,-475,360,r=2.1),100),u.MaterialProperty.MP_EMISSIVE_COLOR)
+        finish()
     mat=start('M_SC_Finish')
+    mat.set_editor_property('used_with_instanced_static_meshes',True)
     mat.set_editor_property('used_with_nanite',True)
     paint=node(u.MaterialExpressionVectorParameter,-900,-340,parameter_name='Tint',default_value=u.LinearColor(.4,.4,.4,1))
     metal=node(u.MaterialExpressionScalarParameter,-630,20,parameter_name='Metal',default_value=.4)
@@ -126,6 +179,67 @@ if not check:
         for propname,value in [('Power',power),('Metal',met),('Rough',rough)]:
             assert ed.set_material_instance_scalar_parameter_value(mi,propname,float(value))
         materials[key]=save(mi)
+    if 'SM_SC_Riad' in data:
+        riad=lib.load_asset(art+'/M_Riad')
+        if not riad.get_editor_property('used_with_instanced_static_meshes'):
+            riad.set_editor_property('used_with_instanced_static_meshes',True)
+            save(riad)
+        for label in json.loads(Path(__file__).with_name('Riad.json').read_text()):
+            materials[label]=lib.load_asset(art+'/MI_Riad_'+label)
+            assert materials[label],label
+    finishes=[]
+    if 'SM_SC_Riad' in data:
+        finishes.extend(('Flax','Sienna','Kilim','Limewash','BluePine','Packing','Wool'))
+    if {'SM_SC_2Fort','SM_SC_FacingWorlds'}.intersection(data):
+        finishes.extend(('Rainstone','Keel','Ceramica'))
+    if 'SM_SC_2Fort' in data:finishes.append('Brine')
+    if 'SM_SC_FacingWorlds' in data:finishes.extend(('Regolith','Talus'))
+    if finishes:
+        for key in finishes:
+            paint_tex=texture('T_SC_'+key,u.TextureCompressionSettings.TC_BC7)
+            paint_tex.set_editor_property('srgb',True)
+            paint_tex.set_editor_property('compression_no_alpha',False)
+            paint_tex.set_editor_property('virtual_texture_streaming',False)
+            if key=='Wool':
+                paint_tex.set_editor_property('mip_gen_settings',u.TextureMipGenSettings.TMGS_SHARPEN2)
+            save(paint_tex)
+            grain_tex=texture('T_SC_'+key+'_N',u.TextureCompressionSettings.TC_NORMALMAP)
+            if key=='Wool':
+                grain_tex.set_editor_property('srgb',False)
+                grain_tex.set_editor_property('virtual_texture_streaming',False)
+                save(grain_tex)
+            mat=start('M_SC_'+key)
+            mat.set_editor_property('used_with_instanced_static_meshes',True)
+            mat.set_editor_property('used_with_nanite',True)
+            if key in ('Wool','Brine'):mat.set_editor_property('two_sided',True)
+            pigment=node(u.MaterialExpressionTextureSample,-550,-220,texture=paint_tex,
+                         sampler_type=u.MaterialSamplerType.SAMPLERTYPE_COLOR)
+            prop(pigment,u.MaterialProperty.MP_BASE_COLOR)
+            assert ed.connect_material_property(pigment,'A',u.MaterialProperty.MP_ROUGHNESS)
+            prop(node(u.MaterialExpressionTextureSample,-550,170,texture=grain_tex,
+                      sampler_type=u.MaterialSamplerType.SAMPLERTYPE_NORMAL),u.MaterialProperty.MP_NORMAL)
+            if key in ('Rainstone','Keel','Ceramica','Brine'):
+                prop(node(u.MaterialExpressionConstant,-275,470,r={'Rainstone':.09,'Keel':.57,'Ceramica':.26,'Brine':.32}[key]),
+                     u.MaterialProperty.MP_METALLIC)
+            finish()
+            materials[key]=mat
+    if 'SM_SC_LooseJug' in data:
+        for key in ('Faience','Peel'):
+            # Packed sRGB pigment and linear roughness in alpha.
+            tex=ingest(root/('T_SC_'+key+'.png'),art)
+            tex.set_editor_property('compression_settings',u.TextureCompressionSettings.TC_BC7)
+            tex.set_editor_property('srgb',True)
+            tex.set_editor_property('compression_no_alpha',False)
+            tex.set_editor_property('virtual_texture_streaming',False)
+            save(tex)
+            mat=start('M_SC_'+key)
+            mat.set_editor_property('used_with_instanced_static_meshes',True)
+            pigment=node(u.MaterialExpressionTextureSample,-490,-200,texture=tex,
+                         sampler_type=u.MaterialSamplerType.SAMPLERTYPE_COLOR)
+            prop(pigment,u.MaterialProperty.MP_BASE_COLOR)
+            assert ed.connect_material_property(pigment,'A',u.MaterialProperty.MP_ROUGHNESS)
+            finish()
+            materials[key]=mat
     for key in data:
         if not lib.does_asset_exist(art+'/'+key):
             static(key,art,{'Glass':skyMat} if key.endswith('Horizon') else materials)
@@ -139,10 +253,35 @@ for key,(keys,tris) in data.items():
     mesh=lib.load_asset(art+'/'+key)
     assert isinstance(mesh,u.StaticMesh),key
     slots=mesh.get_editor_property('static_materials')
+    if key.startswith('SM_SC_Loose'):
+        for slot in slots:
+            parent=slot.get_editor_property('material_interface')
+            while isinstance(parent,u.MaterialInstance):
+                parent=parent.get_editor_property('parent')
+            assert parent.get_editor_property('used_with_instanced_static_meshes'),(key,parent)
     names=[str(s.get_editor_property('material_slot_name')) for s in slots]
     assert set(names)==set(keys),(key,names)
+    if key in ('SM_SC_2Fort','SM_SC_FacingWorlds'):
+        assert mesh.get_editor_property('nanite_settings').get_editor_property('target_minimum_residency_in_kb')==32768
+        assert {'Keel','Ceramica'}.issubset(names)
+        for layer in ('Keel','Ceramica','Rainstone'):
+            for suffix in ('','_N'):
+                tex=lib.load_asset(art+'/T_SC_'+layer+suffix)
+                assert tex.blueprint_get_size_x()==2048 and tex.get_editor_property('srgb')==(suffix=='')
+    if key in ('SM_SC_Riad','SM_SC_DustII','SM_SC_LooseRoll'):
+        wool=slots[names.index('Wool')].get_editor_property('material_interface')
+        assert wool.get_name()=='M_SC_Wool' and wool.get_editor_property('two_sided')
+        assert wool.get_editor_property('used_with_nanite')
+        for suffix in ('','_N'):
+            source=lib.load_asset(art+'/T_SC_Wool'+suffix)
+            assert source.blueprint_get_size_x()==4096 and source.blueprint_get_size_y()==4096
+            assert source.get_editor_property('srgb')==(suffix=='')
     assert all(s.get_editor_property('material_interface').get_path_name().startswith(art+'/') for s in slots),key
-    assert bool(mesh.get_editor_property('nanite_settings').enabled)==(not key.endswith('Horizon')),key
+    assert bool(mesh.get_editor_property('nanite_settings').enabled)==(not key.endswith(('Horizon','_Riad')) and not key.startswith('SM_SC_Loose')),key
+    if key in ('SM_SC_DustII','SM_SC_FacingWorlds','SM_SC_2Fort'):
+        fallback=mesh.get_editor_property('nanite_settings')
+        assert fallback.fallback_target==u.NaniteFallbackTarget.RELATIVE_ERROR
+        assert fallback.fallback_relative_error==0.
     b=mesh.get_bounding_box()
     bounds[key]=[*b.min.to_tuple(),*b.max.to_tuple()]
     if key=='SM_SC_Launch':

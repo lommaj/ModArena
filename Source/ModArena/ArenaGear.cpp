@@ -75,6 +75,13 @@ bool Enabled(const AArenaState* S)
 
 FVector Point(const FString& Map,int32 Index)
 {
+    if(Map=="2Fort"){
+        if(Index==ArmorIndex) return {0,920,76};
+        if(Index==MinigunPadIndex) return {0,-920,76};
+        static const FVector Banks[]={{-1680,750,436},{1680,-750,436},{-3080,-830,524},{3080,830,524},
+            {-3100,760,926},{3100,-760,926},{-2820,880,76},{2820,-880,76}};
+        return Banks[FMath::Clamp(Index,0,7)];
+    }
     // 76 cm above each upper route. The health case occupies the floor below.
     if(Map=="Orbital"){
         if(Index==ArmorIndex) return {0,1450,276};
@@ -132,13 +139,13 @@ FVector Point(const FString& Map,int32 Index)
         return DeckSpots[FMath::Clamp(Index,0,7)];
     }
     if(Map=="FacingWorlds"){
-        if(Index==ArmorIndex) return {0,0,296};
-        if(Index==MinigunPadIndex) return {0,-520,76};
+        if(Index==ArmorIndex) return {0,1080,756};
+        if(Index==MinigunPadIndex) return {0,-1080,756};
         static const FVector FaceSpots[]={
-            {-2260,-340,76}, {2260,340,76},
-            {-2260,340,76}, {2260,-340,76},
-            {-1360,0,76}, {1360,0,76},
-            {-2520,0,696}, {2520,0,696}
+            {-4250,-710,76}, {4250,710,76},
+            {-4250,710,76}, {0,-800,756},
+            {-3120,-1050,76}, {3120,1050,76},
+            {0,800,756}, {0,-260,756}
         };
         return FaceSpots[FMath::Clamp(Index,0,7)];
     }
@@ -700,6 +707,12 @@ constexpr float InitialDelay[Count]={12.f,8.f,0.f,18.f,24.f,30.f};
 
 static FVector Point(const FString& Map,int32 Index)
 {
+    if(Map=="2Fort"){
+        // Keep the three active powerups equidistant from both forts.
+        static const FVector Spots[]={{0,0,76},{0,475,76},{0,-475,76},
+            {0,1220,76},{0,-1220,76},{0,1460,76}};
+        return Spots[FMath::Clamp(Index,0,5)];
+    }
     if(Map=="LongestYard"){
         static const FVector P[6]={{0,1140,396},{-720,0,76},{720,0,76},{-1240,0,476},{0,-680,76},{0,680,76}};
         return P[FMath::Clamp(Index,0,5)];
@@ -717,7 +730,7 @@ static FVector Point(const FString& Map,int32 Index)
         return P[FMath::Clamp(Index,0,5)];
     }
     if(Map=="FacingWorlds"){
-        static const FVector P[6]={{0,520,76},{-1820,0,76},{1820,0,76},{-640,0,76},{640,0,76},{0,0,540}};
+        static const FVector P[6]={{0,-530,756},{-3140,1040,76},{3140,-1040,76},{-3880,0,1316},{3880,0,1316},{0,560,756}};
         return P[FMath::Clamp(Index,0,5)];
     }
     if(Map=="Morpheus"){

@@ -106,6 +106,12 @@ void AArenaRunner::RestoreLobbySettings()
     }
 }
 
+int32 AArenaRunner::LobbySwitches() const
+{
+    if(ChoiceMode!=6 || SaltMapChoice!=2) return ChoiceBits;
+    return bCisternPenetration ? ChoiceBits|FArenaRules::Penetration : ChoiceBits&~FArenaRules::Penetration;
+}
+
 FString AArenaRunner::LobbyOptions(bool Host,bool Free) const
 {
     const auto* G=GetGameInstance<UArenaInstance>();
@@ -127,7 +133,7 @@ FString AArenaRunner::LobbyOptions(bool Host,bool Free) const
     const bool Ice=Mode==4 || Mode==5;
     const int Target=Ice?FMath::Clamp(GoalChoice+3,3,30):Mode==6?(bSaltSeries?3:2):Scores[FMath::Clamp(GoalChoice,0,6)];
     return FString::Printf(TEXT("game=/Script/ModArena.%s?Arena=%s?Profile=%s?Mode=%s?Practice=%d?Switches=%d?Target=%d?TimeLimit=%d?Front=%s"),
-        Type,*Map,*Profile,*Playlist,int(Free),ChoiceBits|(Mode==7?2:0),Target,
+        Type,*Map,*Profile,*Playlist,int(Free),(Free?ChoiceBits:LobbySwitches())|(Mode==7?2:0),Target,
         Ice?0:Minutes[FMath::Clamp(TimeChoice,0,5)]*60,Host?TEXT("Room?listen"):TEXT("Match"))+
         (Host?FString::Printf(TEXT("?BotSlots=%d"),Mode==11?FMath::Clamp(ChoiceBots,0,1):FMath::Clamp(ChoiceBots,0,4)):
             (Mode==0 || Mode==11) && !Free && G?FString::Printf(TEXT("?BotSlots=%d"),Mode==11?1:FMath::Clamp(G->SoloRivals,0,ArenaTeams::MaxBots)):

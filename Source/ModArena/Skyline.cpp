@@ -1,8 +1,11 @@
 #include "Skyline.h"
+#include "StreetMarket.h"
 #include "ArenaMode.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
+#include "Components/TextRenderComponent.h"
 #include "Materials/MaterialInterface.h"
+#include "Materials/Material.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Components/DirectionalLightComponent.h"
 #include "Components/PointLightComponent.h"
@@ -53,6 +56,124 @@ static void Wash(AArenaState& S,FVector At,FLinearColor Color,float Intensity,fl
     L->RegisterComponent();
 }
 
+// Participating dust confined to the interior of Long Doors. The cube only
+// supplies bounds to Unreal's volume voxelizer. The physical skylights cast
+// the shadow pattern, including the lattice and the transverse cedar beams.
+static void VaultDust(AArenaState& S)
+{
+    auto* Medium=LoadObject<UMaterial>(nullptr,TEXT("/Game/Foundry/Skyline/M_Riad_Dust.M_Riad_Dust"));
+    auto* Box=LoadObject<UStaticMesh>(nullptr,TEXT("/Engine/BasicShapes/Cube.Cube"));
+    if(!Box || !Medium || Medium->MaterialDomain!=MD_Volume) return;
+    auto* Volume=NewObject<UStaticMeshComponent>(&S);
+    Volume->ComponentTags.Add(TEXT("SkylineArt"));
+    Volume->ComponentTags.Add(TEXT("VaultDust"));
+    Volume->SetMobility(EComponentMobility::Movable);
+    Volume->SetStaticMesh(Box);
+    Volume->SetMaterial(0,Medium);
+    Volume->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+    Volume->SetCanEverAffectNavigation(false);
+    Volume->SetCastShadow(false);
+    Volume->SetVisibleInRayTracing(false);
+    Volume->SetAffectDistanceFieldLighting(false);
+    // Survey (773,524), 9.18 m wide, from the floor to the grille.
+    Volume->SetWorldTransform(FTransform(FRotator::ZeroRotator,FVector(-162.,3523.5,488.),FVector(9.18,16.47,5.46)));
+    Volume->RegisterComponent();
+}
+
+// Called after the solid layout and before pickup and objective construction.
+// Only replace the old drawing layer when the matching full shell is installed.
+bool CladArena(AArenaState& S)
+{
+    if(S.GetNetMode()==NM_DedicatedServer) return false;
+    const bool Fort=S.Layout==TEXT("2Fort");
+    if(!Fort && S.Layout!=TEXT("FacingWorlds")) return false;
+    auto* Shell=Place(S,S.Layout,FVector::ZeroVector,0);
+    if(!Shell) return false;
+    TSet<FName> Required={TEXT("M_SC_Keel"),TEXT("M_SC_Ceramica")};
+    if(Fort){
+        Required.Add(TEXT("M_SC_Rainstone"));
+        Required.Add(TEXT("M_SC_Brine"));
+    }else Required.Add(TEXT("M_SC_Regolith"));
+    for(int32 I=0;I<Shell->GetNumMaterials();++I){
+        if(auto* Material=Shell->GetMaterial(I)) Required.Remove(Material->GetFName());
+    }
+    if(!Required.IsEmpty()){
+        Shell->DestroyComponent();
+        return false;
+    }
+    Shell->ComponentTags.Add(TEXT("Nightshift"));
+    TInlineComponentArray<UStaticMeshComponent*> Parts(&S);
+    for(auto* Part:Parts){
+        if(!Part->GetStaticMesh() || Part->ComponentHasTag(TEXT("SkylineArt"))) continue;
+        const FString Name=Part->GetStaticMesh()->GetName();
+        if(Name!=TEXT("SM_Panel") && !Name.StartsWith(TEXT("SM_Crag"))) continue;
+        Part->SetHiddenInGame(true);
+        Part->SetCastShadow(false);
+        Part->SetAffectDistanceFieldLighting(false);
+    }
+    if(Fort){
+        // Raking amber light on the service doors opposite the blue key.
+        auto* Edge=NewObject<UDirectionalLightComponent>(&S);
+        Edge->SetMobility(EComponentMobility::Movable);
+        Edge->SetWorldRotation(FRotator(-23,133,0));
+        Edge->SetCastShadows(false);
+        Edge->SetAtmosphereSunLight(false);
+        Edge->SetLightColor(FLinearColor(1.f,.57f,.34f));
+        Edge->SetIntensity(3.9f);
+        Edge->RegisterComponent();
+        TInlineComponentArray<UTextRenderComponent*> Labels(&S);
+        for(auto* Label:Labels) Label->SetHiddenInGame(true);
+        TInlineComponentArray<UDirectionalLightComponent*> Suns(&S);
+        for(auto* Sun:Suns) if(Sun->IsUsedAsAtmosphereSunLight()){
+            Sun->SetWorldRotation(FRotator(-28,61,0));
+            Sun->SetLightColor(FLinearColor(.56f,.68f,1.f));
+            Sun->SetIntensity(6.4f);
+        }
+    }
+    for(double Side:{-1.,1.}){
+        const auto Team=Side<0?FLinearColor(1,.17f,.062f):FLinearColor(.08f,.55f,1);
+        if(Fort){
+            const FLinearColor Pearl(.90f,.95f,1.f);
+            Wash(S,{Side*1680,0,738},Team,210,874);
+            Wash(S,{Side*2620,0,1142},Team,125,619);
+            Wash(S,{Side*4860,0,316},Team,155,770);
+            Wash(S,{Side*3100,0,710},Pearl,136,732);
+            Wash(S,{Side*4910,0,1104},Pearl,167,990);
+            for(double K:{-1.,1.}){
+                Wash(S,{Side*2330,K*896,706},Pearl,111,637);
+                Wash(S,{Side*3300,K*1040,716},Team,158,779);
+                Wash(S,{Side*3720,K*815,635},Pearl,156,688);
+                Wash(S,{Side*5090,K*790,312},Pearl,103,583);
+                Wash(S,{Side*4080,K*1352,1090},Pearl,114,693);
+                Wash(S,{Side*3190,K*829,1110},Pearl,93,656);
+                Wash(S,{Side*1760,K*899,238},FLinearColor(.26f,.78f,1),100,576);
+                Wash(S,{Side*3140,K*566,295},Pearl,112,861);
+                Wash(S,{Side*2830,K*935,239},FLinearColor(1.f,.59f,.27f),125,640);
+                Wash(S,{Side*4200,K*820,312},Pearl,131,647);
+            }
+        }else{
+            for(double K:{-1.,1.}){
+                Wash(S,{Side*3300,K*735,1040},Team,208,960);
+                Wash(S,{Side*4770,K*663,401},FLinearColor(1,.79f,.60f),142,825);
+                Wash(S,{Side*3680,K*620,2640},Team,211,1180);
+            }
+            Wash(S,{Side*3820,0,1550},FLinearColor(.87f,.92f,1),108,680);
+        }
+    }
+    if(!Fort){
+        // Brush the alloy framing so that a player's strafe does not sweep
+        // a mirror highlight across the rear wall. Leave the portal lights alone.
+        for(int32 Slot=0;Slot<Shell->GetNumMaterials();++Slot){
+            auto* Material=Shell->GetMaterial(Slot);
+            if(Material && Material->GetName()==TEXT("MI_SC_Titanium")){
+                if(auto* Brushed=Shell->CreateDynamicMaterialInstance(Slot))
+                    Brushed->SetScalarParameterValue(TEXT("Rough"),.62f);
+            }
+        }
+    }
+    return true;
+}
+
 void Dress(AArenaState& S)
 {
     if(S.GetNetMode()==NM_DedicatedServer) return;
@@ -67,9 +188,38 @@ void Dress(AArenaState& S)
     const bool Church=Map==TEXT("CampingGrounds");
     const bool Indoor=Church || Map==TEXT("Deck16");
     if(!Yaw && !Indoor && !Ground.Contains(Map)) return;
-    if(Map!=TEXT("Orbital")) Place(S,Map,FVector::ZeroVector,0);
+    if(Map!=TEXT("Orbital") && Map!=TEXT("2Fort") && Map!=TEXT("FacingWorlds"))
+        Place(S,Map,FVector::ZeroVector,0);
+    if(Map==TEXT("DustII")){
+        // Keep the load-bearing shapes registered for shots and traversal.
+        // A missing architectural mesh falls back to the visible blockout.
+        if(Place(S,TEXT("Riad"),FVector::ZeroVector,0)){
+            VaultDust(S);
+            if(!S.FindComponentByClass<UStreetMarket>()){
+                auto* Goods=NewObject<UStreetMarket>(&S);
+                Goods->RegisterComponent();
+                Goods->Populate();
+            }
+            TInlineComponentArray<UStaticMeshComponent*> Shapes(&S);
+            for(auto* C:Shapes){
+                for(const auto& Tag:C->ComponentTags){
+                    if(!Tag.ToString().StartsWith(TEXT("Fort"))) continue;
+                    C->SetHiddenInGame(true);
+                    C->SetCastShadow(false);
+                    C->SetAffectDistanceFieldLighting(false);
+                    break;
+                }
+            }
+        }
+    }
     if(Yaw){
         if(auto* Dome=Place(S,TEXT("Horizon"),FVector::ZeroVector,*Yaw)){
+            if(Map==TEXT("FacingWorlds")){
+                if(auto* Orbit=LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/Foundry/Skyline/M_SC_Precession.M_SC_Precession"))){
+                    Dome->SetMaterial(0,Orbit);
+                    Dome->ComponentTags.Add(TEXT("OrbitalSky"));
+                }
+            }
             if(auto* Sky=Dome->CreateDynamicMaterialInstance(0)){
                 const auto Axis=FRotator(0,*Yaw,0).Vector();
                 Sky->SetVectorParameterValue(TEXT("Azimuth"),FLinearColor(Axis.X,Axis.Y,0.f));
@@ -91,9 +241,13 @@ void Dress(AArenaState& S)
     Fill->SetWorldRotation(FRotator(-57,-128,0));
     Fill->SetCastShadows(false);
     Fill->SetLightColor(FLinearColor(.65f,.81f,1.f));
-    Fill->SetIntensity(Indoor?3.8f:Yaw?3.1f:2.35f);
+    Fill->SetIntensity(Map==TEXT("2Fort")?6.5f:Indoor?3.8f:Yaw?3.1f:2.35f);
+    if(Map==TEXT("DustII") || Map==TEXT("2Fort")){
+        Fill->SetAtmosphereSunLight(false);
+        Fill->SetVolumetricScatteringIntensity(0.f);
+    }
     Fill->RegisterComponent();
-    if(Indoor || Map==TEXT("Office") || Map==TEXT("Nuke") || Map==TEXT("Inferno") || Map==TEXT("DustII")){
+    if(Indoor || Map==TEXT("2Fort") || Map==TEXT("FacingWorlds") || Map==TEXT("Office") || Map==TEXT("Nuke") || Map==TEXT("Inferno") || Map==TEXT("DustII")){
         // Lift the unlit faces of the walls and the undersides of the catwalks.
         auto* Bounce=NewObject<UDirectionalLightComponent>(&S);
         Bounce->SetMobility(EComponentMobility::Movable);
@@ -101,7 +255,11 @@ void Dress(AArenaState& S)
         Bounce->SetCastShadows(false);
         Bounce->SetLightColor(Church || Map==TEXT("Inferno") || Map==TEXT("DustII")?
             FLinearColor(1.f,.76f,.54f):FLinearColor(.72f,.87f,1.f));
-        Bounce->SetIntensity(Indoor?2.45f:1.8f);
+        Bounce->SetIntensity(Map==TEXT("2Fort")?4.8f:Indoor?2.45f:1.8f);
+        if(Map==TEXT("DustII") || Map==TEXT("2Fort")){
+            Bounce->SetAtmosphereSunLight(false);
+            Bounce->SetVolumetricScatteringIntensity(0.f);
+        }
         Bounce->RegisterComponent();
     }
     if(Indoor){

@@ -1,0 +1,10 @@
+// Rotate the sky around the axis between the two bases. Inverse rotation
+// on incoming rays preserves angular size and the tower's world transform.
+// An explicit clock is used only in the offscreen capture world.
+float t = PreviewSeconds < 0 ? GameSeconds : PreviewSeconds;
+float a = 6.28318530718 * frac(t / 120.0);
+float cs = cos(a), sn = sin(a);
+float2x2 roll = float2x2(cs, sn, -sn, cs);
+D.yz = mul(roll, D.yz);
+F.yz = mul(roll, F.yz);
+

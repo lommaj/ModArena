@@ -6,6 +6,10 @@ For phone playback, share the compact MP4 by default. Run `./Tools/ExportPhonePr
 
 Keep bulky temporary work on D:\MA when available. After verifying the phone copy, remove the full-size preview, duplicate encodes, numbered frames and temporary audio generated for that take. Expire shared preview copies after 24 hours. When available, run `work/Expire-ModArenaPreviews.ps1 -Schedule` from the chat workspace for files in `outputs/Phone`. Limit cleanup to generated ModArena previews. Preserve builds, test evidence, source assets, user files and any files still needed for a retry.
 
+## Independent review
+
+For every new or revised deliverable in this project, ask a separate adversarial subagent to review the actual result before presenting it. Give the reviewer the user's requirements, relevant references and test evidence. For art, include matched close and gameplay-distance views. For code, include changes and test results. Request specific defects, likely causes and a way to verify each fix. Fix confirmed issues and have the reviewer check the revision. Report unresolved gaps. Use Blender studies and automated measurements for inspection and follow the MP4 rules above for game captures.
+
 ## Issue tracking
 
 Use [Planning/ISSUES.md](Planning/ISSUES.md) to keep the private lommaj/ModArena tracker current. Add substantial unrelated discoveries as new epics and stories. Record test evidence before closing each completed story, then check the parent. Leave pending player approvals open. Keep local media out of issues.

@@ -774,6 +774,12 @@ void ASaltRunner::Tick(float Dt)
     }
 }
 
+int32 ASaltRunMode::DefaultSwitches() const
+{
+    return UGameplayStatics::ParseOption(OptionsString,TEXT("Arena"))==TEXT("DustII")
+        ? FArenaRules::Penetration : Super::DefaultSwitches();
+}
+
 void ASaltRunMode::ConfigureMatch()
 {
     if(GameSession && UsesReservedSeats()){
@@ -946,31 +952,52 @@ void ASaltRunMode::ResetModeEffects(AArenaRunner* Player,bool Spawning)
 float SaltBallistics::PassCover(UWorld* World,ACharacter* Shooter,FVector Start,FVector End,
                            int32 Depth,FHitResult& Hit)
 {
-    auto* Cover=Hit.GetComponent();
-    if(!Depth || !Cover || Hit.bStartPenetrating || Cover->ComponentHasTag(SaltBallistics::MatBrick)) return 1.f;
-    float Density=1.f;
-    if(Cover->ComponentHasTag(SaltBallistics::MatWood)) Density=0.45f;
-    else if(Cover->ComponentHasTag(SaltBallistics::MatDrywall)) Density=0.55f;
-    else if(Cover->ComponentHasTag(SaltBallistics::MatMetal)) Density=0.85f;
-    else if(Cover->ComponentHasTag(SaltBallistics::MatSandstone)) Density=1.10f;
-    else if(!Cover->ComponentHasTag(SaltBallistics::CoverTag)) return 1.f;
-    FCollisionQueryParams Query(SCENE_QUERY_STAT(SaltCover),false,Shooter);
-    FHitResult Exit;
-    if(!Cover->LineTraceComponent(Exit,End,Start,Query) || Exit.bStartPenetrating) return 1.f;
+    if(Depth<=0) return 1.f;
     const FVector Ray=(End-Start).GetSafeNormal();
-    const double Distance=FVector::DotProduct(Exit.ImpactPoint-Hit.ImpactPoint,Ray);
-    const double EffectiveDist=Distance*double(Density);
-    if(Distance<=.1 || EffectiveDist>double(Depth) || FVector::DotProduct(Ray,Exit.ImpactNormal)<=0) return 1.f;
-    Query.AddIgnoredComponent(Cover);
-    FHitResult Next;
-    if(auto* Mode=World->GetAuthGameMode<AArenaMode>())
-        FArenaLagComp::Trace(World,Mode->Players,Mode->LagComp.Get(),Start,End,Shooter,Next,Query);
-    else{
-        World->LineTraceSingleByChannel(Next,Start,End,ECC_Visibility,Query);
-        FArenaLagComp::RefineRunnerHit(Start,End,Shooter,Next);
+    FCollisionQueryParams Query(SCENE_QUERY_STAT(SaltCover),false,Shooter);
+    double Spent=0;
+    float Scale=1.f;
+    // Only explicitly authored panel assemblies allow follow-through to
+    // another panel. Keep the single-volume rule for legacy cover.
+    for(int32 Layer=0;Layer<4;++Layer){
+        auto* Cover=Hit.GetComponent();
+        if(!Cover || Hit.bStartPenetrating || Cover->ComponentHasTag(MatBrick)) break;
+        const bool Wood=Cover->ComponentHasTag(MatWood);
+        const bool Shell=Wood && Cover->ComponentHasTag(CrateShell);
+        const bool Panel=Shell || (Wood && Cover->ComponentHasTag(GateBoard));
+        if(Layer && !Panel) break;
+        double Density=1.;
+        if(Wood) Density=.45;
+        else if(Cover->ComponentHasTag(MatDrywall)) Density=.55;
+        else if(Cover->ComponentHasTag(MatMetal)) Density=.85;
+        else if(Cover->ComponentHasTag(MatSandstone)) Density=1.10;
+        else if(!Cover->ComponentHasTag(CoverTag)) break;
+        FHitResult Exit;
+        if(!Cover->LineTraceComponent(Exit,End,Start,Query) || Exit.bStartPenetrating) break;
+        const double Distance=FVector::DotProduct(Exit.ImpactPoint-Hit.ImpactPoint,Ray);
+        if(Distance<=.1 || FVector::DotProduct(Ray,Exit.ImpactNormal)<=0) break;
+        // Two 7 cm skins for crates. Allow extra travel at oblique incidence,
+        // capped for grazes. Gates have one solid 20 cm leaf.
+        double Path=Distance;
+        if(Shell){
+            auto Skin=[&](FVector N){return 7./FMath::Max(.5,FMath::Abs(Ray.Dot(N)));};
+            Path=FMath::Min(Path,Skin(Hit.ImpactNormal)+Skin(Exit.ImpactNormal));
+        }else if(Panel) Path=FMath::Min(Path,40.);
+        Spent+=Path*Density;
+        if(Spent>Depth) break;
+        Query.AddIgnoredComponent(Cover);
+        FHitResult Next;
+        if(auto* Mode=World->GetAuthGameMode<AArenaMode>())
+            FArenaLagComp::Trace(World,Mode->Players,Mode->LagComp.Get(),Start,End,Shooter,Next,Query);
+        else{
+            World->LineTraceSingleByChannel(Next,Start,End,ECC_Visibility,Query);
+            FArenaLagComp::RefineRunnerHit(Start,End,Shooter,Next);
+        }
+        Hit=Next;
+        Scale=.85f-.5f*float(Spent/Depth);
+        if(!Panel || !Hit.bBlockingHit) break;
     }
-    Hit=Next;
-    return .85f-.5f*float(EffectiveDist/double(Depth));
+    return Scale;
 }
 
 bool ASaltRunMode::PlayConversionAction(AArenaRunner* Player,bool Alternate,FVector Start,FVector Aim)
@@ -1059,7 +1086,14 @@ bool ASaltRunMode::PlayConversionAction(AArenaRunner* Player,bool Alternate,FVec
             if(TraceArenaPulse(Start,Shot.End,P,Shot.Hit)){
                 BreakWindow();
                 Contact=true;
-            }else if(!Blade && Shot.Hit.bBlockingHit && CanCross(P)){
+            }else if(!Blade && Shot.Hit.bBlockingHit){
+                const auto* Surface=Shot.Hit.GetComponent();
+                // Explicit timber panels accept any firearm with a depth
+                // budget when the host enables penetration. Glass and
+                // general cover retain their normal kit restrictions.
+                const bool Timber=Surface && (Surface->ComponentHasTag(SaltBallistics::CrateShell) ||
+                    Surface->ComponentHasTag(SaltBallistics::GateBoard));
+                if(!(Timber?Super::CanCross(P):CanCross(P))) continue;
                 const FHitResult Entry=Shot.Hit;
                 Shot.Scale=SaltBallistics::PassCover(GetWorld(),P,Start,Shot.End,SaltBallistics::Profile(Kit).Depth,Shot.Hit);
                 // Emit an entry chip even if the shot continues into open space.
@@ -1420,7 +1454,7 @@ void ASaltRunMode::AdvanceMode(float Dt)
         Alive[Team]=true;
         const FVector Feet=P->GetActorLocation()-FVector(0,0,88);
         for(int32 I=0;I<2;++I)
-            if(FVector::Dist2D(Feet,SaltMap::Site(Match->Layout,I))<=SaltMap::SiteRadius(Match->Layout) && FMath::Abs(Feet.Z)<180)
+            if(FVector::Dist2D(Feet,SaltMap::Site(Match->Layout,I))<=SaltMap::SiteRadius(Match->Layout) && FMath::Abs(Feet.Z-SaltMap::Site(Match->Layout,I).Z)<180)
                 Inside[Team][I]=true;
     }
     const int32 Attack=State->Attacking, Guard=1-Attack;
@@ -1707,8 +1741,17 @@ void ASaltHUD::DrawHUD()
         auto ToRadar=[&](const FVector& WorldPos)->FVector2D{
             const float NX=FMath::Clamp(float(WorldPos.X/FMath::Max(100.,Bounds.X)),-0.92f,0.92f);
             const float NY=FMath::Clamp(float(WorldPos.Y/FMath::Max(100.,Bounds.Y)),-0.92f,0.92f);
+            if(State->Layout==TEXT("DustII")) return FVector2D(Center.X+NY*Half,Center.Y-NX*Half);
             return FVector2D(Center.X+NX*Half,Center.Y+NY*Half);
         };
+        if(State->Layout==TEXT("DustII")){
+            for(const auto& Lane:SaltMap::CisternRoutes()){
+                for(int32 I=1;I<Lane.Num();++I){
+                    const auto A=ToRadar(Lane[I-1]), B=ToRadar(Lane[I]);
+                    DrawLine(A.X,A.Y,B.X,B.Y,FLinearColor(.24f,.35f,.41f,.55f),5.f*RS);
+                }
+            }
+        }
         // Draw Bomb Sites A/B or Hostage/Rescue markers
         if(State->HostageNet.bEnabled){
             const FVector2D RZ=ToRadar(FVector(State->HostageNet.RescueZone));

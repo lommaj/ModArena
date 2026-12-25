@@ -73,6 +73,8 @@ static bool Each(const FObject& Obj,const TCHAR* Name,int32 Min,int32 Max,Visito
 static bool Read(const FString& Layout,FFortressMap& Map)
 {
     const bool High=Layout==TEXT("Cableworks");
+    const bool Canal=Layout==TEXT("2Fort");
+    const bool Gallery=High || Canal;
     const FString File=FPaths::ProjectDir()/TEXT("Mods/Fortress")/(Layout+TEXT(".map.json"));
     const int64 Bytes=IFileManager::Get().FileSize(*File);
     FString Text;
@@ -117,14 +119,14 @@ static bool Read(const FString& Layout,FFortressMap& Map)
            !Number(Team,TEXT("spawnYaw"),-180,180,Map.Yaw[I]) ||
            !ReadPath(Team,TEXT("spawns"),Map.Spawns[I],4,4) ||
            !Paths(Team,TEXT("spawnExits"),Map.Exits[I],4,4) ||
-           !Paths(Team,TEXT("returns"),Map.Returns[I],High?2:0,High?2:0)) return false;
+           !Paths(Team,TEXT("returns"),Map.Returns[I],Gallery?2:0,Gallery?2:0)) return false;
         for(int32 J=0;J<4;++J){
             if(!Map.Exits[I][J][0].Equals(Map.Spawns[I][J]) || !Map.Exits[I][J].Last().Equals(Map.Flags[I])) return false;
             Map.Spawns[I][J].Z+=92;
         }
         for(const auto& Path:Map.Returns[I])
             if(!Path[0].Equals(Map.Flags[I]) || !Path.Last().Equals(Map.Captures[I])) return false;
-        return High ? Map.Captures[I].Z>Map.Flags[I].Z : Map.Captures[I].Equals(Map.Flags[I]);
+        return Gallery ? Map.Captures[I].Z>Map.Flags[I].Z : Map.Captures[I].Equals(Map.Flags[I]);
     })) return false;
     if(!Paths(Root,TEXT("routes"),Map.Routes,High?4:3,8) || !Paths(Root,TEXT("links"),Map.Links,1,24)) return false;
     for(const auto& Path:Map.Routes)
@@ -147,7 +149,7 @@ static bool Read(const FString& Layout,FFortressMap& Map)
         auto& R=Map.Ramps.AddDefaulted_GetRef();
         return Point(Row,TEXT("start"),R.Start) && Point(Row,TEXT("end"),R.End) &&
                Inside(R.Start) && Inside(R.End) && Number(Row,TEXT("width"),100,900,R.Width) &&
-               R.Start.Z==0 && R.Start.Y==R.End.Y && R.End.Z>0 && R.End.Z<=.75*FMath::Abs(R.End.X-R.Start.X);
+               (Canal || R.Start.Z==0) && R.Start.Y==R.End.Y && R.End.Z>R.Start.Z && R.End.Z-R.Start.Z<=.75*FMath::Abs(R.End.X-R.Start.X);
     })) return false;
     if(!Each(Root,TEXT("pads"),High?4:0,High?4:0,[&](const FObject& Row){
         auto& Lift=Map.Pads.AddDefaulted_GetRef();
@@ -174,7 +176,7 @@ static bool Read(const FString& Layout,FFortressMap& Map)
     return !Map.bAttackDefend || !Map.ControlPoints.IsEmpty();
 }
 
-static void Probe(AArenaState* Arena,const FFortressMap& Map)
+static int32 Probe(AArenaState* Arena,const FFortressMap& Map)
 {
     UWorld* World=Arena->GetWorld();
     FCollisionQueryParams Params(SCENE_QUERY_STAT(FortressCheck),false);
@@ -218,10 +220,11 @@ static void Probe(AArenaState* Arena,const FFortressMap& Map)
         ProbePaths(Map.Exits[I]);
         ProbePaths(Map.Returns[I]);
         for(const FVector& P:Map.Spawns[I]){
-            Test(World->LineTraceTestByChannel({0,0,156},P+FVector(0,0,64),ECC_Pawn,Params),TEXT("exposed"),P);
+            Test(World->LineTraceTestByChannel({0,0,Arena->Layout==TEXT("2Fort")?516.:156.},P+FVector(0,0,64),ECC_Pawn,Params),TEXT("exposed"),P);
         }
     }
     UE_LOG(LogTemp,Display,TEXT("FORTRESS check %s total=%d failed=%d"),*Arena->Layout,Checks,Failed);
+    return Failed;
 }
 
 static void Daylight(AArenaState* Arena,bool High)
@@ -330,7 +333,7 @@ static void Markers(AArenaState* Arena,const FFortressMap& Map)
         for(double Y:{-1.,1.})
             Detail((R.Start+R.End)*.5+FVector(0,Y*(R.Width*.5-9),1.5),{Span.Size(),12,1.5},Gold,.32f)->SetWorldRotation(Tilt);
     }
-    const double Height=High?380.:312.;
+    const double Height=High?380.:Arena->Layout==TEXT("2Fort")?302.:312.;
     for(double X:{-490.,490.}){
         Detail({X,0,Height-6},{32,235,12},Steel);
         Detail({X,0,Height-13},{17,214,4},White,4);
@@ -377,6 +380,7 @@ bool AArenaState::BuildFortress()
 {
     FFortressMap Data;
     if(!FFortressMap::Load(Layout,Data)) return false;
+    if(Layout==TEXT("2Fort")) HealthItemPos=FVector(0,DominationGame()?186:0,360);
     Spawn=Data.Spawns[0][0];
     const FVector B=Data.Bounds;
     const bool High=!Data.Pads.IsEmpty();
@@ -392,6 +396,8 @@ bool AArenaState::BuildFortress()
         const FRotator Tilt=Span.Rotation();
         const FVector Normal=Tilt.RotateVector(FVector::UpVector);
         Surface((R.Start+R.End)*.5-Normal*21,{Span.Size(),R.Width,42},Stone,0)->SetWorldRotation(Tilt);
+        // The upper approaches cross the sewer and cannot be filled to the bed.
+        if(R.Start.Z>0) continue;
         constexpr int32 N=16;
         for(int32 J=1;J<N;++J){
             const double Height=R.End.Z*J/N-18;
@@ -416,12 +422,17 @@ bool AArenaState::BuildFortress()
     Limit->SetCastShadow(false);
     if(GetNetMode()!=NM_DedicatedServer){
         Fortress::Daylight(this,High);
-        Fortress::Markers(this,Data);
-        FortressArt::Dress(*this,Data);
+        if(Layout!=TEXT("2Fort") || !Skyline::CladArena(*this)){
+            Fortress::Markers(this,Data);
+            if(Layout!=TEXT("2Fort")) FortressArt::Dress(*this,Data);
+        }
     }
     BuildHealthItem();
     UE_LOG(LogTemp,Display,TEXT("FORTRESS geometry %s routes=%d ramps=%d lifts=%d starts=8"),
         *Layout,Data.Routes.Num(),Data.Ramps.Num(),Data.Pads.Num());
+    if(Layout==TEXT("2Fort") && FParse::Param(FCommandLine::Get(),TEXT("CanalCheck"))){
+        if(Fortress::Probe(this,Data)>0) Tags.Add(TEXT("CanalPathFailed"));
+    }
     if(FParse::Param(FCommandLine::Get(),TEXT("FortressCheck"))){
         GetWorld()->GetTimerManager().SetTimerForNextTick(FTimerDelegate::CreateWeakLambda(this,
             [this,Data=MoveTemp(Data)](){ Fortress::Probe(this,Data); }));

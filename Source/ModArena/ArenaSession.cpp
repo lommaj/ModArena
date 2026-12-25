@@ -1,4 +1,5 @@
 #include "ArenaMode.h"
+#include "FacingWorlds.h"
 #include "ArenaFinisher.h"
 #if !UE_BUILD_SHIPPING
 #include "Conversion/SaltRun.h"
@@ -257,7 +258,7 @@ void AArenaMode::ResetRunner(AArenaRunner* P)
         Match->Layout=="CampingGrounds"?FVector(1180,920,92):
         Match->Layout=="SpaceCTF"?FVector(1950,340,172):
         Match->Layout=="Deck16"?FVector(1280,960,92):
-        Match->Layout=="FacingWorlds"?FVector(2260,240,92):
+        Match->Layout=="FacingWorlds"?FacingWorlds::Start(1.,0)+FVector(0,0,92):
         Match->Layout=="Morpheus"?FVector(1460,340,212):FVector(1060,0,92);
     int32 StartIndex=StartSlot/2;
     if(ArenaTeams::Hosted(*this)){
@@ -270,7 +271,8 @@ void AArenaMode::ResetRunner(AArenaRunner* P)
         }
     }
     const FVector TeamBase=Home;
-    Home.Y+=120*StartIndex;
+    if(Match->Layout=="FacingWorlds") Home=FacingWorlds::Start(Side?1.:-1.,StartIndex)+FVector(0,0,92);
+    else Home.Y+=120*StartIndex;
     if(Match->FreezeGame() && P->Frozen) Home=FreezeStart(*this,P,Side,TeamBase,Home);
     if(SoloDM && Match->Opponents.IsValidIndex(StartSlot-1))
         Home=Match->Opponents[StartSlot-1]+FVector(0,0,92);

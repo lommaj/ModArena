@@ -1,4 +1,5 @@
 #include "ArenaGear.h"
+#include "StreetMarket.h"
 #include "GoreLab.h"
 #include "ArenaBeamTrails.h"
 #include "ArenaViewModel.h"
@@ -548,6 +549,10 @@ void UArenaGearPool::ShowPulse(FVector From,FVector End,FVector Normal,uint8 Sty
     const FVector Axis=FVector(End)-FVector(From);
     const float Distance=Axis.Size();
     if(!FMath::IsFinite(Distance) || (Distance<1 && Type!=EPath::Field && Surface==EArenaImpactSurface::Unknown)) return;
+    // Use the same resolved segment on the host and clients. Entry chips
+    // from penetration are zero length, utility pulses have Burst set.
+    if(!OverridePack && !Burst && Distance>=1.f && Type==EPath::Trace && State->Layout==TEXT("DustII"))
+        if(auto* Market=State->FindComponentByClass<UStreetMarket>()) Market->Strike(From,End);
     if(!OverridePack && State->GetNetMode()==NM_Client && Distance>=1.f && ArenaPulseArt::Direct(Type))
         State->TraceRemains(From,End);
     if(!Pulses) Pulses=MakeShared<FArenaPulseCloud>();

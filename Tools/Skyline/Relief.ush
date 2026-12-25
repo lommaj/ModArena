@@ -1,0 +1,26 @@
+// View-dependent displacement, in texture repeats. The substrate is unchanged
+// at the median height. Mip derivatives remain stable across a mortar edge.
+float2 uv = TexUV.xy;
+float2 dx = ddx(uv), dy = ddy(uv);
+float pixelWidth = max(length(dx),length(dy));
+float3 V = normalize(EyeTS.xyz);
+float fade = (1.-smoothstep(.003,.015,pixelWidth))*smoothstep(.07,.31,V.z);
+float amplitude = Profile.x * fade;
+[branch] if (amplitude < .000025) return uv;
+float2 span = amplitude*V.xy/max(V.z,.24);
+int samples = 6 + int(8.*(1.-saturate(V.z)));
+float stepSize = 1./samples;
+float h = 1.;
+float2 q = uv + span*(h-Profile.y);
+float residual = h-Texture2DSampleGrad(HeightField,HeightFieldSampler,q,dx,dy).r;
+[loop] for (int i=0; i<samples; ++i) {
+    h -= stepSize;
+    q -= span*stepSize;
+    float next = h-Texture2DSampleGrad(HeightField,HeightFieldSampler,q,dx,dy).r;
+    if (next <= 0.) {
+        q += span*(stepSize*saturate(-next/max(.00001,residual-next)));
+        break;
+    }
+    residual = next;
+}
+return q;

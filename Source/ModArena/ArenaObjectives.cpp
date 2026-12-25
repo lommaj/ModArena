@@ -1,4 +1,5 @@
 #include "ArenaMode.h"
+#include "FacingWorlds.h"
 #include "ArenaLagComp.h"
 #include "ArenaLimits.h"
 #include "Fortress.h"
@@ -77,7 +78,15 @@ void AArenaMode::ConfigureMatch()
             CP.Label=Name; CP.Position=Pos; CP.OwnerTeam=-1; CP.Radius=160.f;
             Match->ControlPoints.Add(CP);
         };
-        if(Match->Layout==TEXT("Deck16")){
+        if(Match->Layout==TEXT("2Fort")){
+            AddCP(TEXT("ALPHA"),{-3140,0,448});
+            AddCP(TEXT("BRAVO"),{0,0,360});
+            AddCP(TEXT("CHARLIE"),{3140,0,448});
+        }else if(Match->Layout==TEXT("FacingWorlds")){
+            AddCP(TEXT("ALPHA"),{-3160,0,0});
+            AddCP(TEXT("BRAVO"),{0,0,FacingWorlds::Crest});
+            AddCP(TEXT("CHARLIE"),{3160,0,0});
+        }else if(Match->Layout==TEXT("Deck16")){
             AddCP(TEXT("ALPHA"),{-1240,0,260});
             AddCP(TEXT("BRAVO"),{0,1120,260});
             AddCP(TEXT("CHARLIE"),{1240,0,260});
@@ -128,7 +137,7 @@ void AArenaMode::ConfigureMatch()
             HomeFlags[T]=FVector(T?2620.:-2620.,0.,280.);
             CaptureZones[T]=HomeFlags[T];
         }else if(Match->Layout==TEXT("FacingWorlds")){
-            HomeFlags[T]=FVector(T?2350.:-2350.,0.,0.);
+            HomeFlags[T]=FacingWorlds::Flag(T?1.:-1.);
             CaptureZones[T]=HomeFlags[T];
         }else{
             HomeFlags[T]=FVector(T?Base:-Base,0,0);
@@ -195,6 +204,16 @@ void AArenaMode::ReturnFlag(int32 Team)
     Flag.Position=HomeFlags[Team];
 }
 
+bool FacingWorlds::FindDrop(UWorld& World,const FCollisionQueryParams& Query,FVector& Position)
+{
+    FHitResult Floor;
+    const FVector End(Position.X,Position.Y,-320.);
+    if(!World.LineTraceSingleByChannel(Floor,Position,End,ECC_WorldStatic,Query) ||
+       Floor.bStartPenetrating || Floor.ImpactNormal.Z<.7) return false;
+    Position=Floor.ImpactPoint;
+    return true;
+}
+
 void AArenaMode::ReleaseFlags(int32 PlayerId,bool bReturn)
 {
     if(!Match || PlayerId<0) return;
@@ -210,12 +229,15 @@ void AArenaMode::ReleaseFlags(int32 PlayerId,bool bReturn)
             for(const auto& P:Players) if(IsValid(P.Get())) Query.AddIgnoredActor(P.Get());
             const FVector TraceStart=Flag.Position;
             const FVector TraceEnd=TraceStart-FVector(0,0,2000.);
-            if(GetWorld()->LineTraceSingleByChannel(FloorHit,TraceStart,TraceEnd,ECC_WorldStatic,Query) && FloorHit.bBlockingHit){
+            bool bUnsupported=false;
+            if(Match->Layout==TEXT("FacingWorlds")){
+                bUnsupported=!FacingWorlds::FindDrop(*GetWorld(),Query,Flag.Position);
+            }else if(GetWorld()->LineTraceSingleByChannel(FloorHit,TraceStart,TraceEnd,ECC_WorldStatic,Query) && FloorHit.bBlockingHit){
                 Flag.Position=FloorHit.ImpactPoint;
             }else{
                 Flag.Position.Z-=88.;
             }
-            bool bInHazard=Flag.Position.Z<-100.;
+            bool bInHazard=bUnsupported || Flag.Position.Z<-100.;
             for(const auto& Z:Match->HazardZones)
                 if(Z.bReturnFlags && Z.Bounds.IsInside(Flag.Position)){ bInHazard=true; break; }
             if(bInHazard){

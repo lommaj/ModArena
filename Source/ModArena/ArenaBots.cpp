@@ -29,7 +29,7 @@ TArray<FVector> AArenaMode::Circuit() const
     if(Match->Layout=="CampingGrounds") return {{-860,-540,92},{860,-540,92},{860,540,92},{-860,540,92}};
     if(Match->Layout=="SpaceCTF") return {{-1520,-380,92},{1520,-380,92},{1520,380,92},{-1520,380,92}};
     if(Match->Layout=="Deck16") return {{-920,-440,92},{920,-440,92},{920,440,92},{-920,440,92}};
-    if(Match->Layout=="FacingWorlds") return {{-1800,-240,92},{1800,-240,92},{1800,240,92},{-1800,240,92}};
+    if(Match->Layout=="FacingWorlds") return {{-3160,-760,92},{3160,-760,92},{3160,760,92},{-3160,760,92}};
     if(Match->Layout=="Morpheus") return {{-1380,-380,92},{1380,-380,92},{1380,380,92},{-1380,380,92}};
     return {{-965,-285,92},{965,-285,92},{965,285,92},{-965,285,92}};
 }

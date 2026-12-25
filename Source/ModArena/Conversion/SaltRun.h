@@ -250,6 +250,7 @@ class ASaltRunMode : public AArenaMode
 #endif
 public:
     ASaltRunMode();
+    virtual int32 DefaultSwitches() const override;
     virtual void ConfigureMatch() override;
     virtual void PreLogin(const FString& Options,const FString& Address,const FUniqueNetIdRepl& ID,FString& ErrorMessage) override;
     virtual void AddRunner(APlayerController* PC) override;

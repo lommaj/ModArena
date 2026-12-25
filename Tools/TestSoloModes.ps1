@@ -3,7 +3,8 @@
 param(
     [string]$EngineRoot="$HOME\Epic Games\UE_5.9",
     [ValidateSet('FREEZE','INSTAFREEZE','SALTRUN')][string[]]$Mode=@('FREEZE','INSTAFREEZE','SALTRUN'),
-    [ValidateRange(10,900)][int]$TimeoutSeconds=180
+    [ValidateRange(10,900)][int]$TimeoutSeconds=180,
+    [ValidateSet('Saltworks','DustII')][string]$StrikeMap='Saltworks'
 )
 $ErrorActionPreference='Stop'
 $project=Split-Path -Parent $PSScriptRoot
@@ -17,7 +18,7 @@ foreach($name in ($Mode.ToUpperInvariant() | Select-Object -Unique)){
     $folder=(New-Item -ItemType Directory -Path (Join-Path $run $name)).FullName
     $log=Join-Path $folder 'Game.log'
     $salt=$name -eq 'SALTRUN'
-    $map=if($salt){'Saltworks'}else{'Foundry'}
+    $map=if($salt){$StrikeMap}else{'Foundry'}
     $class=if($salt){'SaltRunMode'}else{'ArenaMode'}
     $goal=if($salt){2}else{3}
     $url="/Engine/Maps/Entry?game=/Script/ModArena.$($class)?Arena=$($map)?Mode=$($name)?Profile=Foundry?Front=Match"
@@ -73,23 +74,23 @@ foreach($name in ($Mode.ToUpperInvariant() | Select-Object -Unique)){
         }
         if($salt){
             $rounds=[int]$values[4].Value
-            $economy=[regex]::Match($text,'TEAMAI economy purchases=(\d+) retained=(\d+) armor=(\d+)')
+            $economy=[regex]::Match($text,'TEAMAI economy purchases=(\d+) retained=(\d+) armor=(\d+) pistols=(\d+)')
             $purchases=[int]$economy.Groups[1].Value
             $kept=[int]$economy.Groups[2].Value
-            $armor=@($events|Where-Object event -eq 'salt.armor')
+            $armor=@($events|Where-Object event -in 'salt.armor','salt.helmet')
             $buys=@($events|Where-Object event -eq 'salt.kit')
             $retained=@($events|Where-Object event -eq 'salt.retained')
             $balances=@($events|Where-Object event -eq 'salt.credits')
             if($buys.Count -ne $purchases -or $retained.Count -ne $kept -or
-                ($buys+$retained|Where-Object {$_.value -notin 1..8 -or $_.actor -notin $joins.actor}) -or
-                !$balances.Count -or ($balances|Where-Object {$_.value -lt 0 -or $_.value -gt 10 -or $_.actor -notin $joins.actor})){
+                ($buys+$retained|Where-Object {$_.value -notin 1,2,3,4,5,6,9 -or $_.actor -notin $joins.actor}) -or
+                !$balances.Count -or ($balances|Where-Object {$_.value -lt 0 -or $_.value -gt 16000 -or $_.actor -notin $joins.actor})){
                 throw 'Invalid kit, retention or credit telemetry'
             }
             if(!($buys|Where-Object value -in 3,4,5,6)){throw 'No expanded Salt kit was purchased by a bot'}
             if(!$economy.Success -or $purchases -ne [int]$values[5].Value -or $purchases -lt 3 -or
                 !$armor.Count -or $armor.Count -ne [int]$economy.Groups[3].Value -or
-                ($armor|Where-Object {$_.value -ne 25 -or $_.actor -notin $joins.actor}) -or
-                $rounds -notin 2,3 -or $purchases+$kept -ne 3*$rounds -or [int]$values[6].Value -ne 1 -or
+                ($armor|Where-Object {$_.value -ne 100 -or $_.actor -notin $joins.actor}) -or
+                $rounds -notin 2,3 -or [int]$economy.Groups[4].Value -ne 3 -or $purchases+$kept -ne 3*($rounds-1) -or [int]$values[6].Value -ne 1 -or
                 @($events | Where-Object event -eq 'score.team').Count -ne $rounds -or
                 !$text.Contains('FLOW server phase=Results cause=MatchWon') -or
                 !$text.Contains('TEAMAI salt phase=Live round=2 attack=1')){

@@ -9,7 +9,7 @@ float PassCover(UWorld* World,ACharacter* Shooter,FVector Start,FVector End,int3
 struct FProfile
 {
     int32 Critical;   // Head damage or rear knife hit. Zero keeps body damage.
-    int32 Depth;      // Maximum path through one designated hollow cover volume.
+    int32 Depth;      // Effective cover depth in cm.
     float Kick;
     bool SinglePress;
 };
@@ -57,6 +57,8 @@ inline const FName CoverTag(TEXT("SaltHollowCover"));
 // Surface material tags for Counter-Strike style bullet penetration.
 // Brick / heavy masonry is impenetrable; wood, drywall/plaster, sheet metal,
 // and thin sandstone corners permit calibrated wallbangs based on thickness.
+inline const FName CrateShell(TEXT("SaltCrateShell"));
+inline const FName GateBoard(TEXT("SaltGateBoard"));
 inline const FName MatWood(TEXT("SaltMat_Wood"));           // 0.45x effective thickness (doors, crates, desks)
 inline const FName MatDrywall(TEXT("SaltMat_Drywall"));     // 0.55x effective thickness (plaster, sheetrock, cubicles)
 inline const FName MatMetal(TEXT("SaltMat_Metal"));         // 0.85x effective thickness (sheet steel, vents, containers)

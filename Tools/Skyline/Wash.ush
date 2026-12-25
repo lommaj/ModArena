@@ -1,0 +1,48 @@
+// The 138.24 m survey bakes height in R and wall/cover clearance in G.
+// BA are tileable multiscale erosion and vertical weathering fields.
+float3 p = Position.xyz;
+float2 uv = p.xy / 13824. + .5;
+float2 survey = Texture2DSample(StreetMap,StreetMapSampler,saturate(uv)).rg;
+float ground = 650.*survey.x-100.;
+float z = p.z-ground;
+float margin = survey.y*350.;
+float3 N = abs(cross(ddx(p),ddy(p)));
+float horizontal = smoothstep(.66,.92,N.z/max(.00001,length(N)));
+float2 plane = lerp(float2(N.x>N.y?p.y:p.x,-p.z),p.xy,horizontal);
+float2 broad = Texture2DSample(StreetMap,StreetMapSampler,plane/1300.).ba;
+float2 fine = Texture2DSample(StreetMap,StreetMapSampler,plane/287.+.32).ba;
+float grain = Texture2DSample(StreetMap,StreetMapSampler,plane/54.).b;
+float patina = .53*broad.x+.29*fine.x+.18*grain;
+float drip = smoothstep(.60,.91,.71*broad.y+.29*fine.y);
+float foot = (1.-smoothstep(6.,111.,z+100.*(patina-.5)))*smoothstep(-42.,-9.,z);
+float edge = 1.-smoothstep(1.,142.,margin+111.*(patina-.5));
+float ambient = lerp(.32,1.,pow(saturate(Occlusion),1.75));
+float3 base = Pigment.rgb * Dye.rgb;
+float3 rock = Texture2DSample(StoneFace,StoneFaceSampler,plane/301.).rgb;
+float weather = .74+.48*patina-.20*drip*(1.-horizontal);
+if (FinishKind>2.5)
+{
+    // Timber becomes pale along sun-bleached fibres and darkens at the sill.
+    return saturate(base*weather*ambient*(1.-.24*foot)+float3(.074,.046,.02)*smoothstep(.6,.81,patina));
+}
+if (FinishKind>1.5)
+{
+    // Small islands of broken lime plaster expose an older sandstone course.
+    float damage = patina+.11*drip+.13*foot+.13*(.65-Occlusion);
+    float cut = smoothstep(.714,.747,damage)*(1.-horizontal);
+    float lip = smoothstep(.684,.72,damage)*(1.-cut)*(1.-horizontal);
+    base = lerp(base*lerp(1.,.62,lip),rock*float3(.87,.75,.61),cut);
+}
+float bed = horizontal*(1.-smoothstep(8.,31.,abs(z)));
+float road = saturate(1.-abs(FinishKind-1.));
+float dust = saturate(.19*road+edge*.46+smoothstep(.48,.76,patina)*.54);
+float3 sand = float3(.46,.322,.187)*(.66+.57*grain+.19*fine.x);
+// Leave the mortar joint visible where loose sand catches between stones.
+base = lerp(base,sand,bed*dust*.59*smoothstep(.48,.97,Occlusion));
+// Survey mask for Long and the incline, sampled continuously across slabs.
+float2 roadUV = (float2(p.y,-p.x)/13.5+float2(-321.,478.))/float2(102.,512.);
+float4 tracks = Texture2DSample(Tracks,TracksSampler,saturate(roadUV));
+base = lerp(base,tracks.rgb,bed*road*tracks.a);
+float contact = lerp(1.,1.-.45*(1.-smoothstep(0.,39.,margin)),bed);
+base *= lerp(float3(1.,1.,1.),float3(.71,.61,.49),foot*(1.-horizontal));
+return saturate(base*ambient*weather*contact);

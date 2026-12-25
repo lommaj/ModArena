@@ -185,6 +185,8 @@ public:
     bool bRelayCrew=false;
     bool bSaltSeries=false;
     bool bSaltDefusal=false;
+    bool bCisternPenetration=true;
+    int32 LobbySwitches() const;
     int32 SaltMapChoice=0; // 0=Saltworks Hold, 1=Saltworks Defusal, 2=DustII, 3=Inferno, 4=Nuke, 5=Office Hostage
     FArenaBindings Bindings,BindDraft;
     FArenaGraphicsSettings Graphics,GraphicsDraft;
