@@ -1,9 +1,84 @@
 #include "CanalPlay.h"
 #include "ArenaMode.h"
+#include "Fortress.h"
 #include "Components/PointLightComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
+
+namespace
+{
+    TArray<FFortressWater> GActiveWaterVolumes;
+
+    double SingleWaterSurface(const FFortressWater& W, const FVector& P)
+    {
+        const double HalfX=double(W.Size.X)*.5;
+        const double HalfY=double(W.Size.Y)*.5;
+        if(FMath::Abs(P.X-W.Center.X)>HalfX || FMath::Abs(P.Y-W.Center.Y)>HalfY)
+            return -BIG_NUMBER;
+        const double Top=double(W.SurfaceZ);
+        if(!W.bHasDrain) return Top;
+        const double T=FMath::SmoothStep(double(W.DrainMinX),double(W.DrainMaxX),P.X);
+        const bool bMinCloser=FMath::Abs(double(W.DrainMinX)-W.Center.X)<=FMath::Abs(double(W.DrainMaxX)-W.Center.X);
+        return FMath::Lerp(Top,double(W.DrainZ),bMinCloser?T:(1.-T));
+    }
+
+    FLinearColor WaterFoamColor(const FVector& P)
+    {
+        for(const auto& W:GActiveWaterVolumes){
+            if(SingleWaterSurface(W,P)!=-BIG_NUMBER) return W.Color;
+        }
+        return FLinearColor(.28f,.75f,.91f);
+    }
+}
+
+void Canal::SetActiveVolumes(const TArray<FFortressWater>& Volumes)
+{
+    GActiveWaterVolumes=Volumes;
+}
+
+void Canal::ClearActiveVolumes()
+{
+    GActiveWaterVolumes.Reset();
+}
+
+bool Canal::HasActiveVolumes()
+{
+    return !GActiveWaterVolumes.IsEmpty();
+}
+
+double Canal::SurfaceIn(FVector P,const TArray<FFortressWater>& Volumes)
+{
+    double Best=-BIG_NUMBER;
+    for(const auto& W:Volumes){
+        const double Level=SingleWaterSurface(W,P);
+        if(Level>Best) Best=Level;
+    }
+    return Best==-BIG_NUMBER?0.:Best;
+}
+
+bool Canal::UnderwaterIn(FVector P,const TArray<FFortressWater>& Volumes)
+{
+    for(const auto& W:Volumes){
+        const double Level=SingleWaterSurface(W,P);
+        if(Level==-BIG_NUMBER) continue;
+        const double Bottom=double(W.Center.Z)-double(W.Size.Z)*.5;
+        if(P.Z>=Bottom && P.Z<Level) return true;
+    }
+    return false;
+}
+
+double Canal::ActiveSurface(FVector P,bool bLegacy2Fort)
+{
+    if(!GActiveWaterVolumes.IsEmpty()) return SurfaceIn(P,GActiveWaterVolumes);
+    return bLegacy2Fort?Surface(P):0.;
+}
+
+bool Canal::ActiveUnderwater(FVector P,bool bLegacy2Fort)
+{
+    if(!GActiveWaterVolumes.IsEmpty()) return UnderwaterIn(P,GActiveWaterVolumes);
+    return bLegacy2Fort?Underwater(P):false;
+}
 
 double Canal::Surface(FVector P)
 {
@@ -29,9 +104,12 @@ void UArenaMovement::UpdateCharacterStateBeforeMovement(float Dt)
     Super::UpdateCharacterStateBeforeMovement(Dt);
     if(!HasValidData() || (!IsMovingOnGround() && !IsFalling() && !IsSwimming())) return;
     const auto* S=GetWorld()->GetGameState<AArenaState>();
-    if(!S || S->Layout!=TEXT("2Fort")) return;
+    if(!S) return;
+    const bool bLegacy2Fort=S->Layout==TEXT("2Fort");
+    const bool bUseVolumes=FFortressMap::IsFortressLayout(S->Layout) && Canal::HasActiveVolumes();
+    if(!bLegacy2Fort && !bUseVolumes) return;
     const FVector At=UpdatedComponent->GetComponentLocation();
-    const bool Wet=At.Z>0 && At.Z<Canal::Surface(At);
+    const bool Wet=bUseVolumes?Canal::UnderwaterIn(At,GActiveWaterVolumes):(At.Z>0 && At.Z<Canal::Surface(At));
     if(Wet && !IsSwimming()){
         bGroundStep=false;
         SetMovementMode(MOVE_Swimming);
@@ -48,7 +126,9 @@ void UArenaMovement::PhysSwimming(float Dt,int32 Iterations)
 {
     if(Dt<MIN_TICK_TIME || !HasValidData()) return;
     const auto* S=GetWorld()->GetGameState<AArenaState>();
-    if(!S || S->Layout!=TEXT("2Fort")){
+    const bool bLegacy2Fort=S && S->Layout==TEXT("2Fort");
+    const bool bUseVolumes=S && FFortressMap::IsFortressLayout(S->Layout) && Canal::HasActiveVolumes();
+    if(!S || (!bLegacy2Fort && !bUseVolumes)){
         Super::PhysSwimming(Dt,Iterations);
         return;
     }
@@ -59,8 +139,9 @@ void UArenaMovement::PhysSwimming(float Dt,int32 Iterations)
     float Remaining=Dt;
     while(Remaining>=MIN_TICK_TIME && Iterations<MaxSimulationIterations && IsSwimming()){
         const FVector At=UpdatedComponent->GetComponentLocation();
-        const double Level=Canal::Surface(At);
-        if(At.Z>=Level || At.Z<0){
+        const double Level=Canal::ActiveSurface(At,bLegacy2Fort);
+        const bool bStillWet=bUseVolumes?Canal::UnderwaterIn(At,GActiveWaterVolumes):(At.Z>=0 && At.Z<Level);
+        if(!bStillWet){
             SetMovementMode(MOVE_Falling);
             StartNewPhysics(Remaining,Iterations);
             return;
@@ -95,8 +176,8 @@ UCanalEffects::UCanalEffects()
 
 void UCanalEffects::Splash(AArenaState& S,FVector At,bool Entering)
 {
-    At.Z=Canal::Surface(At)+4;
-    const FLinearColor Foam(.28f,.75f,.91f);
+    At.Z=Canal::ActiveSurface(At,S.Layout==TEXT("2Fort"))+4;
+    const FLinearColor Foam=WaterFoamColor(At);
     if(auto* Pool=S.FindComponentByClass<UArenaGearPool>())
         Pool->EmitShockwave(At,Foam,Entering?96.f:46.f,Entering?.53f:.32f,Entering);
     if(!Entering) return;
@@ -106,7 +187,7 @@ void UCanalEffects::Splash(AArenaState& S,FVector At,bool Entering)
         auto& D=Spray[Cursor];
         Cursor=(Cursor+1)%40;
         if(!D.Mesh.IsValid()){
-            auto* Bead=S.Panel(At,FVector(4),Foam,.6,false);
+            auto* Bead=S.Panel(At,FVector(4),Foam,.6f,false);
             Bead->SetStaticMesh(S.Sphere);
             Bead->SetCanEverAffectNavigation(false);
             D.Mesh=Bead;
@@ -129,28 +210,32 @@ void UCanalEffects::TickComponent(float Dt,ELevelTick Type,FActorComponentTickFu
 
 void UCanalEffects::Present(AArenaState& S,float Dt)
 {
-    for(int32 T=0;T<2;++T){
-        const bool Alert=S.Flags.IsValidIndex(T) && !S.Flags[T].Home() && S.Winner<0;
-        const double X=T?1.:-1.;
-        const FVector Positions[]={{X*4830,0,308},{X*2330,0,1100},{X*2870,0,688}};
-        for(int32 J=0;J<3;++J){
-            auto& Lamp=Alerts[T][J];
-            if(Alert && !Lamp.IsValid()){
-                auto* L=NewObject<UPointLightComponent>(&S);
-                L->ComponentTags.Add(TEXT("FortAlarm"));
-                L->SetMobility(EComponentMobility::Movable);
-                L->SetWorldLocation(Positions[J]);
-                L->SetIntensityUnits(ELightUnits::Candelas);
-                L->SetLightColor(T?FLinearColor(.07f,.38f,1.f):FLinearColor(1.f,.09f,.018f));
-                L->SetCastShadows(false);
-                L->SetAttenuationRadius(680);
-                L->SetSourceRadius(42);
-                L->RegisterComponent();
-                Lamp=L;
-            }
-            if(Lamp.IsValid()){
-                Lamp->SetVisibility(Alert);
-                if(Alert) Lamp->SetIntensity(360+180*FMath::Sin(S.Elapsed*3.5f));
+    const bool bLegacy2Fort=S.Layout==TEXT("2Fort");
+    const bool bUseVolumes=FFortressMap::IsFortressLayout(S.Layout) && Canal::HasActiveVolumes();
+    if(bLegacy2Fort){
+        for(int32 T=0;T<2;++T){
+            const bool Alert=S.Flags.IsValidIndex(T) && !S.Flags[T].Home() && S.Winner<0;
+            const double X=T?1.:-1.;
+            const FVector Positions[]={{X*4830,0,308},{X*2330,0,1100},{X*2870,0,688}};
+            for(int32 J=0;J<3;++J){
+                auto& Lamp=Alerts[T][J];
+                if(Alert && !Lamp.IsValid()){
+                    auto* L=NewObject<UPointLightComponent>(&S);
+                    L->ComponentTags.Add(TEXT("FortAlarm"));
+                    L->SetMobility(EComponentMobility::Movable);
+                    L->SetWorldLocation(Positions[J]);
+                    L->SetIntensityUnits(ELightUnits::Candelas);
+                    L->SetLightColor(T?FLinearColor(.07f,.38f,1.f):FLinearColor(1.f,.09f,.018f));
+                    L->SetCastShadows(false);
+                    L->SetAttenuationRadius(680);
+                    L->SetSourceRadius(42);
+                    L->RegisterComponent();
+                    Lamp=L;
+                }
+                if(Lamp.IsValid()){
+                    Lamp->SetVisibility(Alert);
+                    if(Alert) Lamp->SetIntensity(360+180*FMath::Sin(S.Elapsed*3.5f));
+                }
             }
         }
     }
@@ -160,7 +245,8 @@ void UCanalEffects::Present(AArenaState& S,float Dt)
         auto* P=*It;
         const FVector At=P->GetActorLocation();
         auto& Wake=Swimmers.FindOrAdd(P);
-        if(P->Health<=0 || P->InvisTime>0 || !Canal::Underwater(At)){
+        const bool bWet=bUseVolumes?Canal::UnderwaterIn(At,GActiveWaterVolumes):(bLegacy2Fort && Canal::Underwater(At));
+        if(P->Health<=0 || P->InvisTime>0 || !bWet){
             Wake={};
             continue;
         }

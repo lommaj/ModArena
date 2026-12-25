@@ -113,6 +113,11 @@ public:
     FVector HealthItemPos=FVector::ZeroVector;
     bool bHasHealthItem=true;
     FVector Spawn=FVector(-1060,0,92);
+    // Optional per-map gravity multiplier (1.f by default). Reset before Build*() in
+    // Foundry.cpp; map builders such as MapMorpheus.cpp can set e.g. CustomMapGravityScale = 0.35f.
+    // Integrator: multiply by State->MapGravityScale() at ArenaRunner.cpp:749 (and Match->MapGravityScale() at ArenaBots.cpp:58).
+    float CustomMapGravityScale=1.f;
+    float MapGravityScale() const { return CustomMapGravityScale; }
     UStaticMeshComponent* Panel(FVector At,FVector Size,FLinearColor Tint,float Glow=0,bool Solid=true);
     UPROPERTY() TObjectPtr<UStaticMesh> Block;
     UPROPERTY() TObjectPtr<UStaticMesh> Sphere;

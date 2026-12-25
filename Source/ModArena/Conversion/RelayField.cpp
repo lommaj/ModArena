@@ -240,7 +240,7 @@ void ARelayRunner::CalcCamera(float DeltaTime,FMinimalViewInfo& OutResult)
     const double Floor=GetActorLocation().Z-GetCapsuleComponent()->GetScaledCapsuleHalfHeight();
     OutResult.Location.Z=FMath::Lerp(OutResult.Location.Z,Floor+23.,double(Weight));
     OutResult.Rotation.Roll+=11.*Weight;
-    if(const auto* S=GetWorld()?GetWorld()->GetGameState<AArenaState>():nullptr; S && S->Layout==TEXT("2Fort") && Canal::Underwater(OutResult.Location)){
+    if(const auto* S=GetWorld()?GetWorld()->GetGameState<AArenaState>():nullptr; S && Canal::ActiveUnderwater(OutResult.Location,S->Layout==TEXT("2Fort"))){
         Canal::Grade(OutResult.PostProcessSettings);
         OutResult.PostProcessBlendWeight=1;
     }

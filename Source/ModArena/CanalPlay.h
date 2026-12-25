@@ -7,6 +7,7 @@
 class AArenaState;
 class AArenaRunner;
 class UPointLightComponent;
+struct FFortressWater;
 struct FPostProcessSettings;
 
 namespace Canal
@@ -15,6 +16,15 @@ namespace Canal
     double Surface(FVector P);
     inline bool Underwater(FVector P) {return P.Z>=0 && P.Z<Surface(P);}
     void Grade(FPostProcessSettings& Settings);
+
+    // Multi-volume water helpers for Fortress Schema v2 maps (e.g. Well twin moats).
+    void SetActiveVolumes(const TArray<FFortressWater>& Volumes);
+    void ClearActiveVolumes();
+    bool HasActiveVolumes();
+    double SurfaceIn(FVector P,const TArray<FFortressWater>& Volumes);
+    bool UnderwaterIn(FVector P,const TArray<FFortressWater>& Volumes);
+    double ActiveSurface(FVector P,bool bLegacy2Fort);
+    bool ActiveUnderwater(FVector P,bool bLegacy2Fort);
 }
 
 // Local presentation only. Read replicated runner positions and flag state.

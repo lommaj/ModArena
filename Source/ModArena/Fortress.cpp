@@ -71,6 +71,52 @@ static bool Each(const FObject& Obj,const TCHAR* Name,int32 Min,int32 Max,Visito
     return true;
 }
 
+static bool Integer(const FObject& Obj,const TCHAR* Name,int32 Min,int32 Max,int32& Out)
+{
+    double V=0;
+    if(!Obj->HasTypedField<EJson::Number>(Name) || !Obj->TryGetNumberField(Name,V) ||
+       !FMath::IsFinite(V) || V<Min || V>Max || !FMath::IsNearlyEqual(V,FMath::RoundToDouble(V))) return false;
+    Out=int32(FMath::RoundToDouble(V));
+    return true;
+}
+
+static bool ValidId(const FObject& Obj,TSet<FString>& Seen,FName& Out)
+{
+    FString S;
+    if(!Obj->HasTypedField<EJson::String>(TEXT("id")) || !Obj->TryGetStringField(TEXT("id"),S) ||
+       S.IsEmpty() || S.Len()>64 || !S.TrimStartAndEnd().Equals(S,ESearchCase::CaseSensitive)) return false;
+    const FString Key=S.ToLower();
+    if(Seen.Contains(Key)) return false;
+    Seen.Add(Key);
+    Out=FName(*S);
+    return true;
+}
+
+static bool ReadColor(const FObject& Obj,const TCHAR* Name,FLinearColor& Out)
+{
+    if(!Obj->HasField(Name)) return true;
+    const FList* Values=nullptr;
+    if(!Obj->HasTypedField<EJson::Array>(Name) || !Obj->TryGetArrayField(Name,Values) ||
+       !Values || (Values->Num()!=3 && Values->Num()!=4)) return false;
+    float C[4]={0.f,0.f,0.f,1.f};
+    for(int32 I=0;I<Values->Num();++I){
+        const auto& N=(*Values)[I];
+        double V=0;
+        if(!N || N->Type!=EJson::Number || !N->TryGetNumber(V) || !FMath::IsFinite(V) || V<0. || V>1.) return false;
+        C[I]=float(V);
+    }
+    Out=FLinearColor(C[0],C[1],C[2],C[3]);
+    return true;
+}
+
+template<class Visitor>
+static bool EachOptional(const FObject& Obj,const TCHAR* Name,int32 Max,Visitor Visit)
+{
+    if(!Obj->HasField(Name)) return true;
+    if(!Obj->HasTypedField<EJson::Array>(Name)) return false;
+    return Each(Obj,Name,0,Max,Visit);
+}
+
 static bool Read(const FString& Layout,FFortressMap& Map)
 {
     const bool High=Layout==TEXT("Cableworks");
@@ -79,16 +125,20 @@ static bool Read(const FString& Layout,FFortressMap& Map)
     const FString File=FPaths::ProjectDir()/TEXT("Mods/Fortress")/(Layout+TEXT(".map.json"));
     const int64 Bytes=IFileManager::Get().FileSize(*File);
     FString Text;
-    if(Bytes<1 || Bytes>65536 || !FFileHelper::LoadFileToString(Text,*File)) return false;
+    if(Bytes<1 || Bytes>262144 || !FFileHelper::LoadFileToString(Text,*File)) return false;
     const auto Reader=TJsonReaderFactory<>::Create(Text);
     FObject Root;
-    float Version=0;
+    int32 Version=0;
     if(!FJsonSerializer::Deserialize(Reader,Root) || !Root ||
-        !Number(Root,TEXT("version"),1,1,Version) || !Same(Root,TEXT("id"),Layout) ||
+        !Integer(Root,TEXT("version"),1,2,Version) || !Same(Root,TEXT("id"),Layout) ||
         !Same(Root,TEXT("units"),TEXT("cm")) ||
         (!Same(Root,TEXT("mode"),TEXT("CTF")) && !Same(Root,TEXT("mode"),TEXT("AD"))) ||
         !Point(Root,TEXT("bounds"),Map.Bounds)) return false;
+    Map.Version=Version;
     Map.bAttackDefend=Same(Root,TEXT("mode"),TEXT("AD"));
+    if(Root->HasField(TEXT("attackerTeam"))){
+        if(!Integer(Root,TEXT("attackerTeam"),0,1,Map.AttackerTeam)) return false;
+    }
     const FVector B=Map.Bounds;
     if(B.X<1500 || B.X>10000 || B.Y<1000 || B.Y>10000 || B.Z<800 || B.Z>4000) return false;
     auto Inside=[&](FVector P){
@@ -174,6 +224,106 @@ static bool Read(const FString& Layout,FFortressMap& Map)
             Map.ControlPoints.Add(CP);
         }
     }
+    // Schema v2 optional arrays. Absent fields remain empty for full v1 compatibility.
+    TSet<FString> WaterIds;
+    if(!EachOptional(Root,TEXT("waterVolumes"),16,[&](const FObject& Row){
+        auto& W=Map.WaterVolumes.AddDefaulted_GetRef();
+        if(!ValidId(Row,WaterIds,W.Id) ||
+           !Point(Row,TEXT("center"),W.Center) || !Point(Row,TEXT("size"),W.Size) ||
+           W.Size.GetMin()<=0 ||
+           !Number(Row,TEXT("surfaceZ"),-1000.f,float(B.Z),W.SurfaceZ)) return false;
+        const FVector Extent=W.Center.GetAbs()+W.Size*.5;
+        if(Extent.X>B.X || Extent.Y>B.Y || W.Center.Z-W.Size.Z*.5<-1000. || W.Center.Z+W.Size.Z*.5>B.Z) return false;
+        const bool bAnyDrain=Row->HasField(TEXT("drainMinX")) || Row->HasField(TEXT("drainMaxX")) || Row->HasField(TEXT("drainZ"));
+        if(bAnyDrain){
+            if(!Number(Row,TEXT("drainMinX"),float(-B.X),float(B.X),W.DrainMinX) ||
+               !Number(Row,TEXT("drainMaxX"),float(-B.X),float(B.X),W.DrainMaxX) ||
+               !Number(Row,TEXT("drainZ"),-1000.f,W.SurfaceZ,W.DrainZ) ||
+               W.DrainMinX>=W.DrainMaxX) return false;
+            W.bHasDrain=true;
+        }
+        return ReadColor(Row,TEXT("color"),W.Color);
+    })) return false;
+    TSet<FString> GrateIds;
+    if(!EachOptional(Root,TEXT("destructibleGrates"),32,[&](const FObject& Row){
+        auto& G=Map.Grates.AddDefaulted_GetRef();
+        if(!ValidId(Row,GrateIds,G.Id) ||
+           !Point(Row,TEXT("center"),G.Center) || !Point(Row,TEXT("size"),G.Size) ||
+           G.Size.GetMin()<=0) return false;
+        const FVector Extent=G.Center.GetAbs()+G.Size*.5;
+        if(Extent.X>B.X || Extent.Y>B.Y || Extent.Z>B.Z) return false;
+        if(Row->HasField(TEXT("material"))){
+            if(Same(Row,TEXT("material"),TEXT("concrete"))) G.Kind=0;
+            else if(Same(Row,TEXT("material"),TEXT("rust"))) G.Kind=1;
+            else if(Same(Row,TEXT("material"),TEXT("corrugated"))) G.Kind=5;
+            else return false;
+        }
+        if(Row->HasField(TEXT("requiresDetpack"))){
+            if(!Row->HasTypedField<EJson::Boolean>(TEXT("requiresDetpack")) ||
+               !Row->TryGetBoolField(TEXT("requiresDetpack"),G.bRequiresDetpack)) return false;
+        }
+        if(Row->HasField(TEXT("hp"))){
+            if(!Number(Row,TEXT("hp"),1.f,10000.f,G.HP)) return false;
+        }
+        return true;
+    })) return false;
+    TSet<FString> ElevatorIds;
+    if(!EachOptional(Root,TEXT("elevators"),16,[&](const FObject& Row){
+        auto& E=Map.Elevators.AddDefaulted_GetRef();
+        if(!ValidId(Row,ElevatorIds,E.Id) ||
+           !Point(Row,TEXT("center"),E.Center) || !Point(Row,TEXT("size"),E.Size) ||
+           E.Size.GetMin()<=0 ||
+           !Number(Row,TEXT("bottomZ"),0.f,float(B.Z),E.BottomZ) ||
+           !Number(Row,TEXT("topZ"),0.f,float(B.Z),E.TopZ) ||
+           E.TopZ<=E.BottomZ) return false;
+        const FVector Extent=E.Center.GetAbs()+E.Size*.5;
+        if(Extent.X>B.X || Extent.Y>B.Y || E.TopZ+E.Size.Z*.5>B.Z) return false;
+        if(Row->HasField(TEXT("period"))){
+            if(!Number(Row,TEXT("period"),1.f,60.f,E.Period)) return false;
+        }
+        return true;
+    })) return false;
+    TSet<int32> StageIndices;
+    if(!EachOptional(Root,TEXT("stages"),16,[&](const FObject& Row){
+        auto& St=Map.Stages.AddDefaulted_GetRef();
+        if(!Integer(Row,TEXT("index"),0,15,St.Index) || StageIndices.Contains(St.Index)) return false;
+        StageIndices.Add(St.Index);
+        FString NameStr;
+        if(!Row->HasTypedField<EJson::String>(TEXT("name")) || !Row->TryGetStringField(TEXT("name"),NameStr) ||
+           NameStr.IsEmpty() || NameStr.Len()>64) return false;
+        St.Name=FName(*NameStr);
+        if(Row->HasField(TEXT("attackerTeam"))){
+            if(!Integer(Row,TEXT("attackerTeam"),0,1,St.AttackerTeam)) return false;
+        }
+        if(Row->HasField(TEXT("setupSeconds"))){
+            if(!Number(Row,TEXT("setupSeconds"),0.f,300.f,St.SetupSeconds)) return false;
+        }
+        if(Row->HasField(TEXT("flagPos"))){
+            if(!Point(Row,TEXT("flagPos"),St.FlagPos) || !Inside(St.FlagPos)) return false;
+            St.bHasFlagPos=true;
+        }
+        if(Row->HasField(TEXT("capturePos"))){
+            if(!Point(Row,TEXT("capturePos"),St.CapturePos) || !Inside(St.CapturePos)) return false;
+            St.bHasCapturePos=true;
+        }
+        if(Row->HasField(TEXT("captureRadius"))){
+            if(!Number(Row,TEXT("captureRadius"),68.f,420.f,St.CaptureRadius)) return false;
+        }
+        if(Row->HasField(TEXT("spawnsTeam0"))){
+            if(!Row->HasTypedField<EJson::Array>(TEXT("spawnsTeam0")) || !ReadPath(Row,TEXT("spawnsTeam0"),St.SpawnsTeam0,1,16)) return false;
+        }
+        if(Row->HasField(TEXT("spawnsTeam1"))){
+            if(!Row->HasTypedField<EJson::Array>(TEXT("spawnsTeam1")) || !ReadPath(Row,TEXT("spawnsTeam1"),St.SpawnsTeam1,1,16)) return false;
+        }
+        if(!EachOptional(Row,TEXT("gates"),16,[&](const FObject& GateRow){
+            auto& Gate=St.Gates.AddDefaulted_GetRef();
+            if(!Point(GateRow,TEXT("center"),Gate.Center) || !Point(GateRow,TEXT("size"),Gate.Size) ||
+               Gate.Size.GetMin()<=0) return false;
+            const FVector Extent=Gate.Center.GetAbs()+Gate.Size*.5;
+            return Extent.X<=B.X && Extent.Y<=B.Y && Extent.Z<=B.Z;
+        })) return false;
+        return true;
+    })) return false;
     return !Map.bAttackDefend || !Map.ControlPoints.IsEmpty();
 }
 
@@ -390,6 +540,16 @@ bool AArenaState::BuildFortress()
         const FLinearColor Paint=Box.Kind==5?(Box.Center.X>0?FLinearColor(.2f,.51f,.81f):FLinearColor(.92f,.25f,.13f)):Stone;
         Surface(Box.Center,Box.Size,Paint,Box.Kind);
     }
+    for(const auto& Grate:Data.Grates){
+        const FLinearColor Paint=Grate.Kind==5?(Grate.Center.X>0?FLinearColor(.2f,.51f,.81f):FLinearColor(.92f,.25f,.13f)):
+            Grate.Kind==1?Iron:Stone;
+        if(auto* Comp=Surface(Grate.Center,Grate.Size,Paint,Grate.Kind,true)){
+            Comp->ComponentTags.Add(TEXT("FortressGrate"));
+            Comp->ComponentTags.Add(Grate.Id);
+        }
+    }
+    if(!Data.WaterVolumes.IsEmpty()) Canal::SetActiveVolumes(Data.WaterVolumes);
+    else Canal::ClearActiveVolumes();
     for(const auto& R:Data.Ramps){
         // Specify the walkable face exactly. Sink its thickness along the local
         // normal and fill the wedge so runners cannot duck behind the slope.
@@ -423,7 +583,7 @@ bool AArenaState::BuildFortress()
     Limit->SetCastShadow(false);
     if(GetNetMode()!=NM_DedicatedServer){
         Fortress::Daylight(this,High);
-        if(Layout==TEXT("2Fort") && !GUsingNullRHI){
+        if((Layout==TEXT("2Fort") || !Data.WaterVolumes.IsEmpty()) && !GUsingNullRHI){
             auto* Canal=NewObject<UCanalEffects>(this);
             Canal->RegisterComponent();
         }

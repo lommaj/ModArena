@@ -5,14 +5,14 @@
 namespace
 {
 struct FMagazineSpec {int32 Size, Spare; float Seconds;};
-constexpr FMagazineSpec Primary[]={
+constexpr FMagazineSpec PrimaryMagSpecs[]={
     {36,144,1.10f},{6,30,1.75f},{32,128,1.18f},{4,24,1.95f},{6,30,1.55f},
     {100,300,2.55f},{80,240,1.85f},{12,48,1.15f},{16,64,1.25f}
 };
-static_assert(UE_ARRAY_COUNT(Primary)==Relay::Count);
+static_assert(UE_ARRAY_COUNT(PrimaryMagSpecs)==Relay::Count);
 FMagazineSpec Spec(uint8 Role,bool Second)
 {
-    if(!Second) return Primary[Role<Relay::Count?Role:0];
+    if(!Second) return PrimaryMagSpecs[Role<Relay::Count?Role:0];
     if(Role==Relay::Pyro) return {4,16,2.f};
     if(Role==Relay::Mender || Role>=Relay::Spy || Role==Relay::Kite) return {0,0,0.f};
     return {8,32,1.5f};

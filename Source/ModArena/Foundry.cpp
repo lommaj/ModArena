@@ -331,6 +331,7 @@ bool AArenaState::BuildCustomMap(const FString& MapId)
 void AArenaState::BuildGeometry()
 {
     TGuardValue<bool> Building(bBuildingMap,true);
+    CustomMapGravityScale=1.f;
     auto WarmMatchAssets=[&](){
         if(GetNetMode()==NM_DedicatedServer || GUsingNullRHI || IsRunningCommandlet()) return;
         // Pre-load active catalog meshes, rigs, locomotion clips, VFX, and gibs once on map load

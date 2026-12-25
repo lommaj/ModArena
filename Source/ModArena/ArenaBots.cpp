@@ -55,7 +55,7 @@ void AArenaMode::SetupGuide(int32 Index)
         M->bUseFlatBaseForFloorChecks=true;
         M->MaxAcceleration=4200;
         M->AirControl=.6f;
-        M->GravityScale=Match->Rules.Gravity;
+        M->GravityScale=Match->Rules.Gravity*Match->MapGravityScale();
         M->JumpZVelocity=Match->Rules.JumpSpeed;
     }
     G->GetCharacterMovement()->StopMovementImmediately();

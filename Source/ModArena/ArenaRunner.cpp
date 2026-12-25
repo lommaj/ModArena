@@ -570,7 +570,7 @@ void AArenaRunner::CalcCamera(float DeltaTime,FMinimalViewInfo& OutResult)
     // Use the final eye, including any spectated or guided view.
     ON_SCOPE_EXIT {
         const auto* S=GetWorld()->GetGameState<AArenaState>();
-        if(S && S->Layout==TEXT("2Fort") && Canal::Underwater(OutResult.Location)){
+        if(S && Canal::ActiveUnderwater(OutResult.Location,S->Layout==TEXT("2Fort"))){
             Canal::Grade(OutResult.PostProcessSettings);
             OutResult.PostProcessBlendWeight=1;
         }
@@ -746,7 +746,7 @@ void AArenaRunner::Tick(float Dt)
         OverhealDecayAccum=0.f;
     }
     Move->MaxWalkSpeed=R.Speed*MovementScale()*(HasteTime>0.f?1.35f:1.f);
-    Move->GravityScale=R.EffectiveGravity();
+    Move->GravityScale=R.EffectiveGravity()*State->MapGravityScale();
     JumpMaxCount=(R.Switches&FArenaRules::DoubleJump)?2:1;
     Move->JumpZVelocity=R.JumpSpeed;
     UpdateGrapple(State,Dt);

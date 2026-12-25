@@ -52,11 +52,17 @@ void AArenaMode::ConfigureMatch()
     }
     if(Match->AttackDefendGame() && Fortress && !Fortress->ControlPoints.IsEmpty()){
         Match->ControlPoints.Reset();
+        const int32 MapAtkTeam=(Fortress->AttackerTeam==0 || Fortress->AttackerTeam==1)?Fortress->AttackerTeam:0;
         for(int32 I=0;I<Fortress->ControlPoints.Num();++I){
+            int32 StageAtkTeam=MapAtkTeam;
+            if(const FFortressStage* StageCfg=Fortress->Stages.FindByPredicate(
+                [I](const FFortressStage& S){ return S.Index==I; })){
+                if(StageCfg->AttackerTeam==0 || StageCfg->AttackerTeam==1) StageAtkTeam=StageCfg->AttackerTeam;
+            }
             FArenaControlPoint CP;
             CP.Label=Fortress->ControlPoints[I].Label;
             CP.Position=Fortress->ControlPoints[I].Position;
-            CP.OwnerTeam=1; // Blue defends, Red attacks
+            CP.OwnerTeam=1-StageAtkTeam; // Default: Blue(1) defends, Red(0) attacks; overridable via attackerTeam
             CP.Radius=Fortress->ControlPoints[I].Radius;
             CP.Stage=uint8(I);
             Match->ControlPoints.Add(CP);

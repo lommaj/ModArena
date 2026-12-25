@@ -1,9 +1,63 @@
 """ModArena 1.5.5. Import the live geometry exchange in centimetres.
 Only the new non-blocking architecture is exported to Unreal."""
-import bpy, bmesh, csv, json, os, random
+import bpy, bmesh, csv, importlib.util, json, os, random
 from math import *
+from types import SimpleNamespace
 from mathutils import Vector as V, Quaternion as Q, Matrix
 from pathlib import Path
+PASSES_DIR=Path(__file__).with_name('Passes')
+CLASSIC_SHELLS=frozenset({
+    'SM_SC_2Fort','SM_SC_Badlands','SM_SC_CampingGrounds','SM_SC_Deck16',
+    'SM_SC_Dustbowl','SM_SC_DustII','SM_SC_FacingWorlds','SM_SC_Inferno',
+    'SM_SC_LongestYard','SM_SC_Morpheus','SM_SC_Nuke','SM_SC_Office',
+    'SM_SC_SpaceCTF','SM_SC_Well',
+})
+_WALL_SEAMS=None
+def _load_wall_seams():
+    global _WALL_SEAMS
+    if _WALL_SEAMS is None:
+        import runpy
+        _WALL_SEAMS=runpy.run_path(str(Path(__file__).with_name('WallSeams.py')))
+    return _WALL_SEAMS
+def _row_bounds(src_rows,pad=0.0):
+    """Build conservative world-space AABBs for playable decks, walls, spawns, and pads."""
+    boxes=[]
+    for row in src_rows:
+        kind,solid,x,y,z,w,d,h=row[:8]
+        if kind=='Lamp':continue
+        if not solid and kind not in ('Spawn','Lift'):continue
+        qx,qy,qz=row[8:11] if len(row)>=11 else (0.0,0.0,0.0)
+        if abs(qx)+abs(qy)+abs(qz)>1e-4:
+            span=hypot(w,d)
+            hx=hy=max(span,120.0)*.5+pad
+        else:
+            hx=max(abs(w),120.0)*.5+pad
+            hy=max(abs(d),120.0)*.5+pad
+        hz=max(abs(h),220.0)*.5+pad
+        boxes.append((x-hx,x+hx,y-hy,y+hy,z-hz,z+hz))
+    return boxes
+def _box_overlaps(a,b):
+    return (a[0]<b[1] and a[1]>b[0] and
+            a[2]<b[3] and a[3]>b[2] and
+            a[4]<b[5] and a[5]>b[4])
+def _asteroid_box(x,y,z,r):
+    """Conservative AABB for a 6-sided tapered orbital rock tube."""
+    r_tip=r*.31
+    return (
+        min(x-r,x+.29*r-r_tip),max(x+r,x+.29*r+r_tip),
+        min(y-r,y+.24*r-r_tip),max(y+r,y+.24*r+r_tip),
+        z-r*1.42-r*.2,z+r*.2,
+    )
+def _can_bevel_edge(e,bev):
+    """Guard bevels against thin mullions, panels, and sliver faces that collapse."""
+    if not e.is_manifold or len(e.link_faces)!=2:return False
+    if e.calc_face_angle()<=.68 or e.calc_length()<=bev*2.5:return False
+    min_adj=bev*2.5
+    min_area=bev*bev*2.0
+    for f in e.link_faces:
+        if f.calc_area()<min_area:return False
+        if any(fe.calc_length()<min_adj for fe in f.edges):return False
+    return True
 bpy.ops.wm.read_factory_settings(use_empty=True)
 out=Path(os.environ['MA_ATELIER'])
 (out/'FBX').mkdir(exist_ok=True)
@@ -50,13 +104,16 @@ def mesh(name,bev=0,fbx=True,sky=False):
     for k in keys:m.materials.append(bpy.data.materials[k])
     m.polygons.foreach_set('material_index',[keys.index(k) for k in cols])
     o=link(name,m)
+    is_shell=name in CLASSIC_SHELLS
+    is_open_sheet=name in ('SM_SC_FortCanal','SM_SC_FortSteam')
     if not sky:
         bm=bmesh.new()
         bm.from_mesh(m)
         bmesh.ops.recalc_face_normals(bm,faces=list(bm.faces))
         if bev:
-            edges=[e for e in bm.edges if e.is_manifold and e.calc_face_angle()>.68 and e.calc_length()>bev*2]
-            bmesh.ops.bevel(bm,geom=edges,offset=bev,segments=3 if name.endswith('Launch') else 2,clamp_overlap=False,profile=.5,affect='EDGES')
+            edges=[e for e in bm.edges if _can_bevel_edge(e,bev)]
+            if edges:
+                bmesh.ops.bevel(bm,geom=edges,offset=bev,segments=3 if name.endswith('Launch') else 2,clamp_overlap=True,profile=.5,affect='EDGES')
         if name in ('SM_SC_Riad','SM_SC_FacingWorlds','SM_SC_2Fort','SM_SC_FortCanal') or name.startswith('SM_SC_Loose') or name in ('Step-through scooter','Citrus handcart','Tea tray and poufs'):
             # Smooth rolled and turned surfaces, keeping hard breaks at rims.
             bm.normal_update()
@@ -69,23 +126,39 @@ def mesh(name,bev=0,fbx=True,sky=False):
             bmesh.ops.triangulate(bm,faces=list(bm.faces))
             bmesh.ops.dissolve_degenerate(bm,edges=list(bm.edges),dist=.035)
             bmesh.ops.recalc_face_normals(bm,faces=list(bm.faces))
+        elif is_shell and name not in ('SM_SC_2Fort','SM_SC_FacingWorlds'):
+            # Micro-weld exact duplicates, triangulate, strip degenerate slivers,
+            # and enforce consistent outward winding on the other 11 classic shells.
+            bmesh.ops.remove_doubles(bm,verts=list(bm.verts),dist=.001)
+            bmesh.ops.triangulate(bm,faces=list(bm.faces))
+            bmesh.ops.dissolve_degenerate(bm,edges=list(bm.edges),dist=.01)
+            slivers=[f for f in bm.faces if f.is_valid and (f.calc_area()<1e-4 or 2*f.calc_area()<.01*max((e.calc_length() for e in f.edges),default=0.0))]
+            if slivers:
+                bmesh.ops.delete(bm,geom=slivers,context='FACES')
+            bmesh.ops.recalc_face_normals(bm,faces=list(bm.faces))
+        elif not is_open_sheet and name not in ('SM_SC_Riad','SM_SC_2Fort','SM_SC_FacingWorlds'):
+            bmesh.ops.triangulate(bm,faces=[f for f in bm.faces if len(f.verts)>3])
+            bmesh.ops.dissolve_degenerate(bm,edges=list(bm.edges),dist=.01)
+            bmesh.ops.recalc_face_normals(bm,faces=list(bm.faces))
         bm.to_mesh(m)
         bm.free()
         m.update()
-    if name in ('SM_SC_Riad','SM_SC_DustII','SM_SC_FacingWorlds','SM_SC_2Fort'):
-        import runpy
-        seams=runpy.run_path(str(Path(__file__).with_name('WallSeams.py')))
+    seams=None
+    if is_shell or name=='SM_SC_Riad':
+        seams=_load_wall_seams()
         seams['resolve'](m,bpy.data.meshes['SM_SC_Riad'] if name=='SM_SC_DustII' else None,
-                         cloth_uv=wool_coords)
-    if name in ('SM_SC_2Fort','SM_SC_FacingWorlds'):
-        # Triangulate curved sign caps before assigning planar UVs and discard
-        # submillimetre slivers that collapse in the Unreal tangent calculation.
+                         cloth_uv=wool_coords if name in ('SM_SC_Riad','SM_SC_DustII') else None)
+    if is_shell and name!='SM_SC_DustII':
+        # Triangulate curved sign caps / bevel seams before assigning planar UVs
+        # and discard submillimetre slivers that collapse Unreal tangent calculation.
         bm=bmesh.new()
         bm.from_mesh(m)
         bmesh.ops.triangulate(bm,faces=[f for f in bm.faces if len(f.verts)>3])
-        tiny=[f for f in bm.faces if 2*f.calc_area()<.036*max(e.calc_length() for e in f.edges)]
-        print(name,'thin fragments',len(tiny),flush=True)
-        bmesh.ops.delete(bm,geom=tiny,context='FACES')
+        tiny=[f for f in bm.faces if 2*f.calc_area()<.036*max((e.calc_length() for e in f.edges),default=0.0)]
+        if tiny or name in ('SM_SC_2Fort','SM_SC_FacingWorlds'):
+            print(name,'thin fragments',len(tiny),flush=True)
+        if tiny:
+            bmesh.ops.delete(bm,geom=tiny,context='FACES')
         bm.to_mesh(m)
         bm.free()
         m.update()
@@ -118,14 +191,17 @@ def mesh(name,bev=0,fbx=True,sky=False):
                     a,b=((1,2),(0,2),(0,1))[axis]
                     values.extend([v[a]/size,v[b]/size])
                 else:values.extend([v[(axis+1)%3]/170,v[(axis+2)%3]/170])
-        uv.data.foreach_set('uv',values)
+        if values:
+            if not all(isfinite(c) for c in values):
+                values=[c if isfinite(c) else 0.0 for c in values]
+            uv.data.foreach_set('uv',values)
         bpy.ops.object.select_all(action='DESELECT')
         o.select_set(True)
         bpy.context.view_layer.objects.active=o
         def write():
             bpy.ops.export_scene.fbx(filepath=str(out/'FBX'/(name+'.fbx')),use_selection=True,apply_unit_scale=True,
                 mesh_smooth_type='FACE',axis_forward='-Y',axis_up='Z',add_leaf_bones=False,bake_anim=False,
-                use_triangles=True,use_tspace=name in ('SM_SC_DustII','SM_SC_Riad','SM_SC_2Fort','SM_SC_FacingWorlds'))
+                use_triangles=True,use_tspace=is_shell or name=='SM_SC_Riad')
         if name in ('SM_SC_Riad','SM_SC_2Fort','SM_SC_FacingWorlds'):seams['export_street'](write)
         else:write()
         manifest['meshes'][name]=[keys,len(m.loop_triangles)]
@@ -278,10 +354,37 @@ def orbital():
                 a=tau*i/18
                 arc((s*4300,0,56),1070,98,176,'Titanium',a-.134,a+.134,9,'X')
                 arc((s*4300,0,56),1140,32,58,'Ice',a-.045,a+.045,6,'X')
+        protected=_row_bounds(rows,pad=600.0)
+        if protected:
+            union_box=(
+                min(b[0] for b in protected)-200.0,max(b[1] for b in protected)+200.0,
+                min(b[2] for b in protected)-200.0,max(b[3] for b in protected)+200.0,
+                min(b[4] for b in protected),max(b[5] for b in protected)+400.0,
+            )
+            protected.append(union_box)
+        for s in [-1,1]:
+            protected.append((s*4300-180,s*4300+180,-1300,1300,56-1300,56+1300))
+        placed=0
+        skipped=0
         for i in range(80):
-            x,y,z=polar(i*2.4,rng.uniform(3950,14600),rng.uniform(-4800,970))
             r=rng.uniform(54,510)
+            chosen=None
+            for attempt in range(64):
+                theta=i*2.4+attempt*.61803398875
+                rad=rng.uniform(4400+attempt*40,14600+attempt*40)
+                x,y,z=polar(theta,rad,rng.uniform(-4800,970))
+                cand=_asteroid_box(x,y,z,r)
+                if not any(_box_overlaps(cand,b) for b in protected):
+                    chosen=(x,y,z)
+                    break
+            if chosen is None:
+                skipped+=1
+                continue
+            x,y,z=chosen
             tube((x,y,z),(x+.29*r,y+.24*r,z-r*1.42),r,'Stone' if i%3 else 'Slate',6,r*.31)
+            placed+=1
+        if skipped:
+            print(name,'orbital rocks placed',placed,'skipped for deck clearance',skipped,flush=True)
 
 def chamber():
     gothic=name=='CampingGrounds'
@@ -515,6 +618,40 @@ neon={'FacingWorlds','2Fort'}
 if any(p.stem in neon for p in paths):
     exec(Path(__file__).with_name('Nightshift.py').read_text(encoding='utf-8'),globals())
     night_materials()
+def _build_pass_helpers():
+    return SimpleNamespace(
+        bpy=bpy,bmesh=bmesh,V=V,Q=Q,Matrix=Matrix,
+        mirror=mirror,color=color,scene=scene,link=link,mesh=mesh,clear=clear,
+        poly=poly,prism=prism,box=box,beam=beam,tube=tube,arc=arc,polar=polar,
+        dome=dome,platform=platform,spire=spire,camera=camera,
+        orbital=orbital,chamber=chamber,district=district,frontier=frontier,
+        row_bounds=_row_bounds,box_overlaps=_box_overlaps,asteroid_box=_asteroid_box,
+        can_bevel_edge=_can_bevel_edge,
+    )
+def _dispatch_pass(map_name,csv_path,cur_scene,cur_rows,cur_rng,is_space,is_indoor,default_bev):
+    """Auto-dispatch Passes/Pass_<MapName>.py if present; return ctx or None."""
+    pass_path=PASSES_DIR/f'Pass_{map_name}.py'
+    if not pass_path.is_file():return None
+    spec=importlib.util.spec_from_file_location(f'skyline_pass_{map_name}',pass_path)
+    if spec is None or spec.loader is None:
+        raise RuntimeError(f'Unable to load Skyline pass spec: {pass_path}')
+    mod=importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    helpers=_build_pass_helpers()
+    ctx=SimpleNamespace(
+        layout=map_name,name=map_name,scene=cur_scene,rows=cur_rows,
+        csv_path=csv_path,exchange=exchange,atelier=out,rng=cur_rng,
+        palette=palette,manifest=manifest,space=is_space,indoor=is_indoor,
+        bev=default_bev,handled_export=False,handled_camera=False,helpers=helpers,
+    )
+    print('PASS DISPATCH',map_name,'->',pass_path.name,flush=True)
+    if callable(getattr(mod,'build',None)):
+        mod.build(ctx)
+    elif callable(getattr(mod,'build_scene',None)):
+        mod.build_scene(map_name,exchange,out,helpers)
+    else:
+        raise AttributeError(f'{pass_path} must export build(ctx) or build_scene(layout, exchange, atelier, helpers)')
+    return ctx
 (out/'palette.json').write_text(json.dumps(palette))
 for index,path in enumerate(paths):
     name=path.stem
@@ -524,18 +661,24 @@ for index,path in enumerate(paths):
     s=scene('%02d • '%(index+1)+name)
     space=name in ('FacingWorlds','SpaceCTF','LongestYard','Morpheus')
     indoor=name in ('CampingGrounds','Deck16')
-    if name=='FacingWorlds':drift_field()
-    if name=='2Fort':pump_assets()
-    if name in neon:night_build(name,rows)
-    elif space:orbital()
-    elif indoor:chamber()
-    elif name=='DustII':
-        street()
-        mesh('SM_SC_Riad',0)
-        skyline()
-    elif name in ('Inferno','Nuke','Office'):district()
-    else:frontier()
-    mesh('SM_SC_'+name,0 if name in neon else .82 if indoor else .0 if name=='DustII' else .66)
+    default_bev=0 if name in neon else .82 if indoor else .0 if name=='DustII' else .66
+    pass_ctx=_dispatch_pass(name,path,s,rows,rng,space,indoor,default_bev)
+    if pass_ctx is not None:
+        if not pass_ctx.handled_export and verts:
+            mesh('SM_SC_'+name,pass_ctx.bev)
+    else:
+        if name=='FacingWorlds':drift_field()
+        if name=='2Fort':pump_assets()
+        if name in neon:night_build(name,rows)
+        elif space:orbital()
+        elif indoor:chamber()
+        elif name=='DustII':
+            street()
+            mesh('SM_SC_Riad',0)
+            skyline()
+        elif name in ('Inferno','Nuke','Office'):district()
+        else:frontier()
+        mesh('SM_SC_'+name,default_bev)
     if space:
         s.world.use_nodes=True
         nt=s.world.node_tree
@@ -579,7 +722,9 @@ for index,path in enumerate(paths):
     tube((x,y,z+50),(x,y,z+88),16,'Bone',12)
     scale=mesh('180 cm • spawn',fbx=False)
     scale.hide_render=True
-    if name=='DustII':
+    if pass_ctx is not None and pass_ctx.handled_camera:
+        pass
+    elif name=='DustII':
         market_assets()
         # Blender-only volume preview. Unreal creates a non-colliding MD_Volume
         # with a feathered density field in this same part of the hall.

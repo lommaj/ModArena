@@ -11,6 +11,50 @@ ed=u.MaterialEditingLibrary
 dest='/Game/Foundry/Skyline'
 art=dest
 check=os.getenv('MA_VERIFY')=='1'
+CLASSIC_SHELLS=frozenset({
+    'SM_SC_2Fort','SM_SC_Badlands','SM_SC_CampingGrounds','SM_SC_Deck16',
+    'SM_SC_Dustbowl','SM_SC_DustII','SM_SC_FacingWorlds','SM_SC_Inferno',
+    'SM_SC_LongestYard','SM_SC_Morpheus','SM_SC_Nuke','SM_SC_Office',
+    'SM_SC_SpaceCTF','SM_SC_Well',
+})
+NANITE_RESIDENCY_KB=32768
+def is_nanite_mesh(label):
+    return not label.endswith(('Horizon','_Riad','FortCanal','FortSteam')) and not label.startswith('SM_SC_Loose')
+def run_wall_seams_audit(keys):
+    """Run WallSeams.py audit against available LOD0 .xyz dumps for classic shells."""
+    shells=sorted(CLASSIC_SHELLS.intersection(keys))
+    if not shells:return
+    strict=os.getenv('MA_STRICT_SEAMS','1')!='0'
+    search_dirs=[Path(p) for p in (os.getenv('MA_WALL_AUDIT'),os.getenv('MA_EXCHANGE')) if p]
+    search_dirs.extend((root/'WallAudit',root))
+    audit_dir=next((d for d in search_dirs if d.is_dir() and any((d/(s+'.xyz')).is_file() for s in shells)),None)
+    if audit_dir is None:
+        u.log(f'WallSeams audit: no .xyz LOD0 buffers found for {len(shells)} classic shells (checked {[str(d) for d in search_dirs]}); set MA_WALL_AUDIT=<folder> after -WallAudit to enforce post-import gate.')
+        return
+    try:
+        import runpy
+        seams=runpy.run_path(str(Path(__file__).with_name('WallSeams.py')))
+    except Exception as exc:
+        u.log_warning(f'WallSeams audit skipped (failed to load WallSeams.py: {exc})')
+        return
+    failures=[]
+    for shell in shells:
+        if shell=='SM_SC_DustII' and (audit_dir/'SM_SC_Riad.xyz').is_file() and (audit_dir/'SM_SC_DustII.xyz').is_file():
+            job=('SM_SC_Riad','SM_SC_DustII')
+        elif (audit_dir/(shell+'.xyz')).is_file():
+            job=(shell,)
+        else:
+            continue
+        walls=seams['audit'](str(audit_dir),job)
+        if walls:
+            failures.append((job,len(walls)))
+    if failures:
+        msg=f'WallSeams audit detected severe coplanar panel overlaps (>1 cm2, min altitude >=2 cm): {failures}'
+        if strict:
+            raise RuntimeError(msg)
+        u.log_warning(msg)
+    else:
+        u.log(f'WallSeams audit passed for shells in {audit_dir}')
 assert Path(u.Paths.get_project_file_path()).name=='Armory.uproject'
 def save(obj):
     assert obj and lib.save_loaded_asset(obj,False),str(obj)
@@ -35,35 +79,29 @@ def static(label,folder,materials):
     for k,v in dict(import_as_skeletal=False,import_mesh=True,import_materials=False,import_textures=False,
                     import_animations=False,automated_import_should_detect_type=False,
                     mesh_type_to_import=u.FBXImportType.FBXIT_STATIC_MESH).items():ui.set_editor_property(k,v)
-    night=label in ('SM_SC_2Fort','SM_SC_FacingWorlds')
+    is_shell=label in CLASSIC_SHELLS
     normals=u.FBXNormalImportMethod.FBXNIM_IMPORT_NORMALS
-    if label in ('SM_SC_DustII','SM_SC_Riad','SM_SC_2Fort','SM_SC_FacingWorlds'):
+    if is_shell or label=='SM_SC_Riad':
         normals=u.FBXNormalImportMethod.FBXNIM_IMPORT_NORMALS_AND_TANGENTS
     for k,v in dict(normal_import_method=normals,combine_meshes=True,
-                    build_nanite=not night and not label.endswith(("Horizon","_Riad","FortCanal","FortSteam")) and not label.startswith('SM_SC_Loose'),auto_generate_collision=False,generate_lightmap_u_vs=False,transform_vertex_to_absolute=True).items():
+                    build_nanite=not is_shell and is_nanite_mesh(label),auto_generate_collision=False,generate_lightmap_u_vs=False,transform_vertex_to_absolute=True).items():
         ui.static_mesh_import_data.set_editor_property(k,v)
     mesh=ingest(root/'FBX'/(label+'.fbx'),folder,ui)
     assert isinstance(mesh,u.StaticMesh),label
     for i,slot in enumerate(mesh.get_editor_property('static_materials')):
         key=str(slot.get_editor_property('material_slot_name'))
         mesh.set_material(i,materials[key])
-    if night:
+    if is_shell:
         # Configure the dense fallback before the first Nanite build. The default
-        # simplifier collapses letter outlines and leaves missing tangent bases.
+        # simplifier collapses thin mullions, bevels, and sign outlines and
+        # leaves missing tangent bases across all 14 classic map shells.
         settings=mesh.get_editor_property('nanite_settings')
         settings.set_editor_property('enabled',True)
-        settings.set_editor_property('target_minimum_residency_in_kb',32768)
+        settings.set_editor_property('target_minimum_residency_in_kb',NANITE_RESIDENCY_KB)
         settings.set_editor_property('fallback_relative_error',0.)
         settings.set_editor_property('fallback_target',u.NaniteFallbackTarget.RELATIVE_ERROR)
         mesh.set_editor_property('nanite_settings',settings)
-    assert bool(mesh.get_editor_property('nanite_settings').enabled)==(not label.endswith(('Horizon','_Riad','FortCanal','FortSteam')) and not label.startswith('SM_SC_Loose'))
-    if label=='SM_SC_DustII':
-        # The automatic fallback reduction collapses small leaf faces and
-        # destroys their tangent bases. Leave the primary Nanite LODs intact.
-        settings=mesh.get_editor_property('nanite_settings')
-        settings.set_editor_property('fallback_relative_error',0.)
-        settings.set_editor_property('fallback_target',u.NaniteFallbackTarget.RELATIVE_ERROR)
-        mesh.set_editor_property('nanite_settings',settings)
+    assert bool(mesh.get_editor_property('nanite_settings').enabled)==is_nanite_mesh(label)
     return save(mesh)
 
 def texture(name,kind=None):
@@ -310,7 +348,6 @@ for key,(keys,tris) in data.items():
     names=[str(s.get_editor_property('material_slot_name')) for s in slots]
     assert set(names)==set(keys),(key,names)
     if key in ('SM_SC_2Fort','SM_SC_FacingWorlds'):
-        assert mesh.get_editor_property('nanite_settings').get_editor_property('target_minimum_residency_in_kb')==32768
         assert {'Keel','Ceramica'}.issubset(names)
         for layer in ('Keel','Ceramica','Rainstone'):
             for suffix in ('','_N'):
@@ -325,15 +362,17 @@ for key,(keys,tris) in data.items():
             assert source.blueprint_get_size_x()==4096 and source.blueprint_get_size_y()==4096
             assert source.get_editor_property('srgb')==(suffix=='')
     assert all(s.get_editor_property('material_interface').get_path_name().startswith(art+'/') for s in slots),key
-    assert bool(mesh.get_editor_property('nanite_settings').enabled)==(not key.endswith(('Horizon','_Riad','FortCanal','FortSteam')) and not key.startswith('SM_SC_Loose')),key
-    if key in ('SM_SC_DustII','SM_SC_FacingWorlds','SM_SC_2Fort'):
+    assert bool(mesh.get_editor_property('nanite_settings').enabled)==is_nanite_mesh(key),key
+    if key in CLASSIC_SHELLS:
         fallback=mesh.get_editor_property('nanite_settings')
-        assert fallback.fallback_target==u.NaniteFallbackTarget.RELATIVE_ERROR
-        assert fallback.fallback_relative_error==0.
+        assert fallback.get_editor_property('target_minimum_residency_in_kb')==NANITE_RESIDENCY_KB,key
+        assert fallback.fallback_target==u.NaniteFallbackTarget.RELATIVE_ERROR,key
+        assert fallback.fallback_relative_error==0.,key
     b=mesh.get_bounding_box()
     bounds[key]=[*b.min.to_tuple(),*b.max.to_tuple()]
     if key=='SM_SC_Launch':
         box=mesh.get_bounding_box()
         assert abs(box.max.x-100)<1 and abs(box.max.y-100)<1 and 4<box.max.z<8,str(box)
+run_wall_seams_audit(data)
 (root/'imported.json').write_text(json.dumps(bounds,indent=2))
 u.log('ATELIER Skyline ready')
