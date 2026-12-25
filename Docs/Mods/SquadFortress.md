@@ -3,7 +3,7 @@
 ![Squad Fortress — Live CTF Action on Sunlock](../Art/Gallery/banner_squad_fortress.jpg)
 
 > **Launch in-game:** Press **`M`** → select **Squad Fortress** → **Play now** (or Docker `MODE=RELAY ARENA=Sunlock`).  
-> **Quick reference:** [Relay Design Doc](../Relay.md) · [Role Selection Menu](../RelayMenu.md) · [Squad Fortress Rules](../Rules/SquadFortress.md)
+> **Quick reference:** [Class controls and stats](../FortressClasses.md) · [Relay Design Doc](../Relay.md) · [Role Selection Menu](../RelayMenu.md) · [Squad Fortress Rules](../Rules/SquadFortress.md)
 
 Squad Fortress (`Relay`) brings classic 9-class **Quake III Fortress / Team Fortress Classic** Capture the Flag into Unreal Engine 5.9: distinct class speeds, health/armor profiles, dedicated primaries and sidearms (`Pyro` Flamethrower + Incendiary Cannon, `Spy` Tranquilizer + backstab Knife, `Engineer` Rail Pistol + Wrench), Quake-style knockback, and armored fortress soldiers battling across dual-base CTF maps.
 
@@ -11,21 +11,21 @@ Squad Fortress (`Relay`) brings classic 9-class **Quake III Fortress / Team Fort
 
 ## Class & Weapon Roster — Render Inspection
 
-Click any weapon render to inspect the full-resolution image (or press **`F8`** on the local Play screen to orbit all live 3D class weapons in-engine).
+The gallery includes earlier weapon designs. Click any weapon render to inspect the full-resolution image (or press **`F8`** on the local Play screen to orbit all live 3D class weapons in-engine).
 
 | Role # | Class Name | Primary Weapon | Secondary / Tool | Q3F / TFC Inspiration | Status | Notes & Mechanics | Live Render | Concept Art |
 | :---: | :--- | :--- | :--- | :--- | :---: | :--- | :---: | :---: |
-| `1` | **Courier** | **Scout Nailgun** (`SM_Swift`) | — | Scout | **Implemented** | Fastest class (`MovementScale`), rapid `95 ms` nailgun, speed-boost support action | [![Swift](../Art/Gallery/q3f_swift.jpg)](../Art/Gallery/q3f_swift.jpg) | [Concept](../Art/Gallery/concept_q3f_swift.jpg) |
-| `2` | **Warden** | **Pipebomb Launcher** (`SM_Bastion`) | — | Demoman | **Implemented** | Heavy `85` dmg explosive grenades/pipes, area denial & doorway traps | [![Bastion](../Art/Gallery/q3f_bastion.jpg)](../Art/Gallery/q3f_bastion.jpg) | [Concept](../Art/Gallery/concept_q3f_bastion.jpg) |
-| `3` | **Medic** | **Medic Super-Nail** (`SM_Mender`) | Team Heal | Medic | **Implemented** | Rapid `115 ms` bio-nailgun + teammate healing / infection counter | [![Mender](../Art/Gallery/q3f_mender.jpg)](../Art/Gallery/q3f_mender.jpg) | [Concept](../Art/Gallery/concept_q3f_mender.jpg) |
-| `4` | **Keeper** | **Soldier Rockets** (`SM_Anchor`) | — | Soldier | **Implemented** | Heavy `95` dmg rocket launcher (`32.63 cm` calibrated muzzle), rocket-jump mobility | [![Anchor](../Art/Gallery/q3f_anchor.jpg)](../Art/Gallery/q3f_anchor.jpg) | [Concept](../Art/Gallery/concept_q3f_anchor.jpg) |
-| `5` | **Recon** | **Recon Laser Rifle** (`SM_Kite`) | — | Sniper | **Implemented** | Charged precision rifle (`KiteHeadDamage` headshots + armor-piercing alt trace) | [![Kite](../Art/Gallery/q3f_kite.jpg)](../Art/Gallery/q3f_kite.jpg) | [Concept](../Art/Gallery/concept_q3f_kite.jpg) |
-| `6` | **Heavy / Weaver** | **Assault Cannon** (`SM_Weaver`) | — | Heavy Weapons Guy | **Implemented** | High-rate `75 ms` rotary autocannon with barrel spin-up recoil | [![Weaver](../Art/Gallery/q3f_weaver.jpg)](../Art/Gallery/q3f_weaver.jpg) | [Concept](../Art/Gallery/concept_q3f_weaver.jpg) |
+| `1` | **Courier** | **Scout Nailgun** (`SM_Swift`) | Shotgun | Scout | **Implemented** | Fastest class, nailgun, haste and Spy detection | [![Swift](../Art/Gallery/q3f_swift.jpg)](../Art/Gallery/q3f_swift.jpg) | [Concept](../Art/Gallery/concept_q3f_swift.jpg) |
+| `2` | **Warden** | **Pipebomb Launcher** (`SM_Bastion`) | Shotgun | Demoman | **Implemented** | Heavy `85` dmg explosive grenades/pipes, area denial & doorway traps | [![Bastion](../Art/Gallery/q3f_bastion.jpg)](../Art/Gallery/q3f_bastion.jpg) | [Concept](../Art/Gallery/concept_q3f_bastion.jpg) |
+| `3` | **Medic** | **Medic Super-Nail** (`SM_Mender`) | Injector | Medic | **Implemented** | Rapid `115 ms` bio-nailgun + teammate healing / infection counter | [![Mender](../Art/Gallery/q3f_mender.jpg)](../Art/Gallery/q3f_mender.jpg) | [Concept](../Art/Gallery/concept_q3f_mender.jpg) |
+| `4` | **Soldier / Anchor** | **Soldier Rockets** (`SM_Anchor`) | Shotgun | Soldier | **Implemented** | Heavy `95` dmg rocket launcher (`32.63 cm` calibrated muzzle), rocket-jump mobility | [![Anchor](../Art/Gallery/q3f_anchor.jpg)](../Art/Gallery/q3f_anchor.jpg) | [Concept](../Art/Gallery/concept_q3f_anchor.jpg) |
+| `5` | **Sniper / Kite** | **Recon Laser Rifle** (`SM_Kite`) | — | Sniper | **Implemented** | Hold right click to focus, hold left click to fire, Z for piercing fire | [![Kite](../Art/Gallery/q3f_kite.jpg)](../Art/Gallery/q3f_kite.jpg) | [Concept](../Art/Gallery/concept_q3f_kite.jpg) |
+| `6` | **Heavy / Weaver** | **Assault Cannon** (`SM_Crew_Weaver`) | Shotgun | Heavy Weapons Guy | **Implemented** | High-rate `75 ms` rotary autocannon with barrel spin-up recoil | [![Weaver](../Art/Gallery/q3f_weaver.jpg)](../Art/Gallery/q3f_weaver.jpg) | [Concept](../Art/Gallery/concept_q3f_weaver.jpg) |
 | `7` | **Pyro** | **Flamethrower** (`SM_Flamethrower`) | **Incendiary Cannon** (`SM_Incendiary`) | Pyro | **Implemented** | Close-range continuous fire stream + `72` dmg fiery incendiary rocket sidearm + airblast shove | [![Flamethrower](../Art/Gallery/q3f_flamethrower.jpg)](../Art/Gallery/q3f_flamethrower.jpg) [![Incendiary](../Art/Gallery/q3f_incendiary.jpg)](../Art/Gallery/q3f_incendiary.jpg) | [Flamethrower](../Art/Gallery/concept_q3f_flamethrower.jpg) · [Incendiary](../Art/Gallery/concept_q3f_incendiary.jpg) |
-| `8` | **Spy** | **Tranquilizer Gun** (`SM_Tranquilizer`) | **Backstab Knife** (`SM_Knot`) | Spy | **Implemented** | Slowing tranquilizer darts + **`115` dmg backstab melee knife** | [![Tranquilizer](../Art/Gallery/q3f_tranquilizer.jpg)](../Art/Gallery/q3f_tranquilizer.jpg) [![Knot](../Art/Gallery/cs_knot.jpg)](../Art/Gallery/cs_knot.jpg) | [Tranquilizer](../Art/Gallery/concept_q3f_tranquilizer.jpg) · [Knife](../Art/Gallery/concept_cs_knot.jpg) |
+| `8` | **Spy** | **Tranquilizer Gun** (`SM_Tranquilizer`) | **Backstab Knife** (`SM_Knot`) | Spy | **Implemented** | Slowing tranquilizer darts + **`300` dmg backstab melee knife** | [![Tranquilizer](../Art/Gallery/q3f_tranquilizer.jpg)](../Art/Gallery/q3f_tranquilizer.jpg) [![Knot](../Art/Gallery/cs_knot.jpg)](../Art/Gallery/cs_knot.jpg) | [Tranquilizer](../Art/Gallery/concept_q3f_tranquilizer.jpg) · [Knife](../Art/Gallery/concept_cs_knot.jpg) |
 | `9` | **Engineer** | **Rail Pistol** (`SM_RailPistol`) | **Engineer Wrench** (`SM_Wrench`) | Engineer | **Implemented** | Accurate `32` dmg rail pistol + melee wrench (`48` dmg) for repair/combat | [![RailPistol](../Art/Gallery/q3f_railpistol.jpg)](../Art/Gallery/q3f_railpistol.jpg) [![Wrench](../Art/Gallery/q3f_wrench.jpg)](../Art/Gallery/q3f_wrench.jpg) | [Rail Pistol](../Art/Gallery/concept_q3f_railpistol.jpg) · [Wrench](../Art/Gallery/concept_q3f_wrench.jpg) |
 | `G` (Hold) | **Class Grenades (Conc / MIRV / EMP / Napalm / Frag)** | `ARelayGrenade` | 4s Primeable Class Grenades | TFC / Q3F Grenades | **Implemented** | Hold `G` to prime (4s fuse): Scout/Medic handheld Conc-Jump, Demo/Heavy MIRV, Engineer EMP (`180` building dmg), Pyro Napalm | *Replicated grenade rigs* | — |
-| `Q` / Scroll | **Shared Backup Shotgun Sidearm** | `Tide` (`SM_Tide`) | TFC Shared Shotgun | TFC Classic | **Implemented** | Available as slot 2 sidearm on Courier, Warden, Medic, Keeper & Heavy | [![Tide](../Art/Gallery/q3_tide.jpg)](../Art/Gallery/q3_tide.jpg) | *Shared sidearm* |
+| `Q` / Scroll | **Shared Backup Shotgun Sidearm** | `Tide` (`SM_Tide`) | TFC Shared Shotgun | TFC Classic | **Implemented** | Available as slot 2 sidearm on Courier, Warden, Anchor & Heavy | [![Tide](../Art/Gallery/q3_tide.jpg)](../Art/Gallery/q3_tide.jpg) | *Shared sidearm* |
 
 ---
 
@@ -49,13 +49,13 @@ Click any weapon render to inspect the full-resolution image (or press **`F8`** 
 | Category | Feature | Status | Details |
 | :--- | :--- | :---: | :--- |
 | **Classes** | All **9 Core Fortress Classes** (`Courier` through `Engineer`) | **Implemented** | Distinct class speed scaling (`MovementScale`), weapons, role menu & replicated caps |
-| **Sidearms** | Multi-weapon switching for `Pyro`, `Spy` & `Engineer` | **Implemented** | Independent firing audio, melee suppression, and `Incendiary` rocket classification |
-| **Combat** | Spy Backstab (`115` dmg), Pyro Airblast Shove, Recon Charged Headshots | **Implemented** | Verified in `ModArena.Fortress.Weapons` & `ModArena.Fortress.RoutesAndClasses` |
+| **Sidearms** | Weapon switching for every class except Sniper | **Implemented** | Independent firing audio, melee suppression, and `Incendiary` rocket classification |
+| **Combat** | Spy Backstab (`300` dmg), Pyro Airblast Shove, Recon Charged Headshots | **Implemented** | Strike from behind with the knife, use alternate fire to push or extinguish, or hold the scope to build rifle focus |
 | **Physics** | Quake III knockback, readable living reactions & active ragdoll bracing | **Implemented** | Shipped in v1.5.2 across all 9 classes |
 | **Team CTF** | Flag capture/return, team crests, class-change spawn rules & bots | **Implemented** | Full `RelayRoles` + `RelayCrew` multiplayer verification |
-| **Engineer** | **Buildable Sentry Gun (Levels 1–3), Dispenser & Teleporters** | **Implemented** | Metal pool (`200`), `Z/X/V/N` deployment, Wrench repair/upgrade (`Lv1 → Lv2 twin rotary → Lv3 quad rockets`), linked Teleporters w/ telefragging |
+| **Engineer** | **Buildable Sentry Gun (Levels 1–3), Dispenser & Teleporters** | **Implemented** | Metal pool (`200`), `Z/X/V/N` deployment, Wrench repair/upgrade (`Lv1 → Lv2 twin rotary → Lv3 rockets with splash`), linked Teleporters w/ telefragging |
 | **Spy** | **Enemy Team Disguise (`Z`) & Feign Death (`X`)** | **Implemented** | Replicated enemy outfit swap (fools Sentries, breaks on attack) + Feign Death collapse + Tranquilizer slow |
 | **Demoman** | **Remote-Detonated Sticky Pipebomb Traps (`RMB` / `Z`)** | **Implemented** | Stick up to 8 armed `ARelayDetpipe` traps on floors/walls & detonate remotely (`Z`), including sticky-jumping |
-| **Grenades** | **Primeable Class Grenades (`G` Hold: Conc, MIRV, EMP, Napalm, Frag)** | **Implemented** | Authentic 4-second prime timer + handheld Scout/Medic Conc-Jumping & EMP building shutdown |
-| **Medic** | **Bio-Infection Contagion & Team Heal Cure** | **Implemented** | Enemy contact applies spreading 10s bio-infection (contagious within `140 cm`), cured by Medic heal pulse |
+| **Grenades** | **Primeable Class Grenades (`G` Hold: Conc, MIRV, EMP, Napalm, Frag)** | **Implemented** | Authentic 4-second prime timer + handheld Scout/Medic Conc-Jumping & EMP building damage |
+| **Medic** | **Bio-Infection Contagion & Team Heal Cure** | **Implemented** | Injecting an enemy applies spreading 10s bio-infection (contagious within `140 cm`), cured by Medic heal pulse |
 | **Modes** | **Attack/Defend Control Points (`Dustbowl` / `AD`)** | **Implemented** | Sequential 3-stage asymmetric Capture Points in Lobby & Docker (`MODE=RELAY_AD ARENA=Dustbowl`) |

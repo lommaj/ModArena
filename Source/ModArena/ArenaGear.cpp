@@ -6,6 +6,7 @@
 #include "ArenaSlotArt.h"
 #include "ArenaTeamBots.h"
 #include "Conversion/CircuitPlay.h"
+#include "Conversion/RelayMode.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/Engine.h"
 #include "Engine/StaticMesh.h"
@@ -18,6 +19,7 @@
 #include "ProceduralMeshComponent.h"
 #if WITH_DEV_AUTOMATION_TESTS
 #include "Misc/AutomationTest.h"
+#include "Misc/ScopeExit.h"
 #endif
 
 namespace ArenaGear
@@ -53,6 +55,49 @@ static bool SlotAllowed(const AArenaState* S,uint8 Slot)
 // On stock Foundry start 3 reaches Prism in 0.33s. A straight run from
 // the player's start takes about two seconds. Open it for everyone together.
 constexpr uint8 PrismSlot=7;
+
+// The blue tower has a second copy of the red tower's weapon. Its own
+// replicated pad bit and refill clock allow simultaneous opposing pickups.
+constexpr int32 BlueSniperIndex=MinigunPadIndex+1;
+constexpr uint16 BlueSniperBit=1u<<15;
+constexpr int32 BlueApproach=BlueSniperIndex+1,RedApproach=BlueSniperIndex+2;
+static_assert(CircuitSlots<=13 && BaseSlots<=13);
+static uint8 SniperSlot(bool Circuit){return Circuit?uint8(CircuitPlay::Needle):PrismSlot;}
+
+struct FWeaponPad
+{
+    uint8 Slot;
+    uint16 Bit;
+};
+
+static FWeaponPad WeaponPad(int32 Index,bool Circuit,bool Fort=false)
+{
+    // Only one map is active, so the second gallery reuses the tower copy's bit.
+    if(Index==BlueSniperIndex) return {Fort?uint8(CircuitPlay::Minigun):SniperSlot(Circuit),BlueSniperBit};
+    if(Index==BlueApproach) return {5,1u<<14};
+    if(Index==RedApproach) return {6,1u<<13};
+    const uint8 Slot=Index==MinigunPadIndex?(Circuit?uint8(CircuitPlay::Minigun):BfgSlot):uint8(Index+1);
+    return {Slot,uint16(1u<<Slot)};
+}
+
+FVector FacingSniperPoint(double Side)
+{
+    return {Side<0?-4780.:4780.,690,76};
+}
+
+int32 SupplyGain(const FString& Map,int32 Health)
+{
+    const bool Keg=Map=="FacingWorlds";
+    const int32 Cap=Keg?199:100;
+    return Health<=0 || Health>=Cap?0:FMath::Min(Keg?100:35,Cap-Health);
+}
+
+float SupplyDelay(const FString& Map)
+{
+    // Match the Mega Health cadence for the exposed bridge reward.
+    return Map=="FacingWorlds"?35.f:9.f;
+}
+
 static float PrismOpening(bool SoloDM,const FString& Layout,int32 Rivals,const FArenaRules& Rules)
 {
     if(!SoloDM || Layout!="Foundry" || Rivals<2 || Rivals>ArenaTeams::MaxBots ||
@@ -73,11 +118,13 @@ bool Enabled(const AArenaState* S)
             S->Layout.StartsWith(TEXT("Custom_")));
 }
 
-FVector Point(const FString& Map,int32 Index)
+FVector Point(const FString& Map,int32 Index,bool Circuit)
 {
     if(Map=="2Fort"){
-        if(Index==ArmorIndex) return {0,920,76};
-        if(Index==MinigunPadIndex) return {0,-920,76};
+        // Clear the waterline, leaving the armour on the bridge's south curb.
+        if(Index==ArmorIndex) return {0,-230,436};
+        if(Index==MinigunPadIndex) return {-3140,0,926};
+        if(Index==BlueSniperIndex) return {3140,0,926};
         static const FVector Banks[]={{-1680,750,436},{1680,-750,436},{-3080,-830,524},{3080,830,524},
             {-3100,760,926},{3100,-760,926},{-2820,880,76},{2820,-880,76}};
         return Banks[FMath::Clamp(Index,0,7)];
@@ -139,13 +186,19 @@ FVector Point(const FString& Map,int32 Index)
         return DeckSpots[FMath::Clamp(Index,0,7)];
     }
     if(Map=="FacingWorlds"){
+        if(Index==BlueSniperIndex) return FacingSniperPoint(1.);
+        if(Index==SniperSlot(Circuit)-1) return FacingSniperPoint(-1.);
         if(Index==ArmorIndex) return {0,1080,756};
-        if(Index==MinigunPadIndex) return {0,-1080,756};
+        if(Index==MinigunPadIndex) return {4140,310,1316};
+        if(Index==BlueApproach) return {3120,-1050,76};
+        if(Index==RedApproach) return {-3120,1050,76};
+        // Each floor route has a counterpart across the fissure. The two
+        // profiles exchange slots 4 and 7 to keep the long gun on its pad.
         static const FVector FaceSpots[]={
-            {-4250,-710,76}, {4250,710,76},
-            {-4250,710,76}, {0,-800,756},
+            {-4250,-710,76}, {4250,-710,76},
+            {-4250,710,76}, {4250,710,76},
             {-3120,-1050,76}, {3120,1050,76},
-            {0,800,756}, {0,-260,756}
+            {4250,710,76}, {0,-570,756}
         };
         return FaceSpots[FMath::Clamp(Index,0,7)];
     }
@@ -436,11 +489,53 @@ void UArenaGear::SelectForBot(double Distance)
     }
 }
 
+bool UArenaGear::SelectBotSlot(uint8 Slot)
+{
+    auto* Hero=Cast<AArenaRunner>(GetOwner());
+    if(!Hero || !Hero->HasAuthority() || !Hero->Scorecard() || !Hero->Scorecard()->IsABot()) return false;
+    const auto* S=GetWorld()->GetGameState<AArenaState>();
+    if(!ArenaGear::Eligible(Hero,S) || !ArenaGear::SlotAllowed(S,Slot) || Charges(Slot)==0) return false;
+    if(Equipped==Slot) return true;
+    if(!ArenaGear::Choose(Inventory,Slot)) return false;
+    Equipped=Inventory.Selected;
+    ReceiveInventory();
+    Hero->ForceNetUpdate();
+    return true;
+}
+
+bool UArenaGearPool::FacingSniperReady(double Side) const
+{
+    const auto* S=Cast<AArenaState>(GetOwner());
+    if(!S || S->Layout!="FacingWorlds" || !Active) return false;
+    const bool Circuit=ArenaCatalog::IsCircuit(S);
+    const auto Pad=ArenaGear::WeaponPad(Side<0?ArenaGear::SniperSlot(Circuit)-1:ArenaGear::BlueSniperIndex,Circuit);
+    return ArenaGear::SlotAllowed(S,Pad.Slot) && (Available&Pad.Bit)!=0;
+}
+
 bool UArenaGearPool::BotDetour(ACharacter* Pawn,FVector& Goal,float Dt,FArenaBotSupply& Trip,
                               const FArenaGearState* DuelBag,const AActor* Rig) const
 {
     const auto* S=Cast<AArenaState>(GetOwner());
-    if(!S || !S->HasAuthority() || !ArenaGear::Enabled(S) || S->Warmup>0 || !Pawn || !Trip.CanSeek(Dt,Available)) return false;
+    if(!S || !S->HasAuthority() || !ArenaGear::Enabled(S) || S->Warmup>0 || !Pawn) return false;
+    const FVector At=Pawn->GetActorLocation();
+    const bool Circuit=ArenaCatalog::IsCircuit(S);
+    const uint8 Sniper=ArenaGear::SniperSlot(Circuit);
+    const bool Facing=S->Layout=="FacingWorlds";
+    auto PadFor=[&](uint8 Slot)->int32{
+        if(Facing && At.X>0 && Slot==Sniper) return ArenaGear::BlueSniperIndex;
+        if(Facing && At.X>0 && Slot==5) return ArenaGear::BlueApproach;
+        if(Facing && At.X<0 && Slot==6) return ArenaGear::RedApproach;
+        return Slot-1;
+    };
+    uint16 Nearby=Available;
+    if(Facing){
+        for(uint8 Slot:{Sniper,uint8(5),uint8(6)}){
+            Nearby&=~(1u<<Slot);
+            if(Available&ArenaGear::WeaponPad(PadFor(Slot),Circuit).Bit) Nearby|=1u<<Slot;
+        }
+    }
+    if(!Trip.CanSeek(Dt,Nearby)) return false;
+    auto ItemFor=[&](uint8 Slot){return ArenaGear::Point(S->Layout,PadFor(Slot),Circuit);};
     if(!DuelBag){
         const auto* Hero=Cast<AArenaRunner>(Pawn);
         if(!ArenaGear::Eligible(Hero,S) || !Hero->Scorecard()->IsABot()) return false;
@@ -448,7 +543,6 @@ bool UArenaGearPool::BotDetour(ACharacter* Pawn,FVector& Goal,float Dt,FArenaBot
         if(!Gear) return false;
         DuelBag=&Gear->Inventory;
     }
-    const FVector At=Pawn->GetActorLocation();
     const FVector Heading=(Goal-At).GetSafeNormal2D();
     const bool Capture=S->Playlist==TEXT("CTF");
     uint8 Pick=Trip.Slot;
@@ -460,8 +554,8 @@ bool UArenaGearPool::BotDetour(ACharacter* Pawn,FVector& Goal,float Dt,FArenaBot
         if(Rig) Q.AddIgnoredActor(Rig);
         const double RemainingRoute=FVector::Dist2D(At,Goal);
         for(uint8 I=1;I<ArenaGear::Slots;++I){
-            if(!S->Rules.AllowsSlot(I) || (Trip.Slot && I!=Trip.Slot) || !(Available&(1<<I)) || Remaining(*DuelBag,I,ArenaCatalog::IsCircuit(S))!=0) continue;
-            const FVector Item=ArenaGear::Point(S->Layout,I-1);
+            if(!S->Rules.AllowsSlot(I) || (Trip.Slot && I!=Trip.Slot) || !(Nearby&(1<<I)) || Remaining(*DuelBag,I,Circuit)!=0) continue;
+            const FVector Item=ItemFor(I);
             const FVector Delta=Item-At;
             if(FMath::Abs(Delta.Z)>65 || (Delta|Heading)<0 || (Capture && Delta.Size2D()>RemainingRoute)) continue;
             const double Cost=Delta.Size2D()+.7*(FVector::Dist2D(Item,Goal)-RemainingRoute+Delta.Size2D());
@@ -470,7 +564,7 @@ bool UArenaGearPool::BotDetour(ACharacter* Pawn,FVector& Goal,float Dt,FArenaBot
             Best=Cost; Pick=I;
         }
     }
-    const FVector Item=Pick?ArenaGear::Point(S->Layout,Pick-1):At;
+    const FVector Item=Pick?ItemFor(Pick):At;
     if(!Trip.Advance(Pick,FVector::Dist2D(At,Item),Dt)) return false;
     Goal=Item-FVector(0,0,76);
     return true;
@@ -705,13 +799,37 @@ constexpr int32 Count=6; // 0=Quad Damage, 1=Overdrive Haste, 2=Mega Health, 3=R
 constexpr float RespawnTime[Count]={60.f,45.f,35.f,60.f,60.f,75.f};
 constexpr float InitialDelay[Count]={12.f,8.f,0.f,18.f,24.f,30.f};
 
+// In 2Fort each pair has the same effect, but its own visibility and timer.
+// Relay has no arena loadout. It uses only the first two pairs as medkits.
+static bool FortMedical(const AArenaState* S)
+{
+    return S && S->Layout=="2Fort" && S->IsA<ARelayState>() && S->Playlist=="CTF";
+}
+
+static int32 Kind(const AArenaState* S,int32 Index)
+{
+    if(FortMedical(S)) return 2;
+    return S->Layout=="2Fort"?Index/2:Index;
+}
+
+static int32 Treat(AArenaRunner* P)
+{
+    const auto* Card=P->Scorecard();
+    if(!P->HasAuthority() || !P->IsA<ARelayRunner>() || P->Frozen || !Card || Card->IsOnlyASpectator() || Card->IsInactive() ||
+       (Card->Team!=0 && Card->Team!=1)) return 0;
+    const int32 Gain=P->Health<=0?0:FMath::Clamp(CastChecked<ARelayRunner>(P)->MaxHP()-P->Health,0,35);
+    P->Health+=Gain;
+    return Gain;
+}
+
 static FVector Point(const FString& Map,int32 Index)
 {
     if(Map=="2Fort"){
-        // Keep the three active powerups equidistant from both forts.
-        static const FVector Spots[]={{0,0,76},{0,475,76},{0,-475,76},
-            {0,1220,76},{0,-1220,76},{0,1460,76}};
-        return Spots[FMath::Clamp(Index,0,5)];
+        // Entrance hallway, dry section of the lower passage and bridge apron.
+        static const FVector Spots[]={{2500,-880,524},{3880,360,76},{1690,440,436}};
+        FVector At=Spots[FMath::Clamp(Index,0,5)/2];
+        if(!(Index&1)) At.X*=-1;
+        return At;
     }
     if(Map=="LongestYard"){
         static const FVector P[6]={{0,1140,396},{-720,0,76},{720,0,76},{-1240,0,476},{0,-680,76},{0,680,76}};
@@ -730,7 +848,10 @@ static FVector Point(const FString& Map,int32 Index)
         return P[FMath::Clamp(Index,0,5)];
     }
     if(Map=="FacingWorlds"){
-        static const FVector P[6]={{0,-530,756},{-3140,1040,76},{3140,-1040,76},{-3880,0,1316},{3880,0,1316},{0,560,756}};
+        // Quad on the exposed edge. The tower rewards are offset from the
+        // receiving pads so a portal traversal never steals one by accident.
+        static const FVector P[6]={{0,-1080,756},{-4140,310,1316},{-4250,-465,3066},
+            {-4140,-310,1316},{4140,-310,1316},{4250,-465,3066}};
         return P[FMath::Clamp(Index,0,5)];
     }
     if(Map=="Morpheus"){
@@ -795,6 +916,7 @@ static FLinearColor Tint(int32 Index)
 static int32 ActiveCountFor(const AArenaState* S)
 {
     if(!S || S->FreezeGame() || S->BeamGame() || S->Playlist=="SALTRUN" || !S->PlaylistRules().HasWorldPickups()) return 0;
+    if(S->Layout=="2Fort") return FortMedical(S)?4:Count;
     // Classic Q3A/UT99 maps + Orbital expose all 6 powerups; legacy Foundry/PumpHouse/Spillway keep the 3 classic spots.
     if(S->Layout=="LongestYard" || S->Layout=="CampingGrounds" || S->Layout=="SpaceCTF" ||
        S->Layout=="Deck16" || S->Layout=="FacingWorlds" || S->Layout=="Morpheus" || S->Layout=="Orbital")
@@ -817,7 +939,11 @@ void UArenaGearPool::TickComponent(float Dt,ELevelTick Type,FActorComponentTickF
     FlushActionAudio(S->bLobbyOpen || S->Winner>=0);
     UpdatePulseArt(Dt,S->bLobbyOpen || S->Winner>=0);
     if(S->GetNetMode()!=NM_DedicatedServer){ UpdateBotGear(S,Dt); S->TickRemoteOrbs(); }
-    const bool Live=ArenaGear::Enabled(S) && S->Warmup<=0 && S->PlaylistRules().HasWorldPickups();
+    const bool Medical=ArenaPowerups::FortMedical(S);
+    const bool Play=Medical?(S->Ready && !S->bLobbyOpen && S->Winner<0):ArenaGear::Enabled(S);
+    const bool Live=Play && S->Warmup<=0 && S->PlaylistRules().HasWorldPickups();
+    const bool GearLive=Live && !Medical;
+    const bool FortGallery=S->Layout=="2Fort" && ArenaCatalog::IsCircuit(S);
     if(!Live && !Active) return;
     if(S->HasAuthority()){
         auto* Mode=GetWorld()->GetAuthGameMode<AArenaMode>();
@@ -826,21 +952,30 @@ void UArenaGearPool::TickComponent(float Dt,ELevelTick Type,FActorComponentTickF
         const uint8 BeforePow=PowerupMask;
         const bool bCircuit=ArenaCatalog::IsCircuit(S);
         const bool bBfgPad=ArenaGear::HasBfgPad(S);
+        const bool bTwin=S->Layout=="FacingWorlds";
         const int32 PowCount=ArenaPowerups::ActiveCountFor(S);
         if(Live!=Active){
             const uint16 ExtraBit=bCircuit?(1u<<CircuitPlay::Minigun):(bBfgPad?(1u<<ArenaGear::BfgSlot):0u);
-            Available=Live?((bCircuit?ArenaGear::CircuitShared:(ArenaGear::Shared|ExtraBit))&(S->Rules.CatalogMask|ExtraBit)):0;
-            bArmorAvailable=Live;
+            Available=GearLive?((bCircuit?ArenaGear::CircuitShared:(ArenaGear::Shared|ExtraBit))&(S->Rules.CatalogMask|ExtraBit)):0;
+            if(GearLive && FortGallery) Available|=ArenaGear::BlueSniperBit;
+            static_assert(UE_ARRAY_COUNT(Refill)>ArenaGear::RedApproach);
+            if(Live && bTwin){
+                for(int32 I=ArenaGear::BlueSniperIndex;I<=ArenaGear::RedApproach;++I){
+                    const auto Pad=ArenaGear::WeaponPad(I,bCircuit);
+                    if(ArenaGear::SlotAllowed(S,Pad.Slot)) Available|=Pad.Bit;
+                }
+            }
+            bArmorAvailable=GearLive;
             for(float& Time:Refill) Time=0;
             PowerupMask=0;
             for(int32 PIdx=0;PIdx<ArenaPowerups::Count;++PIdx){
                 if(Live && PIdx<PowCount){
-                    const float OpenDelay=S->FreeRun?0.f:ArenaPowerups::InitialDelay[PIdx];
+                    const float OpenDelay=(Medical || S->FreeRun)?0.f:ArenaPowerups::InitialDelay[ArenaPowerups::Kind(S,PIdx)];
                     if(OpenDelay<=0.f){ PowerupMask|=uint8(1<<PIdx); PowerupRefill[PIdx]=0.f; }
                     else { PowerupRefill[PIdx]=OpenDelay; }
                 }else PowerupRefill[PIdx]=0.f;
             }
-            if(Live && Mode){
+            if(GearLive && Mode){
                 const float Open=ArenaGear::PrismOpening(ArenaTeams::SoloDeathmatch(*Mode),S->Layout,S->BotSlots,S->Rules);
                 if(Open>S->Elapsed){
                     Available&=~(1<<ArenaGear::PrismSlot);
@@ -849,12 +984,12 @@ void UArenaGearPool::TickComponent(float Dt,ELevelTick Type,FActorComponentTickF
                 }
             }
         }
-        const int32 MaxPadIdx=(bCircuit || bBfgPad)?ArenaGear::MinigunPadIndex:ArenaGear::ArmorIndex;
-        if(Mode && Live) for(int32 I=0;I<=MaxPadIdx;++I){
+        const int32 MaxPadIdx=bTwin?ArenaGear::RedApproach:FortGallery?ArenaGear::BlueSniperIndex:
+            (bCircuit || bBfgPad)?ArenaGear::MinigunPadIndex:ArenaGear::ArmorIndex;
+        if(Mode && GearLive) for(int32 I=0;I<=MaxPadIdx;++I){
+            if(I==ArenaGear::MinigunPadIndex && !bCircuit && !bBfgPad) continue;
             const bool Armor=I==ArenaGear::ArmorIndex;
-            const bool ExtraPad=I==ArenaGear::MinigunPadIndex;
-            const uint8 Slot=ExtraPad?(bCircuit?uint8(CircuitPlay::Minigun):ArenaGear::BfgSlot):uint8(I+1);
-            const uint16 Bit=1<<Slot;
+            const auto [Slot,Bit]=ArenaGear::WeaponPad(I,bCircuit,FortGallery);
             // A disabled pickup is absent, not waiting to respawn. Armor has no catalog slot.
             if(!Armor && !ArenaGear::SlotAllowed(S,Slot)) continue;
             if(Armor?!bArmorAvailable:!(Available&Bit)){
@@ -863,7 +998,7 @@ void UArenaGearPool::TickComponent(float Dt,ELevelTick Type,FActorComponentTickF
                 if(Armor) bArmorAvailable=true;
                 else Available|=Bit;
             }
-            const FVector Center=ArenaGear::Point(S->Layout,I);
+            const FVector Center=ArenaGear::Point(S->Layout,I,bCircuit);
             // Resolve in authoritative roster order. Only a new grant consumes the core.
             for(AArenaRunner* P:Mode->Players){
                 if(!IsValid(P) || !ArenaGear::Eligible(P,S) ||
@@ -912,35 +1047,40 @@ void UArenaGearPool::TickComponent(float Dt,ELevelTick Type,FActorComponentTickF
                 PowerupMask|=Bit;
             }
             const FVector Center=ArenaPowerups::Point(S->Layout,PIdx);
+            const int32 Effect=ArenaPowerups::Kind(S,PIdx);
             for(AArenaRunner* P:Mode->Players){
-                if(!IsValid(P) || !ArenaGear::Eligible(P,S) ||
+                if(!IsValid(P) || (!Medical && !ArenaGear::Eligible(P,S)) ||
                    FVector::DistSquared(P->GetActorLocation(),Center)>112.*112.) continue;
-                if(PIdx==0){
+                if(Medical){
+                    const int32 Gain=ArenaPowerups::Treat(P);
+                    if(!Gain) continue;
+                    Mode->Record(TEXT("pickup.health"),P,Gain);
+                }else if(Effect==0){
                     P->QuadTime=30.f;
                     P->ClientMedal(TEXT("QUAD DAMAGE"),TEXT("3X OUTGOING DAMAGE   /   30s"),2);
-                }else if(PIdx==1){
+                }else if(Effect==1){
                     P->HasteTime=30.f;
                     P->ClientMedal(TEXT("OVERDRIVE"),TEXT("+35% SPEED & FIRE RATE   /   30s"),1);
-                }else if(PIdx==2){
+                }else if(Effect==2){
                     if(P->Health>=200) continue;
                     P->Health=FMath::Min(200,P->Health+100);
                     P->OverhealDecayAccum=0.f;
                     P->ClientMedal(TEXT("MEGA HEALTH"),TEXT("+100 OVERHEAL"),0);
-                }else if(PIdx==3){
+                }else if(Effect==3){
                     P->RegenTime=30.f;
                     P->RegenAccum=0.f;
                     P->ClientMedal(TEXT("REGENERATION"),TEXT("+16 HP/SEC TO 200   /   30s"),1);
-                }else if(PIdx==4){
+                }else if(Effect==4){
                     P->InvisTime=30.f;
                     P->ClientMedal(TEXT("INVISIBILITY"),TEXT("STEALTH CLOAK   /   30s"),1);
                 }else{
                     P->BattleSuitTime=30.f;
                     P->ClientMedal(TEXT("BATTLE SUIT"),TEXT("50% MITIGATION + HAZARD IMMUNITY   /   30s"),2);
                 }
-                P->Feedback(12);
+                P->Feedback(Medical?7:12);
                 P->ForceNetUpdate();
                 PowerupMask&=~Bit;
-                PowerupRefill[PIdx]=ArenaPowerups::RespawnTime[PIdx];
+                PowerupRefill[PIdx]=Medical?ArenaGear::SupplyDelay(S->Layout):ArenaPowerups::RespawnTime[Effect];
                 break;
             }
         }
@@ -968,7 +1108,7 @@ void UArenaGearPool::TickComponent(float Dt,ELevelTick Type,FActorComponentTickF
     if(Live && FParse::Param(FCommandLine::Get(),TEXT("GearProof"))) CheckGear(S,Dt);
 #endif
     if(S->GetNetMode()==NM_DedicatedServer || !S->Alloy) return;
-    if(Live && Items.IsEmpty()){
+    if(Live && Items.IsEmpty() && PowerupItems.IsEmpty()){
         UStaticMesh* CylMesh=LoadObject<UStaticMesh>(nullptr,TEXT("/Engine/BasicShapes/Cylinder.Cylinder"));
         auto SpawnHoloPad=[&](const FVector& PickupPos,const FLinearColor& ReadyTint,float RadiusCm)->UStaticMeshComponent*{
             if(!CylMesh) return nullptr;
@@ -994,20 +1134,35 @@ void UArenaGearPool::TickComponent(float Dt,ELevelTick Type,FActorComponentTickF
             }
             return Ring;
         };
-        for(int32 I=0;I<ArenaGear::ArmorIndex;++I){
-            const bool Allowed=S->Rules.AllowsSlot(I+1);
-            Items.Add(Allowed?CreateArenaCore(S,I+1):nullptr);
-            PadRings.Add(Allowed?SpawnHoloPad(ArenaGear::Point(S->Layout,I),FLinearColor(.08f,.88f,1.f),44.f):nullptr);
+        if(GearLive){
+            const bool Circuit=ArenaCatalog::IsCircuit(S);
+            for(int32 I=0;I<ArenaGear::ArmorIndex;++I){
+                const bool Allowed=S->Rules.AllowsSlot(I+1);
+                Items.Add(Allowed?CreateArenaCore(S,I+1):nullptr);
+                PadRings.Add(Allowed?SpawnHoloPad(ArenaGear::Point(S->Layout,I,Circuit),FLinearColor(.08f,.88f,1.f),44.f):nullptr);
+            }
+            if(ArenaCatalog::IsCircuit(S)){
+                Items.Add(CreateArenaCore(S,CircuitPlay::Minigun));
+                PadRings.Add(SpawnHoloPad(ArenaGear::Point(S->Layout,ArenaGear::MinigunPadIndex),FLinearColor(1.f,.56f,.14f),46.f));
+            }else if(ArenaGear::HasBfgPad(S)){
+                Items.Add(CreateArenaCore(S,ArenaGear::BfgSlot));
+                PadRings.Add(SpawnHoloPad(ArenaGear::Point(S->Layout,ArenaGear::MinigunPadIndex),FLinearColor(.12f,1.f,.36f),52.f));
+            }
+            if(S->Layout=="FacingWorlds" || FortGallery){
+                // Leave space for the optional Minigun/BFG in the base profile.
+                Items.SetNum(ArenaGear::BlueSniperIndex-1);
+                PadRings.SetNum(ArenaGear::BlueSniperIndex-1);
+                const int32 LastCopy=FortGallery?ArenaGear::BlueSniperIndex:ArenaGear::RedApproach;
+                for(int32 I=ArenaGear::BlueSniperIndex;I<=LastCopy;++I){
+                    const auto Pad=ArenaGear::WeaponPad(I,Circuit,FortGallery);
+                    const bool Allowed=ArenaGear::SlotAllowed(S,Pad.Slot);
+                    Items.Add(Allowed?CreateArenaCore(S,Pad.Slot):nullptr);
+                    PadRings.Add(Allowed?SpawnHoloPad(ArenaGear::Point(S->Layout,I,Circuit),FLinearColor(.08f,.88f,1.f),44.f):nullptr);
+                }
+            }
+            ArmorItem=ArenaGear::CreateArmor(S);
+            ArmorPadRing=SpawnHoloPad(ArenaGear::Point(S->Layout,ArenaGear::ArmorIndex),FLinearColor(1.f,.74f,.18f),50.f);
         }
-        if(ArenaCatalog::IsCircuit(S)){
-            Items.Add(CreateArenaCore(S,CircuitPlay::Minigun));
-            PadRings.Add(SpawnHoloPad(ArenaGear::Point(S->Layout,ArenaGear::MinigunPadIndex),FLinearColor(1.f,.56f,.14f),46.f));
-        }else if(ArenaGear::HasBfgPad(S)){
-            Items.Add(CreateArenaCore(S,ArenaGear::BfgSlot));
-            PadRings.Add(SpawnHoloPad(ArenaGear::Point(S->Layout,ArenaGear::MinigunPadIndex),FLinearColor(.12f,1.f,.36f),52.f));
-        }
-        ArmorItem=ArenaGear::CreateArmor(S);
-        ArmorPadRing=SpawnHoloPad(ArenaGear::Point(S->Layout,ArenaGear::ArmorIndex),FLinearColor(1.f,.74f,.18f),50.f);
         const int32 PowCountVis=ArenaPowerups::ActiveCountFor(S);
         if(PowCountVis>0){
             static const TCHAR* const PowerupMeshes[3]={
@@ -1017,10 +1172,11 @@ void UArenaGearPool::TickComponent(float Dt,ELevelTick Type,FActorComponentTickF
             };
             for(int32 PIdx=0;PIdx<PowCountVis;++PIdx){
                 const FVector At=ArenaPowerups::Point(S->Layout,PIdx);
-                const FLinearColor Col=ArenaPowerups::Tint(PIdx);
+                const int32 Effect=ArenaPowerups::Kind(S,PIdx);
+                const FLinearColor Col=Medical?FLinearColor(.04f,.95f,.52f):ArenaPowerups::Tint(Effect);
                 PowerupPads.Add(SpawnHoloPad(At,Col,54.f));
-                UStaticMesh* AuthoredMesh=(PIdx<3 && FPackageName::DoesPackageExist(PowerupMeshes[PIdx]))
-                    ?LoadObject<UStaticMesh>(nullptr,PowerupMeshes[PIdx]):nullptr;
+                UStaticMesh* AuthoredMesh=(Effect<3 && FPackageName::DoesPackageExist(PowerupMeshes[Effect]))
+                    ?LoadObject<UStaticMesh>(nullptr,PowerupMeshes[Effect]):nullptr;
                 UStaticMeshComponent* Root=nullptr;
                 if(AuthoredMesh){
                     Root=NewObject<UStaticMeshComponent>(S);
@@ -1031,12 +1187,12 @@ void UArenaGearPool::TickComponent(float Dt,ELevelTick Type,FActorComponentTickF
                     Root->SetCanEverAffectNavigation(false);
                     Root->SetCastShadow(false);
                     Root->SetWorldLocation(At);
-                    Root->SetWorldScale3D(FVector(PIdx==2?1.15f:1.0f));
+                    Root->SetWorldScale3D(FVector(Effect==2 && !Medical?1.15f:1.0f));
                     Root->RegisterComponent();
                 }else{
-                    Root=S->Panel(At,PIdx==2?FVector(36,36,36):FVector(32,32,46),Col,5.5f,false);
+                    Root=S->Panel(At,Effect==2?FVector(36,36,36):FVector(32,32,46),Col,5.5f,false);
                     if(Root){
-                        if(PIdx==2 && S->Sphere){
+                        if(Effect==2 && S->Sphere){
                             Root->SetStaticMesh(S->Sphere);
                             Root->SetWorldScale3D(FVector(.42,.42,.42));
                         }
@@ -1069,11 +1225,11 @@ void UArenaGearPool::TickComponent(float Dt,ELevelTick Type,FActorComponentTickF
     for(int32 I=0;I<Items.Num();++I){
         auto* Part=Items[I].Get();
         if(!Part) continue;
-        const bool IsExtra=(I==ArenaGear::ArmorIndex);
         const bool bCirc=ArenaCatalog::IsCircuit(S);
-        const uint8 Slot=IsExtra?(bCirc?uint8(CircuitPlay::Minigun):ArenaGear::BfgSlot):uint8(I+1);
-        const int32 PointIdx=IsExtra?ArenaGear::MinigunPadIndex:I;
-        const bool Show=Live && ArenaGear::SlotAllowed(S,Slot) && (Available&(1u<<Slot));
+        const int32 PointIdx=I>=ArenaGear::ArmorIndex?I+1:I;
+        const bool IsExtra=PointIdx==ArenaGear::MinigunPadIndex;
+        const auto [Slot,Bit]=ArenaGear::WeaponPad(PointIdx,bCirc,FortGallery);
+        const bool Show=Live && ArenaGear::SlotAllowed(S,Slot) && (Available&Bit);
         if(Show!=Part->IsVisible()) Part->SetVisibility(Show,true);
         if(PadRings.IsValidIndex(I) && PadRings[I]){
             if(auto* MID=Cast<UMaterialInstanceDynamic>(PadRings[I]->GetMaterial(0))){
@@ -1085,7 +1241,7 @@ void UArenaGearPool::TickComponent(float Dt,ELevelTick Type,FActorComponentTickF
         }
         if(!Show) continue;
         const float T=S->Elapsed+I*1.75f;
-        Part->SetWorldLocationAndRotation(ArenaGear::Point(S->Layout,PointIdx)+FVector(0,0,6*FMath::Sin(T*2)),
+        Part->SetWorldLocationAndRotation(ArenaGear::Point(S->Layout,PointIdx,bCirc)+FVector(0,0,6*FMath::Sin(T*2)),
                                           FRotator(12,T*44,17*FMath::Sin(T)));
     }
     // Render spinning dropped Enforcer pickups in Circuit mode.
@@ -1119,11 +1275,12 @@ void UArenaGearPool::TickComponent(float Dt,ELevelTick Type,FActorComponentTickF
     for(int32 PIdx=0;PIdx<PowerupItems.Num();++PIdx){
         auto* Item=PowerupItems[PIdx].Get();
         if(!Item) continue;
+        const int32 Effect=ArenaPowerups::Kind(S,PIdx);
         const bool Show=Live && ArenaPowerups::ActiveFor(S) && (PowerupMask&(1<<PIdx))!=0;
         if(Show!=Item->IsVisible()) Item->SetVisibility(Show,true);
         if(PowerupPads.IsValidIndex(PIdx) && PowerupPads[PIdx]){
             if(auto* MID=Cast<UMaterialInstanceDynamic>(PowerupPads[PIdx]->GetMaterial(0))){
-                const FLinearColor Base=ArenaPowerups::Tint(PIdx);
+                const FLinearColor Base=Medical?FLinearColor(.04f,.95f,.52f):ArenaPowerups::Tint(Effect);
                 MID->SetVectorParameterValue(TEXT("Tint"),Show?Base:(Base*.28f));
                 MID->SetScalarParameterValue(TEXT("Glow"),Show?(4.5f+2.0f*FMath::Sin(S->Elapsed*4.5f+PIdx)):.5f);
             }
@@ -1132,7 +1289,7 @@ void UArenaGearPool::TickComponent(float Dt,ELevelTick Type,FActorComponentTickF
             const float T=S->Elapsed+PIdx*2.1f;
             Item->SetWorldLocationAndRotation(
                 ArenaPowerups::Point(S->Layout,PIdx)+FVector(0,0,9.f*FMath::Sin(T*2.6f)),
-                FRotator(PIdx==0?24.f:12.f,T*72.f,18.f*FMath::Sin(T*1.7f)));
+                FRotator(Effect==0?24.f:12.f,T*72.f,18.f*FMath::Sin(T*1.7f)));
         }
     }
 }
@@ -1198,6 +1355,148 @@ void UArenaGearPool::CheckArmor(AArenaState* State,float Dt)
 
 #if WITH_DEV_AUTOMATION_TESTS
 #include "ArenaResourcesProof.inl"
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FArenaFortSupplyTest,"ModArena.Gear.TwoFort",
+    EAutomationTestFlags::EditorContext|EAutomationTestFlags::ClientContext|EAutomationTestFlags::EngineFilter)
+bool FArenaFortSupplyTest::RunTest(const FString&)
+{
+    const FString Map=TEXT("2Fort");
+    FFortressMap Floor;
+    if(!TestTrue(TEXT("Load authored route graph"),FFortressMap::Load(Map,Floor))) return false;
+    UWorld* World=UWorld::CreateWorld(EWorldType::Game,false);
+    GEngine->CreateNewWorldContext(EWorldType::Game).SetCurrentWorld(World);
+    ON_SCOPE_EXIT{GEngine->DestroyWorldContext(World); World->DestroyWorld(false);};
+    World->InitializeActorsForPlay(FURL());
+    World->BeginPlay();
+    auto* S=World->SpawnActor<AArenaState>();
+    S->Layout=Map;
+    S->Playlist=TEXT("CTF");
+    S->SetActorHiddenInGame(false);
+    S->BuildGeometry();
+    TArray<FVector> Pads;
+    for(int32 I=0;I<=ArenaGear::BlueSniperIndex;++I) Pads.Add(ArenaGear::Point(Map,I,true));
+    const auto Spare=ArenaGear::WeaponPad(ArenaGear::BlueSniperIndex,true,true);
+    TestEqual(TEXT("Both galleries offer the Circuit Minigun"),Spare.Slot,uint8(CircuitPlay::Minigun));
+    TestFalse(TEXT("Gallery clocks independent"),Spare.Bit==(1u<<CircuitPlay::Minigun));
+    TestEqual(TEXT("Three pairs of powers"),ArenaPowerups::ActiveCountFor(S),6);
+    for(int32 I=0;I<6;++I){
+        const FVector At=ArenaPowerups::Point(Map,I);
+        TestTrue(TEXT("Matched powerup across the canal"),ArenaPowerups::Point(Map,I^1).Equals({-At.X,At.Y,At.Z}));
+        TestEqual(TEXT("Matching effect and timing"),ArenaPowerups::Kind(S,I),I/2);
+        Pads.Add(At);
+    }
+    const auto Body=FCollisionShape::MakeCapsule(34,88);
+    for(int32 I=0;I<Pads.Num();++I){
+        const FVector At=Pads[I],Feet=At-FVector(0,0,76),Lift(0,0,96);
+        const auto Label=At.ToCompactString();
+        TestTrue(TEXT("Clear of canal ")+Label,FMath::Abs(Feet.X)>2500 || Feet.Z>214);
+        TestTrue(TEXT("Grounded ")+Label,World->LineTraceTestByChannel(Feet+FVector(0,0,4),Feet-FVector(0,0,4),ECC_Pawn));
+        TestFalse(TEXT("Standing room ")+Label,World->OverlapBlockingTestByChannel(Feet+Lift,FQuat::Identity,ECC_Pawn,Body));
+        auto Accessible=[&](const TArray<FFortressMap::FPath>& Paths){
+            for(const auto& Path:Paths) for(int32 J=1;J<Path.Num();++J){
+                const FVector Start=FMath::ClosestPointOnSegment(Feet,Path[J-1],Path[J]);
+                if(FMath::Abs(Start.Z-Feet.Z)>1 || FVector::Dist(Start,Feet)>250) continue;
+                if(!World->SweepTestByChannel(Start+Lift,Feet+Lift,FQuat::Identity,ECC_Pawn,Body)) return true;
+            }
+            return false;
+        };
+        TestTrue(TEXT("Walkable from the route graph ")+Label,Accessible(Floor.Routes) || Accessible(Floor.Links));
+        for(int32 J=0;J<I;++J) TestTrue(TEXT("Separate pickup radii ")+Label,FVector::Dist(Pads[J],At)>224.);
+        for(double Y:{0.,186.}) TestTrue(TEXT("Bridge health remains separate ")+Label,FVector::Dist(At,{0,Y,436})>224.);
+    }
+    auto* RelayState=World->SpawnActor<ARelayState>();
+    RelayState->Layout=Map;
+    RelayState->Playlist=TEXT("CTF");
+    RelayState->GameModeClass=ARelayMode::StaticClass();
+    RelayState->Ready=RelayState->bFromLobby=true;
+    TestFalse(TEXT("Relay excludes generic loadouts"),ArenaGear::Enabled(RelayState));
+    TestEqual(TEXT("Paired entry and culvert aid"),ArenaPowerups::ActiveCountFor(RelayState),4);
+    for(int32 I=0;I<4;++I){
+        TestEqual(TEXT("Health model on both routes"),ArenaPowerups::Kind(RelayState,I),2);
+        auto* Hero=World->SpawnActor<ARelayRunner>(ArenaPowerups::Point(Map,I)+FVector(0,0,16),FRotator::ZeroRotator);
+        auto* Card=World->SpawnActor<AArenaPlayer>();
+        if(!Hero || !Card) return false;
+        Hero->SetPlayerState(Card);
+        Card->Team=I%2;
+        Hero->RelayRole=Relay::Engineer;
+        Hero->RelayWeaponSlot=1;
+        Hero->Health=60;
+        TestEqual(TEXT("Wounded player receives aid"),ArenaPowerups::Treat(Hero),35);
+        TestEqual(TEXT("Ordinary health cap"),ArenaPowerups::Treat(Hero),5);
+        TestEqual(TEXT("Healthy player leaves pad ready"),ArenaPowerups::Treat(Hero),0);
+        TestTrue(TEXT("Kit preserved"),Hero->Health==100 && Hero->RelayRole==Relay::Engineer && Hero->RelayWeaponSlot==1);
+        Hero->Health=0;
+        TestEqual(TEXT("No revive"),ArenaPowerups::Treat(Hero),0);
+    }
+    return !HasAnyErrors();
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FArenaFacingSupplyTest,"ModArena.Gear.FacingWorlds",
+    EAutomationTestFlags::EditorContext|EAutomationTestFlags::ClientContext|EAutomationTestFlags::EngineFilter)
+bool FArenaFacingSupplyTest::RunTest(const FString&)
+{
+    using namespace ArenaGear;
+    const FString Map=TEXT("FacingWorlds");
+    TestEqual(TEXT("Keg cannot revive"),SupplyGain(Map,0),0);
+    TestEqual(TEXT("Keg grants a hundred"),SupplyGain(Map,55),100);
+    TestEqual(TEXT("Keg overheals to 199"),SupplyGain(Map,100),99);
+    TestEqual(TEXT("No consumption at cap"),SupplyGain(Map,199),0);
+    TestEqual(TEXT("Mega Health is never downgraded"),SupplyGain(Map,200),0);
+    TestEqual(TEXT("Keg respawn"),SupplyDelay(Map),35.f);
+    TestEqual(TEXT("Ordinary medkit"),SupplyGain(TEXT("2Fort"),40),35);
+    TestEqual(TEXT("Ordinary medkit cap"),SupplyGain(TEXT("2Fort"),90),10);
+    TestEqual(TEXT("Ordinary medkit respawn"),SupplyDelay(TEXT("2Fort")),9.f);
+
+    UWorld* World=UWorld::CreateWorld(EWorldType::Game,false);
+    GEngine->CreateNewWorldContext(EWorldType::Game).SetCurrentWorld(World);
+    ON_SCOPE_EXIT{GEngine->DestroyWorldContext(World); World->DestroyWorld(false);};
+    World->InitializeActorsForPlay(FURL());
+    World->BeginPlay();
+    auto* S=World->SpawnActor<AArenaState>();
+    S->Layout=Map;
+    S->SetActorHiddenInGame(false);
+    S->BuildGeometry();
+    for(bool Circuit:{false,true}){
+        const int32 Red=SniperSlot(Circuit)-1;
+        const auto RedPad=WeaponPad(Red,Circuit),BluePad=WeaponPad(BlueSniperIndex,Circuit);
+        TestEqual(TEXT("Profile-specific sniper"),RedPad.Slot,Circuit?uint8(CircuitPlay::Needle):PrismSlot);
+        TestEqual(TEXT("Same weapon in each tower"),RedPad.Slot,BluePad.Slot);
+        TestTrue(TEXT("Red tower position"),Point(Map,Red,Circuit).Equals(FacingSniperPoint(-1.)));
+        TestTrue(TEXT("Blue tower position"),Point(Map,BlueSniperIndex,Circuit).Equals(FacingSniperPoint(1.)));
+        uint16 Bits=0;
+        TArray<FVector> Pads;
+        for(int32 Copy:{BlueApproach,RedApproach}){
+            const auto Item=WeaponPad(Copy,Circuit);
+            FVector Mirrored=Point(Map,Item.Slot-1,Circuit);
+            Mirrored.X*=-1;
+            TestTrue(TEXT("Same approach choice in both bases"),Point(Map,Copy,Circuit).Equals(Mirrored));
+        }
+        for(int32 I=0;I<=RedApproach;++I){
+            if(!Circuit && I==MinigunPadIndex) continue;
+            if(I!=ArmorIndex){
+                const uint16 Bit=WeaponPad(I,Circuit).Bit;
+                TestTrue(TEXT("Independent replicated weapon bit"),Bit!=0 && (Bits&Bit)==0);
+                Bits|=Bit;
+            }
+            Pads.Add(Point(Map,I,Circuit));
+        }
+        for(int32 I=0;I<ArenaPowerups::Count;++I) Pads.Add(ArenaPowerups::Point(Map,I));
+        for(int32 I=0;I<Pads.Num();++I){
+            const FVector At=Pads[I];
+            const FVector Feet=At-FVector(0,0,76);
+            const auto Label=At.ToCompactString();
+            TestTrue(TEXT("Supported ")+Label,World->LineTraceTestByChannel(
+                Feet+FVector(0,0,4),Feet-FVector(0,0,4),ECC_Pawn));
+            TestFalse(TEXT("Capsule clears ")+Label,World->OverlapBlockingTestByChannel(
+                Feet+FVector(0,0,92),FQuat::Identity,ECC_Pawn,FCollisionShape::MakeCapsule(34,88)));
+            for(int32 J=0;J<I;++J)
+                TestTrue(TEXT("Separated pickups ")+Label,FVector::Dist(Pads[J],At)>224.);
+            for(double Offset:{0.,360.})
+                TestTrue(TEXT("CTF and Domination keg clearance ")+Label,FVector::Dist(At,{0,Offset,756})>224.);
+        }
+    }
+    return !HasAnyErrors();
+}
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FArenaPrismOpeningTest,"ModArena.AI.PrismOpening",
     EAutomationTestFlags::EditorContext|EAutomationTestFlags::ClientContext|EAutomationTestFlags::EngineFilter)

@@ -12,6 +12,7 @@
 #include "ArenaOpponent.h"
 #include "ArenaTeamBots.h"
 #include "Fortress.h"
+#include "Conversion/RelayMode.h"
 #include "ArenaInstance.h"
 #include "GoreLab.h"
 #include "Components/SkeletalMeshComponent.h"
@@ -430,6 +431,9 @@ void AArenaMode::HurtPlayer(AArenaRunner* P,int32 Damage,AArenaRunner* Attacker,
         Damage=FMath::Max(1,Damage/2);
     }
     const bool bHeadHit=Contact && Contact->BoneName==TEXT("head") && !Burst;
+    if(PierceArmor){
+        if(auto* Spy=Cast<ARelayRunner>(P)) Spy->BreakDisguise();
+    }
     if(!PierceArmor){
         Damage=FilterDamageHit(P,Damage,bHeadHit);
         if(Damage>0) Damage=UArenaGear::Absorb(P,Damage);

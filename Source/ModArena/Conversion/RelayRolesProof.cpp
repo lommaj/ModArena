@@ -3,6 +3,8 @@
 
 #if WITH_EDITOR
 #include "../Fortress.h"
+#include "RelayBuildables.h"
+#include "EngineUtils.h"
 #include "Camera/CameraComponent.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Components/StaticMeshComponent.h"
@@ -23,14 +25,25 @@ static constexpr FItem Items[]={
     {TEXT("mender"),TEXT("/Game/Pickups/Armory/SM_Mender")},
     {TEXT("anchor"),TEXT("/Game/Pickups/Armory/SM_Anchor")},
     {TEXT("kite"),TEXT("/Game/Pickups/Armory/SM_Kite")},
-    {TEXT("weaver"),TEXT("/Game/Pickups/Armory/SM_Weaver")}
+    {TEXT("weaver"),TEXT("/Game/Pickups/Relay/Crew/SM_Crew_Weaver")},
+    {TEXT("flamethrower"),TEXT("/Game/Pickups/Armory/SM_Flamethrower")},
+    {TEXT("tranquilizer"),TEXT("/Game/Pickups/Armory/SM_Tranquilizer")},
+    {TEXT("railpistol"),TEXT("/Game/Pickups/Armory/SM_RailPistol")}
 };
-enum EStep : int32 { Start,Switch1,Switch2,Switch3,Switch4,Switch5,Switch6,
+static_assert(UE_ARRAY_COUNT(Items)==Relay::Count);
+struct FKit {int32 HP,Armor,Primary,Backup;};
+static constexpr FKit Kits[]={
+    {100,0,36,8},{100,35,6,8},{100,15,32,0},{125,55,4,8},{90,10,6,0},
+    {150,100,100,8},{115,40,80,4},{95,10,12,0},{100,25,16,0}
+};
+static_assert(UE_ARRAY_COUNT(Kits)==Relay::Count);
+enum EStep : int32 { Start,Switch1,Switch2,Switch3,Switch4,Switch5,Switch6,Switch7,Switch8,Switch9,
     Invalid,Away,Wounded,Take,Carrier,Rearm,Reset,Done };
 struct FStep { const TCHAR* Label; uint8 Red,Blue; };
 static constexpr FStep Steps[]={
     {TEXT("start"),0,0},{TEXT("switch1"),1,5},{TEXT("switch2"),2,4},
-    {TEXT("switch3"),3,3},{TEXT("switch4"),4,2},{TEXT("switch5"),5,1},{TEXT("switch6"),0,0},
+    {TEXT("switch3"),3,3},{TEXT("switch4"),4,2},{TEXT("switch5"),5,1},{TEXT("switch6"),6,8},
+    {TEXT("switch7"),7,6},{TEXT("switch8"),8,7},{TEXT("switch9"),0,0},
     {TEXT("invalid"),0,0},{TEXT("away"),0,0},{TEXT("wounded"),0,0},
     {TEXT("take"),0,0},{TEXT("carrier"),0,0},{TEXT("rearm"),5,4},{TEXT("reset"),0,0}
 };
@@ -57,6 +70,7 @@ static bool Models(ARelayRunner* P,uint8 Expected,bool Owner)
         const UStaticMesh* Mesh=Shell->GetStaticMesh();
         const bool Tagged=Shell->ComponentHasTag(TEXT("ArenaCollector"));
         const FString Path=Mesh?Mesh->GetOutermost()->GetName():FString();
+        if(Shell->ComponentHasTag(TEXT("RelayPack"))) continue;
         if(!Tagged && !Path.StartsWith(TEXT("/Game/Pickups/"))) continue;
         if(!ArenaMechanismProof::Complete(Shell->GetAttachParent())) return false;
         if(Shell->ComponentHasTag(TEXT("ArenaMechanism"))) continue;
@@ -80,7 +94,9 @@ struct FRun
     FFortressMap Map;
     int32 Step=Start,RedId=-1,BlueId=-1;
     float Age=0,PriorDenial=0;
-    int32 KiteInput=0;
+    int32 BuildStep=0;
+    float BuildTime=0;
+    int32 KiteInput=0,KitAcknowledged=INDEX_NONE;
     double KiteTriggerTime=0.,KiteShotTime=0.;
     bool Loaded=false,First=false,Voted=false,Active=false,Finished=false;
     FKey Held;
@@ -93,7 +109,7 @@ struct FRun
 
     bool Conditions(const AArenaState& S,ARelayRunner* P,int32 Side) const
     {
-        if(P->Health!=(Step==Wounded?72:100) || P->Frozen ||
+        if(P->Health!=(Step==Wounded?72:P->MaxHP()) || P->Frozen ||
            FVector::Dist(P->GetActorLocation(),Location(Side))>12.) return false;
         const auto& Flag=S.Flags[1-Side];
         return (Step==Take || Step==Carrier)?Flag.Carrier==P->Scorecard()->GetPlayerId():Flag.Home();
@@ -152,6 +168,50 @@ struct FRun
         if(RedId==BlueId || Red->Scorecard()->GetPlayerId()!=RedId || Blue->Scorecard()->GetPlayerId()!=BlueId)
             return Fail(TEXT("changed roster"));
         const TCHAR* Peer=Mode?TEXT("server"):Me==Red?TEXT("red"):TEXT("blue");
+        if(Step==Done && FParse::Param(FCommandLine::Get(),TEXT("WorkshopNet")) && BuildStep<6){
+            BuildTime+=Dt;
+            if(BuildStep==0){
+                if(Mode){
+                    Red->bProofAck=Blue->bProofAck=false;
+                    S.Notice=TEXT("workshop");
+                    S.ForceNetUpdate();
+                }
+                if(S.Notice!="workshop") return;
+                if(Me==Red){Held=EKeys::Nine; Input(Held,true);}
+                BuildStep=1;
+                BuildTime=0;
+                return;
+            }
+            if(Red->RelayRole!=Relay::Engineer) return;
+            ARelayBuildable* Gun=nullptr;
+            for(TActorIterator<ARelayBuildable> It(S.GetWorld());It;++It)
+                if(It->OwnerPlayerId==RedId && It->Kind==ERelayBuildKind::Sentry) Gun=*It;
+            if(Me==Red){
+                PC->SetControlRotation(FRotator(-39,0,0));
+                if(BuildStep==1 && BuildTime>.5f){
+                    Input(EKeys::Z,true);
+                    BuildStep=2;
+                    BuildTime=0;
+                }else if(BuildStep==2 && BuildTime>.25f){
+                    if(Red->PendingBuild!=0 || Gun) return Fail(TEXT("premature placement"));
+                    Input(EKeys::Z,false);
+                    BuildStep=3;
+                }else if(BuildStep==3 && Gun && Gun->Online(S)){
+                    Held=EKeys::Q; Input(Held,true);
+                    BuildStep=4;
+                }else if(BuildStep==4 && Red->RelayWeaponSlot==1 && Gun){
+                    PC->SetControlRotation((Gun->GetActorLocation()-Red->Eyes->GetComponentLocation()).Rotation());
+                    Held=EKeys::LeftMouseButton; Input(Held,true);
+                    BuildStep=5;
+                }
+            }
+            if(!Gun || !Gun->Online(S) || Gun->Team!=0 || Gun->Health!=150 || Gun->UpgradeProgress!=25) return;
+            if(Mode && (!Red->bProofAck || !Blue->bProofAck)) return;
+            if(Me) Me->ServerProofAck();
+            BuildStep=6;
+            UE_LOG(LogTemp,Display,TEXT("WORKSHOP peer=%s replicated gun=150 upgrade=25"),Peer);
+            return;
+        }
         if(Step==Done){
             if(Mode){S.Notice=TEXT("role-done"); S.ForceNetUpdate();}
             if(S.Notice!="role-done") return;
@@ -167,7 +227,7 @@ struct FRun
                 // the objective tick. Both remain stolen when the players
                 // return to full health at home for the carrier-only refusal.
                 if(Step==Away || Step==Wounded || Step==Take || Step==Carrier){
-                    P->Health=Step==Wounded?72:100;
+                    P->Health=Step==Wounded?72:P->MaxHP();
                     P->GetCharacterMovement()->StopMovementImmediately();
                     P->SetActorLocation(Location(P==Red?0:1),false,nullptr,ETeleportType::TeleportPhysics);
                     P->ForceNetUpdate();
@@ -193,7 +253,9 @@ struct FRun
             // Only the out-of-range RPC bypasses normal role key handling.
             if(Step==Invalid) Me->SelectRole(255);
             else if(Step!=Start && Step!=Take){
-                const FKey Keys[]={EKeys::One,EKeys::Two,EKeys::Three,EKeys::Four,EKeys::Five,EKeys::Six};
+                const FKey Keys[]={EKeys::One,EKeys::Two,EKeys::Three,EKeys::Four,EKeys::Five,EKeys::Six,
+                    EKeys::Seven,EKeys::Eight,EKeys::Nine};
+                static_assert(UE_ARRAY_COUNT(Keys)==Relay::Count);
                 const int32 Choice=Step==Away?1:Step==Wounded?2:Step==Carrier?3:Me==Red?Expected.Red:Expected.Blue;
                 Held=Keys[Choice];
                 Input(Held,true);
@@ -211,6 +273,18 @@ struct FRun
         if(Red->RelayRole!=Expected.Red || Blue->RelayRole!=Expected.Blue){
             if(Mode || Reject) return Fail(TEXT("wrong accepted role"));
             return;
+        }
+        // Validate the initial inventory before any local trigger can consume
+        // ammunition. Observer identity and HP are public, inventory is private.
+        if(Me && Step<=Switch8 && KitAcknowledged!=Step){
+            const uint8 Role=Me==Red?Expected.Red:Expected.Blue;
+            const auto* Other=Me==Red?Blue:Red;
+            const auto& Kit=Kits[Role];
+            if(Me->Health!=Kit.HP || Me->RelayArmor!=Kit.Armor || Me->Magazine!=Kit.Primary ||
+               Me->Backup!=Kit.Backup || Me->RelayWeaponSlot!=0 || Other->Health!=Kits[Other->RelayRole].HP) return;
+            KitAcknowledged=Step;
+            UE_LOG(LogTemp,Display,TEXT("RELAY_ROLES kit peer=%s role=%d hp=%d armor=%d magazine=%d backup=%d observer=%d"),
+                Peer,int32(Me->RelayRole),Me->Health,Me->RelayArmor,Me->Magazine,Me->Backup,int32(Other->RelayRole));
         }
         // Each peer has one turn on Kite. Exercise the bound gameplay input
         // through the ordinary controller and wait for release before ack.

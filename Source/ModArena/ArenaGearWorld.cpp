@@ -1,6 +1,7 @@
 #include "ArenaGear.h"
 #include "ArenaViewModel.h"
 #include "Conversion/SaltRun.h"
+#include "Conversion/RelayMode.h"
 #include "ArenaMode.h"
 #include "ArenaCatalog.h"
 #include "GoreLab.h"
@@ -31,15 +32,19 @@ void UArenaGear::UpdatePresentation(AArenaRunner* Hero,AArenaState* State,float 
     if(Viewed || Watching) Hero->UpdateViewModel(State,Dt);
     Watching=Viewed;
     auto* Rig=Hero->GetMesh();
-    if(!ArenaWear::Visible(State) || !Hero->Scorecard() || (!Hero->Frozen && Hero->Health<=0) ||
+    auto* Field=Cast<ARelayRunner>(Hero);
+    if((Field && Field->bFeigning) || !ArenaWear::Visible(State) || !Hero->Scorecard() || (!Hero->Frozen && Hero->Health<=0) ||
        !Rig || !Rig->GetSkeletalMeshAsset() || Rig->IsSimulatingPhysics()){
         ArenaWear::Remove(Attachment);
         FlashLeft=0.f;
         return;
     }
-    const int32 Kit=ArenaCatalog::Kit(Hero);
+    const bool Mask=Field && Field->RelayRole==Relay::Spy && Field->DisguiseTeam>=0 && Field->DisguiseRole<Relay::Count;
+    const int32 Kit=Mask?Field->DisguiseRole:ArenaCatalog::Kit(Hero);
     const uint8 Visual=uint8(ArenaCatalog::View(State,Equipped,Kit).Form);
-    if(Attachment.IsValid() && (Attachment->GetAttachParent()!=Rig || Worn!=Visual))
+    const bool SwapTool=Attachment.IsValid() && Visual==uint8(ArenaCatalog::EForm::Mender) &&
+        (Attachment->ComponentHasTag(TEXT("ArenaForm.injector"))!=(Kit==Relay::Count+4));
+    if(Attachment.IsValid() && (Attachment->GetAttachParent()!=Rig || Worn!=Visual || SwapTool))
         ArenaWear::Remove(Attachment);
     if(!Attachment.IsValid()){
         Attachment=AttachArenaCore(State,Rig,Equipped,Kit);
@@ -53,7 +58,10 @@ void UArenaGear::UpdatePresentation(AArenaRunner* Hero,AArenaState* State,float 
             Salt->Ammo.Progress(State->GetServerWorldTimeSeconds()):0.f;
         ArenaView::DrawHeldReload(Attachment.Get(),State,ArenaCatalog::EForm(Visual),Progress);
     }
+    if(Field && !Mask) Progress=Field->LoadProgress();
     HeldAction.Advance(Dt,Progress);
+    if(Field && !Mask && Visual==uint8(ArenaCatalog::EForm::Weaver))
+        HeldAction.Spin(Dt,Field->SpinFraction());
     if(Attachment.IsValid() && FlashSection!=INDEX_NONE){
         const bool Show=FlashLeft>0.f && !Viewed;
         if(Attachment->IsMeshSectionVisible(FlashSection)!=Show)

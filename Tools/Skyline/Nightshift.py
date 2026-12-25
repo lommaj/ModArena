@@ -3,7 +3,7 @@ All coordinates and thresholds are in Unreal centimetres, before reflection.
 """
 import numpy as np
 
-night_scale={'Rainstone':612,'Keel':306,'Ceramica':360,'Brine':835,'Regolith':976,'Talus':1350}
+night_scale={'Rainstone':612,'Keel':306,'Ceramica':360,'Brine':835,'Regolith':976,'Talus':1350,'Crust':1290}
 sides=(-1,1)
 def night_materials():
     # Independent seamless maps. Pigment / roughness in RGBA and tangent normal.
@@ -85,8 +85,43 @@ def night_materials():
         rocktone=np.clip(.74+.09*seams+.066*grit+.09*band(74)-.255*split,.12,1.25)
         tangent=np.stack([np.roll(ridge,1,j)-np.roll(ridge,-1,j) for j in (1,0)]+[np.ones_like(ridge)],axis=2)
         tangent/=np.linalg.norm(tangent,axis=2)[:,:,None]
-        yarn_material('Talus',textile_map('Talus',np.dstack((rocktone*.56,rocktone*.39,rocktone*.273,.85+.02*grit))),
+        yarn_material('Talus',textile_map('Talus',np.dstack((rocktone*.53,rocktone*.395,rocktone*.355,.85+.02*grit))),
                       textile_map('Talus_N',np.dstack((tangent*.5+.5,np.ones_like(ridge)))))
+        # Flaked crust. Warp a periodic fracture network before sampling the
+        # nearest two plate centres. Pack fracture depth into both albedo and
+        # tangent normals so the broad faults survive distant mip levels.
+        u=axis[None,:]+.013*band(5)+.004*band(17)+.0014*band(57)+.00053*grit
+        v=axis[:,None]+.011*band(6)+.0032*band(21)+.0015*band(68)+.00046*grit
+        def faults(nx,ny):
+            x,y=u*nx,v*ny
+            ix,iy=np.floor(x).astype('i'),np.floor(y).astype('i')
+            fx,fy=x%1,y%1
+            points=rock.uniform(.058,.942,(ny,nx,2)).astype('f')
+            first=np.full_like(x,5)
+            second=first.copy()
+            for i in (-1,0,1):
+                for j in (-1,0,1):
+                    p=points[(iy+j)%ny,(ix+i)%nx]
+                    d=(p[:,:,0]+i-fx)**2+(p[:,:,1]+j-fy)**2
+                    second=np.minimum(second,np.maximum(first,d))
+                    first=np.minimum(first,d)
+            return np.sqrt(second)-np.sqrt(first)
+        joints=faults(6,9)
+        spall=faults(17,23)
+        split=np.exp(-joints*32)*np.clip(.92+.33*seams,.21,1)
+        split+=np.exp(-spall*36)*np.clip(.36+.55*band(9),0,.82)
+        bevel=np.exp(-abs(joints-.067)*24)*np.clip(.51+.24*layer,0,1)
+        vein=np.cos((u*6+v*12)*tau+seams*2.1+layer)
+        slate=band(9)+band(34)*.63+band(128)*.41
+        flakes=np.clip(.53+slate*.36+layer*.32,0,1)
+        marks=flakes*np.maximum(0,vein-.46)
+        depth=h*.54+slate*1.57-4.2*split+1.92*bevel-.87*marks+1.3*vein*flakes
+        face=np.stack([np.roll(depth,1,j)-np.roll(depth,-1,j) for j in (1,0)]+[np.ones_like(depth)],axis=2)
+        face/=np.linalg.norm(face,axis=2)[:,:,None]
+        tone=np.clip(shade*.91+.096*slate-.76*split+.29*bevel-.28*marks-.063*flakes,.103,1.18)
+        yarn_material('Crust',textile_map('Crust',np.dstack((tone*.72,tone*.602,tone*.49+.059*flakes,
+                                                               np.clip(.68+.092*layer+.21*split-.21*bevel,.34,.94)))),
+                      textile_map('Crust_N',np.dstack((face*.5+.5,np.ones_like(face)))))
     if any(p.stem=='2Fort' for p in paths):
         # Wind-driven ripples at three scales, tileable on the channel plane.
         swash=noise(18,46)+.47*noise(43,132)+.123*noise(92,256)
@@ -94,9 +129,12 @@ def night_materials():
         depth=swash*1.45
         normal=np.stack([np.roll(depth,1,j)-np.roll(depth,-1,j) for j in (1,0)]+[np.ones_like(depth)],axis=2)
         normal/=np.linalg.norm(normal,axis=2)[:,:,None]
-        yarn_material('Brine',textile_map('Brine',np.dstack((coat*.102,coat*.294,coat*.32,.19+coat*.048))),
+        yarn_material('Brine',textile_map('Brine',np.dstack((coat*.102,coat*.294,coat*.32,.095+coat*.038))),
                       textile_map('Brine_N',np.dstack((normal*.5+.5,np.ones_like(depth)))))
-        bpy.data.materials['Brine'].node_tree.nodes.get('Principled BSDF').inputs['Metallic'].default_value=.32
+        water=bpy.data.materials['Brine'].node_tree.nodes.get('Principled BSDF')
+        water.inputs['Metallic'].default_value=.37
+        water.inputs['Transmission Weight'].default_value=.34
+        water.inputs['IOR'].default_value=1.333
     for key,col,m,r,e in [
         ('Vermilion',(.58,.061,.026),.33,.38,0),('Lapis',(.014,.21,.49),.36,.29,0),
         ('NeonPink',(1,.033,.28),.1,.2,3.4),('Jade',(.015,.9,.65),.1,.2,2.5),
@@ -276,6 +314,97 @@ def tidal_city():
                         box((x-side*565,y+k*85,z),(14,68,28),g.choice(['Distance','Lantern','InkGlass']))
             for k in sides:box((x-side*542,y+k*298,h*.65),(36,24,h*.7),light if j%3==0 else 'Titanium')
 
+steam_uv={}
+def exhaust():
+    # Crossed ribbons on the first stacks. UV.x's integer part carries
+    # a phase index for the shader, preserving a single set of draw calls.
+    n=512
+    seed=np.random.default_rng(864)
+    u=np.arange(n,dtype='f')/n
+    def cloud(k):
+        t=u*k
+        a=t.astype('i')
+        b=(a+1)%k
+        f=t%1
+        f=f*f*(3-2*f)
+        g=seed.standard_normal((k,k),dtype='f')
+        r=g[:,a]*(1-f)+g[:,b]*f
+        return r[a]*(1-f[:,None])+r[b]*f[:,None]
+    turbulent=sum(cloud(4*2**j)*.62**j for j in range(6))
+    x=u[None,:]*2-1
+    h=1-u[:,None]
+    mask=np.exp(-((x-.16*np.sin(h*8))/(.24+.36*h))**2*1.7)*(1-h)**1.6
+    mask*=np.clip((1-abs(x))*7,0,1)*np.clip(h*12,0,1)
+    pattern=np.clip(.49+.23*turbulent,0,1)
+    preview=mask*pattern*.51
+    path=textile_map('Vapour',np.dstack((pattern,mask,preview,preview)))
+    m=bpy.data.materials.new('Vapour')
+    m.use_nodes=True
+    nt=m.node_tree
+    tex=nt.nodes.new('ShaderNodeTexImage')
+    tex.image=bpy.data.images.load(path)
+    tex.image.alpha_mode='CHANNEL_PACKED'
+    bs=nt.nodes.get('Principled BSDF').inputs
+    bs['Base Color'].default_value=(.55,.69,.87,1)
+    bs['Emission Color'].default_value=(.12,.16,.22,1)
+    bs['Emission Strength'].default_value=.65
+    nt.links.new(tex.outputs['Alpha'],bs['Alpha'])
+    for s in sides:
+        for k in sides:
+            for index in range(2):
+                strip=[]
+                for j in range(9):
+                    v=j/8
+                    w=243+327*v
+                    for side in sides:
+                        point=V((s*3180+v*v*224+(w*side if index else 0),
+                                 k*1240+v*194+(0 if index else w*side),1692+v*993))
+                        strip.append(point)
+                        steam_uv[tuple(mirror(point))]=(int(s>0)*4+int(k>0)*2+index+(.001 if side<0 else .999),v)
+                poly(strip,[(i,i+1,i+3,i+2) for i in range(0,16,2)],'Vapour')
+    mesh('SM_SC_FortSteam')
+
+def pump_assets():
+    # A single balanced impeller about local X. The four sockets share
+    # this mesh and have independent speeds, as in the runtime.
+    for i in range(9):
+        a=tau*i/9
+        def pt(r,b,x):return V((x,r*cos(a+b),r*sin(a+b)))
+        wing=[pt(21,0,-4),pt(70,.09,-3),pt(108,.25,1),pt(109,.54,6),pt(82,.55,4),pt(24,.33,2)]
+        prism(wing,[v+V((3,0,0)) for v in wing],'Titanium')
+        for k in sides:
+            beam(pt(82,.338,4*k),pt(106,.435,5*k),6,3,'AmberPaint')
+    tube((-11,0,0),(11,0,0),35,'Keel',32)
+    for k in sides:
+        tube((11*k,0,0),(16*k,0,0),25,'Brass',24,16)
+        tube((16*k,0,0),(18*k,0,0),10,'Titanium',8)
+    fan=mesh('SM_SC_FortFan')
+    for s in sides:
+        for k in sides:
+            inst=fan if s==k==-1 else link('Impeller',fan.data)
+            inst.location=mirror((s*5482,k*796,196))
+    # Non-Nanite translucent surface, separate from the opaque fort.
+    # Sample the entire common edge at the same Y coordinates.
+    def water(lo,hi,left,right):
+        lo,hi=sorted((lo,hi))
+        n=ceil((hi-lo)/26)
+        levels=[left]+list(range(left+20 if left%20==0 else -1600,right,20))+[right]
+        k=len(levels)-1
+        vs=[]
+        for i in range(n+1):
+            x=lo+(hi-lo)*i/n
+            spill=max(0,min(1,(abs(x)-2300)/200))
+            ease=spill*spill*(3-2*spill)
+            for y in levels:
+                ripple=1.1*sin(.042*x+.025*y)+.68*cos(.078*y-.024*x)+.51*sin(.098*x+.14*y)
+                vs.append((x,y,214-211*ease+ripple*(1-.76*ease)))
+        poly(vs,[(v,v+1,v+k+2,v+k+1) for v in range(n*(k+1)) if v%(k+1)!=k],'Brine')
+    water(-1540,1540,-1612,1612)
+    for s in sides:
+        for k in sides:water(1540*s,2500*s,*sorted((600*k,1160*k)))
+    mesh('SM_SC_FortCanal')
+    exhaust()
+
 def locks(rows):
     """Build against the live collision, including ramps and the channel bed.
     The review clip at 1:47 establishes the unobstructed cross-channel axis.
@@ -294,29 +423,20 @@ def locks(rows):
         elif z in (432,176,153):m='Titanium'
         elif z==627 and not y:m='Keel'
         box((x,y,z),(w,d,h),m,q=Q((r,i,j,t)))
-    # Opaque shallow water with a normal field and a continuous ripple crest.
-    # All four mouths share the channel edge's exact 20 cm sample pitch.
-    def water(lo,hi,left,right):
-        lo,hi=sorted((lo,hi))
-        left,right=sorted((left,right))
-        n=ceil((hi-lo)/26)
-        k=ceil((right-left)/20)
-        assert n>0 and k>0
-        vs=[]
-        for i in range(n+1):
-            x=lo+(hi-lo)*i/n
-            for j in range(k+1):
-                y=left+(right-left)*j/k
-                z=27+1.3*sin(.042*x+.025*y)+.85*cos(.078*y-.024*x)+.52*sin(.098*x+.14*y)
-                vs.append((x,y,z))
-        poly(vs,[(v,v+1,v+k+2,v+k+1) for v in range(n*(k+1)) if v%(k+1)!=k],'Brine')
-    water(-1540,1540,-1620,1620)
+    froth=random.Random(891)
     for s in sides:
         team,light,letter=faction(s)
         for k in sides:
-            water(1540*s,2500*s,600*k,1160*k)
-            # Change from wetted bed to dry access ring just inside the culvert.
-            box((s*2495,k*880,14),(11,560,28),'Soot')
+            # Broken aerated crests collect over the outfall grate.
+            box((s*2522,k*880,1),(42,552,1.65),'Soot')
+            for j in range(26):
+                box((s*2522,k*(617+21*j),2),(41,7,1.7),'Titanium')
+            for j in range(52):
+                x=froth.uniform(2472,2500)
+                y=froth.uniform(619,1141)
+                r=froth.uniform(2,8)
+                z=3+211*(1-((x-2300)/200)**2*(3-2*(x-2300)/200))
+                tube((s*x,k*y,z-2),(s*x,k*y,z+froth.uniform(.7,3.1)),r,'Ceramica',7,r*.57)
         # Projecting emblem pier separates the two doorways. Low horizontal
         # firing slit on the upper floor, no sign obscures its opening.
         p,t=wall(s*2120,0,0,-s,0)
@@ -351,6 +471,36 @@ def locks(rows):
         for j in range(-6,7):
             t(j*105,82,1220,86,13,31,'Basalt')
             if j%4==0:t(j*105,91,1220,55,5,6,light)
+        # Cantilever slats, insulated jambs and sight graduations articulate
+        # both faces of the firing line without intruding into the sight slit.
+        for j in range(-8,9):
+            t(j*125,82,878,99,13,46,team if abs(j)>6 else 'Titanium')
+            t(j*125,92,878,78,8,28,'Midnight')
+            if j%3==0:t(j*125,98,878,58,5,7,light)
+        for k in sides:
+            for j in range(7):
+                y=k*(1210+j*57)
+                t(y,49,855,29,24,320,'Titanium')
+                t(y,65,860,9,8,227,light if j==3 else team)
+            for j in range(6):
+                y=k*(127+j*160)
+                box((s*2215,y,1260),(167,19,10),'Brass')
+                box((s*2380,y,1258),(155,13,14),'Titanium')
+            for y in (1302,1460):
+                tube((s*2116,k*y,489),(s*2116,k*y,1175),13,'Keel',14)
+            for j in range(4):
+                y=k*(153+j*243)
+                box((s*2224,y,888),(23,197,62),'Keel')
+                box((s*2236,y,896),(9,159,7),light)
+        for j in range(-11,12):
+            box((s*2204,j*46,929),(14,6 if j else 14,6),light if j%5==0 else 'Brass')
+        for k in sides:
+            box((s*2329,k*550,1098),(180,13,306),'Keel')
+            for j in range(8):
+                box((s*2329,k*539,971+37*j),(165,11,13),'Titanium')
+            box((s*2329,k*526,1238),(148,15,9),light)
+            for y in (570,1154):
+                box((s*3006,k*y,861),(336,5,4),team)
         # The side balconies are open to the sky on both sides of the visor.
         for k in sides:
             p,t=wall(s*2270,k*678,1068,0,k)
@@ -457,7 +607,14 @@ def locks(rows):
             p,t=wall(s*5520,k*796,196,-s,0)
             t(0,6,0,575,18,348,team)
             t(0,17,0,547,11,327,'Midnight')
-            flywheel(p,0,23,0,146,light)
+            for r,d,w,b,m in ((145,7,12,27,'Titanium'),(135,5,6,31,light),(119,30,9,42,'Brass')):
+                arc(p(0,b,0),r,w,d,m,axis='X',n=64)
+            for i in range(8):
+                a=i*tau/8
+                tube(p(144*cos(a),32,144*sin(a)),p(144*cos(a),36,144*sin(a)),4,'Keel',6)
+            for a in (-70,0,70):
+                u=(116**2-a**2)**.5
+                tube(p(a,60,u),p(a,60,-u),2,'Midnight',7)
             for a in sides:
                 for j in range(9):
                     t(a*210,23,29*j-116,90,12,17,'Titanium')
@@ -467,6 +624,68 @@ def locks(rows):
                 box((s*(4460+j*101),k*482,1),(83,12,1.7),team)
             for a in sides:
                 arc((s*5060,0,1.5),230,9,2,team,k*pi/2+a*.52-.36,k*pi/2+a*.52+.36,14)
+            # Vault jacket: linked bronze hydraulic accumulators, compressed
+            # pipe flanges and a cable tray above the maintenance line.
+            p,t=wall(s*4938,k*1260,0,0,-k)
+            for j in range(6):
+                a=j*187-467
+                t(a,18,197,164,25,352,'Keel')
+                t(a,34,197,142,9,331,'Midnight')
+                for u in (-37,37):
+                    tube(p(a+u,56,52),p(a+u,56,352),19,'Keel',16)
+                    tube(p(a+u,56,74),p(a+u,56,327),26,'Titanium',20)
+                    tube(p(a+u,56,99),p(a+u,56,257),27,team,20)
+                    for z in (84,266,311):
+                        tube(p(a+u,56,z),p(a+u,56,z+11),29,'Brass',20)
+                    t(a+u,83,174,7,6,123,'Windows' if j%3==0 else 'Brass')
+            for z in (45,356):
+                tube(p(-551,55,z),p(551,55,z),17,'Brass',16)
+                for j in range(9):
+                    a=j*126-507
+                    tube(p(a,55,z),p(a+13,55,z),22,'Titanium',14)
+            for j in range(5):
+                a=403+j*135
+                box((s*5521,k*a,392),(76,59,28),'Titanium')
+            # Relay behind the flag. Recessed radial locking bars surround
+            # the status board and repeat in the floor's segmented register.
+            for j in range(5):
+                y=k*(90+68*j)
+                for z in (61,342):
+                    box((s*5506,y,z),(30,60,94),'Keel')
+                    box((s*5489,y,z),(9,46,77),'Titanium')
+                    box((s*5482,y,z),(8,13,57),light if j==0 else team)
+            for j in range(7):
+                a=k*(.46+.345*j)
+                arc((s*5060,0,2),172,27,2.4,'Keel',a-.15,a+.15,8)
+                arc((s*5060,0,3.6),169,6,1.7,light if j%2==0 else 'Brass',a-.127,a+.127,8)
+            # Deployment wall: enclosed charge canisters and louvred bays.
+            p,t=wall(s*5520,k*1042,1059,-s,0)
+            for j in range(4):
+                a=j*181-271
+                t(a,12,0,172,26,366,'Keel')
+                t(a,27,0,152,10,335,'Midnight')
+                t(a,36,130,141,13,28,team)
+                for u in (-42,0,42):
+                    tube(p(a+u,49,-103),p(a+u,49,118),17,'Titanium',16)
+                    tube(p(a+u,49,-65),p(a+u,49,65),18,team,16)
+                    for z in (-67,65):
+                        tube(p(a+u,49,z),p(a+u,49,z+6),19,'Brass',16)
+                    t(a+u,68,0,6,4,93,'Jade' if j==2 else 'Windows')
+                for z in (-147,-126,-105):t(a,39,z,135,19,11,'Titanium')
+                t(a,39,161,109,17,5,light if j%2 else 'Windows')
+            for j in range(6):
+                u=94+j*87
+                for z in (913,1198):
+                    box((s*5502,k*u,z),(38,71,83),'Keel')
+                    box((s*5482,k*u,z),(13,43,51),'Titanium')
+                    box((s*5475,k*u,z),(8,23,9),light if j%3==1 else 'Brass')
+            box((s*5374,k*1002,1248),(83,784,36),'Keel')
+            box((s*5374,k*1002,1228),(45,679,6),'Halo')
+            p,t=wall(s*4510,k*729,1040,s,0)
+            for a in sides:
+                for j in range(6):
+                    t(j*101-253,8,a*125,85,20,83,'Keel')
+                    t(j*101-253,20,a*125,62,8,16,'Brass' if j%3 else light)
             # Upper landing labels and team-colour wall bands.
             for x,dx,y,z,label,w in [(2470,-s,0,603,'VAULT',388),
                     (2880,s,0,602,'EXIT',407),(3550,-s,0,1033,'',698),
@@ -516,10 +735,64 @@ def locks(rows):
             for j in range(3):
                 box((x,y,83+j*92),(97,81,19),'Titanium')
 
+def breccia(g,at,rx,ry,rz,yaw,material='Talus',shear=.12):
+    # A spalled rock with two offset cleavage planes. The waist follows the
+    # same fault lines as both end faces, rather than forming a smooth sphere.
+    count=g.randint(6,9)
+    rim=[]
+    for i in range(count):
+        a=tau*(i+g.uniform(-.22,.22))/count
+        rim.append((cos(a)*g.uniform(.76,1.13),sin(a)*g.uniform(.71,1.14)))
+    tilt=g.uniform(-.37,.37)
+    slope=g.uniform(-.24,.24)
+    points=[]
+    for h,w in ((-.9,.45),(-.52,.89),(.24,1),(.69,.77)):
+        for px,py in rim:
+            u=px*w+shear*h+g.uniform(-.04,.04)
+            v=py*w+tilt*h+g.uniform(-.05,.05)
+            z=h+u*slope+g.uniform(-.09,.09)
+            points.append((at[0]+rx*u*cos(yaw)-ry*v*sin(yaw),
+                           at[1]+rx*u*sin(yaw)+ry*v*cos(yaw),at[2]+rz*z))
+    faces=[tuple(range(count)),tuple(range(3*count,4*count))]
+    for i in range(3):
+        for j in range(count):
+            a,b=i*count+j,i*count+(j+1)%count
+            faces.extend(((a,b,b+count),(a,b+count,a+count)))
+    poly(points,faces,material)
+
+def drift_field():
+    # Independent rock belts. Keep their entire swept volumes beyond the
+    # highest roof and widest approach at every phase of the sky rotation.
+    for near in (True,False):
+        g=random.Random(393 if near else 976)
+        groups=12 if near else 19
+        for j in range(groups):
+            a=(j+g.uniform(.12,.86))*tau/groups
+            radius=g.uniform(7380,10450) if near else g.uniform(16000,27100)
+            x=g.choice((-1,1))*g.uniform(750,12800 if near else 31800)
+            # One primary body and a trailing spray of fragments. Leave large
+            # portions of the sky clear so the route silhouettes stay legible.
+            size=(g.uniform(164,419) if near else g.uniform(510,1730))
+            for i in range(g.randint(7,13)):
+                travel=i*(.031 if near else .027)
+                theta=a+travel*(1 if near else -1)
+                radius_i=radius+g.uniform(-.061,.061)*radius
+                dx=x+g.uniform(-.05,.05)*radius-.21*i*size
+                r=size if i==0 else size*g.uniform(.066,.36)
+                point=(dx,radius_i*cos(theta),radius_i*sin(theta))
+                assert radius_i-2*r>5100
+                breccia(g,point,r,g.uniform(.48,.92)*r,g.uniform(.54,1.1)*r,
+                        g.random()*tau,'Talus' if g.random()<.85 else 'Regolith',g.uniform(-.3,.3))
+        # Components share the origin of the two towers. Unreal spins each
+        # shell as a whole so fragments retain their relative positions.
+        body=mesh('SM_SC_FaceDust' if near else 'SM_SC_FaceBelt')
+        body.visible_shadow=False
+
 def meridian(survey):
     """The two cap rocks and split approaches are the live runner hulls."""
     g=random.Random(929)
     ledges={}
+    chips=random.Random(872)
     for kind,solid,x,y,z,w,d,h,*_ in survey:
         if not solid:continue
         if kind.startswith('Shelf'):
@@ -556,33 +829,72 @@ def meridian(survey):
                 a,b=j*n+i,j*n+(i+1)%n
                 fs.extend([(a,b,b+n),(a,b+n,a+n)])
         fs.append(tuple(range(6*n,7*n)))
-        poly([v for row in rings for v in row],fs,'Regolith')
+        poly([v for row in rings for v in row],fs,'Crust')
         cols[-len(fs)+1:]=['Talus']*(len(fs)-1)
-    # Rough boulders breaking out of the undersides and surrounding scree.
-    def crag(at,r,mat):
-        x,y,z=at
-        n=9
-        pts=[]
-        for i in range(6):
-            a=-1.42+i*.56
-            for j in range(n):
-                b=j*tau/n+.21*i
-                t=r*g.uniform(.74,1.15)
-                pts.append((x+t*cos(a)*cos(b),y+t*cos(a)*sin(b),z+t*sin(a)*1.36))
-        fs=[tuple(range(n)),tuple(range(5*n,6*n))]
-        for i in range(5):
-            for j in range(n):
-                a=i*n+j
-                b=i*n+(j+1)%n
-                fs.extend(((a,b,b+n),(a,b+n,a+n)))
-        poly(pts,fs,mat)
+        # A split, overhanging skin. Keep the exact collision line as the
+        # upper rim. Break up the silhouette just below with chipped slivers,
+        # never crossing the seam between consecutive ramps.
+        for a,b in zip(loop,loop[1:]+loop[:1]):
+            delta=V(b)-V(a)
+            if abs(delta.x)<1 and abs(delta.y)<2400:continue
+            if abs(delta.x)<1 and abs(a[0])==2800:continue
+            axis=V((delta.x,delta.y,0)).normalized()
+            out=V((-axis.y,axis.x,0))
+            if out.dot(V(a)-centre)<0:out=-out
+            count=ceil(delta.length/71)
+            verts=[]
+            for i in range(count+1):
+                t=(i+chips.uniform(-.24,.24))/count if 0<i<count else i/count
+                p=V(a).lerp(V(b),t)
+                w=chips.uniform(2,25) if 0<i<count else 0
+                down=V((0,0,1))
+                verts.extend((p-out*4-down*6,
+                              p+out*w-down*chips.uniform(7,22),
+                              p+out*(w*.68)-down*chips.uniform(27,42),
+                              p-out*31-down*chips.uniform(49,83)))
+            # A closed rock strip lets Blender infer consistent outward
+            # normals, including on overhangs viewed from the void.
+            strip=[(0,1,2,3),tuple(range(4*count,4*count+4))]
+            for j in (1,2,3,0):
+                for i in range(count):
+                    a,b=4*i+j,4*i+(j+1)%4
+                    strip.extend(((a,b,a+4),(a+4,b,b+4)))
+            poly(verts,strip,'Talus')
+            cols[-2*count:]=['Crust']*(2*count)
+        # Fissured underside. These pieces sit below the collision prism,
+        # braced into the body of the shelf with no change to the walkable lip.
+        # Edge clusters stay on the inside of the rock footprint.
+        for a,b in zip(loop,loop[1:]+loop[:1]):
+            delta=V(b)-V(a)
+            tangent=atan2(delta.y,delta.x)
+            count=max(2,round(delta.length/(244 if big else 194)))
+            if not big and abs(delta.x)<1:continue # seams inside the bridge
+            for i in range(count):
+                p=V(a).lerp(V(b),(i+g.uniform(.23,.77))/count)
+                rock=p.lerp(centre,g.uniform(.086,.196))
+                d=g.uniform(213,416) if big else g.uniform(107,198)
+                rock.z-=d*1.46
+                breccia(g,rock,g.uniform(1,1.68)*d,.69*d,d,tangent,'Talus',g.uniform(-.37,.37))
+                for j in range(2):
+                    # Narrow split shelves with uneven strata.
+                    q=rock.lerp(centre,.045)
+                    q.z+=d*(.27+j*.31)
+                    breccia(g,q,d*1.26,d*.82,d*g.uniform(.12,.24),tangent,
+                            'Regolith' if g.random()<.15 else 'Talus')
+        for i in range(36 if big else 7):
+            p=V(g.choice(loop)).lerp(centre,g.uniform(.39,.96))
+            d=g.uniform(210,445) if big else g.uniform(80,162)
+            p.z-=depth*g.uniform(.62,.89)
+            breccia(g,p,d,.83*d,d*g.uniform(1.,1.47),g.random()*tau,'Talus',g.uniform(-.32,.32))
+        # A handful of fragments separated by pockets of sky give the rock
+        # skirt a broken silhouette even against the planet's dark hemisphere.
+        for i in range(22 if big else 5):
+            p=V(g.choice(loop)).lerp(centre,g.uniform(.12,.81))
+            p.z-=depth*g.uniform(1.25,1.76)+g.uniform(113,459)
+            d=g.uniform(9,79) if big else g.uniform(8,49)
+            breccia(g,p,d,.73*d,d*1.25,g.random()*tau)
     for s in sides:
         team,light,letter=faction(s)
-        for j in range(72):
-            a=j*2.4
-            r=g.uniform(.4,1)
-            crag((s*4490+1060*r*cos(a),1180*r*sin(a),-g.uniform(564,1080)),g.uniform(142,361),
-                 g.choice(['Regolith','Talus','Talus','Talus']))
         # Octagonal inlaid threshold, kept flush with the combat floor.
         for x,w,d in ((3370,630,985),(4110,842,1970),(5084,1092,1980)):
             chamfer((s*x,0,1),(w,d,2.8),76,'Rainstone')
@@ -677,6 +989,33 @@ def meridian(survey):
             for k in sides:
                 box((s*(5874-j*24),k*(708-17*j),z),(72,97,244),'Keel')
             box((s*(5903-j*24),0,z),(43,121,238),'Brass')
+        # Deliberately leave the central 460 cm of the crown open above
+        # z=3024. Tick marks on the inner faces frame the reduced sill.
+        for k in sides:
+            box((s*3541.5,k*411,3048),(3,318,7),'Brass')
+            for i in range(4):
+                box((s*3542,k*(256+21*i),3062),(4,10,11),light)
+            for j in range(3):
+                # Deep light wells behind the three upper intake grilles.
+                y=(j-1)*236+k*38
+                box((s*3362,y,2031),(6,19,454),light)
+            # Articulated lamps on either side of the entrance.
+            for j in range(3):
+                z=567+j*147
+                x=3286+z*.0795
+                for r,offset,depth,m in ((31,12,16,'Keel'),(24,23,9,'Brass'),(15,29,6,light)):
+                    tube((s*(x-offset-depth/2),k*815,z),(s*(x-offset+depth/2),k*815,z),
+                         r,m,12)
+            # Team beacons end each exterior stone belt in a framed inset.
+            for j in range(4):
+                z=310+j*584
+                y=k*(1210-119*j+102)
+                for x in (4200,5300):
+                    box((s*x,y,z),(78,33,288),'Keel')
+                    box((s*x,y+k*17,z),(48,10,243),'Brass')
+                    box((s*x,y+k*24,z),(27,8,203),light)
+                    for t in (-1,1):
+                        box((s*x,y+k*31,z+t*89),(68,12,19),'Titanium')
         # Stepped upper sanctuary behind the playable parapet.
         for j in range(4):
             chamfer((s*5090,0,3077+150*j),(832-118*j,1230-166*j,147),89,'Regolith')

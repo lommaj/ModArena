@@ -186,7 +186,7 @@ function Confirm-RelayEvents([string]$Map,[string]$Text,$Events,$Report){
                 $p.barrier=0
             }
             'impact.damage' {
-                if(!$p.alive -or $v -lt 1 -or $v -gt 100){throw "Invalid damage at $seq"}
+                if(!$p.alive -or $v -lt 1 -or $v -gt 300){throw "Invalid damage at $seq"}
                 $p.damage+=$v
             }
             'relay.support' {
@@ -219,22 +219,34 @@ function Confirm-RelayEvents([string]$Map,[string]$Text,$Events,$Report){
                 ++$Report.casts[$v]
             }
             'relay.assist' {
-                if(!$cast -or $v -notin 0,1,2,5 -or $cast.role -ne $v -or !$p.alive -or $cast.actor -eq $id -or
-                   $cast.team -ne $p.team -or $cast.seen.ContainsKey($id)){throw "Invalid support recipient at $seq"}
-                $cast.seen[$id]=$true
-                if($v -eq 2 -and ($Events[$seq].event -ne 'relay.restore' -or $Events[$seq].actor -ne $id -or
-                    $Events[$seq].ms -ne $now)){throw "Mender assist missing restoration at $seq"}
-                if($v -eq 5 -and $p.role -ne 5){$p.ready=[Math]::Max($now,[int]$p.ready-4000)}
-                Set-RelayBarrier $p $v $now
-                ++$p.assistsReceived
-                ++$Report.assists[$v]
+                $injector=($seq -ge 2 -and $Events[$seq-2].event -eq 'relay.restore' -and $Events[$seq-2].ms -eq $now -and
+                    $v -eq 2 -and $p.role -eq 2 -and $p.alive -and
+                    $roster[[int]$Events[$seq-2].actor].team -eq $p.team -and [int]$Events[$seq-2].actor -ne $id)
+                if($injector){
+                    ++$p.assistsReceived
+                    ++$Report.assists[$v]
+                }else{
+                    if(!$cast -or $v -notin 0,1,2,5 -or $cast.role -ne $v -or !$p.alive -or $cast.actor -eq $id -or
+                       $cast.team -ne $p.team -or $cast.seen.ContainsKey($id)){throw "Invalid support recipient at $seq"}
+                    $cast.seen[$id]=$true
+                    if($v -eq 2 -and ($Events[$seq].event -ne 'relay.restore' -or $Events[$seq].actor -ne $id -or
+                        $Events[$seq].ms -ne $now)){throw "Mender assist missing restoration at $seq"}
+                    if($v -eq 5 -and $p.role -ne 5){$p.ready=[Math]::Max($now,[int]$p.ready-4000)}
+                    Set-RelayBarrier $p $v $now
+                    ++$p.assistsReceived
+                    ++$Report.assists[$v]
+                }
             }
             'relay.restore' {
-                # Mender's contact heal is recorded immediately before its counter.
+                # Mender's contact heal is recorded immediately before its counter; injector heal precedes its assist.
                 $counter=$Events[$seq].event -eq 'relay.counter' -and $Events[$seq].actor -eq $id -and $Events[$seq].ms -eq $now
-                if(!$p.alive -or $v -lt 1 -or $v -gt 35){throw "Invalid restoration at $seq"}
+                $injector=$Events[$seq].event -eq 'relay.assist' -and $Events[$seq].value -eq 2 -and $Events[$seq].ms -eq $now -and
+                    $Events[$seq].actor -ne $id -and $roster[[int]$Events[$seq].actor].team -eq $p.team
+                if(!$p.alive -or $v -lt 0 -or $v -gt 35){throw "Invalid restoration at $seq"}
                 if($counter){
-                    if($v -gt 8 -or $p.role -ne 2){throw "Invalid contact heal at $seq"}
+                    if($v -lt 1 -or $v -gt 8 -or $p.role -ne 2){throw "Invalid contact heal at $seq"}
+                }elseif($injector){
+                    if($v -gt 30){throw "Invalid injector heal at $seq"}
                 }else{
                     if(!$cast -or $cast.role -ne 2 -or $cast.heals.ContainsKey($id) -or
                        ($cast.actor -ne $id -and !$cast.seen.ContainsKey($id))){throw "Invalid Mender pulse at $seq"}

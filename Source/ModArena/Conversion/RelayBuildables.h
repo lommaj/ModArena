@@ -6,7 +6,8 @@
 class ARelayRunner;
 class AArenaState;
 class UBoxComponent;
-class UProceduralMeshComponent;
+class UStaticMeshComponent;
+class UMaterialInstanceDynamic;
 
 UENUM()
 enum class ERelayBuildKind : uint8
@@ -35,6 +36,18 @@ public:
     UPROPERTY(Replicated) int32 UpgradeProgress = 0; // 0..200 per level
     UPROPERTY(Replicated) float TurretYaw = 0.f;
 
+    UPROPERTY(Replicated) float TurretPitch = 0.f;
+    UPROPERTY(Replicated) int32 Ammo = 100;
+    UPROPERTY(Replicated) int32 Rockets = 0;
+    UPROPERTY(Replicated) double ReadyAt = 0.;
+    UPROPERTY(Replicated) uint16 FiringSerial = 0;
+    static constexpr int32 Clip=100, Rack=12;
+    static constexpr float AssemblyTime=1.6f;
+    bool Online(const AArenaState& State) const;
+    bool NeedsAmmo() const { return Ammo<Clip || (Level==3 && Rockets<Rack); }
+    static bool Placement(UWorld* World, ARelayRunner* Engineer, ERelayBuildKind Type,
+        FVector At, float Yaw, FVector& Floor, FString& Reason);
+    void Present(AArenaState& State,float Dt);
     TWeakObjectPtr<ARelayRunner> Builder;
     float ActionCooldown = 0.f;
     float RocketCooldown = 0.f;
@@ -47,7 +60,15 @@ public:
 
 private:
     UPROPERTY() TObjectPtr<UBoxComponent> HitBox;
-    UPROPERTY(Transient) TObjectPtr<UProceduralMeshComponent> Visual;
+    UPROPERTY(Transient) TArray<TObjectPtr<UStaticMeshComponent>> Parts;
+    UPROPERTY(Transient) TObjectPtr<UMaterialInstanceDynamic> Lamps;
+    UPROPERTY(Transient) TObjectPtr<UMaterialInstanceDynamic> Coat;
+    uint16 SeenShot=0;
+    float Spin=0, SpinSpeed=0, Kick=0;
+    int32 VisualTeam=INDEX_NONE;
+    ERelayBuildKind VisualKind=ERelayBuildKind::Sentry;
+    float TurnYaw=0,TurnPitch=0;
+    UFUNCTION(NetMulticast,Unreliable) void Breakdown();
     uint8 BuiltVisualLevel = 0;
     void RebuildVisual(AArenaState* State);
     void TickSentry(float Dt, AArenaState* State);

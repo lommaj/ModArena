@@ -35,7 +35,7 @@ if($exitCode -or $text -match 'LogTemp: Error:|Fatal error|Ensure condition fail
     throw "Projection automation failed. See $log"
 }
 $poses=if($AllRates){48}else{12}
-$cases=$poses*45*3
+$cases=$poses*49*3
 $total=$cases*4
 foreach($size in '1440x1080','1920x1080','3440x1440','5120x1440'){
     foreach($zoom in 24,42){
@@ -45,5 +45,5 @@ foreach($size in '1440x1080','1920x1080','3440x1440','5120x1440'){
         throw "Missing complete projection sweep at $size"
     }
 }
-if($text -notmatch "GEAR_PROJECTION rows=45 forms=44 poses=$poses cases=$total\b"){throw 'Unexpected catalog or pose coverage'}
-Write-Output "Passed $total first-person geometry checks across 45 catalog entries."
+if($text -notmatch "GEAR_PROJECTION rows=49 forms=47 poses=$poses cases=$total\b"){throw 'Unexpected catalog or pose coverage'}
+Write-Output "Passed $total first-person geometry checks across 49 catalog entries."

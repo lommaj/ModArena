@@ -3,7 +3,14 @@
 #include "GameFramework/Actor.h"
 #include "RelayGrenades.generated.h"
 
+class AArenaRunner;
 class ARelayRunner;
+namespace RelayBlast
+{
+    bool Reaches(const AActor& Target, FVector Origin, const AActor* Source);
+    void Ignite(ARelayRunner& Target, ARelayRunner& Source, double Now, double Seconds);
+    void Airblast(ARelayRunner& Shooter, FVector Start, FVector Aim);
+}
 class UStaticMeshComponent;
 
 UENUM()
@@ -56,7 +63,11 @@ public:
     UPROPERTY(Replicated) int32 OwnerPlayerId = INDEX_NONE;
     TWeakObjectPtr<ARelayRunner> Thrower;
     FVector Velocity = FVector::ZeroVector;
-    bool bStuck = false;
+    UPROPERTY(Replicated) bool bStuck = false;
+    static constexpr int32 Limit = 8;
+    static int32 CountFor(const ARelayRunner* Runner);
+    void ApplyDamage(int32 Damage, AArenaRunner* Attacker);
+    int32 Durability = 18;
 
     static ARelayDetpipe* Launch(UWorld* World, ARelayRunner* Source, const FVector& At, const FVector& Dir);
     static int32 DetonateAllFor(UWorld* World, ARelayRunner* Owner);

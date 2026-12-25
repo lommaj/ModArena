@@ -3,6 +3,8 @@
 #if WITH_EDITOR
 #include "RelayMode.h"
 #include "RelayInsignia.h"
+#include "RelayGrenades.h"
+#include "EngineUtils.h"
 #include "RelayWard.h"
 #include "../ArenaAnimInstance.h"
 #include "../ArenaCatalog.h"
@@ -11,6 +13,9 @@
 #include "Camera/CameraActor.h"
 #include "Camera/CameraComponent.h"
 #include "Components/PointLightComponent.h"
+#include "Components/StaticMeshComponent.h"
+#include "GameFramework/CharacterMovementComponent.h"
+#include "Engine/StaticMesh.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Engine/SkeletalMesh.h"
 #include "Engine/World.h"
@@ -41,6 +46,7 @@ struct FTake
     int32 HeldPoseSteps=0;
     FVector Rear=FVector::ZeroVector;
     FQuat LevelChest=FQuat::Identity;
+    bool bSawMotion=false,bSawFlash=false;
     double DownPitch=0,DownAngle=0,DownBore=0;
 
     void Stop(const TCHAR* Why)
@@ -55,13 +61,13 @@ struct FTake
         if(!FParse::Value(FCommandLine::Get(),TEXT("RelayTake="),Id) || Id.IsEmpty() || Id.Len()>32) return false;
         for(TCHAR C:Id) if(!FChar::IsDigit(C)) return false;
         if(!FParse::Value(FCommandLine::Get(),TEXT("RelayPass="),Role) ||
-           (Role!="Courier" && Role!="Warden" && Role!="Classes" && Role!="Pyro")) return false;
+           (Role!="Courier" && Role!="Warden" && Role!="Classes" && Role!="Pyro" && Role!="Roster")) return false;
         // PreviewRelay uses one shared take folder. Isolated captures use the
         // caller's -UserDir so frames and validation markers stay together.
         Isolated=FParse::Param(FCommandLine::Get(),TEXT("RelayFilmUserDir"));
         Folder=FPaths::ConvertRelativePathToFull(Isolated?FPaths::ProjectSavedDir():
             FPaths::ProjectDir()/TEXT("Saved/RelayFilm")/Id);
-        if((Role=="Classes" || Role=="Pyro") && !Isolated) return false;
+        if((Role=="Classes" || Role=="Pyro" || Role=="Roster") && !Isolated) return false;
         Warden=Role=="Warden";
         if(!Mode.Fortress || Mode.Match->Layout!="Sunlock" || !Mode.Match->bFromLobby ||
            Mode.Match->Playlist!="CTF" || Mode.Players.Num()!=1 || Mode.Players[0]!=&Hero ||
@@ -238,6 +244,134 @@ struct FTake
         ++Step;
     }
 
+    // Controlled third-person exercise. Use a live pawn and the same actions
+    // as the full crew. Camera and staging exist only for this isolated take.
+    void RecordRoster(ARelayMode& Mode,APlayerController& PC,ARelayRunner& Hero,ARelayRunner& Actor)
+    {
+        constexpr int32 Length=150, Settle=36, Period=Length+Settle;
+        if(Step<0){++Step;return;}
+        const int32 I=Step/Period, Beat=Step%Period-Settle;
+        if(I==Relay::Engineer){
+            if(Step%Period==5){
+                if(!FFileHelper::SaveStringToFile(TEXT("8 roles / 600 frames"),*(Folder/TEXT("Roster.txt"))))
+                    return Stop(TEXT("marker"));
+                FPlatformMisc::RequestExit(false);
+            }
+            ++Step;
+            return;
+        }
+        const bool Tool=I==Relay::Mender;
+        const bool SpyShot=I==Relay::Spy;
+        const FRotator Facing(0,0,0);
+        if(Beat==-Settle){
+            bSawMotion=bSawFlash=false;
+            Hero.Scorecard()->Team=Tool?1:0;
+            Actor.Scorecard()->Team=1;
+            Mode.ResetRunner(&Hero);
+            Mode.ResetRunner(&Actor);
+            Hero.SelectRole(Relay::Weaver);
+            Actor.SelectRole(I);
+            if(Actor.RelayRole!=I) return Stop(TEXT("role gate"));
+            if(Tool) Actor.ServerSelectWeaponSlot(1);
+            Hero.Grace=Actor.Grace=0;
+            Actor.ReadyAt=0;
+            Hero.Health=Tool?85:Hero.MaxHP();
+            Hero.SetActorLocationAndRotation(FVector(Tool?154.:850.,0,451),FRotator(0,180,0),false,nullptr,ETeleportType::TeleportPhysics);
+            PC.SetControlRotation(FRotator(0,180,0));
+            Actor.SetActorLocationAndRotation(FVector(0,0,451),Facing,false,nullptr,ETeleportType::TeleportPhysics);
+            Actor.GetController()->SetControlRotation(Facing);
+            Actor.GetMesh()->SetForcedLOD(1);
+            if(!I){
+                auto* Fill=NewObject<UPointLightComponent>(Camera.Get());
+                Fill->SetMobility(EComponentMobility::Movable);
+                Fill->SetWorldLocation({-64,-152,595});
+                Fill->SetLightColor(FLinearColor(1,.86f,.71f));
+                Fill->SetAttenuationRadius(440);
+                Fill->SetIntensity(1300);
+                Fill->SetSourceRadius(66);
+                Fill->SetCastShadows(false);
+                Fill->RegisterComponent();
+            }
+        }
+        const double T=FMath::SmoothStep(0.,1.,FMath::Max(0,Beat)/double(Length-1));
+        const bool Demo=I==Relay::Warden;
+        const double Pitch=Demo?-62.*FMath::SmoothStep(0.,1.,(Beat-12.)/34.):0.;
+        Actor.GetController()->SetControlRotation(FRotator(Pitch,0,0));
+        const auto& Row=ArenaCatalog::View(Mode.Match,0,ArenaCatalog::Kit(&Actor));
+        ArenaBotMotion::Update(Actor.GetMesh(),Actor.GetVelocity(),Facing.Vector(),Pitch,false,Row.Form);
+        const FVector At=Actor.GetActorLocation();
+        const double Fall=SpyShot?FMath::SmoothStep(0.,1.,(Beat-50.)/43.):0.;
+        const bool Wide=SpyShot || Tool || I==Relay::Pyro || Demo;
+        const double Dip=Demo?FMath::SmoothStep(0.,1.,(Beat-20.)/54.):0.;
+        const FVector Center=At+FVector(FMath::Lerp(-6.,Tool?73.:I==Relay::Pyro?72.:25.,T)+Dip*44.,0,38.-Fall*108.-Dip*55.);
+        const double Angle=FMath::Lerp(-142.,Wide?-79.:-52.,T);
+        const FVector Eye=Center+FVector::ForwardVector.RotateAngleAxis(Angle,FVector::UpVector)*
+            FMath::Lerp(226.,Wide?370.:236.,T)+FVector(0,0,25.+Fall*92.+Dip*65.);
+        Camera->SetActorLocationAndRotation(Eye,(Center-Eye).Rotation());
+        if(Beat==0 || Beat==46){
+            const TCHAR* Classes[]={TEXT("Courier"),TEXT("Warden"),TEXT("Mender"),TEXT("Anchor"),
+                TEXT("Kite"),TEXT("Weaver"),TEXT("Pyro"),TEXT("Spy")};
+            const FString PackName=FString::Printf(TEXT("SM_Crew_%sPack"),Classes[I]);
+            int32 Packs=0,Stocks=0,Actions=0;
+            for(const auto* Piece:TInlineComponentArray<UStaticMeshComponent*>(&Actor)){
+                if(!Piece->GetStaticMesh() || !Piece->IsVisible() || Piece->bOnlyOwnerSee) continue;
+                if(Piece->ComponentHasTag(TEXT("ArenaCollector")) && Piece->GetStaticMesh()->GetOutermost()->GetName()==Row.Collector) ++Stocks;
+                if(Piece->ComponentHasTag(TEXT("ArenaMechanism")) && Piece->GetStaticMesh()->GetName()==FPaths::GetCleanFilename(Row.Collector)+TEXT("_Action")) ++Actions;
+            }
+            if(Stocks!=1 || Actions!=1) return Stop(TEXT("incomplete held assembly"));
+            for(const auto* Piece:TInlineComponentArray<UStaticMeshComponent*>(&Actor))
+                if(Piece->ComponentHasTag(TEXT("RelayPack")) && Piece->IsVisible() && Piece->GetStaticMesh() &&
+                   Piece->GetStaticMesh()->GetName()==PackName &&
+                   Piece->GetCollisionEnabled()==ECollisionEnabled::NoCollision &&
+                   FVector::Dist(Piece->GetComponentLocation(),Actor.GetMesh()->GetBoneLocation(TEXT("spine_05")))<22.) ++Packs;
+            if(Packs!=1 || !RelayInsignia::Verify(Actor,true)) return Stop(TEXT("missing role equipment"));
+            if(Mode.GetWorld()->LineTraceTestByChannel(Eye,Center,ECC_Visibility,FCollisionQueryParams(NAME_None,false,&Actor)))
+                return Stop(TEXT("blocked role camera"));
+        }
+        if((Tool || I==Relay::Weaver) && Beat>79 && Beat<119){
+            for(const auto* Piece:TInlineComponentArray<UStaticMeshComponent*>(&Actor))
+                if(Piece->ComponentHasTag(TEXT("ArenaMechanism")) && Piece->IsVisible() && !Piece->bOnlyOwnerSee &&
+                   (Tool?Piece->GetRelativeLocation().X<-.6:FMath::Abs(Piece->GetRelativeRotation().Roll)>15))
+                    bSawMotion=true;
+        }
+        if(I==Relay::Weaver && Beat>75){
+            const auto* Gear=Actor.FindComponentByClass<UArenaGear>();
+            if(Gear && Gear->RemoteFlashTime()>0) bSawFlash=true;
+            if(Beat==145 && (!bSawFlash || !Gear || Gear->RemoteFlashTime()>0)) return Stop(TEXT("rotary flash"));
+        }
+        if(Beat==120 && (Tool || I==Relay::Weaver) && !bSawMotion) return Stop(TEXT("no pump or rotor motion"));
+        if(I==Relay::Courier && Beat==39) Actor.ServerSupport();
+        if(I==Relay::Kite && Beat==16) Actor.ServerHandling(false,true);
+        if(SpyShot){
+            if(Beat==52) Actor.ServerToggleFeign();
+            if(Beat==125 && !Actor.bFeigning) return Stop(TEXT("feign denied"));
+        }else if(I==Relay::Weaver){
+            if(Beat>=37 && Beat<=136 && Beat%3==0) Actor.ServerPulse(false);
+            if(Beat==140 && Actor.Magazine>=100) return Stop(TEXT("no spin"));
+        }else if(I==Relay::Pyro){
+            if(Beat>=63 && Beat<134 && Beat%6==0) Actor.ServerPulse(false);
+        }else if(I==Relay::Warden){
+            if(Beat==46) Actor.ServerPulse(true);
+            if(Beat==117){
+                bool Framed=false;
+                for(TActorIterator<ARelayDetpipe> It(Mode.GetWorld());It;++It)
+                    if(It->Thrower.Get()==&Actor && It->bStuck &&
+                       (It->GetActorLocation()-Eye).GetSafeNormal().Dot((Center-Eye).GetSafeNormal())>.98) Framed=true;
+                if(!Framed) return Stop(TEXT("mine outside camera"));
+                Actor.ServerDetonatePipes();
+            }
+        }else if(I==Relay::Anchor){
+            if(Beat==41) Actor.ServerPulse(false);
+            if(Beat==55) Actor.ServerReloadKit();
+        }else if(Beat==79 || Beat==122) Actor.ServerPulse(false);
+        if(Tool && Beat==138 && Hero.Health<=85) return Stop(TEXT("injector missed"));
+        if(Beat>=0 && Beat%2==0){
+            if(FScreenshotRequest::IsScreenshotRequested()) return Stop(TEXT("missed roster frame"));
+            FScreenshotRequest::RequestScreenshot(Folder/FString::Printf(TEXT("Frame%04d.png"),(I*Length+Beat)/2),false,false);
+        }
+        ++Step;
+    }
+
     void Record(ARelayMode& Mode,float Dt)
     {
         auto* World=Mode.GetWorld();
@@ -251,6 +385,7 @@ struct FTake
         if(!Mate || !Mate->GetController() || !Cam || !Mode.Match || Mode.Match->Winner>=0)
             return Stop(TEXT("lost team or camera"));
 
+        if(Role=="Roster") return RecordRoster(Mode,*PC,*Hero,*Mate);
         if(Role=="Pyro") return RecordFire(Mode,*PC,*Hero,*Mate);
         if(Role=="Classes") return RecordClasses(Mode,*PC,*Hero,*Mate);
         auto Key=[&](FKey K,bool Down){

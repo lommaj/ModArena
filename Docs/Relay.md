@@ -1,5 +1,7 @@
 # Squad Fortress on Sunlock and Cableworks
 
+> The six-role notes below describe an earlier build. See the [current nine-class field guide](FortressClasses.md) for controls, equipment and balance.
+
 In **ModArena Demo**, open **Mods**, browse to **Squad Fortress** and press **Enter** to play. Choose **Play Two Forts** for Sunlock or **Play Twin Forts** for Cableworks directly. For a different map or team size, choose **Customize match**, set **Arena**, **Capture limit**, **Time limit** and **Solo teams**, then select **Play Squad Fortress**. On the older 1.0.6 client, select **Relay**, then choose **Use selected mod** and **Start with bots**. For a local multiplayer session, select **RELAY** in the desktop server launcher. Two players must ready up.
 
 ## How to score

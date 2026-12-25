@@ -434,7 +434,9 @@ void AArenaState::BuildFacingWorlds()
         Pylon(S*4920,0,2355,1220,1210,1190);
         Pylon(S*3750,0,2355,500,1168,1190);
         Pylon(S*4520,0,2970,2040,1570,40);
-        Pylon(S*3520,0,3038,40,1190,96);
+        // The low middle sill permits downward fire. Keep full cover at the sides.
+        Pylon(S*3520,0,3007,40,460,34);
+        for(double K:{-1.,1.}) Pylon(S*3520,K*412.5,3038,40,365,96);
         for(int I=0;I<4;++I) Pylon(S*5090,0,3065+150*I,832-118*I,1230-166*I,150);
         AddLamp(*this,{S*4120,0,670},FLinearColor(1,.78f,.59f),235,1160);
         AddLamp(*this,{S*5340,0,443},Team,144,903);

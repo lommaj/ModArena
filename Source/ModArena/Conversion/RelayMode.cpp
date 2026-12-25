@@ -5,7 +5,6 @@
 #include "RelayWard.h"
 #include "RelayFilm.h"
 #include "RelayMenu.h"
-#include "../ArenaOpponent.h"
 #include "../Fortress.h"
 #include "../ArenaCatalog.h"
 #include "../ArenaGear.h"
@@ -56,6 +55,10 @@ FVector RotaryAim(FVector Aim,uint8 Step)
 
 bool ARelayMode::DamageModeActor(AArenaRunner* Attacker,AActor* Target,int32 Damage,const FHitResult& Hit,bool bBurst)
 {
+    if(auto* Pipe=Cast<ARelayDetpipe>(Target)){
+        Pipe->ApplyDamage(Damage,Attacker);
+        return true;
+    }
     if(auto* Build=Cast<ARelayBuildable>(Target)){
         Build->ApplyDamage(Damage,Attacker);
         return true;
@@ -63,14 +66,24 @@ bool ARelayMode::DamageModeActor(AArenaRunner* Attacker,AActor* Target,int32 Dam
     return false;
 }
 
-void ARelayMode::DamageModeActorsInRadius(FVector Center,double Radius,int32 MaxDmg,ACharacter* InstigatorChar)
+void ARelayMode::DamageModeActorsInRadius(FVector Center,double Radius,int32 MaxDmg,ACharacter* InstigatorChar,const AActor* Direct)
 {
     if(!GetWorld() || Radius<=0. || MaxDmg<=0) return;
+    for(TActorIterator<ARelayDetpipe> It(GetWorld());It;++It){
+        if(*It==Direct || !IsValid(*It)) continue;
+        const double Dist=FVector::Dist(It->GetActorLocation(),Center);
+        if(Dist<Radius && RelayBlast::Reaches(**It,Center,InstigatorChar))
+            It->ApplyDamage(FMath::RoundToInt(MaxDmg*(1.-Dist/Radius)),Cast<AArenaRunner>(InstigatorChar));
+    }
     for(TActorIterator<ARelayBuildable> It(GetWorld());It;++It){
         ARelayBuildable* Build=*It;
-        if(!IsValid(Build) || Build->Health<=0) continue;
-        const double Dist=FVector::Dist(Build->GetActorLocation()+FVector(0,0,50.),Center);
+        if(!IsValid(Build) || Build==Direct || Build->Health<=0) continue;
+        const double Dist=FVector::Dist(Build->GetActorLocation(),Center);
         if(Dist>=Radius) continue;
+        FCollisionQueryParams Q(SCENE_QUERY_STAT(BuildBlast),false,InstigatorChar);
+        if(Direct && (Direct->IsA<ACharacter>() || Direct->IsA<ARelayBuildable>())) Q.AddIgnoredActor(Direct);
+        Q.AddIgnoredActor(Build);
+        if(GetWorld()->LineTraceTestByChannel(Center,Build->GetActorLocation(),ECC_Visibility,Q)) continue;
         const int32 Scaled=FMath::Max(1,FMath::RoundToInt(double(MaxDmg)*(1.-Dist/Radius)));
         Build->ApplyDamage(Scaled,InstigatorChar);
     }
@@ -81,15 +94,13 @@ bool ARelayMode::PlayConversionAction(AArenaRunner* Player,bool Alternate,FVecto
     auto* RelayPlayer=Cast<ARelayRunner>(Player);
     if(!RelayPlayer) return false;
     const uint8 RoleId=RelayPlayer->RelayRole;
-    // Attacking breaks Spy disguise and feign death immediately.
-    if(RelayPlayer->DisguiseTeam>=0 || RelayPlayer->bFeigning){
-        RelayPlayer->DisguiseTeam=-1;
-        RelayPlayer->DisguiseRole=255;
-        RelayPlayer->bFeigning=false;
-        RelayPlayer->ForceNetUpdate();
-    }
+    RelayPlayer->BreakDisguise();
     const uint8 SubSlot=RelayPlayer->HasSecondaryWeapon()?(RelayPlayer->RelayWeaponSlot&1):0;
-    // Shared backup Shotgun sidearm (SM_Tide) for Courier, Warden, Mender, Anchor, Weaver.
+    if(RoleId==Relay::Mender && SubSlot==1){
+        MedicalContact(RelayPlayer,Start,Aim);
+        return true;
+    }
+    // Shared backup shotgun for Courier, Warden, Anchor and Weaver.
     if(SubSlot==1 && RoleId<=Relay::Weaver && RoleId!=Relay::Kite){
         const int32 ActiveKit=ArenaCatalog::Kit(Player);
         if(auto* Pool=Match->FindComponentByClass<UArenaGearPool>(); Pool && Player->Scorecard())
@@ -148,6 +159,8 @@ bool ARelayMode::PlayConversionAction(AArenaRunner* Player,bool Alternate,FVecto
         }
         if(auto* Ally=Cast<ARelayRunner>(Hit.GetActor()); Ally && Ally!=RelayPlayer && Ally->Scorecard() &&
            RelayPlayer->Scorecard() && Ally->Scorecard()->Team==RelayPlayer->Scorecard()->Team && Ally->Health>0){
+            if(Ally->BarrierUntil<=Match->Elapsed) Ally->Barrier=0;
+            if(Ally->Barrier>=25) return true;
             Ally->Barrier=uint8(FMath::Min(25,int32(Ally->Barrier)+15));
             Ally->BarrierUntil=FMath::Max(Ally->BarrierUntil,Match->Elapsed+6.f);
             Ally->ForceNetUpdate();
@@ -157,26 +170,27 @@ bool ARelayMode::PlayConversionAction(AArenaRunner* Player,bool Alternate,FVecto
     // Spy Tranquilizer dart slows enemy movement for 5 seconds!
     if(RoleId==Relay::Spy && SubSlot==0){
         if(auto* Enemy=Cast<ARelayRunner>(Hit.GetActor()); Enemy && Enemy!=RelayPlayer && Enemy->Scorecard() &&
-           RelayPlayer->Scorecard() && Enemy->Scorecard()->Team!=RelayPlayer->Scorecard()->Team && Enemy->Health>0){
+           RelayPlayer->Scorecard() && Enemy->Scorecard()->Team!=RelayPlayer->Scorecard()->Team && Enemy->Health>0 && !Enemy->Frozen && !Enemy->ProtectedNow()){
             Enemy->SlowUntil=float(Match->GetServerWorldTimeSeconds())+5.f;
             Enemy->ForceNetUpdate();
         }
     }
     if(RoleId==Relay::Pyro && SubSlot==0 && Alternate){
-        // Airblast pushback on nearby enemies.
-        if(auto* Enemy=Cast<ARelayRunner>(Hit.GetActor()); Enemy && Enemy!=RelayPlayer && Enemy->Scorecard() &&
-           RelayPlayer->Scorecard() && Enemy->Scorecard()->Team!=RelayPlayer->Scorecard()->Team && Enemy->Health>0){
-            Enemy->LaunchCharacter(Aim*620.+FVector(0,0,220.),false,true);
-        }
+        RelayBlast::Airblast(*RelayPlayer,Start,Aim);
     }
     bool bBackstab=false;
     if(RoleId==Relay::Spy && SubSlot==1){
         if(auto* Enemy=Cast<ARelayRunner>(Hit.GetActor()); Enemy && Enemy!=RelayPlayer){
-            bBackstab=FVector::DotProduct(Aim.GetSafeNormal2D(),Enemy->GetActorForwardVector().GetSafeNormal2D())>0.35;
+            const FVector ToTarget=(Enemy->GetActorLocation()-Player->GetActorLocation()).GetSafeNormal2D();
+            bBackstab=FVector::DotProduct(ToTarget,Enemy->GetActorForwardVector().GetSafeNormal2D())>.52 &&
+                FVector::DotProduct(Aim.GetSafeNormal2D(),ToTarget)>.6;
         }
     }
     const bool Head=RoleId==Relay::Kite && !Alternate && FArenaLagComp::IsHeadHit(Hit);
-    const int32 BaseDmg=(RoleId==Relay::Spy && SubSlot==1 && bBackstab)?115:(Alternate?Row.Secondary:Head?Relay::KiteHeadDamage:Row.Primary);
+    const int32 BaseDmg=(RoleId==Relay::Spy && SubSlot==1 && bBackstab)?300:
+        (Alternate?Row.Secondary:RoleId==Relay::Kite?RelayPlayer->RifleDamage(Head):Row.Primary);
+    if(RoleId==Relay::Kite && RelayPlayer->ScopeStart>=0)
+        RelayPlayer->ScopeStart=Match->GetServerWorldTimeSeconds();
     // Alternate hits take the ordinary class counter path in ResolveCore for base 6 roles.
     const bool UseCounter=Alternate && RoleId<=Relay::Weaver;
     const FVector DisplayAim=Hit.bBlockingHit?Aim:Aim*(Row.BotRange/4000.);
@@ -258,6 +272,14 @@ void ARelayRunner::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLife
     DOREPLIFETIME(ARelayRunner,Barrier);
     DOREPLIFETIME(ARelayRunner,BurningUntil);
     DOREPLIFETIME(ARelayRunner,Metal);
+    DOREPLIFETIME_CONDITION(ARelayRunner,RelayArmor,COND_OwnerOnly);
+    DOREPLIFETIME_CONDITION(ARelayRunner,Magazine,COND_OwnerOnly);
+    DOREPLIFETIME_CONDITION(ARelayRunner,Reserve,COND_OwnerOnly);
+    DOREPLIFETIME_CONDITION(ARelayRunner,Backup,COND_OwnerOnly);
+    DOREPLIFETIME_CONDITION(ARelayRunner,BackupReserve,COND_OwnerOnly);
+    DOREPLIFETIME(ARelayRunner,ReloadEnd);
+    DOREPLIFETIME(ARelayRunner,SpinStart);
+    DOREPLIFETIME(ARelayRunner,ScopeStart);
     DOREPLIFETIME(ARelayRunner,DisguiseTeam);
     DOREPLIFETIME(ARelayRunner,DisguiseRole);
     DOREPLIFETIME(ARelayRunner,bFeigning);
@@ -287,34 +309,6 @@ void ARelayRunner::ServerDetonatePipes_Implementation()
     if(ARelayDetpipe::DetonateAllFor(GetWorld(),this)>0) Feedback(5);
 }
 
-void ARelayRunner::ServerToggleDisguise_Implementation()
-{
-    const auto* State=GetWorld()?GetWorld()->GetGameState<AArenaState>():nullptr;
-    if(!HasAuthority() || !State || State->bLobbyOpen || State->Winner>=0 || Health<=0 ||
-       RelayRole!=Relay::Spy || !Scorecard()) return;
-    const int32 MyTeam=Scorecard()->Team;
-    if(MyTeam!=0 && MyTeam!=1) return;
-    // Cannot disguise while carrying enemy flag.
-    if(State->Flags.Num()==2 && State->Flags[1-MyTeam].Carrier==Scorecard()->GetPlayerId()) return;
-    if(DisguiseTeam>=0){
-        DisguiseTeam=-1;
-        DisguiseRole=255;
-    }else{
-        DisguiseTeam=1-MyTeam;
-        DisguiseRole=uint8(Relay::Anchor);
-    }
-    ForceNetUpdate();
-}
-
-void ARelayRunner::ServerToggleFeign_Implementation()
-{
-    const auto* State=GetWorld()?GetWorld()->GetGameState<AArenaState>():nullptr;
-    if(!HasAuthority() || !State || State->bLobbyOpen || State->Winner>=0 || Health<=0 || RelayRole!=Relay::Spy) return;
-    bFeigning=!bFeigning;
-    if(bFeigning) GetCharacterMovement()->StopMovementImmediately();
-    ForceNetUpdate();
-}
-
 void ARelayRunner::ServerPrimeGrenade_Implementation(bool bStart)
 {
     const auto* State=GetWorld()?GetWorld()->GetGameState<AArenaState>():nullptr;
@@ -322,6 +316,8 @@ void ARelayRunner::ServerPrimeGrenade_Implementation(bool bStart)
     const float Now=float(State->GetServerWorldTimeSeconds());
     if(bStart){
         if(PrimeStartedAt>=0.f || GrenadeStock==0) return;
+        if(bFeigning) return;
+        BreakDisguise();
         PrimeStartedAt=Now;
         ForceNetUpdate();
     }else if(PrimeStartedAt>=0.f){
@@ -346,12 +342,15 @@ void ARelayRunner::SelectRole_Implementation(uint8 Choice)
         return;
     }
     const int Side=Scorecard()->Team;
-    if(Side<0 || Side>1 || Mode->Match->Flags.Num()!=2) return;
-    if(Health==100 && !Frozen && Mode->Match->Flags[1-Side].Carrier!=Scorecard()->GetPlayerId()){
+    if(Side<0 || Side>1 || (!Mode->Match->PlaylistRules().IsAttackDefendPlaylist() && Mode->Match->Flags.Num()!=2)) return;
+    const bool Carrying=Mode->Match->Flags.IsValidIndex(1-Side) &&
+        Mode->Match->Flags[1-Side].Carrier==Scorecard()->GetPlayerId();
+    if(Health>=MaxHP() && !Frozen && !Carrying){
         for(const FVector& Start:Mode->Fortress->Spawns[Side]){
             if(FVector::DistSquared(GetActorLocation(),Start)>180.*180.) continue;
             Mode->ResetModeEffects(this,false);
             RelayRole=Choice;
+            ResetKit();
             RelayWeaponSlot=0;
             Mode->Record(TEXT("relay.role"),this,RelayRole);
             ForceNetUpdate();
@@ -359,8 +358,7 @@ void ARelayRunner::SelectRole_Implementation(uint8 Choice)
         }
     }
     if(!Scorecard()->IsABot()){
-        const bool Carrying=Mode->Match->Flags[1-Side].Carrier==Scorecard()->GetPlayerId();
-        RoleDenied(Carrying?Relay::CarryingFlag:Health!=100?Relay::NeedFullHealth:Relay::ReturnToSpawn);
+        RoleDenied(Carrying?Relay::CarryingFlag:Health<MaxHP()?Relay::NeedFullHealth:Relay::ReturnToSpawn);
     }
 }
 
@@ -368,15 +366,33 @@ void ARelayRunner::ServerSelectWeaponSlot_Implementation(uint8 WeaponSlot)
 {
     const uint8 Next=HasSecondaryWeapon()?(WeaponSlot&1):0;
     if(RelayWeaponSlot==Next) return;
+    if(Health<=0 || Frozen || bFeigning) return;
+    ReloadEnd=0;
+    SpinStart=ScopeStart=-1;
+    RotaryStep=0;
     RelayWeaponSlot=Next;
     ForceNetUpdate();
 }
 
 void ARelayRunner::Tick(float Dt)
 {
+    // Cancel before primary input sees the alternate-fire binding. Latch
+    // through release so a held cancel cannot discharge the rail pistol.
+    if(auto* LocalPC=Cast<APlayerController>(GetController()); LocalPC && LocalPC->IsLocalController()){
+        const auto Cancel=Bindings.Key(EKeys::RightMouseButton);
+        bCancelBuild=(bCancelBuild || PendingBuild!=INDEX_NONE) &&
+            (LocalPC->IsInputKeyDown(Cancel) || LocalPC->WasInputKeyJustPressed(Cancel));
+        if(bCancelBuild) PendingBuild=INDEX_NONE;
+    }
     const bool WasChoosing=bRoleMenu;
+    bHandlingInput=false;
     bSawKiteInput=false;
+    const int32 PreviousTeam=DressedTeam,PreviousStyle=DressedStyle;
     Super::Tick(Dt);
+    UpdateKit(Dt);
+    // The base tick can replace an outfit when a replicated team or style
+    // arrives. Reapply a live disguise to that fresh outfit in Update below.
+    if(DressedTeam!=PreviousTeam || DressedStyle!=PreviousStyle) VisualDisguiseTeam=DressedTeam;
     // Menus, death and travel can bypass the normal input sampling path.
     if(!bSawKiteInput && LocalKiteCharge.Active()) SampleKiteCharge(false);
     if(HasAuthority() && bKitePending && CanFireKite(GetWorld()->GetTimeSeconds())){
@@ -391,24 +407,14 @@ void ARelayRunner::Tick(float Dt)
             PrimeStartedAt=-1.f;
             if(GrenadeStock>0) --GrenadeStock;
             const int32 MyTeam=Scorecard()?Scorecard()->Team:0;
+            BreakDisguise();
             ARelayGrenade::DetonateEffect(GetWorld(),this,MyTeam,ARelayGrenade::KindForRole(RelayRole),GetActorLocation(),false);
             ForceNetUpdate();
         }
     }
-    // Visual Spy Disguise outfit swap & Feign Death collapse on remote clients.
-    if(GetNetMode()!=NM_DedicatedServer && !IsLocallyControlled() && Scorecard() && GetMesh()){
-        const int32 ShownTeam=DisguiseTeam>=0?DisguiseTeam:Scorecard()->Team;
-        if(VisualDisguiseTeam!=ShownTeam){
-            VisualDisguiseTeam=ShownTeam;
-            ArenaOpponent::Dress(GetMesh(),DressedStyle>=0?DressedStyle:Scorecard()->GetPlayerId(),ShownTeam);
-        }
-        if(bVisualFeigning!=bFeigning){
-            bVisualFeigning=bFeigning;
-            GetMesh()->SetRelativeLocationAndRotation(bFeigning?FVector(0,0,-80):FVector(0,0,-88),
-                bFeigning?FRotator(86.f,-90.f,0.f):FRotator(0.f,-90.f,0.f));
-        }
-    }
     RelayInsignia::Update(*this);
+    UpdateFeign(Dt);
+    UpdateCrewArt(Dt);
     auto* PC=Cast<APlayerController>(GetController());
     RelayWard::Update(*this,State,Dt);
     UpdateFlame(State,Dt);
@@ -416,12 +422,15 @@ void ARelayRunner::Tick(float Dt)
     if(State && Scorecard() && State->bFromLobby && State->Elapsed>.3f && State->Winner<0 &&
        GetNetMode()==NM_Standalone && FParse::Param(FCommandLine::Get(),TEXT("RelayObserve"))){
         const bool Show=Scorecard()->IsABot() && Health>0;
-        const int32 Sample=(int32(Show)<<4)|(int32(Health>0)<<3)|int32(RelayRole);
+        // Team-only changes and Courier (zero) are both meaningful transitions.
+        const int32 Sample=int32(RelayRole)|(int32(Show)<<8)|(int32(Health>0)<<9)|
+            ((DisguiseTeam+1)<<10)|(int32(DisguiseRole)<<12);
         if(Sample!=ReviewState){
             if(!RelayInsignia::Verify(*this,Show)){
                 UE_LOG(LogTemp,Error,TEXT("RELAY dress failure id=%d role=%d show=%d"),Scorecard()->GetPlayerId(),int(RelayRole),int(Show));
             }else{
-                UE_LOG(LogTemp,Display,TEXT("RELAY dress id=%d role=%d show=%d alive=%d"),Scorecard()->GetPlayerId(),int(RelayRole),int(Show),int(Health>0));
+                UE_LOG(LogTemp,Display,TEXT("RELAY dress id=%d role=%d show=%d alive=%d outfit=%d disguise=%d"),
+                    Scorecard()->GetPlayerId(),int(RelayRole),int(Show),int(Health>0),VisualDisguiseTeam,int(DisguiseRole));
             }
             ReviewState=Sample;
         }
@@ -431,12 +440,16 @@ void ARelayRunner::Tick(float Dt)
     if(PC && PC->IsLocalController() && State && FParse::Param(FCommandLine::Get(),TEXT("RelayMenuProof")))
         CheckRelayMenu(PC,*State);
 #endif
+    if(WasChoosing || bRoleMenu || bRoleRelease || bMenu || bFrontTravel || !State || State->bLobbyOpen ||
+       State->Winner>=0 || Health<=0 || Frozen || RelayRole!=Relay::Engineer ||
+       (PC && PC->IsInputKeyDown(Bindings.Key(EKeys::Tab)))) PendingBuild=INDEX_NONE;
     if(WasChoosing || bRoleMenu || bRoleRelease){
         NextPulse=FMath::Max(0.f,NextPulse-Dt);
         return;
     }
     if(!PC || !PC->IsLocalController() || bMenu || !State || State->bLobbyOpen || State->Winner>=0 ||
        bFrontTravel || Health<=0 || PC->IsInputKeyDown(Bindings.Key(EKeys::Tab))) return;
+    if(PC->WasInputKeyJustPressed(Bindings.Key(EKeys::R))) ServerReloadKit();
     if(PC->WasInputKeyJustPressed(Bindings.Key(EKeys::E)) && SupportReady()) ServerSupport();
     if(HasSecondaryWeapon() && (PC->WasInputKeyJustPressed(Bindings.Key(EKeys::Q)) ||
        PC->WasInputKeyJustPressed(EKeys::MouseScrollUp) || PC->WasInputKeyJustPressed(EKeys::MouseScrollDown))){
@@ -453,13 +466,18 @@ void ARelayRunner::Tick(float Dt)
     }
     // Class signature hotkeys: Engineer buildables (Z/X/V/N), Spy disguise/feign (Z/X), Demoman Detpipes (Z).
     if(RelayRole==Relay::Engineer){
-        if(PC->WasInputKeyJustPressed(EKeys::Z)) ServerBuild(uint8(ERelayBuildKind::Sentry));
-        else if(PC->WasInputKeyJustPressed(EKeys::X)) ServerBuild(uint8(ERelayBuildKind::Dispenser));
-        else if(PC->WasInputKeyJustPressed(EKeys::V)) ServerBuild(uint8(ERelayBuildKind::TeleEntrance));
-        else if(PC->WasInputKeyJustPressed(EKeys::N)) ServerBuild(uint8(ERelayBuildKind::TeleExit));
+        static const FKey BuildKeys[]={EKeys::Z,EKeys::X,EKeys::V,EKeys::N};
+        if(bCancelBuild) return;
+        for(int32 J=0;J<4;++J)
+            if(PC->WasInputKeyJustPressed(BuildKeys[J])) PendingBuild=J;
+        if(PendingBuild!=INDEX_NONE && !PC->IsInputKeyDown(BuildKeys[PendingBuild])){
+            if(PC->WasInputKeyJustReleased(BuildKeys[PendingBuild])) ServerBuild(uint8(PendingBuild));
+            PendingBuild=INDEX_NONE;
+        }
     }else if(RelayRole==Relay::Spy){
         if(PC->WasInputKeyJustPressed(EKeys::Z)) ServerToggleDisguise();
         else if(PC->WasInputKeyJustPressed(EKeys::X)) ServerToggleFeign();
+        else if(PC->WasInputKeyJustPressed(EKeys::V)) ServerSelectDisguise(DisguiseRole<Relay::Count?(DisguiseRole+1)%Relay::Count:0);
     }else if(RelayRole==Relay::Warden){
         if(PC->WasInputKeyJustPressed(EKeys::Z)) ServerDetonatePipes();
     }
@@ -475,31 +493,6 @@ void ARelayRunner::Tick(float Dt)
         if(PC->WasInputKeyJustPressed(Bindings.Key(RelayMenu::Key(I)))){SelectRole(I);break;}
 }
 
-void ARelayMode::TickInfection(ARelayRunner& Target,double Now)
-{
-    if(Target.Health<=0 || Target.InfectedUntil<=Now){
-        if(Target.InfectedUntil>0.f){ Target.InfectedUntil=0.f; Target.ForceNetUpdate(); }
-        return;
-    }
-    if(Now<Target.NextInfectTick) return;
-    Target.NextInfectTick=Now+1.0;
-    HurtPlayer(&Target,6,Target.Infector.Get(),nullptr,false,false,true);
-    // Contagion: spreads to enemy teammates standing within 140 cm!
-    if(Target.Scorecard()){
-        const int32 VictimTeam=Target.Scorecard()->Team;
-        for(auto& Other:Players){
-            auto* Mate=Cast<ARelayRunner>(Other.Get());
-            if(!Mate || Mate==&Target || Mate->Health<=0 || !Mate->Scorecard() || Mate->Scorecard()->Team!=VictimTeam) continue;
-            if(Mate->InfectedUntil<=Now && FVector::DistSquared(Target.GetActorLocation(),Mate->GetActorLocation())<=140.*140.){
-                Mate->InfectedUntil=float(Now)+8.f;
-                Mate->Infector=Target.Infector;
-                Mate->NextInfectTick=Now+1.0;
-                Mate->ForceNetUpdate();
-            }
-        }
-    }
-}
-
 void ARelayMode::AdvanceMode(float Dt)
 {
 #if WITH_EDITOR
@@ -510,6 +503,7 @@ void ARelayMode::AdvanceMode(float Dt)
     for(auto& P:Players){
         if(auto* R=Cast<ARelayRunner>(P.Get())){
             if(R->BurningUntil>0) TickBurn(*R,ServerNow);
+            TickField(*R,ServerNow);
             if(R->InfectedUntil>0) TickInfection(*R,ServerNow);
             if(R->Barrier && R->BarrierUntil<=Match->Elapsed){
                 R->Barrier=0;
@@ -530,6 +524,10 @@ void ARelayMode::AdvanceMode(float Dt)
             for(AArenaRunner* P:Players){
                 if(!IsValid(P) || P->Health<=0 || !P->Scorecard()) continue;
                 if(FVector::DistSquared2D(P->GetActorLocation(),CP.Position)<=FMath::Square(double(FMath::Max(160.f,CP.Radius)))){
+                    if(auto* RP=Cast<ARelayRunner>(P)){
+                        if(RP->bFeigning) continue;
+                        if(RP->DisguiseTeam>=0) RP->BreakDisguise();
+                    }
                     if(P->Scorecard()->Team==0) ++RedOn;
                     else if(P->Scorecard()->Team==1) ++BlueOn;
                 }
@@ -541,7 +539,7 @@ void ARelayMode::AdvanceMode(float Dt)
                     CP.OwnerTeam=0;
                     CP.CaptureProgress=1.f;
                     Match->TeamScores.X=NextStage+1;
-                    Match->Notice=FString::Printf(TEXT("ATTACKERS CAPTURED %s"),*CP.Label.ToString());
+                    Match->Announce("objective.stage",INDEX_NONE,NextStage,CP.Label.ToString());
                     Match->OnControlPoints();
                     Match->ForceNetUpdate();
                     if(NextStage+1>=Match->ControlPoints.Num()){
@@ -553,19 +551,26 @@ void ARelayMode::AdvanceMode(float Dt)
             }
         }
     }
-    if(Match->Flags.Num()!=2) return;
+    if(!Fortress && Match->Flags.Num()!=2) return;
     if((Recovery+=Dt)<1.f) return;
     Recovery=FMath::Fmod(Recovery,1.f);
     // Refill Engineer metal (+12/s near spawn) & Warden base defense heal pulse.
     for(auto& P:Players){
         auto* Eng=Cast<ARelayRunner>(P.Get());
-        if(!Eng || Eng->RelayRole!=Relay::Engineer || Eng->Health<=0 || Eng->Metal>=200 || !Eng->Scorecard()) continue;
+        if(!Eng || Eng->Health<=0 || !Eng->Scorecard()) continue;
         const int32 Side=Eng->Scorecard()->Team;
-        if(Side>=0 && Side<2 && FVector::DistSquared(Eng->GetActorLocation(),HomeFlags[Side])<700.*700.){
+        if(Side<0 || Side>1) continue;
+        const bool NearSpawn=Fortress && Fortress->Spawns[Side].ContainsByPredicate([Eng](const FVector& At){
+            return FVector::DistSquared(Eng->GetActorLocation(),At)<400.*400.;
+        });
+        if(NearSpawn || (Match->Flags.Num()==2 && FVector::DistSquared(Eng->GetActorLocation(),HomeFlags[Side])<700.*700.)){
+            if(NearSpawn) Eng->RefillKit(true);
+            if(Eng->RelayRole!=Relay::Engineer || Eng->Metal>=200) continue;
             Eng->Metal=FMath::Min(200,Eng->Metal+12);
             Eng->ForceNetUpdate();
         }
     }
+    if(Match->Flags.Num()!=2) return;
     // A single pulse per defended base, even with multiple wardens.
     bool Active[2]={};
     for(auto& P:Players){
@@ -575,10 +580,11 @@ void ARelayMode::AdvanceMode(float Dt)
         if(Side>=0 && Side<2 && FVector::DistSquared(P->GetActorLocation(),HomeFlags[Side])<600.*600.) Active[Side]=true;
     }
     for(auto& P:Players){
-        if(!P->Scorecard() || P->Health<=0 || P->Health>=100) continue;
+        const auto* Ally=Cast<ARelayRunner>(P.Get());
+        if(!Ally || !P->Scorecard() || P->Health<=0 || P->Health>=Ally->MaxHP()) continue;
         const int Side=P->Scorecard()->Team;
         if(Side>=0 && Side<2 && Active[Side] && FVector::DistSquared(P->GetActorLocation(),HomeFlags[Side])<600.*600.)
-            P->Health=FMath::Min(P->Health+5,100);
+            P->Health=FMath::Min(P->Health+5,Ally->MaxHP());
     }
 }
 
@@ -596,6 +602,7 @@ bool ARelayMode::CheckTeamRules(AArenaRunner* A,AArenaRunner* B)
     W->SetActorLocation(HomeFlags[0]+FVector(0,0,90));
     C->SetActorLocation(HomeFlags[0]+FVector(150,0,90));
     W->SelectRole(false);
+    W->RelayArmor=C->RelayArmor=0; // isolate temporary barrier math
     W->Health=C->Health=93;
     AdvanceMode(1.f);
     UE_LOG(LogTemp,Display,TEXT("RELAY hostile pulse=%d,%d"),W->Health,C->Health);
@@ -668,7 +675,7 @@ bool ARelayMode::CheckTeamRules(AArenaRunner* A,AArenaRunner* B)
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(
     FRelayWeaponsTest,
     "ModArena.Fortress.Weapons",
-    EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter)
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext | EAutomationTestFlags::ProductFilter)
 
 bool FRelayWeaponsTest::RunTest(const FString&)
 {
@@ -713,7 +720,7 @@ bool FRelayWeaponsTest::RunTest(const FString&)
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(
     FArenaFortressRoutesAndClassesTest,
     "ModArena.Fortress.RoutesAndClasses",
-    EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter)
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext | EAutomationTestFlags::ProductFilter)
 
 bool FArenaFortressRoutesAndClassesTest::RunTest(const FString&)
 {
@@ -757,7 +764,7 @@ bool FArenaFortressRoutesAndClassesTest::RunTest(const FString&)
     TestEqual(TEXT("All 9 Relay classes have distinct primary damage values"), SeenPrimaries.Num(), int32(Relay::Count));
     TestEqual(TEXT("All 9 Relay classes have distinct firing intervals"), SeenIntervals.Num(), int32(Relay::Count));
 
-    // Distinct class movement scales (Kite fastest, Anchor heaviest).
+    // Distinct class movement scales (Courier fastest, Weaver heaviest).
     ARelayRunner* Runner = NewObject<ARelayRunner>(GetTransientPackage());
     Runner->RelayRole = Relay::Kite;
     const float KiteSpeed = Runner->MovementScale();
@@ -765,8 +772,9 @@ bool FArenaFortressRoutesAndClassesTest::RunTest(const FString&)
     const float CourierSpeed = Runner->MovementScale();
     Runner->RelayRole = Relay::Anchor;
     const float AnchorSpeed = Runner->MovementScale();
-    TestTrue(TEXT("Class mobility hierarchy: Kite > Courier > Anchor"),
-        KiteSpeed > CourierSpeed && CourierSpeed > AnchorSpeed);
+    Runner->RelayRole=Relay::Weaver;
+    TestTrue(TEXT("Scout fastest, Heavy slowest"), CourierSpeed>KiteSpeed && KiteSpeed>AnchorSpeed &&
+        AnchorSpeed>Runner->MovementScale());
 
     return true;
 }

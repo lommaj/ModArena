@@ -7,6 +7,7 @@
 #include "ArenaBlastContact.h"
 #include "Conversion/CircuitPlay.h"
 #include "Conversion/RelayMode.h"
+#include "Conversion/RelayGrenades.h"
 #include "GoreLab.h"
 #include "Components/CapsuleComponent.h"
 #include "Components/SkeletalMeshComponent.h"
@@ -103,6 +104,8 @@ struct FMoving
     bool Heavy=false;
     bool Field=false;
     bool bRelay=false;
+    bool bSentry=false;
+    TWeakObjectPtr<AActor> SentrySource;
 
     EArenaFatalSource FatalSource() const
     {
@@ -255,7 +258,7 @@ int32 Around(AArenaMode& Mode,ACharacter* Owner,FVector Center,double Range,int3
         if(!IsValid(Rig) || Rig->Fallen || !IsValid(Rig->Body)) continue;
         Visit(Rig,Rig->Body->GetComponentLocation()+FVector(0,0,95));
     }
-    Mode.DamageModeActorsInRadius(Center,Range,Max,Owner);
+    Mode.DamageModeActorsInRadius(Center,Range,Max,Owner,Direct);
     return Count;
 }
 }
@@ -724,14 +727,14 @@ bool AArenaMode::PlayCore(ACharacter* Who,uint8 Core,bool Heavy,FVector Start,FV
     return true;
 }
 
-bool AArenaMode::LaunchRelayProjectile(AArenaRunner* Who,uint8 RoleIndex,bool Heavy,FVector Start,FVector Aim)
+bool AArenaMode::LaunchRelayProjectile(AArenaRunner* Who,uint8 RoleIndex,bool Heavy,FVector Start,FVector Aim,AActor* Sentry)
 {
     using namespace ArenaCorePlay;
     if(!HasAuthority() || !Match || Match->bLobbyOpen || Match->Winner>=0 || Match->Warmup>0 || !IsValid(Who)) return false;
     // Roles 0 (Swift Nailgun), 1 (Bastion Demoman Pipebomb), 2 (Mender Super-Nail), 3 (Anchor Soldier Rocket), 6 (Pyro Incendiary)
     if(RoleIndex>3 && RoleIndex!=Relay::Pyro) return false;
-    if(CoreSim && CoreSim->Moving.Num()>=MaxOrbs) return true;
-    if(auto* Pool=Match->FindComponentByClass<UArenaGearPool>(); Pool && Who->Scorecard()){
+    if(CoreSim && CoreSim->Moving.Num()>=MaxOrbs) return !Sentry;
+    if(auto* Pool=Match->FindComponentByClass<UArenaGearPool>(); Pool && Who->Scorecard() && !Sentry){
         const uint8 SoundSlot=(RoleIndex==Relay::Pyro)?uint8(Relay::Count+0):RoleIndex;
         Pool->PresentAction(Start,Who->Scorecard()->GetPlayerId(),SoundSlot,Heavy);
     }
@@ -745,6 +748,8 @@ bool AArenaMode::LaunchRelayProjectile(AArenaRunner* Who,uint8 RoleIndex,bool He
     Orb.Kind=RoleIndex;
     Orb.Heavy=Heavy;
     Orb.bRelay=true;
+    Orb.bSentry=Sentry!=nullptr;
+    Orb.SentrySource=Sentry;
     const auto& Weapon=(RoleIndex==Relay::Pyro)?ArenaCatalog::RelaySidearms()[0]:ArenaCatalog::Rows(TEXT("relay"))[RoleIndex];
     Orb.CustomDamage=Heavy?Weapon.Secondary:Weapon.Primary;
     const FVector Right=Aim.Rotation().RotateVector(FVector::RightVector);
@@ -764,6 +769,13 @@ bool AArenaMode::LaunchRelayProjectile(AArenaRunner* Who,uint8 RoleIndex,bool He
         Orb.StepsLeft=190;
         Orb.CustomSplash=0.f;
     }
+    if(Sentry){
+        // Same replicated flight and impact solver as a Soldier rocket. Begin at
+        // the pod, never skip through cover and never boost the remote builder.
+        Orb.At=Start;
+        Orb.CustomDamage=65;
+        Orb.CustomSplash=210.f;
+    }
     if(GetNetMode()!=NM_DedicatedServer){
         const FLinearColor Tint=ArenaCatalog::View(Match,0,RoleIndex).Tint;
         auto* Shape=Panel(Orb.At,FVector(20.),Tint,11,false);
@@ -773,7 +785,7 @@ bool AArenaMode::LaunchRelayProjectile(AArenaRunner* Who,uint8 RoleIndex,bool He
             Orb.Visual=Shape;
         }
     }
-    Who->Feedback(Heavy?5:4);
+    if(!Sentry) Who->Feedback(Heavy?5:4);
     return true;
 }
 
@@ -871,9 +883,9 @@ void AArenaMode::TickCores(float Dt)
         // weak pointer alone does not prove a delayed effect still belongs to it.
         if(!Done && Hero){
             const auto* Gear=Orb.RunnerGear.Get();
-            Done=Hero->Health<=0 || Hero->Frozen || Hero->GetActorLocation().Z<-600 ||
-                (!Gear && !Orb.bRelay) || (Gear && Gear->InventoryLife()!=Orb.OwnerLife) || !Players.Contains(Hero) ||
-                !Hero->GetController() || !AllowContact(Hero);
+            Done=(!Orb.bSentry && (Hero->Health<=0 || Hero->Frozen || Hero->GetActorLocation().Z<-600)) ||
+                (!Gear && !Orb.bRelay) || (Gear && !Orb.bSentry && Gear->InventoryLife()!=Orb.OwnerLife) || !Players.Contains(Hero) ||
+                !Hero->GetController() || (!Orb.bSentry && !AllowContact(Hero));
         }
         if(!Done && !Hero){
             const int32 Bot=Guides.IndexOfByKey(OwnerPlayer);
@@ -884,11 +896,19 @@ void AArenaMode::TickCores(float Dt)
         // Its terminal effect is never another bullet or a fan of splash rays.
         const uint8 FlightStyle=(Orb.bRelay || Orb.Kind==Comet || Orb.Kind==Vortex || Orb.Kind==Eclipse)?
             Orb.Kind:uint8(Orb.CustomSplash>0.f?Vortex:Eclipse);
+        auto* Incendiary=Orb.bRelay && !Orb.bSentry && Orb.Kind==Relay::Pyro?Cast<ARelayRunner>(Hero):nullptr;
+        auto Afterburn=[&](ARelayRunner* Victim,int32 Before){
+            if(Incendiary && Victim && Victim->Health<Before)
+                RelayBlast::Ignite(*Victim,*Incendiary,Match->GetServerWorldTimeSeconds(),3.6);
+        };
         auto Spread=[&](double Radius,int32 MaxValue,const AActor* Direct){
             Around(*this,OwnerPlayer,Orb.At,Radius,MaxValue,Direct,
                 [&](FVector Dir,const FHitResult& Contact,int32 Value){
+                    auto* Victim=Incendiary?Cast<ARelayRunner>(Contact.GetActor()):nullptr;
+                    const int32 Before=Victim?Victim->Health:0;
                     ResolveCore(OwnerPlayer,Orb.Heavy,Orb.At,Dir,Contact,Value,false,Orb.Kind,true,false,
                         true,Orb.FatalSource());
+                    Afterburn(Victim,Before);
                 });
         };
         for(int32 N=0;N<Steps && !Done && Match->Winner<0;++N){
@@ -900,7 +920,7 @@ void AArenaMode::TickCores(float Dt)
             const FVector From=Orb.At;
             const FVector To=Orb.Advance(Match->Rules.EffectiveGravity());
             FHitResult Contact;
-            if(TraceArenaPulse(From,To,OwnerPlayer,Contact)) BreakWindow();
+            if(TraceArenaPulse(From,To,OwnerPlayer,Contact,Orb.SentrySource.Get())) BreakWindow();
             TraceFlight(*Match,Orb.Visual.Get(),From,To,Contact);
             Orb.At=Contact.bBlockingHit?FVector(Contact.ImpactPoint)+FVector(Contact.ImpactNormal)*2.:To;
             --Orb.StepsLeft;
@@ -919,7 +939,7 @@ void AArenaMode::TickCores(float Dt)
                 Pool->PresentPulse(OwnerPlayer,From,Contact.bBlockingHit?FVector(Contact.ImpactPoint):Orb.At,Normal,Orb.Heavy,FlightStyle);
             }
             if(Contact.bBlockingHit){
-                const bool bRocketJump=Hero && (Orb.bRelay?(Orb.Kind==Relay::Anchor || Orb.Kind==Relay::Warden):
+                const bool bRocketJump=Hero && !Orb.bSentry && (Orb.bRelay?(Orb.Kind==Relay::Anchor || Orb.Kind==Relay::Warden):
                     Orb.CustomDamage>0 && (Orb.Kind==Vortex || Orb.Kind==Comet));
                 if(bRocketJump) BoostFromContact(Hero,Contact);
                 const int32 DirectDamage=Orb.CustomDamage>0?Orb.CustomDamage:
@@ -931,14 +951,17 @@ void AArenaMode::TickCores(float Dt)
                 // A changed class keeps its original shot damage, never a new counter.
                 const bool RoleContact=Orb.bRelay && Orb.Heavy && Hero && Cast<AArenaRunner>(Other) &&
                     ArenaCatalog::Kit(Hero)==Orb.Kind;
+                auto* Victim=Incendiary?Cast<ARelayRunner>(Other):nullptr;
+                const int32 Before=Victim?Victim->Health:0;
                 ResolveCore(OwnerPlayer,Orb.Heavy,From,Orb.Velocity.GetSafeNormal(),Contact,
                     RoleContact?0:DirectDamage,false,Orb.bRelay?255:Orb.Kind,bExplosive,false,
                     Orb.bRelay || Orb.CustomDamage>0,Orb.FatalSource());
+                Afterburn(Victim,Before);
             }
             const double Radius=Orb.CustomSplash>=0.f?double(Orb.CustomSplash):
                 Orb.Kind==BFG10K?320.:Orb.Kind==Eclipse?110.:Orb.Kind==Comet?CometSplashRadius:VortexSplashRadius;
             if(Radius>0.){
-                const int32 SplashDamage=Orb.bRelay?Relay::SplashDamage(Orb.Kind):
+                const int32 SplashDamage=Orb.bSentry?48:Orb.bRelay?Relay::SplashDamage(Orb.Kind):
                     Orb.CustomDamage>0?FMath::Max(1,FMath::RoundToInt(Orb.CustomDamage*.85f)):
                     Orb.Kind==BFG10K?90:Orb.Kind==Eclipse?16:Orb.Kind==Vortex?VortexSplashDamage(Orb.Heavy):CometSplashDamage(Orb.Heavy);
                 Spread(Radius,SplashDamage,Other);

@@ -1,4 +1,5 @@
 #include "ArenaMechanism.h"
+#include "ArenaActionPath.h"
 #include "ArenaCatalog.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
@@ -31,7 +32,7 @@ UStaticMeshComponent* FMechanism::Mount(USceneComponent* Parent,UStaticMeshCompo
 {
     Remove(Parent);
     if(!Stock || !Stock->GetStaticMesh()) return nullptr;
-    const FString Path=TEXT("/Game/Pickups/Armory/Actions/")+Stock->GetStaticMesh()->GetName()+TEXT("_Action");
+    const FString Path=ArenaActionPath(Stock->GetStaticMesh()->GetName());
     if(!FPackageName::DoesPackageExist(Path)) return nullptr;
     auto* Mesh=LoadObject<UStaticMesh>(nullptr,*Path);
     if(!Mesh) return nullptr;
@@ -76,6 +77,15 @@ void FMechanism::Bind(USceneComponent* Parent,EForm Form)
             if(Slot!=INDEX_NONE) Emitter=Cast<UMaterialInstanceDynamic>(Mesh->GetMaterial(Slot));
         }
     }
+}
+
+void FMechanism::Spin(float Dt,float Fraction)
+{
+    if(!Part.IsValid() || Tune.Axis!=1) return;
+    RotorSpeed=FMath::FInterpConstantTo(RotorSpeed,double(Fraction),double(Dt),3.);
+    RotorAngle=FMath::Fmod(RotorAngle+RotorSpeed*Dt*745.,360.);
+    const FQuat Rotation(FVector::ForwardVector,FMath::DegreesToRadians(RotorAngle));
+    Part->SetRelativeTransform(FTransform(Rotation,Tune.Pivot-Rotation.RotateVector(Tune.Pivot)));
 }
 
 void FMechanism::Fire()

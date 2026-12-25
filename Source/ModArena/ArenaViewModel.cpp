@@ -1,4 +1,5 @@
 #include "ArenaViewModel.h"
+#include "ArenaActionPath.h"
 #include "ArenaBarrelSmoke.h"
 #include "ArenaCasings.h"
 #include "Conversion/SaltBallistics.h"
@@ -10,6 +11,7 @@
 #include "ArenaCatalog.h"
 #include "ArenaCollector.h"
 #include "Conversion/SaltRun.h"
+#include "Conversion/RelayMode.h"
 #include "Camera/CameraComponent.h"
 #include "Components/PointLightComponent.h"
 #include "Components/PoseableMeshComponent.h"
@@ -575,8 +577,21 @@ static float GunFlashScale(EForm Form)
     case EForm::Bloom: return 1.85f;
     case EForm::Wisp: return 1.60f;
     case EForm::Crown: return 1.75f;
+    case EForm::Weaver: return 1.35f;
+    case EForm::Kite: return .95f;
+    case EForm::Anchor: case EForm::Incendiary: return 1.48f;
+    case EForm::Warden: return 1.02f;
+    case EForm::Courier: case EForm::Mender: return .62f;
+    case EForm::RailPistol: return .73f;
     default: return 0.f;
     }
+}
+
+// Keep the pivot on the top port as the flash shrinks. Gameplay aim stays central.
+FVector FlashOrigin(EForm Form,FVector MuzzleTip)
+{
+    if(Form==EForm::Weaver) MuzzleTip.Z+=3.91;
+    return MuzzleTip;
 }
 
 // Reuse the translucent flame shader. Two narrow planes follow the bore,
@@ -929,7 +944,7 @@ void UArenaGear::BuildHeldFlash()
     auto* Part=Attachment.Get();
     if(!Part || Part->ComponentHasTag(TEXT("ArenaCollectorFallback"))) return;
     const auto Form=ArenaCatalog::EForm(Worn);
-    FlashSection=ArenaView::AddGunFlash(Part,Form,ArenaView::Muzzle(Form));
+    FlashSection=ArenaView::AddGunFlash(Part,Form,ArenaView::FlashOrigin(Form,ArenaView::Muzzle(Form)));
     if(FlashSection!=INDEX_NONE) Part->SetMeshSectionVisible(FlashSection,false);
 }
 
@@ -1131,6 +1146,7 @@ void ArenaView::DrawHeldReload(UProceduralMeshComponent* Gun,const AArenaState* 
 struct FArenaViewModel
 {
     ArenaView::FMechanism Mechanism;
+    const TCHAR* CollectorPath=nullptr;
     uint32 SeenShot=0;
     uint64 CycleFrame=MAX_uint64;
     float PreviousFlash=0;
@@ -1590,7 +1606,8 @@ void AArenaRunner::UpdateViewModel(const AArenaState* State,float Dt)
     const auto* SaltViewer=Cast<ASaltRunner>(Viewer);
     const bool Teammate=SaltViewer && SaltViewer->CanFollowSalt(this,State);
     const bool Watched=Teammate || (Viewer && Viewer->CanFollowFrag(this,State));
-    const bool Visible=PC && PC->IsLocalController() && (Viewer==this || Watched) && State && State->bFromLobby && State->Ready &&
+    const auto* Field=Cast<ARelayRunner>(this);
+    const bool Visible=(!Field || (!Field->bFeigning && !Field->bLocalScope)) && PC && PC->IsLocalController() && (Viewer==this || Watched) && State && State->bFromLobby && State->Ready &&
         !State->bLobbyOpen && State->Winner<0 && !Viewer->bMenu && !Viewer->bFrontTravel && !Viewer->bCleanView && Health>0 &&
         State->Alloy && Eyes && PC->GetViewTarget()==this;
     if(!Visible){
@@ -1616,7 +1633,8 @@ void AArenaRunner::UpdateViewModel(const AArenaState* State,float Dt)
     const auto& Entry=*Displayed;
     if(!ViewModel) ViewModel=MakeShared<FArenaViewModel>();
     auto& Model=*ViewModel;
-    if(!Model.Body.IsValid() || Model.Form!=Entry.Form){
+    if(!Model.Body.IsValid() || Model.Form!=Entry.Form || Model.CollectorPath!=Entry.Collector){
+        Model.CollectorPath=Entry.Collector;
         Model.Build(this,State->Alloy,Entry);
         Model.SeenShot=Gear?Gear->ShotSequence():0;
     }
@@ -1681,7 +1699,16 @@ void AArenaRunner::UpdateViewModel(const AArenaState* State,float Dt)
             Ready.Blend(Hip,FTransform(Rotation,At,FVector(Fit)),WeaponFocus.Sights());
         }
     }
-    if(Entry.Form==EForm::Knot){
+    const bool ContactTool=Field && Field->HasContactTool();
+    const double Strike=ContactTool?Field->ContactWeight(Viewer==this):0.;
+    if(ContactTool && FullMotion){
+        const bool Inject=Field->RelayRole==Relay::Mender;
+        const bool Swing=Field->RelayRole==Relay::Engineer;
+        const FVector Reach=Inject?FVector(13.,-4.,2.):Swing?FVector(9.,-8.,-4.):FVector(16.,-8.,3.);
+        const FRotator Arc=Inject?FRotator(-4.,-3.,7.):Swing?FRotator(-34.,-18.,24.):FRotator(-12.,-9.,12.);
+        Ready.AddToTranslation(Reach*(Strike*Fit));
+        Ready.SetRotation(((Arc*Strike).Quaternion()*Ready.GetRotation()).GetNormalized());
+    }else if(Entry.Form==EForm::Knot){
         if(const auto* Salt=Cast<ASaltRunner>(this); Salt && FullMotion){
             const double Thrust=SaltShop::BladeThrust(GetWorld()->GetTimeSeconds()-Salt->BladeStartedAt);
             Ready.AddToTranslation(FVector(16.,-6.,3.)*(Thrust*Fit));
@@ -1751,6 +1778,16 @@ void AArenaRunner::UpdateViewModel(const AArenaState* State,float Dt)
             }
         }
     }
+    if(Field && Field->ReloadEnd>0 && FullMotion){
+        ReloadPhase=Field->LoadProgress();
+        const double Dip=FMath::Sin(PI*ReloadPhase);
+        const double Pull=FMath::Sin(2.*PI*ReloadPhase);
+        const bool Tube=Entry.Form==EForm::Anchor || Entry.Form==EForm::Incendiary;
+        Ready.AddToTranslation(FVector(-5.*Dip,3.*Dip,-6.*Dip)*Fit);
+        Ready.SetRotation((FRotator((Tube?17.:-9.)*Dip,4.*Pull,-23.*Dip).Quaternion()*Ready.GetRotation()).GetNormalized());
+        SupportRelease=float(Dip);
+        Reload.Palm=Frame.Support+FVector(-9.*Dip,-2.*Dip,-6.*Dip+3.*Pull);
+    }
     const bool RemoteShot=Watched && Gear && Model.SeenShot!=Gear->ShotSequence();
     if(Gear) Model.SeenShot=Gear->ShotSequence();
     const bool BladeShot=SaltViewer && Entry.Form==EForm::Knot &&
@@ -1758,11 +1795,16 @@ void AArenaRunner::UpdateViewModel(const AArenaState* State,float Dt)
     if(SaltViewer) Model.SeenBlade=SaltViewer->BladeStartedAt;
     const bool LocalShot=!Watched && (SaltViewer?(Trigger || BladeShot):Flash>Model.PreviousFlash+.0001f);
     Model.PreviousFlash=Flash;
-    if(FullMotion && (LocalShot || RemoteShot) && Model.CycleFrame!=GFrameCounter){
+    const bool ToolStroke=ContactTool && !Watched && Field->LocalContactAt>Model.SeenBlade &&
+        GetWorld()->GetTimeSeconds()-Field->LocalContactAt<.1;
+    if(ContactTool) Model.SeenBlade=Field->LocalContactAt;
+    if(FullMotion && (LocalShot || RemoteShot || ToolStroke) && Model.CycleFrame!=GFrameCounter){
         Model.Mechanism.Fire();
         Model.CycleFrame=GFrameCounter;
     }
     const float ChamberPulse=Model.Mechanism.Advance(Dt,ReloadPhase,FullMotion);
+    if(Field && Entry.Form==EForm::Weaver && FullMotion)
+        Model.Mechanism.Spin(Dt,Field->SpinFraction());
     // Keep the same mirrored glove attached to the fore-end and ease its
     // palm onto the moving magazine or pump. ADS, bob and recoil move both.
     if(!Frame.Support.IsZero()){
@@ -1788,10 +1830,10 @@ void AArenaRunner::UpdateViewModel(const AArenaState* State,float Dt)
         Model.Ring->SetRelativeRotation(Pose.Ring);
         Model.Core->SetRelativeTransform(Pose.Core);
     }else if(ArenaView::GunFlashScale(Model.Form)){
-        const float Remaining=Watched && Gear?Gear->RemoteFlashTime():Flash-.060f;
+        const float Remaining=ContactTool?0.f:Watched && Gear?Gear->RemoteFlashTime():Flash-.060f;
         const float Strength=Viewer->bStableView || Viewer->bReduced || Viewer->EffectsPreset==0
             ?0.f:FMath::Clamp(Remaining/.025f,0.f,1.f);
-        Model.Core->SetRelativeTransform(FTransform(FQuat::Identity,Model.BarrelTip,FVector(FMath::Sqrt(Strength))));
+        Model.Core->SetRelativeTransform(FTransform(FQuat::Identity,ArenaView::FlashOrigin(Model.Form,Model.BarrelTip),FVector(FMath::Sqrt(Strength))));
         if(Strength>0.f && !Model.MuzzleLight.IsValid() && GetNetMode()!=NM_DedicatedServer){
             auto* Light=NewObject<UPointLightComponent>(this);
             Light->SetMobility(EComponentMobility::Movable);
@@ -1811,7 +1853,7 @@ void AArenaRunner::UpdateViewModel(const AArenaState* State,float Dt)
         }
     }else{
         if(auto* Light=Model.MuzzleLight.Get()) Light->SetIntensity(0.f);
-        const float Burst=Model.Form==EForm::Flamethrower || Model.Form==EForm::Flux || Model.Form==EForm::Knot || Model.Form==EForm::Veil || Viewer->bStableView || Viewer->bReduced || Viewer->EffectsPreset==0?0.f:FMath::Clamp((Flash-.035f)*20.f,0.f,1.f);
+        const float Burst=ContactTool || Model.Form==EForm::Flamethrower || Model.Form==EForm::Flux || Model.Form==EForm::Knot || Model.Form==EForm::Veil || Viewer->bStableView || Viewer->bReduced || Viewer->EffectsPreset==0?0.f:FMath::Clamp((Flash-.035f)*20.f,0.f,1.f);
         // Collapse the flare along the bore so paired muzzles stay aligned.
         const double Width=Burst>0?1.:0.;
         Model.Core->SetRelativeTransform(FTransform(FQuat::Identity,Model.BarrelTip,FVector(Burst,Width,Width)));
@@ -2118,7 +2160,7 @@ bool FAllMuzzlesTest::RunTest(const FString&)
         TArray<UStaticMesh*> Pending{Mesh};
         FStaticMeshCompilingManager::Get().FinishCompilation(Pending);
         // Rotating barrel packs are completely separate from their stocks.
-        const FString MovingPath=TEXT("/Game/Pickups/Armory/Actions/")+Mesh->GetName()+TEXT("_Action");
+        const FString MovingPath=ArenaActionPath(Mesh->GetName());
         auto* Moving=LoadObject<UStaticMesh>(nullptr,*MovingPath);
         if(!TestNotNull(*MovingPath,Moving)) return;
         Pending={Moving};

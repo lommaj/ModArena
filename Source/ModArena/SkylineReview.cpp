@@ -12,6 +12,9 @@
 #include "Engine/StaticMesh.h"
 #include "StaticMeshResources.h"
 #include "Engine/World.h"
+#include "GameFramework/RotatingMovementComponent.h"
+#include "CanalPlay.h"
+#include "Conversion/RelayBuildables.h"
 #include "Misc/AutomationTest.h"
 #include "Misc/FileHelper.h"
 #include "Misc/ScopeExit.h"
@@ -89,6 +92,23 @@ bool FSkylineExchange::RunTest(const FString&)
         const auto* S=SkylineReview::Spawn(World,I);
         TestFalse(TEXT("Survey routes clear"),S->ActorHasTag(TEXT("CanalPathFailed")));
         if(S->Layout==TEXT("FacingWorlds")){
+            TSet<FString> Belts;
+            for(auto* Motion:TInlineComponentArray<URotatingMovementComponent*>(S)){
+                if(!Motion->ComponentHasTag(TEXT("FaceOrbit"))) continue;
+                auto* Debris=Cast<UStaticMeshComponent>(Motion->UpdatedComponent);
+                if(!Debris || !Debris->GetStaticMesh()) return false;
+                const auto Name=Debris->GetStaticMesh()->GetName();
+                Belts.Add(Name);
+                TestTrue(TEXT("Debris is decorative"),Debris->Mobility==EComponentMobility::Movable &&
+                    Debris->GetCollisionEnabled()==ECollisionEnabled::NoCollision && Motion->IsComponentTickEnabled());
+                const auto Before=Debris->GetComponentRotation();
+                Motion->TickComponent(.25f,LEVELTICK_All,&Motion->PrimaryComponentTick);
+                const double Expected=Name==TEXT("SM_SC_FaceBelt")?-.43:-1.38;
+                TestTrue(Name+TEXT(" spins at its own rate"),
+                    FMath::Abs((Debris->GetComponentRotation()-Before).Roll-.25*Expected)<.001);
+            }
+            TestTrue(TEXT("Both independent orbit layers"),Belts.Num()==2 &&
+                Belts.Contains(TEXT("SM_SC_FaceDust")) && Belts.Contains(TEXT("SM_SC_FaceBelt")));
             const auto Body=FCollisionShape::MakeCapsule(34,88);
             auto Clear=[&](FVector A,FVector B){
                 FHitResult Hit;
@@ -128,6 +148,15 @@ bool FSkylineExchange::RunTest(const FString&)
                 for(double D:{-1.,1.}){
                     for(double Y:{-400.,400.}) TestTrue(TEXT("Window cheeks block fire"),World->LineTraceTestByChannel(
                         {D*3810,Y,1396},{D*3100,Y,1396},Channel));
+                    // Test the actual standing perch against both crossing lanes, not
+                    // just a horizontal trace between the two towers.
+                    for(double Y:{-FacingWorlds::Lane,FacingWorlds::Lane}){
+                        for(double Height:{105.,156.})
+                            TestFalse(TEXT("Crown sees crest at head and chest height"),World->LineTraceTestByChannel(
+                                {D*3630,0,FacingWorlds::Roof+156},{0,Y,FacingWorlds::Crest+Height},Channel));
+                        TestTrue(TEXT("Crown retains raised side cover"),World->LineTraceTestByChannel(
+                            {D*3630,Y*.5,FacingWorlds::Roof+156},{0,Y,FacingWorlds::Crest+105},Channel));
+                    }
                     TestFalse(TEXT("Open fissure"),World->LineTraceTestByChannel(
                         {D*1510,0,1200},{D*1510,0,-300},Channel));
                     TestTrue(TEXT("Crest hides opposite entrance"),World->LineTraceTestByChannel(
@@ -168,6 +197,39 @@ bool FSkylineExchange::RunTest(const FString&)
                 }
             }
             TestTrue(S->Layout+TEXT(" landing support ")+Pad.Target.ToString(),World->LineTraceTestByChannel(Pad.Target+FVector(0,0,5),Pad.Target-FVector(0,0,5),ECC_Pawn));
+        }
+        if(S->Layout==TEXT("2Fort")){
+            int32 Fans=0,Water=0,Steam=0;
+            for(auto* Motion:TInlineComponentArray<URotatingMovementComponent*>(S)){
+                if(!Motion->ComponentHasTag(TEXT("FortFan"))) continue;
+                auto* Fan=Cast<UStaticMeshComponent>(Motion->UpdatedComponent);
+                if(!Fan || !Motion->IsComponentTickEnabled()) return false;
+                const auto Before=Fan->GetComponentRotation();
+                Motion->TickComponent(.25f,LEVELTICK_All,&Motion->PrimaryComponentTick);
+                TestTrue(TEXT("Fan rotates without blocking the vault"),
+                    FMath::Abs((Fan->GetComponentRotation()-Before).Roll) > 23 &&
+                    Fan->GetCollisionEnabled()==ECollisionEnabled::NoCollision);
+                ++Fans;
+            }
+            for(auto* Part:Components){
+                if(Part->ComponentHasTag(TEXT("FortWater")) && Part->GetMaterial(0) &&
+                    Part->GetMaterial(0)->GetFName()==TEXT("M_SC_Brine")) ++Water;
+                if(Part->ComponentHasTag(TEXT("FortSteam"))) ++Steam;
+            }
+            TestEqual(TEXT("Two fans per vault"),Fans,4);
+            TestEqual(TEXT("One continuous water sheet"),Water,1);
+            TestEqual(TEXT("One steam assembly"),Steam,1);
+            for(double D:{-1.,1.}){
+                TestTrue(TEXT("Bridge deck is dry"),!Canal::Underwater({0,0,360}));
+                TestTrue(TEXT("Dive below deck"),Canal::Underwater({0,0,166}));
+                TestTrue(TEXT("Drain spill slopes to the bed"),Canal::Surface({D*2400,880,0})==108.5 &&
+                    !Canal::Underwater({D*2510,880,30}));
+                for(double K:{-270.,270.}){
+                    const FVector Post(D*2260,K,1006);
+                    TestFalse(TEXT("Battlements cover bridge"),World->LineTraceTestByChannel(Post,{0,0,490},ECC_Visibility));
+                    TestFalse(TEXT("Battlements cover opposite post"),World->LineTraceTestByChannel(Post,{-Post.X,K,1006},ECC_Visibility));
+                }
+            }
         }
         if(S->Layout==TEXT("2Fort") || S->Layout==TEXT("FacingWorlds")){
             int32 Shells=0;
@@ -427,31 +489,45 @@ bool FSkylineCamera::RunTest(const FString&)
     const FView NightViews[]={
         {10,{-2410,-236,1012},{-2228,62,1010},{1000,0,508}},
         {10,{-1450,-49,517},{-680,31,518},{2100,0,655}},
-        {10,{90,1084,160},{610,901,164},{1840,870,173}},
+        {10,{610,901,257},{610,901,257},{1840,870,248}},
+        {10,{640,901,248},{1470,884,139},{2360,880,152}},
         {10,{1650,-850,525},{2142,-862,612},{3040,-922,614}},
-        {4,{-1820,-7420,5620},{-360,-8400,5190},{0,0,845}},
+        {4,{-1820,-7420,4510},{-360,-8400,4160},{0,0,845}},
         {4,{-2640,-876,208},{-920,-962,744},{4100,0,1760}},
-        {4,{1220,942,677},{3060,272,180},{4060,0,817}},
+        {4,{820,-3550,-890},{2410,-3300,-410},{3050,-600,110}},
         {4,{3910,-176,1398},{3840,132,1398},{-3600,0,1665}}
     };
     const FView OrbitViews[]={
-        {4,{-1820,-7420,5620},{-360,-8400,5190},{0,0,845}},
+        {4,{-1820,-7420,4510},{-360,-8400,4160},{0,0,845}},
         {4,{-3040,-1000,162},{-3040,-1000,162},{4200,630,1750}},
         {4,{-2640,-876,208},{-920,-962,744},{4100,0,1760}},
         {4,{-490,-952,852},{179,-700,849},{4060,0,1550}},
-        {4,{1220,942,677},{3060,272,180},{4060,0,817}},
+        {4,{820,-3550,-890},{2410,-3300,-410},{3050,-600,110}},
         {4,{3580,136,189},{4040,244,196},{4890,482,359}},
         {4,{3910,-176,1398},{3840,132,1398},{-3600,0,1665}},
-        {4,{-3660,100,3154},{-3660,100,3154},{3400,2670,1830}}
+        {4,{-3630,0,3146},{-3630,0,3146},{0,760,785}}
+    };
+    // At the 2Fort vault. The camera visits each mechanical pivot in turn.
+    const FView WorkshopViews[]={
+        {10,{4800,-672,102},{4830,-596,82},{4970,-470,49}},
+        {10,{4880,-614,94},{4802,-492,77},{4960,-470,63}},
+        {10,{4868,-380,89},{4890,-327,107},{4960,-470,69}},
+        {10,{4810,-598,124},{4854,-640,92},{4960,-470,71}},
+        {10,{4844,-560,65},{4835,-386,84},{4960,-470,65}},
+        {10,{4821,-382,107},{4864,-336,80},{4970,-470,44}},
+        {10,{4790,-503,205},{4840,-440,180},{4970,-470,6}},
+        {10,{4680,-655,160},{4630,-546,111},{4970,-450,43}}
     };
     const FView CanalViews[]={
         {10,{-2410,-236,1012},{-2228,62,1010},{1000,0,508}},
         {10,{-1450,-49,517},{-680,31,518},{2100,0,655}},
         {10,{720,-570,874},{960,-711,772},{2135,0,736}},
-        {10,{90,1084,160},{610,901,164},{1840,870,173}},
+        {10,{610,901,257},{610,901,257},{1840,870,248}},
+        {10,{640,901,248},{1470,884,139},{2360,880,152}},
         {10,{1650,-850,525},{2142,-862,612},{3040,-922,614}},
         {10,{2760,-642,611},{3100,-754,608},{4290,-879,305}},
-        {10,{4412,694,165},{4740,565,158},{5130,0,122}},
+        {10,{4730,0,1012},{4630,0,1012},{5500,0,1030}},
+        {10,{4490,-80,158},{4690,-200,158},{5470,-870,200}},
         {10,{2940,642,1008},{2640,358,1009},{2250,0,969}}
     };
     const FView NightProbeViews[]={
@@ -465,7 +541,8 @@ bool FSkylineCamera::RunTest(const FString&)
     const bool NightProbes=FParse::Param(FCommandLine::Get(),TEXT("NightProbes"));
     const bool Canal=FParse::Param(FCommandLine::Get(),TEXT("CanalTour"));
     const bool Orbit=FParse::Param(FCommandLine::Get(),TEXT("OrbitTour"));
-    const bool Night=Orbit || Canal || NightProbes || FParse::Param(FCommandLine::Get(),TEXT("NightTour"));
+    const bool Workshop=FParse::Param(FCommandLine::Get(),TEXT("WorkshopTour"));
+    const bool Night=Workshop || Orbit || Canal || NightProbes || FParse::Param(FCommandLine::Get(),TEXT("NightTour"));
     const bool Textiles=FParse::Param(FCommandLine::Get(),TEXT("TextileTour"));
     const bool Arcade=FParse::Param(FCommandLine::Get(),TEXT("ArcadeTour"));
     const bool Walls=FParse::Param(FCommandLine::Get(),TEXT("WallTour"));
@@ -500,7 +577,7 @@ bool FSkylineCamera::RunTest(const FString&)
     };
     int32 Shot=0;
     FString Optics=TEXT("angle,width,height,peak,edge_pixels\n");
-    auto Shots=Orbit?MakeArrayView(OrbitViews):Canal?MakeArrayView(CanalViews):NightProbes?MakeArrayView(NightProbeViews):Night?MakeArrayView(NightViews):Textiles?MakeArrayView(TextileViews):Arcade?MakeArrayView(ArcadeViews):Walls?MakeArrayView(WallViews):Caravan?MakeArrayView(CaravanViews):Relief?MakeArrayView(ReliefViews):Medina?MakeArrayView(MedinaViews):Kiln?MakeArrayView(KilnViews):MarketTour?MakeArrayView(MarketViews):Gardens?MakeArrayView(GardenViews):Cistern?MakeArrayView(CisternViews):SkyOnly?MakeArrayView(SkyViews):MakeArrayView(Views);
+    auto Shots=Workshop?MakeArrayView(WorkshopViews):Orbit?MakeArrayView(OrbitViews):Canal?MakeArrayView(CanalViews):NightProbes?MakeArrayView(NightProbeViews):Night?MakeArrayView(NightViews):Textiles?MakeArrayView(TextileViews):Arcade?MakeArrayView(ArcadeViews):Walls?MakeArrayView(WallViews):Caravan?MakeArrayView(CaravanViews):Relief?MakeArrayView(ReliefViews):Medina?MakeArrayView(MedinaViews):Kiln?MakeArrayView(KilnViews):MarketTour?MakeArrayView(MarketViews):Gardens?MakeArrayView(GardenViews):Cistern?MakeArrayView(CisternViews):SkyOnly?MakeArrayView(SkyViews):MakeArrayView(Views);
     // Render one discarded scene first. Within this synchronous automation
     // call the first scene can still show a placeholder during PSO setup.
     bool Warmup=Cistern || SkyOnly || Night;
@@ -510,6 +587,42 @@ bool FSkylineCamera::RunTest(const FString&)
             .SetEditor(false).SetTransactional(false).SetCreateDefaultLighting(false).SetForceMipsResident(true));
         auto* World=Stage.GetWorld();
         auto* S=SkylineReview::Spawn(World,View.I);
+        TArray<ARelayBuildable*> Equipment;
+        if(Workshop){
+            auto Machine=[&](ERelayBuildKind Type,double Y,int32 Rank){
+                const double Z=Type>=ERelayBuildKind::TeleEntrance?10.:44.;
+                auto* Unit=World->SpawnActor<ARelayBuildable>(FVector(4970,Y,Z),FRotator(0,180,0));
+                Unit->Kind=Type;
+                Unit->Team=Shot%2;
+                Unit->Level=Rank;
+                Unit->Rockets=Rank==3?12:0;
+                Unit->TurretYaw=180;
+                Unit->MaxHealth=Unit->Health=Rank==3?216:Rank==2?180:150;
+                Unit->Present(*S,0);
+                Equipment.Add(Unit);
+                for(auto* Part:TInlineComponentArray<UStaticMeshComponent*>(Unit)){
+                    TestTrue(TEXT("Deployed mesh present"),Part->GetStaticMesh()!=nullptr);
+                    TestTrue(TEXT("Team finish bound"),Part->GetMaterialIndex(TEXT("Signal"))==INDEX_NONE ||
+                        Part->GetMaterial(Part->GetMaterialIndex(TEXT("Signal")))->IsA<UMaterialInstanceDynamic>());
+                }
+            };
+            if(Shot<5 || Shot==7) Machine(ERelayBuildKind::Sentry,-470,Shot<2?1:Shot==2?2:3);
+            if(Shot==5 || Shot==7) Machine(ERelayBuildKind::Dispenser,Shot==7?-340:-470,1);
+            if(Shot>=6){
+                Machine(ERelayBuildKind::TeleEntrance,Shot==7?-600:-529,1);
+                Machine(ERelayBuildKind::TeleExit,Shot==7?-224:-411,1);
+            }
+            // Local softbox illuminates moving machined parts in the vault.
+            auto* Key=NewObject<UPointLightComponent>(S);
+            Key->SetWorldLocation({4830,-580,234});
+            Key->SetMobility(EComponentMobility::Movable);
+            Key->SetIntensityUnits(ELightUnits::Candelas);
+            Key->SetIntensity(760);
+            Key->SetAttenuationRadius(460);
+            Key->SetSourceRadius(65);
+            Key->SetCastShadows(true);
+            Key->RegisterComponent();
+        }
         FAssetCompilingManager::Get().FinishAllCompilation();
         if(GShaderCompilingManager) GShaderCompilingManager->FinishAllCompilation();
         // This synchronous camera loop never runs the normal per-frame streamer.
@@ -519,6 +632,8 @@ bool FSkylineCamera::RunTest(const FString&)
             TSet<UTexture2D*> Surfaces;
             TSet<UMaterialInterface*> Materials;
             TInlineComponentArray<UStaticMeshComponent*> Meshes(S);
+            for(auto* Machine:Equipment)
+                for(auto* Part:TInlineComponentArray<UStaticMeshComponent*>(Machine)) Meshes.Add(Part);
             for(auto* Mesh:Meshes){
                 if(Mesh->ComponentHasTag(TEXT("OrbitalSky"))) OrbitSky=Cast<UMaterialInstanceDynamic>(Mesh->GetMaterial(0));
                 for(int32 Slot=0;Slot<Mesh->GetNumMaterials();++Slot){
@@ -530,24 +645,33 @@ bool FSkylineCamera::RunTest(const FString&)
                 Material->GetUsedTextures(Used);
                 for(auto* Texture:Used){
                     auto* Map=Cast<UTexture2D>(Texture);
-                    if(Map && Map->GetPathName().StartsWith(TEXT("/Game/Foundry/Skyline/"))) Surfaces.Add(Map);
+                    if(Map && (Map->GetPathName().StartsWith(TEXT("/Game/Foundry/Skyline/")) ||
+                       (Workshop && Map->GetPathName().StartsWith(TEXT("/Game/Pickups/Armory/Atelier/"))))) Surfaces.Add(Map);
                 }
             }
             if(Textiles && !TestTrue(TEXT("Both textile maps are bound to the scene"),
                                     Surfaces.Contains(Dye) && Surfaces.Contains(Yarn))) return false;
-            if(Warmup){
+            if(Warmup || Workshop){
                 for(auto* Texture:Surfaces) Texture->SetForceMipLevelsToBeResident(120.f);
                 IStreamingManager::Get().StreamAllResources(15.f);
                 for(auto* Texture:Surfaces) Texture->WaitForStreaming();
+            }
+            if(Workshop){
+                int32 Finishes=0;
+                for(auto* Surface:Surfaces) if(Surface->GetPathName().StartsWith(TEXT("/Game/Pickups/Armory/Atelier/"))){
+                    TestTrue(TEXT("Workshop material at full resolution"),Loaded(Surface)==Surface->GetSizeX());
+                    ++Finishes;
+                }
+                TestTrue(TEXT("Machined surfaces and normal maps"),Finishes>=4);
             }
             if(Night){
                 if(View.I==4){
                     auto* Atlas=LoadObject<UTexture2D>(nullptr,TEXT("/Game/Foundry/Skyline/T_SC_OrbitalSky"));
                     if(!TestTrue(TEXT("Facing Worlds orbital sky resident"),OrbitSky && Atlas && Surfaces.Contains(Atlas) && Loaded(Atlas)==8192)) return false;
                 }
-                for(const TCHAR* Key:{TEXT("T_SC_Ceramica"),TEXT("T_SC_Keel"),TEXT("T_SC_Rainstone"),TEXT("T_SC_Brine"),TEXT("T_SC_Regolith"),TEXT("T_SC_Talus")}){
+                for(const TCHAR* Key:{TEXT("T_SC_Ceramica"),TEXT("T_SC_Keel"),TEXT("T_SC_Rainstone"),TEXT("T_SC_Brine"),TEXT("T_SC_Regolith"),TEXT("T_SC_Talus"),TEXT("T_SC_Crust")}){
                     if(View.I==4 && FStringView(Key)==TEXT("T_SC_Brine")) continue;
-                    if(View.I!=4 && (FStringView(Key)==TEXT("T_SC_Regolith") || FStringView(Key)==TEXT("T_SC_Talus"))) continue;
+                    if(View.I!=4 && (FStringView(Key)==TEXT("T_SC_Regolith") || FStringView(Key)==TEXT("T_SC_Talus") || FStringView(Key)==TEXT("T_SC_Crust"))) continue;
                     for(const TCHAR* Suffix:{TEXT(""),TEXT("_N")}){
                         const FString Id=FString(Key)+Suffix;
                         auto* T=LoadObject<UTexture2D>(nullptr,*(FString(TEXT("/Game/Foundry/Skyline/"))+Id));
@@ -608,7 +732,7 @@ bool FSkylineCamera::RunTest(const FString&)
         Cap->bAlwaysPersistRenderingState=false;
         Cap->ShowFlags.SetTemporalAA(false);
         Cap->ShowFlags.SetMotionBlur(false);
-        Cap->FOVAngle=SkyOnly || Night?83:(Shot==0?68:83);
+        Cap->FOVAngle=Workshop?(Shot==7?68:54):SkyOnly || Night?83:(Shot==0?68:83);
         Cap->PostProcessBlendWeight=1;
         auto& PP=Cap->PostProcessSettings;
         PP.bOverride_AutoExposureMethod=true;
@@ -652,10 +776,44 @@ bool FSkylineCamera::RunTest(const FString&)
                 // Preview worlds don't advance game time. Scrub the actual material
                 // clock at 24 fps and show a different orbital phase at each cut.
                 constexpr float Phases[]={0,11,20,36,49,67,91,113};
-                OrbitSky->SetScalarParameterValue(TEXT("PreviewSeconds"),
-                    (Orbit?Phases[Shot]:0.f)+FMath::Max(Frame,0)/24.f);
+                const float Seconds=(Orbit?Phases[Shot]:0.f)+FMath::Max(Frame,0)/24.f;
+                OrbitSky->SetScalarParameterValue(TEXT("PreviewSeconds"),Seconds);
+                for(auto* Motion:TInlineComponentArray<URotatingMovementComponent*>(S))
+                    if(Motion->ComponentHasTag(TEXT("FaceOrbit")) && Motion->UpdatedComponent)
+                        Motion->UpdatedComponent->SetWorldRotation(Motion->RotationRate*Seconds);
             }
             FVector Eye=FMath::Lerp(View.A,View.B,U);
+            if(Workshop){
+                const float Seconds=FMath::Max(Frame,0)/24.f;
+                World->TimeSeconds=World->UnpausedTimeSeconds=World->RealTimeSeconds=Seconds;
+                for(auto* Unit:Equipment){
+                    if(!Shot) Unit->ReadyAt=ARelayBuildable::AssemblyTime;
+                    Unit->TurretYaw=180+35*FMath::Sin(Seconds*2.3f);
+                    Unit->TurretPitch=15*FMath::Sin(Seconds*2.f);
+                    if((Shot==2 || Shot==3 || Shot==7) && Frame>4 && Frame%4==0) ++Unit->FiringSerial;
+                    if(Shot==4) Unit->Health=FMath::Max(14,int32(216-255*U));
+                    Unit->Present(*S,1.f/24);
+                }
+            }
+            if(Canal){
+                // SceneCapture reads the preview world's time for the water
+                // panners and steam. Advance only their clock, without ticking AI.
+                S->Elapsed=(Shot*Count+FMath::Max(Frame,0))/24.f;
+                World->TimeSeconds=World->UnpausedTimeSeconds=World->RealTimeSeconds=S->Elapsed;
+                World->DeltaTimeSeconds=World->DeltaRealTimeSeconds=1.f/24;
+                S->Flags.SetNum(2);
+                S->Flags[1].Carrier=(Shot==8 && U>.2f)?7:-1;
+                auto* Effects=S->FindComponentByClass<UCanalEffects>();
+                if(!Effects) return false;
+                Effects->Present(*S,1.f/24);
+                PP.bOverride_SceneColorTint=false;
+                PP.bOverride_VignetteIntensity=false;
+                PP.bOverride_ColorContrast=false;
+                if(Canal::Underwater(Eye)) Canal::Grade(PP);
+                for(auto* Motion:TInlineComponentArray<URotatingMovementComponent*>(S))
+                    if(Motion->ComponentHasTag(TEXT("FortFan")) && Motion->UpdatedComponent)
+                        Motion->UpdatedComponent->SetWorldRotation(Motion->RotationRate*S->Elapsed);
+            }
             FRotator Angle=(View.At-Eye).Rotation();
             if(SkyOnly){
                 static const double Bearings[]={81.,24.,-127.69,128.53,-32.};
@@ -728,6 +886,24 @@ bool FSkylineCamera::RunTest(const FString&)
             TArray<FColor> Pixels;
             auto* Res=Target->GameThread_GetRenderTargetResource();
             if(!Res || !Res->ReadPixels(Pixels) || Pixels.Num()!=W*H) return false;
+            if(Canal && Shot==3 && Count>=36){
+                // Stationary camera. Compare the lower third of the water with
+                // the stationary entrance and grate above the surface.
+                if(Frame==0) SkyStart=Pixels;
+                if(Frame==Count-1){
+                    auto Change=[&](int Top){
+                        double Total=0.;
+                        for(int Y=Top;Y<Top+128;++Y) for(int X=W/4;X<3*W/4;++X){
+                            const int I=Y*W+X;
+                            Total+=FMath::Abs(int(Pixels[I].G)-int(SkyStart[I].G));
+                        }
+                        return Total/(128.*(W/2));
+                    };
+                    const double Water=Change(H-154),Wall=Change(H/4);
+                    Report+=FString::Printf(TEXT("# fixed camera water delta %.3f, wall %.3f\n"),Water,Wall);
+                    TestTrue(TEXT("Canal moves against a stationary shoreline"),Water>Wall+.5);
+                }
+            }
             if(Orbit && Shot==1 && Count>=36){
                 // Fixed view of the approach. Sample the exposed sky beside the tower.
                 if(Frame==0) SkyStart=Pixels;
@@ -885,5 +1061,73 @@ bool FSkylineCamera::RunTest(const FString&)
     if(Kiln) FFileHelper::SaveStringToFile(Optics,*(Folder/TEXT("Colour.csv")),FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM);
     if(SkyOnly) FFileHelper::SaveStringToFile(Optics,*(Folder/TEXT("Optics.csv")),FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM);
     return FFileHelper::SaveStringToFile(Report,*(Folder/TEXT("Meter.csv")),FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM);
+}
+#endif
+
+#if WITH_DEV_AUTOMATION_TESTS
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FFacePortals,"ModArena.Maps.FacePortals",
+    EAutomationTestFlags::EditorContext|EAutomationTestFlags::ClientContext|EAutomationTestFlags::EngineFilter)
+bool FFacePortals::RunTest(const FString&)
+{
+    UWorld* World=UWorld::CreateWorld(EWorldType::Game,false);
+    if(!World) return false;
+    ON_SCOPE_EXIT { World->DestroyWorld(false); };
+    World->InitializeActorsForPlay(FURL());
+    auto* Mode=World->SpawnActor<AArenaMode>();
+    auto* State=World->SpawnActor<AArenaState>();
+    if(!Mode || !State) return false;
+    Mode->Match=State;
+    State->Layout=TEXT("FacingWorlds");
+    State->Playlist=TEXT("CTF");
+    State->Winner=-1;
+    State->Warmup=0;
+    State->Rules.Goal=3;
+    State->BuildGeometry();
+    State->Flags.SetNum(2);
+    if(!TestEqual(TEXT("Four gates"),State->Teleporters.Num(),4)) return false;
+    int32 Id=0;
+    for(const auto& Gate:State->Teleporters){
+        const auto Entry=Gate.Entry+FVector(0,0,88);
+        const auto Exit=Gate.Exit+FVector(0,0,92);
+        Mode->Players.Reset();
+        for(double Offset:{-40.,40.}){
+            auto* P=World->SpawnActor<AArenaRunner>(Entry+FVector(Offset,0,0),FRotator::ZeroRotator);
+            auto* Card=World->SpawnActor<AArenaPlayer>();
+            if(!P || !Card) return false;
+            Card->SetPlayerId(++Id);
+            Card->Team=0;
+            P->SetPlayerState(Card);
+            P->Health=100;
+            P->Grace=0;
+            Mode->Players.Add(P);
+        }
+        auto* First=Mode->Players[0].Get();
+        auto* Second=Mode->Players[1].Get();
+        auto& Flag=State->Flags[1];
+        Flag.Carrier=First->Scorecard()->GetPlayerId();
+        Flag.Position=First->GetActorLocation();
+        Flag.ReturnAt=0;
+        Mode->UpdateHazardsAndTeleporters(1.f/60);
+        TestTrue(TEXT("First entrant and flag arrive together"),First->GetActorLocation().Equals(Exit) && Flag.Position.Equals(Exit));
+        TestTrue(TEXT("Second ally waits without damage or cooldown"),Second->TeleportCooldown==0 &&
+            First->Health==100 && Second->Health==100 && FVector::Dist(Second->GetActorLocation(),Entry)<50);
+        First->SetActorLocation(Exit+FVector(0,0,120));
+        Mode->UpdateHazardsAndTeleporters(1.f/60);
+        TestEqual(TEXT("Jumping ally still overlaps"),Second->TeleportCooldown,0.f);
+        First->SetActorLocation(Exit+FVector(0,150,0));
+        Mode->UpdateHazardsAndTeleporters(1.f/60);
+        TestTrue(TEXT("Waiting player enters as exit clears"),Second->GetActorLocation().Equals(Exit));
+        First->SetActorLocation(Entry-FVector(40,0,0));
+        Second->SetActorLocation(Entry+FVector(40,0,0));
+        First->TeleportCooldown=Second->TeleportCooldown=0;
+        Second->Scorecard()->Team=1;
+        Flag.Position=First->GetActorLocation();
+        Mode->UpdateHazardsAndTeleporters(1.f/60);
+        TestTrue(TEXT("Back-to-back enemy telefrag"),!First->Health && Second->GetActorLocation().Equals(Exit));
+        TestTrue(TEXT("Flag drops on receiving deck"),Flag.Carrier<0 && Flag.ReturnAt>0 && Flag.Position.Equals(Gate.Exit,1.));
+        First->Destroy();
+        Second->Destroy();
+    }
+    return true;
 }
 #endif

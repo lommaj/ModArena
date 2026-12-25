@@ -4,8 +4,12 @@
 #include "ArenaInstance.h"
 #include "ArenaMode.h"
 #include "FacingWorlds.h"
+#include "Conversion/CircuitPlay.h"
 #include "Fortress.h"
 #include "Conversion/RelayMode.h"
+#include "Conversion/RelayGrenades.h"
+#include "Conversion/RelayBuildables.h"
+#include "EngineUtils.h"
 #include "Conversion/SaltRun.h"
 #include "Conversion/SaltShop.h"
 #include "Conversion/SaltGrenades.h"
@@ -274,6 +278,8 @@ struct FTeamTiming
     float Followup(bool Hard){ return Hard?Stream.FRandRange(.35f,.40f):Stream.FRandRange(.41f,.48f); }
 };
 
+enum class ESpire : uint8 { Ground, Seek, Portal, Hold, Recover, Descend };
+
 struct FMember
 {
     TWeakObjectPtr<AArenaRunner> Pawn;
@@ -282,10 +288,17 @@ struct FMember
     TArray<FVector> Path;
     FVector Destination=FVector::ZeroVector, Last=FVector::ZeroVector;
     bool Planned=false, Guard=false, Down=false;
-    bool LeavingSpire=false;
+    ESpire Spire=ESpire::Ground;
+    bool Scoped=false;
+    float GuardUntil=0,NextGuard=0;
     FArenaBotAim Aim;
     int32 Sortie=0;
     uint8 Duty=Relay::Courier;
+    FName CanalOrder=NAME_None;
+    float NextDisguise=0,NextBuild=0,BackOffUntil=0;
+    float NextTrap=0,NextToss=0;
+    FVector ThrowGoal=FVector::ZeroVector;
+    int32 FailedSites=0;
     FArenaBotSupply Supply;
     FTeamTiming Timing;
     float Watch=0, Escape=0, NextShot=0, Scan=0, PlanDelay=0;
@@ -297,6 +310,104 @@ struct FMember
 #endif
     TWeakObjectPtr<AArenaRunner> Focus;
 };
+
+// Preserve a dedicated engineer, lookout and infiltrator across lives. The
+// assault pair rotates through support and heavy kits at the spawn gate.
+static uint8 CanalRole(int32 Seat,int32 Sortie,int32 Team)
+{
+    switch(Seat){
+    case 1: return Relay::Engineer;
+    case 2: return Relay::Kite;
+    case 3: return Sortie%3==1?Relay::Anchor:Relay::Pyro;
+    case 4: return Relay::Spy;
+    case 5: return Sortie%2==0?Relay::Mender:((Sortie/2+Team)%2?Relay::Warden:Relay::Weaver);
+    default: return Relay::Courier;
+    }
+}
+
+static void CanalEvent(const ARelayRunner& P,const TCHAR* Event)
+{
+    UE_LOG(LogTemp,Display,TEXT("CANALBOT id=%d team=%d role=%d event=%s at=%s"),
+        P.Scorecard()->GetPlayerId(),P.Scorecard()->Team,int32(P.RelayRole),Event,*P.GetActorLocation().ToCompactString());
+}
+
+static void CanalOrder(FMember& Member,const ARelayRunner& P,const TCHAR* Event)
+{
+    const FName Name(Event);
+    if(Member.CanalOrder==Name) return;
+    Member.CanalOrder=Name;
+    Member.Planned=false;
+    CanalEvent(P,Event);
+}
+
+// Keep the supply station within walking and wrench range of the gun.
+// Both teleport pads sit clear of the objective routes and the entrance
+// leads from spawn to the forward hallway. Never bypass the build RPC.
+static bool Workshop(FMember& Bot,ARelayRunner& P,AArenaState& State,double Sign,FVector& Goal)
+{
+    ARelayBuildable* Sites[4]={};
+    for(TActorIterator<ARelayBuildable> It(P.GetWorld());It;++It)
+        if(It->Builder.Get()==&P && It->Health>0) Sites[int32(It->Kind)]=*It;
+    auto* Gun=Sites[0];
+    auto* Station=Sites[1];
+    const bool Siege=State.AttackDefendGame();
+    const FVector Bench=Siege?FVector(Sign*2100,0,0):FVector(Sign*3140,Sign*880,448);
+    const FVector Refill=Siege?FVector(Sign*4650,0,0):FVector(Sign*4740,Sign*1386,850);
+    const auto At=P.GetActorLocation();
+    const auto Close=[&](){ return FVector::Distance(Goal+FVector(0,0,88),At)<50; };
+    const auto Cost=[&](int32 Slot){ return ARelayBuildable::MetalCost(ERelayBuildKind(Slot)); };
+    const bool Service=Gun && (Gun->Health<Gun->MaxHealth || Gun->Level<3 || Gun->Ammo<=25 ||
+        (Gun->Level==3 && Gun->Rockets<5));
+    int32 Slot=!Station?1:!Gun?0:Service?0:!Sites[3]?3:!Sites[2]?2:INDEX_NONE;
+    if(Slot==INDEX_NONE && Station->Health<Station->MaxHealth) Slot=1;
+    if(Slot==INDEX_NONE || State.Elapsed<Bot.BackOffUntil){
+        Goal=Siege?Bench:FVector(Sign*4860,Sign*210,0);
+        CanalOrder(Bot,P,TEXT("guard"));
+        return false;
+    }
+    Goal=Bench;
+    const bool Build=Sites[Slot]==nullptr;
+    const int32 Need=Build?Cost(Slot):25;
+    if(P.Metal<Need){
+        if(!Station) Goal=Siege?FVector(Sign*4650,Sign*1250,0):FVector(Sign*5070,Sign*949,850);
+        CanalOrder(Bot,P,TEXT("refill"));
+        return Close();
+    }
+    if(Slot==2) Goal=Refill;
+    if(Slot==3) Goal=Siege?FVector(Sign*2800,Sign*700,0):FVector(Sign*2500,Sign*880,448);
+    CanalOrder(Bot,P,Build?TEXT("build"):TEXT("service"));
+    if(!Close()) return false;
+    if(State.Elapsed<Bot.NextBuild) return true;
+    if(Build){
+        constexpr float AlternateYaw[]={0,60,-60,120,-120,180};
+        const float Yaw=(Slot==1?-90.f:90.f)*Sign+AlternateYaw[Bot.FailedSites];
+        P.GetController()->SetControlRotation(FRotator(0,Yaw,0));
+        const int32 Before=P.Metal;
+        P.ServerBuild(uint8(Slot));
+        Bot.NextBuild=State.Elapsed+.55f;
+        static const TCHAR* Keys[]={TEXT("sentry"),TEXT("dispenser"),TEXT("entrance"),TEXT("exit")};
+        if(P.Metal<Before){
+            Bot.FailedSites=0;
+            CanalEvent(P,Keys[Slot]);
+        }else if(++Bot.FailedSites>=UE_ARRAY_COUNT(AlternateYaw)){
+            Bot.BackOffUntil=State.Elapsed+7;
+            Bot.FailedSites=0;
+        }
+    }else if(Sites[Slot]->Online(State)){
+        auto& Machine=*Sites[Slot];
+        const int32 Before=P.Metal;
+        const uint8 OldLevel=Machine.Level;
+        const auto Look=(Machine.GetActorLocation()-P.Eyes->GetComponentLocation()).Rotation();
+        P.GetController()->SetControlRotation(Look);
+        P.FaceRotation(Look,0.f);
+        P.ServerSelectWeaponSlot(1);
+        P.ServerPulse(false);
+        if(P.Metal<Before) CanalEvent(P,Machine.Level!=OldLevel?
+            (Machine.Level==3?TEXT("level3"):TEXT("level2")):TEXT("wrench"));
+        Bot.NextBuild=State.Elapsed+.38f;
+    }
+    return true;
+}
 
 // Ask the same spawn gate as a human. A retained role needs no RPC on revival.
 static void AssignRelayRole(ARelayRunner& P,uint8 Duty)
@@ -311,10 +422,12 @@ static void AssignRelayRole(ARelayRunner& P,uint8 Duty)
 static void RelaySupport(AArenaMode& Mode,FMember& Member,ARelayRunner& P,bool Contact,bool Recover)
 {
     const float Now=Mode.Match->Elapsed;
-    if(Now<Member.SupportRetryAt || !P.SupportReady()) return;
+    // Casting the Spy's haste unmasks them. Save it for the escape.
+    if(Now<Member.SupportRetryAt || !P.SupportReady() || P.DisguiseTeam>=0) return;
     const int32 Team=P.Scorecard()->Team;
-    const auto& Away=Mode.Match->Flags[1-Team];
-    const bool FlagRun=Away.Carrier==P.Scorecard()->GetPlayerId() || Recover || (!Member.Guard && Away.ReturnAt>0);
+    const auto& Flags=Mode.Match->Flags;
+    const bool FlagRun=Recover || (Flags.IsValidIndex(1-Team) &&
+        (Flags[1-Team].Carrier==P.Scorecard()->GetPlayerId() || (!Member.Guard && Flags[1-Team].ReturnAt>0)));
     const auto* Reason=CastChecked<ARelayMode>(&Mode)->BotSupportTarget(P,Contact,FlagRun);
     if(!Reason) return;
     const int32 Partner=Reason==&P?INDEX_NONE:Reason->Scorecard()->GetPlayerId();
@@ -330,7 +443,15 @@ static void RelaySupport(AArenaMode& Mode,FMember& Member,ARelayRunner& P,bool C
 
 static void Move(FMember& Bot,AArenaRunner* P,const FNetwork& Graph,const FVector& Goal,float Dt,const UArenaGearPool* Supplies)
 {
-    const FVector Foot=P->GetActorLocation()-FVector(0,0,88);
+    FVector Foot=P->GetActorLocation()-FVector(0,0,88);
+    // A swimmer's capsule floats above the authored bed. Keep route planning
+    // on the lower floor while movement owns the vertical swim component.
+    const bool Wet=P->GetCharacterMovement()->IsSwimming() && P->GetWorld()->GetGameState<AArenaState>() &&
+        P->GetWorld()->GetGameState<AArenaState>()->Layout==TEXT("2Fort");
+    if(Wet){
+        Foot.Z=0;
+        if((Bot.Path.IsEmpty()?Goal:Bot.Path.Last()).Z>214) Bot.Planned=false;
+    }
     Bot.PlanDelay-=Dt;
     // A knockoff can put the runner directly below the target on another deck.
     // Even with an unchanged flag goal, reacquire the route from the new floor.
@@ -356,11 +477,11 @@ static void Move(FMember& Bot,AArenaRunner* P,const FNetwork& Graph,const FVecto
     const FVector To=Waypoint-Foot;
     const FVector Velocity=P->GetVelocity();
     if((Bot.Watch+=Dt)>.55f){
-        if(!Shopping && To.Size2D()>94 && FVector::Dist2D(Bot.Last,Foot)<34 && P->GetCharacterMovement()->IsMovingOnGround()){
+        if(!Shopping && To.Size2D()>94 && FVector::Dist2D(Bot.Last,Foot)<34 && (Wet || P->GetCharacterMovement()->IsMovingOnGround())){
             ++Bot.Recoveries;
             Bot.Escape=.32f;
             Bot.Planned=false;
-            P->Jump();
+            if(!Wet) P->Jump();
         }
         Bot.Watch=0;
         Bot.Last=Foot;
@@ -420,11 +541,88 @@ static bool Rival(const AArenaMode& Mode,const AArenaRunner* P,const AArenaRunne
     if(!IsValid(Other) || Other==P || !Other->GetController() || Other->Health<=0 ||
        Other->Frozen || Other->ProtectedNow()) return false;
     const auto* Card=Other->Scorecard();
+    if(Other->InvisTime>0 && Mode.Match->Layout==TEXT("FacingWorlds")) return false;
+    if(const auto* Spy=Cast<ARelayRunner>(Other)){
+        if(Spy->bFeigning || (P->Scorecard() && Spy->DisguiseTeam==P->Scorecard()->Team)) return false;
+    }
     if(Mode.Match->bRunnerDeathmatch && !Contestant(Mode,Other)) return false;
     return Card && !Card->IsOnlyASpectator() && (!Mode.Match->TeamGame() || Card->Team!=P->Scorecard()->Team);
 }
 
-static AArenaRunner* VisibleEnemy(AArenaMode& Mode,AArenaRunner* P,int32 Thief)
+// Trigger only on visible opponents. The bot remembers its own traps but
+// cannot see hidden players through a wall, a disguise or a feigned death.
+static void CheckTraps(AArenaMode& Mode,ARelayRunner& P)
+{
+    for(TActorIterator<ARelayDetpipe> It(P.GetWorld());It;++It){
+        if(It->Thrower.Get()!=&P || !It->bStuck) continue;
+        for(AArenaRunner* Other:Mode.Players){
+            if(!Rival(Mode,&P,Other) || FVector::DistSquared(It->GetActorLocation(),Other->GetActorLocation())>225.*225.) continue;
+            if(!RelayBlast::Reaches(*Other,It->GetActorLocation(),&P) ||
+               !RelayBlast::Reaches(*Other,P.Eyes->GetComponentLocation(),&P)) continue;
+            P.ServerDetonatePipes();
+            return;
+        }
+    }
+}
+
+static bool GiveAid(AArenaMode& Mode,FMember& Bot,ARelayRunner& P)
+{
+    if(Bot.NextShot>0 || P.Grace>0 || P.ReloadEnd || P.PrimeStartedAt>=0) return false;
+    const bool Medic=P.RelayRole==Relay::Mender;
+    if(!Medic && P.RelayRole!=Relay::Pyro) return false;
+    const FVector Eye=P.Eyes->GetComponentLocation();
+    for(AArenaRunner* Runner:Mode.Players){
+        auto* Mate=Cast<ARelayRunner>(Runner);
+        if(!IsValid(Mate) || Mate==&P || !Mate->Scorecard() || Mate->Health<=0 || Mate->Frozen ||
+           Mate->Scorecard()->Team!=P.Scorecard()->Team || Mate->bFeigning) continue;
+        const double Now=Mode.Match->GetServerWorldTimeSeconds();
+        if(Mate->BurningUntil<=Now && !(Medic && (Mate->Health<Mate->MaxHP() || Mate->InfectedUntil>Now ||
+            Mate->ConcussedUntil>Now || Mate->SlowUntil>Now))) continue;
+        const FVector Delta=Mate->GetActorLocation()+FVector(0,0,30)-Eye;
+        if(Delta.SizeSquared()>(Medic?185.*185.:430.*430.) || !RelayBlast::Reaches(*Mate,Eye,&P)) continue;
+        P.GetController()->SetControlRotation(Delta.Rotation());
+        if(P.RelayWeaponSlot!=uint8(Medic)) P.ServerSelectWeaponSlot(uint8(Medic));
+        P.ServerPulse(!Medic);
+        Bot.NextShot=.55f;
+        return true;
+    }
+    return false;
+}
+
+// Prime the ordinary player grenade, remember the last observed position,
+// then release with enough fuse for a short bounce. Never synthesize stock.
+static bool Toss(FMember& Bot,ARelayRunner& P,AArenaState& State,AArenaRunner* Enemy,bool Ready)
+{
+    const FVector Eye=P.GetActorLocation()+FVector(0,0,58);
+    const double Range=Enemy?FVector::Dist2D(Eye,Enemy->GetActorLocation()):0.;
+    if(P.PrimeStartedAt<0){
+        if(!Enemy || !Ready || !P.GrenadeStock || State.Elapsed<Bot.NextToss || P.DisguiseTeam>=0 ||
+           P.Grace>0 || Range<620. || Range>1140. || P.bFeigning || P.RelayRole==Relay::Kite) return false;
+        Bot.ThrowGoal=Enemy->GetActorLocation();
+        P.ServerPrimeGrenade(true);
+        Bot.NextToss=State.Elapsed+11.f+.45f*(P.Slot%5);
+        return false;
+    }
+    if(Enemy && Range>490. && Range<1210.) Bot.ThrowGoal=Enemy->GetActorLocation();
+    FVector Aim=Bot.ThrowGoal-Eye;
+    const double Flight=FMath::Clamp(Aim.Size2D()/1040.,.5,1.15);
+    if(State.GetServerWorldTimeSeconds()-P.PrimeStartedAt<3.82-Flight) return false;
+    if(Aim.Size2D()<380.) Aim=P.GetControlRotation().Vector().GetSafeNormal2D()*820.;
+    Aim.Z+=490.*Flight*Flight-220.*Flight;
+    P.GetController()->SetControlRotation(Aim.Rotation());
+    P.ServerPrimeGrenade(false);
+    Bot.NextShot=.25f;
+    return true;
+}
+
+// Check the upper torso over low stone cover. Aim sees precisely the same
+// sample as the visibility trace and still needs two observations to fire.
+static FVector SightPoint(const AArenaRunner& Other,bool Scoped)
+{
+    return Other.GetActorLocation()+FVector(0,0,Scoped?39.:0.);
+}
+
+static AArenaRunner* VisibleEnemy(AArenaMode& Mode,AArenaRunner* P,int32 Thief,bool Scoped)
 {
     if(auto* Salt=Cast<ASaltRunner>(P); Salt && Salt->FlashBlinded()) return nullptr;
     AArenaRunner* Best=nullptr;
@@ -436,10 +634,13 @@ static AArenaRunner* VisibleEnemy(AArenaMode& Mode,AArenaRunner* P,int32 Thief)
     for(AArenaRunner* Other:Mode.Players){
         if(!Rival(Mode,P,Other)) continue;
         const auto* Card=Other->Scorecard();
-        const FVector At=Other->GetActorLocation();
+        const FVector At=SightPoint(*Other,Scoped);
         const double Range=FVector::DistSquared(Eye,At);
-        if(Range>2650.*2650.) continue;
-        if(Full){
+        if(Range>2650.*2650.){
+            if(!Scoped || Range>8000.*8000. ||
+               (At-Eye).GetSafeNormal().X*FMath::Sign(Eye.X)>-.55) continue;
+        }
+        if(Full && !Scoped){
             const FVector Direction=(At-Eye).GetSafeNormal();
             if(Range>1350.*1350. || (Range>390.*390. && (Direction|P->GetControlRotation().Vector())<-.12)) continue;
         }
@@ -454,6 +655,73 @@ static AArenaRunner* VisibleEnemy(AArenaMode& Mode,AArenaRunner* P,int32 Thief)
     }
     return Best;
 }
+
+// Recoveries take precedence over a firing position. Portal approaches are
+// part of the floor graph. Receivers use local steering on their own deck.
+static ESpire SpireOrder(FMember& Bot,AArenaRunner& P,const AArenaState& State,int32 Side,
+                        bool Carrying,bool Recover,uint8 Slot,FVector& Goal)
+{
+    const FVector At=P.GetActorLocation();
+    const bool Grounded=P.GetCharacterMovement()->IsMovingOnGround();
+    const bool Upstairs=FMath::Abs(At.X)>3300 && At.Z>1180;
+    if(Bot.Spire==ESpire::Descend && (!Grounded || Upstairs)) return ESpire::Descend;
+    const double Home=Side?1.:-1.;
+    const auto& Away=State.Flags[1-Side];
+    const bool Pickup=!Carrying && !Recover && !Bot.Guard && Away.ReturnAt>0;
+    if(!Carrying && (Recover || Pickup)){
+        Goal=Recover?State.Flags[Side].Position:Away.Position;
+        if(Recover && State.Flags[Side].Carrier>=0) Goal.Z-=88;
+        if(FMath::Abs(Goal.X)>3300 && Goal.Z>=FacingWorlds::Mid-90){
+            const bool Upper=Goal.Z>=FacingWorlds::Roof-90;
+            if(!Upstairs){
+                Goal=FacingWorlds::Portal(FMath::Sign(Goal.X),Upper);
+                return ESpire::Portal;
+            }
+            if(At.X*Goal.X>0 && Upper==(At.Z>=FacingWorlds::Roof))
+                return ESpire::Recover;
+        }
+    }else if(Bot.Guard && !Carrying && State.Elapsed>=Bot.NextGuard && State.bFromLobby){
+        const auto* Gear=P.FindComponentByClass<UArenaGear>();
+        if(Gear && Gear->Charges(Slot)!=0){
+            if(!Upstairs){
+                Goal=FacingWorlds::Portal(Home,true);
+                return ESpire::Portal;
+            }
+            if(At.X*Home>0 && At.Z>=FacingWorlds::Roof &&
+               (Bot.Spire!=ESpire::Hold || State.Elapsed<Bot.GuardUntil)){
+                Goal=FacingWorlds::Overwatch(Home);
+                return ESpire::Hold;
+            }
+        }else if(!Upstairs){
+            const auto* Pool=State.FindComponentByClass<UArenaGearPool>();
+            if(Pool && Pool->FacingSniperReady(Home)){
+                Goal=ArenaGear::FacingSniperPoint(Home)-FVector(0,0,76);
+                return ESpire::Seek;
+            }
+        }
+    }
+    return Upstairs && Grounded?ESpire::Descend:ESpire::Ground;
+}
+
+static void ChangeSpireOrder(FMember& Bot,AArenaRunner& P,ESpire Order,float Now)
+{
+    if(Order==Bot.Spire) return;
+    if(Order==ESpire::Hold) Bot.GuardUntil=Now+22.f;
+    if(Bot.Spire==ESpire::Hold && Order==ESpire::Descend) Bot.NextGuard=Now+8.f;
+    Bot.Spire=Order;
+    Bot.Planned=false;
+    Bot.Path.Reset();
+    Bot.Watch=Bot.Escape=Bot.Scan=0;
+    Bot.Focus.Reset();
+    Bot.Aim.Lose();
+    Bot.Supply.Stop();
+    P.StopJumping();
+    const TCHAR* Event=Order==ESpire::Seek?TEXT("seek"):Order==ESpire::Portal?TEXT("portal"):
+        Order==ESpire::Hold?TEXT("hold"):Order==ESpire::Recover?TEXT("recover"):
+        Order==ESpire::Descend?TEXT("descend"):TEXT("ground");
+    UE_LOG(LogTemp,Display,TEXT("FACEBOT id=%d event=%s at=%s"),P.Scorecard()->GetPlayerId(),
+        Event,*P.GetActorLocation().ToCompactString());
+}
 }
 
 struct FArenaTeamBotSession
@@ -467,6 +735,10 @@ struct FArenaTeamBotSession
     bool Routes=false, Relay=false;
     bool Test=false, Defense=false, Took=false, Dropped=false, Returned=false;
 #if WITH_EDITOR
+    bool FaceMatch=false, FaceRecovery=false, CanalMatch=false;
+    bool Knockoff=false, Launched=false, Dived=false, Surfaced=false, Exited=false;
+    float WetTime=0;
+    int32 LaneMask=0;
     bool ObserveRoutes=false;
     bool ObserveOpening=false;
 #endif
@@ -474,6 +746,22 @@ struct FArenaTeamBotSession
     bool ReachedSite=false;
     FTimerHandle Proof;
 };
+
+void AArenaMode::ObserveBotObjective(const TCHAR* Event,int32 ActorId,int32 Value)
+{
+    // Death and the defender touching the dropped flag can resolve before
+    // the next AI tick. Count the actual events, including their actors.
+    if(!TeamBots || !TeamBots->Test || Value!=0) return;
+    auto& S=*TeamBots;
+    if(ActorId==10001 && FCString::Strcmp(Event,TEXT("objective.take"))==0) S.Took=true;
+    if(!S.Defense || !S.Took) return;
+    if(ActorId==10001 && FCString::Strcmp(Event,TEXT("objective.drop"))==0){
+        S.Dropped=true;
+        S.DropTime=S.Time;
+    }
+    if(S.Dropped && ActorId==10002 && FCString::Strcmp(Event,TEXT("objective.return"))==0 &&
+       S.Time-S.DropTime<12.f) S.Returned=true;
+}
 
 // A new connection already joins the smaller side. If departures unbalance
 // a live match, move a bot first and leave human teams and scores intact.
@@ -628,20 +916,21 @@ void AArenaMode::UpdateTeamBots(float Dt)
     if(GetNetMode()!=NM_Standalone && (!Listen || Match->BotSlots<=0)) return;
     if(!HasAuthority() || Match->FreeRun || Match->Winner>=0 || Match->Warmup>0) return;
     const bool Capture=Match->CaptureGame();
+    const bool Siege=Match->AttackDefendGame() && Fortress && IsA<ARelayMode>() && !Match->ControlPoints.IsEmpty();
     const bool SoloDM=SoloDeathmatch(*this);
     const bool FreeForAll=SoloDM || ListenDM;
     if(FreeForAll && Match->BotSlots<=0) return;
     const bool Deathmatch=FreeForAll || Match->Playlist=="TDM";
     const bool Ice=Match->FreezeGame();
     auto* Salt=Cast<ASaltRunState>(Match.Get());
-    if(Match->bLobbyOpen || (!Ice && !Salt && !Capture && !Deathmatch) ||
+    if(Match->bLobbyOpen || (!Ice && !Salt && !Capture && !Deathmatch && !Siege) ||
         (Capture && Match->Flags.Num()!=2)) return;
     if(!TeamBots){
         TeamBots=MakeShared<FArenaTeamBotSession>();
         auto& S=*TeamBots;
         S.Defense=!Listen && Capture && FParse::Param(FCommandLine::Get(),TEXT("TeamBotDefense"));
         S.Test=S.Defense || (!Listen && FParse::Param(FCommandLine::Get(),TEXT("TeamBotTest")));
-        S.Relay=!S.Test && Capture && Fortress && IsA<ARelayMode>();
+        S.Relay=!S.Test && (Capture || Siege) && Fortress && IsA<ARelayMode>();
 #if WITH_EDITOR
         S.ObserveRoutes=Capture && !Listen && !S.Test && (FParse::Param(FCommandLine::Get(),TEXT("PlaylistProof")) ||
             (S.Relay && FParse::Param(FCommandLine::Get(),TEXT("RelayObserve"))));
@@ -687,8 +976,36 @@ void AArenaMode::UpdateTeamBots(float Dt)
         bool Benchmark=false;
 #if WITH_EDITOR
         Benchmark=ActiveBenchmark(*this);
+        S.FaceMatch=!Listen && !S.Test && Capture && Match->Layout=="FacingWorlds" &&
+            FParse::Param(FCommandLine::Get(),TEXT("FaceMatch"));
+        S.CanalMatch=!Listen && Crew && Match->Layout=="2Fort" &&
+            FParse::Param(FCommandLine::Get(),TEXT("CanalMatch"));
+        S.Knockoff=S.Test && Capture && Match->Layout=="2Fort" &&
+            FParse::Param(FCommandLine::Get(),TEXT("FortKnockoff"));
+        if(S.FaceMatch || S.CanalMatch){
+            // Remove the passive local viewer from the roster and all target lists.
+            for(AArenaRunner* Viewer:Players){
+                Viewer->GetCharacterMovement()->DisableMovement();
+                Viewer->SetActorEnableCollision(false);
+                Viewer->SetActorLocation(FVector(0,0,5200));
+            }
+            Players.Reset();
+            // Keep the round active for the entire measurement window.
+            Match->Rules.Goal=30;
+            S.FaceRecovery=S.FaceMatch && FParse::Param(FCommandLine::Get(),TEXT("FaceRecovery"));
+            if(S.FaceRecovery){
+                for(int32 T=0;T<2;++T){
+                    Match->Flags[T].Position=FVector(T?3880:-3880,0,T?FacingWorlds::Roof:FacingWorlds::Mid);
+                    Match->Flags[T].ReturnAt=Match->Elapsed+15.f;
+                }
+            }
+        }
 #endif
-        const int32 Count=Listen?FMath::Clamp(Match->BotSlots,0,FMath::Clamp(MaxRoster-Players.Num(),0,MaxBots)):
+        const int32 Count=
+#if WITH_EDITOR
+            S.CanalMatch?12:S.FaceMatch?8:
+#endif
+            Listen?FMath::Clamp(Match->BotSlots,0,FMath::Clamp(MaxRoster-Players.Num(),0,MaxBots)):
             SoloDM?Match->BotSlots:Benchmark?MaxBots:
             S.Test && Capture?(S.Defense?2:1):Crew?11:3;
         const auto* Instance=SoloDM?GetGameInstance<UArenaInstance>():nullptr;
@@ -700,7 +1017,7 @@ void AArenaMode::UpdateTeamBots(float Dt)
         const bool SplitOpening=SoloDM && Count>1 && Match->Layout=="Foundry";
         const int32 Offset=SplitOpening?FRandomStream(Seed^0x416e676c).RandHelper(4):0;
         static const TCHAR* const Names[]={TEXT("Kite"),TEXT("Rook"),TEXT("Flint"),TEXT("Vale"),TEXT("Wren"),TEXT("Cove"),
-            TEXT("Flake"),TEXT("Junco"),TEXT("Crest"),TEXT("Otter"),TEXT("Mint")};
+            TEXT("Flake"),TEXT("Junco"),TEXT("Crest"),TEXT("Otter"),TEXT("Mint"),TEXT("Finch")};
         static_assert(UE_ARRAY_COUNT(Names)>=MaxBots);
         int32 HostSide=0;
         for(const AArenaRunner* P:Players){
@@ -712,10 +1029,15 @@ void AArenaMode::UpdateTeamBots(float Dt)
         for(int32 Index=1;Index<=Count;++Index){
             // The low slots stay available to humans, including replacements.
             int32 Slot=ListenDM?HumanSlots(Count)+Index-1:ListenTeam?0:Benchmark?Index-1:Index;
+#if WITH_EDITOR
+            if(S.FaceMatch || S.CanalMatch) Slot=Index-1;
+#endif
             while(ListenTeam && Players.ContainsByPredicate([Slot](const auto& Other){return Other->Slot==Slot;})) ++Slot;
             const int Side=FreeForAll?-1:ListenTeam?NextSide(CountSides(*this),HostSide):(Slot+HostSide)%2;
-            const uint8 Duty=Crew?uint8(Slot/2):uint8(Slot==3 || (S.Defense && Slot==2));
-            const bool Guard=Capture && Duty==Relay::Warden;
+            const bool CanalCrew=Crew && Match->Layout==TEXT("2Fort");
+            const uint8 Duty=Siege && Slot/2==1?uint8(Relay::Engineer):(CanalCrew || (Siege && Crew))?CanalRole(Slot/2,0,Side):
+                Crew?uint8(Slot/2):uint8(Slot==3 || (S.Defense && Slot==2));
+            const bool Guard=Capture && (CanalCrew?Duty==Relay::Engineer:Duty==Relay::Warden);
             auto* Bot=GetWorld()->SpawnActor<AArenaTeamController>();
             FString Name=Names[Index-1];
             if(Listen) Name+=TEXT(" [AI]");
@@ -862,17 +1184,62 @@ void AArenaMode::UpdateTeamBots(float Dt)
             S.Depart=S.Time;
         }
     }
-    if(S.Test && Capture){
-        const auto& Flag=Match->Flags[0];
-        if(Flag.Carrier==10001) S.Took=true;
-        if(S.Took && !S.Dropped && Flag.ReturnAt>0){S.Dropped=true; S.DropTime=S.Time;}
-        if(S.Dropped && Flag.Home() && S.Time-S.DropTime<12.f) S.Returned=true;
+#if WITH_EDITOR
+    if(S.FaceMatch){
+        for(AArenaRunner* Bot:Players){
+            const FVector Loc=Bot->GetActorLocation();
+            if(Bot->Health>0 && FMath::Abs(Loc.X)<260 && FMath::Abs(Loc.Y)>350){
+                const int32 Key=2*Bot->Scorecard()->Team+(Loc.Y>0);
+                if(!(S.LaneMask & (1<<Key))){
+                    UE_LOG(LogTemp,Display,TEXT("FACE crossing side=%d lane=%d seconds=%.2f"),Key/2,Key%2,S.Time);
+                    S.LaneMask|=1<<Key;
+                }
+            }
+        }
+        if((S.FaceRecovery && ((Match->Flags[0].Home() && Match->Flags[1].Home()) || S.Time>=14.f)) ||
+           (!S.FaceRecovery && S.Time>=90.f)){
+            UE_LOG(LogTemp,Display,TEXT("FACE finished seconds=%.2f lanes=%d score=%d-%d home=%d,%d"),
+                S.Time,S.LaneMask,Match->TeamScores.X,Match->TeamScores.Y,Match->Flags[0].Home(),Match->Flags[1].Home());
+            FPlatformMisc::RequestExit(false);
+            return;
+        }
     }
+#endif
+    const bool FacingMap=Match->Layout==TEXT("FacingWorlds");
+    bool KegClaimed[2]={};
+    const bool SpireCTF=FacingMap && Capture && !S.Test && !Ice;
+    const bool CanalCrew=S.Relay && Match->Layout==TEXT("2Fort") && CastChecked<ARelayMode>(this)->bFullCrew;
+    // Keep a flag theft from pulling the entire attacking team off the
+    // bridge. The nearest available runner helps the guard intercept.
+    AArenaRunner* Interceptor[2]={};
+    if(SpireCTF || CanalCrew){
+        FIntPoint Assigned(0,0);
+        for(auto& Bot:S.Members){
+            auto* Candidate=Bot.Pawn.Get();
+            if(!Candidate || !Candidate->Scorecard() || !Candidate->GetController()) continue;
+            const int32 T=Candidate->Scorecard()->Team;
+            if(!Match->Flags.IsValidIndex(T)) continue;
+            // Count fallen teammates so a respawn cannot change the defender.
+            // Set the role before picking an interceptor, even on a rejoin.
+            if(SpireCTF) Bot.Guard=Assigned[T]++==1;
+            if(CanalCrew && (Bot.Duty==Relay::Kite || Bot.Duty==Relay::Spy)) continue;
+            if(Candidate->Health<=0 || Bot.Guard || Match->Flags[T].Home() ||
+               Match->Flags[1-T].Carrier==Candidate->Scorecard()->GetPlayerId()) continue;
+            const FVector Where=Match->Flags[T].Position;
+            if(!Interceptor[T] || FVector::DistSquared(Candidate->GetActorLocation(),Where)<
+                                  FVector::DistSquared(Interceptor[T]->GetActorLocation(),Where))
+                Interceptor[T]=Candidate;
+        }
+    }
+    const uint8 Precision=SpireCTF && ArenaCatalog::IsCircuit(Match)?uint8(CircuitPlay::Needle):uint8(7);
     for(auto& Member:S.Members){
         auto* P=Member.Pawn.Get();
         if(!P || !P->Scorecard() || !P->GetController()) continue;
         if(P->Health<=0){
             Member.Down=true;
+            Member.Spire=ESpire::Ground;
+            Member.Scoped=false;
+            Member.NextGuard=0;
             Member.OpeningLane=INDEX_NONE;
             Member.Supply.Stop();
             Member.Focus.Reset();
@@ -885,6 +1252,10 @@ void AArenaMode::UpdateTeamBots(float Dt)
         if(Member.Down){
             ++S.Revivals;
             ++Member.Sortie;
+            if(CanalCrew || (Full && Siege)){
+                Member.Duty=CanalRole(P->Slot/2,Member.Sortie,P->Scorecard()->Team);
+                Member.CanalOrder=NAME_None;
+            }
             Member.Down=false;
             Member.NextShot=.8f;
             Member.Watch=Member.Escape=0;
@@ -897,11 +1268,60 @@ void AArenaMode::UpdateTeamBots(float Dt)
         const FVector At=P->GetActorLocation();
         const int32 Thief=Capture?Match->Flags[Side].Carrier:-1;
         const bool Carrying=Capture && Match->Flags[Enemy].Carrier==P->Scorecard()->GetPlayerId();
-        const bool Recover=Capture && !Match->Flags[Side].Home() && (Member.Guard || !Carrying);
+#if WITH_EDITOR
+        if(S.Knockoff && Carrying){
+            if(!S.Launched && FMath::Abs(At.X)<110 && At.Z>380 && P->GetCharacterMovement()->IsMovingOnGround()){
+                S.Launched=true;
+                P->LaunchCharacter(FVector(0,1090,685),true,true);
+                UE_LOG(LogTemp,Display,TEXT("CANALBOT knockoff launch at=%s"),*At.ToCompactString());
+            }
+            if(S.Launched && P->GetCharacterMovement()->IsSwimming()){
+                S.WetTime+=Dt;
+                if(S.WetTime<=Dt) UE_LOG(LogTemp,Display,TEXT("CANALBOT splash at=%s"),*At.ToCompactString());
+                if(S.WetTime<.45f) P->AddMovementInput(-FVector::UpVector,1,true);
+                if(At.Z+66<214 && S.WetTime>.2f) S.Dived=true;
+                if(S.Dived && S.WetTime>.7f && At.Z+66>214) S.Surfaced=true;
+            }
+            if(S.Surfaced && !S.Exited && FMath::Abs(At.X)>2400 && P->GetCharacterMovement()->IsMovingOnGround()){
+                S.Exited=true;
+                UE_LOG(LogTemp,Display,TEXT("CANALBOT knockoff recovered at=%s wet=%.2fs"),*At.ToCompactString(),S.WetTime);
+            }
+        }
+#endif
+        const bool Recover=Capture && !Match->Flags[Side].Home() &&
+            (Member.Guard || (!Carrying && ((!SpireCTF && !CanalCrew) || Interceptor[Side]==P)));
+        const double Sign=Side?1.:-1.;
+        const FVector Perch(Sign*2260.,Sign*270.,850.);
+        const bool Kite=CanalCrew && Member.Duty==Relay::Kite && !Carrying;
+        const bool OnPerch=Kite && FVector::Dist2D(At,Perch)<105 && FMath::Abs(At.Z-938.)<85;
+        if(RelayPawn && Member.Duty==Relay::Spy && !Carrying && RelayPawn->DisguiseTeam<0 &&
+           Match->Elapsed>=Member.NextDisguise && !Member.Focus.IsValid()){
+            constexpr uint8 Guises[]={Relay::Anchor,Relay::Mender,Relay::Engineer,Relay::Courier};
+            RelayPawn->ServerSelectDisguise(Guises[(Member.Sortie+Side)%4]);
+            Member.NextDisguise=Match->Elapsed+6.f;
+            if(RelayPawn->DisguiseTeam==Enemy) CanalEvent(*RelayPawn,TEXT("disguise"));
+        }
+        FVector SpireGoal=FVector::ZeroVector;
+        if(FacingMap){
+            const auto Order=SpireCTF?SpireOrder(Member,*P,*Match,Side,Carrying,Recover,Precision,SpireGoal):
+                (Member.Spire==ESpire::Descend || (FMath::Abs(At.X)>3300 && At.Z>1180)) &&
+                (At.Z>=1170 || !P->GetCharacterMovement()->IsMovingOnGround())?ESpire::Descend:ESpire::Ground;
+            ChangeSpireOrder(Member,*P,Order,Match->Elapsed);
+        }
+        auto* Rifle=Member.Spire==ESpire::Hold?P->FindComponentByClass<UArenaGear>():nullptr;
+        const bool Scoped=OnPerch || (Rifle && FVector::Dist2D(SpireGoal,At)<105 &&
+            P->GetCharacterMovement()->IsMovingOnGround() && Rifle->SelectBotSlot(Precision));
+        if(Member.Scoped!=Scoped){
+            Member.Scoped=Scoped;
+            if(OnPerch) CanalEvent(*RelayPawn,TEXT("perch"));
+            Member.Scan=0;
+            Member.Focus.Reset();
+            Member.Aim.Lose();
+        }
         const bool Engage=!S.Test || !Capture || (S.Defense && Member.Guard && Thief>=0);
         if((Member.Scan-=Dt)<=0){
             Member.Scan=Deathmatch?Member.Timing.Scan(bHard):Full?.16f:.095f;
-            auto* Target=Engage?VisibleEnemy(*this,P,Thief):nullptr;
+            auto* Target=Engage?VisibleEnemy(*this,P,Thief,Scoped):nullptr;
 #if WITH_EDITOR
             if(S.ObserveOpening && Target && !Member.FirstSight){
                 Member.FirstSight=true;
@@ -910,11 +1330,19 @@ void AArenaMode::UpdateTeamBots(float Dt)
                     At.X,At.Y,FVector::Dist2D(At,Target->GetActorLocation()));
             }
 #endif
-            if(RelayPawn) RelaySupport(*this,Member,*RelayPawn,Target!=nullptr,Recover);
-            if(Target) Member.Aim.Observe(Target->GetUniqueID(),Target->GetActorLocation(),P->GetControlRotation(),bHard,Match->BeamGame());
+            if(RelayPawn){
+                RelaySupport(*this,Member,*RelayPawn,Target!=nullptr,Recover);
+                if(RelayPawn->RelayRole==Relay::Warden) CheckTraps(*this,*RelayPawn);
+                if(RelayPawn->RelayRole==Relay::Kite){
+                    const bool Zoom=Target && !Carrying && !RelayPawn->ReloadEnd &&
+                        FVector::DistSquared(At,Target->GetActorLocation())>850.*850.;
+                    if(Zoom!=(RelayPawn->ScopeStart>=0)) RelayPawn->ServerHandling(false,Zoom);
+                }
+            }
+            if(Target) Member.Aim.Observe(Target->GetUniqueID(),SightPoint(*Target,Scoped),P->GetControlRotation(),bHard,Match->BeamGame());
             if(Target!=Member.Focus.Get()){
                 Member.Focus=Target;
-                const float Reaction=Deathmatch?Member.Timing.React(bHard):
+                const float Reaction=Scoped?(bHard?.48f:.65f):Deathmatch?Member.Timing.React(bHard):
                     Full?.42f+.035f*Member.Duty:((Salt || Ice)?.52f:.22f)+P->Slot*.038f;
                 Member.NextShot=FMath::Max(Member.NextShot,Reaction);
             }
@@ -922,7 +1350,7 @@ void AArenaMode::UpdateTeamBots(float Dt)
         auto* Target=Member.Focus.Get();
         if(!Engage || !Rival(*this,P,Target)){
             Member.Aim.Lose();
-            if(ListenDM && (Target || Member.Focus.IsStale())){
+            if((ListenDM || FacingMap) && (Target || Member.Focus.IsStale())){
                 Member.Focus.Reset();
                 Member.Scan=0;
                 Member.Planned=false;
@@ -952,7 +1380,12 @@ void AArenaMode::UpdateTeamBots(float Dt)
             }
         }else if(Ice){
             Goal=IceGoal(*this,P,Target,Hold);
-        }else if((Match->DominationGame() || Match->AttackDefendGame()) && !Match->ControlPoints.IsEmpty()){
+        }else if(Siege && RelayPawn && Member.Duty==Relay::Engineer){
+            Hold=Workshop(Member,*RelayPawn,*Match,Sign,Goal);
+        }else if(Siege){
+            const auto* ActiveStage=Match->ControlPoints.FindByPredicate([](const auto& CP){return CP.OwnerTeam!=0;});
+            Goal=ActiveStage?FVector(ActiveStage->Position):At;
+        }else if(Match->DominationGame() && !Match->ControlPoints.IsEmpty()){
             // Seek the nearest unowned/enemy control point (or hold an owned point if all are controlled).
             double BestDist=DBL_MAX;
             int32 PickIdx=P->Slot%Match->ControlPoints.Num();
@@ -963,6 +1396,50 @@ void AArenaMode::UpdateTeamBots(float Dt)
                 if(D<BestDist){ BestDist=D; PickIdx=CPIdx; }
             }
             Goal=Match->ControlPoints[PickIdx].Position;
+        }else if(CanalCrew){
+            const auto& Away=Match->Flags[Enemy];
+            if(Carrying){
+                Goal=CaptureZones[Side];
+                CanalOrder(Member,*RelayPawn,TEXT("carry"));
+            }else if(Recover){
+                // The flag supplies the live interception point. The lookout
+                // remains at the slit and the infiltrator continues attacking.
+                Goal=Match->Flags[Side].Position;
+                if(Thief>=0) Goal.Z-=88;
+                CanalOrder(Member,*RelayPawn,TEXT("intercept"));
+            }else if(Kite){
+                Goal=Perch;
+                CanalOrder(Member,*RelayPawn,TEXT("battlement"));
+                if(OnPerch){
+                    Goal=FVector(0,0,500);
+                    Hold=true;
+                }
+            }else if(Member.Guard){
+                Hold=Workshop(Member,*RelayPawn,*Match,Sign,Goal);
+            }else if(Away.ReturnAt>0){
+                Goal=Away.Position;
+                CanalOrder(Member,*RelayPawn,TEXT("retrieve"));
+            }else if(Away.Carrier>=0){
+                // Stage ahead of the carrier on a connected waypoint, leaving
+                // the capture disc and narrow ramp turns free for their run.
+                const FVector Carrier=Away.Position;
+                const double K=Carrier.Y<0?-1.:1.;
+                if(Carrier.Z>800 && Carrier.X*Sign>2000)
+                    Goal=FVector(Sign*2520,K*440,850);
+                else if(Carrier.X*Sign>1450)
+                    Goal=FVector(Sign*3140,K*870,850);
+                else if(Carrier.Z<300)
+                    Goal=FVector(Sign*2200,K*880,0);
+                else Goal=FVector(Sign*1690,K*880,360);
+                CanalOrder(Member,*RelayPawn,TEXT("escort"));
+            }else{
+                // Disguised infiltrators take the lower approach. The assault
+                // and support pair use the bridge, swapping lanes on respawn.
+                const bool Drain=Member.Duty==Relay::Spy || (Member.Duty==Relay::Courier && Member.Sortie%2);
+                const double K=(Member.Sortie+Side+P->Slot/2)%2?1.:-1.;
+                Goal=At.X*Sign>0?(Drain?FVector(-Sign*1290,K*880,0):FVector(-Sign*1290,0,360)):HomeFlags[Enemy];
+                CanalOrder(Member,*RelayPawn,TEXT("raid"));
+            }
         }else if(Capture){
             if(Carrying) Goal=CaptureZones[Side];
             else if(Recover){
@@ -973,6 +1450,16 @@ void AArenaMode::UpdateTeamBots(float Dt)
             // an empty enemy stand. Leave the flag itself clear for scoring.
             else if(Member.Guard || (RelayPawn && Match->Flags[Enemy].Carrier>=0))
                 Goal=HomeFlags[Side]+FVector(0,-220,0);
+            else if(SpireCTF && Match->Flags[Enemy].Carrier>=0){
+                // Cover the return lane ahead of the carrier. Keep off their
+                // exact waypoint so a teammate never body-blocks the run home.
+                const FVector Carrier=Match->Flags[Enemy].Position;
+                const double K=Carrier.Y<0?-1.:1.;
+                if(Carrier.X*HomeFlags[Side].X<0)
+                    Goal=FVector(0,K*(FacingWorlds::Lane+205),FacingWorlds::Crest);
+                else
+                    Goal=FVector(Side?3070.:-3070.,K*(FacingWorlds::Lane+205),0);
+            }
             else if(Full && (At.X-HomeFlags[Side].X)*FMath::Sign(HomeFlags[Enemy].X)<FMath::Abs(HomeFlags[Side].X)){
                 // Send the scout, keeper and two support roles along different
                 // authored routes. A failed push tries another lane next life.
@@ -1005,27 +1492,42 @@ void AArenaMode::UpdateTeamBots(float Dt)
                 }else if(FreeForAll) Goal=Target->GetActorLocation()-FVector(0,0,88);
             }
         }
-        if(Match->Layout=="FacingWorlds" && !Hold && (Member.LeavingSpire ||
-            (FMath::Abs(At.X)>3300 && At.Z>1180 && P->GetCharacterMovement()->IsMovingOnGround()))){
+        // The lateral crest link is optional. Send at most one outbound
+        // runner per team across it while the Keg is available.
+        const bool SeekKeg=SpireCTF && Match->bFromLobby && !Member.Guard && !Recover && !Carrying &&
+            Match->Flags[Enemy].Home() && Member.Spire==ESpire::Ground && !KegClaimed[Side] &&
+            Match->PickupAvailable && ArenaGear::SupplyGain(Match->Layout,P->Health)>0 &&
+            FMath::Abs(At.X)<=FacingWorlds::Foot && At.X*(Side?1.:-1.)>=-100.;
+        if(SeekKeg){
+            Goal=Match->HealthItemPos;
+            KegClaimed[Side]=true;
+        }
+        if(Member.Spire==ESpire::Portal || Member.Spire==ESpire::Seek){
+            Goal=SpireGoal;
+        }else if(Member.Spire==ESpire::Hold || Member.Spire==ESpire::Recover){
+            // Steer on the deck without pulling the goal back onto the graph
+            // below. Brake early at the firing line to keep clear of the rail.
+            const FVector To=SpireGoal-At;
+            if(To.Size2D()>30) P->AddMovementInput((To-P->GetVelocity()*.085).GetSafeNormal2D(),1,true);
+            Goal=Member.Spire==ESpire::Hold?FacingWorlds::Overwatch(Side?-1.:1.)+FVector(0,0,88):SpireGoal;
+            Hold=true;
+        }else if(Member.Spire==ESpire::Descend && !Hold){
             // A portal can interrupt any plan. Clear the parapet near the
             // middle, then steer diagonally so the landing misses the fissure.
-            if(At.Z<1170 && P->GetCharacterMovement()->IsMovingOnGround()){
-                Member.LeavingSpire=false;
-                Member.Planned=false;
-                P->StopJumping();
-            }else{
-                Member.LeavingSpire=true;
-                const double X=FMath::Abs(At.X);
-                const double K=(P->Slot%2)?1.:-1.;
-                const bool OnLedge=X>3420 && At.Z>1180;
-                const FVector Landing(FMath::Sign(At.X)*(OnLedge?3060.:2490.),K*(OnLedge?215.:850.),0);
-                P->AddMovementInput((Landing-At).GetSafeNormal2D(),1,true);
-                if(OnLedge && X<3810 && P->GetCharacterMovement()->IsMovingOnGround()) P->Jump();
-                Hold=true;
-            }
+            const double X=FMath::Abs(At.X);
+            const double K=(P->Slot%2)?1.:-1.;
+            const bool OnLedge=X>3420 && At.Z>1180;
+            Goal=FVector(FMath::Sign(At.X)*(OnLedge?3060.:2490.),K*(OnLedge?215.:850.),0);
+            P->AddMovementInput((Goal-At).GetSafeNormal2D(),1,true);
+            if(OnLedge && X<3810 && P->GetCharacterMovement()->IsMovingOnGround()) P->Jump();
+            Hold=true;
         }
+#if WITH_EDITOR
+        // Simulate late air control. Resume steering at first water contact.
+        if(S.Knockoff && S.Launched && S.WetTime==0 && Carrying && At.Z>200) Hold=true;
+#endif
         if(!Hold){
-            const bool Seek=!Ice && !Salt && Match->bFromLobby && FArenaBotSupply::MayLeaveRoute(
+            const bool Seek=!CanalCrew && !SeekKeg && Member.Spire==ESpire::Ground && !Ice && !Salt && Match->bFromLobby && FArenaBotSupply::MayLeaveRoute(
                 Carrying,Recover,Member.Guard,Capture && Match->Flags[Enemy].ReturnAt>0);
             Move(Member,P,S.Graph,Goal,Dt,Seek?Match->FindComponentByClass<UArenaGearPool>():nullptr);
         }
@@ -1053,16 +1555,25 @@ void AArenaMode::UpdateTeamBots(float Dt)
 #endif
         if(P->Slot==1) S.Distance+=float(P->GetVelocity().Size2D())*Dt;
         Member.NextShot-=Dt;
-        const FRotator Look=Target?Member.Aim.Track(Dt,P->Eyes->GetComponentLocation(),bHard,Match->BeamGame()):(Goal-At).Rotation();
+        const FRotator Look=Target?Member.Aim.Track(Dt,P->Eyes->GetComponentLocation(),bHard,Match->BeamGame(),0.,Scoped):(Goal-At).Rotation();
         P->GetController()->SetControlRotation(Look);
         P->FaceRotation(Look,Dt);
-        if(Target && Member.NextShot<=0 && P->Grace<=0 && Member.Aim.Ready()){
+        const double ShotRange=Target?FVector::Distance(At,Target->GetActorLocation()):0.;
+        const bool Sneaking=RelayPawn && Member.Duty==Relay::Spy && RelayPawn->DisguiseTeam==Enemy &&
+            !Carrying && !Recover && ShotRange>570;
+        if((CanalCrew || Siege) && RelayPawn && Member.Duty==Relay::Engineer && RelayPawn->RelayWeaponSlot==1 &&
+           (!Hold || Member.CanalOrder!=TEXT("service") || Target))
+            RelayPawn->ServerSelectWeaponSlot(0);
+        if(RelayPawn && !Carrying && !Target && GiveAid(*this,Member,*RelayPawn)) continue;
+        if(RelayPawn && Toss(Member,*RelayPawn,*Match,Target,
+            !Sneaking && !Carrying && !Scoped && Member.Aim.Ready() && Member.NextShot<=0)) continue;
+        if(Target && !Sneaking && Member.NextShot<=0 && P->Grace<=0 && Member.Aim.Ready()){
             // Only the standard player action resolves the trace, obstruction,
             // cooldown, team checks, damage and score.
             auto* Trader=Salt?CastChecked<ASaltRunner>(P):nullptr;
             const bool Prism=Trader && Trader->Kit==2;
             const int32 Before=Target->Health;
-            if(auto* Gear=P->FindComponentByClass<UArenaGear>())
+            if(auto* Gear=P->FindComponentByClass<UArenaGear>(); Gear && !Scoped)
                 Gear->SelectForBot(FVector::Distance(At,Target->GetActorLocation()));
             // A Warden can stop a sprint. A Courier can earn back time
             // toward the next team haste while support is cooling down.
@@ -1071,10 +1582,30 @@ void AArenaMode::UpdateTeamBots(float Dt)
                 RelayPawn->RelayRole==Relay::Mender?RelayPawn->Health<=92:
                 RelayPawn->RelayRole==Relay::Weaver?Rival->SupportReady():
                 RelayPawn->RelayRole==Relay::Courier?RelayPawn->ReadyAt>Match->Elapsed+2.f:Rival->Barrier>0);
-            // A flag carrier or a purchased rifle never grants a stronger
-            // attack. Only a class ability can request alternate fire here.
-            // ServerPulse itself enforces the rules of the two beam playlists.
-            bool Alternate=Counter;
+            // The Circuit scope uses the same heavy command as a human's
+            // zoomed shot. The base Prism keeps its usual primary trigger.
+            bool Alternate=Counter || (Scoped && Precision==CircuitPlay::Needle);
+            if(RelayPawn){
+                if(Member.Duty==Relay::Pyro || Member.Duty==Relay::Spy || Member.Duty==Relay::Mender){
+                    const uint8 Weapon=Member.Duty==Relay::Pyro?uint8(ShotRange>1090):uint8(ShotRange<145);
+                    if(RelayPawn->RelayWeaponSlot!=Weapon &&
+                       (!Weapon || Member.Duty!=Relay::Pyro || RelayPawn->Backup || RelayPawn->BackupReserve) &&
+                       (Weapon || RelayPawn->Magazine || RelayPawn->Reserve)) RelayPawn->ServerSelectWeaponSlot(Weapon);
+                    Alternate=Member.Duty==Relay::Pyro && ShotRange<315 && (Recover || Carrying);
+                }
+                if(Member.Duty==Relay::Kite || Member.Duty==Relay::Weaver) Alternate=false;
+                if(Member.Duty==Relay::Warden){
+                    Alternate=!RelayPawn->RelayWeaponSlot && !Carrying && ShotRange>420 && ShotRange<1120 &&
+                        Match->Elapsed>=Member.NextTrap && ARelayDetpipe::CountFor(RelayPawn)<3;
+                    if(Alternate){
+                        const double Flight=ShotRange/1120.;
+                        FVector TrapAim=Target->GetActorLocation()-P->Eyes->GetComponentLocation();
+                        TrapAim.Z+=460.*Flight*Flight-220.*Flight-72.;
+                        P->GetController()->SetControlRotation(TrapAim.Rotation());
+                        Member.NextTrap=Match->Elapsed+3.5f;
+                    }
+                }
+            }
             if(Trader && Trader->Kit==SaltShop::Chime){
                 Alternate=!Trader->bUtilitySpent && Players.ContainsByPredicate([&](const auto& Other){
                     return Other && Other->Scorecard() && Other->Scorecard()->Team==Side &&
@@ -1085,10 +1616,24 @@ void AArenaMode::UpdateTeamBots(float Dt)
             const float Previous=P->LastAccepted;
             P->ServerPulse(Alternate);
             if(Target->Health<Before) ++S.Contacts;
+            if(CanalCrew && P->LastAccepted!=Previous &&
+               (Scoped || Member.Duty==Relay::Pyro || Member.Duty==Relay::Spy)){
+                UE_LOG(LogTemp,Display,TEXT("CANALBOT id=%d team=%d role=%d event=%s range=%.0f hit=%d slot=%d"),
+                    P->Scorecard()->GetPlayerId(),Side,int32(Member.Duty),Scoped?TEXT("scope"):
+                    Member.Duty==Relay::Pyro?TEXT("pyro"):TEXT("spy"),ShotRange,
+                    int32(Target->Health<Before),int32(RelayPawn->RelayWeaponSlot));
+            }
+            if(FacingMap && Scoped && P->LastAccepted!=Previous)
+                UE_LOG(LogTemp,Display,TEXT("FACEBOT id=%d event=shot range=%.0f hit=%d slot=%d"),
+                    P->Scorecard()->GetPlayerId(),FVector::Distance(At,Target->GetActorLocation()),int32(Target->Health<Before),int32(Precision));
             // This schedules the bot's next attempt. ServerPulse still owns
             // the equipment cooldown, inventory validation and charge spend.
             Member.NextShot=Deathmatch?Member.Timing.Followup(bHard):Full?(Counter?.88f:.64f+.025f*Member.Duty):
                 (Prism || Counter || Match->BeamGame())?.68f:.38f+P->Slot*.032f;
+            // Leave a crossing window while the lookout reacquires after each shot.
+            if(CanalCrew && Scoped) Member.NextShot=bHard?1.35f:1.85f;
+            if(RelayPawn && (Member.Duty==Relay::Pyro || Member.Duty==Relay::Weaver))
+                Member.NextShot=Member.Duty==Relay::Pyro?.12f:.16f;
             if(P->LastAccepted!=Previous)
                 Member.NextShot=FMath::Max(Member.NextShot,Member.Aim.Fired(bHard,Match->BeamGame()));
             if(Deathmatch && Match->Winner>=0) return;
@@ -1110,6 +1655,9 @@ void AArenaMode::UpdateTeamBots(float Dt)
     }else{
         Passed=Match->TeamScores.X+Match->TeamScores.Y>0 && S.Revivals>0;
     }
+#if WITH_EDITOR
+    if(S.Knockoff) Passed=Passed && S.Exited;
+#endif
     if(Passed || S.Time>70.f){
         if(Salt) UE_LOG(LogTemp,Display,TEXT("TEAMAI economy purchases=%d retained=%d armor=%d pistols=%d"),S.Purchases,S.Retained,S.ArmorBuys,S.PistolStarts);
         UE_LOG(LogTemp,Display,TEXT("TEAMAI result map=%s mode=%s defense=%d take=%d drop=%d return=%d score=%d-%d respawns=%d travel=%.0f seconds=%.2f"),
@@ -1123,6 +1671,49 @@ void AArenaMode::UpdateTeamBots(float Dt)
 
 #if WITH_DEV_AUTOMATION_TESTS
 #include "Misc/AutomationTest.h"
+#include "Misc/ScopeExit.h"
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FFaceSightTest,"ModArena.AI.FaceSight",
+    EAutomationTestFlags::ClientContext|EAutomationTestFlags::EngineFilter)
+bool FFaceSightTest::RunTest(const FString&)
+{
+    UWorld* World=UWorld::CreateWorld(EWorldType::Game,false);
+    if(!World) return false;
+    ON_SCOPE_EXIT { World->DestroyWorld(false); };
+    World->InitializeActorsForPlay(FURL());
+    auto* Mode=World->SpawnActor<AArenaMode>();
+    if(!Mode) return false;
+    Mode->Match=World->SpawnActor<AArenaState>();
+    if(!Mode->Match) return false;
+    Mode->Match->Layout=TEXT("FacingWorlds");
+    Mode->Match->Playlist=TEXT("CTF");
+    Mode->Match->BuildGeometry();
+    for(int32 T=0;T<2;++T){
+        auto* Bot=World->SpawnActor<AArenaTeamController>();
+        auto* P=World->SpawnActor<AArenaRunner>(FacingWorlds::Overwatch(T?1.:-1.)+FVector(0,0,90),FRotator::ZeroRotator);
+        auto* Card=World->SpawnActor<AArenaPlayer>();
+        if(!Bot || !P || !Card) return false;
+        Bot->Possess(P);
+        Card->Team=T;
+        Card->SetPlayerId(T+1);
+        P->SetPlayerState(Card);
+        P->Grace=0;
+        P->Health=100;
+        Mode->Players.Add(P);
+    }
+    for(int32 T=0;T<2;++T){
+        auto* Guard=Mode->Players[T].Get();
+        auto* Target=Mode->Players[1-T].Get();
+        TestNull(TEXT("Standard range unchanged"),ArenaTeams::VisibleEnemy(*Mode,Guard,-1,false));
+        TestTrue(TEXT("Scoped acquisition"),ArenaTeams::VisibleEnemy(*Mode,Guard,-1,true)==Target);
+        Target->InvisTime=1;
+        TestFalse(TEXT("Cloak breaks lock"),ArenaTeams::Rival(*Mode,Guard,Target));
+        TestNull(TEXT("Cloaked carrier hidden"),ArenaTeams::VisibleEnemy(*Mode,Guard,Target->Scorecard()->GetPlayerId(),true));
+        Target->InvisTime=0;
+        TestTrue(TEXT("Reacquire after cloak"),ArenaTeams::VisibleEnemy(*Mode,Guard,-1,true)==Target);
+    }
+    return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FArenaBotAimTest,"ModArena.AI.BotAim",
     EAutomationTestFlags::EditorContext|EAutomationTestFlags::ClientContext|EAutomationTestFlags::EngineFilter)
 bool FArenaBotAimTest::RunTest(const FString&)

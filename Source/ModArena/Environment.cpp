@@ -69,7 +69,9 @@ void AArenaState::BuildHealthItem()
     if(!bHasHealthItem) return;
     // Permanent grounded holographic health station pad (stays visible during respawn cooldown).
     const FVector PadPos=HealthItemPos+FVector(0,0,2);
-    const FLinearColor PadBase(.022f,.028f,.034f), PadRim(.04f,.95f,.52f);
+    const bool Keg=Layout=="FacingWorlds";
+    const FLinearColor PadBase(.022f,.028f,.034f);
+    const FLinearColor PadRim=Keg?FLinearColor(.12f,.72f,1.f):FLinearColor(.04f,.95f,.52f);
     UStaticMesh* CylMesh=LoadObject<UStaticMesh>(nullptr,TEXT("/Engine/BasicShapes/Cylinder.Cylinder"));
     if(auto* Disc=Panel(PadPos,{96,96,3},PadBase,0,false)){
         if(CylMesh) Disc->SetStaticMesh(CylMesh);
@@ -87,7 +89,7 @@ void AArenaState::BuildHealthItem()
         auto* GlowLight=NewObject<UPointLightComponent>(this);
         GlowLight->SetMobility(EComponentMobility::Movable);
         GlowLight->SetWorldLocation(HealthItemPos+FVector(0,0,46));
-        GlowLight->SetLightColor(FLinearColor(.08f,1.f,.56f));
+        GlowLight->SetLightColor(Keg?PadRim:FLinearColor(.08f,1.f,.56f));
         GlowLight->SetIntensityUnits(ELightUnits::Candelas);
         GlowLight->SetIntensity(18.f);
         GlowLight->SetAttenuationRadius(280.f);
@@ -108,7 +110,7 @@ void AArenaState::BuildHealthItem()
         HealthItem->SetCanEverAffectNavigation(false);
         HealthItem->SetCastShadow(false);
         HealthItem->SetWorldLocation(Center);
-        HealthItem->SetWorldScale3D(FVector(1.05f));
+        HealthItem->SetWorldScale3D(FVector(Keg?1.4f:1.05f));
         HealthItem->RegisterComponent();
         return;
     }

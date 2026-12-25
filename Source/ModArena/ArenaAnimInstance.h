@@ -72,6 +72,9 @@ struct FArenaLocomotionAnimProxy : public FAnimInstanceProxy
     FVector Facing = FVector::ForwardVector;
     bool bAirborne = false;
     bool bWasAirborne = false;
+    bool bSwimming = false;
+    float FeignPhase = 0.f;
+    float SwimWeight = 0.f, KickPhase = 0.f;
     FArenaGroundPose Ground;
     FArenaReaction Reaction;
     FArenaInjuryPose Injury;
@@ -91,6 +94,7 @@ struct FArenaLocomotionAnimProxy : public FAnimInstanceProxy
     float GripRecoilAlpha = 0.f;
     float BladeAlpha = 0.f;
     float ReloadProgress = 0.f;
+    bool bFieldReload = false;
     bool bCrouching = false;
     FArenaFacialState Facial;
     EArenaFaceLifeState DesiredFaceLife = EArenaFaceLifeState::Alive;
@@ -132,6 +136,7 @@ public:
     FArenaReactionCursor GuideReactionCursor;
     void PlayCombatImpact(const FArenaWounds& Event, double Now);
     void ClearReactions() { ReactionState = {}; }
+    void SetFeignPhase(float Phase) { RequestedFeignPhase=Phase; }
     void UpdateInjury(const FArenaInjury& Marker, double Now) {Proxy.Injury.Sync(Marker,Now);}
     void ClearInjury() {Proxy.Injury={};}
     void ResetCombatMotion();
@@ -151,6 +156,7 @@ private:
     UPROPERTY(Transient)
     TArray<TObjectPtr<UAnimSequence>> MotionClips;
 
+    float RequestedFeignPhase=0.f;
     FArenaReaction ReactionState;
     FArenaLocomotionAnimProxy Proxy{this};
     float LastAppliedBlink = -1.f;

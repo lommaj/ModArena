@@ -77,14 +77,15 @@ const FRow Relay[]={
     {TEXT("MENDER"),TEXT("mender"),0,115,{.16f,1.f,.66f},EForm::Mender,TEXT("medic"),8000,0,0,22,36,false,TEXT("/Game/Pickups/Armory/SM_Mender")},
     {TEXT("ANCHOR"),TEXT("anchor"),0,780,{1.f,.54f,.09f},EForm::Anchor,TEXT("keeper"),8000,0,0,95,105,false,TEXT("/Game/Pickups/Armory/SM_Anchor")},
     {TEXT("KITE"),TEXT("kite"),0,480,{.52f,.83f,1.f},EForm::Kite,TEXT("scout"),8000,0,0,62,75,false,TEXT("/Game/Pickups/Armory/SM_Kite")},
-    {TEXT("WEAVER"),TEXT("weaver"),0,75,{.72f,.22f,1.f},EForm::Weaver,TEXT("engineer"),4500,0,0,16,43,false,TEXT("/Game/Pickups/Armory/SM_Weaver")},
+    {TEXT("WEAVER"),TEXT("weaver"),0,75,{.72f,.22f,1.f},EForm::Weaver,TEXT("engineer"),4500,0,0,16,43,false,TEXT("/Game/Pickups/Relay/Crew/SM_Crew_Weaver")},
     {TEXT("PYRO"),TEXT("flamethrower"),0,85,{1.f,.36f,.08f},EForm::Flamethrower,TEXT("pyro"),1200,0,0,14,24,false,TEXT("/Game/Pickups/Armory/SM_Flamethrower")},
     {TEXT("TRANQ"),TEXT("tranquilizer"),0,340,{.18f,.92f,.52f},EForm::Tranquilizer,TEXT("spy"),5200,0,0,26,40,false,TEXT("/Game/Pickups/Armory/SM_Tranquilizer")},
     {TEXT("RAILPISTOL"),TEXT("railpistol"),0,290,{.16f,.84f,1.f},EForm::RailPistol,TEXT("engineer"),6000,0,0,32,48,false,TEXT("/Game/Pickups/Armory/SM_RailPistol")}
 };
 const FRow RelaySidearmsArr[]={
     {TEXT("INCENDIARY"),TEXT("incendiary"),0,820,{1.f,.44f,.08f},EForm::Incendiary,TEXT("pyro_alt"),4200,0,0,72,85,false,TEXT("/Game/Pickups/Armory/SM_Incendiary")},
-    {TEXT("WRENCH"),TEXT("wrench"),0,320,{.92f,.68f,.22f},EForm::Wrench,TEXT("engineer_alt"),220,0,0,48,65,false,TEXT("/Game/Pickups/Armory/SM_Wrench")}
+    {TEXT("WRENCH"),TEXT("wrench"),0,320,{.92f,.68f,.22f},EForm::Wrench,TEXT("engineer_alt"),220,0,0,48,65,false,TEXT("/Game/Pickups/Armory/SM_Wrench")},
+    {TEXT("INJECTOR"),TEXT("injector"),0,480,{.16f,1.f,.71f},EForm::Mender,TEXT("medic_alt"),200,0,0,30,30,false,TEXT("/Game/Pickups/Relay/Crew/SM_Crew_Medic")}
 };
 TConstArrayView<FRow> RelaySidearms()
 {
@@ -190,6 +191,7 @@ int32 Kit(const AArenaRunner* Player)
             if(P->RelayRole==Relay::Pyro) return Relay::Count+0;
             if(P->RelayRole==Relay::Engineer) return Relay::Count+1;
             if(P->RelayRole==Relay::Spy) return Relay::Count+2;
+            if(P->RelayRole==Relay::Mender) return Relay::Count+4;
             if(P->HasSecondaryWeapon()) return Relay::Count+3; // Shared backup Shotgun (SM_Tide)
         }
         return P->RelayRole;
@@ -207,6 +209,7 @@ const FRow& View(const AArenaState* State,int32 Slot,int32 KitIndex)
         if(Sub==0) return RelaySidearmsArr[0];
         if(Sub==1) return RelaySidearmsArr[1];
         if(Sub==2) return Salt[7]; // Spy knife (Knot)
+        if(Sub==4) return RelaySidearmsArr[2];
         if(Sub==3) return Base[1]; // Shared backup Shotgun (Tide)
     }
     if(Items.IsEmpty()) return Base[0];

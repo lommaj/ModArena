@@ -7,7 +7,13 @@
 #include "ArenaTimbre.h"
 #include "ArenaGear.generated.h"
 
-namespace ArenaGear { FVector Point(const FString& Map,int32 Index); }
+namespace ArenaGear
+{
+    FVector Point(const FString& Map,int32 Index,bool Circuit=false);
+    FVector FacingSniperPoint(double Side);
+    int32 SupplyGain(const FString& Map,int32 Health);
+    float SupplyDelay(const FString& Map);
+}
 namespace ArenaReactionReel { struct FReel; }
 class AArenaRunner;
 class ACharacter;
@@ -53,6 +59,7 @@ public:
     static bool Commit(AArenaRunner* Hero,bool Alternate=false);
     bool SpendCharges(uint8 Slot,uint8 Count);
     void SelectForBot(double Distance);
+    bool SelectBotSlot(uint8 Slot);
     static float Delay(const AArenaRunner* Hero,bool Heavy);
     uint8 DisplaySlot() const {return Local.Selected;}
     bool SampleHold(bool Secondary){return Hold.Sample(GFrameCounter,Local.Life,Local.Selected,Secondary);}
@@ -126,6 +133,7 @@ class UArenaGearPool : public UActorComponent
     GENERATED_BODY()
 public:
     UArenaGearPool();
+    bool FacingSniperReady(double Side) const;
 #if WITH_EDITOR
     bool VerifyPack(const AArenaState& S,AArenaRunner& Hero,int32 Mask,bool FirstFrame) const;
 #endif
@@ -153,7 +161,7 @@ private:
 #endif
     UPROPERTY(Replicated) uint16 Available=0;
     UPROPERTY(Replicated) bool bArmorAvailable=false;
-    UPROPERTY(Replicated) uint8 PowerupMask=0; // bit 0=Quad, 1=Haste, 2=MegaHealth, 3=Regen, 4=Invis, 5=BattleSuit
+    UPROPERTY(Replicated) uint8 PowerupMask=0; // One bit per physical pad. 2Fort pairs pads by effect.
     UPROPERTY(Transient) TArray<TObjectPtr<UProceduralMeshComponent>> Items;
     UPROPERTY(Transient) TArray<TObjectPtr<UStaticMeshComponent>> PadRings;
     UPROPERTY(Transient) TObjectPtr<UStaticMeshComponent> ArmorItem;
@@ -161,7 +169,7 @@ private:
     UPROPERTY(Transient) TArray<TObjectPtr<UStaticMeshComponent>> PowerupItems;
     UPROPERTY(Transient) TArray<TObjectPtr<UStaticMeshComponent>> PowerupPads;
     UPROPERTY(Transient) TArray<TObjectPtr<UStaticMeshComponent>> DroppedEnforcerMeshes;
-    float Refill[12]={};
+    float Refill[13]={};
     float PowerupRefill[6]={};
     bool Active=false;
     UFUNCTION(NetMulticast,Unreliable) void HearActions(const TArray<FArenaActionCue>& Cues);

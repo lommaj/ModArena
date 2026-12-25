@@ -5,6 +5,7 @@
 #include "ArenaGear.h"
 #include "ArenaCatalog.h"
 #include "Conversion/SaltRun.h"
+#include "Conversion/RelayMode.h"
 #include "GoreLab.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "ArenaPortrait.h"
@@ -175,6 +176,8 @@ void AArenaHUD::DrawHUD()
             auto* Card=Cast<AArenaPlayer>(Base.Get());
             if(!Card || Card==Hero->Scorecard() || (State->TeamGame() && Card->Team==Hero->Scorecard()->Team)) continue;
             auto* Pawn=Cast<AArenaRunner>(Card->GetPawn());
+            if(const auto* Spy=Cast<ARelayRunner>(Pawn); Spy && (Spy->bFeigning ||
+               Spy->DisguiseTeam==Hero->Scorecard()->Team)) continue;
             if(Pawn && Pawn->ProtectionTenths && Pawn->Health>0 && !Pawn->Frozen)
                 Marker(Pawn,Pawn->GetActorLocation()+FVector(0,0,16));
         }
@@ -191,9 +194,23 @@ void AArenaHUD::DrawHUD()
         const int32 Side=Hero->Scorecard()->Team;
         for(const auto& Base:State->PlayerArray){
             auto* Card=Cast<AArenaPlayer>(Base.Get());
-            if(!IsValid(Card) || Card==Hero->Scorecard() || Card->Team!=Side || Card->IsOnlyASpectator()) continue;
+            if(!IsValid(Card) || Card==Hero->Scorecard() || Card->IsOnlyASpectator()) continue;
             const auto* Mate=Cast<AArenaRunner>(Card->GetPawn());
             if(!IsValid(Mate) || Mate->Scorecard()!=Card) continue;
+            const auto* Spy=Cast<ARelayRunner>(Mate);
+            if(Spy && Spy->bFeigning) continue;
+            if(Card->Team!=Side){
+                // A disguise borrows an ally marker only in direct sight.
+                // Genuine team tracking still works behind walls.
+                if(!Spy || Spy->RelayRole!=Relay::Spy || Spy->DisguiseTeam!=Side ||
+                    Spy->DisguiseRole>=Relay::Count || !PlayerOwner) continue;
+                FVector Eye;
+                FRotator Aim;
+                PlayerOwner->GetPlayerViewPoint(Eye,Aim);
+                FCollisionQueryParams Sight(SCENE_QUERY_STAT(RelayMaskMarker),false,Hero);
+                Sight.AddIgnoredActor(Mate);
+                if(GetWorld()->LineTraceTestByChannel(Eye,Mate->GetActorLocation(),ECC_Visibility,Sight)) continue;
+            }
             // Frozen players can be at zero health and still need a thaw marker.
             if(!Mate->Frozen && (Mate->Health<=0 || Mate->IsHidden())) continue;
             const auto Here=Project(Mate->GetActorLocation()+FVector(0,0,115));
@@ -207,13 +224,15 @@ void AArenaHUD::DrawHUD()
         }
     }
     DrawRect(Ink,24*S,H-108*S,268*S,84*S);
-    const bool bOverheal=Hero->Health>100;
+    const auto* FieldHero=Cast<ARelayRunner>(Hero);
+    const int32 VitalCap=FieldHero?FieldHero->MaxHP():100;
+    const bool bOverheal=Hero->Health>VitalCap;
     const FLinearColor Cobalt(.18f,.84f,1.f);
     Label(FString::FromInt(Hero->Health),42*S,H-105*S,3.25f,bOverheal?Cobalt:White);
     Label(bOverheal?TEXT("OVERHEAL"):TEXT("VITALS"),170*S,H-84*S,1.1f,bOverheal?Cobalt:Ice);
-    for(int i=0;i<10;i++) DrawRect(i*10<Hero->Health?(Hero->Health>30?Ice:Red):FLinearColor(.12f,.15f,.18f), (43+23*i)*S,H-47*S,20*S,8*S);
+    for(int i=0;i<10;i++) DrawRect(i*VitalCap<10*Hero->Health?(10*Hero->Health>3*VitalCap?Ice:Red):FLinearColor(.12f,.15f,.18f), (43+23*i)*S,H-47*S,20*S,8*S);
     if(bOverheal){
-        const float Frac=FMath::Clamp((Hero->Health-100)/100.f,0.f,1.f);
+        const float Frac=FMath::Clamp((Hero->Health-VitalCap)/(FieldHero?25.f:100.f),0.f,1.f);
         DrawRect(Cobalt,43*S,H-54*S,227*S*Frac,4*S);
     }
     float PowY=H-146*S;

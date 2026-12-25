@@ -161,7 +161,7 @@ function Read-RelayMatch([string]$Map,[string]$Dir,$Report){
                 $Report.absorbed+=$v
             }
             'impact.damage' {
-                if(!$p.lives -or $v -lt 1 -or $v -gt 100){throw "Invalid damage at $seq"}
+                if(!$p.lives -or $v -lt 1 -or $v -gt 300){throw "Invalid damage at $seq"}
                 $p.damageTaken+=$v
                 $Report.damage+=$v
             }

@@ -64,9 +64,9 @@ public:
     virtual int32 FilterDamageHit(AArenaRunner* Player,int32 Damage,bool bHeadshot) {return FilterDamage(Player,Damage);}
     virtual void OnElimination(AArenaRunner* Killer,AArenaRunner* Victim) {}
     virtual bool DamageModeActor(AArenaRunner* Attacker,AActor* Target,int32 Damage,const FHitResult& Hit,bool bBurst) { return false; }
-    virtual void DamageModeActorsInRadius(FVector Center,double Radius,int32 MaxDmg,ACharacter* InstigatorChar) {}
+    virtual void DamageModeActorsInRadius(FVector Center,double Radius,int32 MaxDmg,ACharacter* InstigatorChar,const AActor* Direct) {}
     virtual bool PlayConversionAction(AArenaRunner* Player,bool Alternate,FVector Start,FVector Aim){return false;}
-    bool LaunchRelayProjectile(AArenaRunner* Player,uint8 Role,bool Heavy,FVector Start,FVector Aim);
+    bool LaunchRelayProjectile(AArenaRunner* Player,uint8 Role,bool Heavy,FVector Start,FVector Aim,AActor* Sentry=nullptr);
     virtual void AlternateContact(AArenaRunner* Player,AArenaRunner* Target) {}
     virtual bool AllowRespawn() const {return !(Match && Match->ClanArenaGame());}
     virtual bool AllowContact(AArenaRunner* Player) const {return true;}
@@ -74,6 +74,7 @@ public:
     virtual int32 PlayerContact(AArenaRunner* Player,bool Heavy) const {return Heavy?105:36;}
     virtual bool CanCross(AArenaRunner* Player) const {return Match && (Match->Rules.Switches&FArenaRules::Penetration);}
     void UpdateTeamBots(float Dt);
+    void ObserveBotObjective(const TCHAR* Event,int32 ActorId,int32 Value);
     TSharedPtr<struct FArenaTeamBotSession> TeamBots;
     void FreezeRunner(AArenaRunner* Victim,AArenaRunner* Source);
     void BreakIce(AArenaRunner* Victim);
@@ -165,7 +166,7 @@ public:
     FArenaWeaponPack ActiveWeaponPack;
     bool LoadWeaponPack(const FString& FileOrJson, FString& OutError);
     void UnloadWeaponPack() { ActiveWeaponPack.Reset(); }
-    bool TraceArenaPulse(FVector Start,FVector End,ACharacter* Source,FHitResult& Hit);
+    bool TraceArenaPulse(FVector Start,FVector End,ACharacter* Source,FHitResult& Hit,const AActor* Ignore=nullptr);
     int32 TraceRailBeam(FVector Start,FVector End,ACharacter* Source,TArray<FHitResult>& OutHits,bool& OutBrokeWindow);
     bool BoostFromContact(AArenaRunner* Who,const FHitResult& Hit);
     bool BoostFromBlast(AArenaRunner* Who,FVector Center);

@@ -1,5 +1,6 @@
 #include "RelayInsignia.h"
 #include "RelayMode.h"
+#include "../ArenaOpponent.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Engine/SkeletalMesh.h"
 #include "Engine/World.h"
@@ -8,7 +9,9 @@
 #include "ProceduralMeshComponent.h"
 #include "ReferenceSkeleton.h"
 #if WITH_DEV_AUTOMATION_TESTS
+#include "../ArenaTeamBots.h"
 #include "Misc/AutomationTest.h"
+#include "Misc/ScopeExit.h"
 #endif
 
 namespace RelayInsignia
@@ -270,12 +273,33 @@ static UProceduralMeshComponent* Find(const USkeletalMeshComponent& Mesh)
     return nullptr;
 }
 
+// Standalone AI controllers are local too. Only hide the local human's outfit.
+static bool ThirdPerson(const ARelayRunner& Runner)
+{
+    const auto* Card=Runner.Scorecard();
+    return IsValid(Card) && (!Runner.IsLocallyControlled() || Card->IsABot());
+}
+
+struct FOutfit
+{
+    int32 Side;
+    uint8 Role;
+};
+
+static FOutfit Outfit(const ARelayRunner& Runner)
+{
+    if(Runner.RelayRole==Relay::Spy && (Runner.DisguiseTeam==0 || Runner.DisguiseTeam==1) &&
+       Runner.DisguiseRole<UE_ARRAY_COUNT(Patterns))
+        return {Runner.DisguiseTeam,Runner.DisguiseRole};
+    return {Runner.Scorecard()->Team,Runner.RelayRole};
+}
+
 static bool Eligible(const ARelayRunner& Runner,const USkeletalMeshComponent& Mesh)
 {
     const auto* Card=Runner.Scorecard();
-    if(Runner.RelayRole>=UE_ARRAY_COUNT(Patterns) || !IsValid(Card) ||
+    if(Runner.RelayRole>=UE_ARRAY_COUNT(Patterns) || !ThirdPerson(Runner) ||
        (Card->Team!=0 && Card->Team!=1) || Card->IsOnlyASpectator() ||
-       (Runner.IsLocallyControlled() && !Card->IsABot()) || Runner.Health<=0 || Runner.IsActorBeingDestroyed() ||
+       Runner.Health<=0 || Runner.IsActorBeingDestroyed() ||
        Mesh.IsSimulatingPhysics() || !Mesh.GetSkeletalMeshAsset()) return false;
     const auto* State=Runner.GetWorld()->GetGameState<AArenaState>();
     return State && State->bFromLobby && State->Ready && !State->bLobbyOpen && State->Winner<0;
@@ -347,12 +371,21 @@ void Update(ARelayRunner& Runner)
     if(Runner.GetNetMode()==NM_DedicatedServer) return;
     auto* Mesh=Runner.GetMesh();
     if(!IsValid(Mesh)) return;
+    if(ThirdPerson(Runner) && !Mesh->IsSimulatingPhysics()){
+        const int32 Side=Outfit(Runner).Side;
+        if(Runner.VisualDisguiseTeam!=Side){
+            const int32 Style=Runner.DressedStyle>=0?Runner.DressedStyle:Runner.Scorecard()->GetPlayerId();
+            ArenaOpponent::Dress(Mesh,Style,Side);
+            Runner.VisualDisguiseTeam=Side;
+        }
+    }
     auto* Part=Find(*Mesh);
     if(!Eligible(Runner,*Mesh)){
         if(Part) Part->DestroyComponent();
         return;
     }
-    const FName Role=Patterns[Runner.RelayRole].RoleTag;
+    const auto Shown=Outfit(Runner);
+    const FName Role=Patterns[Shown.Role].RoleTag;
     const bool Visible=!Watching(Runner);
     auto* Color=Finish(*Mesh,Team);
     if(Part && (!Color || !Part->ComponentHasTag(Role))){
@@ -362,7 +395,7 @@ void Update(ARelayRunner& Runner)
     if(!Color) return;
     if(Part){
         // Dressing can change the team material without changing the role.
-        DressBand(*Part,*Mesh,Color,Runner.Scorecard()->Team);
+        DressBand(*Part,*Mesh,Color,Shown.Side);
         if(Part->IsVisible()!=Visible) Part->SetVisibility(Visible);
         return;
     }
@@ -370,7 +403,7 @@ void Update(ARelayRunner& Runner)
     if(!Materials[Base] || !Materials[Inlay]) return;
     FYoke Yoke;
     if(!Yoke.Bind(*Mesh->GetSkeletalMeshAsset())) return;
-    Yoke.Build(Runner.RelayRole);
+    Yoke.Build(Shown.Role);
     // Actor ownership handles disconnects, travel and destruction. No global cache.
     Part=NewObject<UProceduralMeshComponent>(&Runner,NAME_None,RF_Transient);
     Part->ComponentTags.Add(Tag);
@@ -389,7 +422,7 @@ void Update(ARelayRunner& Runner)
     for(int32 I=0;I<LayerCount;++I){
         const auto& Data=Yoke.Layers[I];
         Part->CreateMeshSection(I,Data.Points,Data.Indices,Data.Normals,{},{},{},false);
-        if(I==Team) DressBand(*Part,*Mesh,Color,Runner.Scorecard()->Team);
+        if(I==Team) DressBand(*Part,*Mesh,Color,Shown.Side);
         else Part->SetMaterial(I,Materials[I]);
     }
     Part->RegisterComponent();
@@ -401,9 +434,11 @@ bool Verify(const ARelayRunner& Runner,bool bExpectVisible)
     if(!IsValid(Mesh)) return false;
     auto* Part=Find(*Mesh);
     if(Runner.GetNetMode()==NM_DedicatedServer || !Eligible(Runner,*Mesh)) return !bExpectVisible && !Part;
+    const auto Shown=Outfit(Runner);
+    if(Runner.VisualDisguiseTeam!=Shown.Side) return false;
     if(!Part || Part->GetOwner()!=&Runner || !Part->IsRegistered() || Part->GetIsReplicated() ||
        !Part->bOwnerNoSee || Part->IsVisible()!=bExpectVisible || Watching(Runner)==bExpectVisible ||
-       !Part->ComponentHasTag(Patterns[Runner.RelayRole].RoleTag) || Part->GetAttachSocketName()!=Mount ||
+       !Part->ComponentHasTag(Patterns[Shown.Role].RoleTag) || Part->GetAttachSocketName()!=Mount ||
        Part->GetCollisionEnabled()!=ECollisionEnabled::NoCollision || Part->GetGenerateOverlapEvents() ||
        Part->CanEverAffectNavigation() || Part->GetNumSections()!=LayerCount) return false;
     int Count=0;
@@ -413,15 +448,64 @@ bool Verify(const ARelayRunner& Runner,bool bExpectVisible)
     for(int32 I=0;I<LayerCount;++I){
         const auto* Section=Part->GetProcMeshSection(I);
         if(!Section || Section->bEnableCollision ||
-           Section->ProcIndexBuffer.Num()!=Patterns[Runner.RelayRole].Pairs[I]*IndicesPerPair ||
+           Section->ProcIndexBuffer.Num()!=Patterns[Shown.Role].Pairs[I]*IndicesPerPair ||
            !Part->GetMaterial(I)) return false;
         auto* Expected=Finish(*Mesh,I);
-        if(I==Team?!MatchBand(*Part,*Mesh,Expected,Runner.Scorecard()->Team):Part->GetMaterial(I)!=Expected) return false;
+        if(I==Team?!MatchBand(*Part,*Mesh,Expected,Shown.Side):Part->GetMaterial(I)!=Expected) return false;
     }
     return true;
 }
 
 #if WITH_DEV_AUTOMATION_TESTS
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRelayDisguiseTest,"ModArena.Cast.RelayDisguise",
+    EAutomationTestFlags::EditorContext|EAutomationTestFlags::ClientContext|EAutomationTestFlags::EngineFilter)
+bool FRelayDisguiseTest::RunTest(const FString&)
+{
+    auto* World=UWorld::CreateWorld(EWorldType::Game,false);
+    if(!World) return false;
+    ON_SCOPE_EXIT {World->DestroyWorld(false);};
+    World->InitializeActorsForPlay(FURL());
+    auto* State=World->SpawnActor<ARelayState>();
+    auto* Bot=World->SpawnActor<AArenaTeamController>();
+    auto* Spy=World->SpawnActor<ARelayRunner>();
+    auto* Card=World->SpawnActor<AArenaPlayer>();
+    if(!State || !Bot || !Spy || !Card) return false;
+    State->GameModeClass=ARelayMode::StaticClass();
+    State->Layout=TEXT("2Fort");
+    State->Playlist=TEXT("CTF");
+    State->bFromLobby=State->Ready=true;
+    Bot->Possess(Spy);
+    Card->SetIsABot(true);
+    Card->Team=0;
+    Spy->SetPlayerState(Card);
+    Spy->RelayRole=Relay::Spy;
+    if(!TestTrue(TEXT("Locally controlled bot"),Spy->IsLocallyControlled())) return false;
+    auto Check=[&](const TCHAR* Step,int32 Side,uint8 Role){
+        Update(*Spy);
+        auto* Mesh=Spy->GetMesh();
+        auto* Part=Find(*Mesh);
+        auto* Body=Cast<UMaterialInstanceDynamic>(Mesh->GetMaterial(0));
+        const FLinearColor Tint=Side==0?FLinearColor(1.f,.36f,.26f):FLinearColor(.26f,.68f,1.f);
+        TestTrue(Step,Verify(*Spy,true) && Part && Part->ComponentHasTag(Patterns[Role].RoleTag) &&
+            MatchBand(*Part,*Mesh,Finish(*Mesh,Team),Side) && Body &&
+            Body->K2_GetVectorParameterValue(TEXT("TeamTint")).Equals(Tint) &&
+            Spy->RelayRole==Relay::Spy && Card->Team==0);
+    };
+    Check(TEXT("Red spy"),0,Relay::Spy);
+    Spy->DisguiseTeam=1;
+    Spy->DisguiseRole=Relay::Courier;
+    Check(TEXT("Blue courier with role zero"),1,Relay::Courier);
+    Spy->DisguiseRole=Relay::Anchor;
+    Check(TEXT("New role on the same team"),1,Relay::Anchor);
+    Spy->DisguiseTeam=-1;
+    Spy->DisguiseRole=255;
+    Check(TEXT("Red spy restored"),0,Relay::Spy);
+    Card->SetIsABot(false);
+    Update(*Spy);
+    TestTrue(TEXT("Local human has no yoke"),Verify(*Spy,false));
+    return !HasAnyErrors();
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRelayTrooperTest,"ModArena.Cast.RelayTrooper",
     EAutomationTestFlags::EditorContext|EAutomationTestFlags::ClientContext|EAutomationTestFlags::EngineFilter)
 bool FRelayTrooperTest::RunTest(const FString&)

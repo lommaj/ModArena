@@ -136,9 +136,9 @@ bool FArenaActionAudioTest::RunTest(const FString& Parameters)
         for(const auto& Row:Rows) CheckRow(Pack,Row);
     }
     for(const auto& Row:ArenaCatalog::RelaySidearms()) CheckRow(TEXT("relay_sidearm"),Row);
-    TestEqual(TEXT("Distinct action IDs"),Actions.Num(),48);
-    TestEqual(TEXT("All primary and alternate clips"),Clips.Num(),96);
-    TestEqual(TEXT("Distinct PCM hashes"),Hashes.Num(),96);
+    TestEqual(TEXT("Distinct action IDs"),Actions.Num(),49);
+    TestEqual(TEXT("All primary and alternate clips"),Clips.Num(),98);
+    TestEqual(TEXT("Distinct PCM hashes"),Hashes.Num(),98);
     for(bool Alternate:{false,true}){
         for(const TCHAR* Invalid:{TEXT(""),TEXT("unregistered"),TEXT("PULSE"),TEXT("pulse ")}){
             TestTrue(FString::Printf(TEXT("Reject '%s' alternate=%d"),Invalid,int32(Alternate)),

@@ -20,6 +20,7 @@ bool ARelayMode::CheckCrew(ARelayRunner* A,ARelayRunner* B)
     auto Equip=[&](uint8 RoleId){
         B->Scorecard()->Team=1-Side;
         ResetRunner(A); ResetRunner(B);
+        B->SelectRole(Relay::Courier);
         A->SelectRole(RoleId);
         A->ReadyAt=0;
         A->Grace=B->Grace=0;
@@ -106,7 +107,7 @@ bool ARelayMode::CheckCrew(ARelayRunner* A,ARelayRunner* B)
     B->GetCharacterMovement()->Velocity=FVector(250,0,0);
     if(Plan() || Plan(false,true)!=A) return Fail(TEXT("hold sprint"));
     A->ServerSupport();
-    if(A->HasteUntil!=Now+5 || B->HasteUntil || A->MovementScale()<1.4f) return Fail(TEXT("sprint"));
+    if(A->HasteUntil!=Now+5 || B->HasteUntil || !FMath::IsNearlyEqual(A->MovementScale(),Relay::Pace[Relay::Kite]*1.2f)) return Fail(TEXT("sprint"));
     B->Scorecard()->Team=1-Side;
     B->Barrier=25; B->BarrierUntil=Now+5;
     B->Grace=1.f;

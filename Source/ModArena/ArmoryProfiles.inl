@@ -29,7 +29,7 @@ case EForm::Warden: return {0, 6.1, 0.52, FVector(0, 0, 0), FLinearColor(1.00000
 case EForm::Mender: return {0, 3.3, 0.21, FVector(0, 0, 0), FLinearColor(0.06301f, 1.00000f, 0.49693f), false};
 case EForm::Anchor: return {1, 60.0, 0.56, FVector(0, 0, 0.11), FLinearColor(1.00000f, 0.39157f, 0.07036f), false};
 case EForm::Kite: return {0, 4.0, 0.37, FVector(0, 0, 0), FLinearColor(0.49693f, 0.82279f, 1.00000f), true};
-case EForm::Weaver: return {0, 2.5, 0.116, FVector(0, 0, 0), FLinearColor(0.50289f, 0.18782f, 1.00000f), false};
+case EForm::Weaver: return {1, 105., 0.137, FVector(0, 0, -0.59), FLinearColor(0.50289f, 0.18782f, 1.00000f), false};
 case EForm::Flamethrower: return {0, 1.8, 0.15, FVector(0, 0, 0), FLinearColor(1.00000f, 0.17144f, 0.01938f), false};
 case EForm::Incendiary: return {0, 3.6, 0.51, FVector(0, 0, 0), FLinearColor(1.00000f, 0.10702f, 0.01764f), false};
 case EForm::Tranquilizer: return {0, 2.0, 0.3, FVector(0, 0, 0), FLinearColor(0.02956f, 0.95597f, 0.40198f), false};

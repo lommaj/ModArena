@@ -40,7 +40,7 @@ def static(label,folder,materials):
     if label in ('SM_SC_DustII','SM_SC_Riad','SM_SC_2Fort','SM_SC_FacingWorlds'):
         normals=u.FBXNormalImportMethod.FBXNIM_IMPORT_NORMALS_AND_TANGENTS
     for k,v in dict(normal_import_method=normals,combine_meshes=True,
-                    build_nanite=not night and not label.endswith(("Horizon","_Riad")) and not label.startswith('SM_SC_Loose'),auto_generate_collision=False,generate_lightmap_u_vs=False,transform_vertex_to_absolute=True).items():
+                    build_nanite=not night and not label.endswith(("Horizon","_Riad","FortCanal","FortSteam")) and not label.startswith('SM_SC_Loose'),auto_generate_collision=False,generate_lightmap_u_vs=False,transform_vertex_to_absolute=True).items():
         ui.static_mesh_import_data.set_editor_property(k,v)
     mesh=ingest(root/'FBX'/(label+'.fbx'),folder,ui)
     assert isinstance(mesh,u.StaticMesh),label
@@ -56,7 +56,7 @@ def static(label,folder,materials):
         settings.set_editor_property('fallback_relative_error',0.)
         settings.set_editor_property('fallback_target',u.NaniteFallbackTarget.RELATIVE_ERROR)
         mesh.set_editor_property('nanite_settings',settings)
-    assert bool(mesh.get_editor_property('nanite_settings').enabled)==(not label.endswith(('Horizon','_Riad')) and not label.startswith('SM_SC_Loose'))
+    assert bool(mesh.get_editor_property('nanite_settings').enabled)==(not label.endswith(('Horizon','_Riad','FortCanal','FortSteam')) and not label.startswith('SM_SC_Loose'))
     if label=='SM_SC_DustII':
         # The automatic fallback reduction collapses small leaf faces and
         # destroys their tangent bases. Leave the primary Nanite LODs intact.
@@ -193,7 +193,7 @@ if not check:
     if {'SM_SC_2Fort','SM_SC_FacingWorlds'}.intersection(data):
         finishes.extend(('Rainstone','Keel','Ceramica'))
     if 'SM_SC_2Fort' in data:finishes.append('Brine')
-    if 'SM_SC_FacingWorlds' in data:finishes.extend(('Regolith','Talus'))
+    if 'SM_SC_FacingWorlds' in data:finishes.extend(('Regolith','Talus','Crust'))
     if finishes:
         for key in finishes:
             paint_tex=texture('T_SC_'+key,u.TextureCompressionSettings.TC_BC7)
@@ -211,18 +211,66 @@ if not check:
             mat=start('M_SC_'+key)
             mat.set_editor_property('used_with_instanced_static_meshes',True)
             mat.set_editor_property('used_with_nanite',True)
-            if key in ('Wool','Brine'):mat.set_editor_property('two_sided',True)
+            if key=='Wool':mat.set_editor_property('two_sided',True)
+            if key=='Brine':
+                # Keep translucent water in a dedicated non-Nanite mesh.
+                # At grazing angles, reflect more of the skyline.
+                mat.set_editor_property('used_with_nanite',False)
+                mat.set_editor_property('two_sided',True)
+                mat.set_editor_property('blend_mode',u.BlendMode.BLEND_TRANSLUCENT)
+                mat.set_editor_property('translucency_lighting_mode',u.TranslucencyLightingMode.TLM_SURFACE_PER_PIXEL_LIGHTING)
+                fresnel=node(u.MaterialExpressionFresnel,-830,420,exponent=3.,base_reflect_fraction=.42)
+                prop(fresnel,u.MaterialProperty.MP_OPACITY)
             pigment=node(u.MaterialExpressionTextureSample,-550,-220,texture=paint_tex,
                          sampler_type=u.MaterialSamplerType.SAMPLERTYPE_COLOR)
             prop(pigment,u.MaterialProperty.MP_BASE_COLOR)
             assert ed.connect_material_property(pigment,'A',u.MaterialProperty.MP_ROUGHNESS)
-            prop(node(u.MaterialExpressionTextureSample,-550,170,texture=grain_tex,
-                      sampler_type=u.MaterialSamplerType.SAMPLERTYPE_NORMAL),u.MaterialProperty.MP_NORMAL)
+            surface=node(u.MaterialExpressionTextureSample,-550,170,texture=grain_tex,
+                         sampler_type=u.MaterialSamplerType.SAMPLERTYPE_NORMAL)
+            if key=='Brine':
+                for sample,vx,vy in ((pigment,.011,-.007),(surface,-.026,.009)):
+                    pan=node(u.MaterialExpressionPanner,-1100,170,speed_x=vx,speed_y=vy)
+                    assert ed.connect_material_expressions(pan,'',sample,'UVs')
+            prop(surface,u.MaterialProperty.MP_NORMAL)
             if key in ('Rainstone','Keel','Ceramica','Brine'):
-                prop(node(u.MaterialExpressionConstant,-275,470,r={'Rainstone':.09,'Keel':.57,'Ceramica':.26,'Brine':.32}[key]),
+                prop(node(u.MaterialExpressionConstant,-275,470,r={'Rainstone':.09,'Keel':.57,'Ceramica':.26,'Brine':.37}[key]),
                      u.MaterialProperty.MP_METALLIC)
             finish()
             materials[key]=mat
+    if 'SM_SC_FortSteam' in data:
+        mist=texture('T_SC_Vapour',u.TextureCompressionSettings.TC_MASKS)
+        mat=start('M_SC_Vapour')
+        mat.set_editor_property('two_sided',True)
+        mat.set_editor_property('shading_model',u.MaterialShadingModel.MSM_UNLIT)
+        mat.set_editor_property('blend_mode',u.BlendMode.BLEND_TRANSLUCENT)
+        args={'Clouds':node(u.MaterialExpressionTextureObject,-910,0,texture=mist,
+                           sampler_type=u.MaterialSamplerType.SAMPLERTYPE_MASKS),
+              'Coords':node(u.MaterialExpressionTextureCoordinate,-910,270),
+              'ClockSec':node(u.MaterialExpressionTime,-910,490)}
+        pins=[]
+        for key in args:
+            pin=u.CustomInput()
+            pin.set_editor_property('input_name',key)
+            pins.append(pin)
+        code="""
+        float phase = floor(Coords.x)*0.237;
+        float2 st = float2(frac(Coords.x), Coords.y);
+        float t = ClockSec*0.115 + phase;
+        float broad = Texture2DSample(Clouds, CloudsSampler, st + float2(phase, t)).r;
+        float fine = Texture2DSample(Clouds, CloudsSampler, st*1.73 + float2(-t*.28,t*1.47)).r;
+        st.x += (broad - .5)*.29*(1-st.y);
+        float edge = saturate(min(st.x, 1-st.x)*12);
+        float envelope = Texture2DSample(Clouds, CloudsSampler, st).g*edge;
+        return envelope * smoothstep(.14,.83,broad*.63+fine*.37)*.50;
+        """
+        wisps=node(u.MaterialExpressionCustom,-630,0,inputs=pins,code=code,
+                   output_type=u.CustomMaterialOutputType.CMOT_FLOAT1)
+        for key,source in args.items():assert ed.connect_material_expressions(source,'',wisps,key)
+        prop(wisps,u.MaterialProperty.MP_OPACITY)
+        prop(node(u.MaterialExpressionConstant3Vector,-490,-200,constant=u.LinearColor(.49,.65,.82,1)),
+             u.MaterialProperty.MP_EMISSIVE_COLOR)
+        finish()
+        materials['Vapour']=mat
     if 'SM_SC_LooseJug' in data:
         for key in ('Faience','Peel'):
             # Packed sRGB pigment and linear roughness in alpha.
@@ -277,7 +325,7 @@ for key,(keys,tris) in data.items():
             assert source.blueprint_get_size_x()==4096 and source.blueprint_get_size_y()==4096
             assert source.get_editor_property('srgb')==(suffix=='')
     assert all(s.get_editor_property('material_interface').get_path_name().startswith(art+'/') for s in slots),key
-    assert bool(mesh.get_editor_property('nanite_settings').enabled)==(not key.endswith(('Horizon','_Riad')) and not key.startswith('SM_SC_Loose')),key
+    assert bool(mesh.get_editor_property('nanite_settings').enabled)==(not key.endswith(('Horizon','_Riad','FortCanal','FortSteam')) and not key.startswith('SM_SC_Loose')),key
     if key in ('SM_SC_DustII','SM_SC_FacingWorlds','SM_SC_2Fort'):
         fallback=mesh.get_editor_property('nanite_settings')
         assert fallback.fallback_target==u.NaniteFallbackTarget.RELATIVE_ERROR

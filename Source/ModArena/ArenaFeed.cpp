@@ -15,7 +15,7 @@ int32 AArenaState::SecondsLeft() const
 int32 FArenaAnnouncement::Priority() const
 {
     if(Kind=="round.overtime" || Kind=="Buy" || Kind=="RoundEnd") return 4;
-    if(Kind=="objective.capture" || Kind=="objective.thaw") return 3;
+    if(Kind=="objective.stage" || Kind=="objective.capture" || Kind=="objective.thaw") return 3;
     if(Kind=="frag") return 1;
     return 2;
 }
@@ -101,6 +101,7 @@ FLine Describe(const FArenaAnnouncement& E,const AArenaState& S,const AArenaPlay
     const FString Who=Display(S,Me,E.PlayerId);
     const FString Flag=E.Detail==0?TEXT("red flag"):TEXT("blue flag");
     if(E.Kind=="frag") return {TEXT("FRAG"),Who+TEXT(" scored")};
+    if(E.Kind=="objective.stage") return {TEXT("CAPTURED"),E.Weapon.Left(30)};
     if(E.Kind=="objective.take") return {TEXT("TAKEN"),Who+TEXT(" took the ")+Flag};
     if(E.Kind=="objective.drop") return {TEXT("DROP"),Who+TEXT(" dropped the ")+Flag};
     if(E.Kind=="objective.return") return {TEXT("HOME"),E.PlayerId<0?Flag+TEXT(" reset"):Who+TEXT(" returned the ")+Flag};

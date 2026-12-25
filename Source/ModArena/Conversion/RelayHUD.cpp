@@ -1,4 +1,7 @@
 #include "RelayMode.h"
+#include "RelayBuildables.h"
+#include "RelayGrenades.h"
+#include "EngineUtils.h"
 #include "UI/ArenaUIStyle.h"
 #include "RelayMenu.h"
 #include "../ArenaCatalog.h"
@@ -16,11 +19,11 @@ namespace RelayHUD
 {
 struct FRoleHint { const TCHAR* Key; const TCHAR* Support; const TCHAR* Alternate; };
 constexpr FRoleHint Hints[]={
-    {TEXT("Courier"),TEXT("Team haste +20%   3s"),TEXT("Hit to cut cooldown 2s")},
-    {TEXT("Warden"), TEXT("Team shield 25   5s"), TEXT("Hit to stop haste")},
-    {TEXT("Mender"), TEXT("Heal team +35 HP"),    TEXT("Hit to heal 8 HP")},
+    {TEXT("Courier"),TEXT("Haste +20% / sweep 9 m"),TEXT("Hit to cut cooldown 2s")},
+    {TEXT("Warden"), TEXT("Team shield 25   5s"), TEXT("Launch sticky / Z detonate")},
+    {TEXT("Mender"), TEXT("Heal team +35 HP"),    TEXT("Siphon / Q injector")},
     {TEXT("Anchor"), TEXT("Shield 40   6s"),      TEXT("Hit to strip 10 shield")},
-    {TEXT("Kite"),   TEXT("Haste +20%   5s"),     TEXT("Pierce / cut shield 2s")},
+    {TEXT("Kite"),   TEXT("Haste +20%   5s"),     TEXT("Scope / Z pierce")},
     {TEXT("Weaver"), TEXT("Shield 12 / Ally CD -4s"),TEXT("Delay enemy ability 2s")},
     {TEXT("Pyro"),   TEXT("Thermal shield 20   4s"),TEXT("Airblast / Incendiary [Q]")},
     {TEXT("Spy"),    TEXT("Sprint surge +20%   5s"),TEXT("Slow dart / Backstab [Q]")},
@@ -33,7 +36,7 @@ const TCHAR* Refusal(uint8 Reason)
     switch(Reason){
     case Relay::InvalidRole:    return TEXT("Choose a role with keys 1 to 9");
     case Relay::ReturnToSpawn:  return TEXT("Return to your spawn to switch");
-    case Relay::NeedFullHealth: return TEXT("Restore 100 HP before switching");
+    case Relay::NeedFullHealth: return TEXT("Restore HP to switch");
     case Relay::CarryingFlag:   return TEXT("Deliver the flag before switching");
     case Relay::TeamFull:       return TEXT("Team at full health / Heal kept");
     case Relay::OutOfReach:     return TEXT("Heal within 6 m and clear sight");
@@ -59,7 +62,7 @@ FString Detail(const ARelayRunner& P,float Now)
         const float Fraction=P.NextPulse>0?1.f-P.NextPulse/Duration:float(Elapsed/Duration);
         return FString::Printf(TEXT("Rifle charge  %d%%"),FMath::Clamp(FMath::FloorToInt(100.f*Fraction),0,100));
     }
-    return TEXT("Switch at spawn with 100 HP");
+    return TEXT("Full HP at spawn to switch");
 }
 
 bool Denied(const ARelayRunner& P)
@@ -114,12 +117,16 @@ void ARelayHUD::DrawHUD()
     };
     DrawRect(Ink,X,80*S,640*S,80*S);
     DrawRect(Accent,X,80*S,4*S,80*S);
-    Label(FString::Printf(TEXT("%s   %s"),*P->Bindings.Hint(EKeys::LeftMouseButton),Crew[I].Label),15,94,155,Accent);
+    const auto& Active=ArenaCatalog::View(State,0,ArenaCatalog::Kit(P));
+    Label(FString::Printf(TEXT("%s   %s"),*P->Bindings.Hint(EKeys::LeftMouseButton),Active.Label),15,94,155,Accent);
     Label(P->Bindings.Hint(EKeys::E)+TEXT("   ")+Hint.Support,180,94,250,FLinearColor::White);
     Label(Charge,438,94,82,Accent,true);
     DrawRect(FLinearColor(.06f,.12f,.17f),X+530*S,91*S,96*S,6*S);
     DrawRect(Accent,X+530*S,91*S,96*S*(Wait || Ready?P->SupportFraction(Now):0.f),6*S);
-    Label(P->Bindings.Hint(EKeys::RightMouseButton)+TEXT("   ")+Hint.Alternate,15,119,290,FLinearColor::White);
+    const TCHAR* Alt=P->RelayWeaponSlot?(I==Relay::Mender?TEXT("Treat / infect within 2 m"):
+        I==Relay::Spy?TEXT("Strike from behind"):I==Relay::Engineer?TEXT("Service friendly gear"):
+        I==Relay::Pyro?TEXT("Incendiary rocket"):TEXT("Backup shotgun")):Hint.Alternate;
+    Label(P->Bindings.Hint(EKeys::RightMouseButton)+TEXT("   ")+Alt,15,119,290,FLinearColor::White);
     const float Burn=P->BurningUntil-State->GetServerWorldTimeSeconds();
     if(Burn>0 && !Denied){
         Label(FString::Printf(TEXT("BURNING   %.1fs"),Burn),318,119,309,
@@ -132,14 +139,36 @@ void ARelayHUD::DrawHUD()
             }
         }
     }else Label(Context,318,119,309,Denied?FLinearColor::Yellow:FLinearColor::White);
+    constexpr const TCHAR* Short[]={TEXT("SCT"),TEXT("DEM"),TEXT("MED"),TEXT("SOL"),
+        TEXT("SNP"),TEXT("HVY"),TEXT("PYR"),TEXT("SPY"),TEXT("ENG")};
+    static_assert(UE_ARRAY_COUNT(Short)==Relay::Count);
     for(uint8 Slot=0;Slot<Relay::Count;++Slot){
         const float Left=8+70*Slot;
-        Label(P->SlotHint(Slot)+TEXT(" ")+RelayHUD::Hints[Slot].Key,Left,143,66,Slot==I?Accent:FLinearColor::White,true);
+        Label(P->SlotHint(Slot)+TEXT(" ")+Short[Slot],Left,143,66,Slot==I?Accent:FLinearColor::White,true);
         if(Slot==I) DrawRect(Accent,X+(Left+3)*S,155*S,60*S,4*S);
     }
+    const FString Load=P->ReloadEnd>0?FString::Printf(TEXT("RELOADING  %d%%"),FMath::RoundToInt(P->LoadProgress()*100)):
+        P->ClipSize()?FString::Printf(TEXT("%d / %d   [R]"),P->Loaded(),P->Spare()):TEXT("CONTACT");
+    const float Strip=Canvas->SizeY/S-110.f;
+    DrawRect(Ink,X,(Strip-13)*S,640*S,26*S);
+    Label(FString::Printf(TEXT("%d / %d HP    %d ARMOR"),P->Health,P->MaxHP(),P->RelayArmor),10,Strip,207,Accent);
+    Label(Load,223,Strip,196,P->ReloadEnd?FLinearColor::Yellow:Accent,true);
+    if(P->bLocalScope && I==Relay::Kite){
+        const float U=Canvas->SizeX*.5f,V=Canvas->SizeY*.5f;
+        for(int32 Side:{-1,1}){
+            DrawLine(U+Side*15*S,V,U+Side*225*S,V,Ink,1.7f*S);
+            DrawLine(U,V+Side*15*S,U,V+Side*155*S,Ink,1.7f*S);
+            for(int32 K=1;K<=5;++K){
+                const float Mark=Side*K*34.f*S;
+                DrawLine(U+Mark,V-5*S,U+Mark,V+5*S,Ink,2*S);
+            }
+        }
+        DrawRect(Ink,U-71*S,V+168*S,142*S,7*S);
+        DrawRect(Accent,U-70*S,V+169*S,140*S*P->FocusFraction(),5*S);
+        Label(FString::Printf(TEXT("FOCUS  %d%%"),FMath::RoundToInt(P->FocusFraction()*100)),248,V/S+192,144,Accent,true);
+    }
     if(P->HasSecondaryWeapon()){
-        const auto& Active=ArenaCatalog::View(State,0,ArenaCatalog::Kit(P));
-        Label(FString::Printf(TEXT("[Q] %s (%d/2)"),Active.Label,int32(P->RelayWeaponSlot)+1),445,68,185,Accent,true);
+        Label(FString::Printf(TEXT("[Q] %s (%d/2)"),Active.Label,int32(P->RelayWeaponSlot)+1),445,Strip,185,Accent,true);
     }
     if(!P->bRoleMenu && State->bFromLobby && State->Ready && State->Warmup<=0 && !State->FreeRun &&
        !State->ReturnVote.Active() && FFortressMap::IsFortressLayout(State->Layout)){
@@ -161,18 +190,62 @@ void ARelayHUD::DrawHUD()
         DrawText(FString::Printf(TEXT("[G] CLASS GRENADE (%d)"),int32(P->GrenadeStock)),FLinearColor::White,34*S,PanelY+5*S,FArenaUIStyle::CanvasFont(),0.92f*S);
         PanelY-=30*S;
     }
+    if(I==Relay::Weaver && !P->RelayWeaponSlot){
+        DrawRect(Ink,24*S,PanelY,268*S,24*S);
+        DrawRect(Accent,34*S,PanelY+9*S,248*S*P->SpinFraction(),6*S);
+        PanelY-=28*S;
+    }
     if(P->RelayRole==Relay::Engineer){
-        DrawRect(Ink,24*S,PanelY,320*S,28*S);
-        DrawText(FString::Printf(TEXT("METAL %d   [Z] SENTRY  [X] DISP  [V/N] TELE"),P->Metal),Accent,34*S,PanelY+6*S,FArenaUIStyle::CanvasFont(),0.88f*S);
-        PanelY-=32*S;
+        auto Line=[&](const FString& Text,FLinearColor Tint){
+            DrawRect(Ink,24*S,PanelY,402*S,27*S);
+            DrawText(Text,Tint,34*S,PanelY+5*S,FArenaUIStyle::CanvasFont(),.86f*S);
+            PanelY-=29*S;
+        };
+        Line(FString::Printf(TEXT("METAL %d   HOLD  Z GUN   X DISP   V IN   N OUT"),P->Metal),Accent);
+        static const TCHAR* Names[]={TEXT("GUN"),TEXT("DISPENSER"),TEXT("ENTRY"),TEXT("EXIT")};
+        if(P->Scorecard()) for(TActorIterator<ARelayBuildable> It(GetWorld());It;++It){
+            if(It->OwnerPlayerId!=P->Scorecard()->GetPlayerId() || It->Health<=0) continue;
+            FString Detail=FString::Printf(TEXT("%s   %d/%d HP"),Names[int32(It->Kind)],It->Health,It->MaxHealth);
+            if(!It->Online(*State)) Detail+=FString::Printf(TEXT("   BUILDING %.1fs"),It->ReadyAt-ServerNow);
+            else if(It->Kind==ERelayBuildKind::Sentry){
+                Detail+=FString::Printf(TEXT("   L%d   AMMO %d"),It->Level,It->Ammo);
+                Detail+=It->Level==3?FString::Printf(TEXT("   ROCKETS %d"),It->Rockets):
+                    FString::Printf(TEXT("   UPGRADE %d/200"),It->UpgradeProgress);
+            }
+            Line(Detail,It->Health*3<It->MaxHealth || It->Ammo<=25 || (It->Level==3 && It->Rockets==0)?FLinearColor::Yellow:FLinearColor::White);
+        }
+        if(P->PendingBuild>=0 && P->PendingBuild<4 && !P->bRoleMenu){
+            const auto Type=ERelayBuildKind(P->PendingBuild);
+            const FRotator Yaw(0,P->GetControlRotation().Yaw,0);
+            FVector Ground;
+            FString Reason;
+            const bool OK=ARelayBuildable::Placement(GetWorld(),P,Type,P->GetActorLocation()+Yaw.Vector()*115.,Yaw.Yaw,Ground,Reason);
+            const auto Color=OK?FLinearColor(.06f,1,.65f):FLinearColor(1,.27f,.06f);
+            const float Radius=P->PendingBuild==0?49:P->PendingBuild==1?32:40;
+            auto Outline=[&](FVector A,FVector B){
+                FVector2D From,To;
+                if(PlayerOwner->ProjectWorldLocationToScreen(A,From,true) && PlayerOwner->ProjectWorldLocationToScreen(B,To,true))
+                    DrawLine(From.X,From.Y,To.X,To.Y,Color,2.f*S);
+            };
+            Ground.Z+=3;
+            for(int32 Side:{-1,1}){
+                Outline(Ground+Yaw.RotateVector({-Radius,Side*Radius,0}),Ground+Yaw.RotateVector({Radius,Side*Radius,0}));
+                Outline(Ground+Yaw.RotateVector({Side*Radius,-Radius,0}),Ground+Yaw.RotateVector({Side*Radius,Radius,0}));
+                Outline(Ground+Yaw.RotateVector({0,Side*15.,0}),Ground+Yaw.Vector()*24.);
+            }
+            Outline(Ground,Ground+FVector(0,0,P->PendingBuild<2?88.:12.));
+            Line(FString::Printf(TEXT("%s %d   %s   RMB CANCEL"),Names[P->PendingBuild],
+                ARelayBuildable::MetalCost(Type),*Reason),Color);
+        }
     }else if(P->RelayRole==Relay::Spy){
-        const FString StateTxt=P->bFeigning?TEXT("FEIGNING DEATH"):P->DisguiseTeam>=0?TEXT("DISGUISED AS ENEMY"):TEXT("[Z] DISGUISE   [X] FEIGN");
+        const FString StateTxt=P->bFeigning?TEXT("[X] GET UP"):P->DisguiseTeam>=0 && P->DisguiseRole<Relay::Count?
+            FString::Printf(TEXT("%s  [V] NEXT  [Z] OFF"),RelayHUD::Hints[P->DisguiseRole].Key):TEXT("[Z] MASK  [V] NEXT  [X] FEIGN");
         DrawRect(Ink,24*S,PanelY,280*S,28*S);
         DrawText(StateTxt,Accent,34*S,PanelY+6*S,FArenaUIStyle::CanvasFont(),0.92f*S);
         PanelY-=32*S;
     }else if(P->RelayRole==Relay::Warden){
         DrawRect(Ink,24*S,PanelY,280*S,28*S);
-        DrawText(TEXT("[RMB] STICKY PIPE   [Z] DETONATE"),Accent,34*S,PanelY+6*S,FArenaUIStyle::CanvasFont(),0.90f*S);
+        DrawText(FString::Printf(TEXT("%d / 8   [RMB] MINE   [Z] FIRE"),ARelayDetpipe::CountFor(P)),Accent,34*S,PanelY+6*S,FArenaUIStyle::CanvasFont(),0.90f*S);
         PanelY-=32*S;
     }
     if(P->InfectedUntil>ServerNow){
@@ -214,7 +287,7 @@ void ARelayHUD::DrawRoles(const ARelayRunner& P,const AArenaState& State)
     const auto Back=RelayMenu::Target(RelayMenu::Close);
     Box(Back,Focus==RelayMenu::Close?Hover:Tile);
     Text(TEXT("ESC   CLOSE"),Back.X+15,201,106,18,White);
-    Text(TEXT("Switch at your spawn with 100 HP and no flag. Play continues."),421,240,600,18,Dim);
+    Text(TEXT("Switch at your spawn with full HP and no flag. Play continues."),421,240,600,18,Dim);
     for(int32 I=0;I<Relay::Count;++I){
         const auto R=RelayMenu::Target(I);
         const float Mid=R.Y+R.H*.5f;
@@ -227,7 +300,8 @@ void ARelayHUD::DrawRoles(const ARelayRunner& P,const AArenaState& State)
         Text(RelayHUD::Hints[I].Key,505,Mid,93,21,Selected?Tint:White);
         Text(Crew[I].Label,603,Mid,91,17,Tint);
         Text(FString::Printf(TEXT("%d%%"),FMath::RoundToInt(Relay::Pace[I]*100.f)),699,Mid,53,17,Dim);
-        Text(RelayHUD::Hints[I].Support,757,Mid,254,18,White);
+        Text(FString::Printf(TEXT("%d HP  %d AR"),Relay::Hull[I],Relay::Armor[I]),757,Mid,104,15,Dim);
+        Text(RelayHUD::Hints[I].Support,868,Mid,144,16,White);
     }
     const bool Denied=RelayHUD::Denied(P);
     const bool Pending=P.WaitingForRole();

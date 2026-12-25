@@ -1,5 +1,7 @@
 #include "ArenaGear.h"
 #include "ArenaMode.h"
+#include "Conversion/RelayMode.h"
+#include "Conversion/SaltShop.h"
 #include "ArenaCatalog.h"
 #include "ArenaAnimInstance.h"
 #include "GoreLab.h"
@@ -16,6 +18,8 @@
 #include "Sound/SoundWaveProcedural.h"
 #endif
 
+static const ArenaCatalog::FRow* ResolveActionRow(const FString& Pack,uint8 Slot);
+
 namespace ArenaActionAudio
 {
 // Apply the existing accepted action cue to the world model, including
@@ -23,8 +27,8 @@ namespace ArenaActionAudio
 static void StockImpulse(const AArenaState* State,int32 SourceId,uint8 Slot,bool Alternate)
 {
     if(!State || SourceId<0) return;
-    const auto Rows=ArenaCatalog::Rows(ArenaCatalog::Profile(State));
-    if(!Rows.IsValidIndex(Slot)) return;
+    const auto* GearRow=ResolveActionRow(ArenaCatalog::Profile(State),Slot);
+    if(!GearRow) return;
     USkeletalMeshComponent* Mesh=nullptr;
     const int32 Index=MAX_int32-SourceId;
     const auto* Mode=State->GetWorld()->GetAuthGameMode<AArenaMode>();
@@ -40,9 +44,13 @@ static void StockImpulse(const AArenaState* State,int32 SourceId,uint8 Slot,bool
             break;
         }
     }
-    if(Mesh && !Mesh->IsSimulatingPhysics())
+    if(Mesh && !Mesh->IsSimulatingPhysics()){
+        if(auto* Tool=Cast<ARelayRunner>(Mesh->GetOwner()); Tool &&
+           (Slot==Relay::Count+2 || Slot==Relay::Count+4 || Slot==Relay::Count+1))
+            Tool->ContactStartedAt=Tool->GetWorld()->GetTimeSeconds();
         if(auto* Anim=Cast<UArenaLocomotionAnimInstance>(Mesh->GetAnimInstance()))
-            Anim->OnWeaponShot(Rows[Slot].Form,Alternate);
+            Anim->OnWeaponShot(GearRow->Form,Alternate);
+    }
 }
 
 // One multicast per pool tick. Match the mixer voice budget and never
@@ -73,7 +81,7 @@ void UArenaGearPool::PresentAction(FVector From,int32 SourceId,uint8 Slot,bool A
 {
     const auto* S=Cast<AArenaState>(GetOwner());
     if(!S || !S->HasAuthority() || !S->bFromLobby || S->bLobbyOpen || S->Warmup>0 || S->Winner>=0 ||
-       SourceId<0 || From.ContainsNaN() || !ArenaCatalog::Rows(ArenaCatalog::Profile(S)).IsValidIndex(Slot)) return;
+       SourceId<0 || From.ContainsNaN() || !ResolveActionRow(ArenaCatalog::Profile(S),Slot)) return;
     // Each event identifies the committed slot. The observer may hear it
     // after a switch or respawn and should never look up current equipment.
     const ENetMode Net=S->GetNetMode();
@@ -107,8 +115,10 @@ static const ArenaCatalog::FRow* ResolveActionRow(const FString& Pack,uint8 Slot
     if(Pack==TEXT("relay") && Slot>=Rows.Num()){
         const int32 Sub=int32(Slot)-Rows.Num();
         const auto Sidearms=ArenaCatalog::RelaySidearms();
+        if(Sub==4 && Sidearms.Num()>2) return &Sidearms[2];
         if(Sub==0 && Sidearms.Num()>0) return &Sidearms[0];
         if(Sub==1 && Sidearms.Num()>1) return &Sidearms[1];
+        if(Sub==3) return &ArenaCatalog::Base[1];
         if(Sub==2) return &ArenaCatalog::Rows(TEXT("salt"))[SaltShop::Knot];
         return nullptr;
     }
@@ -204,8 +214,10 @@ void UArenaGearPool::HearAction(FVector From,int32 SourceId,uint8 Slot,bool Alte
     const bool Melee=(Blade || Row->Form==ArenaCatalog::EForm::Wrench ||
                       Row->Form==ArenaCatalog::EForm::ImpactHammer ||
                       Row->Form==ArenaCatalog::EForm::Flux);
-    const bool Mounted=S->Playlist=="SALTRUN" || Pack==TEXT("arena") || ArenaCatalog::IsCircuit(S);
-    if(!Local && !Alternate && Mounted && (Blade || (!Melee && !Me->bReduced && !Me->bStableView && Me->EffectsPreset!=0))){
+    const bool RelayGun=Pack==TEXT("relay") && Slot!=Relay::Count+4 &&
+        Row->Form!=ArenaCatalog::EForm::Flamethrower && !Melee;
+    const bool Mounted=RelayGun || S->Playlist=="SALTRUN" || Pack==TEXT("arena") || ArenaCatalog::IsCircuit(S);
+    if(!Local && (!Alternate || (RelayGun && Row->Form==ArenaCatalog::EForm::Warden)) && Mounted && (Blade || (!Melee && !Me->bReduced && !Me->bStableView && Me->EffectsPreset!=0))){
         for(const auto& PS:S->PlayerArray){
             if(!PS || PS->GetPlayerId()!=SourceId) continue;
             auto* Shooter=Cast<AArenaRunner>(PS->GetPawn());

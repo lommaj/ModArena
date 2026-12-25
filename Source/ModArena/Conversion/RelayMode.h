@@ -7,7 +7,10 @@ namespace Relay
 {
 enum ERole : uint8 { Courier, Warden, Mender, Anchor, Kite, Weaver, Pyro, Spy, Engineer, Count };
 enum ERefusal : uint8 { NoRefusal, InvalidRole, ReturnToSpawn, NeedFullHealth, CarryingFlag, TeamFull, OutOfReach };
-constexpr float Pace[]={1.10f,.90f,1.f,.82f,1.17f,.97f,1.00f,1.08f,.96f};
+constexpr float Pace[]={1.24f,.91f,1.10f,.86f,.98f,.74f,.94f,1.06f,.96f};
+constexpr int32 Hull[]={100,100,100,125,90,150,115,95,100};
+constexpr int32 Armor[]={0,35,15,55,10,100,40,10,25};
+constexpr float SpinSeconds=.48f;
 constexpr float Cooldown=14.f;
 constexpr int32 KiteHeadDamage=115;
 constexpr int32 SplashDamage(uint8 Role){return Role==Anchor?85:Role==Warden?80:Role==Pyro?65:0;}
@@ -33,6 +36,7 @@ class ARelayState : public AArenaState
     GENERATED_BODY()
 public:
     ARelayState();
+    UFUNCTION(NetMulticast,Unreliable) void ShowOrdnance(FVector_NetQuantize At,uint8 Kind,bool bChild);
 #if WITH_EDITOR
     virtual void Tick(float Dt) override;
 #endif
@@ -48,6 +52,49 @@ public:
     UPROPERTY(Replicated) uint8 RelayWeaponSlot=0;
     UFUNCTION(Server,Reliable) void SelectRole(uint8 Choice);
     UFUNCTION(Server,Reliable) void ServerSelectWeaponSlot(uint8 WeaponSlot);
+    int32 MaxHP() const { return RelayRole<Relay::Count?Relay::Hull[RelayRole]:100; }
+    int32 MaxArmor() const { return RelayRole<Relay::Count?Relay::Armor[RelayRole]:0; }
+    UPROPERTY(Replicated) int32 RelayArmor=0;
+    UPROPERTY(Replicated) int32 Magazine=36;
+    UPROPERTY(Replicated) int32 Reserve=144;
+    UPROPERTY(Replicated) int32 Backup=8;
+    UPROPERTY(Replicated) int32 BackupReserve=32;
+    UPROPERTY(Replicated) float ReloadEnd=0;
+    UPROPERTY(Replicated) float SpinStart=-1;
+    UPROPERTY(Replicated) float ScopeStart=-1;
+    double SpinRelease=0;
+    bool bLocalSpin=false, bLocalScope=false, bHandlingInput=false;
+    float SpinFraction() const;
+    float FocusFraction() const;
+    float CarryScale() const;
+    int32 ClipSize() const;
+    int32 Loaded() const {return RelayWeaponSlot?Backup:Magazine;}
+    int32 Spare() const {return RelayWeaponSlot?BackupReserve:Reserve;}
+    int32 AbsorbArmor(int32 Damage);
+    void ResetKit();
+    void RefillKit(bool Home);
+    void UpdateKit(float Dt);
+    void UpdateCrewArt(float Dt);
+    TSharedPtr<struct FRelayCrewArt> CrewArt;
+    UFUNCTION(Server,Reliable) void ServerReloadKit();
+    UFUNCTION(Server,Reliable) void ServerHandling(bool Spin,bool Scope);
+    bool CanPredictShot(bool Alternate);
+    bool SpendRound(bool Alternate);
+    float LoadProgress() const;
+    void SampleHandling(bool Spin,bool Scope);
+    int32 RifleDamage(bool Head) const;
+    void BreakDisguise();
+    UFUNCTION(Server,Reliable) void ServerSelectDisguise(uint8 Choice);
+    void UpdateFeign(float Dt);
+    double ContactStartedAt=-1., LocalContactAt=-1.;
+    bool HasContactTool() const {return RelayWeaponSlot==1 && (RelayRole==Relay::Spy || RelayRole==Relay::Mender || RelayRole==Relay::Engineer);}
+    float ContactWeight(bool Predicted=false) const;
+    virtual bool CanJumpInternal_Implementation() const override {return !bFeigning && Super::CanJumpInternal_Implementation();}
+    virtual void CalcCamera(float DeltaTime,FMinimalViewInfo& OutResult) override;
+    TSharedPtr<struct FRelayFeign> FeignView;
+    double NextOverhealDecay=0.,NextScanAt=0.,NextMaskAt=0.;
+    int32 PendingBuild=INDEX_NONE;
+    bool bCancelBuild=false;
     UFUNCTION(Server,Reliable) void ServerBuild(uint8 BuildKind);
     UFUNCTION(Server,Reliable) void ServerDetonatePipes();
     UFUNCTION(Server,Reliable) void ServerToggleDisguise();
@@ -102,7 +149,7 @@ public:
     bool WaitingForRole() const;
     void RoleAction(int32 Action);
     virtual bool ConversionInput(APlayerController* PC,AArenaState* State) override;
-    virtual bool ConsumePlayInput(APlayerController*,AArenaState*) override {return bRoleRelease;}
+    virtual bool ConsumePlayInput(APlayerController*,AArenaState*) override {return bRoleRelease || bCancelBuild;}
 #if WITH_EDITOR
     bool FlameContactVisible() const;
     int32 ReviewState=INDEX_NONE;
@@ -142,12 +189,14 @@ public:
     virtual void AlternateContact(AArenaRunner* Player,AArenaRunner* Target) override;
     virtual bool PlayConversionAction(AArenaRunner* Player,bool Alternate,FVector Start,FVector Aim) override;
     virtual bool DamageModeActor(AArenaRunner* Attacker,AActor* Target,int32 Damage,const FHitResult& Hit,bool bBurst) override;
-    virtual void DamageModeActorsInRadius(FVector Center,double Radius,int32 MaxDmg,ACharacter* InstigatorChar) override;
+    virtual void DamageModeActorsInRadius(FVector Center,double Radius,int32 MaxDmg,ACharacter* InstigatorChar,const AActor* Direct) override;
     virtual int32 PlayerContact(AArenaRunner* Player,bool Heavy) const override;
     void Support(ARelayRunner* Source);
     const ARelayRunner* BotSupportTarget(const ARelayRunner& Source,bool Contact,bool FlagRun) const;
     float Recovery=0;
     void TickBurn(ARelayRunner& Target,double Now);
+    void MedicalContact(ARelayRunner* Source,FVector Start,FVector Aim);
+    void TickField(ARelayRunner& Target,double Now);
     void TickInfection(ARelayRunner& Target,double Now);
     void EmitFlame(ARelayRunner& Shooter,FVector Start,FVector Aim,int32 Damage,double Range);
 #if WITH_EDITOR

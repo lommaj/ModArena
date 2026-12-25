@@ -5,6 +5,7 @@ param(
     [ValidateRange(0,65535)][int]$Port=0,
     [ValidateRange(45,420)][int]$TimeoutSeconds=115,
     [switch]$Jitter,
+    [switch]$Engineer,
     [ValidateSet('Sunlock','Cableworks')][string[]]$Maps=@('Sunlock','Cableworks')
 )
 $ErrorActionPreference='Stop'
@@ -30,6 +31,7 @@ function Start-RelayPeer([string]$Role){
     }else{
         $options=@("127.0.0.1:$Port",'-game')
     }
+    if($Engineer){$options+=@("-WorkshopNet")}
     if($Jitter){$options+=@('-RelayRolesJitter','-PktLag=60','-PktLagVariance=15')}
     foreach($option in @($uproject)+$options+@(
         '-RelayRolesProof','-NoMessaging','-DisablePlugins=ModelContextProtocol',
@@ -71,10 +73,14 @@ function Wait-RelayPeer([string]$Role,[string]$Marker){
 function Confirm-RelayRoles {
     $expected=@(
         'start/swift/swift/0','switch1/bastion/weaver/0','switch2/mender/kite/0','switch3/anchor/anchor/0',
-        'switch4/kite/mender/0','switch5/weaver/bastion/0','switch6/swift/swift/0',
+        'switch4/kite/mender/0','switch5/weaver/bastion/0','switch6/flamethrower/railpistol/0',
+        'switch7/tranquilizer/flamethrower/0','switch8/railpistol/tranquilizer/0','switch9/swift/swift/0',
         'invalid/swift/swift/1','away/swift/swift/1','wounded/swift/swift/1',
         'take/swift/swift/0','carrier/swift/swift/1','rearm/weaver/kite/0','reset/swift/swift/0'
     )
+    $kits=@('100/0/36/8','100/35/6/8','100/15/32/0','125/55/4/8','90/10/6/0',
+        '150/100/100/8','115/40/80/4','95/10/12/0','100/25/16/0')
+    $orders=@{red=@(0,1,2,3,4,5,6,7,8);blue=@(0,5,4,3,2,1,8,6,7)}
     $roles=@()
     $checks=foreach($name in $owned.Keys){
         $log=Read-RelayPeer $name
@@ -87,6 +93,9 @@ function Confirm-RelayRoles {
         $fields=$finish[0].Groups
         $role=$fields[1].Value
         $roles+=$role
+        if($Engineer -and !$log.Contains("WORKSHOP peer=$role replicated gun=150 upgrade=25")){
+            throw "Engineer build and upgrade replication failed on $role"
+        }
         if($name -eq 'server'){
             if($role -ne 'server' -or !$log.Contains('ROOM dedicated countdown players=2 ready=2 automatic=0 humansOnly=1')){
                 throw 'Missing two-player ready check'
@@ -107,7 +116,19 @@ function Confirm-RelayRoles {
             $m.Result('$1/$2/$3/$4')
         })
         if(($observed -join ',') -cne ($expected -join ',')){throw "Wrong role or denial sequence on $name. $observed"}
-        [ordered]@{name=$name;peer=$role;steps=$observed}
+        $inventory=@()
+        if($role -ne 'server'){
+            $other=if($role -eq 'red'){'blue'}else{'red'}
+            $inventory=@(foreach($m in [regex]::Matches($log,"RELAY_ROLES kit peer=$role role=(\d+) hp=(\d+) armor=(\d+) magazine=(\d+) backup=(\d+) observer=(\d+)")){
+                $m.Result('$1/$2/$3/$4/$5/$6')
+            })
+            $expectedKits=@(for($i=0;$i -lt 9;$i++){
+                $own=$orders[$role][$i]
+                "$own/$($kits[$own])/$($orders[$other][$i])"
+            })
+            if(($inventory -join ',') -cne ($expectedKits -join ',')){throw "Wrong owner kit or observer role on $name. $inventory"}
+        }
+        [ordered]@{name=$name;peer=$role;steps=$observed;inventory=$inventory}
     }
     if(($roles|Sort-Object) -join ',' -cne 'blue,red,server'){throw "Unexpected peer roles $roles"}
     $streams=@(Get-ChildItem -Path "$run\server\Saved\Stats" -Filter '*.jsonl' -File)
@@ -131,7 +152,11 @@ function Confirm-RelayRoles {
         $moves=@($flags|Where-Object actor -eq $id)
         # Each real spawn announces its starting role. Exclude only those
         # leading zeroes. Any other extra selection, even a zero, is a bug.
-        $pattern=if($id -eq $red){'^(?:0,)+1,2,3,4,5,0,5,0$'}else{'^(?:0,)+5,4,3,2,1,0,4,0$'}
+        $pattern=if($id -eq $red){'^(?:0,)+1,2,3,4,5,6,7,8,0,5,0$'}else{'^(?:0,)+5,4,3,2,1,8,6,7,0,4,0$'}
+        if($Engineer -and $id -eq $red){
+            if($sequence[-1].value -ne 8){throw "Engineer selection missing"}
+            $sequence=$sequence[0..($sequence.Count-2)]
+        }
         if(($sequence.value -join ',') -notmatch $pattern){throw "Wrong selection history for $id. $($sequence.value)"}
         if(($moves.event -join ',') -cne 'objective.take,objective.return' -or ($moves.value -join ',') -cne "$enemy,$enemy" -or
             $sequence[-3].seq -ge $moves[0].seq -or $moves[1].seq -ge $sequence[-2].seq){
@@ -141,7 +166,7 @@ function Confirm-RelayRoles {
     if((Get-FileHash -LiteralPath "$project\Binaries\Win64\UnrealEditor-ModArena.dll").Hash -ne $hash){throw 'Editor changed during proof'}
     [ordered]@{sha256=$hash;map=$Map;session=$streams[0].BaseName;port=$Port;red=$red;blue=$blue
         jitter=[bool]$Jitter;peers=$checks;changes=$changes;flags=$flags} | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath "$run\Report.json"
-    "PASS $Map. Both clients verified 14 stages, all six roles, private and public models, Kite tap and hold, four refusals and recovery."
+    "PASS $Map. Both clients verified 17 stages, all nine roles, owner kits, observer roles, private and public models, Kite tap and hold, four refusals and recovery."
 }
 
 function Invoke-RelayRoles([string]$Map,[int]$Port){

@@ -1,4 +1,5 @@
 #include "Fortress.h"
+#include "CanalPlay.h"
 #include "ArenaLighting.h"
 #include "FortressArt.h"
 #include "ArenaMode.h"
@@ -422,6 +423,10 @@ bool AArenaState::BuildFortress()
     Limit->SetCastShadow(false);
     if(GetNetMode()!=NM_DedicatedServer){
         Fortress::Daylight(this,High);
+        if(Layout==TEXT("2Fort") && !GUsingNullRHI){
+            auto* Canal=NewObject<UCanalEffects>(this);
+            Canal->RegisterComponent();
+        }
         if(Layout!=TEXT("2Fort") || !Skyline::CladArena(*this)){
             Fortress::Markers(this,Data);
             if(Layout!=TEXT("2Fort")) FortressArt::Dress(*this,Data);

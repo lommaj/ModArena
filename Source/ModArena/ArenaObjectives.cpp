@@ -1,9 +1,11 @@
 #include "ArenaMode.h"
 #include "FacingWorlds.h"
 #include "ArenaLagComp.h"
+#include "Conversion/RelayMode.h"
 #include "ArenaLimits.h"
 #include "Fortress.h"
 #include "Components/StaticMeshComponent.h"
+#include "Components/CapsuleComponent.h"
 #include "Engine/StaticMesh.h"
 #include "Kismet/GameplayStatics.h"
 #include "Materials/MaterialInstanceDynamic.h"
@@ -314,6 +316,8 @@ void AArenaMode::UpdateObjectives(float Dt)
         for(auto& P:Players){
             auto* Card=P->Scorecard();
             if(!Card || !Match->Flags.IsValidIndex(Card->Team) || P->Health<=0 || Match->Winner>=0) continue;
+            auto* Spy=Cast<ARelayRunner>(P.Get());
+            if(Spy && Spy->bFeigning) continue;
             const int32 Team=Card->Team, Enemy=1-Team;
             auto& Own=Match->Flags[Team];
             auto& Away=Match->Flags[Enemy];
@@ -322,10 +326,12 @@ void AArenaMode::UpdateObjectives(float Dt)
                 return FMath::Abs(Feet.Z-Point.Z)<105 && FVector::Dist2D(Feet,Point)<Radius;
             };
             if(Phase==0 && Own.ReturnAt>0 && Near(Own.Position,105)){
+                if(Spy) Spy->BreakDisguise();
                 ReturnFlag(Team);
                 Record(TEXT("objective.return"),P,Team);
             }
             if(Phase==1 && Away.Carrier<0 && Near(Away.Position,105)){
+                if(Spy) Spy->BreakDisguise();
                 Away.Carrier=Card->GetPlayerId();
                 Away.ReturnAt=0;
                 Away.Position=P->GetActorLocation();
@@ -333,6 +339,7 @@ void AArenaMode::UpdateObjectives(float Dt)
                 Record(TEXT("objective.take"),P,Enemy);
             }
             if(Phase==2 && Away.Carrier==Card->GetPlayerId() && Own.Home() && Near(CaptureZones[Team],CaptureRange[Team])){
+                if(Spy) Spy->BreakDisguise();
                 ReturnFlag(Enemy);
                 P->ClientMedal(TEXT("FLAG CAPTURED"),TEXT("TEAM POINT SCORED"),0);
                 Record(TEXT("objective.capture"),P,Enemy);
@@ -465,15 +472,35 @@ void AArenaMode::UpdateHazardsAndTeleporters(float Dt)
             for(const auto& Tel:Match->Teleporters){
                 if(FVector::Dist2D(Loc,Tel.Entry)<Tel.Radius && FMath::Abs(Loc.Z-Tel.Entry.Z-88.)<115.){
                     const FVector Dest=Tel.Exit+FVector(0,0,92.);
-                    // Telefrag any enemy standing on the exit pad!
+                    // An ally or a protected enemy may survive an exit contact. Queue at
+                    // the entry until both upright capsules fit, including in mid-jump.
+                    const auto* Body=P->GetCapsuleComponent();
+                    auto OccupiesExit=[&](const TObjectPtr<AArenaRunner>& Other){
+                        if(!IsValid(Other) || Other==P || Other->Health<=0) return false;
+                        const auto* Capsule=Other->GetCapsuleComponent();
+                        const FVector Delta=Other->GetActorLocation()-Dest;
+                        const double Radii=Body->GetScaledCapsuleRadius()+Capsule->GetScaledCapsuleRadius();
+                        const double Ends=Body->GetScaledCapsuleHalfHeight()+Capsule->GetScaledCapsuleHalfHeight()-Radii;
+                        return Delta.SizeSquared2D()+FMath::Square(FMath::Max(0.,FMath::Abs(Delta.Z)-Ends))<Radii*Radii;
+                    };
+                    if(Match->TeamGame() && Players.ContainsByPredicate([&](const auto& Other){
+                        return OccupiesExit(Other) && P->Scorecard() && Other->Scorecard() &&
+                            P->Scorecard()->Team==Other->Scorecard()->Team;
+                    })) break;
                     for(auto& Other:Players){
                         if(!IsValid(Other) || Other==P || Other->Health<=0) continue;
                         if(FVector::DistSquared(Other->GetActorLocation(),Dest)<92.*92.)
                             HurtPlayer(Other,500,P,nullptr,true,true,true,EArenaFatalSource::Explosion);
                     }
+                    if(Players.ContainsByPredicate(OccupiesExit)) break;
                     const double Speed2D=FMath::Max(460.,P->GetVelocity().Size2D());
                     const FVector ExitDir=FRotator(0.f,Tel.ExitYaw,0.f).Vector();
-                    P->SetActorLocation(Dest,false,nullptr,ETeleportType::TeleportPhysics);
+                    if(!P->SetActorLocation(Dest,false,nullptr,ETeleportType::TeleportPhysics)) break;
+                    // Another entrant can kill this carrier before the next objective tick.
+                    if(const auto* Card=P->Scorecard()){
+                        for(auto& Flag:Match->Flags)
+                            if(Flag.Carrier>=0 && Flag.Carrier==Card->GetPlayerId()) Flag.Position=P->GetActorLocation();
+                    }
                     P->LaunchCharacter(ExitDir*Speed2D+FVector(0,0,120.),true,true);
                     if(LagComp) LagComp->Clear(P);
                     if(auto* PC=Cast<APlayerController>(P->GetController())){

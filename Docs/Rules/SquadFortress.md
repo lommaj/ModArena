@@ -1,5 +1,7 @@
 # Squad Fortress rules and gaps
 
+> The six-role notes below describe an earlier build. See the [current nine-class field guide](../FortressClasses.md) for controls, equipment and balance.
+
 **Player request.** Keep this an optional mod called **Squad Fortress**. Support both fortress ideas from the Godot project, fast arena movement, the breadth of the Q3F arsenal, recognizable equipment and privately hosted matches. Use original models, layouts, sounds and code. The six existing roles, their balance, the flag rules and the proposed additions below are project decisions. The requested arsenal is still incomplete.
 
 ## Historical reference

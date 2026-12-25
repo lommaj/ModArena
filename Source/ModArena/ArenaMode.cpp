@@ -365,10 +365,11 @@ int32 AArenaMode::ImpactDamage_Implementation(FName Joint,bool Heavy)
     return Joint=="head"?110:(Heavy?105:36);
 }
 
-bool AArenaMode::TraceArenaPulse(FVector Start,FVector End,ACharacter* Source,FHitResult& Hit)
+bool AArenaMode::TraceArenaPulse(FVector Start,FVector End,ACharacter* Source,FHitResult& Hit,const AActor* Ignore)
 {
     auto* Who=Cast<AArenaRunner>(Source);
     FCollisionQueryParams Q(SCENE_QUERY_STAT(Pulse),false,Source);
+    if(Ignore) Q.AddIgnoredActor(Ignore);
     for(AImpactRig* Rig:Bots) if(IsValid(Rig) && (!Who || Rig->Fallen)) Q.AddIgnoredActor(Rig);
     FArenaLagComp::Trace(GetWorld(),Players,LagComp.Get(),Start,End,Source,Hit,Q);
     if(!Match->Window || Hit.GetActor()!=Match->Window || !CanCross(Who)) return false;
@@ -582,7 +583,7 @@ void AArenaMode::ResolveCore(ACharacter* Source,bool Heavy,FVector Start,FVector
         if(Target->Health>0 && !Protected && !Friendly){
             // Kite resolves its charged damage in the conversion.
             const bool bKite=RelayShooter && RelayShooter->RelayRole==Relay::Kite;
-            const bool bKiteHead=Precision && !Heavy && Value==Relay::KiteHeadDamage && bKite;
+            const bool bKiteHead=Precision && !Heavy && Value>=Relay::KiteHeadDamage && bKite;
             // Only a direct alternate rifle trace uses the class-contact path.
             // Explicit projectile and splash damage cannot inherit penetration.
             const bool bPierceArmor=bKite && Heavy && !Burst && !Value;
@@ -1019,11 +1020,18 @@ void AArenaMode::Tick(float Dt)
 
 bool AArenaMode::ClaimSupply(AArenaRunner* P,FVector Position)
 {
-    if(!HealthItem || PickupTime>0 || P->Health<=0 || P->Health>=100 ||
+    if(!HealthItem || PickupTime>0 ||
         FVector::Distance(Position,HealthItem->GetComponentLocation())>=100) return false;
-    Record(TEXT("pickup.health"),P,FMath::Min(35,100-P->Health));
-    P->Health=FMath::Min(100,P->Health+35);
-    PickupTime=9;
+    const int32 Gain=ArenaGear::SupplyGain(Match->Layout,P->Health);
+    if(!Gain) return false;
+    Record(TEXT("pickup.health"),P,Gain);
+    P->Health+=Gain;
+    PickupTime=ArenaGear::SupplyDelay(Match->Layout);
+    if(Match->Layout=="FacingWorlds"){
+        P->OverhealDecayAccum=0.f;
+        P->ClientMedal(TEXT("BIG KEG OF HEALTH"),FString::Printf(TEXT("+%d HEALTH"),Gain),0);
+        P->ForceNetUpdate();
+    }
     P->Feedback(7);
     return true;
 }

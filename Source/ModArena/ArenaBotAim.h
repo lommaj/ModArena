@@ -42,7 +42,7 @@ struct FArenaBotAim
         SampleAge=0;
     }
 
-    FRotator Track(float Dt,FVector Eye,bool Hard,bool Beam,double Lead=0.)
+    FRotator Track(float Dt,FVector Eye,bool Hard,bool Beam,double Lead=0.,bool Scoped=false)
     {
         Age+=Dt;
         SampleAge+=Dt;
@@ -55,7 +55,7 @@ struct FArenaBotAim
         const double Horizon=FMath::Clamp(SampleAge-(Hard?.027:.055),-.06,.11)+Lead;
         const FVector Offset=Last+Velocity*Horizon-Eye;
         const FVector Right=FVector::CrossProduct(FVector::UpVector,Offset).GetSafeNormal();
-        const double Width=(18.+Range*.037)*(Hard?.71:1.)*(Beam?1.22:1.)*
+        const double Width=(18.+Range*(Scoped?.002:.037))*(Hard?.71:1.)*(Beam?1.22:1.)*
             (1.+.32*FMath::Clamp(1.-Age/1.15,0.,1.));
         // Crossing the sightline is harder to follow than running straight
         // at the bot. Only use velocity estimated from visible samples.
@@ -68,7 +68,7 @@ struct FArenaBotAim
             return FRotator::NormalizeAxis(Current+FMath::Clamp(FRotator::NormalizeAxis(Goal-Current),-Limit,Limit));
         };
         View=FRotator(Turn(View.Pitch,Wanted.Pitch),Turn(View.Yaw,Wanted.Yaw),0.);
-        Aligned=(View.Vector()|To.GetSafeNormal())>.993;
+        Aligned=(View.Vector()|To.GetSafeNormal())>(Scoped?.999995:.993);
         return View;
     }
 

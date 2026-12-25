@@ -24,6 +24,8 @@ struct FMechanism
     static void Remove(USceneComponent* Parent);
     void Bind(USceneComponent* Parent,ArenaCatalog::EForm Form);
     void Fire();
+    void Spin(float Dt,float Fraction);
+    double RotorAngle=0., RotorSpeed=0.;
     // Return normalized light pulse. Magazine motion is driven by the existing reload clock.
     float Advance(float Dt,double Reload=0,bool Enabled=true);
     FTransform Pose(double Reload) const;

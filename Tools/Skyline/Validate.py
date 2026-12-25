@@ -12,6 +12,64 @@ for name,b in bounds.items():
     expected=[op(pt[i] for pt in points) for op in (min,max) for i in range(3)]
     assert max(abs(a-e) for a,e in zip(b,expected))<1,(name,b,expected)
 print('Verified',len(bounds),'world bounds')
+if 'SM_SC_2Fort' in bounds:
+    from math import hypot
+    assert {'SM_SC_FortSteam','SM_SC_FortFan','SM_SC_FortCanal'}.issubset(bounds)
+    fan=bpy.data.meshes['SM_SC_FortFan']
+    assert sum(o.data==fan for o in bpy.data.objects)==4
+    # The four moving rotors must clear the stationary ring and safety grille.
+    assert max(hypot(v.co.y,v.co.z) for v in fan.vertices)<114
+    assert max(abs(v.co.x) for v in fan.vertices)<20
+    m=bpy.data.meshes['SM_SC_FortCanal']
+    assert all(f.normal.z>0 and f.use_smooth for f in m.polygons)
+    assert min(v.co.y for v in m.vertices)==-1612 and max(v.co.y for v in m.vertices)==1612
+    joints={}
+    for v in m.vertices:
+        x,y,z=v.co
+        t=min(1,max(0,(abs(x)-2300)/200))
+        assert abs(z-(214-211*t*t*(3-2*t)))<2.3,(x,y,z)
+        if abs(x)==1540 and 600<=abs(y)<=1160:
+            joints.setdefault((x,y),[]).append(z)
+    assert len(joints)==116 and all(len(z)==2 and max(z)-min(z)<.01 for z in joints.values())
+    for idx,c in enumerate(m.uv_layers.active.data):
+        x,y,_=m.vertices[m.loops[idx].vertex_index].co
+        assert abs(c.uv.x*835-x)<.01 and abs(c.uv.y*835-y)<.01,idx
+    print('Verified four fan sockets, six water boundaries, four spill joins and continuous UVs')
+if 'SM_SC_FacingWorlds' in bounds:
+    from math import hypot
+    # Each belt rolls about X. Project each triangle onto its own radial
+    # axis to conservatively bound the entire triangle, including its edges.
+    for name in ('SM_SC_FaceDust','SM_SC_FaceBelt'):
+        assert name in bounds,name
+        mesh=bpy.data.meshes[name]
+        radius=float('inf')
+        for f in mesh.polygons:
+            _,y,z=f.center
+            d=hypot(y,z)
+            assert d>0,(name,f.index)
+            for i in f.vertices:
+                p=mesh.vertices[i].co
+                radius=min(radius,(p.y*y+p.z*z)/d)
+        assert 5100<radius<float('inf'),(name,radius)
+        print(name,'swept clearance radius in cm',round(radius,1))
+    mesh=bpy.data.meshes['SM_SC_FacingWorlds']
+    # The two sloped lanes rise to a 680 cm plateau. Decorative chips
+    # must stay below the surveyed surface and face up at the top rim.
+    def surface(x):return max(0,min(680,(2800-abs(x))*680/2540))
+    crust=mesh.materials.find('Crust')
+    talus=mesh.materials.find('Talus')
+    assert min(crust,talus)>=0
+    lip_faces=0
+    for face in mesh.polygons:
+        if face.material_index not in (crust,talus):continue
+        for i in face.vertices:
+            v=mesh.vertices[i].co
+            assert v.z<=surface(v.x)+.05,(face.index,tuple(v))
+        if face.material_index==crust and face.center.z<surface(face.center.x)-1:
+            assert face.normal.z>0,face.index
+            lip_faces+=1
+    assert lip_faces
+    print('Verified shelf clearance and',lip_faces,'upward facing lip triangles')
 if 'SM_SC_Riad' in bounds:
     # TGA bytes in BGRA order, column points north, row points east.
     survey=(out/'T_Riad_Street.tga').read_bytes()

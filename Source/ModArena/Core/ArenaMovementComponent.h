@@ -14,6 +14,8 @@ public:
     static FVector Accelerate(FVector V,FVector Wish,bool Ground,float Dt,const FArenaRules& Rules,FVector* Mean=nullptr,float Pace=1.f,bool Knocked=false);
 private:
     virtual void MaintainHorizontalGroundVelocity() override;
+    virtual void UpdateCharacterStateBeforeMovement(float DeltaSeconds) override;
+    virtual void PhysSwimming(float Dt,int32 Iterations) override;
     FVector PlannedMean=FVector::ZeroVector, PlannedEnd=FVector::ZeroVector;
     bool bGroundStep=false;
 };

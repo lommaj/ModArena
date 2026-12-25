@@ -184,6 +184,9 @@ static constexpr FVoice Voices[]={
     {TEXT("wrench"),118,1640,.62f,1.24f,
         {0,440,136,5,28,.96f},{2,1860,720,6,22,.56f},
         {22,280,118,8,26,.64f},{18,620,240,6,24,.58f}},
+    {TEXT("injector"),238,3640,.38f,.86f,
+        {0,810,190,5,19,.64f},{1,2140,810,4,11,.42f},
+        {117,380,147,9,28,.46f},{144,494,165,11,23,.53f}},
     {TEXT("railpistol"),218,4650,.56f,.88f,
         {0,1420,285,10,48,.88f},{2,2480,1120,9,58,.42f},
         {20,880,960,14,72,.44f},{44,1960,1040,12,68,.48f}},
@@ -332,6 +335,14 @@ static TArray<int16> Render(const FVoice& Voice,bool Alternate)
         AddBlastNoise(Mix,Seed,1800.f,330.f,10.f,20.f,.78f);
         AddGesture(Mix,{0,280,95,7,18,.74f},1.f);
         AddMechClick(Mix,Seed+19,29,2680.f,8.f,.49f);
+    }else if(Action==TEXT("injector")){
+        // Spring latch, pneumatic release and the plunger returning home.
+        Mix.Reset();
+        Mix.SetNumZeroed(Voice.LengthMS*FramesPerMS);
+        AddMechClick(Mix,Seed,0,3450.f,9.f,.88f);
+        AddBlastNoise(Mix,Seed+17,6200.f,960.f,52.f,64.f,1.5f,6.f,9);
+        AddGesture(Mix,Alternate?Voice.AlternateReply:Voice.PrimaryReply,Pitch);
+        AddMechClick(Mix,Seed+29,Alternate?153:127,2180.f,15.f,.53f);
     }else if(Action==TEXT("knot")){
         Mix.Reset();
         Mix.SetNumZeroed(Voice.LengthMS*FramesPerMS);

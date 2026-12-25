@@ -83,7 +83,7 @@ void ARelayRunner::CheckRelayMenu(APlayerController* PC,const AArenaState& State
     if(Step==8 && !Deadline) Deadline=ReadyAt;
     const bool Good=bRoleMenu==Phase.Open && bool(PC->bShowMouseCursor)==Phase.Open &&
         bFrontFocus==Phase.Open && !bMenu && !bRoleRelease && !WaitingForRole() &&
-        RelayRole==Phase.Role && LastAccepted==Accepted && Flash<=0 && Health==100 &&
+        RelayRole==Phase.Role && LastAccepted==Accepted && Flash<=0 && Health==MaxHP() &&
         (!Full || (DeniedReason==Relay::TeamFull && DeniedUntil>GetWorld()->GetTimeSeconds())) &&
         (Step<8?SupportReady():(!SupportReady() && ReadyAt==Deadline)) &&
         (Protected?(Barrier==12 && BarrierUntil>State.Elapsed):Barrier==0) &&
@@ -108,7 +108,7 @@ void ARelayRunner::CheckRelayMenu(APlayerController* PC,const AArenaState& State
         Bindings.Assign(EKeys::E,EKeys::MiddleMouseButton,Notice);
     }
     // Use independently specified target centers and an inter-row gap.
-    float U=720,V=308;
+    float U=720,V=284.5f;
     if(Phase.Click==RelayMenu::Close){U=956; V=201;}
     else if(Phase.Click==RelayMenu::Support) V=618;
     else if(Phase.Click>=0 && Phase.Click<Relay::Count) V=266.5f+36.f*Phase.Click;

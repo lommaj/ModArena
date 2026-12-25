@@ -153,8 +153,8 @@ static void Present(ARelayRunner& Runner,const AArenaState* State,float Dt,bool 
 {
     const auto* Card=Runner.Scorecard();
     const auto* Rig=Runner.GetMesh();
-    const bool Eligible=!Watched && State && State->bFromLobby && State->Ready && !State->bLobbyOpen &&
-        State->Playlist=="CTF" && State->Winner<0 && State->Warmup<=0 && State->Alloy &&
+    const bool Eligible=!Watched && !Runner.bFeigning && State && State->bFromLobby && State->Ready && !State->bLobbyOpen &&
+        (State->Playlist=="CTF" || State->AttackDefendGame()) && State->Winner<0 && State->Warmup<=0 && State->Alloy &&
         IsValid(Card) && !Card->IsOnlyASpectator() && (Card->Team==0 || Card->Team==1) &&
         (!Runner.IsLocallyControlled() || Card->IsABot()) && Runner.Health>0 && !Runner.Frozen &&
         !Runner.bHiddenForFall && !Runner.IsHidden() && !Runner.IsActorBeingDestroyed() &&

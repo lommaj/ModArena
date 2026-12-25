@@ -57,7 +57,7 @@ def mesh(name,bev=0,fbx=True,sky=False):
         if bev:
             edges=[e for e in bm.edges if e.is_manifold and e.calc_face_angle()>.68 and e.calc_length()>bev*2]
             bmesh.ops.bevel(bm,geom=edges,offset=bev,segments=3 if name.endswith('Launch') else 2,clamp_overlap=False,profile=.5,affect='EDGES')
-        if name in ('SM_SC_Riad','SM_SC_FacingWorlds','SM_SC_2Fort') or name.startswith('SM_SC_Loose') or name in ('Step-through scooter','Citrus handcart','Tea tray and poufs'):
+        if name in ('SM_SC_Riad','SM_SC_FacingWorlds','SM_SC_2Fort','SM_SC_FortCanal') or name.startswith('SM_SC_Loose') or name in ('Step-through scooter','Citrus handcart','Tea tray and poufs'):
             # Smooth rolled and turned surfaces, keeping hard breaks at rims.
             bm.normal_update()
             for f in bm.faces:f.smooth=True
@@ -101,10 +101,13 @@ def mesh(name,bev=0,fbx=True,sky=False):
                     if abs(v.x)+abs(v.y)<.01:u=.5+atan2(-f.center.y,f.center.x)/tau
                     if f.center.x<0 and abs(v.y)<.01:u=1 if f.center.y<0 else 0
                     values.extend([u,.5+asin(max(-1,min(1,v.normalized().z)))/pi])
-                elif name in ('SM_SC_2Fort','SM_SC_FacingWorlds'):
+                elif name in ('SM_SC_2Fort','SM_SC_FacingWorlds','SM_SC_FaceDust','SM_SC_FaceBelt','SM_SC_FortFan','SM_SC_FortCanal'):
                     repeat=night_scale.get(keys[f.material_index],170)
-                    a,b=((1,2),(0,2),(0,1))[axis]
+                    # Preserve the same moving normal field through the steep
+                    # chute. Dominant-axis unwrap would cut two seams per spill.
+                    a,b=(0,1) if name=='SM_SC_FortCanal' else ((1,2),(0,2),(0,1))[axis]
                     values.extend([v[a]/repeat,v[b]/repeat])
+                elif name=='SM_SC_FortSteam':values.extend(steam_uv[tuple(v)])
                 elif keys[f.material_index]=='Wool':
                     values.extend(wool_coords[tuple(v)])
                 elif keys[f.material_index] in ('Faience','Peel'):
@@ -521,6 +524,8 @@ for index,path in enumerate(paths):
     s=scene('%02d • '%(index+1)+name)
     space=name in ('FacingWorlds','SpaceCTF','LongestYard','Morpheus')
     indoor=name in ('CampingGrounds','Deck16')
+    if name=='FacingWorlds':drift_field()
+    if name=='2Fort':pump_assets()
     if name in neon:night_build(name,rows)
     elif space:orbital()
     elif indoor:chamber()

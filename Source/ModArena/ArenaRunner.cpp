@@ -1,5 +1,7 @@
 #include "Core/ArenaRunner.h"
 #include "ArenaMode.h"
+#include "CanalPlay.h"
+#include "Misc/ScopeExit.h"
 #if WITH_EDITOR
 namespace ArenaIceCaptureProof { void Observe(AArenaRunner& Local,AArenaState& S); }
 #endif
@@ -456,7 +458,9 @@ void AArenaRunner::ServerPulse_Implementation(bool Heavy)
     }
     if(auto* RelayPawn=Cast<ARelayRunner>(this); RelayPawn && RelayPawn->RelayRole==Relay::Kite &&
        !RelayPawn->AcceptKiteShot(Now,Heavy)) return;
-    if(auto* Salt=Cast<ASaltRunner>(this)){
+    if(auto* RolePawn=Cast<ARelayRunner>(this)){
+        if(!RolePawn->SpendRound(Heavy)) return;
+    }else if(auto* Salt=Cast<ASaltRunner>(this)){
         if(Salt->ThrowingGrenade() || (Heavy && Salt->Ammo.Reloading())) return;
         if(!Heavy && !Salt->TrySpendAmmo()) return;
     }else if(!UArenaGear::Commit(this,Heavy)) return;
@@ -563,6 +567,14 @@ void AArenaRunner::UpdateRespawnView(APlayerController* PC,const AArenaState* St
 void AArenaRunner::CalcCamera(float DeltaTime,FMinimalViewInfo& OutResult)
 {
     Super::CalcCamera(DeltaTime,OutResult);
+    // Use the final eye, including any spectated or guided view.
+    ON_SCOPE_EXIT {
+        const auto* S=GetWorld()->GetGameState<AArenaState>();
+        if(S && S->Layout==TEXT("2Fort") && Canal::Underwater(OutResult.Location)){
+            Canal::Grade(OutResult.PostProcessSettings);
+            OutResult.PostProcessBlendWeight=1;
+        }
+    };
     const auto* PC=GetWorld()->GetFirstPlayerController();
     const auto* Viewer=PC && PC->IsLocalController()?Cast<AArenaRunner>(PC->GetPawn()):nullptr;
     if(Viewer==this && GuidedMissileId!=0){
@@ -624,14 +636,16 @@ void AArenaRunner::Tick(float Dt)
         if(Health>0 && !Frozen && !State->bLobbyOpen && State->Winner<0 && GetWorld()->AllowAudioPlayback()){
             const auto* MoveComp=GetCharacterMovement();
             const bool Falling=MoveComp && MoveComp->IsFalling();
+            const bool Swimming=MoveComp && MoveComp->IsSwimming();
             const bool Landed=bWasFalling && !Falling;
             bWasFalling=Falling;
             const auto* SaltMove=Cast<ASaltRunner>(this);
             const bool bQuiet=SaltMove && (SaltMove->bSilentWalk || SaltMove->bSaltCrouched);
             const float Speed2D=float(GetVelocity().Size2D());
-            if(!Falling && Speed2D>120.f && !bQuiet) FootstepStride+=Speed2D*Dt;
+            if(Swimming) FootstepStride+=FMath::Min(Speed2D,225.f)*Dt;
+            else if(!Falling && Speed2D>120.f && !bQuiet) FootstepStride+=Speed2D*Dt;
             else if(Falling) FootstepStride=0.f;
-            if((Landed && !bQuiet) || FootstepStride>=215.f){
+            if((Landed && !bQuiet) || FootstepStride>=(Swimming?174.f:215.f)){
                 FootstepStride=0.f;
                 ++FootstepCount;
                 if(auto* Pool=State->FindComponentByClass<UArenaGearPool>()){
@@ -649,6 +663,7 @@ void AArenaRunner::Tick(float Dt)
                         else if(Hint.Contains(TEXT("Rock")) || Hint.Contains(TEXT("Soil")) || Hint.Contains(TEXT("Crag")) || Hint.Contains(TEXT("Gravel")) || Hint.Contains(TEXT("Cliff"))) Surf=2;
                         else if(Hint.Contains(TEXT("Water")) || Hint.Contains(TEXT("Wet")) || Hint.Contains(TEXT("Puddle")) || Hint.Contains(TEXT("Drain"))) Surf=3;
                     }
+                    if(MoveComp && MoveComp->IsSwimming()) Surf=3;
                     Pool->PlayFootstep(Feet,IsLocallyControlled(),Surf,Landed?1.35f:1.f);
                 }
             }
@@ -662,7 +677,12 @@ void AArenaRunner::Tick(float Dt)
     if(State->bFromLobby && Health>0 && !Frozen){
         const auto* RunGear=FindComponentByClass<UArenaGear>();
         const uint8 RunSlot=RunGear?RunGear->ConfirmedSlot():0;
-        const auto& RunRow=ArenaCatalog::View(State,RunSlot,ArenaCatalog::Kit(this));
+        // The third-person grip must match the visible disguise weapon. Keep
+        // authoritative weapon selection and the owner's viewmodel unchanged.
+        const auto* Masked=Cast<ARelayRunner>(this);
+        const bool ShowMask=Masked && Masked->RelayRole==Relay::Spy &&
+            Masked->DisguiseTeam>=0 && Masked->DisguiseRole<Relay::Count;
+        const auto& RunRow=ArenaCatalog::View(State,RunSlot,ShowMask?Masked->DisguiseRole:ArenaCatalog::Kit(this));
         ArenaBotMotion::Update(GetMesh(),GetVelocity(),GetActorForwardVector(),
             FRotator::NormalizeAxis(BodyAim.Pitch),GetCharacterMovement() && GetCharacterMovement()->IsFalling(),
             RunRow.Form,bIsCrouched,Flash);
@@ -716,7 +736,7 @@ void AArenaRunner::Tick(float Dt)
         GetMesh()->SetVisibility(true,true);
     }
     if(BattleSuitTime>0.f) BattleSuitTime=FMath::Max(0.f,BattleSuitTime-Dt);
-    if(HasAuthority() && Health>100 && !State->ClanArenaGame() && RegenTime<=0.f && State->Warmup<=0 && !State->bLobbyOpen && State->Winner<0){
+    if(HasAuthority() && Health>100 && !IsA<ARelayRunner>() && !State->ClanArenaGame() && RegenTime<=0.f && State->Warmup<=0 && !State->bLobbyOpen && State->Winner<0){
         OverhealDecayAccum+=Dt;
         while(OverhealDecayAccum>=1.f && Health>100){
             --Health;
@@ -1077,7 +1097,7 @@ void AArenaRunner::Tick(float Dt)
     const bool bCircuit=ArenaCatalog::IsCircuit(State);
     const bool NextMap=Key(EKeys::F4), SwitchRules=!bCircuit && Key(EKeys::F3), ChangePractice=Key(EKeys::F5);
     const bool StartLab=Key(EKeys::F2);
-    if((Key(EKeys::R) && State->Playlist!="SALTRUN") || NextMap || SwitchRules || ChangePractice || StartLab){
+    if((Key(EKeys::R) && State->Playlist!="SALTRUN" && !IsA<ARelayRunner>()) || NextMap || SwitchRules || ChangePractice || StartLab){
         const auto* Mode=GetWorld()->GetAuthGameMode<AArenaMode>();
         if(!Mode || GetNetMode()!=NM_Standalone) return;
         FString Map=State->Layout, Profile=R.Title;
@@ -1145,10 +1165,14 @@ void AArenaRunner::Tick(float Dt)
     // uses the same hold-to-zoom camera as the base arena.
     const auto* CircuitGear=bCircuit?FindComponentByClass<UArenaGear>():nullptr;
     const bool NeedleZoom=CircuitGear && CircuitGear->DisplaySlot()==CircuitPlay::Needle;
+    auto* RolePawn=Cast<ARelayRunner>(this);
+    const bool Rifle=RolePawn && RolePawn->RelayRole==Relay::Kite;
+    const bool Lens=Rifle && Right && !RolePawn->ReloadEnd && State->Warmup<=0;
+    if(RolePawn) RolePawn->SampleHandling(Input.bPrimaryHeld && !Right && State->Warmup<=0,Lens);
     const float NormalFov=PlayerFov>0?PlayerFov:R.Fov;
     AcceptedLook=Live && PC->GetViewTarget()==this && !PC->bShowMouseCursor;
-    const float CurrentFov=AcceptedLook?WeaponFocus.Step(NeedleZoom?ArenaAim::EMode::Zoom:Use,Tactical?ArenaCatalog::Kit(this):0,
-        Right,Input.bSecondaryPressed,Dt,NormalFov,bStableView):NormalFov;
+    const float CurrentFov=AcceptedLook?WeaponFocus.Step((NeedleZoom || Rifle)?ArenaAim::EMode::Zoom:Use,Tactical?ArenaCatalog::Kit(this):0,
+        Rifle?Lens:Right,Input.bSecondaryPressed,Dt,NormalFov,bStableView):NormalFov;
     Eyes->SetFieldOfView(CurrentFov);
     const float AimScale=LookScale*ArenaAim::FFocus::MouseRatio(CurrentFov,NormalFov);
     float X=0,Y=0;
@@ -1167,7 +1191,12 @@ void AArenaRunner::Tick(float Dt)
         }
         return;
     }
-    AddMovementInput(Facing.Vector(),Input.MoveForward);
+    if(GetCharacterMovement()->IsSwimming()){
+        // Use normal predicted movement input for pitch, dive and rise.
+        AddMovementInput(View.Vector(),Input.MoveForward);
+        const bool Dive=PC->IsInputKeyDown(Bindings.Key(EKeys::LeftControl));
+        if(Input.bJumpHeld || Dive) AddMovementInput(FVector::UpVector,Input.bJumpHeld?1.f:-1.f);
+    }else AddMovementInput(Facing.Vector(),Input.MoveForward);
     AddMovementInput(Facing.RotateVector(FVector::RightVector),Input.MoveRight);
     // UT99 Circuit double-tap directional ground & wall dodging (W/A/S/D within 240 ms).
     if(bCircuit && AcceptedLook && State->Warmup<=0){
@@ -1367,13 +1396,14 @@ void AArenaRunner::Tick(float Dt)
             CircuitTrigger.Reset(ActiveSlot);
         }
     }
-    const bool Secondary=!NeedleZoom && ((Use==ArenaAim::EMode::Alternate && Right) || Utility);
+    const bool Secondary=Rifle?PC->IsInputKeyDown(EKeys::Z):(!NeedleZoom && ((Use==ArenaAim::EMode::Alternate && Right) || Utility));
     bool Heavy=Secondary || State->BeamGame() || (NeedleZoom && Right);
     if(auto* RelayPawn=Cast<ARelayRunner>(this); RelayPawn && RelayPawn->RelayRole==Relay::Kite){
-        const bool Charged=RelayPawn->SampleKiteCharge(Input.bPrimaryHeld && !Heavy && State->Warmup<=0);
+        const bool Charged=RelayPawn->SampleKiteCharge(Input.bPrimaryHeld && !Heavy && !RelayPawn->ReloadEnd && State->Warmup<=0);
         if(!Charged || State->Warmup>0) return;
     }
     if(!Secondary && !Input.bPrimaryHeld) return;
+    if(RolePawn && (RolePawn->bFeigning || !RolePawn->CanPredictShot(Heavy))) return;
     auto* Gear=FindComponentByClass<UArenaGear>();
     if(bCircuit && Secondary && Gear){
         const auto Selected=Gear->DisplaySlot();
@@ -1390,6 +1420,7 @@ void AArenaRunner::Tick(float Dt)
     if(NextPulse<=0){
         const bool Blade=Salt && Salt->Kit==SaltShop::Knot;
         if(Blade) Salt->StartBladeThrust();
+        else if(RolePawn && RolePawn->HasContactTool()) RolePawn->LocalContactAt=GetWorld()->GetTimeSeconds();
         else{
             Flash=.085f;
             if(Salt && !Heavy) Salt->LocalShotFrame=GFrameCounter;

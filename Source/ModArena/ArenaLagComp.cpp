@@ -10,9 +10,12 @@
 
 static bool HasArenaReaction(const AArenaRunner& Runner)
 {
-    if (!Runner.Wounds.Serial || !Runner.GetMesh()) return false;
+    if (!Runner.GetMesh()) return false;
     const auto* Anim = Cast<UArenaLocomotionAnimInstance>(Runner.GetMesh()->GetAnimInstance());
-    return Anim && Anim->GetReaction().Active();
+    // The feigned body is still alive. Use the same articulated, rewindable
+    // collision as an injury response throughout collapse and stand-up.
+    return Anim && (Anim->GetLocomotionProxy().FeignPhase>0.f ||
+        (Runner.Wounds.Serial && Anim->GetReaction().Active()));
 }
 
 void FArenaLagComp::FBodyPose::Capture(const AArenaRunner& Runner)

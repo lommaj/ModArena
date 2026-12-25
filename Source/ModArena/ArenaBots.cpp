@@ -2,6 +2,7 @@
 #include "GoreLab.h"
 #include "ArenaTeamBots.h"
 #include "ArenaCatalog.h"
+#include "ArenaGear.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Components/CapsuleComponent.h"
 #include "Components/StaticMeshComponent.h"
@@ -249,8 +250,8 @@ bool AArenaMode::Steer(int32 Index,AArenaRunner* Target,float Dt)
     if(!G) return S.Sees;
     if(S.Intent==EIntent::Recover && PickupTime<=0 && HealthItem &&
         FVector::Distance(P,HealthItem->GetComponentLocation())<100){
-        S.HP=FMath::Min(S.HP+35,100);
-        PickupTime=9;
+        S.HP+=ArenaGear::SupplyGain(Match->Layout,S.HP);
+        PickupTime=ArenaGear::SupplyDelay(Match->Layout);
         ++S.Pickups; ++BotPickups;
     }
     FVector Steering=S.Goal;

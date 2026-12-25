@@ -43,7 +43,9 @@ void AArenaMode::Record(const TCHAR* Event,AArenaRunner* Player,int32 Value,int3
     // Match notices are available even when local telemetry is disabled.
     if(Match && (FCString::Strncmp(Event,TEXT("objective."),10)==0 || FCString::Strcmp(Event,TEXT("round.overtime"))==0)){
         const auto* Source=Player?Player->Scorecard():nullptr;
-        Match->Announce(FName(Event),Source?Source->GetPlayerId():ActorId,Value);
+        const int32 SourceId=Source?Source->GetPlayerId():ActorId;
+        Match->Announce(FName(Event),SourceId,Value);
+        if(TeamBots) ObserveBotObjective(Event,SourceId,Value);
     }
     auto* Out=StatsWriter.Get();
     if(!Out || !Match) return;

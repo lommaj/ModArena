@@ -34,6 +34,8 @@ inline constexpr double Roof=2990;
 bool FindDrop(UWorld& World,const FCollisionQueryParams& Query,FVector& Position);
 
 inline FVector Flag(double S){return {S*5320.,0.,0.};}
+inline FVector Portal(double S,bool Upper){return {S*5050.,Upper?851.:-851.,0.};}
+inline FVector Overwatch(double S){return {S*3630.,0.,Roof};}
 inline FVector Start(double S,int32 Slot){
     return {S*(4050.+750.*((Slot/2)%3)),(Slot%2?-1.:1.)*S*1480.,0.};
 }
@@ -50,6 +52,9 @@ void Paths(Visit Connect)
                 {S*3070,K*1240,0},{S*3450,K*1480,0},{S*4050,K*1480,0},{S*4800,K*1480,0},{S*5550,K*1480,0},
                 {S*5950,K*1300,0},{S*6030,0,0}});
             Connect(TArray<FVector>{{S*3070,K*285,0},{S*3070,0,0}});
+            // The portal is a terminal approach. Teleportation is one-way and
+            // the actual receiver, never a graph edge, moves a runner upstairs.
+            Connect(TArray<FVector>{{S*4420,K*510,0},{S*4780,K*690,0},Portal(S,K>0)});
         }
     }
     Connect(TArray<FVector>{{0,-Lane,Crest},{0,0,Crest},{0,Lane,Crest}});

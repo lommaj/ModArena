@@ -1,4 +1,5 @@
 #pragma once
+#include "ArenaActionPath.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
 
@@ -27,6 +28,6 @@ inline bool Complete(const USceneComponent* Parent)
        Action->GetGenerateOverlapEvents() || Action->GetCollisionEnabled()!=ECollisionEnabled::NoCollision ||
        Action->CanEverAffectNavigation() || !Action->GetRelativeTransform().IsValid()) return false;
     return Action->GetStaticMesh()->GetOutermost()->GetName()==
-        TEXT("/Game/Pickups/Armory/Actions/")+Stock->GetStaticMesh()->GetName()+TEXT("_Action");
+        ArenaActionPath(Stock->GetStaticMesh()->GetName());
 }
 }

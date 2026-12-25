@@ -3,6 +3,8 @@
 #include "ArenaMode.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
+#include "Misc/PackageName.h"
+#include "GameFramework/RotatingMovementComponent.h"
 #include "Components/TextRenderComponent.h"
 #include "Materials/MaterialInterface.h"
 #include "Materials/Material.h"
@@ -12,18 +14,18 @@
 
 namespace Skyline
 {
-static UStaticMeshComponent* Place(AArenaState& S,FString Name,FVector At,double Yaw,double Scale=1.)
+static UStaticMeshComponent* Place(AArenaState& S,FString Name,FVector At,double Yaw,double Scale=1.,bool Moving=false)
 {
     auto* Mesh=LoadObject<UStaticMesh>(nullptr,*(TEXT("/Game/Foundry/Skyline/SM_SC_")+Name));
     if(!Mesh) return nullptr;
     auto* C=NewObject<UStaticMeshComponent>(&S);
     C->ComponentTags.Add(TEXT("SkylineArt"));
-    C->SetMobility(EComponentMobility::Static);
+    C->SetMobility(Moving?EComponentMobility::Movable:EComponentMobility::Static);
     C->SetStaticMesh(Mesh);
     C->SetCollisionEnabled(ECollisionEnabled::NoCollision);
     C->SetCanEverAffectNavigation(false);
     C->SetWorldTransform(FTransform(FRotator(0,Yaw,0),At,FVector(Scale)));
-    if(Name==TEXT("Horizon")){
+    if(Name==TEXT("Horizon") || Moving){
         C->SetCastShadow(false);
         C->SetVisibleInRayTracing(false);
         C->SetAffectDistanceFieldLighting(false);
@@ -92,14 +94,47 @@ bool CladArena(AArenaState& S)
     TSet<FName> Required={TEXT("M_SC_Keel"),TEXT("M_SC_Ceramica")};
     if(Fort){
         Required.Add(TEXT("M_SC_Rainstone"));
-        Required.Add(TEXT("M_SC_Brine"));
-    }else Required.Add(TEXT("M_SC_Regolith"));
+        // Brine uses a separate translucent surface outside Nanite.
+    }else{
+        Required.Add(TEXT("M_SC_Regolith"));
+        Required.Add(TEXT("M_SC_Crust"));
+        Required.Add(TEXT("M_SC_Talus"));
+    }
     for(int32 I=0;I<Shell->GetNumMaterials();++I){
         if(auto* Material=Shell->GetMaterial(I)) Required.Remove(Material->GetFName());
     }
     if(!Required.IsEmpty()){
         Shell->DestroyComponent();
         return false;
+    }
+    if(Fort){
+        auto* Canal=Place(S,TEXT("FortCanal"),FVector::ZeroVector,0);
+        if(!Canal || !Canal->GetMaterial(0) || Canal->GetMaterial(0)->GetFName()!=TEXT("M_SC_Brine")){
+            if(Canal) Canal->DestroyComponent();
+            Shell->DestroyComponent();
+            return false;
+        }
+        Canal->SetCastShadow(false);
+        Canal->SetAffectDistanceFieldLighting(false);
+        Canal->ComponentTags.Add(TEXT("FortWater"));
+        if(FPackageName::DoesPackageExist(TEXT("/Game/Foundry/Skyline/SM_SC_FortSteam"))){
+            if(auto* Steam=Place(S,TEXT("FortSteam"),FVector::ZeroVector,0)){
+                Steam->SetCastShadow(false);
+                Steam->SetVisibleInRayTracing(false);
+                Steam->SetAffectDistanceFieldLighting(false);
+                Steam->ComponentTags.Add(TEXT("FortSteam"));
+            }
+        }
+        for(double Side:{-1.,1.}) for(double K:{-1.,1.}){
+            auto* Fan=Place(S,TEXT("FortFan"),{Side*5482,K*796,196},0,1.,true);
+            if(!Fan) continue;
+            auto* Motion=NewObject<URotatingMovementComponent>(&S);
+            Motion->ComponentTags.Add(TEXT("FortFan"));
+            Motion->bAutoRegisterUpdatedComponent=false;
+            Motion->RotationRate=FRotator(0,0,Side*K*(K>0?99.:120.));
+            Motion->SetUpdatedComponent(Fan);
+            Motion->RegisterComponent();
+        }
     }
     Shell->ComponentTags.Add(TEXT("Nightshift"));
     TInlineComponentArray<UStaticMeshComponent*> Parts(&S);
@@ -158,9 +193,25 @@ bool CladArena(AArenaState& S)
                 Wash(S,{Side*3680,K*620,2640},Team,211,1180);
             }
             Wash(S,{Side*3820,0,1550},FLinearColor(.87f,.92f,1),108,680);
+            // Cool reflected planet light inside the rift, below either lip.
+            Wash(S,{Side*1530,0,-80},FLinearColor(.24f,.56f,1),109,946);
         }
     }
     if(!Fort){
+        // Independent, client-only fragment fields. Both sweep around the
+        // causeway axis outside its playable radius. They cast no shadows.
+        auto Orbit=[&S](const TCHAR* Name,float Rate){
+            auto* Debris=Place(S,Name,FVector::ZeroVector,0,1.,true);
+            if(!Debris) return;
+            auto* Motion=NewObject<URotatingMovementComponent>(&S);
+            Motion->ComponentTags.Add(TEXT("FaceOrbit"));
+            Motion->bAutoRegisterUpdatedComponent=false;
+            Motion->RotationRate=FRotator(0,0,Rate);
+            Motion->SetUpdatedComponent(Debris);
+            Motion->RegisterComponent();
+        };
+        Orbit(TEXT("FaceDust"),-1.38f);
+        Orbit(TEXT("FaceBelt"),-.43f);
         // Brush the alloy framing so that a player's strafe does not sweep
         // a mirror highlight across the rear wall. Leave the portal lights alone.
         for(int32 Slot=0;Slot<Shell->GetNumMaterials();++Slot){

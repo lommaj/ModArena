@@ -1,4 +1,5 @@
 #include "RelayMode.h"
+#include "RelayGrenades.h"
 #include "../ArenaCatalog.h"
 #include "../ArenaGear.h"
 #include "../ArenaLagComp.h"
@@ -18,6 +19,39 @@ constexpr double Interval=.6;
 constexpr int32 Ticks=4;
 constexpr int32 Damage=3;
 constexpr float Hold=.123f;
+}
+
+void RelayBlast::Ignite(ARelayRunner& Target,ARelayRunner& Source,double Now,double Seconds)
+{
+    if(!Target.HasAuthority() || Target.Health<=0 || Target.Frozen || Target.ProtectedNow() ||
+       !Target.Scorecard() || !Source.Scorecard() || Target.Scorecard()->Team==Source.Scorecard()->Team) return;
+    // Refresh without restarting the cadence or shortening an existing napalm burn.
+    if(Target.BurningUntil<=Now || Target.NextScorch<=0.) Target.NextScorch=Now+RelayHeat::Interval;
+    Target.Igniter=&Source;
+    Target.BurningUntil=FMath::Max(Target.BurningUntil,float(Now+Seconds));
+    Target.ForceNetUpdate();
+}
+
+void RelayBlast::Airblast(ARelayRunner& Shooter,FVector Start,FVector Aim)
+{
+    UWorld* World=Shooter.GetWorld();
+    auto* Mode=World?World->GetAuthGameMode<ARelayMode>():nullptr;
+    if(!Mode || !Shooter.Scorecard() || Shooter.Health<=0 || Shooter.Frozen) return;
+    for(AArenaRunner* Player:Mode->Players){
+        auto* Target=Cast<ARelayRunner>(Player);
+        if(!IsValid(Target) || Target==&Shooter || !Target->Scorecard() || Target->Health<=0 || Target->Frozen) continue;
+        const FVector Offset=Target->GetActorLocation()+FVector(0,0,38)-Start;
+        if(Offset.SizeSquared()>480.*480. || (Offset.GetSafeNormal()|Aim)<.84 ||
+           !Reaches(*Target,Start,&Shooter)) continue;
+        if(Target->Scorecard()->Team==Shooter.Scorecard()->Team){
+            if(Target->BurningUntil>0){
+                Target->Extinguish();
+                Target->ForceNetUpdate();
+            }
+        }else if(!Target->ProtectedNow()){
+            Target->LaunchCharacter(Aim*620.+FVector(0,0,220.),false,true);
+        }
+    }
 }
 
 void ARelayRunner::Extinguish()
@@ -84,12 +118,8 @@ void ARelayMode::EmitFlame(ARelayRunner& Shooter,FVector Start,FVector Aim,int32
         auto* Target=Cast<ARelayRunner>(Actor);
         const int32 Before=Target?Target->Health:0;
         ResolveCore(&Shooter,false,Start,Aim,Hit,Damage,Lane==0,uint8(Relay::Pyro),false,false,false);
-        if(Target && Target->Health>0 && Target->Health<Before){
-            Target->Igniter=&Shooter;
-            Target->NextScorch=Now+RelayHeat::Interval;
-            Target->BurningUntil=float(Now+RelayHeat::Ticks*RelayHeat::Interval);
-            Target->ForceNetUpdate();
-        }
+        if(Target && Target->Health<Before)
+            RelayBlast::Ignite(*Target,Shooter,Now,RelayHeat::Ticks*RelayHeat::Interval);
     }
 }
 

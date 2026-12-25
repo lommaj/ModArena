@@ -1,4 +1,7 @@
 #include "ArenaAnimInstance.h"
+#include "Conversion/RelayField.h"
+#include "Conversion/RelayMode.h"
+#include "GameFramework/CharacterMovementComponent.h"
 #include "Core/ArenaRules.h"
 #include "ArenaViewModel.h"
 #include "HAL/IConsoleManager.h"
@@ -311,6 +314,9 @@ void FArenaLocomotionAnimProxy::AdvanceMotion(float DeltaSeconds)
     case EArenaAirState::Landing: Desired = EArenaAnimClip::Land; break;
     default: Desired = SelectGroundedClip(Velocity, Facing); break;
     }
+    SwimWeight=FMath::FInterpConstantTo(SwimWeight,bSwimming?1.f:0.f,Dt,5.f);
+    if(bSwimming) Desired=EArenaAnimClip::Idle;
+    if(SwimWeight>0.f) KickPhase=FMath::Fmod(KickPhase+Dt*(4.2f+FMath::Min(float(Velocity.Size2D())*.021f,6.f)),2.f*PI);
     // Crossing zero speed for one tick during a reversal shouldn't insert
     // an idle pose between the two moving poses.
     if (Desired == EArenaAnimClip::Idle && IsJog(ActiveClip))
@@ -321,7 +327,7 @@ void FArenaLocomotionAnimProxy::AdvanceMotion(float DeltaSeconds)
     else StopTime = 0.f;
     TransitionTo(Desired);
     const float Load=FMath::Max3(Reaction.Knee,Reaction.Brace,Reaction.Step);
-    Momentum.Advance(Dt,Velocity,Facing,AirState==EArenaAirState::Grounded,Load);
+    Momentum.Advance(Dt,Velocity,Facing,!bSwimming && AirState==EArenaAirState::Grounded,Load);
 
     const double Speed2D = Velocity.Size2D();
     PlayRate = IsJog(ActiveClip) ? JogRate(Speed2D) : 1.f;
@@ -581,6 +587,10 @@ void FArenaLocomotionAnimProxy::ApplyWeaponGripPose(FPoseContext& Output) const
             const FVector Unload=(-AimFwd*2.1-AimUp*2.85-AimRight*(2.45*Injury.ArmBias))*Sore;
             TargetR+=Unload;
             TargetL+=Unload;
+            // The injector has a forward contact stroke, with both hands
+            // tracking the same rigid grip spacing through the extension.
+            if(GripForm==ArenaCatalog::EForm::Mender && BladeAlpha>0.f)
+                TargetR+=(AimFwd*14.-AimRight*3.+AimUp*4.)*BladeAlpha;
             const auto* Contact = ArenaGripPose::Contacts(GripForm);
             FQuat SupportRotation = FQuat::Identity;
             if (Contact && Contact->bSupported)
@@ -603,7 +613,26 @@ void FArenaLocomotionAnimProxy::ApplyWeaponGripPose(FPoseContext& Output) const
             }
 
             float WristWeight=Contact?1.f:0.f;
-            if(ReloadProgress>0.f && ReloadProgress<1.f){
+            if(bFieldReload && ReloadProgress>0.f && ReloadProgress<1.f){
+                // Match the viewmodel's dip and fore-end withdrawal. Relay
+                // mechanisms are integral, with no detached Salt magazine.
+                const double Dip=FMath::Sin(PI*ReloadProgress);
+                const double Pull=FMath::Sin(2.*PI*ReloadProgress);
+                const bool Tube=GripForm==ArenaCatalog::EForm::Anchor || GripForm==ArenaCatalog::EForm::Incendiary;
+                const FQuat Weapon=(WeaponAimCS*FRotator((Tube?17.:-9.)*Dip,4.*Pull,-23.*Dip).Quaternion()).GetNormalized();
+                DesiredHandR=(Weapon*ArenaGripPose::WeaponInHandRotation(GripStyle).Inverse()).GetNormalized();
+                const FVector Slide=WeaponAimCS.RotateVector(FVector(-5.*Dip,3.*Dip,-6.*Dip));
+                TargetR+=Slide;
+                TargetL+=Slide;
+                if(Contact && Contact->bSupported){
+                    const FVector Palm=TargetR+DesiredHandR.RotateVector(ArenaGripPose::HandPalmLocalOffset());
+                    SupportRotation=FRotationMatrix::MakeFromXY(Weapon.GetAxisX()*.75+Weapon.GetAxisY()*.66+
+                        Weapon.GetAxisZ()*.15,-Weapon.GetAxisZ()).ToQuat();
+                    TargetL=Palm+Weapon.RotateVector((Contact->Front-Contact->Rear)*ArenaGripPose::HeldScale)-
+                        SupportRotation.RotateVector(ArenaGripPose::SupportPalmLocalOffset());
+                }
+                TargetL+=Weapon.RotateVector(FVector(-9.*Dip,-2.*Dip,-6.*Dip+3.*Pull));
+            }else if(ReloadProgress>0.f && ReloadProgress<1.f){
                 const auto Pose=ArenaView::HeldReloadPose(GripForm,ReloadProgress);
                 FVector Rear;
                 if(Pose.Weight>0 && ArenaGripPose::PrecomputedWeaponGrip(GripForm,Rear)){
@@ -786,6 +815,7 @@ bool FArenaLocomotionAnimProxy::Evaluate(FPoseContext& Output)
     if (!ActiveSeq)
     {
         Output.ResetToRefPose();
+        if(FeignPhase>0.f) RelayField::ApplyFeign(Output,FeignPhase);
         return true;
     }
 
@@ -827,11 +857,39 @@ bool FArenaLocomotionAnimProxy::Evaluate(FPoseContext& Output)
     ApplyWeaponGripPose(Output);
     ApplyFacialHeadMotion(Output);
     Momentum.Apply(Output.Pose);
-    const double GroundShift=Ground.Apply(Output.Pose, IsJog(ActiveClip));
-    Injury.Apply(Output.Pose,Velocity.Size2D(),AirState==EArenaAirState::Grounded,
+    // Armed tread. Flex the hips and knees in opposite phases, with
+    // delayed lower legs. Leave spine aim, grips and the collision root alone.
+    if(SwimWeight>0.f){
+        const auto& Bones=Output.Pose.GetBoneContainer();
+        FCSPose<FCompactPose> Pose;
+        Pose.InitPose(Output.Pose);
+        auto Bend=[&](FName Joint,float Degrees){
+            if(!Bones.GetSkeletonAsset()) return;
+            const int32 Index=Bones.GetSkeletonAsset()->GetReferenceSkeleton().FindBoneIndex(Joint);
+            if(Index==INDEX_NONE) return;
+            const auto Bone=Bones.GetCompactPoseIndexFromSkeletonIndex(Index);
+            if(!Bone.IsValid()) return;
+            auto T=Pose.GetComponentSpaceTransform(Bone);
+            const FQuat Delta(FVector::UnitX(),FMath::DegreesToRadians(Degrees*SwimWeight));
+            T.SetRotation((Delta*T.GetRotation()).GetNormalized());
+            Pose.SetComponentSpaceTransform(Bone,T);
+        };
+        const float Stroke=FMath::Clamp(float(Velocity.Size2D())/370.f,0.f,1.f);
+        for(int32 Side=0;Side<2;++Side){
+            const float Phase=KickPhase+Side*PI;
+            const float Flex=23.f-19.f*Stroke+(13.f+9.f*Stroke)*FMath::Sin(Phase);
+            Bend(Side?TEXT("thigh_r"):TEXT("thigh_l"),Flex);
+            Bend(Side?TEXT("calf_r"):TEXT("calf_l"),-43.f-16.f*FMath::Sin(Phase-.95f));
+            Bend(Side?TEXT("foot_r"):TEXT("foot_l"),-10.f+7.f*FMath::Sin(Phase-1.5f));
+        }
+        FCSPose<FCompactPose>::ConvertComponentPosesToLocalPoses(MoveTemp(Pose),Output.Pose);
+    }
+    const double GroundShift=bSwimming?0.:Ground.Apply(Output.Pose, IsJog(ActiveClip));
+    Injury.Apply(Output.Pose,Velocity.Size2D(),!bSwimming && AirState==EArenaAirState::Grounded,
         FMath::Max3(Reaction.Knee,Reaction.Brace,Reaction.Step));
     // Apply after grip IK so a weapon target cannot erase a reaction.
     if (Reaction.Active()) Reaction.Apply(Output.Pose, GripStyle != EArenaGripStyle::None, GroundShift);
+    if(FeignPhase>0.f) RelayField::ApplyFeign(Output,FeignPhase);
     return true;
 }
 
@@ -851,12 +909,23 @@ void UArenaLocomotionAnimInstance::SetWeaponGrip(ArenaCatalog::EForm InForm, boo
     Proxy.SetWeaponGripInput(InForm, bInCrouching, InFireFlash);
     // Snapshot the replicated interval here. Pose evaluation can run on a worker.
     Proxy.ReloadProgress=0.f;
+    Proxy.bFieldReload=false;
     if(const auto* Salt=Cast<ASaltRunner>(GetOwningActor())){
         if(InForm==ArenaCatalog::EForm::Knot && Salt->Kit==SaltShop::Knot && Salt->Health>0)
             Proxy.BladeAlpha=SaltShop::BladeThrust(Salt->GetWorld()->GetTimeSeconds()-Salt->BladeStartedAt);
         const auto* State=Salt->GetWorld()->GetGameState<ASaltRunState>();
         if(State && Salt->Health>0 && Salt->Ammo.Kit==Salt->Kit && Salt->Ammo.Reloading())
             Proxy.ReloadProgress=Salt->Ammo.Progress(State->GetServerWorldTimeSeconds());
+    }else if(const auto* Field=Cast<ARelayRunner>(GetOwningActor()); Field && Field->Health>0 &&
+             !Field->bFeigning && Field->DisguiseTeam<0){
+        if(Field->HasContactTool()){
+            Proxy.BladeAlpha=Field->ContactWeight();
+            Proxy.GripRecoilAlpha=0.f;
+            Proxy.Stock={};
+        }else if(Field->ReloadEnd>0.f){
+            Proxy.ReloadProgress=Field->LoadProgress();
+            Proxy.bFieldReload=true;
+        }
     }
 #if WITH_EDITOR
     if(PreviewReload>=0.f) Proxy.ReloadProgress=PreviewReload;
@@ -946,6 +1015,9 @@ void UArenaLocomotionAnimInstance::NativeUpdateAnimation(float DeltaSeconds)
     // Advance once per animation tick, including fixed-step subframes. The
     // engine coalesces proxy Update calls within a single render frame.
     Proxy.Momentum.SetProfile(GetSkelMeshComponent());
+    const auto* OwnerCharacter=Cast<ACharacter>(TryGetPawnOwner());
+    Proxy.FeignPhase=RequestedFeignPhase;
+    Proxy.bSwimming=OwnerCharacter && OwnerCharacter->GetCharacterMovement()->IsSwimming();
     Proxy.AdvanceMotion(DeltaSeconds);
     if (ReactionState.Active())
     {
@@ -955,7 +1027,7 @@ void UArenaLocomotionAnimInstance::NativeUpdateAnimation(float DeltaSeconds)
     }
     else if (Proxy.Reaction.Active()) Proxy.Reaction = {};
     Proxy.Ground.Sample(GetSkelMeshComponent(), DeltaSeconds,
-        !Proxy.bAirborne && Proxy.AirState == EArenaAirState::Grounded,
+        !Proxy.bSwimming && !Proxy.bAirborne && Proxy.AirState == EArenaAirState::Grounded,
         ReactionState.Active() && ReactionState.bFullBody);
     if (Proxy.bFacialEnabled)
     {

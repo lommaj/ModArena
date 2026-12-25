@@ -63,14 +63,18 @@ switch($Case){
     ActionAudio {
         Invoke-GameCheck ActionAudio (@("$($base)PumpHouse?Front=Setup",'-game')+$nullFlags+@('-MULTIHOME=127.0.0.1',
             '-ActionAudioReview','-ExecCmds=Automation RunTests ModArena.Gear.ActionAudio','-TestExit=Automation Test Queue Empty')) @(
-            'Result=\{Success\}.*ActionAudio','ACTION_AUDIO actions=37 clips=74 hashes=74','ACTION_AUDIO_REVIEW .*clips=74')
+            'Result=\{Success\}.*ActionAudio','ACTION_AUDIO actions=49 clips=98 hashes=98','ACTION_AUDIO_REVIEW .*clips=98')
         $cues=Import-Csv -LiteralPath "$root\Saved\Reviews\ModArena-ActionAudio.tsv" -Delimiter ([char]9)
         $salt=@($cues.label | Where-Object {$_ -clike 'salt/*'})
-        $expected=foreach($id in 'spark','wave','saltprism','skip','reach','fold','chime','knot','veil'){
+        $expected=foreach($id in 'spark','wave','saltprism','skip','reach','fold','chime','knot','veil','m4a1s','deagle'){
             "salt/$id.primary"
             "salt/$id.alternate"
         }
-        if($cues.Count -ne 74 -or ($salt -join ',') -cne ($expected -join ',')){
+        $injector=@($cues.label | Where-Object {$_ -clike 'relay_sidearm/injector.*'})
+        if(($injector -join ',') -cne 'relay_sidearm/injector.primary,relay_sidearm/injector.alternate'){
+            throw "Unexpected Relay injector audio cues $injector"
+        }
+        if($cues.Count -ne 98 -or ($salt -join ',') -cne ($expected -join ',')){
             throw "Unexpected Salt Run action audio cue sheet $salt"
         }
     }

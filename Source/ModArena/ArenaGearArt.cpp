@@ -110,7 +110,7 @@ static uint8 Encode(const FString& Pack,uint8 Origin,uint8 Equipped,int32 Kit)
     if(Pack=="arena" || Pack=="circuit" || Pack=="none") return Origin!=255?Origin:Equipped;
     const auto Items=ArenaCatalog::Rows(Pack);
     if(Pack=="relay"){
-        const int32 RelayMax=Items.Num()+4; // +Incendiary, +Wrench, +Knot, +Backup Shotgun
+        const int32 RelayMax=Items.Num()+5; // Incendiary, Wrench, Knot, shotgun, injector
         if(Origin<RelayMax) return Origin;
         return uint8(Kit>=0 && Kit<RelayMax?Kit:0);
     }
@@ -125,6 +125,7 @@ static const ArenaCatalog::FRow* Resolve(const FString& Pack,uint8 Style)
     if(Pack=="relay" && Index>=Items.Num()){
         const int32 Sub=Index-Items.Num();
         const auto Sidearms=ArenaCatalog::RelaySidearms();
+        if(Sub==4 && Sidearms.Num()>2) return &Sidearms[2];
         if(Sub==0 && Sidearms.Num()>0) return &Sidearms[0];
         if(Sub==1 && Sidearms.Num()>1) return &Sidearms[1];
         if(Sub==2) return &ArenaCatalog::Rows(TEXT("salt"))[7]; // Spy knife (Knot)

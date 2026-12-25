@@ -57,10 +57,10 @@ function Confirm-RelayFrame([string]$Path,[int]$Width,[int]$Height,[int]$Role,[b
         if($frame.Width -ne $Width -or $frame.Height -ne $Height){throw "Wrong pixel dimensions in $Path"}
         $s=[Math]::Min($Width/1440.0,$Height/810.0)
         $left=$Width/2-320*$s
-        # Sample all six underlines, including the inactive slots. A detached,
+        # Sample all nine underlines, including the inactive slots. A detached,
         # clipped or stale selection must fail even if the printed role is right.
-        for($i=0;$i -lt 6;$i++){
-            $pixel=$frame.GetPixel([int][Math]::Floor($left+(60+104*$i)*$s),[int][Math]::Floor(157*$s))
+        for($i=0;$i -lt 9;$i++){
+            $pixel=$frame.GetPixel([int][Math]::Floor($left+(43+70*$i)*$s),[int][Math]::Floor(157*$s))
             if($i -eq $Role){
                 $accent=$pixel.Name
                 if($pixel.G -lt 195 -or ($High -and ($pixel.R -lt 195 -or $pixel.B -gt 85)) -or
@@ -70,7 +70,7 @@ function Confirm-RelayFrame([string]$Path,[int]$Width,[int]$Height,[int]$Role,[b
         # Check for actual glyph pixels in each of the three rows. The
         # cooldown and buff indicators must never displace the RMB label.
         $cells=@(@(15,94,155),@(180,94,250),@(438,94,82),@(15,119,290),@(318,119,309))
-        for($i=0;$i -lt 6;$i++){$cells+=,@((10+104*$i),143,100)}
+        for($i=0;$i -lt 9;$i++){$cells+=,@((8+70*$i),143,66)}
         foreach($cell in $cells){
             $x0=[int]($left+$cell[0]*$s)
             $x1=[int]($left+($cell[0]+$cell[2])*$s)

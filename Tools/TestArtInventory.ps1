@@ -36,6 +36,8 @@ $versions=[ordered]@{
     Gore='Gore.csv'
     VFX='VFX.csv'
     Skyline='Skyline.csv'
+    Workshop='Workshop.csv'
+    Crew='Crew.csv'
     Current='Release131.csv'
 }
 $historical=@(foreach($version in $versions.Keys){if($PSBoundParameters[$version]){$version}})

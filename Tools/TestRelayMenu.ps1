@@ -70,8 +70,8 @@ foreach($map in $Maps){
             try{
                 if($frame.Width -ne 1440 -or $frame.Height -ne 810){throw "Wrong resolution $file"}
                 # Read the active stripe and inactive rows at authored centers.
-                for($j=0;$j -lt 6;$j++){
-                    $pixel=$frame.GetPixel(420,284+48*$j)
+                for($j=0;$j -lt 9;$j++){
+                    $pixel=$frame.GetPixel(420,266+36*$j)
                     $bright=[Math]::Max([int]$pixel.R,[Math]::Max([int]$pixel.G,[int]$pixel.B)) -ge 175
                     if($bright -ne ($roles[$i] -eq $j)){throw "Role stripe mismatch $file row $j"}
                     if($i -eq 13 -and $j -eq 0 -and ($pixel.R -lt 190 -or $pixel.G -lt 190 -or $pixel.B -gt 95)){

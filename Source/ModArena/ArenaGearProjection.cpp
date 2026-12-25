@@ -1,3 +1,4 @@
+#include "ArenaActionPath.h"
 #include "ArenaMode.h"
 
 #if WITH_EDITOR && WITH_DEV_AUTOMATION_TESTS
@@ -251,7 +252,7 @@ bool FArenaGearProjection::RunTest(const FString&)
     if(!TestEqual(TEXT("Catalog form coverage"),Forms.Num(),int32(ArenaCatalog::EForm::Count))) return false;
     TArray<UStaticMesh*> Actions;
     for(const auto* Mesh:Meshes){
-        const FString Path=TEXT("/Game/Pickups/Armory/Actions/")+Mesh->GetName()+TEXT("_Action");
+        const FString Path=ArenaActionPath(Mesh->GetName());
         auto* Action=LoadObject<UStaticMesh>(nullptr,*Path);
         if(!TestNotNull(*Path,Action)) return false;
         Actions.Add(Action);

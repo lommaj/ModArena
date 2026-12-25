@@ -1,3 +1,4 @@
+#include "ArenaActionPath.h"
 #include "ArenaMode.h"
 
 #if WITH_EDITOR && WITH_DEV_AUTOMATION_TESTS
@@ -127,7 +128,7 @@ bool FArmoryMotionTest::RunTest(const FString&)
     for(const auto* Row:Models){
         ArenaView::FMechanism Drive;
         Drive.Tune=ArenaView::FMechanism::Profile(Row->Form);
-        const FString Path=TEXT("/Game/Pickups/Armory/Actions/")+FPaths::GetCleanFilename(Row->Collector)+TEXT("_Action");
+        const FString Path=ArenaActionPath(FPaths::GetCleanFilename(Row->Collector));
         auto* Mesh=LoadObject<UStaticMesh>(nullptr,*Path);
         if(!TestNotNull(*Path,Mesh)) continue;
         TestTrue(Row->Action,Mesh->GetNumSections(0)>0 && Drive.Tune.Stroke>0 && Drive.Tune.Period>0);
