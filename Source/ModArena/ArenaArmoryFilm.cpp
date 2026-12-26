@@ -30,7 +30,7 @@ static TArray<const ArenaCatalog::FRow*> Models()
             return Item->Form==Row.Form && FCString::Strcmp(Item->Collector,Row.Collector)==0;
         })) Rows.Add(&Row);
     };
-    for(const TCHAR* Mode:{TEXT("arena"),TEXT("circuit"),TEXT("relay"),TEXT("salt"),TEXT("beam"),TEXT("freeze"),TEXT("surge")})
+    for(const TCHAR* Mode:{TEXT("arena"),TEXT("circuit"),TEXT("relay"),TEXT("salt"),TEXT("beam"),TEXT("instafreeze"),TEXT("freeze"),TEXT("surge")})
         for(const auto& Entry:ArenaCatalog::Rows(Mode)) Add(Entry);
     for(const auto& Entry:ArenaCatalog::RelaySidearms()) Add(Entry);
     return Rows;
@@ -47,11 +47,12 @@ class FTake final : public IAutomationLatentCommand
     int32 Cut=0,Frame=-21;
     bool Moved=false;
     const bool RailReview=FParse::Param(FCommandLine::Get(),TEXT("RailgunReview"));
-    // Capture the pre-redesign view for every distinct rig, including
+    // Capture the current view for every distinct rig, including
     // weapons outside the curated film. This is not a live fire test.
     const bool ReferenceViews=FParse::Param(FCommandLine::Get(),TEXT("ArmoryReferenceViews"));
     const int32 ClipLength=RailReview?90:36;
-    const TArray<EForm> Film=RailReview?TArray<EForm>{EForm::Prism,EForm::Beam}:TArray<EForm>{EForm::Bloom,EForm::Nova,EForm::Spark,EForm::Wave,EForm::Tide,
+    // Retain the existing Prism and Lance clip indices, then show Glacier.
+    const TArray<EForm> Film=RailReview?TArray<EForm>{EForm::Prism,EForm::Sleeve,EForm::Beam}:TArray<EForm>{EForm::Bloom,EForm::Nova,EForm::Spark,EForm::Wave,EForm::Tide,
         EForm::Flux,EForm::ImpactHammer,EForm::Arc,EForm::Translocator,EForm::Wisp};
     bool Fail(const TCHAR* Why){
         Test.AddError(FString::Printf(TEXT("Armory %s frame=%d %s"),Rows[Cut]->Action,Frame,Why));
@@ -98,8 +99,17 @@ public:
         PC->PlayerCameraManager->UpdateCamera(1.f/30);
         if(Frame>=0){
             TInlineComponentArray<UStaticMeshComponent*> Components(P);
-            int32 Count=0;
+            int32 Count=0,Arms=0;
             for(auto* Part:Components){
+                if(Part->ComponentHasTag(TEXT("ArenaLanceArm"))){
+                    if(!Part->IsRegistered() || !Part->IsVisible() || Part->bHiddenInGame || !Part->IsAttachedTo(P->Eyes) ||
+                       !Part->bOnlyOwnerSee || Part->bOwnerNoSee || !Part->GetStaticMesh() ||
+                       Part->GetStaticMesh()->GetOutermost()->GetName()!=ArenaView::LanceArmPath ||
+                       !Part->GetRelativeTransform().Equals(FTransform::Identity,.001) ||
+                       Part->FirstPersonPrimitiveType!=EFirstPersonPrimitiveType::FirstPerson || Part->IsCollisionEnabled())
+                        return Fail(TEXT("Lance arm must be a private non-colliding view component"));
+                    ++Arms;
+                }
                 if(!Part->ComponentHasTag(TEXT("ArenaMechanism")) || !Part->IsAttachedTo(P->Eyes)) continue;
                 if(!ArenaMechanismProof::Complete(Part->GetAttachParent()) || !Part->IsVisible() ||
                    !Part->bOnlyOwnerSee || Part->FirstPersonPrimitiveType!=EFirstPersonPrimitiveType::FirstPerson ||
@@ -109,6 +119,7 @@ public:
                 ++Count;
             }
             if(Count!=1) return Fail(TEXT("stale or missing motion assembly"));
+            if(Arms!=(Item.Form==EForm::Sleeve?1:0)) return Fail(TEXT("stale or missing Lance arm"));
             if(ReferenceViews){
                 if(Frame==2)
                     FScreenshotRequest::RequestScreenshot(Folder/(FPaths::GetCleanFilename(Item.Collector)+TEXT(".png")),false,false);
@@ -120,7 +131,7 @@ public:
             Frame=-14;
             Moved=false;
             if(++Cut==Rows.Num()){
-                Test.TestEqual(TEXT("All selected mechanisms cycled on the player rig"),Cut,RailReview?2:int32(EForm::Count)+1);
+                Test.TestEqual(TEXT("All selected mechanisms cycled on the player rig"),Cut,RailReview?Film.Num():int32(EForm::Count)+1);
                 return true;
             }
         }
@@ -152,10 +163,17 @@ bool FArmoryMotionTest::RunTest(const FString&)
             Drive.Fire();
             bool Moved=false;
             float Peak=0;
+            double Travel=0.;
             for(int32 I=0;I<=Hz;++I){
                 Peak=FMath::Max(Peak,Drive.Advance(1.f/Hz));
                 const auto& Pose=Part->GetRelativeTransform();
                 Moved|=!Pose.Equals(FTransform::Identity,.001);
+                if(Row->Form==ArenaCatalog::EForm::Sleeve){
+                    const double Slide=-Pose.GetTranslation().X;
+                    if(Slide<-.001 || !Pose.Equals(FTransform(FVector(-Slide,0,0)),.001))
+                        AddError(TEXT("Lance jaws must slide back along the barrel"));
+                    Travel=FMath::Max(Travel,Slide);
+                }
                 if(Drive.Tune.Axis>=1 && Drive.Tune.Axis<=3)
                 {
                     const double Error=(Pose.TransformPosition(Drive.Tune.Pivot)-Drive.Tune.Pivot).Size();
@@ -163,6 +181,8 @@ bool FArmoryMotionTest::RunTest(const FString&)
                 }
                 else TestTrue(TEXT("Bounded stroke"),Pose.GetTranslation().Size()<=Drive.Tune.Stroke+.001);
             }
+            if(Row->Form==ArenaCatalog::EForm::Sleeve)
+                TestTrue(TEXT("Lance jaw travel matches the A2 clearance study"),FMath::IsNearlyEqual(Travel,1.4,.001));
             TestTrue(Row->Action,Moved && Peak>.15f && !Drive.Active && (Drive.Tune.Axis>=1 && Drive.Tune.Axis<=3 ||
                 Part->GetRelativeTransform().Equals(FTransform::Identity)));
             Drive.Fire();

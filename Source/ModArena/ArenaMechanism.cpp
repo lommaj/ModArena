@@ -13,6 +13,8 @@ using ArenaCatalog::EForm;
 FMechanism::FProfile FMechanism::Profile(EForm Form)
 {
     switch(Form){
+        // Authored separately from the bulk Atelier catalog.
+        case EForm::Sleeve: return {0,1.4,.67,FVector::ZeroVector,FLinearColor(.03f,.85f,1.f),false,true};
         #include "ArmoryProfiles.inl"
         default: return {};
     }
@@ -135,7 +137,10 @@ float FMechanism::Advance(float Dt,double Reload,bool Enabled)
         Part->SetRelativeTransform(Pose(Reload));
     }
     const float Pulse=Active?float(FMath::Square(1.-Age)):0.f;
-    if(auto* Led=Emitter.Get()) Led->SetVectorParameterValue(TEXT("Signal"),Tune.Light*(2.6f+5.4f*Pulse));
+    if(auto* Led=Emitter.Get()){
+        const float Level=Tune.Recharge?ChargeLevel(float(Age)):2.6f+5.4f*Pulse;
+        Led->SetVectorParameterValue(TEXT("Signal"),Tune.Light*Level);
+    }
     return Pulse;
 }
 }

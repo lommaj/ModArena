@@ -7,6 +7,7 @@
 #include "ArenaMode.h"
 #include "ArenaCatalog.h"
 #include "ArenaVFX.h"
+#include "Camera/CameraComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
@@ -21,7 +22,7 @@ static EPath Path(ArenaCatalog::EForm Form,bool Alternate,bool Bounce=false)
 {
     using F=ArenaCatalog::EForm;
     switch(Form){
-    case F::Beam: case F::Prism: return EPath::Beam;
+    case F::Beam: case F::Sleeve: case F::Prism: return EPath::Beam;
     // Nexus never bounces. Its spare contact flag marks beam-triggered
     // combos, distinct from an alternate orb reaching a wall by itself.
     case F::Nexus: return Alternate && !Bounce?EPath::Field:EPath::Beam;
@@ -45,6 +46,42 @@ static EPath Path(ArenaCatalog::EForm Form,bool Alternate,bool Bounce=false)
 static bool Direct(EPath Type)
 {
     return Type==EPath::Trace || Type==EPath::Beam || Type==EPath::Arc || Type==EPath::Pulse;
+}
+
+// The world-space trail must meet the projected, moving jaw. Resolve it once
+// at discharge so the trail stays behind when the player turns or strafes.
+static FVector SleeveOrigin(const APlayerController* PC,const AArenaRunner* Viewer,int32 SourcePlayerId,
+                            FVector From,FVector Sight,FVector End)
+{
+    if(SourcePlayerId==INDEX_NONE || !Viewer || !Viewer->Scorecard() ||
+       Viewer->Scorecard()->GetPlayerId()!=SourcePlayerId || !PC || PC->GetViewTarget()!=Viewer ||
+       !Viewer->Eyes || Viewer->bCleanView || Viewer->Health<=0 || FVector::DistSquared(End,Sight)<1.) return From;
+    const auto* Eye=Viewer->Eyes.Get();
+    TInlineComponentArray<UStaticMeshComponent*> Components(Viewer);
+    for(const auto* Part:Components){
+        if(!Part->ComponentHasTag(TEXT("ArenaMechanism")) || !Part->IsRegistered() || !Part->IsVisible() ||
+           !Part->bOnlyOwnerSee || !Part->IsAttachedTo(Eye) ||
+           Part->FirstPersonPrimitiveType!=EFirstPersonPrimitiveType::FirstPerson ||
+           !Part->GetStaticMesh() || Part->GetStaticMesh()->GetFName()!=TEXT("SM_LanceSleeve_Action")) continue;
+        // The camera component can still carry last frame's rotation when
+        // input fires. Apply the current control rotation in camera space.
+        const FVector Tip=Part->GetComponentTransform().TransformPosition(ArenaView::Muzzle(ArenaCatalog::EForm::Sleeve));
+        const FVector Local=Eye->GetComponentTransform().InverseTransformPosition(Tip);
+        const FRotator Facing=Eye->bUsePawnControlRotation?PC->GetControlRotation().GetNormalized():Eye->GetComponentRotation();
+        FMinimalViewInfo View;
+        View.Location=Eye->GetComponentLocation();
+        View.Rotation=Facing;
+        View.Rotation.Pitch=FMath::Clamp(Facing.Pitch+Viewer->RecoilPitch,-89.,89.);
+        View.FOV=Eye->FieldOfView;
+        View.FirstPersonFOV=Eye->FirstPersonFieldOfView;
+        View.FirstPersonScale=Eye->FirstPersonScale;
+        const FVector Muzzle=View.TransformWorldToFirstPerson(View.Location+Facing.RotateVector(Local),false);
+        if(!Muzzle.ContainsNaN() && FVector::DistSquared(End,Muzzle)>=1. &&
+           FVector::DotProduct(End-Muzzle,End-Sight)>0. && FVector::DotProduct(End-Muzzle,View.Rotation.Vector())>0.)
+            return Muzzle;
+        break;
+    }
+    return From;
 }
 // The wire flag also represents a heavy trigger or alternate bullet.
 static bool IsBlast(EPath Type, bool Burst)
@@ -259,16 +296,16 @@ struct FArenaPulseCloud
     }
 
     void Variant(AArenaState* State,FArenaNiagaraPool* FX,const ArenaCatalog::FRow& Item,
-                 FVector From,FVector End,FVector Normal,EArenaImpactSurface Surface,bool Reduced)
+                 FVector From,FVector End,FVector Normal,EArenaImpactSurface Surface,bool Reduced,
+                 TFunction<FVector()> FirstOrigin={})
     {
         using F=ArenaCatalog::EForm;
         using E=FArenaBeamTrails::EStyle;
         const bool Frost=Item.Form==F::Frost, Surge=Item.Form==F::Surge;
-        // Both rails share a mesh form. The resolved catalog action also
-        // works in previews and when the viewer is in a different playlist.
+        // Resolve the shooter's rail even when previewing another playlist.
         const bool Glacier=Item.Form==F::Beam && FCString::Strcmp(Item.Action,TEXT("glacier"))==0;
         const bool Ice=Frost || Glacier;
-        const auto Tint=Ice?FLinearColor(.18f,.83f,1.f):Surge?FLinearColor(.34f,1.f,.07f):FLinearColor(1.f,.10f,.04f);
+        const auto Tint=Ice?FLinearColor(.18f,.83f,1.f):Surge?FLinearColor(.34f,1.f,.07f):FLinearColor(.38f,.63f,1.f);
         const FVector Axis=End-From,Forward=Axis.GetSafeNormal(),N=Normal.GetSafeNormal();
         const float Distance=Axis.Size();
         const bool Wall=Surface!=EArenaImpactSurface::None && Surface!=EArenaImpactSurface::Glass && !N.IsNearlyZero();
@@ -290,7 +327,7 @@ struct FArenaPulseCloud
         }else if(Reduced){
             Add(State,Tint,From,End,FVector::ZeroVector,Distance,1.4f,2.f,Surge?.08f:.22f,0,false,true);
         }else{
-            Beams.Fire(State,From,End,Wall?N:FVector::ZeroVector,Surge?E::Surge:Glacier?E::Glacier:E::Lance);
+            Beams.Fire(State,From,End,Wall?N:FVector::ZeroVector,Surge?E::Surge:Glacier?E::Glacier:E::Lance,MoveTemp(FirstOrigin));
         }
         if(N.IsNearlyZero()) return;
         if(FX){
@@ -448,7 +485,8 @@ void UArenaGearPool::PresentPulse(ACharacter* Source,FVector From,FVector End,FV
        Source->IsA<AArenaRunner>() && (Origin==255 || Row->Form==ArenaCatalog::EForm::Prism))
         From+=Source->GetControlRotation().RotateVector({45,17,-16});
     if(Row && (Row->Form==ArenaCatalog::EForm::Arc || Row->Form==ArenaCatalog::EForm::Prism ||
-       Row->Form==ArenaCatalog::EForm::Beam || Row->Form==ArenaCatalog::EForm::Frost || Row->Form==ArenaCatalog::EForm::Surge) &&
+       Row->Form==ArenaCatalog::EForm::Beam || Row->Form==ArenaCatalog::EForm::Sleeve ||
+       Row->Form==ArenaCatalog::EForm::Frost || Row->Form==ArenaCatalog::EForm::Surge) &&
        Gear && Gear->Attachment.IsValid() && Gear->Worn==uint8(Row->Form) &&
        !Source->IsLocallyControlled() && !Gear->Attachment->ComponentHasTag(TEXT("ArenaCollectorFallback"))){
         const FVector Tip=Gear->Attachment->GetComponentTransform().TransformPosition(ArenaView::Muzzle(Row->Form));
@@ -457,11 +495,13 @@ void UArenaGearPool::PresentPulse(ACharacter* Source,FVector From,FVector End,FV
     // A close hit may be nearer than the fallback muzzle. Never render
     // a beam backwards or extend a zero-length entry mark into a shot.
     if(From!=Sight && (FVector::DistSquared(End,From)<1. || FVector::DotProduct(End-From,End-Sight)<=0.)) From=Sight;
+    const auto* Shooter=Row && Row->Form==ArenaCatalog::EForm::Sleeve?Cast<AArenaRunner>(Source):nullptr;
+    const int32 SourcePlayerId=Shooter && Shooter->Scorecard()?Shooter->Scorecard()->GetPlayerId():INDEX_NONE;
     if(PendingPulses.Num()>=48){
 #if WITH_EDITOR
         if(ArenaPulseArt::Audit()) UE_LOG(LogTemp,Display,TEXT("PULSE_DROP full=48"));
 #endif
-        if(S->GetNetMode()==NM_ListenServer) ShowPulse(From,End,Normal,Style,Burst,nullptr,Bounce,Surface);
+        if(S->GetNetMode()==NM_ListenServer) ShowPulse(From,End,Normal,Style,Burst,nullptr,Bounce,Surface,Sight-From,SourcePlayerId);
         return;
     }
 #if WITH_EDITOR
@@ -470,11 +510,12 @@ void UArenaGearPool::PresentPulse(ACharacter* Source,FVector From,FVector End,FV
         From.X,From.Y,From.Z,End.X,End.Y,End.Z);
 #endif
     // Solo and listen-host feedback is immediate and is never replayed locally.
-    if(S->GetNetMode()!=NM_DedicatedServer) ShowPulse(From,End,Normal,Style,Burst,nullptr,Bounce,Surface);
+    if(S->GetNetMode()!=NM_DedicatedServer) ShowPulse(From,End,Normal,Style,Burst,nullptr,Bounce,Surface,Sight-From,SourcePlayerId);
     if(S->HasAuthority() && S->GetNetMode()!=NM_Standalone){
         auto& Event=PendingPulses.AddDefaulted_GetRef();
         Event.From=From;
         Event.SightOffset=Sight-From;
+        Event.SourcePlayerId=SourcePlayerId;
         Event.End=End;
         Event.Normal=Normal;
         Event.Style=Style;
@@ -487,7 +528,7 @@ void UArenaGearPool::PresentPulse(ACharacter* Source,FVector From,FVector End,FV
 void UArenaGearPool::ShowPulses_Implementation(const TArray<FArenaPulseEvent>& Events)
 {
     if(GetOwner()->GetNetMode()!=NM_Client) return;
-    for(const auto& E:Events) ShowPulse(E.From,E.End,E.Normal,E.Style,E.Burst,nullptr,E.Bounce,E.Surface,E.SightOffset);
+    for(const auto& E:Events) ShowPulse(E.From,E.End,E.Normal,E.Style,E.Burst,nullptr,E.Bounce,E.Surface,E.SightOffset,E.SourcePlayerId);
 }
 
 void UArenaGearPool::EmitProjectileTrail(FVector At,FVector BackwardDir,FLinearColor Tint,float Scale)
@@ -543,7 +584,7 @@ void UArenaGearPool::ClearTransientFX()
 }
 #endif
 
-void UArenaGearPool::ShowPulse(FVector From,FVector End,FVector Normal,uint8 Style,bool Burst,const TCHAR* OverridePack,bool Bounce,EArenaImpactSurface Surface,FVector SightOffset)
+void UArenaGearPool::ShowPulse(FVector From,FVector End,FVector Normal,uint8 Style,bool Burst,const TCHAR* OverridePack,bool Bounce,EArenaImpactSurface Surface,FVector SightOffset,int32 SourcePlayerId)
 {
     auto* State=Cast<AArenaState>(GetOwner());
     if(!State || State->GetNetMode()==NM_DedicatedServer || !State->Sphere || !State->Alloy || State->bLobbyOpen || State->Winner>=0) return;
@@ -603,10 +644,20 @@ void UArenaGearPool::ShowPulse(FVector From,FVector End,FVector Normal,uint8 Sty
         Item->Action,ArenaPulseArt::Label(Type),Style,Burst,Distance,!Normal.IsNearlyZero(),Reduced,
         From.X,From.Y,From.Z,End.X,End.Y,End.Z);
 #endif
-    if(Item->Form==EForm::Beam || Item->Form==EForm::Frost || Item->Form==EForm::Surge){
-        if(!OverridePack && !Bounce && !bMeleeWeapon && bCanRenderFX && Distance>=1.f)
+    if(Item->Form==EForm::Beam || Item->Form==EForm::Sleeve || Item->Form==EForm::Frost || Item->Form==EForm::Surge){
+        if(Item->Form!=EForm::Sleeve && !OverridePack && !Bounce && !bMeleeWeapon && bCanRenderFX && Distance>=1.f)
             NiagaraFX->SpawnMuzzle(State,From,Forward.Rotation(),Tint,0.62f,Reduced);
-        Pulses->Variant(State,bNiagaraLive?NiagaraFX.Get():nullptr,*Item,From,End,Normal,Surface,Reduced);
+        const FVector Start=Item->Form==EForm::Sleeve && !OverridePack && !Bounce && Distance>=1.f?
+            ArenaPulseArt::SleeveOrigin(PC,Viewer,SourcePlayerId,From,From+SightOffset,End):From;
+        TFunction<FVector()> FirstOrigin;
+        if(!Reduced && Start!=From){
+            const TWeakObjectPtr<const APlayerController> OwnerPC(PC);
+            const TWeakObjectPtr<const AArenaRunner> OwnerPawn(Viewer);
+            FirstOrigin=[OwnerPC,OwnerPawn,SourcePlayerId,Start,Sight=From+SightOffset,End] {
+                return ArenaPulseArt::SleeveOrigin(OwnerPC.Get(),OwnerPawn.Get(),SourcePlayerId,Start,Sight,End);
+            };
+        }
+        Pulses->Variant(State,bNiagaraLive?NiagaraFX.Get():nullptr,*Item,Start,End,Normal,Surface,Reduced,MoveTemp(FirstOrigin));
         return;
     }
     // Direct bullet events start on the sight line, not the moving barrel.
@@ -1079,6 +1130,123 @@ bool FArenaPulseFireTest::RunTest(const FString&)
     return !HasAnyErrors();
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FArenaSleeveBeamTest,"ModArena.Gear.SleeveBeam",
+    EAutomationTestFlags::ClientContext|EAutomationTestFlags::EngineFilter)
+bool FArenaSleeveBeamTest::RunTest(const FString&)
+{
+    auto* World=UWorld::CreateWorld(EWorldType::Game,false);
+    if(!TestNotNull(TEXT("Sleeve world"),World)) return false;
+    ON_SCOPE_EXIT { World->DestroyWorld(false); };
+    World->InitializeActorsForPlay(FURL());
+    auto* State=World->SpawnActor<AArenaState>();
+    auto* PC=World->SpawnActor<APlayerController>();
+    auto* Hero=World->SpawnActor<AArenaRunner>();
+    auto* Card=World->SpawnActor<AArenaPlayer>();
+    auto* Pool=State?State->FindComponentByClass<UArenaGearPool>():nullptr;
+    if(!TestTrue(TEXT("Instagib fixture"),PC && Hero && Card && Pool && State->Alloy)) return false;
+    State->bFromLobby=State->Ready=true;
+    State->Playlist=TEXT("INSTAGIB");
+    PC->SetAsLocalPlayerController();
+    PC->Possess(Hero);
+    PC->SetViewTarget(Hero);
+    Card->SetPlayerId(257);
+    Hero->SetPlayerState(Card);
+    Hero->bStableView=true;
+    Hero->UpdateViewModel(State,.016f);
+    TInlineComponentArray<UStaticMeshComponent*> Parts(Hero);
+    const auto* Found=Parts.FindByPredicate([](const UStaticMeshComponent* Part){
+        return Part->bOnlyOwnerSee && Part->ComponentHasTag(TEXT("ArenaMechanism"));
+    });
+    if(!TestTrue(TEXT("First-person jaws"),Found && (*Found)->GetStaticMesh())) return false;
+    auto* Jaw=*Found;
+    const double Lip=Jaw->GetStaticMesh()->GetBoundingBox().Max.X;
+    const FVector Sight=Hero->Eyes->GetComponentLocation();
+    const FRotator Facing=PC->GetControlRotation();
+    const FVector End=Sight+Facing.Vector()*1700.;
+    const FVector Wire=Sight+Facing.RotateVector({45,17,-16});
+    for(float Fov:{80.f,106.f,125.f}){
+        Hero->Eyes->SetFieldOfView(Fov);
+        Jaw->SetRelativeLocation(FVector(Fov==106.f?-1.4:0.,0.,0.));
+        // Independently project the imported lip and the world-space trail
+        // with their own focal lengths, without the runtime conversion helper.
+        const FVector Local=Hero->Eyes->GetComponentTransform().InverseTransformPosition(
+            Jaw->GetComponentTransform().TransformPosition({Lip,0,0}));
+        auto Screen=[](FVector V,double Angle){
+            const double Focal=640./FMath::Tan(FMath::DegreesToRadians(Angle*.5));
+            return FVector2D(640.+Focal*V.Y/V.X,360.-Focal*V.Z/V.X);
+        };
+        const FVector2D Expected=Screen(Local,Hero->Eyes->FirstPersonFieldOfView);
+        Pool->PresentPulse(Hero,Sight,End,FVector::ZeroVector,true);
+        if(!TestTrue(TEXT("One full trail"),Pool->Pulses && Pool->Pulses->Beams.Trails.Num()==1 &&
+            Pool->Pulses->Active==0)) return false;
+        const auto& Trail=Pool->Pulses->Beams.Trails[0];
+        if(!TestTrue(TEXT("Active world trail"),Trail.Mesh.IsValid() && Trail.Age<Trail.Life)) return false;
+        const FVector Start=Trail.Mesh->GetComponentLocation();
+        const FVector2D Actual=Screen(Facing.UnrotateVector(Start-Sight),Fov);
+        AddInfo(FString::Printf(TEXT("Lance FOV %.0f lip=%s beam=%s"),Fov,*Expected.ToString(),*Actual.ToString()));
+        TestTrue(TEXT("Muzzle within one pixel and world impact unchanged"),Actual.Equals(Expected,1.) &&
+            (Start+Trail.Mesh->GetForwardVector()*Trail.Length).Equals(End,.01));
+        Pool->UpdatePulseArt(0,true);
+        Hero->bReduced=true;
+        for(int32 Id:{257,258,int32(INDEX_NONE)}){
+            Pool->ShowPulse(Wire,End,FVector::ZeroVector,0,true,nullptr,false,EArenaImpactSurface::None,Sight-Wire,Id);
+            if(!TestTrue(TEXT("Single reduced trail"),Pool->Pulses->Active==1)) return false;
+            const auto& Mark=Pool->Pulses->Marks[0];
+            TestTrue(TEXT("Only the owner uses the private muzzle"),Mark.Span &&
+                Mark.Begin.Equals(Id==257?Start:Wire,.01) && Mark.End.Equals(End,.01));
+            Pool->UpdatePulseArt(0,true);
+        }
+        Hero->bReduced=false;
+    }
+    TestTrue(TEXT("Close hit cannot reverse the trail"),ArenaPulseArt::SleeveOrigin(PC,Hero,257,Sight,Sight,
+        Sight+Facing.Vector()*3.).Equals(Sight));
+
+    // Standalone input calls ServerPulse synchronously, then updates the
+    // weapon on scope exit. Measure the first visible core after both steps.
+    constexpr float Dt=1.f/60.f;
+    Hero->bStableView=false;
+    Hero->EffectsPreset=1;
+    Hero->Eyes->SetFieldOfView(106.f);
+    Hero->UpdateViewModel(State,Dt);
+    Hero->Flash=.085f;
+    Hero->NextPulse=Hero->LocalPulsePeriod=.67f;
+    Pool->PresentPulse(Hero,Sight,End,FVector::ZeroVector,true);
+    Hero->UpdateViewModel(State,Dt);
+    Pool->UpdatePulseArt(Dt,false);
+    const auto& Shot=Pool->Pulses->Beams.Trails[0];
+    if(!TestTrue(TEXT("Visible first recoil frame"),Shot.Shown && Shot.Mesh.IsValid() &&
+        Shot.Mesh->IsVisible() && Jaw->GetRelativeLocation().X<0.)) return false;
+    const auto* Core=Shot.Mesh->GetProcMeshSection(0);
+    if(!TestTrue(TEXT("Two rings on the visible Lance core"),Core && Core->bSectionVisible &&
+        Core->ProcVertexBuffer.Num()==12)) return false;
+    auto RingCenter=[&](int32 Offset){
+        FVector Center=FVector::ZeroVector;
+        for(int32 I=0;I<6;++I) Center+=Core->ProcVertexBuffer[Offset+I].Position;
+        return Shot.Mesh->GetComponentTransform().TransformPosition(Center/6.);
+    };
+    FMinimalViewInfo View;
+    Hero->CalcCamera(0.f,View);
+    auto Pixel=[&](FVector Point,double FOV){
+        const FVector Ray=View.Rotation.UnrotateVector(Point-View.Location);
+        const double Focal=640./FMath::Tan(FMath::DegreesToRadians(FOV*.5));
+        return FVector2D(640.+Focal*Ray.Y/Ray.X,360.-Focal*Ray.Z/Ray.X);
+    };
+    const FVector2D MovingLip=Pixel(Jaw->GetComponentTransform().TransformPosition({Lip,0,0}),View.FirstPersonFOV);
+    const FVector StartAtFire=RingCenter(0);
+    const FVector2D VisibleCore=Pixel(StartAtFire,View.FOV);
+    AddInfo(FString::Printf(TEXT("Lance recoil lip=%s beam=%s gap=%.2f px"),
+        *MovingLip.ToString(),*VisibleCore.ToString(),(MovingLip-VisibleCore).Size()));
+    TestTrue(TEXT("First visible core meets the recoiling muzzle within one pixel"),
+        (MovingLip-VisibleCore).Size()<=1.);
+    TestTrue(TEXT("First visible impact stays on the hit"),RingCenter(6).Equals(End,.01));
+    Hero->Flash-=Dt;
+    Hero->UpdateViewModel(State,Dt);
+    Pool->UpdatePulseArt(Dt,false);
+    TestTrue(TEXT("Trail stays in world space as the jaw continues to move"),
+        RingCenter(0).Equals(StartAtFire,.01) && RingCenter(6).Equals(End,.01));
+    return !HasAnyErrors();
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FArenaPulseArtTest,"ModArena.Gear.PulseArt",
     EAutomationTestFlags::EditorContext|EAutomationTestFlags::ClientContext|EAutomationTestFlags::EngineFilter)
 bool FArenaPulseArtTest::RunTest(const FString&)
@@ -1125,6 +1293,7 @@ bool FArenaPulseArtTest::RunTest(const FString&)
     TestTrue(TEXT("Contact stays local"),Path(F::Knot,false)==EPath::Contact && Path(F::Wrench,false)==EPath::Contact && Path(F::Flux,true)==EPath::Contact);
     TestTrue(TEXT("Utility and primary differ"),Path(F::Chime,true)==EPath::Utility && Path(F::Chime,false)==EPath::Trace);
     TestTrue(TEXT("Explicit energy only"),Path(F::Arc,false)==EPath::Arc &&
+        Path(F::Sleeve,false)==EPath::Beam && Path(F::Sleeve,true)==EPath::Beam &&
         Path(F::Beam,true)==EPath::Beam && Path(F::Prism,false)==EPath::Beam && Path(F::SaltPrism,true)==EPath::Trace);
     TestEqual(TEXT("Salt wire style"),Encode(TEXT("salt"),255,0,2),uint8(11));
     TestEqual(TEXT("Surge wire style"),Encode(TEXT("surge"),255,0,0),uint8(12));

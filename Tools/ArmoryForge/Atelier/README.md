@@ -24,7 +24,8 @@ The Unreal receiver uses the existing catalog path. Its action uses `Actions/SM_
 * Run `./Tools/TestGearClearance.ps1 -Maps PumpHouse -Widths 960 -Items All` for the Arena viewport checks.
 * The standalone `ModArena.Gear.ArmoryFilm` test uses the same offline Pump House setup as `Tools/PreviewPerspective.ps1`. Pass `-ArmoryFilm=<directory>` with the matching automation test. It drives every distinct weapon on the first-person rig and records ten representative firing cycles. It injects cosmetic shot cues only.
 
-* Add `-RailgunReview` to the armory film run for two 90-frame clips. This uses Prism and Lance, their own recharge times and the same first-person mechanism code. Each barrel is a fixed hollow body around a separate sliding sleeve. The support palm stays on the lower saddle.
+* Add `-RailgunReview` to the armory film run for three 90-frame clips in order of Prism, Lance and Glacier. Lance uses the independent right-arm rig, its moving jaws and a cooldown gauge. Glacier retains the two-handed legacy rail rig. Check both firing and recovery in a separate live match.
+* For the 1.5.8 Lance, set `MA_ATELIER` to an external staging folder and run `Lance158.py` in background Blender. Check the round-trip report, motion clearance, and studio renders. Stage with `InstallSleeve158.ps1 -Stage $env:MA_ATELIER`. Inspect the verified package report before adding `-UseVerified -Install`. The cloth uses the project glove weave in Unreal to keep luminous atlas details off the arm.
 
 ## Relay Pyro
 

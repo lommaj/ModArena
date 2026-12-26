@@ -14,8 +14,9 @@ $catalog = @(Import-Csv -LiteralPath $Checklist | Where-Object Scope -ceq 'Catal
 $assemblies = @($catalog | Group-Object CurrentMesh,MovingPartMesh -CaseSensitive)
 $meshes = @($catalog.CurrentMesh | Sort-Object -Unique)
 $names = @($meshes | ForEach-Object { Split-Path $_ -Leaf } | Sort-Object -Unique)
-if ($catalog.Count -ne 49 -or $assemblies.Count -ne 48 -or $meshes.Count -ne 48 -or $names.Count -ne 48) {
-    throw 'Review the expected 49 catalog entries and 48 distinct body/action pairs.'
+if ($catalog.Count -ne 49 -or $assemblies.Count -ne 49 -or $meshes.Count -ne 49 -or $names.Count -ne 49 -or
+    $names -cnotcontains 'SM_LanceSleeve' -or $names -cnotcontains 'SM_Lance') {
+    throw 'Review the 49 distinct catalog assemblies, including separate Lance and Glacier rigs.'
 }
 
 $log = Get-Content -LiteralPath (Join-Path $Directory 'Game.log') -Raw
@@ -143,4 +144,4 @@ foreach ($name in $names) {
 }
 if ($problems.Count) { throw ($problems -join [Environment]::NewLine) }
 "PASS ArmoryFilm v$ExpectedVersion recorded $($images.Count) distinct decoded PNGs for $($assemblies.Count) assemblies in $Directory."
-"The $($catalog.Count) catalog entries include shared Lance and Glacier geometry. This checks reference captures only. Gameplay, mode-specific effects and player approval require separate evidence."
+"Lance uses SM_LanceSleeve and Glacier uses SM_Lance. This checks reference captures only. Gameplay, mode-specific effects and player approval require separate evidence."

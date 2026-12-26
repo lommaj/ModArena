@@ -651,9 +651,26 @@ void FArenaLocomotionAnimProxy::ApplyWeaponGripPose(FPoseContext& Output) const
             }
             const double ElbowR=.55-.32*Sore*FMath::Max(0.f,Injury.ArmBias);
             const double ElbowL=.55-.32*Sore*FMath::Max(0.f,-Injury.ArmBias);
-            const FVector PoleR = (AimRight * ElbowR - AimFwd * 0.25 - AimUp * 0.90).GetSafeNormal();
+            FVector PoleR = (AimRight * ElbowR - AimFwd * 0.25 - AimUp * 0.90).GetSafeNormal();
             const FVector PoleL = (-AimRight * ElbowL - AimFwd * 0.25 - AimUp * 0.90).GetSafeNormal();
 
+            if (GripForm==ArenaCatalog::EForm::Sleeve && Contact)
+            {
+                // Solve from the elbow out. The wrist-to-cuff vector includes
+                // the palm offset, so the forearm passes through the open ring.
+                const auto Lower=FindIdx(TEXT("lowerarm_r"));
+                const auto Hand=FindIdx(TEXT("hand_r"));
+                if (Lower.IsValid() && Hand.IsValid())
+                {
+                    const FVector Elbow=CSPose.GetComponentSpaceTransform(Lower).GetLocation();
+                    const FVector Wrist=CSPose.GetComponentSpaceTransform(Hand).GetLocation();
+                    const FVector ToCuff=DesiredHandR.RotateVector(ArenaGripPose::HandPalmLocalOffset())+
+                        WeaponAimCS.RotateVector((ArenaGripPose::LanceCuff-Contact->Rear)*ArenaGripPose::HeldScale);
+                    PoleR=(AimFwd*(17.-KickBack)+AimRight*(ElbowR*16.)-AimUp*22.+
+                        FVector::UnitY()*Clearance+Unload).GetSafeNormal();
+                    TargetR=ShR+PoleR*FVector::Distance(ShR,Elbow)-ToCuff.GetSafeNormal()*FVector::Distance(Elbow,Wrist);
+                }
+            }
             SolveArmIK(TEXT("upperarm_r"), TEXT("lowerarm_r"), TEXT("hand_r"), TargetR, PoleR, &DesiredHandR, W);
             if (bUseLeftSupport)
             {
@@ -1191,7 +1208,7 @@ bool FArenaLocomotionAnimTest::RunTest(const FString&)
         // Read the posed joints rather than the requested angles. The rig
         // faces +Y. Aiming must not move the feet or separate the two grips.
         using FormType=ArenaCatalog::EForm;
-        for(const auto Form:{FormType::Flamethrower,FormType::Pulse,FormType::Bloom,FormType::Spark}){
+        for(const auto Form:{FormType::Flamethrower,FormType::Pulse,FormType::Bloom,FormType::Spark,FormType::Sleeve}){
             const auto* Contact=ArenaGripPose::Contacts(Form);
             if(!TestNotNull(TEXT("Pitch grip"),Contact)) continue;
             FQuat Level;
@@ -1222,6 +1239,11 @@ bool FArenaLocomotionAnimTest::RunTest(const FString&)
                         Gun.RotateVector((Contact->Front-Contact->Rear)*ArenaGripPose::HeldScale);
                     const FVector Palm=Joint(TEXT("hand_l")).TransformPosition(ArenaGripPose::SupportPalmLocalOffset());
                     WorstGap=FMath::Max(WorstGap,FVector::Distance(Front,Palm));
+                }else if(Form==FormType::Sleeve){
+                    const FVector Cuff=Hand.TransformPosition(ArenaGripPose::HandPalmLocalOffset())+
+                        Gun.RotateVector((ArenaGripPose::LanceCuff-Contact->Rear)*ArenaGripPose::HeldScale);
+                    WorstGap=FMath::Max(WorstGap,FMath::PointDistToSegment(Cuff,
+                        Joint(TEXT("lowerarm_r")).GetLocation(),Hand.GetLocation()));
                 }
             }
             const FString Angles=FString::Printf(TEXT("AIM_POSE %s form=%d barrel=%.2f grip=%.2f feet=%.2f chest=%.1f/%.1f"),

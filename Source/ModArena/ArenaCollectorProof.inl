@@ -40,8 +40,15 @@ static bool Exact(const UStaticMeshComponent* Part,const ArenaCatalog::FRow& Row
                 return false;
         }
     }
-    const int32 Signal=Part->GetMaterialIndex(TEXT("Signal"));
-    if(Signal==INDEX_NONE || Part->GetMaterial(Signal)!=Part->GetStaticMesh()->GetMaterial(Signal)) return false;
+    // The baked hero models combine all fixed markings in a named chassis.
+    // Assert the exact authored slot family, including the original material.
+    using ArenaCatalog::EForm;
+    const bool Baked=Row.Form==EForm::BFG10K || Row.Form==EForm::Bloom || Row.Form==EForm::Knot ||
+        Row.Form==EForm::Prism || Row.Form==EForm::Wrench || Row.Form==EForm::Beam || Row.Form==EForm::Sleeve;
+    const FName Fixed=Baked?FName(*(TEXT("Chassis_")+Part->GetStaticMesh()->GetName().RightChop(3))):FName(TEXT("Signal"));
+    const int32 Slot=Part->GetMaterialIndex(Fixed);
+    if(Baked && MatCount!=2) return false;
+    if(Slot==INDEX_NONE || Part->GetMaterial(Slot)!=Part->GetStaticMesh()->GetMaterial(Slot)) return false;
     const int32 Ion=Part->GetMaterialIndex(TEXT("Ion"));
     return Ion!=INDEX_NONE && Part->GetMaterial(Ion) && !Part->ComponentHasTag(TEXT("ArenaCollectorFallback"));
 }
@@ -75,14 +82,21 @@ static bool Camera(const FArenaViewModel& Model,AArenaRunner* Hero,const ArenaCa
 {
     auto* Body=Model.Body.Get();
     auto* Shell=Model.Collector.Get();
-    const bool bNoFlash = Row.Form==ArenaCatalog::EForm::Flamethrower || Row.Form==ArenaCatalog::EForm::Veil || Row.Form==ArenaCatalog::EForm::Knot;
+    const bool Sleeve=!Missing && Row.Form==ArenaCatalog::EForm::Sleeve;
+    const bool bNoFlash = Sleeve || Row.Form==ArenaCatalog::EForm::Flamethrower || Row.Form==ArenaCatalog::EForm::Veil || Row.Form==ArenaCatalog::EForm::Knot;
     if(!Safe(Body) || !Safe(Shell) || Body->GetAttachParent()!=Hero->Eyes || Shell->GetAttachParent()!=Body ||
         !Body->bOnlyOwnerSee || !Shell->bOnlyOwnerSee || Body->ComponentHasTag(TEXT("ArenaCollectorFallback"))!=Missing ||
         !(Missing?Geometry(Model.Ring.Get()):Safe(Model.Ring.Get())) || (!bNoFlash && !Geometry(Model.Core.Get())) || Model.Form!=Row.Form) return false;
     auto* Glove=Model.Grip.Get();
-    if(!IsValid(Glove) || !Glove->IsRegistered() || Glove->IsVisible()==Missing ||
+    const auto* Arm=Model.LanceArm.Get();
+    if(Sleeve!=IsValid(Arm)) return false;
+    if(Sleeve && (!Safe(Arm) || Arm->bHiddenInGame || !Arm->bOnlyOwnerSee || Arm->bOwnerNoSee ||
+       !Arm->GetStaticMesh() || Arm->GetStaticMesh()->GetOutermost()->GetName()!=ArenaView::LanceArmPath ||
+       Arm->GetAttachParent()!=Body || !Arm->GetRelativeTransform().Equals(FTransform::Identity) ||
+       !Safe(Model.Core.Get()) || Model.Core->GetNumSections()!=0)) return false;
+    if(!IsValid(Glove) || !Glove->IsRegistered() || Glove->IsVisible()==(Missing || Sleeve) ||
        Glove->GetCollisionEnabled()!=ECollisionEnabled::NoCollision || Glove->GetGenerateOverlapEvents() ||
-       !Glove->bOnlyOwnerSee || bool(Glove->bHiddenInGame)!=Missing ||
+       !Glove->bOnlyOwnerSee || bool(Glove->bHiddenInGame)!=(Missing || Sleeve) ||
        Glove->GetAttachParent()!=Body || !Glove->GetRelativeTransform().Equals(FTransform::Identity) ||
        !Glove->GetSkinnedAsset() || Glove->GetSkinnedAsset()->GetName()!=TEXT("SK_Glove_R") ||
        Glove->GetNumMaterials()!=7 || Glove->GetBoneIndex(TEXT("index_03"))==INDEX_NONE ||
@@ -163,9 +177,14 @@ bool FArenaCollectorProof::RunTest(const FString&)
             UE_LOG(LogTemp,Display,TEXT("COLLECTOR_CHECK row pack=%s action=%s mesh=%s"),Name,Rows[I].Action,Rows[I].Collector);
         }
     }
-    TestEqual(TEXT("full roster"),Count,43);
-    TestEqual(TEXT("field pickups"),Pickups,19);
-    TestEqual(TEXT("transferable kits"),Drops,8);
+    for(const auto& Row:ArenaCatalog::RelaySidearms()){
+        Check(Row,false,false,false);
+        ++Count;
+        UE_LOG(LogTemp,Display,TEXT("COLLECTOR_CHECK row pack=relay_sidearm action=%s mesh=%s"),Row.Action,Row.Collector);
+    }
+    TestEqual(TEXT("full roster"),Count,49);
+    TestEqual(TEXT("field pickups"),Pickups,20);
+    TestEqual(TEXT("transferable kits"),Drops,10);
     const auto& Wave=ArenaCatalog::Rows(TEXT("salt"))[1];
     Check(Wave,false,true,false);
     for(const TCHAR* Path:{TEXT("/Game/Pickups/ProofMissing/SM_Absent"),TEXT("/Engine/BasicShapes/Sphere")}){
@@ -201,6 +220,6 @@ bool FArenaCollectorProof::RunTest(const FString&)
     if(Sample.Body.IsValid()) Sample.Body->DestroyComponent();
     TestEqual(TEXT("no view or hand leaks"),Hero->GetComponents().Num(),HeroBefore);
     TestEqual(TEXT("no world model leaks"),State->GetComponents().Num(),StateBefore);
-    if(!HasAnyErrors()) UE_LOG(LogTemp,Display,TEXT("COLLECTOR_CHECK passed views=43 hands=43 pickups=19 drops=8 faults=2 recovery=2"));
+    if(!HasAnyErrors()) UE_LOG(LogTemp,Display,TEXT("COLLECTOR_CHECK passed views=49 hands=49 pickups=20 drops=10 faults=2 recovery=2"));
     return !HasAnyErrors();
 }

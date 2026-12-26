@@ -3,6 +3,7 @@
 
 #if WITH_EDITOR && WITH_DEV_AUTOMATION_TESTS
 #include "ArenaCatalog.h"
+#include "ArenaGripPose.h"
 #include "ArenaMechanismProof.h"
 #include "ArenaViewFit.h"
 #include "ArenaViewModel.h"
@@ -259,6 +260,9 @@ bool FArenaGearProjection::RunTest(const FString&)
     }
     TArray<UStaticMesh*> Assembly=Meshes;
     Assembly.Append(Actions);
+    auto* Arm=LoadObject<UStaticMesh>(nullptr,ArenaView::LanceArmPath);
+    if(!TestNotNull(ArenaView::LanceArmPath,Arm)) return false;
+    Assembly.Add(Arm);
     FStaticMeshCompilingManager::Get().FinishCompilation(Assembly);
     for(const auto* Mesh:Assembly){
         const auto* Data=Mesh->GetRenderData();
@@ -269,6 +273,27 @@ bool FArenaGearProjection::RunTest(const FString&)
             AddError(Mesh->GetName()+TEXT(" missing CPU triangle data"));return false;
         }
     }
+    // Check the player-facing bars on both displays, excluding the mirrored
+    // set concealed behind the housing. Use imported Ion faces, not bounds.
+    TArray<FVector> Gauges;
+    bool ReceiverBars=false,CuffBars=false;
+    for(int32 K=0;K<Items.Num();++K){
+        if(Items[K]->Form!=ArenaCatalog::EForm::Sleeve) continue;
+        const auto& LOD=Meshes[K]->GetRenderData()->LODResources[0];
+        const auto Indices=LOD.IndexBuffer.GetArrayView();
+        const int32 Ion=Meshes[K]->GetMaterialIndex(TEXT("Ion"));
+        for(const auto& Section:LOD.Sections){
+            if(Section.MaterialIndex!=Ion) continue;
+            for(uint32 I=0;I<Section.NumTriangles*3;++I){
+                const FVector V(LOD.VertexBuffers.PositionVertexBuffer.VertexPosition(Indices[Section.FirstIndex+I]));
+                if(V.Y>=0.) continue;
+                Gauges.Add(V);
+                ReceiverBars|=V.X>0.;
+                CuffBars|=V.X<0.;
+            }
+        }
+    }
+    if(!TestTrue(TEXT("Both Lance displays have visible Ion faces"),ReceiverBars && CuffBars)) return false;
     // Exercise equip and unequip through the live local view. No lens change
     // may move the controller ray or expose the gun when clean view is enabled.
     const FVector Eye=Hero->Eyes->GetComponentLocation();
@@ -292,6 +317,26 @@ bool FArenaGearProjection::RunTest(const FString&)
            Hero->Eyes->FieldOfView!=WorldFOV || !Eye.Equals(Hero->Eyes->GetComponentLocation(),.001) ||
            !PC->GetControlRotation().Equals(Aim,.001)){
             AddError(FString::Printf(TEXT("Mount or world aim changed for %s"),Entry->Label));return false;
+        }
+        const bool Sleeve=Entry->Form==ArenaCatalog::EForm::Sleeve;
+        const UStaticMeshComponent* Forearm=nullptr;
+        for(const USceneComponent* Child:Mount->GetAttachChildren()){
+            if(Child->ComponentHasTag(TEXT("ArenaLanceArm"))){
+                const auto* Part=Cast<UStaticMeshComponent>(Child);
+                if(Forearm || !Part || !Part->IsVisible() || Part->bHiddenInGame || !Part->bOnlyOwnerSee ||
+                   Part->GetStaticMesh()!=Arm || !Part->GetRelativeTransform().Equals(FTransform::Identity) ||
+                   Part->FirstPersonPrimitiveType!=EFirstPersonPrimitiveType::FirstPerson ||
+                   Part->GetCollisionEnabled()!=ECollisionEnabled::NoCollision || Part->CanEverAffectNavigation()){
+                    AddError(TEXT("Invalid Lance forearm mount"));return false;
+                }
+                Forearm=Part;
+            }
+            if(Sleeve && Child->IsA<UPoseableMeshComponent>() && Child->IsVisible() && !Child->bHiddenInGame){
+                AddError(TEXT("Extra glove on integrated Lance"));return false;
+            }
+        }
+        if(Sleeve!=(Forearm!=nullptr) || Sleeve!=bool(Glove->bHiddenInGame) || (Sleeve && !Frame.Support.IsZero())){
+            AddError(FString::Printf(TEXT("Incorrect forearm selection for %s"),Entry->Label));return false;
         }
         if(!Frame.Support.IsZero()){
             bool Contact=false;
@@ -318,7 +363,8 @@ bool FArenaGearProjection::RunTest(const FString&)
         }
         Hero->bCleanView=true;
         Hero->UpdateViewModel(State,0);
-        if(Mount->IsVisible() || Shell->IsVisible() || Glove->IsVisible() || !ArenaMechanismProof::Complete(Mount)){
+        if(Mount->IsVisible() || Shell->IsVisible() || Glove->IsVisible() || (Forearm && Forearm->IsVisible()) ||
+           !ArenaMechanismProof::Complete(Mount)){
             AddError(TEXT("Clean view left an equipped part visible"));return false;
         }
     }
@@ -370,6 +416,9 @@ bool FArenaGearProjection::RunTest(const FString&)
         FMargins Stats;
         int32 CoreFailures=0,ShellFailures=0;
         int32 MinGlove=MAX_int32;
+        uint32 HandVertices=0;
+        double LowestBar=0.;
+        double SleeveExit=DBL_MAX;
         double GripDepth=DBL_MAX;
         FString MinHand,NearestHand;
         for(float Fov:{80.f,106.f,125.f}){
@@ -385,7 +434,7 @@ bool FArenaGearProjection::RunTest(const FString&)
                 // below frame. A sight is separate from the effect socket.
                 using ArenaCatalog::EForm;
                 const auto Form=Entry->Form;
-                if(Size.X==1920 && Fov==106.f && (Form==EForm::Wave || Form==EForm::Vortex || Form==EForm::Vault)){
+                if(Size.X==1920 && Fov==106.f && (Form==EForm::Wave || Form==EForm::Vortex || Form==EForm::Vault || Form==EForm::Sleeve)){
                     const auto Ref=ArenaView::FViewMotion{}.Advance(0,Fit,0,0,0,true,true,false,0,0,0,0);
                     const auto& Vertices=Meshes[Lenses.Num()-1]->GetRenderData()->LODResources[0].VertexBuffers.PositionVertexBuffer;
                     for(bool Old:{true,false}){
@@ -396,6 +445,11 @@ bool FArenaGearProjection::RunTest(const FString&)
                             return FVector2D(50.+50.*P.X/P.W,50.-50.*P.Y/P.W);
                         };
                         const auto Tip=Screen(ArenaView::Muzzle(Form));
+                        if(!Old && Form==EForm::Sleeve){
+                            const auto Cuff=Screen(ArenaGripPose::LanceCuff);
+                            if(!Tip.Equals(FVector2D(56.25,68.06),2.) || !Cuff.Equals(FVector2D(79.69,81.94),3.))
+                                AddError(FString::Printf(TEXT("Lance idle framing tip=%s cuff=%s"),*Tip.ToString(),*Cuff.ToString()));
+                        }
                         const auto Anchor=Form==EForm::Wave?Screen({41.73,0,5.7}):Tip;
                         FBox2D Bounds(ForceInit);
                         for(uint32 I=0;I<Vertices.GetNumVertices();++I) Bounds+=Screen(FVector(Vertices.VertexPosition(I)));
@@ -417,15 +471,28 @@ bool FArenaGearProjection::RunTest(const FString&)
                     const auto Rig=Profile.Apply(Animated,Fit);
                     const FMatrix Clip=Rig.ToMatrixWithScale()*Lenses[K];
                     int32 Inside=0;
-                    for(uint32 J=0;J<Points.GetNumVertices();++J){
-                        const auto V=Clip.TransformFVector4(FVector4(FVector(Points.VertexPosition(J)),1.));
+                    const bool Sleeve=Items[K]->Form==ArenaCatalog::EForm::Sleeve;
+                    if(Sleeve){
+                        for(const auto& V:Gauges){
+                            const auto P=Clip.TransformFVector4(FVector4(V,1.));
+                            LowestBar=FMath::Max(LowestBar,360.*(1.-P.Y/P.W));
+                        }
+                    }
+                    const auto& GripPoints=Sleeve?
+                        Arm->GetRenderData()->LODResources[0].VertexBuffers.PositionVertexBuffer:Points;
+                    for(uint32 J=0;J<GripPoints.GetNumVertices();++J){
+                        const FVector Point(GripPoints.VertexPosition(J));
+                        const auto V=Clip.TransformFVector4(FVector4(Point,1.));
                         if(V.W<GripDepth){GripDepth=V.W;NearestHand=Items[K]->Label;}
                         if(V.ContainsNaN() || V.W<=0 || V.Y>-.12*V.W){
                             AddError(TEXT("Glove crosses aiming area"));return false;
                         }
+                        // The final ring is at X=-42 cm. Even during a fall
+                        // its nearest edge must continue below the viewport.
+                        if(Sleeve && Point.X< -41.9) SleeveExit=FMath::Min(SleeveExit,360.*(1.-V.Y/V.W));
                         if(V.Y>=-V.W && FMath::Abs(V.X)<=V.W) ++Inside;
                     }
-                    if(Inside<MinGlove){MinGlove=Inside;MinHand=Items[K]->Label;}
+                    if(Inside<MinGlove){MinGlove=Inside;MinHand=Items[K]->Label;HandVertices=GripPoints.GetNumVertices();}
                     if(!CoreFits(Clip,Ratio,Near) && ++CoreFailures<=3)
                         AddError(FString::Printf(TEXT("Core outside usable area %s %dx%d %.0f %s"),Items[K]->Label,Size.X,Size.Y,Fov,*Pose.Name));
                     if(!CheckShell(Mesh->GetRenderData()->LODResources[0],Actions[K]->GetRenderData()->LODResources[0],
@@ -435,8 +502,12 @@ bool FArenaGearProjection::RunTest(const FString&)
             }
         }
         Total+=Stats.Cases;
+        UE_LOG(LogTemp,Display,TEXT("LANCE_GAUGE viewport=%dx%d lowest720=%.2f sleeveExit720=%.2f"),
+            Size.X,Size.Y,LowestBar,SleeveExit);
+        TestTrue(TEXT("Lance charge displays clear ammo HUD"),LowestBar>0. && LowestBar<624.);
+        TestTrue(TEXT("Lance forearm continues beyond bottom edge"),SleeveExit>720. && SleeveExit<DBL_MAX);
         UE_LOG(LogTemp,Display,TEXT("GRIP_PROJECTION viewport=%dx%d depth=%.2f near=%.2f inFrame=%d/%u"),
-            Size.X,Size.Y,GripDepth,Near,MinGlove,Points.GetNumVertices());
+            Size.X,Size.Y,GripDepth,Near,MinGlove,HandVertices);
         if(GripDepth<=Near || MinGlove<100) AddError(FString::Printf(TEXT("Grip clipped or offscreen depth %s visibility %s"),*NearestHand,*MinHand));
         UE_LOG(LogTemp,Display,TEXT("GEAR_PROJECTION viewport=%dx%d fit=%.3f depth=%.2f visible=%.3f right=%.3f coreFailures=%d shellFailures=%d cases=%d"),
             Size.X,Size.Y,Fit,Stats.Nearest,Stats.Visible,Stats.Right,CoreFailures,ShellFailures,Stats.Cases);

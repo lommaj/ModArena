@@ -91,7 +91,7 @@ TConstArrayView<FRow> RelaySidearms()
 {
     return RelaySidearmsArr;
 }
-const FRow Beam[]={{TEXT("LANCE"),TEXT("lance"),0,670,{.29f,.38f,1},EForm::Beam,TEXT("instant"),8000,0,0,36,105,false,TEXT("/Game/Pickups/Armory/SM_Lance")}};
+const FRow Beam[]={{TEXT("LANCE"),TEXT("lance"),0,670,{.29f,.38f,1},EForm::Sleeve,TEXT("instant"),8000,0,0,36,105,false,TEXT("/Game/Pickups/Armory/SM_LanceSleeve")}};
 const FRow Freeze[]={{TEXT("RIME"),TEXT("rime"),0,150,{.1f,.84f,1},EForm::Frost,TEXT("freeze"),8000,0,0,36,105,false,TEXT("/Game/Pickups/Armory/SM_Rime")}};
 const FRow InstaFreeze[]={{TEXT("GLACIER"),TEXT("glacier"),0,670,{.29f,.38f,1},EForm::Beam,TEXT("instant"),8000,0,0,36,105,false,TEXT("/Game/Pickups/Armory/SM_Lance")}};
 const FRow Surge[]={{TEXT("SURGE"),TEXT("surge"),0,150,{.45f,1,.038f},EForm::Surge,TEXT("mobility"),8000,0,0,36,105,false,TEXT("/Game/Pickups/Armory/SM_Surge")}};
@@ -125,7 +125,7 @@ FText FRow::Name() const
     case EForm::Arc: Title=TEXT("LIGHTNING GUN"); break;
     case EForm::Prism: Title=TEXT("RAILGUN"); break;
     case EForm::Eclipse: Title=TEXT("PLASMA CANNON"); break;
-    case EForm::Beam: Title=TEXT("RAILGUN"); break;
+    case EForm::Beam: case EForm::Sleeve: Title=TEXT("RAILGUN"); break;
     case EForm::Frost: Title=TEXT("FREEZE RIFLE"); break;
     case EForm::Surge: Title=TEXT("SURGE RIFLE"); break;
     case EForm::Spark: Title=TEXT("PISTOL"); break;

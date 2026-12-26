@@ -45,5 +45,5 @@ foreach($size in '1440x1080','1920x1080','3440x1440','5120x1440'){
         throw "Missing complete projection sweep at $size"
     }
 }
-if($text -notmatch "GEAR_PROJECTION rows=49 forms=47 poses=$poses cases=$total\b"){throw 'Unexpected catalog or pose coverage'}
-Write-Output "Passed $total first-person geometry checks across 49 catalog entries."
+if($text -notmatch "GEAR_PROJECTION rows=49 forms=48 poses=$poses cases=$total\b"){throw 'Unexpected catalog or pose coverage'}
+Write-Output "Passed $total first-person geometry checks across 49 catalog entries and 48 forms."

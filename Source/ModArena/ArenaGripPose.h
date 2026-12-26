@@ -79,6 +79,7 @@ namespace ArenaGripPose
     FVector HandPalmLocalOffset();
     FVector SupportPalmLocalOffset();
     constexpr double HeldScale = 1.25;
+    inline const FVector LanceCuff(-16.,0.,0.);
     struct FContact
     {
         FVector Rear;

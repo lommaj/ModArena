@@ -648,7 +648,7 @@ bool FArenaRenderWeaponGallery::RunTest(const FString&)
     FString OutDir;
     if (!FParse::Value(FCommandLine::Get(),TEXT("WeaponGalleryOut="),OutDir) || OutDir.IsEmpty())
     {
-        AddInfo(TEXT("Pass -WeaponGalleryOut=<dir> to export studio renders of all 44 live weapons."));
+        AddInfo(TEXT("Pass -WeaponGalleryOut=<dir> to export studio renders of weapons and equipment."));
         return true;
     }
     IFileManager::Get().MakeDirectory(*OutDir,true);
@@ -666,7 +666,8 @@ bool FArenaRenderWeaponGallery::RunTest(const FString&)
         {TEXT("SM_Prism"),        TEXT("q3_prism"),        nullptr, nullptr, 74.0, 10.0},
         {TEXT("SM_Eclipse"),      TEXT("q3_eclipse"),      nullptr, nullptr, 74.0, 10.0},
         {TEXT("SM_BFG10K"),       TEXT("q3_bfg10k"),       nullptr, nullptr, 74.0, 10.0},
-        {TEXT("SM_Lance"),        TEXT("q3_lance"),        nullptr, nullptr, 74.0, 10.0},
+        {TEXT("SM_LanceSleeve"),  TEXT("q3_lance"),        nullptr, nullptr, 74.0, 10.0},
+        {TEXT("SM_Lance"),        TEXT("q3_glacier"),      nullptr, nullptr, 74.0, 10.0},
         {TEXT("SM_Rime"),         TEXT("q3_rime"),         nullptr, nullptr, 74.0, 10.0},
         {TEXT("SM_Surge"),        TEXT("q3_surge"),        nullptr, nullptr, 74.0, 10.0},
         // Unreal Shooter / Circuit (UT99 inspired)

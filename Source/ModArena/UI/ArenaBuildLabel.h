@@ -21,7 +21,7 @@ inline const FString& Version()
 inline const FString& Iteration()
 {
 #if WITH_EDITOR && !UE_BUILD_SHIPPING
-    static const FString Value(TEXT("PLAYTEST 03"));
+    static const FString Value(TEXT("PLAYTEST 07"));
 #else
     static const FString Value;
 #endif

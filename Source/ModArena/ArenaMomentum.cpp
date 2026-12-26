@@ -284,7 +284,7 @@ bool FArenaMomentumTest::RunTest(const FString&)
     const auto Form=ArenaCatalog::EForm::Pulse;
     const auto* Points=ArenaGripPose::Contacts(Form);
     if(!TestNotNull(TEXT("Rifle contacts"),Points)) return false;
-    for(const auto& Style:Profiles){
+    for(const auto& Style:ArenaMomentum::Profiles){
         const FString Path=FString(TEXT("/Game/Rigs/Roster/"))+Style.Mesh.ToString();
         ArenaOpponent::Dress(Mesh,0,0,false,*Path);
         if(!TestEqual(TEXT("Outfit"),Mesh->GetSkeletalMeshAsset()->GetFName(),Style.Mesh)) return false;

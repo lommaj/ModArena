@@ -1,18 +1,18 @@
 # Mod Arena - Weapons 1.5.8
 
-**Next goal after the 1.5.7 source push** · Planning approved · Production pending · Shipping requires John's explicit sign-off
+**Weapons 1.5.8** · Production in progress · Shipping requires John's explicit sign-off
 
 ## Handoff
 
 The 1.5.8 work branch starts from pushed `main` at `8c9a48e`, one documentation commit after the v1.5.7 release commit `42d11ed`. Comparing the original planning baseline `0d0a358` with `8c9a48e` shows no changes under `Source`, `Content` or `Mods`. Keep new weapon work in 1.5.8. Verify the actual editor version and playtest label before each review. Use **v1.5.8 / Playtest 01** for the first new editor pass, then advance the playtest number whenever the reviewed build changes.
 
-First reproduce the Deathmatch spray and capture the current Instagib railgun. Present three Lance concepts for John's style selection. Finish and validate the winner in a live match as the visual standard for the rest of the arsenal. Run independent concept and modeling work in parallel after the pilot, with one owner for each asset and serialized Unreal imports. Keep release builds, public uploads, tags and distribution on hold until explicitly authorized.
+John selected Lance A from three directions. The A2 schematic, travel diagram and matched daylight and corridor views passed independent concept review. PT04 still requires model, animation and gameplay checks. Finish and validate Lance in a live match as the visual standard for the rest of the arsenal. Run independent concept and modeling work in parallel after the pilot, with one owner for each asset and serialized Unreal imports. Keep release builds, public uploads, tags and distribution on hold until explicitly authorized.
 
 ## Scope and sequence
 
 [Weapon and equipment checklist](Weapons158.csv) · [Backlog](BACKLOG.md) · [Roadmap](ROADMAP.md)
 
-Review **70 rows**. The [catalog](../Source/ModArena/ArenaCatalog.cpp) has 49 entries using 48 distinct body meshes and 48 matching action meshes. Lance and Glacier currently share a pair. The remaining 21 rows cover two shared Relay weapons, dual Enforcers, the offhand grapple, twelve pieces of ordnance and five interaction checks. These counts describe source coverage. Every visual and playtest stage still requires evidence.
+Review **70 rows**. The [catalog](../Source/ModArena/ArenaCatalog.cpp) now targets 49 distinct body and action pairs across 48 forms. Mender and Injector share a form. Instagib Lance uses `Sleeve` and `SM_LanceSleeve`. Glacier retains `Beam` and `SM_Lance`. The separate `Actions/SM_LanceSleeve_Arm` belongs only to the first-person view. The remaining 21 rows cover two shared Relay weapons, dual Enforcers, the offhand grapple, twelve pieces of ordnance and five interaction checks. These counts describe source coverage. Every visual and playtest stage requires its own evidence.
 
 | Batch | Scope | First acceptance check |
 | --- | --- | --- |
@@ -44,7 +44,7 @@ The two example packs declare slot rules. [ArenaCorePlay.cpp](../Source/ModArena
 ### Address the two playtest complaints first
 
 - **Deathmatch carbine (Pulse).** Measure the first-person flash in `ArenaViewModel.cpp` separately from the Niagara event in `ArenaGearArt.cpp` and `ArenaVFX.cpp`. Capture each alone and combined under tap and sustained fire. Check the actual transformed muzzle through recoil, movement, reduced FX and remote observation. Require a short bore-aligned flash, restrained light and no muzzle spark shower. Keep justified surface impacts separate. Preserve authoritative shot paths and damage. These are diagnostic leads, not a confirmed cause.
-- **Instagib railgun (Lance).** Develop three original directions using the supplied references. Lead with an integrated forearm sleeve, locking cuff, internal grip, split armored rails, copper coil collar and blue-white energy channel. Explore an industrial carriage and a containment-ring design as alternatives. Avoid the current box-like receiver and disconnected-looking parts. Show how the forearm enters, what moves, how the player sees the target and how the pickup reads without an arm. Recheck Glacier separately. The Arena railgun is Prism.
+- **Instagib railgun (Lance).** Follow the selected A2 direction. Check the right forearm entering the locking cuff, the internal grip, a single copper collar and the blue-white channel. The split shells travel 1.4 cm at peak recoil, leaving 0.6 cm at the collar and 0.4 cm above the return line. Drive the ten receiver segments and six cuff segments from actual charge state. At 1280×720 start near a muzzle position of (720, 490) and keep both displays above the HUD at y=624. Verify in motion, including recovery, and keep pickup and remote meshes free of the private arm. Recheck Glacier separately. The Arena railgun is Prism.
 
 ## Image generation before Blender
 
@@ -71,9 +71,11 @@ Generate separate matched views where needed. Use the approved design as a visua
 
 ## Verification and release decision
 
-From the project root, run `pwsh -NoProfile -File .\Tools\TestWeapons158.ps1`. This read-only check compares the checklist with source declarations and bundled override mappings. It checks Unreal package headers for referenced meshes, reload parts and authored projectiles. Loading assets in Unreal, testing effects and reviewing gameplay remain separate steps.
+From the project root, run `pwsh -NoProfile -File .\Tools\TestWeapons158.ps1`. This read-only check compares the checklist with source declarations and bundled override mappings. It checks 140 Unreal package headers including the private arm, reload parts and authored projectiles. Loading assets in Unreal, testing effects and reviewing gameplay remain separate steps.
 
-After an ArmoryFilm reference run, use `pwsh -NoProfile -File .\Tools\TestArmoryReferenceViews.ps1 -Directory <capture-folder>` on Windows with PowerShell 7.4 or later. Keep the original PNGs, their timestamps and Game.log together. The verifier expects project version 1.5.8 unless explicitly given `-ExpectedVersion` for another baseline. Check the playtest label separately. These 48 assembly views include one shared Lance and Glacier model. Test their two modes separately in play.
+After an ArmoryFilm run with `-ArmoryReferenceViews`, use `pwsh -NoProfile -File .\Tools\TestArmoryReferenceViews.ps1 -Directory <capture-folder>` on Windows with PowerShell 7.4 or later. Keep the original PNGs, their timestamps and Game.log together. The verifier expects project version 1.5.8 unless explicitly given `-ExpectedVersion` for another baseline. Check the playtest label separately. PT04 requires 49 distinct views including Lance and Glacier. The 48 PT01 views document the earlier shared rig.
+
+For a separate ArmoryFilm run with `-RailgunReview`, inspect three 90-frame clips in order, Prism, Lance and Glacier. Confirm the correct private arm, moving parts and cooldown on the camera rig. Use `Tools/TestGearProjection.ps1` for the 49-entry, 48-form sweep. Test both rail modes separately in play.
 
 Start with the project's current art inventory, collector recovery, weapon projection, live firefight, Circuit gear and late-join, Relay crew and roles, Modern Strike transfers and shop, reaction network and wound checks. Verify coverage for each new action and alternate trigger. Read individual automation results and record gaps. Do not relax thresholds to make failures disappear.
 

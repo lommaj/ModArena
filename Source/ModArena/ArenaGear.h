@@ -131,6 +131,8 @@ struct FArenaPulseEvent
     // Usually zero. A rail/beam starts at its barrel, while cosmetic
     // contact with remains must follow the original hit-test segment.
     UPROPERTY() FVector_NetQuantize10 SightOffset=FVector::ZeroVector;
+    // Only the firing player's Lance uses the private first-person projection.
+    UPROPERTY() int32 SourcePlayerId=INDEX_NONE;
     UPROPERTY() FVector_NetQuantize10 End=FVector::ZeroVector;
     UPROPERTY() FVector_NetQuantizeNormal Normal=FVector::ZeroVector;
     UPROPERTY() uint8 Style=0;
@@ -171,6 +173,7 @@ private:
 #if WITH_DEV_AUTOMATION_TESTS
     friend class FArenaSaltSurfacesTest;
     friend class FArenaPulseFireTest;
+    friend class FArenaSleeveBeamTest;
 #endif
     UPROPERTY(Replicated) uint16 Available=0;
     UPROPERTY(Replicated) bool bArmorAvailable=false;
@@ -201,7 +204,7 @@ private:
     int32 FootstepWaveCursor=0;
     class USoundWaveProcedural* AcquirePooledWave(TArray<TObjectPtr<class USoundWaveProcedural>>& Pool,int32& Cursor,int32 Capacity,int32 SampleRate);
     UFUNCTION(NetMulticast,Unreliable) void ShowPulses(const TArray<FArenaPulseEvent>& Events);
-    void ShowPulse(FVector From,FVector End,FVector Normal,uint8 Style,bool Burst,const TCHAR* OverridePack=nullptr,bool Bounce=false,EArenaImpactSurface Surface=EArenaImpactSurface::Unknown,FVector SightOffset=FVector::ZeroVector);
+    void ShowPulse(FVector From,FVector End,FVector Normal,uint8 Style,bool Burst,const TCHAR* OverridePack=nullptr,bool Bounce=false,EArenaImpactSurface Surface=EArenaImpactSurface::Unknown,FVector SightOffset=FVector::ZeroVector,int32 SourcePlayerId=INDEX_NONE);
     TArray<FArenaPulseEvent> PendingPulses;
     virtual void EndPlay(const EEndPlayReason::Type Reason) override;
     void UpdateRoomSound(const AArenaState& State);

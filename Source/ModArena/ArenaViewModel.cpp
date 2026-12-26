@@ -66,6 +66,7 @@ FPalette Palette(EForm Form)
     case EForm::Weaver:return {{.72f,.22f,1.f},{.33f,.068f,.64f},8,5,2.1,2.45};
     case EForm::Warden:return {{1,.68f,.12f},{.64f,.34f,.12f},4,8,2.98,3.12};
     case EForm::Beam:  return {{.29f,.38f,1.f},{.59f,.29f,1.f},2,5,1.52,3.65};
+    case EForm::Sleeve:return {{.03f,.85f,1.f},{.14f,.16f,.18f},2,5,1.52,3.65};
     case EForm::Spark: return {{1.f,.27f,.025f},{1.f,.63f,.052f},8,5,2.48,2.38};
     case EForm::Wave:  return {{.015f,.56f,1.f},{.055f,.36f,.79f},4,12,2.83,1.95};
     case EForm::Skip: return {{.59f,.13f,1.f},{.32f,.048f,.75f},6,7,2.2,2.45};
@@ -181,6 +182,17 @@ FFraming Framing(EForm Form,double Aspect)
         default: break;
         }
         break;
+    case EForm::Sleeve:
+        // Leave the sight line clear and roll both gauges above the ammo HUD.
+        // The rear of the dedicated sleeve exits below frame before the near plane.
+        Out.Lens=80.f;
+        Out.Depth=.38f;
+        Out.Offset={10.,-.2+5.9*Wide,-2.85};
+        // Tuck the cuff inward on narrow screens but keep the full length
+        // of cloth behind it, including when the arm rises on a fall.
+        Out.Size=.64/ViewFit(Aspect,false);
+        Out.Tilt={-2.,-18.5,32.};
+        break;
     case EForm::Prism: case EForm::Beam:
         // A low two-handed cannon. Keep the circular rear dial in view,
         // the long sleeve above the palm, and the bore below the reticle.
@@ -279,6 +291,7 @@ FVector Muzzle(EForm Form)
     case EForm::Knot: return {27.61,0,6.53};
     case EForm::Veil: return {28.50,0,0.60};
     case EForm::Beam: return {65.12,0,-1.31};
+    case EForm::Sleeve: return {46,0,0};
     case EForm::Frost: return {46.39,0,-1.18};
     case EForm::Surge: return {47.19,0,-1.18};
     case EForm::Duet: return {23.50,0,1.61};
@@ -1027,7 +1040,7 @@ struct FHandlingProfile
             return {1.17,{3.43,.61,3.58,1.09,.228}};
         case EForm::Vortex: case EForm::Crown: case EForm::Wisp: case EForm::Anchor:
             return {1.25,{3.76,.65,3.08,-1.22,.263}};
-        case EForm::Prism: case EForm::Needle: case EForm::Beam:
+        case EForm::Prism: case EForm::Needle: case EForm::Beam: case EForm::Sleeve:
             return {1.12,{3.51,.52,2.63,-.70,.195}};
         case EForm::Weaver: return {1.15,{1.78,.28,1.38,.43,.102}};
         case EForm::Loop: case EForm::Nexus: return {.93,{2.35,.50,2.67,-.82,.152}};
@@ -1170,7 +1183,7 @@ struct FArenaViewModel
     ArenaView::FWeaponHandling Handling;
     TWeakObjectPtr<UProceduralMeshComponent> Body,Ring,Core;
     TWeakObjectPtr<UPointLightComponent> MuzzleLight;
-    TWeakObjectPtr<UStaticMeshComponent> Collector;
+    TWeakObjectPtr<UStaticMeshComponent> Collector,LanceArm;
     TWeakObjectPtr<UPoseableMeshComponent> Grip;
     TWeakObjectPtr<UMaterialInstanceDynamic> GripSignal;
     FArenaGripBoneCache GripBones;
@@ -1188,7 +1201,7 @@ struct FArenaViewModel
 
     void UpdateGrip(float Flash,float Reveal,float Run,float Stride,float Air,bool Stable,bool Reduced,int32 Team,bool bAlignToWeapon=true)
     {
-        if(!Grip.IsValid() || !Grip->GetSkinnedAsset()) return;
+        if(!Grip.IsValid() || Grip->bHiddenInGame || !Grip->GetSkinnedAsset()) return;
         if(!GripBones.bInitialized) GripBones.InitializeFromMesh(Grip.Get());
         if(GripSignal.IsValid() && (LastGripTeam!=Team || LastGripForm!=Form)){
             using ArenaView::EForm;
@@ -1455,21 +1468,21 @@ struct FArenaViewModel
         UMaterialInstanceDynamic* Paint[Count];
         PaintCore(Hero,Alloy,Style,Paint);
         Charge=Paint[Flux];
+        auto Make=[](auto* Part,USceneComponent* Parent){
+            Part->SetupAttachment(Parent);
+            Part->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+            Part->SetGenerateOverlapEvents(false);
+            Part->SetCanEverAffectNavigation(false);
+            Part->SetOnlyOwnerSee(true);
+            Part->SetFirstPersonPrimitiveType(EFirstPersonPrimitiveType::FirstPerson);
+            Part->SetCastShadow(true);
+            Part->SetVisibleInRayTracing(false);
+            Part->SetAffectDynamicIndirectLighting(false);
+            Part->SetLightingChannels(true,false,true);
+            Part->RegisterComponent();
+            return Part;
+        };
         if(!Body.IsValid()){
-            auto Make=[](auto* Part,USceneComponent* Parent){
-                Part->SetupAttachment(Parent);
-                Part->SetCollisionEnabled(ECollisionEnabled::NoCollision);
-                Part->SetGenerateOverlapEvents(false);
-                Part->SetCanEverAffectNavigation(false);
-                Part->SetOnlyOwnerSee(true);
-                Part->SetFirstPersonPrimitiveType(EFirstPersonPrimitiveType::FirstPerson);
-                Part->SetCastShadow(true);
-                Part->SetVisibleInRayTracing(false);
-                Part->SetAffectDynamicIndirectLighting(false);
-                Part->SetLightingChannels(true,false,true);
-                Part->RegisterComponent();
-                return Part;
-            };
             Body=Make(NewObject<UProceduralMeshComponent>(Hero),Hero->Eyes);
             Ring=Make(NewObject<UProceduralMeshComponent>(Hero),Body.Get());
             Core=Make(NewObject<UProceduralMeshComponent>(Hero),Body.Get());
@@ -1499,8 +1512,22 @@ struct FArenaViewModel
         }
         // Body remains the shared transform and visibility parent. Removing the
         // inactive geometry keeps the previous form hidden after any menu closes.
+        if(LanceArm.IsValid()){
+            LanceArm->DestroyComponent();
+            LanceArm.Reset();
+        }
         if(EquipCollector(Entry)){
-            if(Grip.IsValid()) Grip->SetHiddenInGame(false);
+            // The clothed right arm docks inside the cuff. Keep it entirely out
+            // of the pickup and the third-person rig, which has its own arm.
+            if(Form==EForm::Sleeve){
+                if(auto* ArmMesh=LoadObject<UStaticMesh>(nullptr,LanceArmPath)){
+                    auto* Arm=NewObject<UStaticMeshComponent>(Hero);
+                    Arm->ComponentTags.Add(TEXT("ArenaLanceArm"));
+                    Arm->SetStaticMesh(ArmMesh);
+                    LanceArm=Make(Arm,Body.Get());
+                }else ReportFallback(Entry,TEXT("camera"),TEXT("arm"));
+            }
+            if(Grip.IsValid()) Grip->SetHiddenInGame(Form==EForm::Sleeve);
             Body->ComponentTags.Remove(TEXT("ArenaCollectorFallback"));
             Body->ClearAllMeshSections();
         }else{
@@ -1514,7 +1541,7 @@ struct FArenaViewModel
         BarrelTip=Trim.IsValid()?Muzzle(Form):FVector::ZeroVector;
         if(!BarrelTip.IsZero()){
             const FVector Offset=BarrelOffset(Form);
-            if(!GunFlashScale(Form) && Form!=EForm::Flamethrower && Form!=EForm::Veil && Form!=EForm::Knot){
+            if(!GunFlashScale(Form) && Form!=EForm::Sleeve && Form!=EForm::Flamethrower && Form!=EForm::Veil && Form!=EForm::Knot){
                 Gem.FlashCone(-Offset);
                 if(!Offset.IsZero()) Gem.FlashCone(Offset);
             }
@@ -1864,7 +1891,7 @@ void AArenaRunner::UpdateViewModel(const AArenaState* State,float Dt)
         }
     }else{
         if(auto* Light=Model.MuzzleLight.Get()) Light->SetIntensity(0.f);
-        const float Burst=ContactTool || Model.Form==EForm::Flamethrower || Model.Form==EForm::Flux || Model.Form==EForm::Knot || Model.Form==EForm::Veil || Viewer->bStableView || Viewer->bReduced || Viewer->EffectsPreset==0?0.f:FMath::Clamp((Flash-.035f)*20.f,0.f,1.f);
+        const float Burst=ContactTool || Model.Form==EForm::Sleeve || Model.Form==EForm::Flamethrower || Model.Form==EForm::Flux || Model.Form==EForm::Knot || Model.Form==EForm::Veil || Viewer->bStableView || Viewer->bReduced || Viewer->EffectsPreset==0?0.f:FMath::Clamp((Flash-.035f)*20.f,0.f,1.f);
         // Collapse the flare along the bore so paired muzzles stay aligned.
         const double Width=Burst>0?1.:0.;
         Model.Core->SetRelativeTransform(FTransform(FQuat::Identity,Model.BarrelTip,FVector(Burst,Width,Width)));
@@ -1888,7 +1915,15 @@ void AArenaRunner::UpdateViewModel(const AArenaState* State,float Dt)
             }
         }
         const auto& Accent=Model.Mechanism.Tune.Light;
-        const float Level=(State->Playlist=="SALTRUN"?1.65f:1.24f)*Glow+5.4f*ChamberPulse;
+        float Level=(State->Playlist=="SALTRUN"?1.65f:1.24f)*Glow+5.4f*ChamberPulse;
+        if(Model.Form==EForm::Sleeve){
+            // The ten bars share a single Ion slot. A discharge empties the
+            // gauge even if motion is disabled. The player's actual cooldown
+            // owns the refill. Spectators have only the observed stroke clock.
+            const float ReadyLevel=Watched?float(Model.Mechanism.Age):
+                1.f-FMath::Clamp(NextPulse/PulseNormPeriod,0.f,1.f);
+            Level=ArenaView::FMechanism::ChargeLevel(ReadyLevel);
+        }
         Model.Trim->SetVectorParameterValue(TEXT("Signal"),Accent*Level);
         // Channel two only lights the local weapon and hands. Reuse the fill
         // instead of spawning a world light for every discharge.
@@ -2250,7 +2285,7 @@ bool FAllMuzzlesTest::RunTest(const FString&)
                 Row.Action,Anchor.X,Tip,Anchor.X-Tip));
         }
     };
-    for(const TCHAR* Pack:{TEXT("arena"),TEXT("circuit"),TEXT("relay"),TEXT("salt"),TEXT("beam"),TEXT("freeze"),TEXT("surge")}){
+    for(const TCHAR* Pack:{TEXT("arena"),TEXT("circuit"),TEXT("relay"),TEXT("salt"),TEXT("beam"),TEXT("instafreeze"),TEXT("freeze"),TEXT("surge")}){
         for(const auto& Row:ArenaCatalog::Rows(Pack)) CheckRow(Row);
     }
     for(const auto& Row:ArenaCatalog::RelaySidearms()) CheckRow(Row);

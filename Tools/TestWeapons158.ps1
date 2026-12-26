@@ -45,8 +45,9 @@ function Test-ReviewRow($Mode, $Design, $Scope, $Mesh, $Action = '', [int]$Batch
 # independent expectations so a new array or a parser mismatch requires review.
 $catalog = Get-Content "$source/ArenaCatalog.cpp" -Raw
 $titles = @{}
-foreach ($m in [regex]::Matches($catalog,'case EForm::(\w+):\s*Title=[^;]*TEXT\("([^"]+)"\)\s*;')) {
-    $titles[$m.Groups[1].Value] = $m.Groups[2].Value
+# Multiple forms can share a displayed name (Beam and Sleeve are both railguns).
+foreach ($m in [regex]::Matches($catalog,'(?:case EForm::(\w+):\s*)+Title=[^;]*TEXT\("([^"]+)"\)\s*;')) {
+    foreach ($form in $m.Groups[1].Captures) { $titles[$form.Value] = $m.Groups[2].Value }
 }
 $arrays = [regex]::Matches($catalog,'(?s)const FRow (\w+)\[\w*\]\s*=\s*\{(.*?)\};')
 $entry = 'TEXT\("([A-Z0-9]+)"\),TEXT\("(\w+)"\).*?EForm::(\w+).*?TEXT\("(/Game/[^"]+)"\)'
@@ -69,15 +70,26 @@ foreach ($array in $arrays) {
         $alias = switch ($id) {
             'injector' { 'Injector' }
             'glacier' { 'Glacier' }
+            'lance' { 'Lance' }
             default { $stock -creplace '^SM_(Crew_)?','' }
         }
         $design = "$title ($alias)"
         $batch = if ($pack -ceq 'Base' -and $id -ceq 'pulse') { 1 } else { $catalogBatches[$pack] }
         Test-ReviewRow $modes[$pack] $design 'Catalog' $mesh $action $batch
-        [pscustomobject]@{Design=$design; Mesh=$mesh; Action=$action; Id=$id}
+        [pscustomobject]@{Design=$design; Mesh=$mesh; Action=$action; Id=$id; Form=$form}
     })
 }
-if ($checked.Count -ne 49 -or $packages.Count -ne 96) { throw 'Review expected 49 rows and 48 body/action pairs' }
+$forms = @($packs.Values | ForEach-Object { $_.Form } | Sort-Object -Unique)
+if ($checked.Count -ne 49 -or $packages.Count -ne 98 -or $forms.Count -ne 48) {
+    throw 'Review expected 49 catalog rows, 49 body/action pairs and 48 forms'
+}
+if ($packs.Beam[0].Form -cne 'Sleeve' -or $packs.InstaFreeze[0].Form -cne 'Beam') {
+    throw 'Reserve the Sleeve form for Instagib Lance and the Beam form for Glacier'
+}
+$view = Get-Content "$source/ArenaViewModel.h" -Raw
+$arm = [regex]::Match($view,'LanceArmPath\s*=\s*TEXT\("(/Game/[^"]+)"\)').Groups[1].Value
+if ($arm -cne '/Game/Pickups/Armory/Actions/SM_LanceSleeve_Arm') { throw 'Review the Lance first-person arm path' }
+Test-WeaponPackage $arm
 
 $shared = [regex]::Matches($catalog,'if\(Sub==\d+\) return (Base|Salt)\[(\d+)\];')
 if ($shared.Count -ne 2) { throw 'Review Relay secondary weapon lookup' }
@@ -129,7 +141,7 @@ $art = Get-Content "$source/ArenaProjectileArt.cpp" -Raw
 $projectiles = [regex]::Matches($art,'/Game/Projectiles/SM_Proj_\w+')
 if ($projectiles.Count -ne 5) { throw 'Review authored projectile models' }
 foreach ($projectile in $projectiles) { Test-WeaponPackage $projectile.Value }
-if ($packages.Count -ne 137) { throw 'Review expected 137 distinct Unreal packages' }
+if ($packages.Count -ne 140) { throw 'Review expected 140 distinct Unreal packages' }
 
 # Check the bundled overrides against the release slot order. These fixtures do
 # not add new weapon meshes. Changes require a review of the plan's mappings.
@@ -173,4 +185,4 @@ $profiles = @(foreach ($file in Get-ChildItem "$root/Mods" -Recurse -Filter '*.p
 if (Compare-Object @('CadenceDuel','CrestDuel','GlyphDuel','TempoDuel') $profiles -CaseSensitive) {
     throw 'Review community profile catalogs'
 }
-"PASS $($rows.Count) rows (49 catalog, 2 shared, 1 variant, 1 special, 12 equipment, 5 interactions), 48 body/action pairs, $($packages.Count) package headers including reloads and projectiles."
+"PASS $($rows.Count) rows (49 catalog, 2 shared, 1 variant, 1 special, 12 equipment, 5 interactions), 49 body/action pairs, $($forms.Count) forms, $($packages.Count) package headers including the Lance arm, reloads and projectiles."

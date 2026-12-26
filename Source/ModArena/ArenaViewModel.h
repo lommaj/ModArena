@@ -10,6 +10,7 @@ class AArenaState;
 namespace ArenaView
 {
 FVector Muzzle(ArenaCatalog::EForm Form);
+inline constexpr const TCHAR* LanceArmPath=TEXT("/Game/Pickups/Armory/Actions/SM_LanceSleeve_Arm");
 
 // A fresh profile is resolved from the displayed catalog item, including
 // spectator changes. No state is carried from the last weapon or mode.

@@ -18,8 +18,10 @@ struct FMechanism
         FVector Pivot=FVector::ZeroVector;
         FLinearColor Light=FLinearColor::White;
         bool Manual=false;
+        bool Recharge=false;
     };
     static FProfile Profile(ArenaCatalog::EForm Form);
+    static float ChargeLevel(float Ready) { return FMath::Lerp(.18f,2.9f,FMath::Square(FMath::Clamp(Ready,0.f,1.f))); }
     static UStaticMeshComponent* Mount(USceneComponent* Parent,UStaticMeshComponent* Stock,bool Camera,bool Held);
     static void Remove(USceneComponent* Parent);
     void Bind(USceneComponent* Parent,ArenaCatalog::EForm Form);

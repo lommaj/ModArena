@@ -85,6 +85,7 @@ EArenaGripStyle Classify(ArenaCatalog::EForm Form)
     case EForm::Tranquilizer:
     case EForm::RailPistol:
     case EForm::Deagle:
+    case EForm::Sleeve:
         return EArenaGripStyle::OneHanded;
 
     case EForm::Duet:
@@ -151,6 +152,8 @@ bool PrecomputedWeaponGrip(ArenaCatalog::EForm Form, FVector& OutGrip)
 FVector MeasureWeaponGrip(const UStaticMesh* Mesh, ArenaCatalog::EForm Form)
 {
     if (!Mesh) return FVector(0.0, 0.0, -12.0);
+    // The internal handle sits on the bore, above the pistol-grip search region.
+    if (Form == ArenaCatalog::EForm::Sleeve) return Contacts(Form)->Rear;
 
     static TMap<TPair<TWeakObjectPtr<const UStaticMesh>, uint8>, FVector> Cache;
     const TPair<TWeakObjectPtr<const UStaticMesh>, uint8> Key(Mesh, static_cast<uint8>(Form));
@@ -335,6 +338,7 @@ const FContact* Contacts(ArenaCatalog::EForm Form)
     case EForm::Weaver:    { static const FContact C{{2,0,-9.5}, {18,0,-7.5}}; return &C; }
     // Standalone special modes
     case EForm::Beam:      { static const FContact C{{3,0,-13.73}, {22,0,-12.26}}; return &C; }
+    case EForm::Sleeve:    { static const FContact C{{3,0,0}, {}, false}; return &C; }
     case EForm::Frost:     { static const FContact C{{2,0,-8.5}, {19,0,-5.5}}; return &C; }
     case EForm::Surge:     { static const FContact C{{2,0,-8.5}, {19,0,-5.5}}; return &C; }
     // 1.5.1 Expansion weapons (UT99 Circuit & TFC Relay)
@@ -730,8 +734,15 @@ bool FArenaHandsAndGripsTest::RunTest(const FString&)
     {
         for (uint8 F = 0; F < static_cast<uint8>(ArenaCatalog::EForm::Count); ++F)
         {
-            const FVector Grip = ArenaGripPose::MeasureWeaponGrip(Cube, static_cast<ArenaCatalog::EForm>(F));
+            const auto Form = static_cast<ArenaCatalog::EForm>(F);
+            const FVector Grip = ArenaGripPose::MeasureWeaponGrip(Cube, Form);
             TestFalse(TEXT("Measured weapon grip finite"), Grip.ContainsNaN());
+            if (Form == ArenaCatalog::EForm::Sleeve)
+            {
+                TestTrue(TEXT("Lance grip lies on the bore with no support hand"),
+                    Grip.Equals(FVector(3,0,0)) && !ArenaGripPose::Contacts(Form)->bSupported);
+                continue;
+            }
             TestTrue(TEXT("Measured weapon grip within clamp bounds"),
                 Grip.X >= -8.0 && Grip.X <= 12.0 && Grip.Z >= -17.0 && Grip.Z <= -2.5);
         }

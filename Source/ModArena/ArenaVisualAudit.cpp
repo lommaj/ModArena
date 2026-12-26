@@ -777,7 +777,7 @@ class FAuditRunner final : public IAutomationLatentCommand
             return true;
         }
         const auto& Row=Rows[0];
-        const bool Rail=Row.Form==ArenaCatalog::EForm::Beam;
+        const bool Rail=Row.Form==ArenaCatalog::EForm::Beam || Row.Form==ArenaCatalog::EForm::Sleeve;
         if(!bStaged){
             StageShot({Row.Label,Packs[Index],0,true,false,0,0,TEXT("/Game/Rigs/Roster/SK_Variant_Cryo")});
             Hero->SetActorLocation(FVector(-1750,900,92),false,nullptr,ETeleportType::TeleportPhysics);

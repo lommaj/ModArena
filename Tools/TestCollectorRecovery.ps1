@@ -48,25 +48,27 @@ if($ReviewRun){
 $text=Get-Content -LiteralPath $log -Raw
 if($text -match 'LogTemp: Error:|LogAutomationController: Error:|Fatal error:|Ensure condition failed|Result=\{Fail|MAPFALLBACK|AEGIS mesh unavailable' -or
    $text -notmatch 'Result=\{Success\}.*ModArena\.Gear\.CollectorRecovery' -or
-   !$text.Contains('COLLECTOR_CHECK passed views=43 hands=43 pickups=19 drops=8 faults=2 recovery=2')){
+   !$text.Contains('COLLECTOR_CHECK passed views=49 hands=49 pickups=20 drops=10 faults=2 recovery=2')){
     throw "Missing or failed collector recovery test in $log"
 }
-# The two instant modes intentionally share one railgun.
+# Keep these explicit so changing a catalog row requires independent review.
 $expected=foreach($group in @(
-    'arena pulse=Pulse fan=Tide burst=Nova orbit=Flux bounce=Comet splash=Vortex channel=Arc focus=Prism field=Eclipse',
+    'arena pulse=Pulse fan=Tide burst=Nova orbit=Flux bounce=Comet splash=Vortex channel=Arc focus=Prism field=Eclipse bfg10k=BFG10K',
     'circuit duet=Duet loop=Loop vault=Vault chorus=Chorus needle=Needle nexus=Nexus bloom=Bloom wisp=Wisp crown=Crown impacthammer=ImpactHammer minigun=Minigun translocator=Translocator',
-    'beam lance=Lance','freeze rime=Rime','instafreeze glacier=Lance','surge surge=Surge',
-    'relay swift=Swift bastion=Bastion mender=Mender anchor=Anchor kite=Kite weaver=Weaver flamethrower=Flamethrower tranquilizer=Tranquilizer railpistol=RailPistol',
-    'salt spark=Spark wave=Wave saltprism=SaltPrism skip=Skip reach=Reach fold=Fold chime=Chime knot=Knot veil=Veil'
+    'beam lance=LanceSleeve','freeze rime=Rime','instafreeze glacier=Lance','surge surge=Surge',
+    'relay swift=Swift bastion=Bastion mender=Mender anchor=Anchor kite=Kite weaver=Crew_Weaver flamethrower=Flamethrower tranquilizer=Tranquilizer railpistol=RailPistol',
+    'salt spark=Spark wave=Wave saltprism=SaltPrism skip=Skip reach=Reach fold=Fold chime=Chime knot=Knot veil=Veil m4a1s=M4A1S deagle=Deagle',
+    'relay_sidearm incendiary=Incendiary wrench=Wrench injector=Crew_Medic'
 )){
     $pack,$items=$group.Split(' ')
     foreach($pair in $items){
         $action,$mesh=$pair.Split('=')
-        "pack=$pack action=$action mesh=/Game/Pickups/Armory/SM_$mesh"
+        $folder=if($mesh.StartsWith('Crew_')){'Relay/Crew'}else{'Armory'}
+        "pack=$pack action=$action mesh=/Game/Pickups/$folder/SM_$mesh"
     }
 }
 $rows=[regex]::Matches($text,'LogTemp: Display: COLLECTOR_CHECK row ([^\r\n]+)')
-if($rows.Count -ne 43 -or (($rows|ForEach-Object {$_.Groups[1].Value.TrimEnd()}) -join '|') -cne ($expected -join '|')){
+if($rows.Count -ne 49 -or (($rows|ForEach-Object {$_.Groups[1].Value.TrimEnd()}) -join '|') -cne ($expected -join '|')){
     throw "Wrong model or incomplete healthy roster in $log"
 }
 # Expected automation warnings may be demoted to Verbose. Only the deliberately
@@ -81,7 +83,7 @@ foreach($context in 'camera','hand','pickup','drop'){
     }
 }
 if(!$ReviewRun){
-    [ordered]@{sha256=$hash;verifiedRows=$expected;warnings=$messages;views=43;hands=43;pickups=19;drops=8;recoveries=2}|
+    [ordered]@{sha256=$hash;verifiedRows=$expected;warnings=$messages;views=49;hands=49;pickups=20;drops=10;recoveries=2}|
         ConvertTo-Json -Depth 4|Set-Content -LiteralPath "$out\report.json"
 }
-"PASS 43 camera and hand models, 19 pickups, 8 Salt drops. Both faults recovered, with one warning per affected context. $log"
+"PASS 49 camera and hand models, 20 pickups, 10 Salt drops. Both faults recovered, with one warning per affected context. $log"

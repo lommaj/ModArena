@@ -19,6 +19,8 @@ struct FArenaBeamTrails
         float Age=0, Life=0;
         EStyle Style=EStyle::Arc;
         bool Shown=false;
+        // Optional local muzzle sample, consumed exactly once before drawing.
+        TFunction<FVector()> FirstOrigin;
         bool IsRail() const {return Style!=EStyle::Arc && Style!=EStyle::Surge;}
     };
 
@@ -26,6 +28,7 @@ struct FArenaBeamTrails
     TArray<FTrail> Trails;
     int32 Cursor=0;
 
-    void Fire(AArenaState* State, FVector From, FVector End, FVector Normal, EStyle Style);
+    void Fire(AArenaState* State, FVector From, FVector End, FVector Normal, EStyle Style,
+              TFunction<FVector()> FirstOrigin={});
     void Update(float Dt, bool Stop);
 };

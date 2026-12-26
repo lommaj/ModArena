@@ -15,7 +15,7 @@ struct FPalette
 static FPalette Palette(EStyle Style)
 {
     switch(Style){
-    case EStyle::Lance:   return {{1.f,.96f,.91f},{1.f,.028f,.055f},{.038f,.16f,1.f},.90f};
+    case EStyle::Lance:   return {{.95f,.98f,1.f},{.12f,.38f,1.f},{.76f,.88f,1.f},.90f};
     case EStyle::Glacier: return {{.85f,.98f,1.f},{.12f,.82f,1.f},{.15f,.35f,1.f},.90f};
     case EStyle::Surge:   return {{.72f,1.f,.23f},{.22f,1.f,.025f},{.02f,.88f,.29f},.088f};
     case EStyle::Prism:   return {{.78f,.96f,1.f},{.04f,.70f,1.f},{.49f,.13f,1.f},1.10f};
@@ -118,7 +118,8 @@ static void Paths(FArenaBeamTrails::FTrail& Trail, float T)
 }
 }
 
-void FArenaBeamTrails::Fire(AArenaState* State,FVector From,FVector End,FVector Normal,EStyle Style)
+void FArenaBeamTrails::Fire(AArenaState* State,FVector From,FVector End,FVector Normal,EStyle Style,
+                            TFunction<FVector()> FirstOrigin)
 {
     const FVector Axis=End-From;
     if(!State || !State->Alloy || Axis.SizeSquared()<1 || Axis.ContainsNaN()) return;
@@ -158,6 +159,7 @@ void FArenaBeamTrails::Fire(AArenaState* State,FVector From,FVector End,FVector 
     E.Normal=Rot.UnrotateVector(Normal.GetSafeNormal());
     E.Length=Axis.Size();
     E.Style=Style;
+    E.FirstOrigin=MoveTemp(FirstOrigin);
     const auto Palette=ArenaBeam::Palette(Style);
     E.Age=0;
     E.Life=Palette.Life;
@@ -175,6 +177,7 @@ void FArenaBeamTrails::Update(float Dt,bool Stop)
         E.Age=Stop?E.Life:E.Age+Dt;
         if(!Stop && !E.Shown && E.Age>=E.Life) E.Age=E.Life*.5f;
         if(!E.Mesh.IsValid() || E.Age>=E.Life){
+            E.FirstOrigin=nullptr;
             if(E.Mesh.IsValid()) E.Mesh->SetVisibility(false);
 #if WITH_EDITOR
             if(E.Shown && E.IsRail() && FParse::Param(FCommandLine::Get(),TEXT("PulseProof")))
@@ -182,6 +185,20 @@ void FArenaBeamTrails::Update(float Dt,bool Stop)
 #endif
             E.Age=E.Life;
             continue;
+        }
+        if(E.FirstOrigin){
+            // The first weapon pose includes the recoil applied after input.
+            // Freeze the beam there, retaining the original world hit and normal.
+            const FVector End=E.Mesh->GetComponentLocation()+E.Mesh->GetForwardVector()*E.Length;
+            const FVector From=E.FirstOrigin();
+            E.FirstOrigin=nullptr;
+            if(!From.ContainsNaN() && FVector::DistSquared(End,From)>=1.){
+                const FVector Normal=E.Mesh->GetComponentQuat().RotateVector(E.Normal);
+                const FQuat Rotation=(End-From).Rotation().Quaternion();
+                E.Length=FVector::Distance(End,From);
+                E.Mesh->SetWorldLocationAndRotation(From,Rotation);
+                E.Normal=Rotation.UnrotateVector(Normal);
+            }
         }
         const float T=E.Age/E.Life;
         ArenaBeam::Paths(E,T);
