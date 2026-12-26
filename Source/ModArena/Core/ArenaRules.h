@@ -60,6 +60,8 @@ struct FArenaOrbView : public FFastArraySerializerItem
     UPROPERTY() bool Field=false;
     // Only Circuit beacons name the player or snapshot bot whose cradle is empty.
     UPROPERTY() int32 BeaconOwner=INDEX_NONE;
+    // Resolve the firing player's rendered barrel independently on each peer.
+    UPROPERTY() int32 LaunchPlayer=INDEX_NONE;
     UPROPERTY() FVector_NetQuantizeNormal BeaconNormal=FVector::UpVector;
     UPROPERTY() uint8 StyleFlags=0; // bit0=Alt, bit1=Shard, bit2=Relay
 

@@ -584,6 +584,7 @@ struct FArenaRemoteFlights
         uint8 Kind=0, Flags=0;
         bool Circuit=false;
         float TrailTimer=0;
+        ArenaProjectileArt::FBarrelExit Exit;
     };
     TMap<uint32,FFlight> Active;
 
@@ -608,12 +609,14 @@ struct FArenaRemoteFlights
                 Orb=State.Panel(Pos,FVector(24),Color,12,false);
                 Orb->SetStaticMesh(State.Sphere);
                 if(Dressed) ArenaProjectileArt::Dress(Orb,&State,View.Kind,Circuit,View.Field,Alt,Shard,Relay);
-                Flight={Orb,View.Kind,View.StyleFlags,Circuit,0.f};
+                Flight={Orb,View.Kind,View.StyleFlags,Circuit,0.f,{}};
+                if(Now-View.LaunchTime<.10) Flight.Exit.Player=View.LaunchPlayer;
             }
             Ordered.Add(Orb);
             if(Dressed){
                 float NoEmit=1.f;
-                ArenaProjectileArt::Update(Orb,&State,Pos,FVector(View.Velocity),View.Kind,Circuit,View.Field,NoEmit,0.f,Alt,Shard,Relay,FVector(View.BeaconNormal));
+                if(View.LaunchPlayer==INDEX_NONE) Flight.Exit.Finished=true;
+                ArenaProjectileArt::Update(Orb,&State,Pos,FVector(View.Velocity),View.Kind,Circuit,View.Field,NoEmit,0.f,Alt,Shard,Relay,FVector(View.BeaconNormal),&Flight.Exit);
             }else{
                 Orb->SetWorldLocation(Pos);
                 Orb->SetWorldScale3D(FVector(View.Field?.75:.24));
@@ -651,8 +654,8 @@ void AArenaState::TickRemoteOrbs()
             const bool bShard=(View.StyleFlags&2)!=0;
             const bool bRelay=(View.StyleFlags&4)!=0;
             if(View.Kind>0 || bCircuit || bRelay){
-                float& Timer=RemoteFlights->Active.FindChecked(View.Id).TrailTimer;
-                ArenaProjectileArt::Update(Orb,this,Pos,FVector(View.Velocity),View.Kind,bCircuit,View.Field,Timer,Dt,bAlt,bShard,bRelay,FVector(View.BeaconNormal));
+                auto& Flight=RemoteFlights->Active.FindChecked(View.Id);
+                ArenaProjectileArt::Update(Orb,this,Pos,FVector(View.Velocity),View.Kind,bCircuit,View.Field,Flight.TrailTimer,Dt,bAlt,bShard,bRelay,FVector(View.BeaconNormal),&Flight.Exit);
             }else{
                 if(!ActiveFalls.IsEmpty() && !View.Field && Dt>0.f &&
                     FVector::DistSquared(Orb->GetComponentLocation(),Pos)<=FMath::Square(FVector(View.Velocity).Size()*Dt*1.5+4.))

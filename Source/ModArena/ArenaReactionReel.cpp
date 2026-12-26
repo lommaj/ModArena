@@ -2,6 +2,7 @@
 
 #if WITH_EDITOR
 #include "ArenaAnimInstance.h"
+#include "Camera/PlayerCameraManager.h"
 #include "Components/DirectionalLightComponent.h"
 #include "GameFramework/HUD.h"
 #include "RawIndexBuffer.h"
@@ -56,6 +57,7 @@ struct FReel
     int32 Frame=0,MaxFrames=2700,Warm=0;
     int32 CaptureFrame=INDEX_NONE;
     FArchive* Side=nullptr;
+    TArray<TWeakObjectPtr<UStaticMeshComponent>> WispLaunches;
     TWeakObjectPtr<ASceneCapture2D> Camera;
     TWeakObjectPtr<UTextureRenderTarget2D> Target;
     // Current subject: a pawn opponent or a snapshot rig opponent.
@@ -1220,6 +1222,26 @@ struct FReel
                !Signal.Equals(FLinearColor(float(Load.Count),0,0)))
                 return Stop(TEXT("invalid Wisp surface assembly"));
             const int32 BodyWidth=ArenaReelTextures::Resident(*Body,TEXT("Wisp158"));
+            if(!WispLaunches.IsEmpty()){
+                if(!PC->PlayerCameraManager || !Body->DoesSocketExist(TEXT("Muzzle"))) return Stop(TEXT("missing owner muzzle"));
+                const auto& View=PC->PlayerCameraManager->GetCameraCacheView();
+                const FVector Tip=View.TransformWorldToFirstPerson(Body->GetSocketLocation(TEXT("Muzzle")),false);
+                const double Focal=.5*Width/FMath::Tan(FMath::DegreesToRadians(.5*View.FOV));
+                auto Project=[&](const FVector& P){
+                    const FVector V=View.Rotation.UnrotateVector(P-View.Location);
+                    return FVector2D(V.Y,-V.Z)*(Focal/FMath::Max(1.,V.X));
+                };
+                for(const auto& Weak:WispLaunches){
+                    const auto* Shell=Weak.Get();
+                    if(!Shell || !Shell->IsVisible() || !Shell->IsRegistered()) return Stop(TEXT("missing owner shell"));
+                    const FVector Point=Shell->GetComponentLocation();
+                    const double Depth=FVector::DotProduct(Point-View.Location,View.Rotation.Vector());
+                    UE_LOG(LogTemp,Display,TEXT("REEL exit f=%d id=%u gapCm=%.4f gapPx=%.3f widthPx=%.3f engine=%llu"),
+                        CaptureFrame,Shell->GetUniqueID(),FVector::Dist(Point,Tip),(Project(Point)-Project(Tip)).Size(),
+                        (Load.Grenades?16.:12.4)*Shell->GetComponentScale().X*Focal/FMath::Max(1.,Depth),uint64(GFrameCounter));
+                }
+                WispLaunches.Reset();
+            }
             const int32 DrumWidth=ArenaReelTextures::Resident(*Drum,TEXT("Wisp158"));
             UE_LOG(LogTemp,Display,TEXT("REEL wisp f=%d life=%u actions=%d angle=%.4f cells=%.4f released=%d grenades=%d body=%d drum=%d"),
                 CaptureFrame,ArmedLife,Actions,Collar,Signal.R,int32(Load.Released),int32(Load.Grenades),BodyWidth,DrumWidth);
@@ -1626,6 +1648,11 @@ void ObserveFlux(AArenaMode& Mode,AArenaRunner* Source,AActor* Victim,int32 Valu
     if(ActiveReel) ActiveReel->OnFlux(Mode,Source,Victim,Value);
 }
 
+void ObserveWispMesh(UStaticMeshComponent* Mesh)
+{
+    if(ActiveReel && ActiveReel->WispSurface()) ActiveReel->WispLaunches.AddUnique(Mesh);
+}
+
 void ObserveChorus(const AArenaRunner* Hero,int32 Segments,float Distance)
 {
     if(ActiveReel) ActiveReel->OnBeam(Hero,Segments,Distance);
@@ -1659,12 +1686,15 @@ static FDelayedAutoRegisterHelper Register(EDelayedRegisterRunPhase::EndOfEngine
     Reel.Tick=FWorldDelegates::OnWorldPreActorTick.AddRaw(&Reel,&FReel::Direct);
     if(FParse::Param(Args,TEXT("ReelKnife")))
         Reel.KnifeTick=FWorldDelegates::OnWorldPostActorTick.AddRaw(&Reel,&FReel::KnifePost);
+    else if(FCString::Strifind(Args,TEXT("-ReelSurface=")) && FCString::Strifind(Args,TEXT("-ReelWeaponKey=8")) && FParse::Param(Args,TEXT("ReelAlternateHold")))
+        Reel.KnifeTick=FWorldDelegates::OnWorldTickEnd.AddRaw(&Reel,&FReel::SurfacePost);
     else if(FCString::Strifind(Args,TEXT("-ReelSurface=")))
         Reel.KnifeTick=FWorldDelegates::OnWorldPostActorTick.AddRaw(&Reel,&FReel::SurfacePost);
     FCoreDelegates::OnEnginePreExit.AddLambda([]{
         ActiveReel=nullptr;
         FWorldDelegates::OnWorldPreActorTick.Remove(Reel.Tick);
         if(Reel.KnifeTick.IsValid()) FWorldDelegates::OnWorldPostActorTick.Remove(Reel.KnifeTick);
+        if(Reel.KnifeTick.IsValid()) FWorldDelegates::OnWorldTickEnd.Remove(Reel.KnifeTick);
     });
 });
 }

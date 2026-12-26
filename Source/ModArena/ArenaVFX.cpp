@@ -438,10 +438,10 @@ void FArenaNiagaraPool::SpawnBlastDust(AArenaState* State,FVector At,FVector Nor
     }
 }
 
-void FArenaNiagaraPool::SpawnSmokePuff(AArenaState* State, const FVector& At, const FVector& DriftDir,
+bool FArenaNiagaraPool::SpawnSmokePuff(AArenaState* State, const FVector& At, const FVector& DriftDir,
                                        const FLinearColor& Tint, float Scale, bool Reduced, bool BlastDust)
 {
-    if (Reduced || !IsValid(State) || State->GetNetMode() == NM_DedicatedServer) return;
+    if (Reduced || !IsValid(State) || State->GetNetMode() == NM_DedicatedServer) return false;
     int32 Index = Smokes.IndexOfByPredicate([](const FSmokePuff& S) { return S.Age >= S.Duration; });
     if (Index == INDEX_NONE)
     {
@@ -453,7 +453,7 @@ void FArenaNiagaraPool::SpawnSmokePuff(AArenaState* State, const FVector& At, co
     {
         auto* Plane = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Plane.Plane"));
         auto* Vapor = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Effects/VFX/M_ProjectileVapor.M_ProjectileVapor"));
-        if (!Plane || !Vapor) return;
+        if (!Plane || !Vapor) return false;
         auto* M = NewObject<UStaticMeshComponent>(State);
         M->SetStaticMesh(Plane);
         M->SetMobility(EComponentMobility::Movable);
@@ -487,6 +487,7 @@ void FArenaNiagaraPool::SpawnSmokePuff(AArenaState* State, const FVector& At, co
         Slot.Opacity=.84f;
     }
     Slot.Age = 0.f;
+    return true;
 }
 
 void FArenaNiagaraPool::EmitBlastLight(AArenaState* State, const FVector& At, const FLinearColor& Tint, float Scale, bool bIon)

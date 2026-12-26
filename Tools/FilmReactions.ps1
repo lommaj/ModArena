@@ -804,6 +804,9 @@ function Get-ReelTake([string]$Folder,[int]$Count,[string]$Playlist){
     if($Knife){Assert-KnifeReel $log $Count}
     if($WeaponKey){Assert-FocusedReel $log $Count $WeaponKey $Sustain.IsPresent $Playlist $AlternateHold.IsPresent}
     if($SurfaceArena){$surface=Measure-ReelSurface $log $SurfaceArena $WeaponKey $Playlist $RailCycle.IsPresent}
+    if($SurfaceArena -and $Playlist -eq 'Circuit' -and $WeaponKey -eq 8){
+        & "$PSScriptRoot/ConfirmWispExit.ps1" -Log $log | Write-Host
+    }
     $fp=Join-Path $Folder 'fp'
     $files=@(Get-ChildItem -LiteralPath $fp -File -Filter 'F*.png' | Sort-Object Name)
     $side=Get-Item -LiteralPath (Join-Path $Folder 'side.bgra')

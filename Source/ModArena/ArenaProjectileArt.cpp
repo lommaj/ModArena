@@ -1,6 +1,10 @@
 #include "ArenaProjectileArt.h"
 #include "ArenaCatalog.h"
 #include "ArenaGear.h"
+#include "ArenaMode.h"
+#include "ArenaViewModel.h"
+#include "Camera/CameraComponent.h"
+#include "Camera/PlayerCameraManager.h"
 #include "ArenaVFX.h"
 #include "Conversion/CircuitPlay.h"
 #include "Core/ArenaGameState.h"
@@ -13,12 +17,44 @@
 #include "Misc/AutomationTest.h"
 #include "Misc/ScopeExit.h"
 #endif
+#if WITH_EDITOR
+namespace ArenaReactionReel { void ObserveWispMesh(UStaticMeshComponent* Mesh); }
+#endif
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Misc/PackageName.h"
 #include "ProceduralMeshComponent.h"
 
 namespace ArenaProjectileArt
 {
+// The player can fire before camera update, arm sway and recoil have ticked.
+// Keep a weak, one-frame reference to the drawn barrel. No projectile follows
+// the shooter on subsequent frames, even when the simulation array relocates.
+struct FOwnerPose
+{
+    TWeakObjectPtr<UStaticMeshComponent> Shell;
+    TWeakObjectPtr<const UStaticMeshComponent> Barrel;
+    FVector Tip;
+    FDelegateHandle Hook;
+    ~FOwnerPose(){ if(Hook.IsValid()) FWorldDelegates::OnWorldPostActorTick.Remove(Hook); }
+
+    void Finish(UWorld* World,ELevelTick,float)
+    {
+        auto* Mesh=Shell.Get();
+        if(!Mesh || Mesh->GetWorld()!=World) return;
+        FWorldDelegates::OnWorldPostActorTick.Remove(Hook);
+        Hook.Reset();
+        const auto* PC=World->GetFirstPlayerController();
+        const auto* Part=Barrel.Get();
+        if(!Part || !Part->IsVisible() || !PC || !PC->PlayerCameraManager || PC->GetViewTarget()!=Part->GetOwner()) return;
+        const auto& View=PC->PlayerCameraManager->GetCameraCacheView();
+        const FVector Updated=View.TransformWorldToFirstPerson(Part->GetSocketLocation(TEXT("Muzzle")),false);
+        if(!Updated.ContainsNaN() && FVector::DistSquared(Updated,Tip)<FMath::Square(30.)){
+            Tip=Updated;
+            Mesh->SetWorldLocation(Tip);
+        }
+    }
+};
+
 namespace
 {
 struct FMeshBuilder
@@ -182,23 +218,70 @@ static float FlightCandela(EArchetype Arch)
     return Arch == EArchetype::Nail ? 1.f : Arch == EArchetype::Grenade ? 10.f : 26.f;
 }
 
+// The owner's weapon uses a different FOV. A spectator sees the character's
+// held weapon instead. Sample once so strafing can't drag a shot.
+static bool FindWispTip(AArenaState& State, int32 Player, FVector& Tip, bool& Owner, const UStaticMeshComponent** Barrel=nullptr)
+{
+    const auto* PC=State.GetWorld()->GetFirstPlayerController();
+    if(!PC) return false;
+    for(const auto& Card:State.PlayerArray){
+        if(!Card || Card->GetPlayerId()!=Player) continue;
+        const auto* Runner=Cast<AArenaRunner>(Card->GetPawn());
+        if(!IsValid(Runner) || !Runner->Eyes || Runner->Health<=0 || Runner->IsHidden() || Runner->Frozen) return false;
+        const auto* Eye=Runner->Eyes.Get();
+        Owner=PC->GetViewTarget()==Runner && !Runner->bCleanView;
+        const auto* Gear=Runner->FindComponentByClass<UArenaGear>();
+        const USceneComponent* Mount=Owner?static_cast<const USceneComponent*>(Eye):
+            Gear?Gear->HeldFor(uint8(ArenaCatalog::EForm::Wisp)):nullptr;
+        if(!IsValid(Mount)) return false;
+        TInlineComponentArray<UStaticMeshComponent*> Components(Runner);
+        for(const auto* Part:Components){
+            if(!Part->IsRegistered() || !Part->IsVisible() || Part->bOnlyOwnerSee!=Owner ||
+               !Part->ComponentHasTag(TEXT("ArenaCollector")) || !Part->IsAttachedTo(Mount) ||
+               !Part->GetStaticMesh() || Part->GetStaticMesh()->GetFName()!=TEXT("SM_Wisp158")) continue;
+            if(Barrel) *Barrel=Part;
+            Tip=Part->GetComponentTransform().TransformPosition(ArenaView::Muzzle(ArenaCatalog::EForm::Wisp));
+            if(Owner){
+                const FVector Local=Eye->GetComponentTransform().InverseTransformPosition(Tip);
+                const FRotator Facing=Eye->bUsePawnControlRotation && PC->GetPawn()==Runner?
+                    PC->GetControlRotation().GetNormalized():Eye->GetComponentRotation();
+                FMinimalViewInfo View;
+                View.Location=Eye->GetComponentLocation();
+                View.Rotation=Facing;
+                View.Rotation.Pitch=FMath::Clamp(Facing.Pitch+Runner->RecoilPitch,-89.,89.);
+                View.FOV=Eye->FieldOfView;
+                View.FirstPersonFOV=Eye->FirstPersonFieldOfView;
+                View.FirstPersonScale=Eye->FirstPersonScale;
+                Tip=View.TransformWorldToFirstPerson(View.Location+Facing.RotateVector(Local),false);
+            }
+            FCollisionQueryParams Params(SCENE_QUERY_STAT(WispExit),false,Runner);
+            return !Tip.ContainsNaN() && !State.GetWorld()->LineTraceTestByChannel(Eye->GetComponentLocation(),Tip,ECC_Visibility,Params);
+        }
+    }
+    return false;
+}
+
 // One viewport sample covers both the visible projectile and any subframe puffs.
-// The simulation and the presentation proxy keep their exact positions.
 struct FLaunchFrame
 {
     FVector Eye = FVector::ZeroVector;
     FVector Forward = FVector::ZeroVector;
 
     double FullDepth = 524.;
+    double ExitScale = 1.;
+    bool OwnerExit = false;
 
     double ScaleAt(const FVector& Point) const
     {
-        if (Forward.IsZero()) return 1.;
+        if (Forward.IsZero()) return ExitScale;
         const double Depth = FVector::DotProduct(Point - Eye, Forward);
         // At 1750 cm/s the rocket has traveled 87.5 cm by 50 ms.
         // SmoothStep(t)/t <= 1.125 keeps the 12.4 cm jet under .032 of
         // the nearest depth even with its 50 cm tail pointing at the eye.
-        return FMath::SmoothStep(24., FullDepth, Depth);
+        // A 12.4 cm jet projects to ~7 pixels at 720p / 106 degrees.
+        // Without this floor the entire round is subpixel at the weapon.
+        const double Floor=OwnerExit && Depth>10. ? .0012*Depth : 0.;
+        return FMath::Min(ExitScale,FMath::Max(Floor,FMath::SmoothStep(24., FullDepth, Depth)));
     }
 
     float SmokeAt(const FVector& Exhaust) const
@@ -327,6 +410,7 @@ void Dress(UStaticMeshComponent* Core, AArenaState* State, uint8 Kind, bool bCir
     Chassis->SetupAttachment(Core);
     // Dress can run at the eye, one render before the velocity is known.
     const bool Guarded = Arch == EArchetype::BioGlob || bRelay || IsVortexRocket(Kind, bCircuit, bRelay) ||
+        (bCircuit && Kind==CircuitPlay::Wisp) ||
         (!bCircuit && !bField && Arch == EArchetype::Grenade);
     if (Eclipse || Guarded) Chassis->SetVisibility(false);
     if (Guarded) Core->SetVisibility(false);
@@ -671,9 +755,9 @@ void Dress(UStaticMeshComponent* Core, AArenaState* State, uint8 Kind, bool bCir
     }
 }
 
-void Update(UStaticMeshComponent* Core, AArenaState* State, const FVector& At, const FVector& Velocity,
+void Update(UStaticMeshComponent* Core, AArenaState* State, const FVector& FlightAt, const FVector& Velocity,
             uint8 Kind, bool bCircuit, bool bField, float& TrailTimer, float Dt,
-            bool bAlt, bool bShard, bool bRelay, FVector BeaconNormal)
+            bool bAlt, bool bShard, bool bRelay, FVector BeaconNormal, FBarrelExit* Exit)
 {
     if (!Core || !State || State->GetNetMode() == NM_DedicatedServer) return;
     auto* Visual = FindChassis(Core);
@@ -684,6 +768,56 @@ void Update(UStaticMeshComponent* Core, AArenaState* State, const FVector& At, c
     }
 
     const EArchetype Arch = Classify(Kind, bCircuit, bAlt, bShard, bRelay);
+    const bool Wisp=bCircuit && Kind==CircuitPlay::Wisp;
+    FVector At=FlightAt;
+    const FVector Previous=Exit && Exit->Started?Exit->Previous:Core->GetComponentLocation();
+    FLaunchFrame LaunchView;
+    bool Launching=false;
+    bool AtLip=false;
+    if(Wisp && Exit && Exit->Player!=INDEX_NONE && !Exit->Finished){
+        if(!Exit->Started){
+            Exit->First=FlightAt;
+            Exit->Frame=GFrameCounter;
+            const UStaticMeshComponent* Barrel=nullptr;
+            Exit->Started=FindWispTip(*State,Exit->Player,Exit->Tip,Exit->Owner,&Barrel) &&
+                FVector::DistSquared(Exit->Tip,FlightAt)<=FMath::Square(145.);
+            if(Exit->Started && Exit->Owner && Barrel->DoesSocketExist(TEXT("Muzzle"))){
+                Exit->Pose=MakeShared<FOwnerPose>();
+                Exit->Pose->Tip=Exit->Tip;
+                Exit->Pose->Shell=Core;
+                Exit->Pose->Barrel=Barrel;
+                Exit->Pose->Hook=FWorldDelegates::OnWorldPostActorTick.AddSP(Exit->Pose.ToSharedRef(),&FOwnerPose::Finish);
+            }
+#if WITH_EDITOR
+            FString Reel;
+            Exit->Audit=FParse::Param(FCommandLine::Get(),TEXT("RemoteWisp")) ||
+                FParse::Value(FCommandLine::Get(),TEXT("ReactionReel="),Reel);
+#endif
+        }
+        if(Exit->Pose && Exit->Frame!=GFrameCounter){
+            Exit->Tip=Exit->Pose->Tip;
+            Exit->Pose.Reset();
+        }
+        const double Distance=FVector::Distance(Exit->First,FlightAt);
+        Exit->Finished=!Exit->Started || Distance>=240.;
+        if(!Exit->Finished){
+            Launching=true;
+            // Initial sync and prediction can both run before the first draw.
+            AtLip=Exit->Frame==GFrameCounter;
+            // Initial replication runs before the remote arm and drum recoil.
+            // The gear pool ticks after the rig. Refresh only on the launch frame.
+            if(AtLip && Dt>0.f && State->GetNetMode()==NM_Client && !Exit->Owner){
+                FVector Posed;
+                bool Local=false;
+                if(FindWispTip(*State,Exit->Player,Posed,Local) && !Local && FVector::DistSquared(Posed,Exit->Tip)<30.*30.)
+                    Exit->Tip=Posed;
+            }
+            At=AtLip?Exit->Tip:Exit->Position(FlightAt);
+            LaunchView.OwnerExit=Exit->Owner;
+            LaunchView.ExitScale=.10+.90*FMath::SmoothStep(0.,120.,AtLip?0.:Distance);
+        }
+    }
+    if(Exit && Exit->Started) Exit->Previous=FlightAt;
     FRotator Rot = Core->GetComponentRotation();
     const double Now = State->GetWorld() ? State->GetWorld()->GetTimeSeconds() : 0.0;
     if (Arch == EArchetype::ShockCore)
@@ -737,9 +871,8 @@ void Update(UStaticMeshComponent* Core, AArenaState* State, const FVector& At, c
     // Only remote proxies need presentation-space contact. Local simulation
     // already checks each collision-clamped fixed step, including ricochets.
     if(Dt>0.f && !bField && !State->ActiveFalls.IsEmpty() && State->GetNetMode()==NM_Client && !Velocity.IsNearlyZero()){
-        const FVector Previous=Core->GetComponentLocation();
-        if((At-Previous).SizeSquared()<=FMath::Square(1.5*Velocity.Size()*Dt+4.))
-            State->TraceRemains(Previous,At,Core,bCircuit && Kind==CircuitPlay::Bloom?1.6f:1.35f);
+        if((FlightAt-Previous).SizeSquared()<=FMath::Square(1.5*Velocity.Size()*Dt+4.))
+            State->TraceRemains(Previous,FlightAt,Core,bCircuit && Kind==CircuitPlay::Bloom?1.6f:1.35f);
     }
     Core->SetWorldLocationAndRotation(At, Rot);
     if (Arch == EArchetype::TranslocatorDisc && Visual)
@@ -752,8 +885,7 @@ void Update(UStaticMeshComponent* Core, AArenaState* State, const FVector& At, c
     }
     if (Visual && IsEclipseBolt(Kind, bCircuit, bRelay))
         FrameEclipseBolt(Core, Visual, At);
-    FLaunchFrame LaunchView;
-    const bool Guarded = Visual && (Arch == EArchetype::BioGlob || bRelay || IsVortexRocket(Kind, bCircuit, bRelay) ||
+    const bool Guarded = Visual && (Wisp || Arch == EArchetype::BioGlob || bRelay || IsVortexRocket(Kind, bCircuit, bRelay) ||
         (!bCircuit && !bField && Arch == EArchetype::Grenade));
     if (Guarded)
     {
@@ -763,6 +895,18 @@ void Update(UStaticMeshComponent* Core, AArenaState* State, const FVector& At, c
         const double Settled = Arch == EArchetype::BioGlob && bField ? .84 + .08*FMath::Sin(Now*10.) : 0.;
         LaunchView.Apply(Core, Visual, At, Arch, Settled);
     }
+#if WITH_EDITOR
+    if(AtLip && Exit->Audit && Visual && Dt>0.f){
+        if(Exit->Owner) ArenaReactionReel::ObserveWispMesh(Core);
+        const FVector Draw=Core->GetComponentLocation();
+        const double Depth=FVector::DotProduct(Draw-LaunchView.Eye,LaunchView.Forward);
+        UE_LOG(LogTemp,Display,TEXT("WISP mesh view=%s alt=%d id=%u engine=%llu visible=%d scale=%.5f depth=%.3f gap=%.3f"),
+            Exit->Owner?TEXT("owner"):TEXT("world"),int32(bAlt),Core->GetUniqueID(),uint64(GFrameCounter),
+            int32(Core->IsVisible() && Visual->IsVisible() && Core->IsRegistered()),Core->GetComponentScale().X,
+            Depth,FVector::Distance(Draw,Exit->Tip));
+    }
+#endif
+    if(AtLip) return;
 
     // Emit tailored trails (billowing smoke + embers for rockets/grenades/flak shells, sparks for flak shards, green drips for bio-globs).
     if (Dt > 0 && !bField && Arch != EArchetype::ShockCore && Arch != EArchetype::Nail && Arch != EArchetype::PlasmaBolt)
@@ -770,7 +914,8 @@ void Update(UStaticMeshComponent* Core, AArenaState* State, const FVector& At, c
         TrailTimer -= Dt;
         for (int32 Sample = 0; TrailTimer <= 0.f && Sample < 4; ++Sample)
         {
-            const FVector SampleAt = At + Velocity * FMath::Max(TrailTimer, -Dt);
+            const FVector SamplePoint=FlightAt + Velocity * FMath::Max(TrailTimer, -Dt);
+            const FVector SampleAt=Launching?Exit->Position(SamplePoint):SamplePoint;
             TrailTimer += (Arch == EArchetype::Rocket || Arch == EArchetype::RedeemerNuke) ? 0.022f
                 : (Arch == EArchetype::FlakShard) ? 0.016f
                 : (Arch == EArchetype::Grenade || Arch == EArchetype::FlakShell) ? 0.036f
@@ -781,6 +926,7 @@ void Update(UStaticMeshComponent* Core, AArenaState* State, const FVector& At, c
                 const double BackOff = (Arch == EArchetype::RedeemerNuke) ? 54.0 : (Arch == EArchetype::Rocket) ? 30.0 : 10.0;
                 const double Tail = Guarded ? BackOff * LaunchView.ScaleAt(SampleAt) : BackOff;
                 const FVector ExhaustAt = SampleAt - Dir * Tail;
+                if(Launching && FVector::DotProduct(ExhaustAt-Exit->Tip,Dir)<=0.) continue;
                 if (Arch == EArchetype::Rocket || Arch == EArchetype::RedeemerNuke || Arch == EArchetype::Grenade || Arch == EArchetype::FlakShell)
                 {
                     const FLinearColor SmokeCol = (Arch == EArchetype::RedeemerNuke)
@@ -788,7 +934,16 @@ void Update(UStaticMeshComponent* Core, AArenaState* State, const FVector& At, c
                         : FLinearColor(.42f, .44f, .48f);
                     const float SmokeScale = (Arch == EArchetype::RedeemerNuke) ? 1.75f : (Arch == EArchetype::Rocket) ? 1.10f : 0.72f;
                     const float Strength = Guarded ? LaunchView.SmokeAt(ExhaustAt) : 1.f;
-                    if (Strength > 0.f) Pool->EmitProjectileTrail(ExhaustAt, -Dir, SmokeCol, SmokeScale * Strength);
+                    if (Strength > 0.f){
+                        if(!Pool->EmitProjectileTrail(ExhaustAt, -Dir, SmokeCol, SmokeScale * Strength)) continue;
+#if WITH_EDITOR
+                        if(Wisp && Exit && Exit->Started && Exit->Audit && !Exit->TrailSeen){
+                            Exit->TrailSeen=true;
+                            UE_LOG(LogTemp,Display,TEXT("WISP trail id=%u ahead=%.2f"),Core->GetUniqueID(),
+                                FVector::DotProduct(ExhaustAt-Exit->Tip,Dir));
+                        }
+#endif
+                    }
                 }
                 else if (Arch == EArchetype::FlakShard)
                 {
@@ -899,6 +1054,35 @@ bool FArenaVaultFlightArtTest::RunTest(const FString&)
     return !HasAnyErrors();
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FArenaWispExitTest, "ModArena.Gear.WispExit",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext | EAutomationTestFlags::EngineFilter)
+bool FArenaWispExitTest::RunTest(const FString&)
+{
+    FLaunchFrame View;
+    View.Forward=FVector::ForwardVector;
+    View.OwnerExit=true;
+    View.ExitScale=.1;
+    for(double Depth:{22.,30.,45.,65.}){
+        const FVector Tip(Depth,7.,-8.);
+        const double JetPixels=12.4*View.ScaleAt(Tip)*640./(Depth*FMath::Tan(FMath::DegreesToRadians(53.)));
+        TestTrue(TEXT("Visible jet, no smoke at the owner's bore"),JetPixels>=6. && JetPixels<12. && View.SmokeAt(Tip)==0.f);
+    }
+    for(double Across:{-21.25,-9.,0.,9.,21.25}){
+        FBarrelExit Exit;
+        Exit.First=FVector(0.,Across,0.);
+        Exit.Tip=FVector(95.,14.,-24.);
+        FVector Last=Exit.Position(Exit.First);
+        TestTrue(TEXT("Every lane starts at the same muzzle"),Last.Equals(Exit.Tip));
+        for(int32 Cm=1;Cm<=260;++Cm){
+            const FVector Path=Exit.First+FVector(Cm,Across*.008*Cm,0.);
+            const FVector Draw=Exit.Position(Path);
+            TestTrue(TEXT("No backwards travel or residual offset"),Draw.X>Last.X && (Cm<240 || Draw.Equals(Path)));
+            Last=Draw;
+        }
+    }
+    return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FArenaVortexFlightArtTest, "ModArena.Gear.VortexFlightArt",
     EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext | EAutomationTestFlags::EngineFilter)
 bool FArenaVortexFlightArtTest::RunTest(const FString&)
@@ -965,7 +1149,7 @@ bool FArenaVortexFlightArtTest::RunTest(const FString&)
         }
     };
     CheckRocket(5,false,false,true);
-    CheckRocket(CircuitPlay::Wisp,true,false,false);
+    CheckRocket(CircuitPlay::Wisp,true,false,true);
     CheckRocket(3,false,true,true);
     CheckRocket(6,false,true,true);
     TestTrue(TEXT("No slot aliasing"), !IsVortexRocket(5,true,false) && !IsVortexRocket(5,false,true) &&

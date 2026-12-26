@@ -131,7 +131,7 @@ struct MODARENA_API FArenaNiagaraPool
                     float SoundScale=1.f, ArenaTimbre::EBlast SoundKind=ArenaTimbre::EBlast::Standard);
     void SpawnShockwave(AArenaState* State, const FVector& At, const FLinearColor& Tint, float MaxRadiusCm, float Duration, bool bDoubleRing, bool Reduced, FVector SurfaceNormal = FVector::ZeroVector);
     void SpawnBlastDust(AArenaState* State,FVector At,FVector Normal,bool Rocket);
-    void SpawnSmokePuff(AArenaState* State, const FVector& At, const FVector& DriftDir, const FLinearColor& Tint, float Scale, bool Reduced, bool BlastDust=false);
+    bool SpawnSmokePuff(AArenaState* State, const FVector& At, const FVector& DriftDir, const FLinearColor& Tint, float Scale, bool Reduced, bool BlastDust=false);
     void Update(float Dt, bool Stop);
 
 private:

@@ -208,7 +208,7 @@ public:
     void PlayReload(ArenaTimbre::EReload Cue,float Volume);
     void PlayExplosion(FVector At,float Scale=1.f,ArenaTimbre::EBlast Kind=ArenaTimbre::EBlast::Standard);
     void PlayRicochet(FVector At,float Scale=0.65f);
-    void EmitProjectileTrail(FVector At,FVector BackwardDir,FLinearColor Tint,float Scale=1.f);
+    bool EmitProjectileTrail(FVector At,FVector BackwardDir,FLinearColor Tint,float Scale=1.f);
     void EmitGrenadeDebris(FVector At);
     void EmitShockwave(FVector At,FLinearColor Tint,float MaxRadiusCm,float Duration=0.45f,bool bDoubleRing=true);
     void PresentPulse(ACharacter* Source,FVector From,FVector End,FVector Normal,bool Burst,uint8 Origin=255,bool Bounce=false,const FHitResult* Contact=nullptr);

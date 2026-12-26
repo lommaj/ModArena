@@ -648,23 +648,23 @@ void UArenaGearPool::ShowPulses_Implementation(const TArray<FArenaPulseEvent>& E
     for(const auto& E:Events) ShowPulse(E.From,E.End,E.Normal,E.Style,E.Burst,nullptr,E.Bounce,E.Surface,E.SightOffset,E.SourcePlayerId);
 }
 
-void UArenaGearPool::EmitProjectileTrail(FVector At,FVector BackwardDir,FLinearColor Tint,float Scale)
+bool UArenaGearPool::EmitProjectileTrail(FVector At,FVector BackwardDir,FLinearColor Tint,float Scale)
 {
     auto* State=Cast<AArenaState>(GetOwner());
-    if(!State || State->GetNetMode()==NM_DedicatedServer || !FApp::CanEverRender()) return;
+    if(!State || State->GetNetMode()==NM_DedicatedServer || !FApp::CanEverRender()) return false;
     const auto* PC=GetWorld()?GetWorld()->GetFirstPlayerController():nullptr;
     const auto* Viewer=PC?Cast<AArenaRunner>(PC->GetPawn()):nullptr;
     const bool Reduced=Viewer && (Viewer->bReduced || Viewer->EffectsPreset==0);
-    if(Reduced) return;
+    if(Reduced) return false;
     // Bright orange-gold molten Flak embers use glowing streak marks instead of dull grey smoke puffs!
     if(Tint.R>0.9f && Tint.G>0.55f && Tint.B<0.35f){
         if(!Pulses) Pulses=MakeShared<FArenaPulseCloud>();
         const FVector Spread=BackwardDir*FMath::FRandRange(18.,44.)+FVector(FMath::FRandRange(-8.,8.),FMath::FRandRange(-8.,8.),FMath::FRandRange(-6.,10.));
         Pulses->Add(State,FLinearColor(1.f,FMath::FRandRange(.62f,.94f),.18f),At,At+Spread,FVector(0,0,-8.),4.8f*Scale,1.1f*Scale,22.f,FMath::FRandRange(.08f,.16f),0,true);
-        return;
+        return true;
     }
     if(!NiagaraFX) NiagaraFX=MakeShared<FArenaNiagaraPool>();
-    NiagaraFX->SpawnSmokePuff(State,At,BackwardDir,Tint,Scale,Reduced);
+    return NiagaraFX->SpawnSmokePuff(State,At,BackwardDir,Tint,Scale,Reduced);
 }
 
 void UArenaGearPool::EmitGrenadeDebris(FVector At)

@@ -103,7 +103,7 @@ void UArenaGear::UpdatePresentation(AArenaRunner* Hero,AArenaState* State,float 
         // Client trails sample a remote muzzle only once. Wait for the
         // replicated pose and the moving jaw before taking that sample.
         if(State->GetNetMode()==NM_Client && !Hero->IsLocallyControlled() &&
-           (Row.Form==ArenaCatalog::EForm::Sleeve || Row.Form==ArenaCatalog::EForm::Beam)){
+           (Row.Form==ArenaCatalog::EForm::Sleeve || Row.Form==ArenaCatalog::EForm::Beam || Row.Form==ArenaCatalog::EForm::Wisp)){
             if(auto* Pool=State->FindComponentByClass<UArenaGearPool>()){
                 Pool->AddTickPrerequisiteComponent(this);
                 Pool->AddTickPrerequisiteComponent(Rig);
