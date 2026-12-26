@@ -1,6 +1,22 @@
-# Weapon surfaces · PT74 baseline
+# Weapon surfaces · PT76 review and PT74 baseline
 
-**All 48 catalog weapons below remain open.** Lance has a separate review. This audit compares the other 48 of 49 Pump House QA01 first-person stills at 1280×720 with the original industrial and desert references and the candidate views identified in [Weapons158.csv](Weapons158.csv). Each name maps to its `CurrentMesh` PNG. The stills establish one pose under one light. They cannot establish finish during motion, visibility in other maps, or approval. See [the review requirements](Weapons158.md) for the evidence still needed.
+## PT76 · ab21676 · material and lighting pass
+
+Pulse C3 and Glacier r02 retain their approved design directions. This revision changes the baked surface response, the shared hands and the first-person light. It does not approve either weapon or the 47 others. Use QA02, SunB and ShadeB for the revised captures. The earlier PT76 captures document the failures that prompted the second pass.
+
+| Part | What changed | What to inspect next |
+| --- | --- | --- |
+| Pulse C3 | Worn enamel and cream bands, exposed primer and brushed grip loop. The enamel repeats over 16 cm and steel over 18 cm. Body and action charts measured 18.68 px apart. | Check highlights across the rear shoulder, the meter and the loop in motion during charge and recovery. |
+| Glacier r02 | Warm ivory plates, darker rear face and brushed rim. The roof uses a 23 cm pattern with edge wear. A separate 34 cm pattern keeps the solid cheek free of a false joint and repeated chips. Body and slide measured 11.72 px apart. | Direct sun still flattens the upper plates. Verify frost detail and the heel signal through a whole cycle from the player's view. |
+| Field and Tactical | Replaced seven component materials per hand using six 256 px grain and normal tiles from the weave and leather plates. Reduced the twill contrast and height after the first review. Relay Spy keeps Field gloves with the shared knife. | Look for diagonal stretching at the thumb, finger contact and cuff compression. Include priming, dual wield and reloads. |
+
+Both Blender bakes use four 2048 px maps for color, packed occlusion/roughness/metalness, normal and emission. See [surface sources](../Tools/ArmoryForge/Atelier/SurfaceDetail158.py), [glove staging](../Tools/HandForge/README.md), [weapon inventory](../Docs/Art/Armory.csv) and [hand inventory](../Docs/Art/Tactical158.csv). The independent studio review found a false line across Glacier's cheek. After the second bake the reviewer confirmed it was gone.
+
+**Lighting discovery.** The first Spillway comparison showed fully resident textures on black grips. Some weapon lights still used world offsets while the camera scaled and projected the meshes. All local fills now use the first-person transform. In the same shaded 48 × 45 px hand region at (994,655), median eight-bit luma rose from 0 to 47 on Veil and 0 to 35 on Injector. Duet, already projected, changed from 43 to 45. These measurements test lost shadow detail only.
+
+Each controlled 1280 × 720 run checked 49 weapon images, resident texture counts and widths, 86 visible hands and 602 slot bindings. Lance has a dedicated arm. Both Spillway runs also checked 50 camera and sunlight records, including treatment. The practice fixture uses a cosmetic shot cue. These results leave both live lighting fields, independent fidelity and player approval open.
+
+**All 48 catalog weapons below remain open.** Lance has a separate review. The historical audit compares the other 48 of 49 PT74 Pump House QA01 first-person stills at 1280×720 with the original industrial and desert references and the candidate views identified in [Weapons158.csv](Weapons158.csv). Each name maps to its `CurrentMesh` PNG. See [the review requirements](Weapons158.md) for the evidence still needed.
 
 ## PT75 QA02 change since PT74
 
