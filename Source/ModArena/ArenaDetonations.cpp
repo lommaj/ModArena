@@ -22,6 +22,27 @@ static T& ReserveBurstSlot(TArray<T>& Pool, F Remaining)
     return Pool.Num() < FArenaNiagaraPool::BurstLimit ? Pool.AddDefaulted_GetRef() : Pool[Best];
 }
 
+namespace
+{
+// A camera-facing quad is tangent to a sphere about the eye. Keep its
+// closest point behind the projected gun and hands during point-blank hits.
+// The extra margin covers camera displacement between pool and camera ticks.
+bool PlaceBlastCard(const FVector& Eye,const FVector& Impact,FVector& Center,float& Scale)
+{
+    // A direct hit on a nearby wall must still leave the fire in front of it.
+    const double Clearance=FMath::Min(60.,FVector::Distance(Eye,Impact)-2.);
+    const FVector Ray=Center-Eye;
+    const double Range=Ray.Size();
+    if(Range<UE_KINDA_SMALL_NUMBER) return false;
+    if(Range>=Clearance) return true;
+    const double Push=Clearance/Range;
+    Center=Eye+Ray*Push;
+    // Preserve apparent size, bounding the geometry as a lobe crosses the eye.
+    Scale*=float(FMath::Min(Push,3.));
+    return true;
+}
+}
+
 void FArenaNiagaraPool::FAmmoBurst::Draw()
 {
     if (!Faces[0].IsValid()) return;
@@ -45,10 +66,19 @@ void FArenaNiagaraPool::FAmmoBurst::Draw()
         const double Angle = Seed + I * 2.4;
         const FVector Side = U*FMath::Cos(Angle) + V*FMath::Sin(Angle);
         const float Size = Ion ? 1.24f : Rocket ? (I ? 1.71f : 2.88f) : (I ? .93f : 1.72f);
-        const float Scale = Size * (bReduced ? .64f : 1.f) * (Ion ? 1.f : .44f + .56f*Spread);
-        const FVector Pos = Center + Normal*(Ion ? 12. : 20. + 32.*Spread)
+        float Scale = Size * (bReduced ? .64f : 1.f) * (Ion ? 1.f : .44f + .56f*Spread);
+        FVector Pos = Center + Normal*(Ion ? 12. : 20. + 32.*Spread)
             + Side*(I ? (Rocket ? 68. : 36.)*(.33+.67*Spread) : 0.)
             + FVector::UpVector * (Ion ? 0. : T*(Rocket ? 88. : 38.));
+        if(Camera && Rocket && !PlaceBlastCard(Camera->GetCameraLocation(),Center,Pos,Scale)){
+            Face->SetVisibility(false);
+            continue;
+        }
+        if(Camera && Ion){
+            // Bound the near-field flare without pushing the impact through cover.
+            const float Distance=float(FVector::Distance(Camera->GetCameraLocation(),Pos));
+            Scale*=FMath::Clamp(Distance/240.f,.085f,1.f);
+        }
         const FVector Facing = Camera ? (Camera->GetCameraLocation()-Pos).GetSafeNormal() : Normal;
         const FQuat Spin(FVector::UnitZ(),Angle+(I%2 ? -.6 : .6)*T);
         Face->SetWorldTransform(FTransform(FRotationMatrix::MakeFromZ(Facing).ToQuat()*Spin,Pos,FVector(Scale)));
@@ -177,6 +207,27 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FArenaAmmoBurstTest,"ModArena.FX.AmmoBursts",
 bool FArenaAmmoBurstTest::RunTest(const FString&)
 {
     using namespace ArenaTimbre;
+    const FVector Eye(178.,-36.,156.);
+    const FVector Ray=FVector(1.,.52,-.85).GetSafeNormal();
+    for(double Range:{.01,10.,22.,48.,60.,160.}){
+        const FVector Original=Eye+Ray*Range;
+        FVector P=Original;
+        float Scale=1.f;
+        TestTrue(TEXT("Visible blast card"),PlaceBlastCard(Eye,Eye+Ray*160.,P,Scale));
+        const double D=FVector::Distance(Eye,P);
+        TestTrue(TEXT("Blast remains behind hands on its original ray"),
+            D>=59.999 && (P-Eye).GetSafeNormal().Equals(Ray,1.e-5) && Scale<=3.f);
+        if(Range>=20.) TestTrue(TEXT("Preserve angular extent"),FMath::Abs(Scale/D-1./Range)<1.e-6);
+        if(Range>60.) TestTrue(TEXT("No displacement of distant impacts"),P==Original && Scale==1.f);
+    }
+    FVector Coincident=Eye;
+    float Unit=1.f;
+    TestFalse(TEXT("Skip zero facing direction"),PlaceBlastCard(Eye,Eye,Coincident,Unit));
+    for(float Size:{1.f,.64f}){
+        FVector Card=Eye+Ray*28.;
+        TestTrue(TEXT("Keep the close rocket flash ahead of a 48 cm wall"),
+            PlaceBlastCard(Eye,Eye+Ray*48.,Card,Size) && FMath::IsNearlyEqual(FVector::Distance(Eye,Card),46.,.001));
+    }
     UWorld* World = UWorld::CreateWorld(EWorldType::Game,false);
     ON_SCOPE_EXIT { World->DestroyWorld(false); };
     World->InitializeActorsForPlay(FURL());

@@ -286,7 +286,8 @@ void Dress(UStaticMeshComponent* Core, AArenaState* State, uint8 Kind, bool bCir
     Chassis->SetUsingAbsoluteScale(true);
     Chassis->SetupAttachment(Core);
     // Dress can run at the eye, one render before the velocity is known.
-    const bool Guarded = bRelay || IsVortexRocket(Kind, bCircuit, bRelay);
+    const bool Guarded = bRelay || IsVortexRocket(Kind, bCircuit, bRelay) ||
+        (!bCircuit && !bField && Arch == EArchetype::Grenade);
     if (Eclipse || Guarded) Chassis->SetVisibility(false);
     if (Guarded) Core->SetVisibility(false);
 
@@ -725,7 +726,8 @@ void Update(UStaticMeshComponent* Core, AArenaState* State, const FVector& At, c
     if (Visual && IsEclipseBolt(Kind, bCircuit, bRelay))
         FrameEclipseBolt(Core, Visual, At);
     FLaunchFrame LaunchView;
-    const bool Guarded = Visual && (bRelay || IsVortexRocket(Kind, bCircuit, bRelay));
+    const bool Guarded = Visual && (bRelay || IsVortexRocket(Kind, bCircuit, bRelay) ||
+        (!bCircuit && !bField && Arch == EArchetype::Grenade));
     if (Guarded) LaunchView.Apply(Core, Visual, At, Arch);
 
     // Emit tailored trails (billowing smoke + embers for rockets/grenades/flak shells, sparks for flak shards, green drips for bio-globs).
@@ -871,16 +873,29 @@ bool FArenaRelayLaunchArtTest::RunTest(const FString&)
     FRotator Facing;
     PC->GetPlayerViewPoint(Eye, Facing);
     const FVector Aim = Facing.Vector();
-    for (uint8 Kind : {0,1,2})
     {
-        const bool Pipe = Kind == 1;
+        // Salt's missing-prop fallback calls Dress alone, without a flight tick.
+        auto* Shell = NewObject<UStaticMeshComponent>(State);
+        Shell->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+        Shell->SetStaticMesh(State->Sphere);
+        Shell->RegisterComponent();
+        ON_SCOPE_EXIT { Retire(Shell); };
+        Dress(Shell, State, 4, false, true);
+        auto* Visual = FindChassis(Shell);
+        TestTrue(TEXT("Stationary grenade fallback visible immediately"),
+            Shell->IsVisible() && Visual && Visual->IsVisible());
+    }
+    for (uint8 Kind : {0,1,2,4})
+    {
+        const bool Relay = Kind != 4;
+        const bool Pipe = Kind == 1 || !Relay;
         auto* Core = NewObject<UStaticMeshComponent>(State);
         Core->SetCollisionEnabled(ECollisionEnabled::NoCollision);
         Core->SetStaticMesh(State->Sphere);
         Core->RegisterComponent();
         ON_SCOPE_EXIT { Retire(Core); };
         Core->SetWorldLocation(Eye);
-        Dress(Core, State, Kind, false, false, false, false, true);
+        Dress(Core, State, Kind, false, false, false, false, Relay);
         auto* Visual = FindChassis(Core);
         UPointLightComponent* Light = nullptr;
         for (USceneComponent* Child : Core->GetAttachChildren())
@@ -894,7 +909,7 @@ bool FArenaRelayLaunchArtTest::RunTest(const FString&)
         {
             const FVector Point = Eye + Aim * Depth + Facing.Quaternion().GetRightVector() * (Pipe ? 0. : Kind ? 6. : -6.);
             const FVector Velocity = Pipe ? Aim * 1350. + FVector(0,0,250) : Aim * (Kind ? 2600. : 2800.);
-            Update(Core, State, Point, Velocity, Kind, false, false, Timer, 0.f, false, false, true);
+            Update(Core, State, Point, Velocity, Kind, false, false, Timer, 0.f, false, false, Relay);
             const double Scale = FMath::SmoothStep(24., Pipe ? 650. : 290., Depth);
             TestTrue(TEXT("Proxy and absolute accents stay centered on the wire position"),
                 Core->GetComponentLocation().Equals(Point,.001) && Visual->GetComponentLocation().Equals(Point,.001) &&
