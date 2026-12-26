@@ -371,11 +371,58 @@ void ASaltGrenade::Present(AArenaState* State,float Dt)
     const bool Smoke=Payload==SaltThrows::Smoke;
     const bool Flash=Payload==SaltThrows::Flash;
     const bool Fire=Payload==SaltThrows::Molotov;
+    auto Prepare=[&](){
+        auto* Mesh=LoadObject<UStaticMesh>(nullptr,TEXT("/Engine/BasicShapes/Plane.Plane"));
+        // The ion shader contains a radial rim of its own. Use soft vapor
+        // for the short white flash, independent of the gameplay blind.
+        auto* Base=LoadObject<UMaterialInterface>(nullptr,(Smoke || Flash)?
+            TEXT("/Game/Effects/VFX/M_ProjectileVapor.M_ProjectileVapor"):TEXT("/Game/Effects/VFX/M_FireBloom.M_FireBloom"));
+        if(!Mesh || !Base) return;
+        const int32 Count=Smoke?12:Fire?8:Flash || Dim?1:4;
+        for(int32 I=0;I<Count;++I)
+        {
+            auto* Face=Plane(Mesh);
+            auto* Material=UMaterialInstanceDynamic::Create(Base,Face);
+            Material->SetScalarParameterValue(TEXT("Seed"),I*5.67f+1.3f);
+            if(Smoke)
+            {
+                Material->SetVectorParameterValue(TEXT("Tint"),FLinearColor(.32f,.34f,.36f));
+                Material->SetScalarParameterValue(TEXT("Glow"),.78f);
+            }
+            else if(Flash)
+            {
+                Material->SetVectorParameterValue(TEXT("Tint"),FLinearColor(.92f,.96f,1.f));
+                Material->SetScalarParameterValue(TEXT("Glow"),Dim?1.2f:9.f);
+            }
+            else Material->SetScalarParameterValue(TEXT("Gain"),Dim?.3f:1.f);
+            Face->SetMaterial(0,Material);
+            if(Flash){
+                // A short fuse gives the first local throw time to prepare the
+                // translucent pass. No light or visible plume before impact.
+                Face->SetVisibility(false);
+                Face->PrecachePSOs();
+                if(!Dim){
+                    auto* Light=NewObject<UPointLightComponent>(this);
+                    Light->SetMobility(EComponentMobility::Movable);
+                    Light->SetIntensityUnits(ELightUnits::Candelas);
+                    Light->SetLightColor(FLinearColor(.89f,.95f,1.f));
+                    Light->SetIntensity(0.f);
+                    Light->SetAttenuationRadius(224.f);
+                    Light->SetCastShadows(false);
+                    Light->SetVisibility(false);
+                    Light->SetupAttachment(Face);
+                    Light->RegisterComponent();
+                }
+            }
+            Plumes.Add(Face);
+        }
+    };
     if(BurstAt<0)
     {
         const bool New=!Shell;
         if(New)
         {
+            if(Flash) Prepare();
             static const TCHAR* const PropPaths[]={
                 TEXT("/Game/Pickups/Salt/Props/SM_Salt_HE.SM_Salt_HE"),
                 TEXT("/Game/Pickups/Armory/SM_SaltSmoke158.SM_SaltSmoke158"),
@@ -451,7 +498,7 @@ void ASaltGrenade::Present(AArenaState* State,float Dt)
     const double Life=Smoke?SaltThrows::SmokeTime:Fire?SaltThrows::FireTime:Flash?.19:.43;
     if(Age>=Life)
     {
-        for(auto& Face:Plumes) Face->SetVisibility(false);
+        for(auto& Face:Plumes) Face->SetVisibility(false,true);
         return;
     }
     if(!bShown)
@@ -464,32 +511,8 @@ void ASaltGrenade::Present(AArenaState* State,float Dt)
                     Smoke?ArenaTimbre::EBlast::Standard:ArenaTimbre::EBlast::Comet);
             if(!Dim && !Smoke && !Flash && Age<.12) Gear->EmitGrenadeDebris(At);
         }
-        auto* Mesh=LoadObject<UStaticMesh>(nullptr,TEXT("/Engine/BasicShapes/Plane.Plane"));
-        // The ion shader contains a radial rim of its own. Use soft vapor
-        // for the short white flash, independent of the gameplay blind.
-        auto* Base=LoadObject<UMaterialInterface>(nullptr,(Smoke || Flash)?
-            TEXT("/Game/Effects/VFX/M_ProjectileVapor.M_ProjectileVapor"):TEXT("/Game/Effects/VFX/M_FireBloom.M_FireBloom"));
-        if(!Mesh || !Base) return;
-        const int32 Count=Smoke?12:Fire?8:Flash || Dim?1:4;
-        for(int32 I=0;I<Count;++I)
-        {
-            auto* Face=Plane(Mesh);
-            auto* Material=UMaterialInstanceDynamic::Create(Base,Face);
-            Material->SetScalarParameterValue(TEXT("Seed"),I*5.67f+1.3f);
-            if(Smoke)
-            {
-                Material->SetVectorParameterValue(TEXT("Tint"),FLinearColor(.32f,.34f,.36f));
-                Material->SetScalarParameterValue(TEXT("Glow"),.78f);
-            }
-            else if(Flash)
-            {
-                Material->SetVectorParameterValue(TEXT("Tint"),FLinearColor(.92f,.96f,1.f));
-                Material->SetScalarParameterValue(TEXT("Glow"),Dim?1.2f:9.f);
-            }
-            else Material->SetScalarParameterValue(TEXT("Gain"),Dim?.3f:1.f);
-            Face->SetMaterial(0,Material);
-            Plumes.Add(Face);
-        }
+        // A remote client can first see the actor after it has already burst.
+        if(Plumes.IsEmpty()) Prepare();
     }
     const double T=Age/Life;
     const double Scale=Smoke?SaltThrows::SmokeScale(Age):Fire?FMath::Clamp(FMath::Min(Age/.35,(Life-Age)/.75),0.,1.):.45+1.1*FMath::Sqrt(T);
@@ -510,8 +533,9 @@ void ASaltGrenade::Present(AArenaState* State,float Dt)
             const double Dist=FVector::Distance(Eye,Center);
             if(!I && Dist<SaltThrows::Haze*Scale)
                 Pos=Eye+Camera->GetCameraRotation().Vector()*28.;
-            else
+            else if(I)
                 Pos+=FVector(95.*FMath::Cos(Angle),95.*FMath::Sin(Angle),44.*((I%3)-1))*Scale;
+            else Pos.Z+=22.*Scale;
             Size=(I?3.6f:5.2f)*Scale;
             Material->SetScalarParameterValue(TEXT("OpacityScale"),(I?1.55f:2.7f)*Scale);
         }
@@ -520,10 +544,31 @@ void ASaltGrenade::Present(AArenaState* State,float Dt)
             Pos+=FVector(33.*FMath::Cos(Angle),33.*FMath::Sin(Angle),I*12.)*Scale;
             Size*=.7f;
         }
-        if(Flash) Material->SetScalarParameterValue(TEXT("OpacityScale"),(Dim?.55:2.4)*FMath::Square(1.-T));
+        if(Flash){
+            const float Fade=float(FMath::Square(1.-T));
+            Face->SetVisibility(true);
+            Material->SetScalarParameterValue(TEXT("Glow"),Dim?1.2f:9.f);
+            Material->SetScalarParameterValue(TEXT("OpacityScale"),(Dim?.55f:2.4f)*Fade);
+            for(const auto& Child:Face->GetAttachChildren()){
+                if(auto* Light=Cast<UPointLightComponent>(Child)){
+                    Light->SetVisibility(!Dim);
+                    Light->SetIntensity(Dim?0.f:68.f*Fade);
+                }
+            }
+        }
         Material->SetScalarParameterValue(TEXT("Age"),Smoke?.08+.54*T:T);
         const FVector Axis=Smoke?(Eye-Pos).GetSafeNormal():Toward;
-        Face->SetWorldTransform(FTransform(FRotationMatrix::MakeFromZ(Axis).ToQuat()*FQuat(FVector::UpVector,Angle),Pos,FVector(Size)));
+        if(Smoke && (I || FVector::Distance(Eye,Center)>=SaltThrows::Haze*Scale)){
+            // Keep the low lobes' feathered edges just above a flat floor.
+            // A tilted 3.6 m square through the floor cuts a straight line.
+            // The central inside-cloud veil still fills the near plane.
+            const FMatrix Basis=FRotationMatrix::MakeFromZY(Axis,FVector::UpVector);
+            const double Rise=FMath::Max(.01,FMath::Abs(Basis.GetUnitAxis(EAxis::Y).Z));
+            const double Height=FMath::Min(double(Size),(Pos.Z-At.Z)/(50.*Rise));
+            Face->SetWorldTransform(FTransform(Basis.ToQuat(),Pos,FVector(Size,Height,Size)));
+        }else{
+            Face->SetWorldTransform(FTransform(FRotationMatrix::MakeFromZ(Axis).ToQuat()*FQuat(FVector::UpVector,Angle),Pos,FVector(Size)));
+        }
     }
 }
 

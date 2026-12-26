@@ -36,6 +36,10 @@ try {
     foreach($id in 'server','A','B'){
         $s=Get-Content -Raw "$dir/$id/Game.log"
         $all[$id]=$s
+        if($s.Contains('LogNet: PktLag set to 60') -ne [bool]$Jitter -or
+           $s.Contains('LogNet: PktLagVariance set to 15') -ne [bool]$Jitter){
+            throw "Unexpected packet settings on $id"
+        }
         if($s -match 'Ensure condition failed|Fatal error|SESSION timeout|LogTemp: Error:|LogNet: Error:'){
             throw "Runtime error on $id"
         }
@@ -58,6 +62,7 @@ try {
     Assert-HookEvent server 'HOOKNET server complete'
     Assert-HookEvent server 'HOOKNET accepted fire while latched'
     Assert-HookEvent server 'HOOKNET accepted vault'
+    Assert-HookEvent server 'HOOKNET authority vault peak='
     Assert-HookEvent $hero[0] 'HOOKNET reply request=1 accepted=1'
     Assert-HookEvent $hero[0] 'HOOKNET reply request=2 accepted=1'
     if($all[$peer[0]] -match 'HOOKNET reply'){throw 'Owner reply leaked to observer'}

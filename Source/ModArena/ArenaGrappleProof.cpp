@@ -74,6 +74,11 @@ void Host(AArenaMode& Mode)
         P.GetController()->ClientSetLocation(Origin,Look);
         P.ForceNetUpdate();
     };
+    // One dedicated process per fixture. Record the authority high point
+    // before the delayed acknowledgement or the next staged teleport.
+    static double VaultPeak=0.;
+    if(Mode.ProofPhase!=Vault) VaultPeak=0.;
+    else if(!Hero->bGrappling) VaultPeak=FMath::Max(VaultPeak,Hero->GetActorLocation().Z);
     if(!Mode.ProofPhase){
         if(State->Rules.Switches!=FArenaRules::OffhandGrapple || Hero->LastAccepted>=0) return;
     }else{
@@ -92,7 +97,8 @@ void Host(AArenaMode& Mode)
             Stage(*Hero,Home);
             break;
         case Vault:
-            if(!Clear(*Hero)) return;
+            if(!Clear(*Hero) || VaultPeak<130.) return;
+            UE_LOG(LogTemp,Display,TEXT("HOOKNET authority vault peak=%.1f"),VaultPeak);
             // Disable the replicated switch only after the active pulls.
             // Use the real weapon pad for a non-trivial previous-weapon check.
             State->Rules.Switches=0;

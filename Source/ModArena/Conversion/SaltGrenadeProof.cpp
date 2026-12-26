@@ -214,6 +214,7 @@ bool FSaltGrenadeAuthorityTest::RunTest(const FString&)
 #include "Components/PointLightComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
+#include "Engine/Texture2D.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "GameFramework/HUD.h"
 #include "GameFramework/PlayerController.h"
@@ -337,6 +338,9 @@ public:
             State->Panel(Deck-FVector(0,0,8),{176,176,16},FLinearColor(.23f,.31f,.35f),0,true);
             Move(P,Deck+FVector(-265,0,-13));
             Move(Guard.Get(),{1350,-1980,92});
+            // Let the defender actually settle onto the lane. A frozen
+            // character movement tick can retain the spawn's airborne pose.
+            Guard->GetCharacterMovement()->SetComponentTickEnabled(true);
             Guard->GetController()->SetControlRotation(FRotator(-23,-60,0));
             // Invoke the real death inventory cleanup, without generating a
             // ragdoll that could cover the object during its close-up.
@@ -354,6 +358,24 @@ public:
             return Fail(TEXT("lost live scene"));
         auto* Body=Art(State,TEXT("/Game/Pickups/Armory/SM_SaltC4158"));
         if(!Body || Body->IsCollisionEnabled()) return Fail(TEXT("core mesh"));
+        if(Frame==1){
+            // Equal texture residency for the first drop and later plant.
+            UStaticMesh* Mesh=Body->GetStaticMesh();
+            if(!Mesh) return Fail(TEXT("core mesh asset"));
+            Mesh->WaitForPendingInitOrStreaming();
+            for(const FStaticMaterial& Slot:Mesh->GetStaticMaterials()){
+                if(!Slot.MaterialInterface) continue;
+                Slot.MaterialInterface->EnsureIsComplete();
+                TArray<UTexture*> Textures;
+                Slot.MaterialInterface->GetUsedTextures(Textures);
+                for(auto* Tex:Textures){
+                    if(auto* Texture=Cast<UTexture2D>(Tex)){
+                        Texture->SetForceMipLevelsToBeResident(30.f);
+                        Texture->WaitForStreaming();
+                    }
+                }
+            }
+        }
         if(Frame==20 || (Frame>=244 && Frame<=300)){
             const bool ArmedNow=Frame>20;
             if(Net.Phase!=uint8(ArmedNow?E::Planted:E::Dropped) || !Body->IsVisible() ||
@@ -444,7 +466,14 @@ public:
             Shot(Name);
         }
         if(Beat==56) Aim({1510,-2710,190},{1550,-2350,82},70.f);
-        if(Beat==69) Shot(Flash?TEXT("FlashBefore"):TEXT("SmokeBefore"));
+        if(Beat==69){
+            if(!Guard->GetCharacterMovement()->IsMovingOnGround()) return Fail(TEXT("defender airborne"));
+            if(!Throw.IsValid()) return Fail(TEXT("early payload"));
+            for(auto* Part:TInlineComponentArray<UStaticMeshComponent*>(Throw.Get()))
+                if(Part->IsVisible() && Part->GetStaticMesh() && Part->GetStaticMesh()->GetName()==TEXT("Plane"))
+                    return Fail(TEXT("premature plume"));
+            Shot(Flash?TEXT("FlashBefore"):TEXT("SmokeBefore"));
+        }
         if(Beat>=70 && BurstFrame<0){
             if(!Throw.IsValid() || Beat>(Flash?86:104)) return Fail(TEXT("burst missing"));
             if(auto* Shell=Art(Throw.Get(),Mesh);!Shell || !Shell->IsVisible()){
@@ -475,6 +504,13 @@ public:
                 Flash?TEXT("Flash"):TEXT("Smoke"),Visible,FMath::RoundToInt32(Pixel.X),
                 FMath::RoundToInt32(Pixel.Y),BurstFrame);
             Shot(Flash?TEXT("FlashBurst"):TEXT("SmokeBloom"));
+        }
+        if(Flash && Age==15){
+            if(!Throw.IsValid()) return Fail(TEXT("lost flash before presentation check"));
+            for(auto* Part:TInlineComponentArray<UStaticMeshComponent*>(Throw.Get()))
+                if(Part->IsVisible()) return Fail(TEXT("lingering flash plume"));
+            for(auto* Light:TInlineComponentArray<UPointLightComponent*>(Throw.Get()))
+                if(Light->IsVisible()) return Fail(TEXT("lingering flash light"));
         }
         if(Age==(Flash?74:376)){
             if(Throw.IsValid() || Haze() || Guard->FlashBlinded()) return Fail(TEXT("payload did not clear"));

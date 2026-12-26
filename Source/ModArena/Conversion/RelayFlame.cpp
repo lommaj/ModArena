@@ -331,7 +331,12 @@ struct FRelayFlameView
             }
             if(I%5==0) Batch.Puff(P,Batch.Up,Size*2.48,Size*2.48,57,Alpha*.22f,FColor(255,65,7));
         }
-        if(Tail==0) Batch.Puff(Tip+Bore*9,Bore,10,27,56,Gain,FColor(110,175,255));
+        if(Tail==0){
+            // The pilot flame sits closest to the camera. At full external
+            // size this single blue card washes out the entire jet.
+            if(First) Batch.Puff(Tip+Bore*6,Bore,3.6f,11.f,56,Gain*(Quiet?.045f:.085f),FColor(85,146,223));
+            else Batch.Puff(Tip+Bore*9,Bore,10,27,56,Gain,FColor(110,175,255));
+        }
     }
 
     // The normal defines the plane of the spreading fuel. Individual fingers
@@ -452,7 +457,8 @@ void ARelayRunner::UpdateFlame(const AArenaState* State,float Dt)
     const FVector LightAt=Impact>0?V.Splash+V.Outward*43.:
         Jet?FMath::Lerp(V.Origin,V.End,.32):GetActorLocation()+FVector(0,0,49);
     const float Energy=Impact>0 ? Impact*2650.f : Jet?1130.f*FMath::Clamp(1.f-(V.Age-RelayHeat::Hold)*6.5f,0.f,1.f):Burn*970.f;
-    V.Glow(*this,LightAt,Quiet?0:Energy*(First?.22f:1.f)*(.87f+.13f*FMath::Sin(Now*31.f)));
+    const bool CloseJet=First && (Jet || Impact>0.f);
+    V.Glow(*this,LightAt,Quiet?0:Energy*(CloseJet?.22f:1.f)*(.87f+.13f*FMath::Sin(Now*31.f)));
     auto& B=V.Batch;
     if(B.Positions.IsEmpty()) V.Mesh->ClearAllMeshSections();
     else V.Mesh->CreateMeshSection(0,B.Positions,B.Indices,B.Normals,B.UVs,B.Colors,{},false);
@@ -518,6 +524,8 @@ bool FRelayFlameTimingTest::RunTest(const FString&)
             Jet.Batch.Clear(View,FVector::ZeroVector);
             Jet.Stream(Tip,Bore,1.f+Seconds,Quiet,true);
             const float Sum=Coverage(true);
+            const float NozzleAlpha=Coverage(false)-Sum;
+            TestTrue(TEXT("First-person pilot flame remains small but visible"),NozzleAlpha>.025f && NozzleAlpha<.10f);
             TestTrue(TEXT("Visible travelling fuel, bounded end-on opacity"),Sum>.02f && Sum<1.9f);
             double Last=0;
             for(int32 I=0;I<Jet.Batch.Positions.Num();I+=4){
