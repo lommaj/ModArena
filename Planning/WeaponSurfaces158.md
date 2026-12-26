@@ -1,5 +1,29 @@
 # Weapon surfaces · 1.5.8
 
+## PT93 · Wisp owner and pickup
+
+**Ready for feedback on the local owner and pickup views.** Full independent fidelity and player approval remain open. This checkout includes the separately approved PT92 Vortex work alongside a1ab358. Use the rotary launcher as a benchmark for detail and motion while preserving Wisp r01's identity.
+
+The revised Wisp retains both grip sockets, the fixed six-sector tail and the moving knurled drum. Recessed socket liners, a machined rear lip, dark tracks and small fittings distinguish the assemblies. Localize exposed metal to the arch feet, fasteners and folds. The new support pad closes the measured palm gap from 2.9 to 0.38 cm at rest. The first attempt cut through the thumb. The revised thumb channel and finger ribs cleared all 14 posed glove checks. The support little finger still opens and the rear fingers look straight.
+
+The packed Blender studio reopened with all six steps verified over 210 frames. The body increased from 31,080 to 45,128 triangles and the moving part remains at 15,984. The round trip cleared 360 angles. Four 2048 px maps share UV0 with a minimum 14.53 px gap and no overlapping sampled pixel centers. UV1 has six separate addresses. All nine installed packages passed recheck.
+
+The two live 60 Hz owner takes show a six-cell spread release, a two-cell tight release and a three-cell alternate cue. The barrel and drum held all maps at 2048 through frames 30–299 on each map. The meter clears before the last index finishes. Both observers received the alternate cue. Check the actual rendered third-person drum, final settling, support fingers and narrow clipped highlight in sun next. The lamps read slightly peach in gameplay. The tests verify the accepted actions and meter. They do not independently count projectiles or attribute damage.
+
+```powershell
+./Tools/FilmReactions.ps1 -Modes Circuit -Seconds 5 -WeaponKey 8 -AlternateHold -SurfaceArena PumpHouse -Tag WispIndoor
+./Tools/FilmReactions.ps1 -Modes Circuit -Seconds 5 -WeaponKey 8 -AlternateHold -SurfaceArena Spillway -Tag WispSun
+./Tools/FilmCollectorGear.ps1 -Weapon Wisp
+./Tools/FilmCollectorGear.ps1 -Weapon Chorus
+./Tools/TestGearClearance.ps1 -Items Wisp -Maps PumpHouse,Spillway -Widths 720,960,1280,1920 -Motion
+```
+
+All 107 tests passed in each lighting setup with 49 reference views each. Wisp passed 96 motion cases across 384 frames. The isolated Pump House Quality control at 1280 × 720 recorded warm p95 of 6.287 and 6.165 ms versus 6.285 and 6.278 before installation. A cold p99 increase from 9.472 to 12.192 ms reversed on repeat. A concurrent recording skewed an earlier run. Keep capture off for benchmarking. The Arena camera route leaves Circuit combat cost open.
+
+## PT92–93 · Circuit pickups
+
+Independent review caught Wisp and Chorus orbiting their grips by about 39 and 43 cm. The corrected bodies and actions stay centered. Circuit separates the two flank powers from Wisp and Crown and moves Minigun clear of the central medkit on Foundry, Pump House and Spillway. The resumed PT92 exhaustion test passed 301 checks per peer, including the relocated Minigun. On PT93 each staged pickup passed 300 visible and 60 empty samples. Health and powers stayed unchanged. Death dropped Duet. Both pads refilled after 12.02 s. Cold staged approaches still show brief low resolution. Check normal movement separately.
+
 ## PT91 · Vault pickup and observer review
 
 **Independent surface pass for Vault r01. Player review pending.** The same PT90 sculpt and four texture maps are installed. The rotating pickup now centers on the body instead of orbiting around the firing grip. The authority still grants the weapon at the same point. A new charge can begin immediately after cancellation while increases remain rate limited. The remote nozzle flashes on both accepted triggers. Reduced effects keep the charge display with no flash or collar motion.
