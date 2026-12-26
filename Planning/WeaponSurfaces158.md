@@ -2,6 +2,10 @@
 
 ## PT97 · Relay Frag and Detpack (#375)
 
+Development revision 94037ce (module 17B99D23) passed 109 selected Unreal checks. All 49 assemblies passed the texture and grip collectors in Pump House, Spillway sun and Spillway shade. The 48 × 45 px region at (994,655) in the shaded 1280 × 720 views retained PT76 median luma on Veil (47), Injector (35) and Duet (45). These numbers detect the earlier black-grip problem. Vault and Vortex changed geometry. The same coordinates can cover other materials, so do not use them to approve either glove or weapon.
+
+All 70 entries now have some gameplay evidence. Individual gaps remain, including matched concepts for legacy models, live observer views, material comparisons and player decisions. Hardware inventory and isolated checks do not replace the sign-off requirements in Weapons158.md.
+
 The existing Frag now appears in the owner’s left glove for Anchor, Kite and Spy. Both amber slots match the flying shell. The first overlap check exposed two visible copies during one tick. Retire the local prop as soon as its pose is sampled. Ignore older same-kind releases when a newer prime is active. This changes presentation only. The server still controls the trajectory and fuse.
 
 1. Run Tools/TestRelayOrdnance.ps1 -Grip -Capture on the Development Editor build. The staged Well match exercises G on all three roles and the held expiry on Anchor. Check the first shell against the last hand pose, orientation, FOV-corrected scale, both signals, cleared prop, return to flight, bounce, health and cleanup. The Warden uses V and X. Confirm two Courier disarms and one damaged target alongside the 5-second grate breach. The optional 150-image sequence covers the Anchor release only.
