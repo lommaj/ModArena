@@ -52,7 +52,7 @@ static bool Exact(const UStaticMeshComponent* Part,const ArenaCatalog::FRow& Row
         Row.Form==EForm::Chime || Row.Form==EForm::Veil || Row.Form==EForm::Skip || Row.Form==EForm::Fold ||
         Row.Form==EForm::Reach || Row.Form==EForm::M4A1S || Row.Form==EForm::Deagle ||
         Row.Form==EForm::Mender || Row.Form==EForm::RailPistol || Row.Form==EForm::Warden ||
-        Row.Form==EForm::Anchor || Row.Form==EForm::Courier;
+        Row.Form==EForm::Anchor || Row.Form==EForm::Courier || Row.Form==EForm::Kite;
     const FName Fixed=Baked?FName(*(TEXT("Chassis_")+Part->GetStaticMesh()->GetName().RightChop(3))):FName(TEXT("Signal"));
     const int32 Slot=Part->GetMaterialIndex(Fixed);
     if(Baked && MatCount!=(Row.Form==EForm::Chorus?3:2)) return false;

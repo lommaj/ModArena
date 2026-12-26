@@ -58,7 +58,7 @@ $expected=foreach($group in @(
     'arena pulse=Pulse158 fan=Tide burst=Nova orbit=Flux158 bounce=Comet158 splash=Vortex158 channel=Arc158 focus=Prism158 field=Eclipse158 bfg10k=BFG10K',
     'circuit duet=Duet158 loop=Loop vault=Vault158 chorus=Chorus158 needle=Needle nexus=Nexus bloom=Bloom wisp=Wisp158 crown=Crown impacthammer=ImpactHammer158 minigun=Minigun158 translocator=Translocator158',
     'beam lance=LanceSleeve','freeze rime=Rime','instafreeze glacier=Glacier158','surge surge=Surge',
-    'relay swift=Swift158 bastion=Bastion158 mender=Mender158 anchor=Anchor158 kite=Kite weaver=Crew_Weaver flamethrower=Flamethrower tranquilizer=Tranquilizer railpistol=RailPistol158',
+    'relay swift=Swift158 bastion=Bastion158 mender=Mender158 anchor=Anchor158 kite=Kite158 weaver=Crew_Weaver flamethrower=Flamethrower tranquilizer=Tranquilizer railpistol=RailPistol158',
     'salt spark=Spark wave=Wave saltprism=SaltPrism skip=Skip158 reach=Reach158 fold=Fold158 chime=Chime158 knot=Knot158 veil=Veil158 m4a1s=M4A1S158 deagle=Deagle158',
     'relay_sidearm incendiary=Incendiary wrench=Wrench158 injector=Injector158'
 )){

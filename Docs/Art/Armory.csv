@@ -32,6 +32,7 @@ Armory,Pickups/Armory/Actions/SM_ImpactHammer158_Action.uasset,8F3CD0B5AA67C6E22
 Armory,Pickups/Armory/Actions/SM_Incendiary_Action.uasset,D2EA3A4E07DA32D36CDE25B7110A29C38A2FA79F8F6415B52825A6E87377A3B9,Project-owned Blender 5.3 mechanical arsenal and PBR surfaces
 Armory,Pickups/Armory/Actions/SM_Injector158_Action.uasset,BA37767DD327AF87934459B12EBB805F9AC752FA5ACDC8ADD28FEF293A67C933,Project-owned Blender Injector158 and baked PBR surfaces
 Armory,Pickups/Armory/Actions/SM_Kite_Action.uasset,E0597BD71B72D9508977F5948D408842E0A8774E14705E83518D57C2A235970A,Project-owned Blender 5.3 mechanical arsenal and PBR surfaces
+Armory,Pickups/Armory/Actions/SM_Kite158_Action.uasset,D2B91AB5E1C952C9D9FDEEA920A9E502F26E692F0266EF045574B725E6CCFFB9,Project-owned Blender Kite158 and baked PBR surfaces
 Armory,Pickups/Armory/Actions/SM_Knot_Action.uasset,4F4A329FA50933E4B925F2818A8061CEBE1621C562634D1DCC5EC6B65B3F9C49,Project-owned Blender 5.3 hard-surface HeroWeapons157 (2K baked PBR)
 Armory,Pickups/Armory/Actions/SM_Knot158_Action.uasset,021C2EE7B5F34162C6C8561485287FBD86505AF423CBFE961182DCF108B75B6A,Project-owned Blender Knot158 and baked PBR surfaces
 Armory,Pickups/Armory/Actions/SM_Lance_Action.uasset,C2979FD309E6BDB614DD2A216C9F893B73944DFE12909B695B7E29D8CE3971BA,Project-owned Blender 5.3 hard-surface HeroWeapons157 (2K baked PBR)
@@ -198,6 +199,13 @@ Armory,Pickups/Armory/Atelier/Injector158/T_Injector158_BaseColor.uasset,E919E66
 Armory,Pickups/Armory/Atelier/Injector158/T_Injector158_Emissive.uasset,017693012C31AE47A4874AA484BAFA8221F44CC735F7555CBC07A1F5D383F0A2,Project-owned Blender Injector158 and baked PBR surfaces
 Armory,Pickups/Armory/Atelier/Injector158/T_Injector158_Normal.uasset,CCFEE5EC205B84162CACB9EED647D4A6177FC4E9AC5F6CC8B0558A510FF3B86D,Project-owned Blender Injector158 and baked PBR surfaces
 Armory,Pickups/Armory/Atelier/Injector158/T_Injector158_ORM.uasset,1AEB080308B3D9679F7DD3018C68550DA829AAED07930AB75D7C0685AE594BC9,Project-owned Blender Injector158 and baked PBR surfaces
+Armory,Pickups/Armory/Atelier/Kite158/M_AF_Kite158_Meter.uasset,A2D9D309905F0C58E1E32AFFD1E0FD2F7221BF2C0D59F9E7F4665E2CAAEA001C,Project-owned Blender Kite158 and baked PBR surfaces
+Armory,Pickups/Armory/Atelier/Kite158/MI_AF_Hero_Kite158.uasset,614B8EFF09D5E93085F03A94637FD670555B44615FE4DD434A042EF7042D2135,Project-owned Blender Kite158 and baked PBR surfaces
+Armory,Pickups/Armory/Atelier/Kite158/MI_AF_Kite158_Ion.uasset,3412D7A360D60F82E8AF51F90D4CAFEBD71FEC91C665A7D025A72038F3D5E0FB,Project-owned Blender Kite158 and baked PBR surfaces
+Armory,Pickups/Armory/Atelier/Kite158/T_Kite158_BaseColor.uasset,31C8C18CBA765BAEE1BFA178876C12E6ABB787AAFDA403FC0D7E925108F300AF,Project-owned Blender Kite158 and baked PBR surfaces
+Armory,Pickups/Armory/Atelier/Kite158/T_Kite158_Emissive.uasset,203CEA1A87BE58FFD900853217F3E63BE3ECBB55FE1A01C952D4BE50606DF361,Project-owned Blender Kite158 and baked PBR surfaces
+Armory,Pickups/Armory/Atelier/Kite158/T_Kite158_Normal.uasset,0343C89809C7108D163BBE9C7B6FCB866F926E1E566236BA219AD1A07624C0E1,Project-owned Blender Kite158 and baked PBR surfaces
+Armory,Pickups/Armory/Atelier/Kite158/T_Kite158_ORM.uasset,5C19B2505E177AB4F3D2CFDD6E2A4F68C44360E489EDE6EE1A373695475342B6,Project-owned Blender Kite158 and baked PBR surfaces
 Armory,Pickups/Armory/Atelier/Knot158/M_AF_Knot158_Paint.uasset,4A3329BE75A209C37B4ED0A5D2B9347DBFDFE7408DB1D0504E494E1E0D2C158B,Project-owned Blender Knot158 and baked PBR surfaces
 Armory,Pickups/Armory/Atelier/Knot158/MI_AF_Hero_Knot158.uasset,AFA361AB39A61145F0F9068F8248DAFB9E84E613AA5B0BCB795163452F374255,Project-owned Blender Knot158 and baked PBR surfaces
 Armory,Pickups/Armory/Atelier/Knot158/MI_AF_Knot158_Ion.uasset,6DE18C3BA7F5171B91C94845194A197C6345B9F7E0822D05F88D22915445652D,Project-owned Blender Knot158 and baked PBR surfaces
@@ -586,6 +594,7 @@ Armory,Pickups/Armory/SM_ImpactHammer158.uasset,F441C7975D3199D09163D685E0245B84
 Armory,Pickups/Armory/SM_Incendiary.uasset,3174554F368F62D6AE62CFA29120508F7242EEBE8EAA62DC4D65096050D3DF72,Project-owned Blender 5.3 mechanical arsenal and PBR surfaces
 Armory,Pickups/Armory/SM_Injector158.uasset,6DF24E4EA14C9D9FF87C6F0A1F3412E83382DCBEE7E436B1B6317105312B2BF0,Project-owned Blender Injector158 and baked PBR surfaces
 Armory,Pickups/Armory/SM_Kite.uasset,D4039EEF5B1A1903364635981F5474296DB083C0F8B3CE834DF78966C8B01FE4,Project-owned Blender 5.3 mechanical arsenal and PBR surfaces
+Armory,Pickups/Armory/SM_Kite158.uasset,9B5609EE2CC5B5107992C6FD499C5BBC28DC0F0D887AC08A6316295903A1D577,Project-owned Blender Kite158 and baked PBR surfaces
 Armory,Pickups/Armory/SM_Knot.uasset,BAC25F790685F8BBEBBD0EAC84A65B4043106FC2039312E951FB2D41C637B044,Project-owned Blender 5.3 hard-surface HeroWeapons157 (2K baked PBR)
 Armory,Pickups/Armory/SM_Knot158.uasset,3A387BB38B35656DF109CEF7F2653785190C54B72A9E55CA9C1E11C2666A98B0,Project-owned Blender Knot158 and baked PBR surfaces
 Armory,Pickups/Armory/SM_Lance.uasset,F89BA31509404709026444C655DEEBBBA3B63CE076555AFE997B16D2EBB454B0,Project-owned Blender 5.3 hard-surface HeroWeapons157 (2K baked PBR)

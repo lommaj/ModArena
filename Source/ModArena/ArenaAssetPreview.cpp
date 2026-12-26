@@ -640,6 +640,108 @@ void FArenaAssetPreview::Tick(float DeltaSeconds)
 #include "RenderingThread.h"
 #include "ShaderCompiler.h"
 
+#include "ArenaActionPath.h"
+#include "ArenaMechanism.h"
+#include "ArenaMechanismProof.h"
+#include "Misc/ScopeExit.h"
+
+namespace ArenaGallery
+{
+struct FPart
+{
+    UStaticMesh* Mesh;
+    FTransform Rest;
+};
+using FAssembly=TArray<FPart>;
+
+// The receiver is always first. Resolve every other mesh before creating
+// a scene proxy so its complete material set participates in the warmup.
+static bool Assemble(FAutomationTestBase& Test,FAssembly& Out,const FString& Stock,const TCHAR* ActionFolder=nullptr)
+{
+    Out.Reset();
+    auto Add=[&](const FString& Path,const FTransform& Rest=FTransform::Identity){
+        auto* Mesh=LoadObject<UStaticMesh>(nullptr,*Path);
+        if(!Test.TestNotNull(*Path,Mesh)) return false;
+        Out.Add(FPart{Mesh,Rest});
+        return true;
+    };
+    if(!Add(Stock)) return false;
+    if(ActionFolder && !*ActionFolder) return true;
+    const FString Name=FPaths::GetCleanFilename(Stock);
+    const FString Main=ActionFolder?FString::Printf(TEXT("%s/%s_Action"),ActionFolder,*Name):ArenaActionPath(Name);
+    if(!Add(Main)) return false;
+    if(Stock==ArenaArcStock){
+        using ArenaView::FMechanism;
+        if(!Add(Main,FMechanism::ArcPose(FMechanism::Right,0.)) || !Add(ArenaArcNeedle)) return false;
+    }
+    if(Stock==ArenaMenderStock && !Add(ArenaMenderLower)) return false;
+    if(Stock==ArenaSwiftStock && !Add(ArenaSwiftRight)) return false;
+    return Test.TestEqual(*FString::Printf(TEXT("%s gallery part count"),*Name),Out.Num()-1,ArenaActionCount(Stock));
+}
+
+static void Warm(UStaticMesh* Mesh)
+{
+    Mesh->WaitForPendingInitOrStreaming();
+    for(const FStaticMaterial& Slot:Mesh->GetStaticMaterials()){
+        if(!Slot.MaterialInterface) continue;
+        Slot.MaterialInterface->EnsureIsComplete();
+        TArray<UTexture*> Textures;
+        Slot.MaterialInterface->GetUsedTextures(Textures);
+        for(UTexture* Tex:Textures){
+            if(auto* Tex2D=Cast<UTexture2D>(Tex)){
+                Tex2D->SetForceMipLevelsToBeResident(120.f);
+                Tex2D->WaitForStreaming();
+            }
+        }
+    }
+}
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FArenaGalleryAssemblyTest,"ModArena.Art.GalleryAssembly",
+    EAutomationTestFlags::ClientContext|EAutomationTestFlags::EditorContext|EAutomationTestFlags::EngineFilter)
+bool FArenaGalleryAssemblyTest::RunTest(const FString&)
+{
+    auto* World=UWorld::CreateWorld(EWorldType::Game,false);
+    if(!TestNotNull(TEXT("Gallery world"),World)) return false;
+    ON_SCOPE_EXIT { World->DestroyWorld(false); };
+    World->InitializeActorsForPlay(FURL());
+    auto* Owner=World->SpawnActor<AActor>();
+    if(!TestNotNull(TEXT("Gallery actor"),Owner)) return false;
+    auto* Root=NewObject<USceneComponent>(Owner);
+    Owner->SetRootComponent(Root);
+    Root->RegisterComponent();
+    auto* Shell=NewObject<UStaticMeshComponent>(Owner);
+    Shell->SetupAttachment(Root);
+    Shell->ComponentTags.Add(TEXT("ArenaCollector"));
+    Shell->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+    Shell->RegisterComponent();
+    ArenaGallery::FAssembly Parts;
+    for(const TCHAR* Stock:{ArenaMenderStock,ArenaSwiftStock,ArenaArcStock,TEXT("/Game/Pickups/Armory/SM_Injector158")}){
+        if(!ArenaGallery::Assemble(*this,Parts,Stock)) return false;
+        Shell->SetStaticMesh(Parts[0].Mesh);
+        if(!ArenaView::FMechanism::Mount(Root,Shell,false,false) ||
+           !TestTrue(TEXT("Complete mounted reference"),ArenaMechanismProof::Complete(Root))) return false;
+        // Remove one exact match per child. This catches two left forks
+        // even though the two sides deliberately reuse the same mesh.
+        for(USceneComponent* Child:Root->GetAttachChildren()){
+            auto* Mesh=Cast<UStaticMeshComponent>(Child);
+            if(!Mesh) continue;
+            const int32 Match=Parts.IndexOfByPredicate([&](const ArenaGallery::FPart& Part){
+                return Mesh->GetStaticMesh()==Part.Mesh && Mesh->GetRelativeTransform().Equals(Part.Rest,.001);
+            });
+            if(!TestTrue(Stock,Match!=INDEX_NONE)) return false;
+            Parts.RemoveAtSwap(Match);
+        }
+        TestTrue(TEXT("No gallery extras"),Parts.IsEmpty());
+    }
+    for(const TCHAR* Key:{TEXT("Frag"),TEXT("Conc"),TEXT("MIRV"),TEXT("EMP"),TEXT("Napalm"),TEXT("Detpipe"),TEXT("Detpack")}){
+        const FString Stock=FString::Printf(TEXT("/Game/Pickups/Relay/Crew/SM_Crew_%s"),Key);
+        if(!ArenaGallery::Assemble(*this,Parts,Stock,TEXT(""))) return false;
+        TestTrue(*Stock,Parts.Num()==1 && Parts[0].Mesh->GetOutermost()->GetName()==Stock);
+    }
+    return !HasAnyErrors();
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FArenaRenderWeaponGallery,"ModArena.Art.RenderWeaponGallery",
     EAutomationTestFlags::ClientContext|EAutomationTestFlags::EditorContext|EAutomationTestFlags::EngineFilter)
 
@@ -700,7 +802,7 @@ bool FArenaRenderWeaponGallery::RunTest(const FString&)
         {TEXT("SM_Bastion158"),      TEXT("q3f_bastion"),     nullptr, nullptr, 74.0, 10.0},
         {TEXT("SM_Mender158"),       TEXT("q3f_mender"),      nullptr, nullptr, 74.0, 10.0},
         {TEXT("SM_Anchor158"),       TEXT("q3f_anchor"),      nullptr, nullptr, 74.0, 10.0},
-        {TEXT("SM_Kite"),         TEXT("q3f_kite"),        nullptr, nullptr, 74.0, 10.0},
+        {TEXT("SM_Kite158"),         TEXT("q3f_kite"),        nullptr, nullptr, 74.0, 10.0},
         {TEXT("SM_Weaver"),       TEXT("q3f_weaver"),      nullptr, nullptr, 74.0, 10.0},
         {TEXT("SM_Flamethrower"), TEXT("q3f_flamethrower"), nullptr, nullptr, 74.0, 10.0},
         {TEXT("SM_Incendiary"),   TEXT("q3f_incendiary"),  nullptr, nullptr, 74.0, 10.0},
@@ -711,6 +813,12 @@ bool FArenaRenderWeaponGallery::RunTest(const FString&)
         {TEXT("SM_Injector158"), TEXT("crew_medic"), nullptr, nullptr,  74.0, 10.0},
         {TEXT("SM_Crew_Weaver"),       TEXT("crew_weaver"),            TEXT("/Game/Pickups/Relay/Crew"), TEXT("/Game/Pickups/Relay/Crew"),  74.0, 10.0},
         {TEXT("SM_Crew_EngineerPack"), TEXT("crew_engineerpack"),      TEXT("/Game/Pickups/Relay/Crew"), TEXT(""),                            74.0, 10.0},
+        {TEXT("SM_Crew_Frag"),         TEXT("crew_frag"),              TEXT("/Game/Pickups/Relay/Crew"), TEXT(""), 74.0, 18.0},
+        {TEXT("SM_Crew_Conc"),         TEXT("crew_conc"),              TEXT("/Game/Pickups/Relay/Crew"), TEXT(""), 74.0, 18.0},
+        {TEXT("SM_Crew_MIRV"),         TEXT("crew_mirv"),              TEXT("/Game/Pickups/Relay/Crew"), TEXT(""), 74.0, 18.0},
+        {TEXT("SM_Crew_EMP"),          TEXT("crew_emp"),               TEXT("/Game/Pickups/Relay/Crew"), TEXT(""), 74.0, 18.0},
+        {TEXT("SM_Crew_Napalm"),       TEXT("crew_napalm"),            TEXT("/Game/Pickups/Relay/Crew"), TEXT(""), 74.0, 18.0},
+        {TEXT("SM_Crew_Detpipe"),      TEXT("crew_detpipe"),           TEXT("/Game/Pickups/Relay/Crew"), TEXT(""), 74.0, 18.0},
         {TEXT("SM_Crew_Detpack"),      TEXT("crew_detpack"),           TEXT("/Game/Pickups/Relay/Crew"), TEXT(""),                            74.0, 10.0},
         // Round 3 decal-facing Crew views (Screen_ECG, Pressure_Gauge, Caution back panel, Timer_Dial top)
         {TEXT("SM_Injector158"), TEXT("crew_medic_rear"), nullptr, nullptr, 155.0, 18.0},
@@ -729,41 +837,20 @@ bool FArenaRenderWeaponGallery::RunTest(const FString&)
 
     // Preload all static meshes, force texture mips resident, and flush shader/asset compilation
     // so PBR materials never fall back to the grey WorldGridMaterial checkerboard.
-    TArray<UStaticMesh*> LoadedMeshes,LoadedActions;
-    LoadedMeshes.Reserve(UE_ARRAY_COUNT(Shots));
-    LoadedActions.Reserve(UE_ARRAY_COUNT(Shots));
+    TArray<ArenaGallery::FAssembly> Assemblies;
+    Assemblies.Reserve(UE_ARRAY_COUNT(Shots));
+    TSet<UStaticMesh*> Warmed;
     for (const FWeaponShot& Shot : Shots)
     {
         const TCHAR* BaseDir=Shot.Folder?Shot.Folder:TEXT("/Game/Pickups/Armory");
-        const FString AssetPath=FString::Printf(TEXT("%s/%s.%s"),BaseDir,Shot.Mesh,Shot.Mesh);
-        UStaticMesh* Mesh=LoadObject<UStaticMesh>(nullptr,*AssetPath);
-        LoadedMeshes.Add(Mesh);
-        UStaticMesh* Action=nullptr;
-        if (!Shot.ActionFolder || Shot.ActionFolder[0]!=TEXT('\0'))
+        const FString Stock=FString::Printf(TEXT("%s/%s"),BaseDir,Shot.Mesh);
+        auto& Parts=Assemblies.AddDefaulted_GetRef();
+        if (!ArenaGallery::Assemble(*this,Parts,Stock,Shot.ActionFolder)) return false;
+        for (const auto& Part:Parts)
         {
-            const TCHAR* ActDir=Shot.ActionFolder?Shot.ActionFolder:TEXT("/Game/Pickups/Armory/Actions");
-            const FString ActionPath=FString::Printf(TEXT("%s/%s_Action"),ActDir,Shot.Mesh);
-            Action=LoadObject<UStaticMesh>(nullptr,*ActionPath);
-            if (!TestNotNull(*ActionPath,Action)) return false;
-            Action->WaitForPendingInitOrStreaming();
-        }
-        LoadedActions.Add(Action);
-        if (!Mesh) continue;
-        Mesh->WaitForPendingInitOrStreaming();
-        for (const FStaticMaterial& Slot : Mesh->GetStaticMaterials())
-        {
-            if (!Slot.MaterialInterface) continue;
-            Slot.MaterialInterface->EnsureIsComplete();
-            TArray<UTexture*> Textures;
-            Slot.MaterialInterface->GetUsedTextures(Textures,EMaterialQualityLevel::High,true,GMaxRHIFeatureLevel,true);
-            for (UTexture* Tex : Textures)
-            {
-                if (auto* Tex2D=Cast<UTexture2D>(Tex))
-                {
-                    Tex2D->SetForceMipLevelsToBeResident(120.f);
-                    Tex2D->WaitForStreaming();
-                }
-            }
+            if (Warmed.Contains(Part.Mesh)) continue;
+            ArenaGallery::Warm(Part.Mesh);
+            Warmed.Add(Part.Mesh);
         }
     }
     FAssetCompilingManager::Get().FinishAllCompilation();
@@ -866,35 +953,29 @@ bool FArenaRenderWeaponGallery::RunTest(const FString&)
     for (int32 Index=0; Index<UE_ARRAY_COUNT(Shots); ++Index)
     {
         const FWeaponShot& Shot=Shots[Index];
-        UStaticMesh* Mesh=LoadedMeshes[Index];
-        if (!TestNotNull(FString::Printf(TEXT("Load %s"),Shot.Mesh),Mesh)) continue;
+        const auto& Parts=Assemblies[Index];
 
         const FVector CamDir=FRotator(Shot.PitchDeg,Shot.YawDeg,0.).Vector().GetSafeNormal();
         const FVector CamRight=(FVector::UpVector^CamDir).GetSafeNormal();
         const FVector CamUp=(CamDir^CamRight).GetSafeNormal();
 
-        auto* Model=ArenaPreview::Temporary<UStaticMeshComponent>();
-        Model->SetStaticMesh(Mesh);
-        Model->SetMobility(EComponentMobility::Movable);
-        Model->SetCollisionEnabled(ECollisionEnabled::NoCollision);
-        Model->SetCastShadow(false);
-        UStaticMesh* ActionMesh=LoadedActions[Index];
-        UStaticMeshComponent* Action=nullptr;
-        FBoxSphereBounds Bounds=Mesh->GetBounds();
-        if (ActionMesh)
-        {
-            Action=ArenaPreview::Temporary<UStaticMeshComponent>();
-            Action->SetStaticMesh(ActionMesh);
-            Action->SetMobility(EComponentMobility::Movable);
-            Action->SetCollisionEnabled(ECollisionEnabled::NoCollision);
-            Action->SetCastShadow(false);
-            Bounds=Bounds+ActionMesh->GetBounds();
-        }
+        FBoxSphereBounds Bounds=Parts[0].Mesh->GetBounds();
+        for (int32 I=1; I<Parts.Num(); ++I)
+            Bounds=Bounds+Parts[I].Mesh->GetBounds().TransformBy(Parts[I].Rest);
         const double Scale=80.0/FMath::Max(0.01,Bounds.SphereRadius);
         const FTransform Xform(FQuat::Identity,-Bounds.Origin*Scale,FVector(Scale));
-        Stage.AddComponent(Model,Xform);
-        if (Action) Stage.AddComponent(Action,Xform);
-        Model->SetComponentTickEnabled(false);
+        TArray<UStaticMeshComponent*> Models;
+        for (const auto& Part:Parts)
+        {
+            auto* Model=ArenaPreview::Temporary<UStaticMeshComponent>();
+            Model->SetStaticMesh(Part.Mesh);
+            Model->SetMobility(EComponentMobility::Movable);
+            Model->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+            Model->SetCastShadow(false);
+            Stage.AddComponent(Model,Part.Rest*Xform);
+            Model->SetComponentTickEnabled(false);
+            Models.Add(Model);
+        }
 
         UStaticMeshComponent* Backdrop=nullptr;
         if (BackdropMesh && BackdropMat)
@@ -920,8 +1001,7 @@ bool FArenaRenderWeaponGallery::RunTest(const FString&)
 
         Capture->ClearShowOnlyComponents();
         if (Backdrop) Capture->ShowOnlyComponent(Backdrop);
-        Capture->ShowOnlyComponent(Model);
-        if (Action) Capture->ShowOnlyComponent(Action);
+        for (auto* Model:Models) Capture->ShowOnlyComponent(Model);
         Capture->SetWorldLocationAndRotation(Eye,(-Eye).Rotation());
         // First capture triggers any lazy scene-proxy shader requests; flush all compilation before final shot.
         Capture->CaptureScene();
@@ -932,7 +1012,7 @@ bool FArenaRenderWeaponGallery::RunTest(const FString&)
         }
         IStreamingManager::Get().StreamAllResources(3.0f);
         FlushRenderingCommands();
-        Model->MarkRenderStateDirty();
+        for (auto* Model:Models) Model->MarkRenderStateDirty();
         Stage.GetWorld()->SendAllEndOfFrameUpdates();
         Capture->CaptureScene();
         FlushRenderingCommands();
@@ -959,13 +1039,11 @@ bool FArenaRenderWeaponGallery::RunTest(const FString&)
             Stage.RemoveComponent(Backdrop);
             Backdrop->DestroyComponent();
         }
-        if (Action)
+        for (auto* Model:Models)
         {
-            Stage.RemoveComponent(Action);
-            Action->DestroyComponent();
+            Stage.RemoveComponent(Model);
+            Model->DestroyComponent();
         }
-        Stage.RemoveComponent(Model);
-        Model->DestroyComponent();
     }
     UE_LOG(LogTemp,Display,TEXT("WEAPON_GALLERY_RENDERED count=%d"),Rendered);
     return TestEqual(TEXT("Rendered all weapon and crew studio shots"),Rendered,int32(UE_ARRAY_COUNT(Shots)));

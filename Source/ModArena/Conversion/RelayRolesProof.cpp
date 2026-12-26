@@ -26,7 +26,7 @@ static constexpr FItem Items[]={
     {TEXT("bastion"),TEXT("/Game/Pickups/Armory/SM_Bastion158")},
     {TEXT("mender"),TEXT("/Game/Pickups/Armory/SM_Mender158")},
     {TEXT("anchor"),TEXT("/Game/Pickups/Armory/SM_Anchor158")},
-    {TEXT("kite"),TEXT("/Game/Pickups/Armory/SM_Kite")},
+    {TEXT("kite"),TEXT("/Game/Pickups/Armory/SM_Kite158")},
     {TEXT("weaver"),TEXT("/Game/Pickups/Relay/Crew/SM_Crew_Weaver")},
     {TEXT("flamethrower"),TEXT("/Game/Pickups/Armory/SM_Flamethrower")},
     {TEXT("tranquilizer"),TEXT("/Game/Pickups/Armory/SM_Tranquilizer")},

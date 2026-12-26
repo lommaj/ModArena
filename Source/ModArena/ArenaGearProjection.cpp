@@ -439,7 +439,8 @@ bool FArenaGearProjection::RunTest(const FString&)
                     // Inspect calibrated glove points on the fitted palms. The
                     // imported left glove mirrors the authored Y coordinate.
                     const bool Centered=Entry->Form==ArenaCatalog::EForm::Chorus || Entry->Form==ArenaCatalog::EForm::Wisp ||
-                        Entry->Form==ArenaCatalog::EForm::Mender || Entry->Form==ArenaCatalog::EForm::Anchor;
+                        Entry->Form==ArenaCatalog::EForm::Mender || Entry->Form==ArenaCatalog::EForm::Anchor ||
+                        Entry->Form==ArenaCatalog::EForm::Kite;
                     const bool Plasma=Entry->Form==ArenaCatalog::EForm::Eclipse;
                     const bool Fork=Entry->Form==ArenaCatalog::EForm::Arc || Entry->Form==ArenaCatalog::EForm::Vortex ||
                         Entry->Form==ArenaCatalog::EForm::ImpactHammer || Entry->Form==ArenaCatalog::EForm::Vault ||

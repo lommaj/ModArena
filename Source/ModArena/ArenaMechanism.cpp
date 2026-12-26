@@ -13,6 +13,7 @@ static constexpr float PulseIdle=2.1f, PulsePeak=6.f;
 
 FMechanism::FProfile FMechanism::Profile(EForm Form)
 {
+    if(Form==EForm::Courier) return {0,2.,.105,FVector::ZeroVector,FLinearColor(1.f,.34191f,.03434f),false};
     // The Soldier's silver collar retracts along a fixed journal.
     if(Form==EForm::Anchor) return {0,2.4,.56,FVector::ZeroVector,FLinearColor(1.f,.39157f,.07036f),false};
     // The Warden carousel advances one pocket for either projectile.
@@ -138,6 +139,7 @@ void FMechanism::Bind(USceneComponent* Parent,EForm Form)
     // These displays only consume the owner's utility state in the view model.
     // World meshes retain their authored symbol through firing and reloading.
     if(Form==EForm::Chime || Form==EForm::Veil || Form==EForm::Wrench || Form==EForm::Warden || Form==EForm::Anchor ||
+        Form==EForm::Kite ||
         (Form==EForm::Mender && Parent->ComponentHasTag(TEXT("ArenaForm.injector")))) Emitter.Reset();
     // Only held collectors have a dynamic emitter. Pickups keep their authored level.
     if(LowerBank.IsValid()) SyncBanks(0.f);

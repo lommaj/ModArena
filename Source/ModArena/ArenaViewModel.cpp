@@ -38,6 +38,16 @@ static FLinearColor ShieldSectors(float Fraction)
     return {12.f*FMath::Clamp(Fraction,0.f,1.f),0.f,0.f,1.f};
 }
 
+// Follow the owner's primary trigger and its actual cadence. The scoped
+// focus bonus is a separate HUD clock. Release even during cooldown clears it.
+static FLinearColor KiteSectors(const Relay::FKiteCharge* Charge,double Now,float Delay,float Remaining)
+{
+    if(!Charge || !Charge->Active() || Delay<=0.f) return FLinearColor::Black;
+    const double Windup=Now-Charge->Started;
+    const double Elapsed=FMath::Min(Windup,double(Delay)-FMath::Max(0.f,Remaining));
+    return {10.f*FMath::Clamp(float(Elapsed/Delay),0.f,1.f),0.f,0.f,1.f};
+}
+
 static FLinearColor ToolDisplay(bool Injector,Relay::EToolOutcome Outcome,float Pulse,bool Still)
 {
     using E=Relay::EToolOutcome;
@@ -438,7 +448,15 @@ FFraming Framing(EForm Form,double Aspect,bool bInjector)
             Out.Support={22.41,-1.112,-7.912};
             break;
         }
-        case EForm::Kite:         Out.Support={22.,-1.8,-3.0}; break;
+        case EForm::Kite:{
+            const double Tuck=1.-Wide;
+            Out.Lens=74.f;
+            Out.Size=.945;
+            Out.Offset={6.5+4.*Tuck,3.5-5.6*Tuck,-2.-2.1*Tuck};
+            Out.Tilt={-1.5+1.5*Tuck,-14.5+6.*Tuck,7.+3.*Tuck};
+            Out.Support={22.41,-1.112,-4.412};
+            break;
+        }
         case EForm::Weaver:
             Out.Lens=78.f;
             Out.Depth=.317f;
@@ -1509,7 +1527,7 @@ struct FArenaViewModel
         const bool bInjector=bAlignToWeapon && ArenaView::IsInjector(CollectorPath);
         const bool bFieldGrip=bAlignToWeapon && (Form==ArenaCatalog::EForm::Courier ||
             (Form==ArenaCatalog::EForm::Mender && !bInjector));
-        Inputs.bCloseGrip=bFieldGrip || (bAlignToWeapon && (Form==ArenaCatalog::EForm::Anchor ||
+        Inputs.bCloseGrip=bFieldGrip || (bAlignToWeapon && (Form==ArenaCatalog::EForm::Anchor || Form==ArenaCatalog::EForm::Kite ||
             Form==ArenaCatalog::EForm::Skip || Form==ArenaCatalog::EForm::Reach || Form==ArenaCatalog::EForm::M4A1S));
         Inputs.bDeagle=bInjector || (bAlignToWeapon &&
             (Form==ArenaCatalog::EForm::Deagle || Form==ArenaCatalog::EForm::RailPistol));
@@ -1645,7 +1663,7 @@ struct FArenaViewModel
             Finish(TEXT("Titanium"),{.07f,.09f,.11f},.62f,.36f);
         }
         const bool bInjector=ArenaView::IsInjector(CollectorPath);
-        const bool bDeepPad=Form==EForm::Courier || Form==EForm::Anchor || (Form==EForm::Mender && !bInjector);
+        const bool bDeepPad=Form==EForm::Courier || Form==EForm::Anchor || Form==EForm::Kite || (Form==EForm::Mender && !bInjector);
         const float CurPressure=float(Handling.Pressure);
         const FArenaGripBoneCache& ActiveSupBones=SupportBones.bInitialized?SupportBones:GripBones;
         const bool Compact=bSupportIsLeft && (Form==EForm::Skip || Form==EForm::Reach || Form==EForm::M4A1S || Form==EForm::Chime);
@@ -2297,14 +2315,14 @@ void AArenaRunner::UpdateViewModel(const AArenaState* State,float Dt)
         const double Pull=FMath::Sin(2.*PI*ReloadPhase);
         const bool Tube=Entry.Form==EForm::Anchor || Entry.Form==EForm::Incendiary;
         // Keep the broad right cuff on screen through the dip and return.
-        const bool Tuck=Entry.Form==EForm::RailPistol || Entry.Form==EForm::Courier ||
+        const bool Tuck=Entry.Form==EForm::RailPistol || Entry.Form==EForm::Courier || Entry.Form==EForm::Kite ||
             (Entry.Form==EForm::Mender && !ArenaView::IsInjector(Entry.Collector));
         const FVector Drop=Tuck?FVector(-1.,-1.5,-5.):FVector(-5.,3.,-6.);
         Ready.AddToTranslation(Drop*(Dip*Fit));
         Ready.SetRotation((FRotator((Tube?17.:-9.)*Dip,4.*Pull,(Tuck?-12.:-23.)*Dip).Quaternion()*Ready.GetRotation()).GetNormalized());
         // Brace the fixed fore-end during the collar stroke. The support
         // thumb would pass through the long side guard on a generic release.
-        SupportRelease=(Entry.Form==EForm::Anchor || Entry.Form==EForm::Courier)?0.f:float(Dip);
+        SupportRelease=(Entry.Form==EForm::Anchor || Entry.Form==EForm::Courier || Entry.Form==EForm::Kite)?0.f:float(Dip);
         Reload.Palm=Frame.Support+FVector(-9.*Dip,-2.*Dip,-6.*Dip+3.*Pull);
     }
     const bool RemoteShot=Watched && Gear && Model.SeenShot!=Gear->ShotSequence();
@@ -2533,6 +2551,13 @@ void AArenaRunner::UpdateViewModel(const AArenaState* State,float Dt)
 #endif
             Model.Trim->SetVectorParameterValue(TEXT("Signal"),
                 ArenaView::ToolDisplay(Model.Form==EForm::Mender,Outcome,Pulse,!FullMotion));
+        }
+        else if(Model.Form==EForm::Kite){
+            const bool Holding=Field && Viewer==this && !Watched && Field->RelayRole==Relay::Kite &&
+                !Field->RelayWeaponSlot && Field->ReloadEnd<=0 && Field->Loaded()>0 && Field->LocalKiteCharge.Active();
+            Model.Trim->SetVectorParameterValue(TEXT("Signal"),ArenaView::KiteSectors(
+                Holding?&Field->LocalKiteCharge:nullptr,GetWorld()->GetTimeSeconds(),
+                Holding?UArenaGear::Delay(this,false):0.f,NextPulse));
         }
         else if(Model.Form==EForm::Anchor){
             // Only the owner knows the shield cooldown. Suppress the ready
@@ -2897,6 +2922,53 @@ bool FArenaDuetCameraTest::RunTest(const FString&)
     Hero->UpdateViewModel(State,.01f);
     TestTrue(TEXT("Both camera pistols hidden on death"),!Rig->Body->IsVisible() && !Left->Body->IsVisible());
     return !HasAnyErrors();
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FArenaKiteDisplayTest,"ModArena.Gear.KiteDisplay",
+    EAutomationTestFlags::ClientContext|EAutomationTestFlags::EngineFilter)
+bool FArenaKiteDisplayTest::RunTest(const FString&)
+{
+    using ArenaCatalog::EForm;
+    const float Delay=ArenaCatalog::Rows(TEXT("relay"))[Relay::Kite].DelayMS*.001f;
+    Relay::FKiteCharge Hold;
+    auto Bars=[&](double Now,float Remaining=0.f){
+        return ArenaView::KiteSectors(&Hold,Now,Delay,Remaining).R;
+    };
+    TestEqual(TEXT("Idle is dark"),Bars(1.),0.f);
+    Hold.Set(true,1.);
+    TestTrue(TEXT("Two sectors during a short tap"),FMath::IsNearlyEqual(Bars(1.+Delay*.2),2.f));
+    Hold.Set(false,1.+Delay*.2);
+    TestEqual(TEXT("A cancelled tap leaves no glow"),Bars(1.4),0.f);
+    Hold.Set(true,2.);
+    Hold.Set(true,2.+Delay*.25);
+    TestTrue(TEXT("Midpoint follows actual hold"),FMath::IsNearlyEqual(Bars(2.+Delay*.5),5.f));
+    TestTrue(TEXT("Trigger reaches ten sectors at first readiness"),
+        Hold.Ready(2.+Delay,Delay) && FMath::IsNearlyEqual(Bars(2.+Delay),10.f));
+    TestEqual(TEXT("Discharge starts a fresh fill"),Bars(2.+Delay,Delay),0.f);
+    TestTrue(TEXT("Continuous hold follows the next pulse"),
+        FMath::IsNearlyEqual(Bars(2.+Delay*1.5,Delay*.5f),5.f));
+    Hold.Set(false,3.);
+    TestEqual(TEXT("Release interrupts recharge"),Bars(3.,Delay*.1f),0.f);
+    TestEqual(TEXT("No owner signal for spectators"),ArenaView::KiteSectors(nullptr,3.,Delay,0.f).R,0.f);
+    Hold.Set(true,3.);
+    TestTrue(TEXT("A new hold cannot inherit a previous fill"),
+        FMath::IsNearlyEqual(Bars(3.+Delay*.1,Delay*.1f),1.f));
+    ArenaView::FMechanism Shade;
+    Shade.Bind(nullptr,EForm::Kite);
+    Shade.Part=NewObject<UStaticMeshComponent>();
+    for(bool Alt:{false,true}){
+        Shade.Fire(Alt?.67f:Delay,true,Alt);
+        Shade.Advance(.04f);
+        TestTrue(TEXT("Fixed eye during initial recoil"),Shade.Part->GetRelativeLocation().IsNearlyZero());
+        Shade.Advance(.18f);
+        TestTrue(TEXT("Outer shade travels four cm"),Shade.Part->GetRelativeLocation().Equals(FVector(-4.,0.,0.),.001));
+        Shade.Advance(.16f);
+        TestTrue(TEXT("Shade parked before next discharge"),!Shade.Active && Shade.Part->GetRelativeLocation().IsNearlyZero());
+    }
+    Shade.Fire(Delay,false);
+    Shade.Advance(.22f,0.,false);
+    TestTrue(TEXT("Reduced motion parks the shade"),!Shade.Active && Shade.Part->GetRelativeLocation().IsNearlyZero());
+    return true;
 }
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FArenaToolLightTest,"ModArena.Gear.RelayTools",

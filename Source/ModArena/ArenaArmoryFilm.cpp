@@ -107,7 +107,7 @@ public:
         P->UpdateViewModel(S,1.f/30);
         PC->PlayerCameraManager->UpdateCamera(1.f/30);
         if((ReferenceViews && Frame==-2 && (Item.Form==EForm::Chime || Item.Form==EForm::Veil ||
-           Item.Form==EForm::Warden || Injector)) ||
+           Item.Form==EForm::Warden || Item.Form==EForm::Kite || Injector)) ||
            (Injector && Frame==13)){
             // Wait only for the utility display used in this editor capture.
             TInlineComponentArray<UStaticMeshComponent*> Shells(P);
@@ -121,7 +121,8 @@ public:
                 Panel->EnsureIsComplete();
                 const auto Value=Panel->K2_GetVectorParameterValue(TEXT("Signal"));
                 UE_LOG(LogTemp,Display,TEXT("UTILITY_TILE %s %s"),Item.Collector,*Value.ToString());
-                const auto Expected=Item.Form==EForm::Warden?FLinearColor(3,0,0,1):
+                const auto Expected=Item.Form==EForm::Kite?FLinearColor(0,0,0,1):
+                    Item.Form==EForm::Warden?FLinearColor(3,0,0,1):
                     ArenaView::Review.SampleTreatment?FLinearColor(0,1,.5f,1):FLinearColor::Red;
                 if(!Value.Equals(Expected)) return Fail(TEXT("Incorrect utility symbol"));
                 ++Found;
