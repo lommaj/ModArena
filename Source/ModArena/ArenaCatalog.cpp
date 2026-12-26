@@ -84,7 +84,7 @@ const FRow Relay[]={
 };
 const FRow RelaySidearmsArr[]={
     {TEXT("INCENDIARY"),TEXT("incendiary"),0,820,{1.f,.44f,.08f},EForm::Incendiary,TEXT("pyro_alt"),4200,0,0,72,85,false,TEXT("/Game/Pickups/Armory/SM_Incendiary")},
-    {TEXT("WRENCH"),TEXT("wrench"),0,320,{.92f,.68f,.22f},EForm::Wrench,TEXT("engineer_alt"),220,0,0,48,65,false,TEXT("/Game/Pickups/Armory/SM_Wrench")},
+    {TEXT("WRENCH"),TEXT("wrench"),0,320,{.92f,.68f,.22f},EForm::Wrench,TEXT("engineer_alt"),220,0,0,48,65,false,TEXT("/Game/Pickups/Armory/SM_Wrench158")},
     {TEXT("INJECTOR"),TEXT("injector"),0,480,{.16f,1.f,.71f},EForm::Mender,TEXT("medic_alt"),200,0,0,30,30,false,TEXT("/Game/Pickups/Relay/Crew/SM_Crew_Medic")}
 };
 TConstArrayView<FRow> RelaySidearms()

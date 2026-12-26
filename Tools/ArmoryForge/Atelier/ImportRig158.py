@@ -25,6 +25,8 @@ CONTACTS = {
     'Minigun158': ((2, 0, -9.5), (21, 0, -7), (62, 0, -1)),
     'Duet158': ((0, 0, -6.5), (4, -1.5, -7.5), (23.5, 0, 1.61)),
     'Knot158': ((0, 0, -5), None, (22, 0, 5)),
+    'Wrench158': ((0, 0, -5), None, (32, 0, 0)),
+    'Injector158': ((1, 0, -8), (18, 0, -5), (43, 0, 1.15)),
     'Chime158': ((1, 0, -8), (19, 0, -4.5), (40, .24, 1.63)),
     'Veil158': ((0, 0, -6.5), (4, -1.5, -7.5), (28.5, 0, .60)),
     'Skip158': ((1, 0, -7.5), (14, 0, -4.5), (33, .72, 1.645)),
@@ -254,6 +256,28 @@ def utility_tile():
     mask('blocked', 'signal', 2, -990, -250)
     node('uv', 'TextureCoordinate', -2570, 200, coordinate_index=1)
     mask('u', 'uv', 0, -2370, 140)
+    if rig_id == 'Injector158':
+        # Geometry carries two ECG paths on UV1. R selects idle, G selects
+        # contact and B follows the crest. Mid-row lamps remain constant.
+        mask('v', 'uv', 1, -2370, 380)
+        for i, (key, center) in enumerate((('flat', .25), ('lamp', .5), ('beat', .75))):
+            y = 90 + 230*i
+            node(key+'Offset', 'Add', -2090, y, {'A': 'v'}, const_b=-center)
+            node(key+'Dist', 'Abs', -1850, y, {'': key+'Offset'})
+            band(key, key+'Dist', .08, y)
+        node('idle', 'Multiply', -300, -180, {'A': 'flat', 'B': 'ready'})
+        node('delta', 'Subtract', -2040, 870, {'A': 'u', 'B': 'blocked'})
+        node('dist', 'Abs', -1840, 870, {'': 'delta'})
+        band('peak', 'dist', .106, 870)
+        node('boost', 'Add', -410, 820, {'A': 'peak'}, const_b=.82)
+        node('on', 'Multiply', -370, 520, {'A': 'beat', 'B': 'spent'})
+        node('trace', 'Multiply', -120, 500, {'A': 'on', 'B': 'boost'})
+        node('paths', 'Add', 120, 100, {'A': 'idle', 'B': 'trace'})
+        node('panel', 'Add', 330, 160, {'A': 'paths', 'B': 'lamp'})
+        node('display', 'Multiply', 540, -40, {'A': 'tint', 'B': 'panel'})
+        node('light', 'Multiply', 740, -40, {'A': 'display'}, const_b=1.7)
+        return checked_graph(f'M_AF_{rig_id}_Utility', graph,
+                             dict(BASE_COLOR='base', METALLIC='metal', ROUGHNESS='rough', EMISSIVE_COLOR='light'))
     if rig_id == 'Chime158':
         mask('v', 'uv', 1, -2370, 380)
         for i, c in enumerate(('u', 'v')):
@@ -400,7 +424,7 @@ def part(suffix, materials):
     if not verify:
         mesh_import(stage / 'fbx' / (label + '.fbx'), package)
     mesh = asset(package, u.StaticMesh)
-    if rig_id in ('Flux158', 'Knot158'):
+    if rig_id in ('Flux158', 'Knot158', 'Wrench158'):
         require(not mesh.find_socket('GripL'), f'{label} unexpected support socket')
     slots = [str(slot.get_editor_property('material_slot_name')) for slot in mesh.get_editor_property('static_materials')]
     require(sorted(slots) == sorted(materials), f'{label} unexpected slots {slots}')
@@ -436,7 +460,7 @@ def part(suffix, materials):
             require(not sm.is_section_collision_enabled(mesh, lod, section), f'{label} collision {lod}:{section}')
         lods.append(dict(triangles=triangles, vertices=vertices, uv_channels=channels, sections=sections))
     require(lods and lods[0]['sections'] == len(slots), f'{label} LOD0 material sections')
-    if label in ('SM_Pulse158', 'SM_Vault158', 'SM_Wisp158') or (utility and 'Ion' in materials):
+    if label in ('SM_Pulse158', 'SM_Vault158', 'SM_Wisp158', 'SM_Injector158') or (utility and 'Ion' in materials):
         require(lods[0]['uv_channels'] >= 2, 'Meter requires UV1 on the receiver')
     target = rig['triangles'][label]
     require(lods[0]['triangles'] == target, f"{label} LOD0 has {lods[0]['triangles']} triangles, expected {target}")
@@ -465,7 +489,7 @@ pickup = 3. if sectors else 3.75 if meter else 2.6
 signal = (pickup, 0, 0, 1) if sectors else (*(v * pickup for v in rgb), 1)
 paint = rig_id == 'Knot158'
 utility = rig_id in ('Chime158', 'Veil158')
-if utility:
+if utility or rig_id == 'Injector158':
     parent = utility_tile()
     signal = (1, 0, 0, 1)
 if paint:

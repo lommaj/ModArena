@@ -527,7 +527,8 @@ void UArenaGearPool::PresentPulse(ACharacter* Source,FVector From,FVector End,FV
     // a beam backwards or extend a zero-length entry mark into a shot.
     if(From!=Sight && (FVector::DistSquared(End,From)<1. || FVector::DotProduct(End-From,End-Sight)<=0.)) From=Sight;
     const auto* Shooter=Row && (Row->Form==ArenaCatalog::EForm::Sleeve || Row->Form==ArenaCatalog::EForm::Beam ||
-        Row->Form==ArenaCatalog::EForm::Arc || Row->Form==ArenaCatalog::EForm::Prism)?
+        Row->Form==ArenaCatalog::EForm::Arc || Row->Form==ArenaCatalog::EForm::Prism ||
+        Row->Form==ArenaCatalog::EForm::M4A1S)?
         Cast<AArenaRunner>(Source):nullptr;
 #if WITH_EDITOR
     // Attribute only the editor's standalone beam. No change to replicated cues.
@@ -792,6 +793,9 @@ void UArenaGearPool::ShowPulse(FVector From,FVector End,FVector Normal,uint8 Sty
             const float Length=FMath::Min(.22f*(Distance-Clear),Fan?4.f:Suppressed?5.f:9.f);
             const float Width=Fan?.16f:Suppressed?.13f:.24f;
             const float Glow=Suppressed?.18f:Fan?.32f:.68f;
+#if WITH_DEV_AUTOMATION_TESTS
+            if(Item->Form==EForm::M4A1S) LastCarbineGlint=Glow*Gain;
+#endif
             const FVector Inset=Forward*(Length*.5f);
             Pulses->Add(State,Tint,Start+Inset,End-Inset,FVector::ZeroVector,Length,Width,
                         Glow*Gain,Travel,0,false,false,true,FVector::ZeroVector,true);

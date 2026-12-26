@@ -705,7 +705,7 @@ bool FArenaRenderWeaponGallery::RunTest(const FString&)
         {TEXT("SM_Flamethrower"), TEXT("q3f_flamethrower"), nullptr, nullptr, 74.0, 10.0},
         {TEXT("SM_Incendiary"),   TEXT("q3f_incendiary"),  nullptr, nullptr, 74.0, 10.0},
         {TEXT("SM_Tranquilizer"), TEXT("q3f_tranquilizer"), nullptr, nullptr, 74.0, 10.0},
-        {TEXT("SM_Wrench"),       TEXT("q3f_wrench"),      nullptr, nullptr, 74.0, 10.0},
+        {TEXT("SM_Wrench158"),       TEXT("q3f_wrench"),      nullptr, nullptr, 74.0, 10.0},
         {TEXT("SM_RailPistol"),   TEXT("q3f_railpistol"),  nullptr, nullptr, 74.0, 10.0},
         // Wave 1 Relay Crew hero assemblies (live UE5 D3D12 verification)
         {TEXT("SM_Crew_Medic"),        TEXT("crew_medic"),             TEXT("/Game/Pickups/Relay/Crew"), TEXT("/Game/Pickups/Relay/Crew"),  74.0, 10.0},

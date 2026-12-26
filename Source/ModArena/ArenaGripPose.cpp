@@ -232,11 +232,11 @@ FVector MeasureWeaponGrip(const UStaticMesh* Mesh, ArenaCatalog::EForm Form)
     return Grip;
 }
 
-// Align the right glove's long grasp axis with the rigid knife tang.
-// Keep this correction local to the first-person pose in both modes.
-static FQuat KnotRotation()
+// Align the long grasp with the knife tang or straight Engineer handle.
+static FQuat ToolRotation(bool bWrench)
 {
-    return (FQuat(FVector::RightVector, -FMath::Atan2(10., 22.)) *
+    const double Rake = bWrench ? 0. : -FMath::Atan2(10., 22.);
+    return (FQuat(FVector::RightVector, Rake) *
         FQuat(FVector::ForwardVector, FMath::DegreesToRadians(-69.)) *
         FQuat(FVector::RightVector, UE_HALF_PI)).GetNormalized();
 }
@@ -261,8 +261,8 @@ FVector FirstPersonGloveOffset(const UStaticMesh* Mesh, ArenaCatalog::EForm Form
     if (Form==ArenaCatalog::EForm::Veil) return FVector(-.41,-1.471,7.384);
     if (Form==ArenaCatalog::EForm::Deagle) return FVector(.15,-1.342,9.28);
     if (Form==ArenaCatalog::EForm::Duet) return FVector(-.87,-1.442,7.295);
-    if (Form==ArenaCatalog::EForm::Knot)
-        return FVector(0.,0.,-5.) - KnotRotation().RotateVector(FVector(1.415,1.11,-14.55));
+    if (Form==ArenaCatalog::EForm::Knot || Form==ArenaCatalog::EForm::Wrench)
+        return FVector(0.,0.,-5.) - ToolRotation(Form==ArenaCatalog::EForm::Wrench).RotateVector(FVector(1.415,1.11,-14.55));
     if (Form==ArenaCatalog::EForm::ImpactHammer || Form==ArenaCatalog::EForm::Vault) return FVector(.85,-1.35,3.3);
 
     // SK_Glove_R authored palm/grip center sits at (-1.0, 0.0, -14.8) in Body space,
@@ -540,9 +540,9 @@ bool ApplyFirstPersonPose(UPoseableMeshComponent* Glove, const FArenaGripBoneCac
     SetDelta(14, FVector::RightVector, ThumbDynamic * 0.45f);
     SetDelta(15, FVector::RightVector, ThumbDynamic * 0.55f);
     SetDelta(16, FVector::RightVector, ThumbDynamic * 0.35f);
-    if (Inputs.bKnot)
+    if (Inputs.bKnot || Inputs.bWrench)
     {
-        // Seat the proximal pad on the olive scale behind the guard.
+        // Seat the proximal pad on the tool handle.
         SetDelta(14, FVector::UpVector, 57.96f);
         SetDelta(15, FVector::UpVector, -23.62f);
         SetDelta(16, FVector::UpVector, -20.34f);
@@ -557,7 +557,7 @@ bool ApplyFirstPersonPose(UPoseableMeshComponent* Glove, const FArenaGripBoneCac
     {
         const int32 Parent = Cache.FullParentIdx[B];
         FTransform CS = (Parent != INDEX_NONE) ? (Cache.FullRefLocal[B] * PosedCS[Parent]) : Cache.FullRefLocal[B];
-        if (!Inputs.bKnot && B == Cache.RootBoneIdx && !Inputs.RootOffset.IsNearlyZero(1e-4))
+        if (!Inputs.bKnot && !Inputs.bWrench && B == Cache.RootBoneIdx && !Inputs.RootOffset.IsNearlyZero(1e-4))
         {
             CS.AddToTranslation(Inputs.RootOffset);
         }
@@ -579,9 +579,9 @@ bool ApplyFirstPersonPose(UPoseableMeshComponent* Glove, const FArenaGripBoneCac
             Segment.SetScale3D(Segment.GetScale3D() * 0.78);
         }
     }
-    if (Inputs.bKnot)
+    if (Inputs.bKnot || Inputs.bWrench)
     {
-        const FTransform Seat(KnotRotation(), Inputs.RootOffset);
+        const FTransform Seat(ToolRotation(Inputs.bWrench), Inputs.RootOffset);
         for (auto& Bone : PosedCS) Bone = Bone * Seat;
         if (Cache.bValid[0] && Cache.bValid[1])
         {
@@ -594,7 +594,7 @@ bool ApplyFirstPersonPose(UPoseableMeshComponent* Glove, const FArenaGripBoneCac
             const FVector Axis = Joint.GetAbs();
             Scale[Axis.X >= Axis.Y && Axis.X >= Axis.Z ? 0 : Axis.Y > Axis.Z ? 1 : 2] *= 2.62;
             Sleeve.SetScale3D(Scale);
-            const FQuat Bend(FVector::ForwardVector, FMath::DegreesToRadians(-34.));
+            const FQuat Bend(FVector::ForwardVector, FMath::DegreesToRadians(Inputs.bWrench ? -53. : -34.));
             Sleeve.SetRotation((Bend * Sleeve.GetRotation()).GetNormalized());
             Sleeve.AddToTranslation(Palm - Sleeve.TransformPosition(Joint));
         }
@@ -747,7 +747,7 @@ bool FArenaHandsAndGripsTest::RunTest(const FString&)
     }
     UStaticMesh* KnotMesh = LoadObject<UStaticMesh>(nullptr, TEXT("/Game/Pickups/Armory/SM_Knot158"));
     if (!TestNotNull(TEXT("Shared Knot collector"), KnotMesh)) return false;
-    const FTransform KnifeGrip(ArenaGripPose::KnotRotation(),
+    const FTransform KnifeGrip(ArenaGripPose::ToolRotation(false),
         ArenaGripPose::FirstPersonGloveOffset(KnotMesh, ArenaCatalog::EForm::Knot));
     TestTrue(TEXT("Knife grasp seats on the world contact"),
         KnifeGrip.TransformPosition(FVector(1.415,1.11,-14.55)).Equals(FVector(0.,0.,-5.),.001));

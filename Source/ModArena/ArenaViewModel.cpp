@@ -375,7 +375,13 @@ FFraming Framing(EForm Form,double Aspect)
         default: break;
         }
         break;
-    case EForm::Tranquilizer: case EForm::Wrench: case EForm::RailPistol:
+    case EForm::Wrench:
+        Out.Lens=74.f;
+        Out.Size=.92;
+        Out.Tilt={4.25,-19.5,10.};
+        Out.Offset={-2.,1.35+1.25*Wide,.45};
+        break;
+    case EForm::Tranquilizer: case EForm::RailPistol:
         Out.Lens=74.f;
         Out.Tilt={0.,-1.,5.};
         Out.Offset={3.,-.8+1.3*Wide,-.3};
@@ -1414,6 +1420,7 @@ struct FArenaViewModel
             ? ArenaGripPose::FirstPersonGloveOffset(Collector->GetStaticMesh(),Form)
             : FVector::ZeroVector;
         Inputs.bKnot=bAlignToWeapon && Form==ArenaCatalog::EForm::Knot;
+        Inputs.bWrench=bAlignToWeapon && Form==ArenaCatalog::EForm::Wrench;
         Inputs.Flash=Flash;
         Inputs.Reveal=Reveal;
         Inputs.Run=Run;
@@ -1422,7 +1429,7 @@ struct FArenaViewModel
         Inputs.bStable=Stable;
         Inputs.bReduced=Reduced;
         // Keep the fitted wrist on the housing through jumps and equip motion.
-        if(Inputs.bKnot || Inputs.bChime || Form==ArenaCatalog::EForm::Flux || Form==ArenaCatalog::EForm::Translocator ||
+        if(Inputs.bKnot || Inputs.bWrench || Inputs.bChime || Form==ArenaCatalog::EForm::Flux || Form==ArenaCatalog::EForm::Translocator ||
            Form==ArenaCatalog::EForm::Chorus || Form==ArenaCatalog::EForm::Wisp ||
            Form==ArenaCatalog::EForm::Veil || Form==ArenaCatalog::EForm::Duet || Form==ArenaCatalog::EForm::Minigun){
             Inputs.Run=Inputs.Air=0.f;
@@ -1466,7 +1473,7 @@ struct FArenaViewModel
     double ShellDeadline=-1.;
     bool bChainingShells=false;
 
-    void DrawReload(AArenaRunner* Hero,const AArenaState* State,const ArenaView::FReloadPose& Pose,const FTransform& Parent,float Release)
+    void DrawReload(AArenaRunner* Hero,const AArenaState* State,const ArenaView::FReloadPose& Pose,const FTransform& Parent,float Release,double Phase)
     {
         using namespace ArenaView;
         const bool Show=Pose.bSupport && Grip.IsValid() && !Grip->bHiddenInGame && Grip->GetSkinnedAsset();
@@ -1523,7 +1530,14 @@ struct FArenaViewModel
                 FVector Scale=Sleeve.GetScale3D();
                 const FVector Axis=Joint.GetAbs();
                 Scale[Axis.X>=Axis.Y && Axis.X>=Axis.Z?0:Axis.Y>Axis.Z?1:2]*=
-                    (Form==EForm::Reach?2.29:Form==EForm::Fold?2.26:Form==EForm::Wisp?1.95:(Form==EForm::Chime || Form==EForm::Skip || Form==EForm::M4A1S)?1.75:1.32);
+                    ((Form==EForm::Veil || Form==EForm::Deagle)?2.15:Form==EForm::M4A1S?4.:Form==EForm::Reach?2.29:Form==EForm::Fold?2.26:Form==EForm::Wisp?1.95:
+                     (Form==EForm::Chime || Form==EForm::Skip)?1.75:1.32);
+                if(Form==EForm::M4A1S && bSupportIsLeft){
+                    // Aim the forearm below the viewport through the wide reload
+                    // and narrow ADS. Keep the hand and fingertips on their pad.
+                    const FQuat Bend(FVector(-.04,-.17,.985).GetSafeNormal(),FMath::DegreesToRadians(15.5));
+                    Sleeve.SetRotation((Bend*Sleeve.GetRotation()).GetNormalized());
+                }
                 Sleeve.SetScale3D(Scale);
                 Sleeve.AddToTranslation(Palm.GetLocation()-Sleeve.TransformPosition(Joint));
                 Support->SetBoneTransformByName(TEXT("cuff"),Sleeve,EBoneSpaces::ComponentSpace);
@@ -1545,6 +1559,7 @@ struct FArenaViewModel
             PalmRef={-0.8,0.6,-12.5};
             BaseWrist={30.-1.2*Handling.Pressure,26.,-94.+2.2*Handling.Pressure};
             break;
+        case EForm::Deagle: case EForm::Veil:
         case EForm::M4A1S: case EForm::Reach: case EForm::Fold: case EForm::Skip: case EForm::Chime:
             PalmRef={0.,0.,-12.6};
             BaseWrist={.342-1.4*Handling.Pressure,71.841,-61.859+2.4*Handling.Pressure};
@@ -1591,17 +1606,39 @@ struct FArenaViewModel
         }
         // Keep both fitted palms on their pads while the collars turn and the stocks recoil.
         const FQuat Reference=(Form==EForm::Chorus || Form==EForm::Minigun)?FRotator(.2,-20.,-14.).Quaternion():
-            (Form==EForm::M4A1S || Form==EForm::Reach || Form==EForm::Chime || Form==EForm::Skip || Form==EForm::Fold)?FRotator(-3.15,-15.,-10.).Quaternion():
+            (Form==EForm::Veil || Form==EForm::Deagle || Form==EForm::M4A1S || Form==EForm::Reach || Form==EForm::Chime || Form==EForm::Skip || Form==EForm::Fold)?FRotator(-3.15,-15.,-10.).Quaternion():
             Form==EForm::Eclipse?FRotator(1.,-27.,-24.).Quaternion():
             Form==EForm::Wisp?FRotator(-1.4,-18.,-2.).Quaternion():Parent.GetRotation();
         FQuat Wrist=Reference.Inverse()*BaseWrist.Quaternion();
+        FVector PalmTarget=Pose.Palm;
+        if(Form==EForm::Veil || Form==EForm::Deagle){
+            // Meet the heel from below. Turn the wrist outside the firing
+            // hand before following the slide along FMechanism's rack path.
+            const bool Veil=Form==EForm::Veil;
+            auto Ramp=[Phase](double A,double B){return FMath::SmoothStep(A,B,Phase);};
+            const double Rack=Ramp(.725,.795)-Ramp(.81,.895);
+            const double Rise=Ramp(.68,.725),Fall=Ramp(.858,.907);
+            const FVector Stowed(2.,-17.,-35.),Outside(1.,-14.,-19.);
+            const FVector Heel(-.4,-2.,(Veil?-17.5:-17.84)+.40*Handling.Pressure);
+            const FVector Seat=Pose.Insert.TransformPosition(Heel);
+            const FVector Slide(14.3-(Veil?2.6:3.6)*Rack,Veil?-6.12:-6.65,Veil?1.18:3.1);
+            PalmTarget=FMath::Lerp(Stowed,Seat,Ramp(.025,.16));
+            PalmTarget=FMath::Lerp(PalmTarget,Outside,Ramp(.64,.68));
+            PalmTarget=FMath::Lerp(PalmTarget,Slide,Rise);
+            PalmTarget=FMath::Lerp(PalmTarget,Outside,Fall);
+            PalmTarget=FMath::Lerp(PalmTarget,Stowed,Ramp(.907,.955));
+            PalmTarget.Y-=25.*(Rise*(1.-Rise)+Fall*(1.-Fall));
+            const double Turn=Ramp(.64,.712)-Ramp(.88,.94);
+            Wrist=FRotator(0.,-105.*Turn,0.).Quaternion()*Pose.Insert.GetRotation()*
+                FRotator(0.,0.,-52.).Quaternion()*Wrist;
+        }
         if((Form==EForm::M4A1S || Form==EForm::Reach || Form==EForm::Chime || Form==EForm::Skip) && Pose.bSplit) Wrist=Pose.Insert.GetRotation()*Wrist;
         if(Form==EForm::Fold && Release>0.f)
             Wrist=FQuat::Slerp(FQuat::Identity,Pose.Insert.GetRotation(),Release)*Wrist;
         // True unmirrored SK_Glove_L uses positive scale (no negative-Y flip!).
         const FVector HandScale=bSupportIsLeft?FVector::OneVector:FVector(1,-1,1);
         const FVector Mirror(1,-1,1);
-        Support->SetRelativeTransform(FTransform(Wrist,Pose.Palm-Wrist.RotateVector(PalmRef*Mirror),HandScale));
+        Support->SetRelativeTransform(FTransform(Wrist,PalmTarget-Wrist.RotateVector(PalmRef*Mirror),HandScale));
         const int32 SignalIndex=Support->GetMaterialIndex(TEXT("Signal"));
         if(SignalIndex!=INDEX_NONE && GripSignal.IsValid()) Support->SetMaterial(SignalIndex,GripSignal.Get());
         Support->SetVisibility(true);
@@ -2183,7 +2220,7 @@ void AArenaRunner::UpdateViewModel(const AArenaState* State,float Dt)
             Reload.Palm=FMath::Lerp(ForeEnd,Reload.Palm,double(SupportRelease));
         Reload.bSupport=true;
     }
-    Model.DrawReload(this,State,Reload,Ready,SupportRelease);
+    Model.DrawReload(this,State,Reload,Ready,SupportRelease,ReloadPhase);
     Model.Body->SetRelativeTransform(Ready);
     if(Dual){
         auto& Other=*Model.Offhand;
@@ -2359,7 +2396,8 @@ void AArenaRunner::UpdateViewModel(const AArenaState* State,float Dt)
                 1.f-FMath::Clamp(NextPulse/PulseNormPeriod,0.f,1.f);
             const float Energy=ArenaGun?ReadyLevel:0.f;
             const FLinearColor Cool(.73f,.89f,1.f);
-            const float SpillPulse=Model.Form==EForm::Knot?0.f:ChamberPulse;
+            const bool Quiet=Model.Form==EForm::M4A1S && SaltPresentation::QuietCarbine(this);
+            const float SpillPulse=Model.Form==EForm::Knot || Quiet?0.f:ChamberPulse;
             Fill->SetLightColor(FMath::Lerp(Cool,Accent,.39f*Energy+.56f*SpillPulse));
             // Tide's broad rubber cheek rest masks the breech at steep angles.
             // Bounce more of its amber charge light onto the matte shoulder.
@@ -2792,6 +2830,11 @@ bool FArenaUtilityCueTest::RunTest(const FString&)
             Rig->Core.IsValid() && Gear->HeldFlash.Section!=INDEX_NONE)) return false;
         TestTrue(TEXT("Resolve replicated shooter instead of spectator"),
             SaltPresentation::QuietCarbine(State,2)==Quiet && SaltPresentation::QuietCarbine(State,1)!=Quiet);
+        Pool->LastCarbineGlint=-1.f;
+        const FVector From=Mate->GetActorLocation()+FVector(0.,0.,55.);
+        Pool->PresentPulse(Mate,From,From+FVector(3200.,0.,0.),FVector::ZeroVector,false);
+        TestTrue(TEXT("Live tracer retains the shooter's selector"),
+            FMath::IsNearlyEqual(Pool->LastCarbineGlint,Quiet?.18f:.68f,.001f));
         Rig->CycleFrame=MAX_uint64;
         const uint32 Before=Gear->ShotSequence();
         Pool->PresentAction(Mate->GetActorLocation(),2,uint8(Mate->Kit),false);
