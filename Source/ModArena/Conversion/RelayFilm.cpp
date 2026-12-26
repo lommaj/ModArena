@@ -66,13 +66,13 @@ struct FTake
         if(!FParse::Value(FCommandLine::Get(),TEXT("RelayTake="),Id) || Id.IsEmpty() || Id.Len()>32) return false;
         for(TCHAR C:Id) if(!FChar::IsDigit(C)) return false;
         if(!FParse::Value(FCommandLine::Get(),TEXT("RelayPass="),Role) ||
-           (Role!="Courier" && Role!="Warden" && Role!="Classes" && Role!="Pyro" && Role!="Roster" && Role!="Prime" && Role!="Crew")) return false;
+           (Role!="Courier" && Role!="Warden" && Role!="Classes" && Role!="Pyro" && Role!="Roster" && Role!="Prime" && Role!="Crew" && Role!="Pipe")) return false;
         // PreviewRelay uses one shared take folder. Isolated captures use the
         // caller's -UserDir so frames and validation markers stay together.
         Isolated=FParse::Param(FCommandLine::Get(),TEXT("RelayFilmUserDir"));
         Folder=FPaths::ConvertRelativePathToFull(Isolated?FPaths::ProjectSavedDir():
             FPaths::ProjectDir()/TEXT("Saved/RelayFilm")/Id);
-        if((Role=="Classes" || Role=="Pyro" || Role=="Roster" || Role=="Prime" || Role=="Crew") && !Isolated) return false;
+        if((Role=="Classes" || Role=="Pyro" || Role=="Roster" || Role=="Prime" || Role=="Crew" || Role=="Pipe") && !Isolated) return false;
         if(Role=="Crew" && !FParse::Value(FCommandLine::Get(),TEXT("CrewBatch="),CrewBatch)) return false;
         Warden=Role=="Warden";
         if(!Mode.Fortress || Mode.Match->Layout!="Sunlock" || !Mode.Match->bFromLobby ||
@@ -765,7 +765,10 @@ struct FTake
             FScreenshotRequest::RequestScreenshot(Folder/FString::Printf(TEXT("Frame%04d.png"),Frames++),false,false);
         }
         if(Beat==179){
-            if(HookCase) Mode.Match->Rules.Switches=BeforeHookRules;
+            if(HookCase){
+                Mode.Match->Rules.Switches=BeforeHookRules;
+                UE_LOG(LogTemp,Display,TEXT("RELAY_HOOK heldChat=0 freshRequests=1 released=1 swap=wheel"));
+            }
             if(Knife?(Read.Peak<10. || Read.Action<8.):
                 (Read.Action<4. || Read.Rack<4. || Read.FilledAt-Read.ReloadAt<89 || Read.FilledAt-Read.ReloadAt>92))
                 return Fail(TEXT("action or reload timing"));
@@ -776,6 +779,124 @@ struct FTake
         }
         ++Step;
     }
+
+    TWeakObjectPtr<ARelayDetpipe> Mine;
+    FVector Seat=FVector::ZeroVector;
+    int32 PipeDamage=0;
+
+    void RecordPipe(ARelayMode& Mode,APlayerController& PC,ARelayRunner& Hero,ARelayRunner& Target)
+    {
+        const int32 Beat=Step++;
+        if(Beat<0) return;
+        constexpr int32 Fire=48,Remote=116;
+        auto* World=Mode.GetWorld();
+        auto* Cam=Camera.Get();
+        if(Beat==0){
+            Target.Scorecard()->Team=1;
+            Mode.ResetRunner(&Hero);
+            Mode.ResetRunner(&Target);
+            Hero.SelectRole(Relay::Warden);
+            Target.SelectRole(Relay::Weaver);
+            Hero.ServerSelectWeaponSlot(0);
+            Hero.Grace=Target.Grace=0;
+            Hero.bReduced=Hero.bStableView=Hero.bCleanView=false;
+            Hero.EffectsPreset=1;
+            Hero.SetActorLocationAndRotation(FVector(-450,0,451),FRotator::ZeroRotator,false,nullptr,ETeleportType::TeleportPhysics);
+            Target.SetActorLocationAndRotation(FVector(185,0,451),FRotator(0,180,0),false,nullptr,ETeleportType::TeleportPhysics);
+            Hero.GetCharacterMovement()->StopMovementImmediately();
+            Target.GetCharacterMovement()->StopMovementImmediately();
+            Target.GetController()->SetControlRotation(FRotator(0,180,0));
+            PC.SetViewTarget(&Hero);
+            PC.GetHUD()->bShowHUD=true;
+            Crew.Ammo=Hero.Loaded();
+            Crew.Accepted=Hero.LastAccepted;
+        }
+        ArenaBotMotion::Update(Target.GetMesh(),Target.GetVelocity(),-FVector::ForwardVector);
+        if(Beat<=Fire+3) PC.SetControlRotation(FRotator(-17,0,0));
+        if(Beat<36) return;
+        if(Hero.RelayRole!=Relay::Warden || Hero.RelayWeaponSlot || Hero.Health<=0 ||
+           Hero.bMenu || Hero.bRoleMenu || Hero.Scorecard()->Team!=0 || Target.RelayRole!=Relay::Weaver ||
+           Target.Scorecard()->Team!=1 || Target.ProtectedNow() || Target.Barrier ||
+           Mode.Match->bLobbyOpen || Mode.Match->Warmup>0 || FScreenshotRequest::IsScreenshotRequested())
+            return Stop(TEXT("pipe match or capture"));
+        auto Shot=[&](const TCHAR* Name){
+            FScreenshotRequest::RequestScreenshot(Folder/FString::Printf(TEXT("%s.png"),Name),false,false);
+        };
+        if(Beat==Fire || Beat==Fire+3 || Beat==Remote || Beat==Remote+3){
+            if(PC.GetViewTarget()!=&Hero || !PC.GetHUD()->bShowHUD) return Stop(TEXT("pipe owner camera"));
+            const bool Press=Beat==Fire || Beat==Remote;
+            const FKey Key=Beat<Remote?Hero.Bindings.Key(EKeys::RightMouseButton):EKeys::Z;
+            PC.InputKey(FInputKeyEventArgs(nullptr,FInputDeviceId::CreateFromInternalId(0),Key,
+                Press?IE_Pressed:IE_Released,Press?1.f:0.f,false,FPlatformTime::Cycles64()));
+        }
+        const int32 Count=ARelayDetpipe::CountFor(&Hero);
+        if(Beat<=Remote && (Target.Health!=150 || Target.RelayArmor!=100)) return Stop(TEXT("premature pipe damage"));
+        if(Beat<=Fire && (Count || Hero.Loaded()!=Hero.ClipSize() || Hero.LastAccepted!=Crew.Accepted))
+            return Stop(TEXT("stale pipe"));
+        if(Beat==Fire-4) Shot(TEXT("Ready"));
+        if(Beat<Fire+6) return;
+        if(Hero.Loaded()!=Crew.Ammo-1 || Hero.LastAccepted<=Crew.Accepted) return Stop(TEXT("RMB round"));
+        if(Beat==Fire+6){
+            for(TActorIterator<ARelayDetpipe> It(World);It;++It) Mine=*It;
+            Shot(TEXT("Launch"));
+        }
+        if(Beat<=Remote){
+            auto* Pipe=Mine.Get();
+            auto* Shell=Pipe?Pipe->FindComponentByClass<UStaticMeshComponent>():nullptr;
+            if(Count!=1 || !Shell || Pipe->Thrower.Get()!=&Hero || Pipe->Team!=0 || Pipe->OwnerPlayerId!=Hero.Scorecard()->GetPlayerId() ||
+               !Shell->IsVisible() || Shell->IsCollisionEnabled() || !Shell->GetStaticMesh() ||
+               Shell->GetStaticMesh()->GetName()!=TEXT("SM_CrewDetpipe158")) return Stop(TEXT("detpipe owner or art"));
+            const int32 Slot=Shell->GetMaterialIndex(TEXT("Ion"));
+            auto* MID=Slot<0?nullptr:Cast<UMaterialInstanceDynamic>(Shell->GetMaterial(Slot));
+            const float Gain=Pipe->bStuck?.78f:2.5f;
+            if(!MID || !MID->K2_GetVectorParameterValue(TEXT("Signal")).Equals(FLinearColor(1,.18f,.06f)*Gain,.001f) ||
+               !Shell->GetRelativeLocation().Equals(FVector(0,0,Pipe->bStuck?-.34:0.),.001))
+                return Stop(TEXT("detpipe signal or foot"));
+            const FVector At=Pipe->GetActorLocation();
+            if(Beat==Fire+6) ReleasePoint=At;
+            if(Beat>=Fire+7 && Beat<=100){
+                const FVector Eye=At+FVector(53,-135,79);
+                Cam->SetActorLocationAndRotation(Eye,(At+Pipe->Velocity/120.-Eye).Rotation());
+                if(Beat==Fire+7){ PC.SetViewTarget(Cam); PC.GetHUD()->bShowHUD=false; }
+            }
+            if(Beat==Fire+16 || Beat==94){
+                const bool Stuck=Beat==94;
+                if(PC.GetViewTarget()!=Cam || Pipe->bStuck!=Stuck || !Shell->WasRecentlyRendered(.12f) ||
+                   FVector::Dist2D(ReleasePoint,At)<(Stuck?250.:110.) ||
+                   World->LineTraceTestByChannel(Cam->GetActorLocation(),At,ECC_Visibility,FCollisionQueryParams(NAME_None,false,Pipe)))
+                    return Stop(TEXT("detpipe flight or coverage"));
+                if(Stuck){
+                    Seat=At;
+                    FHitResult Hit;
+                    if(!World->LineTraceSingleByChannel(Hit,At,At-FVector(0,0,12),ECC_Visibility,FCollisionQueryParams(NAME_None,false,Pipe)) ||
+                       !Hit.ImpactNormal.Equals(Pipe->GetActorUpVector(),.01) ||
+                       FMath::Abs(FVector::Dist(Shell->GetComponentLocation(),Hit.ImpactPoint)-4.66)>.15)
+                        return Stop(TEXT("detpipe floor contact"));
+                }
+                Shot(Stuck?TEXT("Seated"):TEXT("Flight"));
+            }
+            if(Beat>=94 && (!Pipe->bStuck || !At.Equals(Seat,.01))) return Stop(TEXT("sliding trap"));
+            if(Beat==101){ PC.SetViewTarget(&Hero); PC.GetHUD()->bShowHUD=true; }
+            if(Beat>=101) PC.SetControlRotation((At-Hero.GetPawnViewLocation()).Rotation());
+            if(Beat==112) Shot(TEXT("Armed"));
+            if(Beat==Remote){
+                const double Range=FVector::Dist(At,Target.GetActorLocation());
+                if(Range>=320.) return Stop(TEXT("outside blast radius"));
+                PipeDamage=FMath::RoundToInt(115.*(1.-.65*Range/320.));
+            }
+        }
+        if(Beat<Remote+5) return;
+        if(Count || Mine.IsValid() || PipeDamage<=0 || 100-Target.RelayArmor!=PipeDamage/2 ||
+           150-Target.Health!=PipeDamage-PipeDamage/2) return Stop(TEXT("Z cleanup or damage"));
+        if(Beat==Remote+5) Shot(TEXT("Burst"));
+        if(Beat==Remote+24){ PC.SetViewTarget(Cam); PC.GetHUD()->bShowHUD=false; }
+        if(Beat==Remote+88) Shot(TEXT("Empty"));
+        if(Beat==Remote+92){
+            UE_LOG(LogTemp,Display,TEXT("RELAYFILM pipe RMB=1 flight=1 stuck=1 Z=1 cleared=1 damage=%d"),PipeDamage);
+            FPlatformMisc::RequestExit(false);
+        }
+    }
+
 
     void RecordCrew(ARelayMode& Mode,APlayerController& PC,ARelayRunner& Hero,ARelayRunner& Target)
     {
@@ -806,7 +927,7 @@ struct FTake
                 UE_LOG(LogTemp,Display,TEXT("RELAYCREW_COMPLETE batch=%s version=%s iteration=%s frames=%d"),
                     *CrewBatch,*ArenaBuildLabel::Version(),*ArenaBuildLabel::Iteration(),Frames);
                 if(Frames!=Takes*90 || FScreenshotRequest::IsScreenshotRequested() ||
-                   !FFileHelper::SaveStringToFile(TEXT("owner ")+CrewBatch+(Shared?TEXT(" 6x90 HUD Q LMB R Z"):TEXT(" 3x90 HUD LMB")),
+                   !FFileHelper::SaveStringToFile(TEXT("owner ")+CrewBatch+(Shared?TEXT(" 6x90 HUD Q WHEEL LMB R Z"):TEXT(" 3x90 HUD LMB")),
                        *(Folder/TEXT("Crew.txt")),FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM))
                     return Stop(TEXT("crew completion marker"));
                 FPlatformMisc::RequestExit(false);
@@ -855,11 +976,22 @@ struct FTake
             // Compensate the pipe's upward launch at this range. Aim once,
             // preserving the player's own recoil and all post-impact motion.
             if(Shared && I==1){
-                if(Beat==-30){
+                if(Beat==-44){
                     BeforeHookRules=Mode.Match->Rules.Switches;
                     BeforeHookRequest=Hero.GrappleRequest;
                     Mode.Match->Rules.Switches|=FArenaRules::OffhandGrapple;
                 }
+                auto Press=[&](FKey K,int32 DownFrame,int32 UpFrame){
+                    if(Beat==DownFrame || Beat==UpFrame)
+                        PC.InputKey(FInputKeyEventArgs(nullptr,FInputDeviceId::CreateFromInternalId(0),K,
+                            Beat==DownFrame?IE_Pressed:IE_Released,Beat==DownFrame?1.f:0.f,false,FPlatformTime::Cycles64()));
+                };
+                Press(EKeys::T,-42,-41);
+                Press(EKeys::Q,-38,-30);
+                Press(EKeys::Escape,-35,-34);
+                if(Beat==-36 && !Hero.bTypingChat) return Fail(TEXT("grapple chat missing"));
+                if(Beat==-28 && (Hero.bTypingChat || Hero.GrappleRequest!=BeforeHookRequest || Hero.RelayWeaponSlot))
+                    return Fail(TEXT("held Q escaped chat"));
                 if(Beat==-26 || Beat==-24)
                     PC.InputKey(FInputKeyEventArgs(nullptr,FInputDeviceId::CreateFromInternalId(0),EKeys::Q,
                         Beat==-26?IE_Pressed:IE_Released,Beat==-26?1.f:0.f,false,FPlatformTime::Cycles64()));
@@ -1014,6 +1146,7 @@ struct FTake
         if(!Mate || !Mate->GetController() || !Cam || !Mode.Match || Mode.Match->Winner>=0)
             return Stop(TEXT("lost team or camera"));
 
+        if(Role=="Pipe") return RecordPipe(Mode,*PC,*Hero,*Mate);
         if(Role=="Crew") return RecordCrew(Mode,*PC,*Hero,*Mate);
         if(Role=="Prime") return RecordPrime(Mode,*PC,*Hero);
         if(Role=="Roster") return RecordRoster(Mode,*PC,*Hero,*Mate);

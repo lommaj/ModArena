@@ -89,7 +89,6 @@ private:
     bool bPrevJumpHeld = false;
     bool bPrevSecondaryHeld = false;
     bool bPrevUtilityHeld = false;
-    bool bPrevGrappleHeld = false;
     uint32 LastBindingsHash = 0;
 
     // Live EnhancedInput callback state (updated via UEnhancedInputComponent::BindAction).

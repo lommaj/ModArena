@@ -68,11 +68,6 @@ if($EncodeOnly){
 $shared=$Batch -eq 'Shared'
 $takes=if($shared){6}else{3}
 $count=90*$takes
-$expected=if($shared){'owner Shared 6x90 HUD Q LMB R Z'}else{"owner $Batch 3x90 HUD LMB"}
-$marker=@(Get-ChildItem -LiteralPath $dir -Recurse -File -Filter 'Crew.txt')
-if($marker.Count -ne 1 -or (Get-Content -LiteralPath $marker[0].FullName -Raw) -cne $expected){
-    throw "Incomplete $Batch proof. See $dir\Game.log"
-}
 $items=@{
     Service=@('Wrench','Injector','RailPistol')
     Launch=@('Mender','Bastion','Anchor')
@@ -90,6 +85,12 @@ if($complete.Count -ne 1 -or $complete[0] -cnotmatch "RELAYCREW_COMPLETE batch=$
 }
 $build=$Matches[1]
 $iteration=$Matches[2]
+$legacyShared=$shared -and $EncodeOnly -and $build -ceq 'v1.5.8' -and $iteration -cin '67','68'
+$expected=if($legacyShared){'owner Shared 6x90 HUD Q LMB R Z'}elseif($shared){'owner Shared 6x90 HUD Q WHEEL LMB R Z'}else{"owner $Batch 3x90 HUD LMB"}
+$marker=@(Get-ChildItem -LiteralPath $dir -Recurse -File -Filter 'Crew.txt')
+if($marker.Count -ne 1 -or (Get-Content -LiteralPath $marker[0].FullName -Raw) -cne $expected){
+    throw "Incomplete $Batch proof. See $dir\Game.log"
+}
 if($Tag -match '-PT(\d+)$' -and $Matches[1] -cne $iteration){throw 'Playtest label does not match capture'}
 $rows=@($record | Where-Object {$_ -cmatch 'RELAY(CREW|SHARED) '})
 if($rows.Count -ne $takes -or ($record -match 'RELAYFILM failed|Fatal error:|Unhandled Exception:|Assertion failed:|Ensure condition failed:')){
@@ -142,7 +143,9 @@ for($i=0;$i -lt $takes;++$i){
         throw "No funded impact for $item"
     }
 }
-@($complete[0])+$rows | Set-Content -LiteralPath "$dir\CrewProof.txt"
+$hook=@($record -cmatch 'RELAY_HOOK heldChat=0 freshRequests=1 released=1 swap=wheel$')
+if($shared -and !$legacyShared -and $hook.Count -ne 1){throw 'Missing Warden hook and wheel input proof'}
+@($complete[0])+$hook+$rows | Set-Content -LiteralPath "$dir\CrewProof.txt"
 Write-Host "Verified $build PT$iteration $Batch owner HUD, trigger, motion and outcomes"
 $folder=$marker[0].Directory.FullName
 $frames=@(Get-ChildItem -LiteralPath $folder -Filter 'Frame*.png' -File|Sort-Object Name)

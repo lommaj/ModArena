@@ -321,7 +321,9 @@ FArenaGameplayInputSample UArenaInputRouter::SampleGameplay(APlayerController* P
     Sample.bSecondaryPressed = (bSecDown && !bPrevSecondaryHeld) || PC->WasInputKeyJustPressed(Bindings.Key(EKeys::RightMouseButton)) || PC->WasInputKeyJustPressed(EKeys::Gamepad_LeftTrigger);
     Sample.bUtilityPressed  = (bUtilDown && !bPrevUtilityHeld) || PC->WasInputKeyJustPressed(EKeys::V) || PC->WasInputKeyJustPressed(EKeys::Gamepad_RightShoulder);
     Sample.bGrappleHeld     = bGrappleDown;
-    Sample.bGrapplePressed  = (bGrappleDown && !bPrevGrappleHeld) || PC->WasInputKeyJustPressed(EKeys::Q)
+    // A key held since a chat or menu frame is not a new hook request.
+    // Keep the held state for release and sample physical edges for launch.
+    Sample.bGrapplePressed  = PC->WasInputKeyJustPressed(EKeys::Q)
         || (bThumbFree && PC->WasInputKeyJustPressed(EKeys::ThumbMouseButton))
         || PC->WasInputKeyJustPressed(EKeys::Gamepad_LeftShoulder);
 
@@ -342,7 +344,6 @@ FArenaGameplayInputSample UArenaInputRouter::SampleGameplay(APlayerController* P
     bPrevJumpHeld      = bJumpDown;
     bPrevSecondaryHeld = bSecDown;
     bPrevUtilityHeld   = bUtilDown;
-    bPrevGrappleHeld   = bGrappleDown;
     return Sample;
 }
 
