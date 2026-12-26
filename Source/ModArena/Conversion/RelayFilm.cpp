@@ -8,6 +8,8 @@
 #include "RelayWard.h"
 #include "../ArenaAnimInstance.h"
 #include "../ArenaActionPath.h"
+#include "../ArenaMechanismProof.h"
+#include "../UI/ArenaBuildLabel.h"
 #include "../ArenaCatalog.h"
 #include "../ArenaGear.h"
 #include "../ArenaTeamBots.h"
@@ -63,13 +65,14 @@ struct FTake
         if(!FParse::Value(FCommandLine::Get(),TEXT("RelayTake="),Id) || Id.IsEmpty() || Id.Len()>32) return false;
         for(TCHAR C:Id) if(!FChar::IsDigit(C)) return false;
         if(!FParse::Value(FCommandLine::Get(),TEXT("RelayPass="),Role) ||
-           (Role!="Courier" && Role!="Warden" && Role!="Classes" && Role!="Pyro" && Role!="Roster" && Role!="Prime")) return false;
+           (Role!="Courier" && Role!="Warden" && Role!="Classes" && Role!="Pyro" && Role!="Roster" && Role!="Prime" && Role!="Crew")) return false;
         // PreviewRelay uses one shared take folder. Isolated captures use the
         // caller's -UserDir so frames and validation markers stay together.
         Isolated=FParse::Param(FCommandLine::Get(),TEXT("RelayFilmUserDir"));
         Folder=FPaths::ConvertRelativePathToFull(Isolated?FPaths::ProjectSavedDir():
             FPaths::ProjectDir()/TEXT("Saved/RelayFilm")/Id);
-        if((Role=="Classes" || Role=="Pyro" || Role=="Roster" || Role=="Prime") && !Isolated) return false;
+        if((Role=="Classes" || Role=="Pyro" || Role=="Roster" || Role=="Prime" || Role=="Crew") && !Isolated) return false;
+        if(Role=="Crew" && !FParse::Value(FCommandLine::Get(),TEXT("CrewBatch="),CrewBatch)) return false;
         Warden=Role=="Warden";
         if(!Mode.Fortress || Mode.Match->Layout!="Sunlock" || !Mode.Match->bFromLobby ||
            Mode.Match->Playlist!="CTF" || Mode.Players.Num()!=1 || Mode.Players[0]!=&Hero ||
@@ -611,6 +614,184 @@ struct FTake
         ++Step;
     }
 
+    // Three independent owner shots per batch. Staging ends before frame zero.
+    // All attacks, including the contact tools, pass through ordinary input.
+    FString CrewBatch;
+    struct FCrewProof
+    {
+        FTransform Rest[2];
+        FVector Location=FVector::ZeroVector;
+        float Accepted=-1.f;
+        int32 Ammo=0,Health=0,Armor=0,Replies=0,Shots=0,Motion=0,Signals=0,Charge=0,Status=0;
+        int32 First=INDEX_NONE;
+    } Crew;
+
+    void RecordCrew(ARelayMode& Mode,APlayerController& PC,ARelayRunner& Hero,ARelayRunner& Target)
+    {
+        if(Step<0){ ++Step; return; }
+        constexpr int32 Settle=48,Length=180,Period=Settle+Length,Down=30;
+        struct FCut { const TCHAR* Name; uint8 Job,Slot; int32 Hold,Minimum; };
+        static constexpr FCut Cuts[]={
+            {TEXT("Wrench"),Relay::Engineer,1,4,2}, {TEXT("Injector"),Relay::Mender,1,4,2},
+            {TEXT("RailPistol"),Relay::Engineer,0,4,2},
+            {TEXT("Mender"),Relay::Mender,0,24,3}, {TEXT("Bastion"),Relay::Warden,0,5,1},
+            {TEXT("Anchor"),Relay::Anchor,0,5,1},
+            {TEXT("Swift"),Relay::Courier,0,24,3}, {TEXT("Kite"),Relay::Kite,0,42,1},
+            {TEXT("Tranquilizer"),Relay::Spy,0,4,2},
+            {TEXT("Weaver"),Relay::Weaver,0,56,4}, {TEXT("Flamethrower"),Relay::Pyro,0,25,4},
+            {TEXT("Incendiary"),Relay::Pyro,1,4,1}
+        };
+        const int32 Batch=CrewBatch=="Service"?0:CrewBatch=="Launch"?1:CrewBatch=="Precision"?2:
+            CrewBatch=="Fire"?3:INDEX_NONE;
+        if(Batch<0) return Stop(TEXT("unknown crew batch"));
+        const int32 I=Step/Period,Beat=Step%Period-Settle;
+        if(I>=3){
+            if(Step%Period==4){
+                UE_LOG(LogTemp,Display,TEXT("RELAYCREW_COMPLETE batch=%s version=%s iteration=%s frames=%d"),
+                    *CrewBatch,*ArenaBuildLabel::Version(),*ArenaBuildLabel::Iteration(),Frames);
+                if(Frames!=270 || FScreenshotRequest::IsScreenshotRequested() ||
+                   !FFileHelper::SaveStringToFile(TEXT("owner ")+CrewBatch+TEXT(" 3x90 HUD LMB"),
+                       *(Folder/TEXT("Crew.txt")),FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM))
+                    return Stop(TEXT("crew completion marker"));
+                FPlatformMisc::RequestExit(false);
+            }
+            ++Step; return;
+        }
+        const FCut& CutPlan=Cuts[3*Batch+I];
+        const bool Tool=Batch==0 && I<2;
+        const bool Twice=Batch==0 || CutPlan.Job==Relay::Spy;
+        const bool DualFeed=CutPlan.Job==Relay::Courier || (CutPlan.Job==Relay::Mender && !Tool);
+        const bool Heal=Tool && CutPlan.Job==Relay::Mender;
+        const auto Outcome=Heal?Relay::EToolOutcome::Heal:Relay::EToolOutcome::Barrier;
+        auto Fail=[&](const TCHAR* Why){
+            Stop(*FString::Printf(TEXT("crew %s %s beat=%d accepted=%d ammo=%d health=%d armor=%d barrier=%d motion=%d signals=%d charge=%d status=%d"),
+                CutPlan.Name,Why,Beat,Crew.Shots,Hero.Loaded(),int32(Target.Health),Target.RelayArmor,
+                int32(Target.Barrier),Crew.Motion,Crew.Signals,Crew.Charge,Crew.Status));
+        };
+        if(Beat==-Settle){
+            Crew=FCrewProof{};
+            Hero.Scorecard()->Team=0;
+            Target.Scorecard()->Team=Tool?0:1;
+            Mode.ResetRunner(&Hero);
+            Mode.ResetRunner(&Target);
+            Hero.SelectRole(CutPlan.Job);
+            Hero.ServerSelectWeaponSlot(CutPlan.Slot);
+            Target.SelectRole(Relay::Weaver);
+            Target.ServerSelectWeaponSlot(0);
+            if(Target.RelayRole!=Relay::Weaver) return Fail(TEXT("target class"));
+            Hero.Grace=Target.Grace=0;
+            if(Heal) Target.Health=65;
+            Hero.bReduced=Hero.bStableView=false;
+            Hero.EffectsPreset=1;
+            const double Half=Tool?78.:228.;
+            Hero.SetActorLocationAndRotation(FVector(-Half,0,451),FRotator::ZeroRotator,false,nullptr,ETeleportType::TeleportPhysics);
+            Target.SetActorLocationAndRotation(FVector(Half,0,451),FRotator(0,180,0),false,nullptr,ETeleportType::TeleportPhysics);
+            Target.GetController()->SetControlRotation(FRotator(0,180,0));
+            Target.GetCharacterMovement()->StopMovementImmediately();
+            Hero.GetCharacterMovement()->StopMovementImmediately();
+            PC.SetViewTarget(&Hero);
+            PC.GetHUD()->bShowHUD=true;
+        }
+        ArenaBotMotion::Update(Target.GetMesh(),Target.GetVelocity(),-FVector::ForwardVector);
+        if(Beat<0){
+            // Compensate the pipe's upward launch at this range. Aim once,
+            // preserving the player's own recoil and all post-impact motion.
+            const double Height=CutPlan.Job==Relay::Warden?-18.:16.;
+            PC.SetControlRotation((Target.GetActorLocation()+FVector(0,0,Height)-Hero.GetPawnViewLocation()).Rotation());
+            ++Step; return;
+        }
+        if(PC.GetViewTarget()!=&Hero || !PC.GetHUD()->bShowHUD || Hero.bCleanView || Hero.bMenu ||
+            Hero.bRoleMenu || Hero.SettingsTimer>0 || Hero.RelayRole!=CutPlan.Job || Hero.RelayWeaponSlot!=CutPlan.Slot ||
+            Hero.Health<=0 || Target.Health<=0 || Hero.Frozen || Target.Frozen || Mode.Match->bLobbyOpen ||
+            Mode.Match->Warmup>0 || Hero.bReduced || Hero.bStableView || Target.ProtectedNow() ||
+            (Hero.Scorecard()->Team==Target.Scorecard()->Team)!=Tool) return Fail(TEXT("inactive owner or target"));
+        if(!Beat){
+            Crew.Location=Hero.GetActorLocation();
+            Crew.Accepted=Hero.LastAccepted;
+            Crew.Ammo=Hero.Loaded();
+            Crew.Health=Target.Health;
+            Crew.Armor=Target.RelayArmor;
+            Crew.Replies=Hero.ProofToolReplies;
+            if(Target.Barrier || Target.BurningUntil>0 || Target.SlowUntil>0 ||
+               (!Tool && Crew.Ammo!=Hero.ClipSize()) || (Heal && Crew.Health!=65))
+                return Fail(TEXT("stale target or load"));
+        }
+        if(!Hero.GetActorLocation().Equals(Crew.Location,2.)) return Fail(TEXT("owner moved"));
+        const bool Press=Beat==Down || (Twice && Beat==90);
+        const bool Release=Beat==Down+CutPlan.Hold || (Twice && Beat==94);
+        if(Press || Release){
+            PC.InputKey(FInputKeyEventArgs(nullptr,FInputDeviceId::CreateFromInternalId(0),EKeys::LeftMouseButton,
+                Press?IE_Pressed:IE_Released,Press?1.f:0.f,false,FPlatformTime::Cycles64()));
+        }
+        if(Hero.LastAccepted>Crew.Accepted){
+            if(Crew.First<0) Crew.First=Beat;
+            Crew.Accepted=Hero.LastAccepted;
+            ++Crew.Shots;
+            if(Beat<=Down || Beat>=(Twice?102:Down+CutPlan.Hold+7)) return Fail(TEXT("input window"));
+        }
+        if(Beat%2==0){
+            UStaticMeshComponent* Body=nullptr;
+            UStaticMeshComponent* Parts[2]={};
+            for(auto* Part:TInlineComponentArray<UStaticMeshComponent*>(&Hero)){
+                if(!Part->IsVisible() || Part->bHiddenInGame || !Part->IsAttachedTo(Hero.Eyes)) continue;
+                if(Part->ComponentHasTag(TEXT("ArenaCollector"))){
+                    if(Body) return Fail(TEXT("duplicate owner"));
+                    Body=Part;
+                }else if(Part->ComponentHasTag(TEXT("ArenaMechanism"))){
+                    const int32 Index=Part->ComponentHasTag(TEXT("ArenaSwiftRight")) || Part->ComponentHasTag(TEXT("ArenaMenderLower"));
+                    if(Parts[Index]) return Fail(TEXT("duplicate action"));
+                    Parts[Index]=Part;
+                }
+            }
+            const FString Expected=FString::Printf(TEXT("/Game/Pickups/Armory/SM_%s158"),CutPlan.Name);
+            if(!Body || Body->bOwnerNoSee || !Body->bOnlyOwnerSee || !Body->GetStaticMesh() ||
+               Body->GetStaticMesh()->GetOutermost()->GetName()!=Expected ||
+               !ArenaMechanismProof::Complete(Body->GetAttachParent()) || !Parts[0] ||
+               bool(Parts[1])!=DualFeed) return Fail(TEXT("incomplete owner mechanism"));
+            for(int32 J=0;J<(DualFeed?2:1);++J){
+                const auto& Pose=Parts[J]->GetRelativeTransform();
+                if(!Beat) Crew.Rest[J]=Pose;
+                if(Beat>Down && !Pose.Equals(Crew.Rest[J],.01)) Crew.Motion|=1<<J;
+            }
+            if(Tool || CutPlan.Job==Relay::Kite){
+                const int32 Slot=Body->GetMaterialIndex(TEXT("Ion"));
+                auto* Lamp=Slot<0?nullptr:Cast<UMaterialInstanceDynamic>(Body->GetMaterial(Slot));
+                if(!Lamp) return Fail(TEXT("missing live panel"));
+                const auto Signal=Lamp->K2_GetVectorParameterValue(TEXT("Signal"));
+                if(Tool){
+                    Relay::EToolOutcome Result;
+                    if(Hero.ToolPulse(Result)>.25f && Result==Outcome && Hero.ProofToolEcho>0 &&
+                       Hero.ProofToolEcho==Hero.ProofToolSequence() &&
+                       (Heal?Signal.G>.75f && Signal.R<.05f:Signal.B>.85f)) Crew.Signals|=Beat<90?1:2;
+                }else if(!Crew.Shots && Beat>Down && Hero.LocalKiteCharge.Active() && Signal.R>=6.f) ++Crew.Charge;
+            }
+            if(CutPlan.Job==Relay::Weaver && !Crew.Shots && Beat>Down && Hero.SpinFraction()>.55f) ++Crew.Charge;
+            const double Now=Mode.Match->GetServerWorldTimeSeconds();
+            if((CutPlan.Job==Relay::Spy && Target.SlowUntil>Now) ||
+               (CutPlan.Job==Relay::Pyro && Target.BurningUntil>Now && Target.Igniter.Get()==&Hero)) ++Crew.Status;
+            if(FScreenshotRequest::IsScreenshotRequested()) return Fail(TEXT("missed owner frame"));
+            FScreenshotRequest::RequestScreenshot(Folder/FString::Printf(TEXT("Frame%04d.png"),Frames++),false,false);
+        }
+        if(Beat==Length-1){
+            const int32 Loss=Crew.Health-int32(Target.Health);
+            if(Crew.Shots<CutPlan.Minimum || ((Twice || CutPlan.Minimum==1) && Crew.Shots!=CutPlan.Minimum) ||
+                Crew.Motion!=(DualFeed?3:1)) return Fail(TEXT("accepted fire or motion"));
+            if(Tool){
+                if(Crew.Signals!=3 || Hero.ProofToolReplies-Crew.Replies!=2 ||
+                    (Heal?Loss!=-60:Target.Barrier!=25 || Loss!=0)) return Fail(TEXT("tool outcome"));
+            }else if(Crew.Ammo-Hero.Loaded()!=Crew.Shots || Loss<=0 || Target.RelayArmor>=Crew.Armor)
+                return Fail(TEXT("funded hostile contact"));
+            if((CutPlan.Job==Relay::Kite || CutPlan.Job==Relay::Weaver) && (Crew.Charge<2 || Crew.First<Down+28))
+                return Fail(TEXT("charge before discharge"));
+            if((CutPlan.Job==Relay::Pyro || CutPlan.Job==Relay::Spy) && !Crew.Status)
+                return Fail(TEXT("missing burn or slow"));
+            UE_LOG(LogTemp,Display,TEXT("RELAYCREW batch=%s item=%s slot=%d first=%d accepted=%d spent=%d loss=%d armor=%d barrier=%d motion=%d signals=%d charge=%d status=%d frames=90"),
+                *CrewBatch,CutPlan.Name,int32(CutPlan.Slot),Crew.First,Crew.Shots,Crew.Ammo-Hero.Loaded(),
+                Loss,Crew.Armor-Target.RelayArmor,int32(Target.Barrier),Crew.Motion,Crew.Signals,Crew.Charge,Crew.Status);
+        }
+        ++Step;
+    }
+
     void Record(ARelayMode& Mode,float Dt)
     {
         auto* World=Mode.GetWorld();
@@ -624,6 +805,7 @@ struct FTake
         if(!Mate || !Mate->GetController() || !Cam || !Mode.Match || Mode.Match->Winner>=0)
             return Stop(TEXT("lost team or camera"));
 
+        if(Role=="Crew") return RecordCrew(Mode,*PC,*Hero,*Mate);
         if(Role=="Prime") return RecordPrime(Mode,*PC,*Hero);
         if(Role=="Roster") return RecordRoster(Mode,*PC,*Hero,*Mate);
         if(Role=="Pyro") return RecordFire(Mode,*PC,*Hero,*Mate);

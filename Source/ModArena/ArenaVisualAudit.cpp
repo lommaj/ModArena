@@ -376,6 +376,26 @@ class FAuditRunner final : public IAutomationLatentCommand
                 FCollisionQueryParams Query(SCENE_QUERY_STAT(GrappleFrame),false,P);
                 if(P->GetWorld()->LineTraceSingleByChannel(Block,Eye,HookAt,ECC_Visibility,Query))
                     return Fail(TEXT("occluded latch"));
+                // The cabinet's cosmetic trim never participates in gameplay
+                // traces. Check its rendered boxes from this eye to the hub
+                // and the three open pads as well as the normal physics ray.
+                TInlineComponentArray<UStaticMeshComponent*> Panels(GS);
+                for(const auto* Trim:Panels){
+                    if(!Trim || !Trim->IsVisible() || Trim->bHiddenInGame || Trim->IsCollisionEnabled() ||
+                        Trim->GetStaticMesh()!=GS->Block.Get() || Trim->IsA<UInstancedStaticMeshComponent>() ||
+                        FVector::DistSquared(Trim->GetComponentLocation(),HookAt)>150.*150.) continue;
+                    const auto& Pose=Trim->GetComponentTransform();
+                    const FVector A=Pose.InverseTransformPosition(Eye);
+                    auto Obscures=[&](const FVector& ToPoint){
+                        const FVector B=Pose.InverseTransformPosition(ToPoint);
+                        return FMath::LineBoxIntersection(Trim->GetStaticMesh()->GetBoundingBox(),A,B,B-A);
+                    };
+                    if(Obscures(HookAt)) return Fail(TEXT("cabinet trim obscures hub"));
+                    for(const auto& Pad:P->GrappleShoes){
+                        if(Obscures(Pad->GetComponentTransform().TransformPosition(FVector(-1.5,0.,3.))))
+                            return Fail(TEXT("cabinet trim obscures a deployed shoe"));
+                    }
+                }
                 ++HookNear;
             }
         }
