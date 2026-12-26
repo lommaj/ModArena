@@ -184,6 +184,7 @@ void AArenaState::BuildNuke()
         C->SetCanEverAffectNavigation(false);
         C->SetCastShadow(false);
         C->ComponentTags.Add(TEXT("SkylineArt"));
+        C->ComponentTags.Add(TEXT("W2Placeholder"));
         if (Alloy) {
             if (auto* M = C->CreateDynamicMaterialInstance(0, Alloy)) {
                 M->SetVectorParameterValue(TEXT("Tint"), Col);
@@ -206,15 +207,18 @@ void AArenaState::BuildNuke()
     for (int32 I = -3; I <= 3; ++I)
     {
         if (auto* Ridge = Panel({I * 1120., -2980., 560.}, {1200., 520., 1120.}, CanyonWall * 0.85f, 0.f, false))
-        { Ridge->ComponentTags.Add(TEXT("SkylineArt")); Ridge->SetCastShadow(false); }
+        { Ridge->ComponentTags.Add(TEXT("SkylineArt")); Ridge->ComponentTags.Add(TEXT("W2Placeholder")); Ridge->SetCastShadow(false); }
     }
 
-    // Bright warehouse interior fill lamps so Lobby/Ramp/Hut under roof never crush black
+    // Bright warehouse & Garage interior fill lamps so Lobby/Ramp/Hut/Garage never crush black
     SaltLamp(this, {-850, -320, 360}, FLinearColor(.94f, .96f, 1.f), 4200.f, 1800.f);
+    SaltLamp(this, {-1100, -400, 360}, FLinearColor(.94f, .96f, 1.f), 4600.f, 1800.f);
+    SaltLamp(this, {1840, 1540, 210}, FLinearColor(.94f, .96f, 1.f), 3600.f, 1100.f);
+    SaltLamp(this, {1840, 1300, 220}, FLinearColor(.94f, .96f, 1.f), 3400.f, 1100.f);
     SaltLamp(this, {-420, 80, 360}, FLinearColor(.94f, .96f, 1.f), 4200.f, 1800.f);
     SaltLamp(this, {260, -240, 420}, FLinearColor(1.f, .94f, .80f), 4200.f, 1800.f);
     SaltLamp(this, {860, 1200, 620}, FLinearColor(.94f, .96f, 1.f), 4200.f, 2400.f);
     SaltLamp(this, {1080, -40, 640}, FLinearColor(1.f, .92f, .72f), 3800.f, 1900.f);
-    SaltSky(this, FRotator(-46, 68, 0), FLinearColor(.96f, .98f, 1.f), 6.8f, FLinearColor(.74f, .82f, .90f), 0.010f);
+    SaltSky(this, FRotator(-42, -56, 0), FLinearColor(.96f, .98f, 1.f), 6.8f, FLinearColor(.74f, .82f, .90f), 0.010f);
     DressArena();
 }

@@ -166,7 +166,7 @@ void AArenaState::BuildDeck16()
     // Steel support columns & girders tagged SkylineArt (NoCollision, visual structural grounding)
     auto SupportCol = [this, &Dark, &Iron](FVector At, FVector Sz) {
         auto* C = Panel(At, Sz, Dark, 0.f, false);
-        if (C) { C->ComponentTags.Add(TEXT("SkylineArt")); C->SetCastShadow(true); }
+        if (C) { C->ComponentTags.Add(TEXT("SkylineArt")); C->ComponentTags.Add(TEXT("W2Placeholder")); C->SetCastShadow(true); }
     };
     for (double SX : {-1., 1.})
     {
@@ -177,6 +177,10 @@ void AArenaState::BuildDeck16()
         // Mid-span steel piers under twin diagonal ramps descending to vat floor
         SupportCol({SX * -80., SX * 380., -55.}, {44., 120., 360.});
     }
+    // Grounded structural columns under upper-left 2nd-tier gantry (X=-1320, Z=520 -> Z=260 catwalk)
+    SupportCol({-1070., -760., 390.}, {36., 36., 260.});
+    SupportCol({-1070., 0., 390.}, {36., 36., 260.});
+    SupportCol({-1070., 680., 390.}, {36., 36., 260.});
     // Deep steel truss web under the central T-beam
     SupportCol({0., 0., -54.}, {1320., 42., 52.});
     AddLamp(*this, {0, 0, -80}, AcidGreen, 52.f, 1650.f);
@@ -189,7 +193,7 @@ void AArenaState::BuildDeck16()
     Surface({0, 0, -14}, {1320, 82, 28}, Iron, 1, true);   // Main E-W beam (top Z = 0)
     Surface({0, -110, -14}, {82, 220, 28}, Iron, 1, true);  // Cross T-spur South (clear of ramps)
     Surface({0, 110, -14}, {82, 220, 28}, Iron, 1, true);   // Cross T-spur North (clear of ramps)
-    BatchStatic({0, 0, -2.}, {1320, 88, 6}, Amber, 2.6f);
+    BatchStatic({0, 0, -2.}, {1320, 88, 6}, Amber, 1.1f);
 
     // -------------------------------------------------------------------------
     // 3. Main Perimeter Walkways (Z = 0)
@@ -283,9 +287,11 @@ void AArenaState::BuildDeck16()
     AddRibbedTeleporter(*this, {1420, -1500, 0}, {-1320, -480, 520}, 0.f, Iron, Amber, true);
 
     // Overhead atrium & vaulted-ceiling illumination so both 45° steel rib slopes read clearly
-    AddLamp(*this, {0, 0, 1180}, CeilLight, 155.f, 3400.f);
+    AddLamp(*this, {0, 0, 1180}, CeilLight, 95.f, 3400.f);
     AddLamp(*this, {-900, 0, 1120}, CeilLight, 120.f, 2600.f);
     AddLamp(*this, {900, 0, 1120}, CeilLight, 120.f, 2600.f);
+    AddLamp(*this, {-1100, 0, 980}, CeilLight, 110.f, 2200.f);
+    AddLamp(*this, {1100, 0, 980}, CeilLight, 110.f, 2200.f);
     AddLamp(*this, {680, 620, 1180}, CeilLight, 135.f, 2600.f);
     AddLamp(*this, {680, -420, 1180}, CeilLight, 135.f, 2600.f);
     AddLamp(*this, {-1040, 0, 820}, CeilLight, 72.f, 1850.f);

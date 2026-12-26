@@ -62,10 +62,10 @@ def ensure_master_pbr(default_bc, default_orm, default_nrm, default_em):
     """Unified 2K PBR master material with default texture= bindings (prevents WorldGridMaterial!)."""
     path = mat_dir + '/M_SaltPropPBR'
     if not verify:
-        if lib.does_asset_exist(path):
-            lib.delete_asset(path)
-        mat = tools.create_asset('M_SaltPropPBR', mat_dir, u.Material, u.MaterialFactoryNew())
+        mat = lib.load_asset(path) if lib.does_asset_exist(path) else tools.create_asset(
+            'M_SaltPropPBR', mat_dir, u.Material, u.MaterialFactoryNew())
         assert mat, 'Failed to create M_SaltPropPBR'
+        ed.delete_all_material_expressions(mat)
 
         def node(cls, x, y, **kw):
             n = ed.create_material_expression(mat, cls, x, y)
@@ -108,14 +108,14 @@ def ensure_master_pbr(default_bc, default_orm, default_nrm, default_em):
     return mat
 
 
-def ensure_translucent_mat(mat_name, tint_rgb, opacity, roughness, ior):
-    """Translucent PBR glass/amber-liquid material for SM_Salt_Molotov."""
+def ensure_molotov_glass_mat(mat_name='M_Salt_Molotov_Glass'):
+    """Fresnel-driven dark bottle-green translucent glass shader for SM_Salt_Molotov."""
     path = mat_dir + '/' + mat_name
     if not verify:
-        if lib.does_asset_exist(path):
-            lib.delete_asset(path)
-        mat = tools.create_asset(mat_name, mat_dir, u.Material, u.MaterialFactoryNew())
+        mat = lib.load_asset(path) if lib.does_asset_exist(path) else tools.create_asset(
+            mat_name, mat_dir, u.Material, u.MaterialFactoryNew())
         assert mat, f'Failed to create {mat_name}'
+        ed.delete_all_material_expressions(mat)
         mat.set_editor_property('blend_mode', u.BlendMode.BLEND_TRANSLUCENT)
         mat.set_editor_property('translucency_lighting_mode',
                                 u.TranslucencyLightingMode.TLM_SURFACE_PER_PIXEL_LIGHTING)
@@ -126,20 +126,28 @@ def ensure_translucent_mat(mat_name, tint_rgb, opacity, roughness, ior):
                 n.set_editor_property(k, v)
             return n
 
-        c_tint = node(u.MaterialExpressionVectorParameter, -420, -180,
-                      parameter_name='Tint',
-                      default_value=u.LinearColor(tint_rgb[0], tint_rgb[1], tint_rgb[2], 1.0))
-        s_op = node(u.MaterialExpressionScalarParameter, -420, 80,
-                    parameter_name='Opacity', default_value=opacity)
-        s_rgh = node(u.MaterialExpressionScalarParameter, -420, 220,
-                     parameter_name='Roughness', default_value=roughness)
-        s_spec = node(u.MaterialExpressionScalarParameter, -420, 360,
-                      parameter_name='Specular', default_value=0.95)
-        s_ior = node(u.MaterialExpressionScalarParameter, -420, 500,
-                     parameter_name='Refraction', default_value=ior)
+        c_base = node(u.MaterialExpressionVectorParameter, -460, -240,
+                      parameter_name='BaseColor',
+                      default_value=u.LinearColor(0.04, 0.14, 0.05, 1.0))
+        s_op_min = node(u.MaterialExpressionScalarParameter, -620, 0,
+                        parameter_name='OpacityMin', default_value=0.08)
+        s_op_max = node(u.MaterialExpressionScalarParameter, -620, 120,
+                        parameter_name='OpacityMax', default_value=0.58)
+        fresnel = node(u.MaterialExpressionFresnel, -620, 260,
+                       exponent=3.2, base_reflect_fraction=0.04)
+        op_lerp = node(u.MaterialExpressionLinearInterpolate, -320, 110)
+        s_rgh = node(u.MaterialExpressionScalarParameter, -460, 380,
+                     parameter_name='Roughness', default_value=0.03)
+        s_spec = node(u.MaterialExpressionScalarParameter, -460, 500,
+                      parameter_name='Specular', default_value=1.0)
+        s_ior = node(u.MaterialExpressionScalarParameter, -460, 620,
+                     parameter_name='Refraction', default_value=1.08)
 
-        assert ed.connect_material_property(c_tint, '', u.MaterialProperty.MP_BASE_COLOR)
-        assert ed.connect_material_property(s_op, '', u.MaterialProperty.MP_OPACITY)
+        assert ed.connect_material_expressions(s_op_min, '', op_lerp, 'A')
+        assert ed.connect_material_expressions(s_op_max, '', op_lerp, 'B')
+        assert ed.connect_material_expressions(fresnel, '', op_lerp, 'Alpha')
+        assert ed.connect_material_property(c_base, '', u.MaterialProperty.MP_BASE_COLOR)
+        assert ed.connect_material_property(op_lerp, '', u.MaterialProperty.MP_OPACITY)
         assert ed.connect_material_property(s_rgh, '', u.MaterialProperty.MP_ROUGHNESS)
         assert ed.connect_material_property(s_spec, '', u.MaterialProperty.MP_SPECULAR)
         assert ed.connect_material_property(s_ior, '', u.MaterialProperty.MP_REFRACTION)
@@ -147,6 +155,47 @@ def ensure_translucent_mat(mat_name, tint_rgb, opacity, roughness, ior):
         save(mat)
     mat = lib.load_asset(path)
     assert isinstance(mat, u.Material), path
+    assert mat.get_editor_property('blend_mode') == u.BlendMode.BLEND_TRANSLUCENT, path
+    assert mat.get_editor_property('translucency_lighting_mode') == u.TranslucencyLightingMode.TLM_SURFACE_PER_PIXEL_LIGHTING, path
+    return mat
+
+
+def ensure_molotov_liquid_mat(mat_name='M_Salt_Molotov_Liquid'):
+    """Opaque glossy amber-orange gasoline shader (avoids translucent-inside-translucent haze)."""
+    path = mat_dir + '/' + mat_name
+    if not verify:
+        mat = lib.load_asset(path) if lib.does_asset_exist(path) else tools.create_asset(
+            mat_name, mat_dir, u.Material, u.MaterialFactoryNew())
+        assert mat, f'Failed to create {mat_name}'
+        ed.delete_all_material_expressions(mat)
+        mat.set_editor_property('blend_mode', u.BlendMode.BLEND_OPAQUE)
+
+        def node(cls, x, y, **kw):
+            n = ed.create_material_expression(mat, cls, x, y)
+            for k, v in kw.items():
+                n.set_editor_property(k, v)
+            return n
+
+        c_base = node(u.MaterialExpressionVectorParameter, -420, -200,
+                      parameter_name='BaseColor',
+                      default_value=u.LinearColor(0.56, 0.17, 0.015, 1.0))
+        s_rgh = node(u.MaterialExpressionScalarParameter, -420, 40,
+                     parameter_name='Roughness', default_value=0.05)
+        s_spec = node(u.MaterialExpressionScalarParameter, -420, 160,
+                      parameter_name='Specular', default_value=0.92)
+        c_emis = node(u.MaterialExpressionVectorParameter, -420, 300,
+                      parameter_name='EmissiveColor',
+                      default_value=u.LinearColor(0.08, 0.025, 0.002, 1.0))
+
+        assert ed.connect_material_property(c_base, '', u.MaterialProperty.MP_BASE_COLOR)
+        assert ed.connect_material_property(s_rgh, '', u.MaterialProperty.MP_ROUGHNESS)
+        assert ed.connect_material_property(s_spec, '', u.MaterialProperty.MP_SPECULAR)
+        assert ed.connect_material_property(c_emis, '', u.MaterialProperty.MP_EMISSIVE_COLOR)
+        ed.layout_material_expressions(mat)
+        save(mat)
+    mat = lib.load_asset(path)
+    assert isinstance(mat, u.Material), path
+    assert mat.get_editor_property('blend_mode') == u.BlendMode.BLEND_OPAQUE, path
     return mat
 
 
@@ -201,8 +250,8 @@ first_name = sorted(manifest.keys())[0]
 master = ensure_master_pbr(*imported_tex[first_name])
 report['assets'].append('Pickups/Salt/Props/Materials/M_SaltPropPBR.uasset')
 
-m_glass = ensure_translucent_mat('M_Salt_Molotov_Glass', (0.58, 0.78, 0.54), 0.30, 0.045, 1.52)
-m_liquid = ensure_translucent_mat('M_Salt_Molotov_Liquid', (0.76, 0.24, 0.02), 0.72, 0.08, 1.44)
+m_glass = ensure_molotov_glass_mat('M_Salt_Molotov_Glass')
+m_liquid = ensure_molotov_liquid_mat('M_Salt_Molotov_Liquid')
 report['assets'].append('Pickups/Salt/Props/Materials/M_Salt_Molotov_Glass.uasset')
 report['assets'].append('Pickups/Salt/Props/Materials/M_Salt_Molotov_Liquid.uasset')
 

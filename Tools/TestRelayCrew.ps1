@@ -219,9 +219,10 @@ function Confirm-RelayEvents([string]$Map,[string]$Text,$Events,$Report){
                 ++$Report.casts[$v]
             }
             'relay.assist' {
-                $injector=($seq -ge 2 -and $Events[$seq-2].event -eq 'relay.restore' -and $Events[$seq-2].ms -eq $now -and
+                $injector=(!$cast -or $cast.ms -ne $now -or $cast.role -ne 2) -and
+                    $seq -ge 2 -and $Events[$seq-2].event -eq 'relay.restore' -and $Events[$seq-2].ms -eq $now -and
                     $v -eq 2 -and $p.role -eq 2 -and $p.alive -and
-                    $roster[[int]$Events[$seq-2].actor].team -eq $p.team -and [int]$Events[$seq-2].actor -ne $id)
+                    $roster[[int]$Events[$seq-2].actor].team -eq $p.team -and [int]$Events[$seq-2].actor -ne $id
                 if($injector){
                     ++$p.assistsReceived
                     ++$Report.assists[$v]
@@ -240,7 +241,8 @@ function Confirm-RelayEvents([string]$Map,[string]$Text,$Events,$Report){
             'relay.restore' {
                 # Mender's contact heal is recorded immediately before its counter; injector heal precedes its assist.
                 $counter=$Events[$seq].event -eq 'relay.counter' -and $Events[$seq].actor -eq $id -and $Events[$seq].ms -eq $now
-                $injector=$Events[$seq].event -eq 'relay.assist' -and $Events[$seq].value -eq 2 -and $Events[$seq].ms -eq $now -and
+                $injector=(!$cast -or $cast.ms -ne $now -or $cast.role -ne 2) -and
+                    $Events[$seq].event -eq 'relay.assist' -and $Events[$seq].value -eq 2 -and $Events[$seq].ms -eq $now -and
                     $Events[$seq].actor -ne $id -and $roster[[int]$Events[$seq].actor].team -eq $p.team
                 if(!$p.alive -or $v -lt 0 -or $v -gt 35){throw "Invalid restoration at $seq"}
                 if($counter){

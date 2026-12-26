@@ -396,9 +396,33 @@ static void Daylight(AArenaState* Arena,bool High)
     Sun->RegisterComponent();
     auto* Fill=NewObject<USkyLightComponent>(Arena);
     Fill->SetMobility(EComponentMobility::Movable);
-    Fill->SetIntensity(1.5f);
+    const bool bDesertBounce=!High && Arena->Layout!=TEXT("2Fort");
+    Fill->SetIntensity(bDesertBounce?2.6f:Arena->Layout==TEXT("2Fort")?1.5f:2.4f);
+    if(bDesertBounce){
+        Fill->bLowerHemisphereIsBlack=false;
+        Fill->SetLowerHemisphereColor(FLinearColor(0.36f,0.28f,0.20f));
+    }
     Fill->SetRealTimeCapture(true);
     Fill->RegisterComponent();
+    if(bDesertBounce){
+        Fill->RecaptureSky();
+        auto* Bounce=NewObject<UDirectionalLightComponent>(Arena);
+        Bounce->SetMobility(EComponentMobility::Movable);
+        Bounce->SetWorldRotation(FRotator(-28.f,High?133.f:-119.f,0.f));
+        Bounce->SetCastShadows(false);
+        Bounce->SetAtmosphereSunLight(false);
+        Bounce->SetLightColor(FLinearColor(.88f,.90f,.96f));
+        Bounce->SetIntensity(2.6f);
+        Bounce->RegisterComponent();
+        auto* SandBounce=NewObject<UDirectionalLightComponent>(Arena);
+        SandBounce->SetMobility(EComponentMobility::Movable);
+        SandBounce->SetWorldRotation(FRotator(-35.f,High?-137.f:151.f,0.f));
+        SandBounce->SetCastShadows(false);
+        SandBounce->SetAtmosphereSunLight(false);
+        SandBounce->SetLightColor(FLinearColor(.98f,.88f,.74f));
+        SandBounce->SetIntensity(1.1f);
+        SandBounce->RegisterComponent();
+    }
     auto* Haze=NewObject<UExponentialHeightFogComponent>(Arena);
     Haze->SetMobility(EComponentMobility::Movable);
     Haze->SetFogDensity(High?.025f:.017f);
@@ -484,11 +508,13 @@ static void Markers(AArenaState* Arena,const FFortressMap& Map)
         for(double Y:{-1.,1.})
             Detail((R.Start+R.End)*.5+FVector(0,Y*(R.Width*.5-9),1.5),{Span.Size(),12,1.5},Gold,.32f)->SetWorldRotation(Tilt);
     }
-    const double Height=High?380.:Arena->Layout==TEXT("2Fort")?302.:312.;
-    for(double X:{-490.,490.}){
-        Detail({X,0,Height-6},{32,235,12},Steel);
-        Detail({X,0,Height-13},{17,214,4},White,4);
-        Lamp({X,0,Height-29},White,1850);
+    if(Arena->Layout!=TEXT("Well") && Arena->Layout!=TEXT("Badlands") && Arena->Layout!=TEXT("Dustbowl")){
+        const double Height=High?380.:Arena->Layout==TEXT("2Fort")?302.:312.;
+        for(double X:{-490.,490.}){
+            Detail({X,0,Height-6},{32,235,12},Steel);
+            Detail({X,0,Height-13},{17,214,4},White,4);
+            Lamp({X,0,Height-29},White,1850);
+        }
     }
     // Keep all scenery beyond the enclosing collision walls.
     FRandomStream Site(High?7817:419);

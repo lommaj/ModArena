@@ -1337,7 +1337,7 @@ emit('SpyPack')
 rail(26, 20)
 harness(26, 20)
 # Welded main toolbox body (lifted brushed Steel) + reinforced lid (Signal) + crisp Nickel trim/seams
-# Uses bright diffuse-capable Signal rear service panel & Bronze holster so D3D12 rear shadows never crush black.
+# Uses bright diffuse-capable Signal rear service panel & brushed Steel/Copper holster so D3D12 rear shadows never crush black.
 box(-8.4, 0, -1.5, 10.8, 19.6, 18.8, S, 0.95)
 box(-8.4, 0, 9.0, 11.4, 20.6, 4.6, A, 0.80)
 # Crisp recessed shadow seam groove & raised Nickel bezel lip separating lid from box
@@ -1394,13 +1394,15 @@ for cy_off, cm in ((-11.8, A), (-14.1, O)):
     box(-6.9, cy_off, -6.3, 3.6, 1.05, 1.35, cm, 0.12, 22)
     box(-5.1, cy_off, -7.2, 1.8, 0.85, 0.95, N, 0.08, 32)
 
-# FRONT-LOWER RIGHT WRENCH HOLSTER (lifted Bronze pouch + Nickel collar & rivets) + real sculpted hollow U-JAW open-end wrench!
-box(-14.08, 5.2, -0.8, 0.42, 4.2, 10.0, O, 0.08)
+# FRONT-LOWER RIGHT WRENCH HOLSTER (warm Bronze pouch + Nickel backplate/collars/rivets + Copper strap) + real sculpted hollow U-JAW open-end wrench!
+box(-14.08, 5.2, -0.8, 0.42, 4.2, 10.0, N, 0.08)
 box(-14.32, 5.2, -0.8, 1.48, 3.8, 9.6, B, 0.22)
-box(-14.36, 5.2, -5.45, 1.66, 4.05, 0.72, S, 0.12)
+box(-14.38, 5.2, -1.95, 1.56, 3.92, 1.35, C, 0.08)
+box(-14.36, 5.2, -5.45, 1.66, 4.05, 0.72, N, 0.12)
 box(-14.88, 5.2, 3.2, 1.1, 4.15, 1.35, N, 0.12)
-for ry in (3.75, 6.65):
-    bolt(-15.08, ry, -4.2, 0.22, axis='X')
+for rz in (-4.2, 1.65):
+    for ry in (3.75, 6.65):
+        bolt(-15.08, ry, rz, 0.22, axis='X')
 # Sculpted steel wrench shaft & REAL hollow U-shaped C-jaw head!
 box(-14.68, 5.2, 4.2, 0.72, 1.38, 7.6, N, 0.12)
 jaw_poly = [

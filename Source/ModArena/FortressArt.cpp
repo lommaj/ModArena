@@ -372,6 +372,14 @@ struct FSite
     void Cabinet(const FFortressMap::FBlock& Block)
     {
         const FVector C=Block.Center, E=Block.Size*.5;
+        if(Owner.Layout==TEXT("Dustbowl") && C.Z-E.Z>40. && E.Z<75. && E.X>=80. && E.Y>=80.){
+            const double Bottom=C.Z-E.Z;
+            for(double SX:{-1.,1.}) for(double SY:{-1.,1.}){
+                Box({C.X+SX*(E.X-24.),C.Y+SY*(E.Y-24.),Bottom*.5},{28.,28.,Bottom},Iron);
+                Box({C.X+SX*(E.X-24.),C.Y+SY*(E.Y-24.),12.},{40.,40.,24.},Zinc);
+            }
+            return;
+        }
         if(C.Z<=0 || E.Z<75 || E.X<54 || E.Y<54) return;
         const EFinish Team=C.X>0?Blue:C.X<0?Red:Petrol;
         const bool Unit=Cable && Block.Kind==1;
@@ -558,7 +566,8 @@ struct FSite
             }
         }
         for(const auto& Block:Data.Blocks) Cabinet(Block);
-        Walkway();
+        if(Owner.Layout!=TEXT("Well") && Owner.Layout!=TEXT("Badlands") && Owner.Layout!=TEXT("Dustbowl"))
+            Walkway();
         Flush();
     }
 };

@@ -69,11 +69,11 @@ namespace
             const FVector SegPos(PadCenter.X + FMath::Cos(Rad) * R, PadCenter.Y + FMath::Sin(Rad) * R, PadCenter.Z + Height * 0.5);
             S.BatchStatic(SegPos, {28., 106., Height}, SteelCol, 0.f, FRotator(0., Deg, 0.), nullptr, 1);
             S.BatchStatic(SegPos - FVector(FMath::Cos(Rad) * 16., FMath::Sin(Rad) * 16., 0.),
-                {6., 10., Height - 40.}, PurpleTrim, 2.8f, FRotator(0., Deg, 0.));
+                {6., 10., Height - 40.}, PurpleTrim, 0.6f, FRotator(0., Deg, 0.));
         }
         // Crown rim trim encircling upper balcony mouth
         const double BackY = bOpenNorth ? -258. : 258.;
-        S.BatchStatic(PadCenter + FVector(0., BackY, Height - 4.), {340., 28., 22.}, PurpleTrim, 2.4f);
+        S.BatchStatic(PadCenter + FVector(0., BackY, Height - 4.), {340., 28., 22.}, PurpleTrim, 0.5f);
         S.BatchStatic(PadCenter + FVector(0., BackY * 0.92, Height + 122.), {54., 22., 54.}, WarmGlow, 6.5f, FRotator(45., 0., 0.));
     }
 
@@ -108,9 +108,9 @@ void AArenaState::BuildCampingGrounds()
         FVector(1180, -680, 92), FVector(0, -1140, 552)
     }) AddOpponent(Start);
 
-    const FLinearColor Stone(.44f, .43f, .40f), Steel(.26f, .29f, .34f), Dark(.14f, .16f, .19f);
+    const FLinearColor Stone(.46f, .47f, .46f), Steel(.26f, .29f, .34f), Dark(.14f, .16f, .19f);
     const FLinearColor Torch(1.f, .62f, .24f), Cyan(.14f, .86f, 1.f);
-    const FLinearColor Crimson(.96f, .24f, .16f), TechPurple(0.56f, 0.36f, 0.16f);
+    const FLinearColor Crimson(.96f, .24f, .16f), TechPurple(0.28f, 0.30f, 0.33f);
 
     if (GetNetMode() != NM_DedicatedServer)
     {
@@ -233,7 +233,7 @@ void AArenaState::BuildCampingGrounds()
         for (double YCol : {-600., 600.})
         {
             auto* Pier = Panel({SX * 920., YCol, 220.}, {48., 48., 440.}, Stone, 0.f, false);
-            if (Pier) { Pier->ComponentTags.Add(TEXT("SkylineArt")); Pier->SetCastShadow(true); }
+            if (Pier) { Pier->ComponentTags.Add(TEXT("SkylineArt")); Pier->ComponentTags.Add(TEXT("W2Placeholder")); Pier->SetCastShadow(true); }
         }
     }
 

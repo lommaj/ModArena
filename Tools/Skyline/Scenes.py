@@ -84,12 +84,7 @@ for k,c,e in [('Signal',(.055,.83,1),5),('BlueArc',(.05,.52,1),3),('Rose', (1,.0
     color(k,c,.04,.29,e)
 # Standalone export slots mapping directly to existing 2K matte textured Nanite materials in UE5 (M_SC_Talus, M_SC_Sienna)
 for _mk,_mc in (('Talus',(.38,.31,.24)),('Sienna',(.48,.24,.15))):
-    _m=bpy.data.materials.new(_mk)
-    _m.use_nodes=True
-    _p=_m.node_tree.nodes['Principled BSDF']
-    _p['Base Color']=(*_mc,1.0)
-    _p['Metallic']=0.0
-    _p['Roughness']=0.95
+    color(_mk,_mc,0.0,0.95)
 manifest={'palette':palette,'meshes':{}}
 def scene(name):
     s=bpy.data.scenes.new(name)
@@ -122,9 +117,9 @@ def mesh(name,bev=0,fbx=True,sky=False):
             edges=[e for e in bm.edges if _can_bevel_edge(e,bev)]
             if edges:
                 bmesh.ops.bevel(bm,geom=edges,offset=bev,segments=3 if name.endswith('Launch') else 2,clamp_overlap=True,profile=.5,affect='EDGES')
-        if name in ('SM_SC_Riad','SM_SC_FacingWorlds','SM_SC_2Fort','SM_SC_FortCanal','SM_SC_Well','SM_SC_Badlands','SM_SC_Dustbowl') or name.startswith('SM_SC_Loose') or name in ('Step-through scooter','Citrus handcart','Tea tray and poufs'):
+        if name in ('SM_SC_Riad','SM_SC_FacingWorlds','SM_SC_2Fort','SM_SC_FortCanal','SM_SC_Well','SM_SC_Badlands','SM_SC_Dustbowl','SM_SC_Launch','SM_SC_LongestYard','SM_SC_CampingGrounds','SM_SC_Deck16','SM_SC_Inferno','SM_SC_Nuke','SM_SC_Office') or name.startswith('SM_SC_Loose') or name in ('Step-through scooter','Citrus handcart','Tea tray and poufs'):
             # Smooth rolled and turned surfaces, keeping hard breaks at rims/ledges.
-            _ang_lim=0.62 if name in ('SM_SC_Well','SM_SC_Badlands','SM_SC_Dustbowl') else 0.88
+            _ang_lim=0.55 if name=='SM_SC_Launch' else 0.62 if name in ('SM_SC_Well','SM_SC_Badlands','SM_SC_Dustbowl') else 0.65 if name in ('SM_SC_LongestYard','SM_SC_CampingGrounds','SM_SC_Deck16','SM_SC_Inferno','SM_SC_Nuke','SM_SC_Office') else 0.88
             bm.normal_update()
             for f in bm.faces:f.smooth=True
             for edge in bm.edges:
@@ -153,7 +148,7 @@ def mesh(name,bev=0,fbx=True,sky=False):
         bm.free()
         m.update()
     seams=None
-    if is_shell or name=='SM_SC_Riad':
+    if is_shell or name in ('SM_SC_Riad','SM_SC_Launch'):
         seams=_load_wall_seams()
         seams['resolve'](m,bpy.data.meshes['SM_SC_Riad'] if name=='SM_SC_DustII' else None,
                          cloth_uv=wool_coords if name in ('SM_SC_Riad','SM_SC_DustII') else None)
@@ -199,8 +194,10 @@ def mesh(name,bev=0,fbx=True,sky=False):
                     size=weaves.get(key,scan_info.get(key,('',170))[1])
                     a,b=((1,2),(0,2),(0,1))[axis]
                     values.extend([v[a]/size,v[b]/size])
-                elif keys[f.material_index] in ('Talus','Sienna'):
-                    values.extend([v[(axis+1)%3]/460,v[(axis+2)%3]/460])
+                elif keys[f.material_index] in ('Keel','Rainstone','Ceramica','Regolith','Talus','Sienna','Crust','Limewash','Packing','BluePine','Flax'):
+                    _pbr_sc={'Keel':220,'Rainstone':260,'Ceramica':220,'Regolith':320,'Talus':460,'Sienna':420,'Crust':360,'Limewash':260,'Packing':180,'BluePine':200,'Flax':180}[keys[f.material_index]]
+                    a,b=((1,2),(0,2),(0,1))[axis]
+                    values.extend([v[a]/_pbr_sc,v[b]/_pbr_sc])
                 else:values.extend([v[(axis+1)%3]/170,v[(axis+2)%3]/170])
         if values:
             if not all(isfinite(c) for c in values):
@@ -212,7 +209,7 @@ def mesh(name,bev=0,fbx=True,sky=False):
         def write():
             bpy.ops.export_scene.fbx(filepath=str(out/'FBX'/(name+'.fbx')),use_selection=True,apply_unit_scale=True,
                 mesh_smooth_type='FACE',axis_forward='-Y',axis_up='Z',add_leaf_bones=False,bake_anim=False,
-                use_triangles=True,use_tspace=is_shell or name=='SM_SC_Riad')
+                use_triangles=True,use_tspace=is_shell or name in ('SM_SC_Riad','SM_SC_Launch'))
         if name in ('SM_SC_Riad','SM_SC_2Fort','SM_SC_FacingWorlds'):seams['export_street'](write)
         else:write()
         manifest['meshes'][name]=[keys,len(m.loop_triangles)]
@@ -286,29 +283,40 @@ def arc(at,r,w,h,m,start=0,end=tau,n=64,axis='Z'):
     poly(pts,f,m)
 def polar(t,r,z):return (r*cos(t),r*sin(t),z)
 s=scene('00 • Launch assembly')
-tube((0,0,-5),(0,0,1.7),100,'Basalt',96,97)
-tube((0,0,1),(0,0,2.8),63,'Titanium',96)
-tube((0,0,2.7),(0,0,3.4),58,'Basalt',96)
-for r,w,z,m in [(98,2,1.4,'Titanium'),(88,2,2.3,'Brass'),(66,5,2.3,'Signal'),(58,1.6,3.4,'Signal'),(54,1,3.44,'Titanium')]:
-    arc((0,0,z),r,w,1.4,m,n=96)
+# Physically seated, non-coplanar Z-tiers (0.08-0.25 cm embed; zero hover gaps, zero Z-fighting).
+tube((0,0,-4.5),(0,0,1.60),100,'Basalt',96,96.5)
+arc((0,0,1.90),95.5,3.0,0.90,'Titanium',n=96)
+arc((0,0,2.05),89.5,2.0,1.10,'Brass',n=96)
+tube((0,0,0.0),(0,0,2.30),66.0,'Titanium',96)
+tube((0,0,2.15),(0,0,2.95),58.0,'Basalt',96)
+arc((0,0,2.60),63.7,3.0,0.90,'Signal',n=96)
+arc((0,0,3.15),56.9,1.4,0.80,'Titanium',n=96)
 for i in range(12):
     t=i*tau/12
-    arc((0,0,2.8),82,25,3.6,'Titanium',t-.234,t+.234,12)
-    arc((0,0,4.8),90,4,1.1,'Signal',t-.179,t+.179,10)
-    arc((0,0,4.71),78,9,1,'Basalt',t-.166,t+.166,10)
+    arc((0,0,2.75),77.75,20.5,2.80,'Titanium',t-.225,t+.225,12)
+    arc((0,0,3.55),90.0,3.6,2.10,'Signal',t-.175,t+.175,10)
+    arc((0,0,4.35),77.5,8.0,0.68,'Basalt',t-.162,t+.162,10)
     for j in range(-3,4):
         a=t+.044*j
-        box(polar(a,78,5.35),(7,1.65,.86),'Brass' if j==0 else 'Titanium',a+.24)
-    for a in (t-.204,t+.204):
-        tube(polar(a,84,4.3),polar(a,84,5.5),2.42,'Basalt',6)
-        tube(polar(a,84,5.4),polar(a,84,5.7),1.28,'Bone',6)
-for x,w in [(-18,27),(5,35),(29,26)]:
-    for sign in [-1,1]:
-        beam((x-16,w*sign,4.56),(x+4,0,4.56),11,2,'Signal')
+        box(polar(a,77.5,4.90),(6.0,1.6,0.72),'Brass' if j==0 else 'Titanium',a+.24)
+    for a in (t-.198,t+.198):
+        tube(polar(a,84.6,4.05),polar(a,84.6,5.08),2.05,'Basalt',6)
+        tube(polar(a,84.6,5.00),polar(a,84.6,5.42),1.15,'Bone',6)
+# Single solid V-chevron polygons embedded cleanly into inner Basalt dish (zero crossing wedges).
+for tip_x,half_w,back_dx,thick in [(-8.0,27.0,18.0,8.5),(15.0,34.0,20.0,9.5),(38.0,24.0,16.0,8.5)]:
+    pts_2d=[
+        (tip_x,0.0),
+        (tip_x-back_dx,half_w),
+        (tip_x-back_dx-thick,half_w),
+        (tip_x-thick*1.15,0.0),
+        (tip_x-back_dx-thick,-half_w),
+        (tip_x-back_dx,-half_w),
+    ]
+    prism([(px,py,2.82) for px,py in pts_2d],[(px,py,3.92) for px,py in pts_2d],'Signal')
 for sign in [-1,1]:
     for x in range(-16,17,8):
-        box((x,sign*43,3.72),(4,7,1),'Bone')
-launch=mesh('SM_SC_Launch',.32)
+        box((x,sign*43.5,3.18),(4.0,6.5,0.88),'Bone')
+launch=mesh('SM_SC_Launch',.24)
 # Sky uses a continuous UV sphere, with a duplicated meridian in UV space.
 N=192
 for j in range(97):
@@ -490,10 +498,24 @@ def chamber():
             tube(polar(a,377,h-100),polar(a,377,h),7,'Titanium')
             tube(polar(a,377,h-160),polar(a,377,h-105),14,'Halo',8,24)
 def dome(x,y,z,r,mat):
-    for j in range(14):
-        a,b=j*pi/28,(j+1)*pi/28
-        tube((x,y,z+r*sin(a)),(x,y,z+r*sin(b)),r*cos(a),mat,48,max(1,r*cos(b)))
-    tube((x,y,z+r),(x,y,z+r+117),11,'Brass',12,2)
+    n=48
+    rings=14
+    pts=[]
+    for j in range(rings+1):
+        a=j*pi/(2*rings)
+        rr=max(0.5,r*cos(a))
+        zz=z+r*sin(a)
+        for i in range(n):
+            t=tau*i/n
+            pts.append((x+rr*cos(t),y+rr*sin(t),zz))
+    fs=[tuple(reversed(range(n)))]
+    for j in range(rings):
+        for i in range(n):
+            ni=(i+1)%n
+            fs.append((j*n+i,j*n+ni,(j+1)*n+ni,(j+1)*n+i))
+    fs.append(tuple(range(rings*n,rings*n+n)))
+    poly(pts,fs,mat)
+    tube((x,y,z+r-4),(x,y,z+r+117),11,'Brass',12,2)
     arc((x,y,z),r,13,24,'Brass')
 scan_info=json.loads(Path(__file__).with_name('Riad.json').read_text())
 exec(Path(__file__).with_name('Riad.py').read_text(encoding='utf-8'),globals())
@@ -607,32 +629,41 @@ def district():
 def frontier():
     w,d=rows[1][5]/2,rows[1][6]/2
     def mesa_rock(cx,cy,h,r,mats,n=28,tiers=5):
-        """Weathered multi-tiered matte sandstone mesa/butte with smooth continuous cliff strata."""
+        """Manifold multi-tiered sandstone mesa/butte with zero internal horizontal caps."""
         p1=rng.uniform(0,tau)
         p2=rng.uniform(0,tau)
         p3=rng.uniform(0,tau)
         radii=[1.0+0.13*sin(2*tau*k/n+p1)+0.08*sin(3*tau*k/n+p2)+0.05*cos(5*tau*k/n+p3) for k in range(n)]
         ridge_dz=[0.045*sin(2*tau*k/n+p2)+0.03*cos(3*tau*k/n+p1) for k in range(n)]
         z0=-120.0
+        pts=[]
+        for t in range(tiers+1):
+            f=t/tiers
+            zz=z0+(h-z0)*f
+            sc=1.26-0.36*f
+            dz=(h-z0)*f if t>0 else 0.0
+            for k in range(n):
+                pts.append(V((cx+r*sc*radii[k]*cos(tau*k/n),
+                              cy+r*sc*radii[k]*sin(tau*k/n),
+                              zz+dz*ridge_dz[k])))
+        base_idx=len(verts)
+        verts.extend(mirror(v) for v in pts)
+        # Single bottom cap
+        faces.append(tuple(base_idx+k for k in reversed(range(n))))
+        cols.append(mats[0])
+        # Continuous outer tier walls (zero internal coplanar caps)
         for t in range(tiers):
-            f0=t/tiers
-            f1=(t+1)/tiers
-            za=z0+(h-z0)*f0
-            zb=z0+(h-z0)*f1
-            s0=1.26-0.36*f0
-            s1=(1.26-0.36*f1)*0.96
-            dz0=(h-z0)*f0 if t>0 else 0.0
-            dz1=(h-z0)*f1
-            bot=[V((cx+r*s0*radii[k]*cos(tau*k/n),
-                    cy+r*s0*radii[k]*sin(tau*k/n),
-                    za+dz0*ridge_dz[k])) for k in range(n)]
-            top=[V((cx+r*s1*radii[k]*cos(tau*k/n),
-                    cy+r*s1*radii[k]*sin(tau*k/n),
-                    zb+dz1*ridge_dz[k])) for k in range(n)]
-            prism(bot,top,mats[t%len(mats)])
+            tm=mats[t%len(mats)]
+            for k in range(n):
+                nk=(k+1)%n
+                faces.append((base_idx+t*n+k,base_idx+t*n+nk,base_idx+(t+1)*n+nk,base_idx+(t+1)*n+k))
+                cols.append(tm)
+        # Single top cap
+        faces.append(tuple(base_idx+tiers*n+k for k in range(n)))
+        cols.append(mats[(tiers-1)%len(mats)])
     # Continuous overlapping matte rock canyon rim using a superellipse perimeter so corners,
     # end sheds, wind turbine, and water tower legs stay completely clear of the rock skirt.
-    # Well ring is pushed further outward (w+3250, d+3250, r=700..1080) to silhouette all rear sheds.
+    # Well ring sits at (w+3650, d+3650, h=620..1080) to silhouette all rear sheds.
     count=48
     def _rim_pt(angle,rx,ry,exp_p=0.42):
         ca,sa=cos(angle),sin(angle)
@@ -658,22 +689,60 @@ def frontier():
             out.append((ang,px,py))
         return out
     if name in ['Badlands','Dustbowl']:
-        rim=_rim_samples(w+3050,d+2950,0.42,count)
+        # Single-shell continuous lofted buttes with world-Z Sienna strata raised above perimeter walls
+        # (no internal coplanar caps so WallSeams never slices adjacent mesas into scraps).
+        count_bd=56 if name=='Dustbowl' else count
+        rim=_rim_samples(w+3450 if name=='Dustbowl' else w+3050,d+3350 if name=='Dustbowl' else d+2950,0.42,count_bd)
+        z_breaks=[-140.0,260.0,640.0,940.0,1180.0]
         for a,bx,by in rim:
             rad_jitter=rng.uniform(0.97,1.03)
             x,y=bx*rad_jitter,by*rad_jitter
-            # Smooth harmonic rim height keeps the Sienna stratum aligned across adjacent blocks
-            h=1360.0+240.0*sin(3.0*a+0.4)+150.0*cos(5.0*a-0.7)
-            r=rng.uniform(760,1080)
-            mesa_rock(x,y,h,r,['Talus','Talus','Sienna','Talus','Talus'],n=28,tiers=5)
+            if name=='Dustbowl':
+                h=1380.0+200.0*sin(3.0*a+0.4)+120.0*cos(5.0*a-0.7)
+                r=rng.uniform(860,1180)
+                n_pts=28
+                p1,p2,p3=rng.uniform(0,tau),rng.uniform(0,tau),rng.uniform(0,tau)
+                radii=[1.0+0.11*sin(2*tau*k/n_pts+p1)+0.06*sin(3*tau*k/n_pts+p2)+0.04*cos(5*tau*k/n_pts+p3) for k in range(n_pts)]
+                edges=[zb for zb in z_breaks if zb<h-60.0]+[h]
+                span=max(1.0,h+140.0)
+                pts=[]
+                for zz in edges:
+                    f=(zz+140.0)/span
+                    sc=1.22-0.34*f
+                    for k in range(n_pts):
+                        pts.append(V((x+r*sc*radii[k]*cos(tau*k/n_pts),y+r*sc*radii[k]*sin(tau*k/n_pts),zz)))
+                base_idx=len(verts)
+                verts.extend(mirror(v) for v in pts)
+                faces.append(tuple(base_idx+k for k in reversed(range(n_pts))))
+                cols.append('Talus')
+                for ti in range(len(edges)-1):
+                    za,zb=edges[ti],edges[ti+1]
+                    mat='Sienna' if (za>=639.0 and zb<=941.0) else 'Talus'
+                    for k in range(n_pts):
+                        nk=(k+1)%n_pts
+                        faces.append((base_idx+ti*n_pts+k,base_idx+ti*n_pts+nk,base_idx+(ti+1)*n_pts+nk,base_idx+(ti+1)*n_pts+k))
+                        cols.append(mat)
+                top_off=(len(edges)-1)*n_pts
+                faces.append(tuple(base_idx+top_off+k for k in range(n_pts)))
+                cols.append('Talus')
+            else:
+                h=1360.0+240.0*sin(3.0*a+0.4)+150.0*cos(5.0*a-0.7)
+                r=rng.uniform(760,1080)
+                mesa_rock(x,y,h,r,['Talus','Talus','Sienna','Talus','Talus'],n=28,tiers=5)
     else:
-        rim=_rim_samples(w+3250,d+3250,0.45,count)
+        rim=_rim_samples(w+3650,d+3650,0.45,count)
         for a,bx,by in rim:
             rad_jitter=rng.uniform(0.97,1.03)
             x,y=bx*rad_jitter,by*rad_jitter
-            h=rng.uniform(860,1780)
+            h=rng.uniform(620,1080)
             r=rng.uniform(700,1080)
             mesa_rock(x,y,h,r,['Talus','Stone','Talus','Stone'],n=24,tiers=4)
+    # Disjoint exterior canyon-floor apron (top Z=-4.0) seals sky-void moat outside playable bounds.
+    _pad=5200.0
+    box((-(w+_pad*0.5),0.0,-16.0),(_pad,(d+_pad)*2.0,24.0),'Talus')
+    box(((w+_pad*0.5),0.0,-16.0),(_pad,(d+_pad)*2.0,24.0),'Talus')
+    box((0.0,-(d+_pad*0.5),-16.0),(w*2.0,_pad,24.0),'Talus')
+    box((0.0,(d+_pad*0.5),-16.0),(w*2.0,_pad,24.0),'Talus')
     for s in [-1,1]:
         x,y=(w+649)*s,860*s
         if name=='Well':
@@ -715,7 +784,7 @@ def frontier():
             prism([(x-622,y-426,h-4),(x+622,y-426,h-4),(x,y-426,h+214)],
                   [(x-622,y+426,h-4),(x+622,y+426,h-4),(x,y+426,h+214)],bmat)
             for t in (-1,1):
-                beam((x,y,h+225),(x+680*t,y,h),960,34,'Titanium')
+                beam((x,y,h+225),(x+645*t,y,h),960,34,'Titanium')
             for t in range(-3,4):box((x+t*142,y-s*432,h-132),(117,19,165),'Windows' if rng.random()<.38 else 'Glass')
 def camera(s,p,t):
     a=link('Review camera',bpy.data.cameras.new('Lens'))
@@ -746,7 +815,8 @@ def _build_pass_helpers():
     return SimpleNamespace(
         bpy=bpy,bmesh=bmesh,V=V,Q=Q,Matrix=Matrix,
         mirror=mirror,color=color,scene=scene,link=link,mesh=mesh,clear=clear,
-        poly=poly,prism=prism,box=box,beam=beam,tube=tube,arc=arc,polar=polar,
+        poly=poly,prism=prism,box=box,beam=beam,tube=tube,hollow_tube=hollow_tube,arc=arc,polar=polar,
+        box_quat_note="Q((w,x,y,z))",
         dome=dome,platform=platform,spire=spire,camera=camera,
         orbital=orbital,chamber=chamber,district=district,frontier=frontier,
         row_bounds=_row_bounds,box_overlaps=_box_overlaps,asteroid_box=_asteroid_box,

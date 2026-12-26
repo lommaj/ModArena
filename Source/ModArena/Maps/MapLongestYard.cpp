@@ -43,18 +43,18 @@ namespace
         S.Teleporters.Add({Entry, Exit, ExitYaw, 96.f});
         // Base collar & glowing floor ring
         S.BatchStatic(Entry + FVector(0, 0, 4.), {184., 184., 8.}, ObsidianCol);
-        S.BatchStatic(Entry + FVector(0, 0, 8.), {148., 148., 4.}, GoldCol, 3.2f);
+        S.BatchStatic(Entry + FVector(0, 0, 8.), {148., 148., 4.}, GoldCol, 1.8f);
         // Twin curved inward-leaning golden blade fins framing the portal energy sheet
         for (double Side : {-1., 1.})
         {
             S.BatchStatic(Entry + FVector(0, Side * 92., 118.), {34., 28., 224.}, ObsidianCol, 0.f, FRotator(0., 0., Side * -12.));
-            S.BatchStatic(Entry + FVector(0, Side * 82., 122.), {40., 16., 212.}, GoldCol, 2.2f, FRotator(0., 0., Side * -12.));
-            S.BatchStatic(Entry + FVector(0, Side * 54., 228.), {38., 66., 24.}, GoldCol, 1.8f, FRotator(0., 0., Side * 28.));
+            S.BatchStatic(Entry + FVector(0, Side * 82., 122.), {40., 16., 212.}, GoldCol, 1.6f, FRotator(0., 0., Side * -12.));
+            S.BatchStatic(Entry + FVector(0, Side * 54., 228.), {38., 66., 24.}, GoldCol, 1.4f, FRotator(0., 0., Side * 28.));
         }
-        S.BatchStatic(Entry + FVector(0, 0, 120.), {10., 126., 208.}, CoreCol, 6.2f);
+        S.BatchStatic(Entry + FVector(0, 0, 120.), {10., 126., 208.}, CoreCol, 3.6f);
         // Exit receiver ring
         S.BatchStatic(Exit + FVector(0, 0, 3.), {156., 156., 6.}, ObsidianCol);
-        S.BatchStatic(Exit + FVector(0, 0, 6.), {128., 128., 4.}, GoldCol, 4.2f);
+        S.BatchStatic(Exit + FVector(0, 0, 6.), {128., 128., 4.}, GoldCol, 2.0f);
         ArenaClassicHelpers::AddLamp(S, Entry + FVector(0, 0, 125.), GoldCol, 52.f, 480.f);
         ArenaClassicHelpers::AddLamp(S, Exit + FVector(0, 0, 64.), CoreCol, 24.f, 320.f);
     }
@@ -122,23 +122,24 @@ void AArenaState::BuildLongestYard()
     }
     BatchStatic({0., -180., 1.}, {1300., 18., 2.}, TrimSteel);
     AddLamp(*this, {0, -180, 440}, WarmWhite, 68.f, 2100.f);
+    AddLamp(*this, {0, -340, 110}, WarmWhite, 34.f, 760.f);
 
     // Iconic Central Beveled 3-Pad Trapezoidal Kiosk (decorative landmark framing main deck)
     {
         const FVector Kiosk(0., -180., 0.);
         BatchStatic(Kiosk + FVector(0., 0., 26.), {220., 260., 52.}, TrimSteel);
-        BatchStatic(Kiosk + FVector(0., 0., 54.), {140., 170., 10.}, Gold, 1.8f);
+        BatchStatic(Kiosk + FVector(0., 0., 54.), {140., 170., 10.}, Gold, 1.6f);
         // 3 angled visual golden chevron faces pointing West (-X), East (+X), and North (+Y)
-        BatchStatic(Kiosk + FVector(-118., 0., 34.), {62., 128., 12.}, Gold, 3.6f, FRotator(36., 0., 0.));
-        BatchStatic(Kiosk + FVector(118., 0., 34.), {62., 128., 12.}, Gold, 3.6f, FRotator(-36., 0., 0.));
-        BatchStatic(Kiosk + FVector(0., 138., 34.), {128., 62., 12.}, Gold, 3.6f, FRotator(0., 0., -36.));
+        BatchStatic(Kiosk + FVector(-118., 0., 34.), {62., 128., 12.}, Gold, 1.9f, FRotator(36., 0., 0.));
+        BatchStatic(Kiosk + FVector(118., 0., 34.), {62., 128., 12.}, Gold, 1.9f, FRotator(-36., 0., 0.));
+        BatchStatic(Kiosk + FVector(0., 138., 34.), {128., 62., 12.}, Gold, 1.9f, FRotator(0., 0., -36.));
     }
 
     // Iconic Golden Teleporter Arch on Lower Main Deck -> High Overhang Canopy Deck
     AddGoldenTeleporter(*this, {-460, 220, 0}, {-220, -1380, 520}, 0.f, Gold, TrimSteel, Cyan);
 
     // Slanted Golden Accelerator aesthetic on North lip facing isolated Railgun island (v02_03m11s_022.jpg)
-    BatchStatic({0., 595., 22.}, {220., 130., 14.}, Gold, 3.2f, FRotator(0., 0., -22.));
+    BatchStatic({0., 595., 22.}, {220., 130., 14.}, Gold, 1.8f, FRotator(0., 0., -22.));
     AddTorchPillar(*this, {-240., 580., 0.}, StoneWall, Gold);
     AddTorchPillar(*this, {240., 580., 0.}, StoneWall, Gold);
     // Green slug ammo crate visual props flanking accelerator approach
@@ -157,7 +158,7 @@ void AArenaState::BuildLongestYard()
     for (double YPos : {-440., 120.})
     {
         BatchStatic({1066., YPos, 44.}, {16., 220., 88.}, TrimSteel);
-        BatchStatic({1056., YPos, 54.}, {6., 188., 38.}, WarmWhite, 6.2f);
+        BatchStatic({1056., YPos, 54.}, {6., 188., 38.}, WarmWhite, 3.4f);
     }
 
     // -------------------------------------------------------------------------
@@ -184,12 +185,12 @@ void AArenaState::BuildLongestYard()
     for (double XSpot : {-220., 0., 220.})
     {
         BatchStatic({XSpot, -1480., 910.}, {36., 36., 24.}, TrimSteel, 0.f, FRotator(0., 0., 32.));
-        BatchStatic({XSpot, -1505., 888.}, {28., 28., 6.}, WarmWhite, 5.2f, FRotator(0., 0., 32.));
+        BatchStatic({XSpot, -1505., 888.}, {28., 28., 6.}, WarmWhite, 3.0f, FRotator(0., 0., 32.));
         AddLamp(*this, {XSpot, -1580., 810.}, WarmWhite, 42.f, 680.f);
     }
     // Armor pedestal centered beneath awning
     BatchStatic({0, -1680, 534}, {112., 112., 28.}, TrimSteel);
-    BatchStatic({0, -1680, 549}, {88., 88., 4.}, Gold, 4.2f);
+    BatchStatic({0, -1680, 549}, {88., 88., 4.}, Gold, 2.0f);
     AddLamp(*this, {0, -1420, 740}, Violet, 44.f, 1000.f);
 
     // -------------------------------------------------------------------------
@@ -200,7 +201,7 @@ void AArenaState::BuildLongestYard()
     AddLamp(*this, {0, 1480, 520}, Cyan, 44.f, 1050.f);
     // Low framing crown rail at rear of island
     BatchStatic({0, 1806, 290}, {420., 22., 96.}, TrimSteel);
-    BatchStatic({0, 1806, 340}, {428., 26., 6.}, Cyan, 4.2f);
+    BatchStatic({0, 1806, 340}, {428., 26., 6.}, Cyan, 2.2f);
 
     // -------------------------------------------------------------------------
     // 5. Compact Floating Mid-Air Quad Damage Island (X=-1080, Y=-340, Z=260)
@@ -210,7 +211,7 @@ void AArenaState::BuildLongestYard()
     for (double SX : {-1., 1.})
     {
         BatchStatic({-1080. + SX * 238., -340., 286.}, {88., 164., 16.}, TrimSteel, 0.f, FRotator(SX * 28., 0., 0.));
-        BatchStatic({-1080. + SX * 238., -340., 296.}, {64., 132., 4.}, Gold, 4.8f, FRotator(SX * 28., 0., 0.));
+        BatchStatic({-1080. + SX * 238., -340., 296.}, {64., 132., 4.}, Gold, 2.2f, FRotator(SX * 28., 0., 0.));
     }
     AddLamp(*this, {-1080, -340, 490}, Violet, 40.f, 900.f);
 

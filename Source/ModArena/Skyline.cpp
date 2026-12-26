@@ -36,10 +36,10 @@ static UStaticMeshComponent* Place(AArenaState& S,FString Name,FVector At,double
 void LaunchPad(AArenaState& S,FVector At,FVector Target,float Radius,FLinearColor Color)
 {
     if(S.GetNetMode()==NM_DedicatedServer) return;
-    if(auto* C=Place(S,TEXT("Launch"),At+FVector(0,0,2.0),(Target-At).Rotation().Yaw,Radius/100.)){
+    if(auto* C=Place(S,TEXT("Launch"),At+FVector(0,0,1.0),(Target-At).Rotation().Yaw,Radius/100.)){
         for(int32 I=0;I<C->GetNumMaterials();++I){
             if(C->GetMaterialSlotNames()[I].ToString().Contains(TEXT("Signal"))){
-                if(auto* D=C->CreateDynamicMaterialInstance(I)) D->SetVectorParameterValue(TEXT("Tint"),Color*0.62f);
+                if(auto* D=C->CreateDynamicMaterialInstance(I)) D->SetVectorParameterValue(TEXT("Tint"),Color*0.40f);
             }
         }
     }
@@ -156,6 +156,14 @@ bool CladArena(AArenaState& S)
         Edge->SetLightColor(FLinearColor(1.f,.57f,.34f));
         Edge->SetIntensity(3.9f);
         Edge->RegisterComponent();
+        auto* CanyonFill=NewObject<UDirectionalLightComponent>(&S);
+        CanyonFill->SetMobility(EComponentMobility::Movable);
+        CanyonFill->SetWorldRotation(FRotator(-24,-47,0));
+        CanyonFill->SetCastShadows(false);
+        CanyonFill->SetAtmosphereSunLight(false);
+        CanyonFill->SetLightColor(FLinearColor(.58f,.72f,.96f));
+        CanyonFill->SetIntensity(2.0f);
+        CanyonFill->RegisterComponent();
         TInlineComponentArray<UTextRenderComponent*> Labels(&S);
         for(auto* Label:Labels) Label->SetHiddenInGame(true);
         TInlineComponentArray<UDirectionalLightComponent*> Suns(&S);
@@ -244,6 +252,38 @@ void Dress(AArenaState& S)
         TEXT("Inferno"),TEXT("Nuke"),TEXT("Office")};
     if(Map!=TEXT("Orbital") && Map!=TEXT("2Fort") && Map!=TEXT("FacingWorlds") && !RebuiltWave2.Contains(Map))
         Place(S,Map,FVector::ZeroVector,0);
+    if(RebuiltWave2.Contains(Map)){
+        if(auto* Shell=Place(S,Map,FVector::ZeroVector,0)){
+            static const TSet<FName> Wave3Markers={
+                TEXT("M_SC_Keel"),TEXT("M_SC_Rainstone"),TEXT("M_SC_Limewash"),
+                TEXT("M_SC_Packing"),TEXT("M_SC_BluePine"),TEXT("M_SC_Sienna"),
+                TEXT("M_SC_Talus"),TEXT("M_SC_Ceramica"),TEXT("M_SC_Regolith")};
+            bool bHasWave3PBR=false;
+            for(int32 I=0;I<Shell->GetNumMaterials();++I){
+                if(auto* Mat=Shell->GetMaterial(I)){
+                    if(Wave3Markers.Contains(Mat->GetFName())){ bHasWave3PBR=true; break; }
+                }
+            }
+            if(bHasWave3PBR){
+                Shell->ComponentTags.Add(TEXT("Wave3Shell"));
+                TInlineComponentArray<UStaticMeshComponent*> Parts(&S);
+                for(auto* C:Parts){
+                    if(!C->GetStaticMesh() || C==Shell || C->ComponentHasTag(TEXT("Wave3Shell"))) continue;
+                    if(S.HealthItem && (C==S.HealthItem || C->GetAttachParent()==S.HealthItem)) continue;
+                    const bool bPlaceholder=C->ComponentHasTag(TEXT("W2Placeholder"));
+                    const bool bRawBlock=!C->ComponentHasTag(TEXT("SkylineArt")) &&
+                        C->GetStaticMesh()->GetName()==TEXT("SM_Panel");
+                    if(!bPlaceholder && !bRawBlock) continue;
+                    C->SetHiddenInGame(true);
+                    C->SetVisibility(false);
+                    C->SetCastShadow(false);
+                    C->SetAffectDistanceFieldLighting(false);
+                }
+            }else{
+                Shell->DestroyComponent();
+            }
+        }
+    }
     if(Map==TEXT("DustII")){
         // Keep the load-bearing shapes registered for shots and traversal.
         // A missing architectural mesh falls back to the visible blockout.
@@ -292,7 +332,8 @@ void Dress(AArenaState& S)
     // No extra shadow maps. The existing directional sun stays the key outdoors.
     auto* Fill=NewObject<UDirectionalLightComponent>(&S);
     Fill->SetMobility(EComponentMobility::Movable);
-    Fill->SetWorldRotation(FRotator(-57,-128,0));
+    const float FillYaw=Map==TEXT("Office")?-35.f:Map==TEXT("Inferno")?-48.f:Map==TEXT("Nuke")?-56.f:-128.f;
+    Fill->SetWorldRotation(FRotator(-57,FillYaw,0));
     Fill->SetCastShadows(false);
     Fill->SetLightColor(FLinearColor(.65f,.81f,1.f));
     Fill->SetIntensity(Map==TEXT("2Fort")?6.5f:Indoor?3.8f:Yaw?3.1f:2.35f);

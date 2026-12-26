@@ -207,12 +207,15 @@ void AArenaState::BuildInferno()
     SaltLamp(this, {-360, -1980, 340}, FLinearColor(1.f, .90f, .70f), 3800.f, 1400.f);
     SaltLamp(this, {340, -1980, 340}, FLinearColor(1.f, .90f, .70f), 3800.f, 1400.f);
     SaltLamp(this, {-500, 1300, 360}, FLinearColor(1.f, .92f, .76f), 2800.f, 1400.f);
+    SaltLamp(this, {-1250, 1150, 320}, FLinearColor(1.f, .90f, .72f), 3200.f, 1400.f);
+    SaltLamp(this, {-560, 920, 340}, FLinearColor(1.f, .90f, .72f), 3000.f, 1400.f);
+    SaltLamp(this, {-1120, -400, 360}, FLinearColor(1.f, .90f, .74f), 3200.f, 1500.f);
     SaltLamp(this, {-900, 1280, 480}, FLinearColor(1.f, .92f, .78f), 3200.f, 1800.f);
     SaltLamp(this, {400, -120, 520}, FLinearColor(1.f, .92f, .78f), 3400.f, 1900.f);
 
     // Decorative non-colliding Mediterranean village backdrop silhouettes outside perimeter (SkylineArt)
     auto Backdrop = [this](FVector At, FVector Sz, FLinearColor Col) {
-        if (auto* P = Panel(At, Sz, Col, 0.f, false)) { P->ComponentTags.Add(TEXT("SkylineArt")); P->SetCastShadow(false); }
+        if (auto* P = Panel(At, Sz, Col, 0.f, false)) { P->ComponentTags.Add(TEXT("SkylineArt")); P->ComponentTags.Add(TEXT("W2Placeholder")); P->SetCastShadow(false); }
     };
     const FLinearColor Cream(1.18f, 1.06f, .86f), Ochre(1.14f, .88f, .54f), VillaRed(.94f, .44f, .30f);
     const FLinearColor Cypress(.18f, .34f, .16f), Shutter(.22f, .34f, .24f);
@@ -244,6 +247,6 @@ void AArenaState::BuildInferno()
         Backdrop({X, Y, H + 38.}, {890., 520., 76.}, Roof);
     }
 
-    SaltSky(this, FRotator(-34, 42, 0), FLinearColor(1.f, .88f, .72f), 7.2f, FLinearColor(.94f, .76f, .58f), 0.012f);
+    SaltSky(this, FRotator(-42, -48, 0), FLinearColor(1.f, .88f, .72f), 7.2f, FLinearColor(.94f, .76f, .58f), 0.012f);
     DressArena();
 }

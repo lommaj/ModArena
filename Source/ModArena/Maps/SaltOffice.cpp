@@ -28,7 +28,7 @@ void AArenaState::BuildOffice()
     // Z=0 Lower Level: Exterior Snow Courtyard (West) & Garage Floor (North-West)
     // ------------------------------------------------------------------------
     SaltBox(*this, -3100, -2300, -360, 2300, -80, 0, Snow, 0, ESaltMat::Brick);
-    Panel({-1730, 0, 1}, {2740, 4600, 2}, Snow, 0.f, false);
+    if (auto* P = Panel({-1730, 0, 1}, {2740, 4600, 2}, Snow, 0.f, false)) P->ComponentTags.Add(TEXT("W2Placeholder"));
     SaltBox(*this, -360, -2300, 3100, 2300, -80, 0, Concrete, 0, ESaltMat::Brick);
     // Solid Brick exterior perimeter walls (impenetrable)
     SaltBox(*this, -3100, -2300, -2980, 2300, 0, 560, Brick, 0, ESaltMat::Brick);
@@ -38,17 +38,20 @@ void AArenaState::BuildOffice()
 
     // CT Rescue Zone, SWAT APC, snow crates & planter box
     Panel(SaltMap::RescueZone(TEXT("Office")) + FVector(0, 0, 3), {480, 480, 4}, RescueCol, 1.6f, false);
-    // Multi-part SWAT APC in the snow courtyard (hull, hood, windshield, 4 tires, turret, lightbar)
+    // Multi-part SWAT APC in the snow courtyard (collision footprint; visuals replaced by SM_SC_Office)
     SaltBox(*this, -1780, -560, -1240, -260, 28, 152, MetalVan, 5, ESaltMat::Metal);     // Main armored hull
     SaltBox(*this, -1240, -550, -1080, -270, 28, 108, MetalVan, 5, ESaltMat::Metal);     // Front hood/glacis
-    Panel({-1232, -410, 128}, {18, 232, 34}, FLinearColor(.10f, .16f, .24f), 0.1f, false); // Tinted windshield bar
+    auto W2Deco = [this](FVector At, FVector Sz, FLinearColor Col, float Glow = 0.f) {
+        if (auto* P = Panel(At, Sz, Col, Glow, false)) P->ComponentTags.Add(TEXT("W2Placeholder"));
+    };
+    W2Deco({-1232, -410, 128}, {18, 232, 34}, FLinearColor(.10f, .16f, .24f), 0.1f);     // Tinted windshield bar
     for (double WX : {-1660., -1240.}) for (double WY : {-578., -242.})
-        Panel({WX, WY, 34}, {82, 36, 68}, FLinearColor(.08f, .09f, .10f), 0.f, false);   // Chunky rubber tires
-    Panel({-1540, -410, 166}, {120, 120, 28}, MetalVan * 0.8f, 0.f, false);              // Roof turret hatch
-    Panel({-1340, -460, 164}, {26, 70, 16}, FLinearColor(.95f, .12f, .10f), 2.2f, false); // Red lightbar
-    Panel({-1340, -360, 164}, {26, 70, 16}, FLinearColor(.10f, .44f, 1.f), 2.2f, false);  // Blue lightbar
+        W2Deco({WX, WY, 34}, {82, 36, 68}, FLinearColor(.08f, .09f, .10f));              // Chunky rubber tires
+    W2Deco({-1540, -410, 166}, {120, 120, 28}, MetalVan * 0.8f);                         // Roof turret hatch
+    W2Deco({-1340, -460, 164}, {26, 70, 16}, FLinearColor(.95f, .12f, .10f), 2.2f);      // Red lightbar
+    W2Deco({-1340, -360, 164}, {26, 70, 16}, FLinearColor(.10f, .44f, 1.f), 2.2f);       // Blue lightbar
     for (double HY : {-500., -320.})
-        Panel({-1076, HY, 78}, {8, 36, 18}, FLinearColor(1.f, .96f, .80f), 2.4f, false); // Headlights
+        W2Deco({-1076, HY, 78}, {8, 36, 18}, FLinearColor(1.f, .96f, .80f), 2.4f);       // Headlights
     SaltBox(*this, -1680, 740, -1460, 960, 0, 118, DeskWood, 5, ESaltMat::Wood);    // Snow courtyard dumpster/crate
     SaltBox(*this, -1260, -1180, -1080, -980, 0, 112, DeskWood, 5, ESaltMat::Wood);
     SaltBox(*this, -1060, 240, -920, 520, 0, 96, Concrete, 0, ESaltMat::Sandstone); // Courtyard planter box
@@ -61,13 +64,13 @@ void AArenaState::BuildOffice()
     // Garage containment wall separating Garage from lower structural void
     SaltBox(*this, -360, 1090, 520, 1120, 0, 172, Concrete, 0, ESaltMat::Brick);
 
-    // Three ascending routes from Z=0 Snow Courtyard / Garage -> Z=192 2nd Floor + side curbs
+    // Three ascending routes from Z=0 Snow Courtyard / Garage -> Z=192 2nd Floor + side curbs (+14 cm clear of ramp face)
     SaltRampX(*this, -880, -360, -120, 360, 0, 192, Concrete, 0);                   // Front Stairs -> Main Hall
-    for (double SY : {-312., 72.})
-        Panel({-620., SY, 98.}, {520., 24., 196.}, Concrete * 1.15f, 0.f, false);
+    for (double SY : {-326., 86.})
+        W2Deco({-620., SY, 98.}, {520., 24., 196.}, Concrete * 1.15f);
     SaltRampX(*this, -880, -360, -1580, 340, 0, 192, Concrete, 0);                  // Side Stairs -> Long Hall
-    for (double SY : {-1762., -1398.})
-        Panel({-620., SY, 98.}, {520., 24., 196.}, Concrete * 1.15f, 0.f, false);
+    for (double SY : {-1776., -1384.})
+        W2Deco({-620., SY, 98.}, {520., 24., 196.}, Concrete * 1.15f);
     SaltRampX(*this, 0, 520, 1480, 400, 0, 192, Concrete, 0);                       // Garage Ramp -> Paper Room
 
     // ------------------------------------------------------------------------
@@ -83,9 +86,9 @@ void AArenaState::BuildOffice()
     SaltBox(*this, -400, -1220, -340, -560, 0, 258, Brick, 0, ESaltMat::Brick);
     SaltBox(*this, -400, -1220, -340, -560, 396, 472, Brick, 0, ESaltMat::Brick);
     SaltBox(*this, -384, -900, -356, -880, 258, 396, Drywall, 5, ESaltMat::Wood);   // Window mullion
-    Panel({-370., -890., 254.}, {88., 676., 18.}, FLinearColor(1.05f, 1.08f, 1.12f), 0.f, false); // Stone sill
-    Panel({-370., -890., 400.}, {88., 676., 18.}, FLinearColor(1.05f, 1.08f, 1.12f), 0.f, false); // Stone lintel
-    Panel({-370., -890., 327.}, {8., 648., 130.}, FLinearColor(.52f, .68f, .84f), 0.25f, false);  // Frosted blue pane
+    W2Deco({-370., -890., 254.}, {88., 676., 18.}, FLinearColor(1.05f, 1.08f, 1.12f));   // Stone sill
+    W2Deco({-370., -890., 400.}, {88., 676., 18.}, FLinearColor(1.05f, 1.08f, 1.12f));   // Stone lintel
+    W2Deco({-370., -890., 327.}, {8., 648., 130.}, FLinearColor(.52f, .68f, .84f), 0.25f); // Frosted blue pane
     // Pier between Sniper's Nest window & Front Stairs doorway
     SaltBox(*this, -400, -560, -340, -300, 0, 472, Brick, 0, ESaltMat::Brick);
     // Front Stairs doorway header (Y[-300..60], open Z[192..420])
@@ -97,9 +100,9 @@ void AArenaState::BuildOffice()
     SaltBox(*this, -400, 240, -340, 880, 396, 472, Brick, 0, ESaltMat::Brick);
     SaltBox(*this, -384, 440, -356, 460, 258, 396, Drywall, 5, ESaltMat::Wood);     // Left mullion
     SaltBox(*this, -384, 660, -356, 680, 258, 396, Drywall, 5, ESaltMat::Wood);     // Right mullion
-    Panel({-370., 560., 254.}, {88., 656., 18.}, FLinearColor(1.05f, 1.08f, 1.12f), 0.f, false);
-    Panel({-370., 560., 400.}, {88., 656., 18.}, FLinearColor(1.05f, 1.08f, 1.12f), 0.f, false);
-    Panel({-370., 560., 327.}, {8., 628., 130.}, FLinearColor(.52f, .68f, .84f), 0.25f, false);
+    W2Deco({-370., 560., 254.}, {88., 656., 18.}, FLinearColor(1.05f, 1.08f, 1.12f));
+    W2Deco({-370., 560., 400.}, {88., 656., 18.}, FLinearColor(1.05f, 1.08f, 1.12f));
+    W2Deco({-370., 560., 327.}, {8., 628., 130.}, FLinearColor(.52f, .68f, .84f), 0.25f);
     // Pier separating Lounge window from Garage roll-up shutter
     SaltBox(*this, -400, 880, -340, 1240, 0, 472, Brick, 0, ESaltMat::Brick);
     // Garage partially-raised 12 cm sheet-metal roll-up shutter (open underneath Z[0..192]!)
@@ -163,9 +166,9 @@ void AArenaState::BuildOffice()
     SaltLamp(this, {1920, 1340, 420}, FLinearColor(1.f, .92f, .80f), 2600.f, 1100.f);
     SaltLamp(this, {2540, 180, 420}, FLinearColor(1.f, .94f, .86f), 2400.f, 1100.f);
 
-    // Overcast winter corporate skyline backdrop & pale diffuse canopy (NoCollision, SkylineArt)
+    // Overcast winter corporate skyline backdrop (NoCollision, SkylineArt; replaced by SM_SC_Office)
     auto Deco = [this](FVector At, FVector Sz, FLinearColor Col, float Glow = 0.f) {
-        if (auto* P = Panel(At, Sz, Col, Glow, false)) { P->ComponentTags.Add(TEXT("SkylineArt")); P->SetCastShadow(false); }
+        if (auto* P = Panel(At, Sz, Col, Glow, false)) { P->ComponentTags.Add(TEXT("SkylineArt")); P->ComponentTags.Add(TEXT("W2Placeholder")); P->SetCastShadow(false); }
     };
     const FLinearColor TowerBlue(.32f, .40f, .52f), TowerGrey(.58f, .62f, .68f), SnowCap(1.35f, 1.40f, 1.50f);
     for (int32 I = -3; I <= 3; ++I)
@@ -180,19 +183,36 @@ void AArenaState::BuildOffice()
         Deco({I * 920., 2820., H * 0.5}, {760., 560., H}, (I & 1) ? TowerGrey : TowerBlue);
         Deco({I * 920., 2820., H + 16.}, {780., 580., 32.}, SnowCap);
     }
-    // High diffuse overcast winter sky haze + bright cool SkyLight (prevents harsh sunny blue sky)
-    Deco({0., 0., 2800.}, {18000., 18000., 40.}, FLinearColor(.78f, .83f, .90f), 0.72f);
     if (GetNetMode() != NM_DedicatedServer)
     {
         auto* OvercastSky = NewObject<USkyLightComponent>(this);
         OvercastSky->SetMobility(EComponentMobility::Movable);
         OvercastSky->SetLightColor(FLinearColor(.76f, .82f, .90f));
-        OvercastSky->SetIntensity(2.6f);
+        OvercastSky->SetIntensity(2.8f);
         OvercastSky->SetRealTimeCapture(false);
         OvercastSky->RegisterComponent();
     }
-    SaltLamp(this, {-1420, -410, 520}, FLinearColor(.86f, .92f, 1.f), 3800.f, 2200.f);
+    SaltLamp(this, {-640, -560, 340}, FLinearColor(.88f, .92f, 1.f), 3200.f, 1500.f);
+    SaltLamp(this, {-640, 480, 340}, FLinearColor(.88f, .92f, 1.f), 3200.f, 1500.f);
+    SaltLamp(this, {-640, -1480, 340}, FLinearColor(.88f, .92f, 1.f), 3000.f, 1500.f);
+    SaltLamp(this, {-1420, -410, 460}, FLinearColor(.86f, .92f, 1.f), 3800.f, 2200.f);
     SaltLamp(this, {-860, -680, 480}, FLinearColor(.88f, .92f, 1.f), 2800.f, 1600.f);
-    SaltSky(this, FRotator(-38, 122, 0), FLinearColor(.86f, .90f, .96f), 2.4f, FLinearColor(.76f, .82f, .88f), 0.055f);
+    if (GetNetMode() != NM_DedicatedServer)
+    {
+        auto* OppFill = NewObject<UDirectionalLightComponent>(this);
+        OppFill->SetMobility(EComponentMobility::Movable);
+        OppFill->SetWorldRotation(FRotator(-28.f, 145.f, 0.f));
+        OppFill->SetCastShadows(false);
+        OppFill->SetAtmosphereSunLight(false);
+        OppFill->SetLightColor(FLinearColor(.78f, .84f, .94f));
+        OppFill->SetIntensity(2.8f);
+        OppFill->RegisterComponent();
+    }
+    SaltSky(this, FRotator(-34, -36, 0), FLinearColor(.86f, .90f, .96f), 2.4f, FLinearColor(.76f, .81f, .88f), 0.022f);
+    if (auto* Fog = FindComponentByClass<UExponentialHeightFogComponent>())
+    {
+        Fog->SetStartDistance(2400.f);
+        Fog->SetFogMaxOpacity(0.88f);
+    }
     DressArena();
 }
