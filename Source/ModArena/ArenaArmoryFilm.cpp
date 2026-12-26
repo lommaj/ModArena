@@ -194,6 +194,18 @@ bool FArmoryMotionTest::RunTest(const FString&)
                 TestTrue(TEXT("Lance jaw travel matches the A2 clearance study"),FMath::IsNearlyEqual(Travel,1.4,.001));
             TestTrue(Row->Action,Moved && Peak>.15f && !Drive.Active && (Drive.Tune.Axis>=1 && Drive.Tune.Axis<=3 ||
                 Part->GetRelativeTransform().Equals(FTransform::Identity)));
+            if(Row->Form==ArenaCatalog::EForm::Knot){
+                // Strike twice at the earliest Salt repeat. No snap to neutral on the next input.
+                for(int32 Strike=0;Strike<2;++Strike){
+                    Drive.Fire();
+                    Drive.Advance(.055f);
+                    TestTrue(TEXT("Knot cord trails the hand"),Part->GetRelativeRotation().Pitch<-10.);
+                    Drive.Advance(.11f);
+                    TestTrue(TEXT("Knot cord swings back"),Part->GetRelativeRotation().Pitch>3.);
+                    Drive.Advance(.075f);
+                    TestTrue(TEXT("Knot settles before repeat"),!Drive.Active && Part->GetRelativeTransform().Equals(FTransform::Identity));
+                }
+            }
             Drive.Fire();
             Drive.Advance(.016f,0,false);
             TestTrue(TEXT("Reduced motion cancels the stroke"),Part->GetRelativeTransform().Equals(FTransform::Identity));

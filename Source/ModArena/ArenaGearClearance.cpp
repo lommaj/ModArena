@@ -11,6 +11,7 @@
 #include "Components/PointLightComponent.h"
 #include "Components/PoseableMeshComponent.h"
 #include "Rendering/SkeletalMeshRenderData.h"
+#include "Rendering/SkinWeightVertexBuffer.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/Engine.h"
 #include "Engine/GameViewportClient.h"
@@ -489,7 +490,21 @@ class FRun final : public IAutomationLatentCommand
                 const auto& LOD=Data->LODRenderData[0];
                 const auto& Points=LOD.StaticVertexBuffers.PositionVertexBuffer;
                 if(!Points.GetVertexData() || !Points.GetNumVertices()) return TEXT("missing glove vertices");
-                for(uint32 I=0;I<Points.GetNumVertices();++I) Vertex(Transform,FVector(Points.VertexPosition(I)));
+                // The reference glove omits the fitted wrist, finger pose
+                // and cuff extension. Measure the drawn LOD0 skin instead.
+                const auto* Weights=Glove->GetSkinWeightBuffer(0);
+                if(Data->CurrentFirstLODIdx!=0 || !Weights || !Weights->GetNeedsCPUAccess() ||
+                   Weights->GetNumVertices()!=Points.GetNumVertices()) return TEXT("missing glove weights");
+                TArray<FMatrix44f> Matrices;
+                Glove->CacheRefToLocalMatrices(Matrices);
+                if(Matrices.IsEmpty()) return TEXT("missing glove matrices");
+                TArray<FVector3f> Skin;
+                USkinnedMeshComponent::ComputeSkinnedPositions(Glove,Skin,Matrices,LOD,*Weights);
+                if(uint32(Skin.Num())!=Points.GetNumVertices()) return TEXT("incomplete glove pose");
+                for(const FVector3f& Point:Skin){
+                    if(Point.ContainsNaN()) return TEXT("nonfinite glove vertex");
+                    Vertex(Transform,FVector(Point));
+                }
                 if(CheckEdges){
                     TArray<uint32> Triangles;
                     LOD.MultiSizeIndexContainer.GetIndexBuffer(Triangles);

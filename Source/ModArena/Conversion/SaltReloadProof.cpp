@@ -249,6 +249,17 @@ bool ASaltRunMode::RunReloadProof()
         return true;
     };
     auto Reset=[this](){return SignalPhase("RosterLost") && SignalPhase("StartGame");};
+    auto BuyPrimary=[](ASaltRunner& P,int32 Index){
+        // Each fresh match starts with pistol-round cash. Fund exactly one
+        // primary in this dedicated reload fixture and use the real shop.
+        const int32 Price=SaltShop::DollarCost(Index);
+        if(P.Credits!=SaltShop::StartingCash || P.PrimaryKit!=INDEX_NONE ||
+           P.PrimaryPaidThisRound!=0 || Price<=0 || Price>SaltShop::MaxCash) return false;
+        P.Credits=Price;
+        P.ChooseKit(Index);
+        return P.Kit==Index && P.PrimaryKit==Index && P.ActiveSlot==0 &&
+            P.Ammo.Kit==Index && P.PrimaryPaidThisRound==Price && P.Credits==0;
+    };
     auto StartTrial=[&](int32 Trial){
         const int32 Index=SaltReloadProof::Firearms[Trial/2];
         for(auto* P:Pair){
@@ -268,8 +279,7 @@ bool ASaltRunMode::RunReloadProof()
         if(!Board()->Flow.Serial || Board()->Warmup>0) return false;
         if(Board()->Flow.Phase!="Buy") return Fail(TEXT("buy"));
         for(auto* P:Pair){
-            P->ChooseKit(SaltReloadProof::Wave);
-            if(P->Kit!=SaltReloadProof::Wave) return Fail(TEXT("Wave purchase"));
+            if(!BuyPrimary(*P,SaltReloadProof::Wave)) return Fail(TEXT("Wave purchase"));
         }
         const auto Rows=ArenaCatalog::Rows(TEXT("salt"));
         for(int32 Index=0;Index<Rows.Num();++Index){
@@ -290,8 +300,7 @@ bool ASaltRunMode::RunReloadProof()
             return Fail(TEXT("Wave ammo"));
         if(!Reset()) return Fail(TEXT("Fold round"));
         for(auto* P:Pair){
-            P->ChooseKit(SaltShop::Fold);
-            if(P->Kit!=SaltShop::Fold) return Fail(TEXT("Fold purchase"));
+            if(!BuyPrimary(*P,SaltShop::Fold)) return Fail(TEXT("Fold purchase"));
         }
         ProofStart=ProofTime;
         ProofPhase=-3;

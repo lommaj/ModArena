@@ -86,6 +86,8 @@ function Assert-FocusedReel([string]$Log,[int]$Count,[int]$Key,[bool]$Continuous
         $life=$Matches[1]
         $expect=@("pairDrop f=30 life=$life phase=seed","pairDrop f=50 life=$life phase=walk",
             "pairDrop f=(?:5[1-9]|[6-8]\d|9[0-6]) life=$life phase=collected","pairDrop f=110 life=$life phase=rest")
+        $opening=@()
+        $recovery=@()
         for($j=0;$j -lt 26;++$j){
             $heavyInput=[int]($j -ge 4)
             $primary=1-$heavyInput
@@ -95,6 +97,11 @@ function Assert-FocusedReel([string]$Log,[int]$Count,[int]$Key,[bool]$Continuous
             $f=[int]$Matches[1]
             if([Math]::Abs($time-$f) -gt .999 -or (!$heavyInput -and $time -ne $f) -or
                ($j -gt 4 -and ($f-$prior) -notin 4,5)){throw "Wrong Duet cadence in $Log"}
+            # Independent 60 Hz samples in micrometres. One tick into
+            # a 180 or 130.625 ms cycle, and five or six ticks into the
+            # previous alternate cycle (3 cm travel, cubic in and out).
+            $opening+=$(if($heavyInput){13767}else{8165})
+            $recovery+=$(if($j -le 4){0}elseif($f-$prior -eq 4){17178}else{8667})
             $prior=$f
             $expect+="shot f=$f key=1 slot=0 display=0 life=$life held=1 heavy=$heavyInput valid=1"
             $expect+="circuit f=$f weapon=DUET action=duet volley=0"
@@ -106,6 +113,7 @@ function Assert-FocusedReel([string]$Log,[int]$Count,[int]$Key,[bool]$Continuous
         $expect+="pairKey f=269 life=$life lmb=0 rmb=0"
         $expect+="pairDrop f=295 life=$life phase=rest"
         if($events.Count -ne $expect.Count){throw "Missing paired rig evidence in $Log"}
+        $sample=0
         foreach($line in $expect){
             $event=$events[$idx++]
             if($event.LineNumber -le $last -or $event.LineNumber -ge $end[0].LineNumber -or
@@ -115,7 +123,10 @@ function Assert-FocusedReel([string]$Log,[int]$Count,[int]$Key,[bool]$Continuous
                 $a=[int]$Matches[1]
                 $b=[int]$Matches[2]
                 if($line.Contains('flash=2')){$a,$b=$b,$a}
-                if($a -lt 1000 -or $a -gt 30010 -or $b -gt 500){throw "Wrong Duet slide at $idx in $Log"}
+                if([Math]::Abs($a-$opening[$sample]) -gt 10 -or [Math]::Abs($b-$recovery[$sample]) -gt 10){
+                    throw "Wrong Duet slide at $idx in $Log"
+                }
+                ++$sample
             }
         }
         return
@@ -289,7 +300,7 @@ function Assert-FocusedReel([string]$Log,[int]$Count,[int]$Key,[bool]$Continuous
             $line=$row.LineNumber
             $t=$sample/60.0
             $rise=[Math]::Min($t,$ramp)
-            $coast=[Math]::Clamp($t-$until,0.0,$speed/1600.0)
+            $coast=[Math]::Min([Math]::Max($t-$until,0.0),$speed/1600.0)
             $expected=1425.0*$rise*$rise+$speed*([Math]::Min($t,$until)-$rise+$coast)-800.0*$coast*$coast
             $seen=[int]$Matches[1]
             $errorDeg=[Math]::Abs((($expected-$seen/1000.0+1980.0)%360.0)-180.0)

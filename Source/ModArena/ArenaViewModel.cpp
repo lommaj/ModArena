@@ -208,8 +208,11 @@ FFraming Framing(EForm Form,double Aspect)
         case EForm::Minigun:
             Out.Support={37.689,-.745,-15.397};
             Out.Size=.98;
-            Out.Offset={4.,2.1+5.6*Wide,-1.35+2.*Wide};
-            Out.Tilt={-7.25,-15.5,1.};
+            // Let the right cuff leave through the bottom even in a falling
+            // turn. Tuck it in earlier on narrow views while preserving both
+            // contacts and the drum's existing centerline in local space.
+            Out.Offset={4.,-2.9+8.4*Wide*Wide,-3.95+2.95*Wide};
+            Out.Tilt={-7.25,-15.5,8.};
             break;
         default: break;
         }

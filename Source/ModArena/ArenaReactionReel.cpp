@@ -180,7 +180,7 @@ struct FReel
 
     bool PairedHold() const { return AltHold && FocusKey==CircuitPlay::Duet+1; }
     bool Walking=false,Collected=false;
-    int32 PairSamples=0;
+    int32 PairSamples=0,LastPairPose=INDEX_NONE;
     FVector DropAt=FVector::ZeroVector;
     TWeakObjectPtr<UStaticMeshComponent> DropBody,DropSlide;
 
@@ -213,6 +213,7 @@ struct FReel
                        Gun->IsCollisionEnabled()) return false;
                     ++Actions;
                     Slide[int32(Left)]=-Gun->GetRelativeLocation().X;
+                    if(!Gun->GetRelativeTransform().Equals(FTransform(FVector(-Slide[int32(Left)],0.,0.)),.001)) return false;
                 }
                 if(Mesh->ComponentHasTag(TEXT("ArenaGrip")) && Mesh->IsA<UPoseableMeshComponent>()) ++Hands;
                 if(auto* Core=Cast<UProceduralMeshComponent>(Mesh); Core && Core->GetNumSections()){
@@ -230,8 +231,23 @@ struct FReel
         const int32 FireSide=(Accepted-1)%2;
         UE_LOG(LogTemp,Display,TEXT("REEL pairPose f=%d life=%u flash=%d rightUm=%d leftUm=%d"),
             Frame,AltLife,Flashes,int32(FMath::RoundToInt(Slide[0]*10000.)),int32(FMath::RoundToInt(Slide[1]*10000.)));
+        // The paired alternate fires every 4 or 5 frames. The opposite slide
+        // is still returning on the next shot. It must not flash again.
+        const int32 Gap=Frame-LastPairPose;
+        if(Accepted>5 && Gap!=4 && Gap!=5) return false;
+        const auto Travel=[](int32 Ticks,double Duration){
+            const double Age=Ticks/(60.*Duration);
+            return 3.*(FMath::SmoothStep(0.,.27,Age)-FMath::SmoothStep(.34,1.,Age));
+        };
+        // Each hand fires every second shot. The slide has 95% of its own
+        // period to return, capped at 180 ms for the single presses.
+        constexpr double Rapid=.125*.55*2.*.95;
+        const double Opening=Travel(1,Accepted<=4?.18:Rapid);
+        const double Recovery=Accepted<=5?0.:Travel(Gap+1,Rapid);
+        LastPairPose=Frame;
         ++PairSamples;
-        return Flashes==(1<<FireSide) && Slide[FireSide]>.1 && Slide[FireSide]<=3.001 && FMath::Abs(Slide[1-FireSide])<.05;
+        return Flashes==(1<<FireSide) && FMath::Abs(Slide[FireSide]-Opening)<.001 &&
+            FMath::Abs(Slide[1-FireSide]-Recovery)<.001;
     }
 
     bool ReadPair(AArenaRunner& Hero,const UArenaGear& Gear,APlayerController& PC)
@@ -242,12 +258,41 @@ struct FReel
             if(!State->DroppedEnforcers.IsEmpty() || Gear.IsDualWielding() || !PairPose(Hero,true)) return false;
             // Seed one ordinary dropped-item entry, not a death or a direct
             // inventory grant. The player walks into the live pickup radius.
-            DropAt=Hero.GetActorLocation()+PC.GetControlRotation().Vector().GetSafeNormal2D()*145.-FVector(0,0,70.);
+            // A drop along the firing line usually goes to a rushing bot.
+            // Choose a walkable approach away from the current fight. Every
+            // other player still competes through the normal pickup rules.
+            auto* Mode=Hero.GetWorld()->GetAuthGameMode<AArenaMode>();
+            if(!Mode) return false;
+            const FVector Origin=Hero.GetActorLocation();
+            const FVector Forward=PC.GetControlRotation().Vector().GetSafeNormal2D();
+            FCollisionQueryParams Params(SCENE_QUERY_STAT(DuetApproach),false,&Hero);
+            double Best=0.;
+            for(int32 Angle:{120,-120,150,-150,180,90,-90,60,-60,30,-30,0}){
+                const FVector End=Origin+Forward.RotateAngleAxis(Angle,FVector::UpVector)*145.;
+                if(Hero.GetWorld()->SweepTestByChannel(Origin,End,FQuat::Identity,ECC_Pawn,
+                    FCollisionShape::MakeCapsule(34.f,56.f),Params)) continue;
+                if(!Hero.GetWorld()->LineTraceTestByChannel(End,End-FVector(0,0,125.),ECC_Visibility,Params)) continue;
+                double Margin=600.;
+                for(AArenaRunner* Other:Mode->Players){
+                    if(!IsValid(Other) || Other==&Hero) continue;
+                    const FVector Point=Other->GetActorLocation();
+                    Margin=FMath::Min(Margin,FMath::PointDistToSegment(End,Point,Point+.5*Other->GetVelocity()));
+                }
+                if(Margin>Best){
+                    DropAt=End-FVector(0,0,70.);
+                    Best=Margin;
+                }
+            }
+            if(Best<=106.) return false;
             State->DroppedEnforcers.Add(DropAt);
             State->ForceNetUpdate();
             UE_LOG(LogTemp,Display,TEXT("REEL pairDrop f=30 life=%u phase=seed"),AltLife);
         }
+        if(Frame>=30 && Frame<50)
+            PC.SetControlRotation((DropAt-Hero.GetActorLocation()).Rotation());
         if(Frame==50){
+            UE_LOG(LogTemp,Display,TEXT("REEL pickupProbe drops=%d dual=%d range=%.1f"),
+                State->DroppedEnforcers.Num(),int32(Gear.IsDualWielding()),FVector::Dist(Hero.GetActorLocation(),DropAt));
             if(State->DroppedEnforcers.Num()!=1 || Gear.IsDualWielding() || !PairPose(Hero,true)) return false;
             TInlineComponentArray<UStaticMeshComponent*> Parts(State);
             for(auto* Stock:Parts){
@@ -264,6 +309,7 @@ struct FReel
                     DropSlide=Slide;
                 }
             }
+            UE_LOG(LogTemp,Display,TEXT("REEL pickupMesh body=%d slide=%d"),int32(DropBody.IsValid()),int32(DropSlide.IsValid()));
             if(!DropBody.IsValid() || !DropSlide.IsValid() || FVector::Dist(Hero.GetActorLocation(),DropAt)<=106.) return false;
             Walking=true;
             Press(PC,EKeys::W,true);
