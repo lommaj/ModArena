@@ -180,7 +180,9 @@ struct FTrial
             return Fail(TEXT("observer state changed"));
         if(GA->IsDualWielding()) return Fail(TEXT("unexpected dropped Enforcer pickup"));
         const bool Beacon=Circuit && C.Slot==CircuitPlay::Translocator;
-        const FRotator Aim(Beacon?-14.:Circuit?3.:85.,0.,0.);
+        // Use the long lane. Firing Comet vertically drops live grenades
+        // back onto the owner and resets the inventory under test.
+        const FRotator Aim(Beacon?-14.:3.,0.,0.);
         const FString Prompt=FString::Printf(TEXT("exhaust-%d"),Step);
         if(Mode && !Started){
             if(!Bag.Life || !W.Bag.Life) return;
@@ -207,10 +209,8 @@ struct FTrial
             // spawn used the Minigun pitch and ServerPulse carries no aim.
             if(C.Op==EOp::Ready || C.Op==EOp::Spawn || (Beacon && C.Op==EOp::Direct)){
                 auto* Controller=CastChecked<APlayerController>(A->GetController());
-                if(Circuit){
-                    A->SetActorLocation(FVector(-1970,0,92),false,nullptr,ETeleportType::TeleportPhysics);
-                    B->SetActorLocation(FVector(-1970,-1390,92),false,nullptr,ETeleportType::TeleportPhysics);
-                }
+                A->SetActorLocation(FVector(-1970,0,92),false,nullptr,ETeleportType::TeleportPhysics);
+                B->SetActorLocation(FVector(-1970,-1390,92),false,nullptr,ETeleportType::TeleportPhysics);
                 Controller->SetControlRotation(Aim);
                 Controller->ClientSetRotation(Aim,true);
             }

@@ -466,6 +466,14 @@ void AArenaMode::Pulse(AArenaRunner* Who,bool Heavy)
     if(Match->bFromLobby && (bCircuit || ArenaCatalog::Profile(Match)==TEXT("arena"))){
         const auto* Gear=Who->FindComponentByClass<UArenaGear>();
         const uint8 Core=Gear?Gear->ConfirmedSlot():0;
+#if WITH_EDITOR
+        // Preserve the per-shot clock for the interval fixture. The public
+        // gear.use record has no power-up or trigger fields.
+        if(FParse::Param(FCommandLine::Get(),TEXT("PackIntervals")) && Who->Scorecard() && Who->Scorecard()->IsABot()){
+            UE_LOG(LogTemp,Display,TEXT("PACK clock actor=%d slot=%d alt=%d haste=%d"),
+                Who->Scorecard()->GetPlayerId(),int32(Core),int32(Heavy),int32(Who->HasteTime>0.f));
+        }
+#endif
         Record(TEXT("gear.use"),Who,Core);
         // Slot zero is an actual catalog weapon in both packs.
         if(PlayCore(Who,Core,Heavy,Start,Aim)) return;

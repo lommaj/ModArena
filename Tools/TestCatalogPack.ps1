@@ -202,6 +202,10 @@ if($ArtPack){
         })
         if($streams.Count -ne 1){throw 'Expected one full CadenceDuel rival session'}
         $history=$streams[0].rows
+        $end=$text.IndexOf('PACK run=0 ')
+        if($end -le 0){throw 'Missing first DM boundary'}
+        $clocks=[regex]::Matches($text.Substring(0,$end),'PACK clock actor=(\d+) slot=(\d+) alt=([01]) haste=([01])')
+        $index=0
         $prior=@{}
         $uses=@{}
         $observations=@()
@@ -213,18 +217,28 @@ if($ArtPack){
             if($event.event -eq 'participant.spawn'){$prior.Remove($event.actor)}
             if($event.event -ne 'gear.use'){continue}
             if($event.actor -notin 10001..10004 -or $event.value -notin 0,1,2){throw 'Unexpected actor or slot in the rival trial'}
+            if($index -ge $clocks.Count){throw 'Missing rival shot clock'}
+            $fields=$clocks[$index++].Groups
+            if([int]$fields[1].Value -ne $event.actor -or [int]$fields[2].Value -ne $event.value){
+                throw "Shot clock mismatch at event $seq"
+            }
             if($prior.ContainsKey($event.actor)){
                 $previous=$prior[$event.actor]
                 $ms=$event.ms-$previous.ms
-                $period=$expected.catalog.intervals[$previous.value].primaryMs
+                $rule=$expected.catalog.intervals[$previous.value]
+                $period=if($previous.alt){$rule.alternateMs}else{$rule.primaryMs}
+                if($previous.haste){$period*=0.74}
                 # One 60 Hz quantization interval plus 10 ms authority tolerance.
                 if($ms -lt $period-27){throw "Rival $($event.actor) acted too early at $ms ms after slot $($previous.value)"}
-                $observations+=[pscustomobject]@{id=$event.actor;slot=$previous.value;elapsed=$ms;interval=$period}
+                $observations+=[pscustomobject]@{id=$event.actor;slot=$previous.value;elapsed=$ms;interval=$period;haste=$previous.haste;alt=$previous.alt}
             }
-            $prior[$event.actor]=$event
+            $prior[$event.actor]=[pscustomobject]@{ms=$event.ms;value=$event.value;alt=[int]$fields[3].Value;haste=[int]$fields[4].Value}
             $uses[$event.actor]+=1
         }
-        $starter=@($observations|Where-Object slot -eq 0)
+        if($index -ne $clocks.Count){throw 'Unmatched rival shot clocks'}
+        $starter=@($observations | Where-Object {$_.slot -eq 0 -and !$_.haste -and !$_.alt})
+        $boosted=@($observations | Where-Object haste -eq 1).Count
+        "Overdrive active for $boosted measured intervals."
         $fastest=($starter.elapsed|Measure-Object -Minimum).Minimum
         if($uses.Count -ne 4 -or $starter.Count -lt 12 -or $fastest -gt $expected.catalog.intervals[0].primaryMs+100){
             throw 'Insufficient evidence of the starter cadence from four active rivals'
