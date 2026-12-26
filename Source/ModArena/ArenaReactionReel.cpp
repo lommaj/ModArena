@@ -103,6 +103,7 @@ struct FReel
     int32 DrumSamples=0;
     bool BioHold() const { return AltHold && FocusKey==CircuitPlay::Vault+1; }
     bool VaultSurface() const { return Circuit && BioHold() && !SurfaceArena.IsEmpty(); }
+    int32 VaultHits=0,VaultLoss=0,VaultWatched=0;
     int32 BeforeAmmo=0,LastAlt=INDEX_NONE,LastCells=0,Beams=0,PreviousCells=INDEX_NONE;
     uint32 AltLife=0;
     bool Held=false,Done=false,Snap=true;
@@ -631,6 +632,8 @@ struct FReel
             BioHold()?Accepted!=2 || PreviousCells!=0:Beams!=Accepted || Beams<30))
             Why=TEXT("incomplete alternate hold");
         if(Beacon() && (Disc!=EDisc::Recovered || Accepted!=2)) Why=TEXT("incomplete beacon cycle");
+        if(Circuit && FocusKey==CircuitPlay::Vault+1)
+            UE_LOG(LogTemp,Display,TEXT("REEL bioEnd hits=%d hp=%d watched=%d"),VaultHits,VaultLoss,VaultWatched);
         if(FocusKey){
             UE_LOG(LogTemp,Display,TEXT("REEL focusEnd key=%d accepted=%d stray=%d"),FocusKey,Accepted,Stray);
             if(!Accepted || Stray) Why=TEXT("invalid focused fire");
@@ -1525,6 +1528,54 @@ struct FReel
         if(++Frame>=MaxFrames && !FocusKey) Stop(TEXT("complete"));
     }
 };
+
+uint32 VaultLaunch(AArenaRunner* Source,uint32 Life,uint32 Id,bool Alt,int32 Cells)
+{
+    auto* R=ActiveReel;
+    if(!R || R->Done || !R->Circuit || R->FocusKey!=CircuitPlay::Vault+1 || R->CaptureFrame<0 ||
+       R->FocusOwner.Get()!=Source || !Source->Scorecard() || R->ArmedLife!=Life) return 0;
+    UE_LOG(LogTemp,Display,TEXT("REEL bioCast f=%d owner=%d life=%u root=%u alt=%d cells=%d"),
+        R->CaptureFrame,Source->Scorecard()->GetPlayerId(),Life,Id,int32(Alt),Cells);
+    return Id;
+}
+
+// Bracket just this projectile's synchronous damage dispatch. A wound sampled
+// on the next tick can include another player or multiple simultaneous globs.
+TFunction<void()> VaultContact(AArenaMode& Mode,ACharacter* Source,uint32 Life,uint32 Root,
+    uint32 Id,AActor* Target,bool Shard,const TCHAR* Path)
+{
+    auto* R=ActiveReel;
+    auto* Owner=R?R->FocusOwner.Get():nullptr;
+    if(!Owner || R->Done || R->CaptureFrame<0 || Owner!=Source || !Owner->Scorecard() ||
+       R->ArmedLife!=Life || !IsValid(Target) || Target==Owner || !Mode.Match) return {};
+    auto* Pawn=Cast<AArenaRunner>(Target);
+    if(Pawn && !R->Enemy(*Mode.Match,*Owner,*Pawn)) return {};
+    const int32 Index=Pawn?INDEX_NONE:Mode.Bots.IndexOfByKey(Cast<AImpactRig>(Target));
+    auto Read=[&Mode,Pawn,Target,Index](int32& Generation){
+        if(!IsValid(Target)) return -1;
+        if(Pawn){ Generation=Pawn->Wounds.Life; return Pawn->Health; }
+        const auto* Record=FReel::RigStats(Mode,Index);
+        if(!Record || !Mode.Bots.IsValidIndex(Index) || Mode.Bots[Index].Get()!=Target) return -1;
+        Generation=Record->Life;
+        return Record->HP;
+    };
+    int32 Generation=INDEX_NONE;
+    const int32 Before=Read(Generation);
+    if(Before<=0) return {};
+    const int32 Player=Owner->Scorecard()->GetPlayerId();
+    const bool Watched=(R->Runner.Get()==Target || R->SubjectRig.Get()==Target) && R->SubjectLife==Generation;
+    const FString Name=Target->GetName();
+    return [=]{
+        int32 Current=INDEX_NONE;
+        const int32 After=FMath::Max(0,Read(Current));
+        if(Current!=Generation || After>=Before) return;
+        ++R->VaultHits;
+        R->VaultLoss+=Before-After;
+        R->VaultWatched+=int32(Watched);
+        UE_LOG(LogTemp,Display,TEXT("REEL bioDamage f=%d owner=%d life=%u root=%u orb=%u shard=%d path=%s target=%s generation=%d before=%d after=%d watched=%d"),
+            R->CaptureFrame,Player,Life,Root,Id,int32(Shard),Path,*Name,Generation,Before,After,int32(Watched));
+    };
+}
 
 void ObserveKnifePulse(const ACharacter* Source)
 {

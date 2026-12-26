@@ -714,6 +714,57 @@ function Measure-ReelSurface([string]$Log,[string]$Arena,[int]$Key,[string]$Play
     "surface map=$Arena mesh=$mesh frames=$begin..$($frames-1) direct=$direct other=$($samples-$direct) preShot=$($first-$begin) shots=$first..$last postShot=$($frames-1-$last) life=$life fov=$fov fp=$lens maxStepCm=$([Math]::Round($maxStep,2)) maxDisplacementCm=$([Math]::Round($maxDrift,2)) no scripted teleport$optics"
 }
 
+function Measure-VaultDamage([string]$Log,[int]$Count,[bool]$Alt){
+    $shots=@(Select-String -LiteralPath $Log -Pattern 'REEL shot ')
+    $events=@(Select-String -LiteralPath $Log -Pattern 'REEL bio')
+    $roots=@{}
+    $origin=@{}
+    $targets=@{}
+    $hits=$loss=$watched=0
+    $last=-1
+    $owner=$null
+    foreach($event in $events){
+        if($event.Line -cmatch 'REEL bioCast f=(\d+) owner=(-?\d+) life=(\d+) root=([1-9]\d*) alt=([01]) cells=([1-5])\s*$'){
+            $f,$source,$life,$rootId,$trigger,$cells=$Matches[1],$Matches[2],$Matches[3],$Matches[4],$Matches[5],$Matches[6]
+            if(!$roots.Count){$owner=$source}
+            $i=$roots.Count
+            $expected=if($Alt){@(5,3)[$i]}else{1}
+            if($i -ge $shots.Count -or $origin.ContainsKey($rootId) -or $source -ne $owner -or
+               [int]$f -ge $Count -or
+               [int]$trigger -ne [int]$Alt -or [int]$cells -ne $expected -or [int]$f -lt $last -or
+               $shots[$i].Line -cnotmatch "REEL shot f=$f key=3 slot=2 display=2 life=$life held=[01] heavy=$trigger valid=1\s*$"){
+                throw "Unmatched owner Vault cast in $Log"
+            }
+            $last=[int]$f
+            $roots[$rootId]=$life
+            $origin[$rootId]=$rootId
+        }elseif($event.Line -cmatch 'REEL bioDamage f=(\d+) owner=(-?\d+) life=(\d+) root=([1-9]\d*) orb=([1-9]\d*) shard=([01]) path=(direct|splash|field) target=(\S+) generation=(\d+) before=([1-9]\d*) after=(\d+) watched=([01])\s*$'){
+            $f=[int]$Matches[1]
+            $lossHere=[int]$Matches[10]-[int]$Matches[11]
+            $key="$($Matches[5])/$($Matches[8])/$($Matches[9])"
+            if($f -lt $last -or $f -ge $Count -or $Matches[2] -ne $owner -or
+               ($origin.ContainsKey($Matches[5]) -and $origin[$Matches[5]] -ne $Matches[4]) -or
+               $roots[$Matches[4]] -ne $Matches[3] -or ($Matches[4] -ne $Matches[5]) -ne [bool][int]$Matches[6] -or
+               (!$Alt -and [int]$Matches[6]) -or $targets.ContainsKey($key) -or $lossHere -le 0){
+                throw "Uncredited Vault damage in $Log at line $($event.LineNumber)"
+            }
+            $last=$f
+            $origin[$Matches[5]]=$Matches[4]
+            $targets[$key]=$true
+            ++$hits
+            $loss+=$lossHere
+            $watched+=[int]$Matches[12]
+        }elseif($event.LineNumber -ne $events[-1].LineNumber -or
+                $event.Line -cnotmatch "REEL bioEnd hits=$hits hp=$loss watched=$watched\s*$"){
+            throw "Unexpected Vault attribution in $Log"
+        }
+    }
+    if(!$events.Count -or $events[-1].Line -cnotmatch 'REEL bioEnd ' -or !$roots.Count -or $roots.Count -ne $shots.Count){
+        throw "Missing Vault attribution in $Log"
+    }
+    "Vault owner casts=$($roots.Count) damageEvents=$hits hpLoss=$loss watchedEvents=$watched"
+}
+
 function Get-ReelTake([string]$Folder,[int]$Count,[string]$Playlist){
     $log=Join-Path $Folder 'Game.log'
     $finish=@(Select-String -LiteralPath $log -Pattern 'REEL finish ')
@@ -751,6 +802,9 @@ function Get-ReelTake([string]$Folder,[int]$Count,[string]$Playlist){
         Freezes=$freezes.Count; Mine=$mine; WatchedMine=$watched; Finish=$finish[0].Line
     }
     if($SurfaceArena){$take | Add-Member -NotePropertyName Surface -NotePropertyValue $surface}
+    if($Playlist -eq 'Circuit' -and $WeaponKey -eq 3){
+        $take | Add-Member -NotePropertyName VaultDamage -NotePropertyValue (Measure-VaultDamage $log $Count $AlternateHold.IsPresent)
+    }
     return $take
 }
 
@@ -781,6 +835,7 @@ foreach($mode in $Modes){
     if($proc.ExitCode -ne 0){throw "Editor exited $($proc.ExitCode) in $dir"}
     $take=Get-ReelTake $dir $n $mode
     if($SurfaceArena){Write-Output $take.Surface}
+    if($mode -eq 'Circuit' -and $WeaponKey -eq 3){Write-Output $take.VaultDamage}
     Write-Output ($take.Finish.Replace(' hits=',' woundChanges=').Replace(' deaths=',' watchedDeaths=')+" hpDropSamples=$($take.HPDropSamples)")
     Write-Output "fpFrames=$n sideFrames=$n"
     $side="$dir\side.bgra"

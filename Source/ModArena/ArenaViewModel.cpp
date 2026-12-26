@@ -287,7 +287,7 @@ FFraming Framing(EForm Form,double Aspect,bool bInjector)
         case EForm::Loop:         Out.Support={23.,-2.6,-4.2}; break;
         case EForm::Vault:
             Out.Support={18.6,-.77,-10.65};
-            Out.Offset={6.8,3.7+4.5*Wide,-.97+.5*Wide};
+            Out.Offset={6.8,3.7+4.5*Wide,-.97+2.35*Wide};
             Out.Tilt={-3.4,-12.5,13.};
             break;
         case EForm::Chorus:
@@ -1943,6 +1943,14 @@ struct FArenaViewModel
             (Form==EForm::Wisp || Form==EForm::Vault || Form==EForm::Warden || Form==EForm::Weaver)?FRotator(-1.4,-18.,-2.).Quaternion():Parent.GetRotation();
         FQuat Wrist=Reference.Inverse()*BaseWrist.Quaternion();
         FVector PalmTarget=Pose.Palm;
+        if(Form==EForm::Vault){
+            // Orbit the whole grip about the post. Turning the glove at the
+            // palm instead would pull the fingertips out of their seats.
+            const FVector Post(17.,0.,0.);
+            const FQuat AroundPost(FVector::UpVector,FMath::DegreesToRadians(-36.));
+            PalmTarget=Post+AroundPost.RotateVector(PalmTarget-Post);
+            Wrist=AroundPost*Wrist;
+        }
         if(Form==EForm::Veil || Form==EForm::Deagle){
             // Meet the heel from below. Turn the wrist outside the firing
             // hand before following the slide along FMechanism's rack path.
@@ -2002,6 +2010,14 @@ struct FArenaViewModel
                 double Length=bInjector?3.65:(Form==EForm::Veil || Form==EForm::Deagle)?2.15:Form==EForm::Reach?2.29:
                     Form==EForm::Fold?3.9:Form==EForm::Weaver?2.25:Form==EForm::Wisp?1.95:
                     (Form==EForm::Chime || Form==EForm::Skip)?1.75:1.32;
+                if(Form==EForm::Vault && bSupportIsLeft && !Joint.IsNearlyZero()){
+                    // Lead the sleeve down toward the left elbow while
+                    // keeping the hand fixed on the post.
+                    const FVector Rest=Sleeve.TransformVector(-Joint).GetSafeNormal();
+                    const FVector Down=Wrist.UnrotateVector(FVector(-6.,-5.,-11.).GetSafeNormal());
+                    Sleeve.SetRotation((FQuat::FindBetweenNormals(Rest,Down)*Sleeve.GetRotation()).GetNormalized());
+                    Length=1.55;
+                }
                 if((Form==EForm::Fold || bInjector) && bSupportIsLeft){
                     // The pump and Injector lunge both expose the sleeve hem.
                     // Bend in the rest frame with wrist and fingers fixed.
@@ -2072,7 +2088,7 @@ struct FArenaViewModel
                 Support->SetBoneTransformByName(TEXT("hand"),Palm,EBoneSpaces::ComponentSpace);
                 // The wrist transform changes immediately. Supply the matching
                 // local bones in this frame, including the first frame at rest.
-                if(Compact || Sidearm || Form==EForm::Fold || bInjector) Support->RefreshBoneTransforms();
+                if(Compact || Sidearm || Form==EForm::Fold || Form==EForm::Vault || bInjector) Support->RefreshBoneTransforms();
             }
         }
         Support->SetRelativeTransform(HandTransform);
@@ -4094,6 +4110,25 @@ bool FArenaVaultCueTest::RunTest(const FString&)
     auto* First=Viewer->ViewModel.Get();
     if(!TestTrue(TEXT("Idle Vault meter"),Pool && First && First->Mechanism.MeterSize==5 &&
         First->Mechanism.Part.IsValid() && Reads(First->Trim.Get(),0))) return false;
+    // Distal joints measured in the fitted Blender pose, reflected into
+    // weapon coordinates. The small envelope allows the recoil squeeze.
+    auto CheckVaultHands=[&]{
+        if(!TestTrue(TEXT("Both Vault hands visible"),First->Support.IsValid() && First->Support->IsVisible() &&
+            First->Grip.IsValid() && First->Grip->IsVisible())) return;
+        auto Joint=[&](UPoseableMeshComponent* Hand,const TCHAR* Name,FVector Target){
+            const FVector P=Hand->GetRelativeTransform().TransformPosition(
+                Hand->GetBoneTransformByName(FName(Name),EBoneSpaces::ComponentSpace).GetLocation());
+            TestTrue(FString::Printf(TEXT("Vault %s at %s near %s"),Name,*P.ToString(),*Target.ToString()),
+                P.Equals(Target,.20));
+        };
+        Joint(First->Support.Get(),TEXT("index_03"),{21.86,-1.94,-9.11});
+        Joint(First->Support.Get(),TEXT("pinky_03"),{21.11,1.03,-14.28});
+        Joint(First->Support.Get(),TEXT("thumb_03"),{16.76,-3.83,-8.20});
+        Joint(First->Grip.Get(),TEXT("index_03"),{5.94,-.61,-9.44});
+        Joint(First->Grip.Get(),TEXT("pinky_03"),{4.92,-.91,-15.26});
+        Joint(First->Grip.Get(),TEXT("thumb_03"),{-5.40,-3.29,-7.11});
+    };
+    CheckVaultHands();
     Own->ServerCircuitHold_Implementation(Slot,1,2);
     Own->ServerCircuitHold_Implementation(Slot,5,3);
     TestTrue(TEXT("Old life and manufactured release rejected"),Own->LoadState==0);
@@ -4121,6 +4156,7 @@ bool FArenaVaultCueTest::RunTest(const FString&)
         Own->ServerCircuitHold_Implementation(Slot,0,3);
         Viewer->UpdateViewModel(State,.01f);
         TestTrue(TEXT("Release survives counter reset and final ammo spend"),Reads(First->Trim.Get(),Cap));
+        CheckVaultHands();
         Own->LoadExpiry=0.;
         Own->ExpireLoad(Viewer,State);
         TestTrue(TEXT("Release clears on timeout"),Own->LoadState==0);

@@ -22,6 +22,9 @@ namespace ArenaReactionReel {
     void ObserveFlux(AArenaMode& Mode,AArenaRunner* Source,AActor* Victim,int32 Value);
     void ObserveBeacon(AArenaRunner* Source,bool Teleport,uint32 Id);
     void ObserveVolley(AArenaRunner* Source,uint8 Slot,bool Tight,uint8 Count);
+    uint32 VaultLaunch(AArenaRunner* Source,uint32 Life,uint32 Id,bool Alt,int32 Cells);
+    TFunction<void()> VaultContact(AArenaMode& Mode,ACharacter* Source,uint32 Life,uint32 Root,
+        uint32 Id,AActor* Target,bool Shard,const TCHAR* Path);
 }
 #endif
 
@@ -80,6 +83,9 @@ struct FCircuitOrb
     uint32 Life=0;
     int32 BeaconOwner=INDEX_NONE;
     uint32 NetId=0;
+#if WITH_EDITOR
+    uint32 ReelRoot=0; // Retain the original cast across its delayed droplets.
+#endif
     float TrailTimer=0.f;
     TWeakObjectPtr<UStaticMeshComponent> Visual;
 
@@ -630,6 +636,10 @@ bool AArenaMode::PlayCore(ACharacter* Who,uint8 Core,bool Heavy,FVector Start,FV
                     if(Core==CircuitPlay::Vault) CircuitGear->ShowLoadRelease(Core,Heavy?Orb.Path.ChargeCount:1);
                     if(Core==CircuitPlay::Wisp) CircuitGear->ShowLoadRelease(Core,R.Count,Heavy);
                 }
+#if WITH_EDITOR
+                if(Core==CircuitPlay::Vault && Hero)
+                    Orb.ReelRoot=ArenaReactionReel::VaultLaunch(Hero,Orb.Life,Orb.NetId,Heavy,Heavy?Orb.Path.ChargeCount:1);
+#endif
                 CoreSim->Circuit.Add(MoveTemp(Orb));
             }
             if(Hero) Hero->Feedback(Heavy?5:4);
@@ -966,6 +976,9 @@ bool AArenaMode::PlayCircuitVolley(AArenaRunner* Who,uint8 Slot,bool bTight,uint
         Orb.Gear=Gear;
         Orb.Life=Gear->InventoryLife();
         Orb.NetId=++NextOrbId;
+#if WITH_EDITOR
+        Orb.ReelRoot=ArenaReactionReel::VaultLaunch(Who,Orb.Life,Orb.NetId,true,BioCount);
+#endif
         CoreSim->Circuit.Add(MoveTemp(Orb));
         Gear->ShowLoadRelease(Slot,BioCount);
         // Every charged Vault volley uses the alternate trigger, even at one cell.
@@ -1202,8 +1215,16 @@ void AArenaMode::TickCores(float Dt)
                     Around(*this,Source,P.At,R.Radius,R.Area,Direct,
                         [&](FVector Dir,const FHitResult& Hit,int32 Value){
                             // Damage recipients do not spawn additional blasts.
+#if WITH_EDITOR
+                            TFunction<void()> Credit;
+                            if(Orb.ReelRoot) Credit=ArenaReactionReel::VaultContact(*this,Source,Orb.Life,Orb.ReelRoot,
+                                Orb.NetId,Hit.GetActor(),P.Shard,P.Field?TEXT("field"):TEXT("splash"));
+#endif
                             ResolveCore(Source,P.Alternate,P.At,Dir,Hit,Value,false,P.Kind,true,false,true,
                                 CircuitSource(P.Kind,P.Alternate,P.Shard));
+#if WITH_EDITOR
+                            if(Credit) Credit();
+#endif
                         });
                 };
                 if(P.Field){
@@ -1288,8 +1309,16 @@ void AArenaMode::TickCores(float Dt)
                         // From is only the last substep. Measure the entire flight from the original muzzle.
                         if(DirectSource==EArenaFatalSource::Ordinary && !P.Shard && !P.Bounces && R.Count>1)
                             DirectSource=ArenaFinisher::Volley(Orb.LaunchPoint,Contact,R.Count);
+#if WITH_EDITOR
+                        TFunction<void()> Credit;
+                        if(Orb.ReelRoot) Credit=ArenaReactionReel::VaultContact(*this,Source,Orb.Life,Orb.ReelRoot,
+                            Orb.NetId,Other,P.Shard,TEXT("direct"));
+#endif
                         ResolveCore(Source,P.Alternate,From,Dir,Contact,R.Value,false,P.Kind,R.Radius>0 || bTearLimb,false,true,
                             DirectSource);
+#if WITH_EDITOR
+                        if(Credit) Credit();
+#endif
                     }else if(P.Kind==CircuitPlay::Crown || P.Kind==CircuitPlay::Wisp || P.Kind==CircuitPlay::Nexus){
                         if(auto* Pool=Match->FindComponentByClass<UArenaGearPool>())
                             Pool->PresentPulse(Source,From,P.At,FVector::UpVector,P.Alternate,P.Kind);
@@ -1307,6 +1336,9 @@ void AArenaMode::TickCores(float Dt)
                                 Child.Gear=Orb.Gear;
                                 Child.Life=Orb.Life;
                                 Child.NetId=++NextOrbId;
+#if WITH_EDITOR
+                                Child.ReelRoot=Orb.ReelRoot;
+#endif
                             }
                         }
                     }
