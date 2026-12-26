@@ -1,5 +1,7 @@
 # ModArena · Parallel work plan
 
+**Next after the 1.5.7 source push** — [Mod Arena - Weapons 1.5.8](Weapons158.md) · [Weapon checklist](Weapons158.csv) · FORGE-9 through FORGE-14.
+
 [UE5 tickets and acceptance checks](BACKLOG.md) · [Controls and builds](../README.md) · [Hosting and conversion notes](../Mods/README.md)
 
 **First review** — Run a timed lap through one indoor layout and one outdoor layout. Compare a finished corridor and a finished cliff path under game lighting. Play a short combat encounter with the new character in the damage lab. Keep Foundry as the control for movement, performance and effects.
