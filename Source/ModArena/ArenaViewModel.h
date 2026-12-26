@@ -34,6 +34,8 @@ struct FReviewMount
     TWeakObjectPtr<AActor> Subject;
     const ArenaCatalog::FRow* Item=nullptr;
     bool Legacy=false;
+    // Freeze charge endpoints only in the isolated rendered-clearance fixture.
+    bool SampleCue=false;
 };
 extern FReviewMount Review;
 #endif

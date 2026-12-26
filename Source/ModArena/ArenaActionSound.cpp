@@ -208,7 +208,8 @@ void UArenaGearPool::HearAction(FVector From,int32 SourceId,uint8 Slot,bool Alte
         (RelayGun && Row->Form==ArenaCatalog::EForm::Warden);
     const bool Rail=Row->Form==ArenaCatalog::EForm::Beam || Row->Form==ArenaCatalog::EForm::Sleeve;
     const bool Prism=Row->Form==ArenaCatalog::EForm::Prism;
-    const bool Present=Animate || Rail || Carbine || Prism || Row->Form==ArenaCatalog::EForm::Arc;
+    const bool Chorus=Row->Form==ArenaCatalog::EForm::Chorus;
+    const bool Present=Animate || Rail || Carbine || Prism || Chorus || Row->Form==ArenaCatalog::EForm::Arc;
     auto Fire=[&](ArenaView::FMechanism& Action,FArenaHeldFlash& Flash,const AArenaRunner* Shooter){
         // Recharge remains visible with motion disabled. The action plate's
         // mechanical period is independent of the actual firing interval.
@@ -219,8 +220,11 @@ void UArenaGearPool::HearAction(FVector From,int32 SourceId,uint8 Slot,bool Alte
             Period=ArenaIntervals::Period(S->Rules.IntervalsMS,Slot,Alternate,Stock);
             if(Shooter && Shooter->HasteTime>0.f) Period*=.74f;
         }
-        if(Row->Form==ArenaCatalog::EForm::Vault)
-            Period=CircuitPlay::Rule(CircuitPlay::Vault,Alternate).DelayMS*.001f*(Shooter && Shooter->HasteTime>0.f?.74f:1.f);
+        if(Row->Form==ArenaCatalog::EForm::Vault || Chorus){
+            const float Stock=CircuitPlay::Rule(Chorus?CircuitPlay::Chorus:CircuitPlay::Vault,Alternate).DelayMS*.001f;
+            Period=Stock;
+            if(Shooter && Shooter->HasteTime>0.f) Period*=.74f;
+        }
         Action.Fire(Period,Animate,Alternate);
         if(!Animate) return;
         if(Mounted && !Melee && (!Alternate || FireAlt) && Flash.Section!=INDEX_NONE)
@@ -238,7 +242,7 @@ void UArenaGearPool::HearAction(FVector From,int32 SourceId,uint8 Slot,bool Alte
             if(Present && Held && (Row->Form!=ArenaCatalog::EForm::Mender ||
                 Held->ComponentHasTag(TEXT("ArenaForm.injector"))==(Slot==Relay::Count+4))){
                 Fire(Gear->HeldAction,Gear->HeldFlash,Shooter);
-                if(Animate) ++Gear->PresentedShots;
+                if(Animate || Chorus) ++Gear->PresentedShots;
             }
             if(Blade && !Alternate && Mounted){
                 auto* Salt=Cast<ASaltRunner>(Shooter);

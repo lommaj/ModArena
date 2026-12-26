@@ -169,8 +169,13 @@ void FMechanism::Fire(float Cooldown,bool Animate,bool Heavy)
     if(VaultMeter) ShotPeriod=Cooldown>0.f?Cooldown:float(Tune.Period);
     if(LowerBank.IsValid()){
         BeamShot=Heavy;
+        Subdued=!Animate;
         LastLower=NextLower;
         if(!Heavy) NextLower=!NextLower;
+        ShotPeriod=Cooldown>0.f?Cooldown:(Heavy?.065f:.110f);
+        // Hold across successive beam ticks, including 20 Hz spectators.
+        // The cosmetic light also works with mechanical motion disabled.
+        BankTime=Heavy?FMath::Max(.16f,ShotPeriod+.09f):.10f;
     }
     if(Tune.MatchCadence){
         ShotPeriod=Cooldown>0.f?Cooldown:.100f;
@@ -229,6 +234,11 @@ FTransform FMechanism::Pose(double Reload) const
 float FMechanism::Advance(float Dt,double Reload,bool Enabled)
 {
     if(!Part.IsValid()) return 0.f;
+    if(LowerBank.IsValid() && BankTime>0.f){
+        BankTime=FMath::Max(0.f,BankTime-FMath::Max(0.f,Dt));
+        const float Bright=FMath::Min(1.f,BankTime/(BeamShot?.05f:.08f));
+        SyncBanks(Bright*((Enabled && !Subdued)?1.f:.38f));
+    }
     if(Tune.Axis==5){
         if(!Active && ArcSignal<=0.f) return 0.f;
         const double Step=FMath::Max(0.f,Dt);
@@ -269,7 +279,8 @@ float FMechanism::Advance(float Dt,double Reload,bool Enabled)
                     (CycleElapsed+.5*FMath::Max(0.f,Dt)>=Duration?1.:CycleElapsed/Duration);
             }else{
                 // Finish the full index before a fast primary (including Haste).
-                const double StrokeTime=VaultMeter?FMath::Min(Tune.Period,.95*ShotPeriod):Tune.Period;
+                const double StrokeTime=(VaultMeter || LowerBank.IsValid())?
+                    FMath::Min(Tune.Period,.95*ShotPeriod):Tune.Period;
                 Age=FMath::Min(1.,Age+FMath::Max(0.f,Dt)/StrokeTime);
             }
             Active=Age<1.;
@@ -278,8 +289,7 @@ float FMechanism::Advance(float Dt,double Reload,bool Enabled)
     }
     const float Pulse=First?1.f:(Active?float(FMath::Square(1.-Age)):0.f);
     SampledPulse=Pulse;
-    if(LowerBank.IsValid()) SyncBanks(Pulse);
-    else if(auto* Led=Emitter.Get(); Led && !VaultMeter){
+    if(auto* Led=Emitter.Get(); Led && !VaultMeter && !LowerBank.IsValid()){
         const float Level=Tune.MatchCadence?FMath::Lerp(PulseIdle,PulsePeak,Pulse):
             (Tune.Recharge?ChargeLevel(Charge):2.6f+5.4f*Pulse);
         Led->SetVectorParameterValue(TEXT("Signal"),Tune.Light*Level);

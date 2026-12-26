@@ -14,6 +14,9 @@
 #include "GameFramework/PlayerController.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Misc/App.h"
+#if WITH_EDITOR
+namespace ArenaReactionReel { void ObserveChorus(const AArenaRunner* Hero,int32 Segments,float Distance); }
+#endif
 
 namespace ArenaPulseArt
 {
@@ -521,6 +524,11 @@ void UArenaGearPool::PresentPulse(ACharacter* Source,FVector From,FVector End,FV
     const auto* Shooter=Row && (Row->Form==ArenaCatalog::EForm::Sleeve || Row->Form==ArenaCatalog::EForm::Beam ||
         Row->Form==ArenaCatalog::EForm::Arc || Row->Form==ArenaCatalog::EForm::Prism)?
         Cast<AArenaRunner>(Source):nullptr;
+#if WITH_EDITOR
+    // Attribute only the editor's standalone beam. No change to replicated cues.
+    if(Row && Row->Form==ArenaCatalog::EForm::Chorus && Burst && S->GetNetMode()==NM_Standalone)
+        Shooter=Cast<AArenaRunner>(Source);
+#endif
     const int32 SourcePlayerId=Shooter && Shooter->Scorecard()?Shooter->Scorecard()->GetPlayerId():INDEX_NONE;
     if(PendingPulses.Num()>=48){
 #if WITH_EDITOR
@@ -759,6 +767,11 @@ void UArenaGearPool::ShowPulse(FVector From,FVector End,FVector Normal,uint8 Sty
             }
             Previous=Next;
         }
+#if WITH_EDITOR
+        if(bPulseBeam && !OverridePack && Viewer && Viewer->Scorecard() &&
+           SourcePlayerId!=INDEX_NONE && Viewer->Scorecard()->GetPlayerId()==SourcePlayerId)
+            ArenaReactionReel::ObserveChorus(Viewer,Segments,Distance);
+#endif
     }else if(Ordinary){
         // Keep only the aligned ribbon or short glint downrange. The glint
         // also fades near any viewer, including the target of incoming fire.

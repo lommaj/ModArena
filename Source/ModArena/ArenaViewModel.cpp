@@ -1950,15 +1950,15 @@ void AArenaRunner::UpdateViewModel(const AArenaState* State,float Dt)
     const bool ToolStroke=ContactTool && !Watched && Field->LocalContactAt>Model.SeenBlade &&
         GetWorld()->GetTimeSeconds()-Field->LocalContactAt<.1;
     if(ContactTool) Model.SeenBlade=Field->LocalContactAt;
-    if(FullMotion && (LocalShot || RemoteShot || ToolStroke) && Model.CycleFrame!=GFrameCounter){
+    if((FullMotion || Entry.Form==EForm::Chorus) && (LocalShot || RemoteShot || ToolStroke) && Model.CycleFrame!=GFrameCounter){
         float Interval=Watched && Gear?Gear->RemoteShotPeriod():LocalPulsePeriod;
-        if(!Watched && Entry.Form==EForm::Pulse && NextPulse>0.f)
+        if(!Watched && (Entry.Form==EForm::Pulse || Entry.Form==EForm::Chorus) && NextPulse>0.f)
             Interval=FMath::Min(Interval,NextPulse);
         const bool HeavyTurn=Entry.Form==EForm::Flux &&
             (Watched?(Gear && Gear->RemoteFluxHeavy()):FluxHeavyFrame==GFrameCounter);
         const bool BothBanks=Entry.Form==EForm::Chorus &&
             (Watched?(Gear && Gear->RemoteChorusBeam()):ChorusBeamFrame==GFrameCounter);
-        Model.Mechanism.Fire(Interval,true,HeavyTurn || BothBanks);
+        Model.Mechanism.Fire(Interval,FullMotion,HeavyTurn || BothBanks);
         Model.CycleFrame=GFrameCounter;
     }
     const float ChamberPulse=Model.Mechanism.Advance(Dt,ReloadPhase,FullMotion);
@@ -2069,6 +2069,24 @@ void AArenaRunner::UpdateViewModel(const AArenaState* State,float Dt)
         }
         if(Model.Form!=EForm::Chorus) Model.Trim->SetVectorParameterValue(TEXT("Signal"),Model.Form==EForm::Vault?
             ArenaView::FMechanism::VaultSignal(Gear?Gear->VaultReadout():0):Accent*Level);
+#if WITH_EDITOR && WITH_DEV_AUTOMATION_TESTS
+        // Clearance holds a stationary pose and switches only the status
+        // light. These two displays follow the trigger, not the cooldown.
+        if(ArenaView::Review.SampleCue && ArenaView::Review.Subject.Get()==this &&
+           ArenaView::Review.Item==&Entry){
+            const bool ReadyCue=NextPulse<=0.f;
+            if(Model.Form==EForm::Vault) Model.Mechanism.SyncVault(ReadyCue?5:0);
+            if(Model.Form==EForm::Chorus){
+                // Sample the production link onset, including reduced light.
+                // A copy keeps shot order and the real collar clock intact.
+                if(ReadyCue){
+                    auto Sample=Model.Mechanism;
+                    Sample.Fire(.065f,FullMotion,true);
+                    Sample.Advance(0.f,0.,FullMotion);
+                }else Model.Mechanism.SyncBanks(0.f);
+            }
+        }
+#endif
         // Channel two only lights the local weapon and hands. Reuse the fill
         // instead of spawning a world light for every discharge.
         if(auto* Fill=Model.PrivateFill.Get()){
@@ -2093,7 +2111,8 @@ void AArenaRunner::UpdateViewModel(const AArenaState* State,float Dt)
             const bool Eclipse=Model.Form==EForm::Eclipse;
             FVector Lamp=Sleeve?FVector(-4,-18,15):FVector(-14,-9,14);
             if(Glacier || Eclipse || Model.Form==EForm::Prism || Model.Form==EForm::Flux ||
-               Model.Form==EForm::Comet || Model.Form==EForm::Vortex || Model.Form==EForm::ImpactHammer){
+               Model.Form==EForm::Comet || Model.Form==EForm::Vortex || Model.Form==EForm::ImpactHammer ||
+               Model.Form==EForm::Vault || Model.Form==EForm::Chorus || Model.Form==EForm::Translocator){
                 FMinimalViewInfo View;
                 View.Location=FVector::ZeroVector;
                 View.Rotation=FRotator::ZeroRotator;
@@ -2418,6 +2437,43 @@ bool FArenaVaultCueTest::RunTest(const FString&)
     Shooter->Frozen=true;
     Gear->ExpireVault(Shooter,State);
     TestTrue(TEXT("Freeze interrupts meter"),Gear->VaultState==0);
+    // Exercise a real Vault -> Chorus switch in the same muted observer.
+    // A stale charge material would couple the two independent banks.
+    Shooter->Frozen=false;
+    Viewer->bStableView=false;
+    Gear->Equipped=CircuitPlay::Chorus;
+    Gear->UpdatePresentation(Shooter,State,.05f);
+    Watched=Shooter->ViewModel.Get();
+    auto Banks=[](const ArenaView::FMechanism& Mech,bool Upper,bool Lower){
+        auto Lit=[](const auto& Bank,bool Expected){
+            if(!Bank.IsValid()) return false;
+            const float L=Bank->K2_GetVectorParameterValue(TEXT("Signal")).G;
+            return Expected?L>.7f:FMath::IsNearlyEqual(L,.42f,.01f);
+        };
+        return Mech.Emitter!=Mech.LowerBank && Lit(Mech.Emitter,Upper) && Lit(Mech.LowerBank,Lower);
+    };
+    if(!TestTrue(TEXT("Fresh Chorus banks in both views"),Watched && Banks(Watched->Mechanism,false,false) &&
+        Banks(Gear->HeldAction,false,false))) return false;
+    for(int32 I=0;I<4;++I){
+        const bool Beam=I>=2;
+        Viewer->bStableView=I==3;
+        Watched->CycleFrame=MAX_uint64;
+        const uint32 Before=Gear->ShotSequence();
+        Pool->PresentAction(Shooter->GetActorLocation(),2,CircuitPlay::Chorus,Beam);
+        Gear->UpdatePresentation(Shooter,State,.05f);
+        TestTrue(TEXT("Chorus bolt alternation and linked banks"),Gear->ShotSequence()==Before+1 &&
+            Banks(Watched->Mechanism,I!=1,I!=0) && Banks(Gear->HeldAction,I!=1,I!=0));
+        if(Viewer->bStableView) TestTrue(TEXT("Stable beam lights without rotation"),
+            !Watched->Mechanism.Active && !Gear->HeldAction.Active);
+        Gear->UpdatePresentation(Shooter,State,Beam?.05f:.06f);
+        TestTrue(TEXT("Continuous link holds through next 20Hz tick, bolt banks recover"),
+            Banks(Watched->Mechanism,Beam,Beam) && Banks(Gear->HeldAction,Beam,Beam));
+        if(!Beam) TestTrue(TEXT("Full quarter turn at stock cadence"),
+            FMath::IsNearlyEqual(Gear->HeldAction.TurnDegrees(),90.*(I+1),.001));
+    }
+    Gear->UpdatePresentation(Shooter,State,.20f);
+    TestTrue(TEXT("Chorus idle after release"),Banks(Watched->Mechanism,false,false) &&
+        Banks(Gear->HeldAction,false,false));
     return !HasAnyErrors();
 }
 

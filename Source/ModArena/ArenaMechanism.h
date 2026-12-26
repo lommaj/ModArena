@@ -31,7 +31,8 @@ struct FMechanism
     bool FluxWheel=false, HeavyTurn=false;
     // The two Chorus banks share a base material but have separate impulses.
     TWeakObjectPtr<UMaterialInstanceDynamic> LowerBank;
-    bool NextLower=false, LastLower=false, BeamShot=false;
+    bool NextLower=false, LastLower=false, BeamShot=false, Subdued=false;
+    float BankTime=0.f;
     void SyncBanks(float Pulse);
     void SyncCradle(bool Deployed);
     // The Vault's UV1 masks decode an integer cell count from red.

@@ -428,7 +428,10 @@ try{
     Wait-GearEvent server 'GEAR contention resolved'
     Wait-GearEvent first 'GEAR input direct wheel previous verified'
     Wait-GearEvent second 'GEAR public selection verified'
-    Wait-GearEvent server "GEAR observer confirmed $($meshes[2])"
+    # The server reports the gameplay name. Client records above must
+    # independently match the complete, versioned mesh package.
+    $confirmed=if($Circuit){'Vault'}else{'Nova'}
+    Wait-GearEvent server "GEAR observer confirmed $confirmed\b"
     Wait-GearEvent server 'GEAR switch accepted invalid rejected'
     Wait-GearEvent server 'GEAR refill verified'
     if($LateJoin){

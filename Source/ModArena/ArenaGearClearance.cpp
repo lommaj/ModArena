@@ -29,8 +29,8 @@
 
 namespace ArenaClearance
 {
-// The last two mask bits are presentation-only references. They are not DM
-// inventory indices and must never go through pickup or input selection.
+// The two rails and subsequent Circuit rows are presentation-only references.
+// Never route their mask positions through the base DM inventory.
 constexpr int32 CircuitStart=ArenaCatalog::Size+2;
 constexpr int32 ModelCount=CircuitStart+ArenaCatalog::CircuitSize;
 static_assert(ModelCount<31);
@@ -52,7 +52,8 @@ struct FReadback
     TArray<FColor> Shot[Count];
     int32 W=0,H=0,Pending=INDEX_NONE;
     FVector2D Center,Origin,Gauge;
-    FBox2D PulseMeter{ForceInit};
+    FBox2D MeterBounds{ForceInit};
+    FBox2D Banks[2]={FBox2D(ForceInit),FBox2D(ForceInit)};
     double Gap=DBL_MAX,Near=DBL_MAX,Right=DBL_MAX,Shift=0;
     int32 Coverage=0,Core=0,Charge=0,Reticle=0,Spread=0,Moved=0;
     bool BadSize=false;
@@ -71,22 +72,30 @@ struct FReadback
         auto Diff=[](FColor A,FColor B){
             return FMath::Max3(FMath::Abs(A.R-B.R),FMath::Abs(A.G-B.G),FMath::Abs(A.B-B.B));
         };
+        int32 Changed[2]={};
         int32 Histogram[256]={};
         for(int32 Y=H/2-14;Y<H;++Y) for(int32 X=W/2-14;X<W;++X){
             const int32 I=Y*W+X;
             const auto A=Shot[Ready][I],B=Shot[Recovery][I],Background=Shot[Clean][I];
             if(FMath::Abs(X-W/2)<=14 && FMath::Abs(Y-H/2)<=14 &&
                 (Diff(A,Background)>44 || (Motion && (Diff(B,Background)>44 || Diff(Shot[Rest][I],Background)>44)))) ++Reticle;
-            // The forward cassette can extend beyond the stock window. Only its
-            // projected footprint can contribute extra pixels or show a charge.
-            const bool Meter=PulseMeter.bIsValid && PulseMeter.IsInsideOrOn(FVector2D(X+.5,Y+.5));
+            // Projected status lights may extend beyond the stock window.
+            // Restrict measured changes to the actual display footprint.
+            const bool Meter=MeterBounds.bIsValid && MeterBounds.IsInsideOrOn(FVector2D(X+.5,Y+.5));
             if((!Meter && (FMath::Abs(X-Center.X)>.35*H || FMath::Abs(Y-Center.Y)>.26*H)) || Diff(A,Background)<30) continue;
             if(Motion && Diff(A,Shot[Rest][I])>=32) ++Moved;
             ++Coverage;
             ++Histogram[(54*A.R+183*A.G+19*A.B)>>8];
             if(FMath::Square(X-Gauge.X)+FMath::Square(Y-Gauge.Y)<FMath::Square(.065*H)){
                 ++Core;
-                if((!PulseMeter.bIsValid || Meter) && Diff(A,B)>=16) ++Charge;
+                if((!MeterBounds.bIsValid || Meter) && Diff(A,B)>=16){
+                    ++Charge;
+                    if(Banks[0].bIsValid){
+                        const FVector2D Point(X+.5,Y+.5);
+                        for(int32 Bank=0;Bank<2;++Bank)
+                            if(Banks[Bank].IsInsideOrOn(Point) && !Banks[1-Bank].IsInsideOrOn(Point)) ++Changed[Bank];
+                    }
+                }
             }
         }
         auto Percentile=[&](int32 Percent){
@@ -95,6 +104,10 @@ struct FReadback
             return 255;
         };
         Spread=Percentile(90)-Percentile(10);
+        if(Banks[0].bIsValid && (Changed[0]<12 || Changed[1]<12)){
+            UE_LOG(LogTemp,Display,TEXT("GEAR_CLEAR bank changes upper=%d lower=%d"),Changed[0],Changed[1]);
+            return false;
+        }
         return Coverage>=3000 && Core>=480 && Charge>=100 && Spread>=35 && Reticle<=25 &&
             (!Motion || (Shift>=.5 && Moved>=300 && Right>=1.));
     }
@@ -283,7 +296,10 @@ class FRun final : public IAutomationLatentCommand
         const bool CheckEdges=Motion && Shown;
         if(Motion && !View.Rotation.Equals(FRotator(0,Site().Yaw,0),.01)) return TEXT("aim changed");
         const auto& Entry=Model();
-        const bool CheckMeter=Entry.Form==ArenaCatalog::EForm::Pulse && Shot()==FReadback::Ready;
+        using ArenaCatalog::EForm;
+        const bool Banks=Entry.Form==EForm::Chorus;
+        const bool CheckMeter=Shot()==FReadback::Ready && (Entry.Form==EForm::Pulse || Banks ||
+            Entry.Form==EForm::Vault || Entry.Form==EForm::Translocator || Entry.Form==EForm::ImpactHammer);
         if((CheckEdges || CheckMeter) && !Edge.Open(PC)) return TEXT("viewport projection");
         const bool Sleeve=Entry.Form==ArenaCatalog::EForm::Sleeve;
         const bool TwoHands=!Sleeve && Entry.Form!=ArenaCatalog::EForm::Flux &&
@@ -381,29 +397,34 @@ class FRun final : public IAutomationLatentCommand
                     }
                     if(CheckMeter){
                         if(Pixels.W && (Pixels.W!=Edge.Screen.Width() || Pixels.H!=Edge.Screen.Height()))
-                            return TEXT("Pulse viewport changed");
+                            return TEXT("meter viewport changed");
                         Pixels.W=Edge.Screen.Width();
                         Pixels.H=Edge.Screen.Height();
                         const auto Indices=LOD.IndexBuffer.GetArrayView();
                         const int32 Ion=Shell->GetMaterialIndex(TEXT("Ion"));
+                        const int32 Lower=Banks?Shell->GetMaterialIndex(TEXT("IonLower")):INDEX_NONE;
+                        if(Banks && (Lower==INDEX_NONE || Lower==Ion)) return TEXT("missing separate Chorus bank");
                         for(const auto& Section:LOD.Sections){
-                            if(Section.MaterialIndex!=Ion) continue;
+                            if(Section.MaterialIndex!=Ion && (!Banks || Section.MaterialIndex!=Lower)) continue;
                             if(uint64(Section.FirstIndex)+3ull*Section.NumTriangles>uint64(Indices.Num()))
-                                return TEXT("bad Pulse meter section");
+                                return TEXT("bad meter section");
                             for(uint32 I=0;I<Section.NumTriangles*3;++I){
                                 const uint32 J=Indices[Section.FirstIndex+I];
-                                if(J>=Positions.GetNumVertices()) return TEXT("bad Pulse meter index");
+                                if(J>=Positions.GetNumVertices()) return TEXT("bad meter index");
                                 const FVector V(Positions.VertexPosition(J));
                                 const auto World=View.TransformWorldToFirstPerson(Transform.TransformPosition(V),false);
                                 FVector2D Pixel;
                                 if(!FSceneView::ProjectWorldToScreen(World,Edge.Screen,Edge.Projection,Pixel) ||
                                    Pixel.ContainsNaN() || Pixel.X<0. || Pixel.X>=Edge.Screen.Width() ||
-                                   Pixel.Y<0. || Pixel.Y>=Edge.Screen.Height()) return TEXT("Pulse meter outside viewport");
-                                Pixels.PulseMeter+=Pixel;
+                                   Pixel.Y<0. || Pixel.Y>=Edge.Screen.Height()) return TEXT("meter outside viewport");
+                                Pixels.MeterBounds+=Pixel;
+                                if(Banks) Pixels.Banks[Section.MaterialIndex==Lower?1:0]+=Pixel;
                             }
                         }
-                        if(!Pixels.PulseMeter.bIsValid || Pixels.PulseMeter.GetArea()<=0.) return TEXT("empty Pulse meter");
-                        Pixels.Gauge=Pixels.PulseMeter.GetCenter();
+                        if(!Pixels.MeterBounds.bIsValid || Pixels.MeterBounds.GetArea()<=0.) return TEXT("empty meter");
+                        if(Banks && (!Pixels.Banks[0].bIsValid || !Pixels.Banks[1].bIsValid))
+                            return TEXT("unprojectable Chorus bank");
+                        Pixels.Gauge=Pixels.MeterBounds.GetCenter();
                     }
                     if(Motion) Pixels.Shift=(At-Pixels.Origin).Size();
                 }
@@ -496,7 +517,7 @@ public:
             Wait=0;
         }
         if(Slot()>=ArenaCatalog::Size){
-            ArenaView::Review={P,&Model(),false};
+            ArenaView::Review={P,&Model(),false,Slot()>=CircuitStart};
             P->LocalPulsePeriod=Model().DelayMS*.001f;
         }else if(!Slots.IsEmpty()){
             auto* Gear=P->FindComponentByClass<UArenaGear>();

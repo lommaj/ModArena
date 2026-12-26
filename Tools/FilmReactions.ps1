@@ -15,12 +15,17 @@ param(
     # close-range Hammer, 12 always records one timed launch/teleport cycle.
     [ValidateRange(0,12)][int]$WeaponKey=0,
     [switch]$Sustain,
+    # Circuit 3 auto + manual RMB release, or Circuit 4 continuous RMB beam.
+    [switch]$AlternateHold,
     [double]$Exposure=1.6
 )
 $ErrorActionPreference='Stop'
 if($WeaponKey -and ($Modes.Count -ne 1 -or $Modes[0] -notin 'ArenaDM','Circuit' -or
    ($Modes[0] -eq 'ArenaDM' -and $WeaponKey -gt 10))){throw 'WeaponKey requires ArenaDM 1..10 or Circuit 1..12 alone'}
 if($Sustain -and !$WeaponKey){throw 'Sustain needs a WeaponKey'}
+if($AlternateHold -and ($Sustain -or $Modes[0] -ne 'Circuit' -or $WeaponKey -notin 3,4)){
+    throw 'AlternateHold requires Circuit WeaponKey 3 or 4 without Sustain'
+}
 $root=Split-Path -Parent $PSScriptRoot
 $urls=@{
     ArenaDM ='/Script/ModArena.ArenaMode?Arena=Foundry?Mode=DM?Front=Match?Profile=Foundry?TimeLimit=0'
@@ -34,8 +39,10 @@ $urls=@{
 # Zero on the keyboard selects BFG10K only in arenas with its pickup.
 if($Modes[0] -eq 'ArenaDM' -and $WeaponKey -eq 10){$urls.ArenaDM=$urls.ArenaDM.Replace('Arena=Foundry','Arena=CampingGrounds')}
 
-function Assert-FocusedReel([string]$Log,[int]$Count,[int]$Key,[bool]$Continuous,[string]$Playlist='ArenaDM'){
+function Assert-FocusedReel([string]$Log,[int]$Count,[int]$Key,[bool]$Continuous,[string]$Playlist='ArenaDM',[bool]$Alt=$false){
     $circuit=$Playlist -eq 'Circuit'
+    if($Alt -and (!$circuit -or $Key -notin 3,4 -or $Continuous)){throw 'Unsupported alternate hold'}
+    $bio=$Alt -and $Key -eq 3
     $hammer=$circuit -and $Key -eq 10
     $beacon=$circuit -and $Key -eq 12
     $melee=$hammer -or (!$circuit -and $Key -eq 4)
@@ -55,6 +62,32 @@ function Assert-FocusedReel([string]$Log,[int]$Count,[int]$Key,[bool]$Continuous
     }
     $items=@(Select-String -LiteralPath $Log -Pattern 'REEL circuit ')
     $phases=@(Select-String -LiteralPath $Log -Pattern 'REEL beacon ')
+    $buttons=@(Select-String -LiteralPath $Log -Pattern 'REEL secondary ')
+    $ammo=@(Select-String -LiteralPath $Log -Pattern 'REEL alternate ')
+    $beam=@(Select-String -LiteralPath $Log -Pattern 'REEL beam ')
+    $cells=@(Select-String -LiteralPath $Log -Pattern 'REEL cells ')
+    if(!$Alt -and ($buttons.Count -or $ammo.Count -or $beam.Count -or $cells.Count)){throw "Unexpected alternate in $Log"}
+    if($Alt){
+        $edges=if($bio){@(30,0,180,230)}else{@(30,174)}
+        if($buttons.Count -ne $edges.Count -or $ammo.Count -ne $shots.Count -or
+           ($bio -and ($shots.Count -ne 2 -or $beam.Count -or $cells.Count -ne 12)) -or
+           (!$bio -and ($shots.Count -lt 30 -or $beam.Count -ne $shots.Count -or $cells.Count)) -or
+           (Select-String -LiteralPath $Log -Pattern 'REEL refill ' -Quiet)){
+            throw "Incomplete alternate hold in $Log"
+        }
+        $life=$null
+        for($j=0;$j -lt $buttons.Count;++$j){
+            $edge=$buttons[$j]
+            $down=1-($j%2)
+            if($edge.LineNumber -le $start[0].LineNumber -or $edge.LineNumber -ge $end[0].LineNumber -or
+               $edge.Line -cnotmatch "REEL secondary f=(\d+) life=([1-9]\d*) down=$down\s*$"){throw "Invalid button in $Log"}
+            if(!$j){$life=$Matches[2]}
+            if($Matches[2] -ne $life){throw "Interrupted hold in $Log"}
+            if(!$edges[$j]){$edges[$j]=[int]$Matches[1]}
+            if($edges[$j] -ne [int]$Matches[1]){throw "Incorrect hold duration in $Log"}
+        }
+        $remaining=if($bio){24}else{45}
+    }
     if(($circuit -and $items.Count -ne $shots.Count) -or (!$circuit -and $items.Count) -or
        (!$beacon -and $phases.Count) -or ($beacon -and ($shots.Count -ne 2 -or $phases.Count -ne 4)) -or
        (!$hammer -and (Select-String -LiteralPath $Log -Pattern 'REEL hammer(Contact|End) ' -Quiet)) -or
@@ -67,17 +100,24 @@ function Assert-FocusedReel([string]$Log,[int]$Count,[int]$Key,[bool]$Continuous
     $index=0
     $held=if($circuit -and $Key -eq 8){'[01]'}else{'1'}
     foreach($shot in $shots){
-        $heavy=[int]($beacon -and $index -eq 1)
+        $heavy=[int]($Alt -or ($beacon -and $index -eq 1))
+        if($Alt){$held=[int](!$bio -or !$index)}
         if($shot.LineNumber -le $start[0].LineNumber -or $shot.LineNumber -ge $end[0].LineNumber -or
            $shot.Line -cnotmatch "REEL shot f=(\d+) key=$Key slot=$slot display=$slot life=(\d+) held=$held heavy=$heavy valid=1\s*$"){
             throw "Unexpected fire in $Log at line $($shot.LineNumber)"
         }
         $frame=[int]$Matches[1]
         if($frame -le $previous -or $frame -ge $Count){throw "Invalid shot frame $frame in $Log"}
+        if($Alt -and ($Matches[2] -ne $life -or
+           ($bio -and ((!$index -and ($frame -lt 113 -or $frame -gt 115 -or $edges[1] -ne $frame+1)) -or ($index -and $frame -ne 230))) -or
+           (!$bio -and ((!$index -and $frame -ne 30) -or $frame -ge 174 -or
+             ($index -and (($frame-$previous) -notin 3,4)) -or [Math]::Abs(($frame-30)-3.9*$index) -gt 1.01)))){
+            throw "Unexpected alternate timing or life in $Log"
+        }
         $previous=$frame
         $accepted[$frame]=@($shot.LineNumber,$Matches[2])
         if($circuit){
-            $volley=if($Key -eq 8){'[1-6]'}else{'0'}
+            $volley=if($bio){@(5,3)[$index]}elseif($Key -eq 8){'[1-6]'}else{'0'}
             $item=$items[$index]
             if($item.LineNumber -le $shot.LineNumber -or $item.LineNumber -ge $end[0].LineNumber -or
                ($index+1 -lt $shots.Count -and $item.LineNumber -ge $shots[$index+1].LineNumber) -or
@@ -85,7 +125,58 @@ function Assert-FocusedReel([string]$Log,[int]$Count,[int]$Key,[bool]$Continuous
                 throw "Wrong Circuit action in $Log"
             }
         }
+        if($Alt){
+            $spend=$ammo[$index]
+            $after=$remaining-$(if($bio){@(3,2)[$index]}else{1})
+            $next=if($index+1 -lt $shots.Count){$shots[$index+1]}else{$end[0]}
+            if($spend.LineNumber -le $item.LineNumber -or $spend.LineNumber -ge $next.LineNumber -or
+               $spend.Line -cnotmatch "REEL alternate f=$frame life=$life rmb=$held ammo=$remaining remaining=$after\s*$"){
+                throw "Unverified alternate input or ammo debit in $Log"
+            }
+            $remaining=$after
+            if($bio){
+                $press=$buttons[2*$index]
+                $release=$buttons[2*$index+1]
+                if($press.LineNumber -ge $shot.LineNumber -or
+                   (!$index -and ($release.LineNumber -le $spend.LineNumber -or $release.LineNumber -ge $buttons[2].LineNumber)) -or
+                   ($index -and ($release.LineNumber -ge $shot.LineNumber -or $press.LineNumber -ge $release.LineNumber))){
+                    throw "Out of order Vault hold in $Log"
+                }
+            }else{
+                $mark=$beam[$index]
+                if($buttons[0].LineNumber -ge $shot.LineNumber -or $buttons[1].LineNumber -le $mark.LineNumber -or
+                   $mark.LineNumber -le $spend.LineNumber -or $mark.LineNumber -ge $next.LineNumber -or
+                   $mark.Line -cnotmatch "REEL beam f=$frame life=$life segments=(4|8) lengthMm=([1-9]\d*)\s*$" -or
+                   [int]$Matches[2] -lt 10 -or [int]$Matches[2] -gt 11500){throw "Unverified beam event in $Log"}
+            }
+        }
         ++$index
+    }
+    if($Alt -and !$bio -and ($previous -lt 170 -or $previous -ge 174)){throw "Short beam hold in $Log"}
+    if($bio){
+        # The pre-actor tick sees the previous input's completed material update.
+        $signals=@(0,1,2,3,4,5,0,1,2,3,3,0)
+        $times=@(30,31,52,73,94,$edges[1],($edges[1]+11),181,202,223,231,242)
+        $lastLine=$start[0].LineNumber
+        for($j=0;$j -lt $signals.Count;++$j){
+            $mark=$cells[$j]
+            $red=$signals[$j]
+            $charging=if($j -in 5,10){0}else{$red}
+            $tolerance=if($j -in 0,1,5,7,10){0}else{1}
+            if($mark.LineNumber -le $lastLine -or $mark.LineNumber -ge $end[0].LineNumber -or
+               $mark.Line -cnotmatch "REEL cells f=(\d+) life=$life charging=$charging red=$red\s*$" -or
+               [Math]::Abs([int]$Matches[1]-$times[$j]) -gt $tolerance){
+                throw "Incorrect Vault charge, release or reset in $Log"
+            }
+            $lastLine=$mark.LineNumber
+        }
+        if($cells[0].LineNumber -ge $buttons[0].LineNumber -or $cells[1].LineNumber -le $buttons[0].LineNumber -or
+           $cells[4].LineNumber -ge $shots[0].LineNumber -or $cells[5].LineNumber -le $ammo[0].LineNumber -or
+           $cells[5].LineNumber -ge $buttons[1].LineNumber -or $cells[6].LineNumber -le $buttons[1].LineNumber -or
+           $cells[6].LineNumber -ge $buttons[2].LineNumber -or $cells[7].LineNumber -le $buttons[2].LineNumber -or
+           $cells[9].LineNumber -ge $buttons[3].LineNumber -or $cells[10].LineNumber -le $ammo[1].LineNumber){
+            throw "Uncredited Vault display in $Log"
+        }
     }
     if($beacon){
         $id=$life=$null
@@ -177,7 +268,7 @@ function Get-ReelTake([string]$Folder,[int]$Count,[string]$Playlist){
     $frames=[int]$Matches[1]
     $hits=[int]$Matches[2]
     $deaths=[int]$Matches[3]
-    if($WeaponKey){Assert-FocusedReel $log $Count $WeaponKey $Sustain.IsPresent $Playlist}
+    if($WeaponKey){Assert-FocusedReel $log $Count $WeaponKey $Sustain.IsPresent $Playlist $AlternateHold.IsPresent}
     $fp=Join-Path $Folder 'fp'
     $files=@(Get-ChildItem -LiteralPath $fp -File -Filter 'F*.png' | Sort-Object Name)
     $side=Get-Item -LiteralPath (Join-Path $Folder 'side.bgra')
@@ -222,6 +313,7 @@ foreach($mode in $Modes){
         "-UserDir=$dir\User","-AbsLog=$dir\Game.log")
     if($WeaponKey){$argv+="-ReelWeaponKey=$WeaponKey"}
     if($Sustain){$argv+='-ReelSustain'}
+    if($AlternateHold){$argv+='-ReelAlternateHold'}
     $env:UE_SKIP_UBT_SDK_SETUP='1'
     $proc=Start-Process -FilePath "$EngineRoot\Engine\Binaries\Win64\UnrealEditor-Cmd.exe" -ArgumentList ($argv|ForEach-Object{'"{0}"' -f $_}) -WorkingDirectory $root -WindowStyle Hidden -PassThru
     if(!$proc.WaitForExit(1000*60*25)){ $proc.Kill(); throw "TIMEOUT $mode in $dir" }
