@@ -106,7 +106,8 @@ public:
         if(Item.Form==EForm::Wisp) ArenaView::Review.LoadCount=Since<0?0:(RailReview && Frame>=60?2:1);
         P->UpdateViewModel(S,1.f/30);
         PC->PlayerCameraManager->UpdateCamera(1.f/30);
-        if((ReferenceViews && Frame==-2 && (Item.Form==EForm::Chime || Item.Form==EForm::Veil || Injector)) ||
+        if((ReferenceViews && Frame==-2 && (Item.Form==EForm::Chime || Item.Form==EForm::Veil ||
+           Item.Form==EForm::Warden || Injector)) ||
            (Injector && Frame==13)){
             // Wait only for the utility display used in this editor capture.
             TInlineComponentArray<UStaticMeshComponent*> Shells(P);
@@ -120,7 +121,8 @@ public:
                 Panel->EnsureIsComplete();
                 const auto Value=Panel->K2_GetVectorParameterValue(TEXT("Signal"));
                 UE_LOG(LogTemp,Display,TEXT("UTILITY_TILE %s %s"),Item.Collector,*Value.ToString());
-                const auto Expected=ArenaView::Review.SampleTreatment?FLinearColor(0,1,.5f,1):FLinearColor::Red;
+                const auto Expected=Item.Form==EForm::Warden?FLinearColor(3,0,0,1):
+                    ArenaView::Review.SampleTreatment?FLinearColor(0,1,.5f,1):FLinearColor::Red;
                 if(!Value.Equals(Expected)) return Fail(TEXT("Incorrect utility symbol"));
                 ++Found;
             }
@@ -144,7 +146,8 @@ public:
                    !Part->bOnlyOwnerSee || Part->FirstPersonPrimitiveType!=EFirstPersonPrimitiveType::FirstPerson ||
                    Part->GetStaticMesh()->GetName()!=FPaths::GetCleanFilename(Item.Collector)+
                         (Part->ComponentHasTag(TEXT("ArenaDial"))?TEXT("_Needle"):
-                         Part->ComponentHasTag(TEXT("ArenaMenderLower"))?TEXT("_Lower"):TEXT("_Action")))
+                         Part->ComponentHasTag(TEXT("ArenaMenderLower"))?TEXT("_Lower"):
+                         Part->ComponentHasTag(TEXT("ArenaSwiftRight"))?TEXT("_Right"):TEXT("_Action")))
                     return Fail(TEXT("incomplete private weapon"));
                 const auto Rest=Part->ComponentHasTag(TEXT("ArenaRightFork"))?
                     ArenaView::FMechanism::ArcPose(ArenaView::FMechanism::Right,0.):FTransform::Identity;
@@ -204,11 +207,11 @@ bool FArenaMenderFeedTest::RunTest(const FString&)
     const auto Rest=[](const UStaticMeshComponent* Part){return Part->GetRelativeTransform().Equals(FTransform::Identity,.001);};
     for(int32 Hz:{20,30,60,144}){
         Drive.Bind(Root,ArenaCatalog::EForm::Mender);
-        if(!TestTrue(TEXT("Two independent feeds"),Drive.Part.IsValid() && Drive.MenderFeed.IsValid() &&
-            Drive.Part!=Drive.MenderFeed && FMath::IsNearlyEqual(Drive.Tune.Period,.105))) return false;
+        if(!TestTrue(TEXT("Two independent feeds"),Drive.Part.IsValid() && Drive.SecondFeed.IsValid() &&
+            Drive.Part!=Drive.SecondFeed && FMath::IsNearlyEqual(Drive.Tune.Period,.105))) return false;
         for(int32 Shot=0;Shot<4;++Shot){
-            auto* Moving=(Shot&1)?Drive.MenderFeed.Get():Drive.Part.Get();
-            auto* Fixed=(Shot&1)?Drive.Part.Get():Drive.MenderFeed.Get();
+            auto* Moving=(Shot&1)?Drive.SecondFeed.Get():Drive.Part.Get();
+            auto* Fixed=(Shot&1)?Drive.Part.Get():Drive.SecondFeed.Get();
             Drive.Fire(.115f,true,Shot>=2);
             double Peak=0.;
             for(int32 Frame=0;Frame<FMath::CeilToInt(.115*Hz);++Frame){
@@ -234,18 +237,32 @@ bool FArenaMenderFeedTest::RunTest(const FString&)
     Drive.Advance(.032f);
     Drive.Fire();
     Drive.Advance(.032f);
-    TestTrue(TEXT("Early retrigger seats the previous tab"),Rest(Drive.MenderFeed.Get()) && !Rest(Drive.Part.Get()));
+    TestTrue(TEXT("Early retrigger seats the previous tab"),Rest(Drive.SecondFeed.Get()) && !Rest(Drive.Part.Get()));
     Drive.Advance(0.f,0.,false);
-    TestTrue(TEXT("Disabling motion seats both"),Rest(Drive.MenderFeed.Get()) && Rest(Drive.Part.Get()) && !Drive.Active);
+    TestTrue(TEXT("Disabling motion seats both"),Rest(Drive.SecondFeed.Get()) && Rest(Drive.Part.Get()) && !Drive.Active);
     Drive.Advance(0.f,.8);
     TestTrue(TEXT("Reload operates both feeds"),Drive.Part->GetRelativeLocation().X< -3. &&
-        Drive.MenderFeed->GetRelativeLocation().X< -3.);
+        Drive.SecondFeed->GetRelativeLocation().X< -3.);
     Drive.Advance(0.f,1.);
-    TestTrue(TEXT("Reload seats both"),Rest(Drive.MenderFeed.Get()) && Rest(Drive.Part.Get()));
-    Drive.MenderFeed->ComponentTags.Remove(TEXT("ArenaMenderLower"));
+    TestTrue(TEXT("Reload seats both"),Rest(Drive.SecondFeed.Get()) && Rest(Drive.Part.Get()));
+    Drive.SecondFeed->ComponentTags.Remove(TEXT("ArenaMenderLower"));
     TestFalse(TEXT("Two upper tabs cannot stand in for both feeds"),ArenaMechanismProof::Complete(Root));
     Drive.Remove(Root);
-    TestTrue(TEXT("Both tabs removed"),!Drive.Part.IsValid() && !Drive.MenderFeed.IsValid());
+    TestTrue(TEXT("Both tabs removed"),!Drive.Part.IsValid() && !Drive.SecondFeed.IsValid());
+    Shell->SetStaticMesh(LoadObject<UStaticMesh>(nullptr,ArenaSwiftStock));
+    if(!TestNotNull(TEXT("Swift left tab"),Drive.Mount(Root,Shell,true,false))) return false;
+    Drive.Bind(Root,ArenaCatalog::EForm::Courier);
+    if(!TestTrue(TEXT("Both Swift ports"),ArenaMechanismProof::Complete(Root) &&
+        Drive.Part.IsValid() && Drive.SecondFeed.IsValid())) return false;
+    for(bool RightSide:{true,true,false,false,true}){
+        Drive.SelectSwiftFeed(RightSide);
+        Drive.Fire(.095f);
+        Drive.Advance(.035f);
+        TestTrue(TEXT("Only accepted Swift side moved"),Rest(Drive.Part.Get())==RightSide &&
+            Rest(Drive.SecondFeed.Get())!=RightSide);
+    }
+    Drive.Advance(.01f,0.,false);
+    TestTrue(TEXT("Both ports seat when motion stops"),Rest(Drive.Part.Get()) && Rest(Drive.SecondFeed.Get()));
     return !HasAnyErrors();
 }
 

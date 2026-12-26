@@ -20,7 +20,7 @@ inline bool Complete(const USceneComponent* Parent)
         }else if(Mesh->ComponentHasTag(TEXT("ArenaMechanism"))){
             const bool Fork=Mesh->ComponentHasTag(TEXT("ArenaRightFork"));
             const bool Meter=Mesh->ComponentHasTag(TEXT("ArenaDial"));
-            const bool Lower=Mesh->ComponentHasTag(TEXT("ArenaMenderLower"));
+            const bool Lower=Mesh->ComponentHasTag(TEXT("ArenaMenderLower")) || Mesh->ComponentHasTag(TEXT("ArenaSwiftRight"));
             if((Fork && Meter) || (Lower && (Fork || Meter))) return false;
             auto& Dest=Lower?Feed:(Fork?Opposite:(Meter?Dial:Action));
             if(Dest) return false;
@@ -39,7 +39,10 @@ inline bool Complete(const USceneComponent* Parent)
     const FString Path=ArenaActionPath(Stock->GetStaticMesh()->GetName());
     if(!Matches(Action,Path)) return false;
     const FString Package=Stock->GetStaticMesh()->GetOutermost()->GetName();
-    if(Package==ArenaMenderStock) return !Opposite && !Dial && Matches(Feed,ArenaMenderLower);
+    if(Package==ArenaMenderStock) return !Opposite && !Dial && Matches(Feed,ArenaMenderLower) &&
+        Feed->ComponentHasTag(TEXT("ArenaMenderLower")) && !Feed->ComponentHasTag(TEXT("ArenaSwiftRight"));
+    if(Package==ArenaSwiftStock) return !Opposite && !Dial && Matches(Feed,ArenaSwiftRight) &&
+        Feed->ComponentHasTag(TEXT("ArenaSwiftRight")) && !Feed->ComponentHasTag(TEXT("ArenaMenderLower"));
     if(Feed) return false;
     if(Package!=ArenaArcStock) return !Opposite && !Dial;
     return Matches(Opposite,Path) && Matches(Dial,ArenaArcNeedle);

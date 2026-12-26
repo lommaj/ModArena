@@ -32,11 +32,19 @@ static bool IsUtility(const AArenaState* State,int32 Slot,bool Alternate)
     return Alternate && State && State->Playlist=="SALTRUN" && (Slot==SaltShop::Chime || Slot==SaltShop::Veil);
 }
 
+static bool CurrentSwift(const AArenaRunner* Hero)
+{
+    const auto* Runner=Cast<ARelayRunner>(Hero);
+    return Runner && Runner->Health>0 && !Runner->Frozen && Runner->RelayRole==Relay::Courier &&
+        Runner->RelayWeaponSlot==0;
+}
+}
+
 // Apply the existing accepted action cue to the world model, including
 // spectator views and headless authority. The owner's camera stays separate.
-static void StockImpulse(const AArenaState* State,int32 SourceId,uint8 Slot,bool Alternate)
+void UArenaGearPool::StockImpulse(const AArenaState* State,int32 SourceId,uint8 Slot,bool Alternate,bool bSwiftRight)
 {
-    if(!State || SourceId<0 || IsUtility(State,Slot,Alternate)) return;
+    if(!State || SourceId<0 || ArenaActionAudio::IsUtility(State,Slot,Alternate)) return;
     const auto* GearRow=ResolveActionRow(ArenaCatalog::Profile(State),Slot);
     if(!GearRow) return;
     USkeletalMeshComponent* Mesh=nullptr;
@@ -50,6 +58,16 @@ static void StockImpulse(const AArenaState* State,int32 SourceId,uint8 Slot,bool
         for(const auto& PS:State->PlayerArray){
             if(!PS || PS->GetPlayerId()!=SourceId) continue;
             const auto* Runner=Cast<AArenaRunner>(PS->GetPawn());
+            // Capture accepted sides before the local audio deduplicator.
+            // A Courier can fire twice from the same port if another orb
+            // launched between shots. Never toggle a predicted owner bit.
+            if(GearRow->Form==ArenaCatalog::EForm::Courier){
+                if(!ArenaActionAudio::CurrentSwift(Runner)) return;
+                if(auto* Gear=Runner->FindComponentByClass<UArenaGear>()){
+                    Gear->bLastSwiftRight=bSwiftRight;
+                    ++Gear->SwiftShots;
+                }
+            }
             if(Runner && Runner->Health>0 && !Runner->Frozen) Mesh=Runner->GetMesh();
             break;
         }
@@ -63,11 +81,13 @@ static void StockImpulse(const AArenaState* State,int32 SourceId,uint8 Slot,bool
     }
 }
 
+namespace ArenaActionAudio
+{
 // One multicast per pool tick. Match the mixer voice budget and never
 // carry old sounds into a later tick to make room for a large visual fan.
 constexpr int32 Voices=16;
 
-static bool Append(TArray<FArenaActionCue>& Queue,FVector From,int32 SourceId,uint8 Slot,bool Alternate)
+static bool Append(TArray<FArenaActionCue>& Queue,FVector From,int32 SourceId,uint8 Slot,bool Alternate,bool bSwiftRight=false)
 {
     if(Queue.Num()>=Voices) return false;
     auto& Cue=Queue.AddDefaulted_GetRef();
@@ -75,6 +95,7 @@ static bool Append(TArray<FArenaActionCue>& Queue,FVector From,int32 SourceId,ui
     Cue.SourceId=SourceId;
     Cue.Slot=Slot;
     Cue.Alternate=Alternate;
+    Cue.bSwiftRight=bSwiftRight;
     return true;
 }
 
@@ -87,7 +108,7 @@ static void Flush(TArray<FArenaActionCue>& Queue,bool Stop,TFunctionRef<void(con
 }
 }
 
-void UArenaGearPool::PresentAction(FVector From,int32 SourceId,uint8 Slot,bool Alternate)
+void UArenaGearPool::PresentAction(FVector From,int32 SourceId,uint8 Slot,bool Alternate,bool bSwiftRight)
 {
     const auto* S=Cast<AArenaState>(GetOwner());
     if(!S || !S->HasAuthority() || !S->bFromLobby || S->bLobbyOpen || S->Warmup>0 || S->Winner>=0 ||
@@ -95,10 +116,10 @@ void UArenaGearPool::PresentAction(FVector From,int32 SourceId,uint8 Slot,bool A
     // Each event identifies the committed slot. The observer may hear it
     // after a switch or respawn and should never look up current equipment.
     const ENetMode Net=S->GetNetMode();
-    ArenaActionAudio::StockImpulse(S,SourceId,Slot,Alternate);
-    if(Net!=NM_DedicatedServer) HearAction(From,SourceId,Slot,Alternate);
+    StockImpulse(S,SourceId,Slot,Alternate,bSwiftRight);
+    if(Net!=NM_DedicatedServer) HearAction(From,SourceId,Slot,Alternate,bSwiftRight);
     if(Net==NM_Standalone) return;
-    if(!ArenaActionAudio::Append(PendingActions,From,SourceId,Slot,Alternate)){
+    if(!ArenaActionAudio::Append(PendingActions,From,SourceId,Slot,Alternate,bSwiftRight)){
 #if WITH_EDITOR
         if(FParse::Param(FCommandLine::Get(),TEXT("ActionAudioProof")))
             UE_LOG(LogTemp,Display,TEXT("ACTION_DROP source=%d reason=capacity"),SourceId);
@@ -180,17 +201,17 @@ void UArenaGearPool::HearActions_Implementation(const TArray<FArenaActionCue>& C
     }
     for(const auto& Cue:Cues){
         const auto* State=Cast<AArenaState>(GetOwner());
-        ArenaActionAudio::StockImpulse(State,Cue.SourceId,Cue.Slot,Cue.Alternate);
+        StockImpulse(State,Cue.SourceId,Cue.Slot,Cue.Alternate,Cue.bSwiftRight);
         if(LocalPlayerId!=INDEX_NONE && Cue.SourceId==LocalPlayerId && PredictedOwnerAudio>0 &&
            !ArenaActionAudio::IsUtility(State,Cue.Slot,Cue.Alternate)){
             --PredictedOwnerAudio;
             continue;
         }
-        HearAction(Cue.From,Cue.SourceId,Cue.Slot,Cue.Alternate);
+        HearAction(Cue.From,Cue.SourceId,Cue.Slot,Cue.Alternate,Cue.bSwiftRight);
     }
 }
 
-void UArenaGearPool::HearAction(FVector From,int32 SourceId,uint8 Slot,bool Alternate)
+void UArenaGearPool::HearAction(FVector From,int32 SourceId,uint8 Slot,bool Alternate,bool bSwiftRight)
 {
 #if !UE_SERVER
     auto* World=GetWorld();
@@ -249,6 +270,10 @@ void UArenaGearPool::HearAction(FVector From,int32 SourceId,uint8 Slot,bool Alte
             Period=Stock;
             if(Shooter && Shooter->HasteTime>0.f) Period*=.74f;
         }
+        if(Row->Form==ArenaCatalog::EForm::Courier){
+            Period=Shooter?UArenaGear::Delay(Shooter,Alternate):Row->DelayMS*.001f;
+            Action.SelectSwiftFeed(bSwiftRight);
+        }
         // Runner-mounted carousel motion comes from replicated loads.
         // Snapshot bots have no runner inventory and index on their shot.
         if(!Shooter || Row->Form!=ArenaCatalog::EForm::Wisp) Action.Fire(Period,Animate,Alternate);
@@ -265,7 +290,8 @@ void UArenaGearPool::HearAction(FVector From,int32 SourceId,uint8 Slot,bool Alte
             auto* Shooter=Cast<AArenaRunner>(PS->GetPawn());
             auto* Gear=Shooter?Shooter->FindComponentByClass<UArenaGear>():nullptr;
             const auto* Held=Gear?Gear->HeldFor(uint8(Row->Form)):nullptr;
-            if(Present && Held && (Row->Form!=ArenaCatalog::EForm::Mender ||
+            if(Present && Held && (Row->Form!=ArenaCatalog::EForm::Courier || ArenaActionAudio::CurrentSwift(Shooter)) &&
+               (Row->Form!=ArenaCatalog::EForm::Mender ||
                 Held->ComponentHasTag(TEXT("ArenaForm.injector"))==(Slot==Relay::Count+4))){
                 const bool Paired=Duet && Gear->IsDualWielding() && Gear->DuetLeft.IsValid();
                 if(Duet){
@@ -568,11 +594,11 @@ bool FArenaActionBatchTest::RunTest(const FString&)
             const auto& Cue=Cues[I];
             TestTrue(TEXT("Preserves order, source, location and selected articulation"),
                 Cue.From.Equals(FVector(3*I,-I,72)) && Cue.SourceId==256+I &&
-                Cue.Slot==I%9 && Cue.Alternate==bool(I%2));
+                Cue.Slot==I%9 && Cue.Alternate==bool(I%2) && Cue.bSwiftRight==bool(I&2));
         }
     };
     for(int32 I=0;I<Voices+3;++I){
-        const bool Added=Append(Queue,FVector(3*I,-I,72),256+I,uint8(I%9),bool(I%2));
+        const bool Added=Append(Queue,FVector(3*I,-I,72),256+I,uint8(I%9),bool(I%2),bool(I&2));
         TestTrue(TEXT("Only excess cues are discarded"),Added==(I<Voices));
     }
     Flush(Queue,false,Capture);

@@ -30,6 +30,8 @@ CONTACTS = {
     'Mender158': ((1, 0, -8), (18, 0, -5), (43, 0, 1.15)),
     'RailPistol158': ((0, 0, -6.5), (4, -1.5, -7.5), (27, 0, 1.2)),
     'Swift158': ((1, 0, -8), (18, 0, -5), (45, 0, .87)),
+    'Anchor158': ((4, 0, -9.5), (20, 0, -8), (32.63, 0, .11)),
+    'Kite158': ((1, 0, -8), (18, 0, -4.5), (35, 0, 3.76)),
     'Bastion158': ((2, 0, -9.5), (18, 0, -7), (56.5, 0, -.38)),
     'Chime158': ((1, 0, -8), (19, 0, -4.5), (40, .24, 1.63)),
     'Veil158': ((0, 0, -6.5), (4, -1.5, -7.5), (28.5, 0, .60)),
@@ -471,7 +473,7 @@ def part(suffix, materials):
             require(not sm.is_section_collision_enabled(mesh, lod, section), f'{label} collision {lod}:{section}')
         lods.append(dict(triangles=triangles, vertices=vertices, uv_channels=channels, sections=sections))
     require(lods and lods[0]['sections'] == len(slots), f'{label} LOD0 material sections')
-    if label in ('SM_Pulse158', 'SM_Vault158', 'SM_Wisp158', 'SM_Injector158', 'SM_Bastion158') or (utility and 'Ion' in materials):
+    if label in ('SM_Pulse158', 'SM_Vault158', 'SM_Wisp158', 'SM_Injector158', 'SM_Bastion158', 'SM_Kite158') or (utility and 'Ion' in materials):
         require(lods[0]['uv_channels'] >= 2, 'Meter requires UV1 on the receiver')
     target = rig['triangles'][label]
     require(lods[0]['triangles'] == target, f"{label} LOD0 has {lods[0]['triangles']} triangles, expected {target}")
@@ -493,7 +495,7 @@ maps = dict(BaseColor=texture('BaseColor', tc.TC_DEFAULT, True),
             Emissive=texture('Emissive', tc.TC_DEFAULT, True))
 hero = instance(f'MI_AF_Hero_{rig_id}', asset(atelier + '/M_AF_HeroPBR', u.Material), maps, dict(EmissiveScale=3.0), {})
 rgb = rig['ion']
-sectors = {'Vault158': 5, 'Wisp158': 6, 'Bastion158': 12}.get(rig_id, 0)
+sectors = {'Vault158': 5, 'Wisp158': 6, 'Bastion158': 12, 'Kite158': 10}.get(rig_id, 0)
 meter = sectors > 0 or rig_id == 'Pulse158'
 parent = charge_meter(sectors) if meter else asset(atelier + '/M_AF_Light', u.Material)
 pickup = 3. if sectors else 3.75 if meter else 2.6

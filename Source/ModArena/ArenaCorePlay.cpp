@@ -887,10 +887,6 @@ bool AArenaMode::LaunchRelayProjectile(AArenaRunner* Who,uint8 RoleIndex,bool He
     // Roles 0 (Swift Nailgun), 1 (Bastion Demoman Pipebomb), 2 (Mender Super-Nail), 3 (Anchor Soldier Rocket), 6 (Pyro Incendiary)
     if(RoleIndex>3 && RoleIndex!=Relay::Pyro) return false;
     if(CoreSim && CoreSim->Moving.Num()>=MaxOrbs) return !Sentry;
-    if(auto* Pool=Match->FindComponentByClass<UArenaGearPool>(); Pool && Who->Scorecard() && !Sentry){
-        const uint8 SoundSlot=(RoleIndex==Relay::Pyro)?uint8(Relay::Count+0):RoleIndex;
-        Pool->PresentAction(Start,Who->Scorecard()->GetPlayerId(),SoundSlot,Heavy);
-    }
     auto* Gear=Who->FindComponentByClass<UArenaGear>();
     if(!CoreSim) CoreSim=MakeShared<FArenaCoreSim>();
     FMoving& Orb=CoreSim->Moving.AddDefaulted_GetRef();
@@ -937,6 +933,12 @@ bool AArenaMode::LaunchRelayProjectile(AArenaRunner* Who,uint8 RoleIndex,bool He
             ArenaProjectileArt::Dress(Shape,Match,RoleIndex,false,false,Heavy,false,true);
             Orb.Visual=Shape;
         }
+    }
+    // Derive presentation from the actual launch offset after allocation.
+    // This uses the existing accepted event, independent of player predictions.
+    if(auto* Pool=Match->FindComponentByClass<UArenaGearPool>(); Pool && Who->Scorecard() && !Sentry){
+        const uint8 SoundSlot=(RoleIndex==Relay::Pyro)?uint8(Relay::Count+0):RoleIndex;
+        Pool->PresentAction(Start,Who->Scorecard()->GetPlayerId(),SoundSlot,Heavy,RoleIndex==Relay::Courier && BarrelSide>0.);
     }
     if(!Sentry) Who->Feedback(Heavy?5:4);
     return true;
@@ -1604,6 +1606,74 @@ bool FArenaDeathSourceTest::RunTest(const FString&)
     TestTrue(TEXT("Bio, flak shards, machine pistol and plasma remain intact"),
         CircuitSource(Vault,true)==E::Ordinary && CircuitSource(Bloom,true,true)==E::Ordinary &&
         CircuitSource(Duet,true)==E::Ordinary && CircuitSource(Chorus,true)==E::Ordinary);
+    return !HasAnyErrors();
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FArenaSwiftFeedCueTest,"ModArena.Gear.SwiftFeedCue",
+    EAutomationTestFlags::EditorContext|EAutomationTestFlags::ClientContext|EAutomationTestFlags::EngineFilter)
+bool FArenaSwiftFeedCueTest::RunTest(const FString&)
+{
+    auto* World=UWorld::CreateWorld(EWorldType::Game,false);
+    if(!World) return false;
+    ON_SCOPE_EXIT { World->DestroyWorld(false); };
+    World->InitializeActorsForPlay(FURL());
+    auto* Mode=World->SpawnActor<ARelayMode>();
+    auto* State=World->SpawnActor<ARelayState>();
+    if(!Mode || !State || !State->FindComponentByClass<UArenaGearPool>()) return false;
+    Mode->Match=State;
+    World->SetGameState(State);
+    State->GameModeClass=ARelayMode::StaticClass();
+    State->Playlist=TEXT("CTF");
+    State->Ready=State->bFromLobby=true;
+    State->bLobbyOpen=false;
+    State->Winner=-1;
+    State->Warmup=0;
+    auto Spawn=[&](int32 Side)->ARelayRunner*{
+        auto* Hero=World->SpawnActor<ARelayRunner>(FVector(0,500*Side,150),FRotator::ZeroRotator);
+        auto* Card=World->SpawnActor<AArenaPlayer>();
+        if(!Hero || !Card) return nullptr;
+        Card->Team=Side;
+        Card->SetPlayerId(20+Side);
+        Hero->SetPlayerState(Card);
+        State->AddPlayerState(Card);
+        Hero->RelayRole=Relay::Courier;
+        Hero->RelayWeaponSlot=0;
+        Hero->ResetKit();
+        Mode->Players.Add(Hero);
+        return Hero;
+    };
+    auto* A=Spawn(0);
+    auto* B=Spawn(1);
+    if(!A || !B) return false;
+    auto* First=A->FindComponentByClass<UArenaGear>();
+    auto* Second=B->FindComponentByClass<UArenaGear>();
+    if(!First || !Second) return false;
+    auto Launch=[&](ARelayRunner* Hero,bool Heavy,uint32 Sequence){
+        auto* Gear=Hero==A?First:Second;
+        const FVector Start=Hero->GetActorLocation(),Aim=FRotator(9.,62.,0.).Vector();
+        const int32 Count=Mode->CoreSim?Mode->CoreSim->Moving.Num():0;
+        if(!Mode->LaunchRelayProjectile(Hero,Relay::Courier,Heavy,Start,Aim) || !Mode->CoreSim ||
+           Mode->CoreSim->Moving.Num()!=Count+1) return false;
+        const auto& Orb=Mode->CoreSim->Moving.Last();
+        const double Side=FVector::DotProduct(Orb.At-Start,Aim.Rotation().RotateVector(FVector::RightVector));
+        return Gear->SwiftSequence()==Sequence && Gear->LastSwiftRight()==(Side>0.) &&
+            FMath::IsNearlyEqual(FMath::Abs(Side),6.,.001) && Orb.Heavy==Heavy;
+    };
+    if(!TestTrue(TEXT("First accepted side"),Launch(A,false,1))) return false;
+    const bool Right=First->LastSwiftRight();
+    TestTrue(TEXT("Other shooter uses the opposite port"),Launch(B,false,1) && Second->LastSwiftRight()!=Right);
+    A->HasteTime=1.f;
+    TestTrue(TEXT("Interleaving repeats the actual side"),Launch(A,false,2) && First->LastSwiftRight()==Right);
+    TestTrue(TEXT("A consecutive launch changes sides"),Launch(A,true,3) && First->LastSwiftRight()!=Right);
+    auto* Pool=State->FindComponentByClass<UArenaGearPool>();
+    A->RelayWeaponSlot=1;
+    Pool->PresentAction(A->GetActorLocation(),20,Relay::Courier,false,Right);
+    A->RelayWeaponSlot=0;
+    Pool->PresentAction(A->GetActorLocation(),20,Relay::Count+3,false);
+    State->Warmup=1;
+    TestFalse(TEXT("Blocked launch"),Mode->LaunchRelayProjectile(A,Relay::Courier,false,A->GetActorLocation(),FVector::ForwardVector));
+    TestTrue(TEXT("Stale, backup and refused cues do not select a feed"),
+        First->SwiftSequence()==3 && First->LastSwiftRight()!=Right && Second->SwiftSequence()==1);
     return !HasAnyErrors();
 }
 

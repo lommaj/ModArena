@@ -1,5 +1,6 @@
 Source,Package,SHA256,License
 Armory,Pickups/Armory/Actions/SM_Anchor_Action.uasset,8FB6E0945C1248DA6256A4C9099CC0F0866D66BB98380C8BCB1661228613574F,Project-owned Blender 5.3 mechanical arsenal and PBR surfaces
+Armory,Pickups/Armory/Actions/SM_Anchor158_Action.uasset,093B32F1A7AF58BAC73D4918082365450301FE4D0BBE84254347F23074572A1D,Project-owned Blender Anchor158 and baked PBR surfaces
 Armory,Pickups/Armory/Actions/SM_Arc_Action.uasset,195C89FAE7CD31792FD9F8807D4D623A1F1C3031ED33FE2F57A05FC1955DCD15,Project-owned Blender 5.3 mechanical arsenal and PBR surfaces
 Armory,Pickups/Armory/Actions/SM_Arc158_Action.uasset,DF9CC6983B54C932640F16644F57E50472C150B6E1954A542359A0E2CE624256,Project-owned Blender Arc158 and baked PBR surfaces
 Armory,Pickups/Armory/Actions/SM_Arc158_Needle.uasset,527C62EDAB1DA39D467A1C3EDDA2E0BA31616D31E7AE0A4B7560D26B3456E18F,Project-owned Blender Arc158 and baked PBR surfaces
@@ -62,6 +63,8 @@ Armory,Pickups/Armory/Actions/SM_Skip158_Action.uasset,7D76692A11D5FEBD7152B70F7
 Armory,Pickups/Armory/Actions/SM_Spark_Action.uasset,5467E4DA9BC11BCD092369287EA0752BD11ABFCFE5CAB9412EB921963FACAFB6,Project-owned Blender 5.3 mechanical arsenal and PBR surfaces
 Armory,Pickups/Armory/Actions/SM_Surge_Action.uasset,3874FD8CC8CFF116F830BE9DDAA8E9C4E4A61925C159C9D02698AB95F15A9420,Project-owned Blender 5.3 mechanical arsenal and PBR surfaces
 Armory,Pickups/Armory/Actions/SM_Swift_Action.uasset,28E191B5A87AA79FD327B0958335BC158FD0DC44887E1629CA2C7E79897AA5A5,Project-owned Blender 5.3 mechanical arsenal and PBR surfaces
+Armory,Pickups/Armory/Actions/SM_Swift158_Action.uasset,D16576245C08994462C4003CF9429D00FF40966480C0DBB58B93EB2EC19EF9A6,Project-owned Blender Swift158 and baked PBR surfaces
+Armory,Pickups/Armory/Actions/SM_Swift158_Right.uasset,D5C55D131C45A64BF0E9703BA4967F625E3826208382DD8F9A6C7638CCBFDFF6,Project-owned Blender Swift158 and baked PBR surfaces
 Armory,Pickups/Armory/Actions/SM_Tide_Action.uasset,D7F14012040079A8D0A4F99320CE4BC0E05F3D89316BDF59877D7D7478D688BE,Project-owned Blender 5.3 mechanical arsenal and PBR surfaces
 Armory,Pickups/Armory/Actions/SM_Tranquilizer_Action.uasset,A16378FFCFAA395435AD3822FC495C2240FFCDF398AB5D7A4023B0F8CC409EDC,Project-owned Blender 5.3 mechanical arsenal and PBR surfaces
 Armory,Pickups/Armory/Actions/SM_Translocator_Action.uasset,DA548B680B9B8A5D2CBFFEA700E265ACDEB900EAA4C8378FF0B02FD434E2AF6F,Project-owned Blender 5.3 mechanical arsenal and PBR surfaces
@@ -78,6 +81,12 @@ Armory,Pickups/Armory/Actions/SM_Wisp_Action.uasset,E2BB2FB965F349FF9AC4E2116ACC
 Armory,Pickups/Armory/Actions/SM_Wisp158_Action.uasset,CA70CC61EFAFE00B774B57B366DFBB92D20DF12A6F261D8BC3AB3785A2DFE5F5,Project-owned Blender Wisp158 and baked PBR surfaces
 Armory,Pickups/Armory/Actions/SM_Wrench_Action.uasset,97025715100E618BF518174FD725D5A3E9BF4141128CC2057F32577D84FB86C5,Project-owned Blender 5.3 hard-surface HeroWeapons157 (2K baked PBR)
 Armory,Pickups/Armory/Actions/SM_Wrench158_Action.uasset,3E81B9D8CF45A548515823D860D77509787B3AC3FF6E9039115DFF7B8412CBDB,Project-owned Blender Wrench158 and baked PBR surfaces
+Armory,Pickups/Armory/Atelier/Anchor158/MI_AF_Anchor158_Ion.uasset,38EAA01E39CF11A68D6B80F27A7D80E2425AFCC0C891495055CFBF26034CA4D8,Project-owned Blender Anchor158 and baked PBR surfaces
+Armory,Pickups/Armory/Atelier/Anchor158/MI_AF_Hero_Anchor158.uasset,25CC66E98223B5AB3ACB0B42F1D60D5B9A43F949334C9CC1D7724968BB208F7E,Project-owned Blender Anchor158 and baked PBR surfaces
+Armory,Pickups/Armory/Atelier/Anchor158/T_Anchor158_BaseColor.uasset,EBCC063729CFAC4613DB20847D12975E3FDBD86A8E42CE7CD01E06E25D4F4891,Project-owned Blender Anchor158 and baked PBR surfaces
+Armory,Pickups/Armory/Atelier/Anchor158/T_Anchor158_Emissive.uasset,58926A4E972BA055C6896E7B0C945134D4BFF7B940BE769B18D41831C9CC12E1,Project-owned Blender Anchor158 and baked PBR surfaces
+Armory,Pickups/Armory/Atelier/Anchor158/T_Anchor158_Normal.uasset,D29C139BB2FC26396CDBE955A04575B8CAEF48468EA1006A0E0732A7ACE2A925,Project-owned Blender Anchor158 and baked PBR surfaces
+Armory,Pickups/Armory/Atelier/Anchor158/T_Anchor158_ORM.uasset,72927FD37CBAB00F66A4094E9CBED9D09762D92C61AE2451D70DB047FC33EF67,Project-owned Blender Anchor158 and baked PBR surfaces
 Armory,Pickups/Armory/Atelier/Arc158/MI_AF_Arc158_Ion.uasset,1A154C8D9349A03C90A09CEC96F3616E3BE1F300BBD69CA6D98A4BC48ECD7577,Project-owned Blender Arc158 and baked PBR surfaces
 Armory,Pickups/Armory/Atelier/Arc158/MI_AF_Hero_Arc158.uasset,B1085492509BAE7F08CD84B3AAB3EB05F3EB91DCA4A809DCE9FE0F2A3D8CEA73,Project-owned Blender Arc158 and baked PBR surfaces
 Armory,Pickups/Armory/Atelier/Arc158/T_Arc158_BaseColor.uasset,738513BF0BDB5776FDEE12FE6A3337793A95B895735D3AF98DC4C8B65BB52F85,Project-owned Blender Arc158 and baked PBR surfaces
@@ -361,6 +370,12 @@ Armory,Pickups/Armory/Atelier/Sleeve158/T_LanceSleeve_BaseColor.uasset,3650DC46E
 Armory,Pickups/Armory/Atelier/Sleeve158/T_LanceSleeve_Emissive.uasset,8F0100C502CAEF52CE4EB3CE6E6917507A9274D113C439FBCD775EAD42C56976,Project-owned Blender LanceSleeve158 and baked PBR surfaces
 Armory,Pickups/Armory/Atelier/Sleeve158/T_LanceSleeve_Normal.uasset,41AA62A58CE1DC09BA15DE25620F2AAB5309991B7B9AC2032230D29D5D521F9A,Project-owned Blender LanceSleeve158 and baked PBR surfaces
 Armory,Pickups/Armory/Atelier/Sleeve158/T_LanceSleeve_ORM.uasset,7616AFD69C7303BD89E80A0AEC6796CD03CCE6E2365FDADE99ACB46527C7C864,Project-owned Blender LanceSleeve158 and baked PBR surfaces
+Armory,Pickups/Armory/Atelier/Swift158/MI_AF_Hero_Swift158.uasset,E23B148E6BA8290D22BFAA58EAB120B156643D20C65C64F111A02FFFDEC5CBF9,Project-owned Blender Swift158 and baked PBR surfaces
+Armory,Pickups/Armory/Atelier/Swift158/MI_AF_Swift158_Ion.uasset,1F3685DBA7F2B66018C429F65A43E107E5708569105E7DFE31B57FAAB0BB9B5B,Project-owned Blender Swift158 and baked PBR surfaces
+Armory,Pickups/Armory/Atelier/Swift158/T_Swift158_BaseColor.uasset,7236F23A484D58D95162C8C8FDC79184A8E3AE2793D4E1EE54D1AB66ECE44E2F,Project-owned Blender Swift158 and baked PBR surfaces
+Armory,Pickups/Armory/Atelier/Swift158/T_Swift158_Emissive.uasset,F38CBC1F6B2BC4A6EE1A67E7302070DCD8475E4387BA3AD4D7A5AD0E73EDB70A,Project-owned Blender Swift158 and baked PBR surfaces
+Armory,Pickups/Armory/Atelier/Swift158/T_Swift158_Normal.uasset,3F78BE3C1560CBAD4A341DA9192368EAD2AB4916ED4B9C364C55B78FD3681D15,Project-owned Blender Swift158 and baked PBR surfaces
+Armory,Pickups/Armory/Atelier/Swift158/T_Swift158_ORM.uasset,45922F3E21B50D87B52E5CB94F2A89DB76767F1B7C897DB5320D9BD94021368B,Project-owned Blender Swift158 and baked PBR surfaces
 Armory,Pickups/Armory/Atelier/T_AF_Brush_N.uasset,E7B3B3C5EC07D940871DF485C280B8FC556D81C1CC1613A81242439D942B7009,Project-owned Blender 5.3 mechanical arsenal and PBR surfaces
 Armory,Pickups/Armory/Atelier/T_AF_Brush.uasset,E6086C252F094940DC48C05833322A04C138F16834DEF526E055E6373DC79BD5,Project-owned Blender 5.3 mechanical arsenal and PBR surfaces
 Armory,Pickups/Armory/Atelier/T_AF_Coat_N.uasset,0DE092058B767C9D747E322CEFD3487D644716273410700B23F8550DD4FE6FBE,Project-owned Blender 5.3 mechanical arsenal and PBR surfaces
@@ -540,6 +555,7 @@ Armory,Pickups/Armory/Reloads/SM_Veil158_Open.uasset,DFD19BCB7873279B4E391EFBD3C
 Armory,Pickups/Armory/Reloads/SM_Wave_Mag.uasset,BD5D6BE765E89E459C7B9456852E1E426FC5B7C8AB694D8D807A8C68B783F87D,Project-owned Blender 5.3 mechanical arsenal and PBR surfaces
 Armory,Pickups/Armory/Reloads/SM_Wave_Open.uasset,495AEC6DC2E8ADA98B150091E11C71F3B08DDCE154F9F64C6A2A6D86F6CC1D68,Project-owned Blender 5.3 mechanical arsenal and PBR surfaces
 Armory,Pickups/Armory/SM_Anchor.uasset,D128AE3114FC89D5A583EEB57B173BA6C32D8207BD4F61D4C5BAC2A690FC6730,Project-owned Blender 5.3 mechanical arsenal and PBR surfaces
+Armory,Pickups/Armory/SM_Anchor158.uasset,FDFD1EEC46395AF2F8FF45B538E8D53AD78AB0F48D9453A83C77B496D9766D18,Project-owned Blender Anchor158 and baked PBR surfaces
 Armory,Pickups/Armory/SM_Arc.uasset,AC7536B2FF98F4A8DA7E8A5E10CEB1C44AB4DDB4A275D6C24498AAAC69990A0F,Project-owned Blender 5.3 mechanical arsenal and PBR surfaces
 Armory,Pickups/Armory/SM_Arc158.uasset,0BA92CAF73CE93DDFE22269F1BFFF9333A47C6B8CF49C7B64A15E1BC6D0D8BB0,Project-owned Blender Arc158 and baked PBR surfaces
 Armory,Pickups/Armory/SM_Bastion.uasset,7303B87DCF7046A42211A741070432C7686B85DAC215479BF1560886E446F05F,Project-owned Blender 5.3 mechanical arsenal and PBR surfaces
@@ -599,6 +615,7 @@ Armory,Pickups/Armory/SM_Skip158.uasset,7EB11A4B468C4EEC89135780DFC5ABCFD987214B
 Armory,Pickups/Armory/SM_Spark.uasset,25AA95F83EEBB8A79793A0D30DACA066FC5376D3AF50ABA8D9886CC90E093F7B,Project-owned Blender 5.3 mechanical arsenal and PBR surfaces
 Armory,Pickups/Armory/SM_Surge.uasset,92D47B26C1989174434E4642E65D2FE7A46A9E5316B7584E8D8E582EA8EBCA55,Project-owned Blender 5.3 mechanical arsenal and PBR surfaces
 Armory,Pickups/Armory/SM_Swift.uasset,42A2F615D09046183A0A070089C54F9EA4D9AF6678126AD919793A573B848207,Project-owned Blender 5.3 mechanical arsenal and PBR surfaces
+Armory,Pickups/Armory/SM_Swift158.uasset,7F2198103E2EC81160D84F136F85D2F60B76CF7755C00A21FEB10E713DE662AD,Project-owned Blender Swift158 and baked PBR surfaces
 Armory,Pickups/Armory/SM_Tide.uasset,F1B54B94583D570E05D009531F04AB1038046AEDFDF6470ABFB13B28995B9314,Project-owned Blender 5.3 mechanical arsenal and PBR surfaces
 Armory,Pickups/Armory/SM_Tranquilizer.uasset,5C1B626CA651CD059BD2A1947DCB641FFFCE63640346674176C24FF75ED44D8A,Project-owned Blender 5.3 mechanical arsenal and PBR surfaces
 Armory,Pickups/Armory/SM_Translocator.uasset,F9EEE38EBBA260027413721744B7598C1242E7790DA9084553D5F619BFF41305,Project-owned Blender 5.3 mechanical arsenal and PBR surfaces

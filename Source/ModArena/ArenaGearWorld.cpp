@@ -118,7 +118,7 @@ void UArenaGear::UpdatePresentation(AArenaRunner* Hero,AArenaState* State,float 
             HeldAction.IndexWisp(Load,Animate,CircuitPlay::FTriggerState::RocketLoadIntervalSec*(Hero->HasteTime>0.f?.74f:1.f));
         }
     }
-    HeldAction.Advance(Dt,Progress,(!HeldAction.Rotary && !HeldAction.MenderFeed.IsValid()) ||
+    HeldAction.Advance(Dt,Progress,(!HeldAction.Rotary && !HeldAction.SecondFeed.IsValid()) ||
         ArenaWear::MechanismMotion(PC));
     if(Visual==uint8(ArenaCatalog::EForm::Translocator))
         HeldAction.SyncCradle(State->HasDeployedBeacon(Hero->Scorecard()->GetPlayerId()));
@@ -162,7 +162,7 @@ void UArenaGearPool::UpdateBotGear(AArenaState* State,float Dt)
             BotActions[I].Bind(Part.Get(),Form);
             BotFlashes[I].Bind(Part.Get(),Form);
         }
-        BotActions[I].Advance(Dt,0.,(!BotActions[I].Rotary && !BotActions[I].MenderFeed.IsValid()) ||
+        BotActions[I].Advance(Dt,0.,(!BotActions[I].Rotary && !BotActions[I].SecondFeed.IsValid()) ||
             ArenaWear::MechanismMotion(GetWorld()->GetFirstPlayerController()));
         if(Style==CircuitPlay::Translocator && ArenaCatalog::IsCircuit(State))
             BotActions[I].SyncCradle(State->HasDeployedBeacon(AArenaState::BotId(I)));

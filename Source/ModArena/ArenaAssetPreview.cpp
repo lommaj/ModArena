@@ -696,10 +696,10 @@ bool FArenaRenderWeaponGallery::RunTest(const FString&)
         {TEXT("SM_M4A1S158"),        TEXT("cs_m4a1s"),        nullptr, nullptr, 74.0, 10.0},
         {TEXT("SM_Deagle158"),       TEXT("cs_deagle"),       nullptr, nullptr, 74.0, 10.0},
         // Squad Fortress / Relay (Q3F / TFC inspired)
-        {TEXT("SM_Swift"),        TEXT("q3f_swift"),       nullptr, nullptr, 74.0, 10.0},
+        {TEXT("SM_Swift158"),        TEXT("q3f_swift"),       nullptr, nullptr, 74.0, 10.0},
         {TEXT("SM_Bastion158"),      TEXT("q3f_bastion"),     nullptr, nullptr, 74.0, 10.0},
         {TEXT("SM_Mender158"),       TEXT("q3f_mender"),      nullptr, nullptr, 74.0, 10.0},
-        {TEXT("SM_Anchor"),       TEXT("q3f_anchor"),      nullptr, nullptr, 74.0, 10.0},
+        {TEXT("SM_Anchor158"),       TEXT("q3f_anchor"),      nullptr, nullptr, 74.0, 10.0},
         {TEXT("SM_Kite"),         TEXT("q3f_kite"),        nullptr, nullptr, 74.0, 10.0},
         {TEXT("SM_Weaver"),       TEXT("q3f_weaver"),      nullptr, nullptr, 74.0, 10.0},
         {TEXT("SM_Flamethrower"), TEXT("q3f_flamethrower"), nullptr, nullptr, 74.0, 10.0},

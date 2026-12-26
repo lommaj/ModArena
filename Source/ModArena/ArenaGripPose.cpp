@@ -255,6 +255,7 @@ FVector FirstPersonGloveOffset(const UStaticMesh* Mesh, ArenaCatalog::EForm Form
     if (Form==ArenaCatalog::EForm::Minigun) return FVector(.15,-1.55,2.65);
     if (Form==ArenaCatalog::EForm::Chorus) return FVector(.64,-1.5,2.385);
     if (Form==ArenaCatalog::EForm::Wisp) return FVector(1.85,-1.35,2.8);
+    if (Form==ArenaCatalog::EForm::Anchor) return FVector(4.15,-1.342,2.857);
     if (Form==ArenaCatalog::EForm::Chime || Form==ArenaCatalog::EForm::Skip) return FVector(1.15,-1.342,7.78);
     if (Form==ArenaCatalog::EForm::Fold) return FVector(.15,-1.342,8.28);
     if (Form==ArenaCatalog::EForm::Reach || Form==ArenaCatalog::EForm::M4A1S) return FVector(2.15,-1.342,6.78);
@@ -636,10 +637,10 @@ bool ApplyFirstPersonSupportPose(UPoseableMeshComponent* Glove, const FArenaGrip
     // Tune palm-cup openness to the forend width (shotgun pump / heavy launcher slightly wider than SMG/rifle rail).
     using ArenaCatalog::EForm;
     const bool bWideForend = (Form == EForm::Fold || Form == EForm::Bloom ||
-        Form == EForm::Crown || Form == EForm::Anchor || Form == EForm::Weaver);
+        Form == EForm::Crown || Form == EForm::Weaver);
     const bool bNarrowForend = (Form == EForm::Skip || Form == EForm::Spark || Form == EForm::Veil || Form == EForm::Duet);
     const bool bPump = Form == EForm::Fold;
-    const bool bCloseGrip = bInjector || Form == EForm::Mender || Form == EForm::Reach || Form == EForm::Skip || Form == EForm::M4A1S;
+    const bool bCloseGrip = bInjector || Form == EForm::Courier || Form == EForm::Mender || Form == EForm::Anchor || Form == EForm::Reach || Form == EForm::Skip || Form == EForm::M4A1S;
     const bool bChime = Form == EForm::Chime || bCloseGrip || bPump;
     const float Cup = 10.f * Hook + (bChime ? -4.f : bWideForend ? 10.5f : bNarrowForend ? 16.0f : 13.5f) +
         FMath::Clamp(Pressure, 0.f, 1.f) * 3.0f;
@@ -659,26 +660,43 @@ bool ApplyFirstPersonSupportPose(UPoseableMeshComponent* Glove, const FArenaGrip
     SetDelta(4, FVector::UpVector, CurlSign * IndexCup * 0.62f);
 
     // Middle finger.
-    const float MiddleCup = bInjector ? Cup - 3.f : Cup;
+    const float MiddleCup = bInjector ? Cup - 3.f : Form == EForm::Courier ? Cup + .62f : Cup;
     SetDelta(5, FVector::UpVector, CurlSign * MiddleCup * 0.62f);
     SetDelta(6, FVector::UpVector, CurlSign * MiddleCup * 0.94f);
     SetDelta(7, FVector::UpVector, CurlSign * MiddleCup * 0.70f);
 
     // Ring finger.
-    SetDelta(8, FVector::UpVector, CurlSign * Cup * 0.68f);
-    SetDelta(9, FVector::UpVector, CurlSign * Cup * 0.96f);
-    SetDelta(10, FVector::UpVector, CurlSign * Cup * 0.68f);
+    const float RingCup = Form == EForm::Courier ? Cup + 2.7f : Cup;
+    SetDelta(8, FVector::UpVector, CurlSign * RingCup * 0.68f);
+    SetDelta(9, FVector::UpVector, CurlSign * RingCup * 0.96f);
+    SetDelta(10, FVector::UpVector, CurlSign * RingCup * 0.68f);
 
     // Pinky finger.
-    const float PinkyCup = bInjector ? Cup + 6.f : Cup;
+    const float PinkyCup = bInjector ? Cup + 6.f : Form == EForm::Courier ? Cup + 4.25f : Cup;
     SetDelta(11, FVector::UpVector, CurlSign * PinkyCup * 0.66f);
     SetDelta(12, FVector::UpVector, CurlSign * PinkyCup * 0.90f);
     SetDelta(13, FVector::UpVector, CurlSign * PinkyCup * 0.62f);
 
+    // Spread each bend across the knuckle, middle and tip instead of
+    // keeping all four digits parallel as they close around a magazine.
+    if (bLeftHand && ReloadGrip > 0.f && (Form == EForm::Skip || Form == EForm::Reach ||
+        Form == EForm::Chime || Form == EForm::M4A1S))
+    {
+        const float Wrap = FMath::Max(0.f, ReloadGrip - Hook);
+        // Keep the index seated on the pull tab. The Chime lid sweeps
+        // directly beside the glove and needs its original hook clearance.
+        const float Pull = Form == EForm::Chime ? 0.f : Hook;
+        constexpr float AroundMag[12] = {4, -8, 15, 5, -12, 20, 6, -16, 24, 7, -20, 28};
+        constexpr float AroundTab[12] = {0, 0, 0, 0, -9, 16, 1, -18, 26, -4, -26, 34};
+        for (int32 I = 0; I < 12; ++I)
+            SetDelta(2 + I, FVector::UpVector, AroundMag[I] * Wrap + AroundTab[I] * Pull);
+    }
+
     // SK_Glove_L thumb rest axis runs along +Y (Glove.py:213); rotating negative around UpVector
     // swings +Y directly forward along +X so the thumb lies sleekly along the handguard rail!
     const float ThumbSwingSign = bLeftHand ? -1.f : 1.f;
-    const float ThumbBaseSwing = bInjector ? 41.5f : bCloseGrip ? 47.f : bPump ? 43.f : bChime ? 22.f : bWideForend ? 42.f : bNarrowForend ? 56.f : 50.f;
+    const float ThumbBaseSwing = bInjector ? 41.5f : Form == EForm::Anchor ? 34.15f :
+        bCloseGrip ? 47.f : bPump ? 43.f : bChime ? 22.f : bWideForend ? 42.f : bNarrowForend ? 56.f : 50.f;
     // Close around the magazine, then cup the thumb and fingertips for the side tab.
     auto Angle = [ReloadGrip, Hook](float Rest, float Seat, float Pull) {
         return FMath::Lerp(Rest, Seat, ReloadGrip) + (Pull - Seat) * Hook;

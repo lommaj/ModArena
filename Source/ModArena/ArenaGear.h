@@ -75,6 +75,8 @@ public:
     uint8 DisplaySlot() const {return Local.Selected;}
     bool SampleHold(bool Secondary){return Hold.Sample(GFrameCounter,Local.Life,Local.Selected,Secondary);}
     uint32 ShotSequence() const { return PresentedShots; }
+    uint32 SwiftSequence() const { return SwiftShots; }
+    bool LastSwiftRight() const { return bLastSwiftRight; }
     const UProceduralMeshComponent* HeldFor(uint8 Form) const { return Worn==Form?Attachment.Get():nullptr; }
     const UProceduralMeshComponent* HeldDuetLeft() const { return DuetLeft.Get(); }
     bool LastDuetLeft() const { return bLastDuetLeft && DuetLeft.IsValid() && IsDualWielding(); }
@@ -128,6 +130,8 @@ private:
     uint8 Worn=255;
     FArenaHeldFlash HeldFlash;
     uint32 PresentedShots=0;
+    uint32 SwiftShots=0;
+    bool bLastSwiftRight=false;
     ArenaView::FMechanism HeldAction;
     bool Watching=false;
     void UpdatePresentation(AArenaRunner* Hero,AArenaState* State,float Dt);
@@ -152,6 +156,7 @@ struct FArenaActionCue
     UPROPERTY() int32 SourceId=INDEX_NONE;
     UPROPERTY() uint8 Slot=0;
     UPROPERTY() bool Alternate=false;
+    UPROPERTY() bool bSwiftRight=false;
 };
 
 UENUM()
@@ -187,7 +192,7 @@ public:
 #endif
     bool BotDetour(ACharacter* Pawn,FVector& Goal,float Dt,FArenaBotSupply& Trip,
                    const FArenaGearState* DuelBag=nullptr,const AActor* Rig=nullptr) const;
-    void PresentAction(FVector From,int32 SourceId,uint8 Slot,bool Alternate);
+    void PresentAction(FVector From,int32 SourceId,uint8 Slot,bool Alternate,bool bSwiftRight=false);
     void PredictLocalAction(const AArenaRunner* Hero,bool Alternate);
     void PlayFootstep(FVector At,bool Local,uint8 Surface,float Intensity=1.f);
     void PlayReload(ArenaTimbre::EReload Cue,float Volume);
@@ -228,7 +233,8 @@ private:
     float PowerupRefill[6]={};
     bool Active=false;
     UFUNCTION(NetMulticast,Unreliable) void HearActions(const TArray<FArenaActionCue>& Cues);
-    void HearAction(FVector From,int32 SourceId,uint8 Slot,bool Alternate);
+    static void StockImpulse(const AArenaState* State,int32 SourceId,uint8 Slot,bool Alternate,bool bSwiftRight);
+    void HearAction(FVector From,int32 SourceId,uint8 Slot,bool Alternate,bool bSwiftRight=false);
     void FlushActionAudio(bool Stop);
     TArray<FArenaActionCue> PendingActions;
     int32 PredictedOwnerAudio=0;

@@ -398,7 +398,15 @@ FFraming Framing(EForm Form,double Aspect,bool bInjector)
         switch(Form){
         case EForm::Frost:        Out.Support={23.,-2.2,-3.6}; break;
         case EForm::Surge:        Out.Support={23.,-2.2,-3.6}; break;
-        case EForm::Courier:      Out.Support={22.,-2.2,-3.4}; break;
+        case EForm::Courier:{
+            const double Tuck=1.-Wide;
+            Out.Lens=74.f;
+            Out.Size=.98;
+            Out.Offset={4.25+3.5*Tuck,3.7-5.4*Tuck,-1.85-2.45*Tuck};
+            Out.Tilt={-4.6+1.2*Tuck,-7.1+4.5*Tuck,8.+2.*Tuck};
+            Out.Support={27.12,-1.112,-6.657};
+            break;
+        }
         case EForm::Warden:{
             // Fixed front pad. Clear the reticle with the broad outer ring
             // while keeping the shield and timing stripe above the HUD.
@@ -421,7 +429,15 @@ FFraming Framing(EForm Form,double Aspect,bool bInjector)
             Out.Support={31.41,-1.112,-9.436};
             break;
         }
-        case EForm::Anchor:       Out.Support={24.,-3.2,-5.0}; break;
+        case EForm::Anchor:{
+            const double Tuck=1.-Wide;
+            Out.Lens=74.f;
+            Out.Size=.945;
+            Out.Offset={6.+4.*Tuck,3.5-4.5*Tuck,-1.15-1.95*Tuck};
+            Out.Tilt={1.5*Tuck,-15.5+7.*Tuck,7.+3.*Tuck};
+            Out.Support={22.41,-1.112,-7.912};
+            break;
+        }
         case EForm::Kite:         Out.Support={22.,-1.8,-3.0}; break;
         case EForm::Weaver:
             Out.Lens=78.f;
@@ -1418,6 +1434,7 @@ struct FArenaViewModel
     ArenaView::FMechanism Mechanism;
     const TCHAR* CollectorPath=nullptr;
     uint32 SeenShot=0;
+    uint32 SeenSwift=0;
     uint64 CycleFrame=MAX_uint64;
     float PreviousFlash=0;
     double SeenBlade=-1.;
@@ -1490,8 +1507,10 @@ struct FArenaViewModel
         // Fit both deep grips locally while preserving their world poses.
         Inputs.bFold=bAlignToWeapon && Form==ArenaCatalog::EForm::Fold;
         const bool bInjector=bAlignToWeapon && ArenaView::IsInjector(CollectorPath);
-        const bool bMender=bAlignToWeapon && Form==ArenaCatalog::EForm::Mender && !bInjector;
-        Inputs.bCloseGrip=bMender || (bAlignToWeapon && (Form==ArenaCatalog::EForm::Skip || Form==ArenaCatalog::EForm::Reach || Form==ArenaCatalog::EForm::M4A1S));
+        const bool bFieldGrip=bAlignToWeapon && (Form==ArenaCatalog::EForm::Courier ||
+            (Form==ArenaCatalog::EForm::Mender && !bInjector));
+        Inputs.bCloseGrip=bFieldGrip || (bAlignToWeapon && (Form==ArenaCatalog::EForm::Anchor ||
+            Form==ArenaCatalog::EForm::Skip || Form==ArenaCatalog::EForm::Reach || Form==ArenaCatalog::EForm::M4A1S));
         Inputs.bDeagle=bInjector || (bAlignToWeapon &&
             (Form==ArenaCatalog::EForm::Deagle || Form==ArenaCatalog::EForm::RailPistol));
         Inputs.bChime=Inputs.bCloseGrip || Inputs.bFold || Inputs.bDeagle || (bAlignToWeapon && Form==ArenaCatalog::EForm::Chime);
@@ -1501,7 +1520,7 @@ struct FArenaViewModel
             ? ArenaGripPose::FirstPersonGloveOffset(Collector->GetStaticMesh(),Form)
             : FVector::ZeroVector;
         if(bInjector) Inputs.RootOffset={1.587,-1.342,7.78};
-        else if(bMender) Inputs.RootOffset={1.15,-1.342,7.28};
+        else if(bFieldGrip) Inputs.RootOffset={1.15,-1.342,7.28};
         Inputs.bKnot=bAlignToWeapon && Form==ArenaCatalog::EForm::Knot;
         Inputs.bWrench=bAlignToWeapon && Form==ArenaCatalog::EForm::Wrench;
         Inputs.Flash=Flash;
@@ -1626,7 +1645,7 @@ struct FArenaViewModel
             Finish(TEXT("Titanium"),{.07f,.09f,.11f},.62f,.36f);
         }
         const bool bInjector=ArenaView::IsInjector(CollectorPath);
-        const bool bMender=Form==EForm::Mender && !bInjector;
+        const bool bDeepPad=Form==EForm::Courier || Form==EForm::Anchor || (Form==EForm::Mender && !bInjector);
         const float CurPressure=float(Handling.Pressure);
         const FArenaGripBoneCache& ActiveSupBones=SupportBones.bInitialized?SupportBones:GripBones;
         const bool Compact=bSupportIsLeft && (Form==EForm::Skip || Form==EForm::Reach || Form==EForm::M4A1S || Form==EForm::Chime);
@@ -1652,8 +1671,8 @@ struct FArenaViewModel
                 const FVector Axis=Joint.GetAbs();
                 double Length=(Form==EForm::Veil || Form==EForm::Deagle)?2.15:(bInjector || Form==EForm::Reach)?2.29:
                     Form==EForm::Fold?2.26:Form==EForm::Wisp?1.95:(Form==EForm::Chime || Form==EForm::Skip)?1.75:1.32;
-                if(Compact || (bMender && bSupportIsLeft)){
-                    const bool Quiet=Form==EForm::M4A1S || bMender;
+                if(Compact || (bDeepPad && bSupportIsLeft)){
+                    const bool Quiet=Form==EForm::M4A1S || bDeepPad;
                     const bool Long=Form==EForm::Reach;
                     const double Idle=Quiet?4.:Long?3.26:Form==EForm::Skip?3.07:3.1;
                     const double Seat=Quiet?5.76:Long?5.64:Form==EForm::Skip?5.4:5.48;
@@ -1731,13 +1750,13 @@ struct FArenaViewModel
             break;
         default: break;
         }
-        if(bInjector || bMender){
+        if(bInjector || bDeepPad){
             PalmRef={0.,0.,-12.6};
             BaseWrist={.342-1.4*Handling.Pressure,71.841,-61.859+2.4*Handling.Pressure};
         }
         // Keep both fitted palms on their pads while the collars turn and the stocks recoil.
         const FQuat Reference=(Form==EForm::Chorus || Form==EForm::Minigun)?FRotator(.2,-20.,-14.).Quaternion():
-            (bInjector || bMender || Form==EForm::Veil || Form==EForm::Deagle || Form==EForm::M4A1S || Form==EForm::Reach || Form==EForm::Chime || Form==EForm::Skip || Form==EForm::Fold)?FRotator(-3.15,-15.,-10.).Quaternion():
+            (bInjector || bDeepPad || Form==EForm::Veil || Form==EForm::Deagle || Form==EForm::M4A1S || Form==EForm::Reach || Form==EForm::Chime || Form==EForm::Skip || Form==EForm::Fold)?FRotator(-3.15,-15.,-10.).Quaternion():
             Form==EForm::Eclipse?FRotator(1.,-27.,-24.).Quaternion():
             (Form==EForm::Wisp || Form==EForm::Warden)?FRotator(-1.4,-18.,-2.).Quaternion():Parent.GetRotation();
         FQuat Wrist=Reference.Inverse()*BaseWrist.Quaternion();
@@ -2069,6 +2088,7 @@ void AArenaRunner::UpdateViewModel(const AArenaState* State,float Dt)
         Model.CollectorPath=Entry.Collector;
         Model.Build(this,State->Alloy,Entry);
         Model.SeenShot=Gear?Gear->ShotSequence():0;
+        Model.SeenSwift=Gear?Gear->SwiftSequence():0;
     }
     Model.SyncLight(this,Viewer==this);
     if(!Model.Body->IsVisible()) Model.Body->SetVisibility(true,true);
@@ -2277,12 +2297,14 @@ void AArenaRunner::UpdateViewModel(const AArenaState* State,float Dt)
         const double Pull=FMath::Sin(2.*PI*ReloadPhase);
         const bool Tube=Entry.Form==EForm::Anchor || Entry.Form==EForm::Incendiary;
         // Keep the broad right cuff on screen through the dip and return.
-        const bool Tuck=Entry.Form==EForm::RailPistol ||
+        const bool Tuck=Entry.Form==EForm::RailPistol || Entry.Form==EForm::Courier ||
             (Entry.Form==EForm::Mender && !ArenaView::IsInjector(Entry.Collector));
         const FVector Drop=Tuck?FVector(-1.,-1.5,-5.):FVector(-5.,3.,-6.);
         Ready.AddToTranslation(Drop*(Dip*Fit));
         Ready.SetRotation((FRotator((Tube?17.:-9.)*Dip,4.*Pull,(Tuck?-12.:-23.)*Dip).Quaternion()*Ready.GetRotation()).GetNormalized());
-        SupportRelease=float(Dip);
+        // Brace the fixed fore-end during the collar stroke. The support
+        // thumb would pass through the long side guard on a generic release.
+        SupportRelease=(Entry.Form==EForm::Anchor || Entry.Form==EForm::Courier)?0.f:float(Dip);
         Reload.Palm=Frame.Support+FVector(-9.*Dip,-2.*Dip,-6.*Dip+3.*Pull);
     }
     const bool RemoteShot=Watched && Gear && Model.SeenShot!=Gear->ShotSequence();
@@ -2312,6 +2334,14 @@ void AArenaRunner::UpdateViewModel(const AArenaState* State,float Dt)
             const float Period=Watched?Gear->RemoteShotPeriod():LocalPulsePeriod*2.f;
             (Model.LastLeft?Model.Offhand->Mechanism:Model.Mechanism).Fire(Period,FullMotion);
             Model.CycleFrame=GFrameCounter;
+        }
+    }else if(Entry.Form==EForm::Courier && Field && Gear){
+        // Exact side arrives with the accepted action, independent of audio
+        // prediction. Consume even in comfort mode to avoid a stale replay.
+        if(Model.SeenSwift!=Gear->SwiftSequence()){
+            Model.SeenSwift=Gear->SwiftSequence();
+            Model.Mechanism.SelectSwiftFeed(Gear->LastSwiftRight());
+            Model.Mechanism.Fire(Entry.DelayMS*.001f,FullMotion);
         }
     }else if(Entry.Form==EForm::Minigun && Watched && Gear){
         // The observed rig advances immediately after this camera update.
@@ -2503,6 +2533,13 @@ void AArenaRunner::UpdateViewModel(const AArenaState* State,float Dt)
 #endif
             Model.Trim->SetVectorParameterValue(TEXT("Signal"),
                 ArenaView::ToolDisplay(Model.Form==EForm::Mender,Outcome,Pulse,!FullMotion));
+        }
+        else if(Model.Form==EForm::Anchor){
+            // Only the owner knows the shield cooldown. Suppress the ready
+            // indication on other kits and watched players.
+            const bool ShieldReady=Field && Viewer==this && Field->RelayRole==Relay::Anchor &&
+                Field->RelayWeaponSlot==0 && Field->SupportReady();
+            Model.Trim->SetVectorParameterValue(TEXT("Signal"),Accent*(ShieldReady?2.45f:.36f));
         }
         else if(Model.Form==EForm::Warden){
             // The team barrier cooldown is private. Match the HUD clock.

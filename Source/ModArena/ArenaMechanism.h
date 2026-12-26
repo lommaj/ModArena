@@ -36,10 +36,11 @@ struct FMechanism
     void Fire(float Cooldown=0.f,bool Animate=true,bool Heavy=false);
     double TurnDegrees() const;
     bool FluxWheel=false, HeavyTurn=false;
-    // The two Mender tabs feed a common throat. Injector shares the form
-    // but has just one part and retains its original timing.
-    TWeakObjectPtr<UStaticMeshComponent> MenderFeed;
-    bool MenderLowerActive=false, NextMenderLower=false;
+    // Mender alternates cassettes. Swift receives the port from the server.
+    TWeakObjectPtr<UStaticMeshComponent> SecondFeed;
+    bool SecondActive=false, NextSecond=false;
+    bool Swift=false;
+    void SelectSwiftFeed(bool RightSide) { if(Swift) NextSecond=RightSide; }
     // The two Chorus banks share a base material but have separate impulses.
     TWeakObjectPtr<UMaterialInstanceDynamic> LowerBank;
     bool NextLower=false, LastLower=false, BeamShot=false, Subdued=false;

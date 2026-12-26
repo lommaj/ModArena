@@ -13,6 +13,8 @@ static constexpr float PulseIdle=2.1f, PulsePeak=6.f;
 
 FMechanism::FProfile FMechanism::Profile(EForm Form)
 {
+    // The Soldier's silver collar retracts along a fixed journal.
+    if(Form==EForm::Anchor) return {0,2.4,.56,FVector::ZeroVector,FLinearColor(1.f,.39157f,.07036f),false};
     // The Warden carousel advances one pocket for either projectile.
     if(Form==EForm::Warden) return {1,60.,.52,FVector(0,0,-.38),FLinearColor(.035f,.8f,1.f),false};
     if(Form==EForm::Pulse) return {0,2.2,.105,FVector::ZeroVector,FLinearColor(1.f,.27f,.035f),false,false,true};
@@ -45,9 +47,12 @@ UStaticMeshComponent* FMechanism::Mount(USceneComponent* Parent,UStaticMeshCompo
     auto* Mesh=LoadObject<UStaticMesh>(nullptr,*Path);
     if(!Mesh) return nullptr;
     UStaticMesh* Feed=nullptr;
-    if(Stock->GetStaticMesh()->GetOutermost()->GetName()==ArenaMenderStock){
-        if(!FPackageName::DoesPackageExist(ArenaMenderLower)) return nullptr;
-        Feed=LoadObject<UStaticMesh>(nullptr,ArenaMenderLower);
+    const FString ReceiverPackage=Stock->GetStaticMesh()->GetOutermost()->GetName();
+    const bool Courier=ReceiverPackage==ArenaSwiftStock;
+    if(ReceiverPackage==ArenaMenderStock || Courier){
+        const TCHAR* Extra=Courier?ArenaSwiftRight:ArenaMenderLower;
+        if(!FPackageName::DoesPackageExist(Extra)) return nullptr;
+        Feed=LoadObject<UStaticMesh>(nullptr,Extra);
         if(!Feed) return nullptr;
     }
     UStaticMesh* Pointer=nullptr;
@@ -60,7 +65,7 @@ UStaticMeshComponent* FMechanism::Mount(USceneComponent* Parent,UStaticMeshCompo
         Component->ComponentTags.Add(TEXT("ArenaMechanism"));
         if(Piece==Right) Component->ComponentTags.Add(TEXT("ArenaRightFork"));
         if(Piece==Needle) Component->ComponentTags.Add(TEXT("ArenaDial"));
-        if(Asset==Feed) Component->ComponentTags.Add(TEXT("ArenaMenderLower"));
+        if(Asset==Feed) Component->ComponentTags.Add(Courier?TEXT("ArenaSwiftRight"):TEXT("ArenaMenderLower"));
         Component->SetupAttachment(Parent);
         Component->SetStaticMesh(Asset);
         if(Piece==Right) Component->SetRelativeTransform(ArcPose(Right,0.));
@@ -99,6 +104,7 @@ void FMechanism::Bind(USceneComponent* Parent,EForm Form)
 {
     *this={};
     Tune=Profile(Form);
+    Swift=Form==EForm::Courier;
     FluxWheel=Form==EForm::Flux;
     Selector=Form==EForm::M4A1S;
     Rotary=Form==EForm::Minigun;
@@ -111,7 +117,9 @@ void FMechanism::Bind(USceneComponent* Parent,EForm Form)
         if(Mesh->ComponentHasTag(TEXT("ArenaRightFork"))) RightFork=Mesh;
         else if(Mesh->ComponentHasTag(TEXT("ArenaDial"))) Dial=Mesh;
         else if(Mesh->ComponentHasTag(TEXT("ArenaMenderLower"))){
-            if(Form==EForm::Mender) MenderFeed=Mesh;
+            if(Form==EForm::Mender) SecondFeed=Mesh;
+        }else if(Mesh->ComponentHasTag(TEXT("ArenaSwiftRight"))){
+            if(Swift) SecondFeed=Mesh;
         }else if(Mesh->ComponentHasTag(TEXT("ArenaMechanism"))) Part=Mesh;
         if(Mesh->ComponentHasTag(TEXT("ArenaCollector"))){
             const int32 Slot=Mesh->GetMaterialIndex(TEXT("Ion"));
@@ -122,14 +130,14 @@ void FMechanism::Bind(USceneComponent* Parent,EForm Form)
             }
         }
     }
-    if(MenderFeed.IsValid() && Part.IsValid()){
+    if(SecondFeed.IsValid() && Part.IsValid()){
         Tune.Period=.105;
         Part->SetRelativeTransform(FTransform::Identity);
-        MenderFeed->SetRelativeTransform(FTransform::Identity);
+        SecondFeed->SetRelativeTransform(FTransform::Identity);
     }
     // These displays only consume the owner's utility state in the view model.
     // World meshes retain their authored symbol through firing and reloading.
-    if(Form==EForm::Chime || Form==EForm::Veil || Form==EForm::Wrench || Form==EForm::Warden ||
+    if(Form==EForm::Chime || Form==EForm::Veil || Form==EForm::Wrench || Form==EForm::Warden || Form==EForm::Anchor ||
         (Form==EForm::Mender && Parent->ComponentHasTag(TEXT("ArenaForm.injector")))) Emitter.Reset();
     // Only held collectors have a dynamic emitter. Pickups keep their authored level.
     if(LowerBank.IsValid()) SyncBanks(0.f);
@@ -269,15 +277,15 @@ void FMechanism::Fire(float Cooldown,bool Animate,bool Heavy)
         // The cosmetic light also works with mechanical motion disabled.
         BankTime=Heavy?FMath::Max(.16f,ShotPeriod+.09f):.10f;
     }
-    if(MenderFeed.IsValid()){
-        // Every accepted discharge advances the feed, including an alternate.
+    if(SecondFeed.IsValid()){
+        // The server can choose the same Swift port on successive shots.
         // A retrigger before recovery must never leave the previous tab open.
-        MenderLowerActive=NextMenderLower;
-        NextMenderLower=!NextMenderLower;
+        SecondActive=NextSecond;
+        if(!Swift) NextSecond=!NextSecond;
         ShotPeriod=Cooldown>0.f?Cooldown:.115f;
         CycleElapsed=0.;
         Part->SetRelativeTransform(FTransform::Identity);
-        MenderFeed->SetRelativeTransform(FTransform::Identity);
+        SecondFeed->SetRelativeTransform(FTransform::Identity);
     }
     if(Tune.MatchCadence){
         ShotPeriod=Cooldown>0.f?Cooldown:.100f;
@@ -382,7 +390,7 @@ float FMechanism::Advance(float Dt,double Reload,bool Enabled)
     if(!Moving && Charge>=1.f) return 0.f;
     // A second camera query may arrive with no elapsed time. Preserve the
     // first-frame clamp and peak brightness until the next positive tick.
-    const bool Feeds=MenderFeed.IsValid();
+    const bool Feeds=SecondFeed.IsValid();
     const bool Timed=Tune.MatchCadence || Feeds;
     if(Timed && Enabled && Active && Dt<=0.f && CycleElapsed>0. && !Rack && !Racking)
         return SampledPulse;
@@ -394,7 +402,7 @@ float FMechanism::Advance(float Dt,double Reload,bool Enabled)
         Age=(Tune.Axis>=1 && Tune.Axis<=3)?0.:1.;
         Start=0;
         Part->SetRelativeTransform(FTransform::Identity);
-        if(Feeds) MenderFeed->SetRelativeTransform(FTransform::Identity);
+        if(Feeds) SecondFeed->SetRelativeTransform(FTransform::Identity);
     }else if(Moving){
         if(Active){
             if(Timed){
@@ -402,7 +410,7 @@ float FMechanism::Advance(float Dt,double Reload,bool Enabled)
                 CycleElapsed+=FMath::Max(0.f,Dt);
                 // Preserve one visible opening on slow displays without losing
                 // elapsed time. The Pulse seats on the nearest frame. The
-                // independent Mender feeds have a fixed 105 ms stroke.
+                // paired feeds have a fixed 105 ms stroke.
                 const double End=CycleElapsed+(Feeds?1.e-7:.5*FMath::Max(0.f,Dt));
                 Age=First?FMath::Min(.30,CycleElapsed/Duration):(End>=Duration?1.:CycleElapsed/Duration);
             }else{
@@ -417,8 +425,8 @@ float FMechanism::Advance(float Dt,double Reload,bool Enabled)
         if(Feeds){
             // The existing magazine beat seats both feeds together. It is
             // independent of the discharge count and never swaps the next tab.
-            Part->SetRelativeTransform(!MenderLowerActive || Rack?Stroke:FTransform::Identity);
-            MenderFeed->SetRelativeTransform(MenderLowerActive || Rack?Stroke:FTransform::Identity);
+            Part->SetRelativeTransform(!SecondActive || Rack?Stroke:FTransform::Identity);
+            SecondFeed->SetRelativeTransform(SecondActive || Rack?Stroke:FTransform::Identity);
         }else Part->SetRelativeTransform(Stroke);
     }
     const float Pulse=First?1.f:(Active?float(FMath::Square(1.-Age)):0.f);

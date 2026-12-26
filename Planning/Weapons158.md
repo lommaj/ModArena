@@ -56,6 +56,7 @@ These checkpoints distinguish measured results from player acceptance. No versio
 | 43 | `7b8c629` | Service responses now match the swing ID. All 87 checks and projections passed. Idle and active injector states visible. Sunlock Engineer and paired Saltworks passed. All 70 reload samples captured. Continue tightening the support thumb during reload. |
 | 44 | `b181b12` | Mender mounted and recorded. 88 checks, collector and 17 stages on both maps passed. Grip visibility failed on three wide formats. Both clients completed the Saltworks matrix. Live reload video returned for cuff color and finger stiffness. |
 | 45 | `99a4bac` | Mender framing and rail pistol passed projections and collector. Sunlock and jittered Cableworks passed real repairs and treatment for both owners, untagged controls, private signals and expiry. 87 of 88 checks passed. Engineer self recharge needs a separate expectation. |
+| 46 | `534b2bb` | Bastion and tactical support glove material change. All 88 checks, projections, Sunlock tool proof, collector and Saltworks reload matrix passed. Cold capture missing three meter segments. Glove banding persists in sun. |
 
 Pulse C3 passed independent concept review. Initial staging identified 48 undersized faces in four fastener slots. The corrected import and fresh reload match all 30,856 triangles. Glacier's baked frost pattern stays static. Its sliding plate and cyan indicator provide the moving feedback. The PT10 comparison uses the preserved editor binary before the first 1.5.8 compile. Repeat on the final candidate.
 
@@ -116,7 +117,7 @@ Generate separate matched views where needed. Use the approved design as a visua
 
 ## Verification and release decision
 
-From the project root, run `pwsh -NoProfile -File .\Tools\TestWeapons158.ps1`. This read-only check compares the checklist with source declarations and bundled override mappings. It checks 142 Unreal package headers including the lower Mender feed, private arm, reload parts and authored projectiles. Loading assets in Unreal, testing effects and reviewing gameplay remain separate steps.
+From the project root, run `pwsh -NoProfile -File .\Tools\TestWeapons158.ps1`. This read-only check compares the checklist with source declarations and bundled override mappings. It checks 143 Unreal package headers including both paired feeds, private arm, reload parts and authored projectiles. Loading assets in Unreal, testing effects and reviewing gameplay remain separate steps.
 
 After an ArmoryFilm run with `-ArmoryReferenceViews`, use `pwsh -NoProfile -File .\Tools\TestArmoryReferenceViews.ps1 -Directory <capture-folder>` on Windows with PowerShell 7.4 or later. Keep the original PNGs, their timestamps and Game.log together. The verifier expects project version 1.5.8 unless explicitly given `-ExpectedVersion` for another baseline. Check the playtest label separately. PT04 requires 49 distinct views including Lance and Glacier. The 48 PT01 views document the earlier shared rig.
 
