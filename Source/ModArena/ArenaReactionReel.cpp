@@ -22,18 +22,22 @@
 #include "UnrealClient.h"
 
 // Review fixture for ordinary matches in every mode. The director only aims,
-// pulls the trigger, cycles weapon keys and keeps the reviewing player alive.
+// pulls the trigger and, outside ice modes, cycles weapon keys and tops up health.
 // Bots, damage, wounds, reactions, deaths and remains all run unmodified.
 // Two synchronized streams: the player's first-person view and a side camera
 // that follows whichever opponent is currently being shot.
 namespace ArenaReactionReel
 {
+struct FReel;
+static FReel* ActiveReel=nullptr;
+
 struct FReel
 {
     static constexpr int32 Width=1280,Height=720;
     FDelegateHandle Tick;
     FString Folder;
     int32 Frame=0,MaxFrames=2700,Warm=0;
+    int32 CaptureFrame=INDEX_NONE;
     FArchive* Side=nullptr;
     TWeakObjectPtr<ASceneCapture2D> Camera;
     TWeakObjectPtr<UTextureRenderTarget2D> Target;
@@ -51,6 +55,28 @@ struct FReel
     bool Held=false,Done=false,Snap=true;
     FVector CamAt=FVector::ZeroVector;
     double StandingHips=0.;
+
+    // An ice round may reset before the next tick. Only FreezeRunner knows the
+    // real attacker. A beam can also strike someone behind the camera subject.
+    void OnFreeze(AArenaRunner* Victim,AArenaRunner* Source) const
+    {
+        if(Done || CaptureFrame==INDEX_NONE || !Camera.IsValid() || !IsValid(Victim) || !Victim->Frozen ||
+           Victim->Health>0 || Victim->GetWorld()!=Camera->GetWorld()) return;
+        auto* World=Victim->GetWorld();
+        const auto* State=World->GetGameState<AArenaState>();
+        const auto* PC=World->GetFirstPlayerController();
+        const auto* Hero=PC?Cast<AArenaRunner>(PC->GetPawn()):nullptr;
+        const auto* Me=Hero?Hero->Scorecard():nullptr;
+        const auto* Other=Victim->Scorecard();
+        if(!State || !State->FreezeGame() || !Me || !Other || Victim==Hero ||
+           Me->IsOnlyASpectator() || Other->IsOnlyASpectator() ||
+           !FMath::IsWithinInclusive(Me->Team,0,1) || Other->Team!=1-Me->Team) return;
+        const auto* Attacker=IsValid(Source)?Source->Scorecard():nullptr;
+        const bool Watched=Runner.Get()==Victim && SubjectLife==int32(Victim->Wounds.Life);
+        UE_LOG(LogTemp,Display,TEXT("REEL freeze f=%d mine=%d watched=%d shooter=%d victim=%d round=%d"),
+            CaptureFrame,int32(Source==Hero && Attacker==Me),int32(Watched),
+            Attacker?Attacker->GetPlayerId():INDEX_NONE,Other->GetPlayerId(),State->RoundNumber);
+    }
 
     static FName ZoneBone(int32 Zone,int32 Subjects)
     {
@@ -239,7 +265,7 @@ struct FReel
                 Frame,Row.Label,SeenHealth-HP,HP,int32(W->Region),int32(W->Energy),int32(W->bShatter),
                 Last?int32(Last->Strength):-1,Last?int32(Last->Support):-1,Last?int32(Last->Style):-1,int32(W->Missing));
         }
-        if(HP<=0 && SeenHealth>0){
+        if(!State.FreezeGame() && HP<=0 && SeenHealth>0){
             UE_LOG(LogTemp,Display,TEXT("REEL kill f=%d weapon=%s"),Frame,Row.Label);
             SeenHealth=0;
         }
@@ -302,24 +328,30 @@ struct FReel
     void Direct(UWorld* World,ELevelTick,float Dt)
     {
         if(Done || !World || World->WorldType!=EWorldType::Game) return;
+        CaptureFrame=INDEX_NONE;
         auto* Mode=World->GetAuthGameMode<AArenaMode>();
         auto* State=World->GetGameState<AArenaState>();
         auto* PC=World->GetFirstPlayerController();
         auto* Hero=PC?Cast<AArenaRunner>(PC->GetPawn()):nullptr;
         if(!Mode || !State || !State->Ready || !PC) return;
         if(!Camera.IsValid() && !Prepare(*World)) return Stop(TEXT("setup"));
+        const bool Ice=State->FreezeGame();
         if(State->Warmup>0 || !Hero || Hero->Health<=0 || !Hero->Eyes){
+            if(Ice && Held){Press(*PC,EKeys::LeftMouseButton,false);Held=false;}
             if(++Warm>60*90) Stop(TEXT("no live player"));
             return;
         }
         const double Now=World->GetTimeSeconds();
-        if(Hero->Health<400) Hero->Health=500;
+        CaptureFrame=Frame;
+        if(!Ice && Hero->Health<400) Hero->Health=500;
         if(Hero->bMenu) Press(*PC,EKeys::Escape,true),Press(*PC,EKeys::Escape,false);
 
         USkeletalMeshComponent* Live=LiveMesh(*Mode);
+        // Frozen opponents can thaw, and have no corpse or wound to film.
+        if(Ice && !Live) Watch.Reset();
         // An elimination by anyone, including other bots, starts the review
         // of the fall. Count it once even when another shooter landed it.
-        if(!Live && DeadAt<0. && (Runner.IsValid() || SubjectRig.IsValid())){
+        if(!Ice && !Live && DeadAt<0. && (Runner.IsValid() || SubjectRig.IsValid())){
             DeadAt=Now;
             ++Deaths;
             const FArenaWounds* W=Runner.IsValid()?&Runner->Wounds:RigStats(*Mode,RigIndex)?&RigStats(*Mode,RigIndex)->Wounds:nullptr;
@@ -358,7 +390,7 @@ struct FReel
         }else LostSince=-1.;
 
         // Every weapon in the mode's catalog, granted each life.
-        if(auto* Gear=Hero->FindComponentByClass<UArenaGear>()){
+        if(auto* Gear=Hero->FindComponentByClass<UArenaGear>(); Gear && !Ice){
             if(Gear->InventoryLife()!=ArmedLife){
                 ArmedLife=Gear->InventoryLife();
                 int32 Granted=0;
@@ -373,7 +405,7 @@ struct FReel
         if(auto* Mesh=Watch.Get()){
             if(Now>=NextZone){++Zone;NextZone=Now+1.1;}
             const bool Remains=!Live;
-            const FName Bone=Remains?FName("spine_03"):ZoneBone(Zone,Subjects);
+            const FName Bone=Remains || Ice?FName("spine_03"):ZoneBone(Zone,Subjects);
             FVector Aim=Mesh->GetBoneLocation(Mesh->GetBoneIndex(Bone)!=INDEX_NONE?Bone:FName("pelvis"));
             // Lead slower projectiles. Splash weapons aim low, as players do.
             if(const auto* Gear=Hero->FindComponentByClass<UArenaGear>()){
@@ -397,7 +429,7 @@ struct FReel
         }
         const bool Tap=Fire && (Frame%8)<4;
         if(Tap!=Held){Held=Tap;Press(*PC,EKeys::LeftMouseButton,Held);}
-        if(Now>=NextKey){
+        if(!Ice && Now>=NextKey){
             static const FKey Keys[]={EKeys::One,EKeys::Two,EKeys::Three,EKeys::Four,EKeys::Five,EKeys::Six,
                 EKeys::Seven,EKeys::Eight,EKeys::Nine,EKeys::Zero,EKeys::Hyphen,EKeys::Equals};
             const int32 Count=ArenaCatalog::IsCircuit(State)?12:9;
@@ -418,12 +450,21 @@ struct FReel
     }
 };
 
+void ObserveFreeze(AArenaRunner* Victim,AArenaRunner* Source)
+{
+    if(ActiveReel) ActiveReel->OnFreeze(Victim,Source);
+}
+
 static FDelayedAutoRegisterHelper Register(EDelayedRegisterRunPhase::EndOfEngineInit,[]{
     const TCHAR* Args=FCommandLine::Get();
     if(!FCString::Strifind(Args,TEXT("-ReactionReel=")) || !FParse::Param(Args,TEXT("game"))) return;
     static FReel Reel;
+    ActiveReel=&Reel;
     Reel.Tick=FWorldDelegates::OnWorldPreActorTick.AddRaw(&Reel,&FReel::Direct);
-    FCoreDelegates::OnEnginePreExit.AddLambda([]{FWorldDelegates::OnWorldPreActorTick.Remove(Reel.Tick);});
+    FCoreDelegates::OnEnginePreExit.AddLambda([]{
+        ActiveReel=nullptr;
+        FWorldDelegates::OnWorldPreActorTick.Remove(Reel.Tick);
+    });
 });
 }
 #endif

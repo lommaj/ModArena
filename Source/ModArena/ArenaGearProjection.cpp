@@ -433,6 +433,30 @@ bool FArenaGearProjection::RunTest(const FString&)
                 LensView.FirstPersonFOV=Profile.Lens;
                 LensView.FirstPersonScale=Profile.Depth;
                 Lenses.Add(Lens(LensView,Axis,Size,Fov));
+                if(Entry->Form==ArenaCatalog::EForm::Sleeve){
+                    // The garment starts behind the cuff. Validate the moving
+                    // garment itself, including the low initial reveal, turn
+                    // and firing kick, separately from the seated grip below.
+                    const auto& Cloth=Arm->GetRenderData()->LODResources[0].VertexBuffers.PositionVertexBuffer;
+                    const auto Samples=ArenaView::SleeveEntrySamples(Fit,Ratio);
+                    double VisibleDepth=DBL_MAX;
+                    for(int32 I=0;I<Samples.Num();++I){
+                        const float Time=I/60.f;
+                        const auto ToScreen=Samples[I].ToMatrixWithScale()*Lenses.Last();
+                        for(uint32 J=0;J<Cloth.GetNumVertices();++J){
+                            const FVector V(Cloth.VertexPosition(J));
+                            const auto P=ToScreen.TransformFVector4(FVector4(V,1.));
+                            if(P.ContainsNaN() || P.Y>-.12*P.W || (V.X< -41.9 && P.Y>=-P.W)){
+                                AddError(FString::Printf(TEXT("Sleeve entry in aim or cut end exposed %dx%d t=%.3f"),Size.X,Size.Y,Time));
+                                return false;
+                            }
+                            if(P.Y>=-P.W && FMath::Abs(P.X)<=P.W) VisibleDepth=FMath::Min(VisibleDepth,P.W);
+                        }
+                    }
+                    UE_LOG(LogTemp,Display,TEXT("LANCE_ENTRY viewport=%dx%d fov=%.0f samples=31 visibleDepth=%.2f near=%.2f"),
+                        Size.X,Size.Y,Fov,VisibleDepth,Near);
+                    TestTrue(TEXT("Sleeve entry clear of near plane"),VisibleDepth>Near && VisibleDepth<DBL_MAX);
+                }
                 // At 16:9 record the original and proposed composition in
                 // percentages of the active image. Bounds include the handle
                 // below frame. A sight is separate from the effect socket.

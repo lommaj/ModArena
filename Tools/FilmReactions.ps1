@@ -4,7 +4,7 @@
 # Windows PowerShell 5.1 compatible.
 [CmdletBinding()]
 param(
-    [string[]]$Modes=@('ArenaDM','ArenaCTF','Circuit','Relay','Salt','Instagib'),
+    [string[]]$Modes=@('ArenaDM','ArenaCTF','Circuit','Relay','Salt','Instagib','InstaFreeze'),
     [int]$Seconds=40,
     [string]$Stage='D:\MA\Reels',
     [string]$Tag='before',
@@ -24,12 +24,65 @@ $urls=@{
     Relay   ='/Script/ModArena.RelayMode?Arena=Sunlock?Mode=CTF?Profile=Foundry?Front=Match?TimeLimit=0'
     Salt    ='/Script/ModArena.SaltRunMode?Arena=Saltworks?Mode=SALTRUN?Front=Match?Profile=Foundry'
 }
+function Invoke-ReelEncode([string]$OutputPath,[string[]]$Sources,[int]$Count){
+    & $FFmpeg -n -nostdin -hide_banner -loglevel error -xerror @Sources -frames:v $Count -c:v h264_nvenc -preset p5 -cq 19 -b:v 0 -pix_fmt yuv420p $OutputPath
+    if($LASTEXITCODE -ne 0 -or !(Test-Path -LiteralPath $OutputPath -PathType Leaf)){
+        throw "Encode failed ($LASTEXITCODE) for $OutputPath. Retaining capture sources."
+    }
+    # Decode the completed stream. A successful process can still have stopped
+    # at the first missing numbered input or ended a short stacked review.
+    $progress=& $FFmpeg -nostdin -v error -xerror -progress pipe:1 -nostats -i $OutputPath -map 0:v:0 -fps_mode passthrough -f null -
+    $code=$LASTEXITCODE
+    $lastFrame=$progress | Where-Object {$_ -match '^frame='} | Select-Object -Last 1
+    if($code -ne 0 -or $lastFrame -ne "frame=$Count" -or $progress -notcontains 'progress=end'){
+        throw "Invalid encode $OutputPath ($code, $lastFrame, expected $Count). Retaining capture sources."
+    }
+}
+
+function Get-ReelTake([string]$Folder,[int]$Count,[string]$Playlist){
+    $log=Join-Path $Folder 'Game.log'
+    $finish=@(Select-String -LiteralPath $log -Pattern 'REEL finish ')
+    if($finish.Count -ne 1 -or $finish[0].Line -notmatch 'REEL finish frames=(\d+) hits=(\d+) deaths=(\d+) subjects=\d+ teleports=\d+ reason=complete\s*$'){
+        throw "Incomplete reel. Check $log"
+    }
+    $frames=[int]$Matches[1]
+    $hits=[int]$Matches[2]
+    $deaths=[int]$Matches[3]
+    $fp=Join-Path $Folder 'fp'
+    $files=@(Get-ChildItem -LiteralPath $fp -File -Filter 'F*.png' | Sort-Object Name)
+    $side=Get-Item -LiteralPath (Join-Path $Folder 'side.bgra')
+    $bytes=1280*720*4
+    if($frames -ne $Count -or $files.Count -ne $Count -or $side.Length -ne [long]$Count*$bytes){
+        throw "Frame count mismatch in $Folder (expected $Count, log $frames, fp $($files.Count), side $($side.Length / $bytes))"
+    }
+    for($i=0;$i -lt $Count;++$i){
+        if($files[$i].Name -ne ('F{0:D5}.png' -f $i) -or !$files[$i].Length){
+            throw "Missing or empty frame $i in $fp"
+        }
+    }
+    if($hits -ne @(Select-String -LiteralPath $log -Pattern 'REEL hit ').Count -or
+       $deaths -ne @(Select-String -LiteralPath $log -Pattern 'REEL death ').Count){
+        throw "Inconsistent reaction totals in $log"
+    }
+    $freezes=@(Select-String -LiteralPath $log -Pattern 'REEL freeze ')
+    $mine=@($freezes | Where-Object {$_.Line -match ' mine=1 '}).Count
+    $watched=@($freezes | Where-Object {$_.Line -match ' mine=1 watched=1 '}).Count
+    if($Playlist -eq 'InstaFreeze' -and ($deaths -or (Select-String -LiteralPath $log -Pattern 'REEL kill ' -Quiet))){
+        throw "Freeze classified as a death in $log. Check the editor build."
+    }
+    return [pscustomobject]@{
+        Mode=$Playlist; Frames=$frames; Hits=$hits; Deaths=$deaths; Dir=$Folder
+        Freezes=$freezes.Count; Mine=$mine; WatchedMine=$watched; Finish=$finish[0].Line
+    }
+}
+
 $results=@()
+$n=[Math]::Max(5,[Math]::Min(240,$Seconds))*60
 $Modes=@($Modes | ForEach-Object { $_ -split ',' } | Where-Object { $_ })
 foreach($mode in $Modes){
     if(!$urls.ContainsKey($mode)){throw "Unknown mode $mode"}
     $dir=Join-Path $Stage ("{0}-{1}-{2}" -f $Tag,$mode,(Get-Date -Format 'yyyyMMdd-HHmmss'))
-    New-Item -ItemType Directory -Force -Path $dir | Out-Null
+    $dir=(New-Item -ItemType Directory -Path $dir).FullName
     Write-Output "=== $mode -> $dir"
     $argv=@("$root\ModArena.uproject","/Engine/Maps/Entry?game=$($urls[$mode])",'-game','-RenderOffscreen','-windowed',
         '-ResX=1280','-ResY=720','-NoSplash','-NoLiveCoding','-nosound','-unattended','-nop4','-NoMessaging','-NoSteam',
@@ -39,29 +92,21 @@ foreach($mode in $Modes){
         "-UserDir=$dir\User","-AbsLog=$dir\Game.log")
     $env:UE_SKIP_UBT_SDK_SETUP='1'
     $proc=Start-Process -FilePath "$EngineRoot\Engine\Binaries\Win64\UnrealEditor-Cmd.exe" -ArgumentList ($argv|ForEach-Object{'"{0}"' -f $_}) -WorkingDirectory $root -WindowStyle Hidden -PassThru
-    if(!$proc.WaitForExit(1000*60*25)){ $proc.Kill(); Write-Output "TIMEOUT $mode" }
-    $log="$dir\Game.log"
-    $finish=if(Test-Path $log){(Select-String -Path $log -Pattern 'REEL finish' | Select-Object -Last 1).Line}else{'no log'}
-    Write-Output $finish
-    $frames=@(Get-ChildItem -Path "$dir\fp" -Filter 'F*.png' -ErrorAction SilentlyContinue).Count
+    if(!$proc.WaitForExit(1000*60*25)){ $proc.Kill(); throw "TIMEOUT $mode in $dir" }
+    if($proc.ExitCode -ne 0){throw "Editor exited $($proc.ExitCode) in $dir"}
+    $take=Get-ReelTake $dir $n $mode
+    Write-Output $take.Finish
+    Write-Output "fpFrames=$n sideFrames=$n"
     $side="$dir\side.bgra"
-    $sideFrames=if(Test-Path $side){[int]((Get-Item $side).Length/(1280*720*4))}else{0}
-    $n=[Math]::Min($frames,$sideFrames)
-    Write-Output "fpFrames=$frames sideFrames=$sideFrames"
-    if($n -gt 60){
-        $enc=@('-c:v','h264_nvenc','-preset','p5','-cq','19','-b:v','0')
-        & $FFmpeg -y -hide_banner -loglevel error -framerate 60 -i "$dir\fp\F%05d.png" -frames:v $n @enc -pix_fmt yuv420p "$dir\fp.mp4"
-        & $FFmpeg -y -hide_banner -loglevel error -f rawvideo -pixel_format bgra -video_size 1280x720 -framerate 60 -i $side -frames:v $n @enc -pix_fmt yuv420p "$dir\side.mp4"
-        $font="fontfile='C\:/Windows/Fonts/segoeuib.ttf'"
-        $filter="[0:v]scale=960:540[a];[1:v]scale=960:540[b];[a][b]hstack=inputs=2,drawtext=$($font):text='$mode  PLAYER VIEW':fontsize=22:fontcolor=white:x=16:y=12,drawtext=$($font):text='SIDE CAMERA':fontsize=22:fontcolor=0x72e8cb:x=976:y=12,drawtext=$($font):text='%{frame_num}':fontsize=18:fontcolor=0xf3c683:x=w-tw-16:y=h-th-12"
-        & $FFmpeg -y -hide_banner -loglevel error -i "$dir\fp.mp4" -i "$dir\side.mp4" -filter_complex $filter @enc -pix_fmt yuv420p "$dir\review-$mode.mp4"
-        if(!$KeepFrames){
-            Remove-Item -Recurse -Force "$dir\fp"
-            Remove-Item -Force $side
-        }
+    Invoke-ReelEncode "$dir\fp.mp4" @('-framerate','60','-start_number','0','-i',"$dir\fp\F%05d.png") $n
+    Invoke-ReelEncode "$dir\side.mp4" @('-f','rawvideo','-pixel_format','bgra','-video_size','1280x720','-framerate','60','-i',$side) $n
+    $font="fontfile='C\:/Windows/Fonts/segoeuib.ttf'"
+    $filter="[0:v]scale=960:540[a];[1:v]scale=960:540[b];[a][b]hstack=inputs=2,drawtext=$($font):text='$mode  PLAYER VIEW':fontsize=22:fontcolor=white:x=16:y=12,drawtext=$($font):text='SIDE CAMERA':fontsize=22:fontcolor=0x72e8cb:x=976:y=12,drawtext=$($font):text='%{frame_num}':fontsize=18:fontcolor=0xf3c683:x=w-tw-16:y=h-th-12"
+    Invoke-ReelEncode "$dir\review-$mode.mp4" @('-i',"$dir\fp.mp4",'-i',"$dir\side.mp4",'-filter_complex',$filter) $n
+    $results+=$take
+    if(!$KeepFrames){
+        for($i=0;$i -lt $n;++$i){Remove-Item -LiteralPath ("$dir\fp\F{0:D5}.png" -f $i) -Force}
+        Remove-Item -LiteralPath $side -Force
     }
-    $hits=if(Test-Path $log){@(Select-String -Path $log -Pattern 'REEL hit ').Count}else{0}
-    $deaths=if(Test-Path $log){@(Select-String -Path $log -Pattern 'REEL death ').Count}else{0}
-    $results+=[pscustomobject]@{Mode=$mode;Frames=$n;Hits=$hits;Deaths=$deaths;Dir=$dir}
 }
-$results | Format-Table -AutoSize | Out-String -Width 220
+$results | Format-Table Mode,Frames,Hits,Deaths,Dir,Freezes,Mine,WatchedMine -AutoSize | Out-String -Width 220

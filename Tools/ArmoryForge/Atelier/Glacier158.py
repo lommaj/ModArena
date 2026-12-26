@@ -24,7 +24,7 @@ STUDY = '--study' in sys.argv
 GLOW = '3cddff'
 ION = (.045, .72, 1.)
 SOCKETS = dict(grip_r=(3, 0, -13.73), grip_l=(22, 0, -12.26), muzzle=(65.12, 0, -1.31))
-SUPPORT = (26, -2.6, -12.26)
+SUPPORT = (26, -2.1, -12.26)
 
 
 def ice_mask():

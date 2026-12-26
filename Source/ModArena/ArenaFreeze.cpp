@@ -2,6 +2,10 @@
 #include "Components/StaticMeshComponent.h"
 #include "Engine/World.h"
 
+#if WITH_EDITOR
+namespace ArenaReactionReel { void ObserveFreeze(AArenaRunner* Victim,AArenaRunner* Source); }
+#endif
+
 // Called only after a completed rescue or a full-team freeze. Keep the
 // original world position for clients even when the round immediately resets.
 void AArenaMode::BreakIce(AArenaRunner* Victim)
@@ -24,6 +28,9 @@ void AArenaMode::FreezeRunner(AArenaRunner* Victim,AArenaRunner* Source)
     Victim->ForceNetUpdate();
     if(Match->CaptureGame() && Victim->Scorecard()) ReleaseFlags(Victim->Scorecard()->GetPlayerId(),false);
     Record(TEXT("objective.freeze"),Victim,Victim->Scorecard()->Team);
+#if WITH_EDITOR
+    ArenaReactionReel::ObserveFreeze(Victim,Source);
+#endif
     // ResolveCore already confirms each accepted contact. Freezing changes
     // the victim's state without playing a second hit sound on the shooter.
 }

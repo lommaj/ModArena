@@ -194,13 +194,12 @@ FFraming Framing(EForm Form,double Aspect)
         Out.Tilt={-2.,-18.5,32.};
         break;
     case EForm::Prism: case EForm::Beam:
-        // A low two-handed cannon. Keep the circular rear dial in view,
-        // the long sleeve above the palm, and the bore below the reticle.
+        // Keep each rear display above the wrist and the bore below the reticle.
         Out.Lens=76.f;
         Out.Offset={3.75,-1.2,-1.25};
         Out.Size=Form==EForm::Prism?.925:.88;
         Out.Tilt={-3.2,.25,5.5};
-        Out.Support=Form==EForm::Prism?FVector(22.,-2.6,-13.37):FVector(26.,-2.6,-12.26);
+        Out.Support=Form==EForm::Prism?FVector(22.,-2.6,-13.37):FVector(26.,-2.1,-12.26);
         break;
     case EForm::Pulse: case EForm::Tide: case EForm::Nova: case EForm::Flux:
     case EForm::Comet: case EForm::Vortex: case EForm::Arc: case EForm::Eclipse: case EForm::BFG10K:
@@ -1184,6 +1183,14 @@ struct FArenaViewModel
     TWeakObjectPtr<UProceduralMeshComponent> Body,Ring,Core;
     TWeakObjectPtr<UPointLightComponent> MuzzleLight;
     TWeakObjectPtr<UStaticMeshComponent> Collector,LanceArm;
+    int32 SleeveLife=INDEX_NONE;
+    float SleeveTime=.42f;
+
+    void SeatArm()
+    {
+        SleeveTime=.42f;
+        if(LanceArm.IsValid()) LanceArm->SetRelativeTransform(FTransform::Identity);
+    }
     TWeakObjectPtr<UPoseableMeshComponent> Grip;
     TWeakObjectPtr<UMaterialInstanceDynamic> GripSignal;
     FArenaGripBoneCache GripBones;
@@ -1633,6 +1640,15 @@ static float ThrowWeight(double Remaining,bool Stable,bool Reduced)
 }
 }
 
+// Audited against the empty cuff and moving jaw meshes. The private
+// garment turns into its seat after the fingers have cleared the rim.
+FTransform ArenaView::SleeveEntry(float Seconds)
+{
+    const float Slide=1.f-FMath::SmoothStep(.08f,.42f,Seconds);
+    const float Twist=1.f-FMath::SmoothStep(.27f,.416f,Seconds);
+    return FTransform(FRotator(0.,0.,7.*Twist),FVector(-30.*Slide,0.,0.));
+}
+
 void AArenaRunner::UpdateViewModel(const AArenaState* State,float Dt)
 {
     auto* PC=Cast<APlayerController>(GetController());
@@ -1648,6 +1664,7 @@ void AArenaRunner::UpdateViewModel(const AArenaState* State,float Dt)
     if(!Visible){
         if(ViewModel && ViewModel->Body.IsValid() && ViewModel->Body->IsVisible()){
             ViewModel->ClearShotEffects();
+            ViewModel->SeatArm();
             ViewModel->Body->SetVisibility(false,true);
             ViewModel->Handling={};
             ViewModel->Motion.Reveal=0;
@@ -1693,6 +1710,24 @@ void AArenaRunner::UpdateViewModel(const AArenaState* State,float Dt)
     // The viewed pawn supplies the item and feedback. Only the local viewer
     // decides whether it moves, including during a teammate or frag follow.
     const bool FullMotion=!Viewer->bStableView && !Viewer->bReduced && Viewer->EffectsPreset!=0;
+    if(Model.LanceArm.IsValid()){
+        bool bLocalSleeve=Viewer==this && !Watched;
+#if WITH_EDITOR && WITH_DEV_AUTOMATION_TESTS
+        bLocalSleeve&=ArenaView::Review.Subject.Get()!=this;
+#endif
+        // Menu, camera and motion changes must never start another insertion.
+        if(bLocalSleeve && Model.SleeveLife!=Wounds.Life){
+            Model.SleeveLife=Wounds.Life;
+            Model.SleeveTime=0.f;
+        }
+        if(Model.SleeveTime<.42f){
+            if(!bLocalSleeve || !FullMotion) Model.SeatArm();
+            else{
+                Model.SleeveTime=FMath::Min(.42f,Model.SleeveTime+FMath::Max(0.f,Dt));
+                Model.LanceArm->SetRelativeTransform(ArenaView::SleeveEntry(Model.SleeveTime));
+            }
+        }
+    }else Model.SleeveLife=INDEX_NONE;
     const bool Driven=FullMotion && Viewer==this && !Legacy && Entry.Form!=EForm::Knot;
     const bool Busy=SaltViewer && (SaltViewer->Ammo.Reloading() || SaltViewer->ThrowingGrenade());
     // Local input sets Flash to .085 on a shot, then counts it down before
@@ -1941,8 +1976,11 @@ void AArenaRunner::UpdateViewModel(const AArenaState* State,float Dt)
             // The integrated cuff masks the old rear fill. Bounce off the
             // flank of the housing so it remains legible in a dark corner.
             const bool Sleeve=Model.Form==EForm::Sleeve;
-            Fill->SetRelativeLocation(Sleeve?FVector(-4,-18,15):FVector(-14,-9,14));
-            const float Ambient=Sleeve?7.1f:(ArenaGun?1.35f+Spill*Energy:3.3f);
+            // Light Glacier's dark heel from behind, grazing the chamfer
+            // without washing out the ivory roof in sunlight.
+            const bool Glacier=Model.Form==EForm::Beam;
+            Fill->SetRelativeLocation(Sleeve?FVector(-4,-18,15):Glacier?FVector(-22,-12,7):FVector(-14,-9,14));
+            const float Ambient=Sleeve?7.1f:Glacier?9.2f:(ArenaGun?1.35f+Spill*Energy:3.3f);
             Fill->SetIntensity(Ambient+5.4f*ChamberPulse);
         }
     }
@@ -2043,6 +2081,87 @@ bool FArenaThrowMotionTest::RunTest(const FString&)
 #include "StaticMeshCompiler.h"
 #include "StaticMeshResources.h"
 #include "Misc/ScopeExit.h"
+
+TArray<FTransform> ArenaView::SleeveEntrySamples(double Fit,double Ratio)
+{
+    TArray<FTransform> Samples;
+    FViewMotion Draw;
+    FWeaponHandling Handling;
+    const auto Frame=Framing(EForm::Sleeve,Ratio);
+    for(int32 I=0;I<=30;++I){
+        const float Dt=I?1.f/60:0.f;
+        const float Time=I/60.f;
+        const FRotator Facing(0.,7.*I,0.);
+        auto Step=Draw.Advance(Dt,Fit,Facing.Yaw,.8f,0.f,true,false,false,
+            I>=14?FMath::Max(0.f,.085f-(I-14)/60.f):0.f,0.f,0.f,0.f,true);
+        Handling.Advance(Step.Body,FHandlingProfile::For(EForm::Sleeve),Facing,Dt,Fit,true,I==14);
+        Samples.Add(SleeveEntry(Time)*Frame.Apply(Step.Body,Fit));
+    }
+    return Samples;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FArenaSleeveEntryTest,"ModArena.Gear.SleeveEntry",
+    EAutomationTestFlags::ClientContext|EAutomationTestFlags::EngineFilter)
+bool FArenaSleeveEntryTest::RunTest(const FString&)
+{
+    auto* World=UWorld::CreateWorld(EWorldType::Game,false);
+    if(!TestNotNull(TEXT("Sleeve world"),World)) return false;
+    ON_SCOPE_EXIT { World->DestroyWorld(false); };
+    World->InitializeActorsForPlay(FURL());
+    auto* State=World->SpawnActor<AArenaState>();
+    auto* PC=World->SpawnActor<APlayerController>();
+    auto* Hero=World->SpawnActor<AArenaRunner>();
+    if(!TestTrue(TEXT("Sleeve camera"),Hero && PC && State && State->Alloy)) return false;
+    State->bFromLobby=State->Ready=true;
+    State->Playlist=TEXT("INSTAGIB");
+    PC->SetAsLocalPlayerController();
+    PC->Possess(Hero);
+    PC->SetViewTarget(Hero);
+    Hero->bStableView=Hero->bReduced=false;
+    Hero->EffectsPreset=1;
+    Hero->UpdateViewModel(State,.016f);
+    const auto* Model=Hero->ViewModel.Get();
+    if(!TestTrue(TEXT("Sleeve arm"),Model && Model->LanceArm.IsValid())) return false;
+    auto* Arm=Model->LanceArm.Get();
+    auto Seated=[&]{return Arm->GetRelativeTransform().Equals(FTransform::Identity,.0001);};
+    TestTrue(TEXT("Unseated arm is private"),Arm->bOnlyOwnerSee && Arm->GetRelativeLocation().X< -29.);
+    Hero->Flash=.085f;
+    Hero->UpdateViewModel(State,.1f);
+    TestTrue(TEXT("Immediate shot does not gate or snap grip"),Model->Mechanism.Active && !Seated());
+    Hero->Flash=0.f;
+    Hero->bMenu=true;
+    Hero->UpdateViewModel(State,.016f);
+    Hero->bMenu=false;
+    Hero->UpdateViewModel(State,.016f);
+    TestTrue(TEXT("Menu interrupt does not replay entry"),Seated());
+    for(int32 Hz:{24,60,144}){
+        Hero->Health=0;
+        Hero->UpdateViewModel(State,.01f);
+        Hero->Health=100;
+        ++Hero->Wounds.Life;
+        double Prev=-31.;
+        for(int32 I=0;I<Hz/2;++I){
+            Hero->UpdateViewModel(State,1.f/Hz);
+            const double X=Arm->GetRelativeLocation().X;
+            if(!TestTrue(TEXT("Respawn entry is monotone"),X>=Prev && X<=0. && (I || X< -29.))) return false;
+            Prev=X;
+        }
+        TestTrue(TEXT("Arm reaches exact seat"),Seated());
+    }
+    for(int32 Mode:{0,1,2,3}){
+        ++Hero->Wounds.Life;
+        Hero->UpdateViewModel(State,.14f);
+        Hero->bReduced=Mode==0;
+        Hero->bStableView=Mode==1;
+        Hero->EffectsPreset=Mode==2?0:1;
+        Hero->UpdateViewModel(State,Mode==3?.56f:.016f);
+        Hero->bReduced=Hero->bStableView=false;
+        Hero->EffectsPreset=1;
+        Hero->UpdateViewModel(State,.016f);
+        TestTrue(TEXT("Disabling motion or hitch completes entry"),Seated());
+    }
+    return !HasAnyErrors();
+}
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FArenaPulseFlashTest,"ModArena.Gear.PulseFlash",
     EAutomationTestFlags::ClientContext|EAutomationTestFlags::EngineFilter)

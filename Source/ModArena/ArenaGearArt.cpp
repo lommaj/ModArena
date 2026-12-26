@@ -190,6 +190,7 @@ struct FArenaPulseCloud
     {
         TWeakObjectPtr<UStaticMeshComponent> Shape;
         TWeakObjectPtr<UMaterialInstanceDynamic> Paint;
+        TFunction<FVector()> FirstOrigin;
         FVector Begin,End,Bend;
         FVector Expansion=FVector::ZeroVector;
         float Age=1,Duration=0,Length=0,Width=0,Glow=0;
@@ -203,7 +204,7 @@ struct FArenaPulseCloud
     int32 Active=0;
     static constexpr int32 Limit=256;
 
-    void Add(AArenaState* State,FLinearColor Color,FVector Start,FVector Finish,FVector Curve,
+    FMark& Add(AArenaState* State,FLinearColor Color,FVector Start,FVector Finish,FVector Curve,
              float Length,float Width,float Intensity,float Seconds,float Delay,bool Puff,bool Span=false,bool Debris=false,
              FVector Expansion=FVector::ZeroVector,bool Bullet=false)
     {
@@ -213,6 +214,7 @@ struct FArenaPulseCloud
             else {Index=Cursor;Cursor=(Cursor+1)%Limit;}
         }
         auto& M=Marks[Index];
+        M.FirstOrigin=nullptr;
         if(!M.Shape.IsValid()){
             auto* Shape=NewObject<UStaticMeshComponent>(State);
             Shape->SetStaticMesh(Debris?State->Block:State->Sphere);
@@ -242,6 +244,7 @@ struct FArenaPulseCloud
         if(M.Age>=M.Duration) ++Active;
         M.Duration=Seconds;
         M.Age=-Delay;
+        return M;
     }
 
     // Dry debris uses narrow, tumbling box fragments. Even a heavy rifle
@@ -329,7 +332,8 @@ struct FArenaPulseCloud
                     FX->SpawnSmokePuff(State,From+Axis*(double(I)/(Puffs+1)),-Forward,Tint,.53f,false);
             }
         }else if(Reduced){
-            Add(State,Tint,From,End,FVector::ZeroVector,Distance,1.4f,2.f,Surge?.08f:.22f,0,false,true);
+            auto& Span=Add(State,Tint,From,End,FVector::ZeroVector,Distance,1.4f,2.f,Surge?.08f:.22f,0,false,true);
+            Span.FirstOrigin=MoveTemp(FirstOrigin);
         }else{
             Beams.Fire(State,From,End,Wall?N:FVector::ZeroVector,Surge?E::Surge:Glacier?E::Glacier:E::Lance,MoveTemp(FirstOrigin));
         }
@@ -365,12 +369,23 @@ struct FArenaPulseCloud
             // Even a single long frame may not swallow a new cosmetic event.
             if(!Stop && !M.Shown && M.Age>=M.Duration) M.Age=M.Duration*.5f;
             if(M.Age>=M.Duration || !M.Shape.IsValid() || !M.Paint.IsValid()){
+                M.FirstOrigin=nullptr;
                 if(M.Shape.IsValid()) M.Shape->SetVisibility(false);
                 M.Age=M.Duration;
                 --Active;
                 continue;
             }
             if(M.Age<0) continue;
+            // Reduced motion still kicks the camera rig. Rebase the simplified
+            // span once after that pose update, then leave it in world space.
+            if(M.FirstOrigin){
+                const FVector From=M.FirstOrigin();
+                M.FirstOrigin=nullptr;
+                if(!From.ContainsNaN() && FVector::DistSquared(M.End,From)>=1.){
+                    M.Begin=From;
+                    M.Length=FVector::Distance(From,M.End);
+                }
+            }
             const float T=M.Age/M.Duration;
             const float U=M.Puff?1-FMath::Square(1-T):T;
             const FVector Axis=M.End-M.Begin;
@@ -656,7 +671,7 @@ void UArenaGearPool::ShowPulse(FVector From,FVector End,FVector Normal,uint8 Sty
         if(Start==From && Item->Form!=EForm::Sleeve && !OverridePack && !Bounce && !bMeleeWeapon && bCanRenderFX && Distance>=1.f)
             NiagaraFX->SpawnMuzzle(State,From,Forward.Rotation(),Tint,0.62f,Reduced);
         TFunction<FVector()> FirstOrigin;
-        if(!Reduced && Start!=From){
+        if(Start!=From){
             const TWeakObjectPtr<const APlayerController> OwnerPC(PC);
             const TWeakObjectPtr<const AArenaRunner> OwnerPawn(Viewer);
             FirstOrigin=[OwnerPC,OwnerPawn,SourcePlayerId,Form=Item->Form,Start,Sight=From+SightOffset,End] {
@@ -1280,7 +1295,9 @@ bool FArenaRailBeamProof::Run(FAutomationTestBase& Test,bool Glacier)
             const auto& Mark=Pool->Pulses->Marks[0];
             Test.TestTrue(TEXT("Only the owner uses the private muzzle"),Mark.Span &&
                 Mark.Begin.Equals(Id==257?Start:Wire,.01) && Mark.End.Equals(End,.01));
+            Test.TestTrue(TEXT("Only the owner defers the visible origin"),bool(Mark.FirstOrigin)==(Id==257));
             Pool->UpdatePulseArt(0,true);
+            Test.TestFalse(TEXT("Stopping a pending span releases the pose callback"),bool(Mark.FirstOrigin));
         }
         Hero->bReduced=false;
     }
@@ -1330,6 +1347,39 @@ bool FArenaRailBeamProof::Run(FAutomationTestBase& Test,bool Glacier)
     Pool->UpdatePulseArt(Dt,false);
     Test.TestTrue(TEXT("Trail stays in world space as the slide continues to move"),
         RingCenter(0).Equals(StartAtFire,.01) && RingCenter(6).Equals(End,.01));
+
+    // Reduced effects draw a scaled sphere. Stable view would hide the kick
+    // that occurs between dispatch and the first visible pose.
+    Pool->UpdatePulseArt(0,true);
+    Hero->Flash=Hero->NextPulse=0.f;
+    Hero->bReduced=Hero->bStableView=true;
+    Hero->UpdateViewModel(State,Dt);
+    Hero->bStableView=false;
+    Hero->UpdateViewModel(State,Dt);
+    Hero->Flash=.085f;
+    Hero->NextPulse=Hero->LocalPulsePeriod;
+    Pool->PresentPulse(Hero,Sight,End,FVector::ZeroVector,true);
+    if(!Test.TestTrue(TEXT("One reduced span queued"),Pool->Pulses->Active==1 && Pool->Pulses->Marks[0].Span)) return false;
+    const auto& Span=Pool->Pulses->Marks[0];
+    const FVector BeforeKick=Span.Begin;
+    Hero->UpdateViewModel(State,Dt);
+    Pool->UpdatePulseArt(Dt,false);
+    if(!Test.TestTrue(TEXT("Reduced span shown exactly once after rebase"),Span.Shown && Span.Shape.IsValid() &&
+        Span.Shape->IsVisible() && !Span.FirstOrigin)) return false;
+    auto Endpoint=[&](double X){return Span.Shape->GetComponentTransform().TransformPosition({X,0.,0.});};
+    Hero->CalcCamera(0.f,View);
+    const FVector2D ReducedLip=Pixel(Barrel->GetComponentTransform().TransformPosition(Lip),View.FirstPersonFOV);
+    const FVector VisibleStart=Endpoint(-50.);
+    const double InitialGap=(Pixel(BeforeKick,View.FOV)-ReducedLip).Size();
+    const double Gap=(Pixel(VisibleStart,View.FOV)-ReducedLip).Size();
+    Test.AddInfo(FString::Printf(TEXT("%s reduced recoil gap before=%.2f after=%.2f px"),Label,InitialGap,Gap));
+    Test.TestTrue(TEXT("Reduced first frame closes a measurable recoil gap"),InitialGap>1. && Gap<1.);
+    Test.TestTrue(TEXT("Reduced first frame holds the impact"),Endpoint(50.).Equals(End,.01));
+    Hero->Flash-=Dt;
+    Hero->UpdateViewModel(State,Dt);
+    Pool->UpdatePulseArt(Dt,false);
+    Test.TestTrue(TEXT("Reduced second frame stays fixed while the rig recovers"),Span.Shape->IsVisible() &&
+        Endpoint(-50.).Equals(VisibleStart,.01) && Endpoint(50.).Equals(End,.01));
     return !Test.HasAnyErrors();
 }
 

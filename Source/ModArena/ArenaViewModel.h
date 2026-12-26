@@ -10,6 +10,7 @@ class AArenaState;
 namespace ArenaView
 {
 FVector Muzzle(ArenaCatalog::EForm Form);
+FTransform SleeveEntry(float Seconds);
 inline constexpr const TCHAR* LanceArmPath=TEXT("/Game/Pickups/Armory/Actions/SM_LanceSleeve_Arm");
 
 // A fresh profile is resolved from the displayed catalog item, including
@@ -27,6 +28,7 @@ struct FFraming
 FFraming Framing(ArenaCatalog::EForm Form,double Aspect);
 
 #if WITH_EDITOR && WITH_DEV_AUTOMATION_TESTS
+TArray<FTransform> SleeveEntrySamples(double Fit,double Ratio);
 struct FReviewMount
 {
     TWeakObjectPtr<AActor> Subject;
