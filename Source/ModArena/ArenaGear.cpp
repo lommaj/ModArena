@@ -18,6 +18,7 @@
 #include "Net/UnrealNetwork.h"
 #include "ProceduralMeshComponent.h"
 #if WITH_DEV_AUTOMATION_TESTS
+#include "Conversion/CircuitMode.h"
 #include "Misc/AutomationTest.h"
 #include "Misc/ScopeExit.h"
 #endif
@@ -214,6 +215,8 @@ FVector Point(const FString& Map,int32 Index,bool Circuit)
         return MorphSpots[FMath::Clamp(Index,0,7)];
     }
     if(Index==MinigunPadIndex){
+        // Leave the central medkit clear, including its collection radius.
+        if(Circuit && (Map=="Foundry" || Map=="PumpHouse" || Map=="Spillway")) return {200,160,76};
         if(Map=="Sunlock") return {0,420,76};
         if(Map=="Cableworks") return {0,-420,76};
         return {0,0,76};
@@ -992,6 +995,18 @@ static FVector Point(const FString& Map,int32 Index)
     return {0,620,76};
 }
 
+// All three consumers (claim, ring and moving mesh) need the same position.
+// Keep the flank powers outside the Wisp and Crown pickup volumes.
+static FVector Point(const AArenaState* S,int32 Index)
+{
+    if((Index==1 || Index==2) && ArenaCatalog::IsCircuit(S)){
+        const double Side=Index==1?-1.:1.;
+        if(S->Layout=="Foundry") return {Side*880.,0,76};
+        if(S->Layout=="PumpHouse" || S->Layout=="Spillway") return {Side*1200.,0,76};
+    }
+    return Point(S->Layout,Index);
+}
+
 static FLinearColor Tint(int32 Index)
 {
     switch(Index){
@@ -1137,7 +1152,7 @@ void UArenaGearPool::TickComponent(float Dt,ELevelTick Type,FActorComponentTickF
                 if(PowerupRefill[PIdx]>0.f) continue;
                 PowerupMask|=Bit;
             }
-            const FVector Center=ArenaPowerups::Point(S->Layout,PIdx);
+            const FVector Center=ArenaPowerups::Point(S,PIdx);
             const int32 Effect=ArenaPowerups::Kind(S,PIdx);
             for(AArenaRunner* P:Mode->Players){
                 if(!IsValid(P) || (!Medical && !ArenaGear::Eligible(P,S)) ||
@@ -1234,7 +1249,7 @@ void UArenaGearPool::TickComponent(float Dt,ELevelTick Type,FActorComponentTickF
             }
             if(ArenaCatalog::IsCircuit(S)){
                 Items.Add(CreateArenaCore(S,CircuitPlay::Minigun));
-                PadRings.Add(SpawnHoloPad(ArenaGear::Point(S->Layout,ArenaGear::MinigunPadIndex),FLinearColor(1.f,.56f,.14f),46.f));
+                PadRings.Add(SpawnHoloPad(ArenaGear::Point(S->Layout,ArenaGear::MinigunPadIndex,Circuit),FLinearColor(1.f,.56f,.14f),46.f));
             }else if(ArenaGear::HasBfgPad(S)){
                 Items.Add(CreateArenaCore(S,ArenaGear::BfgSlot));
                 PadRings.Add(SpawnHoloPad(ArenaGear::Point(S->Layout,ArenaGear::MinigunPadIndex),FLinearColor(.12f,1.f,.36f),52.f));
@@ -1262,7 +1277,7 @@ void UArenaGearPool::TickComponent(float Dt,ELevelTick Type,FActorComponentTickF
                 TEXT("/Game/Pickups/Roster/SM_Pickup_Medkit")
             };
             for(int32 PIdx=0;PIdx<PowCountVis;++PIdx){
-                const FVector At=ArenaPowerups::Point(S->Layout,PIdx);
+                const FVector At=ArenaPowerups::Point(S,PIdx);
                 const int32 Effect=ArenaPowerups::Kind(S,PIdx);
                 const FLinearColor Col=Medical?FLinearColor(.04f,.95f,.52f):ArenaPowerups::Tint(Effect);
                 PowerupPads.Add(SpawnHoloPad(At,Col,54.f));
@@ -1381,7 +1396,7 @@ void UArenaGearPool::TickComponent(float Dt,ELevelTick Type,FActorComponentTickF
         if(Show){
             const float T=S->Elapsed+PIdx*2.1f;
             Item->SetWorldLocationAndRotation(
-                ArenaPowerups::Point(S->Layout,PIdx)+FVector(0,0,9.f*FMath::Sin(T*2.6f)),
+                ArenaPowerups::Point(S,PIdx)+FVector(0,0,9.f*FMath::Sin(T*2.6f)),
                 FRotator(Effect==0?24.f:12.f,T*72.f,18.f*FMath::Sin(T*1.7f)));
         }
     }
@@ -1448,6 +1463,51 @@ void UArenaGearPool::CheckArmor(AArenaState* State,float Dt)
 
 #if WITH_DEV_AUTOMATION_TESTS
 #include "ArenaResourcesProof.inl"
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FArenaCircuitSpacingTest,"ModArena.Gear.CircuitSpacing",
+    EAutomationTestFlags::EditorContext|EAutomationTestFlags::ClientContext|EAutomationTestFlags::EngineFilter)
+bool FArenaCircuitSpacingTest::RunTest(const FString&)
+{
+    using namespace ArenaGear;
+    for(const TCHAR* Map:{TEXT("Foundry"),TEXT("PumpHouse"),TEXT("Spillway")}){
+        UWorld* World=UWorld::CreateWorld(EWorldType::Game,false);
+        GEngine->CreateNewWorldContext(EWorldType::Game).SetCurrentWorld(World);
+        ON_SCOPE_EXIT{GEngine->DestroyWorldContext(World); World->DestroyWorld(false);};
+        World->InitializeActorsForPlay(FURL());
+        World->BeginPlay();
+        auto* S=World->SpawnActor<AArenaState>();
+        S->Layout=Map;
+        S->Playlist=TEXT("DM");
+        S->GameModeClass=AArenaMode::StaticClass();
+        for(int32 I=0;I<3;++I)
+            TestTrue(TEXT("Original arena power pads"),ArenaPowerups::Point(S,I).Equals(ArenaPowerups::Point(S->Layout,I)));
+        S->GameModeClass=ACircuitMode::StaticClass();
+        S->SetActorHiddenInGame(false);
+        S->BuildGeometry();
+        if(!TestNotNull(TEXT("Regular health station"),S->HealthItem.Get())) return false;
+        TArray<FVector> Pads={S->HealthItem->GetComponentLocation()};
+        for(int32 I=0;I<=MinigunPadIndex;++I) Pads.Add(Point(S->Layout,I,true));
+        const int32 Powers=ArenaPowerups::ActiveCountFor(S);
+        TestEqual(TEXT("Three active powers"),Powers,3);
+        for(int32 I=0;I<Powers;++I) Pads.Add(ArenaPowerups::Point(S,I));
+        for(int32 I=1;I<Pads.Num();++I){
+            const auto Label=S->Layout+TEXT(" ")+Pads[I].ToCompactString();
+            for(int32 J=0;J<I;++J)
+                TestTrue(TEXT("Independent pickup radii ")+Label+TEXT(" vs ")+Pads[J].ToCompactString(),
+                    FVector::Dist(Pads[I],Pads[J])>224.);
+        }
+        for(const FVector At:{Point(S->Layout,MinigunPadIndex,true),
+                ArenaPowerups::Point(S,1),ArenaPowerups::Point(S,2)}){
+            const auto Label=S->Layout+TEXT(" ")+At.ToCompactString();
+            const FVector Feet=At-FVector(0,0,76);
+            TestTrue(TEXT("Supported ")+Label,World->LineTraceTestByChannel(
+                Feet+FVector(0,0,4),Feet-FVector(0,0,4),ECC_Pawn));
+            TestFalse(TEXT("Standing room ")+Label,World->OverlapBlockingTestByChannel(
+                Feet+FVector(0,0,92),FQuat::Identity,ECC_Pawn,FCollisionShape::MakeCapsule(34,88)));
+        }
+    }
+    return !HasAnyErrors();
+}
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FArenaFortSupplyTest,"ModArena.Gear.TwoFort",
     EAutomationTestFlags::EditorContext|EAutomationTestFlags::ClientContext|EAutomationTestFlags::EngineFilter)

@@ -8,6 +8,7 @@
 #include "Rendering/SkeletalMeshRenderData.h"
 #include "Rendering/SkinWeightVertexBuffer.h"
 #include "ArenaCatalog.h"
+#include "ArenaReelTextures.h"
 #include "ArenaViewModel.h"
 #include "ArenaGear.h"
 #include "Conversion/CircuitPlay.h"
@@ -103,6 +104,7 @@ struct FReel
     int32 DrumSamples=0;
     bool BioHold() const { return AltHold && FocusKey==CircuitPlay::Vault+1; }
     bool VaultSurface() const { return Circuit && BioHold() && !SurfaceArena.IsEmpty(); }
+    bool WispSurface() const { return Circuit && RocketHold() && !SurfaceArena.IsEmpty(); }
     int32 VaultHits=0,VaultLoss=0,VaultWatched=0;
     int32 BeforeAmmo=0,LastAlt=INDEX_NONE,LastCells=0,Beams=0,PreviousCells=INDEX_NONE;
     uint32 AltLife=0;
@@ -470,7 +472,10 @@ struct FReel
             !PC->IsInputKeyDown(EKeys::LeftMouseButton) && BeforeAmmo-Ammo==(BioHold()?(Count+1)/2:1) &&
             (!BioHold() || (Gear && Gear->LoadCue().Count==Count && !Source->CircuitTrigger.BioChargeCount)));
         const bool Valid=Gear && FocusOwner.Get()==Source && FocusController.Get()==PC &&
-            (SurfaceArena.IsEmpty() || (VaultSurface()?Source->Cue==5:
+            // Both loaded Wisp volleys have already issued Feedback. The
+            // grenade's ordinary ServerPulse callback precedes Feedback.
+            (SurfaceArena.IsEmpty() || (WispSurface()?(Accepted==2?Physical:Source->Cue==(Heavy?5:4)):
+                VaultSurface()?Source->Cue==5:
                 PC && PC->IsInputKeyDown(EKeys::LeftMouseButton) && !PC->IsInputKeyDown(EKeys::RightMouseButton))) &&
             CaptureFrame>=0 && CaptureFrame<MaxFrames && Trigger && Expected && Physical && Heavy==(RailSurface || RightHeld || Release) &&
             Gear->InventoryLife()==ArmedLife && Slot==FocusKey-1 && Slot==Display && State &&
@@ -675,7 +680,7 @@ struct FReel
                  (State->Playlist=="INSTAFREEZE" && Pack=="instafreeze"));
             if(!RailSurface && State->Playlist!="DM") return false;
             Circuit=ArenaCatalog::IsCircuit(State);
-            if(!SurfaceArena.IsEmpty() && (Circuit?!VaultSurface():!Sustained)) return false;
+            if(!SurfaceArena.IsEmpty() && (Circuit?(!VaultSurface() && !WispSurface()):!Sustained)) return false;
             if(AltHold && (Sustained || !Circuit || (!PairedHold() && !RocketHold() && !RotaryHold() && FocusKey!=CircuitPlay::Vault+1 && FocusKey!=CircuitPlay::Chorus+1)))
                 return false;
             const auto Rows=ArenaCatalog::Rows(Pack);
@@ -1128,6 +1133,7 @@ struct FReel
         const bool Lance=RailSurface && State->Playlist=="INSTAGIB";
         const int32 MapWidth=Lance?4096:Legacy?512:2048;
         int32 Sleeves=0,Actions=0;
+        const UStaticMeshComponent *Body=nullptr,*Drum=nullptr;
         FVector Stroke=FVector::ZeroVector;
         double Collar=0.;
         FLinearColor Signal=FLinearColor::Transparent;
@@ -1147,25 +1153,27 @@ struct FReel
                     return Stop(TEXT("incorrect sleeve attachment"));
                 ++Sleeves;
             }
-            if((FocusKey==1 || VaultSurface()) && Stock && Stock->ComponentHasTag(TEXT("ArenaMechanism")) &&
+            if((FocusKey==1 || VaultSurface() || WispSurface()) && Stock && Stock->ComponentHasTag(TEXT("ArenaMechanism")) &&
                Stock->bOnlyOwnerSee && !Stock->bOwnerNoSee && Stock->GetStaticMesh() &&
                Stock->FirstPersonPrimitiveType==EFirstPersonPrimitiveType::FirstPerson &&
                Stock->GetStaticMesh()->GetOutermost()->GetName()==FString(TEXT("/Game/Pickups/Armory/Actions/"))+
                    FPaths::GetCleanFilename(Item.Collector)+TEXT("_Action")){
                 ++Actions;
                 Stroke=Stock->GetRelativeLocation();
-                if(VaultSurface()){
+                if(VaultSurface() || WispSurface()){
+                    Drum=Stock;
                     const auto& Pose=Stock->GetRelativeTransform();
-                    const FVector Pivot(0,0,-1.62);
+                    const FVector Pivot(0,0,WispSurface()?-.59:-1.62);
                     const FVector Up=Pose.GetRotation().GetAxisZ();
                     Collar=FMath::RadiansToDegrees(FMath::Atan2(-Up.Y,Up.Z));
                     if(!Pose.IsValid() || !Pose.GetRotation().GetAxisX().Equals(FVector::ForwardVector,.001) ||
                        !Pose.TransformPosition(Pivot).Equals(Pivot,.01) || Stock->IsCollisionEnabled())
-                        return Stop(TEXT("invalid Vault collar pivot"));
+                        return Stop(TEXT("invalid Circuit drum pivot"));
                 }
             }
             if(!Stock || !Stock->ComponentHasTag(TEXT("ArenaCollector")) || !Stock->GetStaticMesh()) continue;
             ++Collectors;
+            Body=Stock;
             Mesh=Stock->GetStaticMesh()->GetName();
             const int32 Ion=Stock->GetMaterialIndex(TEXT("Ion"));
             if(auto* Meter=Ion==INDEX_NONE?nullptr:Cast<UMaterialInstanceDynamic>(Stock->GetMaterial(Ion))){
@@ -1201,6 +1209,21 @@ struct FReel
                 }
                 Params.AddIgnoredComponent(Blocker);
             }
+        }
+        if(WispSurface() && CaptureFrame>=30){
+            const auto Load=Gear->LoadCue();
+            if(Gear->ConfirmedSlot()!=CircuitPlay::Wisp || Gear->DisplaySlot()!=CircuitPlay::Wisp ||
+               Item.Form!=ArenaCatalog::EForm::Wisp || Collectors!=1 || Actions!=1 || !Body || !Drum ||
+               Body->GetStaticMesh()->GetOutermost()->GetName()!=Item.Collector ||
+               Body->GetAttachParent()!=Drum->GetAttachParent() || Body->IsCollisionEnabled() ||
+               !Body->bOnlyOwnerSee || Body->bOwnerNoSee || Body->FirstPersonPrimitiveType!=EFirstPersonPrimitiveType::FirstPerson ||
+               !Signal.Equals(FLinearColor(float(Load.Count),0,0)))
+                return Stop(TEXT("invalid Wisp surface assembly"));
+            const int32 BodyWidth=ArenaReelTextures::Resident(*Body,TEXT("Wisp158"));
+            const int32 DrumWidth=ArenaReelTextures::Resident(*Drum,TEXT("Wisp158"));
+            UE_LOG(LogTemp,Display,TEXT("REEL wisp f=%d life=%u actions=%d angle=%.4f cells=%.4f released=%d grenades=%d body=%d drum=%d"),
+                CaptureFrame,ArmedLife,Actions,Collar,Signal.R,int32(Load.Released),int32(Load.Grenades),BodyWidth,DrumWidth);
+            if(BodyWidth<MapWidth || DrumWidth<MapWidth) return Stop(TEXT("incomplete Wisp atlas"));
         }
         if(VaultSurface() && CaptureFrame>=45){
             if(Gear->ConfirmedSlot()!=CircuitPlay::Vault || Gear->DisplaySlot()!=CircuitPlay::Vault ||
@@ -1490,7 +1513,7 @@ struct FReel
             FocusGear->DisplaySlot()==FocusKey-1);
         if(AltHold && Frame>=30 && !Selected) return Stop(TEXT("alternate focus lost"));
         // The charge proof owns both button edges and checks its display through frame 299.
-        const bool SurfaceWindow=RailCycle?(Frame>=58 && Frame<60):SurfaceArena.IsEmpty() || VaultSurface() || (Frame>=60 && Frame<200);
+        const bool SurfaceWindow=RailCycle?(Frame>=58 && Frame<60):SurfaceArena.IsEmpty() || VaultSurface() || WispSurface() || (Frame>=60 && Frame<200);
         const bool Tap=SurfaceWindow && Selected && (AltHold?AltInput(*Hero,*FocusGear,*PC):
             Beacon()?DiscInput(*Hero,*State,*PC):Fire && (Sustained || (Frame%8)<4));
         if(Tap!=Held){

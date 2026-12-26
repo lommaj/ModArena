@@ -49,6 +49,8 @@ struct FTake
     FVector Pad,Drop,Eye,Look;
     int32 Key=3,Frame=0,Warm=0,SelectTicks=0,Deaths=0,Watch=0;
     uint32 Life=0;
+    int32 BeforeHealth=0;
+    uint8 BeforePowers=0;
     double Launch=FPlatformTime::Seconds(),TakenAt=0.,DiedAt=0.;
     bool Done=false,Respawned=false,Ready=false;
     uint8 Slot() const { return uint8(Key-1); }
@@ -223,7 +225,7 @@ struct FTake
             const FVector At=Root->GetComponentLocation();
             const FVector Anchor=Dropped()?Drop+FVector(0,0,28):Pad;
             if(FVector::Dist(At,Anchor)>6.1 || FVector::Dist2D(At,Anchor)>.01) return false;
-            if(!Dropped() && Slot()==CircuitPlay::Vault){
+            if(!Dropped()){
                 // Center the physical mesh, not its shifted grip origin. The
                 // rotating pad tilts its local Z axis off vertical during bob.
                 const FVector Center=Stock->GetComponentTransform().TransformPosition(Stock->GetStaticMesh()->GetBoundingBox().GetCenter());
@@ -232,7 +234,9 @@ struct FTake
                 if((!Watch || Watch==Lead) && !Warm && !N())
                     UE_LOG(LogTemp,Display,TEXT("COLLECTOR_REEL center stage=%s player=%d offsetX=%.4f localX=%.4f localY=%.4f drift=%.4f"),
                         Label(),int32(!Watch),Stock->GetRelativeLocation().X,Local.X,Local.Y,Drift);
-                if(FMath::Abs(Local.X)>.01 || FMath::Abs(Local.Y)>.01 || Drift>2.5) return false;
+                const bool Vault=Slot()==CircuitPlay::Vault;
+                if(FMath::Abs(Local.X)>.01 || FMath::Abs(Local.Y)>.01 ||
+                   (!Vault && FMath::Abs(Local.Z)>.01) || Drift>(Vault?2.5:.03)) return false;
             }
         }
         SavedStock=Stock;
@@ -318,6 +322,20 @@ struct FTake
         const auto* Pool=S->FindComponentByClass<UArenaGearPool>();
         const auto* Bits=FindFProperty<FUInt16Property>(UArenaGearPool::StaticClass(),TEXT("Available"));
         if(!Pool || !Bits) return Stop(TEXT("no gear pool"));
+        if(!Dropped() && N()>=Shown-1){
+            const auto* Powers=FindFProperty<FByteProperty>(UArenaGearPool::StaticClass(),TEXT("PowerupMask"));
+            if(!Powers) return Stop(TEXT("missing power-up mask"));
+            const uint8 Mask=Powers->GetPropertyValue_InContainer(Pool);
+            if(N()==Shown-1){
+                BeforeHealth=P->Health;
+                BeforePowers=Mask;
+                if(Slot()==CircuitPlay::Wisp && !(Mask & (1<<2))) return Stop(TEXT("Mega Health unavailable before Wisp"));
+            }else if(Mask!=BeforePowers || P->Health!=BeforeHealth){
+                return Stop(TEXT("weapon also granted power or health"));
+            }else if(N()==Shot-1){
+                UE_LOG(LogTemp,Display,TEXT("COLLECTOR_REEL isolated stage=%s hp=%d powers=%d"),Label(),BeforeHealth,int32(Mask));
+            }
+        }
         const bool Live=(Bits->GetPropertyValue_InContainer(Pool)&(1u<<Slot()))!=0;
         const bool Show=N()<Shown;
         if(Stage()==2 && N()==0 && Warm==0 && !Live) return;

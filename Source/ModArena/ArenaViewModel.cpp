@@ -1123,10 +1123,13 @@ static UProceduralMeshComponent* MakePickupCore(AArenaState* State,const ArenaCa
     Part->RegisterComponent();
     if(Mesh){
         MountCollector(Part,Mesh,false);
-        if(Form==EForm::Vault){
+        if(Form==EForm::Vault || Form==EForm::Wisp || Form==EForm::Chorus){
             // The hand rig pivots near the rear grip. Center both pieces
             // over the pickup pad without changing the world grant point.
-            const FVector Shift(-Mesh->GetBounds().Origin.X,0,0);
+            // Preserve Vault's existing hover height. The taller stocks
+            // need vertical centering too, as the pad tilts while turning.
+            FVector Shift=-Mesh->GetBoundingBox().GetCenter();
+            if(Form==EForm::Vault) Shift.Z=0;
             for(USceneComponent* Child:Part->GetAttachChildren())
                 if(Child) Child->SetRelativeLocation(Child->GetRelativeLocation()+Shift);
         }

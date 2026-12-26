@@ -2,6 +2,8 @@
 
 ## Visual direction
 
+Use `modarena-3d-studio` for all ModArena 3D work, including resumptions and repairs. Follow its checks from reference-led concepts and independent review through editable Blender source, PBR baking, animation, export, Unreal integration and local play. Use the approved rotary Vortex PT92 as the quality benchmark for material separation, functional detail, wear and motion. Keep each asset's own identity and handling. Record approval separately for each revision.
+
 For new or visually redesigned assets, follow [ModArena visual direction](Docs/VisualDirection.md) and use the shared `game-art-direction` skill when available. Generate the design from actual references before modeling. Use Codex image generation or Nano Banana 3 in the Antigravity console when available. Review the chosen matched views independently before construction. Reserve the integrated forearm mount for Instagib Lance. Preserve the approved space backgrounds. Keep reference images and review media outside Git.
 
 ## Gameplay previews

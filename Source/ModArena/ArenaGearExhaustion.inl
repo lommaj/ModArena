@@ -191,10 +191,9 @@ struct FTrial
             if(C.Op==EOp::Pickup){
                 if(!(Available&(1u<<C.Slot))) return;
                 FVector At=ArenaGear::Point(S.Layout,C.Slot-1,Circuit)+FVector(0,0,16);
-                // The two central Pump House pads overlap Mega Health and
-                // Haste in both catalogs. Approach within the 106 cm pickup
-                // radius from the inside, beyond the 112 cm power-up radius.
-                if(S.Layout=="PumpHouse" && (C.Slot==7 || C.Slot==8))
+                // Base arena still shares these lanes with Mega Health and
+                // Haste. Circuit must grant the weapon alone at its center.
+                if(!Circuit && S.Layout=="PumpHouse" && (C.Slot==7 || C.Slot==8))
                     At.X+=At.X<0.?82.:-82.;
                 A->SetActorLocation(At,false,nullptr,ETeleportType::TeleportPhysics);
             }

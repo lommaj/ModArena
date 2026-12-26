@@ -2,6 +2,7 @@
 # Render the real Circuit pad, the Duet dropped on death and the replenished pad.
 [CmdletBinding()]
 param(
+    [ValidateSet('Vault','Chorus','Wisp')][string]$Weapon='Vault',
     [string]$Stage='D:\MA\Reels',
     [string]$EngineRoot="$HOME\Epic Games\UE_5.9",
     [string]$FFmpeg='C:\Program Files\Virtual Desktop Streamer\ffmpeg.exe',
@@ -11,6 +12,12 @@ param(
 $ErrorActionPreference='Stop'
 Set-StrictMode -Version Latest
 $root=Split-Path $PSScriptRoot -Parent
+$slot,$ammo,$model=switch($Weapon){
+    'Vault' {2,24,'SM_Vault158'}
+    'Chorus' {3,45,'SM_Chorus158'}
+    'Wisp' {7,16,'SM_Wisp158'}
+}
+$key=$slot+1
 $module="$root/Binaries/Win64/UnrealEditor-ModArena.dll"
 $sha=(Get-FileHash -LiteralPath $module).Hash
 $dir=if($CheckOnly){(Resolve-Path -LiteralPath $CheckOnly).Path}else{
@@ -24,23 +31,37 @@ if(!$CheckOnly){
     $opts=@("$root/ModArena.uproject",$url,'-game','-RenderOffscreen','-windowed','-ForceRes','-ResX=1280','-ResY=720',
         '-NoLiveCoding','-NoSplash','-nosound','-unattended','-nop4','-NoSteam','-NoMessaging','-MULTIHOME=127.0.0.1',
         '-DisablePlugins=ModelContextProtocol','-UseFixedTimeStep','-FPS=60','-FixedSeed','-NoTrace','-NoTraceServer','-d3d12',
-        '-CollectorReel','-CollectorKey=3',"-CollectorDir=$dir","-UserDir=$dir","-AbsLog=$dir\Game.log")
+        '-CollectorReel',"-CollectorKey=$key","-CollectorDir=$dir","-UserDir=$dir","-AbsLog=$dir\Game.log")
     & "$EngineRoot/Engine/Binaries/Win64/UnrealEditor-Cmd.exe" @opts *> "$dir/stdout.txt"
     if($LASTEXITCODE){throw "Editor exit $LASTEXITCODE"}
 }
 if((Get-Content -LiteralPath "$dir/module.txt") -cne $sha -or (Get-FileHash $module).Hash -cne $sha){throw 'Editor changed'}
 $log=Get-Content -LiteralPath "$dir/Game.log" -Raw
-if($log -notmatch 'COLLECTOR_REEL finish frames=360 reason=complete\b' -or
+if($log -notmatch "COLLECTOR_REEL start key=$key map=PumpHouse " -or
+   $log -notmatch 'COLLECTOR_REEL finish frames=360 reason=complete\b' -or
    $log -match 'Fatal error:|Ensure condition failed|COLLECTOR_REEL fail' -or
-   $log -notmatch ('(?s)COLLECTOR_REEL got stage=pad slot=2 ammo=24 dual=0 hidden=1 life=(?<first>\d+)\b.*'+
-       'COLLECTOR_REEL death held=SM_Vault158 drop=SM_Duet158 same=0 deaths=1 life=\k<first> respawn=(?<next>\d+)\b.*'+
+   $log -notmatch ("(?s)COLLECTOR_REEL got stage=pad slot=$slot ammo=$ammo dual=0 hidden=1 life=(?<first>\d+)\b.*"+
+       "COLLECTOR_REEL death held=$model drop=SM_Duet158 same=0 deaths=1 life=\k<first> respawn=(?<next>\d+)\b.*"+
        'COLLECTOR_REEL got stage=drop slot=0 ammo=-1 dual=1 hidden=1 life=\k<next>\b.*'+
-       'COLLECTOR_REEL refill slot=2 elapsed=(?<wait>\d+\.\d+).*'+
-       'COLLECTOR_REEL got stage=refill slot=2 ammo=24 dual=1 hidden=1 life=\k<next>\b')){
-    throw 'Missing Vault acquisition, Duet death drop or Vault replenishment'
+       "COLLECTOR_REEL refill slot=$slot elapsed=(?<wait>\d+\.\d+).*"+
+       "COLLECTOR_REEL got stage=refill slot=$slot ammo=$ammo dual=1 hidden=1 life=\k<next>\b")){
+    throw "Missing $Weapon acquisition, Duet death drop or $Weapon replenishment"
 }
 if([int]$Matches.next -ne 2+[int]$Matches.first -or [double]$Matches.wait -lt 11.98){
     throw 'Unexpected inventory life or refill timing'
+}
+$centers=[regex]::Matches($log,'COLLECTOR_REEL center stage=(pad|refill) player=(\d) [^\r\n]+ drift=(\d+\.\d+)')
+if($centers.Count -ne 3){throw 'Missing player, pad or refill center'}
+for($i=0;$i -lt 3;++$i){
+    $g=$centers[$i].Groups
+    if($g[1].Value -cne @('pad','pad','refill')[$i] -or [int]$g[2].Value -ne [int]($i -eq 0) -or
+       [double]$g[3].Value -gt $(if($Weapon -eq 'Vault'){2.5}else{.03})){throw "Unexpected pickup center $i"}
+}
+foreach($stageName in 'pad','refill'){
+    if($log -notmatch "COLLECTOR_REEL isolated stage=$stageName hp=(\d+) powers=(\d+)" -or
+       [int]$Matches[1] -le 0 -or ($Weapon -eq 'Wisp' -and !([int]$Matches[2] -band 4))){
+        throw "Unverified health or power-ups at $stageName"
+    }
 }
 $views=[regex]::Matches($log,'COLLECTOR_REEL player n=(\d+) visible=(\d) clear=(\d) projected=(\d) [^\r\n]+ stock=(\d+) action=(\d+) [^\r\n]+ engine=(\d+)')
 if($views.Count -ne 120 -or $views[-1].Index -gt $log.IndexOf('COLLECTOR_REEL frame f=0 ')){
@@ -65,7 +86,7 @@ for($i=0;$i -lt 360;++$i){
         $r.Add($k,$v)
     }
     $stageName=@('pad','drop','refill')[[math]::Floor($i/120)]
-    $mesh=if($stageName -eq 'drop'){'SM_Duet158'}else{'SM_Vault158'}
+    $mesh=if($stageName -eq 'drop'){'SM_Duet158'}else{$model}
     $shown=[int](($i%120) -lt 100)
     if([int]$r.f -ne $i -or [int]$r.n -ne $i%120 -or $r.stage -cne $stageName -or [int]$r.visible -ne $shown){
         throw "Unexpected collector timing at $i"
@@ -106,4 +127,4 @@ if(!$CheckOnly){
         Remove-Item -LiteralPath $film
     }
 }
-"PASS Circuit Vault pad, Duet drop, Vault refill. 300 visible and 60 empty samples. Min width $width."
+"PASS Circuit $Weapon pad, Duet drop, $Weapon refill. 300 visible and 60 empty samples. Min width $width."
