@@ -341,16 +341,16 @@ bool FSkylineCamera::RunTest(const FString&)
     struct FView { int I; FVector A,B,At; };
     static const FView Views[]={
         {0,{-129,-1070,209},{116,-1015,126},{0,-775,8}},
-        {0,{-1730,-2090,975},{-1210,-2240,676},{44,306,245}},
-        {1,{-675,-1080,688},{-330,-1060,653},{250,440,441}},
+        {0,{-1420,-2120,940},{-960,-2220,660},{80,260,240}},
+        {1,{-740,-960,640},{-380,-920,560},{240,220,260}},
         {2,{-2510,-1540,820},{-2640,-985,655},{350,120,337}},
         {3,{742,1112,709},{204,1160,619},{-633,-329,236}},
-        {4,{-476,-1580,762},{-211,-972,586},{2070,0,432}},
+        {4,{-1200,-1680,1080},{-800,-1380,860},{1800,0,580}},
         {5,{-1965,-1700,877},{-1480,-1740,578},{565,25,180}},
         {6,{3199,5240,788},{3700,5100,752},{4185,2850,485}},
-        {7,{-1650,1150,819},{-1250,1380,728},{640,-260,380}},
-        {8,{-1750,-1320,1000},{-1260,-1160,949},{993,400,313}},
-        {9,{-1630,-1160,702},{-1330,-1220,590},{851,332,295}},
+        {7,{-1780,1220,560},{-1360,1320,480},{960,-280,180}},
+        {8,{-1480,2180,760},{-1080,2060,680},{680,-120,260}},
+        {9,{-2480,-1380,620},{-2160,-1240,540},{-320,-180,220}},
         {10,{-2270,-1510,873},{-2020,-1250,712},{526,0,260}},
         {11,{-1650,1570,833},{-1240,1460,681},{898,0,246}},
         {12,{1970,1650,948},{1810,1250,818},{-800,0,290}},
@@ -580,7 +580,7 @@ bool FSkylineCamera::RunTest(const FString&)
     auto Shots=Workshop?MakeArrayView(WorkshopViews):Orbit?MakeArrayView(OrbitViews):Canal?MakeArrayView(CanalViews):NightProbes?MakeArrayView(NightProbeViews):Night?MakeArrayView(NightViews):Textiles?MakeArrayView(TextileViews):Arcade?MakeArrayView(ArcadeViews):Walls?MakeArrayView(WallViews):Caravan?MakeArrayView(CaravanViews):Relief?MakeArrayView(ReliefViews):Medina?MakeArrayView(MedinaViews):Kiln?MakeArrayView(KilnViews):MarketTour?MakeArrayView(MarketViews):Gardens?MakeArrayView(GardenViews):Cistern?MakeArrayView(CisternViews):SkyOnly?MakeArrayView(SkyViews):MakeArrayView(Views);
     // Render one discarded scene first. Within this synchronous automation
     // call the first scene can still show a placeholder during PSO setup.
-    bool Warmup=Cistern || SkyOnly || Night;
+    bool Warmup=true;
     while(Shot<(ProbesOnly?5:Shots.Num())){
         const auto& View=Shots[Shot];
         FPreviewScene Stage(FPreviewScene::ConstructionValues()
@@ -1055,7 +1055,7 @@ bool FSkylineCamera::RunTest(const FString&)
         TestTrue(S->Layout+TEXT(" exposes visible geometry"),Dark/N<.98 && Bright/N<.90);
         S->Destroy();
         ++Shot;
-        Warmup=Night && Shot<Shots.Num() && View.I!=Shots[Shot].I;
+        Warmup=Shot<Shots.Num() && View.I!=Shots[Shot].I;
     }
     if(Textiles && !FFileHelper::SaveStringToFile(Detail,*(Folder/TEXT("Detail.csv")),FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM)) return false;
     if(Kiln) FFileHelper::SaveStringToFile(Optics,*(Folder/TEXT("Colour.csv")),FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM);

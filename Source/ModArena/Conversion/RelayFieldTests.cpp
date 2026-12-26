@@ -1,10 +1,13 @@
 #include "RelayField.h"
 #if WITH_DEV_AUTOMATION_TESTS
 #include "RelayMode.h"
+#include "../Fortress.h"
+#include "../ArenaInstance.h"
 #include "../ArenaAnimInstance.h"
 #include "../ArenaLagComp.h"
 #include "Components/BoxComponent.h"
 #include "Components/SkeletalMeshComponent.h"
+#include "Engine/Engine.h"
 #include "Engine/World.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "Misc/AutomationTest.h"
@@ -159,6 +162,152 @@ bool FRelayFieldTest::RunTest(const FString&)
     Spy->BarrierUntil=State->Elapsed+3.f;
     TestTrue(TEXT("Spend barrier before armor"),Mode->FilterDamage(Spy,28)==10 &&
         !Spy->Barrier && Spy->RelayArmor==Spy->MaxArmor()-10);
+    return !HasAnyErrors();
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FFortressStagesAndElevatorsTest,"ModArena.Fortress.StagesAndElevators",
+    EAutomationTestFlags::EditorContext|EAutomationTestFlags::ClientContext|EAutomationTestFlags::EngineFilter)
+
+bool FFortressStagesAndElevatorsTest::RunTest(const FString&)
+{
+    // (a) Dustbowl attackerTeam=1 Blue capture, setup-gate lift, and advancing spawns.
+    {
+        UWorld* World=UWorld::CreateWorld(EWorldType::Game,false);
+        if(!TestNotNull(TEXT("Dustbowl world"),World)) return false;
+        ON_SCOPE_EXIT { World->DestroyWorld(false); };
+        World->InitializeActorsForPlay(FURL());
+        auto* Mode=World->SpawnActor<ARelayMode>();
+        auto* State=World->SpawnActor<ARelayState>();
+        if(!TestNotNull(TEXT("Dustbowl RelayMode"),Mode) || !TestNotNull(TEXT("Dustbowl RelayState"),State)) return false;
+        World->SetGameState(State);
+        State->GameModeClass=ARelayMode::StaticClass();
+        Mode->Match=State;
+        State->Layout=TEXT("Dustbowl");
+        State->Playlist=TEXT("AD");
+        State->Ready=State->bFromLobby=true;
+        State->bLobbyOpen=false;
+        State->Winner=-1;
+        State->Warmup=0;
+
+        Mode->Fortress=MakeShared<FFortressMap>();
+        if(!TestTrue(TEXT("Load Dustbowl.map.json"),FFortressMap::Load(TEXT("Dustbowl"),*Mode->Fortress))) return false;
+        TestEqual(TEXT("Dustbowl attackerTeam is Blue (1)"),Mode->Fortress->AttackerTeam,1);
+        TestTrue(TEXT("Build Dustbowl fortress"),State->BuildFortress());
+
+        auto* Motion=State->FindComponentByClass<UFortressMotion>();
+        if(!TestNotNull(TEXT("Dustbowl registers UFortressMotion"),Motion)) return false;
+        TestTrue(TEXT("Stage 0 setup starts active (30s)"),Motion->IsStageInSetup(0) && FMath::IsNearlyEqual(Motion->SetupRemaining,30.f));
+        TestEqual(TEXT("Stage 0 gate closed initially"),Motion->GetGateOpenAlpha(0),0.f);
+
+        // Verify tagged gates exist for stages 0, 1, 2.
+        for(int32 S=0;S<3;++S){
+            const FName Tag(*FString::Printf(TEXT("FortressStageGate_%d"),S));
+            const bool Found=Motion->StageGates.ContainsByPredicate([Tag](const auto& G){
+                return G.Mesh.IsValid() && G.Mesh->ComponentHasTag(Tag);
+            });
+            TestTrue(FString::Printf(TEXT("Found tagged gate %s"),*Tag.ToString()),Found);
+        }
+
+        // Seed ControlPoints mirroring ArenaObjectives.cpp initialization.
+        State->ControlPoints.Reset();
+        for(int32 I=0;I<Mode->Fortress->ControlPoints.Num();++I){
+            const int32 StageAtk=Mode->StageAttackerTeam(I);
+            FArenaControlPoint CP;
+            CP.Label=Mode->Fortress->ControlPoints[I].Label;
+            CP.Position=Mode->Fortress->ControlPoints[I].Position;
+            CP.OwnerTeam=1-StageAtk;
+            CP.Radius=Mode->Fortress->ControlPoints[I].Radius;
+            CP.Stage=uint8(I);
+            State->ControlPoints.Add(CP);
+        }
+        TestEqual(TEXT("Stage 0 attacker team is Blue"),Mode->StageAttackerTeam(0),1);
+        TestEqual(TEXT("Initial active stage is 0"),Mode->ActiveStageIndex(),0);
+
+        FActorSpawnParameters RunnerSpawn;
+        RunnerSpawn.SpawnCollisionHandlingOverride=ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+        auto* Blue=World->SpawnActor<ARelayRunner>(State->ControlPoints[0].Position+FVector(0,0,92),FRotator::ZeroRotator,RunnerSpawn);
+        auto* BlueCard=World->SpawnActor<AArenaPlayer>();
+        if(!TestNotNull(TEXT("Blue runner"),Blue) || !TestNotNull(TEXT("Blue card"),BlueCard)) return false;
+        BlueCard->Team=1;
+        BlueCard->SetPlayerId(601);
+        Blue->SetPlayerState(BlueCard);
+        Blue->Slot=0;
+        Blue->Health=100;
+        Mode->Players.Add(Blue);
+
+        // While setup is active, capture progress does not advance.
+        Mode->AdvanceMode(1.f);
+        TestEqual(TEXT("No capture during setup"),State->ControlPoints[0].CaptureProgress,0.f);
+
+        // End setup and step motion -> Stage 0 gate lifts cleanly while Stage 1 stays closed.
+        const FVector Gate0Closed=Motion->StageGates[0].ClosedCenter;
+        Motion->SetSetupRemaining(0.f);
+        Motion->StepMotion(2.f);
+        TestTrue(TEXT("Stage 0 gate lifted open"),Motion->GetGateOpenAlpha(0)>=0.99f);
+        TestTrue(TEXT("Stage 0 gate moved upward"),Motion->StageGates[0].Mesh.IsValid() &&
+            Motion->StageGates[0].Mesh->GetComponentLocation().Z>Gate0Closed.Z+250.f);
+        TestEqual(TEXT("Stage 0 gate collision disabled when open"),
+            int32(Motion->StageGates[0].Mesh->GetCollisionEnabled()),int32(ECollisionEnabled::NoCollision));
+        TestEqual(TEXT("Stage 1 gate remains closed"),Motion->GetGateOpenAlpha(1),0.f);
+
+        // Verify Stage 0 Blue spawn matches stage 0 spawnsTeam1 (+92 Z center offset).
+        FVector SpawnLoc=FVector::ZeroVector;
+        TestTrue(TEXT("Stage 0 alternate start active"),Mode->UseAlternateStart(Blue,SpawnLoc));
+        TestTrue(TEXT("Stage 0 Blue spawn matches JSON"),
+            SpawnLoc.Equals(Mode->Fortress->Stages[0].SpawnsTeam1[0]+FVector(0,0,92),1.f));
+
+        // Capture all 3 stages as Blue.
+        for(int32 S=0;S<3;++S){
+            Blue->SetActorLocation(State->ControlPoints[S].Position+FVector(0,0,92));
+            Motion->SetSetupRemaining(0.f);
+            Motion->StepMotion(2.f);
+            for(int32 Step=0;Step<10 && State->ControlPoints[S].OwnerTeam!=1;++Step){
+                Mode->AdvanceMode(0.5f);
+            }
+            TestEqual(FString::Printf(TEXT("Stage %d captured by Blue"),S),State->ControlPoints[S].OwnerTeam,1);
+            TestEqual(FString::Printf(TEXT("Blue score after stage %d"),S),State->TeamScores.Y,S+1);
+            TestEqual(TEXT("Red score remains 0"),State->TeamScores.X,0);
+            if(S==0){
+                TestEqual(TEXT("Active stage advances to 1"),Mode->ActiveStageIndex(),1);
+                TestTrue(TEXT("Stage 1 setup activated"),Motion->IsStageInSetup(1));
+                TestTrue(TEXT("Stage 1 alternate start active"),Mode->UseAlternateStart(Blue,SpawnLoc));
+                TestTrue(TEXT("Stage 1 Blue spawn switched"),
+                    SpawnLoc.Equals(Mode->Fortress->Stages[1].SpawnsTeam1[0]+FVector(0,0,92),1.f));
+            }
+        }
+        TestEqual(TEXT("Blue wins after capturing all Dustbowl stages"),State->Winner,1);
+    }
+
+    // (b) Well elevator vertical cycle.
+    {
+        UWorld* World=UWorld::CreateWorld(EWorldType::Game,false);
+        if(!TestNotNull(TEXT("Well world"),World)) return false;
+        ON_SCOPE_EXIT { World->DestroyWorld(false); };
+        World->InitializeActorsForPlay(FURL());
+        auto* State=World->SpawnActor<ARelayState>();
+        if(!TestNotNull(TEXT("Well RelayState"),State)) return false;
+        World->SetGameState(State);
+        State->GameModeClass=ARelayMode::StaticClass();
+        State->Layout=TEXT("Well");
+        State->Playlist=TEXT("CTF");
+        TestTrue(TEXT("Build Well fortress"),State->BuildFortress());
+
+        auto* Motion=State->FindComponentByClass<UFortressMotion>();
+        if(!TestNotNull(TEXT("Well registers UFortressMotion"),Motion)) return false;
+        TestEqual(TEXT("Well spawns 4 silo hoists"),Motion->Elevators.Num(),4);
+
+        auto* Hoist=Motion->Elevators[0].Mesh.Get();
+        if(!TestNotNull(TEXT("Well hoist mesh valid"),Hoist)) return false;
+        const float BottomZ=Hoist->GetComponentLocation().Z;
+        const float Period=Motion->Elevators[0].Period;
+        Motion->StepMotion(Period*0.5f);
+        const float TopZ=Hoist->GetComponentLocation().Z;
+        TestTrue(TEXT("Elevator rises smoothly to top"),TopZ>BottomZ+350.f);
+        Motion->StepMotion(Period*0.5f);
+        const float ReturnZ=Hoist->GetComponentLocation().Z;
+        TestTrue(TEXT("Elevator returns smoothly to bottom"),FMath::IsNearlyEqual(ReturnZ,BottomZ,1.f));
+    }
+
     return !HasAnyErrors();
 }
 #endif

@@ -36,10 +36,10 @@ static UStaticMeshComponent* Place(AArenaState& S,FString Name,FVector At,double
 void LaunchPad(AArenaState& S,FVector At,FVector Target,float Radius,FLinearColor Color)
 {
     if(S.GetNetMode()==NM_DedicatedServer) return;
-    if(auto* C=Place(S,TEXT("Launch"),At,(Target-At).Rotation().Yaw,Radius/100.)){
+    if(auto* C=Place(S,TEXT("Launch"),At+FVector(0,0,2.0),(Target-At).Rotation().Yaw,Radius/100.)){
         for(int32 I=0;I<C->GetNumMaterials();++I){
             if(C->GetMaterialSlotNames()[I].ToString().Contains(TEXT("Signal"))){
-                if(auto* D=C->CreateDynamicMaterialInstance(I)) D->SetVectorParameterValue(TEXT("Tint"),Color);
+                if(auto* D=C->CreateDynamicMaterialInstance(I)) D->SetVectorParameterValue(TEXT("Tint"),Color*0.62f);
             }
         }
     }
@@ -239,7 +239,10 @@ void Dress(AArenaState& S)
     const bool Church=Map==TEXT("CampingGrounds");
     const bool Indoor=Church || Map==TEXT("Deck16");
     if(!Yaw && !Indoor && !Ground.Contains(Map)) return;
-    if(Map!=TEXT("Orbital") && Map!=TEXT("2Fort") && Map!=TEXT("FacingWorlds"))
+    static const TSet<FString> RebuiltWave2={
+        TEXT("Deck16"),TEXT("LongestYard"),TEXT("CampingGrounds"),
+        TEXT("Inferno"),TEXT("Nuke"),TEXT("Office")};
+    if(Map!=TEXT("Orbital") && Map!=TEXT("2Fort") && Map!=TEXT("FacingWorlds") && !RebuiltWave2.Contains(Map))
         Place(S,Map,FVector::ZeroVector,0);
     if(Map==TEXT("DustII")){
         // Keep the load-bearing shapes registered for shots and traversal.
@@ -306,7 +309,7 @@ void Dress(AArenaState& S)
         Bounce->SetCastShadows(false);
         Bounce->SetLightColor(Church || Map==TEXT("Inferno") || Map==TEXT("DustII")?
             FLinearColor(1.f,.76f,.54f):FLinearColor(.72f,.87f,1.f));
-        Bounce->SetIntensity(Map==TEXT("2Fort")?4.8f:Indoor?2.45f:1.8f);
+        Bounce->SetIntensity(Map==TEXT("2Fort")?4.8f:Indoor?3.4f:2.8f);
         if(Map==TEXT("DustII") || Map==TEXT("2Fort")){
             Bounce->SetAtmosphereSunLight(false);
             Bounce->SetVolumetricScatteringIntensity(0.f);

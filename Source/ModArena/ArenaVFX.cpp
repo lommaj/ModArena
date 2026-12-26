@@ -11,9 +11,32 @@
 #include "Engine/World.h"
 #include "GameFramework/PlayerController.h"
 #include "Camera/PlayerCameraManager.h"
+#include "Misc/App.h"
 
 namespace
 {
+static bool CanRenderVFX(const AArenaState* State)
+{
+    return IsValid(State) &&
+           State->GetNetMode() != NM_DedicatedServer &&
+           FApp::CanEverRender() &&
+           !GUsingNullRHI;
+}
+
+static TMap<TWeakObjectPtr<AArenaState>, TUniquePtr<FArenaNiagaraPool>>& SharedPools()
+{
+    static TMap<TWeakObjectPtr<AArenaState>, TUniquePtr<FArenaNiagaraPool>> Pools;
+    return Pools;
+}
+
+static void PruneSharedPools(TMap<TWeakObjectPtr<AArenaState>, TUniquePtr<FArenaNiagaraPool>>& Pools)
+{
+    for (auto It = Pools.CreateIterator(); It; ++It)
+    {
+        if (!It.Key().IsValid()) It.RemoveCurrent();
+    }
+}
+
 static void BuildHollowTorusRing(UProceduralMeshComponent* Comp, float Radius, float TubeRadius, int32 MajorSegs, int32 MinorSegs)
 {
     TArray<FVector> Verts;
@@ -61,7 +84,9 @@ bool FArenaNiagaraPool::EnsureAssets()
     bLoaded = true;
     static const TCHAR* const Paths[int32(EKind::Count)] = {
         TEXT("/Game/Effects/VFX/NS_WeaponImpact.NS_WeaponImpact"),
-        TEXT("/Game/Effects/VFX/NS_WeaponBlast.NS_WeaponBlast")
+        TEXT("/Game/Effects/VFX/NS_WeaponBlast.NS_WeaponBlast"),
+        TEXT("/Game/Effects/VFX/NS_WeaponMuzzle.NS_WeaponMuzzle"),
+        TEXT("/Game/Effects/VFX/NS_WeaponTracer.NS_WeaponTracer")
     };
     for (int32 I = 0; I < int32(EKind::Count); ++I)
     {
@@ -72,16 +97,57 @@ bool FArenaNiagaraPool::EnsureAssets()
 
 bool FArenaNiagaraPool::HasAssets() const
 {
+    // Preserve backward compatibility for partial/headless loads that only supply Impact & Blast.
     return Systems[int32(EKind::Impact)].IsValid() &&
            Systems[int32(EKind::Blast)].IsValid();
 }
 
+bool FArenaNiagaraPool::HasAsset(EKind Kind) const
+{
+    const int32 Idx = int32(Kind);
+    return Idx >= 0 && Idx < int32(EKind::Count) && Systems[Idx].IsValid();
+}
+
+bool FArenaNiagaraPool::HasAllAssets() const
+{
+    for (int32 I = 0; I < int32(EKind::Count); ++I)
+    {
+        if (!Systems[I].IsValid()) return false;
+    }
+    return true;
+}
+
+FArenaNiagaraPool* FArenaNiagaraPool::SharedForState(AArenaState* State)
+{
+    if (!CanRenderVFX(State)) return nullptr;
+    auto& Pools = SharedPools();
+    PruneSharedPools(Pools);
+    TUniquePtr<FArenaNiagaraPool>& Slot = Pools.FindOrAdd(State);
+    if (!Slot) Slot = MakeUnique<FArenaNiagaraPool>();
+    return Slot.Get();
+}
+
+void FArenaNiagaraPool::UpdateSharedForState(AArenaState* State, float Dt, bool Stop)
+{
+    auto& Pools = SharedPools();
+    PruneSharedPools(Pools);
+    if (!IsValid(State)) return;
+    if (TUniquePtr<FArenaNiagaraPool>* Slot = Pools.Find(State))
+    {
+        if (*Slot) (*Slot)->Update(Dt, Stop);
+        if (Stop) Pools.Remove(State);
+    }
+}
+
 void FArenaNiagaraPool::Emit(AArenaState* State, EKind Kind, const FVector& At, const FRotator& Rot,
-                             const FLinearColor& Tint, float Scale, float Duration)
+                             const FLinearColor& Tint, float Scale, float Duration,
+                             const FVector* EndPoint, float LengthCm)
 {
     if (!IsValid(State) || State->GetNetMode() == NM_DedicatedServer) return;
-    if (!EnsureAssets()) return;
-    UNiagaraSystem* Asset = Systems[int32(Kind)].Get();
+    EnsureAssets();
+    const int32 KindIdx = int32(Kind);
+    if (KindIdx < 0 || KindIdx >= int32(EKind::Count)) return;
+    UNiagaraSystem* Asset = Systems[KindIdx].Get();
     if (!Asset) return;
 
     int32 Index = Entries.IndexOfByPredicate([](const FEntry& E) { return E.Age >= E.Duration; });
@@ -124,6 +190,16 @@ void FArenaNiagaraPool::Emit(AArenaState* State, EKind Kind, const FVector& At, 
     Comp->SetVariableLinearColor(TEXT("Color"), Tint);
     Comp->SetVariableLinearColor(TEXT("User.Color"), Tint);
     Comp->SetVariableFloat(TEXT("Scale"), Scale);
+    if (EndPoint)
+    {
+        Comp->SetVariableVec3(TEXT("End"), *EndPoint);
+        Comp->SetVariableVec3(TEXT("User.End"), *EndPoint);
+    }
+    if (LengthCm > 0.f)
+    {
+        Comp->SetVariableFloat(TEXT("Length"), LengthCm);
+        Comp->SetVariableFloat(TEXT("User.Length"), LengthCm);
+    }
     Comp->SetVisibility(true);
     Comp->Activate(true);
 
@@ -138,6 +214,101 @@ void FArenaNiagaraPool::SpawnImpact(AArenaState* State, const FVector& At, const
     const float S = Scale * (Reduced ? 0.45f : 1.0f);
     const FRotator Rot = Normal.IsNearlyZero() ? FRotator::ZeroRotator : Normal.Rotation();
     Emit(State, EKind::Impact, At + Normal * 2.0, Rot, Tint, S * 0.30f, Reduced ? 0.14f : 0.24f);
+}
+
+void FArenaNiagaraPool::SpawnMuzzle(AArenaState* State, const FVector& At, const FRotator& Rot,
+                                    const FLinearColor& Tint, float Scale, bool Reduced)
+{
+    if (!CanRenderVFX(State)) return;
+    const float S = FMath::Clamp(Scale, 0.10f, 3.0f) * (Reduced ? 0.45f : 1.0f);
+    Emit(State, EKind::Muzzle, At, Rot, Tint, S * 0.48f, Reduced ? 0.06f : 0.11f);
+}
+
+void FArenaNiagaraPool::SpawnTracer(AArenaState* State, const FVector& From, const FVector& To,
+                                    const FLinearColor& Tint, float Scale, bool Reduced)
+{
+    if (!CanRenderVFX(State)) return;
+    const FVector Delta = To - From;
+    const float Dist = Delta.Size();
+    if (!FMath::IsFinite(Dist) || Dist < 20.f) return;
+    if (Reduced && Dist < 80.f) return;
+    const float S = FMath::Clamp(Scale, 0.10f, 3.0f) * (Reduced ? 0.45f : 1.0f);
+    Emit(State, EKind::Tracer, From, Delta.Rotation(), Tint, S * 0.55f, Reduced ? 0.06f : 0.12f, &To, Dist);
+}
+
+void FArenaNiagaraPool::SpawnAbilityPulse(AArenaState* State, const FVector& At, const FVector& TargetOrDir,
+                                          const FLinearColor& Tint, float Scale, FName KindTag, bool Reduced)
+{
+    if (!CanRenderVFX(State)) return;
+    const float ClampedScale = FMath::Clamp(Scale, 0.10f, 3.0f);
+
+    static const FName TagDispenserBeam(TEXT("DispenserBeam"));
+    static const FName TagTeleVortex(TEXT("TeleVortex"));
+    static const FName TagSentrySmoke(TEXT("SentrySmoke"));
+    static const FName TagSentryLaser(TEXT("SentryLaser"));
+    static const FName TagMedicBeam(TEXT("MedicBeam"));
+    static const FName TagInfectionHaze(TEXT("InfectionHaze"));
+    static const FName TagDisguisePuff(TEXT("DisguisePuff"));
+
+    if (KindTag == TagDispenserBeam)
+    {
+        if (Reduced) return;
+        const FVector Delta = TargetOrDir - At;
+        const float Dist = Delta.Size();
+        if (FMath::IsFinite(Dist) && Dist >= 16.f)
+            Emit(State, EKind::Tracer, At, Delta.Rotation(), Tint, ClampedScale * 0.55f, 0.18f, &TargetOrDir, Dist);
+        SpawnSmokePuff(State, At + FVector(0, 0, 10), FVector::UpVector, Tint, ClampedScale * 0.34f, false, false);
+        return;
+    }
+    if (KindTag == TagTeleVortex)
+    {
+        SpawnShockwave(State, At, Tint, FMath::Clamp(72.f * ClampedScale, 40.f, 180.f), 0.38f, false, Reduced, FVector::UpVector);
+        return;
+    }
+    if (KindTag == TagSentrySmoke)
+    {
+        const FVector Dir = TargetOrDir.IsNearlyZero() ? FVector::UpVector : TargetOrDir.GetSafeNormal();
+        SpawnSmokePuff(State, At, Dir, Tint, FMath::Clamp(ClampedScale, 0.2f, 1.4f), Reduced, false);
+        return;
+    }
+    if (KindTag == TagSentryLaser)
+    {
+        if (Reduced) return;
+        const FVector Delta = TargetOrDir - At;
+        const float Dist = Delta.Size();
+        if (FMath::IsFinite(Dist) && Dist >= 16.f)
+            Emit(State, EKind::Tracer, At, Delta.Rotation(), Tint, ClampedScale * 0.38f, 0.07f, &TargetOrDir, Dist);
+        return;
+    }
+    if (KindTag == TagMedicBeam)
+    {
+        const FVector Delta = TargetOrDir - At;
+        const float Dist = Delta.Size();
+        if (FMath::IsFinite(Dist) && Dist >= 16.f)
+            Emit(State, EKind::Tracer, At, Delta.Rotation(), Tint, ClampedScale * (Reduced ? 0.35f : 0.72f),
+                 Reduced ? 0.10f : 0.20f, &TargetOrDir, Dist);
+        return;
+    }
+    if (KindTag == TagInfectionHaze)
+    {
+        SpawnSmokePuff(State, At, FVector::UpVector, Tint, FMath::Clamp(ClampedScale, 0.3f, 1.5f), Reduced, false);
+        if (!Reduced) Emit(State, EKind::Impact, At, FRotator::ZeroRotator, Tint, ClampedScale * 0.45f, 0.26f);
+        return;
+    }
+    if (KindTag == TagDisguisePuff)
+    {
+        if (Reduced) return;
+        for (int32 I = 0; I < 3; ++I)
+        {
+            const float Angle = (UE_TWO_PI * I) / 3.f;
+            const FVector Drift(FMath::Cos(Angle), FMath::Sin(Angle), 0.65f);
+            SpawnSmokePuff(State, At + FVector(0, 0, 6.f * I), Drift, Tint, ClampedScale * 0.78f, false, false);
+        }
+        Emit(State, EKind::Impact, At + FVector(0, 0, 12), FRotator::ZeroRotator, Tint, ClampedScale * 0.55f, 0.24f);
+        return;
+    }
+    const FRotator Rot = TargetOrDir.IsNearlyZero() ? FRotator::ZeroRotator : TargetOrDir.Rotation();
+    Emit(State, EKind::Impact, At, Rot, Tint, ClampedScale * (Reduced ? 0.4f : 0.7f), Reduced ? 0.12f : 0.22f);
 }
 
 void FArenaNiagaraPool::SpawnBlast(AArenaState* State, const FVector& At, const FLinearColor& Tint,
@@ -479,6 +650,16 @@ bool FArenaNiagaraPoolTest::RunTest(const FString&)
     for (const FArenaNiagaraPool::FEntry& E : Pool.Entries)
     {
         TestFalse(TEXT("Stopped component hidden"), E.Comp.IsValid() && E.Comp->IsVisible());
+    }
+
+    // Verify new Niagara methods safely handle nullrhi / headless contexts without overflowing or failing.
+    if (GUsingNullRHI || !FApp::CanEverRender())
+    {
+        TestNull(TEXT("SharedForState no-ops on nullrhi"), FArenaNiagaraPool::SharedForState(State));
+        Pool.SpawnMuzzle(State, FVector::ZeroVector, FRotator::ZeroRotator, FLinearColor::Yellow, 1.f, false);
+        Pool.SpawnTracer(State, FVector::ZeroVector, FVector(400, 0, 0), FLinearColor::Yellow, 1.f, false);
+        Pool.SpawnAbilityPulse(State, FVector::ZeroVector, FVector(200, 0, 0), FLinearColor::Green, 1.f, TEXT("MedicBeam"), false);
+        TestEqual(TEXT("NullRHI new methods leave Active at zero"), Pool.Active, 0);
     }
     return !HasAnyErrors();
 }

@@ -110,6 +110,7 @@ struct FArenaRecoilSample
     UPROPERTY() uint8 Strength=0;
     UPROPERTY() uint8 Support=0; // airborne, swinging, planted or loaded in stride
     UPROPERTY() uint8 Style=0; // Fixed at impact. Stance + 3 * upper-body response.
+    UPROPERTY() uint8 Proximal=0; // 1 for upperarm/clavicle/thigh, 0 for lowerarm/hand/calf/foot/ball.
 };
 
 // Local to authority. Only the chosen style travels with each contact.
@@ -173,6 +174,7 @@ struct FArenaWounds
     UPROPERTY() uint16 Serial=0;
     UPROPERTY() uint8 Missing=0;
     UPROPERTY() uint8 Region=0;
+    UPROPERTY() uint8 Proximal=0; // 1 for proximal limb segment (upperarm/clavicle/thigh), 0 for distal.
     UPROPERTY() uint8 Energy=0;
     UPROPERTY() bool bShatter=false;
     UPROPERTY() float At=0.f;

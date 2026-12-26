@@ -161,13 +161,26 @@ void FArenaReaction::Strike(FName Bone, FVector Offset, FVector Direction, float
         }
         if (IsArm)
         {
-            Add(Shoulder[I], Swing*(DistalArm ? .65 : 1.), ShoulderLimit, Age);
-            Add(Elbow[I], (Swing*.65 + Torque*.55)*(DistalArm ? 1. : .4), ElbowLimit, Age);
             if (bFullBody)
             {
+                // Add lateral abduction/lift and outward shoulder twist on front-facing
+                // arm hits so the response reads from the shooter's head-on perspective
+                // instead of collapsing purely along shot-ray depth.
+                const float Front = float(FMath::Clamp(FMath::Abs(Direction.Y), 0., 1.));
+                const float FrontSign = Direction.Y <= 0. ? 1.f : -1.f;
+                const FVector Readable = FVector(0., Side * .72, Side * .58) * (Front * FrontSign * Drive);
+                const double Cap = FMath::Min(1., FMath::Max(double(Drive), Swing.Size()));
+                const FVector ShoulderDrive = (Swing + Readable).GetClampedToMaxSize(Cap) * (DistalArm ? .65 : 1.);
+                Add(Shoulder[I], ShoulderDrive, ShoulderLimit, Age);
+                Add(Elbow[I], (Swing*.65 + Torque*.55)*(DistalArm ? 1. : .4), ElbowLimit, Age);
                 if (Guard[I]<.06f) GuardStyle[I]=Upper;
                 GuardSpeed[I] = FMath::Min(34.f, GuardSpeed[I]+Drive*(DistalArm ? 34.f : 24.f)*(1.f-.06f*Variation));
-                Add(Shoulder[1-I], -Swing*.26, ShoulderLimit, Age);
+                Add(Shoulder[1-I], -ShoulderDrive*.26, ShoulderLimit, Age);
+            }
+            else
+            {
+                Add(Shoulder[I], Swing*(DistalArm ? .65 : 1.), ShoulderLimit, Age);
+                Add(Elbow[I], (Swing*.65 + Torque*.55)*(DistalArm ? 1. : .4), ElbowLimit, Age);
             }
         }
         else
@@ -710,8 +723,13 @@ void FArenaReaction::Apply(FCompactPose& Pose, bool bArmed, double GroundShift) 
         const FVector OutAt = ShoulderAt + FVector(-Side*38.,25.,-24.);
         const FVector HoldAt = Counter>0. ? FMath::Lerp(Limb.End.GetLocation(),OutAt,Counter) :
             FMath::Lerp(Limb.End.GetLocation(),BraceAt,Rest);
-        const FVector Target = FMath::Lerp(HoldAt, GuardAt, Lift);
-        const FVector Pole(-Side*(.65+.4*Counter),-.18,-.85);
+        // Blend a shoulder-derived lateral/upward offset into the guard target so
+        // grip constraints never erase the front-facing recoil. It settles to exact
+        // zero with the shoulder spring for exact rifle and 1H grip recovery.
+        const FVector RecoilOffset(-Shoulder[I].Angle.Y*.38,0.,Side*Shoulder[I].Angle.Z*.28);
+        const double Flare=FMath::Clamp(FMath::Abs(Shoulder[I].Angle.Y)/double(ShoulderLimit),0.,1.);
+        const FVector Target = FMath::Lerp(HoldAt, GuardAt, Lift) + RecoilOffset*Lift;
+        const FVector Pole(-Side*(.65+.4*Counter+.35*Flare),-.18,-.85+.25*Flare);
         const FQuat OutWrist = FQuat(FVector::UnitY(),Side*.53*Counter*(1.-Lift))*Wrist;
         Solve(CS,Limb,FVector::ZeroVector,Target,Pole,FMath::Max3(Lift,Rest,Counter),
             FQuat::Slerp(OutWrist, RestWrist, Rest*(1.-Lift)));

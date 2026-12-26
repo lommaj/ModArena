@@ -73,6 +73,24 @@ bool FArenaReactionDynamicsTest::RunTest(const FString&)
     TestTrue(TEXT("Protective lift and counterbalance"), L.Guard[0] > .5f && L.Guard[1] == 0.f &&
         (L.Shoulder[0].Angle | L.Shoulder[1].Angle) < 0.);
     TestTrue(TEXT("Left/right shoulder yaw"), Hit("upperarm_l",1.f).Torso.Angle.Z * Hit("upperarm_r",1.f).Torso.Angle.Z < 0.);
+    // REACT-3: front-facing arm hits include lateral abduction and outward shoulder twist.
+    const auto FrontArmL = Hit("upperarm_l",1.f), FrontArmR = Hit("upperarm_r",1.f);
+    TestTrue(TEXT("Front-facing arm hit adds lateral lift and shoulder twist"),
+        FMath::Abs(FrontArmL.Shoulder[0].Angle.Y) > 3.f &&
+        FMath::Abs(FrontArmL.Shoulder[0].Angle.Z) > 3.f &&
+        FMath::IsNearlyEqual(FrontArmL.Shoulder[0].Angle.Y, -FrontArmR.Shoulder[1].Angle.Y, .01) &&
+        FMath::IsNearlyEqual(FrontArmL.Shoulder[0].Angle.Z, -FrontArmR.Shoulder[1].Angle.Z, .01));
+    FArenaReaction RevArm;
+    RevArm.Strike("upperarm_l", Contact, -Travel, 1.f, true);
+    RevArm.Advance(.08f);
+    TestTrue(TEXT("Reversing front-facing arm shot reverses shoulder response"),
+        (FrontArmL.Shoulder[0].Angle | RevArm.Shoulder[0].Angle) < 0.);
+    FArenaReaction SideArm;
+    SideArm.Strike("upperarm_l", Contact, FVector(1.,0.,0.), 1.f, true);
+    SideArm.Advance(.08f);
+    TestTrue(TEXT("Pure side arm hit preserves axial swing without front bias"),
+        FMath::IsNearlyZero(SideArm.Shoulder[0].Angle.Z, .05f) ||
+        FMath::Abs(SideArm.Shoulder[0].Angle.Y) > FMath::Abs(FrontArmL.Shoulder[0].Angle.Y));
     FArenaReaction Back, Forward, Edge;
     Back.Strike("spine_03",{}, -Travel,.55f,true);
     Forward.Strike("spine_03",{}, Travel,.55f,true);
@@ -150,6 +168,40 @@ bool FArenaReactionDynamicsTest::RunTest(const FString&)
     Net.Strike("calf_l",{},Travel,1.f,false,true,true,.09f);
     TestTrue(TEXT("Network age samples residual without a major pose"),
         Net.Active() && Net.Shin[0].Angle.Size() > 1. && Net.Knee==0.f && Net.KneeSide==0);
+    // REACT-5: interrupted multi-limb bursts redirect cleanly without pose lock or blowup.
+    FArenaReaction Redirect;
+    Redirect.Strike("upperarm_l",Contact,Travel,.85f,true,true,true,0.f,0.f,0,true);
+    Redirect.Advance(.04f);
+    Redirect.Strike("thigh_r",Contact,Travel,.92f,true,true,true,0.f,0.f,0,true);
+    Redirect.Advance(.21f);
+    TestTrue(TEXT("Recoil redirection flows smoothly into leg drop"),
+        Redirect.Knee > .8f && Redirect.KneeSide == 1 && !Redirect.Torso.Angle.ContainsNaN());
+    Redirect.Strike("upperarm_r",Contact,Travel,.85f,true,true,true,0.f,0.f,0,true);
+    Redirect.Advance(.95f);
+    const float MidRise = Redirect.Knee;
+    TestTrue(TEXT("Mid-rise state reachable after kneeling interruption"),
+        MidRise > .05f && MidRise < .9f && Redirect.KneeSide == 1);
+    Redirect.Strike("lowerarm_r",Contact,Travel,.8f,true,true,true,0.f,0.f,0,true);
+    Redirect.Strike("thigh_l",Contact,Travel,.9f,true,true,true,0.f,0.f,0,true);
+    TestTrue(TEXT("Rising multi-limb burst keeps supporting side without snap"),
+        Redirect.KneeSide == 1 && Redirect.Knee == MidRise && Redirect.TravelCm() <= 22.01);
+    Redirect.Advance(.15f,true,true);
+    TestTrue(TEXT("Support switch to running releases knee cleanly"), Redirect.Knee < MidRise && Redirect.Active());
+    Redirect.Advance(.2f,false,true);
+    TestTrue(TEXT("Support switch to airborne clears ground support"),
+        Redirect.Knee == 0.f && Redirect.KneeSide == 0 && Redirect.Brace == 0.f && Redirect.Step == 0.f);
+    FArenaReaction LowBurst;
+    const FName AltLimbs[] = {"upperarm_l","calf_r","lowerarm_r","thigh_l"};
+    for (int32 I=0; I<40; ++I)
+    {
+        LowBurst.Strike(AltLimbs[I%4],Contact,Travel,.39f,true,true,true,0.f,0.f,0,true);
+        LowBurst.Advance(.06f,true,false);
+        if (LowBurst.Knee > 0.f || LowBurst.Brace > 0.f || LowBurst.TravelCm() > 22.01 ||
+            LowBurst.Torso.Angle.Size() > 30.001 || LowBurst.Shoulder[0].Angle.Size() > 28.001)
+            return TestTrue(TEXT("Repeated low-damage multi-limb hits stay bounded without kneeling"),false);
+    }
+    LowBurst.Advance(2.2f);
+    TestFalse(TEXT("Repeated low-damage burst recovers cleanly"),LowBurst.Active());
     return !HasAnyErrors();
 }
 
@@ -223,6 +275,166 @@ bool FArenaReactionPoseTest::RunTest(const FString&)
         Tick(132,Form);
         for (FName Name : {FName("hand_l"),FName("hand_r")})
             TestTrue(TEXT("Returned exactly to moving grip"),Bone(Body,Name).Equals(Bone(Rest,Name),.01));
+    }
+    // REACT-2: FArenaWounds::Contact preserves proximal vs distal limb segment through replay.
+    {
+        auto* Anim = CastChecked<UArenaLocomotionAnimInstance>(Body->GetAnimInstance());
+        const TPair<FName, uint8> SegmentCases[] = {
+            {"upperarm_l",1}, {"upperarm_r",1}, {"clavicle_l",1}, {"clavicle_r",1},
+            {"lowerarm_l",0}, {"lowerarm_r",0}, {"hand_l",0}, {"hand_r",0},
+            {"thigh_l",1}, {"thigh_r",1},
+            {"calf_l",0}, {"calf_r",0}, {"foot_l",0}, {"foot_r",0}, {"ball_l",0}, {"ball_r",0}
+        };
+        for (const auto& Case : SegmentCases)
+        {
+            FArenaWounds W;
+            FHitResult HitInfo;
+            HitInfo.BoneName = Case.Key;
+            HitInfo.ImpactPoint = Body->GetBoneLocation(Case.Key);
+            HitInfo.TraceStart = HitInfo.ImpactPoint + FVector(0,200,0);
+            HitInfo.ImpactNormal = FVector(0,1,0);
+            int32 Progress = 0;
+            W.Contact(nullptr, HitInfo, 10, false, false, 1.f, Progress, true, Body, 90, FVector::ZeroVector);
+            TestEqual(FString::Printf(TEXT("Proximal flag for %s"), *Case.Key.ToString()), int32(W.Proximal), int32(Case.Value));
+            if (!W.Recent.IsEmpty())
+                TestEqual(FString::Printf(TEXT("Sample Proximal flag for %s"), *Case.Key.ToString()), int32(W.Recent.Last().Proximal), int32(Case.Value));
+        }
+        auto ReplaySeg = [&](uint8 Region, uint8 Proximal, uint8 Support, float Strength)
+        {
+            Tick(24,EForm::Pulse);
+            FArenaWounds W;
+            W.Life = 1;
+            W.Serial = 1;
+            auto& S = W.Recent.AddDefaulted_GetRef();
+            S.At = 5.f;
+            S.Region = Region;
+            S.Proximal = Proximal;
+            S.Strength = uint8(Strength);
+            S.Support = Support;
+            S.LocalDirection = FVector(0,-1,0);
+            Anim->PlayCombatImpact(W, 5.08);
+            Tick(1,EForm::Pulse);
+        };
+        ReplaySeg(0, 1, 2, 85.f);
+        const auto UpperArmL = Anim->GetReaction();
+        const FVector UpperWristL = Bone(Body,"hand_l").GetLocation() - Bone(Rest,"hand_l").GetLocation();
+        Anim->ClearReactions();
+        ReplaySeg(0, 0, 2, 85.f);
+        const auto ForeArmL = Anim->GetReaction();
+        const FVector ForeWristL = Bone(Body,"hand_l").GetLocation() - Bone(Rest,"hand_l").GetLocation();
+        Anim->ClearReactions();
+        ReplaySeg(1, 1, 2, 85.f);
+        const auto UpperArmR = Anim->GetReaction();
+        Anim->ClearReactions();
+        TestTrue(TEXT("Upper-arm vs forearm replay preserves segment chain and mirroring"),
+            UpperArmL.Shoulder[0].Angle.Size() > ForeArmL.Shoulder[0].Angle.Size() &&
+            ForeArmL.Elbow[0].Angle.Size() > UpperArmL.Elbow[0].Angle.Size() &&
+            FVector::Distance(UpperWristL, ForeWristL) > 1.0 &&
+            FMath::IsNearlyEqual(UpperArmL.Shoulder[0].Angle.Y, -UpperArmR.Shoulder[1].Angle.Y, .01));
+        ReplaySeg(2, 1, 1, 85.f);
+        const auto ThighL = Anim->GetReaction();
+        const FVector ThighAnkleL = Bone(Body,"foot_l").GetLocation() - Bone(Rest,"foot_l").GetLocation();
+        Anim->ClearReactions();
+        ReplaySeg(2, 0, 1, 85.f);
+        const auto CalfL = Anim->GetReaction();
+        const FVector CalfAnkleL = Bone(Body,"foot_l").GetLocation() - Bone(Rest,"foot_l").GetLocation();
+        Anim->ClearReactions();
+        TestTrue(TEXT("Thigh vs calf replay preserves segment chain"),
+            ThighL.Hip[0].Angle.Size() > CalfL.Hip[0].Angle.Size() &&
+            CalfL.Shin[0].Angle.Size() > ThighL.Shin[0].Angle.Size() &&
+            FVector::Distance(ThighAnkleL, CalfAnkleL) > 0.2);
+        // REACT-2 fallback path (no Recent array) also honors Event.Proximal.
+        FArenaWounds FallbackProx, FallbackDist;
+        FallbackProx.Serial = FallbackDist.Serial = 1;
+        FallbackProx.Energy = FallbackDist.Energy = 2;
+        FallbackProx.Region = FallbackDist.Region = 1;
+        FallbackProx.Proximal = 1; FallbackDist.Proximal = 0;
+        FallbackProx.At = FallbackDist.At = 6.f;
+        FallbackProx.Direction = FallbackDist.Direction = FVector(0,-1,0);
+        Anim->PlayCombatImpact(FallbackProx, 6.08);
+        const float FallbackProxShoulder = Anim->GetReaction().Shoulder[1].Angle.Size();
+        Anim->ClearReactions();
+        Anim->PlayCombatImpact(FallbackDist, 6.08);
+        const float FallbackDistShoulder = Anim->GetReaction().Shoulder[1].Angle.Size();
+        Anim->ClearReactions();
+        TestTrue(TEXT("Fallback replay honors Event.Proximal"), FallbackProxShoulder > FallbackDistShoulder);
+
+        // REACT-3: front-facing upper-arm hit produces shooter-readable lateral/vertical wrist motion.
+        for (FName UpperArm : {FName("upperarm_l"), FName("upperarm_r")})
+        {
+            Tick(24,EForm::Pulse);
+            const FName Wrist = UpperArm == "upperarm_l" ? "hand_l" : "hand_r";
+            const FName Elbow = UpperArm == "upperarm_l" ? "lowerarm_l" : "lowerarm_r";
+            Hit(UpperArm, true);
+            Tick(6,EForm::Pulse);
+            const FVector WristDelta = Bone(Body,Wrist).GetLocation() - Bone(Rest,Wrist).GetLocation();
+            const FVector ElbowDelta = Bone(Body,Elbow).GetLocation() - Bone(Rest,Elbow).GetLocation();
+            const double CrossPlane = FVector2D(WristDelta.X, WristDelta.Z).Size();
+            TestTrue(FString::Printf(TEXT("Front-facing %s readable cross-plane wrist motion (%.2f / %.2f cm, elbow %.2f cm)"),
+                *UpperArm.ToString(), CrossPlane, WristDelta.Size(), ElbowDelta.Size()),
+                CrossPlane > 10. && CrossPlane > .3 * WristDelta.Size() && ElbowDelta.Size() > 3.);
+            Tick(132,EForm::Pulse);
+            TestTrue(TEXT("Upper-arm reaction returns cleanly to Pulse grip"),
+                Bone(Body,Wrist).Equals(Bone(Rest,Wrist),.01));
+        }
+
+        // REACT-4: planted 10-damage light Pulse leg hit steps/stumbles without a 35-46 cm knee drop;
+        // heavy planted leg hit preserves one-knee drop; midair leg hit never kneels.
+        for (FName LegBone : {FName("calf_l"), FName("thigh_r")})
+        {
+            Tick(24,EForm::Pulse);
+            FArenaWounds Light;
+            Light.Life = 2;
+            FHitResult Contact;
+            Contact.BoneName = LegBone;
+            Contact.ImpactPoint = Body->GetBoneLocation(LegBone);
+            Contact.TraceStart = Contact.ImpactPoint + FVector(0,200,0);
+            Contact.ImpactNormal = FVector(0,1,0);
+            int32 Progress = 0;
+            Light.Contact(nullptr, Contact, 10, false, false, 8.f, Progress, true, Body, 90, FVector::ZeroVector);
+            TestTrue(TEXT("10-damage Pulse leg hit stays below kneel threshold"),
+                !Light.Recent.IsEmpty() && Light.Recent.Last().Strength < 80);
+            Anim->PlayCombatImpact(Light, 8.0);
+            double MaxDrop = 0.;
+            float MaxKnee = 0.f, MaxStep = 0.f;
+            for (int32 F=0; F<30; ++F)
+            {
+                Tick(1,EForm::Pulse);
+                const auto& Rx = Anim->GetReaction();
+                MaxKnee = FMath::Max(MaxKnee, Rx.Knee);
+                MaxStep = FMath::Max(MaxStep, Rx.Step);
+                MaxDrop = FMath::Max(MaxDrop, Bone(Rest,"pelvis").GetLocation().Z - Bone(Body,"pelvis").GetLocation().Z);
+            }
+            AddInfo(FString::Printf(TEXT("LIGHT_LEG bone=%s str=%d maxKnee=%.3f maxStep=%.3f maxDrop=%.2f cm"),
+                *LegBone.ToString(), int32(Light.Recent.Last().Strength), MaxKnee, MaxStep, MaxDrop));
+            TestTrue(TEXT("Light planted leg hit steps without kneeling"),
+                MaxKnee == 0.f && MaxStep > .5f && MaxDrop < 22.);
+            Anim->ClearReactions();
+        }
+        Tick(24,EForm::Pulse);
+        {
+            FArenaWounds Heavy;
+            Heavy.Life = 2;
+            FHitResult Contact;
+            Contact.BoneName = "calf_l";
+            Contact.ImpactPoint = Body->GetBoneLocation("calf_l");
+            Contact.TraceStart = Contact.ImpactPoint + FVector(0,200,0);
+            Contact.ImpactNormal = FVector(0,1,0);
+            int32 Progress = 0;
+            Heavy.Contact(nullptr, Contact, 60, true, false, 9.f, Progress, true, Body, 40, FVector::ZeroVector);
+            Heavy.Recent.Last().Style = 0; // Explicitly verify one-knee drop stance for the heavy planted case.
+            Anim->PlayCombatImpact(Heavy, 9.0);
+            double MaxDrop = 0.;
+            float MaxKnee = 0.f;
+            for (int32 F=0; F<42; ++F)
+            {
+                Tick(1,EForm::Pulse);
+                MaxKnee = FMath::Max(MaxKnee, Anim->GetReaction().Knee);
+                MaxDrop = FMath::Max(MaxDrop, Bone(Rest,"pelvis").GetLocation().Z - Bone(Body,"pelvis").GetLocation().Z);
+            }
+            TestTrue(TEXT("Heavy planted leg hit preserves one-knee drop"), MaxKnee > .8f && MaxDrop > 30.);
+            Anim->ClearReactions();
+        }
     }
     for (double Degrees : {0.,14.,-14.,0.})
     {
@@ -498,7 +710,8 @@ bool FArenaReactionPoseTest::RunTest(const FString&)
                     auto& Shot=Burst.Recent.AddDefaulted_GetRef();
                     Shot.At=60.f+.1f*Round;
                     Shot.Region=Region;
-                    Shot.Strength=uint8(48+4*Damage[Round]);
+                    // Use the v1.5.1+ FArenaWounds::Contact light-damage power curve instead of the obsolete v1.5.0 formula.
+                    Shot.Strength=uint8(FMath::Clamp(24+(Damage[Round]*3)/2,28,72));
                     Shot.LocalDirection=FVector(0,-1,0);
                     Shot.Support=Running?1:2;
                     Shot.Style=3*(Round%3);
@@ -524,6 +737,8 @@ bool FArenaReactionPoseTest::RunTest(const FString&)
                     Name,int32(Running),Region,First,Peak,Backward,Pulses));
                 TestTrue(TEXT("First five-damage contact shifts weight along the shot"),First>5. && Backward>3.);
                 TestTrue(TEXT("Repeated rounds move the struck region visibly"),Peak>9. && Pulses>=5);
+                if(!Running && Region==3) TestTrue(TEXT("Light automatic planted leg hits step without kneeling"),
+                    Anim->GetReaction().Knee==0.f && Anim->GetReaction().Brace==0.f);
                 if(Running) TestTrue(TEXT("Automatic hits preserve the running stride"),
                     Anim->GetLocomotionProxy().ActiveClip==EArenaAnimClip::JogRight && Anim->GetReaction().Knee<.01f);
                 Anim->ClearReactions();

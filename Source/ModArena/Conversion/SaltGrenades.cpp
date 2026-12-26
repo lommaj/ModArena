@@ -376,23 +376,51 @@ void ASaltGrenade::Present(AArenaState* State,float Dt)
         const bool New=!Shell;
         if(New)
         {
-            Shell=Plane(State->Sphere);
-            ArenaProjectileArt::Dress(Shell,State,4,false,true);
+            static const TCHAR* const PropPaths[]={
+                TEXT("/Game/Pickups/Salt/Props/SM_Salt_HE.SM_Salt_HE"),
+                TEXT("/Game/Pickups/Salt/Props/SM_Salt_Smoke.SM_Salt_Smoke"),
+                TEXT("/Game/Pickups/Salt/Props/SM_Salt_Flash.SM_Salt_Flash"),
+                TEXT("/Game/Pickups/Salt/Props/SM_Salt_Molotov.SM_Salt_Molotov"),
+            };
             const FLinearColor Signal=Smoke?FLinearColor(.10f,.94f,.62f):
                 Flash?FLinearColor(.62f,.84f,1.f):Fire?FLinearColor(1.f,.44f,.04f):FLinearColor(1.f,.13f,.026f);
-            for(const auto& Part:Shell->GetAttachChildren())
+            UStaticMesh* PropMesh=(Payload<=SaltThrows::Molotov)?LoadObject<UStaticMesh>(nullptr,PropPaths[Payload]):nullptr;
+            if(PropMesh)
             {
-                if(auto* Light=Cast<UPointLightComponent>(Part))
+                Shell=Plane(PropMesh);
+                Shell->SetCastShadow(!Dim);
+                Shell->SetWorldScale3D(FVector(Fire?1.08f:1.35f));
+                if(!Dim)
                 {
-                    Light->SetVisibility(!Dim);
+                    auto* Light=NewObject<UPointLightComponent>(this);
+                    Light->SetMobility(EComponentMobility::Movable);
                     Light->SetLightColor(Signal);
+                    Light->SetIntensity(Fire?28.f:12.f);
+                    Light->SetAttenuationRadius(Fire?220.f:120.f);
+                    Light->SetCastShadows(false);
+                    Light->SetupAttachment(Shell);
+                    Light->RegisterComponent();
+                    Light->SetRelativeLocation(FVector(0,0,Fire?16.f:8.f));
                 }
-                if(auto* Shape=Cast<UProceduralMeshComponent>(Part); Shape && Shape->GetNumSections())
+            }
+            else
+            {
+                Shell=Plane(State->Sphere);
+                ArenaProjectileArt::Dress(Shell,State,4,false,true);
+                for(const auto& Part:Shell->GetAttachChildren())
                 {
-                    if(auto* Mat=Cast<UMaterialInstanceDynamic>(Shape->GetMaterial(Shape->GetNumSections()-1)))
+                    if(auto* Light=Cast<UPointLightComponent>(Part))
                     {
-                        Mat->SetVectorParameterValue(TEXT("Tint"),Signal);
-                        Mat->SetScalarParameterValue(TEXT("Glow"),Dim?1.f:6.f);
+                        Light->SetVisibility(!Dim);
+                        Light->SetLightColor(Signal);
+                    }
+                    if(auto* Shape=Cast<UProceduralMeshComponent>(Part); Shape && Shape->GetNumSections())
+                    {
+                        if(auto* Mat=Cast<UMaterialInstanceDynamic>(Shape->GetMaterial(Shape->GetNumSections()-1)))
+                        {
+                            Mat->SetVectorParameterValue(TEXT("Tint"),Signal);
+                            Mat->SetScalarParameterValue(TEXT("Glow"),Dim?1.f:6.f);
+                        }
                     }
                 }
             }

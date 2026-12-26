@@ -245,8 +245,8 @@ void AArenaState::BuildMorpheus()
     AddLamp(*this, {-220., -1100., 320.}, NebulaFill, 95.f, 2600.f);
     AddLamp(*this, {420., -1180., 180.}, NebulaFill, 95.f, 2600.f);
     AddLamp(*this, {-140., 260., 560.}, NebulaFill, 95.f, 2600.f);
-    AddLamp(*this, {-1180., -980., 360.}, NebulaFill, 140.f, 2400.f);
-    AddLamp(*this, {-420., -360., 360.}, NebulaFill, 120.f, 2200.f);
+    AddLamp(*this, {-1180., -1240., 400.}, NebulaFill, 58.f, 2400.f);
+    AddLamp(*this, {-240., -460., 400.}, NebulaFill, 52.f, 2200.f);
 
     // -------------------------------------------------------------------------
     // Safe non-overlapping spawns across all 3 triangular skyscrapers

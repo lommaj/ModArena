@@ -22,7 +22,16 @@ namespace ArenaTrauma
 // Four independently removable branches. Head and torso are contact
 // locations only for a live pawn.
 const FName Bones[]={"lowerarm_l","lowerarm_r","calf_l","calf_r","head","spine_03"};
+const FName ProximalBones[]={"upperarm_l","upperarm_r","thigh_l","thigh_r","head","spine_03"};
 constexpr uint8 Head=4,Core=5;
+
+uint8 ProximalBone(FName Bone)
+{
+    if(Bone.IsNone()) return 0;
+    const FString Name=Bone.ToString();
+    return (Name.StartsWith(TEXT("upperarm_")) || Name.StartsWith(TEXT("clavicle_")) ||
+            Name.StartsWith(TEXT("thigh_")))?1:0;
+}
 
 AArenaRunner* Viewer(const AArenaRunner* Pawn)
 {
@@ -35,7 +44,7 @@ uint8 Region(const AArenaRunner* Target,const FHitResult& Hit)
     if(!Hit.BoneName.IsNone()){
         const FString Name=Hit.BoneName.ToString();
         const uint8 Side=Name.EndsWith(TEXT("_r"))?1:0;
-        if(Name.Contains(TEXT("arm")) || Name.Contains(TEXT("hand"))) return Side;
+        if(Name.Contains(TEXT("arm")) || Name.Contains(TEXT("hand")) || Name.Contains(TEXT("clavicle"))) return Side;
         if(Name.Contains(TEXT("thigh")) || Name.Contains(TEXT("calf")) || Name.Contains(TEXT("foot"))) return 2+Side;
         if(Hit.BoneName==Bones[Head]) return Head;
         if(Name.StartsWith(TEXT("spine")) || Name.StartsWith(TEXT("neck")) || Name==TEXT("pelvis")) return Core;
@@ -340,6 +349,7 @@ void FArenaWounds::Contact(const AArenaRunner* Pawn,const FHitResult& Hit,int32 
 {
     if(Pawn) RememberMotion(Now,Pawn->GetVelocity());
     Region=ArenaTrauma::Region(Pawn,Hit);
+    Proximal=Region<4?ArenaTrauma::ProximalBone(Hit.BoneName):0;
     const bool Strong=Heavy || Amount>=60 || Burst;
     if(!++Serial) ++Serial;
     Energy=Burst?3:Strong?2:1;
@@ -390,6 +400,7 @@ void FArenaWounds::Contact(const AArenaRunner* Pawn,const FHitResult& Hit,int32 
         auto& H=Recent.AddDefaulted_GetRef();
         H.At=Now;
         H.Region=Region;
+        H.Proximal=Proximal;
         const FVector V=Pawn?Pawn->GetVelocity():(!GuideVelocity.IsNearlyZero()?GuideVelocity:Mesh->GetComponentVelocity());
         const bool Air=Pawn && Pawn->GetCharacterMovement() && Pawn->GetCharacterMovement()->IsFalling();
         const FTransform Base=Mesh->GetComponentTransform();
@@ -408,7 +419,7 @@ void FArenaWounds::Contact(const AArenaRunner* Pawn,const FHitResult& Hit,int32 
         H.Strength=uint8(PreviousStrength?FMath::Min(100,FMath::Max(Power,int32(PreviousStrength))+8):Power);
         H.LocalDirection=Base.InverseTransformVectorNoScale(FVector(Direction)).GetSafeNormal();
         if(H.LocalDirection.IsNearlyZero()) H.LocalDirection=FVector(0,-1,0);
-        const FName Joint=ArenaTrauma::Bones[Region];
+        const FName Joint=(Proximal && Region<4)?ArenaTrauma::ProximalBones[Region]:ArenaTrauma::Bones[Region];
         if(Mesh->GetBoneIndex(Joint)!=INDEX_NONE){
             const FVector Offset=Base.InverseTransformVector(Hit.ImpactPoint-Mesh->GetBoneLocation(Joint)).GetClampedToMaxSize(30.);
             H.LocalOffset=FVector(FMath::RoundToFloat(Offset.X),FMath::RoundToFloat(Offset.Y),FMath::RoundToFloat(Offset.Z));

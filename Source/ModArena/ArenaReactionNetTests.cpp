@@ -55,6 +55,123 @@ bool FArenaReactionCursorTest::RunTest(const FString&)
     return !HasAnyErrors();
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FArenaReactionBurstClearTest,"ModArena.Reactions.Net.BurstAndSegment",
+    EAutomationTestFlags::ClientContext|EAutomationTestFlags::EditorContext|EAutomationTestFlags::EngineFilter)
+bool FArenaReactionBurstClearTest::RunTest(const FString&)
+{
+    UWorld* World=UWorld::CreateWorld(EWorldType::Game,false);
+    if(!TestNotNull(TEXT("Burst world"),World)) return false;
+    ON_SCOPE_EXIT {World->DestroyWorld(false);};
+    World->InitializeActorsForPlay(FURL());
+    FActorSpawnParameters Spawn;
+    Spawn.SpawnCollisionHandlingOverride=ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+    auto* Victim=World->SpawnActor<AArenaRunner>(FVector(0,0,88),FRotator::ZeroRotator,Spawn);
+    if(!TestNotNull(TEXT("Victim"),Victim)) return false;
+    auto* Mesh=Victim->GetMesh();
+    ArenaOpponent::Dress(Mesh,0,0,false,TEXT("/Game/Rigs/Roster/SK_Q3_Ranger"));
+    ArenaBotMotion::Update(Mesh,FVector::ZeroVector,FVector::ForwardVector,0.f,false,ArenaCatalog::EForm::Pulse);
+    auto* Anim=Cast<UArenaLocomotionAnimInstance>(Mesh->GetAnimInstance());
+    if(!TestNotNull(TEXT("Locomotion instance"),Anim)) return false;
+    for(int32 I=0;I<24;++I){ Mesh->TickAnimation(1.f/60.f,false); Mesh->RefreshBoneTransforms(); }
+
+    // REACT-2: Proximal flag differentiates upperarm vs lowerarm through cursor + PlayCombatImpact replay.
+    FArenaReactionCursor Cursor;
+    FArenaWounds Event;
+    Event.Life=3;
+    Event.Serial=1;
+    Event.Region=0;
+    Event.Proximal=1;
+    Event.Energy=2;
+    Event.At=10.f;
+    auto& Hit1=Event.Recent.AddDefaulted_GetRef();
+    Hit1.At=10.f; Hit1.Region=0; Hit1.Proximal=1; Hit1.Strength=85; Hit1.Support=2;
+    Hit1.LocalDirection=FVector(0,-1,0);
+    TestTrue(TEXT("Accept proximal arm hit"),Cursor.Consume(Event,10.08,true)==FArenaReactionCursor::EAction::Strike);
+    Anim->PlayCombatImpact(Event,10.08);
+    const float ProxShoulder=Anim->GetReaction().Shoulder[0].Angle.Size();
+    const float ProxElbow=Anim->GetReaction().Elbow[0].Angle.Size();
+    Anim->ClearReactions();
+    Hit1.Proximal=0; Event.Proximal=0; Event.Serial=2; Event.At=10.2f; Hit1.At=10.2f;
+    TestTrue(TEXT("Accept distal arm hit"),Cursor.Consume(Event,10.28,true)==FArenaReactionCursor::EAction::Strike);
+    Anim->PlayCombatImpact(Event,10.28);
+    const float DistShoulder=Anim->GetReaction().Shoulder[0].Angle.Size();
+    const float DistElbow=Anim->GetReaction().Elbow[0].Angle.Size();
+    TestTrue(TEXT("Proximal vs distal preserved across network replay"),
+        ProxShoulder>DistShoulder && DistElbow>ProxElbow);
+    Anim->ClearReactions();
+
+    // REACT-5: kneel -> second-limb hit -> freeze/death clear -> missing-limb override -> respawn clear.
+    Event.Recent.Reset();
+    Event.Serial=3; Event.Region=2; Event.Proximal=1; Event.At=12.f;
+    auto& LegHit=Event.Recent.AddDefaulted_GetRef();
+    LegHit.At=12.f; LegHit.Region=2; LegHit.Proximal=1; LegHit.Strength=90; LegHit.Support=2;
+    LegHit.LocalDirection=FVector(0,-1,0);
+    TestTrue(TEXT("Accept planted heavy thigh hit"),Cursor.Consume(Event,12.0,true)==FArenaReactionCursor::EAction::Strike);
+    Anim->PlayCombatImpact(Event,12.0);
+    for(int32 I=0;I<24;++I){ Mesh->TickAnimation(1.f/60.f,false); Mesh->RefreshBoneTransforms(); }
+    const int32 SupportSide=Anim->GetReaction().KneeSide;
+    TestTrue(TEXT("Kneeling entered on left leg"),SupportSide==-1 && Anim->GetReaction().Knee>.8f);
+
+    Event.Serial=4; Event.Region=1; Event.Proximal=1; Event.At=12.4f;
+    auto& FollowArm=Event.Recent.AddDefaulted_GetRef();
+    FollowArm.At=12.4f; FollowArm.Region=1; FollowArm.Proximal=1; FollowArm.Strength=85; FollowArm.Support=2;
+    FollowArm.LocalDirection=FVector(0,-1,0);
+    TestTrue(TEXT("Accept follow-up arm hit while kneeling"),Cursor.Consume(Event,12.45,true)==FArenaReactionCursor::EAction::Strike);
+    Anim->PlayCombatImpact(Event,12.45);
+    TestTrue(TEXT("Interrupted kneel keeps support side without pose lock"),
+        Anim->GetReaction().KneeSide==SupportSide && Anim->GetReaction().Knee>.7f &&
+        Anim->GetReaction().Shoulder[1].Angle.Size()>3.f);
+
+    // Freeze or elimination clears active reaction.
+    Event.Serial=5; Event.At=12.5f;
+    TestTrue(TEXT("Freeze/death clears reaction"),Cursor.Consume(Event,12.5,false)==FArenaReactionCursor::EAction::Clear);
+    Anim->ClearReactions();
+    TestFalse(TEXT("Reaction inactive after freeze/death"),Anim->GetReaction().Active());
+
+    // Missing arm cancels prior reaction and cannot restart its guard.
+    Event.Serial=6; Event.Missing=1; Event.Region=0; Event.At=13.f;
+    Event.Recent.Reset();
+    auto& LostArm=Event.Recent.AddDefaulted_GetRef();
+    LostArm.At=13.f; LostArm.Region=0; LostArm.Proximal=1; LostArm.Strength=85; LostArm.Support=2;
+    LostArm.LocalDirection=FVector(0,-1,0);
+    const auto MissAction=Cursor.Consume(Event,13.05,true);
+    TestTrue(TEXT("Missing limb triggers clear"),
+        MissAction==FArenaReactionCursor::EAction::Clear || MissAction==FArenaReactionCursor::EAction::ClearAndStrike);
+    Anim->ClearReactions();
+    Anim->PlayCombatImpact(Event,13.05);
+    TestTrue(TEXT("Severed arm cannot drive guard or elbow recoil"),
+        Anim->GetReaction().Guard[0]==0.f && Anim->GetReaction().Elbow[0].Angle.IsNearlyZero());
+
+    // Missing leg suppresses knee drop.
+    Event.Serial=7; Event.Missing=4; Event.Region=2; Event.At=13.5f;
+    Event.Recent.Reset();
+    auto& LostLeg=Event.Recent.AddDefaulted_GetRef();
+    LostLeg.At=13.5f; LostLeg.Region=2; LostLeg.Proximal=1; LostLeg.Strength=92; LostLeg.Support=2;
+    LostLeg.LocalDirection=FVector(0,-1,0);
+    Cursor.Consume(Event,13.55,true);
+    Anim->ClearReactions();
+    Anim->PlayCombatImpact(Event,13.55);
+    for(int32 I=0;I<20;++I){ Mesh->TickAnimation(1.f/60.f,false); Mesh->RefreshBoneTransforms(); }
+    TestTrue(TEXT("Missing leg cannot drive knee drop"),
+        Anim->GetReaction().Knee==0.f && Anim->GetReaction().KneeSide==0);
+
+    // Respawn resets life and clears stale state, allowing immediate clean hit.
+    Event.Life=4; Event.Serial=1; Event.Missing=0; Event.Region=1; Event.Proximal=1; Event.At=14.f;
+    Event.Recent.Reset();
+    auto& Fresh=Event.Recent.AddDefaulted_GetRef();
+    Fresh.At=14.f; Fresh.Region=1; Fresh.Proximal=1; Fresh.Strength=60; Fresh.Support=2;
+    Fresh.LocalDirection=FVector(0,-1,0);
+    TestTrue(TEXT("Respawn triggers ClearAndStrike"),
+        Cursor.Consume(Event,14.05,true)==FArenaReactionCursor::EAction::ClearAndStrike);
+    Anim->ResetCombatMotion();
+    Anim->PlayCombatImpact(Event,14.05);
+    TestTrue(TEXT("Fresh life accepts reaction cleanly"),
+        Anim->GetReaction().Active() && Anim->GetReaction().Knee==0.f &&
+        Anim->GetReaction().Shoulder[1].Angle.Size()>1.f);
+    Anim->ClearReactions();
+    return !HasAnyErrors();
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FArenaReactionRewindTest,"ModArena.Reactions.Net.RewindRegions",
     EAutomationTestFlags::ClientContext|EAutomationTestFlags::EngineFilter)
 bool FArenaReactionRewindTest::RunTest(const FString&)

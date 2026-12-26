@@ -97,6 +97,8 @@ public:
     bool bCancelBuild=false;
     UFUNCTION(Server,Reliable) void ServerBuild(uint8 BuildKind);
     UFUNCTION(Server,Reliable) void ServerDetonatePipes();
+    UFUNCTION(Server,Reliable) void ServerPlantDetpack(float FuseSeconds);
+    uint8 DetpackFuseIndex=0;
     UFUNCTION(Server,Reliable) void ServerToggleDisguise();
     UFUNCTION(Server,Reliable) void ServerToggleFeign();
     UFUNCTION(Server,Reliable) void ServerPrimeGrenade(bool bStart);
@@ -181,6 +183,9 @@ public:
     ARelayMode();
     bool bFullCrew=false;
     virtual void ConfigureMatch() override;
+    int32 StageAttackerTeam(int32 StageIndex) const;
+    int32 ActiveStageIndex() const;
+    bool GetActiveStageSpawns(int32 Team,TArray<FVector>& OutSpawns) const;
     virtual bool UseAlternateStart(AArenaRunner* Player,FVector& Location) const override;
     virtual void AdvanceMode(float Dt) override;
     virtual bool CheckTeamRules(AArenaRunner* A,AArenaRunner* B) override;

@@ -1,13 +1,34 @@
 #include "RelayBuildables.h"
 #include "RelayMode.h"
 #include "../ArenaGear.h"
+#include "../ArenaVFX.h"
 #include "Components/BoxComponent.h"
 #include "Components/CapsuleComponent.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
 #include "Materials/MaterialInstanceDynamic.h"
+#include "Misc/App.h"
 #include "Net/UnrealNetwork.h"
 #include "../CanalPlay.h"
+
+namespace
+{
+struct FBuildableVFXTimer
+{
+    float Primary = 0.f;
+    float Secondary = 0.f;
+};
+
+TMap<TWeakObjectPtr<ARelayBuildable>, FBuildableVFXTimer>& BuildableVFXTimers()
+{
+    static TMap<TWeakObjectPtr<ARelayBuildable>, FBuildableVFXTimer> Timers;
+    for (auto It = Timers.CreateIterator(); It; ++It)
+    {
+        if (!It.Key().IsValid()) It.RemoveCurrent();
+    }
+    return Timers;
+}
+}
 
 ARelayBuildable::ARelayBuildable()
 {
@@ -372,4 +393,57 @@ void ARelayBuildable::Tick(float Dt)
         }
     }
     if(GetNetMode()!=NM_DedicatedServer && !GUsingNullRHI) Present(*State,Dt);
+    if(GetNetMode()!=NM_DedicatedServer && FApp::CanEverRender() && !GUsingNullRHI && Health>0 && !State->bLobbyOpen && State->Winner<0)
+    {
+        if(FArenaNiagaraPool* FX=FArenaNiagaraPool::SharedForState(State))
+        {
+            const auto* PC=GetWorld()->GetFirstPlayerController();
+            const auto* Viewer=PC?Cast<AArenaRunner>(PC->GetPawn()):nullptr;
+            const bool Reduced=Viewer && (Viewer->bReduced || Viewer->EffectsPreset==0);
+            const bool bOnline=Online(*State);
+            const FLinearColor TeamTint=Team?FLinearColor(.14f,.62f,1.f):FLinearColor(1.f,.34f,.12f);
+            FBuildableVFXTimer& Timer=BuildableVFXTimers().FindOrAdd(this);
+            Timer.Primary-=Dt;
+            Timer.Secondary-=Dt;
+            if(Kind==ERelayBuildKind::Dispenser && bOnline && Timer.Primary<=0.f)
+            {
+                Timer.Primary=0.45f;
+                const FVector Origin=GetActorLocation()+FVector(0,0,26);
+                for(TActorIterator<AArenaRunner> It(GetWorld());It;++It)
+                {
+                    AArenaRunner* Cand=*It;
+                    if(!IsValid(Cand) || Cand->Health<=0 || !Cand->Scorecard() || Cand->Scorecard()->Team!=Team) continue;
+                    if(FVector::DistSquared(Origin,Cand->GetActorLocation())>260.*260.) continue;
+                    FX->SpawnAbilityPulse(State,Origin,Cand->GetActorLocation(),TeamTint,0.85f,TEXT("DispenserBeam"),Reduced);
+                }
+            }
+            else if((Kind==ERelayBuildKind::TeleEntrance || Kind==ERelayBuildKind::TeleExit) && bOnline && Timer.Primary<=0.f)
+            {
+                Timer.Primary=0.75f;
+                const FLinearColor PadTint=Kind==ERelayBuildKind::TeleExit?FLinearColor(1.f,.62f,.16f):FLinearColor(.16f,.78f,1.f);
+                FX->SpawnAbilityPulse(State,GetActorLocation()+FVector(0,0,4),FVector::UpVector,PadTint,0.9f,TEXT("TeleVortex"),Reduced);
+            }
+            else if(Kind==ERelayBuildKind::Sentry)
+            {
+                if(Health*3<MaxHealth && Timer.Primary<=0.f)
+                {
+                    Timer.Primary=0.28f;
+                    FX->SpawnAbilityPulse(State,GetActorLocation()+FVector(0,0,42),FVector::UpVector,
+                        FLinearColor(.22f,.20f,.19f),0.78f,TEXT("SentrySmoke"),Reduced);
+                }
+                if(bOnline && !Reduced && Timer.Secondary<=0.f)
+                {
+                    Timer.Secondary=0.18f;
+                    const FVector Pivot=GetActorLocation()+FVector(0,0,29);
+                    const FVector Dir=FRotator(TurretPitch,TurretYaw,0).Vector();
+                    FVector BeamEnd=Pivot+Dir*260.f;
+                    FHitResult Hit;
+                    FCollisionQueryParams Q(SCENE_QUERY_STAT(SentryLaser),false,this);
+                    if(GetWorld()->LineTraceSingleByChannel(Hit,Pivot+Dir*20.f,BeamEnd,ECC_Visibility,Q))
+                        BeamEnd=Hit.ImpactPoint;
+                    FX->SpawnAbilityPulse(State,Pivot+Dir*24.f,BeamEnd,TeamTint,0.45f,TEXT("SentryLaser"),Reduced);
+                }
+            }
+        }
+    }
 }

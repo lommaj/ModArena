@@ -4,9 +4,11 @@
 #include "../ArenaCollector.h"
 #include "../ArenaMechanism.h"
 #include "Components/CapsuleComponent.h"
+#include "Components/PointLightComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
+#include "Misc/App.h"
 
 ASaltRunState::ASaltRunState()
 {
@@ -54,6 +56,69 @@ void ASaltRunState::OnRep_Drops()
         if(FloorModels.Contains(D.Id) || !Kits.IsValidIndex(D.Kit) || D.Kit<1) continue;
         SetActorHiddenInGame(false);
         FloorModels.Add(D.Id,ArenaView::CreateDrop(this,Kits[D.Kit],D.Location));
+    }
+}
+
+void ASaltRunState::OnRep_DefusalNet()
+{
+    if(GetNetMode()==NM_DedicatedServer || !FApp::CanEverRender() || GUsingNullRHI) return;
+    const bool bVisible=DefusalNet.bEnabled &&
+        (DefusalNet.Phase==uint8(ESaltCorePhase::Dropped) ||
+         DefusalNet.Phase==uint8(ESaltCorePhase::Planted) ||
+         DefusalNet.Phase==uint8(ESaltCorePhase::Defusing));
+    if(!bVisible)
+    {
+        if(IsValid(CoreModel)) CoreModel->SetVisibility(false);
+        if(IsValid(CoreBlink)) CoreBlink->SetVisibility(false);
+        return;
+    }
+    if(!IsValid(CoreModel))
+    {
+        UStaticMesh* C4Mesh=LoadObject<UStaticMesh>(nullptr,TEXT("/Game/Pickups/Salt/Props/SM_Salt_C4.SM_Salt_C4"));
+        if(!C4Mesh) return;
+        CoreModel=NewObject<UStaticMeshComponent>(this);
+        CoreModel->SetMobility(EComponentMobility::Movable);
+        CoreModel->SetStaticMesh(C4Mesh);
+        CoreModel->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+        CoreModel->SetGenerateOverlapEvents(false);
+        CoreModel->SetCanEverAffectNavigation(false);
+        CoreModel->SetCastShadow(true);
+        CoreModel->SetWorldScale3D(FVector(1.15f));
+        CoreModel->RegisterComponent();
+
+        CoreBlink=NewObject<UPointLightComponent>(this);
+        CoreBlink->SetMobility(EComponentMobility::Movable);
+        CoreBlink->SetLightColor(FLinearColor(1.f,0.08f,0.04f));
+        CoreBlink->SetIntensity(0.f);
+        CoreBlink->SetAttenuationRadius(160.f);
+        CoreBlink->SetCastShadows(false);
+        CoreBlink->SetupAttachment(CoreModel);
+        CoreBlink->SetRelativeLocation(FVector(0.f,0.f,10.f));
+        CoreBlink->RegisterComponent();
+    }
+    FVector GroundLoc(DefusalNet.CoreLocation);
+    GroundLoc.Z=FMath::Max(0.0,GroundLoc.Z-88.0);
+    if(UWorld* World=GetWorld())
+    {
+        FHitResult Hit;
+        FCollisionQueryParams Params(SCENE_QUERY_STAT(SaltC4Ground),false,this);
+        if(World->LineTraceSingleByChannel(Hit,FVector(DefusalNet.CoreLocation)+FVector(0,0,10),
+           FVector(DefusalNet.CoreLocation)-FVector(0,0,160),ECC_Visibility,Params))
+        {
+            GroundLoc=Hit.ImpactPoint;
+        }
+    }
+    SetActorHiddenInGame(false);
+    CoreModel->SetWorldLocation(GroundLoc);
+    CoreModel->SetVisibility(true);
+    if(IsValid(CoreBlink))
+    {
+        const bool bPlanted=DefusalNet.Phase==uint8(ESaltCorePhase::Planted) ||
+            DefusalNet.Phase==uint8(ESaltCorePhase::Defusing);
+        const float Rate=DefusalNet.FuseRemaining<10.f?18.f:8.f;
+        const bool bPulse=bPlanted && FMath::Sin(DefusalNet.FuseRemaining*Rate)>0.f;
+        CoreBlink->SetIntensity(bPulse?42.f:0.f);
+        CoreBlink->SetVisibility(bPlanted);
     }
 }
 

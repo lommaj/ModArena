@@ -548,6 +548,37 @@ bool AArenaState::BuildFortress()
             Comp->ComponentTags.Add(Grate.Id);
         }
     }
+    UFortressMotion* Motion=nullptr;
+    auto EnsureMotion=[&]()->UFortressMotion*{
+        if(!Motion){
+            Motion=NewObject<UFortressMotion>(this);
+            Motion->RegisterComponent();
+        }
+        return Motion;
+    };
+    for(const auto& Elev:Data.Elevators){
+        if(auto* Comp=Surface(Elev.Center,Elev.Size,Iron,1,true)){
+            Comp->ComponentTags.Add(TEXT("FortressElevator"));
+            Comp->ComponentTags.Add(Elev.Id);
+            EnsureMotion()->AddElevator(Elev,Comp);
+        }
+    }
+    if(!Data.Stages.IsEmpty()){
+        auto* StageMotion=EnsureMotion();
+        StageMotion->ConfigureStages(Data.Stages);
+        const FLinearColor GatePaint(.76f,.56f,.24f);
+        for(const auto& St:Data.Stages){
+            const FName StageTag(*FString::Printf(TEXT("FortressStageGate_%d"),St.Index));
+            for(const auto& Gate:St.Gates){
+                if(auto* Comp=Surface(Gate.Center,Gate.Size,GatePaint,1,true)){
+                    Comp->ComponentTags.Add(TEXT("FortressStageGate"));
+                    Comp->ComponentTags.Add(StageTag);
+                    StageMotion->AddStageGate(St.Index,Gate,Comp);
+                }
+            }
+        }
+        StageMotion->ActivateStage(0);
+    }
     if(!Data.WaterVolumes.IsEmpty()) Canal::SetActiveVolumes(Data.WaterVolumes);
     else Canal::ClearActiveVolumes();
     for(const auto& R:Data.Ramps){
@@ -603,4 +634,111 @@ bool AArenaState::BuildFortress()
             [this,Data=MoveTemp(Data)](){ Fortress::Probe(this,Data); }));
     }
     return true;
+}
+
+UFortressMotion::UFortressMotion()
+{
+    PrimaryComponentTick.bCanEverTick=true;
+    PrimaryComponentTick.bStartWithTickEnabled=true;
+}
+
+void UFortressMotion::AddElevator(const FFortressElevator& Spec, UStaticMeshComponent* Comp)
+{
+    if(!Comp) return;
+    FElevatorEntry Entry;
+    Entry.Id=Spec.Id;
+    Entry.Mesh=Comp;
+    Entry.BaseXY=FVector(Spec.Center.X,Spec.Center.Y,0.);
+    Entry.BottomZ=Spec.BottomZ;
+    Entry.TopZ=Spec.TopZ;
+    Entry.HalfHeight=Spec.Size.Z*0.5f;
+    Entry.Period=FMath::Max(1.f,Spec.Period);
+    const float StartZ=Entry.BottomZ+Entry.HalfHeight;
+    Comp->SetWorldLocation(FVector(Entry.BaseXY.X,Entry.BaseXY.Y,StartZ),false,nullptr,ETeleportType::None);
+    Elevators.Add(MoveTemp(Entry));
+}
+
+void UFortressMotion::AddStageGate(int32 StageIndex, const FFortressGate& Spec, UStaticMeshComponent* Comp)
+{
+    if(!Comp) return;
+    FStageGateEntry Entry;
+    Entry.StageIndex=StageIndex;
+    Entry.Mesh=Comp;
+    Entry.ClosedCenter=Spec.Center;
+    Entry.LiftHeight=Spec.Size.Z+12.f;
+    Entry.OpenAlpha=0.f;
+    StageGates.Add(MoveTemp(Entry));
+}
+
+void UFortressMotion::ConfigureStages(const TArray<FFortressStage>& Stages)
+{
+    bHasStages=!Stages.IsEmpty();
+    StageSetupDurations.Reset();
+    for(const auto& St:Stages){
+        StageSetupDurations.Add(St.Index,FMath::Max(0.f,St.SetupSeconds));
+    }
+}
+
+void UFortressMotion::ActivateStage(int32 StageIndex)
+{
+    ActiveStage=StageIndex;
+    if(const float* Dur=StageSetupDurations.Find(StageIndex)) SetupRemaining=FMath::Max(0.f,*Dur);
+    else SetupRemaining=30.f;
+    for(auto& G:StageGates){
+        const bool bAlreadyOpen=G.StageIndex<ActiveStage;
+        G.OpenAlpha=bAlreadyOpen?1.f:0.f;
+        if(auto* Comp=G.Mesh.Get()){
+            const FVector Pos=G.ClosedCenter+FVector(0.f,0.f,G.LiftHeight*G.OpenAlpha);
+            Comp->SetWorldLocation(Pos,false,nullptr,ETeleportType::None);
+            Comp->SetCollisionEnabled(bAlreadyOpen?ECollisionEnabled::NoCollision:ECollisionEnabled::QueryAndPhysics);
+        }
+    }
+}
+
+void UFortressMotion::SetSetupRemaining(float Seconds)
+{
+    SetupRemaining=FMath::Max(0.f,Seconds);
+}
+
+float UFortressMotion::GetGateOpenAlpha(int32 StageIndex) const
+{
+    for(const auto& G:StageGates){
+        if(G.StageIndex==StageIndex) return G.OpenAlpha;
+    }
+    return 0.f;
+}
+
+void UFortressMotion::StepMotion(float Dt)
+{
+    if(Dt<=0.f) return;
+    ElapsedTime+=Dt;
+    for(const auto& E:Elevators){
+        auto* Comp=E.Mesh.Get();
+        if(!Comp) continue;
+        const float Phase=ElapsedTime/E.Period;
+        const float Alpha=0.5f*(1.f-FMath::Cos(UE_TWO_PI*Phase));
+        const float MinZ=E.BottomZ+E.HalfHeight;
+        const float MaxZ=FMath::Max(MinZ,E.TopZ-E.HalfHeight);
+        const float Z=FMath::Lerp(MinZ,MaxZ,Alpha);
+        Comp->SetWorldLocation(FVector(E.BaseXY.X,E.BaseXY.Y,Z),false,nullptr,ETeleportType::None);
+    }
+    if(bHasStages){
+        if(SetupRemaining>0.f) SetupRemaining=FMath::Max(0.f,SetupRemaining-Dt);
+        for(auto& G:StageGates){
+            const float Target=(G.StageIndex<ActiveStage || (G.StageIndex==ActiveStage && SetupRemaining<=0.f))?1.f:0.f;
+            G.OpenAlpha=FMath::FInterpConstantTo(G.OpenAlpha,Target,Dt,1.f/1.5f);
+            if(auto* Comp=G.Mesh.Get()){
+                const FVector Pos=G.ClosedCenter+FVector(0.f,0.f,G.LiftHeight*G.OpenAlpha);
+                Comp->SetWorldLocation(Pos,false,nullptr,ETeleportType::None);
+                const bool bClear=G.OpenAlpha>=0.99f;
+                Comp->SetCollisionEnabled(bClear?ECollisionEnabled::NoCollision:ECollisionEnabled::QueryAndPhysics);
+            }
+        }
+    }
+}
+
+void UFortressMotion::TickComponent(float Dt, ELevelTick TickType, FActorComponentTickFunction* Fn)
+{
+    Super::TickComponent(Dt,TickType,Fn);
+    StepMotion(Dt);
 }

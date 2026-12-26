@@ -3,6 +3,8 @@
 #include "RelayBuildables.h"
 #include "../ArenaGear.h"
 #include "../ArenaBlastContact.h"
+#include "Components/PointLightComponent.h"
+#include "Components/PrimitiveComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Components/SphereComponent.h"
 #include "Engine/StaticMesh.h"
@@ -19,6 +21,8 @@ bool RelayBlast::Reaches(const AActor& Target,FVector Origin,const AActor* Sourc
     Q.AddIgnoredActor(&Target);
     // A shot can disarm a mine, but its small shootable hull isn't blast cover.
     for(TActorIterator<ARelayDetpipe> It(World);It;++It) Q.AddIgnoredActor(*It);
+    // Players should not act as blast-proof walls shielding targets behind them.
+    for(TActorIterator<AArenaRunner> It(World);It;++It) Q.AddIgnoredActor(*It);
     return !World->LineTraceTestByChannel(Origin,Target.GetActorLocation(),ECC_Visibility,Q);
 }
 
@@ -26,6 +30,7 @@ namespace RelayBlast
 {
 constexpr uint8 PipeBurst=5;
 constexpr uint8 Disarm=6;
+constexpr uint8 DetpackBurst=7;
 static float Radius(ERelayGrenadeKind Kind)
 {
     return Kind==ERelayGrenadeKind::Conc?360.f:Kind==ERelayGrenadeKind::EMP?380.f:320.f;
@@ -80,6 +85,12 @@ void ARelayState::ShowOrdnance_Implementation(FVector_NetQuantize At,uint8 Kind,
     if(!Pool) return;
     if(Kind==RelayBlast::Disarm){
         Pool->EmitShockwave(At,FLinearColor(.3f,.9f,1.f),50.f,.15f,false);
+        return;
+    }
+    if(Kind==RelayBlast::DetpackBurst){
+        Pool->PlayExplosion(At,1.45f,ArenaTimbre::EBlast::Comet);
+        Pool->EmitShockwave(At,FLinearColor(1.f,.42f,.05f),ARelayDetpack::BlastRadius,.55f,true);
+        Pool->EmitGrenadeDebris(At);
         return;
     }
     const auto Type=ERelayGrenadeKind(Kind);
@@ -412,5 +423,247 @@ void ARelayDetpipe::Tick(float Dt)
     {
         Shell=RelayBlast::ShellMesh(this,State,TEXT("Detpipe"),
             Team==0?FLinearColor(1.f,.18f,.06f):FLinearColor(.12f,.62f,1.f),1.f,.22f);
+    }
+}
+
+ARelayDetpack::ARelayDetpack()
+{
+    PrimaryActorTick.bCanEverTick = true;
+    SetRootComponent(CreateDefaultSubobject<USceneComponent>(TEXT("Root")));
+    bReplicates = true;
+    bAlwaysRelevant = true;
+    SetReplicateMovement(true);
+    SetNetUpdateFrequency(15.f);
+}
+
+void ARelayDetpack::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
+{
+    Super::GetLifetimeReplicatedProps(OutLifetimeProps);
+    DOREPLIFETIME(ARelayDetpack, Team);
+    DOREPLIFETIME(ARelayDetpack, OwnerPlayerId);
+    DOREPLIFETIME(ARelayDetpack, FuseRemaining);
+    DOREPLIFETIME(ARelayDetpack, bArmed);
+}
+
+float ARelayDetpack::SanitizeFuse(float FuseSeconds)
+{
+    if (FuseSeconds <= 10.f) return 5.f;
+    if (FuseSeconds <= 35.f) return 20.f;
+    return 50.f;
+}
+
+int32 ARelayDetpack::CountFor(const ARelayRunner* Runner)
+{
+    if (!Runner || !Runner->GetWorld() || !Runner->Scorecard()) return 0;
+    const int32 Id = Runner->Scorecard()->GetPlayerId();
+    int32 Count = 0;
+    for (TActorIterator<ARelayDetpack> It(Runner->GetWorld()); It; ++It)
+    {
+        if (It->OwnerPlayerId == Id && !It->IsActorBeingDestroyed()) ++Count;
+    }
+    return Count;
+}
+
+ARelayDetpack* ARelayDetpack::PlantDetpack(UWorld* World, ARelayRunner* Source, const FVector& At, float FuseSeconds)
+{
+    if (!World || World->GetNetMode() == NM_Client || !Source || !Source->Scorecard()) return nullptr;
+    if (Source->RelayRole != Relay::Warden || Source->Health <= 0 || Source->Frozen || Source->bFeigning) return nullptr;
+    if (CountFor(Source) >= 1) return nullptr;
+
+    FVector PlantPos = At;
+    FHitResult FloorHit;
+    FCollisionQueryParams Q(SCENE_QUERY_STAT(RelayDetpackFloor), false, Source);
+    if (auto* Mode = World->GetAuthGameMode<ARelayMode>())
+        for (AArenaRunner* P : Mode->Players) if (P) Q.AddIgnoredActor(P);
+    if (World->LineTraceSingleByChannel(FloorHit, At + FVector(0, 0, 20), At - FVector(0, 0, 160), ECC_Visibility, Q))
+    {
+        PlantPos = FVector(FloorHit.Location) + FVector(0, 0, 2);
+    }
+
+    auto* Pack = World->SpawnActor<ARelayDetpack>(PlantPos, FRotator(0.f, Source->GetActorRotation().Yaw, 0.f));
+    if (!Pack) return nullptr;
+    Pack->Team = Source->Scorecard()->Team;
+    Pack->OwnerPlayerId = Source->Scorecard()->GetPlayerId();
+    Pack->Planter = Source;
+    Pack->FuseRemaining = SanitizeFuse(FuseSeconds);
+    Pack->bArmed = true;
+    Pack->ForceNetUpdate();
+    Source->BreakDisguise();
+    UE_LOG(LogTemp, Display, TEXT("RELAY detpack planted by=%d team=%d fuse=%.0f at=%s"),
+        Pack->OwnerPlayerId, Pack->Team, Pack->FuseRemaining, *PlantPos.ToString());
+    return Pack;
+}
+
+bool ARelayDetpack::TryDisarmBy(ARelayRunner* Disarmer)
+{
+    if (!HasAuthority() || !bArmed || IsActorBeingDestroyed() || !Disarmer || !Disarmer->Scorecard()) return false;
+    if (Disarmer->Health <= 0 || Disarmer->Frozen || Disarmer->bFeigning) return false;
+    if (Disarmer->RelayRole != Relay::Courier || Disarmer->Scorecard()->Team == Team) return false;
+    if (FVector::DistSquared(GetActorLocation(), Disarmer->GetActorLocation()) > FMath::Square(double(DisarmRadius))) return false;
+
+    bArmed = false;
+    UE_LOG(LogTemp, Display, TEXT("RELAY detpack disarmed by=%d team=%d"), Disarmer->Scorecard()->GetPlayerId(), Disarmer->Scorecard()->Team);
+    if (auto* State = GetWorld() ? GetWorld()->GetGameState<ARelayState>() : nullptr)
+    {
+        State->Announce(TEXT("relay.detpack_disarmed"), Disarmer->Scorecard()->GetPlayerId(), Team, TEXT("DETPACK"));
+        State->ShowOrdnance(GetActorLocation(), RelayBlast::Disarm, false);
+    }
+    Destroy();
+    return true;
+}
+
+int32 ARelayDetpack::BreachGratesInRadius(UWorld* World, const FVector& Origin, float Radius)
+{
+    if (!World || Radius <= 0.f) return 0;
+    const double RadiusSq = FMath::Square(double(Radius));
+    int32 Breached = 0;
+    for (TActorIterator<AActor> It(World); It; ++It)
+    {
+        TInlineComponentArray<UPrimitiveComponent*> Comps(*It);
+        for (UPrimitiveComponent* Comp : Comps)
+        {
+            if (!IsValid(Comp) || !Comp->ComponentHasTag(TEXT("FortressGrate"))) continue;
+            if (Comp->GetCollisionEnabled() == ECollisionEnabled::NoCollision && Comp->bHiddenInGame) continue;
+            const double DistSq = Comp->Bounds.GetBox().IsValid
+                ? Comp->Bounds.GetBox().ComputeSquaredDistanceToPoint(Origin)
+                : FVector::DistSquared(Comp->GetComponentLocation(), Origin);
+            if (DistSq > RadiusSq) continue;
+            Comp->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+            Comp->SetHiddenInGame(true);
+            Comp->SetVisibility(false, true);
+            Comp->ComponentTags.AddUnique(TEXT("FortressGrateBreached"));
+            ++Breached;
+            UE_LOG(LogTemp, Display, TEXT("RELAY grate breached at %s"), *Comp->GetComponentLocation().ToString());
+        }
+    }
+    return Breached;
+}
+
+void ARelayDetpack::Detonate()
+{
+    if (!HasAuthority() || IsActorBeingDestroyed()) return;
+    bArmed = false;
+    UWorld* World = GetWorld();
+    auto* Mode = World ? World->GetAuthGameMode<ARelayMode>() : nullptr;
+    auto* State = World ? World->GetGameState<AArenaState>() : nullptr;
+    const FVector At = GetActorLocation();
+    if (!State || State->Winner >= 0 || State->Warmup > 0 || State->bLobbyOpen)
+    {
+        Destroy();
+        return;
+    }
+
+    // Breach any FortressGrate within blast radius first so the opening is clear immediately.
+    const int32 Breached = BreachGratesInRadius(World, At, BlastRadius);
+    if (auto* RelayState = Cast<ARelayState>(State))
+    {
+        RelayState->ShowOrdnance(At, RelayBlast::DetpackBurst, false);
+    }
+    UE_LOG(LogTemp, Display, TEXT("RELAY detpack detonated team=%d breached=%d at=%s"), Team, Breached, *At.ToString());
+
+    if (Mode)
+    {
+        for (AArenaRunner* Cand : Mode->Players)
+        {
+            if (!IsValid(Cand) || Cand->Health <= 0 || Cand->Frozen || !Cand->Scorecard()) continue;
+            const double Dist = FVector::Distance(At, Cand->GetActorLocation());
+            if (Dist > BlastRadius) continue;
+            const bool bSelf = (Cand == Planter.Get());
+            const bool bAlly = (Cand->Scorecard()->Team == Team) && !bSelf;
+            if (bAlly || (!bSelf && Cand->ProtectedNow()) || !RelayBlast::Reaches(*Cand, At, Planter.Get())) continue;
+            const int32 Dmg = FMath::RoundToInt(MaxDamage * (1. - 0.65 * (Dist / BlastRadius)));
+            const FHitResult Hit = ArenaBlast::Contact(*Cand, At);
+            Mode->HurtPlayer(Cand, Dmg, bSelf ? nullptr : Planter.Get(), &Hit, false, true, false,
+                EArenaFatalSource::Explosion, bSelf);
+        }
+        RelayBlast::BlastObjects(World, Planter.Get(), Team, At, BlastRadius, 300);
+    }
+    Destroy();
+}
+
+void ARelayDetpack::Tick(float Dt)
+{
+    Super::Tick(Dt);
+    auto* State = GetWorld() ? GetWorld()->GetGameState<AArenaState>() : nullptr;
+    if (!State) return;
+    if (HasAuthority())
+    {
+        if (!bArmed || State->bLobbyOpen || State->Winner >= 0)
+        {
+            Destroy();
+            return;
+        }
+        if (auto* Mode = GetWorld()->GetAuthGameMode<ARelayMode>())
+        {
+            for (AArenaRunner* Cand : Mode->Players)
+            {
+                if (auto* RC = Cast<ARelayRunner>(Cand))
+                {
+                    if (FVector::DistSquared(GetActorLocation(), RC->GetActorLocation()) <= FMath::Square(double(DisarmRadius)))
+                    {
+                        if (TryDisarmBy(RC)) return;
+                    }
+                }
+            }
+        }
+        FuseRemaining -= Dt;
+        if (FuseRemaining <= 0.f)
+        {
+            Detonate();
+            return;
+        }
+    }
+    if (GetNetMode() != NM_DedicatedServer && !GUsingNullRHI)
+    {
+        if (!Shell)
+        {
+            const FLinearColor Col = Team == 0 ? FLinearColor(1.f, 0.35f, 0.05f) : FLinearColor(0.18f, 0.65f, 1.f);
+            if (auto* Model = LoadObject<UStaticMesh>(nullptr, TEXT("/Game/Pickups/Relay/Crew/SM_Crew_Detpack.SM_Crew_Detpack")))
+            {
+                Shell = NewObject<UStaticMeshComponent>(this);
+                Shell->SetStaticMesh(Model);
+                Shell->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+                Shell->SetRelativeScale3D(FVector(1.f));
+                Shell->SetupAttachment(GetRootComponent());
+                Shell->RegisterComponent();
+            }
+            else if (State->Block || State->Sphere)
+            {
+                Shell = NewObject<UStaticMeshComponent>(this);
+                Shell->SetStaticMesh(State->Block ? State->Block.Get() : State->Sphere.Get());
+                Shell->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+                Shell->SetRelativeScale3D(State->Block ? FVector(0.32f, 0.24f, 0.16f) : FVector(0.28f));
+                Shell->SetupAttachment(GetRootComponent());
+                if (State->Alloy)
+                {
+                    if (auto* MID = Shell->CreateDynamicMaterialInstance(0, State->Alloy.Get()))
+                    {
+                        MID->SetVectorParameterValue(TEXT("Tint"), Col);
+                        MID->SetScalarParameterValue(TEXT("Glow"), 2.f);
+                    }
+                }
+                Shell->RegisterComponent();
+            }
+        }
+        if (!StatusLight)
+        {
+            StatusLight = NewObject<UPointLightComponent>(this);
+            StatusLight->SetMobility(EComponentMobility::Movable);
+            StatusLight->SetRelativeLocation(FVector(0.f, 0.f, 18.f));
+            StatusLight->SetAttenuationRadius(180.f);
+            StatusLight->SetCastShadows(false);
+            StatusLight->SetupAttachment(GetRootComponent());
+            StatusLight->RegisterComponent();
+        }
+        if (StatusLight)
+        {
+            const float Rate = FuseRemaining <= 5.f ? 8.f : FuseRemaining <= 20.f ? 4.f : 2.f;
+            PulsePhase += Dt * Rate;
+            const float Pulse = 0.5f + 0.5f * FMath::Sin(PulsePhase);
+            const FLinearColor Amber(1.f, 0.55f, 0.05f);
+            const FLinearColor Red(1.f, 0.08f, 0.02f);
+            StatusLight->SetLightColor(FMath::Lerp(Amber, Red, FuseRemaining <= 5.f ? Pulse : 0.35f * Pulse));
+            StatusLight->SetIntensity(FMath::Lerp(120.f, 950.f, Pulse));
+        }
     }
 }

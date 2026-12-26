@@ -27,7 +27,7 @@ static EPath Path(ArenaCatalog::EForm Form,bool Alternate,bool Bounce=false)
     case F::Nexus: return Alternate && !Bounce?EPath::Field:EPath::Beam;
     case F::Arc: return EPath::Arc;
     case F::Chorus: return Alternate?EPath::Arc:EPath::Field;
-    case F::Flux: case F::Knot: return EPath::Contact;
+    case F::Flux: case F::Knot: case F::Wrench: return EPath::Contact;
     case F::Comet: case F::Vortex: case F::Eclipse: case F::BFG10K:
     case F::Loop: case F::Vault: case F::Bloom: case F::Wisp: case F::Crown:
     case F::Courier: case F::Warden: case F::Mender: case F::Anchor:
@@ -403,6 +403,7 @@ void UArenaGearPool::UpdatePulseArt(float Dt,bool Stop)
         GetOwner()->ForceNetUpdate();
     }
     if(NiagaraFX) NiagaraFX->Update(Dt,Stop);
+    FArenaNiagaraPool::UpdateSharedForState(Cast<AArenaState>(GetOwner()),Dt,Stop);
     if(!Pulses) return;
 #if WITH_EDITOR
     const bool Had=Pulses->Active!=0;
@@ -541,9 +542,9 @@ void UArenaGearPool::ShowPulse(FVector From,FVector End,FVector Normal,uint8 Sty
     const auto* Viewer=PC?Cast<AArenaRunner>(PC->GetPawn()):nullptr;
     const bool Reduced=Viewer && (Viewer->bReduced || Viewer->EffectsPreset==0);
     const auto* Item=ArenaPulseArt::Resolve(OverridePack?OverridePack:ArenaCatalog::Profile(State),Style);
-    // Blade motion belongs to the hand. Ignore even an old or preview pulse
+    // Blade and melee wrench motion belong to the hand. Ignore even an old or preview pulse
     // before allocating tracer geometry or spawning a firearm surface impact.
-    if(!Item || Item->Form==ArenaCatalog::EForm::Knot) return;
+    if(!Item || Item->Form==ArenaCatalog::EForm::Knot || Item->Form==ArenaCatalog::EForm::Wrench) return;
     using ArenaCatalog::EForm;
     using ArenaPulseArt::EPath;
     const auto Type=ArenaPulseArt::Path(Item->Form,Burst,Bounce);
@@ -558,7 +559,9 @@ void UArenaGearPool::ShowPulse(FVector From,FVector End,FVector Normal,uint8 Sty
         State->TraceRemains(From,End);
     if(!Pulses) Pulses=MakeShared<FArenaPulseCloud>();
     if(!NiagaraFX) NiagaraFX=MakeShared<FArenaNiagaraPool>();
-    const bool bNiagaraLive=Type!=EPath::Trace && FApp::CanEverRender() && !GUsingNullRHI && NiagaraFX->EnsureAssets();
+    const bool bCanRenderFX=FApp::CanEverRender() && !GUsingNullRHI;
+    const bool bMeleeWeapon=Item->Form==EForm::Knot || Item->Form==EForm::Wrench || Item->Form==EForm::Flux;
+    const bool bNiagaraLive=Type!=EPath::Trace && bCanRenderFX && NiagaraFX->EnsureAssets();
     FVector A,B;
     const FVector Forward=Axis.GetSafeNormal();
     Forward.FindBestAxisVectors(A,B);
@@ -590,8 +593,15 @@ void UArenaGearPool::ShowPulse(FVector From,FVector End,FVector Normal,uint8 Sty
         From.X,From.Y,From.Z,End.X,End.Y,End.Z);
 #endif
     if(Item->Form==EForm::Beam || Item->Form==EForm::Frost || Item->Form==EForm::Surge){
+        if(!OverridePack && !Bounce && !bMeleeWeapon && bCanRenderFX && Distance>=1.f)
+            NiagaraFX->SpawnMuzzle(State,From,Forward.Rotation(),Tint,0.62f,Reduced);
         Pulses->Variant(State,bNiagaraLive?NiagaraFX.Get():nullptr,*Item,From,End,Normal,Surface,Reduced);
         return;
+    }
+    const bool bFirstFan=!Fan || Pulses->LastFoldFrame!=GFrameCounter || !Pulses->LastFoldOrigin.Equals(From,2.);
+    if(!OverridePack && !Bounce && !bMeleeWeapon && !Suppressed && Type!=EPath::Contact && Type!=EPath::Utility && bFirstFan && bCanRenderFX && Distance>=1.f){
+        const float MuzzleScale=Sniper?0.78f:Type==EPath::Trace?0.52f:0.64f;
+        NiagaraFX->SpawnMuzzle(State,From,Forward.Rotation(),Tint,MuzzleScale,Reduced);
     }
     auto Ribbon=[&](FVector X,FVector Y,FLinearColor Color,float Width,float Glow,float Seconds){
         Pulses->Add(State,Color,X,Y,FVector::ZeroVector,FVector::Distance(X,Y),Width,Glow*Gain,Seconds,0,false,true);
@@ -656,6 +666,8 @@ void UArenaGearPool::ShowPulse(FVector From,FVector End,FVector Normal,uint8 Sty
             const float Life=Item->Form==EForm::SaltPrism?.45f:Item->Form==EForm::Reach?.19f:.38f;
             Ribbon(Start,End,Tint,Item->Form==EForm::Reach?.69f:1.15f,3.8f,Life);
             if(!Reduced) Ribbon(Start,End,FLinearColor(.68f,.78f,.90f),2.2f,1.2f,Life*.7f);
+            if(!OverridePack && !bMeleeWeapon && !Suppressed && bCanRenderFX)
+                NiagaraFX->SpawnTracer(State,Start,End,Tint,1.10f,Reduced);
         }else if(Distance>Clear){
             Travel=FMath::Clamp(.018f+Distance*.000014f,.024f,.062f);
             const float Length=FMath::Min(.22f*(Distance-Clear),Fan?4.f:Suppressed?5.f:9.f);
@@ -664,6 +676,8 @@ void UArenaGearPool::ShowPulse(FVector From,FVector End,FVector Normal,uint8 Sty
             const FVector Inset=Forward*(Length*.5f);
             Pulses->Add(State,Tint,Start+Inset,End-Inset,FVector::ZeroVector,Length,Width,
                         Glow*Gain,Travel,0,false,false,true,FVector::ZeroVector,true);
+            if(!OverridePack && !bMeleeWeapon && !Suppressed && bCanRenderFX)
+                NiagaraFX->SpawnTracer(State,Start,End,Tint,Fan?0.48f:0.72f,Reduced);
         }
     }else if(Type==EPath::Contact){
         const float Reach=FMath::Min(Distance,135.f);
@@ -839,7 +853,9 @@ bool FArenaSaltSurfacesTest::RunTest(const FString&)
     State->Winner=-1;
     Pool->ShowPulse(Start,End,FVector::UpVector,9+7,false,TEXT("salt"),false,E::Metal);
     Pool->ShowPulse(Start,End,FVector::ZeroVector,9+7,false,TEXT("salt"),false,E::None);
-    TestFalse(TEXT("Knife hit and miss spawn no pulse or impact FX"),Pool->Pulses.IsValid() || Pool->NiagaraFX.IsValid());
+    Pool->ShowPulse(Start,End,FVector::UpVector,uint8(ArenaCatalog::Rows(TEXT("relay")).Num()+1),false,TEXT("relay"),false,E::Metal);
+    Pool->ShowPulse(Start,End,FVector::ZeroVector,uint8(ArenaCatalog::Rows(TEXT("relay")).Num()+1),false,TEXT("relay"),false,E::None);
+    TestFalse(TEXT("Knife and Wrench hit and miss spawn no pulse or impact FX"),Pool->Pulses.IsValid() || Pool->NiagaraFX.IsValid());
     auto* Guide=World->SpawnActor<AImpactRig>();
     FHitResult GuideHit(Guide,nullptr,End,FVector::UpVector);
     GuideHit.bBlockingHit=true;
@@ -957,7 +973,7 @@ bool FArenaPulseArtTest::RunTest(const FString&)
     TestTrue(TEXT("Projectile contacts still detonate"),IsBlast(EPath::Field,false));
     TestTrue(TEXT("Nexus orb impact is distinct from a beam combo"),
         Path(F::Nexus,true)==EPath::Field && Path(F::Nexus,true,true)==EPath::Beam && Path(F::Nexus,false)==EPath::Beam);
-    TestTrue(TEXT("Contact stays local"),Path(F::Knot,false)==EPath::Contact && Path(F::Flux,true)==EPath::Contact);
+    TestTrue(TEXT("Contact stays local"),Path(F::Knot,false)==EPath::Contact && Path(F::Wrench,false)==EPath::Contact && Path(F::Flux,true)==EPath::Contact);
     TestTrue(TEXT("Utility and primary differ"),Path(F::Chime,true)==EPath::Utility && Path(F::Chime,false)==EPath::Trace);
     TestTrue(TEXT("Explicit energy only"),Path(F::Arc,false)==EPath::Arc &&
         Path(F::Beam,true)==EPath::Beam && Path(F::Prism,false)==EPath::Beam && Path(F::SaltPrism,true)==EPath::Trace);

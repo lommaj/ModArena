@@ -607,39 +607,72 @@ def district():
 def frontier():
     w,d=rows[1][5]/2,rows[1][6]/2
     def mesa_rock(cx,cy,h,r,mats,n=28,tiers=5):
-        """Weathered multi-tiered matte sandstone mesa/butte with craggy cliff displacement."""
+        """Weathered multi-tiered matte sandstone mesa/butte with smooth continuous cliff strata."""
         p1=rng.uniform(0,tau)
         p2=rng.uniform(0,tau)
         p3=rng.uniform(0,tau)
-        radii=[1.0+0.14*sin(2*tau*k/n+p1)+0.09*sin(3*tau*k/n+p2)+0.07*cos(5*tau*k/n+p3)+0.05*sin(7*tau*k/n+p1+p3) for k in range(n)]
+        radii=[1.0+0.13*sin(2*tau*k/n+p1)+0.08*sin(3*tau*k/n+p2)+0.05*cos(5*tau*k/n+p3) for k in range(n)]
+        ridge_dz=[0.045*sin(2*tau*k/n+p2)+0.03*cos(3*tau*k/n+p1) for k in range(n)]
         z0=-120.0
         for t in range(tiers):
             f0=t/tiers
             f1=(t+1)/tiers
             za=z0+(h-z0)*f0
             zb=z0+(h-z0)*f1
-            s0=(1.28-0.38*f0)
-            s1=(1.28-0.38*f1)*rng.uniform(0.90,0.97)
-            ox=rng.uniform(-0.05,0.05)*r
-            oy=rng.uniform(-0.05,0.05)*r
-            bot=[V((cx+ox+r*s0*radii[k]*rng.uniform(0.94,1.06)*cos(tau*k/n),
-                    cy+oy+r*s0*radii[k]*rng.uniform(0.94,1.06)*sin(tau*k/n),
-                    za+(rng.uniform(-35,35) if t>0 else 0))) for k in range(n)]
-            top=[V((cx+ox+r*s1*radii[k]*rng.uniform(0.94,1.06)*cos(tau*k/n),
-                    cy+oy+r*s1*radii[k]*rng.uniform(0.94,1.06)*sin(tau*k/n),
-                    zb+rng.uniform(-35,35))) for k in range(n)]
+            s0=1.26-0.36*f0
+            s1=(1.26-0.36*f1)*0.96
+            dz0=(h-z0)*f0 if t>0 else 0.0
+            dz1=(h-z0)*f1
+            bot=[V((cx+r*s0*radii[k]*cos(tau*k/n),
+                    cy+r*s0*radii[k]*sin(tau*k/n),
+                    za+dz0*ridge_dz[k])) for k in range(n)]
+            top=[V((cx+r*s1*radii[k]*cos(tau*k/n),
+                    cy+r*s1*radii[k]*sin(tau*k/n),
+                    zb+dz1*ridge_dz[k])) for k in range(n)]
             prism(bot,top,mats[t%len(mats)])
-    # Continuous overlapping matte rock canyon rim (Badlands/Dustbowl: Talus+Sienna; Well: Talus+Stone)
-    count=34
-    for i in range(count):
-        a=tau*i/count+rng.uniform(-0.04,0.04)
-        rad_jitter=rng.uniform(0.92,1.12)
-        x,y=cos(a)*(w+2450)*rad_jitter,sin(a)*(d+2450)*rad_jitter
-        h=rng.uniform(760,1850)
-        r=rng.uniform(860,1480)
-        if name in ['Badlands','Dustbowl']:
-            mesa_rock(x,y,h,r,['Talus','Sienna','Talus','Sienna','Talus'],n=28,tiers=5)
-        else:
+    # Continuous overlapping matte rock canyon rim using a superellipse perimeter so corners,
+    # end sheds, wind turbine, and water tower legs stay completely clear of the rock skirt.
+    # Well ring is pushed further outward (w+3250, d+3250, r=700..1080) to silhouette all rear sheds.
+    count=48
+    def _rim_pt(angle,rx,ry,exp_p=0.42):
+        ca,sa=cos(angle),sin(angle)
+        return (copysign(abs(ca)**exp_p,ca)*rx, copysign(abs(sa)**exp_p,sa)*ry)
+    def _rim_samples(rx,ry,exp_p,m=44):
+        dense=480
+        pts=[_rim_pt(tau*k/dense,rx,ry,exp_p) for k in range(dense+1)]
+        cum=[0.0]
+        for k in range(dense):
+            cum.append(cum[-1]+hypot(pts[k+1][0]-pts[k][0],pts[k+1][1]-pts[k][1]))
+        total=cum[-1]
+        out=[]
+        idx=0
+        for i in range(m):
+            target=total*i/m
+            while idx<dense-1 and cum[idx+1]<target:
+                idx+=1
+            seg=max(1e-6,cum[idx+1]-cum[idx])
+            f=(target-cum[idx])/seg
+            px=pts[idx][0]+(pts[idx+1][0]-pts[idx][0])*f
+            py=pts[idx][1]+(pts[idx+1][1]-pts[idx][1])*f
+            ang=atan2(py,px)
+            out.append((ang,px,py))
+        return out
+    if name in ['Badlands','Dustbowl']:
+        rim=_rim_samples(w+3050,d+2950,0.42,count)
+        for a,bx,by in rim:
+            rad_jitter=rng.uniform(0.97,1.03)
+            x,y=bx*rad_jitter,by*rad_jitter
+            # Smooth harmonic rim height keeps the Sienna stratum aligned across adjacent blocks
+            h=1360.0+240.0*sin(3.0*a+0.4)+150.0*cos(5.0*a-0.7)
+            r=rng.uniform(760,1080)
+            mesa_rock(x,y,h,r,['Talus','Talus','Sienna','Talus','Talus'],n=28,tiers=5)
+    else:
+        rim=_rim_samples(w+3250,d+3250,0.45,count)
+        for a,bx,by in rim:
+            rad_jitter=rng.uniform(0.97,1.03)
+            x,y=bx*rad_jitter,by*rad_jitter
+            h=rng.uniform(860,1780)
+            r=rng.uniform(700,1080)
             mesa_rock(x,y,h,r,['Talus','Stone','Talus','Stone'],n=24,tiers=4)
     for s in [-1,1]:
         x,y=(w+649)*s,860*s

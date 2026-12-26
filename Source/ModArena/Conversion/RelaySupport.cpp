@@ -1,11 +1,28 @@
 #include "RelayMode.h"
 #include "RelayField.h"
 #include "../ArenaCatalog.h"
+#include "../ArenaVFX.h"
 #include "Engine/World.h"
 #include "GameFramework/PlayerController.h"
+#include "Misc/App.h"
 
 namespace
 {
+bool CanEmitSupportVFX(const AArenaState* State)
+{
+    return IsValid(State) &&
+           State->GetNetMode() != NM_DedicatedServer &&
+           FApp::CanEverRender() &&
+           !GUsingNullRHI;
+}
+
+bool IsViewerReduced(const UWorld* World)
+{
+    const auto* PC = World ? World->GetFirstPlayerController() : nullptr;
+    const auto* Viewer = PC ? Cast<AArenaRunner>(PC->GetPawn()) : nullptr;
+    return Viewer && (Viewer->bReduced || Viewer->EffectsPreset == 0);
+}
+
 constexpr float RelaySupportRange=600.f;
 constexpr float SupportCooldown=Relay::Cooldown;
 constexpr float HasteSeconds=3.f, BarrierSeconds=5.f;
@@ -164,7 +181,14 @@ void ARelayMode::Support(ARelayRunner* Source)
             Source->RoleDenied(HasPatient?Relay::OutOfReach:Relay::TeamFull);
         return;
     }
-    if(Choice==Relay::Spy) Source->BreakDisguise();
+    if(Choice==Relay::Spy){
+        if((Source->DisguiseTeam>=0 || Source->bFeigning) && CanEmitSupportVFX(Match)){
+            if(FArenaNiagaraPool* FX=FArenaNiagaraPool::SharedForState(Match))
+                FX->SpawnAbilityPulse(Match,Source->GetActorLocation(),FVector::UpVector,
+                    FLinearColor(.58f,.60f,.64f),0.9f,TEXT("DisguisePuff"),IsViewerReduced(GetWorld()));
+        }
+        Source->BreakDisguise();
+    }
     Source->ReadyAt=Now+SupportCooldown;
     Source->ForceNetUpdate();
     Record(TEXT("relay.support"),Source,Choice);
@@ -175,6 +199,13 @@ void ARelayMode::Support(ARelayRunner* Source)
         case Relay::Mender:{
             const int32 Restored=RelayField::Treat(*Ally,35,false,Match->GetServerWorldTimeSeconds());
             Record(TEXT("relay.restore"),Ally,Restored);
+            if(CanEmitSupportVFX(Match)){
+                if(FArenaNiagaraPool* FX=FArenaNiagaraPool::SharedForState(Match)){
+                    const FVector Target=(Ally!=Source)?Ally->GetActorLocation():(Source->GetActorLocation()+FVector(0,0,72));
+                    FX->SpawnAbilityPulse(Match,Source->GetActorLocation()+FVector(0,0,18),Target,
+                        FLinearColor(.12f,1.f,.44f),0.95f,TEXT("MedicBeam"),IsViewerReduced(GetWorld()));
+                }
+            }
             break;
         }
         case Relay::Anchor:
@@ -255,7 +286,14 @@ int32 ARelayMode::FilterDamage(AArenaRunner* Player,int32 Damage)
 {
     auto* P=Cast<ARelayRunner>(Player);
     if(!P || Damage<=0) return Damage;
-    if(P->DisguiseTeam>=0 || P->bFeigning) P->BreakDisguise();
+    if(P->DisguiseTeam>=0 || P->bFeigning){
+        if(CanEmitSupportVFX(Match)){
+            if(FArenaNiagaraPool* FX=FArenaNiagaraPool::SharedForState(Match))
+                FX->SpawnAbilityPulse(Match,P->GetActorLocation(),FVector::UpVector,
+                    FLinearColor(.58f,.60f,.64f),0.9f,TEXT("DisguisePuff"),IsViewerReduced(GetWorld()));
+        }
+        P->BreakDisguise();
+    }
     if(!P->Barrier || P->BarrierUntil<=Match->Elapsed) return P->AbsorbArmor(Damage);
     const int32 Used=FMath::Min<int32>(Damage,P->Barrier);
     P->Barrier-=Used;
@@ -280,7 +318,11 @@ void ARelayMode::AlternateContact(AArenaRunner* Player,AArenaRunner* Target)
     if(P->RelayRole==Relay::Mender){
         // Medic bio-infection contagion on enemy contact (spreads to enemy teammates within 140 cm).
         const double Now=Match->GetServerWorldTimeSeconds();
-        RelayField::Infect(*P,*Enemy,Now,Now+10.);
+        if(RelayField::Infect(*P,*Enemy,Now,Now+10.) && CanEmitSupportVFX(Match)){
+            if(FArenaNiagaraPool* FX=FArenaNiagaraPool::SharedForState(Match))
+                FX->SpawnAbilityPulse(Match,Enemy->GetActorLocation()+FVector(0,0,12),FVector::UpVector,
+                    FLinearColor(.36f,.92f,.14f),0.92f,TEXT("InfectionHaze"),IsViewerReduced(GetWorld()));
+        }
         if(P->Health>0 && P->Health<P->MaxHP()){
             const int32 Restored=FMath::Min(8,P->MaxHP()-P->Health);
             P->Health+=Restored;

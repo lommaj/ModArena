@@ -833,66 +833,94 @@ def build_knot(body, act):
     t_cyl(7.65, 0.0, 4.45, 1.18, 1.68, 1.12, 'DarkSteel', n=24, bevel=0.08)
 
     # 4. Clip-point fullered & serrated M9 steel blade (s = 8.3 .. s_tip = 29.92)
-    # True diamond-tapered cross-section: thick flat spine, deep fuller channel, sharp honed bevel edge!
+    # Single continuous closed-manifold loft (ZERO internal dividing caps or material jump seams!)
+    # Material is assigned per grind-plane face: RawSteel flats/spine, BladeEdge honed cutting bevel.
     blade_len = s_tip - 8.3  # ~21.62 cm
-    # Blade spine sits at z = +2.10, belly at z = -2.25 tapering to needle tip at (s_tip, 0, 0)!
-    # Use clean layered loft for crisp grind planes!
-    def build_blade_section(s0, s1, z_top0, z_top1, z_mid0, z_mid1, z_bot0, z_bot1, thk0, thk1, mat_name):
-        # 6-point cross-section (spine_L, spine_R, shoulder_R, edge, shoulder_L, back_spine)
-        def ring(s, zt, zm, zb, th):
-            return [
-                Vector((s, -th, zt)),
-                Vector((s, th, zt)),
-                Vector((s, th, zm)),
-                Vector((s, 0.02, zb)),
-                Vector((s, -th, zm)),
-            ]
-        r0 = ring(s0, z_top0, z_mid0, z_bot0, thk0)
-        r1 = ring(s1, z_top1, z_mid1, z_bot1, thk1)
-        bm = bmesh.new()
-        v0 = [bm.verts.new(p) for p in r0]
-        v1 = [bm.verts.new(p) for p in r1]
-        n = len(v0)
-        for i in range(n):
-            j = (i + 1) % n
-            bm.faces.new([v0[i], v1[i], v1[j], v0[j]])
-        bm.faces.new(list(reversed(v0)))
-        bm.faces.new(v1)
-        bmesh.ops.transform(bm, matrix=xf, verts=bm.verts[:])
-        body.add_bm(bm, mat_name, edge_bevel=0.0, segs=1)
+    s_clip = 8.3 + blade_len * 0.56   # ~20.4 cm where clip-point swedge begins sloping smoothly
+    s_belly = 8.3 + blade_len * 0.60  # smooth upward belly sweep into needle point
 
-    s_clip = 8.3 + blade_len * 0.56  # ~20.4 cm where clip-point swedge dives down!
-    s_edge_up = 8.3 + blade_len * 0.68
-    # Main straight blade body
-    build_blade_section(8.3, s_clip, 2.05, 1.98, -0.55, -0.55, -2.20, -2.25, 0.34, 0.32, 'RawSteel')
-    # Mid clip-point section (spine clips gently toward tip)
-    build_blade_section(s_clip, s_edge_up, 1.98, 1.38, -0.55, -0.30, -2.25, -1.85, 0.32, 0.24, 'RawSteel')
-    # Needle-sharp tip tapering EXACTLY to (s_tip, 0, 0) -> world (27.61, 0.0, 6.53)!
-    build_blade_section(s_edge_up, s_tip, 1.38, 0.0, -0.30, 0.0, -1.85, 0.0, 0.24, 0.015, 'BladeEdge')
+    def smooth01(t):
+        t = max(0.0, min(1.0, t))
+        return t * t * (3.0 - 2.0 * t)
 
-    # Polished bright metallic lower bevel strip (visual edge pop!)
-    def build_edge_strip(s0, s1, zm0, zm1, zb0, zb1, th0, th1):
-        def ring(s, zm, zb, th):
-            return [
-                Vector((s, -th, zm)),
-                Vector((s, th, zm)),
-                Vector((s, 0.012, zb)),
-            ]
-        r0 = ring(s0, zm0, zb0, th0)
-        r1 = ring(s1, zm1, zb1, th1)
-        bm = bmesh.new()
-        v0 = [bm.verts.new(p) for p in r0]
-        v1 = [bm.verts.new(p) for p in r1]
-        for i in range(3):
-            j = (i + 1) % 3
-            bm.faces.new([v0[i], v1[i], v1[j], v0[j]])
-        bm.faces.new(list(reversed(v0)))
-        bm.faces.new(v1)
-        bmesh.ops.transform(bm, matrix=xf, verts=bm.verts[:])
-        body.add_bm(bm, 'BladeEdge', edge_bevel=0.0, segs=1)
+    def blade_station(s):
+        # Smooth continuous dorsal spine profile
+        if s <= s_clip:
+            tc = (s - 8.3) / (s_clip - 8.3)
+            z_top = 2.05 - 0.07 * tc
+        else:
+            tc = (s - s_clip) / (s_tip - s_clip)
+            # Gentle concave-to-straight clip-point dive meeting tip cleanly at z=0.018
+            z_top = 1.98 * (1.0 - tc ** 1.08) + 0.018 * (tc ** 1.08)
 
-    build_edge_strip(8.9, s_clip, -1.45, -1.48, -2.24, -2.29, 0.24, 0.23)
-    build_edge_strip(s_clip, s_edge_up, -1.48, -1.15, -2.29, -1.88, 0.23, 0.17)
+        # Smooth continuous cutting-edge belly profile
+        if s <= s_belly:
+            tb = (s - 8.3) / (s_belly - 8.3)
+            z_bot = -2.20 - 0.06 * sin(tb * pi)
+        else:
+            tb = (s - s_belly) / (s_tip - s_belly)
+            z_bot = -2.20 * (1.0 - smooth01(tb) * 0.65 - tb * 0.35) - 0.018 * tb
+
+        # Grind shoulder line rides smoothly midway up the blade, converging proportionally to tip
+        h_span = z_top - z_bot
+        z_mid = z_bot + h_span * 0.28
+
+        # Cross-section thickness stays planar along body, then tapers monotonically (smooth cosine) to tip
+        if s <= s_clip:
+            tt = 0.0
+        else:
+            tt = (s - s_clip) / (s_tip - s_clip)
+        taper = 0.5 * (1.0 + cos(pi * (tt ** 1.35)))
+        th_sh = max(0.018, 0.34 * (0.05 + 0.95 * taper))
+        th_sp = max(0.014, 0.33 * (0.04 + 0.96 * taper))
+        th_ed = max(0.008, 0.016 * (0.50 + 0.50 * taper))
+
+        # 6-point symmetric flat-ground blade ring:
+        # 0:spine_L, 1:spine_R, 2:shoulder_R, 3:edge_R, 4:edge_L, 5:shoulder_L
+        return [
+            Vector((s, -th_sp, z_top)),
+            Vector((s,  th_sp, z_top)),
+            Vector((s,  th_sh, z_mid)),
+            Vector((s,  th_ed, z_bot)),
+            Vector((s, -th_ed, z_bot)),
+            Vector((s, -th_sh, z_mid)),
+        ]
+
+    # Sample evenly along main blade + denser smooth stations through clip-point tip taper
+    blade_s = [8.3, 12.0, 16.0, s_clip]
+    for k in range(1, 10):
+        blade_s.append(s_clip + (s_tip - s_clip) * (k / 10.0))
+    blade_s.append(s_tip)
+
+    bm_b = bmesh.new()
+    b_rings = [[bm_b.verts.new(p) for p in blade_station(s)] for s in blade_s]
+    # Face material map: 0-1 spine (RawSteel), 1-2 right flat (RawSteel),
+    # 2-3 right bevel (BladeEdge), 3-4 edge micro-flat (BladeEdge),
+    # 4-5 left bevel (BladeEdge), 5-0 left flat (RawSteel)
+    face_mats = ['RawSteel', 'RawSteel', 'BladeEdge', 'BladeEdge', 'BladeEdge', 'RawSteel']
+    b_face_mat = []
+    for a, b in zip(b_rings[:-1], b_rings[1:]):
+        for i in range(6):
+            j = (i + 1) % 6
+            bm_b.faces.new([a[i], b[i], b[j], a[j]])
+            b_face_mat.append(face_mats[i])
+    # Only end-caps at ricasso base and non-degenerate tip micro-face
+    bm_b.faces.new(list(reversed(b_rings[0])))
+    b_face_mat.append('RawSteel')
+    bm_b.faces.new(b_rings[-1])
+    b_face_mat.append('BladeEdge')
+
+    bmesh.ops.transform(bm_b, matrix=xf, verts=bm_b.verts[:])
+    bmesh.ops.recalc_face_normals(bm_b, faces=bm_b.faces[:])
+    bm_b.verts.ensure_lookup_table()
+    bm_b.verts.index_update()
+    base_idx = len(body.v)
+    body.v.extend([tuple(v.co) for v in bm_b.verts])
+    for poly, mn in zip(bm_b.faces, b_face_mat):
+        if poly.calc_area() > 1e-8:
+            body.f.append(tuple(base_idx + v.index for v in poly.verts))
+            body.m.append(mn)
+    bm_b.free()
 
     # Raised machined twin fuller guide ribs framing a proud non-coplanar dark trough + wire-cutter bezel!
     for side in (-1, 1):

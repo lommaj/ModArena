@@ -92,13 +92,16 @@ private:
     bool Publish(class ASaltRunner& OwnerRunner,const FSaltDrop* Taken=nullptr);
     int32 LastDrop=0;
     UPROPERTY(Transient) TMap<int32,TObjectPtr<UStaticMeshComponent>> FloorModels;
+    UPROPERTY(Transient) TObjectPtr<UStaticMeshComponent> CoreModel;
+    UPROPERTY(Transient) TObjectPtr<class UPointLightComponent> CoreBlink;
 public:
     UPROPERTY(Replicated) double ReconnectUntil=0;
     UPROPERTY(Replicated) int32 Round=1;
     UPROPERTY(Replicated) int32 Attacking=0;
     UPROPERTY(Replicated) int32 Progress=0;
     UPROPERTY(Replicated) int32 Site=-1;
-    UPROPERTY(Replicated) FSaltDefusalNetState DefusalNet;
+    UPROPERTY(ReplicatedUsing=OnRep_DefusalNet) FSaltDefusalNetState DefusalNet;
+    UFUNCTION() void OnRep_DefusalNet();
     UPROPERTY(Replicated) FSaltHostageNetState HostageNet;
     UPROPERTY(Replicated) TArray<FSaltRadarBlip> RadarBlips;
     UPROPERTY(Replicated) double LiveStartedAt=0;

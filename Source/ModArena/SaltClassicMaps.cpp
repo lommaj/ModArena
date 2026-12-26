@@ -24,11 +24,11 @@ FVector Start(const FString& Layout, int32 Side, int32 Slot)
     if (Layout == TEXT("DustII"))
         return Side == 0 ? SaltMapCommon::FortPoint(505,949,527)+FVector(Row,Offset,0) : SaltMapCommon::FortPoint(550,260,42)+FVector(-Row,Offset,0);
     if (Layout == TEXT("Inferno"))
-        return Side == 0 ? FVector(-2250.0 + Row, -240.0 + Offset, 92.0) : FVector(2160.0 - Row, 180.0 + Offset, 92.0);
+        return Side == 0 ? FVector(-3020.0 + Row, -260.0 + Offset, 92.0) : FVector(2940.0 - Row, 120.0 + Offset, 92.0);
     if (Layout == TEXT("Nuke"))
-        return Side == 0 ? FVector(-2200.0 + Row, -180.0 + Offset, 92.0) : FVector(2120.0 - Row, -120.0 + Offset, 92.0);
+        return Side == 0 ? FVector(-2780.0 + Row, -260.0 + Offset, 92.0) : FVector(2780.0 - Row, -40.0 + Offset, 92.0);
     if (Layout == TEXT("Office"))
-        return Side == 0 ? FVector(-2050.0 + Row, Offset, 92.0) : FVector(1860.0 - Row, Offset, 92.0);
+        return Side == 0 ? FVector(-2580.0 + Row, -80.0 + Offset, 92.0) : FVector(2580.0 - Row, 180.0 + Offset, 284.0);
     return Saltworks::Start(Side, Slot);
 }
 
@@ -38,11 +38,11 @@ FVector Site(const FString& Layout, int32 Index)
     if (Layout == TEXT("DustII"))
         return Index == 0 ? SaltMapCommon::FortPoint(818,206,495) : SaltMapCommon::FortPoint(205,156,220);
     if (Layout == TEXT("Inferno"))
-        return Index == 0 ? FVector(1360.0, -1180.0, 0.0) : FVector(1260.0, 1280.0, 0.0);
+        return Index == 0 ? FVector(1620.0, -1120.0, 0.0) : FVector(1440.0, 1460.0, 48.0);
     if (Layout == TEXT("Nuke"))
-        return Index == 0 ? FVector(760.0, -240.0, 260.0) : FVector(760.0, 240.0, 0.0);
+        return Index == 0 ? FVector(620.0, -300.0, 260.0) : FVector(620.0, 120.0, 0.0);
     if (Layout == TEXT("Office"))
-        return Index == 0 ? FVector(1280.0, -760.0, 0.0) : FVector(1380.0, 720.0, 0.0);
+        return Index == 0 ? FVector(1880.0, -1520.0, 192.0) : FVector(1920.0, 1340.0, 192.0);
     return Saltworks::Site(Index);
 }
 
@@ -55,13 +55,13 @@ double SiteRadius(const FString& Layout)
 FVector HostageStart(const FString& Layout, int32 Index)
 {
     if (Layout == TEXT("Office"))
-        return Index == 0 ? FVector(1280.0, -760.0, 92.0) : FVector(1380.0, 720.0, 92.0);
+        return Index == 0 ? FVector(1880.0, -1520.0, 284.0) : FVector(1920.0, 1340.0, 284.0);
     return Index == 0 ? Site(Layout, 0) + FVector(0, 0, 92.0) : Site(Layout, 1) + FVector(0, 0, 92.0);
 }
 
 FVector RescueZone(const FString& Layout)
 {
-    if (Layout == TEXT("Office")) return FVector(-2020.0, 0.0, 0.0);
+    if (Layout == TEXT("Office")) return FVector(-2520.0, -80.0, 0.0);
     return Start(Layout, 0, 0) - FVector(0, 0, 92.0);
 }
 
@@ -69,9 +69,9 @@ FVector2D RadarBounds(const FString& Layout)
 {
     if (Layout == TEXT("Saltworks")) return FVector2D(2100.0, 1650.0);
     if (Layout == TEXT("DustII")) return FVector2D(7344.0, 7344.0);
-    if (Layout == TEXT("Inferno")) return FVector2D(2700.0, 2000.0);
-    if (Layout == TEXT("Nuke")) return FVector2D(2600.0, 1900.0);
-    if (Layout == TEXT("Office")) return FVector2D(2500.0, 1800.0);
+    if (Layout == TEXT("Inferno")) return FVector2D(3400.0, 2600.0);
+    if (Layout == TEXT("Nuke")) return FVector2D(3200.0, 2500.0);
+    if (Layout == TEXT("Office")) return FVector2D(3100.0, 2300.0);
     return FVector2D(2200.0, 1700.0);
 }
 }

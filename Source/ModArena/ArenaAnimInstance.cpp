@@ -969,7 +969,11 @@ void UArenaLocomotionAnimInstance::PlayCombatImpact(const FArenaWounds& Event, d
 {
     // Recreate overlapping hits on the authoritative timeline. Late packets
     // resume at the matching phase rather than starting another full drop.
-    static const FName Joints[]={"lowerarm_l","lowerarm_r","calf_l","calf_r","head","spine_03"};
+    static const FName DistalJoints[]={"lowerarm_l","lowerarm_r","calf_l","calf_r","head","spine_03"};
+    static const FName ProximalJoints[]={"upperarm_l","upperarm_r","thigh_l","thigh_r","head","spine_03"};
+    auto BoneFor=[](uint8 Region,uint8 Proximal){
+        return (Proximal && Region<4)?ProximalJoints[Region]:DistalJoints[Region];
+    };
     FArenaReaction Response;
     double Clock=0.;
     // A valid contact can predate creation of the sender's skeletal mesh.
@@ -982,7 +986,7 @@ void UArenaLocomotionAnimInstance::PlayCombatImpact(const FArenaWounds& Event, d
         if(Mesh) Direction=Mesh->GetComponentTransform().InverseTransformVectorNoScale(Direction);
         if(Direction.IsNearlyZero()) Direction=FVector(0,-1,0);
         const bool Missing=Event.Region<4 && (Event.Missing&(1<<Event.Region));
-        Response.Strike(Joints[Missing?5:Event.Region],FVector::ZeroVector,Direction,
+        Response.Strike(Missing?DistalJoints[5]:BoneFor(Event.Region,Event.Proximal),FVector::ZeroVector,Direction,
             Event.Energy==1?.62f:.92f,true,false,!Proxy.bAirborne,0.f,0.f,0,true);
         Clock=Event.At;
     }
@@ -999,7 +1003,7 @@ void UArenaLocomotionAnimInstance::PlayCombatImpact(const FArenaWounds& Event, d
         const uint32 Seed=HashCombineFast(GetTypeHash(H.At),uint32(Event.Life));
         const float Variation=FRandomStream(int32(Seed)).GetFraction()*2.f-1.f;
         const FVector Travel=H.LocalDirection.IsNearlyZero()?FVector(0,-1,0):FVector(H.LocalDirection);
-        Response.Strike(Joints[Lost || Unsupported?5:H.Region],H.LocalOffset,Travel,
+        Response.Strike(Lost || Unsupported?DistalJoints[5]:BoneFor(H.Region,H.Proximal),H.LocalOffset,Travel,
             H.Strength*.01f,true,H.Support==2,H.Support!=0,0.f,Variation,H.Style,true);
         if(!Lost && !Unsupported && (H.Region==2 || H.Region==3) && (H.Support==1 || H.Support==3))
             Response.LoadStride(H.Region==3, FMath::Max(.55f, H.Strength*.01f)*(H.Support==3?1.15f:.85f));

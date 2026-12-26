@@ -32,7 +32,10 @@ bool FWorkshopCheck::RunTest(const FString&)
     auto* Builder=CastChecked<ARelayRunner>(Mode->Players[0]);
     const int32 Side=Builder->Scorecard()->Team;
     S->Warmup=0;
-    Builder->SetActorLocation(Mode->Fortress->Spawns[Side][0]);
+    TArray<FVector> ActiveSpawns;
+    const FVector StartAt=(Mode->GetActiveStageSpawns(Side,ActiveSpawns) && !ActiveSpawns.IsEmpty())
+        ? ActiveSpawns[0] : Mode->Fortress->Spawns[Side][0];
+    Builder->SetActorLocation(StartAt);
     Builder->SelectRole(Relay::Engineer);
     if(!TestEqual(TEXT("Human selects Engineer at spawn"),int32(Builder->RelayRole),int32(Relay::Engineer))) return false;
     if(S->AttackDefendGame()){

@@ -12,6 +12,7 @@ namespace RelayBlast
     void Airblast(ARelayRunner& Shooter, FVector Start, FVector Aim);
 }
 class UStaticMeshComponent;
+class UPointLightComponent;
 
 UENUM()
 enum class ERelayGrenadeKind : uint8
@@ -75,4 +76,37 @@ public:
 
 private:
     UPROPERTY(Transient) TObjectPtr<UStaticMeshComponent> Shell;
+};
+
+// Demoman (Warden) timed breaching Detpack (5s / 20s / 50s fuse; enemy Scout disarms; breaches FortressGrates).
+UCLASS()
+class ARelayDetpack : public AActor
+{
+    GENERATED_BODY()
+public:
+    ARelayDetpack();
+    virtual void Tick(float Dt) override;
+    virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& Out) const override;
+
+    static constexpr float DisarmRadius = 120.f;
+    static constexpr float BlastRadius = 380.f;
+    static constexpr int32 MaxDamage = 260;
+
+    UPROPERTY(Replicated) int32 Team = 0;
+    UPROPERTY(Replicated) int32 OwnerPlayerId = INDEX_NONE;
+    UPROPERTY(Replicated) float FuseRemaining = 5.f;
+    UPROPERTY(Replicated) bool bArmed = false;
+    TWeakObjectPtr<ARelayRunner> Planter;
+
+    static float SanitizeFuse(float FuseSeconds);
+    static ARelayDetpack* PlantDetpack(UWorld* World, ARelayRunner* Source, const FVector& At, float FuseSeconds = 5.f);
+    static int32 CountFor(const ARelayRunner* Runner);
+    static int32 BreachGratesInRadius(UWorld* World, const FVector& Origin, float Radius = BlastRadius);
+    bool TryDisarmBy(ARelayRunner* Disarmer);
+    void Detonate();
+
+private:
+    UPROPERTY(Transient) TObjectPtr<UStaticMeshComponent> Shell;
+    UPROPERTY(Transient) TObjectPtr<UPointLightComponent> StatusLight;
+    float PulsePhase = 0.f;
 };

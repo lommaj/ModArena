@@ -848,6 +848,7 @@ void ASaltRunMode::SyncDefusalNet()
     N.ProgressPct=Defusal.ProgressPercent();
     N.FuseRemaining=Defusal.FuseRemaining;
     N.CoreLocation=Defusal.CoreLocation;
+    State->OnRep_DefusalNet();
     State->ForceNetUpdate();
 }
 

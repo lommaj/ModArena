@@ -15,7 +15,7 @@ class UStaticMeshComponent;
 // dedicated servers.
 struct MODARENA_API FArenaNiagaraPool
 {
-    enum class EKind : uint8 { Impact, Blast, Count };
+    enum class EKind : uint8 { Impact, Blast, Muzzle, Tracer, Count };
 
     static constexpr int32 Limit = 32;
     static constexpr int32 LightLimit = 8;
@@ -106,8 +106,16 @@ struct MODARENA_API FArenaNiagaraPool
 
     bool EnsureAssets();
     bool HasAssets() const;
+    bool HasAsset(EKind Kind) const;
+    bool HasAllAssets() const;
+
+    static FArenaNiagaraPool* SharedForState(AArenaState* State);
+    static void UpdateSharedForState(AArenaState* State, float Dt, bool Stop);
 
     void SpawnImpact(AArenaState* State, const FVector& At, const FVector& Normal, const FLinearColor& Tint, float Scale, bool Reduced);
+    void SpawnMuzzle(AArenaState* State, const FVector& At, const FRotator& Rot, const FLinearColor& Tint, float Scale, bool Reduced);
+    void SpawnTracer(AArenaState* State, const FVector& From, const FVector& To, const FLinearColor& Tint, float Scale, bool Reduced);
+    void SpawnAbilityPulse(AArenaState* State, const FVector& At, const FVector& TargetOrDir, const FLinearColor& Tint, float Scale, FName KindTag, bool Reduced);
     void StampScorch(AArenaState* State, FVector At, FVector Normal, float Radius=62.f);
     void SpawnAmmoBurst(AArenaState* State, FVector At, FVector Normal, ArenaTimbre::EBlast Kind, bool Reduced);
     void SpawnBlast(AArenaState* State, const FVector& At, const FLinearColor& Tint, float Scale, bool Reduced, float SoundScale=1.f);
@@ -121,7 +129,8 @@ private:
     bool bLoaded = false;
 
     void Emit(AArenaState* State, EKind Kind, const FVector& At, const FRotator& Rot,
-              const FLinearColor& Tint, float Scale, float Duration);
+              const FLinearColor& Tint, float Scale, float Duration,
+              const FVector* EndPoint = nullptr, float LengthCm = 0.f);
     void UpdateBursts(float Dt, bool Stop);
     void EmitBlastLight(AArenaState* State, const FVector& At, const FLinearColor& Tint, float Scale, bool bIon = false);
 };

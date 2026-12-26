@@ -716,6 +716,14 @@ bool FArenaRenderWeaponGallery::RunTest(const FString&)
         {TEXT("SM_Crew_Weaver"),       TEXT("crew_weaver_rear"),       TEXT("/Game/Pickups/Relay/Crew"), TEXT("/Game/Pickups/Relay/Crew"), 152.0, 14.0},
         {TEXT("SM_Crew_EngineerPack"), TEXT("crew_engineerpack_back"), TEXT("/Game/Pickups/Relay/Crew"), TEXT(""),                           158.0, 12.0},
         {TEXT("SM_Crew_Detpack"),      TEXT("crew_detpack_top"),       TEXT("/Game/Pickups/Relay/Crew"), TEXT(""),                            65.0, 52.0},
+        // Wave 2 CS 1.6 / SaltProps157 (6 multi-material 2K PBR props on studio slate)
+        {TEXT("SM_Salt_HE"),           TEXT("salt_he"),                TEXT("/Game/Pickups/Salt/Props"), TEXT(""),                            74.0, 14.0},
+        {TEXT("SM_Salt_Smoke"),        TEXT("salt_smoke"),             TEXT("/Game/Pickups/Salt/Props"), TEXT(""),                            74.0, 12.0},
+        {TEXT("SM_Salt_Flash"),        TEXT("salt_flash"),             TEXT("/Game/Pickups/Salt/Props"), TEXT(""),                            74.0, 14.0},
+        {TEXT("SM_Salt_Molotov"),      TEXT("salt_molotov"),           TEXT("/Game/Pickups/Salt/Props"), TEXT(""),                            74.0, 12.0},
+        {TEXT("SM_Salt_C4"),           TEXT("salt_c4"),                TEXT("/Game/Pickups/Salt/Props"), TEXT(""),                            68.0, 26.0},
+        {TEXT("SM_Salt_C4"),           TEXT("salt_c4_top"),            TEXT("/Game/Pickups/Salt/Props"), TEXT(""),                            58.0, 58.0},
+        {TEXT("SM_Salt_DefuseKit"),    TEXT("salt_defusekit"),         TEXT("/Game/Pickups/Salt/Props"), TEXT(""),                            70.0, 24.0},
     };
 
     // Preload all static meshes, force texture mips resident, and flush shader/asset compilation

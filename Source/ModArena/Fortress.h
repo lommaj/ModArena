@@ -1,6 +1,10 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "Components/ActorComponent.h"
+#include "Fortress.generated.h"
+
+class UStaticMeshComponent;
 
 struct FFortressLift
 {
@@ -93,4 +97,52 @@ struct MODARENA_API FFortressMap
 
     static bool IsFortressLayout(const FString& Layout);
     static bool Load(const FString& Layout, FFortressMap& Out);
+};
+
+// Lightweight server/standalone-safe driver for Fortress v2 kinematic elevators and stage setup gates.
+UCLASS()
+class MODARENA_API UFortressMotion : public UActorComponent
+{
+    GENERATED_BODY()
+public:
+    UFortressMotion();
+
+    struct FElevatorEntry
+    {
+        FName Id=NAME_None;
+        TWeakObjectPtr<UStaticMeshComponent> Mesh;
+        FVector BaseXY=FVector::ZeroVector;
+        float BottomZ=0.f;
+        float TopZ=0.f;
+        float HalfHeight=16.f;
+        float Period=6.f;
+    };
+
+    struct FStageGateEntry
+    {
+        int32 StageIndex=0;
+        TWeakObjectPtr<UStaticMeshComponent> Mesh;
+        FVector ClosedCenter=FVector::ZeroVector;
+        float LiftHeight=320.f;
+        float OpenAlpha=0.f; // 0 = closed, 1 = lifted out of doorway
+    };
+
+    TArray<FElevatorEntry> Elevators;
+    TArray<FStageGateEntry> StageGates;
+    TMap<int32,float> StageSetupDurations;
+    int32 ActiveStage=0;
+    float SetupRemaining=0.f;
+    float ElapsedTime=0.f;
+    bool bHasStages=false;
+
+    void AddElevator(const FFortressElevator& Spec, UStaticMeshComponent* Comp);
+    void AddStageGate(int32 StageIndex, const FFortressGate& Spec, UStaticMeshComponent* Comp);
+    void ConfigureStages(const TArray<FFortressStage>& Stages);
+    void ActivateStage(int32 StageIndex);
+    void SetSetupRemaining(float Seconds);
+    void StepMotion(float Dt);
+    bool IsStageInSetup(int32 StageIndex) const { return bHasStages && ActiveStage==StageIndex && SetupRemaining>0.f; }
+    float GetGateOpenAlpha(int32 StageIndex) const;
+
+    virtual void TickComponent(float Dt, ELevelTick TickType, FActorComponentTickFunction* Fn) override;
 };

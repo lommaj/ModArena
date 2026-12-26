@@ -38,6 +38,7 @@ $versions=[ordered]@{
     Skyline='Skyline.csv'
     Workshop='Workshop.csv'
     Crew='Crew.csv'
+    SaltProps='SaltProps.csv'
     Current='Release131.csv'
 }
 $historical=@(foreach($version in $versions.Keys){if($PSBoundParameters[$version]){$version}})

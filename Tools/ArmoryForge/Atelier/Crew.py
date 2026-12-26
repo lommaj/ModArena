@@ -1336,26 +1336,38 @@ emit('SpyPack')
 # hazard caution strip, metal readout bar, full torso harness!
 rail(26, 20)
 harness(26, 20)
-# Welded main toolbox body (Oxide) + reinforced red-painted lid (Signal) + corner gussets
-box(-8.4, 0, -1.5, 10.8, 19.6, 18.8, O, 0.95)
+# Welded main toolbox body (lifted brushed Steel) + reinforced lid (Signal) + crisp Nickel trim/seams
+# Uses bright diffuse-capable Signal rear service panel & Bronze holster so D3D12 rear shadows never crush black.
+box(-8.4, 0, -1.5, 10.8, 19.6, 18.8, S, 0.95)
 box(-8.4, 0, 9.0, 11.4, 20.6, 4.6, A, 0.80)
-# Seam bezel lip separating lid from box + twin heavy toggle latches
-box(-8.4, 0, 6.9, 11.6, 20.9, 0.85, S, 0.16)
+# Crisp recessed shadow seam groove & raised Nickel bezel lip separating lid from box
+box(-8.4, 0, 6.45, 11.15, 20.1, 0.35, O, 0.06)
+box(-8.4, 0, 6.95, 11.6, 20.9, 0.72, N, 0.14)
+# Framed rear service access panel around lower wrench holder & LED readout (Signal catches diffuse fill!)
+box(-13.68, 0, -0.1, 0.34, 17.6, 12.2, O, 0.06)
+box(-13.80, 0, -0.1, 0.28, 16.8, 11.4, A, 0.10)
+for sy in (-8.15, 8.15):
+    for sz in (5.25, -5.45):
+        bolt(-13.98, sy, sz, 0.28, axis='X')
 for k in (-1, 1):
     box(-14.25, k * 5.8, 6.8, 0.95, 2.2, 4.2, N, 0.14)
     box(-14.62, k * 5.8, 7.6, 0.55, 1.4, 1.8, S, 0.08)
     # Corner gusset weld brackets
     for sz in (-9.6, 5.2):
-        box(-13.7, k * 9.4, sz, 1.4, 1.6, 2.8, S, 0.16)
+        box(-13.7, k * 9.4, sz, 1.4, 1.6, 2.8, N, 0.16)
 # Top carry handle on toolbox lid
 for k in (-1, 1):
     box(-8.4, k * 4.8, 11.8, 1.6, 1.4, 1.8, S, 0.16)
 hose([(-8.4, -4.8, 12.6), (-8.4, -3.5, 14.3), (-8.4, 0.0, 14.6), (-8.4, 3.5, 14.3), (-8.4, 4.8, 12.6)], 0.72, G, n=14)
-# Hazard caution stripe plate across lower toolbox back + glowing metal-level LED bar
-add_caution_strip((-13.92, 0, -7.8), (0, -1, 0), (0, 0, 1), 15.8, 2.85, u_tiles=4.0)
-box(-13.88, -2.5, 1.8, 0.65, 8.2, 3.2, S, 0.18)
+# Hazard caution stripe plate across lower toolbox back framed cleanly in Nickel + glowing metal-level LED bar
+box(-13.82, 0, -7.8, 0.22, 16.4, 3.35, O, 0.05)
+box(-13.86, 0, -6.12, 0.28, 16.5, 0.30, N, 0.05)
+box(-13.86, 0, -9.48, 0.28, 16.5, 0.30, N, 0.05)
+add_caution_strip((-13.98, 0, -7.8), (0, -1, 0), (0, 0, 1), 15.8, 2.85, u_tiles=4.0)
+box(-14.00, -2.5, 1.8, 0.42, 8.5, 3.5, O, 0.08)
+box(-14.10, -2.5, 1.8, 0.48, 8.1, 3.1, N, 0.14)
 for j in range(5):
-    box(-14.26, -5.0 + j * 1.25, 1.8, 0.28, 0.82, 1.85, I if j < 4 else B, 0.05)
+    box(-14.38, -5.0 + j * 1.25, 1.8, 0.26, 0.82, 1.85, I if j < 4 else B, 0.05)
 
 # RIGHT FLANK (+Y): External Metal / Ammo Canister with clear sight glass & brass cap
 can(-8.2, 13.6, 0, 3.85, 21.5, S)
@@ -1382,18 +1394,22 @@ for cy_off, cm in ((-11.8, A), (-14.1, O)):
     box(-6.9, cy_off, -6.3, 3.6, 1.05, 1.35, cm, 0.12, 22)
     box(-5.1, cy_off, -7.2, 1.8, 0.85, 0.95, N, 0.08, 32)
 
-# FRONT-LOWER RIGHT WRENCH HOLSTER + real sculpted hollow U-JAW open-end wrench!
-box(-14.2, 5.2, -0.8, 1.6, 3.8, 9.6, G, 0.22)
-box(-14.8, 5.2, 3.2, 1.1, 4.1, 1.4, S, 0.12)
+# FRONT-LOWER RIGHT WRENCH HOLSTER (lifted Bronze pouch + Nickel collar & rivets) + real sculpted hollow U-JAW open-end wrench!
+box(-14.08, 5.2, -0.8, 0.42, 4.2, 10.0, O, 0.08)
+box(-14.32, 5.2, -0.8, 1.48, 3.8, 9.6, B, 0.22)
+box(-14.36, 5.2, -5.45, 1.66, 4.05, 0.72, S, 0.12)
+box(-14.88, 5.2, 3.2, 1.1, 4.15, 1.35, N, 0.12)
+for ry in (3.75, 6.65):
+    bolt(-15.08, ry, -4.2, 0.22, axis='X')
 # Sculpted steel wrench shaft & REAL hollow U-shaped C-jaw head!
-box(-14.55, 5.2, 4.2, 0.72, 1.38, 7.6, N, 0.12)
+box(-14.68, 5.2, 4.2, 0.72, 1.38, 7.6, N, 0.12)
 jaw_poly = [
     (-1.35, 7.4), (-2.25, 8.8), (-2.10, 10.6), (-0.95, 11.35),
     (-0.78, 9.45), (0.78, 9.45), (0.95, 11.35), (2.10, 10.6),
     (2.25, 8.8), (1.35, 7.4),
 ]
-loft([[(-14.95, 5.2 + py, pz) for py, pz in jaw_poly],
-      [(-14.15, 5.2 + py, pz) for py, pz in jaw_poly]], N, 0.08)
+loft([[(-15.08, 5.2 + py, pz) for py, pz in jaw_poly],
+      [(-14.28, 5.2 + py, pz) for py, pz in jaw_poly]], N, 0.08)
 emit('EngineerPack')
 
 for key, obj in objects.items():

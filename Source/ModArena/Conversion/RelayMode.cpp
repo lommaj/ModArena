@@ -248,13 +248,58 @@ void ARelayMode::ConfigureMatch()
         UGameplayStatics::GetIntOption(OptionsString,TEXT("RelayCrew"),0)==1;
 }
 
+int32 ARelayMode::StageAttackerTeam(int32 StageIndex) const
+{
+    int32 Team=(Fortress && (Fortress->AttackerTeam==0 || Fortress->AttackerTeam==1))?Fortress->AttackerTeam:0;
+    if(Fortress){
+        if(const FFortressStage* StageCfg=Fortress->Stages.FindByPredicate(
+            [StageIndex](const FFortressStage& S){ return S.Index==StageIndex; })){
+            if(StageCfg->AttackerTeam==0 || StageCfg->AttackerTeam==1) Team=StageCfg->AttackerTeam;
+        }
+    }
+    return Team;
+}
+
+int32 ARelayMode::ActiveStageIndex() const
+{
+    if(!Match || !Match->AttackDefendGame() || Match->ControlPoints.IsEmpty()) return INDEX_NONE;
+    for(int32 I=0;I<Match->ControlPoints.Num();++I){
+        if(Match->ControlPoints[I].OwnerTeam!=StageAttackerTeam(I)) return I;
+    }
+    return INDEX_NONE;
+}
+
+bool ARelayMode::GetActiveStageSpawns(int32 Team,TArray<FVector>& OutSpawns) const
+{
+    OutSpawns.Reset();
+    if(!Fortress || !FMath::IsWithinInclusive(Team,0,1)) return false;
+    if(!Fortress->Stages.IsEmpty() && Match && Match->AttackDefendGame()){
+        const int32 StageIdx=ActiveStageIndex();
+        const FFortressStage* StageCfg=StageIdx!=INDEX_NONE
+            ? Fortress->Stages.FindByPredicate([StageIdx](const FFortressStage& S){ return S.Index==StageIdx; })
+            : &Fortress->Stages.Last();
+        if(StageCfg){
+            const TArray<FVector>& Source=Team==0?StageCfg->SpawnsTeam0:StageCfg->SpawnsTeam1;
+            if(!Source.IsEmpty()){
+                OutSpawns.Reserve(Source.Num());
+                for(const FVector& SurfacePt:Source) OutSpawns.Add(SurfacePt+FVector(0,0,92));
+                return true;
+            }
+        }
+    }
+    OutSpawns=Fortress->Spawns[Team];
+    return !OutSpawns.IsEmpty();
+}
+
 bool ARelayMode::UseAlternateStart(AArenaRunner* P,FVector& Location) const
 {
-    if(!bFullCrew || !Fortress || !P->Scorecard()) return false;
+    if(!Fortress || !P->Scorecard()) return false;
     const int32 Team=P->Scorecard()->Team;
     if(!FMath::IsWithinInclusive(Team,0,1)) return false;
-    const auto& Starts=Fortress->Spawns[Team];
-    if(Starts.IsEmpty()) return false;
+    const bool bStagedAD=!Fortress->Stages.IsEmpty() && Match && Match->AttackDefendGame();
+    if(!bFullCrew && !bStagedAD) return false;
+    TArray<FVector> Starts;
+    if(!GetActiveStageSpawns(Team,Starts) || Starts.IsEmpty()) return false;
     const int32 Seat=P->Slot/2;
     Location=Starts[Seat%Starts.Num()];
     // Stagger additional players toward the open route from each start.
@@ -309,6 +354,17 @@ void ARelayRunner::ServerDetonatePipes_Implementation()
     if(ARelayDetpipe::DetonateAllFor(GetWorld(),this)>0) Feedback(5);
 }
 
+void ARelayRunner::ServerPlantDetpack_Implementation(float FuseSeconds)
+{
+    const auto* State=GetWorld()?GetWorld()->GetGameState<AArenaState>():nullptr;
+    if(!HasAuthority() || !State || State->bLobbyOpen || State->Winner>=0 || State->Warmup>0 ||
+       Health<=0 || Frozen || bFeigning || RelayRole!=Relay::Warden) return;
+    const FRotator YawRot(0.f,GetControlRotation().Yaw,0.f);
+    const FVector PlantAt=GetActorLocation()+YawRot.Vector()*64.;
+    if(ARelayDetpack::PlantDetpack(GetWorld(),this,PlantAt,FuseSeconds)) Feedback(12);
+    else Feedback(8);
+}
+
 void ARelayRunner::ServerPrimeGrenade_Implementation(bool bStart)
 {
     const auto* State=GetWorld()?GetWorld()->GetGameState<AArenaState>():nullptr;
@@ -346,7 +402,9 @@ void ARelayRunner::SelectRole_Implementation(uint8 Choice)
     const bool Carrying=Mode->Match->Flags.IsValidIndex(1-Side) &&
         Mode->Match->Flags[1-Side].Carrier==Scorecard()->GetPlayerId();
     if(Health>=MaxHP() && !Frozen && !Carrying){
-        for(const FVector& Start:Mode->Fortress->Spawns[Side]){
+        TArray<FVector> ActiveSpawns;
+        Mode->GetActiveStageSpawns(Side,ActiveSpawns);
+        for(const FVector& Start:ActiveSpawns){
             if(FVector::DistSquared(GetActorLocation(),Start)>180.*180.) continue;
             Mode->ResetModeEffects(this,false);
             RelayRole=Choice;
@@ -480,6 +538,14 @@ void ARelayRunner::Tick(float Dt)
         else if(PC->WasInputKeyJustPressed(EKeys::V)) ServerSelectDisguise(DisguiseRole<Relay::Count?(DisguiseRole+1)%Relay::Count:0);
     }else if(RelayRole==Relay::Warden){
         if(PC->WasInputKeyJustPressed(EKeys::Z)) ServerDetonatePipes();
+        else if(PC->WasInputKeyJustPressed(EKeys::X)){
+            static constexpr float Fuses[]={5.f,20.f,50.f};
+            ServerPlantDetpack(Fuses[DetpackFuseIndex%3]);
+        }else if(PC->WasInputKeyJustPressed(EKeys::V)){
+            DetpackFuseIndex=(DetpackFuseIndex+1)%3;
+            UE_LOG(LogTemp,Display,TEXT("RELAY detpack fuse selected=%.0fs"),
+                DetpackFuseIndex==0?5.f:DetpackFuseIndex==1?20.f:50.f);
+        }
     }
     // Concussion view disorientation sway
     if(ConcussedUntil>float(State->GetServerWorldTimeSeconds())){
@@ -514,38 +580,51 @@ void ARelayMode::AdvanceMode(float Dt)
     }
     // Attack / Defend sequential Control Points progression (e.g. Dustbowl AD).
     if(Match->AttackDefendGame() && !Match->ControlPoints.IsEmpty()){
-        int32 NextStage=INDEX_NONE;
-        for(int32 I=0;I<Match->ControlPoints.Num();++I){
-            if(Match->ControlPoints[I].OwnerTeam!=0){ NextStage=I; break; }
-        }
+        const int32 NextStage=ActiveStageIndex();
         if(NextStage!=INDEX_NONE){
-            auto& CP=Match->ControlPoints[NextStage];
-            int32 RedOn=0, BlueOn=0;
-            for(AArenaRunner* P:Players){
-                if(!IsValid(P) || P->Health<=0 || !P->Scorecard()) continue;
-                if(FVector::DistSquared2D(P->GetActorLocation(),CP.Position)<=FMath::Square(double(FMath::Max(160.f,CP.Radius)))){
-                    if(auto* RP=Cast<ARelayRunner>(P)){
-                        if(RP->bFeigning) continue;
-                        if(RP->DisguiseTeam>=0) RP->BreakDisguise();
+            auto* Motion=Match->FindComponentByClass<UFortressMotion>();
+            const bool bInSetup=Motion && Motion->IsStageInSetup(NextStage);
+            if(!bInSetup){
+                auto& CP=Match->ControlPoints[NextStage];
+                const int32 StageAtkTeam=StageAttackerTeam(NextStage);
+                const int32 StageDefTeam=1-StageAtkTeam;
+                int32 OnTeam[2]={0,0};
+                for(AArenaRunner* P:Players){
+                    if(!IsValid(P) || P->Health<=0 || !P->Scorecard()) continue;
+                    if(FVector::DistSquared2D(P->GetActorLocation(),CP.Position)<=FMath::Square(double(FMath::Max(160.f,CP.Radius)))){
+                        if(auto* RP=Cast<ARelayRunner>(P)){
+                            if(RP->bFeigning) continue;
+                            if(RP->DisguiseTeam>=0) RP->BreakDisguise();
+                        }
+                        const int32 T=P->Scorecard()->Team;
+                        if(T==0 || T==1) ++OnTeam[T];
                     }
-                    if(P->Scorecard()->Team==0) ++RedOn;
-                    else if(P->Scorecard()->Team==1) ++BlueOn;
                 }
-            }
-            if(RedOn>0 && BlueOn==0){
-                CP.CapturingTeam=0;
-                CP.CaptureProgress=FMath::Min(1.f,CP.CaptureProgress+Dt*0.34f*float(RedOn));
-                if(CP.CaptureProgress>=1.f){
-                    CP.OwnerTeam=0;
-                    CP.CaptureProgress=1.f;
-                    Match->TeamScores.X=NextStage+1;
-                    Match->Announce("objective.stage",INDEX_NONE,NextStage,CP.Label.ToString());
-                    Match->OnControlPoints();
-                    Match->ForceNetUpdate();
-                    if(NextStage+1>=Match->ControlPoints.Num()){
-                        Match->Winner=0;
-                        Match->Notice=TEXT("ATTACKERS CAPTURED ALL STAGES");
+                const int32 AtkOn=OnTeam[StageAtkTeam];
+                const int32 DefOn=OnTeam[StageDefTeam];
+                if(AtkOn>0 && DefOn==0){
+                    CP.CapturingTeam=StageAtkTeam;
+                    CP.CaptureProgress=FMath::Min(1.f,CP.CaptureProgress+Dt*0.34f*float(AtkOn));
+                    if(CP.CaptureProgress>=1.f){
+                        CP.OwnerTeam=StageAtkTeam;
+                        CP.CaptureProgress=1.f;
+                        int32 RedCaptured=0, BlueCaptured=0;
+                        for(const auto& Point:Match->ControlPoints){
+                            if(Point.OwnerTeam==0) ++RedCaptured;
+                            else if(Point.OwnerTeam==1) ++BlueCaptured;
+                        }
+                        if(StageAtkTeam==0) Match->TeamScores.X=RedCaptured;
+                        else Match->TeamScores.Y=BlueCaptured;
+                        Match->Announce("objective.stage",INDEX_NONE,NextStage,CP.Label.ToString());
+                        Match->OnControlPoints();
                         Match->ForceNetUpdate();
+                        if(NextStage+1>=Match->ControlPoints.Num()){
+                            Match->Winner=StageAtkTeam;
+                            Match->Notice=StageAtkTeam==1?TEXT("BLUE ATTACKERS CAPTURED ALL STAGES"):TEXT("RED ATTACKERS CAPTURED ALL STAGES");
+                            Match->ForceNetUpdate();
+                        }else if(Motion){
+                            Motion->ActivateStage(NextStage+1);
+                        }
                     }
                 }
             }
@@ -560,7 +639,9 @@ void ARelayMode::AdvanceMode(float Dt)
         if(!Eng || Eng->Health<=0 || !Eng->Scorecard()) continue;
         const int32 Side=Eng->Scorecard()->Team;
         if(Side<0 || Side>1) continue;
-        const bool NearSpawn=Fortress && Fortress->Spawns[Side].ContainsByPredicate([Eng](const FVector& At){
+        TArray<FVector> ActiveSpawns;
+        if(Fortress) GetActiveStageSpawns(Side,ActiveSpawns);
+        const bool NearSpawn=ActiveSpawns.ContainsByPredicate([Eng](const FVector& At){
             return FVector::DistSquared(Eng->GetActorLocation(),At)<400.*400.;
         });
         if(NearSpawn || (Match->Flags.Num()==2 && FVector::DistSquared(Eng->GetActorLocation(),HomeFlags[Side])<700.*700.)){
