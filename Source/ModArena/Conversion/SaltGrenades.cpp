@@ -379,7 +379,7 @@ void ASaltGrenade::Present(AArenaState* State,float Dt)
             static const TCHAR* const PropPaths[]={
                 TEXT("/Game/Pickups/Salt/Props/SM_Salt_HE.SM_Salt_HE"),
                 TEXT("/Game/Pickups/Armory/SM_SaltSmoke158.SM_SaltSmoke158"),
-                TEXT("/Game/Pickups/Salt/Props/SM_Salt_Flash.SM_Salt_Flash"),
+                TEXT("/Game/Pickups/Armory/SM_SaltFlash158.SM_SaltFlash158"),
                 TEXT("/Game/Pickups/Salt/Props/SM_Salt_Molotov.SM_Salt_Molotov"),
             };
             const FLinearColor Signal=Smoke?FLinearColor(.10f,.94f,.62f):
@@ -388,6 +388,13 @@ void ASaltGrenade::Present(AArenaState* State,float Dt)
             if(PropMesh)
             {
                 Shell=Plane(PropMesh);
+                if(Flash){
+                    const int32 Slot=Shell->GetMaterialIndex(TEXT("Ion"));
+                    if(Slot!=INDEX_NONE){
+                        if(auto* Lens=Shell->CreateDynamicMaterialInstance(Slot))
+                            Lens->SetVectorParameterValue(TEXT("Signal"),FLinearColor(1.f,.27f,.035f)*(Dim?.32f:1.45f));
+                    }
+                }
                 Shell->SetCastShadow(!Dim);
                 Shell->SetWorldScale3D(FVector(Fire?1.08f:1.35f));
                 if(!Dim)

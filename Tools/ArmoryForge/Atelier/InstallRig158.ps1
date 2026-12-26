@@ -3,7 +3,7 @@
 [CmdletBinding()]
 param(
     [Parameter(Mandatory)][string]$Stage,
-    [ValidateSet('Pulse158','Glacier158','Prism158','Arc158','Eclipse158','Flux158','Vortex158','Comet158','Vault158','Wisp158','Chorus158','Knot158','Wrench158','Injector158','Mender158','RailPistol158','Swift158','Bastion158','Kite158','Weaver158','Incendiary158','Surge158','Rime158','CrewConc158','CrewEMP158','SaltSmoke158','Tranquilizer158','Flamethrower158','Anchor158','Chime158','Veil158','Skip158','Reach158','M4A1S158','Deagle158','Fold158','Duet158','Translocator158','ImpactHammer158','Minigun158',IgnoreCase=$false)][string]$Id,
+    [ValidateSet('Pulse158','Glacier158','Prism158','Arc158','Eclipse158','Flux158','Vortex158','Comet158','Vault158','Wisp158','Chorus158','Knot158','Wrench158','Injector158','Mender158','RailPistol158','Swift158','Bastion158','Kite158','Weaver158','Incendiary158','Surge158','Rime158','CrewConc158','CrewDetpipe158','CrewMIRV158','SaltFlash158','CrewEMP158','SaltSmoke158','Tranquilizer158','Flamethrower158','Anchor158','Chime158','Veil158','Skip158','Reach158','M4A1S158','Deagle158','Fold158','Duet158','Translocator158','ImpactHammer158','Minigun158',IgnoreCase=$false)][string]$Id,
     [string]$EngineRoot="$HOME/Epic Games/UE_5.9",
     [switch]$UseVerified,
     [switch]$Install
@@ -28,12 +28,12 @@ if($Stage -eq $root -or $Stage.StartsWith("$root\", [StringComparison]::OrdinalI
 }
 # Only the selected identifier influences filenames. Never take paths from a manifest or receipt.
 $rig=Get-Content -LiteralPath "$Stage/rig.json" -Raw | ConvertFrom-Json -AsHashtable
-if($rig.id -isnot [string] -or $rig.id -cnotin 'Pulse158','Glacier158','Prism158','Arc158','Eclipse158','Flux158','Vortex158','Comet158','Vault158','Wisp158','Chorus158','Knot158','Wrench158','Injector158','Mender158','RailPistol158','Swift158','Bastion158','Kite158','Weaver158','Incendiary158','Surge158','Rime158','CrewConc158','CrewEMP158','SaltSmoke158','Tranquilizer158','Flamethrower158','Anchor158','Chime158','Veil158','Skip158','Reach158','M4A1S158','Deagle158','Fold158','Duet158','Translocator158','ImpactHammer158','Minigun158' -or ($Id -and $Id -cne $rig.id)){
+if($rig.id -isnot [string] -or $rig.id -cnotin 'Pulse158','Glacier158','Prism158','Arc158','Eclipse158','Flux158','Vortex158','Comet158','Vault158','Wisp158','Chorus158','Knot158','Wrench158','Injector158','Mender158','RailPistol158','Swift158','Bastion158','Kite158','Weaver158','Incendiary158','Surge158','Rime158','CrewConc158','CrewDetpipe158','CrewMIRV158','SaltFlash158','CrewEMP158','SaltSmoke158','Tranquilizer158','Flamethrower158','Anchor158','Chime158','Veil158','Skip158','Reach158','M4A1S158','Deagle158','Fold158','Duet158','Translocator158','ImpactHammer158','Minigun158' -or ($Id -and $Id -cne $rig.id)){
     throw 'Expected a supported rig.json id matching the requested rig.'
 }
 $Id=$rig.id
 # Reviewed installs must also match the source contract even when no commandlet runs.
-$equipment=$Id -cin 'CrewConc158','CrewEMP158','SaltSmoke158'
+$equipment=$Id -cin 'CrewConc158','CrewDetpipe158','CrewMIRV158','SaltFlash158','CrewEMP158','SaltSmoke158'
 $contacts=if($equipment){
     foreach($key in 'muzzle','grip_l','grip_r'){if($rig.Contains($key)){throw "Unexpected $key for $Id"}}
     @{}

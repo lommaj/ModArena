@@ -50,6 +50,7 @@ static UStaticMeshComponent* ShellMesh(AActor* Object,AArenaState* State,const T
 {
     const FString Path=FCString::Strcmp(Key,TEXT("Conc"))==0?FString(TEXT("/Game/Pickups/Armory/SM_CrewConc158")):
         FCString::Strcmp(Key,TEXT("EMP"))==0?FString(TEXT("/Game/Pickups/Armory/SM_CrewEMP158")):
+        FCString::Strcmp(Key,TEXT("Detpipe"))==0?FString(TEXT("/Game/Pickups/Armory/SM_CrewDetpipe158")):
         FString::Printf(TEXT("/Game/Pickups/Relay/Crew/SM_Crew_%s.SM_Crew_%s"),Key,Key);
     auto* Model=LoadObject<UStaticMesh>(nullptr,*Path);
     auto* Mesh=NewObject<UStaticMeshComponent>(Object);
@@ -459,6 +460,19 @@ void ARelayDetpipe::Tick(float Dt)
         Shell=RelayBlast::ShellMesh(this,State,TEXT("Detpipe"),
             Team==0?FLinearColor(1.f,.18f,.06f):FLinearColor(.12f,.62f,1.f),1.f,.22f);
     }
+    // The replicated hit center sits 5 cm from the surface. Only close the
+    // visual gap at the 4.66 cm rubber rim, leaving the shootable hull alone.
+    if(Shell && bStuck && !bSeated){
+        const int32 Slot=Shell->GetMaterialIndex(TEXT("Ion"));
+        if(Slot!=INDEX_NONE){
+            Shell->SetRelativeLocation(FVector(0.,0.,-.34));
+            if(auto* Disc=Cast<UMaterialInstanceDynamic>(Shell->GetMaterial(Slot))){
+                const FLinearColor Color=Team==0?FLinearColor(1.f,.18f,.06f):FLinearColor(.12f,.62f,1.f);
+                Disc->SetVectorParameterValue(TEXT("Signal"),Color*.78f);
+            }
+        }
+        bSeated=true;
+    }
 }
 
 ARelayDetpack::ARelayDetpack()
@@ -760,7 +774,7 @@ bool FRelayOrdnanceEffectsTest::RunTest(const FString&)
         TestTrue(TEXT("Flight honors reduced effects"),
             Panel->K2_GetVectorParameterValue(TEXT("Signal")).Equals(RelayBlast::PrimeSignal(Kind,1.9f,true)));
         Viewer->bReduced=false;
-        Prop->Destroy();
+        // The test's transient world owns the fixtures and tears them down.
     }
     auto Tick=[&](float Dt){ Gear->TickComponent(Dt,LEVELTICK_All,&Gear->PrimaryComponentTick); };
     auto Rings=[&](){

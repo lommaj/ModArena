@@ -132,7 +132,7 @@ if (($saltKinds -join ',') -cne 'HE,Smoke,Flash,Molotov' -or ($relayKinds -join 
 }
 foreach ($name in $saltKinds + 'C4') {
     $path="/Game/Pickups/Salt/Props/SM_Salt_$name"
-    if($name -ceq 'Smoke'){
+    if($name -cin 'Smoke','Flash'){
         $path="/Game/Pickups/Armory/SM_Salt$($name)158"
         if(!$saltSource.Contains($path)){throw "Missing Salt equipment $path"}
     }
@@ -140,7 +140,7 @@ foreach ($name in $saltKinds + 'C4') {
 }
 foreach ($name in $relayKinds + 'Detpack' + 'Detpipe') {
     $path="/Game/Pickups/Relay/Crew/SM_Crew_$name"
-    if($name -cin 'Conc','EMP'){
+    if($name -cin 'Conc','EMP','Detpipe'){
         $path="/Game/Pickups/Armory/SM_Crew$($name)158"
         if(!$relaySource.Contains($path)){throw "Missing Relay equipment $path"}
     }

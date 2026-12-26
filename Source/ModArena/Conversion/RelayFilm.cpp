@@ -27,6 +27,7 @@
 #include "Misc/Paths.h"
 #include "UnrealClient.h"
 #include "ProceduralMeshComponent.h"
+#include "Materials/MaterialInstanceDynamic.h"
 #include "Materials/MaterialInterface.h"
 
 namespace RelayFilm
@@ -62,13 +63,13 @@ struct FTake
         if(!FParse::Value(FCommandLine::Get(),TEXT("RelayTake="),Id) || Id.IsEmpty() || Id.Len()>32) return false;
         for(TCHAR C:Id) if(!FChar::IsDigit(C)) return false;
         if(!FParse::Value(FCommandLine::Get(),TEXT("RelayPass="),Role) ||
-           (Role!="Courier" && Role!="Warden" && Role!="Classes" && Role!="Pyro" && Role!="Roster")) return false;
+           (Role!="Courier" && Role!="Warden" && Role!="Classes" && Role!="Pyro" && Role!="Roster" && Role!="Prime")) return false;
         // PreviewRelay uses one shared take folder. Isolated captures use the
         // caller's -UserDir so frames and validation markers stay together.
         Isolated=FParse::Param(FCommandLine::Get(),TEXT("RelayFilmUserDir"));
         Folder=FPaths::ConvertRelativePathToFull(Isolated?FPaths::ProjectSavedDir():
             FPaths::ProjectDir()/TEXT("Saved/RelayFilm")/Id);
-        if((Role=="Classes" || Role=="Pyro" || Role=="Roster") && !Isolated) return false;
+        if((Role=="Classes" || Role=="Pyro" || Role=="Roster" || Role=="Prime") && !Isolated) return false;
         Warden=Role=="Warden";
         if(!Mode.Fortress || Mode.Match->Layout!="Sunlock" || !Mode.Match->bFromLobby ||
            Mode.Match->Playlist!="CTF" || Mode.Players.Num()!=1 || Mode.Players[0]!=&Hero ||
@@ -376,6 +377,159 @@ struct FTake
         ++Step;
     }
 
+    // This pass drives the same G binding as a player. Only the staging,
+    // aim and the exterior tracking camera are directed by the fixture.
+    TWeakObjectPtr<ARelayGrenade> Tracked;
+    float Started=-1.f;
+    uint8 Stock=0;
+    int32 Covered=0,Frames=0;
+    FVector ReleasePoint=FVector::ZeroVector;
+    double Travel=0.;
+
+    void RecordPrime(ARelayMode& Mode,APlayerController& PC,ARelayRunner& Hero)
+    {
+        if(Step<0){ ++Step; return; }
+        constexpr int32 Settle=42,Length=288,Period=Settle+Length;
+        constexpr int32 Down=16,Up=184,PrimeCut=198;
+        const int32 I=Step/Period,Beat=Step%Period-Settle;
+        auto* World=Mode.GetWorld();
+        auto* Cam=Camera.Get();
+        auto* HUD=PC.GetHUD();
+        using K=ERelayGrenadeKind;
+        if(I>=3){
+            if(Step%Period==4){
+                if(Frames!=288 || !FFileHelper::SaveStringToFile(
+                    TEXT("G Courier Conc Engineer EMP Mender reduced observer 288"),
+                    *(Folder/TEXT("Prime.txt")),FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM))
+                    return Stop(TEXT("prime marker"));
+                FPlatformMisc::RequestExit(false);
+            }
+            ++Step; return;
+        }
+        // Mender is the unrecorded comfort and privacy pass.
+        const bool Reduced=I==2;
+        const uint8 Choice=I==0?Relay::Courier:I==1?Relay::Engineer:Relay::Mender;
+        const K Kind=I==1?K::EMP:K::Conc;
+        const FName Expected(Kind==K::Conc?TEXT("SM_CrewConc158"):TEXT("SM_CrewEMP158"));
+        if(Beat==-Settle){
+            Mode.ResetRunner(&Hero);
+            Hero.SelectRole(Choice);
+            if(Hero.RelayRole!=Choice || !Hero.GrenadeStock || Hero.PrimeStartedAt>=0.f || Hero.bLocalPriming)
+                return Stop(TEXT("prime role or inventory"));
+            Hero.Grace=0;
+            Hero.bReduced=Reduced;
+            Hero.bStableView=false;
+            Hero.EffectsPreset=1;
+            Hero.SetActorLocationAndRotation(FVector(-325,0,451),FRotator::ZeroRotator,false,nullptr,ETeleportType::TeleportPhysics);
+            Hero.GetCharacterMovement()->StopMovementImmediately();
+            PC.SetViewTarget(&Hero);
+            HUD->bShowHUD=true;
+            Stock=Hero.GrenadeStock;
+            Started=-1.f;
+            Tracked.Reset();
+            Covered=0;
+            Travel=0.;
+        }
+        const double Pan=FMath::SmoothStep(0.,1.,(Beat-11.)/141.);
+        PC.SetControlRotation(FRotator(-5.-4.*Pan,-12.*(1.-Pan),0.));
+        if(Beat<0){ ++Step; return; }
+        if(Hero.RelayRole!=Choice || Hero.bReduced!=Reduced || Hero.bMenu || Hero.bRoleMenu ||
+            Hero.bCleanView || Hero.Health<=0 || Mode.Match->Warmup>0 || Mode.Match->bLobbyOpen)
+            return Stop(TEXT("inactive owner"));
+        if(Beat==Down || Beat==Up){
+            PC.InputKey(FInputKeyEventArgs(nullptr,FInputDeviceId::CreateFromInternalId(0),EKeys::G,
+                Beat==Down?IE_Pressed:IE_Released,Beat==Down?1.f:0.f,false,FPlatformTime::Cycles64()));
+        }
+        if(Reduced && (Beat==62 || Beat==94)){
+            Cam->SetActorLocationAndRotation(Hero.GetActorLocation()+FVector(185,-130,46),FRotator(0,145,0));
+            PC.SetViewTarget(Beat==62?static_cast<AActor*>(Cam):static_cast<AActor*>(&Hero));
+        }
+        const float Now=float(Mode.Match->GetServerWorldTimeSeconds());
+        const bool Held=Beat>=Down+6 && Beat<Up;
+        UStaticMeshComponent* Prop=nullptr;
+        int32 Hands=0,Supports=0;
+        for(auto* Part:TInlineComponentArray<UPrimitiveComponent*>(&Hero)){
+            if(!Part->IsVisible() || Part->bHiddenInGame) continue;
+            if(Part->ComponentHasTag(TEXT("ArenaPrimeProp"))){
+                if(Prop) return Stop(TEXT("duplicate prop"));
+                Prop=Cast<UStaticMeshComponent>(Part);
+            }
+            if(Part->ComponentHasTag(TEXT("ArenaPrimeHand"))) ++Hands;
+            if(Part->ComponentHasTag(TEXT("ArenaSupportGrip"))) ++Supports;
+        }
+        auto Valid=[&](UStaticMeshComponent* Mesh,bool Owner){
+            if(!Mesh || !Mesh->IsRegistered() || !Mesh->IsVisible() || Mesh->bHiddenInGame ||
+               !Mesh->GetStaticMesh() || Mesh->GetStaticMesh()->GetFName()!=Expected ||
+               bool(Mesh->bOnlyOwnerSee)!=Owner || Mesh->IsCollisionEnabled()) return false;
+            const int32 Slot=Mesh->GetMaterialIndex(TEXT("Ion"));
+            auto* Light=Slot!=INDEX_NONE?Cast<UMaterialInstanceDynamic>(Mesh->GetMaterial(Slot)):nullptr;
+            return Light && Light->K2_GetVectorParameterValue(TEXT("Signal")).Equals(
+                RelayBlast::PrimeSignal(Kind,Now-Started,Reduced),.045f);
+        };
+        if(Held){
+            if(Started<0.f) Started=Hero.PrimeStartedAt;
+            if(!Hero.bLocalPriming || Started<0.f || Started!=Hero.PrimeStartedAt || Hero.GrenadeStock!=Stock)
+                return Stop(TEXT("unconfirmed G hold"));
+            if(Reduced && Beat>=68 && Beat<94){
+                if(PC.GetViewTarget()!=Cam || Prop || Hands) return Stop(TEXT("private hand on exterior camera"));
+            }else if(!Reduced || Beat<62 || Beat>=100){
+                if(PC.GetViewTarget()!=&Hero || !HUD->bShowHUD || !Valid(Prop,true) ||
+                    Hands!=1 || Supports || !Prop->IsAttachedTo(Hero.Eyes)) return Stop(TEXT("owner grasp or signal"));
+            }
+        }else if((Beat<Down || Beat>=Up+6) && (Prop || Hands || Hero.bLocalPriming || Hero.PrimeStartedAt>=0.f)){
+            return Stop(TEXT("leftover grasp"));
+        }
+        ARelayGrenade* Live=nullptr;
+        for(TActorIterator<ARelayGrenade> It(World);It;++It){
+            if(It->Thrower.Get()!=&Hero) continue;
+            if(Live || It->Kind!=Kind || It->bSubmunition || Beat<Up) return Stop(TEXT("unexpected projectile"));
+            Live=*It;
+        }
+        if(Beat==Up) ReleasePoint=Hero.GetActorLocation();
+        if(Beat>=Up+6 && Hero.GrenadeStock+1!=Stock) return Stop(TEXT("stock change"));
+        if(Live && Beat>=Up+6){
+            if(Beat==Up+6) Tracked=Live;
+            auto* Shell=Live->FindComponentByClass<UStaticMeshComponent>();
+            if(Tracked.Get()!=Live || FMath::Abs(Live->SignalEnd-Started-4.f)>.035f ||
+               Live->FuseRemaining<=0.f || !Valid(Shell,false)) return Stop(TEXT("flight identity or signal"));
+            const FVector At=Live->GetActorLocation();
+            Travel=FMath::Max(Travel,FVector::Dist2D(ReleasePoint,At));
+            if(Beat>=PrimeCut){
+                // Lock to the live actor, including bounces. No change to the
+                // projectile, its remaining fuse, velocity or impact.
+                const double Arc=FMath::SmoothStep(0.,1.,(Beat-PrimeCut)/52.);
+                const FVector Eye=At+FVector(-52.+85.*Arc,-151.+32.*Arc,32.+9.*Arc);
+                const FVector Look=At+Live->Velocity*(1./120.);
+                Cam->SetActorLocationAndRotation(Eye,(Look-Eye).Rotation());
+                if(Beat==PrimeCut){
+                    PC.SetViewTarget(Cam);
+                    HUD->bShowHUD=false;
+                }
+                if(Beat>PrimeCut+4 && Beat%2==0){
+                    int32 W=0,H=0;
+                    PC.GetViewportSize(W,H);
+                    FVector2D Pixel;
+                    const bool Framed=PC.ProjectWorldLocationToScreen(At,Pixel) &&
+                        Pixel.X>.19*W && Pixel.X<.81*W && Pixel.Y>.13*H && Pixel.Y<.87*H;
+                    if(PC.GetViewTarget()==Cam && Framed && Shell->WasRecentlyRendered(.12f) &&
+                       !World->LineTraceTestByChannel(Eye,At,ECC_Visibility,FCollisionQueryParams(NAME_None,false,Live)))
+                        ++Covered;
+                }
+            }
+        }else if(Beat>=Up+6 && Beat<=Down+233) return Stop(TEXT("early loss of released prop"));
+        if(Beat==Length-1){
+            if(Live || Tracked.IsValid() || Travel<240. || Covered<13 || PC.GetViewTarget()!=Cam)
+                return Stop(*FString::Printf(TEXT("flight or expiry frames=%d distance=%.1f"),Covered,Travel));
+            UE_LOG(LogTemp,Display,TEXT("RELAYFILM prime role=%d mesh=%s comfort=%d handoff=1 visible=%d travel=%.1f expired=1"),
+                int32(Choice),*Expected.ToString(),int32(Reduced),Covered,Travel);
+        }
+        if(!Reduced && Beat%2==0){
+            if(FScreenshotRequest::IsScreenshotRequested()) return Stop(TEXT("missed prime frame"));
+            FScreenshotRequest::RequestScreenshot(Folder/FString::Printf(TEXT("Frame%04d.png"),Frames++),false,false);
+        }
+        ++Step;
+    }
+
     void Record(ARelayMode& Mode,float Dt)
     {
         auto* World=Mode.GetWorld();
@@ -389,6 +543,7 @@ struct FTake
         if(!Mate || !Mate->GetController() || !Cam || !Mode.Match || Mode.Match->Winner>=0)
             return Stop(TEXT("lost team or camera"));
 
+        if(Role=="Prime") return RecordPrime(Mode,*PC,*Hero);
         if(Role=="Roster") return RecordRoster(Mode,*PC,*Hero,*Mate);
         if(Role=="Pyro") return RecordFire(Mode,*PC,*Hero,*Mate);
         if(Role=="Classes") return RecordClasses(Mode,*PC,*Hero,*Mate);

@@ -734,10 +734,16 @@ bool FArenaGalleryAssemblyTest::RunTest(const FString&)
         }
         TestTrue(TEXT("No gallery extras"),Parts.IsEmpty());
     }
-    for(const TCHAR* Key:{TEXT("Frag"),TEXT("Conc"),TEXT("MIRV"),TEXT("EMP"),TEXT("Napalm"),TEXT("Detpipe"),TEXT("Detpack")}){
+    for(const TCHAR* Key:{TEXT("Frag"),TEXT("MIRV"),TEXT("Napalm"),TEXT("Detpack")}){
         const FString Stock=FString::Printf(TEXT("/Game/Pickups/Relay/Crew/SM_Crew_%s"),Key);
         if(!ArenaGallery::Assemble(*this,Parts,Stock,TEXT(""))) return false;
         TestTrue(*Stock,Parts.Num()==1 && Parts[0].Mesh->GetOutermost()->GetName()==Stock);
+    }
+    for(const TCHAR* Key:{TEXT("CrewConc158"),TEXT("CrewEMP158"),TEXT("CrewDetpipe158"),TEXT("SaltSmoke158"),TEXT("SaltFlash158")}){
+        const FString Stock=FString::Printf(TEXT("/Game/Pickups/Armory/SM_%s"),Key);
+        if(!ArenaGallery::Assemble(*this,Parts,Stock,TEXT(""))) return false;
+        TestTrue(*Stock,Parts.Num()==1 && Parts[0].Mesh->GetOutermost()->GetName()==Stock &&
+            Parts[0].Mesh->GetMaterialIndex(TEXT("Ion"))!=INDEX_NONE);
     }
     return !HasAnyErrors();
 }
@@ -818,7 +824,7 @@ bool FArenaRenderWeaponGallery::RunTest(const FString&)
         {TEXT("SM_Crew_MIRV"),         TEXT("crew_mirv"),              TEXT("/Game/Pickups/Relay/Crew"), TEXT(""), 74.0, 18.0},
         {TEXT("SM_CrewEMP158"),        TEXT("crew_emp"),               TEXT("/Game/Pickups/Armory"), TEXT(""), 74.0, 18.0},
         {TEXT("SM_Crew_Napalm"),       TEXT("crew_napalm"),            TEXT("/Game/Pickups/Relay/Crew"), TEXT(""), 74.0, 18.0},
-        {TEXT("SM_Crew_Detpipe"),      TEXT("crew_detpipe"),           TEXT("/Game/Pickups/Relay/Crew"), TEXT(""), 74.0, 18.0},
+        {TEXT("SM_CrewDetpipe158"),    TEXT("crew_detpipe"),           TEXT("/Game/Pickups/Armory"), TEXT(""), 74.0, 18.0},
         {TEXT("SM_Crew_Detpack"),      TEXT("crew_detpack"),           TEXT("/Game/Pickups/Relay/Crew"), TEXT(""),                            74.0, 10.0},
         // Round 3 decal-facing Crew views (Screen_ECG, Pressure_Gauge, Caution back panel, Timer_Dial top)
         {TEXT("SM_Injector158"), TEXT("crew_medic_rear"), nullptr, nullptr, 155.0, 18.0},
@@ -828,7 +834,7 @@ bool FArenaRenderWeaponGallery::RunTest(const FString&)
         // Wave 2 CS 1.6 / SaltProps157 (6 multi-material 2K PBR props on studio slate)
         {TEXT("SM_Salt_HE"),           TEXT("salt_he"),                TEXT("/Game/Pickups/Salt/Props"), TEXT(""),                            74.0, 14.0},
         {TEXT("SM_SaltSmoke158"),      TEXT("salt_smoke"),             TEXT("/Game/Pickups/Armory"), TEXT(""),                               74.0, 12.0},
-        {TEXT("SM_Salt_Flash"),        TEXT("salt_flash"),             TEXT("/Game/Pickups/Salt/Props"), TEXT(""),                            74.0, 14.0},
+        {TEXT("SM_SaltFlash158"),      TEXT("salt_flash"),             TEXT("/Game/Pickups/Armory"), TEXT(""),                               74.0, 14.0},
         {TEXT("SM_Salt_Molotov"),      TEXT("salt_molotov"),           TEXT("/Game/Pickups/Salt/Props"), TEXT(""),                            74.0, 12.0},
         {TEXT("SM_Salt_C4"),           TEXT("salt_c4"),                TEXT("/Game/Pickups/Salt/Props"), TEXT(""),                            68.0, 26.0},
         {TEXT("SM_Salt_C4"),           TEXT("salt_c4_top"),            TEXT("/Game/Pickups/Salt/Props"), TEXT(""),                            58.0, 58.0},

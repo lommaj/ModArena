@@ -54,12 +54,14 @@ class FTake final : public IAutomationLatentCommand
     int32 Cut=0,Frame=-21;
     bool Moved=false;
     const bool RailReview=FParse::Param(FCommandLine::Get(),TEXT("RailgunReview"));
+    const bool SpecialistReview=!RailReview && FParse::Param(FCommandLine::Get(),TEXT("SpecialistReview"));
     // Capture the current view for every distinct rig, including
     // weapons outside the curated film. This is not a live fire test.
     const bool ReferenceViews=FParse::Param(FCommandLine::Get(),TEXT("ArmoryReferenceViews"));
-    const int32 ClipLength=RailReview?90:36;
+    const int32 ClipLength=RailReview?90:SpecialistReview?60:36;
     // Retain the existing Prism and Lance clip indices, then show Glacier.
-    const TArray<EForm> Film=RailReview?TArray<EForm>{EForm::Prism,EForm::Sleeve,EForm::Beam}:TArray<EForm>{EForm::Bloom,EForm::Nova,EForm::Spark,EForm::Wave,EForm::Tide,
+    const TArray<EForm> Film=SpecialistReview?TArray<EForm>{EForm::Frost,EForm::Surge,EForm::Weaver,EForm::Incendiary,EForm::Tranquilizer}:
+        RailReview?TArray<EForm>{EForm::Prism,EForm::Sleeve,EForm::Beam}:TArray<EForm>{EForm::Bloom,EForm::Nova,EForm::Spark,EForm::Wave,EForm::Tide,
         EForm::Flux,EForm::ImpactHammer,EForm::Arc,EForm::Translocator,EForm::Wisp};
     bool Fail(const TCHAR* Why){
         Test.AddError(FString::Printf(TEXT("Armory %s frame=%d %s"),Rows[Cut]->Action,Frame,Why));
@@ -67,7 +69,7 @@ class FTake final : public IAutomationLatentCommand
     }
 public:
     FTake(FAutomationTestBase& T,AArenaRunner& P,const FString& Dir):Test(T),Runner(&P),Folder(Dir){
-        if(RailReview) Rows.RemoveAll([this](const auto* Row){return !Film.Contains(Row->Form);});
+        if(RailReview || SpecialistReview) Rows.RemoveAll([this](const auto* Row){return !Film.Contains(Row->Form);});
     }
     ~FTake() override{ArenaView::Review={};}
     bool Update() override
@@ -97,8 +99,8 @@ public:
         ArenaView::Review.SampleTreatment=Injector && Frame>=7;
         P->bStableView=Frame<0;
         const double Period=ArenaView::FMechanism::Profile(Item.Form).Period;
-        const int32 Since=RailReview?Frame-(Frame>=60?60:14):Frame-6;
-        if(RailReview){
+        const int32 Since=RailReview?Frame-(Frame>=60?60:14):SpecialistReview?Frame-(Frame>=39?39:12):Frame-6;
+        if(RailReview || (SpecialistReview && Item.Form==EForm::Frost)){
             P->LocalPulsePeriod=Item.DelayMS*.001f;
             P->NextPulse=Since<0?0.f:FMath::Max(0.f,P->LocalPulsePeriod-float(Since)/30.f);
         }
@@ -110,6 +112,10 @@ public:
             ArenaView::Review.LoadCount=Frame>0 && Frame<14?uint8(FMath::Min(Frame,8)):0;
         if(Item.Form==EForm::Surge && ReferenceViews)
             ArenaView::Review.LoadCount=Frame>=0 && Frame<9?3:1;
+        if(SpecialistReview && !ReferenceViews){
+            if(Item.Form==EForm::Surge) ArenaView::Review.LoadCount=Frame>=24 && Frame<53?3:1;
+            if(Item.Form==EForm::Weaver) ArenaView::Review.LoadCount=Frame>0 && Frame<43?uint8(FMath::Min(Frame/2,8)):0;
+        }
         if(Item.Form==EForm::Wisp) ArenaView::Review.LoadCount=Since<0?0:(RailReview && Frame>=60?2:1);
         P->UpdateViewModel(S,1.f/30);
         PC->PlayerCameraManager->UpdateCamera(1.f/30);
@@ -184,7 +190,7 @@ public:
             Frame=-14;
             Moved=false;
             if(++Cut==Rows.Num()){
-                Test.TestEqual(TEXT("All selected mechanisms cycled on the player rig"),Cut,RailReview?Film.Num():int32(EForm::Count)+1);
+                Test.TestEqual(TEXT("All selected mechanisms cycled on the player rig"),Cut,RailReview || SpecialistReview?Film.Num():int32(EForm::Count)+1);
                 return true;
             }
         }

@@ -84,6 +84,7 @@ public:
     void Detonate();
 
 private:
+    bool bSeated=false;
     UPROPERTY(Transient) TObjectPtr<UStaticMeshComponent> Shell;
 };
 
