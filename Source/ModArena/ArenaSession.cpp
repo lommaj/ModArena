@@ -699,6 +699,9 @@ void AArenaState::Impact_Implementation(int32 Id,int32 Life,FName Bone,FVector_N
 #if WITH_EDITOR
 namespace ArenaIceCaptureProof { void Run(AArenaMode& Mode); }
 #endif
+#if WITH_EDITOR
+namespace ArenaHookNet { void Host(AArenaMode& Mode); }
+#endif
 void AArenaMode::NetProof(float Dt)
 {
     ProofTime+=Dt;
@@ -706,6 +709,12 @@ void AArenaMode::NetProof(float Dt)
         UE_LOG(LogTemp,Error,TEXT("SESSION timeout phase=%d count=%d"),ProofPhase,Players.Num());
         FPlatformMisc::RequestExit(false); return;
     }
+#if WITH_EDITOR
+    if(FParse::Param(FCommandLine::Get(),TEXT("GrapplePeer"))){
+        ArenaHookNet::Host(*this);
+        return;
+    }
+#endif
     if(FParse::Param(FCommandLine::Get(),TEXT("TeamHandoff"))){
         RunHandoff();
         return;

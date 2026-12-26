@@ -287,18 +287,13 @@ public:
             return Found;
         };
         if(Frame<0){
-            if(++Wait>360) return Fail(TEXT("Buy timeout"));
-            if(State->Warmup>0 || !State->Ready) return false;
-            if(State->Flow.Phase=="Live" || State->Flow.Phase=="RoundEnd"){
-                if(!Mode->SignalPhase("RosterLost") || !Mode->SignalPhase("StartGame")) return Fail(TEXT("reset"));
-            }
-            if(State->Flow.Phase!="Buy") return false;
-            if(!State->bFromLobby || State->bLobbyOpen || Mode->Players.Num()!=1 ||
-               State->Attacking!=P->Scorecard()->Team || P->Credits!=800 || P->GrenadeMask)
-                return Fail(TEXT("fresh single attacker"));
-            P->BuyGrenade(2);
-            P->BuyGrenade(1);
-            if(P->Credits!=300 || P->GrenadeMask!=6) return Fail(TEXT("flash and smoke purchase"));
+            if(++Wait>360) return Fail(TEXT("Lobby timeout"));
+            if(State->Warmup>0 || !State->Ready || State->Flow.Phase.IsNone()) return false;
+            // With -NoTeamBots the real lifecycle waits in Lobby until both
+            // sides are occupied. Do not wait for a purchase window yet.
+            if(State->Flow.Phase!="Lobby" || !State->bFromLobby || State->bLobbyOpen ||
+               Mode->Players.Num()!=1 || State->Attacking!=P->Scorecard()->Team ||
+               P->Credits!=800 || P->GrenadeMask) return Fail(TEXT("fresh single attacker"));
             auto Spawn=[&](int32 Id,int32 Side,int32 Seat){
                 auto* C=World->SpawnActor<AArenaTeamController>();
                 if(!C || !C->Prepare(Id,Side,TEXT("Equipment"))) return static_cast<ASaltRunner*>(nullptr);
@@ -317,6 +312,13 @@ public:
                 return Fail(TEXT("participants"));
             Mode->Players.Insert(Carrier,0);
             Mode->Players.Add(Guard.Get());
+            Mode->RosterChanged();
+            if(State->Flow.Phase!="Buy" || Mode->Players.Num()!=3 ||
+               State->Attacking!=P->Scorecard()->Team || P->Credits!=800 || P->GrenadeMask ||
+               !P->CanBuyNow(*State)) return Fail(TEXT("three-seat Buy window"));
+            P->BuyGrenade(2);
+            P->BuyGrenade(1);
+            if(P->Credits!=300 || P->GrenadeMask!=6) return Fail(TEXT("flash and smoke purchase"));
             Mode->AdvanceLifecycle(State->Flow.Deadline);
             if(State->Flow.Phase!="Live" || State->DefusalNet.CarrierId!=Carrier->Scorecard()->GetPlayerId() ||
                !P->bPlayedRound || !Guard->bPlayedRound) return Fail(TEXT("carrier assignment"));

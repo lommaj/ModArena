@@ -465,14 +465,33 @@ void AArenaHUD::DrawHUD()
     if(Hero->DamageCue>0) CueLabel(TEXT("DAMAGE"),88*S,H-141*S,Red);
     if(Hero->SupplyCue>0) CueLabel(TEXT("+ HEALTH"),228*S,H-141*S,Ice);
     if(Hero->FragCue>0) CueLabel(TEXT("FRAG"),W-163*S,86*S,Ice);
-    if(Hero->CueTime>0 && Hero->Cue<9){
+    // The correlated owner response also covers a shield grant, which
+    // has no generic hit event of its own.
+    Relay::EToolOutcome Tool=Relay::EToolOutcome::None;
+    if(const auto* Field=Cast<ARelayRunner>(Hero); Field && Field->ToolPulse(Tool)>0.f){
+        using E=Relay::EToolOutcome;
+        const TCHAR* Caption=nullptr;
+        switch(Tool){
+        case E::Repair: Caption=TEXT("REPAIR"); break;
+        case E::Resupply: Caption=TEXT("RESUPPLY"); break;
+        case E::Progress: Caption=TEXT("UPGRADE"); break;
+        case E::LevelUp: Caption=TEXT("LEVEL UP"); break;
+        case E::Barrier: Caption=TEXT("SHIELD"); break;
+        case E::Heal: Caption=TEXT("HEAL"); break;
+        case E::Overheal: Caption=TEXT("OVERHEAL"); break;
+        case E::Cure: Caption=TEXT("CURE"); break;
+        case E::Debuff: Caption=TEXT("INFECT"); break;
+        default: break;
+        }
+        if(Caption) CueLabel(Caption,X,Y+48*S,Ice);
+    }else if(Hero->CueTime>0 && Hero->Cue<9){
         // Only an explicit server miss should display MISS.
         const TCHAR* Names[]={TEXT(""),TEXT("HIT"),TEXT(""),TEXT(""),TEXT("PRIMARY"),TEXT("ALT FIRE"),TEXT("LIFT"),TEXT(""),TEXT("MISS")};
         const bool Dual=ArenaCatalog::IsCircuit(State);
         const TCHAR* Text=Dual && Hero->Cue==4?TEXT("PRIMARY"):Dual && Hero->Cue==5?TEXT("ALT"):Names[Hero->Cue];
         if(Hero->Cue==5 && State->BeamGame()) Text=TEXT("RAILGUN");
         if(Hero->Cue==5 && State->Playlist=="SALTRUN") Text=TEXT("UTILITY");
-        CueLabel(Text,X,Y+48*S,Hero->Cue==8?White:Ice);
+        if(*Text) CueLabel(Text,X,Y+48*S,Hero->Cue==8?White:Ice);
     }
     FVector2D Reticle(X,Y);
     if(Salt && PlayerOwner && PlayerOwner->GetViewTarget()==Hero && State->Flow.Phase=="Live"){

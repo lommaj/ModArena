@@ -42,6 +42,7 @@ struct FReviewMount
     bool SampleCue=false;
     uint8 LoadCount=0;
     bool SampleTreatment=false;
+    FIntPoint Viewport=FIntPoint::ZeroValue;
 };
 extern FReviewMount Review;
 #endif

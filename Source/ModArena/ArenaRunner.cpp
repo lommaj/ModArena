@@ -4,6 +4,7 @@
 #include "Misc/ScopeExit.h"
 #if WITH_EDITOR
 namespace ArenaIceCaptureProof { void Observe(AArenaRunner& Local,AArenaState& S); }
+namespace ArenaHookNet { void Client(AArenaRunner& Me,AArenaState& State,APlayerController& PC); }
 #endif
 #include "ArenaAnnouncer.h"
 #include "ArenaLanDiscovery.h"
@@ -288,6 +289,10 @@ void AArenaRunner::ClientGrappleReply_Implementation(uint16 Request,bool Accepte
     // A rejected prediction may leave every replicated server property unchanged.
     // Ignore replies that belonged to a previous press or an already released key.
     if(Request!=GrappleRequest || !bLocalGrappleWanted) return;
+#if WITH_EDITOR
+    if(FParse::Param(FCommandLine::Get(),TEXT("GrapplePeer")))
+        UE_LOG(LogTemp,Display,TEXT("HOOKNET reply request=%d accepted=%d"),int(Request),int(Accepted));
+#endif
     bGrappling=Accepted;
     if(Accepted){
         GrappleAnchor=Anchor;
@@ -308,6 +313,10 @@ void AArenaRunner::ServerSetGrapple_Implementation(bool bAttach,FVector_NetQuant
         bGrappling=false;
         if(bVault && bWasGrappling && State && !State->bLobbyOpen && State->Warmup<=0 && State->Winner<0 && Health>0 && !Frozen){
             LaunchCharacter(FVector(0,0,420),false,false);
+#if WITH_EDITOR
+            if(FParse::Param(FCommandLine::Get(),TEXT("GrapplePeer")))
+                UE_LOG(LogTemp,Display,TEXT("HOOKNET accepted vault"));
+#endif
         }
         return;
     }
@@ -546,6 +555,8 @@ void AArenaRunner::ServerPulse_Implementation(bool Heavy,int32 ToolRequest)
     LastAccepted=ArenaCadence::Deadline(Now,LastAccepted,UArenaGear::Delay(this,Heavy));
 #if WITH_EDITOR
     ArenaReactionReel::ObserveShot(this,Heavy);
+    if(bGrappling && !Heavy && FParse::Param(FCommandLine::Get(),TEXT("GrapplePeer")))
+        UE_LOG(LogTemp,Display,TEXT("HOOKNET accepted fire while latched"));
 #endif
     // The opaque ID is only echoed to this owner. All shot validation and
     // resource decisions above are independent of it. Restore it on return.
@@ -898,6 +909,13 @@ void AArenaRunner::Tick(float Dt)
         if(DamageArcs[I].Age>=DamageArcs[I].Duration) DamageArcs.RemoveAtSwap(I,EAllowShrinking::No);
     }
 #if !UE_BUILD_SHIPPING
+#if WITH_EDITOR
+    // This proof drives the standard player bindings below, including prediction.
+    static const bool HookPeer=FParse::Param(FCommandLine::Get(),TEXT("GrapplePeer"));
+    if(GetNetMode()==NM_Client && bNetProofFlag && HookPeer){
+        ArenaHookNet::Client(*this,*State,*PC);
+    }else
+#endif
     if(GetNetMode()==NM_Client && bNetProofFlag){
         if(!State->Ready || !Scorecard()) return;
         if(FParse::Param(FCommandLine::Get(),TEXT("DmProof")) && State->Notice!="test-complete"){

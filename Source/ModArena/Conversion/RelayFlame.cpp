@@ -166,10 +166,10 @@ struct FBatch
         Color.A=uint8(255*FMath::Min(Opacity,1.f));
         for(int32 J=0;J<4;++J){ Colors.Add(Color); Normals.Add(Facing); }
     }
-    void Lick(FVector P,FVector Direction,float Size,float Phase,float Alpha,int32 Seed)
+    void Lick(FVector P,FVector Direction,float Size,float Phase,float Alpha,int32 Seed,FColor Tint=FColor::White)
     {
         const int32 Tile=(Seed%4)*8+(int32(Phase*8)&7);
-        Puff(P,Direction,Size,Size*1.47,Tile,Alpha);
+        Puff(P,Direction,Size,Size*1.47,Tile,Alpha,Tint);
     }
 };
 
@@ -223,16 +223,17 @@ struct FRelayFlameView
         Outward=Normal;
         ContactAge=0;
     }
-    void ResidualFlames(float Now)
+    void ResidualFlames(float Now,bool First=false)
     {
         Residue.RemoveAllSwap([Now](const FSplash& S){ return Now-S.Time>=.44f; },EAllowShrinking::No);
         for(const FSplash& S:Residue){
             const float T=(Now-S.Time)/.44f;
             const FVector Up=FVector::UpVector;
             const FVector P=S.Point+S.Normal*14.+Up*(17.+T*45.);
-            Batch.Lick(P,Up+S.Normal*.38,69-31*T,Now*3.2f,.72f*(1-T),2);
-            Batch.Lick(P+Batch.Right*14.+Up*8.,Up,46-18*T,Now*3.8f,.61f*(1-T),3);
-            Batch.Puff(P,Up,132,122,57,.27f*(1-T),FColor(255,57,9));
+            const float Gain=(1-T)*(First?.14f:1.f);
+            Batch.Lick(P,Up+S.Normal*.38,69-31*T,Now*3.2f,.72f*Gain,2);
+            Batch.Lick(P+Batch.Right*14.+Up*8.,Up,46-18*T,Now*3.8f,.61f*Gain,3);
+            Batch.Puff(P,Up,132,122,57,.27f*Gain,FColor(255,57,9));
         }
     }
 
@@ -288,7 +289,12 @@ struct FRelayFlameView
         Axis.FindBestAxisVectors(R,U);
         const float Tail=FMath::Max(0.f,Age-RelayHeat::Hold)*4900.f;
         const float Reach=FMath::Min(float(Length),65.f+Flow*FrontSpeed);
-        const int32 Count=FMath::Clamp(int32(Length/(Quiet?31.:18.)),16,68);
+        // Down the bore, translucent sheets overlap even when they are
+        // metres apart. Distribute opacity across the view-aligned jet
+        // and keep the hottest accents at the nozzle and the front.
+        const int32 Count=First?FMath::Clamp(int32(Length/(Quiet?40.:30.)),12,32):
+            FMath::Clamp(int32(Length/(Quiet?31.:18.)),16,68);
+        const FColor Fuel=First?FColor(230,139,64):FColor::White;
         // Begin tangent to the third-person barrel, then converge onto
         // the actual contact. Protect near walls from backwards curves.
         if(First || Axis.Dot(Bore)<.5) Bore=Axis;
@@ -312,13 +318,14 @@ struct FRelayFlameView
             const double Phase=Now*21.-D*.033;
             const FVector Swirl=R*FMath::Cos(Phase)+U*FMath::Sin(Phase);
             const FVector Velocity=Axis+Swirl*.24+FVector::UpVector*(T*.56);
-            const float Alpha=Gain*(First?.39f:.79f)*(Quiet?.66f:1.f);
-            const float Width=Size*(.88f+.16f*FMath::Sin(Phase*1.73));
-            const float Extent=FMath::Max(Width*1.64f,float(Length/Count)*3.65f);
+            const float Front=First?float(FMath::SmoothStep(-72.,0.,D-Reach)):0.f;
+            const float Alpha=Gain*(First?.56f/(Count+1)+.046f*Front:.79f)*(Quiet?.66f:1.f);
+            const float Width=Size*(.88f+.16f*FMath::Sin(Phase*1.73))*(First?.64f:1.f);
+            const float Extent=FMath::Max(Width*1.64f,float(Length/Count)*(First?1.85f:3.65f));
             const FVector Along=First?Axis:FMath::Lerp(Bore,Axis,FMath::SmoothStep(0.,60.,D));
-            Batch.Puff(P,Along,Width,Extent,48+(int32(Now*30.+T*8)&7),Alpha);
+            Batch.Puff(P,Along,Width,Extent,48+(int32(Now*30.+T*8)&7),Alpha,Fuel);
             if((I&1)==0){
-                Batch.Lick(P+Swirl*Size*.29,Velocity,Size*1.18,Now*3.7f+T,Alpha*.83f,I/2);
+                Batch.Lick(P+Swirl*Size*.29,Velocity,Size*(First?.76:1.18),Now*3.7f+T,Alpha*.83f,I/2,Fuel);
                 if(!Quiet && D>80)
                     Batch.Puff(P-Swirl*Size*.32,Velocity,Size*.92,Size*1.68,48+((I+int32(Now*34))&7),Alpha*.46f,FColor(255,116,35));
             }
@@ -329,27 +336,29 @@ struct FRelayFlameView
 
     // The normal defines the plane of the spreading fuel. Individual fingers
     // spread tangentially, peel away from the surface and then rise.
-    void Flare(float Now,bool Quiet)
+    void Flare(float Now,bool Quiet,bool First)
     {
         if(ContactAge>.56f || Outward.IsNearlyZero()) return;
-        const float Gain=FMath::Clamp(1.f-(ContactAge-.09f)*2.2f,0.f,1.f);
+        const float Gain=FMath::Clamp(1.f-(ContactAge-.09f)*2.2f,0.f,1.f)*(First?.104f:1.f);
+        const double Radius=First?.60:1.;
+        const FColor Fuel=First?FColor(255,145,68):FColor::White;
         FVector X,Y;
         Outward.FindBestAxisVectors(X,Y);
         const FVector Up=FVector::UpVector;
         const FVector Root=Splash+Outward*13.;
-        for(int32 I=0;I<(Quiet?3:9);++I){
+        for(int32 I=0;I<(First?(Quiet?2:4):(Quiet?3:9));++I){
             const float T=FMath::Frac(Now*.99f+I*.347f);
             const FVector P=Root+Up*(66+T*106.)+X*(37*FMath::Cos(I*2.4+T))+Y*(27*FMath::Sin(I*1.7+T));
             Batch.Puff(P,Up,98+T*83,114+T*99,32+(I%2)*8+int32(T*8),Gain*.53f*(1-T),FColor(75,65,62));
         }
-        Batch.Puff(Root,Up,248,248,57,Gain*.49f,FColor(255,74,6));
-        for(int32 I=0;I<(Quiet?9:22);++I){
+        Batch.Puff(Root,Up,248*Radius,248*Radius,57,Gain*.49f,FColor(255,74,6));
+        for(int32 I=0;I<(First?(Quiet?4:8):(Quiet?9:22));++I){
             const float T=FMath::Frac(Now*(1.58f+.125f*(I%6))+I*.618f);
             const double A=2.4*I+Now*.7;
             const FVector Side=X*FMath::Cos(A)+Y*FMath::Sin(A);
             const FVector Velocity=Outward*.53+Side*.74+Up*(.5+1.93*T);
-            const FVector P=Root+Side*T*(67+19*FMath::Sin(I*4.))+Outward*(T*26.)+Up*(T*T*106.);
-            Batch.Lick(P,Velocity,58+T*52,Now*3.f+T,Gain*(1-T*T),I);
+            const FVector P=Root+(Side*T*(67+19*FMath::Sin(I*4.))+Outward*(T*26.)+Up*(T*T*106.))*Radius;
+            Batch.Lick(P,Velocity,(58+T*52)*Radius,Now*3.f+T,Gain*(1-T*T),I,Fuel);
         }
         if(!Quiet) Sparks(Root,Outward,Now,Gain,1.f);
     }
@@ -435,15 +444,15 @@ void ARelayRunner::UpdateFlame(const AArenaState* State,float Dt)
         V.Contact(Tip,Now);
         V.Stream(Tip,Bore,Now,Quiet,First);
     }
-    if(!Quiet) V.ResidualFlames(Now);
-    V.Flare(Now,Quiet);
+    if(!Quiet) V.ResidualFlames(Now,First);
+    V.Flare(Now,Quiet,First);
     const float Burn=FMath::Clamp(Remaining*3.f,0.f,1.f);
     if(Burn>0 && !First) V.Body(*this,Now,Burn,Quiet);
     const float Impact=FMath::Clamp(1.f-V.ContactAge*2.2f,0.f,1.f);
     const FVector LightAt=Impact>0?V.Splash+V.Outward*43.:
         Jet?FMath::Lerp(V.Origin,V.End,.32):GetActorLocation()+FVector(0,0,49);
     const float Energy=Impact>0 ? Impact*2650.f : Jet?1130.f*FMath::Clamp(1.f-(V.Age-RelayHeat::Hold)*6.5f,0.f,1.f):Burn*970.f;
-    V.Glow(*this,LightAt,Quiet?0:Energy*(.87f+.13f*FMath::Sin(Now*31.f)));
+    V.Glow(*this,LightAt,Quiet?0:Energy*(First?.22f:1.f)*(.87f+.13f*FMath::Sin(Now*31.f)));
     auto& B=V.Batch;
     if(B.Positions.IsEmpty()) V.Mesh->ClearAllMeshSections();
     else V.Mesh->CreateMeshSection(0,B.Positions,B.Indices,B.Normals,B.UVs,B.Colors,{},false);
@@ -486,6 +495,49 @@ bool FRelayFlameTimingTest::RunTest(const FString&)
     TestEqual(TEXT("Splash count bounded"),Jet.Residue.Num(),6);
     Jet.ResidualFlames(1.f);
     TestTrue(TEXT("Surface clears"),Jet.Residue.IsEmpty());
+
+    // Read the actual emitted vertices. The flame atlas multiplies their
+    // opacity by the texture alpha, so the sum bounds stacked coverage.
+    const FMinimalViewInfo View{};
+    const FVector Tip(55,11,-7);
+    const FVector Bore=FVector::ForwardVector;
+    auto Coverage=[&](bool SkipNozzle){
+        float Total=0;
+        for(int32 I=0;I<Jet.Batch.Colors.Num();I+=4){
+            const FVector2D UV=Jet.Batch.UVs[I];
+            if(SkipNozzle && UV.Y>=.875 && UV.X<.125) continue;
+            Total+=Jet.Batch.Colors[I].A/255.f;
+        }
+        return Total;
+    };
+    Jet.Age=0;
+    for(double Distance:{116.,456.,1200.}) for(bool Quiet:{false,true}){
+        Jet.Trail=Jet.End=Tip+Bore*Distance;
+        for(float Seconds:{.016f,.05f,.18f}){
+            Jet.Flow=Seconds;
+            Jet.Batch.Clear(View,FVector::ZeroVector);
+            Jet.Stream(Tip,Bore,1.f+Seconds,Quiet,true);
+            const float Sum=Coverage(true);
+            TestTrue(TEXT("Visible travelling fuel, bounded end-on opacity"),Sum>.02f && Sum<1.9f);
+            double Last=0;
+            for(int32 I=0;I<Jet.Batch.Positions.Num();I+=4){
+                const FVector Center=(Jet.Batch.Positions[I]+Jet.Batch.Positions[I+2])*.5;
+                Last=FMath::Max(Last,Center.X-Tip.X);
+            }
+            const double Front=FMath::Min(Distance,65.+Seconds*FRelayFlameView::FrontSpeed);
+            TestTrue(TEXT("Drawn stream follows front speed"),Last<=Front+.01 && Last>=Front-44.);
+        }
+    }
+    Jet.Splash=FVector(456,0,0);
+    Jet.ContactAge=0;
+    Jet.Outward=-Bore;
+    Jet.Batch.Clear(View,FVector::ZeroVector);
+    Jet.Flare(.125f,false,true);
+    const float First=Coverage(false);
+    Jet.Batch.Clear(View,FVector::ZeroVector);
+    Jet.Flare(.125f,false,false);
+    TestTrue(TEXT("Contact remains legible without a full external plume in the sight"),
+        First>.1f && First<2.6f && Coverage(false)>First*5.f);
     return true;
 }
 #endif

@@ -178,6 +178,10 @@ void ARelayRunner::ClientToolOutcome_Implementation(uint8 Result,int32 Request)
     const bool Injector=Outcome>=E::Heal && Outcome<=E::Debuff;
     if(!((RelayRole==Relay::Engineer && Wrench) || (RelayRole==Relay::Mender && Injector))) return;
     LastToolOutcome=Outcome;
+    // Reliable Feedback(1) precedes this correlated service receipt.
+    // Keep the reticle and sound, but don't replay HIT when the tool
+    // caption ends. Enemy wrench impacts have no service outcome.
+    if(Cue==1 && Outcome!=E::Barrier) CueTime=0.f;
     LastToolAt=Request?LocalContactAt:GetWorld()->GetTimeSeconds();
 }
 

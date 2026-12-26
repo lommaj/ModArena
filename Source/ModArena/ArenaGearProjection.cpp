@@ -12,6 +12,11 @@
 #include "Components/StaticMeshComponent.h"
 #include "Components/PoseableMeshComponent.h"
 #include "Rendering/SkeletalMeshRenderData.h"
+#include "Rendering/SkinWeightVertexBuffer.h"
+#include "Conversion/RelayMode.h"
+#include "Conversion/SaltRun.h"
+#include "Engine/LocalPlayer.h"
+#include "Misc/ScopeExit.h"
 #include "Engine/Engine.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
@@ -679,6 +684,215 @@ bool FArenaGearProjection::RunTest(const FString&)
             Size.X,Size.Y,Fit,Stats.Nearest,Stats.Visible,Stats.Right,CoreFailures,ShellFailures,Stats.Cases);
     }
     UE_LOG(LogTemp,Display,TEXT("GEAR_PROJECTION rows=%d forms=%d poses=%d cases=%d"),Meshes.Num(),Forms.Num(),Poses.Num(),Total);
+    return !HasAnyErrors();
+}
+
+namespace ArenaProjectionProof
+{
+// Find the authored terminal disc in reference space. Import may duplicate
+// vertices at seams, so use the cuff axis and depth rather than FBX indices.
+static bool HemGap(UPoseableMeshComponent& Glove,const FMatrix& Clip,FIntPoint Size,double& Gap)
+{
+    FArenaGripBoneCache Bones;
+    Bones.InitializeFromMesh(&Glove);
+    const auto* Data=Glove.GetSkeletalMeshRenderData();
+    if(!Bones.bValid[0] || !Bones.bValid[1] || !Data || Data->LODRenderData.IsEmpty() ||
+       Data->CurrentFirstLODIdx!=0) return false;
+    const FVector Origin=Bones.RefCS[0].GetLocation();
+    const FVector Out=(Origin-Bones.RefCS[1].GetLocation()).GetSafeNormal();
+    const auto& LOD=Data->LODRenderData[0];
+    const auto& Ref=LOD.StaticVertexBuffers.PositionVertexBuffer;
+    const auto* Weights=Glove.GetSkinWeightBuffer(0);
+    if(!Ref.GetVertexData() || !Weights || !Weights->GetNeedsCPUAccess() ||
+       Weights->GetNumVertices()!=Ref.GetNumVertices()) return false;
+
+    // Read the matrices that would render now. Refreshing the changed wrist
+    // here would mask a stale pose on the fast return from a slide or tab.
+    TArray<FMatrix44f> Matrices;
+    Glove.CacheRefToLocalMatrices(Matrices);
+    if(Matrices.IsEmpty()) return false;
+    TArray<FVector3f> Skin;
+    USkinnedMeshComponent::ComputeSkinnedPositions(&Glove,Skin,Matrices,LOD,*Weights);
+    if(uint32(Skin.Num())!=Ref.GetNumVertices()) return false;
+    TArray<FVector2D,TInlineAllocator<64>> Cap;
+    for(int32 I=0;I<Skin.Num();++I){
+        const double Axial=FVector::DotProduct(FVector(Ref.VertexPosition(I))-Origin,Out);
+        if(FMath::Abs(Axial-2.6)>.025) continue;
+        const FVector4 P=Clip.TransformFVector4(FVector4(FVector(Skin[I]),1.));
+        if(P.ContainsNaN() || P.W<=0.) return false;
+        Cap.Emplace(.5*Size.X*P.X/P.W,.5*Size.Y*P.Y/P.W);
+    }
+    if(Cap.Num()<24) return false;
+    // All points must separate from the screen on ONE common axis. Testing
+    // each point against its nearest edge misses a disc crossing a corner.
+    Gap=-DBL_MAX;
+    for(int32 I=0;I<32;++I){
+        const double A=UE_DOUBLE_PI*I/16.;
+        const FVector2D Axis(FMath::Cos(A),FMath::Sin(A));
+        double Edge=DBL_MAX;
+        for(const FVector2D& V:Cap) Edge=FMath::Min(Edge,FVector2D::DotProduct(Axis,V));
+        Gap=FMath::Max(Gap,Edge-.5*(Size.X*FMath::Abs(Axis.X)+Size.Y*FMath::Abs(Axis.Y)));
+    }
+    return true;
+}
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FArenaHemClearance,"ModArena.Gear.HemClearance",
+    EAutomationTestFlags::ClientContext|EAutomationTestFlags::EngineFilter)
+bool FArenaHemClearance::RunTest(const FString&)
+{
+    auto* World=UWorld::CreateWorld(EWorldType::Game,false);
+    if(!TestNotNull(TEXT("Hem world"),World)) return false;
+    ON_SCOPE_EXIT { World->DestroyWorld(false); };
+    World->InitializeActorsForPlay(FURL());
+    auto* State=World->SpawnActor<AArenaState>();
+    auto* PC=World->SpawnActor<APlayerController>();
+    auto* Field=World->SpawnActor<ARelayRunner>();
+    auto* Salt=World->SpawnActor<ASaltRunner>(FVector(500,0,0),FRotator::ZeroRotator);
+    if(!TestTrue(TEXT("Owner rigs"),State && State->Alloy && PC && Field && Salt)) return false;
+    World->SetGameState(State);
+    State->bFromLobby=State->Ready=true;
+    State->Warmup=0.f;
+    State->bLobbyOpen=false;
+    State->Winner=-1;
+    State->Playlist=TEXT("CTF");
+    PC->SetAsLocalPlayerController();
+    TGuardValue<ArenaView::FReviewMount> Review(ArenaView::Review,ArenaView::FReviewMount{});
+    auto Possess=[&](AArenaRunner* Owner){
+        PC->Possess(Owner);
+        PC->SetViewTarget(Owner);
+        Owner->bStableView=Owner->bReduced=false;
+        Owner->EffectsPreset=1;
+        ArenaView::Review.Subject=Owner;
+    };
+
+    // Advance the prior bone tick, then pose the actual owner against its
+    // action clock. Only the viewport dimensions are supplied by the test.
+    auto Step=[&](AArenaRunner& Owner,float Dt){
+        TInlineComponentArray<UPoseableMeshComponent*> Hands(&Owner);
+        for(auto* Hand:Hands) if(Hand->ComponentHasTag(TEXT("ArenaGrip")) ||
+            Hand->ComponentHasTag(TEXT("ArenaSupportGrip"))) Hand->RefreshBoneTransforms();
+        Owner.UpdateViewModel(State,Dt);
+    };
+    auto Exercise=[&](AArenaRunner& Owner,const ArenaCatalog::FRow& Entry,bool Swing,bool Support,
+                      TFunctionRef<bool(float)> SetPhase){
+        int32 Samples=0;
+        double Minimum=DBL_MAX;
+        FString Worst;
+        for(int32 Width:{720,960,1920}){
+            const FIntPoint Size(Width,540);
+            ArenaView::Review.Viewport=Size;
+            if(!SetPhase(0)) return false;
+            Step(Owner,.25f);
+            Step(Owner,.016f);
+            UStaticMeshComponent* Shell=nullptr;
+            TInlineComponentArray<UStaticMeshComponent*> Parts(&Owner);
+            for(auto* Part:Parts) if(Part->ComponentHasTag(TEXT("ArenaCollector")) &&
+                Part->FirstPersonPrimitiveType==EFirstPersonPrimitiveType::FirstPerson &&
+                Part->IsVisible() && !Part->bHiddenInGame) Shell=Part;
+            if(!Shell || !Shell->GetStaticMesh() || Shell->GetStaticMesh()->GetOutermost()->GetName()!=Entry.Collector ||
+               !Shell->GetAttachParent() || Shell->GetAttachParent()->GetAttachParent()!=Owner.Eyes) return false;
+            const auto* Mount=Shell->GetAttachParent();
+            const FTransform Rest=Mount->GetRelativeTransform();
+            FMinimalViewInfo Eye;
+            Owner.Eyes->GetCameraView(0.f,Eye);
+            if(!Eye.bUseFirstPersonParameters || Eye.FirstPersonScale<=0.f) return false;
+            const auto Axis=Eye.AspectRatioAxisConstraint.Get(GetDefault<ULocalPlayer>()->AspectRatioAxisConstraint.GetValue());
+            const FMatrix Camera=ArenaProjectionProof::Lens(Eye,Axis,Size,106.f);
+            bool Moved=false;
+            auto Sample=[&](float Phase){
+                if(!SetPhase(Phase)) return false;
+                Step(Owner,1.f/60.f);
+                Moved|=!Rest.Equals(Mount->GetRelativeTransform(),.1);
+                int32 Right=0,Left=0;
+                TInlineComponentArray<UPoseableMeshComponent*> Hands(&Owner);
+                for(auto* Hand:Hands){
+                    const bool Side=Hand->ComponentHasTag(TEXT("ArenaSupportGrip"));
+                    if((!Side && !Hand->ComponentHasTag(TEXT("ArenaGrip"))) ||
+                        !Hand->IsVisible() || Hand->bHiddenInGame) continue;
+                    if(!Hand->IsRegistered() || Hand->GetAttachParent()!=Mount) return false;
+                    Side?++Left:++Right;
+                    double Gap=0.;
+                    const FMatrix Clip=(Hand->GetRelativeTransform()*Mount->GetRelativeTransform()).ToMatrixWithScale()*Camera;
+                    if(!ArenaProjectionProof::HemGap(*Hand,Clip,Size,Gap)){
+                        AddError(FString::Printf(TEXT("Cannot project %s %s at %dx540 phase=%.4f"),
+                            Entry.Label,Side?TEXT("left"):TEXT("right"),Width,Phase));
+                        return false;
+                    }
+                    if(Gap<Minimum){
+                        Minimum=Gap;
+                        Worst=FString::Printf(TEXT("%dx540 %s phase=%.4f"),Width,Side?TEXT("left"):TEXT("right"),Phase);
+                    }
+                }
+                ++Samples;
+                return Right==1 && Left==int32(Support);
+            };
+            if(Swing){
+                for(float Phase:{.01f,.15f,.32f,.36f,.40f,.55f,.74f,.94f})
+                    if(!Sample(Phase)) return false;
+            }else{
+                for(float Phase:{.08f,.16f,.25f,.40f,.57f,.615f,.64f,.67f,.69f,.71f,.725f,.755f,
+                    .795f,.81f,.85f,.875f,.89333f,.9045f,.916f,.93f,.945f})
+                    if(!Sample(Phase)) return false;
+            }
+            if(!Moved) return false;
+        }
+        UE_LOG(LogTemp,Display,TEXT("HEM_CLEAR item=%s samples=%d minPx=%.2f worst=%s"),Entry.Label,Samples,Minimum,*Worst);
+        if(Minimum<2.) AddError(FString::Printf(TEXT("Exposed sleeve %s %s gap=%.2fpx"),Entry.Label,*Worst,Minimum));
+        return true;
+    };
+
+    Possess(Field);
+    State->GameModeClass=ARelayMode::StaticClass();
+    for(bool Backup:{false,true}) for(uint8 Role=0;Role<Relay::Count;++Role){
+        if(Backup && Role!=Relay::Mender && Role!=Relay::Engineer && Role!=Relay::Spy && Role!=Relay::Pyro) continue;
+        Field->RelayRole=Role;
+        Field->RelayWeaponSlot=Backup?1:0;
+        Field->ResetKit();
+        Field->LocalContactAt=-1.;
+        const bool Swing=Field->HasContactTool();
+        const auto& Entry=ArenaCatalog::View(State,0,ArenaCatalog::Kit(Field));
+        const bool Support=!ArenaView::Framing(Entry.Form,16./9.,ArenaView::IsInjector(Entry.Collector)).Support.IsZero();
+        const float Now=float(State->GetServerWorldTimeSeconds());
+        if(!Swing){
+            if(Backup) --Field->Backup;
+            else --Field->Magazine;
+            Field->ServerReloadKit();
+            if(!TestTrue(TEXT("Accepted Relay reload"),Field->ReloadEnd>Now)) return false;
+        }
+        const float Duration=Field->ReloadEnd-Now;
+        if(!Exercise(*Field,Entry,Swing,Support,[&](float Phase){
+            if(Swing){
+                const double Seconds=Role==Relay::Spy?.22:Role==Relay::Engineer?.30:.38;
+                Field->LocalContactAt=World->GetTimeSeconds()-Phase*Seconds;
+                return Phase!=.36f || Field->ContactWeight(true)>.99f;
+            }
+            Field->ReloadEnd=Now+(1.f-Phase)*Duration;
+            return FMath::Abs(Field->LoadProgress()-Phase)<.001f;
+        })){
+            AddError(FString::Printf(TEXT("Missing Relay hem pose %s"),Entry.Label));return false;
+        }
+    }
+
+    Possess(Salt);
+    State->GameModeClass=ASaltRunMode::StaticClass();
+    State->Playlist=TEXT("SALTRUN");
+    for(int32 Kit:{SaltShop::Skip,SaltShop::Reach,SaltShop::Fold,SaltShop::Chime,SaltShop::Veil,
+                   SaltShop::M4A1S,SaltShop::Deagle}){
+        Salt->Kit=Kit;
+        Salt->Ammo.Equip(Kit);
+        const double Now=State->GetServerWorldTimeSeconds();
+        if(!TestTrue(TEXT("Accepted magazine or shell"),Salt->Ammo.Spend(Now) && Salt->Ammo.StartReload(Now))) return false;
+        const double Duration=Salt->Ammo.ReloadEnd-Salt->Ammo.ReloadStart;
+        const auto& Entry=ArenaCatalog::Rows(TEXT("salt"))[Kit];
+        if(!Exercise(*Salt,Entry,false,true,[&](float Phase){
+            Salt->Ammo.ReloadStart=Now-Phase*Duration;
+            Salt->Ammo.ReloadEnd=Salt->Ammo.ReloadStart+Duration;
+            return FMath::Abs(Salt->Ammo.Progress(Now)-Phase)<.001f;
+        })){
+            AddError(FString::Printf(TEXT("Missing Salt hem pose %s"),Entry.Label));return false;
+        }
+    }
     return !HasAnyErrors();
 }
 #endif

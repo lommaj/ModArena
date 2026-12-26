@@ -1960,12 +1960,13 @@ struct FArenaViewModel
                 FVector Scale=Sleeve.GetScale3D();
                 const FVector Axis=Joint.GetAbs();
                 double Length=bInjector?3.65:(Form==EForm::Veil || Form==EForm::Deagle)?2.15:Form==EForm::Reach?2.29:
-                    Form==EForm::Fold?3.9:Form==EForm::Wisp?1.95:(Form==EForm::Chime || Form==EForm::Skip)?1.75:1.32;
-                if(Form==EForm::Fold && bSupportIsLeft){
-                    // Bend in the pump grip's rest frame so the forearm
-                    // travels with the shell. Leave the wrist and fingers fixed.
+                    Form==EForm::Fold?3.9:Form==EForm::Weaver?2.25:Form==EForm::Wisp?1.95:
+                    (Form==EForm::Chime || Form==EForm::Skip)?1.75:1.32;
+                if((Form==EForm::Fold || bInjector) && bSupportIsLeft){
+                    // The pump and Injector lunge both expose the sleeve hem.
+                    // Bend in the rest frame with wrist and fingers fixed.
                     const FQuat Base=Reference.Inverse()*BaseWrist.Quaternion();
-                    const FQuat Down(FVector::ForwardVector,FMath::DegreesToRadians(38.));
+                    const FQuat Down(FVector::ForwardVector,FMath::DegreesToRadians(bInjector?16.:38.));
                     Sleeve.SetRotation((Base.Inverse()*Down*Base*Sleeve.GetRotation()).GetNormalized());
                 }
                 if(Sidearm && !Joint.IsNearlyZero()){
@@ -1973,7 +1974,11 @@ struct FArenaViewModel
                     const FVector Here=InView.TransformPosition(Palm.GetLocation());
                     const FVector Below(43.,FMath::Min(-37.,Here.Y-17.),FMath::Min(-30.,Here.Z-8.));
                     const FVector Left(49.,-49.*(.424*FMath::Max(Aspect,16./9.)+.19),-12.);
-                    const FVector Exit=FMath::Lerp(Below,Left,PistolLift(Phase));
+                    // Round the lower corner instead of crossing into wide
+                    // frames between the heel and the overhand pull.
+                    const double Sweep=PistolLift(Phase);
+                    FVector Exit=FMath::Lerp(Below,Left,Sweep);
+                    Exit.Z-=76.*FMath::Clamp(Aspect*(9./16.)-1.,0.,1.)*Sweep*(1.-Sweep);
                     const FVector Goal=InView.InverseTransformPosition(Exit)-Palm.GetLocation();
                     const FVector Rest=Sleeve.TransformVector(-Joint).GetSafeNormal();
                     Sleeve.SetRotation((FQuat::FindBetweenNormals(Rest,Goal.GetSafeNormal())*Sleeve.GetRotation()).GetNormalized());
@@ -2031,7 +2036,7 @@ struct FArenaViewModel
                 Support->SetBoneTransformByName(TEXT("hand"),Palm,EBoneSpaces::ComponentSpace);
                 // The wrist transform changes immediately. Supply the matching
                 // local bones in this frame, including the first frame at rest.
-                if(Compact || Sidearm || Form==EForm::Fold) Support->RefreshBoneTransforms();
+                if(Compact || Sidearm || Form==EForm::Fold || bInjector) Support->RefreshBoneTransforms();
             }
         }
         Support->SetRelativeTransform(HandTransform);
@@ -2357,6 +2362,12 @@ void AArenaRunner::UpdateViewModel(const AArenaState* State,float Dt)
 
     int32 W=0,H=0;
     PC->GetViewportSize(W,H);
+#if WITH_EDITOR && WITH_DEV_AUTOMATION_TESTS
+    if(ArenaView::Review.Subject.Get()==this && ArenaView::Review.Viewport.Y>0){
+        W=ArenaView::Review.Viewport.X;
+        H=ArenaView::Review.Viewport.Y;
+    }
+#endif
     const double Ratio=W>0 && H>0?double(W)/H:16./9.;
     const ULocalPlayer* Local=PC->GetLocalPlayer();
     const EAspectRatioAxisConstraint Axis=Eyes->bOverrideAspectRatioAxisConstraint
