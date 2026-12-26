@@ -6,6 +6,7 @@
 # -PulseLoss opts into visual and sound delivery under 5% loss, 60 ms +/-15.
 # Regular PulseProof/PulseDelay/PulseBurst still require exact delivery.
 # -Exhaustion isolates two peers and drains each real reserve, one life per row.
+# -Circuit -Beacon checks a live throw, landing, holster, reselect and teleport.
 # Pixel-level appearance needs a rendered review.
 param(
     [string]$EngineRoot="$HOME\Epic Games\UE_5.9",
@@ -20,10 +21,14 @@ param(
     [switch]$FallFilm,
     [switch]$Circuit,
     [switch]$Exhaustion,
-    [switch]$PulseLoss
+    [switch]$PulseLoss,
+    [switch]$Beacon
 )
 $ErrorActionPreference='Stop'
 if($PulseLoss){$PulseDelay=$true}
+if($Beacon -and (!$Circuit -or $Delayed -or $ActionAudio -or $PulseProof -or $PulseDelay -or $PulseBurst -or $LateJoin -or $FallFilm -or $Exhaustion)){
+    throw 'Beacon requires an isolated -Circuit -Beacon run with two clients on clean loopback'
+}
 if($Exhaustion){
     if($Delayed -or $LateJoin -or $FallFilm -or $PulseProof -or $PulseDelay -or $PulseBurst){
         throw 'Exhaustion uses clean loopback and two clients. Only Circuit and ActionAudio can be combined with it.'
@@ -94,6 +99,7 @@ function Start-GearPeer([string]$Role,[int]$WatchId=-1){
         $argsList+=@('-PktLoss=5','-LogCmds=LogNet VeryVerbose','-NoTrace','-NoTraceServer')
     }
     if($Circuit){$argsList+='-GearCircuit'}
+    if($Beacon){$argsList+='-GearBeacon'}
     if($FallFilm){
         $argsList+='-FallFilm'
         if($Role -eq 'first'){
@@ -142,6 +148,64 @@ function Wait-GearEvent([string]$Role,[string]$Pattern){
         Start-Sleep -Milliseconds 200
     }
     throw "Timed out waiting for $Role to log $Pattern"
+}
+
+function Confirm-BeaconRows([string]$Text,[string]$Role,[int]$Shooter,[int]$Watcher){
+    $rows=@($Text -split '\r?\n'|Where-Object {$_ -cmatch '\bBEACON '})
+    $phases='ready','dock','flight','field','away','back','teleport'
+    if($rows.Count -ne $phases.Count){throw "Unexpected beacon row count on $Role"}
+    $disc=0
+    for($i=0;$i -lt $phases.Count;$i++){
+        $active=if($i -in 0,4){0}else{11}
+        $deployed=$i -in 2,3,4,5
+        $field=[int]($i -in 3,4,5)
+        $mounted=[int]($Role -ne 'server' -and $i -in 1,6)
+        $world=[int]($Role -ne 'server' -and $deployed)
+        $prefix="BEACON $Role n=$i state=$($phases[$i]) owner=$Shooter observer=$Watcher slot=$active"
+        if($rows[$i] -cnotmatch "\b$prefix id=(\d+) field=$field docked=$mounted world=$world\s*$"){
+            throw "Bad beacon observation on $Role at $($phases[$i])"
+        }
+        $id=[uint32]$Matches[1]
+        if($i -eq 2){$disc=$id}
+        if(($deployed -and (!$id -or $id -ne $disc)) -or (!$deployed -and $id)){
+            throw "Stale or changed beacon on $Role at $($phases[$i])"
+        }
+    }
+    return $disc
+}
+
+function Confirm-BeaconEvidence {
+    $streams=@(Get-ChildItem -LiteralPath "$run\server" -File -Recurse -Filter '*.jsonl')
+    if($streams.Count -ne 1){throw 'Expected one authoritative beacon session'}
+    $until=$clock.Elapsed.TotalSeconds+5
+    do{
+        $events=@((Read-GearLog $streams[0].FullName) -split '\r?\n'|Where-Object {$_.EndsWith('}')}|ConvertFrom-Json)
+        $uses=@($events|Where-Object event -eq 'gear.use')
+        if($uses.Count -ge 2){break}
+        Start-Sleep -Milliseconds 100
+    }while($clock.Elapsed.TotalSeconds -lt $until)
+    $seq=0
+    foreach($event in $events){
+        if($event.session -ne $streams[0].BaseName -or $event.seq -ne (++$seq) -or $event.map -ne 'PumpHouse'){
+            throw "Bad beacon event at $($event.seq)"
+        }
+    }
+    $joins=@($events|Where-Object event -eq 'participant.join')
+    if($joins.Count -ne 2 -or $joins[0].actor -eq $joins[1].actor -or ($uses.value -join ',') -ne '11,11' -or
+       $uses[0].seq -le $joins[1].seq -or ($uses|Where-Object actor -ne $joins[0].actor)){
+        throw 'Expected two participants and two accepted Translocator actions by the first player'
+    }
+    $roles=[ordered]@{server='server';first='owner';second='observer'}
+    $disc=0
+    foreach($key in $roles.Keys){
+        $id=Confirm-BeaconRows (Read-GearLog $owned[$key].Path) $roles[$key] $joins[0].actor $joins[1].actor
+        if($disc -and $id -ne $disc){throw "Different beacon ID on $key"}
+        $disc=$id
+    }
+    if((Get-FileHash -LiteralPath $module).Hash -ne $hash){throw 'Editor module changed during beacon test'}
+    [ordered]@{sha256=$hash;catalog=$catalog;port=$Port;session=$streams[0].BaseName;owner=$joins[0].actor
+        observer=$joins[1].actor;beacon=$disc;accepted=$uses.Count;peers=$roles.Count;passed=$true} |
+        ConvertTo-Json | Set-Content -LiteralPath "$run\report.json" -Encoding utf8
 }
 
 function Confirm-GearEvidence {
@@ -344,6 +408,14 @@ try{
     Start-GearPeer first
     Wait-GearEvent server 'GEAR first connected'
     Start-GearPeer second
+    if($Beacon){
+        Wait-GearEvent server 'GEAR server passed'
+        Wait-GearEvent first 'GEAR owner passed'
+        Wait-GearEvent second 'GEAR observer passed'
+        Confirm-BeaconEvidence
+        [pscustomobject]@{Passed=$true;Seconds=[Math]::Round($clock.Elapsed.TotalSeconds,2);Logs=$run}
+        return
+    }
     if($Exhaustion){
         Wait-GearEvent server 'GEAR server passed'
         Wait-GearEvent first 'GEAR owner passed'

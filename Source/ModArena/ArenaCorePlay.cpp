@@ -18,7 +18,11 @@
 #include "Engine/OverlapResult.h"
 
 #if WITH_EDITOR
-namespace ArenaReactionReel { void ObserveFlux(AArenaMode& Mode,AArenaRunner* Source,AActor* Victim,int32 Value); }
+namespace ArenaReactionReel {
+    void ObserveFlux(AArenaMode& Mode,AArenaRunner* Source,AActor* Victim,int32 Value);
+    void ObserveBeacon(AArenaRunner* Source,bool Teleport,uint32 Id);
+    void ObserveVolley(AArenaRunner* Source,uint8 Slot,bool Tight,uint8 Count);
+}
 #endif
 
 namespace ArenaCorePlay
@@ -492,14 +496,23 @@ bool AArenaMode::PlayCore(ACharacter* Who,uint8 Core,bool Heavy,FVector Start,FV
             bool First=true;
             Around(*this,Who,Center,R.Range,R.Value,nullptr,
                 [&](FVector Dir,const FHitResult& Hit,int32 Value){
-                    ResolveCore(Who,Heavy,Center,Dir,Hit,Value,First,Core,false,false,true,EArenaFatalSource::Ordinary);
+                    ResolveCore(Who,Heavy,Center,Dir,Hit,Value,First,Core,false,First,true,EArenaFatalSource::Ordinary);
+#if WITH_EDITOR
+                    if(Hero) ArenaReactionReel::ObserveFlux(*this,Hero,Hit.GetActor(),Value);
+#endif
                     First=false;
                 },&Aim);
             if(!Heavy){
                 FHitResult Surface;
                 FCollisionQueryParams Q(SCENE_QUERY_STAT(ImpactHammerJump),false,Who);
-                if(Hero && GetWorld()->LineTraceSingleByChannel(Surface,Start,Start+Aim*160.,ECC_Visibility,Q))
+                if(Hero && GetWorld()->LineTraceSingleByChannel(Surface,Start,Start+Aim*160.,ECC_Visibility,Q)){
                     Hero->LaunchCharacter(-Aim*760.+FVector(0,0,260.),false,true);
+                    if(First){
+                        if(auto* Art=Match->FindComponentByClass<UArenaGearPool>())
+                            Art->PresentPulse(Who,Start,Surface.ImpactPoint,Surface.ImpactNormal,Heavy,Core,false,&Surface);
+                        First=false;
+                    }
+                }
             }else if(CoreSim){
                 for(auto& Orb:CoreSim->Circuit){
                     if(Orb.Owner.Get()==Who || Orb.Path.Field || Orb.Path.Kind==CircuitPlay::Translocator) continue;
@@ -545,6 +558,9 @@ bool AArenaMode::PlayCore(ACharacter* Who,uint8 Core,bool Heavy,FVector Start,FV
                     if(Hero) Hero->Feedback(2);
                     return true;
                 }
+#if WITH_EDITOR
+                const uint32 BeaconId=CoreSim->Circuit[FoundIdx].NetId;
+#endif
                 CoreSim->Circuit[FoundIdx].Retire();
                 CoreSim->Circuit.RemoveAtSwap(FoundIdx);
                 // Classic UT99 CTF rule: translocating drops any carried flag at the departure point.
@@ -572,7 +588,11 @@ bool AArenaMode::PlayCore(ACharacter* Who,uint8 Core,bool Heavy,FVector Start,FV
                         }
                     }
                 }
-                Who->SetActorLocation(Dest,false,nullptr,ETeleportType::TeleportPhysics);
+                if(Who->SetActorLocation(Dest,false,nullptr,ETeleportType::TeleportPhysics)){
+#if WITH_EDITOR
+                    if(Hero) ArenaReactionReel::ObserveBeacon(Hero,true,BeaconId);
+#endif
+                }
                 if(auto* Pool=Match->FindComponentByClass<UArenaGearPool>())
                     Pool->PresentPulse(Who,Start,Dest,FVector::UpVector,true,Core,true);
                 Around(*this,Who,Dest,95.,R.Value,Telefragged.Num()==1?Telefragged[0]:nullptr,
@@ -595,6 +615,9 @@ bool AArenaMode::PlayCore(ACharacter* Who,uint8 Core,bool Heavy,FVector Start,FV
                 Orb.Life=Life;
                 Orb.NetId=++NextOrbId;
                 if(Core==CircuitPlay::Translocator){
+#if WITH_EDITOR
+                    if(Hero) ArenaReactionReel::ObserveBeacon(Hero,false,Orb.NetId);
+#endif
                     if(Hero && Hero->Scorecard()) Orb.BeaconOwner=Hero->Scorecard()->GetPlayerId();
                     else if(!Hero && Stats.IsValidIndex(Bot)) Orb.BeaconOwner=AArenaState::BotId(Bot);
                 }
@@ -987,6 +1010,9 @@ void AArenaRunner::ServerCircuitVolley_Implementation(uint8 WeaponSlot,bool bTig
     if(Now-LastAccepted<0.32f) return;
     if(Mode->PlayCircuitVolley(this,WeaponSlot,bTight,Count,Eyes->GetComponentLocation(),GetControlRotation().Vector())){
         LastAccepted=Now;
+#if WITH_EDITOR
+        ArenaReactionReel::ObserveVolley(this,WeaponSlot,bTight,Count);
+#endif
     }
 }
 

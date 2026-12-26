@@ -90,6 +90,7 @@ static bool CheckHand(AArenaRunner* Pawn,UProceduralMeshComponent* Root,int32 Sl
 
 #include "ArenaGearFollowProof.inl"
 #include "ArenaGearExhaustion.inl"
+#include "ArenaGearBeacon.inl"
 
 struct FArenaGearProbe
 {
@@ -133,6 +134,12 @@ struct FArenaGearProbe
 
 void UArenaGearPool::CheckGear(AArenaState* State,float Dt)
 {
+    if(FParse::Param(FCommandLine::Get(),TEXT("GearBeacon"))){
+        static ArenaBeaconProof::FTrial Trial;
+        Trial.Tick(*State,Dt,[](UArenaGear* Gear){return Gear->Inventory.Ack;},
+            [](UArenaGear* Gear){Gear->ServerSelect(255,Gear->Inventory.Life,++Gear->RequestId);});
+        return;
+    }
     if(FParse::Param(FCommandLine::Get(),TEXT("GearExhaustion"))){
         static ArenaGearExhaustion::FTrial Trial;
         Trial.Tick(*State,Dt,Available,Items.IsEmpty() && !ArmorItem,

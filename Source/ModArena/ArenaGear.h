@@ -174,6 +174,9 @@ public:
 #if WITH_EDITOR
     void PreviewPulse(FVector From,FVector End,FVector Normal,const TCHAR* PackName,uint8 Style,bool Burst,const FHitResult* Contact=nullptr);
     void ClearTransientFX();
+#if WITH_DEV_AUTOMATION_TESTS
+    int32 ActivePulseMarksForTest() const;
+#endif
 #endif
     virtual void TickComponent(float Dt,ELevelTick Type,FActorComponentTickFunction* Fn) override;
     virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& Out) const override;

@@ -603,6 +603,13 @@ void UArenaGearPool::PreviewPulse(FVector From,FVector End,FVector Normal,const 
         ShowPulse(From,End,Normal,Style,Burst,PackName,false,ArenaPulseArt::SurfaceOf(*State,Contact));
 }
 
+#if WITH_DEV_AUTOMATION_TESTS
+int32 UArenaGearPool::ActivePulseMarksForTest() const
+{
+    return Pulses?Pulses->Active:0;
+}
+#endif
+
 void UArenaGearPool::ClearTransientFX()
 {
     UpdatePulseArt(10.f,true);

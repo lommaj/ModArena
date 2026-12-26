@@ -11,12 +11,15 @@ param(
     [string]$EngineRoot="$HOME\Epic Games\UE_5.9",
     [string]$FFmpeg='C:\Program Files\Virtual Desktop Streamer\ffmpeg.exe',
     [switch]$KeepFrames,
-    [ValidateRange(0,10)][int]$WeaponKey=0,
+    # One-based slot. Circuit key 8 uses actual charged volleys, 10 is
+    # close-range Hammer, 12 always records one timed launch/teleport cycle.
+    [ValidateRange(0,12)][int]$WeaponKey=0,
     [switch]$Sustain,
     [double]$Exposure=1.6
 )
 $ErrorActionPreference='Stop'
-if($WeaponKey -and ($Modes.Count -ne 1 -or $Modes[0] -ne 'ArenaDM')){throw 'WeaponKey requires ArenaDM alone'}
+if($WeaponKey -and ($Modes.Count -ne 1 -or $Modes[0] -notin 'ArenaDM','Circuit' -or
+   ($Modes[0] -eq 'ArenaDM' -and $WeaponKey -gt 10))){throw 'WeaponKey requires ArenaDM 1..10 or Circuit 1..12 alone'}
 if($Sustain -and !$WeaponKey){throw 'Sustain needs a WeaponKey'}
 $root=Split-Path -Parent $PSScriptRoot
 $urls=@{
@@ -29,10 +32,20 @@ $urls=@{
     Salt    ='/Script/ModArena.SaltRunMode?Arena=Saltworks?Mode=SALTRUN?Front=Match?Profile=Foundry'
 }
 # Zero on the keyboard selects BFG10K only in arenas with its pickup.
-if($WeaponKey -eq 10){$urls.ArenaDM=$urls.ArenaDM.Replace('Arena=Foundry','Arena=CampingGrounds')}
+if($Modes[0] -eq 'ArenaDM' -and $WeaponKey -eq 10){$urls.ArenaDM=$urls.ArenaDM.Replace('Arena=Foundry','Arena=CampingGrounds')}
 
-function Assert-FocusedReel([string]$Log,[int]$Count,[int]$Key,[bool]$Continuous){
-    $label=@('PULSE','TIDE','NOVA','FLUX','COMET','VORTEX','ARC','PRISM','ECLIPSE','BFG10K')[$Key-1]
+function Assert-FocusedReel([string]$Log,[int]$Count,[int]$Key,[bool]$Continuous,[string]$Playlist='ArenaDM'){
+    $circuit=$Playlist -eq 'Circuit'
+    $hammer=$circuit -and $Key -eq 10
+    $beacon=$circuit -and $Key -eq 12
+    $melee=$hammer -or (!$circuit -and $Key -eq 4)
+    if($circuit){
+        $label=@('DUET','LOOP','VAULT','CHORUS','NEEDLE','NEXUS','BLOOM','WISP','CROWN','HAMMER','MINIGUN','TRANSLOCATOR')[$Key-1]
+        $action=@('duet','loop','vault','chorus','needle','nexus','bloom','wisp','crown','impacthammer','minigun','translocator')[$Key-1]
+    }else{
+        $label=@('PULSE','TIDE','NOVA','FLUX','COMET','VORTEX','ARC','PRISM','ECLIPSE','BFG10K')[$Key-1]
+    }
+    if(!$label){throw "No $Playlist item at key $Key"}
     $start=@(Select-String -LiteralPath $Log -Pattern 'REEL focus ')
     $end=@(Select-String -LiteralPath $Log -Pattern 'REEL focusEnd ')
     $shots=@(Select-String -LiteralPath $Log -Pattern 'REEL shot ')
@@ -40,45 +53,102 @@ function Assert-FocusedReel([string]$Log,[int]$Count,[int]$Key,[bool]$Continuous
        $end.Count -ne 1 -or !$shots.Count -or $end[0].Line -cnotmatch "REEL focusEnd key=$Key accepted=$($shots.Count) stray=0\s*$"){
         throw "Missing or inconsistent accepted $label shot evidence in $Log"
     }
+    $items=@(Select-String -LiteralPath $Log -Pattern 'REEL circuit ')
+    $phases=@(Select-String -LiteralPath $Log -Pattern 'REEL beacon ')
+    if(($circuit -and $items.Count -ne $shots.Count) -or (!$circuit -and $items.Count) -or
+       (!$beacon -and $phases.Count) -or ($beacon -and ($shots.Count -ne 2 -or $phases.Count -ne 4)) -or
+       (!$hammer -and (Select-String -LiteralPath $Log -Pattern 'REEL hammer(Contact|End) ' -Quiet)) -or
+       ($circuit -and (Select-String -LiteralPath $Log -Pattern 'REEL flux(Contact|End) ' -Quiet))){
+        throw "Unexpected focused item telemetry in $Log"
+    }
     $slot=$Key-1
     $previous=-1
     $accepted=@{}
+    $index=0
+    $held=if($circuit -and $Key -eq 8){'[01]'}else{'1'}
     foreach($shot in $shots){
+        $heavy=[int]($beacon -and $index -eq 1)
         if($shot.LineNumber -le $start[0].LineNumber -or $shot.LineNumber -ge $end[0].LineNumber -or
-           $shot.Line -cnotmatch "REEL shot f=(\d+) key=$Key slot=$slot display=$slot life=(\d+) held=1 heavy=0 valid=1\s*$"){
+           $shot.Line -cnotmatch "REEL shot f=(\d+) key=$Key slot=$slot display=$slot life=(\d+) held=$held heavy=$heavy valid=1\s*$"){
             throw "Unexpected fire in $Log at line $($shot.LineNumber)"
         }
         $frame=[int]$Matches[1]
         if($frame -le $previous -or $frame -ge $Count){throw "Invalid shot frame $frame in $Log"}
         $previous=$frame
-        if($Key -eq 4){$accepted[$frame]=@($shot.LineNumber,$Matches[2])}
+        $accepted[$frame]=@($shot.LineNumber,$Matches[2])
+        if($circuit){
+            $volley=if($Key -eq 8){'[1-6]'}else{'0'}
+            $item=$items[$index]
+            if($item.LineNumber -le $shot.LineNumber -or $item.LineNumber -ge $end[0].LineNumber -or
+               ($index+1 -lt $shots.Count -and $item.LineNumber -ge $shots[$index+1].LineNumber) -or
+               $item.Line -cnotmatch "REEL circuit f=$frame weapon=$label action=$action volley=$volley\s*$"){
+                throw "Wrong Circuit action in $Log"
+            }
+        }
+        ++$index
     }
-    if($Key -eq 4){
+    if($beacon){
+        $id=$life=$null
+        $last=-1
+        for($j=0;$j -lt 4;++$j){
+            $phase=@('launch','deployed','teleport','recovered')[$j]
+            $mark=$phases[$j]
+            $suffix=@(' travelMm=0','',' travelMm=(\d+)','')[$j]
+            if($mark.Line -cnotmatch "REEL beacon f=(\d+) life=(\d+) id=([1-9]\d*) phase=$phase$suffix\s*$"){
+                throw "Malformed beacon $phase in $Log"
+            }
+            $f=[int]$Matches[1]
+            if(!$j){$life=$Matches[2];$id=$Matches[3]}
+            if($Matches[2] -ne $life -or $Matches[3] -ne $id -or $f -le $last -or $f -ge $Count -or
+               $mark.LineNumber -ge $end[0].LineNumber -or ($j -and $mark.LineNumber -le $phases[$j-1].LineNumber) -or
+               ($j -eq 1 -and $mark.LineNumber -ge $shots[1].LineNumber) -or
+               ($j -eq 2 -and ([int]$Matches[4] -lt 500 -or $f-$launch -lt 84)) -or
+               ($j -eq 3 -and $f-$last -lt 30)){
+                throw "Inconsistent beacon $phase in $Log"
+            }
+            if($j -eq 0 -or $j -eq 2){
+                $i=[int]($j/2)
+                if(!$accepted.ContainsKey($f) -or $accepted[$f][0] -ne $shots[$i].LineNumber -or
+                   $accepted[$f][1] -ne $life -or $mark.LineNumber -le $items[$i].LineNumber){
+                    throw "Uncredited beacon $phase in $Log"
+                }
+                if(!$j){$launch=$f}
+            }
+            $last=$f
+        }
+        if((Select-String -LiteralPath $Log -Pattern 'REEL approach ' -Quiet) -or
+           !(Select-String -LiteralPath $Log -Pattern 'REEL finish .* teleports=0 reason=complete\s*$' -Quiet)){
+            throw "Director repositioned during beacon sequence in $Log"
+        }
+    }
+    if($melee){
+        $kind=if($hammer){'hammer'}else{'flux'}
+        $damage=if($hammer){110}else{55}
         # A valid swing can miss. Require damage to the subject from that
         # exact accepted shot, even if another bot also landed a hit.
-        $contact=@(Select-String -LiteralPath $Log -Pattern 'REEL fluxContact ')
-        $total=@(Select-String -LiteralPath $Log -Pattern 'REEL fluxEnd ')
+        $contact=@(Select-String -LiteralPath $Log -Pattern "REEL $($kind)Contact ")
+        $total=@(Select-String -LiteralPath $Log -Pattern "REEL $($kind)End ")
         $finish=@(Select-String -LiteralPath $Log -Pattern 'REEL finish ')
         if(!$contact.Count -or $total.Count -ne 1 -or $finish.Count -ne 1 -or
-           $total[0].Line -cnotmatch "REEL fluxEnd contacts=$($contact.Count)\s*$" -or
+           $total[0].Line -cnotmatch "REEL $($kind)End contacts=$($contact.Count)\s*$" -or
            $total[0].LineNumber -le $shots[-1].LineNumber -or $total[0].LineNumber -ge $end[0].LineNumber -or
            $end[0].LineNumber -ge $finish[0].LineNumber){
-            throw "Missing or inconsistent Flux contact evidence in $Log"
+            throw "Missing or inconsistent $label contact evidence in $Log"
         }
         $previous=-1
         foreach($hit in $contact){
-            if($hit.Line -cnotmatch 'REEL fluxContact f=(\d+) life=(\d+) subject=[1-9]\d* target=\S+ rangeMm=(\d+) base=55 before=(\d+) after=(\d+)\s*$'){
-                throw "Malformed Flux contact at line $($hit.LineNumber) in $Log"
+            if($hit.Line -cnotmatch "REEL $($kind)Contact f=(\d+) life=(\d+) subject=[1-9]\d* target=\S+ rangeMm=(\d+) base=$damage before=(\d+) after=(\d+)\s*$"){
+                throw "Malformed $label contact at line $($hit.LineNumber) in $Log"
             }
             $frame=[int]$Matches[1]
             if($frame -le $previous -or !$accepted.ContainsKey($frame) -or $accepted[$frame][1] -ne $Matches[2] -or
                $hit.LineNumber -le $accepted[$frame][0] -or $hit.LineNumber -ge $total[0].LineNumber -or
                [int]$Matches[3] -gt 2200 -or [int]$Matches[3] -le 0 -or [int]$Matches[5] -ge [int]$Matches[4]){
-                throw "Invalid Flux contact at line $($hit.LineNumber) in $Log"
+                throw "Invalid $label contact at line $($hit.LineNumber) in $Log"
             }
             $previous=$frame
         }
-        Write-Verbose "Flux watched contacts $($contact.Count)"
+        Write-Verbose "$label watched contacts $($contact.Count)"
     }
     Write-Verbose "$label accepted shots $($shots.Count)"
 }
@@ -107,7 +177,7 @@ function Get-ReelTake([string]$Folder,[int]$Count,[string]$Playlist){
     $frames=[int]$Matches[1]
     $hits=[int]$Matches[2]
     $deaths=[int]$Matches[3]
-    if($WeaponKey){Assert-FocusedReel $log $Count $WeaponKey $Sustain.IsPresent}
+    if($WeaponKey){Assert-FocusedReel $log $Count $WeaponKey $Sustain.IsPresent $Playlist}
     $fp=Join-Path $Folder 'fp'
     $files=@(Get-ChildItem -LiteralPath $fp -File -Filter 'F*.png' | Sort-Object Name)
     $side=Get-Item -LiteralPath (Join-Path $Folder 'side.bgra')

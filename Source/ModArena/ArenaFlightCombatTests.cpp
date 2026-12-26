@@ -100,6 +100,22 @@ bool FArenaFlightCombatTest::RunTest(const FString&)
 
     State->GameModeClass=ACircuitMode::StaticClass();
     using namespace CircuitPlay;
+#if WITH_EDITOR
+    auto* HammerArt=State->FindComponentByClass<UArenaGearPool>();
+    if(!TestNotNull(TEXT("Hammer effects pool"),HammerArt)) return false;
+    for(bool Alt:{false,true}){
+        Reset();
+        HammerArt->ClearTransientFX();
+        Target->SetActorLocation(Start+Aim*120.);
+        Fire(ImpactHammer,Alt);
+        TestTrue(TEXT("Hammer contact damages target"),Target->Health<1000);
+        TestEqual(TEXT("Single hammer compression mark"),HammerArt->ActivePulseMarksForTest(),1);
+        HammerArt->ClearTransientFX();
+        Target->SetActorLocation(Start+Aim*600.);
+        Fire(ImpactHammer,Alt);
+        TestEqual(TEXT("No floating mark on miss"),HammerArt->ActivePulseMarksForTest(),0);
+    }
+#endif
     Check(TEXT("Duet"),Duet,false,22,0);
     Check(TEXT("Duet head"),Duet,false,22,0,true);
     Check(TEXT("Duet alt"),Duet,true,20,0);

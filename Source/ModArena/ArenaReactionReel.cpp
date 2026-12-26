@@ -4,6 +4,9 @@
 #include "ArenaAnimInstance.h"
 #include "ArenaCatalog.h"
 #include "ArenaGear.h"
+#include "Conversion/CircuitPlay.h"
+#include "Components/StaticMeshComponent.h"
+#include "Engine/StaticMesh.h"
 #include "GoreLab.h"
 #include "Camera/CameraComponent.h"
 #include "Components/CapsuleComponent.h"
@@ -56,6 +59,18 @@ struct FReel
     TWeakObjectPtr<APlayerController> FocusController;
     TWeakObjectPtr<AArenaRunner> FocusOwner;
     static constexpr int32 FluxKey=4;
+    bool Circuit=false,RightHeld=false;
+    int32 ReleasedFrame=INDEX_NONE;
+    bool Hammer() const { return Circuit && FocusKey==CircuitPlay::ImpactHammer+1; }
+    bool Beacon() const { return Circuit && FocusKey==CircuitPlay::Translocator+1; }
+    bool Close() const { return Hammer() || (!Circuit && FocusKey==FluxKey); }
+    int32 Reach() const { return Hammer()?CircuitPlay::Rule(CircuitPlay::ImpactHammer).Range:ArenaCatalog::Base[FluxKey-1].BotRange; }
+    enum class EDisc : uint8 { Ready, Launch, Airborne, Deployed, Recall, Returned, Recovered };
+    EDisc Disc=EDisc::Ready;
+    uint32 DiscId=0,DiscLife=0;
+    int32 DiscFrame=INDEX_NONE;
+    FVector BeforeWarp=FVector::ZeroVector;
+    FRotator LaunchAim=FRotator::ZeroRotator;
     int32 SwingFrame=INDEX_NONE,SwingHP=0,Contacts=0;
     double SwingRange=0.,NextApproach=0.;
     bool Sustained=false;
@@ -94,13 +109,14 @@ struct FReel
     void ReleaseFocus()
     {
         if(!FocusKey || !Held) return;
-        if(auto* PC=FocusController.Get()) Press(*PC,EKeys::LeftMouseButton,false);
+        if(auto* PC=FocusController.Get()) Press(*PC,RightHeld?EKeys::RightMouseButton:EKeys::LeftMouseButton,false);
+        RightHeld=false;
         Held=false;
     }
 
     // Observe server acceptance, including misses. A watched wound can come
     // from a bot or an earlier projectile and cannot establish who fired.
-    void OnShot(AArenaRunner* Source,bool Heavy)
+    void OnShot(AArenaRunner* Source,bool Heavy,int32 VolleySlot=INDEX_NONE,int32 Count=0)
     {
         if(!FocusKey || Done || !Camera.IsValid() || Source->GetWorld()!=Camera->GetWorld()) return;
         const auto* PC=Source->GetWorld()->GetFirstPlayerController();
@@ -108,11 +124,22 @@ struct FReel
         const auto* Gear=Source->FindComponentByClass<UArenaGear>();
         const int32 Slot=Gear?Gear->ConfirmedSlot():INDEX_NONE;
         const int32 Display=Gear?Gear->DisplaySlot():INDEX_NONE;
+        const auto* State=Source->GetWorld()->GetGameState<AArenaState>();
+        const bool Volley=Circuit && FocusKey==CircuitPlay::Wisp+1;
+        const bool Trigger=Volley?(Held || ReleasedFrame==CaptureFrame) && VolleySlot==Slot &&
+            Count>=1 && Count<=CircuitPlay::FTriggerState::MaxRocketLoad : Held && VolleySlot==INDEX_NONE;
+        const bool Expected=Beacon()?(Disc==EDisc::Ready && !Heavy) || (Disc==EDisc::Deployed && Heavy):!Heavy;
         const bool Valid=Gear && FocusOwner.Get()==Source && FocusController.Get()==PC &&
-            CaptureFrame>=0 && CaptureFrame<MaxFrames && Held && !Heavy &&
-            Gear->InventoryLife()==ArmedLife && Slot==FocusKey-1 && Slot==Display;
-        // The stock Flux sweep resolves synchronously after this callback.
-        if(Valid && FocusKey==FluxKey){
+            CaptureFrame>=0 && CaptureFrame<MaxFrames && Trigger && Expected && Heavy==RightHeld &&
+            Gear->InventoryLife()==ArmedLife && Slot==FocusKey-1 && Slot==Display && State &&
+            ArenaCatalog::IsCircuit(State)==Circuit && Gear->Inventory.Selected==Slot && Gear->Local.Life==ArmedLife;
+        if(Valid && Beacon()){
+            Disc=Heavy?EDisc::Recall:EDisc::Launch;
+            DiscFrame=CaptureFrame;
+            BeforeWarp=Source->GetActorLocation();
+        }
+        // Both melee sweeps resolve synchronously after this callback.
+        if(Valid && Close()){
             SwingFrame=INDEX_NONE;
             if(const auto* Mode=Source->GetWorld()->GetAuthGameMode<AArenaMode>()){
                 if(auto* Mesh=LiveMesh(*Mode)){
@@ -126,6 +153,11 @@ struct FReel
         if(!Valid) ++Stray;
         UE_LOG(LogTemp,Display,TEXT("REEL shot f=%d key=%d slot=%d display=%d life=%u held=%d heavy=%d valid=%d"),
             CaptureFrame,FocusKey,Slot,Display,Gear?Gear->InventoryLife():0u,int32(Held),int32(Heavy),int32(Valid));
+        if(Valid && Circuit){
+            const auto& Row=ArenaCatalog::View(State,Slot,ArenaCatalog::Kit(Source));
+            UE_LOG(LogTemp,Display,TEXT("REEL circuit f=%d weapon=%s action=%s volley=%d"),
+                CaptureFrame,Row.Label,Row.Action,Count);
+        }
     }
 
     // Match ArenaCorePlay::Around. Eye-to-mesh telemetry includes the
@@ -137,8 +169,8 @@ struct FReel
 
     void OnFlux(const AArenaMode& Mode,AArenaRunner* Source,AActor* Victim,int32 Value)
     {
-        if(FocusKey!=FluxKey || Done || Source!=FocusOwner.Get() || !Victim ||
-           CaptureFrame<0 || SwingFrame!=CaptureFrame || SwingRange>ArenaCatalog::Base[FluxKey-1].BotRange) return;
+        if(!Close() || Done || Source!=FocusOwner.Get() || !Victim ||
+           CaptureFrame<0 || SwingFrame!=CaptureFrame || SwingRange>Reach()) return;
         int32 After=SwingHP;
         if(const auto* P=Runner.Get()){
             if(P!=Victim || int32(P->Wounds.Life)!=SubjectLife) return;
@@ -151,8 +183,75 @@ struct FReel
         if(After>=SwingHP) return;
         ++Contacts;
         SwingFrame=INDEX_NONE;
-        UE_LOG(LogTemp,Display,TEXT("REEL fluxContact f=%d life=%u subject=%d target=%s rangeMm=%d base=%d before=%d after=%d"),
+        UE_LOG(LogTemp,Display,TEXT("REEL %sContact f=%d life=%u subject=%d target=%s rangeMm=%d base=%d before=%d after=%d"),
+            Hammer()?TEXT("hammer"):TEXT("flux"),
             CaptureFrame,ArmedLife,Subjects,*Victim->GetName(),int32(FMath::RoundToInt(SwingRange*10.)),Value,SwingHP,FMath::Max(0,After));
+    }
+
+    // Called at the actual launch and successful SetActorLocation. The
+    // dispatch alone also fires on failed recall and cannot prove a warp.
+    void OnBeacon(AArenaRunner* Source,bool Teleport,uint32 Id)
+    {
+        if(!Beacon() || Done || !Source || Source!=FocusOwner.Get()) return;
+        if(!Id || DiscFrame!=CaptureFrame || Disc!=(Teleport?EDisc::Recall:EDisc::Launch) ||
+           (Teleport && (DiscLife!=ArmedLife || DiscId!=Id))){++Stray;return;}
+        DiscLife=ArmedLife;
+        DiscId=Id;
+        Disc=Teleport?EDisc::Returned:EDisc::Airborne;
+        const double Travel=FVector::Dist(BeforeWarp,Source->GetActorLocation());
+        if(Teleport && Travel<50.) ++Stray;
+        UE_LOG(LogTemp,Display,TEXT("REEL beacon f=%d life=%u id=%u phase=%s travelMm=%d"),
+            CaptureFrame,DiscLife,DiscId,Teleport?TEXT("teleport"):TEXT("launch"),int32(FMath::RoundToInt(Travel*10.)));
+    }
+
+    // Sample both the actual owner state and the registered first-person
+    // assembly. A cleared orb alone does not establish a restored cradle.
+    bool DiscView(AArenaRunner& Hero,const AArenaState& State,bool Deployed) const
+    {
+        if(!Hero.Scorecard() || State.HasDeployedBeacon(Hero.Scorecard()->GetPlayerId())!=Deployed) return false;
+        TInlineComponentArray<UStaticMeshComponent*> Parts(&Hero);
+        const USceneComponent *Stock=nullptr,*Action=nullptr;
+        for(const auto* Part:Parts){
+            if(!IsValid(Part) || !Part->bOnlyOwnerSee || !Part->IsRegistered() ||
+               !Part->GetStaticMesh() || Part->bHiddenInGame) continue;
+            if(Part->ComponentHasTag(TEXT("ArenaCollector")) &&
+               Part->GetStaticMesh()->GetName()==TEXT("SM_Translocator158")){
+                if(Stock || !Part->IsVisible()) return false;
+                Stock=Part;
+            }
+            if(Part->ComponentHasTag(TEXT("ArenaMechanism")) &&
+               Part->GetStaticMesh()->GetName()==TEXT("SM_Translocator158_Action")){
+                if(Action || Part->IsVisible()==Deployed) return false;
+                Action=Part;
+            }
+        }
+        return Stock && Action && Stock->GetAttachParent() && Stock->GetAttachParent()->IsVisible() &&
+            Stock->GetAttachParent()==Action->GetAttachParent();
+    }
+
+    bool DiscInput(AArenaRunner& Hero,const AArenaState& State,APlayerController& PC)
+    {
+        if(Disc==EDisc::Ready && Frame<30) return false;
+        if(Disc==EDisc::Ready){
+            if(!DiscView(Hero,State,false)) return false;
+            LaunchAim=FRotator(-13.,PC.GetControlRotation().Yaw,0.);
+        }
+        if(Disc!=EDisc::Recovered) PC.SetControlRotation(LaunchAim);
+        if(Disc==EDisc::Ready) return true;
+        if(ArmedLife!=DiscLife){++Stray;return false;}
+        if(Disc==EDisc::Airborne && DiscView(Hero,State,true)){
+            Disc=EDisc::Deployed;
+            UE_LOG(LogTemp,Display,TEXT("REEL beacon f=%d life=%u id=%u phase=deployed"),Frame,DiscLife,DiscId);
+        }
+        if(Disc==EDisc::Deployed){
+            if(!DiscView(Hero,State,true)){++Stray;return false;}
+            return Frame-DiscFrame>=84;
+        }
+        if(Disc==EDisc::Returned && Frame-DiscFrame>=30 && DiscView(Hero,State,false)){
+            Disc=EDisc::Recovered;
+            UE_LOG(LogTemp,Display,TEXT("REEL beacon f=%d life=%u id=%u phase=recovered"),Frame,DiscLife,DiscId);
+        }
+        return false;
     }
 
     void Stop(const TCHAR* Why)
@@ -160,10 +259,11 @@ struct FReel
         if(Done) return;
         Done=true;
         ReleaseFocus();
-        if(FocusKey==FluxKey){
-            UE_LOG(LogTemp,Display,TEXT("REEL fluxEnd contacts=%d"),Contacts);
-            if(!Contacts) Why=TEXT("missing watched Flux contact");
+        if(Close()){
+            UE_LOG(LogTemp,Display,TEXT("REEL %sEnd contacts=%d"),Hammer()?TEXT("hammer"):TEXT("flux"),Contacts);
+            if(!Contacts) Why=Hammer()?TEXT("missing watched Hammer contact"):TEXT("missing watched Flux contact");
         }
+        if(Beacon() && (Disc!=EDisc::Recovered || Accepted!=2)) Why=TEXT("incomplete beacon cycle");
         if(FocusKey){
             UE_LOG(LogTemp,Display,TEXT("REEL focusEnd key=%d accepted=%d stray=%d"),FocusKey,Accepted,Stray);
             if(!Accepted || Stray) Why=TEXT("invalid focused fire");
@@ -180,13 +280,17 @@ struct FReel
         int32 Seconds=45;
         FParse::Value(FCommandLine::Get(),TEXT("ReelSeconds="),Seconds);
         FParse::Value(FCommandLine::Get(),TEXT("ReelWeaponKey="),FocusKey);
-        if(FocusKey<0 || FocusKey>ArenaCatalog::BaseSize) return false;
+        if(FocusKey<0 || FocusKey>ArenaCatalog::MaxSlots) return false;
         Sustained=FocusKey && FParse::Param(FCommandLine::Get(),TEXT("ReelSustain"));
         if(FocusKey){
             const auto* State=World.GetGameState<AArenaState>();
-            if(!State || !State->bFromLobby || State->Playlist!="DM" || ArenaCatalog::Profile(State)!=TEXT("arena")) return false;
+            if(!State || !State->bFromLobby || State->Playlist!="DM") return false;
+            Circuit=ArenaCatalog::IsCircuit(State);
+            if((!Circuit && ArenaCatalog::Profile(State)!=TEXT("arena")) ||
+               FocusKey>(Circuit?ArenaCatalog::CircuitSize:ArenaCatalog::BaseSize)) return false;
+            const auto& Row=Circuit?ArenaCatalog::Circuit[FocusKey-1]:ArenaCatalog::Base[FocusKey-1];
             UE_LOG(LogTemp,Display,TEXT("REEL focus key=%d weapon=%s sustain=%d"),
-                FocusKey,ArenaCatalog::Base[FocusKey-1].Label,int32(Sustained));
+                FocusKey,Row.Label,int32(Sustained));
         }
         MaxFrames=FMath::Clamp(Seconds,5,240)*60;
         IFileManager::Get().MakeDirectory(*(Folder/TEXT("fp")),true);
@@ -302,13 +406,14 @@ struct FReel
     // moves. Opponents keep their own navigation and combat state.
     void Approach(UWorld& World,AArenaMode& Mode,AArenaState& State,AArenaRunner& Hero)
     {
+        if(Beacon()) return; // Never reposition the player in a teleport proof.
         if(!LiveMesh(Mode) && !Choose(World,Mode,State,Hero,false)) return;
         auto* Mesh=Watch.Get();
         if(!Mesh) return;
         const FVector Center=Mesh->GetComponentLocation()+FVector(0,0,90);
         const double NearRanges[]={155.,175.,135.,190.};
         const double FarRanges[]={900.,1300.,650.,1700.};
-        for(double Range:(FocusKey==FluxKey?NearRanges:FarRanges)){
+        for(double Range:(Close()?NearRanges:FarRanges)){
             for(int32 A=0;A<12;++A){
                 const double Yaw=A*30.+Frame%30;
                 const FVector Spot=Center+FRotator(0,Yaw,0).Vector()*Range;
@@ -319,7 +424,7 @@ struct FReel
                 FRotator Face=(Center-Stand).Rotation();
                 Face.Pitch=0;
                 if(!World.FindTeleportSpot(&Hero,Stand,Face) || FVector::Dist2D(Stand,Floor.ImpactPoint)>40.) continue;
-                if(FocusKey==FluxKey && FVector::Dist(Stand,FluxCenter(*Mesh))>200.) continue;
+                if(Close() && FVector::Dist(Stand,FluxCenter(*Mesh))>200.) continue;
                 FHitResult Sight;
                 if(World.LineTraceSingleByChannel(Sight,Stand+FVector(0,0,60),Mesh->GetBoneLocation("spine_02"),ECC_Visibility,Query) &&
                    Sight.GetActor()!=Mesh->GetOwner()) continue;
@@ -487,9 +592,9 @@ struct FReel
 
         // Move only the reviewing player. A visible opponent can still
         // be out of reach, even when there is a clear shot.
-        const bool CloseTake=FocusKey==FluxKey;
+        const bool CloseTake=Close();
         if(CloseTake && Live && Now>=NextApproach && Now-ChoseAt>.15 &&
-           (LostSince>=0. || FVector::Dist(Hero->GetActorLocation(),FluxCenter(*Live))>ArenaCatalog::Base[FluxKey-1].BotRange)){
+           (LostSince>=0. || FVector::Dist(Hero->GetActorLocation(),FluxCenter(*Live))>Reach())){
             Approach(*World,*Mode,*State,*Hero);
             NextApproach=Now+.50;
             if(Visible(*World,*Hero,*Live)) LostSince=-1.;
@@ -550,7 +655,7 @@ struct FReel
                 const auto* S=RigStats(*Mode,RigIndex);
                 const bool Ready=Runner.IsValid()?!Runner->ProtectedNow():(S && S->Grace<=0);
                 const FVector Delta=FluxCenter(*Live)-Hero->GetActorLocation();
-                Fire=Sighted && Ready && Now-ChoseAt>.15 && Delta.Size()<=ArenaCatalog::Base[FluxKey-1].BotRange &&
+                Fire=Sighted && Ready && Now-ChoseAt>.15 && Delta.Size()<=Reach() &&
                     FVector::DotProduct(Turned.Vector(),Delta.GetSafeNormal())>=UE_INV_SQRT_2;
             }else Fire=!CloseTake && Sighted && Error<2.5 && (!Remains || Now-DeadAt<1.6) && Now-ChoseAt>.15;
         }
@@ -560,8 +665,14 @@ struct FReel
         const bool Selected=!FocusKey || (FocusGear && FocusGear->Local.Life==ArmedLife &&
             FocusGear->Inventory.Selected==FocusKey-1 && FocusGear->ConfirmedSlot()==FocusKey-1 &&
             FocusGear->DisplaySlot()==FocusKey-1);
-        const bool Tap=Selected && Fire && (Sustained || (Frame%8)<4);
-        if(Tap!=Held){Held=Tap;Press(*PC,EKeys::LeftMouseButton,Held);}
+        const bool Tap=Selected && (Beacon()?DiscInput(*Hero,*State,*PC):Fire && (Sustained || (Frame%8)<4));
+        if(Tap!=Held){
+            if(Tap) RightHeld=Beacon() && Disc==EDisc::Deployed;
+            else ReleasedFrame=Frame;
+            Held=Tap;
+            Press(*PC,RightHeld?EKeys::RightMouseButton:EKeys::LeftMouseButton,Held);
+            if(!Held) RightHeld=false;
+        }
         if(!Ice && Now>=NextKey && (!FocusKey || !Selected)){
             static const FKey Keys[]={EKeys::One,EKeys::Two,EKeys::Three,EKeys::Four,EKeys::Five,EKeys::Six,
                 EKeys::Seven,EKeys::Eight,EKeys::Nine,EKeys::Zero,EKeys::Hyphen,EKeys::Equals};
@@ -587,6 +698,16 @@ struct FReel
 void ObserveFlux(AArenaMode& Mode,AArenaRunner* Source,AActor* Victim,int32 Value)
 {
     if(ActiveReel) ActiveReel->OnFlux(Mode,Source,Victim,Value);
+}
+
+void ObserveBeacon(AArenaRunner* Source,bool Teleport,uint32 Id)
+{
+    if(ActiveReel) ActiveReel->OnBeacon(Source,Teleport,Id);
+}
+
+void ObserveVolley(AArenaRunner* Source,uint8 Slot,bool Tight,uint8 Count)
+{
+    if(ActiveReel) ActiveReel->OnShot(Source,Tight,Slot,Count);
 }
 
 void ObserveShot(AArenaRunner* Source,bool Heavy)
