@@ -12,6 +12,7 @@ namespace RelayBlast
     void Airblast(ARelayRunner& Shooter, FVector Start, FVector Aim);
 }
 class UStaticMeshComponent;
+class UMaterialInstanceDynamic;
 class UPointLightComponent;
 
 UENUM()
@@ -23,6 +24,11 @@ enum class ERelayGrenadeKind : uint8
     EMP = 3,
     Napalm = 4
 };
+
+namespace RelayBlast
+{
+    FLinearColor PrimeSignal(ERelayGrenadeKind Kind,float Elapsed,bool Reduced);
+}
 
 // Primeable 4-second TFC/Q3F class grenades (including handheld Conc-jumps & MIRV split!).
 UCLASS()
@@ -36,6 +42,8 @@ public:
 
     UPROPERTY(Replicated) ERelayGrenadeKind Kind = ERelayGrenadeKind::Frag;
     UPROPERTY(Replicated) bool bSubmunition = false;
+    // Cosmetic handoff only. FuseRemaining is still the authority clock.
+    UPROPERTY(Replicated) float SignalEnd=-1.f;
     TWeakObjectPtr<ARelayRunner> Thrower;
     int32 Team = 0;
     FVector Velocity = FVector::ZeroVector;
@@ -47,6 +55,7 @@ public:
 
 private:
     UPROPERTY(Transient) TObjectPtr<UStaticMeshComponent> Shell;
+    TWeakObjectPtr<UMaterialInstanceDynamic> Band;
     void Explode();
 };
 

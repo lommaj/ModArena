@@ -108,12 +108,15 @@ public:
         // rotor through a metered ramp and release it during the same cut.
         if(Item.Form==EForm::Weaver)
             ArenaView::Review.LoadCount=Frame>0 && Frame<14?uint8(FMath::Min(Frame,8)):0;
+        if(Item.Form==EForm::Surge && ReferenceViews)
+            ArenaView::Review.LoadCount=Frame>=0 && Frame<9?3:1;
         if(Item.Form==EForm::Wisp) ArenaView::Review.LoadCount=Since<0?0:(RailReview && Frame>=60?2:1);
         P->UpdateViewModel(S,1.f/30);
         PC->PlayerCameraManager->UpdateCamera(1.f/30);
         if((ReferenceViews && Frame==-2 && (Item.Form==EForm::Chime || Item.Form==EForm::Veil ||
            Item.Form==EForm::Warden || Item.Form==EForm::Kite || Injector)) ||
            (ReferenceViews && Item.Form==EForm::Weaver && (Frame==-2 || Frame==4 || Frame==9 || Frame==16)) ||
+           (ReferenceViews && Item.Form==EForm::Surge && (Frame==-2 || Frame==4 || Frame==9)) ||
            (Injector && Frame==13)){
             // Wait only for the utility display used in this editor capture.
             TInlineComponentArray<UStaticMeshComponent*> Shells(P);
@@ -128,6 +131,7 @@ public:
                 const auto Value=Panel->K2_GetVectorParameterValue(TEXT("Signal"));
                 UE_LOG(LogTemp,Display,TEXT("UTILITY_TILE %s %s"),Item.Collector,*Value.ToString());
                 const auto Expected=Item.Form==EForm::Weaver?FLinearColor(Frame==9?8.f:Frame==4?4.f:0.f,0,0,1):
+                    Item.Form==EForm::Surge?FLinearColor(Frame==4?3.f:1.f,0,0,1):
                     Item.Form==EForm::Kite?FLinearColor(0,0,0,1):
                     Item.Form==EForm::Warden?FLinearColor(3,0,0,1):
                     ArenaView::Review.SampleTreatment?FLinearColor(0,1,.5f,1):FLinearColor::Red;

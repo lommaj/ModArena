@@ -696,7 +696,11 @@ bool ApplyFirstPersonSupportPose(UPoseableMeshComponent* Glove, const FArenaGrip
         const float Pull = Form == EForm::Chime ? 0.f : Hook;
         // Preserve the index contact and shift flexion from the fingertip
         // to the middle joint. Little and ring fingers close last.
-        constexpr float AroundMag[12] = {4, -5, 12, 3, -3, 13, 1, 3, 10, -2, 8, 9};
+        // Ease each middle knuckle where the actual magazines flare.
+        const float Middle=Form==EForm::Reach?-6.f:Form==EForm::M4A1S?-5.f:-4.f;
+        const float Ring=Form==EForm::Reach?-3.f:Form==EForm::Chime?0.f:-1.f;
+        const float Little=Form==EForm::Chime?3.f:8.f;
+        const float AroundMag[12] = {4, -5, 12, 3, Middle, 13, 1, Ring, 10, -2, Little, 9};
         constexpr float AroundTab[12] = {0, 0, 0, -1, -3, 11, -3, 2, 13, -7, 8, 14};
         for (int32 I = 0; I < 12; ++I){
             const float Delay = .072f * (I / 3);

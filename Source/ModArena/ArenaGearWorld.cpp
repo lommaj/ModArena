@@ -132,7 +132,7 @@ void UArenaGear::UpdatePresentation(AArenaRunner* Hero,AArenaState* State,float 
         }
     }
     if(HeldAction.Weaver) HeldAction.SpinDemand=Mask?0.f:WeaverDrive();
-    HeldAction.Advance(Dt,Progress,(!HeldAction.Rotary && !HeldAction.Weaver && !HeldAction.SecondFeed.IsValid() && !HeldAction.HeatShield && !HeldAction.Rime) ||
+    HeldAction.Advance(Dt,Progress,(!HeldAction.Rotary && !HeldAction.Weaver && !HeldAction.SecondFeed.IsValid() && !HeldAction.HeatShield && !HeldAction.Rime && HeldAction.MeterSize!=3) ||
         ArenaWear::MechanismMotion(PC));
     if(Visual==uint8(ArenaCatalog::EForm::Translocator))
         HeldAction.SyncCradle(State->HasDeployedBeacon(Hero->Scorecard()->GetPlayerId()));
@@ -174,7 +174,9 @@ void UArenaGearPool::UpdateBotGear(AArenaState* State,float Dt)
             BotActions[I].Bind(Part.Get(),Form);
             BotFlashes[I].Bind(Part.Get(),Form);
         }
-        BotActions[I].Advance(Dt,0.,(!BotActions[I].Rotary && !BotActions[I].SecondFeed.IsValid() && !BotActions[I].HeatShield && !BotActions[I].Rime) ||
+        const bool Conduit=BotActions[I].MeterSize==3;
+        if(Conduit) BotActions[I].SyncMeter(Surge::Multiplier(Bot->GetActorLocation()));
+        BotActions[I].Advance(Dt,0.,(!BotActions[I].Rotary && !BotActions[I].SecondFeed.IsValid() && !BotActions[I].HeatShield && !BotActions[I].Rime && !Conduit) ||
             ArenaWear::MechanismMotion(GetWorld()->GetFirstPlayerController()));
         if(Style==CircuitPlay::Translocator && ArenaCatalog::IsCircuit(State))
             BotActions[I].SyncCradle(State->HasDeployedBeacon(AArenaState::BotId(I)));

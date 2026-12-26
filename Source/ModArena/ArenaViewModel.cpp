@@ -13,6 +13,7 @@
 #include "ArenaCollector.h"
 #include "Conversion/SaltRun.h"
 #include "Conversion/SaltPresentation.h"
+#include "Conversion/RelayGrenades.h"
 #include "Conversion/RelayMode.h"
 #include "Camera/CameraComponent.h"
 #include "Components/PointLightComponent.h"
@@ -1463,6 +1464,116 @@ void ArenaView::DrawHeldReload(UProceduralMeshComponent* Gun,const AArenaState* 
 
 struct FArenaViewModel
 {
+    // G can be held through firing, reloading or changing slots. This
+    // owner-only left hand has a constant grasp independent of recoil.
+    TWeakObjectPtr<UPoseableMeshComponent> PrimeHand;
+    TWeakObjectPtr<UStaticMeshComponent> PrimeProp;
+    TWeakObjectPtr<UMaterialInstanceDynamic> PrimeLight;
+    ERelayGrenadeKind PrimeKind=ERelayGrenadeKind::Frag;
+
+    double PrimeLower=0.;
+    void HidePrime()
+    {
+        if(auto* Hand=PrimeHand.Get(); Hand && Hand->IsVisible()) Hand->SetVisibility(false,true);
+    }
+
+    bool PreparePrime(AArenaRunner* Hero,ERelayGrenadeKind Kind)
+    {
+        if(PrimeKind==Kind && PrimeHand.IsValid() && PrimeProp.IsValid() && PrimeLight.IsValid()) return true;
+        const bool Conc=Kind==ERelayGrenadeKind::Conc;
+        const TCHAR* Path=Conc?TEXT("/Game/Pickups/Armory/SM_CrewConc158"):TEXT("/Game/Pickups/Armory/SM_CrewEMP158");
+        auto* Mesh=FPackageName::DoesPackageExist(Path)?LoadObject<UStaticMesh>(nullptr,Path):nullptr;
+        if(!Mesh || Mesh->GetMaterialIndex(TEXT("Ion"))==INDEX_NONE) return false;
+        auto Mount=[](UPrimitiveComponent* Part,USceneComponent* Root){
+            Part->SetupAttachment(Root);
+            Part->SetOnlyOwnerSee(true);
+            Part->SetFirstPersonPrimitiveType(EFirstPersonPrimitiveType::FirstPerson);
+            Part->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+            Part->SetCanEverAffectNavigation(false);
+            Part->SetGenerateOverlapEvents(false);
+            Part->SetCastShadow(false);
+            Part->SetVisibleInRayTracing(false);
+            Part->SetAffectDynamicIndirectLighting(false);
+            Part->SetLightingChannels(true,false,true);
+            Part->SetVisibility(false);
+            Part->RegisterComponent();
+        };
+        if(!PrimeHand.IsValid()){
+            auto* Skin=LoadObject<USkeletalMesh>(nullptr,TEXT("/Game/Rigs/Grip/SK_Glove_L"));
+            if(!Skin) return false;
+            auto* Hand=NewObject<UPoseableMeshComponent>(Hero);
+            Hand->ComponentTags.Add(TEXT("ArenaPrimeHand"));
+            Hand->SetSkinnedAssetAndUpdate(Skin);
+            Mount(Hand,Body.Get());
+            PrimeHand=Hand;
+        }
+        auto* Hand=PrimeHand.Get();
+        if(!PrimeProp.IsValid()){
+            auto* Part=NewObject<UStaticMeshComponent>(Hero);
+            Part->ComponentTags.Add(TEXT("ArenaPrimeProp"));
+            Mount(Part,Hand);
+            PrimeProp=Part;
+        }
+        PrimeKind=ERelayGrenadeKind::Frag;
+        FArenaGripBoneCache Bones;
+        Bones.InitializeFromMesh(Hand);
+        // Start with the wide fore-end grasp, then curl around the narrower
+        // rounded heel. The cylindrical EMP needs no extra finger rotation.
+        if(!ArenaGripPose::ApplyFirstPersonSupportPose(Hand,Bones,ArenaCatalog::EForm::Anchor,
+            Conc?.08f:.37f,true)) return false;
+        if(Conc){
+            for(int32 Slot:{8,11}){
+                const FName Name=FArenaGripBoneCache::BoneNames[Slot];
+                auto Bone=Hand->GetBoneTransformByName(Name,EBoneSpaces::ComponentSpace);
+                const FQuat Curl(FVector::UpVector,FMath::DegreesToRadians(Slot==8?9.4:16.9));
+                Bone.SetRotation((Curl*Bone.GetRotation()).GetNormalized());
+                Hand->SetBoneTransformByName(Name,Bone,EBoneSpaces::ComponentSpace);
+            }
+        }
+        // Keep the sleeve end outside the widest frame without scaling
+        // the palm. The hand mesh is independent of the fore-end FK cache.
+        auto Sleeve=Hand->GetBoneTransformByName(TEXT("cuff"),EBoneSpaces::ComponentSpace);
+        const auto Palm=Hand->GetBoneTransformByName(TEXT("hand"),EBoneSpaces::ComponentSpace);
+        const FVector Joint=Sleeve.InverseTransformPosition(Palm.GetLocation());
+        auto Scale=Sleeve.GetScale3D();
+        const auto Axis=Joint.GetAbs();
+        Scale[Axis.X>=Axis.Y && Axis.X>=Axis.Z?0:Axis.Y>Axis.Z?1:2]*=1.5;
+        Sleeve.SetScale3D(Scale);
+        Sleeve.AddToTranslation(Palm.GetLocation()-Sleeve.TransformPosition(Joint));
+        Hand->SetBoneTransformByName(TEXT("cuff"),Sleeve,EBoneSpaces::ComponentSpace);
+        Hand->SetBoneTransformByName(TEXT("hand"),Palm,EBoneSpaces::ComponentSpace);
+        const int32 Signal=Hand->GetMaterialIndex(TEXT("Signal"));
+        if(Signal!=INDEX_NONE && GripSignal.IsValid()) Hand->SetMaterial(Signal,GripSignal.Get());
+        PrimeProp->EmptyOverrideMaterials();
+        PrimeProp->SetStaticMesh(Mesh);
+        PrimeLight=PrimeProp->CreateDynamicMaterialInstance(PrimeProp->GetMaterialIndex(TEXT("Ion")));
+        if(!PrimeLight.IsValid()) return false;
+        PrimeProp->SetRelativeTransform(Conc?
+            FTransform(FRotator(0.,37.,0.),FVector(.03,1.46,-12.1),FVector(.96)):
+            FTransform(FRotator(0.,62.,0.),FVector(.1,1.44,-10.85),FVector(1.04)));
+        PrimeKind=Kind;
+        return true;
+    }
+
+    bool DrawPrime(AArenaRunner* Hero,ERelayGrenadeKind Kind,float Age,bool Animate,double Fit,FTransform& Ready)
+    {
+        if((Kind!=ERelayGrenadeKind::Conc && Kind!=ERelayGrenadeKind::EMP) || !(Age>=0.f && Age<4.f) ||
+            !Grip.IsValid() || Grip->bHiddenInGame || !PreparePrime(Hero,Kind)) return false;
+        const double Rise=Animate?FMath::SmoothStep(0.,.17,double(Age)):1.;
+        // Translate the active weapon gently, retaining support for every
+        // normal shot, sight and reload transform as well as slot changes.
+        PrimeLower=Animate?Rise:0.;
+        Ready.AddToTranslation(FVector(0.,0.,-1.25*Fit*PrimeLower));
+        const FQuat Wrist=FRotator(13.,36.,-6.).Quaternion();
+        const FVector Center(49.,-17.*Fit,(-9.4-25.*(1.-Rise))*Fit);
+        const FVector Seat=PrimeProp->GetRelativeLocation();
+        const FTransform Camera(Wrist,Center-Wrist.RotateVector(Seat*Fit),FVector(Fit));
+        PrimeHand->SetRelativeTransform(Camera.GetRelativeTransform(Ready));
+        PrimeLight->SetVectorParameterValue(TEXT("Signal"),RelayBlast::PrimeSignal(Kind,Age,!Animate));
+        if(!PrimeHand->IsVisible() || !PrimeProp->IsVisible()) PrimeHand->SetVisibility(true,true);
+        return true;
+    }
+
     // Lazily allocate the second camera rig only for a paired Duet.
     TSharedPtr<FArenaViewModel> Offhand;
     bool LastLeft=false, NextLeft=false;
@@ -1620,7 +1731,7 @@ struct FArenaViewModel
     ArenaView::EForm InsertForm=ArenaView::EForm::Count;
     ArenaView::EForm SupportForm=ArenaView::EForm::Count;
     float LastSupportPressure=-1.f;
-    float LastReloadGrip=0.f,LastHook=0.f,LastBelt=0.f;
+    float LastReloadGrip=0.f,LastHook=0.f,LastBelt=0.f,LastLift=0.f;
     bool bSupportInjector=false;
     double ShellDeadline=-1.;
     bool bChainingShells=false;
@@ -1686,7 +1797,9 @@ struct FArenaViewModel
         const float ReloadGrip=float(Blend(.087,.158)-Blend(.879,.947));
         const float Hook=float(Blend(.674,.717)-Blend(.875,.905));
         const float Belt=float(Blend(.18,.332)-Blend(.408,.59));
-        if(SupportForm!=Form || bSupportInjector!=bInjector || LastReloadGrip!=ReloadGrip || LastHook!=Hook || LastBelt!=Belt ||
+        // Start the sleeve turn before the fingers close on the magazine.
+        const float Lift=float(Blend(.055,.16)-Blend(.879,.947));
+        if(SupportForm!=Form || bSupportInjector!=bInjector || LastReloadGrip!=ReloadGrip || LastHook!=Hook || LastBelt!=Belt || LastLift!=Lift ||
            !FMath::IsNearlyEqual(CurPressure,LastSupportPressure,ReloadGrip>0.f?.0001f:.02f)){
             SupportForm=Form;
             bSupportInjector=bInjector;
@@ -1694,6 +1807,7 @@ struct FArenaViewModel
             LastReloadGrip=ReloadGrip;
             LastHook=Hook;
             LastBelt=Belt;
+            LastLift=Lift;
             ArenaGripPose::ApplyFirstPersonSupportPose(Support.Get(),ActiveSupBones,Form,CurPressure,bSupportIsLeft,bInjector,ReloadGrip,Hook);
             // Moderate forearm sleeve reach along the bone axis so the wrist exits the
             // lower viewport cleanly without distorting fingers or creating a floating stump.
@@ -1709,12 +1823,13 @@ struct FArenaViewModel
                     const bool Quiet=Form==EForm::M4A1S || bDeepPad;
                     const bool Long=Form==EForm::Reach;
                     const double Idle=Quiet?4.:Long?3.26:Form==EForm::Skip?3.07:3.1;
-                    // Keep the cuff close to the palm while drawing down to
-                    // the belt. Only the high reach needs full sleeve length.
-                    const double Seat=Quiet?4.35:Long?4.08:3.96;
-                    const double High=Quiet?5.25:Long?4.82:Form==EForm::Chime?5.48:5.06;
-                    Length=FMath::Lerp(Idle,Seat,double(ReloadGrip))+(High-Seat)*Hook-1.38*Belt;
-                    const double BendDeg=FMath::Lerp(Quiet?15.5:7.,28.,double(ReloadGrip))+6.*Hook-9.*Belt;
+                    // Keep the cuff pointing down offscreen at full cant,
+                    // even when the left edge moves away on ultrawide.
+                    const double SeatAngle=Quiet || Long?55.:71.;
+                    const double PullAngle=Quiet?70.:Long?67.:Form==EForm::Chime?88.:85.;
+                    Length=FMath::Lerp(Idle,5.3,double(ReloadGrip))+1.1*Hook-Belt;
+                    const double BendDeg=FMath::Lerp(Quiet?15.5:7.,SeatAngle,double(Lift))+
+                        (PullAngle-SeatAngle)*Hook-21.*Belt;
                     const double SteerDeg=(Quiet || Long?3.:Form==EForm::Chime?26.5:17.)*ReloadGrip;
                     const FQuat Bend(FVector(-.04,-.17,.985).GetSafeNormal(),FMath::DegreesToRadians(BendDeg));
                     const FQuat Steer(FVector(-.83,.44,.32).GetSafeNormal(),FMath::DegreesToRadians(SteerDeg));
@@ -2097,6 +2212,10 @@ void AArenaRunner::UpdateViewModel(const AArenaState* State,float Dt)
         !State->bLobbyOpen && State->Winner<0 && !Viewer->bMenu && !Viewer->bFrontTravel && !Viewer->bCleanView && Health>0 &&
         State->Alloy && Eyes && PC->GetViewTarget()==this;
     if(!Visible){
+        if(ViewModel){
+            ViewModel->HidePrime();
+            ViewModel->PrimeLower=0.;
+        }
         if(ViewModel) ViewModel->HidePair();
         if(ViewModel && ViewModel->SleeveTime<.42f) ViewModel->SeatArm();
         if(ViewModel && ViewModel->Body.IsValid() && ViewModel->Body->IsVisible()){
@@ -2438,6 +2557,22 @@ void AArenaRunner::UpdateViewModel(const AArenaState* State,float Dt)
         }else
             Reload.Palm=FMath::Lerp(ForeEnd,Reload.Palm,double(SupportRelease));
         Reload.bSupport=true;
+    }
+    if(Field || Model.PrimeHand.IsValid()){
+        // Use confirmed server time only. Never inspect a watched pawn's
+        // fuse, even on a listen host with access to its private state.
+        const bool Own=Field && Viewer==this && !Watched && !Frozen && !Field->bRoleMenu && !Field->bRoleRelease;
+        const bool Priming=Own && Field->PrimeStartedAt>=0.f &&
+            Model.DrawPrime(this,ARelayGrenade::KindForRole(Field->RelayRole),
+                float(State->GetServerWorldTimeSeconds()-Field->PrimeStartedAt),FullMotion,Fit,Ready);
+        if(Priming) Reload.bSupport=false;
+        else{
+            Model.HidePrime();
+            if(Model.PrimeLower>0.){
+                Model.PrimeLower=Own && FullMotion?FMath::Max(0.,Model.PrimeLower-FMath::Max(0.f,Dt)/.12):0.;
+                Ready.AddToTranslation(FVector(0.,0.,-1.25*Fit*Model.PrimeLower));
+            }
+        }
     }
     Model.DrawReload(this,State,Reload,Ready,SupportRelease,ReloadPhase);
     Model.Body->SetRelativeTransform(Ready);
@@ -2947,6 +3082,148 @@ bool FArenaDuetCameraTest::RunTest(const FString&)
     Hero->Health=0;
     Hero->UpdateViewModel(State,.01f);
     TestTrue(TEXT("Both camera pistols hidden on death"),!Rig->Body->IsVisible() && !Left->Body->IsVisible());
+    return !HasAnyErrors();
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FArenaRelayPrimeTest,"ModArena.Gear.RelayPrime",
+    EAutomationTestFlags::ClientContext|EAutomationTestFlags::EngineFilter)
+bool FArenaRelayPrimeTest::RunTest(const FString&)
+{
+    using K=ERelayGrenadeKind;
+    auto* World=UWorld::CreateWorld(EWorldType::Game,false);
+    if(!World) return false;
+    ON_SCOPE_EXIT { World->DestroyWorld(false); };
+    World->InitializeActorsForPlay(FURL());
+    auto* State=World->SpawnActor<ARelayState>();
+    auto* PC=World->SpawnActor<APlayerController>();
+    auto* Hero=World->SpawnActor<ARelayRunner>();
+    auto* Other=World->SpawnActor<ARelayRunner>(FVector(500.,0.,0.),FRotator::ZeroRotator);
+    auto* Card=World->SpawnActor<AArenaPlayer>();
+    if(!State || !PC || !Hero || !Other || !Card || !State->Alloy) return false;
+    World->SetGameState(State);
+    State->GameModeClass=ARelayMode::StaticClass();
+    State->Playlist=TEXT("CTF");
+    State->bFromLobby=State->Ready=true;
+    State->bLobbyOpen=false;
+    State->Warmup=0;
+    State->Winner=-1;
+    World->TimeSeconds=5.;
+    PC->SetAsLocalPlayerController();
+    PC->Possess(Hero);
+    PC->SetViewTarget(Hero);
+    Card->Team=0;
+    Card->SetPlayerId(1);
+    Hero->SetPlayerState(Card);
+    Hero->Health=100;
+    Hero->RelayRole=Relay::Courier;
+    Hero->bReduced=Hero->bStableView=false;
+    Hero->EffectsPreset=1;
+    auto Step=[&]{Hero->UpdateViewModel(State,.016f);};
+    Step();
+    auto* Rig=Hero->ViewModel.Get();
+    if(!TestTrue(TEXT("Idle Courier supports the fore-end without a prime rig"),
+        Rig && !Rig->PrimeProp.IsValid() && Rig->Support.IsValid() && Rig->Support->IsVisible())) return false;
+    auto Private=[](const UPrimitiveComponent* Part){
+        return Part && Part->IsRegistered() && Part->IsVisible() && Part->bOnlyOwnerSee &&
+            !Part->bOwnerNoSee && !Part->IsCollisionEnabled() && !Part->CastShadow &&
+            Part->FirstPersonPrimitiveType==EFirstPersonPrimitiveType::FirstPerson;
+    };
+    auto Hidden=[&]{
+        return !Rig->PrimeProp->IsVisible() && !Rig->PrimeHand->IsVisible();
+    };
+    auto InCamera=[&]{
+        return Rig->PrimeProp->GetRelativeTransform()*Rig->PrimeHand->GetRelativeTransform()*Rig->Body->GetRelativeTransform();
+    };
+    auto Light=[&]{return Rig->PrimeLight->K2_GetVectorParameterValue(TEXT("Signal"));};
+    const auto Ammo=Hero->GrenadeStock;
+    Hero->PrimeStartedAt=5.f;
+    Step();
+    if(!TestTrue(TEXT("Confirmed hold replaces the support with one owner-only grasp"),
+        Private(Rig->PrimeHand.Get()) && Private(Rig->PrimeProp.Get()) &&
+        Rig->PrimeProp->GetAttachParent()==Rig->PrimeHand.Get() && Rig->PrimeHand->GetAttachParent()==Rig->Body.Get() &&
+        Rig->PrimeProp->GetStaticMesh() && Rig->PrimeProp->GetStaticMesh()->GetFName()==TEXT("SM_CrewConc158") &&
+        Rig->PrimeLight.IsValid() && !Rig->Support->IsVisible() && Rig->Grip->IsVisible())) return false;
+    const auto Start=InCamera();
+    World->TimeSeconds=5.25;
+    Step();
+    const auto Seat=InCamera();
+    TestTrue(TEXT("Left of aim after the rise with confirmed fuse color"),
+        Seat.GetLocation().Y<-10. && Seat.GetLocation().Z>Start.GetLocation().Z+15. &&
+        Light().Equals(RelayBlast::PrimeSignal(K::Conc,.25f,false),.001f));
+    Hero->Flash=.085f;
+    Step();
+    TestTrue(TEXT("Primary recoil preserves independent grasp"),
+        Rig->Collector->IsVisible() && InCamera().Equals(Seat,.001) && !Rig->Support->IsVisible());
+    Hero->Flash=0.f;
+    World->TimeSeconds=6.;
+    Hero->ReloadEnd=6.4f;
+    Step();
+    TestTrue(TEXT("Reload cannot add a third hand"),InCamera().Equals(Seat,.001) && !Rig->Support->IsVisible());
+    Hero->ReloadEnd=0.f;
+    Hero->bMenu=true;
+    Step();
+    TestTrue(TEXT("Menu conceals both parts"),Hidden());
+    Hero->bMenu=false;
+    Hero->PrimeStartedAt=-1.f;
+    Step();
+    TestTrue(TEXT("Release during concealment restores only the support"),Hidden() && Rig->Support->IsVisible());
+    Hero->PrimeStartedAt=6.f;
+    Hero->RelayRole=Relay::Mender;
+    Hero->RelayWeaponSlot=1;
+    for(int32 Control=0;Control<3;++Control){
+        Hero->bStableView=Control==0;
+        Hero->bReduced=Control==1;
+        Hero->EffectsPreset=Control==2?0:1;
+        Step();
+        TestTrue(TEXT("Comfort settings seat the Mender's prop immediately with a steady signal"),
+            Rig->PrimeHand->IsVisible() && Rig->PrimeKind==K::Conc && InCamera().GetLocation().Z>-15. &&
+            Light().Equals(RelayBlast::PrimeSignal(K::Conc,0.f,true),.001f));
+    }
+    Hero->EffectsPreset=1;
+    Hero->RelayRole=Relay::Engineer;
+    Hero->RelayWeaponSlot=0;
+    World->TimeSeconds=8.;
+    Step();
+    if(!TestTrue(TEXT("Engineer equips only the second shell with its own signal"),
+        Private(Rig->PrimeProp.Get()) && Rig->PrimeProp->GetStaticMesh() &&
+        Rig->PrimeProp->GetStaticMesh()->GetFName()==TEXT("SM_CrewEMP158") && Rig->PrimeLight.IsValid() &&
+        Light().Equals(RelayBlast::PrimeSignal(K::EMP,2.f,false),.001f))) return false;
+    Hero->bRoleMenu=true;
+    Step();
+    TestTrue(TEXT("Role menu hides private equipment"),Hidden());
+    Hero->bRoleMenu=false;
+    Step();
+    TestTrue(TEXT("A still-active hold survives the menu"),Rig->PrimeProp->IsVisible());
+    PC->SetViewTarget(Other);
+    Step();
+    Other->PrimeStartedAt=6.f;
+    Other->UpdateViewModel(State,.016f);
+    TestTrue(TEXT("Leaving the camera hides the owner and never shows a remote prime"),
+        Hidden() && (!Other->ViewModel || !Other->ViewModel->PrimeProp.IsValid()));
+    PC->SetViewTarget(Hero);
+    Step();
+    TestTrue(TEXT("Returning to a live hold resumes the owner signal"),Rig->PrimeProp->IsVisible());
+    World->TimeSeconds=10.;
+    Step();
+    TestTrue(TEXT("At four seconds remove the prop before a delayed network reset"),Hidden());
+    Hero->PrimeStartedAt=10.f;
+    Hero->RelayRole=Relay::Warden;
+    Step();
+    TestTrue(TEXT("Other ordnance never borrows an EMP"),Hidden());
+    Hero->RelayRole=Relay::Courier;
+    Step();
+    TestTrue(TEXT("Second hold reuses a visible fitted pair"),Private(Rig->PrimeProp.Get()) && Private(Rig->PrimeHand.Get()));
+    Hero->Health=0;
+    Step();
+    TestTrue(TEXT("Death hides the pair without modifying any gameplay state"),
+        Hidden() && Hero->GrenadeStock==Ammo && Hero->PrimeStartedAt==10.f);
+    int32 Props=0,Hands=0;
+    TInlineComponentArray<UPrimitiveComponent*> Parts(Hero);
+    for(auto* Part:Parts){
+        Props+=Part->ComponentHasTag(TEXT("ArenaPrimeProp"));
+        Hands+=Part->ComponentHasTag(TEXT("ArenaPrimeHand"));
+    }
+    TestTrue(TEXT("One reusable pair after role changes"),Props==1 && Hands==1);
     return !HasAnyErrors();
 }
 

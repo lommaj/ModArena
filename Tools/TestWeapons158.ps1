@@ -122,8 +122,8 @@ Test-ReviewRow 'Gameplay switch' 'Offhand grapple' 'Special' '/Game/Foundry/SM_P
 # Check grenade models in payload order and the other deployed items.
 $saltSource = Get-Content "$source/Conversion/SaltGrenades.cpp" -Raw
 $relaySource = Get-Content "$source/Conversion/RelayGrenades.cpp" -Raw
-$saltKinds = [regex]::Matches($saltSource,'/SM_Salt_(\w+)\.SM_Salt_').Groups |
-    Where-Object Name -eq 1 | ForEach-Object Value
+$saltKinds = [regex]::Matches($saltSource,'/SM_Salt(_[a-zA-Z]+|[a-zA-Z]+158)\.SM_Salt\1"').Groups |
+    Where-Object Name -eq 1 | ForEach-Object { $_.Value.TrimStart('_') -replace '158$','' }
 $keys = [regex]::Match($relaySource,'Keys\[\]=\{([^}]+)\}').Groups[1].Value
 $relayKinds = [regex]::Matches($keys,'TEXT\("(\w+)"\)').Groups |
     Where-Object Name -eq 1 | ForEach-Object Value
@@ -131,10 +131,20 @@ if (($saltKinds -join ',') -cne 'HE,Smoke,Flash,Molotov' -or ($relayKinds -join 
     throw 'Review Salt and Relay grenade selection and asset order'
 }
 foreach ($name in $saltKinds + 'C4') {
-    Test-ReviewRow $salt $name 'Equipment' "/Game/Pickups/Salt/Props/SM_Salt_$name"
+    $path="/Game/Pickups/Salt/Props/SM_Salt_$name"
+    if($name -ceq 'Smoke'){
+        $path="/Game/Pickups/Armory/SM_Salt$($name)158"
+        if(!$saltSource.Contains($path)){throw "Missing Salt equipment $path"}
+    }
+    Test-ReviewRow $salt $name 'Equipment' $path
 }
 foreach ($name in $relayKinds + 'Detpack' + 'Detpipe') {
-    Test-ReviewRow $relay $name 'Equipment' "/Game/Pickups/Relay/Crew/SM_Crew_$name"
+    $path="/Game/Pickups/Relay/Crew/SM_Crew_$name"
+    if($name -cin 'Conc','EMP'){
+        $path="/Game/Pickups/Armory/SM_Crew$($name)158"
+        if(!$relaySource.Contains($path)){throw "Missing Relay equipment $path"}
+    }
+    Test-ReviewRow $relay $name 'Equipment' $path
 }
 Test-ReviewRow $salt 'DefuseKit' 'Interaction check' '/Game/Pickups/Salt/Props/SM_Salt_DefuseKit'
 $targets = @{Sentry='Receiver'; Dispenser='Station'; TeleEntrance='Inbound'; TeleExit='Outbound'}

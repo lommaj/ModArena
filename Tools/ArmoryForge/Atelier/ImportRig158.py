@@ -11,7 +11,7 @@ import unreal as u
 
 # UE cm, ArenaGripPose::Contacts and ArenaViewModel.cpp's bore endpoints.
 # GripL is the world attachment, distinct from the local support pose.
-EQUIPMENT = {'CrewConc158'}
+EQUIPMENT = {'CrewConc158', 'CrewEMP158', 'SaltSmoke158'}
 CONTACTS = {
     'Incendiary158': ((3, 0, -9.5), (20, 0, -7.5), (46, 0, .2)),
     'Rime158': ((2, 0, -8.5), (19, 0, -5.5), (46.39, 0, -1.18)),
@@ -512,7 +512,7 @@ rgb = rig['ion']
 sectors = {'Vault158': 5, 'Wisp158': 6, 'Bastion158': 12, 'Kite158': 10, 'Weaver158': 8, 'Surge158': 3}.get(rig_id, 0)
 meter = sectors > 0 or rig_id == 'Pulse158'
 parent = charge_meter(sectors) if meter else asset(atelier + '/M_AF_Light', u.Material)
-pickup = 3. if sectors else 3.75 if meter else 2.6
+pickup = .1 if rig_id == 'SaltSmoke158' else .5 if rig_id in EQUIPMENT else 3. if sectors else 3.75 if meter else 2.6
 signal = (pickup, 0, 0, 1) if sectors else (*(v * pickup for v in rgb), 1)
 paint = rig_id == 'Knot158'
 utility = rig_id in ('Chime158', 'Veil158')

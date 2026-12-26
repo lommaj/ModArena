@@ -378,7 +378,7 @@ void ASaltGrenade::Present(AArenaState* State,float Dt)
         {
             static const TCHAR* const PropPaths[]={
                 TEXT("/Game/Pickups/Salt/Props/SM_Salt_HE.SM_Salt_HE"),
-                TEXT("/Game/Pickups/Salt/Props/SM_Salt_Smoke.SM_Salt_Smoke"),
+                TEXT("/Game/Pickups/Armory/SM_SaltSmoke158.SM_SaltSmoke158"),
                 TEXT("/Game/Pickups/Salt/Props/SM_Salt_Flash.SM_Salt_Flash"),
                 TEXT("/Game/Pickups/Salt/Props/SM_Salt_Molotov.SM_Salt_Molotov"),
             };
