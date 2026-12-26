@@ -614,7 +614,7 @@ bool ApplyFirstPersonPose(UPoseableMeshComponent* Glove, const FArenaGripBoneCac
 }
 
 bool ApplyFirstPersonSupportPose(UPoseableMeshComponent* Glove, const FArenaGripBoneCache& Cache,
-    ArenaCatalog::EForm Form, float Pressure, bool bLeftHand, bool bInjector)
+    ArenaCatalog::EForm Form, float Pressure, bool bLeftHand, bool bInjector, float ReloadGrip, float Hook)
 {
     if (!Glove || !Glove->GetSkinnedAsset() || !Cache.bInitialized) return false;
     const int32 TotalBones = Cache.FullRefLocal.Num();
@@ -640,7 +640,7 @@ bool ApplyFirstPersonSupportPose(UPoseableMeshComponent* Glove, const FArenaGrip
     const bool bPump = Form == EForm::Fold;
     const bool bCloseGrip = bInjector || Form == EForm::Reach || Form == EForm::Skip || Form == EForm::M4A1S;
     const bool bChime = Form == EForm::Chime || bCloseGrip || bPump;
-    const float Cup = (bChime ? -4.f : bWideForend ? 10.5f : bNarrowForend ? 16.0f : 13.5f) +
+    const float Cup = 10.f * Hook + (bChime ? -4.f : bWideForend ? 10.5f : bNarrowForend ? 16.0f : 13.5f) +
         FMath::Clamp(Pressure, 0.f, 1.f) * 3.0f;
     // Unmirrored SK_Glove_L has opposite handedness along ForwardVector (roll) and UpVector (finger curl).
     const float CurlSign = bLeftHand ? 1.f : -1.f;
@@ -678,10 +678,16 @@ bool ApplyFirstPersonSupportPose(UPoseableMeshComponent* Glove, const FArenaGrip
     // swings +Y directly forward along +X so the thumb lies sleekly along the handguard rail!
     const float ThumbSwingSign = bLeftHand ? -1.f : 1.f;
     const float ThumbBaseSwing = bInjector ? 41.5f : bCloseGrip ? 47.f : bPump ? 43.f : bChime ? 22.f : bWideForend ? 42.f : bNarrowForend ? 56.f : 50.f;
-    SetDelta(14, FVector::UpVector, ThumbSwingSign * ThumbBaseSwing);
-    SetDelta(14, FVector::ForwardVector, (bLeftHand ? 1.f : -1.f) * (bCloseGrip ? 15.f : bPump ? 60.f : bChime ? 33.f : 14.f));
-    SetDelta(15, FVector::UpVector, ThumbSwingSign * (bCloseGrip ? (Form == EForm::Skip ? -44.1f : -45.f) : 18.f));
-    SetDelta(16, FVector::UpVector, ThumbSwingSign * (bCloseGrip ? -8.f : 14.f));
+    // Close around the magazine, then cup the thumb and fingertips for the side tab.
+    auto Angle = [ReloadGrip, Hook](float Rest, float Seat, float Pull) {
+        return FMath::Lerp(Rest, Seat, ReloadGrip) + (Pull - Seat) * Hook;
+    };
+    const float ThumbJoint = bCloseGrip ? (Form == EForm::Skip ? -44.1f : -45.f) : 18.f;
+    const float SeatBend = (Form == EForm::Chime ? -20.f : -18.f) - 7.f * Pressure;
+    SetDelta(14, FVector::UpVector, ThumbSwingSign * Angle(ThumbBaseSwing, 47.f, 54.f));
+    SetDelta(14, FVector::ForwardVector, -RollSign * Angle(bCloseGrip ? 15.f : bPump ? 60.f : bChime ? 33.f : 14.f, 1.f, -7.f));
+    SetDelta(15, FVector::UpVector, ThumbSwingSign * Angle(ThumbJoint, SeatBend, 18.f));
+    SetDelta(16, FVector::UpVector, ThumbSwingSign * Angle(bCloseGrip ? -8.f : 14.f, 8.f, 15.f));
 
     TArray<FTransform> PosedCS;
     PosedCS.SetNumUninitialized(TotalBones);

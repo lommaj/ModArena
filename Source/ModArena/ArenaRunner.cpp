@@ -448,7 +448,7 @@ void AArenaRunner::ServerDetonateGuided_Implementation()
         Mode->DetonateGuidedMissile(this);
 }
 
-void AArenaRunner::ServerPulse_Implementation(bool Heavy)
+void AArenaRunner::ServerPulse_Implementation(bool Heavy,int32 ToolRequest)
 {
     auto* Mode=GetWorld()->GetAuthGameMode<AArenaMode>();
     float Now=GetWorld()->GetTimeSeconds();
@@ -472,7 +472,12 @@ void AArenaRunner::ServerPulse_Implementation(bool Heavy)
 #if WITH_EDITOR
     ArenaReactionReel::ObserveShot(this,Heavy);
 #endif
-    Mode->Pulse(this,Heavy);
+    // The opaque ID is only echoed to this owner. All shot validation and
+    // resource decisions above are independent of it. Restore it on return.
+    if(auto* Relay=Cast<ARelayRunner>(this)){
+        TGuardValue<int32> Echo(Relay->ReportingToolId,ToolRequest);
+        Mode->Pulse(this,Heavy);
+    }else Mode->Pulse(this,Heavy);
 }
 
 void AArenaRunner::SetFieldCamera(bool Enabled)
@@ -1451,9 +1456,10 @@ void AArenaRunner::Tick(float Dt)
     const auto& Handling=SaltBallistics::Profile(Tactical?ArenaCatalog::Kit(this):0);
     if(Tactical && !Secondary && Handling.SinglePress && SameHold) return;
     if(NextPulse<=0){
+        int32 ToolRequest=0;
         const bool Blade=Salt && Salt->Kit==SaltShop::Knot;
         if(Blade) Salt->StartBladeThrust();
-        else if(RolePawn && RolePawn->HasContactTool()) RolePawn->LocalContactAt=GetWorld()->GetTimeSeconds();
+        else if(RolePawn && RolePawn->HasContactTool()) ToolRequest=RolePawn->PredictToolContact();
         // V is a utility request. Even rejection reaches here before the
         // server answers. Neither outcome is a predicted muzzle discharge.
         else if(!Utility){
@@ -1500,7 +1506,7 @@ void AArenaRunner::Tick(float Dt)
         }
         if(Salt && !Blade && !Heavy && !HasAuthority())
             Salt->Spray.Fire(View.Vector(),GetWorld()->GetTimeSeconds(),Salt->Kit,State->Flow.Serial);
-        ServerPulse(Heavy);
+        ServerPulse(Heavy,ToolRequest);
     }
 }
 

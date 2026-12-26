@@ -41,6 +41,7 @@ struct FReviewMount
     // Freeze charge endpoints only in the isolated rendered-clearance fixture.
     bool SampleCue=false;
     uint8 LoadCount=0;
+    bool SampleTreatment=false;
 };
 extern FReviewMount Review;
 #endif

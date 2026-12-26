@@ -52,6 +52,7 @@ These checkpoints distinguish measured results from player acceptance. No versio
 | 39 | `5554a7a` | Fold cap and finger placement corrected. 77 checks, collector, 49 camera views and the two-player Saltworks reload matrix passed. 69 of 70 stills recorded. Several were too dark for art review. Flux, Eclipse and Translocator passed 108 cases with 19.96 px minimum right clearance. Reach failed 18 framing cases at 4:3 and three at 16:9. |
 | 40 | `210218c` | Reach framing corrected. All 28,224 projections and 77 checks passed. M4 and Deagle mounted. M4 cuff, tracer ownership and pistol grip defects found during review. |
 | 41 | `1823594` | Wrench mounted. All 85 checks, projections, paired Sunlock Engineer and Saltworks reload suite passed. 70 stills captured. M4 cuff and ownership corrected. Loose support grip during reload remains. |
+| 42 | `fe76886` | Injector and owner-only service cues mounted. All 87 checks and projections passed. Two clients passed 17 stages each on Sunlock and Cableworks. Cold shaders hid the trace in the first capture. Warm repeat passed. |
 
 Pulse C3 passed independent concept review. Initial staging identified 48 undersized faces in four fastener slots. The corrected import and fresh reload match all 30,856 triangles. Glacier's baked frost pattern stays static. Its sliding plate and cyan indicator provide the moving feedback. The PT10 comparison uses the preserved editor binary before the first 1.5.8 compile. Repeat on the final candidate.
 

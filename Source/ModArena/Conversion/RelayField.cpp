@@ -132,14 +132,40 @@ void ARelayRunner::ServerToggleFeign_Implementation()
     ForceNetUpdate();
 }
 
-void ARelayRunner::ReportTool(Relay::EToolOutcome Outcome)
+int32 ARelayRunner::PredictToolContact()
 {
-    if(HasAuthority() && IsPlayerControlled()) ClientToolOutcome(uint8(Outcome));
+    LocalContactAt=GetWorld()->GetTimeSeconds();
+    LastToolOutcome=Relay::EToolOutcome::None;
+    PendingToolId=0;
+    if(RelayRole!=Relay::Mender && RelayRole!=Relay::Engineer) return 0;
+    PendingToolRole=RelayRole;
+    PendingToolLife=Wounds.Life;
+    NextToolId=NextToolId==MAX_int32?1:NextToolId+1;
+    PendingToolId=NextToolId;
+    return PendingToolId;
 }
 
-void ARelayRunner::ClientToolOutcome_Implementation(uint8 Result)
+bool ARelayRunner::AwaitingToolOutcome() const
+{
+    const double Age=GetWorld()->GetTimeSeconds()-LocalContactAt;
+    return PendingToolId>0 && Wounds.Life==PendingToolLife && RelayRole==PendingToolRole &&
+        HasContactTool() && Health>0 && !Frozen && !bFeigning && Age>=0. && Age<.28;
+}
+
+void ARelayRunner::ReportTool(Relay::EToolOutcome Outcome)
+{
+    if(HasAuthority() && IsPlayerControlled()) ClientToolOutcome(uint8(Outcome),ReportingToolId);
+}
+
+void ARelayRunner::ClientToolOutcome_Implementation(uint8 Result,int32 Request)
 {
     using E=Relay::EToolOutcome;
+    // Reject stale successes AND misses before touching a newer display.
+    // Only a synchronous authority-side action may omit the prediction.
+    if(Request!=0 || !HasAuthority()){
+        if(Request!=PendingToolId || !AwaitingToolOutcome()) return;
+        PendingToolId=0;
+    }
     LastToolOutcome=E::None;
     if(!IsLocallyControlled() || !IsPlayerControlled() || !HasContactTool() || Health<=0 || Frozen || bFeigning) return;
     const auto Outcome=E(Result);
@@ -147,7 +173,7 @@ void ARelayRunner::ClientToolOutcome_Implementation(uint8 Result)
     const bool Injector=Outcome>=E::Heal && Outcome<=E::Debuff;
     if(!((RelayRole==Relay::Engineer && Wrench) || (RelayRole==Relay::Mender && Injector))) return;
     LastToolOutcome=Outcome;
-    LastToolAt=GetWorld()->GetTimeSeconds();
+    LastToolAt=Request?LocalContactAt:GetWorld()->GetTimeSeconds();
 }
 
 float ARelayRunner::ToolPulse(Relay::EToolOutcome& Out) const

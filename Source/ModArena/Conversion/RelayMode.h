@@ -94,12 +94,18 @@ public:
     float ToolPulse(Relay::EToolOutcome& Out) const;
 private:
     friend class ARelayMode;
+    friend class AArenaRunner;
 #if WITH_DEV_AUTOMATION_TESTS
     friend class FRelayToolOutcomesTest;
 #endif
     // Separate from predicted motion, the HUD feedback and the world shot.
     void ReportTool(Relay::EToolOutcome Outcome);
-    UFUNCTION(Client,Unreliable) void ClientToolOutcome(uint8 Result);
+    UFUNCTION(Client,Unreliable) void ClientToolOutcome(uint8 Result,int32 Request);
+    int32 PredictToolContact();
+    bool AwaitingToolOutcome() const;
+    int32 NextToolId=0,PendingToolId=0,ReportingToolId=0;
+    uint16 PendingToolLife=0;
+    uint8 PendingToolRole=Relay::Count;
     Relay::EToolOutcome LastToolOutcome=Relay::EToolOutcome::None;
     double LastToolAt=-1.;
 public:

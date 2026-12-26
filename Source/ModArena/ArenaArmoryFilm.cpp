@@ -92,6 +92,8 @@ public:
         const auto& Item=*Rows[Cut];
         const int32 Clip=Film.IndexOfByKey(Item.Form);
         ArenaView::Review={P,&Item,false};
+        const bool Injector=ReferenceViews && ArenaView::IsInjector(Item.Collector);
+        ArenaView::Review.SampleTreatment=Injector && Frame>=7;
         P->bStableView=Frame<0;
         const double Period=ArenaView::FMechanism::Profile(Item.Form).Period;
         const int32 Since=RailReview?Frame-(Frame>=60?60:14):Frame-6;
@@ -104,7 +106,8 @@ public:
         if(Item.Form==EForm::Wisp) ArenaView::Review.LoadCount=Since<0?0:(RailReview && Frame>=60?2:1);
         P->UpdateViewModel(S,1.f/30);
         PC->PlayerCameraManager->UpdateCamera(1.f/30);
-        if(ReferenceViews && Frame==-2 && (Item.Form==EForm::Chime || Item.Form==EForm::Veil)){
+        if((ReferenceViews && Frame==-2 && (Item.Form==EForm::Chime || Item.Form==EForm::Veil || Injector)) ||
+           (Injector && Frame==13)){
             // Wait only for the utility display used in this editor capture.
             TInlineComponentArray<UStaticMeshComponent*> Shells(P);
             int32 Found=0;
@@ -117,7 +120,8 @@ public:
                 Panel->EnsureIsComplete();
                 const auto Value=Panel->K2_GetVectorParameterValue(TEXT("Signal"));
                 UE_LOG(LogTemp,Display,TEXT("UTILITY_TILE %s %s"),Item.Collector,*Value.ToString());
-                if(!Value.Equals(FLinearColor::Red)) return Fail(TEXT("Expected ready symbol"));
+                const auto Expected=ArenaView::Review.SampleTreatment?FLinearColor(0,1,.5f,1):FLinearColor::Red;
+                if(!Value.Equals(Expected)) return Fail(TEXT("Incorrect utility symbol"));
                 ++Found;
             }
             if(Found!=1) return Fail(TEXT("Expected a single utility tile"));
@@ -151,6 +155,11 @@ public:
             if(ReferenceViews){
                 if(Frame==2)
                     FScreenshotRequest::RequestScreenshot(Folder/(FPaths::GetCleanFilename(Item.Collector)+TEXT(".png")),false,false);
+                if(Injector && Frame==13){
+                    const FString Details=Folder/TEXT("Details");
+                    if(!IFileManager::Get().MakeDirectory(*Details,true)) return Fail(TEXT("Cannot save treatment proof"));
+                    FScreenshotRequest::RequestScreenshot(Details/TEXT("Treatment.png"),false,false);
+                }
             }else if(Clip!=INDEX_NONE)
                 FScreenshotRequest::RequestScreenshot(Folder/FString::Printf(TEXT("Cycle%03d.png"),Clip*ClipLength+Frame),false,false);
         }

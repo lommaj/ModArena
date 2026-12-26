@@ -107,5 +107,6 @@ namespace ArenaGripPose
     // Dedicated anatomical support-hand forend cradle / palm-cup pose (no extended trigger finger)
     // used on the left/off-hand glove when holding rifles, SMGs, shotguns, and launchers.
     bool ApplyFirstPersonSupportPose(UPoseableMeshComponent* Glove, const FArenaGripBoneCache& Cache,
-        ArenaCatalog::EForm Form, float Pressure = 0.f, bool bLeftHand = false, bool bInjector = false);
+        ArenaCatalog::EForm Form, float Pressure = 0.f, bool bLeftHand = false, bool bInjector = false,
+        float ReloadGrip = 0.f, float Hook = 0.f);
 }

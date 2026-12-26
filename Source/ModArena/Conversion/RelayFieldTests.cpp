@@ -263,12 +263,46 @@ bool FRelayToolOutcomesTest::RunTest(const FString&)
         FMath::IsNearlyEqual(Owner->ToolPulse(Outcome),.5f,.001f) && Outcome==E::Debuff);
     Owner->LastToolAt-=.15;
     TestTrue(TEXT("Expiry clears outcome"),Owner->ToolPulse(Outcome)==0.f && Outcome==E::None);
-    Owner->ClientToolOutcome(uint8(E::Repair));
+    Owner->ClientToolOutcome(uint8(E::Repair),0);
     TestTrue(TEXT("Late wrench confirmation cannot light injector"),Owner->ToolPulse(Outcome)==0.f);
-    Owner->ClientToolOutcome(uint8(E::Heal));
+    Owner->ClientToolOutcome(uint8(E::Heal),0);
     Owner->ServerSelectWeaponSlot(0);
     Owner->ServerSelectWeaponSlot(1);
     TestTrue(TEXT("Switch does not replay a success"),Owner->ToolPulse(Outcome)==0.f && Outcome==E::None);
+    // Exercise the same owner RPC as network play. Two predictions in a
+    // single frame are distinct even if their local timestamps are equal.
+    const int32 FirstId=Owner->PredictToolContact();
+    const int32 SecondId=Owner->PredictToolContact();
+    TestTrue(TEXT("Distinct nonzero contact IDs"),FirstId>0 && SecondId>0 && FirstId!=SecondId);
+    Owner->ClientToolOutcome(uint8(E::Heal),FirstId);
+    TestTrue(TEXT("Late success cannot light newer swing"),Owner->ToolPulse(Outcome)==0.f);
+    Owner->ClientToolOutcome(uint8(E::None),SecondId);
+    Owner->ClientToolOutcome(uint8(E::Heal),SecondId);
+    TestTrue(TEXT("A miss consumes its own ID"),Owner->ToolPulse(Outcome)==0.f);
+    const int32 CurrentId=Owner->PredictToolContact();
+    Owner->ClientToolOutcome(uint8(E::Cure),CurrentId);
+    Owner->ClientToolOutcome(uint8(E::None),FirstId);
+    Owner->ClientToolOutcome(uint8(E::Debuff),CurrentId);
+    TestTrue(TEXT("Late miss and duplicate leave cure intact"),Owner->ToolPulse(Outcome)>0.f && Outcome==E::Cure);
+    const int32 ExpiredId=Owner->PredictToolContact();
+    Owner->LocalContactAt-=.29;
+    Owner->ClientToolOutcome(uint8(E::Heal),ExpiredId);
+    TestTrue(TEXT("Expired contact stays dark"),Owner->ToolPulse(Outcome)==0.f);
+    const int32 OldLife=Owner->PredictToolContact();
+    ++Owner->Wounds.Life;
+    Owner->ClientToolOutcome(uint8(E::Heal),OldLife);
+    TestTrue(TEXT("Old life stays dark"),Owner->ToolPulse(Outcome)==0.f);
+    const int32 OldSlot=Owner->PredictToolContact();
+    Owner->ServerSelectWeaponSlot(0);
+    Owner->ServerSelectWeaponSlot(1);
+    Owner->ClientToolOutcome(uint8(E::Heal),OldSlot);
+    TestTrue(TEXT("Late return after re-equip stays dark"),Owner->ToolPulse(Outcome)==0.f);
+    Owner->RelayRole=Relay::Engineer;
+    Owner->NextToolId=MAX_int32;
+    const int32 Wrapped=Owner->PredictToolContact();
+    TestEqual(TEXT("Rollover skips the untagged ID"),Wrapped,1);
+    Owner->ClientToolOutcome(uint8(E::Repair),Wrapped);
+    TestTrue(TEXT("Fresh wrench outcome accepted"),Owner->ToolPulse(Outcome)>0.f && Outcome==E::Repair);
     return !HasAnyErrors();
 }
 

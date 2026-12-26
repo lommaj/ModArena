@@ -103,7 +103,8 @@ public:
     UFUNCTION() void RefreshFrost();
     UPROPERTY() TArray<TObjectPtr<UStaticMeshComponent>> Frost;
     virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& Out) const override;
-    UFUNCTION(Server,Reliable) void ServerPulse(bool Heavy);
+    // Optional owner feedback correlation only. Never used to authorize a shot.
+    UFUNCTION(Server,Reliable) void ServerPulse(bool Heavy,int32 ToolRequest=0);
     UFUNCTION(Server,Reliable) void ServerCircuitVolley(uint8 WeaponSlot,bool bTight,uint8 Count);
     CircuitPlay::FTriggerState CircuitTrigger;
     AArenaPlayer* Scorecard() const { return GetPlayerState<AArenaPlayer>(); }

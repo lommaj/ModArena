@@ -1287,20 +1287,24 @@ static FVector CompactReloadPalm(ArenaCatalog::EForm Form,const FVector& Support
         Skip?FVector(14.1,-2.11+.30*Pressure,-11.85):FVector(13.1,-2.02+.30*Pressure,-10.74));
     FVector At=FMath::Lerp(Support,Under,Ramp(0.,.10));
     At=FMath::Lerp(At,Seat,Ramp(.09,.16));
-    const bool Slide=Skip || Reach || QuietCarbine;
-    At=FMath::Lerp(At,Under,Slide?Ramp(.64,.674):Ramp(.64,.682));
-    At=FMath::Lerp(At,Outside,Slide?Ramp(.667,.698):Ramp(.675,.703));
-    const double Rack=Slide?Ramp(.725,.795)-Ramp(.81,.895):Ramp(.725,.785)-Ramp(.785,.86);
-    // Reach the slider before it starts moving and release on its return.
-    const double Rise=Slide?Ramp(.688,.725):Ramp(.70,.745);
-    const double Fall=Slide?Ramp(.856,.907):Ramp(.81,.87);
-    At=FMath::Lerp(At,QuietCarbine?FVector(8.7-2.6*Rack,-10.52+.60*Pressure,1.6):
-        Reach?FVector(7.8-3.3*Rack,-10.73+.456*Pressure,.91):
-        Skip?FVector(6.2-2.3*Rack,-10.67+(.39+.39*Pressure)*Rack,3.):
-        FVector(9.6-4.5*Rack,-10.5+(.73+.42*Pressure)*Rack,0.),Rise);
+    At=FMath::Lerp(At,Under,Ramp(.64,.674));
+    At=FMath::Lerp(At,Outside,Ramp(.667,.698));
+    const double Rack=Ramp(.725,.795)-Ramp(.81,.895);
+    const double Rise=Ramp(.688,.725),Fall=Ramp(.856,.907);
+    FVector Tab;
+    if(QuietCarbine) Tab={8.7-2.6*Rack,-9.14+.60*Pressure,1.6};
+    else if(Reach) Tab={7.8-3.3*Rack,-9.35+.456*Pressure,.91};
+    else if(Skip) Tab={6.2-2.3*Rack,-9.29+(.38+.01*Rack)*(1.+Pressure),3.};
+    else{
+        // Follow the near knurl on Chime's hinged cover.
+        const FVector Rim(13.65,-1.858,4.815),Pivot(12.8,1.94,4.47);
+        const FQuat Swing(FVector::ForwardVector,FMath::DegreesToRadians(-37.*Rack));
+        Tab=FVector(14.16,-7.52+.33*Pressure-.31*Rack,6.33)+Swing.RotateVector(Rim-Pivot)-(Rim-Pivot);
+    }
+    At=FMath::Lerp(At,Tab,Rise);
     At=FMath::Lerp(At,Outside,Fall);
-    At=FMath::Lerp(At,Under,Slide?Ramp(.894,.929):Ramp(.86,.895));
-    At=FMath::Lerp(At,Support,Slide?Ramp(.918,.965):Ramp(.89,.965));
+    At=FMath::Lerp(At,Under,Ramp(.894,.929));
+    At=FMath::Lerp(At,Support,Ramp(.918,.965));
     At.Y-=10.*(Rise*(1.-Rise)+Fall*(1.-Fall));
     return At;
 }
@@ -1505,6 +1509,7 @@ struct FArenaViewModel
     ArenaView::EForm InsertForm=ArenaView::EForm::Count;
     ArenaView::EForm SupportForm=ArenaView::EForm::Count;
     float LastSupportPressure=-1.f;
+    float LastReloadGrip=0.f,LastHook=0.f;
     bool bSupportInjector=false;
     double ShellDeadline=-1.;
     bool bChainingShells=false;
@@ -1554,11 +1559,19 @@ struct FArenaViewModel
         const bool bInjector=ArenaView::IsInjector(CollectorPath);
         const float CurPressure=float(Handling.Pressure);
         const FArenaGripBoneCache& ActiveSupBones=SupportBones.bInitialized?SupportBones:GripBones;
-        if(SupportForm!=Form || bSupportInjector!=bInjector || !FMath::IsNearlyEqual(CurPressure,LastSupportPressure,0.02f)){
+        const bool Compact=bSupportIsLeft && (Form==EForm::Skip || Form==EForm::Reach || Form==EForm::M4A1S || Form==EForm::Chime);
+        const double T=Compact && Release>0.f?Phase:0.;
+        auto Blend=[T](double A,double B){return FMath::SmoothStep(A,B,T);};
+        const float ReloadGrip=float(Blend(.035,.095)-Blend(.905,.952));
+        const float Hook=float(Blend(.674,.717)-Blend(.875,.905));
+        if(SupportForm!=Form || bSupportInjector!=bInjector || LastReloadGrip!=ReloadGrip || LastHook!=Hook ||
+           !FMath::IsNearlyEqual(CurPressure,LastSupportPressure,ReloadGrip>0.f?.0001f:.02f)){
             SupportForm=Form;
             bSupportInjector=bInjector;
             LastSupportPressure=CurPressure;
-            ArenaGripPose::ApplyFirstPersonSupportPose(Support.Get(),ActiveSupBones,Form,CurPressure,bSupportIsLeft,bInjector);
+            LastReloadGrip=ReloadGrip;
+            LastHook=Hook;
+            ArenaGripPose::ApplyFirstPersonSupportPose(Support.Get(),ActiveSupBones,Form,CurPressure,bSupportIsLeft,bInjector,ReloadGrip,Hook);
             // Moderate forearm sleeve reach along the bone axis so the wrist exits the
             // lower viewport cleanly without distorting fingers or creating a floating stump.
             if(ActiveSupBones.bValid[0] && ActiveSupBones.bValid[1]){
@@ -1567,15 +1580,21 @@ struct FArenaViewModel
                 const FVector Joint=Sleeve.InverseTransformPosition(Palm.GetLocation());
                 FVector Scale=Sleeve.GetScale3D();
                 const FVector Axis=Joint.GetAbs();
-                Scale[Axis.X>=Axis.Y && Axis.X>=Axis.Z?0:Axis.Y>Axis.Z?1:2]*=
-                    ((Form==EForm::Veil || Form==EForm::Deagle)?2.15:Form==EForm::M4A1S?4.:(bInjector || Form==EForm::Reach)?2.29:Form==EForm::Fold?2.26:Form==EForm::Wisp?1.95:
-                     (Form==EForm::Chime || Form==EForm::Skip)?1.75:1.32);
-                if(Form==EForm::M4A1S && bSupportIsLeft){
-                    // Aim the forearm below the viewport through the wide reload
-                    // and narrow ADS. Keep the hand and fingertips on their pad.
-                    const FQuat Bend(FVector(-.04,-.17,.985).GetSafeNormal(),FMath::DegreesToRadians(15.5));
-                    Sleeve.SetRotation((Bend*Sleeve.GetRotation()).GetNormalized());
+                double Length=(Form==EForm::Veil || Form==EForm::Deagle)?2.15:(bInjector || Form==EForm::Reach)?2.29:
+                    Form==EForm::Fold?2.26:Form==EForm::Wisp?1.95:(Form==EForm::Chime || Form==EForm::Skip)?1.75:1.32;
+                if(Compact){
+                    const bool Quiet=Form==EForm::M4A1S;
+                    const bool Long=Form==EForm::Reach;
+                    const double Idle=Quiet?4.:Long?3.26:Form==EForm::Skip?3.07:3.1;
+                    const double Seat=Quiet?5.76:Long?5.64:Form==EForm::Skip?5.4:5.48;
+                    Length=FMath::Lerp(Idle,Seat,double(ReloadGrip))+(Long?-.52:Form==EForm::Chime?.46:0.)*Hook;
+                    const double BendDeg=FMath::Lerp(Quiet?15.5:7.,39.,double(ReloadGrip))+4.*Hook;
+                    const double SteerDeg=(Quiet || Long?3.:Form==EForm::Chime?26.5:17.)*ReloadGrip;
+                    const FQuat Bend(FVector(-.04,-.17,.985).GetSafeNormal(),FMath::DegreesToRadians(BendDeg));
+                    const FQuat Steer(FVector(-.83,.44,.32).GetSafeNormal(),FMath::DegreesToRadians(SteerDeg));
+                    Sleeve.SetRotation((Steer*Bend*Sleeve.GetRotation()).GetNormalized());
                 }
+                Scale[Axis.X>=Axis.Y && Axis.X>=Axis.Z?0:Axis.Y>Axis.Z?1:2]*=Length;
                 Sleeve.SetScale3D(Scale);
                 Sleeve.AddToTranslation(Palm.GetLocation()-Sleeve.TransformPosition(Joint));
                 Support->SetBoneTransformByName(TEXT("cuff"),Sleeve,EBoneSpaces::ComponentSpace);
@@ -1674,6 +1693,7 @@ struct FArenaViewModel
             Wrist=FRotator(0.,-105.*Turn,0.).Quaternion()*Pose.Insert.GetRotation()*
                 FRotator(0.,0.,-52.).Quaternion()*Wrist;
         }
+        if(ReloadGrip>0.f) Wrist=FRotator(-5.*ReloadGrip,0.,11.*Hook).Quaternion()*Wrist;
         if((Form==EForm::M4A1S || Form==EForm::Reach || Form==EForm::Chime || Form==EForm::Skip) && Pose.bSplit) Wrist=Pose.Insert.GetRotation()*Wrist;
         if(Form==EForm::Fold && Release>0.f)
             Wrist=FQuat::Slerp(FQuat::Identity,Pose.Insert.GetRotation(),Release)*Wrist;
@@ -2399,7 +2419,14 @@ void AArenaRunner::UpdateViewModel(const AArenaState* State,float Dt)
         if(Model.Mechanism.MeterSize) Model.Mechanism.SyncMeter(DisplayLoad.Count);
         else if(Model.Form==EForm::Wrench || ArenaView::IsInjector(Entry.Collector)){
             Relay::EToolOutcome Outcome=Relay::EToolOutcome::None;
-            const float Pulse=Field && Viewer==this?Field->ToolPulse(Outcome):0.f;
+            float Pulse=Field && Viewer==this?Field->ToolPulse(Outcome):0.f;
+#if WITH_EDITOR && WITH_DEV_AUTOMATION_TESTS
+            if(ArenaView::Review.SampleTreatment && ArenaView::Review.Subject.Get()==this &&
+               ArenaView::Review.Item==&Entry && ArenaView::IsInjector(Entry.Collector)){
+                Outcome=Relay::EToolOutcome::Heal;
+                Pulse=.5f;
+            }
+#endif
             Model.Trim->SetVectorParameterValue(TEXT("Signal"),
                 ArenaView::ToolDisplay(Model.Form==EForm::Mender,Outcome,Pulse,!FullMotion));
         }

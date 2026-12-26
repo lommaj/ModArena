@@ -443,12 +443,14 @@ void ARelayRunner::ServerSelectWeaponSlot_Implementation(uint8 WeaponSlot)
     SpinStart=ScopeStart=-1;
     RotaryStep=0;
     LastToolOutcome=Relay::EToolOutcome::None;
+    PendingToolId=0;
     RelayWeaponSlot=Next;
     ForceNetUpdate();
 }
 
 void ARelayRunner::Tick(float Dt)
 {
+    if(PendingToolId && !AwaitingToolOutcome()) PendingToolId=0;
     if(LastToolOutcome!=Relay::EToolOutcome::None){
         Relay::EToolOutcome Current;
         if(ToolPulse(Current)<=0.f) LastToolOutcome=Relay::EToolOutcome::None;
