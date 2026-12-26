@@ -175,7 +175,9 @@ void UArenaGearPool::UpdateBotGear(AArenaState* State,float Dt)
             BotFlashes[I].Bind(Part.Get(),Form);
         }
         const bool Conduit=BotActions[I].MeterSize==3;
-        if(Conduit) BotActions[I].SyncMeter(Surge::Multiplier(Bot->GetActorLocation()));
+        // Snapshots and the authority move Body directly. The rig actor
+        // need not have a root component and can still report the origin.
+        if(Conduit) BotActions[I].SyncMeter(Surge::Multiplier(Rig->GetComponentLocation()));
         BotActions[I].Advance(Dt,0.,(!BotActions[I].Rotary && !BotActions[I].SecondFeed.IsValid() && !BotActions[I].HeatShield && !BotActions[I].Rime && !Conduit) ||
             ArenaWear::MechanismMotion(GetWorld()->GetFirstPlayerController()));
         if(Style==CircuitPlay::Translocator && ArenaCatalog::IsCircuit(State))
@@ -191,6 +193,157 @@ void UArenaGearPool::UpdateBotGear(AArenaState* State,float Dt)
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Misc/AutomationTest.h"
 #include "Misc/ScopeExit.h"
+#include "ArenaMechanismProof.h"
+
+// Exercise the registered camera, runner and snapshot bot. No armory override
+// or direct meter assignment is allowed to stand in for a live position.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FArenaWorldMeterTest,"ModArena.Gear.WorldMeters",
+    EAutomationTestFlags::ClientContext|EAutomationTestFlags::EngineFilter)
+bool FArenaWorldMeterTest::RunTest(const FString&)
+{
+    auto* World=UWorld::CreateWorld(EWorldType::Game,false);
+    if(!World) return false;
+    ON_SCOPE_EXIT { World->DestroyWorld(false); };
+    World->InitializeActorsForPlay(FURL());
+    auto* State=World->SpawnActor<AArenaState>();
+    auto* PC=World->SpawnActor<APlayerController>();
+    auto* Viewer=World->SpawnActor<AArenaRunner>();
+    auto* Other=World->SpawnActor<AArenaRunner>(FVector(600,0,200),FRotator::ZeroRotator);
+    auto* Local=World->SpawnActor<AArenaPlayer>();
+    auto* Remote=World->SpawnActor<AArenaPlayer>();
+    auto* Bot=World->SpawnActor<AImpactRig>();
+    auto* Pool=State?State->FindComponentByClass<UArenaGearPool>():nullptr;
+    auto* Gear=Other?Other->FindComponentByClass<UArenaGear>():nullptr;
+    if(!TestTrue(TEXT("World meter fixture"),PC && Viewer && Local && Remote && Bot &&
+        Pool && Gear && Pool->IsRegistered() && Gear->IsRegistered() && State->Alloy)) return false;
+    World->SetGameState(State);
+    State->bFromLobby=State->Ready=true;
+    State->bLobbyOpen=false;
+    State->Warmup=0;
+    State->Playlist=TEXT("DM");
+    State->Rules.Title=TEXT("SURGE");
+    State->Layout=TEXT("Conduit");
+    PC->SetAsLocalPlayerController();
+    PC->Possess(Viewer);
+    PC->SetViewTarget(Viewer);
+    Local->SetPlayerId(1);
+    Viewer->SetPlayerState(Local);
+    Remote->SetPlayerId(2);
+    Other->SetPlayerState(Remote);
+    State->AddPlayerState(Remote);
+    Viewer->Health=Other->Health=100;
+    Viewer->Volume=0.f;
+    Viewer->EffectsPreset=1;
+    Viewer->bStableView=Viewer->bReduced=false;
+    Bot->bRelay=false;
+    Bot->Model=0;
+    Bot->Origin=FVector(-620,0,220);
+    Bot->Rebuild();
+    if(!Bot->Body) return false;
+    State->RemoteBots.Add(Bot);
+    State->Snapshot.SetNum(1);
+    auto Tick=[&](float Dt){
+        Viewer->UpdateViewModel(State,Dt);
+        Gear->TickComponent(Dt,LEVELTICK_All,nullptr);
+        Pool->TickComponent(Dt,LEVELTICK_All,nullptr);
+    };
+    struct FMeter
+    {
+        UMaterialInstanceDynamic* Lamp=nullptr;
+        UStaticMeshComponent* Plate=nullptr;
+        bool Reads(float Red) const
+        {
+            return IsValid(Lamp) && IsValid(Plate) && Plate->IsRegistered() && Plate->IsVisible() &&
+                FMath::IsNearlyEqual(Lamp->K2_GetVectorParameterValue(TEXT("Signal")).R,Red,.001f);
+        }
+    };
+    auto Read=[](AActor* Source,const TCHAR* Expected,bool Camera=false){
+        FMeter Result;
+        for(auto* Part:TInlineComponentArray<UStaticMeshComponent*>(Source)){
+            if(!Part->IsVisible() || Part->bHiddenInGame || Part->bOnlyOwnerSee!=Camera ||
+               Part->bOwnerNoSee==Camera || !Part->GetStaticMesh()) continue;
+            if(Part->ComponentHasTag(TEXT("ArenaMechanism"))) Result.Plate=Part;
+            if(!Part->ComponentHasTag(TEXT("ArenaCollector")) ||
+                Part->GetStaticMesh()->GetFName()!=FName(Expected) ||
+                !ArenaMechanismProof::Complete(Part->GetAttachParent())) continue;
+            const int32 Slot=Part->GetMaterialIndex(TEXT("Ion"));
+            if(Slot!=INDEX_NONE) Result.Lamp=Cast<UMaterialInstanceDynamic>(Part->GetMaterial(Slot));
+        }
+        return Result;
+    };
+    Tick(.02f);
+    const auto Eye=Read(Viewer,TEXT("SM_Surge158"),true);
+    const auto Hand=Read(Other,TEXT("SM_Surge158"));
+    const auto Replica=Read(Bot,TEXT("SM_Surge158"));
+    if(!TestTrue(TEXT("Owner inside, both independent public displays outside"),
+        Eye.Reads(3) && Hand.Reads(1) && Replica.Reads(1) && Hand.Lamp!=Replica.Lamp)) return false;
+    Viewer->SetActorLocation(FVector(300,300,300));
+    Other->SetActorLocation(FVector(405,0,500));
+    Bot->Body->SetWorldLocation(FVector(0,-405,700));
+    Tick(.02f);
+    TestTrue(TEXT("Airborne edge is inclusive, independent of viewer and height"),
+        Eye.Reads(1) && Hand.Reads(3) && Replica.Reads(3));
+    auto Fire=[&](){
+        Pool->PresentAction(Other->GetActorLocation(),2,0,false);
+        Pool->PresentAction(Bot->Body->GetComponentLocation(),AArenaState::BotId(0),0,false);
+    };
+    // Two shots, the second at Haste cadence. Neither changes the scoring LEDs.
+    const FVector Axis(0,0,-1.18);
+    for(int32 I=0;I<2;++I){
+        Other->HasteTime=I?1.f:0.f;
+        Fire();
+        Tick(I?.111f:.15f);
+        const FQuat Turn(FVector::ForwardVector,FMath::DegreesToRadians(45.*(I+1)));
+        TestTrue(TEXT("Each accepted Surge turn completes around the bore by the next trigger"),
+            Hand.Plate->GetRelativeTransform().GetRotation().Equals(Turn,.001) &&
+            Hand.Plate->GetRelativeTransform().TransformPosition(Axis).Equals(Axis,.001) && Hand.Reads(3));
+        if(I) Tick(.04f);
+        TestTrue(TEXT("Snapshot action completes a full index at stock cadence"),
+            Replica.Plate->GetRelativeTransform().GetRotation().Equals(Turn,.001) && Replica.Reads(3));
+    }
+    Other->HasteTime=0.f;
+    Viewer->bReduced=true;
+    Other->SetActorLocation(FVector(406,0,500));
+    Bot->Body->SetWorldLocation(FVector(0,-406,700));
+    const auto Rest=Replica.Plate->GetRelativeTransform();
+    Fire();
+    Tick(.05f);
+    TestTrue(TEXT("Reduced motion retains the outside reading and holds the drum"),
+        Hand.Reads(1) && Replica.Reads(1) && Replica.Plate->GetRelativeTransform().Equals(Rest,.001));
+
+    // Retire the old snapshot before changing playlists.
+    State->Snapshot[0].Down=true;
+    Tick(.01f);
+    State->Snapshot[0].Down=false;
+    State->Playlist=TEXT("FREEZE");
+    State->Rules.Title=TEXT("STANDARD");
+    Viewer->bReduced=false;
+    Tick(.01f);
+    const auto Cold=Read(Other,TEXT("SM_Rime158"));
+    const auto Ice=Read(Bot,TEXT("SM_Rime158"));
+    auto Ready=[](const FMeter& M,float Level){
+        return M.Reads(.16827f*Level) && FMath::IsNearlyEqual(
+            M.Lamp->K2_GetVectorParameterValue(TEXT("Signal")).B,Level,.001f);
+    };
+    if(!TestTrue(TEXT("Freshly attached Rime starts at full charge"),
+        Ready(Cold,2.9f) && Ready(Ice,2.9f))) return false;
+    for(bool Still:{false,true}){
+        Viewer->bStableView=Still;
+        Fire();
+        Tick(.075f);
+        TestTrue(TEXT("Half recharge is visible on both public Rime emitters even without movement"),
+            Ready(Cold,.86f) && Ready(Ice,.86f) &&
+            (Cold.Plate->GetRelativeLocation().X<-.1)==!Still &&
+            (Ice.Plate->GetRelativeLocation().X<-.1)==!Still);
+        Tick(.075f);
+        TestTrue(TEXT("150 ms refill precedes the end of the vent stroke"),
+            Ready(Cold,2.9f) && Ready(Ice,2.9f) && (Ice.Plate->GetRelativeLocation().X< -3.)==!Still);
+        Tick(.41f);
+        TestTrue(TEXT("Ready signal holds after the fins seat"),
+            Ready(Cold,2.9f) && Ready(Ice,2.9f) && Ice.Plate->GetRelativeLocation().IsNearlyZero());
+    }
+    return !HasAnyErrors();
+}
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FArenaDuetCueTest,"ModArena.Gear.DuetCue",
     EAutomationTestFlags::ClientContext|EAutomationTestFlags::EngineFilter)

@@ -119,9 +119,8 @@ public:
             return Fail(TEXT("lost view or station"));
         auto Tracers=[&](){
             int32 N=0;
-            for(const auto& E:FX->Entries) if(E.Kind==FArenaNiagaraPool::EKind::Tracer && E.Age<E.Duration &&
-               E.Comp.IsValid() && E.Comp->IsVisible() &&
-               E.Comp->GetComponentLocation().Equals(Supply->GetActorLocation(),1.)) ++N;
+            for(const auto& E:FX->SupplyLinks) if(E.Shape.IsValid() && E.Shape->IsVisible() &&
+               E.Start.Equals(Supply->GetActorLocation(),1.)) ++N;
             return N;
         };
         if(Frame==30){
@@ -275,6 +274,24 @@ public:
             Gun->Tick(.05f);
             if(Gun->FiringSerial!=1 || Gun->Ammo!=99 || Target->Health>=100)
                 return Fail(TEXT("sentry did not land a shot"));
+            // Isolate the action from target entry and the tracking turn.
+            TInlineComponentArray<UStaticMeshComponent*> Parts(Gun.Get());
+            const UStaticMeshComponent* Head=nullptr;
+            for(auto* Part:Parts)
+                if(Part->ComponentHasTag("Receiver") && Part->IsVisible()) Head=Part;
+            if(!Head) return Fail(TEXT("missing sentry head"));
+            int32 Verified=0;
+            for(auto* Part:Parts){
+                if(!Part->ComponentHasTag("Rotary") || !Part->IsVisible()) continue;
+                const FTransform Local=Part->GetComponentTransform().GetRelativeTransform(Head->GetComponentTransform());
+                const FVector At=Local.GetLocation();
+                const bool Fired=At.Y>0.;
+                if(!At.Equals(FVector(Fired?11.7:13.,Fired?9.:-9.,0.),.05) ||
+                   !Local.Rotator().Equals(FRotator(0,0,Fired?56.5:-56.5),.2))
+                    return Fail(TEXT("sentry kick or spin was not presented"));
+                Verified|=Fired?1:2;
+            }
+            if(Verified!=3) return Fail(TEXT("missing paired sentry action"));
         }
         if(Frame==564) Shot(TEXT("SentryShot"));
         if(Frame<568) return false;

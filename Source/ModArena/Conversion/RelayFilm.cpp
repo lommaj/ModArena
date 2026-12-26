@@ -623,6 +623,7 @@ struct FTake
         FVector Location=FVector::ZeroVector;
         float Accepted=-1.f;
         int32 Ammo=0,Health=0,Armor=0,Replies=0,Shots=0,Motion=0,Signals=0,Charge=0,Status=0;
+        int32 VerifiedFeeds=0,ExpectedFeed=0;
         int32 First=INDEX_NONE;
     } Crew;
 
@@ -727,7 +728,14 @@ struct FTake
             if(Crew.First<0) Crew.First=Beat;
             Crew.Accepted=Hero.LastAccepted;
             ++Crew.Shots;
-            if(Beat<=Down || Beat>=(Twice?102:Down+CutPlan.Hold+7)) return Fail(TEXT("input window"));
+            const int32 Start=Twice && Crew.Shots==2?90:Down;
+            if(Beat<=Start || Beat>=Start+CutPlan.Hold+7) return Fail(TEXT("input window"));
+            if(DualFeed){
+                if(Crew.VerifiedFeeds!=Crew.Shots-1) return Fail(TEXT("previous feed never moved"));
+                const auto* Gear=Hero.FindComponentByClass<UArenaGear>();
+                if(!Gear) return Fail(TEXT("no feed controller"));
+                Crew.ExpectedFeed=CutPlan.Job==Relay::Courier?int32(Gear->LastSwiftRight()):(Crew.Shots-1)%2;
+            }
         }
         if(Beat%2==0){
             UStaticMeshComponent* Body=nullptr;
@@ -751,7 +759,11 @@ struct FTake
             for(int32 J=0;J<(DualFeed?2:1);++J){
                 const auto& Pose=Parts[J]->GetRelativeTransform();
                 if(!Beat) Crew.Rest[J]=Pose;
-                if(Beat>Down && !Pose.Equals(Crew.Rest[J],.01)) Crew.Motion|=1<<J;
+                if(Beat>Down && !Pose.Equals(Crew.Rest[J],.01)){
+                    Crew.Motion|=1<<J;
+                    if(DualFeed && Crew.Shots>Crew.VerifiedFeeds && J==Crew.ExpectedFeed &&
+                       Parts[1-J]->GetRelativeTransform().Equals(Crew.Rest[1-J],.01)) ++Crew.VerifiedFeeds;
+                }
             }
             if(Tool || CutPlan.Job==Relay::Kite){
                 const int32 Slot=Body->GetMaterialIndex(TEXT("Ion"));
@@ -775,7 +787,8 @@ struct FTake
         if(Beat==Length-1){
             const int32 Loss=Crew.Health-int32(Target.Health);
             if(Crew.Shots<CutPlan.Minimum || ((Twice || CutPlan.Minimum==1) && Crew.Shots!=CutPlan.Minimum) ||
-                Crew.Motion!=(DualFeed?3:1)) return Fail(TEXT("accepted fire or motion"));
+                Crew.Motion!=(DualFeed?3:1) || (DualFeed && Crew.VerifiedFeeds!=Crew.Shots))
+                return Fail(TEXT("accepted fire or motion"));
             if(Tool){
                 if(Crew.Signals!=3 || Hero.ProofToolReplies-Crew.Replies!=2 ||
                     (Heal?Loss!=-60:Target.Barrier!=25 || Loss!=0)) return Fail(TEXT("tool outcome"));

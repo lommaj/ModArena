@@ -54,6 +54,10 @@ function Get-WorkshopPoints([string]$Tag,[int]$N){
 function Measure-WorkshopChange([string]$Lit,[string]$Base,[Drawing.Point]$Center,[int]$Radius,[int]$Stride=1,[switch]$Brighter){
     $a=$shots[$Lit]
     $b=$shots[$Base]
+    if($Center.X -lt $Radius -or $Center.Y -lt $Radius -or
+       $Center.X+$Radius -ge $a.Width -or $Center.Y+$Radius -ge $a.Height){
+        throw "Projection for $Lit outside the $Radius pixel sample margin at $Center"
+    }
     $count=0
     for($y=$Center.Y-$Radius;$y -le $Center.Y+$Radius;$y+=$Stride){
         for($x=$Center.X-$Radius;$x -le $Center.X+$Radius;$x+=$Stride){

@@ -2412,8 +2412,8 @@ void AArenaRunner::UpdateViewModel(const AArenaState* State,float Dt)
     if(ContactTool && FullMotion){
         const bool Inject=Field->RelayRole==Relay::Mender;
         const bool Swing=Field->RelayRole==Relay::Engineer;
-        const FVector Reach=Inject?FVector(13.,-4.,2.):Swing?FVector(9.,-8.,-4.):FVector(16.,-8.,3.);
-        const FRotator Arc=Inject?FRotator(-4.,-3.,7.):Swing?FRotator(-34.,-18.,24.):FRotator(-12.,-9.,12.);
+        const FVector Reach=Inject?FVector(13.,-4.,2.):Swing?FVector(10.,-7.,1.):FVector(16.,-8.,3.);
+        const FRotator Arc=Inject?FRotator(-4.,-3.,7.):Swing?FRotator(-15.,-18.,24.):FRotator(-12.,-9.,12.);
         Ready.AddToTranslation(Reach*(Strike*Fit));
         Ready.SetRotation(((Arc*Strike).Quaternion()*Ready.GetRotation()).GetNormalized());
     }else if(Entry.Form==EForm::Knot){

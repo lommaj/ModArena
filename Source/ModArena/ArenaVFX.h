@@ -95,6 +95,15 @@ struct MODARENA_API FArenaNiagaraPool
     };
 
     TArray<FEntry> Entries;
+    struct FSupplyLink
+    {
+        TWeakObjectPtr<UStaticMeshComponent> Shape;
+        TWeakObjectPtr<UMaterialInstanceDynamic> Material;
+        FVector Start = FVector::ZeroVector;
+        float Remaining = 0.f;
+        float Width = 0.f;
+    };
+    TArray<FSupplyLink> SupplyLinks;
     TArray<FBlastLight> Lights;
     TArray<FShockwave> Shockwaves;
     TArray<FSmokePuff> Smokes;

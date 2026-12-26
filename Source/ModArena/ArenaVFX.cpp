@@ -255,9 +255,39 @@ void FArenaNiagaraPool::SpawnAbilityPulse(AArenaState* State, const FVector& At,
         if (Reduced) return;
         const FVector Delta = TargetOrDir - At;
         const float Dist = Delta.Size();
-        if (FMath::IsFinite(Dist) && Dist >= 16.f)
-            Emit(State, EKind::Tracer, At, Delta.Rotation(), Tint, ClampedScale * 0.55f, 0.18f, &TargetOrDir, Dist);
-        SpawnSmokePuff(State, At + FVector(0, 0, 10), FVector::UpVector, Tint, ClampedScale * 0.34f, false, false);
+        if (!FMath::IsFinite(Dist) || Dist < 16.f || !State->Sphere || !State->Alloy) return;
+        // A source particle alone cannot show who received the transfer.
+        int32 Index = SupplyLinks.IndexOfByPredicate([](const FSupplyLink& L){ return L.Remaining <= 0.f; });
+        if (Index == INDEX_NONE)
+        {
+            if (SupplyLinks.Num() >= Limit) return;
+            Index = SupplyLinks.AddDefaulted();
+        }
+        auto& Link = SupplyLinks[Index];
+        if (!Link.Shape.IsValid())
+        {
+            auto* Mesh = NewObject<UStaticMeshComponent>(State);
+            Mesh->SetMobility(EComponentMobility::Movable);
+            Mesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+            Mesh->SetGenerateOverlapEvents(false);
+            Mesh->SetCanEverAffectNavigation(false);
+            Mesh->SetCastShadow(false);
+            Mesh->SetVisibleInRayTracing(false);
+            Mesh->SetVisibility(false);
+            Mesh->SetStaticMesh(State->Sphere);
+            Link.Material = Mesh->CreateDynamicMaterialInstance(0,State->Alloy);
+            Mesh->RegisterComponent();
+            Link.Shape = Mesh;
+        }
+        if (!Link.Material.IsValid()) return;
+        Link.Remaining = .18f;
+        Link.Width = .017f * ClampedScale;
+        Link.Start = At;
+        Link.Material->SetVectorParameterValue(TEXT("Tint"),Tint);
+        Link.Material->SetScalarParameterValue(TEXT("Glow"),7.f);
+        Link.Shape->SetWorldTransform(FTransform(Delta.Rotation(),At + Delta * .5,
+                                                FVector(Dist * .01,Link.Width,Link.Width)));
+        Link.Shape->SetVisibility(true);
         return;
     }
     if (KindTag == TagTeleVortex)
@@ -524,6 +554,20 @@ void FArenaNiagaraPool::Update(float Dt, bool Stop)
         {
             const float Remain = 1.f - (Slot.Age / FMath::Max(0.01f, Slot.Duration));
             Slot.Light->SetIntensity(Slot.PeakIntensity * Remain * Remain);
+        }
+    }
+    for (auto& Link : SupplyLinks)
+    {
+        if (Link.Remaining <= 0.f) continue;
+        Link.Remaining = Stop ? 0.f : FMath::Max(0.f,Link.Remaining-Dt);
+        if (!Link.Shape.IsValid()) continue;
+        if (Link.Remaining <= 0.f || !Link.Material.IsValid()) Link.Shape->SetVisibility(false);
+        else
+        {
+            const float Fade = FMath::Min(1.f,Link.Remaining / .09f);
+            const float Width = Link.Width * Fade;
+            Link.Shape->SetWorldScale3D(FVector(Link.Shape->GetComponentScale().X,Width,Width));
+            Link.Material->SetScalarParameterValue(TEXT("Glow"),7.f * Fade);
         }
     }
     for (FShockwave& Slot : Shockwaves)

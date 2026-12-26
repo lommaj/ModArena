@@ -154,6 +154,10 @@ void FMechanism::Bind(USceneComponent* Parent,EForm Form)
     // Only held collectors have a dynamic emitter. Pickups keep their authored level.
     if(Weaver) Spin(0.f,false);
     else if(HeatShield) SyncHeat(false);
+    // A newly mounted emitter should match a fully recovered one. The
+    // static pickup uses its own authored light level.
+    else if(Rime && Emitter.IsValid())
+        Emitter->SetVectorParameterValue(TEXT("Signal"),Tune.Light*ChargeLevel(Charge));
     else if(LowerBank.IsValid()) SyncBanks(0.f);
     else if(MeterSize) SyncMeter(0);
     else if(Tune.MatchCadence && Emitter.IsValid())

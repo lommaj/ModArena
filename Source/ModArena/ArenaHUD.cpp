@@ -385,7 +385,7 @@ void AArenaHUD::DrawHUD()
             TEXT("NO GRENADES"):TEXT("C THROW    H CYCLE");
         Label(Prompt,Left+14*S,Top+121*S,.92f,White);
         if(!GearFlags.IsEmpty()) Label(GearFlags,Left+214*S,Top+121*S,.92f,Mint);
-    }else if(!Salt && !UArenaGear::Draw(this,Hero,State)){
+    }else if(!Salt && !Hero->IsA<ARelayRunner>() && !UArenaGear::Draw(this,Hero,State)){
         DrawRect(Ink,W-304*S,H-108*S,280*S,84*S);
         if(State->bFromLobby){
             const auto& Weapon=ArenaCatalog::View(State,0,ArenaCatalog::Kit(Hero));
