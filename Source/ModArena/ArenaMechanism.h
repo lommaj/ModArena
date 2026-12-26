@@ -29,6 +29,7 @@ struct FMechanism
     void Fire(float Cooldown=0.f,bool Animate=true,bool Heavy=false);
     double TurnDegrees() const;
     bool FluxWheel=false, HeavyTurn=false;
+    void SyncCradle(bool Deployed);
     void Spin(float Dt,float Fraction);
     static FTransform ArcPose(int32 Piece,double Load);
     static float DialLevel(float Load){ return .24f+1.21f*Load; }

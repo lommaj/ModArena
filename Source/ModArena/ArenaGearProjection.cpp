@@ -394,7 +394,8 @@ bool FArenaGearProjection::RunTest(const FString&)
                     // Inspect calibrated glove points on the fitted palms. The
                     // imported left glove mirrors the authored Y coordinate.
                     const bool Plasma=Entry->Form==ArenaCatalog::EForm::Eclipse;
-                    const bool Fork=Entry->Form==ArenaCatalog::EForm::Arc || Entry->Form==ArenaCatalog::EForm::Vortex;
+                    const bool Fork=Entry->Form==ArenaCatalog::EForm::Arc || Entry->Form==ArenaCatalog::EForm::Vortex ||
+                        Entry->Form==ArenaCatalog::EForm::ImpactHammer;
                     const bool Drum=Entry->Form==ArenaCatalog::EForm::Comet;
                     const bool Diamond=Entry->Form==ArenaCatalog::EForm::Prism;
                     const FVector Palm=Plasma?FVector(.74,1.32,-8.08):

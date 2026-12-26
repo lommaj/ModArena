@@ -30,6 +30,7 @@ namespace ArenaProjectileArt
                             bool bAlt = false, bool bShard = false, bool bRelay = false);
     MODARENA_API void Update(UStaticMeshComponent* Core, AArenaState* State, const FVector& At, const FVector& Velocity,
                              uint8 Kind, bool bCircuit, bool bField, float& TrailTimer, float Dt,
-                             bool bAlt = false, bool bShard = false, bool bRelay = false);
+                             bool bAlt = false, bool bShard = false, bool bRelay = false,
+                             FVector BeaconNormal = FVector::UpVector);
     MODARENA_API void Retire(UStaticMeshComponent* Core);
 }

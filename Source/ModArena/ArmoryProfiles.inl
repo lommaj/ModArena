@@ -23,7 +23,7 @@ case EForm::Wisp: return {1, 60.0, 0.49, FVector(0, 0, -0.59), FLinearColor(1.00
 case EForm::Crown: return {0, 4.5, 0.83, FVector(0, 0, 0), FLinearColor(1.00000f, 0.63076f, 0.10224f), false};
 case EForm::ImpactHammer: return {0, 7.8, 0.36, FVector(0, 0, 0), FLinearColor(1.00000f, 0.28315f, 0.01850f), false};
 case EForm::Minigun: return {1, 60.0, 0.175, FVector(0, 0, -1.0), FLinearColor(1.00000f, 0.33245f, 0.03689f), false};
-case EForm::Translocator: return {3, 90.0, 0.33, FVector(20.0, 0, 0.5), FLinearColor(0.05951f, 0.96469f, 1.00000f), false};
+case EForm::Translocator: return {3, 90.0, 0.33, FVector(20.0, 0, 0.5), FLinearColor(1.f,.24f,.012f), false};
 case EForm::Courier: return {0, 2.0, 0.105, FVector(0, 0, 0), FLinearColor(0.37626f, 0.96469f, 0.48515f), false};
 case EForm::Warden: return {0, 6.1, 0.52, FVector(0, 0, 0), FLinearColor(1.00000f, 0.50289f, 0.05781f), true};
 case EForm::Mender: return {0, 3.3, 0.21, FVector(0, 0, 0), FLinearColor(0.06301f, 1.00000f, 0.49693f), false};

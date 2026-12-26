@@ -104,8 +104,17 @@ $results=foreach($peer in 'first','second'){
         $drawn=[regex]::Matches($log,"BEAM_DRAW rail=$kind length=[\d.]+ valid=1").Count
         if($drawn -ne $expectedBeams){throw "Expected $expectedBeams $type paths, drew $drawn on $peer"}
     }
-    # Eight dual-layer Chorus links plus two stationary Needle ribbons.
+    # Eight dual-layer Chorus links plus two stationary Needle ribbons in Circuit.
+    # Arena beams instead leave a 3 cm mark only at a resolved impact.
     $expectedSpans=if($currentCircuit){18}else{0}
+    if(!$Circuit){
+        $contacts=@($events|Where-Object {
+            $_.Groups[1].Value -in 'channel','focus' -and $_.Groups[6].Value -eq '1'
+        }).Count
+        $shortMarks=[regex]::Matches($log,'PULSE_DRAW span=1 length=3\.00 path=3\.00 valid=1').Count
+        if($shortMarks -ne $contacts){throw "Expected $contacts short beam contacts, drew $shortMarks on $peer"}
+        $expectedSpans=$contacts
+    }
     if($spans -ne $expectedSpans){throw "Wrong trace count or style on $peer ($spans/$expectedSpans)"}
     [ordered]@{peer=$peer;paths=$events.Count;maxCoordinateErrorCm=[math]::Round($worst,4);glints=$moving.Count;spans=$spans;pool=$maxPool}
 }

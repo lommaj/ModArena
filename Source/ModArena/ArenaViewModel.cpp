@@ -158,7 +158,11 @@ FFraming Framing(EForm Form,double Aspect)
         Out.Tilt={-1.8,8.,4.};
         Out.Offset={4.5,.6+4.4*Wide,-.75+1.5*Wide};
         Out.Size=.96;
-        if(Form==EForm::Duet || Form==EForm::Translocator){
+        if(Form==EForm::Translocator){
+            Out.Offset={3.,-.8+3.2*Wide,-.15+1.15*Wide};
+            Out.Tilt={-2.,-14.5,-5.};
+        }
+        if(Form==EForm::Duet){
             Out.Offset.X=3.;
             Out.Offset.Y-=.85;
             Out.Tilt.Yaw=4.;
@@ -177,7 +181,11 @@ FFraming Framing(EForm Form,double Aspect)
         case EForm::Bloom:        Out.Support={22.,-3.4,-4.8}; break;
         case EForm::Wisp:         Out.Support={23.,-3.2,-5.0}; break;
         case EForm::Crown:        Out.Support={24.,-3.4,-5.4}; break;
-        case EForm::ImpactHammer: Out.Support={22.,-2.8,-4.4}; break;
+        case EForm::ImpactHammer:
+            Out.Support={19.6,-.77,-10.15};
+            Out.Offset={6.8,3.7+4.5*Wide,-1.85+.5*Wide};
+            Out.Tilt={-3.4,-12.5,13.};
+            break;
         case EForm::Minigun:      Out.Support={25.,-3.4,-5.2}; break;
         default: break;
         }
@@ -1275,7 +1283,10 @@ struct FArenaViewModel
         Inputs.bStable=Stable;
         Inputs.bReduced=Reduced;
         // Keep the Flux hand rigidly on the moving housing during jumps.
-        if(Form==ArenaCatalog::EForm::Flux){Inputs.Run=Inputs.Air=0.f;Inputs.Reveal=1.f;}
+        if(Form==ArenaCatalog::EForm::Flux || Form==ArenaCatalog::EForm::Translocator){
+            Inputs.Run=Inputs.Air=0.f;
+            Inputs.Reveal=1.f;
+        }
         const float Stamp=Stable?(float(Inputs.Style)*100.f+float(Inputs.RootOffset.Z)*19.f+float(Inputs.RootOffset.X)*11.f)
             :(float(Inputs.Style)*100.f+float(Inputs.RootOffset.Z)*19.f+float(Inputs.RootOffset.X)*11.f+Flash*37.f+Reveal*13.f+Run*7.f+Stride*3.f+Air*5.f+(Reduced?0.5f:0.f));
         const double Pressure=Handling.Pressure;
@@ -1405,7 +1416,7 @@ struct FArenaViewModel
             PalmRef={-0.7,0.5,-12.4};
             BaseWrist={32.-1.4*Handling.Pressure,30.,-88.+2.4*Handling.Pressure};
             break;
-        case EForm::Vortex:
+        case EForm::Vortex: case EForm::ImpactHammer:
             PalmRef={-.8,.5,-12.6};
             BaseWrist={5.74-1.4*Handling.Pressure,11.55+.03*Handling.Pressure,-33.29-.4*Handling.Pressure};
             break;
@@ -1416,7 +1427,7 @@ struct FArenaViewModel
         case EForm::Beam:
         case EForm::Vault: case EForm::Bloom: case EForm::Wisp:
         case EForm::Crown: case EForm::Warden: case EForm::Anchor: case EForm::Weaver:
-        case EForm::ImpactHammer: case EForm::Minigun: case EForm::Flamethrower: case EForm::Incendiary:
+        case EForm::Minigun: case EForm::Flamethrower: case EForm::Incendiary:
             PalmRef={-0.8,0.8,-13.0};
             BaseWrist={34.-1.2*Handling.Pressure,22.,-96.+2.4*Handling.Pressure};
             break;
@@ -1597,7 +1608,8 @@ struct FArenaViewModel
         BarrelTip=Trim.IsValid()?Muzzle(Form):FVector::ZeroVector;
         if(!BarrelTip.IsZero()){
             const FVector Offset=BarrelOffset(Form);
-            if(!GunFlashScale(Form) && Form!=EForm::Sleeve && Form!=EForm::Flux && Form!=EForm::Flamethrower && Form!=EForm::Veil && Form!=EForm::Knot){
+            if(!GunFlashScale(Form) && Form!=EForm::Sleeve && Form!=EForm::Flux && Form!=EForm::Flamethrower &&
+               Form!=EForm::Veil && Form!=EForm::Knot && Form!=EForm::Translocator && Form!=EForm::ImpactHammer){
                 Gem.FlashCone(-Offset);
                 if(!Offset.IsZero()) Gem.FlashCone(Offset);
             }
@@ -1931,6 +1943,8 @@ void AArenaRunner::UpdateViewModel(const AArenaState* State,float Dt)
         Model.CycleFrame=GFrameCounter;
     }
     const float ChamberPulse=Model.Mechanism.Advance(Dt,ReloadPhase,FullMotion);
+    if(Entry.Form==EForm::Translocator)
+        Model.Mechanism.SyncCradle(State->HasDeployedBeacon(Scorecard()?Scorecard()->GetPlayerId():INDEX_NONE));
     if(Field && Entry.Form==EForm::Weaver && FullMotion)
         Model.Mechanism.Spin(Dt,Field->SpinFraction());
     // Keep the same mirrored glove attached to the fore-end and ease its
@@ -1984,7 +1998,10 @@ void AArenaRunner::UpdateViewModel(const AArenaState* State,float Dt)
         }
     }else{
         if(auto* Light=Model.MuzzleLight.Get()) Light->SetIntensity(0.f);
-        const float Burst=ContactTool || Model.Form==EForm::Sleeve || Model.Form==EForm::Flamethrower || Model.Form==EForm::Flux || Model.Form==EForm::Knot || Model.Form==EForm::Veil || Viewer->bStableView || Viewer->bReduced || Viewer->EffectsPreset==0?0.f:FMath::Clamp((Flash-.035f)*20.f,0.f,1.f);
+        const float Burst=ContactTool || Model.Form==EForm::Sleeve || Model.Form==EForm::Flamethrower ||
+            Model.Form==EForm::Flux || Model.Form==EForm::Knot || Model.Form==EForm::Veil ||
+            Model.Form==EForm::Translocator || Model.Form==EForm::ImpactHammer ||
+            Viewer->bStableView || Viewer->bReduced || Viewer->EffectsPreset==0?0.f:FMath::Clamp((Flash-.035f)*20.f,0.f,1.f);
         // Collapse the flare along the bore so paired muzzles stay aligned.
         const double Width=Burst>0?1.:0.;
         Model.Core->SetRelativeTransform(FTransform(FQuat::Identity,Model.BarrelTip,FVector(Burst,Width,Width)));
@@ -2056,7 +2073,7 @@ void AArenaRunner::UpdateViewModel(const AArenaState* State,float Dt)
             const bool Eclipse=Model.Form==EForm::Eclipse;
             FVector Lamp=Sleeve?FVector(-4,-18,15):FVector(-14,-9,14);
             if(Glacier || Eclipse || Model.Form==EForm::Prism || Model.Form==EForm::Flux ||
-               Model.Form==EForm::Comet || Model.Form==EForm::Vortex){
+               Model.Form==EForm::Comet || Model.Form==EForm::Vortex || Model.Form==EForm::ImpactHammer){
                 FMinimalViewInfo View;
                 View.Location=FVector::ZeroVector;
                 View.Rotation=FRotator::ZeroRotator;
@@ -2257,6 +2274,117 @@ bool FArenaSleeveEntryTest::RunTest(const FString&)
         Hero->UpdateViewModel(State,.016f);
         TestTrue(TEXT("Disabling motion or hitch completes entry"),Seated());
     }
+    return !HasAnyErrors();
+}
+
+#include "Conversion/CircuitMode.h"
+#include "Conversion/CircuitPlay.h"
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FArenaTranslocatorCueTest,"ModArena.Gear.TranslocatorCue",
+    EAutomationTestFlags::ClientContext|EAutomationTestFlags::EngineFilter)
+bool FArenaTranslocatorCueTest::RunTest(const FString&)
+{
+    auto* World=UWorld::CreateWorld(EWorldType::Game,false);
+    if(!World) return false;
+    ON_SCOPE_EXIT { World->DestroyWorld(false); };
+    World->InitializeActorsForPlay(FURL());
+    auto* State=World->SpawnActor<AArenaState>();
+    auto* PC=World->SpawnActor<APlayerController>();
+    auto* Viewer=World->SpawnActor<AArenaRunner>();
+    auto* Shooter=World->SpawnActor<AArenaRunner>(FVector(600,0,200),FRotator::ZeroRotator);
+    auto* Local=World->SpawnActor<AArenaPlayer>();
+    auto* Other=World->SpawnActor<AArenaPlayer>();
+    auto* Own=Viewer?Viewer->FindComponentByClass<UArenaGear>():nullptr;
+    auto* Gear=Shooter?Shooter->FindComponentByClass<UArenaGear>():nullptr;
+    if(!State || !PC || !Local || !Other || !Own || !Gear || !State->Alloy) return false;
+    World->SetGameState(State);
+    State->GameModeClass=ACircuitMode::StaticClass();
+    State->bFromLobby=State->Ready=true;
+    State->bLobbyOpen=false;
+    State->Playlist=TEXT("DM");
+    PC->SetAsLocalPlayerController();
+    PC->Possess(Viewer);
+    PC->SetViewTarget(Viewer);
+    Local->SetPlayerId(1);
+    Viewer->SetPlayerState(Local);
+    Other->SetPlayerId(2);
+    Shooter->SetPlayerState(Other);
+    State->AddPlayerState(Other);
+    Shooter->Health=Viewer->Health=100;
+    constexpr uint8 Slot=CircuitPlay::Translocator;
+    Own->Local.Selected=Own->Equipped=Gear->Equipped=Slot;
+    auto& Views=State->OrbPositions.Items;
+    auto Deploy=[&](uint32 Id,int32 Owner){
+        auto& View=Views.AddDefaulted_GetRef();
+        View.Kind=Slot;
+        View.Id=Id;
+        View.BeaconOwner=Owner;
+    };
+    // Simulate the initial fast-array snapshot arriving before any view
+    // exists. No fire, inventory, or audio event may be required.
+    Deploy(10,1);
+    Deploy(20,AArenaState::BotId(0));
+    TestTrue(TEXT("Snapshot bot IDs are distinct"),State->HasDeployedBeacon(AArenaState::BotId(0)) &&
+        !State->HasDeployedBeacon(AArenaState::BotId(1)) && !State->HasDeployedBeacon(INDEX_NONE));
+    auto Cradle=[](const ArenaView::FMechanism& Action,bool Docked){
+        const auto* Disc=Action.Part.Get();
+        const auto* Root=Disc?Disc->GetAttachParent():nullptr;
+        if(!Root || !Root->IsVisible() || !Disc->IsRegistered() || Disc->IsVisible()!=Docked ||
+           !Disc->GetStaticMesh() || Disc->bHiddenInGame) return false;
+        for(const USceneComponent* Child:Root->GetAttachChildren()){
+            const auto* Stock=Cast<UStaticMeshComponent>(Child);
+            if(Stock && Stock->ComponentHasTag(TEXT("ArenaCollector")) && Stock->GetStaticMesh())
+                return Stock->IsVisible() && !Stock->bHiddenInGame && Stock->IsRegistered() &&
+                    Stock->GetStaticMesh()->GetName()==TEXT("SM_Translocator158") &&
+                    Disc->GetStaticMesh()->GetName()==TEXT("SM_Translocator158_Action") &&
+                    Stock->bOnlyOwnerSee==Disc->bOnlyOwnerSee && Stock->bOwnerNoSee==Disc->bOwnerNoSee;
+        }
+        return false;
+    };
+    Viewer->UpdateViewModel(State,.01f);
+    Gear->UpdatePresentation(Shooter,State,.01f);
+    auto* First=Viewer->ViewModel.Get();
+    if(!TestTrue(TEXT("Only the owner's action is absent"),First && Cradle(First->Mechanism,false) &&
+        Cradle(Gear->HeldAction,true))) return false;
+    Viewer->Flash=.085f;
+    Viewer->UpdateViewModel(State,.01f);
+    TestTrue(TEXT("No firearm flare on a teleport cue"),First->Core.IsValid() &&
+        First->Core->GetNumSections()==0 && First->Core->GetRelativeScale3D().IsNearlyZero());
+    TestTrue(TEXT("Amber cradle, independent cyan beacon"),First->Mechanism.Tune.Light.Equals(FLinearColor(1.f,.24f,.012f)) &&
+        First->Mechanism.Part->GetMaterial(First->Mechanism.Part->GetMaterialIndex(TEXT("Ion")))!=First->Trim.Get());
+    Viewer->Flash=0.f;
+    First->Body->SetVisibility(false,true);
+    Viewer->bStableView=true;
+    Viewer->UpdateViewModel(State,.01f);
+    TestTrue(TEXT("Recursive camera reveal cannot duplicate disc"),Cradle(First->Mechanism,false));
+    Own->Local.Selected=CircuitPlay::Duet;
+    Viewer->UpdateViewModel(State,.01f);
+    TestTrue(TEXT("Switch restores an unrelated action"),First->Mechanism.Part.IsValid() &&
+        First->Mechanism.Part->IsVisible());
+    Own->Local.Selected=Slot;
+    Viewer->UpdateViewModel(State,.01f);
+    TestTrue(TEXT("Switch back keeps cradle empty"),Cradle(First->Mechanism,false));
+    Views.RemoveAt(0);
+    Deploy(30,2);
+    Viewer->UpdateViewModel(State,.01f);
+    Gear->UpdatePresentation(Shooter,State,.01f);
+    TestTrue(TEXT("Independent remote deployment"),Cradle(First->Mechanism,true) && Cradle(Gear->HeldAction,false));
+    Viewer->Health=0;
+    Viewer->RespawnFocus=Shooter;
+    PC->SetViewTarget(Shooter);
+    Gear->UpdatePresentation(Shooter,State,.01f);
+    auto* Watched=Shooter->ViewModel.Get();
+    if(!TestTrue(TEXT("Follow joins with empty cradle"),Watched && Cradle(Watched->Mechanism,false))) return false;
+    Views.Reset();
+    Deploy(31,2);
+    Views[0].Field=true;
+    Gear->UpdatePresentation(Shooter,State,.01f);
+    TestTrue(TEXT("Replacement stays deployed in both views"),Cradle(Watched->Mechanism,false) &&
+        Cradle(Gear->HeldAction,false));
+    Views.Reset();
+    Gear->UpdatePresentation(Shooter,State,.01f);
+    TestTrue(TEXT("Retirement restores both discs without a cue"),Cradle(Watched->Mechanism,true) &&
+        Cradle(Gear->HeldAction,true));
     return !HasAnyErrors();
 }
 

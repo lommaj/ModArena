@@ -58,6 +58,9 @@ struct FArenaOrbView : public FFastArraySerializerItem
     UPROPERTY() FVector_NetQuantize10 Location=FVector::ZeroVector;
     UPROPERTY() uint8 Kind=0;
     UPROPERTY() bool Field=false;
+    // Only Circuit beacons name the player or snapshot bot whose cradle is empty.
+    UPROPERTY() int32 BeaconOwner=INDEX_NONE;
+    UPROPERTY() FVector_NetQuantizeNormal BeaconNormal=FVector::UpVector;
     UPROPERTY() uint8 StyleFlags=0; // bit0=Alt, bit1=Shard, bit2=Relay
 
     FVector PredictAt(double Now) const

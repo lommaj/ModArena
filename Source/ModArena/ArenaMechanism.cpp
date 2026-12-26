@@ -73,7 +73,8 @@ UStaticMeshComponent* FMechanism::Mount(USceneComponent* Parent,UStaticMeshCompo
     const int32 Slot=Stock->GetMaterialIndex(TEXT("Ion"));
     if(Slot!=INDEX_NONE){
         if(Held) Stock->CreateDynamicMaterialInstance(Slot);
-        if(Action->GetMaterialIndex(TEXT("Ion"))!=INDEX_NONE)
+        // The removable beacon keeps its cyan bars independent of the amber cradle.
+        if(Mesh->GetName()!=TEXT("SM_Translocator158_Action") && Action->GetMaterialIndex(TEXT("Ion"))!=INDEX_NONE)
             Action->SetMaterialByName(TEXT("Ion"),Stock->GetMaterial(Slot));
     }
     Action->RegisterComponent();
@@ -105,6 +106,17 @@ void FMechanism::Bind(USceneComponent* Parent,EForm Form)
     // Only held collectors have a dynamic emitter. Pickups keep their authored level.
     if(Tune.MatchCadence && Emitter.IsValid())
         Emitter->SetVectorParameterValue(TEXT("Signal"),Tune.Light*PulseIdle);
+}
+
+void FMechanism::SyncCradle(bool Deployed)
+{
+    auto* Disc=Part.Get();
+    const auto* MountPoint=Disc?Disc->GetAttachParent():nullptr;
+    if(!MountPoint) return;
+    // Keep the action mounted and indexing. Never unhide a hidden view or
+    // change the collector, glove, owner visibility flags or pickup mesh.
+    const bool Docked=!Deployed && MountPoint->IsVisible();
+    if(Disc->IsVisible()!=Docked) Disc->SetVisibility(Docked);
 }
 
 void FMechanism::Spin(float Dt,float Fraction)

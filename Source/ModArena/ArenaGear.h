@@ -91,6 +91,7 @@ private:
     friend class FArenaPulseFireTest;
     friend class FArenaPulseCycleTest;
     friend class FArenaFluxCueTest;
+    friend class FArenaTranslocatorCueTest;
     friend class FArenaRailChargeTest;
 #if WITH_EDITOR
     friend struct ArenaReactionReel::FReel;

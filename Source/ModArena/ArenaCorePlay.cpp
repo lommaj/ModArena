@@ -74,6 +74,7 @@ struct FCircuitOrb
     TWeakObjectPtr<ACharacter> Owner;
     TWeakObjectPtr<UArenaGear> Gear;
     uint32 Life=0;
+    int32 BeaconOwner=INDEX_NONE;
     uint32 NetId=0;
     float TrailTimer=0.f;
     TWeakObjectPtr<UStaticMeshComponent> Visual;
@@ -82,6 +83,11 @@ struct FCircuitOrb
     {
         if(auto* Shape=Visual.Get()) ArenaProjectileArt::Retire(Shape);
         Visual.Reset();
+    }
+    FVector BeaconNormal() const
+    {
+        return Path.Field && Path.Kind==CircuitPlay::Translocator ?
+            Path.SurfaceNormal.GetSafeNormal(UE_DOUBLE_SMALL_NUMBER,FVector::UpVector):FVector::UpVector;
     }
     void Present(AArenaMode& Mode,float Dt)
     {
@@ -95,7 +101,7 @@ struct FCircuitOrb
             ArenaProjectileArt::Dress(Shape,Mode.Match,Path.Kind,true,Path.Field,Path.Alternate,Path.Shard,false);
             Visual=Shape;
         }
-        ArenaProjectileArt::Update(Shape,Mode.Match,Path.At,Path.Velocity,Path.Kind,true,Path.Field,TrailTimer,Dt,Path.Alternate,Path.Shard,false);
+        ArenaProjectileArt::Update(Shape,Mode.Match,Path.At,Path.Velocity,Path.Kind,true,Path.Field,TrailTimer,Dt,Path.Alternate,Path.Shard,false,BeaconNormal());
     }
 };
 
@@ -588,6 +594,10 @@ bool AArenaMode::PlayCore(ACharacter* Who,uint8 Core,bool Heavy,FVector Start,FV
                 Orb.Gear=CircuitGear;
                 Orb.Life=Life;
                 Orb.NetId=++NextOrbId;
+                if(Core==CircuitPlay::Translocator){
+                    if(Hero && Hero->Scorecard()) Orb.BeaconOwner=Hero->Scorecard()->GetPlayerId();
+                    else if(!Hero && Stats.IsValidIndex(Bot)) Orb.BeaconOwner=AArenaState::BotId(Bot);
+                }
                 if(Core==CircuitPlay::Crown && Heavy && Hero){
                     Hero->GuidedMissileId=Orb.NetId;
                     Hero->ForceNetUpdate();
@@ -1293,10 +1303,28 @@ void AArenaMode::TickCores(float Dt)
     if(Sim.Moving.IsEmpty() && Sim.Circuit.IsEmpty()) CoreSim.Reset();
 }
 
+bool AArenaState::HasDeployedBeacon(int32 SourceId) const
+{
+    if(SourceId<0 || !ArenaCatalog::IsCircuit(this)) return false;
+    // Standalone never publishes the fast array. Hosts also see a successful
+    // teleport immediately, without waiting for the next network snapshot.
+    const auto* Mode=GetWorld()?GetWorld()->GetAuthGameMode<AArenaMode>():nullptr;
+    if(Mode && Mode->Match==this){
+        return Mode->CoreSim && Mode->CoreSim->Circuit.ContainsByPredicate([SourceId](const auto& Orb){
+            return Orb.Path.Kind==CircuitPlay::Translocator && Orb.BeaconOwner==SourceId;
+        });
+    }
+    // Includes in-flight and settled discs. No dependency on cue delivery,
+    // equipped slot at launch, or having observed the original shot.
+    return OrbPositions.Items.ContainsByPredicate([SourceId](const FArenaOrbView& View){
+        return View.Kind==CircuitPlay::Translocator && View.BeaconOwner==SourceId;
+    });
+}
+
 void AArenaMode::SyncOrbsToState() const
 {
     if(!Match) return;
-    struct FDesc { uint32 Id; FVector At,Vel; float Gravity; uint8 Kind; bool Field; uint8 StyleFlags; };
+    struct FDesc { uint32 Id; FVector At,Vel; float Gravity; uint8 Kind; bool Field; uint8 StyleFlags; int32 BeaconOwner=INDEX_NONE; FVector BeaconNormal=FVector::UpVector; };
     TArray<FDesc,TInlineAllocator<16>> Active;
     const float GravityScale=Match->Rules.EffectiveGravity()/2.05f;
     for(const auto& O:Orbs){
@@ -1320,7 +1348,7 @@ void AArenaMode::SyncOrbsToState() const
                 else if(Orb.Path.Kind==CircuitPlay::Bloom) Grav=(Orb.Path.Alternate && !Orb.Path.Shard?-920.f:-340.f)*GravityScale;
             }
             const uint8 Flags=uint8((Orb.Path.Alternate?1:0)|(Orb.Path.Shard?2:0));
-            Active.Add({Orb.NetId,Orb.Path.At,Orb.Path.Field?FVector::ZeroVector:Orb.Path.Velocity,Grav,Orb.Path.Kind,Orb.Path.Field,Flags});
+            Active.Add({Orb.NetId,Orb.Path.At,Orb.Path.Field?FVector::ZeroVector:Orb.Path.Velocity,Grav,Orb.Path.Kind,Orb.Path.Field,Flags,Orb.BeaconOwner,Orb.BeaconNormal()});
         }
     }
     auto& List=Match->OrbPositions;
@@ -1350,6 +1378,8 @@ void AArenaMode::SyncOrbsToState() const
             View.Kind=D.Kind;
             View.Field=D.Field;
             View.StyleFlags=D.StyleFlags;
+            View.BeaconOwner=D.BeaconOwner;
+            View.BeaconNormal=D.BeaconNormal;
             List.MarkItemDirty(View);
             NetChanged=true;
         }else{
@@ -1357,6 +1387,7 @@ void AArenaMode::SyncOrbsToState() const
             Found->Location=D.At;
             const FVector Pred=Found->PredictAt(Now);
             const bool Diverged=Found->Field!=D.Field || Found->Kind!=D.Kind || Found->StyleFlags!=D.StyleFlags ||
+                Found->BeaconOwner!=D.BeaconOwner || !FVector(Found->BeaconNormal).Equals(D.BeaconNormal) ||
                 FMath::Abs(Found->Gravity-D.Gravity)>1.f ||
                 FVector::DistSquared(Pred,D.At)>36.0;
             if(Diverged){
@@ -1367,6 +1398,8 @@ void AArenaMode::SyncOrbsToState() const
                 Found->Kind=D.Kind;
                 Found->Field=D.Field;
                 Found->StyleFlags=D.StyleFlags;
+                Found->BeaconOwner=D.BeaconOwner;
+                Found->BeaconNormal=D.BeaconNormal;
                 List.MarkItemDirty(*Found);
                 NetChanged=true;
             }

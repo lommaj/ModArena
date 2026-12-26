@@ -2,6 +2,7 @@
 
 #if WITH_DEV_AUTOMATION_TESTS
 #include "ArenaTeamBots.h"
+#include "ArenaGear.h"
 #include "Conversion/CircuitMode.h"
 #include "Conversion/CircuitPlay.h"
 #include "Components/BoxComponent.h"
@@ -157,6 +158,48 @@ bool FArenaFlightCombatTest::RunTest(const FString&)
     Mode->TickCores(.25f);
     Mode->AppendCoreOrbs();
     TestTrue(TEXT("Exposed enemy triggers and retires mine"),Views.IsEmpty() && Target->Health<1000);
-    return true;
+
+    Reset();
+    Target->SetActorLocation(Start+FVector(0,-1800,0));
+    Fire(Translocator);
+    if(!TestTrue(TEXT("One airborne beacon for the shooter"),Views.Num()==1 &&
+        Views[0].BeaconOwner==1 && !Views[0].Field && State->HasDeployedBeacon(1) &&
+        !State->HasDeployedBeacon(2) && !State->HasDeployedBeacon(INDEX_NONE))) return false;
+    const uint32 FirstId=Views[0].Id;
+    Mode->TickCores(.25f);
+    Mode->AppendCoreOrbs();
+    if(!TestTrue(TEXT("Wall attachment keeps its owner, normal and stationary prediction"),Views.Num()==1 &&
+        Views[0].Id==FirstId && Views[0].Field && Views[0].BeaconOwner==1 &&
+        Views[0].Velocity.IsNearlyZero() && Views[0].Gravity==0.f &&
+        FVector(Views[0].BeaconNormal).Equals(-Aim,.001) && State->HasDeployedBeacon(1))) return false;
+    const FVector BeforeTeleport=Shooter->GetActorLocation();
+    Box->SetBoxExtent(FVector(90,160,240));
+    Fire(Translocator,true);
+    TestTrue(TEXT("Blocked teleport retains the same disc"),Views.Num()==1 && Views[0].Id==FirstId &&
+        State->HasDeployedBeacon(1) && Shooter->GetActorLocation().Equals(BeforeTeleport));
+    Box->SetBoxExtent(FVector(5,160,160));
+    Fire(Translocator);
+    TestTrue(TEXT("Replacement gets a fresh flight and clears the wall normal"),Views.Num()==1 &&
+        Views[0].Id!=FirstId && !Views[0].Field && FVector(Views[0].BeaconNormal).Equals(FVector::UpVector) &&
+        State->HasDeployedBeacon(1));
+    Mode->TickCores(.25f);
+    Fire(Translocator,true);
+    TestTrue(TEXT("Teleport consumes the replacement"),Views.IsEmpty() &&
+        !State->HasDeployedBeacon(1) && !Shooter->GetActorLocation().Equals(BeforeTeleport));
+    Shooter->SetActorLocation(BeforeTeleport);
+    Fire(Translocator);
+    for(int32 I=0;I<99;++I) Mode->TickCores(.25f);
+    Mode->AppendCoreOrbs();
+    TestTrue(TEXT("Settled disc stays absent from cradle through 24.75 seconds"),State->HasDeployedBeacon(1));
+    Mode->TickCores(.25f);
+    Mode->TickCores(.25f);
+    Mode->AppendCoreOrbs();
+    TestTrue(TEXT("Expiry returns disc without an action cue"),Views.IsEmpty() && !State->HasDeployedBeacon(1));
+    Fire(Translocator);
+    UArenaGear::ResetFor(Shooter);
+    Mode->TickCores(0.f);
+    Mode->AppendCoreOrbs();
+    TestTrue(TEXT("New inventory life cannot inherit a beacon"),Views.IsEmpty() && !State->HasDeployedBeacon(1));
+    return !HasAnyErrors();
 }
 #endif

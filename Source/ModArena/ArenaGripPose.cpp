@@ -241,6 +241,8 @@ FVector FirstPersonGloveOffset(const UStaticMesh* Mesh, ArenaCatalog::EForm Form
     if (Form==ArenaCatalog::EForm::Flux) return FVector(-3.47,-1.415,5.55);
     if (Form==ArenaCatalog::EForm::Comet) return FVector(3.3,-.1,3.46);
     if (Form==ArenaCatalog::EForm::Vortex) return FVector(6.,-1.4,2.8);
+    if (Form==ArenaCatalog::EForm::Translocator) return FVector(-1.34,-1.48,4.875);
+    if (Form==ArenaCatalog::EForm::ImpactHammer) return FVector(.85,-1.35,3.3);
 
     // SK_Glove_R authored palm/grip center sits at (-1.0, 0.0, -14.8) in Body space,
     // with index_03 trigger tip at (+5.62, +0.78, -12.52).
@@ -351,7 +353,7 @@ const FContact* Contacts(ArenaCatalog::EForm Form)
     // 1.5.1 Expansion weapons (UT99 Circuit & TFC Relay)
     case EForm::ImpactHammer: { static const FContact C{{2,0,-9.0}, {18,0,-6.5}}; return &C; }
     case EForm::Minigun:      { static const FContact C{{2,0,-9.5}, {21,0,-7.0}}; return &C; }
-    case EForm::Translocator: { static const FContact C{{0,0,-6.5}, {4,-1.5,-7.5}}; return &C; }
+    case EForm::Translocator: { static const FContact C{{0,0,-6.5}, {4,-1.5,-7.5}, false}; return &C; }
     case EForm::Flamethrower: { static const FContact C{{2,0,-9.5}, {19,0,-7.0}}; return &C; }
     case EForm::Incendiary:   { static const FContact C{{3,0,-9.5}, {20,0,-7.5}}; return &C; }
     case EForm::Tranquilizer: { static const FContact C{{0,0,-6.5}, {4,-1.5,-7.5}}; return &C; }

@@ -35,6 +35,7 @@ public:
     UPROPERTY(Replicated) int32 Winner=-1;
     // Keep bot entries separate from connected player slots. X = frags, Y = deaths.
     UPROPERTY(Replicated) TArray<FIntPoint> BotCards;
+    bool HasDeployedBeacon(int32 SourceId) const;
     static int32 BotId(int32 Index){return MAX_int32-Index;}
     UPROPERTY(Replicated) int32 RoundNumber=1;
     UPROPERTY(Replicated) int32 TimeLimit=0;

@@ -1,4 +1,5 @@
 #include "ArenaGear.h"
+#include "Conversion/CircuitPlay.h"
 #include "ArenaViewModel.h"
 #include "Conversion/SaltRun.h"
 #include "Conversion/RelayMode.h"
@@ -69,6 +70,8 @@ void UArenaGear::UpdatePresentation(AArenaRunner* Hero,AArenaState* State,float 
     }
     if(Field && !Mask) Progress=Field->LoadProgress();
     HeldAction.Advance(Dt,Progress);
+    if(Visual==uint8(ArenaCatalog::EForm::Translocator))
+        HeldAction.SyncCradle(State->HasDeployedBeacon(Hero->Scorecard()->GetPlayerId()));
     if(Field && !Mask && Visual==uint8(ArenaCatalog::EForm::Weaver))
         HeldAction.Spin(Dt,Field->SpinFraction());
     HeldFlash.Advance(Attachment.Get(),Dt,!Viewed);
@@ -105,6 +108,8 @@ void UArenaGearPool::UpdateBotGear(AArenaState* State,float Dt)
             BotFlashes[I].Bind(Part.Get(),Form);
         }
         BotActions[I].Advance(Dt);
+        if(Style==CircuitPlay::Translocator && ArenaCatalog::IsCircuit(State))
+            BotActions[I].SyncCradle(State->HasDeployedBeacon(AArenaState::BotId(I)));
         BotFlashes[I].Advance(Part.Get(),Dt,true);
     }
 }

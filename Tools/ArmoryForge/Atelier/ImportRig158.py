@@ -20,6 +20,8 @@ CONTACTS = {
     'Arc158': ((0, 0, -9.5), (14, 0, -10), (54.5, 0, -1.41)),
     'Eclipse158': ((-3, 0, -8.5), (12, 0, -8), (46, 0, -0.14)),
     'Flux158': ((-2, 0, -6), None, (28, 0, -3.84)),
+    'Translocator158': ((0, 0, -6.5), (4, -1.5, -7.5), (26, 0, .5)),
+    'ImpactHammer158': ((2, 0, -9), (18, 0, -6.5), (42, 0, 0)),
 }
 
 
@@ -48,6 +50,12 @@ def read_rig(path, expected_id):
         rig[key] = vector(rig[key], key)
         require(rig[key] == expected, f'{name}.{key} expected {expected}, got {rig[key]}')
     rig['ion'] = vector(rig['ion'], 'ion')
+    if name == 'Translocator158':
+        rig['action_ion'] = vector(rig['action_ion'], 'action_ion')
+        require(rig['action_ion'][2] == 1 and rig['action_ion'][0] < .1 and
+                rig['ion'][0] == 1 and rig['ion'][2] < .1, 'Expected cyan disc and amber cradle')
+    else:
+        require('action_ion' not in rig, 'Unexpected separate action emission')
     require(min(rig['ion']) >= 0 and max(rig['ion']) > 0, 'Ion needs a nonzero linear RGB color')
     if name == 'Pulse158':
         require(rig['ion'][0] == 1, 'Pulse uses Signal.r as the meter level')
@@ -68,6 +76,12 @@ def read_rig(path, expected_id):
 
 
 def check_tip(label, front, muzzle):
+    if label in ('SM_Translocator158_Action', 'SM_ImpactHammer158_Action'):
+        require(abs(front - muzzle) <= .05, f'{label} moving tip at X={front} cm')
+        return
+    if label in ('SM_Translocator158', 'SM_ImpactHammer158'):
+        require(front < muzzle, f'{label} must end behind the moving tip')
+        return
     # Flux contacts the target with its moving rim, ahead of the fixed fork.
     if label == 'SM_Flux158_Action':
         require(muzzle - .05 <= front <= muzzle + .05, f'Flux wheel edge at X={front} cm')
@@ -339,11 +353,18 @@ parent = pulse_meter() if meter else asset(atelier + '/M_AF_Light', u.Material)
 pickup = 3.75 if meter else 2.6
 ion = instance(f'MI_AF_{rig_id}_Ion', parent, {}, dict(Metal=0.65, Rough=0.25),
                dict(Tint=(*rgb, 1), Signal=(*(v * pickup for v in rgb), 1)))
+action_slots = {chassis: hero}
+if rig_id == 'Translocator158':
+    beacon = rig['action_ion']
+    action_slots['Ion'] = instance(f'MI_AF_{rig_id}_Beacon', parent, {}, dict(Metal=0.65, Rough=0.25),
+                                   dict(Tint=(*beacon, 1), Signal=(*(v * pickup for v in beacon), 1)))
 meshes = {f'SM_{rig_id}': part('', {chassis: hero, 'Ion': ion}),
-          f'SM_{rig_id}_Action': part('_Action', {chassis: hero})}
+          f'SM_{rig_id}_Action': part('_Action', action_slots)}
 if rig_id == 'Arc158':
     meshes['SM_Arc158_Needle'] = part('_Needle', {chassis: hero})
 report = dict(id=rig_id, ion=rgb, meshes=meshes, lod0_triangles=sum(m['lods'][0]['triangles'] for m in meshes.values()))
+if rig_id == 'Translocator158':
+    report['action_ion'] = rig['action_ion']
 if meter:
     report['meter'] = dict(parent=parent.get_name(), uv_channel=1, rows=7, pickup_signal=pickup)
 path = ready / ('rig_checked.json' if verify else 'rig_staged.json')

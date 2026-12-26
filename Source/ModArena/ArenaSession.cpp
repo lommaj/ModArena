@@ -613,7 +613,7 @@ struct FArenaRemoteFlights
             Ordered.Add(Orb);
             if(Dressed){
                 float NoEmit=1.f;
-                ArenaProjectileArt::Update(Orb,&State,Pos,FVector(View.Velocity),View.Kind,Circuit,View.Field,NoEmit,0.f,Alt,Shard,Relay);
+                ArenaProjectileArt::Update(Orb,&State,Pos,FVector(View.Velocity),View.Kind,Circuit,View.Field,NoEmit,0.f,Alt,Shard,Relay,FVector(View.BeaconNormal));
             }else{
                 Orb->SetWorldLocation(Pos);
                 Orb->SetWorldScale3D(FVector(View.Field?.75:.24));
@@ -652,7 +652,7 @@ void AArenaState::TickRemoteOrbs()
             const bool bRelay=(View.StyleFlags&4)!=0;
             if(View.Kind>0 || bCircuit || bRelay){
                 float& Timer=RemoteFlights->Active.FindChecked(View.Id).TrailTimer;
-                ArenaProjectileArt::Update(Orb,this,Pos,FVector(View.Velocity),View.Kind,bCircuit,View.Field,Timer,Dt,bAlt,bShard,bRelay);
+                ArenaProjectileArt::Update(Orb,this,Pos,FVector(View.Velocity),View.Kind,bCircuit,View.Field,Timer,Dt,bAlt,bShard,bRelay,FVector(View.BeaconNormal));
             }else{
                 if(!ActiveFalls.IsEmpty() && !View.Field && Dt>0.f &&
                     FVector::DistSquared(Orb->GetComponentLocation(),Pos)<=FMath::Square(FVector(View.Velocity).Size()*Dt*1.5+4.))

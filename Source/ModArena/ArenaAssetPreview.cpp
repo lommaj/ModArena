@@ -680,9 +680,9 @@ bool FArenaRenderWeaponGallery::RunTest(const FString&)
         {TEXT("SM_Bloom"),        TEXT("ut99_bloom"),      nullptr, nullptr, 74.0, 10.0},
         {TEXT("SM_Wisp"),         TEXT("ut99_wisp"),       nullptr, nullptr, 74.0, 10.0},
         {TEXT("SM_Crown"),        TEXT("ut99_crown"),      nullptr, nullptr, 74.0, 10.0},
-        {TEXT("SM_ImpactHammer"), TEXT("ut99_impacthammer"), nullptr, nullptr, 74.0, 10.0},
+        {TEXT("SM_ImpactHammer158"), TEXT("ut99_impacthammer"), nullptr, nullptr, 74.0, 10.0},
         {TEXT("SM_Minigun"),      TEXT("ut99_minigun"),    nullptr, nullptr, 74.0, 10.0},
-        {TEXT("SM_Translocator"), TEXT("ut99_translocator"), nullptr, nullptr, 74.0, 10.0},
+        {TEXT("SM_Translocator158"), TEXT("ut99_translocator"), nullptr, nullptr, 74.0, 10.0},
         // Modern Strike / SaltRun (CS 1.6 inspired)
         {TEXT("SM_Spark"),        TEXT("cs_spark"),        nullptr, nullptr, 74.0, 10.0},
         {TEXT("SM_Wave"),         TEXT("cs_wave"),         nullptr, nullptr, 74.0, 10.0},

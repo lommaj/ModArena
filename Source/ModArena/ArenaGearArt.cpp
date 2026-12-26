@@ -28,7 +28,8 @@ static EPath Path(ArenaCatalog::EForm Form,bool Alternate,bool Bounce=false)
     case F::Nexus: return Alternate && !Bounce?EPath::Field:EPath::Beam;
     case F::Arc: return EPath::Arc;
     case F::Chorus: return Alternate?EPath::Arc:EPath::Field;
-    case F::Flux: case F::Knot: case F::Wrench: return EPath::Contact;
+    case F::Flux: case F::Knot: case F::Wrench: case F::ImpactHammer: return EPath::Contact;
+    case F::Translocator: return EPath::Utility;
     case F::Comet: case F::Vortex: case F::Eclipse: case F::BFG10K:
     case F::Loop: case F::Vault: case F::Bloom: case F::Wisp: case F::Crown:
     case F::Courier: case F::Warden: case F::Mender: case F::Anchor:
@@ -93,7 +94,7 @@ static FVector RailOrigin(const APlayerController* PC,const AArenaRunner* Viewer
 // The wire flag also represents a heavy trigger or alternate bullet.
 static bool IsBlast(EPath Type, bool Burst)
 {
-    return Type==EPath::Field || (Burst && Type!=EPath::Trace && Type!=EPath::Contact);
+    return Type==EPath::Field || (Burst && Type!=EPath::Trace && Type!=EPath::Contact && Type!=EPath::Utility);
 }
 
 static float GlintVisibility(double CameraDistance)
@@ -770,6 +771,15 @@ void UArenaGearPool::ShowPulse(FVector From,FVector End,FVector Normal,uint8 Sty
                         Glow*Gain,Travel,0,false,false,true,FVector::ZeroVector,true);
         }
     }else if(Type==EPath::Contact){
+        if(Item->Form==EForm::ImpactHammer){
+            // The piston handles the swing. A landed hit leaves a brief
+            // compression mark confined to the surface.
+            if(!Normal.IsNearlyZero()){
+                const FVector Face=Normal.GetSafeNormal();
+                Ribbon(End+Face,End+Face*4.,FLinearColor(1.f,.32f,.06f),2.1f,3.f,.065f);
+            }
+            return;
+        }
         const float Reach=FMath::Min(Distance,135.f);
         const FVector Sweep=FVector(From)+Forward*Reach*.73;
         const float Span=FMath::Min(38.f,Reach*.34f);
@@ -1579,6 +1589,11 @@ bool FArenaPulseArtTest::RunTest(const FString&)
     }
     TestTrue(TEXT("Projectile contacts still detonate"),IsBlast(EPath::Field,false));
     TestFalse(TEXT("Heavy contact is not explosive"),IsBlast(Path(F::Flux,true),true));
+    for(bool Alt:{false,true}){
+        TestTrue(TEXT("Hammer contact and beacon relocation never use firearm or blast paths"),
+            Path(F::ImpactHammer,Alt)==EPath::Contact && !IsBlast(Path(F::ImpactHammer,Alt),Alt) &&
+            Path(F::Translocator,Alt)==EPath::Utility && !IsBlast(Path(F::Translocator,Alt),Alt));
+    }
     TestTrue(TEXT("Nexus orb impact is distinct from a beam combo"),
         Path(F::Nexus,true)==EPath::Field && Path(F::Nexus,true,true)==EPath::Beam && Path(F::Nexus,false)==EPath::Beam);
     TestTrue(TEXT("Contact stays local"),Path(F::Knot,false)==EPath::Contact && Path(F::Wrench,false)==EPath::Contact && Path(F::Flux,true)==EPath::Contact);

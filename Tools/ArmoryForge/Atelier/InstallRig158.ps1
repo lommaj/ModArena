@@ -3,7 +3,7 @@
 [CmdletBinding()]
 param(
     [Parameter(Mandatory)][string]$Stage,
-    [ValidateSet('Pulse158','Glacier158','Prism158','Arc158','Eclipse158','Flux158','Vortex158','Comet158',IgnoreCase=$false)][string]$Id,
+    [ValidateSet('Pulse158','Glacier158','Prism158','Arc158','Eclipse158','Flux158','Vortex158','Comet158','Translocator158','ImpactHammer158',IgnoreCase=$false)][string]$Id,
     [string]$EngineRoot="$HOME/Epic Games/UE_5.9",
     [switch]$UseVerified,
     [switch]$Install
@@ -28,7 +28,7 @@ if($Stage -eq $root -or $Stage.StartsWith("$root\", [StringComparison]::OrdinalI
 }
 # Only the selected identifier influences filenames. Never take paths from a manifest or receipt.
 $rig=Get-Content -LiteralPath "$Stage/rig.json" -Raw | ConvertFrom-Json -AsHashtable
-if($rig.id -isnot [string] -or $rig.id -cnotin 'Pulse158','Glacier158','Prism158','Arc158','Eclipse158','Flux158','Vortex158','Comet158' -or ($Id -and $Id -cne $rig.id)){
+if($rig.id -isnot [string] -or $rig.id -cnotin 'Pulse158','Glacier158','Prism158','Arc158','Eclipse158','Flux158','Vortex158','Comet158','Translocator158','ImpactHammer158' -or ($Id -and $Id -cne $rig.id)){
     throw 'Expected a supported rig.json id matching the requested rig.'
 }
 $Id=$rig.id
@@ -41,6 +41,10 @@ $contacts=if($Id -ceq 'Pulse158'){
     @{grip_r=6,0,-9.5;grip_l=21,0,-9.5;muzzle=41.76,0,-0.81}
 }elseif($Id -ceq 'Comet158'){
     @{grip_r=2,0,-9.5;grip_l=17,0,-10;muzzle=43.5,0,-1.61}
+}elseif($Id -ceq 'Translocator158'){
+    @{grip_r=0,0,-6.5;grip_l=4,-1.5,-7.5;muzzle=26,0,0.5}
+}elseif($Id -ceq 'ImpactHammer158'){
+    @{grip_r=2,0,-9;grip_l=18,0,-6.5;muzzle=42,0,0}
 }elseif($Id -ceq 'Arc158'){
     @{grip_r=0,0,-9.5;grip_l=14,0,-10;muzzle=54.5,0,-1.41}
 }elseif($Id -ceq 'Eclipse158'){
@@ -86,6 +90,7 @@ $packages=@(
     foreach($part in $moving){"$armory/Actions/$part.uasset"}
     "$surfaces/MI_AF_Hero_$Id.uasset"
     "$surfaces/MI_AF_$($Id)_Ion.uasset"
+    if($Id -ceq 'Translocator158'){"$surfaces/MI_AF_$($Id)_Beacon.uasset"}
     if($Id -ceq 'Pulse158'){"$surfaces/M_AF_Pulse158_Meter.uasset"}
     foreach($map in $maps){"$surfaces/T_$($Id)_$map.uasset"}
 )
@@ -176,6 +181,12 @@ if($Id -ceq 'Flux158'){
     if($sockets.Count -ne 2 -or !$sockets.Contains('GripR') -or !$sockets.Contains('Muzzle') -or
        $results.meshes[$action].sockets.Count -ne 0){throw 'Invalid Flux socket inventory'}
 }
+if($Id -ceq 'Translocator158'){
+    if($results.action_ion.Count -ne 3 -or $results.action_ion[2] -ne 1 -or
+       $results.action_ion[0] -ge .1 -or $results.ion[0] -ne 1 -or $results.ion[2] -ge .1 -or
+       $results.meshes[$action].slots.Count -ne 2 -or $results.meshes[$action].slots -cnotcontains 'Ion' -or
+       $results.meshes[$action].sockets.Count -ne 0){throw 'Missing cyan disc or amber cradle'}
+}
 foreach($mesh in (@($stock)+$moving)){
     if(!$results.meshes.Contains($mesh) -or $results.meshes[$mesh].lods[0].triangles -ne $rig.triangles[$mesh]){
         throw "Unexpected LOD0 count for $mesh"
@@ -183,6 +194,11 @@ foreach($mesh in (@($stock)+$moving)){
     foreach($bounds in $rig.bounds[$mesh],$results.meshes[$mesh].bounds_cm){
         $front=[double]$bounds[1][0]
         $tip=[double]$rig.muzzle[0]
+        if($Id -cin 'Translocator158','ImpactHammer158'){
+            if(![double]::IsFinite($front) -or ($mesh -ceq $stock -and $front -ge $tip) -or
+               ($mesh -ceq $action -and [Math]::Abs($front-$tip) -gt .05)){throw "Invalid moving tip bound for $mesh"}
+            continue
+        }
         if($Id -ceq 'Flux158'){
             if(($bounds[1][0] -isnot [long] -and $bounds[1][0] -isnot [double]) -or
                ![double]::IsFinite($front) -or ($mesh -ceq $stock -and $front -gt $tip) -or
