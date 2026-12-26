@@ -36,7 +36,7 @@ struct FPresentation
         const bool Hand=!Server && Playing;
         const bool View=Hand && Local && !P.Frozen;
         const FName Tag(Instant?TEXT("ArenaForm.glacier"):TEXT("ArenaForm.rime"));
-        const TCHAR* Path=Instant?TEXT("/Game/Pickups/Armory/SM_Glacier158"):TEXT("/Game/Pickups/Armory/SM_Rime");
+        const TCHAR* Path=Instant?TEXT("/Game/Pickups/Armory/SM_Glacier158"):TEXT("/Game/Pickups/Armory/SM_Rime158");
         int32 Hands=0,Shells=0,Cameras=0,Parts=0,Lights=0;
         TInlineComponentArray<UProceduralMeshComponent*> Bodies(&P);
         for(auto* Part:Bodies){

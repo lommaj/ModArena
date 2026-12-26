@@ -60,6 +60,7 @@ These checkpoints distinguish measured results from player acceptance. No versio
 | 47 | `4d2982f` | Swift and Anchor mounted. 89 checks passed. Swift port hue and tactical glove shading returned for correction. |
 | 48 | `97fe0ae` | Kite and amber Swift. 90 checks, projection, collector and Cableworks jitter passed. Gallery produced black images despite a reported pass. |
 | 49 | `a31e370` | Tranquilizer, Weaver and tactical glove. 90/91 checks. Weaver cast reach and three projection failures. 69 visible gallery captures. Reload pose returned. |
+| 50 | `c3983a5` | Weaver wrist gap 0.00 cm, corrected 16:9+ framing and activated Pyro. 92/92, 28224 projections, collector, gallery and all nine roles on two maps passed. |
 
 Pulse C3 passed independent concept review. Initial staging identified 48 undersized faces in four fastener slots. The corrected import and fresh reload match all 30,856 triangles. Glacier's baked frost pattern stays static. Its sliding plate and cyan indicator provide the moving feedback. The PT10 comparison uses the preserved editor binary before the first 1.5.8 compile. Repeat on the final candidate.
 

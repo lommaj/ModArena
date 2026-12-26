@@ -3,7 +3,7 @@
 [CmdletBinding()]
 param(
     [Parameter(Mandatory)][string]$Stage,
-    [ValidateSet('Pulse158','Glacier158','Prism158','Arc158','Eclipse158','Flux158','Vortex158','Comet158','Vault158','Wisp158','Chorus158','Knot158','Wrench158','Injector158','Mender158','RailPistol158','Swift158','Bastion158','Kite158','Weaver158','Tranquilizer158','Flamethrower158','Anchor158','Chime158','Veil158','Skip158','Reach158','M4A1S158','Deagle158','Fold158','Duet158','Translocator158','ImpactHammer158','Minigun158',IgnoreCase=$false)][string]$Id,
+    [ValidateSet('Pulse158','Glacier158','Prism158','Arc158','Eclipse158','Flux158','Vortex158','Comet158','Vault158','Wisp158','Chorus158','Knot158','Wrench158','Injector158','Mender158','RailPistol158','Swift158','Bastion158','Kite158','Weaver158','Incendiary158','Surge158','Rime158','CrewConc158','Tranquilizer158','Flamethrower158','Anchor158','Chime158','Veil158','Skip158','Reach158','M4A1S158','Deagle158','Fold158','Duet158','Translocator158','ImpactHammer158','Minigun158',IgnoreCase=$false)][string]$Id,
     [string]$EngineRoot="$HOME/Epic Games/UE_5.9",
     [switch]$UseVerified,
     [switch]$Install
@@ -28,12 +28,22 @@ if($Stage -eq $root -or $Stage.StartsWith("$root\", [StringComparison]::OrdinalI
 }
 # Only the selected identifier influences filenames. Never take paths from a manifest or receipt.
 $rig=Get-Content -LiteralPath "$Stage/rig.json" -Raw | ConvertFrom-Json -AsHashtable
-if($rig.id -isnot [string] -or $rig.id -cnotin 'Pulse158','Glacier158','Prism158','Arc158','Eclipse158','Flux158','Vortex158','Comet158','Vault158','Wisp158','Chorus158','Knot158','Wrench158','Injector158','Mender158','RailPistol158','Swift158','Bastion158','Kite158','Weaver158','Tranquilizer158','Flamethrower158','Anchor158','Chime158','Veil158','Skip158','Reach158','M4A1S158','Deagle158','Fold158','Duet158','Translocator158','ImpactHammer158','Minigun158' -or ($Id -and $Id -cne $rig.id)){
+if($rig.id -isnot [string] -or $rig.id -cnotin 'Pulse158','Glacier158','Prism158','Arc158','Eclipse158','Flux158','Vortex158','Comet158','Vault158','Wisp158','Chorus158','Knot158','Wrench158','Injector158','Mender158','RailPistol158','Swift158','Bastion158','Kite158','Weaver158','Incendiary158','Surge158','Rime158','CrewConc158','Tranquilizer158','Flamethrower158','Anchor158','Chime158','Veil158','Skip158','Reach158','M4A1S158','Deagle158','Fold158','Duet158','Translocator158','ImpactHammer158','Minigun158' -or ($Id -and $Id -cne $rig.id)){
     throw 'Expected a supported rig.json id matching the requested rig.'
 }
 $Id=$rig.id
 # Reviewed installs must also match the source contract even when no commandlet runs.
-$contacts=if($Id -ceq 'Pulse158'){
+$equipment=$Id -ceq 'CrewConc158'
+$contacts=if($equipment){
+    foreach($key in 'muzzle','grip_l','grip_r'){if($rig.Contains($key)){throw "Unexpected $key for $Id"}}
+    @{}
+}elseif($Id -ceq 'Incendiary158'){
+    @{grip_r=3,0,-9.5;grip_l=20,0,-7.5;muzzle=46,0,.2}
+}elseif($Id -ceq 'Rime158'){
+    @{grip_r=2,0,-8.5;grip_l=19,0,-5.5;muzzle=46.39,0,-1.18}
+}elseif($Id -ceq 'Surge158'){
+    @{grip_r=2,0,-8.5;grip_l=19,0,-5.5;muzzle=47.19,0,-1.18}
+}elseif($Id -ceq 'Pulse158'){
     @{grip_r=4,0,-10.6;grip_l=23,0,-5;muzzle=48.81,0,-1.86}
 }elseif($Id -ceq 'Prism158'){
     @{grip_r=4,0,-14.84;grip_l=18,0,-13.37;muzzle=62.35,0,-2.42}
@@ -113,7 +123,7 @@ foreach($key in $contacts.Keys){
 }
 $stock="SM_$Id"
 $action="$($stock)_Action"
-$moving=@($action)
+$moving=@(if(!$equipment){$action})
 $utility=$Id -cin 'Chime158','Veil158'
 $split=$utility -or $Id -cin 'Skip158','Reach158','M4A1S158','Deagle158'
 if($split){$moving+="$($stock)_Open","$($stock)_Mag"}
@@ -150,7 +160,7 @@ $packages=@(
     if($Id -ceq 'Flamethrower158'){"$surfaces/MI_AF_$($Id)_Blast.uasset"}
     if($Id -ceq 'Translocator158'){"$surfaces/MI_AF_$($Id)_Beacon.uasset"}
     if($Id -ceq 'Knot158'){"$surfaces/M_AF_Knot158_Paint.uasset"}
-    if($Id -cin 'Pulse158','Vault158','Wisp158','Bastion158','Kite158','Weaver158'){"$surfaces/M_AF_${Id}_Meter.uasset"}
+    if($Id -cin 'Pulse158','Vault158','Wisp158','Bastion158','Kite158','Weaver158','Surge158'){"$surfaces/M_AF_${Id}_Meter.uasset"}
     foreach($map in $maps){"$surfaces/T_$($Id)_$map.uasset"}
 )
 
@@ -235,8 +245,8 @@ if($Id -ceq 'Pulse158' -and ($results.meter.parent -cne 'M_AF_Pulse158_Meter' -o
    $results.meshes[$stock].lods[0].uv_channels -lt 2 -or $rig.ion[0] -ne 1)){
     throw 'Incomplete Pulse meter audit'
 }
-if($Id -cin 'Vault158','Wisp158','Bastion158','Kite158','Weaver158'){
-    $sectors=if($Id -ceq 'Vault158'){5}elseif($Id -ceq 'Bastion158'){12}elseif($Id -ceq 'Kite158'){10}elseif($Id -ceq 'Weaver158'){8}else{6}
+if($Id -cin 'Vault158','Wisp158','Bastion158','Kite158','Weaver158','Surge158'){
+    $sectors=if($Id -ceq 'Vault158'){5}elseif($Id -ceq 'Bastion158'){12}elseif($Id -ceq 'Kite158'){10}elseif($Id -ceq 'Weaver158'){8}elseif($Id -ceq 'Surge158'){3}else{6}
     if($results.meter.parent -cne "M_AF_${Id}_Meter" -or $results.meter.uv_channel -ne 1 -or
        $results.meter.rows -ne $sectors -or $results.meter.pickup_signal -ne 3 -or
        $results.meshes[$stock].lods[0].uv_channels -lt 2 -or
@@ -280,6 +290,18 @@ foreach($mesh in (@($stock)+$moving)){
     }
     foreach($bounds in $rig.bounds[$mesh],$results.meshes[$mesh].bounds_cm){
         $front=[double]$bounds[1][0]
+        if($equipment){
+            $body=$results.meshes[$stock]
+            if($body.sockets.Count -ne 0 -or $body.slots.Count -ne 2 -or
+               $body.slots -cnotcontains "Chassis_$Id" -or $body.slots -cnotcontains 'Ion'){
+                throw "Invalid equipment slots or sockets for $Id"
+            }
+            foreach($axis in 0..2){
+                $span=$bounds[1][$axis]-$bounds[0][$axis]
+                if(![double]::IsFinite($span) -or $span -lt 1 -or $span -gt 60){throw "Bad prop scale for $Id"}
+            }
+            continue
+        }
         $tip=[double]$rig.muzzle[0]
         if($Id -cin 'Translocator158','ImpactHammer158','Minigun158'){
             if(![double]::IsFinite($front) -or ($mesh -ceq $stock -and $front -ge $tip) -or

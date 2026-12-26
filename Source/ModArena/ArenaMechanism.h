@@ -43,7 +43,8 @@ struct FMechanism
     // narrow support pad remains fixed throughout the shield stroke.
     bool HeatShield=false, Airblast=false;
     float HeatTime=0.f;
-    double HeatStart=0.;
+    bool Rime=false;
+    double SlideStart=0.;
     TWeakObjectPtr<UMaterialInstanceDynamic> BlastEmitter;
     void SyncHeat(bool Subtle);
     bool Swift=false;

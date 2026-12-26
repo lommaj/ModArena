@@ -14,6 +14,7 @@ static constexpr float PulseIdle=2.1f, PulsePeak=6.f;
 FMechanism::FProfile FMechanism::Profile(EForm Form)
 {
     if(Form==EForm::Tranquilizer) return {0,2.,.3,FVector::ZeroVector,FLinearColor(1.f,.27f,.035f),false};
+    if(Form==EForm::Incendiary) return {0,3.6,.51,FVector::ZeroVector,FLinearColor(1.f,.27f,.035f),false};
     if(Form==EForm::Courier) return {0,2.,.105,FVector::ZeroVector,FLinearColor(1.f,.34191f,.03434f),false};
     // The Soldier's silver collar retracts along a fixed journal.
     if(Form==EForm::Anchor) return {0,2.4,.56,FVector::ZeroVector,FLinearColor(1.f,.39157f,.07036f),false};
@@ -21,6 +22,7 @@ FMechanism::FProfile FMechanism::Profile(EForm Form)
     if(Form==EForm::Warden) return {1,60.,.52,FVector(0,0,-.38),FLinearColor(.035f,.8f,1.f),false};
     if(Form==EForm::Pulse) return {0,2.2,.105,FVector::ZeroVector,FLinearColor(1.f,.27f,.035f),false,false,true};
     // Independent Glacier display. Keep the old travel and return timing.
+    if(Form==EForm::Frost) return {0,3.8,.55,FVector::ZeroVector,FLinearColor(.16827f,.79130f,1.f),false,true};
     if(Form==EForm::Beam) return {0,6.,.64,FVector::ZeroVector,FLinearColor(.045f,.72f,1.f),false,true};
     switch(Form){
         // Authored separately from the bulk Atelier catalog.
@@ -107,12 +109,13 @@ void FMechanism::Bind(USceneComponent* Parent,EForm Form)
     *this={};
     Tune=Profile(Form);
     HeatShield=Form==EForm::Flamethrower;
+    Rime=Form==EForm::Frost;
     Swift=Form==EForm::Courier;
     FluxWheel=Form==EForm::Flux;
     Selector=Form==EForm::M4A1S;
     Rotary=Form==EForm::Minigun;
     Weaver=Form==EForm::Weaver;
-    MeterSize=Form==EForm::Wisp?6:Form==EForm::Vault?5:0;
+    MeterSize=Form==EForm::Wisp?6:Form==EForm::Vault?5:Form==EForm::Surge?3:0;
     if(Tune.Axis>=1 && Tune.Axis<=3) Age=0;
     if(!Parent) return;
     for(USceneComponent* Child:Parent->GetAttachChildren()){
@@ -289,13 +292,13 @@ double FMechanism::TurnDegrees() const
 void FMechanism::Fire(float Cooldown,bool Animate,bool Heavy)
 {
     if(!Part.IsValid() || Weaver) return;
+    // Both fast primaries can interrupt a longer mechanical cycle.
+    if(HeatShield || Rime)
+        SlideStart=Animate?FMath::Clamp(-Part->GetRelativeLocation().X,0.,Tune.Stroke):0.;
     if(HeatShield){
         Airblast=Heavy;
         HeatTime=Heavy?.30f:.155f;
         SyncHeat(!Animate);
-        // Recover continuously from the current position. The 85 ms
-        // primary can interrupt the return leg of the 150 ms stroke.
-        HeatStart=Animate?FMath::Clamp(-Part->GetRelativeLocation().X,0.,Tune.Stroke):0.;
         Age=Animate?0.:1.;
         Active=Animate;
         if(!Animate) Part->SetRelativeTransform(FTransform::Identity);
@@ -380,8 +383,8 @@ FTransform FMechanism::ArcPose(int32 Piece,double Load)
 
 FTransform FMechanism::Pose(double Reload) const
 {
-    if(HeatShield){
-        const double Open=FMath::Lerp(HeatStart,Tune.Stroke,FMath::SmoothStep(0.,.27,Age));
+    if(HeatShield || Rime){
+        const double Open=FMath::Lerp(SlideStart,Tune.Stroke,FMath::SmoothStep(0.,.27,Age));
         return FTransform(FVector(-Open*(1.-FMath::SmoothStep(.34,1.,Age)),0.,0.));
     }
     if(Tune.Axis==6){

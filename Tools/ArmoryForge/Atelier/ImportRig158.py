@@ -11,7 +11,12 @@ import unreal as u
 
 # UE cm, ArenaGripPose::Contacts and ArenaViewModel.cpp's bore endpoints.
 # GripL is the world attachment, distinct from the local support pose.
+EQUIPMENT = {'CrewConc158'}
 CONTACTS = {
+    'Incendiary158': ((3, 0, -9.5), (20, 0, -7.5), (46, 0, .2)),
+    'Rime158': ((2, 0, -8.5), (19, 0, -5.5), (46.39, 0, -1.18)),
+    'Surge158': ((2, 0, -8.5), (19, 0, -5.5), (47.19, 0, -1.18)),
+    **{prop: (None, None, None) for prop in EQUIPMENT},
     'Pulse158': ((4, 0, -10.6), (23, 0, -5), (48.81, 0, -1.86)),
     'Glacier158': ((3, 0, -13.73), (22, 0, -12.26), (65.12, 0, -1.31)),
     'Prism158': ((4, 0, -14.84), (18, 0, -13.37), (62.35, 0, -2.42)),
@@ -85,7 +90,9 @@ def read_rig(path, expected_id):
         require(rig['ion'][0] == 1, 'Pulse uses Signal.r as the meter level')
     if name == 'Wisp158':
         require(tuple(rig['ion']) == (1, .27, .035), 'Wisp needs an amber load meter')
-    names = {f'SM_{name}', f'SM_{name}_Action'}
+    names = {f'SM_{name}'}
+    if name not in EQUIPMENT:
+        names.add(f'SM_{name}_Action')
     if name in ('Chime158', 'Veil158', 'Skip158', 'Reach158', 'M4A1S158', 'Deagle158'):
         names.update((f'SM_{name}_Open', f'SM_{name}_Mag'))
     if name == 'Arc158':
@@ -103,7 +110,10 @@ def read_rig(path, expected_id):
         require(isinstance(bounds, list) and len(bounds) == 2, f'{label} expected [min, max] bounds')
         lo, hi = (vector(v, label + ' bounds') for v in bounds)
         require(all(a < b for a, b in zip(lo, hi)), f'{label} invalid bounds {bounds}')
-        check_tip(label, hi[0], rig['muzzle'][0])
+        if name in EQUIPMENT:
+            require(all(1 <= b - a <= 60 for a, b in zip(lo, hi)), f'{label} invalid prop scale')
+        else:
+            check_tip(label, hi[0], rig['muzzle'][0])
     return rig
 
 
@@ -426,7 +436,8 @@ def check_bounds(mesh, label):
     box = mesh.get_bounding_box()
     actual = [box.min.to_tuple(), box.max.to_tuple()]
     expected = rig['bounds'][label]
-    check_tip(label, actual[1][0], rig['muzzle'][0])
+    if rig_id not in EQUIPMENT:
+        check_tip(label, actual[1][0], rig['muzzle'][0])
     # FBX conversion can round sub-millimeter bevels. Inputs are already UE cm.
     for corner, target in zip(actual, expected):
         require(all(abs(a - b) <= 0.05 for a, b in zip(corner, target)),
@@ -476,7 +487,7 @@ def part(suffix, materials):
             require(not sm.is_section_collision_enabled(mesh, lod, section), f'{label} collision {lod}:{section}')
         lods.append(dict(triangles=triangles, vertices=vertices, uv_channels=channels, sections=sections))
     require(lods and lods[0]['sections'] == len(slots), f'{label} LOD0 material sections')
-    if label in ('SM_Pulse158', 'SM_Vault158', 'SM_Wisp158', 'SM_Injector158', 'SM_Bastion158', 'SM_Kite158', 'SM_Weaver158') or (utility and 'Ion' in materials):
+    if label in ('SM_Pulse158', 'SM_Vault158', 'SM_Wisp158', 'SM_Injector158', 'SM_Bastion158', 'SM_Kite158', 'SM_Weaver158', 'SM_Surge158') or (utility and 'Ion' in materials):
         require(lods[0]['uv_channels'] >= 2, 'Meter requires UV1 on the receiver')
     target = rig['triangles'][label]
     require(lods[0]['triangles'] == target, f"{label} LOD0 has {lods[0]['triangles']} triangles, expected {target}")
@@ -498,7 +509,7 @@ maps = dict(BaseColor=texture('BaseColor', tc.TC_DEFAULT, True),
             Emissive=texture('Emissive', tc.TC_DEFAULT, True))
 hero = instance(f'MI_AF_Hero_{rig_id}', asset(atelier + '/M_AF_HeroPBR', u.Material), maps, dict(EmissiveScale=3.0), {})
 rgb = rig['ion']
-sectors = {'Vault158': 5, 'Wisp158': 6, 'Bastion158': 12, 'Kite158': 10, 'Weaver158': 8}.get(rig_id, 0)
+sectors = {'Vault158': 5, 'Wisp158': 6, 'Bastion158': 12, 'Kite158': 10, 'Weaver158': 8, 'Surge158': 3}.get(rig_id, 0)
 meter = sectors > 0 or rig_id == 'Pulse158'
 parent = charge_meter(sectors) if meter else asset(atelier + '/M_AF_Light', u.Material)
 pickup = 3. if sectors else 3.75 if meter else 2.6
@@ -526,8 +537,9 @@ if rig_id == 'Flamethrower158':
                                       dict(Tint=(*blast, 1), Signal=(0, 0, 0, 1)))
 if rig_id == 'Chorus158':
     body_slots['IonLower'] = ion
-meshes = {f'SM_{rig_id}': part('', body_slots),
-          f'SM_{rig_id}_Action': part('_Action', action_slots)}
+meshes = {f'SM_{rig_id}': part('', body_slots)}
+if rig_id not in EQUIPMENT:
+    meshes[f'SM_{rig_id}_Action'] = part('_Action', action_slots)
 if utility or rig_id in ('Skip158', 'Reach158', 'M4A1S158', 'Deagle158'):
     meshes[f'SM_{rig_id}_Open'] = part('_Open', body_slots)
     meshes[f'SM_{rig_id}_Mag'] = part('_Mag', {chassis: hero})

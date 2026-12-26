@@ -57,10 +57,10 @@ if($text -match 'LogTemp: Error:|LogAutomationController: Error:|Fatal error:|En
 $expected=foreach($group in @(
     'arena pulse=Pulse158 fan=Tide burst=Nova orbit=Flux158 bounce=Comet158 splash=Vortex158 channel=Arc158 focus=Prism158 field=Eclipse158 bfg10k=BFG10K',
     'circuit duet=Duet158 loop=Loop vault=Vault158 chorus=Chorus158 needle=Needle nexus=Nexus bloom=Bloom wisp=Wisp158 crown=Crown impacthammer=ImpactHammer158 minigun=Minigun158 translocator=Translocator158',
-    'beam lance=LanceSleeve','freeze rime=Rime','instafreeze glacier=Glacier158','surge surge=Surge',
+    'beam lance=LanceSleeve','freeze rime=Rime158','instafreeze glacier=Glacier158','surge surge=Surge158',
     'relay swift=Swift158 bastion=Bastion158 mender=Mender158 anchor=Anchor158 kite=Kite158 weaver=Weaver158 flamethrower=Flamethrower158 tranquilizer=Tranquilizer158 railpistol=RailPistol158',
     'salt spark=Spark wave=Wave saltprism=SaltPrism skip=Skip158 reach=Reach158 fold=Fold158 chime=Chime158 knot=Knot158 veil=Veil158 m4a1s=M4A1S158 deagle=Deagle158',
-    'relay_sidearm incendiary=Incendiary wrench=Wrench158 injector=Injector158'
+    'relay_sidearm incendiary=Incendiary158 wrench=Wrench158 injector=Injector158'
 )){
     $pack,$items=$group.Split(' ')
     foreach($pair in $items){

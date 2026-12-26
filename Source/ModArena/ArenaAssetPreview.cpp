@@ -770,8 +770,8 @@ bool FArenaRenderWeaponGallery::RunTest(const FString&)
         {TEXT("SM_BFG10K"),       TEXT("q3_bfg10k"),       nullptr, nullptr, 74.0, 10.0},
         {TEXT("SM_LanceSleeve"),  TEXT("q3_lance"),        nullptr, nullptr, 74.0, 10.0},
         {TEXT("SM_Glacier158"),   TEXT("q3_glacier"),      nullptr, nullptr, 74.0, 10.0},
-        {TEXT("SM_Rime"),         TEXT("q3_rime"),         nullptr, nullptr, 74.0, 10.0},
-        {TEXT("SM_Surge"),        TEXT("q3_surge"),        nullptr, nullptr, 74.0, 10.0},
+        {TEXT("SM_Rime158"),         TEXT("q3_rime"),         nullptr, nullptr, 74.0, 10.0},
+        {TEXT("SM_Surge158"),        TEXT("q3_surge"),        nullptr, nullptr, 74.0, 10.0},
         // Unreal Shooter / Circuit (UT99 inspired)
         {TEXT("SM_Duet158"),         TEXT("ut99_duet"),       nullptr, nullptr, 74.0, 10.0},
         {TEXT("SM_Loop"),         TEXT("ut99_loop"),       nullptr, nullptr, 74.0, 10.0},
@@ -805,13 +805,13 @@ bool FArenaRenderWeaponGallery::RunTest(const FString&)
         {TEXT("SM_Kite158"),         TEXT("q3f_kite"),        nullptr, nullptr, 74.0, 10.0},
         {TEXT("SM_Weaver158"),       TEXT("q3f_weaver"),      nullptr, nullptr, 74.0, 10.0},
         {TEXT("SM_Flamethrower158"), TEXT("q3f_flamethrower"), nullptr, nullptr, 74.0, 10.0},
-        {TEXT("SM_Incendiary"),   TEXT("q3f_incendiary"),  nullptr, nullptr, 74.0, 10.0},
+        {TEXT("SM_Incendiary158"),   TEXT("q3f_incendiary"),  nullptr, nullptr, 74.0, 10.0},
         {TEXT("SM_Tranquilizer158"), TEXT("q3f_tranquilizer"), nullptr, nullptr, 74.0, 10.0},
         {TEXT("SM_Wrench158"),       TEXT("q3f_wrench"),      nullptr, nullptr, 74.0, 10.0},
         {TEXT("SM_RailPistol158"),   TEXT("q3f_railpistol"),  nullptr, nullptr, 74.0, 10.0},
         // Wave 1 Relay Crew hero assemblies (live UE5 D3D12 verification)
         {TEXT("SM_Injector158"), TEXT("crew_medic"), nullptr, nullptr,  74.0, 10.0},
-        {TEXT("SM_Weaver158"),       TEXT("crew_weaver"),            nullptr, nullptr,  74.0, 10.0},
+        {TEXT("SM_Weaver158"),       TEXT("crew_weaver"),            nullptr, nullptr, -74.0, 10.0},
         {TEXT("SM_Crew_EngineerPack"), TEXT("crew_engineerpack"),      TEXT("/Game/Pickups/Relay/Crew"), TEXT(""),                            74.0, 10.0},
         {TEXT("SM_Crew_Frag"),         TEXT("crew_frag"),              TEXT("/Game/Pickups/Relay/Crew"), TEXT(""), 74.0, 18.0},
         {TEXT("SM_Crew_Conc"),         TEXT("crew_conc"),              TEXT("/Game/Pickups/Relay/Crew"), TEXT(""), 74.0, 18.0},
@@ -822,7 +822,7 @@ bool FArenaRenderWeaponGallery::RunTest(const FString&)
         {TEXT("SM_Crew_Detpack"),      TEXT("crew_detpack"),           TEXT("/Game/Pickups/Relay/Crew"), TEXT(""),                            74.0, 10.0},
         // Round 3 decal-facing Crew views (Screen_ECG, Pressure_Gauge, Caution back panel, Timer_Dial top)
         {TEXT("SM_Injector158"), TEXT("crew_medic_rear"), nullptr, nullptr, 155.0, 18.0},
-        {TEXT("SM_Weaver158"),       TEXT("crew_weaver_rear"),       nullptr, nullptr, 152.0, 14.0},
+        {TEXT("SM_Weaver158"),       TEXT("crew_weaver_rear"),       nullptr, nullptr,-152.0, 14.0},
         {TEXT("SM_Crew_EngineerPack"), TEXT("crew_engineerpack_back"), TEXT("/Game/Pickups/Relay/Crew"), TEXT(""),                           158.0, 12.0},
         {TEXT("SM_Crew_Detpack"),      TEXT("crew_detpack_top"),       TEXT("/Game/Pickups/Relay/Crew"), TEXT(""),                            65.0, 52.0},
         // Wave 2 CS 1.6 / SaltProps157 (6 multi-material 2K PBR props on studio slate)

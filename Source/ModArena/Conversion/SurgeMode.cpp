@@ -1,4 +1,5 @@
 #include "SurgeMode.h"
+#include "SurgeRing.h"
 #include "../Skyline.h"
 #include "UI/ArenaUIStyle.h"
 #include "../ArenaReticle.h"
@@ -13,11 +14,10 @@
 
 namespace Surge
 {
-    constexpr double Radius=405.;
     const FLinearColor Lime(.49f,1.f,.105f), Violet(.54f,.18f,1.f);
     bool Charged(const AArenaRunner* Player)
     {
-        return Player && Player->GetActorLocation().SizeSquared2D()<=Radius*Radius;
+        return Player && Multiplier(Player->GetActorLocation())==3;
     }
 }
 
@@ -27,6 +27,22 @@ ASurgeMode::ASurgeMode()
     RunnerClass=ASurgeRunner::StaticClass();
     HUDClass=ASurgeHUD::StaticClass();
 }
+
+#if WITH_DEV_AUTOMATION_TESTS
+#include "Misc/AutomationTest.h"
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSurgeConduitCue,"ModArena.Gear.SurgeConduitCue",
+    EAutomationTestFlags::EditorContext|EAutomationTestFlags::ClientContext|EAutomationTestFlags::EngineFilter)
+bool FSurgeConduitCue::RunTest(const FString&)
+{
+    for(double Z:{0.,610.,-30.}){
+        TestEqual(TEXT("Inside ring"),Surge::Multiplier({0.,0.,Z}),3);
+        TestEqual(TEXT("Edge inclusive"),Surge::Multiplier({0.,-405.,Z}),3);
+        TestEqual(TEXT("Outside ring"),Surge::Multiplier({405.01,0.,Z}),1);
+        TestEqual(TEXT("Diagonal outside"),Surge::Multiplier({300.,300.,Z}),1);
+    }
+    return true;
+}
+#endif
 
 int32 ASurgeMode::PointsForFrag(AArenaRunner* Player) const
 {

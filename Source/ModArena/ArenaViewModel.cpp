@@ -1,4 +1,5 @@
 #include "ArenaViewModel.h"
+#include "Conversion/SurgeRing.h"
 #include "ArenaActionPath.h"
 #include "ArenaBarrelSmoke.h"
 #include "ArenaCasings.h"
@@ -406,8 +407,26 @@ FFraming Framing(EForm Form,double Aspect,bool bInjector)
     case EForm::Anchor: case EForm::Kite: case EForm::Weaver:
     case EForm::Flamethrower: case EForm::Incendiary:
         switch(Form){
-        case EForm::Frost:        Out.Support={23.,-2.2,-3.6}; break;
-        case EForm::Surge:        Out.Support={23.,-2.2,-3.6}; break;
+        case EForm::Frost:{
+            const double Tuck=1.-Wide;
+            Out.Lens=74.f;
+            Out.Size=.925;
+            Out.Offset={6.5+4.*Tuck,5.85-6.18*Tuck,-1.66-2.48*Tuck};
+            Out.Tilt={1.5*Tuck,-11.5+4.*Tuck,7.+3.*Tuck};
+            Out.Support={22.41,-1.112,-5.412};
+            break;
+        }
+        case EForm::Surge:{
+            // Keep the supporting wrist on the fixed pad, clear of the drum.
+            const double Tuck=1.-Wide;
+            Out.Lens=74.f;
+            Out.Depth=.317f;
+            Out.Size=.985;
+            Out.Offset={6.8+3.*Tuck,8.2-5.4*Tuck,-.7-1.62*Tuck};
+            Out.Tilt={-4.+1.65*Tuck,-9.5+3.85*Tuck,8.};
+            Out.Support={28.41,-1.112,-8.996};
+            break;
+        }
         case EForm::Courier:{
             const double Tuck=1.-Wide;
             Out.Lens=74.f;
@@ -469,16 +488,16 @@ FFraming Framing(EForm Form,double Aspect,bool bInjector)
             Out.Support={35.6,-15.77,-1.65};
             break;
         }
+        case EForm::Incendiary:
         case EForm::Flamethrower:{
             const double Tuck=1.-Wide;
             Out.Lens=74.f;
             Out.Size=.914;
             Out.Offset={6.5+4.*Tuck,6.3-6.*Tuck,-2.01-2.3*Tuck};
             Out.Tilt={.4+1.5*Tuck,-11.3+4.*Tuck,7.+3.*Tuck};
-            Out.Support={22.41,-1.112,-6.912};
+            Out.Support=Form==EForm::Incendiary?FVector(24.41,-1.112,-8.705):FVector(22.41,-1.112,-6.912);
             break;
         }
-        case EForm::Incendiary:   Out.Support={24.,-3.2,-5.0}; break;
         default: break;
         }
         break;
@@ -1535,7 +1554,8 @@ struct FArenaViewModel
         const bool bInjector=bAlignToWeapon && ArenaView::IsInjector(CollectorPath);
         const bool bFieldGrip=bAlignToWeapon && (Form==ArenaCatalog::EForm::Courier ||
             (Form==ArenaCatalog::EForm::Mender && !bInjector));
-        Inputs.bCloseGrip=bFieldGrip || (bAlignToWeapon && (Form==ArenaCatalog::EForm::Anchor || Form==ArenaCatalog::EForm::Kite ||
+        Inputs.bCloseGrip=bFieldGrip || (bAlignToWeapon && (Form==ArenaCatalog::EForm::Surge || Form==ArenaCatalog::EForm::Anchor || Form==ArenaCatalog::EForm::Kite ||
+            Form==ArenaCatalog::EForm::Incendiary || Form==ArenaCatalog::EForm::Frost ||
             Form==ArenaCatalog::EForm::Flamethrower || Form==ArenaCatalog::EForm::Skip || Form==ArenaCatalog::EForm::Reach || Form==ArenaCatalog::EForm::M4A1S));
         Inputs.bDeagle=bInjector || (bAlignToWeapon &&
             (Form==ArenaCatalog::EForm::Deagle || Form==ArenaCatalog::EForm::RailPistol ||
@@ -1600,7 +1620,7 @@ struct FArenaViewModel
     ArenaView::EForm InsertForm=ArenaView::EForm::Count;
     ArenaView::EForm SupportForm=ArenaView::EForm::Count;
     float LastSupportPressure=-1.f;
-    float LastReloadGrip=0.f,LastHook=0.f;
+    float LastReloadGrip=0.f,LastHook=0.f,LastBelt=0.f;
     bool bSupportInjector=false;
     double ShellDeadline=-1.;
     bool bChainingShells=false;
@@ -1654,21 +1674,26 @@ struct FArenaViewModel
             LastSupportPressure=-1.f;
         }
         const bool bInjector=ArenaView::IsInjector(CollectorPath);
-        const bool bDeepPad=Form==EForm::Flamethrower || Form==EForm::Courier || Form==EForm::Anchor || Form==EForm::Kite || (Form==EForm::Mender && !bInjector);
+        const bool bDeepPad=Form==EForm::Frost || Form==EForm::Surge || Form==EForm::Flamethrower || Form==EForm::Incendiary ||
+            Form==EForm::Courier || Form==EForm::Anchor || Form==EForm::Kite || (Form==EForm::Mender && !bInjector);
         const float CurPressure=float(Handling.Pressure);
         const FArenaGripBoneCache& ActiveSupBones=SupportBones.bInitialized?SupportBones:GripBones;
         const bool Compact=bSupportIsLeft && (Form==EForm::Skip || Form==EForm::Reach || Form==EForm::M4A1S || Form==EForm::Chime);
         const double T=Compact && Release>0.f?Phase:0.;
         auto Blend=[T](double A,double B){return FMath::SmoothStep(A,B,T);};
-        const float ReloadGrip=float(Blend(.035,.095)-Blend(.905,.952));
+        // The support palm arrives at .16. Leave the fingers open until the
+        // magazine is between them, and relax them as the hand leaves the tab.
+        const float ReloadGrip=float(Blend(.087,.158)-Blend(.879,.947));
         const float Hook=float(Blend(.674,.717)-Blend(.875,.905));
-        if(SupportForm!=Form || bSupportInjector!=bInjector || LastReloadGrip!=ReloadGrip || LastHook!=Hook ||
+        const float Belt=float(Blend(.18,.332)-Blend(.408,.59));
+        if(SupportForm!=Form || bSupportInjector!=bInjector || LastReloadGrip!=ReloadGrip || LastHook!=Hook || LastBelt!=Belt ||
            !FMath::IsNearlyEqual(CurPressure,LastSupportPressure,ReloadGrip>0.f?.0001f:.02f)){
             SupportForm=Form;
             bSupportInjector=bInjector;
             LastSupportPressure=CurPressure;
             LastReloadGrip=ReloadGrip;
             LastHook=Hook;
+            LastBelt=Belt;
             ArenaGripPose::ApplyFirstPersonSupportPose(Support.Get(),ActiveSupBones,Form,CurPressure,bSupportIsLeft,bInjector,ReloadGrip,Hook);
             // Moderate forearm sleeve reach along the bone axis so the wrist exits the
             // lower viewport cleanly without distorting fingers or creating a floating stump.
@@ -1684,9 +1709,12 @@ struct FArenaViewModel
                     const bool Quiet=Form==EForm::M4A1S || bDeepPad;
                     const bool Long=Form==EForm::Reach;
                     const double Idle=Quiet?4.:Long?3.26:Form==EForm::Skip?3.07:3.1;
-                    const double Seat=Quiet?5.76:Long?5.64:Form==EForm::Skip?5.4:5.48;
-                    Length=FMath::Lerp(Idle,Seat,double(ReloadGrip))+(Long?-.52:Form==EForm::Chime?.46:0.)*Hook;
-                    const double BendDeg=FMath::Lerp(Quiet?15.5:7.,39.,double(ReloadGrip))+4.*Hook;
+                    // Keep the cuff close to the palm while drawing down to
+                    // the belt. Only the high reach needs full sleeve length.
+                    const double Seat=Quiet?4.35:Long?4.08:3.96;
+                    const double High=Quiet?5.25:Long?4.82:Form==EForm::Chime?5.48:5.06;
+                    Length=FMath::Lerp(Idle,Seat,double(ReloadGrip))+(High-Seat)*Hook-1.38*Belt;
+                    const double BendDeg=FMath::Lerp(Quiet?15.5:7.,28.,double(ReloadGrip))+6.*Hook-9.*Belt;
                     const double SteerDeg=(Quiet || Long?3.:Form==EForm::Chime?26.5:17.)*ReloadGrip;
                     const FQuat Bend(FVector(-.04,-.17,.985).GetSafeNormal(),FMath::DegreesToRadians(BendDeg));
                     const FQuat Steer(FVector(-.83,.44,.32).GetSafeNormal(),FMath::DegreesToRadians(SteerDeg));
@@ -2308,14 +2336,15 @@ void AArenaRunner::UpdateViewModel(const AArenaState* State,float Dt)
         const bool Tube=Entry.Form==EForm::Anchor || Entry.Form==EForm::Incendiary;
         // Keep the broad right cuff on screen through the dip and return.
         const bool Tuck=Entry.Form==EForm::Tranquilizer || Entry.Form==EForm::RailPistol ||
-            Entry.Form==EForm::Courier || Entry.Form==EForm::Kite || Entry.Form==EForm::Flamethrower ||
+            Entry.Form==EForm::Courier || Entry.Form==EForm::Kite || Entry.Form==EForm::Flamethrower || Entry.Form==EForm::Incendiary ||
             (Entry.Form==EForm::Mender && !ArenaView::IsInjector(Entry.Collector));
         const FVector Drop=Tuck?FVector(-1.,-1.5,-5.):FVector(-5.,3.,-6.);
         Ready.AddToTranslation(Drop*(Dip*Fit));
         Ready.SetRotation((FRotator((Tube?17.:-9.)*Dip,4.*Pull,(Tuck?-12.:-23.)*Dip).Quaternion()*Ready.GetRotation()).GetNormalized());
         // Brace the fixed fore-end during the collar stroke. The support
         // thumb would pass through the long side guard on a generic release.
-        SupportRelease=(Entry.Form==EForm::Anchor || Entry.Form==EForm::Weaver || Entry.Form==EForm::Courier || Entry.Form==EForm::Kite || Entry.Form==EForm::Flamethrower)?0.f:float(Dip);
+        SupportRelease=(Entry.Form==EForm::Anchor || Entry.Form==EForm::Weaver || Entry.Form==EForm::Courier || Entry.Form==EForm::Kite ||
+            Entry.Form==EForm::Flamethrower || Entry.Form==EForm::Incendiary)?0.f:float(Dip);
         Reload.Palm=Frame.Support+FVector(-9.*Dip,-2.*Dip,-6.*Dip+3.*Pull);
     }
     const bool RemoteShot=Watched && Gear && Model.SeenShot!=Gear->ShotSequence();
@@ -2334,7 +2363,8 @@ void AArenaRunner::UpdateViewModel(const AArenaState* State,float Dt)
         GetWorld()->GetTimeSeconds()-Field->LocalContactAt<.1;
     if(ContactTool) Model.SeenBlade=Field->LocalContactAt;
     ArenaView::FLoadCue DisplayLoad;
-    if(Model.Mechanism.MeterSize && Gear) DisplayLoad=Gear->LoadCue();
+    if(Entry.Form==EForm::Surge) DisplayLoad.Count=Surge::Multiplier(GetActorLocation());
+    else if(Model.Mechanism.MeterSize && Gear) DisplayLoad=Gear->LoadCue();
 #if WITH_EDITOR && WITH_DEV_AUTOMATION_TESTS
     // ArmoryFilm feeds one actual indexed load instead of a muzzle flash.
     if(ArenaView::Review.Subject.Get()==this && ArenaView::Review.Item==&Entry && ArenaView::Review.LoadCount)
@@ -2496,16 +2526,6 @@ void AArenaRunner::UpdateViewModel(const AArenaState* State,float Dt)
     }
     if(Model.Trim.IsValid()){
         float Glow=State->Playlist=="SALTRUN"?1.f:Pose.Glow;
-        if(State->Playlist!="SALTRUN" && Model.Form==EForm::Frost){
-            const float Period=FMath::Max(0.25f,LocalPulsePeriod>0.05f?LocalPulsePeriod:1.45f);
-            const float Recharged=1.f-FMath::Clamp(NextPulse/Period,0.f,1.f);
-            if(NextPulse<=0.f){
-                const float ReadyPulse=0.5f+0.5f*FMath::Sin(GetWorld()->GetTimeSeconds()*6.5f);
-                Glow=2.25f+0.40f*ReadyPulse;
-            }else{
-                Glow=FMath::Lerp(0.18f,2.25f,Recharged*Recharged);
-            }
-        }
         const auto& Accent=Model.Mechanism.Tune.Light;
         float Level=(State->Playlist=="SALTRUN"?1.65f:1.24f)*Glow+5.4f*ChamberPulse;
         if(Dual) Level=2.1f+3.9f*ChamberPulse;
@@ -2596,7 +2616,8 @@ void AArenaRunner::UpdateViewModel(const AArenaState* State,float Dt)
         if(ArenaView::Review.SampleCue && ArenaView::Review.Subject.Get()==this &&
            ArenaView::Review.Item==&Entry){
             const bool ReadyCue=NextPulse<=0.f;
-            if(Model.Mechanism.MeterSize) Model.Mechanism.SyncMeter(ReadyCue?Model.Mechanism.MeterSize:0);
+            if(Model.Mechanism.MeterSize && Model.Form!=EForm::Surge)
+                Model.Mechanism.SyncMeter(ReadyCue?Model.Mechanism.MeterSize:0);
             if(Model.Form==EForm::Chorus){
                 // Sample the production link onset, including reduced light.
                 // A copy keeps shot order and the real collar clock intact.

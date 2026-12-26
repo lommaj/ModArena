@@ -1272,6 +1272,41 @@ bool FArenaRailChargeTest::RunTest(const FString&)
             TestTrue(TEXT("Fully recovered after 670 ms"),Gear->RemoteCharge()==1.f && !Drive.Active);
         }
     }
+    // Rime fires again before a full 550 ms mechanical stroke. Verify the
+    // charge indication on its own, including when translation is disabled.
+    State->Playlist=TEXT("FREEZE");
+    Gear->UpdatePresentation(Shooter,State,.1f);
+    auto& Fins=Gear->HeldAction;
+    if(!TestTrue(TEXT("Mounted Rime fins and private display"),Fins.Rime && Fins.Part.IsValid() &&
+        Fins.Emitter.IsValid() && Fins.Tune.Recharge && FMath::IsNearlyEqual(Fins.Tune.Period,.55))) return false;
+    for(int32 Mode:{0,1,2,3,4}){
+        Viewer->bReduced=Mode==1;
+        Viewer->bStableView=Mode==2;
+        Viewer->EffectsPreset=Mode==3?0:1;
+        Shooter->HasteTime=Mode==4?10.f:0.f;
+        const float Interval=.15f*(Mode==4?.74f:1.f);
+        const bool Motion=Mode==0 || Mode==4;
+        Pool->PresentAction(Shooter->GetActorLocation(),2,0,false);
+        TestTrue(TEXT("Rime discharge has the actual cooldown"),Gear->RemoteCharge()==0.f &&
+            FMath::IsNearlyEqual(Fins.ChargePeriod,Interval,.0001f));
+        Gear->UpdatePresentation(Shooter,State,.5f*Interval);
+        TestTrue(TEXT("Half refill independent of fins and sound"),FMath::IsNearlyEqual(Gear->RemoteCharge(),.5f,.0001f) &&
+            Fins.Emitter->K2_GetVectorParameterValue(TEXT("Signal")).Equals(Fins.Tune.Light*.86f,.001f));
+        Gear->UpdatePresentation(Shooter,State,.5f*Interval);
+        const FVector AtRestart=Fins.Part->GetRelativeLocation();
+        TestTrue(TEXT("Rime ready while fins remain engaged"),Gear->RemoteCharge()>.999f &&
+            (Motion?AtRestart.X < -3. && AtRestart.X >= -3.801:AtRestart.IsNearlyZero()));
+        Pool->PresentAction(Shooter->GetActorLocation(),2,0,false);
+        Gear->UpdatePresentation(Shooter,State,0.f);
+        TestTrue(TEXT("No step at Rime retrigger"),Gear->RemoteCharge()==0.f &&
+            Fins.Part->GetRelativeLocation().Equals(AtRestart,.0001));
+        Gear->UpdatePresentation(Shooter,State,.15f);
+        TestTrue(TEXT("Four linked fins reach their common stop"),Fins.Part->GetRelativeLocation().Equals(
+            FVector(Motion?-3.8:0.,0.,0.),.0001));
+        Gear->UpdatePresentation(Shooter,State,.41f);
+        TestTrue(TEXT("Rime fully seated"),!Fins.Active && Fins.Part->GetRelativeLocation().IsNearlyZero());
+    }
+    Shooter->HasteTime=0.f;
     // Watch a real mounted Prism while muted. Simulated proxies have no
     // player input clock. Deliberately leave the local slot on the starter.
     constexpr uint8 PrismSlot=7;

@@ -83,7 +83,7 @@ const FRow Relay[]={
     {TEXT("RAILPISTOL"),TEXT("railpistol"),0,290,{.16f,.84f,1.f},EForm::RailPistol,TEXT("engineer"),6000,0,0,32,48,false,TEXT("/Game/Pickups/Armory/SM_RailPistol158")}
 };
 const FRow RelaySidearmsArr[]={
-    {TEXT("INCENDIARY"),TEXT("incendiary"),0,820,{1.f,.44f,.08f},EForm::Incendiary,TEXT("pyro_alt"),4200,0,0,72,85,false,TEXT("/Game/Pickups/Armory/SM_Incendiary")},
+    {TEXT("INCENDIARY"),TEXT("incendiary"),0,820,{1.f,.44f,.08f},EForm::Incendiary,TEXT("pyro_alt"),4200,0,0,72,85,false,TEXT("/Game/Pickups/Armory/SM_Incendiary158")},
     {TEXT("WRENCH"),TEXT("wrench"),0,320,{.92f,.68f,.22f},EForm::Wrench,TEXT("engineer_alt"),220,0,0,48,65,false,TEXT("/Game/Pickups/Armory/SM_Wrench158")},
     {TEXT("INJECTOR"),TEXT("injector"),0,480,{.16f,1.f,.71f},EForm::Mender,TEXT("medic_alt"),200,0,0,30,30,false,TEXT("/Game/Pickups/Armory/SM_Injector158")}
 };
@@ -92,9 +92,9 @@ TConstArrayView<FRow> RelaySidearms()
     return RelaySidearmsArr;
 }
 const FRow Beam[]={{TEXT("LANCE"),TEXT("lance"),0,670,{.29f,.38f,1},EForm::Sleeve,TEXT("instant"),8000,0,0,36,105,false,TEXT("/Game/Pickups/Armory/SM_LanceSleeve")}};
-const FRow Freeze[]={{TEXT("RIME"),TEXT("rime"),0,150,{.1f,.84f,1},EForm::Frost,TEXT("freeze"),8000,0,0,36,105,false,TEXT("/Game/Pickups/Armory/SM_Rime")}};
+const FRow Freeze[]={{TEXT("RIME"),TEXT("rime"),0,150,{.1f,.84f,1},EForm::Frost,TEXT("freeze"),8000,0,0,36,105,false,TEXT("/Game/Pickups/Armory/SM_Rime158")}};
 const FRow InstaFreeze[]={{TEXT("GLACIER"),TEXT("glacier"),0,670,{.045f,.72f,1},EForm::Beam,TEXT("instant"),8000,0,0,36,105,false,TEXT("/Game/Pickups/Armory/SM_Glacier158")}};
-const FRow Surge[]={{TEXT("SURGE"),TEXT("surge"),0,150,{.45f,1,.038f},EForm::Surge,TEXT("mobility"),8000,0,0,36,105,false,TEXT("/Game/Pickups/Armory/SM_Surge")}};
+const FRow Surge[]={{TEXT("SURGE"),TEXT("surge"),0,150,{.45f,1,.038f},EForm::Surge,TEXT("mobility"),8000,0,0,36,105,false,TEXT("/Game/Pickups/Armory/SM_Surge158")}};
 
 static const TCHAR* const PackIds[]={TEXT("arena"),TEXT("beam"),TEXT("freeze"),TEXT("instafreeze"),TEXT("salt"),TEXT("surge"),TEXT("relay"),TEXT("circuit")};
 

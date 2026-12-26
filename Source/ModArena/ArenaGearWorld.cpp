@@ -1,4 +1,5 @@
 #include "ArenaGear.h"
+#include "Conversion/SurgeRing.h"
 #include "ArenaGripPose.h"
 #include "Conversion/CircuitPlay.h"
 #include "ArenaViewModel.h"
@@ -119,7 +120,9 @@ void UArenaGear::UpdatePresentation(AArenaRunner* Hero,AArenaState* State,float 
         ArenaView::DrawHeldReload(Attachment.Get(),State,ArenaCatalog::EForm(Visual),Progress);
     }
     if(Field && !Mask) Progress=Field->LoadProgress();
-    if(HeldAction.MeterSize){
+    if(HeldAction.MeterSize && Visual==uint8(ArenaCatalog::EForm::Surge)){
+        HeldAction.SyncMeter(Surge::Multiplier(Hero->GetActorLocation()));
+    }else if(HeldAction.MeterSize){
         const auto Load=LoadCue();
         HeldAction.SyncMeter(Load.Count);
         if(HeldAction.MeterSize==6){
@@ -129,7 +132,7 @@ void UArenaGear::UpdatePresentation(AArenaRunner* Hero,AArenaState* State,float 
         }
     }
     if(HeldAction.Weaver) HeldAction.SpinDemand=Mask?0.f:WeaverDrive();
-    HeldAction.Advance(Dt,Progress,(!HeldAction.Rotary && !HeldAction.Weaver && !HeldAction.SecondFeed.IsValid() && !HeldAction.HeatShield) ||
+    HeldAction.Advance(Dt,Progress,(!HeldAction.Rotary && !HeldAction.Weaver && !HeldAction.SecondFeed.IsValid() && !HeldAction.HeatShield && !HeldAction.Rime) ||
         ArenaWear::MechanismMotion(PC));
     if(Visual==uint8(ArenaCatalog::EForm::Translocator))
         HeldAction.SyncCradle(State->HasDeployedBeacon(Hero->Scorecard()->GetPlayerId()));
@@ -171,7 +174,7 @@ void UArenaGearPool::UpdateBotGear(AArenaState* State,float Dt)
             BotActions[I].Bind(Part.Get(),Form);
             BotFlashes[I].Bind(Part.Get(),Form);
         }
-        BotActions[I].Advance(Dt,0.,(!BotActions[I].Rotary && !BotActions[I].SecondFeed.IsValid() && !BotActions[I].HeatShield) ||
+        BotActions[I].Advance(Dt,0.,(!BotActions[I].Rotary && !BotActions[I].SecondFeed.IsValid() && !BotActions[I].HeatShield && !BotActions[I].Rime) ||
             ArenaWear::MechanismMotion(GetWorld()->GetFirstPlayerController()));
         if(Style==CircuitPlay::Translocator && ArenaCatalog::IsCircuit(State))
             BotActions[I].SyncCradle(State->HasDeployedBeacon(AArenaState::BotId(I)));

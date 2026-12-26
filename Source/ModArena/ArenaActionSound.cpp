@@ -261,7 +261,8 @@ void UArenaGearPool::HearAction(FVector From,int32 SourceId,uint8 Slot,bool Alte
     // Alternate also represents aimed bullets (e.g. a zoomed Needle).
     const bool FireAlt=FArenaHeldFlash::IsBullet(Row->Form,Alternate) ||
         (RelayGun && Row->Form==ArenaCatalog::EForm::Warden);
-    const bool Rail=Row->Form==ArenaCatalog::EForm::Beam || Row->Form==ArenaCatalog::EForm::Sleeve;
+    const bool Rail=Row->Form==ArenaCatalog::EForm::Beam || Row->Form==ArenaCatalog::EForm::Sleeve ||
+        Row->Form==ArenaCatalog::EForm::Frost;
     const bool Prism=Row->Form==ArenaCatalog::EForm::Prism;
     const bool Pyro=Row->Form==ArenaCatalog::EForm::Flamethrower;
     const bool Chorus=Row->Form==ArenaCatalog::EForm::Chorus;
