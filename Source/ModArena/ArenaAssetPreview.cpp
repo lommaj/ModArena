@@ -634,6 +634,7 @@ void FArenaAssetPreview::Tick(float DeltaSeconds)
 #include "ContentStreaming.h"
 #include "HAL/FileManager.h"
 #include "Materials/MaterialInterface.h"
+#include "Materials/MaterialInstanceDynamic.h"
 #include "Misc/AutomationTest.h"
 #include "Misc/Paths.h"
 #include "RenderingThread.h"
@@ -652,75 +653,92 @@ bool FArenaRenderWeaponGallery::RunTest(const FString&)
     }
     IFileManager::Get().MakeDirectory(*OutDir,true);
 
-    struct FWeaponShot { const TCHAR* Mesh; const TCHAR* OutName; };
+    struct FWeaponShot { const TCHAR* Mesh; const TCHAR* OutName; const TCHAR* Folder; const TCHAR* ActionFolder; double YawDeg; double PitchDeg; };
     static const FWeaponShot Shots[]={
         // Base Arena (Q3A inspired + mode variants)
-        {TEXT("SM_Pulse"),        TEXT("q3_pulse")},
-        {TEXT("SM_Tide"),         TEXT("q3_tide")},
-        {TEXT("SM_Nova"),         TEXT("q3_nova")},
-        {TEXT("SM_Flux"),         TEXT("q3_flux")},
-        {TEXT("SM_Comet"),        TEXT("q3_comet")},
-        {TEXT("SM_Vortex"),       TEXT("q3_vortex")},
-        {TEXT("SM_Arc"),          TEXT("q3_arc")},
-        {TEXT("SM_Prism"),        TEXT("q3_prism")},
-        {TEXT("SM_Eclipse"),      TEXT("q3_eclipse")},
-        {TEXT("SM_BFG10K"),       TEXT("q3_bfg10k")},
-        {TEXT("SM_Lance"),        TEXT("q3_lance")},
-        {TEXT("SM_Rime"),         TEXT("q3_rime")},
-        {TEXT("SM_Surge"),        TEXT("q3_surge")},
+        {TEXT("SM_Pulse"),        TEXT("q3_pulse"),        nullptr, nullptr, 74.0, 10.0},
+        {TEXT("SM_Tide"),         TEXT("q3_tide"),         nullptr, nullptr, 74.0, 10.0},
+        {TEXT("SM_Nova"),         TEXT("q3_nova"),         nullptr, nullptr, 74.0, 10.0},
+        {TEXT("SM_Flux"),         TEXT("q3_flux"),         nullptr, nullptr, 74.0, 10.0},
+        {TEXT("SM_Comet"),        TEXT("q3_comet"),        nullptr, nullptr, 74.0, 10.0},
+        {TEXT("SM_Vortex"),       TEXT("q3_vortex"),       nullptr, nullptr, 74.0, 10.0},
+        {TEXT("SM_Arc"),          TEXT("q3_arc"),          nullptr, nullptr, 74.0, 10.0},
+        {TEXT("SM_Prism"),        TEXT("q3_prism"),        nullptr, nullptr, 74.0, 10.0},
+        {TEXT("SM_Eclipse"),      TEXT("q3_eclipse"),      nullptr, nullptr, 74.0, 10.0},
+        {TEXT("SM_BFG10K"),       TEXT("q3_bfg10k"),       nullptr, nullptr, 74.0, 10.0},
+        {TEXT("SM_Lance"),        TEXT("q3_lance"),        nullptr, nullptr, 74.0, 10.0},
+        {TEXT("SM_Rime"),         TEXT("q3_rime"),         nullptr, nullptr, 74.0, 10.0},
+        {TEXT("SM_Surge"),        TEXT("q3_surge"),        nullptr, nullptr, 74.0, 10.0},
         // Unreal Shooter / Circuit (UT99 inspired)
-        {TEXT("SM_Duet"),         TEXT("ut99_duet")},
-        {TEXT("SM_Loop"),         TEXT("ut99_loop")},
-        {TEXT("SM_Vault"),        TEXT("ut99_vault")},
-        {TEXT("SM_Chorus"),       TEXT("ut99_chorus")},
-        {TEXT("SM_Needle"),       TEXT("ut99_needle")},
-        {TEXT("SM_Nexus"),        TEXT("ut99_nexus")},
-        {TEXT("SM_Bloom"),        TEXT("ut99_bloom")},
-        {TEXT("SM_Wisp"),         TEXT("ut99_wisp")},
-        {TEXT("SM_Crown"),        TEXT("ut99_crown")},
-        {TEXT("SM_ImpactHammer"), TEXT("ut99_impacthammer")},
-        {TEXT("SM_Minigun"),      TEXT("ut99_minigun")},
-        {TEXT("SM_Translocator"), TEXT("ut99_translocator")},
+        {TEXT("SM_Duet"),         TEXT("ut99_duet"),       nullptr, nullptr, 74.0, 10.0},
+        {TEXT("SM_Loop"),         TEXT("ut99_loop"),       nullptr, nullptr, 74.0, 10.0},
+        {TEXT("SM_Vault"),        TEXT("ut99_vault"),      nullptr, nullptr, 74.0, 10.0},
+        {TEXT("SM_Chorus"),       TEXT("ut99_chorus"),     nullptr, nullptr, 74.0, 10.0},
+        {TEXT("SM_Needle"),       TEXT("ut99_needle"),     nullptr, nullptr, 74.0, 10.0},
+        {TEXT("SM_Nexus"),        TEXT("ut99_nexus"),      nullptr, nullptr, 74.0, 10.0},
+        {TEXT("SM_Bloom"),        TEXT("ut99_bloom"),      nullptr, nullptr, 74.0, 10.0},
+        {TEXT("SM_Wisp"),         TEXT("ut99_wisp"),       nullptr, nullptr, 74.0, 10.0},
+        {TEXT("SM_Crown"),        TEXT("ut99_crown"),      nullptr, nullptr, 74.0, 10.0},
+        {TEXT("SM_ImpactHammer"), TEXT("ut99_impacthammer"), nullptr, nullptr, 74.0, 10.0},
+        {TEXT("SM_Minigun"),      TEXT("ut99_minigun"),    nullptr, nullptr, 74.0, 10.0},
+        {TEXT("SM_Translocator"), TEXT("ut99_translocator"), nullptr, nullptr, 74.0, 10.0},
         // Modern Strike / SaltRun (CS 1.6 inspired)
-        {TEXT("SM_Spark"),        TEXT("cs_spark")},
-        {TEXT("SM_Wave"),         TEXT("cs_wave")},
-        {TEXT("SM_SaltPrism"),    TEXT("cs_saltprism")},
-        {TEXT("SM_Skip"),         TEXT("cs_skip")},
-        {TEXT("SM_Reach"),        TEXT("cs_reach")},
-        {TEXT("SM_Fold"),         TEXT("cs_fold")},
-        {TEXT("SM_Chime"),        TEXT("cs_chime")},
-        {TEXT("SM_Knot"),         TEXT("cs_knot")},
-        {TEXT("SM_Veil"),         TEXT("cs_veil")},
-        {TEXT("SM_M4A1S"),        TEXT("cs_m4a1s")},
-        {TEXT("SM_Deagle"),       TEXT("cs_deagle")},
+        {TEXT("SM_Spark"),        TEXT("cs_spark"),        nullptr, nullptr, 74.0, 10.0},
+        {TEXT("SM_Wave"),         TEXT("cs_wave"),         nullptr, nullptr, 74.0, 10.0},
+        {TEXT("SM_SaltPrism"),    TEXT("cs_saltprism"),    nullptr, nullptr, 74.0, 10.0},
+        {TEXT("SM_Skip"),         TEXT("cs_skip"),         nullptr, nullptr, 74.0, 10.0},
+        {TEXT("SM_Reach"),        TEXT("cs_reach"),        nullptr, nullptr, 74.0, 10.0},
+        {TEXT("SM_Fold"),         TEXT("cs_fold"),         nullptr, nullptr, 74.0, 10.0},
+        {TEXT("SM_Chime"),        TEXT("cs_chime"),        nullptr, nullptr, 74.0, 10.0},
+        {TEXT("SM_Knot"),         TEXT("cs_knot"),         nullptr, nullptr, 74.0, 10.0},
+        {TEXT("SM_Veil"),         TEXT("cs_veil"),         nullptr, nullptr, 74.0, 10.0},
+        {TEXT("SM_M4A1S"),        TEXT("cs_m4a1s"),        nullptr, nullptr, 74.0, 10.0},
+        {TEXT("SM_Deagle"),       TEXT("cs_deagle"),       nullptr, nullptr, 74.0, 10.0},
         // Squad Fortress / Relay (Q3F / TFC inspired)
-        {TEXT("SM_Swift"),        TEXT("q3f_swift")},
-        {TEXT("SM_Bastion"),      TEXT("q3f_bastion")},
-        {TEXT("SM_Mender"),       TEXT("q3f_mender")},
-        {TEXT("SM_Anchor"),       TEXT("q3f_anchor")},
-        {TEXT("SM_Kite"),         TEXT("q3f_kite")},
-        {TEXT("SM_Weaver"),       TEXT("q3f_weaver")},
-        {TEXT("SM_Flamethrower"), TEXT("q3f_flamethrower")},
-        {TEXT("SM_Incendiary"),   TEXT("q3f_incendiary")},
-        {TEXT("SM_Tranquilizer"), TEXT("q3f_tranquilizer")},
-        {TEXT("SM_Wrench"),       TEXT("q3f_wrench")},
-        {TEXT("SM_RailPistol"),   TEXT("q3f_railpistol")},
+        {TEXT("SM_Swift"),        TEXT("q3f_swift"),       nullptr, nullptr, 74.0, 10.0},
+        {TEXT("SM_Bastion"),      TEXT("q3f_bastion"),     nullptr, nullptr, 74.0, 10.0},
+        {TEXT("SM_Mender"),       TEXT("q3f_mender"),      nullptr, nullptr, 74.0, 10.0},
+        {TEXT("SM_Anchor"),       TEXT("q3f_anchor"),      nullptr, nullptr, 74.0, 10.0},
+        {TEXT("SM_Kite"),         TEXT("q3f_kite"),        nullptr, nullptr, 74.0, 10.0},
+        {TEXT("SM_Weaver"),       TEXT("q3f_weaver"),      nullptr, nullptr, 74.0, 10.0},
+        {TEXT("SM_Flamethrower"), TEXT("q3f_flamethrower"), nullptr, nullptr, 74.0, 10.0},
+        {TEXT("SM_Incendiary"),   TEXT("q3f_incendiary"),  nullptr, nullptr, 74.0, 10.0},
+        {TEXT("SM_Tranquilizer"), TEXT("q3f_tranquilizer"), nullptr, nullptr, 74.0, 10.0},
+        {TEXT("SM_Wrench"),       TEXT("q3f_wrench"),      nullptr, nullptr, 74.0, 10.0},
+        {TEXT("SM_RailPistol"),   TEXT("q3f_railpistol"),  nullptr, nullptr, 74.0, 10.0},
+        // Wave 1 Relay Crew hero assemblies (live UE5 D3D12 verification)
+        {TEXT("SM_Crew_Medic"),        TEXT("crew_medic"),             TEXT("/Game/Pickups/Relay/Crew"), TEXT("/Game/Pickups/Relay/Crew"),  74.0, 10.0},
+        {TEXT("SM_Crew_Weaver"),       TEXT("crew_weaver"),            TEXT("/Game/Pickups/Relay/Crew"), TEXT("/Game/Pickups/Relay/Crew"),  74.0, 10.0},
+        {TEXT("SM_Crew_EngineerPack"), TEXT("crew_engineerpack"),      TEXT("/Game/Pickups/Relay/Crew"), TEXT(""),                            74.0, 10.0},
+        {TEXT("SM_Crew_Detpack"),      TEXT("crew_detpack"),           TEXT("/Game/Pickups/Relay/Crew"), TEXT(""),                            74.0, 10.0},
+        // Round 3 decal-facing Crew views (Screen_ECG, Pressure_Gauge, Caution back panel, Timer_Dial top)
+        {TEXT("SM_Crew_Medic"),        TEXT("crew_medic_rear"),        TEXT("/Game/Pickups/Relay/Crew"), TEXT("/Game/Pickups/Relay/Crew"), 155.0, 18.0},
+        {TEXT("SM_Crew_Weaver"),       TEXT("crew_weaver_rear"),       TEXT("/Game/Pickups/Relay/Crew"), TEXT("/Game/Pickups/Relay/Crew"), 152.0, 14.0},
+        {TEXT("SM_Crew_EngineerPack"), TEXT("crew_engineerpack_back"), TEXT("/Game/Pickups/Relay/Crew"), TEXT(""),                           158.0, 12.0},
+        {TEXT("SM_Crew_Detpack"),      TEXT("crew_detpack_top"),       TEXT("/Game/Pickups/Relay/Crew"), TEXT(""),                            65.0, 52.0},
     };
 
-    // Preload all 44 static meshes, force texture mips resident, and flush shader/asset compilation
+    // Preload all static meshes, force texture mips resident, and flush shader/asset compilation
     // so PBR materials never fall back to the grey WorldGridMaterial checkerboard.
     TArray<UStaticMesh*> LoadedMeshes,LoadedActions;
     LoadedMeshes.Reserve(UE_ARRAY_COUNT(Shots));
+    LoadedActions.Reserve(UE_ARRAY_COUNT(Shots));
     for (const FWeaponShot& Shot : Shots)
     {
-        const FString AssetPath=FString::Printf(TEXT("/Game/Pickups/Armory/%s.%s"),Shot.Mesh,Shot.Mesh);
+        const TCHAR* BaseDir=Shot.Folder?Shot.Folder:TEXT("/Game/Pickups/Armory");
+        const FString AssetPath=FString::Printf(TEXT("%s/%s.%s"),BaseDir,Shot.Mesh,Shot.Mesh);
         UStaticMesh* Mesh=LoadObject<UStaticMesh>(nullptr,*AssetPath);
         LoadedMeshes.Add(Mesh);
-        const FString ActionPath=FString::Printf(TEXT("/Game/Pickups/Armory/Actions/%s_Action"),Shot.Mesh);
-        auto* Action=LoadObject<UStaticMesh>(nullptr,*ActionPath);
+        UStaticMesh* Action=nullptr;
+        if (!Shot.ActionFolder || Shot.ActionFolder[0]!=TEXT('\0'))
+        {
+            const TCHAR* ActDir=Shot.ActionFolder?Shot.ActionFolder:TEXT("/Game/Pickups/Armory/Actions");
+            const FString ActionPath=FString::Printf(TEXT("%s/%s_Action"),ActDir,Shot.Mesh);
+            Action=LoadObject<UStaticMesh>(nullptr,*ActionPath);
+            if (!TestNotNull(*ActionPath,Action)) return false;
+            Action->WaitForPendingInitOrStreaming();
+        }
         LoadedActions.Add(Action);
-        if (!TestNotNull(*ActionPath,Action)) return false;
-        Action->WaitForPendingInitOrStreaming();
         if (!Mesh) continue;
         Mesh->WaitForPendingInitOrStreaming();
         for (const FStaticMaterial& Slot : Mesh->GetStaticMaterials())
@@ -748,12 +766,12 @@ bool FArenaRenderWeaponGallery::RunTest(const FString&)
     FPreviewScene Stage(FPreviewScene::ConstructionValues()
         .SetEditor(true).SetTransactional(false).SetCreateDefaultLighting(true).SetForceMipsResident(true));
     Stage.SetLightDirection(FRotator(-28.f,132.f,0.f));
-    Stage.SetLightBrightness(2.6f);
-    Stage.SetLightColor(FColor(255,246,232));
-    Stage.SetSkyBrightness(1.35f);
+    Stage.SetLightBrightness(2.9f);
+    Stage.SetLightColor(FColor(255,248,238));
+    Stage.SetSkyBrightness(2.1f);
     if (Stage.SkyLight)
     {
-        Stage.SkyLight->SetLightColor(FLinearColor(0.84f,0.90f,1.0f));
+        Stage.SkyLight->SetLightColor(FLinearColor(0.86f,0.91f,1.0f));
         Stage.SkyLight->RecaptureSky();
     }
 
@@ -770,14 +788,15 @@ bool FArenaRenderWeaponGallery::RunTest(const FString&)
         Stage.AddComponent(Lamp,FTransform(Pos));
         Lamp->SetComponentTickEnabled(false);
     };
-    AddSoftbox({-120,210,175},{1.f,.94f,.86f},5.5f,110.f);
-    AddSoftbox({185,160,55},{.76f,.88f,1.f},3.8f,110.f);
-    AddSoftbox({80,-210,165},{.58f,.84f,1.f},6.5f,100.f);
-    AddSoftbox({-110,110,-170},{.78f,.84f,.95f},2.2f,95.f);
+    AddSoftbox({-120,210,175},{1.f,.95f,.88f},7.2f,120.f);
+    AddSoftbox({185,160,55},{.80f,.90f,1.f},5.5f,120.f);
+    AddSoftbox({80,-210,165},{.66f,.86f,1.f},7.8f,110.f);
+    AddSoftbox({-110,110,-170},{.82f,.87f,.96f},4.2f,110.f);
+    AddSoftbox({0,235,0},{.90f,.93f,.98f},5.0f,140.f);
 
     auto* Target=ArenaPreview::Temporary<UTextureRenderTarget2D>();
     Target->RenderTargetFormat=RTF_RGBA8_SRGB;
-    Target->ClearColor=FLinearColor(.012f,.018f,.028f,1.f);
+    Target->ClearColor=FLinearColor(.055f,.068f,.088f,1.f);
     Target->InitAutoFormat(Width,Height);
     Target->UpdateResourceImmediate(true);
 
@@ -813,7 +832,7 @@ bool FArenaRenderWeaponGallery::RunTest(const FString&)
     PP.bOverride_BloomIntensity=true;
     PP.BloomIntensity=.45f;
     PP.bOverride_ColorOffset=true;
-    PP.ColorOffset=FVector4(.014,.022,.036,0);
+    PP.ColorOffset=FVector4(0,0,0,0);
     PP.bOverride_VignetteIntensity=true;
     PP.VignetteIntensity=.38f;
     Stage.AddComponent(Capture,FTransform::Identity);
@@ -821,10 +840,18 @@ bool FArenaRenderWeaponGallery::RunTest(const FString&)
 
     const double TanHalfX=FMath::Tan(FMath::DegreesToRadians(16.0));
     const double TanHalfY=TanHalfX*(double(Height)/double(Width));
-    const double YawDeg=74.0, PitchDeg=10.0;
-    const FVector CamDir=FRotator(PitchDeg,YawDeg,0.).Vector().GetSafeNormal();
-    const FVector CamRight=(FVector::UpVector^CamDir).GetSafeNormal();
-    const FVector CamUp=(CamDir^CamRight).GetSafeNormal();
+
+    // Neutral dark-slate studio backdrop plane in ShowOnlyList so SCS_FinalColorLDR
+    // renders a smooth studio slate behind dark metallic silhouettes instead of #000000.
+    UStaticMesh* BackdropMesh=LoadObject<UStaticMesh>(nullptr,TEXT("/Engine/BasicShapes/Plane.Plane"));
+    UMaterialInterface* BackdropBase=LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/Pickups/Armory/Atelier/M_AF_Coat.M_AF_Coat"));
+    UMaterialInstanceDynamic* BackdropMat=BackdropBase?UMaterialInstanceDynamic::Create(BackdropBase,GetTransientPackage()):nullptr;
+    if (BackdropMat)
+    {
+        BackdropMat->SetVectorParameterValue(TEXT("Tint"),FLinearColor(0.14f,0.17f,0.21f,1.f));
+        BackdropMat->SetScalarParameterValue(TEXT("Rough"),0.88f);
+        BackdropMat->SetScalarParameterValue(TEXT("Metal"),0.0f);
+    }
 
     int32 Rendered=0;
     for (int32 Index=0; Index<UE_ARRAY_COUNT(Shots); ++Index)
@@ -833,22 +860,46 @@ bool FArenaRenderWeaponGallery::RunTest(const FString&)
         UStaticMesh* Mesh=LoadedMeshes[Index];
         if (!TestNotNull(FString::Printf(TEXT("Load %s"),Shot.Mesh),Mesh)) continue;
 
+        const FVector CamDir=FRotator(Shot.PitchDeg,Shot.YawDeg,0.).Vector().GetSafeNormal();
+        const FVector CamRight=(FVector::UpVector^CamDir).GetSafeNormal();
+        const FVector CamUp=(CamDir^CamRight).GetSafeNormal();
+
         auto* Model=ArenaPreview::Temporary<UStaticMeshComponent>();
         Model->SetStaticMesh(Mesh);
         Model->SetMobility(EComponentMobility::Movable);
         Model->SetCollisionEnabled(ECollisionEnabled::NoCollision);
         Model->SetCastShadow(false);
-        auto* Action=ArenaPreview::Temporary<UStaticMeshComponent>();
-        Action->SetStaticMesh(LoadedActions[Index]);
-        Action->SetMobility(EComponentMobility::Movable);
-        Action->SetCollisionEnabled(ECollisionEnabled::NoCollision);
-        Action->SetCastShadow(false);
-        const FBoxSphereBounds Bounds=Mesh->GetBounds()+LoadedActions[Index]->GetBounds();
+        UStaticMesh* ActionMesh=LoadedActions[Index];
+        UStaticMeshComponent* Action=nullptr;
+        FBoxSphereBounds Bounds=Mesh->GetBounds();
+        if (ActionMesh)
+        {
+            Action=ArenaPreview::Temporary<UStaticMeshComponent>();
+            Action->SetStaticMesh(ActionMesh);
+            Action->SetMobility(EComponentMobility::Movable);
+            Action->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+            Action->SetCastShadow(false);
+            Bounds=Bounds+ActionMesh->GetBounds();
+        }
         const double Scale=80.0/FMath::Max(0.01,Bounds.SphereRadius);
         const FTransform Xform(FQuat::Identity,-Bounds.Origin*Scale,FVector(Scale));
         Stage.AddComponent(Model,Xform);
-        Stage.AddComponent(Action,Xform);
+        if (Action) Stage.AddComponent(Action,Xform);
         Model->SetComponentTickEnabled(false);
+
+        UStaticMeshComponent* Backdrop=nullptr;
+        if (BackdropMesh && BackdropMat)
+        {
+            Backdrop=ArenaPreview::Temporary<UStaticMeshComponent>();
+            Backdrop->SetStaticMesh(BackdropMesh);
+            Backdrop->SetMaterial(0,BackdropMat);
+            Backdrop->SetMobility(EComponentMobility::Movable);
+            Backdrop->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+            Backdrop->SetCastShadow(false);
+            const FTransform BackXform(FRotationMatrix::MakeFromZ(CamDir).Rotator(),-CamDir*320.0,FVector(16.0,16.0,1.0));
+            Stage.AddComponent(Backdrop,BackXform);
+            Backdrop->SetComponentTickEnabled(false);
+        }
 
         // Compute exact projected half-width, half-height, and depth for tight 16:9 studio framing.
         const FVector E=Bounds.BoxExtent*Scale;
@@ -859,8 +910,9 @@ bool FArenaRenderWeaponGallery::RunTest(const FString&)
         const FVector Eye=CamDir*Dist;
 
         Capture->ClearShowOnlyComponents();
+        if (Backdrop) Capture->ShowOnlyComponent(Backdrop);
         Capture->ShowOnlyComponent(Model);
-        Capture->ShowOnlyComponent(Action);
+        if (Action) Capture->ShowOnlyComponent(Action);
         Capture->SetWorldLocationAndRotation(Eye,(-Eye).Rotation());
         // First capture triggers any lazy scene-proxy shader requests; flush all compilation before final shot.
         Capture->CaptureScene();
@@ -893,12 +945,20 @@ bool FArenaRenderWeaponGallery::RunTest(const FString&)
         }
 
         Capture->ClearShowOnlyComponents();
-        Stage.RemoveComponent(Action);
-        Action->DestroyComponent();
+        if (Backdrop)
+        {
+            Stage.RemoveComponent(Backdrop);
+            Backdrop->DestroyComponent();
+        }
+        if (Action)
+        {
+            Stage.RemoveComponent(Action);
+            Action->DestroyComponent();
+        }
         Stage.RemoveComponent(Model);
         Model->DestroyComponent();
     }
     UE_LOG(LogTemp,Display,TEXT("WEAPON_GALLERY_RENDERED count=%d"),Rendered);
-    return TestEqual(TEXT("Rendered all 44 live weapons"),Rendered,int32(UE_ARRAY_COUNT(Shots)));
+    return TestEqual(TEXT("Rendered all weapon and crew studio shots"),Rendered,int32(UE_ARRAY_COUNT(Shots)));
 }
 #endif

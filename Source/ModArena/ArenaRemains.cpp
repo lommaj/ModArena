@@ -286,8 +286,8 @@ void AImpactRig::HitRemains(FName Bone,FVector Point,FVector Direction,float For
         Spray(Point,-Direction,RemainsGore==1?2:6,.65f);
         return;
     }
-    // Release only bracing drives connected to the branch being severed.
-    ReleaseFallControlForBranch(Joint);
+    // Release only bracing drives connected to the branch being severed after DetachPart succeeds.
     if(!DetachPart(*this,Bone,Point,Direction,Direction*(310.*Force)+FVector(0,0,130))) return;
+    ReleaseFallControlForBranch(Joint);
     Fragments(*this,Point,Direction,RemainsGore==3?3:1);
 }

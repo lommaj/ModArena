@@ -28,7 +28,7 @@ void ARelayRunner::UpdateCrewArt(float Dt)
     const auto* Viewer=GetWorld()->GetFirstPlayerController();
     const bool Watching=Viewer && Viewer->IsLocalController() && Viewer->GetViewTarget()==this;
     const bool Visible=!Watching && Card && Rig && (!IsLocallyControlled() || Card->IsABot()) && Health>0 &&
-        !Skin->IsSimulatingPhysics() && ShownRole<Relay::Engineer && Team>=0 && Team<2;
+        !Skin->IsSimulatingPhysics() && ShownRole<Relay::Count && Team>=0 && Team<2;
     if(!Visible){
         if(Pack) Pack->SetVisibility(false);
         return;
@@ -47,7 +47,7 @@ void ARelayRunner::UpdateCrewArt(float Dt)
     const FVector Up=Joint.InverseTransformVectorNoScale(FVector::UpVector);
     const FVector Back=Joint.InverseTransformVectorNoScale(Left)^Up;
     static const TCHAR* Names[]={TEXT("Courier"),TEXT("Warden"),TEXT("Mender"),TEXT("Anchor"),
-        TEXT("Kite"),TEXT("Weaver"),TEXT("Pyro"),TEXT("Spy")};
+        TEXT("Kite"),TEXT("Weaver"),TEXT("Pyro"),TEXT("Spy"),TEXT("Engineer")};
     const FString Asset=FString::Printf(TEXT("/Game/Pickups/Relay/Crew/SM_Crew_%sPack"),Names[ShownRole]);
     auto* PackMesh=LoadObject<UStaticMesh>(nullptr,*Asset);
     if(!PackMesh) return;

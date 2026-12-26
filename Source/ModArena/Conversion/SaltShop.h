@@ -6,7 +6,7 @@ namespace SaltShop
 // Real CS-style dollar economy ($800 start, $16,000 cap).
 constexpr int32 StartingCash=800, MaxCash=16000;
 constexpr int32 ArmorCost=650, HelmetCost=1000, HelmetUpgradeCost=350, ArmorCapacity=100;
-constexpr int32 DefuseKitCost=400;
+constexpr int32 DefuseKitCost=200; // CS 1.6 authentic ($400 was CS:GO)
 constexpr int32 HECost=300, SmokeCost=300, FlashCost=200, MolotovCost=400;
 constexpr int32 RoundWinBonus=3250, ObjectiveWinBonus=3500;
 constexpr int32 LossBonusBase=1400, LossBonusStep=500, MaxLossStreak=4;

@@ -232,7 +232,7 @@ bool FArenaBeamTrailTest::RunTest(const FString&)
     using EStyle=FArenaBeamTrails::EStyle;
     const FVector Start(22,10,135);
     for(bool Rail:{false,true}){
-        const FVector End=Start+(Rail?FVector(8000,0,0):FVector(0,0,1100));
+        const FVector End=Start+(Rail?FVector(8000,0,0):FVector(0,0,1966));
         Pool.Fire(State,Start,End,FVector(-1,0,0),Rail?EStyle::Prism:EStyle::Arc);
         Pool.Update(.01f,false);
         auto* Mesh=Pool.Trails[0].Mesh.Get();

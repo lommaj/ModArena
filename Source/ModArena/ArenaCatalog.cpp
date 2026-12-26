@@ -25,7 +25,7 @@ const FRow Base[BaseSize]={
     {TEXT("FLUX"),TEXT("orbit"),0,360,{.16f,.92f,1.f},EForm::Flux,TEXT("contact"),220,8,0,55,80,false,TEXT("/Game/Pickups/Armory/SM_Flux")},
     {TEXT("COMET"),TEXT("bounce"),10,800,{1.f,.18f,.14f},EForm::Comet,TEXT("arc"),2300,3,0,0,0,false,TEXT("/Game/Pickups/Armory/SM_Comet")},
     {TEXT("VORTEX"),TEXT("splash"),12,800,{1.f,.44f,.06f},EForm::Vortex,TEXT("impact"),3500,4,0,0,0,false,TEXT("/Game/Pickups/Armory/SM_Vortex")},
-    {TEXT("ARC"),TEXT("channel"),100,50,{.26f,.78f,1.f},EForm::Arc,TEXT("sustained"),1100,5,0,0,0,false,TEXT("/Game/Pickups/Armory/SM_Arc")},
+    {TEXT("ARC"),TEXT("channel"),100,50,{.26f,.78f,1.f},EForm::Arc,TEXT("sustained"),1966,5,0,0,0,false,TEXT("/Game/Pickups/Armory/SM_Arc")},
     {TEXT("PRISM"),TEXT("focus"),10,1450,{.12f,.86f,1.f},EForm::Prism,TEXT("precision"),8000,6,0,0,0,false,TEXT("/Game/Pickups/Armory/SM_Prism")},
     {TEXT("ECLIPSE"),TEXT("field"),40,105,{.08f,.74f,1.f},EForm::Eclipse,TEXT("control"),2600,7,0,0,0,false,TEXT("/Game/Pickups/Armory/SM_Eclipse")},
     {TEXT("BFG10K"),TEXT("bfg10k"),15,200,{.12f,1.f,.36f},EForm::BFG10K,TEXT("super"),4200,9,0,100,100,false,TEXT("/Game/Pickups/Armory/SM_BFG10K")}

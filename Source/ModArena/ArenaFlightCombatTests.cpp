@@ -90,7 +90,7 @@ bool FArenaFlightCombatTest::RunTest(const FString&)
     Check(TEXT("Prism head"),7,false,100,0,true);
     Check(TEXT("Eclipse head"),8,false,22,1,true);
     Reset();
-    Target->SetActorLocation(Start+Aim*1150.);
+    Target->SetActorLocation(Start+Aim*2050.);
     Fire(6);
     TestEqual(TEXT("Arc hard cap"),Target->Health,1000);
     Other->SetActorLocation(Start+Aim*2300.);
@@ -100,7 +100,7 @@ bool FArenaFlightCombatTest::RunTest(const FString&)
     State->GameModeClass=ACircuitMode::StaticClass();
     using namespace CircuitPlay;
     Check(TEXT("Duet"),Duet,false,22,0);
-    Check(TEXT("Duet head"),Duet,false,44,0,true);
+    Check(TEXT("Duet head"),Duet,false,22,0,true);
     Check(TEXT("Duet alt"),Duet,true,20,0);
     Check(TEXT("Loop"),Loop,false,45,1);
     Check(TEXT("Loop head"),Loop,false,90,1,true);
@@ -108,7 +108,7 @@ bool FArenaFlightCombatTest::RunTest(const FString&)
     Check(TEXT("Vault"),Vault,false,32,1);
     Check(TEXT("Vault alt"),Vault,true,85,1);
     Check(TEXT("Chorus"),Chorus,false,22,1);
-    Check(TEXT("Chorus alt"),Chorus,true,14,0);
+    Check(TEXT("Chorus alt"),Chorus,true,7,0);
     Check(TEXT("Needle"),Needle,false,50,0);
     Check(TEXT("Needle head"),Needle,false,110,0,true);
     Check(TEXT("Needle alt"),Needle,true,65,0);

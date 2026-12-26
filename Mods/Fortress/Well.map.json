@@ -1,84 +1,2301 @@
 {
-  "version": 1,
+  "version": 2,
   "id": "Well",
-  "sourceId": "q3f_well",
+  "sourceId": "tfc_well",
   "mode": "CTF",
   "units": "cm",
-  "bounds": [5200, 2600, 1600],
-  "ground": {"id": "railyard", "center": [0, 0, -45], "size": [10400, 5200, 90], "material": "concrete"},
+  "bounds": [
+    5600,
+    2100,
+    1800
+  ],
+  "ground": {
+    "id": "moat_basin",
+    "center": [
+      0,
+      0,
+      -45
+    ],
+    "size": [
+      11200,
+      4200,
+      90
+    ],
+    "material": "concrete"
+  },
   "teams": [
     {
       "id": "red",
-      "flag": [-4300, 0, 0],
-      "capture": [-4300, 0, 0],
+      "flag": [
+        -5060,
+        0,
+        0
+      ],
+      "capture": [
+        -5060,
+        0,
+        0
+      ],
       "captureRadius": 140,
       "spawnYaw": 0,
-      "spawns": [[-4700, -1350, 0], [-4700, -1800, 0], [-4700, 1350, 0], [-4700, 1800, 0]],
+      "spawns": [
+        [
+          -5180,
+          -1720,
+          0
+        ],
+        [
+          -4200,
+          -1760,
+          0
+        ],
+        [
+          -5180,
+          1720,
+          0
+        ],
+        [
+          -4200,
+          1760,
+          0
+        ]
+      ],
       "spawnExits": [
-        {"id": "red_n_in", "clearWidth": 180, "points": [[-4700, -1350, 0], [-4700, 0, 0], [-4300, 0, 0]]},
-        {"id": "red_n_out", "clearWidth": 180, "points": [[-4700, -1800, 0], [-4700, -2300, 0], [-2800, -2300, 0], [-2800, -760, 0], [-4300, -760, 0], [-4300, 0, 0]]},
-        {"id": "red_s_in", "clearWidth": 180, "points": [[-4700, 1350, 0], [-4700, 0, 0], [-4300, 0, 0]]},
-        {"id": "red_s_out", "clearWidth": 180, "points": [[-4700, 1800, 0], [-4700, 2300, 0], [-2800, 2300, 0], [-2800, 760, 0], [-4300, 760, 0], [-4300, 0, 0]]}
+        {
+          "id": "red_exit_0",
+          "clearWidth": 180,
+          "points": [
+            [
+              -5180,
+              -1720,
+              0
+            ],
+            [
+              -3820,
+              -1720,
+              0
+            ],
+            [
+              -3820,
+              -340,
+              0
+            ],
+            [
+              -4580,
+              -340,
+              0
+            ],
+            [
+              -5060,
+              -340,
+              0
+            ],
+            [
+              -5060,
+              0,
+              0
+            ]
+          ]
+        },
+        {
+          "id": "red_exit_1",
+          "clearWidth": 180,
+          "points": [
+            [
+              -4200,
+              -1760,
+              0
+            ],
+            [
+              -3820,
+              -1760,
+              0
+            ],
+            [
+              -3820,
+              -340,
+              0
+            ],
+            [
+              -4580,
+              -340,
+              0
+            ],
+            [
+              -5060,
+              -340,
+              0
+            ],
+            [
+              -5060,
+              0,
+              0
+            ]
+          ]
+        },
+        {
+          "id": "red_exit_2",
+          "clearWidth": 180,
+          "points": [
+            [
+              -5180,
+              1720,
+              0
+            ],
+            [
+              -3820,
+              1720,
+              0
+            ],
+            [
+              -3820,
+              340,
+              0
+            ],
+            [
+              -4580,
+              340,
+              0
+            ],
+            [
+              -5060,
+              340,
+              0
+            ],
+            [
+              -5060,
+              0,
+              0
+            ]
+          ]
+        },
+        {
+          "id": "red_exit_3",
+          "clearWidth": 180,
+          "points": [
+            [
+              -4200,
+              1760,
+              0
+            ],
+            [
+              -3820,
+              1760,
+              0
+            ],
+            [
+              -3820,
+              340,
+              0
+            ],
+            [
+              -4580,
+              340,
+              0
+            ],
+            [
+              -5060,
+              340,
+              0
+            ],
+            [
+              -5060,
+              0,
+              0
+            ]
+          ]
+        }
       ],
       "returns": []
     },
     {
       "id": "blue",
-      "flag": [4300, 0, 0],
-      "capture": [4300, 0, 0],
+      "flag": [
+        5060,
+        0,
+        0
+      ],
+      "capture": [
+        5060,
+        0,
+        0
+      ],
       "captureRadius": 140,
       "spawnYaw": 180,
-      "spawns": [[4700, -1350, 0], [4700, -1800, 0], [4700, 1350, 0], [4700, 1800, 0]],
+      "spawns": [
+        [
+          5180,
+          -1720,
+          0
+        ],
+        [
+          4200,
+          -1760,
+          0
+        ],
+        [
+          5180,
+          1720,
+          0
+        ],
+        [
+          4200,
+          1760,
+          0
+        ]
+      ],
       "spawnExits": [
-        {"id": "blue_n_in", "clearWidth": 180, "points": [[4700, -1350, 0], [4700, 0, 0], [4300, 0, 0]]},
-        {"id": "blue_n_out", "clearWidth": 180, "points": [[4700, -1800, 0], [4700, -2300, 0], [2800, -2300, 0], [2800, -760, 0], [4300, -760, 0], [4300, 0, 0]]},
-        {"id": "blue_s_in", "clearWidth": 180, "points": [[4700, 1350, 0], [4700, 0, 0], [4300, 0, 0]]},
-        {"id": "blue_s_out", "clearWidth": 180, "points": [[4700, 1800, 0], [4700, 2300, 0], [2800, 2300, 0], [2800, 760, 0], [4300, 760, 0], [4300, 0, 0]]}
+        {
+          "id": "blue_exit_0",
+          "clearWidth": 180,
+          "points": [
+            [
+              5180,
+              -1720,
+              0
+            ],
+            [
+              3820,
+              -1720,
+              0
+            ],
+            [
+              3820,
+              -340,
+              0
+            ],
+            [
+              4580,
+              -340,
+              0
+            ],
+            [
+              5060,
+              -340,
+              0
+            ],
+            [
+              5060,
+              0,
+              0
+            ]
+          ]
+        },
+        {
+          "id": "blue_exit_1",
+          "clearWidth": 180,
+          "points": [
+            [
+              4200,
+              -1760,
+              0
+            ],
+            [
+              3820,
+              -1760,
+              0
+            ],
+            [
+              3820,
+              -340,
+              0
+            ],
+            [
+              4580,
+              -340,
+              0
+            ],
+            [
+              5060,
+              -340,
+              0
+            ],
+            [
+              5060,
+              0,
+              0
+            ]
+          ]
+        },
+        {
+          "id": "blue_exit_2",
+          "clearWidth": 180,
+          "points": [
+            [
+              5180,
+              1720,
+              0
+            ],
+            [
+              3820,
+              1720,
+              0
+            ],
+            [
+              3820,
+              340,
+              0
+            ],
+            [
+              4580,
+              340,
+              0
+            ],
+            [
+              5060,
+              340,
+              0
+            ],
+            [
+              5060,
+              0,
+              0
+            ]
+          ]
+        },
+        {
+          "id": "blue_exit_3",
+          "clearWidth": 180,
+          "points": [
+            [
+              4200,
+              1760,
+              0
+            ],
+            [
+              3820,
+              1760,
+              0
+            ],
+            [
+              3820,
+              340,
+              0
+            ],
+            [
+              4580,
+              340,
+              0
+            ],
+            [
+              5060,
+              340,
+              0
+            ],
+            [
+              5060,
+              0,
+              0
+            ]
+          ]
+        }
       ],
       "returns": []
     }
   ],
   "decks": [
-    {"id": "rail_overpass", "center": [0, 0, 356], "size": [1900, 560, 48], "material": "rust"}
+    {
+      "id": "red_moat_bridge",
+      "center": [
+        -1880,
+        0,
+        200
+      ],
+      "size": [
+        760,
+        560,
+        40
+      ],
+      "material": "concrete"
+    },
+    {
+      "id": "blue_moat_bridge",
+      "center": [
+        1880,
+        0,
+        200
+      ],
+      "size": [
+        760,
+        560,
+        40
+      ],
+      "material": "concrete"
+    },
+    {
+      "id": "center_bunker_bridge",
+      "center": [
+        0,
+        0,
+        400
+      ],
+      "size": [
+        560,
+        620,
+        40
+      ],
+      "material": "rust"
+    },
+    {
+      "id": "red_sniper_deck",
+      "center": [
+        -2920,
+        0,
+        400
+      ],
+      "size": [
+        340,
+        3920,
+        40
+      ],
+      "material": "concrete"
+    },
+    {
+      "id": "blue_sniper_deck",
+      "center": [
+        2920,
+        0,
+        400
+      ],
+      "size": [
+        340,
+        3920,
+        40
+      ],
+      "material": "concrete"
+    },
+    {
+      "id": "red_silo_catwalk_n",
+      "center": [
+        -4275,
+        -1560,
+        400
+      ],
+      "size": [
+        2370,
+        400,
+        40
+      ],
+      "material": "rust"
+    },
+    {
+      "id": "red_silo_catwalk_s",
+      "center": [
+        -4275,
+        1560,
+        400
+      ],
+      "size": [
+        2370,
+        400,
+        40
+      ],
+      "material": "rust"
+    },
+    {
+      "id": "red_silo_upper_rear",
+      "center": [
+        -5210,
+        0,
+        400
+      ],
+      "size": [
+        500,
+        3520,
+        40
+      ],
+      "material": "rust"
+    },
+    {
+      "id": "blue_silo_catwalk_n",
+      "center": [
+        4275,
+        -1560,
+        400
+      ],
+      "size": [
+        2370,
+        400,
+        40
+      ],
+      "material": "rust"
+    },
+    {
+      "id": "blue_silo_catwalk_s",
+      "center": [
+        4275,
+        1560,
+        400
+      ],
+      "size": [
+        2370,
+        400,
+        40
+      ],
+      "material": "rust"
+    },
+    {
+      "id": "blue_silo_upper_rear",
+      "center": [
+        5210,
+        0,
+        400
+      ],
+      "size": [
+        500,
+        3520,
+        40
+      ],
+      "material": "rust"
+    }
   ],
   "ramps": [
-    {"id": "red_yard_ramp", "start": [-1950, 0, 0], "end": [-950, 0, 380], "width": 560, "material": "concrete"},
-    {"id": "blue_yard_ramp", "start": [1950, 0, 0], "end": [950, 0, 380], "width": 560, "material": "concrete"}
+    {
+      "id": "red_moat_west_ramp",
+      "start": [
+        -2620,
+        0,
+        0
+      ],
+      "end": [
+        -2260,
+        0,
+        220
+      ],
+      "width": 560,
+      "material": "concrete"
+    },
+    {
+      "id": "red_moat_east_ramp",
+      "start": [
+        -1180,
+        0,
+        0
+      ],
+      "end": [
+        -1500,
+        0,
+        220
+      ],
+      "width": 560,
+      "material": "concrete"
+    },
+    {
+      "id": "blue_moat_east_ramp",
+      "start": [
+        2620,
+        0,
+        0
+      ],
+      "end": [
+        2260,
+        0,
+        220
+      ],
+      "width": 560,
+      "material": "concrete"
+    },
+    {
+      "id": "blue_moat_west_ramp",
+      "start": [
+        1180,
+        0,
+        0
+      ],
+      "end": [
+        1500,
+        0,
+        220
+      ],
+      "width": 560,
+      "material": "concrete"
+    },
+    {
+      "id": "center_bunker_red_ramp",
+      "start": [
+        -880,
+        0,
+        0
+      ],
+      "end": [
+        -280,
+        0,
+        420
+      ],
+      "width": 560,
+      "material": "rust"
+    },
+    {
+      "id": "center_bunker_blue_ramp",
+      "start": [
+        880,
+        0,
+        0
+      ],
+      "end": [
+        280,
+        0,
+        420
+      ],
+      "width": 560,
+      "material": "rust"
+    },
+    {
+      "id": "red_entry_ramp_n",
+      "start": [
+        -3850,
+        -1180,
+        0
+      ],
+      "end": [
+        -3090,
+        -1180,
+        420
+      ],
+      "width": 280,
+      "material": "rust"
+    },
+    {
+      "id": "red_entry_ramp_s",
+      "start": [
+        -3850,
+        1180,
+        0
+      ],
+      "end": [
+        -3090,
+        1180,
+        420
+      ],
+      "width": 280,
+      "material": "rust"
+    },
+    {
+      "id": "blue_entry_ramp_n",
+      "start": [
+        3850,
+        -1180,
+        0
+      ],
+      "end": [
+        3090,
+        -1180,
+        420
+      ],
+      "width": 280,
+      "material": "rust"
+    },
+    {
+      "id": "blue_entry_ramp_s",
+      "start": [
+        3850,
+        1180,
+        0
+      ],
+      "end": [
+        3090,
+        1180,
+        420
+      ],
+      "width": 280,
+      "material": "rust"
+    }
   ],
   "cover": [
-    {"id": "red_warehouse", "center": [-3550, 0, 200], "size": [220, 620, 400], "material": "corrugated"},
-    {"id": "red_n_wall", "center": [-4250, -1560, 175], "size": [220, 1020, 350], "material": "concrete"},
-    {"id": "red_s_wall", "center": [-4250, 1560, 175], "size": [220, 1020, 350], "material": "concrete"},
-    {"id": "red_freight_n", "center": [-1400, -1350, 170], "size": [720, 300, 340], "material": "corrugated"},
-    {"id": "red_freight_s", "center": [-1400, 1350, 170], "size": [720, 300, 340], "material": "corrugated"},
-    {"id": "blue_warehouse", "center": [3550, 0, 200], "size": [220, 620, 400], "material": "corrugated"},
-    {"id": "blue_n_wall", "center": [4250, -1560, 175], "size": [220, 1020, 350], "material": "concrete"},
-    {"id": "blue_s_wall", "center": [4250, 1560, 175], "size": [220, 1020, 350], "material": "concrete"},
-    {"id": "blue_freight_n", "center": [1400, -1350, 170], "size": [720, 300, 340], "material": "corrugated"},
-    {"id": "blue_freight_s", "center": [1400, 1350, 170], "size": [720, 300, 340], "material": "corrugated"},
-    {"id": "well_north_tower", "center": [0, -1450, 220], "size": [440, 440, 440], "material": "rust"},
-    {"id": "well_south_tower", "center": [0, 1450, 220], "size": [440, 440, 440], "material": "rust"}
+    {
+      "id": "center_bunker_core",
+      "center": [
+        0,
+        0,
+        180
+      ],
+      "size": [
+        220,
+        620,
+        360
+      ],
+      "material": "concrete"
+    },
+    {
+      "id": "center_bunker_pillar_n",
+      "center": [
+        0,
+        -675,
+        320
+      ],
+      "size": [
+        220,
+        730,
+        640
+      ],
+      "material": "concrete"
+    },
+    {
+      "id": "center_bunker_pillar_s",
+      "center": [
+        0,
+        675,
+        320
+      ],
+      "size": [
+        220,
+        730,
+        640
+      ],
+      "material": "concrete"
+    },
+    {
+      "id": "center_bunker_arch_n",
+      "center": [
+        0,
+        -1220,
+        490
+      ],
+      "size": [
+        220,
+        360,
+        300
+      ],
+      "material": "concrete"
+    },
+    {
+      "id": "center_bunker_arch_s",
+      "center": [
+        0,
+        1220,
+        490
+      ],
+      "size": [
+        220,
+        360,
+        300
+      ],
+      "material": "concrete"
+    },
+    {
+      "id": "center_bunker_wing_n",
+      "center": [
+        0,
+        -1750,
+        320
+      ],
+      "size": [
+        220,
+        700,
+        640
+      ],
+      "material": "concrete"
+    },
+    {
+      "id": "center_bunker_wing_s",
+      "center": [
+        0,
+        1750,
+        320
+      ],
+      "size": [
+        220,
+        700,
+        640
+      ],
+      "material": "concrete"
+    },
+    {
+      "id": "red_moat_bank_mid_n",
+      "center": [
+        -1490,
+        -670,
+        90
+      ],
+      "size": [
+        80,
+        640,
+        180
+      ],
+      "material": "concrete"
+    },
+    {
+      "id": "red_moat_bank_mid_s",
+      "center": [
+        -1490,
+        670,
+        90
+      ],
+      "size": [
+        80,
+        640,
+        180
+      ],
+      "material": "concrete"
+    },
+    {
+      "id": "blue_moat_bank_mid_n",
+      "center": [
+        1490,
+        -670,
+        90
+      ],
+      "size": [
+        80,
+        640,
+        180
+      ],
+      "material": "concrete"
+    },
+    {
+      "id": "blue_moat_bank_mid_s",
+      "center": [
+        1490,
+        670,
+        90
+      ],
+      "size": [
+        80,
+        640,
+        180
+      ],
+      "material": "concrete"
+    },
+    {
+      "id": "red_facade_wing_n",
+      "center": [
+        -2720,
+        -1810,
+        330
+      ],
+      "size": [
+        120,
+        580,
+        660
+      ],
+      "material": "concrete"
+    },
+    {
+      "id": "red_facade_wing_s",
+      "center": [
+        -2720,
+        1810,
+        330
+      ],
+      "size": [
+        120,
+        580,
+        660
+      ],
+      "material": "concrete"
+    },
+    {
+      "id": "red_pipe_lintel_n",
+      "center": [
+        -2720,
+        -1370,
+        425
+      ],
+      "size": [
+        120,
+        300,
+        470
+      ],
+      "material": "concrete"
+    },
+    {
+      "id": "red_pipe_lintel_s",
+      "center": [
+        -2720,
+        1370,
+        425
+      ],
+      "size": [
+        120,
+        300,
+        470
+      ],
+      "material": "concrete"
+    },
+    {
+      "id": "red_facade_pier_n2",
+      "center": [
+        -2720,
+        -1070,
+        330
+      ],
+      "size": [
+        120,
+        300,
+        660
+      ],
+      "material": "concrete"
+    },
+    {
+      "id": "red_facade_pier_s2",
+      "center": [
+        -2720,
+        1070,
+        330
+      ],
+      "size": [
+        120,
+        300,
+        660
+      ],
+      "material": "concrete"
+    },
+    {
+      "id": "red_side_gate_lintel_n",
+      "center": [
+        -2720,
+        -760,
+        500
+      ],
+      "size": [
+        120,
+        320,
+        320
+      ],
+      "material": "concrete"
+    },
+    {
+      "id": "red_side_gate_lintel_s",
+      "center": [
+        -2720,
+        760,
+        500
+      ],
+      "size": [
+        120,
+        320,
+        320
+      ],
+      "material": "concrete"
+    },
+    {
+      "id": "red_facade_pier_n1",
+      "center": [
+        -2720,
+        -440,
+        330
+      ],
+      "size": [
+        120,
+        320,
+        660
+      ],
+      "material": "concrete"
+    },
+    {
+      "id": "red_facade_pier_s1",
+      "center": [
+        -2720,
+        440,
+        330
+      ],
+      "size": [
+        120,
+        320,
+        660
+      ],
+      "material": "concrete"
+    },
+    {
+      "id": "red_sniper_parapet_mid",
+      "center": [
+        -2720,
+        0,
+        457.5
+      ],
+      "size": [
+        120,
+        560,
+        75
+      ],
+      "material": "concrete"
+    },
+    {
+      "id": "red_pipe_roof_n",
+      "center": [
+        -2440,
+        -1370,
+        225
+      ],
+      "size": [
+        440,
+        340,
+        70
+      ],
+      "material": "rust"
+    },
+    {
+      "id": "red_pipe_roof_s",
+      "center": [
+        -2440,
+        1370,
+        225
+      ],
+      "size": [
+        440,
+        340,
+        70
+      ],
+      "material": "rust"
+    },
+    {
+      "id": "red_pipe_side_ni",
+      "center": [
+        -2440,
+        -1205,
+        95
+      ],
+      "size": [
+        440,
+        30,
+        190
+      ],
+      "material": "rust"
+    },
+    {
+      "id": "red_pipe_side_no",
+      "center": [
+        -2440,
+        -1535,
+        95
+      ],
+      "size": [
+        440,
+        30,
+        190
+      ],
+      "material": "rust"
+    },
+    {
+      "id": "red_pipe_side_si",
+      "center": [
+        -2440,
+        1205,
+        95
+      ],
+      "size": [
+        440,
+        30,
+        190
+      ],
+      "material": "rust"
+    },
+    {
+      "id": "red_pipe_side_so",
+      "center": [
+        -2440,
+        1535,
+        95
+      ],
+      "size": [
+        440,
+        30,
+        190
+      ],
+      "material": "rust"
+    },
+    {
+      "id": "red_silo_core",
+      "center": [
+        -4280,
+        0,
+        420
+      ],
+      "size": [
+        460,
+        460,
+        840
+      ],
+      "material": "concrete"
+    },
+    {
+      "id": "red_silo_collar_n",
+      "center": [
+        -4280,
+        -250,
+        420
+      ],
+      "size": [
+        320,
+        40,
+        840
+      ],
+      "material": "rust"
+    },
+    {
+      "id": "red_silo_collar_s",
+      "center": [
+        -4280,
+        250,
+        420
+      ],
+      "size": [
+        320,
+        40,
+        840
+      ],
+      "material": "rust"
+    },
+    {
+      "id": "red_entry_rib_n",
+      "center": [
+        -3500,
+        -480,
+        210
+      ],
+      "size": [
+        180,
+        120,
+        420
+      ],
+      "material": "concrete"
+    },
+    {
+      "id": "red_entry_rib_s",
+      "center": [
+        -3500,
+        480,
+        210
+      ],
+      "size": [
+        180,
+        120,
+        420
+      ],
+      "material": "concrete"
+    },
+    {
+      "id": "red_vault_wing_n",
+      "center": [
+        -4740,
+        -860,
+        190
+      ],
+      "size": [
+        120,
+        460,
+        380
+      ],
+      "material": "concrete"
+    },
+    {
+      "id": "red_vault_wing_s",
+      "center": [
+        -4740,
+        860,
+        190
+      ],
+      "size": [
+        120,
+        460,
+        380
+      ],
+      "material": "concrete"
+    },
+    {
+      "id": "red_respawn_wall_n",
+      "center": [
+        -4680,
+        -1480,
+        190
+      ],
+      "size": [
+        920,
+        120,
+        380
+      ],
+      "material": "concrete"
+    },
+    {
+      "id": "red_respawn_wall_s",
+      "center": [
+        -4680,
+        1480,
+        190
+      ],
+      "size": [
+        920,
+        120,
+        380
+      ],
+      "material": "concrete"
+    },
+    {
+      "id": "red_yard_buttress_n",
+      "center": [
+        -1800,
+        -1960,
+        240
+      ],
+      "size": [
+        780,
+        260,
+        480
+      ],
+      "material": "concrete"
+    },
+    {
+      "id": "red_yard_buttress_s",
+      "center": [
+        -1800,
+        1960,
+        240
+      ],
+      "size": [
+        780,
+        260,
+        480
+      ],
+      "material": "concrete"
+    },
+    {
+      "id": "blue_facade_wing_n",
+      "center": [
+        2720,
+        -1810,
+        330
+      ],
+      "size": [
+        120,
+        580,
+        660
+      ],
+      "material": "concrete"
+    },
+    {
+      "id": "blue_facade_wing_s",
+      "center": [
+        2720,
+        1810,
+        330
+      ],
+      "size": [
+        120,
+        580,
+        660
+      ],
+      "material": "concrete"
+    },
+    {
+      "id": "blue_pipe_lintel_n",
+      "center": [
+        2720,
+        -1370,
+        425
+      ],
+      "size": [
+        120,
+        300,
+        470
+      ],
+      "material": "concrete"
+    },
+    {
+      "id": "blue_pipe_lintel_s",
+      "center": [
+        2720,
+        1370,
+        425
+      ],
+      "size": [
+        120,
+        300,
+        470
+      ],
+      "material": "concrete"
+    },
+    {
+      "id": "blue_facade_pier_n2",
+      "center": [
+        2720,
+        -1070,
+        330
+      ],
+      "size": [
+        120,
+        300,
+        660
+      ],
+      "material": "concrete"
+    },
+    {
+      "id": "blue_facade_pier_s2",
+      "center": [
+        2720,
+        1070,
+        330
+      ],
+      "size": [
+        120,
+        300,
+        660
+      ],
+      "material": "concrete"
+    },
+    {
+      "id": "blue_side_gate_lintel_n",
+      "center": [
+        2720,
+        -760,
+        500
+      ],
+      "size": [
+        120,
+        320,
+        320
+      ],
+      "material": "concrete"
+    },
+    {
+      "id": "blue_side_gate_lintel_s",
+      "center": [
+        2720,
+        760,
+        500
+      ],
+      "size": [
+        120,
+        320,
+        320
+      ],
+      "material": "concrete"
+    },
+    {
+      "id": "blue_facade_pier_n1",
+      "center": [
+        2720,
+        -440,
+        330
+      ],
+      "size": [
+        120,
+        320,
+        660
+      ],
+      "material": "concrete"
+    },
+    {
+      "id": "blue_facade_pier_s1",
+      "center": [
+        2720,
+        440,
+        330
+      ],
+      "size": [
+        120,
+        320,
+        660
+      ],
+      "material": "concrete"
+    },
+    {
+      "id": "blue_sniper_parapet_mid",
+      "center": [
+        2720,
+        0,
+        457.5
+      ],
+      "size": [
+        120,
+        560,
+        75
+      ],
+      "material": "concrete"
+    },
+    {
+      "id": "blue_pipe_roof_n",
+      "center": [
+        2440,
+        -1370,
+        225
+      ],
+      "size": [
+        440,
+        340,
+        70
+      ],
+      "material": "rust"
+    },
+    {
+      "id": "blue_pipe_roof_s",
+      "center": [
+        2440,
+        1370,
+        225
+      ],
+      "size": [
+        440,
+        340,
+        70
+      ],
+      "material": "rust"
+    },
+    {
+      "id": "blue_pipe_side_ni",
+      "center": [
+        2440,
+        -1205,
+        95
+      ],
+      "size": [
+        440,
+        30,
+        190
+      ],
+      "material": "rust"
+    },
+    {
+      "id": "blue_pipe_side_no",
+      "center": [
+        2440,
+        -1535,
+        95
+      ],
+      "size": [
+        440,
+        30,
+        190
+      ],
+      "material": "rust"
+    },
+    {
+      "id": "blue_pipe_side_si",
+      "center": [
+        2440,
+        1205,
+        95
+      ],
+      "size": [
+        440,
+        30,
+        190
+      ],
+      "material": "rust"
+    },
+    {
+      "id": "blue_pipe_side_so",
+      "center": [
+        2440,
+        1535,
+        95
+      ],
+      "size": [
+        440,
+        30,
+        190
+      ],
+      "material": "rust"
+    },
+    {
+      "id": "blue_silo_core",
+      "center": [
+        4280,
+        0,
+        420
+      ],
+      "size": [
+        460,
+        460,
+        840
+      ],
+      "material": "concrete"
+    },
+    {
+      "id": "blue_silo_collar_n",
+      "center": [
+        4280,
+        -250,
+        420
+      ],
+      "size": [
+        320,
+        40,
+        840
+      ],
+      "material": "rust"
+    },
+    {
+      "id": "blue_silo_collar_s",
+      "center": [
+        4280,
+        250,
+        420
+      ],
+      "size": [
+        320,
+        40,
+        840
+      ],
+      "material": "rust"
+    },
+    {
+      "id": "blue_entry_rib_n",
+      "center": [
+        3500,
+        -480,
+        210
+      ],
+      "size": [
+        180,
+        120,
+        420
+      ],
+      "material": "concrete"
+    },
+    {
+      "id": "blue_entry_rib_s",
+      "center": [
+        3500,
+        480,
+        210
+      ],
+      "size": [
+        180,
+        120,
+        420
+      ],
+      "material": "concrete"
+    },
+    {
+      "id": "blue_vault_wing_n",
+      "center": [
+        4740,
+        -860,
+        190
+      ],
+      "size": [
+        120,
+        460,
+        380
+      ],
+      "material": "concrete"
+    },
+    {
+      "id": "blue_vault_wing_s",
+      "center": [
+        4740,
+        860,
+        190
+      ],
+      "size": [
+        120,
+        460,
+        380
+      ],
+      "material": "concrete"
+    },
+    {
+      "id": "blue_respawn_wall_n",
+      "center": [
+        4680,
+        -1480,
+        190
+      ],
+      "size": [
+        920,
+        120,
+        380
+      ],
+      "material": "concrete"
+    },
+    {
+      "id": "blue_respawn_wall_s",
+      "center": [
+        4680,
+        1480,
+        190
+      ],
+      "size": [
+        920,
+        120,
+        380
+      ],
+      "material": "concrete"
+    },
+    {
+      "id": "blue_yard_buttress_n",
+      "center": [
+        1800,
+        -1960,
+        240
+      ],
+      "size": [
+        780,
+        260,
+        480
+      ],
+      "material": "concrete"
+    },
+    {
+      "id": "blue_yard_buttress_s",
+      "center": [
+        1800,
+        1960,
+        240
+      ],
+      "size": [
+        780,
+        260,
+        480
+      ],
+      "material": "concrete"
+    }
   ],
   "pads": [],
+  "waterVolumes": [
+    {
+      "id": "red_green_moat",
+      "center": [
+        -1880,
+        0,
+        92.5
+      ],
+      "size": [
+        700,
+        4120,
+        185
+      ],
+      "surfaceZ": 185,
+      "color": [
+        0.16,
+        0.88,
+        0.24
+      ]
+    },
+    {
+      "id": "blue_green_moat",
+      "center": [
+        1880,
+        0,
+        92.5
+      ],
+      "size": [
+        700,
+        4120,
+        185
+      ],
+      "surfaceZ": 185,
+      "color": [
+        0.16,
+        0.88,
+        0.24
+      ]
+    }
+  ],
+  "destructibleGrates": [
+    {
+      "id": "red_grate_n",
+      "center": [
+        -2620,
+        -1370,
+        95
+      ],
+      "size": [
+        36,
+        290,
+        190
+      ],
+      "material": "rust",
+      "requiresDetpack": true,
+      "hp": 200
+    },
+    {
+      "id": "red_grate_s",
+      "center": [
+        -2620,
+        1370,
+        95
+      ],
+      "size": [
+        36,
+        290,
+        190
+      ],
+      "material": "rust",
+      "requiresDetpack": true,
+      "hp": 200
+    },
+    {
+      "id": "blue_grate_n",
+      "center": [
+        2620,
+        -1370,
+        95
+      ],
+      "size": [
+        36,
+        290,
+        190
+      ],
+      "material": "rust",
+      "requiresDetpack": true,
+      "hp": 200
+    },
+    {
+      "id": "blue_grate_s",
+      "center": [
+        2620,
+        1370,
+        95
+      ],
+      "size": [
+        36,
+        290,
+        190
+      ],
+      "material": "rust",
+      "requiresDetpack": true,
+      "hp": 200
+    }
+  ],
+  "elevators": [
+    {
+      "id": "red_silo_hoist_n",
+      "center": [
+        -4280,
+        -560,
+        16
+      ],
+      "size": [
+        220,
+        220,
+        32
+      ],
+      "bottomZ": 0,
+      "topZ": 420,
+      "period": 6.0
+    },
+    {
+      "id": "red_silo_hoist_s",
+      "center": [
+        -4280,
+        560,
+        16
+      ],
+      "size": [
+        220,
+        220,
+        32
+      ],
+      "bottomZ": 0,
+      "topZ": 420,
+      "period": 6.0
+    },
+    {
+      "id": "blue_silo_hoist_n",
+      "center": [
+        4280,
+        -560,
+        16
+      ],
+      "size": [
+        220,
+        220,
+        32
+      ],
+      "bottomZ": 0,
+      "topZ": 420,
+      "period": 6.0
+    },
+    {
+      "id": "blue_silo_hoist_s",
+      "center": [
+        4280,
+        560,
+        16
+      ],
+      "size": [
+        220,
+        220,
+        32
+      ],
+      "bottomZ": 0,
+      "topZ": 420,
+      "period": 6.0
+    }
+  ],
   "routes": [
     {
-      "id": "Overpass",
+      "id": "CenterBunkerBridge",
       "clearWidth": 180,
-      "points": [[-4300, 0, 0], [-4300, 760, 0], [-2800, 760, 0], [-2800, 0, 0], [-1950, 0, 0], [-950, 0, 380], [950, 0, 380], [1950, 0, 0], [2800, 0, 0], [2800, 760, 0], [4300, 760, 0], [4300, 0, 0]]
+      "points": [
+        [
+          -5060,
+          0,
+          0
+        ],
+        [
+          -5060,
+          340,
+          0
+        ],
+        [
+          -4580,
+          340,
+          0
+        ],
+        [
+          -3820,
+          340,
+          0
+        ],
+        [
+          -3820,
+          0,
+          0
+        ],
+        [
+          -2620,
+          0,
+          0
+        ],
+        [
+          -2260,
+          0,
+          220
+        ],
+        [
+          -1500,
+          0,
+          220
+        ],
+        [
+          -1180,
+          0,
+          0
+        ],
+        [
+          -880,
+          0,
+          0
+        ],
+        [
+          -280,
+          0,
+          420
+        ],
+        [
+          280,
+          0,
+          420
+        ],
+        [
+          880,
+          0,
+          0
+        ],
+        [
+          1180,
+          0,
+          0
+        ],
+        [
+          1500,
+          0,
+          220
+        ],
+        [
+          2260,
+          0,
+          220
+        ],
+        [
+          2620,
+          0,
+          0
+        ],
+        [
+          3820,
+          0,
+          0
+        ],
+        [
+          3820,
+          340,
+          0
+        ],
+        [
+          4580,
+          340,
+          0
+        ],
+        [
+          5060,
+          340,
+          0
+        ],
+        [
+          5060,
+          0,
+          0
+        ]
+      ]
     },
     {
-      "id": "NorthRail",
+      "id": "NorthMoatFlank",
       "clearWidth": 180,
-      "points": [[-4300, 0, 0], [-4300, -760, 0], [-2800, -760, 0], [-2800, -2100, 0], [2800, -2100, 0], [2800, -760, 0], [4300, -760, 0], [4300, 0, 0]]
+      "points": [
+        [
+          -5060,
+          0,
+          0
+        ],
+        [
+          -5060,
+          -340,
+          0
+        ],
+        [
+          -4580,
+          -340,
+          0
+        ],
+        [
+          -3820,
+          -340,
+          0
+        ],
+        [
+          -3820,
+          -760,
+          0
+        ],
+        [
+          -2080,
+          -760,
+          0
+        ],
+        [
+          -2080,
+          -1220,
+          0
+        ],
+        [
+          2080,
+          -1220,
+          0
+        ],
+        [
+          2080,
+          -760,
+          0
+        ],
+        [
+          3820,
+          -760,
+          0
+        ],
+        [
+          3820,
+          -340,
+          0
+        ],
+        [
+          4580,
+          -340,
+          0
+        ],
+        [
+          5060,
+          -340,
+          0
+        ],
+        [
+          5060,
+          0,
+          0
+        ]
+      ]
     },
     {
-      "id": "SouthRail",
+      "id": "SouthMoatFlank",
       "clearWidth": 180,
-      "points": [[-4300, 0, 0], [-4300, 760, 0], [-2800, 760, 0], [-2800, 2100, 0], [2800, 2100, 0], [2800, 760, 0], [4300, 760, 0], [4300, 0, 0]]
+      "points": [
+        [
+          -5060,
+          0,
+          0
+        ],
+        [
+          -5060,
+          340,
+          0
+        ],
+        [
+          -4580,
+          340,
+          0
+        ],
+        [
+          -3820,
+          340,
+          0
+        ],
+        [
+          -3820,
+          760,
+          0
+        ],
+        [
+          -2080,
+          760,
+          0
+        ],
+        [
+          -2080,
+          1220,
+          0
+        ],
+        [
+          2080,
+          1220,
+          0
+        ],
+        [
+          2080,
+          760,
+          0
+        ],
+        [
+          3820,
+          760,
+          0
+        ],
+        [
+          3820,
+          340,
+          0
+        ],
+        [
+          4580,
+          340,
+          0
+        ],
+        [
+          5060,
+          340,
+          0
+        ],
+        [
+          5060,
+          0,
+          0
+        ]
+      ]
     }
   ],
   "links": [
-    {"id": "west_track_cross", "clearWidth": 180, "points": [[-620, -2100, 0], [-620, 2100, 0]]},
-    {"id": "east_track_cross", "clearWidth": 180, "points": [[620, -2100, 0], [620, 2100, 0]]}
+    {
+      "id": "red_moat_cross_n",
+      "clearWidth": 180,
+      "points": [
+        [
+          -1880,
+          -1220,
+          0
+        ],
+        [
+          -1880,
+          -400,
+          0
+        ]
+      ]
+    },
+    {
+      "id": "blue_moat_cross_n",
+      "clearWidth": 180,
+      "points": [
+        [
+          1880,
+          -1220,
+          0
+        ],
+        [
+          1880,
+          -400,
+          0
+        ]
+      ]
+    },
+    {
+      "id": "red_yard_cross",
+      "clearWidth": 180,
+      "points": [
+        [
+          -1030,
+          -1220,
+          0
+        ],
+        [
+          -1030,
+          1220,
+          0
+        ]
+      ]
+    },
+    {
+      "id": "blue_yard_cross",
+      "clearWidth": 180,
+      "points": [
+        [
+          1030,
+          -1220,
+          0
+        ],
+        [
+          1030,
+          1220,
+          0
+        ]
+      ]
+    },
+    {
+      "id": "red_sniper_walkway",
+      "clearWidth": 180,
+      "points": [
+        [
+          -2920,
+          -1180,
+          420
+        ],
+        [
+          -2920,
+          1180,
+          420
+        ]
+      ]
+    },
+    {
+      "id": "blue_sniper_walkway",
+      "clearWidth": 180,
+      "points": [
+        [
+          2920,
+          -1180,
+          420
+        ],
+        [
+          2920,
+          1180,
+          420
+        ]
+      ]
+    },
+    {
+      "id": "red_entry_to_sniper_n",
+      "clearWidth": 180,
+      "points": [
+        [
+          -3850,
+          -1180,
+          0
+        ],
+        [
+          -3090,
+          -1180,
+          420
+        ],
+        [
+          -2920,
+          -1180,
+          420
+        ]
+      ]
+    },
+    {
+      "id": "red_entry_to_sniper_s",
+      "clearWidth": 180,
+      "points": [
+        [
+          -3850,
+          1180,
+          0
+        ],
+        [
+          -3090,
+          1180,
+          420
+        ],
+        [
+          -2920,
+          1180,
+          420
+        ]
+      ]
+    },
+    {
+      "id": "blue_entry_to_sniper_n",
+      "clearWidth": 180,
+      "points": [
+        [
+          3850,
+          -1180,
+          0
+        ],
+        [
+          3090,
+          -1180,
+          420
+        ],
+        [
+          2920,
+          -1180,
+          420
+        ]
+      ]
+    },
+    {
+      "id": "blue_entry_to_sniper_s",
+      "clearWidth": 180,
+      "points": [
+        [
+          3850,
+          1180,
+          0
+        ],
+        [
+          3090,
+          1180,
+          420
+        ],
+        [
+          2920,
+          1180,
+          420
+        ]
+      ]
+    },
+    {
+      "id": "red_moat_cross_s",
+      "clearWidth": 180,
+      "points": [
+        [
+          -1880,
+          1220,
+          0
+        ],
+        [
+          -1880,
+          400,
+          0
+        ]
+      ]
+    },
+    {
+      "id": "blue_moat_cross_s",
+      "clearWidth": 180,
+      "points": [
+        [
+          1880,
+          1220,
+          0
+        ],
+        [
+          1880,
+          400,
+          0
+        ]
+      ]
+    }
   ]
 }

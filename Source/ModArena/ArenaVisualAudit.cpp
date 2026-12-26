@@ -577,7 +577,7 @@ class FAuditRunner final : public IAutomationLatentCommand
             const auto Gun = Item.GetComponentTransform();
             const FVector Tip = Gun.TransformPosition(ArenaView::Muzzle(Row.Form));
             const FVector Axis = Gun.GetUnitAxis(EAxis::X);
-            const FVector Far = Tip + Axis * (Rail ? 8000. : 1100.);
+            const FVector Far = Tip + Axis * (Rail ? 8000. : 1966.);
             FHitResult Hit;
             FCollisionQueryParams Query(SCENE_QUERY_STAT(BeamReview),false,ThirdPersonRig.Get());
             Query.AddIgnoredActor(Hero.Get());

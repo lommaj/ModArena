@@ -40,12 +40,12 @@ constexpr FRule Rule(uint8 Slot,bool Alt=false)
     case Duet:   return Alt?FRule{ 0,0,125,20,1,5000,  0,  0,  0,   0}:FRule{ 0,0,240,22,1,5000,  0,  0,  0,   0};
     case Loop:   return Alt?FRule{24,2,620,65,1,2400,240, 60,220,2200}:FRule{24,1,360,45,1,2800,  0,  0,280,2600};
     case Vault:  return Alt?FRule{24,3,880,85,1,2200,280, 75,240,1320}:FRule{24,1,320,32,1,2000,140, 32,220,1450};
-    case Chorus: return Alt?FRule{45,1, 65,14,1,1150,  0,  0,  0,   0}:FRule{45,1,110,22,1,2600,  0,  0,180,2400};
+    case Chorus: return Alt?FRule{45,1, 65, 7,1,1150,  0,  0,  0,   0}:FRule{45,1,110,22,1,2600,  0,  0,180,2400};
     case Needle: return Alt?FRule{14,1,820,65,1,8000,  0,  0,  0,   0}:FRule{14,1,680,50,1,8000,  0,  0,  0,   0};
     case Nexus:  return Alt?FRule{24,2,560,55,1,2800,210, 50,340, 950}:FRule{24,1,420,45,1,6500,480,150,  0,   0};
     case Bloom:  return Alt?FRule{16,2,780,85,1,1900,260, 75,220,1550}:FRule{16,1,620,16,9,1500,  0,  0, 95,2500};
     case Wisp:   return Alt?FRule{16,2,820,65,3,2400,240, 64,260,1350}:FRule{16,1,480,95,1,4200,310, 85,260,2100};
-    case Crown:        return Alt?FRule{ 1,1,1600,250,1,4500,720,200,360,1350}:FRule{ 1,1,1600,250,1,4500,720,200,360,1050};
+    case Crown:        return Alt?FRule{ 1,1,1600,250,1,4500,2000,200,360,1350}:FRule{ 1,1,1600,250,1,4500,2000,200,360,1050};
     case ImpactHammer: return Alt?FRule{ 0,0, 380, 35,1, 260,  0,  0,  0,   0}:FRule{ 0,0, 480,110,1, 220,  0,  0,  0,   0};
     case Minigun:      return Alt?FRule{60,1,  55, 14,1,4500,  0,  0,  0,   0}:FRule{60,1,  85, 14,1,5500,  0,  0,  0,   0};
     case Translocator: return Alt?FRule{ 0,0, 420,250,1,6000,  0,  0,  0,   0}:FRule{ 0,0, 420,  1,1,3200,  0,  0,220,1650};
@@ -58,7 +58,7 @@ constexpr FRule Rule(uint8 Slot,bool Alt=false)
 constexpr int32 HeadDamage(uint8 Slot,bool Alt)
 {
     if(Slot==Needle) return Alt?130:110;
-    if(!Alt && (Slot==Duet || Slot==Loop)) return Rule(Slot).Value*2;
+    if(!Alt && Slot==Loop) return Rule(Slot).Value*2;
     return 0;
 }
 

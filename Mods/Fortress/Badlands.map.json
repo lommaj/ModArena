@@ -1,84 +1,1679 @@
 {
-  "version": 1,
+  "version": 2,
   "id": "Badlands",
-  "sourceId": "q3f_badlands",
+  "sourceId": "tfc_badlands",
   "mode": "CTF",
   "units": "cm",
-  "bounds": [5000, 2500, 1550],
-  "ground": {"id": "mesa_floor", "center": [0, 0, -45], "size": [10000, 5000, 90], "material": "concrete"},
+  "bounds": [
+    5600,
+    2100,
+    1800
+  ],
+  "ground": {
+    "id": "canyon_floor",
+    "center": [
+      0,
+      0,
+      -45
+    ],
+    "size": [
+      11200,
+      4200,
+      90
+    ],
+    "material": "concrete"
+  },
   "teams": [
     {
       "id": "red",
-      "flag": [-4100, 0, 0],
-      "capture": [-4100, 0, 0],
+      "flag": [
+        -4860,
+        0,
+        0
+      ],
+      "capture": [
+        -4860,
+        0,
+        0
+      ],
       "captureRadius": 135,
       "spawnYaw": 0,
-      "spawns": [[-4500, -1300, 0], [-4500, -1720, 0], [-4500, 1300, 0], [-4500, 1720, 0]],
+      "spawns": [
+        [
+          -5140,
+          -1480,
+          0
+        ],
+        [
+          -4240,
+          -1580,
+          0
+        ],
+        [
+          -5140,
+          1480,
+          0
+        ],
+        [
+          -4240,
+          1580,
+          0
+        ]
+      ],
       "spawnExits": [
-        {"id": "red_n_in", "clearWidth": 180, "points": [[-4500, -1300, 0], [-4500, 0, 0], [-4100, 0, 0]]},
-        {"id": "red_n_out", "clearWidth": 180, "points": [[-4500, -1720, 0], [-4500, -2200, 0], [-2700, -2200, 0], [-2700, -720, 0], [-4100, -720, 0], [-4100, 0, 0]]},
-        {"id": "red_s_in", "clearWidth": 180, "points": [[-4500, 1300, 0], [-4500, 0, 0], [-4100, 0, 0]]},
-        {"id": "red_s_out", "clearWidth": 180, "points": [[-4500, 1720, 0], [-4500, 2200, 0], [-2700, 2200, 0], [-2700, 720, 0], [-4100, 720, 0], [-4100, 0, 0]]}
+        {
+          "id": "red_exit_0",
+          "clearWidth": 180,
+          "points": [
+            [
+              -5140,
+              -1480,
+              0
+            ],
+            [
+              -4900,
+              -1480,
+              0
+            ],
+            [
+              -4900,
+              -420,
+              0
+            ],
+            [
+              -4860,
+              0,
+              0
+            ]
+          ]
+        },
+        {
+          "id": "red_exit_1",
+          "clearWidth": 180,
+          "points": [
+            [
+              -4240,
+              -1580,
+              0
+            ],
+            [
+              -4900,
+              -1580,
+              0
+            ],
+            [
+              -4900,
+              -420,
+              0
+            ],
+            [
+              -4860,
+              0,
+              0
+            ]
+          ]
+        },
+        {
+          "id": "red_exit_2",
+          "clearWidth": 180,
+          "points": [
+            [
+              -5140,
+              1480,
+              0
+            ],
+            [
+              -4900,
+              1480,
+              0
+            ],
+            [
+              -4900,
+              420,
+              0
+            ],
+            [
+              -4860,
+              0,
+              0
+            ]
+          ]
+        },
+        {
+          "id": "red_exit_3",
+          "clearWidth": 180,
+          "points": [
+            [
+              -4240,
+              1580,
+              0
+            ],
+            [
+              -4900,
+              1580,
+              0
+            ],
+            [
+              -4900,
+              420,
+              0
+            ],
+            [
+              -4860,
+              0,
+              0
+            ]
+          ]
+        }
       ],
       "returns": []
     },
     {
       "id": "blue",
-      "flag": [4100, 0, 0],
-      "capture": [4100, 0, 0],
+      "flag": [
+        4860,
+        0,
+        0
+      ],
+      "capture": [
+        4860,
+        0,
+        0
+      ],
       "captureRadius": 135,
       "spawnYaw": 180,
-      "spawns": [[4500, -1300, 0], [4500, -1720, 0], [4500, 1300, 0], [4500, 1720, 0]],
+      "spawns": [
+        [
+          5140,
+          -1480,
+          0
+        ],
+        [
+          4240,
+          -1580,
+          0
+        ],
+        [
+          5140,
+          1480,
+          0
+        ],
+        [
+          4240,
+          1580,
+          0
+        ]
+      ],
       "spawnExits": [
-        {"id": "blue_n_in", "clearWidth": 180, "points": [[4500, -1300, 0], [4500, 0, 0], [4100, 0, 0]]},
-        {"id": "blue_n_out", "clearWidth": 180, "points": [[4500, -1720, 0], [4500, -2200, 0], [2700, -2200, 0], [2700, -720, 0], [4100, -720, 0], [4100, 0, 0]]},
-        {"id": "blue_s_in", "clearWidth": 180, "points": [[4500, 1300, 0], [4500, 0, 0], [4100, 0, 0]]},
-        {"id": "blue_s_out", "clearWidth": 180, "points": [[4500, 1720, 0], [4500, 2200, 0], [2700, 2200, 0], [2700, 720, 0], [4100, 720, 0], [4100, 0, 0]]}
+        {
+          "id": "blue_exit_0",
+          "clearWidth": 180,
+          "points": [
+            [
+              5140,
+              -1480,
+              0
+            ],
+            [
+              4900,
+              -1480,
+              0
+            ],
+            [
+              4900,
+              -420,
+              0
+            ],
+            [
+              4860,
+              0,
+              0
+            ]
+          ]
+        },
+        {
+          "id": "blue_exit_1",
+          "clearWidth": 180,
+          "points": [
+            [
+              4240,
+              -1580,
+              0
+            ],
+            [
+              4900,
+              -1580,
+              0
+            ],
+            [
+              4900,
+              -420,
+              0
+            ],
+            [
+              4860,
+              0,
+              0
+            ]
+          ]
+        },
+        {
+          "id": "blue_exit_2",
+          "clearWidth": 180,
+          "points": [
+            [
+              5140,
+              1480,
+              0
+            ],
+            [
+              4900,
+              1480,
+              0
+            ],
+            [
+              4900,
+              420,
+              0
+            ],
+            [
+              4860,
+              0,
+              0
+            ]
+          ]
+        },
+        {
+          "id": "blue_exit_3",
+          "clearWidth": 180,
+          "points": [
+            [
+              4240,
+              1580,
+              0
+            ],
+            [
+              4900,
+              1580,
+              0
+            ],
+            [
+              4900,
+              420,
+              0
+            ],
+            [
+              4860,
+              0,
+              0
+            ]
+          ]
+        }
       ],
       "returns": []
     }
   ],
   "decks": [
-    {"id": "spire_ridge", "center": [0, 0, 336], "size": [1700, 560, 48], "material": "rust"}
+    {
+      "id": "high_canyon_bridge",
+      "center": [
+        0,
+        0,
+        398
+      ],
+      "size": [
+        2800,
+        440,
+        44
+      ],
+      "material": "concrete"
+    },
+    {
+      "id": "red_upper_battlements",
+      "center": [
+        -1760,
+        0,
+        398
+      ],
+      "size": [
+        720,
+        1880,
+        44
+      ],
+      "material": "concrete"
+    },
+    {
+      "id": "blue_upper_battlements",
+      "center": [
+        1760,
+        0,
+        398
+      ],
+      "size": [
+        720,
+        1880,
+        44
+      ],
+      "material": "concrete"
+    },
+    {
+      "id": "red_pillbox_deck_n",
+      "center": [
+        -2640,
+        -1180,
+        398
+      ],
+      "size": [
+        1040,
+        560,
+        44
+      ],
+      "material": "concrete"
+    },
+    {
+      "id": "red_pillbox_deck_s",
+      "center": [
+        -2640,
+        1180,
+        398
+      ],
+      "size": [
+        1040,
+        560,
+        44
+      ],
+      "material": "concrete"
+    },
+    {
+      "id": "blue_pillbox_deck_n",
+      "center": [
+        2640,
+        -1180,
+        398
+      ],
+      "size": [
+        1040,
+        560,
+        44
+      ],
+      "material": "concrete"
+    },
+    {
+      "id": "blue_pillbox_deck_s",
+      "center": [
+        2640,
+        1180,
+        398
+      ],
+      "size": [
+        1040,
+        560,
+        44
+      ],
+      "material": "concrete"
+    },
+    {
+      "id": "red_upper_hall_n",
+      "center": [
+        -1760,
+        -1180,
+        398
+      ],
+      "size": [
+        720,
+        480,
+        44
+      ],
+      "material": "rust"
+    },
+    {
+      "id": "red_upper_hall_s",
+      "center": [
+        -1760,
+        1180,
+        398
+      ],
+      "size": [
+        720,
+        480,
+        44
+      ],
+      "material": "rust"
+    },
+    {
+      "id": "blue_upper_hall_n",
+      "center": [
+        1760,
+        -1180,
+        398
+      ],
+      "size": [
+        720,
+        480,
+        44
+      ],
+      "material": "rust"
+    },
+    {
+      "id": "blue_upper_hall_s",
+      "center": [
+        1760,
+        1180,
+        398
+      ],
+      "size": [
+        720,
+        480,
+        44
+      ],
+      "material": "rust"
+    },
+    {
+      "id": "rock_arch_ledge_n",
+      "center": [
+        0,
+        -1480,
+        398
+      ],
+      "size": [
+        1800,
+        420,
+        44
+      ],
+      "material": "concrete"
+    },
+    {
+      "id": "rock_arch_ledge_s",
+      "center": [
+        0,
+        1480,
+        398
+      ],
+      "size": [
+        1800,
+        420,
+        44
+      ],
+      "material": "concrete"
+    }
   ],
   "ramps": [
-    {"id": "red_spire_ramp", "start": [-1750, 0, 0], "end": [-850, 0, 360], "width": 560, "material": "concrete"},
-    {"id": "blue_spire_ramp", "start": [1750, 0, 0], "end": [850, 0, 360], "width": 560, "material": "concrete"}
+    {
+      "id": "red_main_bridge_ramp",
+      "start": [
+        -2780,
+        0,
+        0
+      ],
+      "end": [
+        -2120,
+        0,
+        420
+      ],
+      "width": 440,
+      "material": "concrete"
+    },
+    {
+      "id": "blue_main_bridge_ramp",
+      "start": [
+        2780,
+        0,
+        0
+      ],
+      "end": [
+        2120,
+        0,
+        420
+      ],
+      "width": 440,
+      "material": "concrete"
+    },
+    {
+      "id": "red_spiral_ramp_n",
+      "start": [
+        -3860,
+        -1180,
+        0
+      ],
+      "end": [
+        -3160,
+        -1180,
+        420
+      ],
+      "width": 380,
+      "material": "rust"
+    },
+    {
+      "id": "red_spiral_ramp_s",
+      "start": [
+        -3860,
+        1180,
+        0
+      ],
+      "end": [
+        -3160,
+        1180,
+        420
+      ],
+      "width": 380,
+      "material": "rust"
+    },
+    {
+      "id": "blue_spiral_ramp_n",
+      "start": [
+        3860,
+        -1180,
+        0
+      ],
+      "end": [
+        3160,
+        -1180,
+        420
+      ],
+      "width": 380,
+      "material": "rust"
+    },
+    {
+      "id": "blue_spiral_ramp_s",
+      "start": [
+        3860,
+        1180,
+        0
+      ],
+      "end": [
+        3160,
+        1180,
+        420
+      ],
+      "width": 380,
+      "material": "rust"
+    },
+    {
+      "id": "canyon_arch_red_ramp_n",
+      "start": [
+        -1480,
+        -1480,
+        0
+      ],
+      "end": [
+        -900,
+        -1480,
+        420
+      ],
+      "width": 360,
+      "material": "concrete"
+    },
+    {
+      "id": "canyon_arch_blue_ramp_n",
+      "start": [
+        1480,
+        -1480,
+        0
+      ],
+      "end": [
+        900,
+        -1480,
+        420
+      ],
+      "width": 360,
+      "material": "concrete"
+    },
+    {
+      "id": "canyon_arch_red_ramp_s",
+      "start": [
+        -1480,
+        1480,
+        0
+      ],
+      "end": [
+        -900,
+        1480,
+        420
+      ],
+      "width": 360,
+      "material": "concrete"
+    },
+    {
+      "id": "canyon_arch_blue_ramp_s",
+      "start": [
+        1480,
+        1480,
+        0
+      ],
+      "end": [
+        900,
+        1480,
+        420
+      ],
+      "width": 360,
+      "material": "concrete"
+    }
   ],
   "cover": [
-    {"id": "red_bunker", "center": [-3350, 0, 185], "size": [220, 580, 370], "material": "corrugated"},
-    {"id": "red_n_cliff", "center": [-4060, -1500, 175], "size": [220, 980, 350], "material": "concrete"},
-    {"id": "red_s_cliff", "center": [-4060, 1500, 175], "size": [220, 980, 350], "material": "concrete"},
-    {"id": "red_mesa_n", "center": [-1850, -1250, 210], "size": [520, 400, 420], "material": "rust"},
-    {"id": "red_mesa_s", "center": [-1850, 1250, 210], "size": [520, 400, 420], "material": "rust"},
-    {"id": "blue_bunker", "center": [3350, 0, 185], "size": [220, 580, 370], "material": "corrugated"},
-    {"id": "blue_n_cliff", "center": [4060, -1500, 175], "size": [220, 980, 350], "material": "concrete"},
-    {"id": "blue_s_cliff", "center": [4060, 1500, 175], "size": [220, 980, 350], "material": "concrete"},
-    {"id": "blue_mesa_n", "center": [1850, -1250, 210], "size": [520, 400, 420], "material": "rust"},
-    {"id": "blue_mesa_s", "center": [1850, 1250, 210], "size": [520, 400, 420], "material": "rust"},
-    {"id": "canyon_rock_n", "center": [0, -1480, 190], "size": [680, 340, 380], "material": "concrete"},
-    {"id": "canyon_rock_s", "center": [0, 1480, 190], "size": [680, 340, 380], "material": "concrete"}
+    {
+      "id": "canyon_cliff_wall_n1",
+      "center": [
+        -760,
+        -1960,
+        520
+      ],
+      "size": [
+        1480,
+        260,
+        1040
+      ],
+      "material": "rust"
+    },
+    {
+      "id": "canyon_cliff_wall_n2",
+      "center": [
+        760,
+        -1960,
+        560
+      ],
+      "size": [
+        1480,
+        260,
+        1120
+      ],
+      "material": "rust"
+    },
+    {
+      "id": "canyon_cliff_wall_s1",
+      "center": [
+        -760,
+        1960,
+        520
+      ],
+      "size": [
+        1480,
+        260,
+        1040
+      ],
+      "material": "rust"
+    },
+    {
+      "id": "canyon_cliff_wall_s2",
+      "center": [
+        760,
+        1960,
+        560
+      ],
+      "size": [
+        1480,
+        260,
+        1120
+      ],
+      "material": "rust"
+    },
+    {
+      "id": "canyon_bridge_pier_n",
+      "center": [
+        0,
+        -540,
+        210
+      ],
+      "size": [
+        480,
+        320,
+        420
+      ],
+      "material": "concrete"
+    },
+    {
+      "id": "canyon_bridge_pier_s",
+      "center": [
+        0,
+        540,
+        210
+      ],
+      "size": [
+        480,
+        320,
+        420
+      ],
+      "material": "concrete"
+    },
+    {
+      "id": "bridge_curb_n",
+      "center": [
+        0,
+        -210,
+        442.5
+      ],
+      "size": [
+        2760,
+        20,
+        45
+      ],
+      "material": "concrete"
+    },
+    {
+      "id": "bridge_curb_s",
+      "center": [
+        0,
+        210,
+        442.5
+      ],
+      "size": [
+        2760,
+        20,
+        45
+      ],
+      "material": "concrete"
+    },
+    {
+      "id": "red_cliff_headwall_n",
+      "center": [
+        -2760,
+        -1720,
+        440
+      ],
+      "size": [
+        240,
+        740,
+        880
+      ],
+      "material": "rust"
+    },
+    {
+      "id": "red_cliff_headwall_s",
+      "center": [
+        -2760,
+        1720,
+        440
+      ],
+      "size": [
+        240,
+        740,
+        880
+      ],
+      "material": "rust"
+    },
+    {
+      "id": "red_pillbox_front_n",
+      "center": [
+        -2120,
+        -1400,
+        462
+      ],
+      "size": [
+        80,
+        160,
+        84
+      ],
+      "material": "concrete"
+    },
+    {
+      "id": "red_pillbox_roof_n",
+      "center": [
+        -2340,
+        -1180,
+        680
+      ],
+      "size": [
+        520,
+        560,
+        40
+      ],
+      "material": "concrete"
+    },
+    {
+      "id": "red_pillbox_front_s",
+      "center": [
+        -2120,
+        1400,
+        462
+      ],
+      "size": [
+        80,
+        160,
+        84
+      ],
+      "material": "concrete"
+    },
+    {
+      "id": "red_pillbox_roof_s",
+      "center": [
+        -2340,
+        1180,
+        680
+      ],
+      "size": [
+        520,
+        560,
+        40
+      ],
+      "material": "concrete"
+    },
+    {
+      "id": "red_pillbox_pillar_no",
+      "center": [
+        -2120,
+        -1460,
+        582
+      ],
+      "size": [
+        80,
+        60,
+        156
+      ],
+      "material": "concrete"
+    },
+    {
+      "id": "red_pillbox_pillar_ni",
+      "center": [
+        -2120,
+        -1340,
+        582
+      ],
+      "size": [
+        80,
+        60,
+        156
+      ],
+      "material": "concrete"
+    },
+    {
+      "id": "red_pillbox_pillar_so",
+      "center": [
+        -2120,
+        1460,
+        582
+      ],
+      "size": [
+        80,
+        60,
+        156
+      ],
+      "material": "concrete"
+    },
+    {
+      "id": "red_pillbox_pillar_si",
+      "center": [
+        -2120,
+        1340,
+        582
+      ],
+      "size": [
+        80,
+        60,
+        156
+      ],
+      "material": "concrete"
+    },
+    {
+      "id": "red_drop_shaft_w",
+      "center": [
+        -3400,
+        -480,
+        210
+      ],
+      "size": [
+        60,
+        220,
+        420
+      ],
+      "material": "rust"
+    },
+    {
+      "id": "red_drop_shaft_e",
+      "center": [
+        -3400,
+        480,
+        210
+      ],
+      "size": [
+        60,
+        220,
+        420
+      ],
+      "material": "rust"
+    },
+    {
+      "id": "red_vault_screen",
+      "center": [
+        -4240,
+        0,
+        210
+      ],
+      "size": [
+        200,
+        520,
+        420
+      ],
+      "material": "concrete"
+    },
+    {
+      "id": "red_vault_wing_n",
+      "center": [
+        -4480,
+        -820,
+        210
+      ],
+      "size": [
+        180,
+        460,
+        420
+      ],
+      "material": "rust"
+    },
+    {
+      "id": "red_vault_wing_s",
+      "center": [
+        -4480,
+        820,
+        210
+      ],
+      "size": [
+        180,
+        460,
+        420
+      ],
+      "material": "rust"
+    },
+    {
+      "id": "red_lower_tunnel_n",
+      "center": [
+        -1680,
+        -640,
+        185
+      ],
+      "size": [
+        480,
+        180,
+        370
+      ],
+      "material": "concrete"
+    },
+    {
+      "id": "red_lower_tunnel_s",
+      "center": [
+        -1680,
+        640,
+        185
+      ],
+      "size": [
+        480,
+        180,
+        370
+      ],
+      "material": "concrete"
+    },
+    {
+      "id": "red_battlement_parapet_n",
+      "center": [
+        -1430,
+        -560,
+        460
+      ],
+      "size": [
+        60,
+        620,
+        80
+      ],
+      "material": "concrete"
+    },
+    {
+      "id": "red_battlement_parapet_s",
+      "center": [
+        -1430,
+        560,
+        460
+      ],
+      "size": [
+        60,
+        620,
+        80
+      ],
+      "material": "concrete"
+    },
+    {
+      "id": "blue_cliff_headwall_n",
+      "center": [
+        2760,
+        -1720,
+        440
+      ],
+      "size": [
+        240,
+        740,
+        880
+      ],
+      "material": "rust"
+    },
+    {
+      "id": "blue_cliff_headwall_s",
+      "center": [
+        2760,
+        1720,
+        440
+      ],
+      "size": [
+        240,
+        740,
+        880
+      ],
+      "material": "rust"
+    },
+    {
+      "id": "blue_pillbox_front_n",
+      "center": [
+        2120,
+        -1400,
+        462
+      ],
+      "size": [
+        80,
+        160,
+        84
+      ],
+      "material": "concrete"
+    },
+    {
+      "id": "blue_pillbox_roof_n",
+      "center": [
+        2340,
+        -1180,
+        680
+      ],
+      "size": [
+        520,
+        560,
+        40
+      ],
+      "material": "concrete"
+    },
+    {
+      "id": "blue_pillbox_front_s",
+      "center": [
+        2120,
+        1400,
+        462
+      ],
+      "size": [
+        80,
+        160,
+        84
+      ],
+      "material": "concrete"
+    },
+    {
+      "id": "blue_pillbox_roof_s",
+      "center": [
+        2340,
+        1180,
+        680
+      ],
+      "size": [
+        520,
+        560,
+        40
+      ],
+      "material": "concrete"
+    },
+    {
+      "id": "blue_pillbox_pillar_no",
+      "center": [
+        2120,
+        -1460,
+        582
+      ],
+      "size": [
+        80,
+        60,
+        156
+      ],
+      "material": "concrete"
+    },
+    {
+      "id": "blue_pillbox_pillar_ni",
+      "center": [
+        2120,
+        -1340,
+        582
+      ],
+      "size": [
+        80,
+        60,
+        156
+      ],
+      "material": "concrete"
+    },
+    {
+      "id": "blue_pillbox_pillar_so",
+      "center": [
+        2120,
+        1460,
+        582
+      ],
+      "size": [
+        80,
+        60,
+        156
+      ],
+      "material": "concrete"
+    },
+    {
+      "id": "blue_pillbox_pillar_si",
+      "center": [
+        2120,
+        1340,
+        582
+      ],
+      "size": [
+        80,
+        60,
+        156
+      ],
+      "material": "concrete"
+    },
+    {
+      "id": "blue_drop_shaft_w",
+      "center": [
+        3400,
+        -480,
+        210
+      ],
+      "size": [
+        60,
+        220,
+        420
+      ],
+      "material": "rust"
+    },
+    {
+      "id": "blue_drop_shaft_e",
+      "center": [
+        3400,
+        480,
+        210
+      ],
+      "size": [
+        60,
+        220,
+        420
+      ],
+      "material": "rust"
+    },
+    {
+      "id": "blue_vault_screen",
+      "center": [
+        4240,
+        0,
+        210
+      ],
+      "size": [
+        200,
+        520,
+        420
+      ],
+      "material": "concrete"
+    },
+    {
+      "id": "blue_vault_wing_n",
+      "center": [
+        4480,
+        -820,
+        210
+      ],
+      "size": [
+        180,
+        460,
+        420
+      ],
+      "material": "rust"
+    },
+    {
+      "id": "blue_vault_wing_s",
+      "center": [
+        4480,
+        820,
+        210
+      ],
+      "size": [
+        180,
+        460,
+        420
+      ],
+      "material": "rust"
+    },
+    {
+      "id": "blue_lower_tunnel_n",
+      "center": [
+        1680,
+        -640,
+        185
+      ],
+      "size": [
+        480,
+        180,
+        370
+      ],
+      "material": "concrete"
+    },
+    {
+      "id": "blue_lower_tunnel_s",
+      "center": [
+        1680,
+        640,
+        185
+      ],
+      "size": [
+        480,
+        180,
+        370
+      ],
+      "material": "concrete"
+    },
+    {
+      "id": "blue_battlement_parapet_n",
+      "center": [
+        1430,
+        -560,
+        460
+      ],
+      "size": [
+        60,
+        620,
+        80
+      ],
+      "material": "concrete"
+    },
+    {
+      "id": "blue_battlement_parapet_s",
+      "center": [
+        1430,
+        560,
+        460
+      ],
+      "size": [
+        60,
+        620,
+        80
+      ],
+      "material": "concrete"
+    }
   ],
   "pads": [],
   "routes": [
     {
-      "id": "SpireBridge",
+      "id": "HighCanyonBridge",
       "clearWidth": 180,
-      "points": [[-4100, 0, 0], [-4100, 720, 0], [-2700, 720, 0], [-2700, 0, 0], [-1750, 0, 0], [-850, 0, 360], [850, 0, 360], [1750, 0, 0], [2700, 0, 0], [2700, 720, 0], [4100, 720, 0], [4100, 0, 0]]
+      "points": [
+        [
+          -4860,
+          0,
+          0
+        ],
+        [
+          -4860,
+          420,
+          0
+        ],
+        [
+          -3900,
+          420,
+          0
+        ],
+        [
+          -3900,
+          0,
+          0
+        ],
+        [
+          -2780,
+          0,
+          0
+        ],
+        [
+          -2120,
+          0,
+          420
+        ],
+        [
+          -1400,
+          0,
+          420
+        ],
+        [
+          1400,
+          0,
+          420
+        ],
+        [
+          2120,
+          0,
+          420
+        ],
+        [
+          2780,
+          0,
+          0
+        ],
+        [
+          3900,
+          0,
+          0
+        ],
+        [
+          3900,
+          420,
+          0
+        ],
+        [
+          4860,
+          420,
+          0
+        ],
+        [
+          4860,
+          0,
+          0
+        ]
+      ]
     },
     {
-      "id": "NorthValley",
+      "id": "NorthCanyonFloor",
       "clearWidth": 180,
-      "points": [[-4100, 0, 0], [-4100, -720, 0], [-2700, -720, 0], [-2700, -2050, 0], [2700, -2050, 0], [2700, -720, 0], [4100, -720, 0], [4100, 0, 0]]
+      "points": [
+        [
+          -4860,
+          0,
+          0
+        ],
+        [
+          -4860,
+          -420,
+          0
+        ],
+        [
+          -3900,
+          -420,
+          0
+        ],
+        [
+          -3900,
+          -900,
+          0
+        ],
+        [
+          -1200,
+          -900,
+          0
+        ],
+        [
+          1200,
+          -900,
+          0
+        ],
+        [
+          3900,
+          -900,
+          0
+        ],
+        [
+          3900,
+          -420,
+          0
+        ],
+        [
+          4860,
+          -420,
+          0
+        ],
+        [
+          4860,
+          0,
+          0
+        ]
+      ]
     },
     {
-      "id": "SouthValley",
+      "id": "SouthCanyonFloor",
       "clearWidth": 180,
-      "points": [[-4100, 0, 0], [-4100, 720, 0], [-2700, 720, 0], [-2700, 2050, 0], [2700, 2050, 0], [2700, 720, 0], [4100, 720, 0], [4100, 0, 0]]
+      "points": [
+        [
+          -4860,
+          0,
+          0
+        ],
+        [
+          -4860,
+          420,
+          0
+        ],
+        [
+          -3900,
+          420,
+          0
+        ],
+        [
+          -3900,
+          900,
+          0
+        ],
+        [
+          -1200,
+          900,
+          0
+        ],
+        [
+          1200,
+          900,
+          0
+        ],
+        [
+          3900,
+          900,
+          0
+        ],
+        [
+          3900,
+          420,
+          0
+        ],
+        [
+          4860,
+          420,
+          0
+        ],
+        [
+          4860,
+          0,
+          0
+        ]
+      ]
     }
   ],
   "links": [
-    {"id": "west_gully", "clearWidth": 180, "points": [[-660, -2050, 0], [-660, 2050, 0]]},
-    {"id": "east_gully", "clearWidth": 180, "points": [[660, -2050, 0], [660, 2050, 0]]}
+    {
+      "id": "west_canyon_gully",
+      "clearWidth": 180,
+      "points": [
+        [
+          -900,
+          -900,
+          0
+        ],
+        [
+          -900,
+          900,
+          0
+        ]
+      ]
+    },
+    {
+      "id": "east_canyon_gully",
+      "clearWidth": 180,
+      "points": [
+        [
+          900,
+          -900,
+          0
+        ],
+        [
+          900,
+          900,
+          0
+        ]
+      ]
+    },
+    {
+      "id": "rock_arch_cross_n",
+      "clearWidth": 180,
+      "points": [
+        [
+          -1480,
+          -1480,
+          0
+        ],
+        [
+          -900,
+          -1480,
+          420
+        ],
+        [
+          900,
+          -1480,
+          420
+        ],
+        [
+          1480,
+          -1480,
+          0
+        ]
+      ]
+    },
+    {
+      "id": "rock_arch_cross_s",
+      "clearWidth": 180,
+      "points": [
+        [
+          -1480,
+          1480,
+          0
+        ],
+        [
+          -900,
+          1480,
+          420
+        ],
+        [
+          900,
+          1480,
+          420
+        ],
+        [
+          1480,
+          1480,
+          0
+        ]
+      ]
+    },
+    {
+      "id": "red_upper_cap_link_n",
+      "clearWidth": 180,
+      "points": [
+        [
+          -3860,
+          -1180,
+          0
+        ],
+        [
+          -3160,
+          -1180,
+          420
+        ],
+        [
+          -1760,
+          -1180,
+          420
+        ],
+        [
+          -1760,
+          0,
+          420
+        ]
+      ]
+    },
+    {
+      "id": "red_upper_cap_link_s",
+      "clearWidth": 180,
+      "points": [
+        [
+          -3860,
+          1180,
+          0
+        ],
+        [
+          -3160,
+          1180,
+          420
+        ],
+        [
+          -1760,
+          1180,
+          420
+        ],
+        [
+          -1760,
+          0,
+          420
+        ]
+      ]
+    },
+    {
+      "id": "blue_upper_cap_link_n",
+      "clearWidth": 180,
+      "points": [
+        [
+          3860,
+          -1180,
+          0
+        ],
+        [
+          3160,
+          -1180,
+          420
+        ],
+        [
+          1760,
+          -1180,
+          420
+        ],
+        [
+          1760,
+          0,
+          420
+        ]
+      ]
+    },
+    {
+      "id": "blue_upper_cap_link_s",
+      "clearWidth": 180,
+      "points": [
+        [
+          3860,
+          1180,
+          0
+        ],
+        [
+          3160,
+          1180,
+          420
+        ],
+        [
+          1760,
+          1180,
+          420
+        ],
+        [
+          1760,
+          0,
+          420
+        ]
+      ]
+    }
   ]
 }

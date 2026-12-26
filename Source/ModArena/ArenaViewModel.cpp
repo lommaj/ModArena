@@ -229,7 +229,14 @@ FFraming Framing(EForm Form,double Aspect)
         case EForm::Mender:       Out.Support={22.,-2.2,-3.4}; break;
         case EForm::Anchor:       Out.Support={24.,-3.2,-5.0}; break;
         case EForm::Kite:         Out.Support={22.,-1.8,-3.0}; break;
-        case EForm::Weaver:       Out.Support={22.,-3.2,-4.8}; break;
+        case EForm::Weaver:
+            Out.Lens=78.f;
+            Out.Depth=.317f;
+            Out.Size=.82;
+            Out.Offset={4.5,-1.5+1.8*Wide,-3.5};
+            Out.Tilt={-2.5,1.5,4.0};
+            Out.Support={22.,-3.2,-4.8};
+            break;
         case EForm::Flamethrower: Out.Support={23.,-3.2,-4.8}; break;
         case EForm::Incendiary:   Out.Support={24.,-3.2,-5.0}; break;
         default: break;
@@ -264,7 +271,7 @@ FVector Muzzle(EForm Form)
     case EForm::Mender: return {43.00,0,1.15};
     case EForm::Anchor: return {32.63,0,0.11};
     case EForm::Kite: return {35.00,0,3.76};
-    case EForm::Weaver: return {42.00,0,-0.59};
+    case EForm::Weaver: return {58.05,0,-0.59};
     case EForm::Skip: return {33.00,.72,1.645};
     case EForm::Reach: return {60.50,0,0.23};
     case EForm::Fold: return {41.50,.49,.66};

@@ -82,6 +82,14 @@ color('Glass',(.038,.099,.16),.37,.19,.25)
 color('Pine',(.042,.124,.056),0,.84)
 for k,c,e in [('Signal',(.055,.83,1),5),('BlueArc',(.05,.52,1),3),('Rose', (1,.073,.036),3),('Sunset',(1,.385,.075),3),('Halo',(1,.87,.6),4),('Ice',(.43,.8,1),3),('Orchid',(.48,.18,1),3),('Windows',(.98,.62,.32),1.35),('Vault',(.26,.62,.91),1.65)]:
     color(k,c,.04,.29,e)
+# Standalone export slots mapping directly to existing 2K matte textured Nanite materials in UE5 (M_SC_Talus, M_SC_Sienna)
+for _mk,_mc in (('Talus',(.38,.31,.24)),('Sienna',(.48,.24,.15))):
+    _m=bpy.data.materials.new(_mk)
+    _m.use_nodes=True
+    _p=_m.node_tree.nodes['Principled BSDF']
+    _p['Base Color']=(*_mc,1.0)
+    _p['Metallic']=0.0
+    _p['Roughness']=0.95
 manifest={'palette':palette,'meshes':{}}
 def scene(name):
     s=bpy.data.scenes.new(name)
@@ -114,12 +122,13 @@ def mesh(name,bev=0,fbx=True,sky=False):
             edges=[e for e in bm.edges if _can_bevel_edge(e,bev)]
             if edges:
                 bmesh.ops.bevel(bm,geom=edges,offset=bev,segments=3 if name.endswith('Launch') else 2,clamp_overlap=True,profile=.5,affect='EDGES')
-        if name in ('SM_SC_Riad','SM_SC_FacingWorlds','SM_SC_2Fort','SM_SC_FortCanal') or name.startswith('SM_SC_Loose') or name in ('Step-through scooter','Citrus handcart','Tea tray and poufs'):
-            # Smooth rolled and turned surfaces, keeping hard breaks at rims.
+        if name in ('SM_SC_Riad','SM_SC_FacingWorlds','SM_SC_2Fort','SM_SC_FortCanal','SM_SC_Well','SM_SC_Badlands','SM_SC_Dustbowl') or name.startswith('SM_SC_Loose') or name in ('Step-through scooter','Citrus handcart','Tea tray and poufs'):
+            # Smooth rolled and turned surfaces, keeping hard breaks at rims/ledges.
+            _ang_lim=0.62 if name in ('SM_SC_Well','SM_SC_Badlands','SM_SC_Dustbowl') else 0.88
             bm.normal_update()
             for f in bm.faces:f.smooth=True
             for edge in bm.edges:
-                edge.smooth=edge.is_manifold and edge.calc_face_angle()<.88
+                edge.smooth=edge.is_manifold and edge.calc_face_angle()<_ang_lim
         if name=='SM_SC_DustII':
             # Tiny bevel slivers at the tips of the dome finials upset tangent generation.
             bmesh.ops.remove_doubles(bm,verts=list(bm.verts),dist=.125)
@@ -190,6 +199,8 @@ def mesh(name,bev=0,fbx=True,sky=False):
                     size=weaves.get(key,scan_info.get(key,('',170))[1])
                     a,b=((1,2),(0,2),(0,1))[axis]
                     values.extend([v[a]/size,v[b]/size])
+                elif keys[f.material_index] in ('Talus','Sienna'):
+                    values.extend([v[(axis+1)%3]/460,v[(axis+2)%3]/460])
                 else:values.extend([v[(axis+1)%3]/170,v[(axis+2)%3]/170])
         if values:
             if not all(isfinite(c) for c in values):
@@ -232,6 +243,32 @@ def tube(a,b,r,m,n=18,r2=None):
     rot=v.to_track_quat('Z','Y')
     ring=[rot@V((cos(tau*i/n),sin(tau*i/n),0)) for i in range(n)]
     prism([V(a)+r*u for u in ring],[V(b)+(r if r2 is None else r2)*u for u in ring],m)
+def hollow_tube(a,b,r,m,n=48,r2=None,wall=42.0,cap_bottom=False,cap_top=False):
+    """Open thick-walled tapered shell with optional bottom/top annular rims."""
+    v=V(b)-V(a)
+    rot=v.to_track_quat('Z','Y')
+    r_top=r if r2 is None else r2
+    ri_bot=max(4.0,r-wall)
+    ri_top=max(4.0,r_top-wall)
+    ring=[rot@V((cos(tau*i/n),sin(tau*i/n),0)) for i in range(n)]
+    pts=(
+        [V(a)+r*u for u in ring]
+        +[V(b)+r_top*u for u in ring]
+        +[V(a)+ri_bot*u for u in ring]
+        +[V(b)+ri_top*u for u in ring]
+    )
+    fs=[]
+    for i in range(n):
+        j=(i+1)%n
+        # Outer wall (CCW outward)
+        fs.append((i,j,n+j,n+i))
+        # Inner wall (CW viewed from outside -> normal inward)
+        fs.append((2*n+j,2*n+i,3*n+i,3*n+j))
+        if cap_bottom:
+            fs.append((j,i,2*n+i,2*n+j))
+        if cap_top:
+            fs.append((n+i,n+j,3*n+j,3*n+i))
+    poly(pts,fs,m)
 def arc(at,r,w,h,m,start=0,end=tau,n=64,axis='Z'):
     # Hollow bent extrusion with a constant rectangular cross section.
     def pt(a,t,d):
@@ -453,10 +490,10 @@ def chamber():
             tube(polar(a,377,h-100),polar(a,377,h),7,'Titanium')
             tube(polar(a,377,h-160),polar(a,377,h-105),14,'Halo',8,24)
 def dome(x,y,z,r,mat):
-    for j in range(10):
-        a,b=j*pi/20,(j+1)*pi/20
-        tube((x,y,z+r*sin(a)),(x,y,z+r*sin(b)),r*cos(a),mat,40,max(1,r*cos(b)))
-    tube((x,y,z+r),(x,y,z+r+117),11,'Brass',10,2)
+    for j in range(14):
+        a,b=j*pi/28,(j+1)*pi/28
+        tube((x,y,z+r*sin(a)),(x,y,z+r*sin(b)),r*cos(a),mat,48,max(1,r*cos(b)))
+    tube((x,y,z+r),(x,y,z+r+117),11,'Brass',12,2)
     arc((x,y,z),r,13,24,'Brass')
 scan_info=json.loads(Path(__file__).with_name('Riad.json').read_text())
 exec(Path(__file__).with_name('Riad.py').read_text(encoding='utf-8'),globals())
@@ -490,6 +527,19 @@ def district():
                             panel(t,114,z,8,8,171,'Bone')
                     if dust and (i+axis)%3==1:dome(*coord(u,480,height+46),a*.39,'Slate' if i%2 else 'Lime')
                     if not dust:
+                        # Seal pitched roof triangular gables along +/-u matching wall panel width (a-12).
+                        gh=192
+                        gw=a-14
+                        for end_s in (-1,1):
+                            u_out=u+end_s*(gw*.5)
+                            u_in=u+end_s*(gw*.5-36)
+                            if u_out<u_in:
+                                u_lo,u_hi=u_out,u_in
+                            else:
+                                u_lo,u_hi=u_in,u_out
+                            gable_bot=[coord(u_lo,495-344,height+18),coord(u_lo,495+344,height+18),coord(u_lo,495,height+gh)]
+                            gable_top=[coord(u_hi,495-344,height+18),coord(u_hi,495+344,height+18),coord(u_hi,495,height+gh)]
+                            prism(gable_bot,gable_top,c)
                         for e in [-1,1]:
                             for j in range(25):
                                 v=u+(j-12)*a/25
@@ -526,38 +576,71 @@ def district():
             x,y=side*3900,side*1890
             for j in range(16):
                 def rad(i):return 575+.0052*(i-11)**2*920
-                tube((x,y,j*187),(x,y,(j+1)*187),rad(j),'Oxide' if j in [12,14] else 'Stone',48,rad(j+1))
+                hollow_tube((x,y,j*187),(x,y,(j+1)*187),rad(j),'Oxide' if j in [12,14] else 'Stone',48,rad(j+1),
+                            wall=48.0,cap_bottom=(j==0),cap_top=(j==15))
             for t in range(3):
                 x=side*(1190+t*280)
                 tube((x,y*2,0),(x,y*2,2050),119,'Titanium',24,65)
                 for z in range(1650,2030,125):tube((x,y*2,z),(x,y*2,z+66),77,'Oxide',24)
         if not old and not plant:
             for i in range(11):spire(rng.uniform(-5000,5000),side*rng.uniform(3200,5700),-250,595,rng.uniform(1500,4100),'Ice')
+    # Seal the 4 perimeter corners where orthogonal district wings meet.
+    corner_h=h+740
+    for sx in (-1,1):
+        for sy in (-1,1):
+            cx,cy=sx*(w+490),sy*(d+490)
+            box((cx,cy,corner_h*.5),(740,740,corner_h),'Stone' if old else 'Titanium' if plant else 'Glass')
+            box((cx,cy,corner_h+14),(780,780,28),'Stone' if old else 'Basalt')
+            box((cx,cy,corner_h+34),(770,770,12),'Oxide' if old else 'Bone')
     # Architectural joints on the existing large concrete or plaster walls.
     for k,solid,x,y,z,l,b,t,*_ in rows:
         if not solid or t<270 or max(l,b)>3400 or min(l,b)>300:continue
         if dust and (k in ("Crate","Gate") or z-t/2>200):continue
-        for dz,height in [(-t/2+18,36),(t/2-12,24)]:
+        # Offset top cap proud of proxy wall top (z+t/2) to eliminate coplanar Z-fighting.
+        for dz,height in [(-t/2+18,36),(t/2+2,24)]:
             box((x,y,z+dz),(l+8,b+8,height),'Stone' if old else 'Slate')
         for sign in [-1,1]:
             box((x+sign*(l*.5-20) if l>b else x,y+sign*(b*.5-20) if b>l else y,z),
-                (27 if l>b else l+9,27 if b>l else b+9,t),'Lime' if old else 'Titanium')
+                (27 if l>b else l+9,27 if b>l else b+9,max(10,t-16)),'Lime' if old else 'Titanium')
 
 
 def frontier():
     w,d=rows[1][5]/2,rows[1][6]/2
-    for i in range(42):
-        a=tau*i/42
-        x,y=cos(a)*(w+2500),sin(a)*(d+2500)
-        h=rng.uniform(670,2050)
-        r=rng.uniform(700,1280)
+    def mesa_rock(cx,cy,h,r,mats,n=28,tiers=5):
+        """Weathered multi-tiered matte sandstone mesa/butte with craggy cliff displacement."""
+        p1=rng.uniform(0,tau)
+        p2=rng.uniform(0,tau)
+        p3=rng.uniform(0,tau)
+        radii=[1.0+0.14*sin(2*tau*k/n+p1)+0.09*sin(3*tau*k/n+p2)+0.07*cos(5*tau*k/n+p3)+0.05*sin(7*tau*k/n+p1+p3) for k in range(n)]
+        z0=-120.0
+        for t in range(tiers):
+            f0=t/tiers
+            f1=(t+1)/tiers
+            za=z0+(h-z0)*f0
+            zb=z0+(h-z0)*f1
+            s0=(1.28-0.38*f0)
+            s1=(1.28-0.38*f1)*rng.uniform(0.90,0.97)
+            ox=rng.uniform(-0.05,0.05)*r
+            oy=rng.uniform(-0.05,0.05)*r
+            bot=[V((cx+ox+r*s0*radii[k]*rng.uniform(0.94,1.06)*cos(tau*k/n),
+                    cy+oy+r*s0*radii[k]*rng.uniform(0.94,1.06)*sin(tau*k/n),
+                    za+(rng.uniform(-35,35) if t>0 else 0))) for k in range(n)]
+            top=[V((cx+ox+r*s1*radii[k]*rng.uniform(0.94,1.06)*cos(tau*k/n),
+                    cy+oy+r*s1*radii[k]*rng.uniform(0.94,1.06)*sin(tau*k/n),
+                    zb+rng.uniform(-35,35))) for k in range(n)]
+            prism(bot,top,mats[t%len(mats)])
+    # Continuous overlapping matte rock canyon rim (Badlands/Dustbowl: Talus+Sienna; Well: Talus+Stone)
+    count=34
+    for i in range(count):
+        a=tau*i/count+rng.uniform(-0.04,0.04)
+        rad_jitter=rng.uniform(0.92,1.12)
+        x,y=cos(a)*(w+2450)*rad_jitter,sin(a)*(d+2450)*rad_jitter
+        h=rng.uniform(760,1850)
+        r=rng.uniform(860,1480)
         if name in ['Badlands','Dustbowl']:
-            for j in range(6):
-                tube((x,y,h*j/6),(x+63,y,h*(j+1)/6),r*(1-j*.105),['Stone','Oxide','Lime'][j%3],8,r*(.86-j*.1))
-                x+=63
+            mesa_rock(x,y,h,r,['Talus','Sienna','Talus','Sienna','Talus'],n=28,tiers=5)
         else:
-            tube((x,y,-460),(x,y,h),r,'Slate',7,17)
-            tube((x,y,h*.72),(x,y,h+5),r*.25,'Bone',7,10)
+            mesa_rock(x,y,h,r,['Talus','Stone','Talus','Stone'],n=24,tiers=4)
     for s in [-1,1]:
         x,y=(w+649)*s,860*s
         if name=='Well':
@@ -569,14 +652,18 @@ def frontier():
                 for z in range(150,h,270):arc((x,y,z),432,15,30,'Oxide')
                 tube((x-476*s,y,0),(x-476*s,y,h+155),48,'Brass')
         elif name=='Badlands':
+            # Tapered 5-leg wind turbine tower with horizontal nacelle, hub collar, and
+            # blades raised above the catwalk ring (clearance > 80 cm above z=1600, 66 cm forward of legs).
             for i in range(5):
                 a=tau*i/5
-                tube((x+320*cos(a),y+320*sin(a),0),(x+160*cos(a),y+160*sin(a),1870),26,'Basalt')
-            arc((x,y,1460),257,172,80,'Oxide')
-            tube((x,y,1800),(x,y,2130),172,'Bone',12,24)
+                tube((x+320*cos(a),y+320*sin(a),0),(x+150*cos(a),y+150*sin(a),2430),26,'Basalt')
+            arc((x,y,1560),257,172,80,'Oxide')
+            tube((x,y,2400),(x,y,2470),180,'Basalt',16)
+            tube((x+s*150,y,2540),(x-s*245,y,2540),155,'Bone',16,74)
+            tube((x-s*225,y,2540),(x-s*310,y,2540),78,'Oxide',16,42)
             for j in range(3):
                 a=tau*j/3+.32
-                tube((x-s*193,y,1820),(x-s*172,y+955*cos(a),1820+955*sin(a)),64,'Bone',10,19)
+                tube((x-s*275,y,2540),(x-s*275,y+840*cos(a),2540+840*sin(a)),56,'Bone',10,18)
         else:
             for t in [-1,1]:
                 for e in [-1,1]:
@@ -589,7 +676,11 @@ def frontier():
             x=j*1320
             y=s*(d+562)
             h=rng.uniform(545,1110)
-            box((x,y,h/2),(1256,859,h),'Slate' if j%2 else 'Oxide')
+            bmat='Slate' if j%2 else 'Oxide'
+            box((x,y,h/2),(1256,859,h),bmat)
+            # Seal both open triangular gable ends beneath the pitched Titanium roof beams.
+            prism([(x-622,y-426,h-4),(x+622,y-426,h-4),(x,y-426,h+214)],
+                  [(x-622,y+426,h-4),(x+622,y+426,h-4),(x,y+426,h+214)],bmat)
             for t in (-1,1):
                 beam((x,y,h+225),(x+680*t,y,h),960,34,'Titanium')
             for t in range(-3,4):box((x+t*142,y-s*432,h-132),(117,19,165),'Windows' if rng.random()<.38 else 'Glass')
@@ -661,7 +752,7 @@ for index,path in enumerate(paths):
     s=scene('%02d • '%(index+1)+name)
     space=name in ('FacingWorlds','SpaceCTF','LongestYard','Morpheus')
     indoor=name in ('CampingGrounds','Deck16')
-    default_bev=0 if name in neon else .82 if indoor else .0 if name=='DustII' else .66
+    default_bev=0 if (name in neon or name in ('Inferno','Office','Nuke','DustII')) else .82 if indoor else .66
     pass_ctx=_dispatch_pass(name,path,s,rows,rng,space,indoor,default_bev)
     if pass_ctx is not None:
         if not pass_ctx.handled_export and verts:

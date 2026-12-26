@@ -18,6 +18,8 @@
 #include "GameFramework/PlayerController.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Misc/AutomationTest.h"
+#include "Misc/ScopeExit.h"
+#include "PhysicsEngine/BodyInstance.h"
 #include "UnrealClient.h"
 
 // A private standalone review. Use different outfits on the same two teams
@@ -249,5 +251,122 @@ bool FArenaFallReviewTest::RunTest(const FString&)
     }
     AddError(TEXT("No standalone Saltworks game"));
     return false;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FArenaBracePersistenceTest,"ModArena.Reaction.BracePersistence",
+    EAutomationTestFlags::ClientContext|EAutomationTestFlags::EditorContext|EAutomationTestFlags::EngineFilter)
+bool FArenaBracePersistenceTest::RunTest(const FString&)
+{
+    UWorld* World=UWorld::CreateWorld(EWorldType::Game,false);
+    if(!TestNotNull(TEXT("Brace world"),World)) return false;
+    ON_SCOPE_EXIT { World->DestroyWorld(false); };
+    World->InitializeActorsForPlay(FURL());
+    auto* State=World->SpawnActor<AArenaState>();
+    if(!TestNotNull(TEXT("Brace state"),State)) return false;
+    State->bLobbyOpen=false;
+
+    auto SpawnFall=[&](const FVector& Origin)->AImpactRig*
+    {
+        auto* Rig=World->SpawnActor<AImpactRig>();
+        if(!Rig) return nullptr;
+        Rig->Origin=Origin;
+        Rig->LabMode=Rig->bLocomotionLab=true;
+        Rig->bRelay=false;
+        Rig->Rebuild();
+        Rig->SetMotion(1);
+        Rig->Body->TickAnimation(1.f/60.f,false);
+        Rig->Body->RefreshBoneTransforms();
+        FHitResult Hit;
+        Hit.BoneName=TEXT("upperarm_l");
+        Hit.ImpactPoint=Rig->Body->GetBoneLocation(Hit.BoneName);
+        Hit.ImpactNormal=-FVector::ForwardVector;
+        Rig->ImpactAt(Hit,false,FVector::ForwardVector,.9f,true,true);
+        Rig->FallStartedAt=World->GetTimeSeconds()-0.1;
+        State->ActiveFalls.AddDefaulted_GetRef().Rig=Rig;
+        return Rig;
+    };
+
+    AImpactRig* Rig=SpawnFall(FVector::ZeroVector);
+    AImpactRig* RigB=SpawnFall(FVector(800.,0.,0.));
+    if(!TestNotNull(TEXT("Primary rig"),Rig) || !TestNotNull(TEXT("Secondary rig"),RigB)) return false;
+    TestTrue(TEXT("Primary intact fall starts with bracing drives"),
+        Rig->bIntactFall && Rig->Fallen && Rig->FallControl.IsValid() && Rig->BraceDrives>=3);
+    TestTrue(TEXT("Secondary intact fall starts with bracing drives"),
+        RigB->bIntactFall && RigB->Fallen && RigB->FallControl.IsValid() && RigB->BraceDrives>=3);
+
+    const int32 DrivesInitial=Rig->BraceDrives;
+    const int32 DrivesB=RigB->BraceDrives;
+
+    // 100 ms Pulse follow-up on intact torso through TraceRemains keeps all drives.
+    const FVector Chest=Rig->Body->GetBoneLocation(TEXT("spine_03"));
+    State->TraceRemains(Chest-FVector(120.,0.,0.),Chest+FVector(120.,0.,0.),nullptr,.5f);
+    TestTrue(TEXT("100 ms intact torso Pulse follow-up via TraceRemains preserves all drives"),
+        Rig->RemainsHits==1 && Rig->FallControl.IsValid() && Rig->BraceDrives==DrivesInitial);
+
+    // 100 ms Pulse follow-up on intact limb with non-detaching gore keeps all drives.
+    Rig->RemainsGore=1;
+    Rig->HitRemains(TEXT("lowerarm_r"),Rig->Body->GetBoneLocation(TEXT("lowerarm_r")),FVector::ForwardVector,.5f,INDEX_NONE);
+    TestTrue(TEXT("100 ms non-detaching limb follow-up preserves all drives"),
+        Rig->RemainsHits==2 && Rig->FallControl.IsValid() && Rig->BraceDrives==DrivesInitial);
+
+    // Severing one arm releases only that branch while unaffected limbs keep bracing.
+    Rig->RemainsGore=2;
+    Rig->HitRemains(TEXT("lowerarm_l"),Rig->Body->GetBoneLocation(TEXT("lowerarm_l")),FVector::ForwardVector,.5f,INDEX_NONE);
+    const int32 DrivesAfterCut=Rig->BraceDrives;
+    TestTrue(TEXT("Severing left forearm removes only its branch drive"),
+        Rig->Removed.Contains(TEXT("lowerarm_l")) && Rig->FallControl.IsValid() &&
+        DrivesAfterCut>0 && DrivesAfterCut<DrivesInitial);
+
+    // Find the detached loose fragment and verify follow-up hits preserve surviving drives.
+    int32 LooseIdx=INDEX_NONE;
+    for(int32 I=0;I<Rig->Flying.Num();++I){
+        if(Cast<ULabFragment>(Rig->Flying[I].Part.Get()) && Rig->Flying[I].Rigid.IsValid()){
+            LooseIdx=I;
+            break;
+        }
+    }
+    if(!TestTrue(TEXT("Detached loose limb fragment created"),LooseIdx!=INDEX_NONE)) return false;
+    auto* LooseShape=Rig->Flying[LooseIdx].Rigid.Get();
+    const int32 HitsBeforeLoose=Rig->RemainsHits;
+    Rig->HitRemains(TEXT("lowerarm_l"),LooseShape->Bounds.Origin,FVector::ForwardVector,.5f,LooseIdx);
+    TestTrue(TEXT("Loose-limb hit preserves surviving body drives"),
+        Rig->RemainsHits==HitsBeforeLoose+1 && Rig->FallControl.IsValid() && Rig->BraceDrives==DrivesAfterCut);
+
+    // Cross-rig TraceRemains: RigB (visited first) has a farther body hit while Rig has
+    // a closer loose fragment hit. Only Rig's loose fragment may be hit.
+    const FVector ChestB=RigB->Body->GetBoneLocation(TEXT("spine_03"));
+    LooseShape->SetWorldLocation(ChestB-FVector(120.,0.,0.),false,nullptr,ETeleportType::TeleportPhysics);
+    LooseShape->UpdateBounds();
+    const int32 HitsBeforeCross=Rig->RemainsHits;
+    State->TraceRemains(ChestB-FVector(240.,0.,0.),ChestB+FVector(120.,0.,0.),nullptr,.5f);
+    TestTrue(TEXT("Closer loose-limb trace does not disturb farther victim drives"),
+        Rig->RemainsHits==HitsBeforeCross+1 && Rig->FallControl.IsValid() && Rig->BraceDrives==DrivesAfterCut &&
+        RigB->RemainsHits==0 && RigB->FallControl.IsValid() && RigB->BraceDrives==DrivesB);
+
+    // Unknown bone name must not drop surviving drives.
+    Rig->ReleaseFallControlForBranch(TEXT("not_a_real_bone"));
+    TestTrue(TEXT("Invalid branch name preserves surviving drives"),
+        Rig->FallControl.IsValid() && Rig->BraceDrives==DrivesAfterCut);
+
+    // Preserve the four-second interactive aftermath window.
+    Rig->FallStartedAt=World->GetTimeSeconds()-3.99;
+    TestTrue(TEXT("Interactive window active at 3.99 s"),AImpactRig::AcceptsContact(World->GetTimeSeconds()-Rig->FallStartedAt));
+    Rig->FallStartedAt=World->GetTimeSeconds()-4.00;
+    TestFalse(TEXT("Interactive window closed at 4.00 s"),AImpactRig::AcceptsContact(World->GetTimeSeconds()-Rig->FallStartedAt));
+    const int32 HitsAtExpiry=Rig->RemainsHits;
+    State->TraceRemains(ChestB-FVector(240.,0.,0.),ChestB+FVector(120.,0.,0.),nullptr,.5f);
+    TestTrue(TEXT("Expired fall is pruned without modifying hits"),
+        Rig->RemainsHits==HitsAtExpiry && !State->ActiveFalls.ContainsByPredicate([Rig](const auto& F){return F.Rig.Get()==Rig;}));
+
+    // Passive Chaos release on control expiry clears both FallControl and BraceDrives.
+    Rig->FallStartedAt=World->GetTimeSeconds()-1.5;
+    Rig->AdvanceFallControl();
+    TestTrue(TEXT("Passive Chaos release zeroes BraceDrives"),!Rig->FallControl && Rig->BraceDrives==0);
+
+    // Respawn / rebuild cleanup clears FallControl and BraceDrives.
+    RigB->Rebuild();
+    TestTrue(TEXT("Rebuild cleanup clears FallControl and BraceDrives"),
+        !RigB->FallControl && RigB->BraceDrives==0 && !RigB->Fallen && RigB->Health==100);
+    return !HasAnyErrors();
 }
 #endif

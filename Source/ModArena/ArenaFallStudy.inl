@@ -5,6 +5,7 @@
     double PeakHeight=0.,FloorHeight=0.,Lateral=0.,ReleaseAt=0.;
     int32 DrivenFrames=0;
     double NearestHand=0.,HandAtStart=0.;
+    bool FollowUpVerified=false;
     void StudyFall(AArenaState& State,APlayerController& PC,AArenaRunner& Hero,AArenaRunner& Target)
     {
         UWorld* World=Hero.GetWorld();
@@ -57,6 +58,7 @@
             Target.SetActorLocationAndRotation(Mark,Facing,false,nullptr,ETeleportType::TeleportPhysics);
             DrivenFrames=0;
             ReleaseAt=Lateral=0.;
+            if(Case==0) FollowUpVerified=false;
             if(Wall){
                 auto* Barrier=World->SpawnActor<AStaticMeshActor>(Mark+FVector(0,67,-2),FRotator::ZeroRotator);
                 if(!Barrier) return Stop(TEXT("study barrier"));
@@ -120,6 +122,22 @@
                 NearestHand=FMath::Min(NearestHand,Gap);
             }
             if(Hips.ContainsNaN()) return Stop(TEXT("study non-finite"));
+            if(Case==0 && Age==6){
+                if(!Rig->FallControl || Rig->BraceDrives<3) return Stop(TEXT("followup lost control before 100 ms"));
+                const int32 DrivesBefore=Rig->BraceDrives;
+                const int32 HitsBefore=Rig->RemainsHits;
+                const FVector FollowPoint=Rig->Body->GetBoneLocation("spine_03");
+                FVector FollowDir(Target.Wounds.Direction.X,Target.Wounds.Direction.Y,0.);
+                if(!FollowDir.Normalize()) FollowDir=FVector::ForwardVector;
+                Rig->HitRemains(TEXT("spine_03"),FollowPoint,FollowDir,.5f,INDEX_NONE);
+                const FString Follow=FString::Printf(TEXT("followup ageMs=%.1f drivesBefore=%d drivesAfter=%d hits=%d"),
+                    1000.*(World->GetTimeSeconds()-Rig->FallStartedAt),DrivesBefore,Rig->BraceDrives,Rig->RemainsHits);
+                UE_LOG(LogTemp,Display,TEXT("FALLSTUDY %s"),*Follow);
+                Evidence+=Follow+TEXT("\n");
+                if(!Rig->FallControl || Rig->BraceDrives!=DrivesBefore || Rig->RemainsHits!=HitsBefore+1)
+                    return Stop(TEXT("100 ms intact Pulse follow-up dropped bracing drives"));
+                FollowUpVerified=true;
+            }
             PeakHeight=FMath::Max(PeakHeight,Hips.Z);
             LowestHeight=FMath::Min(LowestHeight,Hips.Z);
             Lateral=FMath::Max(Lateral,Hips.Y-ImpactHips.Y);
@@ -136,8 +154,9 @@
                     Evidence+=Reach+TEXT("\n");
                     UE_LOG(LogTemp,Display,TEXT("FALLSTUDY %s"),*Reach);
                 }
-                if(DrivenFrames<5 || ReleaseAt<=0. || ReleaseAt>1. || Rig->FallControl || Rig->ContactLever<.1 ||
+                if(DrivenFrames<5 || ReleaseAt<=0. || ReleaseAt>1. || Rig->FallControl || Rig->BraceDrives!=0 || Rig->ContactLever<.1 ||
                    PeakHeight>StartHeight+12. || LowestHeight<FloorHeight-12. || LowestHeight>FloorHeight+47. ||
+                   (Case==0 && !FollowUpVerified) ||
                    (Run && (Lateral<140. || Rig->InitialLimbSpeed<40. || Rig->InitialAngularSpeed<1.)) ||
                    (Air && (StartHeight<FloorHeight+140. || Lateral<50.)) ||
                    (Interrupted && StartHeight>FloorHeight+80.) || (Wall && (!Rig->bReachSurface || Lateral>60. || NearestHand>15.)))

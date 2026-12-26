@@ -944,11 +944,13 @@ void ASaltRunMode::ResetModeEffects(AArenaRunner* Player,bool Spawning)
     }
 }
 
-// Material-aware wallbang penetration for Modern Strike maps.
+// CS 1.6-calibrated material-aware wallbang penetration for Modern Strike maps.
 // Solid brick / masonry (SaltMat_Brick) is always impenetrable. Penetrable
-// materials (wood, drywall, sheet metal, thin sandstone, or legacy CoverTag)
-// reverse-trace the struck volume and scale effective penetration depth by
-// surface density before continuing the ray.
+// materials (wood, drywall, thin sheet metal, thin sandstone, or legacy
+// CoverTag) reverse-trace the struck volume and scale effective penetration
+// depth by surface density before continuing the ray.
+// Multi-layer chaining (up to 3 layers) is enabled for Wood CrateShell /
+// GateBoard, Drywall partitions, and thin Metal sheets.
 float SaltBallistics::PassCover(UWorld* World,ACharacter* Shooter,FVector Start,FVector End,
                            int32 Depth,FHitResult& Hit)
 {
@@ -957,20 +959,24 @@ float SaltBallistics::PassCover(UWorld* World,ACharacter* Shooter,FVector Start,
     FCollisionQueryParams Query(SCENE_QUERY_STAT(SaltCover),false,Shooter);
     double Spent=0;
     float Scale=1.f;
-    // Only explicitly authored panel assemblies allow follow-through to
-    // another panel. Keep the single-volume rule for legacy cover.
-    for(int32 Layer=0;Layer<4;++Layer){
+    constexpr int32 MaxLayers=3;
+    for(int32 Layer=0;Layer<MaxLayers;++Layer){
         auto* Cover=Hit.GetComponent();
         if(!Cover || Hit.bStartPenetrating || Cover->ComponentHasTag(MatBrick)) break;
         const bool Wood=Cover->ComponentHasTag(MatWood);
+        const bool Drywall=Cover->ComponentHasTag(MatDrywall);
+        const bool Metal=Cover->ComponentHasTag(MatMetal);
+        const bool Sandstone=Cover->ComponentHasTag(MatSandstone);
         const bool Shell=Wood && Cover->ComponentHasTag(CrateShell);
         const bool Panel=Shell || (Wood && Cover->ComponentHasTag(GateBoard));
-        if(Layer && !Panel) break;
+        const bool CanChain=Panel || Drywall || Metal;
+        if(Layer && !CanChain) break;
         double Density=1.;
-        if(Wood) Density=.45;
-        else if(Cover->ComponentHasTag(MatDrywall)) Density=.55;
-        else if(Cover->ComponentHasTag(MatMetal)) Density=.85;
-        else if(Cover->ComponentHasTag(MatSandstone)) Density=1.10;
+        float LayerDmgMult=0.f; // 0 = legacy CoverTag depth-scaled formula
+        if(Wood){ Density=.45; LayerDmgMult=.60f; }
+        else if(Drywall){ Density=.55; LayerDmgMult=.50f; }
+        else if(Metal){ Density=11.0; LayerDmgMult=.20f; } // ~15cm max for Wave/M4A1S (Depth=165)
+        else if(Sandstone){ Density=1.10; LayerDmgMult=.50f; }
         else if(!Cover->ComponentHasTag(CoverTag)) break;
         FHitResult Exit;
         if(!Cover->LineTraceComponent(Exit,End,Start,Query) || Exit.bStartPenetrating) break;
@@ -994,8 +1000,8 @@ float SaltBallistics::PassCover(UWorld* World,ACharacter* Shooter,FVector Start,
             FArenaLagComp::RefineRunnerHit(Start,End,Shooter,Next);
         }
         Hit=Next;
-        Scale=.85f-.5f*float(Spent/Depth);
-        if(!Panel || !Hit.bBlockingHit) break;
+        Scale=LayerDmgMult>0.f ? (Scale*LayerDmgMult) : (.85f-.5f*float(Spent/Depth));
+        if(!CanChain || !Hit.bBlockingHit) break;
     }
     return Scale;
 }

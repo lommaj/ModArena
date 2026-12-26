@@ -529,9 +529,9 @@ void AImpactRig::ImpactAt(const FHitResult& Hit,bool Cut,FVector Travel,float St
     if(!Travel.Normalize()) Travel=-Hit.ImpactNormal.GetSafeNormal();
     const int32 Previous=Hits;
     EndReaction();
-    if(Fallen) ReleaseFallControl();
     Strike(Hit.BoneName,Hit.ImpactPoint,Cut,Hit.ImpactNormal);
     if(Hits==Previous) return;
+    if(Fallen && Cut) ReleaseFallControlForBranch(Hit.BoneName);
     PlayLabSound(GetWorld(),ELabSound::Impact);
     Contact=Hit.ImpactPoint; MarkerTime=.29f;
     if(!Fallen && LabMode && bLocomotionLab && !bLegacyImpulse && !Cut && Removed.IsEmpty() &&

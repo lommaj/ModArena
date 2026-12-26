@@ -15,6 +15,7 @@
 #include "Components/StaticMeshComponent.h"
 #include "Engine/World.h"
 #include "Engine/StaticMesh.h"
+#include "Engine/OverlapResult.h"
 
 namespace ArenaCorePlay
 {
@@ -36,6 +37,16 @@ constexpr double VortexSplashRadius=380.;
 constexpr int32 CometDirectDamage(bool Heavy){return Heavy?108:100;}
 constexpr int32 CometSplashDamage(bool){return 95;}
 constexpr double CometSplashRadius=260.;
+// Q3A v1.32 g_weapon.c MAX_RAIL_HITS: Prism caps penetration at 4 aligned targets
+// (Beam/Instagib modes call TraceRailBeam directly and remain uncapped).
+constexpr int32 MaxRailHits=4;
+// Q3A v1.32 fire_bfg has NO laser tendrils (linear explosive plasma bolt only).
+// Set false for vanilla Q3A parity, or true for Q2-style secondary tendrils (320 cm LOS beams).
+constexpr bool bBfgQ2StyleTendrils=true;
+constexpr double BfgTendrilRadius=320.;
+constexpr int32 BfgTendrilDamage=45;
+// Classic UT99 Translocator telefrag deals 1000 armor-piercing damage on enemy overlap.
+constexpr int32 TranslocatorTelefragDamage=1000;
 static_assert(Eclipse+1==ArenaCatalog::Size);
 static_assert(BFG10K+1==ArenaCatalog::BaseSize);
 static_assert(CircuitPlay::Count==ArenaCatalog::CircuitSize && CircuitPlay::Step==Step);
@@ -290,7 +301,8 @@ struct FArenaCoreSim
         OutFatal=(Entry.Value>=64)?EArenaFatalSource::Explosion:EArenaFatalSource::Ordinary;
     }
 
-    static bool FindSafeTranslocatorSpot(UWorld* World,ACharacter* Who,const FVector& BeaconAt,const FVector& SurfaceNormal,FVector& OutDest)
+    static bool FindSafeTranslocatorSpot(UWorld* World,ACharacter* Who,const FVector& BeaconAt,const FVector& SurfaceNormal,FVector& OutDest,
+        bool bAllowEnemyTelefrag=false,const AArenaState* State=nullptr)
     {
         if(!World || !Who) return false;
         const UCapsuleComponent* Cap=Who->GetCapsuleComponent();
@@ -307,21 +319,71 @@ struct FArenaCoreSim
         FCollisionObjectQueryParams StaticOnly;
         StaticOnly.AddObjectTypesToQuery(ECC_WorldStatic);
         StaticOnly.AddObjectTypesToQuery(ECC_WorldDynamic);
+        FCollisionObjectQueryParams PawnOnly;
+        PawnOnly.AddObjectTypesToQuery(ECC_Pawn);
         FCollisionQueryParams Query(SCENE_QUERY_STAT(TranslocatorFit),false,Who);
         const FCollisionShape Fit=FCollisionShape::MakeCapsule(FMath::Max(4.f,Radius-1.f),FMath::Max(8.f,HalfH-1.f));
+        const auto* SelfRunner=Cast<AArenaRunner>(Who);
+        const auto* SelfCard=SelfRunner?SelfRunner->Scorecard():nullptr;
+        auto ClassifyBlockers=[&](const FVector& At,bool& bOutFriendly,bool& bOutEnemy){
+            bOutFriendly=false;
+            bOutEnemy=false;
+            TArray<FOverlapResult> Hits;
+            World->OverlapMultiByObjectType(Hits,At,FQuat::Identity,PawnOnly,Fit,Query);
+            for(const FOverlapResult& Ov:Hits){
+                if(const auto* Other=Cast<AArenaRunner>(Ov.GetActor())){
+                    if(!IsValid(Other) || Other==SelfRunner || Other->Health<=0 || Other->Frozen) continue;
+                    const bool bSameTeam=State && State->TeamGame() && SelfCard && Other->Scorecard() &&
+                        Other->Scorecard()->Team==SelfCard->Team;
+                    if(bSameTeam) bOutFriendly=true;
+                    else bOutEnemy=true;
+                }else if(const auto* Rig=Cast<AImpactRig>(Ov.GetActor())){
+                    if(IsValid(Rig) && !Rig->Fallen && SelfRunner) bOutEnemy=true;
+                }
+            }
+        };
         for(int32 CIdx=0;CIdx<CandidateCount;++CIdx){
             const FVector& Cand=Candidates[CIdx];
-            if(!World->OverlapAnyTestByObjectType(Cand,FQuat::Identity,StaticOnly,Fit,Query)){
+            // Never teleport into walls, floors, or low ceilings.
+            if(World->OverlapAnyTestByObjectType(Cand,FQuat::Identity,StaticOnly,Fit,Query)) continue;
+            bool bFriendly=false,bEnemy=false;
+            ClassifyBlockers(Cand,bFriendly,bEnemy);
+            if(bFriendly){
                 FVector Refined=Cand;
                 if(World->FindTeleportSpot(Who,Refined,Who->GetActorRotation()) &&
                    FVector::DistSquared(Refined,BeaconAt)<=FMath::Square(160.f) &&
                    !World->OverlapAnyTestByObjectType(Refined,FQuat::Identity,StaticOnly,Fit,Query)){
+                    bool bRefinedFriendly=false,bRefinedEnemy=false;
+                    ClassifyBlockers(Refined,bRefinedFriendly,bRefinedEnemy);
+                    if(!bRefinedFriendly && (bAllowEnemyTelefrag || !bRefinedEnemy)){
+                        OutDest=Refined;
+                        return true;
+                    }
+                }
+                continue;
+            }
+            if(bEnemy){
+                // Classic UT99 rule: when geometry is clear and only an enemy occupies the spot,
+                // land directly on them to telefrag instead of nudging away or rejecting.
+                if(bAllowEnemyTelefrag){
+                    OutDest=Cand;
+                    return true;
+                }
+                continue;
+            }
+            FVector Refined=Cand;
+            if(World->FindTeleportSpot(Who,Refined,Who->GetActorRotation()) &&
+               FVector::DistSquared(Refined,BeaconAt)<=FMath::Square(160.f) &&
+               !World->OverlapAnyTestByObjectType(Refined,FQuat::Identity,StaticOnly,Fit,Query)){
+                bool bRefinedFriendly=false,bRefinedEnemy=false;
+                ClassifyBlockers(Refined,bRefinedFriendly,bRefinedEnemy);
+                if(!bRefinedFriendly && (bAllowEnemyTelefrag || !bRefinedEnemy)){
                     OutDest=Refined;
                     return true;
                 }
-                OutDest=Cand;
-                return true;
             }
+            OutDest=Cand;
+            return true;
         }
         return false;
     }
@@ -469,7 +531,7 @@ bool AArenaMode::PlayCore(ACharacter* Who,uint8 Core,bool Heavy,FVector Start,FV
                 const FVector BeaconAt=CoreSim->Circuit[FoundIdx].Path.At;
                 const FVector Normal=CoreSim->Circuit[FoundIdx].Path.SurfaceNormal;
                 FVector Dest=BeaconAt;
-                if(!FArenaCoreSim::FindSafeTranslocatorSpot(GetWorld(),Who,BeaconAt,Normal,Dest)){
+                if(!FArenaCoreSim::FindSafeTranslocatorSpot(GetWorld(),Who,BeaconAt,Normal,Dest,true,Match)){
                     if(Hero) Hero->Feedback(2);
                     return true;
                 }
@@ -478,14 +540,37 @@ bool AArenaMode::PlayCore(ACharacter* Who,uint8 Core,bool Heavy,FVector Start,FV
                 // Classic UT99 CTF rule: translocating drops any carried flag at the departure point.
                 if(Hero && Match->TeamGame() && Match->Flags.Num()==2 && Hero->Scorecard())
                     ReleaseFlags(Hero->Scorecard()->GetPlayerId(),false);
+                // Classic UT99 telefrag: kill any living enemy overlapping the clear destination capsule, ignoring armor.
+                const UCapsuleComponent* SelfCap=Who->GetCapsuleComponent();
+                const float SelfR=SelfCap?SelfCap->GetScaledCapsuleRadius():34.f;
+                const float SelfH=SelfCap?SelfCap->GetScaledCapsuleHalfHeight():88.f;
+                TArray<AActor*,TInlineAllocator<4>> Telefragged;
+                if(Hero){
+                    for(AArenaRunner* Other:Players){
+                        if(!IsValid(Other) || Other==Hero || Other->Health<=0 || Other->Frozen || Other->ProtectedNow()) continue;
+                        if(Match->TeamGame() && Hero->Scorecard() && Other->Scorecard() &&
+                           Hero->Scorecard()->Team==Other->Scorecard()->Team) continue;
+                        const UCapsuleComponent* OtherCap=Other->GetCapsuleComponent();
+                        const float OtherR=OtherCap?OtherCap->GetScaledCapsuleRadius():34.f;
+                        const float OtherH=OtherCap?OtherCap->GetScaledCapsuleHalfHeight():88.f;
+                        const FVector Delta=Other->GetActorLocation()-Dest;
+                        if(Delta.SizeSquared2D()<=FMath::Square(SelfR+OtherR+4.f) &&
+                           FMath::Abs(Delta.Z)<=SelfH+OtherH+4.f){
+                            FHitResult Hit=ArenaBlast::Contact(*Other,Start);
+                            HurtPlayer(Other,TranslocatorTelefragDamage,Hero,&Hit,true,true,true,EArenaFatalSource::Explosion);
+                            Telefragged.Add(Other);
+                        }
+                    }
+                }
                 Who->SetActorLocation(Dest,false,nullptr,ETeleportType::TeleportPhysics);
                 if(auto* Pool=Match->FindComponentByClass<UArenaGearPool>())
                     Pool->PresentPulse(Who,Start,Dest,FVector::UpVector,true,Core,true);
-                Around(*this,Who,Dest,95.,R.Value,nullptr,
+                Around(*this,Who,Dest,95.,R.Value,Telefragged.Num()==1?Telefragged[0]:nullptr,
                     [&](FVector Dir,const FHitResult& Hit,int32 Value){
+                        if(Telefragged.Contains(Hit.GetActor())) return;
                         ResolveCore(Who,true,Dest,Dir,Hit,Value,false,Core,true,false,true,EArenaFatalSource::Explosion);
                     });
-                if(Hero) Hero->Feedback(5);
+                if(Hero) Hero->Feedback(Telefragged.IsEmpty()?5:9);
                 return true;
             }
         }
@@ -658,10 +743,11 @@ bool AArenaMode::PlayCore(ACharacter* Who,uint8 Core,bool Heavy,FVector Start,FV
         if(!Hits) ResolveCore(Who,Heavy,Start,Aim*(Item.BotRange/4000.),FHitResult(),1);
         break;}
     case Arc:
-        CastLine(Aim,1100,Heavy?11:8,true,false);
+        // Q3A WP_LIGHTNING 768 u @ 2.56 cm/u (1966 cm from ArenaCatalog::Base[Arc].BotRange).
+        CastLine(Aim,Item.BotRange,Heavy?11:8,true,false);
         break;
     case Prism:{
-        // Quake III Railgun: instant piercing beam across multiple targets with iconic helical spiral!
+        // Quake III Railgun: instant piercing beam across up to MAX_RAIL_HITS (4) aligned targets!
         TArray<FHitResult> RailHits;
         bool BrokeGlass=false;
         {
@@ -669,16 +755,38 @@ bool AArenaMode::PlayCore(ACharacter* Who,uint8 Core,bool Heavy,FVector Start,FV
             TraceRailBeam(Start,Start+Aim*8000,Who,RailHits,BrokeGlass);
         }
         if(BrokeGlass) BreakWindow();
+        int32 CountedHits=0;
+        int32 CapIndex=RailHits.Num();
+        bool bCappedAtMax=false;
+        for(int32 I=0;I<RailHits.Num();++I){
+            AActor* HitActor=RailHits[I].GetActor();
+            const bool bTarget=Cast<AArenaRunner>(HitActor) || Cast<AImpactRig>(HitActor);
+            if(!bTarget){ CapIndex=I+1; break; }
+            bool bFriendly=false;
+            if(const auto* Target=Cast<AArenaRunner>(HitActor)){
+                bFriendly=Match->TeamGame() && Hero && Hero->Scorecard() && Target->Scorecard() &&
+                    Hero->Scorecard()->Team==Target->Scorecard()->Team;
+            }
+            if(!bFriendly){
+                ++CountedHits;
+                if(CountedHits>=MaxRailHits){
+                    CapIndex=I+1;
+                    bCappedAtMax=(CapIndex<RailHits.Num());
+                    break;
+                }
+            }
+        }
         // A piercing shot has one visual path, regardless of damage recipients.
         // Draw it before a lethal hit can end the match.
         if(auto* Pool=Match->FindComponentByClass<UArenaGearPool>()){
-            const auto* Stop=RailHits.IsEmpty() || Cast<AArenaRunner>(RailHits.Last().GetActor()) ? nullptr : &RailHits.Last();
+            const auto* LastHit=CapIndex>0?&RailHits[CapIndex-1]:nullptr;
+            const auto* Stop=(!LastHit || (!bCappedAtMax && Cast<AArenaRunner>(LastHit->GetActor()))) ? nullptr : LastHit;
             Pool->PresentPulse(Who,Start,Stop?FVector(Stop->ImpactPoint):Start+Aim*8000,
                 Stop?FVector(Stop->ImpactNormal):FVector::ZeroVector,Heavy,Core);
         }
-        if(RailHits.IsEmpty()) ResolveCore(Who,Heavy,Start,Aim*2.,FHitResult(),Heavy?120:100,true,255,false,false);
+        if(CapIndex==0) ResolveCore(Who,Heavy,Start,Aim*2.,FHitResult(),Heavy?120:100,true,255,false,false);
         bool bAnnouncedAction=false;
-        for(int32 I=0;I<RailHits.Num() && Match->Winner<0;++I){
+        for(int32 I=0;I<CapIndex && Match->Winner<0;++I){
             bool bFriendly=false;
             if(const auto* Target=Cast<AArenaRunner>(RailHits[I].GetActor())){
                 bFriendly=Match->TeamGame() && Hero && Hero->Scorecard() && Target->Scorecard() &&
@@ -688,7 +796,7 @@ bool AArenaMode::PlayCore(ACharacter* Who,uint8 Core,bool Heavy,FVector Start,FV
             if(bAnnounce) bAnnouncedAction=true;
             ResolveCore(Who,Heavy,Start,Aim,RailHits[I],Heavy?120:100,bAnnounce,255,false,false,false,EArenaFatalSource::Rail);
         }
-        if(!RailHits.IsEmpty() && !bAnnouncedAction)
+        if(CapIndex>0 && !bAnnouncedAction)
             ResolveCore(Who,Heavy,Start,Aim,FHitResult(),0,true,255,false,false);
         break;}
     case Comet:
@@ -965,17 +1073,19 @@ void AArenaMode::TickCores(float Dt)
                     Orb.CustomDamage>0?FMath::Max(1,FMath::RoundToInt(Orb.CustomDamage*.85f)):
                     Orb.Kind==BFG10K?90:Orb.Kind==Eclipse?16:Orb.Kind==Vortex?VortexSplashDamage(Orb.Heavy):CometSplashDamage(Orb.Heavy);
                 Spread(Radius,SplashDamage,Other);
-                // BFG10K signature plasma tendrils: arc green beams to visible enemies within 320 cm!
-                if(!Orb.bRelay && Orb.Kind==BFG10K){
-                    if(auto* Pool=Match->FindComponentByClass<UArenaGearPool>()){
-                        Pool->EmitShockwave(Orb.At,FLinearColor(.12f,1.f,.36f),320.f,0.42f,true);
+                // BFG10K signature plasma tendrils (controlled by bBfgQ2StyleTendrils: Q2-style vs vanilla Q3A).
+                if constexpr(bBfgQ2StyleTendrils){
+                    if(!Orb.bRelay && Orb.Kind==BFG10K){
+                        if(auto* Pool=Match->FindComponentByClass<UArenaGearPool>()){
+                            Pool->EmitShockwave(Orb.At,FLinearColor(.12f,1.f,.36f),float(BfgTendrilRadius),0.42f,true);
+                        }
+                        Around(*this,OwnerPlayer,Orb.At,BfgTendrilRadius,BfgTendrilDamage,Other,
+                            [&](FVector Dir,const FHitResult& Hit,int32 Value){
+                                if(auto* Pool=Match->FindComponentByClass<UArenaGearPool>())
+                                    Pool->PresentPulse(OwnerPlayer,Orb.At,Hit.ImpactPoint,Hit.ImpactNormal,false,BFG10K);
+                                ResolveCore(OwnerPlayer,false,Orb.At,Dir,Hit,Value,false,BFG10K,true,false,false,EArenaFatalSource::Explosion);
+                            });
                     }
-                    Around(*this,OwnerPlayer,Orb.At,320.,45,Other,
-                        [&](FVector Dir,const FHitResult& Hit,int32 Value){
-                            if(auto* Pool=Match->FindComponentByClass<UArenaGearPool>())
-                                Pool->PresentPulse(OwnerPlayer,Orb.At,Hit.ImpactPoint,Hit.ImpactNormal,false,BFG10K);
-                            ResolveCore(OwnerPlayer,false,Orb.At,Dir,Hit,Value,false,BFG10K,true,false,false,EArenaFatalSource::Explosion);
-                        });
                 }
                 // Pipebombs can expire above the floor between bounces.
                 // Allow a single clear, near-foot blast to lift the owner.

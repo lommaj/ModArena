@@ -20,14 +20,28 @@ namespace SaltTransferProof
 enum EStep : int32 {
     Buy,Armor,Early,Live,Spend,Drop,Far,Wall,OldPhase,Swap,Stale,EquipSkip,DropSkip,Pair,Closer,Nearest,Exhausted,Reclaim,Done
 };
-struct FExpected { const TCHAR* Name; int32 Attack,Guard,Floor; };
+struct FExpected { const TCHAR* Name; int32 Attack,Guard,Floor; int32 AttackPrimary,AttackSidearm,GuardPrimary,GuardSidearm; uint8 AttackSlot,GuardSlot; };
 static constexpr FExpected Stages[]={
-    {TEXT("buy"),8,3,0},{TEXT("armor"),8,3,0},{TEXT("early"),8,3,0},
-    {TEXT("live"),8,3,0},{TEXT("spent"),8,3,0},
-    {TEXT("drop"),0,3,1},{TEXT("far"),0,3,1},{TEXT("wall"),0,3,1},{TEXT("oldphase"),0,3,1},
-    {TEXT("swap"),0,8,0},{TEXT("stale"),0,8,0},{TEXT("equipskip"),0,3,0},{TEXT("dropskip"),0,8,1},
-    {TEXT("pair"),0,0,2},{TEXT("closer"),0,0,2},
-    {TEXT("nearest"),8,0,1},{TEXT("exhausted"),8,0,1},{TEXT("reclaim"),8,3,0}
+    {TEXT("buy"),8,3,0,        -1,8,  3,0, 1,0},
+    {TEXT("armor"),8,3,0,      -1,8,  3,0, 1,0},
+    {TEXT("early"),8,3,0,      -1,8,  3,0, 1,0},
+    {TEXT("live"),8,3,0,       -1,8,  3,0, 1,0},
+    {TEXT("spent"),8,3,0,      -1,8,  3,0, 1,0},
+    {TEXT("drop"),0,3,1,       -1,0,  3,0, 1,0},
+    {TEXT("far"),0,3,1,        -1,0,  3,0, 1,0},
+    {TEXT("wall"),0,3,1,       -1,0,  3,0, 1,0},
+    {TEXT("oldphase"),0,3,1,   -1,0,  3,0, 1,0},
+    // Step 9 ("swap"): CS multi-slot collects sidearm Veil (8) into slot 1
+    // while retaining primary Skip (3) in slot 0 (no forced floor drop).
+    {TEXT("swap"),0,8,0,       -1,0,  3,8, 1,1},
+    {TEXT("stale"),0,8,0,      -1,0,  3,8, 1,1},
+    {TEXT("equipskip"),0,3,0,  -1,0,  3,8, 1,0},
+    {TEXT("dropskip"),0,8,1,   -1,0, -1,8, 1,1},
+    {TEXT("pair"),0,0,2,       -1,0, -1,0, 1,1},
+    {TEXT("closer"),0,0,2,     -1,0, -1,0, 1,1},
+    {TEXT("nearest"),8,0,1,    -1,8, -1,0, 1,1},
+    {TEXT("exhausted"),8,0,1,  -1,8, -1,0, 1,1},
+    {TEXT("reclaim"),8,3,0,    -1,8,  3,0, 1,0}
 };
 static_assert(UE_ARRAY_COUNT(Stages)==Done);
 // Opposite faces of the unloading shed's (-3380,-510) corner. Both
@@ -114,6 +128,13 @@ struct FRun
     {
         const auto& Expected=Stages[Step];
         if(A->Kit!=Expected.Attack || B->Kit!=Expected.Guard || State.Drops.Num()!=Expected.Floor) return false;
+        // Verify CS multi-slot ownership on authority and owning client (COND_OwnerOnly).
+        auto SlotsMatch=[&](ASaltRunner* P,int32 Prim,int32 Side,uint8 Slot){
+            if(Owner && P!=Owner) return true;
+            return P->PrimaryKit==Prim && P->SidearmKit==Side && P->ActiveSlot==Slot;
+        };
+        if(!SlotsMatch(A,Expected.AttackPrimary,Expected.AttackSidearm,Expected.AttackSlot) ||
+           !SlotsMatch(B,Expected.GuardPrimary,Expected.GuardSidearm,Expected.GuardSlot)) return false;
         const int32 Plate=Step==Buy?0:SaltShop::ArmorCapacity;
         auto Wallet=[&](ASaltRunner* P,bool Attacker){
             if(Owner && P!=Owner) return !P->Armor && !P->bUtilitySpent;

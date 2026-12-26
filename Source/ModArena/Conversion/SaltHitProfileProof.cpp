@@ -101,7 +101,8 @@ bool FSaltHitProfileTest::RunTest(const FString&)
     TestEqual(TEXT("SaltPrism through 100 cm"),Fire(SaltPrism,74,0,400),72);
     Screen->ComponentTags.Add(SaltBallistics::MatWood);
     Screen->ComponentTags.Add(SaltBallistics::CrateShell);
-    TestEqual(TEXT("Starter through a hollow crate"),Fire(Spark,74,0,400),48);
+    TestEqual(TEXT("Starter blocked by hollow crate (CS 1.6 iPen=1)"),Fire(Spark,74,0,400),0);
+    TestEqual(TEXT("Wave through hollow crate (CS 1.6 wood 0.60x)"),Fire(Wave,74,0,400),65);
     Board->Rules.Switches=0;
     TestEqual(TEXT("Host can disable timber penetration"),Fire(Spark,74,0,400),0);
     Board->Rules.Switches=FArenaRules::Penetration;

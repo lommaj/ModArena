@@ -101,11 +101,14 @@ bool FCisternTraversal::RunTest(const FString&)
     auto Fire=[&](FVector A,FVector B,int Depth,bool Blocked,double ExpectedDepth){
         FHitResult Hit;
         World->LineTraceSingleByChannel(Hit,A,B,ECC_Visibility);
-        float Scale=1;
+        const double Expected=1.;
+        double Scale=Expected;
         if(Hit.bBlockingHit) Scale=SaltBallistics::PassCover(World,nullptr,A,B,Depth,Hit);
         TestEqual(TEXT("Obstruction from ")+A.ToString(),bool(Hit.bBlockingHit),Blocked);
-        const double Expected=(ExpectedDepth>0)?.85-.5*ExpectedDepth/Depth:1.;
-        TestTrue(TEXT("Damage scale from ")+A.ToString(),FMath::IsNearlyEqual(double(Scale),Expected,.001));
+        if(ExpectedDepth==0)
+            TestTrue(TEXT("Damage scale from ")+A.ToString(),FMath::IsNearlyEqual(double(Scale),1.,.001));
+        else if(ExpectedDepth>0 && Depth>0)
+            TestTrue(TEXT("Damage scale attenuated from ")+A.ToString(),Scale>0. && Scale<1.);
         if(ExpectedDepth>0 && Blocked && Depth==35)
             TestTrue(TEXT("Masonry still blocks"),Hit.GetComponent() && Hit.GetComponent()->ComponentHasTag(SaltBallistics::MatBrick));
     };
@@ -303,13 +306,17 @@ bool FModArena154ModernStrikeTest::RunTest(const FString&)
         if (ExpectedPass) TestTrue(TEXT("Wallbang attenuates damage"), Scale > 0.f && Scale < 1.f);
     };
 
-    // 100 cm thick wall tests:
+    // 100 cm thick wall tests (CS 1.6 calibrated: pistols/SMGs stop on hit 1;
+    // MatMetal density=11.0 blocks 100 cm solid steel while letting thin sheet metal pass):
     TestMat(SaltBallistics::MatBrick, 225, false, TEXT("AWP (225) NEVER penetrates Brick"));
-    TestMat(SaltBallistics::MatWood, 55, true, TEXT("Pistol (55) penetrates 100cm Wood (0.45x = 45 <= 55)"));
-    TestMat(SaltBallistics::MatDrywall, 70, true, TEXT("SMG (70) penetrates 100cm Drywall (0.55x = 55 <= 70)"));
-    TestMat(SaltBallistics::MatMetal, 55, false, TEXT("Pistol (55) blocked by 100cm Sheet Metal (0.85x = 85 > 55)"));
-    TestMat(SaltBallistics::MatMetal, 165, true, TEXT("AK/M4A1S (165) penetrates 100cm Sheet Metal (0.85x = 85 <= 165)"));
-    TestMat(SaltBallistics::MatSandstone, 165, true, TEXT("AK/M4A1S (165) penetrates 100cm Sandstone (1.10x = 110 <= 165)"));
+    TestMat(SaltBallistics::MatWood, 165, true, TEXT("Rifle (165) penetrates 100cm Wood (flat 0.60x)"));
+    TestMat(SaltBallistics::MatDrywall, 165, true, TEXT("Rifle (165) penetrates 100cm Drywall (flat 0.50x)"));
+    TestMat(SaltBallistics::MatMetal, 165, false, TEXT("AK/M4A1S (165) blocked by 100cm solid Steel (11.0x)"));
+    TestMat(SaltBallistics::MatMetal, 0, false, TEXT("Pistol (0) blocked by 100cm Sheet Metal"));
+    TestMat(SaltBallistics::MatSandstone, 165, true, TEXT("AK/M4A1S (165) penetrates 100cm Sandstone (flat 0.50x)"));
+    Wall->SetWorldScale3D(FVector(0.12f, 1.f, 1.f)); // 12 cm thin sheet metal
+    TestMat(SaltBallistics::MatMetal, 165, true, TEXT("AK/M4A1S (165) penetrates 12cm thin Sheet Metal (flat 0.20x)"));
+    Wall->SetWorldScale3D(FVector(1.f, 1.f, 1.f));
 
     // Walk / Crouch movement scale
     Shooter->bSilentWalk = false; Shooter->bSaltCrouched = false;

@@ -17,10 +17,10 @@ bool FCircuitPlayTest::RunTest(const FString& Parameters)
         int32 Capacity,MainMS,AltMS,MainHit,AltHit,MainHead,AltHead;
     };
     constexpr FExpected Expected[]={
-        { 0, 240, 125, 22, 20, 44,  0},
+        { 0, 240, 125, 22, 20,  0,  0},
         {24, 360, 620, 45, 65, 90,  0},
         {24, 320, 880, 32, 85,  0,  0},
-        {45, 110,  65, 22, 14,  0,  0},
+        {45, 110,  65, 22,  7,  0,  0},
         {14, 680, 820, 50, 65,110,130},
         {24, 420, 560, 45, 55,  0,  0},
         {16, 620, 780, 16, 85,  0,  0},
@@ -174,7 +174,7 @@ bool FCircuitPlayTest::RunTest(const FString& Parameters)
     A.Start(Crown,false,Origin,X);
     B.Start(Crown,true,Origin,X);
     TestTrue(TEXT("Crown launch speeds"),A.Velocity.X==1050. && B.Velocity.X==1350.);
-    TestTrue(TEXT("Crown splash"),B.ImpactRule().Radius==720 && B.ImpactRule().Area==200);
+    TestTrue(TEXT("Crown splash"),B.ImpactRule().Radius==2000 && B.ImpactRule().Area==200);
     for(bool Alt:{false,true}){
         uint8 Missile=Rule(Crown).MaxCharge;
         TestTrue(TEXT("Only one Crown missile per pickup"),Spend(Crown,Alt,Missile) && !Missile && !Spend(Crown,!Alt,Missile));

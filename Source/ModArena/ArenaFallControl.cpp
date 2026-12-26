@@ -20,7 +20,7 @@ struct FArenaFallControl
         FVector Contact=FVector::ZeroVector;
     };
     TArray<FLimb,TInlineAllocator<3>> Limbs;
-    FName Spine;
+    FName Spine, SpineChild;
     FVector Heading=FVector::ForwardVector;
     double Release=.65;
     double SpineScale=1.;
@@ -63,6 +63,9 @@ static bool Surface(AImpactRig& Rig,FVector Start,FVector End,FHitResult& Result
 
 void AImpactRig::ReleaseFallControl()
 {
+#if WITH_EDITOR
+    BraceDrives=0;
+#endif
     if(!FallControl) return;
     if(auto* D=FallControl->Driver.Get()) D->DestroyComponent();
     FallControl.Reset();
@@ -70,7 +73,7 @@ void AImpactRig::ReleaseFallControl()
 
 void AImpactRig::ReleaseFallControlForBranch(FName Joint)
 {
-    if(!FallControl || Joint.IsNone() || !Body) return;
+    if(!FallControl || Joint.IsNone() || !Body || Body->GetBoneIndex(Joint)==INDEX_NONE) return;
     if(Joint==TEXT("pelvis") || Joint==TEXT("spine_03") || Joint==TEXT("spine_02") || Joint==TEXT("spine_01")){
         ReleaseFallControl();
         return;
@@ -132,6 +135,7 @@ void AImpactRig::BeginFallControl(FVector Push,FVector Carry,uint8 Region,const 
     const FVector FallAxis=(FVector::UpVector^S.Heading).GetSafeNormal();
     const FQuat Tuck=FallAxis.IsNearlyZero()?FQuat::Identity:FQuat(FallAxis,.14);
     SpineTarget.TargetOrientation=(Root.GetRotation().Inverse()*Tuck*Chest->GetUnrealWorldTransform().GetRotation()).Rotator();
+    S.SpineChild=ChestBone;
     S.Spine=Driver->CreateControl(Mesh,"pelvis",Mesh,ChestBone,Drive(.38*S.SpineScale,true),SpineTarget,"Brace");
 
     auto Limb=[&](FName Parent,FName Child,FVector Goal,bool Foot,double Power){
@@ -181,6 +185,7 @@ void AImpactRig::BeginFallControl(FVector Push,FVector Carry,uint8 Region,const 
 void AImpactRig::AdvanceFallControl()
 {
     using namespace ArenaBrace;
+    if(!FallControl) return;
     auto& S=*FallControl;
     auto* Driver=S.Driver.Get();
     const double Age=GetWorld()->GetTimeSeconds()-FallStartedAt;
@@ -209,13 +214,23 @@ void AImpactRig::AdvanceFallControl()
     const double Fade=1.-FMath::SmoothStep(.23,1.,Age/S.Release);
     const double Load=Fade*(S.ContactTime<0.?1.:1.-FMath::SmoothStep(0.,.15,Age-S.ContactTime));
     if(Load<=.02){ReleaseFallControl();return;}
-    if(!S.Spine.IsNone()) Driver->SetControlData(S.Spine,Drive(Load*.38*S.SpineScale,true));
+    bool bChanged=false;
+    if(!S.Spine.IsNone()){
+        if(!Part(Body,S.SpineChild)){
+            Driver->DestroyControl(S.Spine);
+            S.Spine=NAME_None;
+            bChanged=true;
+        }else{
+            Driver->SetControlData(S.Spine,Drive(Load*.38*S.SpineScale,true));
+        }
+    }
     for(int32 I=S.Limbs.Num()-1;I>=0;--I){
         auto& Limb=S.Limbs[I];
         auto* Parent=Part(Body,Limb.Parent);
         if(!Parent || !Part(Body,Limb.Child)){
             Driver->DestroyControl(Limb.Name);
             S.Limbs.RemoveAt(I);
+            bChanged=true;
             continue;
         }
         const FTransform Frame=Parent->GetUnrealWorldTransform();
@@ -254,5 +269,11 @@ void AImpactRig::AdvanceFallControl()
         const FVector Local=Frame.InverseTransformPosition(Target);
         Driver->SetControlData(Limb.Name,Drive(Power,false));
         Driver->SetControlTargetPosition(Limb.Name,FMath::Lerp(Limb.Rest,Local,Blend),0.f);
+    }
+    if(bChanged){
+#if WITH_EDITOR
+        BraceDrives=S.Limbs.Num()+int32(!S.Spine.IsNone());
+#endif
+        if(S.Limbs.IsEmpty() && S.Spine.IsNone()) ReleaseFallControl();
     }
 }

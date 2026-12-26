@@ -572,7 +572,7 @@ void AArenaState::TraceRemains(const FVector& Start,const FVector& End,UStaticMe
             const auto& Limb=Rig->Flying[J];
             auto* Shape=Limb.Rigid.Get();
             if(!Shape || !Cast<ULabFragment>(Limb.Part.Get()) ||
-                FMath::PointDistToSegmentSquared(Shape->GetComponentLocation(),Start,End)>FMath::Square(Shape->Bounds.SphereRadius)) continue;
+                FMath::PointDistToSegmentSquared(Shape->Bounds.Origin,Start,End)>FMath::Square(Shape->Bounds.SphereRadius)) continue;
             auto* Instance=Shape->GetBodyInstance();
             FHitResult Contact;
             if(!Instance || !Instance->IsValidBodyInstance() || !Instance->LineTrace(Contact,Start,End,false,false) ||
@@ -580,6 +580,7 @@ void AArenaState::TraceRemains(const FVector& Start,const FVector& End,UStaticMe
             First=Contact.Time;
             Selected=Rig;
             LooseIndex=J;
+            Joint=NAME_None;
             Point=Contact.ImpactPoint;
         }
         auto* Mesh=Rig->Body.Get();
@@ -590,6 +591,11 @@ void AArenaState::TraceRemains(const FVector& Start,const FVector& End,UStaticMe
             if(!Part->LineTrace(Contact,Start,End,false,false) || Contact.Time>=First) continue;
             const FName Bone=Mesh->GetBoneName(Part->InstanceBoneIndex);
             if(Bone.IsNone() || Mesh->IsBoneHiddenByName(Bone)) continue;
+            bool bDetached=false;
+            for(const FName Gone:Rig->Removed){
+                if(Bone==Gone || Mesh->BoneIsChildOf(Bone,Gone)){ bDetached=true; break; }
+            }
+            if(bDetached) continue;
             First=Contact.Time;
             Selected=Rig;
             LooseIndex=INDEX_NONE;

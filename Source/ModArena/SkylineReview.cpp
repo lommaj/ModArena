@@ -311,7 +311,7 @@ bool FSkylineExchange::RunTest(const FString&)
         }
         TestTrue(S->Layout,Data.Len()>512 && FFileHelper::SaveStringToFile(Data,*(Folder/(S->Layout+TEXT(".csv"))),FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM));
     }
-    TestEqual(TEXT("Aimed launch routes"),Count,30);
+    TestEqual(TEXT("Aimed launch routes"),Count,33);
     return !HasAnyErrors();
 }
 #endif

@@ -1,4 +1,5 @@
 #include "SaltGrenades.h"
+#include "SaltBallistics.h"
 #include "SaltRun.h"
 #include "../ArenaGear.h"
 #include "../ArenaProjectileArt.h"
@@ -20,6 +21,20 @@ namespace SaltThrows
 constexpr uint8 HE=0, Smoke=1, Flash=2, Molotov=3;
 constexpr float Step=1.f/120.f;
 constexpr double Radius=5., Haze=185., SmokeTime=6., FireRadius=210., FireTime=7.;
+// Vanilla CS 1.6 RadiusDamage has no LOS wall occlusion within 350 u (~889 cm).
+// ModArena keeps solid untagged/brick walls blocking (matching SaltGrenadeProof)
+// while bleeding HE damage through tagged penetrable thin cover.
+constexpr double HEWallBleedFactor=0.45;
+constexpr double CS16HERadiusCm=889.;
+static bool IsPenetrableHECover(const UPrimitiveComponent* Comp)
+{
+    if(!Comp || Comp->ComponentHasTag(SaltBallistics::MatBrick)) return false;
+    return Comp->ComponentHasTag(SaltBallistics::CoverTag) ||
+        Comp->ComponentHasTag(SaltBallistics::MatWood) ||
+        Comp->ComponentHasTag(SaltBallistics::MatDrywall) ||
+        Comp->ComponentHasTag(SaltBallistics::MatMetal) ||
+        Comp->ComponentHasTag(SaltBallistics::MatSandstone);
+}
 static bool Available(uint8 Mask,uint8 Kind)
 {
     return Kind<=Molotov && (Mask & (1u<<Kind))!=0;
@@ -213,24 +228,27 @@ void ASaltGrenade::ApplyPayload()
         const FVector Point=Payload==SaltThrows::Flash ? Target->Eyes->GetComponentLocation() : Target->GetActorLocation();
         const double Range=FVector::Distance(At,Point);
         if(Range>1150.) continue;
-        const bool Blocked=GetWorld()->LineTraceTestByChannel(At,Point,ECC_Visibility,Query);
+        FHitResult BlockHit;
+        const bool Blocked=GetWorld()->LineTraceSingleByChannel(BlockHit,At,Point,ECC_Visibility,Query);
+        const bool HEBleed=Payload==SaltThrows::HE && Blocked && SaltThrows::IsPenetrableHECover(BlockHit.GetComponent());
 #if !UE_BUILD_SHIPPING
         const bool Proving=FParse::Param(FCommandLine::Get(),TEXT("SaltThrowProof"));
         const int32 Before=Target->Health+Target->Armor;
         const double Blind=Target->BlindedUntil;
         const double Facing=FVector::DotProduct(Target->GetControlRotation().Vector(),(At-Point).GetSafeNormal());
         if(Proving)
-            UE_LOG(LogTemp,Display,TEXT("SALT visibility kind=%d blocked=%d range=%.2f"),int32(Payload),int32(Blocked),Range);
+            UE_LOG(LogTemp,Display,TEXT("SALT visibility kind=%d blocked=%d range=%.2f bleed=%d"),int32(Payload),int32(Blocked),Range,int32(HEBleed));
         ON_SCOPE_EXIT {
             if(Proving) UE_LOG(LogTemp,Display,TEXT("SALT outcome kind=%d blocked=%d range=%.6f facing=%.6f damage=%d blind=%.6f"),
                 int32(Payload),int32(Blocked),Range,Facing,Before-Target->Health-Target->Armor,
                 Target->BlindedUntil>Blind?Target->BlindedUntil-GetWorld()->GetTimeSeconds():0.);
         };
 #endif
-        if(Blocked) continue;
+        if(Blocked && !HEBleed) continue;
         if(Payload==SaltThrows::HE)
         {
-            if(int32 Amount=SaltThrows::Damage(Range)){
+            const double Raw=double(SaltThrows::Damage(Range))*(HEBleed?SaltThrows::HEWallBleedFactor:1.);
+            if(int32 Amount=FMath::RoundToInt(Raw)){
                 const FHitResult Hit=ArenaBlast::Contact(*Target,At);
                 Mode->HurtPlayer(Target,Amount,Source,&Hit,false,true,false,EArenaFatalSource::Explosion);
             }

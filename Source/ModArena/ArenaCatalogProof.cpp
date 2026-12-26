@@ -28,22 +28,23 @@ static const FCase Route[]={
     {9,TEXT("circuit"),TEXT("duet"),nullptr},
     {0,TEXT("arena"),TEXT("pulse"),nullptr}
 };
-// Independent expectations for the shop. Card 4 buys armor and has no
-// corresponding form. Each row is exercised in a fresh match.
+// Independent expectations for the CS-style buy menu ($800-$16,000, multi-slot).
+// Keys match SaltShop card indices 0..7 (1..8). Knot (Kit 7) is always owned free in
+// slot 2 (equipped via EKeys::Three outside the buy menu).
 struct FOrder { FKey Key; const TCHAR* Action; const TCHAR* Mesh; int32 Cost; };
 static const FOrder Orders[]={
     {EKeys::One,TEXT("spark"),TEXT("Spark"),0},
-    {EKeys::Two,TEXT("wave"),TEXT("Wave"),2},
-    {EKeys::Three,TEXT("saltprism"),TEXT("SaltPrism"),4},
-    {EKeys::Five,TEXT("skip"),TEXT("Skip"),1},
-    {EKeys::Six,TEXT("reach"),TEXT("Reach"),3},
-    {EKeys::Seven,TEXT("fold"),TEXT("Fold"),3},
-    {EKeys::Eight,TEXT("chime"),TEXT("Chime"),3},
-    {EKeys::Nine,TEXT("knot"),TEXT("Knot"),1},
-    {EKeys::Zero,TEXT("veil"),TEXT("Veil"),2}
+    {EKeys::Two,TEXT("wave"),TEXT("Wave"),2700},
+    {EKeys::Three,TEXT("saltprism"),TEXT("SaltPrism"),4750},
+    {EKeys::Four,TEXT("skip"),TEXT("Skip"),1250},
+    {EKeys::Five,TEXT("reach"),TEXT("Reach"),3300},
+    {EKeys::Six,TEXT("fold"),TEXT("Fold"),1800},
+    {EKeys::Seven,TEXT("chime"),TEXT("Chime"),3100},
+    {EKeys::Three,TEXT("knot"),TEXT("Knot"),0},
+    {EKeys::Eight,TEXT("veil"),TEXT("Veil"),700}
 };
 enum class EStep { Setup, Browse, Activate, Launch, Inspect, Cycle, Switch, Upgrade, Support, LiveSalt,
-    PrepOrder, CheckOrder, CheckArmor, ClosedShop, Primary, Alternate, Raised, Lowered, ConfirmAlternate, Pause, Leave, Return, Done };
+    PrepOrder, CheckOrder, CheckArmor, ClosedShop, ReopenBuy, Primary, Alternate, Raised, Lowered, ConfirmAlternate, Pause, Leave, Return, Done };
 
 void Tick(AArenaState& S,float Dt)
 {
@@ -56,7 +57,8 @@ void Tick(AArenaState& S,float Dt)
     static FVector Home;
     static TWeakObjectPtr<AArenaRunner> Patient;
     static float Age=0,Delay=0;
-    static FKey Held;
+    static FKey Held,PendingBuyKey;
+    static EStep AfterReopen=EStep::Setup;
     static TWeakObjectPtr<AArenaState> Previous;
     static TWeakObjectPtr<UProceduralMeshComponent> Last;
     if(Step==EStep::Done) return;
@@ -85,6 +87,10 @@ void Tick(AArenaState& S,float Dt)
     if((Delay-=Dt)>0) return;
     auto Go=[&](EStep Next){Step=Next;Age=0;};
     auto Press=[&](FKey Key){Input(Key,true);Held=Key;Delay=.1f;};
+    auto BuyAgain=[&](FKey Key,EStep Next){
+        if(Salt && !Salt->bBuyMenuOpen){PendingBuyKey=Key; AfterReopen=Next; Press(EKeys::B); Go(EStep::ReopenBuy);}
+        else{Press(Key); Go(Next);}
+    };
     auto CheckItem=[&](const TCHAR* Action,bool Changed=true){
         const auto* Gear=P->FindComponentByClass<UArenaGear>();
         if(!Gear || Gear->ConfirmedSlot()!=0 || Gear->DisplaySlot()!=0) return false;
@@ -101,7 +107,7 @@ void Tick(AArenaState& S,float Dt)
         if(Inventory && Salt){
             if(Salt->Kit<0 || Salt->Kit>=UE_ARRAY_COUNT(Orders) || !Entry.Collector) return false;
             const auto& Expected=Orders[Salt->Kit];
-            if(FCString::Strcmp(Expected.Action,Action)!=0 || Entry.Cost!=Expected.Cost ||
+            if(FCString::Strcmp(Expected.Action,Action)!=0 || SaltShop::DollarCost(Salt->Kit)!=Expected.Cost ||
                !FString(Entry.Collector).Equals(FString(TEXT("/Game/Pickups/Armory/SM_"))+Expected.Mesh,ESearchCase::CaseSensitive)) return false;
         }
         TInlineComponentArray<UStaticMeshComponent*> Shells(P);
@@ -182,18 +188,32 @@ void Tick(AArenaState& S,float Dt)
             // Both players and bots are repositioned normally at Live.
             if(ShopIndex==6 || ShopIndex==8){
                 Board->Attacking=ShopIndex==6?1-P->Scorecard()->Team:P->Scorecard()->Team;
-                Press(ShopIndex==6?EKeys::Zero:EKeys::Eight);
-                Go(EStep::PrepOrder);break;
+                // On Defender (ShopIndex==6), try attacker-only Veil (card 7 -> 8).
+                // On Attacker (ShopIndex==8), try defender-only Chime (card 6 -> 7).
+                BuyAgain(ShopIndex==6?EKeys::Eight:EKeys::Seven,EStep::PrepOrder);
+                break;
             }
-            // Ensure key 1 really selects Spark by trading from Wave.
-            if(!ShopIndex){Press(EKeys::Two);Go(EStep::PrepOrder);break;}
-            Press(Orders[ShopIndex].Key);Go(EStep::CheckOrder);break;
+            // Knot (Kit 7) is always owned free in slot 2; close buy menu and equip slot 2.
+            if(ShopIndex==7){
+                if(Salt->bBuyMenuOpen){PendingBuyKey=EKeys::Three; AfterReopen=EStep::CheckOrder; Press(EKeys::B); Go(EStep::ReopenBuy);}
+                else{Press(EKeys::Three); Go(EStep::CheckOrder);}
+                break;
+            }
+            // Ensure slot 1 (key 2 outside buy menu) selects Spark while keeping Wave in primary slot 0.
+            if(!ShopIndex){BuyAgain(EKeys::Two,EStep::PrepOrder);break;}
+            BuyAgain(Orders[ShopIndex].Key,EStep::CheckOrder);break;
         }
         if(SoundRun){
             if(Cast<ASaltRunner>(P)){
                 if(S.Flow.Phase!="Buy" || ActivateSound()) return Fail(TEXT("audio during shop"));
                 if(ShopIndex==0){Go(EStep::LiveSalt);break;}
             }else if(!ActivateSound()) return Fail(TEXT("first activation"));
+        }
+        if(Salt){
+            // Seed wallet so the CS buy menu can purchase Wave ($2,700) and SaltPrism ($4,750).
+            if(S.Flow.Phase!="Buy") return Fail(TEXT("salt buy phase"));
+            Salt->Credits=6000;
+            BuyAgain(EKeys::Two,EStep::Switch);break;
         }
         if(Item.Mode==9 && !SoundRun){
             ExpectedMap=S.Layout=="Foundry"?TEXT("PumpHouse"):S.Layout=="PumpHouse"?TEXT("Spillway"):TEXT("Foundry");
@@ -216,10 +236,17 @@ void Tick(AArenaState& S,float Dt)
         if(Salt){
             if(Salt->Credits!=6000-SaltShop::DollarCost(1)) return Fail(TEXT("trade balance"));
             if(SoundRun && ShopIndex==1){Go(EStep::LiveSalt);break;}
-            Press(EKeys::Three);Go(EStep::Upgrade);break;
+            // Valid buy auto-closes the buy menu; reopen with [B] before pressing 3 for SaltPrism.
+            BuyAgain(EKeys::Three,EStep::Upgrade);break;
         }
         if(Cast<ARelayRunner>(P)){Press(EKeys::E);Go(EStep::Support);break;}
         Press(EKeys::Escape);Go(EStep::Pause);break;
+    case EStep::ReopenBuy:
+        if(Age<.15f) return;
+        if(!Salt || S.Flow.Phase!="Buy") return Fail(TEXT("reopen buy phase"));
+        Press(PendingBuyKey);
+        Go(AfterReopen);
+        break;
     case EStep::Support:{
         if(Age<.20f) return;
         auto* Ward=CastChecked<ARelayRunner>(P);
@@ -240,42 +267,50 @@ void Tick(AArenaState& S,float Dt)
         if(!ShopIndex){
             if(Salt->Kit!=1 || Salt->Credits!=6000-SaltShop::DollarCost(1) || Salt->Armor || !CheckItem(TEXT("wave")))
                 return Fail(TEXT("pre-order Wave"));
+            // Wave purchase auto-closed the buy menu; press slot key 2 to equip Spark in slot 1.
+            Press(EKeys::Two);Go(EStep::CheckOrder);break;
         }else{
             const TCHAR* Reason=ShopIndex==6?TEXT("Attackers only"):TEXT("Defenders only");
             if(Salt->Kit || Salt->Credits!=6000 || Salt->Armor || Salt->ShopNotice!=Reason || !CheckItem(TEXT("spark"),false))
                 return Fail(TEXT("opposing role restriction"));
-            UE_LOG(LogTemp,Display,TEXT("INVENTORY denied key=%d reason=%s credits=6000 kit=0"),ShopIndex==6?0:8,Reason);
+            UE_LOG(LogTemp,Display,TEXT("INVENTORY denied key=%d reason=%s credits=6000 kit=0"),ShopIndex==6?8:7,Reason);
         }
-        Press(Orders[ShopIndex].Key);Go(EStep::CheckOrder);break;
+        BuyAgain(Orders[ShopIndex].Key,EStep::CheckOrder);break;
     case EStep::CheckOrder:{
         const auto& Order=Orders[ShopIndex];
-        if(!Salt || S.Flow.Phase!="Buy" || Salt->Kit!=ShopIndex || Salt->Credits!=6000-SaltShop::DollarCost(ShopIndex) ||
+        const int32 ExpectedCredits=ShopIndex==0?6000-SaltShop::DollarCost(1):6000-SaltShop::DollarCost(ShopIndex);
+        if(!Salt || S.Flow.Phase!="Buy" || Salt->Kit!=ShopIndex || Salt->Credits!=ExpectedCredits ||
            Salt->Armor || !Salt->ShopNotice.IsEmpty() || !CheckItem(Order.Action)) return Fail(TEXT("purchase or model"));
+        if(ShopIndex==0 && (Salt->ActiveSlot!=1 || Salt->PrimaryKit!=1)) return Fail(TEXT("spark slot switch"));
+        if(ShopIndex==7 && Salt->ActiveSlot!=2) return Fail(TEXT("knot slot switch"));
         UE_LOG(LogTemp,Display,TEXT("INVENTORY buy key=%s kit=%d action=%s credits=%d hands=1 view=1"),
             *Order.Key.GetFName().ToString(),ShopIndex,Order.Action,Salt->Credits);
-        if(ShopIndex==1){Press(EKeys::Four);Go(EStep::CheckArmor);}
+        if(ShopIndex==1){BuyAgain(EKeys::Nine,EStep::CheckArmor);}
         else Go(EStep::LiveSalt);
         break;}
     case EStep::CheckArmor:
         if(!Salt || S.Flow.Phase!="Buy" || Salt->Kit!=1 || Salt->Armor!=SaltShop::ArmorCapacity ||
+           Salt->Credits!=6000-SaltShop::DollarCost(1)-SaltShop::ArmorCost ||
            !CheckItem(TEXT("wave"),false)) return Fail(TEXT("armor card displaced Wave"));
-        UE_LOG(LogTemp,Display,TEXT("INVENTORY armor key=4 kit=1 credits=0 armor=25"));
+        UE_LOG(LogTemp,Display,TEXT("INVENTORY armor key=9 kit=1 credits=%d armor=%d"),Salt->Credits,Salt->Armor);
         Go(EStep::LiveSalt);break;
     case EStep::LiveSalt:
         if(S.Flow.Phase!="Live") return;
         if(Inventory){
-            // Leave the full 20-second purchase window intact. A second
-            // order during play must leave both resources and models alone.
+            // Expire the 15s live spawn buy window so late orders must be rejected cleanly.
+            if(Board) Board->LiveStartedAt=S.GetServerWorldTimeSeconds()-double(SaltShop::BuyWindowLiveSec)-1.;
             Press(ShopIndex==1?EKeys::One:EKeys::Two);Go(EStep::ClosedShop);break;
         }
         if(ArenaCatalog::Kit(P)!=ShopIndex || !ActivateSound()) return Fail(TEXT("live shop kit"));
         Press(EKeys::Escape);Go(EStep::Pause);break;
-    case EStep::ClosedShop:
+    case EStep::ClosedShop:{
+        const int32 ExpectedCredits=ShopIndex==0?6000-SaltShop::DollarCost(1):
+            ShopIndex==1?6000-SaltShop::DollarCost(1)-SaltShop::ArmorCost:6000-SaltShop::DollarCost(ShopIndex);
         if(!Salt || S.Flow.Phase!="Live" || Salt->Kit!=ShopIndex || Salt->bUtilitySpent ||
-           Salt->Armor!=(ShopIndex==1?25:0) || Salt->Credits!=(ShopIndex==1?0:4-Orders[ShopIndex].Cost) ||
+           Salt->Armor!=(ShopIndex==1?SaltShop::ArmorCapacity:0) || Salt->Credits!=ExpectedCredits ||
            !Salt->ShopNotice.StartsWith(TEXT("Shop closed")) || !CheckItem(Orders[ShopIndex].Action,false))
             return Fail(TEXT("live kit or closed shop"));
-        Go(EStep::Primary);break;
+        Go(EStep::Primary);break;}
     case EStep::Primary:
         if(P->NextPulse>0 || P->LastAccepted>S.GetWorld()->GetTimeSeconds()) return;
         PC->SetControlRotation(FRotator(80,0,0));
