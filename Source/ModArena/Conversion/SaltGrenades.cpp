@@ -517,7 +517,7 @@ void ASaltGrenade::Present(AArenaState* State,float Dt)
     const double T=Age/Life;
     const double Scale=Smoke?SaltThrows::SmokeScale(Age):Fire?FMath::Clamp(FMath::Min(Age/.35,(Life-Age)/.75),0.,1.):.45+1.1*FMath::Sqrt(T);
     const FVector Eye=Camera->GetCameraLocation();
-    const FVector Center=At+FVector(0,0,Smoke?90.*Scale:Fire?22.*Scale:12.+46.*T);
+    const FVector Center=At+FVector(0,0,Smoke?90.*Scale:Fire?22.*Scale:Flash?44.+24.*T:12.+46.*T);
     const FVector Toward=(Eye-Center).GetSafeNormal();
     for(int32 I=0;I<Plumes.Num();++I)
     {
@@ -547,12 +547,12 @@ void ASaltGrenade::Present(AArenaState* State,float Dt)
         if(Flash){
             const float Fade=float(FMath::Square(1.-T));
             Face->SetVisibility(true);
-            Material->SetScalarParameterValue(TEXT("Glow"),Dim?1.2f:9.f);
-            Material->SetScalarParameterValue(TEXT("OpacityScale"),(Dim?.55f:2.4f)*Fade);
+            Material->SetScalarParameterValue(TEXT("Glow"),Dim?3.f:12.f);
+            Material->SetScalarParameterValue(TEXT("OpacityScale"),(Dim?1.f:2.4f)*Fade);
             for(const auto& Child:Face->GetAttachChildren()){
                 if(auto* Light=Cast<UPointLightComponent>(Child)){
                     Light->SetVisibility(!Dim);
-                    Light->SetIntensity(Dim?0.f:68.f*Fade);
+                    Light->SetIntensity(Dim?0.f:14.f*Fade);
                 }
             }
         }

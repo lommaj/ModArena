@@ -779,7 +779,8 @@ bool FArenaHemClearance::RunTest(const FString&)
         int32 Samples=0;
         double Minimum=DBL_MAX;
         FString Worst;
-        for(int32 Width:{720,960,1920}){
+        // Include the lower-left corner transition and the full 21:9 tuck.
+        for(int32 Width:{720,960,1080,1260,1920}){
             const FIntPoint Size(Width,540);
             ArenaView::Review.Viewport=Size;
             if(!SetPhase(0)) return false;

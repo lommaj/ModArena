@@ -344,7 +344,9 @@ struct FRelayFlameView
     void Flare(float Now,bool Quiet,bool First)
     {
         if(ContactAge>.56f || Outward.IsNearlyZero()) return;
-        const float Gain=FMath::Clamp(1.f-(ContactAge-.09f)*2.2f,0.f,1.f)*(First?.104f:1.f);
+        // The burn effect on the victim already marks the impact. Avoid
+        // stacking a second full flare over the shooter's aim point.
+        const float Gain=FMath::Clamp(1.f-(ContactAge-.09f)*2.2f,0.f,1.f)*(First?.042f:1.f);
         const double Radius=First?.60:1.;
         const FColor Fuel=First?FColor(255,145,68):FColor::White;
         FVector X,Y;
@@ -393,9 +395,12 @@ struct FRelayFlameView
             const FVector P=Joint+(Batch.Eye-Joint).GetSafeNormal()*(I==0?18.:11.);
             const FVector Axis=Up*42.+Wake+Batch.Right*(8*FMath::Sin(Now*10+I*13.));
             if(!Quiet && I<4) Batch.Puff(P+Axis*(T+1.),Up,53+T*35,74+T*39,32+int32(T*8),Gain*.42f*(1-T),FColor(61,58,55));
-            Batch.Lick(P+Axis*.37,Axis,(I==0?54:37)+6*T,Now*3.74f+.23f*I,Gain*.94f,I);
-            Batch.Lick(P+Axis*T,Axis,33+15*T,Now*2.9f+.32f*I,Gain*(1-T*T),I+2);
-            Batch.Puff(P,Up,69,69,57,Gain*.34f,FColor(255,54,6));
+            // Let the shoulders carry the silhouette. Chest and pelvis
+            // overlap in the same narrow column when viewed head-on.
+            const float Heat=Gain*(I==0?.35f:I==3?.55f:.85f);
+            Batch.Lick(P+Axis*.37,Axis,37+6*T,Now*3.74f+.23f*I,Heat*.94f,I);
+            Batch.Lick(P+Axis*T,Axis,33+15*T,Now*2.9f+.32f*I,Heat*(1-T*T),I+2);
+            Batch.Puff(P,Up,69,69,57,Heat*.34f,FColor(255,54,6));
         }
         if(!Quiet) Sparks(Root+Up*28.,Up,Now,Gain,.52f);
     }
@@ -545,7 +550,7 @@ bool FRelayFlameTimingTest::RunTest(const FString&)
     Jet.Batch.Clear(View,FVector::ZeroVector);
     Jet.Flare(.125f,false,false);
     TestTrue(TEXT("Contact remains legible without a full external plume in the sight"),
-        First>.1f && First<2.6f && Coverage(false)>First*5.f);
+        First>.1f && First<1.1f && Coverage(false)>First*10.f);
     return true;
 }
 #endif

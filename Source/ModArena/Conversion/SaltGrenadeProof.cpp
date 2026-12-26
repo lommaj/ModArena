@@ -235,6 +235,8 @@ class FSaltEquipmentSession final : public IAutomationLatentCommand
     FVector First=FVector::ZeroVector,Burst=FVector::ZeroVector;
     FQuat Spin=FQuat::Identity;
     int32 Frame=-1,Wait=0,Armed=0,BurstFrame=-1;
+    const bool Reduced=FParse::Param(FCommandLine::Get(),TEXT("StrikeEquipmentReduced"));
+    const bool Film=FParse::Param(FCommandLine::Get(),TEXT("StrikeEquipmentFilm"));
     bool Fail(const TCHAR* Why){
         Test.AddError(FString::Printf(TEXT("Strike equipment frame=%d %s"),Frame,Why));
         return true;
@@ -273,8 +275,14 @@ public:
             PC->InputKey(FInputKeyEventArgs(nullptr,FInputDeviceId::CreateFromInternalId(0),P->Bindings.Key(K),
                 Down?IE_Pressed:IE_Released,Down?1.f:0.f,false,FPlatformTime::Cycles64()));
         };
+        auto FilmFrame=[&](){
+            return Film && Frame%2==0 && ((Frame>=244 && Frame<=300) ||
+                (Frame>=330 && Frame<=464) || (Frame>=490 && Frame<=640) ||
+                (Frame>=870 && Frame<=944));
+        };
         auto Shot=[&](const TCHAR* Label){
             UE_LOG(LogTemp,Display,TEXT("STRIKE_EQUIP capture=%s frame=%d"),Label,Frame);
+            if(FilmFrame()) return; // Use this exact film frame for the named check.
             FScreenshotRequest::RequestScreenshot(
                 FPaths::ConvertRelativePathToFull(FPaths::ProjectSavedDir()/FString::Printf(TEXT("%s.png"),Label)),false,false);
         };
@@ -353,6 +361,10 @@ public:
             return false;
         }
         ++Frame;
+        if(FilmFrame()){
+            FScreenshotRequest::RequestScreenshot(FPaths::ConvertRelativePathToFull(
+                FPaths::ProjectSavedDir()/FString::Printf(TEXT("Equip%04d.png"),Frame)),false,false);
+        }
         auto& Net=State->DefusalNet;
         if(!Guard.IsValid() || !Camera.IsValid() || !Net.bEnabled || State->Flow.Phase!="Live" || P->Health<=0)
             return Fail(TEXT("lost live scene"));
@@ -420,6 +432,9 @@ public:
         }
         if(Frame==301){
             if(Armed!=3) return Fail(TEXT("missing marker pulse"));
+            // The planted core uses a static marker in reduced FX. Finish
+            // verifying both normal marker states before varying throws.
+            P->bReduced=Reduced;
             UE_LOG(LogTemp,Display,TEXT("STRIKE_EQUIP elevated=105 recovered=1 planted=0 pulse=both"));
         }
 
@@ -503,6 +518,13 @@ public:
             UE_LOG(LogTemp,Display,TEXT("STRIKE_PAYLOAD kind=%s visible=%d x=%d y=%d burst=%d"),
                 Flash?TEXT("Flash"):TEXT("Smoke"),Visible,FMath::RoundToInt32(Pixel.X),
                 FMath::RoundToInt32(Pixel.Y),BurstFrame);
+            if(Flash){
+                int32 Lights=0;
+                for(auto* Light:TInlineComponentArray<UPointLightComponent*>(Throw.Get()))
+                    if(Light->IsVisible() && Light->Intensity>0.f) ++Lights;
+                if(P->bReduced!=Reduced || Lights!=(Reduced?0:1)) return Fail(TEXT("flash lighting preset"));
+                UE_LOG(LogTemp,Display,TEXT("STRIKE_FLASH reduced=%d lights=%d"),Reduced?1:0,Lights);
+            }
             Shot(Flash?TEXT("FlashBurst"):TEXT("SmokeBloom"));
         }
         if(Flash && Age==15){

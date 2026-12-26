@@ -1,6 +1,6 @@
 #requires -Version 7.4
 [CmdletBinding()]
-param([string]$EngineRoot="$HOME\Epic Games\UE_5.9")
+param([string]$EngineRoot="$HOME\Epic Games\UE_5.9",[switch]$Reduced,[switch]$CaptureMotion)
 $ErrorActionPreference='Stop'
 $root=Split-Path $PSScriptRoot -Parent
 $dir=(New-Item -ItemType Directory -Path "$root/Saved/SaltEquipment/$(Get-Date -Format yyyyMMdd-HHmmss)-$PID").FullName
@@ -14,17 +14,30 @@ $launch=@("$root/ModArena.uproject",$url,'-game','-NoTeamBots','-StrikeEquipment
     '-ini:EditorPerProjectUserSettings:[/Script/ModelContextProtocol.ModelContextProtocolSettings]:bAutoStartServer=False',
     "-UserDir=$dir","-AbsLog=$log",'-ExecCmds=Automation RunTests ModArena.QA.StrikeEquipment',
     '-TestExit=Automation Test Queue Empty')
+if($Reduced){$launch+='-StrikeEquipmentReduced'}
+if($CaptureMotion){$launch+='-StrikeEquipmentFilm'}
 & "$EngineRoot/Engine/Binaries/Win64/UnrealEditor-Cmd.exe" @launch *> "$dir/stdout.txt"
 $code=$LASTEXITCODE
 $text=Get-Content $log -Raw
+$lighting=if($Reduced){'STRIKE_FLASH reduced=1 lights=0'}else{'STRIKE_FLASH reduced=0 lights=1'}
 if($code -or $text -notmatch 'Result=\{Success\} Name=\{StrikeEquipment\}' -or
    $text -match 'Ensure condition failed|Fatal error|LogAutomationController: Error:' -or
-   $text -notmatch 'LogD3D12RHI:' -or $text -notmatch 'STRIKE_EQUIP elevated=105 recovered=1 planted=0 pulse=both' -or
+   $text -notmatch $lighting -or $text -notmatch 'LogD3D12RHI:' -or $text -notmatch 'STRIKE_EQUIP elevated=105 recovered=1 planted=0 pulse=both' -or
    $text -notmatch 'STRIKE_EQUIP flash=expired smoke=expired inventory=0'){
     (Select-String -Path $log -Pattern 'STRIKE_|Error:|Fatal error|Ensure condition'|Select-Object -Last 14).Line
     throw 'Strike equipment simulation failed'
 }
 
+Write-Output $lighting
+if($CaptureMotion){
+    $frames=@(Get-ChildItem -LiteralPath "$dir/Saved" -File -Filter 'Equip????.png')
+    if($frames.Count -ne 211){throw "Expected 211 motion frames, got $($frames.Count)"}
+    foreach($mark in [regex]::Matches($text,'STRIKE_EQUIP capture=([A-Za-z]+) frame=(\d+)')){
+        $label=$mark.Groups[1].Value
+        $src="$dir/Saved/Equip{0:D4}.png" -f [int]$mark.Groups[2].Value
+        if(Test-Path -LiteralPath $src){Copy-Item -LiteralPath $src -Destination "$dir/Saved/$label.png"}
+    }
+}
 Add-Type -AssemblyName System.Drawing
 $shots=@{}
 function Measure-Equipment([string]$Current,[string]$Before,[int]$X,[int]$Y,[int]$Radius,[string]$Mode,[int]$Stride=2){
@@ -88,6 +101,15 @@ try{
         $late=Measure-Equipment $payload ($kind+'Clear') $xy[1].Value $xy[2].Value 95 $mode
         "$kind visible difference at burst $active and against cleared view $late"
         if($active -lt 180 -or $late -lt 180){throw "Indistinct $kind payload"}
+        if($kind -eq 'Flash'){
+            # Above the ground reflection, against both matched references.
+            $airY=[int]$xy[2].Value-65
+            foreach($ref in 'FlashBefore','FlashClear'){
+                $air=Measure-Equipment $payload $ref $xy[1].Value $airY 30 bright
+                "Flash above ground against $ref samples $air"
+                if($air -lt 48){throw "Flash only lit the ground against $ref"}
+            }
+        }
     }
 }finally{foreach($im in $shots.Values){$im.Dispose()}}
 "PASS. Review the 15 matched stills in $dir/Saved"

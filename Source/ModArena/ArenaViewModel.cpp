@@ -1373,6 +1373,17 @@ static double PistolLift(double Phase)
     return FMath::SmoothStep(.615,.71,Phase)-FMath::SmoothStep(.888,.951,Phase);
 }
 
+// In camera space the left edge moves out of reach on wider displays.
+// Lower the forearm before bringing it inboard so the hem clears the
+// corner throughout the blend. Only the sleeve follows this target.
+static FVector OverhandExit(FVector Left,double Aspect)
+{
+    if(Aspect<=16./9.) return Left;
+    constexpr double Below=-29.;
+    Left.Z=FMath::Lerp(Left.Z,Below,FMath::SmoothStep(16./9.,2.1,Aspect));
+    return FMath::Lerp(Left,FVector(47.,-36.,Below),FMath::SmoothStep(16./9.,21./9.,Aspect));
+}
+
 // Keep the open palm below the magazine as it travels, then swing clear of
 // the firing hand to reach the side lever. All paths are receiver-local.
 static FVector CompactReloadPalm(ArenaCatalog::EForm Form,const FVector& Support,const FTransform& Insert,double T,double Pressure)
@@ -1974,11 +1985,7 @@ struct FArenaViewModel
                     const FVector Here=InView.TransformPosition(Palm.GetLocation());
                     const FVector Below(43.,FMath::Min(-37.,Here.Y-17.),FMath::Min(-30.,Here.Z-8.));
                     const FVector Left(49.,-49.*(.424*FMath::Max(Aspect,16./9.)+.19),-12.);
-                    // Round the lower corner instead of crossing into wide
-                    // frames between the heel and the overhand pull.
-                    const double Sweep=PistolLift(Phase);
-                    FVector Exit=FMath::Lerp(Below,Left,Sweep);
-                    Exit.Z-=76.*FMath::Clamp(Aspect*(9./16.)-1.,0.,1.)*Sweep*(1.-Sweep);
+                    const FVector Exit=FMath::Lerp(Below,OverhandExit(Left,Aspect),PistolLift(Phase));
                     const FVector Goal=InView.InverseTransformPosition(Exit)-Palm.GetLocation();
                     const FVector Rest=Sleeve.TransformVector(-Joint).GetSafeNormal();
                     Sleeve.SetRotation((FQuat::FindBetweenNormals(Rest,Goal.GetSafeNormal())*Sleeve.GetRotation()).GetNormalized());
@@ -2019,7 +2026,7 @@ struct FArenaViewModel
                     if(Guide>0. && !Joint.IsNearlyZero()){
                         const FTransform InView=HandTransform*Parent;
                         const double HalfWidth=.415*FMath::Max(Aspect,16./9.);
-                        const FVector Exit(47.,-47.*(HalfWidth+.17),-13.);
+                        const FVector Exit=OverhandExit(FVector(47.,-47.*(HalfWidth+.17),-13.),Aspect);
                         const FVector Goal=InView.InverseTransformPosition(Exit)-Palm.GetLocation();
                         const FVector Rest=Sleeve.TransformVector(-Joint).GetSafeNormal();
                         const FVector Heading=FMath::Lerp(Rest,Goal.GetSafeNormal(),Guide).GetSafeNormal();
