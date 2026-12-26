@@ -2103,6 +2103,13 @@ struct FArenaViewModel
             ArenaView::FinishShell(Collector.Get());
             const int32 IonIndex=Collector->GetMaterialIndex(TEXT("Ion"));
             if(IonIndex!=INDEX_NONE) Trim=Collector->CreateDynamicMaterialInstance(IonIndex);
+            if(Trim.IsValid() && Entry.Form==ArenaCatalog::EForm::Frost){
+                // The sloped charge strips face the camera fill. Suppress the
+                // specular return so the emissive cooldown remains legible.
+                Trim->SetVectorParameterValue(TEXT("Tint"),FLinearColor::Black);
+                Trim->SetScalarParameterValue(TEXT("Metal"),1.f);
+                Trim->SetScalarParameterValue(TEXT("Rough"),1.f);
+            }
             if(!Trim.IsValid()){
                 Collector->SetStaticMesh(nullptr);
                 ArenaView::ReportFallback(Entry,TEXT("camera"),TEXT("trim"));

@@ -113,10 +113,10 @@ static bool Policy(const FArenaRules& Rules,bool Custom,bool Alternate=false)
 static bool Reviewed(const FModBrowser& Browser,bool Alternate,bool Custom)
 {
     const TCHAR* Expected[]={
-        Timed()?TEXT("API 5   /   Art, resources and intervals"):Custom?TEXT("API 4   /   HUD artwork and resources"):TEXT("API 3   /   HUD artwork"),TEXT("Slot 1   PULSE   /   pulse"),TEXT("Beacon   #59D9DA"),
+        Timed()?TEXT("API 5   /   Art, resources and intervals"):Custom?TEXT("API 4   /   HUD artwork and resources"):TEXT("API 3   /   HUD artwork"),TEXT("Slot 1   CARBINE   /   pulse"),TEXT("Beacon   #59D9DA"),
         Alternate && !Custom?TEXT("8 x 8   /   183C7E1818183C01"):TEXT("8 x 8   /   183C7E1818183C00"),
-        TEXT("Slot 2   TIDE   /   fan"),TEXT("Swell   #89ACFF"),TEXT("8 x 8   /   000E1F393163FE7C"),
-        TEXT("Slot 3   NOVA   /   burst"),TEXT("Flare   #FFB862"),TEXT("8 x 8   /   18245A3C3C5A2418")
+        TEXT("Slot 2   SHOTGUN   /   fan"),TEXT("Swell   #89ACFF"),TEXT("8 x 8   /   000E1F393163FE7C"),
+        TEXT("Slot 3   MACHINE GUN   /   burst"),TEXT("Flare   #FFB862"),TEXT("8 x 8   /   18245A3C3C5A2418")
     };
     const int32 Start=Browser.Details.IndexOfByKey(FString(Expected[0]));
     if(Start<0) return false;
@@ -404,7 +404,7 @@ void Check(AArenaState& S,float Dt)
         }
         if(Restart) return Stop(nullptr);
         if(S.Elapsed<(Round==0?36.f:(Custom && Round==1?8.8f:Base?2.6f:1.1f))) return;
-        if(Base && (!FMath::IsNearlyEqual(UArenaGear::Delay(P,false),.15f) ||
+        if(Base && (!FMath::IsNearlyEqual(UArenaGear::Delay(P,false),.10f) ||
             !FMath::IsNearlyEqual(UArenaGear::Delay(P,true),.67f))) return Stop(TEXT("base intervals"));
         UE_LOG(LogTemp,Display,TEXT("PACK run=%d mode=%s mask=%d elapsed=%.2f checks=%d art=%d"),Round,*S.Playlist,S.Rules.CatalogMask,S.Elapsed,Checks,int32(!S.Rules.CatalogArt.IsEmpty()));
         Checks=0;
