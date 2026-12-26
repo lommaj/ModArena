@@ -8,6 +8,11 @@
 #include "Components/StaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
+#include "GameFramework/PlayerController.h"
+#if WITH_DEV_AUTOMATION_TESTS
+#include "Misc/AutomationTest.h"
+#include "Misc/ScopeExit.h"
+#endif
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Misc/PackageName.h"
 #include "ProceduralMeshComponent.h"
@@ -127,6 +132,38 @@ static UProceduralMeshComponent* FindChassis(UStaticMeshComponent* Core)
     }
     return nullptr;
 }
+
+static bool IsEclipseBolt(uint8 Kind, bool Circuit, bool Relay)
+{
+    return !Circuit && !Relay && Kind < ArenaCatalog::BaseSize &&
+        ArenaCatalog::Base[Kind].Form == ArenaCatalog::EForm::Eclipse;
+}
+
+// Only shrink the visible shell. The core is still at the simulated position
+// for client-side contact, impact traces, replication and the next update.
+static void FrameEclipseBolt(UStaticMeshComponent* Core, UProceduralMeshComponent* Visual,
+                             const FVector& At)
+{
+    float Scale = 1.f;
+    if (auto* PC = Core->GetWorld()->GetFirstPlayerController(); PC && PC->IsLocalController())
+    {
+        FVector Eye;
+        FRotator Facing;
+        PC->GetPlayerViewPoint(Eye, Facing);
+        // A 22 cm vane span projects to about 37 px at 720p, 90 deg.
+        // Leave clear space at the eye, then grow continuously into full size.
+        const double Depth = FVector::DotProduct(At - Eye, Facing.Vector());
+        Scale = float(FMath::Clamp((Depth - 18.) / 400., 0., 1.));
+    }
+    Visual->SetVisibility(Scale > 0.f);
+    Visual->SetWorldScale3D(FVector(FMath::Max(.001f, Scale)));
+    for (USceneComponent* Child : Core->GetAttachChildren())
+    {
+        auto* Light = Cast<UPointLightComponent>(Child);
+        if (Light && Light->ComponentHasTag(TEXT("ArenaProjectileLight")))
+            Light->SetIntensity(4.f * Scale * Scale);
+    }
+}
 } // namespace
 
 EArchetype Classify(uint8 Kind, bool bCircuit, bool bAlt, bool bShard, bool bRelay)
@@ -173,6 +210,7 @@ void Dress(UStaticMeshComponent* Core, AArenaState* State, uint8 Kind, bool bCir
     if (FindChassis(Core)) return;
 
     const EArchetype Arch = Classify(Kind, bCircuit, bAlt, bShard, bRelay);
+    const bool Eclipse = IsEclipseBolt(Kind, bCircuit, bRelay);
     auto* Chassis = NewObject<UProceduralMeshComponent>(Core->GetOwner() ? Core->GetOwner() : static_cast<AActor*>(State));
     Chassis->ComponentTags.Add(TEXT("ArenaProjectileChassis"));
     Chassis->SetMobility(EComponentMobility::Movable);
@@ -182,6 +220,8 @@ void Dress(UStaticMeshComponent* Core, AArenaState* State, uint8 Kind, bool bCir
     Chassis->SetCastShadow(false);
     Chassis->SetUsingAbsoluteScale(true);
     Chassis->SetupAttachment(Core);
+    // Dress can run at the eye, one render before the velocity is known.
+    if (Eclipse) Chassis->SetVisibility(false);
 
     FMeshBuilder MetalPart, GlowPart, InnerHotPart;
     const FLinearColor Gunmetal(.14f, .16f, .19f);
@@ -488,8 +528,8 @@ void Dress(UStaticMeshComponent* Core, AArenaState* State, uint8 Kind, bool bCir
         Light->SetMobility(EComponentMobility::Movable);
         Light->SetCastShadows(false);
         Light->SetIntensityUnits(ELightUnits::Candelas);
-        Light->SetIntensity(LightCandela);
-        Light->SetAttenuationRadius(LightRadius);
+        Light->SetIntensity(Eclipse ? 0.f : LightCandela);
+        Light->SetAttenuationRadius(Eclipse ? 165.f : LightRadius);
         Light->SetLightColor(LightColor.ToFColor(true));
         Light->SetupAttachment(Core);
         Light->RegisterComponent();
@@ -501,7 +541,12 @@ void Update(UStaticMeshComponent* Core, AArenaState* State, const FVector& At, c
             bool bAlt, bool bShard, bool bRelay)
 {
     if (!Core || !State || State->GetNetMode() == NM_DedicatedServer) return;
-    if (!FindChassis(Core)) Dress(Core, State, Kind, bCircuit, bField, bAlt, bShard, bRelay);
+    auto* Visual = FindChassis(Core);
+    if (!Visual)
+    {
+        Dress(Core, State, Kind, bCircuit, bField, bAlt, bShard, bRelay);
+        Visual = FindChassis(Core);
+    }
 
     const EArchetype Arch = Classify(Kind, bCircuit, bAlt, bShard, bRelay);
     FRotator Rot = Core->GetComponentRotation();
@@ -573,6 +618,8 @@ void Update(UStaticMeshComponent* Core, AArenaState* State, const FVector& At, c
             State->TraceRemains(Previous,At,Core,bCircuit && Kind==CircuitPlay::Bloom?1.6f:1.35f);
     }
     Core->SetWorldLocationAndRotation(At, Rot);
+    if (Visual && IsEclipseBolt(Kind, bCircuit, bRelay))
+        FrameEclipseBolt(Core, Visual, At);
 
     // Emit tailored trails (billowing smoke + embers for rockets/grenades/flak shells, sparks for flak shards, green drips for bio-globs).
     if (Dt > 0 && !bField && Arch != EArchetype::ShockCore && Arch != EArchetype::Nail && Arch != EArchetype::PlasmaBolt)
@@ -622,4 +669,57 @@ void Retire(UStaticMeshComponent* Core)
     }
     Core->DestroyComponent();
 }
+
+#if WITH_DEV_AUTOMATION_TESTS
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FArenaEclipseFlightArtTest, "ModArena.Gear.EclipseFlightArt",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext | EAutomationTestFlags::EngineFilter)
+bool FArenaEclipseFlightArtTest::RunTest(const FString&)
+{
+    auto* World = UWorld::CreateWorld(EWorldType::Game, false);
+    if (!TestNotNull(TEXT("Eclipse fixture world"), World)) return false;
+    ON_SCOPE_EXIT { World->DestroyWorld(false); };
+    World->InitializeActorsForPlay(FURL());
+    auto* State = World->SpawnActor<AArenaState>();
+    auto* PC = World->SpawnActor<APlayerController>();
+    if (!TestTrue(TEXT("Eclipse fixture actors"), State && PC)) return false;
+    PC->SetAsLocalPlayerController();
+    if (!TestTrue(TEXT("Eclipse local viewport"), PC->IsLocalController() && World->GetFirstPlayerController() == PC)) return false;
+    FVector Eye;
+    FRotator Facing;
+    PC->GetPlayerViewPoint(Eye, Facing);
+    const FVector Aim = Facing.Vector();
+    auto* Core = NewObject<UStaticMeshComponent>(State);
+    Core->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+    Core->RegisterComponent();
+    Core->SetWorldLocation(Eye);
+    Dress(Core, State, 8, false, false);
+    auto* Visual = FindChassis(Core);
+    UPointLightComponent* Light = nullptr;
+    for (USceneComponent* Child : Core->GetAttachChildren())
+        if (Child->ComponentHasTag(TEXT("ArenaProjectileLight"))) Light = Cast<UPointLightComponent>(Child);
+    if (!TestTrue(TEXT("Eclipse shell and light mounted"), Visual && Light)) return false;
+    TestTrue(TEXT("No unaligned launch shell or light"), !Visual->IsVisible() && Light->Intensity == 0.f);
+    TestTrue(TEXT("Only Base Eclipse"),
+        IsEclipseBolt(8,false,false) && !IsEclipseBolt(8,true,false) && !IsEclipseBolt(8,false,true) &&
+        !IsEclipseBolt(CircuitPlay::Chorus,true,false) && !IsEclipseBolt(5,false,false));
+    float Timer = 0.f;
+    for (double Distance : {0., 12., 40., 80., 160., 300., 420., 600., 8.})
+    {
+        const FVector Point = Eye + Aim * Distance;
+        Update(Core, State, Point, Aim * 2400., 8, false, false, Timer, 1.f/60);
+        TestTrue(TEXT("Flight and proxy center unchanged"), Core->GetComponentLocation().Equals(Point,.001) &&
+            Visual->GetComponentLocation().Equals(Point,.001));
+        TestEqual(TEXT("Eye clearance in both directions"), Visual->IsVisible(), Distance > 18.);
+        const double Scale = Visual->GetComponentScale().X;
+        if (Distance <= 18.)
+            TestTrue(TEXT("No spill inside camera"), Light->Intensity == 0.f);
+        else
+            TestTrue(TEXT("Finite near-view footprint and local light"), Scale > 0. &&
+                22.4 * Scale / (Distance - 22. * Scale) < .061 && Light->Intensity > 0.f && Light->Intensity <= 4.f);
+        if (Distance >= 420.) TestTrue(TEXT("Full flight shape"), FMath::IsNearlyEqual(Scale,1.,.0001));
+    }
+    Retire(Core);
+    return !HasAnyErrors();
+}
+#endif
 } // namespace ArenaProjectileArt

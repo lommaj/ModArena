@@ -55,6 +55,9 @@ struct FReel
     int32 FocusKey=0,Accepted=0,Stray=0;
     TWeakObjectPtr<APlayerController> FocusController;
     TWeakObjectPtr<AArenaRunner> FocusOwner;
+    static constexpr int32 FluxKey=4;
+    int32 SwingFrame=INDEX_NONE,SwingHP=0,Contacts=0;
+    double SwingRange=0.,NextApproach=0.;
     bool Sustained=false;
     bool Held=false,Done=false,Snap=true;
     FVector CamAt=FVector::ZeroVector;
@@ -108,10 +111,48 @@ struct FReel
         const bool Valid=Gear && FocusOwner.Get()==Source && FocusController.Get()==PC &&
             CaptureFrame>=0 && CaptureFrame<MaxFrames && Held && !Heavy &&
             Gear->InventoryLife()==ArmedLife && Slot==FocusKey-1 && Slot==Display;
+        // The stock Flux sweep resolves synchronously after this callback.
+        if(Valid && FocusKey==FluxKey){
+            SwingFrame=INDEX_NONE;
+            if(const auto* Mode=Source->GetWorld()->GetAuthGameMode<AArenaMode>()){
+                if(auto* Mesh=LiveMesh(*Mode)){
+                    SwingHP=Runner.IsValid()?Runner->Health:RigStats(*Mode,RigIndex)->HP;
+                    SwingRange=FVector::Dist(Source->GetActorLocation(),FluxCenter(*Mesh));
+                    SwingFrame=CaptureFrame;
+                }
+            }
+        }
         ++Accepted;
         if(!Valid) ++Stray;
         UE_LOG(LogTemp,Display,TEXT("REEL shot f=%d key=%d slot=%d display=%d life=%u held=%d heavy=%d valid=%d"),
             CaptureFrame,FocusKey,Slot,Display,Gear?Gear->InventoryLife():0u,int32(Held),int32(Heavy),int32(Valid));
+    }
+
+    // Match ArenaCorePlay::Around. Eye-to-mesh telemetry includes the
+    // vertical distance to the subject's feet.
+    FVector FluxCenter(const USkeletalMeshComponent& Mesh) const
+    {
+        return Runner.IsValid()?Runner->GetActorLocation():Mesh.GetComponentLocation()+FVector(0,0,95);
+    }
+
+    void OnFlux(const AArenaMode& Mode,AArenaRunner* Source,AActor* Victim,int32 Value)
+    {
+        if(FocusKey!=FluxKey || Done || Source!=FocusOwner.Get() || !Victim ||
+           CaptureFrame<0 || SwingFrame!=CaptureFrame || SwingRange>ArenaCatalog::Base[FluxKey-1].BotRange) return;
+        int32 After=SwingHP;
+        if(const auto* P=Runner.Get()){
+            if(P!=Victim || int32(P->Wounds.Life)!=SubjectLife) return;
+            After=P->Health;
+        }else{
+            const auto* S=RigStats(Mode,RigIndex);
+            if(!S || SubjectRig.Get()!=Victim || S->Life!=SubjectLife) return;
+            After=S->HP;
+        }
+        if(After>=SwingHP) return;
+        ++Contacts;
+        SwingFrame=INDEX_NONE;
+        UE_LOG(LogTemp,Display,TEXT("REEL fluxContact f=%d life=%u subject=%d target=%s rangeMm=%d base=%d before=%d after=%d"),
+            CaptureFrame,ArmedLife,Subjects,*Victim->GetName(),int32(FMath::RoundToInt(SwingRange*10.)),Value,SwingHP,FMath::Max(0,After));
     }
 
     void Stop(const TCHAR* Why)
@@ -119,6 +160,10 @@ struct FReel
         if(Done) return;
         Done=true;
         ReleaseFocus();
+        if(FocusKey==FluxKey){
+            UE_LOG(LogTemp,Display,TEXT("REEL fluxEnd contacts=%d"),Contacts);
+            if(!Contacts) Why=TEXT("missing watched Flux contact");
+        }
         if(FocusKey){
             UE_LOG(LogTemp,Display,TEXT("REEL focusEnd key=%d accepted=%d stray=%d"),FocusKey,Accepted,Stray);
             if(!Accepted || Stray) Why=TEXT("invalid focused fire");
@@ -261,7 +306,9 @@ struct FReel
         auto* Mesh=Watch.Get();
         if(!Mesh) return;
         const FVector Center=Mesh->GetComponentLocation()+FVector(0,0,90);
-        for(double Range:{900.,1300.,650.,1700.}){
+        const double NearRanges[]={155.,175.,135.,190.};
+        const double FarRanges[]={900.,1300.,650.,1700.};
+        for(double Range:(FocusKey==FluxKey?NearRanges:FarRanges)){
             for(int32 A=0;A<12;++A){
                 const double Yaw=A*30.+Frame%30;
                 const FVector Spot=Center+FRotator(0,Yaw,0).Vector()*Range;
@@ -272,6 +319,7 @@ struct FReel
                 FRotator Face=(Center-Stand).Rotation();
                 Face.Pitch=0;
                 if(!World.FindTeleportSpot(&Hero,Stand,Face) || FVector::Dist2D(Stand,Floor.ImpactPoint)>40.) continue;
+                if(FocusKey==FluxKey && FVector::Dist(Stand,FluxCenter(*Mesh))>200.) continue;
                 FHitResult Sight;
                 if(World.LineTraceSingleByChannel(Sight,Stand+FVector(0,0,60),Mesh->GetBoneLocation("spine_02"),ECC_Visibility,Query) &&
                    Sight.GetActor()!=Mesh->GetOwner()) continue;
@@ -437,6 +485,16 @@ struct FReel
             }
         }else LostSince=-1.;
 
+        // Move only the reviewing player. A visible opponent can still
+        // be out of reach, even when there is a clear shot.
+        const bool CloseTake=FocusKey==FluxKey;
+        if(CloseTake && Live && Now>=NextApproach && Now-ChoseAt>.15 &&
+           (LostSince>=0. || FVector::Dist(Hero->GetActorLocation(),FluxCenter(*Live))>ArenaCatalog::Base[FluxKey-1].BotRange)){
+            Approach(*World,*Mode,*State,*Hero);
+            NextApproach=Now+.50;
+            if(Visible(*World,*Hero,*Live)) LostSince=-1.;
+        }
+
         // Every weapon in the mode's catalog, granted each life.
         if(FocusKey && (FocusController.Get()!=PC || FocusOwner.Get()!=Hero)){
             ReleaseFocus();
@@ -467,10 +525,11 @@ struct FReel
         if(auto* Mesh=Watch.Get()){
             if(Now>=NextZone){++Zone;NextZone=Now+1.1;}
             const bool Remains=!Live;
-            const FName Bone=Remains || Ice?FName("spine_03"):ZoneBone(Zone,Subjects);
+            const FName Bone=Remains || Ice || CloseTake?FName("spine_03"):ZoneBone(Zone,Subjects);
             FVector Aim=Mesh->GetBoneLocation(Mesh->GetBoneIndex(Bone)!=INDEX_NONE?Bone:FName("pelvis"));
+            if(CloseTake && Live) Aim=FluxCenter(*Live);
             // Lead slower projectiles. Splash weapons aim low, as players do.
-            if(const auto* Gear=Hero->FindComponentByClass<UArenaGear>()){
+            if(const auto* Gear=Hero->FindComponentByClass<UArenaGear>(); Gear && !CloseTake){
                 const auto& R=ArenaCatalog::View(State,Gear->ConfirmedSlot(),ArenaCatalog::Kit(Hero));
                 static const TCHAR* Slow[]={TEXT("arc"),TEXT("impact"),TEXT("control"),TEXT("split"),TEXT("vault"),
                     TEXT("triad"),TEXT("resonance"),TEXT("guide"),TEXT("return")};
@@ -487,7 +546,13 @@ struct FReel
             PC->SetControlRotation(Turned);
             const double Error=FMath::RadiansToDegrees(FMath::Acos(FMath::Clamp(Turned.Vector()|Want.Vector(),-1.,1.)));
             const bool Sighted=LostSince<0.;
-            Fire=Sighted && Error<2.5 && (!Remains || Now-DeadAt<1.6) && Now-ChoseAt>.15;
+            if(CloseTake && Live){
+                const auto* S=RigStats(*Mode,RigIndex);
+                const bool Ready=Runner.IsValid()?!Runner->ProtectedNow():(S && S->Grace<=0);
+                const FVector Delta=FluxCenter(*Live)-Hero->GetActorLocation();
+                Fire=Sighted && Ready && Now-ChoseAt>.15 && Delta.Size()<=ArenaCatalog::Base[FluxKey-1].BotRange &&
+                    FVector::DotProduct(Turned.Vector(),Delta.GetSafeNormal())>=UE_INV_SQRT_2;
+            }else Fire=!CloseTake && Sighted && Error<2.5 && (!Remains || Now-DeadAt<1.6) && Now-ChoseAt>.15;
         }
         // The optional focused take still uses normal selection and trigger
         // input. Never fire a different item during a swap or after respawn.
@@ -518,6 +583,11 @@ struct FReel
         if(++Frame>=MaxFrames && !FocusKey) Stop(TEXT("complete"));
     }
 };
+
+void ObserveFlux(AArenaMode& Mode,AArenaRunner* Source,AActor* Victim,int32 Value)
+{
+    if(ActiveReel) ActiveReel->OnFlux(Mode,Source,Victim,Value);
+}
 
 void ObserveShot(AArenaRunner* Source,bool Heavy)
 {

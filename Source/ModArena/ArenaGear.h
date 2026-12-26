@@ -78,6 +78,7 @@ public:
     float RemoteFlashTime() const { return HeldFlash.Remaining; }
     float RemoteDial() const { return HeldAction.ArcSignal; }
     float RemoteCharge() const { return HeldAction.Charge; }
+    bool RemoteFluxHeavy() const { return HeldAction.HeavyTurn; }
     float RemoteShotPeriod() const { return HeldAction.ShotPeriod; }
     uint8 ConfirmedSlot() const {return Equipped;}
     bool IsDualWielding() const {return bDualWield || Local.bDualDuet;}
@@ -89,6 +90,7 @@ private:
     friend class UArenaGearPool;
     friend class FArenaPulseFireTest;
     friend class FArenaPulseCycleTest;
+    friend class FArenaFluxCueTest;
     friend class FArenaRailChargeTest;
 #if WITH_EDITOR
     friend struct ArenaReactionReel::FReel;

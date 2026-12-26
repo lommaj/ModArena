@@ -17,6 +17,10 @@
 #include "Engine/StaticMesh.h"
 #include "Engine/OverlapResult.h"
 
+#if WITH_EDITOR
+namespace ArenaReactionReel { void ObserveFlux(AArenaMode& Mode,AArenaRunner* Source,AActor* Victim,int32 Value); }
+#endif
+
 namespace ArenaCorePlay
 {
 enum ESlot : uint8 { Pulse, Tide, Nova, Flux, Comet, Vortex, Arc, Prism, Eclipse, BFG10K };
@@ -738,6 +742,9 @@ bool AArenaMode::PlayCore(ACharacter* Who,uint8 Core,bool Heavy,FVector Start,FV
         const int32 Hits=Around(*this,Who,Center,Item.BotRange,Damage,nullptr,
             [&](FVector Dir,const FHitResult& Contact,int32 Value){
                 ResolveCore(Who,Heavy,Center,Dir,Contact,Value,First,255,true);
+#if WITH_EDITOR
+                if(Hero) ArenaReactionReel::ObserveFlux(*this,Hero,Contact.GetActor(),Value);
+#endif
                 First=false;
             },&Aim);
         if(!Hits) ResolveCore(Who,Heavy,Start,Aim*(Item.BotRange/4000.),FHitResult(),1);

@@ -3,7 +3,7 @@
 [CmdletBinding()]
 param(
     [Parameter(Mandatory)][string]$Stage,
-    [ValidateSet('Pulse158','Glacier158','Prism158','Arc158','Eclipse158',IgnoreCase=$false)][string]$Id,
+    [ValidateSet('Pulse158','Glacier158','Prism158','Arc158','Eclipse158','Flux158','Vortex158','Comet158',IgnoreCase=$false)][string]$Id,
     [string]$EngineRoot="$HOME/Epic Games/UE_5.9",
     [switch]$UseVerified,
     [switch]$Install
@@ -28,7 +28,7 @@ if($Stage -eq $root -or $Stage.StartsWith("$root\", [StringComparison]::OrdinalI
 }
 # Only the selected identifier influences filenames. Never take paths from a manifest or receipt.
 $rig=Get-Content -LiteralPath "$Stage/rig.json" -Raw | ConvertFrom-Json -AsHashtable
-if($rig.id -isnot [string] -or $rig.id -cnotin 'Pulse158','Glacier158','Prism158','Arc158','Eclipse158' -or ($Id -and $Id -cne $rig.id)){
+if($rig.id -isnot [string] -or $rig.id -cnotin 'Pulse158','Glacier158','Prism158','Arc158','Eclipse158','Flux158','Vortex158','Comet158' -or ($Id -and $Id -cne $rig.id)){
     throw 'Expected a supported rig.json id matching the requested rig.'
 }
 $Id=$rig.id
@@ -37,10 +37,17 @@ $contacts=if($Id -ceq 'Pulse158'){
     @{grip_r=4,0,-10.6;grip_l=23,0,-5;muzzle=48.81,0,-1.86}
 }elseif($Id -ceq 'Prism158'){
     @{grip_r=4,0,-14.84;grip_l=18,0,-13.37;muzzle=62.35,0,-2.42}
+}elseif($Id -ceq 'Vortex158'){
+    @{grip_r=6,0,-9.5;grip_l=21,0,-9.5;muzzle=41.76,0,-0.81}
+}elseif($Id -ceq 'Comet158'){
+    @{grip_r=2,0,-9.5;grip_l=17,0,-10;muzzle=43.5,0,-1.61}
 }elseif($Id -ceq 'Arc158'){
     @{grip_r=0,0,-9.5;grip_l=14,0,-10;muzzle=54.5,0,-1.41}
 }elseif($Id -ceq 'Eclipse158'){
     @{grip_r=-3,0,-8.5;grip_l=12,0,-8;muzzle=46,0,-0.14}
+}elseif($Id -ceq 'Flux158'){
+    if($rig.Keys -contains 'grip_l'){throw 'Flux158 must not have grip_l'}
+    @{grip_r=-2,0,-6;muzzle=28,0,-3.84}
 }else{
     @{grip_r=3,0,-13.73;grip_l=22,0,-12.26;muzzle=65.12,0,-1.31}
 }
@@ -164,6 +171,11 @@ if($Id -ceq 'Pulse158' -and ($results.meter.parent -cne 'M_AF_Pulse158_Meter' -o
    $results.meshes[$stock].lods[0].uv_channels -lt 2 -or $rig.ion[0] -ne 1)){
     throw 'Incomplete Pulse meter audit'
 }
+if($Id -ceq 'Flux158'){
+    $sockets=$results.meshes[$stock].sockets
+    if($sockets.Count -ne 2 -or !$sockets.Contains('GripR') -or !$sockets.Contains('Muzzle') -or
+       $results.meshes[$action].sockets.Count -ne 0){throw 'Invalid Flux socket inventory'}
+}
 foreach($mesh in (@($stock)+$moving)){
     if(!$results.meshes.Contains($mesh) -or $results.meshes[$mesh].lods[0].triangles -ne $rig.triangles[$mesh]){
         throw "Unexpected LOD0 count for $mesh"
@@ -171,6 +183,14 @@ foreach($mesh in (@($stock)+$moving)){
     foreach($bounds in $rig.bounds[$mesh],$results.meshes[$mesh].bounds_cm){
         $front=[double]$bounds[1][0]
         $tip=[double]$rig.muzzle[0]
+        if($Id -ceq 'Flux158'){
+            if(($bounds[1][0] -isnot [long] -and $bounds[1][0] -isnot [double]) -or
+               ![double]::IsFinite($front) -or ($mesh -ceq $stock -and $front -gt $tip) -or
+               ($mesh -ceq $action -and ($front -lt $tip-.05 -or $front -gt $tip+.05))){
+                throw "Invalid Flux contact bound for $mesh"
+            }
+            continue
+        }
         if($Id -ceq 'Arc158'){
             if(![double]::IsFinite($front) -or
                ($mesh -ceq $action -and [Math]::Abs($front-$tip-1.54) -gt .05) -or

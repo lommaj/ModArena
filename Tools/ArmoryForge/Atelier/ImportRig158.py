@@ -15,8 +15,11 @@ CONTACTS = {
     'Pulse158': ((4, 0, -10.6), (23, 0, -5), (48.81, 0, -1.86)),
     'Glacier158': ((3, 0, -13.73), (22, 0, -12.26), (65.12, 0, -1.31)),
     'Prism158': ((4, 0, -14.84), (18, 0, -13.37), (62.35, 0, -2.42)),
+    'Vortex158': ((6, 0, -9.5), (21, 0, -9.5), (41.76, 0, -0.81)),
+    'Comet158': ((2, 0, -9.5), (17, 0, -10), (43.5, 0, -1.61)),
     'Arc158': ((0, 0, -9.5), (14, 0, -10), (54.5, 0, -1.41)),
     'Eclipse158': ((-3, 0, -8.5), (12, 0, -8), (46, 0, -0.14)),
+    'Flux158': ((-2, 0, -6), None, (28, 0, -3.84)),
 }
 
 
@@ -38,10 +41,13 @@ def read_rig(path, expected_id):
     rig = json.loads(path.read_text(encoding='utf-8-sig'))
     name = rig['id']
     require(name in CONTACTS and name == expected_id, f'Unexpected rig id {name}')
-    for field in ('grip_r', 'grip_l', 'muzzle', 'ion'):
-        rig[field] = vector(rig[field], field)
     for key, expected in zip(('grip_r', 'grip_l', 'muzzle'), CONTACTS[name]):
+        if expected is None:
+            require(all(k.lower() != key for k in rig), f'{name} must not have {key}')
+            continue
+        rig[key] = vector(rig[key], key)
         require(rig[key] == expected, f'{name}.{key} expected {expected}, got {rig[key]}')
+    rig['ion'] = vector(rig['ion'], 'ion')
     require(min(rig['ion']) >= 0 and max(rig['ion']) > 0, 'Ion needs a nonzero linear RGB color')
     if name == 'Pulse158':
         require(rig['ion'][0] == 1, 'Pulse uses Signal.r as the meter level')
@@ -62,6 +68,13 @@ def read_rig(path, expected_id):
 
 
 def check_tip(label, front, muzzle):
+    # Flux contacts the target with its moving rim, ahead of the fixed fork.
+    if label == 'SM_Flux158_Action':
+        require(muzzle - .05 <= front <= muzzle + .05, f'Flux wheel edge at X={front} cm')
+        return
+    if label == 'SM_Flux158':
+        require(front <= muzzle, f'Flux body extends past contact at X={muzzle} cm')
+        return
     # Arc discharges between two round electrode tips. Only a single
     # stalk is authored. Its reflected partner is instantiated in game.
     if label == 'SM_Arc158_Action':
@@ -92,7 +105,8 @@ armory = '/Game/Pickups/Armory'
 atelier = armory + '/Atelier'
 surfaces = atelier + '/' + rig_id
 chassis = 'Chassis_' + rig_id
-sockets = {'GripR': rig['grip_r'], 'GripL': rig['grip_l'], 'Muzzle': rig['muzzle']}
+sockets = {socket: rig[key] for socket, key in (('GripR', 'grip_r'), ('GripL', 'grip_l'), ('Muzzle', 'muzzle'))
+           if key in rig}
 
 
 def save(obj):
@@ -262,6 +276,8 @@ def part(suffix, materials):
     if not verify:
         mesh_import(stage / 'fbx' / (label + '.fbx'), package)
     mesh = asset(package, u.StaticMesh)
+    if rig_id == 'Flux158':
+        require(not mesh.find_socket('GripL'), f'{label} unexpected support socket')
     slots = [str(slot.get_editor_property('material_slot_name')) for slot in mesh.get_editor_property('static_materials')]
     require(sorted(slots) == sorted(materials), f'{label} unexpected slots {slots}')
     if not verify:

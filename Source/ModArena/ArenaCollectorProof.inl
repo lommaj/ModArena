@@ -45,7 +45,7 @@ static bool Exact(const UStaticMeshComponent* Part,const ArenaCatalog::FRow& Row
     using ArenaCatalog::EForm;
     const bool Baked=Row.Form==EForm::Pulse || Row.Form==EForm::BFG10K || Row.Form==EForm::Bloom || Row.Form==EForm::Knot ||
         Row.Form==EForm::Prism || Row.Form==EForm::Wrench || Row.Form==EForm::Beam || Row.Form==EForm::Sleeve ||
-        Row.Form==EForm::Arc || Row.Form==EForm::Eclipse;
+        Row.Form==EForm::Arc || Row.Form==EForm::Eclipse || Row.Form==EForm::Flux;
     const FName Fixed=Baked?FName(*(TEXT("Chassis_")+Part->GetStaticMesh()->GetName().RightChop(3))):FName(TEXT("Signal"));
     const int32 Slot=Part->GetMaterialIndex(Fixed);
     if(Baked && MatCount!=2) return false;
@@ -84,7 +84,7 @@ static bool Camera(const FArenaViewModel& Model,AArenaRunner* Hero,const ArenaCa
     auto* Body=Model.Body.Get();
     auto* Shell=Model.Collector.Get();
     const bool Sleeve=!Missing && Row.Form==ArenaCatalog::EForm::Sleeve;
-    const bool bNoFlash = Sleeve || Row.Form==ArenaCatalog::EForm::Flamethrower || Row.Form==ArenaCatalog::EForm::Veil || Row.Form==ArenaCatalog::EForm::Knot;
+    const bool bNoFlash = Sleeve || Row.Form==ArenaCatalog::EForm::Flux || Row.Form==ArenaCatalog::EForm::Flamethrower || Row.Form==ArenaCatalog::EForm::Veil || Row.Form==ArenaCatalog::EForm::Knot;
     if(!Safe(Body) || !Safe(Shell) || Body->GetAttachParent()!=Hero->Eyes || Shell->GetAttachParent()!=Body ||
         !Body->bOnlyOwnerSee || !Shell->bOnlyOwnerSee || Body->ComponentHasTag(TEXT("ArenaCollectorFallback"))!=Missing ||
         !(Missing?Geometry(Model.Ring.Get()):Safe(Model.Ring.Get())) || (!bNoFlash && !Geometry(Model.Core.Get())) || Model.Form!=Row.Form) return false;

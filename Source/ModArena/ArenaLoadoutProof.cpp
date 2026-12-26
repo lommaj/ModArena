@@ -27,8 +27,8 @@ namespace ArenaLoadoutProof
 {
 constexpr int32 Count=ArenaCatalog::Size;
 const TCHAR* const Meshes[Count]={
-    TEXT("SM_Pulse158"),TEXT("SM_Tide"),TEXT("SM_Nova"),TEXT("SM_Flux"),TEXT("SM_Comet"),
-    TEXT("SM_Vortex"),TEXT("SM_Arc158"),TEXT("SM_Prism"),TEXT("SM_Eclipse158")
+    TEXT("SM_Pulse158"),TEXT("SM_Tide"),TEXT("SM_Nova"),TEXT("SM_Flux158"),TEXT("SM_Comet"),
+    TEXT("SM_Vortex"),TEXT("SM_Arc158"),TEXT("SM_Prism158"),TEXT("SM_Eclipse158")
 };
 
 const TCHAR* Model(const AArenaState* State,int32 Slot)

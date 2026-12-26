@@ -42,14 +42,43 @@ function Assert-FocusedReel([string]$Log,[int]$Count,[int]$Key,[bool]$Continuous
     }
     $slot=$Key-1
     $previous=-1
+    $accepted=@{}
     foreach($shot in $shots){
         if($shot.LineNumber -le $start[0].LineNumber -or $shot.LineNumber -ge $end[0].LineNumber -or
-           $shot.Line -cnotmatch "REEL shot f=(\d+) key=$Key slot=$slot display=$slot life=\d+ held=1 heavy=0 valid=1\s*$"){
+           $shot.Line -cnotmatch "REEL shot f=(\d+) key=$Key slot=$slot display=$slot life=(\d+) held=1 heavy=0 valid=1\s*$"){
             throw "Unexpected fire in $Log at line $($shot.LineNumber)"
         }
         $frame=[int]$Matches[1]
         if($frame -le $previous -or $frame -ge $Count){throw "Invalid shot frame $frame in $Log"}
         $previous=$frame
+        if($Key -eq 4){$accepted[$frame]=@($shot.LineNumber,$Matches[2])}
+    }
+    if($Key -eq 4){
+        # A valid swing can miss. Require damage to the subject from that
+        # exact accepted shot, even if another bot also landed a hit.
+        $contact=@(Select-String -LiteralPath $Log -Pattern 'REEL fluxContact ')
+        $total=@(Select-String -LiteralPath $Log -Pattern 'REEL fluxEnd ')
+        $finish=@(Select-String -LiteralPath $Log -Pattern 'REEL finish ')
+        if(!$contact.Count -or $total.Count -ne 1 -or $finish.Count -ne 1 -or
+           $total[0].Line -cnotmatch "REEL fluxEnd contacts=$($contact.Count)\s*$" -or
+           $total[0].LineNumber -le $shots[-1].LineNumber -or $total[0].LineNumber -ge $end[0].LineNumber -or
+           $end[0].LineNumber -ge $finish[0].LineNumber){
+            throw "Missing or inconsistent Flux contact evidence in $Log"
+        }
+        $previous=-1
+        foreach($hit in $contact){
+            if($hit.Line -cnotmatch 'REEL fluxContact f=(\d+) life=(\d+) subject=[1-9]\d* target=\S+ rangeMm=(\d+) base=55 before=(\d+) after=(\d+)\s*$'){
+                throw "Malformed Flux contact at line $($hit.LineNumber) in $Log"
+            }
+            $frame=[int]$Matches[1]
+            if($frame -le $previous -or !$accepted.ContainsKey($frame) -or $accepted[$frame][1] -ne $Matches[2] -or
+               $hit.LineNumber -le $accepted[$frame][0] -or $hit.LineNumber -ge $total[0].LineNumber -or
+               [int]$Matches[3] -gt 2200 -or [int]$Matches[3] -le 0 -or [int]$Matches[5] -ge [int]$Matches[4]){
+                throw "Invalid Flux contact at line $($hit.LineNumber) in $Log"
+            }
+            $previous=$frame
+        }
+        Write-Verbose "Flux watched contacts $($contact.Count)"
     }
     Write-Verbose "$label accepted shots $($shots.Count)"
 }

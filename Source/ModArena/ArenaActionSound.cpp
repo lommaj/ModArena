@@ -206,18 +206,19 @@ void UArenaGearPool::HearAction(FVector From,int32 SourceId,uint8 Slot,bool Alte
     const bool FireAlt=FArenaHeldFlash::IsBullet(Row->Form,Alternate) ||
         (RelayGun && Row->Form==ArenaCatalog::EForm::Warden);
     const bool Rail=Row->Form==ArenaCatalog::EForm::Beam || Row->Form==ArenaCatalog::EForm::Sleeve;
-    const bool Present=Animate || Rail || Carbine || Row->Form==ArenaCatalog::EForm::Arc;
+    const bool Prism=Row->Form==ArenaCatalog::EForm::Prism;
+    const bool Present=Animate || Rail || Carbine || Prism || Row->Form==ArenaCatalog::EForm::Arc;
     auto Fire=[&](ArenaView::FMechanism& Action,FArenaHeldFlash& Flash,const AArenaRunner* Shooter){
         // Recharge remains visible with motion disabled. The action plate's
         // mechanical period is independent of the actual firing interval.
         float Period=Rail?(Shooter?UArenaGear::Delay(Shooter,Alternate):Row->DelayMS*.001f):0.f;
-        if(Carbine){
+        if(Carbine || Prism){
             // A simulated proxy's local selection need not match the cue's slot.
-            const float Stock=Alternate?.67f:Row->DelayMS*.001f;
+            const float Stock=Carbine && Alternate?.67f:Row->DelayMS*.001f;
             Period=ArenaIntervals::Period(S->Rules.IntervalsMS,Slot,Alternate,Stock);
             if(Shooter && Shooter->HasteTime>0.f) Period*=.74f;
         }
-        Action.Fire(Period,Animate);
+        Action.Fire(Period,Animate,Alternate);
         if(!Animate) return;
         if(Mounted && !Melee && (!Alternate || FireAlt) && Flash.Section!=INDEX_NONE)
             Flash.Remaining=Carbine || S->Playlist=="SALTRUN"?.025f:.038f;

@@ -200,6 +200,78 @@ bool FArmoryMotionTest::RunTest(const FString&)
     return !HasAnyErrors();
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FArenaFluxCycleTest,"ModArena.Gear.FluxCycle",
+    EAutomationTestFlags::ClientContext|EAutomationTestFlags::EngineFilter)
+bool FArenaFluxCycleTest::RunTest(const FString&)
+{
+    const FVector Hub(20.,0.,-3.84), Rim=Hub+FVector(8,0,0);
+    for(int32 Hz:{20,24,30,60,144}){
+        ArenaView::FMechanism Drive;
+        Drive.Bind(nullptr,ArenaCatalog::EForm::Flux);
+        auto* Wheel=NewObject<UStaticMeshComponent>();
+        Drive.Part=Wheel;
+        const float Dt=1.f/Hz;
+        if(!TestTrue(TEXT("Flux wheel stroke and duration"),Drive.Tune.Axis==2 &&
+            Drive.Tune.Stroke==120. && FMath::IsNearlyEqual(Drive.Tune.Period,.34))) return false;
+        // Integrate the rendered rim direction. A 360-degree endpoint alone
+        // cannot distinguish a full turn from no motion or a reversal.
+        for(bool Heavy:{false,true,true,false}){
+            Drive.Fire(0.f,true,Heavy);
+            double Total=0.;
+            bool Valid=true;
+            for(int32 I=0;I<Hz;++I){
+                const FVector Before=Wheel->GetRelativeTransform().TransformPosition(Rim)-Hub;
+                Drive.Advance(Dt);
+                const auto Pose=Wheel->GetRelativeTransform();
+                const FVector After=Pose.TransformPosition(Rim)-Hub;
+                const double Step=FMath::RadiansToDegrees(FMath::Atan2(
+                    FVector::CrossProduct(Before,After).Y,FVector::DotProduct(Before,After)));
+                Valid&=Step>=-.001 && Step<60. && Pose.TransformPosition(Hub).Equals(Hub,.001) &&
+                    FMath::Abs(After.Y)<.001 && FMath::Abs(After.Size()-8.)<.001;
+                Total+=Step;
+                Drive.Advance(0.f);
+                Valid&=Pose.Equals(Wheel->GetRelativeTransform(),.001);
+            }
+            TestTrue(*FString::Printf(TEXT("Flux forward stroke at %d Hz, heavy=%d"),Hz,int32(Heavy)),
+                Valid && !Drive.Active && FMath::IsNearlyEqual(Total,Heavy?360.:120.,.01));
+        }
+        for(float Period:{.36f,.36f*.74f}){
+            float Wait=0.f;
+            bool Valid=true;
+            for(int32 I=0;I<3*Hz;++I){
+                const auto Before=Wheel->GetRelativeTransform();
+                Wait-=Dt;
+                if(Wait<=0.f){
+                    Wait=ArenaCadence::Restart(Period,Wait,Dt,I!=0);
+                    Drive.Fire(Period);
+                    Drive.Advance(0.f);
+                    Valid&=Before.Equals(Wheel->GetRelativeTransform(),.001);
+                }
+                Drive.Advance(Dt);
+                const FVector A=Before.TransformPosition(Rim)-Hub;
+                const FVector B=Wheel->GetRelativeTransform().TransformPosition(Rim)-Hub;
+                Valid&=FVector::CrossProduct(A,B).Y>=-.001 && FVector::DotProduct(A,B)>32.;
+            }
+            TestTrue(TEXT("Stock and Haste repeats preserve direction"),Valid);
+        }
+        for(bool Heavy:{false,true}){
+            Drive.Fire(0.f,true,Heavy);
+            // Interrupt at a faster-than-stock cadence, including mixed inputs.
+            for(int32 I=0;I<Hz/5;++I) Drive.Advance(Dt);
+            const auto Before=Wheel->GetRelativeTransform();
+            Drive.Fire(0.f,true,!Heavy);
+            Drive.Advance(0.f);
+            TestTrue(TEXT("Interrupt preserves the actual rim angle"),Before.Equals(Wheel->GetRelativeTransform(),.001));
+            Drive.Advance(Dt);
+            TestTrue(TEXT("New turn moves forward"),!Before.Equals(Wheel->GetRelativeTransform(),.001));
+            Drive.Advance(Dt,0.,false);
+            TestTrue(TEXT("Reduced motion stops the wheel"),!Drive.Active &&
+                Wheel->GetRelativeTransform().Equals(FTransform::Identity,.001));
+        }
+    }
+    return !HasAnyErrors();
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FArenaForkTest,"ModArena.Gear.ForkCycle",
     EAutomationTestFlags::ClientContext|EAutomationTestFlags::EngineFilter)
 bool FArenaForkTest::RunTest(const FString&)

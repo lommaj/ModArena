@@ -193,13 +193,20 @@ FFraming Framing(EForm Form,double Aspect)
         Out.Size=.64/ViewFit(Aspect,false);
         Out.Tilt={-2.,-18.5,32.};
         break;
-    case EForm::Prism: case EForm::Beam:
+    case EForm::Prism:
+        Out.Lens=76.f;
+        Out.Offset={4.58247,.26666+4.25*Wide,-1.94590+1.5*Wide};
+        Out.Size=.925;
+        Out.Tilt={-4.,-5.5,5.5};
+        Out.Support={24.7,-.84,-12.71};
+        break;
+    case EForm::Beam:
         // Keep each rear display above the wrist and the bore below the reticle.
         Out.Lens=76.f;
         Out.Offset={3.75,-1.2,-1.25};
-        Out.Size=Form==EForm::Prism?.925:.88;
+        Out.Size=.88;
         Out.Tilt={-3.2,.25,5.5};
-        Out.Support=Form==EForm::Prism?FVector(22.,-2.6,-13.37):FVector(26.,-2.1,-12.26);
+        Out.Support={26.,-2.1,-12.26};
         break;
     case EForm::Pulse: case EForm::Tide: case EForm::Nova: case EForm::Flux:
     case EForm::Comet: case EForm::Vortex: case EForm::Arc: case EForm::Eclipse: case EForm::BFG10K:
@@ -209,9 +216,12 @@ FFraming Framing(EForm Form,double Aspect)
         Out.Tilt={-6.5,1.5,4.};
         if(Form==EForm::Tide || Form==EForm::Eclipse) Out.Tilt.Pitch-=2.;
         if(Form==EForm::Nova) Out.Tilt.Yaw+=1.5;
-        if(Form==EForm::Flux) Out.Tilt.Pitch+=3.;
         // Dedicated 1P two-handed SK_Glove_L forend support for all Arena rifles/heavies (Flux gauntlet stays 1H).
         switch(Form){
+        case EForm::Flux:
+            Out.Tilt={-3.,-14.5,11.};
+            Out.Offset={4.75,4.4+2.5*Wide,-.7+.75*Wide};
+            break;
         case EForm::Pulse:
             Out.Support={26.,-1.8,-3.4};
             Out.Tilt={-2.,-9.5,9.};
@@ -1256,6 +1266,8 @@ struct FArenaViewModel
         Inputs.Air=Air;
         Inputs.bStable=Stable;
         Inputs.bReduced=Reduced;
+        // Keep the Flux hand rigidly on the moving housing during jumps.
+        if(Form==ArenaCatalog::EForm::Flux){Inputs.Run=Inputs.Air=0.f;Inputs.Reveal=1.f;}
         const float Stamp=Stable?(float(Inputs.Style)*100.f+float(Inputs.RootOffset.Z)*19.f+float(Inputs.RootOffset.X)*11.f)
             :(float(Inputs.Style)*100.f+float(Inputs.RootOffset.Z)*19.f+float(Inputs.RootOffset.X)*11.f+Flash*37.f+Reveal*13.f+Run*7.f+Stride*3.f+Air*5.f+(Reduced?0.5f:0.f));
         const double Pressure=Handling.Pressure;
@@ -1385,7 +1397,11 @@ struct FArenaViewModel
             PalmRef={-0.7,0.5,-12.4};
             BaseWrist={32.-1.4*Handling.Pressure,30.,-88.+2.4*Handling.Pressure};
             break;
-        case EForm::Prism: case EForm::Beam:
+        case EForm::Prism:
+            PalmRef={-2.95,.35,-13.92};
+            BaseWrist={-5.-1.2*Handling.Pressure,31.,-80.+2.4*Handling.Pressure};
+            break;
+        case EForm::Beam:
         case EForm::Vault: case EForm::Vortex: case EForm::Bloom: case EForm::Wisp:
         case EForm::Crown: case EForm::Comet: case EForm::Warden: case EForm::Anchor: case EForm::Weaver:
         case EForm::ImpactHammer: case EForm::Minigun: case EForm::Flamethrower: case EForm::Incendiary:
@@ -1569,11 +1585,11 @@ struct FArenaViewModel
         BarrelTip=Trim.IsValid()?Muzzle(Form):FVector::ZeroVector;
         if(!BarrelTip.IsZero()){
             const FVector Offset=BarrelOffset(Form);
-            if(!GunFlashScale(Form) && Form!=EForm::Sleeve && Form!=EForm::Flamethrower && Form!=EForm::Veil && Form!=EForm::Knot){
+            if(!GunFlashScale(Form) && Form!=EForm::Sleeve && Form!=EForm::Flux && Form!=EForm::Flamethrower && Form!=EForm::Veil && Form!=EForm::Knot){
                 Gem.FlashCone(-Offset);
                 if(!Offset.IsZero()) Gem.FlashCone(Offset);
             }
-            Charge->SetVectorParameterValue(TEXT("Tint"),Form==EForm::Prism || Form==EForm::Beam?
+            Charge->SetVectorParameterValue(TEXT("Tint"),Form==EForm::Prism || Form==EForm::Beam || Form==EForm::Arc || Form==EForm::Eclipse?
                 Style.Light:FLinearColor(1.f,.36f,.046f));
             Ring->SetRelativeRotation(FRotator::ZeroRotator);
             Core->SetRelativeTransform(FTransform(FQuat::Identity,BarrelTip,FVector::ZeroVector));
@@ -1887,6 +1903,7 @@ void AArenaRunner::UpdateViewModel(const AArenaState* State,float Dt)
     // With Haste, two consecutive frames can each carry a fresh Pulse
     // discharge. Testing only the rising edge would lose the second stroke.
     const bool LocalShot=!Watched && (SaltViewer?(Trigger || BladeShot):
+        Entry.Form==EForm::Flux?Trigger:
         ((Entry.Form==EForm::Pulse || Entry.Form==EForm::Arc) && Trigger) || Flash>Model.PreviousFlash+.0001f);
     Model.PreviousFlash=Flash;
     const bool ToolStroke=ContactTool && !Watched && Field->LocalContactAt>Model.SeenBlade &&
@@ -1896,7 +1913,9 @@ void AArenaRunner::UpdateViewModel(const AArenaState* State,float Dt)
         float Interval=Watched && Gear?Gear->RemoteShotPeriod():LocalPulsePeriod;
         if(!Watched && Entry.Form==EForm::Pulse && NextPulse>0.f)
             Interval=FMath::Min(Interval,NextPulse);
-        Model.Mechanism.Fire(Interval);
+        const bool HeavyTurn=Entry.Form==EForm::Flux &&
+            (Watched?(Gear && Gear->RemoteFluxHeavy()):FluxHeavyFrame==GFrameCounter);
+        Model.Mechanism.Fire(Interval,true,HeavyTurn);
         Model.CycleFrame=GFrameCounter;
     }
     const float ChamberPulse=Model.Mechanism.Advance(Dt,ReloadPhase,FullMotion);
@@ -1966,7 +1985,7 @@ void AArenaRunner::UpdateViewModel(const AArenaState* State,float Dt)
     }
     if(Model.Trim.IsValid()){
         float Glow=State->Playlist=="SALTRUN"?1.f:Pose.Glow;
-        if(State->Playlist!="SALTRUN" && (Model.Form==EForm::Prism || Model.Form==EForm::Frost)){
+        if(State->Playlist!="SALTRUN" && Model.Form==EForm::Frost){
             const float Period=FMath::Max(0.25f,LocalPulsePeriod>0.05f?LocalPulsePeriod:1.45f);
             const float Recharged=1.f-FMath::Clamp(NextPulse/Period,0.f,1.f);
             if(NextPulse<=0.f){
@@ -2007,7 +2026,8 @@ void AArenaRunner::UpdateViewModel(const AArenaState* State,float Dt)
             // Spill from the status light should read on the surrounding metal,
             // even when the stock hides individual LEDs in first person.
             const bool ArenaGun=Model.Form==EForm::Pulse || (Model.Form>=EForm::Tide && Model.Form<=EForm::Eclipse);
-            const float ReadyLevel=1.f-FMath::Clamp(NextPulse/PulseNormPeriod,0.f,1.f);
+            const float ReadyLevel=Watched && Gear && Model.Mechanism.Tune.Recharge?Gear->RemoteCharge():
+                1.f-FMath::Clamp(NextPulse/PulseNormPeriod,0.f,1.f);
             const float Energy=ArenaGun?ReadyLevel:0.f;
             const FLinearColor Cool(.73f,.89f,1.f);
             Fill->SetLightColor(FMath::Lerp(Cool,Accent,.39f*Energy+.56f*ChamberPulse));
@@ -2023,7 +2043,7 @@ void AArenaRunner::UpdateViewModel(const AArenaState* State,float Dt)
             const bool Glacier=Model.Form==EForm::Beam;
             const bool Eclipse=Model.Form==EForm::Eclipse;
             FVector Lamp=Sleeve?FVector(-4,-18,15):FVector(-14,-9,14);
-            if(Glacier || Eclipse){
+            if(Glacier || Eclipse || Model.Form==EForm::Prism || Model.Form==EForm::Flux){
                 FMinimalViewInfo View;
                 View.Location=FVector::ZeroVector;
                 View.Rotation=FRotator::ZeroRotator;
@@ -2223,6 +2243,79 @@ bool FArenaSleeveEntryTest::RunTest(const FString&)
         Hero->EffectsPreset=1;
         Hero->UpdateViewModel(State,.016f);
         TestTrue(TEXT("Disabling motion or hitch completes entry"),Seated());
+    }
+    return !HasAnyErrors();
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FArenaFluxCueTest,"ModArena.Gear.FluxCue",
+    EAutomationTestFlags::ClientContext|EAutomationTestFlags::EngineFilter)
+bool FArenaFluxCueTest::RunTest(const FString&)
+{
+    auto* World=UWorld::CreateWorld(EWorldType::Game,false);
+    if(!TestNotNull(TEXT("Flux presentation world"),World)) return false;
+    ON_SCOPE_EXIT { World->DestroyWorld(false); };
+    World->InitializeActorsForPlay(FURL());
+    auto* State=World->SpawnActor<AArenaState>();
+    auto* PC=World->SpawnActor<APlayerController>();
+    auto* Viewer=World->SpawnActor<AArenaRunner>();
+    auto* Shooter=World->SpawnActor<AArenaRunner>(FVector(600,0,200),FRotator::ZeroRotator);
+    auto* Local=World->SpawnActor<AArenaPlayer>();
+    auto* Other=World->SpawnActor<AArenaPlayer>();
+    auto* Pool=State?State->FindComponentByClass<UArenaGearPool>():nullptr;
+    auto* Gear=Shooter?Shooter->FindComponentByClass<UArenaGear>():nullptr;
+    auto* Own=Viewer?Viewer->FindComponentByClass<UArenaGear>():nullptr;
+    if(!TestTrue(TEXT("Flux cameras"),Pool && PC && Own && Gear && Local && Other && State->Alloy)) return false;
+    World->SetGameState(State);
+    State->bFromLobby=State->Ready=true;
+    State->Playlist=TEXT("DM");
+    PC->SetAsLocalPlayerController();
+    PC->Possess(Viewer);
+    PC->SetViewTarget(Viewer);
+    Local->SetPlayerId(1);
+    Viewer->SetPlayerState(Local);
+    Viewer->Volume=0.f;
+    Viewer->bReduced=Viewer->bStableView=false;
+    Viewer->EffectsPreset=1;
+    Other->SetPlayerId(2);
+    Shooter->SetPlayerState(Other);
+    State->AddPlayerState(Other);
+    Shooter->Health=Viewer->Health=100;
+    constexpr uint8 Slot=3;
+    Own->Local.Selected=Gear->Equipped=Slot;
+    Viewer->UpdateViewModel(State,.01f);
+    auto* First=Viewer->ViewModel.Get();
+    if(!TestTrue(TEXT("Predicted Flux wheel"),First && First->Mechanism.FluxWheel &&
+        First->Mechanism.Part.IsValid())) return false;
+    TArray<FTransform> Expected;
+    for(bool Heavy:{true,false}){
+        First->CycleFrame=MAX_uint64;
+        Viewer->Flash=.085f;
+        Viewer->FluxHeavyFrame=Heavy?GFrameCounter:MAX_uint64;
+        Viewer->UpdateViewModel(State,.05f);
+        TestTrue(TEXT("Predicted Flux trigger"),First->Mechanism.Active && First->Mechanism.HeavyTurn==Heavy);
+        Expected.Add(First->Mechanism.Part->GetRelativeTransform());
+        Viewer->UpdateViewModel(State,0.f);
+        TestTrue(TEXT("One turn per local event"),Expected.Last().Equals(First->Mechanism.Part->GetRelativeTransform(),.001));
+    }
+    Viewer->Health=0;
+    Viewer->RespawnFocus=Shooter;
+    PC->SetViewTarget(Shooter);
+    Gear->UpdatePresentation(Shooter,State,.01f);
+    auto* Watched=Shooter->ViewModel.Get();
+    if(!TestTrue(TEXT("Held and watched Flux wheels"),Gear->HeldAction.Part.IsValid() && Watched &&
+        Watched->Mechanism.FluxWheel && Watched->Mechanism.Part.IsValid())) return false;
+    // Use the existing accepted-event path while muted. The followed pawn
+    // has no local trigger input and must use the received alternate bit.
+    for(bool Heavy:{true,false}){
+        Watched->CycleFrame=MAX_uint64;
+        const uint32 Before=Gear->ShotSequence();
+        Pool->PresentAction(Shooter->GetActorLocation(),2,Slot,Heavy);
+        Gear->UpdatePresentation(Shooter,State,.05f);
+        const auto& Pose=Expected[Heavy?0:1];
+        TestTrue(TEXT("One matching remote wheel turn without muzzle flash"),
+            Gear->ShotSequence()==Before+1 && Gear->RemoteFluxHeavy()==Heavy && Gear->RemoteFlashTime()==0.f &&
+            Pose.Equals(Gear->HeldAction.Part->GetRelativeTransform(),.001) &&
+            Pose.Equals(Watched->Mechanism.Part->GetRelativeTransform(),.001));
     }
     return !HasAnyErrors();
 }

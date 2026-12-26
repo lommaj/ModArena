@@ -350,6 +350,11 @@ class FRun final : public IAutomationLatentCommand
                 if(Shot()==FReadback::Ready){
                     Pixels.Center=At;
                     Pixels.Gauge=At;
+                    if(Entry.Form==ArenaCatalog::EForm::Prism || Entry.Form==ArenaCatalog::EForm::Flux){
+                        const FVector Pane=Entry.Form==ArenaCatalog::EForm::Prism?FVector(-9.9,0.,3.74):FVector(-7.29,0.,-1.983);
+                        const auto Screen=View.TransformWorldToFirstPerson(Transform.TransformPosition(Pane),false);
+                        if(!PC.ProjectWorldLocationToScreen(Screen,Pixels.Gauge)) return TEXT("unprojectable rear gauge");
+                    }
                     if(Entry.Form==ArenaCatalog::EForm::Eclipse){
                         const auto Moon=View.TransformWorldToFirstPerson(Transform.TransformPosition(FVector(-11.93,-2.72,2.69)),false);
                         if(!PC.ProjectWorldLocationToScreen(Moon,Pixels.Gauge)) return TEXT("unprojectable Eclipse inlay");
@@ -428,7 +433,7 @@ class FRun final : public IAutomationLatentCommand
         }
         if(Parts!=5+Actions+Supports+Arms || Gloves!=1 || Supports>1 || (TwoHands && Supports!=1) ||
            Arms!=int32(Sleeve) || Shells!=1 || Actions!=ArenaActionCount(Entry.Collector) ||
-           Surfaces!=int32(!Sleeve) || Fill!=1) return TEXT("incomplete model");
+           Surfaces!=int32(!Sleeve && Entry.Form!=ArenaCatalog::EForm::Flux) || Fill!=1) return TEXT("incomplete model");
         if(Pixels.Near<=0 || Pixels.Gap<=0) return TEXT("plane intersection");
         return nullptr;
     }

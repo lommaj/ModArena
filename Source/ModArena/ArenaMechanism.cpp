@@ -88,6 +88,7 @@ void FMechanism::Bind(USceneComponent* Parent,EForm Form)
 {
     *this={};
     Tune=Profile(Form);
+    FluxWheel=Form==EForm::Flux;
     if(Tune.Axis>=1 && Tune.Axis<=3) Age=0;
     if(!Parent) return;
     for(USceneComponent* Child:Parent->GetAttachChildren()){
@@ -115,7 +116,16 @@ void FMechanism::Spin(float Dt,float Fraction)
     Part->SetRelativeTransform(FTransform(Rotation,Tune.Pivot-Rotation.RotateVector(Tune.Pivot)));
 }
 
-void FMechanism::Fire(float Cooldown,bool Animate)
+double FMechanism::TurnDegrees() const
+{
+    if(!FluxWheel) return Start+Tune.Stroke*Age*(2.-Age);
+    // Coast through the last 16%. At 20 Hz even the full revolution
+    // advances less than half the 120-degree spacing between spokes.
+    const double Tail=FMath::Max(0.,(Age-.84)/.16);
+    return Start+(HeavyTurn?360.:Tune.Stroke)*(Age-.08*Tail*Tail)/.92;
+}
+
+void FMechanism::Fire(float Cooldown,bool Animate,bool Heavy)
 {
     if(!Part.IsValid()) return;
     // A missed sample at 20 Hz can separate adjacent cues by 100 ms.
@@ -137,7 +147,10 @@ void FMechanism::Fire(float Cooldown,bool Animate)
     }
     // Continue spinning from the actual angle on overlapping fire.
     if(Tune.Axis>=1 && Tune.Axis<=3)
-        Start=FMath::Fmod(Start+Tune.Stroke*Age*(2.-Age),360.);
+        Start=FMath::Fmod(TurnDegrees(),360.);
+    // Resolve the interrupted turn with its original trigger before
+    // selecting the stroke for this event.
+    HeavyTurn=FluxWheel && Heavy;
     Active=true;
     Age=0;
 }
@@ -162,7 +175,7 @@ FTransform FMechanism::Pose(double Reload) const
         const FVector Axis=Tune.Axis==1?FVector::ForwardVector:Tune.Axis==2?FVector::RightVector:FVector::UpVector;
         // Scene components store a rotator. Compute the offset from that
         // same rotation so the cutting wheel stays centered near +/-90 pitch.
-        const FQuat Requested(Axis,FMath::DegreesToRadians(Start+Tune.Stroke*Age*(2.-Age)));
+        const FQuat Requested(Axis,FMath::DegreesToRadians(TurnDegrees()));
         const FQuat Rotation=Requested.Rotator().Quaternion();
         return FTransform(Rotation,Tune.Pivot-Rotation.RotateVector(Tune.Pivot));
     }

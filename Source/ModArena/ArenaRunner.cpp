@@ -1445,6 +1445,7 @@ void AArenaRunner::Tick(float Dt)
                 }
             }else if(!Tactical && Gear){
                 const auto Form=ArenaCatalog::View(State,Gear->DisplaySlot(),ArenaCatalog::Kit(this)).Form;
+                if(Heavy && Form==ArenaCatalog::EForm::Flux) FluxHeavyFrame=GFrameCounter;
                 if(Form==ArenaCatalog::EForm::Tide || Form==ArenaCatalog::EForm::Fold){ KickTrauma=0.44f; KickDeg=2.1f; }
                 else if(Form==ArenaCatalog::EForm::Vortex){ KickTrauma=0.48f; KickDeg=2.2f; }
                 else if(Form==ArenaCatalog::EForm::Prism || Form==ArenaCatalog::EForm::SaltPrism){ KickTrauma=0.42f; KickDeg=2.0f; }
