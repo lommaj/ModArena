@@ -1,5 +1,25 @@
 # Weapon surfaces · 1.5.8
 
+## PT81 · 325234a · Glacier in InstaFreeze
+
+**Owner review passed for the slide, indicator and enamel changes. Full fidelity and player review remain open.** Use the PT79 commands below with new tags. Compare the two 100-frame cycles at normal speed. For contact feedback, the separate five-second Foundry run contains two owner freezes in successive rounds.
+
+| Finding | Change and repeatable check | Remaining work |
+| --- | --- | --- |
+| The rear deck hid the slide, and the indicator looked like a short diamond. | PT80 raised the leading cap and centered a 7.7 × 0.6 cm slit. The tongue still retracts under the roof. A clean Blender reload checked the two swept volumes and sampled all 61 positions over 6 cm. The 12,212 body and 860 action triangles retain 11.82 px between mesh islands at 2048. | Check the lower edge of the wrist and the small opening under the heel of the palm during interruptions. Both hands stayed on the weapon through the tested cycle. |
+| The sunlit enamel looked uniform even with all maps resident. | PT81 kept the mesh and UVs, darkened the ivory, exposed primer and placed grime around the three vent contours. Compare the cheek at frame 45 of each live take at 1280 × 720. In Spillway mean luma fell from 234 to 221 and its standard deviation rose from 0.5 to 4.4. In Pump House the same readings changed from 211 to 186 and 2.4 to 7.9. | The silver rim and cool gray gloves still read lighter than the r02 gunmetal and charcoal leather. Small chips are subtle on a phone. Compare the glove and steel independently before changing the exposure. |
+| A second local camera showed a floating Lance trail and a Glacier beam above its bore. | The test saw the owner's first-person trail alongside the world mesh. The Pulse trial also stopped before its first shot. Removed the experimental camera and its extra local cue before PT81. | A second client must view the remote hand and muzzle on the first visible shot. Match that client's received event, shooter and life. Check normal and reduced effects, Pulse flash and tracer separately, Lance moving jaws and Glacier fixed lip. Do not infer remote alignment from local images or network counters. |
+
+The PT81 owner tests verified 68 consecutive rail samples in direct sunlight and 68 indoors for each weapon. Each primary shot at frame 58 missed and recovered. Lance traveled 1.4 cm and Glacier traveled 6 cm. The two longer Pulse takes logged one accepted shot outdoors and three indoors. Sustained input alone does not establish a clean uninterrupted burst. In Foundry the two owner freezes occurred at frames 131 and 273. The earlier freeze at 101 belonged to a bot. The separate Instagib run recorded a Lance shatter at frame 257.
+
+Keep the shared Knot r01 board and Blender reimport linked to the Relay Spy. Verify Spy materials independently during disguise and reveal. The next Circuit material comparisons prioritize Vault liquid depth, both Duet grips, Chorus fins and Wisp loaded sectors. Preserve the charge UVs and review unloaded and loaded states separately.
+
+### PT81 regression checks
+
+Pump House and both Spillway light fixtures passed texture and grip checks for all 49 assemblies. A pickup in the distance lines up with the front of Pulse and Lance in the sun fixture. Use the other two angles to distinguish the shapes. Across 72 moving cases and 28,224 projection checks the lowest Glacier slit point reached 617.74 on a 720 px reference frame. The HUD limit is 624.
+
+Run `./Tools/TestFreezeGear.ps1 -Modes INSTAFREEZE -Render -Motion` to repeat the dedicated server check. All three local D3D12 clients kept Glacier through freeze and rescue, cleared it for results and restored it after travel. Each reported zero attachment error over 273 moving frames. This measures equipment transforms. It leaves the beam comparison open.
+
 ## PT79 · 97b12cc · rail charge, panel wear and close impacts
 
 The paired tests now check both rail modes in live play. Their primary input commits as a heavy shot. A second player view or a detached pickup needs its own evidence. Keep the independent fidelity and surface approvals open.
