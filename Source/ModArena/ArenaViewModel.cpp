@@ -1662,9 +1662,9 @@ void AArenaRunner::UpdateViewModel(const AArenaState* State,float Dt)
         !State->bLobbyOpen && State->Winner<0 && !Viewer->bMenu && !Viewer->bFrontTravel && !Viewer->bCleanView && Health>0 &&
         State->Alloy && Eyes && PC->GetViewTarget()==this;
     if(!Visible){
+        if(ViewModel && ViewModel->SleeveTime<.42f) ViewModel->SeatArm();
         if(ViewModel && ViewModel->Body.IsValid() && ViewModel->Body->IsVisible()){
             ViewModel->ClearShotEffects();
-            ViewModel->SeatArm();
             ViewModel->Body->SetVisibility(false,true);
             ViewModel->Handling={};
             ViewModel->Motion.Reveal=0;
@@ -1979,8 +1979,8 @@ void AArenaRunner::UpdateViewModel(const AArenaState* State,float Dt)
             // Light Glacier's dark heel from behind, grazing the chamfer
             // without washing out the ivory roof in sunlight.
             const bool Glacier=Model.Form==EForm::Beam;
-            Fill->SetRelativeLocation(Sleeve?FVector(-4,-18,15):Glacier?FVector(-22,-12,7):FVector(-14,-9,14));
-            const float Ambient=Sleeve?7.1f:Glacier?9.2f:(ArenaGun?1.35f+Spill*Energy:3.3f);
+            Fill->SetRelativeLocation(Sleeve?FVector(-4,-18,15):Glacier?FVector(-22,5.8,.2):FVector(-14,-9,14));
+            const float Ambient=Sleeve?7.1f:Glacier?7.f:(ArenaGun?1.35f+Spill*Energy:3.3f);
             Fill->SetIntensity(Ambient+5.4f*ChamberPulse);
         }
     }
@@ -2125,15 +2125,25 @@ bool FArenaSleeveEntryTest::RunTest(const FString&)
     auto* Arm=Model->LanceArm.Get();
     auto Seated=[&]{return Arm->GetRelativeTransform().Equals(FTransform::Identity,.0001);};
     TestTrue(TEXT("Unseated arm is private"),Arm->bOnlyOwnerSee && Arm->GetRelativeLocation().X< -29.);
+    TestTrue(TEXT("Wrist starts rotated"),FMath::IsNearlyEqual(Arm->GetRelativeRotation().Roll,7.,.001));
     Hero->Flash=.085f;
     Hero->UpdateViewModel(State,.1f);
     TestTrue(TEXT("Immediate shot does not gate or snap grip"),Model->Mechanism.Active && !Seated());
     Hero->Flash=0.f;
     Hero->bMenu=true;
     Hero->UpdateViewModel(State,.016f);
+    TestTrue(TEXT("Interrupted arm seated while hidden"),!Model->Body->IsVisible() && !Arm->IsVisible() && Seated());
     Hero->bMenu=false;
     Hero->UpdateViewModel(State,.016f);
     TestTrue(TEXT("Menu interrupt does not replay entry"),Seated());
+    ++Hero->Wounds.Life;
+    Hero->UpdateViewModel(State,.14f);
+    Model->Body->SetVisibility(false,true);
+    Hero->bCleanView=true;
+    Hero->UpdateViewModel(State,.01f);
+    Hero->bCleanView=false;
+    Hero->UpdateViewModel(State,.01f);
+    TestTrue(TEXT("Interrupted external hide resumes seated"),Arm->IsVisible() && Seated());
     for(int32 Hz:{24,60,144}){
         Hero->Health=0;
         Hero->UpdateViewModel(State,.01f);
