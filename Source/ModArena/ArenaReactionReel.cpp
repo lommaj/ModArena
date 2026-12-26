@@ -8,6 +8,7 @@
 #include "Rendering/SkeletalMeshRenderData.h"
 #include "Rendering/SkinWeightVertexBuffer.h"
 #include "ArenaCatalog.h"
+#include "ArenaViewModel.h"
 #include "ArenaGear.h"
 #include "Conversion/CircuitPlay.h"
 #include "Conversion/SaltRun.h"
@@ -69,6 +70,9 @@ struct FReel
     uint32 ArmedLife=MAX_uint32;
     int32 FocusKey=0,Accepted=0,Stray=0;
     FString SurfaceArena;
+    bool RailSurface=false;
+    bool RailCycle=false;
+    int32 SurfaceRound=INDEX_NONE;
     TWeakObjectPtr<APlayerController> FocusController;
     TWeakObjectPtr<AArenaRunner> FocusOwner;
     static constexpr int32 FluxKey=4;
@@ -447,7 +451,10 @@ struct FReel
             BioHold()?(Held || Release) && VolleySlot==Slot && Count==(Release?3:5):
             Volley?(Held || ReleasedFrame==CaptureFrame) && VolleySlot==Slot &&
             Count>=1 && Count<=CircuitPlay::FTriggerState::MaxRocketLoad : Held && VolleySlot==INDEX_NONE;
-        const bool Expected=PairedHold()?Heavy==(Accepted>=4):Beacon()?(Disc==EDisc::Ready && !Heavy) || (Disc==EDisc::Deployed && Heavy):Heavy==(AltHold && (!RocketHold() || Accepted>0));
+        // BeamGame converts primary fire to a heavy shot in ServerPulse.
+        // Still require an actual left press and reject alternate input.
+        const bool Expected=RailSurface?State && State->BeamGame() && Heavy && !RightHeld:
+            PairedHold()?Heavy==(Accepted>=4):Beacon()?(Disc==EDisc::Ready && !Heavy) || (Disc==EDisc::Deployed && Heavy):Heavy==(AltHold && (!RocketHold() || Accepted>0));
         const int32 Ammo=AltHold && Gear?Gear->Charges(FocusKey-1):0;
         const bool Physical=PairedHold()?Gear && Collected && Gear->IsDualWielding() && ArmedLife==AltLife &&
             PC->IsInputKeyDown(EKeys::LeftMouseButton)==!Heavy && PC->IsInputKeyDown(EKeys::RightMouseButton)==Heavy &&
@@ -461,8 +468,8 @@ struct FReel
             !PC->IsInputKeyDown(EKeys::LeftMouseButton) && BeforeAmmo-Ammo==(BioHold()?(Count+1)/2:1) &&
             (!BioHold() || (Gear && Gear->LoadCue().Count==Count && !Source->CircuitTrigger.BioChargeCount)));
         const bool Valid=Gear && FocusOwner.Get()==Source && FocusController.Get()==PC &&
-            (SurfaceArena.IsEmpty() || (PC && PC->IsInputKeyDown(EKeys::LeftMouseButton))) &&
-            CaptureFrame>=0 && CaptureFrame<MaxFrames && Trigger && Expected && Physical && Heavy==(RightHeld || Release) &&
+            (SurfaceArena.IsEmpty() || (PC && PC->IsInputKeyDown(EKeys::LeftMouseButton) && !PC->IsInputKeyDown(EKeys::RightMouseButton))) &&
+            CaptureFrame>=0 && CaptureFrame<MaxFrames && Trigger && Expected && Physical && Heavy==(RailSurface || RightHeld || Release) &&
             Gear->InventoryLife()==ArmedLife && Slot==FocusKey-1 && Slot==Display && State &&
             ArenaCatalog::IsCircuit(State)==Circuit && Gear->Inventory.Selected==Slot && Gear->Local.Life==ArmedLife;
         if(Valid && Beacon()){
@@ -657,17 +664,27 @@ struct FReel
         Sustained=FocusKey && FParse::Param(FCommandLine::Get(),TEXT("ReelSustain"));
         if(FocusKey){
             const auto* State=World.GetGameState<AArenaState>();
-            if(!State || !State->bFromLobby || State->Playlist!="DM") return false;
+            if(!State || !State->bFromLobby) return false;
+            const FString Pack=ArenaCatalog::Profile(State);
+            RailSurface=!SurfaceArena.IsEmpty() && FocusKey==1 && State->BeamGame() &&
+                ((State->Playlist=="INSTAGIB" && Pack=="beam") ||
+                 (State->Playlist=="INSTAFREEZE" && Pack=="instafreeze"));
+            if(!RailSurface && State->Playlist!="DM") return false;
             Circuit=ArenaCatalog::IsCircuit(State);
+            if(Circuit && !SurfaceArena.IsEmpty()) return false;
             if(AltHold && (Sustained || !Circuit || (!PairedHold() && !RocketHold() && !RotaryHold() && FocusKey!=CircuitPlay::Vault+1 && FocusKey!=CircuitPlay::Chorus+1)))
                 return false;
-            if((!Circuit && ArenaCatalog::Profile(State)!=TEXT("arena")) ||
-               FocusKey>(Circuit?ArenaCatalog::CircuitSize:ArenaCatalog::BaseSize)) return false;
-            const auto& Row=Circuit?ArenaCatalog::Circuit[FocusKey-1]:ArenaCatalog::Base[FocusKey-1];
+            const auto Rows=ArenaCatalog::Rows(Pack);
+            if((!Circuit && !RailSurface && Pack!=TEXT("arena")) || FocusKey>Rows.Num()) return false;
+            const auto& Row=Rows[FocusKey-1];
             UE_LOG(LogTemp,Display,TEXT("REEL focus key=%d weapon=%s sustain=%d"),
                 FocusKey,Row.Label,int32(Sustained));
         }
-        MaxFrames=FMath::Clamp(Seconds,5,240)*60;
+        RailCycle=FParse::Param(FCommandLine::Get(),TEXT("ReelRailCycle"));
+        if(RailCycle && !RailSurface) return false;
+        // A 2v2 freeze round can finish on the second volley. A cycle is one
+        // uninterrupted draw, discharge and recovery in the same player's life.
+        MaxFrames=RailCycle?100:FMath::Clamp(Seconds,5,240)*60;
         IFileManager::Get().MakeDirectory(*(Folder/TEXT("fp")),true);
         Side=IFileManager::Get().CreateFileWriter(*(Folder/TEXT("side.bgra")));
         if(!Side) return false;
@@ -1099,16 +1116,48 @@ struct FReel
            PC->GetViewTarget()!=Hero || State->FreeRun || State->ComputeMatchPhase()!=EArenaMatchPhase::Live)
             return Stop(TEXT("lost live surface view"));
         FString Mesh=TEXT("none");
+        const auto* Gear=Hero->FindComponentByClass<UArenaGear>();
+        if(CaptureFrame==0) SurfaceRound=State->RoundNumber;
+        if(!Gear || Hero->Frozen || Gear->InventoryLife()!=ArmedLife || Gear->Local.Life!=ArmedLife ||
+           State->RoundNumber!=SurfaceRound) return Stop(TEXT("surface life or round changed"));
         const bool Legacy=FocusKey==2 || FocusKey==3;
+        const bool Lance=RailSurface && State->Playlist=="INSTAGIB";
+        const int32 MapWidth=Lance?4096:Legacy?512:2048;
+        int32 Sleeves=0,Actions=0;
+        FVector Stroke=FVector::ZeroVector;
+        FLinearColor Signal=FLinearColor::Transparent;
+        float Backing=0.f;
+        const auto& Item=ArenaCatalog::View(State,FocusKey-1,ArenaCatalog::Kit(Hero));
         int32 Maps=0,Low=0,Hands=0,Collectors=0;
         TInlineComponentArray<UMeshComponent*> Parts(Hero);
         for(auto* Part:Parts){
             if(!Part->IsRegistered() || !Part->IsAttachedTo(Hero->Eyes) || !Part->IsVisible() || Part->bHiddenInGame) continue;
             if(Part->ComponentHasTag(TEXT("ArenaGrip")) || Part->ComponentHasTag(TEXT("ArenaSupportGrip"))) ++Hands;
             auto* Stock=Cast<UStaticMeshComponent>(Part);
+            if(Stock && Stock->ComponentHasTag(TEXT("ArenaLanceArm"))){
+                if(!Stock->GetStaticMesh() || Stock->GetStaticMesh()->GetOutermost()->GetName()!=ArenaView::LanceArmPath ||
+                   !Stock->bOnlyOwnerSee || Stock->bOwnerNoSee || Stock->IsCollisionEnabled() ||
+                   Stock->FirstPersonPrimitiveType!=EFirstPersonPrimitiveType::FirstPerson ||
+                   (CaptureFrame>=(RailCycle?32:45) && !Stock->GetRelativeTransform().Equals(FTransform::Identity,.001)))
+                    return Stop(TEXT("incorrect sleeve attachment"));
+                ++Sleeves;
+            }
+            if(FocusKey==1 && Stock && Stock->ComponentHasTag(TEXT("ArenaMechanism")) &&
+               Stock->bOnlyOwnerSee && !Stock->bOwnerNoSee && Stock->GetStaticMesh() &&
+               Stock->FirstPersonPrimitiveType==EFirstPersonPrimitiveType::FirstPerson &&
+               Stock->GetStaticMesh()->GetOutermost()->GetName()==FString(TEXT("/Game/Pickups/Armory/Actions/"))+
+                   FPaths::GetCleanFilename(Item.Collector)+TEXT("_Action")){
+                ++Actions;
+                Stroke=Stock->GetRelativeLocation();
+            }
             if(!Stock || !Stock->ComponentHasTag(TEXT("ArenaCollector")) || !Stock->GetStaticMesh()) continue;
             ++Collectors;
             Mesh=Stock->GetStaticMesh()->GetName();
+            const int32 Ion=Stock->GetMaterialIndex(TEXT("Ion"));
+            if(auto* Meter=Ion==INDEX_NONE?nullptr:Cast<UMaterialInstanceDynamic>(Stock->GetMaterial(Ion))){
+                Signal=Meter->K2_GetVectorParameterValue(TEXT("Signal"));
+                Backing=Meter->K2_GetVectorParameterValue(TEXT("Tint")).B;
+            }
             for(auto* Mat:Stock->GetMaterials()){
                 if(!Mat) continue;
                 TArray<UTexture*> Used;
@@ -1118,7 +1167,7 @@ struct FReel
                     if(!Map || !Map->GetPathName().StartsWith(TEXT("/Game/Pickups/Armory/Atelier/"))) continue;
                     ++Maps;
                     const int32 Resident=Map->GetNumResidentMips();
-                    if(!Resident || (Map->GetSizeX() >> FMath::Max(0,Map->GetNumMips()-Resident))<(Legacy?512:2048)) ++Low;
+                    if(!Resident || (Map->GetSizeX() >> FMath::Max(0,Map->GetNumMips()-Resident))<MapWidth) ++Low;
                 }
             }
         }
@@ -1139,10 +1188,14 @@ struct FReel
                 Params.AddIgnoredComponent(Blocker);
             }
         }
+        if(FocusKey==1){
+            UE_LOG(LogTemp,Display,TEXT("REEL optic f=%d mode=%s life=%u round=%d arms=%d actions=%d stroke=%.4f,%.4f,%.4f signal=%.4f,%.4f,%.4f backing=%.4f"),
+                CaptureFrame,*State->Playlist,ArmedLife,SurfaceRound,Sleeves,Actions,Stroke.X,Stroke.Y,Stroke.Z,Signal.R,Signal.G,Signal.B,Backing);
+        }
         UE_LOG(LogTemp,Display,TEXT("REEL surface f=%d map=%s mesh=%s hud=%d reduced=%d stable=%d fx=%d maps=%d complete=%d hands=%d direct=%d eye=%s fov=%.2f fp=%.2f"),
             CaptureFrame,*State->Layout,*Mesh,int32(PC->GetHUD() && PC->GetHUD()->bShowHUD && !Hero->bMenu && !Hero->bCleanView),
             int32(Hero->bReduced),int32(Hero->bStableView),int32(Hero->EffectsPreset),Maps,
-            int32(Collectors==1 && (Legacy?Maps>=4:Maps==4) && !Low),Hands,
+            int32(Collectors==1 && Sleeves==int32(Lance) && (Legacy?Maps>=4:Maps==4) && !Low),Hands,
             int32(Direct),*Eye.ToString(),Hero->Eyes->FieldOfView,Hero->Eyes->FirstPersonFieldOfView);
     }
 
@@ -1351,7 +1404,12 @@ struct FReel
             FocusOwner=Hero;
             ArmedLife=MAX_uint32;
         }
-        if(auto* Gear=Hero->FindComponentByClass<UArenaGear>(); Gear && !Ice){
+        if(RailSurface){
+            const auto* Gear=Hero->FindComponentByClass<UArenaGear>();
+            if(!Gear || Hero->Frozen || !State->BeamGame()) return Stop(TEXT("rail owner unavailable"));
+            if(Frame==0) ArmedLife=Gear->InventoryLife();
+            if(ArmedLife!=Gear->InventoryLife()) return Stop(TEXT("rail owner changed"));
+        }else if(auto* Gear=Hero->FindComponentByClass<UArenaGear>(); Gear && !Ice){
             if(Gear->InventoryLife()!=ArmedLife){
                 ReleaseFocus();
                 ArmedLife=Gear->InventoryLife();
@@ -1410,7 +1468,7 @@ struct FReel
             FocusGear->Inventory.Selected==FocusKey-1 && FocusGear->ConfirmedSlot()==FocusKey-1 &&
             FocusGear->DisplaySlot()==FocusKey-1);
         if(AltHold && Frame>=30 && !Selected) return Stop(TEXT("alternate focus lost"));
-        const bool SurfaceWindow=SurfaceArena.IsEmpty() || (Frame>=60 && Frame<200);
+        const bool SurfaceWindow=RailCycle?(Frame>=58 && Frame<60):SurfaceArena.IsEmpty() || (Frame>=60 && Frame<200);
         const bool Tap=SurfaceWindow && Selected && (AltHold?AltInput(*Hero,*FocusGear,*PC):
             Beacon()?DiscInput(*Hero,*State,*PC):Fire && (Sustained || (Frame%8)<4));
         if(Tap!=Held){
@@ -1427,7 +1485,7 @@ struct FReel
             Press(*PC,RightHeld?EKeys::RightMouseButton:EKeys::LeftMouseButton,Held);
             if(!Held) RightHeld=false;
         }
-        if(!Ice && Now>=NextKey && (!FocusKey || !Selected)){
+        if(!Ice && !RailSurface && Now>=NextKey && (!FocusKey || !Selected)){
             static const FKey Keys[]={EKeys::One,EKeys::Two,EKeys::Three,EKeys::Four,EKeys::Five,EKeys::Six,
                 EKeys::Seven,EKeys::Eight,EKeys::Nine,EKeys::Zero,EKeys::Hyphen,EKeys::Equals};
             const int32 Count=ArenaCatalog::IsCircuit(State)?12:9;

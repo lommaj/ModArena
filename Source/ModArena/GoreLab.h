@@ -96,6 +96,7 @@ public:
         void Launch(FVector Speed, FVector Spin);
     };
     TArray<FMotion> Flying;
+    TSharedPtr<class FArenaFragmentView,ESPMode::ThreadSafe> FragmentView;
     void SimulatePart(FMotion& Motion);
     // Combined rigid contact count, with the small gib subset tracked separately.
     int32 LimbBloodHits=0, GibBloodHits=0;

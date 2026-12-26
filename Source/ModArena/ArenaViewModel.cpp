@@ -1775,6 +1775,7 @@ struct FArenaViewModel
         }
     }
     TWeakObjectPtr<UMaterialInstanceDynamic> Charge,Trim,Gauge;
+    FLinearColor ReadyTint=FLinearColor::White;
     FLinearColor LightColor=FLinearColor::White;
     static_assert(uint32(ArenaCatalog::EForm::Count)<=64);
     uint64 LoggedForms=0;
@@ -2124,6 +2125,8 @@ struct FArenaViewModel
             ArenaView::FinishShell(Collector.Get());
             const int32 IonIndex=Collector->GetMaterialIndex(TEXT("Ion"));
             if(IonIndex!=INDEX_NONE) Trim=Collector->CreateDynamicMaterialInstance(IonIndex);
+            if(Trim.IsValid() && (Entry.Form==ArenaCatalog::EForm::Sleeve || Entry.Form==ArenaCatalog::EForm::Beam))
+                ReadyTint=Trim->K2_GetVectorParameterValue(TEXT("Tint"));
             if(Trim.IsValid() && Entry.Form==ArenaCatalog::EForm::Frost){
                 // The sloped charge strips face the camera fill. Suppress the
                 // specular return so the emissive cooldown remains legible.
@@ -2873,6 +2876,13 @@ void AArenaRunner::UpdateViewModel(const AArenaState* State,float Dt)
             const float ReadyLevel=Watched && Gear?Gear->RemoteCharge():
                 1.f-FMath::Clamp(NextPulse/PulseNormPeriod,0.f,1.f);
             Level=ArenaView::FMechanism::ChargeLevel(ReadyLevel);
+            if(Model.Form==EForm::Sleeve || Model.Form==EForm::Beam){
+                // A bright cyan base still reflects the sky when the cell is
+                // empty. Darken the backing under the glass with the charge.
+                const float Transmission=FMath::Lerp(.025f,1.f,FMath::Square(ReadyLevel));
+                const auto Tint=Model.ReadyTint*Transmission;
+                Model.Trim->SetVectorParameterValue(TEXT("Tint"),FLinearColor(Tint.R,Tint.G,Tint.B,Model.ReadyTint.A));
+            }
         }
         if(Model.Mechanism.MeterSize) Model.Mechanism.SyncMeter(DisplayLoad.Count);
         else if(Model.Form==EForm::Wrench || ArenaView::IsInjector(Entry.Collector)){

@@ -510,12 +510,16 @@ void FArenaNiagaraPool::EmitBlastLight(AArenaState* State, const FVector& At, co
     }
     UPointLightComponent* Light = Slot.Light.Get();
     const FLinearColor FlashColor = bIon ? Tint : FMath::Lerp(Tint, FLinearColor(1.f, 0.62f, 0.22f), 0.55f);
-    Slot.PeakIntensity = 75.f * FMath::Clamp(Scale, 0.6f, 2.0f);
+    // Scale the ion source in candelas with squared standoff so the hit
+    // stays blue on the surface without bleaching the shooter's gloves.
+    // Keep the contact inside the lit radius even at minimum size.
+    Slot.PeakIntensity = bIon ? 46.5f * FMath::Square(Scale) : 75.f * FMath::Clamp(Scale, 0.6f, 2.0f);
     Slot.Duration = bIon ? .105f : .28f;
     Slot.Age = 0.f;
     Light->SetWorldLocation(At);
     Light->SetLightColor(FlashColor);
-    Light->SetAttenuationRadius(950.f * FMath::Clamp(Scale, 0.7f, 1.8f));
+    Light->SetAttenuationRadius(bIon ? FMath::Max(110.f * Scale, 665.f * FMath::Square(Scale))
+                                     : 950.f * FMath::Clamp(Scale, 0.7f, 1.8f));
     Light->SetIntensity(Slot.PeakIntensity);
     Light->SetVisibility(true);
 }

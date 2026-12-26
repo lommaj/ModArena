@@ -20,17 +20,24 @@ param(
     [double]$Exposure=1.6,
     # Modern Strike, fixed five-second exercise via keyboard and mouse.
     [switch]$Knife,
-    [ValidateSet('Spillway','PumpHouse')][string]$SurfaceArena
+    [ValidateSet('Spillway','PumpHouse')][string]$SurfaceArena,
+    # 100 frames at 60 Hz. Single uninterrupted discharge and recharge before a round reset.
+    [switch]$RailCycle
 )
 $ErrorActionPreference='Stop'
+$railSurface=$SurfaceArena -and $Modes[0] -in 'Instagib','InstaFreeze' -and $WeaponKey -eq 1
+if($RailCycle){
+    if(!$railSurface -or $PSBoundParameters.ContainsKey('Seconds')){throw 'RailCycle uses a fixed duration with an Instagib or InstaFreeze surface take. Omit Seconds.'}
+    $Seconds=5
+}
 if($SurfaceArena){
-    if($Modes.Count -ne 1 -or $Modes[0] -ne 'ArenaDM' -or $WeaponKey -notin 1,2,3,5,6,7,8,9 -or
+    if($Modes.Count -ne 1 -or (!$railSurface -and ($Modes[0] -ne 'ArenaDM' -or $WeaponKey -notin 1,2,3,5,6,7,8,9)) -or
        $Seconds -ne 5 -or !$Sustain -or $AlternateHold -or $Knife){
-        throw 'SurfaceArena requires -Modes ArenaDM -Seconds 5 -Sustain and -WeaponKey 1..9 except 4'
+        throw 'SurfaceArena requires five seconds of sustained fire using ArenaDM keys 1..9 except 4, or Instagib/InstaFreeze key 1'
     }
     $SurfaceArena=if($SurfaceArena -eq 'Spillway'){'Spillway'}else{'PumpHouse'}
 }
-if($WeaponKey -and ($Modes.Count -ne 1 -or $Modes[0] -notin 'ArenaDM','Circuit' -or
+if($WeaponKey -and !$railSurface -and ($Modes.Count -ne 1 -or $Modes[0] -notin 'ArenaDM','Circuit' -or
    ($Modes[0] -eq 'ArenaDM' -and $WeaponKey -gt 10))){throw 'WeaponKey requires ArenaDM 1..10 or Circuit 1..12 alone'}
 if($Knife -and ($Modes.Count -ne 1 -or $Modes[0] -ne 'Salt' -or $Seconds -ne 5 -or $WeaponKey -or $Sustain -or $AlternateHold)){
     throw 'Knife requires -Modes Salt -Seconds 5 alone'
@@ -51,7 +58,7 @@ $urls=@{
 }
 # Zero on the keyboard selects BFG10K only in arenas with its pickup.
 if($Modes[0] -eq 'ArenaDM' -and $WeaponKey -eq 10){$urls.ArenaDM=$urls.ArenaDM.Replace('Arena=Foundry','Arena=CampingGrounds')}
-if($SurfaceArena){$urls.ArenaDM=$urls.ArenaDM.Replace('Arena=Foundry',"Arena=$SurfaceArena")}
+if($SurfaceArena){$urls[$Modes[0]]=$urls[$Modes[0]].Replace('Arena=Foundry',"Arena=$SurfaceArena")}
 
 # The regular take verifier checks frame files and the side stream. In this
 # mode also require a fresh selection, accepted primary presses in Live,
@@ -136,6 +143,8 @@ function Assert-FocusedReel([string]$Log,[int]$Count,[int]$Key,[bool]$Continuous
     }else{
         $label=@('PULSE','TIDE','NOVA','FLUX','COMET','VORTEX','ARC','PRISM','ECLIPSE','BFG10K')[$Key-1]
     }
+    if($Playlist -eq 'Instagib'){$label='LANCE'}
+    if($Playlist -eq 'InstaFreeze'){$label='GLACIER'}
     if(!$label){throw "No $Playlist item at key $Key"}
     $start=@(Select-String -LiteralPath $Log -Pattern 'REEL focus ')
     $end=@(Select-String -LiteralPath $Log -Pattern 'REEL focusEnd ')
@@ -305,7 +314,7 @@ function Assert-FocusedReel([string]$Log,[int]$Count,[int]$Key,[bool]$Continuous
     $index=0
     $held=if($circuit -and $Key -eq 8){'[01]'}else{'1'}
     foreach($shot in $shots){
-        $heavy=[int]($Alt -or ($beacon -and $index -eq 1))
+        $heavy=[int]($Alt -or ($beacon -and $index -eq 1) -or $Playlist -in 'Instagib','InstaFreeze')
         if($Alt){$held=[int](!$bio -or !$index)}
         if($shot.LineNumber -le $start[0].LineNumber -or $shot.LineNumber -ge $end[0].LineNumber -or
            $shot.Line -cnotmatch "REEL shot f=(\d+) key=$Key slot=$slot display=$slot life=(\d+) held=$held heavy=$heavy valid=1\s*$"){
@@ -511,22 +520,101 @@ function Measure-ReelObservations([string]$Log,[int]$WoundChanges,[int]$Deaths){
     [pscustomobject]@{WoundChanges=$WoundChanges; HPDropSamples=$losses.Count; WatchedDeaths=$Deaths}
 }
 
-function Measure-ReelSurface([string]$Log,[string]$Arena,[int]$Key){
+function Measure-ReelOptics([string]$Log,[string]$Playlist,[string]$Life,[int]$First,[int]$Last,[int]$Begin,[int]$Frames){
+    # On a rail playlist the left trigger is committed as a heavy shot.
+    # Measure the actual visible mechanism and material, including recovery.
+    $mode=if($Playlist -eq 'ArenaDM'){'DM'}else{$Playlist.ToUpperInvariant()}
+    $sleeve=[int]($Playlist -eq 'Instagib')
+    $pattern="^mode=$mode life=$Life round=(\d+) arms=$sleeve actions=1 stroke=(-?\d+\.\d+),(-?\d+\.\d+),(-?\d+\.\d+) signal=(\d+\.\d+),(\d+\.\d+),(\d+\.\d+) backing=(\d+\.\d+)$"
+    $rows=@(Select-String -LiteralPath $Log -Pattern 'REEL optic ')
+    if($rows.Count -ne $Frames){throw "Missing live optical samples in $Log"}
+    $shots=@(Select-String -LiteralPath $Log -Pattern 'REEL shot f=(\d+) ' |ForEach-Object {[int]$_.Matches[0].Groups[1].Value})
+    $expected=@{DM=2.2;INSTAGIB=1.4;INSTAFREEZE=6.0}[$mode]
+    $cyclePeak=0.
+    $recovery=if($mode -eq 'DM'){65}else{43}
+    $trigger=-1
+    $previousTravel=0.
+    $redRatio=if($sleeve){.03}else{.045}
+    $greenRatio=if($sleeve){.85}else{.72}
+    $stroke=0.;$low=1e6;$high=0.
+    for($i=$Begin;$i -lt $Frames;++$i){
+        if($rows[$i].Line -cnotmatch "REEL optic f=$i (.*)$" -or $Matches[1] -cnotmatch $pattern){
+            throw "Incorrect $mode arm or action f=$i in $Log"
+        }
+        if($i -eq $Begin){$round=$Matches[1]}
+        if($Matches[1] -ne $round){throw "Round changed f=$i in $Log"}
+        $travel=[Math]::Sqrt([Math]::Pow([double]$Matches[2],2)+[Math]::Pow([double]$Matches[3],2)+[Math]::Pow([double]$Matches[4],2))
+        $level=([double]$Matches[5]+[double]$Matches[6]+[double]$Matches[7])
+        if($mode -ne 'DM'){
+            $blue=[double]$Matches[7]
+            $tint=[double]$Matches[8]
+            if([Math]::Abs($travel-$previousTravel) -gt .20*$expected -or
+               [Math]::Abs([double]$Matches[5]-$redRatio*$blue) -gt .002 -or
+               [Math]::Abs([double]$Matches[6]-$greenRatio*$blue) -gt .002){
+                throw "Discontinuous rail slide or wrong signal color f=$i in $Log"
+            }
+            $previousTravel=$travel
+            if([Math]::Abs([double]$Matches[3]) -gt .001 -or [Math]::Abs([double]$Matches[4]) -gt .001 -or
+               [double]$Matches[2] -gt .001){throw "Rail action left its slide at f=$i in $Log"}
+            if($i -in $shots){
+                if($blue -gt .20 -or $tint -gt .04 -or ($i -gt $First -and $cyclePeak -lt .9*$expected)){
+                    throw "Rail discharge or prior stroke missing f=$i in $Log"
+                }
+                $cyclePeak=0.
+                $trigger=$i
+            }
+            # 670 ms refill at 60 Hz. Cadence compensation can shift the
+            # next recovery by one tick. Check every sample, including mid-stroke.
+            $charge=if($trigger -lt 0){1.}else{[Math]::Min(1.,($i-$trigger)/40.2)}
+            if([Math]::Abs($blue-(.18+2.72*$charge*$charge)) -gt .16 -or
+               [Math]::Abs($tint-(.025+.975*$charge*$charge)) -gt .06 -or
+               ($i-$trigger -eq 20 -and $trigger -ge 0 -and ($travel -lt .65*$expected -or $travel -gt .92*$expected))){
+                throw "Rail charge and slide disagree at f=$i in $Log"
+            }
+            $cyclePeak=[Math]::Max($cyclePeak,-[double]$Matches[2])
+            if(($i+1 -in $shots -or $i -eq $Frames-1) -and ($blue -lt 2.68 -or $tint -lt .91 -or $travel -gt .05)){
+                throw "Rail not ready for next shot after f=$i in $Log"
+            }
+        }
+        if($i -lt $First -or $i -gt $Last+$recovery){
+            if($travel -gt .01){throw "Unsettled $mode action f=$i in $Log"}
+            if($mode -ne 'DM' -and [double]$Matches[7] -lt 2.89){throw "Rail failed to recharge at f=$i in $Log"}
+        }else{
+            $stroke=[Math]::Max($stroke,$travel)
+            $high=[Math]::Max($high,$level)
+            $low=[Math]::Min($low,$level)
+        }
+    }
+    if($mode -ne 'DM' -and $cyclePeak -lt .90*$expected){throw "Incomplete final rail stroke in $Log"}
+    if($stroke -lt .90*$expected -or $stroke -gt 1.01*$expected -or $high-$low -lt .5){
+        throw "Incomplete $mode cycle travel=$stroke signal=$low..$high in $Log"
+    }
+    " mode=$mode round=$round travelCm=$([Math]::Round($stroke,3)) signalRGBSum=$([Math]::Round($low,3))..$([Math]::Round($high,3)) recovered"
+}
+
+function Measure-ReelSurface([string]$Log,[string]$Arena,[int]$Key,[string]$Playlist='ArenaDM',[bool]$Cycle=$false){
     # Assert-FocusedReel already checks the actual button, weapon and accepted shot sequence.
     $mesh=@('SM_Pulse158','SM_Tide','SM_Nova',$null,'SM_Comet158','SM_Vortex158','SM_Arc158','SM_Prism158','SM_Eclipse158')[$Key-1]
+    if($Playlist -eq 'Instagib'){$mesh='SM_LanceSleeve'}
+    if($Playlist -eq 'InstaFreeze'){$mesh='SM_Glacier158'}
+    $hands=if($Playlist -eq 'Instagib'){0}else{2}
+    $lens=if($Playlist -eq 'Instagib'){53}else{76}
     $events=@(Select-String -LiteralPath $Log -Pattern 'REEL (focus |surface\b|shot |approach |focusEnd |finish )')
-    if(!$mesh -or $events.Count -lt 259 -or $events[0].Line -cnotmatch 'REEL focus ' -or
+    $frames=if($Cycle){100}else{300}
+    $begin=if($Cycle){32}else{45}
+    $samples=$frames-$begin
+    if(!$mesh -or $events.Count -lt ($samples+4) -or $events[0].Line -cnotmatch 'REEL focus ' -or
        $events[-2].Line -cnotmatch 'REEL focusEnd ' -or
-       $events[-1].Line -cnotmatch 'REEL finish frames=300 .* teleports=0 reason=complete\s*$'){
-        throw "Expected a five-second $Arena surface take with no scripted teleport for $mesh in $Log"
+       $events[-1].Line -cnotmatch "REEL finish frames=$frames .* teleports=0 reason=complete\s*$"){
+        throw "Expected a $frames frame $Arena surface take with no scripted teleport for $mesh in $Log"
     }
     $coordinate='(-?\d+(?:\.\d+)?)'
-    $proof="^map=$Arena mesh=$mesh hud=1 reduced=0 stable=0 fx=[1-9]\d* maps=(\d+) complete=1 hands=2 " +
-           "direct=([01]) eye=X=$coordinate Y=$coordinate Z=$coordinate fov=(\d+(?:\.\d+)?) fp=76\.00\s*$"
+    $proof="^map=$Arena mesh=$mesh hud=1 reduced=0 stable=0 fx=[1-9]\d* maps=(\d+) complete=1 hands=$hands " +
+           "direct=([01]) eye=X=$coordinate Y=$coordinate Z=$coordinate fov=(\d+(?:\.\d+)?) fp=$lens\.00\s*$"
     $maxStep=0.
     $maxDrift=0.
     $previous=-1
-    $next=45
+    $next=$begin
     $direct=0
     $first=-1
     $last=-1
@@ -535,7 +623,8 @@ function Measure-ReelSurface([string]$Log,[string]$Arena,[int]$Key){
         if($event.Line -cmatch 'REEL shot f=(\d+) key=\d+ slot=\d+ display=\d+ life=(\d+) '){
             $shot=[int]$Matches[1]
             # Input opens at 60 and closes after 199. Allow up to three ticks for release.
-            if($shot -lt 60 -or $shot -gt 202){throw "Shot outside surface input window f=$shot in $Log"}
+            if(($Cycle -and ($shot -lt 58 -or $shot -gt 59 -or $first -ge 0)) -or
+               (!$Cycle -and ($shot -lt 60 -or $shot -gt 202))){throw "Shot outside surface input window f=$shot in $Log"}
             if($shot -ne $next){throw "Expected shot f=$shot immediately before its post-actor sample in $Log"}
             if($first -lt 0){$first=$shot; $life=$Matches[2]}
             if($Matches[2] -ne $life){throw "Inventory life changed at surface shot f=$shot in $Log"}
@@ -547,8 +636,8 @@ function Measure-ReelSurface([string]$Log,[string]$Arena,[int]$Key){
         }
         $previous=[int]$Matches[1]
         $fields=$Matches[2]
-        if($previous -lt 45){continue} # Weapon selection, streaming and hand reveal.
-        if($previous -ne $next -or $previous -gt 299 -or $fields -cnotmatch $proof){
+        if($previous -lt $begin){continue} # Weapon selection, streaming and hand reveal.
+        if($previous -ne $next -or $previous -ge $frames -or $fields -cnotmatch $proof){
             throw "Expected a settled $Arena $mesh surface frame $next in $Log at line $($event.LineNumber). Found $($event.Line)"
         }
         # Only Tide and Nova still bind the legacy collection of small maps.
@@ -558,7 +647,7 @@ function Measure-ReelSurface([string]$Log,[string]$Arena,[int]$Key){
         }
         $direct+=[int]$Matches[2]
         $eye=[double[]]@($Matches[3],$Matches[4],$Matches[5])
-        if($next -eq 45){
+        if($next -eq $begin){
             $fov=[double]$Matches[6]
             $startEye=$priorEye=$eye
         }
@@ -579,9 +668,11 @@ function Measure-ReelSurface([string]$Log,[string]$Arena,[int]$Key){
         $priorEye=$eye
         ++$next
     }
-    if($next -ne 300 -or $first -lt 0){throw "Incomplete surface evidence for $mesh through f=$($next-1) in $Log"}
+    if($next -ne $frames -or $first -lt 0){throw "Incomplete surface evidence for $mesh through f=$($next-1) in $Log"}
+    if($direct -ne ($samples*[int]($Arena -eq 'Spillway'))){throw "Unexpected direct light at $direct of $samples samples on $Arena in $Log"}
     # The camera sample is a lighting observation. A reviewer judges the rendered finish.
-    "surface map=$Arena mesh=$mesh frames=45..299 direct=$direct other=$(255-$direct) preShot=$($first-45) shots=$first..$last postShot=$(299-$last) life=$life fov=$fov fp=76 maxStepCm=$([Math]::Round($maxStep,2)) maxDisplacementCm=$([Math]::Round($maxDrift,2)) no scripted teleport"
+    $optics=if($Key -eq 1){Measure-ReelOptics $Log $Playlist $life $first $last $begin $frames}
+    "surface map=$Arena mesh=$mesh frames=$begin..$($frames-1) direct=$direct other=$($samples-$direct) preShot=$($first-$begin) shots=$first..$last postShot=$($frames-1-$last) life=$life fov=$fov fp=$lens maxStepCm=$([Math]::Round($maxStep,2)) maxDisplacementCm=$([Math]::Round($maxDrift,2)) no scripted teleport$optics"
 }
 
 function Get-ReelTake([string]$Folder,[int]$Count,[string]$Playlist){
@@ -595,7 +686,7 @@ function Get-ReelTake([string]$Folder,[int]$Count,[string]$Playlist){
     $deaths=[int]$Matches[3]
     if($Knife){Assert-KnifeReel $log $Count}
     if($WeaponKey){Assert-FocusedReel $log $Count $WeaponKey $Sustain.IsPresent $Playlist $AlternateHold.IsPresent}
-    if($SurfaceArena){$surface=Measure-ReelSurface $log $SurfaceArena $WeaponKey}
+    if($SurfaceArena){$surface=Measure-ReelSurface $log $SurfaceArena $WeaponKey $Playlist $RailCycle.IsPresent}
     $fp=Join-Path $Folder 'fp'
     $files=@(Get-ChildItem -LiteralPath $fp -File -Filter 'F*.png' | Sort-Object Name)
     $side=Get-Item -LiteralPath (Join-Path $Folder 'side.bgra')
@@ -626,6 +717,7 @@ function Get-ReelTake([string]$Folder,[int]$Count,[string]$Playlist){
 
 $results=@()
 $n=[Math]::Max(5,[Math]::Min(240,$Seconds))*60
+if($RailCycle){$n=100}
 $Modes=@($Modes | ForEach-Object { $_ -split ',' } | Where-Object { $_ })
 foreach($mode in $Modes){
     if(!$urls.ContainsKey($mode)){throw "Unknown mode $mode"}
@@ -640,6 +732,7 @@ foreach($mode in $Modes){
         "-UserDir=$dir\User","-AbsLog=$dir\Game.log")
     if($WeaponKey){$argv+="-ReelWeaponKey=$WeaponKey"}
     if($SurfaceArena){$argv+="-ReelSurface=$SurfaceArena"}
+    if($RailCycle){$argv+='-ReelRailCycle'}
     if($Knife){$argv+='-ReelKnife'}
     if($Sustain){$argv+='-ReelSustain'}
     if($AlternateHold){$argv+='-ReelAlternateHold'}

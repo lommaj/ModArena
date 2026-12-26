@@ -70,14 +70,14 @@ void FArenaNiagaraPool::FAmmoBurst::Draw()
         FVector Pos = Center + Normal*(Ion ? 12. : 20. + 32.*Spread)
             + Side*(I ? (Rocket ? 68. : 36.)*(.33+.67*Spread) : 0.)
             + FVector::UpVector * (Ion ? 0. : T*(Rocket ? 88. : 38.));
-        if(Camera && Rocket && !PlaceBlastCard(Camera->GetCameraLocation(),Center,Pos,Scale)){
-            Face->SetVisibility(false);
-            continue;
-        }
         if(Camera && Ion){
             // Bound the near-field flare without pushing the impact through cover.
             const float Distance=float(FVector::Distance(Camera->GetCameraLocation(),Pos));
             Scale*=FMath::Clamp(Distance/240.f,.085f,1.f);
+        }
+        if(Camera && (Rocket || Ion) && !PlaceBlastCard(Camera->GetCameraLocation(),Center,Pos,Scale)){
+            Face->SetVisibility(false);
+            continue;
         }
         const FVector Facing = Camera ? (Camera->GetCameraLocation()-Pos).GetSafeNormal() : Normal;
         const FQuat Spin(FVector::UnitZ(),Angle+(I%2 ? -.6 : .6)*T);
@@ -172,9 +172,21 @@ void FArenaNiagaraPool::SpawnAmmoBurst(AArenaState* State, FVector At, FVector N
     Slot.Draw();
     if (Reduced) return;
 
-    const FLinearColor Tint = Ion ? FLinearColor(.025f,.39f,1.f) : FLinearColor(1.f,.24f,.038f);
-    EmitBlastLight(State,At+Normal*44.,Tint,Power,Ion);
-    if (Ion) return;
+    if (Ion)
+    {
+        // Pull the light back toward the contact at close range. A fixed
+        // 44 cm offset can put a bright, unshadowed source inside the grip.
+        const auto* PC = State->GetWorld()->GetFirstPlayerController();
+        const auto* Camera = PC ? PC->PlayerCameraManager.Get() : nullptr;
+        const float Range = Camera ? float(FVector::Distance(Camera->GetCameraLocation(),At)) : 480.f;
+        // At capsule contact only 2 cm can separate the wall from the viewmodel.
+        // The near light extends (44 + 110) * Size cm back from the surface.
+        const float Size = FMath::Min(FMath::Clamp(Range / 480.f,.085f,1.f),
+            FMath::Max(.01f,(Range - 32.f)/160.f));
+        EmitBlastLight(State,At+Normal*(44.f*Size),FLinearColor(.025f,.39f,1.f),Size,true);
+        return;
+    }
+    EmitBlastLight(State,At+Normal*44.,FLinearColor(1.f,.24f,.038f),Power);
     StampScorch(State,At,Normal,Rocket ? 88.f : 62.f);
     SpawnBlastDust(State,At,Normal,Rocket);
 }
@@ -272,6 +284,47 @@ bool FArenaAmmoBurstTest::RunTest(const FString&)
     FX.SpawnAmmoBurst(State,At,Up,EBlast::Vortex,false);
     TestTrue(TEXT("Reused original fire core"),FX.Bursts[0].Faces[0]==FireCore && FX.Bursts[0].Materials[0]==FireMat);
     TestFalse(TEXT("Cached plasma stays hidden"),PlasmaCore->IsVisible());
+    FX.Update(0,true);
+    auto* PC = World->SpawnActor<APlayerController>();
+    if (!TestTrue(TEXT("Contact light camera"),PC && PC->PlayerCameraManager)) return false;
+    PC->SetAsLocalPlayerController();
+    const FVector View = PC->PlayerCameraManager->GetCameraLocation();
+    for (double Range : {34.,48.,96.,128.,168.,600.})
+    {
+        const FVector Contact = View + Ray * Range;
+        FX.SpawnAmmoBurst(State,Contact,-Ray,EBlast::Eclipse,false);
+        const auto* Face=FX.Bursts[0].Faces[0].Get();
+        if(!TestTrue(TEXT("Visible plasma face"),Face && Face->IsVisible())) return false;
+        const double Depth=FVector::Distance(View,Face->GetComponentLocation());
+        TestTrue(TEXT("Close ion face stays between the grip and the wall"),
+            Depth>=31.999 && Depth<Range && Face->GetComponentLocation().Equals(View+Ray*Depth,.001));
+        auto* Light = FX.Lights[0].Light.Get();
+        if (!TestTrue(TEXT("Visible blue contact"),Light && Light->IsVisible() &&
+            Light->GetLightColor().B > Light->GetLightColor().G)) return false;
+        const double Height = FVector::Distance(Contact,Light->GetComponentLocation());
+        const double Peak = Light->Intensity;
+        // Incidence at the struck surface should be close to 240 lux
+        // before the attenuation window, at either end of the range.
+        TestTrue(TEXT("Keep contact illuminated"),Height > 0. && Height*2. < Light->AttenuationRadius &&
+            Light->GetComponentLocation().Equals(Contact-Ray*Height,.001) &&
+            FMath::IsNearlyEqual(10000.*Peak/FMath::Square(Height),240.,10.));
+        if (Range < 200.)
+            TestTrue(TEXT("Near discharge clears the projected grip"),
+                FVector::Distance(View,Light->GetComponentLocation()) - Light->AttenuationRadius > 32.);
+        else
+            TestTrue(TEXT("Full distant discharge"),FMath::IsNearlyEqual(Height,44.,.01) &&
+                FMath::IsNearlyEqual(Peak,46.5,.01) && Light->AttenuationRadius==665.f);
+        FX.Update(.0525f,false);
+        TestTrue(TEXT("Ion flash decays from its local peak"),
+            FMath::IsNearlyEqual(double(Light->Intensity),Peak*.25,.001));
+        FX.Update(.06f,false);
+        TestFalse(TEXT("Blue contact goes dark"),Light->IsVisible());
+        FX.Update(0,true);
+    }
+    FX.SpawnAmmoBurst(State,View+Ray*96.,-Ray,EBlast::Vortex,false);
+    TestTrue(TEXT("Reused rocket light restores its full reach and power"),
+        FX.Lights.Num()==1 && FX.Lights[0].Light.IsValid() && FX.Lights[0].Light->AttenuationRadius>1300.f &&
+        FMath::IsNearlyEqual(FX.Lights[0].Light->Intensity,108.75f,.01f));
     FX.Update(0,true);
     FArenaNiagaraPool Reduced;
     for (int32 I=0; I<60; ++I) Reduced.SpawnAmmoBurst(State,At,Up,EBlast(1+I%3),true);

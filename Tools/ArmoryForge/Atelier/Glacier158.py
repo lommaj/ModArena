@@ -113,6 +113,90 @@ def scuff(mat, exposed):
     nt.links.new(color, base)
 
 
+def roof_finish(mat):
+    # The cheek, slide and under-rails are separate finishes. The three
+    # fixed scales share one continuous grain in their local centimetres.
+    finish(mat, enamel=True, span=23., seams=(-5.6,19.68,32.26,42.45,52.12))
+    tree = mat.node_tree
+    link = tree.links.new
+    shader = next(n for n in tree.nodes if n.type == 'BSDF_PRINCIPLED')
+    pos = next(n for n in tree.nodes if n.type == 'TEX_COORD').outputs['Object']
+
+    def node(kind, x, y):
+        n = tree.nodes.new('ShaderNode'+kind)
+        n.location = (x, y)
+        return n
+
+    def op(kind, a, b, x, y):
+        n = node('Math', x, y)
+        n.operation = kind
+        link(a, n.inputs[0])
+        if isinstance(b, float):
+            n.inputs[1].default_value = b
+        elif b is not None:
+            link(b, n.inputs[1])
+        return n.outputs[0]
+
+    def remap(value, lo, hi, start, end, x, y):
+        n = node('MapRange', x, y)
+        n.clamp = True
+        link(value, n.inputs['Value'])
+        for key, v in zip(('From Min','From Max','To Min','To Max'), (lo,hi,start,end)):
+            n.inputs[key].default_value = v
+        return n.outputs['Result']
+
+    def layer(key, mask, target, x, y, blend='MIX'):
+        socket = shader.inputs[key]
+        result = forge.make_mix_rgba(tree.nodes, tree.links, mask, socket.links[0].from_socket,
+                                     target, blend, loc=(x,y))
+        link(result, socket)
+
+    xyz = node('SeparateXYZ', -2740, -1180)
+    link(pos, xyz.inputs[0])
+    x,y,z = xyz.outputs
+    # Isolate the tops and chamfers. No shared coordinate crosses a solid
+    # cheek or draws a second parting line across the side guides.
+    front = op('GREATER_THAN', x, 26., -2480, -1500)
+    height = op('ADD', z, op('MULTIPLY', front, 2., -2280, -1500), -2080, -1500)
+    top = remap(height, 5.85, 6.7, 0., 1., -1870, -1500)
+    shoulder = remap(front, 0., 1., 4.93-.72, 4.65-.88, -2220, -1800)
+    lateral = op('ABSOLUTE', y, None, -2220, -2110)
+    lip = op('SUBTRACT', lateral, shoulder, -1990, -1820)
+    bevel = remap(op('ABSOLUTE', lip, None, -1780, -1820), .04, .48, 1., 0., -1580, -1820)
+
+    # Longitudinal wiping polishes the enamel. Let the troughs retain a
+    # little warm dust and a duller reflection between the polished tracks.
+    axis = node('VectorMath', -1840, -2190)
+    axis.operation = 'MULTIPLY'
+    axis.inputs[1].default_value = (.19, 1.35, .92)
+    link(pos, axis.inputs[0])
+    wipe = node('TexNoise', -1610, -2190)
+    wipe.inputs['Scale'].default_value = 1.
+    wipe.inputs['Detail'].default_value = 3.
+    link(axis.outputs[0], wipe.inputs['Vector'])
+    grain = wipe.outputs['Fac']
+    layer('Base Color', top, remap(grain,.32,.68,.64,1.04,-1220,-2020), -930,-1700,'MULTIPLY')
+    layer('Roughness', top, remap(grain,.32,.68,1.46,.84,-1220,-2350), -930,-2100,'MULTIPLY')
+
+    # A wider broken deposit falls off from the actual scale ends. The
+    # raised shoulders rub through first, revealing a smoother alloy below.
+    distance = None
+    for i, end in enumerate((-5.6, 19.68, 32.39, 42.34, 42.56, 52.12)):
+        row = -900 + i*190
+        gap = op('ABSOLUTE', op('SUBTRACT', x, end, -2490, row), None, -2290, row)
+        distance = gap if distance is None else op('MINIMUM', gap, distance, -2090, row)
+    joint = remap(distance, .11, 1.24, 1., 0., -1710, -770)
+    dust = op('MULTIPLY', joint, remap(grain,.32,.68,.69,.17,-1510,-1030), -1250, -860)
+    dust = op('MULTIPLY', dust, top, -1040, -860)
+    layer('Base Color', dust, (.118,.086,.059), -640, -1700)
+    layer('Roughness', dust, (.71,)*3, -640, -2100)
+    rub = op('MULTIPLY', bevel, remap(grain,.43,.68,0.,.92,-1260,-1370), -950,-1280)
+    rub = op('MULTIPLY', rub, top, -740, -1280)
+    layer('Base Color', rub, (.29,.26,.23), -360, -1700)
+    layer('Roughness', rub, (.26,)*3, -360, -2100)
+    layer('Metallic', rub, (.83,)*3, -360, -2500)
+
+
 def palette():
     forge.MAT_DEFS.update({
         'Ivory': ((.89,.795,.68),.18,.32,.52,(.38,.34,.31),2.9,(1,4,3),(0,0,0),0,.06,'paint'),
@@ -127,7 +211,7 @@ def palette():
     forge.MAT_DEFS['IvoryCheek'] = forge.MAT_DEFS['Ivory']
     mats = forge.build_procedural_materials(GLOW, 3)
     finish(mats['IvoryCheek'],enamel=True,span=34.,offset=(.62,.17,.52))
-    finish(mats['Ivory'],enamel=True,span=23.,seams=(-5.6,19.68,32.26,42.45,52.12))
+    roof_finish(mats['Ivory'])
     finish(mats['Porcelain'],enamel=True,span=17.,amount=.72)
     for m in ('Basalt','Carbon','CarbonHeel','BrushedEdge'):
         finish(mats[m],span=19.,amount=.93)
