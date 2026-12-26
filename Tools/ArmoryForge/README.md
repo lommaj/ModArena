@@ -1,6 +1,8 @@
 # ModArena weapon models
 
-The models in `Content/Pickups/Armory` are original Blender geometry. Each weapon uses the same grip coordinates in the first-person camera, on a pickup and in a remote player's hand. Two accent materials distinguish each model, with shared Obsidian, Titanium, Enamel and Carbon finishes. The stable action names in the mod API map to player-facing weapon names in [ArenaCatalog.cpp](../../Source/ModArena/ArenaCatalog.cpp). The two instant modes share Lance.
+The models in `Content/Pickups/Armory` are original Blender geometry. The original kits share grip coordinates across views and combine two accent materials with Obsidian, Titanium, Enamel and Carbon finishes. The stable action names in the mod API map to player-facing weapon names in [ArenaCatalog.cpp](../../Source/ModArena/ArenaCatalog.cpp).
+
+Instagib Lance uses `SM_LanceSleeve` with a private first-person arm. InstaFreeze Glacier uses the two-handed `SM_Glacier158` with `Actions/SM_Glacier158_Action`. Preserve Glacier’s `GripR`, `GripL` and `Muzzle` sockets on the body. Keep the moving plate on the same origin and retain the `Chassis_Glacier158` and `Ion` body slots.
 
 ## Detachable magazines
 

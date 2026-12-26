@@ -19,6 +19,7 @@ $urls=@{
     ArenaDM ='/Script/ModArena.ArenaMode?Arena=Foundry?Mode=DM?Front=Match?Profile=Foundry?TimeLimit=0'
     ArenaCTF='/Script/ModArena.ArenaMode?Arena=Foundry?Mode=CTF?Front=Match?Profile=Foundry?TimeLimit=0'
     Instagib='/Script/ModArena.ArenaMode?Arena=Foundry?Mode=INSTAGIB?Front=Match?Profile=Foundry?TimeLimit=0'
+    InstaFreeze='/Script/ModArena.ArenaMode?Arena=Foundry?Mode=INSTAFREEZE?Front=Match?Profile=Foundry?TimeLimit=0'
     Circuit ='/Script/ModArena.CircuitMode?Arena=PumpHouse?Mode=DM?Front=Match?Profile=Foundry?TimeLimit=0'
     Relay   ='/Script/ModArena.RelayMode?Arena=Sunlock?Mode=CTF?Profile=Foundry?Front=Match?TimeLimit=0'
     Salt    ='/Script/ModArena.SaltRunMode?Arena=Saltworks?Mode=SALTRUN?Front=Match?Profile=Foundry'

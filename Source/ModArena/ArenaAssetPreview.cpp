@@ -667,7 +667,7 @@ bool FArenaRenderWeaponGallery::RunTest(const FString&)
         {TEXT("SM_Eclipse"),      TEXT("q3_eclipse"),      nullptr, nullptr, 74.0, 10.0},
         {TEXT("SM_BFG10K"),       TEXT("q3_bfg10k"),       nullptr, nullptr, 74.0, 10.0},
         {TEXT("SM_LanceSleeve"),  TEXT("q3_lance"),        nullptr, nullptr, 74.0, 10.0},
-        {TEXT("SM_Lance"),        TEXT("q3_glacier"),      nullptr, nullptr, 74.0, 10.0},
+        {TEXT("SM_Glacier158"),   TEXT("q3_glacier"),      nullptr, nullptr, 74.0, 10.0},
         {TEXT("SM_Rime"),         TEXT("q3_rime"),         nullptr, nullptr, 74.0, 10.0},
         {TEXT("SM_Surge"),        TEXT("q3_surge"),        nullptr, nullptr, 74.0, 10.0},
         // Unreal Shooter / Circuit (UT99 inspired)

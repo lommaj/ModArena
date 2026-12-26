@@ -204,24 +204,29 @@ void UArenaGearPool::HearAction(FVector From,int32 SourceId,uint8 Slot,bool Alte
     // Alternate also represents aimed bullets (e.g. a zoomed Needle).
     const bool FireAlt=FArenaHeldFlash::IsBullet(Row->Form,Alternate) ||
         (RelayGun && Row->Form==ArenaCatalog::EForm::Warden);
-    auto Fire=[&](ArenaView::FMechanism& Action,FArenaHeldFlash& Flash){
-        Action.Fire();
+    const bool Rail=Row->Form==ArenaCatalog::EForm::Beam || Row->Form==ArenaCatalog::EForm::Sleeve;
+    auto Fire=[&](ArenaView::FMechanism& Action,FArenaHeldFlash& Flash,const AArenaRunner* Shooter){
+        // Recharge remains visible with motion disabled. The action plate's
+        // mechanical period is independent of the actual firing interval.
+        const float Period=Rail?(Shooter?UArenaGear::Delay(Shooter,Alternate):Row->DelayMS*.001f):0.f;
+        Action.Fire(Period,Animate);
+        if(!Animate) return;
         if(Mounted && !Melee && (!Alternate || FireAlt) && Flash.Section!=INDEX_NONE)
             Flash.Remaining=Carbine || S->Playlist=="SALTRUN"?.025f:.038f;
     };
     const int32 Bot=SourceId<0?INDEX_NONE:AArenaState::BotId(0)-SourceId;
     if(!Local && BotActions.IsValidIndex(Bot)){
-        if(Animate && BotStyles[Bot]==Slot) Fire(BotActions[Bot],BotFlashes[Bot]);
-    }else if(!Local && (Animate || (Blade && !Alternate && Mounted))){
+        if((Animate || Rail) && BotStyles[Bot]==Slot) Fire(BotActions[Bot],BotFlashes[Bot],nullptr);
+    }else if(!Local && (Animate || Rail || (Blade && !Alternate && Mounted))){
         for(const auto& PS:S->PlayerArray){
             if(!PS || PS->GetPlayerId()!=SourceId) continue;
             auto* Shooter=Cast<AArenaRunner>(PS->GetPawn());
             auto* Gear=Shooter?Shooter->FindComponentByClass<UArenaGear>():nullptr;
             const auto* Held=Gear?Gear->HeldFor(uint8(Row->Form)):nullptr;
-            if(Animate && Held && (Row->Form!=ArenaCatalog::EForm::Mender ||
+            if((Animate || Rail) && Held && (Row->Form!=ArenaCatalog::EForm::Mender ||
                 Held->ComponentHasTag(TEXT("ArenaForm.injector"))==(Slot==Relay::Count+4))){
-                Fire(Gear->HeldAction,Gear->HeldFlash);
-                ++Gear->PresentedShots;
+                Fire(Gear->HeldAction,Gear->HeldFlash,Shooter);
+                if(Animate) ++Gear->PresentedShots;
             }
             if(Blade && !Alternate && Mounted){
                 auto* Salt=Cast<ASaltRunner>(Shooter);

@@ -275,10 +275,11 @@ bool FArenaGearProjection::RunTest(const FString&)
     }
     // Check the player-facing bars on both displays, excluding the mirrored
     // set concealed behind the housing. Use imported Ion faces, not bounds.
-    TArray<FVector> Gauges;
+    TArray<FVector> Gauges,GlacierSlit;
     bool ReceiverBars=false,CuffBars=false;
     for(int32 K=0;K<Items.Num();++K){
-        if(Items[K]->Form!=ArenaCatalog::EForm::Sleeve) continue;
+        const bool Glacier=Items[K]->Form==ArenaCatalog::EForm::Beam;
+        if(!Glacier && Items[K]->Form!=ArenaCatalog::EForm::Sleeve) continue;
         const auto& LOD=Meshes[K]->GetRenderData()->LODResources[0];
         const auto Indices=LOD.IndexBuffer.GetArrayView();
         const int32 Ion=Meshes[K]->GetMaterialIndex(TEXT("Ion"));
@@ -286,6 +287,7 @@ bool FArenaGearProjection::RunTest(const FString&)
             if(Section.MaterialIndex!=Ion) continue;
             for(uint32 I=0;I<Section.NumTriangles*3;++I){
                 const FVector V(LOD.VertexBuffers.PositionVertexBuffer.VertexPosition(Indices[Section.FirstIndex+I]));
+                if(Glacier){GlacierSlit.Add(V);continue;}
                 if(V.Y>=0.) continue;
                 Gauges.Add(V);
                 ReceiverBars|=V.X>0.;
@@ -294,6 +296,7 @@ bool FArenaGearProjection::RunTest(const FString&)
         }
     }
     if(!TestTrue(TEXT("Both Lance displays have visible Ion faces"),ReceiverBars && CuffBars)) return false;
+    if(!TestTrue(TEXT("Glacier has a rear charge slit"),!GlacierSlit.IsEmpty())) return false;
     // Exercise equip and unequip through the live local view. No lens change
     // may move the controller ray or expose the gun when clean view is enabled.
     const FVector Eye=Hero->Eyes->GetComponentLocation();
@@ -418,6 +421,7 @@ bool FArenaGearProjection::RunTest(const FString&)
         int32 MinGlove=MAX_int32;
         uint32 HandVertices=0;
         double LowestBar=0.;
+        double LowestSlit=0.;
         double SleeveExit=DBL_MAX;
         double GripDepth=DBL_MAX;
         FString MinHand,NearestHand;
@@ -472,10 +476,14 @@ bool FArenaGearProjection::RunTest(const FString&)
                     const FMatrix Clip=Rig.ToMatrixWithScale()*Lenses[K];
                     int32 Inside=0;
                     const bool Sleeve=Items[K]->Form==ArenaCatalog::EForm::Sleeve;
-                    if(Sleeve){
-                        for(const auto& V:Gauges){
+                    if(Sleeve || Items[K]->Form==ArenaCatalog::EForm::Beam){
+                        double& Lowest=Sleeve?LowestBar:LowestSlit;
+                        for(const auto& V:(Sleeve?Gauges:GlacierSlit)){
                             const auto P=Clip.TransformFVector4(FVector4(V,1.));
-                            LowestBar=FMath::Max(LowestBar,360.*(1.-P.Y/P.W));
+                            if(P.ContainsNaN() || P.W<=0. || FMath::Abs(P.X)>=P.W){
+                                AddError(TEXT("Rail gauge outside viewport"));return false;
+                            }
+                            Lowest=FMath::Max(Lowest,360.*(1.-P.Y/P.W));
                         }
                     }
                     const auto& GripPoints=Sleeve?
@@ -505,6 +513,8 @@ bool FArenaGearProjection::RunTest(const FString&)
         UE_LOG(LogTemp,Display,TEXT("LANCE_GAUGE viewport=%dx%d lowest720=%.2f sleeveExit720=%.2f"),
             Size.X,Size.Y,LowestBar,SleeveExit);
         TestTrue(TEXT("Lance charge displays clear ammo HUD"),LowestBar>0. && LowestBar<624.);
+        UE_LOG(LogTemp,Display,TEXT("GLACIER_GAUGE viewport=%dx%d lowest720=%.2f"),Size.X,Size.Y,LowestSlit);
+        TestTrue(TEXT("Glacier slit clears ammo HUD"),LowestSlit>0. && LowestSlit<624.);
         TestTrue(TEXT("Lance forearm continues beyond bottom edge"),SleeveExit>720. && SleeveExit<DBL_MAX);
         UE_LOG(LogTemp,Display,TEXT("GRIP_PROJECTION viewport=%dx%d depth=%.2f near=%.2f inFrame=%d/%u"),
             Size.X,Size.Y,GripDepth,Near,MinGlove,HandVertices);

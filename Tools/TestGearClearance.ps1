@@ -19,7 +19,7 @@ $root=Split-Path -Parent $PSScriptRoot
 $module="$root\Binaries\Win64\UnrealEditor-ModArena.dll"
 $exe="$EngineRoot\Engine\Binaries\Win64\UnrealEditor-Cmd.exe"
 $catalog='Pulse','Tide','Nova','Flux','Comet','Vortex','Arc','Prism','Eclipse','Lance','Glacier'
-$railMeshes=@{Lance='LanceSleeve';Glacier='Lance'}
+$railMeshes=@{Lance='LanceSleeve';Glacier='Glacier158'}
 $mask=0
 $selected=@()
 if($Motion -and !$PSBoundParameters.ContainsKey('WallSeconds')){$WallSeconds=600}

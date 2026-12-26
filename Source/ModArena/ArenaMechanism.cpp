@@ -12,6 +12,8 @@ using ArenaCatalog::EForm;
 
 FMechanism::FProfile FMechanism::Profile(EForm Form)
 {
+    // Independent Glacier display. Keep the old travel and return timing.
+    if(Form==EForm::Beam) return {0,6.,.64,FVector::ZeroVector,FLinearColor(.045f,.72f,1.f),false,true};
     switch(Form){
         // Authored separately from the bulk Atelier catalog.
         case EForm::Sleeve: return {0,1.4,.67,FVector::ZeroVector,FLinearColor(.03f,.85f,1.f),false,true};
@@ -90,9 +92,17 @@ void FMechanism::Spin(float Dt,float Fraction)
     Part->SetRelativeTransform(FTransform(Rotation,Tune.Pivot-Rotation.RotateVector(Tune.Pivot)));
 }
 
-void FMechanism::Fire()
+void FMechanism::Fire(float Cooldown,bool Animate)
 {
     if(!Part.IsValid()) return;
+    if(Tune.Recharge){
+        Charge=0.f;
+        ChargePeriod=Cooldown>0.f?Cooldown:float(Tune.Period);
+    }
+    if(!Animate){
+        if(Active) Advance(0.f,0.,false);
+        return;
+    }
     // Continue spinning from the actual angle on overlapping fire.
     if(Tune.Axis>=1 && Tune.Axis<=3)
         Start=FMath::Fmod(Start+Tune.Stroke*Age*(2.-Age),360.);
@@ -122,14 +132,16 @@ float FMechanism::Advance(float Dt,double Reload,bool Enabled)
 {
     if(!Part.IsValid()) return 0.f;
     const bool Rack=Enabled && Reload>.725 && Reload<.895;
-    if(!Active && !Rack && !Racking) return 0.f;
+    const bool Moving=Active || Rack || Racking;
+    if(!Moving && Charge>=1.f) return 0.f;
+    if(Charge<1.f) Charge=FMath::Min(1.f,Charge+FMath::Max(0.f,Dt)/ChargePeriod);
     Racking=Rack;
-    if(!Enabled){
+    if(Moving && !Enabled){
         Active=false;
         Age=(Tune.Axis>=1 && Tune.Axis<=3)?0.:1.;
         Start=0;
         Part->SetRelativeTransform(FTransform::Identity);
-    }else{
+    }else if(Moving){
         if(Active){
             Age=FMath::Min(1.,Age+FMath::Max(0.f,Dt)/Tune.Period);
             Active=Age<1.;
@@ -138,7 +150,7 @@ float FMechanism::Advance(float Dt,double Reload,bool Enabled)
     }
     const float Pulse=Active?float(FMath::Square(1.-Age)):0.f;
     if(auto* Led=Emitter.Get()){
-        const float Level=Tune.Recharge?ChargeLevel(float(Age)):2.6f+5.4f*Pulse;
+        const float Level=Tune.Recharge?ChargeLevel(Charge):2.6f+5.4f*Pulse;
         Led->SetVectorParameterValue(TEXT("Signal"),Tune.Light*Level);
     }
     return Pulse;

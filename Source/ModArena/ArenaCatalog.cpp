@@ -93,7 +93,7 @@ TConstArrayView<FRow> RelaySidearms()
 }
 const FRow Beam[]={{TEXT("LANCE"),TEXT("lance"),0,670,{.29f,.38f,1},EForm::Sleeve,TEXT("instant"),8000,0,0,36,105,false,TEXT("/Game/Pickups/Armory/SM_LanceSleeve")}};
 const FRow Freeze[]={{TEXT("RIME"),TEXT("rime"),0,150,{.1f,.84f,1},EForm::Frost,TEXT("freeze"),8000,0,0,36,105,false,TEXT("/Game/Pickups/Armory/SM_Rime")}};
-const FRow InstaFreeze[]={{TEXT("GLACIER"),TEXT("glacier"),0,670,{.29f,.38f,1},EForm::Beam,TEXT("instant"),8000,0,0,36,105,false,TEXT("/Game/Pickups/Armory/SM_Lance")}};
+const FRow InstaFreeze[]={{TEXT("GLACIER"),TEXT("glacier"),0,670,{.045f,.72f,1},EForm::Beam,TEXT("instant"),8000,0,0,36,105,false,TEXT("/Game/Pickups/Armory/SM_Glacier158")}};
 const FRow Surge[]={{TEXT("SURGE"),TEXT("surge"),0,150,{.45f,1,.038f},EForm::Surge,TEXT("mobility"),8000,0,0,36,105,false,TEXT("/Game/Pickups/Armory/SM_Surge")}};
 
 static const TCHAR* const PackIds[]={TEXT("arena"),TEXT("beam"),TEXT("freeze"),TEXT("instafreeze"),TEXT("salt"),TEXT("surge"),TEXT("relay"),TEXT("circuit")};

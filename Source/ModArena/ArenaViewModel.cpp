@@ -65,7 +65,7 @@ FPalette Palette(EForm Form)
     case EForm::Kite:return {{.52f,.83f,1.f},{.53f,.65f,.76f},3,4,2.1,2.45};
     case EForm::Weaver:return {{.72f,.22f,1.f},{.33f,.068f,.64f},8,5,2.1,2.45};
     case EForm::Warden:return {{1,.68f,.12f},{.64f,.34f,.12f},4,8,2.98,3.12};
-    case EForm::Beam:  return {{.29f,.38f,1.f},{.59f,.29f,1.f},2,5,1.52,3.65};
+    case EForm::Beam:  return {{.045f,.72f,1.f},{.17f,.44f,.66f},2,5,1.52,3.65};
     case EForm::Sleeve:return {{.03f,.85f,1.f},{.14f,.16f,.18f},2,5,1.52,3.65};
     case EForm::Spark: return {{1.f,.27f,.025f},{1.f,.63f,.052f},8,5,2.48,2.38};
     case EForm::Wave:  return {{.015f,.56f,1.f},{.055f,.36f,.79f},4,12,2.83,1.95};
@@ -1904,7 +1904,7 @@ void AArenaRunner::UpdateViewModel(const AArenaState* State,float Dt)
     }
     if(Model.Trim.IsValid()){
         float Glow=State->Playlist=="SALTRUN"?1.f:Pose.Glow;
-        if(State->Playlist!="SALTRUN" && (Model.Form==EForm::Prism || Model.Form==EForm::Beam || Model.Form==EForm::Frost)){
+        if(State->Playlist!="SALTRUN" && (Model.Form==EForm::Prism || Model.Form==EForm::Frost)){
             const float Period=FMath::Max(0.25f,LocalPulsePeriod>0.05f?LocalPulsePeriod:1.45f);
             const float Recharged=1.f-FMath::Clamp(NextPulse/Period,0.f,1.f);
             if(NextPulse<=0.f){
@@ -1916,11 +1916,11 @@ void AArenaRunner::UpdateViewModel(const AArenaState* State,float Dt)
         }
         const auto& Accent=Model.Mechanism.Tune.Light;
         float Level=(State->Playlist=="SALTRUN"?1.65f:1.24f)*Glow+5.4f*ChamberPulse;
-        if(Model.Form==EForm::Sleeve){
-            // The ten bars share a single Ion slot. A discharge empties the
+        if(Model.Mechanism.Tune.Recharge){
+            // Each model has a single Ion slot. A discharge empties the
             // gauge even if motion is disabled. The player's actual cooldown
-            // owns the refill. Spectators have only the observed stroke clock.
-            const float ReadyLevel=Watched?float(Model.Mechanism.Age):
+            // owns the refill. Spectators follow the observed discharge clock.
+            const float ReadyLevel=Watched && Gear?Gear->RemoteCharge():
                 1.f-FMath::Clamp(NextPulse/PulseNormPeriod,0.f,1.f);
             Level=ArenaView::FMechanism::ChargeLevel(ReadyLevel);
         }

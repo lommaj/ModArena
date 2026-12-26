@@ -55,7 +55,7 @@ if($text -match 'LogTemp: Error:|LogAutomationController: Error:|Fatal error:|En
 $expected=foreach($group in @(
     'arena pulse=Pulse fan=Tide burst=Nova orbit=Flux bounce=Comet splash=Vortex channel=Arc focus=Prism field=Eclipse bfg10k=BFG10K',
     'circuit duet=Duet loop=Loop vault=Vault chorus=Chorus needle=Needle nexus=Nexus bloom=Bloom wisp=Wisp crown=Crown impacthammer=ImpactHammer minigun=Minigun translocator=Translocator',
-    'beam lance=LanceSleeve','freeze rime=Rime','instafreeze glacier=Lance','surge surge=Surge',
+    'beam lance=LanceSleeve','freeze rime=Rime','instafreeze glacier=Glacier158','surge surge=Surge',
     'relay swift=Swift bastion=Bastion mender=Mender anchor=Anchor kite=Kite weaver=Crew_Weaver flamethrower=Flamethrower tranquilizer=Tranquilizer railpistol=RailPistol',
     'salt spark=Spark wave=Wave saltprism=SaltPrism skip=Skip reach=Reach fold=Fold chime=Chime knot=Knot veil=Veil m4a1s=M4A1S deagle=Deagle',
     'relay_sidearm incendiary=Incendiary wrench=Wrench injector=Crew_Medic'

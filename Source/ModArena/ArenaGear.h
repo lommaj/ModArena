@@ -76,6 +76,7 @@ public:
     uint32 ShotSequence() const { return PresentedShots; }
     const UProceduralMeshComponent* HeldFor(uint8 Form) const { return Worn==Form?Attachment.Get():nullptr; }
     float RemoteFlashTime() const { return HeldFlash.Remaining; }
+    float RemoteCharge() const { return HeldAction.Charge; }
     uint8 ConfirmedSlot() const {return Equipped;}
     bool IsDualWielding() const {return bDualWield || Local.bDualDuet;}
     bool GrantDualDuet();
@@ -85,6 +86,7 @@ public:
 private:
     friend class UArenaGearPool;
     friend class FArenaPulseFireTest;
+    friend class FArenaRailChargeTest;
 #if WITH_EDITOR
     friend struct ArenaReactionReel::FReel;
 #endif
@@ -131,7 +133,7 @@ struct FArenaPulseEvent
     // Usually zero. A rail/beam starts at its barrel, while cosmetic
     // contact with remains must follow the original hit-test segment.
     UPROPERTY() FVector_NetQuantize10 SightOffset=FVector::ZeroVector;
-    // Only the firing player's Lance uses the private first-person projection.
+    // Only the firing player's rail uses the private first-person projection.
     UPROPERTY() int32 SourcePlayerId=INDEX_NONE;
     UPROPERTY() FVector_NetQuantize10 End=FVector::ZeroVector;
     UPROPERTY() FVector_NetQuantizeNormal Normal=FVector::ZeroVector;
@@ -173,7 +175,7 @@ private:
 #if WITH_DEV_AUTOMATION_TESTS
     friend class FArenaSaltSurfacesTest;
     friend class FArenaPulseFireTest;
-    friend class FArenaSleeveBeamTest;
+    friend struct FArenaRailBeamProof;
 #endif
     UPROPERTY(Replicated) uint16 Available=0;
     UPROPERTY(Replicated) bool bArmorAvailable=false;

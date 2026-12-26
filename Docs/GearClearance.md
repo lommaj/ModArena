@@ -28,7 +28,7 @@ Use `-Items` for a shorter sample per model. Even `-Items Pulse` runs the shorte
 | --- | --- | --- |
 | Pulse, Tide, Nova, Flux, Comet, Vortex, Arc, Prism, Eclipse | 1–9 | The practice player visits the pickup locations and uses the bound keys in slot order. Each case checks local and authoritative selection and full inventory. |
 | Lance | 10 | The review mount displays the Instagib row with `SM_LanceSleeve` and its private arm. The right glove stays hidden and the support hand stays out of view. |
-| Glacier | 11 | The review mount displays the InstaFreeze row with `SM_Lance`, both gloves and no private arm. |
+| Glacier | 11 | The review mount displays the InstaFreeze row with `SM_Glacier158`, both gloves and no private arm. |
 
 Slots 10 and 11 are test identifiers. The review mount preserves the practice inventory. Selecting both rails uses mask 1536. `-Items All` includes all eleven models. To replay an older nine-item batch with mask 511, specify `-Items Pulse,Tide,Nova,Flux,Comet,Vortex,Arc,Prism,Eclipse`.
 
@@ -45,7 +45,7 @@ The test checks the real camera position and projection, the first-person mesh a
 
 ## Pixel checks
 
-The test holds the selected model at a fixed pose, disables HUD drawing and applies the two endpoints of the recharge timer to the actual view-model updater. It also requests clean view with the same camera. After settling frames, the test measures coverage around the projected receiver mount. The core and charge checks share one disk of radius 6.5% of the viewport height. The disk centers on the mount for the nine arena models, the ten-bar receiver display for Lance and the five-bar rear display for Glacier.
+The test holds the selected model at a fixed pose, disables HUD drawing and applies the two endpoints of the recharge timer to the actual view-model updater. It also requests clean view with the same camera. After settling frames, the test measures coverage around the projected receiver mount. The core and charge checks share one disk of radius 6.5% of the viewport height. The disk centers on the mount for the nine arena models, the ten-bar receiver display for Lance and the rear cyan slit for Glacier.
 
 - At least 3,000 pixels around the mount and 480 in the core region must differ from clean view by at least 30 on an 8-bit color channel.
 - At least 100 of those core pixels must change by at least 16 between full and empty charge.
@@ -71,7 +71,9 @@ Each case starts with a rested dynamic pose. The fixture drives the real motion 
 * The reticle check combines all three visible states against the clean background. The normal clearance, coverage and charge checks still apply.
 * The test projects every shell and moving ornament through the live first-person transform and the local player's viewport matrix. Edges that continue below the window are cut at the bottom of the screen before measuring the right margin. A margin below one pixel fails. The CSV adds `Pose`, `ShiftPx`, `Moved` and `RightPx`.
 
-## Rendered result
+## PT10 baseline
+
+PT10 measured `SM_LanceSleeve` and the previous `SM_Lance` Glacier with its five-bar rear display. Use the PT10 verifier at `52f473d` for those logs. Repeat the sweep on `SM_Glacier158` before crediting the new model.
 
 Run `20261226-024242-27000` passed eight rail cases across 24 frames in Pump House at 960 × 540. The command used `-Items Lance,Glacier -Maps PumpHouse -Widths 960`. Both models left the central reticle clear. In the reduced-effects corner, Lance produced 4,059 visible pixels, including 1,048 in the gauge region and 308 that changed with recharge.
 

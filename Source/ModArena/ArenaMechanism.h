@@ -25,7 +25,7 @@ struct FMechanism
     static UStaticMeshComponent* Mount(USceneComponent* Parent,UStaticMeshComponent* Stock,bool Camera,bool Held);
     static void Remove(USceneComponent* Parent);
     void Bind(USceneComponent* Parent,ArenaCatalog::EForm Form);
-    void Fire();
+    void Fire(float Cooldown=0.f,bool Animate=true);
     void Spin(float Dt,float Fraction);
     double RotorAngle=0., RotorSpeed=0.;
     // Return normalized light pulse. Magazine motion is driven by the existing reload clock.
@@ -35,6 +35,8 @@ struct FMechanism
     TWeakObjectPtr<UStaticMeshComponent> Part;
     TWeakObjectPtr<UMaterialInstanceDynamic> Emitter;
     double Age=1, Start=0;
+    // The visual stroke can end before the next shot or be disabled entirely.
+    float Charge=1.f, ChargePeriod=1.f;
     bool Active=false, Racking=false;
 };
 }

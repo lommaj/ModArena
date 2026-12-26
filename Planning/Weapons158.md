@@ -12,7 +12,9 @@ John selected Lance A from three directions. The A2 schematic, travel diagram an
 
 [Weapon and equipment checklist](Weapons158.csv) · [Backlog](BACKLOG.md) · [Roadmap](ROADMAP.md)
 
-Review **70 rows**. The [catalog](../Source/ModArena/ArenaCatalog.cpp) now targets 49 distinct body and action pairs across 48 forms. Mender and Injector share a form. Instagib Lance uses `Sleeve` and `SM_LanceSleeve`. Glacier retains `Beam` and `SM_Lance`. The separate `Actions/SM_LanceSleeve_Arm` belongs only to the first-person view. The remaining 21 rows cover two shared Relay weapons, dual Enforcers, the offhand grapple, twelve pieces of ordnance and five interaction checks. These counts describe source coverage. Every visual and playtest stage requires its own evidence.
+Review **70 rows**. The [catalog](../Source/ModArena/ArenaCatalog.cpp) now targets 49 distinct body and action pairs across 48 forms. Mender and Injector share a form. Instagib Lance uses `Sleeve` and `SM_LanceSleeve`. Glacier retains `Beam` and targets `SM_Glacier158` with `Actions/SM_Glacier158_Action`. The separate `Actions/SM_LanceSleeve_Arm` belongs only to the first-person view. The remaining 21 rows cover two shared Relay weapons, dual Enforcers, the offhand grapple, twelve pieces of ordnance and five interaction checks. These counts describe source coverage. Every visual and playtest stage requires its own evidence.
+
+Glacier r02 passed independent concept review for a provisional local build. PT10 clearance measurements cover the original Glacier. Repeat the checks on the new mesh and keep player approval pending.
 
 | Batch | Scope | First acceptance check |
 | --- | --- | --- |

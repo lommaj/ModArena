@@ -185,7 +185,7 @@ function Confirm-IceRoom([string]$Mode,[string]$Dir){
     $sequence='waiting-1','live-1','frozen-1','rescue-1','thawed-1','results-1','waiting-2','live-2'
     $ids=@{}
     $returnSpot=$null
-    $mesh=if($Mode -eq 'FREEZE'){'SM_Rime'}else{'SM_Lance'}
+    $mesh=if($Mode -eq 'FREEZE'){'SM_Rime'}else{'SM_Glacier158'}
     for($i=0;$i -lt 4;++$i){
         $log="$Dir\$($roles[$i])\Game.log"
         $text=Get-Content -LiteralPath $log -Raw
