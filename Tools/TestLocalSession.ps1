@@ -284,11 +284,11 @@ try {
     }
     if($Mode -eq 'SALTRUN'){
         if(!$ServerBinary){
-            $payoutProof=if($Handoff){'SESSION salt spectator credits=4 first earned balance=8'}else{'SESSION salt eliminated participant credits=0->2'}
+            $payoutProof=if($Handoff){'SESSION salt spectator credits=800 first earned balance=4050'}else{'SESSION salt payout winner=9450 loser=4550 drops=0'}
             if(!(Select-String -SimpleMatch $payoutProof $logs[0] -Quiet)){throw "Missing $payoutProof"}
         }
         if(!$ServerBinary -and !$Handoff -and
-            !(Select-String 'SESSION salt economy verified carry=15 duplicate=0 lobby=reset elimination=cleared' $logs[0] -Quiet)){
+            !(Select-String 'SESSION salt CS dollar economy verified carry=95 helmet=1 slots=3' $logs[0] -Quiet)){
             throw 'Missing shop economy checks'
         }
         foreach($log in $logs){

@@ -977,14 +977,16 @@ struct FReel
             ReleaseFocus();
             UE_LOG(LogTemp,Display,TEXT("REEL knifeSelect key=3 slot=2 life=%u phase=Live"),ArmedLife);
         }
-        if(++KnifeWarm<26) return;
+        // Let the ordinary spawn shield lapse before staging a contact.
+        if(++KnifeWarm>600) return Stop(TEXT("knife protection did not expire"));
+        if(KnifeWarm<75 || Hero.ProtectedNow()) return;
         if(!ReadKnife(*Salt)) return Stop(TEXT("knife rig, stroke or light"));
         if(Frame>=MaxFrames) return Stop(TEXT("complete"));
         if(!Frame){
             // Stage just the operator once. Leave the target, its team, AI,
             // armor, health, weapons, and normal combat entirely untouched.
             Approach(World,Mode,State,Hero);
-            if(Teleports!=1 || !Runner.IsValid() || !Enemy(State,Hero,*Runner.Get()))
+            if(Teleports!=1 || !Runner.IsValid() || Runner->ProtectedNow() || !Enemy(State,Hero,*Runner.Get()))
                 return Stop(TEXT("knife approach"));
         }
         if(!Runner.IsValid() || int32(Runner->Wounds.Life)!=SubjectLife) return Stop(TEXT("knife subject"));

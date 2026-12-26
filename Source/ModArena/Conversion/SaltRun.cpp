@@ -1719,8 +1719,14 @@ void ASaltHUD::DrawHUD()
     const bool Controls=Live && State->Flow.Phase=="Live";
     if(Controls){
         DrawRect(Ink,Origin,Top+64*Scale,Width*Scale,29*Scale);
-        if(Utility) Label(Player->bUtilitySpent?TEXT("Utility used"):Hint(Player->Kit),14,78,216,1.04f,Accent);
-        else Label(Player->Bindings.Hint(EKeys::RightMouseButton)+(Player->WeaponFocus.Toggled?
+        if(Utility){
+            // The live HUD uses the same refusal timeout as the mounted icon.
+            // The message below gives the reason. A denied action remains usable.
+            const bool Denied=SaltShop::UtilityTile(Player->Kit,Player->bUtilitySpent,Player->ShopNotice,
+                Player->ShopNoticeUntil-GetWorld()->GetTimeSeconds())==FLinearColor::Blue;
+            Label(Player->bUtilitySpent?TEXT("Utility used"):Hint(Player->Kit),14,78,216,1.04f,
+                Player->bUtilitySpent?Muted:Denied?Alert:Accent);
+        }else Label(Player->Bindings.Hint(EKeys::RightMouseButton)+(Player->WeaponFocus.Toggled?
             TEXT("   Lower weapon"):TEXT("   Aim")),14,78,216,1.04f,Accent);
         if(Player->Kit && !SaltShop::IsKnifeKit(Player->Kit)) Label(Player->Bindings.Hint(EKeys::G)+TEXT("   Drop"),242,78,90,1.04f,Muted);
         if(Nearby && Kits.IsValidIndex(Nearby->Kit)){
@@ -1982,6 +1988,8 @@ bool ASaltRunMode::CheckTeamRules(AArenaRunner* A,AArenaRunner* B)
     AdvanceMode(.1f);
     // Winner +$300 kill reward + $3250 win bonus; Loser +$1900 (loss streak 1).
     if(Buyer->Credits!=9450 || Rival->Credits!=4550 || !Board()->Drops.IsEmpty()) return false;
+    UE_LOG(LogTemp,Display,TEXT("SESSION salt payout winner=%d loser=%d drops=%d"),
+        Buyer->Credits,Rival->Credits,Board()->Drops.Num());
     UE_LOG(LogTemp,Display,TEXT("SESSION salt CS dollar economy verified carry=95 helmet=1 slots=3"));
     return Match->Winner==0 && Match->TeamScores.X==2 && !AllowRespawn() && !SignalPhase("StartGame");
 }

@@ -104,6 +104,24 @@ public:
         if(Item.Form==EForm::Wisp) ArenaView::Review.LoadCount=Since<0?0:(RailReview && Frame>=60?2:1);
         P->UpdateViewModel(S,1.f/30);
         PC->PlayerCameraManager->UpdateCamera(1.f/30);
+        if(ReferenceViews && Frame==-2 && (Item.Form==EForm::Chime || Item.Form==EForm::Veil)){
+            // Wait only for the utility display used in this editor capture.
+            TInlineComponentArray<UStaticMeshComponent*> Shells(P);
+            int32 Found=0;
+            for(auto* Stock:Shells){
+                if(!Stock->ComponentHasTag(TEXT("ArenaCollector")) || !Stock->bOnlyOwnerSee ||
+                   !Stock->IsVisible() || !Stock->IsAttachedTo(P->Eyes)) continue;
+                const int32 Slot=Stock->GetMaterialIndex(TEXT("Ion"));
+                auto* Panel=Slot!=INDEX_NONE?Cast<UMaterialInstanceDynamic>(Stock->GetMaterial(Slot)):nullptr;
+                if(!Panel) return Fail(TEXT("Utility tile missing on the camera rig"));
+                Panel->EnsureIsComplete();
+                const auto Value=Panel->K2_GetVectorParameterValue(TEXT("Signal"));
+                UE_LOG(LogTemp,Display,TEXT("UTILITY_TILE %s %s"),Item.Collector,*Value.ToString());
+                if(!Value.Equals(FLinearColor::Red)) return Fail(TEXT("Expected ready symbol"));
+                ++Found;
+            }
+            if(Found!=1) return Fail(TEXT("Expected a single utility tile"));
+        }
         if(Frame>=0){
             TInlineComponentArray<UStaticMeshComponent*> Components(P);
             int32 Count=0,Arms=0;

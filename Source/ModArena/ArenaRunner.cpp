@@ -1454,7 +1454,9 @@ void AArenaRunner::Tick(float Dt)
         const bool Blade=Salt && Salt->Kit==SaltShop::Knot;
         if(Blade) Salt->StartBladeThrust();
         else if(RolePawn && RolePawn->HasContactTool()) RolePawn->LocalContactAt=GetWorld()->GetTimeSeconds();
-        else{
+        // V is a utility request. Even rejection reaches here before the
+        // server answers. Neither outcome is a predicted muzzle discharge.
+        else if(!Utility){
             Flash=.085f;
             if(Salt && !Heavy) Salt->LocalShotFrame=GFrameCounter;
             float KickTrauma=Heavy?0.24f:Tactical?.18f*Handling.Kick:.18f;

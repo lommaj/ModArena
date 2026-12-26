@@ -182,8 +182,11 @@ FFraming Framing(EForm Form,double Aspect)
             Out.Tilt={-2.,-14.5,-5.};
         }
         if(Form==EForm::Duet){
-            Out.Offset={5.,-1.5+4.4*Wide,-.69+1.5*Wide};
-            Out.Tilt={-6.,-11.5,6.};
+            // Pivot the wrist down and in, compensating at the muzzle. The
+            // paired hand reflects this pose about the camera centerline.
+            const double Tuck=1.-.30*Wide;
+            Out.Offset={5.,-3.768+5.11*Wide,-2.467+2.027*Wide};
+            Out.Tilt={-6.+4.25*Tuck,-11.5+5.6*Tuck,6.+7.*Tuck};
         }
         if(Form==EForm::Vault || Form==EForm::Nexus){
             Out.Size=.97+.03*Wide;
@@ -205,11 +208,15 @@ FFraming Framing(EForm Form,double Aspect)
         case EForm::Needle:       Out.Support={28.,-1.8,-3.2}; break;
         case EForm::Nexus:        Out.Support={25.,-2.0,-3.6}; break;
         case EForm::Bloom:        Out.Support={22.,-3.4,-4.8}; break;
-        case EForm::Wisp:
+        case EForm::Wisp:{
+            // ViewFit plateaus near 14:9. Retain clearance through that
+            // transition and return to the authored pose at 16:9.
+            const double Tuck=(1.-Wide)*(1.+.42*Wide);
             Out.Support={26.84,.4,-12.41};
-            Out.Offset={8.1,3.7+4.5*Wide,-1.42+1.76*Wide};
-            Out.Tilt={-3.4,-12.5,13.};
+            Out.Offset={8.1,3.7+4.5*Wide-2.258*Tuck,-1.42+1.76*Wide-.926*Tuck};
+            Out.Tilt={-3.4+1.2*Tuck,-12.5+3.6*Tuck,13.+4.5*Tuck};
             break;
+        }
         case EForm::Crown:        Out.Support={24.,-3.4,-5.4}; break;
         case EForm::ImpactHammer:
             Out.Support={19.6,-.77,-10.15};
@@ -1323,8 +1330,10 @@ struct FArenaViewModel
             }
         }
         FArenaGripInputs Inputs;
-        // Wisp uses a deep trigger grip locally. Keep its world rig unchanged.
-        Inputs.Style=Form==ArenaCatalog::EForm::Wisp?EArenaGripStyle::HeavyLauncher:ArenaGripPose::Classify(Form);
+        // Fit both deep grips locally while preserving their world poses.
+        Inputs.bChime=bAlignToWeapon && Form==ArenaCatalog::EForm::Chime;
+        Inputs.Style=(Form==ArenaCatalog::EForm::Wisp || Inputs.bChime)?
+            EArenaGripStyle::HeavyLauncher:ArenaGripPose::Classify(Form);
         Inputs.RootOffset=(bAlignToWeapon && Collector.IsValid() && Collector->GetStaticMesh())
             ? ArenaGripPose::FirstPersonGloveOffset(Collector->GetStaticMesh(),Form)
             : FVector::ZeroVector;
@@ -1337,7 +1346,7 @@ struct FArenaViewModel
         Inputs.bStable=Stable;
         Inputs.bReduced=Reduced;
         // Keep the fitted wrist on the housing through jumps and equip motion.
-        if(Inputs.bKnot || Form==ArenaCatalog::EForm::Flux || Form==ArenaCatalog::EForm::Translocator ||
+        if(Inputs.bKnot || Inputs.bChime || Form==ArenaCatalog::EForm::Flux || Form==ArenaCatalog::EForm::Translocator ||
            Form==ArenaCatalog::EForm::Chorus || Form==ArenaCatalog::EForm::Wisp ||
            Form==ArenaCatalog::EForm::Veil || Form==ArenaCatalog::EForm::Duet || Form==ArenaCatalog::EForm::Minigun){
             Inputs.Run=Inputs.Air=0.f;
@@ -2544,6 +2553,121 @@ bool FArenaDuetCameraTest::RunTest(const FString&)
     Hero->Health=0;
     Hero->UpdateViewModel(State,.01f);
     TestTrue(TEXT("Both camera pistols hidden on death"),!Rig->Body->IsVisible() && !Left->Body->IsVisible());
+    return !HasAnyErrors();
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FArenaUtilityCueTest,"ModArena.Gear.UtilityCue",
+    EAutomationTestFlags::ClientContext|EAutomationTestFlags::EngineFilter)
+bool FArenaUtilityCueTest::RunTest(const FString&)
+{
+    auto* World=UWorld::CreateWorld(EWorldType::Game,false);
+    if(!TestNotNull(TEXT("Utility world"),World)) return false;
+    ON_SCOPE_EXIT { World->DestroyWorld(false); };
+    World->InitializeActorsForPlay(FURL());
+    auto* State=World->SpawnActor<ASaltRunState>();
+    auto* PC=World->SpawnActor<APlayerController>();
+    auto* Viewer=World->SpawnActor<ASaltRunner>();
+    auto* Mate=World->SpawnActor<ASaltRunner>(FVector(600,0,200),FRotator::ZeroRotator);
+    auto* Local=World->SpawnActor<AArenaPlayer>();
+    auto* Other=World->SpawnActor<AArenaPlayer>();
+    auto* Gear=Mate?Mate->FindComponentByClass<UArenaGear>():nullptr;
+    auto* Pool=State?State->FindComponentByClass<UArenaGearPool>():nullptr;
+    if(!TestTrue(TEXT("Salt presentation"),PC && Viewer && Local && Other && Gear && Pool && State->Alloy)) return false;
+    World->SetGameState(State);
+    State->GameModeClass=ASaltRunMode::StaticClass();
+    State->Playlist=TEXT("SALTRUN");
+    State->Flow.Phase="Live";
+    State->bFromLobby=State->Ready=true;
+    State->bLobbyOpen=false;
+    State->Warmup=0;
+    PC->SetAsLocalPlayerController();
+    PC->Possess(Viewer);
+    Local->SetPlayerId(1);
+    Other->SetPlayerId(2);
+    Local->Team=Other->Team=0;
+    Viewer->SetPlayerState(Local);
+    Mate->SetPlayerState(Other);
+    State->AddPlayerState(Local);
+    State->AddPlayerState(Other);
+    Viewer->Volume=0.f;
+    Viewer->EffectsPreset=1;
+    auto Tile=[](const FArenaViewModel* Rig,FLinearColor Expected){
+        return Rig && Rig->Trim.IsValid() && Rig->Mechanism.Part.IsValid() && !Rig->Mechanism.Emitter.IsValid() &&
+            Rig->Trim->K2_GetVectorParameterValue(TEXT("Signal")).Equals(Expected,.001f);
+    };
+    for(const int32 Kit:{SaltShop::Chime,SaltShop::Veil}){
+        Viewer->Health=Mate->Health=100;
+        PC->SetViewTarget(Viewer);
+        Viewer->Kit=Mate->Kit=Kit;
+        Viewer->Ammo.Equip(Kit);
+        Mate->Ammo.Equip(Kit);
+        Viewer->bUtilitySpent=false;
+        Viewer->ShopNotice.Reset();
+        Viewer->UpdateViewModel(State,.016f);
+        auto* Rig=Viewer->ViewModel.Get();
+        if(!TestTrue(TEXT("Mounted tile available"),Tile(Rig,FLinearColor::Red) &&
+           Rig->Collector.IsValid() && Rig->Body.IsValid() && Rig->Core.IsValid())) return false;
+        Viewer->ShopNotice=Kit==SaltShop::Chime?SaltShop::NoPatient:SaltShop::RecallBlocked;
+        Viewer->ShopNoticeUntil=World->GetTimeSeconds()+1.;
+        Viewer->UpdateViewModel(State,.016f);
+        TestTrue(TEXT("Denied V preserves charge without a muzzle or action cycle"),
+            Tile(Rig,FLinearColor::Blue) && Rig->Core->GetRelativeScale3D().IsNearlyZero() &&
+            !Rig->Mechanism.Active && !Viewer->bUtilitySpent);
+        Viewer->ShopNoticeUntil=World->GetTimeSeconds();
+        Viewer->UpdateViewModel(State,.016f);
+        TestTrue(TEXT("Expired notice restores availability"),Tile(Rig,FLinearColor::Red));
+        Viewer->bUtilitySpent=true;
+        // Check both mesh halves use the very same owner material through the swap.
+        const double Now=State->GetServerWorldTimeSeconds();
+        Viewer->Ammo.ReloadStart=Now-.8;
+        Viewer->Ammo.ReloadEnd=Now+1.2;
+        Viewer->UpdateViewModel(State,.016f);
+        int32 VisibleReceivers=0;
+        for(USceneComponent* Child:Rig->Body->GetAttachChildren()){
+            auto* Part=Cast<UStaticMeshComponent>(Child);
+            if(!Part || !Part->IsVisible() || !Part->ComponentHasTag(TEXT("ArenaReloadPart")) ||
+               Part->ComponentHasTag(TEXT("ArenaReloadMag"))) continue;
+            const int32 Slot=Part->GetMaterialIndex(TEXT("Ion"));
+            if(Slot!=INDEX_NONE && Part->GetMaterial(Slot)==Rig->Trim.Get()) ++VisibleReceivers;
+        }
+        TestTrue(TEXT("Reload preserves private spent tile"),Tile(Rig,FLinearColor::Green) &&
+            !Rig->Collector->IsVisible() && VisibleReceivers==1);
+        Viewer->Ammo.Cancel();
+        Viewer->LocalShotFrame=GFrameCounter;
+        Rig->CycleFrame=MAX_uint64;
+        Viewer->UpdateViewModel(State,.016f);
+        Viewer->LocalShotFrame=MAX_uint64;
+        TestTrue(TEXT("Primary drives mechanism without refilling utility"),
+            Tile(Rig,FLinearColor::Green) && Rig->Collector->IsVisible() && Rig->Mechanism.Active);
+        Viewer->bStableView=true;
+        Viewer->UpdateViewModel(State,.016f);
+        TestTrue(TEXT("Stable view still shows spend"),Tile(Rig,FLinearColor::Green));
+        Viewer->bStableView=false;
+        Viewer->bUtilitySpent=false;
+        Viewer->UpdateViewModel(State,.016f);
+        TestTrue(TEXT("Round reset restores availability"),Tile(Rig,FLinearColor::Red));
+
+        // Even with the mate's private values populated on a listen host,
+        // observing them must not reveal the charge or invent a firearm cue.
+        Viewer->Health=0;
+        Mate->bUtilitySpent=true;
+        PC->SetViewTarget(Mate);
+        Gear->UpdatePresentation(Mate,State,.016f);
+        auto* Watched=Mate->ViewModel.Get();
+        if(!TestTrue(TEXT("Private state stays off the follow camera"),
+            Tile(Watched,FLinearColor::Red) && Gear->HeldFor(uint8(Watched->Form)))) return false;
+        const uint32 Before=Gear->ShotSequence();
+        Pool->PresentAction(Mate->GetActorLocation(),2,uint8(Kit),true);
+        Gear->UpdatePresentation(Mate,State,.016f);
+        TestTrue(TEXT("Successful utility skips observer shot and flash"),
+            Gear->ShotSequence()==Before && !Watched->Mechanism.Active &&
+            Gear->RemoteFlashTime()==0.f && Tile(Watched,FLinearColor::Red));
+        Watched->CycleFrame=MAX_uint64;
+        Pool->PresentAction(Mate->GetActorLocation(),2,uint8(Kit),false);
+        Gear->UpdatePresentation(Mate,State,.016f);
+        TestTrue(TEXT("Muted observer still receives the next primary once"),
+            Gear->ShotSequence()==Before+1 && Watched->Mechanism.Active && Tile(Watched,FLinearColor::Red));
+    }
     return !HasAnyErrors();
 }
 

@@ -254,7 +254,7 @@ FVector FirstPersonGloveOffset(const UStaticMesh* Mesh, ArenaCatalog::EForm Form
     if (Form==ArenaCatalog::EForm::Minigun) return FVector(.15,-1.55,2.65);
     if (Form==ArenaCatalog::EForm::Chorus) return FVector(.64,-1.5,2.385);
     if (Form==ArenaCatalog::EForm::Wisp) return FVector(1.85,-1.35,2.8);
-    if (Form==ArenaCatalog::EForm::Chime) return FVector(1.25,-1.342,5.72);
+    if (Form==ArenaCatalog::EForm::Chime) return FVector(1.15,-1.342,7.78);
     if (Form==ArenaCatalog::EForm::Veil) return FVector(-.41,-1.471,7.384);
     if (Form==ArenaCatalog::EForm::Duet) return FVector(-.87,-1.442,7.295);
     if (Form==ArenaCatalog::EForm::Knot)
@@ -462,7 +462,8 @@ bool ApplyFirstPersonPose(UPoseableMeshComponent* Glove, const FArenaGripBoneCac
         break;
     }
 
-    const float IndexRelax = Inputs.bStable ? 0.f : (Inputs.bReduced ? 0.55f : 2.5f) * (1.f - FirePulse);
+    const float RestAngle = Inputs.bChime ? 1.15f : 2.5f;
+    const float IndexRelax = Inputs.bStable ? 0.f : (Inputs.bReduced ? 0.55f : RestAngle) * (1.f - FirePulse);
     const float GripSqueeze = GripTightenDeg + FirePulse * MotionScale * 1.8f;
     const float CuffRecoil = MotionScale * (-FMath::Clamp(Inputs.Air, -1.f, 1.f) * 1.1f + RevealFrac * 3.0f);
     const float CuffSway = MotionScale * FMath::Clamp(Inputs.Run, 0.f, 1.3f) * FMath::Sin(Inputs.Stride) * 0.8f;
@@ -489,6 +490,13 @@ bool ApplyFirstPersonPose(UPoseableMeshComponent* Glove, const FArenaGripBoneCac
     SetDelta(2, FVector::UpVector, IndexBaseDeg * 0.4f);
     SetDelta(3, FVector::UpVector, IndexBaseDeg + IndexRelax);
     SetDelta(4, FVector::UpVector, IndexBaseDeg * 0.5f);
+    if (Inputs.bChime)
+    {
+        // Raise the index above the guard and level the pad across the trigger.
+        SetDelta(2, FVector::RightVector, -21.f);
+        SetDelta(3, FVector::RightVector, 21.f);
+        SetDelta(3, FVector::UpVector, -1.3f);
+    }
 
     SetDelta(5, FVector::UpVector, -GripSqueeze * 0.35f);
     SetDelta(6, FVector::UpVector, -GripSqueeze * 0.65f);
@@ -533,6 +541,17 @@ bool ApplyFirstPersonPose(UPoseableMeshComponent* Glove, const FArenaGripBoneCac
         PosedCS[B] = CS;
     }
 
+    if (Inputs.bChime)
+    {
+        // Taper only the two padded segments inside the narrow guard.
+        // Keep both joint positions and the firing pose from the FK pass.
+        for (int32 I = 3; I <= 4; ++I)
+        {
+            if (!Cache.bValid[I]) continue;
+            FTransform& Segment = PosedCS[Cache.SkeletonIndices[I]];
+            Segment.SetScale3D(Segment.GetScale3D() * 0.78);
+        }
+    }
     if (Inputs.bKnot)
     {
         const FTransform Seat(KnotRotation(), Inputs.RootOffset);

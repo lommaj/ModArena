@@ -25,11 +25,17 @@ static const ArenaCatalog::FRow* ResolveActionRow(const FString& Pack,uint8 Slot
 
 namespace ArenaActionAudio
 {
+static bool IsUtility(const AArenaState* State,int32 Slot,bool Alternate)
+{
+    // Read the committed slot, even if the player switched before delivery.
+    return Alternate && State && State->Playlist=="SALTRUN" && (Slot==SaltShop::Chime || Slot==SaltShop::Veil);
+}
+
 // Apply the existing accepted action cue to the world model, including
 // spectator views and headless authority. The owner's camera stays separate.
 static void StockImpulse(const AArenaState* State,int32 SourceId,uint8 Slot,bool Alternate)
 {
-    if(!State || SourceId<0) return;
+    if(!State || SourceId<0 || IsUtility(State,Slot,Alternate)) return;
     const auto* GearRow=ResolveActionRow(ArenaCatalog::Profile(State),Slot);
     if(!GearRow) return;
     USkeletalMeshComponent* Mesh=nullptr;
@@ -147,7 +153,9 @@ void UArenaGearPool::PredictLocalAction(const AArenaRunner* Hero,bool Alternate)
         if(KitIndex<0 || !ResolveActionRow(Pack,uint8(KitIndex))) return;
         Slot=uint8(KitIndex);
     }
-    if(!ResolveActionRow(Pack,Slot)) return;
+    // A failed heal or blocked return has no success sound. Wait for the
+    // real action cue and leave pending primary audio acknowledgments intact.
+    if(!ResolveActionRow(Pack,Slot) || ArenaActionAudio::IsUtility(S,Slot,Alternate)) return;
     const FVector Origin=Hero->GetActorLocation()+FVector(0,0,66);
     HearAction(Origin,Hero->Scorecard()->GetPlayerId(),Slot,Alternate);
     const double Now=World->GetTimeSeconds();
@@ -170,8 +178,10 @@ void UArenaGearPool::HearActions_Implementation(const TArray<FArenaActionCue>& C
         if(World->GetTimeSeconds()>PredictedOwnerAudioUntil) PredictedOwnerAudio=0;
     }
     for(const auto& Cue:Cues){
-        ArenaActionAudio::StockImpulse(Cast<AArenaState>(GetOwner()),Cue.SourceId,Cue.Slot,Cue.Alternate);
-        if(LocalPlayerId!=INDEX_NONE && Cue.SourceId==LocalPlayerId && PredictedOwnerAudio>0){
+        const auto* State=Cast<AArenaState>(GetOwner());
+        ArenaActionAudio::StockImpulse(State,Cue.SourceId,Cue.Slot,Cue.Alternate);
+        if(LocalPlayerId!=INDEX_NONE && Cue.SourceId==LocalPlayerId && PredictedOwnerAudio>0 &&
+           !ArenaActionAudio::IsUtility(State,Cue.Slot,Cue.Alternate)){
             --PredictedOwnerAudio;
             continue;
         }
@@ -210,7 +220,8 @@ void UArenaGearPool::HearAction(FVector From,int32 SourceId,uint8 Slot,bool Alte
     const bool Prism=Row->Form==ArenaCatalog::EForm::Prism;
     const bool Chorus=Row->Form==ArenaCatalog::EForm::Chorus;
     const bool Duet=Row->Form==ArenaCatalog::EForm::Duet;
-    const bool Present=Animate || Rail || Carbine || Prism || Chorus || Duet || Row->Form==ArenaCatalog::EForm::Arc;
+    const bool Present=!ArenaActionAudio::IsUtility(S,Slot,Alternate) &&
+        (Animate || Rail || Carbine || Prism || Chorus || Duet || Row->Form==ArenaCatalog::EForm::Arc);
     auto Fire=[&](ArenaView::FMechanism& Action,FArenaHeldFlash& Flash,const AArenaRunner* Shooter,bool Paired=false){
         // Recharge remains visible with motion disabled. The action plate's
         // mechanical period is independent of the actual firing interval.

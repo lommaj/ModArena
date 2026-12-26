@@ -39,9 +39,9 @@ static const FOrder Orders[]={
     {EKeys::Four,TEXT("skip"),TEXT("Skip"),1250},
     {EKeys::Five,TEXT("reach"),TEXT("Reach"),3300},
     {EKeys::Six,TEXT("fold"),TEXT("Fold"),1800},
-    {EKeys::Seven,TEXT("chime"),TEXT("Chime"),3100},
-    {EKeys::Three,TEXT("knot"),TEXT("Knot"),0},
-    {EKeys::Eight,TEXT("veil"),TEXT("Veil"),700}
+    {EKeys::Seven,TEXT("chime"),TEXT("Chime158"),3100},
+    {EKeys::Three,TEXT("knot"),TEXT("Knot158"),0},
+    {EKeys::Eight,TEXT("veil"),TEXT("Veil158"),700}
 };
 enum class EStep { Setup, Browse, Activate, Launch, Inspect, Cycle, Switch, Upgrade, Support, LiveSalt,
     PrepOrder, CheckOrder, CheckArmor, ClosedShop, ReopenBuy, Primary, Alternate, Raised, Lowered, ConfirmAlternate, Pause, Leave, Return, Done };
@@ -369,6 +369,8 @@ void Tick(AArenaState& S,float Dt)
         if(!Salt || S.Flow.Phase!="Live" || Salt->Kit!=ShopIndex ||
            Salt->bUtilitySpent!=(ShopIndex==6 || ShopIndex==8) || !CheckItem(Orders[ShopIndex].Action,false))
             return Fail(TEXT("alternate state"));
+        if(ArenaAim::HasUtility(P) && (P->Flash>0.f || Salt->LocalShotFrame==GFrameCounter))
+            return Fail(TEXT("V produced a local firearm cue"));
         if(ShopIndex==6 && (!Patient.IsValid() || Patient->Health!=100 || P->Health!=100))
             return Fail(TEXT("Chime did not heal both players"));
         if(ShopIndex==8 && FVector::Dist2D(Home,P->GetActorLocation())>10.) return Fail(TEXT("Veil did not return"));
