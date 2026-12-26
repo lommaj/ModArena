@@ -1429,7 +1429,8 @@ void ASaltRunMode::AdvanceMode(float Dt)
                 }
             }else{
                 ++AliveDefenders;
-                if(!bHasDefuser && (Defusal.Phase==ESaltCorePhase::Planted || Defusal.Phase==ESaltCorePhase::Defusing) &&
+                if(Defusal.PreferDefuser(Id,DefuserCandidate) &&
+                   (Defusal.Phase==ESaltCorePhase::Planted || Defusal.Phase==ESaltCorePhase::Defusing) &&
                    bHolding && FVector::Dist2D(Loc,Defusal.CoreLocation)<=FSaltDefusalState::DefuseRadiusCm){
                     DefuserCandidate=Id;
                     DefuserPos=Loc;

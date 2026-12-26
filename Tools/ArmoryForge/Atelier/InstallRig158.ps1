@@ -3,7 +3,7 @@
 [CmdletBinding()]
 param(
     [Parameter(Mandatory)][string]$Stage,
-    [ValidateSet('Pulse158','Glacier158','Prism158','Arc158','Eclipse158','Flux158','Vortex158','Comet158','Vault158','Wisp158','Chorus158','Knot158','Wrench158','Injector158','Mender158','RailPistol158','Swift158','Bastion158','Kite158','Weaver158','Incendiary158','Surge158','Rime158','CrewConc158','CrewNapalm158','SaltC4158','CrewDetpipe158','CrewMIRV158','SaltFlash158','CrewEMP158','SaltSmoke158','Tranquilizer158','Flamethrower158','Anchor158','Chime158','Veil158','Skip158','Reach158','M4A1S158','Deagle158','Fold158','Duet158','Translocator158','ImpactHammer158','Minigun158',IgnoreCase=$false)][string]$Id,
+    [ValidateSet('Pulse158','Glacier158','Prism158','Arc158','Eclipse158','Flux158','Vortex158','Comet158','Vault158','Wisp158','Chorus158','Knot158','Wrench158','Injector158','Mender158','RailPistol158','Swift158','Bastion158','Kite158','Weaver158','Incendiary158','Surge158','Rime158','CrewConc158','Grapple158','CrewNapalm158','SaltC4158','CrewDetpipe158','CrewMIRV158','SaltFlash158','CrewEMP158','SaltSmoke158','Tranquilizer158','Flamethrower158','Anchor158','Chime158','Veil158','Skip158','Reach158','M4A1S158','Deagle158','Fold158','Duet158','Translocator158','ImpactHammer158','Minigun158',IgnoreCase=$false)][string]$Id,
     [string]$EngineRoot="$HOME/Epic Games/UE_5.9",
     [switch]$UseVerified,
     [switch]$Install
@@ -28,12 +28,12 @@ if($Stage -eq $root -or $Stage.StartsWith("$root\", [StringComparison]::OrdinalI
 }
 # Only the selected identifier influences filenames. Never take paths from a manifest or receipt.
 $rig=Get-Content -LiteralPath "$Stage/rig.json" -Raw | ConvertFrom-Json -AsHashtable
-if($rig.id -isnot [string] -or $rig.id -cnotin 'Pulse158','Glacier158','Prism158','Arc158','Eclipse158','Flux158','Vortex158','Comet158','Vault158','Wisp158','Chorus158','Knot158','Wrench158','Injector158','Mender158','RailPistol158','Swift158','Bastion158','Kite158','Weaver158','Incendiary158','Surge158','Rime158','CrewConc158','CrewNapalm158','SaltC4158','CrewDetpipe158','CrewMIRV158','SaltFlash158','CrewEMP158','SaltSmoke158','Tranquilizer158','Flamethrower158','Anchor158','Chime158','Veil158','Skip158','Reach158','M4A1S158','Deagle158','Fold158','Duet158','Translocator158','ImpactHammer158','Minigun158' -or ($Id -and $Id -cne $rig.id)){
+if($rig.id -isnot [string] -or $rig.id -cnotin 'Pulse158','Glacier158','Prism158','Arc158','Eclipse158','Flux158','Vortex158','Comet158','Vault158','Wisp158','Chorus158','Knot158','Wrench158','Injector158','Mender158','RailPistol158','Swift158','Bastion158','Kite158','Weaver158','Incendiary158','Surge158','Rime158','CrewConc158','Grapple158','CrewNapalm158','SaltC4158','CrewDetpipe158','CrewMIRV158','SaltFlash158','CrewEMP158','SaltSmoke158','Tranquilizer158','Flamethrower158','Anchor158','Chime158','Veil158','Skip158','Reach158','M4A1S158','Deagle158','Fold158','Duet158','Translocator158','ImpactHammer158','Minigun158' -or ($Id -and $Id -cne $rig.id)){
     throw 'Expected a supported rig.json id matching the requested rig.'
 }
 $Id=$rig.id
 # Reviewed installs must also match the source contract even when no commandlet runs.
-$equipment=$Id -cin 'CrewConc158','CrewNapalm158','SaltC4158','CrewDetpipe158','CrewMIRV158','SaltFlash158','CrewEMP158','SaltSmoke158'
+$equipment=$Id -cin 'CrewConc158','Grapple158','CrewNapalm158','SaltC4158','CrewDetpipe158','CrewMIRV158','SaltFlash158','CrewEMP158','SaltSmoke158'
 $contacts=if($equipment){
     foreach($key in 'muzzle','grip_l','grip_r'){if($rig.Contains($key)){throw "Unexpected $key for $Id"}}
     @{}
@@ -124,6 +124,7 @@ foreach($key in $contacts.Keys){
 $stock="SM_$Id"
 $action="$($stock)_Action"
 $moving=@(if(!$equipment){$action})
+if($Id -ceq 'Grapple158'){$moving+="$($stock)_Shoe","$($stock)_Cable"}
 $utility=$Id -cin 'Chime158','Veil158'
 $split=$utility -or $Id -cin 'Skip158','Reach158','M4A1S158','Deagle158'
 if($split){$moving+="$($stock)_Open","$($stock)_Mag"}
@@ -157,6 +158,10 @@ $packages=@(
     if($utility -or $Id -ceq 'Injector158'){"$surfaces/M_AF_${Id}_Utility.uasset"}
     "$surfaces/MI_AF_Hero_$Id.uasset"
     "$surfaces/MI_AF_$($Id)_Ion.uasset"
+    if($Id -ceq 'Grapple158'){
+        "$surfaces/M_AF_Grapple158_HeroPBR.uasset"
+        "$surfaces/M_AF_Grapple158_Light.uasset"
+    }
     if($Id -ceq 'Flamethrower158'){"$surfaces/MI_AF_$($Id)_Blast.uasset"}
     if($Id -ceq 'Translocator158'){"$surfaces/MI_AF_$($Id)_Beacon.uasset"}
     if($Id -ceq 'Knot158'){"$surfaces/M_AF_Knot158_Paint.uasset"}
@@ -291,13 +296,21 @@ foreach($mesh in (@($stock)+$moving)){
     foreach($bounds in $rig.bounds[$mesh],$results.meshes[$mesh].bounds_cm){
         $front=[double]$bounds[1][0]
         if($equipment){
-            $body=$results.meshes[$stock]
-            if($body.sockets.Count -ne 0 -or $body.slots.Count -ne 2 -or
-               $body.slots -cnotcontains "Chassis_$Id" -or $body.slots -cnotcontains 'Ion'){
+            $body=$results.meshes[$mesh]
+            $shoe=$mesh -ceq 'SM_Grapple158_Shoe'
+            $slotCount=if($shoe){1}else{2}
+            if($body.sockets.Count -ne 0 -or $body.slots.Count -ne $slotCount -or
+               $body.slots -cnotcontains "Chassis_$Id" -or (!$shoe -and $body.slots -cnotcontains 'Ion')){
                 throw "Invalid equipment slots or sockets for $Id"
             }
             foreach($axis in 0..2){
                 $span=$bounds[1][$axis]-$bounds[0][$axis]
+                if($mesh -ceq 'SM_Grapple158_Cable'){
+                    if(![double]::IsFinite($span) -or
+                       ($axis -eq 0 -and ([Math]::Abs($front-50) -gt .05 -or [Math]::Abs($bounds[0][0]+50) -gt .05)) -or
+                       ($axis -ne 0 -and ($span -lt .95 -or $span -gt 1.5))){throw 'Unexpected grapple cable scale'}
+                    continue
+                }
                 if(![double]::IsFinite($span) -or $span -lt 1 -or $span -gt 60){throw "Bad prop scale for $Id"}
             }
             continue

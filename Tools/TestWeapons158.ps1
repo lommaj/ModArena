@@ -117,7 +117,8 @@ foreach ($item in $shared) {
 
 $duet = $packs.Circuit[0]
 Test-ReviewRow $modes.Circuit 'DUAL ENFORCERS (Duet)' 'Loadout variant' $duet.Mesh $duet.Action 3
-Test-ReviewRow 'Gameplay switch' 'Offhand grapple' 'Special' '/Game/Foundry/SM_Panel'
+Test-ReviewRow 'Gameplay switch' 'Offhand grapple' 'Special' '/Game/Pickups/Armory/SM_Grapple158' '/Game/Pickups/Armory/Actions/SM_Grapple158_Shoe'
+Test-WeaponPackage '/Game/Pickups/Armory/Actions/SM_Grapple158_Cable'
 
 # Check grenade models in payload order and the other deployed items.
 $saltSource = Get-Content "$source/Conversion/SaltGrenades.cpp" -Raw
@@ -172,7 +173,7 @@ $art = Get-Content "$source/ArenaProjectileArt.cpp" -Raw
 $projectiles = [regex]::Matches($art,'/Game/Projectiles/SM_Proj_\w+')
 if ($projectiles.Count -ne 5) { throw 'Review authored projectile models' }
 foreach ($projectile in $projectiles) { Test-WeaponPackage $projectile.Value }
-if ($packages.Count -ne 143) { throw 'Review expected 143 distinct Unreal packages including the Arc needle and both paired feeds' }
+if ($packages.Count -ne 145) { throw 'Review expected 145 distinct Unreal packages including the grapple hub, shoes, braid, Arc needle and paired feeds' }
 
 # Check the bundled overrides against the release slot order. These fixtures do
 # not add new weapon meshes. Changes require a review of the plan's mappings.

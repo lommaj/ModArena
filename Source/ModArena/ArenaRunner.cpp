@@ -23,6 +23,7 @@ namespace ArenaIceCaptureProof { void Observe(AArenaRunner& Local,AArenaState& S
 #include "GoreLab.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Components/StaticMeshComponent.h"
+#include "Components/InstancedStaticMeshComponent.h"
 #include "Engine/SkeletalMesh.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "UObject/ConstructorHelpers.h"
@@ -257,6 +258,7 @@ void AArenaRunner::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLife
     DOREPLIFETIME(AArenaRunner,Thaw);
     DOREPLIFETIME(AArenaRunner,bGrappling);
     DOREPLIFETIME(AArenaRunner,GrappleAnchor);
+    DOREPLIFETIME(AArenaRunner,GrappleNormal);
     DOREPLIFETIME(AArenaRunner,ProtectionTenths);
     DOREPLIFETIME(AArenaRunner,QuadTime);
     DOREPLIFETIME(AArenaRunner,HasteTime);
@@ -281,8 +283,24 @@ FVector AArenaRunner::ComputeGrappleVelocity(const FVector& CurrentVel,const FVe
     return FMath::VInterpTo(CurrentVel,TargetVel,FMath::Clamp(Dt,0.f,0.1f),12.f);
 }
 
-void AArenaRunner::ServerSetGrapple_Implementation(bool bAttach,FVector_NetQuantize10 AimOrigin,FVector_NetQuantizeNormal AimDir,bool bVault)
+void AArenaRunner::ClientGrappleReply_Implementation(uint16 Request,bool Accepted,FVector_NetQuantize10 Anchor,FVector_NetQuantizeNormal Normal)
 {
+    // A rejected prediction may leave every replicated server property unchanged.
+    // Ignore replies that belonged to a previous press or an already released key.
+    if(Request!=GrappleRequest || !bLocalGrappleWanted) return;
+    bGrappling=Accepted;
+    if(Accepted){
+        GrappleAnchor=Anchor;
+        GrappleNormal=Normal;
+    }else ClearGrappleVisual();
+}
+
+void AArenaRunner::ServerSetGrapple_Implementation(bool bAttach,FVector_NetQuantize10 AimOrigin,FVector_NetQuantizeNormal AimDir,bool bVault,uint16 Request)
+{
+    ON_SCOPE_EXIT {
+        if(bAttach && !IsLocallyControlled() && IsPlayerControlled())
+            ClientGrappleReply(Request,bGrappling,GrappleAnchor,GrappleNormal);
+    };
     const auto* State=GetWorld()?GetWorld()->GetGameState<AArenaState>():nullptr;
     if(!bAttach || !State || !(State->Rules.Switches&FArenaRules::OffhandGrapple) ||
        State->bLobbyOpen || State->Warmup>0 || State->Winner>=0 || Health<=0 || Frozen){
@@ -308,6 +326,7 @@ void AArenaRunner::ServerSetGrapple_Implementation(bool bAttach,FVector_NetQuant
        !Cast<APawn>(Hit.GetActor()) && !Cast<AImpactRig>(Hit.GetActor())){
         bGrappling=true;
         GrappleAnchor=FVector(Hit.ImpactPoint)+FVector(Hit.ImpactNormal)*4.;
+        GrappleNormal=Hit.ImpactNormal;
         Feedback(11);
     }else{
         bGrappling=false;
@@ -317,6 +336,10 @@ void AArenaRunner::ServerSetGrapple_Implementation(bool bAttach,FVector_NetQuant
 
 void AArenaRunner::UpdateGrapple(const AArenaState* State,float Dt)
 {
+    if(!HasAuthority() && IsLocallyControlled() && !bLocalGrappleWanted){
+        bGrappling=false;
+        return;
+    }
     const bool Allowed=State && (State->Rules.Switches&FArenaRules::OffhandGrapple)!=0 &&
         !State->bLobbyOpen && State->Warmup<=0 && State->Winner<0 && Health>0 && !Frozen;
     if(!Allowed || !bGrappling){
@@ -339,68 +362,120 @@ void AArenaRunner::UpdateGrapple(const AArenaState* State,float Dt)
 
 void AArenaRunner::ClearGrappleVisual()
 {
-    if(GrappleBeam){
-        GrappleBeam->DestroyComponent();
-        GrappleBeam=nullptr;
-    }
-    if(GrappleAnchorNode){
-        GrappleAnchorNode->DestroyComponent();
-        GrappleAnchorNode=nullptr;
-    }
+    for(auto& Pad:GrappleShoes) if(IsValid(Pad)) Pad->DestroyComponent();
+    GrappleShoes.Reset();
+    GrappleReleasedAt=-1.;
+    if(IsValid(GrappleBeam)) GrappleBeam->DestroyComponent();
+    if(IsValid(GrappleAnchorNode)) GrappleAnchorNode->DestroyComponent();
+    GrappleBeam=nullptr;
+    GrappleAnchorNode=nullptr;
 }
 
 void AArenaRunner::UpdateGrappleVisual(const AArenaState* State)
 {
     if(GetNetMode()==NM_DedicatedServer) return;
-    if(!bGrappling || !State || !State->Block || !State->Sphere || Health<=0 || Frozen || State->bLobbyOpen){
+    if(!State || Health<=0 || Frozen || State->bLobbyOpen ||
+       !(State->Rules.Switches&FArenaRules::OffhandGrapple)){
         if(GrappleBeam || GrappleAnchorNode) ClearGrappleVisual();
         return;
     }
-    const bool LocalFirstPerson=IsLocallyControlled() && GetWorld() &&
-        GetWorld()->GetFirstPlayerController() && GetWorld()->GetFirstPlayerController()->GetViewTarget()==this;
-    FVector Start=GetActorLocation()+GetActorRotation().RotateVector(FVector(18,-22,24));
-    if(LocalFirstPerson && Eyes){
-        const FRotator CamRot=Eyes->GetComponentRotation();
-        Start=Eyes->GetComponentLocation()+CamRot.RotateVector(FVector(6,-24,-22));
-    }
-    const FVector End=FVector(GrappleAnchor);
-    const FVector Delta=End-Start;
-    const double Length=Delta.Size();
-    if(Length<8.0){
-        if(GrappleBeam) GrappleBeam->SetVisibility(false);
+    auto* PC=GetWorld()->GetFirstPlayerController();
+    const auto* Viewer=PC?Cast<AArenaRunner>(PC->GetPawn()):nullptr;
+    const bool Reduced=Viewer && (Viewer->bStableView || Viewer->bReduced || Viewer->EffectsPreset==0);
+    const double Now=GetWorld()->GetTimeSeconds();
+    // An older replication update may arrive after local release.
+    if(!bGrappling || (!HasAuthority() && IsLocallyControlled() && !bLocalGrappleWanted)){
+        if(!GrappleBeam) return;
+        // The cable drops immediately. Fold the three feet locally at their
+        // existing pivots without keeping any physical tether or gameplay state.
+        if(GrappleReleasedAt<0.){
+            GrappleReleasedAt=Now;
+            GrappleBeam->SetVisibility(false);
+        }
+        const double Released=Now-GrappleReleasedAt;
+        if(Reduced || Released>=.085){ ClearGrappleVisual(); return; }
+        const double Spread=FMath::SmoothStep(0.,.115,GrappleReleasedAt-GrappleLatchTime);
+        const double Fold=1.-Spread*(1.-FMath::SmoothStep(0.,.085,Released));
+        const FQuat Hinge(FVector::RightVector,FMath::DegreesToRadians(98.*Fold));
+        for(int32 I=0;I<GrappleShoes.Num();++I){
+            const FQuat Around=GrappleAnchorNode->GetComponentQuat()*FQuat(FVector::ForwardVector,2.*UE_DOUBLE_PI*I/3.);
+            GrappleShoes[I]->SetWorldRotation(Around*Hinge);
+        }
         return;
     }
-    FLinearColor Tint(.12f,.98f,.78f);
-    if(State->TeamGame() && Scorecard()){
-        if(Scorecard()->Team==0) Tint=FLinearColor(1.f,.24f,.12f);
-        else if(Scorecard()->Team==1) Tint=FLinearColor(.12f,.76f,1.f);
+    if(GrappleReleasedAt>=0. || (GrappleAnchorNode &&
+        !GrappleAnchorNode->GetComponentLocation().Equals(FVector(GrappleAnchor),1.))) ClearGrappleVisual();
+    const bool FirstPerson=IsLocallyControlled() && PC && PC->GetViewTarget()==this && Eyes;
+    const FVector Start=FirstPerson ?
+        Eyes->GetComponentLocation()+Eyes->GetComponentRotation().RotateVector(FVector(6,-24,-22)):
+        GetActorLocation()+GetActorRotation().RotateVector(FVector(18,-22,24));
+    const FVector End=FVector(GrappleAnchor);
+    if(FVector::DistSquared(End,Start)<8.*8.){
+        ClearGrappleVisual();
+        return;
     }
-    auto MakeMesh=[&](TObjectPtr<UStaticMeshComponent>& Comp,UStaticMesh* ShapeMesh,float Glow){
-        if(!Comp){
-            Comp=NewObject<UStaticMeshComponent>(this);
-            Comp->SetStaticMesh(ShapeMesh);
-            Comp->SetCollisionEnabled(ECollisionEnabled::NoCollision);
-            Comp->SetCastShadow(false);
-            Comp->RegisterComponent();
-            if(State->Alloy){
-                if(auto* Mat=UMaterialInstanceDynamic::Create(State->Alloy,Comp)){
-                    Mat->SetVectorParameterValue(TEXT("Tint"),Tint);
-                    Mat->SetScalarParameterValue(TEXT("Glow"),Glow);
-                    Mat->SetScalarParameterValue(TEXT("Rough"),0.18f);
-                    Comp->SetMaterial(0,Mat);
+    if(!GrappleBeam){
+        auto* Hub=LoadObject<UStaticMesh>(nullptr,TEXT("/Game/Pickups/Armory/SM_Grapple158"));
+        auto* Shoe=LoadObject<UStaticMesh>(nullptr,TEXT("/Game/Pickups/Armory/Actions/SM_Grapple158_Shoe"));
+        auto* Cord=LoadObject<UStaticMesh>(nullptr,TEXT("/Game/Pickups/Armory/Actions/SM_Grapple158_Cable"));
+        if(!Hub || !Shoe || !Cord) return;
+        FLinearColor Tint(.081f,.85f,.64f);
+        if(State->TeamGame() && Scorecard()){
+            if(Scorecard()->Team==0) Tint=FLinearColor(1.f,.12f,.045f);
+            else if(Scorecard()->Team==1) Tint=FLinearColor(.08f,.57f,1.f);
+        }
+        auto Install=[&](UStaticMeshComponent* Model,UStaticMesh* Shape,float Gain){
+            Model->SetStaticMesh(Shape);
+            Model->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+            Model->SetGenerateOverlapEvents(false);
+            Model->SetCanEverAffectNavigation(false);
+            Model->SetCastShadow(false);
+            const int32 Slot=Model->GetMaterialIndex(TEXT("Ion"));
+            if(Slot!=INDEX_NONE){
+                if(auto* MID=Model->CreateDynamicMaterialInstance(Slot)){
+                    MID->SetVectorParameterValue(TEXT("Tint"),Tint);
+                    MID->SetVectorParameterValue(TEXT("Signal"),Tint*Gain);
                 }
             }
+            Model->RegisterComponent();
+        };
+        GrappleLatchTime=GetWorld()->GetTimeSeconds();
+        GrappleAnchorNode=NewObject<UStaticMeshComponent>(this);
+        Install(GrappleAnchorNode,Hub,1.1f);
+        for(int32 I=0;I<3;++I){
+            auto* Pad=NewObject<UStaticMeshComponent>(this);
+            Install(Pad,Shoe,0.f);
+            GrappleShoes.Add(Pad);
         }
-        Comp->SetVisibility(true);
-    };
-    MakeMesh(GrappleBeam,State->Block,4.2f);
-    MakeMesh(GrappleAnchorNode,State->Sphere,8.5f);
-    const FVector Mid=(Start+End)*0.5;
-    const FRotator Orient=Delta.Rotation();
-    GrappleBeam->SetWorldLocationAndRotation(Mid,Orient);
-    GrappleBeam->SetWorldScale3D(FVector(Length/100.0,0.014,0.014));
-    GrappleAnchorNode->SetWorldLocation(End);
-    GrappleAnchorNode->SetWorldScale3D(FVector(0.14));
+        GrappleBeam=NewObject<UInstancedStaticMeshComponent>(this);
+        Install(GrappleBeam,Cord,.32f);
+    }
+
+    // The wall normal is independent of the moving player. A late joiner can
+    // receive the anchor before the normal, so fall back to the initial line.
+    const FVector Normal=FVector(GrappleNormal).GetSafeNormal(UE_SMALL_NUMBER,(Start-End).GetSafeNormal());
+    const FQuat Mount=FRotationMatrix::MakeFromX(Normal).ToQuat();
+    const double Age=GetWorld()->GetTimeSeconds()-GrappleLatchTime;
+    const double Open=Reduced?1.:FMath::SmoothStep(0.,.115,Age);
+    const FQuat Hinge(FVector::RightVector,FMath::DegreesToRadians(98.*(1.-Open)));
+    GrappleAnchorNode->SetWorldLocationAndRotation(End,Mount);
+    for(int32 I=0;I<GrappleShoes.Num();++I){
+        const FQuat Around=Mount*FQuat(FVector::ForwardVector,2.*UE_DOUBLE_PI*I/3.);
+        GrappleShoes[I]->SetWorldLocationAndRotation(End+Around.RotateVector(FVector(-1,0,5.20)),Around*Hinge);
+    }
+
+    // Repeat the one-metre braid along the line. Only the component transform
+    // changes between crossings, so a long pull never stretches one giant twist.
+    auto* Cable=CastChecked<UInstancedStaticMeshComponent>(GrappleBeam);
+    const FVector Contact=End+Normal*4.10;
+    const FVector Run=Contact-Start;
+    const int32 Count=FMath::Clamp(FMath::RoundToInt(Run.Size()/100.),1,34);
+    if(Cable->GetInstanceCount()!=Count){
+        Cable->ClearInstances();
+        for(int32 I=0;I<Count;++I)
+            Cable->AddInstance(FTransform(FVector(100.*(I+.5),0.,0.)));
+    }
+    Cable->SetWorldTransform(FTransform(FRotationMatrix::MakeFromX(Run).ToQuat(),Start,FVector(Run.Size()/(100.*Count),1.,1.)));
 }
 
 void AArenaRunner::ServerDodge_Implementation(FVector_NetQuantizeNormal WorldDir)
@@ -1282,7 +1357,7 @@ void AArenaRunner::Tick(float Dt)
             bLocalGrappleWanted=true;
             const FVector Origin=Eyes?Eyes->GetComponentLocation():(GetActorLocation()+FVector(0,0,66));
             const FVector AimDir=View.Vector();
-            ServerSetGrapple(true,Origin,AimDir);
+            ServerSetGrapple(true,Origin,AimDir,false,++GrappleRequest);
             if(!HasAuthority()){
                 // Zero-latency client prediction for crisp feel on networked servers.
                 FCollisionQueryParams Query(SCENE_QUERY_STAT(ArenaGrapplePred),false,this);
@@ -1291,6 +1366,7 @@ void AArenaRunner::Tick(float Dt)
                    PredHit.bBlockingHit && !Cast<APawn>(PredHit.GetActor()) && !Cast<AImpactRig>(PredHit.GetActor())){
                     bGrappling=true;
                     GrappleAnchor=FVector(PredHit.ImpactPoint)+FVector(PredHit.ImpactNormal)*4.;
+                    GrappleNormal=PredHit.ImpactNormal;
                 }
             }
         }else if(!Input.bGrappleHeld && bLocalGrappleWanted){
@@ -1548,6 +1624,160 @@ bool FArenaOffhandGrappleTest::RunTest(const FString&)
     const FVector Braked=AArenaRunner::ComputeGrappleVelocity(FVector(800,0,400),FVector(960,0,480),FVector(1000,0,500),0.05f,Reached);
     TestTrue(TEXT("Close to anchor enters hang/perch state"),Reached);
     TestTrue(TEXT("Hang damps velocity cleanly"),Braked.Size()<500.);
+    return !HasAnyErrors();
+}
+
+#include "Components/BoxComponent.h"
+#include "GameFramework/CharacterMovementComponent.h"
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FArenaGrappleLatchTest,"ModArena.Gear.GrappleLatch",
+    EAutomationTestFlags::ClientContext|EAutomationTestFlags::EngineFilter)
+bool FArenaGrappleLatchTest::RunTest(const FString&)
+{
+    auto* World=UWorld::CreateWorld(EWorldType::Game,false);
+    if(!World) return false;
+    ON_SCOPE_EXIT { World->DestroyWorld(false); };
+    World->InitializeActorsForPlay(FURL());
+    auto* State=World->SpawnActor<AArenaState>();
+    auto* PC=World->SpawnActor<APlayerController>();
+    auto* Hero=World->SpawnActor<AArenaRunner>();
+    if(!State || !PC || !Hero || !Hero->Eyes) return false;
+    World->SetGameState(State);
+    World->TimeSeconds=5.;
+    State->bFromLobby=State->Ready=true;
+    State->bLobbyOpen=false;
+    State->Warmup=0;
+    State->Winner=-1;
+    PC->SetAsLocalPlayerController();
+    PC->Possess(Hero);
+    PC->SetViewTarget(Hero);
+    Hero->Health=100;
+    Hero->bReduced=Hero->bStableView=false;
+    Hero->EffectsPreset=1;
+    auto* Move=Hero->GetCharacterMovement();
+    if(!Move) return false;
+
+    // Aim obliquely so a hub aligned to the cable instead of the wall fails.
+    const FVector Eye=Hero->Eyes->GetComponentLocation();
+    const FVector Contact=Eye+FVector(520.,155.,90.);
+    const FVector Normal(-1.,0.,0.),Anchor=Contact+Normal*4.;
+    const FVector Aim=(Contact-Eye).GetSafeNormal();
+    auto* Wall=NewObject<UBoxComponent>(State);
+    Wall->SetBoxExtent(FVector(15.,96.,96.));
+    Wall->SetWorldLocation(Contact-Normal*15.);
+    Wall->SetCollisionEnabled(ECollisionEnabled::QueryOnly);
+    Wall->SetCollisionResponseToAllChannels(ECR_Block);
+    Wall->RegisterComponent();
+    auto Show=[&](){ Hero->UpdateGrappleVisual(State); };
+    auto Clear=[&](){ return !Hero->bGrappling && !Hero->GrappleAnchorNode &&
+        !Hero->GrappleBeam && Hero->GrappleShoes.IsEmpty(); };
+    auto Fire=[&](const FVector& Dir){
+        Hero->ServerSetGrapple(true,FVector_NetQuantize10(Eye),FVector_NetQuantizeNormal(Dir),false);
+        Show();
+    };
+    auto Release=[&](bool Vault){
+        Hero->ServerSetGrapple(false,FVector_NetQuantize10(Eye),FVector_NetQuantizeNormal(Aim),Vault);
+        Show();
+    };
+    State->Rules.Switches=0;
+    Fire(Aim);
+    TestTrue(TEXT("Switch off suppresses a valid wall latch"),Clear());
+    State->Rules.Switches=FArenaRules::OffhandGrapple;
+    Fire(-Aim);
+    TestTrue(TEXT("Miss creates no traversal rig"),Clear());
+    Fire(Aim);
+    auto Mesh=[](UStaticMeshComponent* Part,const TCHAR* Name){
+        return IsValid(Part) && Part->IsRegistered() && Part->IsVisible() && !Part->bHiddenInGame &&
+            !Part->IsCollisionEnabled() && Part->GetStaticMesh() && Part->GetStaticMesh()->GetFName()==FName(Name);
+    };
+    auto* Hub=Hero->GrappleAnchorNode.Get();
+    auto* Cable=Cast<UInstancedStaticMeshComponent>(Hero->GrappleBeam.Get());
+    if(!TestTrue(TEXT("Authority stores surface normal and movement target independently"),
+        Hero->bGrappling && FVector(Hero->GrappleAnchor).Equals(Anchor,.15) &&
+        FVector(Hero->GrappleNormal).Equals(Normal,.001))) return false;
+    if(!TestTrue(TEXT("Real grapple hub and instanced cable"),
+        Mesh(Hub,TEXT("SM_Grapple158")) && Mesh(Cable,TEXT("SM_Grapple158_Cable")) &&
+        Hero->GrappleShoes.Num()==3)) return false;
+    TArray<TWeakObjectPtr<UStaticMeshComponent>> Parts;
+    Parts.Add(Hub);
+    Parts.Add(Cable);
+    for(auto* Part:{Hero->GrappleShoes[0].Get(),Hero->GrappleShoes[1].Get(),Hero->GrappleShoes[2].Get()}){
+        if(!TestTrue(TEXT("Three independent ceramic shoes"),Mesh(Part,TEXT("SM_Grapple158_Shoe")) &&
+            !Parts.ContainsByPredicate([Part](const auto& Ref){return Ref.Get()==Part;}))) return false;
+        Parts.Add(Part);
+    }
+    const auto Before=Parts[2]->GetComponentQuat();
+    Move->Velocity=FVector::ZeroVector;
+    Hero->UpdateGrapple(State,.05f);
+    const auto Pull=(Anchor-Hero->GetActorLocation()).GetSafeNormal()*888.;
+    TestTrue(TEXT("Authoritative pull uses the stored target and light gravity"),
+        Move->Velocity.Equals(Pull,.5) && FMath::IsNearlyEqual(Move->GravityScale,.08f));
+    World->TimeSeconds+=.16;
+    Show();
+    if(!TestTrue(TEXT("Update reuses all five registered parts"),
+        Hero->GrappleAnchorNode==Hub && Hero->GrappleBeam==Cable && Hero->GrappleShoes.Num()==3 &&
+        !Parts.ContainsByPredicate([](const auto& Ref){return !Ref.IsValid() || !Ref->IsVisible();}))) return false;
+    TestTrue(TEXT("Hub seats on actual wall with socket facing away"),
+        Hub->GetComponentLocation().Equals(Anchor,.15) && Hub->GetForwardVector().Equals(Normal,.001) &&
+        Hub->GetComponentTransform().TransformPosition(FVector(-4,0,0)).Equals(Contact,.15));
+    TestTrue(TEXT("Latch unfolds the shoes"),Before.AngularDistance(Parts[2]->GetComponentQuat())>.7);
+    for(int32 I=0;I<3;++I){
+        const auto Shoe=Parts[I+2]->GetComponentTransform();
+        const FVector Pivot=Shoe.GetLocation()-Anchor+Normal;
+        const FVector Neighbor=Parts[2+(I+1)%3]->GetComponentLocation()-Anchor+Normal;
+        TestTrue(TEXT("Open shoes at radius 5.2, spaced 120 degrees, touch the plane"),
+            FMath::IsNearlyEqual(Pivot.Size(),5.2,.15) &&
+            FMath::IsNearlyEqual(FVector::DotProduct(Pivot.GetSafeNormal(),Neighbor.GetSafeNormal()),-.5,.02) &&
+            Shoe.GetUnitAxis(EAxis::X).Equals(Normal,.001) &&
+            FMath::Abs(FVector::DotProduct(Shoe.TransformPosition(FVector(-3,0,0))-Contact,Normal))<.15);
+    }
+    const FVector Start=Eye+Hero->Eyes->GetComponentRotation().RotateVector(FVector(6,-24,-22));
+    const FVector Socket=Anchor+Normal*4.10;
+    const int32 Count=FMath::RoundToInt((Socket-Start).Size()/100.);
+    if(!TestEqual(TEXT("One braid per metre of visible cable"),Cable->GetInstanceCount(),Count)) return false;
+    FVector Last=Start;
+    for(int32 I=0;I<Cable->GetInstanceCount();++I){
+        FTransform Segment;
+        if(!Cable->GetInstanceTransform(I,Segment,true)) return false;
+        TestTrue(TEXT("Consecutive braids meet"),Segment.TransformPosition(FVector(-50,0,0)).Equals(Last,.15));
+        Last=Segment.TransformPosition(FVector(50,0,0));
+    }
+    TestTrue(TEXT("Instanced braid ends inside the actual socket"),Last.Equals(Socket,.15));
+    Move->PendingLaunchVelocity=FVector::ZeroVector;
+    const FVector BeforeVault=Hero->GetVelocity();
+    Release(true);
+    TestTrue(TEXT("One release adds a single upward vault"),
+        Move->PendingLaunchVelocity.Equals(BeforeVault+FVector(0,0,420),.01));
+    TestTrue(TEXT("Release immediately hides the cable"),!Hero->bGrappling && Cable && !Cable->IsVisible());
+    World->TimeSeconds+=.045;
+    Show();
+    TestTrue(TEXT("Shoes fold back before retirement"),Hub->IsVisible() &&
+        Parts[2]->GetForwardVector().Dot(Normal)<.9);
+    World->TimeSeconds+=.055;
+    Show();
+    TestTrue(TEXT("Release retires all registered parts"),Clear() &&
+        !Parts.ContainsByPredicate([](const auto& Ref){return Ref.IsValid() && Ref->IsRegistered();}));
+    Move->PendingLaunchVelocity=FVector::ZeroVector;
+    Release(true);
+    TestTrue(TEXT("Repeated release cannot vault again"),Clear() && Move->PendingLaunchVelocity.IsZero());
+    Hero->bReduced=true;
+    Fire(Aim);
+    TestTrue(TEXT("Reduced reattachment opens without motion"),Hero->bGrappling && Hero->GrappleShoes.Num()==3 &&
+        Hero->GrappleShoes[0] && Hero->GrappleShoes[0]->GetForwardVector().Equals(Normal,.001));
+    Fire(-Aim);
+    TestTrue(TEXT("Retarget miss clears old visuals"),Clear());
+    Hero->bLocalGrappleWanted=true;
+    Hero->GrappleRequest=7;
+    Fire(Aim);
+    Hero->ClientGrappleReply(6,false,FVector_NetQuantize10(Eye),FVector_NetQuantizeNormal(Aim));
+    TestTrue(TEXT("Stale rejection cannot cancel the current prediction"),Hero->bGrappling);
+    Hero->ClientGrappleReply(7,false,FVector_NetQuantize10(Eye),FVector_NetQuantizeNormal(Aim));
+    TestTrue(TEXT("Unchanged server miss still removes a predicted latch"),Clear() && !Hero->bGrappling);
+    Fire(Aim);
+    Hero->Health=0;
+    Hero->UpdateGrapple(State,.016f);
+    Show();
+    TestTrue(TEXT("Death removes every part and cancels pull"),Clear());
     return !HasAnyErrors();
 }
 #endif

@@ -11,7 +11,7 @@ import unreal as u
 
 # UE cm, ArenaGripPose::Contacts and ArenaViewModel.cpp's bore endpoints.
 # GripL is the world attachment, distinct from the local support pose.
-EQUIPMENT = {'CrewConc158', 'CrewNapalm158', 'SaltC4158', 'CrewDetpipe158', 'CrewMIRV158', 'SaltFlash158', 'CrewEMP158', 'SaltSmoke158'}
+EQUIPMENT = {'CrewConc158', 'Grapple158', 'CrewNapalm158', 'SaltC4158', 'CrewDetpipe158', 'CrewMIRV158', 'SaltFlash158', 'CrewEMP158', 'SaltSmoke158'}
 CONTACTS = {
     'Incendiary158': ((3, 0, -9.5), (20, 0, -7.5), (46, 0, .2)),
     'Rime158': ((2, 0, -8.5), (19, 0, -5.5), (46.39, 0, -1.18)),
@@ -91,6 +91,8 @@ def read_rig(path, expected_id):
     if name == 'Wisp158':
         require(tuple(rig['ion']) == (1, .27, .035), 'Wisp needs an amber load meter')
     names = {f'SM_{name}'}
+    if name == 'Grapple158':
+        names.update(('SM_Grapple158_Shoe', 'SM_Grapple158_Cable'))
     if name not in EQUIPMENT:
         names.add(f'SM_{name}_Action')
     if name in ('Chime158', 'Veil158', 'Skip158', 'Reach158', 'M4A1S158', 'Deagle158'):
@@ -110,7 +112,10 @@ def read_rig(path, expected_id):
         require(isinstance(bounds, list) and len(bounds) == 2, f'{label} expected [min, max] bounds')
         lo, hi = (vector(v, label + ' bounds') for v in bounds)
         require(all(a < b for a, b in zip(lo, hi)), f'{label} invalid bounds {bounds}')
-        if name in EQUIPMENT:
+        if label == 'SM_Grapple158_Cable':
+            require(abs(lo[0]+50) <= .05 and abs(hi[0]-50) <= .05 and
+                    all(.95 <= hi[i] - lo[i] <= 1.5 for i in (1, 2)), 'Expected centered cable along X')
+        elif name in EQUIPMENT:
             require(all(1 <= b - a <= 60 for a, b in zip(lo, hi)), f'{label} invalid prop scale')
         else:
             check_tip(label, hi[0], rig['muzzle'][0])
@@ -502,16 +507,36 @@ def part(suffix, materials):
     return dict(bounds_cm=check_bounds(mesh, label), slots=slots, lods=lods, sockets=found)
 
 
+def rig_parent(name):
+    # The repeated braid is instanced. Save usage on dedicated parents in
+    # staging, without changing the common parents used by the rest of the game.
+    base = asset(atelier + '/M_AF_' + name, u.Material)
+    if rig_id != 'Grapple158':
+        return base
+    label = f'M_AF_Grapple158_{name}'
+    key = 'used_with_instanced_static_meshes'
+    if not verify:
+        local = tools.duplicate_asset(label, surfaces, base)
+        require(local, f'Cannot stage {label}')
+        local.set_editor_property(key, True)
+        # The staging commandlet has no RHI. Verify the saved flag after
+        # reloading and exercise shader compilation in the rendered game.
+        save(local)
+    local = asset(surfaces + '/' + label, u.Material)
+    require(local.get_editor_property(key), f'{label} lacks instanced mesh usage')
+    return local
+
+
 tc = u.TextureCompressionSettings
 maps = dict(BaseColor=texture('BaseColor', tc.TC_DEFAULT, True),
             ORM=texture('ORM', tc.TC_MASKS, False),
             Normal=texture('Normal', tc.TC_NORMALMAP, False),
             Emissive=texture('Emissive', tc.TC_DEFAULT, True))
-hero = instance(f'MI_AF_Hero_{rig_id}', asset(atelier + '/M_AF_HeroPBR', u.Material), maps, dict(EmissiveScale=3.0), {})
+hero = instance(f'MI_AF_Hero_{rig_id}', rig_parent('HeroPBR'), maps, dict(EmissiveScale=3.0), {})
 rgb = rig['ion']
 sectors = {'Vault158': 5, 'Wisp158': 6, 'Bastion158': 12, 'Kite158': 10, 'Weaver158': 8, 'Surge158': 3}.get(rig_id, 0)
 meter = sectors > 0 or rig_id == 'Pulse158'
-parent = charge_meter(sectors) if meter else asset(atelier + '/M_AF_Light', u.Material)
+parent = charge_meter(sectors) if meter else rig_parent('Light')
 pickup = .1 if rig_id in ('SaltSmoke158', 'SaltFlash158') else .5 if rig_id in EQUIPMENT else 3. if sectors else 3.75 if meter else 2.6
 signal = (pickup, 0, 0, 1) if sectors else (*(v * pickup for v in rgb), 1)
 paint = rig_id == 'Knot158'
@@ -538,6 +563,9 @@ if rig_id == 'Flamethrower158':
 if rig_id == 'Chorus158':
     body_slots['IonLower'] = ion
 meshes = {f'SM_{rig_id}': part('', body_slots)}
+if rig_id == 'Grapple158':
+    meshes['SM_Grapple158_Cable'] = part('_Cable', body_slots)
+    meshes['SM_Grapple158_Shoe'] = part('_Shoe', action_slots)
 if rig_id not in EQUIPMENT:
     meshes[f'SM_{rig_id}_Action'] = part('_Action', action_slots)
 if utility or rig_id in ('Skip158', 'Reach158', 'M4A1S158', 'Deagle158'):

@@ -50,7 +50,19 @@ struct MODARENA_API FSaltDefusalState
     float PlantProgress = 0.f;
     float FuseRemaining = 0.f;
     float DefuseProgress = 0.f;
+    bool bDefuserHasKit = false;
     bool bRoundResolved = false;
+
+    // Among eligible defenders keep the incumbent, regardless of player order.
+    bool PreferDefuser(int32 CandidateId, int32 SelectedId) const
+    {
+        return CandidateId >= 0 && (SelectedId == INDEX_NONE || CandidateId == DefuserId);
+    }
+
+    float RequiredDefuseSeconds() const
+    {
+        return bDefuserHasKit ? DefuseDurationKitSec : DefuseDurationStandardSec;
+    }
 
     void ResetForRound(int32 InAttackingTeam);
     bool AssignCarrier(int32 AttackerId, const FVector& AtLocation);

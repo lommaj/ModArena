@@ -1231,6 +1231,7 @@ class FAuditRunner final : public IAutomationLatentCommand
                 GS->Rules.Switches |= FArenaRules::OffhandGrapple;
                 P->bGrappling = true;
                 P->GrappleAnchor = FVector(320, 60, 420);
+                P->GrappleNormal = -FVector::ForwardVector;
                 P->UpdateGrappleVisual(GS);
             }
             else

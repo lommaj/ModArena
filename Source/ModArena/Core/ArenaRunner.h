@@ -68,10 +68,16 @@ public:
     UPROPERTY(Replicated) uint8 Thaw=0;
     UPROPERTY(Replicated) bool bGrappling=false;
     UPROPERTY(Replicated) FVector_NetQuantize10 GrappleAnchor=FVector::ZeroVector;
+    UPROPERTY(Replicated) FVector_NetQuantizeNormal GrappleNormal=FVector::ZeroVector;
     UPROPERTY(Transient) TObjectPtr<UStaticMeshComponent> GrappleBeam;
     UPROPERTY(Transient) TObjectPtr<UStaticMeshComponent> GrappleAnchorNode;
+    UPROPERTY(Transient) TArray<TObjectPtr<UStaticMeshComponent>> GrappleShoes;
+    double GrappleLatchTime=0.;
+    double GrappleReleasedAt=-1.;
+    uint16 GrappleRequest=0;
     bool bLocalGrappleWanted=false;
-    UFUNCTION(Server,Reliable) void ServerSetGrapple(bool bAttach,FVector_NetQuantize10 AimOrigin,FVector_NetQuantizeNormal AimDir,bool bVault=false);
+    UFUNCTION(Server,Reliable) void ServerSetGrapple(bool bAttach,FVector_NetQuantize10 AimOrigin,FVector_NetQuantizeNormal AimDir,bool bVault=false,uint16 Request=0);
+    UFUNCTION(Client,Reliable) void ClientGrappleReply(uint16 Request,bool Accepted,FVector_NetQuantize10 Anchor,FVector_NetQuantizeNormal Normal);
     void UpdateGrapple(const AArenaState* State,float Dt);
     void UpdateGrappleVisual(const AArenaState* State);
     void ClearGrappleVisual();

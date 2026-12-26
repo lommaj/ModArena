@@ -12,6 +12,7 @@ void FSaltDefusalState::ResetForRound(int32 InAttackingTeam)
     PlantProgress = 0.f;
     FuseRemaining = 0.f;
     DefuseProgress = 0.f;
+    bDefuserHasKit = false;
     bRoundResolved = false;
 }
 
@@ -70,6 +71,7 @@ bool FSaltDefusalState::StepPlant(int32 PlayerId, int32 SiteIndex, bool bHolding
         PlantProgress = PlantDurationSec;
         FuseRemaining = DetonationTimerSec;
         DefuseProgress = 0.f;
+        bDefuserHasKit = false;
         DefuserId = INDEX_NONE;
         return true;
     }
@@ -125,21 +127,23 @@ ESaltDefusalOutcome FSaltDefusalState::StepRound(
 
     if (bValidDefuser)
     {
-        if (DefuserId == INDEX_NONE || DefuserId == DefuserCandidateId)
+        // A replacement starts its own hold, even on an uninterrupted tick.
+        if (DefuserId != DefuserCandidateId)
         {
             DefuserId = DefuserCandidateId;
-            Phase = ESaltCorePhase::Defusing;
-            DefuseProgress += SafeDt;
+            DefuseProgress = 0.f;
         }
+        bDefuserHasKit = bHasDefuseKit;
+        Phase = ESaltCorePhase::Defusing;
+        DefuseProgress += SafeDt;
     }
     else
     {
         DefuserId = INDEX_NONE;
         DefuseProgress = 0.f;
+        bDefuserHasKit = false;
         Phase = ESaltCorePhase::Planted;
     }
-
-    const float RequiredDefuse = bHasDefuseKit ? DefuseDurationKitSec : DefuseDurationStandardSec;
 
     // Require defusal strictly BEFORE server deadline: on exact tie (FuseRemaining <= 0), expiry wins.
     if (FuseRemaining <= 0.f)
@@ -149,7 +153,7 @@ ESaltDefusalOutcome FSaltDefusalState::StepRound(
         Outcome = ESaltDefusalOutcome::AttackersDetonated;
         return Outcome;
     }
-    if (Phase == ESaltCorePhase::Defusing && DefuseProgress >= RequiredDefuse)
+    if (Phase == ESaltCorePhase::Defusing && DefuseProgress >= RequiredDefuseSeconds())
     {
         bRoundResolved = true;
         Phase = ESaltCorePhase::Defused;
@@ -184,13 +188,74 @@ int32 FSaltDefusalState::ProgressPercent() const
     }
     if (Phase == ESaltCorePhase::Defusing)
     {
-        return FMath::Clamp(FMath::RoundToInt(DefuseProgress / DefuseDurationKitSec * 100.f), 0, 100);
+        return FMath::Clamp(FMath::RoundToInt(DefuseProgress / RequiredDefuseSeconds() * 100.f), 0, 99);
     }
     return 0;
 }
 
 #if WITH_DEV_AUTOMATION_TESTS
 #include "Misc/AutomationTest.h"
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+    FSaltDefuseOwnershipTest,
+    "ModArena.Salt.DefuseOwnership",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext | EAutomationTestFlags::ProductFilter)
+
+bool FSaltDefuseOwnershipTest::RunTest(const FString&)
+{
+    using Result = ESaltDefusalOutcome;
+    const FVector Site(19., 23., 0.);
+    FSaltDefusalState State;
+    auto Plant = [&]()
+    {
+        State.ResetForRound(0);
+        State.AssignCarrier(10, Site);
+        return State.StepPlant(10, 0, true, true, Site, FSaltDefusalState::PlantDurationSec);
+    };
+    auto Hold = [&](float Dt, int32 Id, bool Kit)
+    {
+        return State.StepRound(Dt, false, 1, 2, Id, true, Site, Kit);
+    };
+    if (!TestTrue(TEXT("Plant for progress comparison"), Plant())) return false;
+    TestEqual(TEXT("Standard still holding"), Hold(2.5f, 20, false), Result::None);
+    TestEqual(TEXT("Standard quarter"), State.ProgressPercent(), 25);
+    TestEqual(TEXT("Standard not finished at five seconds"), Hold(2.5f, 20, false), Result::None);
+    TestEqual(TEXT("Standard halfway"), State.ProgressPercent(), 50);
+    TestTrue(TEXT("Active defender wins either order"),
+        State.PreferDefuser(20, 21) && !State.PreferDefuser(21, 20) &&
+        State.PreferDefuser(21, INDEX_NONE) && !State.PreferDefuser(INDEX_NONE, INDEX_NONE));
+    TestEqual(TEXT("Standard just short"), Hold(4.96875f, 20, false), Result::None);
+    TestEqual(TEXT("No early completion indication"), State.ProgressPercent(), 99);
+    TestEqual(TEXT("Standard completes at ten seconds"), Hold(.03125f, 20, false), Result::DefendersDefused);
+
+    if (!TestTrue(TEXT("Plant for direct replacement"), Plant())) return false;
+    TestEqual(TEXT("First defender past five seconds"), Hold(5.25f, 20, false), Result::None);
+    TestEqual(TEXT("Kit cannot finish someone else's hold"), Hold(.25f, 21, true), Result::None);
+    TestTrue(TEXT("New owner starts from zero"), State.DefuserId == 21 &&
+        State.DefuseProgress == .25f && State.ProgressPercent() == 5);
+    TestEqual(TEXT("Kit half time still live"), Hold(2.25f, 21, true), Result::None);
+    TestEqual(TEXT("Kit halfway"), State.ProgressPercent(), 50);
+    TestEqual(TEXT("Kit finishes at five seconds"), Hold(2.5f, 21, true), Result::DefendersDefused);
+    TestEqual(TEXT("New defender receives credit"), State.DefuserId, 21);
+    TestEqual(TEXT("No duplicate finish"), Hold(1.f, 20, false), Result::None);
+
+    if (!TestTrue(TEXT("Plant for interrupt and deadline"), Plant())) return false;
+    TestFalse(TEXT("Round reset clears kit"), State.bDefuserHasKit);
+    Hold(4.f, 21, true);
+    Hold(.5f, 20, false);
+    TestTrue(TEXT("Reverse replacement resets duration and clock"), State.DefuserId == 20 &&
+        !State.bDefuserHasKit && State.ProgressPercent() == 5);
+    State.StepRound(.25f, false, 1, 2);
+    TestTrue(TEXT("Release clears hold"), State.DefuserId == INDEX_NONE &&
+        State.Phase == ESaltCorePhase::Planted && State.DefuseProgress == 0.f);
+    Hold(1.f, 21, true);
+    State.StepRound(.25f, false, 1, 2, 21, true, Site + FVector(200., 0., 0.), true);
+    TestTrue(TEXT("Range break clears kit and progress"), !State.bDefuserHasKit &&
+        State.DefuserId == INDEX_NONE && State.ProgressPercent() == 0);
+    State.StepRound(State.FuseRemaining - 10.f, false, 1, 2);
+    TestEqual(TEXT("Standard exact deadline still detonates"), Hold(10.f, 20, false), Result::AttackersDetonated);
+    return true;
+}
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(
     FSaltDefusalLifecycleTest,
