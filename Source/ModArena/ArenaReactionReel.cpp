@@ -75,9 +75,10 @@ struct FReel
     int32 SwingFrame=INDEX_NONE,SwingHP=0,Contacts=0;
     double SwingRange=0.,NextApproach=0.;
     bool Sustained=false;
-    bool AltHold=false;
+    bool AltHold=false,TightInput=false;
+    bool RocketHold() const { return AltHold && FocusKey==CircuitPlay::Wisp+1; }
     bool BioHold() const { return AltHold && FocusKey==CircuitPlay::Vault+1; }
-    int32 BeforeAmmo=0,LastAlt=INDEX_NONE,Beams=0,PreviousCells=INDEX_NONE;
+    int32 BeforeAmmo=0,LastAlt=INDEX_NONE,LastCells=0,Beams=0,PreviousCells=INDEX_NONE;
     uint32 AltLife=0;
     bool Held=false,Done=false,Snap=true;
     FVector CamAt=FVector::ZeroVector;
@@ -113,19 +114,29 @@ struct FReel
 
     // Sample the previous completed input tick, including the real first-
     // person material. An accepted volley alone cannot prove a lit display.
-    bool BioDisplay(const AArenaRunner& Hero,const UArenaGear& Gear)
+    bool LoadDisplay(const AArenaRunner& Hero,const UArenaGear& Gear)
     {
         TInlineComponentArray<UStaticMeshComponent*> Parts(&Hero);
         for(auto* Part:Parts){
             if(!IsValid(Part) || !Part->bOnlyOwnerSee || !Part->IsRegistered() || !Part->IsVisible() ||
                Part->bHiddenInGame || !Part->ComponentHasTag(TEXT("ArenaCollector")) ||
-               !Part->GetStaticMesh() || Part->GetStaticMesh()->GetName()!=TEXT("SM_Vault158")) continue;
+               !Part->GetStaticMesh() || Part->GetStaticMesh()->GetName()!=(RocketHold()?TEXT("SM_Wisp158"):TEXT("SM_Vault158"))) continue;
             const int32 Ion=Part->GetMaterialIndex(TEXT("Ion"));
             auto* Meter=Ion==INDEX_NONE?nullptr:Cast<UMaterialInstanceDynamic>(Part->GetMaterial(Ion));
-            const int32 Cells=Gear.VaultReadout();
-            const int32 Charge=Hero.CircuitTrigger.BioChargeCount;
-            if(!Meter || !Meter->K2_GetVectorParameterValue(TEXT("Signal")).Equals(FLinearColor(float(Cells),0,0)) ||
-               (Charge && (Cells!=Charge || !Held || !RightHeld))) return false;
+            // This pre-actor tick sees last frame's material, but the clock
+            // already belongs to this frame. At 60 Hz a 180 ms release
+            // occupies exactly 11 rendered frames including the launch.
+            const int32 Charge=RocketHold()?Hero.CircuitTrigger.LoadedCount:Hero.CircuitTrigger.BioChargeCount;
+            const int32 Cells=LastAlt>=0 && Frame-LastAlt<=11?LastCells:Charge;
+            const auto Signal=Meter?Meter->K2_GetVectorParameterValue(TEXT("Signal")):FLinearColor::Transparent;
+            if(!Meter || !Signal.Equals(FLinearColor(float(Cells),0,0)) ||
+               (LastAlt>=0 && Frame==LastAlt+1 && (Gear.LoadCue().Count!=Cells ||
+                    !Gear.LoadCue().Released || Gear.LoadCue().Grenades!=(RocketHold() && Accepted==3))) ||
+               (Charge && (Cells!=Charge || Gear.LoadCue().Count!=Charge || !Held || RightHeld==RocketHold()))){
+                UE_LOG(LogTemp,Warning,TEXT("REEL meter mismatch f=%d expected=%d charging=%d actual=%.2f,%.2f,%.2f"),
+                    Frame,Cells,Charge,Signal.R,Signal.G,Signal.B);
+                return false;
+            }
             if(Cells!=PreviousCells || (LastAlt!=INDEX_NONE && Frame==LastAlt+1)){
                 UE_LOG(LogTemp,Display,TEXT("REEL cells f=%d life=%u charging=%d red=%d"),Frame,ArmedLife,Charge,Cells);
                 PreviousCells=Cells;
@@ -139,10 +150,21 @@ struct FReel
     {
         if(Frame<30) return false;
         if(Frame==30) AltLife=ArmedLife;
-        if(!AltLife || AltLife!=ArmedLife || PC.IsInputKeyDown(EKeys::LeftMouseButton) ||
-           (Held && (!RightHeld || !PC.IsInputKeyDown(EKeys::RightMouseButton))) ||
-           (BioHold() && !BioDisplay(Hero,Gear))){++Stray;return false;}
+        if(!AltLife || AltLife!=ArmedLife || PC.IsInputKeyDown(EKeys::LeftMouseButton)!=(Held && !RightHeld) ||
+           PC.IsInputKeyDown(EKeys::RightMouseButton)!=((Held && RightHeld) || TightInput) ||
+           ((BioHold() || RocketHold()) && !LoadDisplay(Hero,Gear))){++Stray;return false;}
         BeforeAmmo=Gear.Charges(FocusKey-1);
+        if(RocketHold()){
+            // Load all six, release a two-rocket cluster after a secondary
+            // tap, then press secondary alone for the three grenades.
+            const bool Tight=Frame>=210 && Frame<216;
+            if(TightInput!=Tight){
+                TightInput=Tight;
+                Press(PC,EKeys::RightMouseButton,Tight);
+                UE_LOG(LogTemp,Display,TEXT("REEL rocketKey f=%d life=%u lmb=1 rmb=%d"),Frame,ArmedLife,int32(Tight));
+            }
+            return (!Accepted && Frame<174) || (Frame>=195 && Frame<225) || (Frame>=282 && Frame<287);
+        }
         // Hold through one automatic 5-cell launch then release a 3-cell
         // volley manually. The beam gets one uninterrupted 2.4 s hold.
         return BioHold()?(!Accepted && Frame<125) || (Accepted==1 && Frame>=180 && Frame<230):Frame<174;
@@ -150,7 +172,7 @@ struct FReel
 
     void OnBeam(const AArenaRunner* Hero,int32 Segments,float Distance)
     {
-        if(!AltHold || BioHold() || Done || Hero!=FocusOwner.Get()) return;
+        if(!AltHold || BioHold() || RocketHold() || Done || Hero!=FocusOwner.Get()) return;
         if(LastAlt!=CaptureFrame || Beams+1!=Accepted || Distance<1.f){++Stray;return;}
         ++Beams;
         UE_LOG(LogTemp,Display,TEXT("REEL beam f=%d life=%u segments=%d lengthMm=%d"),
@@ -159,6 +181,10 @@ struct FReel
 
     void ReleaseFocus()
     {
+        if(TightInput){
+            if(auto* PC=FocusController.Get()) Press(*PC,EKeys::RightMouseButton,false);
+            TightInput=false;
+        }
         if(!FocusKey || !Held) return;
         if(auto* PC=FocusController.Get()) Press(*PC,RightHeld?EKeys::RightMouseButton:EKeys::LeftMouseButton,false);
         RightHeld=false;
@@ -177,15 +203,22 @@ struct FReel
         const int32 Display=Gear?Gear->DisplaySlot():INDEX_NONE;
         const auto* State=Source->GetWorld()->GetGameState<AArenaState>();
         const bool Volley=Circuit && FocusKey==CircuitPlay::Wisp+1;
-        const bool Release=BioHold() && !Held && ReleasedFrame==CaptureFrame;
-        const bool Trigger=BioHold()?(Held || Release) && VolleySlot==Slot && Count==(Release?3:5):
+        const bool Release=(BioHold() || RocketHold()) && !Held && ReleasedFrame==CaptureFrame;
+        const bool Trigger=RocketHold() && Accepted==2?Held && VolleySlot==INDEX_NONE && Count==0:
+            BioHold()?(Held || Release) && VolleySlot==Slot && Count==(Release?3:5):
             Volley?(Held || ReleasedFrame==CaptureFrame) && VolleySlot==Slot &&
             Count>=1 && Count<=CircuitPlay::FTriggerState::MaxRocketLoad : Held && VolleySlot==INDEX_NONE;
-        const bool Expected=Beacon()?(Disc==EDisc::Ready && !Heavy) || (Disc==EDisc::Deployed && Heavy):Heavy==AltHold;
+        const bool Expected=Beacon()?(Disc==EDisc::Ready && !Heavy) || (Disc==EDisc::Deployed && Heavy):Heavy==(AltHold && (!RocketHold() || Accepted>0));
         const int32 Ammo=AltHold && Gear?Gear->Charges(FocusKey-1):0;
-        const bool Physical=!AltHold || (ArmedLife==AltLife && PC->IsInputKeyDown(EKeys::RightMouseButton)==Held &&
+        const bool Physical=RocketHold()?ArmedLife==AltLife && Accepted<3 && !TightInput &&
+            PC->IsInputKeyDown(EKeys::RightMouseButton)==(Accepted==2) &&
+            PC->IsInputKeyDown(EKeys::LeftMouseButton)==(Accepted==0) &&
+            BeforeAmmo-Ammo==(Accepted?2:6) && !Source->CircuitTrigger.LoadedCount &&
+            (Accepted==2 || (Gear && Count==(Accepted?2:6) && Gear->LoadCue().Count==Count &&
+                !Gear->LoadCue().Grenades && Gear->LoadCue().Released)):
+            !AltHold || (ArmedLife==AltLife && PC->IsInputKeyDown(EKeys::RightMouseButton)==Held &&
             !PC->IsInputKeyDown(EKeys::LeftMouseButton) && BeforeAmmo-Ammo==(BioHold()?(Count+1)/2:1) &&
-            (!BioHold() || (Gear && Gear->VaultReadout()==Count && !Source->CircuitTrigger.BioChargeCount)));
+            (!BioHold() || (Gear && Gear->LoadCue().Count==Count && !Source->CircuitTrigger.BioChargeCount)));
         const bool Valid=Gear && FocusOwner.Get()==Source && FocusController.Get()==PC &&
             CaptureFrame>=0 && CaptureFrame<MaxFrames && Trigger && Expected && Physical && Heavy==(RightHeld || Release) &&
             Gear->InventoryLife()==ArmedLife && Slot==FocusKey-1 && Slot==Display && State &&
@@ -216,6 +249,7 @@ struct FReel
                 CaptureFrame,Row.Label,Row.Action,Count);
             if(AltHold){
                 LastAlt=CaptureFrame;
+                LastCells=RocketHold() && !Count?CircuitPlay::Rule(CircuitPlay::Wisp,true).Count:Count;
                 UE_LOG(LogTemp,Display,TEXT("REEL alternate f=%d life=%u rmb=%d ammo=%d remaining=%d"),
                     CaptureFrame,ArmedLife,int32(PC->IsInputKeyDown(EKeys::RightMouseButton)),BeforeAmmo,Ammo);
             }
@@ -332,7 +366,8 @@ struct FReel
             UE_LOG(LogTemp,Display,TEXT("REEL %sEnd contacts=%d"),Hammer()?TEXT("hammer"):TEXT("flux"),Contacts);
             if(!Contacts) Why=Hammer()?TEXT("missing watched Hammer contact"):TEXT("missing watched Flux contact");
         }
-        if(AltHold && (BioHold()?Accepted!=2 || PreviousCells!=0:Beams!=Accepted || Beams<30))
+        if(AltHold && (RocketHold()?Accepted!=3 || PreviousCells!=0:
+            BioHold()?Accepted!=2 || PreviousCells!=0:Beams!=Accepted || Beams<30))
             Why=TEXT("incomplete alternate hold");
         if(Beacon() && (Disc!=EDisc::Recovered || Accepted!=2)) Why=TEXT("incomplete beacon cycle");
         if(FocusKey){
@@ -358,7 +393,7 @@ struct FReel
             const auto* State=World.GetGameState<AArenaState>();
             if(!State || !State->bFromLobby || State->Playlist!="DM") return false;
             Circuit=ArenaCatalog::IsCircuit(State);
-            if(AltHold && (Sustained || !Circuit || (FocusKey!=CircuitPlay::Vault+1 && FocusKey!=CircuitPlay::Chorus+1)))
+            if(AltHold && (Sustained || !Circuit || (!RocketHold() && FocusKey!=CircuitPlay::Vault+1 && FocusKey!=CircuitPlay::Chorus+1)))
                 return false;
             if((!Circuit && ArenaCatalog::Profile(State)!=TEXT("arena")) ||
                FocusKey>(Circuit?ArenaCatalog::CircuitSize:ArenaCatalog::BaseSize)) return false;
@@ -743,10 +778,13 @@ struct FReel
         const bool Tap=Selected && (AltHold?AltInput(*Hero,*FocusGear,*PC):
             Beacon()?DiscInput(*Hero,*State,*PC):Fire && (Sustained || (Frame%8)<4));
         if(Tap!=Held){
-            if(Tap) RightHeld=AltHold || (Beacon() && Disc==EDisc::Deployed);
+            if(Tap) RightHeld=RocketHold()?Frame>=282:AltHold || (Beacon() && Disc==EDisc::Deployed);
             else ReleasedFrame=Frame;
             Held=Tap;
-            if(AltHold) UE_LOG(LogTemp,Display,TEXT("REEL secondary f=%d life=%u down=%d"),Frame,ArmedLife,int32(Tap));
+            if(RocketHold()){
+                UE_LOG(LogTemp,Display,TEXT("REEL rocketKey f=%d life=%u lmb=%d rmb=%d"),
+                    Frame,ArmedLife,int32(Held && !RightHeld),int32(Held && RightHeld));
+            }else if(AltHold) UE_LOG(LogTemp,Display,TEXT("REEL secondary f=%d life=%u down=%d"),Frame,ArmedLife,int32(Tap));
             Press(*PC,RightHeld?EKeys::RightMouseButton:EKeys::LeftMouseButton,Held);
             if(!Held) RightHeld=false;
         }

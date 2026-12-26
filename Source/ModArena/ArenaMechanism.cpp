@@ -90,7 +90,7 @@ void FMechanism::Bind(USceneComponent* Parent,EForm Form)
     *this={};
     Tune=Profile(Form);
     FluxWheel=Form==EForm::Flux;
-    VaultMeter=Form==EForm::Vault;
+    MeterSize=Form==EForm::Wisp?6:Form==EForm::Vault?5:0;
     if(Tune.Axis>=1 && Tune.Axis<=3) Age=0;
     if(!Parent) return;
     for(USceneComponent* Child:Parent->GetAttachChildren()){
@@ -110,7 +110,7 @@ void FMechanism::Bind(USceneComponent* Parent,EForm Form)
     }
     // Only held collectors have a dynamic emitter. Pickups keep their authored level.
     if(LowerBank.IsValid()) SyncBanks(0.f);
-    else if(VaultMeter) SyncVault(0);
+    else if(MeterSize) SyncMeter(0);
     else if(Tune.MatchCadence && Emitter.IsValid())
         Emitter->SetVectorParameterValue(TEXT("Signal"),Tune.Light*PulseIdle);
 }
@@ -124,9 +124,44 @@ void FMechanism::SyncBanks(float Pulse)
         Bottom->SetVectorParameterValue(TEXT("Signal"),Tune.Light*(.42f+(LastLower || BeamShot?Peak:0.f)));
 }
 
-void FMechanism::SyncVault(int32 Count)
+void FMechanism::SyncMeter(int32 Count)
 {
-    if(VaultMeter && Emitter.IsValid()) Emitter->SetVectorParameterValue(TEXT("Signal"),VaultSignal(Count));
+    if(MeterSize && Emitter.IsValid())
+        Emitter->SetVectorParameterValue(TEXT("Signal"),FLinearColor(float(FMath::Clamp(Count,0,MeterSize)),0,0));
+}
+
+void FMechanism::IndexWisp(FLoadCue Cue,bool Animate,float Interval)
+{
+    if(MeterSize!=6 || !Part.IsValid()) return;
+    const FLoadCue Prior=PreviousLoad;
+    PreviousLoad=Cue;
+    if(!Animate){
+        if(Active) Advance(0.f,0.,false);
+        return;
+    }
+    // A release may be the only sample of the final load, or may repeat
+    // the already indexed count. Grenades index once for all three lanes.
+    const bool NewLoad=Prior.Released && !Cue.Released;
+    const int32 Steps=Cue.Grenades?int32(!Prior.Grenades):
+        int32(Cue.Count)-(NewLoad?0:int32(Prior.Count));
+    if(Steps<=0){
+        if(!Cue.Count && Prior.Count && !Prior.Released && Active){
+            // Interrupted before release. Ease the unfinished step back to
+            // its last detent, without a flash or a fabricated launch.
+            const double At=TurnDegrees();
+            IndexStroke=FMath::FloorToDouble(At/Tune.Stroke)*Tune.Stroke-At;
+            Start=At;
+            Age=0.;
+            ShotPeriod=.15f;
+        }
+        return;
+    }
+    // Preserve the actual angle when an update arrives early. Include any
+    // skipped levels if a late observer joins during a multi-unit load.
+    const double At=TurnDegrees();
+    const double Goal=(Active?Start+IndexStroke:At)+Steps*Tune.Stroke;
+    Fire(Interval,true);
+    IndexStroke=Goal-At;
 }
 
 void FMechanism::SyncCradle(bool Deployed)
@@ -151,7 +186,7 @@ void FMechanism::Spin(float Dt,float Fraction)
 
 double FMechanism::TurnDegrees() const
 {
-    if(!FluxWheel) return Start+Tune.Stroke*Age*(2.-Age);
+    if(!FluxWheel) return Start+(MeterSize==6?IndexStroke:Tune.Stroke)*Age*(2.-Age);
     // Coast through the last 16%. At 20 Hz even the full revolution
     // advances less than half the 120-degree spacing between spokes.
     const double Tail=FMath::Max(0.,(Age-.84)/.16);
@@ -166,7 +201,7 @@ void FMechanism::Fire(float Cooldown,bool Animate,bool Heavy)
         ArcSignal=1.f;
         ArcHold=Animate?.11:0.;
     }
-    if(VaultMeter) ShotPeriod=Cooldown>0.f?Cooldown:float(Tune.Period);
+    if(MeterSize) ShotPeriod=Cooldown>0.f?Cooldown:float(Tune.Period);
     if(LowerBank.IsValid()){
         BeamShot=Heavy;
         Subdued=!Animate;
@@ -195,6 +230,7 @@ void FMechanism::Fire(float Cooldown,bool Animate,bool Heavy)
     // Resolve the interrupted turn with its original trigger before
     // selecting the stroke for this event.
     HeavyTurn=FluxWheel && Heavy;
+    if(MeterSize==6) IndexStroke=Tune.Stroke;
     Active=true;
     Age=0;
 }
@@ -279,7 +315,7 @@ float FMechanism::Advance(float Dt,double Reload,bool Enabled)
                     (CycleElapsed+.5*FMath::Max(0.f,Dt)>=Duration?1.:CycleElapsed/Duration);
             }else{
                 // Finish the full index before a fast primary (including Haste).
-                const double StrokeTime=(VaultMeter || LowerBank.IsValid())?
+                const double StrokeTime=(MeterSize || LowerBank.IsValid())?
                     FMath::Min(Tune.Period,.95*ShotPeriod):Tune.Period;
                 Age=FMath::Min(1.,Age+FMath::Max(0.f,Dt)/StrokeTime);
             }
@@ -289,7 +325,7 @@ float FMechanism::Advance(float Dt,double Reload,bool Enabled)
     }
     const float Pulse=First?1.f:(Active?float(FMath::Square(1.-Age)):0.f);
     SampledPulse=Pulse;
-    if(auto* Led=Emitter.Get(); Led && !VaultMeter && !LowerBank.IsValid()){
+    if(auto* Led=Emitter.Get(); Led && !MeterSize && !LowerBank.IsValid()){
         const float Level=Tune.MatchCadence?FMath::Lerp(PulseIdle,PulsePeak,Pulse):
             (Tune.Recharge?ChargeLevel(Charge):2.6f+5.4f*Pulse);
         Led->SetVectorParameterValue(TEXT("Signal"),Tune.Light*Level);

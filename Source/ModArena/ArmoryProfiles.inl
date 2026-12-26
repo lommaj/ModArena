@@ -19,7 +19,7 @@ case EForm::Chorus: return {1, 90.0, 0.185, FVector(29, 0, -2.22), FLinearColor(
 case EForm::Needle: return {0, 5.8, 0.62, FVector(0, 0, 0), FLinearColor(0.46778f, 0.29614f, 1.00000f), true};
 case EForm::Nexus: return {0, 3.6, 0.42, FVector(0, 0, 0), FLinearColor(0.09759f, 0.41789f, 1.00000f), false};
 case EForm::Bloom: return {0, 4.6, 0.47, FVector(0, 0, 0), FLinearColor(1.00000f, 0.43966f, 0.01938f), false};
-case EForm::Wisp: return {1, 60.0, 0.49, FVector(0, 0, -0.59), FLinearColor(1.00000f, 0.13563f, 0.05286f), false};
+case EForm::Wisp: return {1, 60.0, 0.49, FVector(0, 0, -0.59), FLinearColor(1.f,.27f,.035f), false};
 case EForm::Crown: return {0, 4.5, 0.83, FVector(0, 0, 0), FLinearColor(1.00000f, 0.63076f, 0.10224f), false};
 case EForm::ImpactHammer: return {0, 7.8, 0.36, FVector(0, 0, 0), FLinearColor(1.00000f, 0.28315f, 0.01850f), false};
 case EForm::Minigun: return {1, 60.0, 0.175, FVector(0, 0, -1.0), FLinearColor(1.00000f, 0.33245f, 0.03689f), false};

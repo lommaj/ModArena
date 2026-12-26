@@ -15,7 +15,7 @@ param(
     # close-range Hammer, 12 always records one timed launch/teleport cycle.
     [ValidateRange(0,12)][int]$WeaponKey=0,
     [switch]$Sustain,
-    # Circuit 3 auto + manual RMB release, or Circuit 4 continuous RMB beam.
+    # Circuit 3 auto + manual, 4 continuous beam, 8 fan + tight + grenades.
     [switch]$AlternateHold,
     [double]$Exposure=1.6
 )
@@ -23,8 +23,8 @@ $ErrorActionPreference='Stop'
 if($WeaponKey -and ($Modes.Count -ne 1 -or $Modes[0] -notin 'ArenaDM','Circuit' -or
    ($Modes[0] -eq 'ArenaDM' -and $WeaponKey -gt 10))){throw 'WeaponKey requires ArenaDM 1..10 or Circuit 1..12 alone'}
 if($Sustain -and !$WeaponKey){throw 'Sustain needs a WeaponKey'}
-if($AlternateHold -and ($Sustain -or $Modes[0] -ne 'Circuit' -or $WeaponKey -notin 3,4)){
-    throw 'AlternateHold requires Circuit WeaponKey 3 or 4 without Sustain'
+if($AlternateHold -and ($Sustain -or $Modes[0] -ne 'Circuit' -or $WeaponKey -notin 3,4,8)){
+    throw 'AlternateHold requires Circuit WeaponKey 3, 4 or 8 without Sustain'
 }
 $root=Split-Path -Parent $PSScriptRoot
 $urls=@{
@@ -41,7 +41,7 @@ if($Modes[0] -eq 'ArenaDM' -and $WeaponKey -eq 10){$urls.ArenaDM=$urls.ArenaDM.R
 
 function Assert-FocusedReel([string]$Log,[int]$Count,[int]$Key,[bool]$Continuous,[string]$Playlist='ArenaDM',[bool]$Alt=$false){
     $circuit=$Playlist -eq 'Circuit'
-    if($Alt -and (!$circuit -or $Key -notin 3,4 -or $Continuous)){throw 'Unsupported alternate hold'}
+    if($Alt -and (!$circuit -or  $Key -notin 3,4,8 -or $Continuous)){throw 'Unsupported alternate hold'}
     $bio=$Alt -and $Key -eq 3
     $hammer=$circuit -and $Key -eq 10
     $beacon=$circuit -and $Key -eq 12
@@ -66,6 +66,62 @@ function Assert-FocusedReel([string]$Log,[int]$Count,[int]$Key,[bool]$Continuous
     $ammo=@(Select-String -LiteralPath $Log -Pattern 'REEL alternate ')
     $beam=@(Select-String -LiteralPath $Log -Pattern 'REEL beam ')
     $cells=@(Select-String -LiteralPath $Log -Pattern 'REEL cells ')
+    $rockets=@(Select-String -LiteralPath $Log -Pattern 'REEL rocketKey ')
+    if($Alt -and $Key -eq 8){
+        # The full load, tightened pair and lob have different server
+        # callbacks. Check actual inputs, chamber counts and spend for each.
+        if($shots.Count -ne 3 -or $items.Count -ne 3 -or $ammo.Count -ne 3 -or $rockets.Count -ne 8 -or
+           $buttons.Count -or $beam.Count -or $cells.Count -ne 14 -or $Count -lt 300 -or
+           (Select-String -LiteralPath $Log -Pattern 'REEL (refill|hammerContact|hammerEnd|fluxContact|fluxEnd|beacon) ' -Quiet)){
+            throw "Invalid Wisp cycle in $Log"
+        }
+        if($shots[0].Line -cnotmatch 'REEL shot f=(\d+) key=8 slot=7 display=7 life=([1-9]\d*) held=1 heavy=0 valid=1\s*$'){
+            throw "Missing Wisp full load in $Log"
+        }
+        $life=$Matches[2]
+        $full=[int]$Matches[1]
+        if([Math]::Abs($full-165) -gt 1){throw "Incorrect Wisp load time in $Log"}
+        $order=@($start[0],$cells[0],$rockets[0]) + $cells[1..5] +
+            @($shots[0],$items[0],$ammo[0],$cells[6],$rockets[1],$cells[7],
+              $rockets[2],$cells[8],$rockets[3],$rockets[4],$cells[9],$rockets[5],
+              $shots[1],$items[1],$ammo[1],$cells[10],$cells[11],$rockets[6],
+              $shots[2],$items[2],$ammo[2],$cells[12],$rockets[7],$cells[13],$end[0])
+        for($i=1;$i -lt $order.Count;++$i){
+            if($order[$i].LineNumber -le $order[$i-1].LineNumber){throw "Out of order Wisp evidence in $Log"}
+        }
+        for($i=0;$i -lt 8;++$i){
+            $f=@(30,($full+1),195,210,216,225,282,287)[$i]
+            $left=@(1,0,1,1,1,0,0,0)[$i]
+            $right=[int]($i -eq 3 -or $i -eq 6)
+            if($rockets[$i].Line -cnotmatch "REEL rocketKey f=$f life=$life lmb=$left rmb=$right\s*$"){
+                throw "Invalid Wisp trigger transition in $Log"
+            }
+        }
+        for($i=0;$i -lt 3;++$i){
+            $f=@($full,225,282)[$i]
+            $left=[int]($i -ne 1)
+            $heavy=[int]($i -ne 0)
+            $right=[int]($i -eq 2)
+            $volley=@(6,2,0)[$i]
+            $before=@(16,10,8)[$i]
+            $after=@(10,8,6)[$i]
+            if($shots[$i].Line -cnotmatch "REEL shot f=$f key=8 slot=7 display=7 life=$life held=$left heavy=$heavy valid=1\s*$" -or
+               $items[$i].Line -cnotmatch "REEL circuit f=$f weapon=WISP action=wisp volley=$volley\s*$" -or
+               $ammo[$i].Line -cnotmatch "REEL alternate f=$f life=$life rmb=$right ammo=$before remaining=$after\s*$"){
+                throw "Unexpected Wisp release or ammo debit in $Log"
+            }
+        }
+        for($i=0;$i -lt 14;++$i){
+            $f=@(30,31,58,85,112,139,($full+1),($full+12),196,223,226,237,283,294)[$i]
+            $red=@(0,1,2,3,4,5,6,0,1,2,2,0,3,0)[$i]
+            $charging=if($i -in 6,10,12){0}else{$red}
+            $tolerance=[int]($i -in 2,3,4,5,9)
+            if($cells[$i].Line -cnotmatch "REEL cells f=(\d+) life=$life charging=$charging red=$red\s*$" -or
+               [Math]::Abs([int]$Matches[1]-$f) -gt $tolerance){throw "Wrong Wisp charge display in $Log"}
+        }
+        return
+    }
+    if($rockets.Count){throw "Unexpected rocket input in $Log"}
     if(!$Alt -and ($buttons.Count -or $ammo.Count -or $beam.Count -or $cells.Count)){throw "Unexpected alternate in $Log"}
     if($Alt){
         $edges=if($bio){@(30,0,180,230)}else{@(30,174)}
@@ -162,7 +218,7 @@ function Assert-FocusedReel([string]$Log,[int]$Count,[int]$Key,[bool]$Continuous
             $mark=$cells[$j]
             $red=$signals[$j]
             $charging=if($j -in 5,10){0}else{$red}
-            $tolerance=if($j -in 0,1,5,7,10){0}else{1}
+            $tolerance=if($j -in 0,1,5,6,7,10,11){0}else{1}
             if($mark.LineNumber -le $lastLine -or $mark.LineNumber -ge $end[0].LineNumber -or
                $mark.Line -cnotmatch "REEL cells f=(\d+) life=$life charging=$charging red=$red\s*$" -or
                [Math]::Abs([int]$Matches[1]-$times[$j]) -gt $tolerance){

@@ -8,6 +8,13 @@ namespace ArenaCatalog { enum class EForm : uint8; }
 
 namespace ArenaView
 {
+struct FLoadCue
+{
+    uint8 Count=0;
+    bool Released=false;
+    bool Grenades=false;
+};
+
 // Local-only rigid assemblies. No collision, replication or free-running tick.
 struct FMechanism
 {
@@ -35,10 +42,13 @@ struct FMechanism
     float BankTime=0.f;
     void SyncBanks(float Pulse);
     void SyncCradle(bool Deployed);
-    // The Vault's UV1 masks decode an integer cell count from red.
-    static FLinearColor VaultSignal(int32 Count){ return FLinearColor(float(FMath::Clamp(Count,0,5)),0.f,0.f); }
-    void SyncVault(int32 Count);
-    bool VaultMeter=false;
+    // Both UV1 meters use an integer count in red. Only Wisp turns as
+    // units are loaded, independently of the accepted volley audio cue.
+    int32 MeterSize=0;
+    void SyncMeter(int32 Count);
+    void IndexWisp(FLoadCue Cue,bool Animate,float Interval);
+    FLoadCue PreviousLoad;
+    double IndexStroke=0.;
     void Spin(float Dt,float Fraction);
     static FTransform ArcPose(int32 Piece,double Load);
     static float DialLevel(float Load){ return .24f+1.21f*Load; }

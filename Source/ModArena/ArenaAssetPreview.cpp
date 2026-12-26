@@ -678,7 +678,7 @@ bool FArenaRenderWeaponGallery::RunTest(const FString&)
         {TEXT("SM_Needle"),       TEXT("ut99_needle"),     nullptr, nullptr, 74.0, 10.0},
         {TEXT("SM_Nexus"),        TEXT("ut99_nexus"),      nullptr, nullptr, 74.0, 10.0},
         {TEXT("SM_Bloom"),        TEXT("ut99_bloom"),      nullptr, nullptr, 74.0, 10.0},
-        {TEXT("SM_Wisp"),         TEXT("ut99_wisp"),       nullptr, nullptr, 74.0, 10.0},
+        {TEXT("SM_Wisp158"),         TEXT("ut99_wisp"),       nullptr, nullptr, 74.0, 10.0},
         {TEXT("SM_Crown"),        TEXT("ut99_crown"),      nullptr, nullptr, 74.0, 10.0},
         {TEXT("SM_ImpactHammer158"), TEXT("ut99_impacthammer"), nullptr, nullptr, 74.0, 10.0},
         {TEXT("SM_Minigun"),      TEXT("ut99_minigun"),    nullptr, nullptr, 74.0, 10.0},

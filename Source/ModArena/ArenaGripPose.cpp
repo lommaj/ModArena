@@ -243,6 +243,8 @@ FVector FirstPersonGloveOffset(const UStaticMesh* Mesh, ArenaCatalog::EForm Form
     if (Form==ArenaCatalog::EForm::Vortex) return FVector(6.,-1.4,2.8);
     if (Form==ArenaCatalog::EForm::Translocator) return FVector(-1.34,-1.48,4.875);
     if (Form==ArenaCatalog::EForm::Chorus) return FVector(.64,-1.5,2.385);
+    if (Form==ArenaCatalog::EForm::Wisp) return FVector(1.85,-1.35,2.8);
+    if (Form==ArenaCatalog::EForm::Duet) return FVector(-.87,-1.442,7.295);
     if (Form==ArenaCatalog::EForm::ImpactHammer || Form==ArenaCatalog::EForm::Vault) return FVector(.85,-1.35,3.3);
 
     // SK_Glove_R authored palm/grip center sits at (-1.0, 0.0, -14.8) in Body space,
@@ -544,7 +546,7 @@ bool ApplyFirstPersonSupportPose(UPoseableMeshComponent* Glove, const FArenaGrip
 
     // Tune palm-cup openness to the forend width (shotgun pump / heavy launcher slightly wider than SMG/rifle rail).
     using ArenaCatalog::EForm;
-    const bool bWideForend = (Form == EForm::Fold || Form == EForm::Bloom || Form == EForm::Wisp ||
+    const bool bWideForend = (Form == EForm::Fold || Form == EForm::Bloom ||
         Form == EForm::Crown || Form == EForm::Anchor || Form == EForm::Warden || Form == EForm::Weaver);
     const bool bNarrowForend = (Form == EForm::Skip || Form == EForm::Spark || Form == EForm::Veil || Form == EForm::Duet);
     const float Cup = (bWideForend ? 10.5f : bNarrowForend ? 16.0f : 13.5f) + FMath::Clamp(Pressure, 0.f, 1.f) * 3.0f;

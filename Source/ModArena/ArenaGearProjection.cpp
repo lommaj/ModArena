@@ -291,7 +291,7 @@ bool FArenaGearProjection::RunTest(const FString&)
         const bool Glacier=Items[K]->Form==ArenaCatalog::EForm::Beam;
         const bool Pulse=Items[K]->Form==ArenaCatalog::EForm::Pulse;
         const bool Vault=Items[K]->Form==ArenaCatalog::EForm::Vault;
-        const bool Wisp=Items[K]->Form==ArenaCatalog::EForm::Wisp && Meshes[K]->GetName()==TEXT("SM_Wisp158");
+        const bool Wisp=Items[K]->Form==ArenaCatalog::EForm::Wisp;
         const int32 Sectors=Vault?5:Wisp?6:0;
         if(!Pulse && !Glacier && !Sectors && Items[K]->Form!=ArenaCatalog::EForm::Sleeve) continue;
         const auto& LOD=Meshes[K]->GetRenderData()->LODResources[0];
@@ -422,19 +422,19 @@ bool FArenaGearProjection::RunTest(const FString&)
                 if(Child!=Glove && Child->IsA<UPoseableMeshComponent>() && Child->IsVisible()){
                     // Inspect calibrated glove points on the fitted palms. The
                     // imported left glove mirrors the authored Y coordinate.
-                    const bool Chorus=Entry->Form==ArenaCatalog::EForm::Chorus;
+                    const bool Centered=Entry->Form==ArenaCatalog::EForm::Chorus || Entry->Form==ArenaCatalog::EForm::Wisp;
                     const bool Plasma=Entry->Form==ArenaCatalog::EForm::Eclipse;
                     const bool Fork=Entry->Form==ArenaCatalog::EForm::Arc || Entry->Form==ArenaCatalog::EForm::Vortex ||
                         Entry->Form==ArenaCatalog::EForm::ImpactHammer || Entry->Form==ArenaCatalog::EForm::Vault;
                     const bool Drum=Entry->Form==ArenaCatalog::EForm::Comet;
                     const bool Diamond=Entry->Form==ArenaCatalog::EForm::Prism;
-                    const FVector Palm=Chorus?FVector(0.,0.,-12.6):
+                    const FVector Palm=Centered?FVector(0.,0.,-12.6):
                         Plasma?FVector(.74,1.32,-8.08):
                         Drum?FVector(-2.6773,-1.8451,-14.4203):
                         Diamond?FVector(-2.95,-.35,-13.92):
                         Fork?FVector(-.8,-.5,-12.6):FVector(-1,0,-14.8);
                     const FVector ContactPoint=Child->GetRelativeTransform().TransformPosition(Palm);
-                    Contact=ContactPoint.Equals(Frame.Support,(Chorus || Plasma || Fork || Diamond || Drum)?.05:3.2);
+                    Contact=ContactPoint.Equals(Frame.Support,(Centered || Plasma || Fork || Diamond || Drum)?.05:3.2);
                 }
             }
             if(!Contact){AddError(FString::Printf(TEXT("Missing support contact %s"),Entry->Label));return false;}
@@ -550,7 +550,7 @@ bool FArenaGearProjection::RunTest(const FString&)
                 // below frame. A sight is separate from the effect socket.
                 using ArenaCatalog::EForm;
                 const auto Form=Entry->Form;
-                if(Size.X==1920 && Fov==106.f && (Form==EForm::Wave || Form==EForm::Vortex || Form==EForm::Vault || Form==EForm::Chorus || Form==EForm::Sleeve)){
+                if(Size.X==1920 && Fov==106.f && (Form==EForm::Wave || Form==EForm::Vortex || Form==EForm::Vault || Form==EForm::Chorus || Form==EForm::Wisp || Form==EForm::Sleeve)){
                     const auto Ref=ArenaView::FViewMotion{}.Advance(0,Fit,0,0,0,true,true,false,0,0,0,0);
                     const auto& Vertices=Meshes[Lenses.Num()-1]->GetRenderData()->LODResources[0].VertexBuffers.PositionVertexBuffer;
                     for(bool Old:{true,false}){

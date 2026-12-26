@@ -84,9 +84,9 @@ public:
     uint8 ConfirmedSlot() const {return Equipped;}
     bool IsDualWielding() const {return bDualWield || Local.bDualDuet;}
     bool GrantDualDuet();
-    uint8 VaultReadout() const;
-    void PublishVaultHold(uint8 Count);
-    void ShowVaultRelease(uint8 Count);
+    ArenaView::FLoadCue LoadCue() const;
+    void PublishCircuitHold(uint8 Slot,uint8 Count);
+    void ShowLoadRelease(uint8 Slot,uint8 Count,bool Grenades=false);
     uint32 InventoryLife() const {return Inventory.Life;}
     virtual void TickComponent(float Dt,ELevelTick Type,FActorComponentTickFunction* Fn) override;
     virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& Out) const override;
@@ -97,19 +97,20 @@ private:
     friend class FArenaFluxCueTest;
     friend class FArenaTranslocatorCueTest;
     friend class FArenaVaultCueTest;
+    friend class FArenaWispCueTest;
     friend class FArenaRailChargeTest;
 #if WITH_EDITOR
     friend struct ArenaReactionReel::FReel;
 #endif
     UPROPERTY(Replicated) uint8 Equipped=0;
     UPROPERTY(Replicated) bool bDualWield=false;
-    // 0 is idle, 1..4 are held levels, and the release bit latches the
-    // actual discharged count. This byte never authorizes fire or ammo.
-    static constexpr uint8 VaultReleased=8;
-    UPROPERTY(Replicated) uint8 VaultState=0;
-    UFUNCTION(Server,Reliable) void ServerVaultHold(uint8 Count,uint32 Life);
-    double VaultExpiry=0., NextVaultHold=0.;
-    void ExpireVault(const AArenaRunner* Hero,const AArenaState* State);
+    // Bits 0..2 are the count. Slot tagging keeps a stale replicated
+    // load out of the next weapon. This byte can never spend ammunition.
+    static constexpr uint8 ReleasedBit=8, WispBit=16, GrenadesBit=32;
+    UPROPERTY(Replicated) uint8 LoadState=0;
+    UFUNCTION(Server,Reliable) void ServerCircuitHold(uint8 Slot,uint8 Count,uint32 Life);
+    double LoadExpiry=0., NextCircuitHold=0.;
+    void ExpireLoad(const AArenaRunner* Hero,const AArenaState* State);
     TWeakObjectPtr<UProceduralMeshComponent> Attachment;
     uint8 Worn=255;
     FArenaHeldFlash HeldFlash;

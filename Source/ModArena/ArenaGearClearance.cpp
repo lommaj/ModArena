@@ -299,7 +299,8 @@ class FRun final : public IAutomationLatentCommand
         using ArenaCatalog::EForm;
         const bool Banks=Entry.Form==EForm::Chorus;
         const bool CheckMeter=Shot()==FReadback::Ready && (Entry.Form==EForm::Pulse || Banks ||
-            Entry.Form==EForm::Vault || Entry.Form==EForm::Translocator || Entry.Form==EForm::ImpactHammer);
+            Entry.Form==EForm::Vault || Entry.Form==EForm::Wisp || Entry.Form==EForm::Minigun ||
+            Entry.Form==EForm::Duet || Entry.Form==EForm::Translocator || Entry.Form==EForm::ImpactHammer);
         if((CheckEdges || CheckMeter) && !Edge.Open(PC)) return TEXT("viewport projection");
         const bool Sleeve=Entry.Form==ArenaCatalog::EForm::Sleeve;
         const bool TwoHands=!Sleeve && Entry.Form!=ArenaCatalog::EForm::Flux &&

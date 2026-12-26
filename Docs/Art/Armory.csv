@@ -8,7 +8,7 @@ Armory,Pickups/Armory/Actions/SM_BFG10K_Action.uasset,9323A63E6998630657D746BDA0
 Armory,Pickups/Armory/Actions/SM_Bloom_Action.uasset,499CF075BEC7FE5653E0B7A0769E5E240F81F9AEA1D95062F623647EFEDCC16F,Project-owned Blender 5.3 hard-surface HeroWeapons157 (2K baked PBR)
 Armory,Pickups/Armory/Actions/SM_Chime_Action.uasset,B1854BBA3F107D7EAE3F0B6A640D8FA5BBBD49CBA148E517D6624AC9409B1AC1,Project-owned Blender 5.3 mechanical arsenal and PBR surfaces
 Armory,Pickups/Armory/Actions/SM_Chorus_Action.uasset,7FCEB97577502278E96F3FDE4B4367936F435924AAA5E35D4237B9B3EB513410,Project-owned Blender 5.3 mechanical arsenal and PBR surfaces
-Armory,Pickups/Armory/Actions/SM_Chorus158_Action.uasset,B6F581E32B5ECB2C70C254C4D98440EEF463D20002D0917C7ACB09961DA452C8,Project-owned Blender Chorus158 and baked PBR surfaces
+Armory,Pickups/Armory/Actions/SM_Chorus158_Action.uasset,F25AD76DBC6B38B71EA19232664C5DF09E29F324453337F469F81C18C6CB9FD1,Project-owned Blender Chorus158 and baked PBR surfaces
 Armory,Pickups/Armory/Actions/SM_Comet_Action.uasset,BBC3C13A21CE2D6D465D0CDF723C2CC9C54B13385CEC1971D36D1FC85B2556B2,Project-owned Blender 5.3 mechanical arsenal and PBR surfaces
 Armory,Pickups/Armory/Actions/SM_Comet158_Action.uasset,7980859E67D9CFBBF05DCC5BC1213FE5F33CF0FCB590F114ABFF16B81AB2ED3F,Project-owned Blender Comet158 and baked PBR surfaces
 Armory,Pickups/Armory/Actions/SM_Crown_Action.uasset,B45B61DC743621980B3B9F4E5DDD362733EA7F8D5D8D89F1DED0480A13ACAD3A,Project-owned Blender 5.3 mechanical arsenal and PBR surfaces
@@ -60,6 +60,7 @@ Armory,Pickups/Armory/Actions/SM_Vortex158_Action.uasset,C1DE6160B00D30E8D09EEA9
 Armory,Pickups/Armory/Actions/SM_Wave_Action.uasset,75755E346B92A41FE68D231BC227FE8BE9BBD998E27D0E781F8570A3CB823787,Project-owned Blender 5.3 mechanical arsenal and PBR surfaces
 Armory,Pickups/Armory/Actions/SM_Weaver_Action.uasset,D1BE6F0167F88E7B57C3CA7079DD08241373E250712DE37876AB972EDF8AA95D,Project-owned Blender 5.3 mechanical arsenal and PBR surfaces
 Armory,Pickups/Armory/Actions/SM_Wisp_Action.uasset,E2BB2FB965F349FF9AC4E2116ACC78AAFE3C37C5E0B4228FDD7BCD0AF799464A,Project-owned Blender 5.3 mechanical arsenal and PBR surfaces
+Armory,Pickups/Armory/Actions/SM_Wisp158_Action.uasset,CA70CC61EFAFE00B774B57B366DFBB92D20DF12A6F261D8BC3AB3785A2DFE5F5,Project-owned Blender Wisp158 and baked PBR surfaces
 Armory,Pickups/Armory/Actions/SM_Wrench_Action.uasset,97025715100E618BF518174FD725D5A3E9BF4141128CC2057F32577D84FB86C5,Project-owned Blender 5.3 hard-surface HeroWeapons157 (2K baked PBR)
 Armory,Pickups/Armory/Atelier/Arc158/MI_AF_Arc158_Ion.uasset,1A154C8D9349A03C90A09CEC96F3616E3BE1F300BBD69CA6D98A4BC48ECD7577,Project-owned Blender Arc158 and baked PBR surfaces
 Armory,Pickups/Armory/Atelier/Arc158/MI_AF_Hero_Arc158.uasset,B1085492509BAE7F08CD84B3AAB3EB05F3EB91DCA4A809DCE9FE0F2A3D8CEA73,Project-owned Blender Arc158 and baked PBR surfaces
@@ -67,12 +68,12 @@ Armory,Pickups/Armory/Atelier/Arc158/T_Arc158_BaseColor.uasset,738513BF0BDB5776F
 Armory,Pickups/Armory/Atelier/Arc158/T_Arc158_Emissive.uasset,A5858B5B6C1C79692515FFBD9C4B08264E2269150BD83C5859BC6B82704CE738,Project-owned Blender Arc158 and baked PBR surfaces
 Armory,Pickups/Armory/Atelier/Arc158/T_Arc158_Normal.uasset,8E8AD572D724B3AA4D5AD709553FF69E16F919493753921DF578759243B698A0,Project-owned Blender Arc158 and baked PBR surfaces
 Armory,Pickups/Armory/Atelier/Arc158/T_Arc158_ORM.uasset,C7DF8B420FABFEEFBE769AD587C93A366676FB30B0A09459E121445E76DAC8A2,Project-owned Blender Arc158 and baked PBR surfaces
-Armory,Pickups/Armory/Atelier/Chorus158/MI_AF_Chorus158_Ion.uasset,571420EDFD4C38601DCD150AD52FC3E466C81E8A4F1A52C1319887E110B339D8,Project-owned Blender Chorus158 and baked PBR surfaces
-Armory,Pickups/Armory/Atelier/Chorus158/MI_AF_Hero_Chorus158.uasset,42BD3693EF8F0EC48FF02077D9EF7C20DCB384677AC0EE2EC9DB62125242F86F,Project-owned Blender Chorus158 and baked PBR surfaces
-Armory,Pickups/Armory/Atelier/Chorus158/T_Chorus158_BaseColor.uasset,6C65BE4D6E240B44BB72CF18BB1BB22CB8FC2FC0AB521884D923F567BADFB1A1,Project-owned Blender Chorus158 and baked PBR surfaces
-Armory,Pickups/Armory/Atelier/Chorus158/T_Chorus158_Emissive.uasset,B8B08F4DFA108C91DCB0B3F2652BC566F4D59AB5BE35BA7F12E358D86B82607C,Project-owned Blender Chorus158 and baked PBR surfaces
-Armory,Pickups/Armory/Atelier/Chorus158/T_Chorus158_Normal.uasset,B49E3D360819172D6F401E8BDEE00DE9157E8755603A6652ADAEA0EBA9708269,Project-owned Blender Chorus158 and baked PBR surfaces
-Armory,Pickups/Armory/Atelier/Chorus158/T_Chorus158_ORM.uasset,EEA5BDA5094F346B68807A37A693AC6A60901D88577A0426FF3A86813D3D8725,Project-owned Blender Chorus158 and baked PBR surfaces
+Armory,Pickups/Armory/Atelier/Chorus158/MI_AF_Chorus158_Ion.uasset,F8092A67DD5B1FF06DD74A0729C12A53E67F54D9CB11F6DB913D7631FAAFF613,Project-owned Blender Chorus158 and baked PBR surfaces
+Armory,Pickups/Armory/Atelier/Chorus158/MI_AF_Hero_Chorus158.uasset,8336D81CCC5547820CCC50D8373943E53D0B46DF1AC01AA60AD350AF406265AA,Project-owned Blender Chorus158 and baked PBR surfaces
+Armory,Pickups/Armory/Atelier/Chorus158/T_Chorus158_BaseColor.uasset,1F49E6BBE5C3B1A820137A4A6BBCB7C323128F85FB6F725EC9BF1723F654122A,Project-owned Blender Chorus158 and baked PBR surfaces
+Armory,Pickups/Armory/Atelier/Chorus158/T_Chorus158_Emissive.uasset,CCF987345494CEE361F348D46E04BB7B6CE5D86D00A29451A720C4DD16F2CC49,Project-owned Blender Chorus158 and baked PBR surfaces
+Armory,Pickups/Armory/Atelier/Chorus158/T_Chorus158_Normal.uasset,6DA33F1A67DA1CE8204FD687D10CB13DF4D5228AA8CD3BCF5518C39D1CAD6D03,Project-owned Blender Chorus158 and baked PBR surfaces
+Armory,Pickups/Armory/Atelier/Chorus158/T_Chorus158_ORM.uasset,1240A199343BF63E2DD972BFA1DE705FE61A406945D1A7B9BC216B3A2EE002A7,Project-owned Blender Chorus158 and baked PBR surfaces
 Armory,Pickups/Armory/Atelier/Comet158/MI_AF_Comet158_Ion.uasset,ECE3435776E5BA01A92E602BB6C151399DDE5065C8C9A101A2ABAA5E66777F0B,Project-owned Blender Comet158 and baked PBR surfaces
 Armory,Pickups/Armory/Atelier/Comet158/MI_AF_Hero_Comet158.uasset,966FC83B130B973F5E3BDFDCFA81094DCF1B7948666A9F035810244773E25C68,Project-owned Blender Comet158 and baked PBR surfaces
 Armory,Pickups/Armory/Atelier/Comet158/T_Comet158_BaseColor.uasset,1980CD1E29CD74BD75F003E070A380E757000F6B05B96EF03C091EDC040BE250,Project-owned Blender Comet158 and baked PBR surfaces
@@ -290,6 +291,13 @@ Armory,Pickups/Armory/Atelier/Vortex158/T_Vortex158_BaseColor.uasset,3AEB0F5D459
 Armory,Pickups/Armory/Atelier/Vortex158/T_Vortex158_Emissive.uasset,23F485F65DA94121BE110FF086CDC651966F5BAEDA8C054DF44922AD0A385628,Project-owned Blender Vortex158 and baked PBR surfaces
 Armory,Pickups/Armory/Atelier/Vortex158/T_Vortex158_Normal.uasset,A0B25282253AC1B050237C2E71D3A82B50032FCF1F4FDC44315B3EA545D493B3,Project-owned Blender Vortex158 and baked PBR surfaces
 Armory,Pickups/Armory/Atelier/Vortex158/T_Vortex158_ORM.uasset,F9A088DCDC6A1FC5F044D0B7B23B5A50E3AF2CB94AA23B27B1604AE7AFD71870,Project-owned Blender Vortex158 and baked PBR surfaces
+Armory,Pickups/Armory/Atelier/Wisp158/M_AF_Wisp158_Meter.uasset,3C3F703132AE76F850DF2F387D9CAD672E5E4D4B5873F11E023D6E0FA83BBD34,Project-owned Blender Wisp158 and baked PBR surfaces
+Armory,Pickups/Armory/Atelier/Wisp158/MI_AF_Hero_Wisp158.uasset,759D468CA11338794B3295F7CEB93968B8186B13DE581FF825C81C6069A6BCBB,Project-owned Blender Wisp158 and baked PBR surfaces
+Armory,Pickups/Armory/Atelier/Wisp158/MI_AF_Wisp158_Ion.uasset,6D6292A08B5D9134190AA99C77C18D57801066B9337C59DC88E1B8C783ED65BC,Project-owned Blender Wisp158 and baked PBR surfaces
+Armory,Pickups/Armory/Atelier/Wisp158/T_Wisp158_BaseColor.uasset,A82EB5DE6C69ECC4C0CEA861C98BCA5507CB1421AEF8B97F06E0B903D3A14F61,Project-owned Blender Wisp158 and baked PBR surfaces
+Armory,Pickups/Armory/Atelier/Wisp158/T_Wisp158_Emissive.uasset,84CF2E9E7B5078890A8F4D47862E777871954CFD558693FF204DF612CADF85E3,Project-owned Blender Wisp158 and baked PBR surfaces
+Armory,Pickups/Armory/Atelier/Wisp158/T_Wisp158_Normal.uasset,60BEECFF7297746DC6B6E57EBF6657A2E1B33F95E51E26CC1556253C90A21A91,Project-owned Blender Wisp158 and baked PBR surfaces
+Armory,Pickups/Armory/Atelier/Wisp158/T_Wisp158_ORM.uasset,2A806289BCD90EA1BAA1FE2CE193AE2259B0447B109B47DC599E516B8B716461,Project-owned Blender Wisp158 and baked PBR surfaces
 Armory,Pickups/Armory/M_Anchor_Ion.uasset,BE94BCD8F60DE3B4F29D0CE33313AC01E1D0874B9B527CF1C358E2C7E1B7D2CC,Project-owned Meshy + Blender 5.3 PBR shader
 Armory,Pickups/Armory/M_Anchor_Signal.uasset,5E5CA345DBCEA649D303EC11395F81FED1D532AE30B51CFD3301AED96CFE63BA,Project-owned Meshy + Blender 5.3 PBR shader
 Armory,Pickups/Armory/M_Arc_Ion.uasset,903B33856B02C26DC302626C3AA5018523387DE19305C2697C8B67FC0A6DDFEB,Project-owned Meshy + Blender 5.3 PBR shader
@@ -416,7 +424,7 @@ Armory,Pickups/Armory/SM_BFG10K.uasset,17C828271B32765C5B2CA548F4D4A3DCA7A08C458
 Armory,Pickups/Armory/SM_Bloom.uasset,6D381981AD07EE6F30411411CA1C28859A0E4270209356F00A16C9CC78AB0514,Project-owned Blender 5.3 hard-surface HeroWeapons157 (2K baked PBR)
 Armory,Pickups/Armory/SM_Chime.uasset,1F2E69238BB9D19E53664412B9E4F1702EC59435A67AD2AF9B29A3B03BFBC469,Project-owned Blender 5.3 mechanical arsenal and PBR surfaces
 Armory,Pickups/Armory/SM_Chorus.uasset,EEC2B2FB1BEE195938078161BBB8F5D235B8A23FD6D7304F12F2725F4D64E97A,Project-owned Blender 5.3 mechanical arsenal and PBR surfaces
-Armory,Pickups/Armory/SM_Chorus158.uasset,7E0A770686DF9139D64DA02631732512DC68024345E4213253E19E4969D7F4DE,Project-owned Blender Chorus158 and baked PBR surfaces
+Armory,Pickups/Armory/SM_Chorus158.uasset,52F34F135311EBDE2028E61210853EE10D571E228705954031E6778AF975D2A5,Project-owned Blender Chorus158 and baked PBR surfaces
 Armory,Pickups/Armory/SM_Comet.uasset,F0C16C006AF0C932A92196A627FCD6F0E87049C49BB3272A36A9DE71C6F62CBC,Project-owned Blender 5.3 mechanical arsenal and PBR surfaces
 Armory,Pickups/Armory/SM_Comet158.uasset,C4E3F3514E5CA2990426C8750D0A8E73BAE90100B04B008C6CB4103C22193D7B,Project-owned Blender Comet158 and baked PBR surfaces
 Armory,Pickups/Armory/SM_Crown.uasset,664574D9FB48EA996EB1FD2805B67603F7997CC41F6DB78088215F7C23BA1D1F,Project-owned Blender 5.3 mechanical arsenal and PBR surfaces
@@ -467,6 +475,7 @@ Armory,Pickups/Armory/SM_Vortex158.uasset,93BE84264769C06BDB0E73404E82F2FF4F344A
 Armory,Pickups/Armory/SM_Wave.uasset,086BB9D0633FEF9520A8E1855AA811C1D689DBAA99D3A6F681649F0F6C6BD867,Project-owned Blender 5.3 mechanical arsenal and PBR surfaces
 Armory,Pickups/Armory/SM_Weaver.uasset,0F106AC575FDCC22642FAB754065BA1938523FB3AE6298D904096994901BDAC5,Project-owned Blender 5.3 mechanical arsenal and PBR surfaces
 Armory,Pickups/Armory/SM_Wisp.uasset,762294A97079927ABB9D6B8F89EFFC21A9E9236853D7387094086BA83CB565CC,Project-owned Blender 5.3 mechanical arsenal and PBR surfaces
+Armory,Pickups/Armory/SM_Wisp158.uasset,05031F92B1CF5506FE8622F8B4401E957F35F1129178DD00A330450CF37181C8,Project-owned Blender Wisp158 and baked PBR surfaces
 Armory,Pickups/Armory/SM_Wrench.uasset,F39A9A9CBB3DE86D549BF0750B2966AEEB2B1EF367499C7259C618BF690FAB17,Project-owned Blender 5.3 hard-surface HeroWeapons157 (2K baked PBR)
 Armory,Pickups/Armory/T_Anchor_BaseColor.uasset,A9BCA03510610FFF3BBF5395146A49A0B9967975A544A686B1FB4F15619A8DA0,Project-owned Meshy 7.5 Ultra-4K PBR texture
 Armory,Pickups/Armory/T_Anchor_Metallic.uasset,45525759114C64252FE34E090D6B0DC23853C3553FA64BBF3B1AC514CFF5E0BD,Project-owned Meshy 7.5 Ultra-4K PBR texture

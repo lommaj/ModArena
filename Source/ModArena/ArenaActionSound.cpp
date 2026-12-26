@@ -225,7 +225,9 @@ void UArenaGearPool::HearAction(FVector From,int32 SourceId,uint8 Slot,bool Alte
             Period=Stock;
             if(Shooter && Shooter->HasteTime>0.f) Period*=.74f;
         }
-        Action.Fire(Period,Animate,Alternate);
+        // Runner-mounted carousel motion comes from replicated loads.
+        // Snapshot bots have no runner inventory and index on their shot.
+        if(!Shooter || Row->Form!=ArenaCatalog::EForm::Wisp) Action.Fire(Period,Animate,Alternate);
         if(!Animate) return;
         if(Mounted && !Melee && (!Alternate || FireAlt) && Flash.Section!=INDEX_NONE)
             Flash.Remaining=Carbine || S->Playlist=="SALTRUN"?.025f:.038f;

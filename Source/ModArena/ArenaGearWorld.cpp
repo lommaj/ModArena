@@ -69,8 +69,16 @@ void UArenaGear::UpdatePresentation(AArenaRunner* Hero,AArenaState* State,float 
         ArenaView::DrawHeldReload(Attachment.Get(),State,ArenaCatalog::EForm(Visual),Progress);
     }
     if(Field && !Mask) Progress=Field->LoadProgress();
+    if(HeldAction.MeterSize){
+        const auto Load=LoadCue();
+        HeldAction.SyncMeter(Load.Count);
+        if(HeldAction.MeterSize==6){
+            const auto* Viewer=PC?Cast<AArenaRunner>(PC->GetPawn()):nullptr;
+            const bool Animate=Viewer && !Viewer->bStableView && !Viewer->bReduced && Viewer->EffectsPreset!=0;
+            HeldAction.IndexWisp(Load,Animate,CircuitPlay::FTriggerState::RocketLoadIntervalSec*(Hero->HasteTime>0.f?.74f:1.f));
+        }
+    }
     HeldAction.Advance(Dt,Progress);
-    if(HeldAction.VaultMeter) HeldAction.SyncVault(VaultReadout());
     if(Visual==uint8(ArenaCatalog::EForm::Translocator))
         HeldAction.SyncCradle(State->HasDeployedBeacon(Hero->Scorecard()->GetPlayerId()));
     if(Field && !Mask && Visual==uint8(ArenaCatalog::EForm::Weaver))

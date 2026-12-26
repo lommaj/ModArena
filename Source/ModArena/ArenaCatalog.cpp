@@ -46,7 +46,7 @@ const FRow Circuit[CircuitSize]={
     CircuitRow(CircuitPlay::Needle,TEXT("NEEDLE"),TEXT("needle"),{.61f,.18f,1.f},EForm::Needle,TEXT("lens"),6,TEXT("/Game/Pickups/Armory/SM_Needle")),
     CircuitRow(CircuitPlay::Nexus,TEXT("NEXUS"),TEXT("nexus"),{.028f,.76f,1.f},EForm::Nexus,TEXT("resonance"),5,TEXT("/Game/Pickups/Armory/SM_Nexus")),
     CircuitRow(CircuitPlay::Bloom,TEXT("BLOOM"),TEXT("bloom"),{.41f,1.f,.042f},EForm::Bloom,TEXT("split"),4,TEXT("/Game/Pickups/Armory/SM_Bloom")),
-    CircuitRow(CircuitPlay::Wisp,TEXT("WISP"),TEXT("wisp"),{.56f,.78f,1.f},EForm::Wisp,TEXT("guide"),7,TEXT("/Game/Pickups/Armory/SM_Wisp")),
+    CircuitRow(CircuitPlay::Wisp,TEXT("WISP"),TEXT("wisp"),{.56f,.78f,1.f},EForm::Wisp,TEXT("guide"),7,TEXT("/Game/Pickups/Armory/SM_Wisp158")),
     CircuitRow(CircuitPlay::Crown,TEXT("CROWN"),TEXT("crown"),{1.f,.43f,.038f},EForm::Crown,TEXT("control"),8,TEXT("/Game/Pickups/Armory/SM_Crown")),
     CircuitRow(CircuitPlay::ImpactHammer,TEXT("HAMMER"),TEXT("impacthammer"),{1.f,.64f,.12f},EForm::ImpactHammer,TEXT("melee"),0,TEXT("/Game/Pickups/Armory/SM_ImpactHammer158")),
     CircuitRow(CircuitPlay::Minigun,TEXT("MINIGUN"),TEXT("minigun"),{.86f,.52f,.14f},EForm::Minigun,TEXT("rotary"),5,TEXT("/Game/Pickups/Armory/SM_Minigun")),

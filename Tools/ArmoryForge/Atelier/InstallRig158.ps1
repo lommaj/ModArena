@@ -3,7 +3,7 @@
 [CmdletBinding()]
 param(
     [Parameter(Mandatory)][string]$Stage,
-    [ValidateSet('Pulse158','Glacier158','Prism158','Arc158','Eclipse158','Flux158','Vortex158','Comet158','Vault158','Wisp158','Chorus158','Translocator158','ImpactHammer158',IgnoreCase=$false)][string]$Id,
+    [ValidateSet('Pulse158','Glacier158','Prism158','Arc158','Eclipse158','Flux158','Vortex158','Comet158','Vault158','Wisp158','Chorus158','Duet158','Translocator158','ImpactHammer158','Minigun158',IgnoreCase=$false)][string]$Id,
     [string]$EngineRoot="$HOME/Epic Games/UE_5.9",
     [switch]$UseVerified,
     [switch]$Install
@@ -28,7 +28,7 @@ if($Stage -eq $root -or $Stage.StartsWith("$root\", [StringComparison]::OrdinalI
 }
 # Only the selected identifier influences filenames. Never take paths from a manifest or receipt.
 $rig=Get-Content -LiteralPath "$Stage/rig.json" -Raw | ConvertFrom-Json -AsHashtable
-if($rig.id -isnot [string] -or $rig.id -cnotin 'Pulse158','Glacier158','Prism158','Arc158','Eclipse158','Flux158','Vortex158','Comet158','Vault158','Wisp158','Chorus158','Translocator158','ImpactHammer158' -or ($Id -and $Id -cne $rig.id)){
+if($rig.id -isnot [string] -or $rig.id -cnotin 'Pulse158','Glacier158','Prism158','Arc158','Eclipse158','Flux158','Vortex158','Comet158','Vault158','Wisp158','Chorus158','Duet158','Translocator158','ImpactHammer158','Minigun158' -or ($Id -and $Id -cne $rig.id)){
     throw 'Expected a supported rig.json id matching the requested rig.'
 }
 $Id=$rig.id
@@ -45,6 +45,10 @@ $contacts=if($Id -ceq 'Pulse158'){
     @{grip_r=0,0,-6.5;grip_l=4,-1.5,-7.5;muzzle=26,0,0.5}
 }elseif($Id -ceq 'ImpactHammer158'){
     @{grip_r=2,0,-9;grip_l=18,0,-6.5;muzzle=42,0,0}
+}elseif($Id -ceq 'Minigun158'){
+    @{grip_r=2,0,-9.5;grip_l=21,0,-7;muzzle=62,0,-1}
+}elseif($Id -ceq 'Duet158'){
+    @{grip_r=0,0,-6.5;grip_l=4,-1.5,-7.5;muzzle=23.5,0,1.61}
 }elseif($Id -ceq 'Vault158'){
     @{grip_r=2,0,-9;grip_l=17,0,-7;muzzle=40.5,0,-1.62}
 }elseif($Id -ceq 'Wisp158'){
@@ -214,7 +218,7 @@ foreach($mesh in (@($stock)+$moving)){
     foreach($bounds in $rig.bounds[$mesh],$results.meshes[$mesh].bounds_cm){
         $front=[double]$bounds[1][0]
         $tip=[double]$rig.muzzle[0]
-        if($Id -cin 'Translocator158','ImpactHammer158'){
+        if($Id -cin 'Translocator158','ImpactHammer158','Minigun158'){
             if(![double]::IsFinite($front) -or ($mesh -ceq $stock -and $front -ge $tip) -or
                ($mesh -ceq $action -and [Math]::Abs($front-$tip) -gt .05)){throw "Invalid moving tip bound for $mesh"}
             continue

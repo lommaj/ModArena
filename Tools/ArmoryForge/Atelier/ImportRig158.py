@@ -22,6 +22,8 @@ CONTACTS = {
     'Flux158': ((-2, 0, -6), None, (28, 0, -3.84)),
     'Translocator158': ((0, 0, -6.5), (4, -1.5, -7.5), (26, 0, .5)),
     'ImpactHammer158': ((2, 0, -9), (18, 0, -6.5), (42, 0, 0)),
+    'Minigun158': ((2, 0, -9.5), (21, 0, -7), (62, 0, -1)),
+    'Duet158': ((0, 0, -6.5), (4, -1.5, -7.5), (23.5, 0, 1.61)),
     'Vault158': ((2, 0, -9), (17, 0, -7), (40.5, 0, -1.62)),
     'Wisp158': ((3, 0, -9.5), (19, 0, -7.5), (41, 0, -.59)),
     'Chorus158': ((2, 0, -9), (19, 0, -6.5), (46.5, 0, -2.22)),
@@ -84,10 +86,10 @@ def check_tip(label, front, muzzle):
     if label == 'SM_Wisp158_Action':
         require(front < muzzle, f'Wisp carousel must stay behind the fixed nose at X={muzzle} cm')
         return
-    if label in ('SM_Translocator158_Action', 'SM_ImpactHammer158_Action'):
+    if label in ('SM_Translocator158_Action', 'SM_ImpactHammer158_Action', 'SM_Minigun158_Action'):
         require(abs(front - muzzle) <= .05, f'{label} moving tip at X={front} cm')
         return
-    if label in ('SM_Translocator158', 'SM_ImpactHammer158'):
+    if label in ('SM_Translocator158', 'SM_ImpactHammer158', 'SM_Minigun158'):
         require(front < muzzle, f'{label} must end behind the moving tip')
         return
     # Flux contacts the target with its moving rim, ahead of the fixed fork.

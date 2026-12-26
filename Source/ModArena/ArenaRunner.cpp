@@ -965,17 +965,28 @@ void AArenaRunner::Tick(float Dt)
     // leave the camera at the player's saved field of view.
     bool AcceptedLook=false;
     const int32 PreviousBio=CircuitTrigger.BioChargeCount;
-    bool HoldingBio=false;
+    const int32 PreviousRockets=CircuitTrigger.LoadedCount;
+    bool HoldingBio=false,HoldingRockets=false;
     ON_SCOPE_EXIT {
-        // A menu, loss of control or switch (including directly to Wisp)
-        // cancels the held glob. Never discharge it upon resuming play.
-        if(!HoldingBio && CircuitTrigger.BioChargeCount){
+        // Menu, loss of control and direct switching between charged
+        // weapons cancel the old hold, including its tight-volley modifier.
+        if(!HoldingBio){
             CircuitTrigger.BioChargeCount=0;
             CircuitTrigger.BioChargeSec=0.f;
         }
-        if(PreviousBio!=CircuitTrigger.BioChargeCount)
-            if(auto* BioGear=FindComponentByClass<UArenaGear>())
-                BioGear->PublishVaultHold(uint8(CircuitTrigger.BioChargeCount));
+        if(!HoldingRockets){
+            CircuitTrigger.LoadedCount=0;
+            CircuitTrigger.ChargeSec=0.f;
+            CircuitTrigger.bTightVolley=false;
+        }
+        if(PreviousBio!=CircuitTrigger.BioChargeCount || PreviousRockets!=CircuitTrigger.LoadedCount){
+            if(auto* LoadGear=FindComponentByClass<UArenaGear>()){
+                if(PreviousBio!=CircuitTrigger.BioChargeCount)
+                    LoadGear->PublishCircuitHold(CircuitPlay::Vault,uint8(CircuitTrigger.BioChargeCount));
+                if(PreviousRockets!=CircuitTrigger.LoadedCount)
+                    LoadGear->PublishCircuitHold(CircuitPlay::Wisp,uint8(CircuitTrigger.LoadedCount));
+            }
+        }
         if(!AcceptedLook) WeaponFocus.Reset();
         if(State->bFromLobby && !bPractice && !bSessionTest) UpdateViewModel(State,Dt);
     };
@@ -1375,11 +1386,13 @@ void AArenaRunner::Tick(float Dt)
                 if(!bStableView && !bReduced && EffectsPreset!=0) RecoilPitchVel+=FMath::Min(28.f,16.f+FireCount*2.8f);
                 LocalPulsePeriod=UArenaGear::Delay(this,bTight);
                 NextPulse=LocalPulsePeriod;
+                if(GetNetMode()==NM_Client){
+                    CircuitGear->ShowLoadRelease(ActiveSlot,FireCount);
+                    if(auto* Pool=State->FindComponentByClass<UArenaGearPool>()) Pool->PredictLocalAction(this,bTight);
+                }
                 ServerCircuitVolley(CircuitPlay::Wisp,bTight,FireCount);
-            }
+            }else HoldingRockets=CircuitTrigger.LoadedCount>0;
             return;
-        }else if(CircuitTrigger.LoadedCount>0 && ActiveSlot!=CircuitPlay::Wisp){
-            CircuitTrigger.Reset(ActiveSlot);
         }
         // UT99 GES Bio-Rifle (Vault) progressive RMB charge 1..5 -> Mega-Glob splitting into 1..5 sticky droplets!
         if(ActiveSlot==CircuitPlay::Vault && (Input.bSecondaryHeld || CircuitTrigger.BioChargeCount>0)){
@@ -1408,7 +1421,7 @@ void AArenaRunner::Tick(float Dt)
                 LocalPulsePeriod=UArenaGear::Delay(this,true);
                 NextPulse=LocalPulsePeriod;
                 if(GetNetMode()==NM_Client){
-                    CircuitGear->ShowVaultRelease(FireBio);
+                    CircuitGear->ShowLoadRelease(ActiveSlot,FireBio);
                     if(auto* Pool=State->FindComponentByClass<UArenaGearPool>()) Pool->PredictLocalAction(this,true);
                 }
                 ServerCircuitVolley(CircuitPlay::Vault,true,FireBio);
@@ -1475,7 +1488,12 @@ void AArenaRunner::Tick(float Dt)
         NextPulse=ArenaCadence::Restart(LocalPulsePeriod,NextPulse,Dt,SameHold);
         if(GetNetMode()==NM_Client){
             if(CircuitGear && CircuitGear->DisplaySlot()==CircuitPlay::Vault && CircuitGear->Charges(CircuitPlay::Vault)>0)
-                CircuitGear->ShowVaultRelease(1);
+                CircuitGear->ShowLoadRelease(CircuitPlay::Vault,1);
+            if(CircuitGear && CircuitGear->DisplaySlot()==CircuitPlay::Wisp && Heavy){
+                const auto Alt=CircuitPlay::Rule(CircuitPlay::Wisp,true);
+                if(CircuitGear->Charges(CircuitPlay::Wisp)>=Alt.Cost)
+                    CircuitGear->ShowLoadRelease(CircuitPlay::Wisp,Alt.Count,true);
+            }
             if(auto* Pool=State->FindComponentByClass<UArenaGearPool>()) Pool->PredictLocalAction(this,Heavy);
         }
         if(Salt && !Blade && !Heavy && !HasAuthority())

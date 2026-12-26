@@ -626,7 +626,10 @@ bool AArenaMode::PlayCore(ACharacter* Who,uint8 Core,bool Heavy,FVector Start,FV
                     Hero->GuidedMissileId=Orb.NetId;
                     Hero->ForceNetUpdate();
                 }
-                if(Core==CircuitPlay::Vault && CircuitGear) CircuitGear->ShowVaultRelease(Heavy?Orb.Path.ChargeCount:1);
+                if(!Lane && CircuitGear){
+                    if(Core==CircuitPlay::Vault) CircuitGear->ShowLoadRelease(Core,Heavy?Orb.Path.ChargeCount:1);
+                    if(Core==CircuitPlay::Wisp) CircuitGear->ShowLoadRelease(Core,R.Count,Heavy);
+                }
                 CoreSim->Circuit.Add(MoveTemp(Orb));
             }
             if(Hero) Hero->Feedback(Heavy?5:4);
@@ -962,7 +965,7 @@ bool AArenaMode::PlayCircuitVolley(AArenaRunner* Who,uint8 Slot,bool bTight,uint
         Orb.Life=Gear->InventoryLife();
         Orb.NetId=++NextOrbId;
         CoreSim->Circuit.Add(MoveTemp(Orb));
-        Gear->ShowVaultRelease(BioCount);
+        Gear->ShowLoadRelease(Slot,BioCount);
         Who->Feedback(BioCount>=4?5:4);
         return true;
     }
@@ -1000,6 +1003,7 @@ bool AArenaMode::PlayCircuitVolley(AArenaRunner* Who,uint8 Slot,bool bTight,uint
         Orb.NetId=++NextOrbId;
         CoreSim->Circuit.Add(MoveTemp(Orb));
     }
+    Gear->ShowLoadRelease(Slot,SafeCount);
     Who->Feedback(bTight?5:4);
     return true;
 }
