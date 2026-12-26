@@ -2839,7 +2839,8 @@ void AArenaRunner::UpdateViewModel(const AArenaState* State,float Dt)
                 (Model.Form==EForm::Nexus || Model.Form==EForm::Prism)?Model.LightColor:
                 FLinearColor(1.f,.72f,.28f);
             Light->SetLightColor(FlashCol.ToFColor(true));
-            const bool Compact=Model.Form==EForm::Pulse || Model.Form==EForm::Minigun || Model.Form==EForm::M4A1S;
+            const bool Compact=Model.Form==EForm::Pulse || Model.Form==EForm::Minigun ||
+                Model.Form==EForm::M4A1S || Model.Form==EForm::Vault;
             Light->SetAttenuationRadius(Compact?125.f:360.f);
             const float Scale=ArenaView::GunFlashScale(Model.Form);
             Light->SetIntensity(Power*(Compact?10.f*Scale:42.f*FMath::Clamp(Scale,.6f,2.f)));
@@ -4128,6 +4129,14 @@ bool FArenaVaultCueTest::RunTest(const FString&)
         Joint(First->Grip.Get(),TEXT("thumb_03"),{-5.40,-3.29,-7.11});
     };
     CheckVaultHands();
+    Viewer->Flash=.085f;
+    Viewer->UpdateViewModel(State,1.f/60);
+    const auto* Lamp=First->MuzzleLight.Get();
+    TestTrue(TEXT("Vault lights the nozzle without flooding the target"),Lamp &&
+        Lamp->Intensity>0.f && Lamp->Intensity<=9.01f && Lamp->AttenuationRadius<=125.f);
+    Viewer->Flash=0.f;
+    Viewer->UpdateViewModel(State,1.f/60);
+    TestTrue(TEXT("Vault lamp clears after launch"),Lamp && Lamp->Intensity==0.f);
     Own->ServerCircuitHold_Implementation(Slot,1,2);
     Own->ServerCircuitHold_Implementation(Slot,5,3);
     TestTrue(TEXT("Old life and manufactured release rejected"),Own->LoadState==0);

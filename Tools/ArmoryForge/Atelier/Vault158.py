@@ -30,6 +30,10 @@ SOCKETS = dict(grip_r=(2,0,-9),grip_l=(17,0,-7),muzzle=(40.5,0,-1.62))
 SUPPORT = (17.8418,1.5634,-10.65)  # +36 degrees around the post, reflected in UE.
 AXIS = -1.62
 TAIL = .55
+CHEEK = [(2.82,-.94),(4.28,-.74),(7.55,-.7),(9.16,.12),(12.44,1.96),
+         (18.59,2.31),(19.74,2.1),(20.33,1.53),(20.61,.04),(21.24,-.63),
+         (21.43,-2.36),(20.82,-2.88),(15.72,-2.81),(13.2,-2.25),
+         (4.39,-2.13),(3.,-1.73)]
 
 
 def gel_layers():
@@ -236,6 +240,54 @@ def saddle_finish(mat):
     link(op('SUBTRACT',grain,dent,0,-2180),bump.inputs['Height'])
 
 
+def cheek_finish(mat):
+    # Expose the warm alloy only where the panel lip has been rubbed.
+    # Measure in the same X,Z space as the machined outline on either side.
+    finish(mat,span=13.6,amount=.81,offset=(.58,.36,.47))
+    width,height = 1024,384
+    x = 1.+22.*(np.arange(width)+.5)/width
+    z = -4.+8.*(np.arange(height)[:,None]+.5)/height
+    distance = np.full((height,width),np.inf)
+    for (a,b),(c,d) in zip(CHEEK,CHEEK[1:]+CHEEK[:1]):
+        u,v = c-a,d-b
+        t = np.clip(((x-a)*u+(z-b)*v)/(u*u+v*v),0.,1.)
+        distance = np.minimum(distance,np.hypot(x-a-u*t,z-b-v*t))
+    rng = np.random.default_rng(90158)
+    grain = .028*rng.standard_normal(distance.shape)
+    rub = .054*np.sin(3.9*x+5.4*z)+.048*np.sin(6.7*x-7.1*z)+.025*np.sin(24.*x+16.*z)
+    worn = np.clip(12.*(.128+grain+rub-distance),0.,1.)
+    rgba = np.ones((height,width,4),dtype=np.float32)
+    rgba[:,:,:3] = worn[:,:,None]
+    mask = bpy.data.images.new('Vault worn lip',width=width,height=height,alpha=False,float_buffer=True)
+    mask.colorspace_settings.name = 'Non-Color'
+    mask.pixels.foreach_set(rgba.ravel())
+    mask.pack()
+    nt = mat.node_tree
+    link = nt.links.new
+    shader = next(n for n in nt.nodes if n.type=='BSDF_PRINCIPLED')
+    pos = next(n for n in nt.nodes if n.type=='TEX_COORD').outputs['Object']
+    split = nt.nodes.new('ShaderNodeSeparateXYZ')
+    split.location = (-1300,-1500)
+    link(pos,split.inputs[0])
+    uv = nt.nodes.new('ShaderNodeCombineXYZ')
+    uv.location = (-830,-1470)
+    for k,(axis,lo,hi) in enumerate([('X',1.,23.),('Z',-4.,4.)]):
+        m = nt.nodes.new('ShaderNodeMapRange')
+        m.location = (-1080,-1250-k*330)
+        m.inputs['From Min'].default_value = lo
+        m.inputs['From Max'].default_value = hi
+        link(split.outputs[axis],m.inputs['Value'])
+        link(m.outputs['Result'],uv.inputs[k])
+    tex = nt.nodes.new('ShaderNodeTexImage')
+    tex.location = (-620,-1430)
+    tex.image = mask
+    link(uv.outputs[0],tex.inputs['Vector'])
+    for i,(key,value) in enumerate([('Base Color',(.32,.211,.098)),('Metallic',(.77,)*3),('Roughness',(.29,)*3)]):
+        inp = shader.inputs[key]
+        mixed = forge.make_mix_rgba(nt.nodes,nt.links,tex.outputs[0],inp.links[0].from_socket,value,loc=(-270+i*215,-1280))
+        link(mixed,inp)
+
+
 def palette():
     forge.MAT_DEFS.update({
         'Brass': ((.681,.565,.346),.78,.211,.376,(.86,.729,.52),2.7,(2,4,2),(0,0,0),0,.049,'metal'),
@@ -244,11 +296,15 @@ def palette():
         'Green': ((.756,.949,.12),.19,.19,.34,(.77,.88,.49),2.4,(1,3,2),(.49,.91,.025),.96,.02,'paint'),
         'Gel': ((.723,.874,.131),.14,.15,.32,(.78,.83,.46),1.5,(1,11,4),(0,0,0),0,.02,'paint'),
         'Char': ((.211,.213,.223),.62,.26,.43,(.48,.45,.46),2.9,(1,7,3),(0,0,0),0,.071,'cast'),
+        'Cheek': ((.269,.263,.25),.47,.32,.51,(.59,.491,.324),2.3,(2,3,1),(0,0,0),0,.05,'cast'),
         'Black': ((.077,.071,.087),.14,.46,.58,(.136,.134,.125),5,(1,2,4),(0,0,0),0,.058,'grip'),
     })
     mats = forge.build_procedural_materials(GLOW,3)
-    for name in ('Ivory','Brass','Burnt','Char'):
+    for name in ('Ivory','Brass','Burnt'):
         studio.scuff(mats[name],(.59,.53,.48))
+    studio.scuff(mats['Char'],(.24,.17,.096))
+    finish(mats['Char'],span=17.,amount=.81,offset=(.4,.57,.27))
+    cheek_finish(mats['Cheek'])
     saddle_finish(mats['Brass'])
     gel_material(mats['Gel'])
     return mats
@@ -300,18 +356,20 @@ def casting(b):
         for x in (2.13,22.427):
             b.box(x,s*5.74,1.585,2.89,1.146,3.984,'Brass',.45,3)
             fastener(b,x,s*6.312,.814,.444)
-        # Inset enamel drop on both cheeks.
+        # The stamped cheek sits on a dark gasket below the two saddles.
+        gasket = [(12.+(x-12.)*1.033,1.115*z) for x,z in CHEEK]
+        b.prism_xz(gasket,4.48*s,5.688*s,'BlackRubber',.07,1)
+        b.prism_xz(CHEEK,5.423*s,5.875*s,'Cheek',.122,2)
         b.prism_xz([(16.85,1.851),(17.911,.135),(17.989,-.476),(17.78,-.964),
                     (17.361,-1.258),(16.85,-1.369),(16.339,-1.258),(15.92,-.964),
-                    (15.71,-.476),(15.788,.135)],5.28*s,5.745*s,'Ivory',.08,2)
-        b.prism_xz([(2.,-1.874),(13.6,-1.874),(16.7,-2.637),(23.97,-2.62),
-                    (26.146,-3.362),(18.648,-3.48),(13.31,-2.82),(2.33,-2.82)],
-                   4.020*s,5.45*s,'BlackRubber',.14,2)
-    for x,w,r,mat,edge in [(29.217,3.128,5.016,'Char',.342),(30.502,1.96,5.393,'Black',.238),
-                           (31.172,1.356,5.584,'Char',.198),(31.917,.539,5.089,'Burnt',.115),
-                           (35.105,6.812,1.954,'Black',.152),(38.57,1.775,1.864,'Char',.244),
-                           (39.809,1.228,1.562,'Black',.114)]:
-        b.cyl(x,0,AXIS,w,r,0,mat,n=48,bevel=edge,segs=2)
+                    (15.71,-.476),(15.788,.135)],5.71*s,6.026*s,'Ivory',.073,2)
+    # Spend the fixed mesh budget on the visible side panels. Keep the
+    # moving collar intact and simplify the spindle and its recessed rings.
+    for x,w,r,mat,edge,n in [(29.217,3.128,5.016,'Char',.342,48),(30.502,1.96,5.393,'Black',.238,36),
+                             (31.172,1.356,5.584,'Char',.198,48),(31.917,.539,5.089,'Burnt',.115,40),
+                             (35.105,6.812,1.954,'Black',.152,24),(38.57,1.775,1.864,'Char',.244,32),
+                             (39.809,1.228,1.562,'Black',.114,32)]:
+        b.cyl(x,0,AXIS,w,r,0,mat,n=n,bevel=edge,segs=2)
     b.cyl(40.422,0,AXIS,.156,1.251,.889,'Green',n=48,bevel=.023)
     b.cyl(-6.279,0,TAIL,1.068,3.71,0,'Black',n=48,bevel=.263,segs=3)
     b.cyl(-6.613,0,TAIL,.458,3.512,3.189,'Burnt',n=48,bevel=.083)
@@ -322,7 +380,7 @@ def casting(b):
 
 def handles(b):
     # Separate fixed grips. The short front post seats the raised support
-    # palm. The raked rubber rear grip keeps the full thumb ledge.
+    # palm. A flared rubber saddle supports the thumb under the round tail.
     b.cyl(17.,0,-5.115,2.019,3.059,0,'Brass',n=24,axis='Z',bevel=.24,segs=3,r_outer2=3.465)
     b.cyl(17.,0,-10.059,8.711,1.943,0,'Char',n=20,axis='Z',bevel=.194,segs=2)
     for i in range(5):
@@ -331,7 +389,15 @@ def handles(b):
     b.cyl(17.,0,-14.57,.144,1.58,1.32,'Gunmetal',n=20,axis='Z',bevel=.046)
     b.prism_xz([(-5.08,-2.134),(4.44,-3.132),(6.31,-4.654),(4.812,-5.12),
                 (-3.62,-5.12),(-5.08,-3.05)],-3.037,3.037,'Burnt',.321,3)
-    b.box(-2.154,0,-5.024,4.518,8.889,.869,'BlackRubber',.245,3)
+    def saddle(x,reach,base):
+        return x,[(-1.95,-2.13),(-2.14,-3.38),(-1.93,base+.97),(-1.26,base+.61),
+                  (reach-.72,base+.18),(reach-.31,base),(reach-.1,base+.062),
+                  (reach,base+.31),(reach-.09,base+.68),(reach-.51,base+1.14),
+                  (3.07,-2.28),(2.48,-1.42)]
+    b.loft_x([saddle(*row) for row in [
+        (-5.46,3.33,-4.3),(-5.12,4.022,-5.07),(-4.49,4.52,-5.667),
+        (-4.1,4.55,-5.667),(-3.46,4.41,-5.411),(-2.07,3.82,-5.241),
+        (-.56,3.23,-5.129),(.73,2.96,-5.015)]],'BlackRubber',0)
     b.prism_xz([(1.61,-3.77),(5.94,-3.77),(4.18,-9.66),(2.99,-14.66),
                 (-1.25,-14.66),(-.21,-9.)],-1.78,1.78,'Char',.42,3)
     for i in range(5):
