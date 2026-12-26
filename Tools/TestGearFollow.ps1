@@ -8,9 +8,11 @@ param(
     [string]$EngineRoot="$HOME\Epic Games\UE_5.9",
     [ValidateRange(80,360)][int]$TimeoutSeconds=160,
     [ValidatePattern('^[0-9]{8}-[0-9]{6}-[0-9]+\z')][string]$ReviewRun,
-    [ValidateCount(3,3)][ValidateSet('Amber','Jade','Orchid','Ash')][string[]]$Appearances
+    [ValidateCount(3,3)][ValidateSet('Amber','Jade','Orchid','Ash')][string[]]$Appearances,
+    [switch]$LegacyPulse
 )
 $ErrorActionPreference='Stop'
+if($LegacyPulse -and !$ReviewRun){throw 'Use -LegacyPulse only with -ReviewRun for pre-migration evidence.'}
 Set-StrictMode -Version Latest
 $root=Split-Path -Parent $PSScriptRoot
 $module="$root\Binaries\Win64\UnrealEditor-ModArena.dll"
@@ -218,7 +220,7 @@ if(!$ReviewRun){Invoke-GearFollow}
 $report=Confirm-GearFollow
 if($Appearances){
     . "$PSScriptRoot\ConfirmGearAppearances.ps1"
-    $report.appearances=Confirm-GearAppearances -Folder $folder -Mode DM -Outfits $Appearances
+    $report.appearances=Confirm-GearAppearances -Folder $folder -Mode DM -Outfits $Appearances -LegacyPulse:$LegacyPulse
 }
 if(!$ReviewRun){$report | ConvertTo-Json -Depth 5 | Set-Content -LiteralPath "$folder\report.json"}
 "PASS DM follow, viewer motion preference, live switch, permission loss, watched player leaving and two respawns. Server session $($report.session)."

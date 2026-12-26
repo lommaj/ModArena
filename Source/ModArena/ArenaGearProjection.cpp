@@ -275,18 +275,53 @@ bool FArenaGearProjection::RunTest(const FString&)
     }
     // Check the player-facing bars on both displays, excluding the mirrored
     // set concealed behind the housing. Use imported Ion faces, not bounds.
-    TArray<FVector> Gauges,GlacierSlit;
+    TArray<FVector> Gauges,GlacierSlit,PulseMeter;
     bool ReceiverBars=false,CuffBars=false;
     for(int32 K=0;K<Items.Num();++K){
         const bool Glacier=Items[K]->Form==ArenaCatalog::EForm::Beam;
-        if(!Glacier && Items[K]->Form!=ArenaCatalog::EForm::Sleeve) continue;
+        const bool Pulse=Items[K]->Form==ArenaCatalog::EForm::Pulse;
+        if(!Pulse && !Glacier && Items[K]->Form!=ArenaCatalog::EForm::Sleeve) continue;
         const auto& LOD=Meshes[K]->GetRenderData()->LODResources[0];
         const auto Indices=LOD.IndexBuffer.GetArrayView();
         const int32 Ion=Meshes[K]->GetMaterialIndex(TEXT("Ion"));
+        const auto& Vertices=LOD.VertexBuffers.StaticMeshVertexBuffer;
+        if(Pulse && (Meshes[K]->GetName()!=TEXT("SM_Pulse158") || !Vertices.GetTexCoordData() ||
+           Vertices.GetNumTexCoords()<2 || Vertices.GetNumVertices()!=LOD.VertexBuffers.PositionVertexBuffer.GetNumVertices())){
+            AddError(TEXT("Missing Pulse cassette or UV1 data"));return false;
+        }
+        bool Occupied[9][7]={};
+        int32 Cells=0;
         for(const auto& Section:LOD.Sections){
             if(Section.MaterialIndex!=Ion) continue;
+            if(uint64(Section.FirstIndex)+3ull*Section.NumTriangles>uint64(Indices.Num())){
+                AddError(TEXT("Invalid gauge section"));return false;
+            }
+            int32 TriangleCell=INDEX_NONE;
             for(uint32 I=0;I<Section.NumTriangles*3;++I){
-                const FVector V(LOD.VertexBuffers.PositionVertexBuffer.VertexPosition(Indices[Section.FirstIndex+I]));
+                const uint32 J=Indices[Section.FirstIndex+I];
+                if(J>=LOD.VertexBuffers.PositionVertexBuffer.GetNumVertices()){AddError(TEXT("Invalid gauge index"));return false;}
+                const FVector V(LOD.VertexBuffers.PositionVertexBuffer.VertexPosition(J));
+                if(Pulse){
+                    // Match Pulse158.py's sheared cassette in UE space. Every
+                    // corner must tag its own physical row, including bevels.
+                    constexpr int32 Heights[]={1,2,3,5,7,4,3,2,1};
+                    const auto UV=Vertices.GetVertexUV(J,1);
+                    if(V.ContainsNaN() || UV.ContainsNaN()){AddError(TEXT("Nonfinite Pulse meter data"));return false;}
+                    const int32 Col=FMath::RoundToInt32((V.X-27.99)/1.32)+4;
+                    const int32 Row=FMath::RoundToInt32((V.Z+.30)/.435);
+                    if(Col<0 || Col>=9 || Row<0 || Row>=Heights[Col] ||
+                       FMath::Abs(V.X-(27.99+1.32*(Col-4)))>.406 || FMath::Abs(V.Z-(.435*Row-.30))>.161 ||
+                       FMath::Abs(V.Y+5.208+.107*(V.X-20.))>.038 ||
+                       FMath::Abs(UV.X-(Row+.5)/7.)>.001 || FMath::Abs(UV.Y-.5)>.001){
+                        AddError(FString::Printf(TEXT("Bad Pulse cell %d,%d UV1 %.4f,%.4f"),Col,Row,UV.X,UV.Y));return false;
+                    }
+                    const int32 Cell=Col*7+Row;
+                    if(I%3==0) TriangleCell=Cell;
+                    else if(TriangleCell!=Cell){AddError(TEXT("Pulse face bridges meter cells"));return false;}
+                    if(!Occupied[Col][Row]){Occupied[Col][Row]=true;++Cells;}
+                    PulseMeter.Add(V);
+                    continue;
+                }
                 if(Glacier){GlacierSlit.Add(V);continue;}
                 if(V.Y>=0.) continue;
                 Gauges.Add(V);
@@ -294,6 +329,7 @@ bool FArenaGearProjection::RunTest(const FString&)
                 CuffBars|=V.X<0.;
             }
         }
+        if(Pulse && !TestEqual(TEXT("Pulse cassette cells with UV1 row tags"),Cells,28)) return false;
     }
     if(!TestTrue(TEXT("Both Lance displays have visible Ion faces"),ReceiverBars && CuffBars)) return false;
     if(!TestTrue(TEXT("Glacier has a rear charge slit"),!GlacierSlit.IsEmpty())) return false;
@@ -422,6 +458,7 @@ bool FArenaGearProjection::RunTest(const FString&)
         uint32 HandVertices=0;
         double LowestBar=0.;
         double LowestSlit=0.;
+        double LowestMeter=0.;
         double SleeveExit=DBL_MAX;
         double GripDepth=DBL_MAX;
         FString MinHand,NearestHand;
@@ -500,12 +537,14 @@ bool FArenaGearProjection::RunTest(const FString&)
                     const FMatrix Clip=Rig.ToMatrixWithScale()*Lenses[K];
                     int32 Inside=0;
                     const bool Sleeve=Items[K]->Form==ArenaCatalog::EForm::Sleeve;
-                    if(Sleeve || Items[K]->Form==ArenaCatalog::EForm::Beam){
-                        double& Lowest=Sleeve?LowestBar:LowestSlit;
-                        for(const auto& V:(Sleeve?Gauges:GlacierSlit)){
+                    const bool Pulse=Items[K]->Form==ArenaCatalog::EForm::Pulse;
+                    if(Pulse || Sleeve || Items[K]->Form==ArenaCatalog::EForm::Beam){
+                        double& Lowest=Pulse?LowestMeter:Sleeve?LowestBar:LowestSlit;
+                        for(const auto& V:(Pulse?PulseMeter:Sleeve?Gauges:GlacierSlit)){
                             const auto P=Clip.TransformFVector4(FVector4(V,1.));
-                            if(P.ContainsNaN() || P.W<=0. || FMath::Abs(P.X)>=P.W){
-                                AddError(TEXT("Rail gauge outside viewport"));return false;
+                            if(P.ContainsNaN() || P.W<=0. || FMath::Abs(P.X)>=P.W || (Pulse && FMath::Abs(P.Y)>=P.W)){
+                                AddError(FString::Printf(TEXT("Gauge outside viewport %s %dx%d %.0f %s"),
+                                    Items[K]->Label,Size.X,Size.Y,Fov,*Pose.Name));return false;
                             }
                             Lowest=FMath::Max(Lowest,360.*(1.-P.Y/P.W));
                         }
@@ -539,6 +578,8 @@ bool FArenaGearProjection::RunTest(const FString&)
         TestTrue(TEXT("Lance charge displays clear ammo HUD"),LowestBar>0. && LowestBar<624.);
         UE_LOG(LogTemp,Display,TEXT("GLACIER_GAUGE viewport=%dx%d lowest720=%.2f"),Size.X,Size.Y,LowestSlit);
         TestTrue(TEXT("Glacier slit clears ammo HUD"),LowestSlit>0. && LowestSlit<624.);
+        UE_LOG(LogTemp,Display,TEXT("PULSE_GAUGE viewport=%dx%d lowest720=%.2f"),Size.X,Size.Y,LowestMeter);
+        TestTrue(TEXT("Pulse meter clears ammo HUD"),LowestMeter>0. && LowestMeter<624.);
         TestTrue(TEXT("Lance forearm continues beyond bottom edge"),SleeveExit>720. && SleeveExit<DBL_MAX);
         UE_LOG(LogTemp,Display,TEXT("GRIP_PROJECTION viewport=%dx%d depth=%.2f near=%.2f inFrame=%d/%u"),
             Size.X,Size.Y,GripDepth,Near,MinGlove,HandVertices);

@@ -22,6 +22,8 @@ For offline review, repeat the original map, width and item filters with `-Revie
 
 Without `-Motion` or `-Items` the runner preserves the full Pulse sweep at 960 × 540 and 1280 × 540. At each location it varies world FOV (80, 106, 125), quality or competitive graphics, and normal or reduced effects independently. All 96 cases require three rendered frames each.
 
+The Pulse receiver is `SM_Pulse158`. Use `-LegacyPulse` with `-ReviewRun` for earlier `SM_Pulse` logs. Keep the logical selector `-Items Pulse` for either version.
+
 Use `-Items` for a shorter sample per model. Even `-Items Pulse` runs the shorter sample. The CSV adds `Item` and `Slot`. Every sample checks the catalog mesh, matching action and Ion material slot. A mismatch or fallback fails the run.
 
 | Items | CSV slots | Selection and checks |

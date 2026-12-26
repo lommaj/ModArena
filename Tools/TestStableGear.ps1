@@ -3,10 +3,12 @@
 param(
     [string]$EngineRoot="$HOME\Epic Games\UE_5.9",
     [ValidateRange(30,600)][int]$WallSeconds=180,
-    [ValidatePattern('^[0-9]{8}-[0-9]{6}-[0-9]+\z')][string]$ReviewRun
+    [ValidatePattern('^[0-9]{8}-[0-9]{6}-[0-9]+\z')][string]$ReviewRun,
+    [switch]$LegacyPulse
 )
 Set-StrictMode -Version Latest
 $ErrorActionPreference='Stop'
+if($LegacyPulse -and !$ReviewRun){throw 'Use -LegacyPulse only with -ReviewRun for pre-migration evidence.'}
 $root=Split-Path -Parent $PSScriptRoot
 $binary="$root\Binaries\Win64\UnrealEditor-ModArena.dll"
 $url='/Engine/Maps/Entry?game=/Script/ModArena.ArenaMode?Arena=PumpHouse?Mode=DM?Profile=Foundry?Practice=1?Front=Match'
@@ -52,8 +54,9 @@ $command=[regex]::Match($text,'LogInit: Command Line: ([^\r\n]*)').Groups[1].Val
 foreach($flag in ($flags+@($url))){if($flag -cnotin $command){throw "Missing $flag in $log"}}
 Select-String -LiteralPath $log -Pattern 'STABLE_GEAR |LogAutomationController: Error:|COLLECTOR procedural fallback' |
     ForEach-Object Line | Select-Object -Last 8
+$pulse=if($LegacyPulse){'SM_Pulse slots=8'}else{'SM_Pulse158 slots=2'}
 if(!$text.Contains('LogD3D12RHI: InitD3DDevice:') -or !$text.Contains('t.MaxFPS = "60"') -or
-   !$text.Contains('LOCATION PumpHouse practice=1') -or $text -cnotmatch 'COLLECTOR equipped SM_Pulse slots=8\b' -or
+   !$text.Contains('LOCATION PumpHouse practice=1') -or $text -cnotmatch "COLLECTOR equipped $pulse\b" -or
    $text -match 'LogTemp: Error:|Fatal error|Ensure condition failed|COLLECTOR procedural fallback|MAPFALLBACK|Result=\{Fail'){
     throw "Incomplete rendered practice in $log"
 }

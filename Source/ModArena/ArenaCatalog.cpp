@@ -19,7 +19,7 @@ namespace ArenaCatalog
 // Wire order is local to each catalog. The action ID is the stable event key.
 // Priority is a relative preference. Zero means a fallback or a fixed kit.
 const FRow Base[BaseSize]={
-    {TEXT("PULSE"),TEXT("pulse"),0,100,{1.f,.74f,.28f},EForm::Pulse,TEXT("starter"),8000,0,0,10,105,false,TEXT("/Game/Pickups/Armory/SM_Pulse")},
+    {TEXT("PULSE"),TEXT("pulse"),0,100,{1.f,.74f,.28f},EForm::Pulse,TEXT("starter"),8000,0,0,10,105,false,TEXT("/Game/Pickups/Armory/SM_Pulse158")},
     {TEXT("TIDE"),TEXT("fan"),16,950,{1.f,.70f,.24f},EForm::Tide,TEXT("spread"),2400,2,0,10,12,false,TEXT("/Game/Pickups/Armory/SM_Tide")},
     {TEXT("NOVA"),TEXT("burst"),80,75,{1.f,.56f,.14f},EForm::Nova,TEXT("rapid"),4200,1,0,12,18,false,TEXT("/Game/Pickups/Armory/SM_Nova")},
     {TEXT("FLUX"),TEXT("orbit"),0,360,{.16f,.92f,1.f},EForm::Flux,TEXT("contact"),220,8,0,55,80,false,TEXT("/Game/Pickups/Armory/SM_Flux")},

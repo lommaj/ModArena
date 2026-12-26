@@ -81,9 +81,12 @@ struct FMount
                Part->GetCollisionEnabled()!=ECollisionEnabled::NoCollision) return false;
             if(auto* Shell=Cast<UStaticMeshComponent>(Part)){
                 if(!ArenaMechanismProof::Complete(Shell->GetAttachParent())) return false;
-                if(Shell->ComponentHasTag(TEXT("ArenaMechanism"))) ++Actions;
+                if(Shell->ComponentHasTag(TEXT("ArenaMechanism")) && Shell->GetNumMaterials()==1 &&
+                   Shell->GetMaterialIndex(TEXT("Chassis_Pulse158"))==0) ++Actions;
                 else if(Shell->ComponentHasTag(TEXT("ArenaCollector")) && Shell->GetStaticMesh() &&
-                        Shell->GetStaticMesh()->GetName()==TEXT("SM_Pulse")) ++Shells;
+                        Shell->GetStaticMesh()->GetName()==TEXT("SM_Pulse158") && Shell->GetNumMaterials()==2 &&
+                        Shell->GetMaterialIndex(TEXT("Chassis_Pulse158"))!=INDEX_NONE &&
+                        Shell->GetMaterialIndex(TEXT("Ion"))!=INDEX_NONE) ++Shells;
                 else return false;
             }
             if(Part->ComponentHasTag(TEXT("ArenaGrip"))) ++Gloves;

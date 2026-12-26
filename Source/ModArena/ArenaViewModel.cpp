@@ -212,7 +212,11 @@ FFraming Framing(EForm Form,double Aspect)
         if(Form==EForm::Flux) Out.Tilt.Pitch+=3.;
         // Dedicated 1P two-handed SK_Glove_L forend support for all Arena rifles/heavies (Flux gauntlet stays 1H).
         switch(Form){
-        case EForm::Pulse:   Out.Support={26.,-1.8,-3.4}; break;
+        case EForm::Pulse:
+            Out.Support={26.,-1.8,-3.4};
+            Out.Tilt={-2.,-9.5,9.};
+            Out.Offset={4.75,7.3,-3.2};
+            break;
         case EForm::Tide:    Out.Support={24.,-2.0,-2.6}; break;
         case EForm::Nova:    Out.Support={20.,-3.0,-5.4}; break;
         case EForm::Comet:   Out.Support={22.,-2.8,-5.2}; break;
@@ -1863,13 +1867,19 @@ void AArenaRunner::UpdateViewModel(const AArenaState* State,float Dt)
     const bool BladeShot=SaltViewer && Entry.Form==EForm::Knot &&
         SaltViewer->BladeStartedAt>Model.SeenBlade && GetWorld()->GetTimeSeconds()-SaltViewer->BladeStartedAt<.1;
     if(SaltViewer) Model.SeenBlade=SaltViewer->BladeStartedAt;
-    const bool LocalShot=!Watched && (SaltViewer?(Trigger || BladeShot):Flash>Model.PreviousFlash+.0001f);
+    // With Haste, two consecutive frames can each carry a fresh Pulse
+    // discharge. Testing only the rising edge would lose the second stroke.
+    const bool LocalShot=!Watched && (SaltViewer?(Trigger || BladeShot):
+        (Entry.Form==EForm::Pulse && Trigger) || Flash>Model.PreviousFlash+.0001f);
     Model.PreviousFlash=Flash;
     const bool ToolStroke=ContactTool && !Watched && Field->LocalContactAt>Model.SeenBlade &&
         GetWorld()->GetTimeSeconds()-Field->LocalContactAt<.1;
     if(ContactTool) Model.SeenBlade=Field->LocalContactAt;
     if(FullMotion && (LocalShot || RemoteShot || ToolStroke) && Model.CycleFrame!=GFrameCounter){
-        Model.Mechanism.Fire();
+        float Interval=Watched && Gear?Gear->RemoteShotPeriod():LocalPulsePeriod;
+        if(!Watched && Entry.Form==EForm::Pulse && NextPulse>0.f)
+            Interval=FMath::Min(Interval,NextPulse);
+        Model.Mechanism.Fire(Interval);
         Model.CycleFrame=GFrameCounter;
     }
     const float ChamberPulse=Model.Mechanism.Advance(Dt,ReloadPhase,FullMotion);
@@ -1951,6 +1961,13 @@ void AArenaRunner::UpdateViewModel(const AArenaState* State,float Dt)
         }
         const auto& Accent=Model.Mechanism.Tune.Light;
         float Level=(State->Playlist=="SALTRUN"?1.65f:1.24f)*Glow+5.4f*ChamberPulse;
+        if(Model.Form==EForm::Pulse){
+            // Red drives the seven UV-coded meter rows. The low glow reads
+            // during recovery and the full display peaks only on discharge.
+            const float MeterPulse=FullMotion?ChamberPulse:
+                .24f*FMath::Clamp((Watched && Gear?Gear->RemoteFlashTime():Flash)/.085f,0.f,1.f);
+            Level=FMath::Clamp(.96f*Glow+6.1f*MeterPulse,.95f,6.f);
+        }
         if(Model.Mechanism.Tune.Recharge){
             // Each model has a single Ion slot. A discharge empties the
             // gauge even if motion is disabled. The player's actual cooldown
@@ -2227,6 +2244,11 @@ bool FArenaPulseFlashTest::RunTest(const FString&)
         if(V.X>=Lip-.1) Rim+=V;
     }
     if(!TestTrue(TEXT("Measured muzzle rim"),Rim.IsValid!=0)) return false;
+    if(!TestTrue(TEXT("C3 carbine and cassette installed"),Mesh->GetName()==TEXT("SM_Pulse158") &&
+        Model->Trim.IsValid() && Model->Mechanism.Part.IsValid())) return false;
+    const auto Meter=[&]{return Model->Trim->K2_GetVectorParameterValue(TEXT("Signal")).R;};
+    const float Idle=Meter();
+    Hero->LocalPulsePeriod=.1f;
     Rim.Min.X=Rim.Max.X;
     for(int32 Setting:{0,1,2,3}){
         Hero->bReduced=Setting==1;
@@ -2235,12 +2257,20 @@ bool FArenaPulseFlashTest::RunTest(const FString&)
         for(int32 Step=0;Step<24;++Step){
             const float Age=(Step%6)/60.f;
             Hero->Flash=FMath::Max(0.f,.085f-Age);
+            Hero->NextPulse=FMath::Max(0.f,Hero->LocalPulsePeriod-Age);
             Hero->GetCharacterMovement()->Velocity=FVector(0,420,0);
             PC->SetControlRotation(FRotator(0,Step*2.,0));
             Hero->UpdateViewModel(State,1.f/60);
             const auto& Gun=Model->Collector->GetComponentTransform();
             const auto* Light=Model->MuzzleLight.Get();
             const bool On=!Setting && Age<.025f;
+            if(!Setting && Step==0){
+                TestTrue(TEXT("Pulse fires all seven rows from idle"),Idle>1.9f && Idle<2.3f &&
+                    Meter()>=5.5f && Model->Mechanism.Part->GetRelativeLocation().X<0.);
+            }
+            if(Setting && Step==0)
+                TestTrue(TEXT("Reduced and stable meter stay restrained without stroke"),Meter()<4.f &&
+                    Model->Mechanism.Part->GetRelativeTransform().Equals(FTransform::Identity));
             if(!TestTrue(TEXT("One fading flash on the moving bore, off in reduced and stable views"),
                 Core->GetComponentLocation().Equals(Gun.TransformPosition(Rim.GetCenter()),.12) &&
                 Core->GetForwardVector().Equals(Gun.GetUnitAxis(EAxis::X),.001) &&

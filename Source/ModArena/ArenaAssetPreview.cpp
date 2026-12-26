@@ -656,7 +656,7 @@ bool FArenaRenderWeaponGallery::RunTest(const FString&)
     struct FWeaponShot { const TCHAR* Mesh; const TCHAR* OutName; const TCHAR* Folder; const TCHAR* ActionFolder; double YawDeg; double PitchDeg; };
     static const FWeaponShot Shots[]={
         // Base Arena (Q3A inspired + mode variants)
-        {TEXT("SM_Pulse"),        TEXT("q3_pulse"),        nullptr, nullptr, 74.0, 10.0},
+        {TEXT("SM_Pulse158"),     TEXT("q3_pulse"),        nullptr, nullptr, 74.0, 10.0},
         {TEXT("SM_Tide"),         TEXT("q3_tide"),         nullptr, nullptr, 74.0, 10.0},
         {TEXT("SM_Nova"),         TEXT("q3_nova"),         nullptr, nullptr, 74.0, 10.0},
         {TEXT("SM_Flux"),         TEXT("q3_flux"),         nullptr, nullptr, 74.0, 10.0},

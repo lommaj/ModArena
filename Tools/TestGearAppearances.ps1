@@ -7,9 +7,11 @@ param(
     [switch]$Delayed,
     [string]$EngineRoot="$HOME\Epic Games\UE_5.9",
     [ValidateRange(80,360)][int]$TimeoutSeconds=240,
-    [ValidatePattern('^[0-9]{8}-[0-9]{6}-[0-9]+\z')][string]$ReviewRun
+    [ValidatePattern('^[0-9]{8}-[0-9]{6}-[0-9]+\z')][string]$ReviewRun,
+    [switch]$LegacyPulse
 )
 $ErrorActionPreference='Stop'
+if($LegacyPulse -and !$ReviewRun){throw 'Use -LegacyPulse only with -ReviewRun for pre-migration evidence.'}
 Set-StrictMode -Version Latest
 $root=Split-Path -Parent $PSScriptRoot
 $module="$root\Binaries\Win64\UnrealEditor-ModArena.dll"
@@ -50,6 +52,7 @@ foreach($mode in $playlists){
                 throw 'Invalid or missing appearance rotation'
             }
             $params.ReviewRun=$record.id
+            if($dm){$params.LegacyPulse=$LegacyPulse}
         }elseif((Get-FileHash -LiteralPath $module).Hash -cne $sha){
             throw 'Editor changed between rooms'
         }

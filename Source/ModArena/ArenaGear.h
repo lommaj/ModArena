@@ -77,6 +77,7 @@ public:
     const UProceduralMeshComponent* HeldFor(uint8 Form) const { return Worn==Form?Attachment.Get():nullptr; }
     float RemoteFlashTime() const { return HeldFlash.Remaining; }
     float RemoteCharge() const { return HeldAction.Charge; }
+    float RemoteShotPeriod() const { return HeldAction.ShotPeriod; }
     uint8 ConfirmedSlot() const {return Equipped;}
     bool IsDualWielding() const {return bDualWield || Local.bDualDuet;}
     bool GrantDualDuet();
@@ -86,6 +87,7 @@ public:
 private:
     friend class UArenaGearPool;
     friend class FArenaPulseFireTest;
+    friend class FArenaPulseCycleTest;
     friend class FArenaRailChargeTest;
 #if WITH_EDITOR
     friend struct ArenaReactionReel::FReel;

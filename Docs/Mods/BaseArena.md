@@ -15,7 +15,7 @@ Click any weapon render to inspect the full-resolution image (or press **`F8`** 
 
 | Slot | Display Name | Internal ID / Mesh | Q3A Inspiration | Status | Mechanics & Notes | Live Render | Concept Art |
 | :---: | :--- | :--- | :--- | :---: | :--- | :---: | :---: |
-| `1` | **Carbine** | `Pulse` (`SM_Pulse`) | Machine Gun (Starter) | **Implemented** | Hitscan starter, `100 ms` cadence, `10` dmg, unlimited ammo, 2H `SK_Glove_L` | [![Pulse](../Art/Gallery/q3_pulse.jpg)](../Art/Gallery/q3_pulse.jpg) | [Concept](../Art/Gallery/concept_q3_pulse.jpg) |
+| `1` | **Carbine** | `Pulse` (`SM_Pulse158`) | Machine Gun (Starter) | **Implemented** | Hitscan starter, `100 ms` cadence, `10` dmg, unlimited ammo, 2H `SK_Glove_L` | [![Pulse](../Art/Gallery/q3_pulse.jpg)](../Art/Gallery/q3_pulse.jpg) | [Concept](../Art/Gallery/concept_q3_pulse.jpg) |
 | `2` | **Shotgun** | `Tide` (`SM_Tide`) | Shotgun | **Implemented** | 11-pellet 2D circular cone, `950 ms` cadence, heavy close-range knockback | [![Tide](../Art/Gallery/q3_tide.jpg)](../Art/Gallery/q3_tide.jpg) | [Concept](../Art/Gallery/concept_q3_tide.jpg) |
 | `3` | **Machine Gun** | `Nova` (`SM_Nova`) | Chaingun / Heavy MG | **Implemented** | Rapid `75 ms` rotary fire, `12` dmg, `80` max ammo, spin-up recoil | [![Nova](../Art/Gallery/q3_nova.jpg)](../Art/Gallery/q3_nova.jpg) | [Concept](../Art/Gallery/concept_q3_nova.jpg) |
 | `4` | **Gauntlet** | `Flux` (`SM_Flux`) | Gauntlet | **Implemented** | `90°` forward melee sweep (`220 cm`), `55` dmg, `360 ms` cadence, melee-no-flash | [![Flux](../Art/Gallery/q3_flux.jpg)](../Art/Gallery/q3_flux.jpg) | [Concept](../Art/Gallery/concept_q3_flux.jpg) |

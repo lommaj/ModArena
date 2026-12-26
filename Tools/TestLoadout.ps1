@@ -101,6 +101,7 @@ foreach($requested in ($Arenas|Sort-Object -Unique)){
             $count=if($unlimited){2}else{$granted/$cost}
             if($alternate -and $slot -eq 5){++$count}
             $remaining=if($unlimited){-1}else{0}
+            if(!$circuit -and !$slot -and $v[2].Value -cne 'SM_Pulse158'){throw "Wrong Pulse receiver at key $key"}
             if($circuit -and ($granted -ne @(-1,24,24,45,14,24,16,16,1)[$slot] -or
                 $v[2].Value -ine "SM_$($ids[$slot])")){throw "Wrong Circuit grant or model at key $key"}
             if([int]$v[1].Value -ne $key -or ($slot -and [int]$items[$slot-1].Groups[1].Value -ne $key) -or

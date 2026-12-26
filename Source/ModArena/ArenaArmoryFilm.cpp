@@ -2,7 +2,10 @@
 #include "ArenaMode.h"
 
 #if WITH_EDITOR && WITH_DEV_AUTOMATION_TESTS
+#include "ArenaCadence.h"
 #include "ArenaCatalog.h"
+#include "ArenaGear.h"
+#include "ArenaIntervals.h"
 #include "ArenaMechanism.h"
 #include "ArenaMechanismProof.h"
 #include "ArenaViewModel.h"
@@ -15,6 +18,7 @@
 #include "GameFramework/PlayerController.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Misc/AutomationTest.h"
+#include "Misc/ScopeExit.h"
 #include "UnrealClient.h"
 
 namespace ArenaArmory
@@ -188,6 +192,96 @@ bool FArmoryMotionTest::RunTest(const FString&)
             Drive.Fire();
             Drive.Advance(.016f,0,false);
             TestTrue(TEXT("Reduced motion cancels the stroke"),Part->GetRelativeTransform().Equals(FTransform::Identity));
+        }
+    }
+    return !HasAnyErrors();
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FArenaPulseCycleTest,"ModArena.Gear.PulseCycle",
+    EAutomationTestFlags::ClientContext|EAutomationTestFlags::EngineFilter)
+bool FArenaPulseCycleTest::RunTest(const FString&)
+{
+    auto* World=UWorld::CreateWorld(EWorldType::Game,false);
+    if(!TestNotNull(TEXT("Pulse cycle world"),World)) return false;
+    ON_SCOPE_EXIT { World->DestroyWorld(false); };
+    World->InitializeActorsForPlay(FURL());
+    auto* State=World->SpawnActor<AArenaState>();
+    auto* PC=World->SpawnActor<APlayerController>();
+    auto* Viewer=World->SpawnActor<AArenaRunner>();
+    auto* Shooter=World->SpawnActor<AArenaRunner>(FVector(600,0,200),FRotator::ZeroRotator);
+    auto* Local=World->SpawnActor<AArenaPlayer>();
+    auto* Other=World->SpawnActor<AArenaPlayer>();
+    auto* Pool=State?State->FindComponentByClass<UArenaGearPool>():nullptr;
+    auto* Gear=Shooter?Shooter->FindComponentByClass<UArenaGear>():nullptr;
+    if(!TestTrue(TEXT("Remote Pulse fixture"),Pool && PC && Viewer && Gear && Local && Other && State->Alloy)) return false;
+    World->SetGameState(State);
+    State->bFromLobby=State->Ready=true;
+    State->Playlist=TEXT("DM");
+    PC->Possess(Viewer);
+    Local->SetPlayerId(1);
+    Viewer->SetPlayerState(Local);
+    Viewer->Volume=0.f;
+    Viewer->bStableView=Viewer->bReduced=false;
+    Viewer->EffectsPreset=1;
+    Other->SetPlayerId(2);
+    Shooter->SetPlayerState(Other);
+    State->AddPlayerState(Other);
+    Shooter->Health=100;
+    Gear->UpdatePresentation(Shooter,State,.1f);
+    auto& Drive=Gear->HeldAction;
+    if(!TestTrue(TEXT("Held Pulse slide and meter"),Drive.Part.IsValid() && Drive.Emitter.IsValid() &&
+        Drive.Tune.MatchCadence)) return false;
+    auto Level=[&]{return Drive.Emitter->K2_GetVectorParameterValue(TEXT("Signal")).R;};
+    auto Seated=[&]{return !Drive.Active && Drive.Part->GetRelativeTransform().Equals(FTransform::Identity) &&
+        FMath::IsNearlyEqual(Level(),2.1f,.001f);};
+    TestTrue(TEXT("Held meter idles immediately on bind"),Seated());
+    // The cue identifies the committed slot even when the simulated proxy
+    // has a different current selection. Check alternate and primary separately.
+    State->Rules.IntervalsMS.SetNumZeroed(ArenaIntervals::Count);
+    State->Rules.IntervalsMS[0]=80;
+    State->Rules.IntervalsMS[1]=410;
+    Shooter->HasteTime=10.f;
+    for(bool Alt:{false,true}){
+        Pool->PresentAction(Shooter->GetActorLocation(),2,0,Alt);
+        TestTrue(TEXT("Observed Pulse interval includes Haste"),FMath::IsNearlyEqual(Gear->RemoteShotPeriod(),
+            (Alt?.410f:.080f)*.74f,.00001f));
+        Gear->UpdatePresentation(Shooter,State,1.f/24.f);
+        TestTrue(TEXT("Observed peak"),FMath::IsNearlyEqual(Level(),6.f,.001f));
+        Viewer->bStableView=true;
+        const uint32 Seen=Gear->ShotSequence();
+        Pool->PresentAction(Shooter->GetActorLocation(),2,0,Alt);
+        TestTrue(TEXT("Stable view cancels the cycle"),Seated() && Seen==Gear->ShotSequence());
+        Viewer->bStableView=false;
+    }
+    for(float Delay:{.100f,.074f,.670f,.0592f}){
+        Drive.Fire(Delay);
+        const float Reach=.30f*FMath::Min(Delay,.105f);
+        Drive.Advance(Reach);
+        TestTrue(TEXT("Pulse reaches 2.2 cm travel"),Drive.Part->GetRelativeLocation().Equals(FVector(-2.2,0,0),.001));
+        Drive.Advance(Delay-Reach);
+        TestTrue(TEXT("Pulse seats before retrigger"),Seated());
+        for(bool Watched:{false,true}) for(int32 Hz:{24,30,60,144}){
+            const float Dt=1.f/Hz;
+            float Wait=0.f, Previous=0.f;
+            int32 Shots=0;
+            bool Valid=true;
+            for(int32 Frame=0;Frame<3*Hz;++Frame){
+                Wait-=Dt;
+                const bool Fire=Wait<=0.f;
+                if(Fire){
+                    Wait=ArenaCadence::Restart(Delay,Wait,Dt,Frame!=0);
+                    Drive.Fire(Watched?Delay:FMath::Min(Delay,Wait));
+                    ++Shots;
+                }
+                const float Pulse=Drive.Advance(Dt);
+                const double Travel=-Drive.Part->GetRelativeLocation().X;
+                Valid&=Travel>=-.001 && Travel<=2.201 && FMath::IsNearlyEqual(Level(),2.1f+3.9f*Pulse,.001f);
+                Valid&=Fire?(Pulse==1.f && Travel>.1):(Pulse<=Previous);
+                Previous=Pulse;
+            }
+            Drive.Advance(Delay);
+            TestTrue(*FString::Printf(TEXT("Pulse sustained at %d Hz / %.1f ms watched=%d"),Hz,1000.f*Delay,int32(Watched)),
+                Valid && Shots>=4 && Seated());
         }
     }
     return !HasAnyErrors();

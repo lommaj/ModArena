@@ -14,8 +14,10 @@ $catalog = @(Import-Csv -LiteralPath $Checklist | Where-Object Scope -ceq 'Catal
 $assemblies = @($catalog | Group-Object CurrentMesh,MovingPartMesh -CaseSensitive)
 $meshes = @($catalog.CurrentMesh | Sort-Object -Unique)
 $names = @($meshes | ForEach-Object { Split-Path $_ -Leaf } | Sort-Object -Unique)
+# An explicitly supplied archived checklist can describe the previous Pulse body.
+$pulse = if ($PSBoundParameters.ContainsKey('Checklist') -and $names -ccontains 'SM_Pulse') { 'SM_Pulse' } else { 'SM_Pulse158' }
 if ($catalog.Count -ne 49 -or $assemblies.Count -ne 49 -or $meshes.Count -ne 49 -or $names.Count -ne 49 -or
-    $names -cnotcontains 'SM_LanceSleeve' -or $names -cnotcontains 'SM_Glacier158') {
+    $names -cnotcontains $pulse -or $names -cnotcontains 'SM_LanceSleeve' -or $names -cnotcontains 'SM_Glacier158') {
     throw 'Review the 49 distinct catalog assemblies, including separate Lance and Glacier rigs.'
 }
 
@@ -144,4 +146,4 @@ foreach ($name in $names) {
 }
 if ($problems.Count) { throw ($problems -join [Environment]::NewLine) }
 "PASS ArmoryFilm v$ExpectedVersion recorded $($images.Count) distinct decoded PNGs for $($assemblies.Count) assemblies in $Directory."
-"Lance uses SM_LanceSleeve and Glacier uses SM_Glacier158. This checks reference captures only. Gameplay, mode-specific effects and player approval require separate evidence."
+"Pulse uses $pulse, Lance uses SM_LanceSleeve and Glacier uses SM_Glacier158. This checks reference captures only. Gameplay, mode-specific effects and player approval require separate evidence."

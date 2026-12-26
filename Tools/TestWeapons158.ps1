@@ -69,6 +69,7 @@ foreach ($array in $arrays) {
         if (!$title) { throw "Review the display name for $form" }
         $alias = switch ($id) {
             'injector' { 'Injector' }
+            'pulse' { 'Pulse' }
             'glacier' { 'Glacier' }
             'lance' { 'Lance' }
             default { $stock -creplace '^SM_(Crew_)?','' }

@@ -40,6 +40,8 @@ def read_rig(path, expected_id):
     for key, expected in zip(('grip_r', 'grip_l', 'muzzle'), CONTACTS[name]):
         require(rig[key] == expected, f'{name}.{key} expected {expected}, got {rig[key]}')
     require(min(rig['ion']) >= 0 and max(rig['ion']) > 0, 'Ion needs a nonzero linear RGB color')
+    if name == 'Pulse158':
+        require(rig['ion'][0] == 1, 'Pulse uses Signal.r as the meter level')
     names = {f'SM_{name}', f'SM_{name}_Action'}
     for field in ('bounds', 'triangles'):
         require(isinstance(rig[field], dict) and set(rig[field]) == names, f'Invalid {field} keys, expected {names}')
@@ -127,8 +129,71 @@ def texture(name, compression, srgb):
     return tex
 
 
-def instance(name, parent_name, textures, scalars, colors):
-    parent = asset(atelier + '/' + parent_name, u.Material)
+def pulse_meter():
+    """Drive the 28 cassette cells from the existing Signal parameter, without a time oscillator."""
+    name = 'M_AF_Pulse158_Meter'
+    package = surfaces + '/' + name
+    # UV1.x = (row + .5) / 7, bottom first. Each face has a constant row.
+    # Fade the next row over .625 signal units. At 2.0 two rows are on,
+    # the pickup at 3.75 shows five, and a 5.5 shot lights all seven.
+    red = dict(r=True, g=False, b=False, a=False)
+    graph = [
+        # key, expression, canvas X/Y, ordered input pins, editor properties
+        ('tint', 'VectorParameter', -680, -460, {}, dict(parameter_name='Tint', default_value=u.LinearColor(*rgb, 1))),
+        ('base', 'Multiply', -300, -460, {'A': 'tint'}, dict(const_b=.055)),
+        ('metal', 'ScalarParameter', -300, -310, {}, dict(parameter_name='Metal', default_value=.65)),
+        ('rough', 'ScalarParameter', -300, -170, {}, dict(parameter_name='Rough', default_value=.25)),
+        ('signal', 'VectorParameter', -1660, 10, {}, dict(parameter_name='Signal', default_value=u.LinearColor(*rgb, 1))),
+        ('level', 'ComponentMask', -1390, 180, {'': 'signal'}, red),
+        ('height', 'Multiply', -1020, 180, {'A': 'level'}, dict(const_b=1.6)),
+        ('uv', 'TextureCoordinate', -1660, 410, {}, dict(coordinate_index=1)),
+        ('row', 'ComponentMask', -1390, 410, {'': 'uv'}, red),
+        ('index', 'Multiply', -1210, 410, {'A': 'row'}, dict(const_b=7.)),
+        ('threshold', 'Add', -1020, 410, {'A': 'index'}, dict(const_b=.75)),
+        ('delta', 'Subtract', -810, 240, {'A': 'height', 'B': 'threshold'}, {}),
+        ('fade', 'Saturate', -620, 240, {'': 'delta'}, {}),
+        ('gain', 'LinearInterpolate', -440, 240, {'Alpha': 'fade'}, dict(const_a=.018, const_b=1.)),
+        ('light', 'Multiply', -210, 60, {'A': 'signal', 'B': 'gain'}, {}),
+    ]
+    outputs = dict(BASE_COLOR='base', METALLIC='metal', ROUGHNESS='rough', EMISSIVE_COLOR='light')
+    if not verify:
+        mat = tools.create_asset(name, surfaces, u.Material, u.MaterialFactoryNew())
+        require(mat, f'Could not create {package}')
+        nodes = {}
+        for key, kind, x, y, inputs, settings in graph:
+            node = ed.create_material_expression(mat, getattr(u, 'MaterialExpression' + kind), x, y)
+            require(node, f'Could not create meter node {key}')
+            for attr, value in settings.items():
+                node.set_editor_property(attr, value)
+            for pin, source in inputs.items():
+                require(ed.connect_material_expressions(nodes[source], '', node, pin), f'Meter connection {key}.{pin}')
+            nodes[key] = node
+        for prop, key in outputs.items():
+            require(ed.connect_material_property(nodes[key], '', getattr(u.MaterialProperty, 'MP_' + prop)), prop)
+        # Do not request renderer shader compilation from the -nullrhi commandlet.
+        save(mat)
+
+    # Re-read the graph from its output pins, including in the separate verify process.
+    mat = asset(package, u.Material)
+    actual = {key: ed.get_material_property_input_node(mat, getattr(u.MaterialProperty, 'MP_' + prop))
+              for prop, key in outputs.items()}
+    for key, kind, _, _, inputs, settings in reversed(graph):
+        node = actual.get(key)
+        require(isinstance(node, getattr(u, 'MaterialExpression' + kind)), f'Missing meter node {key}')
+        for attr, expected in settings.items():
+            if attr == 'default_value':  # instance() verifies the effective parameter values
+                continue
+            value = node.get_editor_property(attr)
+            match = str(value) == expected if isinstance(expected, str) else math.isclose(value, expected, abs_tol=1e-5)
+            require(match, f'Meter node {key}.{attr} is {value}, expected {expected}')
+        links = [n for n in ed.get_inputs_for_material_expression(mat, node) if n]
+        require(len(links) == len(inputs), f'Incorrect meter input count at {key}')
+        for source, link in zip(inputs.values(), links):
+            require(actual.setdefault(source, link) == link, f'Disconnected meter input {source}')
+    return mat
+
+
+def instance(name, parent, textures, scalars, colors):
     if not verify:
         mi = tools.create_asset(name, surfaces, u.MaterialInstanceConstant, u.MaterialInstanceConstantFactoryNew())
         require(mi, f'Could not create {name}')
@@ -218,6 +283,8 @@ def part(suffix, materials):
             require(not sm.is_section_collision_enabled(mesh, lod, section), f'{label} collision {lod}:{section}')
         lods.append(dict(triangles=triangles, vertices=vertices, uv_channels=channels, sections=sections))
     require(lods and lods[0]['sections'] == len(slots), f'{label} LOD0 material sections')
+    if label == 'SM_Pulse158':
+        require(lods[0]['uv_channels'] >= 2, 'Pulse cassette requires UV1 on the receiver')
     target = rig['triangles'][label]
     require(lods[0]['triangles'] == target, f"{label} LOD0 has {lods[0]['triangles']} triangles, expected {target}")
     found = {}
@@ -236,12 +303,17 @@ maps = dict(BaseColor=texture('BaseColor', tc.TC_DEFAULT, True),
             ORM=texture('ORM', tc.TC_MASKS, False),
             Normal=texture('Normal', tc.TC_NORMALMAP, False),
             Emissive=texture('Emissive', tc.TC_DEFAULT, True))
-hero = instance(f'MI_AF_Hero_{rig_id}', 'M_AF_HeroPBR', maps, dict(EmissiveScale=3.0), {})
+hero = instance(f'MI_AF_Hero_{rig_id}', asset(atelier + '/M_AF_HeroPBR', u.Material), maps, dict(EmissiveScale=3.0), {})
 rgb = rig['ion']
-ion = instance(f'MI_AF_{rig_id}_Ion', 'M_AF_Light', {}, dict(Metal=0.65, Rough=0.25),
-               dict(Tint=(*rgb, 1), Signal=(*(v * 2.6 for v in rgb), 1)))
+meter = rig_id == 'Pulse158'
+parent = pulse_meter() if meter else asset(atelier + '/M_AF_Light', u.Material)
+pickup = 3.75 if meter else 2.6
+ion = instance(f'MI_AF_{rig_id}_Ion', parent, {}, dict(Metal=0.65, Rough=0.25),
+               dict(Tint=(*rgb, 1), Signal=(*(v * pickup for v in rgb), 1)))
 meshes = {f'SM_{rig_id}': part('', {chassis: hero, 'Ion': ion}),
           f'SM_{rig_id}_Action': part('_Action', {chassis: hero})}
 report = dict(id=rig_id, ion=rgb, meshes=meshes, lod0_triangles=sum(m['lods'][0]['triangles'] for m in meshes.values()))
+if meter:
+    report['meter'] = dict(parent=parent.get_name(), uv_channel=1, rows=7, pickup_signal=pickup)
 path = ready / ('rig_checked.json' if verify else 'rig_staged.json')
 path.write_text(json.dumps(report, indent=2, sort_keys=True, allow_nan=False), encoding='utf-8')

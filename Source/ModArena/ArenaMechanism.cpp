@@ -9,9 +9,11 @@
 namespace ArenaView
 {
 using ArenaCatalog::EForm;
+static constexpr float PulseIdle=2.1f, PulsePeak=6.f;
 
 FMechanism::FProfile FMechanism::Profile(EForm Form)
 {
+    if(Form==EForm::Pulse) return {0,2.2,.105,FVector::ZeroVector,FLinearColor(1.f,.27f,.035f),false,false,true};
     // Independent Glacier display. Keep the old travel and return timing.
     if(Form==EForm::Beam) return {0,6.,.64,FVector::ZeroVector,FLinearColor(.045f,.72f,1.f),false,true};
     switch(Form){
@@ -81,6 +83,9 @@ void FMechanism::Bind(USceneComponent* Parent,EForm Form)
             if(Slot!=INDEX_NONE) Emitter=Cast<UMaterialInstanceDynamic>(Mesh->GetMaterial(Slot));
         }
     }
+    // Only held collectors have a dynamic emitter. Pickups keep their authored level.
+    if(Tune.MatchCadence && Emitter.IsValid())
+        Emitter->SetVectorParameterValue(TEXT("Signal"),Tune.Light*PulseIdle);
 }
 
 void FMechanism::Spin(float Dt,float Fraction)
@@ -95,6 +100,10 @@ void FMechanism::Spin(float Dt,float Fraction)
 void FMechanism::Fire(float Cooldown,bool Animate)
 {
     if(!Part.IsValid()) return;
+    if(Tune.MatchCadence){
+        ShotPeriod=Cooldown>0.f?Cooldown:.100f;
+        CycleElapsed=0.;
+    }
     if(Tune.Recharge){
         Charge=0.f;
         ChargePeriod=Cooldown>0.f?Cooldown:float(Tune.Period);
@@ -136,6 +145,7 @@ float FMechanism::Advance(float Dt,double Reload,bool Enabled)
     if(!Moving && Charge>=1.f) return 0.f;
     if(Charge<1.f) Charge=FMath::Min(1.f,Charge+FMath::Max(0.f,Dt)/ChargePeriod);
     Racking=Rack;
+    const bool First=Tune.MatchCadence && Active && Enabled && CycleElapsed==0.;
     if(Moving && !Enabled){
         Active=false;
         Age=(Tune.Axis>=1 && Tune.Axis<=3)?0.:1.;
@@ -143,14 +153,22 @@ float FMechanism::Advance(float Dt,double Reload,bool Enabled)
         Part->SetRelativeTransform(FTransform::Identity);
     }else if(Moving){
         if(Active){
-            Age=FMath::Min(1.,Age+FMath::Max(0.f,Dt)/Tune.Period);
+            if(Tune.MatchCadence){
+                const double Duration=FMath::Min(Tune.Period,.95*ShotPeriod);
+                CycleElapsed+=FMath::Max(0.f,Dt);
+                // Preserve one visible opening on slow displays without losing
+                // elapsed time. Seat on the nearest frame before the next shot.
+                Age=First?FMath::Min(.30,CycleElapsed/Duration):
+                    (CycleElapsed+.5*FMath::Max(0.f,Dt)>=Duration?1.:CycleElapsed/Duration);
+            }else Age=FMath::Min(1.,Age+FMath::Max(0.f,Dt)/Tune.Period);
             Active=Age<1.;
         }
         Part->SetRelativeTransform(Pose(Reload));
     }
-    const float Pulse=Active?float(FMath::Square(1.-Age)):0.f;
+    const float Pulse=First?1.f:(Active?float(FMath::Square(1.-Age)):0.f);
     if(auto* Led=Emitter.Get()){
-        const float Level=Tune.Recharge?ChargeLevel(Charge):2.6f+5.4f*Pulse;
+        const float Level=Tune.MatchCadence?FMath::Lerp(PulseIdle,PulsePeak,Pulse):
+            (Tune.Recharge?ChargeLevel(Charge):2.6f+5.4f*Pulse);
         Led->SetVectorParameterValue(TEXT("Signal"),Tune.Light*Level);
     }
     return Pulse;

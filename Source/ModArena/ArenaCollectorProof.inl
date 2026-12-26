@@ -43,7 +43,7 @@ static bool Exact(const UStaticMeshComponent* Part,const ArenaCatalog::FRow& Row
     // The baked hero models combine all fixed markings in a named chassis.
     // Assert the exact authored slot family, including the original material.
     using ArenaCatalog::EForm;
-    const bool Baked=Row.Form==EForm::BFG10K || Row.Form==EForm::Bloom || Row.Form==EForm::Knot ||
+    const bool Baked=Row.Form==EForm::Pulse || Row.Form==EForm::BFG10K || Row.Form==EForm::Bloom || Row.Form==EForm::Knot ||
         Row.Form==EForm::Prism || Row.Form==EForm::Wrench || Row.Form==EForm::Beam || Row.Form==EForm::Sleeve;
     const FName Fixed=Baked?FName(*(TEXT("Chassis_")+Part->GetStaticMesh()->GetName().RightChop(3))):FName(TEXT("Signal"));
     const int32 Slot=Part->GetMaterialIndex(Fixed);

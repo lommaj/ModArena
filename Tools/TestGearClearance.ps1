@@ -11,15 +11,18 @@ param(
     [ValidatePattern('^[0-9]{8}-[0-9]{6}-[0-9]+\z')][string]$ReviewRun,
     [Alias('Item')][ValidateNotNullOrEmpty()]
     [ValidateSet('All','Pulse','Tide','Nova','Flux','Comet','Vortex','Arc','Prism','Eclipse','Lance','Glacier')][string[]]$Items,
-    [switch]$Motion
+    [switch]$Motion,
+    [switch]$LegacyPulse
 )
 Set-StrictMode -Version Latest
 $ErrorActionPreference='Stop'
+if($LegacyPulse -and !$ReviewRun){throw 'Use -LegacyPulse only with -ReviewRun for pre-migration evidence.'}
 $root=Split-Path -Parent $PSScriptRoot
 $module="$root\Binaries\Win64\UnrealEditor-ModArena.dll"
 $exe="$EngineRoot\Engine\Binaries\Win64\UnrealEditor-Cmd.exe"
 $catalog='Pulse','Tide','Nova','Flux','Comet','Vortex','Arc','Prism','Eclipse','Lance','Glacier'
-$railMeshes=@{Lance='LanceSleeve';Glacier='Glacier158'}
+$pulseMesh=if($LegacyPulse){'Pulse'}else{'Pulse158'}
+$models=@{Pulse=$pulseMesh;Lance='LanceSleeve';Glacier='Glacier158'}
 $mask=0
 $selected=@()
 if($Motion -and !$PSBoundParameters.ContainsKey('WallSeconds')){$WallSeconds=600}
@@ -99,6 +102,10 @@ function Confirm-Clearance([string]$Map,[int]$Width,[string]$Log){
         throw "Incomplete rendered automation in $Log"
     }
     $pattern='GEAR_CLEAR site=(\w+) size=(\d+)x540 fov=(\d+) competitive=([01]) reduced=([01]) near=(\d+\.\d+) gap=(\d+\.\d+) coverage=(\d+) core=(\d+) charge=(\d+) spread=(\d+) reticle=(\d+) pass=1\b'
+    if(!$mask -or 'Pulse' -in $selected){
+        $slots=if($LegacyPulse){'[1-9]\d*'}else{'2'}
+        if($text -cnotmatch "COLLECTOR equipped SM_$pulseMesh slots=$slots\b"){throw "Wrong Pulse assembly in $Log"}
+    }
     $expected=24
     if($mask){
         $expected=4*$selected.Count
@@ -106,7 +113,7 @@ function Confirm-Clearance([string]$Map,[int]$Width,[string]$Log){
         $pattern+=' slot=([1-9]\d*) item=([A-Z]+)\b'
         if($Motion){$pattern+=' pose=(sprint|rise|drop|land) shift=(\d+\.\d+) moved=(\d+) right=(\d+\.\d+)\b'}
         foreach($name in $selected){
-            $mesh=$railMeshes[$name] ?? $name
+            $mesh=$models[$name] ?? $name
             if($text -cnotmatch "COLLECTOR equipped SM_$mesh slots=[1-9]\d*\b"){throw "Missing equipped $name (SM_$mesh) in $Log"}
         }
     }

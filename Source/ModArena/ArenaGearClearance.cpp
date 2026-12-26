@@ -50,6 +50,7 @@ struct FReadback
     TArray<FColor> Shot[Count];
     int32 W=0,H=0,Pending=INDEX_NONE;
     FVector2D Center,Origin,Gauge;
+    FBox2D PulseMeter{ForceInit};
     double Gap=DBL_MAX,Near=DBL_MAX,Right=DBL_MAX,Shift=0;
     int32 Coverage=0,Core=0,Charge=0,Reticle=0,Spread=0,Moved=0;
     bool BadSize=false;
@@ -74,13 +75,16 @@ struct FReadback
             const auto A=Shot[Ready][I],B=Shot[Recovery][I],Background=Shot[Clean][I];
             if(FMath::Abs(X-W/2)<=14 && FMath::Abs(Y-H/2)<=14 &&
                 (Diff(A,Background)>44 || (Motion && (Diff(B,Background)>44 || Diff(Shot[Rest][I],Background)>44)))) ++Reticle;
-            if(FMath::Abs(X-Center.X)>.35*H || FMath::Abs(Y-Center.Y)>.26*H || Diff(A,Background)<30) continue;
+            // The forward cassette can extend beyond the stock window. Only its
+            // projected footprint can contribute extra pixels or show a charge.
+            const bool Meter=PulseMeter.bIsValid && PulseMeter.IsInsideOrOn(FVector2D(X+.5,Y+.5));
+            if((!Meter && (FMath::Abs(X-Center.X)>.35*H || FMath::Abs(Y-Center.Y)>.26*H)) || Diff(A,Background)<30) continue;
             if(Motion && Diff(A,Shot[Rest][I])>=32) ++Moved;
             ++Coverage;
             ++Histogram[(54*A.R+183*A.G+19*A.B)>>8];
             if(FMath::Square(X-Gauge.X)+FMath::Square(Y-Gauge.Y)<FMath::Square(.065*H)){
                 ++Core;
-                if(Diff(A,B)>=16) ++Charge;
+                if((!PulseMeter.bIsValid || Meter) && Diff(A,B)>=16) ++Charge;
             }
         }
         auto Percentile=[&](int32 Percent){
@@ -275,8 +279,9 @@ class FRun final : public IAutomationLatentCommand
         FEdgeCheck Edge;
         const bool CheckEdges=Motion && Shown;
         if(Motion && !View.Rotation.Equals(FRotator(0,Site().Yaw,0),.01)) return TEXT("aim changed");
-        if(CheckEdges && !Edge.Open(PC)) return TEXT("viewport projection");
         const auto& Entry=Model();
+        const bool CheckMeter=Entry.Form==ArenaCatalog::EForm::Pulse && Shot()==FReadback::Ready;
+        if((CheckEdges || CheckMeter) && !Edge.Open(PC)) return TEXT("viewport projection");
         const bool Sleeve=Entry.Form==ArenaCatalog::EForm::Sleeve;
         const bool TwoHands=!Sleeve && Entry.Form!=ArenaCatalog::EForm::Flux;
         int32 Shells=0,Actions=0,Arms=0,Surfaces=0,Fill=0,Parts=0,Gloves=0,Supports=0;
@@ -351,6 +356,32 @@ class FRun final : public IAutomationLatentCommand
                         const FVector Bars=Sleeve?FVector(7.85,-8.157,.8):FVector(-11.01,0,3.34);
                         const auto Gauge=View.TransformWorldToFirstPerson(Transform.TransformPosition(Bars),false);
                         if(!PC.ProjectWorldLocationToScreen(Gauge,Pixels.Gauge)) return TEXT("unprojectable charge bars");
+                    }
+                    if(CheckMeter){
+                        if(Pixels.W && (Pixels.W!=Edge.Screen.Width() || Pixels.H!=Edge.Screen.Height()))
+                            return TEXT("Pulse viewport changed");
+                        Pixels.W=Edge.Screen.Width();
+                        Pixels.H=Edge.Screen.Height();
+                        const auto Indices=LOD.IndexBuffer.GetArrayView();
+                        const int32 Ion=Shell->GetMaterialIndex(TEXT("Ion"));
+                        for(const auto& Section:LOD.Sections){
+                            if(Section.MaterialIndex!=Ion) continue;
+                            if(uint64(Section.FirstIndex)+3ull*Section.NumTriangles>uint64(Indices.Num()))
+                                return TEXT("bad Pulse meter section");
+                            for(uint32 I=0;I<Section.NumTriangles*3;++I){
+                                const uint32 J=Indices[Section.FirstIndex+I];
+                                if(J>=Positions.GetNumVertices()) return TEXT("bad Pulse meter index");
+                                const FVector V(Positions.VertexPosition(J));
+                                const auto World=View.TransformWorldToFirstPerson(Transform.TransformPosition(V),false);
+                                FVector2D Pixel;
+                                if(!FSceneView::ProjectWorldToScreen(World,Edge.Screen,Edge.Projection,Pixel) ||
+                                   Pixel.ContainsNaN() || Pixel.X<0. || Pixel.X>=Edge.Screen.Width() ||
+                                   Pixel.Y<0. || Pixel.Y>=Edge.Screen.Height()) return TEXT("Pulse meter outside viewport");
+                                Pixels.PulseMeter+=Pixel;
+                            }
+                        }
+                        if(!Pixels.PulseMeter.bIsValid || Pixels.PulseMeter.GetArea()<=0.) return TEXT("empty Pulse meter");
+                        Pixels.Gauge=Pixels.PulseMeter.GetCenter();
                     }
                     if(Motion) Pixels.Shift=(At-Pixels.Origin).Size();
                 }

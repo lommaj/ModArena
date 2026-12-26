@@ -19,6 +19,7 @@ struct FMechanism
         FLinearColor Light=FLinearColor::White;
         bool Manual=false;
         bool Recharge=false;
+        bool MatchCadence=false;
     };
     static FProfile Profile(ArenaCatalog::EForm Form);
     static float ChargeLevel(float Ready) { return FMath::Lerp(.18f,2.9f,FMath::Square(FMath::Clamp(Ready,0.f,1.f))); }
@@ -35,6 +36,9 @@ struct FMechanism
     TWeakObjectPtr<UStaticMeshComponent> Part;
     TWeakObjectPtr<UMaterialInstanceDynamic> Emitter;
     double Age=1, Start=0;
+    // Observers need the actual firing interval, not the shortened slide duration.
+    float ShotPeriod=0.f;
+    double CycleElapsed=0.;
     // The visual stroke can end before the next shot or be disabled entirely.
     float Charge=1.f, ChargePeriod=1.f;
     bool Active=false, Racking=false;

@@ -2,6 +2,7 @@
 #if WITH_EDITOR
 #include "ArenaCatalog.h"
 #include "ArenaCadence.h"
+#include "ArenaMechanismProof.h"
 #include "Conversion/CircuitPlay.h"
 #include "Audio.h"
 #include "AudioDevice.h"
@@ -26,7 +27,7 @@ namespace ArenaLoadoutProof
 {
 constexpr int32 Count=ArenaCatalog::Size;
 const TCHAR* const Meshes[Count]={
-    TEXT("SM_Pulse"),TEXT("SM_Tide"),TEXT("SM_Nova"),TEXT("SM_Flux"),TEXT("SM_Comet"),
+    TEXT("SM_Pulse158"),TEXT("SM_Tide"),TEXT("SM_Nova"),TEXT("SM_Flux"),TEXT("SM_Comet"),
     TEXT("SM_Vortex"),TEXT("SM_Arc"),TEXT("SM_Prism"),TEXT("SM_Eclipse")
 };
 
@@ -40,14 +41,20 @@ bool HasModel(AArenaRunner* P,const UArenaGear* Gear,int32 Slot)
 {
     if(Gear->DisplaySlot()!=Slot || Gear->ConfirmedSlot()!=Slot) return false;
     TInlineComponentArray<UStaticMeshComponent*> Parts(P);
-    int32 Visible=0;
+    int32 Receivers=0,Actions=0;
     for(auto* Part:Parts){
-        if(!Part->IsVisible() || !Part->IsAttachedTo(P->Eyes) || !Part->GetStaticMesh()) continue;
-        if(Part->GetStaticMesh()->GetName()!=Model(P->GetWorld()->GetGameState<AArenaState>(),Slot) || !Part->IsRegistered() ||
-           !Part->GetAttachParent()->IsVisible() || Part->GetMaterialIndex(TEXT("Ion"))==INDEX_NONE) return false;
-        ++Visible;
+        if(!Part->IsVisible() || !Part->IsAttachedTo(P->Eyes)) continue;
+        if(!Part->GetStaticMesh() || Part->bHiddenInGame || !Part->bOnlyOwnerSee ||
+           !ArenaMechanismProof::Complete(Part->GetAttachParent()) || !Part->GetAttachParent()->IsVisible()) return false;
+        if(Part->ComponentHasTag(TEXT("ArenaMechanism"))){
+            ++Actions;
+            continue;
+        }
+        if(!Part->ComponentHasTag(TEXT("ArenaCollector")) || Part->GetMaterialIndex(TEXT("Ion"))==INDEX_NONE ||
+           Part->GetStaticMesh()->GetName()!=Model(P->GetWorld()->GetGameState<AArenaState>(),Slot)) return false;
+        ++Receivers;
     }
-    return Visible==1;
+    return Receivers==1 && Actions==1;
 }
 
 bool FloorModel(AArenaState& S,int32 Slot,bool Available)

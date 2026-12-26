@@ -4,9 +4,11 @@ function Confirm-GearAppearances {
     param(
         [Parameter(Mandatory)][string]$Folder,
         [Parameter(Mandatory)][ValidateSet('DM','FREEZE','INSTAFREEZE')][string]$Mode,
-        [Parameter(Mandatory)][ValidateCount(3,3)][ValidateSet('Amber','Jade','Orchid','Ash')][string[]]$Outfits
+        [Parameter(Mandatory)][ValidateCount(3,3)][ValidateSet('Amber','Jade','Orchid','Ash')][string[]]$Outfits,
+        [switch]$LegacyPulse
     )
     $dm=$Mode -eq 'DM'
+    $pulse=if($LegacyPulse){'SM_Pulse'}else{'SM_Pulse158'}
     $players=if($dm){'Aster','Birch','Cedar'}else{'Frost','Ocean','Ember'}
     $catalog='amber','jade','orchid','ash'
     $looks=@(foreach($entry in $Outfits){[array]::IndexOf($catalog,$entry.ToLowerInvariant())})
@@ -84,7 +86,7 @@ function Confirm-GearAppearances {
                 # followed presenter builds Tide then Pulse. Birch follows Nova.
                 if($index -eq 0 -and
                    (!$text.Substring($limit,$follow-$limit).Contains('COLLECTOR equipped SM_Tide ') -or
-                    !$text.Substring($follow,$swap-$follow).Contains('COLLECTOR equipped SM_Pulse '))){
+                    !$text.Substring($follow,$swap-$follow).Contains("COLLECTOR equipped $pulse "))){
                     throw 'Missing live change on the followed kit'
                 }
                 if($index -eq 1 -and !$text.Substring($swap,$handoff-$swap).Contains('COLLECTOR equipped SM_Nova ')){

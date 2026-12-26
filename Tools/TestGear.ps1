@@ -149,7 +149,8 @@ function Confirm-GearEvidence {
     # catalog so a swapped row cannot appear correct on all three processes.
     $records=@()
     foreach($i in 0..8){
-        $records+=[ordered]@{key=$i+1;action=$actions[$i];mesh="/Game/Pickups/$meshFolder/SM_$($meshes[$i])"}
+        $mesh=if(!$Circuit -and !$i){'Pulse158'}else{$meshes[$i]}
+        $records+=[ordered]@{key=$i+1;action=$actions[$i];mesh="/Game/Pickups/$meshFolder/SM_$mesh"}
     }
     $roles=[ordered]@{server='server';first='owner';second='observer'}
     if($LateJoin){$roles.late='late'}

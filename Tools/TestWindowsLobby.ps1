@@ -3,7 +3,8 @@
 param(
     [Parameter(Mandatory)][string]$PackageRoot,
     [switch]$FromZip,
-    [ValidateRange(30,600)][int]$TimeoutSeconds=120
+    [ValidateRange(30,600)][int]$TimeoutSeconds=120,
+    [switch]$LegacyPulse
 )
 $ErrorActionPreference='Stop'
 $job=(Resolve-Path -LiteralPath $PackageRoot).Path
@@ -91,7 +92,9 @@ function Invoke-ClientSmoke([string]$Tag,[string[]]$Options){
             throw "Wrong initial lobby state in $log"
         }
     }else{
-        foreach($marker in 'FRONT stage=Match mode=DM arena=PumpHouse goal=1','FRONT live DM players=1 opponents=4','ROOK dressed SK_Rook','AEGIS ready map=PumpHouse','COLLECTOR equipped SM_Pulse'){
+        # The Aegis roster still ships SM_Pulse. Bind the equipped model to its own exact log marker.
+        $pulse=if($LegacyPulse){'SM_Pulse'}else{'SM_Pulse158'}
+        foreach($marker in 'FRONT stage=Match mode=DM arena=PumpHouse goal=1','FRONT live DM players=1 opponents=4','ROOK dressed SK_Rook','AEGIS ready map=PumpHouse',"COLLECTOR equipped $pulse slots="){
             if(!$text.Contains($marker)){throw "Missing $marker in $log"}
         }
         $stats=@(Get-ChildItem -LiteralPath $folder -File -Recurse -Filter '*.jsonl')

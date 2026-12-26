@@ -1,5 +1,5 @@
 #requires -Version 7.4
-# Stage by default. After review, run with -UseVerified -Install to promote just these eight packages.
+# Stage by default. After review, run with -UseVerified -Install to promote this rig's packages.
 [CmdletBinding()]
 param(
     [Parameter(Mandatory)][string]$Stage,
@@ -71,6 +71,7 @@ $packages=@(
     "$armory/Actions/$action.uasset"
     "$surfaces/MI_AF_Hero_$Id.uasset"
     "$surfaces/MI_AF_$($Id)_Ion.uasset"
+    if($Id -ceq 'Pulse158'){"$surfaces/M_AF_Pulse158_Meter.uasset"}
     foreach($map in $maps){"$surfaces/T_$($Id)_$map.uasset"}
 )
 
@@ -150,6 +151,11 @@ $results=Get-Content -LiteralPath "$ready/rig_checked.json" -Raw | ConvertFrom-J
 if($results.id -cne $Id -or $results.meshes.Count -ne 2 -or $results.lod0_triangles -le 0){
     throw 'Incomplete mesh audit'
 }
+if($Id -ceq 'Pulse158' -and ($results.meter.parent -cne 'M_AF_Pulse158_Meter' -or
+   $results.meter.uv_channel -ne 1 -or $results.meter.rows -ne 7 -or $results.meter.pickup_signal -ne 3.75 -or
+   $results.meshes[$stock].lods[0].uv_channels -lt 2 -or $rig.ion[0] -ne 1)){
+    throw 'Incomplete Pulse meter audit'
+}
 foreach($mesh in $stock,$action){
     if(!$results.meshes.Contains($mesh) -or $results.meshes[$mesh].lods[0].triangles -ne $rig.triangles[$mesh]){
         throw "Unexpected LOD0 count for $mesh"
@@ -163,7 +169,7 @@ foreach($mesh in $stock,$action){
     }
 }
 if(!$UseVerified){$data | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath $receipt -Encoding utf8}
-Write-Host "Verified 8 $Id packages and $($results.lod0_triangles) LOD0 triangles. See $ready/rig_checked.json"
+Write-Host "Verified $($packages.Count) $Id packages and $($results.lod0_triangles) LOD0 triangles. See $ready/rig_checked.json"
 if(!$Install){return}
 
 # Write each file by renaming a verified sibling. Do not leave partial uassets
@@ -245,4 +251,4 @@ try{
     }
     throw "Installation failed: $failure. Backup: $backup"
 }
-Write-Host "Installed 8 $Id packages and updated Docs/Art/Armory.csv."
+Write-Host "Installed $($packages.Count) $Id packages and updated Docs/Art/Armory.csv."
