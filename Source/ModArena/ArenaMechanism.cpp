@@ -20,6 +20,8 @@ FMechanism::FProfile FMechanism::Profile(EForm Form)
     if(Form==EForm::Anchor) return {0,2.4,.56,FVector::ZeroVector,FLinearColor(1.f,.39157f,.07036f),false};
     // The Warden carousel advances one pocket for either projectile.
     if(Form==EForm::Warden) return {1,60.,.52,FVector(0,0,-.38),FLinearColor(.035f,.8f,1.f),false};
+    // Vortex retains its original half-second cycle on the lower drum axle.
+    if(Form==EForm::Vortex) return {1,60.,.53,FVector(0,0,-4.8),FLinearColor(.0865f,.847f,1.f),false};
     if(Form==EForm::Pulse) return {0,2.2,.105,FVector::ZeroVector,FLinearColor(1.f,.27f,.035f),false,false,true};
     // Independent Glacier display. Keep the old travel and return timing.
     if(Form==EForm::Frost) return {0,3.8,.55,FVector::ZeroVector,FLinearColor(.16827f,.79130f,1.f),false,true};
@@ -111,6 +113,7 @@ void FMechanism::Bind(USceneComponent* Parent,EForm Form)
     HeatShield=Form==EForm::Flamethrower;
     Rime=Form==EForm::Frost;
     Swift=Form==EForm::Courier;
+    VortexIndex=Form==EForm::Vortex;
     FluxWheel=Form==EForm::Flux;
     Selector=Form==EForm::M4A1S;
     Rotary=Form==EForm::Minigun;
@@ -286,6 +289,7 @@ void FMechanism::FDrum::Step(double Seconds)
 double FMechanism::TurnDegrees() const
 {
     if(Rotary) return Drum.Angle;
+    if(VortexIndex) return Start+IndexStroke*FMath::SmoothStep(0.,1.,Age);
     if(!FluxWheel) return Start+(MeterSize==6?IndexStroke:Tune.Stroke)*Age*(2.-Age);
     // Coast through the last 16%. At 20 Hz even the full revolution
     // advances less than half the 120-degree spacing between spokes.
@@ -361,7 +365,14 @@ void FMechanism::Fire(float Cooldown,bool Animate,bool Heavy)
         return;
     }
     // Continue spinning from the actual angle on overlapping fire.
-    if(Tune.Axis>=1 && Tune.Axis<=3)
+    if(VortexIndex){
+        // An early cue carries any unfinished travel to the next pocket.
+        // Use the current orientation so a network burst never snaps the rim.
+        const double At=TurnDegrees();
+        IndexStroke=Tune.Stroke+(Active?Start+IndexStroke-At:0.);
+        Start=FMath::Fmod(At,360.);
+        ShotPeriod=Cooldown;
+    }else if(Tune.Axis>=1 && Tune.Axis<=3)
         Start=FMath::Fmod(TurnDegrees(),360.);
     // Resolve the interrupted turn with its original trigger before
     // selecting the stroke for this event.
@@ -485,7 +496,7 @@ float FMechanism::Advance(float Dt,double Reload,bool Enabled)
                 Age=First?FMath::Min(.30,CycleElapsed/Duration):(End>=Duration?1.:CycleElapsed/Duration);
             }else{
                 // Finish the full index before a fast primary (including Haste).
-                const double StrokeTime=(MeterSize || LowerBank.IsValid())?
+                const double StrokeTime=(MeterSize || LowerBank.IsValid() || (VortexIndex && ShotPeriod>0.f))?
                     FMath::Min(Tune.Period,.95*ShotPeriod):Tune.Period;
                 Age=FMath::Min(1.,Age+FMath::Max(0.f,Dt)/StrokeTime);
             }
@@ -509,3 +520,86 @@ float FMechanism::Advance(float Dt,double Reload,bool Enabled)
     return Pulse;
 }
 }
+
+#if WITH_EDITOR && WITH_DEV_AUTOMATION_TESTS
+#include "ArenaMechanismProof.h"
+#include "Engine/World.h"
+#include "GameFramework/Actor.h"
+#include "Misc/AutomationTest.h"
+#include "Misc/ScopeExit.h"
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FArenaVortexCycleTest,"ModArena.Gear.VortexCycle",
+    EAutomationTestFlags::ClientContext|EAutomationTestFlags::EngineFilter)
+bool FArenaVortexCycleTest::RunTest(const FString&)
+{
+    const auto& Row=ArenaCatalog::Base[5];
+    auto* World=UWorld::CreateWorld(EWorldType::Game,false);
+    if(!TestNotNull(TEXT("Vortex test world"),World)) return false;
+    ON_SCOPE_EXIT { World->DestroyWorld(false); };
+    World->InitializeActorsForPlay(FURL());
+    const FVector Axle(12.,0.,-4.8);
+    for(int32 View=0;View<3;++View){
+        const bool Camera=View==0,Held=View==1;
+        auto* Owner=World->SpawnActor<AActor>();
+        if(!TestNotNull(TEXT("Vortex owner"),Owner)) return false;
+        auto* Root=NewObject<USceneComponent>(Owner);
+        Owner->SetRootComponent(Root);
+        Root->RegisterComponent();
+        auto* Body=NewObject<UStaticMeshComponent>(Owner);
+        Body->SetupAttachment(Root);
+        Body->ComponentTags.Add(TEXT("ArenaCollector"));
+        Body->SetStaticMesh(LoadObject<UStaticMesh>(nullptr,Row.Collector));
+        Body->SetOnlyOwnerSee(Camera);
+        Body->SetOwnerNoSee(Held);
+        Body->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+        Body->RegisterComponent();
+        ArenaView::FMechanism Drive;
+        auto* Drum=Drive.Mount(Root,Body,Camera,Held);
+        if(!TestTrue(TEXT("Complete Vortex at rest"),Drum && ArenaMechanismProof::Complete(Root) &&
+            Drum->GetRelativeTransform().Equals(FTransform::Identity))) return false;
+        if(!Camera && !Held) continue; // Pickups mount without a shot clock.
+        Drive.Bind(Root,Row.Form);
+        if(!TestTrue(TEXT("Only the drum binds"),Drive.Part.Get()==Drum && !Drive.Active)) return false;
+        for(int32 Hz:{20,60,144}){
+            for(int32 Shot=1;Shot<=6;++Shot){
+                const float Period=Shot<=2?.8f:Shot<=4?.8f*.74f:.2f;
+                Drive.Fire(Period,true,Shot%2!=0);
+                bool Valid=true;
+                double Travel=0.;
+                for(int32 I=0;I<FMath::CeilToInt(Period*Hz);++I){
+                    const auto Before=Drum->GetRelativeTransform().TransformVector(FVector::RightVector);
+                    Drive.Advance(1.f/Hz);
+                    const auto Pose=Drum->GetRelativeTransform();
+                    const auto After=Pose.TransformVector(FVector::RightVector);
+                    const double Step=FMath::RadiansToDegrees(FMath::Atan2(
+                        FVector::CrossProduct(Before,After).X,FVector::DotProduct(Before,After)));
+                    Valid&=Step>=-.001 && Step<30. && Pose.TransformPosition(Axle).Equals(Axle,.001) &&
+                        Body->GetRelativeTransform().Equals(FTransform::Identity);
+                    Travel+=Step;
+                    Drive.Advance(0.f);
+                    Valid&=Drum->GetRelativeTransform().Equals(Pose,.001);
+                }
+                TestTrue(*FString::Printf(TEXT("Vortex %d Hz shot %d advances one pocket"),Hz,Shot),
+                    Valid && !Drive.Active && FMath::IsNearlyEqual(Travel,60.,.001));
+            }
+            TestTrue(TEXT("Six shots complete one turn"),Drum->GetRelativeTransform().Equals(FTransform::Identity,.001));
+        }
+        Drive.Fire();
+        Drive.Advance(.265f);
+        const auto Mid=Drum->GetRelativeTransform();
+        TestTrue(TEXT("Halfway through the original 530 ms cycle"),Drive.Active &&
+            Mid.GetRotation().Equals(FQuat(FVector::ForwardVector,FMath::DegreesToRadians(30.)),.001));
+        Drive.Fire();
+        Drive.Advance(0.f);
+        TestTrue(TEXT("Early shot keeps the current pose"),Mid.Equals(Drum->GetRelativeTransform(),.001));
+        Drive.Advance(.54f);
+        TestTrue(TEXT("Both shots finish on index"),!Drive.Active &&
+            Drum->GetRelativeTransform().GetRotation().Equals(FQuat(FVector::ForwardVector,FMath::DegreesToRadians(120.)),.001));
+        Drive.Fire();
+        Drive.Advance(.05f);
+        Drive.Advance(0.f,0.,false);
+        TestTrue(TEXT("Reduced motion seats the drum"),!Drive.Active && Drum->GetRelativeTransform().Equals(FTransform::Identity));
+    }
+    return !HasAnyErrors();
+}
+#endif

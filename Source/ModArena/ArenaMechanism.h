@@ -61,6 +61,7 @@ struct FMechanism
     void SyncMeter(int32 Count);
     void IndexWisp(FLoadCue Cue,bool Animate,float Interval);
     FLoadCue PreviousLoad;
+    bool VortexIndex=false;
     double IndexStroke=0.;
     // A continuous motor, independent of the individual shot cycle.
     bool Weaver=false;

@@ -2706,7 +2706,7 @@ void AArenaRunner::UpdateViewModel(const AArenaState* State,float Dt)
     // discharge. Testing only the rising edge would lose the second stroke.
     const bool LocalShot=!Watched && (SaltViewer?(Trigger || BladeShot):
         (Entry.Form==EForm::Flux || Entry.Form==EForm::Vault || Entry.Form==EForm::Minigun)?Trigger:
-        ((Entry.Form==EForm::Pulse || Entry.Form==EForm::Arc || Entry.Form==EForm::Chorus) && Trigger) ||
+        ((Entry.Form==EForm::Pulse || Entry.Form==EForm::Arc || Entry.Form==EForm::Chorus || Entry.Form==EForm::Vortex) && Trigger) ||
         Flash>Model.PreviousFlash+.0001f);
     Model.PreviousFlash=Flash;
     const bool ToolStroke=ContactTool && !Watched && Field->LocalContactAt>Model.SeenBlade &&
