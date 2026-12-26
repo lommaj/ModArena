@@ -11,12 +11,11 @@ constexpr const TCHAR* Names[]={TEXT("ready"),TEXT("pickup"),TEXT("direct"),TEXT
 struct FCheck
 {
     EOp Op;
-    int32 Slot,Left;
+    int32 Slot,Left,Selected;
     bool Key() const { return Op==EOp::Direct || Op==EOp::Up || Op==EOp::Down; }
     bool Accepted() const { return Op==EOp::Main || Op==EOp::Alt; }
     bool Action() const { return Accepted() || Op==EOp::Short || Op==EOp::Empty; }
     bool Reset() const { return Op==EOp::Death || Op==EOp::Spawn; }
-    int32 Active() const { return Reset() || Op==EOp::Pickup || Op==EOp::Up || Op==EOp::Empty?0:Slot; }
 };
 
 struct FView
@@ -34,6 +33,8 @@ struct FTrial
     float Age=0,Wait=0,Deadline=0;
     uint32 OwnerAck=0,WatcherAck=0,Life=0;
     FKey Held;
+    FVector Destination=FVector::ZeroVector;
+    static constexpr uint16 CircuitStarterMask=1u|(1u<<CircuitPlay::ImpactHammer)|(1u<<CircuitPlay::Translocator);
     void Fail(const TCHAR* Why){
         UE_LOG(LogTemp,Error,TEXT("GEAR failed exhaustion step=%d reason=%s"),Step,Why);
         Step=-1;
@@ -41,16 +42,28 @@ struct FTrial
 
     void Prepare(bool Circuit,const ArenaCatalog::FRow* Table)
     {
-        Plan.Add({EOp::Ready,0,-1});
+        Plan.Add({EOp::Ready,0,-1,0});
         // A single Crown pays for one action. Take it early for primary and
         // last for alternate, respecting the real 35-second refill.
         auto Row=[&](int32 Slot,bool EarlyCrown=false){
             int32 Left=Table[Slot].MaxCharge;
             if(!Left) Left=-1;
-            auto Add=[&](EOp Op){Plan.Add({Op,Slot,Left});};
-            if(Slot){ Add(EOp::Pickup); Add(EOp::Direct); Add(EOp::Up); Add(EOp::Down); }
+            auto Add=[&](EOp Op,int32 Active=INDEX_NONE){
+                Plan.Add({Op,Slot,Left,Active==INDEX_NONE?Slot:Active});
+            };
+            if(Slot){
+                if(!Circuit || !(CircuitStarterMask&(1u<<Slot))) Add(EOp::Pickup,0);
+                Add(EOp::Direct);
+                // The extra Circuit starters are between the early guns and
+                // the wrap to Duet. Check both wheel directions, not just ack.
+                const int32 Next=!Circuit || Slot==CircuitPlay::Translocator?0:
+                    Slot<CircuitPlay::ImpactHammer?CircuitPlay::ImpactHammer:CircuitPlay::Translocator;
+                Add(EOp::Up,Next);
+                Add(EOp::Down);
+            }
             if(Left<0){
-                Add(EOp::Main); Add(Circuit?EOp::Alt:EOp::Main); Add(EOp::Main);
+                Add(EOp::Main); Add(Circuit?EOp::Alt:EOp::Main);
+                if(!Circuit || Slot!=CircuitPlay::Translocator) Add(EOp::Main);
             }else{
                 if(Circuit && Slot==8){
                     --Left;
@@ -58,8 +71,12 @@ struct FTrial
                 }else{
                     --Left; Add(EOp::Main);
                     if(Circuit){
-                        while(Left>1){ Left-=2; Add(EOp::Alt); }
-                        Add(EOp::Short); // two-charge alternate must not consume the last primary
+                        // Leave at least one primary when the alternate costs
+                        // one. For larger costs, prove refusal on the remainder.
+                        const int32 Cost=CircuitPlay::Rule(Slot,true).Cost;
+                        check(Cost>0);
+                        while(Left>1 && Left>=Cost){ Left-=Cost; Add(EOp::Alt); }
+                        if(Left>0 && Left<Cost) Add(EOp::Short);
                     }else{
                         --Left; Add(EOp::Main);
                     }
@@ -67,19 +84,23 @@ struct FTrial
                 }
                 // The empty attempt returns to slot zero without a use event.
                 // Both selection paths can still equip an owned empty item.
-                Add(EOp::Empty); Add(EOp::Down); Add(EOp::Up); Add(EOp::Direct);
+                Add(EOp::Empty,0);
+                Add(EOp::Down,Circuit?int32(CircuitPlay::Translocator):Slot);
+                Add(EOp::Up,0);
+                Add(EOp::Direct);
             }
-            Plan.Add({EOp::Death,Slot,0});
-            Plan.Add({EOp::Spawn,Slot,0});
+            const int32 ResetLeft=(!Slot || (Circuit && (CircuitStarterMask&(1u<<Slot))))?-1:0;
+            Plan.Add({EOp::Death,Slot,ResetLeft,0});
+            Plan.Add({EOp::Spawn,Slot,ResetLeft,0});
         };
         Row(0);
         if(Circuit) Row(8,true);
-        for(int32 Slot=1;Slot<ArenaGearProbe::Count;++Slot) Row(Slot);
+        for(int32 Slot=1;Slot<(Circuit?int32(CircuitPlay::Count):ArenaGearProbe::Count);++Slot) Row(Slot);
     }
 
-    static bool Clean(const FArenaGearState& Bag)
+    static bool Clean(const FArenaGearState& Bag,uint16 Expected=1)
     {
-        if(Bag.Owned!=1 || Bag.Selected || Bag.Previous || Bag.Armor) return false;
+        if(Bag.Owned!=Expected || Bag.Selected || Bag.Previous || Bag.Armor || Bag.bDualDuet) return false;
         for(uint8 N:Bag.Charge) if(N) return false;
         return true;
     }
@@ -141,7 +162,14 @@ struct FTrial
             const auto& Private=Owner?W.Bag:V.Bag;
             if(!Clean(Private) || Private.Life || Private.Ack) return Fail(TEXT("peer inventory exposed"));
         }
-        if(!Clean(W.Bag) || GB->ConfirmedSlot() || B->Health<=0) return Fail(TEXT("observer state changed"));
+        if(Mode && (!Bag.Life || !W.Bag.Life)) return;
+        const uint16 Starters=Circuit?CircuitStarterMask:1;
+        // A remote client's private bag is still the unreplicated default.
+        if(!Clean(W.Bag,Owner?1:Starters) || GB->ConfirmedSlot() || B->Health<=0 || GB->IsDualWielding())
+            return Fail(TEXT("observer state changed"));
+        if(GA->IsDualWielding()) return Fail(TEXT("unexpected dropped Enforcer pickup"));
+        const bool Beacon=Circuit && C.Slot==CircuitPlay::Translocator;
+        const FRotator Aim(Beacon?-14.:Circuit?3.:85.,0.,0.);
         const FString Prompt=FString::Printf(TEXT("exhaust-%d"),Step);
         if(Mode && !Started){
             if(!Bag.Life || !W.Bag.Life) return;
@@ -149,17 +177,31 @@ struct FTrial
             if(C.Action() && World->GetTimeSeconds()<A->LastAccepted+.02f) return;
             if(C.Op==EOp::Pickup){
                 if(!(Available&(1u<<C.Slot))) return;
-                A->SetActorLocation(ArenaGear::Point(S.Layout,C.Slot-1)+FVector(0,0,16),false,nullptr,ETeleportType::TeleportPhysics);
+                FVector At=ArenaGear::Point(S.Layout,C.Slot-1,Circuit)+FVector(0,0,16);
+                // Wisp/Crown pads overlap the Mega Health and Haste radii on
+                // Pump House. Approach on the inside, still within 106 cm.
+                if(Circuit && (C.Slot==CircuitPlay::Wisp || C.Slot==CircuitPlay::Crown))
+                    At.X+=At.X<0.?82.:-82.;
+                A->SetActorLocation(At,false,nullptr,ETeleportType::TeleportPhysics);
             }
             if(C.Op==EOp::Death){
+                // Every Circuit death leaves a real Enforcer. Keep drops away
+                // from both spawns, active firing positions and pickup pads.
+                if(Circuit) A->SetActorLocation(FVector(-1550,0,92),false,nullptr,ETeleportType::TeleportPhysics);
                 Mode->HurtPlayer(A,100,nullptr);
-                if(A->Health || Bag.Life==Life || Bag.Ack || !Clean(Bag)) return Fail(TEXT("death reset"));
+                if(A->Health || Bag.Life==Life || Bag.Ack || !Clean(Bag,Starters)) return Fail(TEXT("death reset"));
             }
-            if(C.Op==EOp::Spawn && (A->LastAccepted>=0 || Bag.Ack || !Clean(Bag))) return Fail(TEXT("stale respawn"));
-            if(C.Op==EOp::Ready || C.Op==EOp::Spawn){
+            if(C.Op==EOp::Spawn && (A->LastAccepted>=0 || Bag.Ack || !Clean(Bag,Starters))) return Fail(TEXT("stale respawn"));
+            // Set the beacon lane on both peers before firing. The previous
+            // spawn used the Minigun pitch and ServerPulse carries no aim.
+            if(C.Op==EOp::Ready || C.Op==EOp::Spawn || (Beacon && C.Op==EOp::Direct)){
                 auto* Controller=CastChecked<APlayerController>(A->GetController());
-                Controller->SetControlRotation(FRotator(85,0,0));
-                Controller->ClientSetRotation(FRotator(85,0,0),true);
+                if(Circuit){
+                    A->SetActorLocation(FVector(-1970,0,92),false,nullptr,ETeleportType::TeleportPhysics);
+                    B->SetActorLocation(FVector(-1970,-1390,92),false,nullptr,ETeleportType::TeleportPhysics);
+                }
+                Controller->SetControlRotation(Aim);
+                Controller->ClientSetRotation(Aim,true);
             }
             Deadline=A->LastAccepted;
             OwnerAck=Bag.Ack+(C.Key()?2:1);
@@ -169,9 +211,9 @@ struct FTrial
             Started=true;
         }
         if(S.Notice!=Prompt) return;
-        const int32 Active=C.Active();
-        const int32 Reserve=C.Reset() && !C.Slot?-1:C.Left;
-        const int32 Owned=C.Reset()?1:(1|(1<<C.Slot));
+        const int32 Active=C.Selected;
+        const int32 Reserve=C.Left;
+        const int32 Owned=C.Reset()?Starters:(Starters|(1<<C.Slot));
         if(Mode){
             if(C.Op==EOp::Pickup && !Placed && Bag.Owned==Owned){
                 if(Available&(1u<<C.Slot)) return Fail(TEXT("grant did not consume pickup"));
@@ -192,12 +234,12 @@ struct FTrial
                 if(PC->GetViewTarget()!=A || A->Health<=0 || A->bFrontFocus || A->bMenu) return;
                 if(C.Key()){
                     const FKey Keys[]={EKeys::One,EKeys::Two,EKeys::Three,EKeys::Four,EKeys::Five,
-                        EKeys::Six,EKeys::Seven,EKeys::Eight,EKeys::Nine};
+                        EKeys::Six,EKeys::Seven,EKeys::Eight,EKeys::Nine,EKeys::Zero,EKeys::Hyphen,EKeys::Equals};
                     Held=A->Bindings.Key(C.Op==EOp::Direct?Keys[C.Slot]:C.Op==EOp::Up?EKeys::MouseScrollUp:EKeys::MouseScrollDown);
                     Input(true);
                 }else{
                     if(Bag.Selected!=C.Slot || GA->DisplaySlot()!=C.Slot) return Fail(TEXT("wrong action source"));
-                    PC->SetControlRotation(FRotator(85,0,0));
+                    PC->SetControlRotation(Aim);
                     A->ServerPulse(C.Op==EOp::Alt || C.Op==EOp::Short);
                 }
                 Issued=true;
@@ -209,16 +251,30 @@ struct FTrial
         if(Mode || Owner){
             if(!Bag.Life || Bag.Owned!=Owned || Bag.Selected!=Active || GA->Charges(C.Slot)!=Reserve ||
                (C.Op!=EOp::Ready && !C.Reset() && Bag.Life!=Life) ||
-               (C.Reset() && (Bag.Life==Life || !Clean(Bag))) ||
+               (C.Reset() && (Bag.Life==Life || !Clean(Bag,Starters))) ||
                (Owner && (V.Local.Life!=Bag.Life || V.Local.Owned!=Owned || V.Local.Selected!=Active ||
-                 V.Local.Charge[C.Slot]!=Bag.Charge[C.Slot] || (C.Reset() && !Clean(V.Local))))){
+                 V.Local.Charge[C.Slot]!=Bag.Charge[C.Slot] || (C.Reset() && !Clean(V.Local,Starters))))){
                 if(Mode) return Fail(TEXT("authority inventory"));
                 return;
             }
         }
         const bool Dead=C.Op==EOp::Death;
         if((A->Health<=0)!=Dead || GA->ConfirmedSlot()!=Active) return;
-        if(!Mode && !ArenaGearProbe::CheckHand(A,V.Hand,Dead?INDEX_NONE:Active,Table)) return;
+        if(Beacon && C.Accepted()){
+            const bool Deployed=C.Op==EOp::Main;
+            if(S.HasDeployedBeacon(A->Scorecard()->GetPlayerId())!=Deployed) return;
+            if(Deployed){
+                const auto* Disc=S.OrbPositions.Items.FindByPredicate([&](const auto& Orb){
+                    return Orb.Kind==CircuitPlay::Translocator && Orb.BeaconOwner==A->Scorecard()->GetPlayerId();
+                });
+                if(!Disc || !Disc->Field) return;
+                Destination=FVector(Disc->Origin);
+                if(FVector::Dist2D(Destination,A->GetActorLocation())<200.) return;
+            }else if(FVector::Dist2D(Destination,A->GetActorLocation())>150.) return;
+            int32 Docked=0;
+            if(!Mode && (!ArenaBeaconProof::CheckMount(A,GA,Owner,true,Deployed,Docked) ||
+               Docked!=int32(!Deployed))) return;
+        }else if(!Mode && !ArenaGearProbe::CheckHand(A,V.Hand,Dead?INDEX_NONE:Active,Table)) return;
         if(Mode || Owner) Life=Bag.Life;
         UE_LOG(LogTemp,Display,TEXT("EXHAUST %s n=%d op=%s slot=%d active=%d reserve=%d actor=%d"),
             Role,Step,Names[int32(C.Op)],C.Slot,Active,Mode||Owner?Reserve:-2,A->Scorecard()->GetPlayerId());

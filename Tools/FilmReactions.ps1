@@ -490,6 +490,18 @@ function Invoke-ReelEncode([string]$OutputPath,[string[]]$Sources,[int]$Count){
     }
 }
 
+function Measure-ReelObservations([string]$Log,[int]$WoundChanges,[int]$Deaths){
+    # Older and current REEL logs count every wound serial transition, including
+    # respawns. Health samples and watched deaths cannot establish shot credit.
+    $events=@(Select-String -LiteralPath $Log -Pattern 'REEL hit ')
+    if($WoundChanges -ne $events.Count -or
+       $Deaths -ne @(Select-String -LiteralPath $Log -Pattern 'REEL death ').Count){
+        throw "Inconsistent reaction totals in $Log"
+    }
+    $losses=@($events | Where-Object {$_.Line -match ' dmg=[1-9]\d* '})
+    [pscustomobject]@{WoundChanges=$WoundChanges; HPDropSamples=$losses.Count; WatchedDeaths=$Deaths}
+}
+
 function Get-ReelTake([string]$Folder,[int]$Count,[string]$Playlist){
     $log=Join-Path $Folder 'Game.log'
     $finish=@(Select-String -LiteralPath $log -Pattern 'REEL finish ')
@@ -513,10 +525,7 @@ function Get-ReelTake([string]$Folder,[int]$Count,[string]$Playlist){
             throw "Missing or empty frame $i in $fp"
         }
     }
-    if($hits -ne @(Select-String -LiteralPath $log -Pattern 'REEL hit ').Count -or
-       $deaths -ne @(Select-String -LiteralPath $log -Pattern 'REEL death ').Count){
-        throw "Inconsistent reaction totals in $log"
-    }
+    $observed=Measure-ReelObservations $log $hits $deaths
     $freezes=@(Select-String -LiteralPath $log -Pattern 'REEL freeze ')
     $mine=@($freezes | Where-Object {$_.Line -match ' mine=1 '}).Count
     $watched=@($freezes | Where-Object {$_.Line -match ' mine=1 watched=1 '}).Count
@@ -524,7 +533,8 @@ function Get-ReelTake([string]$Folder,[int]$Count,[string]$Playlist){
         throw "Freeze classified as a death in $log. Check the editor build."
     }
     return [pscustomobject]@{
-        Mode=$Playlist; Frames=$frames; Hits=$hits; Deaths=$deaths; Dir=$Folder
+        Mode=$Playlist; Frames=$frames; WoundChanges=$observed.WoundChanges; Dir=$Folder
+        HPDropSamples=$observed.HPDropSamples; WatchedDeaths=$observed.WatchedDeaths
         Freezes=$freezes.Count; Mine=$mine; WatchedMine=$watched; Finish=$finish[0].Line
     }
 }
@@ -552,7 +562,7 @@ foreach($mode in $Modes){
     if(!$proc.WaitForExit(1000*60*25)){ $proc.Kill(); throw "TIMEOUT $mode in $dir" }
     if($proc.ExitCode -ne 0){throw "Editor exited $($proc.ExitCode) in $dir"}
     $take=Get-ReelTake $dir $n $mode
-    Write-Output $take.Finish
+    Write-Output ($take.Finish.Replace(' hits=',' woundChanges=').Replace(' deaths=',' watchedDeaths=')+" hpDropSamples=$($take.HPDropSamples)")
     Write-Output "fpFrames=$n sideFrames=$n"
     $side="$dir\side.bgra"
     Invoke-ReelEncode "$dir\fp.mp4" @('-framerate','60','-start_number','0','-i',"$dir\fp\F%05d.png") $n
@@ -566,4 +576,4 @@ foreach($mode in $Modes){
         Remove-Item -LiteralPath $side -Force
     }
 }
-$results | Format-Table Mode,Frames,Hits,Deaths,Dir,Freezes,Mine,WatchedMine -AutoSize | Out-String -Width 220
+$results | Format-Table Mode,Frames,WoundChanges,HPDropSamples,WatchedDeaths,Dir,Freezes,Mine,WatchedMine -AutoSize | Out-String -Width 220

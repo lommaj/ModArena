@@ -819,8 +819,12 @@ struct FTake
            Target.Scorecard()->Team!=1 || Target.ProtectedNow() || Target.Barrier ||
            Mode.Match->bLobbyOpen || Mode.Match->Warmup>0 || FScreenshotRequest::IsScreenshotRequested())
             return Stop(TEXT("pipe match or capture"));
+        const bool Motion=FParse::Param(FCommandLine::Get(),TEXT("RelayPipeMotion"));
+        if(Motion && Beat<=Remote+88){
+            FScreenshotRequest::RequestScreenshot(Folder/FString::Printf(TEXT("Frame%04d.png"),Beat-36),false,false);
+        }
         auto Shot=[&](const TCHAR* Name){
-            FScreenshotRequest::RequestScreenshot(Folder/FString::Printf(TEXT("%s.png"),Name),false,false);
+            if(!Motion) FScreenshotRequest::RequestScreenshot(Folder/FString::Printf(TEXT("%s.png"),Name),false,false);
         };
         if(Beat==Fire || Beat==Fire+3 || Beat==Remote || Beat==Remote+3){
             if(PC.GetViewTarget()!=&Hero || !PC.GetHUD()->bShowHUD) return Stop(TEXT("pipe owner camera"));

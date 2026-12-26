@@ -2911,7 +2911,7 @@ void AArenaRunner::UpdateViewModel(const AArenaState* State,float Dt)
             // their trim above. Reflect its real firing cycle on nearby metal.
             // This is a cooldown cue, independent of the magazine count.
             const bool CircuitTrim=Model.Form==EForm::Loop || Model.Form==EForm::Nexus ||
-                Model.Form==EForm::Needle || Model.Form==EForm::Crown;
+                Model.Form==EForm::Needle || Model.Form==EForm::Crown || (Model.Form==EForm::Bloom && !Watched);
             const bool ReadySpill=Model.Form==EForm::Pulse || (CircuitTrim && !Watched) ||
                 (Model.Form>=EForm::Tide && Model.Form<=EForm::Eclipse);
             const float ReadyLevel=Watched && Gear && Model.Mechanism.Tune.Recharge?Gear->RemoteCharge():

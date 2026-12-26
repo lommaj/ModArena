@@ -73,9 +73,37 @@ bool FRelayOrdnanceTest::RunTest(const FString&)
     Blast(ERelayGrenadeKind::Napalm);
     Blast(ERelayGrenadeKind::EMP);
     TestTrue(TEXT("Cover blocks concussion, napalm and EMP"),B->Health==200 && !B->BurningUntil && !B->ConcussedUntil);
-    for(int32 I=0;I<9;++I) if(!Place()) return false;
-    TestEqual(TEXT("Trap limit"),ARelayDetpipe::CountFor(A),8);
+    // A team-mate owns the oldest mine in the world. Only A's queue may turn over.
+    auto* Ally=Spawn(0,-1400.);
+    if(!Ally) return false;
+    Ally->Scorecard()->SetPlayerId(304);
+    Ally->RelayRole=Relay::Warden;
+    auto* Other=ARelayDetpipe::Launch(World,Ally,Center-FVector(1000,0,0),FVector::DownVector);
+    if(!Other) return false;
+
+    // Seat the oldest two on B's side of the wall. A mistaken burst on eviction
+    // would hurt B, unlike the eight behind cover detonated explicitly below.
+    TArray<TWeakObjectPtr<ARelayDetpipe>> Queue;
+    for(int32 I=0;I<10;++I){
+        World->TimeSeconds+=.75;
+        auto* Mine=I<2 ? ARelayDetpipe::Launch(World,A,Center+FVector(180,I?60.:-60.,0),-FVector::ForwardVector) : Place();
+        if(!Mine) return false;
+        Queue.Emplace(Mine);
+        if(I<2){
+            Mine->Tick(.1f);
+            if(!TestTrue(TEXT("Oldest mine seats on wall"),IsValid(Mine) && Mine->bStuck)) return false;
+        }
+        TestEqual(TEXT("Trap limit"),ARelayDetpipe::CountFor(A),FMath::Min(I+1,8));
+        for(int32 J=0;J<=I;++J)
+            TestEqual(FString::Printf(TEXT("Launch %d FIFO survivor %d"),I+1,J+1),Queue[J].IsValid(),J>I-8);
+    }
+    TestEqual(TEXT("Eviction never explodes"),int32(B->Health),200);
     TestEqual(TEXT("Owner detonates"),ARelayDetpipe::DetonateAllFor(World,A),8);
+    TestEqual(TEXT("Owner queue empty"),ARelayDetpipe::CountFor(A),0);
+    if(!TestTrue(TEXT("Ally survives cap and remote"),IsValid(Other) && ARelayDetpipe::CountFor(Ally)==1)) return false;
+    Ally->RelayRole=Relay::Pyro;
+    Other->Tick(.01f);
+    TestEqual(TEXT("Changing role removes ally trap"),ARelayDetpipe::CountFor(Ally),0);
     TestEqual(TEXT("Wall blocks every trap"),int32(B->Health),200);
     Box->SetCollisionEnabled(ECollisionEnabled::NoCollision);
     auto* Trap=Place();
@@ -85,7 +113,13 @@ bool FRelayOrdnanceTest::RunTest(const FString&)
     TestTrue(TEXT("Mine has a shootable target"),Contact.GetActor()==Trap);
     Mode->DamageModeActor(A,Trap,40,Contact,false);
     TestEqual(TEXT("Friendly shot leaves trap intact"),ARelayDetpipe::CountFor(A),1);
-    Mode->DamageModeActor(B,Trap,40,Contact,false);
+    if(!IsValid(Trap)) return false;
+    Mode->DamageModeActor(B,Trap,17,Contact,false);
+    if(!TestTrue(TEXT("Enemy hit leaves one durability"),IsValid(Trap) && Trap->Durability==1)) return false;
+    Mode->DamageModeActor(Ally,Trap,1,Contact,false);
+    if(!TestTrue(TEXT("Team-mate cannot finish trap"),IsValid(Trap) && Trap->Durability==1)) return false;
+    Mode->DamageModeActor(B,Trap,1,Contact,false);
+    TestFalse(TEXT("Disarmed trap destroyed"),IsValid(Trap));
     TestEqual(TEXT("Enemy can disarm without detonation"),ARelayDetpipe::CountFor(A),0);
     TestEqual(TEXT("Disarming causes no splash"),int32(B->Health),200);
     if(!Place()) return false;

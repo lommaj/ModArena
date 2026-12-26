@@ -89,8 +89,8 @@ static bool CheckHand(AArenaRunner* Pawn,UProceduralMeshComponent* Root,int32 Sl
 }
 
 #include "ArenaGearFollowProof.inl"
-#include "ArenaGearExhaustion.inl"
 #include "ArenaGearBeacon.inl"
+#include "ArenaGearExhaustion.inl"
 
 struct FArenaGearProbe
 {

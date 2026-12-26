@@ -4,7 +4,8 @@
 param(
     [string]$Root=(Split-Path -Parent $PSScriptRoot),
     [string]$EngineRoot="$HOME\Epic Games\UE_5.9",
-    [string]$Stage=(Join-Path $Root 'Saved\RelayDetpipe')
+    [string]$Stage=(Join-Path $Root 'Saved\RelayDetpipe'),
+    [switch]$Motion
 )
 $ErrorActionPreference='Stop'
 $module=Join-Path $Root 'Binaries\Win64\UnrealEditor-ModArena.dll'
@@ -31,6 +32,7 @@ foreach($a in @("$Root\ModArena.uproject",$url,'-game','-d3d12','-RenderOffscree
     '-RelayPass=Pipe',"-RelayTake=$id","-UserDir=$dir","-AbsLog=$log")){
     $start.ArgumentList.Add($a)
 }
+if($Motion){$start.ArgumentList.Add('-RelayPipeMotion')}
 $proc=[Diagnostics.Process]::Start($start)
 try{
     $proc.BeginOutputReadLine()
@@ -47,10 +49,21 @@ if($run -match 'RELAYFILM failed|Ensure condition failed|Fatal error' -or $run -
     throw "Missing rendered detonation or runtime failure. See $log"
 }
 Add-Type -AssemblyName System.Drawing
+# The continuous take starts at beat 36 and ends at 204 inclusive.
+$indices=@{Ready=8;Launch=18;Flight=28;Seated=58;Armed=76;Burst=85;Empty=168}
+if($Motion){
+    $take=Join-Path $dir 'Saved'
+    $files=@(Get-ChildItem -LiteralPath $take -File -Filter 'Frame*.png'|Sort-Object Name)
+    if($files.Count -ne 169){throw "Expected 169 continuous frames, got $($files.Count)"}
+    for($i=0;$i -lt $files.Count;$i++){
+        if($files[$i].Name -cne ('Frame{0:D4}.png' -f $i) -or !$files[$i].Length){throw "Invalid frame $i"}
+    }
+}
 $frames=@{}
 try{
     foreach($name in 'Ready','Launch','Flight','Seated','Armed','Burst','Empty'){
-        $file=@(Get-ChildItem -LiteralPath $dir -Recurse -File -Filter "$name.png")
+        $file=if($Motion){@($files[$indices[$name]])}else{Get-ChildItem -LiteralPath $dir -Recurse -File -Filter "$name.png"}
+        $file=@($file)
         if($file.Count -ne 1){throw "Missing or duplicate $name in $dir"}
         $bmp=$frames[$name]=[Drawing.Bitmap]::new($file[0].FullName)
         if($bmp.Width -ne 1280 -or $bmp.Height -ne 720){throw "Unexpected size for $name"}
@@ -105,4 +118,4 @@ try{
 }finally{
     foreach($bmp in $frames.Values){$bmp.Dispose()}
 }
-Write-Host "PASS Warden RMB flight, seat, Z damage and cleanup. Review seven stills under $dir"
+Write-Host "PASS Warden RMB flight, seat, Z damage and cleanup. Motion=$Motion. Review under $dir"
