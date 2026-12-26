@@ -10,6 +10,7 @@
 #include "Components/CapsuleComponent.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Engine/World.h"
+#include "Misc/ScopeExit.h"
 #include "GameFramework/CharacterMovementComponent.h"
 
 namespace RelayField
@@ -131,10 +132,44 @@ void ARelayRunner::ServerToggleFeign_Implementation()
     ForceNetUpdate();
 }
 
+void ARelayRunner::ReportTool(Relay::EToolOutcome Outcome)
+{
+    if(HasAuthority() && IsPlayerControlled()) ClientToolOutcome(uint8(Outcome));
+}
+
+void ARelayRunner::ClientToolOutcome_Implementation(uint8 Result)
+{
+    using E=Relay::EToolOutcome;
+    LastToolOutcome=E::None;
+    if(!IsLocallyControlled() || !IsPlayerControlled() || !HasContactTool() || Health<=0 || Frozen || bFeigning) return;
+    const auto Outcome=E(Result);
+    const bool Wrench=Outcome>=E::Repair && Outcome<=E::Barrier;
+    const bool Injector=Outcome>=E::Heal && Outcome<=E::Debuff;
+    if(!((RelayRole==Relay::Engineer && Wrench) || (RelayRole==Relay::Mender && Injector))) return;
+    LastToolOutcome=Outcome;
+    LastToolAt=GetWorld()->GetTimeSeconds();
+}
+
+float ARelayRunner::ToolPulse(Relay::EToolOutcome& Out) const
+{
+    using E=Relay::EToolOutcome;
+    Out=E::None;
+    if(LastToolOutcome==E::None || !IsLocallyControlled() || !IsPlayerControlled() ||
+       !HasContactTool() || Health<=0 || Frozen || bFeigning || LocalContactAt>LastToolAt ||
+       RelayRole!=(LastToolOutcome<=E::Barrier?Relay::Engineer:Relay::Mender)) return 0.f;
+    const double Age=GetWorld()->GetTimeSeconds()-LastToolAt;
+    if(Age<0. || Age>=.28) return 0.f;
+    Out=LastToolOutcome;
+    return float(1.-Age/.28);
+}
+
 void ARelayMode::MedicalContact(ARelayRunner* Source,FVector Start,FVector Aim)
 {
     if(!HasAuthority() || !IsValid(Source) || !RelayField::Active(Match,*Source) ||
         Source->RelayRole!=Relay::Mender || Source->RelayWeaponSlot!=1 || !Players.Contains(Source)) return;
+    using EOutcome=Relay::EToolOutcome;
+    EOutcome Outcome=EOutcome::None;
+    ON_SCOPE_EXIT { Source->ReportTool(Outcome); };
     if(auto* Pool=Match->FindComponentByClass<UArenaGearPool>())
         Pool->PresentAction(Start,Source->Scorecard()->GetPlayerId(),uint8(ArenaCatalog::Kit(Source)),false);
     const double Now=Match->GetServerWorldTimeSeconds();
@@ -147,14 +182,19 @@ void ARelayMode::MedicalContact(ARelayRunner* Source,FVector Start,FVector Aim)
     auto* Target=Cast<ARelayRunner>(Contact.GetActor());
     if(!IsValid(Target) || Target==Source || !RelayField::Active(Match,*Target)) return;
     if(Target->Scorecard()->Team==Source->Scorecard()->Team){
+        // NeedsCare includes missing health. Only a real ailment earns a cure.
+        const bool Ailment=Target->BurningUntil>Now || Target->InfectedUntil>Now ||
+            Target->SlowUntil>Now || Target->ConcussedUntil>Now;
         const bool Cure=RelayField::NeedsCare(*Target);
         const int32 Added=RelayField::Treat(*Target,30,true,Now);
         if(Added || Cure){
+            Outcome=Ailment?EOutcome::Cure:Target->Health>Target->MaxHP()?EOutcome::Overheal:EOutcome::Heal;
             Record(TEXT("relay.restore"),Target,Added);
             Record(TEXT("relay.assist"),Source,Relay::Mender);
             Source->Feedback(1);
         }
     }else if(RelayField::Infect(*Source,*Target,Now,Now+10.)){
+        Outcome=EOutcome::Debuff;
         Record(TEXT("relay.counter"),Source,Relay::Mender);
         Source->Feedback(1);
     }

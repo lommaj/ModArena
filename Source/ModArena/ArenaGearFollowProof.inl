@@ -56,7 +56,7 @@ struct FJourney
                         const auto* Gear=P.FindComponentByClass<UArenaGear>();
                         if(!Gear || Gear->ConfirmedSlot()>=ArenaCatalog::Size) return false;
                         const auto& Item=ArenaCatalog::Base[Gear->ConfirmedSlot()];
-                        const auto Profile=ArenaView::Framing(Item.Form,16./9.);
+                        const auto Profile=ArenaView::Framing(Item.Form,16./9.,ArenaView::IsInjector(Item.Collector));
                         const auto Rest=ArenaView::FViewMotion{}.Advance(0,1.,0,0,0,true,true,false,0,0,0,0);
                         if(MotionSeen || !Pose.Rotator().Equals(Profile.Apply(Rest.Body,1.).Rotator(),.01f)) return false;
                     }

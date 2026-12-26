@@ -386,7 +386,7 @@ bool FArenaGearProjection::RunTest(const FString&)
         TGuardValue<bool> Stable(Hero->bStableView,true);
         TGuardValue<bool> Hidden(Hero->bCleanView,false);
         Hero->UpdateViewModel(State,0);
-        const auto Frame=ArenaView::Framing(Entry->Form,Aspect);
+        const auto Frame=ArenaView::Framing(Entry->Form,Aspect,ArenaView::IsInjector(Entry->Collector));
         const auto* Mount=Shell->GetAttachParent();
         const auto Ref=ArenaView::FViewMotion{}.Advance(0,MountedFit,0,0,0,true,true,false,0,0,0,0);
         if(!Mount || !Mount->IsVisible() || !Shell->IsVisible() || !ArenaMechanismProof::Complete(Mount) ||
@@ -468,7 +468,7 @@ bool FArenaGearProjection::RunTest(const FString&)
             const auto Form=Items[K]->Form;
             const bool Sniper=Form==ArenaCatalog::EForm::SaltPrism;
             if(!Sniper && Form!=ArenaCatalog::EForm::Reach) continue;
-            const auto Profile=ArenaView::Framing(Form,Ratio);
+            const auto Profile=ArenaView::Framing(Form,Ratio,ArenaView::IsInjector(Items[K]->Collector));
             auto ScopeCamera=Camera;
             ScopeCamera.FirstPersonFOV=Profile.Lens;
             ScopeCamera.FirstPersonScale=Profile.Depth;
@@ -516,7 +516,7 @@ bool FArenaGearProjection::RunTest(const FString&)
         for(float Fov:{80.f,106.f,125.f}){
             TArray<FMatrix> Lenses;
             for(const auto* Entry:Items){
-                const auto Profile=ArenaView::Framing(Entry->Form,Ratio);
+                const auto Profile=ArenaView::Framing(Entry->Form,Ratio,ArenaView::IsInjector(Entry->Collector));
                 auto LensView=Camera;
                 LensView.FirstPersonFOV=Profile.Lens;
                 LensView.FirstPersonScale=Profile.Depth;
@@ -583,7 +583,7 @@ bool FArenaGearProjection::RunTest(const FString&)
                 const FTransform Animated(Pose.Body.GetRotation(),Offset,FVector(Fit));
                 for(int32 K=0;K<Items.Num();++K){
                     const auto* Mesh=Meshes[K];
-                    const auto Profile=ArenaView::Framing(Items[K]->Form,Ratio);
+                    const auto Profile=ArenaView::Framing(Items[K]->Form,Ratio,ArenaView::IsInjector(Items[K]->Collector));
                     const auto Rig=Profile.Apply(Animated,Fit);
                     const FMatrix Clip=Rig.ToMatrixWithScale()*Lenses[K];
                     int32 Inside=0;

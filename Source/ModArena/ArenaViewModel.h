@@ -25,7 +25,11 @@ struct FFraming
     FTransform Apply(const FTransform& Animated,double Fit) const;
     FTransform RaisedScope(ArenaCatalog::EForm Form,double Fit) const;
 };
-FFraming Framing(ArenaCatalog::EForm Form,double Aspect);
+inline bool IsInjector(const TCHAR* Collector)
+{
+    return Collector && FCString::Strcmp(Collector,TEXT("/Game/Pickups/Armory/SM_Injector158"))==0;
+}
+FFraming Framing(ArenaCatalog::EForm Form,double Aspect,bool bInjector=false);
 
 #if WITH_EDITOR && WITH_DEV_AUTOMATION_TESTS
 TArray<FTransform> SleeveEntrySamples(double Fit,double Ratio);

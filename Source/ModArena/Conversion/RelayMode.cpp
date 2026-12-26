@@ -12,6 +12,7 @@
 #include "../ArenaCadence.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
+#include "Misc/ScopeExit.h"
 #include "GameFramework/PlayerController.h"
 #include "Net/UnrealNetwork.h"
 #include "Kismet/GameplayStatics.h"
@@ -152,9 +153,21 @@ bool ARelayMode::PlayConversionAction(AArenaRunner* Player,bool Alternate,FVecto
     }
     if(bBrokeGlass) BreakWindow();
     if(RoleId==Relay::Engineer && SubSlot==1){
-        // Wrench: repairs/upgrades friendly Engineer buildables, repairs friendly Barrier, or hits enemies.
+        // One owner cue per swing. A miss or a capped target clears the previous
+        // service light. Ordinary enemy damage keeps its existing combat feedback.
+        using EOutcome=Relay::EToolOutcome;
+        EOutcome Outcome=EOutcome::None;
+        ON_SCOPE_EXIT { RelayPlayer->ReportTool(Outcome); };
         if(auto* Build=Cast<ARelayBuildable>(Hit.GetActor()); Build && RelayPlayer->Scorecard() && Build->Team==RelayPlayer->Scorecard()->Team){
-            if(Build->ApplyWrench(RelayPlayer)) RelayPlayer->Feedback(1);
+            const int32 OldLevel=Build->Level,OldProgress=Build->UpgradeProgress;
+            const int32 OldAmmo=Build->Ammo,OldRockets=Build->Rockets;
+            if(Build->ApplyWrench(RelayPlayer)){
+                // A level-up also resets progress, repairs and replenishes ammo.
+                Outcome=Build->Level>OldLevel?EOutcome::LevelUp:
+                    Build->UpgradeProgress>OldProgress?EOutcome::Progress:
+                    Build->Ammo>OldAmmo || Build->Rockets>OldRockets?EOutcome::Resupply:EOutcome::Repair;
+                RelayPlayer->Feedback(1);
+            }
             return true;
         }
         if(auto* Ally=Cast<ARelayRunner>(Hit.GetActor()); Ally && Ally!=RelayPlayer && Ally->Scorecard() &&
@@ -163,6 +176,7 @@ bool ARelayMode::PlayConversionAction(AArenaRunner* Player,bool Alternate,FVecto
             if(Ally->Barrier>=25) return true;
             Ally->Barrier=uint8(FMath::Min(25,int32(Ally->Barrier)+15));
             Ally->BarrierUntil=FMath::Max(Ally->BarrierUntil,Match->Elapsed+6.f);
+            Outcome=EOutcome::Barrier;
             Ally->ForceNetUpdate();
             return true;
         }
@@ -428,12 +442,17 @@ void ARelayRunner::ServerSelectWeaponSlot_Implementation(uint8 WeaponSlot)
     ReloadEnd=0;
     SpinStart=ScopeStart=-1;
     RotaryStep=0;
+    LastToolOutcome=Relay::EToolOutcome::None;
     RelayWeaponSlot=Next;
     ForceNetUpdate();
 }
 
 void ARelayRunner::Tick(float Dt)
 {
+    if(LastToolOutcome!=Relay::EToolOutcome::None){
+        Relay::EToolOutcome Current;
+        if(ToolPulse(Current)<=0.f) LastToolOutcome=Relay::EToolOutcome::None;
+    }
     // Cancel before primary input sees the alternate-fire binding. Latch
     // through release so a held cancel cannot discharge the rail pistol.
     if(auto* LocalPC=Cast<APlayerController>(GetController()); LocalPC && LocalPC->IsLocalController()){

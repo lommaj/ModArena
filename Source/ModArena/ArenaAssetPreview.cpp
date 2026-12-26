@@ -708,12 +708,12 @@ bool FArenaRenderWeaponGallery::RunTest(const FString&)
         {TEXT("SM_Wrench158"),       TEXT("q3f_wrench"),      nullptr, nullptr, 74.0, 10.0},
         {TEXT("SM_RailPistol"),   TEXT("q3f_railpistol"),  nullptr, nullptr, 74.0, 10.0},
         // Wave 1 Relay Crew hero assemblies (live UE5 D3D12 verification)
-        {TEXT("SM_Crew_Medic"),        TEXT("crew_medic"),             TEXT("/Game/Pickups/Relay/Crew"), TEXT("/Game/Pickups/Relay/Crew"),  74.0, 10.0},
+        {TEXT("SM_Injector158"), TEXT("crew_medic"), nullptr, nullptr,  74.0, 10.0},
         {TEXT("SM_Crew_Weaver"),       TEXT("crew_weaver"),            TEXT("/Game/Pickups/Relay/Crew"), TEXT("/Game/Pickups/Relay/Crew"),  74.0, 10.0},
         {TEXT("SM_Crew_EngineerPack"), TEXT("crew_engineerpack"),      TEXT("/Game/Pickups/Relay/Crew"), TEXT(""),                            74.0, 10.0},
         {TEXT("SM_Crew_Detpack"),      TEXT("crew_detpack"),           TEXT("/Game/Pickups/Relay/Crew"), TEXT(""),                            74.0, 10.0},
         // Round 3 decal-facing Crew views (Screen_ECG, Pressure_Gauge, Caution back panel, Timer_Dial top)
-        {TEXT("SM_Crew_Medic"),        TEXT("crew_medic_rear"),        TEXT("/Game/Pickups/Relay/Crew"), TEXT("/Game/Pickups/Relay/Crew"), 155.0, 18.0},
+        {TEXT("SM_Injector158"), TEXT("crew_medic_rear"), nullptr, nullptr, 155.0, 18.0},
         {TEXT("SM_Crew_Weaver"),       TEXT("crew_weaver_rear"),       TEXT("/Game/Pickups/Relay/Crew"), TEXT("/Game/Pickups/Relay/Crew"), 152.0, 14.0},
         {TEXT("SM_Crew_EngineerPack"), TEXT("crew_engineerpack_back"), TEXT("/Game/Pickups/Relay/Crew"), TEXT(""),                           158.0, 12.0},
         {TEXT("SM_Crew_Detpack"),      TEXT("crew_detpack_top"),       TEXT("/Game/Pickups/Relay/Crew"), TEXT(""),                            65.0, 52.0},

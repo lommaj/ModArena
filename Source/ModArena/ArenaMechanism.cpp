@@ -112,7 +112,8 @@ void FMechanism::Bind(USceneComponent* Parent,EForm Form)
     }
     // These displays only consume the owner's utility state in the view model.
     // World meshes retain their authored symbol through firing and reloading.
-    if(Form==EForm::Chime || Form==EForm::Veil) Emitter.Reset();
+    if(Form==EForm::Chime || Form==EForm::Veil || Form==EForm::Wrench ||
+        (Form==EForm::Mender && Parent->ComponentHasTag(TEXT("ArenaForm.injector")))) Emitter.Reset();
     // Only held collectors have a dynamic emitter. Pickups keep their authored level.
     if(LowerBank.IsValid()) SyncBanks(0.f);
     else if(MeterSize) SyncMeter(0);

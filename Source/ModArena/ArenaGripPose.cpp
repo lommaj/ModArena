@@ -614,7 +614,7 @@ bool ApplyFirstPersonPose(UPoseableMeshComponent* Glove, const FArenaGripBoneCac
 }
 
 bool ApplyFirstPersonSupportPose(UPoseableMeshComponent* Glove, const FArenaGripBoneCache& Cache,
-    ArenaCatalog::EForm Form, float Pressure, bool bLeftHand)
+    ArenaCatalog::EForm Form, float Pressure, bool bLeftHand, bool bInjector)
 {
     if (!Glove || !Glove->GetSkinnedAsset() || !Cache.bInitialized) return false;
     const int32 TotalBones = Cache.FullRefLocal.Num();
@@ -638,7 +638,7 @@ bool ApplyFirstPersonSupportPose(UPoseableMeshComponent* Glove, const FArenaGrip
         Form == EForm::Crown || Form == EForm::Anchor || Form == EForm::Warden || Form == EForm::Weaver);
     const bool bNarrowForend = (Form == EForm::Skip || Form == EForm::Spark || Form == EForm::Veil || Form == EForm::Duet);
     const bool bPump = Form == EForm::Fold;
-    const bool bCloseGrip = Form == EForm::Reach || Form == EForm::Skip || Form == EForm::M4A1S;
+    const bool bCloseGrip = bInjector || Form == EForm::Reach || Form == EForm::Skip || Form == EForm::M4A1S;
     const bool bChime = Form == EForm::Chime || bCloseGrip || bPump;
     const float Cup = (bChime ? -4.f : bWideForend ? 10.5f : bNarrowForend ? 16.0f : 13.5f) +
         FMath::Clamp(Pressure, 0.f, 1.f) * 3.0f;
@@ -652,14 +652,16 @@ bool ApplyFirstPersonSupportPose(UPoseableMeshComponent* Glove, const FArenaGrip
     SetDelta(1, FVector::ForwardVector, 4.0f * RollSign);
 
     // Index finger.
-    SetDelta(2, FVector::UpVector, CurlSign * Cup * 0.52f);
-    SetDelta(3, FVector::UpVector, CurlSign * Cup * 0.85f);
-    SetDelta(4, FVector::UpVector, CurlSign * Cup * 0.62f);
+    const float IndexCup = bInjector ? Cup - 8.f : Cup;
+    SetDelta(2, FVector::UpVector, CurlSign * IndexCup * 0.52f);
+    SetDelta(3, FVector::UpVector, CurlSign * IndexCup * 0.85f);
+    SetDelta(4, FVector::UpVector, CurlSign * IndexCup * 0.62f);
 
     // Middle finger.
-    SetDelta(5, FVector::UpVector, CurlSign * Cup * 0.62f);
-    SetDelta(6, FVector::UpVector, CurlSign * Cup * 0.94f);
-    SetDelta(7, FVector::UpVector, CurlSign * Cup * 0.70f);
+    const float MiddleCup = bInjector ? Cup - 3.f : Cup;
+    SetDelta(5, FVector::UpVector, CurlSign * MiddleCup * 0.62f);
+    SetDelta(6, FVector::UpVector, CurlSign * MiddleCup * 0.94f);
+    SetDelta(7, FVector::UpVector, CurlSign * MiddleCup * 0.70f);
 
     // Ring finger.
     SetDelta(8, FVector::UpVector, CurlSign * Cup * 0.68f);
@@ -667,14 +669,15 @@ bool ApplyFirstPersonSupportPose(UPoseableMeshComponent* Glove, const FArenaGrip
     SetDelta(10, FVector::UpVector, CurlSign * Cup * 0.68f);
 
     // Pinky finger.
-    SetDelta(11, FVector::UpVector, CurlSign * Cup * 0.66f);
-    SetDelta(12, FVector::UpVector, CurlSign * Cup * 0.90f);
-    SetDelta(13, FVector::UpVector, CurlSign * Cup * 0.62f);
+    const float PinkyCup = bInjector ? Cup + 6.f : Cup;
+    SetDelta(11, FVector::UpVector, CurlSign * PinkyCup * 0.66f);
+    SetDelta(12, FVector::UpVector, CurlSign * PinkyCup * 0.90f);
+    SetDelta(13, FVector::UpVector, CurlSign * PinkyCup * 0.62f);
 
     // SK_Glove_L thumb rest axis runs along +Y (Glove.py:213); rotating negative around UpVector
     // swings +Y directly forward along +X so the thumb lies sleekly along the handguard rail!
     const float ThumbSwingSign = bLeftHand ? -1.f : 1.f;
-    const float ThumbBaseSwing = bCloseGrip ? 47.f : bPump ? 43.f : bChime ? 22.f : bWideForend ? 42.f : bNarrowForend ? 56.f : 50.f;
+    const float ThumbBaseSwing = bInjector ? 41.5f : bCloseGrip ? 47.f : bPump ? 43.f : bChime ? 22.f : bWideForend ? 42.f : bNarrowForend ? 56.f : 50.f;
     SetDelta(14, FVector::UpVector, ThumbSwingSign * ThumbBaseSwing);
     SetDelta(14, FVector::ForwardVector, (bLeftHand ? 1.f : -1.f) * (bCloseGrip ? 15.f : bPump ? 60.f : bChime ? 33.f : 14.f));
     SetDelta(15, FVector::UpVector, ThumbSwingSign * (bCloseGrip ? (Form == EForm::Skip ? -44.1f : -45.f) : 18.f));

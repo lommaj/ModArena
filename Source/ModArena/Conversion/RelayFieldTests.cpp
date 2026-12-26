@@ -1,6 +1,8 @@
 #include "RelayField.h"
 #if WITH_DEV_AUTOMATION_TESTS
 #include "RelayMode.h"
+#include "RelayBuildables.h"
+#include "GameFramework/PlayerController.h"
 #include "../Fortress.h"
 #include "../ArenaInstance.h"
 #include "../ArenaAnimInstance.h"
@@ -162,6 +164,111 @@ bool FRelayFieldTest::RunTest(const FString&)
     Spy->BarrierUntil=State->Elapsed+3.f;
     TestTrue(TEXT("Spend barrier before armor"),Mode->FilterDamage(Spy,28)==10 &&
         !Spy->Barrier && Spy->RelayArmor==Spy->MaxArmor()-10);
+    return !HasAnyErrors();
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRelayToolOutcomesTest,"ModArena.Cast.RelayToolOutcomes",
+    EAutomationTestFlags::EditorContext|EAutomationTestFlags::ClientContext|EAutomationTestFlags::EngineFilter)
+
+bool FRelayToolOutcomesTest::RunTest(const FString&)
+{
+    using E=Relay::EToolOutcome;
+    auto* World=UWorld::CreateWorld(EWorldType::Game,false);
+    if(!World) return false;
+    ON_SCOPE_EXIT { World->DestroyWorld(false); };
+    World->InitializeActorsForPlay(FURL());
+    auto* Mode=World->SpawnActor<ARelayMode>();
+    auto* State=World->SpawnActor<ARelayState>();
+    auto* PC=World->SpawnActor<APlayerController>();
+    auto* Owner=World->SpawnActor<ARelayRunner>(FVector(0,0,88),FRotator::ZeroRotator);
+    auto* Patient=World->SpawnActor<ARelayRunner>(FVector(130,0,88),FRotator::ZeroRotator);
+    auto* Gun=World->SpawnActor<ARelayBuildable>(FVector(0,130,88),FRotator::ZeroRotator);
+    auto* Local=World->SpawnActor<AArenaPlayer>();
+    auto* Other=World->SpawnActor<AArenaPlayer>();
+    if(!Mode || !State || !PC || !Owner || !Patient || !Gun || !Local || !Other) return false;
+    World->SetGameState(State);
+    Mode->Match=State;
+    State->GameModeClass=ARelayMode::StaticClass();
+    State->Layout=TEXT("2Fort");
+    State->Playlist=TEXT("CTF");
+    State->Ready=State->bFromLobby=true;
+    State->bLobbyOpen=false;
+    State->Warmup=0;
+    State->Winner=-1;
+    State->Flags.SetNum(2);
+    PC->SetAsLocalPlayerController();
+    PC->Possess(Owner);
+    Local->Team=Other->Team=Gun->Team=0;
+    Local->SetPlayerId(1);
+    Other->SetPlayerId(2);
+    Owner->SetPlayerState(Local);
+    Patient->SetPlayerState(Other);
+    Mode->Players.Add(Owner);
+    Mode->Players.Add(Patient);
+    Owner->RelayRole=Relay::Engineer;
+    Patient->RelayRole=Relay::Courier;
+    Owner->ResetKit();
+    Patient->ResetKit();
+    Owner->RelayWeaponSlot=1;
+    Owner->Volume=Patient->Volume=0.f;
+    Owner->Grace=Patient->Grace=Owner->Shield=Patient->Shield=0.f;
+    auto Check=[&](const TCHAR* Label,E Expected,FVector Aim){
+        const double Predicted=Owner->LocalContactAt;
+        TestTrue(Label,Mode->PlayConversionAction(Owner,false,Owner->GetActorLocation(),Aim));
+        E Outcome=E::None;
+        const float Level=Owner->ToolPulse(Outcome);
+        TestTrue(Label,Outcome==Expected && FMath::IsNearlyEqual(Level,Expected==E::None?0.f:1.f));
+        TestTrue(TEXT("No victim cue or second predicted swing"),
+            Patient->ToolPulse(Outcome)==0.f && Outcome==E::None && Owner->LocalContactAt==Predicted);
+    };
+    const FVector Structure=FVector::RightVector,Person=FVector::ForwardVector;
+    Owner->Metal=200;
+    Gun->Health=125;
+    Gun->Ammo=0;
+    Gun->ReadyAt=30.;
+    Check(TEXT("Unfinished sentry stays dark"),E::None,Structure);
+    Gun->ReadyAt=0.;
+    Check(TEXT("Repair precedes supply"),E::Repair,Structure);
+    Check(TEXT("Supply precedes upgrade"),E::Resupply,Structure);
+    TestTrue(TEXT("Accepted work consumes real metal"),Owner->Metal==175 && Gun->Health==150 && Gun->Ammo==40);
+    Gun->UpgradeProgress=150;
+    Check(TEXT("Partial upgrade"),E::Progress,Structure);
+    Check(TEXT("Actual level change"),E::LevelUp,Structure);
+    TestTrue(TEXT("Level changed with real payment"),Gun->Level==2 && !Gun->UpgradeProgress && Owner->Metal==125);
+    Owner->Metal=0;
+    Check(TEXT("No payment, no cue"),E::None,Structure);
+    Check(TEXT("Friendly barrier"),E::Barrier,Person);
+    Check(TEXT("Empty swing clears prior success"),E::None,-Person);
+    Check(TEXT("Partial barrier refill"),E::Barrier,Person);
+    Check(TEXT("Full barrier"),E::None,Person);
+    TestEqual(TEXT("Barrier cap unchanged"),int32(Patient->Barrier),25);
+
+    Owner->RelayRole=Relay::Mender;
+    Patient->Health=55;
+    Check(TEXT("Restore"),E::Heal,Person);
+    Check(TEXT("Cross full health"),E::Overheal,Person);
+    Check(TEXT("Overheal to cap"),E::Overheal,Person);
+    Check(TEXT("Full and healthy"),E::None,Person);
+    Patient->SlowUntil=30.f;
+    Check(TEXT("Cure even at cap"),E::Cure,Person);
+    TestTrue(TEXT("No change to cap or cure"),Patient->Health==125 && Patient->SlowUntil==0.f);
+    Other->Team=1;
+    Patient->Grace=1.f;
+    Check(TEXT("Protected target"),E::None,Person);
+    Patient->Grace=0.f;
+    Check(TEXT("Accepted debuff"),E::Debuff,Person);
+    E Outcome=E::None;
+    Owner->LastToolAt-=.14;
+    TestTrue(TEXT("Halfway through owner pulse"),
+        FMath::IsNearlyEqual(Owner->ToolPulse(Outcome),.5f,.001f) && Outcome==E::Debuff);
+    Owner->LastToolAt-=.15;
+    TestTrue(TEXT("Expiry clears outcome"),Owner->ToolPulse(Outcome)==0.f && Outcome==E::None);
+    Owner->ClientToolOutcome(uint8(E::Repair));
+    TestTrue(TEXT("Late wrench confirmation cannot light injector"),Owner->ToolPulse(Outcome)==0.f);
+    Owner->ClientToolOutcome(uint8(E::Heal));
+    Owner->ServerSelectWeaponSlot(0);
+    Owner->ServerSelectWeaponSlot(1);
+    TestTrue(TEXT("Switch does not replay a success"),Owner->ToolPulse(Outcome)==0.f && Outcome==E::None);
     return !HasAnyErrors();
 }
 

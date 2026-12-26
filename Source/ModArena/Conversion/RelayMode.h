@@ -6,6 +6,8 @@
 namespace Relay
 {
 enum ERole : uint8 { Courier, Warden, Mender, Anchor, Kite, Weaver, Pyro, Spy, Engineer, Count };
+// Cosmetic results carry no target identity, location, team or resource totals.
+enum class EToolOutcome : uint8 { None, Repair, Resupply, Progress, LevelUp, Barrier, Heal, Overheal, Cure, Debuff };
 enum ERefusal : uint8 { NoRefusal, InvalidRole, ReturnToSpawn, NeedFullHealth, CarryingFlag, TeamFull, OutOfReach };
 constexpr float Pace[]={1.24f,.91f,1.10f,.86f,.98f,.74f,.94f,1.06f,.96f};
 constexpr int32 Hull[]={100,100,100,125,90,150,115,95,100};
@@ -89,6 +91,18 @@ public:
     double ContactStartedAt=-1., LocalContactAt=-1.;
     bool HasContactTool() const {return RelayWeaponSlot==1 && (RelayRole==Relay::Spy || RelayRole==Relay::Mender || RelayRole==Relay::Engineer);}
     float ContactWeight(bool Predicted=false) const;
+    float ToolPulse(Relay::EToolOutcome& Out) const;
+private:
+    friend class ARelayMode;
+#if WITH_DEV_AUTOMATION_TESTS
+    friend class FRelayToolOutcomesTest;
+#endif
+    // Separate from predicted motion, the HUD feedback and the world shot.
+    void ReportTool(Relay::EToolOutcome Outcome);
+    UFUNCTION(Client,Unreliable) void ClientToolOutcome(uint8 Result);
+    Relay::EToolOutcome LastToolOutcome=Relay::EToolOutcome::None;
+    double LastToolAt=-1.;
+public:
     virtual bool CanJumpInternal_Implementation() const override {return !bFeigning && Super::CanJumpInternal_Implementation();}
     virtual void CalcCamera(float DeltaTime,FMinimalViewInfo& OutResult) override;
     TSharedPtr<struct FRelayFeign> FeignView;
