@@ -27,7 +27,7 @@ STUDY = '--study' in sys.argv
 ION = (.46208,.98225,.06301)
 GLOW = 'b5fd47'
 SOCKETS = dict(grip_r=(2,0,-9),grip_l=(17,0,-7),muzzle=(40.5,0,-1.62))
-SUPPORT = (18.6,.77,-10.65)  # Blender Y is opposite Unreal Y.
+SUPPORT = (17.8418,1.5634,-10.65)  # +36 degrees around the post, reflected in UE.
 AXIS = -1.62
 TAIL = .55
 
@@ -358,7 +358,7 @@ def camera_basis(alternate=True):
     # Stable Circuit framing compared to the PT25 position.
     pitch,yaw,roll = (-1.4,-18.,-2.) if alternate else (.2,2.5,-11.)
     turn = Matrix.Rotation(radians(-yaw),3,'Z') @ Matrix.Rotation(radians(-pitch),3,'Y') @ Matrix.Rotation(radians(roll),3,'X')
-    mount=Vector((58.8,-24.4,-12.72)) if alternate else Vector((56.5,-21.2,-11.5))
+    mount=Vector((58.8,-24.4,-11.42)) if alternate else Vector((56.5,-21.2,-11.5))
     inverse=turn.transposed()
     return inverse@(-mount),inverse@Vector((1,0,0)),inverse@Vector((0,0,1))
 

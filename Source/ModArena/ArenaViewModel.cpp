@@ -286,8 +286,9 @@ FFraming Framing(EForm Form,double Aspect,bool bInjector)
         switch(Form){
         case EForm::Loop:         Out.Support={23.,-2.6,-4.2}; break;
         case EForm::Vault:
-            Out.Support={18.6,-.77,-10.65};
-            Out.Offset={6.8,3.7+4.5*Wide,-.97+2.35*Wide};
+            // Palm center after a -36 degree turn around the post at X=17.
+            Out.Support={17.8418,-1.5634,-10.65};
+            Out.Offset={6.8,3.7+4.5*Wide,-.97+1.80*Wide};
             Out.Tilt={-3.4,-12.5,13.};
             break;
         case EForm::Chorus:
@@ -1944,12 +1945,8 @@ struct FArenaViewModel
         FQuat Wrist=Reference.Inverse()*BaseWrist.Quaternion();
         FVector PalmTarget=Pose.Palm;
         if(Form==EForm::Vault){
-            // Orbit the whole grip about the post. Turning the glove at the
-            // palm instead would pull the fingertips out of their seats.
-            const FVector Post(17.,0.,0.);
-            const FQuat AroundPost(FVector::UpVector,FMath::DegreesToRadians(-36.));
-            PalmTarget=Post+AroundPost.RotateVector(PalmTarget-Post);
-            Wrist=AroundPost*Wrist;
+            // Frame.Support already contains the rotated palm center.
+            Wrist=FQuat(FVector::UpVector,FMath::DegreesToRadians(-36.))*Wrist;
         }
         if(Form==EForm::Veil || Form==EForm::Deagle){
             // Meet the heel from below. Turn the wrist outside the firing
