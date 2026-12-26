@@ -6,7 +6,7 @@
 
 The 1.5.8 work branch starts from pushed `main` at `8c9a48e`, one documentation commit after the v1.5.7 release commit `42d11ed`. Comparing the original planning baseline `0d0a358` with `8c9a48e` shows no changes under `Source`, `Content` or `Mods`. Keep new weapon work in 1.5.8. Verify the actual editor version and playtest label before each review. Use **v1.5.8 / Playtest 01** for the first new editor pass, then advance the playtest number whenever the reviewed build changes.
 
-John selected Lance A from three directions. The A2 schematic, travel diagram and matched daylight and corridor views passed independent concept review. PT04 still requires model, animation and gameplay checks. Finish and validate Lance in a live match as the visual standard for the rest of the arsenal. Run independent concept and modeling work in parallel after the pilot, with one owner for each asset and serialized Unreal imports. Keep release builds, public uploads, tags and distribution on hold until explicitly authorized.
+John selected Lance A from three directions. The A2 schematic, travel diagram and matched daylight and corridor views passed independent concept review. The pilot reached a live Instagib match in PT07. Continue validating the first three weapons together. Assign one owner per asset and serialize Unreal imports. Keep release builds, public uploads, tags and distribution on hold until explicitly authorized.
 
 ## Scope and sequence
 
@@ -14,7 +14,20 @@ John selected Lance A from three directions. The A2 schematic, travel diagram an
 
 Review **70 rows**. The [catalog](../Source/ModArena/ArenaCatalog.cpp) now targets 49 distinct body and action pairs across 48 forms. Mender and Injector share a form. Instagib Lance uses `Sleeve` and `SM_LanceSleeve`. Glacier retains `Beam` and targets `SM_Glacier158` with `Actions/SM_Glacier158_Action`. The separate `Actions/SM_LanceSleeve_Arm` belongs only to the first-person view. The remaining 21 rows cover two shared Relay weapons, dual Enforcers, the offhand grapple, twelve pieces of ordnance and five interaction checks. These counts describe source coverage. Every visual and playtest stage requires its own evidence.
 
-Glacier r02 passed independent concept review for a provisional local build. PT10 clearance measurements cover the original Glacier. Repeat the checks on the new mesh and keep player approval pending.
+### Local development checkpoints
+
+These checkpoints distinguish measured results from player acceptance. No version in this table is approved for distribution.
+
+| Playtest | Local revision | Observed result and remaining work |
+| --- | --- | --- |
+| 03 | `7ac87a0` | Removed the default Pulse muzzle and tracer sprays, retained the short attached flash, impacts and server shot. First comparison used the old model. Use matched clients for the updated visual event. |
+| 07 | `59c8bc5` | A2 Lance with owner-only arm and open pickup. First-visible recoil gap corrected from 11.56 to 0.00 px. Scripted Foundry Instagib registered a hit at frame 257. The player chose the direction only. |
+| 10 | `52f473d` | Both rails passed 48 rendered clearance samples before the Glacier replacement. Three runs on the same PC at 1920×1080 Quality compared to 1.5.7. Median warm p95 frame time went from 9.47 to 9.28 ms in Pump House and 8.95 to 9.45 ms in Spillway. Repeat on the final candidate. |
+| 11 | `c83abe5` | Glacier r02. All 51 selected automation cases passed. Separate projection passed 28,224 cases. Three rendered clients retained the model through freeze and thaw, then travel and movement. InstaFreeze CTF verified flag pickup, freeze, drop, rescue and capture. Low-light contrast failed. |
+| 12 | `550c1f1` | 52 selected tests passed. Reduced-effects recoil gap went from 9.88 to 0.00 px for Glacier and 6.50 to 0.00 px for Lance. The private arm now enters and twists into the fixed cuff on spawn. The fingers remain pre-curled. Projection samples cover vertices. Dark-corner contrast still failed. |
+| 13 | `d52e2f2` | All 52 selected tests passed. New freeze-specific telemetry confirmed five player freezes and one teammate freeze in a 540-frame scripted Foundry fight. Second light trial failed. Keep the same thresholds while correcting the rear material and lighting. |
+
+Pulse C3 passed independent concept review. The initial staged import identified 48 undersized faces in four fastener slots. Require exact Blender and Unreal triangle counts after correction. Glacier's baked frost pattern stays static. Its sliding plate and cyan indicator provide the moving feedback.
 
 | Batch | Scope | First acceptance check |
 | --- | --- | --- |

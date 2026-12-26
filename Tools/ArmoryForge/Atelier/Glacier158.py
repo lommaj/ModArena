@@ -35,7 +35,7 @@ def ice_mask():
     u = np.arange(w) / w
     v = np.arange(h)[:, None] / h
     grain = rng.random((h, w))
-    edge = .108 + .009*np.sin(81*u) + .013*np.sin(43*u) + .072*grain**4
+    edge = .127 + .009*np.sin(81*u) + .013*np.sin(43*u) + .08*grain**4
     mask = np.clip((edge-v)*30, 0., 1.) * (.46+.54*grain)
 
     def stroke(x, z, a, length, width):
@@ -50,7 +50,7 @@ def ice_mask():
     for n in range(93):
         x, z = rng.uniform(170, 1270), 34
         a = rng.uniform(-.72, .72)
-        scale = rng.uniform(3., 8.) if n % 17 else rng.uniform(10., 15.)
+        scale = rng.uniform(4., 9.) if n % 17 else rng.uniform(13., 17.)
         for i in range(7):
             a += rng.uniform(-.09, .09)
             x, z = stroke(x, z, a, scale, max(1, round(scale/5)))
@@ -118,13 +118,17 @@ def palette():
         'Porcelain': ((.82,.77,.71),.26,.32,.55,(.36,.34,.33),2.3,(1,4,3),(0,0,0),0,.05,'paint'),
         'Carbon': ((.16,.17,.19),.52,.28,.44,(.49,.51,.55),3,(1,5,3),(0,0,0),0,.07,'cast'),
         'Basalt': ((.22,.25,.29),.74,.23,.42,(.55,.6,.65),2,(1,9,2),(0,0,0),0,.07,'metal'),
+        'BrushedEdge': ((.51,.56,.61),.68,.34,.53,(.81,.84,.87),2,(1,14,2),(0,0,0),0,.072,'metal'),
+        'CarbonHeel': ((.29,.31,.34),.27,.41,.62,(.46,.5,.54),3,(1,6,2),(0,0,0),0,.071,'cast'),
         'Seal': ((.065,.081,.102),.12,.41,.58,(.15,.16,.17),4,(1,3,2),(0,0,0),0,.05,'grip'),
-        'Petrol': ((.061,.18,.225),.47,.13,.23,(.24,.41,.46),1,(1,1,1),(0,0,0),0,.005,'glass'),
+        'Petrol': ((.082,.31,.406),.23,.26,.37,(.34,.61,.72),1,(1,1,1),(0,0,0),0,.005,'glass'),
     })
     mats = forge.build_procedural_materials(GLOW, 3)
     scuff(mats['Ivory'], (.052,.041,.037))
     scuff(mats['Basalt'], (.44,.49,.58))
     scuff(mats['Carbon'], (.18,.2,.22))
+    scuff(mats['CarbonHeel'], (.22,.26,.31))
+    scuff(mats['BrushedEdge'], (.49,.55,.62))
     nt = mats['Petrol'].node_tree
     def node(kind, xy):
         n = nt.nodes.new('ShaderNode'+kind)
@@ -147,10 +151,10 @@ def palette():
     shader = next(n for n in nt.nodes if n.type == 'BSDF_PRINCIPLED')
     color = forge.make_mix_rgba(nt.nodes, nt.links, tex.outputs['Color'],
                                 shader.inputs['Base Color'].links[0].from_socket,
-                                (.68,.93,1.), loc=(20,-700))
+                                (.76,.96,1.), loc=(20,-700))
     nt.links.new(color, shader.inputs['Base Color'])
     ice = node('MapRange', (-320,-700))
-    ice.inputs['To Min'].default_value = .19
+    ice.inputs['To Min'].default_value = .32
     ice.inputs['To Max'].default_value = .65
     nt.links.new(tex.outputs['Color'], ice.inputs['Value'])
     nt.links.new(ice.outputs['Result'], shader.inputs['Roughness'])
@@ -238,11 +242,17 @@ def chassis(b):
     shell(b, [(-7,4.55,-7.44,3.56,.78),(15.2,4.55,-7.44,3.56,.78),
               (22,4.32,-10.68,3.56,.78),(52.8,4.25,-10.68,3.56,.78),
               (59.2,4.24,-5.7,3.56,.78)], 'Carbon')
+    start = len(b.f)
     shell(b, [(-10.64,4.25,-6.13,5.95,1.26),(-9.52,5.06,-7.18,6.84,1.45),
               (-5.35,5.06,-7.18,6.84,1.45),(-4.38,4.85,-6.9,5.84,1.41)],'Basalt',.2)
-    shell(b, [(-10.82,4.03,-5.85,5.71,1.1),(-10.55,4.08,-5.9,5.76,1.1)],'Carbon',.084)
+    # Finish the existing aft chamfer in brushed steel. Leave the neck dark
+    # and the silhouette, contacts and center of the cyan slit unchanged.
+    for i in range(start,len(b.f)):
+        if max(b.v[v][0] for v in b.f[i]) < -9.4:
+            b.m[i] = 'BrushedEdge'
+    shell(b, [(-10.82,4.03,-5.85,5.71,1.1),(-10.55,4.08,-5.9,5.76,1.1)],'CarbonHeel',.084)
     b.box(-10.82,0,0,.08,.18,11.54,'Seal',.026)
-    for x,w,h,mat in [(-10.9,.54,2.19,'Seal'),(-11.01,.32,1.96,'Ion')]:
+    for x,w,h,mat in [(-10.9,.76,2.19,'Seal'),(-11.01,.52,1.96,'Ion')]:
         yz = [(0,3.34+h),(w,3.43),(.92*w,3.16),(0,3.34-h),(-.92*w,3.16),(-w,3.43)]
         b.loft_x([(x,yz),(x+.16,yz)],mat,.032,2)
     # Fixed dark forecap and recessed diamond centered on the real Beam lip.
@@ -338,6 +348,7 @@ def measure(objs, exported=False):
     # support points. The palm anchors sit just inside the rubber skin.
     grips = {}
     for key, point in [('rear', SOCKETS['grip_r']), ('world', SOCKETS['grip_l']), ('local', SUPPORT)]:
+        point = (point[0], -point[1], point[2])  # UE to Blender
         hits = []
         for axis in ((0,1,0),(0,-1,0)) if key=='rear' else ((0,0,1),):
             probe = Vector(axis)
@@ -351,6 +362,9 @@ def measure(objs, exported=False):
     ion = [body[0][v] for p in me.polygons if me.materials[p.material_index].name=='Ion'
            for v in p.vertices]
     assert ion
+    slit_low,slit_high = bounds(ion)
+    np.testing.assert_allclose([slit_low[1:],slit_high[1:]],
+                               [[-.52,1.38],[.52,5.30]],rtol=0,atol=.04)
     return dict(meshes=report, shift_cm=[-6,0], samples=61, swept_box=[lo,hi],
                 contacts=grips, ion=bounds(ion), lip=[low,high])
 

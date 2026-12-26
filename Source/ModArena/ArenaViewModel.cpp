@@ -1976,11 +1976,23 @@ void AArenaRunner::UpdateViewModel(const AArenaState* State,float Dt)
             // The integrated cuff masks the old rear fill. Bounce off the
             // flank of the housing so it remains legible in a dark corner.
             const bool Sleeve=Model.Form==EForm::Sleeve;
-            // Light Glacier's dark heel from behind, grazing the chamfer
-            // without washing out the ivory roof in sunlight.
+            // The first-person primitive is depth-scaled in the renderer,
+            // whereas the attached point light stays in world space. Place
+            // Glacier's light behind the rendered heel, on its visible flank.
             const bool Glacier=Model.Form==EForm::Beam;
-            Fill->SetRelativeLocation(Sleeve?FVector(-4,-18,15):Glacier?FVector(-22,5.8,.2):FVector(-14,-9,14));
-            const float Ambient=Sleeve?7.1f:Glacier?7.f:(ArenaGun?1.35f+Spill*Energy:3.3f);
+            FVector Lamp=Sleeve?FVector(-4,-18,15):FVector(-14,-9,14);
+            if(Glacier){
+                FMinimalViewInfo View;
+                View.Location=FVector::ZeroVector;
+                View.Rotation=FRotator::ZeroRotator;
+                View.FOV=Eyes->FieldOfView;
+                View.FirstPersonFOV=Eyes->FirstPersonFieldOfView;
+                View.FirstPersonScale=Eyes->FirstPersonScale;
+                const auto LocalLamp=Ready.TransformPosition(FVector(-29.,-16.,10.));
+                Lamp=Ready.InverseTransformPosition(View.TransformWorldToFirstPerson(LocalLamp,false));
+            }
+            Fill->SetRelativeLocation(Lamp);
+            const float Ambient=Sleeve?7.1f:Glacier?4.6f:(ArenaGun?1.35f+Spill*Energy:3.3f);
             Fill->SetIntensity(Ambient+5.4f*ChamberPulse);
         }
     }
