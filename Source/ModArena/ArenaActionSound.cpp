@@ -259,7 +259,7 @@ void UArenaGearPool::HearAction(FVector From,int32 SourceId,uint8 Slot,bool Alte
     const bool Mounted=RelayGun || S->Playlist=="SALTRUN" || Pack==TEXT("arena") || ArenaCatalog::IsCircuit(S);
     const bool Carbine=Row->Form==ArenaCatalog::EForm::Pulse;
     // Alternate also represents aimed bullets (e.g. a zoomed Needle).
-    const bool FireAlt=FArenaHeldFlash::IsBullet(Row->Form,Alternate) ||
+    const bool FireAlt=FArenaHeldFlash::IsBullet(Row->Form,Alternate) || Row->Form==ArenaCatalog::EForm::Vault ||
         (RelayGun && Row->Form==ArenaCatalog::EForm::Warden);
     const bool Rail=Row->Form==ArenaCatalog::EForm::Beam || Row->Form==ArenaCatalog::EForm::Sleeve ||
         Row->Form==ArenaCatalog::EForm::Frost || Row->Form==ArenaCatalog::EForm::Surge;

@@ -677,7 +677,9 @@ void UArenaGear::ServerCircuitHold_Implementation(uint8 Slot,uint8 Count,uint32 
         const int32 Cap=Wisp?FMath::Min(Charges(Slot),FTrigger::MaxRocketLoad):
             FMath::Min(2*Charges(Slot),FTrigger::MaxBioCharge);
         const double Now=GetWorld()->GetTimeSeconds();
-        if(Count>=Cap || Count<Current || (!Current && Count!=1) || Now<NextCircuitHold) return;
+        // A cancelled hold can restart immediately. Throttle only increases
+        // within a hold, or the peer misses every level after a fast restart.
+        if(Count>=Cap || Count<Current || (!Current?Count!=1:Now<NextCircuitHold)) return;
         const double Step=Wisp?FTrigger::RocketLoadIntervalSec:FTrigger::BioChargeIntervalSec;
         NextCircuitHold=Now+.5*Step;
         LoadExpiry=Now+2.*Step;

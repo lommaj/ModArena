@@ -3,7 +3,7 @@
 # replicated copy of the host. No target swapping or local shot injection.
 [CmdletBinding()]
 param(
-    [ValidateSet('INSTAGIB','INSTAFREEZE','DM')][string]$Mode='INSTAGIB',
+    [ValidateSet('INSTAGIB','INSTAFREEZE','DM','VAULT')][string]$Mode='INSTAGIB',
     [switch]$Reduced,
     [ValidateRange(1024,65535)][int]$Port=17982,
     [string]$EngineRoot="$HOME\Epic Games\UE_5.9",
@@ -16,6 +16,7 @@ $ErrorActionPreference='Stop'
 Set-StrictMode -Version Latest
 $root=Split-Path $PSScriptRoot -Parent
 $Mode=$Mode.ToUpperInvariant()
+$vault=$Mode -eq 'VAULT'
 $setting=if($Reduced){'low'}else{'full'}
 $dir=if($CheckOnly){(Resolve-Path -LiteralPath $CheckOnly).Path}else{
     (New-Item -ItemType Directory -Path "$Stage\Remote-$Mode-$setting-$(Get-Date -Format yyyyMMdd-HHmmss)-$PID").FullName
@@ -32,7 +33,8 @@ if(!$CheckOnly){
         foreach($role in 'host','observer'){
             $url="127.0.0.1:$Port"
             if($role -eq 'host'){
-                $url="/Engine/Maps/Entry?game=/Script/ModArena.ArenaMode?Arena=Foundry?Mode=$Mode"+"?Profile=Foundry?Front=Match?BotSlots=0?Practice=0?Target=10?Switches=0?TimeLimit=600?listen"
+                $rules=if($vault){'CircuitMode?Arena=Foundry?Mode=DM'}else{"ArenaMode?Arena=Foundry?Mode=$Mode"}
+                $url="/Engine/Maps/Entry?game=/Script/ModArena.$rules"+"?Profile=Foundry?Front=Match?BotSlots=0?Practice=0?Target=10?Switches=0?TimeLimit=600?listen"
             }
             $local=(New-Item -ItemType Directory -Path "$dir\$role").FullName
             $psi=[Diagnostics.ProcessStartInfo]::new("$EngineRoot\Engine\Binaries\Win64\UnrealEditor-Cmd.exe")
@@ -47,6 +49,7 @@ if(!$CheckOnly){
                 '-DisablePlugins=ModelContextProtocol','-ini:EditorPerProjectUserSettings:[/Script/ModelContextProtocol.ModelContextProtocolSettings]:bAutoStartServer=False','-RenderOffscreen','-d3d12','-windowed','-ForceRes','-ResX=1280','-ResY=720',
                 '-NoVSync','-ExecCmds=t.MaxFPS 60','-PulseProof','-ActionAudioProof','-RemoteReel',"-RemoteDir=$dir",
                 "-UserDir=$local","-AbsLog=$dir\$role.log")
+            if($vault){$opts+='-RemoteVault'}
             if($role -eq 'host'){$opts+="-port=$Port"}elseif($Reduced){$opts+='-RemoteReduced'}
             foreach($arg in $opts){$psi.ArgumentList.Add($arg)}
             $p=[Diagnostics.Process]::Start($psi)
@@ -82,33 +85,38 @@ if(!$CheckOnly){
 if((Get-Content -LiteralPath "$dir/module.txt") -cne $sha -or (Get-FileHash $module).Hash -cne $sha){throw 'Editor changed'}
 $server=Get-Content -LiteralPath "$dir/host.log" -Raw
 $client=Get-Content -LiteralPath "$dir/observer.log" -Raw
-$want=if($Mode -eq 'DM'){3}else{1}
+$want=if($vault){2}elseif($Mode -eq 'DM'){3}else{1}
 $expected=if($Reduced){0}else{$want}
-$mesh=@{INSTAGIB='SM_LanceSleeve';INSTAFREEZE='SM_Glacier158';DM='SM_Pulse158'}[$Mode]
-$action=@{INSTAGIB='lance';INSTAFREEZE='glacier';DM='pulse'}[$Mode]
-$source=[regex]::Match($server,"REMOTE ready role=host mode=$Mode id=(\d+) life=(\d+) guest=(\d+)")
+$mesh=@{INSTAGIB='SM_LanceSleeve';INSTAFREEZE='SM_Glacier158';DM='SM_Pulse158';VAULT='SM_Vault158'}[$Mode]
+$action=@{INSTAGIB='lance';INSTAFREEZE='glacier';DM='pulse';VAULT='vault'}[$Mode]
+$playlist=if($vault){'DM'}else{$Mode}
+$rows=[regex]::Matches($client,'REMOTE frame (.+)')
+$count=$rows.Count
+if(($vault -and ($count -lt 120 -or $count -gt 480)) -or (!$vault -and $count -ne 120)){throw 'Incomplete capture'}
+$source=[regex]::Match($server,"REMOTE ready role=host mode=$playlist id=(\d+) life=(\d+) guest=(\d+)")
 $id=$source.Groups[1].Value
 $life=$source.Groups[2].Value
 $guest=$source.Groups[3].Value
-if(!$source.Success -or $id -eq $guest -or !$client.Contains("REMOTE ready role=observer mode=$Mode id=$id life=$life guest=$guest") -or
+if(!$source.Success -or $id -eq $guest -or !$client.Contains("REMOTE ready role=observer mode=$playlist id=$id life=$life guest=$guest") -or
    !$server.Contains("REMOTE finish role=host frames=0 accepted=$want reason=complete") -or
-   !$client.Contains("REMOTE finish role=observer frames=120 accepted=$expected reason=complete") -or
+   !$client.Contains("REMOTE finish role=observer frames=$count accepted=$expected reason=complete") -or
    $server -notmatch '(?s)REMOTE input LMB down.*REMOTE accepted.*REMOTE input LMB up' -or
    ($server+$client) -match 'PULSE_DROP|Fatal error:|Ensure condition failed'){
     throw 'Peer identity, input or completion mismatch'
 }
-$accepted=[regex]::Matches($server,"REMOTE accepted n=(\d+) id=$id life=$life slot=0 deadline=(\d+\.\d+)")
+$slot=if($vault){2}else{0}
+$accepted=[regex]::Matches($server,"REMOTE accepted n=(\d+) id=$id life=$life slot=$slot deadline=(\d+\.\d+)")
 $sent=[regex]::Matches($server,'PULSE_SEND style=(\d+) alt=\d distance=[\d.]+ contact=1 dedicated=0 cloud=\d xyz=([-\d.,]+)')
 $received=[regex]::Matches($client,"PULSE_RECV action=$action type=\w+ style=(\d+) alt=\d distance=[\d.]+ contact=1 reduced=$([int]$Reduced.IsPresent) xyz=([-\d.,]+)")
 $cues=[regex]::Matches($client,"ACTION_SOUND source=$id local=0 action=$action alt=\d samples=[1-9]\d*")
-if($accepted.Count -ne $want -or $sent.Count -ne $want -or $received.Count -ne $want -or $cues.Count -ne $want){
+if($accepted.Count -ne $want -or (!$vault -and ($sent.Count -ne $want -or $received.Count -ne $want)) -or $cues.Count -ne $want){
     throw "Shot counts (confirmed, sent, received, cues): $($accepted.Count), $($sent.Count), $($received.Count), $($cues.Count)"
 }
 function Get-PeerDistance([double[]]$A,[double[]]$B){
     if($A.Count -ne 3 -or $B.Count -ne 3){throw 'Bad vector'}
     [math]::Sqrt([math]::Pow($A[0]-$B[0],2)+[math]::Pow($A[1]-$B[1],2)+[math]::Pow($A[2]-$B[2],2))
 }
-for($i=0;$i -lt $want;++$i){
+for($i=0;!$vault -and $i -lt $want;++$i){
     $a=$sent[$i].Groups
     $b=$received[$i].Groups
     $from=$a[2].Value.Split(',')
@@ -118,8 +126,6 @@ for($i=0;$i -lt $want;++$i){
         throw "Mismatch in transmitted shot $i"
     }
 }
-$rows=[regex]::Matches($client,'REMOTE frame (.+)')
-if($rows.Count -ne 120){throw 'Incomplete capture'}
 $seen=@{}
 $low=1000.
 $high=0.
@@ -157,14 +163,16 @@ foreach($row in $rows){
     $lastEngine=[long]$r.engine
     $seen.Add($r.engine,$r)
 }
-if($Mode -ne 'DM' -and ($low -ge 1 -or $light -lt 4)){throw 'Rail signal did not discharge and recover'}
+if(!$vault -and $Mode -ne 'DM' -and ($low -ge 1 -or $light -lt 4)){throw 'Rail signal did not discharge and recover'}
 if($Mode -eq 'DM' -and !$Reduced -and ($high -lt 5 -or $light -ge 4)){throw 'Pulse meter did not respond and recover'}
 $gap=$null
 $time=$last-$first
 if($seq -ne $expected -or $release -gt .05 -or $time -le 0 -or $client -match '(?:BEAM|PULSE)_DRAW .*valid=0'){
     throw 'Missing recovery, invalid geometry, or wrong action count'
 }
-if($Mode -ne 'DM'){
+if($vault){
+    $turn=& "$PSScriptRoot/ConfirmVaultReel.ps1" -Server $server -Client $client -Poses $seen -Reduced:$Reduced
+}elseif($Mode -ne 'DM'){
     $draw=[regex]::Matches($client,"REMOTE draw span=$([int]$Reduced.IsPresent) start=([-\d.,]+) end=([-\d.,]+) engine=(\d+)")
     if($draw.Count -ne 1 -or $client -notmatch "REMOTE origin id=$id life=$life delta="){throw 'Missing first rendered beam'}
     $parts=$draw[0].Groups
@@ -178,9 +186,9 @@ if($Mode -ne 'DM'){
     throw 'Missing Pulse glints'
 }
 $flashes=0
-if($Mode -eq 'DM'){
+if($Mode -eq 'DM' -or $vault){
     $cards=[regex]::Matches($client,'REMOTE flash f=(\d+) visible=(\d) radial=([.\d]+) near=([.\d-]+) far=([.\d-]+)')
-    if($cards.Count -ne 120){throw 'Incomplete flash visibility record'}
+    if($cards.Count -ne $count){throw 'Incomplete flash visibility record'}
     $show=$false
     for($i=0;$i -lt $cards.Count;++$i){
         $v=$cards[$i].Groups
@@ -188,16 +196,18 @@ if($Mode -eq 'DM'){
            [Math]::Abs([double]$v[4].Value) -gt 1 -or ([double]$v[5].Value -gt 9 -or [double]$v[5].Value -lt 1)){throw "Flash geometry outside bore at $i"}
         $lit=$v[2].Value -eq '1'
         if($lit -and !$show){++$flashes}
-        if($lit -and ($i -lt 30 -or $i -ge 119)){throw 'Flash persisted outside firing window'}
+        if($lit -and ($i -lt 30 -or $i -ge $count-1)){throw 'Flash persisted outside firing window'}
+        if($lit -and $vault -and $rows[$i].Value -notmatch " seq=$flashes "){throw "Flash on wrong shot at $i"}
         $show=$lit
     }
     if($flashes -ne $expected){throw "Observed $flashes mounted flashes, expected $expected"}
 }
 if($Reduced){
     if($flash -gt 0 -or $travel -gt .01){throw 'Unexpected motion in reduced FX'}
-}elseif($travel -lt .1){throw 'No visible mechanism motion'}
+}elseif(!$vault -and $travel -lt .1){throw 'No visible mechanism motion'}
 $summary=[ordered]@{mode=$Mode;setting=$setting;module=$sha;shots=$want;player=$id;life=$life;travelCm=$travel;
     muzzleErrorCm=$gap;seconds=$time;peakStepMs=1000*$peakStep;flash=$flash;visibleFlashes=$flashes;frames=$rows.Count}
+if($vault){$summary.turnDegrees=$turn}
 if($CheckOnly){
     $saved=Get-Content -LiteralPath "$dir/receipt.json" -Raw|ConvertFrom-Json
     foreach($k in $summary.Keys){
@@ -215,7 +225,7 @@ if($CheckOnly){
     return
 }
 $film=Get-Item -LiteralPath "$dir/observer.bgra"
-if($film.Length -ne 1280*720*4*120){throw 'Invalid film length'}
+if($film.Length -ne 1280*720*4*$count){throw 'Invalid film length'}
 # The peers run in real time. Use each observer timestamp to preserve the
 # duration of a flash when readback stalls. Duplicate only to fill 60 Hz.
 $lastTick=0

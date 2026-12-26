@@ -1272,7 +1272,7 @@ bool FArenaLocomotionAnimTest::RunTest(const FString&)
         // faces +Y. Aiming must not move the feet or separate the two grips.
         using FormType=ArenaCatalog::EForm;
         for(const auto Form:{FormType::Flamethrower,FormType::Pulse,FormType::Bloom,FormType::Spark,FormType::Sleeve,FormType::Weaver,
-                FormType::Surge,FormType::Frost,FormType::Incendiary}){
+                FormType::Surge,FormType::Frost,FormType::Incendiary,FormType::Vault}){
             const auto* Contact=ArenaGripPose::Contacts(Form);
             if(!TestNotNull(TEXT("Pitch grip"),Contact)) continue;
             FQuat Level;

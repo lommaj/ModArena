@@ -5,7 +5,9 @@
 #include "ArenaCatalog.h"
 #include "ArenaGear.h"
 #include "ArenaMechanismProof.h"
+#include "ArenaReelTextures.h"
 #include "ArenaViewModel.h"
+#include "Conversion/CircuitPlay.h"
 #include "Camera/CameraComponent.h"
 #include "Components/SceneCaptureComponent2D.h"
 #include "Components/SkeletalMeshComponent.h"
@@ -22,9 +24,11 @@
 #include "Misc/Paths.h"
 #include "ProceduralMeshComponent.h"
 #include "UnrealClient.h"
+#include "UObject/UnrealType.h"
 
 // Two separate game processes. The host supplies input and the joining peer
-// films its own copy of the host. No actor is moved, hidden or reparented.
+// films its own copy of the host. Only the optional Circuit pickup stages
+// the host on a pad and returns it to its start, before the camera is armed.
 namespace ArenaRemoteReel
 {
 struct FTake
@@ -41,6 +45,14 @@ struct FTake
     float Deadline=0;
     double Start=0.,ReadyAt=0.,Launch=FPlatformTime::Seconds();
     bool Host=false,Reduced=false,Done=false,Voted=false,Selected=false,Pressed=false,Released=false;
+    bool Vault=false,Collecting=false,Charging=false,PrimeSeen=false,FullSeen=false;
+    FVector Home;
+    double LastAngle=0.;
+    int32 LoadPeak=0,Settled=0;
+    int32 Preroll=0;
+    bool Turning[2]={};
+
+    uint8 Slot() const { return Vault?uint8(CircuitPlay::Vault):0; }
 
     void Stop(const TCHAR* Reason)
     {
@@ -73,6 +85,60 @@ struct FTake
     {
         PC.InputKey(FInputKeyEventArgs(nullptr,FInputDeviceId::CreateFromInternalId(0),K,
             Down?IE_Pressed:IE_Released,Down?1.f:0.f,false,FPlatformTime::Cycles64()));
+    }
+
+    // Observe the actual replicated pad bit, without granting inventory,
+    // calling the pickup handler or changing any respawn timer.
+    void VisitPad(AArenaState& S,AArenaRunner& Hero,UArenaGear& Gear)
+    {
+        constexpr int32 Pad=CircuitPlay::Vault-1;
+        const auto* Pool=S.FindComponentByClass<UArenaGearPool>();
+        const auto* Bits=FindFProperty<FUInt16Property>(UArenaGearPool::StaticClass(),TEXT("Available"));
+        if(!Pool || !Bits) return Stop(TEXT("missing pad state"));
+        const bool Live=(Bits->GetPropertyValue_InContainer(Pool)&(1u<<Slot()))!=0;
+        const int32 Ammo=Gear.Charges(Slot());
+        const FVector At=ArenaGear::Point(S.Layout,Pad,true);
+        if(!Collecting){
+            if(!Live || Ammo!=0) return Stop(TEXT("Vault pad not fresh"));
+            Home=Hero.GetActorLocation();
+            Collecting=true;
+            Hero.SetActorLocation(At+FVector(0,0,16),false,nullptr,ETeleportType::TeleportPhysics);
+            ReadyAt=S.GetWorld()->GetTimeSeconds()+3.;
+            return;
+        }
+        if(Live && !Ammo && S.GetWorld()->GetTimeSeconds()<ReadyAt) return;
+        if(Live || Ammo!=CircuitPlay::Rule(Slot()).MaxCharge || FVector::Dist(Hero.GetActorLocation(),At)>106.)
+            return Stop(TEXT("Vault pad not consumed"));
+        UE_LOG(LogTemp,Display,TEXT("REMOTE pickup slot=2 before=0 after=%d pad=%d"),Ammo,Pad);
+        Hero.SetActorLocation(Home,false,nullptr,ETeleportType::TeleportPhysics);
+        Hero.ForceNetUpdate();
+        Collecting=false;
+        ReadyAt=S.GetWorld()->GetTimeSeconds()+.55;
+    }
+
+    void FireVault(APlayerController& PC,AArenaRunner& Hero,UArenaGear& Gear)
+    {
+        if(Hero.LastAccepted!=Deadline){
+            const auto Cue=Gear.LoadCue();
+            const int32 Ammo=Gear.Charges(Slot());
+            if(!Pressed || Released || Charging!=(Accepted==1) || !Cue.Released ||
+               Cue.Count!=(Charging?5:1) || Ammo!=CircuitPlay::Rule(Slot()).MaxCharge-(Charging?4:1))
+                return Stop(TEXT("wrong Vault release"));
+            Deadline=Hero.LastAccepted;
+            ++Accepted;
+            UE_LOG(LogTemp,Display,TEXT("REMOTE accepted n=%d id=%d life=%u slot=2 deadline=%.6f alt=%d cells=%d ammo=%d"),
+                Accepted,Id,Life,Deadline,int32(Charging),int32(Cue.Count),Ammo);
+            Key(PC,Charging?EKeys::RightMouseButton:EKeys::LeftMouseButton,false);
+            UE_LOG(LogTemp,Display,TEXT("REMOTE input %s up"),Charging?TEXT("RMB"):TEXT("LMB"));
+            Released=Charging;
+            Pressed=false;
+        }else if(!Pressed && !Released && (Accepted==0?Seen(TEXT("fire")):
+                 Hero.GetWorld()->GetTimeSeconds()>Deadline+.35 && Seen(TEXT("charge")))){
+            Charging=Accepted==1;
+            Key(PC,Charging?EKeys::RightMouseButton:EKeys::LeftMouseButton,true);
+            Pressed=true;
+            UE_LOG(LogTemp,Display,TEXT("REMOTE input %s down"),Charging?TEXT("RMB"):TEXT("LMB"));
+        }
     }
 
     bool Wall(UWorld& W,AArenaRunner& Hero,AArenaRunner& Guest)
@@ -140,17 +206,23 @@ struct FTake
            PC->GetViewTarget()!=Me || !S->Playlist.Len()) return;
         if(S->Playlist!="DM" && S->Playlist!="INSTAGIB" && S->Playlist!="INSTAFREEZE")
             return Stop(TEXT("wrong match"));
+        if(Vault && (S->Playlist!="DM" || S->Layout!="Foundry" || !ArenaCatalog::IsCircuit(S)))
+            return Stop(TEXT("wrong Vault match"));
         auto* Hero=Host?Me:Peer;
         auto* Guest=Host?Peer:Me;
         auto* Gear=Hero->FindComponentByClass<UArenaGear>();
         if(!Gear || !Hero->Eyes || !Hero->Wounds.Life) return;
         if(Id==INDEX_NONE){
             if(Hero->Health<=0 || Guest->Health<=0 || Hero->Frozen || Guest->Frozen) return;
+            // The pad mask first becomes live in GearPool's component tick
+            // after warmup. Let that tick complete before testing its bit.
+            if(Vault && Host && ReadyAt==0.){ ReadyAt=W->GetTimeSeconds()+.1; return; }
+            if(Vault && Host && W->GetTimeSeconds()<ReadyAt) return;
             Id=Hero->Scorecard()->GetPlayerId();
             Life=Hero->Wounds.Life;
             if(!Host && !Seen(TEXT("aim"))){ Id=INDEX_NONE; return; }
             Shooter=Hero; Other=Guest; Health=Guest->Health;
-            Goal=S->Playlist=="DM"?3:1;
+            Goal=Vault?2:S->Playlist=="DM"?3:1;
             Deadline=Hero->LastAccepted;
             ReadyAt=W->GetTimeSeconds()+.55;
             InitialSequence=Gear->ShotSequence();
@@ -158,6 +230,7 @@ struct FTake
                 Host?TEXT("host"):TEXT("observer"),*S->Playlist,Id,Life,Guest->Scorecard()->GetPlayerId());
             if(Host){
                 if(!Wall(*W,*Hero,*Guest)) return Stop(TEXT("no safe wall"));
+                if(Vault) return VisitPad(*S,*Hero,*Gear);
                 PC->SetControlRotation(Aim);
                 Key(*PC,EKeys::One,true);
                 return;
@@ -167,15 +240,28 @@ struct FTake
            Hero->Wounds.Life!=Life || Hero->Health<=0 || Guest->Health<Health || Guest->Frozen ||
            Hero->Frozen || S->Winner>=0) return Stop(TEXT("life or target changed"));
         if(!Host) return;
+        if(Collecting){
+            VisitPad(*S,*Hero,*Gear);
+            if(!Done && !Collecting){
+                Key(*PC,EKeys::Three,true);
+                UE_LOG(LogTemp,Display,TEXT("REMOTE input Three down"));
+            }
+            return;
+        }
         PC->SetControlRotation(Aim);
-        if(!Selected){ Key(*PC,EKeys::One,false); Selected=true; }
+        if(!Selected){
+            Key(*PC,Vault?EKeys::Three:EKeys::One,false);
+            if(Vault) UE_LOG(LogTemp,Display,TEXT("REMOTE input Three up"));
+            Selected=true;
+        }
         if(W->GetTimeSeconds()<ReadyAt) return;
-        if(Gear->ConfirmedSlot()!=0 || Gear->DisplaySlot()!=0) return Stop(TEXT("slot"));
+        if(Gear->ConfirmedSlot()!=Slot() || Gear->DisplaySlot()!=Slot()) return Stop(TEXT("slot"));
         if(ReadyAt>0.){
             ReadyAt=0.;
             if(!Mark(TEXT("aim"))) return Stop(TEXT("aim signal"));
             UE_LOG(LogTemp,Display,TEXT("REMOTE aim id=%d life=%u yaw=%.3f pitch=%.3f"),Id,Life,Aim.Yaw,Aim.Pitch);
         }
+        if(Vault) return FireVault(*PC,*Hero,*Gear);
         if(Hero->LastAccepted!=Deadline){
             if(!Pressed || Released) return Stop(TEXT("unexpected shot"));
             Deadline=Hero->LastAccepted;
@@ -193,6 +279,39 @@ struct FTake
         }
     }
 
+    // Sample the drawn stock material and the actual child rotation. The
+    // charge and release state replicates independently of action audio.
+    bool CheckVault(const UArenaGear& Gear,const UStaticMeshComponent& Action,const FLinearColor& Signal)
+    {
+        const auto Load=Gear.LoadCue();
+        const auto& Pose=Action.GetRelativeTransform();
+        const FVector Pivot(0,0,-1.62),Up=Pose.GetRotation().GetAxisZ();
+        const double Angle=FMath::RadiansToDegrees(FMath::Atan2(-Up.Y,Up.Z));
+        UE_LOG(LogTemp,Display,TEXT("REMOTE vault f=%d count=%d release=%d collar=%.4f"),
+            Frame,int32(Load.Count),int32(Load.Released),Angle);
+        if(Load.Grenades || !Signal.Equals(FLinearColor(float(Load.Count),0,0),.001f) ||
+           !Pose.GetRotation().GetAxisX().Equals(FVector::ForwardVector,.001) ||
+           !Pose.TransformPosition(Pivot).Equals(Pivot,.01) || !Pose.GetScale3D().Equals(FVector::OneVector,.001) ||
+           Accepted<0 || Accepted>(Reduced?0:Charging?2:1) || Angle<LastAngle-.02 || Angle>60.*Accepted+.02 ||
+           (Frame<30 && (Accepted || Load.Count))) return false;
+        LastAngle=Angle;
+        const int32 Step=Charging?1:0;
+        if(Angle>60.*Step+1. && Angle<60.*(Step+1)-1.) Turning[Step]=true;
+        if(Load.Released){
+            if(Load.Count!=(Charging?5:1) || (Charging && LoadPeak!=4)) return false;
+            if(Charging) FullSeen=true;
+            else PrimeSeen=true;
+        }else if(Load.Count){
+            if(!Charging || FullSeen || Load.Count<LoadPeak || Load.Count>LoadPeak+1 || Load.Count>4) return false;
+            LoadPeak=Load.Count;
+        }
+        // A full-effects index settles one sector farther round the bore.
+        // Reduced observers retain the load display but never animate.
+        const bool Rest=Reduced || (Accepted==Step+1 && Turning[Step] && FMath::Abs(Angle-60.*Accepted)<.02);
+        Settled=(Charging?FullSeen:PrimeSeen) && !Load.Count && Rest?Settled+1:0;
+        return true;
+    }
+
     void Capture(UWorld* W,ELevelTick,float Dt)
     {
         auto* Pawn=Shooter.Get();
@@ -208,9 +327,9 @@ struct FTake
         auto& World=*W;
         auto& Hero=*Pawn;
         const auto& Gear=*G;
-        const auto& Item=ArenaCatalog::View(S,0,ArenaCatalog::Kit(Pawn));
+        const auto& Item=ArenaCatalog::View(S,Slot(),ArenaCatalog::Kit(Pawn));
         constexpr int32 Width=1280,Height=720;
-        if(!Frame){
+        if(!Camera.IsValid() && !Frame){
             FActorSpawnParameters Params;
             Params.SpawnCollisionHandlingOverride=ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
             auto* NewCam=W->SpawnActor<ASceneCapture2D>(FVector::ZeroVector,FRotator::ZeroRotator,Params);
@@ -242,7 +361,7 @@ struct FTake
         };
         if(!Lens || Lens->GetViewOwner() || Hero.IsHidden() ||
             !Visible(Rig) || !Rig->GetSkeletalMeshAsset() || Rig->GetBoneIndex(TEXT("head"))==INDEX_NONE ||
-            !Visible(Mount) || Mount->GetAttachParent()!=Rig || Gear.ConfirmedSlot()!=0 ||
+            !Visible(Mount) || Mount->GetAttachParent()!=Rig || Gear.ConfirmedSlot()!=Slot() ||
             !ArenaMechanismProof::Complete(Mount)) return Stop(TEXT("missing shooter assembly"));
         const auto Socket=Mount->GetAttachSocketName();
         if(Socket!=TEXT("hand_r") && Socket!=TEXT("lowerarm_r")) return Stop(TEXT("missing shooter grip"));
@@ -267,7 +386,7 @@ struct FTake
             Action->GetComponentTransform().TransformPosition(ArenaView::Muzzle(Item.Form)):
             Stock->GetSocketLocation(TEXT("Muzzle"));
         const FVector Center=Stock->Bounds.Origin;
-        if(Item.Form==ArenaCatalog::EForm::Pulse){
+        if(Item.Form==ArenaCatalog::EForm::Pulse || (Item.Form==ArenaCatalog::EForm::Vault && Preroll>=30)){
             // Remaining time is decremented after the section is shown.
             // Probe the rendered card itself, even on a long frame.
             const int32 Section=Gear.RemoteFlashSection();
@@ -306,7 +425,7 @@ struct FTake
             }
             return true;
         };
-        if(!Frame){
+        if(!Frame && !Preroll){
             Look=FMath::Lerp(Head,Center,.6)-FVector::UpVector*4.;
             const FVector Forward=Hero.GetActorForwardVector().GetSafeNormal2D();
             auto Select=[&](){
@@ -325,6 +444,21 @@ struct FTake
         const auto& PP=Lens->PostProcessSettings;
         if(!Clear() || (PP.bOverride_AutoExposureMethod && PP.AutoExposureMethod==EAutoExposureMethod::AEM_Manual))
             return Stop(TEXT("framing or exposure"));
+        ArenaReelTextures::StreamingView(W,Eye,Width,Lens->FOVAngle);
+        if(Vault){
+            const FString IdSuffix=Stock->GetStaticMesh()->GetName().RightChop(3);
+            const int32 BodyWidth=ArenaReelTextures::Resident(*Stock,IdSuffix);
+            const int32 RotorWidth=ArenaReelTextures::Resident(*Action,IdSuffix);
+            if(Preroll<30){
+                if(!Preroll) UE_LOG(LogTemp,Display,TEXT("REMOTE cold body=%d rotor=%d"),BodyWidth,RotorWidth);
+                ++Preroll;
+                Lens->CaptureScene();
+                return;
+            }
+            UE_LOG(LogTemp,Display,TEXT("REMOTE atlas f=%d body=%d rotor=%d"),Frame,BodyWidth,RotorWidth);
+            if(!BodyWidth || !RotorWidth) return Stop(TEXT("incomplete remote atlas"));
+            if(!Frame) Start=W->GetTimeSeconds();
+        }
         UTextureRenderTarget2D* RT=Lens->TextureTarget;
         if(!RT) return Stop(TEXT("target"));
         Lens->CaptureScene();
@@ -336,12 +470,24 @@ struct FTake
         if(Film->IsError()) return Stop(TEXT("output full"));
         const FVector2D TipPx=Pixel(Tip),GripPx=Pixel(Grip);
         Accepted=int32(Gear.ShotSequence()-InitialSequence);
+        if(Vault && (Item.Form!=ArenaCatalog::EForm::Vault || !CheckVault(Gear,*Action,Signal)))
+            return Stop(TEXT("invalid Vault meter or index"));
         UE_LOG(LogTemp,Display,TEXT("REMOTE frame f=%d t=%.6f dt=%.6f id=%d life=%u mesh=%s action=%s socket=%s stroke=%.5f,%.5f,%.5f signal=%.5f,%.5f,%.5f eye=%.6f,%.6f,%.6f look=%.6f,%.6f,%.6f fov=48 span=%.3f tip=%.6f,%.6f,%.6f tipPx=%.3f,%.3f gripPx=%.3f,%.3f seq=%u flash=%.5f reduced=%d clear=1 field=1 engine=%llu"),
             Frame,W->GetTimeSeconds()-Start,Dt,Id,Life,*Stock->GetStaticMesh()->GetName(),
             *Action->GetStaticMesh()->GetName(),*Socket.ToString(),Stroke.X,Stroke.Y,Stroke.Z,
             Signal.R,Signal.G,Signal.B,Eye.X,Eye.Y,Eye.Z,Look.X,Look.Y,Look.Z,Span,
             Tip.X,Tip.Y,Tip.Z,TipPx.X,TipPx.Y,GripPx.X,GripPx.Y,uint32(Accepted),Gear.RemoteFlashTime(),int32(Reduced),uint64(GFrameCounter));
         if(++Frame==30 && !Mark(TEXT("fire"))) return Stop(TEXT("trigger signal"));
+        if(Vault){
+            if(!Charging && Settled>=6){
+                if(!Mark(TEXT("charge"))) return Stop(TEXT("charge signal"));
+                Charging=true;
+                Settled=0;
+            }
+            if(Charging && Settled>=15 && Frame>=120) return Stop(TEXT("complete"));
+            if(Frame>=480) Stop(TEXT("missing Vault recovery"));
+            return;
+        }
         if(Frame==120) Stop(Accepted==(Reduced?0:Goal)?TEXT("complete"):TEXT("remote count"));
     }
 };
@@ -353,6 +499,7 @@ static FDelayedAutoRegisterHelper Register(EDelayedRegisterRunPhase::EndOfEngine
     if(!FParse::Value(Args,TEXT("RemoteDir="),Take.Dir) || !FPaths::DirectoryExists(Take.Dir))
         return Take.Stop(TEXT("missing directory"));
     Take.Reduced=FParse::Param(Args,TEXT("RemoteReduced"));
+    Take.Vault=FParse::Param(Args,TEXT("RemoteVault"));
     Take.Pre=FWorldDelegates::OnWorldPreActorTick.AddRaw(&Take,&FTake::Direct);
     Take.Post=FWorldDelegates::OnWorldPostActorTick.AddRaw(&Take,&FTake::Capture);
     FCoreDelegates::OnEnginePreExit.AddLambda([]{

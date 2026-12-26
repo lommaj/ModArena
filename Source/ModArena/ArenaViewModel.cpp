@@ -1121,7 +1121,16 @@ static UProceduralMeshComponent* MakePickupCore(AArenaState* State,const ArenaCa
     }
     Pickup.Submit(Part,Paint);
     Part->RegisterComponent();
-    if(Mesh) MountCollector(Part,Mesh,false);
+    if(Mesh){
+        MountCollector(Part,Mesh,false);
+        if(Form==EForm::Vault){
+            // The hand rig pivots near the rear grip. Center both pieces
+            // over the pickup pad without changing the world grant point.
+            const FVector Shift(-Mesh->GetBounds().Origin.X,0,0);
+            for(USceneComponent* Child:Part->GetAttachChildren())
+                if(Child) Child->SetRelativeLocation(Child->GetRelativeLocation()+Shift);
+        }
+    }
     return Part;
 }
 
@@ -4145,6 +4154,13 @@ bool FArenaVaultCueTest::RunTest(const FString&)
     TestTrue(TEXT("Rapid transition ignored"),Own->LoadState==1);
     Own->ServerCircuitHold_Implementation(Slot,0,3);
     TestTrue(TEXT("Cancellation clears immediately"),Own->LoadState==0);
+    Own->ServerCircuitHold_Implementation(Slot,2,3);
+    TestTrue(TEXT("A restart must begin at one"),Own->LoadState==0);
+    Own->ServerCircuitHold_Implementation(Slot,1,3);
+    TestTrue(TEXT("A quick restart still reaches the observer"),Own->LoadState==1);
+    Own->ServerCircuitHold_Implementation(Slot,2,3);
+    TestTrue(TEXT("A restart cannot skip the charge interval"),Own->LoadState==1);
+    Own->ServerCircuitHold_Implementation(Slot,0,3);
     for(int32 Ammo:{1,2,3}){
         const int32 Cap=FMath::Min(2*Ammo,5);
         Own->Inventory.Charge[Slot]=uint8(Ammo);
@@ -4209,6 +4225,7 @@ bool FArenaVaultCueTest::RunTest(const FString&)
         const uint32 Before=Gear->ShotSequence();
         Watched->CycleFrame=MAX_uint64;
         Pool->PresentAction(Shooter->GetActorLocation(),2,Slot,Alt);
+        TestTrue(TEXT("Both Vault triggers show the nozzle cue"),Gear->RemoteFlashTime()>0.f);
         Gear->UpdatePresentation(Shooter,State,.05f);
         TestTrue(TEXT("Both Vault triggers index once without fabricating a charge"),Gear->ShotSequence()==Before+1 &&
             Gear->HeldAction.Active && Watched->Mechanism.Active && Reads(Gear->HeldAction.Emitter.Get(),0) &&
@@ -4226,6 +4243,8 @@ bool FArenaVaultCueTest::RunTest(const FString&)
     Gear->LoadState=2;
     Gear->UpdatePresentation(Shooter,State,.01f);
     TestTrue(TEXT("Stable follow retains meter"),Reads(Watched->Trim.Get(),2) && Reads(Gear->HeldAction.Emitter.Get(),2));
+    Pool->PresentAction(Shooter->GetActorLocation(),2,Slot,true);
+    TestTrue(TEXT("Stable follow suppresses the Vault flash"),Gear->RemoteFlashTime()==0.f);
     Shooter->Frozen=true;
     Gear->ExpireLoad(Shooter,State);
     TestTrue(TEXT("Freeze interrupts meter"),Gear->LoadState==0);
