@@ -526,6 +526,12 @@ void ARelayRunner::Tick(float Dt)
        State->Winner>=0 || Health<=0 || Frozen || RelayRole!=Relay::Engineer ||
        (PC && PC->IsInputKeyDown(Bindings.Key(EKeys::Tab)))) PendingBuild=INDEX_NONE;
     if(WasChoosing || bRoleMenu || bRoleRelease || WasTyping || bTypingChat){
+        // A grenade primed in play still follows the physical release.
+        // A new press in chat must never start a fuse.
+        if((WasTyping || bTypingChat) && bLocalPriming && PC && !PC->IsInputKeyDown(EKeys::G)){
+            bLocalPriming=false;
+            ServerPrimeGrenade(false);
+        }
         NextPulse=FMath::Max(0.f,NextPulse-Dt);
         return;
     }
@@ -540,7 +546,7 @@ void ARelayRunner::Tick(float Dt)
     }
     // 4-second primeable class grenade (hold G to cook fuse, release to throw — hold 4s for handheld Conc-Jump!).
     const bool bHoldGrenade=PC->IsInputKeyDown(EKeys::G);
-    if(bHoldGrenade && !bLocalPriming && GrenadeStock>0){
+    if(bHoldGrenade && PC->WasInputKeyJustPressed(EKeys::G) && !bLocalPriming && GrenadeStock>0){
         bLocalPriming=true;
         ServerPrimeGrenade(true);
     }else if(!bHoldGrenade && bLocalPriming){

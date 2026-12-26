@@ -1117,6 +1117,14 @@ void AArenaRunner::Tick(float Dt)
     }
     auto Key=[&](FKey K){return PC->WasInputKeyJustPressed(Bindings.Key(K));};
     if(bTypingChat){
+        // Chat owns the letter keys. Release an existing pull so a Q
+        // release in the editor cannot leave the player latched.
+        if(bLocalGrappleWanted){
+            bLocalGrappleWanted=false;
+            bGrappling=false;
+            ServerSetGrapple(false,FVector::ZeroVector,FVector::ForwardVector);
+            UpdateGrappleVisual(State);
+        }
         auto RawKey=[PC](FKey K){return PC->WasInputKeyJustPressed(K);};
         const bool Shift=PC->IsInputKeyDown(EKeys::LeftShift) || PC->IsInputKeyDown(EKeys::RightShift);
         if(RawKey(EKeys::Escape)){

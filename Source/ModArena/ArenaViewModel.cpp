@@ -2907,10 +2907,16 @@ void AArenaRunner::UpdateViewModel(const AArenaState* State,float Dt)
         if(auto* Fill=Model.PrivateFill.Get()){
             // Spill from the status light should read on the surrounding metal,
             // even when the stock hides individual LEDs in first person.
-            const bool ArenaGun=Model.Form==EForm::Pulse || (Model.Form>=EForm::Tide && Model.Form<=EForm::Eclipse);
+            // The legacy Circuit receivers use the same emissive inlay as
+            // their trim above. Reflect its real firing cycle on nearby metal.
+            // This is a cooldown cue, independent of the magazine count.
+            const bool CircuitTrim=Model.Form==EForm::Loop || Model.Form==EForm::Nexus ||
+                Model.Form==EForm::Needle || Model.Form==EForm::Crown;
+            const bool ReadySpill=Model.Form==EForm::Pulse || (CircuitTrim && !Watched) ||
+                (Model.Form>=EForm::Tide && Model.Form<=EForm::Eclipse);
             const float ReadyLevel=Watched && Gear && Model.Mechanism.Tune.Recharge?Gear->RemoteCharge():
                 1.f-FMath::Clamp(NextPulse/PulseNormPeriod,0.f,1.f);
-            const float Energy=ArenaGun?ReadyLevel:0.f;
+            const float Energy=ReadySpill?ReadyLevel:0.f;
             const FLinearColor Cool(.73f,.89f,1.f);
             const bool Quiet=Model.Form==EForm::M4A1S && SaltPresentation::QuietCarbine(this);
             const float SpillPulse=ContactTool || Model.Form==EForm::Knot || Model.Form==EForm::Wrench || Quiet?0.f:ChamberPulse;
@@ -2923,11 +2929,12 @@ void AArenaRunner::UpdateViewModel(const AArenaState* State,float Dt)
             const bool Sleeve=Model.Form==EForm::Sleeve;
             // The first-person primitive is depth-scaled in the renderer,
             // whereas the attached point light stays in world space. Place
-            // Glacier's light behind the rendered heel, on its visible flank.
+            // the light behind the rendered heel, on its visible flank.
             const bool Glacier=Model.Form==EForm::Beam;
             const bool Eclipse=Model.Form==EForm::Eclipse;
             FVector Lamp=Sleeve?FVector(-4,-18,15):FVector(-14,-9,14);
             if(Glacier || Eclipse || Model.Form==EForm::Prism || Model.Form==EForm::Flux ||
+               Model.Form==EForm::Tide || CircuitTrim ||
                Model.Form==EForm::Comet || Model.Form==EForm::Vortex || Model.Form==EForm::ImpactHammer ||
                Model.Form==EForm::Vault || Model.Form==EForm::Chorus || Model.Form==EForm::Translocator ||
                Model.Form==EForm::Wisp || Model.Form==EForm::Minigun || Model.Form==EForm::Duet){
@@ -2941,7 +2948,7 @@ void AArenaRunner::UpdateViewModel(const AArenaState* State,float Dt)
                 Lamp=Ready.InverseTransformPosition(View.TransformWorldToFirstPerson(LocalLamp,false));
             }
             Fill->SetRelativeLocation(Lamp);
-            const float Ambient=Sleeve?7.1f:Glacier?4.6f:Eclipse?3.f+4.f*Energy:(ArenaGun?1.35f+Spill*Energy:3.3f);
+            const float Ambient=Sleeve?7.1f:Glacier?4.6f:Eclipse?3.f+4.f*Energy:(ReadySpill?1.35f+Spill*Energy:3.3f);
             Fill->SetIntensity(Ambient+5.4f*SpillPulse);
         }
     }

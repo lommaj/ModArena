@@ -636,6 +636,9 @@ struct FTake
         int32 SlotAt=-1,MaskAt=-1,RevealAt=-1,ReloadAt=-1,FilledAt=-1,Deaths=0,Primary=0,Reserve=0;
         double RestX=0.,Peak=0.,Action=0.,Rack=0.;
     } SharedProof;
+    uint8 BeforeChatStock=0;
+    int32 BeforeHookRules=0;
+    uint16 BeforeHookRequest=0;
 
     void RecordShared(ARelayMode& Mode,APlayerController& PC,ARelayRunner& Hero,ARelayRunner& Target,
         int32 Beat,uint8 Job,const TCHAR* Item,bool FromBehind)
@@ -673,7 +676,11 @@ struct FTake
                 PC.InputKey(FInputKeyEventArgs(nullptr,FInputDeviceId::CreateFromInternalId(0),Key,
                     Beat==At?IE_Pressed:IE_Released,Beat==At?1.f:0.f,false,FPlatformTime::Cycles64()));
         };
-        Tap(Hero.Bindings.Key(EKeys::Q),8);
+        // Warden is the one take with the optional grapple enabled. The
+        // hook key must leave the primary alone and the wheel must swap.
+        const bool HookCase=Job==Relay::Warden;
+        if(HookCase && !Hero.GrappleTakesSwapKey(*Mode.Match)) return Fail(TEXT("grapple key not reserved"));
+        Tap(HookCase?EKeys::MouseScrollUp:Hero.Bindings.Key(EKeys::Q),8);
         if(Knife) Tap(EKeys::Z,48);
         else Tap(Hero.Bindings.Key(EKeys::R),76);
         Tap(Hero.Bindings.Key(EKeys::LeftMouseButton),Down);
@@ -758,6 +765,7 @@ struct FTake
             FScreenshotRequest::RequestScreenshot(Folder/FString::Printf(TEXT("Frame%04d.png"),Frames++),false,false);
         }
         if(Beat==179){
+            if(HookCase) Mode.Match->Rules.Switches=BeforeHookRules;
             if(Knife?(Read.Peak<10. || Read.Action<8.):
                 (Read.Action<4. || Read.Rack<4. || Read.FilledAt-Read.ReloadAt<89 || Read.FilledAt-Read.ReloadAt>92))
                 return Fail(TEXT("action or reload timing"));
@@ -846,6 +854,19 @@ struct FTake
         if(Beat<0){
             // Compensate the pipe's upward launch at this range. Aim once,
             // preserving the player's own recoil and all post-impact motion.
+            if(Shared && I==1){
+                if(Beat==-30){
+                    BeforeHookRules=Mode.Match->Rules.Switches;
+                    BeforeHookRequest=Hero.GrappleRequest;
+                    Mode.Match->Rules.Switches|=FArenaRules::OffhandGrapple;
+                }
+                if(Beat==-26 || Beat==-24)
+                    PC.InputKey(FInputKeyEventArgs(nullptr,FInputDeviceId::CreateFromInternalId(0),EKeys::Q,
+                        Beat==-26?IE_Pressed:IE_Released,Beat==-26?1.f:0.f,false,FPlatformTime::Cycles64()));
+                if(Beat==-10 && (Hero.RelayWeaponSlot || Hero.bGrappling || Hero.bLocalGrappleWanted ||
+                    Hero.GrappleRequest!=uint16(BeforeHookRequest+1)))
+                    return Fail(TEXT("hook switched weapons or stayed attached"));
+            }
             if(Shared && !I){
                 // Chat text must not switch slots, prime a grenade or open
                 // the role menu. Cancel the draft locally before the take.
@@ -854,6 +875,7 @@ struct FTake
                         PC.InputKey(FInputKeyEventArgs(nullptr,FInputDeviceId::CreateFromInternalId(0),K,
                             Beat==At?IE_Pressed:IE_Released,Beat==At?1.f:0.f,false,FPlatformTime::Cycles64()));
                 };
+                if(Beat==-34) BeforeChatStock=Hero.GrenadeStock;
                 Type(EKeys::T,-34);
                 Type(EKeys::Q,-30);
                 Type(EKeys::R,-26);
@@ -861,7 +883,8 @@ struct FTake
                 Type(EKeys::C,-18);
                 Type(EKeys::Escape,-10);
                 if(Beat==-14 && (!Hero.bTypingChat || Hero.ChatDraft.ToLower()!=TEXT("qrgc") ||
-                   Hero.RelayWeaponSlot || Hero.PrimeStartedAt>=0.f || Hero.bRoleMenu))
+                   Hero.RelayWeaponSlot || Hero.PrimeStartedAt>=0.f || Hero.bLocalPriming ||
+                   Hero.GrenadeStock!=BeforeChatStock || Hero.bRoleMenu))
                     return Fail(TEXT("chat consumed class input"));
                 if(Beat==-4){
                     if(Hero.bTypingChat || !Hero.ChatDraft.IsEmpty() || Hero.bMenu || Hero.bRoleMenu || Hero.RelayWeaponSlot)
