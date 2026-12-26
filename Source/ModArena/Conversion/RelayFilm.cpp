@@ -391,6 +391,8 @@ struct FTake
     int32 SplitStart=INDEX_NONE,SplitVisible=0;
     bool bSplitDone=false;
     FVector ReleasePoint=FVector::ZeroVector;
+    double PipeGap=145.;
+    double PipeScale=.05;
     double Travel=0.;
 
     void RecordPrime(ARelayMode& Mode,APlayerController& PC,ARelayRunner& Hero)
@@ -853,9 +855,22 @@ struct FTake
             const int32 Slot=Shell->GetMaterialIndex(TEXT("Ion"));
             auto* MID=Slot<0?nullptr:Cast<UMaterialInstanceDynamic>(Shell->GetMaterial(Slot));
             const float Gain=Pipe->bStuck?.78f:2.5f;
-            if(!MID || !MID->K2_GetVectorParameterValue(TEXT("Signal")).Equals(FLinearColor(1,.18f,.06f)*Gain,.001f) ||
-               !Shell->GetRelativeLocation().Equals(FVector(0,0,Pipe->bStuck?-.34:0.),.001))
-                return Stop(TEXT("detpipe signal or foot"));
+            if(!MID || !MID->K2_GetVectorParameterValue(TEXT("Signal")).Equals(FLinearColor(1,.18f,.06f)*Gain,.001f))
+                return Stop(TEXT("detpipe signal"));
+            // A flying shell converges from the barrel to the shootable actor.
+            // Require a closing gap and full scale again before it seats.
+            const double Gap=Shell->GetRelativeLocation().Size();
+            const double Scale=Shell->GetRelativeScale3D().X;
+            if(!Pipe->bStuck){
+                if(Gap>PipeGap+.001 || Scale<PipeScale-.001 || Scale>1.001 ||
+                   (Beat==Fire+6 && (Gap<.01 || Scale>=1.)) ||
+                   (Beat>=Fire+26 && (Gap>.001 || Scale<.999)))
+                    return Stop(TEXT("detpipe muzzle transition"));
+                PipeGap=Gap;
+                PipeScale=Scale;
+            }else if(!Shell->GetRelativeLocation().Equals(FVector(0,0,-.34),.001) ||
+                     !Shell->GetRelativeScale3D().Equals(FVector::OneVector,.001))
+                return Stop(TEXT("detpipe foot"));
             const FVector At=Pipe->GetActorLocation();
             if(Beat==Fire+6) ReleasePoint=At;
             if(Beat>=Fire+7 && Beat<=100){

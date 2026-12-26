@@ -13,12 +13,27 @@ bool ASaltRunMode::RunThrowProof()
         FPlatformMisc::RequestExit(false);
         return false;
     };
-    if(ProofPhase==0){
-        if(Board()->Flow.Phase!="Buy") return Fail(TEXT("initial phase"));
+    // Every lane starts a fresh pistol round. Spend the actual starting
+    // balance on HE, flash and smoke before closing the buy window.
+    auto BeginLane=[this,&Fail](){
+        if(Board()->Flow.Phase!="Buy" || Players.Num()!=2) return Fail(TEXT("lane buy phase"));
+        for(const auto& Player:Players){
+            auto* P=Cast<ASaltRunner>(Player.Get());
+            if(!P || P->GrenadeMask || P->Credits!=800 || !P->CanBuyNow(*Board()))
+                return Fail(TEXT("lane starting equipment"));
+            P->BuyGrenade(0);
+            P->BuyGrenade(2);
+            P->BuyGrenade(1);
+            if(P->GrenadeMask!=7 || P->Credits!=0) return Fail(TEXT("lane grenade purchases"));
+        }
         AdvanceLifecycle(Board()->Flow.Deadline);
         if(Board()->Flow.Phase!="Live") return Fail(TEXT("live"));
         ProofStart=ProofTime;
-        ProofPhase=-1;
+        --ProofPhase;
+        return true;
+    };
+    if(ProofPhase==0){
+        if(!BeginLane()) return false;
     }
     constexpr uint8 Kinds[]={0,0,2,2,1,1};
     const int32 Attempt=-ProofPhase-1;
@@ -54,10 +69,7 @@ bool ASaltRunMode::RunThrowProof()
     if(TActorIterator<ASaltGrenade> It(GetWorld()); It) return Fail(TEXT("stale grenade"));
     if(!SignalPhase("RosterLost") || !SignalPhase("StartGame")) return Fail(TEXT("round reset"));
     if(Lane<2){
-        AdvanceLifecycle(Board()->Flow.Deadline);
-        if(Board()->Flow.Phase!="Live") return Fail(TEXT("next live"));
-        ProofStart=ProofTime;
-        --ProofPhase;
+        BeginLane();
         return false;
     }
     ProofPhase=0;
