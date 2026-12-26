@@ -251,6 +251,7 @@ class ASaltRunMode : public AArenaMode
     friend class FSaltSeatAdmissionTest;
     friend class FSaltSeriesTest;
     friend class FSaltRangeSession;
+    friend class FSaltEquipmentSession;
 #endif
 public:
     ASaltRunMode();

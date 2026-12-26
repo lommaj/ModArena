@@ -697,7 +697,7 @@ struct FTake
         if(Beat<0){
             // Compensate the pipe's upward launch at this range. Aim once,
             // preserving the player's own recoil and all post-impact motion.
-            const double Height=CutPlan.Job==Relay::Warden?-18.:16.;
+            const double Height=Tool?34.:CutPlan.Job==Relay::Warden?-18.:16.;
             PC.SetControlRotation((Target.GetActorLocation()+FVector(0,0,Height)-Hero.GetPawnViewLocation()).Rotation());
             ++Step; return;
         }

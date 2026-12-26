@@ -204,4 +204,302 @@ bool FSaltGrenadeAuthorityTest::RunTest(const FString&)
     TestTrue(TEXT("No repeat HE, flash or smoke damage reactions"),Hit.Serial==1 && !Team[3]->Wounds.Serial);
     return true;
 }
+
+// Rendered standalone Saltworks. Stage the carrier and the defender, then
+// observe the normal death-drop, pickup, planting, throw and payload paths.
+#include "../ArenaTeamBots.h"
+#include "../Saltworks.h"
+#include "Camera/CameraActor.h"
+#include "Camera/CameraComponent.h"
+#include "Components/PointLightComponent.h"
+#include "Components/StaticMeshComponent.h"
+#include "Engine/StaticMesh.h"
+#include "GameFramework/CharacterMovementComponent.h"
+#include "GameFramework/HUD.h"
+#include "GameFramework/PlayerController.h"
+#include "InputKeyEventArgs.h"
+#include "Materials/MaterialInstanceDynamic.h"
+#include "Misc/App.h"
+#include "Misc/Paths.h"
+#include "UnrealClient.h"
+
+class FSaltEquipmentSession final : public IAutomationLatentCommand
+{
+    using E=ESaltCorePhase;
+    FAutomationTestBase& Test;
+    TWeakObjectPtr<UWorld> Scene;
+    TWeakObjectPtr<ASaltRunner> Guard;
+    TWeakObjectPtr<ACameraActor> Camera;
+    TWeakObjectPtr<ASaltGrenade> Throw;
+    FVector First=FVector::ZeroVector,Burst=FVector::ZeroVector;
+    FQuat Spin=FQuat::Identity;
+    int32 Frame=-1,Wait=0,Armed=0,BurstFrame=-1;
+    bool Fail(const TCHAR* Why){
+        Test.AddError(FString::Printf(TEXT("Strike equipment frame=%d %s"),Frame,Why));
+        return true;
+    }
+public:
+    FSaltEquipmentSession(FAutomationTestBase& T,UWorld* W):Test(T),Scene(W){}
+    bool Update() override
+    {
+        auto* World=Scene.Get();
+        auto* Mode=World?World->GetAuthGameMode<ASaltRunMode>():nullptr;
+        auto* State=World?World->GetGameState<ASaltRunState>():nullptr;
+        auto* PC=World?World->GetFirstPlayerController():nullptr;
+        auto* P=PC?Cast<ASaltRunner>(PC->GetPawn()):nullptr;
+        if(!Mode || !State || !P || !PC->GetHUD() || !P->Scorecard() || GUsingNullRHI ||
+           !FApp::CanEverRender() || !Mode->bDefusalRules || State->Layout!="Saltworks")
+            return Fail(TEXT("expected rendered Saltworks defusal"));
+        if(FScreenshotRequest::IsScreenshotRequested()) return Fail(TEXT("pending image"));
+        const FVector Deck=Saltworks::Site(0)+FVector(0,0,105);
+        const FVector Lane(905,-2350,92);
+        auto Move=[](ASaltRunner* Who,FVector Where){
+            Who->GetCharacterMovement()->StopMovementImmediately();
+            Who->GetCharacterMovement()->SetComponentTickEnabled(false);
+            Who->SetActorLocation(Where,false,nullptr,ETeleportType::TeleportPhysics);
+            Who->Grace=0;
+        };
+        // ASaltRunner::Tick restores the owner's camera every frame.
+        // Park only that pawn during the exterior stills. The mode, camera,
+        // target, objective and projectile ticks continue independently.
+        auto Aim=[&](FVector Eye,FVector At,float Lens){
+            P->SetActorTickEnabled(false);
+            Camera->GetCameraComponent()->SetFieldOfView(Lens);
+            Camera->SetActorLocationAndRotation(Eye,(At-Eye).Rotation());
+            PC->SetViewTarget(Camera.Get());
+        };
+        auto Key=[&](FKey K,bool Down){
+            PC->InputKey(FInputKeyEventArgs(nullptr,FInputDeviceId::CreateFromInternalId(0),P->Bindings.Key(K),
+                Down?IE_Pressed:IE_Released,Down?1.f:0.f,false,FPlatformTime::Cycles64()));
+        };
+        auto Shot=[&](const TCHAR* Label){
+            UE_LOG(LogTemp,Display,TEXT("STRIKE_EQUIP capture=%s frame=%d"),Label,Frame);
+            FScreenshotRequest::RequestScreenshot(
+                FPaths::ConvertRelativePathToFull(FPaths::ProjectSavedDir()/FString::Printf(TEXT("%s.png"),Label)),false,false);
+        };
+        auto Art=[](AActor* Actor,const TCHAR* Name){
+            UStaticMeshComponent* Found=nullptr;
+            for(auto* Part:TInlineComponentArray<UStaticMeshComponent*>(Actor)){
+                if(!Part->GetStaticMesh() || Part->GetStaticMesh()->GetOutermost()->GetName()!=Name) continue;
+                if(Found) return static_cast<UStaticMeshComponent*>(nullptr);
+                Found=Part;
+            }
+            return Found;
+        };
+        if(Frame<0){
+            if(++Wait>360) return Fail(TEXT("Buy timeout"));
+            if(State->Warmup>0 || !State->Ready) return false;
+            if(State->Flow.Phase=="Live" || State->Flow.Phase=="RoundEnd"){
+                if(!Mode->SignalPhase("RosterLost") || !Mode->SignalPhase("StartGame")) return Fail(TEXT("reset"));
+            }
+            if(State->Flow.Phase!="Buy") return false;
+            if(!State->bFromLobby || State->bLobbyOpen || Mode->Players.Num()!=1 ||
+               State->Attacking!=P->Scorecard()->Team || P->Credits!=800 || P->GrenadeMask)
+                return Fail(TEXT("fresh single attacker"));
+            P->BuyGrenade(2);
+            P->BuyGrenade(1);
+            if(P->Credits!=300 || P->GrenadeMask!=6) return Fail(TEXT("flash and smoke purchase"));
+            auto Spawn=[&](int32 Id,int32 Side,int32 Seat){
+                auto* C=World->SpawnActor<AArenaTeamController>();
+                if(!C || !C->Prepare(Id,Side,TEXT("Equipment"))) return static_cast<ASaltRunner*>(nullptr);
+                FActorSpawnParameters Params;
+                Params.SpawnCollisionHandlingOverride=ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+                auto* Pawn=World->SpawnActor<ASaltRunner>(Saltworks::Start(Side,Seat/2),FRotator::ZeroRotator,Params);
+                if(Pawn){
+                    C->Possess(Pawn);
+                    Pawn->Slot=Seat;
+                }
+                return Pawn;
+            };
+            auto* Carrier=Spawn(13001,State->Attacking,2);
+            Guard=Spawn(13002,1-State->Attacking,1);
+            if(!Carrier || !Carrier->Scorecard() || !Guard.IsValid() || !Guard->Scorecard())
+                return Fail(TEXT("participants"));
+            Mode->Players.Insert(Carrier,0);
+            Mode->Players.Add(Guard.Get());
+            Mode->AdvanceLifecycle(State->Flow.Deadline);
+            if(State->Flow.Phase!="Live" || State->DefusalNet.CarrierId!=Carrier->Scorecard()->GetPlayerId() ||
+               !P->bPlayedRound || !Guard->bPlayedRound) return Fail(TEXT("carrier assignment"));
+            P->DismissBuyMenu(*PC);
+            P->bReduced=P->bStableView=P->bMenu=false;
+            P->EffectsPreset=1;
+            PC->GetHUD()->bShowHUD=false;
+            PC->bAutoManageActiveCameraTarget=false;
+            Camera=World->SpawnActor<ACameraActor>();
+            if(!Camera.IsValid()) return Fail(TEXT("observer"));
+            auto* Lens=Camera->GetCameraComponent();
+            Lens->bConstrainAspectRatio=false;
+            Lens->PostProcessSettings.bOverride_MotionBlurAmount=true;
+            Lens->PostProcessSettings.MotionBlurAmount=0;
+            Aim(Deck+FVector(-40,-35,40),Deck+FVector(0,0,5),45.f);
+            State->Panel(Deck-FVector(0,0,8),{176,176,16},FLinearColor(.23f,.31f,.35f),0,true);
+            Move(P,Deck+FVector(-265,0,-13));
+            Move(Guard.Get(),{1350,-1980,92});
+            Guard->GetController()->SetControlRotation(FRotator(-23,-60,0));
+            // Invoke the real death inventory cleanup, without generating a
+            // ragdoll that could cover the object during its close-up.
+            Move(Carrier,Deck+FVector(0,0,92));
+            Carrier->Health=0;
+            Mode->ResetModeEffects(Carrier,false);
+            Move(Carrier,Saltworks::Start(State->Attacking,1));
+            if(State->DefusalNet.Phase!=uint8(E::Dropped)) return Fail(TEXT("elevated drop"));
+            Frame=0;
+            return false;
+        }
+        ++Frame;
+        auto& Net=State->DefusalNet;
+        if(!Guard.IsValid() || !Camera.IsValid() || !Net.bEnabled || State->Flow.Phase!="Live" || P->Health<=0)
+            return Fail(TEXT("lost live scene"));
+        auto* Body=Art(State,TEXT("/Game/Pickups/Armory/SM_SaltC4158"));
+        if(!Body || Body->IsCollisionEnabled()) return Fail(TEXT("core mesh"));
+        if(Frame==20 || (Frame>=244 && Frame<=300)){
+            const bool ArmedNow=Frame>20;
+            if(Net.Phase!=uint8(ArmedNow?E::Planted:E::Dropped) || !Body->IsVisible() ||
+               !Body->WasRecentlyRendered(.12f) || !Body->GetComponentLocation().Equals(Deck,.25) ||
+               PC->GetViewTarget()!=Camera.Get()) return Fail(TEXT("grounded marker"));
+            const int32 Slot=Body->GetMaterialIndex(TEXT("Ion"));
+            auto* MID=Slot<0?nullptr:Cast<UMaterialInstanceDynamic>(Body->GetMaterial(Slot));
+            if(!MID) return Fail(TEXT("missing core signal"));
+            const auto Signal=MID->K2_GetVectorParameterValue(TEXT("Signal"));
+            if(!ArmedNow){
+                if(Signal.R>.25f || Signal.B<.15f) return Fail(TEXT("dropped lamp"));
+                Shot(TEXT("Dropped"));
+            }else{
+                if(Net.PlantedSite!=0 || Signal.G>.02f || Signal.B>.02f || Signal.R<1.2f)
+                    return Fail(TEXT("armed lamp"));
+                const int32 Phase=Signal.R>2.f?2:1;
+                if(!(Armed&Phase)){
+                    Armed|=Phase;
+                    Shot(Phase==2?TEXT("Pulse"):TEXT("Armed"));
+                }
+            }
+        }
+        if(Frame==25) Move(P,Deck+FVector(0,0,92));
+        if(Frame==30){
+            if(Net.Phase!=uint8(E::Carried) || Net.CarrierId!=P->Scorecard()->GetPlayerId() || Body->IsVisible())
+                return Fail(TEXT("pickup"));
+            P->SetActorTickEnabled(true);
+            PC->SetViewTarget(P);
+        }
+        if(Frame==34) Key(EKeys::E,true);
+        if(Frame==100 && (Net.Phase!=uint8(E::Planting) || Net.ProgressPct<20 || Body->IsVisible()))
+            return Fail(TEXT("plant progress"));
+        if(Frame==231){
+            Key(EKeys::E,false);
+            if(Net.Phase!=uint8(E::Planted) || P->Credits!=300+SaltShop::PlantBonus)
+                return Fail(TEXT("plant completion"));
+            Move(P,Lane);
+        }
+        if(Frame==232){
+            P->SetActorTickEnabled(false);
+            PC->SetViewTarget(Camera.Get());
+        }
+        if(Frame==301){
+            if(Armed!=3) return Fail(TEXT("missing marker pulse"));
+            UE_LOG(LogTemp,Display,TEXT("STRIKE_EQUIP elevated=105 recovered=1 planted=0 pulse=both"));
+        }
+
+        if(Frame<310) return false;
+        const bool Flash=Frame<470;
+        const int32 Beat=Frame-(Flash?310:470);
+        const TCHAR* Mesh=Flash?TEXT("/Game/Pickups/Armory/SM_SaltFlash158"):TEXT("/Game/Pickups/Armory/SM_SaltSmoke158");
+        if(Beat==0){
+            if(Throw.IsValid() || Guard->FlashBlinded()) return Fail(TEXT("stale grenade or blindness"));
+            P->SetActorTickEnabled(true);
+            PC->SetViewTarget(P);
+            P->SelectedGrenade=Flash?2:1;
+            BurstFrame=-1;
+        }
+        if(Beat<=11) PC->SetControlRotation(FRotator(-35,0,0));
+        if(Beat==10 || Beat==11) Key(EKeys::C,Beat==10);
+        if(Beat==15){
+            int32 Count=0;
+            for(TActorIterator<ASaltGrenade> It(World);It;++It){ Throw=*It; ++Count; }
+            if(Count!=1 || !Throw.IsValid() || P->GrenadeMask!=(Flash?2:0) || !P->ThrowingGrenade())
+                return Fail(TEXT("one accepted throw"));
+            Aim({1300,-2560,120},{1300,-2350,68},60.f);
+        }
+        if(Beat>15 && PC->GetViewTarget()!=Camera.Get()) return Fail(TEXT("lost observer"));
+        if(Beat==25) Shot(Flash?TEXT("FlashLane"):TEXT("SmokeLane"));
+        if(Beat==43 || Beat==53){
+            auto* Shell=Throw.IsValid()?Art(Throw.Get(),Mesh):nullptr;
+            FVector2D Pixel;
+            if(!Shell || !Shell->IsVisible() || !Shell->WasRecentlyRendered(.12f) || Shell->IsCollisionEnabled() ||
+               !PC->ProjectWorldLocationToScreen(Shell->GetComponentLocation(),Pixel) ||
+               Pixel.X<75 || Pixel.X>=1205 || Pixel.Y<75 || Pixel.Y>=645 ||
+               FVector::Dist(Shell->GetComponentLocation(),Throw->GetActorLocation())>16.)
+                return Fail(TEXT("airborne body or coverage"));
+            if(Beat==43){
+                First=Shell->GetComponentLocation();
+                Spin=Shell->GetComponentQuat();
+            }else if(FVector::Dist(First,Shell->GetComponentLocation())<45. ||
+                     Spin.AngularDistance(Shell->GetComponentQuat())<.55)
+                return Fail(TEXT("body travel or tumble"));
+            const TCHAR* Name=Flash?(Beat==43?TEXT("FlashA"):TEXT("FlashB")):
+                (Beat==43?TEXT("SmokeA"):TEXT("SmokeB"));
+            UE_LOG(LogTemp,Display,TEXT("STRIKE_AIR body=%s x=%d y=%d"),Name,
+                FMath::RoundToInt32(Pixel.X),FMath::RoundToInt32(Pixel.Y));
+            Shot(Name);
+        }
+        if(Beat==56) Aim({1510,-2710,190},{1550,-2350,82},70.f);
+        if(Beat==69) Shot(Flash?TEXT("FlashBefore"):TEXT("SmokeBefore"));
+        if(Beat>=70 && BurstFrame<0){
+            if(!Throw.IsValid() || Beat>(Flash?86:104)) return Fail(TEXT("burst missing"));
+            if(auto* Shell=Art(Throw.Get(),Mesh);!Shell || !Shell->IsVisible()){
+                BurstFrame=Beat;
+                Burst=Throw->GetActorLocation();
+                if(Beat<(Flash?78:96)) return Fail(TEXT("early burst"));
+            }
+        }
+        if(BurstFrame<0) return false;
+        const int32 Age=Beat-BurstFrame;
+        auto Haze=[&](){
+            const FVector At=Burst+FVector(0,0,90);
+            return ASaltGrenade::Obscures(World,At-FVector(0,300,0),At+FVector(0,300,0));
+        };
+        if(Age==(Flash?3:36)){
+            if(!Throw.IsValid()) return Fail(TEXT("lost payload"));
+            int32 Visible=0;
+            for(auto* Part:TInlineComponentArray<UStaticMeshComponent*>(Throw.Get())){
+                if(Part->IsVisible() && Part->WasRecentlyRendered(.12f) && Part->GetStaticMesh() &&
+                   Part->GetStaticMesh()->GetName()==TEXT("Plane")) ++Visible;
+            }
+            if((Flash && (Visible!=1 || !Guard->FlashBlinded() || Haze())) ||
+               (!Flash && (Visible<6 || !Haze() || Guard->FlashBlinded()))) return Fail(TEXT("visible payload and gameplay"));
+            FVector2D Pixel;
+            if(!PC->ProjectWorldLocationToScreen(Burst+FVector(0,0,Flash?26.:90.),Pixel) ||
+               Pixel.X<100 || Pixel.X>=1180 || Pixel.Y<100 || Pixel.Y>=620) return Fail(TEXT("burst off screen"));
+            UE_LOG(LogTemp,Display,TEXT("STRIKE_PAYLOAD kind=%s visible=%d x=%d y=%d burst=%d"),
+                Flash?TEXT("Flash"):TEXT("Smoke"),Visible,FMath::RoundToInt32(Pixel.X),
+                FMath::RoundToInt32(Pixel.Y),BurstFrame);
+            Shot(Flash?TEXT("FlashBurst"):TEXT("SmokeBloom"));
+        }
+        if(Age==(Flash?74:376)){
+            if(Throw.IsValid() || Haze() || Guard->FlashBlinded()) return Fail(TEXT("payload did not clear"));
+            Shot(Flash?TEXT("FlashClear"):TEXT("SmokeClear"));
+        }
+        if(Flash || Age<380) return false;
+        if(P->GrenadeMask || P->ThrowingGrenade() || Net.Phase!=uint8(E::Planted)) return Fail(TEXT("final inventory or core"));
+        UE_LOG(LogTemp,Display,TEXT("STRIKE_EQUIP flash=expired smoke=expired inventory=0"));
+        return true;
+    }
+};
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSaltEquipmentFilmTest,"ModArena.QA.StrikeEquipment",
+    EAutomationTestFlags::ClientContext|EAutomationTestFlags::EngineFilter)
+bool FSaltEquipmentFilmTest::RunTest(const FString&)
+{
+    if(!FParse::Param(FCommandLine::Get(),TEXT("StrikeEquipment"))){
+        AddInfo(TEXT("Requires Tools/TestSaltEquipment.ps1"));
+        return true;
+    }
+    for(const auto& C:GEngine->GetWorldContexts()){
+        if(C.WorldType==EWorldType::Game && C.World() && C.World()->GetNetMode()==NM_Standalone){
+            ADD_LATENT_AUTOMATION_COMMAND(FSaltEquipmentSession(*this,C.World()));
+            return true;
+        }
+    }
+    AddError(TEXT("Requires standalone Saltworks"));
+    return false;
+}
 #endif

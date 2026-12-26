@@ -531,17 +531,28 @@ bool ApplyFirstPersonPose(UPoseableMeshComponent* Glove, const FArenaGripBoneCac
         SetDelta(12, FVector::UpVector, -26.2f);
         SetDelta(13, FVector::UpVector, -36.5f);
     }
+    if (Inputs.bVeil)
+    {
+        // Keep the index and thumb on their seats. Wrap the last two
+        // segments around the sloping pistol grip, clear of the magazine.
+        SetDelta(6, FVector::UpVector, -9.8f);
+        SetDelta(7, FVector::UpVector, -13.1f);
+        SetDelta(9, FVector::UpVector, -13.2f);
+        SetDelta(10, FVector::UpVector, -17.6f);
+        SetDelta(12, FVector::UpVector, -17.f);
+        SetDelta(13, FVector::UpVector, -22.5f);
+    }
     if (Inputs.bFold || Inputs.bDeagle)
     {
         // Progressively close the lower fingers along the raked backstrap.
         SetDelta(5, FVector::UpVector, -2.f);
-        SetDelta(6, FVector::UpVector, Inputs.bDeagle ? -12.9f : -13.9f);
+        SetDelta(6, FVector::UpVector, Inputs.bSaltDeagle ? -12.1f : Inputs.bDeagle ? -12.9f : -13.6f);
         SetDelta(7, FVector::UpVector, -10.f);
         SetDelta(8, FVector::UpVector, -2.f);
         SetDelta(9, FVector::UpVector, Inputs.bDeagle ? -17.f : -18.f);
         SetDelta(10, FVector::UpVector, -10.f);
         SetDelta(11, FVector::UpVector, -2.f);
-        SetDelta(12, FVector::UpVector, Inputs.bDeagle ? -21.f : -23.6f);
+        SetDelta(12, FVector::UpVector, Inputs.bSaltDeagle ? -20.6f : Inputs.bDeagle ? -21.f : -22.4f);
         SetDelta(13, FVector::UpVector, -14.f);
     }
 
@@ -591,19 +602,22 @@ bool ApplyFirstPersonPose(UPoseableMeshComponent* Glove, const FArenaGripBoneCac
     {
         const FTransform Seat(ToolRotation(Inputs.bWrench), Inputs.RootOffset);
         for (auto& Bone : PosedCS) Bone = Bone * Seat;
+    }
+    if (Inputs.bKnot || Inputs.bWrench || Inputs.bInjector)
+    {
         if (Cache.bValid[0] && Cache.bValid[1])
         {
-            // Only extend the cuff, anchored at the palm. Both 16 cm lunges
-            // bring an unextended sleeve end back into the viewport.
+            // Extend only the cuff, anchored at the palm. The Injector uses
+            // the pistol grip and keeps its wrist angle through the lunge.
             auto& Sleeve = PosedCS[Cache.SkeletonIndices[0]];
             const FVector Palm = PosedCS[Cache.SkeletonIndices[1]].GetLocation();
             const FVector Joint = Sleeve.InverseTransformPosition(Palm);
             FVector Scale = Sleeve.GetScale3D();
             const FVector Axis = Joint.GetAbs();
-            Scale[Axis.X >= Axis.Y && Axis.X >= Axis.Z ? 0 : Axis.Y > Axis.Z ? 1 : 2] *= 2.62;
+            Scale[Axis.X >= Axis.Y && Axis.X >= Axis.Z ? 0 : Axis.Y > Axis.Z ? 1 : 2] *= Inputs.bInjector ? 2.1 : 2.62;
             Sleeve.SetScale3D(Scale);
             const FQuat Bend(FVector::ForwardVector, FMath::DegreesToRadians(Inputs.bWrench ? -53. : -34.));
-            Sleeve.SetRotation((Bend * Sleeve.GetRotation()).GetNormalized());
+            if (!Inputs.bInjector) Sleeve.SetRotation((Bend * Sleeve.GetRotation()).GetNormalized());
             Sleeve.AddToTranslation(Palm - Sleeve.TransformPosition(Joint));
         }
     }
@@ -650,7 +664,11 @@ bool ApplyFirstPersonSupportPose(UPoseableMeshComponent* Glove, const FArenaGrip
         Form == EForm::Flamethrower || Form == EForm::Incendiary || Form == EForm::Frost ||
         Form == EForm::Reach || Form == EForm::Skip || Form == EForm::M4A1S;
     const bool bChime = Form == EForm::Chime || bCloseGrip || bPump;
-    const float Cup = 10.f * Hook + (bChime ? -4.f : bWideForend ? 10.5f : bNarrowForend ? 16.0f : 13.5f) +
+    const bool bSlide = Form == EForm::Veil || Form == EForm::Deagle;
+    // Oppose the four fingertips to the thumb across the two slide flats.
+    const float Idle = bChime ? -4.f : bWideForend ? 10.5f : bNarrowForend ? 16.f : 13.5f;
+    const float Cup = (bSlide ? FMath::Lerp(Idle, Form == EForm::Veil ? -2.4f : -4.f, ReloadGrip)
+                              : Idle + 10.f * Hook) +
         FMath::Clamp(Pressure, 0.f, 1.f) * 3.0f;
     // Unmirrored SK_Glove_L has opposite handedness along ForwardVector (roll) and UpVector (finger curl).
     const float CurlSign = bLeftHand ? 1.f : -1.f;
@@ -721,10 +739,10 @@ bool ApplyFirstPersonSupportPose(UPoseableMeshComponent* Glove, const FArenaGrip
     };
     const float ThumbJoint = bCloseGrip ? (Form == EForm::Skip ? -44.1f : -45.f) : 18.f;
     const float SeatBend = (Form == EForm::Chime ? -25.f : -24.f) - 7.f * Pressure;
-    SetDelta(14, FVector::UpVector, ThumbSwingSign * Angle(ThumbBaseSwing, 47.f, 54.f));
-    SetDelta(14, FVector::ForwardVector, -RollSign * Angle(bCloseGrip ? 15.f : bPump ? 60.f : bChime ? 33.f : 14.f, 10.f, -11.f));
-    SetDelta(15, FVector::UpVector, ThumbSwingSign * Angle(ThumbJoint, SeatBend, 22.f));
-    SetDelta(16, FVector::UpVector, ThumbSwingSign * Angle(bCloseGrip ? -8.f : 14.f, 8.f, 10.f));
+    SetDelta(14, FVector::UpVector, ThumbSwingSign * Angle(ThumbBaseSwing, bSlide ? (Form == EForm::Veil ? 32.5f : 30.f) : 47.f, 54.f));
+    SetDelta(14, FVector::ForwardVector, -RollSign * Angle(bCloseGrip ? 15.f : bPump ? 60.f : bChime ? 33.f : 14.f, bSlide ? 30.f : 10.f, -11.f));
+    SetDelta(15, FVector::UpVector, ThumbSwingSign * Angle(ThumbJoint, bSlide ? 18.f : SeatBend, 22.f));
+    SetDelta(16, FVector::UpVector, ThumbSwingSign * Angle(bCloseGrip ? -8.f : 14.f, bSlide ? 14.f : 8.f, 10.f));
     if ((Form == EForm::Warden || Form == EForm::Weaver) && bLeftHand)
     {
         // Close the last two fingers around the tapered forward post.

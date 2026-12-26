@@ -1368,6 +1368,11 @@ struct FWeaponHandling
 };
 }
 
+static double PistolLift(double Phase)
+{
+    return FMath::SmoothStep(.615,.71,Phase)-FMath::SmoothStep(.888,.951,Phase);
+}
+
 // Keep the open palm below the magazine as it travels, then swing clear of
 // the firing hand to reach the side lever. All paths are receiver-local.
 static FVector CompactReloadPalm(ArenaCatalog::EForm Form,const FVector& Support,const FTransform& Insert,double T,double Pressure)
@@ -1683,6 +1688,8 @@ struct FArenaViewModel
         FArenaGripInputs Inputs;
         // Fit both deep grips locally while preserving their world poses.
         Inputs.bFold=bAlignToWeapon && Form==ArenaCatalog::EForm::Fold;
+        Inputs.bVeil=bAlignToWeapon && Form==ArenaCatalog::EForm::Veil;
+        Inputs.bSaltDeagle=bAlignToWeapon && Form==ArenaCatalog::EForm::Deagle;
         const bool bInjector=bAlignToWeapon && ArenaView::IsInjector(CollectorPath);
         const bool bFieldGrip=bAlignToWeapon && (Form==ArenaCatalog::EForm::Courier ||
             (Form==ArenaCatalog::EForm::Mender && !bInjector));
@@ -1702,6 +1709,7 @@ struct FArenaViewModel
         else if(bFieldGrip) Inputs.RootOffset={1.15,-1.342,7.28};
         Inputs.bKnot=bAlignToWeapon && Form==ArenaCatalog::EForm::Knot;
         Inputs.bWrench=bAlignToWeapon && Form==ArenaCatalog::EForm::Wrench;
+        Inputs.bInjector=bInjector;
         Inputs.Flash=Flash;
         Inputs.Reveal=Reveal;
         Inputs.Run=Run;
@@ -1809,14 +1817,16 @@ struct FArenaViewModel
         const bool bInjector=ArenaView::IsInjector(CollectorPath);
         const bool bDeepPad=Form==EForm::Frost || Form==EForm::Surge || Form==EForm::Flamethrower || Form==EForm::Incendiary ||
             Form==EForm::Courier || Form==EForm::Anchor || Form==EForm::Kite || (Form==EForm::Mender && !bInjector);
-        const float CurPressure=float(Handling.Pressure);
+        const bool Sidearm=bSupportIsLeft && (Form==EForm::Veil || Form==EForm::Deagle);
+        const float Overhand=Sidearm?float(FMath::SmoothStep(.643,.698,Phase)-FMath::SmoothStep(.909,.944,Phase)):0.f;
+        const float CurPressure=float(Handling.Pressure)*(1.f-Overhand);
         const FArenaGripBoneCache& ActiveSupBones=SupportBones.bInitialized?SupportBones:GripBones;
         const bool Compact=bSupportIsLeft && (Form==EForm::Skip || Form==EForm::Reach || Form==EForm::M4A1S || Form==EForm::Chime);
         const double T=Compact && Release>0.f?Phase:0.;
         auto Blend=[T](double A,double B){return FMath::SmoothStep(A,B,T);};
         // The support palm arrives at .16. Leave the fingers open until the
         // magazine is between them, and relax them as the hand leaves the tab.
-        const float ReloadGrip=float(Blend(.087,.158)-Blend(.879,.947));
+        const float ReloadGrip=Sidearm?Overhand:float(Blend(.087,.158)-Blend(.879,.947));
         const float Hook=float(Blend(.674,.717)-Blend(.875,.905));
         const float Belt=float(Blend(.18,.332)-Blend(.408,.59));
         // Start the sleeve turn before the fingers close on the magazine.
@@ -1899,22 +1909,27 @@ struct FArenaViewModel
             const bool Veil=Form==EForm::Veil;
             auto Ramp=[Phase](double A,double B){return FMath::SmoothStep(A,B,Phase);};
             const double Rack=Ramp(.725,.795)-Ramp(.81,.895);
-            const double Rise=Ramp(.68,.725),Fall=Ramp(.858,.907);
-            const FVector Stowed(2.,-17.,-35.),Outside(1.,-14.,-19.);
+            const double Rise=Ramp(.672,.702),Fall=Ramp(.917,.945);
+            const double Across=Ramp(.692,.718)-Ramp(.902,.925);
+            const double Close=Ramp(.708,.725)-Ramp(.888,.903);
+            const FVector Stowed(2.,-17.,-35.),Outside(1.,-17.,-16.);
             const FVector Heel(-.4,-2.,(Veil?-17.5:-17.84)+.40*Handling.Pressure);
             const FVector Seat=Pose.Insert.TransformPosition(Heel);
-            const FVector Slide(14.3-(Veil?2.6:3.6)*Rack,Veil?-6.12:-6.65,Veil?1.18:3.1);
+            const double Height=Veil?1.32:3.03;
+            const FVector Slide(9.5-(Veil?2.6:3.6)*Rack,-2.18,Height);
             PalmTarget=FMath::Lerp(Stowed,Seat,Ramp(.025,.16));
-            PalmTarget=FMath::Lerp(PalmTarget,Outside,Ramp(.64,.68));
-            PalmTarget=FMath::Lerp(PalmTarget,Slide,Rise);
-            PalmTarget=FMath::Lerp(PalmTarget,Outside,Fall);
-            PalmTarget=FMath::Lerp(PalmTarget,Stowed,Ramp(.907,.955));
-            PalmTarget.Y-=25.*(Rise*(1.-Rise)+Fall*(1.-Fall));
-            const double Turn=Ramp(.64,.712)-Ramp(.88,.94);
-            Wrist=FRotator(0.,-105.*Turn,0.).Quaternion()*Pose.Insert.GetRotation()*
-                FRotator(0.,0.,-52.).Quaternion()*Wrist;
+            PalmTarget=FMath::Lerp(PalmTarget,Outside,Ramp(.64,.673));
+            // Lift above the crown before crossing. Drop the thumb and
+            // finger pads onto opposite slide flats for the actual stroke.
+            PalmTarget=FMath::Lerp(PalmTarget,FVector(8.,-17.,Height+9.),Rise*(1.-Fall));
+            PalmTarget=FMath::Lerp(PalmTarget,Slide+FVector(0.,0.,9.*(1.-Close)),Across);
+            PalmTarget=FMath::Lerp(PalmTarget,Stowed,Ramp(.938,.955));
+            BaseWrist={.342-1.4*CurPressure,71.841,-61.859+2.4*CurPressure};
+            const FQuat Turn=FRotator(-29.5,0.,130.6).Quaternion()*FRotator(0.,-177.5,0.).Quaternion();
+            Wrist=FQuat::Slerp(FQuat::Identity,Turn,double(Overhand))*Pose.Insert.GetRotation()*
+                FRotator(0.,0.,-52.).Quaternion()*Reference.Inverse()*BaseWrist.Quaternion();
         }
-        if(ReloadGrip>0.f) Wrist=FRotator(-5.*ReloadGrip,0.,11.*Hook).Quaternion()*Wrist;
+        if(Compact && ReloadGrip>0.f) Wrist=FRotator(-5.*ReloadGrip,0.,11.*Hook).Quaternion()*Wrist;
         if((Form==EForm::M4A1S || Form==EForm::Reach || Form==EForm::Chime || Form==EForm::Skip) && Pose.bSplit) Wrist=Pose.Insert.GetRotation()*Wrist;
         if(Compact && Hook>0.f) Wrist=FRotator(99.*Hook,-12.*Hook,Hook).Quaternion()*Wrist;
         if(Form==EForm::Fold && Release>0.f)
@@ -1924,7 +1939,7 @@ struct FArenaViewModel
         const FVector Mirror(1,-1,1);
         const FTransform HandTransform(Wrist,PalmTarget-Wrist.RotateVector(PalmRef*Mirror),HandScale);
         if(SupportForm!=Form || bSupportInjector!=bInjector || LastReloadGrip!=ReloadGrip || LastHook!=Hook || LastBelt!=Belt || LastLift!=Lift ||
-           LastCuffPhase!=T || LastCuffWidth!=Extra ||
+           Sidearm || LastCuffPhase!=T || LastCuffWidth!=Extra ||
            !FMath::IsNearlyEqual(CurPressure,LastSupportPressure,ReloadGrip>0.f?.0001f:.02f)){
             SupportForm=Form;
             bSupportInjector=bInjector;
@@ -1944,8 +1959,26 @@ struct FArenaViewModel
                 const FVector Joint=Sleeve.InverseTransformPosition(Palm.GetLocation());
                 FVector Scale=Sleeve.GetScale3D();
                 const FVector Axis=Joint.GetAbs();
-                double Length=(Form==EForm::Veil || Form==EForm::Deagle)?2.15:(bInjector || Form==EForm::Reach)?2.29:
-                    Form==EForm::Fold?2.26:Form==EForm::Wisp?1.95:(Form==EForm::Chime || Form==EForm::Skip)?1.75:1.32;
+                double Length=bInjector?3.65:(Form==EForm::Veil || Form==EForm::Deagle)?2.15:Form==EForm::Reach?2.29:
+                    Form==EForm::Fold?3.9:Form==EForm::Wisp?1.95:(Form==EForm::Chime || Form==EForm::Skip)?1.75:1.32;
+                if(Form==EForm::Fold && bSupportIsLeft){
+                    // Bend in the pump grip's rest frame so the forearm
+                    // travels with the shell. Leave the wrist and fingers fixed.
+                    const FQuat Base=Reference.Inverse()*BaseWrist.Quaternion();
+                    const FQuat Down(FVector::ForwardVector,FMath::DegreesToRadians(38.));
+                    Sleeve.SetRotation((Base.Inverse()*Down*Base*Sleeve.GetRotation()).GetNormalized());
+                }
+                if(Sidearm && !Joint.IsNearlyZero()){
+                    const FTransform InView=HandTransform*Parent;
+                    const FVector Here=InView.TransformPosition(Palm.GetLocation());
+                    const FVector Below(43.,FMath::Min(-37.,Here.Y-17.),FMath::Min(-30.,Here.Z-8.));
+                    const FVector Left(49.,-49.*(.424*FMath::Max(Aspect,16./9.)+.19),-12.);
+                    const FVector Exit=FMath::Lerp(Below,Left,PistolLift(Phase));
+                    const FVector Goal=InView.InverseTransformPosition(Exit)-Palm.GetLocation();
+                    const FVector Rest=Sleeve.TransformVector(-Joint).GetSafeNormal();
+                    Sleeve.SetRotation((FQuat::FindBetweenNormals(Rest,Goal.GetSafeNormal())*Sleeve.GetRotation()).GetNormalized());
+                    Length=.82*Goal.Size()/Joint.Size();
+                }
                 if(Compact || (bDeepPad && bSupportIsLeft)){
                     const bool Quiet=Form==EForm::M4A1S || bDeepPad;
                     const bool Long=Form==EForm::Reach;
@@ -1998,7 +2031,7 @@ struct FArenaViewModel
                 Support->SetBoneTransformByName(TEXT("hand"),Palm,EBoneSpaces::ComponentSpace);
                 // The wrist transform changes immediately. Supply the matching
                 // local bones in this frame, including the first frame at rest.
-                if(Compact) Support->RefreshBoneTransforms();
+                if(Compact || Sidearm || Form==EForm::Fold) Support->RefreshBoneTransforms();
             }
         }
         Support->SetRelativeTransform(HandTransform);
@@ -2502,6 +2535,11 @@ void AArenaRunner::UpdateViewModel(const AArenaState* State,float Dt)
                         Reload.Weapon.AddToTranslation(FVector(6.+2.*Narrow,-4.*Narrow,-1.)*Fit);
                         Reload.Weapon.SetRotation((FRotator(0.,5.,0.).Quaternion()*Reload.Weapon.GetRotation()).GetNormalized());
                     }
+                }
+                if(!Viewer->bStableView && !Reduced && (Entry.Form==EForm::Veil || Entry.Form==EForm::Deagle)){
+                    const double Lift=PistolLift(Progress);
+                    Reload.Weapon.AddToTranslation(FVector(0.,0.,-5.*Lift*Fit));
+                    Reload.Weapon.SetRotation((Reload.Weapon.Rotator()+FRotator(-11.,0.,-59.)*Lift).Quaternion());
                 }
                 // Ease the receiver back toward upright for an overhand grip.
                 // This preserves the authored local contacts on the tab and lid.

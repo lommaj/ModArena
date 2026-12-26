@@ -139,12 +139,19 @@ static bool IsVortexRocket(uint8 Kind, bool Circuit, bool Relay)
         ArenaCatalog::Base[Kind].Form == ArenaCatalog::EForm::Vortex;
 }
 
-// One viewport sample covers both the visible rocket and any subframe puffs.
+static float FlightCandela(EArchetype Arch)
+{
+    return Arch == EArchetype::Nail ? 1.f : Arch == EArchetype::Grenade ? 10.f : 26.f;
+}
+
+// One viewport sample covers both the visible projectile and any subframe puffs.
 // The simulation and the presentation proxy keep their exact positions.
-struct FVortexFrame
+struct FLaunchFrame
 {
     FVector Eye = FVector::ZeroVector;
     FVector Forward = FVector::ZeroVector;
+
+    double FullDepth = 524.;
 
     double ScaleAt(const FVector& Point) const
     {
@@ -153,7 +160,7 @@ struct FVortexFrame
         // At 1750 cm/s the rocket has traveled 87.5 cm by 50 ms.
         // SmoothStep(t)/t <= 1.125 keeps the 12.4 cm jet under .032 of
         // the nearest depth even with its 50 cm tail pointing at the eye.
-        return FMath::SmoothStep(24., 524., Depth);
+        return FMath::SmoothStep(24., FullDepth, Depth);
     }
 
     float SmokeAt(const FVector& Exhaust) const
@@ -164,8 +171,10 @@ struct FVortexFrame
         return float(FMath::SmoothStep(110., 494., FVector::DotProduct(Exhaust - Eye, Forward)));
     }
 
-    void Apply(UStaticMeshComponent* Core, UProceduralMeshComponent* Visual, const FVector& At)
+    void Apply(UStaticMeshComponent* Core, UProceduralMeshComponent* Visual, const FVector& At, EArchetype Arch)
     {
+        // The narrow 46 cm dart can open up sooner than a tumbling pipe.
+        FullDepth = Arch == EArchetype::Nail ? 290. : Arch == EArchetype::Grenade ? 650. : 524.;
         if (auto* PC = Core->GetWorld()->GetFirstPlayerController(); PC && PC->IsLocalController())
         {
             FRotator Facing;
@@ -174,9 +183,9 @@ struct FVortexFrame
         }
         const double Scale = ScaleAt(At);
         const FVector Size(FMath::Max(.001, Scale));
-        // The static warhead and absolute-scale plume are independent.
+        // The static shell and absolute-scale accents are independent.
         // In the procedural fallback leave the tiny sphere proxy hidden.
-        if (!Visual->ComponentHasTag(TEXT("ArenaVortexProxy")))
+        if (!Visual->ComponentHasTag(TEXT("ArenaLaunchProxy")))
         {
             Core->SetWorldScale3D(Size);
             Core->SetVisibility(Scale > 0.);
@@ -185,7 +194,7 @@ struct FVortexFrame
         Visual->SetVisibility(Scale > 0.);
         for (USceneComponent* Child : Core->GetAttachChildren())
             if (auto* Light = Cast<UPointLightComponent>(Child); Light && Light->ComponentHasTag(TEXT("ArenaProjectileLight")))
-                Light->SetIntensity(float(26. * Scale * Scale));
+                Light->SetIntensity(float(FlightCandela(Arch) * Scale * Scale));
     }
 };
 
@@ -277,9 +286,9 @@ void Dress(UStaticMeshComponent* Core, AArenaState* State, uint8 Kind, bool bCir
     Chassis->SetUsingAbsoluteScale(true);
     Chassis->SetupAttachment(Core);
     // Dress can run at the eye, one render before the velocity is known.
-    const bool Vortex = IsVortexRocket(Kind, bCircuit, bRelay);
-    if (Eclipse || Vortex) Chassis->SetVisibility(false);
-    if (Vortex) Core->SetVisibility(false);
+    const bool Guarded = bRelay || IsVortexRocket(Kind, bCircuit, bRelay);
+    if (Eclipse || Guarded) Chassis->SetVisibility(false);
+    if (Guarded) Core->SetVisibility(false);
 
     FMeshBuilder MetalPart, GlowPart, InnerHotPart;
     const FLinearColor Gunmetal(.14f, .16f, .19f);
@@ -318,7 +327,6 @@ void Dress(UStaticMeshComponent* Core, AArenaState* State, uint8 Kind, bool bCir
         }
         else
         {
-            if (Vortex) Chassis->ComponentTags.Add(TEXT("ArenaVortexProxy"));
             MetalPart.AddFrustumX(15.f, 36.f, 6.4f, 0.8f, 12, Gunmetal);
             MetalPart.AddFrustumX(-18.f, 15.f, 6.0f, 6.4f, 12, DarkSteel);
             MetalPart.AddFrustumX(-24.f, -18.f, 7.2f, 5.2f, 12, Gunmetal);
@@ -333,7 +341,7 @@ void Dress(UStaticMeshComponent* Core, AArenaState* State, uint8 Kind, bool bCir
         }
         GlowTint = ThrusterAmber;
         GlowPower = 7.5f;
-        LightCandela = 26.f; LightRadius = 500.f; LightColor = ThrusterAmber;
+        LightCandela = FlightCandela(Arch); LightRadius = 500.f; LightColor = ThrusterAmber;
         break;
 
     case EArchetype::RedeemerNuke:
@@ -389,7 +397,7 @@ void Dress(UStaticMeshComponent* Core, AArenaState* State, uint8 Kind, bool bCir
             Core->SetWorldScale3D(FVector(0.001f));
         }
         GlowPower = 4.5f;
-        LightCandela = 10.f; LightRadius = 280.f; LightColor = GlowTint;
+        LightCandela = FlightCandela(Arch); LightRadius = 280.f; LightColor = GlowTint;
         break;
 
     case EArchetype::PlasmaBolt:
@@ -542,12 +550,13 @@ void Dress(UStaticMeshComponent* Core, AArenaState* State, uint8 Kind, bool bCir
         MetalPart.AddFrustumX(-12.f, 12.f, 2.4f, 2.4f, 6, SilverSteel);
         MetalPart.AddFrustumX(12.f, 22.f, 2.4f, 0.3f, 6, SilverSteel);
         GlowPart.AddFrustumX(-24.f, -10.f, 0.6f, 2.8f, 6, GlowTint);
-        GlowPower = 6.5f;
-        LightCandela = 8.f; LightRadius = 220.f; LightColor = GlowTint;
+        GlowPower = 2.6f;
+        LightCandela = FlightCandela(Arch); LightRadius = 120.f; LightColor = GlowTint;
         Core->SetWorldScale3D(FVector(0.001f));
         break;
     }
 
+    if (Guarded && !bUsingAuthoredMesh) Chassis->ComponentTags.Add(TEXT("ArenaLaunchProxy"));
     int32 Sec = 0;
     if (!MetalPart.V.IsEmpty())
     {
@@ -614,7 +623,7 @@ void Dress(UStaticMeshComponent* Core, AArenaState* State, uint8 Kind, bool bCir
         Light->SetMobility(EComponentMobility::Movable);
         Light->SetCastShadows(false);
         Light->SetIntensityUnits(ELightUnits::Candelas);
-        Light->SetIntensity((Eclipse || Vortex) ? 0.f : LightCandela);
+        Light->SetIntensity((Eclipse || Guarded) ? 0.f : LightCandela);
         Light->SetAttenuationRadius(Eclipse ? 165.f : LightRadius);
         Light->SetLightColor(LightColor.ToFColor(true));
         Light->SetupAttachment(Core);
@@ -715,9 +724,9 @@ void Update(UStaticMeshComponent* Core, AArenaState* State, const FVector& At, c
     }
     if (Visual && IsEclipseBolt(Kind, bCircuit, bRelay))
         FrameEclipseBolt(Core, Visual, At);
-    FVortexFrame RocketView;
-    const bool Vortex = Visual && IsVortexRocket(Kind, bCircuit, bRelay);
-    if (Vortex) RocketView.Apply(Core, Visual, At);
+    FLaunchFrame LaunchView;
+    const bool Guarded = Visual && (bRelay || IsVortexRocket(Kind, bCircuit, bRelay));
+    if (Guarded) LaunchView.Apply(Core, Visual, At, Arch);
 
     // Emit tailored trails (billowing smoke + embers for rockets/grenades/flak shells, sparks for flak shards, green drips for bio-globs).
     if (Dt > 0 && !bField && Arch != EArchetype::ShockCore && Arch != EArchetype::Nail && Arch != EArchetype::PlasmaBolt)
@@ -734,7 +743,7 @@ void Update(UStaticMeshComponent* Core, AArenaState* State, const FVector& At, c
             {
                 const FVector Dir = Velocity.IsNearlyZero() ? FVector::ForwardVector : Velocity.GetSafeNormal();
                 const double BackOff = (Arch == EArchetype::RedeemerNuke) ? 54.0 : (Arch == EArchetype::Rocket) ? 30.0 : 10.0;
-                const double Tail = Vortex ? BackOff * RocketView.ScaleAt(SampleAt) : BackOff;
+                const double Tail = Guarded ? BackOff * LaunchView.ScaleAt(SampleAt) : BackOff;
                 const FVector ExhaustAt = SampleAt - Dir * Tail;
                 if (Arch == EArchetype::Rocket || Arch == EArchetype::RedeemerNuke || Arch == EArchetype::Grenade || Arch == EArchetype::FlakShell)
                 {
@@ -742,7 +751,7 @@ void Update(UStaticMeshComponent* Core, AArenaState* State, const FVector& At, c
                         ? FLinearColor(.75f, .86f, .96f)
                         : FLinearColor(.42f, .44f, .48f);
                     const float SmokeScale = (Arch == EArchetype::RedeemerNuke) ? 1.75f : (Arch == EArchetype::Rocket) ? 1.10f : 0.72f;
-                    const float Strength = Vortex ? RocketView.SmokeAt(ExhaustAt) : 1.f;
+                    const float Strength = Guarded ? LaunchView.SmokeAt(ExhaustAt) : 1.f;
                     if (Strength > 0.f) Pool->EmitProjectileTrail(ExhaustAt, -Dir, SmokeCol, SmokeScale * Strength);
                 }
                 else if (Arch == EArchetype::FlakShard)
@@ -788,7 +797,7 @@ bool FArenaVortexFlightArtTest::RunTest(const FString&)
     FRotator Facing;
     PC->GetPlayerViewPoint(Eye, Facing);
     const FVector Aim = Facing.Vector();
-    auto CheckRocket = [&](uint8 Kind, bool Circuit, bool Relay, bool Base)
+    auto CheckRocket = [&](uint8 Kind, bool Circuit, bool Relay, bool Guarded)
     {
         auto* Core = NewObject<UStaticMeshComponent>(State);
         Core->SetCollisionEnabled(ECollisionEnabled::NoCollision);
@@ -802,10 +811,10 @@ bool FArenaVortexFlightArtTest::RunTest(const FString&)
             if (Child->ComponentHasTag(TEXT("ArenaProjectileLight"))) Light = Cast<UPointLightComponent>(Child);
         if (!TestTrue(TEXT("Authored warhead and plume"), Visual && Light && Visual->IsUsingAbsoluteScale() &&
             GetNameSafe(Core->GetStaticMesh()) == TEXT("SM_Proj_Rocket"))) return;
-        TestTrue(TEXT("Dress guards only Vortex before velocity arrives"), Core->IsVisible() == !Base &&
-            Visual->IsVisible() == !Base && Light->Intensity == (Base ? 0.f : 26.f));
+        TestTrue(TEXT("Dress guards close rockets before velocity arrives"), Core->IsVisible() == !Guarded &&
+            Visual->IsVisible() == !Guarded && Light->Intensity == (Guarded ? 0.f : 26.f));
         float Timer = 0.f;
-        FVortexFrame View;
+        FLaunchFrame View;
         View.Eye = Eye;
         View.Forward = Aim;
         for (double Depth : {-10., 12., 29., 58., 87.5, 150., 310., 524., 700., 15.})
@@ -818,14 +827,14 @@ bool FArenaVortexFlightArtTest::RunTest(const FString&)
             TestTrue(TEXT("Sweep center, collision and sync timer unchanged"),
                 Core->GetComponentLocation().Equals(Point,.001) && Visual->GetComponentLocation().Equals(Point,.001) &&
                 Core->GetCollisionEnabled() == ECollisionEnabled::NoCollision && (Dt > 0.f || Timer == Before));
-            const double Scale = Base ? View.ScaleAt(Point) : 1.;
+            const double Scale = Guarded ? View.ScaleAt(Point) : 1.;
             const bool Visible = Scale > 0.;
-            TestTrue(TEXT("Both layers and tagged light follow only Base Vortex depth"),
+            TestTrue(TEXT("Both layers and tagged light follow guarded rocket depth"),
                 Core->IsVisible() == Visible && Visual->IsVisible() == Visible &&
                 Core->GetComponentScale().Equals(FVector(FMath::Max(.001,Scale)),.0001) &&
                 Visual->GetComponentScale().Equals(Core->GetComponentScale(),.0001) &&
                 FMath::Abs(Light->Intensity - 26. * Scale * Scale) < .001);
-            if (Base && Visible)
+            if (Guarded && Visible)
             {
                 const double Near = Depth - 50. * Scale;
                 TestTrue(TEXT("Bounded bright exhaust"), Near > 0. && 12.4 * Scale / Near < .032);
@@ -838,10 +847,68 @@ bool FArenaVortexFlightArtTest::RunTest(const FString&)
     };
     CheckRocket(5,false,false,true);
     CheckRocket(CircuitPlay::Wisp,true,false,false);
-    CheckRocket(3,false,true,false);
-    CheckRocket(6,false,true,false);
+    CheckRocket(3,false,true,true);
+    CheckRocket(6,false,true,true);
     TestTrue(TEXT("No slot aliasing"), !IsVortexRocket(5,true,false) && !IsVortexRocket(5,false,true) &&
         !IsVortexRocket(4,false,false) && !IsVortexRocket(8,false,false));
+    return !HasAnyErrors();
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FArenaRelayLaunchArtTest, "ModArena.Gear.RelayLaunchArt",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext | EAutomationTestFlags::EngineFilter)
+bool FArenaRelayLaunchArtTest::RunTest(const FString&)
+{
+    auto* World = UWorld::CreateWorld(EWorldType::Game, false);
+    if (!TestNotNull(TEXT("Relay fixture world"), World)) return false;
+    ON_SCOPE_EXIT { World->DestroyWorld(false); };
+    World->InitializeActorsForPlay(FURL());
+    auto* State = World->SpawnActor<AArenaState>();
+    auto* PC = World->SpawnActor<APlayerController>();
+    if (!TestTrue(TEXT("Relay fixture actors"), State && PC)) return false;
+    PC->SetAsLocalPlayerController();
+    if (!TestTrue(TEXT("Relay local viewport"), PC->IsLocalController() && World->GetFirstPlayerController() == PC)) return false;
+    FVector Eye;
+    FRotator Facing;
+    PC->GetPlayerViewPoint(Eye, Facing);
+    const FVector Aim = Facing.Vector();
+    for (uint8 Kind : {0,1,2})
+    {
+        const bool Pipe = Kind == 1;
+        auto* Core = NewObject<UStaticMeshComponent>(State);
+        Core->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+        Core->SetStaticMesh(State->Sphere);
+        Core->RegisterComponent();
+        ON_SCOPE_EXIT { Retire(Core); };
+        Core->SetWorldLocation(Eye);
+        Dress(Core, State, Kind, false, false, false, false, true);
+        auto* Visual = FindChassis(Core);
+        UPointLightComponent* Light = nullptr;
+        for (USceneComponent* Child : Core->GetAttachChildren())
+            if (Child->ComponentHasTag(TEXT("ArenaProjectileLight"))) Light = Cast<UPointLightComponent>(Child);
+        if (!TestTrue(TEXT("Relay visual, light and expected shell"), Visual && Visual->IsUsingAbsoluteScale() &&
+            Light && (Pipe ? GetNameSafe(Core->GetStaticMesh()) == TEXT("SM_Proj_Grenade") :
+                Core->GetStaticMesh() == State->Sphere))) return false;
+        TestTrue(TEXT("No full-size first draw"), !Core->IsVisible() && !Visual->IsVisible() && Light->Intensity == 0.f);
+        float Timer = 0.f;
+        for (double Depth : {12.,28.,58.,80.,145.,240.,300.,410.,660.,24.})
+        {
+            const FVector Point = Eye + Aim * Depth + Facing.Quaternion().GetRightVector() * (Pipe ? 0. : Kind ? 6. : -6.);
+            const FVector Velocity = Pipe ? Aim * 1350. + FVector(0,0,250) : Aim * (Kind ? 2600. : 2800.);
+            Update(Core, State, Point, Velocity, Kind, false, false, Timer, 0.f, false, false, true);
+            const double Scale = FMath::SmoothStep(24., Pipe ? 650. : 290., Depth);
+            TestTrue(TEXT("Proxy and absolute accents stay centered on the wire position"),
+                Core->GetComponentLocation().Equals(Point,.001) && Visual->GetComponentLocation().Equals(Point,.001) &&
+                Core->GetCollisionEnabled() == ECollisionEnabled::NoCollision && Timer == 0.f);
+            TestTrue(TEXT("Visible shell or hidden nail proxy, with matching emitter power"),
+                Core->IsVisible() == (Pipe && Scale > 0.) && Visual->IsVisible() == (Scale > 0.) &&
+                Visual->GetComponentScale().Equals(FVector(FMath::Max(.001,Scale)),.0001) &&
+                Core->GetComponentScale().Equals(Pipe ? Visual->GetComponentScale() : FVector(.001),.0001) &&
+                FMath::Abs(Light->Intensity - (Pipe ? 10. : 1.) * Scale * Scale) < .001);
+            const double Near = Depth - (Pipe ? 19. : 24.) * Scale;
+            TestTrue(TEXT("Small projected end-on silhouette through launch and approach"),
+                Near > 0. && (Pipe ? 38. : 5.6) * Scale / Near < (Pipe ? .07 : .025));
+        }
+    }
     return !HasAnyErrors();
 }
 

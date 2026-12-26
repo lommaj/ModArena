@@ -1094,7 +1094,10 @@ void AArenaMode::TickCores(float Dt)
             }
             // One detonation at the impact or fuse position, even if the
             // blast touches several players or the grenade expires mid-air.
-            if(auto* Pool=Match->FindComponentByClass<UArenaGearPool>()){
+            // A nail has no fuse. Expiring in open air cannot light a contact.
+            const bool MissedNail=!Contact.bBlockingHit && Orb.bRelay &&
+                (Orb.Kind==Relay::Courier || Orb.Kind==Relay::Mender);
+            if(auto* Pool=Match->FindComponentByClass<UArenaGearPool>(); Pool && !MissedNail){
                 const FVector Normal=Contact.bBlockingHit?FVector(Contact.ImpactNormal):FVector::UpVector;
                 Pool->PresentPulse(OwnerPlayer,From,Contact.bBlockingHit?FVector(Contact.ImpactPoint):Orb.At,Normal,Orb.Heavy,FlightStyle);
             }

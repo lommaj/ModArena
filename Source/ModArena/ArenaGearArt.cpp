@@ -869,6 +869,14 @@ void UArenaGearPool::ShowPulse(FVector From,FVector End,FVector Normal,uint8 Sty
     // The weapon owns its muzzle flash. World effects start downrange or
     // at the impact, never with another particle emitter at the barrel.
     const FVector N=FVector(Normal).GetSafeNormal();
+    if(Item->Form==EForm::Courier || (Item->Form==EForm::Mender && !ArenaView::IsInjector(Item->Collector))){
+        // The snapshot already drew the nail. At contact leave one small,
+        // camera-faded glint without replaying a shot or a splash explosion.
+        if(!N.IsNearlyZero())
+            Pulses->Add(State,Tint,End+N,End+N*4.,FVector::ZeroVector,3.f,1.35f,2.2f*Gain,.06f,
+                0,false,false,false,FVector::ZeroVector,true);
+        return;
+    }
     if((Bounce && Item->Form==EForm::Comet) ||
        ((Item->Form==EForm::Loop || Item->Form==EForm::Bloom) && (!Burst || Bounce)) ||
        (Bounce && Item->Form==EForm::Wisp)){
@@ -1108,6 +1116,20 @@ bool FArenaPulseFireTest::RunTest(const FString&)
     for(int32 Setting:{0,1,2}){
         Hero->bReduced=Setting==1;
         Hero->EffectsPreset=Setting==2?0:1;
+        auto* Nails=NewObject<UArenaGearPool>(State);
+        for(uint8 Role:{Relay::Courier,Relay::Mender}) for(bool Alt:{false,true}){
+            Nails->ShowPulse(Start,End,FVector::UpVector,Role,Alt,TEXT("relay"),false,EArenaImpactSurface::Metal);
+            if(!TestTrue(TEXT("One nail contact without an explosive emitter"),Nails->Pulses &&
+                Nails->Pulses->Active==1 && Nails->NiagaraFX && Nails->NiagaraFX->Entries.IsEmpty())) return false;
+            const auto& Contact=Nails->Pulses->Marks[0];
+            TestTrue(TEXT("Small contact stays at the target and respects reduced effects"),
+                Contact.Bullet && !Contact.Span && !Contact.Puff && Contact.Width<1.5f &&
+                Contact.Begin.Equals(End+FVector::UpVector,.001) && Contact.End.Equals(End+FVector::UpVector*4.,.001) &&
+                FMath::IsNearlyEqual(Contact.Glow,2.2f*(Setting==0?1.f:.35f)));
+            Nails->Pulses->Update(.016f,false);
+            Nails->Pulses->Update(.06f,false);
+            TestEqual(TEXT("Contact expires before the next shot"),Nails->Pulses->Active,0);
+        }
         Pool->PresentAction(Start,1,0,false);
         Pool->PresentAction(Start,AArenaState::BotId(0),1,false);
         TestEqual(TEXT("No replay for owner or switched slot"),Flash.Remaining,0.f);
@@ -1665,7 +1687,9 @@ bool FArenaPulseArtTest::RunTest(const FString&)
         Path(F::Bloom,false)==EPath::Field && Path(F::Bloom,true)==EPath::Field &&
         Path(F::Bloom,false,true)==EPath::Field);
     TestTrue(TEXT("Carbine, shotgun and machine gun use bullets"),Path(F::Pulse,false)==EPath::Trace && Path(F::Nova,false)==EPath::Trace && Path(F::Tide,true)==EPath::Trace);
-    for (F Form : {F::Pulse, F::Tide, F::Nova, F::SaltPrism, F::Needle, F::Fold}){
+    TestTrue(TEXT("Weaver fires ordinary bullets on both triggers"),
+        Path(F::Weaver,false)==EPath::Trace && Path(F::Weaver,true)==EPath::Trace);
+    for (F Form : {F::Pulse, F::Tide, F::Nova, F::SaltPrism, F::Needle, F::Fold, F::Weaver}){
         for(bool Heavy : {false,true})
             TestFalse(TEXT("Ballistic hits never detonate"),IsBlast(Path(Form,Heavy),Heavy));
     }
