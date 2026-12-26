@@ -124,6 +124,11 @@ These checkpoints distinguish measured results from player acceptance. No versio
 | 82 | `2cdc096` | Added a two-process Foundry firing test. Rebased the peer's Lance beam on the shooter's world mesh. The first render still used the previous jaw pose, leaving a 0.042 cm error. |
 | 83 | `e7009fb` | Updated the observer after the mounted weapon. Six normal and reduced FX runs passed on Pulse, Lance and Glacier. Reworked Vault's reservoir and verified 104 tests, 147 reference captures and 96 moving cases. Held the charge clip for launch glare, HUD overlap and a partial-release label error. |
 | 84 | `2261b3f` | Rounded Vault projectiles, softened the launch and corrected the charge HUD. Pump House Circuit recorded full and manual alternate releases. Verified 105 tests, 147 reference views, 72 movement cases, 28,224 projections and 1,733 packages. See [remaining visual checks](WeaponSurfaces158.md). |
+| 85 | `1a39759` | Vault gained worn brass, softer reflections over the gel and articulated grips. Checked two real charge releases each in Spillway and Pump House. A wound on screen alone did not establish credit. |
+| 86 | `ac0e5be` | Seated the support wrist and traced direct and delayed Vault hits to the firing life and cast. Checked accepted shots, separate targets and unrelated damage. |
+| 87 | `deaa70e` | Calibrated hand contact and ultrawide drop clearance. All 72 motion cases in the original sweep passed. A follow-up at 4∶3 clipped the wrist. A near impact obscured the crosshair for 100 ms. |
+| 88 | `b448039` | All 12 narrow cases passed. Three 16∶9 sprint comparisons failed by up to 4.76 px. Kept open for PT89. |
+| 89 | `29a7f12` | Adjusted the widescreen mount and replaced the Vault contact flash with short gel arcs. All 48 motion cases passed across four widths. Three direct hits still dealt 96 total damage. See [surface and glare checks](WeaponSurfaces158.md). |
 
 Pulse C3 passed independent concept review. Initial staging identified 48 undersized faces in four fastener slots. The corrected import and fresh reload match all 30,856 triangles. Glacier's baked frost pattern stays static. Its sliding plate and cyan indicator provide the moving feedback. The PT10 comparison uses the preserved editor binary before the first 1.5.8 compile. Repeat on the final candidate.
 

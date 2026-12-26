@@ -1,5 +1,26 @@
 # Weapon surfaces · 1.5.8
 
+## PT85–89 · Vault in a live Circuit match
+
+Use Vault r01 as the target. Check the grip silhouette and worn brass against the reservoir at normal first-person distance. The metal now has directional brushing, local tarnish and polished fasteners. The glass has softer highlights over the beads. The brass still reads cooler under Pump House lighting. The flat cheek and the shelf over the firing hand need another pass.
+
+Run these owner tests with normal HUD, effects preset 1, stable view off and reduced effects off. The comparison used D3D12 SM6 at 1280 × 720 with world FOV 106 and first-person FOV 74.
+
+```powershell
+./Tools/FilmReactions.ps1 -Modes Circuit -WeaponKey 3 -AlternateHold -Seconds 5 -SurfaceArena Spillway -Tag day
+./Tools/FilmReactions.ps1 -Modes Circuit -WeaponKey 3 -AlternateHold -Seconds 5 -SurfaceArena PumpHouse -Tag indoor
+./Tools/FilmReactions.ps1 -Modes Circuit -WeaponKey 3 -Sustain -Seconds 5 -Tag primary
+./Tools/TestGearClearance.ps1 -Maps PumpHouse -Widths 720,960,1280,1920 -Items Vault -Motion
+```
+
+PT89 recorded 255 settled samples in direct light and 255 indoors with all four maps resident. Each take fired five cells at frame 114 and three at 230. Ammo went from 24 to 21 to 19 and the collar advanced 60° per release. The phone edit starts after equip. Check the full take for streaming on the initial switch.
+
+Track damage by firing life, cast and child. Spillway recorded one delayed 14 HP field hit on the watched player. Exclude a separate 29 HP wound. Two delayed field hits indoors dealt 14 and 17 HP to a different player. Three of eight primary shots hit the watched player directly for 32 HP each.
+
+Using the PT84 clipping metric, the nearest direct hit peaked at 11,376 of 14,400 pixels in PT87. Compact gel arcs brought that down to 1,460 in PT89. One sample at the second launch reached 2,775 before impact. Check muzzle lighting separately. The initial retirement test advanced past the guaranteed first draw. The revised test simulated 16 ticks at 60 Hz and passed with the other 104 tests.
+
+PT89 passed all 48 motion cases with a minimum 13.36 px right margin after correcting the 4∶3 and 16∶9 sprint failures. The independent review covered the owner view and compact edit. Check the updated pickup, drop and observer equipment before requesting full surface approval.
+
 ## PT82–84 · Remote fire and Circuit Vault
 
 ### What another player sees
