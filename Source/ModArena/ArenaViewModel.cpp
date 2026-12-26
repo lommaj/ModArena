@@ -144,6 +144,11 @@ FFraming Framing(EForm Form,double Aspect)
         if(Form==EForm::Skip || Form==EForm::Chime || Form==EForm::Fold){
             Out.Offset.Y-=1.25;
             Out.Support=Form==EForm::Skip?FVector(22.5,-0.6,-2.4):FVector(25.5,-1.0,-2.3);
+            if(Form==EForm::Chime){
+                Out.Offset={4.,-1.25+4.4*Wide,-.9+1.5*Wide};
+                Out.Tilt={-5.15,-9.5,5.};
+                Out.Support={26.49,.403,-7.51};
+            }
         }
         break;
     case EForm::Knot:
@@ -152,7 +157,13 @@ FFraming Framing(EForm Form,double Aspect)
         Out.Tilt={-2.,-20.5,31.};
         Out.Offset={0.,-2.2+2.2*Wide,.53+1.36*Wide};
         break;
-    case EForm::Spark: case EForm::Deagle: case EForm::Veil:
+    case EForm::Veil:
+        Out.Lens=74.f;
+        Out.Size=.965;
+        Out.Tilt={1.5,-9.5,7.};
+        Out.Offset={0.,-3.07+2.2*Wide,.38+1.36*Wide};
+        break;
+    case EForm::Spark: case EForm::Deagle:
         Out.Lens=74.f;
         Out.Tilt={0.,-1.,5.};
         Out.Offset={3.,-.8+1.3*Wide,-.3};
@@ -1328,7 +1339,7 @@ struct FArenaViewModel
         // Keep the fitted wrist on the housing through jumps and equip motion.
         if(Inputs.bKnot || Form==ArenaCatalog::EForm::Flux || Form==ArenaCatalog::EForm::Translocator ||
            Form==ArenaCatalog::EForm::Chorus || Form==ArenaCatalog::EForm::Wisp ||
-           Form==ArenaCatalog::EForm::Duet || Form==ArenaCatalog::EForm::Minigun){
+           Form==ArenaCatalog::EForm::Veil || Form==ArenaCatalog::EForm::Duet || Form==ArenaCatalog::EForm::Minigun){
             Inputs.Run=Inputs.Air=0.f;
             Inputs.Reveal=1.f;
         }
@@ -1458,8 +1469,8 @@ struct FArenaViewModel
             BaseWrist={32.-1.4*Handling.Pressure,30.,-88.+2.4*Handling.Pressure};
             break;
         case EForm::Chime:
-            PalmRef={-0.7,0.5,-12.4};
-            BaseWrist={32.-1.4*Handling.Pressure,30.,-88.+2.4*Handling.Pressure};
+            PalmRef={0.,0.,-12.6};
+            BaseWrist={-3.39-1.4*Handling.Pressure,35.51,-64.7+2.4*Handling.Pressure};
             break;
         case EForm::Vortex: case EForm::ImpactHammer: case EForm::Vault:
             PalmRef={-.8,.5,-12.6};
@@ -1503,6 +1514,7 @@ struct FArenaViewModel
         }
         // Keep both fitted palms on their pads while the collars turn and the stocks recoil.
         const FQuat Reference=(Form==EForm::Chorus || Form==EForm::Minigun)?FRotator(.2,-20.,-14.).Quaternion():
+            Form==EForm::Chime?FRotator(-3.15,-15.,-10.).Quaternion():
             Form==EForm::Wisp?FRotator(-1.4,-18.,-2.).Quaternion():Parent.GetRotation();
         const FQuat Wrist=Reference.Inverse()*BaseWrist.Quaternion();
         // True unmirrored SK_Glove_L uses positive scale (no negative-Y flip!).
@@ -2190,6 +2202,12 @@ void AArenaRunner::UpdateViewModel(const AArenaState* State,float Dt)
             Level=ArenaView::FMechanism::ChargeLevel(ReadyLevel);
         }
         if(Model.Mechanism.MeterSize) Model.Mechanism.SyncMeter(DisplayLoad.Count);
+        else if(Model.Form==EForm::Chime || Model.Form==EForm::Veil){
+            const auto Icon=SaltViewer && Viewer==this?
+                SaltShop::UtilityTile(SaltViewer->Kit,SaltViewer->bUtilitySpent,SaltViewer->ShopNotice,
+                    SaltViewer->ShopNoticeUntil-GetWorld()->GetTimeSeconds()):FLinearColor::Red;
+            Model.Trim->SetVectorParameterValue(TEXT("Signal"),Icon);
+        }
         else if(Model.Form!=EForm::Chorus) Model.Trim->SetVectorParameterValue(TEXT("Signal"),Accent*Level);
 #if WITH_EDITOR && WITH_DEV_AUTOMATION_TESTS
         // Clearance holds a stationary pose and switches only the status
@@ -2223,7 +2241,8 @@ void AArenaRunner::UpdateViewModel(const AArenaState* State,float Dt)
                 1.f-FMath::Clamp(NextPulse/PulseNormPeriod,0.f,1.f);
             const float Energy=ArenaGun?ReadyLevel:0.f;
             const FLinearColor Cool(.73f,.89f,1.f);
-            Fill->SetLightColor(FMath::Lerp(Cool,Accent,.39f*Energy+.56f*ChamberPulse));
+            const float SpillPulse=Model.Form==EForm::Knot?0.f:ChamberPulse;
+            Fill->SetLightColor(FMath::Lerp(Cool,Accent,.39f*Energy+.56f*SpillPulse));
             // Tide's broad rubber cheek rest masks the breech at steep angles.
             // Bounce more of its amber charge light onto the matte shoulder.
             const float Spill=Model.Form==EForm::Tide?10.f:5.75f;
@@ -2251,7 +2270,7 @@ void AArenaRunner::UpdateViewModel(const AArenaState* State,float Dt)
             }
             Fill->SetRelativeLocation(Lamp);
             const float Ambient=Sleeve?7.1f:Glacier?4.6f:Eclipse?3.f+4.f*Energy:(ArenaGun?1.35f+Spill*Energy:3.3f);
-            Fill->SetIntensity(Ambient+5.4f*ChamberPulse);
+            Fill->SetIntensity(Ambient+5.4f*SpillPulse);
         }
     }
 }

@@ -140,8 +140,11 @@ $reload = Get-Content "$source/ArenaReloadMotion.cpp" -Raw
 $parts = [regex]::Matches($reload,'case EForm::(\w+): return \{\{')
 if ($parts.Count -ne 9) { throw 'Review detachable magazine forms' }
 foreach ($part in $parts) {
+    $receivers = @($packs.Salt | Where-Object Form -CEQ $part.Groups[1].Value)
+    if ($receivers.Count -ne 1) { throw "Missing receiver $($part.Groups[1].Value)" }
+    $receiver = Split-Path $receivers[0].Mesh -Leaf
     foreach ($suffix in 'Open','Mag') {
-        Test-WeaponPackage "/Game/Pickups/Armory/Reloads/SM_$($part.Groups[1].Value)_$suffix"
+        Test-WeaponPackage "/Game/Pickups/Armory/Reloads/${receiver}_$suffix"
     }
 }
 $art = Get-Content "$source/ArenaProjectileArt.cpp" -Raw

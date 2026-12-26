@@ -254,6 +254,8 @@ FVector FirstPersonGloveOffset(const UStaticMesh* Mesh, ArenaCatalog::EForm Form
     if (Form==ArenaCatalog::EForm::Minigun) return FVector(.15,-1.55,2.65);
     if (Form==ArenaCatalog::EForm::Chorus) return FVector(.64,-1.5,2.385);
     if (Form==ArenaCatalog::EForm::Wisp) return FVector(1.85,-1.35,2.8);
+    if (Form==ArenaCatalog::EForm::Chime) return FVector(1.25,-1.342,5.72);
+    if (Form==ArenaCatalog::EForm::Veil) return FVector(-.41,-1.471,7.384);
     if (Form==ArenaCatalog::EForm::Duet) return FVector(-.87,-1.442,7.295);
     if (Form==ArenaCatalog::EForm::Knot)
         return FVector(0.,0.,-5.) - KnotRotation().RotateVector(FVector(1.415,1.11,-14.55));

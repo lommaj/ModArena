@@ -25,6 +25,8 @@ CONTACTS = {
     'Minigun158': ((2, 0, -9.5), (21, 0, -7), (62, 0, -1)),
     'Duet158': ((0, 0, -6.5), (4, -1.5, -7.5), (23.5, 0, 1.61)),
     'Knot158': ((0, 0, -5), None, (22, 0, 5)),
+    'Chime158': ((1, 0, -8), (19, 0, -4.5), (40, .24, 1.63)),
+    'Veil158': ((0, 0, -6.5), (4, -1.5, -7.5), (28.5, 0, .60)),
     'Vault158': ((2, 0, -9), (17, 0, -7), (40.5, 0, -1.62)),
     'Wisp158': ((3, 0, -9.5), (19, 0, -7.5), (41, 0, -.59)),
     'Chorus158': ((2, 0, -9), (19, 0, -6.5), (46.5, 0, -2.22)),
@@ -68,6 +70,8 @@ def read_rig(path, expected_id):
     if name == 'Wisp158':
         require(tuple(rig['ion']) == (1, .27, .035), 'Wisp needs an amber load meter')
     names = {f'SM_{name}', f'SM_{name}_Action'}
+    if name in ('Chime158', 'Veil158'):
+        names.update((f'SM_{name}_Open', f'SM_{name}_Mag'))
     if name == 'Arc158':
         names.add('SM_Arc158_Needle')
     for field in ('bounds', 'triangles'):
@@ -84,6 +88,9 @@ def read_rig(path, expected_id):
 
 
 def check_tip(label, front, muzzle):
+    if label in ('SM_Chime158_Mag', 'SM_Veil158_Mag'):
+        require(front < muzzle, 'Magazine ahead of muzzle')
+        return
     if label == 'SM_Wisp158_Action':
         require(front < muzzle, f'Wisp carousel must stay behind the fixed nose at X={muzzle} cm')
         return
@@ -213,6 +220,69 @@ def charge_meter(sectors):
     return checked_graph(name, graph, outputs)
 
 
+def utility_tile():
+    # The local owner drives RGB = ready, spent, blocked. The unowned
+    # pickup and spectator view use a nominal icon, never private charges.
+    graph = []
+
+    def node(key, kind, x, y, pins=None, **params):
+        graph.append((key, kind, x, y, pins or {}, params))
+        return key
+
+    def mask(key, source, channel, x, y):
+        return node(key, 'ComponentMask', x, y, {'': source},
+                    r=channel == 0, g=channel == 1, b=channel == 2, a=False)
+
+    def band(key, distance, radius, y):
+        # One-pixel transition at a 20px tile.
+        node(key+'Edge', 'Multiply', -1000, y, {'A': distance}, const_b=-20.)
+        node(key+'Ramp', 'Add', -800, y, {'A': key+'Edge'}, const_b=radius*20.+.5)
+        return node(key, 'Saturate', -600, y, {'': key+'Ramp'})
+
+    node('tint', 'VectorParameter', -680, -720, parameter_name='Tint', default_value=u.LinearColor(*rgb, 1))
+    node('base', 'Multiply', 620, -720, {'A': 'tint'}, const_b=.018)
+    node('metal', 'ScalarParameter', 620, -570, parameter_name='Metal', default_value=.15)
+    node('rough', 'ScalarParameter', 620, -420, parameter_name='Rough', default_value=.32)
+    node('signal', 'VectorParameter', -1340, -530, parameter_name='Signal', default_value=u.LinearColor(1, 0, 0, 1))
+    mask('ready', 'signal', 0, -990, -530)
+    mask('spent', 'signal', 1, -990, -390)
+    mask('blocked', 'signal', 2, -990, -250)
+    node('uv', 'TextureCoordinate', -2570, 200, coordinate_index=1)
+    mask('u', 'uv', 0, -2370, 140)
+    if rig_id == 'Chime158':
+        mask('v', 'uv', 1, -2370, 380)
+        for i, c in enumerate(('u', 'v')):
+            node(c+'Offset', 'Add', -2140, i*240, {'A': c}, const_b=-.5)
+            node(c+'Dist', 'Abs', -1950, i*240, {'': c+'Offset'})
+        node('thin', 'Min', -1720, 40, {'A': 'uDist', 'B': 'vDist'})
+        node('wide', 'Max', -1720, 230, {'A': 'uDist', 'B': 'vDist'})
+        band('bar', 'thin', .09, 0)
+        band('bounds', 'wide', .34, 190)
+        node('icon', 'Multiply', -360, 60, {'A': 'bar', 'B': 'bounds'})
+        node('diff', 'Subtract', -1690, 440, {'A': 'u', 'B': 'v'})
+        node('diag', 'Abs', -1450, 440, {'': 'diff'})
+        band('slash', 'diag', .083, 430)
+        node('extra', 'Multiply', -360, 370, {'A': 'slash', 'B': 'bounds'})
+    else:
+        # Veil has geometry for its arrow and blocked hatches.
+        node('offset', 'Add', -1960, 120, {'A': 'u'}, const_b=-.25)
+        band('icon', 'offset', .25, 120)
+        node('extra', 'OneMinus', -360, 370, {'': 'icon'})
+    node('dim', 'Multiply', -720, -380, {'A': 'spent'}, const_b=.09)
+    node('available', 'Add', -450, -410, {'A': 'ready', 'B': 'dim'})
+    node('symbol', 'Multiply', -120, -260, {'A': 'icon', 'B': 'available'})
+    node('cool', 'Multiply', 120, -260, {'A': 'tint', 'B': 'symbol'})
+    node('alert', 'Constant3Vector', -120, 550, constant=u.LinearColor(1, .22, .035, 1))
+    node('mark', 'Multiply', -100, 290, {'A': 'extra', 'B': 'spent' if rig_id == 'Chime158' else 'blocked'})
+    node('warn', 'Multiply', -100, 90, {'A': 'icon', 'B': 'blocked'})
+    node('amber', 'Max', 100, 150, {'A': 'mark', 'B': 'warn'})
+    node('hot', 'Multiply', 320, 140, {'A': 'alert', 'B': 'amber'})
+    node('display', 'Add', 540, -40, {'A': 'cool', 'B': 'hot'})
+    node('light', 'Multiply', 740, -40, {'A': 'display'}, const_b=2.4)
+    return checked_graph(f'M_AF_{rig_id}_Utility', graph,
+                         dict(BASE_COLOR='base', METALLIC='metal', ROUGHNESS='rough', EMISSIVE_COLOR='light'))
+
+
 def field_paint():
     # The identification stripe is pigment. Signal stays connected for
     # compatibility with the shared dynamic trim, with zero light output.
@@ -257,7 +327,10 @@ def checked_graph(name, graph, outputs):
             if attr == 'default_value':  # instance() verifies the effective parameter values
                 continue
             value = node.get_editor_property(attr)
-            match = str(value) == expected if isinstance(expected, str) else math.isclose(value, expected, abs_tol=1e-5)
+            if isinstance(expected, u.LinearColor):
+                match = all(math.isclose(getattr(value, c), getattr(expected, c), abs_tol=1e-5) for c in 'rgba')
+            else:
+                match = str(value) == expected if isinstance(expected, str) else math.isclose(value, expected, abs_tol=1e-5)
             require(match, f'Meter node {key}.{attr} is {value}, expected {expected}')
         links = [n for n in ed.get_inputs_for_material_expression(mat, node) if n]
         require(len(links) == len(inputs), f'Incorrect meter input count at {key}')
@@ -318,7 +391,7 @@ def check_bounds(mesh, label):
 
 def part(suffix, materials):
     label = 'SM_' + rig_id + suffix
-    package = armory + ('/Actions/' if suffix else '/') + label
+    package = armory + ('/Reloads/' if suffix in ('_Open', '_Mag') else '/Actions/' if suffix else '/') + label
     if not verify:
         mesh_import(stage / 'fbx' / (label + '.fbx'), package)
     mesh = asset(package, u.StaticMesh)
@@ -358,7 +431,7 @@ def part(suffix, materials):
             require(not sm.is_section_collision_enabled(mesh, lod, section), f'{label} collision {lod}:{section}')
         lods.append(dict(triangles=triangles, vertices=vertices, uv_channels=channels, sections=sections))
     require(lods and lods[0]['sections'] == len(slots), f'{label} LOD0 material sections')
-    if label in ('SM_Pulse158', 'SM_Vault158', 'SM_Wisp158'):
+    if label in ('SM_Pulse158', 'SM_Vault158', 'SM_Wisp158') or (utility and 'Ion' in materials):
         require(lods[0]['uv_channels'] >= 2, 'Meter requires UV1 on the receiver')
     target = rig['triangles'][label]
     require(lods[0]['triangles'] == target, f"{label} LOD0 has {lods[0]['triangles']} triangles, expected {target}")
@@ -386,6 +459,10 @@ parent = charge_meter(sectors) if meter else asset(atelier + '/M_AF_Light', u.Ma
 pickup = 3. if sectors else 3.75 if meter else 2.6
 signal = (pickup, 0, 0, 1) if sectors else (*(v * pickup for v in rgb), 1)
 paint = rig_id == 'Knot158'
+utility = rig_id in ('Chime158', 'Veil158')
+if utility:
+    parent = utility_tile()
+    signal = (1, 0, 0, 1)
 if paint:
     parent = field_paint()
     signal = (0, 0, 0, 1)
@@ -401,6 +478,12 @@ if rig_id == 'Chorus158':
     body_slots['IonLower'] = ion
 meshes = {f'SM_{rig_id}': part('', body_slots),
           f'SM_{rig_id}_Action': part('_Action', action_slots)}
+if utility:
+    meshes[f'SM_{rig_id}_Open'] = part('_Open', body_slots)
+    meshes[f'SM_{rig_id}_Mag'] = part('_Mag', {chassis: hero})
+    require(meshes[f'SM_{rig_id}']['lods'][0]['triangles'] ==
+            sum(meshes[f'SM_{rig_id}_{suffix}']['lods'][0]['triangles'] for suffix in ('Open', 'Mag')),
+            'Reload faces must partition the stock')
 if rig_id == 'Arc158':
     meshes['SM_Arc158_Needle'] = part('_Needle', {chassis: hero})
 report = dict(id=rig_id, ion=rgb, meshes=meshes, lod0_triangles=sum(m['lods'][0]['triangles'] for m in meshes.values()))

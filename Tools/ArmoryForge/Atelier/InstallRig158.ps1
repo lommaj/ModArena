@@ -3,7 +3,7 @@
 [CmdletBinding()]
 param(
     [Parameter(Mandatory)][string]$Stage,
-    [ValidateSet('Pulse158','Glacier158','Prism158','Arc158','Eclipse158','Flux158','Vortex158','Comet158','Vault158','Wisp158','Chorus158','Knot158','Duet158','Translocator158','ImpactHammer158','Minigun158',IgnoreCase=$false)][string]$Id,
+    [ValidateSet('Pulse158','Glacier158','Prism158','Arc158','Eclipse158','Flux158','Vortex158','Comet158','Vault158','Wisp158','Chorus158','Knot158','Chime158','Veil158','Duet158','Translocator158','ImpactHammer158','Minigun158',IgnoreCase=$false)][string]$Id,
     [string]$EngineRoot="$HOME/Epic Games/UE_5.9",
     [switch]$UseVerified,
     [switch]$Install
@@ -28,7 +28,7 @@ if($Stage -eq $root -or $Stage.StartsWith("$root\", [StringComparison]::OrdinalI
 }
 # Only the selected identifier influences filenames. Never take paths from a manifest or receipt.
 $rig=Get-Content -LiteralPath "$Stage/rig.json" -Raw | ConvertFrom-Json -AsHashtable
-if($rig.id -isnot [string] -or $rig.id -cnotin 'Pulse158','Glacier158','Prism158','Arc158','Eclipse158','Flux158','Vortex158','Comet158','Vault158','Wisp158','Chorus158','Knot158','Duet158','Translocator158','ImpactHammer158','Minigun158' -or ($Id -and $Id -cne $rig.id)){
+if($rig.id -isnot [string] -or $rig.id -cnotin 'Pulse158','Glacier158','Prism158','Arc158','Eclipse158','Flux158','Vortex158','Comet158','Vault158','Wisp158','Chorus158','Knot158','Chime158','Veil158','Duet158','Translocator158','ImpactHammer158','Minigun158' -or ($Id -and $Id -cne $rig.id)){
     throw 'Expected a supported rig.json id matching the requested rig.'
 }
 $Id=$rig.id
@@ -47,6 +47,10 @@ $contacts=if($Id -ceq 'Pulse158'){
     @{grip_r=2,0,-9;grip_l=18,0,-6.5;muzzle=42,0,0}
 }elseif($Id -ceq 'Minigun158'){
     @{grip_r=2,0,-9.5;grip_l=21,0,-7;muzzle=62,0,-1}
+}elseif($Id -ceq 'Chime158'){
+    @{grip_r=1,0,-8;grip_l=19,0,-4.5;muzzle=40,.24,1.63}
+}elseif($Id -ceq 'Veil158'){
+    @{grip_r=0,0,-6.5;grip_l=4,-1.5,-7.5;muzzle=28.5,0,.6}
 }elseif($Id -ceq 'Duet158'){
     @{grip_r=0,0,-6.5;grip_l=4,-1.5,-7.5;muzzle=23.5,0,1.61}
 }elseif($Id -ceq 'Knot158'){
@@ -79,6 +83,8 @@ foreach($key in $contacts.Keys){
 $stock="SM_$Id"
 $action="$($stock)_Action"
 $moving=@($action)
+$utility=$Id -cin 'Chime158','Veil158'
+if($utility){$moving+="$($stock)_Open","$($stock)_Mag"}
 if($Id -ceq 'Arc158'){$moving+="$($stock)_Needle"}
 $scripts='ImportRig158.py','InstallRig158.ps1'
 $receipt="$Stage/rig_verified.json"
@@ -100,7 +106,11 @@ $dependencies=@(
 )
 $packages=@(
     "$armory/$stock.uasset"
-    foreach($part in $moving){"$armory/Actions/$part.uasset"}
+    foreach($part in $moving){
+        if($part -cmatch '_(Open|Mag)$'){"$armory/Reloads/$part.uasset"}
+        else{"$armory/Actions/$part.uasset"}
+    }
+    if($utility){"$surfaces/M_AF_${Id}_Utility.uasset"}
     "$surfaces/MI_AF_Hero_$Id.uasset"
     "$surfaces/MI_AF_$($Id)_Ion.uasset"
     if($Id -ceq 'Translocator158'){"$surfaces/MI_AF_$($Id)_Beacon.uasset"}
@@ -214,6 +224,16 @@ if($Id -ceq 'Translocator158'){
        $results.action_ion[0] -ge .1 -or $results.ion[0] -ne 1 -or $results.ion[2] -ge .1 -or
        $results.meshes[$action].slots.Count -ne 2 -or $results.meshes[$action].slots -cnotcontains 'Ion' -or
        $results.meshes[$action].sockets.Count -ne 0){throw 'Missing cyan disc or amber cradle'}
+}
+if($utility){
+    $open=$results.meshes["$($stock)_Open"]
+    $mag=$results.meshes["$($stock)_Mag"]
+    if($mag.lods[0].triangles+$open.lods[0].triangles -ne $results.meshes[$stock].lods[0].triangles -or
+       $mag.slots.Count -ne 1 -or $mag.slots[0] -cne "Chassis_$Id"){throw 'Check detachable magazine split'}
+    foreach($shell in $open,$results.meshes[$stock]){
+        if($shell.lods[0].uv_channels -lt 2 -or $shell.slots -cnotcontains 'Ion' -or
+           [Math]::Abs($shell.bounds_cm[1][0]-$rig.muzzle[0]) -gt .05){throw 'Check utility panel and receiver'}
+    }
 }
 foreach($mesh in (@($stock)+$moving)){
     if(!$results.meshes.Contains($mesh) -or $results.meshes[$mesh].lods[0].triangles -ne $rig.triangles[$mesh]){

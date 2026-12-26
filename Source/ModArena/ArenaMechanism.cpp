@@ -109,6 +109,9 @@ void FMechanism::Bind(USceneComponent* Parent,EForm Form)
             }
         }
     }
+    // These displays only consume the owner's utility state in the view model.
+    // World meshes retain their authored symbol through firing and reloading.
+    if(Form==EForm::Chime || Form==EForm::Veil) Emitter.Reset();
     // Only held collectors have a dynamic emitter. Pickups keep their authored level.
     if(LowerBank.IsValid()) SyncBanks(0.f);
     else if(MeterSize) SyncMeter(0);
@@ -306,6 +309,10 @@ FTransform FMechanism::Pose(double Reload) const
     const double Back=FMath::SmoothStep(Tune.Manual?.66:.34,1.,Age);
     const double Rack=FMath::SmoothStep(.725,.795,Reload)-FMath::SmoothStep(.81,.895,Reload);
     const double Travel=Tune.Stroke*FMath::Max(Out-Back,Rack);
+    if(Tune.Axis==7){
+        const FQuat Hinge(FVector::ForwardVector,FMath::DegreesToRadians(-Travel));
+        return FTransform(Hinge,Tune.Pivot-Hinge.RotateVector(Tune.Pivot));
+    }
     return FTransform(Tune.Axis==4?FVector(0,0,-Travel):FVector(-Travel,0,0));
 }
 

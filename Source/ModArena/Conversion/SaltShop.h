@@ -16,6 +16,17 @@ constexpr float BuyZoneRadiusCm=550.f;
 
 constexpr int32 Skip=3,Reach=4,Fold=5,Chime=6,Knot=7,Veil=8,M4A1S=9,Deagle=10;
 constexpr int32 Restore=28, Radius=550, FanCount=8;
+constexpr const TCHAR* NoPatient=TEXT("No injured teammates nearby");
+constexpr const TCHAR* RecallBlocked=TEXT("Return blocked. Try again.");
+
+// RGB selects available, spent or denied on the private utility tile.
+inline FLinearColor UtilityTile(int32 Kit,bool Spent,const FString& Reply,double Remaining)
+{
+    if(Spent) return FLinearColor::Green;
+    if(Remaining>0. && ((Kit==Chime && Reply==NoPatient) || (Kit==Veil && Reply==RecallBlocked)))
+        return FLinearColor::Blue;
+    return FLinearColor::Red;
+}
 constexpr int32 FanStep=4;
 
 // Buy menu card order (14 cards + 1 close cell in a 5x3 grid).

@@ -21,6 +21,9 @@
 #if WITH_EDITOR
 #include "UnrealClient.h"
 #include "Components/CapsuleComponent.h"
+#if WITH_EDITOR
+namespace ArenaReactionReel { void ObserveKnife(AArenaRunner* Source,AArenaRunner* Victim,double Range,int32 Value); }
+#endif
 #endif
 
 ASaltRunMode::ASaltRunMode()
@@ -1039,14 +1042,14 @@ bool ASaltRunMode::PlayConversionAction(AArenaRunner* Player,bool Alternate,FVec
                 if(Art) Art->PresentPulse(P,Start,Other->GetActorLocation(),FVector::UpVector,true);
             }
             if(!Total){
-                SaltShop::Reply(*P,TEXT("No injured teammates nearby"));
+                SaltShop::Reply(*P,SaltShop::NoPatient);
                 return true;
             }
             SaltShop::Reply(*P,TEXT("Squad healed"));
         }else{
             FVector Home;
             if(!UseAlternateStart(P,Home) || !P->TeleportTo(Home,P->GetActorRotation())){
-                SaltShop::Reply(*P,TEXT("Return blocked. Try again."));
+                SaltShop::Reply(*P,SaltShop::RecallBlocked);
                 return true;
             }
             P->GetCharacterMovement()->StopMovementImmediately();
@@ -1134,6 +1137,9 @@ bool ASaltRunMode::PlayConversionAction(AArenaRunner* Player,bool Alternate,FVec
         const int32 Value=SaltBallistics::Damage(Kit,Item.Primary,Critical,Shot.Scale);
         ResolveCore(P,false,Start,Shot.Path,Hit,Value,false,255,false,false,Head,
             Item.Form==ArenaCatalog::EForm::SaltPrism?EArenaFatalSource::Precision:ArenaFinisher::Volley(Start,Hit,Count));
+#if WITH_EDITOR
+        if(Blade && Target) ArenaReactionReel::ObserveKnife(P,Target,FVector::Distance(Start,Hit.ImpactPoint),Value);
+#endif
     }
     if(!Contact) P->Feedback(8);
     return true;
@@ -1894,7 +1900,7 @@ bool ASaltRunMode::CheckTeamRules(AArenaRunner* A,AArenaRunner* B)
     Buyer->ChooseKit(1); // Wave $2700 -> $3300
     Buyer->ChooseKit(2); // SaltPrism $4750 net $2050 -> $1250
     Buyer->ChooseKit(-1);
-    Buyer->ChooseKit(9);
+    Buyer->ChooseKit(ArenaCatalog::Rows(TEXT("salt")).Num());
     if(Buyer->Kit!=2 || Buyer->PrimaryKit!=2 || Buyer->Credits!=1250 || Buyer->Armor!=100) return false;
     // Switching slots preserves PrimaryKit and Ammo.
     Buyer->ServerSelectSlot(1);
@@ -1917,6 +1923,11 @@ bool ASaltRunMode::CheckTeamRules(AArenaRunner* A,AArenaRunner* B)
     if(Buyer->Credits!=2250 || Buyer->Armor!=100 || !Buyer->bHasHelmet || Buyer->Kit!=2 ||
        AllowContact(A) || CanCross(A)!=Enabled || CanCross(B)) return false;
     AdvanceLifecycle(Board()->Flow.Deadline);
+    // The shop stays open briefly near spawn. Verify the live window,
+    // then take the rival outside the zone for the denied armor purchase.
+    if(!Rival->CanBuyNow(*Board())) return false;
+    Rival->SetActorLocation(SaltMap::Site(Match->Layout,0)+FVector(0,0,88));
+    if(Rival->CanBuyNow(*Board())) return false;
     Buyer->ChooseKit(0);
     Rival->BuyArmor();
     if(Buyer->Kit!=2 || !AllowContact(A) || Rival->Armor!=0) return false;

@@ -15,6 +15,7 @@
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Misc/App.h"
 #if WITH_EDITOR
+namespace ArenaReactionReel { void ObserveKnifePulse(const ACharacter* Source); }
 namespace ArenaReactionReel { void ObserveChorus(const AArenaRunner* Hero,int32 Segments,float Distance); }
 #endif
 
@@ -489,6 +490,9 @@ void UArenaGearPool::UpdatePulseArt(float Dt,bool Stop)
 void UArenaGearPool::PresentPulse(ACharacter* Source,FVector From,FVector End,FVector Normal,bool Burst,uint8 Origin,bool Bounce,const FHitResult* Contact)
 {
     if(!Source || !Source->HasAuthority()) return;
+#if WITH_EDITOR
+    ArenaReactionReel::ObserveKnifePulse(Source);
+#endif
     auto* S=Cast<AArenaState>(GetOwner());
     if(!S || S->bLobbyOpen || S->Winner>=0) return;
     const auto Surface=ArenaPulseArt::SurfaceOf(*S,Contact);

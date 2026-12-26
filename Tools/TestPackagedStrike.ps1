@@ -24,7 +24,7 @@ foreach($file in @((Get-Item -LiteralPath $exe)) + @(Get-ChildItem -LiteralPath 
     if("$((Get-FileHash -LiteralPath $file.FullName).Hash) $path" -notin $hashes){throw "Package mismatch $path"}
 }
 $assets=Get-Content -LiteralPath "$win\Manifest_UFSFiles_Win64.txt"
-foreach($name in 'Wave','Skip','Chime','Reach','SaltPrism','Spark','Veil'){
+foreach($name in 'Wave','Skip','Chime158','Reach','SaltPrism','Spark','Veil158','M4A1S','Deagle'){
     foreach($part in 'Mag','Open'){
         $asset="ModArena/Content/Pickups/Armory/Reloads/SM_$($name)_$part.uasset"
         if(!($assets -match ('^'+[regex]::Escape($asset)+'(\s|$)'))){throw "Missing cooked mesh $asset"}
@@ -48,13 +48,15 @@ function Confirm-StrikeReloads([string]$HostText,[string[]]$Peers) {
         'skip damage=22 critical=48 cadence=85 cost=1 range=2400 depth=0 single=0 ammo=30/90 reload=2000'
         'reach damage=53 critical=95 cadence=260 cost=3 range=9600 depth=190 single=1 ammo=20/60 reload=2400'
         'fold damage=18 critical=0 cadence=580 cost=3 range=1850 depth=0 single=0 ammo=8/32 reload=580'
-        'chime damage=32 critical=0 cadence=185 cost=3 range=3200 depth=0 single=0 ammo=24/72 reload=2100'
+        'chime damage=32 critical=0 cadence=185 cost=3 range=3200 depth=165 single=0 ammo=24/72 reload=2100'
         'knot damage=55 critical=110 cadence=240 cost=1 range=195 depth=0 single=0 ammo=0/0 reload=0'
         'veil damage=34 critical=85 cadence=165 cost=2 range=3500 depth=0 single=1 ammo=12/36 reload=1800'
+        'm4a1s damage=33 critical=98 cadence=95 cost=2 range=8000 depth=165 single=0 ammo=25/75 reload=2150'
+        'deagle damage=53 critical=140 cadence=260 cost=1 range=6200 depth=160 single=1 ammo=7/35 reload=2200'
     )
     $kits=[regex]::Matches($HostText,'SESSION kit \d+ [^\r\n]+')
-    if($kits.Count -ne 9){throw 'Missing nine-kit specifications'}
-    foreach($i in 0..8){
+    if($kits.Count -ne $specs.Count){throw 'Missing eleven-kit specifications'}
+    foreach($i in 0..10){
         if($kits[$i].Value.TrimEnd() -cne "SESSION kit $i $($specs[$i])"){throw "Kit $i mismatch $($kits[$i].Value)"}
         if($i -eq 7){continue}
         $counts=[regex]::Match($specs[$i],'ammo=(\d+)/(\d+)')
@@ -64,12 +66,13 @@ function Confirm-StrikeReloads([string]$HostText,[string[]]$Peers) {
             $used=if($start -eq 'partial'){1}else{$loaded}
             $ammo="$loaded/$($reserve-$used)"
             $key="SESSION matrix kit=$i"
-            if(!$HostText.Contains("$key start=$start verified ammo=$ammo")){throw "Incorrect authority $i $start"}
+            $authority=[regex]::Escape("$key start=$start verified ammo=$ammo")
+            if([regex]::Matches($HostText,"(?m)$authority\s*$").Count -ne 1){throw "Expected one authority result $i $start"}
             foreach($peer in $Peers){
                 foreach($view in 'owner','remote'){
                     $moving=[int]($view -eq 'owner' -and $start -eq 'partial')
                     $row="$key view=$view start=$start cycle=complete ammo=$ammo moving=$moving"
-                    if([regex]::Matches($peer,[regex]::Escape($row)).Count -ne 1){throw "Expected one $row"}
+                    if([regex]::Matches($peer,'(?m)'+[regex]::Escape($row)+'\s*$').Count -ne 1){throw "Expected one $row"}
                 }
             }
         }
@@ -90,7 +93,7 @@ function Confirm-StrikeReloads([string]$HostText,[string[]]$Peers) {
         $events[0].Groups[1].Value
     }
     if(($roles | Sort-Object) -join ',' -ne 'owner,spectator'){throw 'Expected owner and teammate follow camera'}
-    'PASS nine kit specs, 16 reloads per view per client, moving partial reloads, spectator, drop, death and reset.'
+    'PASS eleven kit specs, 20 reloads per view per client, moving partial reloads, spectator, drop, death and reset.'
 }
 
 function Confirm-StrikeOutcomes([string]$HostText,[string[]]$Peers){

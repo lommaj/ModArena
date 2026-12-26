@@ -17,11 +17,16 @@ param(
     [switch]$Sustain,
     # Circuit 1 paired pickup + primary + alternate, 3 auto + manual, 4 continuous beam, 8 fan + tight + grenades, 11 rotary overdrive.
     [switch]$AlternateHold,
-    [double]$Exposure=1.6
+    [double]$Exposure=1.6,
+    # Modern Strike, fixed five-second exercise via keyboard and mouse.
+    [switch]$Knife
 )
 $ErrorActionPreference='Stop'
 if($WeaponKey -and ($Modes.Count -ne 1 -or $Modes[0] -notin 'ArenaDM','Circuit' -or
    ($Modes[0] -eq 'ArenaDM' -and $WeaponKey -gt 10))){throw 'WeaponKey requires ArenaDM 1..10 or Circuit 1..12 alone'}
+if($Knife -and ($Modes.Count -ne 1 -or $Modes[0] -ne 'Salt' -or $Seconds -ne 5 -or $WeaponKey -or $Sustain -or $AlternateHold)){
+    throw 'Knife requires -Modes Salt -Seconds 5 alone'
+}
 if($Sustain -and !$WeaponKey){throw 'Sustain needs a WeaponKey'}
 if($AlternateHold -and ($Sustain -or $Modes[0] -ne 'Circuit' -or $WeaponKey -notin 1,3,4,8,11)){
     throw 'AlternateHold requires Circuit WeaponKey 1, 3, 4, 8 or 11 without Sustain'
@@ -38,6 +43,53 @@ $urls=@{
 }
 # Zero on the keyboard selects BFG10K only in arenas with its pickup.
 if($Modes[0] -eq 'ArenaDM' -and $WeaponKey -eq 10){$urls.ArenaDM=$urls.ArenaDM.Replace('Arena=Foundry','Arena=CampingGrounds')}
+
+# The regular take verifier checks frame files and the side stream. In this
+# mode also require a fresh selection, accepted primary presses in Live,
+# matching observed recoveries and an attributed HP change in contact range.
+function Assert-KnifeReel([string]$Log,[int]$Count){
+    $records=@(Select-String -LiteralPath $Log -Pattern 'REEL (knife|subject |approach |finish )')
+    if($Count -ne 300 -or $records.Count -lt 8 -or
+       $records[0].Line -cnotmatch 'REEL knifeSelect key=3 slot=2 life=(\d+) phase=Live\s*$'){
+        throw 'Missing knife selection in a five second take'
+    }
+    $life=$Matches[1]
+    if($records[1].Line -cnotmatch 'REEL subject f=0 kind=pawn ' -or
+       $records[2].Line -cnotmatch 'REEL approach f=0 range=(135|155|175|190)\s*$'){
+        throw 'Expected a single close start on a live opponent'
+    }
+    $swings=0
+    $contacts=0
+    $i=3
+    while($i -lt $records.Count-2){
+        $f=6+48*$swings
+        if($f -gt 276 -or $records[$i].Line -cnotmatch "REEL knifeShot f=$f life=$life mouse=1 heavy=0 before=([1-9]\d*)\s*$"){
+            throw "Invalid accepted knife input at frame $f"
+        }
+        $before=[int]$Matches[1]
+        $i++
+        if($records[$i].Line -cmatch 'REEL knifeHit '){
+            if($records[$i].Line -cnotmatch "REEL knifeHit f=$f mm=([1-9]\d*) base=(55|110) before=$before after=(\d+)\s*$" -or
+               [int]$Matches[1] -gt 1950 -or [int]$Matches[3] -ge $before){
+                throw "Invalid watched contact at frame $f"
+            }
+            $contacts++
+            $i++
+        }
+        if($records[$i].Line -cnotmatch "REEL knifeCycle f=$f peakMm=(\d+) outDeci=(\d+) backDeci=(\d+) recovered=1\s*$" -or
+           [int]$Matches[1] -lt 140 -or [int]$Matches[1] -gt 161 -or [int]$Matches[2] -lt 100 -or
+           [int]$Matches[3] -lt 20){
+            throw "Missing mounted knife stroke and cord recovery at frame $f"
+        }
+        $swings++
+        $i++
+    }
+    if(!$contacts -or $i -ne $records.Count-2 -or
+       $records[$i].Line -cnotmatch "REEL knifeEnd samples=300 swings=$swings contacts=$contacts cycles=$swings traces=0 stray=0\s*$" -or
+       $records[-1].Line -cnotmatch 'REEL finish frames=300 hits=\d+ deaths=[01] subjects=1 teleports=1 reason=complete\s*$'){
+        throw 'Incomplete knife evidence, extra relocation or unexpected shot effects'
+    }
+}
 
 function Assert-FocusedReel([string]$Log,[int]$Count,[int]$Key,[bool]$Continuous,[string]$Playlist='ArenaDM',[bool]$Alt=$false){
     $circuit=$Playlist -eq 'Circuit'
@@ -425,6 +477,7 @@ function Get-ReelTake([string]$Folder,[int]$Count,[string]$Playlist){
     $frames=[int]$Matches[1]
     $hits=[int]$Matches[2]
     $deaths=[int]$Matches[3]
+    if($Knife){Assert-KnifeReel $log $Count}
     if($WeaponKey){Assert-FocusedReel $log $Count $WeaponKey $Sustain.IsPresent $Playlist $AlternateHold.IsPresent}
     $fp=Join-Path $Folder 'fp'
     $files=@(Get-ChildItem -LiteralPath $fp -File -Filter 'F*.png' | Sort-Object Name)
@@ -469,6 +522,7 @@ foreach($mode in $Modes){
         '-MULTIHOME=127.0.0.1','-UseFixedTimeStep','-FPS=60','-FixedSeed',"-ReactionReel=$dir","-ReelSeconds=$Seconds","-ReelExposure=$Exposure",
         "-UserDir=$dir\User","-AbsLog=$dir\Game.log")
     if($WeaponKey){$argv+="-ReelWeaponKey=$WeaponKey"}
+    if($Knife){$argv+='-ReelKnife'}
     if($Sustain){$argv+='-ReelSustain'}
     if($AlternateHold){$argv+='-ReelAlternateHold'}
     $env:UE_SKIP_UBT_SDK_SETUP='1'

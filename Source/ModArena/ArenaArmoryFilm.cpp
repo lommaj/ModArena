@@ -4,6 +4,7 @@
 #if WITH_EDITOR && WITH_DEV_AUTOMATION_TESTS
 #include "ArenaCadence.h"
 #include "Conversion/CircuitPlay.h"
+#include "Conversion/SaltShop.h"
 #include "ArenaCatalog.h"
 #include "ArenaGear.h"
 #include "ArenaIntervals.h"
@@ -183,7 +184,7 @@ bool FArmoryMotionTest::RunTest(const FString&)
                         AddError(TEXT("Lance jaws must slide back along the barrel"));
                     Travel=FMath::Max(Travel,Slide);
                 }
-                if((Drive.Tune.Axis>=1 && Drive.Tune.Axis<=3) || Drive.Tune.Axis==6)
+                if((Drive.Tune.Axis>=1 && Drive.Tune.Axis<=3) || Drive.Tune.Axis==6 || Drive.Tune.Axis==7)
                 {
                     const double Error=(Pose.TransformPosition(Drive.Tune.Pivot)-Drive.Tune.Pivot).Size();
                     if(Error>.001) AddError(FString::Printf(TEXT("%s %d Hz at %d axle drift %.6f cm"),Row->Action,Hz,I,Error));
@@ -194,6 +195,15 @@ bool FArmoryMotionTest::RunTest(const FString&)
                 TestTrue(TEXT("Lance jaw travel matches the A2 clearance study"),FMath::IsNearlyEqual(Travel,1.4,.001));
             TestTrue(Row->Action,Moved && Peak>.15f && !Drive.Active && (Drive.Tune.Axis>=1 && Drive.Tune.Axis<=3 ||
                 Part->GetRelativeTransform().Equals(FTransform::Identity)));
+            if(Row->Form==ArenaCatalog::EForm::Chime){
+                Drive.Advance(0.f,.8);
+                const auto Open=Part->GetRelativeTransform();
+                TestTrue(TEXT("Chime reload raises the lid clear of the sightline"),
+                    Open.GetRotation().Equals(FQuat(FVector::ForwardVector,FMath::DegreesToRadians(-37.)),.001) &&
+                    Open.TransformPosition(Drive.Tune.Pivot).Equals(Drive.Tune.Pivot,.001));
+                Drive.Advance(0.f,1.);
+                TestTrue(TEXT("Chime closes after rack"),Part->GetRelativeTransform().Equals(FTransform::Identity));
+            }
             if(Row->Form==ArenaCatalog::EForm::Knot){
                 // Strike twice at the earliest Salt repeat. No snap to neutral on the next input.
                 for(int32 Strike=0;Strike<2;++Strike){
@@ -210,6 +220,24 @@ bool FArmoryMotionTest::RunTest(const FString&)
             Drive.Advance(.016f,0,false);
             TestTrue(TEXT("Reduced motion cancels the stroke"),Part->GetRelativeTransform().Equals(FTransform::Identity));
         }
+    }
+    return !HasAnyErrors();
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FArenaUtilityDisplayTest,"ModArena.Gear.UtilityDisplay",
+    EAutomationTestFlags::ClientContext|EAutomationTestFlags::EngineFilter)
+bool FArenaUtilityDisplayTest::RunTest(const FString&)
+{
+    for(const int32 Kit:{SaltShop::Chime,SaltShop::Veil}){
+        const FString Denied=Kit==SaltShop::Chime?SaltShop::NoPatient:SaltShop::RecallBlocked;
+        const FString Other=Kit==SaltShop::Chime?SaltShop::RecallBlocked:SaltShop::NoPatient;
+        TestTrue(TEXT("Refusal is temporary"),SaltShop::UtilityTile(Kit,false,Denied,1.)==FLinearColor::Blue &&
+            SaltShop::UtilityTile(Kit,false,Denied,0.)==FLinearColor::Red);
+        TestTrue(TEXT("Other kit and shop messages leave charge available"),
+            SaltShop::UtilityTile(Kit,false,Other,1.)==FLinearColor::Red &&
+            SaltShop::UtilityTile(Kit,false,TEXT("Shop closed"),1.)==FLinearColor::Red);
+        TestTrue(TEXT("Confirmed spend wins over older rejection"),
+            SaltShop::UtilityTile(Kit,true,Denied,1.)==FLinearColor::Green);
     }
     return !HasAnyErrors();
 }

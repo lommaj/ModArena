@@ -41,7 +41,7 @@ case EForm::SaltPrism: return {0, 7.5, 0.77, FVector(0, 0, 0), FLinearColor(0.46
 case EForm::Skip: return {0, 2.3, 0.104, FVector(0, 0, 0), FLinearColor(0.19120f, 0.84687f, 0.79130f), false};
 case EForm::Reach: return {0, 3.3, 0.217, FVector(0, 0, 0), FLinearColor(0.44520f, 0.78354f, 0.33716f), false};
 case EForm::Fold: return {0, 4.5, 0.44, FVector(0, 0, 0), FLinearColor(1.00000f, 0.46778f, 0.19120f), true};
-case EForm::Chime: return {0, 2.9, 0.165, FVector(0, 0, 0), FLinearColor(1.00000f, 0.52712f, 0.12214f), false};
+case EForm::Chime: return {7, 37., 0.165, FVector(12.8,1.94,4.47), FLinearColor(.10f,1.f,.62f), false};
 case EForm::Knot: return {6, 18.0, 0.22, FVector(-4.59735,0.,-9.747975), FLinearColor(.82f,.13f,.014f), false};
 case EForm::Veil: return {0, 2.6, 0.161, FVector(0, 0, 0), FLinearColor(0.18116f, 0.72306f, 0.58408f), false};
 case EForm::M4A1S: return {0, 2.6, 0.095, FVector(0, 0, 0), FLinearColor(0.05448f, 0.45641f, 1.00000f), false};

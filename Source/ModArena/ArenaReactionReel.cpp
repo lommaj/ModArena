@@ -5,6 +5,9 @@
 #include "ArenaCatalog.h"
 #include "ArenaGear.h"
 #include "Conversion/CircuitPlay.h"
+#include "Conversion/SaltRun.h"
+#include "Conversion/SaltShop.h"
+#include "Components/PointLightComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Components/PoseableMeshComponent.h"
 #include "ProceduralMeshComponent.h"
@@ -76,6 +79,9 @@ struct FReel
     FRotator LaunchAim=FRotator::ZeroRotator;
     int32 SwingFrame=INDEX_NONE,SwingHP=0,Contacts=0;
     double SwingRange=0.,NextApproach=0.;
+    bool Knife=false,SelectingKnife=false;
+    int32 KnifeWarm=0,KnifeLast=INDEX_NONE,KnifeSamples=0,KnifeCycles=0,KnifeTraces=0;
+    double KnifeRest=0.,KnifePeak=0.,KnifeAngle=0.,KnifeReverse=0.;
     bool Sustained=false;
     bool AltHold=false,TightInput=false;
     bool RocketHold() const { return AltHold && FocusKey==CircuitPlay::Wisp+1; }
@@ -388,7 +394,11 @@ struct FReel
             if(auto* PC=FocusController.Get()) Press(*PC,EKeys::RightMouseButton,false);
             TightInput=false;
         }
-        if(!FocusKey || !Held) return;
+        if(SelectingKnife){
+            if(auto* PC=FocusController.Get()) Press(*PC,EKeys::Three,false);
+            SelectingKnife=false;
+        }
+        if((!FocusKey && !Knife) || !Held) return;
         if(auto* PC=FocusController.Get()) Press(*PC,RightHeld?EKeys::RightMouseButton:EKeys::LeftMouseButton,false);
         RightHeld=false;
         Held=false;
@@ -398,9 +408,25 @@ struct FReel
     // from a bot or an earlier projectile and cannot establish who fired.
     void OnShot(AArenaRunner* Source,bool Heavy,int32 VolleySlot=INDEX_NONE,int32 Count=0)
     {
-        if(!FocusKey || Done || !Camera.IsValid() || Source->GetWorld()!=Camera->GetWorld()) return;
+        if((!FocusKey && !Knife) || Done || !Camera.IsValid() || Source->GetWorld()!=Camera->GetWorld()) return;
         const auto* PC=Source->GetWorld()->GetFirstPlayerController();
         if(!PC || PC->GetPawn()!=Source) return;
+        if(Knife){
+            const auto* Salt=Cast<ASaltRunner>(Source);
+            if(!Salt || Salt!=FocusOwner.Get() || PC!=FocusController.Get() || !Held || Heavy ||
+               !PC->IsInputKeyDown(EKeys::LeftMouseButton) || PC->IsInputKeyDown(EKeys::RightMouseButton) ||
+               CaptureFrame<0 || CaptureFrame>=MaxFrames || CaptureFrame!=SwingFrame || CaptureFrame==KnifeLast ||
+               !KnifeReady(*Salt) || !Runner.IsValid() || Runner->Health<=0 ||
+               !FMath::IsNearlyEqual(Salt->BladeStartedAt,Source->GetWorld()->GetTimeSeconds(),.001)){
+                ++Stray;
+                return;
+            }
+            KnifeLast=CaptureFrame;
+            SwingHP=Runner->Health;
+            ++Accepted;
+            UE_LOG(LogTemp,Display,TEXT("REEL knifeShot f=%d life=%u mouse=1 heavy=0 before=%d"),KnifeLast,ArmedLife,SwingHP);
+            return;
+        }
         const auto* Gear=Source->FindComponentByClass<UArenaGear>();
         const int32 Slot=Gear?Gear->ConfirmedSlot():INDEX_NONE;
         const int32 Display=Gear?Gear->DisplaySlot():INDEX_NONE;
@@ -567,6 +593,13 @@ struct FReel
         if(Done) return;
         Done=true;
         ReleaseFocus();
+        if(Knife){
+            UE_LOG(LogTemp,Display,TEXT("REEL knifeEnd samples=%d swings=%d contacts=%d cycles=%d traces=%d stray=%d"),
+                KnifeSamples,Accepted,Contacts,KnifeCycles,KnifeTraces,Stray);
+            if(Frame==MaxFrames && (Stray || KnifeTraces || KnifeSamples!=MaxFrames || !Accepted ||
+                !Contacts || KnifeCycles!=Accepted || Teleports!=1 || Subjects!=1))
+                Why=TEXT("incomplete knife take");
+        }
         if(Close()){
             UE_LOG(LogTemp,Display,TEXT("REEL %sEnd contacts=%d"),Hammer()?TEXT("hammer"):TEXT("flux"),Contacts);
             if(!Contacts) Why=Hammer()?TEXT("missing watched Hammer contact"):TEXT("missing watched Flux contact");
@@ -595,6 +628,12 @@ struct FReel
         FParse::Value(FCommandLine::Get(),TEXT("ReelWeaponKey="),FocusKey);
         AltHold=FParse::Param(FCommandLine::Get(),TEXT("ReelAlternateHold"));
         if(FocusKey<0 || FocusKey>ArenaCatalog::MaxSlots || (AltHold && !FocusKey)) return false;
+        Knife=FParse::Param(FCommandLine::Get(),TEXT("ReelKnife"));
+        if(Knife){
+            const auto* Board=World.GetGameState<ASaltRunState>();
+            if(!Board || !Board->bFromLobby || Board->Playlist!="SALTRUN" || World.GetNetMode()!=NM_Standalone ||
+               Seconds!=5 || FocusKey || AltHold || FParse::Param(FCommandLine::Get(),TEXT("ReelSustain"))) return false;
+        }
         Sustained=FocusKey && FParse::Param(FCommandLine::Get(),TEXT("ReelSustain"));
         if(FocusKey){
             const auto* State=World.GetGameState<AArenaState>();
@@ -729,7 +768,7 @@ struct FReel
         const FVector Center=Mesh->GetComponentLocation()+FVector(0,0,90);
         const double NearRanges[]={155.,175.,135.,190.};
         const double FarRanges[]={900.,1300.,650.,1700.};
-        for(double Range:(Close()?NearRanges:FarRanges)){
+        for(double Range:((Close() || Knife)?NearRanges:FarRanges)){
             for(int32 A=0;A<12;++A){
                 const double Yaw=A*30.+Frame%30;
                 const FVector Spot=Center+FRotator(0,Yaw,0).Vector()*Range;
@@ -740,7 +779,7 @@ struct FReel
                 FRotator Face=(Center-Stand).Rotation();
                 Face.Pitch=0;
                 if(!World.FindTeleportSpot(&Hero,Stand,Face) || FVector::Dist2D(Stand,Floor.ImpactPoint)>40.) continue;
-                if(Close() && FVector::Dist(Stand,FluxCenter(*Mesh))>200.) continue;
+                if((Close() || Knife) && FVector::Dist(Stand,FluxCenter(*Mesh))>200.) continue;
                 FHitResult Sight;
                 if(World.LineTraceSingleByChannel(Sight,Stand+FVector(0,0,60),Mesh->GetBoneLocation("spine_02"),ECC_Visibility,Query) &&
                    Sight.GetActor()!=Mesh->GetOwner()) continue;
@@ -838,6 +877,164 @@ struct FReel
         Side->Serialize(Pixels.GetData(),Pixels.Num()*sizeof(FColor));
     }
 
+    FLinearColor KnifeTint=FLinearColor::Black;
+    bool KnifeReady(const ASaltRunner& Hero) const
+    {
+        return Hero.Wounds.Life==ArmedLife && Hero.ActiveSlot==2 && Hero.Kit==SaltShop::Knot &&
+            Hero.Ammo.Kit==Hero.Kit && !Hero.Ammo.Loaded && !Hero.Ammo.Reserve && !Hero.Ammo.Reloading() &&
+            !Hero.bReduced && !Hero.bStableView && Hero.EffectsPreset>0 && Hero.Flash==0.f;
+    }
+
+    // Pre-actor tick sees the pose that just rendered, including the last PNG.
+    // Read the mounted components, not the animation function or its input.
+    bool ReadKnife(const ASaltRunner& Hero)
+    {
+        TInlineComponentArray<UStaticMeshComponent*> Parts(&Hero);
+        int32 Stocks=0,Hands=0,Cords=0,Fills=0;
+        double X=0.,Degrees=0.;
+        for(auto* Stock:Parts){
+            if(!IsValid(Stock) || !Stock->bOnlyOwnerSee || !Stock->IsVisible() || Stock->bHiddenInGame ||
+               !Stock->ComponentHasTag(TEXT("ArenaCollector"))) continue;
+            auto* Body=Cast<UProceduralMeshComponent>(Stock->GetAttachParent());
+            if(!Stock->IsRegistered() || !Stock->GetStaticMesh() ||
+               Stock->GetStaticMesh()->GetName()!=TEXT("SM_Knot158") || Stock->IsCollisionEnabled() ||
+               !Body || !Body->IsRegistered() || !Body->IsVisible() || Body->bHiddenInGame || !Body->bOnlyOwnerSee ||
+               Body->GetAttachParent()!=Hero.Eyes || Body->GetNumSections() || Body->GetRelativeTransform().ContainsNaN()) return false;
+            ++Stocks;
+            X=Body->GetRelativeLocation().X;
+            TArray<USceneComponent*> Children;
+            Body->GetChildrenComponents(true,Children);
+            for(auto* Child:Children){
+                if(!IsValid(Child) || !Child->IsRegistered() || !Child->IsVisible() || Child->bHiddenInGame) continue;
+                if(auto* Light=Cast<UPointLightComponent>(Child); Light && Light->Intensity!=0.f){
+                    const auto& Channels=Light->LightingChannels;
+                    if(Light->GetAttachParent()!=Body || Channels.bChannel0 || Channels.bChannel1 || !Channels.bChannel2 ||
+                       !FMath::IsNearlyEqual(Light->Intensity,3.3f,.001f)) return false;
+                    if(!Frame) KnifeTint=Light->GetLightColor();
+                    else if(!KnifeTint.Equals(Light->GetLightColor(),.001f)) return false;
+                    ++Fills;
+                }
+                if(auto* Core=Cast<UProceduralMeshComponent>(Child); Core && Core->GetNumSections()) return false;
+                auto* Mesh=Cast<UPrimitiveComponent>(Child);
+                if(!Mesh || !Mesh->bOnlyOwnerSee || Mesh->GetAttachParent()!=Body) continue;
+                if(Mesh->ComponentHasTag(TEXT("ArenaGrip")) && Mesh->IsA<UPoseableMeshComponent>()) ++Hands;
+                auto* Cord=Cast<UStaticMeshComponent>(Mesh);
+                if(!Cord || !Cord->ComponentHasTag(TEXT("ArenaMechanism"))) continue;
+                const FVector Pivot(-4.59735,0.,-9.747975);
+                const auto Local=Cord->GetRelativeTransform();
+                if(!Cord->GetStaticMesh() || Cord->GetStaticMesh()->GetName()!=TEXT("SM_Knot158_Action") ||
+                   Cord->IsCollisionEnabled() || Local.ContainsNaN() || !Local.TransformPosition(Pivot).Equals(Pivot,.001) ||
+                   !Local.TransformVector(FVector::RightVector).Equals(FVector::RightVector,.001)) return false;
+                ++Cords;
+                Degrees=FMath::RadiansToDegrees(2.*FMath::Asin(Local.GetRotation().Y));
+            }
+        }
+        if(Stocks!=1 || Hands!=1 || Cords!=1 || Fills!=1 || !FMath::IsFinite(Degrees)) return false;
+        if(!Frame) KnifeRest=X;
+        const int32 Age=KnifeLast<0?0:Frame-KnifeLast;
+        if(Age>0 && Age<18){
+            KnifePeak=FMath::Max(KnifePeak,X-KnifeRest);
+            KnifeAngle=FMath::Max(KnifeAngle,Degrees);
+            KnifeReverse=FMath::Min(KnifeReverse,Degrees);
+        }else{
+            if(FMath::Abs(X-KnifeRest)>.1 || FMath::Abs(Degrees)>.01) return false;
+            if(Age==18){
+                if(KnifePeak<14. || KnifePeak>16.1 || KnifeAngle<10. || KnifeReverse>-2.) return false;
+                ++KnifeCycles;
+                UE_LOG(LogTemp,Display,TEXT("REEL knifeCycle f=%d peakMm=%d outDeci=%d backDeci=%d recovered=1"),
+                    KnifeLast,int32(FMath::RoundToInt(10.*KnifePeak)),int32(FMath::RoundToInt(10.*KnifeAngle)),
+                    int32(FMath::RoundToInt(-10.*KnifeReverse)));
+                KnifePeak=KnifeAngle=KnifeReverse=0.;
+            }
+        }
+        if(Frame) ++KnifeSamples;
+        return true;
+    }
+
+    void FilmKnife(UWorld& World,AArenaMode& Mode,AArenaState& State,AArenaRunner& Hero,APlayerController& PC,float Dt)
+    {
+        auto* Salt=Cast<ASaltRunner>(&Hero);
+        auto* Board=Cast<ASaltRunState>(&State);
+        if(!Salt || !Board || Stray || KnifeTraces || !FMath::IsNearlyEqual(Dt,1.f/60.f,.0001f))
+            return Stop(TEXT("knife input, tracer or timing"));
+        if(!KnifeWarm){
+            if(++Warm>60*90) return Stop(TEXT("no live Salt round"));
+            if(Board->Flow.Phase!="Live" || Salt->bBuyMenuOpen || PC.bShowMouseCursor || Hero.bMenu) return;
+            if(Salt->ActiveSlot==2 || Salt->Kit==SaltShop::Knot) return Stop(TEXT("knife already equipped"));
+            FocusController=&PC;
+            FocusOwner=&Hero;
+            ArmedLife=Hero.Wounds.Life;
+            SelectingKnife=true;
+            Press(PC,EKeys::Three,true);
+            ++KnifeWarm;
+            return;
+        }
+        if(Board->Flow.Phase!="Live" || FocusController.Get()!=&PC || FocusOwner.Get()!=&Hero ||
+           PC.GetViewTarget()!=&Hero || Salt->bBuyMenuOpen || Hero.bMenu || !KnifeReady(*Salt))
+            return Stop(TEXT("knife slot, camera, motion or flash"));
+        if(SelectingKnife){
+            if(!PC.IsInputKeyDown(EKeys::Three)) return Stop(TEXT("knife missing key"));
+            ReleaseFocus();
+            UE_LOG(LogTemp,Display,TEXT("REEL knifeSelect key=3 slot=2 life=%u phase=Live"),ArmedLife);
+        }
+        if(++KnifeWarm<26) return;
+        if(!ReadKnife(*Salt)) return Stop(TEXT("knife rig, stroke or light"));
+        if(Frame>=MaxFrames) return Stop(TEXT("complete"));
+        if(!Frame){
+            // Stage just the operator once. Leave the target, its team, AI,
+            // armor, health, weapons, and normal combat entirely untouched.
+            Approach(World,Mode,State,Hero);
+            if(Teleports!=1 || !Runner.IsValid() || !Enemy(State,Hero,*Runner.Get()))
+                return Stop(TEXT("knife approach"));
+        }
+        if(!Runner.IsValid() || int32(Runner->Wounds.Life)!=SubjectLife) return Stop(TEXT("knife subject"));
+        if(Hero.Health<400) Hero.Health=500; // Same camera protection as the ordinary reel.
+        CaptureFrame=Frame;
+        const double Now=World.GetTimeSeconds();
+        if(Held && Frame>=SwingFrame+3){
+            if(KnifeLast!=SwingFrame) return Stop(TEXT("knife press rejected"));
+            Press(PC,EKeys::LeftMouseButton,false);
+            Held=false;
+        }
+        if(LiveMesh(Mode)){
+            const FVector Center=Runner->GetActorLocation()+FVector(0.,0.,24.);
+            const double Distance=FVector::Dist2D(Center,Hero.GetActorLocation());
+            PC.SetControlRotation((Center-Hero.Eyes->GetComponentLocation()).Rotation());
+            const bool Follow=Distance>(Walking?115.:145.);
+            if(Follow!=Walking){
+                Press(PC,EKeys::W,Follow);
+                Walking=Follow;
+            }
+            if(Frame>=6 && Frame<=MaxFrames-24 && (Frame-6)%48==0){
+                SwingFrame=Frame;
+                Held=true;
+                Press(PC,EKeys::LeftMouseButton,true);
+            }
+        }else{
+            if(DeadAt<0.){
+                DeadAt=Now;
+                ++Deaths;
+                UE_LOG(LogTemp,Display,TEXT("REEL death f=%d knifeSubject=1"),Frame);
+            }
+            if(Walking){
+                Press(PC,EKeys::W,false);
+                Walking=false;
+            }
+            if(Runner->FallRig && Runner->FallRig->Body) Watch=Runner->FallRig->Body.Get();
+            if(auto* Mesh=Watch.Get()){
+                const FVector Aim=Mesh->GetBoneLocation("pelvis")+FVector(0,0,14);
+                PC.SetControlRotation(FMath::RInterpTo(PC.GetControlRotation(),
+                    (Aim-Hero.Eyes->GetComponentLocation()).Rotation(),Dt,4.f));
+            }
+        }
+        Sample(Mode,State,Hero,Now);
+        Frame3rd(World,Hero,Dt);
+        if(Done) return;
+        if(FScreenshotRequest::IsScreenshotRequested()) return Stop(TEXT("outstanding screenshot"));
+        FScreenshotRequest::RequestScreenshot(Folder/FString::Printf(TEXT("fp/F%05d.png"),Frame),false,false);
+        ++Frame;
+    }
+
     void Direct(UWorld* World,ELevelTick,float Dt)
     {
         if(Done || !World || World->WorldType!=EWorldType::Game) return;
@@ -849,15 +1046,21 @@ struct FReel
         auto* State=World->GetGameState<AArenaState>();
         auto* PC=World->GetFirstPlayerController();
         auto* Hero=PC?Cast<AArenaRunner>(PC->GetPawn()):nullptr;
-        if(!Mode || !State || !State->Ready || !PC){ReleaseFocus();return;}
+        if(!Mode || !State || !State->Ready || !PC){
+            if(Knife && FocusOwner.IsValid()) return Stop(TEXT("knife lost world"));
+            ReleaseFocus();
+            return;
+        }
         if(!Camera.IsValid() && !Prepare(*World)) return Stop(TEXT("setup"));
         const bool Ice=State->FreezeGame();
         if(State->Warmup>0 || !Hero || Hero->Health<=0 || !Hero->Eyes){
+            if(Knife && FocusOwner.IsValid()) return Stop(TEXT("knife lost player"));
             ReleaseFocus();
             if(Ice && Held){Press(*PC,EKeys::LeftMouseButton,false);Held=false;}
             if(++Warm>60*90) Stop(TEXT("no live player"));
             return;
         }
+        if(Knife) return FilmKnife(*World,*Mode,*State,*Hero,*PC,Dt);
         const double Now=World->GetTimeSeconds();
         CaptureFrame=Frame;
         if(!Ice && Hero->Health<400) Hero->Health=500;
@@ -1019,6 +1222,27 @@ struct FReel
         if(++Frame>=MaxFrames && !FocusKey) Stop(TEXT("complete"));
     }
 };
+
+void ObserveKnifePulse(const ACharacter* Source)
+{
+    if(ActiveReel && ActiveReel->Knife && !ActiveReel->Done && ActiveReel->CaptureFrame>=0 &&
+       Source==ActiveReel->FocusOwner.Get()) ++ActiveReel->KnifeTraces;
+}
+
+void ObserveKnife(AArenaRunner* Source,AArenaRunner* Victim,double Range,int32 Value)
+{
+    if(!ActiveReel || !ActiveReel->Knife || ActiveReel->Done || Source!=ActiveReel->FocusOwner.Get()) return;
+    FReel& Reel=*ActiveReel;
+    if(Reel.KnifeLast<0 || Reel.KnifeLast!=Reel.CaptureFrame || Victim!=Reel.Runner.Get() ||
+       int32(Victim->Wounds.Life)!=Reel.SubjectLife || !FMath::IsFinite(Range) || Range<=0. || Range>195.01 ||
+       (Value!=55 && Value!=110) || Victim->Health>=Reel.SwingHP){
+        ++Reel.Stray;
+        return;
+    }
+    ++Reel.Contacts;
+    UE_LOG(LogTemp,Display,TEXT("REEL knifeHit f=%d mm=%d base=%d before=%d after=%d"),
+        Reel.KnifeLast,int32(FMath::RoundToInt(10.*Range)),Value,Reel.SwingHP,FMath::Max(0,Victim->Health));
+}
 
 void ObserveFlux(AArenaMode& Mode,AArenaRunner* Source,AActor* Victim,int32 Value)
 {

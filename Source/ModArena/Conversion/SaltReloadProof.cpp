@@ -12,7 +12,7 @@
 namespace SaltReloadProof
 {
 constexpr int32 Wave=1;
-constexpr int32 Firearms[]={0,1,2,3,4,5,6,8};
+constexpr int32 Firearms[]={0,1,2,3,4,5,6,8,SaltShop::M4A1S,SaltShop::Deagle};
 constexpr int32 Trials=2*UE_ARRAY_COUNT(Firearms);
 constexpr int32 First=5;
 constexpr int32 Watch=First+Trials;

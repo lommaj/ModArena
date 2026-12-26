@@ -51,7 +51,7 @@ static const FVector Away(-3750,-460,92);
 
 static const TCHAR* Path(int32 Kit)
 {
-    return Kit==8?TEXT("/Game/Pickups/Armory/SM_Veil"):
+    return Kit==8?TEXT("/Game/Pickups/Armory/SM_Veil158"):
            Kit==3?TEXT("/Game/Pickups/Armory/SM_Skip"):TEXT("/Game/Pickups/Armory/SM_Spark");
 }
 
