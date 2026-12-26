@@ -43,6 +43,8 @@ struct FArenaGripInputs
     bool bReduced = false;
     bool bKnot = false;
     bool bChime = false;
+    bool bFold = false;
+    bool bCloseGrip = false;
 };
 
 struct FArenaGripBoneCache

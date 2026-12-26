@@ -37,7 +37,7 @@ static const FOrder Orders[]={
     {EKeys::Two,TEXT("wave"),TEXT("Wave"),2700},
     {EKeys::Three,TEXT("saltprism"),TEXT("SaltPrism"),4750},
     {EKeys::Four,TEXT("skip"),TEXT("Skip158"),1250},
-    {EKeys::Five,TEXT("reach"),TEXT("Reach"),3300},
+    {EKeys::Five,TEXT("reach"),TEXT("Reach158"),3300},
     {EKeys::Six,TEXT("fold"),TEXT("Fold158"),1800},
     {EKeys::Seven,TEXT("chime"),TEXT("Chime158"),3100},
     {EKeys::Three,TEXT("knot"),TEXT("Knot158"),0},

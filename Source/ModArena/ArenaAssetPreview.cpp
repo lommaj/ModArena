@@ -688,7 +688,7 @@ bool FArenaRenderWeaponGallery::RunTest(const FString&)
         {TEXT("SM_Wave"),         TEXT("cs_wave"),         nullptr, nullptr, 74.0, 10.0},
         {TEXT("SM_SaltPrism"),    TEXT("cs_saltprism"),    nullptr, nullptr, 74.0, 10.0},
         {TEXT("SM_Skip158"),         TEXT("cs_skip"),         nullptr, nullptr, 74.0, 10.0},
-        {TEXT("SM_Reach"),        TEXT("cs_reach"),        nullptr, nullptr, 74.0, 10.0},
+        {TEXT("SM_Reach158"),        TEXT("cs_reach"),        nullptr, nullptr, 74.0, 10.0},
         {TEXT("SM_Fold158"),         TEXT("cs_fold"),         nullptr, nullptr, 74.0, 10.0},
         {TEXT("SM_Chime158"),        TEXT("cs_chime"),        nullptr, nullptr, 74.0, 10.0},
         {TEXT("SM_Knot158"),         TEXT("cs_knot"),         nullptr, nullptr, 74.0, 10.0},

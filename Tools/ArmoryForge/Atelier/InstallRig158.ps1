@@ -3,7 +3,7 @@
 [CmdletBinding()]
 param(
     [Parameter(Mandatory)][string]$Stage,
-    [ValidateSet('Pulse158','Glacier158','Prism158','Arc158','Eclipse158','Flux158','Vortex158','Comet158','Vault158','Wisp158','Chorus158','Knot158','Chime158','Veil158','Skip158','Fold158','Duet158','Translocator158','ImpactHammer158','Minigun158',IgnoreCase=$false)][string]$Id,
+    [ValidateSet('Pulse158','Glacier158','Prism158','Arc158','Eclipse158','Flux158','Vortex158','Comet158','Vault158','Wisp158','Chorus158','Knot158','Chime158','Veil158','Skip158','Reach158','M4A1S158','Deagle158','Fold158','Duet158','Translocator158','ImpactHammer158','Minigun158',IgnoreCase=$false)][string]$Id,
     [string]$EngineRoot="$HOME/Epic Games/UE_5.9",
     [switch]$UseVerified,
     [switch]$Install
@@ -28,7 +28,7 @@ if($Stage -eq $root -or $Stage.StartsWith("$root\", [StringComparison]::OrdinalI
 }
 # Only the selected identifier influences filenames. Never take paths from a manifest or receipt.
 $rig=Get-Content -LiteralPath "$Stage/rig.json" -Raw | ConvertFrom-Json -AsHashtable
-if($rig.id -isnot [string] -or $rig.id -cnotin 'Pulse158','Glacier158','Prism158','Arc158','Eclipse158','Flux158','Vortex158','Comet158','Vault158','Wisp158','Chorus158','Knot158','Chime158','Veil158','Skip158','Fold158','Duet158','Translocator158','ImpactHammer158','Minigun158' -or ($Id -and $Id -cne $rig.id)){
+if($rig.id -isnot [string] -or $rig.id -cnotin 'Pulse158','Glacier158','Prism158','Arc158','Eclipse158','Flux158','Vortex158','Comet158','Vault158','Wisp158','Chorus158','Knot158','Chime158','Veil158','Skip158','Reach158','M4A1S158','Deagle158','Fold158','Duet158','Translocator158','ImpactHammer158','Minigun158' -or ($Id -and $Id -cne $rig.id)){
     throw 'Expected a supported rig.json id matching the requested rig.'
 }
 $Id=$rig.id
@@ -53,6 +53,12 @@ $contacts=if($Id -ceq 'Pulse158'){
     @{grip_r=0,0,-6.5;grip_l=4,-1.5,-7.5;muzzle=28.5,0,.6}
 }elseif($Id -ceq 'Skip158'){
     @{grip_r=1,0,-7.5;grip_l=14,0,-4.5;muzzle=33,.72,1.645}
+}elseif($Id -ceq 'Reach158'){
+    @{grip_r=2,0,-8.5;grip_l=23,0,-5;muzzle=60.5,0,.23}
+}elseif($Id -ceq 'M4A1S158'){
+    @{grip_r=2,0,-8.5;grip_l=22,0,-4.5;muzzle=61,0,2.8}
+}elseif($Id -ceq 'Deagle158'){
+    @{grip_r=0,0,-6.5;grip_l=4,-1.5,-7.5;muzzle=24.5,0,2.8}
 }elseif($Id -ceq 'Fold158'){
     @{grip_r=0,0,-7.5;grip_l=19,0,-4.5;muzzle=41.5,.49,.66}
 }elseif($Id -ceq 'Duet158'){
@@ -88,7 +94,7 @@ $stock="SM_$Id"
 $action="$($stock)_Action"
 $moving=@($action)
 $utility=$Id -cin 'Chime158','Veil158'
-$split=$utility -or $Id -ceq 'Skip158'
+$split=$utility -or $Id -cin 'Skip158','Reach158','M4A1S158','Deagle158'
 if($split){$moving+="$($stock)_Open","$($stock)_Mag"}
 if($Id -ceq 'Arc158'){$moving+="$($stock)_Needle"}
 $scripts='ImportRig158.py','InstallRig158.ps1'

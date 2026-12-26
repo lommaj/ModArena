@@ -256,6 +256,7 @@ FVector FirstPersonGloveOffset(const UStaticMesh* Mesh, ArenaCatalog::EForm Form
     if (Form==ArenaCatalog::EForm::Wisp) return FVector(1.85,-1.35,2.8);
     if (Form==ArenaCatalog::EForm::Chime || Form==ArenaCatalog::EForm::Skip) return FVector(1.15,-1.342,7.78);
     if (Form==ArenaCatalog::EForm::Fold) return FVector(.15,-1.342,8.28);
+    if (Form==ArenaCatalog::EForm::Reach) return FVector(2.15,-1.342,6.78);
     if (Form==ArenaCatalog::EForm::Veil) return FVector(-.41,-1.471,7.384);
     if (Form==ArenaCatalog::EForm::Duet) return FVector(-.87,-1.442,7.295);
     if (Form==ArenaCatalog::EForm::Knot)
@@ -510,6 +511,29 @@ bool ApplyFirstPersonPose(UPoseableMeshComponent* Glove, const FArenaGripBoneCac
     SetDelta(11, FVector::UpVector, -GripSqueeze * 0.30f);
     SetDelta(12, FVector::UpVector, -GripSqueeze * 0.55f);
     SetDelta(13, FVector::UpVector, -GripSqueeze * 0.35f);
+    if (Inputs.bCloseGrip)
+    {
+        // Hook only the last two joints around the swept Skip and Reach grip.
+        SetDelta(6, FVector::UpVector, -12.4f);
+        SetDelta(7, FVector::UpVector, -21.1f);
+        SetDelta(9, FVector::UpVector, -15.2f);
+        SetDelta(10, FVector::UpVector, -24.25f);
+        SetDelta(12, FVector::UpVector, -26.2f);
+        SetDelta(13, FVector::UpVector, -36.5f);
+    }
+    if (Inputs.bFold)
+    {
+        // Progressively close the lower fingers along the raked backstrap.
+        SetDelta(5, FVector::UpVector, -2.f);
+        SetDelta(6, FVector::UpVector, -13.9f);
+        SetDelta(7, FVector::UpVector, -10.f);
+        SetDelta(8, FVector::UpVector, -2.f);
+        SetDelta(9, FVector::UpVector, -18.f);
+        SetDelta(10, FVector::UpVector, -10.f);
+        SetDelta(11, FVector::UpVector, -2.f);
+        SetDelta(12, FVector::UpVector, -23.6f);
+        SetDelta(13, FVector::UpVector, -14.f);
+    }
 
     SetDelta(14, FVector::RightVector, ThumbDynamic * 0.45f);
     SetDelta(15, FVector::RightVector, ThumbDynamic * 0.55f);
@@ -612,7 +636,8 @@ bool ApplyFirstPersonSupportPose(UPoseableMeshComponent* Glove, const FArenaGrip
         Form == EForm::Crown || Form == EForm::Anchor || Form == EForm::Warden || Form == EForm::Weaver);
     const bool bNarrowForend = (Form == EForm::Skip || Form == EForm::Spark || Form == EForm::Veil || Form == EForm::Duet);
     const bool bPump = Form == EForm::Fold;
-    const bool bChime = Form == EForm::Chime || Form == EForm::Skip || bPump;
+    const bool bCloseGrip = Form == EForm::Reach || Form == EForm::Skip;
+    const bool bChime = Form == EForm::Chime || bCloseGrip || bPump;
     const float Cup = (bChime ? -4.f : bWideForend ? 10.5f : bNarrowForend ? 16.0f : 13.5f) +
         FMath::Clamp(Pressure, 0.f, 1.f) * 3.0f;
     // Unmirrored SK_Glove_L has opposite handedness along ForwardVector (roll) and UpVector (finger curl).
@@ -647,11 +672,11 @@ bool ApplyFirstPersonSupportPose(UPoseableMeshComponent* Glove, const FArenaGrip
     // SK_Glove_L thumb rest axis runs along +Y (Glove.py:213); rotating negative around UpVector
     // swings +Y directly forward along +X so the thumb lies sleekly along the handguard rail!
     const float ThumbSwingSign = bLeftHand ? -1.f : 1.f;
-    const float ThumbBaseSwing = bPump ? 36.f : bChime ? 22.f : bWideForend ? 42.f : bNarrowForend ? 56.f : 50.f;
+    const float ThumbBaseSwing = bCloseGrip ? 47.f : bPump ? 43.f : bChime ? 22.f : bWideForend ? 42.f : bNarrowForend ? 56.f : 50.f;
     SetDelta(14, FVector::UpVector, ThumbSwingSign * ThumbBaseSwing);
-    SetDelta(14, FVector::ForwardVector, (bLeftHand ? 1.f : -1.f) * (bPump ? 50.f : bChime ? 33.f : 14.f));
-    SetDelta(15, FVector::UpVector, ThumbSwingSign * 18.f);
-    SetDelta(16, FVector::UpVector, ThumbSwingSign * 14.f);
+    SetDelta(14, FVector::ForwardVector, (bLeftHand ? 1.f : -1.f) * (bCloseGrip ? 15.f : bPump ? 60.f : bChime ? 33.f : 14.f));
+    SetDelta(15, FVector::UpVector, ThumbSwingSign * (bCloseGrip ? (Form == EForm::Skip ? -44.1f : -45.f) : 18.f));
+    SetDelta(16, FVector::UpVector, ThumbSwingSign * (bCloseGrip ? -8.f : 14.f));
 
     TArray<FTransform> PosedCS;
     PosedCS.SetNumUninitialized(TotalBones);

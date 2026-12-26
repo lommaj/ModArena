@@ -8,6 +8,9 @@
 #include "Components/StaticMeshComponent.h"
 #include "EngineUtils.h"
 #include "ProceduralMeshComponent.h"
+#if WITH_EDITOR
+#include "UnrealClient.h"
+#endif
 
 namespace SaltReloadProof
 {
@@ -154,6 +157,31 @@ void ASaltRunner::ObserveReloadProof(ASaltRunState* State,float Dt)
             const bool Camera=Hero==this;
             auto& Step=Hero->ReloadProofStep;
             const int32 Begin=First+2*Trial;
+#if WITH_EDITOR
+            // Collect the owner's live partial reload while the fixture is
+            // moving. Never pause the client or alter the proof's clock.
+            if(Camera && !Empty && Gun.Reloading()){
+                static const FString Folder=[](){
+                    FString Path;
+                    FParse::Value(FCommandLine::Get(),TEXT("SaltFrameDir="),Path);
+                    return Path;
+                }();
+                if(!Folder.IsEmpty() && !FScreenshotRequest::IsScreenshotRequested()){
+                    constexpr float Marks[]={.09f,.25f,.40f,.57f,.73f,.84f,.94f};
+                    const float T=Gun.Progress(State->GetServerWorldTimeSeconds());
+                    static int32 LastTrial=INDEX_NONE,LastMark=INDEX_NONE;
+                    if(LastTrial!=Trial){ LastTrial=Trial; LastMark=INDEX_NONE; }
+                    for(int32 N=UE_ARRAY_COUNT(Marks)-1;N>LastMark;--N){
+                        if(T<Marks[N]) continue;
+                        const FString File=FString::Printf(TEXT("Kit%02d-%02d.png"),Index,N);
+                        FScreenshotRequest::RequestScreenshot(Folder/File,false,false);
+                        UE_LOG(LogTemp,Display,TEXT("SALT_FRAME %s phase=%.4f"),*File,T);
+                        LastMark=N;
+                        break;
+                    }
+                }
+            }
+#endif
             if(Camera && !Empty && !bReloadProofSent && Gun.Loaded==Rule.Capacity-1 &&
                Gun.Reserve==Rule.Reserve && !Gun.Reloading()){
                 ServerReload(State->Flow.Serial,Index);

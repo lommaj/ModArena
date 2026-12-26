@@ -28,6 +28,9 @@ CONTACTS = {
     'Chime158': ((1, 0, -8), (19, 0, -4.5), (40, .24, 1.63)),
     'Veil158': ((0, 0, -6.5), (4, -1.5, -7.5), (28.5, 0, .60)),
     'Skip158': ((1, 0, -7.5), (14, 0, -4.5), (33, .72, 1.645)),
+    'Reach158': ((2, 0, -8.5), (23, 0, -5), (60.5, 0, .23)),
+    'M4A1S158': ((2, 0, -8.5), (22, 0, -4.5), (61, 0, 2.8)),
+    'Deagle158': ((0, 0, -6.5), (4, -1.5, -7.5), (24.5, 0, 2.8)),
     'Fold158': ((0, 0, -7.5), (19, 0, -4.5), (41.5, .49, .66)),
     'Vault158': ((2, 0, -9), (17, 0, -7), (40.5, 0, -1.62)),
     'Wisp158': ((3, 0, -9.5), (19, 0, -7.5), (41, 0, -.59)),
@@ -72,7 +75,7 @@ def read_rig(path, expected_id):
     if name == 'Wisp158':
         require(tuple(rig['ion']) == (1, .27, .035), 'Wisp needs an amber load meter')
     names = {f'SM_{name}', f'SM_{name}_Action'}
-    if name in ('Chime158', 'Veil158', 'Skip158'):
+    if name in ('Chime158', 'Veil158', 'Skip158', 'Reach158', 'M4A1S158', 'Deagle158'):
         names.update((f'SM_{name}_Open', f'SM_{name}_Mag'))
     if name == 'Arc158':
         names.add('SM_Arc158_Needle')
@@ -90,7 +93,7 @@ def read_rig(path, expected_id):
 
 
 def check_tip(label, front, muzzle):
-    if label in ('SM_Chime158_Mag', 'SM_Veil158_Mag', 'SM_Skip158_Mag'):
+    if label in ('SM_Chime158_Mag', 'SM_Veil158_Mag', 'SM_Skip158_Mag', 'SM_Reach158_Mag', 'SM_M4A1S158_Mag', 'SM_Deagle158_Mag'):
         require(front < muzzle, 'Magazine ahead of muzzle')
         return
     if label == 'SM_Wisp158_Action':
@@ -480,7 +483,7 @@ if rig_id == 'Chorus158':
     body_slots['IonLower'] = ion
 meshes = {f'SM_{rig_id}': part('', body_slots),
           f'SM_{rig_id}_Action': part('_Action', action_slots)}
-if utility or rig_id == 'Skip158':
+if utility or rig_id in ('Skip158', 'Reach158', 'M4A1S158', 'Deagle158'):
     meshes[f'SM_{rig_id}_Open'] = part('_Open', body_slots)
     meshes[f'SM_{rig_id}_Mag'] = part('_Mag', {chassis: hero})
     require(meshes[f'SM_{rig_id}']['lods'][0]['triangles'] ==
